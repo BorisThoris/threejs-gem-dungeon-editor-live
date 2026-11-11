@@ -1,6 +1,6 @@
 {
   "slug": "threejs-gem-dungeon-editor",
-  "capturedAt": "2026-09-27T12:52:25.688Z",
+  "capturedAt": "2026-11-11T21:20:23.992Z",
   "source": "deployment",
   "url": "https://threejs-gem-dungeon-editor-git.pages.dev/",
   "recipe": {
@@ -55,14 +55,14 @@
       "file": "card.jpg",
       "width": 1600,
       "height": 900,
-      "bytes": 172175,
+      "bytes": 220015,
       "status": "captured",
       "stats": {
-        "mean": 49,
-        "std": 38,
-        "dark": 0.162,
+        "mean": 58,
+        "std": 39,
+        "dark": 0.1,
         "light": 0,
-        "colours": 30
+        "colours": 53
       }
     },
     {
@@ -70,14 +70,14 @@
       "file": "desktop.jpg",
       "width": 1440,
       "height": 900,
-      "bytes": 217242,
+      "bytes": 73404,
       "status": "captured",
       "stats": {
-        "mean": 58,
-        "std": 42,
-        "dark": 0.138,
+        "mean": 13,
+        "std": 23,
+        "dark": 0.854,
         "light": 0,
-        "colours": 33
+        "colours": 32
       }
     },
     {
@@ -85,14 +85,14 @@
       "file": "mobile.jpg",
       "width": 430,
       "height": 932,
-      "bytes": 47574,
+      "bytes": 56221,
       "status": "captured",
       "stats": {
-        "mean": 44,
-        "std": 51,
-        "dark": 0.495,
+        "mean": 67,
+        "std": 61,
+        "dark": 0.324,
         "light": 0,
-        "colours": 42
+        "colours": 58
       },
       "skipped": [
         "optional step skipped (take the pointer): locator.click: Timeout 15000ms exceeded."
@@ -103,14 +103,14 @@
       "file": "full.jpg",
       "width": 1440,
       "height": 900,
-      "bytes": 136606,
+      "bytes": 141505,
       "status": "captured",
       "stats": {
-        "mean": 48,
-        "std": 22,
-        "dark": 0.017,
+        "mean": 53,
+        "std": 27,
+        "dark": 0.008,
         "light": 0,
-        "colours": 23
+        "colours": 32
       }
     },
     {
@@ -118,14 +118,14 @@
       "file": "og.jpg",
       "width": 1200,
       "height": 630,
-      "bytes": 122360,
+      "bytes": 116518,
       "status": "captured",
       "stats": {
-        "mean": 48,
-        "std": 36,
-        "dark": 0.146,
+        "mean": 49,
+        "std": 39,
+        "dark": 0.175,
         "light": 0,
-        "colours": 23
+        "colours": 27
       }
     }
   ]
