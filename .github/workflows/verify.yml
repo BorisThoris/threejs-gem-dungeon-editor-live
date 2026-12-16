@@ -1,8 +1,9 @@
 name: Verify game
 
 on:
-  push:
-  pull_request:
+  # Manual only (owner's call, 2026-12-16): the self-hosted runners are a home PC.
+  # Run it from Actions -> this workflow -> Run workflow.
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
