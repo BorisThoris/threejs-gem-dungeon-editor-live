@@ -13,6 +13,14 @@ use std::path::Path;
 /// Processor time this thread has used, in seconds. The wall clock says more about the other programs than about this one.
 #[cfg(windows)]
 unsafe extern "system" { fn QueryThreadCycleTime(t: isize, c: *mut u64) -> i32; fn GetCurrentThread() -> isize; }
+/// This thread's own cycles, so that time the scheduler gave to somebody else is not counted.
+#[cfg(windows)]
+fn ticks() -> f64 { let mut c = 0u64; unsafe { QueryThreadCycleTime(GetCurrentThread(), &mut c); } c as f64 }
+/// Cycles a second, from the best of many short tries: a try the scheduler interrupted only reads low.
+#[cfg(windows)]
+fn cycle_rate() -> f64 {
+    (0..40).map(|_| { let (t, c) = (std::time::Instant::now(), ticks()); let mut x = 0u64; for i in 0..5_000_000u64 { x = x.wrapping_add(std::hint::black_box(i)); } std::hint::black_box(x); (ticks() - c) / t.elapsed().as_secs_f64() }).fold(0., f64::max)
+}
 #[cfg(windows)]
 fn spent() -> f32 {
     unsafe extern "system" { fn GetThreadTimes(t: isize, made: *mut u64, ended: *mut u64, kernel: *mut u64, user: *mut u64) -> i32; }
@@ -158,6 +166,8 @@ fn main() {
     if on("headroom") {
         // Where the mix stands before the limiter over whole runs, and what was sounding when the limiter acted.
         let mut blame: std::collections::BTreeMap<String, u32> = Default::default();
+        let rate = cycle_rate();
+        let mut cost = vec![];
         for seed in 1..=8 {
             let (mut w, mut bot, mut rec) = (World::new(seed, Delver::Vagrant), Bot::new(true), Recorder::new(SR as u32, 5));
             let (mut out, mut loudest, mut pressed, mut frames, mut peaks) = (vec![], 0f32, 0, 0, vec![]);
@@ -169,7 +179,9 @@ fn main() {
                 let events = std::mem::take(&mut w.events);
                 recent.push_back(events.iter().map(|e| e.kind).filter(|k| !matches!(k, Ev::Step | Ev::Grain)).collect());
                 if recent.len() > 20 { recent.pop_front(); }
+                let t = ticks();
                 rec.frame(Some(&w), View { yaw: w.player.face, pitch: 0. }, &events, false, 1., 1., DT, &mut out);
+                cost.push((ticks() - t) / rate);
                 out.clear();
                 let (l, p) = rec.meter();
                 loudest = loudest.max(l);
@@ -194,6 +206,10 @@ fn main() {
         }).collect();
         alone.sort_by(|a, b| b.0.total_cmp(&a.0));
         println!("loudest alone: {:?}", alone.iter().take(16).map(|(d, e)| format!("{e:?} {d:.1}")).collect::<Vec<_>>());
+        // What the sound costs while the bot plays: the whole, and the worst second of all the runs.
+        let mut worst: Vec<f64> = cost.chunks(60).map(|c| c.iter().sum::<f64>()).collect();
+        worst.sort_by(f64::total_cmp);
+        println!("bot runs: sound takes {:.2}% of a core overall; seconds at the 90th {:.2}%, 99th {:.2}%, worst {:.2}%", cost.iter().sum::<f64>() / (cost.len() as f64 * DT as f64) * 100., worst[worst.len() * 9 / 10] * 100., worst[worst.len() * 99 / 100] * 100., worst[worst.len() - 1] * 100.);
         let mut b: Vec<_> = blame.into_iter().collect();
         b.sort_by_key(|x| std::cmp::Reverse(x.1));
         println!("sounding within a third of a second before the limiter acted, by frames: {:?}", &b[..b.len().min(14)]);
@@ -209,10 +225,7 @@ fn main() {
         w.grains = (0..16_000).map(|i| { let mut c = g; c.x = w.player.x + dice.bi() * 14.; c.y = w.player.y + dice.bi() * 14.; c.mind = [Mind::Lie, Mind::Creep, Mind::Fly, Mind::Lie][i % 4]; c.t = dice.unit() * 0.3; c }).collect();
         let mut ears = gem_audio::Ears::default();
         gem_audio::listen(&w, View::default(), &mut ears, DT);
-        // Counted in this thread's own cycles, so that time the scheduler gave to somebody else is not counted.
-        let ticks = || { let mut c = 0u64; unsafe { QueryThreadCycleTime(GetCurrentThread(), &mut c); } c as f64 };
-        // Cycles a second, from the best of many short tries: a try the scheduler interrupted only reads low.
-        let rate = (0..40).map(|_| { let (t, c) = (std::time::Instant::now(), ticks()); let mut x = 0u64; for i in 0..5_000_000u64 { x = x.wrapping_add(std::hint::black_box(i)); } std::hint::black_box(x); (ticks() - c) / t.elapsed().as_secs_f64() }).fold(0., f64::max);
+        let rate = cycle_rate();
         let mut each = vec![];
         let mut round = vec![];
         for i in 0..1200 { let t = ticks(); ears.sift(&w); let us = (ticks() - t) / rate * 1e6; if i % 12 == 11 { round.push(us) } else { each.push(us) } }
@@ -231,13 +244,16 @@ fn main() {
             let mut b = vec![0.; 480 * 2];
             let evs: Vec<Ev> = patches::every().collect();
             let t = spent();
+            let (mut on, mut slow) = (0, 0);
             for i in 0..6000 {
                 if every > 0. && (i as f32 % (every * 100.)) < 1. { a.apply(Cmd::Play { ev: evs[i / 7 % evs.len()], n: 1., at: HERE }); }
                 a.render(&mut b);
+                if i % 10 == 0 { on += a.sounding().0; slow += a.slow(); }
             }
             let s = spent() - t;
+            if on > 0 { println!("    effects at half rate: {:.0}% of the voices sounding", slow as f32 / on as f32 * 100.); }
             #[cfg(feature = "prof")]
-            { let p = gem_audio::mixer::prof::take(); println!("    fx {:.2} held {:.2} room {:.2} ui {:.2} score {:.2} echo {:.2} hall {:.2} mix {:.2}  (% of a core, wall clock)", p[0] / 0.6, p[1] / 0.6, p[2] / 0.6, p[3] / 0.6, p[4] / 0.6, p[5] / 0.6, p[6] / 0.6, p[7] / 0.6); }
+            { let p = gem_audio::mixer::prof::take().map(|x| x * s as f64 / 60. * 100.); println!("    fx {:.2} held {:.2} room {:.2} ui {:.2} score {:.2} echo {:.2} hall {:.2} mix {:.2}  (% of a core, by the thread's cycles)", p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7]); }
             let v = a.sounding();
             println!("    voices at the end: fx {} ui {} music {}", v.0, v.1, v.2);
             println!("{name:<28} {:>6.0} x real time, {:.2}% of a core", 60. / s, s / 60. * 100.);

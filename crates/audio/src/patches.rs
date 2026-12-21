@@ -101,7 +101,7 @@ fn trim(ev: Ev) -> f32 {
         BombTick => 1.8,
         SpikesArm | GrateLift | BoneRise | BatsStir | FlagCrack => 1.6,
         SnareSet | Buy | Chest | Step => 1.35,
-        Boom => 0.55,
+        Boom => 0.8,
         HuskRise => 0.65,
         Unravel | Mend | Knit => 0.75,
         BossDead | WardenSpots | Hurt | Shoot => 0.75,

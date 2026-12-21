@@ -108,7 +108,7 @@ fn how_long_a_step_takes() {
             w.step(&i);
             let us = at.elapsed().as_secs_f32() * 1e6;
             let saw = |e: Ev| w.events.iter().any(|x| x.kind == e);
-            let what = if floor != (w.cycle, w.depth) { "a new floor" } else if saw(Ev::Shed) { "a blow" } else if w.mobs.iter().any(|m| m.burning()) { "a body on fire" } else if saw(Ev::Smash) { "something smashed" } else { "" };
+            let what = if floor != (w.cycle, w.depth) { "a new floor" } else if w.events.iter().filter(|e| e.kind == Ev::Shed).count() > 1 { "blows" } else if saw(Ev::Shed) { "a blow" } else if w.mobs.iter().any(|m| m.burning()) { "a body on fire" } else if saw(Ev::Smash) { "something smashed" } else { "" };
             t.push((us, t.len() as f32 * DT, w.grains.len(), what));
             w.events.clear();
             w.player.lives = 3;

@@ -44,7 +44,8 @@ struct Fig { at: u32, n: [u32; 3], /// Where each slot went, by its place in the
 struct Item { f: Figure, parts: (u32, u32), mid: V, r: f32, skin: u32, flash: f32, glow: f32, cut: f32, flags: u32 }
 /// What a room shows standing, posed when it last changed. Its parts are where they stand.
 #[derive(Default)]
-struct Set { seen: bool, key: u64, items: Vec<Item>, parts: Vec<Part> }
+struct Set { seen: bool, key: u64, items: Vec<Item>, parts: Vec<Part>, /// The parts as they go to the card.
+    bones: Vec<[f32; 4]> }
 /// A touched body's row: where it is in `skins`, how long it is, the body's `rev` when sent, and when it was last drawn.
 struct Row { id: u32, at: u32, len: u32, rev: u32, used: u64 }
 
@@ -65,7 +66,7 @@ pub struct Grains {
     one: Vec<Part>, pub spare: [Vec<Part>; 2], blows: Vec<(V, f32)>,
     figs: Vec<Option<Fig>>, slots: Vec<[u32; 4]>, sent: usize,
     rooms: Vec<Set>, items: Vec<Item>, parts: Vec<Part>, bones: Vec<[f32; 4]>, heads: Vec<[u32; 4]>,
-    rows: Vec<Row>, skins: Vec<u32>, wanted: Vec<(Item, f32)>, dirty: Vec<u32>, card: Option<Card>, frame: u64,
+    rows: Vec<Row>, skins: Vec<u32>, wanted: Vec<(Item, f32)>, dirty: Vec<u32>, card: Option<Card>, frame: u64, had_bones: Vec<u8>, had_heads: Vec<u8>,
     /// Ranges of the standing buffer to draw, and how many grains the bodies and props come to.
     pub shown: Vec<(u32, u32)>, pub posed: u32,
 }
@@ -274,6 +275,7 @@ impl Grains {
             stand(p, &mut self.one, &mut set.parts);
             set.items.push(item(p, (from, set.parts.len() as u32)));
         }
+        set.bones = set.parts.iter().flat_map(|p| { let (r, a) = (p.turn, p.at); [[r.0.0, r.0.1, r.0.2, a.0], [r.1.0, r.1.1, r.1.2, a.1], [r.2.0, r.2.1, r.2.2, a.2]] }).collect();
     }
     fn send(&mut self, gpu: &Gpu, from: usize, to: usize) {
         let size = (self.store.len() * size_of::<Dot>()) as u64;
@@ -295,22 +297,34 @@ impl Grains {
         let eye = V(cam.eye[0], cam.eye[1], cam.eye[2]);
         let mut total = 0;
         let (rooms, items) = (std::mem::take(&mut self.rooms), std::mem::take(&mut self.items));
-        let sets = rooms.iter().filter(|s| s.seen).map(|s| (&s.items[..], &s.parts[..])).chain([(&items[..], &self.parts[..])]);
         let mut wanted = std::mem::take(&mut self.wanted);
         wanted.clear();
-        for (list, parts) in sets {
-            for it in list {
-                let far = if it.flags & HAND != 0 { 0. } else { (it.mid.0 - eye.0).hypot(it.mid.1 - eye.1) - 1. };
-                if far > 26. || it.flags & HAND == 0 && !cam.sees([it.mid.0, it.mid.1, it.mid.2], it.r) { continue; }
-                if self.bones.len() + 3 * (it.parts.1 - it.parts.0) as usize > (BONE_ROWS * WIDE) as usize || self.heads.len() >= (HEAD_ROWS * WIDE) as usize { break; }
-                let first = (self.bones.len() / 3) as u32;
-                for p in &parts[it.parts.0 as usize..it.parts.1 as usize] {
-                    let (r, a) = (p.turn, p.at);
-                    self.bones.extend([[r.0.0, r.0.1, r.0.2, a.0], [r.1.0, r.1.1, r.1.2, a.1], [r.2.0, r.2.1, r.2.2, a.2]]);
-                }
-                wanted.push((Item { parts: (first, 0), ..*it }, far));
+        // A room's parts go up as they were set down when it changed, all of it or none; what moves, part by part.
+        let bone = |p: &Part| { let (r, a) = (p.turn, p.at); [[r.0.0, r.0.1, r.0.2, a.0], [r.1.0, r.1.1, r.1.2, a.1], [r.2.0, r.2.1, r.2.2, a.2]] };
+        let room_cap = (BONE_ROWS * WIDE) as usize;
+        for set in rooms.iter().filter(|s| s.seen && !s.items.is_empty()) {
+            let mut base = None;
+            for it in &set.items {
+                let far = (it.mid.0 - eye.0).hypot(it.mid.1 - eye.1) - 1.;
+                if far > 26. || !cam.sees([it.mid.0, it.mid.1, it.mid.2], it.r) { continue; }
+                let at = *base.get_or_insert_with(|| {
+                    let at = self.bones.len();
+                    if at + set.bones.len() <= room_cap { self.bones.extend_from_slice(&set.bones); }
+                    at
+                });
+                if at + set.bones.len() > room_cap { break; }
+                wanted.push((Item { parts: ((at / 3) as u32 + it.parts.0, 0), ..*it }, far));
             }
         }
+        for it in &items {
+            let far = if it.flags & HAND != 0 { 0. } else { (it.mid.0 - eye.0).hypot(it.mid.1 - eye.1) - 1. };
+            if far > 26. || it.flags & HAND == 0 && !cam.sees([it.mid.0, it.mid.1, it.mid.2], it.r) { continue; }
+            if self.bones.len() + 3 * (it.parts.1 - it.parts.0) as usize > room_cap { break; }
+            let first = (self.bones.len() / 3) as u32;
+            for p in &self.parts[it.parts.0 as usize..it.parts.1 as usize] { self.bones.extend(bone(p)); }
+            wanted.push((Item { parts: (first, 0), ..*it }, far));
+        }
+        wanted.truncate((HEAD_ROWS * WIDE / 4) as usize - 1);
         for &(it, far) in &wanted {
             let f = it.f;
             let level = keep(far);
@@ -355,6 +369,7 @@ impl Grains {
                 wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&v(&skins)) },
             ] });
             self.sent = 0;
+            (self.had_bones, self.had_heads) = (vec![], vec![]);
             self.card = Some(Card { slots, rows, bones, heads, skins, group });
         }
         let c = self.card.as_ref().expect("made above");
@@ -368,11 +383,13 @@ impl Grains {
             self.slots.truncate(used);
             self.sent = used;
         }
-        for v in [&mut self.bones] { let n = v.len().div_ceil(WIDE as usize).max(1) * WIDE as usize; v.resize(n, [0.; 4]); }
-        put_rows(q, &c.bones, 0, bytemuck::cast_slice(&self.bones), 16);
+        // Only rows that differ from what the card has: props that stand still cost nothing to send again.
+        let n = self.bones.len().div_ceil(WIDE as usize).max(1) * WIDE as usize;
+        self.bones.resize(n, [0.; 4]);
+        send_changed(q, &c.bones, bytemuck::cast_slice(&self.bones), &mut self.had_bones);
         let n = self.heads.len().div_ceil(WIDE as usize) * WIDE as usize;
         self.heads.resize(n, [0; 4]);
-        put_rows(q, &c.heads, 0, bytemuck::cast_slice(&self.heads), 16);
+        send_changed(q, &c.heads, bytemuck::cast_slice(&self.heads), &mut self.had_heads);
         for &r in &self.dirty { put_rows(q, &c.skins, r, bytemuck::cast_slice(&self.skins[(r * WIDE) as usize..((r + 1) * WIDE) as usize]), 4); }
         self.dirty.clear();
     }
@@ -382,6 +399,20 @@ impl Grains {
 }
 
 /// What a closed door shows, `open` of the way up.
+/// Sends the rows of `now` that are not what `had` says the texture holds, and remembers them.
+fn send_changed(q: &wgpu::Queue, t: &Texture, now: &[u8], had: &mut Vec<u8>) {
+    let row = (WIDE * 16) as usize;
+    let mut k = 0;
+    while k * row < now.len() {
+        let same = |k: usize| had.get(k * row..(k + 1) * row).is_some_and(|h| h == &now[k * row..(k + 1) * row]);
+        if same(k) { k += 1; continue; }
+        let from = k;
+        while k * row < now.len() && !same(k) { k += 1; }
+        put_rows(q, t, from as u32, &now[from * row..k * row], 16);
+    }
+    had.clear();
+    had.extend_from_slice(now);
+}
 /// Sends whole rows of a texture `WIDE` texels across, starting at row `from`.
 fn put_rows(q: &wgpu::Queue, t: &Texture, from: u32, bytes: &[u8], texel: u32) {
     let rows = bytes.len() as u32 / (WIDE * texel);

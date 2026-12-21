@@ -49,6 +49,7 @@ impl Body {
         if full { b.zones = l.whole; b.left = l.skin.len() as u32; } else { for s in &mut b.skin { s.held = false; } }
         b
     }
+    #[inline]
     fn touch(&mut self, i: usize) { self.rev += 1; self.stamps[i / BLOCK] = self.rev; }
     /// The places that have changed since `rev` was this much, for whoever draws it. 0 asks for all of them.
     pub fn changed(&self, since: u32) -> impl Iterator<Item = std::ops::Range<usize>> + '_ {
@@ -60,9 +61,10 @@ impl Body {
             (k > from).then(|| from * BLOCK..(k * BLOCK).min(self.skin.len()))
         })
     }
-    fn drop(&mut self, p: &Plan, i: usize) -> Skin {
+    #[inline]
+    fn drop(&mut self, z: Zone, i: usize) -> Skin {
         let s = self.skin[i];
-        if s.held { self.touch(i); self.skin[i].held = false; self.skin[i].heat = 0; self.left -= 1; self.zones[p.slots[i].zone as usize] -= 1; if s.heat > 200 { self.hot -= 1; } }
+        if s.held { self.touch(i); self.skin[i].held = false; self.skin[i].heat = 0; self.left -= 1; self.zones[z as usize] -= 1; if s.heat > 200 { self.hot -= 1; } }
         s
     }
     fn take(&mut self, p: &Plan, i: usize, g: &Grain) {
@@ -94,14 +96,14 @@ pub struct Flood { bits: Vec<u64>, todo: Vec<u16> }
 
 /// A blueprint with only what a blow asks for, close together: the places by runs that share a part, where the heart is, and a
 /// body as it is before anything has happened to it.
-struct Lean { plan: &'static Plan, at: Vec<V>, runs: Vec<(u16, u32, u32)>, heart: Vec<u16>, skin: Vec<Skin>, whole: [u32; 8] }
+struct Lean { plan: &'static Plan, at: Vec<V>, runs: Vec<(u16, u32, u32)>, heart: Vec<u16>, zone: Vec<Zone>, skin: Vec<Skin>, whole: [u32; 8] }
 fn lean(kind: MobKind) -> &'static Lean {
     use std::sync::OnceLock;
     static ALL: [OnceLock<Lean>; 16] = [const { OnceLock::new() }; 16];
     ALL[kind as usize].get_or_init(|| {
         let plan = plan(figure(kind));
         let each = worth(kind) / plan.slots.len() as f32;
-        let mut l = Lean { plan, at: plan.slots.iter().map(|s| s.at).collect(), runs: vec![], heart: vec![], whole: [0; 8], skin: plan.slots.iter().map(|s| Skin { rgb: s.rgb, stuff: s.stuff, held: true, heat: 0, glow: s.glow, worth: each }).collect() };
+        let mut l = Lean { plan, at: plan.slots.iter().map(|s| s.at).collect(), runs: vec![], heart: vec![], zone: plan.slots.iter().map(|s| s.zone).collect(), whole: [0; 8], skin: plan.slots.iter().map(|s| Skin { rgb: s.rgb, stuff: s.stuff, held: true, heat: 0, glow: s.glow, worth: each }).collect() };
         for (i, s) in plan.slots.iter().enumerate() {
             match l.runs.last_mut() { Some(r) if r.0 == s.part => r.2 += 1, _ => l.runs.push((s.part, i as u32, i as u32 + 1)) }
             if s.zone == Zone::Heart { l.heart.push(i as u16); }
@@ -114,10 +116,18 @@ impl Lean {
     /// Where every place is, for a body standing so.
     fn spots(&self, pose: &[Part], out: &mut Vec<V>) {
         out.clear();
-        for (part, from, to) in &self.runs { let q = pose[*part as usize]; out.extend(self.at[*from as usize..*to as usize].iter().map(|p| q.at + q.turn.0 * p.0 + q.turn.1 * p.1 + q.turn.2 * p.2)); }
+        for (part, from, to) in &self.runs { let q = &pose[*part as usize]; out.extend(self.at[*from as usize..*to as usize].iter().map(|p| put(q, *p))); }
     }
 }
+// The same as the operators of `V`, but part of this crate: a build that is quick to make does not look inside another.
+#[inline(always)]
+fn put(q: &Part, p: V) -> V { let (o, a, b, c) = (q.at, q.turn.0, q.turn.1, q.turn.2); V(o.0 + a.0 * p.0 + b.0 * p.1 + c.0 * p.2, o.1 + a.1 * p.0 + b.1 * p.1 + c.1 * p.2, o.2 + a.2 * p.0 + b.2 * p.1 + c.2 * p.2) }
+#[inline(always)]
+fn less(a: V, b: V) -> V { V(a.0 - b.0, a.1 - b.1, a.2 - b.2) }
+#[inline(always)]
+fn dot(a: V, b: V) -> f32 { a.0 * b.0 + a.1 * b.1 + a.2 * b.2 }
 /// A number that sorts as `d` does, and then by place.
+#[inline(always)]
 fn rank(d: f32, i: usize) -> u64 { let b = d.to_bits() as i32; let b = b ^ ((b >> 31) as u32 >> 1) as i32; ((b as u32 ^ 0x8000_0000) as u64) << 32 | i as u64 }
 
 /// What a free grain is about.
@@ -125,8 +135,7 @@ fn rank(d: f32, i: usize) -> u64 { let b = d.to_bits() as i32; let b = b ^ ((b >
 #[repr(u8)]
 pub enum Mind { #[default] Fly, Lie, /// On its way: to a body, or to the others.
     Creep, /// Coming to the player.
-    Reel, /// No longer made: flames and smoke are drawn from `World::fires` and bodies that burn.
-    Flame, Smoke }
+    Reel }
 
 /// Laid out as it can be handed to a graphics card: 48 bytes, in this order.
 #[derive(Clone, Copy, Debug)]
@@ -173,6 +182,7 @@ pub enum Cut {
 }
 
 /// The same for a grain every time, different for each: 0..1.
+#[inline]
 fn whim(i: usize) -> f32 { ((i as u32).wrapping_mul(0x9e37_79b1) >> 16) as f32 / 65536. }
 
 impl Mob {
@@ -258,8 +268,8 @@ impl World {
         let held = (0..skin.len()).filter(|i| skin[*i].held);
         match cut {
             Cut::None => {}
-            Cut::Blade { eye, normal } => { let side = if (heart - eye).dot(normal) >= 0. { 1. } else { -1. }; s.order.extend(held.map(|i| rank((at(i) - eye).dot(normal) * side, i))); }
-            Cut::Ball { eye, dir } => s.order.extend(held.map(|i| { let d = at(i) - eye; let k = d.dot(dir); rank(d.dot(d) - k * k, i) })),
+            Cut::Blade { eye, normal } => { let side = if (heart - eye).dot(normal) >= 0. { 1. } else { -1. }; s.order.extend(held.map(|i| rank(dot(less(at(i), eye), normal) * side, i))); }
+            Cut::Ball { eye, dir } => s.order.extend(held.map(|i| { let d = less(at(i), eye); let k = dot(d, dir); rank(dot(d, d) - k * k, i) })),
         }
         let n = ((s.order.len() as f32 * share).ceil() as usize).min(s.order.len());
         if n > 0 && n < s.order.len() { s.order.select_nth_unstable(n - 1); }
@@ -267,9 +277,9 @@ impl World {
         let mut off = std::mem::take(&mut s.off);
         off.clear();
         off.extend(s.order[..n].iter().map(|i| (*i as u32 as usize, true)));
-        for (i, _) in &off { m.body.drop(l.plan, *i); }
+        for (i, _) in &off { m.body.drop(l.zone[*i], *i); }
         if done { off.extend(s.order[n..].iter().map(|i| (*i as u32 as usize, false))); } else { m.body.loose(l, &mut s.flood, &mut s.fell); off.extend(s.fell.iter().map(|i| (*i as usize, false))); }
-        for (i, _) in &off[n..] { m.body.drop(l.plan, *i); }
+        for (i, _) in &off[n..] { m.body.drop(l.zone[*i], *i); }
         if off.is_empty() { s.off = off; self.sim.cut = s; return; }
 
         // A piece flies as one: thrown together, turning about its middle. It is grains again when it lands.
@@ -317,6 +327,7 @@ impl World {
 
     // ------------------------------------------------------------ places
     /// Whether something at this height cannot be here: a wall, a shut door, or furniture it is not above.
+    #[inline]
     fn shut(&self, x: f32, y: f32, h: f32) -> bool { let i = self.floor.idx(x, y); let f = self.floor.flags[i]; !self.floor.tiles[i].open() || f & OPAQUE != 0 || f & SOLID != 0 && h < 0.8 }
     /// The nearest place to here on the way to the player that is not inside anything.
     fn within(&self, x: f32, y: f32) -> (f32, f32) {
@@ -342,6 +353,7 @@ impl World {
     }
 
     // ------------------------------------------------------------ heaps
+    #[inline]
     fn heap_at(&self, x: f32, y: f32) -> usize { let w = self.floor.w as usize * HEAPS; ((y * HEAPS as f32) as usize).min(self.floor.h as usize * HEAPS - 1) * w + ((x * HEAPS as f32) as usize).min(w - 1) }
     /// How high the grains lie at a point.
     pub fn heap(&self, x: f32, y: f32) -> f32 { self.sim.heaps.get(self.heap_at(x, y)).map_or(0., |n| (*n / LAYER) as f32 * GRAIN) }
@@ -416,23 +428,28 @@ impl World {
         let beam = if self.player.lamp_up && self.player.raise > 0.8 { (self.player.sees * BEAM_REACH).min(14.) } else { 0. };
         let mut pieces = std::mem::take(&mut self.sim.pieces);
         // One that was broken in the last pass has let everybody go by now.
-        let turns: Vec<gem_matter::R> = pieces.iter_mut().map(|p| {
+        let turns: Vec<Part> = pieces.iter_mut().map(|p| {
             p.done |= p.broken;
             p.t += DT;
             p.broken |= p.t > 3.;
             p.v.2 -= 14. * DT;
+            let was = p.at;
             p.at = p.at + p.v * DT;
-            turned(p.spin)
+            // Off its old middle, round, and onto the new one.
+            let turn = turned(p.spin);
+            Part { at: p.at - turn.go(was), turn }
         }).collect();
         let (mut got, mut from, mut k) = (0f32, (0f32, 0f32, 0f32, 0f32), 0);
         while k < self.grains.len() {
+            let think = (beat as usize + k) % 8 == 0;
+            // Most of them lie there or creep, most of the time, and that must cost next to nothing.
+            if !think && matches!(self.grains[k].mind, Mind::Lie | Mind::Creep) { self.crawl(k, time); k += 1; continue; }
             let mut g = self.grains[k];
             g.t += DT;
-            let think = (beat as usize + k) % 8 == 0;
             let (dx, dy) = (g.x - px, g.y - py);
             let d = (dx * dx + dy * dy).sqrt();
             let ahead = dx * look.0 + dy * look.1;
-            // Whoever looks at them from close by has them: out of the air too, once they have come apart.
+            // Whoever looks at them from close by has them: out of the air too, if they are long about falling.
             let ripe = match g.mind { Mind::Fly => 0.35 + 0.7 * whim(k), Mind::Lie | Mind::Creep => 0.1 + 0.4 * whim(k), _ => f32::MAX };
             if think && g.worth > 0. && g.heat <= 0.8 && g.t > ripe && d < UNRAVEL_REACH && (d < 0.8 || ahead > d * wide) && g.worth <= self.room() && self.seen(g.x, g.y) {
                 self.lift(k);
@@ -446,7 +463,7 @@ impl World {
             match g.mind {
                 Mind::Fly => {
                     if let Some(p) = pieces.get_mut((g.host as usize).wrapping_sub(1)) {
-                        let to = p.at + turns[g.host as usize - 1].go(V(g.x, g.y, g.h) - (p.at - p.v * DT));
+                        let to = put(&turns[g.host as usize - 1], V(g.x, g.y, g.h));
                         (g.vx, g.vy, g.vh) = ((to.0 - g.x) / DT, (to.1 - g.y) / DT, (to.2 - g.h) / DT);
                         if !p.broken && to.2 > GRAIN && !self.shut(to.0, to.1, to.2) {
                             (g.x, g.y, g.h) = (to.0, to.1, to.2);
@@ -483,7 +500,7 @@ impl World {
                         }
                     }
                 }
-                Mind::Lie | Mind::Creep => if think {
+                Mind::Lie | Mind::Creep => {
                     g.pinned = g.worth > 0. && d < beam && ahead > d * narrow && self.seen(g.x, g.y);
                     // Alight, it lasts about a second more.
                     if g.heat > 0.8 { g.heat += 8. * DT * (0.6 + 0.6 * whim(k)); if g.heat > 1.6 { self.lift(k); gone = true; } }
@@ -508,13 +525,6 @@ impl World {
                             (g.vx, g.vy) = ((dx - dy * lean) / n * v, (dy + dx * lean) / n * v);
                         }
                     }
-                } else if g.mind == Mind::Creep && !g.pinned {
-                    let (x, y) = (g.x + g.vx * DT, g.y + g.vy * DT);
-                    // Under doors, but not under furniture.
-                    let open = |x: f32, y: f32| { let i = self.floor.idx(x, y); self.floor.tiles[i].open() && self.floor.flags[i] & SOLID == 0 };
-                    if open(x, g.y) { g.x = x; }
-                    if open(g.x, y) { g.y = y; }
-                    g.h = self.heap(g.x, g.y) + GRAIN * 0.5 + 0.03 * (time * 9. + k as f32).sin().abs();
                 },
                 Mind::Reel => {
                     // Not straight: it swings wide and tightens, as water does.
@@ -532,8 +542,6 @@ impl World {
                         gone = true;
                     }
                 }
-                // Fire is the picture's business now; nothing here makes these.
-                Mind::Flame | Mind::Smoke => gone = true,
             }
             if gone { self.grains.swap_remove(k); } else {
                 let lies = g.mind == Mind::Lie && self.grains[k].mind != Mind::Lie;
@@ -550,6 +558,24 @@ impl World {
             let n = from.3.max(1.);
             self.events.push(Event { kind: Ev::Unravel, x: from.0 / n, y: from.1 / n, h: from.2 / n, n: got, cells: from.3 as u64, mob: None });
         }
+    }
+
+    /// A grain that is not thinking: older, and a little further on if it was going anywhere.
+    #[inline]
+    fn crawl(&mut self, k: usize, time: f32) {
+        let Grain { x, y, vx, vy, mind, pinned, .. } = self.grains[k];
+        self.grains[k].t += DT;
+        if mind != Mind::Creep || pinned || vx == 0. && vy == 0. { return; }
+        // Under doors, but not under furniture.
+        let open = |x: f32, y: f32| { let i = self.floor.idx(x, y); self.floor.tiles[i].open() && self.floor.flags[i] & SOLID == 0 };
+        let (mut to, tile) = ((x + vx * DT, y + vy * DT), |a: f32, b: f32| a as i32 != b as i32);
+        if tile(to.0, x) && !open(to.0, y) { to.0 = x; }
+        if tile(to.1, y) && !open(to.0, to.1) { to.1 = y; }
+        // Up and down as it goes, each in its own time: there and back in a third of a second.
+        let hop = (time * 2.9 + k as f32 * 0.318).fract() - 0.5;
+        let h = self.heap(to.0, to.1) + GRAIN * 0.5 + 0.03 * (1. - 4. * hop * hop);
+        let g = &mut self.grains[k];
+        (g.x, g.y, g.h) = (to.0, to.1, h);
     }
 
     /// Where those on one tile are drawn: the most, the nearest, that they could walk to.
@@ -576,11 +602,13 @@ impl World {
     /// Grains that have reached a body find a place on it. Enough of them with nobody to go to make one.
     fn join(&mut self) {
         let mut mobs = std::mem::take(&mut self.mobs);
-        let mut k = 0;
-        while k < self.grains.len() {
+        // So many find a place in a step; the others wait at its feet.
+        let (mut k, mut turns) = (0, JOIN_AT_ONCE);
+        while k < self.grains.len() && turns > 0 {
             let g = self.grains[k];
             if g.mind != Mind::Creep || g.host == 0 || g.pinned { k += 1; continue; }
             let Some(m) = mobs.iter_mut().find(|m| m.id + 1 == g.host && (m.x - g.x).hypot(m.y - g.y) < 0.55 && m.h < 1.2 && !m.gone && m.mode != Mode::Dead && !m.whole() && !m.burning()) else { k += 1; continue };
+            turns -= 1;
             let p = plan(figure(m.kind));
             let n = p.slots.len();
             // A gap beside something it can hold on to, and the heart before the rest. It looks at so many places a step: on
@@ -721,13 +749,13 @@ impl World {
                     if self.rng().chance(t * CATCHES) { m.body.light(n as usize); }
                 }
                 if self.rng().chance(BURNS_OUT) {
-                    m.body.drop(p, i);
+                    m.body.drop(p.slots[i].zone, i);
                 }
             }
             // What it was holding up comes down.
             let within = self.within(m.x, m.y);
             if self.sim.beat.wrapping_add(m.id) % 24 == 0 { let mut c = std::mem::take(&mut self.sim.cut); m.body.loose(lean(m.kind), &mut c.flood, &mut c.fell); for i in c.fell.iter().map(|i| *i as usize) {
-                let (s, at) = (m.body.drop(p, i), pose[p.slots[i].part as usize].put(p.slots[i].at));
+                let (s, at) = (m.body.drop(p.slots[i].zone, i), pose[p.slots[i].part as usize].put(p.slots[i].at));
                 let (x, y) = self.home(at.0, at.1, at.2, within);
                 self.free(Grain { x, y, h: at.2, vx: 0.4 * whim(i) - 0.2, vy: 0.4 * whim(i + 9) - 0.2, vh: 0., rgb: s.rgb, stuff: s.stuff, mind: Mind::Fly, pinned: false, iron: false, heat: s.heat as f32 / 255., t: 0., worth: s.worth, host: 0 });
             } self.sim.cut = c; }

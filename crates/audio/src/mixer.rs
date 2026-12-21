@@ -91,6 +91,8 @@ impl Audio {
 
     /// Voices sounding now: effects, interface, music.
     pub fn sounding(&self) -> (usize, usize, usize) { (self.fx.sounding(), self.ui.sounding(), self.score.notes.sounding()) }
+    /// Of the effects sounding, how many are worked out at half the rate.
+    pub fn slow(&self) -> usize { self.fx.slow() }
     /// The loudest the mix has been before the limiter, and in how many blocks the limiter acted, since last asked.
     pub fn meter(&mut self) -> (f32, u32) { let m = (self.loudest, self.pressed); (self.loudest, self.pressed) = (0., 0); m }
     /// True when nothing that is held is still making a sound.
@@ -236,18 +238,24 @@ impl Audio {
         lap!(7);
     }
 }
-/// Where the time goes, by stage: effects, held, room, interface, score, echo, music hall, mixing.
+/// Where the time goes, by stage: effects, held, room, interface, score, echo, music hall, mixing. Counted in the thread's
+/// own cycles, so time the scheduler gave to another program is not counted; `take` gives each stage's share.
 #[cfg(feature = "prof")]
 pub mod prof {
     use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
-    use std::time::Instant;
-    pub static NANOS: [AtomicU64; 8] = [const { AtomicU64::new(0) }; 8];
-    pub struct Clock(Instant);
+    pub static TICKS: [AtomicU64; 8] = [const { AtomicU64::new(0) }; 8];
+    unsafe extern "system" { fn QueryThreadCycleTime(t: isize, c: *mut u64) -> i32; fn GetCurrentThread() -> isize; }
+    fn now() -> u64 { let mut c = 0; unsafe { QueryThreadCycleTime(GetCurrentThread(), &mut c); } c }
+    pub struct Clock(u64);
     impl Clock {
-        pub fn new() -> Self { Clock(Instant::now()) }
-        pub fn lap(&mut self, i: usize) { let now = Instant::now(); NANOS[i].fetch_add((now - self.0).as_nanos() as u64, Relaxed); self.0 = now; }
+        pub fn new() -> Self { Clock(now()) }
+        pub fn lap(&mut self, i: usize) { let t = now(); TICKS[i].fetch_add(t - self.0, Relaxed); self.0 = t; }
     }
-    pub fn take() -> [f64; 8] { std::array::from_fn(|i| NANOS[i].swap(0, Relaxed) as f64 * 1e-9) }
+    pub fn take() -> [f64; 8] {
+        let t: [f64; 8] = std::array::from_fn(|i| TICKS[i].swap(0, Relaxed) as f64);
+        let all = t.iter().sum::<f64>().max(1.);
+        t.map(|x| x / all)
+    }
 }
 
 /// Gain staging: effects lead, music sits about 8 dB under them, and a run's loud moments stand about 3 dB under the

@@ -246,7 +246,9 @@ impl Voice {
             Src::Tri => { let p = self.p; for (i, x) in b.iter_mut().enumerate() { *x = 1. - 4. * (wrap(p + dp * i as f32) - 0.5).abs(); } self.p = wrap(p + dp * BLOCK as f32); }
             Src::Saw(apart) => {
                 let d2 = dp * exp2(apart / 12.);
-                for x in b { *x = 0.5 * (saw(&mut self.p, dp) + saw(&mut self.p2, d2)); }
+                let (p, p2) = (self.p, self.p2);
+                for (i, x) in b.iter_mut().enumerate() { *x = 0.5 * (saw_at(wrap(p + dp * i as f32), dp) + saw_at(wrap(p2 + d2 * i as f32), d2)); }
+                (self.p, self.p2) = (wrap(p + dp * BLOCK as f32), wrap(p2 + d2 * BLOCK as f32));
             }
             Src::Pulse(w) => for x in b { *x = 0.7 * pulse(&mut self.p, dp, w); },
             Src::Noise => for x in b { *x = self.dice.bi(); },
@@ -295,10 +297,11 @@ impl Voice {
                 self.f1.set(mix(330., 700.), 5., sr);
                 self.f2.set(mix(800., 1150.), 7., sr);
                 self.f3.set(mix(2300., 2700.), 8., sr);
-                for x in b {
-                    let y = saw(&mut self.p, dp) + saw(&mut self.p2, d2);
-                    *x = self.f1.band(y) + 0.55 * self.f2.band(y) + 0.14 * self.f3.band(y);
-                }
+                let (p, p2) = (self.p, self.p2);
+                for (i, x) in b.iter_mut().enumerate() { *x = saw_at(wrap(p + dp * i as f32), dp) + saw_at(wrap(p2 + d2 * i as f32), d2); }
+                (self.p, self.p2) = (wrap(p + dp * BLOCK as f32), wrap(p2 + d2 * BLOCK as f32));
+                // The three formants side by side in one loop: three chains the processor can run at once.
+                for x in b { let y = *x; *x = self.f1.band(y) + 0.55 * self.f2.band(y) + 0.14 * self.f3.band(y); }
             }
         }
     }
@@ -372,7 +375,7 @@ pub struct Pool { voices: Vec<Voice>, cap: usize, sr: f32, pub dice: Dice,
 /// Whether a tone has nothing above about a fifth of the rate, so that it can be played at half of it. Generous on
 /// the safe side: an upper partial or a sharp edge keeps it at the full rate.
 fn calm(t: &Tone, at: &Place, sr: f32) -> bool {
-    if t.crush > 0. || matches!(t.src, Src::Dust(_) | Src::Pulse(_)) { return false; }
+    if t.crush > 0. || matches!(t.src, Src::Pulse(_)) { return false; }
     let low = if t.pass == Some(Pass::Low) { t.c.max(t.cto) * 2. } else { f32::INFINITY };
     let f = t.f.max(t.to);
     let top = match t.src {
@@ -380,6 +383,8 @@ fn calm(t: &Tone, at: &Place, sr: f32) -> bool {
         Src::Tri => f * 7.,
         Src::Strike(body, _) => f * body.top(),
         Src::Choir(_) => 5500.,
+        // The highest grain a cloud can strike, and its glassy partial.
+        Src::Dust(c) => midi(rung(&c.chord, c.from.max(c.to) + 1.6) + 12. + c.warp).min(9000.) * 2.32,
         Src::Fm(ratio, index, _) => f * (1. + ratio * (index + 2.)),
         Src::Noise | Src::Grit(_) if t.pass == Some(Pass::Band) => t.c.max(t.cto) * 2.5,
         _ => f32::INFINITY,
@@ -393,6 +398,8 @@ impl Pool {
     /// Lets calm voices go at half the rate: see `run`.
     pub fn halving(mut self) -> Self { self.halves = true; self }
     pub fn sounding(&self) -> usize { self.voices.iter().filter(|v| v.on).count() }
+    /// How many of those sounding are worked out at half the rate.
+    pub fn slow(&self) -> usize { self.voices.iter().filter(|v| v.on && v.slow).count() }
 
     pub fn add(&mut self, mut t: Tone, at: Place, prio: u8) {
         if t.amp * at.gain < 4e-4 { return; }

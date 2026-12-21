@@ -6,7 +6,7 @@ use std::collections::VecDeque;
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 #[repr(u8)]
 pub enum Tile { #[default] Void, Wall, Floor, Water }
-impl Tile { pub fn open(self) -> bool { self as u8 >= Tile::Floor as u8 } }
+impl Tile { #[inline] pub fn open(self) -> bool { self as u8 >= Tile::Floor as u8 } }
 
 /// Cell flags: stops bodies...
 pub const SOLID: u8 = 1;
@@ -127,7 +127,9 @@ pub struct Options { /// Foreman's Tally: more paying rooms.
     pub hoard: bool }
 
 impl Floor {
+    #[inline]
     pub fn idx(&self, x: f32, y: f32) -> usize { (y.floor() as i32 * self.w + x.floor() as i32).clamp(0, self.w * self.h - 1) as usize }
+    #[inline]
     pub fn tile(&self, x: f32, y: f32) -> Tile { self.tiles[self.idx(x, y)] }
     pub fn room_of(&self, x: f32, y: f32) -> i32 { self.room_at[self.idx(x, y)] as i32 }
 

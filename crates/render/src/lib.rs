@@ -31,7 +31,6 @@ use look::Grade;
 use scene::{Scene, Shot};
 use wgpu::*;
 
-#[cfg(not(target_arch = "wasm32"))] thread_local! { pub static PROF_T: std::cell::RefCell<Vec<(&'static str, f32)>> = const { std::cell::RefCell::new(Vec::new()) }; } // PROF
 pub struct Renderer {
     gpu: Gpu, targets: Targets, surface: Option<(Surface<'static>, SurfaceConfiguration)>, /// Stands in for the window when there is none.
     offscreen: Option<Texture>, format: TextureFormat,
@@ -144,7 +143,6 @@ impl Renderer {
         let title = self.title.take();
         let floor = world.map_or_else(|| &title.as_ref().expect("made above").0, |w| &w.floor);
         let (new, changed) = self.level.build(floor);
-        #[cfg(not(target_arch = "wasm32"))] PROF_T.with(|t| t.borrow_mut().push(("level", started.elapsed().as_secs_f32()))); // PROF
         if changed { self.gpu.send_slabs(&self.level.slabs); }
         if new { self.scene.forget(); self.grains.forget(); self.fx.clear(); self.cam.forget(); }
         if self.level.update(floor) { self.gpu.send_tiles(&self.level.texels); }
@@ -173,19 +171,14 @@ impl Renderer {
         self.grade.toward(&look::grade(biome), if dt > 0. { 1. - (-dt * 2.).exp() } else { 1. });
         self.fx.air(biome, eye[0] - 8., eye[1] - 8., 16., 16., dt);
         self.fx.step(dt, floor, time);
-        #[cfg(not(target_arch = "wasm32"))] PROF_T.with(|t| t.borrow_mut().push(("fx", started.elapsed().as_secs_f32()))); // PROF
         self.scene.note(events);
         self.scene.build(&Shot { floor, world, level: &self.level, cam: &self.cam, time, dt, alpha }, &self.gpu, &self.atlas, &mut self.fx, &mut self.grains);
-        #[cfg(not(target_arch = "wasm32"))] PROF_T.with(|t| t.borrow_mut().push(("scene", started.elapsed().as_secs_f32()))); // PROF
         if let Some(w) = world { self.hands.hold(w, events, &self.cam, &mut self.grains, (sw as f32, sh as f32), time, dt, settings.bob); } else { self.hands.grips.clear(); }
-        #[cfg(not(target_arch = "wasm32"))] PROF_T.with(|t| t.borrow_mut().push(("hands", started.elapsed().as_secs_f32()))); // PROF
         self.grains.end(&self.gpu, &self.cam);
-        #[cfg(not(target_arch = "wasm32"))] PROF_T.with(|t| t.borrow_mut().push(("end", started.elapsed().as_secs_f32()))); // PROF
         self.fx.draw(&mut self.scene.marks, &self.cam);
 
         let now = ether::Now { world, cam: &self.cam, level: &self.level, flame: self.hands.flame, ui, ui_scale: self.ui_scale as f32, calm: settings.calm, weak: settings.touch_controls, dt };
         self.ether.frame(&self.gpu, &self.targets, &now, events);
-        #[cfg(not(target_arch = "wasm32"))] PROF_T.with(|t| t.borrow_mut().push(("ether", started.elapsed().as_secs_f32()))); // PROF
 
         // --- one buffer for every instance
         self.bytes.clear();
@@ -201,7 +194,6 @@ impl Renderer {
         let grains = self.bytes.len() as u64;
         self.bytes.extend_from_slice(bytemuck::cast_slice(&self.grains.live));
         self.gpu.send_instances(&self.bytes);
-        #[cfg(not(target_arch = "wasm32"))] PROF_T.with(|t| t.borrow_mut().push(("send", started.elapsed().as_secs_f32()))); // PROF
         if self.map_version != Some(ui.map.version) { self.map_version = Some(ui.map.version); self.gpu.send_map(ui.map.w, ui.map.h, &ui.map.rgba); }
 
         let g = &self.grade;

@@ -207,11 +207,9 @@ fn main() {
         save(&out.join(format!("{name}.png")), r.read_pixels());
         if bench {
             let mut took: Vec<f32> = vec![];
-            gem_render::PROF_T.with(|t| t.borrow_mut().clear()); // PROF
             // Paced, so the card is measured at the clocks a game gives it and is never run flat out.
             for _ in 0..240 { let t = cycles(); r.frame(world.as_ref(), view, 1., 1. / 60., &[], &ui, &settings).unwrap(); took.push((cycles() - t) as f32 / 2.9e6); std::thread::sleep(std::time::Duration::from_millis(6)); }
             took.sort_by(f32::total_cmp);
-            gem_render::PROF_T.with(|t| { let t = t.borrow(); let mut last = std::collections::HashMap::new(); let mut sum: std::collections::BTreeMap<&str, f32> = Default::default(); let mut prev = 0.; for &(k, v) in t.iter() { if k == "level" { prev = 0.; } *sum.entry(k).or_default() += (v - prev) * 1000.; prev = v; last.insert(k, v); } let n = t.iter().filter(|e| e.0 == "level").count().max(1) as f32; println!("{name} PROF {:?}", sum.iter().map(|(k, v)| (k, v / n)).collect::<Vec<_>>()); }); // PROF
             println!("{name}: cpu best {:.3}, median {:.3}, 95th {:.3} ms", took[0], took[120], took[228]);
         }
         println!("{name}: {}", r.info());

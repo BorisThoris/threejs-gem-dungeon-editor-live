@@ -96,5 +96,5 @@ pub fn png(w: usize, h: usize, rgba: &[u8]) -> Vec<u8> {
         e.write_header().unwrap().write_image_data(small.as_deref().unwrap_or(rgba)).unwrap();
         out
     };
-    crate::parallel(7, |i| encode([NoFilter, Sub, Up, Avg, Paeth, Adaptive, MinEntropy][i])).into_iter().min_by_key(Vec::len).unwrap()
+    [NoFilter, Sub, Up, Avg, Paeth, Adaptive, MinEntropy].map(encode).into_iter().min_by_key(Vec::len).unwrap()
 }

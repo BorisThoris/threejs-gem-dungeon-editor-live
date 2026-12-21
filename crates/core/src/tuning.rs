@@ -158,7 +158,8 @@ pub mod ether {
     pub const DUST_LASTS: f32 = 20.;
     pub const CREEP: f32 = 1.3;
     pub const CREEP_SEES: f32 = 9.;
-    /// Grains taken back before anyone is told.
+    /// Grains that can climb onto bodies in one step, and that are taken back before anyone is told.
+    pub const JOIN_AT_ONCE: u32 = 80;
     pub const KNITS: u32 = 120;
     /// Ether's worth of grains on one tile that will stand up, and how many may be standing.
     pub const HUSK_WORTH: f32 = 6.;

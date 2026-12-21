@@ -101,6 +101,14 @@ impl Svf {
 fn blep(p: f32, dp: f32) -> f32 {
     if p < dp { let t = p / dp; t + t - t * t - 1. } else if p > 1. - dp { let t = (p - 1.) / dp; t * t + t + t + 1. } else { 0. }
 }
+/// A saw at a phase, with no branches, so that a block of them runs side by side.
+#[inline(always)]
+pub fn saw_at(p: f32, dp: f32) -> f32 {
+    let (t, u) = (p / dp, (p - 1.) / dp);
+    let early = if p < dp { t + t - t * t - 1. } else { 0. };
+    let late = if p > 1. - dp { u * u + u + u + 1. } else { 0. };
+    2. * p - 1. - early - late
+}
 #[inline(always)]
 pub fn saw(p: &mut f32, dp: f32) -> f32 {
     let y = 2. * *p - 1. - blep(*p, dp);

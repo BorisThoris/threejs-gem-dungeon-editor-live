@@ -49,3 +49,22 @@ fn sprites_keep_to_a_small_palette() {
     println!("{} colours", used.len());
     assert!(used.len() <= 240, "{} colours: something is not drawing from the ramps", used.len());
 }
+
+#[test]
+fn the_download_stays_small() {
+    // The pages are most of the web build. Hands still come as pictures; once they are figures this can drop to 1.2 MB.
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+    let bytes: u64 = ["color.png", "shape.png", "atlas.bin"].iter().map(|n| std::fs::metadata(dir.join(n)).unwrap().len()).sum();
+    assert!(bytes < 1_600_000, "the atlas is {bytes} bytes");
+}
+
+#[test]
+fn the_interface_sprites_carry_no_shape() {
+    let atlas = Atlas::load();
+    for (_, name, r) in frames(&atlas).filter(|f| (f.0 as usize) < Sprite::Flag as usize || f.0 == Sprite::Torch) {
+        for y in 0..r.h { for x in 0..r.w {
+            let i = ((r.y + y) as usize * atlas.w as usize + (r.x + x) as usize) * 4;
+            assert_eq!(atlas.aux[i..i + 4], [0; 4], "{name} has a shape at {x}, {y}");
+        } }
+    }
+}
