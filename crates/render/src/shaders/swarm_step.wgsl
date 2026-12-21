@@ -66,7 +66,7 @@ struct Out { @location(0) a: vec4f, @location(1) b: vec4f }
     let cell = vec2i(floor(n.xy + s.origin.xy));
     let tile = tile_at(cell);
     let solid = tile.r > 0.5;
-    if (solid || n.z + s.origin.z < tile.g * 8.0 && p.z + s.origin.z >= tile.g * 8.0 - 0.02) {
+    if (solid || (n.z + s.origin.z < tile.g * 8.0 && p.z + s.origin.z >= tile.g * 8.0 - 0.02)) {
         if (solid) {
             let was = vec2i(floor(p.xy + s.origin.xy));
             if (was.x != cell.x) { v.x = -v.x * 0.3; n.x = p.x; }
