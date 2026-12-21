@@ -14,7 +14,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 use web_time::{Duration, Instant};
 use winit::application::ApplicationHandler;
-use winit::event::{DeviceEvent, DeviceId, ElementState, MouseButton, MouseScrollDelta, WindowEvent};
+#[cfg(not(target_arch = "wasm32"))]
+use winit::event::{DeviceEvent, DeviceId};
+use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{CursorGrabMode, Fullscreen, Window, WindowId};
@@ -44,6 +46,8 @@ impl App {
 
         let ui = gfx.ui_size(self.game.settings.ui_scale);
         let k = (ui.0 / size.width as f32, ui.1 / size.height as f32);
+        #[cfg(target_arch = "wasm32")]
+        { let (x, y) = crate::mouse::moved(); if self.grabbed && (x, y) != (0., 0.) { self.hands.turn(x, y); } }
         self.hands.read_fingers(&mut self.game.ui, k);
         let (input, mut press, look) = self.hands.take(dt, &self.game.settings);
         press.pointer = self.hands.mouse.map(|m| (m.0 * k.0, m.1 * k.1)).filter(|_| !self.grabbed);
@@ -59,7 +63,12 @@ impl App {
         } else if self.grabbed && self.tried.is_none_or(|t| t.elapsed().as_secs_f32() > 0.2) { self.locked = web_sys::window().and_then(|w| w.document()).is_some_and(|d| d.pointer_lock_element().is_some()); }
         if want != self.grabbed && self.tried.is_none_or(|t| t.elapsed().as_secs_f32() > 0.25 || !want) {
             self.tried = Some(Instant::now());
-            self.grabbed = if want { window.set_cursor_grab(CursorGrabMode::Locked).or_else(|_| window.set_cursor_grab(CursorGrabMode::Confined)).is_ok() } else { let _ = window.set_cursor_grab(CursorGrabMode::None); false };
+            self.grabbed = if want {
+                #[cfg(target_arch = "wasm32")]
+                { crate::mouse::lock(); true }
+                #[cfg(not(target_arch = "wasm32"))]
+                { window.set_cursor_grab(CursorGrabMode::Locked).or_else(|_| window.set_cursor_grab(CursorGrabMode::Confined)).is_ok() }
+            } else { let _ = window.set_cursor_grab(CursorGrabMode::None); false };
             window.set_cursor_visible(!self.grabbed);
         }
 
@@ -170,6 +179,8 @@ impl ApplicationHandler for App {
         }
     }
 
+    /// On the web `mouse` hears it instead.
+    #[cfg(not(target_arch = "wasm32"))]
     fn device_event(&mut self, _: &ActiveEventLoop, _: DeviceId, e: DeviceEvent) {
         if let DeviceEvent::MouseMotion { delta } = e { if self.grabbed { self.hands.turn(delta.0 as f32, delta.1 as f32); } }
     }
@@ -236,6 +247,7 @@ pub fn run() {
     {
         use winit::platform::web::EventLoopExtWebSys;
         if web_sys::window().is_some_and(|w| w.navigator().max_touch_points() > 0) && app.game.settings.touch_controls { app.hands.device = Device::Touch; }
+        crate::mouse::listen();
         el.spawn_app(app);
     }
     #[cfg(not(target_arch = "wasm32"))]

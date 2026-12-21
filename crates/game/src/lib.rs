@@ -4,6 +4,7 @@
 pub mod game;
 pub mod hands;
 pub mod keys;
+pub mod mouse;
 pub mod shell;
 #[cfg(all(feature = "steam", not(target_arch = "wasm32")))]
 mod steam;
