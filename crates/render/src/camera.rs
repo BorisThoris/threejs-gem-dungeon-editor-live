@@ -1,0 +1,172 @@
+//! The player's eyes: where they are, which way they point, and everything that jolts them.
+
+use gem_core::map::{Floor, SOLID};
+use gem_core::{Act, View, World, tuning::*};
+use std::f32::consts::{FRAC_PI_2, TAU};
+
+pub const NEAR: f32 = 0.05;
+pub const FAR: f32 = 64.;
+
+pub type V3 = [f32; 3];
+pub fn dot(a: V3, b: V3) -> f32 { a[0] * b[0] + a[1] * b[1] + a[2] * b[2] }
+pub fn mix(a: f32, b: f32, k: f32) -> f32 { a + (b - a) * k }
+fn turn(from: f32, to: f32) -> f32 { (to - from + TAU / 2.).rem_euclid(TAU) - TAU / 2. }
+
+#[derive(Default)]
+pub struct Camera {
+    pub eye: V3, pub right: V3, pub up: V3, pub fwd: V3, /// Tangents of half the field of view.
+    pub tan: (f32, f32),
+    pub yaw: f32, pub pitch: f32,
+    placed: bool, /// Height of the ground underfoot, smoothed over steps.
+    ground: f32, /// How far along a stride, in steps, and how much of the rocking applies.
+    pub stride: f32, pub gait: f32,
+    /// Thrown back by a gun, and settling. Radians.
+    pub kick: f32, kick_v: f32, /// Knocked aside by a blow.
+    pub knock: f32, dash: f32, fall: f32,
+    /// How fast the view is turning, smoothed; the hands lag behind it.
+    pub swing: (f32, f32),
+}
+
+impl Camera {
+    pub fn forget(&mut self) { self.placed = false; }
+    pub fn recoil(&mut self, v: f32) { self.kick_v += v; }
+
+    pub fn follow(&mut self, w: &World, view: View, alpha: f32, dt: f32, bob: bool) {
+        let p = &w.player;
+        let (x, y) = (mix(p.px, p.x, alpha), mix(p.py, p.y, alpha));
+        let ground = w.floor.ground_at(x, y);
+        if !self.placed || (x - self.eye[0]).hypot(y - self.eye[1]) > 4. { (self.placed, self.ground, self.yaw, self.pitch, self.fall) = (true, ground, view.yaw, view.pitch, 0.); }
+        let k = |rate: f32| 1. - (-dt * rate).exp();
+        self.ground += (ground - self.ground) * k(14.);
+        if dt > 0. {
+            let to = (turn(self.yaw, view.yaw) / dt, (view.pitch - self.pitch) / dt);
+            self.swing.0 += (to.0.clamp(-9., 9.) - self.swing.0) * k(12.);
+            self.swing.1 += (to.1.clamp(-6., 6.) - self.swing.1) * k(12.);
+        }
+        (self.yaw, self.pitch) = (view.yaw, view.pitch.clamp(-1.4, 1.4));
+        let speed = p.vx.hypot(p.vy);
+        self.gait += ((speed / WALK).min(1.5) - self.gait) * k(9.);
+        self.stride += speed * dt / 1.9;
+        self.dash += ((p.sprinting && speed > WALK) as u8 as f32 - self.dash) * k(7.);
+        // A stiff spring brings the gun hand, and the head, back down.
+        self.kick_v += (-self.kick * 170. - self.kick_v * 20.) * dt;
+        self.kick += self.kick_v * dt;
+        self.knock *= 1. - k(7.);
+        self.fall += ((p.act == Act::Dead) as u8 as f32 - self.fall) * k(3.5);
+        let rock = if bob { self.gait } else { 0. };
+        let s = (self.stride * TAU / 2.).sin();
+        self.eye = [x, y, self.ground + mix(EYE_H, 0.3, self.fall) + (s * s - 0.5) * 0.055 * rock];
+        let lean = (self.stride * TAU / 2.).cos() * 0.0035 * rock + self.knock * 0.09 + self.fall * 0.5 - (p.vy * self.yaw.cos() - p.vx * self.yaw.sin()) * -0.0012;
+        self.aim(self.yaw, self.pitch + self.kick, lean);
+    }
+
+    /// The title screen's slow walk.
+    pub fn stroll(&mut self, f: &Floor, path: &[(f32, f32)], time: f32, dt: f32) {
+        if path.len() < 2 { self.eye = [f.start.0, f.start.1, EYE_H]; self.aim(0., 0., 0.); return; }
+        let at = |d: f32| {
+            // There and back again, easing at the ends.
+            let n = (path.len() - 1) as f32;
+            let u = d.clamp(0., n);
+            let i = (u as usize).min(path.len() - 2);
+            (mix(path[i].0, path[i + 1].0, u - i as f32), mix(path[i].1, path[i + 1].1, u - i as f32))
+        };
+        let n = (path.len() - 1) as f32;
+        let d = (1. - (time * 0.75 / n * TAU / 2.).cos()) * 0.5 * n;
+        let back = (time * 0.75 / n).rem_euclid(2.) > 1.;
+        let (x, y) = at(d);
+        let to = at(if back { d - 3.5 } else { d + 3.5 });
+        let want = if (to.0 - x).hypot(to.1 - y) > 0.5 { (to.1 - y).atan2(to.0 - x) } else { self.yaw + 0.3 };
+        let k = if self.placed { 1. - (-dt * 0.9).exp() } else { 1. };
+        if !self.placed { self.yaw = want; self.ground = f.ground_at(x, y); self.placed = true; }
+        self.yaw += turn(self.yaw, want) * k;
+        self.ground += (f.ground_at(x, y) - self.ground) * k.max(dt * 3.).min(1.);
+        self.eye = [x, y, self.ground + EYE_H + (time * 1.9).sin() * 0.012];
+        self.aim(self.yaw + (time * 0.21).sin() * 0.16, (time * 0.17).sin() * 0.05, 0.);
+    }
+
+    /// Shaking adds to where the eyes point, not to where they are, so it never pushes them into a wall.
+    pub fn shake(&mut self, t: f32, time: f32) {
+        if t <= 0. { return; }
+        let n = |a: f32, b: f32| (time * a).sin() * 0.6 + (time * b).sin() * 0.4;
+        let (yaw, pitch) = (self.fwd[1].atan2(self.fwd[0]), self.fwd[2].clamp(-1., 1.).asin());
+        self.aim(yaw + n(61., 37.3) * t * 0.05, pitch + n(53.7, 41.9) * t * 0.05, n(47.1, 29.) * t * 0.06);
+    }
+
+    fn aim(&mut self, yaw: f32, pitch: f32, roll: f32) {
+        let ((sy, cy), (sp, cp), (sr, cr)) = (yaw.sin_cos(), pitch.sin_cos(), roll.sin_cos());
+        self.fwd = [cy * cp, sy * cp, sp];
+        let (r, u) = ([-sy, cy, 0.], [-cy * sp, -sy * sp, cp]);
+        self.right = std::array::from_fn(|i| r[i] * cr + u[i] * sr);
+        self.up = std::array::from_fn(|i| u[i] * cr - r[i] * sr);
+    }
+
+    /// `fov`: degrees across a 16:9 picture. Wider pictures see more to the sides, never less above and below.
+    pub fn lens(&mut self, fov: f32, w: u32, h: u32) {
+        let t = ((fov.clamp(50., 130.) + self.dash * 5.).to_radians() * 0.5).tan() * 9. / 16.;
+        self.tan = (t * w as f32 / h as f32, t);
+    }
+
+    pub fn local(&self, p: V3) -> V3 { let d = [p[0] - self.eye[0], p[1] - self.eye[1], p[2] - self.eye[2]]; [dot(d, self.right), dot(d, self.up), dot(d, self.fwd)] }
+    /// -1..1 across the picture, y up; None behind the eye.
+    pub fn project(&self, p: V3) -> Option<(f32, f32)> { let l = self.local(p); (l[2] > NEAR).then(|| (l[0] / l[2] / self.tan.0, l[1] / l[2] / self.tan.1)) }
+
+    /// The box a ball covers on the picture as x0, y0, x1, y1 with y up, or None when it is out of sight.
+    pub fn cover(&self, p: V3, r: f32) -> Option<[f32; 4]> {
+        let l = self.local(p);
+        if l[2] < -r || l[2] > FAR + r { return None; }
+        let span = |a: f32, t: f32| {
+            let d = a.hypot(l[2]);
+            if d <= r * 1.001 { return Some((-1., 1.)); }
+            let (mid, half) = (a.atan2(l[2]), (r / d).asin());
+            let side = |v: f32| if v <= -FRAC_PI_2 + 0.01 { -1. } else if v >= FRAC_PI_2 - 0.01 { 1. } else { (v.tan() / t).clamp(-1., 1.) };
+            let (lo, hi) = (side(mid - half), side(mid + half));
+            (lo < hi).then_some((lo, hi))
+        };
+        let ((x0, x1), (y0, y1)) = (span(l[0], self.tan.0)?, span(l[1], self.tan.1)?);
+        Some([x0, y0, x1, y1])
+    }
+    pub fn sees(&self, p: V3, r: f32) -> bool {
+        let l = self.local(p);
+        l[2] > -r && l[2] < FAR && l[0].abs() < l[2].max(0.) * self.tan.0 + r * (1. + self.tan.0) && l[1].abs() < l[2].max(0.) * self.tan.1 + r * (1. + self.tan.1)
+    }
+}
+
+/// A walk through a floor for the title screen: from the way in to a room some way off, keeping clear of walls.
+pub fn wander(f: &Floor) -> Vec<(f32, f32)> {
+    let n = f.tiles.len();
+    let free = |i: usize| f.tiles[i].open() && (f.flags[i] & SOLID == 0 || f.door_at[i] >= 0);
+    // Steps beside a wall or a table cost more than steps down the middle.
+    let near: Vec<u32> = (0..n).map(|i| {
+        let (x, y) = (i as i32 % f.w, i as i32 / f.w);
+        (-1..=1).flat_map(|b| (-1..=1).map(move |a| (a, b))).filter(|(a, b)| { let (x, y) = (x + a, y + b); x < 0 || y < 0 || x >= f.w || y >= f.h || !free((y * f.w + x) as usize) }).count() as u32
+    }).collect();
+    let mut best = vec![(u32::MAX, usize::MAX); n];
+    let mut heap = std::collections::BinaryHeap::new();
+    let start = f.idx(f.start.0, f.start.1);
+    best[start] = (0, start);
+    heap.push((std::cmp::Reverse(0u32), start));
+    while let Some((std::cmp::Reverse(c), i)) = heap.pop() {
+        if c > best[i].0 { continue; }
+        let (x, y) = (i as i32 % f.w, i as i32 / f.w);
+        for (a, b) in [(1, 0), (0, 1), (-1, 0), (0, -1)] {
+            let (x, y) = (x + a, y + b);
+            if x < 0 || y < 0 || x >= f.w || y >= f.h { continue; }
+            let j = (y * f.w + x) as usize;
+            let to = c + 2 + near[j];
+            if free(j) && to < best[j].0 { best[j] = (to, i); heap.push((std::cmp::Reverse(to), j)); }
+        }
+    }
+    let Some(end) = f.rooms.iter().filter(|r| (2..=4).contains(&r.dist)).filter_map(|r| { let i = f.idx(r.x as f32 + r.w as f32 / 2., r.y as f32 + r.h as f32 / 2.); (best[i].0 < u32::MAX).then_some((r.dist, i)) }).max().map(|e| e.1) else { return vec![f.start] };
+    let mut tiles = vec![];
+    let mut i = end;
+    while i != start { tiles.push((i as i32 % f.w, i as i32 / f.w)); i = best[i].1; }
+    tiles.push((start as i32 % f.w, start as i32 / f.w));
+    tiles.reverse();
+    // Round the corners off.
+    (0..tiles.len()).map(|i| {
+        let (a, b) = (i.saturating_sub(2), (i + 2).min(tiles.len() - 1));
+        let k = (b - a + 1) as f32;
+        let (sx, sy) = tiles[a..=b].iter().fold((0., 0.), |s, t| (s.0 + t.0 as f32 + 0.5, s.1 + t.1 as f32 + 0.5));
+        (sx / k, sy / k)
+    }).collect()
+}

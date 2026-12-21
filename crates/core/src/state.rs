@@ -1,0 +1,204 @@
+//! Everything a run is made of, as plain data. The simulation is the only writer; the renderer, the audio and the
+//! interface read it between steps and drain `World::events`.
+//!
+//! World space: one unit is one tile. `x` runs east, `y` runs SOUTH, height `h` runs up. Angles are
+//! `(dy).atan2(dx)` with y south, so 0 is east and PI/2 is south. Time is in seconds.
+
+use crate::data::*;
+use crate::map::{Floor, MobKind};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Act { #[default] Idle, Walk, Run, Attack, Shove, Hurt, Dead }
+
+#[derive(Clone, Debug, Default)]
+pub struct Player {
+    /// Now, and one step ago. Draw at lerp(prev, now, alpha).
+    pub x: f32, pub y: f32, pub px: f32, pub py: f32,
+    /// Speed over the ground, in units a second. It builds and dies quickly, not at once.
+    pub vx: f32, pub vy: f32,
+    pub face: f32, pub moving: bool, pub sprinting: bool,
+    pub act: Act, /// Seconds since `act` began.
+    pub act_t: f32, /// World times when the next swing and the next shove are allowed.
+    pub ready_at: f32, pub shove_at: f32,
+    pub weapon: Weapon, pub weapons: Vec<Weapon>,
+    pub lives: i32, pub max_lives: i32, /// World time until which nothing can hurt the player.
+    pub safe_until: f32,
+    pub gems: i32, pub keys: i32, pub kits: i32, /// Powder and ball for the guns.
+    pub charges: i32, /// The substance itself, 0..=100. Loads an empty gun, feeds a dry lamp, and when full becomes a life.
+    pub ether: f32, /// World time until which the blade is on fire.
+    pub blade_lit_until: f32,
+    pub oil: f32, pub lamp_up: bool, /// 0..1 while the lamp is being raised, 1 when it is up.
+    pub raise: f32, /// How far the player's own lamp lights, with band, gloom and raising already counted.
+    pub sees: f32,
+    /// The satchel. The first four are the belt.
+    pub items: Vec<Item>, pub slots: usize, pub known: Vec<Item>, pub relics: Vec<Relic>,
+    pub swift_until: f32, pub mire_until: f32, pub gloom_until: f32,
+    /// Room index, or -1 in a passage.
+    pub room: i32, /// 0..1: how lit the player is, and so how quickly they are seen.
+    pub exposure: f32,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Mode { #[default] Idle, Wander, Seek, Chase, Windup, Attack, Stagger, Flee, Sleep, Rise, Away, Down, Kneel, Dead, Carry }
+
+#[derive(Clone, Debug)]
+pub struct Mob {
+    pub id: u32, pub kind: MobKind, pub x: f32, pub y: f32, pub px: f32, pub py: f32,
+    /// Height off the ground, for things that fly.
+    pub h: f32,
+    pub face: f32, pub mode: Mode, /// Seconds since `mode` began.
+    pub t: f32,
+    pub hp: i32, pub max_hp: i32, pub moving: bool, /// World time until which it flashes from a blow.
+    pub hurt_until: f32, pub room: i32, pub gone: bool,
+    /// Kind-specific. Sentry: beam angle. Toad: 1 when under. Bats: 0 roosting, 0..1 stirring, 1 flying.
+    pub v: f32,
+    /// The grains it is holding, and what it was doing before this and how far through that it got. See `ether`.
+    pub body: crate::ether::Body, pub was: (gem_matter::Act, f32), /// Seconds since it stopped doing that.
+    pub since: f32,
+    // --- the simulation's own business ---
+    pub tx: f32, pub ty: f32, pub timer: f32, pub wounds: i32, pub flag: bool,
+}
+
+/// One burning tile. Heat 0..1 is how tall the flame stands.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Fire { pub x: i32, pub y: i32, pub heat: f32, pub fuel: f32 }
+
+#[derive(Clone, Debug, Default)]
+pub struct Prompt { pub text: String, pub x: f32, pub y: f32, /// False when it can be read but not done.
+    pub ok: bool }
+
+/// The spinning arms that wake when the arena's gem is lifted. World times.
+#[derive(Clone, Debug)]
+pub struct Arena { pub x: f32, pub y: f32, pub from: f32, pub until: f32, pub angle: f32, pub arms: u32, pub inner: f32, pub outer: f32, pub room: i32 }
+
+/// Hurt only while `!warning && beat > 0`: after a strike lands, until the next is drawn.
+#[derive(Clone, Debug)]
+pub struct Boss { pub hp: i32, pub max: i32, pub x: f32, pub y: f32, pub beat: i32, /// The struck zone is lit and about to land.
+    pub warning: bool, /// 0..1 through the warning.
+    pub progress: f32, /// Outside `radius` is struck, rather than inside.
+    pub outer: bool, pub radius: f32 }
+
+#[derive(Clone, Debug)]
+pub struct Memory { pub room: i32, /// Plate now flashing (its `n`), or -1.
+    pub show: i32, pub playing: bool, pub expect: usize, pub order: Vec<i32>, pub t: f32 }
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Phase { #[default] Play, /// Between floors: the screen is dark and names the next floor.
+    Descend, /// At the last stair, toll paid: the player chooses the Crown Chamber or another cycle.
+    Crossroads, Won, Lost }
+
+#[derive(Clone, Debug, Default)]
+pub struct Stats { pub taken: i32, pub spent: i32, pub lives_lost: i32, pub kills: i32, pub rooms: i32, pub seconds: f32, pub floor_lamp: bool }
+
+#[derive(Clone, Debug, Default)]
+pub struct Lore { /// What an unknown kind looks like, by `Item as usize`.
+    pub unknown: Vec<String>, /// Which potion colour (0 cloudy, 1 amber, 2 inky, 3 green).
+    pub tint: Vec<u8>, pub charge: Vec<Charge> }
+
+/// A light the simulation knows about, so what you see and what sees you agree.
+#[derive(Clone, Copy, Debug)]
+pub struct Light { pub x: f32, pub y: f32, pub h: f32, pub radius: f32, pub kind: LightKind }
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum LightKind { Lamp, Brazier, Torch, Wisp, Warden, Sentry, Ward, Moth, Shop, Font, Boss, Bomb, Fire }
+
+pub struct World {
+    pub seed: u32, pub cycle: u32, pub delver: Delver,
+    pub floor: Floor, /// 1..=3, or 4 in the Crown Chamber.
+    pub depth: u32,
+    pub phase: Phase, pub phase_t: f32, pub time: f32, /// Seconds on this floor.
+    pub dwell: f32,
+    /// Pieces of creatures that belong to nobody yet, and what is burning.
+    /// Every grain nobody holds.
+    pub grains: Vec<crate::ether::Grain>, pub fires: Vec<Fire>,
+    pub player: Player, pub mobs: Vec<Mob>, /// Rebuilt every step.
+    pub lights: Vec<Light>,
+    pub alarm: f32, pub heat: f32,
+    /// What the Warden is doing, in words; empty when there is none.
+    pub warden_says: &'static str,
+    pub toll: i32, pub prompt: Option<Prompt>,
+    /// The newest line of narration, and when it was said.
+    pub notice: String, pub notice_at: f32,
+    pub mapped: bool, pub lore: Lore,
+    pub arena: Option<Arena>, pub boss: Option<Boss>, pub memory: Option<Memory>,
+    pub stats: Stats, pub ended_by: &'static str,
+    /// Deeds earned this run, newest last.
+    pub deeds: Vec<Deed>,
+    /// Drained by the shell every frame.
+    pub events: Vec<Event>,
+    pub(crate) sim: crate::sim::Hidden,
+}
+
+/// Something that happened, somewhere. `n` is a size, count or index where one makes sense.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Event { pub kind: Ev, pub x: f32, pub y: f32, pub n: f32,
+    /// For things made of grains: the height it happened at, how many it happened to (for `Grain`, its colour as 0xRRGGBB;
+    /// for `Smash`, one more than the `Figure` that broke), and whose they were.
+    pub h: f32, pub cells: u64, pub mob: Option<MobKind> }
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash, Default)]
+pub enum Ev {
+    /// n: 0 walk, 1 run.
+    #[default] Step, Splash, /// n: weapon index.
+    Swing, /// A gun goes off. n: weapon index.
+    Shoot, /// A ball lands on wall or furniture. n: height above the ground.
+    Puff, /// The trigger pulled on nothing.
+    DryFire, /// Another weapon comes to hand. n: weapon index.
+    Draw, /// n: how many.
+    Charges, Shove, Hit, Kill, Hurt, Die,
+    Gem, Vein, Key, Chest, ItemGet, Drink, Read, Buy, Deny, Heal, RelicGet, WeaponGet,
+    LampUp, LampDown, EnterRoom,
+    DoorOpen, DoorShut, Unlock, Bar, Unbar, BarHit, GrateDrop, GrateLift, GrateBreak,
+    SpikesArm, SpikesUp, /// n: direction the bolt flies, in radians.
+    Dart, FlagCrack, FlagFall,
+    BombLit, BombTick, Boom, Smash, WallOpen, Draft, SnareSet, SnareSprung, WardSet, Rattle, Echo,
+    /// n: the plate's own number.
+    Plate, PlateGood, PlateBad, PuzzleWon,
+    /// A piece cut off a creature. n: the angle of the cut on screen, in radians.
+    Shed, Grain, /// A piece comes apart and flies into the HUD. n: ether gained.
+    Unravel, /// A piece knits itself into a creature. n: that creature's id.
+    Knit, /// Pieces stand up together.
+    HuskRise, /// Something catches fire.
+    Ignite, /// Something has burnt up. n: its ThingKind, or -1 for a piece.
+    Consumed, /// The Warden drags ether out of the HUD. n: how much.
+    Pull, /// A hundred ether became a life.
+    Mend, /// Ether leaves the HUD for the empty gun. n: how much.
+    EtherShot, /// The blade passes through flame and keeps it.
+    BladeLit,
+    ArenaStart, ArenaEnd, BossBeat, BossStrike, BossDead,
+    WardenStep, WardenSpots, WardenLoses, WardenSwing, WardenStagger, WardenRout, WardenReturns,
+    BoneRise, BoneSwing, BoneDown, HarrierCome, HarrierDive, HarrierDown, ThiefCome, ThiefTakes, ThiefCaught, ThiefAway,
+    SentrySees, SentryAlarm, BatsStir, BatsBurst, RatSqueak, ToadCroak, ToadPlop, MothSettles, WispCalls,
+    KeeperSwing, KeeperKneels, KeeperRises, ReaperComes, ReaperStrikes,
+    /// n: the new alarm.
+    AlarmUp, /// n: the heat band reached, 1..=4.
+    HeatUp, Descend, FloorStart, Win, Lose, DeedDone, Notice,
+}
+
+/// One step's worth of intent, filled in by the shell. The booleans past `sprint` are true for one step per press.
+#[derive(Clone, Copy, Debug)]
+pub struct Input {
+    /// Movement, length 0..=1.
+    pub mx: f32, pub my: f32,
+    /// How far up the eyes are turned, in radians: where on a body the blow lands.
+    pub pitch: f32,
+    /// Facing in radians, or None to face the way you walk, with gentle help towards a threat.
+    pub aim: Option<f32>,
+    pub sprint: bool, pub attack: bool, pub shove: bool, pub use_: bool, pub lamp: bool, pub bar: bool, pub mark: bool, pub drop_key: bool, /// Bring the next weapon to hand (or the previous).
+    pub next: bool, pub prev: bool,
+    /// 1..=4 to use that belt slot, 0 for none.
+    pub slot: u8,
+}
+impl Default for Input {
+    fn default() -> Self { Self { mx: 0., my: 0., pitch: 0., aim: None, sprint: false, attack: false, shove: false, use_: false, lamp: false, bar: false, mark: false, drop_key: false, next: false, prev: false, slot: 0 } }
+}
+
+/// Where the player's eyes are pointed. The shell owns it, so looking is as smooth as the screen; the rules only ever hear
+/// the yaw, as `Input::aim`. Yaw is a world angle (0 east, PI/2 south); pitch is up when positive. Radians.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct View { pub yaw: f32, pub pitch: f32 }
+
+/// What a machine remembers between runs. A record, not a progression: nothing here changes a run.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Records {
+    pub runs: u32, pub escapes: u32, pub best_haul: i32, pub deepest: u32, /// Seconds; 0 when nobody has escaped.
+    pub fastest: f32, pub gems_ever: u32, pub escaped_as: Vec<Delver>, pub deeds: Vec<Deed>, pub last_delver: Option<Delver>,
+}

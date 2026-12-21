@@ -1,0 +1,258 @@
+//! Every screen the interface has, set up by hand: the example draws them, the layout test measures them.
+//! The parent names the interface crate `ui_api`, since the test lives inside it and the example outside.
+
+use super::ui_api::{Ctx, Device, Press, Settings, Ui, UiFrame, Action};
+use gem_art::Atlas;
+use gem_core::map::{DoorKind, MobKind, RoomKind, ThingKind};
+use gem_core::*;
+
+pub struct Scene { pub name: &'static str, pub world: Option<World>, pub paused: bool, pub device: Device, pub records: Records, pub settings: Settings, pub resume: bool,
+    /// Pressed one a frame, with a pause between, before the picture is taken.
+    pub script: Vec<Press>, pub events: Vec<Event>, pub toast: Option<&'static str>,
+    /// The events, and what they did, come only once all is settled, and the picture this many frames after.
+    pub late: Option<u32>, pub then: fn(&mut World) }
+
+pub fn png(w: u32, h: u32, px: &[u8]) -> Vec<u8> {
+    let mut out = vec![];
+    let mut e = png::Encoder::new(&mut out, w, h);
+    e.set_color(png::ColorType::Rgba);
+    e.set_depth(png::BitDepth::Eight);
+    e.write_header().unwrap().write_image_data(px).unwrap();
+    out
+}
+/// The baked atlas if there is one, else a stand-in with blocks of about the right size.
+pub fn atlas() -> (Atlas, bool) {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/");
+    let read = |n: &str| std::fs::read(format!("{dir}{n}")).unwrap_or_default();
+    let (c, a, t) = (read("color.png"), read("shape.png"), read("atlas.bin"));
+    let frames: u32 = gem_art::SPECS.iter().map(gem_art::frame_count).sum();
+    if !c.is_empty() && !a.is_empty() && t.len() == frames as usize * 12 { return (Atlas::decode(&c, &a, &t), true); }
+    let mut px = vec![0u8; 256 * 256 * 4];
+    for y in 0..256usize { for x in 0..256usize {
+        let i = (y * 256 + x) * 4;
+        let c = if y < 120 && x < 160 { let e = (y / 12) % 2 * 10; if y % 12 == 0 || (x + e) % 20 == 0 { [70, 64, 74, 255] } else { [112, 104, 116, 255] } }
+            else if (170..194).contains(&x) && y < 36 { let (dx, dy) = (x as i32 - 182, y as i32); if (dy < 12 && dx * dx + (dy - 6) * (dy - 6) < 30) || (dy >= 11 && dx.abs() < 4 + dy / 5) { [150, 110, 84, 255] } else { [0; 4] } }
+            else if (200..214).contains(&x) && y < 16 { let (dx, dy) = (x as i32 - 207, y as i32 - 8); if dx * dx + dy * dy < 40 { [96, 150, 170, 255] } else { [0; 4] } } else { [0; 4] };
+        px[i..i + 4].copy_from_slice(&c);
+    } }
+    let mut table = vec![];
+    for s in gem_art::SPECS { for _ in 0..gem_art::frame_count(s) {
+        let v: [i16; 6] = if s.name.starts_with("floor_") || s.name.starts_with("top_") { [0, 0, 160, 120, 0, 0] } else if s.name.starts_with("wall_") { [0, 0, 160, 36, 0, 0] }
+            else if s.name == "stairs" { [0, 0, 60, 34, 30, 34] } else if s.dirs == 8 || s.name == "crown" || s.name == "keeper" { [170, 0, 24, 36, 12, 35] } else { [200, 0, 14, 16, 7, 15] };
+        for n in v { table.extend_from_slice(&n.to_le_bytes()); }
+    } }
+    let page = png(256, 256, &px);
+    (Atlas::decode(&page, &page, &table), false)
+}
+
+fn at(k: impl Fn(&mut Press)) -> Press { let mut p = Press::default(); k(&mut p); p }
+pub fn down() -> Press { at(|p| p.down = true) }
+pub fn up() -> Press { at(|p| p.up = true) }
+pub fn right() -> Press { at(|p| p.right = true) }
+pub fn ok() -> Press { at(|p| p.accept = true) }
+
+fn some_records() -> Records {
+    Records { runs: 23, escapes: 4, best_haul: 17, deepest: 4, fastest: 1284., gems_ever: 188, escaped_as: vec![Delver::Vagrant, Delver::Courier, Delver::Pilgrim], deeds: vec![Deed::Escape, Deed::Haul, Deed::NotToday, Deed::ThroughWall], last_delver: Some(Delver::Robber) }
+}
+/// Someone halfway down floor two with a bit of everything.
+pub fn run(seed: u32, who: Delver) -> World {
+    let mut w = World::new(seed, who);
+    for _ in 0..240 { w.step(&Input::default()); }
+    w.phase = Phase::Play;
+    let near = w.floor.rooms[0].links.clone();
+    w.floor.rooms[0].visited = true;
+    for r in near { w.floor.rooms[r].visited = true; for n in w.floor.rooms[r].links.clone() { w.floor.rooms[n].visited = n % 2 == 0; } }
+    w.player.gems = 2;
+    w.player.lives = 2;
+    w.player.items = vec![Item::Healing, Item::Bomb, Item::Gloom, Item::Snare, Item::Mapping, Item::Mire, Item::Rattle];
+    w.player.known = vec![Item::Bomb, Item::Healing, Item::Gloom];
+    w.lore.charge[Item::Healing as usize] = Charge::Blessed;
+    w.lore.charge[Item::Gloom as usize] = Charge::Cursed;
+    w.player.relics = vec![Relic::Chit, Relic::Rod, Relic::Tally];
+    w.player.weapons = vec![Weapon::Sword, Weapon::Spear, Weapon::Axe, Weapon::Pistol, Weapon::Blunderbuss];
+    w.player.charges = 11;
+    w.player.keys = 1;
+    w.player.lamp_up = true;
+    w.player.raise = 1.;
+    w.player.oil = 63.;
+    w.player.exposure = 0.5;
+    w.alarm = 2.;
+    w.heat = 3.;
+    w.warden_says = "The Warden heard something";
+    w.stats.seconds = 417.;
+    w.notice.clear();
+    w.prompt = None;
+    w
+}
+fn all_known(w: &mut World) {
+    for r in &mut w.floor.rooms { r.visited |= r.kind != RoomKind::Secret && r.id % 4 != 3; r.charted = r.kind != RoomKind::Secret; }
+    let crack = w.floor.doors.iter().find(|d| d.kind == DoorKind::Crack).map(|d| d.room);
+    if let Some(r) = crack { w.floor.rooms[r].felt = true; }
+    let mut n = 0;
+    let time = w.time;
+    for d in w.floor.doors.iter_mut().filter(|d| d.kind == DoorKind::Door) { n += 1; if n == 2 { d.barred = true; }
+        if n == 5 { d.grate_until = time + 9.; } }
+    w.floor.rooms[1].marked = true;
+}
+
+pub fn scenes() -> Vec<Scene> {
+    let s = |name, world: Option<World>, paused, script: Vec<Press>| Scene { name, world, paused, device: Device::Keyboard, records: some_records(), settings: keyed(), resume: true, script, events: vec![], toast: None, late: None, then: |_| {} };
+    let base = || run(404, Delver::Robber);
+    let mut v = vec![
+        s("title", None, false, vec![down()]),
+        s("choose", None, false, vec![down(), ok()]),
+        Scene { device: Device::Pad, ..s("choose_pilgrim", None, false, vec![down(), ok(), right(), right(), right()]) },
+        s("seed", None, false, vec![down(), ok(), up(), ok(), at(|p| p.digit = Some(4)), at(|p| p.digit = Some(0)), at(|p| p.digit = Some(4)), down()]),
+        s("deeds", None, false, vec![down(), down(), ok(), down()]),
+        s("records", None, false, vec![up(), up(), up(), ok()]),
+        s("options", None, false, vec![up(), up(), ok(), down()]),
+        s("options_keys", None, false, { let mut k = vec![up(), up(), ok()]; k.extend(vec![down(); 17]); k.push(ok()); k }),
+    ];
+    let mut w = base();
+    w.notice = "Inside: a cursed cloudy potion, and a coil of black wire.".into();
+    w.notice_at = w.time - 1.;
+    v.push(s("hud", Some(w), false, vec![]));
+
+    let mut w = base();
+    let t = w.time;
+    w.player.gems = 6; w.player.lives = 1; w.player.oil = 9.; w.player.lamp_up = false; w.player.raise = 0.; w.player.exposure = 0.05;
+    (w.player.swift_until, w.player.mire_until) = (t + 9., t + 5.);
+    (w.player.ready_at, w.player.shove_at) = (t + 0.3, t + 0.8);
+    w.alarm = 6.; w.heat = 9.; w.warden_says = "The Warden has you";
+    if let Some(m) = w.mobs.iter_mut().find(|m| m.kind == MobKind::Warden) { (m.mode, m.x, m.y) = (Mode::Chase, w.player.x - 4., w.player.y + 3.); }
+    let (px, py) = (w.player.x, w.player.y);
+    w.prompt = Some(Prompt { text: "Foreman's Tally. Plain rooms on later floors are more often paying ones.: 2 gems (dips into your passage)".into(), x: px + 1., y: py, ok: true });
+    w.notice = "The Assayer's Chit makes a pair: The Full Count. Every vault from here down is a hoard.".into();
+    w.notice_at = t;
+    let mut c = s("hud_chased", Some(w), false, vec![]);
+    c.settings.captions = true;
+    c.events = [(Ev::Hurt, -2., 2.), (Ev::WardenStep, 4., 0.), (Ev::BarHit, -3., 1.), (Ev::ReaperComes, 0., 6.), (Ev::WardenReturns, 0., -5.)].map(|(kind, x, y)| Event { kind, x: px + x, y: py + y, n: 0., ..Default::default() }).to_vec();
+    c.toast = Some("Deed: Behind the Wall");
+    v.push(c);
+
+    let mut w = base();
+    w.prompt = Some(Prompt { text: "The door asks 5. You are 3 short".into(), x: w.player.x, y: w.player.y - 1., ok: false });
+    w.player.gloom_until = w.time + 20.;
+    (w.player.weapon, w.player.charges) = (Weapon::Pistol, 0);
+    v.push(Scene { device: Device::Pad, ..s("hud_gloom_pad", Some(w), false, vec![]) });
+
+    let mut w = base();
+    w.boss = Some(Boss { hp: 15, max: 24, x: 0., y: 0., beat: 1, warning: true, progress: 0.6, outer: true, radius: 3.6 });
+    w.toll = 0; w.warden_says = "";
+    w.prompt = Some(Prompt { text: "Take the gem".into(), x: w.player.x, y: w.player.y, ok: true });
+    let mut c = s("hud_boss_contrast", Some(w), false, vec![]);
+    c.settings.high_contrast = true;
+    v.push(c);
+
+    let mut w = base();
+    w.prompt = Some(Prompt { text: "Open the chest".into(), x: w.player.x + 1., y: w.player.y, ok: true });
+    w.arena = Some(Arena { x: 0., y: 0., from: 0., until: w.time + 8., angle: 0., arms: 3, inner: 1., outer: 5., room: 0 });
+    w.player.weapon = Weapon::Blunderbuss;
+    w.notice = "The doors drop. Walk with the gap.".into(); w.notice_at = w.time;
+    v.push(Scene { device: Device::Touch, ..s("hud_touch", Some(w), false, vec![]) });
+
+    // The faces, and the marks a blow leaves on either side.
+    for (name, who, lives, kind) in [("face_hurt", Delver::Vagrant, 2, Ev::Hurt), ("face_last", Delver::Pilgrim, 1, Ev::Hit), ("face_kill", Delver::Courier, 3, Ev::Kill), ("face_calm", Delver::Ratcatcher, 2, Ev::Step)] {
+        let mut w = run(404, who);
+        (w.player.lives, w.player.weapon) = (lives, Weapon::Pistol);
+        w.prompt = Some(Prompt { text: "Take the gem".into(), x: 0., y: 0., ok: true });
+        let e = Event { kind, x: w.player.x + 3., y: w.player.y + 1., n: 0., ..Default::default() };
+        v.push(Scene { events: vec![e], late: Some(3), ..s(name, Some(w), false, vec![]) });
+    }
+    // The substance: lying in its vessel, dragged out of it, a life breaking and a life built.
+    let mut w = base();
+    (w.player.ether, w.player.charges, w.player.weapon) = (62., 0, Weapon::Pistol);
+    let mut c = s("ether", Some(w), false, vec![]);
+    c.records.runs = 1;
+    c.events = vec![Event { kind: Ev::Shed, ..Default::default() }];
+    v.push(c);
+    let mut w = base();
+    (w.player.ether, w.player.gems, w.player.lives, w.warden_says, w.alarm) = (55., 16, 1, "The Warden has you", 6.);
+    let (px, py, f) = (w.player.x, w.player.y, w.player.face);
+    if let Some(m) = w.mobs.iter_mut().find(|m| m.kind == MobKind::Warden) { (m.mode, m.x, m.y) = (Mode::Chase, px - f.sin() * 2. + f.cos(), py + f.cos() * 2. + f.sin()); }
+    let e = Event { kind: Ev::Pull, x: px - f.sin() * 2. + f.cos(), y: py + f.cos() * 2. + f.sin(), n: 1.5, ..Default::default() };
+    let mut c = Scene { events: vec![e], ..s("ether_pulled", Some(w), false, vec![]) };
+    c.settings.captions = true;
+    v.push(c);
+    let mut w = base();
+    (w.player.ether, w.player.lives) = (30., 3);
+    let e = Event { kind: Ev::Hurt, x: w.player.x + 1., y: w.player.y + 2., ..Default::default() };
+    v.push(Scene { events: vec![e], late: Some(8), then: |w| w.player.lives = 2, ..s("ether_break", Some(w), false, vec![]) });
+    let mut w = base();
+    (w.player.ether, w.player.lives) = (97., 1);
+    let (x, y) = (w.player.x.floor() as i32, w.player.y.floor() as i32);
+    w.fires = vec![Fire { x: x + 1, y, heat: 1., fuel: 5. }];
+    v.push(Scene { events: vec![Event { kind: Ev::Mend, n: 1., ..Default::default() }], late: Some(18), then: |w| (w.player.lives, w.player.ether) = (2, 0.), ..s("ether_mend", Some(w), false, vec![]) });
+    // Whose ether it was: bone, a coat and what was under it, still their own colours; and gems landing in the count.
+    let of = |n: f32, cs: &[u64]| -> Vec<Event> { (0..240).map(|i| Event { kind: Ev::Grain, n, cells: cs[i * 7 % cs.len()], ..Default::default() }).collect() };
+    for (name, late) in [("gems_land", 15), ("ether_arrives", 50), ("ether_forgets", 180)] {
+        let mut w = base();
+        w.player.ether = 25.;
+        let mut e = of(0., &[0xE4D8B8, 0xCDBB94, 0x9A8866, 0x8C2A34, 0x5B3A6E, 0x3A2E2A]);
+        e.extend(of(1., &[0x78F0DC, 0x4AB6AE]));
+        e.push(Event { kind: Ev::Unravel, n: 40., ..Default::default() });
+        v.push(Scene { events: e, late: Some(late), then: |w| (w.player.ether, w.player.gems) = (65., w.player.gems + 1), ..s(name, Some(w), false, vec![]) });
+    }
+    v.push(s("pause", Some(base()), true, vec![down()]));
+    v.push(s("abandon", Some(base()), true, vec![up(), ok()]));
+    v.push(s("satchel", Some(base()), true, vec![down(), ok(), right()]));
+    v.push(s("satchel_use", Some(base()), true, vec![down(), ok(), right(), right(), ok()]));
+    v.push(s("satchel_arms", Some(base()), true, { let mut k = vec![down(), ok()]; k.extend(vec![right(); 4]); k.extend(vec![down(); 4]); k }));
+    v.push(s("satchel_relic", Some(base()), true, { let mut k = vec![down(), ok()]; k.extend(vec![right(); 4]); k.extend(vec![down(); 5]); k }));
+    let mut w = base();
+    w.player.items = Item::ALL.to_vec();
+    w.player.known = vec![Item::Bomb, Item::Snare];
+    v.push(s("naming", Some(w), true, vec![down(), ok(), down(), down(), down(), down(), ok(), right(), down(), right(), right(), down(), right()]));
+    let mut w = base();
+    all_known(&mut w);
+    v.push(s("map", Some(w), true, vec![down(), down(), ok()]));
+
+    let mut w = base();
+    (w.phase, w.phase_t, w.depth, w.toll) = (Phase::Descend, 2., 3, 7);
+    v.push(s("floor", Some(w), false, vec![]));
+    let mut w = base();
+    (w.phase, w.depth, w.player.gems) = (Phase::Crossroads, 3, 11);
+    v.push(s("crossroads", Some(w), false, vec![right()]));
+    let mut w = base();
+    (w.phase, w.depth, w.ended_by) = (Phase::Lost, 2, "a dart out of the wall");
+    w.deeds = vec![Deed::Bombed];
+    w.stats.kills = 9; w.stats.lives_lost = 3;
+    v.push(s("lost", Some(w), false, vec![]));
+    let mut w = base();
+    (w.phase, w.depth, w.player.gems, w.cycle, w.stats.seconds) = (Phase::Won, 4, 31, 2, 4210.);
+    w.seed = u32::MAX;
+    w.deeds = vec![Deed::Escape, Deed::Routed, Deed::EveryDraught, Deed::Slipped, Deed::Crowned, Deed::EveryDelver, Deed::Unspent, Deed::Reclaimed];
+    v.push(s("won", Some(w), false, vec![right()]));
+    let _ = ThingKind::Gem;
+    v
+}
+fn keyed() -> Settings { Settings { keys: std::array::from_fn(|i| i as u16 + 1), ..Settings::default() } }
+pub fn key_name(k: u16) -> String {
+    ["", "W", "S", "A", "D", "Left Shift", "E", "Left mouse", "Right mouse", "F", "R", "M", "Backspace", "Tab", "1", "2", "3", "4", "Q"].get(k as usize).unwrap_or(&"Num Enter").to_string()
+}
+
+/// Plays a scene until it has settled, and leaves the last frame in `out`.
+pub fn play(ui: &mut Ui, sc: &mut Scene, w: f32, h: f32, out: &mut UiFrame, mut each: impl FnMut(&mut Ui, &UiFrame)) -> Vec<Action> {
+    let mut settings = sc.settings.clone();
+    let mut acts = vec![];
+    if let Some(t) = sc.toast { ui.say(t); }
+    let world = &mut sc.world;
+    let mut frame = |ui: &mut Ui, world: &Option<World>, events: &[Event], press: Press, t: f32, out: &mut UiFrame| {
+        let to = |x: f32, y: f32, z: f32| { let p = world.as_ref().map_or((0., 0.), |w| (w.player.x, w.player.y)); (w / 2. + (x - p.0) * 20., h / 2. + (y - p.1) * 15. - z * 15.) };
+        if let Some(world) = world { ui.events(world, events); }
+        let ctx = Ctx { w, h, time: t, dt: 1. / 30., press, device: sc.device, world: world.as_ref(), paused: sc.paused, view: View { yaw: world.as_ref().map_or(0., |w| w.player.face), pitch: 0. }, records: &sc.records, can_resume: sc.resume, version: "2.0.0", key_name: &key_name, to_screen: &to, can_exit: true };
+        acts.extend(ui.frame(&ctx, &mut settings, out));
+    };
+    let mut t = 1.;
+    let early: &[Event] = if sc.late.is_none() { &sc.events } else { &[] };
+    for p in std::iter::once(Press::default()).chain(sc.script.iter().copied()) {
+        for i in 0..6 { frame(ui, world, early, if i == 0 { p } else { Press::default() }, t, out); t += 1. / 30.; }
+    }
+    for i in 0..24 { frame(ui, world, if i < 20 && early.iter().any(|e| e.kind == Ev::Pull) { early } else { &[] }, Press::default(), t, out); t += 1. / 30.; }
+    if let (Some(_), Some(w)) = (sc.late, world.as_mut()) { (sc.then)(w); }
+    if let Some(n) = sc.late {
+        for i in 0..n { frame(ui, world, if i == 0 { &sc.events } else { &[] }, Press::default(), t, out); t += 1. / 30.; }
+    }
+    each(ui, out);
+    acts
+}

@@ -12,8 +12,9 @@ dist
 dist-ssr
 *.local
 
-# Packaged desktop builds (electron-builder output; ~150MB per AppImage)
-dist-electron
+# Rust output, and packaged builds
+target
+release
 
 # Editor directories and files
 .vscode/*
@@ -26,19 +27,5 @@ dist-electron
 *.sln
 *.sw?
 
-# The authoring bench writes its output beside itself; the shipped copy
-# lives in src/content/templates.json.
-scripts/authoring/authored.json
-
-# Local world-building browser review captures.
-output/world-review/
-output/playwright/
-output/scenario-review/
-output/creature-gallery/
-output/verification/
-output/audio/
-output/pursuit-verify/
-output/signal-graph.png
-output/test-hall.png
 # recorded trailer masters (scripts/build-project-trailers.mjs)
 project-media/.captures/

@@ -1,0 +1,383 @@
+//! Draws the dungeon through the player's eyes: pixel art lit as if it were solid.
+//!
+//! A frame, at a virtual size near 640 x 360:
+//! 1. colour, normal and distance of everything visible (grains, then the floor),
+//! 2. light, one box per flame, each pixel walking the tile grid for its shadows,
+//! 3. colour x light, then effects over it, then the hands,
+//! 4. bloom and the grade, then the interface, still at that size: the picture,
+//! 5. a whole-number upscale to the window.
+
+mod camera;
+mod ether;
+mod fx;
+mod gpu;
+mod grains;
+mod hands;
+mod level;
+mod look;
+mod scene;
+
+use camera::{Camera, FAR, NEAR};
+use fx::Fx;
+use gem_art::Atlas;
+use gem_core::map::{Biome, Floor, Options};
+use gem_core::{Event, View, World};
+use gem_ui::{Settings, Tex, UiFrame};
+use gpu::{Globals, Gpu, Targets, UiQuad};
+use grains::Grains;
+use hands::Hands;
+use level::Level;
+use look::Grade;
+use scene::{Scene, Shot};
+use wgpu::*;
+
+#[cfg(not(target_arch = "wasm32"))] thread_local! { pub static PROF_T: std::cell::RefCell<Vec<(&'static str, f32)>> = const { std::cell::RefCell::new(Vec::new()) }; } // PROF
+pub struct Renderer {
+    gpu: Gpu, targets: Targets, surface: Option<(Surface<'static>, SurfaceConfiguration)>, /// Stands in for the window when there is none.
+    offscreen: Option<Texture>, format: TextureFormat,
+    w: u32, h: u32, scale: u32, ui_scale: u32,
+    atlas: Atlas, level: Level, scene: Scene, grains: Grains, fx: Fx, ether: ether::Ether, hands: Hands, cam: Camera, grade: Grade, time: f32,
+    title: Option<(Floor, Vec<(f32, f32)>)>, on_title: bool, bytes: Vec<u8>, /// How far the eyes have got used to lamplight.
+    used: f32, map_version: Option<u32>, draws: u32, count: u32, cpu_ms: f32,
+}
+
+fn scale_for(w: u32, h: u32) -> u32 { ((w as f32 / 640.).min(h as f32 / 360.)).round().max(1.) as u32 }
+/// Scene size: the window in virtual pixels, so that the middle of one is the middle of the other.
+fn scene_size(w: u32, h: u32, s: u32) -> (u32, u32) { (w.div_ceil(s).max(8), h.div_ceil(s).max(8)) }
+
+impl Renderer {
+    /// `surface: None` renders to a texture for `read_pixels`.
+    pub async fn new(instance: &Instance, surface: Option<Surface<'static>>, w: u32, h: u32, sheet: (u32, u32, &[u8])) -> Result<Renderer, String> {
+        Renderer::with_atlas(instance, surface, w, h, sheet, Atlas::load()).await
+    }
+
+    /// The same with pictures of your own.
+    pub async fn with_atlas(instance: &Instance, surface: Option<Surface<'static>>, w: u32, h: u32, sheet: (u32, u32, &[u8]), atlas: Atlas) -> Result<Renderer, String> {
+        let adapter = instance.request_adapter(&RequestAdapterOptions { power_preference: PowerPreference::HighPerformance, force_fallback_adapter: false, compatible_surface: surface.as_ref(), ..Default::default() })
+            .await.map_err(|e| format!("no graphics adapter: {e}"))?;
+        let info = adapter.get_info();
+        if info.device_type == DeviceType::Cpu { return Err(format!("{} draws on the processor; a graphics card is needed", info.name)); }
+        let limits = Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits());
+        let features = adapter.features() & if cfg!(target_arch = "wasm32") { Features::empty() } else { Features::TIMESTAMP_QUERY };
+        let (device, queue) = adapter.request_device(&DeviceDescriptor { label: Some("gem dungeon"), required_features: features, required_limits: limits, memory_hints: MemoryHints::Performance, ..Default::default() })
+            .await.map_err(|e| format!("no graphics device: {e}"))?;
+        let (w, h) = (w.max(1), h.max(1));
+        let surface = match surface {
+            None => None,
+            Some(s) => {
+                let mut c = s.get_default_config(&adapter, w, h).ok_or("the window cannot be drawn to")?;
+                // Colours are encoded in the shader, so the interface blends the way its author sees it.
+                if let Some(f) = s.get_capabilities(&adapter).formats.iter().find(|f| matches!(f, TextureFormat::Bgra8Unorm | TextureFormat::Rgba8Unorm)) { c.format = *f; }
+                c.present_mode = PresentMode::AutoVsync;
+                c.desired_maximum_frame_latency = 1;
+                s.configure(&device, &c);
+                Some((s, c))
+            }
+        };
+        let format = surface.as_ref().map_or(TextureFormat::Rgba8Unorm, |s| s.1.format);
+        let gpu = Gpu::new(&adapter, device, queue, format, sheet, &atlas);
+        let scale = scale_for(w, h);
+        let size = scene_size(w, h, scale);
+        let targets = gpu.targets(size.0, size.1);
+        let ether = ether::Ether::new(&gpu);
+        let mut r = Renderer {
+            gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, atlas, level: Level::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(),
+            ether, hands: Hands::default(), cam: Camera::default(), grade: look::grade(Biome::Stone), time: 0., title: None, on_title: false,
+            bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0.,
+        };
+        r.offscreen();
+        Ok(r)
+    }
+
+    fn offscreen(&mut self) {
+        if self.surface.is_some() { return; }
+        self.offscreen = Some(self.gpu.device.create_texture(&TextureDescriptor {
+            label: Some("picture"), size: Extent3d { width: self.w, height: self.h, depth_or_array_layers: 1 }, mip_level_count: 1, sample_count: 1, dimension: TextureDimension::D2,
+            format: self.format, usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC, view_formats: &[], texture_binding_view_dimension: None,
+        }));
+    }
+
+    pub fn resize(&mut self, w: u32, h: u32) {
+        let (w, h) = (w.max(1), h.max(1));
+        if (w, h) == (self.w, self.h) { return; }
+        (self.w, self.h, self.scale) = (w, h, scale_for(w, h));
+        if let Some((s, c)) = &mut self.surface { (c.width, c.height) = (w, h); s.configure(&self.gpu.device, c); }
+        self.offscreen();
+        let size = scene_size(w, h, self.scale);
+        if size != self.targets.size { self.targets = self.gpu.targets(size.0, size.1); }
+    }
+
+    /// The size the interface should lay itself out for, in its own pixels.
+    pub fn ui_size(&self, ui_scale: u32) -> (f32, f32) { let k = (self.scale * ui_scale.max(1)) as f32; (self.w as f32 / k, self.h as f32 / k) }
+    /// Where a point `h` above the ground is, in interface pixels; far off the screen when it is behind the eye.
+    pub fn to_ui(&self, x: f32, y: f32, h: f32) -> (f32, f32) {
+        let k = self.ui_scale as f32;
+        match self.cam.project([x, y, h + self.level.ground_at(x, y)]) {
+            Some((u, v)) => ((u * 0.5 + 0.5) * self.targets.size.0 as f32 / k, (0.5 - v * 0.5) * self.targets.size.1 as f32 / k),
+            None => (-9999., -9999.),
+        }
+    }
+
+    pub fn info(&self) -> String {
+        let i = &self.gpu.info;
+        let gpu = self.gpu.clock.as_ref().map_or(String::new(), |c| format!(", gpu {:.3} ms", c.ms));
+        format!("{} ({}), {:?}, light {:?}, scene {}x{} x{}, {} draws, {} instances, cpu {:.3} ms{gpu}", i.name, i.backend, self.format, self.gpu.hdr, self.targets.size.0, self.targets.size.1, self.scale, self.draws, self.count, self.cpu_ms)
+    }
+
+    /// Draws one frame and shows it. `view` is where the player looks, which is fresher than the world's last step.
+    #[allow(clippy::too_many_arguments)]
+    pub fn frame(&mut self, world: Option<&World>, view: View, alpha: f32, dt: f32, events: &[Event], ui: &UiFrame, settings: &Settings) -> Result<(), String> {
+        #[cfg(not(target_arch = "wasm32"))]
+        let started = std::time::Instant::now();
+        let dt = dt.clamp(0., 0.1);
+        self.time += dt;
+        self.ui_scale = settings.ui_scale.max(1);
+
+        // --- what there is to see
+        if self.on_title != world.is_none() { self.on_title = world.is_none(); self.fx.clear(); self.cam.forget(); self.hands.forget(); }
+        if world.is_none() && self.title.is_none() {
+            let mut f = Floor::generate(7, 3, Options::default());
+            for d in &mut f.doors { if d.kind != gem_core::map::DoorKind::Crack { d.open = 1.; } }
+            let path = camera::wander(&f);
+            self.title = Some((f, path));
+        }
+        let title = self.title.take();
+        let floor = world.map_or_else(|| &title.as_ref().expect("made above").0, |w| &w.floor);
+        let (new, changed) = self.level.build(floor);
+        #[cfg(not(target_arch = "wasm32"))] PROF_T.with(|t| t.borrow_mut().push(("level", started.elapsed().as_secs_f32()))); // PROF
+        if changed { self.gpu.send_slabs(&self.level.slabs); }
+        if new { self.scene.forget(); self.grains.forget(); self.fx.clear(); self.cam.forget(); }
+        if self.level.update(floor) { self.gpu.send_tiles(&self.level.texels); }
+
+        self.grains.begin(dt);
+        for e in events {
+            self.fx.event(e, floor, &mut self.cam);
+            let ground = self.level.ground_at(e.x, e.y);
+            self.grains.blow(e, ground);
+            if e.kind == gem_core::Ev::Puff { if let Some((at, n)) = level::struck(floor, e.x, e.y) { self.grains.pit(&self.gpu, [at.0, at.1, ground + e.h], [n.0, n.1, 0.]); } }
+        }
+        match (world, &title) {
+            (Some(w), _) => self.cam.follow(w, view, alpha, dt, settings.bob),
+            (None, Some((f, path))) => self.cam.stroll(f, path, self.time, dt),
+            _ => {}
+        }
+        let (sw, sh) = self.targets.size;
+        self.cam.lens(settings.fov, sw, sh);
+        if settings.shake { self.cam.shake(self.fx.trauma * self.fx.trauma, self.time); }
+
+        let time = world.map_or(self.time, |w| w.time + alpha * gem_core::tuning::DT);
+        let eye = self.cam.eye;
+        let at = floor.idx(eye[0], eye[1]);
+        const BIOMES: [Biome; 6] = [Biome::Timber, Biome::Stone, Biome::Moss, Biome::Cistern, Biome::Ember, Biome::Bone];
+        let biome = BIOMES[self.level.biomes[at] as usize % 6];
+        self.grade.toward(&look::grade(biome), if dt > 0. { 1. - (-dt * 2.).exp() } else { 1. });
+        self.fx.air(biome, eye[0] - 8., eye[1] - 8., 16., 16., dt);
+        self.fx.step(dt, floor, time);
+        #[cfg(not(target_arch = "wasm32"))] PROF_T.with(|t| t.borrow_mut().push(("fx", started.elapsed().as_secs_f32()))); // PROF
+        self.scene.note(events);
+        self.scene.build(&Shot { floor, world, level: &self.level, cam: &self.cam, time, dt, alpha }, &self.gpu, &self.atlas, &mut self.fx, &mut self.grains);
+        #[cfg(not(target_arch = "wasm32"))] PROF_T.with(|t| t.borrow_mut().push(("scene", started.elapsed().as_secs_f32()))); // PROF
+        if let Some(w) = world { self.hands.hold(w, events, &self.cam, &mut self.grains, (sw as f32, sh as f32), time, dt, settings.bob); } else { self.hands.grips.clear(); }
+        #[cfg(not(target_arch = "wasm32"))] PROF_T.with(|t| t.borrow_mut().push(("hands", started.elapsed().as_secs_f32()))); // PROF
+        self.grains.end(&self.gpu, &self.cam);
+        #[cfg(not(target_arch = "wasm32"))] PROF_T.with(|t| t.borrow_mut().push(("end", started.elapsed().as_secs_f32()))); // PROF
+        self.fx.draw(&mut self.scene.marks, &self.cam);
+
+        let now = ether::Now { world, cam: &self.cam, level: &self.level, flame: self.hands.flame, ui, ui_scale: self.ui_scale as f32, calm: settings.calm, weak: settings.touch_controls, dt };
+        self.ether.frame(&self.gpu, &self.targets, &now, events);
+        #[cfg(not(target_arch = "wasm32"))] PROF_T.with(|t| t.borrow_mut().push(("ether", started.elapsed().as_secs_f32()))); // PROF
+
+        // --- one buffer for every instance
+        self.bytes.clear();
+        self.bytes.extend_from_slice(bytemuck::cast_slice(&self.scene.stamps));
+        let a = self.bytes.len() as u64;
+        self.bytes.extend_from_slice(bytemuck::cast_slice(&self.scene.glows));
+        let b = self.bytes.len() as u64;
+        self.bytes.extend_from_slice(bytemuck::cast_slice(&self.scene.marks));
+        let c = self.bytes.len() as u64;
+        self.bytes.extend_from_slice(bytemuck::cast_slice(&self.hands.grips));
+        let d = self.bytes.len() as u64;
+        for q in &ui.quads { self.bytes.extend_from_slice(bytemuck::bytes_of(&UiQuad { at: [q.x, q.y, q.w, q.h], src: q.src, color: q.color, tex: [match q.tex { Tex::Sheet => 0, Tex::Atlas => 1, Tex::Map => 2 }, 0, 0, 0] })); }
+        let grains = self.bytes.len() as u64;
+        self.bytes.extend_from_slice(bytemuck::cast_slice(&self.grains.live));
+        self.gpu.send_instances(&self.bytes);
+        #[cfg(not(target_arch = "wasm32"))] PROF_T.with(|t| t.borrow_mut().push(("send", started.elapsed().as_secs_f32()))); // PROF
+        if self.map_version != Some(ui.map.version) { self.map_version = Some(ui.map.version); self.gpu.send_map(ui.map.w, ui.map.h, &ui.map.rgba); }
+
+        let g = &self.grade;
+        let gloom = world.map_or(0., |w| ((w.player.gloom_until - w.time) * 0.5).clamp(0., 1.));
+        let last = world.map_or(0., |w| if w.player.lives == 1 { 0.32 + 0.16 * (time * 4.2).sin() } else { 0. });
+        let hurt = self.fx.hurt.max(last);
+        let glare = if settings.flashes { self.fx.glare * 0.16 } else { 0. };
+        // Eyes used to a lamp see the shape of a whole room by it. Without one, or under a gloom, they do not.
+        let lit = world.map_or(1., |w| if w.player.lamp_up { w.player.raise.clamp(0., 1.) } else { 0. }) * (1. - gloom);
+        self.used += (lit - self.used) * (1. - (-dt * 2.5).exp());
+        let lift = (0.3 + 0.7 * self.used) * if settings.high_contrast { 2.4 } else { 1. };
+        let (c3, cam) = (|v: [f32; 3], w: f32| [v[0], v[1], v[2], w], &self.cam);
+        let globals = Globals {
+            eye: c3(eye, time), right: c3(cam.right, cam.tan.0), up: c3(cam.up, cam.tan.1), fwd: c3(cam.fwd, FAR),
+            size: [sw as f32, sh as f32, NEAR, if cfg!(target_arch = "wasm32") { 2. } else { 4. }],
+            scr: [self.w as f32, self.h as f32, self.scale as f32, self.ui_scale as f32],
+            out: [matches!(self.format, TextureFormat::Bgra8UnormSrgb | TextureFormat::Rgba8UnormSrgb) as u8 as f32, self.gpu.range, floor.w as f32, floor.h as f32],
+            amb: [g.amb[0] * lift, g.amb[1] * lift, g.amb[2] * lift, 0.055 + 0.1 * (1. - self.used)], low: c3(g.low, g.sat), high: c3(g.high, 1.25),
+            post: [hurt, gloom, glare, if settings.flashes { self.fx.gain } else { 0. }],
+            hand_dir: self.scene.hand_dir, hand_color: self.scene.hand_color, movers: self.scene.movers,
+        };
+        self.gpu.queue.write_buffer(&self.gpu.globals, 0, bytemuck::bytes_of(&globals));
+        self.title = title;
+
+        // --- onto the window
+        let shown = match (&self.surface, &self.offscreen) {
+            (Some((s, c)), _) => match s.get_current_texture() {
+                CurrentSurfaceTexture::Success(t) | CurrentSurfaceTexture::Suboptimal(t) => Ok(t),
+                CurrentSurfaceTexture::Outdated | CurrentSurfaceTexture::Lost => { s.configure(&self.gpu.device, c); return Ok(()); }
+                CurrentSurfaceTexture::Timeout | CurrentSurfaceTexture::Occluded => return Ok(()),
+                CurrentSurfaceTexture::Validation => return Err("the window's surface was refused".into()),
+            },
+            (None, Some(t)) => Err(t.create_view(&TextureViewDescriptor::default())),
+            _ => return Err("nothing to draw to".into()),
+        };
+        let window = match &shown { Ok(t) => t.texture.create_view(&TextureViewDescriptor::default()), Err(v) => v.clone() };
+        let counts = [self.scene.stamps.len(), self.scene.glows.len(), self.scene.marks.len(), self.hands.grips.len(), ui.quads.len()].map(|n| n as u32);
+        self.record(&window, [a, b, c, d, grains], counts);
+        if let Ok(t) = shown { self.gpu.queue.present(t); }
+        #[cfg(not(target_arch = "wasm32"))]
+        { self.cpu_ms += (started.elapsed().as_secs_f32() * 1000. - self.cpu_ms) * 0.05; }
+        Ok(())
+    }
+
+    fn record(&mut self, window: &TextureView, at: [u64; 5], n: [u32; 5]) {
+        let timed = self.gpu.clock.as_mut().is_some_and(|c| c.due());
+        let (g, t) = (&self.gpu, &self.targets);
+        let mut e = g.device.create_command_encoder(&CommandEncoderDescriptor::default());
+        let clear = |view, load| Some(RenderPassColorAttachment { view, depth_slice: None, resolve_target: None, ops: Operations { load, store: StoreOp::Store } });
+        let black = LoadOp::Clear(Color { r: 0., g: 0., b: 0., a: 0. });
+        let stamp = |first: bool| if timed { g.clock.as_ref().map(|c| RenderPassTimestampWrites { query_set: &c.set, beginning_of_pass_write_index: first.then_some(0), end_of_pass_write_index: (!first).then_some(1) }) } else { None };
+        self.ether.keep(&mut e, g, t);
+        let mut draws = 0;
+        {
+            let mut p = e.begin_render_pass(&RenderPassDescriptor {
+                label: Some("shapes"), color_attachments: &[clear(&t.color, black), clear(&t.shape, black)], timestamp_writes: stamp(true),
+                depth_stencil_attachment: Some(RenderPassDepthStencilAttachment { view: &t.depth, depth_ops: Some(Operations { load: LoadOp::Clear(1.), store: StoreOp::Store }), stencil_ops: None }), ..Default::default()
+            });
+            p.set_bind_group(0, &g.common, &[]);
+            p.set_bind_group(1, &t.to_bloom[0], &[]);
+            // Bodies first, then pictures: what stands in front of the floor saves shading the floor behind it.
+            p.set_pipeline(&g.pipes.grain);
+            let live = self.grains.live.len() as u32;
+            if live > 0 { p.set_vertex_buffer(0, g.instances.slice(at[4]..)); p.draw(0..6, 0..live); draws += 1; }
+            if let (Some(card), true) = (self.grains.card(), self.grains.posed > 0) {
+                p.set_pipeline(&g.pipes.body);
+                p.set_bind_group(2, card, &[]);
+                p.draw(0..6, 0..self.grains.posed);
+                draws += 1;
+                p.set_pipeline(&g.pipes.grain);
+            }
+            if let Some(b) = self.grains.standing() {
+                // By offset and not by first instance, which WebGL2 does not have.
+                for &(from, to) in &self.grains.shown { p.set_vertex_buffer(0, b.slice(from as u64 * 16..to as u64 * 16)); p.draw(0..6, 0..to - from); draws += 1; }
+            }
+            if n[0] > 0 { p.set_pipeline(&g.pipes.sprite); p.set_vertex_buffer(0, g.instances.slice(..at[0])); p.draw(0..6, 0..n[0]); draws += 1; }
+            if g.slabs.1 > 0 { p.set_pipeline(&g.pipes.level); p.set_vertex_buffer(0, g.slabs.0.slice(..)); p.draw(0..6, 0..g.slabs.1); draws += 1; }
+        }
+        {
+            let mut p = e.begin_render_pass(&RenderPassDescriptor { label: Some("light"), color_attachments: &[clear(&t.light, black)], ..Default::default() });
+            p.set_bind_group(0, &g.common, &[]);
+            p.set_bind_group(1, &t.to_light, &[]);
+            p.set_pipeline(&g.pipes.light);
+            if n[1] > 0 { p.set_vertex_buffer(0, g.instances.slice(at[0]..at[1])); p.draw(0..6, 0..n[1]); draws += 1; }
+        }
+        {
+            let mut p = e.begin_render_pass(&RenderPassDescriptor {
+                label: Some("scene"), color_attachments: &[clear(&t.scene, black)],
+                depth_stencil_attachment: Some(RenderPassDepthStencilAttachment { view: &t.depth, depth_ops: None, stencil_ops: None }), ..Default::default()
+            });
+            p.set_bind_group(0, &g.common, &[]);
+            p.set_bind_group(1, &t.to_compose, &[]);
+            p.set_pipeline(&g.pipes.compose);
+            p.draw(0..3 * 2, 0..1);
+            draws += 1;
+            if n[2] > 0 { p.set_pipeline(&g.pipes.fx); p.set_vertex_buffer(0, g.instances.slice(at[1]..at[2])); p.draw(0..6, 0..n[2]); draws += 1; }
+            draws += self.ether.in_world(&mut p);
+            if n[3] > 0 { p.set_pipeline(&g.pipes.hand); p.set_vertex_buffer(0, g.instances.slice(at[2]..at[3])); p.draw(0..6, 0..n[3]); draws += 1; }
+        }
+        let steps = [(&g.pipes.pick, 0, 0), (&g.pipes.down, 1, 1)];
+        for (pipe, from, to) in steps {
+            let mut p = e.begin_render_pass(&RenderPassDescriptor { label: Some("bloom"), color_attachments: &[clear(&t.bloom[to], black)], ..Default::default() });
+            p.set_bind_group(0, &g.common, &[]);
+            p.set_bind_group(1, &t.to_bloom[from], &[]);
+            p.set_pipeline(pipe);
+            p.draw(0..6, 0..1);
+            draws += 1;
+        }
+        {
+            let mut p = e.begin_render_pass(&RenderPassDescriptor { label: Some("picture"), color_attachments: &[clear(&t.picture, black)], ..Default::default() });
+            p.set_bind_group(0, &g.common, &[]);
+            p.set_bind_group(1, &t.to_final, &[]);
+            p.set_pipeline(&g.pipes.finish);
+            p.draw(0..6, 0..1);
+            draws += 1;
+            if n[4] > 0 { p.set_pipeline(&g.pipes.ui); p.set_vertex_buffer(0, g.instances.slice(at[3]..)); p.draw(0..6, 0..n[4]); draws += 1; }
+            draws += self.ether.in_glass(&mut p, t);
+        }
+        draws += self.ether.bend(&mut e, g, t);
+        {
+            let mut p = e.begin_render_pass(&RenderPassDescriptor { label: Some("window"), color_attachments: &[clear(window, black)], timestamp_writes: stamp(false), ..Default::default() });
+            p.set_bind_group(0, &g.common, &[]);
+            p.set_bind_group(1, &t.to_window, &[]);
+            p.set_pipeline(&g.pipes.window);
+            p.draw(0..6, 0..1);
+            draws += 1;
+        }
+        if timed { if let Some(c) = &g.clock { c.resolve(&mut e); } }
+        g.queue.submit([e.finish()]);
+        if timed { if let Some(c) = &g.clock { c.fetch(); } }
+        if self.offscreen.is_some() { let _ = g.device.poll(PollType::Poll); }
+        self.draws = draws;
+        self.count = g.slabs.1 + n.iter().sum::<u32>() + self.grains.live.len() as u32 + self.grains.posed + self.grains.shown.iter().map(|r| r.1 - r.0).sum::<u32>();
+    }
+
+    /// A pour that has begun since this was last asked, once: what kind (0 boot, 1 menu bend, 2 descend, 3 new floor, 4 sag and
+    /// its return, 5 death, 6 victory) and how many seconds it takes.
+    pub fn pour(&mut self) -> Option<(u8, f32)> { self.ether.begun.take() }
+
+    /// Stops every pour at this share of its way, for pictures and for timing; None lets them run.
+    pub fn hold(&mut self, share: Option<f32>) { self.ether.hold = share; }
+
+    /// The last frame as RGBA, when there is no window. Waits for the graphics card.
+    pub fn read_pixels(&mut self) -> (u32, u32, Vec<u8>) {
+        let Some(t) = &self.offscreen else { return (0, 0, vec![]) };
+        let row = (self.w * 4).next_multiple_of(COPY_BYTES_PER_ROW_ALIGNMENT);
+        let d = &self.gpu.device;
+        let buf = d.create_buffer(&BufferDescriptor { label: None, size: (row * self.h) as u64, usage: BufferUsages::MAP_READ | BufferUsages::COPY_DST, mapped_at_creation: false });
+        let mut e = d.create_command_encoder(&CommandEncoderDescriptor::default());
+        e.copy_texture_to_buffer(t.as_image_copy(), TexelCopyBufferInfo { buffer: &buf, layout: TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: None } }, t.size());
+        self.gpu.queue.submit([e.finish()]);
+        buf.slice(..).map_async(MapMode::Read, |_| {});
+        let _ = d.poll(PollType::wait_indefinitely());
+        let mut out = Vec::with_capacity((self.w * self.h * 4) as usize);
+        if let Ok(v) = buf.slice(..).get_mapped_range() { for y in 0..self.h { let i = (y * row) as usize; out.extend_from_slice(&v[i..i + (self.w * 4) as usize]); } }
+        (self.w, self.h, out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// WebGL2 gets these shaders as GLSL ES 3.00, so every one of them has to survive the translation.
+    #[test]
+    fn shaders_translate_to_webgl2() {
+        use naga::back::glsl;
+        for (name, source) in crate::gpu::SHADERS.into_iter().chain(crate::ether::SHADERS) {
+            let module = naga::front::wgsl::parse_str(source).unwrap_or_else(|e| panic!("{name}: {}", e.emit_to_string(source)));
+            let info = naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty()).validate(&module).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+            for entry in &module.entry_points {
+                let options = glsl::Options { version: glsl::Version::Embedded { version: 300, is_webgl: true }, ..Default::default() };
+                let pipeline = glsl::PipelineOptions { shader_stage: entry.stage, entry_point: entry.name.clone(), multiview: None };
+                let mut out = String::new();
+                let mut w = glsl::Writer::new(&mut out, &module, &info, &options, &pipeline, naga::proc::BoundsCheckPolicies::default()).unwrap_or_else(|e| panic!("{name}/{}: {e}", entry.name));
+                w.write().unwrap_or_else(|e| panic!("{name}/{}: {e}", entry.name));
+                assert!(out.starts_with("#version 300 es"));
+            }
+        }
+    }
+}

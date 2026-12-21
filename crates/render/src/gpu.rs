@@ -1,0 +1,278 @@
+//! The device and everything that lives on it: pipelines, textures, one vertex buffer refilled each frame.
+//!
+//! Seven kinds of thing are drawn, each one instanced draw of quads whose corners come from the vertex index:
+//! slabs (the floor), dots (grains: whatever has a body), stamps (pictures on walls and ground), glows (lights), marks (effects), grips (hands) and the interface's quads.
+
+use crate::fx::Mark;
+use crate::level::{MAP, Slab};
+use crate::grains::Dot;
+use crate::hands::Grip;
+use crate::scene::{Glow, Stamp};
+use bytemuck::{Pod, Zeroable};
+use gem_art::{Atlas, Sprite};
+use wgpu::*;
+
+#[derive(Clone, Copy, Pod, Zeroable, Default)]
+#[repr(C)]
+pub struct Globals {
+    pub eye: [f32; 4], pub right: [f32; 4], pub up: [f32; 4], pub fwd: [f32; 4], pub size: [f32; 4], pub scr: [f32; 4], pub out: [f32; 4],
+    pub amb: [f32; 4], pub low: [f32; 4], pub high: [f32; 4], pub post: [f32; 4], pub hand_dir: [[f32; 4]; 2], pub hand_color: [[f32; 4]; 2], pub movers: [[f32; 4]; 8],
+}
+#[derive(Clone, Copy, Pod, Zeroable)]
+#[repr(C)]
+pub struct UiQuad { pub at: [f32; 4], pub src: [f32; 4], pub color: [u8; 4], pub tex: [u8; 4] }
+
+pub const DEPTH: TextureFormat = TextureFormat::Depth24Plus;
+/// The finished picture, interface and all, encoded for the eye.
+pub const PICTURE: TextureFormat = TextureFormat::Rgba8Unorm;
+
+macro_rules! wgsl { ($($f:literal),+) => { concat!($(include_str!(concat!("shaders/", $f, ".wgsl")), "\n"),+) } }
+/// Name, source, and the entry points a pipeline uses; the tests translate the same list to GLSL.
+pub const SHADERS: [(&str, &str); 11] = [
+    ("level", wgsl!("common", "level")), ("sprite", wgsl!("common", "sprite")), ("light", wgsl!("common", "light")), ("compose", wgsl!("common", "compose")),
+    ("fx", wgsl!("common", "fx")), ("bloom", wgsl!("common", "bloom")), ("final", wgsl!("common", "final")), ("ui", wgsl!("common", "ui")), ("hand", wgsl!("common", "hand")), ("window", wgsl!("common", "window")), ("grain", wgsl!("common", "grain")),
+];
+
+pub struct Pipes {
+    pub level: RenderPipeline, pub grain: RenderPipeline, pub body: RenderPipeline, pub sprite: RenderPipeline, pub light: RenderPipeline, pub compose: RenderPipeline, pub fx: RenderPipeline,
+    pub pick: RenderPipeline, pub down: RenderPipeline, pub finish: RenderPipeline, pub ui: RenderPipeline, pub hand: RenderPipeline, pub window: RenderPipeline,
+}
+
+/// Everything sized by the window.
+pub struct Targets {
+    /// Scene size in its own pixels.
+    pub size: (u32, u32),
+    pub color: TextureView, pub shape: TextureView, pub depth: TextureView, pub light: TextureView, pub scene: TextureView, pub bloom: [TextureView; 2],
+    /// Scene and interface together at the scene's size, before it is blown up to the window. `shape` holds the distance to
+    /// whatever each of its pixels shows (`far_of` in common.wgsl).
+    pub picture: TextureView,
+    /// Textures read by: the light pass, the composition, both steps of the bloom, the grade, and the window.
+    pub to_light: BindGroup, pub to_compose: BindGroup, pub to_bloom: [BindGroup; 2], pub to_final: BindGroup, pub to_window: BindGroup,
+}
+
+pub struct Gpu {
+    pub device: Device, pub queue: Queue, pub info: AdapterInfo,
+    pub pipes: Pipes, group: BindGroupLayout, /// What bodies are posed from: see `grains`.
+    pub bodies: BindGroupLayout, shared: BindGroupLayout, samplers: [Sampler; 2], blank: TextureView, /// Floors and ceilings, then walls: colour and shape of each.
+    surfaces: [TextureView; 4],
+    pub globals: Buffer, pub common: BindGroup, atlas: [TextureView; 2], sheet: TextureView, map: (TextureView, (u32, u32)), map_tex: Texture, tiles: Texture,
+    pub slabs: (Buffer, u32), pub instances: Buffer, pub hdr: TextureFormat, pub range: f32, pub clock: Option<Clock>,
+    /// What the swarm can keep its grains in: full floats, half floats, or nothing it can draw into (see swarm.rs).
+    pub sim: Option<TextureFormat>,
+}
+
+/// Timestamps around the frame, read back now and then rather than every frame.
+pub struct Clock { pub set: QuerySet, resolve: Buffer, read: Buffer, state: std::sync::Arc<std::sync::atomic::AtomicU8>, wait: u32, pub ms: f32, period: f32 }
+impl Clock {
+    /// Whether this frame is one to measure.
+    pub fn due(&mut self) -> bool {
+        use std::sync::atomic::Ordering::*;
+        if self.state.load(Acquire) == 2 {
+            if let Ok(v) = self.read.slice(..).get_mapped_range() { let t: [u64; 2] = bytemuck::pod_read_unaligned(&v[..16]); self.ms = t[1].saturating_sub(t[0]) as f32 * self.period / 1e6; }
+            self.read.unmap();
+            self.state.store(0, Release);
+        }
+        self.wait += 1;
+        if self.wait < 20 || self.state.load(Acquire) != 0 { return false; }
+        self.wait = 0;
+        true
+    }
+    pub fn resolve(&self, e: &mut CommandEncoder) {
+        e.resolve_query_set(&self.set, 0..2, &self.resolve, 0);
+        e.copy_buffer_to_buffer(&self.resolve, 0, &self.read, 0, 16);
+    }
+    pub fn fetch(&self) {
+        use std::sync::atomic::Ordering::*;
+        self.state.store(1, Release);
+        let state = self.state.clone();
+        self.read.slice(..).map_async(MapMode::Read, move |r| state.store(if r.is_ok() { 2 } else { 0 }, Release));
+    }
+}
+
+pub fn texture(d: &Device, label: &str, w: u32, h: u32, format: TextureFormat, usage: TextureUsages) -> Texture {
+    d.create_texture(&TextureDescriptor { label: Some(label), size: Extent3d { width: w.max(1), height: h.max(1), depth_or_array_layers: 1 }, mip_level_count: 1, sample_count: 1, dimension: TextureDimension::D2, format, usage, view_formats: &[], texture_binding_view_dimension: None })
+}
+fn view(t: &Texture) -> TextureView { t.create_view(&TextureViewDescriptor::default()) }
+fn send(q: &Queue, t: &Texture, w: u32, h: u32, rgba: &[u8]) {
+    if w == 0 || h == 0 || rgba.len() < (w * h * 4) as usize { return; }
+    q.write_texture(t.as_image_copy(), &rgba[..(w * h * 4) as usize], TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 4), rows_per_image: None }, Extent3d { width: w, height: h, depth_or_array_layers: 1 });
+}
+fn image(d: &Device, q: &Queue, label: &str, w: u32, h: u32, format: TextureFormat, rgba: &[u8]) -> Texture {
+    let t = texture(d, label, w, h, format, TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST);
+    send(q, &t, w, h, rgba);
+    t
+}
+
+/// Surfaces cut out of the atlas into an array that repeats, with ever smaller copies for the distance.
+fn surface(d: &Device, q: &Queue, atlas: &Atlas, sprites: &[Sprite], size: (u32, u32), color: bool) -> TextureView {
+    let levels = size.0.min(size.1).ilog2() - 2;
+    let format = if color { TextureFormat::Rgba8UnormSrgb } else { TextureFormat::Rgba8Unorm };
+    let t = d.create_texture(&TextureDescriptor {
+        label: Some("surfaces"), size: Extent3d { width: size.0, height: size.1, depth_or_array_layers: sprites.len() as u32 }, mip_level_count: levels, sample_count: 1, dimension: TextureDimension::D2, format,
+        usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST, view_formats: &[], texture_binding_view_dimension: Some(TextureViewDimension::D2Array),
+    });
+    let page = if color { &atlas.color } else { &atlas.aux };
+    // Averages are taken of light, not of its encoding.
+    let (into, out) = if color { (2.2, 1. / 2.2) } else { (1., 1.) };
+    for (layer, s) in sprites.iter().enumerate() {
+        let r = atlas.rect(*s, 0, 0, 0);
+        let (mut w, mut h) = size;
+        let mut px: Vec<[f32; 4]> = (0..w * h).map(|i| {
+            let (x, y) = ((i % w) * r.w as u32 / w, (i / w) * r.h as u32 / h);
+            let k = (((r.y as u32 + y) * atlas.w + r.x as u32 + x) * 4) as usize;
+            std::array::from_fn(|c| (page[k + c] as f32 / 255.).powf(into))
+        }).collect();
+        for level in 0..levels {
+            let bytes: Vec<u8> = px.iter().flatten().map(|v| (v.powf(out) * 255.).round() as u8).collect();
+            q.write_texture(TexelCopyTextureInfo { texture: &t, mip_level: level, origin: Origin3d { x: 0, y: 0, z: layer as u32 }, aspect: TextureAspect::All }, &bytes,
+                TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 4), rows_per_image: None }, Extent3d { width: w, height: h, depth_or_array_layers: 1 });
+            let old = std::mem::take(&mut px);
+            let at = |x: u32, y: u32| old[(y * w + x) as usize];
+            px = (0..(w / 2) * (h / 2)).map(|i| { let (x, y) = ((i % (w / 2)) * 2, (i / (w / 2)) * 2); std::array::from_fn(|c| (at(x, y)[c] + at(x + 1, y)[c] + at(x, y + 1)[c] + at(x + 1, y + 1)[c]) * 0.25) }).collect();
+            (w, h) = (w / 2, h / 2);
+        }
+    }
+    t.create_view(&TextureViewDescriptor { dimension: Some(TextureViewDimension::D2Array), ..Default::default() })
+}
+
+impl Gpu {
+    pub fn new(adapter: &Adapter, device: Device, queue: Queue, out: TextureFormat, sheet: (u32, u32, &[u8]), atlas: &Atlas) -> Gpu {
+        let d = &device;
+        // Light adds up past white. Where half floats cannot be blended into, eight bits hold a quarter of the range each.
+        let can = |f| { let t = adapter.get_texture_format_features(f); t.allowed_usages.contains(TextureUsages::RENDER_ATTACHMENT) && t.flags.contains(TextureFormatFeatureFlags::BLENDABLE | TextureFormatFeatureFlags::FILTERABLE) };
+        let (hdr, range) = if can(TextureFormat::Rgba16Float) { (TextureFormat::Rgba16Float, 1.) } else { (TextureFormat::Rgba8Unorm, 4.) };
+        let sim = [TextureFormat::Rgba32Float, TextureFormat::Rgba16Float].into_iter().find(|f| adapter.get_texture_format_features(*f).allowed_usages.contains(TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING));
+
+        let tex = |binding| BindGroupLayoutEntry { binding, visibility: ShaderStages::FRAGMENT, ty: BindingType::Texture { sample_type: TextureSampleType::Float { filterable: true }, view_dimension: TextureViewDimension::D2, multisampled: false }, count: None };
+        let array = |binding| BindGroupLayoutEntry { binding, visibility: ShaderStages::FRAGMENT, ty: BindingType::Texture { sample_type: TextureSampleType::Float { filterable: true }, view_dimension: TextureViewDimension::D2Array, multisampled: false }, count: None };
+        let filter = |binding| BindGroupLayoutEntry { binding, visibility: ShaderStages::FRAGMENT, ty: BindingType::Sampler(SamplerBindingType::Filtering), count: None };
+        let shared = d.create_bind_group_layout(&BindGroupLayoutDescriptor { label: Some("shared"), entries: &[
+            BindGroupLayoutEntry { binding: 0, visibility: ShaderStages::VERTEX_FRAGMENT, ty: BindingType::Buffer { ty: BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }, count: None },
+            tex(1), tex(2), tex(3), tex(4), tex(5),
+            filter(6), filter(7), array(8), array(9), array(10), array(11),
+        ] });
+        let group = d.create_bind_group_layout(&BindGroupLayoutDescriptor { label: Some("pass"), entries: &[tex(0), tex(1), tex(2)] });
+        let layout = d.create_pipeline_layout(&PipelineLayoutDescriptor { label: None, bind_group_layouts: &[Some(&shared), Some(&group)], immediate_size: 0 });
+
+        let module = |k: usize| d.create_shader_module(ShaderModuleDescriptor { label: Some(SHADERS[k].0), source: ShaderSource::Wgsl(SHADERS[k].1.into()) });
+        let m: [ShaderModule; 11] = std::array::from_fn(module);
+        let depth = |write, compare| Some(DepthStencilState { format: DEPTH, depth_write_enabled: Some(write), depth_compare: Some(compare), stencil: StencilState::default(), bias: DepthBiasState::default() });
+        let pipe = |label: &str, m: &ShaderModule, entry: &str, buffers: &[Option<VertexBufferLayout>], targets: &[Option<ColorTargetState>], depth_stencil| d.create_render_pipeline(&RenderPipelineDescriptor {
+            label: Some(label), layout: Some(&layout),
+            vertex: VertexState { module: m, entry_point: Some("vs"), compilation_options: Default::default(), buffers },
+            fragment: Some(FragmentState { module: m, entry_point: Some(entry), compilation_options: Default::default(), targets }),
+            primitive: PrimitiveState::default(), depth_stencil, multisample: MultisampleState::default(), multiview_mask: None, cache: None,
+        });
+        let plain = |format| Some(ColorTargetState { format, blend: None, write_mask: ColorWrites::ALL });
+        let blend = |format, src, dst| { let c = BlendComponent { src_factor: src, dst_factor: dst, operation: BlendOperation::Add }; Some(ColorTargetState { format, blend: Some(BlendState { color: c, alpha: BlendComponent { src_factor: BlendFactor::One, dst_factor: dst, operation: BlendOperation::Add } }), write_mask: ColorWrites::ALL }) };
+        let inst = |stride: usize, attributes| Some(VertexBufferLayout { array_stride: stride as u64, step_mode: VertexStepMode::Instance, attributes });
+        let gbuffer = [plain(TextureFormat::Rgba8UnormSrgb), plain(TextureFormat::Rgba8Unorm)];
+        // Bodies: four textures read texel by texel in the vertex shader, which WebGL2 can do with nothing filtered.
+        let fetch = |binding, sample_type| BindGroupLayoutEntry { binding, visibility: ShaderStages::VERTEX, ty: BindingType::Texture { sample_type, view_dimension: TextureViewDimension::D2, multisampled: false }, count: None };
+        let bodies = d.create_bind_group_layout(&BindGroupLayoutDescriptor { label: Some("bodies"), entries: &[fetch(0, TextureSampleType::Uint), fetch(1, TextureSampleType::Float { filterable: false }), fetch(2, TextureSampleType::Uint), fetch(3, TextureSampleType::Uint)] });
+        let posed = d.create_pipeline_layout(&PipelineLayoutDescriptor { label: Some("bodies"), bind_group_layouts: &[Some(&shared), Some(&group), Some(&bodies)], immediate_size: 0 });
+        let body = d.create_render_pipeline(&RenderPipelineDescriptor {
+            label: Some("body"), layout: Some(&posed),
+            vertex: VertexState { module: &m[10], entry_point: Some("vs_body"), compilation_options: Default::default(), buffers: &[] },
+            fragment: Some(FragmentState { module: &m[10], entry_point: Some("fs"), compilation_options: Default::default(), targets: &gbuffer }),
+            primitive: PrimitiveState::default(), depth_stencil: depth(true, CompareFunction::Less), multisample: MultisampleState::default(), multiview_mask: None, cache: None,
+        });
+        let pipes = Pipes { body,
+            level: pipe("level", &m[0], "fs", &[inst(size_of::<Slab>(), &vertex_attr_array![0 => Float32x4, 1 => Float32x2, 2 => Uint8x4])], &gbuffer, depth(true, CompareFunction::LessEqual)),
+            sprite: pipe("sprite", &m[1], "fs", &[inst(size_of::<Stamp>(), &vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Uint16x4, 3 => Sint16x2, 4 => Unorm8x4, 5 => Unorm8x4])], &gbuffer, depth(true, CompareFunction::LessEqual)),
+            grain: pipe("grain", &m[10], "fs", &[inst(size_of::<Dot>(), &vertex_attr_array![0 => Uint16x4, 1 => Unorm8x4, 2 => Uint8x4])], &gbuffer, depth(true, CompareFunction::Less)),
+            light: pipe("light", &m[2], "fs", &[inst(size_of::<Glow>(), &vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4])], &[blend(hdr, BlendFactor::One, BlendFactor::One)], None),
+            compose: pipe("compose", &m[3], "fs", &[], &[plain(hdr)], depth(false, CompareFunction::Always)),
+            fx: pipe("fx", &m[4], "fs", &[inst(size_of::<Mark>(), &vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float32x4, 3 => Unorm8x4, 4 => Uint8x4])], &[blend(hdr, BlendFactor::One, BlendFactor::OneMinusSrcAlpha)], depth(false, CompareFunction::LessEqual)),
+            hand: pipe("hand", &m[8], "fs", &[inst(size_of::<Grip>(), &vertex_attr_array![0 => Float32x4, 1 => Uint16x4, 2 => Float32x4])], &[plain(hdr)], depth(false, CompareFunction::Always)),
+            pick: pipe("bloom pick", &m[5], "pick", &[], &[plain(hdr)], None),
+            down: pipe("bloom down", &m[5], "down", &[], &[plain(hdr)], None),
+            finish: pipe("final", &m[6], "fs", &[], &[plain(PICTURE)], None),
+            window: pipe("window", &m[9], "fs", &[], &[plain(out)], None),
+            ui: pipe("ui", &m[7], "fs", &[inst(size_of::<UiQuad>(), &vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Unorm8x4, 3 => Uint8x4])], &[blend(PICTURE, BlendFactor::SrcAlpha, BlendFactor::OneMinusSrcAlpha)], None),
+        };
+
+        // Up close every texel is a hard square; far off, smaller pictures stand in and nothing sparkles.
+        let samplers = [
+            d.create_sampler(&SamplerDescriptor { mag_filter: FilterMode::Linear, min_filter: FilterMode::Linear, ..Default::default() }),
+            d.create_sampler(&SamplerDescriptor { address_mode_u: AddressMode::Repeat, address_mode_v: AddressMode::Repeat, mag_filter: FilterMode::Nearest, min_filter: FilterMode::Linear, mipmap_filter: MipmapFilterMode::Linear, ..Default::default() }),
+        ];
+        let many = |first: Sprite, n: usize| (0..n).map(move |k| Sprite::ALL[first as usize + k]);
+        let flats: Vec<Sprite> = many(Sprite::FloorTimber, 6).chain(many(Sprite::CeilTimber, 6)).collect();
+        let walls: Vec<Sprite> = many(Sprite::WallTimber, 6).collect();
+        let surfaces = [surface(d, &queue, atlas, &flats, (256, 256), true), surface(d, &queue, atlas, &flats, (256, 256), false), surface(d, &queue, atlas, &walls, (256, 128), true), surface(d, &queue, atlas, &walls, (256, 128), false)];
+        let globals = d.create_buffer(&BufferDescriptor { label: Some("globals"), size: size_of::<Globals>() as u64, usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST, mapped_at_creation: false });
+        let blank = view(&image(d, &queue, "blank", 1, 1, TextureFormat::Rgba8Unorm, &[0; 4]));
+        let pages = [view(&image(d, &queue, "atlas colour", atlas.w, atlas.h, TextureFormat::Rgba8UnormSrgb, &atlas.color)), view(&image(d, &queue, "atlas aux", atlas.w, atlas.h, TextureFormat::Rgba8Unorm, &atlas.aux))];
+        let sheet = view(&image(d, &queue, "ui sheet", sheet.0, sheet.1, TextureFormat::Rgba8Unorm, sheet.2));
+        let map_tex = image(d, &queue, "ui map", 1, 1, TextureFormat::Rgba8Unorm, &[0; 4]);
+        let map = (view(&map_tex), (1, 1));
+        let tiles = image(d, &queue, "tiles", MAP as u32, MAP as u32, TextureFormat::Rgba8Unorm, &[]);
+        let common = common(d, &shared, &globals, &pages, &tiles, &sheet, &map.0, &samplers, &surfaces);
+        let slabs = (vertices(d, 64), 0);
+        let instances = vertices(d, 1 << 19);
+        let clock = d.features().contains(Features::TIMESTAMP_QUERY).then(|| Clock {
+            set: d.create_query_set(&QuerySetDescriptor { label: None, ty: QueryType::Timestamp, count: 2 }),
+            resolve: d.create_buffer(&BufferDescriptor { label: None, size: 256, usage: BufferUsages::QUERY_RESOLVE | BufferUsages::COPY_SRC, mapped_at_creation: false }),
+            read: d.create_buffer(&BufferDescriptor { label: None, size: 16, usage: BufferUsages::MAP_READ | BufferUsages::COPY_DST, mapped_at_creation: false }),
+            state: Default::default(), wait: 0, ms: 0., period: queue.get_timestamp_period(),
+        });
+        Gpu { info: adapter.get_info(), pipes, group, bodies, shared, samplers, blank, surfaces, globals, common, atlas: pages, sheet, map, map_tex, tiles, slabs, instances, hdr, range, clock, sim, device, queue }
+    }
+
+    pub fn targets(&self, w: u32, h: u32) -> Targets {
+        let d = &self.device;
+        let target = |label, w, h, f| view(&texture(d, label, w, h, f, TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING));
+        let (color, shape) = (target("colour", w, h, TextureFormat::Rgba8UnormSrgb), target("shape", w, h, TextureFormat::Rgba8Unorm));
+        let depth = view(&texture(d, "depth", w, h, DEPTH, TextureUsages::RENDER_ATTACHMENT));
+        let (light, scene) = (target("light", w, h, self.hdr), target("scene", w, h, self.hdr));
+        let bloom = [4, 16].map(|k| target("bloom", w.div_ceil(k), h.div_ceil(k), self.hdr));
+        let picture = target("picture", w, h, PICTURE);
+        let bind = |a: &TextureView, b: &TextureView, c: &TextureView| d.create_bind_group(&BindGroupDescriptor { label: None, layout: &self.group, entries: &[a, b, c].map(BindingResource::TextureView).iter().enumerate().map(|(i, r)| BindGroupEntry { binding: i as u32, resource: r.clone() }).collect::<Vec<_>>() });
+        let one = |a: &TextureView| bind(a, &self.blank, &self.blank);
+        Targets {
+            to_light: bind(&color, &shape, &self.blank), to_compose: bind(&color, &shape, &light),
+            to_bloom: [one(&scene), one(&bloom[0])], to_final: bind(&scene, &bloom[0], &bloom[1]), to_window: bind(&picture, &shape, &self.blank),
+            size: (w, h), color, shape, depth, light, scene, bloom, picture,
+        }
+    }
+
+    pub fn send_tiles(&self, texels: &[[u8; 4]]) { send(&self.queue, &self.tiles, MAP as u32, MAP as u32, bytemuck::cast_slice(texels)); }
+
+    pub fn send_map(&mut self, w: u32, h: u32, rgba: &[u8]) {
+        if w == 0 || h == 0 { return; }
+        if self.map.1 != (w, h) {
+            self.map_tex = image(&self.device, &self.queue, "ui map", w, h, TextureFormat::Rgba8Unorm, &[]);
+            self.map = (view(&self.map_tex), (w, h));
+            self.common = common(&self.device, &self.shared, &self.globals, &self.atlas, &self.tiles, &self.sheet, &self.map.0, &self.samplers, &self.surfaces);
+        }
+        send(&self.queue, &self.map_tex, w, h, rgba);
+    }
+
+    pub fn send_slabs(&mut self, slabs: &[Slab]) {
+        let bytes: &[u8] = bytemuck::cast_slice(slabs);
+        if self.slabs.0.size() < bytes.len() as u64 { self.slabs.0 = vertices(&self.device, bytes.len()); }
+        self.queue.write_buffer(&self.slabs.0, 0, bytes);
+        self.slabs.1 = slabs.len() as u32;
+    }
+
+    /// All of a frame's instances in one write.
+    pub fn send_instances(&mut self, bytes: &[u8]) {
+        if self.instances.size() < bytes.len() as u64 { self.instances = vertices(&self.device, bytes.len()); }
+        if !bytes.is_empty() { self.queue.write_buffer(&self.instances, 0, bytes); }
+    }
+}
+
+pub fn vertices(d: &Device, bytes: usize) -> Buffer {
+    d.create_buffer(&BufferDescriptor { label: Some("instances"), size: bytes.next_power_of_two() as u64, usage: BufferUsages::VERTEX | BufferUsages::COPY_DST, mapped_at_creation: false })
+}
+
+fn common(d: &Device, layout: &BindGroupLayout, globals: &Buffer, atlas: &[TextureView; 2], tiles: &Texture, sheet: &TextureView, map: &TextureView, samplers: &[Sampler; 2], surfaces: &[TextureView; 4]) -> BindGroup {
+    let t = |binding, v| BindGroupEntry { binding, resource: BindingResource::TextureView(v) };
+    let tiles = view(tiles);
+    d.create_bind_group(&BindGroupDescriptor { label: Some("shared"), layout, entries: &[
+        BindGroupEntry { binding: 0, resource: globals.as_entire_binding() }, t(1, &atlas[0]), t(2, &atlas[1]), t(3, &tiles), t(4, sheet), t(5, map),
+        BindGroupEntry { binding: 6, resource: BindingResource::Sampler(&samplers[0]) }, BindGroupEntry { binding: 7, resource: BindingResource::Sampler(&samplers[1]) },
+        t(8, &surfaces[0]), t(9, &surfaces[1]), t(10, &surfaces[2]), t(11, &surfaces[3]),
+    ] })
+}

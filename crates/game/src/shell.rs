@@ -1,0 +1,246 @@
+//! The window, and nothing that would still be true without one.
+
+use crate::game::{Ask, Game};
+use crate::hands::Hands;
+use crate::keys;
+use crate::store::Store;
+use gem_audio::Sound;
+use gem_core::bot::Bot;
+use gem_core::Delver;
+use gem_render::Renderer;
+use gem_ui::{Device, Ui};
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::Arc;
+use web_time::{Duration, Instant};
+use winit::application::ApplicationHandler;
+use winit::event::{DeviceEvent, DeviceId, ElementState, MouseButton, MouseScrollDelta, WindowEvent};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::keyboard::{KeyCode, PhysicalKey};
+use winit::window::{CursorGrabMode, Fullscreen, Window, WindowId};
+
+/// The web builds its renderer while the page carries on, so it arrives through a shared slot.
+type Slot = Rc<RefCell<Option<Result<Renderer, String>>>>;
+
+struct App {
+    window: Option<Arc<Window>>, gfx: Slot, game: Game, sound: Sound, hands: Hands, last: Instant, hidden: bool, full: bool, focused: bool, /// The mouse is the player's head: held in the window and out of sight.
+    grabbed: bool, tried: Option<Instant>, #[cfg(target_arch = "wasm32")] locked: bool,
+    #[cfg(feature = "steam")] steam: Option<crate::steam::Steam>,
+    /// `--autoplay SECONDS`: the bot plays, then the program reports how it ran and closes.
+    auto: Option<Auto>,
+}
+struct Auto { until: f32, ran: f32, frames: u32, worst: f32, busy: f32 }
+
+impl App {
+    fn frame(&mut self, el: &ActiveEventLoop) {
+        let now = Instant::now();
+        let dt = (now - self.last).as_secs_f32().min(0.25);
+        self.last = now;
+        let mut slot = self.gfx.borrow_mut();
+        let gfx = match &mut *slot { Some(Ok(g)) => g, Some(Err(e)) => { fail(e); el.exit(); return; } None => return };
+        let Some(window) = &self.window else { return };
+        let size = window.inner_size();
+        if size.width == 0 || size.height == 0 { return; }
+
+        let ui = gfx.ui_size(self.game.settings.ui_scale);
+        let k = (ui.0 / size.width as f32, ui.1 / size.height as f32);
+        self.hands.read_fingers(&mut self.game.ui, k);
+        let (input, mut press, look) = self.hands.take(dt, &self.game.settings);
+        press.pointer = self.hands.mouse.map(|m| (m.0 * k.0, m.1 * k.1)).filter(|_| !self.grabbed);
+        self.game.frame(dt, &crate::game::Hands { input, look, press, device: self.hands.device, ui, to_ui: &|x, y, h| gfx.to_ui(x, y, h), key_name: &keys::name });
+
+        // The mouse belongs to the game only while there is something to look at with it.
+        let want = self.focused && self.auto.is_none() && self.game.playing() && self.hands.device != Device::Touch;
+        #[cfg(target_arch = "wasm32")]
+        if self.grabbed && want && web_sys::window().and_then(|w| w.document()).is_some_and(|d| d.pointer_lock_element().is_none()) && self.tried.is_none_or(|t| t.elapsed().as_secs_f32() > 1.) {
+            // The browser took it back, which is what Escape does there.
+            self.grabbed = false;
+            if self.locked { self.locked = false; self.game.paused = true; }
+        } else if self.grabbed && self.tried.is_none_or(|t| t.elapsed().as_secs_f32() > 0.2) { self.locked = web_sys::window().and_then(|w| w.document()).is_some_and(|d| d.pointer_lock_element().is_some()); }
+        if want != self.grabbed && self.tried.is_none_or(|t| t.elapsed().as_secs_f32() > 0.25 || !want) {
+            self.tried = Some(Instant::now());
+            self.grabbed = if want { window.set_cursor_grab(CursorGrabMode::Locked).or_else(|_| window.set_cursor_grab(CursorGrabMode::Confined)).is_ok() } else { let _ = window.set_cursor_grab(CursorGrabMode::None); false };
+            window.set_cursor_visible(!self.grabbed);
+        }
+
+        let g = &mut self.game;
+        for a in &g.asks { match a {
+            Ask::Exit => el.exit(),
+            Ask::Sound(n) => self.sound.ui(*n),
+            Ask::Settings => {}
+            #[cfg(feature = "steam")]
+            Ask::Deed(d) => if let Some(s) = &self.steam { s.deed(*d); },
+            #[cfg(not(feature = "steam"))]
+            Ask::Deed(_) => {}
+        } }
+        #[cfg(feature = "steam")]
+        if let Some(s) = &self.steam { s.run(); }
+        if g.settings.fullscreen != self.full { self.full = g.settings.fullscreen; window.set_fullscreen(self.full.then_some(Fullscreen::Borderless(None))); }
+        self.sound.frame(g.world.as_ref(), g.view, &g.events, g.paused, g.settings.volume, g.settings.music, dt);
+        if let Err(e) = gfx.frame(g.world.as_ref(), g.view, g.alpha, dt, &g.events, &g.out, &g.settings) { fail(&e); el.exit(); }
+        if let Some((kind, seconds)) = gfx.pour() { self.sound.pour(kind, seconds); }
+        // The page has one thread: figures are sampled a few at a time, from the title on.
+        #[cfg(target_arch = "wasm32")]
+        gem_matter::warm(Duration::from_millis(4));
+
+        if let Some(a) = &mut self.auto {
+            a.ran += dt;
+            a.frames += 1;
+            if a.ran > 2. { a.worst = a.worst.max(dt); }
+            a.busy += now.elapsed().as_secs_f32();
+            if a.ran > a.until {
+                log(&format!("autoplay: {} frames in {:.1}s, {:.2} ms of work each, worst gap {:.1} ms | {}", a.frames, a.ran, a.busy * 1000. / a.frames as f32, a.worst * 1000., gfx.info()));
+                if let Some(w) = &g.world { log(&format!("autoplay: seed {} depth {} {:?} gems {} lives {}", w.seed, w.depth, w.phase, w.player.gems, w.player.lives)); }
+                if cfg!(target_arch = "wasm32") { a.until = f32::INFINITY; } else { el.exit(); } // A page cannot close itself: the bot plays on, and never asks for the mouse.
+            }
+        }
+    }
+
+}
+
+impl ApplicationHandler for App {
+    fn resumed(&mut self, el: &ActiveEventLoop) {
+        if self.window.is_some() { return; }
+        let attrs = Window::default_attributes().with_title("Gem Dungeon");
+        #[cfg(not(target_arch = "wasm32"))]
+        let attrs = attrs.with_inner_size(winit::dpi::LogicalSize::new(1280., 720.)).with_min_inner_size(winit::dpi::LogicalSize::new(480., 270.)).with_visible(false).with_window_icon(icon());
+        #[cfg(target_arch = "wasm32")]
+        let attrs = {
+            use wasm_bindgen::JsCast;
+            use winit::platform::web::WindowAttributesExtWebSys;
+            let canvas = web_sys::window().and_then(|w| w.document()).and_then(|d| d.get_element_by_id("game")).and_then(|c| c.dyn_into::<web_sys::HtmlCanvasElement>().ok());
+            attrs.with_canvas(canvas).with_prevent_default(true).with_focusable(true)
+        };
+        let window = match el.create_window(attrs) { Ok(w) => Arc::new(w), Err(e) => { fail(&e.to_string()); el.exit(); return; } };
+        self.window = Some(window.clone());
+        let slot = self.gfx.clone();
+        let make = async move {
+            let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
+            desc.backends = if cfg!(target_arch = "wasm32") { wgpu::Backends::BROWSER_WEBGPU | wgpu::Backends::GL } else { wgpu::Backends::DX12 | wgpu::Backends::VULKAN };
+            #[cfg(target_arch = "wasm32")]
+            let instance = {
+                if flag("webgl").is_some() { desc.backends = wgpu::Backends::GL; }
+                wgpu::util::new_instance_with_webgpu_detection(desc).await
+            };
+            #[cfg(not(target_arch = "wasm32"))]
+            let instance = wgpu::Instance::new(desc.with_env());
+            let size = window.inner_size();
+            let made = match instance.create_surface(window.clone()) {
+                Ok(s) => { let (w, h, px) = Ui::sheet(); Renderer::new(&instance, Some(s), size.width.max(1), size.height.max(1), (w, h, &px)).await }
+                Err(e) => Err(e.to_string()),
+            };
+            *slot.borrow_mut() = Some(made);
+            window.set_visible(true);
+            window.request_redraw();
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        pollster::block_on(make);
+        #[cfg(target_arch = "wasm32")]
+        wasm_bindgen_futures::spawn_local(make);
+        self.last = Instant::now();
+    }
+
+    fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, e: WindowEvent) {
+        match e {
+            WindowEvent::CloseRequested => el.exit(),
+            WindowEvent::Resized(s) => if let Some(Ok(g)) = &mut *self.gfx.borrow_mut() { if s.width > 0 && s.height > 0 { g.resize(s.width, s.height); } },
+            WindowEvent::Occluded(o) => self.hidden = o,
+            WindowEvent::Focused(on) => if { self.focused = on; !on } {
+                self.hands.let_go();
+                // Nobody should lose a life to a chat window.
+                if self.game.world.is_some() && self.auto.is_none() { self.game.paused = true; }
+            },
+            WindowEvent::KeyboardInput { event, .. } => {
+                let PhysicalKey::Code(k) = event.physical_key else { return };
+                let down = event.state == ElementState::Pressed;
+                if down { self.sound.start(); }
+                if down && !event.repeat && (k == KeyCode::F11 || k == KeyCode::Enter && self.hands_alt()) { self.game.settings.fullscreen = !self.game.settings.fullscreen; return; }
+                self.hands.key(k, down, event.repeat, &self.game.settings, self.game.ui.listening());
+            }
+            WindowEvent::CursorMoved { position: p, .. } => self.hands.point(p.x as f32, p.y as f32),
+            WindowEvent::MouseInput { state, button, .. } => {
+                let down = state == ElementState::Pressed;
+                if down { self.sound.start(); }
+                match button { MouseButton::Left => self.hands.click(0, down), MouseButton::Right => self.hands.click(1, down), _ => {} }
+            }
+            WindowEvent::MouseWheel { delta, .. } => self.hands.scroll(match delta { MouseScrollDelta::LineDelta(_, y) => y, MouseScrollDelta::PixelDelta(p) => p.y as f32 / 60. }),
+            WindowEvent::Touch(t) => { self.sound.start(); self.hands.finger(t.id, t.location.x as f32, t.location.y as f32, t.phase); }
+            WindowEvent::RedrawRequested => self.frame(el),
+            _ => {}
+        }
+    }
+
+    fn device_event(&mut self, _: &ActiveEventLoop, _: DeviceId, e: DeviceEvent) {
+        if let DeviceEvent::MouseMotion { delta } = e { if self.grabbed { self.hands.turn(delta.0 as f32, delta.1 as f32); } }
+    }
+
+    fn about_to_wait(&mut self, el: &ActiveEventLoop) {
+        // A window nobody can see is never asked to paint, and the self-test runs in one.
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.auto.is_some() { std::thread::sleep(Duration::from_millis(5)); el.set_control_flow(ControlFlow::Poll); self.frame(el); return; }
+        // Out of sight, the game need not spin.
+        if self.hidden { el.set_control_flow(ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(100))); self.last = Instant::now(); return; }
+        el.set_control_flow(ControlFlow::Wait);
+        if let Some(w) = &self.window { w.request_redraw(); }
+    }
+
+    fn exiting(&mut self, _: &ActiveEventLoop) { self.game.leave(); }
+}
+impl App { fn hands_alt(&self) -> bool { self.hands.holds(KeyCode::AltLeft) || self.hands.holds(KeyCode::AltRight) } }
+
+#[cfg(not(target_arch = "wasm32"))]
+fn icon() -> Option<winit::window::Icon> { let (w, h, px) = crate::icon(); winit::window::Icon::from_rgba(px, w, h).ok() }
+
+/// `--name value` on the desktop, `?name=value` on the web.
+fn flag(name: &str) -> Option<String> {
+    #[cfg(not(target_arch = "wasm32"))]
+    { let mut a = std::env::args().skip_while(|a| a.strip_prefix("--") != Some(name)); a.next()?; Some(a.next().unwrap_or_default()) }
+    #[cfg(target_arch = "wasm32")]
+    { let q = web_sys::window()?.location().search().ok()?; q.trim_start_matches('?').split('&').find_map(|p| { let (k, v) = p.split_once('=').unwrap_or((p, "")); (k == name).then(|| v.to_string()) }) }
+}
+fn log(s: &str) {
+    #[cfg(target_arch = "wasm32")]
+    web_sys::console::log_1(&s.into());
+    #[cfg(not(target_arch = "wasm32"))]
+    println!("{s}");
+}
+/// The one failure a player can meet: no graphics device good enough.
+fn fail(why: &str) {
+    log(&format!("Gem Dungeon cannot start: {why}"));
+    #[cfg(target_arch = "wasm32")]
+    if let Some(d) = web_sys::window().and_then(|w| w.document()) {
+        let (Some(load), Some(note)) = (d.get_element_by_id("load"), d.get_element_by_id("note")) else { return };
+        load.set_class_name("");
+        note.set_text_content(Some("This browser gave the dungeon no graphics to draw with. WebGL 2 or WebGPU is needed; hardware acceleration may be switched off."));
+    }
+}
+
+pub fn run() {
+    let el = EventLoop::new().expect("an event loop");
+    #[cfg(not(target_arch = "wasm32"))]
+    std::thread::spawn(|| while !gem_matter::warm(Duration::MAX) {});
+    let atlas = gem_art::Atlas::load();
+    let auto = flag("autoplay").map(|s| Auto { until: s.parse().unwrap_or(20.), ran: 0., frames: 0, worst: 0., busy: 0. });
+    let mut game = Game::new(&atlas, if auto.is_some() { Store::Nowhere } else { Store::open() });
+    if auto.is_some() {
+        game.bot = Some(Bot::new(true));
+        game.start(Delver::ALL[0], Some(flag("seed").and_then(|s| s.parse().ok()).unwrap_or(7)));
+    }
+    let full = false;
+    #[allow(unused_mut)]
+    let mut app = App {
+        window: None, gfx: Slot::default(), game, sound: Sound::new(), hands: Hands::new(), last: Instant::now(), hidden: false, full, focused: true, grabbed: false, tried: None, #[cfg(target_arch = "wasm32")] locked: false, auto,
+        #[cfg(feature = "steam")] steam: crate::steam::Steam::start(),
+    };
+    #[cfg(target_arch = "wasm32")]
+    {
+        use winit::platform::web::EventLoopExtWebSys;
+        if web_sys::window().is_some_and(|w| w.navigator().max_touch_points() > 0) && app.game.settings.touch_controls { app.hands.device = Device::Touch; }
+        el.spawn_app(app);
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        if app.game.settings.touch_controls { app.hands.device = Device::Touch; }
+        if let Err(e) = el.run_app(&mut app) { fail(&e.to_string()); }
+    }
+}

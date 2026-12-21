@@ -1,0 +1,273 @@
+//! What the ears make of the world. `listen` is the only code that knows how the simulation is laid out; it reduces a
+//! `World` to a `Scene`, a small plain value that crosses to the audio callback once a frame and that tests can write
+//! by hand.
+
+use crate::held::{HUMS, Hum, Level, OFF};
+use crate::score::{Cue, Piece};
+use crate::voice::Place;
+use gem_core::map::{Floor, MobKind, OPAQUE, ThingKind, Tile};
+use gem_core::nav::{self, FAR, Field};
+use gem_core::tuning::{ALARM_MAX, ether::ETHER_MAX, BOMB_FUSE, SENTRY_PATIENCE, heat_band};
+use gem_core::ether::Mind;
+use gem_core::{LightKind, Mode, Phase, View, World};
+
+/// The room's own sound: seconds to die away, the corner its walls damp above, and how much of it there is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Room { pub t60: f32, pub damp: f32, pub wet: f32 }
+
+#[derive(Clone, Copy, Debug)]
+pub struct Scene {
+    pub held: [Level; HUMS], pub room: Room, pub cue: Cue, /// gem_core::map::Biome as a number.
+    pub biome: u8, pub alarm: f32, /// How full the player is of ether, 0..1.
+    pub ether: f32,
+    /// The world is running: false when paused, or when there is none.
+    pub live: bool, /// Music stands behind a door while the game waits.
+    pub paused: bool, pub volume: f32, pub music: f32,
+}
+impl Scene {
+    pub fn empty() -> Scene {
+        Scene { held: [OFF; HUMS], room: Room { t60: 1., damp: 4000., wet: 0.5 }, cue: Cue { piece: Piece::Title, tension: 0., chase: false, fight: false, rage: false }, biome: 1, alarm: 0., ether: 0., live: false, paused: false, volume: 1., music: 1. }
+    }
+}
+
+/// The player's ears: remembers how far sound has to walk, so it is worked out ten times a second and not per event.
+#[derive(Default)]
+pub struct Ears { walk: Field, deaf: Vec<bool>, floor: (u32, u32, i32), stale: f32, chase: f32, fight: f32, at: (f32, f32), yaw: f32,
+    /// Frames until the loose grains are gone through again, and the tiles round the player they are sorted into.
+    sift: u32, tiles: Vec<Heap>, corner: (i32, i32), fallen: Heap, /// Where most of the creeping ones are, and where the falling ones have just come to rest.
+    swarms: [Heap; 3], rain: Heap }
+
+/// Some grains in one place: how many, the middle of them, and the share that the lantern holds still.
+#[derive(Clone, Copy, Default, Debug)]
+struct Heap { n: f32, x: f32, y: f32, pinned: f32 }
+impl Heap {
+    /// Sums, until `mean` is asked for.
+    fn add(&mut self, o: Heap) { self.n += o.n; self.x += o.x; self.y += o.y; self.pinned += o.pinned; }
+    fn mean(self) -> Heap { let k = 1. / self.n.max(1.); Heap { n: self.n, x: self.x * k, y: self.y * k, pinned: self.pinned * k } }
+}
+
+/// Frames to a round of the loose grains, and the tiles each way round the player that they are sorted into.
+const SLICES: u32 = 12;
+const WIDE: i32 = 23;
+
+/// How far down a corridor anything can be heard at all, in tiles.
+const EARSHOT: u16 = 44;
+
+impl Ears {
+    fn attend(&mut self, f: &Floor, x: f32, y: f32, yaw: f32, dt: f32) {
+        self.at = (x, y);
+        self.yaw = if yaw.is_finite() { yaw } else { 0. };
+        self.stale -= dt;
+        let key = (f.seed, f.depth, f.w);
+        if self.stale > 0. && key == self.floor { return; }
+        if key != self.floor { self.walk = Field::new(f); self.floor = key; }
+        self.stale = 0.1;
+        self.deaf.clear();
+        self.deaf.extend(f.flags.iter().map(|g| g & OPAQUE != 0));
+        self.walk.flood(x, y, &self.deaf, EARSHOT);
+    }
+
+    /// How something at (x, y) reaches the player: straight, round corners and down passages, or through stone.
+    /// `reach` is the distance at which it has halved.
+    pub fn hear(&self, f: &Floor, x: f32, y: f32, reach: f32) -> Place {
+        let (dx, dy) = (x - self.at.0, y - self.at.1);
+        let d = dx.hypot(dy);
+        // Which ear, and how far behind. Close enough to touch, a sound is all round you.
+        let (sin, cos) = self.yaw.sin_cos();
+        let near = d + 0.5;
+        let (ahead, side) = ((dx * cos + dy * sin) / near, (dy * cos - dx * sin) / near);
+        let (pan, behind) = (0.92 * side, (-ahead).max(0.));
+        let walk = [(0., 0.), (0.6, 0.), (-0.6, 0.), (0., 0.6), (0., -0.6)].iter().map(|o| self.walk.at(x + o.0, y + o.1)).min().unwrap_or(FAR);
+        let (far, cut, keep) = if d < 0.8 || nav::clear(f, self.at.0, self.at.1, x, y, false) {
+            (d, (22000. - 650. * d).max(9000.), 1.)
+        } else if walk != FAR {
+            // An open way round: it comes duller the more of its journey was corners.
+            let round = (walk as f32).max(d);
+            (round, 5200. / (1. + 0.09 * round), 0.75)
+        } else { (d * 1.25, 1500. / (1. + 0.14 * d), 0.5) };
+        let q = far / reach.max(0.1);
+        // The tail of the curve is brought down to nothing, so distant things leave rather than linger.
+        let gain = keep / (1. + q * q) * (1. - (q / 5.).min(1.).powi(4));
+        // Ears face forward: what is behind is duller and a little quieter. Through a wall there is less top to lose.
+        let (gain, cut) = (gain * (1. - 0.28 * behind), cut * (1. - if keep == 1. { 0.78 } else { 0.4 } * behind));
+        Place { gain, pan, cut, wet: (0.16 + 0.035 * far + if keep < 1. { 0.12 } else { 0. }).min(0.8) }
+    }
+
+    /// There may be sixteen thousand loose grains, so they are sorted by the tile in twelve slices, one a frame, and heard
+    /// five times a second. Every grain is looked at once a round, so one that lay down since the last round is new.
+    pub fn sift(&mut self, w: &World) {
+        let n = w.grains.len();
+        let part = self.sift as usize;
+        if part == 0 {
+            if !self.tiles.is_empty() { self.hear_grains(); }
+            self.tiles.clear();
+            self.tiles.resize((WIDE * WIDE) as usize, Heap::default());
+            self.fallen = Heap::default();
+            self.corner = (self.at.0.floor() as i32 - WIDE / 2, self.at.1.floor() as i32 - WIDE / 2);
+        }
+        self.sift = (self.sift + 1) % SLICES;
+        let (left, top) = (self.corner.0 as f32, self.corner.1 as f32);
+        for g in &w.grains[n * part / SLICES as usize..n * (part + 1) / SLICES as usize] {
+            let lying = g.mind == Mind::Lie && g.t < SLICES as f32 / 60.;
+            if g.mind != Mind::Creep && !lying { continue; }
+            // Truncating what is known to be positive: `floor` is a library call on baseline x86.
+            let (x, y) = (g.x - left, g.y - top);
+            if !(x >= 0. && y >= 0. && x < WIDE as f32 && y < WIDE as f32) { continue; }
+            let (x, y) = (x as i32, y as i32);
+            let one = Heap { n: 1., x: g.x, y: g.y, pinned: g.pinned as u8 as f32 };
+            if lying { self.fallen.add(one); } else { self.tiles[(y * WIDE + x) as usize].add(one); }
+        }
+    }
+    /// What a whole round found: the falling, and the most to be heard first, together with the tiles about it, and then
+    /// again without those.
+    fn hear_grains(&mut self) {
+        self.rain = self.fallen.mean();
+        let at = self.at;
+        let loud = |h: &Heap| if h.n < 1. { -1. } else { let k = 1. / h.n; h.n / (1. + (h.x * k - at.0).powi(2) + (h.y * k - at.1).powi(2)) };
+        let mut score = [0f32; (WIDE * WIDE) as usize];
+        for (s, h) in score.iter_mut().zip(&self.tiles) { *s = loud(h); }
+        for i in 0..self.swarms.len() {
+            let best = (0..score.len()).max_by(|a, b| score[*a].total_cmp(&score[*b])).unwrap_or(0) as i32;
+            if score[best as usize] < 0. { self.swarms[i] = Heap::default(); continue; }
+            let mut all = Heap::default();
+            for y in (best / WIDE - 1).max(0)..=(best / WIDE + 1).min(WIDE - 1) { for x in (best % WIDE - 1).max(0)..=(best % WIDE + 1).min(WIDE - 1) {
+                let k = (y * WIDE + x) as usize;
+                all.add(self.tiles[k]);
+                score[k] = -1.;
+            } }
+            self.swarms[i] = all.mean();
+        }
+    }
+    /// The whole of a round at once, for timing it against a slice.
+    pub fn sift_all(&mut self, w: &World) { for _ in 0..SLICES { self.sift(w); } }
+
+    fn level(&self, f: &Floor, x: f32, y: f32, reach: f32, gain: f32, x1: f32) -> Level {
+        let p = self.hear(f, x, y, reach);
+        Level { gain: p.gain * gain, pan: p.pan, cut: p.cut, x: x1 }
+    }
+}
+
+/// Adds another of the same kind: louder together, and pulled toward the louder.
+fn join(a: &mut Level, b: Level) {
+    let sum = a.gain + b.gain;
+    if sum <= 1e-4 { return; }
+    // Squared, so the nearer of two keeps its direction.
+    let w = b.gain * b.gain / (a.gain * a.gain + b.gain * b.gain);
+    *a = Level { gain: a.gain.hypot(b.gain), pan: a.pan + (b.pan - a.pan) * w, cut: a.cut.max(b.cut * (b.gain / a.gain.max(1e-3)).min(1.)), x: if b.gain > a.gain { b.x } else { a.x } };
+}
+
+pub fn listen(w: &World, view: View, ears: &mut Ears, dt: f32) -> Scene {
+    let (f, p) = (&w.floor, &w.player);
+    let mut s = Scene::empty();
+    let playing = w.phase == Phase::Play;
+    ears.attend(f, p.x, p.y, view.yaw, dt);
+
+    let here = usize::try_from(p.room).ok().and_then(|i| f.rooms.get(i));
+    let (biome, area) = here.map_or((1, 14.), |r| (r.biome as u8, (r.w * r.h) as f32));
+    s.biome = biome;
+    s.room = room(biome, area);
+    s.alarm = w.alarm;
+    s.ether = (p.ether / ETHER_MAX).clamp(0., 1.);
+    s.live = playing;
+    if !playing {
+        let piece = match w.phase { Phase::Won => Piece::Won, Phase::Lost => Piece::Lost, _ => Piece::Hush };
+        s.cue = Cue { piece, tension: 0., chase: false, fight: false, rage: false };
+        return s;
+    }
+
+    let held = &mut s.held;
+    let mut put = |h: Hum, l: Level| join(&mut held[h as usize], l);
+    put(Hum::Air, Level { gain: 0.42, pan: 0., cut: 20000., x: biome as f32 });
+    for l in &w.lights {
+        if (l.x - p.x).abs().max((l.y - p.y).abs()) > 12. { continue; }
+        match l.kind {
+            LightKind::Brazier => put(Hum::Fire, ears.level(f, l.x, l.y, 2.6, 0.5, 0.)),
+            LightKind::Torch => put(Hum::Fire, ears.level(f, l.x, l.y + 0.6, 1.8, 0.28, 0.)),
+            LightKind::Ward => put(Hum::Ward, ears.level(f, l.x, l.y, 3., 0.4, 0.)),
+            _ => {}
+        }
+    }
+    // Fire that has got loose, on the floor or on somebody, is one roar that grows with each flame.
+    let near = |x: f32, y: f32| (x - p.x).abs().max((y - p.y).abs()) < 11.;
+    let mut size = 0.;
+    let burning = w.fires.iter().map(|a| (a.x as f32 + 0.5, a.y as f32 + 0.5, a.heat.clamp(0., 1.)))
+        .chain(w.mobs.iter().filter(|m| !m.gone && m.burning()).map(|m| (m.x, m.y, 0.4 + 0.6 * (m.body.hot as f32 / 300.).min(1.))));
+    for (x, y, heat) in burning.filter(|b| near(b.0, b.1)) { let l = ears.level(f, x, y, 3.2, 0.42 * heat, 0.); size += l.gain; put(Hum::Blaze, l); }
+    if p.blade_lit_until > w.time { put(Hum::Fire, Level { gain: 0.2, pan: 0.15, cut: 20000., x: 0. }); }
+    // Water is a place and not a thing: a handful of samples round about say where most of it is.
+    let (tx, ty) = (p.x as i32, p.y as i32);
+    for y in (ty - 6..=ty + 6).step_by(2) { for x in (tx - 6..=tx + 6).step_by(2) {
+        if x >= 0 && y >= 0 && x < f.w && y < f.h && f.tiles[(y * f.w + x) as usize] == Tile::Water { put(Hum::Water, ears.level(f, x as f32 + 0.5, y as f32 + 0.5, 2.4, 0.12, 0.)); }
+    } }
+    for t in f.things.iter().filter(|t| t.kind == ThingKind::Bomb && t.on && !t.gone) { put(Hum::Fuse, ears.level(f, t.x, t.y, 5., 0.7, 1. - (t.t / BOMB_FUSE).clamp(0., 1.))); }
+
+    ears.sift(w);
+    for (h, s) in [Hum::Crawl, Hum::Crawl2, Hum::Crawl3].into_iter().zip(ears.swarms) {
+        if s.n >= 5. { put(h, ears.level(f, s.x, s.y, 4.5, 0.55 * (s.n / 150.).sqrt().min(1.) * (1. - 0.35 * s.pinned), s.pinned)); }
+    }
+    let r = ears.rain;
+    if r.n >= 1. { let much = (r.n / 80.).min(1.); put(Hum::Settle, ears.level(f, r.x, r.y, 4., 0.2 + 0.4 * much, much)); }
+
+    let (mut chased, mut fought, mut danger) = (false, false, 0f32);
+    let mut bones = [(f32::MAX, OFF); 3];
+    for m in w.mobs.iter().filter(|m| !m.gone && m.mode != Mode::Dead) {
+        let d = (m.x - p.x).hypot(m.y - p.y);
+        let idle = matches!(m.mode, Mode::Away | Mode::Down | Mode::Sleep);
+        match m.kind {
+            MobKind::Warden if !idle => {
+                let hunting = match m.mode { Mode::Chase | Mode::Windup | Mode::Attack => 1., Mode::Seek => 0.35, _ => 0. };
+                put(Hum::Warden, ears.level(f, m.x, m.y, 4.2, 0.75, hunting));
+                chased |= hunting == 1. && d < 15.;
+                danger = danger.max((1. - d / 14.).max(0.) * (0.5 + 0.5 * hunting));
+            }
+            MobKind::Wisp => put(Hum::Wisp, ears.level(f, m.x, m.y, 3.2, 0.32, 0.)),
+            MobKind::Sentry => { let x = (m.timer / SENTRY_PATIENCE).clamp(0., 1.); put(Hum::Sentry, ears.level(f, m.x, m.y, 2.6 + 3. * x, 0.32 + 0.4 * x, x)); }
+            MobKind::Reaper if !idle => { put(Hum::Reaper, ears.level(f, m.x, m.y, 7., 0.85, 0.)); danger = danger.max(1. - d / 20.); }
+            MobKind::Bats if m.v >= 1. => put(Hum::Bats, ears.level(f, m.x, m.y, 4., 0.5, 0.)),
+            MobKind::Moth => put(Hum::Moth, ears.level(f, m.x, m.y, 1.3, 0.3, 0.)),
+            MobKind::Bonehand if !matches!(m.mode, Mode::Sleep | Mode::Idle) => {
+                fought |= d < 12.;
+                danger = danger.max(0.5 - d / 20.);
+                let mut one = (d, ears.level(f, m.x, m.y, 5.5, if m.mode == Mode::Stagger { 0.2 } else { 0.55 }, (m.mode == Mode::Chase) as u8 as f32));
+                for b in &mut bones { if one.0 < b.0 { std::mem::swap(b, &mut one); } }
+            }
+            MobKind::Husk if !idle => {
+                if m.mode != Mode::Idle { fought |= d < 12.; danger = danger.max(0.6 - d / 20.); }
+                put(Hum::Husk, ears.level(f, m.x, m.y, 5., 0.6, (m.mode == Mode::Chase) as u8 as f32));
+            }
+            MobKind::Harrier if !idle => { fought |= d < 12.; danger = danger.max(0.5 - d / 20.); put(Hum::Wings, ears.level(f, m.x, m.y, 6., 0.65, 0.)); }
+            MobKind::Cutpurse if !idle => put(Hum::Purse, ears.level(f, m.x, m.y, 5., if m.moving { 0.5 } else { 0. }, 0.)),
+            MobKind::Rat => put(Hum::Claws, ears.level(f, m.x, m.y, 2.6, if m.moving { 0.3 } else { 0. }, 0.)),
+            MobKind::Keeper => { fought |= d < 7. && m.mode != Mode::Kneel; put(Hum::Keeper, ears.level(f, m.x, m.y, 4.5, 0.6, 0.)); }
+            _ => {}
+        }
+    }
+    for (h, b) in [Hum::Bones, Hum::Bones2, Hum::Bones3].into_iter().zip(bones) { put(h, b.1); }
+    if let Some(a) = &w.arena && w.time >= a.from - 0.6 {
+        let (dx, dy) = (p.x - a.x, p.y - a.y);
+        let every = std::f32::consts::TAU / a.arms.max(1) as f32;
+        let gap = (dy.atan2(dx) - a.angle).rem_euclid(every);
+        let near = 1. - (gap.min(every - gap) / (every * 0.5)).clamp(0., 1.);
+        let l = ears.level(f, a.x, a.y, 5., 0.65, near);
+        put(Hum::Arena, l);
+        danger = danger.max(l.gain * 0.8);
+    }
+    if let Some(b) = &w.boss { put(Hum::Crown, ears.level(f, b.x, b.y, 9., 0.75, if b.warning { b.progress.max(0.02) } else { 0. })); danger = danger.max(0.6); }
+    if p.lives == 1 { put(Hum::Heart, Level { gain: 0.42 + 0.2 * danger, pan: 0., cut: 20000., x: danger.clamp(0., 1.) }); }
+
+    s.held[Hum::Blaze as usize].x = (size / 1.6).min(1.);
+    // The music lets go of a chase a little after the Warden does, so a pillar between you is not a rest.
+    ears.chase = if chased { 1.2 } else { (ears.chase - dt).max(0.) };
+    ears.fight = if fought { 2.5 } else { (ears.fight - dt).max(0.) };
+    let heat = heat_band(w.heat) as f32 / 4.;
+    let rage = w.boss.as_ref().is_some_and(|b| b.hp * 2 <= b.max);
+    s.cue = Cue { piece: if w.boss.is_some() { Piece::Boss } else { Piece::Floor(w.depth.min(4) as u8) }, tension: (w.alarm / ALARM_MAX * 0.85).max(heat).clamp(0., 1.), chase: ears.chase > 0., fight: ears.fight > 0., rage };
+    s
+}
+
+/// Size and stuff of a room, as reverberation.
+pub fn room(biome: u8, area: f32) -> Room {
+    let size = (area.max(4.).sqrt() / 14.).clamp(0.2, 1.4);
+    let (long, damp, wet) = match biome { 0 => (0.55, 2600., 0.34), 2 => (0.8, 2000., 0.36), 3 => (3., 4600., 0.75), 4 => (1.3, 2400., 0.45), 5 => (1.7, 5200., 0.55), _ => (1.5, 4200., 0.55) };
+    Room { t60: long * (0.35 + 0.75 * size), damp, wet: wet * (0.75 + 0.25 * size) }
+}

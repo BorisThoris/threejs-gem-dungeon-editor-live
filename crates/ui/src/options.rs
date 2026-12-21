@@ -1,0 +1,168 @@
+//! Options: one list, one line of plain words about whatever is lit.
+
+use crate::draw::*;
+use crate::hud::{bar, keycap, pad_button, pad_glyph, pad_width};
+use crate::icons::Icon;
+use crate::nav::Id;
+use crate::sheet::Nine;
+use crate::ui::{Screen, Ui};
+use crate::*;
+
+const KEYS: Id = 100;
+const RESET: Id = 200;
+const ROW: f32 = 17.;
+
+impl Bind {
+    /// What the options call it.
+    pub fn name(self) -> &'static str {
+        ["Walk up", "Walk down", "Walk left", "Walk right", "Run", "Use", "Attack", "Shove", "Raise or lower the lantern", "Bar a door", "Mark this room", "Drop your key", "Satchel", "Belt, first", "Belt, second", "Belt, third", "Belt, fourth", "Next weapon"][self as usize]
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Row { Head(&'static str), Slide(Id), Switch(Id), Scale, Key(usize), Reset }
+const ROWS: [Row; 38] = [
+    Row::Head("Sound"), Row::Slide(0), Row::Slide(1), Row::Switch(2),
+    Row::Head("Sight"), Row::Switch(14), Row::Slide(10), Row::Switch(11), Row::Switch(3), Row::Switch(4), Row::Switch(5), Row::Scale, Row::Switch(7),
+    Row::Head("Hands"), Row::Slide(12), Row::Switch(13), Row::Switch(8), Row::Switch(9),
+    Row::Head("Keys"), Row::Key(0), Row::Key(1), Row::Key(2), Row::Key(3), Row::Key(4), Row::Key(5), Row::Key(6), Row::Key(7), Row::Key(8), Row::Key(9), Row::Key(10), Row::Key(11), Row::Key(12), Row::Key(13), Row::Key(14), Row::Key(15), Row::Key(16), Row::Key(17),
+    Row::Reset,
+];
+/// Name, and what it does, by id.
+const WORDS: [(&str, &str); 15] = [
+    ("Volume", "Everything you hear."),
+    ("Music", "What plays under the dark."),
+    ("Captions", "Writes out the sounds that matter, and where they came from."),
+    ("Screen shake", "The room jumps when something heavy lands."),
+    ("Flashes", "Off keeps every light steady, including the red when you are hunted."),
+    ("High contrast", "Black panels, bright words, plain edges."),
+    ("Interface size", "Larger readouts and menus, in whole pixels."),
+    ("Full screen", "Fills the monitor."),
+    ("Running is a switch", "Press once to run, again to walk. Off means hold."),
+    ("Touch controls", "Shows the stick and buttons even with keys or a pad to hand."),
+    ("Field of view", "How much you see at once. Wider makes far things smaller."),
+    ("Head bob", "The view rocks with each step."),
+    ("Look speed", "How fast the view turns, by mouse, stick or finger."),
+    ("Look upside down", "Up looks down, and down looks up."),
+    ("Reduced motion", "Pictures fade instead of pouring, and the strip holds still."),
+];
+
+impl Ui {
+    pub(crate) fn options(&mut self, ctx: &Ctx, s: &mut Settings, pen: &mut Pen, acts: &mut Vec<Action>) {
+        if ctx.world.is_some() { self.scrim(ctx, pen, 0.6); } else { pen.rect(r(0., 0., ctx.w, ctx.h), crate::menus::NIGHT); }
+        let was = s.clone();
+        let busy = self.listen.is_some();
+        self.take_key(ctx, s);
+        let mut room = self.window(ctx, pen, 400., 330., "Options");
+        let foot = room.foot(25.);
+        let view = r(room.x, room.y, room.w - 6., room.h - 3.);
+        let height = |row: &Row| match row { Row::Head(_) => 20., Row::Reset => 28., _ => ROW };
+        let full: f32 = ROWS.iter().map(height).sum::<f32>() + 4.;
+        let off = self.scrolled(ctx, view, full);
+        pen.clip = Some(view.moved(0., pen.dy));
+        let mut y = view.y - off;
+        let mut about = String::new();
+        for row in &ROWS {
+            let at = r(view.x, y, view.w, height(row));
+            y += at.h;
+            let shown = at.bottom() > view.y && at.y < view.bottom();
+            let right = r(at.x + (at.w * 0.52).round(), at.y, at.w - (at.w * 0.52).round() - 14., at.h);
+            // Lights a row, writes its name, and says whether it was pressed or pushed.
+            let begin = |ui: &mut Ui, pen: &mut Pen, id: Id, name: &str, slides: bool| {
+                let hit = if slides { ui.nav.slider(id, at, Some(view)) } else { ui.nav.item(id, at, Some(view)) };
+                if hit.on { pen.rect(at, [232, 176, 74, 34]); pen.rect(r(at.x, at.y, 2., at.h), GOLD); pen.icon(Icon::ArrowR, at.x + 5., at.y + 5.); }
+                if shown { pen.line(r(at.x + 14., at.y, right.x - at.x - 16., at.h), Al::Left, name, if hit.on { PALE } else { TEXT }, On::Shade); }
+                hit
+            };
+            match *row {
+                Row::Head(name) => if shown { pen.line(at.moved(4., 3.), Al::Left, name, GOLD, On::Shade); let w = pen.width(name); pen.rect(r(at.x + w + 12., at.y + 13., at.w - w - 18., 1.), fade(GOLD, 0.3)); },
+                Row::Slide(id) => {
+                    let hit = begin(self, pen, id, WORDS[id as usize].0, true);
+                    let track = r(right.x, right.y + 5., right.w - 30., 7.);
+                    // The value, its ends, and how many notches lie between.
+                    let (v, lo, hi, most) = match id { 0 => (&mut s.volume, 0., 1., 20), 1 => (&mut s.music, 0., 1., 20), 10 => (&mut s.fov, 70., 110., 8), _ => (&mut s.sensitivity, 0.2, 3., 28) };
+                    let was = ((*v - lo) / (hi - lo) * most as f32).round() as i32;
+                    let mut n = was + hit.by;
+                    if hit.held && let Some(p) = ctx.press.pointer && self.nav.from.0 >= track.x - 8. { n = ((p.0 - track.x) / track.w * most as f32).round() as i32; }
+                    let n = n.clamp(0, most);
+                    let k = n as f32 / most as f32;
+                    if hit.by != 0 { self.nav.sounds.push(0); }
+                    if n != was { *v = ((lo + (hi - lo) * k) * 100.).round() / 100.; }
+                    let v = *v;
+                    if hit.on { about.push_str(WORDS[id as usize].1); }
+                    if !shown { continue; }
+                    bar(pen, track, k, if hit.on { GOLD } else { [168, 126, 66, 255] });
+                    let kx = (track.x + 1. + (track.w - 2.) * k).round();
+                    pen.rect(r(kx - 2., track.y - 2., 5., 11.), INK);
+                    pen.rect(r(kx - 1., track.y - 1., 3., 9.), if hit.on { PALE } else { TEXT });
+                    pen.line(r(right.right() - 26., right.y, 26., at.h), Al::Right, &match id { 10 => format!("{v:.0}"), 12 => format!("{v:.1}×"), _ => format!("{}%", n * 5) }, TEXT, On::Shade);
+                }
+                Row::Switch(id) => {
+                    let hit = begin(self, pen, id, WORDS[id as usize].0, true);
+                    let v = match id { 2 => &mut s.captions, 3 => &mut s.shake, 4 => &mut s.flashes, 5 => &mut s.high_contrast, 7 => &mut s.fullscreen, 8 => &mut s.toggle_sprint, 11 => &mut s.bob, 14 => &mut s.calm, 13 => &mut s.invert_y, _ => &mut s.touch_controls };
+                    if hit.go || (hit.by > 0 && !*v) || (hit.by < 0 && *v) { *v = !*v; self.nav.sounds.push(1); }
+                    let v = *v;
+                    if hit.on { about.push_str(WORDS[id as usize].1); }
+                    if !shown { continue; }
+                    let b = r(right.right() - 26., right.y + 3., 26., 11.);
+                    pen.nine(Nine::Well, b, WHITE);
+                    // The knob moves as well as lighting, and the word says it a third time.
+                    pen.nine(if v { Nine::ButtonOn } else { Nine::Button }, r(if v { b.x + 13. } else { b.x + 1. }, b.y, 12., 11.), WHITE);
+                    pen.line(r(b.x - 30., right.y, 25., at.h), Al::Right, if v { "On" } else { "Off" }, if v { PALE } else { DIM }, On::Shade);
+                }
+                Row::Scale => {
+                    let hit = begin(self, pen, 6, WORDS[6].0, true);
+                    if hit.go { s.ui_scale = 3 - s.ui_scale.clamp(1, 2); self.nav.sounds.push(1); }
+                    if hit.by != 0 { s.ui_scale = (s.ui_scale as i32 + hit.by).clamp(1, 2) as u32; self.nav.sounds.push(0); }
+                    if hit.on { about.push_str(WORDS[6].1); }
+                    if !shown { continue; }
+                    pen.line(right, Al::Right, if s.ui_scale > 1 { "Large" } else { "Normal" }, TEXT, On::Shade);
+                    if hit.on { let w = pen.width(if s.ui_scale > 1 { "Large" } else { "Normal" }); pen.icon(if s.ui_scale > 1 { Icon::ArrowL } else { Icon::ArrowR }, right.right() - w - 9., right.y + 5.); }
+                }
+                Row::Key(i) => {
+                    let b = Bind::ALL[i];
+                    let hit = begin(self, pen, KEYS + i as Id, b.name(), false);
+                    if self.accept(hit, true) { self.listen = Some(i); self.swapped.clear(); }
+                    let waiting = self.listen == Some(i);
+                    if hit.on { about.push_str(if waiting { "Press the key you want. Esc keeps the old one." } else { "Pick this, then press a key. A key already in use trades places." }); }
+                    if !shown { continue; }
+                    let p = pad_button(b);
+                    let px = right.right() - pad_width(p);
+                    pad_glyph(pen, px, at.y + 3., p);
+                    if waiting { if ctx.time % 0.8 < 0.55 { pen.line(r(right.x, at.y, right.w - 24., at.h), Al::Right, "press a key", ORANGE, On::Shade); } continue; }
+                    let name = (ctx.key_name)(s.keys[i]);
+                    let name = if name.is_empty() { "none" } else { &name };
+                    let w = (pen.width(name) + 8.).max(13.);
+                    keycap(pen, right.right() - 24. - w, at.y + 2., name);
+                }
+                Row::Reset => {
+                    let b = r((at.x + (at.w - 150.) / 2.).round(), at.y + 6., 150., 17.);
+                    // The shell knows its own key codes: zeroes ask it for the layout it shipped with.
+                    if self.button(pen, RESET, b, "Put the keys back", true) { s.keys = [0; 18]; self.swapped = "Keys are as they came.".into(); }
+                }
+            }
+        }
+        pen.clip = None;
+        self.scrollbar(pen, view, full);
+        pen.rect(r(foot.x, foot.y, foot.w, 1.), fade(GOLD, 0.25));
+        let line = if self.swapped.is_empty() { &about } else { &self.swapped };
+        pen.para(r(foot.x, foot.y + 4., foot.w, 21.), Al::Mid, line, DIM, On::Shade);
+        self.end_window(pen);
+        if *s != was { acts.push(Action::SettingsChanged); }
+        if self.footer(ctx, pen, "Change", "Back") && !busy { debug_assert_eq!(self.top(), Screen::Options); self.close(); }
+    }
+
+    fn take_key(&mut self, ctx: &Ctx, s: &mut Settings) {
+        let Some(i) = self.listen else { return };
+        if let Some(k) = ctx.press.raw_key {
+            let old = s.keys[i];
+            if let Some(j) = s.keys.iter().position(|&o| o == k && k != 0).filter(|&j| j != i) {
+                s.keys[j] = old;
+                self.swapped = format!("{} now has {}.", Bind::ALL[j].name(), (ctx.key_name)(old));
+            }
+            s.keys[i] = k;
+            self.nav.sounds.push(1);
+            self.listen = None;
+        } else if ctx.press.back { self.listen = None; self.nav.sounds.push(2); }
+    }
+}

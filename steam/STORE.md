@@ -1,9 +1,8 @@
 # Store page copy
 
 Everything a Steam store page asks for in words, written once here so the
-page and the game cannot drift apart. `yarn test:layout` holds the numbers
-in this file against `src/game/world.ts`: if the toll changes, this fails
-until somebody updates it.
+page and the game cannot drift apart. The numbers come from
+`crates/core/src/tuning.rs` and the lists from `data.rs`; check them there.
 
 ## Name
 
@@ -25,11 +24,22 @@ there and none of it comes back up.
 
 **Every gem you take wakes the Warden.**
 
-It cannot be fought and it cannot be outrun quietly - it hears a sprint,
+It can be put down for a minute, never for good, and it cannot be
+outrun quietly - it hears a sprint,
 and while it can hear you it walks straight for the room you are in. It
 wins by being in the doorway you wanted. So the game asks you the same
 question once a room: the exit is open and there are four more gems on
 this floor. Is one more room worth it?
+
+**Everything is made of pixels, and every pixel can come loose.**
+
+Nothing down here is a picture. Creatures are thousands of single
+pixels holding on to a shape. Cut one and the pixels past your blade let
+go; shoot one and there is a hole. What comes off is still there, and it
+wants somewhere to be. Look at it and it pours into your purse, through
+the glass, as shot, as lamp oil, as another life. Leave it lying and it
+crawls home, or it meets the others and they stand up together. Fire is
+the only thing that ends it, and fire does not stop where you meant.
 
 **The dungeon is not on its side.**
 
@@ -69,14 +79,19 @@ hiding a room.
 
 A Vagrant with nothing and no debts. A Tomb Robber who opens with two gems
 on a floor that already knows them. A Ratcatcher who knows every device on
-sight and has one life fewer. A Courier, faster, with half a satchel. A
+sight and has one life fewer. A Courier with a relic nobody else starts
+with and a smaller satchel. A
 Pilgrim with four lives, whom the dungeon minds twice as much. None of
 them is the easy one, and all of them are there from the first run.
 
 ## Features list (short bullets for the page)
 
 - Three floors, each larger, darker and more awake than the last
-- A Warden that hunts by sound and light, and can be wounded but never killed
+- A Warden that hunts by sound and by sight, and always gets up again
+- First-person 2.5D in the manner of Doom: pixel sprites and stone, lit for real
+  by a lantern, torches and the flash of your own gun
+- A sword, a flintlock that everything can hear, and a man who sells a
+  blunderbuss
 - A Cutpurse that takes what you carry to a nest you can walk to
 - Floors that are alive: rats, a moth, bats, and a wisp that leads you to
   the room the map does not show - for exactly as long as the Warden can
@@ -87,11 +102,13 @@ them is the easy one, and all of them are there from the first run.
   barrels, routs the Warden, downs the Harrier and kneels the Keeper
 - A Harrier from the second floor down that the spikes cannot touch, and
   a Keeper at the last stairs that only a blast moves
-- Six relics bought with gems, two of them worn: the light you carry
-  changes colour to say what you hold
+- Six relics bought with gems, and three pairs of them that do a thing
+  neither does alone
+- A Crown Warden for anyone who does not take the stairs, and another
+  round at double the danger for anyone who does
 - Thirteen items whose names are hidden and whose blessings are not
 - Five delvers, all available from the first run
-- Sixteen deeds, and a seed on every run so you can walk the same dungeon again
+- Seventeen deeds, and a seed on every run so you can walk the same dungeon again
 - Full gamepad support, key rebinding, captions, and high-contrast marks
 - Verified on a 1280x800 screen for Steam Deck
 
@@ -101,22 +118,19 @@ them is the easy one, and all of them are there from the first run.
 | --- | --- |
 | OS | Windows 10, macOS 11, or a modern Linux (incl. SteamOS) |
 | Processor | Any 64-bit dual core |
-| Memory | 4 GB RAM |
-| Graphics | Any GPU with WebGL 2 |
-| Storage | 300 MB |
+| Memory | 1 GB RAM |
+| Graphics | Any GPU with Direct3D 12 or Vulkan |
+| Storage | 50 MB |
 
 ## Accessibility (Steam's accessibility fields)
 
 - Subtitles/captions for the sound cues that carry information
 - Colour is never the only carrier of meaning (high-contrast marks option)
-- Camera shake and head bob can be turned off independently
+- Camera shake and flashes can be turned off independently
 - Sprint on a press rather than a hold
 - Full key rebinding; full gamepad play including every menu
-- Adjustable overlay text size
+- Interface at one or two times its size
 
 ## What is not on this page yet
 
-Capsule art, screenshots and a trailer. `scripts/tour.mjs` photographs
-every room and every screen and is a starting point for the screenshots,
-but it should be run on a real GPU rather than the software renderer the
-checks use.
+Capsule art. Screenshots and film come from the capture tool: see `steam/README.md`.

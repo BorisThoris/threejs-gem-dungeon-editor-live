@@ -1,0 +1,23 @@
+// Hot pixels bleed. A small halo and a wide one, a quarter and a sixteenth of the size. t0: source
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f { return full(i); }
+fn tap(uv: vec2f) -> vec3f { return textureSampleLevel(t0, smooth_, uv, 0.0).rgb; }
+fn box4(at: vec4f, scale: f32) -> vec3f {
+    let px = 1.0 / vec2f(textureDimensions(t0));
+    let uv = at.xy * scale * px;
+    return (tap(uv + vec2f(-1.0, -1.0) * px) + tap(uv + vec2f(1.0, -1.0) * px) + tap(uv + vec2f(-1.0, 1.0) * px) + tap(uv + vec2f(1.0, 1.0) * px)) * 0.25;
+}
+@fragment fn pick(@builtin(position) at: vec4f) -> @location(0) vec4f {
+    let c = box4(at, 4.0);
+    let m = max(c.r, max(c.g, c.b)) * g.out_.y;
+    return vec4f(c * max(m - 0.6, 0.0) / (m + 0.35), 1.0);
+}
+@fragment fn down(@builtin(position) at: vec4f) -> @location(0) vec4f {
+    let px = 1.0 / vec2f(textureDimensions(t0));
+    let uv = at.xy * 4.0 * px;
+    var c = tap(uv) * 0.2;
+    for (var k = 0; k < 4; k++) {
+        let d = vec2f(f32(k & 1), f32(k >> 1u)) * 2.0 - vec2f(1.0);
+        c += (tap(uv + d * px * 1.5) * 0.12 + tap(uv + d.yx * vec2f(1.0, -1.0) * px * 4.0) * 0.08);
+    }
+    return vec4f(c, 1.0);
+}

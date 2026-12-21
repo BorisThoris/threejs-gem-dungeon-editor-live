@@ -1,0 +1,125 @@
+//! What a floor promises, beyond what `Floor::audit` already refuses to let past.
+use gem_core::delve::{Metrics, attempt, floor, measure, prefabs::PREFABS, shapes::Grid};
+use gem_core::map::*;
+use gem_core::rng::Rng;
+use gem_core::tuning::FLOORS;
+use std::time::Instant;
+
+fn options(seed: u32) -> Options { Options { tally: seed % 3 == 0, hoard: seed % 5 == 0 } }
+fn seed(n: u32) -> u32 { n.wrapping_mul(0x9e37_79b1) }
+
+#[test]
+fn every_drawing_is_a_room() {
+    let mut blind = vec![];
+    for (i, p) in PREFABS.iter().enumerate() {
+        let rows: Vec<&str> = p.art.trim_start_matches('\n').lines().collect();
+        assert!(rows.iter().all(|r| r.len() == rows[0].len()), "{}: ragged rows {:?}", p.name, rows.iter().map(|r| r.len()).collect::<Vec<_>>());
+        assert!(PREFABS[..i].iter().all(|q| q.name != p.name), "{} is drawn twice", p.name);
+        let g = Grid::read(p);
+        assert!(g.whole(), "{} is in two pieces", p.name);
+        let rim = (0..g.w).flat_map(|x| [(x, 0), (x, g.h - 1)]).chain((0..g.h).flat_map(|y| [(0, y), (g.w - 1, y)]));
+        for (x, y) in rim { assert!("#Xibs?!@".contains(g.at(x, y) as char), "{} is open at {x},{y}", p.name); }
+        for y in 0..g.h { for x in 0..g.w { if "ibs?!@".contains(g.at(x, y) as char) { assert!(!"#Xibs?!@".contains(g.at(x, y + 1) as char), "{}: nothing under what hangs at {x},{y}", p.name); } } }
+        let shut: Vec<usize> = (0..4).filter(|&side| (p.kind != RoomKind::Exit || side != 3) && g.slots().iter().filter(|s| s.side == side).count() < 2).collect();
+        // A plain room may turn its back on one side; there are plenty more to choose from.
+        if shut.len() > (p.kind == RoomKind::Normal) as usize { blind.push((p.name, shut)); }
+    }
+    assert!(blind.is_empty(), "no wall for a door on these sides (0 east, 1 south, 2 west, 3 north): {blind:?}");
+}
+
+#[test]
+fn the_library_is_wide() {
+    assert!(PREFABS.len() >= 90, "{}", PREFABS.len());
+    for k in [RoomKind::Start, RoomKind::Exit, RoomKind::Shop, RoomKind::Shrine, RoomKind::Vault, RoomKind::Treasure, RoomKind::Arena, RoomKind::Memory, RoomKind::Ledger, RoomKind::Trap, RoomKind::Secret] {
+        assert!(PREFABS.iter().filter(|p| p.kind == k).count() >= 4, "{k:?}");
+    }
+    let mut rng = Rng::new(5);
+    for b in [Biome::Timber, Biome::Stone, Biome::Moss, Biome::Cistern, Biome::Ember, Biome::Bone] {
+        for rule in gem_core::delve::shapes::rules(b) { for _ in 0..200 { let g = rule(&mut rng); assert!(g.whole(), "{} came out in pieces", g.name); assert!(g.slots().len() > 6, "{}", g.name); } }
+    }
+}
+
+fn check(f: &Floor, seed: u32) -> Metrics {
+    let depth = f.depth;
+    if let Err(e) = f.audit() { panic!("seed {seed} depth {depth}: {e}"); }
+    let m = measure(f);
+    let at = format!("seed {seed} depth {depth}: {m:?}");
+    assert!(m.loops >= 1 && m.looped > 0.99, "a room with two doors that lead to the same dead end; {at}");
+    assert!(m.long >= m.short, "no second way to the stair; {at}");
+    assert!(m.short >= 3 && m.walk >= 30, "the stair is next to the way in; {at}");
+    assert!(m.dead_ends <= 4, "{at}");
+    assert!(m.sweep < f.toll, "one walk pays the door; {at}");
+    assert!(m.drag <= 40, "a passage with no end; {at}");
+    let bones: Vec<_> = f.spawns.iter().filter(|s| s.kind == MobKind::Bonehand).collect();
+    assert!(bones.len() >= [4, 6, 9][depth as usize - 1] && bones.iter().all(|a| bones.iter().filter(|b| b.room == a.room).count() > 1), "a sleeper alone, or too few; {at}");
+    // Seen from inside it a floor is not flat, and its rooms are taller than the ways between them.
+    let tall = |r: &Room| (0..f.tiles.len()).filter(|&i| f.room_at[i] == r.id as i16).map(|i| f.ceil[i]).fold(0., f32::max);
+    assert!(f.rooms.iter().all(|r| tall(r) >= DOOR_H + 0.4) && f.rooms.iter().any(|r| tall(r) > 4.), "{at}");
+    assert!(f.ground.iter().any(|&g| g > 0.) && f.ground.iter().any(|&g| g < 0.), "{at}");
+    for r in &f.rooms {
+        assert!(!r.name.is_empty() && f.rooms[..r.id].iter().all(|o| o.name != r.name), "{} is here twice; {at}", r.name);
+        let deg = r.links.len();
+        if deg < 2 { assert!(matches!(r.kind, RoomKind::Exit | RoomKind::Vault | RoomKind::Arena | RoomKind::Treasure | RoomKind::Secret), "{:?} is a dead end that asks nothing; {at}", r.kind); }
+    }
+    // The key and the lock are not next to one another, and the shop is not a trap.
+    let room = |k| f.things.iter().find(|t| t.kind == k).unwrap().room;
+    let vault = f.rooms.iter().find(|r| r.kind == RoomKind::Vault).unwrap();
+    assert!(!vault.links.contains(&room(ThingKind::Key)) || f.rooms.len() < 12, "the key hangs beside its lock; {at}");
+    assert!(f.spawns.iter().all(|s| s.room != room(ThingKind::Shopkeeper)), "{at}");
+    if depth > 1 { assert!(f.spawns.iter().any(|s| s.kind == MobKind::Sentry), "nobody is watching; {at}"); }
+    m
+}
+
+/// Every promise over `n` seeds at one depth, and what the floors were like on the whole.
+fn sweep(n: u32, depth: u32) -> String {
+    let (mut s, mut times) = ([0f64; 18], vec![]);
+    for k in 0..n {
+        let t = Instant::now();
+        let f = floor(seed(k), depth, options(seed(k)));
+        let mut took = t.elapsed();
+        // On a busy machine a slow one is usually somebody else's fault: ask again before believing it.
+        for _ in 0..4 { if took.as_millis() < 30 { break; } let t = Instant::now(); floor(seed(k), depth, options(seed(k))); took = took.min(t.elapsed()); }
+        times.push(took);
+        let m = check(&f, seed(k));
+        let solid = |t: &&Thing| t.solid;
+        for (a, v) in s.iter_mut().zip([m.rooms as f32, m.loops as f32, m.short as f32, m.long as f32, m.walk as f32, m.dead_ends as f32, m.sweep as f32, f.free_gems as f32, m.branches as f32, m.sight, m.cover, m.lit, m.exposed, m.orbit, m.drag as f32, f.w as f32, f.h as f32, f.things.iter().filter(solid).count() as f32]) { *a += v as f64 / n as f64; }
+    }
+    times.sort();
+    let names = ["rooms", "loops", "short", "long", "walk", "dead ends", "gems on short way", "free gems", "in rooms", "sight", "cover", "lit", "exposed", "orbit", "drag", "w", "h", "solids"];
+    let mean = times.iter().sum::<std::time::Duration>() / n;
+    format!("depth {depth}: {} | median {:?} mean {mean:?} p99 {:?} worst {:?}", names.iter().zip(s).map(|(n, v)| format!("{n} {v:.2}")).collect::<Vec<_>>().join(", "), times[times.len() / 2], times[times.len() * 99 / 100], times[times.len() - 1])
+}
+fn sweep_all(n: u32) { std::thread::scope(|s| { for h in (1..=FLOORS).map(|d| s.spawn(move || sweep(n, d))).collect::<Vec<_>>() { println!("{}", h.join().unwrap()); } }) }
+
+#[test]
+fn floors_keep_their_shape() { sweep_all(150); }
+
+#[test]
+#[ignore = "minutes long: cargo test --release -p gem_core --test generation -- --ignored --nocapture"]
+fn twenty_thousand_seeds() { sweep_all(20_000); }
+
+#[test]
+#[ignore = "a report on why candidates are refused"]
+fn why_candidates_fail() {
+    let mut why: std::collections::BTreeMap<String, u32> = Default::default();
+    for k in 0..600 { for d in 1..=FLOORS {
+        let e = match attempt(seed(k), d, options(k), 0) { None => "did not fit".into(), Some(f) => f.audit().err().unwrap_or("sound".into()) };
+        *why.entry(format!("{d} {}", e.chars().filter(|c| c.is_alphabetic() || *c == ' ').collect::<String>())).or_default() += 1;
+    } }
+    for (e, n) in why { println!("{n:5} {e}"); }
+}
+
+#[test]
+fn the_same_seed_is_the_same_floor_everywhere() {
+    // Worked out once and written down: a change here is a change to every seed anyone has ever shared.
+    let mut h = 2166136261u32;
+    for s in 0..6 { for d in 1..=FLOORS {
+        let f = floor(s, d, Options::default());
+        let mut eat = |v: u32| h = (h ^ v).wrapping_mul(16777619);
+        for t in &f.tiles { eat(*t as u32); }
+        for (g, c) in f.ground.iter().zip(&f.ceil) { eat((g * 4.) as i32 as u32); eat((c * 100.) as u32); }
+        for t in &f.things { eat(t.kind as u32); eat((t.x * 100.) as u32); eat((t.y * 100.) as u32); eat(t.n as u32 * 2 + t.on as u32); eat((t.face * 100.) as i32 as u32); }
+        for m in &f.spawns { eat(m.kind as u32); eat((m.x * 100.) as u32); eat((m.y * 100.) as u32); }
+    } }
+    assert_eq!(h, 0x9f5c2be5, "{h:#010x}");
+}

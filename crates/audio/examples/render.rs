@@ -1,0 +1,265 @@
+//! Renders everything to WAV files, faster than real time and without a loudspeaker.
+//!     cargo run --release -p gem_audio --example render -- <folder> [fx|held|pour|music|run|speed]...
+
+use gem_audio::held::{ALL, HUMS, Level, OFF};
+use gem_audio::scene::room;
+use gem_audio::score::{Cue, Piece};
+use gem_audio::voice::{HERE, Place};
+use gem_audio::{Audio, Cmd, Recorder, Scene, patches};
+use gem_core::bot::Bot;
+use gem_core::{Delver, Ev, Phase, View, World, tuning::DT};
+use std::path::Path;
+
+/// Processor time this thread has used, in seconds. The wall clock says more about the other programs than about this one.
+#[cfg(windows)]
+unsafe extern "system" { fn QueryThreadCycleTime(t: isize, c: *mut u64) -> i32; fn GetCurrentThread() -> isize; }
+#[cfg(windows)]
+fn spent() -> f32 {
+    unsafe extern "system" { fn GetThreadTimes(t: isize, made: *mut u64, ended: *mut u64, kernel: *mut u64, user: *mut u64) -> i32; }
+    let mut t = [0u64; 4];
+    let [a, b, c, d] = &mut t;
+    unsafe { GetThreadTimes(GetCurrentThread(), a, b, c, d); }
+    (t[2] + t[3]) as f32 * 1e-7
+}
+#[cfg(not(windows))]
+fn spent() -> f32 { use std::{sync::OnceLock, time::Instant}; static T: OnceLock<Instant> = OnceLock::new(); T.get_or_init(Instant::now).elapsed().as_secs_f32() }
+
+const SR: f32 = 48000.;
+
+fn save(dir: &Path, name: &str, s: &[f32]) {
+    let mut b = Vec::with_capacity(44 + s.len() * 2);
+    let n = s.len() as u32 * 2;
+    b.extend(b"RIFF"); b.extend((36 + n).to_le_bytes()); b.extend(b"WAVEfmt ");
+    b.extend(16u32.to_le_bytes()); b.extend(1u16.to_le_bytes()); b.extend(2u16.to_le_bytes());
+    b.extend((SR as u32).to_le_bytes()); b.extend((SR as u32 * 4).to_le_bytes()); b.extend(4u16.to_le_bytes()); b.extend(16u16.to_le_bytes());
+    b.extend(b"data"); b.extend(n.to_le_bytes());
+    for x in s { b.extend(((x * 32767.) as i16).to_le_bytes()); }
+    std::fs::write(dir.join(format!("{name}.wav")), b).unwrap();
+    let peak = s.iter().fold(0f32, |a, x| a.max(x.abs()));
+    let rms = (s.iter().map(|x| x * x).sum::<f32>() / s.len() as f32).sqrt();
+    println!("{name:<28} {:>6.1}s  peak {:>6.1} dB  rms {:>6.1} dB", s.len() as f32 / SR / 2., 20. * peak.log10(), 20. * rms.log10());
+}
+fn seconds(a: &mut Audio, out: &mut Vec<f32>, s: f32) { let n = out.len(); out.resize(n + (s * SR) as usize * 2, 0.); a.render(&mut out[n..]); }
+
+fn main() {
+    let mut args = std::env::args().skip(1);
+    let dir = std::path::PathBuf::from(args.next().expect("a folder to write to"));
+    std::fs::create_dir_all(&dir).unwrap();
+    let want: Vec<String> = args.collect();
+    let on = |k: &str| want.is_empty() || want.iter().any(|w| w == k);
+    let base = Scene { live: true, music: 0., room: room(1, 80.), ..Scene::empty() };
+
+    if on("fx") {
+        let mut variants: Vec<(String, Ev, f32, u8, f32)> = patches::every().map(|e| (format!("fx_{e:?}"), e, 1., 1, 1.)).collect();
+        for (i, b) in ["timber", "stone", "moss", "tile", "ember", "bone"].iter().enumerate() { for (r, w) in ["walk", "run"].iter().enumerate() { variants.push((format!("step_{b}_{w}"), Ev::Step, r as f32, i as u8, 1.)); } }
+        for (i, w) in ["sword", "spear", "axe"].iter().enumerate() { variants.push((format!("swing_{w}"), Ev::Swing, i as f32, 1, 1.)); }
+        for (i, w) in ["sword", "spear", "axe", "pistol", "blunderbuss"].iter().enumerate() { variants.push((format!("draw_{w}"), Ev::Draw, i as f32, 1, 1.)); if i > 2 { variants.push((format!("shoot_{w}"), Ev::Shoot, i as f32, 1, 1.)); } }
+        for i in 0..=6 { variants.push((format!("gem_alarm{i}"), Ev::Gem, 1., 1, i as f32)); }
+        for (name, ev, n, biome, alarm) in variants {
+            let mut a = Audio::new(SR, 7);
+            a.apply(Cmd::Scene(Scene { biome, alarm, ..base }));
+            let mut out = vec![];
+            seconds(&mut a, &mut out, 0.6);
+            out.clear();
+            for _ in 0..if matches!(ev, Ev::Step) { 4 } else { 1 } { a.apply(Cmd::Play { ev, n, at: Place { ..HERE } }); seconds(&mut a, &mut out, if ev == Ev::Step { 0.35 } else { 3. }); }
+            save(&dir, &name, &out);
+        }
+    }
+    if on("fx") {
+        // A purse filling, piece by piece; and the Warden, off to the left, taking it back.
+        let mut a = Audio::new(SR, 7);
+        let mut out = vec![];
+        for i in 0..10 { a.apply(Cmd::Scene(Scene { ether: i as f32 / 9., ..base })); a.apply(Cmd::Play { ev: Ev::Unravel, n: 4., at: HERE }); seconds(&mut a, &mut out, 0.45); }
+        for i in 0..6 { a.apply(Cmd::Scene(Scene { ether: 1. - i as f32 / 6., ..base })); a.apply(Cmd::Play { ev: Ev::Pull, n: 1.5, at: Place { gain: 0.8, pan: -0.85, cut: 9000., wet: 0.3 } }); seconds(&mut a, &mut out, 0.4); }
+        seconds(&mut a, &mut out, 1.);
+        save(&dir, "ether_fills_and_goes", &out);
+        // Ten seconds of a stream, a handful at a time, as the game sends it.
+        let mut a = Audio::new(SR, 7);
+        let mut out = vec![];
+        for i in 0..66 { a.apply(Cmd::Scene(Scene { ether: i as f32 / 66., ..base })); a.apply(Cmd::Play { ev: Ev::Unravel, n: 0.6, at: Place { gain: 0.8, pan: 0.3, cut: 20000., wet: 0.25 } }); seconds(&mut a, &mut out, 0.15); }
+        seconds(&mut a, &mut out, 1.);
+        save(&dir, "ether_stream", &out);
+    }
+    if on("pour") {
+        for (kind, name, s) in [(0, "boot", 1.2), (1, "menu", 0.15), (2, "descend", 1.), (3, "floor", 1.), (4, "pause", 0.18), (5, "death", 1.2), (6, "victory", 1.2)] {
+            let mut a = Audio::new(SR, 7);
+            a.apply(Cmd::Scene(base));
+            let mut out = vec![];
+            seconds(&mut a, &mut out, 0.6);
+            out.clear();
+            a.apply(Cmd::Pour(kind, s));
+            if kind == 4 { a.apply(Cmd::Scene(Scene { paused: true, ..base })); seconds(&mut a, &mut out, 1.5); a.apply(Cmd::Pour(4, s)); a.apply(Cmd::Scene(base)); }
+            seconds(&mut a, &mut out, 3.);
+            save(&dir, &format!("pour_{name}"), &out);
+        }
+        // A whole evening of screens, with the music running on through them.
+        let mut a = Audio::new(SR, 7);
+        let mut out = vec![];
+        for (piece, pour, s, len) in [(Piece::Title, 0, 1.2, 9.), (Piece::Title, 1, 0.15, 3.), (Piece::Floor(1), 2, 1., 12.), (Piece::Floor(2), 3, 1., 12.), (Piece::Lost, 5, 1.2, 8.)] {
+            a.apply(Cmd::Scene(Scene { music: 1., cue: Cue { piece, tension: 0.2, chase: false, fight: false, rage: false }, ..base }));
+            a.apply(Cmd::Pour(pour, s));
+            seconds(&mut a, &mut out, len);
+        }
+        save(&dir, "pour_all_with_music", &out);
+    }
+    if on("held") {
+        for h in ALL {
+            let mut a = Audio::new(SR, 7);
+            let mut out = vec![];
+            // Up through its range, and away.
+            for i in 0..60 {
+                let mut held = [OFF; HUMS];
+                if i < 50 { held[h as usize] = Level { gain: if h as usize == 0 { 0.42 } else { 0.6 }, x: if h as usize == 0 { (i / 9) as f32 } else { i as f32 / 50. }, ..OFF }; }
+                a.apply(Cmd::Scene(Scene { held, ..base }));
+                seconds(&mut a, &mut out, 0.2);
+            }
+            save(&dir, &format!("held_{h:?}"), &out);
+        }
+    }
+    if on("music") {
+        let cue = |piece, tension, chase, rage| Cue { piece, tension, chase, fight: false, rage };
+        let mut states = vec![("title", cue(Piece::Title, 0., false, false), 86.), ("boss", cue(Piece::Boss, 0.5, false, false), 50.), ("boss_rage", cue(Piece::Boss, 0.8, false, true), 40.), ("won", cue(Piece::Won, 0., false, false), 32.), ("lost", cue(Piece::Lost, 0., false, false), 40.), ("hush", cue(Piece::Hush, 0., false, false), 14.)];
+        for d in 1..=3u8 { for (n, t) in [("calm", 0.), ("uneasy", 0.45), ("awake", 0.95)] { states.push((Box::leak(format!("floor{d}_{n}").into_boxed_str()), cue(Piece::Floor(d), t, false, false), if t == 0. { 72. } else { 40. })); } }
+        for (name, c, len) in states {
+            let mut a = Audio::new(SR, 11);
+            let mut out = vec![];
+            a.apply(Cmd::Scene(Scene { cue: c, music: 1., ..base }));
+            seconds(&mut a, &mut out, len);
+            save(&dir, &format!("music_{name}"), &out);
+        }
+        let mut a = Audio::new(SR, 11);
+        let mut out = vec![];
+        for (t, chase, len) in [(0.3, false, 13.), (0.6, true, 34.), (0.5, false, 14.)] { a.apply(Cmd::Scene(Scene { cue: cue(Piece::Floor(1), t, chase, false), music: 1., ..base })); seconds(&mut a, &mut out, len); }
+        save(&dir, "music_chase_and_away", &out);
+        let mut a = Audio::new(SR, 11);
+        let mut out = vec![];
+        for (fight, len) in [(false, 10.), (true, 20.), (false, 10.)] { a.apply(Cmd::Scene(Scene { cue: Cue { piece: Piece::Floor(1), tension: 0.3, chase: false, fight, rage: false }, music: 1., ..base })); seconds(&mut a, &mut out, len); }
+        save(&dir, "music_brawl", &out);
+    }
+    if on("run") {
+        for (seed, name) in [(3, "run_a"), (12, "run_b")] {
+            let (mut w, mut bot, mut rec) = (World::new(seed, Delver::Vagrant), Bot::new(true), Recorder::new(SR as u32, 5));
+            let (mut out, mut most, mut log) = (vec![], 0, String::new());
+            for i in 0..60 * 150 {
+                if matches!(w.phase, Phase::Won | Phase::Lost) && w.phase_t > 8. { break; }
+                let input = bot.play(&w);
+                w.step(&input);
+                let events = std::mem::take(&mut w.events);
+                for e in &events { if e.kind != Ev::Step { log += &format!("{:.2} {:?} {:.2}\n", i as f32 * DT, e.kind, e.n); } }
+                rec.frame(Some(&w), View { yaw: w.player.face, pitch: 0. }, &events, false, 1., 1., DT, &mut out);
+                let v = rec.audio().sounding();
+                most = most.max(v.0 + v.1 + v.2);
+            }
+            save(&dir, name, &out);
+            std::fs::write(dir.join(format!("{name}.txt")), log).unwrap();
+            println!("  most voices at once {most}");
+        }
+    }
+    if on("headroom") {
+        // Where the mix stands before the limiter over whole runs, and what was sounding when the limiter acted.
+        let mut blame: std::collections::BTreeMap<String, u32> = Default::default();
+        for seed in 1..=8 {
+            let (mut w, mut bot, mut rec) = (World::new(seed, Delver::Vagrant), Bot::new(true), Recorder::new(SR as u32, 5));
+            let (mut out, mut loudest, mut pressed, mut frames, mut peaks) = (vec![], 0f32, 0, 0, vec![]);
+            let mut recent: std::collections::VecDeque<Vec<Ev>> = Default::default();
+            for _ in 0..60 * 150 {
+                if matches!(w.phase, Phase::Won | Phase::Lost) && w.phase_t > 8. { break; }
+                let input = bot.play(&w);
+                w.step(&input);
+                let events = std::mem::take(&mut w.events);
+                recent.push_back(events.iter().map(|e| e.kind).filter(|k| !matches!(k, Ev::Step | Ev::Grain)).collect());
+                if recent.len() > 20 { recent.pop_front(); }
+                rec.frame(Some(&w), View { yaw: w.player.face, pitch: 0. }, &events, false, 1., 1., DT, &mut out);
+                out.clear();
+                let (l, p) = rec.meter();
+                loudest = loudest.max(l);
+                peaks.push(l);
+                frames += 1;
+                if p > 0 { pressed += 1; let mut seen: Vec<Ev> = recent.iter().flatten().copied().collect(); seen.sort_by_key(|e| *e as u8); seen.dedup(); for e in seen { *blame.entry(format!("{e:?}")).or_default() += 1; } }
+            }
+            peaks.sort_by(f32::total_cmp);
+            let db = |f: f64| 20. * peaks[((peaks.len() - 1) as f64 * f) as usize].max(1e-6).log10();
+            println!("seed {seed}: loudest before the limiter {:.1} dB (99.9th {:.1}, 99th {:.1}, median {:.1}), limiter in {pressed} of {frames} frames", 20. * loudest.log10(), db(0.999), db(0.99), db(0.5));
+        }
+        // Each alone, right here, over a floor's music: the loudest it makes the mix before the limiter.
+        let mut alone: Vec<(f32, Ev)> = patches::every().map(|ev| {
+            let mut a = Audio::new(SR, 7);
+            a.apply(Cmd::Scene(Scene { music: 1., cue: Cue { piece: Piece::Floor(1), tension: 0.3, chase: false, fight: false, rage: false }, ..base }));
+            let mut out = vec![];
+            seconds(&mut a, &mut out, 2.);
+            a.meter();
+            a.apply(Cmd::Play { ev, n: 1., at: HERE });
+            seconds(&mut a, &mut out, 2.);
+            (20. * a.meter().0.log10(), ev)
+        }).collect();
+        alone.sort_by(|a, b| b.0.total_cmp(&a.0));
+        println!("loudest alone: {:?}", alone.iter().take(16).map(|(d, e)| format!("{e:?} {d:.1}")).collect::<Vec<_>>());
+        let mut b: Vec<_> = blame.into_iter().collect();
+        b.sort_by_key(|x| std::cmp::Reverse(x.1));
+        println!("sounding within a third of a second before the limiter acted, by frames: {:?}", &b[..b.len().min(14)]);
+    }
+    if on("grains") {
+        // The game's side: sixteen thousand loose grains, as many as there may be, round the player.
+        let mut w = World::new(5, Delver::Vagrant);
+        let mut bot = Bot::new(true);
+        while w.grains.is_empty() { let i = bot.play(&w); w.step(&i); w.events.clear(); }
+        let g = w.grains[0];
+        let mut dice = gem_audio::dsp::Dice::new(3);
+        use gem_core::ether::Mind;
+        w.grains = (0..16_000).map(|i| { let mut c = g; c.x = w.player.x + dice.bi() * 14.; c.y = w.player.y + dice.bi() * 14.; c.mind = [Mind::Lie, Mind::Creep, Mind::Fly, Mind::Lie][i % 4]; c.t = dice.unit() * 0.3; c }).collect();
+        let mut ears = gem_audio::Ears::default();
+        gem_audio::listen(&w, View::default(), &mut ears, DT);
+        // Counted in this thread's own cycles, so that time the scheduler gave to somebody else is not counted.
+        let ticks = || { let mut c = 0u64; unsafe { QueryThreadCycleTime(GetCurrentThread(), &mut c); } c as f64 };
+        // Cycles a second, from the best of many short tries: a try the scheduler interrupted only reads low.
+        let rate = (0..40).map(|_| { let (t, c) = (std::time::Instant::now(), ticks()); let mut x = 0u64; for i in 0..5_000_000u64 { x = x.wrapping_add(std::hint::black_box(i)); } std::hint::black_box(x); (ticks() - c) / t.elapsed().as_secs_f64() }).fold(0., f64::max);
+        let mut each = vec![];
+        let mut round = vec![];
+        for i in 0..1200 { let t = ticks(); ears.sift(&w); let us = (ticks() - t) / rate * 1e6; if i % 12 == 11 { round.push(us) } else { each.push(us) } }
+        round.sort_by(f64::total_cmp);
+        let mut whole = vec![];
+        for _ in 0..200 { let t = ticks(); ears.sift_all(&w); whole.push((ticks() - t) / rate * 1e6); }
+        each.sort_by(f64::total_cmp);
+        whole.sort_by(f64::total_cmp);
+        let q = |v: &[f64], f: f64| v[((v.len() - 1) as f64 * f) as usize];
+        println!("the grains' share of a frame, with 16000, in microseconds: slices median {:.1} 95th {:.1}; the frame a round ends median {:.1} 95th {:.1}; a whole round at once, as before, median {:.1}", q(&each, 0.5), q(&each, 0.95), q(&round, 0.5), q(&round, 0.95), q(&whole, 0.5));
+    }
+    if on("speed") {
+        let time = |name: &str, scene: Scene, every: f32| {
+            let mut a = Audio::new(SR, 5);
+            a.apply(Cmd::Scene(scene));
+            let mut b = vec![0.; 480 * 2];
+            let evs: Vec<Ev> = patches::every().collect();
+            let t = spent();
+            for i in 0..6000 {
+                if every > 0. && (i as f32 % (every * 100.)) < 1. { a.apply(Cmd::Play { ev: evs[i / 7 % evs.len()], n: 1., at: HERE }); }
+                a.render(&mut b);
+            }
+            let s = spent() - t;
+            #[cfg(feature = "prof")]
+            { let p = gem_audio::mixer::prof::take(); println!("    fx {:.2} held {:.2} room {:.2} ui {:.2} score {:.2} echo {:.2} hall {:.2} mix {:.2}  (% of a core, wall clock)", p[0] / 0.6, p[1] / 0.6, p[2] / 0.6, p[3] / 0.6, p[4] / 0.6, p[5] / 0.6, p[6] / 0.6, p[7] / 0.6); }
+            let v = a.sounding();
+            println!("    voices at the end: fx {} ui {} music {}", v.0, v.1, v.2);
+            println!("{name:<28} {:>6.0} x real time, {:.2}% of a core", 60. / s, s / 60. * 100.);
+        };
+        let mut all = [OFF; HUMS];
+        for h in &mut all { *h = Level { gain: 0.5, x: 0.7, ..OFF }; }
+        let mut few = all;
+        for (h, l) in few.iter_mut().enumerate() { if ![0, 1, 2, 3, 14, 15].contains(&h) { *l = OFF; } }
+        let c = |piece, tension, chase| Cue { piece, tension, chase, fight: false, rage: false };
+        // How fast this machine is right now: a chain of a billion additions is four billion cycles.
+        let t = spent();
+        let mut x = 1f32;
+        for i in 0..1_000_000_000u32 { x += std::hint::black_box(i & 1) as f32; }
+        println!("(at an effective {:.1} GHz{})", 4. / (spent() - t), if x > 0. { "" } else { "!" });
+        time("silence, halls only", Scene { ..base }, 0.);
+        time("held only", Scene { held: few, ..base }, 0.);
+        let mut ether = few;
+        for h in [21, 22, 23, 24, 25, 26] { ether[h] = all[h]; }
+        time("ether: fire, crawl, husk", Scene { held: ether, ..base }, 0.);
+        time("music only", Scene { music: 1., cue: c(Piece::Floor(1), 0.2, false), ..base }, 0.);
+        time("quiet floor", Scene { held: few, music: 1., cue: c(Piece::Floor(1), 0.2, false), ..base }, 0.35);
+        time("chase", Scene { held: few, music: 1., cue: c(Piece::Floor(1), 0.9, true), ..base }, 0.2);
+        time("everything at once", Scene { held: all, music: 1., cue: c(Piece::Boss, 1., false), ..base }, 0.03);
+    }
+}

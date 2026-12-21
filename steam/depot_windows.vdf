@@ -1,7 +1,7 @@
 "DepotBuild"
 {
 	"DepotID" "REPLACE_DEPOT_WINDOWS"
-	"ContentRoot" "../dist-electron/win-unpacked/"
+	"ContentRoot" "../release/windows/"
 	"FileMapping"
 	{
 		"LocalPath" "*"

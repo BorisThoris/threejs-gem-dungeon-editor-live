@@ -1,0 +1,21 @@
+[package]
+name = "gem_audio"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+gem_core = { workspace = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+cpal = "0.18.2"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+cpal = { version = "0.18.2", features = ["wasm-bindgen"] }
+
+[features]
+# Times each stage of the mix, for `examples/render speed`. Never in a shipped build.
+prof = []
+
+[lints]
+workspace = true

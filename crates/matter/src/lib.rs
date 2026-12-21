@@ -1,0 +1,307 @@
+//! Blueprints for everything made of grains: shapes and rigs in code, a `Plan` that says where each grain of a figure
+//! sits, and `pose`, which says where the figure's parts are at any moment.
+//!
+//! A slot belongs to one part and keeps its place in it, so a grain is at `parts[slot.part].put(slot.at)`.
+//! Nothing here depends on anything, needs a thread, or gives two answers to one question.
+
+pub mod bosses;
+pub mod delvers;
+pub mod doors;
+pub mod foes;
+mod grain;
+pub mod guns;
+pub mod hands;
+pub mod husk;
+pub mod palette;
+pub mod props;
+pub mod rig;
+pub mod sdf;
+mod space;
+pub mod vermin;
+
+pub use space::*;
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::time::Duration;
+
+/// Spacing of grains on a surface, in units.
+pub const GRAIN: f32 = 1. / 24.;
+/// How wide to draw one that sits in a body, in grains: neighbours overlap a little, so nothing shines through.
+pub const COVER: f32 = 1.3;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+#[repr(u8)]
+pub enum Stuff { Bone, Iron, Flesh, Cloth, Wood, Stone, Gold, Gem, Ember, Ether, Ash, Water }
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+#[repr(u8)]
+pub enum Zone { Head, /// While this holds, the rest does.
+    Heart, Torso, ArmL, ArmR, Legs, /// Weapons and tools, in the right hand.
+    Held, /// Cloth and chains.
+    Loose }
+
+/// One place for one grain.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Slot {
+    pub part: u16, /// Where it sits in its part, and which way it faces there.
+    pub at: V, pub normal: V,
+    /// Its own colour, darkened in the hollows but by no light. `glow`: how much of it it gives off by itself.
+    pub rgb: [u8; 3], pub stuff: Stuff, pub glow: u8, pub zone: Zone,
+}
+pub struct Plan {
+    pub slots: Vec<Slot>, pub parts: usize,
+    /// Width across the shoulders and height, at rest.
+    pub size: (f32, f32),
+    /// How big its grains are: `GRAIN`, but for what is held close to the eye.
+    pub grain: f32,
+    /// Where its fire is, if it has one: a part, and a place in it.
+    pub flame: Option<(u16, V)>,
+    /// Neighbours on the surface, for heat and for holding together: both name each other, `NONE` fills up the rest.
+    /// Following them gets from any slot to any other.
+    pub near: Vec<[u16; 6]>,
+}
+pub const NONE: u16 = u16::MAX;
+
+/// Where a part is, in the figure's own space, standing at 0. The axes of `turn` may be a little longer or shorter than
+/// one, or lean: that is how wings, chains and cloth stretch.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Part { pub at: V, pub turn: R }
+impl Default for Part { fn default() -> Part { Part { at: V::default(), turn: R::ID } } }
+impl Part {
+    pub fn put(&self, p: V) -> V { self.at + self.turn.go(p) }
+    pub fn face(&self, n: V) -> V { self.turn.go(n).norm() }
+}
+
+macro_rules! figures {
+    ($($(#[$m:meta])* $v:ident)+) => {
+        #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+        #[repr(u8)]
+        pub enum Figure { $($(#[$m])* $v),+ }
+        impl Figure {
+            pub const ALL: &'static [Figure] = &[$(Figure::$v),+];
+        }
+    };
+}
+// Everything faces x. Things that hang are at the foot of their wall, facing out of it.
+figures! {
+    Warden Bonehand Cutpurse Harrier Keeper Reaper Crown Husk Rat Toad Moth Bat Wisp Sentry Shopkeeper
+    /// The five who go down.
+    Vagrant Robber Ratcatcher Courier Pilgrim
+    Pillar Barrel Crate Urn Statue Table Stand Plinth Lectern Nest Brazier Font Chest
+    /// Four looks each: see `Figure::look`.
+    Bones0 Bones1 Bones2 Bones3 Rubble0 Rubble1 Rubble2 Rubble3 Mushroom0 Mushroom1 Mushroom2 Mushroom3
+    /// Cloudy, amber, inky, green.
+    Potion0 Potion1 Potion2 Potion3
+    Spikes DartPlate Plate Web Snare Rattle Bomb Ward Gem Key Oil Charges Scroll
+    WSword WSpear WAxe WPistol WBlunderbuss RChit RTally RRod RHood RCant RCut
+    DartBolt ArenaArm
+    Torch Banner Shelf Vein TorchStub BarrelStump CrateStump
+    /// Doors in Biome order; all of them stand across x, two units wide, their sill at 0.
+    DoorTimber DoorStone DoorMoss DoorCistern DoorEmber DoorBone
+    DoorVault Bars Grate
+    /// The stones round a doorway.
+    Frame
+    /// The player's own hands, as their eyes see them: the eye is at the origin. Finer than the rest, see `Plan::grain`.
+    /// Blades swing with `Attack`, guns kick with it and are loaded with `Open`, the lantern goes up with `Cast`.
+    ArmLantern ArmSword ArmSpear ArmAxe ArmPistol ArmBlunderbuss ArmShove
+}
+impl Figure {
+    /// The `n`th look after this one: `Figure::Bones0.look(2)`, `Figure::DoorTimber.look(biome)`.
+    pub fn look(self, n: usize) -> Figure { Figure::ALL[self as usize + n] }
+}
+
+/// What a figure can be seen doing. One it does not know is taken as Idle.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash, Default)]
+#[repr(u8)]
+pub enum Act { #[default] Idle, Walk, Attack, Stagger, Dead, /// A heap that has not been woken; and out of it.
+    Sleep, Rise, /// Cutpurse, with its hands up under something.
+    Carry, Kneel, Cast, /// Harrier.
+    Dive, Down, /// Toad, in the water.
+    Under, /// Bat.
+    Stir, Fly, /// Chest, lid up; spikes, out of the floor.
+    Open }
+
+/// Puts a figure together as it is at one moment. The same shapes in the same order, whatever it is doing.
+pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
+    use Figure::*;
+    let t = if span(f, act).1 { t.rem_euclid(1.) } else { t.clamp(0., 1.) };
+    m.clear(match f {
+        Warden | Bonehand | Cutpurse | Harrier | Keeper | Reaper | Crown | Husk | Rat | Toad | Moth | Bat | Wisp | Shopkeeper | Vagrant | Robber | Ratcatcher | Courier | Pilgrim | DartBolt | ArenaArm | ArmLantern | ArmSword | ArmSpear | ArmAxe | ArmPistol | ArmBlunderbuss | ArmShove => R::ID,
+        // Built facing y.
+        _ => yaw(-std::f32::consts::FRAC_PI_2),
+    });
+    match f {
+        Warden => foes::warden(m, act, t),
+        Bonehand => foes::bonehand(m, act, t),
+        Cutpurse => foes::cutpurse(m, act, t),
+        Shopkeeper => foes::shopkeeper(m, t),
+        Keeper => bosses::keeper(m, act, t),
+        Reaper => bosses::reaper(m, act, t),
+        Crown => bosses::crown(m, act, t),
+        Husk => husk::husk(m, act, t),
+        Harrier => vermin::harrier(m, act, t),
+        Rat => vermin::rat(m, act, t),
+        Toad => vermin::toad(m, act, t),
+        Bat => vermin::bat(m, act, t),
+        Moth => vermin::moth(m, t),
+        Wisp => vermin::wisp(m, t),
+        Vagrant | Robber | Ratcatcher | Courier | Pilgrim => delvers::build(m, f, act, t),
+        DoorTimber | DoorStone | DoorMoss | DoorCistern | DoorEmber | DoorBone | DoorVault | Bars | Grate | Frame => doors::build(m, f),
+        ArmLantern | ArmSword | ArmSpear | ArmAxe | ArmPistol | ArmBlunderbuss | ArmShove => { m.within(hands::place(f), R::ID, |m| hands::build(m, f, act, t)); }
+        _ => props::build(m, f, act, t),
+    }
+}
+/// The models were drawn to one scale and are worn at another.
+pub fn scale(f: Figure) -> f32 { match f { Figure::Warden => 1.19, Figure::Keeper => 1.16, Figure::Crown => 1.28, Figure::Reaper => 1.36, Figure::Cutpurse => 1.44, Figure::Bonehand => 1.06, Figure::Husk => 1.16, Figure::Harrier => 1.3, _ => 1. } }
+
+fn made(f: Figure) -> &'static grain::Blueprint {
+    static PLANS: [OnceLock<grain::Blueprint>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
+    PLANS[f as usize].get_or_init(|| grain::blueprint(f))
+}
+/// The blueprint, built the first time it is asked for.
+pub fn plan(f: Figure) -> &'static Plan { &made(f).plan }
+/// Builds what is not built yet, for about as long as `budget`: once a frame behind a loading screen, until it says true.
+pub fn warm(budget: Duration) -> bool {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let mut spent = Duration::ZERO;
+    // No clock: the web's standard library has none. A grain takes about as long as another.
+    while let Some(&f) = Figure::ALL.get(NEXT.load(Relaxed)) {
+        if spent >= budget { return false; }
+        spent += Duration::from_nanos(plan(f).slots.len() as u64 * GRAIN_NS);
+        NEXT.fetch_add(1, Relaxed);
+    }
+    true
+}
+const GRAIN_NS: u64 = 6000;
+/// Any moment: `t` runs 0..1 through what happens once and stays at the end, and wraps in what goes round.
+pub fn pose(f: Figure, act: Act, t: f32, out: &mut Vec<Part>) { grain::pose(made(f), f, act, t, out); }
+/// How long `act` takes from t = 0 to 1, in seconds, and whether it goes round.
+pub fn span(f: Figure, act: Act) -> (f32, bool) {
+    use Act::*;
+    use Figure::*;
+    match (act, f) {
+        (Attack, Warden) => (0.58, false),
+        (Attack, ArmPistol | ArmBlunderbuss) => (0.35, false),
+        (Open, ArmPistol | ArmBlunderbuss) => (1.2, false),
+        (Cast, ArmLantern) => (0.3, false),
+        (Attack, _) => (if f == Bonehand || f == Husk { 0.6 } else { 0.5 }, false),
+        (Rise | Open, _) => (if act == Rise { 0.5 } else { 0.25 }, false),
+        (Dead, Warden) => (0.75, false),
+        (Dead, Crown) => (1., false),
+        (Dead, _) => (0.5, false),
+        (Walk, Cutpurse) | (Carry, _) => (0.38, true),
+        (Walk, Warden) => (0.86, true),
+        (Walk, Rat) | (Dive | Stir, _) => (0.25, true),
+        (Walk, _) => (0.7, true),
+        (Stagger | Down, _) => (0.35, true),
+        (Kneel | Under, _) => (1., true),
+        (Cast, _) => (0.67, true),
+        (Fly, _) | (_, Moth) => (0.27, true),
+        (_, Gem | Key) => (4., true),
+        (_, Harrier) => (0.4, true),
+        (_, Cutpurse | Reaper | Wisp) => (0.7, true),
+        _ => (1., true),
+    }
+}
+/// The `t` of Act::Attack at which the blow lands: the pose is snapped to exactly then.
+pub fn strike(f: Figure) -> f32 {
+    use Figure::*;
+    match f { Warden => 4. / 7., ArmSword | ArmSpear | ArmAxe => 3. / 7., ArmPistol | ArmBlunderbuss => 0., _ => 0.5 }
+}
+/// From one set of parts to another: k = 0 is `a`, 1 is `b`.
+pub fn mix(a: &[Part], b: &[Part], k: f32, out: &mut Vec<Part>) {
+    out.clear();
+    out.extend(a.iter().zip(b).map(|(a, b)| Part { at: a.at.lerp(b.at, k), turn: a.turn.blend(b.turn, k) }));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ACTS: [Act; 16] = [Act::Idle, Act::Walk, Act::Attack, Act::Stagger, Act::Dead, Act::Sleep, Act::Rise, Act::Carry, Act::Kneel, Act::Cast, Act::Dive, Act::Down, Act::Under, Act::Stir, Act::Fly, Act::Open];
+
+    #[test]
+    fn a_body_has_the_same_parts_whatever_it_does() {
+        let mut out = vec![];
+        for &f in Figure::ALL {
+            let p = plan(f);
+            assert!(p.slots.iter().all(|s| (s.part as usize) < p.parts), "{f:?}: a slot on no part");
+            for act in ACTS { for i in 0..=12 {
+                pose(f, act, i as f32 / 12., &mut out);
+                assert_eq!(out.len(), p.parts, "{f:?} {act:?}");
+                assert!(out.iter().all(|q| [q.at, q.turn.0, q.turn.1, q.turn.2].iter().all(|v| v.len().is_finite() && v.len() < 9.)), "{f:?} {act:?} {i}: a part flew off");
+            } }
+        }
+    }
+
+    #[test]
+    fn a_body_is_one_piece_with_a_heart() {
+        for &f in Figure::ALL {
+            let p = plan(f);
+            assert!(p.slots.iter().any(|s| s.zone == Zone::Heart), "{f:?} has no heart");
+            assert_eq!(p.near.len(), p.slots.len());
+            assert!(p.slots.len() < NONE as usize);
+            let (mut seen, mut todo, mut n) = (vec![false; p.slots.len()], vec![0usize], 1);
+            seen[0] = true;
+            while let Some(i) = todo.pop() {
+                for &j in p.near[i].iter().filter(|&&j| j != NONE) {
+                    assert!(p.near[j as usize].contains(&(i as u16)), "{f:?}: {i} knows {j}, not the other way round");
+                    if !std::mem::replace(&mut seen[j as usize], true) { n += 1; todo.push(j as usize); }
+                }
+            }
+            assert_eq!(n, p.slots.len(), "{f:?} comes apart by itself");
+        }
+    }
+
+    #[test]
+    fn the_same_every_time() {
+        for f in [Figure::Bonehand, Figure::Barrel, Figure::Rat, Figure::Rubble2] {
+            let (a, b) = (grain::blueprint(f).plan, grain::blueprint(f).plan);
+            assert_eq!((format!("{:?}", a.slots), a.near), (format!("{:?}", b.slots), b.near));
+        }
+    }
+
+    /// Nothing teleports, and a blow falls faster than it is raised.
+    #[test]
+    fn it_moves_and_does_not_jump() {
+        for f in [Figure::Warden, Figure::Bonehand, Figure::Keeper, Figure::Reaper, Figure::Husk] {
+            let hand = plan(f).slots.iter().max_by(|a, b| a.at.len().total_cmp(&b.at.len()).then(a.part.cmp(&b.part))).filter(|s| s.zone == Zone::Held).or(plan(f).slots.iter().find(|s| s.zone == Zone::Held)).unwrap();
+            let mut out = vec![];
+            let mut at = |t: f32| { pose(f, Act::Attack, t, &mut out); out[hand.part as usize].put(hand.at) };
+            let hit = strike(f);
+            let step = |a: V, b: V| (a - b).len();
+            assert!(step(at(hit - 0.03), at(hit)) > step(at(hit - 0.12), at(hit - 0.09)), "{f:?} strikes softly");
+            for i in 0..200 { let (a, b) = (at(i as f32 / 200.), at((i + 1) as f32 / 200.)); assert!(step(a, b) < 1.0, "{f:?} jumps {} at {i}", step(a, b)); }
+        }
+    }
+
+    /// `cargo test --release -p gem_matter -- --ignored --nocapture weigh`: grains, and the best of several builds and poses
+    /// in the thread's own time.
+    /// Time this thread has had, in milliseconds at 3 GHz: a busy machine does not make it longer.
+    fn work(f: impl FnOnce()) -> f32 {
+        #[cfg(windows)]
+        unsafe extern "system" { fn GetCurrentThread() -> isize; fn QueryThreadCycleTime(thread: isize, cycles: *mut u64) -> i32; }
+        #[cfg(windows)]
+        let cycles = || { let mut c = 0; unsafe { QueryThreadCycleTime(GetCurrentThread(), &mut c); } c as f32 / 3e6 };
+        #[cfg(not(windows))]
+        let cycles = { let t = std::time::Instant::now(); move || t.elapsed().as_secs_f32() * 1e3 };
+        let t = cycles();
+        f();
+        cycles() - t
+    }
+
+    #[test]
+    #[ignore = "a measurement"]
+    fn weigh() {
+        let (mut all, mut time, mut out) = (0, 0., vec![]);
+        for &f in Figure::ALL {
+            let p = plan(f);
+            let made = (0..5).map(|_| work(|| { std::hint::black_box(grain::blueprint(f)); })).fold(f32::MAX, f32::min);
+            let act = |i: usize| [Act::Walk, Act::Attack, Act::Idle, Act::Dead][i % 4];
+            let posed = (0..20).map(|_| work(|| for i in 0..50 { pose(f, act(i), i as f32 / 50., &mut out); }) * 20.).fold(f32::MAX, f32::min);
+            println!("{:12} {:6} grains {:3} parts {:4.2} x {:4.2} plan {made:6.2} ms pose {posed:5.2} us", format!("{f:?}"), p.slots.len(), p.parts, p.size.0, p.size.1);
+            (all, time) = (all + p.slots.len(), time + made);
+        }
+        println!("{all} grains in {time:.0} ms");
+    }
+}

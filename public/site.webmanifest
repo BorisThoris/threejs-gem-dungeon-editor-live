@@ -1,7 +1,7 @@
 {
   "name": "Gem Dungeon",
   "short_name": "Gem Dungeon",
-  "description": "A first-person gem heist: each floor is a fresh dungeon, the exit charges a toll of three, five, then seven gems, and every gem you pocket wakes the Warden that walks the halls. Shove, sprint, and climb out with what you can carry. React Three Fiber, Rapier and Zustand, with an Electron shell for the Steam demo.",
+  "description": "A first-person 2.5D pixel-art gem heist where everything is made of live pixels. Cut a creature and the pixels past your blade let go, pour through the glass into your purse, crawl home, or stand up as something new. Pay the door in gems, and mind the Warden. Written in Rust on wgpu: one codebase for the desktop and for WebAssembly in the browser.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

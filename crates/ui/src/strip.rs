@@ -1,0 +1,200 @@
+//! The status strip along the foot of the screen: life and money, what is in hand, a face, the belt, the lantern.
+
+use crate::chart;
+use crate::draw::*;
+use crate::hud::{bar, bind_glyph, mark, recovering};
+use crate::icons::Icon;
+use crate::matter::{self, ETHER, Now, STEEL};
+use crate::portraits::Mood;
+use crate::sheet::Nine;
+use crate::sights::bearing;
+use crate::ui::Ui;
+use crate::*;
+use gem_core::tuning::ether::ETHER_SHOT;
+use gem_core::tuning::{BANDS, OIL_MAX};
+
+/// How tall the status strip is on an interface this wide. Hands and weapons should rise from its upper edge.
+pub fn strip(w: f32) -> f32 { if w < 460. { 76. } else { 36. } }
+
+/// Where each block sits: corners, except the face, which is its niche.
+struct Lay { y: f32, face: R, zoom: f32, life: (f32, f32), ether: R, bag: (f32, f32), arms: (f32, f32), belt: (f32, f32), lamp: (f32, f32) }
+fn lay(ctx: &Ctx) -> Lay {
+    let y = ctx.h - strip(ctx.w);
+    let mid = (ctx.w / 2.).round();
+    // The face stands proud of the strip, twice life size wherever there is height to spare.
+    let zoom = if ctx.h >= 330. { 2. } else { 1. };
+    let f = 24. * zoom + 6.;
+    let face = r(mid - f / 2., y + 34. - f, f, f);
+    if ctx.w < 460. { return Lay { y, face, zoom, life: (8., y), ether: r(8., y + 44., 50., 28.), bag: (92., y), arms: (mid - 109., y + 40.), belt: (mid + 7., y + 40.), lamp: (ctx.w - 96., y) }; }
+    let edge = if ctx.w < 600. { 5. } else { 8f32.max(mid - 312.) };
+    let bag = edge + 79.;
+    // The vessel takes what room there is between the arms and the face.
+    let vw = (face.x - bag - 24. - 98. - 12.).clamp(14., 50.);
+    let ether = r(face.x - 4. - vw, y + 5., vw, 28.);
+    Lay { y, face, zoom, life: (edge, y), ether, bag: (bag, y), arms: (ether.x - 101., y), belt: (face.right() + 8., y), lamp: (ctx.w - edge.max(8.) - 86., y) }
+}
+/// How far apart the hearts stand.
+fn heart_step(w: &World) -> f32 { let n = w.player.max_lives.max(w.player.lives); if n > 7 { (76. / n as f32).floor() } else { 11. } }
+pub fn anchors(ctx: &Ctx, w: &World) -> Anchors {
+    let l = lay(ctx);
+    let arms = |x: f32, y: f32| (l.arms.0 + x, l.arms.1 + y);
+    Anchors {
+        lives: (l.life.0 + (w.player.lives - 1).max(0) as f32 * heart_step(w) + 5., l.life.1 + 11.), gems: (l.life.0 + 5., l.life.1 + 26.),
+        ether: (l.ether.mid().0.round(), l.ether.y + 3.), charges: arms(60., 12.), weapon: arms(20., 19.), lamp: (l.lamp.0 + 5., l.lamp.1 + 25.), face: l.face.mid(), belt: belt(ctx).map(R::mid),
+    }
+}
+/// The four belt slots.
+pub fn belt(ctx: &Ctx) -> [R; 4] { let (x, y) = lay(ctx).belt; std::array::from_fn(|i| r(x + i as f32 * 26., y + 8., 24., 24.)) }
+
+impl Ui {
+    /// Which side of the screen the Warden pulls from, -1 to 1.
+    pub(crate) fn pulled_to(&self, ctx: &Ctx, w: &World) -> f32 { let a = bearing(ctx, w, self.matter.puller.0, self.matter.puller.1); a.sin() }
+    pub(crate) fn status(&mut self, ctx: &Ctx, w: &World, s: &Settings, pen: &mut Pen, touch: bool) {
+        let (p, l) = (&w.player, lay(ctx));
+        let high = ctx.h - l.y;
+        let jar = l.ether.inset(2.);
+        let heart = (l.life.0, l.life.1 + 7.);
+        self.matter.update(&Now { ether: p.ether, lives: p.lives, yaw: ctx.view.yaw, dt: ctx.dt, calm: s.calm, jar, heart, step: heart_step(w) });
+        let lean = self.pulled_to(ctx, w);
+        self.matter.fray(pen, ctx.w, l.y, lean);
+        pen.rect(r(0., l.y, ctx.w, high), if pen.contrast { INK } else { [30, 25, 35, 255] });
+        if !pen.contrast { pen.cut_to(pen.sheet.fade_v_back, r(0., l.y + 4., ctx.w, high - 4.), [6, 4, 8, 190]); }
+        for (i, c) in [INK, STEEL[0], STEEL[1], INK].into_iter().enumerate() { pen.rect(r(0., l.y + i as f32, ctx.w, 1.), c); }
+        // Seams between the blocks, each with a rivet, where there is room for one.
+        if high < 40. {
+            for (x, from, to) in [(l.arms.0 - 8., l.bag.0 + 24., l.arms.0), (l.belt.0 + 108., l.belt.0 + 104., l.lamp.0 - 4.)] {
+                if x < from || x > to { continue; }
+                pen.rect(r(x, l.y + 4., 1., high - 4.), INK);
+                pen.rect(r(x + 1., l.y + 4., 1., high - 4.), [66, 58, 72, 255]);
+                pen.rect(r(x - 1., l.y + 1., 3., 2.), [170, 158, 172, 255]);
+            }
+        }
+
+        // Every life lost has left its mark, and the last one is holding the strip together.
+        for i in p.lives.max(0)..p.max_lives { matter::dent(pen, heart.0 + i as f32 * heart_step(w), l.y); }
+        if p.lives <= 1 { for (x, lean) in [(l.arms.0 - 16., 1.), (l.face.right() + 3., 1.), (l.lamp.0 - 4., -1.)] { matter::crack(pen, x, l.y, high, lean); } }
+        let near = w.fires.iter().map(|f| f.heat * (1. - (f.x as f32 + 0.5 - p.x).hypot(f.y as f32 + 0.5 - p.y) / 4.5)).fold(0., f32::max);
+        self.hud.warm += (near - self.hud.warm) * (1. - (-ctx.dt * 3.).exp());
+        matter::embers(pen, ctx.w, ctx.h, self.hud.warm, self.hud.clock, s.calm);
+
+        let kick = |t: f32| (1. - t / 0.22).clamp(0., 1.);
+        let (gem_kick, life_kick) = (kick(self.hud.gems_t), kick(self.hud.lives_t));
+        let (x, y) = l.life;
+        let n = p.max_lives.max(p.lives);
+        let step = heart_step(w);
+        for i in 0..n {
+            let lift = if i == p.lives || i + 1 == p.lives { (life_kick * 3.).round() } else { 0. };
+            let whole = i < p.lives && !(self.matter.built.is_some() && i + 1 == p.lives);
+            pen.icon(if whole { Icon::Heart } else { Icon::HeartEmpty }, x + i as f32 * step, y + 7. - lift);
+        }
+        // The count answers when its pixels land, not when they set out; lost gems have none coming.
+        let (lit, coming) = self.matter.landing();
+        let hop = if s.calm { 0. } else if coming || lit > 0. { lit } else { gem_kick };
+        let lit = if s.flashes { lit } else { 0. };
+        if lit > 0. { pen.cut_to(pen.sheet.glow, r(x - 7., y + 15., 24., 24.), fade(self.matter.blink.1, lit * 0.7)); }
+        pen.icon(Icon::Gem, x, y + 22. - (hop * 3.).round());
+        let from = pen.out.len();
+        let mut tx = x + 13. + pen.title(r(x + 13., y + 18., 40., 14.), Al::Left, &p.gems.to_string(), if lit > 0.35 { ETHER } else { PALE }) + 4.;
+        self.matter.loosen(pen, from, lean, 0.35);
+        if w.toll > 0 {
+            let paid = p.gems >= w.toll;
+            tx += pen.text(tx, y + 24., &format!("of {}", w.toll), if paid { TEAL } else { ORANGE }, On::Shade) + 4.;
+            if paid { pen.icon(Icon::Check, tx, y + 25.); }
+        }
+        for (icon, n, dy) in [(Icon::Key, p.keys, 7.), (Icon::Kit, p.kits, 22.)] {
+            if n == 0 { continue; }
+            let (iw, ih) = pen.icon_size(icon);
+            pen.icon(icon, l.bag.0 + ((11. - iw) / 2.).floor(), l.bag.1 + dy + ((9. - ih) / 2.).round());
+            pen.text(l.bag.0 + 14., l.bag.1 + dy + 1., &n.to_string(), TEXT, On::Shade);
+        }
+
+        // What is in hand, what else you own, and what there is to load it with.
+        let (x, y) = l.arms;
+        let well = r(x, y + 5., 40., 28.);
+        pen.nine(Nine::Well, well, WHITE);
+        pen.sprite_in(self.art.weapon(p.weapon), well.inset(2.), if recovering(w, false) > 0. { [150, 140, 150, 255] } else { WHITE });
+        let live = p.weapon.info().balls > 0;
+        if live || p.weapons.iter().any(|a| a.info().balls > 0) {
+            // Out of powder it fires ether: what is left in the vessel, counted in shots.
+            let ether = p.charges <= 0 && p.ether >= ETHER_SHOT;
+            let (shots, c) = if ether { ((p.ether / ETHER_SHOT) as i32, ETHER) } else { (p.charges, if p.charges <= 0 { RED } else { PALE }) };
+            if ether { pen.icon(Icon::Drop, x + 47., y + 8.); } else { pen.icon(Icon::Shot, x + 46., y + 9.); }
+            pen.title(r(x + 57., y + 5., 40., 14.), Al::Left, &shots.to_string(), if live { c } else { DIM });
+        }
+        for (i, &a) in p.weapons.iter().take(5).enumerate() {
+            let (ax, ay) = (x + 45. + i as f32 * 11., y + 22.);
+            let held = a == p.weapon;
+            pen.icon_tint([Icon::MiniSword, Icon::MiniSpear, Icon::MiniAxe, Icon::MiniPistol, Icon::MiniBlunder][a as usize], ax, ay, if held { WHITE } else { [182, 172, 188, 255] });
+            if held { pen.rect(r(ax, ay + 9., 8., 1.), GOLD); }
+        }
+
+        for (i, at) in belt(ctx).iter().enumerate() {
+            pen.nine(Nine::Belt, *at, WHITE);
+            if pen.contrast { pen.rect(at.inset(3.), INK); }
+            let Some(&item) = p.items.get(i) else { continue };
+            pen.sprite_mid(self.art.item(item, &w.lore), *at, WHITE);
+            mark(pen, w.lore.charge[item as usize], at.right() - 9., at.bottom() - 9.);
+        }
+        // Buttons sit on the strip's edge like tabs.
+        if !touch {
+            let mut tab = |b: Bind, at: R| { let gw = bind_glyph(pen, ctx, s, b, 0., 0., false); if gw <= 40. { bind_glyph(pen, ctx, s, b, (at.x + (at.w - gw) / 2.).round(), at.y - 11., true); } };
+            for (b, at) in [Bind::Slot1, Bind::Slot2, Bind::Slot3, Bind::Slot4].into_iter().zip(belt(ctx)) { tab(b, at); }
+            if p.weapons.len() > 1 { tab(Bind::NextWeapon, r(x, y + 8., 40., 24.)); }
+        }
+
+        // The vessel, with the shape of what a full one makes behind the glass.
+        pen.rect(l.ether, INK);
+        pen.nine(Nine::Bar, l.ether, WHITE);
+        pen.icon_mid(Icon::HeartEmpty, jar, [150, 150, 160, 110]);
+        let from = pen.out.len();
+        self.matter.vessel.draw(pen, jar);
+        self.matter.loosen(pen, from, lean, 1.);
+        // Deeper is darker.
+        pen.cut_to(pen.sheet.fade_v_back, r(jar.x, jar.y + 6., jar.w, jar.h - 6.), [4, 30, 40, 150]);
+        pen.rect(r(l.ether.x + 2., l.ether.y + 3., 1., l.ether.h - 8.), [255, 255, 255, 60]);
+
+        self.lantern(w, pen, l.lamp.0, l.lamp.1 + 33.);
+        self.face(ctx, w, s, pen, l.face, l.zoom);
+        self.matter.draw(pen);
+    }
+
+    /// Your own face, which finds things out about when you do.
+    fn face(&self, ctx: &Ctx, w: &World, s: &Settings, pen: &mut Pen, at: R, k: f32) {
+        let h = &self.hud;
+        let towards = |(x, y): (f32, f32)| { let a = bearing(ctx, w, x, y); if a.sin().abs() < 0.45 && a.cos() > 0. { Mood::Wide } else if a.sin() < 0. { Mood::Left } else { Mood::Right } };
+        let mood = if h.hurt < 0.45 { Mood::Hurt } else if h.hurt < 1.3 { towards(h.hurt_at) } else if h.grin < 1.4 { Mood::Grin }
+            else if h.chase > 0.4 { if h.clock % 1.6 < 1. { Mood::Wide } else { towards(h.hunter) } }
+            else { match h.clock % 9.2 { t if t < 0.12 || (4.1..4.22).contains(&t) => Mood::Blink, t if (2.2..3.1).contains(&t) => Mood::Left, t if (6.3..7.2).contains(&t) => Mood::Right, _ => Mood::Calm } };
+        let last = w.player.lives <= 1;
+        let sh = pen.sheet;
+        let b = at.inset(3.);
+        pen.rect(at.inset(-1.), INK);
+        pen.nine(Nine::Well, at, WHITE);
+        pen.clip = Some(b);
+        pen.cut_to(sh.glow, b.inset(-10.), if h.chase > 0.4 { [170, 30, 34, 220] } else if last { [120, 34, 44, 170] } else { [130, 100, 66, 110] });
+        let jolt = if s.shake && h.hurt < 0.18 { ((h.hurt * 90.).sin() * k).round() } else { 0. };
+        let to = r(b.x + jolt, b.y, 24. * k, 24. * k);
+        pen.cut_to(sh.portrait(w.delver as usize, mood), to, WHITE);
+        if last { pen.cut_to(sh.blood, to, WHITE); }
+        if h.hurt < 0.5 && s.flashes { pen.rect(b, fade([220, 30, 30, 255], 0.4 * (1. - h.hurt * 2.))); }
+        pen.clip = None;
+        pen.nine(Nine::Focus, at, if last { [255, 120, 110, 255] } else { [226, 206, 190, 255] });
+    }
+
+    /// The lamp by band, its oil, and how plainly you can be seen. (x, y) is the bottom left corner.
+    fn lantern(&self, w: &World, pen: &mut Pen, x: f32, y: f32) {
+        let (p, oil) = (&w.player, self.hud.oil);
+        let band = w.band();
+        pen.icon([Icon::Lamp0, Icon::Lamp1, Icon::Lamp2, Icon::Lamp3, Icon::Lamp4][band], x, y - 14.);
+        let raising = p.lamp_up && p.raise < 1.;
+        let name = if chart::dark(w) { "Smothered" } else if raising { "Raising" } else { BANDS[band].name };
+        pen.text(x + 14., y - 17., name, if band == 4 { DIM } else { PALE }, On::Shade);
+        let b = r(x + 14., y - 7., 62., 7.);
+        bar(pen, b, oil / OIL_MAX, if oil < 12. { RED } else if p.lamp_up { ORANGE } else { [150, 96, 52, 255] });
+        for k in &BANDS[..3] { pen.rect(r((b.x + 1. + 60. * k.at / OIL_MAX).round(), b.y + 1., 1., 5.), fade(INK, 0.8)); }
+        if raising { pen.rect(r(b.x + 1., b.y + 5., (60. * p.raise).round(), 1.), WHITE); }
+        let (eye, word, c) = if p.exposure > 0.62 { (Icon::EyeOpen, "In plain sight", ORANGE) } else if p.exposure > 0.28 { (Icon::EyeHalf, "Half seen", TEXT) } else { (Icon::EyeShut, "Hidden", DIM) };
+        pen.icon(eye, x - 1., y - 28.);
+        pen.text(x + 14., y - 28., word, c, On::Shade);
+    }
+}

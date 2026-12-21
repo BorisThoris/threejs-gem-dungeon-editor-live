@@ -1,0 +1,226 @@
+//! The program without a window: the run, the menus over it, the clock between them, and what gets saved. The shell and
+//! the headless captures both drive it, so what is filmed and tested is what is played.
+
+use crate::store::Store;
+use gem_core::bot::Bot;
+use gem_core::map::MobKind;
+use gem_core::tuning::DT;
+use gem_core::*;
+use gem_ui::{Action, Ctx, Device, Press, Settings, Ui, UiFrame};
+
+/// What the player is doing with their hands this frame. The one-shot parts of `input` need be true for one frame only.
+pub struct Hands<'a> {
+    /// Movement in it is relative to the view: x to the right, y backwards.
+    pub input: Input, /// How far the view turned: right and up, in radians.
+    pub look: (f32, f32), pub press: Press, pub device: Device,
+    pub ui: (f32, f32), pub to_ui: &'a dyn Fn(f32, f32, f32) -> (f32, f32), pub key_name: &'a dyn Fn(u16) -> String,
+}
+/// What only the shell can do.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Ask { Exit, Settings, Sound(u8), Deed(Deed) }
+
+pub struct Game {
+    pub world: Option<World>, pub ui: Ui, pub out: UiFrame, pub settings: Settings, pub records: Records, pub paused: bool,
+    /// Everything that happened in this frame's steps.
+    pub events: Vec<Event>, pub asks: Vec<Ask>, /// How far between the last two steps this frame falls.
+    pub alpha: f32, pub view: View, /// Plays by itself when set.
+    pub bot: Option<Bot>,
+    store: Store, saved: String, time: f32, owed: f32, held: f32, pending: Input, counted: i32, over: bool,
+}
+
+impl Game {
+    pub fn new(atlas: &gem_art::Atlas, store: Store) -> Game {
+        let saved = store.get("settings");
+        let mut settings = settings_from(&saved);
+        // Somebody who has asked their machine to hold still has asked us too.
+        #[cfg(target_arch = "wasm32")]
+        if saved.is_empty() { settings.calm = web_sys::window().and_then(|w| w.match_media("(prefers-reduced-motion: reduce)").ok().flatten()).is_some_and(|m| m.matches()); }
+        crate::keys::fill(&mut settings.keys);
+        let saved = store.get("run");
+        let saved = if World::resume(&saved).is_some() { saved } else { String::new() };
+        Game {
+            world: None, ui: Ui::new(atlas), out: UiFrame::default(), settings, records: Records::from_text(&store.get("records")), paused: false, events: vec![], asks: vec![], alpha: 1., view: View::default(), bot: None,
+            store, saved, time: 0., owed: 0., held: 0., pending: Input::default(), counted: 0, over: false,
+        }
+    }
+
+    pub fn start(&mut self, delver: Delver, seed: Option<u32>) {
+        let seed = seed.unwrap_or_else(|| {
+            let t = web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64);
+            ((t ^ t >> 29).wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 40) as u32 % 1_000_000
+        });
+        self.records.runs += 1;
+        self.records.last_delver = Some(delver);
+        self.store.put("records", &self.records.to_text());
+        self.enter(World::new(seed, delver));
+    }
+    fn enter(&mut self, w: World) {
+        self.counted = w.stats.taken;
+        self.view = View { yaw: w.player.face, pitch: 0. };
+        (self.world, self.paused, self.owed, self.held, self.over, self.pending) = (Some(w), false, 0., 0., false, Input::default());
+        self.save();
+    }
+    fn save(&mut self) {
+        let now = self.world.as_ref().map_or("", |w| w.checkpoint());
+        if now != self.saved { self.saved = now.to_string(); self.store.put("run", &self.saved); }
+    }
+
+    pub fn playing(&self) -> bool { self.world.is_some() && !self.paused && !self.ui.wants_pointer() }
+
+    pub fn frame(&mut self, dt: f32, hands: &Hands) {
+        self.time += dt;
+        self.events.clear();
+        self.asks.clear();
+        self.step(dt.min(0.1), hands);
+        if let Some(w) = &mut self.world { self.ui.events(w, &self.events); }
+        let ctx = Ctx {
+            w: hands.ui.0, h: hands.ui.1, time: self.time, dt, press: hands.press, device: hands.device, world: self.world.as_ref(), paused: self.paused, view: self.view, records: &self.records,
+            can_resume: !self.saved.is_empty(), version: env!("CARGO_PKG_VERSION"), key_name: hands.key_name, to_screen: hands.to_ui, can_exit: cfg!(not(target_arch = "wasm32")),
+        };
+        for a in self.ui.frame(&ctx, &mut self.settings, &mut self.out) { self.act(a); }
+    }
+
+    fn step(&mut self, dt: f32, hands: &Hands) {
+        let playing = self.playing();
+        let Some(w) = &mut self.world else { return };
+        if self.paused { return; }
+        let view = &mut self.view;
+        if playing && self.bot.is_none() && w.player.act != Act::Dead {
+            view.yaw = (view.yaw + hands.look.0).rem_euclid(std::f32::consts::TAU);
+            view.pitch = (view.pitch + hands.look.1).clamp(-1.2, 1.2);
+        }
+        // One-shot presses wait for the next step, however many frames that takes.
+        let (h, p) = (&hands.input, &mut self.pending);
+        if playing {
+            let (s, c) = view.yaw.sin_cos();
+            *p = Input {
+                mx: -s * h.mx - c * h.my, my: c * h.mx - s * h.my, pitch: view.pitch, aim: Some(view.yaw + if hands.device == Device::Keyboard { 0. } else { assist(w, view.yaw) }), sprint: h.sprint, attack: p.attack | h.attack, shove: p.shove | h.shove, use_: p.use_ | h.use_, lamp: p.lamp | h.lamp,
+                bar: p.bar | h.bar, mark: p.mark | h.mark, drop_key: p.drop_key | h.drop_key, next: p.next | h.next, prev: p.prev | h.prev, slot: if h.slot > 0 { h.slot } else { p.slot },
+            };
+        } else { *p = Input::default(); }
+        // A blow that lands holds the world still for a moment.
+        if self.held > 0. { self.held -= dt; return; }
+        self.owed += dt;
+        while self.owed >= DT {
+            self.owed -= DT;
+            if let Some(b) = &mut self.bot { *p = b.play(w); }
+            let floor = (w.depth, w.cycle);
+            w.step(p);
+            // A new floor starts looking where its first room opens.
+            if floor != (w.depth, w.cycle) { *view = View { yaw: w.player.face, pitch: 0. }; }
+            if self.bot.is_some() {
+                // The bot snaps; a head does not.
+                let off = (w.player.face - view.yaw + 3. * std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+                view.yaw = (view.yaw + off * (1. - (-9. * DT).exp())).rem_euclid(std::f32::consts::TAU);
+                view.pitch *= 0.95;
+            }
+            *p = Input { mx: p.mx, my: p.my, aim: p.aim, pitch: p.pitch, sprint: p.sprint, ..Input::default() };
+            for e in &w.events {
+                self.held = self.held.max(match e.kind { Ev::Kill | Ev::Hurt => 0.07, Ev::Hit if e.n > 0. => 0.035, Ev::Boom | Ev::BossDead => 0.09, _ => 0. });
+            }
+            self.events.append(&mut w.events);
+            if self.held > 0. { self.owed = 0.; break; }
+        }
+        self.alpha = (self.owed / DT).clamp(0., 1.);
+        if self.held > 0. { self.alpha = 1.; }
+
+        let ended = matches!(w.phase, Phase::Won | Phase::Lost);
+        if ended && !self.over {
+            for d in self.records.finish(w, self.counted) { self.asks.push(Ask::Deed(d)); self.ui.say(&format!("Deed done: {}", d.info().0)); }
+            self.counted = w.stats.taken;
+            self.store.put("records", &self.records.to_text());
+        }
+        self.over = ended;
+        self.save();
+    }
+
+    fn act(&mut self, a: Action) {
+        match (a, &mut self.world) {
+            (Action::Start { delver, seed }, _) => self.start(delver, seed),
+            (Action::Resume, _) => if let Some(w) = World::resume(&self.saved) { self.enter(w); },
+            (Action::Pause(on), _) => self.paused = on,
+            (Action::Quit, _) => {
+                // Walking away from a run in progress ends it; the summary screen has already done so.
+                self.world = None;
+                self.paused = false;
+                self.saved.clear();
+                self.store.put("run", "");
+            }
+            (Action::Exit, _) => self.asks.push(Ask::Exit),
+            (Action::SettingsChanged, _) => { crate::keys::fill(&mut self.settings.keys); self.store.put("settings", &settings_text(&self.settings)); self.asks.push(Ask::Settings); }
+            (Action::ClearRecords, _) => { self.records = Records::default(); self.store.put("records", ""); }
+            (Action::Sound(n), _) => self.asks.push(Ask::Sound(n)),
+            (Action::UseItem(i), Some(w)) => { let e = w.use_item(i); if !e.is_empty() { self.ui.say(&e); } self.events.append(&mut w.events); }
+            (Action::Swap(a, b), Some(w)) => w.swap(a, b),
+            (Action::Equip(k), Some(w)) => { let e = w.equip(k); if !e.is_empty() { self.ui.say(&e); } }
+            (Action::Guess(n), Some(w)) => { let e = w.guess(&n); self.ui.say(if e.is_empty() { "All three. They settle." } else { &e }); }
+            (Action::FaceCrown, Some(w)) => { w.face_crown(); self.view = View { yaw: w.player.face, pitch: 0. }; }
+            (Action::ClimbOut, Some(w)) => w.climb_out(),
+            (Action::ContinueCycle, Some(w)) => { w.continue_cycle(); self.view = View { yaw: w.player.face, pitch: 0. }; }
+            (_, None) => {}
+        }
+    }
+
+    /// Leaving the program mid-run keeps the floor you were on.
+    pub fn leave(&mut self) { self.save(); }
+}
+
+/// Thumbs are not mice: a blow or a ball bends a few degrees towards whatever is nearly in front.
+fn assist(w: &World, yaw: f32) -> f32 {
+    let p = &w.player;
+    let turn = |x: f32, y: f32| ((y - p.y).atan2(x - p.x) - yaw + 3. * std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+    w.mobs.iter().filter(|m| m.fightable() && m.kind != MobKind::Keeper && (m.x - p.x).hypot(m.y - p.y) < 12.).map(|m| turn(m.x, m.y)).filter(|a| a.abs() < 0.12).min_by(|a, b| a.abs().total_cmp(&b.abs())).unwrap_or(0.)
+}
+
+fn settings_text(s: &Settings) -> String {
+    let b = |v: bool| v as u8;
+    format!("set1 volume={} music={} shake={} flashes={} toggle_sprint={} captions={} contrast={} scale={} fullscreen={} touch={} fov={} turn={} invert={} bob={} calm={} keys={}", s.volume, s.music, b(s.shake), b(s.flashes), b(s.toggle_sprint), b(s.captions), b(s.high_contrast), s.ui_scale, b(s.fullscreen), b(s.touch_controls), s.fov, s.sensitivity, b(s.invert_y), b(s.bob), b(s.calm),
+        s.keys.map(|k| k.to_string()).join(","))
+}
+fn settings_from(t: &str) -> Settings {
+    let mut s = Settings::default();
+    for (k, v) in t.split(' ').filter_map(|p| p.trim().split_once('=')) {
+        let (n, on) = (v.parse::<f32>().ok().filter(|n| n.is_finite()), v == "1");
+        match k {
+            "volume" => s.volume = n.unwrap_or(s.volume).clamp(0., 1.), "music" => s.music = n.unwrap_or(s.music).clamp(0., 1.),
+            "shake" => s.shake = on, "flashes" => s.flashes = on, "toggle_sprint" => s.toggle_sprint = on, "captions" => s.captions = on, "contrast" => s.high_contrast = on,
+            "scale" => s.ui_scale = n.unwrap_or(1.).clamp(1., 2.) as u32, "fullscreen" => s.fullscreen = on, "touch" => s.touch_controls = on,
+            "fov" => s.fov = n.unwrap_or(s.fov).clamp(70., 110.), "turn" => s.sensitivity = n.unwrap_or(s.sensitivity).clamp(0.2, 3.), "invert" => s.invert_y = on, "bob" => s.bob = on, "calm" => s.calm = on,
+            "keys" => for (to, k) in s.keys.iter_mut().zip(v.split(',')) { *to = k.parse().unwrap_or(0); },
+            _ => {}
+        }
+    }
+    s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn settings_survive_the_trip() {
+        let s = Settings { volume: 0.25, shake: false, ui_scale: 2, captions: true, fov: 101., sensitivity: 0.4, invert_y: true, bob: false, calm: true, keys: std::array::from_fn(|i| i as u16 + 3), ..Settings::default() };
+        assert_eq!(settings_from(&settings_text(&s)), s);
+        assert_eq!(settings_from("rubbish volume=NaN scale=900 keys=x"), Settings { ui_scale: 2, ..Settings::default() });
+    }
+
+    fn hands<'a>(input: Input, look: (f32, f32)) -> Hands<'a> { Hands { input, look, press: Press::default(), device: Device::Keyboard, ui: (640., 360.), to_ui: &|_, _, _| (0., 0.), key_name: &|_| String::new() } }
+    #[test]
+    fn forward_is_where_you_look() {
+        let mut g = Game::new(&gem_art::Atlas::load(), Store::Nowhere);
+        g.start(Delver::ALL[0], Some(7));
+        for _ in 0..30 { g.frame(1. / 60., &hands(Input::default(), (0., 0.))); }
+        for turn in [0., 1.3, 1.9] {
+            g.frame(1. / 60., &hands(Input::default(), (turn, 0.)));
+            let yaw = g.view.yaw;
+            for (mx, my, want) in [(0., -1., 0.), (1., 0., std::f32::consts::FRAC_PI_2)] {
+                g.frame(1. / 60., &hands(Input { mx, my, ..Input::default() }, (0., 0.)));
+                g.frame(1. / 60., &hands(Input { mx, my, ..Input::default() }, (0., 0.)));
+                let p = &g.pending;
+                let went = p.my.atan2(p.mx);
+                assert!((went - yaw - want).cos() > 0.999, "looking {yaw}, pressed {mx},{my}, went {went}");
+            }
+        }
+        g.frame(1. / 60., &hands(Input::default(), (0., 9.)));
+        assert!(g.view.pitch <= 1.2);
+    }
+}

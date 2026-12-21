@@ -210,11 +210,14 @@ function detectFramework() {
 }
 
 function detectLanguage() {
+  if (config.language) return config.language;
+  if (fs.existsSync(path.join(repoRoot, 'Cargo.toml'))) return 'Rust';
   if (fs.existsSync(path.join(appRoot, 'tsconfig.json')) || fs.existsSync(path.join(repoRoot, 'tsconfig.json')) || dependencies.typescript) return 'TypeScript';
   return 'JavaScript';
 }
 
 function detectTargets() {
+  if (config.targets) return config.targets;
   const targets = [];
   if (dependencies.vite || dependencies.react || dependencies['@angular/core'] || dependencies.next) targets.push('web');
   if (dependencies.electron) targets.push('desktop-electron');

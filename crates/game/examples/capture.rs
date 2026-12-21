@@ -1,0 +1,148 @@
+//! Films the real game without a window, on the graphics card.
+//!
+//!     capture shot  <out.png> [--seed N] [--at SECONDS] [--size WxH] [--delver N] [--depth N] [--screen title|pause|play] [--no-hud]
+//!     capture film  <out.mp4> [--seed N] [--from S] [--seconds S] [--size WxH] [--fps N]      (needs ffmpeg; h264_nvenc)
+//!     capture bench [--seconds S] [--size WxH]
+//!
+//! The bot plays, so a seed and a time always give the same picture.
+
+use gem_core::bot::Bot;
+use gem_core::{Delver, Input, Phase, World};
+use gem_dungeon::game::{Game, Hands};
+use gem_dungeon::{keys, store::Store};
+use gem_render::Renderer;
+use gem_ui::{Device, Press, Ui};
+use std::io::Write;
+
+struct Args(Vec<String>);
+impl Args {
+    fn get(&self, k: &str) -> Option<&str> { self.0.iter().position(|a| a == k).and_then(|i| self.0.get(i + 1)).map(|s| s.as_str()) }
+    fn num(&self, k: &str, or: f32) -> f32 { self.get(k).and_then(|s| s.parse().ok()).unwrap_or(or) }
+    fn has(&self, k: &str) -> bool { self.0.iter().any(|a| a == k) }
+}
+
+struct Studio { gfx: Renderer, game: Game, hud: bool }
+impl Studio {
+    fn new(a: &Args) -> Studio {
+        let size = a.get("--size").unwrap_or("1920x1080").split_once('x').map(|(w, h)| (w.parse().unwrap(), h.parse().unwrap())).unwrap();
+        let mut d = wgpu::InstanceDescriptor::new_without_display_handle();
+        d.backends = wgpu::Backends::DX12 | wgpu::Backends::VULKAN;
+        let (w, h, px) = Ui::sheet();
+        let gfx = pollster::block_on(Renderer::new(&wgpu::Instance::new(d.with_env()), None, size.0, size.1, (w, h, &px))).expect("a renderer");
+        // Never film on a software renderer.
+        assert!(gfx.info().contains("NVIDIA") || a.has("--any-gpu"), "not the graphics card: {}", gfx.info());
+        let mut game = Game::new(&gem_art::Atlas::load(), Store::Nowhere);
+        game.settings.shake = !a.has("--steady");
+        if a.get("--screen") != Some("title") {
+            game.bot = Some(Bot::new(!a.has("--direct")));
+            game.start(Delver::ALL[a.num("--delver", 0.) as usize % Delver::ALL.len()], Some(a.num("--seed", 7.) as u32));
+            let depth = a.num("--depth", 1.) as u32;
+            let w = game.world.as_mut().unwrap();
+            while w.depth < depth && depth <= 3 { let text = w.checkpoint().replace(&format!("depth={}", w.depth), &format!("depth={}", w.depth + 1)); *w = World::resume(&text).unwrap(); }
+            if depth == 4 { w.phase = Phase::Crossroads; w.face_crown(); }
+        }
+        Studio { gfx, game, hud: !a.has("--no-hud") }
+    }
+    /// Returns how long it took, and how much of that was the game's: the rest is the renderer's. Milliseconds.
+    fn frame(&mut self, dt: f32, press: Press) -> (f32, f32) {
+        let start = std::time::Instant::now();
+        let ui = self.gfx.ui_size(self.game.settings.ui_scale);
+        let g = &self.gfx;
+        self.game.frame(dt, &Hands { input: Input::default(), look: (0., 0.), press, device: Device::Keyboard, ui, to_ui: &|x, y, h| g.to_ui(x, y, h), key_name: &keys::name });
+        if !self.hud { self.game.out.quads.clear(); }
+        let game = start.elapsed().as_secs_f32() * 1000.;
+        self.gfx.frame(self.game.world.as_ref(), self.game.view, self.game.alpha, dt, &self.game.events, &self.game.out, &self.game.settings).expect("a frame");
+        (start.elapsed().as_secs_f32() * 1000., game)
+    }
+}
+
+/// Milliseconds this thread has actually run, whatever the clock on the wall says; 0 where nobody can tell.
+fn worked() -> f32 {
+    #[cfg(windows)]
+    {
+        #[link(name = "kernel32")]
+        unsafe extern "system" { fn GetCurrentThread() -> isize; fn QueryThreadCycleTime(thread: isize, cycles: *mut u64) -> i32; }
+        static START: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+        let mut c = 0u64;
+        // SAFETY: a handle to this very thread, and somewhere to put the answer.
+        unsafe { QueryThreadCycleTime(GetCurrentThread(), &mut c) };
+        let start = START.get_or_init(|| c);
+        // The counter ticks at the processor's nominal speed.
+        ((c - start) as f64 / (NOMINAL_GHZ * 1e6)) as f32
+    }
+    #[cfg(not(windows))]
+    { 0. }
+}
+/// Of the machine this is measured on (i7-10700).
+#[cfg(windows)]
+const NOMINAL_GHZ: f64 = 2.9;
+
+fn main() {
+    let a = Args(std::env::args().skip(1).collect());
+    let mut s = Studio::new(&a);
+    match a.0.first().map(|s| s.as_str()) {
+        Some("shot") => {
+            for _ in 0..(a.num("--at", 6.) * 60.) as u32 { s.frame(1. / 60., Press::default()); }
+            if a.get("--screen") == Some("pause") { s.frame(1. / 60., Press { pause: true, ..Default::default() }); for _ in 0..40 { s.frame(1. / 60., Press::default()); } }
+            let (w, h, px) = s.gfx.read_pixels();
+            let mut e = png::Encoder::new(std::io::BufWriter::new(std::fs::File::create(&a.0[1]).unwrap()), w, h);
+            e.set_color(png::ColorType::Rgba);
+            e.write_header().unwrap().write_image_data(&px).unwrap();
+            let w = s.game.world.as_ref();
+            println!("{} | {}", s.gfx.info(), w.map_or("title".into(), |w| format!("depth {} room {} {:?} lives {} gems {}", w.depth, w.player.room, w.phase, w.player.lives, w.player.gems)));
+        }
+        Some("film") => {
+            let (from, secs, fps) = (a.num("--from", 0.), a.num("--seconds", 20.), a.num("--fps", 60.));
+            for _ in 0..(from * 60.) as u32 { s.frame(1. / 60., Press::default()); }
+            let (w, h, _) = s.gfx.read_pixels();
+            let out = std::path::Path::new(&a.0[1]);
+            if let Some(d) = out.parent() { std::fs::create_dir_all(d).unwrap(); }
+            let sound = out.with_extension("f32");
+            // The picture first, then the sound of the same frames under it. Nothing is played.
+            let silent = out.with_extension("silent.mp4");
+            let mut ff = std::process::Command::new("ffmpeg").args(["-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", &format!("{w}x{h}"), "-r", &fps.to_string(), "-i", "-", "-c:v", "h264_nvenc", "-preset", "p6", "-cq", "19", "-pix_fmt", "yuv420p"])
+                .arg(&silent).stdin(std::process::Stdio::piped()).spawn().expect("ffmpeg");
+            let (mut heard, mut mic) = (vec![], gem_audio::Recorder::new(48000, 1));
+            {
+                let mut to = ff.stdin.take().unwrap();
+                for _ in 0..(secs * fps) as u32 {
+                    s.frame(1. / fps, Press::default());
+                    let g = &s.game;
+                    if let Some((k, t)) = s.gfx.pour() { mic.pour(k, t); }
+                    mic.frame(g.world.as_ref(), g.view, &g.events, g.paused, 0.8, 0.6, 1. / fps, &mut heard);
+                    to.write_all(&s.gfx.read_pixels().2).unwrap();
+                }
+            }
+            assert!(ff.wait().unwrap().success());
+            std::fs::write(&sound, heard.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>()).unwrap();
+            let mut ff = std::process::Command::new("ffmpeg").args(["-y", "-v", "error", "-i"]).arg(&silent).args(["-f", "f32le", "-ar", "48000", "-ac", "2", "-i"]).arg(&sound)
+                .args(["-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart"]).arg(out).spawn().expect("ffmpeg");
+            assert!(ff.wait().unwrap().success());
+            for f in [silent, sound] { let _ = std::fs::remove_file(f); }
+        }
+        Some("bench") => {
+            // Figures are sampled while the title is up, so that is not part of a frame.
+            while !gem_matter::warm(std::time::Duration::MAX) {}
+            let n = (a.num("--seconds", 30.) * 60.) as usize;
+            // Per frame: the whole, the game's half of it, the renderer's, when, and what this thread itself worked.
+            let mut t: Vec<[f32; 5]> = Vec::with_capacity(n);
+            for i in 0..n {
+                let was = worked();
+                let (all, game) = s.frame(1. / 60., Press::default());
+                t.push([all, game, all - game, i as f32 / 60., worked() - was]);
+                if let Some(w) = &mut s.game.world { w.player.lives = 3; }
+            }
+            for (k, name) in ["frame", "rules and interface", "renderer"].into_iter().enumerate() {
+                t.sort_by(|a, b| a[k].total_cmp(&b[k]));
+                println!("{name}, CPU ms: median {:.2}, 99th {:.2}, worst {:.1}", t[n / 2][k], t[n * 99 / 100][k], t[n - 1][k]);
+            }
+            // On a busy machine the clock mostly measures the other programs. This does not.
+            t.sort_by(|a, b| a[4].total_cmp(&b[4]));
+            println!("own work, CPU ms: median {:.2}, 99th {:.2}, worst {:.1} at {:.2}s", t[n / 2][4], t[n * 99 / 100][4], t[n - 1][4], t[n - 1][3]);
+            t.sort_by(|a, b| b[0].total_cmp(&a[0]));
+            println!("slowest: {}", t.iter().take(8).map(|t| format!("{:.2}s {:.0}+{:.0}", t[3], t[1], t[2])).collect::<Vec<_>>().join(", "));
+            println!("{}", s.gfx.info());
+        }
+        _ => println!("capture shot|film|bench ..."),
+    }
+}

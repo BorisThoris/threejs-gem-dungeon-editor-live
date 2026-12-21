@@ -1,0 +1,308 @@
+//! One floor of the dungeon: a tile grid, the rooms on it, the doors between them and what stands inside.
+
+use crate::tuning::{FLOORS, SPARE_GEMS, toll_for};
+use std::collections::VecDeque;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[repr(u8)]
+pub enum Tile { #[default] Void, Wall, Floor, Water }
+impl Tile { pub fn open(self) -> bool { self as u8 >= Tile::Floor as u8 } }
+
+/// Cell flags: stops bodies...
+pub const SOLID: u8 = 1;
+/// ...stops light, sight and beams...
+pub const OPAQUE: u8 = 2;
+/// ...is round furniture tall enough to throw a shadow and hide behind (radius `ROUND_R` about the tile's centre).
+pub const ROUND: u8 = 4;
+pub const ROUND_R: f32 = 0.35;
+
+/// Neighbouring tiles of ground never differ by more than this...
+pub const STEP: f32 = 0.25;
+/// ...nor any tile from the level of the doorways by more than this.
+pub const RELIEF: f32 = 0.75;
+/// The height of every doorway, and of the slab in it.
+pub const DOOR_H: f32 = 2.6;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+pub enum RoomKind { Start, Exit, Normal, Treasure, Shop, Shrine, Vault, Arena, Memory, Ledger, Trap, Secret, Boss }
+/// In the same order as the art's floor_*, wall_* and top_* surfaces.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Biome { Timber, Stone, Moss, Cistern, Ember, Bone }
+
+#[derive(Clone, Debug)]
+pub struct Room {
+    pub id: usize, pub kind: RoomKind, pub cx: i32, pub cy: i32,
+    /// Interior, in tiles.
+    pub x: i32, pub y: i32, pub w: i32, pub h: i32,
+    /// Rooms away from the way in.
+    pub dist: i32, pub biome: Biome, pub links: Vec<usize>, /// What the drawing it was built from is called.
+    pub name: &'static str,
+    /// Walked into; on the map without having been; marked by the player; a draft from a cracked wall was felt here.
+    pub visited: bool, pub charted: bool, pub marked: bool, pub felt: bool,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum DoorKind { Door, Vault, /// A wall until something breaks it.
+    Crack }
+#[derive(Clone, Debug)]
+pub struct Door {
+    pub kind: DoorKind,
+    /// The north-west of the doorway's two tiles. `across`: the passage runs east-west, so the second tile is south of the first; otherwise it is east.
+    pub x: i32, pub y: i32, pub across: bool,
+    /// The room it opens into, and the room at the far end of the passage.
+    pub room: usize, pub other: usize,
+    /// 0 shut .. 1 open.
+    pub open: f32, pub locked: bool, pub barred: bool, /// A trap grate is down until this world time.
+    pub grate_until: f32, pub jammed: bool, pub seen: bool,
+    pub hits: i32,
+}
+impl Door {
+    pub fn center(&self) -> (f32, f32) {
+        if self.across { (self.x as f32 + 0.5, self.y as f32 + 1.) } else { (self.x as f32 + 1., self.y as f32 + 0.5) }
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+pub enum ThingKind {
+    Gem, Chest, Key, Brazier, Torch, Pillar, Barrel, Crate, Urn, Statue, Table, Shelf, Bones, Rubble, Web, Mushroom, Banner,
+    /// `state`: 0 down, 1 armed and about to rise, 2 up.
+    Spikes, Dart, /// `state`: 0 whole, 1 cracked, 2 fallen (and spiked from then on).
+    Flag,
+    /// A shop stand; what is on it is `Thing::goods`.
+    Stand, Shopkeeper, Font, Lectern, Plate, Plinth, Stairs, Nest, Vein, Writing, Snare, Bomb, Rattle, Ward,
+    /// An item lying loose: `n` is its index in Item.
+    Drop, /// Powder and ball, picked up by walking over it. n: how many.
+    Charges,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Goods { #[default] None, /// The nth relic the shop offers.
+    Relic(u8), Bomb, Oil, Weapon }
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Puzzle { #[default] None, Memory, Ledger }
+#[derive(Clone, Debug)]
+pub struct Thing {
+    pub id: usize, pub kind: ThingKind, pub x: f32, pub y: f32, pub room: usize, pub solid: bool,
+    /// Chest opened, brazier lit, plate pressed, font dry, bomb lit...
+    pub on: bool, pub state: u8, pub t: f32,
+    /// A count or number: gems in a nest or plinth, a plate's number, a writing's line, an item's index, the ledger's sum.
+    pub n: i32, /// Which look, 0..4.
+    pub v: u8, pub goods: Goods, pub puzzle: Puzzle, pub gone: bool,
+    /// The way a wall-hung thing faces, out of its wall: 0 east, PI/2 south.
+    pub face: f32,
+}
+impl Thing {
+    /// One step out of the wall it hangs on.
+    pub fn out(&self) -> (f32, f32) { match (self.face / std::f32::consts::FRAC_PI_2).round() as i32 & 3 { 0 => (1., 0.), 1 => (0., 1.), 2 => (-1., 0.), _ => (0., -1.) } }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+pub enum MobKind { Warden, Harrier, Bonehand, Rat, Moth, Bats, Toad, Cutpurse, Sentry, Keeper, Reaper, Crown, Wisp, /// Loose pieces of other creatures that found each other.
+    Husk }
+#[derive(Clone, Copy, Debug)]
+pub struct Spawn { pub kind: MobKind, pub x: f32, pub y: f32, pub room: usize }
+
+#[derive(Clone, Debug)]
+pub struct Floor {
+    pub seed: u32, pub depth: u32, pub w: i32, pub h: i32,
+    pub tiles: Vec<Tile>, pub flags: Vec<u8>, /// Room index per tile, or -1.
+    pub room_at: Vec<i16>, /// Door index per tile, or -1.
+    pub door_at: Vec<i16>, /// World height of the ceiling and of the ground, per tile. For the eye only: bodies and sight ignore them.
+    pub ceil: Vec<f32>, pub ground: Vec<f32>,
+    pub rooms: Vec<Room>, pub doors: Vec<Door>, pub things: Vec<Thing>, pub spawns: Vec<Spawn>,
+    pub start: (f32, f32), pub exit: (f32, f32), pub exit_room: usize, pub toll: i32, pub free_gems: i32,
+}
+
+pub fn is_solid(k: ThingKind) -> bool {
+    use ThingKind::*;
+    matches!(k, Chest | Brazier | Pillar | Barrel | Crate | Urn | Statue | Table | Stand | Shopkeeper | Font | Lectern | Plinth)
+}
+pub fn is_round(k: ThingKind) -> bool { matches!(k, ThingKind::Pillar | ThingKind::Statue | ThingKind::Barrel | ThingKind::Crate) }
+/// Hangs on a wall: its place is on the wall's face, just inside the tile of floor in front of it.
+pub fn is_hung(k: ThingKind) -> bool { matches!(k, ThingKind::Torch | ThingKind::Banner | ThingKind::Shelf | ThingKind::Writing | ThingKind::Vein | ThingKind::Stairs) }
+pub fn is_trap(k: ThingKind) -> bool { matches!(k, ThingKind::Spikes | ThingKind::Dart | ThingKind::Flag) }
+/// Somebody will want to lay a hand on it, so there must be somewhere to stand.
+fn matters(k: ThingKind) -> bool { use ThingKind::*; matches!(k, Gem | Chest | Key | Stand | Shopkeeper | Font | Lectern | Plate | Plinth | Stairs | Nest | Vein | Writing) }
+pub fn is_breakable(k: ThingKind) -> bool { matches!(k, ThingKind::Barrel | ThingKind::Crate | ThingKind::Urn) }
+
+#[derive(Clone, Copy, Default, PartialEq)]
+pub struct Options { /// Foreman's Tally: more paying rooms.
+    pub tally: bool, /// The Full Count: the vault is a hoard.
+    pub hoard: bool }
+
+impl Floor {
+    pub fn idx(&self, x: f32, y: f32) -> usize { (y.floor() as i32 * self.w + x.floor() as i32).clamp(0, self.w * self.h - 1) as usize }
+    pub fn tile(&self, x: f32, y: f32) -> Tile { self.tiles[self.idx(x, y)] }
+    pub fn room_of(&self, x: f32, y: f32) -> i32 { self.room_at[self.idx(x, y)] as i32 }
+
+    pub fn ceil_at(&self, x: f32, y: f32) -> f32 { self.ceil[self.idx(x, y)] }
+    pub fn ground_at(&self, x: f32, y: f32) -> f32 { self.ground[self.idx(x, y)] }
+
+    /// The best of several layouts, every one of which passes its own audit. See `delve`.
+    pub fn generate(seed: u32, depth: u32, opts: Options) -> Floor { crate::delve::floor(seed, depth, opts) }
+
+    /// Walls go wherever solid ground touches floor, and flags follow the tiles.
+    pub(crate) fn wall_up(&mut self) {
+        let (w, h) = (self.w, self.h);
+        for y in 0..h { for x in 0..w {
+            let i = (y * w + x) as usize;
+            if self.tiles[i].open() { continue; }
+            let near = (-1..=1).any(|dy| (-1..=1).any(|dx| {
+                let (nx, ny) = (x + dx, y + dy);
+                nx >= 0 && ny >= 0 && nx < w && ny < h && self.tiles[(ny * w + nx) as usize].open()
+            }));
+            self.tiles[i] = if near { Tile::Wall } else { Tile::Void };
+            self.flags[i] = SOLID | OPAQUE;
+        } }
+    }
+
+    pub fn add_thing(&mut self, kind: ThingKind, x: f32, y: f32, room: usize) -> &mut Thing {
+        let id = self.things.len();
+        let solid = is_solid(kind);
+        if solid { let i = self.idx(x, y); self.flags[i] |= SOLID | if is_round(kind) { ROUND } else { 0 }; }
+        self.things.push(Thing { id, kind, x, y, room, solid, on: false, state: 0, t: 0., n: 0, v: 0, goods: Goods::None, puzzle: Puzzle::None, gone: false, face: std::f32::consts::FRAC_PI_2 });
+        self.things.last_mut().unwrap()
+    }
+
+    /// Tiles walked from here to everywhere through ordinary doors; `u16::MAX` where no walk goes.
+    pub fn steps(&self, from: (f32, f32)) -> Vec<u16> { self.flood(from, false, false) }
+    /// Everywhere feet can go from the way in; `force` also breaks locks and cracked walls.
+    pub fn reachable(&self, force: bool) -> Vec<bool> { self.flood(self.start, force, false).into_iter().map(|d| d < u16::MAX).collect() }
+
+    /// `careful` never sets foot on a trap.
+    fn flood(&self, from: (f32, f32), force: bool, careful: bool) -> Vec<u16> {
+        let mut out = vec![u16::MAX; self.tiles.len()];
+        if careful { for t in &self.things { if is_trap(t.kind) { out[self.idx(t.x, t.y)] = u16::MAX - 1; } } }
+        let s = self.idx(from.0, from.1);
+        out[s] = 0;
+        let mut q = VecDeque::from([s]);
+        while let Some(i) = q.pop_front() {
+            for d in [1, -1, self.w, -self.w] {
+                let n = (i as i32 + d) as usize;
+                if out[n] != u16::MAX || self.flags[n] & SOLID != 0 { continue; }
+                let door = self.door_at[n];
+                if door >= 0 && !force && self.doors[door as usize].kind != DoorKind::Door { continue; }
+                out[n] = out[i] + 1;
+                q.push_back(n);
+            }
+        }
+        for d in &mut out { if *d == u16::MAX - 1 { *d = u16::MAX; } }
+        out
+    }
+
+    /// The promises a floor has to keep before anyone walks on it.
+    pub fn audit(&self) -> Result<(), String> {
+        use ThingKind::*;
+        let no = |what: String| Err(what);
+        let has = |k| self.things.iter().any(|t| t.kind == k);
+        let loose = self.things.iter().filter(|t| t.kind == Gem && !matches!(self.rooms[t.room].kind, RoomKind::Vault | RoomKind::Secret | RoomKind::Arena | RoomKind::Memory | RoomKind::Ledger)).count() as i32;
+        if self.free_gems != loose { return no(format!("{} gems counted and {loose} lying about", self.free_gems)); }
+        if loose < self.toll + SPARE_GEMS { return no(format!("only {loose} free gems for a toll of {}", self.toll)); }
+        for k in [Key, Stairs, Shopkeeper] { if self.things.iter().filter(|t| t.kind == k).count() != 1 { return no(format!("not exactly one {k:?}")); } }
+        for g in [Goods::Bomb, Goods::Oil, Goods::Weapon, Goods::Relic(0), Goods::Relic(1), Goods::Relic(2)] {
+            if !self.things.iter().any(|t| t.goods == g) { return no(format!("shop has no {g:?}")); }
+        }
+        if self.depth > 1 && !has(Nest) { return no("no nest".into()); }
+
+        // Who is here, and how far from the way in.
+        let near = |m: &Spawn, p: (f32, f32), r: f32| { let (dx, dy) = (m.x - p.0, m.y - p.1); dx * dx + dy * dy < r * r };
+        if self.spawns.iter().filter(|m| m.kind == MobKind::Warden).count() != 1 { return no("not exactly one Warden".into()); }
+        if self.depth == FLOORS && !self.spawns.iter().any(|m| m.kind == MobKind::Keeper && m.room == self.exit_room && near(m, self.exit, 3.5)) { return no("no Keeper by the stair".into()); }
+        let walk = self.steps(self.start);
+        for m in &self.spawns {
+            let far = if m.kind == MobKind::Warden { 20. } else { 5. };
+            if m.kind == MobKind::Bonehand && crate::nav::clear(self, self.start.0, self.start.1, m.x, m.y, false) { return no("a sleeper can be seen from the way in".into()); }
+            if near(m, self.start, far) { return no(format!("{:?} waits at the way in", m.kind)); }
+            let i = self.idx(m.x, m.y);
+            if self.flags[i] & SOLID != 0 || walk[i] == u16::MAX && !matches!(self.rooms[m.room].kind, RoomKind::Vault | RoomKind::Secret) { return no(format!("{:?} is stuck at {},{}", m.kind, m.x, m.y)); }
+        }
+
+        for r in &self.rooms {
+            let all = |k, p| self.things.iter().filter(move |t| t.room == r.id && t.kind == k && t.puzzle == p);
+            let plates = |p| { let mut n: Vec<i32> = all(Plate, p).map(|t| t.n).collect(); n.sort_unstable(); n };
+            let ok = match r.kind {
+                RoomKind::Memory => plates(Puzzle::Memory) == [0, 1, 2, 3] && all(Lectern, Puzzle::Memory).count() == 1,
+                RoomKind::Ledger => {
+                    let mut n = plates(Puzzle::Ledger);
+                    let sum = all(Lectern, Puzzle::Ledger).map(|t| t.n).next().unwrap_or(0);
+                    let three = (0..n.len()).any(|a| (0..a).any(|b| (0..b).any(|c| n[a] + n[b] + n[c] == sum)));
+                    n.dedup();
+                    n.len() == 5 && n[0] >= 1 && n[4] <= 6 && three
+                }
+                RoomKind::Arena => all(Plinth, Puzzle::None).count() == 1 && all(Plinth, Puzzle::None).all(|p| p.n == 2 && (-5..=5).all(|dy: i32| (-5..=5).all(|dx: i32| {
+                    dx * dx + dy * dy > 25 || dx == 0 && dy == 0 || { let i = self.idx(p.x + dx as f32, p.y + dy as f32); self.flags[i] & SOLID == 0 && self.room_at[i] == r.id as i16 }
+                }))),
+                RoomKind::Shrine => all(Font, Puzzle::None).count() == 1,
+                RoomKind::Vault => self.doors.iter().filter(|d| d.room == r.id).all(|d| d.kind == DoorKind::Vault && d.locked),
+                RoomKind::Trap => r.links.len() > 1,
+                _ => true,
+            };
+            if !ok { return no(format!("{:?} room is missing a piece", r.kind)); }
+        }
+
+        for d in &self.doors {
+            let (dx, dy) = if d.across { (0, 1) } else { (1, 0) };
+            let open = |k: i32| self.tiles[((d.y + dy * k) * self.w + d.x + dx * k) as usize].open();
+            if !open(0) || !open(1) || open(-1) || open(2) { return no(format!("the doorway at {},{} is not two tiles wide", d.x, d.y)); }
+        }
+
+        // What the eye is told: doorways level and alike, steps that can be climbed, water that lies flat, room for a head.
+        let w = self.w as usize;
+        for i in (0..self.tiles.len()).filter(|&i| self.tiles[i].open()) {
+            let (g, c) = (self.ground[i], self.ceil[i]);
+            let bad = if self.door_at[i] >= 0 && (g != 0. || c != DOOR_H) { "uneven doorway" }
+                else if g.abs() > RELIEF || c - g < 2.5 || c > 6. { "floor or ceiling out of bounds" }
+                else if [i + 1, i + w].iter().any(|&j| self.tiles[j].open() && (self.ground[j] - g).abs() > STEP) { "step too high" }
+                else if [i + 1, i + w].iter().any(|&j| self.tiles[i] == Tile::Water && self.tiles[j] == Tile::Water && self.ground[j] != g) { "sloping water" }
+                else { continue };
+            return no(format!("{bad} at {},{}", i % w, i / w));
+        }
+
+        let (reach, all) = (self.reachable(false), self.reachable(true));
+        // A floor can be crossed, emptied and left without once stepping on a trap.
+        let (safe, safe_all): (Vec<u16>, Vec<u16>) = (self.flood(self.start, false, true), self.flood(self.start, true, true));
+        if safe[self.idx(self.exit.0, self.exit.1)] == u16::MAX { return no("the stair cannot be reached".into()); }
+        for i in 0..self.tiles.len() { if self.tiles[i].open() && self.flags[i] & SOLID == 0 && !all[i] { return no(format!("{},{} is cut off", i % w, i / w)); } }
+        let mut stood = vec![false; self.tiles.len()];
+        for t in &self.things {
+            let i = self.idx(t.x, t.y);
+            if t.solid && std::mem::replace(&mut stood[i], true) { return no(format!("two things stand at {},{}", t.x, t.y)); }
+            if !self.tiles[i].open() { return no(format!("{:?} is inside a wall", t.kind)); }
+            if is_hung(t.kind) && self.tile(t.x - t.out().0 * 0.5, t.y - t.out().1 * 0.5).open() { return no(format!("{:?} hangs on nothing", t.kind)); }
+            let shut = matches!(self.rooms[t.room].kind, RoomKind::Vault | RoomKind::Secret);
+            if shut && t.kind == Key { return no("the key is behind its own lock".into()); }
+            if !matters(t.kind) { continue; }
+            let map = if shut { &safe_all } else { &safe };
+            let ok = if t.solid { [(1., 0.), (-1., 0.), (0., 1.), (0., -1.)].iter().any(|d| map[self.idx(t.x + d.0, t.y + d.1)] < u16::MAX) } else { map[i] < u16::MAX || self.room_at[i] < 0 && reach[i] };
+            if !ok { return no(format!("{:?} at {},{} cannot be reached", t.kind, t.x, t.y)); }
+        }
+        Ok(())
+    }
+
+    /// The last room of all: one chamber, four fires, no doors.
+    pub fn crown_chamber(seed: u32) -> Floor {
+        let room = Room { id: 0, kind: RoomKind::Boss, cx: 0, cy: 0, x: 5, y: 6, w: 17, h: 14, dist: 0, biome: Biome::Bone, links: vec![], name: "The Crown Chamber", visited: false, charted: false, marked: false, felt: false };
+        let mut f = blank(seed, FLOORS + 1, 27, 26, vec![room]);
+        f.start = (13.5, 18.5);
+        f.exit = f.start;
+        f.toll = 0;
+        f.spawns.push(Spawn { kind: MobKind::Crown, x: 13.5, y: 12.5, room: 0 });
+        for y in 0..14 { for x in 0..17 {
+            if x.min(16 - x) + y.min(13 - y) >= 3 { let i = ((6 + y) * f.w + 5 + x) as usize; f.tiles[i] = Tile::Floor; f.room_at[i] = 0; }
+        } }
+        f.wall_up();
+        // A bowl under a dome, and the Crown at the bottom of it.
+        for y in 0..f.h { for x in 0..f.w {
+            let (i, d) = ((y * f.w + x) as usize, (x - 13).abs().max((y - 12).abs()));
+            if f.tiles[i].open() { f.ground[i] = -((7 - d).clamp(0, 2) as f32) * STEP; f.ceil[i] = if d > 6 { 4.5 } else if d > 5 { 5.25 } else { 6. }; }
+        } }
+        crate::delve::clad(&mut f);
+        for (x, y) in [(8., 9.), (18., 9.), (8., 16.), (18., 16.)] { f.add_thing(ThingKind::Brazier, x + 0.5, y + 0.5, 0).on = true; }
+        for x in [10., 13., 16.] { f.add_thing(ThingKind::Banner, x + 0.5, 6.02, 0); }
+        f
+    }
+}
+
+pub(crate) fn blank(seed: u32, depth: u32, w: i32, h: i32, rooms: Vec<Room>) -> Floor {
+    let n = (w * h) as usize;
+    Floor {
+        seed, depth, w, h, tiles: vec![Tile::Void; n], flags: vec![0; n], room_at: vec![-1; n], door_at: vec![-1; n], ceil: vec![3.; n], ground: vec![0.; n], rooms, doors: vec![], things: vec![],
+        spawns: vec![], start: (0., 0.), exit: (0., 0.), exit_room: 0, toll: toll_for(depth), free_gems: 0,
+    }
+}

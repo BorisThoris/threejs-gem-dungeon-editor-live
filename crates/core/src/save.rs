@@ -1,0 +1,87 @@
+//! What survives closing the window: the start of the floor you were on, and the machine's records. Both are one line of
+//! `key=value` pairs, so a save can be read by eye and an unknown key from a newer version is simply ignored.
+
+use crate::data::*;
+use crate::state::*;
+use crate::tuning::*;
+use std::fmt::Write;
+
+fn list<T: Copy>(v: &[T], id: impl Fn(T) -> usize) -> String { v.iter().map(|t| id(*t).to_string()).collect::<Vec<_>>().join(",") }
+fn get<'a>(s: &'a str, key: &str) -> Option<&'a str> { s.trim().split(' ').find_map(|p| p.split_once('=').filter(|p| p.0 == key).map(|p| p.1)) }
+fn num<T: std::str::FromStr>(s: &str, key: &str) -> Option<T> { get(s, key)?.parse().ok() }
+fn ids<T>(s: &str, key: &str, of: impl Fn(usize) -> Option<T>) -> Vec<T> { get(s, key).unwrap_or("").split(',').filter_map(|n| of(n.parse().ok()?)).collect() }
+
+impl World {
+    pub(crate) fn write_checkpoint(&mut self) {
+        let (p, s) = (&self.player, &self.stats);
+        let mut o = String::from("gem1");
+        let _ = write!(o, " seed={} cycle={} depth={} delver={} lives={} max={} gems={} oil={} lamp={} slots={} weapon={}", self.seed, self.cycle, self.depth, self.delver as usize, p.lives, p.max_lives, p.gems, p.oil, p.lamp_up as u8, p.slots, p.weapon as usize);
+        let _ = write!(o, " weapons={} items={} known={} relics={} charge={} deeds={}", list(&p.weapons, |w| w as usize), list(&p.items, |w| w as usize), list(&p.known, |w| w as usize), list(&p.relics, |w| w as usize), list(&self.lore.charge, |w| w as usize), list(&self.deeds, |w| w as usize));
+        let _ = write!(o, " taken={} spent={} lost={} kills={} rooms={} seconds={} lore={} books={} charges={} ether={} stolen={}", s.taken, s.spent, s.lives_lost, s.kills, s.rooms, s.seconds, self.sim.lore_seed, self.sim.books_used as u8, self.player.charges, self.player.ether, self.sim.stolen);
+        self.sim.checkpoint = o;
+    }
+    /// The run as it stood when this floor began. Empty once the run is over: a finished run cannot be resumed.
+    pub fn checkpoint(&self) -> &str { if matches!(self.phase, Phase::Won | Phase::Lost) { "" } else { &self.sim.checkpoint } }
+
+    /// The same floor, from its first step. None when the text is not a save this version understands.
+    pub fn resume(text: &str) -> Option<World> {
+        let s = text.trim();
+        if !s.starts_with("gem1 ") { return None; }
+        let depth: u32 = num(s, "depth").filter(|d| (1..=FLOORS + 1).contains(d))?;
+        let mut w = World::new(num(s, "lore")?, Delver::from_index(num(s, "delver")?)?);
+        (w.seed, w.cycle) = (num(s, "seed")?, num(s, "cycle")?);
+        let p = &mut w.player;
+        (p.lives, p.max_lives, p.gems, p.slots) = (num(s, "lives")?, num(s, "max")?, num(s, "gems")?, num(s, "slots")?);
+        if p.lives < 1 || p.slots > 16 { return None; }
+        p.charges = num::<i32>(s, "charges")?.clamp(0, CHARGES_MAX);
+        p.ether = num::<f32>(s, "ether").filter(|n| n.is_finite())?.clamp(0., 100.);
+        p.oil = num::<f32>(s, "oil").filter(|n| n.is_finite())?.clamp(0., OIL_MAX);
+        p.lamp_up = num::<u8>(s, "lamp")? == 1;
+        p.raise = p.lamp_up as u8 as f32;
+        p.weapon = Weapon::from_index(num(s, "weapon")?)?;
+        p.weapons = ids(s, "weapons", Weapon::from_index);
+        if !p.weapons.contains(&p.weapon) { return None; }
+        p.items = ids(s, "items", Item::from_index);
+        p.items.truncate(p.slots);
+        p.known = ids(s, "known", Item::from_index);
+        p.relics = ids(s, "relics", Relic::from_index);
+        let charge = ids(s, "charge", |n| [Charge::Blessed, Charge::Plain, Charge::Cursed].into_iter().find(|c| *c as usize == n));
+        if charge.len() == w.lore.charge.len() { w.lore.charge = charge; }
+        w.deeds = ids(s, "deeds", Deed::from_index);
+        w.stats = Stats { taken: num(s, "taken")?, spent: num(s, "spent")?, lives_lost: num(s, "lost")?, kills: num(s, "kills")?, rooms: num(s, "rooms")?, seconds: num(s, "seconds")?, floor_lamp: false };
+        w.sim.books_used = num::<u8>(s, "books")? == 1;
+        w.sim.stolen = num::<f32>(s, "stolen").filter(|n| n.is_finite()).unwrap_or(0.).clamp(0., 100.);
+        w.events.clear();
+        w.enter(depth);
+        Some(w)
+    }
+}
+
+impl Records {
+    pub fn to_text(&self) -> String {
+        format!("rec1 runs={} escapes={} haul={} deepest={} fastest={} gems={} as={} deeds={} last={}", self.runs, self.escapes, self.best_haul, self.deepest, self.fastest, self.gems_ever, list(&self.escaped_as, |d| d as usize), list(&self.deeds, |d| d as usize), self.last_delver.map_or(-1, |d| d as i32))
+    }
+    pub fn from_text(s: &str) -> Records {
+        if !s.trim().starts_with("rec1") { return Records::default(); }
+        Records {
+            runs: num(s, "runs").unwrap_or(0), escapes: num(s, "escapes").unwrap_or(0), best_haul: num(s, "haul").unwrap_or(0), deepest: num(s, "deepest").unwrap_or(0), fastest: num(s, "fastest").unwrap_or(0.),
+            gems_ever: num(s, "gems").unwrap_or(0), escaped_as: ids(s, "as", Delver::from_index), deeds: ids(s, "deeds", Deed::from_index), last_delver: num::<usize>(s, "last").and_then(Delver::from_index),
+        }
+    }
+    /// Counts a finished run (`counted`: gems of it already in the tally), and returns the deeds nobody had done before.
+    pub fn finish(&mut self, w: &World, counted: i32) -> Vec<Deed> {
+        let won = w.phase == Phase::Won;
+        self.gems_ever += (w.stats.taken - counted).max(0) as u32;
+        self.deepest = self.deepest.max(w.depth + w.cycle * FLOORS);
+        let mut new: Vec<Deed> = w.deeds.iter().copied().filter(|d| !self.deeds.contains(d)).collect();
+        if won {
+            self.escapes += 1;
+            self.best_haul = self.best_haul.max(w.player.gems);
+            if self.fastest == 0. || w.stats.seconds < self.fastest { self.fastest = w.stats.seconds; }
+            if !self.escaped_as.contains(&w.delver) { self.escaped_as.push(w.delver); }
+            if self.escaped_as.len() == Delver::ALL.len() && !self.deeds.contains(&Deed::EveryDelver) { new.push(Deed::EveryDelver); }
+        }
+        self.deeds.extend(&new);
+        new
+    }
+}

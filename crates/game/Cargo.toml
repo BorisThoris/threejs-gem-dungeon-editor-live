@@ -1,0 +1,46 @@
+[package]
+name = "gem_dungeon"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+default-run = "gem_dungeon"
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[features]
+# Achievements and the overlay. Needs the Steam client running; without it the game plays the same.
+steam = ["dep:steamworks"]
+
+[dependencies]
+gem_core = { workspace = true }
+gem_matter = { workspace = true }
+gem_art = { workspace = true }
+gem_render = { workspace = true }
+gem_audio = { workspace = true }
+gem_ui = { workspace = true }
+gilrs = "0.11.2"
+web-time = "1.1"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+winit = { version = "0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }
+wgpu = { version = "31", default-features = false, features = ["std", "dx12", "vulkan"] }
+pollster = "1.0"
+steamworks = { version = "0.13.1", optional = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+winit = { version = "0.30.13", default-features = false, features = ["rwh_06"] }
+wgpu = { version = "31", default-features = false, features = ["std", "webgpu", "webgl"] }
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+console_error_panic_hook = "0.1"
+web-sys = { version = "0.3", features = ["Window", "Document", "Element", "HtmlElement", "HtmlCanvasElement", "Storage", "Location", "MediaQueryList", "Navigator", "console"] }
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
+
+[dev-dependencies]
+png = { workspace = true }
+
+[lints]
+workspace = true

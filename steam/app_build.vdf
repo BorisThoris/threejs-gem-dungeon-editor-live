@@ -3,7 +3,7 @@
 	"AppID" "REPLACE_APP_ID"
 	"Desc" "Gem Dungeon demo"
 	"BuildOutput" "./output/"
-	"ContentRoot" "../dist-electron/"
+	"ContentRoot" "../release/"
 	"SetLive" "internal"
 
 	"Depots"

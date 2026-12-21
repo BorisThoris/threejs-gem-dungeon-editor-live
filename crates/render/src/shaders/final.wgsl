@@ -1,0 +1,30 @@
+// Bloom, grade, and what the player's own eyes do. Still one pixel to a pixel, encoded for the eye; the interface goes on top. t0: scene, t1, t2: bloom, near and wide
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f { return full(i); }
+/// Four overlapping looks at a small picture hide its pixels.
+fn wide(uv: vec2f) -> vec3f {
+    let d = 0.75 / vec2f(textureDimensions(t2));
+    return (textureSampleLevel(t2, smooth_, uv + d, 0.0).rgb + textureSampleLevel(t2, smooth_, uv - d, 0.0).rgb
+        + textureSampleLevel(t2, smooth_, uv + vec2f(d.x, -d.y), 0.0).rgb + textureSampleLevel(t2, smooth_, uv + vec2f(-d.x, d.y), 0.0).rgb) * 0.25;
+}
+@fragment fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
+    let v = at.xy;
+    let px = vec2i(at.xy);
+    var c = textureLoad(t0, px, 0).rgb;
+    c += textureSampleLevel(t1, smooth_, v / g.size.xy, 0.0).rgb * 0.35 + wide(v / g.size.xy) * 0.5;
+    c *= g.out_.y * g.high.a;
+    let s = at.xy / g.size.xy * 2.0 - 1.0;
+    let far = dot(s * vec2f(0.86, 0.8), s * vec2f(0.86, 0.8));
+    c *= 1.0 - clamp(0.32 * far * far, 0.0, 1.0);
+    // Gloom closes in like water; a wound shows red at the rim and never hides the middle.
+    c *= mix(1.0, smoothstep(0.8, 0.1, far) * 0.8, g.post.y);
+    let grey = luma(c);
+    let t = smoothstep(0.0, 0.45, grey);
+    c = mix(vec3f(grey), c, g.low.a) * mix(g.low.rgb, g.high.rgb, t);
+    c += vec3f(0.42, 0.012, 0.008) * g.post.x * smoothstep(0.1, 1.5, far);
+    c += vec3f(1.0, 0.86, 0.6) * g.post.z + vec3f(0.05, 0.038, 0.012) * g.post.w;
+    // A gentle shoulder, and a toe that keeps black black.
+    c = c * (1.0 + c * 0.12) / (1.0 + c * 0.62);
+    var o = to_srgb(c);
+    o += (bayer(px) - 0.5) / 255.0;
+    return vec4f(o, 1.0);
+}

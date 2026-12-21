@@ -1,0 +1,140 @@
+//! Everything drawn over the dungeon: the readout, the map, the menus. Immediate mode, in the game's own pixels.
+//!
+//! The interface never touches the GPU or the platform. Each frame it is told what was pressed, reads the world, fills a
+//! list of quads for the renderer, and returns what the player asked the shell to do.
+
+use gem_core::{Delver, Item, Records, Weapon, World};
+
+mod art;
+mod cards;
+mod chart;
+mod draw;
+mod font_body;
+mod font_title;
+mod hud;
+mod icons;
+mod matter;
+mod menus;
+mod nav;
+mod options;
+mod portraits;
+mod satchel;
+mod sheet;
+mod sights;
+mod strip;
+#[cfg(test)]
+mod tests;
+mod touch;
+mod ui;
+
+pub use hud::{PadButton, pad_button};
+pub use icons::Icon;
+pub use touch::{STICK_REACH, Touch, TouchRegion};
+pub use strip::strip;
+pub use ui::Ui;
+
+/// Which texture a quad samples.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Tex { /// The interface's own sheet from `Ui::sheet`: font, icons, frames. Texel (0,0) of it is solid white.
+    Sheet, /// The game atlas's colour page, for showing real sprites in menus.
+    Atlas, /// The minimap image, `UiFrame::map`.
+    Map }
+/// A textured rectangle in interface pixels, origin top-left, drawn in order. `color` multiplies the texel.
+#[derive(Clone, Copy, Debug)]
+pub struct Quad { pub x: f32, pub y: f32, pub w: f32, pub h: f32, /// Source rectangle in texels.
+    pub src: [f32; 4], pub color: [u8; 4], pub tex: Tex }
+
+/// A small RGBA image the interface redraws when what it shows changes. The renderer re-uploads when `version` moves.
+#[derive(Clone, Debug, Default)]
+pub struct MapImage { pub w: u32, pub h: u32, pub rgba: Vec<u8>, pub version: u32 }
+
+/// What the picture is of, for whoever pours one picture into the next. `Boot` is only ever seen before the first frame.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Screen { #[default] Boot, Title, Choose, Deeds, Records, Options, /// The card between floors.
+    Floor, Play, /// Also the naming table.
+    Satchel, Map, /// Also the question before giving up.
+    Pause, Crossroads, Won, Lost }
+/// Middles of things on the status strip, in interface pixels. Right whenever the strip is drawn, and left as they were when it is not.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub struct Anchors {
+    /// The last life you still have.
+    pub lives: (f32, f32), pub gems: (f32, f32), /// The mouth of the vessel.
+    pub ether: (f32, f32), pub charges: (f32, f32), pub weapon: (f32, f32), pub lamp: (f32, f32), pub face: (f32, f32), pub belt: [(f32, f32); 4],
+}
+
+/// Reused every frame.
+#[derive(Default)]
+pub struct UiFrame { pub quads: Vec<Quad>, pub map: MapImage,
+    pub screen: Screen, /// What was last chosen, or the middle of the screen when nothing was: where a pour should start from.
+    pub focus: (f32, f32), pub anchors: Anchors }
+
+/// What the player pressed this frame, already translated from keyboard, mouse, pad or touch.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Press { pub up: bool, pub down: bool, pub left: bool, pub right: bool, pub accept: bool, pub back: bool,
+    pub inventory: bool, pub pause: bool, pub map: bool,
+    /// Mouse or finger in interface pixels, and whether it went down or came up this frame.
+    pub pointer: Option<(f32, f32)>, pub down_now: bool, pub up_now: bool, pub held: bool, pub scroll: f32,
+    /// A digit typed (for the seed), or 10 for backspace.
+    pub digit: Option<u8>,
+    /// A key pressed while the options screen is listening for one to bind: an opaque code the shell understands.
+    pub raw_key: Option<u16>,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Device { #[default] Keyboard, Pad, Touch }
+
+/// Actions that can be bound to a key, in the order the options list them.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Bind { Up, Down, Left, Right, Sprint, Use, Attack, Shove, Lamp, Bar, Mark, DropKey, Inventory, Slot1, Slot2, Slot3, Slot4, NextWeapon }
+impl Bind {
+    pub const ALL: [Bind; 18] = [Bind::Up, Bind::Down, Bind::Left, Bind::Right, Bind::Sprint, Bind::Use, Bind::Attack, Bind::Shove, Bind::Lamp, Bind::Bar, Bind::Mark, Bind::DropKey, Bind::Inventory, Bind::Slot1, Bind::Slot2, Bind::Slot3, Bind::Slot4, Bind::NextWeapon];
+}
+
+/// Kept between sessions. The interface edits it in place; the shell saves it when `Ui::frame` says it changed.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Settings {
+    pub volume: f32, pub music: f32, pub shake: bool, pub flashes: bool, pub toggle_sprint: bool, pub captions: bool, pub high_contrast: bool,
+    /// 1 or 2: whole-pixel scales only.
+    pub ui_scale: u32, pub fullscreen: bool, pub touch_controls: bool,
+    /// One key code per `Bind`, as the shell numbers them.
+    pub keys: [u16; 18],
+    /// Horizontal field of view at 16:9, in degrees, 70 to 110; how fast the view turns, 0.2 to 3, on mouse, stick and finger alike.
+    pub fov: f32, pub sensitivity: f32, pub invert_y: bool, /// The view rocks with each step.
+    pub bob: bool,
+    /// Reduced motion: pictures fade into each other instead of pouring, and nothing on the strip comes loose.
+    pub calm: bool,
+}
+impl Default for Settings {
+    fn default() -> Self { Settings { volume: 0.8, music: 0.6, shake: true, flashes: true, toggle_sprint: false, captions: false, high_contrast: false, ui_scale: 1, fullscreen: false, touch_controls: false, keys: [0; 18], fov: 90., sensitivity: 1., invert_y: false, bob: true, calm: false } }
+}
+
+/// What the shell tells the interface each frame.
+pub struct Ctx<'a> {
+    /// Interface size in its own pixels: about 640 x 360, never less than 480 x 270.
+    pub w: f32, pub h: f32, /// Seconds since the program started, and since last frame.
+    pub time: f32, pub dt: f32,
+    pub press: Press, pub device: Device,
+    /// The run, or None on the title screen.
+    pub world: Option<&'a World>, pub paused: bool, /// Where the player is looking, which decides what is left and right of them.
+    pub view: gem_core::View,
+    pub records: &'a Records, pub can_resume: bool, pub version: &'a str,
+    /// The name of a bound key, for prompts and the options screen.
+    pub key_name: &'a dyn Fn(u16) -> String,
+    /// Where a world position is on the interface, for prompts that point at things.
+    pub to_screen: &'a dyn Fn(f32, f32, f32) -> (f32, f32),
+    /// Whether this build can close itself (the desktop one can).
+    pub can_exit: bool,
+}
+
+/// What the player asked for.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Action {
+    Start { delver: Delver, seed: Option<u32> }, Resume, Pause(bool), Quit, Exit,
+    UseItem(usize), Swap(usize, usize), Equip(Weapon), Guess(Vec<(Item, Item)>),
+    /// At the crossroads: face the Crown Warden, or go round again at double the danger. Also offered after winning.
+    FaceCrown, ContinueCycle,
+    /// At the crossroads: leave now with the haul, which is a win.
+    ClimbOut,
+    ClearRecords, SettingsChanged,
+    /// Play a small interface sound: 0 move, 1 accept, 2 back, 3 refused.
+    Sound(u8),
+}

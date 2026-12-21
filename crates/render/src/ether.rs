@@ -1,0 +1,509 @@
+//! The ether: the pixels everything is made of, on their way from one thing to another. No state lives on the card; each
+//! pixel's place is a formula of the time, worked out where it is drawn.
+//!
+//! Pours take a whole picture, interface and all, and bend it into the next. Motes are single pixels between the world and
+//! the interface: a grain of a monster is a thing with rules of its own until it reaches the glass, and one of these from
+//! there to the purse. Dust in the beam is a formula too. Flame, smoke, sparks and crumbs, which decide nothing, are the
+//! swarm: simulated on the card alone (swarm.rs), and born here.
+
+use crate::camera::{Camera, V3};
+use crate::gpu::{DEPTH, Gpu, PICTURE, Targets};
+use crate::level::Level;
+use bytemuck::{Pod, Zeroable};
+use gem_core::map::MobKind;
+use gem_core::{Ev, Event, LightKind, World};
+use gem_matter::Figure;
+#[path = "swarm.rs"]
+mod swarm;
+use swarm::{Birth, Kind, Swarm};
+use gem_ui::{Screen, UiFrame};
+use std::f32::consts::PI;
+use wgpu::*;
+
+macro_rules! wgsl { ($f:literal) => { concat!(include_str!("shaders/common.wgsl"), "\n", include_str!(concat!("shaders/", $f, ".wgsl"))) } }
+/// Translated to GLSL by the same test as the rest.
+pub const SHADERS: [(&str, &str); 5] = [("ether pour", wgsl!("ether_pour")), ("ether mote", wgsl!("ether_mote")), ("ether copy", wgsl!("ether_copy")), ("swarm step", wgsl!("swarm_step")), ("swarm", wgsl!("swarm_draw"))];
+
+// ------------------------------------------------------------------ pictures
+/// How one picture becomes the next. The numbers are the shader's.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Manner { Fade, Condense, Sag, Unsag, Descend, Drain, Bleed, Rise, Boot }
+impl Manner {
+    /// Seconds. The short ones answer a button and must be over before the eye has finished moving.
+    fn long(self) -> f32 { match self { Manner::Fade => 0.25, Manner::Condense | Manner::Unsag => 0.17, Manner::Sag => 0.18, Manner::Descend => 1.15, Manner::Drain => 0.95, Manner::Bleed | Manner::Rise | Manner::Boot => 1.2 } }
+    fn full(self) -> bool { self as u8 >= Manner::Descend as u8 }
+    /// What it is to the ear, as `Renderer::pour` numbers them.
+    fn kind(self) -> u8 { match self { Manner::Boot => 0, Manner::Condense | Manner::Fade => 1, Manner::Descend => 2, Manner::Drain => 3, Manner::Sag | Manner::Unsag => 4, Manner::Bleed => 5, Manner::Rise => 6 } }
+}
+/// What a picture was of, as far as pouring goes.
+#[derive(Clone, Copy, PartialEq, Debug)]
+struct Shown { screen: Screen, floor: Option<(u32, u32, u32)> }
+
+fn manner(a: Shown, b: Shown, calm: bool) -> Option<Manner> {
+    use Screen::*;
+    let moved = a.floor.is_some() && b.floor.is_some() && a.floor != b.floor;
+    if a.screen == b.screen && !moved { return None; }
+    Some(match (a.screen, b.screen) {
+        _ if calm => Manner::Fade,
+        (Boot, _) => Manner::Boot,
+        (_, Lost) => Manner::Bleed,
+        (_, Won) => Manner::Rise,
+        // A run begins, from the title or from the end of the last one.
+        _ if moved && matches!(a.screen, Lost | Won) || a.floor.is_none() && b.floor.is_some() => Manner::Descend,
+        (Floor, _) | (_, Floor) => Manner::Drain,
+        _ if moved => Manner::Drain,
+        (Play, _) => Manner::Sag,
+        (_, Play) => Manner::Unsag,
+        _ => Manner::Condense,
+    })
+}
+
+/// The frame as the ether sees it.
+pub struct Now<'a> {
+    pub world: Option<&'a World>, pub cam: &'a Camera, pub level: &'a Level, /// The lantern's flame, in picture pixels.
+    pub flame: Option<(f32, f32)>, pub ui: &'a UiFrame, /// Picture pixels to an interface pixel.
+    pub ui_scale: f32, pub calm: bool, /// A machine that would rather move blocks of four.
+    pub weak: bool, pub dt: f32,
+}
+
+// ------------------------------------------------------------------ motes
+#[derive(Clone, Copy, Pod, Zeroable)]
+#[repr(C)]
+struct Mote { a: [f32; 4], b: [f32; 4], p: [f32; 4], color: [u8; 4], meta: [u8; 4] }
+
+/// One end of a mote's way.
+#[derive(Clone, Copy, Debug)]
+pub enum End { World(V3), /// Picture pixels.
+    Glass(f32, f32) }
+/// What a mote is, apart from where it goes.
+#[derive(Clone, Copy)]
+pub struct Stuff { pub rgb: [u8; 3], /// How much of it is light of its own.
+    pub glow: f32, /// In half texels of the art.
+    pub size: u8, pub life: f32, /// Seconds from now until it is born.
+    pub wait: f32 }
+/// How a sent mote goes: thrown off by `pop` first, on a way that bows by `bend` of its length.
+#[derive(Clone, Copy, Default)]
+pub struct Bend { pub pop: V3, pub bend: f32, pub turns: Turn }
+/// Whether it becomes ether as it goes, or starts as ether and turns into itself.
+#[derive(Clone, Copy, PartialEq, Default)]
+pub enum Turn { #[default] Never, Into, From, /// Already at speed, and becomes ether; or stays what it is.
+    SwiftInto = 5, Swift = 4 }
+/// How a thrown mote moves.
+#[derive(Clone, Copy)]
+pub struct Throw { pub fall: f32, pub drag: f32, pub floor: f32, pub wander: f32 }
+
+pub const ETHER: [u8; 3] = [120, 240, 220];
+const FIRE: [[u8; 3]; 3] = [[255, 132, 40], [255, 196, 92], [214, 74, 26]];
+const GEM: [[u8; 3]; 3] = [[124, 226, 214], [226, 255, 248], [44, 132, 146]];
+const WOOD: [[u8; 3]; 3] = [[110, 80, 57], [77, 55, 48], [140, 104, 70]];
+const SOOT: [[u8; 3]; 3] = [[40, 36, 38], [62, 56, 58], [28, 24, 26]];
+const STONE: [[u8; 3]; 3] = [[104, 96, 100], [70, 64, 72], [136, 124, 118]];
+const BRASS: [[u8; 3]; 3] = [[255, 210, 110], [255, 236, 170], [196, 140, 60]];
+/// Falls, lands, and stays a while.
+const GRIT: Throw = Throw { fall: 11., drag: 0.7, floor: 0., wander: 0. };
+/// About as big as a grain.
+const BIT: Stuff = Stuff { rgb: ETHER, glow: 0., size: 3, life: 0.9, wait: 0. };
+
+/// Instances written once, where the oldest were. What is alive is one stretch of it, or two when it wraps.
+struct Ring { buf: Buffer, new: Vec<Mote>, death: Vec<f32>, head: usize, tail: usize }
+impl Ring {
+    fn new(d: &Device, cap: usize) -> Ring {
+        let size = (cap * size_of::<Mote>()) as u64;
+        Ring { buf: d.create_buffer(&BufferDescriptor { label: Some("motes"), size, usage: BufferUsages::VERTEX | BufferUsages::COPY_DST, mapped_at_creation: false }), new: Vec::with_capacity(2048), death: vec![0.; cap], head: 0, tail: 0 }
+    }
+    fn put(&mut self, m: Mote) { if self.new.len() < self.new.capacity() { self.new.push(m); } }
+    fn clear(&mut self) { self.new.clear(); self.tail = self.head; }
+    fn alive(&self) -> usize { (self.head + self.death.len() - self.tail) % self.death.len() }
+    fn send(&mut self, q: &Queue, clock: f32) {
+        let cap = self.death.len();
+        while self.tail != self.head && self.death[self.tail] <= clock { self.tail = (self.tail + 1) % cap; }
+        if self.new.is_empty() { return; }
+        // Full: the oldest give way.
+        let free = cap - 1 - self.alive();
+        if self.new.len() > free { self.tail = (self.tail + self.new.len() - free) % cap; }
+        let first = self.new.len().min(cap - self.head);
+        q.write_buffer(&self.buf, (self.head * size_of::<Mote>()) as u64, bytemuck::cast_slice(&self.new[..first]));
+        if first < self.new.len() { q.write_buffer(&self.buf, 0, bytemuck::cast_slice(&self.new[first..])); }
+        for m in &self.new { self.death[self.head] = m.a[3] + m.b[3]; self.head = (self.head + 1) % cap; }
+        self.new.clear();
+    }
+    /// A draw may not start past instance 0 on WebGL2, so the buffer is cut instead.
+    fn draw(&self, p: &mut RenderPass) -> u32 {
+        let mut part = |from: usize, to: usize| if to > from { p.set_vertex_buffer(0, self.buf.slice((from * size_of::<Mote>()) as u64..)); p.draw(0..4, 0..(to - from) as u32); 1 } else { 0 };
+        if self.head >= self.tail { part(self.tail, self.head) } else { part(self.tail, self.death.len()) + part(0, self.head) }
+    }
+}
+
+// ------------------------------------------------------------------ the whole of it
+#[derive(Clone, Copy, Pod, Zeroable)]
+#[repr(C)]
+struct PourData { size: [f32; 4], when: [f32; 4], sink: [f32; 4], much: [f32; 4] }
+#[derive(Clone, Copy, Pod, Zeroable)]
+#[repr(C)]
+struct AirData { now: [f32; 4], shot: [f32; 4], way: [f32; 4] }
+
+struct Pour { how: Manner, t: f32, seed: f32, sink: [f32; 4], block: u32, /// Whether what was on the screen has been put by yet.
+    kept: bool }
+/// The picture before, and the one being poured.
+struct Vats { size: (u32, u32), old: TextureView, poured: TextureView, mixing: BindGroup, back: BindGroup }
+/// The last ball fired: when, from where, which way, how far.
+struct Ball { at: f32, from: V3, way: V3, far: f32 }
+
+pub struct Ether {
+    pour_pipe: RenderPipeline, deep_pipe: RenderPipeline, copy_pipe: RenderPipeline, world_pipe: RenderPipeline, dust_pipe: RenderPipeline, glass_pipe: RenderPipeline,
+    pour_group: BindGroupLayout, pour_data: Buffer, air_data: Buffer, air: BindGroup, vats: Option<Vats>,
+    world: Ring, glass: Ring, swarm: Option<Swarm>, clock: f32, seed: u32, ball: Ball, lamp: f32,
+    was: Shown, pour: Option<Pour>,
+    /// Stops a pour at this share of its way, for pictures and for timing.
+    pub hold: Option<f32>, /// The pour that has just begun, until somebody asks: its kind and its seconds.
+    pub begun: Option<(u8, f32)>,
+}
+
+const DUST: u32 = if cfg!(target_arch = "wasm32") { 500 } else { 1400 };
+
+impl Ether {
+    pub fn new(gpu: &Gpu) -> Ether {
+        let d = &gpu.device;
+        let uniform = |binding| BindGroupLayoutEntry { binding, visibility: ShaderStages::VERTEX_FRAGMENT, ty: BindingType::Buffer { ty: BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }, count: None };
+        let tex = |binding| BindGroupLayoutEntry { binding, visibility: ShaderStages::VERTEX_FRAGMENT, ty: BindingType::Texture { sample_type: TextureSampleType::Float { filterable: true }, view_dimension: TextureViewDimension::D2, multisampled: false }, count: None };
+        let pour_group = d.create_bind_group_layout(&BindGroupLayoutDescriptor { label: Some("pour"), entries: &[uniform(0), tex(1), tex(2)] });
+        let air_group = d.create_bind_group_layout(&BindGroupLayoutDescriptor { label: Some("air"), entries: &[uniform(0)] });
+        let (shared, group) = (gpu.pipes.window.get_bind_group_layout(0), gpu.pipes.window.get_bind_group_layout(1));
+        let layout = |groups: &[Option<&BindGroupLayout>]| d.create_pipeline_layout(&PipelineLayoutDescriptor { label: None, bind_group_layouts: groups, immediate_size: 0 });
+        let (pours, airs, copies) = (layout(&[Some(&shared), Some(&group), Some(&pour_group)]), layout(&[Some(&shared), Some(&group), Some(&air_group)]), layout(&[Some(&shared), Some(&group)]));
+        let m: [ShaderModule; 5] = std::array::from_fn(|k| d.create_shader_module(ShaderModuleDescriptor { label: Some(SHADERS[k].0), source: ShaderSource::Wgsl(SHADERS[k].1.into()) }));
+        let attributes = vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Unorm8x4, 4 => Uint8x4];
+        let mote = [Some(VertexBufferLayout { array_stride: size_of::<Mote>() as u64, step_mode: VertexStepMode::Instance, attributes: &attributes })];
+        // Quads as strips of four; a whole picture as two triangles, like everywhere else. Only what is in the scene has depth.
+        let pipe = |label: &str, layout: &PipelineLayout, m: &ShaderModule, (vs, fs): (&str, &str), buffers: &[Option<VertexBufferLayout>], topology, scene: bool| d.create_render_pipeline(&RenderPipelineDescriptor {
+            label: Some(label), layout: Some(layout),
+            vertex: VertexState { module: m, entry_point: Some(vs), compilation_options: Default::default(), buffers },
+            fragment: Some(FragmentState { module: m, entry_point: Some(fs), compilation_options: Default::default(), targets: &[Some(ColorTargetState { format: if scene { gpu.hdr } else { PICTURE }, blend: scene.then_some(BlendState::PREMULTIPLIED_ALPHA_BLENDING), write_mask: ColorWrites::ALL })] }),
+            primitive: PrimitiveState { topology, ..Default::default() },
+            depth_stencil: scene.then(|| DepthStencilState { format: DEPTH, depth_write_enabled: Some(false), depth_compare: Some(CompareFunction::LessEqual), stencil: StencilState::default(), bias: DepthBiasState::default() }),
+            multisample: MultisampleState::default(), multiview_mask: None, cache: None,
+        });
+        let (strip, list) = (PrimitiveTopology::TriangleStrip, PrimitiveTopology::TriangleList);
+        let buffer = |label, size: usize| d.create_buffer(&BufferDescriptor { label: Some(label), size: size as u64, usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST, mapped_at_creation: false });
+        let (pour_data, air_data) = (buffer("pour", size_of::<PourData>()), buffer("air", size_of::<AirData>()));
+        let (many, few) = if cfg!(target_arch = "wasm32") { (8192, 4096) } else { (24576, 8192) };
+        Ether {
+            pour_pipe: pipe("pour", &pours, &m[0], ("vs", "fs"), &[], strip, false), deep_pipe: pipe("deep", &pours, &m[0], ("deep", "dark"), &[], list, false),
+            copy_pipe: pipe("copy", &copies, &m[2], ("vs", "fs"), &[], list, false),
+            world_pipe: pipe("motes", &airs, &m[1], ("vs", "world"), &mote, strip, true), dust_pipe: pipe("dust", &airs, &m[1], ("dust", "world"), &[], strip, true),
+            glass_pipe: pipe("motes in the glass", &airs, &m[1], ("vs", "glass"), &mote, strip, false),
+            air: d.create_bind_group(&BindGroupDescriptor { label: Some("air"), layout: &air_group, entries: &[BindGroupEntry { binding: 0, resource: air_data.as_entire_binding() }] }),
+            pour_group, pour_data, air_data, vats: None, world: Ring::new(d, many), glass: Ring::new(d, few), swarm: Swarm::new(gpu, [&m[3], &m[4]]), clock: 0., seed: 0x2545_f491, ball: Ball { at: -9., from: [0.; 3], way: [1., 0., 0.], far: 0. }, lamp: 0.,
+            was: Shown { screen: Screen::Boot, floor: None }, pour: None, hold: None, begun: None,
+        }
+    }
+
+    fn unit(&mut self) -> f32 { self.seed ^= self.seed << 13; self.seed ^= self.seed >> 17; self.seed ^= self.seed << 5; (self.seed >> 8) as f32 / 16_777_216. }
+    fn span(&mut self, a: f32, b: f32) -> f32 { a + (b - a) * self.unit() }
+    /// Anywhere in a ball.
+    fn ball(&mut self, r: f32) -> V3 { let (a, z, q) = (self.span(-PI, PI), self.span(-1., 1.), self.unit().cbrt() * r); let s = (1. - z * z).sqrt(); [a.cos() * s * q, a.sin() * s * q, z * q] }
+    fn one(&mut self, of: &[[u8; 3]; 3]) -> [u8; 3] { of[(self.unit() * 3.) as usize % 3] }
+
+    // -------------------------------------------------------------- making motes
+    /// Throws one pixel into the world.
+    pub fn throw(&mut self, at: V3, speed: V3, s: Stuff, t: Throw) {
+        let [r, g, b] = s.rgb;
+        self.world.put(Mote { a: [at[0], at[1], at[2], self.clock + s.wait], b: [speed[0], speed[1], speed[2], s.life], p: [t.fall, t.drag, t.floor + 0.02, t.wander], color: [r, g, b, (s.glow * 255.) as u8], meta: [0, 0, s.size, 0] });
+    }
+    /// Sends one pixel from one end to another, in whichever space each lies.
+    pub fn send(&mut self, from: End, to: End, s: Stuff, b: Bend) {
+        let put = |e: End, t: f32| match e { End::World(p) => ([p[0], p[1], p[2], t], 0), End::Glass(x, y) => ([x, y, 0., t], 1) };
+        let ((a, u), (z, v)) = (put(from, self.clock + s.wait), put(to, s.life));
+        let [r, g, l] = s.rgb;
+        let m = Mote { a, b: z, p: [b.pop[0], b.pop[1], b.pop[2], b.bend], color: [r, g, l, (s.glow * 255.) as u8], meta: [1, u | v << 1, s.size, b.turns as u8] };
+        if u + v == 0 { self.world.put(m); } else { self.glass.put(m); }
+    }
+    /// A grain of the swarm; where there is no swarm, one in four as a mote.
+    pub fn sow(&mut self, b: Birth) {
+        if let Some(s) = &mut self.swarm { return s.birth(&b); }
+        if self.unit() > 0.25 { return; }
+        let t = match b.kind { Kind::Flame => Throw { fall: -2.5, drag: 3., floor: -9., wander: 0.2 }, Kind::Smoke => Throw { fall: -0.6, drag: 2., floor: -9., wander: 0.3 }, _ => Throw { fall: 9., drag: 0.5, floor: 0., wander: 0. } };
+        let rgb = if b.kind == Kind::Flame { self.one(&FIRE) } else { b.rgb };
+        self.throw(b.at, b.v, Stuff { rgb, glow: (b.kind != Kind::Crumb && b.kind != Kind::Smoke) as u8 as f32, size: 3, life: b.life.min(1.5), wait: 0. }, t);
+    }
+    /// `n` of a kind from round a point, thrown about by `speed` and up by `up`.
+    fn spray(&mut self, n: usize, at: V3, spread: f32, speed: f32, up: f32, kind: Kind, colors: &[[u8; 3]; 3], heat: f32, life: (f32, f32)) {
+        for _ in 0..n {
+            let (p, v, rgb, life, h) = (self.ball(spread), self.ball(speed), self.one(colors), self.span(life.0, life.1), heat * self.span(0.8, 1.));
+            self.sow(Birth { at: [at[0] + p[0], at[1] + p[1], at[2] + p[2].abs()], v: [v[0], v[1], v[2].abs() * 0.5 + up], rgb, kind, heat: h, life });
+        }
+    }
+    /// How many of something that comes `rate` times a second come this frame.
+    fn due(&mut self, rate: f32, dt: f32) -> usize { (rate * dt + self.unit()) as usize }
+    /// Whatever is burning, near enough to see.
+    fn sources(&mut self, w: &World, now: &Now) {
+        let (eye, dt) = (now.cam.eye, now.dt);
+        let near = |x: f32, y: f32| (x - eye[0]).hypot(y - eye[1]) < 16.;
+        for f in w.fires.iter().filter(|f| near(f.x as f32 + 0.5, f.y as f32 + 0.5)) {
+            let (x, y) = (f.x as f32 + 0.5, f.y as f32 + 0.5);
+            let g = now.level.ground_at(x, y);
+            let n = self.due(f.heat * 90., dt);
+            self.spray(n, [x, y, g + 0.02], 0.4, 0.3, 0.3, Kind::Flame, &FIRE, 1., (1.4, 2.6));
+            let n = self.due(f.heat * 5., dt);
+            self.spray(n, [x, y, g + 0.3], 0.3, 1.2, 2.4, Kind::Spark, &FIRE, 1., (1.2, 2.4));
+        }
+        for l in w.lights.iter().filter(|l| matches!(l.kind, LightKind::Torch | LightKind::Brazier) && near(l.x, l.y)) {
+            let (rate, wide) = if l.kind == LightKind::Torch { (24., 0.035) } else { (55., 0.14) };
+            let n = self.due(rate, dt);
+            let g = now.level.ground_at(l.x, l.y);
+            self.spray(n, [l.x, l.y, g + l.h - 0.05], wide, 0.15, 0.2, Kind::Flame, &FIRE, 0.9, (0.6, 1.1));
+        }
+        for m in w.mobs.iter().filter(|m| !m.gone && m.body.hot > 0 && near(m.x, m.y)) {
+            let size = gem_matter::plan(gem_core::ether::figure(m.kind)).size;
+            let g = now.level.ground_at(m.x, m.y);
+            let n = self.due((m.body.hot as f32).min(150.) * 0.9, dt);
+            let up = size.1 * self.unit();
+            self.spray(n, [m.x, m.y, g + m.h + up], size.0 * 0.4, 0.3, 0.3, Kind::Flame, &FIRE, 1., (0.9, 1.8));
+        }
+        if w.player.blade_lit_until > w.time {
+            let n = self.due(36., dt);
+            let c = now.cam;
+            for _ in 0..n {
+                let (r, u) = (self.span(0.22, 0.34), self.span(-0.15, 0.2));
+                let at = std::array::from_fn(|i| c.eye[i] + c.fwd[i] * 0.75 + c.right[i] * r + c.up[i] * u);
+                self.spray(1, at, 0.01, 0.1, 0.4, Kind::Flame, &FIRE, 0.9, (0.4, 0.8));
+            }
+        }
+    }
+
+    /// `n` pixels in a thread from one end to another, leaving over `spread` seconds.
+    pub fn stream(&mut self, n: usize, from: End, to: End, colors: &[[u8; 3]; 3], spread: f32, s: Stuff, b: Bend) {
+        for i in 0..n {
+            let (rgb, k, pop, bow) = (self.one(colors), self.span(0.8, 1.25), self.ball(1.), self.span(0.4, 1.3));
+            self.send(from, to, Stuff { rgb, life: s.life * k, wait: s.wait + spread * i as f32 / n as f32, ..s }, Bend { pop: std::array::from_fn(|i| b.pop[i] * pop[i]), bend: b.bend * bow, ..b });
+        }
+    }
+
+    /// Turns something that happened into pixels on the move.
+    pub fn event(&mut self, e: &Event, now: &Now) {
+        let (cam, a) = (now.cam, &now.ui.anchors);
+        let g = now.level.ground_at(e.x, e.y);
+        let glass = |p: (f32, f32)| End::Glass(p.0 * now.ui_scale, p.1 * now.ui_scale);
+        // Level with the floor and across the picture.
+        let side = { let n = cam.right[0].hypot(cam.right[1]).max(0.01); (cam.right[0] / n, cam.right[1] / n) };
+        let ahead = |far: f32, right: f32, up: f32| -> V3 { std::array::from_fn(|i| cam.eye[i] + cam.fwd[i] * far + cam.right[i] * right + cam.up[i] * up) };
+        let here = End::World([e.x, e.y, g + e.h]);
+        match e.kind {
+            // One grain through the glass: 0 into the vessel, 1 into the purse, 2 out of the vessel to whoever pulls. It comes at
+            // speed and goes on at speed.
+            Ev::Grain => {
+                let [_, r, gr, b] = (e.cells as u32).to_be_bytes();
+                let (life, bend) = (self.span(0.36, 0.45), self.span(-0.22, 0.22));
+                let s = Stuff { rgb: [r, gr, b], glow: 0.4, life, ..BIT };
+                match e.n as u8 {
+                    0 => self.send(here, glass(a.ether), s, Bend { bend, turns: Turn::SwiftInto, ..Bend::default() }),
+                    1 => self.send(here, glass(a.gems), s, Bend { bend, turns: Turn::Swift, ..Bend::default() }),
+                    _ => self.stream(3, glass(a.ether), here, &[[255, 120, 50], [255, 170, 90], ETHER], 0.05, Stuff { life: 0.6, glow: 1., ..BIT }, Bend { pop: [18., 14., 0.], bend: bend.abs() + 0.08, turns: Turn::From }),
+                }
+            }
+            // What the Warden had taken comes home, when it is made to let go. Anything else came as grains.
+            Ev::Unravel if e.mob == Some(MobKind::Warden) => self.stream((e.n * 5.).clamp(30., 300.) as usize, here, glass(a.ether), &[ETHER, [255, 170, 90], ETHER], 0.12, Stuff { glow: 0.8, life: 0.4, ..BIT }, Bend { pop: [0.6; 3], bend: 0.22, turns: Turn::Into }),
+            Ev::EtherShot => self.stream(40, glass(a.ether), End::World(ahead(0.9, 0.14, -0.16)), &[ETHER; 3], 0.07, Stuff { life: 0.15, glow: 1., size: 2, ..BIT }, Bend { pop: [8., 6., 0.], bend: 0.15, turns: Turn::Never }),
+            Ev::BladeLit => self.stream(36, End::World([e.x + cam.fwd[0], e.y + cam.fwd[1], g + 1.1]), End::World(ahead(0.8, 0.32, -0.05)), &FIRE, 0.14, Stuff { life: 0.3, glow: 1., size: 2, ..BIT }, Bend { pop: [0.3; 3], bend: 0.3, turns: Turn::Never }),
+            Ev::ThiefTakes => self.stream(40, glass(a.gems), End::World([e.x, e.y, g + 0.9]), &GEM, 0.14, Stuff { glow: 0.6, life: 0.45, ..BIT }, Bend { pop: [12., 12., 0.], bend: 0.25, turns: Turn::Never }),
+            Ev::Buy => self.stream((24. * e.n.clamp(1., 5.)) as usize, glass(a.gems), End::World(ahead(1.1, 0., -0.35)), &GEM, 0.2, Stuff { glow: 0.6, life: 0.45, size: 2, ..BIT }, Bend { pop: [12., 12., 0.], bend: 0.25, turns: Turn::Never }),
+            Ev::Charges => self.stream(30, End::World([e.x, e.y, g + 0.3]), glass(a.charges), &BRASS, 0.12, Stuff { glow: 0.5, life: 0.5, ..BIT }, Bend { pop: [0.3; 3], bend: 0.2, turns: Turn::Never }),
+            // The blow is felt in the glass: bits of a heart are knocked out of it onto the floor.
+            Ev::Hurt => for _ in 0..56 {
+                let (r, far, pop, life, bend) = (self.span(-0.8, 0.8), self.span(1.1, 2.4), self.ball(1.), self.span(0.45, 0.8), self.span(-0.25, 0.25));
+                let (x, y) = (cam.eye[0] + cam.fwd[0] * far + side.0 * r, cam.eye[1] + cam.fwd[1] * far + side.1 * r);
+                let rgb = self.one(&[[226, 48, 60], [168, 24, 40], [255, 112, 104]]);
+                self.send(glass(a.lives), End::World([x, y, now.level.ground_at(x, y) + 0.03]), Stuff { rgb, glow: 0.4, life, ..BIT }, Bend { pop: [pop[0] * 30., -pop[1].abs() * 44. - 8., 0.], bend, turns: Turn::Never });
+            },
+            Ev::Heal => for _ in 0..50 {
+                let (q, r, life, wait, bend) = (self.span(-PI, PI), self.span(0.5, 1.2), self.span(0.5, 0.8), self.unit() * 0.25, self.span(-0.3, 0.3));
+                let (at, rgb) = (ahead(1.4, q.cos() * r, q.sin() * r * 0.5 - 0.5), self.one(&[[130, 255, 170], [196, 255, 206], [255, 128, 128]]));
+                self.send(End::World(at), glass(a.lives), Stuff { rgb, glow: 0.8, life, wait, size: 2 }, Bend { pop: [0., 0., 0.3], bend, turns: Turn::Never });
+            },
+            Ev::ItemGet | Ev::Key => {
+                let slot = now.world.map_or(0, |w| w.player.items.len().clamp(1, 4) - 1);
+                let to = if e.kind == Ev::Key { a.gems } else { a.belt[slot] };
+                self.stream(26, End::World([e.x, e.y, g + 0.6]), glass(to), &BRASS, 0.12, Stuff { life: 0.5, glow: 0.8, ..BIT }, Bend { pop: [0.35; 3], bend: 0.2, turns: Turn::Never });
+            }
+            Ev::WallOpen => for _ in 0..400 {
+                let (v, right, up, life, rgb) = (self.ball(2.4), self.span(-0.9, 0.9), self.span(0., 2.4), self.span(3., 6.), self.one(&STONE));
+                self.sow(Birth { at: [e.x + side.0 * right, e.y + side.1 * right, g + up], v: [v[0] - cam.fwd[0], v[1] - cam.fwd[1], v[2].abs() * 0.8], rgb, kind: Kind::Crumb, heat: 0., life });
+            },
+            // A ball meets wall or furniture at height `n`.
+            Ev::Puff => {
+                let at = [e.x - cam.fwd[0] * 0.05, e.y - cam.fwd[1] * 0.05, g + e.n];
+                self.spray(12, at, 0.04, 2.6, 0.5, Kind::Spark, &FIRE, 1., (0.3, 0.7));
+                self.spray(14, at, 0.06, 1.6, 0.8, Kind::Crumb, &STONE, 0., (2., 4.));
+                self.spray(10, at, 0.08, 0.3, 0.2, Kind::Smoke, &SOOT, 0., (0.8, 1.5));
+            }
+            Ev::Boom => {
+                let (at, r) = ([e.x, e.y, g + 0.3], e.n.max(1.));
+                self.spray(220, at, 0.3, 3.2 * r, 1.5, Kind::Flame, &FIRE, 1., (0.9, 2.2));
+                self.spray(70, at, 0.2, 7. * r, 2., Kind::Spark, &FIRE, 1., (1., 2.4));
+                self.spray(90, at, 0.3, 4. * r, 2.5, Kind::Crumb, &SOOT, 0., (3., 6.));
+                self.spray(90, at, 0.6, 1.2 * r, 0.6, Kind::Smoke, &SOOT, 0., (2., 4.));
+            }
+            Ev::Ignite => { self.spray(36, [e.x, e.y, g + 0.05], 0.35, 0.8, 1., Kind::Flame, &FIRE, 1., (0.8, 1.6)); self.spray(10, [e.x, e.y, g + 0.2], 0.2, 2., 2., Kind::Spark, &FIRE, 1., (0.8, 1.6)); }
+            Ev::Consumed if e.n >= 0. => { self.spray(60, [e.x, e.y, g + 0.4], 0.4, 0.5, 0.4, Kind::Smoke, &SOOT, 0., (1.5, 3.)); self.spray(24, [e.x, e.y, g + 0.3], 0.3, 1.5, 1.5, Kind::Spark, &FIRE, 1., (1., 2.)); self.spray(40, [e.x, e.y, g + 0.2], 0.3, 1., 0.5, Kind::Crumb, &SOOT, 0., (3., 6.)); }
+            // A thing broken: crumbs of what it was made of, when the rules say what it was (`cells` - 1 a Figure). A light
+            // knocked over (n 1) breaks into nothing.
+            Ev::Smash if e.n != 1. => {
+                let plan = (e.cells as usize).checked_sub(1).and_then(|i| Figure::ALL.get(i)).map(|f| gem_matter::plan(*f));
+                for _ in 0..160 {
+                    let (v, life) = (self.ball(2.4), self.span(2.5, 5.));
+                    let (rgb, at) = match plan { Some(p) if !p.slots.is_empty() => { let q = &p.slots[(self.unit() * p.slots.len() as f32) as usize % p.slots.len()]; (q.rgb, [e.x + q.at.0, e.y + q.at.1, g + q.at.2.max(0.)]) } _ => { let b = self.ball(0.3); (self.one(&WOOD), [e.x + b[0], e.y + b[1], g + 0.4 + b[2]]) } };
+                    self.sow(Birth { at, v: [v[0], v[1], v[2].abs() + 1.2], rgb, kind: Kind::Crumb, heat: 0., life });
+                }
+            }
+            Ev::Shoot => {
+                let at = ahead(0.8, 0.14, -0.16);
+                for _ in 0..14 { let (v, life) = (self.ball(1.4), self.span(0.15, 0.4)); self.sow(Birth { at, v: std::array::from_fn(|i| cam.fwd[i] * 5. + v[i]), rgb: FIRE[0], kind: Kind::Spark, heat: 1., life }); }
+                self.spray(16, at, 0.05, 0.6, 0.3, Kind::Smoke, &SOOT, 0., (0.6, 1.4));
+                let mut far = 0.5;
+                if let Some(w) = now.world { while far < 14. && w.floor.tile(cam.eye[0] + cam.fwd[0] * far, cam.eye[1] + cam.fwd[1] * far).open() { far += 0.25; } }
+                self.ball = Ball { at: self.clock, from: ahead(0.8, 0.14, -0.16), way: cam.fwd, far };
+            }
+            _ => {}
+        }
+    }
+
+    // -------------------------------------------------------------- once a frame
+    /// Everything that is not drawing. Call after the scene has been put together.
+    pub fn frame(&mut self, gpu: &Gpu, targets: &Targets, now: &Now, events: &[Event]) {
+        self.clock += now.dt;
+        // Long before a clock in 32 bits grows coarse.
+        if self.clock > 9000. { self.clock = 0.; self.ball.at = -9.; self.world.clear(); self.glass.clear(); }
+        if self.vats.as_ref().is_none_or(|v| v.size != targets.size) { self.vats = Some(self.vats(gpu, targets)); self.pour = None; }
+
+        let shown = Shown { screen: now.ui.screen, floor: now.world.map(|w| (w.seed, w.cycle, w.depth)) };
+        if shown.floor != self.was.floor { self.world.clear(); self.glass.clear(); }
+        if let Some(how) = manner(self.was, shown, now.calm) {
+            self.begin(how, targets.size, now);
+            // A fade is heard as what it stands in for.
+            self.begun = Some((manner(self.was, shown, false).unwrap_or(how).kind(), how.long()));
+        }
+        self.was = shown;
+        self.advance(gpu, targets.size, now);
+
+        if !now.calm { for e in events { self.event(e, now); } }
+        if let Some(w) = now.world { self.sources(w, now); }
+        self.world.send(&gpu.queue, self.clock);
+        self.glass.send(&gpu.queue, self.clock);
+        self.lamp = now.world.map_or(0., |w| if w.player.lamp_up { w.player.raise } else { 0. });
+        let ([x, y, z], [u, v, t]) = (self.ball.from, self.ball.way);
+        let shot = ([x, y, z, self.clock - self.ball.at], [u, v, t, self.ball.far]);
+        let ground = now.level.ground_at(now.cam.eye[0], now.cam.eye[1]);
+        if let Some(s) = &mut self.swarm { s.frame(gpu, now.cam.eye, ground, now.dt, self.clock, shot); }
+        gpu.queue.write_buffer(&self.air_data, 0, bytemuck::bytes_of(&AirData { now: [self.clock, now.ui_scale, self.lamp, self.clock - self.ball.at], shot: [x, y, z, 0.], way: [u, v, t, self.ball.far] }));
+    }
+
+    fn begin(&mut self, how: Manner, (w, h): (u32, u32), now: &Now) {
+        let (x, y) = (w as f32, h as f32);
+        let [focus, lamp] = [now.ui.focus, now.ui.anchors.lamp].map(|p| [p.0 * now.ui_scale, p.1 * now.ui_scale]);
+        let lamp = wick(now.flame.unwrap_or((lamp[0], lamp[1])), x, y);
+        let mid = [x * 0.5, y * 0.42];
+        let ([a, b], [c, d]) = match how { Manner::Descend => (lamp, lamp), Manner::Drain => ([x * 0.5, y * 0.58], [x * 0.5, y * 0.58]), Manner::Condense => (focus, focus), _ => ([x * 0.5, y * 0.52], mid) };
+        let seed = (self.unit() * 97.).floor();
+        // A pixel at a time where that is no trouble, four where it would be.
+        self.pour = Some(Pour { how, t: 0., seed, sink: [a, b, c, d], block: if now.weak || w * h > 320_000 { 2 } else { 1 }, kept: how == Manner::Boot });
+    }
+    fn advance(&mut self, gpu: &Gpu, (w, h): (u32, u32), now: &Now) {
+        let Some(p) = &mut self.pour else { return };
+        let long = p.how.long();
+        p.t = self.hold.map_or(p.t + now.dt, |u| u * long);
+        if p.t >= long && self.hold.is_none() { self.pour = None; return; }
+        // The flame swings with the hand that holds it.
+        if let (Manner::Descend, Some(f)) = (p.how, now.flame) { let k = 1. - (-now.dt * 12.).exp(); let f = wick(f, w as f32, h as f32); for (at, to) in p.sink.iter_mut().zip([f[0], f[1], f[0], f[1]]) { *at += (to - *at) * k; } }
+        let shuffle = match p.how { Manner::Descend | Manner::Drain => 0.05, Manner::Bleed | Manner::Rise => 0.03, _ => 0. };
+        let data = PourData { size: [w as f32, h as f32, p.block as f32, w.div_ceil(p.block) as f32], when: [p.t.min(long), long, p.how as u8 as f32, p.seed], sink: p.sink, much: [p.how.full() as u8 as f32, shuffle, 0., 0.] };
+        gpu.queue.write_buffer(&self.pour_data, 0, bytemuck::bytes_of(&data));
+    }
+
+    fn vats(&self, gpu: &Gpu, t: &Targets) -> Vats {
+        let d = &gpu.device;
+        let make = |label| d.create_texture(&TextureDescriptor { label: Some(label), size: Extent3d { width: t.size.0, height: t.size.1, depth_or_array_layers: 1 }, mip_level_count: 1, sample_count: 1, dimension: TextureDimension::D2, format: PICTURE, usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING, view_formats: &[], texture_binding_view_dimension: None }).create_view(&TextureViewDescriptor::default());
+        let (old, poured) = (make("old picture"), make("poured"));
+        let v = |binding, v| BindGroupEntry { binding, resource: BindingResource::TextureView(v) };
+        let mixing = d.create_bind_group(&BindGroupDescriptor { label: Some("pour"), layout: &self.pour_group, entries: &[BindGroupEntry { binding: 0, resource: self.pour_data.as_entire_binding() }, v(1, &old), v(2, &t.picture)] });
+        let back = d.create_bind_group(&BindGroupDescriptor { label: Some("poured"), layout: &gpu.pipes.window.get_bind_group_layout(1), entries: &[v(0, &poured), v(1, &t.shape), v(2, &t.shape)] });
+        Vats { size: t.size, old, poured, mixing, back }
+    }
+
+    // -------------------------------------------------------------- drawing
+    fn copy(&self, e: &mut CommandEncoder, gpu: &Gpu, from: &BindGroup, to: &TextureView) {
+        let mut p = pass(e, "copy", to);
+        p.set_pipeline(&self.copy_pipe);
+        p.set_bind_group(0, &gpu.common, &[]);
+        p.set_bind_group(1, from, &[]);
+        p.draw(0..6, 0..1);
+    }
+    /// Before anything is drawn: `picture` still holds what is on the screen, half poured or not.
+    pub fn keep(&mut self, e: &mut CommandEncoder, gpu: &Gpu, t: &Targets) {
+        // The swarm moves on before the scene that shows it.
+        if let Some(s) = &mut self.swarm { s.step(e, gpu, t); }
+        if self.pour.as_ref().is_none_or(|p| p.kept) { return; }
+        if let Some(v) = &self.vats { self.copy(e, gpu, &t.to_window, &v.old); }
+        if let Some(p) = &mut self.pour { p.kept = true; }
+    }
+    /// In the scene, after its effects and under the hands.
+    pub fn in_world(&self, p: &mut RenderPass) -> u32 {
+        p.set_bind_group(2, &self.air, &[]);
+        let dust = self.lamp > 0.2;
+        if dust { p.set_pipeline(&self.dust_pipe); p.draw(0..4, 0..DUST); }
+        let swarm = self.swarm.as_ref().map_or(0, |s| s.draw(p));
+        p.set_bind_group(2, &self.air, &[]);
+        p.set_pipeline(&self.world_pipe);
+        self.world.draw(p) + dust as u32 + swarm
+    }
+    /// Over the interface.
+    pub fn in_glass(&self, p: &mut RenderPass, t: &Targets) -> u32 {
+        if self.glass.alive() == 0 { return 0; }
+        p.set_bind_group(1, &t.to_compose, &[]);
+        p.set_bind_group(2, &self.air, &[]);
+        p.set_pipeline(&self.glass_pipe);
+        self.glass.draw(p)
+    }
+    /// Between the picture and the window: bends one into the other and leaves the result where the picture was.
+    pub fn bend(&self, e: &mut CommandEncoder, gpu: &Gpu, t: &Targets) -> u32 {
+        let (Some(pour), Some(v)) = (&self.pour, &self.vats) else { return 0 };
+        {
+            let mut p = pass(e, "pour", &v.poured);
+            p.set_bind_group(0, &gpu.common, &[]);
+            p.set_bind_group(1, &t.to_compose, &[]);
+            p.set_bind_group(2, &v.mixing, &[]);
+            p.set_pipeline(&self.deep_pipe);
+            p.draw(0..6, 0..1);
+            p.set_pipeline(&self.pour_pipe);
+            p.draw(0..4, 0..t.size.0.div_ceil(pour.block) * t.size.1.div_ceil(pour.block));
+        }
+        self.copy(e, gpu, &v.back, &t.picture);
+        3
+    }
+}
+
+/// The flame, or as near to it as leaves everything in sight: the lantern hangs below the picture until it is raised.
+fn wick((fx, fy): (f32, f32), x: f32, y: f32) -> [f32; 2] { [fx.clamp(x * 0.18, x * 0.82), fy.clamp(y * 0.3, y * 0.72)] }
+
+fn pass<'a>(e: &'a mut CommandEncoder, label: &str, view: &TextureView) -> RenderPass<'a> {
+    let ops = Operations { load: LoadOp::Clear(Color::BLACK), store: StoreOp::Store };
+    e.begin_render_pass(&RenderPassDescriptor { label: Some(label), color_attachments: &[Some(RenderPassColorAttachment { view, depth_slice: None, resolve_target: None, ops })], ..Default::default() })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn every_change_has_its_manner() {
+        use Screen::*;
+        let (none, one, two) = (None, Some((7, 0, 1)), Some((7, 0, 2)));
+        let m = |a, fa, b, fb| manner(Shown { screen: a, floor: fa }, Shown { screen: b, floor: fb }, false);
+        assert_eq!(m(Boot, none, Boot, none), None);
+        assert_eq!(m(Play, one, Play, one), None);
+        for (a, fa, b, fb, want) in [
+            (Boot, none, Title, none, Manner::Boot), (Title, none, Options, none, Manner::Condense), (Choose, none, Play, one, Manner::Descend), (Title, none, Floor, two, Manner::Descend),
+            (Play, one, Floor, two, Manner::Drain), (Floor, two, Play, two, Manner::Drain), (Play, one, Play, two, Manner::Drain), (Play, one, Pause, one, Manner::Sag), (Satchel, one, Play, one, Manner::Unsag),
+            (Pause, one, Options, one, Manner::Condense), (Play, one, Lost, one, Manner::Bleed), (Crossroads, one, Won, one, Manner::Rise), (Lost, one, Title, none, Manner::Condense), (Lost, two, Play, one, Manner::Descend), (Won, two, Floor, one, Manner::Descend),
+        ] { assert_eq!(m(a, fa, b, fb), Some(want), "{a:?} to {b:?}"); }
+        assert_eq!(manner(Shown { screen: Play, floor: one }, Shown { screen: Lost, floor: one }, true), Some(Manner::Fade));
+    }
+}

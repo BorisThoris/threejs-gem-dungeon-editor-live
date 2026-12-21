@@ -1,0 +1,149 @@
+//! The map. One image serves both the corner and the full sheet; it is redrawn only when what it shows changes.
+
+use crate::MapImage;
+use gem_core::map::{Door, DoorKind, RoomKind, ThingKind, Tile};
+use gem_core::{Relic, World};
+
+/// Light on dark for the corner, ink on parchment for the full sheet.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Style { #[default] Corner, Sheet }
+
+#[derive(Default)]
+pub struct Chart { key: u64, pub k: i32, known: Vec<u8>, walk: Vec<(i32, i32, i32)> }
+
+/// How much of a room the player may be shown: 0 nothing, 1 that it is there, 2 all of it.
+pub fn known(w: &World, id: usize) -> u8 { let r = &w.floor.rooms[id]; if r.visited { 2 } else if r.charted { 1 } else { 0 } }
+pub fn dark(w: &World) -> bool { w.time < w.player.gloom_until }
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum DoorLook { Open, Locked, Barred, Grate }
+pub fn look(w: &World, d: &Door) -> DoorLook {
+    if d.barred { DoorLook::Barred } else if d.grate_until > w.time { DoorLook::Grate } else if d.locked { DoorLook::Locked } else { DoorLook::Open }
+}
+fn door_known(w: &World, d: &Door) -> bool { (d.kind != DoorKind::Crack || d.open > 0.) && known(w, d.room) > 0 }
+fn door_tiles(d: &Door) -> [(i32, i32); 2] { [(d.x, d.y), if d.across { (d.x, d.y + 1) } else { (d.x + 1, d.y) }] }
+
+impl Chart {
+    /// Redraws `out` at `k` pixels a tile if anything on it moved.
+    pub fn update(&mut self, w: &World, style: Style, k: i32, contrast: bool, out: &mut MapImage) {
+        let mut h = 0xcbf29ce484222325u64;
+        let mut eat = |v: u64| h = (h ^ v).wrapping_mul(0x100000001b3);
+        for v in [w.seed as u64, w.depth as u64, w.cycle as u64, k as u64, style as u64, dark(w) as u64, contrast as u64, w.player.room as u64] { eat(v); }
+        for r in &w.floor.rooms { eat(r.visited as u64 | (r.charted as u64) << 1); }
+        for d in &w.floor.doors { eat(look(w, d) as u64 | ((d.open > 0. && d.kind == DoorKind::Crack) as u64) << 3); }
+        if h == self.key && out.w > 0 { return; }
+        (self.key, self.k) = (h, k);
+        self.draw(w, style, k, contrast, out);
+        out.version = out.version.wrapping_add(1);
+    }
+
+    fn draw(&mut self, w: &World, style: Style, k: i32, contrast: bool, out: &mut MapImage) {
+        let f = &w.floor;
+        (out.w, out.h) = ((f.w * k) as u32, (f.h * k) as u32);
+        out.rgba.clear();
+        out.rgba.resize((out.w * out.h * 4) as usize, 0);
+        if dark(w) { return; }
+        let at = |x: i32, y: i32| (x >= 0 && y >= 0 && x < f.w && y < f.h).then(|| (y * f.w + x) as usize);
+
+        // What is known, tile by tile: 1 heard of, 2 seen, 3 where the player is.
+        self.known.clear();
+        self.known.resize(f.tiles.len(), 0);
+        for (i, &r) in f.room_at.iter().enumerate() {
+            if r >= 0 && f.tiles[i].open() { let v = known(w, r as usize); self.known[i] = if v == 2 && r as i32 == w.player.room { 3 } else { v }; }
+        }
+        // Passages are followed out from their doors: all the way if both ends are known, a few paces if not.
+        for d in f.doors.iter().filter(|d| door_known(w, d)) {
+            let end = known(w, d.other);
+            let (v, reach) = if known(w, d.room) == 2 && end == 2 { (2, 999) } else if end > 0 { (1, 999) } else { (1, 5) };
+            self.walk.clear();
+            for (x, y) in door_tiles(d) { self.walk.push((x, y, 0)); }
+            let mut n = 0;
+            while n < self.walk.len() {
+                let (x, y, gone) = self.walk[n];
+                n += 1;
+                let Some(i) = at(x, y) else { continue };
+                if !f.tiles[i].open() || f.room_at[i] >= 0 || self.known[i] >= v && gone > 0 { continue; }
+                self.known[i] = self.known[i].max(v);
+                if gone < reach { for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] { self.walk.push((x + dx, y + dy, gone + 1)); } }
+            }
+        }
+
+        let (fill, water, line) = match (style, contrast) {
+            (Style::Corner, false) => ([[38, 33, 45], [62, 53, 68], [96, 78, 70]], [40, 66, 84], [[104, 92, 92], [202, 178, 132], [255, 226, 160]]),
+            (Style::Corner, true) => ([[30, 30, 30], [70, 70, 70], [120, 110, 80]], [30, 70, 130], [[170, 170, 170], [255, 255, 255], [255, 240, 120]]),
+            (Style::Sheet, _) => ([[190, 168, 124], [222, 203, 162], [240, 224, 184]], [168, 184, 172], [[136, 108, 80], [66, 44, 34], [66, 44, 34]]),
+        };
+        let mut px = |x: i32, y: i32, c: [u8; 3]| {
+            if x < 0 || y < 0 || x >= out.w as i32 || y >= out.h as i32 { return; }
+            let i = ((y * out.w as i32 + x) * 4) as usize;
+            out.rgba[i..i + 4].copy_from_slice(&[c[0], c[1], c[2], 255]);
+        };
+        // Walls first, drawn just outside the floor so rooms keep their true size; then floors, which no corner may bite.
+        for walls in [true, false] { for y in 0..f.h { for x in 0..f.w {
+            let i = (y * f.w + x) as usize;
+            let v = self.known[i];
+            if v == 0 { continue; }
+            if !walls {
+                let c = if f.tiles[i] == Tile::Water && v > 1 { water } else { fill[v as usize - 1] };
+                for a in 0..k { for b in 0..k { px(x * k + a, y * k + b, c); } }
+                continue;
+            }
+            let l = line[v as usize - 1];
+            for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                if at(x + dx, y + dy).is_some_and(|n| f.tiles[n].open()) { continue; }
+                for a in -1..=k {
+                    match (dx, dy) { (1, 0) => px(x * k + k, y * k + a, l), (-1, 0) => px(x * k - 1, y * k + a, l), (0, 1) => px(x * k + a, y * k + k, l), _ => px(x * k + a, y * k - 1, l) }
+                }
+            }
+        } } }
+
+        let ink = |c: [u8; 3], d: [u8; 3]| if style == Style::Sheet { d } else { c };
+        for d in f.doors.iter().filter(|d| door_known(w, d) && d.kind != DoorKind::Crack) {
+            let what = look(w, d);
+            if what == DoorLook::Open {
+                let (c, m) = (ink([148, 108, 62], [150, 96, 52]), (k - 1) / 2);
+                for (x, y) in door_tiles(d) { for a in 0..k { if d.across { px(x * k + m, y * k + a, c) } else { px(x * k + a, y * k + m, c) } } }
+                continue;
+            }
+            // Five by five signs, each its own shape: a block with a hole, a cross, three bars.
+            let (cx, cy) = if d.across { (d.x * k + k / 2, (d.y + 1) * k) } else { ((d.x + 1) * k, d.y * k + k / 2) };
+            let c = match what { DoorLook::Locked => ink([244, 190, 84], [160, 92, 20]), DoorLook::Barred => ink([240, 214, 170], [120, 40, 30]), _ => ink([190, 196, 214], [60, 56, 74]) };
+            for y in -3..=3i32 { for x in -3..=3i32 {
+                let far = x.abs().max(y.abs());
+                let on = far <= 2 && match what { DoorLook::Locked => far > 0, DoorLook::Barred => x.abs() == y.abs(), _ => x % 2 == 0 };
+                px(cx + x, cy + y, if on { c } else { ink([14, 11, 16], [222, 203, 162]) });
+            } }
+        }
+    }
+}
+
+/// A sign on the map: what it is, where in tiles, and a number to write beside it (0 for none).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sign { pub icon: crate::icons::Icon, pub x: f32, pub y: f32, pub n: i32, /// Spent, or only heard of.
+    pub faint: bool }
+
+pub fn signs(w: &World, mut each: impl FnMut(Sign)) {
+    use crate::icons::Icon::*;
+    if dark(w) { return; }
+    for r in &w.floor.rooms {
+        let v = known(w, r.id);
+        let done = |k: ThingKind| w.floor.things.iter().any(|t| t.room == r.id && t.kind == k && t.on);
+        if v > 0 {
+            let (icon, used) = match r.kind {
+                RoomKind::Exit => (Some(MStairs), false), RoomKind::Shop => (Some(MShop), false), RoomKind::Shrine => (Some(MShrine), done(ThingKind::Font)),
+                RoomKind::Vault => (Some(MVault), v == 2), RoomKind::Arena => (Some(MArena), done(ThingKind::Plinth)),
+                RoomKind::Memory | RoomKind::Ledger => (Some(MRune), done(ThingKind::Lectern)), RoomKind::Treasure => (Some(MChest), done(ThingKind::Chest)),
+                RoomKind::Boss => (Some(MSkull), false), RoomKind::Start => (Some(MStart), true), _ => (None, false),
+            };
+            let (x, y) = (r.x as f32 + r.w as f32 / 2., r.y as f32 + r.h as f32 / 2.);
+            // Standing on the way in, you are the better mark for it.
+            let under = r.kind == RoomKind::Start && (w.player.x - x).hypot(w.player.y - y) < 3.;
+            if let Some(icon) = icon && !under { each(Sign { icon, x, y, n: 0, faint: used || v == 1 }); }
+        }
+        if r.marked { each(Sign { icon: MMark, x: r.x as f32 + 1.5, y: r.y as f32 + 1.5, n: 0, faint: false }); }
+        if r.felt && w.player.relics.contains(&Relic::Rod) && let Some(d) = w.floor.doors.iter().find(|d| d.kind == DoorKind::Crack && d.room == r.id && d.open <= 0.) {
+            let c = d.center();
+            each(Sign { icon: MDraft, x: c.0, y: c.1, n: 0, faint: false });
+        }
+    }
+    for t in w.floor.things.iter().filter(|t| t.kind == ThingKind::Nest && !t.gone && t.n > 0 && known(w, t.room) == 2) { each(Sign { icon: MNest, x: t.x, y: t.y, n: t.n, faint: false }); }
+}

@@ -1,0 +1,128 @@
+// Grains: every one a square that faces the eye, on the picture's own pixels, with a depth and a normal of its own.
+// Loose ones come as squares (`vs`); bodies and props are posed here from their figure's slots (`vs_body`).
+struct In {
+    @location(0) at: vec4u,   // place, in 512ths of a unit, the height from 8 below; w: side in 4096ths, and in the top two bits how soon distance drops it
+    @location(1) rgb: vec4f,  // a: how much of it shines by itself
+    @location(2) face: vec4u, // normal; w: how it burns, and its gloss, four bits each
+}
+struct Mid { @builtin(position) clip: vec4f, @location(0) @interpolate(flat, either) color: vec4f, @location(1) @interpolate(flat, either) shape: vec4f }
+struct Surface { @location(0) color: vec4f, @location(1) shape: vec4f }
+
+// Every figure's slots (place, part, normal, gloss, colour, glow); where each part is this frame, three rows of a matrix;
+// four texels for each thing drawn, after a first four that say how many there are; and the skins of touched bodies.
+@group(2) @binding(0) var slots: texture_2d<u32>;
+@group(2) @binding(1) var bones: texture_2d<f32>;
+@group(2) @binding(2) var heads: texture_2d<u32>;
+@group(2) @binding(3) var skins: texture_2d<u32>;
+fn texel(i: u32) -> vec2i { return vec2i(i32(i & 2047u), i32(i >> 11u)); }
+fn head(b: u32, k: u32) -> vec4u { return textureLoad(heads, texel(b * 4u + k), 0); }
+
+// The square for a grain at p facing n, `side` across in the world when seen square on. `seed` picks its flicker when it burns.
+fn square(i: u32, p: vec3f, n: vec3f, side: f32, rgb: vec3f, glow_in: f32, burn: u32, gloss: u32, seed: f32) -> Mid {
+    var o: Mid;
+    o.clip = vec4f(0.0, 0.0, 0.0, 1.0);
+    let d = p - g.eye.xyz;
+    let z = dot(d, g.fwd.xyz);
+    let away = length(d);
+    if (z < g.size.z + 0.05) { return o; }
+    let zoom = g.size.x * 0.5 / g.right.w / z;
+    // Where a surface tilts away its rows spread out in depth; squares there grow until they meet, or the picture has holes
+    // in it. Very near, the rows are many pixels apart and must only just meet, or the shape goes to mush.
+    let tilt = min(1.18 / max(-dot(n, d) / away, 0.5), 1.7);
+    let s = max(ceil(side * max(tilt / 1.22, mix(0.84, 1.0, smoothstep(0.8, 1.6, z))) * zoom), 1.0);
+    let mid = (vec2f(dot(d, g.right.xyz) / g.right.w, -dot(d, g.up.xyz) / g.up.w) / z * 0.5 + 0.5) * g.size.xy;
+    let px = floor(mid - s * 0.5 + 0.5) + corner(i) * s;
+    o.clip = vec4f(px / g.size.xy * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), depth_of(z), 1.0);
+    var c = to_linear(rgb) * 0.85;
+    var glow = glow_in;
+    if (burn > 0u) {
+        let k = hash(vec2f(seed, floor(g.eye.w * 11.0) * 3.7)) * 0.6 + f32(burn) / 15.0 * 0.4;
+        c = select(select(select(vec3f(0.55, 0.035, 0.012), vec3f(0.87, 0.16, 0.012), k > 0.35), vec3f(1.0, 0.42, 0.04), k > 0.6), vec3f(1.0, 0.77, 0.25), k > 0.85);
+        glow = 0.55 + 0.45 * k;
+    }
+    o.color = vec4f(c, pack_alpha(glow, f32(gloss) / 15.0));
+    o.shape = pack_shape(n, z);
+    return o;
+}
+
+@vertex fn vs(@builtin(vertex_index) i: u32, v: In) -> Mid {
+    var o: Mid;
+    o.clip = vec4f(0.0, 0.0, 0.0, 1.0);
+    let p = vec3f(v.at.xyz) / 512.0 - vec3f(0.0, 0.0, 8.0);
+    let d = p - g.eye.xyz;
+    let away = length(d);
+    let n = normalize(vec3f(v.face.xyz) - 127.0);
+    // Far off, half of them stand for all, and then a quarter.
+    let rank = v.at.w >> 14u;
+    let far = select(0u, 1u, away > 7.0) + select(0u, 1u, away > 13.0);
+    if (dot(n, d) > 0.02 * away || (far == 1u && rank > 1u) || (far == 2u && rank > 0u)) { return o; }
+    let side = f32(v.at.w & 16383u) / 4096.0 * select(select(1.0, 1.42, far == 1u), 2.0, far == 2u);
+    return square(i, p, n, side * 1.22, v.rgb.rgb, v.rgb.a, v.face.w >> 4u, v.face.w & 15u, f32(v.at.x & 1023u) + f32(v.at.z & 1023u) * 0.37);
+}
+
+@vertex fn vs_body(@builtin(vertex_index) i: u32, @builtin(instance_index) k: u32) -> Mid {
+    var o: Mid;
+    o.clip = vec4f(0.0, 0.0, 0.0, 1.0);
+    // Which thing this grain is of: the last whose first grain is not after it.
+    var lo = 1u;
+    var hi = textureLoad(heads, vec2i(0, 0), 0).x;
+    for (var step = 0u; step < 12u; step++) {
+        if (lo >= hi) { break; }
+        let m = (lo + hi + 1u) / 2u;
+        if (head(m, 0u).x <= k) { lo = m; } else { hi = m - 1u; }
+    }
+    let h0 = head(lo, 0u);
+    let j = k - h0.x;
+    let s = textureLoad(slots, texel(h0.y + j), 0);
+    var rgb = vec3f(f32(s.w & 255u), f32((s.w >> 8u) & 255u), f32((s.w >> 16u) & 255u)) / 255.0;
+    var glow = f32(s.w >> 24u) / 255.0;
+    var heat = 0u;
+    if (h0.w != 0xffffffffu) {
+        let q = textureLoad(skins, texel(h0.w + j), 0).x;
+        if ((q >> 31u) == 0u) { return o; }
+        rgb = vec3f(f32(q & 255u), f32((q >> 8u) & 255u), f32((q >> 16u) & 255u)) / 255.0;
+        heat = ((q >> 24u) & 127u) * 2u;
+    }
+    let local = vec3f(f32(s.x & 65535u), f32(s.x >> 16u), f32(s.y & 65535u)) / 4096.0 - 8.0;
+    let normal = (vec3f(f32(s.z & 255u), f32((s.z >> 8u) & 255u), f32((s.z >> 16u) & 255u)) - 127.0) / 127.0;
+    let b = (h0.z + (s.y >> 16u)) * 3u;
+    let r0 = textureLoad(bones, texel(b), 0);
+    let r1 = textureLoad(bones, texel(b + 1u), 0);
+    let r2 = textureLoad(bones, texel(b + 2u), 0);
+    // Each texel is one of the part's axes, which together need not be a rotation, and one coordinate of where it is.
+    let ax = r0.xyz;
+    let ay = r1.xyz;
+    let az = r2.xyz;
+    var p = vec3f(r0.w, r1.w, r2.w) + ax * local.x + ay * local.y + az * local.z;
+    var n = normalize(ax * normal.x + ay * normal.y + az * normal.z);
+    let h1 = head(lo, 1u);
+    let h2 = head(lo, 2u);
+    let h3 = head(lo, 3u);
+    let flags = h2.w;
+    if (p.z > bitcast<f32>(h2.z)) { return o; }
+    if (dot(n, g.eye.xyz - p) <= 0.0) {
+        // Through a hole the far side shows from inside, in the dark.
+        if ((flags & 2u) == 0u) { return o; }
+        n = -n;
+        rgb /= 3.0;
+        glow = 0.0;
+    }
+    let age = bitcast<f32>(h1.w);
+    if (age < 0.22) {
+        // A wave runs out from where it was hit and takes the grains with it.
+        let off = (length(p - bitcast<vec3f>(h1.xyz)) - age * 7.0) * 4.0;
+        let w = (1.0 - age / 0.22) / (1.0 + off * off);
+        p += n * (0.11 * w);
+        glow = max(glow, w * 90.0 / 255.0);
+    }
+    let flash = bitcast<f32>(h2.x);
+    rgb += (1.0 - rgb) * flash;
+    if ((flags & 1u) != 0u && glow > 60.0 / 255.0) { rgb = vec3f(40.0, 35.0, 38.0) / 255.0; glow = 0.0; }
+    glow = min(glow + bitcast<f32>(h2.y), 1.0);
+    let burn = select(0u, clamp((heat - 200u) / 4u, 1u, 15u), heat > 200u);
+    var o2 = square(i, p, n, bitcast<f32>(h3.x), rgb, glow, burn, (s.z >> 24u) & 15u, f32(j));
+    // What the player holds is in front of everything, walls too, but lit where it really is.
+    if ((flags & 4u) != 0u) { o2.clip.z *= 0.02; }
+    return o2;
+}
+@fragment fn fs(m: Mid) -> Surface { return Surface(m.color, m.shape); }

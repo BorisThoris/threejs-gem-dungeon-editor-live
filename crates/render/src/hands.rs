@@ -1,0 +1,84 @@
+//! What the player holds: arms that are figures of grains like everything else, posed in the eye's own space (x ahead,
+//! y right, z up, framed for the 640x360 view) and carried along with the eye. All the weight is in how they move.
+
+use crate::camera::Camera;
+use bytemuck::{Pod, Zeroable};
+use crate::grains::Grains;
+use gem_matter::{Act as Do, Figure, V, span};
+use gem_core::{Act, Ev, Event, Weapon, World, tuning::*};
+use std::f32::consts::TAU;
+
+/// One picture for `hand.wgsl`: x, y, w, h in scene pixels; its place on the atlas; on fire, flash, glow gain / 2.
+#[derive(Clone, Copy, Pod, Zeroable)]
+#[repr(C)]
+pub struct Grip { pub at: [f32; 4], pub rect: [u16; 4], pub extra: [f32; 4] }
+
+pub struct Hands {
+    pub grips: Vec<Grip>, held: Option<Weapon>, /// World time the last blow or shot began.
+    since: f32, /// 0 out of sight .. 1 raised.
+    up: f32, lamp: f32, still: f32, /// The lantern's flame, in scene pixels, while it is up.
+    pub flame: Option<(f32, f32)>,
+}
+impl Default for Hands { fn default() -> Self { Hands { grips: Vec::with_capacity(4), held: None, since: -99., up: 0., lamp: 0., still: 0., flame: None } } }
+
+fn smooth(k: f32) -> f32 { let k = k.clamp(0., 1.); k * k * (3. - 2. * k) }
+/// Scene pixels at one unit ahead, for each unit across, as the arms were framed.
+const LENS: f32 = 430.;
+
+impl Hands {
+    pub fn forget(&mut self) { self.held = None; self.since = -99.; self.up = 0.; }
+
+    /// `size`: the scene in pixels. `time`: between steps, like the camera.
+    pub fn hold(&mut self, w: &World, events: &[Event], cam: &Camera, out: &mut Grains, size: (f32, f32), time: f32, dt: f32, bob: bool) {
+        self.grips.clear();
+        self.flame = None;
+        let p = &w.player;
+        // Down with one weapon, up with the next.
+        if events.iter().any(|e| e.kind == Ev::Draw) && self.held == Some(p.weapon) { self.up = 0.; }
+        if self.held.is_none() { self.held = Some(p.weapon); }
+        let away = self.held != Some(p.weapon) || p.act == Act::Dead;
+        self.up = (self.up + if away { -dt / 0.13 } else { dt / 0.26 }).clamp(0., 1.);
+        if self.up == 0. && p.act != Act::Dead { self.held = Some(p.weapon); self.since = -99.; }
+        let Some(weapon) = self.held else { return };
+        if p.act == Act::Attack && weapon == p.weapon { self.since = time - p.act_t.min(time); }
+
+        // The hands trail behind the eyes, and roll with the feet. In pixels, then in units at arm's length.
+        self.still += dt;
+        let gait = if bob { cam.gait } else { 0. };
+        let step = cam.stride * TAU / 2.;
+        let (bx, by) = (step.sin() * 11. * gait, (step * 2.).cos() * 5. * gait + 3. * gait);
+        let breath = (self.still * 1.7).sin() * 1.6;
+        let sway = (-cam.swing.0 * 7., cam.swing.1 * 6.);
+        let sink = (cam.pitch * 14.).clamp(-10., 10.);
+        let k = 0.75 / LENS;
+
+        let info = weapon.info();
+        let t = time - self.since;
+        let gun = info.balls > 0;
+        let whole = info.windup + info.recovery;
+        let f = match weapon { Weapon::Sword => Figure::ArmSword, Weapon::Spear => Figure::ArmSpear, Weapon::Axe => Figure::ArmAxe, Weapon::Pistol => Figure::ArmPistol, Weapon::Blunderbuss => Figure::ArmBlunderbuss };
+        // The figure's own blow lands at 3/7 of its swing and a gun's shot at its start: the weapon's timing is stretched onto them.
+        let (act, u) = if t >= whole { (Do::Idle, 0.) }
+            else if gun {
+                let shot = t - info.windup;
+                let kick = span(f, Do::Attack).0;
+                if shot < 0. { (Do::Idle, 0.) } else if shot < kick { (Do::Attack, shot / kick) } else { (Do::Open, ((shot - kick) / (info.recovery - kick).max(0.1)).min(1.)) }
+            } else if t < info.windup { (Do::Attack, t / info.windup * 3. / 7.) } else { (Do::Attack, 3. / 7. + (t - info.windup) / info.recovery * 4. / 7.) };
+        let shoving = p.act == Act::Shove;
+        let low = (1. - smooth(self.up)) * 0.45 + if shoving { smooth(p.act_t / SHOVE_WINDUP) * 0.05 } else { 0. };
+        let lit = p.blade_lit_until > time && !gun;
+        out.held(f, act, u, V(0., (bx + sway.0) * k, -(by + breath + sway.1 + sink) * k - low), cam, if lit { 0.3 } else { 0. });
+
+        // The lantern hangs from the other hand and swings a little behind it. A shove needs that hand.
+        self.lamp += ((if p.lamp_up && !shoving && p.act != Act::Dead { p.raise.clamp(0.12, 1.) } else { 0. }) - self.lamp).clamp(-dt * 6., dt * 6.);
+        if self.lamp > 0. {
+            let (act, u) = if self.lamp < 1. { (Do::Cast, smooth(self.lamp)) } else { (Do::Idle, (self.still / span(Figure::ArmLantern, Do::Idle).0.max(0.1)).fract()) };
+            let shift = V(0., (-bx * 0.7 + sway.0 * 1.25) * k, -(-by * 0.6 + breath * 0.7 + sway.1 * 1.2 + sink) * k);
+            if let Some(at) = out.held(Figure::ArmLantern, act, u, shift, cam, 0.) {
+                // Where its fire is on the screen, for the light it throws and the glass it shines through.
+                if at.0 > 0.05 { self.flame = Some((size.0 * 0.5 + at.1 / at.0 * LENS * size.0 / 640., size.1 * 0.5 - at.2 / at.0 * LENS * size.1 / 360.)); }
+            }
+        }
+        if shoving { out.held(Figure::ArmShove, Do::Attack, (p.act_t / span(Figure::ArmShove, Do::Attack).0.max(0.1)).min(1.), V::default(), cam, 0.); }
+    }
+}

@@ -1,0 +1,143 @@
+// Shared by every shader. Everything here must survive translation to GLSL ES 3.00: no storage buffers, no compute.
+// World space: x east, y south, z up, one unit to a tile. Art is 32 pixels to the unit.
+const PPU: f32 = 32.0;
+const TAU: f32 = 6.2831853;
+
+struct Globals {
+    eye: vec4f,    // where the eye is; time
+    right: vec4f,  // the camera's axes; w: tangent of half the field of view across,
+    up: vec4f,     //                       and up
+    fwd: vec4f,    // w: far plane
+    size: vec4f,   // scene size in pixels; near plane; shadow rays per light
+    scr: vec4f,    // window size; whole-number upscale; picture pixels per interface pixel
+    out_: vec4f,   // 1 if the window encodes sRGB itself; HDR range of the buffers; floor size in tiles
+    amb: vec4f,    // what little can be seen without a light; a: how fast the dark closes in with distance
+    low: vec4f,    // grade: tint of the shadows; a: saturation
+    high: vec4f,   // grade: tint of the lights; a: exposure
+    post: vec4f,   // hurt, gloom, white flash, gold flash
+    hand_dir: array<vec4f, 2>, // light on what the player holds, in the camera's own axes: the strongest, and the rest
+    hand_color: array<vec4f, 2>, // a: how strong the lantern's beam is; how much dust there is for it to show in
+    movers: array<vec4f, 8>, // x, y, radius, height of bodies that throw shadows
+}
+@group(0) @binding(0) var<uniform> g: Globals;
+@group(0) @binding(1) var atlas_color: texture_2d<f32>;
+@group(0) @binding(2) var atlas_aux: texture_2d<f32>;
+@group(0) @binding(3) var tiles: texture_2d<f32>; // r: solid, g: furniture's height / 8, b: height of the opening overhead / 8
+@group(0) @binding(4) var ui_sheet: texture_2d<f32>;
+@group(0) @binding(5) var ui_map: texture_2d<f32>;
+@group(0) @binding(6) var smooth_: sampler;
+@group(0) @binding(7) var chunky: sampler;
+@group(0) @binding(8) var flat_color: texture_2d_array<f32>; // floors, then ceilings
+@group(0) @binding(9) var flat_aux: texture_2d_array<f32>;
+@group(0) @binding(10) var wall_color: texture_2d_array<f32>;
+@group(0) @binding(11) var wall_aux: texture_2d_array<f32>;
+@group(1) @binding(0) var t0: texture_2d<f32>;
+@group(1) @binding(1) var t1: texture_2d<f32>;
+@group(1) @binding(2) var t2: texture_2d<f32>;
+
+fn corner(i: u32) -> vec2f { let k = select(i, 6u - i, i > 2u); return vec2f(f32(k & 1u), f32(k >> 1u)); }
+fn full(i: u32) -> vec4f { return vec4f(corner(i) * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), 0.0, 1.0); }
+fn place(p: vec3f) -> vec4f {
+    let d = p - g.eye.xyz;
+    let z = dot(d, g.fwd.xyz);
+    let k = g.fwd.w / (g.fwd.w - g.size.z);
+    return vec4f(dot(d, g.right.xyz) / g.right.w, dot(d, g.up.xyz) / g.up.w, z * k - g.size.z * k, z);
+}
+/// Depth buffer value for a distance along the view.
+fn depth_of(z: f32) -> f32 { let k = g.fwd.w / (g.fwd.w - g.size.z); return clamp(k - g.size.z * k / max(z, g.size.z), 0.0, 1.0); }
+/// The ray through a pixel, one unit deep.
+fn ray(at: vec2f) -> vec3f { let n = at / g.size.xy * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0); return g.fwd.xyz + g.right.xyz * n.x * g.right.w + g.up.xyz * n.y * g.up.w; }
+
+// --- the shape buffer: normal in rg, distance along the view in ba. Glow and gloss share the colour buffer's alpha.
+const REACH: f32 = 64.0;
+fn pack_shape(n: vec3f, z: f32) -> vec4f {
+    let p = n.xy / (abs(n.x) + abs(n.y) + abs(n.z));
+    let o = select((1.0 - abs(p.yx)) * select(vec2f(-1.0), vec2f(1.0), p >= vec2f(0.0)), p, n.z >= 0.0);
+    let d = clamp(z / REACH, 0.0, 0.99998) * 255.0;
+    return vec4f(o * 0.5 + 0.5, floor(d) / 255.0, fract(d));
+}
+fn normal_of(s: vec4f) -> vec3f {
+    let p = s.rg * 2.0 - 1.0;
+    let z = 1.0 - abs(p.x) - abs(p.y);
+    let o = select((1.0 - abs(p.yx)) * select(vec2f(-1.0), vec2f(1.0), p >= vec2f(0.0)), p, z >= 0.0);
+    return normalize(vec3f(o, z));
+}
+fn far_of(s: vec4f) -> f32 { return (round(s.b * 255.0) + s.a) / 255.0 * REACH; }
+fn pack_alpha(glow: f32, gloss: f32) -> f32 { return (floor(clamp(glow, 0.0, 1.0) * 15.0 + 0.5) * 16.0 + floor(clamp(gloss, 0.0, 1.0) * 15.0 + 0.5)) / 255.0; }
+fn glow_of(a: f32) -> f32 { return floor(round(a * 255.0) / 16.0) / 15.0; }
+fn gloss_of(a: f32) -> f32 { let v = round(a * 255.0); return (v - floor(v / 16.0) * 16.0) / 15.0; }
+
+/// Light is worked out once per texel of the world, not per pixel of the screen, so it sits on the art like paint.
+fn texel_of(p: vec3f, n: vec3f) -> vec3i { return vec3i(floor((p + n * 0.012) * PPU)); }
+
+/// 4x4 ordered dither, 0..1.
+fn bayer(p: vec2i) -> f32 {
+    let x = u32(p.x & 3); let y = u32(p.y & 3);
+    let a = ((x ^ y) & 1u) * 2u + (y & 1u);
+    let b = (((x >> 1u) ^ (y >> 1u)) & 1u) * 2u + ((y >> 1u) & 1u);
+    return (f32(a * 4u + b) + 0.5) / 16.0;
+}
+/// The same, fixed to the surface it falls on, whichever way that faces.
+fn bayer3(t: vec3i) -> f32 { return bayer(vec2i(t.x + t.z, t.y + t.z)); }
+/// How squarely a way out from the eye lies along the lantern's beam.
+fn beam(dir: vec3f) -> f32 { let c = dot(dir, g.fwd.xyz); return smoothstep(0.86, 1.0, c); }
+fn hash(p: vec2f) -> f32 { var q = fract(vec3f(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+fn noise(p: vec2f) -> f32 {
+    let i = floor(p); let f = fract(p); let u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2f(1.0, 0.0)), u.x), mix(hash(i + vec2f(0.0, 1.0)), hash(i + vec2f(1.0, 1.0)), u.x), u.y);
+}
+fn luma(c: vec3f) -> f32 { return dot(c, vec3f(0.2627, 0.678, 0.0593)); }
+fn to_srgb(c: vec3f) -> vec3f { let x = max(c, vec3f(0.0)); return select(1.055 * pow(x, vec3f(1.0 / 2.4)) - 0.055, x * 12.92, x <= vec3f(0.0031308)); }
+fn to_linear(c: vec3f) -> vec3f { return select(pow((c + 0.055) / 1.055, vec3f(2.4)), c / 12.92, c <= vec3f(0.04045)); }
+
+/// Light falls in steps, like paint. The dither lives only near the steps, so flat areas stay flat.
+fn band(l: vec3f, dots: f32) -> vec3f {
+    let m = max(l.r, max(l.g, l.b));
+    if (m < 0.0004) { return vec3f(0.0); }
+    let steps = 11.0;
+    let v = sqrt(m) * steps;
+    let edge = clamp((fract(v) - 0.5) * 2.0 + 0.5, 0.0, 1.0);
+    let q = (floor(v) + select(0.0, 1.0, edge > dots)) / steps;
+    return l * (mix(q * q, m, 0.35) / m);
+}
+
+fn tile_at(t: vec2i) -> vec4f { return textureLoad(tiles, clamp(t, vec2i(0), vec2i(g.out_.zw) - 1), 0); }
+
+/// How much light gets from b to a: a walk over the tile grid, the one the rules use (`nav::clear`), with height added:
+/// a ray also has to pass under every lintel, under a door that is only part way up, and over low furniture.
+fn reach(a: vec3f, b: vec3f) -> f32 {
+    let d = b - a;
+    let len = max(length(d.xy), 1e-3);
+    var t = vec2i(floor(a.xy));
+    let e = vec2i(floor(b.xy));
+    let grace = select(0.0, 1.05 / len, tile_at(t).r > 0.5);
+    let inv = 1.0 / max(abs(d.xy), vec2f(1e-5));
+    let st = select(vec2i(-1), vec2i(1), d.xy > vec2f(0.0));
+    let f = a.xy - vec2f(t);
+    var next = select(f, 1.0 - f, d.xy > vec2f(0.0)) * inv;
+    // The far side of a pillar's own tile is in its shadow too.
+    let own = tile_at(t);
+    let mid = vec2f(t) + 0.5 - a.xy;
+    if (own.g > 0.0 && length(mid) > 0.46 && a.z < own.g * 8.0) {
+        let k = dot(mid, d.xy) / (len * len);
+        if (k > 0.0 && k < 1.0 && length(mid - d.xy * k) < 0.35) { return 0.0; }
+    }
+    for (var i = 0; i < 40; i++) {
+        if (t.x == e.x && t.y == e.y) { return 1.0; }
+        var u = next.x;
+        if (next.x < next.y) { t.x += st.x; next.x += inv.x; } else { u = next.y; t.y += st.y; next.y += inv.y; }
+        if (u >= 1.0) { return 1.0; }
+        let o = tile_at(t);
+        if (u <= grace) { continue; }
+        if (o.r > 0.5) { return 0.0; }
+        let out_u = min(min(next.x, next.y), 1.0);
+        let top = o.b * 8.0 + 0.05;
+        if (a.z + d.z * u > top || a.z + d.z * out_u > top) { return 0.0; }
+        if (o.g > 0.0) {
+            let c = vec2f(t) + 0.5 - a.xy;
+            let k = dot(c, d.xy) / (len * len);
+            if (k > 0.0 && k < 1.0 && length(c - d.xy * k) < 0.35 && a.z + d.z * k < o.g * 8.0) { return 0.0; }
+        }
+    }
+    return 0.0;
+}

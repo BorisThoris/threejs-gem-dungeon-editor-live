@@ -1,0 +1,556 @@
+//! Turns the world into instances: which picture, where, how visible, and which lights burn. Reads, never decides.
+
+use crate::fx::{Fx, Mark, ground, mark};
+use crate::camera::{Camera, V3, dot};
+use crate::level::Level;
+use crate::look::burn;
+use bytemuck::{Pod, Zeroable};
+use crate::gpu::Gpu;
+use crate::grains::{Grains, Pose, lifted, still};
+use gem_art::{Atlas, Rect, Sprite};
+use gem_core::map::{Door, DoorKind, Floor, Goods, MobKind, Puzzle, Thing, ThingKind, is_hung};
+use gem_core::nav::clear;
+use gem_core::ether::figure;
+use gem_core::{Ev, Event, Item, Light, LightKind, Mob, Mode, Relic, Weapon, World, tuning::*};
+use gem_matter::{Act, Figure, span};
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
+
+#[derive(Clone, Copy, Pod, Zeroable)]
+#[repr(C)]
+pub struct Stamp { pos: [f32; 3], turn: [f32; 2], rect: [u16; 4], anchor: [i16; 2], tint: [u8; 4], extra: [u8; 4] }
+#[derive(Clone, Copy, Pod, Zeroable)]
+#[repr(C)]
+pub struct Glow { pub at: [f32; 4], pub color: [f32; 4], /// Where on the picture it can fall.
+    pub cover: [f32; 4] }
+
+const MAX_LIGHTS: usize = 48;
+
+/// How a sprite is drawn, past which one and where.
+#[derive(Clone, Copy)]
+struct Look { rgb: [f32; 3], show: f32, flash: f32, gloss: f32, /// Nothing above this height in the world is drawn.
+    cut: f32, glow: f32 }
+const PLAINLY: Look = Look { rgb: [1.; 3], show: 1., flash: 0., gloss: 0., cut: 9., glow: 1. };
+
+/// What the picture is taken of this frame.
+pub struct Shot<'a> { pub floor: &'a Floor, pub world: Option<&'a World>, pub level: &'a Level, pub cam: &'a Camera, pub time: f32, pub dt: f32, pub alpha: f32 }
+
+#[derive(Default)]
+pub struct Scene {
+    pub stamps: Vec<Stamp>, pub glows: Vec<Glow>, pub marks: Vec<Mark>,
+    /// x, y, radius, height of bodies that throw shadows.
+    pub movers: [[f32; 4]; 8], n_movers: usize,
+    /// Light on the player's hands, in the camera's axes: the strongest by direction, and the rest.
+    pub hand_dir: [[f32; 4]; 2], pub hand_color: [[f32; 4]; 2],
+    /// How clearly each vein can be made out, easing as the lamp goes up and down.
+    keys: Vec<u64>, /// Seconds since each room was last in sight, and how often that was asked.
+    unseen: Vec<f32>, asked: usize, /// Doors between the eye and each room.
+    deep: Vec<u8>, /// Ground that has burnt.
+    scorched: Vec<(i32, i32)>, /// What burning left of a barrel (false) or a crate (true).
+    stumps: Vec<(f32, f32, bool)>,
+    offers: (u32, u32, usize, usize, [Option<Relic>; 3], Option<Weapon>),
+    lights: Vec<Light>,
+}
+
+/// Light on the hand that holds it, before the lamp's own strength.
+const IN_HAND: f32 = 0.085;
+
+impl Scene {
+    pub fn forget(&mut self) { self.scorched.clear(); self.unseen.clear(); self.stumps.clear(); }
+    /// Barrels and crates burn down to a stump. Smashing one leaves none, so only the event can tell.
+    pub fn note(&mut self, events: &[Event]) {
+        for e in events.iter().filter(|e| e.kind == Ev::Consumed) {
+            for kind in [ThingKind::Barrel, ThingKind::Crate] { if e.n == kind as usize as f32 { self.stumps.push((e.x, e.y, kind == ThingKind::Crate)); } }
+        }
+    }
+
+    fn put(&mut self, r: Rect, pos: V3, turn: f32, size: f32, l: Look) {
+        if l.show <= 0. || r.w == 0 { return; }
+        let b = |v: f32| (v * 255.).clamp(0., 255.) as u8;
+        self.stamps.push(Stamp {
+            pos, turn: [turn, size], rect: [r.x, r.y, r.w, r.h], anchor: [r.ax, r.ay], tint: [b(l.rgb[0]), b(l.rgb[1]), b(l.rgb[2]), b(l.show)],
+            extra: [b(l.flash), b(l.gloss), b((l.cut + 1.) / 10.), b(l.glow * 0.5)],
+        });
+    }
+    /// Flat on a wall that faces `face`, or on any upright plane.
+    fn hang(&mut self, r: Rect, x: f32, y: f32, h: f32, face: f32, l: Look) { self.put(r, [x + face.cos() * 0.015, y + face.sin() * 0.015, h], face, 1., l); }
+    /// Lying on the ground, north up.
+    fn lay(&mut self, r: Rect, x: f32, y: f32, h: f32, l: Look) { self.put(r, [x, y, h + 0.012], 100., 1., l); }
+    fn shade(&mut self, x: f32, y: f32, h: f32, r: f32, a: f32) { self.marks.push(ground(1, x, y, h + 0.02, r, [r, r, 0., 0.], [0, 0, 0], 0., a)); }
+    /// `h`: the height of its head in the world.
+    fn caster(&mut self, x: f32, y: f32, r: f32, h: f32) { if self.n_movers < 8 { self.movers[self.n_movers] = [x, y, r, h]; self.n_movers += 1; } }
+
+    pub fn build(&mut self, s: &Shot, _gpu: &Gpu, atlas: &Atlas, fx: &mut Fx, m: &mut Grains) {
+        self.stamps.clear(); self.glows.clear(); self.marks.clear();
+        self.movers = [[0.; 4]; 8];
+        self.n_movers = 0;
+        if let Some(w) = s.world {
+            // The player throws a shadow like anybody else, just not from the lamp in their own hand.
+            let g = s.level.ground_at(s.cam.eye[0], s.cam.eye[1]);
+            self.caster(s.cam.eye[0], s.cam.eye[1], 0.25, g + 1.6);
+            self.creatures(s, w, fx, m);
+            self.scorches(s, w, atlas);
+            m.free(&w.grains, s.alpha, s.cam.eye, s.cam.fwd, |x, y| s.level.ground_at(x, y));
+        }
+        self.furniture(s, atlas, fx, m);
+        self.standing(s, m);
+        self.doors(s, atlas, m);
+        for b in &fx.bolts { m.put(Pose { glow: 0.2, ..still(Figure::DartBolt, [b.x, b.y, b.h], b.dir) }); }
+        self.burning(s, fx);
+        if let Some(w) = s.world { self.warnings(s, w, m); }
+    }
+
+    fn creatures(&mut self, s: &Shot, w: &World, fx: &mut Fx, out: &mut Grains) {
+        for m in &w.mobs {
+            // Hidden entirely while it is waiting somewhere else.
+            if m.gone || m.mode == Mode::Away && matches!(m.kind, MobKind::Harrier | MobKind::Cutpurse) { continue; }
+            let (x, y) = (m.px + (m.x - m.px) * s.alpha, m.py + (m.y - m.py) * s.alpha);
+            let g = s.level.ground_at(x, y);
+            let far = (x - s.cam.eye[0]).hypot(y - s.cam.eye[1]);
+            if m.kind == MobKind::Sentry && far < 26. {
+                let hot = m.mode != Mode::Idle;
+                let (rgb, gain) = if hot { ([255, 74, 34], 0.9) } else { ([255, 190, 84], 0.45) };
+                let mid = [x + m.v.cos() * SENTRY_RANGE * 0.5, y + m.v.sin() * SENTRY_RANGE * 0.5, g + 1.7];
+                if s.cam.sees(mid, SENTRY_RANGE * 0.56) { self.marks.push(mark(3, mid, [SENTRY_RANGE * 0.56; 2], [m.v, SENTRY_HALF, SENTRY_RANGE, 0.], rgb, gain, 1., 0)); }
+            }
+            self.creature(m, x, y, g, s, fx, far, out);
+        }
+    }
+
+    fn creature(&mut self, m: &Mob, x: f32, y: f32, g: f32, s: &Shot, fx: &mut Fx, far: f32, out: &mut Grains) {
+        use MobKind::*;
+        // Footprint, and how tall a shadow it throws.
+        let (r, tall) = match m.kind {
+            Warden | Keeper => (0.6, 2.4), Bonehand | Husk => (0.4, if m.mode == Mode::Sleep { 0. } else { 1.6 }), Cutpurse => (0.34, 1.), Harrier => (0.6, 0.5),
+            Reaper => (0.5, 0.), Crown => (1., 3.), Sentry => (0.36, 1.6), Rat | Toad => (0.24, 0.), Moth | Wisp => (0.18, 0.), Bats => (0.42, 0.),
+        };
+        if !s.cam.sees([x, y, g + m.h + 1.3], 2.6) && far > 3. { return; }
+        let dead = m.mode == Mode::Dead;
+        let flash = if s.time < m.hurt_until { 0.3 } else { 0. };
+        // A blow about to land glimmers, so it can be read in the dark.
+        let warn = if m.mode == Mode::Windup && m.kind != Sentry { 0.16 * (0.5 + 0.5 * (m.t * 30.).sin()) } else { 0. };
+        if m.kind == Bats {
+            // One roost, six bats.
+            let (a, spread) = if m.v == 0. { (Act::Idle, 0.35) } else if m.v < 1. { (Act::Stir, 0.45) } else { (Act::Fly, 0.45 + (m.t * 1.6).min(1.6)) };
+            for k in 0..6 {
+                let c = k as f32 * 1.047 + m.id as f32;
+                let wob = if m.v >= 1. { s.time * (3. + k as f32 * 0.4) } else { 0. };
+                let at = [x + (c * 2.3 + wob).cos() * spread, y + (c * 1.7 + wob * 1.2).sin() * spread * 0.7, g + m.h + (c * 5. + wob).sin() * 0.25];
+                out.put(Pose { act: a, t: (s.time + k as f32 * 0.13) / span(Figure::Bat, a).0, ..still(Figure::Bat, at, c + wob) });
+            }
+        } else if m.kind == Sentry {
+            out.put(Pose { glow: if m.mode == Mode::Idle { 0. } else { 0.1 }, ..still(Figure::Sentry, [x, y, g], m.v) });
+        } else if m.body.skin.is_empty() || m.body.left > 0 { out.body(m.id, figure(m.kind), &m.body, g, flash, warn, |parts, spare| m.stand(s.alpha, parts, spare)); }
+        let up = (1. - m.h * 0.2).max(0.3) * if m.body.skin.is_empty() { 1. } else { (m.body.left as f32 / m.body.skin.len() as f32).sqrt() };
+        if up > 0.05 { self.shade(x, y, g, r * up * 1.2, 0.6 * up); }
+        if dead { return; }
+        if tall > 0. && far < 13. { self.caster(x, y, r * 0.62, g + tall + m.h); }
+        if m.kind == Warden { fx.embers(x, y, g + 1.9, 5., s.dt); }
+        if m.kind == Harrier && matches!(m.mode, Mode::Windup | Mode::Attack) {
+            let k = if m.mode == Mode::Windup { (m.t / 1.5).min(1.) } else { 1. };
+            self.marks.push(ground(9, m.tx, m.ty, g + 0.03, 1.1, [1.1 - 0.5 * k, 0.05, 1., 0.], [255, 80, 50], 1.3, 0.4 + 0.5 * k));
+        }
+    }
+
+    /// The floor remembers where it burnt.
+    fn scorches(&mut self, s: &Shot, w: &World, atlas: &Atlas) {
+        for f in &w.fires { if f.heat > 0.3 && !self.scorched.contains(&(f.x, f.y)) { self.scorched.push((f.x, f.y)); } }
+        for i in 0..self.scorched.len() {
+            let (tx, ty) = self.scorched[i];
+            let (x, y) = (tx as f32 + 0.5, ty as f32 + 0.5);
+            let g = s.level.ground_at(x, y);
+            if s.cam.sees([x, y, g], 1.) { self.lay(atlas.rect(Sprite::Scorch, (tx * 3 + ty * 5).rem_euclid(4) as usize, 0, 0), x, y, g, PLAINLY); }
+        }
+    }
+
+    /// What the shop is offering. Asked again only when something was bought or the floor changed.
+    fn offers(&mut self, w: &World) {
+        let key = (w.floor.seed, w.depth, w.player.relics.len(), w.player.weapons.len());
+        if (self.offers.0, self.offers.1, self.offers.2, self.offers.3) == key { return; }
+        let mut relics = [None; 3];
+        let mut weapon = None;
+        for t in &w.floor.things {
+            if let Goods::Relic(n) = t.goods { if (n as usize) < 3 { relics[n as usize] = w.relic_on(t); } }
+            if t.goods == Goods::Weapon { weapon = w.weapon_on(t); }
+        }
+        self.offers = (key.0, key.1, key.2, key.3, relics, weapon);
+    }
+
+    /// Everything that stands still, room by room. Each room is put together again only when something in it has changed.
+    fn standing(&mut self, s: &Shot, out: &mut Grains) {
+        let f = s.floor;
+        let veins = s.world.is_some_and(|w| w.sees_veins());
+        // One key for each room, of all that could make it look different.
+        self.keys.clear();
+        self.keys.resize(f.rooms.len(), 0xcbf2_9ce4_8422_2325);
+        let mix = |k: &mut u64, v: u64| *k = (*k ^ v).wrapping_mul(0x100_0000_01b3);
+        for t in &f.things { mix(&mut self.keys[t.room], t.gone as u64 | (t.on as u64) << 1 | (t.state.min(3) as u64) << 2 | (t.n as u64 & 255) << 4 | ((veins && t.kind == ThingKind::Vein) as u64) << 12 | (t.id as u64) << 16); }
+        for t in &self.stumps { let r = f.room_of(t.0, t.1).max(0) as usize; mix(&mut self.keys[r], 77); }
+        self.look_about(s);
+        let (ex, ey) = (s.cam.eye[0], s.cam.eye[1]);
+        let (stumps, unseen) = (&self.stumps, &self.unseen);
+        for (i, r) in f.rooms.iter().enumerate() {
+            let mid = [r.x as f32 + r.w as f32 * 0.5, r.y as f32 + r.h as f32 * 0.5, 1.4];
+            let round = (r.w as f32).hypot(r.h as f32) * 0.5;
+            if (mid[0] - ex).hypot(mid[1] - ey) - round > 26. { continue; }
+            out.room(i, self.keys[i], unseen[i] < 0.6, |to| {
+                for t in f.things.iter().filter(|t| t.room == i) { dress(t, s.level, veins, to); }
+                for (x, y, crate_) in stumps { if f.room_of(*x, *y).max(0) as usize == i { to.push(still(if *crate_ { Figure::CrateStump } else { Figure::BarrelStump }, [*x, *y, s.level.ground_at(*x, *y)], 0.)); } }
+            });
+        }
+        // A doorway shows from both its sides, so it stands by itself.
+        for (i, d) in f.doors.iter().enumerate().filter(|(_, d)| d.kind != DoorKind::Crack) {
+            let (x, y) = d.center();
+            if (x - ex).hypot(y - ey) > 26. { continue; }
+            let key = 1 | ((d.open <= 0.) as u64) << 1 | ((d.open >= 1.) as u64) << 2 | (d.barred as u64) << 3 | ((d.grate_until > s.time) as u64) << 4 | (i as u64) << 8;
+            let (g, face) = (s.level.ground_at(x, y), if d.across { 0. } else { FRAC_PI_2 });
+            let at = |k: f32| if d.across { [x + k, y, g] } else { [x, y + k, g] };
+            out.room(f.rooms.len() + i, key, unseen[d.room] < 0.6 || unseen[d.other] < 0.6, |to| {
+                to.push(still(Figure::Frame, at(0.5), face));
+                to.push(still(Figure::Frame, at(-0.5), face + PI));
+                if d.open <= 0. || d.open >= 1. { to.push(lifted(leaf(d.kind, f.rooms[d.room].biome as usize), at(0.), face, d.open.clamp(0., 1.))); }
+                if d.barred { to.push(still(Figure::Bars, at(0.2), face)); }
+                if d.grate_until > s.time { to.push(still(Figure::Grate, at(-0.2), face)); }
+            });
+        }
+    }
+
+    /// Which rooms could be seen from here: through doors that are not shut, three deep, and with a clear line into them.
+    fn look_about(&mut self, s: &Shot) {
+        let f = s.floor;
+        let (ex, ey) = (s.cam.eye[0], s.cam.eye[1]);
+        self.unseen.resize(f.rooms.len(), 9.);
+        self.deep.clear();
+        self.deep.resize(f.rooms.len(), 9);
+        // In a passage the eye belongs to every room whose doorway it can be in.
+        let here = f.room_of(ex, ey);
+        if here >= 0 { self.deep[here as usize] = 0; }
+        for d in &f.doors { let (x, y) = d.center(); if (x - ex).hypot(y - ey) < 1.6 || here < 0 && clear(f, ex, ey, x, y, false) { self.deep[d.room] = 0; self.deep[d.other] = 0; } }
+        for step in 0..3 { for d in f.doors.iter().filter(|d| d.open > 0.) {
+            let (a, b) = (self.deep[d.room], self.deep[d.other]);
+            if a.min(b) == step { (self.deep[d.room], self.deep[d.other]) = (a.min(step + 1), b.min(step + 1)); }
+        } }
+        self.asked = self.asked.wrapping_add(1);
+        for (i, r) in f.rooms.iter().enumerate() {
+            self.unseen[i] += s.dt;
+            if self.deep[i] > 3 { self.unseen[i] = 9.; continue; }
+            // A few looks into it each frame, at other places every time, and at its doorways. Once seen it stays a while.
+            let k = self.asked * 5;
+            let into = |j: usize| { let q = |m: usize| ((k + j) as f32 * [0.7549, 0.5698][m]).fract(); clear(f, ex, ey, r.x as f32 + q(0) * r.w as f32, r.y as f32 + q(1) * r.h as f32, false) };
+            let door = |d: &Door| { let (x, y) = d.center(); [-0.8, 0.8].iter().any(|o| if d.across { clear(f, ex, ey, x + o, y, false) } else { clear(f, ex, ey, x, y + o, false) }) };
+            if self.deep[i] == 0 || (0..5).any(into) || f.doors.iter().any(|d| (d.room == i || d.other == i) && door(d)) { self.unseen[i] = 0.; }
+        }
+    }
+
+    /// What lies flat, what moves, and the shadows and gleams of all of it.
+    fn furniture(&mut self, s: &Shot, atlas: &Atlas, fx: &mut Fx, out: &mut Grains) {
+        use ThingKind::*;
+        let f = s.floor;
+        let eye = s.cam.eye;
+        if let Some(w) = s.world { self.offers(w); }
+        let veins = s.world.is_some_and(|w| w.sees_veins());
+        for t in f.things.iter().filter(|t| !t.gone) {
+            let far = (t.x - eye[0]).hypot(t.y - eye[1]);
+            if far > 26. || far > 3. && !s.cam.sees([t.x, t.y, 1.4], 2.) { continue; }
+            let (x, y) = (t.x, t.y);
+            let g = foot(t, s.level);
+            let bob = 0.16 + (s.time * 2.6 + t.id as f32).sin() * 0.05;
+            let r = match t.kind {
+                Pillar => 0.62, Barrel => 0.52, Crate => 0.6, Urn => 0.42, Statue => 0.58, Table => 0.62, Lectern => 0.45, Charges => 0.25, Stand => 0.55, Plinth => 0.58, Nest => 0.6, Rattle => 0.2,
+                Rubble => 0.4, Mushroom | Bomb => 0.3, Chest => 0.55, Brazier => 0.45, Font => 0.6, Shopkeeper => 0.5, Gem | Key | Drop => 0.22, _ => 0.,
+            };
+            if r > 0. { self.shade(x, y, g, r, 0.55); }
+            match t.kind {
+                // Pictures on the ground and on the walls.
+                Stairs => self.hang(atlas.rect(Sprite::Stairs, 0, 0, 0), x, y, g, t.face, PLAINLY),
+                Writing => self.hang(atlas.rect(Sprite::Writing, 0, 0, 0), x, y, g, t.face, PLAINLY),
+                Flag => self.lay(atlas.rect(Sprite::Flag, t.state.min(2) as usize, 0, 0), x, y, g, PLAINLY),
+                Plate => self.plate(s, t, g, atlas),
+                Banner => out.put(Pose { t: s.time * 0.35 + x, ..still(Figure::Banner, [x, y, g], t.face) }),
+                Shopkeeper => out.put(Pose { t: s.time * 0.6, ..still(Figure::Shopkeeper, [x, y, g], t.face) }),
+                Torch => { let o = t.out(); out.flame([x + o.0 * 0.2, y + o.1 * 0.2, g + 1.5], 0.1, 0.42, if far > 7. { 36 } else { 90 }, s.time, x * 3.7 + y, s.cam.fwd); }
+                Brazier if t.on => out.flame([x, y, g + 0.76], 0.24, 0.72, if far > 7. { 80 } else { 240 }, s.time, x * 3.7 + y, s.cam.fwd),
+                Vein if veins => { let o = t.out(); self.glint(s, x + o.0 * 0.2, y + o.1 * 0.2, g + 1.25, t.id, 0.55, 6., [130, 235, 255], 1.); }
+                Spikes if t.state >= 2 => out.put(Pose { act: Act::Open, t: (t.t / 0.09).min(1.), ..still(Figure::Spikes, [x, y, g], 0.) }),
+                Stand => self.goods(s, t, g, out),
+                Plinth if !t.on => for k in 0..t.n.clamp(0, 4) {
+                    let a = k as f32 * TAU / t.n as f32 + s.time * 0.8;
+                    out.put(Pose { t: s.time * 0.3, ..still(Figure::Gem, [x + a.cos() * 0.18, y + a.sin() * 0.18, g + 1.05 + bob], a) });
+                },
+                Ward => {
+                    out.put(Pose { t: s.time, ..still(Figure::Ward, [x, y, g], s.time * 0.5) });
+                    self.marks.push(ground(9, x, y, g + 0.03, 1., [0.8 + 0.06 * (s.time * 2.).sin(), 0.03, 1., 0.], [130, 180, 255], 1.1, 0.7));
+                }
+                Bomb if t.on => {
+                    // It blinks faster as the fuse runs down.
+                    let blink = (t.t * (9. - t.t * 2.)).fract() < 0.3;
+                    out.put(Pose { flash: if blink { 0.35 } else { 0. }, ..still(Figure::Bomb, [x, y, g], t.face) });
+                    // What it will reach, and how long there is.
+                    self.marks.push(ground(9, x, y, g + 0.03, BOMB_RADIUS, [BOMB_RADIUS, 0.035, 1., 0.], [255, 110, 50], 0.7, 0.55));
+                    self.marks.push(ground(9, x, y, g + 0.03, 0.7, [0.55, 0.07, (t.t / BOMB_FUSE).clamp(0., 1.), 0.], [255, 190, 90], 2.2, 1.));
+                    fx.fuse(x, y, g + 0.55, s.dt);
+                }
+                Gem | Key | Drop => {
+                    let (what, rgb) = match t.kind { Gem => (Figure::Gem, [70, 220, 255]), Key => (Figure::Key, [255, 200, 90]), _ => (item(s, t.n as usize), [200, 180, 150]) };
+                    out.put(still(what, [x, y, g + bob], s.time * 1.6 + t.id as f32));
+                    if t.kind != Drop {
+                        self.marks.push(mark(6, [x, y, g + bob + 0.25], [0.7, 0.7], [0.7, 0.7, 0., 0.], rgb, 0.7, 0.55, 0));
+                        self.glint(s, x + s.cam.right[0] * 0.08 - s.cam.fwd[0] * 0.15, y + s.cam.right[1] * 0.08 - s.cam.fwd[1] * 0.15, g + bob + 0.4, t.id, 0.42, 5., rgb, 1.);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// A star that opens and closes now and then.
+    fn glint(&mut self, s: &Shot, x: f32, y: f32, h: f32, id: usize, rate: f32, size: f32, rgb: [u8; 3], show: f32) {
+        let k = (s.time * rate + id as f32 * 0.313).fract();
+        if k < 0.22 { self.marks.push(mark(7, [x, y, h], [(size + 2.) / 32.; 2], [(k / 0.22 * PI).sin() * size, 0., 0., 0.], rgb, 2.8, show, 0)); }
+    }
+
+    fn goods(&mut self, s: &Shot, t: &Thing, g: f32, out: &mut Grains) {
+        let what = match t.goods {
+            Goods::None => return,
+            Goods::Relic(_) if t.on => return,
+            Goods::Relic(n) => match self.offers.4.get(n as usize).copied().flatten() { Some(r) => Figure::RChit.look(r as usize), None => return },
+            Goods::Bomb => Figure::Bomb, Goods::Oil => Figure::Oil,
+            Goods::Weapon => match self.offers.5 { Some(w) => Figure::WSword.look(w as usize), None => return },
+        };
+        let h = g + 0.98 + (s.time * 1.8 + t.x).sin() * 0.03;
+        out.put(still(what, [t.x, t.y, h], t.face + (s.time * 0.7 + t.x).sin() * 0.6));
+        self.marks.push(mark(6, [t.x, t.y, h + 0.3], [0.8, 0.8], [0.8, 0.8, 0., 0.], [255, 190, 110], 0.5, 0.35, 0));
+    }
+
+    fn plate(&mut self, s: &Shot, t: &Thing, g: f32, atlas: &Atlas) {
+        let lit = s.world.and_then(|w| w.memory.as_ref()).is_some_and(|m| m.room == t.room as i32 && m.show == t.n);
+        let (a, glow) = match t.puzzle {
+            Puzzle::Memory => (t.n.clamp(0, 3) as usize, if lit { 2. } else if t.on { 1.2 } else { 0.12 }),
+            Puzzle::Ledger => (3 + t.n.clamp(1, 6) as usize, if t.on { 1.4 } else { 0.35 }),
+            Puzzle::None => return,
+        };
+        self.lay(atlas.rect(Sprite::Glyph, a, 0, 0), t.x, t.y, g + if t.on { 0. } else { 0.05 }, Look { glow, ..PLAINLY });
+        if lit { self.marks.push(mark(6, [t.x, t.y, g + 0.35], [1.1, 1.1], [1.1, 1.1, 0., 0.], [120, 220, 255], 1.6, 0.9, 0)); }
+    }
+
+    /// Doors on their way up or down, and cracked walls. A door that rests stands with its room.
+    fn doors(&mut self, s: &Shot, atlas: &Atlas, out: &mut Grains) {
+        let f = s.floor;
+        for (i, d) in f.doors.iter().enumerate() {
+            let (x, y) = d.center();
+            let (dx, dy) = (s.cam.eye[0] - x, s.cam.eye[1] - y);
+            if dx.hypot(dy) > 26. || dx.hypot(dy) > 3. && !s.cam.sees([x, y, 1.3], 2.4) { continue; }
+            let g = s.level.ground_at(x, y);
+            if d.kind != DoorKind::Crack {
+                if d.open > 0. && d.open < 1. { out.put(lifted(leaf(d.kind, f.rooms[d.room].biome as usize), [x, y, g], if d.across { 0. } else { FRAC_PI_2 }, d.open)); }
+                continue;
+            }
+            // The side of the wall the eye is on, and the way that side faces.
+            let side = if (if d.across { dx } else { dy }) < 0. { -1. } else { 1. };
+            let face: f32 = if d.across { if side > 0. { 0. } else { PI } } else { FRAC_PI_2 * side };
+            let at = if d.across { (x + side * 0.5, y) } else { (x, y + side * 0.5) };
+            if let (Some(w), true) = (s.world, d.open == 0.) { self.crack(s, w, i, at, g, face, atlas); }
+        }
+    }
+
+    /// A wall like any other, unless it has been found, or the lamp is low enough for the cold behind it to show.
+    #[allow(clippy::too_many_arguments)]
+    fn crack(&mut self, s: &Shot, w: &World, i: usize, (x, y): (f32, f32), g: f32, face: f32, atlas: &Atlas) {
+        let d = &s.floor.doors[i];
+        let near = (1. - ((x - s.cam.eye[0]).hypot(y - s.cam.eye[1]) - 2.) / 8.).clamp(0., 1.);
+        let shows = w.sees_cracks();
+        if near <= 0. || !shows && !d.seen { return; }
+        self.hang(atlas.rect(Sprite::CrackFace, 0, 0, 0), x, y, g, face, Look { show: 0.3 + 0.7 * near, ..PLAINLY });
+        if !shows { return; }
+        let beat = s.time * 0.5 + i as f32 * 0.31;
+        let k = beat.fract();
+        if k < 0.45 {
+            let r = (k / 0.45 * PI).sin();
+            let n = beat.floor();
+            let (off, h) = ((n * 2.4).sin() * 0.5, g + 1.2 + (n * 1.7).cos() * 0.6);
+            let at = [x + face.cos() * 0.08 - face.sin() * off, y + face.sin() * 0.08 + face.cos() * off, h];
+            self.marks.push(mark(7, at, [9. / 32.; 2], [r * 7., 0., 0., 0.], [150, 200, 255], 2.4, near, 0));
+            self.marks.push(mark(6, [at[0], at[1], g + 1.2], [1.3, 1.3], [1.3, 1.3, 0., 0.], [90, 140, 220], 0.6, near * r, 0));
+        }
+    }
+
+    fn burning(&mut self, s: &Shot, fx: &mut Fx) {
+        let mut lights = std::mem::take(&mut self.lights);
+        lights.clear();
+        if let Some(w) = s.world { lights.extend_from_slice(&w.lights); } else {
+            // Nobody is home: the fires on the title screen are the renderer's own, and so is the lamp going round.
+            lights.push(Light { x: 0., y: 0., h: 0.9, radius: 8., kind: LightKind::Lamp });
+            for t in s.floor.things.iter().filter(|t| !t.gone) {
+                let (h, radius, kind) = match t.kind {
+                    ThingKind::Torch => (1.5, 5.2, LightKind::Torch), ThingKind::Brazier if t.on => (0.9, 6.5, LightKind::Brazier),
+                    ThingKind::Shopkeeper => (1.4, 6., LightKind::Shop), ThingKind::Font => (0.8, 3.6, LightKind::Font), _ => continue,
+                };
+                let o = if t.kind == ThingKind::Torch { t.out() } else { (0., 0.) };
+                lights.push(Light { x: t.x + o.0 * 0.25, y: t.y + o.1 * 0.25, h, radius, kind });
+            }
+        }
+        // The nearest lights matter most, should there ever be too many.
+        let eye = s.cam.eye;
+        lights.sort_unstable_by(|a, b| (a.x - eye[0]).hypot(a.y - eye[1]).total_cmp(&(b.x - eye[0]).hypot(b.y - eye[1])));
+        (self.hand_dir, self.hand_color) = ([[0.; 4]; 2], [[0.; 4]; 2]);
+        // A burning blade lights the room from the right hand.
+        if s.world.is_some_and(|w| w.player.blade_lit_until > s.time) {
+            let (c, k) = (s.cam, 1. + (s.time * 17.).sin() * 0.1 + (s.time * 29.).sin() * 0.06);
+            let at = [eye[0] + c.fwd[0] * 0.3 + c.right[0] * 0.3, eye[1] + c.fwd[1] * 0.3 + c.right[1] * 0.3, eye[2] - 0.2];
+            let color = [4.2 * k, 1.7 * k, 0.45 * k];
+            let at = if clear(s.floor, eye[0], eye[1], at[0], at[1], false) { at } else { [eye[0], eye[1], at[2]] };
+            self.glow(s, at, 6.5, color, -0.12);
+            self.on_hands([0.2, 0.7, 0.4], color.map(|c| c * 0.16));
+        }
+        for l in &lights {
+            // `sees` is how far the rules let the lamp find things; its light goes on fading for a while beyond that.
+            let r = l.radius * if l.kind == LightKind::Lamp { 1.5 } else { 1.15 };
+            let lamp = l.kind == LightKind::Lamp;
+            let b = burn(l.kind);
+            let seed = if lamp { 0. } else { l.x.floor() * 3.7 + l.y.floor() * 1.3 };
+            let w = (s.time * 9.1 + seed).sin() * 0.5 + (s.time * 15.7 + seed * 2.).sin() * 0.3 + (s.time * 4.3 + seed * 3.).sin() * 0.4;
+            let gain = 1. + w * b.waver;
+            // The flame itself wanders a little, and the shadows with it.
+            let (ox, oy) = ((s.time * 7.3 + seed).sin() * b.waver * 0.12, (s.time * 6.1 + seed * 2.).cos() * b.waver * 0.1);
+            // The lamp is in the left hand, so its shadows fall to the right.
+            let (mut at, color) = (if lamp { self.lamp_at(s) } else { [l.x, l.y, l.h + s.level.ground_at(l.x, l.y)] }, b.color.map(|c| c * gain));
+            if !lamp { at = [at[0] + ox, at[1] + oy, at[2]]; }
+            let reach = r * (1. + w * b.waver * 0.06);
+            self.glow(s, at, reach, color, if lamp { -b.size } else { b.size });
+            if lamp { self.on_hands([-0.62, 0.1, 0.55], color.map(|c| c * IN_HAND)); } else { self.near_hands(s, at, reach, color); }
+            if b.haze > 0. && s.cam.sees(at, r * 0.3) {
+                let top = b.color[0].max(b.color[1]).max(b.color[2]);
+                let e = r * 0.22 * (1. + w * b.waver * 0.3);
+                self.marks.push(mark(6, [at[0], at[1], at[2] + 0.15], [e, e], [e, e, 0., 0.], b.color.map(|c| (c / top * 255.) as u8), 0.5 * gain, b.haze, 0));
+            }
+            if (at[0] - eye[0]).hypot(at[1] - eye[1]) < 16. { match l.kind {
+                LightKind::Brazier => fx.embers(at[0], at[1], at[2] + 0.15, 9., s.dt), LightKind::Torch => fx.embers(at[0], at[1], at[2] + 0.3, 3.5, s.dt),
+                LightKind::Boss => fx.embers(at[0], at[1], at[2], 14., s.dt), _ => {}
+            } }
+        }
+        self.lights = lights;
+        // What the beam is worth, and what it has to show itself in.
+        const DUST: [f32; 6] = [1.1, 0.8, 1.2, 0.9, 1.5, 1.4];
+        let beam = s.world.map_or(0.7, |w| if w.player.lamp_up && w.player.sees > 2.2 { w.player.raise.clamp(0., 1.) * (w.player.sees / 10.5).min(1.) } else { 0. });
+        self.hand_color[0][3] = beam;
+        self.hand_color[1][3] = DUST[s.level.biomes[s.floor.idx(eye[0], eye[1])] as usize % 6];
+        // With the lamp down there is still the ember in it.
+        if s.world.is_some_and(|w| w.player.sees <= 2.2) { let at = self.lamp_at(s); self.glow(s, at, 2.6, [0.22, 0.26, 0.36], 0.1); self.on_hands([-0.5, 0.3, 0.6], [0.05, 0.06, 0.085]); }
+        for l in &fx.flashes {
+            let k = (1. - l.age / l.life).powi(2);
+            let (at, c) = ([l.x, l.y, l.h], l.rgb.map(|c| c * k));
+            self.glow(s, at, l.r, c, 0.12);
+            self.near_hands(s, at, l.r, c);
+        }
+    }
+
+    /// Where the lamp hangs: ahead and to the left of the eye, unless a wall is in the way.
+    fn lamp_at(&self, s: &Shot) -> V3 {
+        let c = s.cam;
+        let (cy, sy) = (c.yaw.cos(), c.yaw.sin());
+        for k in [1., 0.5, 0.] {
+            let (x, y) = (c.eye[0] + (cy * 0.3 + sy * 0.32) * k, c.eye[1] + (sy * 0.3 - cy * 0.32) * k);
+            if k == 0. || clear(s.floor, c.eye[0], c.eye[1], x, y, false) { return [x, y, c.eye[2] - 0.3]; }
+        }
+        c.eye
+    }
+
+    fn glow(&mut self, s: &Shot, at: V3, r: f32, c: V3, size: f32) {
+        if self.glows.len() >= MAX_LIGHTS { return; }
+        if let Some(cover) = s.cam.cover(at, r) { self.glows.push(Glow { at: [at[0], at[1], at[2], r], color: [c[0], c[1], c[2], size], cover }); }
+    }
+
+    /// Light on the hands, `dir` in the camera's axes with the last towards the viewer. The brightest keeps its own direction.
+    fn on_hands(&mut self, dir: V3, c: V3) {
+        let n = dot(dir, dir).sqrt().max(1e-4);
+        let (dir, new) = ([dir[0] / n, dir[1] / n, dir[2] / n, 0.], [c[0], c[1], c[2], 0.]);
+        let sum = |c: [f32; 4]| c[0] + c[1] + c[2];
+        if sum(new) > sum(self.hand_color[0]) { self.spill(self.hand_dir[0], self.hand_color[0]); (self.hand_dir[0], self.hand_color[0]) = (dir, new); } else { self.spill(dir, new); }
+    }
+    fn spill(&mut self, dir: [f32; 4], c: [f32; 4]) {
+        let (a, b) = (c[0] + c[1] + c[2], self.hand_color[1][0] + self.hand_color[1][1] + self.hand_color[1][2]);
+        if a <= 0. { return; }
+        for i in 0..3 { self.hand_dir[1][i] = (self.hand_dir[1][i] * b + dir[i] * a) / (a + b); self.hand_color[1][i] += c[i]; }
+    }
+    fn near_hands(&mut self, s: &Shot, at: V3, r: f32, c: V3) {
+        let l = s.cam.local(at);
+        let k = dot(l, l) / (r * r);
+        if k >= 1. || s.world.is_none() || !clear(s.floor, s.cam.eye[0], s.cam.eye[1], at[0], at[1], true) { return; }
+        let fade = (1. - k) * (1. - k) / (1. + 2.5 * k);
+        // What burns ahead still catches the edges of what is held up to it.
+        self.on_hands([l[0], l[1], (-l[2]).max(l[2].abs() * 0.25)], c.map(|c| c * fade * 0.25));
+    }
+
+    /// Things the player is owed a warning of.
+    fn warnings(&mut self, s: &Shot, w: &World, out: &mut Grains) {
+        let at = |x: f32, y: f32| s.level.ground_at(x, y);
+        if let Some(b) = w.boss.as_ref().filter(|b| b.warning) {
+            let p = if b.outer { [b.radius, 13., b.progress, 0.] } else { [0., b.radius, b.progress, 0.] };
+            self.marks.push(ground(2, b.x, b.y, at(b.x, b.y) + 0.03, p[1], p, [255, 40, 18], 1.4 + b.progress * 1.6, 1.));
+        }
+        let Some(a) = &w.arena else { return };
+        let g = at(a.x, a.y);
+        let wake = 1. - ((a.from - s.time) / ARENA_WINDUP).clamp(0., 1.);
+        let last = (a.until - s.time).clamp(0., 1.);
+        self.marks.push(ground(9, a.x, a.y, g + 0.04, a.outer + 0.2, [a.outer, 0.05, 1., 0.], [255, 96, 40], 0.8, 0.6 * wake * last));
+        for k in 0..a.arms {
+            let angle = a.angle + k as f32 * TAU / a.arms as f32;
+            if s.time < a.from { self.marks.push(ground(5, a.x, a.y, g + 0.04, a.outer, [angle, a.inner, a.inner + (a.outer - a.inner) * wake, 0.42], [255, 80, 36], 0.9, 0.9)); continue; }
+            self.marks.push(ground(4, a.x, a.y, g + 0.04, a.outer, [angle, 0.5, a.outer, a.inner], [255, 96, 40], 0.7, 0.5 * last));
+            let n = (a.outer - a.inner).ceil() as usize;
+            for j in 0..n {
+                let r = a.inner + 0.5 + j as f32 * (a.outer - a.inner - 0.5) / n as f32;
+                let (x, y) = (a.x + angle.cos() * r, a.y + angle.sin() * r);
+                out.put(still(Figure::ArenaArm, [x, y, at(x, y) - 1.5 * (1. - last)], angle));
+                self.shade(x, y, at(x, y), 0.4, 0.4);
+            }
+        }
+    }
+}
+
+
+
+/// Where the ground is for a thing: in front of it, if it hangs.
+fn foot(t: &Thing, level: &Level) -> f32 { if is_hung(t.kind) { let o = t.out(); level.ground_at(t.x + o.0 * 0.5, t.y + o.1 * 0.5) } else { level.ground_at(t.x, t.y) } }
+
+fn leaf(kind: DoorKind, biome: usize) -> Figure { if kind == DoorKind::Vault { Figure::DoorVault } else { Figure::DoorTimber.look(biome) } }
+
+fn item(s: &Shot, n: usize) -> Figure {
+    let tint = s.world.and_then(|w| w.lore.tint.get(n)).copied().unwrap_or(0) as usize;
+    match Item::from_index(n) {
+        Some(Item::Healing | Item::Swiftness | Item::Dread | Item::Mire) => Figure::Potion0.look(tint.min(3)),
+        Some(Item::Snare) => Figure::Snare, Some(Item::Rattle) => Figure::Rattle, Some(Item::Wardstone) => Figure::Ward, Some(Item::Bomb) => Figure::Bomb,
+        _ => Figure::Scroll,
+    }
+}
+
+/// How a thing looks while it does nothing, or nothing yet.
+fn dress(t: &Thing, level: &Level, veins: bool, to: &mut Vec<Pose>) {
+    use ThingKind::*;
+    let at = [t.x, t.y, foot(t, level)];
+    if t.gone { if t.kind == Torch { to.push(still(Figure::TorchStub, at, t.face)); } return; }
+    let v = t.v as usize;
+    // Nothing carried down by hand stands quite straight.
+    let askew = t.face + ((t.id * 37 % 11) as f32 - 5.) * 0.05;
+    let open = |f: Figure, k: f32| Pose { act: Act::Open, t: k, ..still(f, at, t.face) };
+    let p = match t.kind {
+        Pillar => still(Figure::Pillar, at, t.face), Barrel => still(Figure::Barrel, at, askew), Crate => still(Figure::Crate, at, askew), Urn => still(Figure::Urn, at, askew),
+        Statue => still(Figure::Statue, at, t.face), Table => still(Figure::Table, at, askew), Lectern => still(Figure::Lectern, at, t.face), Shelf => still(Figure::Shelf, at, t.face),
+        Stand => still(Figure::Stand, at, t.face), Plinth => still(Figure::Plinth, at, t.face), Rattle => still(Figure::Rattle, at, askew), Charges => still(Figure::Charges, at, askew),
+        Web => still(Figure::Web, at, askew), Snare => still(Figure::Snare, at, askew),
+        Bones => still(Figure::Bones0.look(v % 4), at, askew), Rubble => still(Figure::Rubble0.look(v % 4), at, askew), Mushroom => still(Figure::Mushroom0.look(v % 4), at, askew),
+        Vein if veins => still(Figure::Vein, at, t.face),
+        Spikes if t.state < 2 => open(Figure::Spikes, if t.state == 1 { 0.16 } else { 0. }),
+        // What was under the slab.
+        Flag if t.state == 2 => Pose { at: [at[0], at[1], at[2] - 0.12], ..open(Figure::Spikes, 1.) },
+        Dart => open(Figure::DartPlate, (t.state > 0) as u8 as f32), Plate => open(Figure::Plate, t.on as u8 as f32), Chest => open(Figure::Chest, t.on as u8 as f32),
+        Brazier => Pose { dead: !t.on, ..still(Figure::Brazier, at, t.face) }, Font => Pose { dead: t.on, ..still(Figure::Font, at, t.face) },
+        Torch => still(Figure::Torch, at, t.face),
+        Bomb if !t.on => still(Figure::Bomb, at, t.face),
+        Nest => {
+            for k in 0..t.n.clamp(0, 5) { let (a, d) = (k as f32 * 2.4, 0.09 * k as f32); to.push(still(Figure::Gem, [at[0] + a.cos() * d, at[1] + a.sin() * d, at[2] + 0.2], a)); }
+            still(Figure::Nest, at, askew)
+        }
+        _ => return,
+    };
+    to.push(p);
+}

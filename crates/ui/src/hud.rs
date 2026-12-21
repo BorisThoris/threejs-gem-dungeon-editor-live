@@ -1,0 +1,376 @@
+//! What is on screen during play. Kept to the edges: the middle belongs to the dungeon.
+
+use crate::chart::{self, Style};
+use crate::draw::*;
+use crate::icons::Icon;
+use crate::sheet::Nine;
+use crate::sights::bearing;
+use crate::ui::{Screen, Ui};
+use crate::*;
+use gem_core::map::MobKind;
+use gem_core::tuning::{self, ALARM_MAX};
+use gem_core::ether::Mind;
+use gem_core::{Charge, Ev, Event, Mode};
+
+struct Caption { ev: Ev, text: &'static str, x: f32, y: f32, t: f32 }
+
+pub struct Hud {
+    captions: Vec<Caption>, pub clock: f32,
+    /// Shown values easing after the real ones, and when a count last changed.
+    pub met: bool, pub oil: f32, gems: i32, lives: i32, pub chase: f32,
+    /// Seconds since each of these happened.
+    pub gems_t: f32, pub lives_t: f32, pub grin: f32, pub hurt: f32, pub hit: f32, pub kill: f32,
+    /// Where the last blow came from, and where whoever is hunting you was last.
+    pub hurt_at: (f32, f32), pub hunter: (f32, f32),
+    /// How far down the lines at the top of the screen reach, for whatever comes under them.
+    pub low: f32, /// How much of a fire is close by, 0..=1.
+    pub warm: f32,
+}
+
+impl Default for Hud {
+    fn default() -> Hud { Hud { captions: vec![], clock: 0., met: false, oil: 0., gems: 0, lives: 0, chase: 0., gems_t: 9., lives_t: 9., grin: 9., hurt: 9., hit: 9., kill: 9., hurt_at: (0., 0.), hunter: (0., 0.), low: 8., warm: 0. } }
+}
+
+/// What a sound says when captions are on, and how far off it still deserves a line.
+fn caption(e: Ev) -> Option<(&'static str, f32)> {
+    use Ev::*;
+    Some(match e {
+        WardenStep => ("heavy steps", 13.), WardenSpots => ("the Warden roars", 40.), WardenLoses => ("the Warden loses you", 40.), WardenSwing => ("iron swings", 8.), WardenReturns => ("something large stands up", 99.),
+        SentrySees => ("a sentry hums at you", 14.), SentryAlarm => ("a sentry shrieks", 40.), BatsStir => ("wings shifting", 12.), BatsBurst => ("bats, all at once", 30.),
+        ThiefCome => ("small feet, running", 30.), ThiefTakes => ("a gem, going", 30.), ReaperComes => ("a scythe drags", 99.), HarrierCome => ("wingbeats overhead", 99.), HarrierDive => ("it dives", 20.),
+        BoneRise => ("bones getting up", 14.), BoneSwing => ("a pick swings", 8.), KeeperSwing => ("a halberd turns", 10.), KeeperRises => ("the Keeper stands", 20.), RatSqueak => ("a rat squeals", 10.), ToadCroak => ("a toad croaks", 10.),
+        WispCalls => ("a voice, calling", 24.), Draft => ("a draft, whistling", 8.), Dart => ("a dart, loosed", 12.), SpikesArm => ("spikes grinding", 6.), FlagCrack => ("the floor cracks", 6.),
+        BarHit => ("planks splintering", 40.), GrateDrop => ("a grate slams", 30.), GrateLift => ("a grate lifts", 14.), BombTick => ("a fuse, hissing", 14.), Boom => ("an explosion", 99.), Echo => ("a clatter, far off", 99.),
+        SnareSprung => ("a wire snaps tight", 40.), BossStrike => ("the floor is struck", 99.), HeatUp => ("the whole floor shifts", 99.), HuskRise => ("something wet stands up", 16.), Knit => ("a wound closing", 8.), Ignite => ("fire taking hold", 14.), Pull => ("the Warden, breathing in", 6.), _ => return None,
+    })
+}
+
+/// Lines said once, the first time each becomes worth knowing, to people who have not been down often.
+#[derive(Default)]
+pub struct Hints { said: [bool; HINTS.len()], due: Vec<usize>, up: Option<(usize, f32)> }
+const HINTS: [&str; 4] = [
+    "Pieces of the dead come to you, if you look at them.", "Leave them lying and they find each other.", "Light holds them still.", "Fire keeps them down.",
+];
+impl Hints {
+    fn raise(&mut self, i: usize) { if !std::mem::replace(&mut self.said[i], true) { self.due.push(i); } }
+    pub fn events(&mut self, events: &[Event]) { for e in events { match e.kind { Ev::Shed => self.raise(0), Ev::HuskRise => self.raise(3), _ => {} } } }
+    /// What to say now, if anything, and how strongly. Waits its turn behind the dungeon's own words.
+    fn say(&mut self, w: &World, quiet: bool, dt: f32) -> Option<(&'static str, f32)> {
+        // There can be thousands; a few of them are enough to go by.
+        if !(self.said[1] && self.said[2]) { for g in w.grains.iter().step_by(15) { match g.mind { Mind::Lie if g.t > 3. && g.worth > 0. => self.raise(1), Mind::Creep => self.raise(2), _ => {} } } }
+        if let Some((i, t)) = &mut self.up { *t += dt; if *t < 5. { return Some((HINTS[*i], ease(*t / 0.3) * (1. - smooth((*t - 4.3) / 0.7)))); } self.up = None; }
+        if quiet && !self.due.is_empty() { self.up = Some((self.due.remove(0), 0.)); }
+        None
+    }
+}
+
+impl Hud {
+    pub fn events(&mut self, w: &World, events: &[Event]) {
+        for e in events {
+            match e.kind { Ev::Hurt => (self.hurt, self.hurt_at) = (0., (e.x, e.y)), Ev::Hit => self.hit = 0., Ev::Kill => self.kill = 0., _ => {} }
+            let Some((text, far)) = caption(e.kind) else { continue };
+            if (e.x - w.player.x).hypot(e.y - w.player.y) > far { continue; }
+            // The same sound again only moves its line.
+            if let Some(c) = self.captions.iter_mut().find(|c| c.ev == e.kind) { (c.x, c.y, c.t) = (e.x, e.y, c.t.min(0.3)); continue; }
+            if self.captions.len() >= 4 { self.captions.remove(0); }
+            self.captions.push(Caption { ev: e.kind, text, x: e.x, y: e.y, t: 0. });
+        }
+    }
+}
+
+/// A button on the pad, by its name on the glyph.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PadButton { A, B, X, Y, Lb, Rb, Lt, Rt, Up, Right, Down, Left, Start, Back, LeftStick, RightStick, LeftClick }
+/// The pad layout every prompt assumes; the shell reads its pad through this too, so the two cannot disagree.
+/// Not binds: Start pauses, and pressing the right stick opens the map. In menus A accepts and B goes back.
+pub fn pad_button(b: Bind) -> PadButton {
+    use PadButton::*;
+    match b {
+        Bind::Up | Bind::Down | Bind::Left | Bind::Right => LeftStick, Bind::Use => A, Bind::Attack => Rt, Bind::Shove => Lt, Bind::Lamp => X, Bind::Bar => B, Bind::Mark => Rb,
+        Bind::Sprint => Lb, Bind::DropKey => LeftClick, Bind::Inventory => Back, Bind::Slot1 => Up, Bind::Slot2 => Right, Bind::Slot3 => Down, Bind::Slot4 => Left, Bind::NextWeapon => Y,
+    }
+}
+
+/// A key with its name on it, 13 tall. Returns its width.
+pub fn keycap(pen: &mut Pen, x: f32, y: f32, name: &str) -> f32 {
+    let w = (pen.width(name) + 8.).max(13.);
+    pen.nine(Nine::Key, r(x, y, w, 13.), WHITE);
+    pen.text(x + ((w - pen.width(name)) / 2.).ceil(), y + 2., name, [34, 27, 38, 255], On::Bare);
+    w
+}
+/// A round face button, 11 across, its letter in the colour pads use.
+pub fn face_button(pen: &mut Pen, x: f32, y: f32, l: &str) {
+    pen.icon(Icon::PadFace, x, y);
+    let c = match l { "A" => [140, 214, 104, 255], "B" => [244, 112, 98, 255], "X" => [120, 184, 250, 255], "Y" => [250, 212, 96, 255], _ => WHITE };
+    pen.text(x + 3., y + 2., l, c, On::Bare);
+}
+pub fn pad_glyph(pen: &mut Pen, x: f32, y: f32, b: PadButton) -> f32 {
+    use PadButton::*;
+    let mut word = |n: Nine, s: &str| { pen.nine(n, r(x, y, 17., 12.), WHITE); let w = pen.width(s); pen.text(x + ((17. - w) / 2.).ceil(), y + 2., s, WHITE, On::Bare); 17. };
+    match b {
+        A => { face_button(pen, x, y, "A"); 11. } B => { face_button(pen, x, y, "B"); 11. } X => { face_button(pen, x, y, "X"); 11. } Y => { face_button(pen, x, y, "Y"); 11. }
+        Lb => word(Nine::Pad, "LB"), Rb => word(Nine::Pad, "RB"), Lt => word(Nine::Trigger, "LT"), Rt => word(Nine::Trigger, "RT"),
+        LeftStick => { face_button(pen, x, y, "L"); 11. } RightStick => { face_button(pen, x, y, "R"); 11. } LeftClick => word(Nine::Pad, "L3"),
+        Start => { pen.icon(Icon::PadStart, x, y + 2.); 13. } Back => { pen.icon(Icon::PadBack, x, y + 2.); 13. }
+        Up | Right | Down | Left => {
+            pen.icon(Icon::PadDpad, x, y + 1.);
+            // The arm in question is lit and stands proud, so it reads without colour.
+            let (dx, dy, w, h) = match b { Up => (4., -1., 3., 4.), Down => (4., 6., 3., 4.), Left => (-1., 3., 5., 3.), _ => (7., 3., 5., 3.) };
+            pen.rect(r(x + dx - 1., y + dy, w + 2., h + 2.), INK);
+            pen.rect(r(x + dx, y + 1. + dy, w, h), GOLD);
+            11.
+        }
+    }
+}
+pub fn pad_width(b: PadButton) -> f32 { use PadButton::*; match b { Lb | Rb | Lt | Rt | LeftClick => 17., Start | Back => 13., _ => 11. } }
+/// Mouse buttons are drawn, not named: the shell calls them "Left mouse" and "Right mouse".
+fn mouse(name: &str) -> Option<Icon> { match name { "Left mouse" => Some(Icon::MouseL), "Right mouse" => Some(Icon::MouseR), _ => None } }
+
+/// The button for an action on whatever the player is holding. Returns its width; `draw` false only measures.
+pub fn bind_glyph(pen: &mut Pen, ctx: &Ctx, s: &Settings, b: Bind, x: f32, y: f32, draw: bool) -> f32 {
+    match ctx.device {
+        Device::Touch => 0.,
+        Device::Pad => { let p = pad_button(b); if draw { pad_glyph(pen, x, y + 1., p) } else { pad_width(p) } }
+        Device::Keyboard => {
+            let name = (ctx.key_name)(s.keys[b as usize]);
+            if let Some(i) = mouse(&name) { if draw { pen.icon(i, x, y + 1.); } return 9.; }
+            if draw { keycap(pen, x, y, &name) } else { (pen.width(&name) + 8.).max(13.) }
+        }
+    }
+}
+
+/// How much of a swing or a shove is still to recover, 1 to 0.
+pub fn recovering(w: &World, shove: bool) -> f32 {
+    let p = &w.player;
+    let k = p.weapon.info();
+    let (left, full) = if shove { (p.shove_at - w.time, tuning::SHOVE_WINDUP + tuning::SHOVE_RECOVERY) } else { (p.ready_at - w.time, k.windup + k.recovery) };
+    (left / full).clamp(0., 1.)
+}
+/// Where the corner map sits.
+pub fn corner(ctx: &Ctx) -> R { let (w, h) = if ctx.w >= 600. { (98., 74.) } else { (82., 62.) }; r(ctx.w - w - 6., 6., w, h) }
+
+pub fn mark(pen: &mut Pen, c: Charge, x: f32, y: f32) { match c { Charge::Blessed => pen.icon(Icon::Blessed, x, y), Charge::Cursed => pen.icon(Icon::Cursed, x, y), Charge::Plain => {} } }
+
+pub fn bar(pen: &mut Pen, at: R, k: f32, c: Color) {
+    pen.nine(Nine::Bar, at, WHITE);
+    let b = at.inset(1.);
+    let w = (b.w * k.clamp(0., 1.)).round();
+    pen.rect(r(b.x, b.y, w, b.h), c);
+    pen.rect(r(b.x, b.y, w, 1.), fade(WHITE, 0.35));
+}
+
+impl Ui {
+    pub(crate) fn draw_hud(&mut self, ctx: &Ctx, w: &World, s: &mut Settings, pen: &mut Pen, map: &mut MapImage, acts: &mut Vec<Action>) {
+        let want = if ctx.press.inventory { Some(Screen::Satchel) } else if ctx.press.map { Some(Screen::Chart) } else { None };
+        if want.is_some() || ctx.press.pause { self.direct = want; acts.push(Action::Pause(true)); }
+        let touch = ctx.device == Device::Touch || s.touch_controls;
+        let tall = ctx.w < 460.;
+        let (p, dt) = (&w.player, ctx.dt);
+        let h = &mut self.hud;
+        h.clock += dt;
+        for t in [&mut h.gems_t, &mut h.lives_t, &mut h.grin, &mut h.hurt, &mut h.hit, &mut h.kill] { *t += dt; }
+        // The first look at a run is not a change: nothing jumps.
+        if !std::mem::replace(&mut h.met, true) { (h.gems, h.lives, h.oil, h.gems_t, h.lives_t, h.grin) = (p.gems, p.lives, p.oil, 9., 9., 9.); }
+        if p.gems != h.gems { if p.gems > h.gems { h.grin = 0.; } (h.gems, h.gems_t) = (p.gems, 0.); }
+        if p.lives != h.lives { (h.lives, h.lives_t) = (p.lives, 0.); }
+        h.oil += (p.oil - h.oil) * (1. - (-dt * 9.).exp());
+        // Whoever is after you, nearest first.
+        let far = |x: f32, y: f32| (x - p.x).hypot(y - p.y);
+        let hunter = w.mobs.iter().filter(|m| !m.gone && match m.kind { MobKind::Warden => matches!(m.mode, Mode::Chase | Mode::Windup | Mode::Attack), MobKind::Reaper => true, _ => false })
+            .min_by(|a, b| far(a.x, a.y).total_cmp(&far(b.x, b.y))).map(|m| (m.x, m.y));
+        h.chase += (hunter.is_some() as i32 as f32 - h.chase) * (1. - (-dt * 5.).exp());
+        if let Some(at) = hunter { h.hunter = at; }
+
+        self.hunted(ctx, w, s, pen);
+        self.sights(ctx, w, s, pen);
+
+        // ---------------------------------------- top left: what is in your blood
+        let (x, mut y) = (8., 8.);
+        for (icon, name, until, full, c) in [(Icon::Swift, "Swift", p.swift_until, tuning::SWIFT_S, GOLD), (Icon::Mire, "Mired", p.mire_until, tuning::MIRE_S, [150, 200, 110, 255]), (Icon::Gloom, "Gloom", p.gloom_until, tuning::GLOOM_S, VIOLET)] {
+            let left = until - w.time;
+            if left <= 0. { continue; }
+            pen.icon(icon, x, y + 1.);
+            pen.text(x + 12., y, name, c, On::World);
+            pen.text(x + 44., y, &format!("{}s", left.ceil() as i32), TEXT, On::World);
+            bar(pen, r(x + 12., y + 9., 50., 4.), left / full, c);
+            y += 17.;
+        }
+
+        // ---------------------------------------- top right: the map, the mood of the floor
+        let map_at = corner(ctx);
+        self.corner_map(ctx, w, s, pen, map, map_at);
+        let band = tuning::heat_band(w.heat);
+        let mut y = map_at.bottom() + 5.;
+        // Six teeth for the alarm, filled from the left, and the same thing in words.
+        let teeth = (w.alarm.round() as i32).clamp(0, ALARM_MAX as i32);
+        for i in 0..ALARM_MAX as i32 { pen.icon(if i < teeth { Icon::HeatOn } else { Icon::HeatOff }, map_at.right() - 42. + i as f32 * 7., y); }
+        y += 11.;
+        let c = [DIM, TEXT, ORANGE, [250, 126, 84, 255], RED][band];
+        pen.line(r(ctx.w - 176., y, 170., 8.), Al::Right, &crate::satchel::heading(w.heat_name()), c, On::World);
+        y += LINE;
+        if !w.warden_says.is_empty() { pen.line(r(ctx.w - 176., y, 170., 8.), Al::Right, w.warden_says, if hunter.is_some() { RED } else { DIM }, On::World); }
+        y += LINE + 3.;
+
+        // ---------------------------------------- top middle: which way, then whatever is trying to kill you by the clock
+        self.compass(ctx, w, pen, r((ctx.w / 2.).round() - 66., 6., 132., 13.));
+        let bw = if tall { ctx.w - 16. } else { (ctx.w - 330.).clamp(130., 240.) };
+        let mut top = r(((ctx.w - bw) / 2.).round(), if tall { 118. } else { 29. }, bw, 30.);
+        if let Some(b) = &w.boss {
+            pen.line(top.top(10.), Al::Mid, "The Crown Warden", PALE, On::World);
+            bar(pen, top.top(8.), b.hp as f32 / b.max.max(1) as f32, [196, 44, 48, 255]);
+            top.top(3.);
+            if b.warning {
+                pen.line(top.top(10.), Al::Mid, if b.outer { "Get in close" } else { "Get back" }, ORANGE, On::World);
+                bar(pen, top.top(4.).pad((bw / 4.).round(), 0.), b.progress, ORANGE);
+            }
+            top.top(4.);
+        }
+        if let Some(a) = &w.arena {
+            let armed = w.time >= a.from;
+            pen.line(top.top(10.), Al::Mid, if armed { "Walk with the gap" } else { "The doors are down" }, PALE, On::World);
+            bar(pen, top.top(6.), if armed { (a.until - w.time) / (a.until - a.from).max(0.1) } else { 1. }, ORANGE);
+            top.top(4.);
+        }
+        if let Some(m) = &w.memory && m.room == p.room && !m.order.is_empty() {
+            let line = if m.playing { "Watch the plates".to_string() } else { format!("Plate {} of {}", (m.expect + 1).min(m.order.len()), m.order.len()) };
+            pen.line(top.top(13.), Al::Mid, &line, VIOLET, On::World);
+        }
+        // The newest line of narration, up here where no hand can cover it.
+        let age = w.time - w.notice_at;
+        if !w.notice.is_empty() && (0. ..6.).contains(&age) {
+            let side = map_at.w + if touch { 40. } else { 12. };
+            let nw = if tall { ctx.w - 24. } else { (ctx.w - side * 2.).min(320.) };
+            let nh = pen.height(&w.notice, nw);
+            pen.alpha = ease(age / 0.25) * (1. - smooth((age - 5.2) / 0.8));
+            pen.para(r(((ctx.w - nw) / 2.).round(), top.y, nw, nh), Al::Mid, &w.notice, TEXT, On::World);
+            pen.alpha = 1.;
+            top.top(nh + 4.);
+        }
+        let quiet = w.notice.is_empty() || !(0. ..6.).contains(&age);
+        if let Some((line, k)) = self.hints.say(w, quiet && ctx.records.runs < 6, dt) {
+            let nw = if tall { ctx.w - 24. } else { (ctx.w - (map_at.w + if touch { 40. } else { 12. }) * 2.).min(320.) };
+            let nh = pen.height(line, nw);
+            pen.alpha = k;
+            pen.para(r(((ctx.w - nw) / 2.).round(), top.y, nw, nh), Al::Mid, line, crate::matter::ETHER, On::World);
+            pen.alpha = 1.;
+            top.top(nh + 4.);
+        }
+        self.hud.low = top.y;
+        if s.captions { self.captions(ctx, w, pen, if tall { y.max(top.y) } else { y }, dt); }
+
+        self.status(ctx, w, s, pen, touch);
+        if touch { self.touch_overlay(ctx, w, pen); }
+        pen.layer();
+        if let Some(q) = &w.prompt { self.prompt(ctx, s, pen, q); }
+    }
+
+    fn corner_map(&mut self, ctx: &Ctx, w: &World, s: &Settings, pen: &mut Pen, map: &mut MapImage, at: R) {
+        self.chart.update(w, Style::Corner, 2, s.high_contrast, map);
+        pen.nine(Nine::Belt, at, WHITE);
+        if chart::dark(w) { pen.para(at.pad(6., (at.h - 20.) / 2.), Al::Mid, "The map has gone dark", VIOLET, On::Shade); return; }
+        let view = at.inset(3.);
+        self.plot(ctx, w, pen, map, view, (view.mid().0 - w.player.x * 2.).round(), (view.mid().1 - w.player.y * 2.).round(), 2.);
+    }
+    /// The map image with its signs and the player, its corner at (ox, oy), seen through `view`.
+    pub(crate) fn plot(&self, ctx: &Ctx, w: &World, pen: &mut Pen, map: &MapImage, view: R, ox: f32, oy: f32, k: f32) {
+        let clip = pen.clip.replace(view.moved(pen.dx, pen.dy));
+        let (mw, mh) = (map.w as f32, map.h as f32);
+        pen.quad(r(ox, oy, mw, mh), [0., 0., mw, mh], WHITE, Tex::Map);
+        chart::signs(w, |g| {
+            let (iw, ih) = pen.icon_size(g.icon);
+            let (sx, sy) = ((ox + g.x * k - iw / 2.).round(), (oy + g.y * k - ih / 2.).round());
+            pen.icon_tint(g.icon, sx, sy, if g.faint { [150, 140, 150, 255] } else { WHITE });
+            if g.n > 0 { pen.text(sx + iw + 2., sy, &g.n.to_string(), TEAL, On::World); }
+        });
+        // The player: an arrowhead the way they face, breathing so the eye finds it.
+        let (cx, cy) = (ox + w.player.x * k, oy + w.player.y * k);
+        if ctx.time % 1.2 < 0.9 || !matches!(self.base, Screen::Hud) { arrow(pen, cx, cy, ctx.view.yaw); }
+        pen.clip = clip;
+    }
+
+    /// What Use would do, just under the crosshair.
+    fn prompt(&self, ctx: &Ctx, s: &Settings, pen: &mut Pen, q: &gem_core::Prompt) {
+        let gw = if q.ok { bind_glyph(pen, ctx, s, Bind::Use, 0., 0., false) } else { 7. };
+        let lead = if gw > 0. { gw + 5. } else { 0. };
+        let most = (ctx.w - 24.).min(290.) - lead - 12.;
+        let mut tw = 0f32;
+        let n = pen.wrap(&q.text, most, |l| tw = tw.max(pen.width(l)));
+        let (bw, bh) = (tw + lead + 12., (n as f32 * LINE + 6.).max(17.));
+        let b = r(((ctx.w - bw) / 2.).round(), (ctx.h / 2.).round() + 19., bw, bh);
+        pen.nine(Nine::Tag, b, WHITE);
+        let ty = b.y + ((bh - n as f32 * LINE) / 2.).floor() + 1.;
+        if q.ok { bind_glyph(pen, ctx, s, Bind::Use, b.x + 6., b.y + ((bh - 13.) / 2.).floor(), true); } else { pen.icon(Icon::Cross, b.x + 6., b.y + (bh / 2.).floor() - 3.); }
+        pen.para(r(b.x + 6. + lead, ty, tw + 1., n as f32 * LINE), Al::Left, &q.text, if q.ok { TEXT } else { DIM }, On::Shade);
+    }
+
+    fn captions(&mut self, ctx: &Ctx, w: &World, pen: &mut Pen, mut y: f32, dt: f32) {
+        for c in &mut self.hud.captions {
+            c.t += dt;
+            pen.alpha = ease(c.t / 0.15) * (1. - smooth((c.t - 2.) / 0.5));
+            let (dx, dy) = (c.x - w.player.x, c.y - w.player.y);
+            let tw = pen.width(c.text);
+            pen.nine(Nine::Tag, r(ctx.w - 6. - tw - 20., y, tw + 20., 13.), WHITE);
+            // Up is ahead of you, down is behind.
+            let a = bearing(ctx, w, c.x, c.y);
+            let icon = if dx.hypot(dy) < 1.5 { Icon::Dot } else if a.sin().abs() > a.cos().abs() { if a.sin() > 0. { Icon::ArrowR } else { Icon::ArrowL } } else if a.cos() > 0. { Icon::ArrowU } else { Icon::ArrowD };
+            pen.icon_mid(icon, r(ctx.w - 18., y, 11., 13.), WHITE);
+            pen.text(ctx.w - 6. - tw - 16., y + 3., c.text, TEXT, On::Shade);
+            pen.alpha = 1.;
+            y += 14.;
+        }
+        self.hud.captions.retain(|c| c.t < 2.5);
+    }
+}
+
+/// An arrowhead of whole pixels pointing along `face`, edged in ink.
+fn arrow(pen: &mut Pen, x: f32, y: f32, face: f32) {
+    let (c, s) = (face.cos(), face.sin());
+    for (grow, col) in [(1f32, INK), (0., WHITE)] {
+        for j in -5..=5i32 { for i in -5..=5i32 {
+            let (fx, fy) = (i as f32 * c + j as f32 * s, -(i as f32) * s + j as f32 * c);
+            // Along the nose, and across it.
+            if fx <= 3.6 + grow && fx >= -2.4 - grow && fy.abs() <= (3.6 - fx) * 0.52 + grow * 0.6 { pen.rect(r((x + i as f32).floor(), (y + j as f32).floor(), 1., 1.), col); }
+        } }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gem_core::{Input, Phase, Weapon, nav};
+    use std::f32::consts::PI;
+
+    /// A real shot at a real Bonehand, and then what is left is left alone.
+    #[test]
+    fn what_lies_about_is_remarked_on_and_then_what_creeps() {
+        let (mut w, a) = (0..300).find_map(|seed| {
+            let mut w = World::new(seed, Delver::ALL[0]);
+            w.floor.things.clear();
+            let (x, y) = (w.player.x, w.player.y);
+            let a = (0..4).map(|k| k as f32 * PI / 2.).find(|a| [-0.45, 0., 0.45].iter().all(|s| nav::ray(&w.floor, x - a.sin() * s, y + a.cos() * s, *a, 12.) > 5.5))?;
+            let m = w.mobs.iter().find(|m| m.kind == MobKind::Bonehand)?.clone();
+            w.mobs = vec![m];
+            Some((w, a))
+        }).expect("a floor that starts in the open");
+        let m = &mut w.mobs[0];
+        (m.x, m.y, m.hp) = (w.player.x + a.cos() * 4., w.player.y + a.sin() * 4., 1);
+        (m.px, m.py) = (m.x, m.y);
+        m.set(Mode::Idle);
+        w.player.weapons.push(Weapon::Pistol);
+        w.equip(Weapon::Pistol);
+        (w.player.face, w.player.ready_at) = (a, 0.);
+        (w.phase, w.phase_t) = (Phase::Play, 0.);
+        for i in 0..8 { w.step(&Input { attack: i == 0, aim: Some(a), ..Default::default() }); }
+        assert!(w.loose().0 > 50);
+        let mut h = Hints::default();
+        // Turned away, so none of it comes.
+        let mut run = |h: &mut Hints, s: u32| for _ in 0..s * 60 { w.player.lives = 3; w.step(&Input { aim: Some(a + PI), ..Default::default() }); h.say(&w, false, 1. / 60.); };
+        run(&mut h, 2);
+        assert_eq!(h.said, [false; 4], "it has only just fallen");
+        run(&mut h, 3);
+        assert_eq!(h.said, [false, true, false, false]);
+        run(&mut h, 8);
+        assert_eq!(h.said, [false, true, true, false]);
+        assert_eq!(h.due, [1, 2]);
+    }
+}
