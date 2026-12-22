@@ -106,7 +106,7 @@ impl World {
     /// Something hot and something wet were in one place. What is left is a few hard crumbs, and steam.
     fn set_hard(&mut self, at: u32, into: Stuff) {
         let (x, y) = self.pools.spot(at);
-        for k in 0..3 { let a = whim(at + k) * 6.28; self.free(Grain::dust(x, y, 0.05, (a.cos() * 0.6, a.sin() * 0.6, 1.4), into, [64, 58, 60])); }
+        for k in 0..3 { let a = whim(at + k) * std::f32::consts::TAU; self.free(Grain::dust(x, y, 0.05, (a.cos() * 0.6, a.sin() * 0.6, 1.4), into, [64, 58, 60])); }
         self.steam(x, y);
     }
     /// Hisses, but not for every cell of a pool.

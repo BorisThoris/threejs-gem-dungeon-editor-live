@@ -129,9 +129,8 @@ fn squeeze(dx: vec2f, dy: vec2f) -> Look {
 /// What lies on the floor here. `over`: how wholly it covers; where nothing lies, how damp the stone beside it is.
 struct Lying { is: bool, color: vec3f, n: vec3f, glow: f32, gloss: f32, over: f32, marked: bool }
 const GRAINS: f32 = 24.0; // to a tile
-const CELLS: f32 = 4.0;
-fn pool(c: vec2i) -> vec4f { return textureLoad(pools, clamp(c, vec2i(0), vec2i(i32(CELLS) * 128 - 1)), 0) * vec4f(255.0, 1.0, 1.0, 1.0); }
-fn name_of(stuff: f32, k: i32) -> vec4f { return textureLoad(pools, vec2i(i32(stuff - 0.5) * 3 + k, i32(CELLS) * 128), 0); }
+fn pool(c: vec2i) -> vec4f { return textureLoad(ground, clamp(c, vec2i(0), vec2i(i32(CELLS) * MAP - 1)), 0) * vec4f(255.0, 1.0, 1.0, 1.0); }
+fn name_of(stuff: f32, k: i32) -> vec4f { return textureLoad(ground, vec2i(i32(stuff - 0.5) * 3 + k, i32(CELLS) * MAP), 0); }
 
 fn lying(at: vec2f, water: bool, floor_: vec3f, ao: f32) -> Lying {
     var o: Lying;

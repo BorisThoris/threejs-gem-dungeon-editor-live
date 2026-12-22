@@ -23,7 +23,11 @@ struct Globals {
 @group(0) @binding(0) var<uniform> g: Globals;
 @group(0) @binding(1) var atlas_color: texture_2d<f32>;
 @group(0) @binding(2) var atlas_aux: texture_2d<f32>;
-@group(0) @binding(3) var tiles: texture_2d<f32>; // r: solid, g: furniture's height / 8, b: height of the opening overhead / 8
+// What lies on the floor, cell by cell; a row of what each stuff looks like (pools.rs); then the tiles, r: solid,
+// g: furniture's height / 8, b: height of the opening overhead / 8.
+@group(0) @binding(3) var ground: texture_2d<f32>;
+const CELLS: f32 = 4.0;
+const MAP: i32 = 128;
 @group(0) @binding(4) var ui_sheet: texture_2d<f32>;
 @group(0) @binding(5) var ui_map: texture_2d<f32>;
 @group(0) @binding(6) var smooth_: sampler;
@@ -32,7 +36,6 @@ struct Globals {
 @group(0) @binding(9) var flat_aux: texture_2d_array<f32>;
 @group(0) @binding(10) var wall_color: texture_2d_array<f32>;
 @group(0) @binding(11) var wall_aux: texture_2d_array<f32>;
-@group(0) @binding(12) var pools: texture_2d<f32>; // what lies on the floor, cell by cell, and what each stuff looks like (pools.rs)
 @group(1) @binding(0) var t0: texture_2d<f32>;
 @group(1) @binding(1) var t1: texture_2d<f32>;
 @group(1) @binding(2) var t2: texture_2d<f32>;
@@ -111,7 +114,7 @@ fn band(l: vec3f, dots: f32) -> vec3f {
     return l * (mix(q * q, m, 0.35) / m);
 }
 
-fn tile_at(t: vec2i) -> vec4f { return textureLoad(tiles, clamp(t, vec2i(0), vec2i(g.out_.zw) - 1), 0); }
+fn tile_at(t: vec2i) -> vec4f { return textureLoad(ground, clamp(t, vec2i(0), vec2i(g.out_.zw) - 1) + vec2i(0, i32(CELLS) * MAP + 1), 0); }
 
 /// How much light gets from b to a: a walk over the tile grid, the one the rules use (`nav::clear`), with height added:
 /// a ray also has to pass under every lintel, under a door that is only part way up, and over low furniture.

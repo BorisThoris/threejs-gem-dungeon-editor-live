@@ -40,9 +40,9 @@ pub struct Pools {
 
 impl Pools {
     pub fn frame(&mut self, gpu: &Gpu, world: Option<&World>, lens: Lens, dt: f32) {
-        if self.lens != Some(lens) { self.lens = Some(lens); gpu.send_pools(0, WIDE, bytemuck::cast_slice(&names(lens)), WIDE, (WIDE, 1)); }
+        if self.lens != Some(lens) { self.lens = Some(lens); gpu.send_ground(0, WIDE, bytemuck::cast_slice(&names(lens)), WIDE, (WIDE, 1)); }
         self.since += dt;
-        if let Some((x0, y0, x1, y1)) = self.follow(world, dt) { gpu.send_pools(x0, y0, bytemuck::cast_slice(&self.card[y0 * WIDE + x0..]), WIDE, (x1 - x0, y1 - y0)); }
+        if let Some((x0, y0, x1, y1)) = self.follow(world, dt) { gpu.send_ground(x0, y0, bytemuck::cast_slice(&self.card[y0 * WIDE + x0..]), WIDE, (x1 - x0, y1 - y0)); }
     }
 
     /// Brings `card` up to the world, and says which part of it is not what it was.

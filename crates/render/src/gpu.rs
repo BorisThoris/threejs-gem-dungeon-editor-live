@@ -55,7 +55,7 @@ pub struct Gpu {
     pub pipes: Pipes, group: BindGroupLayout, /// What bodies are posed from: see `grains`.
     pub bodies: BindGroupLayout, shared: BindGroupLayout, samplers: [Sampler; 2], blank: TextureView, /// Floors and ceilings, then walls: colour and shape of each.
     surfaces: [TextureView; 4],
-    pub globals: Buffer, pub common: BindGroup, atlas: [TextureView; 2], sheet: TextureView, map: (TextureView, (u32, u32)), map_tex: Texture, tiles: Texture, pools: Texture,
+    pub globals: Buffer, pub common: BindGroup, atlas: [TextureView; 2], sheet: TextureView, map: (TextureView, (u32, u32)), map_tex: Texture, ground: Texture,
     pub slabs: (Buffer, u32), pub instances: Buffer, pub hdr: TextureFormat, pub range: f32, pub clock: Option<Clock>,
     /// What the swarm can keep its grains in: full floats, half floats, or nothing it can draw into (see swarm.rs).
     pub sim: Option<TextureFormat>,
@@ -93,6 +93,8 @@ pub fn texture(d: &Device, label: &str, w: u32, h: u32, format: TextureFormat, u
     d.create_texture(&TextureDescriptor { label: Some(label), size: Extent3d { width: w.max(1), height: h.max(1), depth_or_array_layers: 1 }, mip_level_count: 1, sample_count: 1, dimension: TextureDimension::D2, format, usage, view_formats: &[], texture_binding_view_dimension: None })
 }
 fn view(t: &Texture) -> TextureView { t.create_view(&TextureViewDescriptor::default()) }
+/// The row of the ground's picture where the tiles begin, under the pools and the names of their stuffs.
+const TILES: usize = crate::pools::WIDE + 1;
 fn send(q: &Queue, t: &Texture, w: u32, h: u32, rgba: &[u8]) {
     if w == 0 || h == 0 || rgba.len() < (w * h * 4) as usize { return; }
     q.write_texture(t.as_image_copy(), &rgba[..(w * h * 4) as usize], TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 4), rows_per_image: None }, Extent3d { width: w, height: h, depth_or_array_layers: 1 });
@@ -149,7 +151,7 @@ impl Gpu {
         let shared = d.create_bind_group_layout(&BindGroupLayoutDescriptor { label: Some("shared"), entries: &[
             BindGroupLayoutEntry { binding: 0, visibility: ShaderStages::VERTEX_FRAGMENT, ty: BindingType::Buffer { ty: BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }, count: None },
             tex(1), tex(2), tex(3), tex(4), tex(5),
-            filter(6), filter(7), array(8), array(9), array(10), array(11), tex(12),
+            filter(6), filter(7), array(8), array(9), array(10), array(11),
         ] });
         let group = d.create_bind_group_layout(&BindGroupLayoutDescriptor { label: Some("pass"), entries: &[tex(0), tex(1), tex(2)] });
         let layout = d.create_pipeline_layout(&PipelineLayoutDescriptor { label: None, bind_group_layouts: &[Some(&shared), Some(&group)], immediate_size: 0 });
@@ -207,10 +209,9 @@ impl Gpu {
         let sheet = view(&image(d, &queue, "ui sheet", sheet.0, sheet.1, TextureFormat::Rgba8Unorm, sheet.2));
         let map_tex = image(d, &queue, "ui map", 1, 1, TextureFormat::Rgba8Unorm, &[0; 4]);
         let map = (view(&map_tex), (1, 1));
-        let tiles = image(d, &queue, "tiles", MAP as u32, MAP as u32, TextureFormat::Rgba8Unorm, &[]);
-        let wide = crate::pools::WIDE as u32;
-        let pools = image(d, &queue, "pools", wide, wide + 1, TextureFormat::Rgba8Unorm, &[]);
-        let common = common(d, &shared, &globals, &pages, [&tiles, &pools], &sheet, &map.0, &samplers, &surfaces);
+        // The pools, a row that names their stuffs, and the tiles: one picture, for WebGL 2 lets a pipeline have no more than sixteen.
+        let ground = image(d, &queue, "ground", crate::pools::WIDE as u32, (TILES + MAP) as u32, TextureFormat::Rgba8Unorm, &[]);
+        let common = common(d, &shared, &globals, &pages, &ground, &sheet, &map.0, &samplers, &surfaces);
         let slabs = (vertices(d, 64), 0);
         let instances = vertices(d, 1 << 19);
         let clock = d.features().contains(Features::TIMESTAMP_QUERY).then(|| Clock {
@@ -219,7 +220,7 @@ impl Gpu {
             read: d.create_buffer(&BufferDescriptor { label: None, size: 16, usage: BufferUsages::MAP_READ | BufferUsages::COPY_DST, mapped_at_creation: false }),
             state: Default::default(), wait: 0, ms: 0., period: queue.get_timestamp_period(),
         });
-        Gpu { info: adapter.get_info(), pipes, group, bodies, shared, samplers, blank, surfaces, globals, common, atlas: pages, sheet, map, map_tex, tiles, pools, slabs, instances, hdr, range, clock, sim, device, queue }
+        Gpu { info: adapter.get_info(), pipes, group, bodies, shared, samplers, blank, surfaces, globals, common, atlas: pages, sheet, map, map_tex, ground, slabs, instances, hdr, range, clock, sim, device, queue }
     }
 
     pub fn targets(&self, w: u32, h: u32) -> Targets {
@@ -239,11 +240,11 @@ impl Gpu {
         }
     }
 
-    pub fn send_tiles(&self, texels: &[[u8; 4]]) { send(&self.queue, &self.tiles, MAP as u32, MAP as u32, bytemuck::cast_slice(texels)); }
+    pub fn send_tiles(&self, texels: &[[u8; 4]]) { if texels.len() >= MAP * MAP { self.send_ground(0, TILES, bytemuck::cast_slice(texels), MAP, (MAP, MAP)); } }
 
     /// Part of the picture of what lies on the floor: `texels` starts at its first and goes on for whole rows of `row`.
-    pub fn send_pools(&self, x: usize, y: usize, texels: &[u8], row: usize, (w, h): (usize, usize)) {
-        let into = TexelCopyTextureInfo { texture: &self.pools, mip_level: 0, origin: Origin3d { x: x as u32, y: y as u32, z: 0 }, aspect: TextureAspect::All };
+    pub fn send_ground(&self, x: usize, y: usize, texels: &[u8], row: usize, (w, h): (usize, usize)) {
+        let into = TexelCopyTextureInfo { texture: &self.ground, mip_level: 0, origin: Origin3d { x: x as u32, y: y as u32, z: 0 }, aspect: TextureAspect::All };
         let end = ((h - 1) * row + w) * 4;
         self.queue.write_texture(into, &texels[..end], TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row as u32 * 4), rows_per_image: None }, Extent3d { width: w as u32, height: h as u32, depth_or_array_layers: 1 });
     }
@@ -253,7 +254,7 @@ impl Gpu {
         if self.map.1 != (w, h) {
             self.map_tex = image(&self.device, &self.queue, "ui map", w, h, TextureFormat::Rgba8Unorm, &[]);
             self.map = (view(&self.map_tex), (w, h));
-            self.common = common(&self.device, &self.shared, &self.globals, &self.atlas, [&self.tiles, &self.pools], &self.sheet, &self.map.0, &self.samplers, &self.surfaces);
+            self.common = common(&self.device, &self.shared, &self.globals, &self.atlas, &self.ground, &self.sheet, &self.map.0, &self.samplers, &self.surfaces);
         }
         send(&self.queue, &self.map_tex, w, h, rgba);
     }
@@ -276,12 +277,26 @@ pub fn vertices(d: &Device, bytes: usize) -> Buffer {
     d.create_buffer(&BufferDescriptor { label: Some("instances"), size: bytes.next_power_of_two() as u64, usage: BufferUsages::VERTEX | BufferUsages::COPY_DST, mapped_at_creation: false })
 }
 
-fn common(d: &Device, layout: &BindGroupLayout, globals: &Buffer, atlas: &[TextureView; 2], floor: [&Texture; 2], sheet: &TextureView, map: &TextureView, samplers: &[Sampler; 2], surfaces: &[TextureView; 4]) -> BindGroup {
+fn common(d: &Device, layout: &BindGroupLayout, globals: &Buffer, atlas: &[TextureView; 2], ground: &Texture, sheet: &TextureView, map: &TextureView, samplers: &[Sampler; 2], surfaces: &[TextureView; 4]) -> BindGroup {
     let t = |binding, v| BindGroupEntry { binding, resource: BindingResource::TextureView(v) };
-    let [tiles, pools] = floor.map(view);
+    let ground = view(ground);
     d.create_bind_group(&BindGroupDescriptor { label: Some("shared"), layout, entries: &[
-        BindGroupEntry { binding: 0, resource: globals.as_entire_binding() }, t(1, &atlas[0]), t(2, &atlas[1]), t(3, &tiles), t(4, sheet), t(5, map),
+        BindGroupEntry { binding: 0, resource: globals.as_entire_binding() }, t(1, &atlas[0]), t(2, &atlas[1]), t(3, &ground), t(4, sheet), t(5, map),
         BindGroupEntry { binding: 6, resource: BindingResource::Sampler(&samplers[0]) }, BindGroupEntry { binding: 7, resource: BindingResource::Sampler(&samplers[1]) },
-        t(8, &surfaces[0]), t(9, &surfaces[1]), t(10, &surfaces[2]), t(11, &surfaces[3]), t(12, &pools),
+        t(8, &surfaces[0]), t(9, &surfaces[1]), t(10, &surfaces[2]), t(11, &surfaces[3]),
     ] })
+}
+
+#[cfg(test)]
+mod tests {
+    /// WebGL 2 has sixteen places for pictures, and this counts the most any one pipeline is laid out for.
+    #[test]
+    fn no_pipeline_has_more_pictures_than_webgl_has_places() {
+        let pictures = |s: &str, group: u32| s.lines().filter(|l| l.starts_with(&format!("@group({group})")) && l.contains(": texture_")).count();
+        let common = include_str!("shaders/common.wgsl");
+        let shared = pictures(common, 0) + pictures(common, 1);
+        for (name, s) in [("grain", include_str!("shaders/grain.wgsl")), ("swarm_draw", include_str!("shaders/swarm_draw.wgsl")), ("swarm_step", include_str!("shaders/swarm_step.wgsl")), ("ether_pour", include_str!("shaders/ether_pour.wgsl"))] {
+            assert!(shared + pictures(s, 2) <= 16, "{name} is laid out for {} pictures", shared + pictures(s, 2));
+        }
+    }
 }

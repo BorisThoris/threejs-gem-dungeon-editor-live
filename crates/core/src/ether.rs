@@ -692,7 +692,7 @@ impl World {
         if tile(to.0, x) && !open(to.0, y) { to.0 = x; }
         if tile(to.1, y) && !open(to.0, to.1) { to.1 = y; }
         // Up and down as it goes, each in its own time: there and back in a third of a second.
-        let hop = (time * 2.9 + k as f32 * 0.318).fract() - 0.5;
+        let hop = (time * 2.9 + k as f32 * 0.32).fract() - 0.5;
         let h = self.heap(to.0, to.1) + GRAIN * 0.5 + 0.03 * (1. - 4. * hop * hop);
         let g = &mut self.grains[k];
         (g.x, g.y, g.h) = (to.0, to.1, h);
