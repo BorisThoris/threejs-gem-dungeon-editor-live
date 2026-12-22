@@ -95,6 +95,8 @@ pub fn blueprint(f: Figure) -> Blueprint {
         let list = [gi as u16];
         // Who can cover or shade it at all.
         let near: Vec<u16> = all.iter().copied().filter(|&o| (balls[o as usize].0 - balls[gi].0).len() < balls[o as usize].1 + balls[gi].1 + 0.45).collect();
+        // What it wears throws no shade on it: it may be gone.
+        let bare: Vec<u16> = near.iter().copied().filter(|&o| !m.worn(o)).collect();
         let solid = stuff_of(m.prims[g.from].mat.ramp).unwrap_or(Stuff::Ash);
         for p in &m.prims[g.from..g.to] {
             if p.mat.void { continue; }
@@ -114,7 +116,7 @@ pub fn blueprint(f: Figure) -> Blueprint {
                 let i = id as usize;
                 let p = &m.prims[i];
                 if p.mat.void { continue; }
-                let rgb = tint(&m, &near, p, at, n);
+                let rgb = tint(&m, if p.worn { &near } else { &bare }, p, at, n);
                 // A square sticks out by half its width: it sits that much deeper, or as deep as there is.
                 let deep = 0.45 * gap;
                 seen.add(at);
@@ -122,7 +124,7 @@ pub fn blueprint(f: Figure) -> Blueprint {
                 spots.push(at);
                 let at = if let Shape::Cloth(_) = p.shape { at } else { at - n * (-m.dist(at - n * deep, &list).0).clamp(0., deep) };
                 let (part, own) = place(p, first[i], p.r.back(at - p.t));
-                slots.push(Slot { part, at: own * k, normal: p.r.back(n), rgb, stuff: p.mat.stuff.or_else(|| stuff_of(p.mat.ramp)).unwrap_or(solid), glow: (p.mat.glow * 255.) as u8, zone: p.zone });
+                slots.push(Slot { part, at: own * k, normal: p.r.back(n), rgb, stuff: p.mat.stuff.or_else(|| stuff_of(p.mat.ramp)).unwrap_or(solid), glow: (p.mat.glow * 255.) as u8, zone: p.zone, worn: p.worn });
             }
         }
     }
@@ -142,7 +144,7 @@ pub fn blueprint(f: Figure) -> Blueprint {
     let fire = |s: &&Slot| s.stuff == Stuff::Ember && s.glow > 200;
     let flame = (0..parts as u16).map(|p| (slots.iter().filter(fire).filter(|s| s.part == p).count(), p)).max_by_key(|&(n, p)| (n, std::cmp::Reverse(p))).filter(|b| b.0 > 0).map(|(n, p)| (p, slots.iter().filter(fire).filter(|s| s.part == p).fold(V::default(), |a, s| a + s.at) * (1. / n as f32)));
     let wide = spots.iter().fold((0f32, 0f32), |a, p| (a.0.max(p.1.abs()), a.1.max(p.2)));
-    let near = neighbours(&spots, gap);
+    let near = neighbours(&spots, &slots.iter().map(|s| s.worn).collect::<Vec<_>>(), gap);
     Blueprint { plan: Plan { slots, parts, size: (wide.0 * 2. * k, wide.1 * k), grain, flame, near }, rest }
 }
 
@@ -187,7 +189,7 @@ fn dots(m: &Model, all: &[u16], k: f32, first: &[usize], slots: &mut Vec<Slot>, 
             let o = |i: i32| ((i as f32 + 0.5) / n as f32 * 2. - 1.) * half;
             let at = c + x * o(j % n) + y * o(j / n) + d.n * 0.012;
             let (part, own) = place(p, first[i], p.r.back(at - p.t));
-            slots.push(Slot { part, at: own * k, normal: p.r.back(d.n), rgb: bytes(d.rgb), stuff: if d.glow > 0.5 { if d.rgb & 255 > (d.rgb >> 16) { Stuff::Ether } else { Stuff::Ember } } else { stuff_of(p.mat.ramp).unwrap_or(Stuff::Ash) }, glow: (d.glow * 255.) as u8, zone: p.zone });
+            slots.push(Slot { part, at: own * k, normal: p.r.back(d.n), rgb: bytes(d.rgb), stuff: if d.glow > 0.5 { if d.rgb & 255 > (d.rgb >> 16) { Stuff::Ether } else { Stuff::Ember } } else { stuff_of(p.mat.ramp).unwrap_or(Stuff::Ash) }, glow: (d.glow * 255.) as u8, zone: p.zone, worn: p.worn });
             spots.push(at);
         }
     }
@@ -320,8 +322,11 @@ impl Cells {
     }
 }
 
+/// What a plate hangs by, at most.
+const STRAPS: usize = 12;
 /// Up to five close by, each naming the other; then whatever hangs apart is tied to the nearest thing with a slot left.
-fn neighbours(spots: &[V], gap: f32) -> Vec<[u16; 6]> {
+/// The body is tied together first and by itself, so that it holds without what it wears; that hangs on it by straps.
+fn neighbours(spots: &[V], worn: &[bool], gap: f32) -> Vec<[u16; 6]> {
     let n = spots.len();
     let (mut near, mut held) = (vec![[NONE; 6]; n], vec![0usize; n]);
     let mut root: Vec<u32> = (0..n as u32).collect();
@@ -349,18 +354,19 @@ fn neighbours(spots: &[V], gap: f32) -> Vec<[u16; 6]> {
         let c = cell(p);
         for x in -1..=1 { for y in -1..=1 { for z in -1..=1 {
             let b = Cells::bucket([c[0] + x, c[1] + y, c[2] + z]);
-            for &(q, j) in &packed[start[b] as usize..start[b + 1] as usize] { let o = q - p; let d = o.dot(o); if j as usize > i && d < side * side { close[i].push((d.sqrt(), j)); } }
+            for &(q, j) in &packed[start[b] as usize..start[b + 1] as usize] { let o = q - p; let d = o.dot(o); if j as usize > i && d < side * side && worn[i] == worn[j as usize] { close[i].push((d.sqrt(), j)); } }
         } } }
         close[i].sort_by(|a, b| a.0.total_cmp(&b.0));
     }
     for r in [0.8, 1.15, 1.7] {
         for (i, close) in close.iter().enumerate() { for &(d, j) in close { if d >= r * gap { break; } tie(i, j as usize, 5, &mut near, &mut root); } }
     }
+    let mut dressed = !worn.contains(&true);
     loop {
         // Every loose piece reaches for the nearest thing that is not itself, the smallest first.
         let mut pieces: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
-        for i in 0..n { pieces.entry(top(&mut root, i)).or_default().push(i); }
-        if pieces.len() < 2 { return near; }
+        for i in (0..n).filter(|&i| dressed || !worn[i]) { pieces.entry(top(&mut root, i)).or_default().push(i); }
+        if pieces.len() < 2 { if dressed { return near; } dressed = true; continue; }
         let mut pieces: Vec<Vec<usize>> = pieces.into_values().collect();
         pieces.sort_by_key(|p| (p.len(), p[0]));
         pieces.pop();
@@ -371,10 +377,15 @@ fn neighbours(spots: &[V], gap: f32) -> Vec<[u16; 6]> {
             let free: Vec<usize> = piece.iter().copied().filter(|&i| near[i][5] == NONE).collect();
             let free: Vec<usize> = free.iter().copied().step_by(free.len().div_ceil(256).max(1)).collect();
             for j in 0..n {
-                if near[j][5] != NONE || top(&mut root, j) == own { continue; }
+                if near[j][5] != NONE || !dressed && worn[j] || top(&mut root, j) == own { continue; }
                 for &i in &free { let o = spots[i] - spots[j]; if o.dot(o) < best.0 { best = (o.dot(o), i, j); } }
             }
             if best.0 < f32::MAX { tie(best.1, best.2, 6, &mut near, &mut root); }
+            if !worn[piece[0]] { continue; }
+            for &i in free.iter().step_by(free.len().div_ceil(STRAPS).max(1)) {
+                let to = (0..n).filter(|&j| !worn[j] && near[j][5] == NONE).map(|j| { let o = spots[i] - spots[j]; (o.dot(o), j) }).min_by(|a, b| a.0.total_cmp(&b.0));
+                if let Some((_, j)) = to.filter(|_| near[i][5] == NONE) { tie(i, j, 6, &mut near, &mut root); }
+            }
         }
     }
 }

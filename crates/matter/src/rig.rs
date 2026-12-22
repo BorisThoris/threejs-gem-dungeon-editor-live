@@ -113,8 +113,9 @@ pub fn delver(act: Act, t: f32) -> Pose {
 
 // ---------------------------------------------------------------- limbs, and things to hold
 pub fn legs(m: &mut Model, b: &Body, j: &Joints, cloth: Mat, boot: Mat, r: f32) {
-    let zone = std::mem::replace(&mut m.zone, Zone::Legs);
+    let zone = m.zone;
     for i in 0..2 {
+        m.zone = [Zone::LegL, Zone::LegR][i];
         let s = b.size;
         let side = if i == 0 { -1. } else { 1. };
         let hip = v(j.hips.0, j.hips.1 + side * b.hips * 0.8 * s, j.hips.2);

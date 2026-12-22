@@ -10,9 +10,9 @@ use crate::grains::{Grains, Pose, lifted, still};
 use gem_art::{Atlas, Rect, Sprite};
 use gem_core::map::{Door, DoorKind, Floor, Goods, MobKind, Puzzle, Thing, ThingKind, is_hung};
 use gem_core::nav::clear;
-use gem_core::ether::figure;
+use gem_core::props::{askew, stance};
 use gem_core::{Ev, Event, Item, Light, LightKind, Mob, Mode, Relic, Weapon, World, tuning::*};
-use gem_matter::{Act, Figure, span};
+use gem_matter::{Act, Figure, Part, V, pose, span, yaw};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -51,6 +51,10 @@ pub struct Scene {
     lights: Vec<Light>,
 }
 
+/// Bodies are told apart by number; these keep furniture and lost weapons clear of the creatures'.
+const PROPS: u32 = 1 << 30;
+const LOST: u32 = 1 << 29;
+
 /// Light on the hand that holds it, before the lamp's own strength.
 const IN_HAND: f32 = 0.085;
 
@@ -88,6 +92,7 @@ impl Scene {
             let g = s.level.ground_at(s.cam.eye[0], s.cam.eye[1]);
             self.caster(s.cam.eye[0], s.cam.eye[1], 0.25, g + 1.6);
             self.creatures(s, w, fx, m);
+            self.broken(s, w, m);
             self.scorches(s, w, atlas);
             m.free(&w.grains, s.alpha, s.cam.eye, s.cam.fwd, |x, y| s.level.ground_at(x, y));
         }
@@ -116,6 +121,20 @@ impl Scene {
         }
     }
 
+    /// Furniture that has been hit, and what was struck out of somebody's hand: bodies like any other, that nobody is in.
+    fn broken(&mut self, s: &Shot, w: &World, out: &mut Grains) {
+        for p in &w.props {
+            let t = &w.floor.things[p.thing];
+            let Some((f, face)) = stance(t).filter(|_| !t.gone && s.cam.sees([t.x, t.y, 0.6], 1.6)) else { continue };
+            out.body(PROPS | p.thing as u32, f, &p.body, foot(t, s.level), 0., 0., |parts, _| {
+                let turn = yaw(face);
+                pose(f, Act::Idle, 0., parts);
+                for q in parts { *q = Part { at: turn.go(q.at) + V(t.x, t.y, 0.), turn: turn.then(q.turn) }; }
+            });
+        }
+        for l in &w.lost { if s.cam.sees([l.at.0, l.at.1, l.at.2], 1.2) { out.body(LOST | l.id, l.figure, &l.body, s.level.ground_at(l.at.0, l.at.1), 0., 0., |parts, _| parts.clone_from(&l.parts)); } }
+    }
+
     fn creature(&mut self, m: &Mob, x: f32, y: f32, g: f32, s: &Shot, fx: &mut Fx, far: f32, out: &mut Grains) {
         use MobKind::*;
         // Footprint, and how tall a shadow it throws.
@@ -139,7 +158,7 @@ impl Scene {
             }
         } else if m.kind == Sentry {
             out.put(Pose { glow: if m.mode == Mode::Idle { 0. } else { 0.1 }, ..still(Figure::Sentry, [x, y, g], m.v) });
-        } else if m.body.skin.is_empty() || m.body.left > 0 { out.body(m.id, figure(m.kind), &m.body, g, flash, warn, |parts, spare| m.stand(s.alpha, parts, spare)); }
+        } else if m.body.skin.is_empty() || m.body.left > 0 { out.body(m.id, m.figure(), &m.body, g, flash, warn, |parts, spare| m.stand(s.alpha, parts, spare)); }
         let up = (1. - m.h * 0.2).max(0.3) * if m.body.skin.is_empty() { 1. } else { (m.body.left as f32 / m.body.skin.len() as f32).sqrt() };
         if up > 0.05 { self.shade(x, y, g, r * up * 1.2, 0.6 * up); }
         if dead { return; }
@@ -184,6 +203,7 @@ impl Scene {
         self.keys.resize(f.rooms.len(), 0xcbf2_9ce4_8422_2325);
         let mix = |k: &mut u64, v: u64| *k = (*k ^ v).wrapping_mul(0x100_0000_01b3);
         for t in &f.things { mix(&mut self.keys[t.room], t.gone as u64 | (t.on as u64) << 1 | (t.state.min(3) as u64) << 2 | (t.n as u64 & 255) << 4 | ((veins && t.kind == ThingKind::Vein) as u64) << 12 | (t.id as u64) << 16); }
+        if let Some(w) = s.world { for p in &w.props { mix(&mut self.keys[f.things[p.thing].room], 91 + p.thing as u64); } }
         for t in &self.stumps { let r = f.room_of(t.0, t.1).max(0) as usize; mix(&mut self.keys[r], 77); }
         self.look_about(s);
         let (ex, ey) = (s.cam.eye[0], s.cam.eye[1]);
@@ -193,7 +213,7 @@ impl Scene {
             let round = (r.w as f32).hypot(r.h as f32) * 0.5;
             if (mid[0] - ex).hypot(mid[1] - ey) - round > 26. { continue; }
             out.room(i, self.keys[i], unseen[i] < 0.6, |to| {
-                for t in f.things.iter().filter(|t| t.room == i) { dress(t, s.level, veins, to); }
+                for (_, t) in f.things.iter().enumerate().filter(|(k, t)| t.room == i && s.world.is_none_or(|w| w.prop(*k).is_none())) { dress(t, s.level, veins, to); }
                 for (x, y, crate_) in stumps { if f.room_of(*x, *y).max(0) as usize == i { to.push(still(if *crate_ { Figure::CrateStump } else { Figure::BarrelStump }, [*x, *y, s.level.ground_at(*x, *y)], 0.)); } }
             });
         }
@@ -534,8 +554,7 @@ fn dress(t: &Thing, level: &Level, veins: bool, to: &mut Vec<Pose>) {
     let at = [t.x, t.y, foot(t, level)];
     if t.gone { if t.kind == Torch { to.push(still(Figure::TorchStub, at, t.face)); } return; }
     let v = t.v as usize;
-    // Nothing carried down by hand stands quite straight.
-    let askew = t.face + ((t.id * 37 % 11) as f32 - 5.) * 0.05;
+    let askew = askew(t);
     let open = |f: Figure, k: f32| Pose { act: Act::Open, t: k, ..still(f, at, t.face) };
     let p = match t.kind {
         Pillar => still(Figure::Pillar, at, t.face), Barrel => still(Figure::Barrel, at, askew), Crate => still(Figure::Crate, at, askew), Urn => still(Figure::Urn, at, askew),

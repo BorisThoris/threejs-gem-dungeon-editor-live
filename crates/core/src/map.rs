@@ -119,7 +119,7 @@ pub fn is_hung(k: ThingKind) -> bool { matches!(k, ThingKind::Torch | ThingKind:
 pub fn is_trap(k: ThingKind) -> bool { matches!(k, ThingKind::Spikes | ThingKind::Dart | ThingKind::Flag) }
 /// Somebody will want to lay a hand on it, so there must be somewhere to stand.
 fn matters(k: ThingKind) -> bool { use ThingKind::*; matches!(k, Gem | Chest | Key | Stand | Shopkeeper | Font | Lectern | Plate | Plinth | Stairs | Nest | Vein | Writing) }
-pub fn is_breakable(k: ThingKind) -> bool { matches!(k, ThingKind::Barrel | ThingKind::Crate | ThingKind::Urn) }
+pub fn is_breakable(k: ThingKind) -> bool { matches!(k, ThingKind::Barrel | ThingKind::Crate | ThingKind::Urn | ThingKind::Table | ThingKind::Shelf) }
 
 #[derive(Clone, Copy, Default, PartialEq)]
 pub struct Options { /// Foreman's Tally: more paying rooms.

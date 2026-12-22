@@ -5,12 +5,12 @@
 
 use crate::data::*;
 use crate::ether::Cut;
-use gem_matter::V;
+use gem_matter::{Can, V};
 use crate::map::*;
 use crate::nav::{self, FAR, clear};
 use crate::sim::angle_gap;
 use crate::state::*;
-use crate::tuning::ether::HUSK_GIVES_UP;
+use crate::tuning::ether::{HUSK_GIVES_UP, PICKS_UP, STOOPS};
 use crate::tuning::*;
 use std::f32::consts::PI;
 
@@ -327,6 +327,8 @@ impl World {
         let husk = m.kind == MobKind::Husk;
         // Light is hard on a thing that is mostly gaps.
         let speed = BONE_SPEED * m.legs() * if husk { if self.beamed(m.x, m.y) { 0.35 } else { 0.8 } } else { 1. };
+        // With nothing in its hands it has to come closer.
+        let reach = if m.disarmed() { BONE_CLAWS } else { BONE_REACH };
         match m.mode {
             Mode::Idle if husk => if m.t > 1.5 && d < 14. { m.set(Mode::Chase); m.timer = 6.; },
             Mode::Sleep | Mode::Idle => { if m.mode == Mode::Idle && m.t > 5. { m.set(Mode::Sleep); } }
@@ -336,14 +338,28 @@ impl World {
             Mode::Chase => {
                 if self.sees_player(m, true) { m.timer = 6.; } else { m.timer -= DT; }
                 if m.timer < 0. { m.set(Mode::Idle); return; }
-                if d < BONE_REACH && self.sees_player(m, false) { m.face = dir; m.set(Mode::Windup); return; }
+                // Empty-handed, it goes for what it lost, if it has a hand to take it with and you are not on top of it.
+                if m.disarmed() && m.can(Can::Grip) > 0. && d > BONE_CLAWS + 0.3 {
+                    if let Some((i, far)) = self.mislaid(m) {
+                        let to = (self.lost[i].at.0, self.lost[i].at.1);
+                        if far < PICKS_UP { m.face = (to.1 - m.y).atan2(to.0 - m.x); m.set(Mode::Kneel); return; }
+                        if open_line(&self.floor, (m.x, m.y), to, 0.3, &self.sim.walk) { self.go(m, to, speed, 0.3); return; }
+                    }
+                }
+                if d < reach && self.sees_player(m, false) { m.face = dir; m.set(Mode::Windup); return; }
                 if d < 6. && open_line(&self.floor, (m.x, m.y), (self.player.x, self.player.y), 0.3, &self.sim.walk) { let p = (self.player.x, self.player.y); self.go(m, p, speed, 0.3); }
                 else { self.follow(m, Way::ToPlayer, speed, 0.3); }
             }
+            // Down for it, and up again with it, unless somebody has it off the floor first.
+            Mode::Kneel => if m.t > STOOPS {
+                if let Some((i, _)) = self.mislaid(m).filter(|(_, far)| *far < PICKS_UP + 0.3) { self.rearm(m, i); }
+                m.set(Mode::Chase);
+                m.timer = 6.;
+            },
             Mode::Windup => if m.t > BONE_WINDUP * m.arms() {
                 m.set(Mode::Attack);
                 self.emit(Ev::BoneSwing, m.x, m.y, 0.);
-                if d < BONE_REACH + 0.2 && angle_gap(dir, m.face) < 1. && self.sees_player(m, false) { self.hurt(if husk { "the pieces you left" } else { "a Bonehand" }, m.x, m.y); }
+                if d < reach + 0.2 && angle_gap(dir, m.face) < 1. && self.sees_player(m, false) { self.hurt(if husk { "the pieces you left" } else { "a Bonehand" }, m.x, m.y); }
             },
             Mode::Attack => if m.t > 0.7 { m.set(Mode::Chase); },
             Mode::Stagger => if m.t > m.timer { m.set(Mode::Chase); m.timer = 6.; },
@@ -577,10 +593,8 @@ impl World {
         // Something asleep takes it badly.
         let damage = if m.mode == Mode::Sleep { damage * 3 } else { damage };
         let had = m.hp.max(1);
-        m.hp -= damage;
         let throw = (angle.cos(), angle.sin());
-        let done = m.hp <= 0 || m.kind == MobKind::Cutpurse;
-        self.cleave(m, damage as f32 / had as f32 * CUT_SHARE, cut, throw, done);
+        let done = self.cleave(m, damage as f32 / had as f32 * CUT_SHARE, damage, cut, throw, m.kind == MobKind::Cutpurse);
         // A body with next to nothing left is not one.
         if done || !m.stands_up() { return self.die(m); }
         match m.kind {

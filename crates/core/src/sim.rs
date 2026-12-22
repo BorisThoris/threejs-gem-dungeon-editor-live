@@ -33,7 +33,8 @@ pub struct Hidden {
     pub heaps: Vec<u8>, pub crowd: Vec<ether::Crowd>, /// By tile: its place in `crowd` and one, and whether the player sees it (0 not asked, 1 no, 2 yes).
     pub spot: Vec<u16>, pub view: Vec<u8>, /// What the grains on their way to the purse come to.
     pub coming: f32, /// Cut off and still in the air.
-    pub pieces: Vec<ether::Piece>, /// The floor below, being drawn, and what it is drawn from.
+    pub pieces: Vec<ether::Piece>, /// Fires put out in this step, and when steam may hiss again.
+    pub doused: Vec<(i32, i32)>, pub hiss_at: f32, /// The floor below, being drawn, and what it is drawn from.
     pub below: Option<((u32, u32, Options), std::thread::JoinHandle<Floor>)>, pub beat: u32, pub sink: usize, pub pose: Vec<gem_matter::Part>, pub spare: [Vec<gem_matter::Part>; 2], pub cut: ether::Cutting,
 }
 #[derive(Clone, Copy)]
@@ -57,7 +58,7 @@ impl World {
         };
         let mut w = World {
             seed, cycle: 0, delver, floor: Floor::generate(seed, 1, Options::default()), depth: 1, phase: Phase::Play, phase_t: 0., time: 0., dwell: 0.,
-            player, grains: vec![], fires: vec![], mobs: vec![], lights: vec![], alarm: 0., heat: 0., warden_says: "", toll: 0, prompt: None, notice: String::new(), notice_at: -99.,
+            player, grains: vec![], fires: vec![], pools: Default::default(), props: vec![], lost: vec![], mobs: vec![], lights: vec![], alarm: 0., heat: 0., warden_says: "", toll: 0, prompt: None, notice: String::new(), notice_at: -99.,
             mapped: false, lore: lore_for(seed), arena: None, boss: None, memory: None, stats: Stats::default(), ended_by: "", deeds: vec![], events: vec![], sim: Hidden::default(),
         };
         w.sim.lore_seed = seed;
@@ -70,9 +71,15 @@ impl World {
     pub(crate) fn enter(&mut self, depth: u32) {
         self.depth = depth;
         let opts = self.options(depth);
-        self.floor = if depth > FLOORS { Floor::crown_chamber(self.seed) } else {
+        let floor = if depth > FLOORS { Floor::crown_chamber(self.seed) } else {
             match self.sim.below.take() { Some((of, made)) if of == (self.seed, depth, opts) => made.join().ok(), _ => None }.unwrap_or_else(|| Floor::generate(self.seed, depth, opts))
         };
+        self.open(floor);
+    }
+    /// Sets the world up on a floor that is drawn.
+    pub(crate) fn open(&mut self, floor: Floor) {
+        let depth = self.depth;
+        self.floor = floor;
         for d in &self.floor.doors { if d.kind == DoorKind::Crack || d.kind == DoorKind::Vault || d.kind == DoorKind::Door {
             let solid = if d.kind == DoorKind::Crack { SOLID } else { 0 };
             for (x, y) in d.tiles() { self.floor.flags[(y * self.floor.w + x) as usize] |= OPAQUE | solid; }
@@ -103,7 +110,14 @@ impl World {
         self.grains.reserve(crate::tuning::ether::GRAINS_MAX);
         self.sim.heaps.clear();
         self.fires.clear();
-        for s in self.floor.spawns.clone() { self.spawn(s.kind, s.x, s.y); }
+        self.props.clear();
+        self.lost.clear();
+        self.pools = crate::wet::Pools::dry(&self.floor, self.pools.rev);
+        for s in self.floor.spawns.clone() {
+            // Further down more of them were gaoler's men.
+            let clad = s.kind == MobKind::Bonehand && depth > 1 && (s.x as u32 * 7 + s.y as u32 * 13 + self.seed) % 6 < depth;
+            self.spawn(s.kind, s.x, s.y).clad = clad;
+        }
         if !self.mobs.iter().any(|m| m.kind == MobKind::Warden) { self.player.ether = (self.player.ether + std::mem::take(&mut self.sim.stolen)).min(crate::tuning::ether::ETHER_MAX); }
         if depth > FLOORS {
             let hp = BOSS_HP * power(self.cycle);
@@ -142,7 +156,7 @@ impl World {
         self.mobs.push(Mob {
             id, kind, x, y, px: x, py: y, h: 0., face: if matches!(kind, MobKind::Keeper | MobKind::Crown) { 1.57 } else { face }, mode, t: 0., hp, max_hp: hp,
             moving: false, hurt_until: 0., since: 1., room: self.floor.room_of(x, y), gone: matches!(kind, MobKind::Harrier | MobKind::Cutpurse), v: if kind == MobKind::Sentry { face } else { 0. },
-            body: ether::Body::default(), was: Default::default(), tx: x, ty: y, timer: 0., wounds: 0, flag: false,
+            clad: false, body: ether::Body::default(), was: Default::default(), tx: x, ty: y, timer: 0., wounds: 0, flag: false,
         });
         self.mobs.last_mut().unwrap()
     }
@@ -454,7 +468,7 @@ impl World {
             if flame && shove { self.spill(i, a); }
             else if flame { if !lit { self.player.blade_lit_until = self.time + crate::tuning::ether::BLADE_BURNS; self.emit(Ev::BladeLit, x, y, 0.); } }
             else if lit { let (tx, ty) = (t.x, t.y); self.ignite(tx, ty, 0.); }
-            else { self.smash(i); }
+            else { let cut = self.aimed(a, thrust); self.chip(i, damage, a, cut); }
         }
         if any { self.noise(x, y, noise::HIT, true); }
     }
@@ -487,7 +501,7 @@ impl World {
             if let Some(d) = self.boss.as_ref().and_then(|b| meet(b.x, b.y, 1.)).filter(|d| *d < far) { (far, mob, thing, boss) = (d, None, None, true); }
             if boss { self.hit_boss(w.damage); }
             else if let Some(i) = mob { let cut = self.aimed(a, true); self.wound(&mut mobs[i], w.damage, a, if w.balls > 1 { 0.14 } else { 0.4 }, cut); }
-            else if let Some(i) = thing { if is_breakable(self.floor.things[i].kind) { self.smash(i); } else { self.spill(i, a); } }
+            else if let Some(i) = thing { if is_breakable(self.floor.things[i].kind) { let cut = self.aimed(a, true); self.chip(i, w.damage, a, cut); } else { self.spill(i, a); } }
             else if far < w.reach { let n = 1. + self.rng().unit() * 0.7; let (hx, hy, h) = (x + dx * (far - 0.06), y + dy * (far - 0.06), (EYE_H - 0.1 + self.sim.pitch.tan() * far).clamp(0.05, 2.5)); self.events.push(Event { kind: Ev::Puff, x: hx, y: hy, n, h, ..Default::default() }); }
         }
         mobs.append(&mut self.mobs);
@@ -504,10 +518,13 @@ impl World {
         if t.gone { return; }
         t.gone = true;
         let (x, y, room) = (t.x, t.y, t.room);
-        let of = match t.kind { ThingKind::Barrel => gem_matter::Figure::Barrel, ThingKind::Crate => gem_matter::Figure::Crate, _ => gem_matter::Figure::Urn };
-        self.solidify(x, y, false);
+        let of = match t.kind { ThingKind::Barrel => gem_matter::Figure::Barrel, ThingKind::Crate => gem_matter::Figure::Crate, ThingKind::Table => gem_matter::Figure::Table, ThingKind::Shelf => gem_matter::Figure::Shelf, _ => gem_matter::Figure::Urn };
+        let stores = matches!(t.kind, ThingKind::Barrel | ThingKind::Crate | ThingKind::Urn);
+        if t.solid { self.solidify(x, y, false); }
+        self.spill_out(i);
         self.events.push(Event { kind: Ev::Smash, x, y, cells: of as u64 + 1, ..Default::default() });
         self.noise(x, y, noise::SMASH, true);
+        if !stores { return; }
         let r = self.rng().unit();
         let depth = self.depth;
         if r < 0.1 { self.floor.add_thing(ThingKind::Gem, x, y, room); }

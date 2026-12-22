@@ -4,6 +4,8 @@
 //! A slot belongs to one part and keeps its place in it, so a grain is at `parts[slot.part].put(slot.at)`.
 //! Nothing here depends on anything, needs a thread, or gives two answers to one question.
 
+pub mod anatomy;
+pub mod bank;
 pub mod bosses;
 pub mod delvers;
 pub mod doors;
@@ -19,6 +21,8 @@ pub mod sdf;
 mod space;
 pub mod vermin;
 
+pub use anatomy::{Can, able, anatomy};
+pub use bank::{Meet, meet};
 pub use space::*;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
@@ -31,14 +35,20 @@ pub const COVER: f32 = 1.3;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 #[repr(u8)]
-pub enum Stuff { Bone, Iron, Flesh, Cloth, Wood, Stone, Gold, Gem, Ember, Ether, Ash, Water }
+pub enum Stuff { Bone, Iron, Flesh, Cloth, Wood, Stone, Gold, Gem, Ember, Ether, Ash, /// From here on they run: see `bank`.
+    Water, Blood, Oil, /// What the dead have for blood. It burns.
+    Tallow, /// The Warden's: iron that has not set.
+    Slag, /// A Harrier's. It eats iron.
+    Bile }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 #[repr(u8)]
 pub enum Zone { Head, /// While this holds, the rest does.
-    Heart, Torso, ArmL, ArmR, Legs, /// Weapons and tools, in the right hand.
-    Held, /// Cloth and chains.
+    Heart, Torso, ArmL, ArmR, LegL, LegR, /// Weapons and tools, in the right hand.
+    Held, /// Cloth and chains, and what is worn.
     Loose }
+impl Zone { pub const COUNT: usize = 9;
+    pub const ALL: [Zone; Zone::COUNT] = { use Zone::*; [Head, Heart, Torso, ArmL, ArmR, LegL, LegR, Held, Loose] }; }
 
 /// One place for one grain.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -47,6 +57,8 @@ pub struct Slot {
     pub at: V, pub normal: V,
     /// Its own colour, darkened in the hollows but by no light. `glow`: how much of it it gives off by itself.
     pub rgb: [u8; 3], pub stuff: Stuff, pub glow: u8, pub zone: Zone,
+    /// On top of the body and not of it: the body goes on underneath.
+    pub worn: bool,
 }
 pub struct Plan {
     pub slots: Vec<Slot>, pub parts: usize,
@@ -85,6 +97,8 @@ macro_rules! figures {
 // Everything faces x. Things that hang are at the foot of their wall, facing out of it.
 figures! {
     Warden Bonehand Cutpurse Harrier Keeper Reaper Crown Husk Rat Toad Moth Bat Wisp Sentry Shopkeeper
+    /// A Bonehand that died in its armour.
+    Ironhand
     /// The five who go down.
     Vagrant Robber Ratcatcher Courier Pilgrim
     Pillar Barrel Crate Urn Statue Table Stand Plinth Lectern Nest Brazier Font Chest
@@ -126,13 +140,14 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
     use Figure::*;
     let t = if span(f, act).1 { t.rem_euclid(1.) } else { t.clamp(0., 1.) };
     m.clear(match f {
-        Warden | Bonehand | Cutpurse | Harrier | Keeper | Reaper | Crown | Husk | Rat | Toad | Moth | Bat | Wisp | Shopkeeper | Vagrant | Robber | Ratcatcher | Courier | Pilgrim | DartBolt | ArenaArm | ArmLantern | ArmSword | ArmSpear | ArmAxe | ArmPistol | ArmBlunderbuss | ArmShove => R::ID,
+        Warden | Bonehand | Ironhand | Cutpurse | Harrier | Keeper | Reaper | Crown | Husk | Rat | Toad | Moth | Bat | Wisp | Shopkeeper | Vagrant | Robber | Ratcatcher | Courier | Pilgrim | DartBolt | ArenaArm | ArmLantern | ArmSword | ArmSpear | ArmAxe | ArmPistol | ArmBlunderbuss | ArmShove => R::ID,
         // Built facing y.
         _ => yaw(-std::f32::consts::FRAC_PI_2),
     });
     match f {
         Warden => foes::warden(m, act, t),
         Bonehand => foes::bonehand(m, act, t),
+        Ironhand => foes::ironhand(m, act, t),
         Cutpurse => foes::cutpurse(m, act, t),
         Shopkeeper => foes::shopkeeper(m, t),
         Keeper => bosses::keeper(m, act, t),
@@ -152,7 +167,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
     }
 }
 /// The models were drawn to one scale and are worn at another.
-pub fn scale(f: Figure) -> f32 { match f { Figure::Warden => 1.19, Figure::Keeper => 1.16, Figure::Crown => 1.28, Figure::Reaper => 1.36, Figure::Cutpurse => 1.44, Figure::Bonehand => 1.06, Figure::Husk => 1.16, Figure::Harrier => 1.3, _ => 1. } }
+pub fn scale(f: Figure) -> f32 { match f { Figure::Warden => 1.19, Figure::Keeper => 1.16, Figure::Crown => 1.28, Figure::Reaper => 1.36, Figure::Cutpurse => 1.44, Figure::Bonehand | Figure::Ironhand => 1.06, Figure::Husk => 1.16, Figure::Harrier => 1.3, _ => 1. } }
 
 fn made(f: Figure) -> &'static grain::Blueprint {
     static PLANS: [OnceLock<grain::Blueprint>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
@@ -184,7 +199,7 @@ pub fn span(f: Figure, act: Act) -> (f32, bool) {
         (Attack, ArmPistol | ArmBlunderbuss) => (0.35, false),
         (Open, ArmPistol | ArmBlunderbuss) => (1.2, false),
         (Cast, ArmLantern) => (0.3, false),
-        (Attack, _) => (if f == Bonehand || f == Husk { 0.6 } else { 0.5 }, false),
+        (Attack, _) => (if matches!(f, Bonehand | Ironhand | Husk) { 0.6 } else { 0.5 }, false),
         (Rise | Open, _) => (if act == Rise { 0.5 } else { 0.25 }, false),
         (Dead, Warden) => (0.75, false),
         (Dead, Crown) => (1., false),
@@ -261,10 +276,28 @@ mod tests {
         }
     }
 
+    /// Take the armour off and there is somebody in it, all of him, still in one piece.
+    #[test]
+    fn what_is_worn_covers_a_whole_body() {
+        let (bare, clad) = (plan(Figure::Bonehand), plan(Figure::Ironhand));
+        assert!(bare.slots.iter().all(|s| !s.worn));
+        let worn = clad.slots.iter().filter(|s| s.worn).count();
+        assert!(worn > clad.slots.len() / 6, "{worn} of {} is hardly armour", clad.slots.len());
+        for z in Zone::ALL.into_iter().filter(|z| !matches!(z, Zone::Loose | Zone::Held | Zone::Head)) {
+            let n = |p: &Plan| p.slots.iter().filter(|s| s.zone == z && !s.worn).count() as f32;
+            assert!(n(clad) > n(bare) * 0.85, "{z:?}: {} places under the armour, {} without it", n(clad), n(bare));
+        }
+        let (mut seen, mut todo) = (vec![false; clad.slots.len()], vec![]);
+        for (i, s) in clad.slots.iter().enumerate() { if s.zone == Zone::Heart { seen[i] = true; todo.push(i); } }
+        while let Some(i) = todo.pop() { for &j in clad.near[i].iter().filter(|j| **j != NONE && !clad.slots[**j as usize].worn) { if !std::mem::replace(&mut seen[j as usize], true) { todo.push(j as usize); } } }
+        let (left, body) = (clad.slots.iter().zip(&seen).filter(|(s, seen)| !s.worn && **seen).count(), clad.slots.iter().filter(|s| !s.worn).count());
+        assert!(left as f32 > body as f32 * 0.97, "only {left} of {body} hold together without it");
+    }
+
     /// Nothing teleports, and a blow falls faster than it is raised.
     #[test]
     fn it_moves_and_does_not_jump() {
-        for f in [Figure::Warden, Figure::Bonehand, Figure::Keeper, Figure::Reaper, Figure::Husk] {
+        for f in [Figure::Warden, Figure::Bonehand, Figure::Ironhand, Figure::Keeper, Figure::Reaper, Figure::Husk] {
             let hand = plan(f).slots.iter().max_by(|a, b| a.at.len().total_cmp(&b.at.len()).then(a.part.cmp(&b.part))).filter(|s| s.zone == Zone::Held).or(plan(f).slots.iter().find(|s| s.zone == Zone::Held)).unwrap();
             let mut out = vec![];
             let mut at = |t: f32| { pose(f, Act::Attack, t, &mut out); out[hand.part as usize].put(hand.at) };

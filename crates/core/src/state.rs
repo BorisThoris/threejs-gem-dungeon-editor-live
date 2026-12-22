@@ -51,7 +51,8 @@ pub struct Mob {
     pub hp: i32, pub max_hp: i32, pub moving: bool, /// World time until which it flashes from a blow.
     pub hurt_until: f32, pub room: i32, pub gone: bool,
     /// Kind-specific. Sentry: beam angle. Toad: 1 when under. Bats: 0 roosting, 0..1 stirring, 1 flying.
-    pub v: f32,
+    pub v: f32, /// It died in its armour, and is in it still. See `Mob::figure`.
+    pub clad: bool,
     /// The grains it is holding, and what it was doing before this and how far through that it got. See `ether`.
     pub body: crate::ether::Body, pub was: (gem_matter::Act, f32), /// Seconds since it stopped doing that.
     pub since: f32,
@@ -109,7 +110,8 @@ pub struct World {
     pub dwell: f32,
     /// Pieces of creatures that belong to nobody yet, and what is burning.
     /// Every grain nobody holds.
-    pub grains: Vec<crate::ether::Grain>, pub fires: Vec<Fire>,
+    pub grains: Vec<crate::ether::Grain>, pub fires: Vec<Fire>, /// What has been spilt, furniture that has been hit, and what was struck out of somebody's hand.
+    pub pools: crate::wet::Pools, pub props: Vec<crate::props::Prop>, pub lost: Vec<crate::lost::Lost>,
     pub player: Player, pub mobs: Vec<Mob>, /// Rebuilt every step.
     pub lights: Vec<Light>,
     pub alarm: f32, pub heat: f32,
@@ -162,7 +164,12 @@ pub enum Ev {
     Pull, /// A hundred ether became a life.
     Mend, /// Ether leaves the HUD for the empty gun. n: how much.
     EtherShot, /// The blade passes through flame and keeps it.
-    BladeLit,
+    BladeLit, /// A blow on armour, or iron on stone. n: how much of it was stopped, 0 to 1.
+    Clang, /// A weapon is struck out of a hand; and picked up again.
+    Disarm, Rearm, /// A piece out of furniture. n: its Figure. cells: how many grains.
+    Chip, /// Something that runs gets out. n: which Stuff. cells: how much.
+    Pour, /// Fire or slag meets water: steam.
+    Quench,
     ArenaStart, ArenaEnd, BossBeat, BossStrike, BossDead,
     WardenStep, WardenSpots, WardenLoses, WardenSwing, WardenStagger, WardenRout, WardenReturns,
     BoneRise, BoneSwing, BoneDown, HarrierCome, HarrierDive, HarrierDown, ThiefCome, ThiefTakes, ThiefCaught, ThiefAway,

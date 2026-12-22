@@ -1,0 +1,75 @@
+//! Furniture that comes apart where it is hit. Like a creature it is a blueprint full of grains, and like one it has a body
+//! of its own only once something has touched it. What is taken out of it stays out; when too little is left to stand, it
+//! falls, and what was in it is everybody's.
+
+use crate::ether::{Blow, Body, Cut};
+use crate::map::*;
+use crate::state::*;
+use crate::tuning::DT;
+use crate::tuning::wet::*;
+use gem_matter::{Act, Figure, Part, Stuff, V, Zone, pose, yaw};
+
+pub struct Prop { /// Its place in `floor.things`.
+    pub thing: usize, pub body: Body, /// What is still in it that runs, and where the hole is.
+    pub holds: Option<Stuff>, pub left: f32, pub hole: (f32, f32) }
+
+/// What a thing that can be chipped is made to, and which way it stands: nothing carried down by hand stands quite straight.
+pub fn stance(t: &Thing) -> Option<(Figure, f32)> {
+    Some(match t.kind { ThingKind::Barrel => (Figure::Barrel, askew(t)), ThingKind::Crate => (Figure::Crate, askew(t)), ThingKind::Table => (Figure::Table, askew(t)), ThingKind::Shelf => (Figure::Shelf, t.face), _ => return None })
+}
+pub fn askew(t: &Thing) -> f32 { t.face + ((t.id * 37 % 11) as f32 - 5.) * 0.05 }
+/// What is in a barrel: `n` says (1 water, 2 lamp oil, 3 nothing), or else a third of them are each. It cannot be seen.
+pub fn holds(t: &Thing) -> Option<Stuff> {
+    if t.kind != ThingKind::Barrel { return None; }
+    let n = if t.n > 0 { t.n as usize - 1 } else { t.id * 7 + t.x as usize * 3 + t.y as usize };
+    [Some(Stuff::Water), Some(Stuff::Oil), None][n % 3]
+}
+
+impl World {
+    pub fn prop(&self, thing: usize) -> Option<&Prop> { self.props.iter().find(|p| p.thing == thing) }
+
+    /// A blow on a piece of furniture. It takes out what is nearest to it, as deep as the stuff lets it.
+    pub(crate) fn chip(&mut self, i: usize, damage: i32, angle: f32, cut: Cut) {
+        let t = &self.floor.things[i];
+        let (x, y, held) = (t.x, t.y, holds(t));
+        let Some((f, face)) = stance(t) else { return self.smash(i) };
+        if t.gone { return; }
+        let k = self.props.iter().position(|p| p.thing == i).unwrap_or_else(|| { self.props.push(Prop { thing: i, body: Body::of(f, true, 0), holds: held, left: if held.is_some() { BARREL_HOLDS } else { 0. }, hole: (0., 0.) }); self.props.len() - 1 });
+        let mut p = self.props.swap_remove(k);
+        let turn = yaw(face);
+        pose(f, Act::Idle, 0., &mut self.sim.pose);
+        for q in &mut self.sim.pose { *q = Part { at: turn.go(q.at) + V(x, y, 0.), turn: turn.then(q.turn) }; }
+        let all = p.body.skin.len() as f32;
+        let share = (damage as f32 * PROP_BITE * all / p.body.left.max(1) as f32).min(1.);
+        let blow = Blow { share, cut, push: (angle.cos(), angle.sin()), at: V(x, y, 0.4), iron: false, built: true, who: None };
+        self.carve(f, &mut p.body, &blow, |_| false);
+        (p.hole.0, p.hole.1) = (x - angle.cos() * 0.45, y - angle.sin() * 0.45);
+        self.noise(x, y, crate::tuning::noise::HIT, true);
+        let falls = p.body.left as f32 / all < PROP_STANDS || p.body.share(Zone::Heart) < 0.2;
+        self.props.push(p);
+        if falls { self.smash(i); }
+    }
+
+    /// What was in a thing that is gone, all at once.
+    pub(crate) fn spill_out(&mut self, i: usize) {
+        let t = &self.floor.things[i];
+        let (x, y) = (t.x, t.y);
+        let (stuff, much) = match self.props.iter().position(|p| p.thing == i) { Some(k) => { let p = self.props.swap_remove(k); (p.holds, p.left) } None => (holds(t), BARREL_HOLDS) };
+        if let Some(s) = stuff.filter(|_| much > 0.) { self.events.push(Event { kind: Ev::Pour, x, y, h: 0.2, n: s as usize as f32, cells: much as u64, mob: None }); self.pour(s, x, y, much); }
+    }
+
+    /// Barrels with holes in them run out, and what stands in a fire burns where the fire is.
+    pub(crate) fn props_step(&mut self) {
+        let mut props = std::mem::take(&mut self.props);
+        props.retain(|p| !self.floor.things[p.thing].gone);
+        for p in &mut props {
+            let Some(s) = p.holds.filter(|_| p.left > 0.) else { continue };
+            if p.left == BARREL_HOLDS { self.events.push(Event { kind: Ev::Pour, x: p.hole.0, y: p.hole.1, h: 0.4, n: s as usize as f32, cells: 1, mob: None }); }
+            let n = (BARREL_RUNS * DT).min(p.left);
+            p.left -= n;
+            let at = self.within(p.hole.0, p.hole.1);
+            self.pour(s, at.0, at.1, n);
+        }
+        self.props = props;
+    }
+}

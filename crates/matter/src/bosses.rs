@@ -87,7 +87,7 @@ pub fn crown(m: &mut Model, act: Act, t: f32) {
     let lit = m.lit;
     let warm = |up: f32| if lit { mat(FIRE).up(up - (1. - r.heat) * 1.6).glow(r.heat) } else { mt(BLACK, 1.) };
     // The pillar he grew out of: a broken drum, and roots of iron over it.
-    m.on(Zone::Legs).put(stone, Shape::Cyl(0.74, 0.16, 0.05), v(0., 0., 0.16)).join(0.06, stone.up(0.3), Shape::Cyl(0.58, 0.30, 0.06), v(0., 0., 0.50));
+    m.on(Zone::LegL).put(stone, Shape::Cyl(0.74, 0.16, 0.05), v(0., 0., 0.16)).join(0.06, stone.up(0.3), Shape::Cyl(0.58, 0.30, 0.06), v(0., 0., 0.50));
     for i in 0..9 { let (q, c) = (i as f32 * 0.698).sin_cos(); m.cut(stone.up(-1.4), Shape::Cyl(0.055, 0.5, 0.), v(c * 0.60, q * 0.60, 0.62)); }
     for i in 0..7 {
         let (q, c) = (i as f32 * 0.9 + 0.3).sin_cos();

@@ -1,0 +1,76 @@
+//! What is this made of? Follows a line of sight to the first grain, puddle or flame on it and says everything the rules
+//! know about it. For tools: nothing in the game asks.
+
+use crate::props::stance;
+use crate::state::*;
+use gem_matter::{Act, Can, Figure, Part, Stuff, V, Zone, plan, pose, yaw};
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum What { /// By id.
+    Mob(u32), /// Its place in `floor.things`.
+    Prop(usize), Lost(u32), Grain, Pool }
+
+#[derive(Clone, Debug)]
+pub struct Look {
+    pub what: What, pub far: f32, pub at: V, pub stuff: Stuff, /// Only a body has places.
+    pub zone: Option<Zone>, pub worn: bool, /// 0..1.
+    pub heat: f32, pub figure: Option<Figure>, /// Grains left, and grains there were.
+    pub left: (u32, u32), /// How many of the grains it touches are still there, of how many.
+    pub held_by: (u32, u32), pub able: Vec<(Can, f32)>, /// Of what it wears.
+    pub armour: f32, /// How deep a pool is, or how much is still in a barrel.
+    pub deep: f32,
+}
+
+impl World {
+    /// The first thing on a line from `eye` along `dir` (of length one), no further than `most`.
+    pub fn look(&self, eye: V, dir: V, most: f32) -> Option<Look> {
+        let wall = crate::nav::ray(&self.floor, eye.0, eye.1, dir.1.atan2(dir.0), most) / dir.0.hypot(dir.1).max(0.05);
+        let mut most = most.min(wall);
+        let mut best: Option<Look> = None;
+        let blank = |what, far: f32, stuff| Look { what, far, at: eye + dir * far, stuff, zone: None, worn: false, heat: 0., figure: None, left: (0, 0), held_by: (0, 0), able: vec![], armour: 0., deep: 0. };
+        // How far along the line a grain is, if the line goes through it.
+        let hit = |p: V, r: f32| { let d = p - eye; let k = d.dot(dir); (k > 0.05 && d.dot(d) - k * k < r * r).then_some(k) };
+        let near = |x: f32, y: f32, r: f32| hit(V(x, y, eye.2 + dir.2 * ((x - eye.0) * dir.0 + (y - eye.1) * dir.1)), r).is_some();
+        let mut parts: Vec<Part> = vec![];
+        let mut spare = Default::default();
+        let mut body = |what, f: Figure, b: &crate::ether::Body, parts: &[Part], most: &mut f32| {
+            let p = plan(f);
+            let there = |i: usize| b.skin.is_empty() || b.skin[i].held;
+            let first = p.slots.iter().enumerate().filter(|(i, _)| there(*i)).filter_map(|(i, s)| hit(parts[s.part as usize].put(s.at), 0.036).filter(|k| k < most).map(|k| (k, i))).min_by(|a, b| a.0.total_cmp(&b.0));
+            let Some((k, i)) = first else { return };
+            *most = k;
+            let s = &p.slots[i];
+            let (all, near) = (p.slots.len() as u32, p.near[i].iter().filter(|j| (**j as usize) < p.slots.len()));
+            let near: Vec<bool> = near.map(|j| there(*j as usize)).collect();
+            best = Some(Look {
+                zone: Some(s.zone), worn: s.worn, figure: Some(f), heat: b.skin.get(i).map_or(0., |s| s.heat as f32 / 255.), left: (if b.skin.is_empty() { all } else { b.left }, all),
+                held_by: (near.iter().filter(|n| **n).count() as u32, near.len() as u32), ..blank(what, k, b.skin.get(i).map_or(s.stuff, |s| s.stuff))
+            });
+        };
+        for m in self.mobs.iter().filter(|m| !m.gone && near(m.x, m.y, 1.6)) { m.stand(1., &mut parts, &mut spare); body(What::Mob(m.id), m.figure(), &m.body, &parts, &mut most); }
+        let whole = crate::ether::Body::default();
+        for (i, t) in self.floor.things.iter().enumerate().filter(|(_, t)| !t.gone && near(t.x, t.y, 1.2)) {
+            let Some((f, face)) = stance(t) else { continue };
+            pose(f, Act::Idle, 0., &mut parts);
+            let turn = yaw(face);
+            for q in &mut parts { *q = Part { at: turn.go(q.at) + V(t.x, t.y, 0.), turn: turn.then(q.turn) }; }
+            body(What::Prop(i), f, self.prop(i).map_or(&whole, |p| &p.body), &parts, &mut most);
+        }
+        for l in &self.lost { body(What::Lost(l.id), l.figure, &l.body, &l.parts, &mut most); }
+        for g in &self.grains { if let Some(k) = hit(V(g.x, g.y, g.h), 0.03).filter(|k| *k < most) { most = k; best = Some(Look { heat: g.heat, left: (1, 1), ..blank(What::Grain, k, g.stuff) }); } }
+        // Nothing stood in the way: the floor, and what lies on it.
+        if dir.2 < -0.01 { let k = eye.2 / -dir.2; if k < most { let p = eye + dir * k; if let Some((s, deep)) = self.pools.at(p.0, p.1) { best = Some(Look { deep, ..blank(What::Pool, k, s) }); } } }
+        let mut l = best?;
+        match l.what {
+            What::Mob(id) => if let Some(m) = self.mobs.iter().find(|m| m.id == id) {
+                l.able = Can::ALL.iter().filter(|c| gem_matter::anatomy(m.figure()).organs.iter().any(|o| o.can == **c)).map(|c| (*c, m.can(*c))).collect();
+                l.armour = m.armour();
+            },
+            What::Prop(i) => l.deep = self.prop(i).map_or(if crate::props::holds(&self.floor.things[i]).is_some() { 1. } else { 0. }, |p| p.left / crate::tuning::wet::BARREL_HOLDS),
+            _ => {}
+        }
+        Some(l)
+    }
+    /// The same from the player's own eye.
+    pub fn look_from(&self, pitch: f32) -> Option<Look> { let ((s, c), (up, flat)) = (self.player.face.sin_cos(), pitch.sin_cos()); self.look(V(self.player.x, self.player.y, crate::tuning::EYE_H), V(c * flat, s * flat, up), 12.) }
+}

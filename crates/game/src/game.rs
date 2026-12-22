@@ -25,7 +25,7 @@ pub struct Game {
     pub events: Vec<Event>, pub asks: Vec<Ask>, /// How far between the last two steps this frame falls.
     pub alpha: f32, pub view: View, /// Plays by itself when set.
     pub bot: Option<Bot>,
-    store: Store, saved: String, time: f32, owed: f32, held: f32, pending: Input, counted: i32, over: bool,
+    store: Store, saved: String, time: f32, owed: f32, held: f32, pending: Input, counted: i32, over: bool, lab: bool,
 }
 
 impl Game {
@@ -40,7 +40,7 @@ impl Game {
         let saved = if World::resume(&saved).is_some() { saved } else { String::new() };
         Game {
             world: None, ui: Ui::new(atlas), out: UiFrame::default(), settings, records: Records::from_text(&store.get("records")), paused: false, events: vec![], asks: vec![], alpha: 1., view: View::default(), bot: None,
-            store, saved, time: 0., owed: 0., held: 0., pending: Input::default(), counted: 0, over: false,
+            store, saved, time: 0., owed: 0., held: 0., pending: Input::default(), counted: 0, over: false, lab: false,
         }
     }
 
@@ -49,6 +49,7 @@ impl Game {
             let t = web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64);
             ((t ^ t >> 29).wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 40) as u32 % 1_000_000
         });
+        self.lab = false;
         self.records.runs += 1;
         self.records.last_delver = Some(delver);
         self.store.put("records", &self.records.to_text());
@@ -60,7 +61,13 @@ impl Game {
         (self.world, self.paused, self.owed, self.held, self.over, self.pending) = (Some(w), false, 0., 0., false, Input::default());
         self.save();
     }
+    /// The room for trying things in. It leaves no trace: no run is counted, and the one that is saved stays saved.
+    pub fn lab(&mut self, seed: u32) {
+        self.lab = true;
+        self.enter(World::lab(seed));
+    }
     fn save(&mut self) {
+        if self.lab { return; }
         let now = self.world.as_ref().map_or("", |w| w.checkpoint());
         if now != self.saved { self.saved = now.to_string(); self.store.put("run", &self.saved); }
     }
@@ -124,7 +131,7 @@ impl Game {
         self.alpha = (self.owed / DT).clamp(0., 1.);
         if self.held > 0. { self.alpha = 1.; }
 
-        let ended = matches!(w.phase, Phase::Won | Phase::Lost);
+        let ended = !self.lab && matches!(w.phase, Phase::Won | Phase::Lost);
         if ended && !self.over {
             for d in self.records.finish(w, self.counted) { self.asks.push(Ask::Deed(d)); self.ui.say(&format!("Deed done: {}", d.info().0)); }
             self.counted = w.stats.taken;
@@ -137,7 +144,7 @@ impl Game {
     fn act(&mut self, a: Action) {
         match (a, &mut self.world) {
             (Action::Start { delver, seed }, _) => self.start(delver, seed),
-            (Action::Resume, _) => if let Some(w) = World::resume(&self.saved) { self.enter(w); },
+            (Action::Resume, _) => if let Some(w) = World::resume(&self.saved) { self.lab = false; self.enter(w); },
             (Action::Pause(on), _) => self.paused = on,
             (Action::Quit, _) => {
                 // Walking away from a run in progress ends it; the summary screen has already done so.

@@ -121,10 +121,40 @@ pub fn deadman(act: Act, t: f32) -> (Pose, f32) {
 }
 pub fn bonehand(m: &mut Model, act: Act, t: f32) {
     let (p, heap) = deadman(act, t);
+    bones(m, &p, &MINER.joints(&p), &[skull, miners_hat], pick);
+    m.heap(heap);
+}
+/// The same bones in the armour of a gaoler's man. It was made for somebody with flesh on him, so it stands off them, and
+/// hangs on them by next to nothing.
+pub fn ironhand(m: &mut Model, act: Act, t: f32) {
+    let (p, heap) = deadman(act, t);
     let j = MINER.joints(&p);
+    bones(m, &p, &j, &[skull], falchion);
+    let (iron, dark) = (mt(RUST, 0.5).spec(1.), mt(DARK_IRON, 0.1));
+    m.wear(|m| {
+        // A breastplate with a ridge down the middle, and a back to it.
+        m.turn(iron, ball(0.25, 0.265, 0.27), j.chest + j.spine.go(v(0.01, 0., -0.15)), j.spine).join_turn(0.02, iron.up(0.5), block(0.03, 0.02, 0.18, 0.015), j.chest + j.spine.go(v(0.245, 0., -0.14)), j.spine);
+        for z in [0.02, -0.14, -0.29] { for y in [-0.17, 0.17] { m.dot(j.chest + j.spine.go(v(0.18, y, z)), j.spine.go(v(1., y * 2., 0.)), 0x3b2a30, 0.).wide(1); } }
+        m.turn(dark, Shape::Cone(0.25, 0.20, 0.05), j.chest + j.spine.go(v(0.01, 0., -0.42)), j.spine);
+        for (i, y) in [(0, -1.), (1, 1.)] {
+            m.turn(iron.up(0.2), ball(0.155, 0.15, 0.125), j.shoulder[i] + j.spine.go(v(0., 0.03 * y, 0.02)), j.spine.then(roll(0.35 * y))).join_turn(0., dark, Shape::Ring(0.135, 0.02), j.shoulder[i] + j.spine.go(v(0., 0.05 * y, -0.05)), j.spine.then(roll(0.35 * y)));
+            // Greaves, shin to knee: a leg that has lost its greave is a stick again.
+            let knee = j.foot[i].lerp(j.hips + v(0., y * 0.09, 0.), 0.42) + v(0.04, 0., 0.);
+            m.limb(iron.up(-0.3), j.foot[i] + v(0.0, 0., 0.05), knee, 0.092, 0.105);
+        }
+    });
+    // A pot of a helmet with a slit in it.
+    m.within(j.head, j.look, |m| { m.wear(|m| m.whole(|m| {
+        m.put(iron, Shape::Cyl(0.275, 0.20, 0.05), v(0.01, 0., 0.02)).join(0.03, iron, ball(0.275, 0.275, 0.13), v(0.01, 0., 0.20))
+            .cut(SHADE, block(0.2, 0.185, 0.026, 0.), v(0.25, 0., 0.015)).cut(SHADE, block(0.2, 0.02, 0.10, 0.), v(0.25, 0., -0.11));
+        m.put(dark, Shape::Ring(0.275, 0.022), v(0.01, 0., -0.17));
+    })); });
+    m.heap(heap);
+}
+fn bones(m: &mut Model, p: &Pose, j: &Joints, head: &[fn(&mut Model)], tool: fn(&mut Model)) {
     let (dim, thin) = (BONES.up(-0.9).thin(), BONES.up(-0.5).thin());
     for (i, y) in [(0, -1.), (1, 1.)] {
-        m.on(Zone::Legs).bend([dim, thin], j.hips + v(0., y * 0.09, 0.), j.foot[i], (0.265, 0.265), v(1., 0.2 * y, 0.), [0.045, 0.055, 0.038]);
+        m.on([Zone::LegL, Zone::LegR][i]).bend([dim, thin], j.hips + v(0., y * 0.09, 0.), j.foot[i], (0.265, 0.265), v(1., 0.2 * y, 0.), [0.045, 0.055, 0.038]);
         m.join(0.02, thin, ball(0.12, 0.06, 0.045), j.foot[i] + v(0.05, 0., -0.03));
         m.on([Zone::ArmL, Zone::ArmR][i]).bend([dim, thin], j.shoulder[i], j.hand[i], (0.335, 0.335), v(-0.7, 0.8 * y, -0.4), [0.048, 0.04, 0.036]);
         m.join(0., BONES, orb(0.075), j.hand[i]).join(0.02, BONES, orb(0.065), j.shoulder[i]);
@@ -136,15 +166,16 @@ pub fn bonehand(m: &mut Model, act: Act, t: f32) {
     m.limb(dim, j.chest - j.spine.2 * 0.1, j.head, 0.055, 0.055);
     // What is left of his shift clothes.
     m.on(Zone::Loose).turn(mt(DRAB, -1.), Shape::Cloth(Cloth { h: 0.38, top: 0.14, hem: 0.21, flat: 0.8, folds: 4., deep: 0.02, rag: 0.16, sway: p.sway, phase: 0. }), j.hips + v(0., 0., 0.08), j.spine);
-    m.on(Zone::Head).whole(|m| { m.within(j.head, j.look, skull); });
-    m.on(Zone::Held).whole(|m| { m.within(j.hand[1], j.grip, pick); });
-    m.heap(heap);
+    m.on(Zone::Head).whole(|m| { m.within(j.head, j.look, |m| for f in head { f(m); }); });
+    m.on(Zone::Held).whole(|m| { m.within(j.hand[1], j.grip, tool); });
 }
-/// Under a miner's helmet with a dead lamp.
 fn skull(m: &mut Model) {
     m.put(BONES.up(0.2), ball(0.21, 0.195, 0.19), v(-0.01, 0., 0.03)).join(0.04, BONES, block(0.085, 0.10, 0.075, 0.03), v(0.11, 0., -0.12));
     for y in [-0.08, 0.08] { m.join(0., SHADE, orb(0.062), v(0.165, y, 0.005)).dot(v(0.22, y, 0.005), v(1., 0.2 * y, 0.1), 0xffae3b, 1.); }
     for y in [-0.05, 0.0, 0.05] { m.dot(v(0.20, y, -0.13), FWD, 0x3b2a30, 0.); }
+}
+/// A miner's helmet with a dead lamp.
+fn miners_hat(m: &mut Model) {
     m.put(mt(RUST, -0.4).spec(1.), ball(0.22, 0.21, 0.15), v(-0.04, 0., 0.13)).cut(SHADE, block(0.4, 0.4, 0.2, 0.), v(0., 0., -0.09))
         .join_turn(0., mt(RUST, -0.7), Shape::Cyl(0.25, 0.018, 0.01), v(0., 0., 0.115), pitch(-0.05)).join_turn(0., STEEL.up(-0.6), Shape::Cyl(0.06, 0.05, 0.02), v(0.19, 0., 0.20), pitch(1.2));
 }
@@ -153,6 +184,11 @@ fn pick(m: &mut Model) {
     let steel = STEEL.thin();
     m.limb(steel, v(0., 0., 0.60), v(0.20, 0., 0.57), 0.05, 0.04).join_limb(0.02, steel.up(0.8), v(0.20, 0., 0.57), v(0.36, 0., 0.46), 0.04, 0.01)
         .join_limb(0.02, steel, v(0., 0., 0.60), v(-0.20, 0., 0.57), 0.05, 0.04).join_limb(0.02, steel, v(-0.20, 0., 0.57), v(-0.33, 0., 0.47), 0.04, 0.012);
+}
+/// Short, broad and badly kept.
+fn falchion(m: &mut Model) {
+    m.limb(mt(LEATHER, -0.5), v(0., 0., -0.14), v(0., 0., 0.08), 0.034, 0.034).join(0., STEEL, block(0.10, 0.045, 0.025, 0.012), v(0.01, 0., 0.10));
+    m.put(STEEL.thin().pat(|p| if p.0 > 0.045 { 1.2 } else { -0.4 }), block(0.075, 0.024, 0.27, 0.012), v(0.03, 0., 0.38)).cut_turn(STEEL.up(0.8), block(0.2, 0.1, 0.08, 0.), v(0.01, 0., 0.70), pitch(0.75)).cut(STEEL, orb(0.028), v(0.105, 0., 0.30));
 }
 // ---------------------------------------------------------- the thief, the trader
 const SMALL: Body = Body { size: 0.62, hip: 0.36, torso: 0.40, neck: 0.42, hips: 0.14, shoulders: 0.26, arm: 0.32, stoop: 0.34 };

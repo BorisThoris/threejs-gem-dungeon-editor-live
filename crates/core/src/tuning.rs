@@ -83,6 +83,7 @@ pub const HARRIER_TOUCH: f32 = 0.8;
 pub const BONE_HP: i32 = 4;
 pub const BONE_SPEED: f32 = 3.6;
 pub const BONE_REACH: f32 = 1.15;
+pub const BONE_CLAWS: f32 = 0.8;
 pub const BONE_WINDUP: f32 = 0.5;
 /// Slower than a sprint and faster than a walk: catching it means running.
 pub const THIEF_SPEED: f32 = 6.;
@@ -180,7 +181,47 @@ pub mod ether {
     pub const CATCHES: f32 = 0.7;
     pub const BURNS_OUT: f32 = 0.08;
     pub const BLADE_BURNS: f32 = 10.;
+    /// The share of a blow's harm that armour takes when it takes all of the blow.
+    pub const ARMOUR_SPARES: f32 = 0.85;
+    /// A blow that takes this share of a weapon strikes it out of the hand. It lies there so long, whose it was looks for it
+    /// from this far, and picks it up from so near, in so many seconds.
+    pub const KNOCKED: f32 = 0.10;
+    pub const LOST_LASTS: f32 = 25.;
+    pub const FETCHES: f32 = 9.;
+    pub const PICKS_UP: f32 = 0.55;
+    pub const STOOPS: f32 = 0.45;
+    /// Whoever has lost a leg: how far it leans, how far it pitches forward with neither, and how far down it comes.
+    pub const LIMP_LEANS: f32 = 0.26;
+    pub const CRAWL_LEANS: f32 = 0.9;
+    pub const LEG_SINKS: f32 = 0.42;
+    /// Drops for every grain cut away, the most that can be waiting to come out, and how fast they do: so many, every so many steps.
+    pub const DRIPS: f32 = 0.12;
+    pub const LEAK_MAX: f32 = 160.;
+    pub const DRIPS_AT_ONCE: f32 = 3.;
+    pub const DRIP_EVERY: u32 = 4;
+    /// Iron grains that bile takes off whoever stands in it, five times a second.
+    pub const EATS: usize = 14;
+    /// Four times a second: the chance that fire runs on along something spilt.
+    pub const RUNS: f32 = 0.6;
     /// How near the Warden must be to reach into the purse, and what it takes in a second.
     pub const PULL_REACH: f32 = 3.;
     pub const PULLS: f32 = 9.;
+}
+
+/// Pools, and what they come out of. How each stuff behaves is in `gem_matter::bank`.
+pub mod wet {
+    /// Cells across a tile, how many may be wet at once, and how many one pour can look at.
+    pub const CELLS: i32 = 4;
+    pub const POOLS_MAX: usize = 4096;
+    pub const REACHES: usize = 420;
+    /// What one drop adds to a cell.
+    pub const DROP: f32 = 0.10;
+    /// Cells' worth of water that puts out a burning tile, and is gone in doing it.
+    pub const QUENCHES: f32 = 0.8;
+    /// Cells' worth in a barrel, and how much runs out of a hole in a second.
+    pub const BARREL_HOLDS: f32 = 34.;
+    pub const BARREL_RUNS: f32 = 6.;
+    /// The share of a piece of furniture that one of damage takes out, if it were made of nothing much; and what it needs to stand.
+    pub const PROP_BITE: f32 = 0.16;
+    pub const PROP_STANDS: f32 = 0.6;
 }

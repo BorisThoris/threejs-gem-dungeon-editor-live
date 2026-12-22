@@ -64,7 +64,7 @@ pub fn harrier(m: &mut Model, act: Act, t: f32) {
         m.on(Zone::Head).put(mt(RED, -0.5), orb(0.095), v(0.34, 0., 0.12)).join_limb(0.02, mt(BONE, 0.), v(0.40, 0., 0.11), v(0.55, 0., 0.03), 0.045, 0.012);
         for y in [-1., 1.] { m.dot(v(0.39, 0.07 * y, 0.15), v(0.4, y, 0.5), 0xffe38a, 1.); }
         let reach = if act == Act::Dive { 0.27 } else { 0.10 };
-        for y in [-1., 1.] { m.on(Zone::Legs).limb(mt(GOLD, -0.8).thin(), v(0.02, 0.07 * y, -0.10), v(reach, 0.08 * y, -0.22), 0.03, 0.02); }
+        for y in [-1., 1.] { m.on(if y < 0. { Zone::LegL } else { Zone::LegR }).limb(mt(GOLD, -0.8).thin(), v(0.02, 0.07 * y, -0.10), v(reach, 0.08 * y, -0.22), 0.03, 0.02); }
     });
 }
 

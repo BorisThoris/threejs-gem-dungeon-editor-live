@@ -5,13 +5,18 @@ pub mod data;
 pub mod delve;
 pub mod ether;
 pub mod map;
+pub mod inspect;
+pub mod lab;
+pub mod lost;
 mod mobs;
 pub mod nav;
 pub mod rng;
+pub mod props;
 mod save;
 pub mod sim;
 pub mod state;
 pub mod tuning;
+pub mod wet;
 
 pub use data::*;
 pub use state::*;

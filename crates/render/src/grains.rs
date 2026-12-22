@@ -74,7 +74,7 @@ pub struct Grains {
 fn whim(i: usize) -> f32 { ((i as u32).wrapping_mul(0x9e37_79b1) >> 16) as f32 / 65536. }
 /// 0 is kept however far it is, 1 up to the middle distance, 2 and 3 only near. Even along any row of slots.
 fn rank(i: usize) -> u32 { (i as u32).wrapping_mul(0x9e37_79b1) >> 30 }
-fn gloss(s: Stuff) -> u8 { match s { Stuff::Iron => 7, Stuff::Gold => 11, Stuff::Gem | Stuff::Water => 14, Stuff::Ether => 6, Stuff::Stone | Stuff::Bone => 1, _ => 0 } }
+fn gloss(s: Stuff) -> u8 { s.row().gloss }
 fn dot(at: V, side: f32, rank: u32, rgb: [u8; 3], glow: u8, n: V, burn: u8, gloss: u8) -> Dot {
     let q = |v: f32| (v * 512.) as u16;
     let b = |v: f32| (v * 127. + 127.) as u8;
@@ -220,7 +220,7 @@ impl Grains {
             let burning = g.heat > 0.8;
             let (side, glow) = match g.mind {
                 Mind::Reel => (1., 130), Mind::Creep => (1., 26),
-                _ => (1., if g.pinned { 90 } else if g.stuff == Stuff::Ether { 170 } else { 0 }),
+                _ => (1., if g.pinned { 90 } else { g.stuff.row().glow }),
             };
             let still = g.pinned || matches!(g.mind, Mind::Lie | Mind::Reel);
             let at = if still { V(g.x, g.y, g.h) } else { V(g.x + g.vx * ahead, g.y + g.vy * ahead, g.h + g.vh * ahead) };

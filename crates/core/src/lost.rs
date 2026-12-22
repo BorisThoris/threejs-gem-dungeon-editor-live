@@ -1,0 +1,84 @@
+//! What has been struck out of a creature's hand. It stays the thing it was, whole, on the floor: its owner may come back
+//! for it. Nobody does for long, and then it falls to grains like anything else.
+
+use crate::ether::Body;
+use crate::map::*;
+use crate::state::*;
+use crate::tuning::DT;
+use crate::tuning::ether::*;
+use gem_matter::{Figure, GRAIN, Part, V, plan};
+
+#[derive(Clone)]
+pub struct Lost {
+    pub id: u32, /// The creature's whole blueprint; `body` holds only the places that came off with it.
+    pub figure: Figure, pub body: Body,
+    /// Where the blueprint's parts are, in the world, but for the height of the ground.
+    pub parts: Vec<Part>,
+    /// Its middle, and how it is moving.
+    pub at: V, pub v: V, pub(crate) spin: V, pub rests: bool, pub t: f32,
+    /// Whose it was.
+    pub owner: u32,
+}
+/// How far its lowest grain is above the floor.
+fn lowest(l: &Lost) -> f32 { let p = plan(l.figure); l.body.skin.iter().zip(&p.slots).filter(|(s, _)| s.held).map(|(_, s)| l.parts[s.part as usize].put(s.at).2).fold(f32::MAX, f32::min) }
+
+impl World {
+    pub(crate) fn lost_step(&mut self) {
+        let mut lost = std::mem::take(&mut self.lost);
+        for l in lost.iter_mut() {
+            l.t += DT;
+            if l.rests { continue; }
+            l.v.2 -= 14. * DT;
+            let turn = crate::ether::turned(l.spin);
+            let was = l.at;
+            let (x, y) = (l.at.0 + l.v.0 * DT, l.at.1 + l.v.1 * DT);
+            let open = |x: f32, y: f32| { let i = self.floor.idx(x, y); self.floor.tiles[i].open() && self.floor.flags[i] & (SOLID | OPAQUE) == 0 };
+            if open(x, l.at.1) { l.at.0 = x; } else { l.v.0 *= -0.3; }
+            if open(l.at.0, y) { l.at.1 = y; } else { l.v.1 *= -0.3; }
+            l.at.2 += l.v.2 * DT;
+            let go = |l: &mut Lost, from: V, turn: gem_matter::R| { let at = l.at; for p in &mut l.parts { *p = Part { at: at + turn.go(p.at - from), turn: turn.then(p.turn) }; } };
+            go(l, was, turn);
+            let low = lowest(l);
+            if low > GRAIN * 0.5 { continue; }
+            // Down: it bounces once or twice, each time flatter, and lies.
+            let was = l.at;
+            l.at.2 += GRAIN * 0.5 - low;
+            go(l, was, gem_matter::R::ID);
+            if l.v.2 < -1.6 {
+                self.events.push(Event { kind: Ev::Clang, x: l.at.0, y: l.at.1, h: 0.05, n: 0.3, ..Default::default() });
+                l.v = V(l.v.0 * 0.5, l.v.1 * 0.5, -l.v.2 * 0.28);
+                l.spin = l.spin * 0.5;
+            } else { l.rests = true; }
+        }
+        // Nobody came for it.
+        let mut k = 0;
+        while k < lost.len() {
+            let mine = self.mobs.iter().any(|m| m.id == lost[k].owner && m.mode != Mode::Dead && !m.gone);
+            if lost[k].t < if mine { LOST_LASTS } else { 1.5 } { k += 1; continue; }
+            let l = lost.swap_remove(k);
+            self.crumble(&l);
+        }
+        lost.append(&mut self.lost);
+        self.lost = lost;
+    }
+    /// It is grains again, where it lies.
+    fn crumble(&mut self, l: &Lost) {
+        let p = plan(l.figure);
+        let to = self.within(l.at.0, l.at.1);
+        for (s, slot) in l.body.skin.iter().zip(&p.slots).filter(|(s, _)| s.held) {
+            let at = l.parts[slot.part as usize].put(slot.at);
+            let (x, y) = self.home(at.0, at.1, at.2, to);
+            self.free(s.loose(x, y, at.2.max(GRAIN * 0.5), (0., 0., 0.), false));
+        }
+    }
+    /// The nearest thing of this creature's own that it could walk to and pick up.
+    pub(crate) fn mislaid(&self, m: &Mob) -> Option<(usize, f32)> {
+        self.lost.iter().enumerate().filter(|(_, l)| l.owner == m.id && l.rests).map(|(i, l)| (i, (l.at.0 - m.x).hypot(l.at.1 - m.y))).filter(|(_, d)| *d < FETCHES).min_by(|a, b| a.1.total_cmp(&b.1))
+    }
+    /// It takes back what it lost, grain for grain.
+    pub(crate) fn rearm(&mut self, m: &mut Mob, i: usize) {
+        let l = self.lost.swap_remove(i);
+        let n = m.body.regain(plan(l.figure), &l.body);
+        self.events.push(Event { kind: Ev::Rearm, x: m.x, y: m.y, h: m.h + 0.8, n: 1., cells: n as u64, mob: Some(m.kind) });
+    }
+}

@@ -21,6 +21,8 @@ pub fn manner(ev: Ev) -> Manner {
         Shed | Knit | Ignite => (6, 7., 0.),
         Unravel => (4, 7., 0.),
         BladeLit => (6, 0., 0.1),
+        Clang | Disarm | Pour | Quench => (6, 7., 0.),
+        Rearm | Chip => (5, 6., 0.),
         Consumed => (3, 5., 0.),
         WardenSpots => (9, 9., 0.6),
         Shoot => (9, 12., 0.6),
@@ -440,6 +442,12 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
             k.t(Tone { src: Fm(2.32, 3., 0.12), f: midi(rung(&m.chord, 10.)), to: midi(rung(&m.chord, 2.)), slide: 0.12, d: 0.35, amp: 0.3, crush: 15000., ..T });
             k.dust(cloud(12., 4., 120., 12.), (0.002, 0.08, 0.9), 0.5, 0.02, 0.75);
         }
+        Clang => k.hit(Iron, 900., 0.8, 0.5, 0.3 + 0.4 * m.n.clamp(0., 1.), 0.),
+        Disarm => { k.hit(Iron, 1500., 0.7, 0.9, 0.5, 0.); k.whoosh(700., 2400., 0.12, 0.4); }
+        Rearm => k.hit(Iron, 640., 0.4, 0.4, 0.3, 0.),
+        Chip => k.hit(Wood, 300., 0.6, 0.12, 0.6, 0.),
+        Pour => k.hiss(Band, 700., 300., 0.9, 0.05, 0.9, 0.5),
+        Quench => k.hiss(Band, 5200., 1800., 0.7, 0.01, 0.8, 0.5),
         BladeLit => {
             k.t(Tone { src: Noise, pass: Some(Band), c: 350., cto: 1600., ct: 0.15, q: 0.9, a: 0.1, d: 0.5, amp: 0.7, ..T });
             k.hit(Iron, midi(86.), 0.7, 1., 0.12, 0.05); k.grit(150., 3600., 0.2, 0.4, 0.4, 0.08);

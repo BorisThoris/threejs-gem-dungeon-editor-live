@@ -3,6 +3,7 @@
 //!     capture shot  <out.png> [--seed N] [--at SECONDS] [--size WxH] [--delver N] [--depth N] [--screen title|pause|play] [--no-hud]
 //!     capture film  <out.mp4> [--seed N] [--from S] [--seconds S] [--size WxH] [--fps N]      (needs ffmpeg; h264_nvenc)
 //!     capture bench [--seconds S] [--size WxH]
+//!     capture lab   <folder> --do "at 9.5 8; to 9.5 4.5; hold; hit; shot armour"      (every word it knows: `lab` below)
 //!
 //! The bot plays, so a seed and a time always give the same picture.
 
@@ -27,13 +28,16 @@ impl Studio {
         let size = a.get("--size").unwrap_or("1920x1080").split_once('x').map(|(w, h)| (w.parse().unwrap(), h.parse().unwrap())).unwrap();
         let mut d = wgpu::InstanceDescriptor::new_without_display_handle();
         d.backends = wgpu::Backends::DX12 | wgpu::Backends::VULKAN;
+        // Dozen, the only way to the card from inside WSL, does not claim to be all of Vulkan.
+        if cfg!(target_os = "linux") { d.flags |= wgpu::InstanceFlags::ALLOW_UNDERLYING_NONCOMPLIANT_ADAPTER; }
         let (w, h, px) = Ui::sheet();
         let gfx = pollster::block_on(Renderer::new(&wgpu::Instance::new(d.with_env()), None, size.0, size.1, (w, h, &px))).expect("a renderer");
         // Never film on a software renderer.
         assert!(gfx.info().contains("NVIDIA") || a.has("--any-gpu"), "not the graphics card: {}", gfx.info());
         let mut game = Game::new(&gem_art::Atlas::load(), Store::Nowhere);
         game.settings.shake = !a.has("--steady");
-        if a.get("--screen") != Some("title") {
+        if a.0.first().is_some_and(|c| c == "lab") { game.lab(a.num("--seed", 5.) as u32); }
+        else if a.get("--screen") != Some("title") {
             game.bot = Some(Bot::new(!a.has("--direct")));
             game.start(Delver::ALL[a.num("--delver", 0.) as usize % Delver::ALL.len()], Some(a.num("--seed", 7.) as u32));
             let depth = a.num("--depth", 1.) as u32;
@@ -43,17 +47,68 @@ impl Studio {
         }
         Studio { gfx, game, hud: !a.has("--no-hud") }
     }
+    fn save(&mut self, path: &str) {
+        let (w, h, px) = self.gfx.read_pixels();
+        let mut e = png::Encoder::new(std::io::BufWriter::new(std::fs::File::create(path).unwrap()), w, h);
+        e.set_color(png::ColorType::Rgba);
+        e.write_header().unwrap().write_image_data(&px).unwrap();
+    }
     /// Returns how long it took, and how much of that was the game's: the rest is the renderer's. Milliseconds.
-    fn frame(&mut self, dt: f32, press: Press) -> (f32, f32) {
+    fn frame(&mut self, dt: f32, press: Press) -> (f32, f32) { self.play(dt, press, Input::default()) }
+    fn play(&mut self, dt: f32, press: Press, input: Input) -> (f32, f32) {
         let start = std::time::Instant::now();
         let ui = self.gfx.ui_size(self.game.settings.ui_scale);
         let g = &self.gfx;
-        self.game.frame(dt, &Hands { input: Input::default(), look: (0., 0.), press, device: Device::Keyboard, ui, to_ui: &|x, y, h| g.to_ui(x, y, h), key_name: &keys::name });
+        self.game.frame(dt, &Hands { input, look: (0., 0.), press, device: Device::Keyboard, ui, to_ui: &|x, y, h| g.to_ui(x, y, h), key_name: &keys::name });
         if !self.hud { self.game.out.quads.clear(); }
         let game = start.elapsed().as_secs_f32() * 1000.;
         self.gfx.frame(self.game.world.as_ref(), self.game.view, self.game.alpha, dt, &self.game.events, &self.game.out, &self.game.settings).expect("a frame");
         (start.elapsed().as_secs_f32() * 1000., game)
     }
+}
+
+/// Does what a line of words says in the lab, and takes pictures of it.
+///
+///     at X Y | to X Y (look there) | pitch P | wait S | hit | shoot | shove | hold (the guards stand still from here on) | free
+///     guard X Y [clad] | clear (nobody) | strip LegL,ArmR,.. | pour Water X Y | light X Y | shot NAME
+fn lab(s: &mut Studio, dir: &str) {
+    use gem_core::Mode;
+    let text = std::env::args().skip_while(|a| a != "--do").nth(1).unwrap_or("wait 1; shot lab".into());
+    std::fs::create_dir_all(dir).unwrap();
+    let mut held = false;
+    for line in text.split(';') {
+        let w: Vec<&str> = line.split_whitespace().collect();
+        let n = |i: usize| w.get(i).and_then(|v| v.parse::<f32>().ok()).unwrap_or_else(|| panic!("a number, in {line:?}"));
+        let stuff = |i: usize| *gem_matter::Stuff::ALL.iter().find(|s| format!("{s:?}") == w[i]).unwrap_or_else(|| panic!("no stuff called {}", w[i]));
+        let (mut secs, mut input) = (0., Input::default());
+        let world = s.game.world.as_mut().unwrap();
+        match *w.first().unwrap_or(&"") {
+            "" => {}
+            "at" => { let p = &mut world.player; (p.x, p.y, p.px, p.py) = (n(1), n(2), n(1), n(2)); }
+            "to" => s.game.view.yaw = (n(2) - world.player.y).atan2(n(1) - world.player.x),
+            "pitch" => s.game.view.pitch = n(1),
+            "wait" => secs = n(1),
+            "hit" => (secs, input.attack) = (0.9, true),
+            "shove" => (secs, input.shove) = (0.6, true),
+            "shoot" => { world.equip(gem_core::Weapon::Pistol); (secs, input.attack) = (1.3, true); }
+            "hold" => held = true,
+            "free" => held = false,
+            "guard" => { world.lab_guard(n(1), n(2), w.get(3) == Some(&"clad")); }
+            "clear" => world.mobs.clear(),
+            "strip" => { let of: Vec<_> = gem_matter::Zone::ALL.into_iter().filter(|z| w[1].split(',').any(|n| n == format!("{z:?}"))).collect(); for m in &mut world.mobs { m.strip(&of); } }
+            "pour" => world.lab_pour(stuff(1), n(2), n(3)),
+            "light" => world.lab_light(n(1), n(2)),
+            "shot" => { s.play(1. / 60., Press::default(), input); s.save(&format!("{dir}/{}.png", w[1])); }
+            _ => panic!("no such thing to do: {line:?}"),
+        }
+        for k in 0..(secs * 60.) as u32 {
+            let world = s.game.world.as_mut().unwrap();
+            world.player.lives = 9;
+            if held { for m in world.mobs.iter_mut().filter(|m| !matches!(m.mode, Mode::Dead | Mode::Stagger)) { m.set(Mode::Stagger); m.timer = 0.4; } }
+            s.play(1. / 60., Press::default(), if k == 0 { std::mem::take(&mut input) } else { Input::default() });
+        }
+    }
+    println!("{}", s.gfx.info());
 }
 
 /// Milliseconds this thread has actually run, whatever the clock on the wall says; 0 where nobody can tell.
@@ -85,10 +140,7 @@ fn main() {
         Some("shot") => {
             for _ in 0..(a.num("--at", 6.) * 60.) as u32 { s.frame(1. / 60., Press::default()); }
             if a.get("--screen") == Some("pause") { s.frame(1. / 60., Press { pause: true, ..Default::default() }); for _ in 0..40 { s.frame(1. / 60., Press::default()); } }
-            let (w, h, px) = s.gfx.read_pixels();
-            let mut e = png::Encoder::new(std::io::BufWriter::new(std::fs::File::create(&a.0[1]).unwrap()), w, h);
-            e.set_color(png::ColorType::Rgba);
-            e.write_header().unwrap().write_image_data(&px).unwrap();
+            s.save(&a.0[1]);
             let w = s.game.world.as_ref();
             println!("{} | {}", s.gfx.info(), w.map_or("title".into(), |w| format!("depth {} room {} {:?} lives {} gems {}", w.depth, w.player.room, w.phase, w.player.lives, w.player.gems)));
         }
@@ -121,6 +173,7 @@ fn main() {
             assert!(ff.wait().unwrap().success());
             for f in [silent, sound] { let _ = std::fs::remove_file(f); }
         }
+        Some("lab") => lab(&mut s, &a.0[1]),
         Some("bench") => {
             // Figures are sampled while the title is up, so that is not part of a frame.
             while !gem_matter::warm(std::time::Duration::MAX) {}

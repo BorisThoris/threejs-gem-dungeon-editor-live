@@ -1,0 +1,151 @@
+//! Creatures and furniture as things made of parts: what comes off, what it costs them, and what runs out.
+
+use gem_core::ether;
+use gem_core::lab;
+use gem_core::*;
+use gem_matter::{Can, Stuff, V, Zone};
+
+/// The lab, with the player `d` in front of the guard, who is awake and sees them.
+fn meet(clad: bool, d: f32) -> World {
+    let mut w = World::lab(5);
+    let m = &mut w.mobs[0];
+    (m.clad, m.y, m.py) = (clad, 6., 6.);
+    m.set(Mode::Stagger);
+    (w.player.x, w.player.y, w.player.px, w.player.py) = (m.x, 6. + d, m.x, 6. + d);
+    // Long enough to be up off the floor.
+    for _ in 0..40 { w.mobs[0].set(Mode::Stagger); w.step(&Input { aim: Some(UP), ..Default::default() }); }
+    w.events.clear();
+    w
+}
+const UP: f32 = -std::f32::consts::FRAC_PI_2;
+fn wait(w: &mut World, s: f32) { for _ in 0..(s * 60.) as u32 { w.player.lives = 9; w.step(&Input { aim: Some(UP), ..Default::default() }); w.audit().unwrap(); } }
+fn saw(w: &World, e: Ev) -> bool { w.events.iter().any(|x| x.kind == e) }
+fn all(w: &World) -> f32 { w.mobs.iter().map(ether::weight).sum::<f32>() + w.loose().1 + w.player.ether }
+/// One blow of the sword; the guard stands still for it.
+fn blow(w: &mut World, pitch: f32) {
+    for k in 0..60 { w.player.lives = 9; if let Some(m) = w.mobs.iter_mut().find(|m| m.mode != Mode::Dead) { m.set(Mode::Stagger); } w.step(&Input { aim: Some(UP), pitch, attack: k == 0, ..Default::default() }); w.audit().unwrap(); }
+}
+
+#[test]
+fn armour_comes_off_before_the_bones_do() {
+    let (mut bare, mut clad) = (meet(false, 1.3), meet(true, 1.3));
+    let hp = clad.mobs[0].hp;
+    assert_eq!(clad.mobs[0].armour(), 1.);
+    blow(&mut bare, 0.);
+    blow(&mut clad, 0.);
+    assert!(saw(&clad, Ev::Clang), "iron rings");
+    assert!(clad.mobs[0].armour() < 1., "and is cut away");
+    assert!(clad.mobs[0].hp > bare.mobs[0].hp, "{} of {hp} in armour, {} without", clad.mobs[0].hp, bare.mobs[0].hp);
+    let flesh = |w: &World| { let b = &w.mobs[0].body; let own = (b.skin.len() as u32 - b.clad) as f32; (b.left - b.worn) as f32 / own };
+    assert!(flesh(&clad) > flesh(&bare), "what is under it is spared");
+}
+
+#[test]
+fn whoever_is_struck_out_of_its_hand_comes_back_for_it() {
+    let mut w = meet(true, 1.3);
+    let had = all(&w);
+    for _ in 0..8 { if !w.lost.is_empty() { break; } w.mobs[0].hp = 9; blow(&mut w, 0.); }
+    assert!(saw(&w, Ev::Disarm) && w.lost.len() == 1, "a weapon is on the floor");
+    assert!(w.mobs[0].disarmed());
+    assert_eq!(w.mobs[0].body.share(Zone::Held), 0.);
+    // Out of the way, and up on its feet with a hand to use.
+    (w.player.x, w.player.y) = (15.5, 10.5);
+    let grip = w.mobs[0].can(Can::Grip) > 0.;
+    w.mobs[0].set(Mode::Chase);
+    for _ in 0..30 { w.mobs[0].timer = 6.; wait(&mut w, 0.5); if saw(&w, Ev::Rearm) { break; } }
+    if grip { assert!(saw(&w, Ev::Rearm) && !w.mobs[0].disarmed() && w.lost.is_empty(), "it is armed again"); }
+    let has = all(&w);
+    assert!((had - has).abs() < 0.5, "{had} before, {has} now");
+}
+
+#[test]
+fn a_weapon_nobody_comes_for_falls_to_grains() {
+    let mut w = meet(true, 1.3);
+    for _ in 0..8 { if !w.lost.is_empty() { break; } w.mobs[0].hp = 9; blow(&mut w, 0.); }
+    let id = w.mobs[0].id;
+    for _ in 0..12 { if w.mobs.iter().all(|m| m.id != id || m.mode == Mode::Dead) { break; } if let Some(m) = w.mobs.iter_mut().find(|m| m.id == id) { m.hp = 1; } blow(&mut w, 0.); }
+    wait(&mut w, 4.);
+    assert!(w.lost.is_empty());
+}
+
+#[test]
+fn a_leg_less_is_a_limp_and_two_a_crawl() {
+    let mut w = meet(false, 4.);
+    let mut went = vec![];
+    for gone in [&[][..], &[Zone::LegL], &[Zone::LegL, Zone::LegR]] {
+        let mut m = w.mobs[0].clone();
+        m.strip(gone);
+        went.push((m.legs(), m.can(Can::Walk)));
+    }
+    assert!(went[0].0 == 1. && went[1].0 < 0.8 && went[2].0 < went[1].0 && went[2].0 > 0.3, "{went:?}");
+    // And in the world: it still comes, only slower and lower.
+    let far = |gone: &[Zone]| {
+        let mut w = meet(false, 4.);
+        w.mobs[0].strip(gone);
+        w.mobs[0].set(Mode::Chase);
+        let from = w.mobs[0].y;
+        wait(&mut w, 0.8);
+        w.mobs[0].y - from
+    };
+    let (whole, none) = (far(&[]), far(&[Zone::LegL, Zone::LegR]));
+    assert!(none > 0.05 && none < whole * 0.7, "{whole} on two legs, {none} on none");
+    let head = |m: &Mob| { let (mut p, mut s) = (vec![], Default::default()); m.stand(1., &mut p, &mut s); let q = gem_matter::plan(m.figure()); q.slots.iter().filter(|s| s.zone == Zone::Head).map(|s| p[s.part as usize].put(s.at).2).fold(0., f32::max) };
+    let up = head(&w.mobs[0]);
+    w.mobs[0].strip(&[Zone::LegL, Zone::LegR]);
+    assert!(head(&w.mobs[0]) < up - 0.3);
+}
+
+#[test]
+fn what_runs_in_it_runs_out_and_lies_there() {
+    let mut w = meet(false, 1.3);
+    blow(&mut w, 0.);
+    for _ in 0..12 { w.mobs[0].set(Mode::Stagger); wait(&mut w, 0.25); }
+    let of = |s| w.pools.cells.iter().filter(|c| c.stuff == s).count();
+    assert!(of(Stuff::Tallow) > 0, "a Bonehand is full of tallow: {:?}", w.pools.cells);
+    assert_eq!(of(Stuff::Blood), 0);
+}
+
+#[test]
+fn furniture_comes_apart_where_it_is_hit_and_then_falls() {
+    let mut w = meet(false, 1.3);
+    w.mobs.clear();
+    (w.player.x, w.player.y) = (lab::CRATE.0, lab::CRATE.1 + 1.);
+    let i = w.floor.things.iter().position(|t| t.kind == map::ThingKind::Crate).unwrap();
+    blow(&mut w, -0.9);
+    assert!(saw(&w, Ev::Chip) && !w.floor.things[i].gone, "one blow does not fell it");
+    let p = w.prop(i).expect("it has a body now");
+    assert!(p.body.left < p.body.skin.len() as u32);
+    // The side that was hit is the side that is gone.
+    let slots = &gem_matter::plan(gem_matter::Figure::Crate).slots;
+    let turn = gem_matter::yaw(props::askew(&w.floor.things[i]));
+    let (sum, n) = p.body.skin.iter().zip(slots).filter(|(s, _)| !s.held).fold((0., 0.), |a, (_, s)| (a.0 + turn.go(s.at).1, a.1 + 1.));
+    assert!(sum / n > 0., "the near side: {}", sum / n);
+    for _ in 0..6 { blow(&mut w, -0.9); }
+    assert!(w.floor.things[i].gone && w.prop(i).is_none());
+    let (x, y) = lab::CRATE;
+    assert!(w.floor.flags[w.floor.idx(x, y)] & map::SOLID == 0, "and one can walk there");
+}
+
+#[test]
+fn a_holed_barrel_runs_out_where_the_hole_is() {
+    let mut w = meet(false, 1.3);
+    w.mobs.clear();
+    (w.player.x, w.player.y) = (lab::OIL.0, lab::OIL.1 + 1.);
+    blow(&mut w, -0.3);
+    wait(&mut w, 2.);
+    assert!(saw(&w, Ev::Pour));
+    assert!(w.pools.on(lab::OIL.0 as i32, lab::OIL.1 as i32 + 1, |s| s == Stuff::Oil) > 0.5 || w.pools.on(lab::OIL.0 as i32, lab::OIL.1 as i32, |s| s == Stuff::Oil) > 0.5);
+}
+
+#[test]
+fn the_inspector_tells_what_is_there() {
+    let w = meet(true, 2.);
+    let l = w.look_from(-0.1).expect("a guard");
+    assert!(matches!(l.what, inspect::What::Mob(_)) && l.zone.is_some() && l.able.len() >= 3 && l.armour == 1., "{l:?}");
+    let mut w = w;
+    w.mobs.clear();
+    w.lab_pour(Stuff::Oil, 9.5, 6.5);
+    let l = w.look(V(9.5, 8., 0.7), V(0., -0.9, -0.42), 9.).expect("a pool");
+    assert!(l.what == inspect::What::Pool && l.stuff == Stuff::Oil, "{l:?}");
+    assert!(w.look(V(9.5, 8., 0.7), V(1., 0., 0.), 2.).is_none());
+}

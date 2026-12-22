@@ -254,7 +254,7 @@ impl Ether {
             self.spray(n, [l.x, l.y, g + l.h - 0.05], wide, 0.15, 0.2, Kind::Flame, &FIRE, 0.9, (0.6, 1.1));
         }
         for m in w.mobs.iter().filter(|m| !m.gone && m.body.hot > 0 && near(m.x, m.y)) {
-            let size = gem_matter::plan(gem_core::ether::figure(m.kind)).size;
+            let size = gem_matter::plan(m.figure()).size;
             let g = now.level.ground_at(m.x, m.y);
             let n = self.due((m.body.hot as f32).min(150.) * 0.9, dt);
             let up = size.1 * self.unit();

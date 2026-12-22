@@ -1,0 +1,56 @@
+//! A room for trying things in: one of everything the ether does, laid out where it can be reached in ten steps, and nothing
+//! hunting. It is an ordinary floor under the ordinary rules, so what happens here is what happens in the dungeon.
+
+use crate::map::*;
+use crate::state::*;
+
+/// What stands in it, and where: tests and tools go by these.
+pub const WATER: (f32, f32) = (6.5, 4.5);
+pub const OIL: (f32, f32) = (12.5, 4.5);
+pub const CRATE: (f32, f32) = (6.5, 9.5);
+pub const TABLE: (f32, f32) = (12.5, 9.5);
+pub const FIRE: (f32, f32) = (14.5, 6.5);
+pub const GUARD: (f32, f32) = (9.5, 4.5);
+pub const START: (f32, f32) = (9.5, 9.5);
+
+impl Floor {
+    pub fn lab(seed: u32) -> Floor {
+        let (w, h) = (15, 10);
+        let room = Room { id: 0, kind: RoomKind::Start, cx: 0, cy: 0, x: 2, y: 2, w, h, dist: 0, biome: Biome::Stone, links: vec![], name: "The Assay Room", visited: false, charted: false, marked: false, felt: false };
+        let mut f = blank(seed, 1, w + 4, h + 4, vec![room]);
+        (f.start, f.exit, f.toll) = (START, START, 0);
+        for y in 2..2 + h { for x in 2..2 + w { let i = (y * f.w + x) as usize; f.tiles[i] = Tile::Floor; f.room_at[i] = 0; } }
+        f.wall_up();
+        crate::delve::clad(&mut f);
+        f.things.clear();
+        for i in 0..f.flags.len() { if f.tiles[i].open() { f.flags[i] = 0; } }
+        f.add_thing(ThingKind::Barrel, WATER.0, WATER.1, 0).n = 1;
+        f.add_thing(ThingKind::Barrel, OIL.0, OIL.1, 0).n = 2;
+        f.add_thing(ThingKind::Crate, CRATE.0, CRATE.1, 0);
+        f.add_thing(ThingKind::Table, TABLE.0, TABLE.1, 0);
+        f.add_thing(ThingKind::Brazier, FIRE.0, FIRE.1, 0).on = true;
+        f.add_thing(ThingKind::Brazier, 4.5, 6.5, 0).on = true;
+        f.spawns.push(Spawn { kind: MobKind::Bonehand, x: GUARD.0, y: GUARD.1, room: 0 });
+        f
+    }
+}
+
+impl World {
+    /// The room, with a guard in armour asleep at the far end of it. It is never saved.
+    pub fn lab(seed: u32) -> World {
+        let mut w = World::new(seed, crate::data::Delver::ALL[0]);
+        w.open(Floor::lab(seed));
+        for m in &mut w.mobs { m.clad = true; m.face = std::f32::consts::FRAC_PI_2; }
+        (w.player.lives, w.player.max_lives, w.player.charges) = (9, 9, 12);
+        w.player.weapons = crate::data::Weapon::ALL.to_vec();
+        w.player.face = -std::f32::consts::FRAC_PI_2;
+        w.sim.checkpoint.clear();
+        w
+    }
+    /// Sets another one down, awake or not, for as often as somebody wants to try.
+    pub fn lab_guard(&mut self, x: f32, y: f32, clad: bool) -> u32 { let m = self.spawn(MobKind::Bonehand, x, y); m.clad = clad; m.id }
+    /// Pours something out where the inspector points.
+    pub fn lab_pour(&mut self, stuff: gem_matter::Stuff, x: f32, y: f32) { self.pour(stuff, x, y, 6.); }
+    /// Sets fire to a tile.
+    pub fn lab_light(&mut self, x: f32, y: f32) { self.ignite(x, y, 4.); }
+}

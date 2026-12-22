@@ -24,11 +24,11 @@ pub fn husk(m: &mut Model, act: Act, t: f32) {
     let b = &PATCHED;
     let j = b.joints(&p);
     let (dim, thin) = (BONES.up(-0.8).thin(), BONES.up(-0.4).thin());
-    m.on(Zone::Legs);
+    m.on(Zone::LegL);
     // A bone leg, and an iron one that was made for somebody bigger.
     m.bend([dim, thin], j.hips + v(0., -0.12, 0.), j.foot[0], (0.28, 0.28), v(1., -0.2, 0.), [0.05, 0.06, 0.042]);
     m.join(0.02, thin, ball(0.13, 0.07, 0.05), j.foot[0] + v(0.05, 0., -0.03)).put(SEAM, orb(0.035), j.hips + v(0.08, -0.14, -0.05));
-    m.bend([mt(DRAB, -1.2), ARMOR.up(0.2)], j.hips + v(0., 0.13, 0.), j.foot[1], (0.28, 0.28), v(1., 0.25, 0.), [0.11, 0.105, 0.125]);
+    m.on(Zone::LegR).bend([mt(DRAB, -1.2), ARMOR.up(0.2)], j.hips + v(0., 0.13, 0.), j.foot[1], (0.28, 0.28), v(1., 0.25, 0.), [0.11, 0.105, 0.125]);
     m.join(0.03, ARMOR.up(0.2), ball(0.18, 0.12, 0.09), j.foot[1] + v(0.05, 0., 0.));
     m.on(Zone::Loose);
     // A thief's skirt on one side, a knight's red on the other.

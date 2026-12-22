@@ -1,0 +1,65 @@
+//! What a creature needs its parts for. Each thing it can do hangs on some zones of its body; the rules ask what it can
+//! still do, never which piece is missing.
+
+use crate::{Figure, Stuff, Zone};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Can { See, /// How well it gets about: 1 whole, half on one leg, nothing without any.
+    Walk, /// To hold a thing, and to pick it up again.
+    Grip, /// To hit with what it was made to hit with.
+    Strike, Fly }
+impl Can { pub const ALL: [Can; 5] = [Can::See, Can::Walk, Can::Grip, Can::Strike, Can::Fly];
+    pub fn name(self) -> &'static str { match self { Can::See => "see", Can::Walk => "walk", Can::Grip => "grip", Can::Strike => "strike", Can::Fly => "fly" } } }
+
+/// It can do `can` as well as the mean of these zones is there: not at all at `none` of them or less, fully from `full`.
+#[derive(Clone, Copy, Debug)]
+pub struct Organ { pub can: Can, pub of: &'static [Zone], pub none: f32, pub full: f32 }
+
+pub struct Anatomy { pub organs: &'static [Organ], /// What runs out of it where it is cut.
+    pub bleeds: Option<Stuff> }
+
+const fn organ(can: Can, of: &'static [Zone], none: f32, full: f32) -> Organ { Organ { can, of, none, full } }
+const EYES: Organ = organ(Can::See, &[Zone::Head], 0.25, 0.7);
+const LEGS: Organ = organ(Can::Walk, &[Zone::LegL, Zone::LegR], 0., 0.8);
+const HAND: Organ = organ(Can::Grip, &[Zone::ArmR], 0.3, 0.8);
+const TOOL: Organ = organ(Can::Strike, &[Zone::Held], 0.25, 0.7);
+
+pub fn anatomy(f: Figure) -> &'static Anatomy {
+    use Figure::*;
+    match f {
+        Bonehand | Ironhand => const { &Anatomy { organs: &[EYES, LEGS, HAND, TOOL], bleeds: Some(Stuff::Tallow) } },
+        Warden => const { &Anatomy { organs: &[EYES, LEGS, HAND, TOOL], bleeds: Some(Stuff::Slag) } },
+        Husk => const { &Anatomy { organs: &[EYES, LEGS], bleeds: None } },
+        Cutpurse => const { &Anatomy { organs: &[EYES, LEGS, HAND], bleeds: Some(Stuff::Blood) } },
+        Harrier => const { &Anatomy { organs: &[EYES, organ(Can::Fly, &[Zone::ArmL, Zone::ArmR], 0.2, 0.7)], bleeds: Some(Stuff::Bile) } },
+        Rat => const { &Anatomy { organs: &[], bleeds: Some(Stuff::Blood) } },
+        _ => const { &Anatomy { organs: &[], bleeds: None } },
+    }
+}
+
+/// How well something can be done, from the share of each zone that is still there.
+pub fn able(f: Figure, can: Can, share: impl Fn(Zone) -> f32) -> f32 {
+    let Some(o) = anatomy(f).organs.iter().find(|o| o.can == can) else { return 1. };
+    // Each by itself: a whole left leg does not make up for a right one.
+    o.of.iter().map(|z| ((share(*z) - o.none) / (o.full - o.none)).clamp(0., 1.)).sum::<f32>() / o.of.len() as f32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::plan;
+
+    #[test]
+    fn what_an_ability_hangs_on_is_there() {
+        for &f in Figure::ALL {
+            for o in anatomy(f).organs {
+                for z in o.of { assert!(plan(f).slots.iter().any(|s| s.zone == *z), "{f:?} is to {:?} with a {z:?} it has not got", o.can); }
+                assert!(o.none < o.full);
+                assert_eq!(able(f, o.can, |_| 1.), 1.);
+                assert_eq!(able(f, o.can, |_| 0.), 0.);
+            }
+            if let Some(s) = anatomy(f).bleeds { assert!(s.row().flow.is_some(), "{f:?} bleeds {s:?}, which does not run"); }
+        }
+        assert_eq!(able(Figure::Bonehand, Can::Walk, |z| if z == Zone::LegL { 0. } else { 1. }), 0.5);
+    }
+}

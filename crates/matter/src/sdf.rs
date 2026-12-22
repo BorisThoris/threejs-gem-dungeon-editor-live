@@ -136,7 +136,8 @@ impl Shape {
 
 #[derive(Clone, Copy)]
 pub struct Prim {
-    pub shape: Shape, pub r: R, pub t: V, pub mat: Mat, pub k: f32, pub cut: bool, bound: f32, pub zone: Zone,
+    pub shape: Shape, pub r: R, pub t: V, pub mat: Mat, pub k: f32, pub cut: bool, bound: f32, pub zone: Zone, /// On top of the body, which goes on underneath.
+    pub worn: bool,
     /// Falls in one piece with the others of the same number.
     clump: u16,
 }
@@ -162,27 +163,31 @@ pub struct Model {
     pub lit: bool,
     /// Fire drawn as shapes, for pictures. Grains make their own.
     pub flames: bool,
-    clump: u16, whole: bool,
+    clump: u16, whole: bool, worn: bool,
 }
 impl Default for Model {
-    fn default() -> Model { Model { prims: vec![], groups: vec![], dots: vec![], at: vec![(R::ID, V::default())], zone: Zone::Torso, lit: true, flames: false, clump: 0, whole: false } }
+    fn default() -> Model { Model { prims: vec![], groups: vec![], dots: vec![], at: vec![(R::ID, V::default())], zone: Zone::Torso, lit: true, flames: false, clump: 0, whole: false, worn: false } }
 }
 impl Model {
     fn push(&mut self, mat: Mat, shape: Shape, p: V, r: R, k: f32, cut: bool) -> &mut Model {
         let (pr, pt) = *self.at.last().unwrap();
-        self.prims.push(Prim { shape, r: pr.then(r), t: pr.go(p) + pt, mat, k, cut, bound: shape.bound(), zone: self.zone, clump: self.clump });
+        self.prims.push(Prim { shape, r: pr.then(r), t: pr.go(p) + pt, mat, k, cut, bound: shape.bound(), zone: self.zone, worn: self.worn, clump: self.clump });
         self
     }
     /// Back to nothing, keeping the memory. Everything after is turned by `r`.
     pub fn clear(&mut self, r: R) {
         self.prims.clear(); self.groups.clear(); self.dots.clear(); self.at.clear();
         self.at.push((r, V::default()));
-        (self.zone, self.clump, self.whole) = (Zone::Torso, 0, false);
+        (self.zone, self.clump, self.whole, self.worn) = (Zone::Torso, 0, false, false);
     }
     /// What is put from here on belongs to `z`.
     pub fn on(&mut self, z: Zone) -> &mut Model { self.zone = z; self }
     /// What `f` adds never comes apart when the figure falls to pieces.
     pub fn whole(&mut self, f: impl FnOnce(&mut Model)) { self.clump += 1; self.whole = true; f(self); self.whole = false; }
+    /// What `f` adds is worn over the rest, and leaves a whole body when it is struck off. No part of any limb.
+    pub fn wear(&mut self, f: impl FnOnce(&mut Model)) -> &mut Model { let was = (self.zone, self.worn); (self.zone, self.worn) = (Zone::Loose, true); f(self); (self.zone, self.worn) = was; self }
+    /// Whether part `i` is worn.
+    pub fn worn(&self, i: u16) -> bool { self.prims[self.groups[i as usize].from].worn }
     /// A new part.
     pub fn put(&mut self, mat: Mat, shape: Shape, p: V) -> &mut Model { self.turn(mat, shape, p, R::ID) }
     pub fn turn(&mut self, mat: Mat, shape: Shape, p: V, r: R) -> &mut Model {
@@ -291,9 +296,10 @@ impl Model {
     /// Centre and radius of each part.
     pub fn spheres(&self) -> impl Iterator<Item = (V, f32)> + '_ { self.groups.iter().map(|g| (g.c, g.r)) }
 
-    /// Whether a point lies more than `deep` inside some other part than its own. Cloth hides nothing for good: it comes off.
+    /// Whether a point lies more than `deep` inside some other part than its own. Cloth hides nothing for good, and neither does
+    /// what is worn: it comes off.
     pub fn buried(&self, p: V, own: usize, near: &[u16], deep: f32) -> bool {
-        near.iter().any(|&i| { let g = &self.groups[i as usize]; i as usize != own && (p - g.c).len() < g.r && !matches!(self.prims[g.from].shape, Cloth(_)) && !self.prims[g.from].mat.void && self.dist(p, &[i]).0 < -deep })
+        near.iter().any(|&i| { let g = &self.groups[i as usize]; i as usize != own && !(self.worn(i) && !self.worn(own as u16)) && (p - g.c).len() < g.r && !matches!(self.prims[g.from].shape, Cloth(_)) && !self.prims[g.from].mat.void && self.dist(p, &[i]).0 < -deep })
     }
     /// Distance to the nearest of the listed parts, and which part and primitive that is.
     pub fn dist(&self, p: V, list: &[u16]) -> (f32, u16, u16) { self.dist_to(p, list, 1e9) }
