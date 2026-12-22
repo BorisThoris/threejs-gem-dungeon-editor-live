@@ -53,4 +53,6 @@ impl World {
     pub fn lab_pour(&mut self, stuff: gem_matter::Stuff, x: f32, y: f32) { self.pour(stuff, x, y, 6.); }
     /// Sets fire to a tile.
     pub fn lab_light(&mut self, x: f32, y: f32) { self.ignite(x, y, 4.); }
+    /// One grain of a stuff, in the air, to put wherever it is wanted.
+    pub fn grain_for_tools(&self, stuff: gem_matter::Stuff) -> crate::ether::Grain { crate::ether::Grain::dust(0., 0., 1., (0., 0., 0.), stuff, [200, 190, 170]) }
 }

@@ -338,6 +338,8 @@ impl World {
             Mode::Chase => {
                 if self.sees_player(m, true) { m.timer = 6.; } else { m.timer -= DT; }
                 if m.timer < 0. { m.set(Mode::Idle); return; }
+                // Bones on oil.
+                if m.legs() > 0.5 && self.pools.at(m.x, m.y).is_some_and(|(s, d)| gem_matter::bank::slick(s) && d > 0.1) && self.rng().chance(crate::tuning::wet::SLIPS * DT) { m.set(Mode::Stagger); m.timer = 0.7; return; }
                 // Empty-handed, it goes for what it lost, if it has a hand to take it with and you are not on top of it.
                 if m.disarmed() && m.can(Can::Grip) > 0. && d > BONE_CLAWS + 0.3 {
                     if let Some((i, far)) = self.mislaid(m) {

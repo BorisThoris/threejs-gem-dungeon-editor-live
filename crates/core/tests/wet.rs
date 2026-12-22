@@ -79,3 +79,54 @@ fn standing_in_water_puts_a_burning_body_out() {
     assert!(burnt(false) > 0, "it burns");
     assert_eq!(burnt(true), 0);
 }
+
+#[test]
+fn a_shot_of_ether_runs_through_the_wet_and_no_further() {
+    let mut w = room();
+    let (a, b) = (w.lab_guard(9.5, 7.5, true), w.lab_guard(9.5, 4., true));
+    for m in &mut w.mobs { m.set(Mode::Stagger); m.timer = 9.; }
+    for _ in 0..3 { w.lab_pour(Stuff::Water, 9.5, 7.5); }
+    // From the dry, at the edge of it, with no powder.
+    (w.player.x, w.player.y, w.player.charges, w.player.ether) = (13.5, 7.5, 0, 90.);
+    w.equip(Weapon::Pistol);
+    let hp = |w: &World, id| w.mobs.iter().find(|m| m.id == id).map_or(0, |m| m.hp);
+    let (ha, hb, lives) = (hp(&w, a), hp(&w, b), w.player.lives);
+    // The hammer takes a moment.
+    for _ in 0..60 { w.step(&Input { aim: Some(std::f32::consts::PI), ..Default::default() }); }
+    let west = Some(std::f32::consts::PI);
+    for k in 0..40 { w.step(&Input { aim: west, pitch: -0.42, attack: k == 0, ..Default::default() }); w.audit().unwrap(); }
+    assert!(saw(&w, Ev::Arc), "{:?}", w.events.iter().map(|e| e.kind).collect::<Vec<_>>());
+    assert!(hp(&w, a) < ha && hp(&w, b) == hb, "the one in it and not the other");
+    assert_eq!(w.player.lives, lives, "nor whoever is on dry floor");
+}
+
+#[test]
+fn a_foot_slides_on_oil() {
+    let far = |oil: bool| {
+        let mut w = room();
+        (w.player.x, w.player.y) = (6.5, 7.5);
+        if oil { for x in 0..7 { for _ in 0..3 { w.lab_pour(Stuff::Oil, 6.5 + x as f32, 7.5); } } }
+        for _ in 0..90 { w.step(&Input { mx: 1., ..Default::default() }); if w.player.x > 9.5 { break; } }
+        let from = w.player.x;
+        for _ in 0..60 { w.step(&Input::default()); }
+        w.player.x - from
+    };
+    assert!(far(true) > far(false) * 2., "{} and {}", far(true), far(false));
+}
+
+#[test]
+fn a_crate_burns_from_the_feet_up() {
+    let mut w = room();
+    let (x, y) = lab::CRATE;
+    let i = w.floor.things.iter().position(|t| t.kind == map::ThingKind::Crate).unwrap();
+    w.lab_light(x, y);
+    wait(&mut w, 2.5);
+    let p = w.prop(i).expect("it is a body now");
+    let slots = &gem_matter::plan(gem_matter::Figure::Crate).slots;
+    let high = |hot: bool| { let (s, n) = p.body.skin.iter().zip(slots).filter(|(s, _)| if hot { !s.held || s.heat > 200 } else { s.held && s.heat <= 200 }).fold((0., 0.), |a, (_, s)| (a.0 + s.at.2, a.1 + 1.)); s / n };
+    assert!(p.body.hot > 0 && high(true) < high(false), "burnt {} whole {}", high(true), high(false));
+    let left = p.body.left as f32 / p.body.skin.len() as f32;
+    assert!(left > 0.3 && left < 0.98, "{left} of it left");
+    wait(&mut w, 8.);
+    assert!(w.floor.things[i].gone && w.prop(i).is_none());
+}

@@ -2,7 +2,7 @@
 
 use crate::sheet::Canvas;
 use gem_matter::sdf::{hash, v, yaw};
-use gem_matter::{Act, Figure, COVER, Part, V, plan, pose, strike};
+use gem_matter::{Act, Figure, COVER, Part, V, Zone, plan, pose, strike};
 use std::f32::consts::FRAC_PI_4;
 use std::path::Path;
 
@@ -71,14 +71,15 @@ fn arms(dir: &Path, f: Figure) {
     c.save(&dir.join(format!("grains-{f:?}.png")), 1);
 }
 
-/// Eight sides, a row of moments, one half eaten, and what it looks like from across a room.
+/// Eight sides, a row of moments, one half eaten, stumps, and what it looks like from across a room.
 pub fn sheet(dir: &Path, name: &str) {
     let f = *Figure::ALL.iter().find(|f| format!("{f:?}") == name).unwrap_or_else(|| panic!("no figure called {name}"));
     if name.starts_with("Arm") { return arms(dir, f); }
     let mut parts = vec![];
     let acts: &[(Act, f32)] = match f {
         Figure::Warden | Figure::Keeper | Figure::Reaper => &[(Act::Walk, 0.1), (Act::Walk, 0.6), (Act::Attack, 0.4), (Act::Attack, strike(f) - 0.03), (Act::Attack, strike(f)), (Act::Stagger, 0.5), (Act::Dead, 0.4), (Act::Dead, 1.)],
-        Figure::Bonehand | Figure::Husk => &[(Act::Sleep, 0.), (Act::Rise, 0.25), (Act::Rise, 0.45), (Act::Walk, 0.1), (Act::Attack, 0.33), (Act::Attack, 0.5), (Act::Dead, 0.4), (Act::Dead, 1.)],
+        Figure::Bonehand | Figure::Ironhand => &[(Act::Sleep, 0.), (Act::Rise, 0.25), (Act::Rise, 0.45), (Act::Walk, 0.1), (Act::Stagger, 0.5), (Act::Attack, 0.33), (Act::Attack, 0.5), (Act::Dead, 0.4), (Act::Dead, 1.)],
+        Figure::Husk => &[(Act::Sleep, 0.), (Act::Rise, 0.25), (Act::Rise, 0.45), (Act::Walk, 0.1), (Act::Attack, 0.33), (Act::Attack, 0.5), (Act::Dead, 0.4), (Act::Dead, 1.)],
         Figure::Cutpurse => &[(Act::Walk, 0.1), (Act::Walk, 0.6), (Act::Carry, 0.3), (Act::Stagger, 0.), (Act::Dead, 0.4), (Act::Dead, 1.)],
         Figure::Harrier => &[(Act::Idle, 0.), (Act::Idle, 0.5), (Act::Dive, 0.), (Act::Down, 0.5), (Act::Dead, 1.)],
         Figure::Crown => &[(Act::Cast, 0.), (Act::Stagger, 0.5), (Act::Dead, 0.4), (Act::Dead, 1.)],
@@ -101,6 +102,12 @@ pub fn sheet(dir: &Path, name: &str) {
     let hole = |_: usize, p: V| (p - v(p.0, 0.1, size.1 * 0.6)).len() > size.1 * 0.13;
     let half = |i: usize, p: V| hash(i as u32) > smooth(p.1 / size.0 + 0.5);
     for (i, keep) in [&cut as &dyn Fn(usize, V) -> bool, &hole, &half].into_iter().enumerate() { draw(&mut c, f, &View { parts: &parts, turn: 2. * FRAC_PI_4, scale: NEAR, keep }, w * i as i32 + w / 2, h * 4 - 40); }
+    if wide > 4 {
+        // Where there is room: without what it wears, and with its head, an arm and a leg gone.
+        let bare = |i: usize, _: V| !plan(f).slots[i].worn;
+        let stumps = |i: usize, p: V| match plan(f).slots[i].zone { Zone::Head => false, Zone::ArmL => p.1 > -size.0 * 0.32, Zone::LegR => p.2 > size.1 * 0.2, Zone::Loose => !plan(f).slots[i].worn, _ => true };
+        for (keep, y, t) in [(&bare as &dyn Fn(usize, V) -> bool, h - 40, 2.6), (&stumps, h * 4 - 40, 1.4)] { draw(&mut c, f, &View { parts: &parts, turn: t * FRAC_PI_4, scale: NEAR, keep }, w * 4 + w / 2, y); }
+    }
     for (i, far) in [2., 4., 7.].into_iter().enumerate() { draw(&mut c, f, &View { parts: &parts, turn: 2. * FRAC_PI_4, scale: NEAR / far, keep: &all }, w * 3 + w * (i as i32 * 2 + 1) / 6, h * 4 - 40); }
     c.save(&dir.join(format!("grains-{name}.png")), 1);
 }

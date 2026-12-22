@@ -45,6 +45,8 @@ The rule that keeps it honest: *a grain is worth the same whoever has it, and on
 Limits are in `tuning::ether`; the floor holds 16,000 free grains, and after that two become one that is worth both.
 `World::audit` checks all the books and is called throughout the played runs.
 
+What the grains are made of, what that does, and what it may cost is in [docs/ETHER.md](docs/ETHER.md).
+
 ## Floors (`gem_core::delve`)
 
 A mission first (what leads to what, where the keys go), then rooms from a library of drawings, then walls, dressing and
@@ -66,6 +68,9 @@ Software rendering is refused in every tool that measures or captures.
 | --- | --- |
 | a number that decides play | `core/src/tuning.rs`, `core/src/data.rs` |
 | what grains want and do | `core/src/ether.rs` |
+| what a stuff is, and what two do when they meet | `matter/src/bank.rs` |
+| what a creature can do, and with what | `matter/src/anatomy.rs` |
+| pools; furniture in pieces; weapons on the floor | `core/src/wet.rs`, `props.rs`, `lost.rs` |
 | a creature's behaviour | `core/src/mobs.rs` |
 | what something looks like or how it moves | `crates/matter/src` (figures), `crates/art/src/bin/bake` (surfaces, icons) |
 | a sound | `crates/audio/src` |

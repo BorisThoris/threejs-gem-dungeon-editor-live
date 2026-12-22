@@ -298,7 +298,8 @@ impl World {
         if mired { speed *= MIRE; }
         if busy { speed *= 0.5; }
         if wet { speed *= 0.85; }
-        let grip = (FOOTING * DT).min(1.);
+        let slides = self.pools.at(p.x, p.y).is_some_and(|(s, _)| gem_matter::bank::slick(s));
+        let grip = (FOOTING * DT * if slides { crate::tuning::wet::SLIDES } else { 1. }).min(1.);
         p.vx += (mx * speed - p.vx) * grip;
         p.vy += (my * speed - p.vy) * grip;
         (mx, my) = (p.vx * DT, p.vy * DT);
@@ -479,6 +480,7 @@ impl World {
         let (x, y, face, w) = (p.x, p.y, p.face, p.weapon.info());
         // No powder: it is loaded with what is in the purse.
         if p.charges < 1 && p.ether < crate::tuning::ether::ETHER_SHOT { return self.emit(Ev::DryFire, x, y, 0.); }
+        let ether = p.charges < 1;
         if p.charges > 0 { p.charges -= 1; } else { p.ether -= crate::tuning::ether::ETHER_SHOT; self.emit(Ev::EtherShot, x, y, crate::tuning::ether::ETHER_SHOT); }
         self.emit(Ev::Shoot, x, y, self.player.weapon as usize as f32);
         self.noise(x, y, w.noise, true);
@@ -506,6 +508,17 @@ impl World {
         }
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
+        if ether { self.discharge(x, y, face); }
+    }
+    /// Ether out of a gun is a charge: where it comes down in something wet, it is everywhere that is wet.
+    fn discharge(&mut self, x: f32, y: f32, face: f32) {
+        // What it meets first: somebody, the floor, or a wall.
+        let ((dy, dx), down) = (face.sin_cos(), -self.sim.pitch.tan());
+        let reach = nav::ray(&self.floor, x, y, face, 16.) - 0.05;
+        let floor = if down > 0.02 { (EYE_H - 0.1) / down } else { f32::MAX };
+        let body = self.mobs.iter().filter(|m| m.mode != Mode::Dead && !m.gone && m.h < 0.4).map(|m| ((m.x - x) * dx + (m.y - y) * dy, (m.x - x) * dy - (m.y - y) * dx)).filter(|(d, off)| *d > 0. && off.abs() < 0.5).map(|m| m.0).fold(f32::MAX, f32::min);
+        let far = reach.min(floor).min(body);
+        self.arc(x + dx * far, y + dy * far);
     }
 
     pub(crate) fn add_charges(&mut self, n: i32) {

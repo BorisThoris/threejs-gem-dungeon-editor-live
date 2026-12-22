@@ -9,6 +9,7 @@ use gem_core::map::{Floor, MobKind, OPAQUE, ThingKind, Tile};
 use gem_core::nav::{self, FAR, Field};
 use gem_core::tuning::{ALARM_MAX, ether::ETHER_MAX, BOMB_FUSE, SENTRY_PATIENCE, heat_band};
 use gem_core::ether::Mind;
+use gem_matter::Stuff;
 use gem_core::{LightKind, Mode, Phase, View, World};
 
 /// The room's own sound: seconds to die away, the corner its walls damp above, and how much of it there is.
@@ -199,6 +200,8 @@ pub fn listen(w: &World, view: View, ears: &mut Ears, dt: f32) -> Scene {
     for y in (ty - 6..=ty + 6).step_by(2) { for x in (tx - 6..=tx + 6).step_by(2) {
         if x >= 0 && y >= 0 && x < f.w && y < f.h && f.tiles[(y * f.w + x) as usize] == Tile::Water { put(Hum::Water, ears.level(f, x as f32 + 0.5, y as f32 + 0.5, 2.4, 0.12, 0.)); }
     } }
+    // And whatever is running out of a barrel, until it is empty.
+    for q in w.props.iter().filter(|q| q.holds.is_some() && q.left > 0. && near(q.hole.0, q.hole.1)) { let l = ears.level(f, q.hole.0, q.hole.1, 2.6, 0.3, 0.); put(Hum::Water, Level { cut: if q.holds == Some(Stuff::Oil) { l.cut.min(700.) } else { l.cut }, ..l }); }
     for t in f.things.iter().filter(|t| t.kind == ThingKind::Bomb && t.on && !t.gone) { put(Hum::Fuse, ears.level(f, t.x, t.y, 5., 0.7, 1. - (t.t / BOMB_FUSE).clamp(0., 1.))); }
 
     ears.sift(w);

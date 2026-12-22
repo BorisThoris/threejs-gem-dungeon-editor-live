@@ -86,6 +86,9 @@ pub const MEETINGS: [(Stuff, Stuff, Meet); 6] = {
 pub fn meet(a: Stuff, b: Stuff) -> Option<(Meet, bool)> {
     MEETINGS.iter().find_map(|&(p, q, m)| if (p, q) == (a, b) { Some((m, true)) } else if (p, q) == (b, a) { Some((m, false)) } else { None })
 }
+/// Whether a charge runs through it, and whether a foot slides on it.
+pub fn carries(s: Stuff) -> bool { matches!(s, Stuff::Water | Stuff::Blood | Stuff::Bile) }
+pub fn slick(s: Stuff) -> bool { matches!(s, Stuff::Oil | Stuff::Tallow) }
 /// Whether it sets light to what it touches.
 pub fn sears(s: Stuff) -> bool { matches!(s, Stuff::Slag | Stuff::Ember) }
 

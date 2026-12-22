@@ -8,6 +8,7 @@ use gem_audio::voice::{HERE, Place};
 use gem_audio::{Audio, Cmd, Recorder, Scene, patches};
 use gem_core::bot::Bot;
 use gem_core::{Delver, Ev, Phase, View, World, tuning::DT};
+use gem_matter::{Figure, Stuff};
 use std::path::Path;
 
 /// Processor time this thread has used, in seconds. The wall clock says more about the other programs than about this one.
@@ -67,6 +68,10 @@ fn main() {
         for (i, b) in ["timber", "stone", "moss", "tile", "ember", "bone"].iter().enumerate() { for (r, w) in ["walk", "run"].iter().enumerate() { variants.push((format!("step_{b}_{w}"), Ev::Step, r as f32, i as u8, 1.)); } }
         for (i, w) in ["sword", "spear", "axe"].iter().enumerate() { variants.push((format!("swing_{w}"), Ev::Swing, i as f32, 1, 1.)); }
         for (i, w) in ["sword", "spear", "axe", "pistol", "blunderbuss"].iter().enumerate() { variants.push((format!("draw_{w}"), Ev::Draw, i as f32, 1, 1.)); if i > 2 { variants.push((format!("shoot_{w}"), Ev::Shoot, i as f32, 1, 1.)); } }
+        for (w, n) in [("tick", 0.3), ("half", 0.6), ("full", 1.)] { variants.push((format!("clang_{w}"), Ev::Clang, n, 1, 1.)); }
+        for (w, s) in [("water", Stuff::Water), ("blood", Stuff::Blood), ("oil", Stuff::Oil), ("slag", Stuff::Slag)] { for (q, much) in [("leak", 0.03), ("burst", 0.99)] { variants.push((format!("pour_{w}_{q}"), Ev::Pour, patches::much(s as usize as f32, much), 1, 1.)); } }
+        for f in [Figure::Barrel, Figure::Crate, Figure::Table, Figure::Shelf] { for (q, much) in [("nick", 0.05), ("lump", 0.9)] { variants.push((format!("chip_{f:?}_{q}"), Ev::Chip, patches::much(f as usize as f32, much), 1, 1.)); } }
+        for n in [5., 40., 300.] { variants.push((format!("arc_{n}"), Ev::Arc, n, 1, 1.)); }
         for i in 0..=6 { variants.push((format!("gem_alarm{i}"), Ev::Gem, 1., 1, i as f32)); }
         for (name, ev, n, biome, alarm) in variants {
             let mut a = Audio::new(SR, 7);
@@ -86,6 +91,14 @@ fn main() {
         for i in 0..6 { a.apply(Cmd::Scene(Scene { ether: 1. - i as f32 / 6., ..base })); a.apply(Cmd::Play { ev: Ev::Pull, n: 1.5, at: Place { gain: 0.8, pan: -0.85, cut: 9000., wet: 0.3 } }); seconds(&mut a, &mut out, 0.4); }
         seconds(&mut a, &mut out, 1.);
         save(&dir, "ether_fills_and_goes", &out);
+        // Runs of the same: what a fight, a burst pool and a row of barrels send.
+        for (name, ev, n, gap, count) in [("run_clang", Ev::Clang, 0.8, 0.35, 10), ("run_quench", Ev::Quench, 1., 0.2, 40), ("run_pour", Ev::Pour, patches::much(Stuff::Water as usize as f32, 0.9), 0.12, 20), ("run_chip", Ev::Chip, patches::much(Figure::Barrel as usize as f32, 0.4), 0.4, 8)] {
+            let mut a = Audio::new(SR, 7);
+            a.apply(Cmd::Scene(base));
+            let mut out = vec![];
+            for _ in 0..count { a.apply(Cmd::Play { ev, n, at: HERE }); seconds(&mut a, &mut out, gap); }
+            save(&dir, name, &out);
+        }
         // Ten seconds of a stream, a handful at a time, as the game sends it.
         let mut a = Audio::new(SR, 7);
         let mut out = vec![];

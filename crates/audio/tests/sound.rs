@@ -297,6 +297,42 @@ fn loose_pieces_husks_and_fires_are_found_by_ear() {
     assert!(level(&w, 0., Hum::Husk).gain > 0.1);
 }
 
+/// A pool boiling for ten seconds is a hiss behind things, not a wall in front of them, and leaves room for a blow.
+#[test]
+fn steam_and_spills_do_not_fill_the_mix() {
+    for gap in [0.12, 0.6, 1.] { for (ev, n) in [(Ev::Quench, 1.), (Ev::Pour, 11.9), (Ev::Pour, 13.9), (Ev::Pour, 15.9)] {
+        let mut a = Audio::new(SR, 3);
+        a.apply(Cmd::Scene(scene()));
+        hear(&mut a, 0.5);
+        a.apply(Cmd::Play { ev, n, at: HERE });
+        let one = rms(&hear(&mut a, 0.5));
+        for _ in 0..20 { a.apply(Cmd::Play { ev, n, at: HERE }); hear(&mut a, gap); }
+        let mut many = vec![];
+        for _ in 0..20 { a.apply(Cmd::Play { ev, n, at: HERE }); many.extend(hear(&mut a, gap)); }
+        assert!(rms(&many) < one, "{ev:?} {n} every {gap} s: {} in a run, {one} alone", rms(&many));
+        assert!(patches::manner(ev).prio < patches::manner(Ev::Hit).prio);
+    } }
+    // And the ears let no more than a few of them by.
+    let w = World::new(5, Delver::Vagrant);
+    let (mut ears, mut count) = (Listener::default(), 0);
+    let steam = [Event { kind: Ev::Quench, n: 1., x: w.player.x + 1., y: w.player.y, ..Default::default() }];
+    for _ in 0..60 { ears.frame(Some(&w), View::default(), &steam, false, 1., 1., DT, |c| count += matches!(c, Cmd::Play { .. }) as i32); }
+    assert!((3..=6).contains(&count), "{count} in a second");
+}
+
+#[test]
+fn how_much_got_out_is_heard() {
+    let w = World::new(5, Delver::Vagrant);
+    let size = |cells| {
+        let mut n = 0.;
+        let e = [Event { kind: Ev::Pour, n: gem_matter::Stuff::Oil as usize as f32, x: w.player.x + 1., y: w.player.y, cells, ..Default::default() }];
+        Listener::default().frame(Some(&w), View::default(), &e, false, 1., 1., DT, |c| if let Cmd::Play { n: m, .. } = c { n = m; });
+        n
+    };
+    let (leak, burst) = (size(1), size(34));
+    assert!(leak.floor() == burst.floor() && leak.floor() == gem_matter::Stuff::Oil as usize as f32 && burst.fract() > leak.fract() + 0.5, "{leak} {burst}");
+}
+
 #[test]
 fn a_fuller_purse_sounds_higher() {
     // Zero crossings a second: crude, and enough.

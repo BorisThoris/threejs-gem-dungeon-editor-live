@@ -169,7 +169,8 @@ pub enum Ev {
     Disarm, Rearm, /// A piece out of furniture. n: its Figure. cells: how many grains.
     Chip, /// Something that runs gets out. n: which Stuff. cells: how much.
     Pour, /// Fire or slag meets water: steam.
-    Quench,
+    Quench, /// A shot of ether runs through everything wet that touches. n: how many cells it lit.
+    Arc,
     ArenaStart, ArenaEnd, BossBeat, BossStrike, BossDead,
     WardenStep, WardenSpots, WardenLoses, WardenSwing, WardenStagger, WardenRout, WardenReturns,
     BoneRise, BoneSwing, BoneDown, HarrierCome, HarrierDive, HarrierDown, ThiefCome, ThiefTakes, ThiefCaught, ThiefAway,

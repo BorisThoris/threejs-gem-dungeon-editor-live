@@ -149,7 +149,8 @@ pub struct Group { pub from: usize, pub to: usize, c: V, r: f32 }
 /// A deliberate pixel: painted where it projects to, if nothing is in front of it.
 #[derive(Clone, Copy)]
 pub struct Dot { pub p: V, pub n: V, pub rgb: u32, pub glow: f32, /// Pixels on a side.
-    pub size: u8 }
+    pub size: u8, /// On what is worn, and not on what is under it.
+    pub worn: bool }
 
 /// Parts are drawn with a line where one passes in front of another; `join` and `cut` work on the latest part.
 pub struct Model {
@@ -209,20 +210,13 @@ impl Model {
     pub fn join_limb(&mut self, k: f32, mat: Mat, a: V, b: V, ra: f32, rb: f32) -> &mut Model { let d = b - a; self.push(mat, Limb(d.len().max(0.01), ra, rb), a, aim(d, v(1., 0., 0.)), k, false) }
     /// Two bones from `a` to `b` with the joint pushed towards `pole`.
     pub fn bend(&mut self, mat: [Mat; 2], a: V, b: V, bones: (f32, f32), pole: V, r: [f32; 3]) -> V {
-        let mut d = b - a;
-        let reach = bones.0 + bones.1;
-        if d.len() > reach * 0.999 { d = d.norm() * reach * 0.999; }
-        let l = d.len().max(0.02);
-        let x = ((l * l + bones.0 * bones.0 - bones.1 * bones.1) / (2. * l)).clamp(-bones.0, bones.0);
-        let side = (pole - d * (pole.dot(d) / (l * l))).norm();
-        let j = a + d * (x / l) + side * (bones.0 * bones.0 - x * x).max(0.).sqrt();
-        let e = a + d;
+        let (j, e) = joint(a, b, bones, pole);
         self.limb(mat[0], a, j, r[0], r[1]).join_limb(0.03, mat[1], j, e, r[1], r[2]);
         e
     }
     pub fn dot(&mut self, p: V, n: V, rgb: u32, glow: f32) -> &mut Model {
         let (r, t) = *self.at.last().unwrap();
-        self.dots.push(Dot { p: r.go(p) + t, n: r.go(n).norm(), rgb, glow, size: 2 });
+        self.dots.push(Dot { p: r.go(p) + t, n: r.go(n).norm(), rgb, glow, size: 2, worn: self.worn });
         self
     }
     /// The latest dot, one pixel small or several big.
@@ -327,6 +321,16 @@ impl Model {
         }
         best
     }
+}
+/// Where the joint of two bones from `a` to `b` is when it is pushed towards `pole`, and how far towards `b` they reach.
+pub fn joint(a: V, b: V, bones: (f32, f32), pole: V) -> (V, V) {
+    let mut d = b - a;
+    let reach = bones.0 + bones.1;
+    if d.len() > reach * 0.999 { d = d.norm() * reach * 0.999; }
+    let l = d.len().max(0.02);
+    let x = ((l * l + bones.0 * bones.0 - bones.1 * bones.1) / (2. * l)).clamp(-bones.0, bones.0);
+    let side = (pole - d * (pole.dot(d) / (l * l))).norm();
+    (a + d * (x / l) + side * (bones.0 * bones.0 - x * x).max(0.).sqrt(), a + d)
 }
 fn smin(a: f32, b: f32, k: f32) -> f32 {
     if k <= 0. { return a.min(b); }

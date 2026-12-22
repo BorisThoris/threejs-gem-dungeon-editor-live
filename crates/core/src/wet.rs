@@ -7,7 +7,7 @@ use crate::map::*;
 use crate::state::*;
 use crate::tuning::DT;
 use crate::tuning::wet::*;
-use gem_matter::{Meet, Stuff, bank::sears, meet};
+use gem_matter::{Meet, Stuff, bank::{carries, sears}, meet};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Cell { /// Which cell: `y * width + x`, in cells.
@@ -136,6 +136,41 @@ impl World {
             self.sim.doused.push((f.x, f.y));
             self.steam(f.x as f32 + 0.5, f.y as f32 + 0.5);
         }
+    }
+    /// A charge comes down here. It runs through every pool that touches this one and will carry it, and through whoever is in
+    /// them, whoever that is.
+    pub(crate) fn arc(&mut self, x: f32, y: f32) {
+        if self.pools.w == 0 { return; }
+        let (w, h) = (self.pools.w, self.pools.h);
+        let wet = |c: u32| self.pools.place(c).is_some_and(|i| carries(self.pools.cells[i].stuff)) || { let p = self.pools.spot(c); self.floor.tile(p.0, p.1) == Tile::Water };
+        let from = self.pools.cell(x, y);
+        // It does not have to come down on the very cell.
+        let near = (-1..=1).flat_map(|b| (-1..=1).map(move |a| (a, b))).map(|(a, b)| ((from as i32 % w + a).clamp(0, w - 1) + (from as i32 / w + b).clamp(0, h - 1) * w) as u32).find(|c| wet(*c));
+        let Some(first) = near else { return };
+        let mut lit = std::collections::BTreeSet::from([first]);
+        let mut edge = vec![first];
+        while let Some(at) = edge.pop() {
+            if lit.len() >= POOLS_MAX { break; }
+            let (cx, cy) = (at as i32 % w, at as i32 / w);
+            for (nx, ny) in [(cx + 1, cy), (cx - 1, cy), (cx, cy + 1), (cx, cy - 1)] {
+                if nx < 0 || ny < 0 || nx >= w || ny >= h { continue; }
+                let n = (ny * w + nx) as u32;
+                if !lit.contains(&n) && wet(n) { lit.insert(n); edge.push(n); }
+            }
+        }
+        let (ax, ay) = self.pools.spot(first);
+        self.emit(Ev::Arc, ax, ay, lit.len() as f32);
+        let stands = |x: f32, y: f32| lit.contains(&self.pools.cell(x, y));
+        let hit: Vec<u32> = self.mobs.iter().filter(|m| m.h < 0.4 && !m.gone && m.fightable() && stands(m.x, m.y)).map(|m| m.id).collect();
+        let me = stands(self.player.x, self.player.y);
+        let mut mobs = std::mem::take(&mut self.mobs);
+        for m in mobs.iter_mut().filter(|m| hit.contains(&m.id)) {
+            let iron = m.armour() > 0.2 || m.kind == MobKind::Warden;
+            self.wound(m, if iron { ARC_IRON } else { ARC_HURTS }, (m.y - ay).atan2(m.x - ax), 0.1, crate::ether::Cut::None);
+        }
+        mobs.append(&mut self.mobs);
+        self.mobs = mobs;
+        if me { self.hurt("your own shot, through the wet", ax, ay); }
     }
     /// How long what lies on a tile would burn, in seconds.
     pub(crate) fn fuel_on(&self, tx: i32, ty: i32) -> f32 {

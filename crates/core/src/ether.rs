@@ -90,8 +90,8 @@ impl Body {
     }
     /// How much of a zone is still there, 0 to 1.
     pub fn share(&self, z: Zone) -> f32 { let n = self.whole[z as usize]; if self.skin.is_empty() || n == 0 { 1. } else { self.zones[z as usize] as f32 / n as f32 } }
-    fn light(&mut self, i: usize) { self.skin[i].heat = 255; self.hot += 1; self.touch(i); }
-    fn douse(&mut self) { for i in 0..self.skin.len() { if self.skin[i].heat > 0 { self.skin[i].heat = 0; self.touch(i); } } self.hot = 0; }
+    pub(crate) fn light(&mut self, i: usize) { self.skin[i].heat = 255; self.hot += 1; self.touch(i); }
+    pub(crate) fn douse(&mut self) { for i in 0..self.skin.len() { if self.skin[i].heat > 0 { self.skin[i].heat = 0; self.touch(i); } } self.hot = 0; }
     /// What no longer hangs on the heart, in `out`.
     fn loose(&self, l: &Lean, f: &mut Flood, out: &mut Vec<u32>) {
         // One bit for each place that is held and not yet reached: all of a big one fits where the processor is quickest.
@@ -374,6 +374,8 @@ impl World {
         for (mid, w) in mid.iter().zip(&way) { self.sim.pieces.push(Piece { at: *mid, v: V(w.0, w.1, w.2), spin: w.3, t: 0., broken: false, done: false }); }
         let within = self.within(blow.at.0, blow.at.1);
         for (i, a) in &off {
+            // Furniture is worth nothing to anybody: some of it lies there, and the rest is only seen to fly.
+            if blow.built && whim(*i ^ 0x33) > CRUMBS { continue; }
             let (at, s, mid, w) = (at(*i), b.skin[*i], mid[*a as usize], way[*a as usize]);
             let r = at - mid;
             let spin = w.3.cross(r);
@@ -803,11 +805,7 @@ impl World {
             for i in 0..self.floor.things.len() {
                 let t = &self.floor.things[i];
                 if t.gone || !flammable(t.kind) || t.x.floor() as i32 != f.x || t.y.floor() as i32 != f.y { continue; }
-                let (x, y, kind) = (t.x, t.y, t.kind);
-                self.floor.things[i].gone = true;
-                self.unblock(x, y);
-                self.spill_out(i);
-                self.emit(Ev::Consumed, x, y, kind as usize as f32);
+                self.burnt(i);
             }
             false
         });
@@ -827,7 +825,14 @@ impl World {
             self.grains[k].heat += g.stuff.row().tinder * 4. * DT * 2.;
         }
     }
-    fn hot(&self, x: f32, y: f32) -> bool { let t = (x.floor() as i32, y.floor() as i32); self.fires.iter().any(|f| f.heat > 0.35 && (f.x, f.y) == t) }
+    /// A thing that fire has had all of.
+    pub(crate) fn burnt(&mut self, i: usize) {
+        let (x, y, kind) = { let t = &mut self.floor.things[i]; t.gone = true; (t.x, t.y, t.kind) };
+        self.unblock(x, y);
+        self.spill_out(i);
+        self.emit(Ev::Consumed, x, y, kind as usize as f32);
+    }
+    pub(crate) fn hot(&self, x: f32, y: f32) -> bool { let t = (x.floor() as i32, y.floor() as i32); self.fires.iter().any(|f| f.heat > 0.35 && (f.x, f.y) == t) }
 
     /// Puts fire to a creature at a height, or all over its feet.
     pub(crate) fn kindle(&mut self, m: &mut Mob, h: f32) {
@@ -846,6 +851,35 @@ impl World {
         self.sim.pose = pose;
     }
 
+    /// Every grain that burns tries those beside it, and may be done.
+    pub(crate) fn catch(&mut self, p: &Plan, b: &mut Body) {
+        for i in 0..p.slots.len() {
+            let s = b.skin[i];
+            if !s.held || s.heat <= 200 { continue; }
+            for n in p.near[i] {
+                let cold = |n: u16| b.skin.get(n as usize).filter(|o| o.held && o.heat <= 200).map(|o| o.stuff.row().tinder);
+                // Iron does not burn, but it does not keep the fire from what is on the other side of it.
+                let n = match cold(n) { Some(t) if t == 0. => p.near[n as usize][self.sim.beat as usize / 6 % 6], _ => n };
+                let Some(t) = cold(n) else { continue };
+                if self.rng().chance(t * CATCHES) { b.light(n as usize); }
+            }
+            if self.rng().chance(BURNS_OUT) { b.drop(&p.slots[i], i); }
+        }
+    }
+    /// What nothing holds up any more falls straight down.
+    pub(crate) fn come_down(&mut self, f: Figure, b: &mut Body, pose: &[Part], within: (f32, f32)) {
+        let (l, mut c) = (lean(f), std::mem::take(&mut self.sim.cut));
+        b.loose(l, &mut c.flood, &mut c.fell);
+        for i in c.fell.iter().map(|i| *i as usize) {
+            let slot = &l.plan.slots[i];
+            let (s, at) = (b.drop(slot, i), pose[slot.part as usize].put(slot.at));
+            if s.worth <= 0. && whim(i ^ 0x33) > CRUMBS { continue; }
+            let (x, y) = self.home(at.0, at.1, at.2, within);
+            self.free(s.loose(x, y, at.2, (0.4 * whim(i) - 0.2, 0.4 * whim(i + 9) - 0.2, 0.), false));
+        }
+        self.sim.cut = c;
+    }
+
     /// Bodies that are alight: it goes from grain to grain, and what has burnt is not theirs any more.
     fn smoulder(&mut self) {
         let mut mobs = std::mem::take(&mut self.mobs);
@@ -862,27 +896,10 @@ impl World {
             let p = plan(m.figure());
             let mut pose = std::mem::take(&mut self.sim.pose);
             m.stand(1., &mut pose, &mut self.sim.spare);
-            for i in 0..p.slots.len() {
-                let s = m.body.skin[i];
-                if !s.held || s.heat <= 200 { continue; }
-                for n in p.near[i] {
-                    let cold = |n: u16| m.body.skin.get(n as usize).filter(|o| o.held && o.heat <= 200).map(|o| o.stuff.row().tinder);
-                    // Iron does not burn, but it does not keep the fire from what is on the other side of it.
-                    let n = match cold(n) { Some(t) if t == 0. => p.near[n as usize][self.sim.beat as usize / 6 % 6], _ => n };
-                    let Some(t) = cold(n) else { continue };
-                    if self.rng().chance(t * CATCHES) { m.body.light(n as usize); }
-                }
-                if self.rng().chance(BURNS_OUT) {
-                    m.body.drop(&p.slots[i], i);
-                }
-            }
+            self.catch(p, &mut m.body);
             // What it was holding up comes down.
             let within = self.within(m.x, m.y);
-            if self.sim.beat.wrapping_add(m.id) % 24 == 0 { let mut c = std::mem::take(&mut self.sim.cut); m.body.loose(lean(m.figure()), &mut c.flood, &mut c.fell); for i in c.fell.iter().map(|i| *i as usize) {
-                let (s, at) = (m.body.drop(&p.slots[i], i), pose[p.slots[i].part as usize].put(p.slots[i].at));
-                let (x, y) = self.home(at.0, at.1, at.2, within);
-                self.free(s.loose(x, y, at.2, (0.4 * whim(i) - 0.2, 0.4 * whim(i + 9) - 0.2, 0.), false));
-            } self.sim.cut = c; }
+            if self.sim.beat.wrapping_add(m.id) % 24 == 0 { self.come_down(m.figure(), &mut m.body, &pose, within); }
             if !m.stands_up() { m.hp = 0; }
             self.sim.pose = pose;
             m.hp = m.hp.min((m.max_hp as f32 * (m.mass() - ENOUGH) / (1. - ENOUGH)).ceil() as i32);

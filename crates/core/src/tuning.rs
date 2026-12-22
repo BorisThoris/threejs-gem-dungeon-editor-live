@@ -181,6 +181,8 @@ pub mod ether {
     pub const CATCHES: f32 = 0.7;
     pub const BURNS_OUT: f32 = 0.08;
     pub const BLADE_BURNS: f32 = 10.;
+    /// How much of what comes off furniture lies about as grains.
+    pub const CRUMBS: f32 = 0.35;
     /// The share of a blow's harm that armour takes when it takes all of the blow.
     pub const ARMOUR_SPARES: f32 = 0.85;
     /// A blow that takes this share of a weapon strikes it out of the hand. It lies there so long, whose it was looks for it
@@ -221,7 +223,16 @@ pub mod wet {
     /// Cells' worth in a barrel, and how much runs out of a hole in a second.
     pub const BARREL_HOLDS: f32 = 34.;
     pub const BARREL_RUNS: f32 = 6.;
+    /// What a charge that runs through a pool does to whoever stands in it, and to whoever does so in iron.
+    pub const ARC_HURTS: i32 = 1;
+    pub const ARC_IRON: i32 = 3;
+    /// How much of its footing a foot has on something slick, and how likely in a second a skeleton is to go over on it.
+    pub const SLIDES: f32 = 0.16;
+    pub const SLIPS: f32 = 0.7;
     /// The share of a piece of furniture that one of damage takes out, if it were made of nothing much; and what it needs to stand.
     pub const PROP_BITE: f32 = 0.16;
     pub const PROP_STANDS: f32 = 0.6;
+    /// Fire goes one grain further in so many steps, and leaves nothing worth the name of what is down to this share.
+    pub const PROP_BURNS: u32 = 14;
+    pub const PROP_ASH: f32 = 0.2;
 }

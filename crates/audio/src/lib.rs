@@ -53,11 +53,14 @@ impl Listener {
             let i = e.kind as usize;
             if self.last.len() <= i { self.last.resize(i + 1, -1.); }
             let since = self.clock - self.last[i];
-            if since < 0.02 && !matches!(e.kind, Ev::ToadCroak | Ev::RatSqueak | Ev::BoneRise) { continue; }
+            // Steam comes off a whole pool at once, and barrels go over in rows.
+            let gap = match e.kind { Ev::Quench => 0.2, Ev::Pour => 0.1, Ev::ToadCroak | Ev::RatSqueak | Ev::BoneRise => 0., _ => 0.02 };
+            if since < gap { continue; }
             self.last[i] = self.clock;
             // A nick is not a limb.
             let size = if e.kind == Ev::Shed { 0.55 + 0.45 * (e.cells as f32 / 300.).min(1.) } else { 1. };
-            send(Cmd::Play { ev: e.kind, n: e.n, at: Place { gain: at.gain.min(1.) * size, ..at } });
+            let n = match e.kind { Ev::Pour => patches::much(e.n, e.cells as f32 / 30.), Ev::Chip => patches::much(e.n, e.cells as f32 / 120.), _ => e.n };
+            send(Cmd::Play { ev: e.kind, n, at: Place { gain: at.gain.min(1.) * size, ..at } });
         }
     }
 }

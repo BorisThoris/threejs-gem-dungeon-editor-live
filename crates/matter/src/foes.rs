@@ -124,37 +124,65 @@ pub fn bonehand(m: &mut Model, act: Act, t: f32) {
     bones(m, &p, &MINER.joints(&p), &[skull, miners_hat], pick);
     m.heap(heap);
 }
+/// Plain iron, gone dull and pitted. Not the Warden's: his is brown and black, and this is the grey of a blade.
+const DULL: Mat = STEEL.up(-1.1).pat(pits);
+/// Its rims, bands and folded edges, where hands and doorposts have kept it bright.
+const RIM: Mat = STEEL.up(-0.1);
+/// The lantern makes fire of any rust there is: little of it, and dark.
+const SCALE: Mat = mt(RUST, -1.5);
+fn pits(p: V) -> f32 { let a = (p.1 * 31. + p.2 * 17.).sin() * (p.2 * 37. - p.0 * 23.).sin(); if a > 0.86 { -0.8 } else if a < -0.93 { 0.5 } else { 0. } }
 /// The same bones in the armour of a gaoler's man. It was made for somebody with flesh on him, so it stands off them, and
-/// hangs on them by next to nothing.
+/// hangs on them by next to nothing. Every plate is a shell of its own, with bone to be seen between them.
 pub fn ironhand(m: &mut Model, act: Act, t: f32) {
     let (p, heap) = deadman(act, t);
     let j = MINER.joints(&p);
-    bones(m, &p, &j, &[skull], falchion);
-    let (iron, dark) = (mt(RUST, 0.5).spec(1.), mt(DARK_IRON, 0.1));
+    bones(m, &p, &j, &[skull, helmet], falchion);
+    let band = DULL.up(-0.5);
     m.wear(|m| {
-        // A breastplate with a ridge down the middle, and a back to it.
-        m.turn(iron, ball(0.25, 0.265, 0.27), j.chest + j.spine.go(v(0.01, 0., -0.15)), j.spine).join_turn(0.02, iron.up(0.5), block(0.03, 0.02, 0.18, 0.015), j.chest + j.spine.go(v(0.245, 0., -0.14)), j.spine);
-        for z in [0.02, -0.14, -0.29] { for y in [-0.17, 0.17] { m.dot(j.chest + j.spine.go(v(0.18, y, z)), j.spine.go(v(1., y * 2., 0.)), 0x3b2a30, 0.).wide(1); } }
-        m.turn(dark, Shape::Cone(0.25, 0.20, 0.05), j.chest + j.spine.go(v(0.01, 0., -0.42)), j.spine);
+        // Breast and back, open down the sides where the straps were.
+        m.within(j.chest + j.spine.go(v(0.01, 0., -0.13)), j.spine, |m| {
+            m.put(DULL, ball(0.265, 0.275, 0.285), v(0.02, 0., 0.)).join(0.03, RIM, ball(0.276, 0.016, 0.288), v(0.02, 0., 0.)).join(0., RIM, Shape::Ring(0.215, 0.022), v(0.01, 0., 0.155)).join_limb(0., SCALE, v(0.19, 0.13, -0.19), v(0.16, 0.19, -0.16), 0.03, 0.02)
+                .cut(VOID, ball(0.225, 0.235, 0.25), v(0., 0., 0.)).cut(VOID, block(0.3, 0.4, 0.4, 0.), v(-0.25, 0., 0.)).cut(VOID, block(0.5, 0.5, 0.2, 0.), v(0., 0., 0.375)).cut(VOID, block(0.5, 0.5, 0.1, 0.), v(0., 0., -0.29));
+            for y in [-0.18, 0.18] { m.dot(v(0.18, y, 0.09), v(1., y * 2., 0.4), 0x40212a, 0.).wide(1).dot(v(0.2, y, -0.12), v(1., y * 2., -0.2), 0x211521, 0.).wide(1); }
+            m.put(DULL.up(-0.2), ball(0.255, 0.27, 0.285), v(-0.03, 0., 0.)).join_limb(0., SCALE, v(-0.24, -0.10, 0.09), v(-0.25, -0.06, 0.02), 0.03, 0.02).join(0., RIM, Shape::Ring(0.215, 0.022), v(0.01, 0., 0.155))
+                .cut(VOID, ball(0.225, 0.235, 0.25), v(0., 0., 0.)).cut(VOID, block(0.3, 0.4, 0.4, 0.), v(0.22, 0., 0.)).cut(VOID, block(0.5, 0.5, 0.2, 0.), v(0., 0., 0.375)).cut(VOID, block(0.5, 0.5, 0.1, 0.), v(0., 0., -0.29));
+        });
+        // Two lapped hoops below, the lower one wider.
+        for (z, a, b, mat) in [(-0.36, 0.235, 0.215, DULL), (-0.45, 0.27, 0.25, band)] { m.turn(mat, Shape::Cone(a, b, 0.045), j.chest + j.spine.go(v(0.01, 0., z)), j.spine).cut(VOID, Shape::Cone(a - 0.05, b - 0.05, 0.06), V::default()); }
         for (i, y) in [(0, -1.), (1, 1.)] {
-            m.turn(iron.up(0.2), ball(0.155, 0.15, 0.125), j.shoulder[i] + j.spine.go(v(0., 0.03 * y, 0.02)), j.spine.then(roll(0.35 * y))).join_turn(0., dark, Shape::Ring(0.135, 0.02), j.shoulder[i] + j.spine.go(v(0., 0.05 * y, -0.05)), j.spine.then(roll(0.35 * y)));
-            // Greaves, shin to knee: a leg that has lost its greave is a stick again.
-            let knee = j.foot[i].lerp(j.hips + v(0., y * 0.09, 0.), 0.42) + v(0.04, 0., 0.);
-            m.limb(iron.up(-0.3), j.foot[i] + v(0.0, 0., 0.05), knee, 0.092, 0.105);
+            // A cop on each shoulder and a narrower plate under it.
+            m.within(j.shoulder[i] + j.spine.go(v(0., 0.045 * y, 0.02)), j.spine.then(roll(0.45 * y)), |m| {
+                m.put(DULL.up(0.3), ball(0.165, 0.15, 0.13), V::default()).join(0., RIM, Shape::Ring(0.145, 0.02), v(0., 0., -0.025)).join(0., SCALE, orb(0.035), v(-0.05 * y, 0.10 * y, 0.065)).cut(VOID, block(0.3, 0.3, 0.2, 0.), v(0., 0., -0.245));
+                m.put(band, Shape::Cone(0.125, 0.135, 0.045), v(0., 0.02 * y, -0.105)).cut(VOID, Shape::Cone(0.10, 0.11, 0.06), v(0., 0.02 * y, -0.105));
+            });
+            // Greaves: a cop on the knee and a plate down the shin, open behind.
+            let (knee, foot) = joint(j.hips + v(0., y * 0.09, 0.), j.foot[i], LEG, v(1., 0.2 * y, 0.));
+            m.within(foot, aim(knee - foot, FWD), |m| {
+                m.put(DULL, Shape::Cone(0.075, 0.09, 0.085), v(0.005, 0., 0.13)).join(0., RIM, ball(0.075, 0.085, 0.065), v(0.03, 0., 0.265)).join(0., SCALE, orb(0.025), v(0.075, 0.03 * y, 0.17)).cut(VOID, block(0.1, 0.2, 0.4, 0.), v(-0.13, 0., 0.13));
+            });
         }
     });
-    // A pot of a helmet with a slit in it.
-    m.within(j.head, j.look, |m| { m.wear(|m| m.whole(|m| {
-        m.put(iron, Shape::Cyl(0.275, 0.20, 0.05), v(0.01, 0., 0.02)).join(0.03, iron, ball(0.275, 0.275, 0.13), v(0.01, 0., 0.20))
-            .cut(SHADE, block(0.2, 0.185, 0.026, 0.), v(0.25, 0., 0.015)).cut(SHADE, block(0.2, 0.02, 0.10, 0.), v(0.25, 0., -0.11));
-        m.put(dark, Shape::Ring(0.275, 0.022), v(0.01, 0., -0.17));
-    })); });
     m.heap(heap);
 }
+/// Low in the crown, long in the neck, with a brow over the slit and a jaw under it. The slit goes in as far as the bone: his
+/// own eyes look out of the dark.
+fn helmet(m: &mut Model) {
+    m.wear(|m| {
+        m.put(DULL.up(0.2), ball(0.268, 0.258, 0.20), v(0., 0., 0.055)).join(0., DULL, Shape::Cone(0.215, 0.262, 0.115), v(0., 0., -0.07))
+            // Jaw: two plates that meet in an edge, under a slit that goes round to the temples.
+            .join_turn(0.01, DULL, block(0.02, 0.12, 0.07, 0.01), v(0.215, -0.08, -0.13), yaw(-0.5).then(pitch(0.22))).join_turn(0.01, DULL, block(0.02, 0.12, 0.07, 0.01), v(0.215, 0.08, -0.13), yaw(0.5).then(pitch(0.22)))
+            .cut(SHADE, block(0.2, 0.3, 0.055, 0.), v(0.424, 0., 0.004)).cut_turn(SHADE, block(0.2, 0.1, 0.055, 0.), v(0.363, 0.248, 0.004), yaw(0.6)).cut_turn(SHADE, block(0.2, 0.1, 0.055, 0.), v(0.363, -0.248, 0.004), yaw(-0.6))
+            // Brow and comb.
+            .join_turn(0., RIM, block(0.03, 0.115, 0.022, 0.01), v(0.245, -0.09, 0.082), yaw(-0.38)).join_turn(0., RIM, block(0.03, 0.115, 0.022, 0.01), v(0.245, 0.09, 0.082), yaw(0.38))
+            .join(0., RIM, ball(0.275, 0.016, 0.215), v(-0.01, 0., 0.065))
+            .join(0., SCALE, orb(0.045), v(-0.10, 0.20, 0.10)).join(0., SCALE, orb(0.035), v(-0.02, -0.235, -0.02));
+    });
+}
+const LEG: (f32, f32) = (0.265, 0.265);
 fn bones(m: &mut Model, p: &Pose, j: &Joints, head: &[fn(&mut Model)], tool: fn(&mut Model)) {
     let (dim, thin) = (BONES.up(-0.9).thin(), BONES.up(-0.5).thin());
     for (i, y) in [(0, -1.), (1, 1.)] {
-        m.on([Zone::LegL, Zone::LegR][i]).bend([dim, thin], j.hips + v(0., y * 0.09, 0.), j.foot[i], (0.265, 0.265), v(1., 0.2 * y, 0.), [0.045, 0.055, 0.038]);
+        m.on([Zone::LegL, Zone::LegR][i]).bend([dim, thin], j.hips + v(0., y * 0.09, 0.), j.foot[i], LEG, v(1., 0.2 * y, 0.), [0.045, 0.055, 0.038]);
         m.join(0.02, thin, ball(0.12, 0.06, 0.045), j.foot[i] + v(0.05, 0., -0.03));
         m.on([Zone::ArmL, Zone::ArmR][i]).bend([dim, thin], j.shoulder[i], j.hand[i], (0.335, 0.335), v(-0.7, 0.8 * y, -0.4), [0.048, 0.04, 0.036]);
         m.join(0., BONES, orb(0.075), j.hand[i]).join(0.02, BONES, orb(0.065), j.shoulder[i]);

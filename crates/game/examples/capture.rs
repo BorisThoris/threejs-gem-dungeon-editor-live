@@ -125,9 +125,18 @@ fn worked() -> f32 {
         // The counter ticks at the processor's nominal speed.
         ((c - start) as f64 / (NOMINAL_GHZ * 1e6)) as f32
     }
-    // Nanoseconds on a processor, as the kernel counts them.
-    #[cfg(not(windows))]
-    { std::fs::read_to_string("/proc/thread-self/schedstat").ok().and_then(|s| s.split(' ').next()?.parse::<f64>().ok()).unwrap_or(0.) as f32 / 1e6 }
+    #[cfg(target_os = "linux")]
+    {
+        unsafe extern "C" { fn clock_gettime(which: i32, to: *mut [i64; 2]) -> i32; }
+        static START: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
+        let mut t = [0i64; 2];
+        // SAFETY: 3 is this thread's own clock, and there is room for the answer: seconds and nanoseconds.
+        unsafe { clock_gettime(3, &mut t) };
+        let now = t[0] as f64 * 1e3 + t[1] as f64 * 1e-6;
+        (now - START.get_or_init(|| now)) as f32
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    { 0. }
 }
 /// Of the machine this is measured on (i7-10700).
 #[cfg(windows)]

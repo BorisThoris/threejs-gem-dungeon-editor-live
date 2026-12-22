@@ -294,6 +294,25 @@ mod tests {
         assert!(left as f32 > body as f32 * 0.97, "only {left} of {body} hold together without it");
     }
 
+    /// The eyes behind the slit are his own, and a plate that is struck off takes no other plate with it.
+    #[test]
+    fn plates_come_off_one_by_one() {
+        let (bare, clad) = (plan(Figure::Bonehand), plan(Figure::Ironhand));
+        let eyes = |p: &Plan| p.slots.iter().filter(|s| s.zone == Zone::Head && s.glow > 200 && !s.worn).count();
+        assert!(eyes(bare) > 0 && eyes(bare) == eyes(clad), "{} and {}", eyes(bare), eyes(clad));
+        assert!(clad.slots.iter().all(|s| !s.worn || s.glow == 0));
+        let (mut seen, mut big) = (vec![false; clad.slots.len()], 0);
+        for from in 0..clad.slots.len() {
+            if seen[from] || !clad.slots[from].worn { continue; }
+            let (mut todo, mut n) = (vec![from], 0);
+            seen[from] = true;
+            while let Some(i) = todo.pop() { n += 1; for &j in clad.near[i].iter().filter(|j| **j != NONE && clad.slots[**j as usize].worn) { if !std::mem::replace(&mut seen[j as usize], true) { todo.push(j as usize); } } }
+            big += (n > 40) as usize;
+        }
+        // Breast, back, two hoops, a cop and a plate on each shoulder, two greaves and the helmet.
+        assert_eq!(big, 11);
+    }
+
     /// Nothing teleports, and a blow falls faster than it is raised.
     #[test]
     fn it_moves_and_does_not_jump() {

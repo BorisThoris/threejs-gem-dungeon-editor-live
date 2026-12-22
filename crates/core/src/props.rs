@@ -58,11 +58,46 @@ impl World {
         if let Some(s) = stuff.filter(|_| much > 0.) { self.events.push(Event { kind: Ev::Pour, x, y, h: 0.2, n: s as usize as f32, cells: much as u64, mob: None }); self.pour(s, x, y, much); }
     }
 
+    /// The fire goes through it, or goes out.
+    fn scorch(&mut self, p: &mut Prop, x: f32, y: f32, turn: u32) {
+        if !self.hot(x, y) { return p.body.douse(); }
+        let Some((f, face)) = stance(&self.floor.things[p.thing]) else { return };
+        let plan = gem_matter::plan(f);
+        if p.body.hot < 40 {
+            // Wherever the feet are now: the lowest that still will burn.
+            let will = |i: &usize| { let s = &p.body.skin[*i]; s.held && s.heat <= 200 && s.stuff.row().tinder > 0. };
+            let low = (0..plan.slots.len()).filter(will).map(|i| plan.slots[i].at.2).fold(f32::MAX, f32::min);
+            let lit: Vec<usize> = (0..plan.slots.len()).filter(will).filter(|i| plan.slots[*i].at.2 < low + 0.09).step_by(3).take(40).collect();
+            for i in lit { p.body.light(i); }
+        }
+        self.catch(plan, &mut p.body);
+        if turn % (PROP_BURNS * 3) == 0 {
+            let mut parts = std::mem::take(&mut self.sim.pose);
+            pose(f, Act::Idle, 0., &mut parts);
+            let turn = yaw(face);
+            for q in &mut parts { *q = Part { at: turn.go(q.at) + V(x, y, 0.), turn: turn.then(q.turn) }; }
+            let to = self.within(x, y);
+            self.come_down(f, &mut p.body, &parts, to);
+            self.sim.pose = parts;
+        }
+    }
+
     /// Barrels with holes in them run out, and what stands in a fire burns where the fire is.
     pub(crate) fn props_step(&mut self) {
         let mut props = std::mem::take(&mut self.props);
         props.retain(|p| !self.floor.things[p.thing].gone);
+        let mut ash = vec![];
+        // Wood that stands in a fire burns from the feet up, and is a body from then on.
+        for f in &self.fires { for (i, t) in self.floor.things.iter().enumerate() {
+            if f.heat <= 0.35 || t.gone || (t.x as i32, t.y as i32) != (f.x, f.y) || !crate::ether::flammable(t.kind) || props.iter().any(|p| p.thing == i) { continue; }
+            if let Some((f, _)) = stance(t) { let held = holds(t); props.push(Prop { thing: i, body: Body::of(f, true, 0), holds: held, left: if held.is_some() { BARREL_HOLDS } else { 0. }, hole: (0., 0.) }); }
+        } }
         for p in &mut props {
+            let (x, y, turn) = { let t = &self.floor.things[p.thing]; (t.x, t.y, self.sim.beat.wrapping_add(t.id as u32 * 5)) };
+            if turn % PROP_BURNS == 0 && (p.body.hot > 0 || self.hot(x, y)) { self.scorch(p, x, y, turn); }
+            if p.body.hot > 0 && (p.body.left as f32) < p.body.skin.len() as f32 * PROP_ASH { ash.push(p.thing); continue; }
+            // Fire is not a hole, but it makes one.
+            if p.hole == (0., 0.) { if p.holds.is_some() && p.body.left * 10 < p.body.skin.len() as u32 * 8 { p.hole = (x, y); } else { continue; } }
             let Some(s) = p.holds.filter(|_| p.left > 0.) else { continue };
             if p.left == BARREL_HOLDS { self.events.push(Event { kind: Ev::Pour, x: p.hole.0, y: p.hole.1, h: 0.4, n: s as usize as f32, cells: 1, mob: None }); }
             let n = (BARREL_RUNS * DT).min(p.left);
@@ -71,5 +106,6 @@ impl World {
             self.pour(s, at.0, at.1, n);
         }
         self.props = props;
+        for i in ash { self.burnt(i); }
     }
 }

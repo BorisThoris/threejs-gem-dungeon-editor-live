@@ -5,6 +5,7 @@
 use crate::dsp::{Pass::*, exp2, midi};
 use crate::voice::{Body::*, Cloud, Place, Pool, Src::*, T, Tone, rung};
 use gem_core::Ev;
+use gem_matter::{Figure as F, Stuff};
 
 /// How an event behaves in the mix: what it may steal from, how far it carries (the distance at which it halves), and
 /// how much of the music it pushes aside. `reach` 0 means it is not in the room at all but in the player's head.
@@ -16,13 +17,16 @@ pub fn manner(ev: Ev) -> Manner {
         HuskRise => (8, 10., 0.4),
         Mend => (8, 0., 0.45),
         EtherShot => (8, 0., 0.),
+        Arc => (8, 9., 0.3),
         // Your own purse being emptied is never far away.
         Pull => (7, 30., 0.15),
         Shed | Knit | Ignite => (6, 7., 0.),
         Unravel => (4, 7., 0.),
         BladeLit => (6, 0., 0.1),
-        Clang | Disarm | Pour | Quench => (6, 7., 0.),
+        Clang | Disarm => (6, 7., 0.),
         Rearm | Chip => (5, 6., 0.),
+        // They go on after the blow that let them out, and must never take its voices.
+        Pour | Quench => (4, 7., 0.),
         Consumed => (3, 5., 0.),
         WardenSpots => (9, 9., 0.6),
         Shoot => (9, 12., 0.6),
@@ -42,6 +46,12 @@ pub fn manner(ev: Ev) -> Manner {
     };
     Manner { prio, reach, duck }
 }
+
+/// Seconds within which another of the same belongs to the same run. What lasts is still going on when the next one comes.
+pub fn run_of(ev: Ev) -> f32 { if matches!(ev, Ev::Quench | Ev::Pour) { 2. } else { 0.5 } }
+/// Which of a list, and how much of it, 0..1, as the one number an event has: what it is of before the point, and how much after.
+pub fn much(of: f32, share: f32) -> f32 { of.floor() + share.max(0.).min(0.99) }
+fn apart(n: f32) -> (f32, f32) { let n = n.max(0.).min(1000.); (n.floor(), n.fract()) }
 
 /// The moment a patch is played in.
 #[derive(Clone, Copy, Debug)]
@@ -104,8 +114,11 @@ fn trim(ev: Ev) -> f32 {
         SpikesArm | GrateLift | BoneRise | BatsStir | FlagCrack => 1.6,
         SnareSet | Buy | Chest | Step => 1.35,
         Boom => 0.8,
-        HuskRise => 0.65,
-        Unravel | Mend | Knit => 0.75,
+        HuskRise | Arc => 0.65,
+        Unravel | Mend | Knit | Chip => 0.75,
+        Clang => 0.55,
+        Pour => 0.65,
+        Quench => 0.85,
         BossDead | WardenSpots | Hurt | Shoot => 0.75,
         BossStrike | BarHit | WardenRout | WardenReturns | WardenStagger | WardenLoses | HarrierCome | SentryAlarm => 0.7,
         ArenaStart | HarrierDive | HarrierDown | KeeperKneels | KeeperRises | Die | GrateDrop | PlateBad | WispCalls => 0.8,
@@ -442,12 +455,106 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
             k.t(Tone { src: Fm(2.32, 3., 0.12), f: midi(rung(&m.chord, 10.)), to: midi(rung(&m.chord, 2.)), slide: 0.12, d: 0.35, amp: 0.3, crush: 15000., ..T });
             k.dust(cloud(12., 4., 120., 12.), (0.002, 0.08, 0.9), 0.5, 0.02, 0.75);
         }
-        Clang => k.hit(Iron, 900., 0.8, 0.5, 0.3 + 0.4 * m.n.clamp(0., 1.), 0.),
-        Disarm => { k.hit(Iron, 1500., 0.7, 0.9, 0.5, 0.); k.whoosh(700., 2400., 0.12, 0.4); }
-        Rearm => k.hit(Iron, 640., 0.4, 0.4, 0.3, 0.),
-        Chip => k.hit(Wood, 300., 0.6, 0.12, 0.6, 0.),
-        Pour => k.hiss(Band, 700., 300., 0.9, 0.05, 0.9, 0.5),
-        Quench => k.hiss(Band, 5200., 1800., 0.7, 0.01, 0.8, 0.5),
+        // What the gun was loaded with finds water: one hard crack, then it runs about in the pool and spits, longer and
+        // wider the more of it there is.
+        Arc => {
+            let big = (m.n.max(5.).min(300.) / 5.).ln() / 4.1;
+            let tail = 0.35 + 1.1 * big;
+            k.t(Tone { src: Noise, pass: Some(High), c: 3000., d: 0.03, amp: 0.7, send: 2.5, ..T });
+            k.t(Tone { src: Fm(2.32, 5., 0.06), f: midi(rung(&m.chord, 13.)), to: midi(rung(&m.chord, 1.)), slide: 0.05, d: 0.16 + 0.12 * big, amp: 0.45, drive: 0.4, crush: 15000., ..T });
+            k.t(Tone { f: 150., to: 48., slide: 0.03, d: 0.12 + 0.3 * big, amp: 0.3 + 0.35 * big, drive: 0.4, ..T });
+            // The mains in it: a buzz that sags as it is spent, and spits out to both sides.
+            k.t(Tone { src: Saw(0.3), f: midi(rung(&m.chord, 0.) - 12.), to: midi(rung(&m.chord, 0.) - 13.), slide: tail, pass: Some(Band), c: 2800., cto: 900., ct: tail, q: 1.4, a: 0.01, h: 0.25 * tail, d: tail, amp: 0.22 + 0.12 * big, drive: 0.5, vib: (23., 0.6), crush: 12000., at: 0.02, ..T });
+            for pan in [-0.6, 0.6] { k.t(Tone { src: Grit(130. + 260. * big), pass: Some(High), c: 3600., a: 0.01, h: 0.4 * tail, d: tail, amp: 0.4, at: 0.03, pan: pan * (0.4 + 0.6 * big), loose: 0.1, ..T }); }
+            for i in 0..2 + (3. * big) as i32 { let r = 6. + 7. * k.roll(); k.hit(Glass, midi(rung(&m.chord, r)), 0.9, 0.2, 0.16, 0.06 + i as f32 * tail * 0.2); }
+            k.dust(cloud(12., 2., 60. + 60. * big, 6.), (0.004, 0.2 * tail, tail), 0.3 + 0.12 * big, 0.03, 0.4 + 0.5 * big);
+        }
+        // Two voices in it: the plate, short and flat, and the blade, which goes on ringing. What gets through is a tick on
+        // the rim; what is stopped dead has the whole arm behind it. Never the same place on the plate twice running.
+        Clang => {
+            let x = m.n.max(0.).min(1.);
+            let g = (0.5 + 0.5 * x) / (1. + 0.2 * m.run.min(12) as f32).sqrt();
+            let f = [1., 1.19, 0.89, 1.33, 1.06][(m.run % 5) as usize] * (0.94 + 0.12 * k.roll());
+            k.hit(Iron, 455. * f, 0.8, 0.14 + 0.14 * x, 0.6 * g, 0.);
+            k.hit(Iron, 1490. * f, 0.7, 0.3 + 0.55 * x, 0.24 * g, 0.002); k.hit(Iron, 2630. * f, 0.5, 0.25 + 0.3 * x, 0.12 * g, 0.006);
+            k.hiss(High, 3800., 0., 0.7, 0.001, 0.03, 0.5 * g);
+            if x > 0.35 { k.thump(200., 78., 0.12, 0.7 * g * x); }
+            if x > 0.6 && m.run < 4 { k.grit(100., 4200., 0.05, 0.22, 0.4 * g, 0.03); }
+        }
+        // The knock that does it, and then a blade turning over in the air. Where it lands is a `Clang`.
+        Disarm => {
+            k.hit(Iron, 620., 0.9, 0.22, 0.5, 0.); k.hit(Bone, 830., 0.6, 0.07, 0.35, 0.01); k.hiss(High, 3200., 0., 0.7, 0.001, 0.04, 0.55);
+            k.t(Tone { src: Strike(Iron, 0.6), f: 1318., to: 0., d: 1.2, amp: 0.26, at: 0.012, send: 1.8, loose: 0.03, ..T });
+            for i in 0..5 { let u = i as f32; k.t(Tone { src: Noise, pass: Some(Band), c: 1500. + 260. * u, cto: 900. + 200. * u, ct: 0.05, q: 2.6, a: 0.03, d: 0.05, amp: 0.5 - 0.07 * u, at: 0.07 + 0.082 * u, pan: if i % 2 == 0 { -0.3 } else { 0.3 }, loose: 0.03, ..T }); }
+        }
+        // Dragged off the stone, and gripped.
+        Rearm => {
+            k.t(Tone { src: Noise, pass: Some(Band), c: 2100., cto: 4300., ct: 0.16, q: 2.2, a: 0.08, d: 0.1, amp: 0.55, crush: 18000., ..T });
+            k.hit(Iron, 1760., 0.5, 0.12, 0.16, 0.); k.grit(120., 3000., 0.1, 0.08, 0.35, 0.);
+            for i in 0..3 { k.hit(Bone, 700. + 90. * i as f32, 0.5, 0.06, 0.4, 0.17 + 0.028 * i as f32); }
+            k.hit(Iron, 1175., 0.6, 0.7, 0.2, 0.2);
+        }
+        Chip => {
+            let (f, big) = apart(m.n);
+            let g = (0.6 + 0.4 * big) / (1. + 0.12 * m.run.min(8) as f32).sqrt();
+            // What it is made of, and how hollow it is.
+            let (of, low) = match gem_matter::Figure::ALL.get(f as usize) {
+                Some(F::Barrel) => (Wood, 150.), Some(F::Crate | F::Chest) => (Wood, 215.), Some(F::Table | F::Lectern) => (Wood, 290.), Some(F::Shelf) => (Wood, 255.),
+                Some(F::Pillar | F::Urn | F::Statue | F::Stand | F::Plinth | F::Font) => (Stone, 330.), Some(F::Brazier | F::Bars | F::Grate) => (Iron, 380.), _ => (Wood, 240.),
+            };
+            k.hit(of, low, 0.7, 0.14 + 0.05 * big, 0.7 * g, 0.); k.hit(of, low * 2.7, 0.9, 0.06, 0.45 * g, 0.);
+            k.thump(185., 80., 0.08, 0.35 * g);
+            k.t(Tone { src: Noise, pass: Some(Band), c: 2300., cto: 1000., ct: 0.04, q: 0.8, d: 0.07, amp: 0.6 * g, crush: 13000., ..T });
+            // The splinters come down after it.
+            for i in 0..2 + (2.9 * big) as i32 { let h = low * (3.6 + 5. * k.roll()); k.hit(of, h, 0.5, 0.045, 0.24 * g, 0.09 + 0.055 * i as f32); }
+            k.grit(150., 2200., 0.03 + 0.06 * big, 0.2, 0.55 * g, 0.03);
+        }
+        // Each thing that runs has a gait: water is quick and full of holes, oil comes in gulps, slag crawls and spits.
+        Pour => {
+            let (s, much) = apart(m.n);
+            let g = (0.5 + 0.5 * much) / (1. + 0.25 * m.run.min(12) as f32);
+            let long = 0.5 + 0.5 * much;
+            match gem_matter::Stuff::ALL.get(s as usize) {
+                Some(Stuff::Oil | Stuff::Tallow) => {
+                    for i in 0..4 + (3. * much) as i32 {
+                        let (f, u) = (105. + 45. * k.roll(), i as f32);
+                        let (at, a) = (0.02 + (0.19 - 0.05 * much) * u, g * 0.88f32.powf(u));
+                        k.t(Tone { f, to: f * 2.1, slide: 0.07, a: 0.02, d: 0.15, amp: 0.48 * a, at, loose: 0.08, ..T });
+                        k.t(Tone { src: Noise, pass: Some(Band), c: 330., cto: 620., ct: 0.06, q: 3.2, a: 0.02, d: 0.09, amp: 0.5 * a, at: at + 0.01, loose: 0.08, ..T });
+                    }
+                    k.t(Tone { src: Noise, pass: Some(Low), c: 620., cto: 300., ct: long, q: 1.1, a: 0.08, h: 0.5 * long, d: 0.6, amp: 0.4 * g, ..T });
+                }
+                Some(Stuff::Slag | Stuff::Ember) => {
+                    k.t(Tone { src: Noise, pass: Some(High), c: 3000., cto: 5600., ct: long, a: 0.03, h: 0.3 * long, d: 0.8 * long, amp: 0.3 * g, ..T });
+                    k.t(Tone { src: Noise, pass: Some(Low), c: 210., cto: 420., ct: 0.3, q: 1.6, a: 0.06, h: 0.5 * long, d: 0.6, amp: 0.55 * g, ..T });
+                    k.grit(220., 4300., 0.5 * long, 0.5, 0.8 * g, 0.03);
+                    for i in 0..3 { let f = 380. + 420. * k.roll(); k.hit(Stone, f, 0.8, 0.06, 0.3 * g, 0.12 + 0.17 * i as f32); }
+                }
+                // Water, and whatever else is thin. What has run in somebody is thicker, and lower.
+                s => {
+                    let low = if matches!(s, Some(Stuff::Blood | Stuff::Bile)) { 0.68 } else { 1. };
+                    k.t(Tone { src: Noise, pass: Some(Band), c: 1700. * low, cto: 520. * low, ct: 0.3 * long, q: 0.8, a: 0.008, h: 0.1 * much, d: 0.35 + 0.5 * much, amp: 0.75 * g, ..T });
+                    k.t(Tone { src: Noise, pass: Some(High), c: 3600. * low, a: 0.01, d: 0.12 + 0.2 * much, amp: 0.16 * g, ..T });
+                    if much > 0.4 { k.thump(190., 70., 0.14, 0.6 * g); }
+                    for i in 0..5 + (4. * much) as i32 { let (f, pan) = ((430. + 900. * k.roll()) * low, k.roll() * 0.7 - 0.35); k.t(Tone { f, to: f * 1.9, slide: 0.03, a: 0.003, d: 0.08, amp: 0.26 * g * 0.92f32.powi(i), at: 0.06 + 0.075 * i as f32, pan, loose: 0.25, ..T }); }
+                }
+            }
+        }
+        // One great breath of steam; whatever goes on hissing after that is only breathing out.
+        Quench => {
+            let i = m.run as f32;
+            let c = 4300. * (0.8 + 0.4 * k.roll());
+            if m.run == 0 {
+                k.t(Tone { src: Noise, pass: Some(Band), c: c * 1.3, cto: c * 0.4, ct: 0.5, q: 0.6, a: 0.012, h: 0.06, d: 0.95, amp: 0.62, ..T });
+                k.t(Tone { src: Noise, pass: Some(Low), c: 700., cto: 170., ct: 0.12, q: 1., a: 0.01, d: 0.26, amp: 0.6, ..T });
+                k.grit(190., 3300., 0.1, 0.35, 0.5, 0.02);
+                for i in 0..3 { let f = 700. + 800. * k.roll(); k.hit(Stone, f, 0.7, 0.045, 0.2, 0.07 + 0.1 * i as f32); }
+            } else {
+                let g = 1. / (1. + 0.45 * i.min(8.));
+                k.t(Tone { src: Noise, pass: Some(Band), c, cto: c * 0.55, ct: 0.25, q: 0.9, a: 0.05, d: 0.38, amp: 0.5 * g, pan: 0.4 * (i * 2.4).sin(), ..T });
+                if m.run % 3 == 1 { k.grit(110., 2900., 0.05, 0.2, 0.4 * g, 0.02); }
+            }
+        }
         BladeLit => {
             k.t(Tone { src: Noise, pass: Some(Band), c: 350., cto: 1600., ct: 0.15, q: 0.9, a: 0.1, d: 0.5, amp: 0.7, ..T });
             k.hit(Iron, midi(86.), 0.7, 1., 0.12, 0.05); k.grit(150., 3600., 0.2, 0.4, 0.4, 0.08);

@@ -19,6 +19,7 @@ pub enum Cmd { Scene(Scene), Play { ev: Ev, n: f32, at: Place }, Ui(u8), /// The
 const LAG: usize = 2 * BLOCK + 15;
 /// Beneath a click, so that a button is always answered.
 const POUR: u8 = 4;
+const KINDS: usize = Ev::Notice as usize + 1;
 /// What leaves here never passes this.
 pub const CEILING: f32 = 0.95;
 
@@ -34,8 +35,8 @@ pub struct Audio {
     wait: [[f32; LAG]; 2], into_room: [f32; 2 * BLOCK], down: Down, up: [Up; 4], from_room: [[f32; 2 * BLOCK]; 2], from_band: [[f32; 2 * BLOCK]; 2],
     /// The loudest block before the limiter, and how many blocks it has had to turn down, since `meter` last asked.
     loudest: f32, pressed: u32,
-    /// Seconds played, and when the last of a stream of ether arrived and how many came before it.
-    clock: f32, stream: (f32, u32),
+    /// Seconds played, and for each kind of event when the last of a run of them came and how many were before it.
+    clock: f32, runs: [(f32, u32); KINDS],
     /// The world's power, smoothed, and the gain it asked for last block.
     crowd: f32, glue: f32,
     /// Smoothed: master volume, music volume, world level, ducking, how far the music is behind the door.
@@ -57,7 +58,7 @@ impl Audio {
         Audio {
             sr, scene, awake: false, fx: Pool::new(28, 14, sr, seed ^ 0xf0).halving(), ui: Pool::new(16, 8, sr, seed ^ 0x01), held: Held::new(hsr, seed ^ 0x4e1d), score: Score::new(hsr, seed),
             room: Hall::new(hsr, 1.), hall, echo: Echo::new(hsr, STEP * 6.), veil, veiled: 0., world: Bus::world(sr), front: Bus::new(0.), music: Bus::new(0.),
-            odd: false, half: Bus::new(0.), low: Bus::world(hsr), wait: [[0.; LAG]; 2], into_room: [0.; 2 * BLOCK], down: Down::default(), up: [Up::default(); 4], from_room: [[0.; 2 * BLOCK]; 2], from_band: [[0.; 2 * BLOCK]; 2], loudest: 0., pressed: 0, clock: 0., stream: (-1., 0), crowd: 0., glue: 1.,
+            odd: false, half: Bus::new(0.), low: Bus::world(hsr), wait: [[0.; LAG]; 2], into_room: [0.; 2 * BLOCK], down: Down::default(), up: [Up::default(); 4], from_room: [[0.; 2 * BLOCK]; 2], from_band: [[0.; 2 * BLOCK]; 2], loudest: 0., pressed: 0, clock: 0., runs: [(-9., 0); KINDS], crowd: 0., glue: 1.,
             vol: 0., mus: 0., live: 0., duck: 0., door: 0., wet: 0.5, t60: 1., damp: 4000., muffle: Default::default(), dc: [(0., 0.); 2],
             next: [[0.; BLOCK]; 2], peak: 0., gain: 1., out: [0.; BLOCK * 2], read: BLOCK * 2,
         }
@@ -72,8 +73,10 @@ impl Audio {
                 // A calm voice that starts on the second of a pair would otherwise be a block early.
                 self.fx.late = if self.odd { BLOCK as f32 / self.sr } else { 0. };
                 let m = patches::manner(ev);
-                if ev == Ev::Unravel { self.stream = (self.clock, if self.clock - self.stream.0 < 0.5 { self.stream.1 + 1 } else { 0 }); }
-                patches::play(ev, Moment { n, biome: self.scene.biome, alarm: self.scene.alarm, tail: self.scene.room.t60, chord: ladder(self.score.now), ether: self.scene.ether, run: self.stream.1 }, &mut Kit { pool: &mut self.fx, at, prio: m.prio });
+                let last = &mut self.runs[ev as usize];
+                *last = (self.clock, if self.clock - last.0 < patches::run_of(ev) { last.1.saturating_add(1) } else { 0 });
+                let run = last.1;
+                patches::play(ev, Moment { n, biome: self.scene.biome, alarm: self.scene.alarm, tail: self.scene.room.t60, chord: ladder(self.score.now), ether: self.scene.ether, run }, &mut Kit { pool: &mut self.fx, at, prio: m.prio });
                 self.duck = self.duck.max(m.duck * at.gain.min(1.));
                 if ev == Ev::BossStrike { self.score.strike(); }
             }
