@@ -706,7 +706,6 @@ impl World {
         }
         for m in self.mobs.iter_mut().filter(|m| m.kind == MobKind::Crown) {
             m.face = dy.atan2(dx);
-            m.t += DT;
             m.set(if struck { Mode::Attack } else if warning { Mode::Windup } else if m.mode == Mode::Attack && m.t < 0.6 { Mode::Attack } else { Mode::Idle });
         }
         // There is somebody standing there: walk round them.

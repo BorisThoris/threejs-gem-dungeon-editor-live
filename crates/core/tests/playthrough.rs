@@ -92,6 +92,21 @@ fn the_crown_can_be_taken() {
 }
 
 #[test]
+fn the_crown_keeps_time() {
+    let mut w = World::new(3, Delver::ALL[0]);
+    w.phase = Phase::Crossroads;
+    w.face_crown();
+    let crown = |w: &World| w.mobs.iter().find(|m| m.kind == gem_core::map::MobKind::Crown).map(|m| (m.mode, m.t)).unwrap();
+    for _ in 0..600 {
+        let (mode, t) = crown(&w);
+        w.step(&Input::default());
+        let now = crown(&w);
+        assert!(now.0 != mode || (now.1 - t - DT).abs() < 1e-3 || now.1 <= DT, "{t} went to {} in one step", now.1);
+        if w.phase != Phase::Play { break; }
+    }
+}
+
+#[test]
 #[ignore = "a measurement, not a check: cargo test --release -- --ignored --nocapture how_long"]
 fn how_long_a_step_takes() {
     // Figures are sampled behind the title screen, so that is not part of a step.
