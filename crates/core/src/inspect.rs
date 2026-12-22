@@ -5,6 +5,20 @@ use crate::props::stance;
 use crate::state::*;
 use gem_matter::{Act, Can, Figure, Part, Stuff, V, Zone, plan, pose, yaw};
 
+/// What the picture is coloured by while the inspector is up.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Lens { /// As it looks.
+    #[default] Off, /// By what it is made of.
+    Stuff, /// By which part of the body it belongs to.
+    Zone, /// By how hot it is.
+    Heat, /// By how many of its neighbours are left: the red ones are about to come off.
+    Bonds, /// Armour, and what is under it.
+    Worn }
+impl Lens {
+    pub const ALL: [Lens; 6] = [Lens::Off, Lens::Stuff, Lens::Zone, Lens::Heat, Lens::Bonds, Lens::Worn];
+    pub fn next(self) -> Lens { Lens::ALL[(self as usize + 1) % Lens::ALL.len()] }
+}
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum What { /// By id.
     Mob(u32), /// Its place in `floor.things`.
