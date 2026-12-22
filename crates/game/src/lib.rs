@@ -9,6 +9,7 @@ pub mod shell;
 #[cfg(all(feature = "steam", not(target_arch = "wasm32")))]
 mod steam;
 pub mod store;
+pub mod tools;
 
 pub use shell::run;
 

@@ -1,16 +1,17 @@
 //! Every screen the interface has, set up by hand: the example draws them, the layout test measures them.
 //! The parent names the interface crate `ui_api`, since the test lives inside it and the example outside.
 
-use super::ui_api::{Ctx, Device, Press, Settings, Ui, UiFrame, Action};
+use super::ui_api::{Action, Bench, Ctx, Device, Panel, Press, Settings, Ui, UiFrame};
 use gem_art::Atlas;
 use gem_core::map::{DoorKind, MobKind, RoomKind, ThingKind};
+use gem_core::inspect::{Lens, What};
 use gem_core::*;
 
 pub struct Scene { pub name: &'static str, pub world: Option<World>, pub paused: bool, pub device: Device, pub records: Records, pub settings: Settings, pub resume: bool,
     /// Pressed one a frame, with a pause between, before the picture is taken.
     pub script: Vec<Press>, pub events: Vec<Event>, pub toast: Option<&'static str>,
     /// The events, and what they did, come only once all is settled, and the picture this many frames after.
-    pub late: Option<u32>, pub then: fn(&mut World) }
+    pub late: Option<u32>, pub then: fn(&mut World), pub panel: Option<Panel> }
 
 pub fn png(w: u32, h: u32, px: &[u8]) -> Vec<u8> {
     let mut out = vec![];
@@ -96,7 +97,7 @@ fn all_known(w: &mut World) {
 }
 
 pub fn scenes() -> Vec<Scene> {
-    let s = |name, world: Option<World>, paused, script: Vec<Press>| Scene { name, world, paused, device: Device::Keyboard, records: some_records(), settings: keyed(), resume: true, script, events: vec![], toast: None, late: None, then: |_| {} };
+    let s = |name, world: Option<World>, paused, script: Vec<Press>| Scene { name, world, paused, device: Device::Keyboard, records: some_records(), settings: keyed(), resume: true, script, events: vec![], toast: None, late: None, then: |_| {}, panel: None };
     let base = || run(404, Delver::Robber);
     let mut v = vec![
         s("title", None, false, vec![down()]),
@@ -223,6 +224,19 @@ pub fn scenes() -> Vec<Scene> {
     w.seed = u32::MAX;
     w.deeds = vec![Deed::Escape, Deed::Routed, Deed::EveryDraught, Deed::Slipped, Deed::Crowned, Deed::EveryDelver, Deed::Unspent, Deed::Reclaimed];
     v.push(s("won", Some(w), false, vec![right()]));
+    // The inspector: on a guard in the lab, and on nothing in a run where everything else is being said as well.
+    let mut w = World::lab(5);
+    (w.phase, w.player.x, w.player.y) = (Phase::Play, 9.5, 6.5);
+    // It sleeps sitting, so the eyes go down it until they meet it.
+    let look = (0..12).find_map(|k| w.look_from(k as f32 * -0.08).filter(|l| matches!(l.what, What::Mob(_))));
+    v.push(Scene { panel: Some(Panel { look, inside: None, lens: Lens::Off, work: 0.42, bench: Some(Bench { held: false, slow: 1, pour: "lamp oil" }) }), ..s("inspect_lab", Some(w), false, vec![]) });
+    let mut w = base();
+    let t = w.time;
+    (w.player.swift_until, w.player.mire_until, w.player.gloom_until) = (t + 9., t + 5., t + 20.);
+    w.notice = "The Assayer's Chit makes a pair: The Full Count. Every vault from here down is a hoard.".into();
+    w.notice_at = t;
+    w.prompt = Some(Prompt { text: "Foreman's Tally. Plain rooms on later floors are more often paying ones.: 2 gems (dips into your passage)".into(), x: 0., y: 0., ok: true });
+    v.push(Scene { panel: Some(Panel { look: None, inside: None, lens: Lens::Bonds, work: 0.42, bench: None }), ..s("inspect_run", Some(w), false, vec![]) });
     let _ = ThingKind::Gem;
     v
 }
@@ -240,7 +254,7 @@ pub fn play(ui: &mut Ui, sc: &mut Scene, w: f32, h: f32, out: &mut UiFrame, mut 
     let mut frame = |ui: &mut Ui, world: &Option<World>, events: &[Event], press: Press, t: f32, out: &mut UiFrame| {
         let to = |x: f32, y: f32, z: f32| { let p = world.as_ref().map_or((0., 0.), |w| (w.player.x, w.player.y)); (w / 2. + (x - p.0) * 20., h / 2. + (y - p.1) * 15. - z * 15.) };
         if let Some(world) = world { ui.events(world, events); }
-        let ctx = Ctx { w, h, time: t, dt: 1. / 30., press, device: sc.device, world: world.as_ref(), paused: sc.paused, view: View { yaw: world.as_ref().map_or(0., |w| w.player.face), pitch: 0. }, records: &sc.records, can_resume: sc.resume, version: "2.0.0", key_name: &key_name, to_screen: &to, can_exit: true };
+        let ctx = Ctx { w, h, time: t, dt: 1. / 30., press, device: sc.device, world: world.as_ref(), paused: sc.paused, view: View { yaw: world.as_ref().map_or(0., |w| w.player.face), pitch: 0. }, records: &sc.records, can_resume: sc.resume, version: "2.0.0", key_name: &key_name, to_screen: &to, can_exit: true, panel: sc.panel.as_ref() };
         acts.extend(ui.frame(&ctx, &mut settings, out));
     };
     let mut t = 1.;

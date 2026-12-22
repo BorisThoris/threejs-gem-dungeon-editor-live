@@ -1,6 +1,6 @@
 //! Keys as small numbers, so settings can be saved and the interface need not know what a keyboard is.
 
-use gem_ui::Bind;
+use gem_ui::{Bind, Tool};
 use winit::keyboard::KeyCode::{self, *};
 
 /// A key's code is its place here, plus one. Append only: saved settings refer to it.
@@ -30,8 +30,23 @@ fn default_for(b: Bind) -> u16 {
 /// A bind nobody has set (0) takes its default.
 pub fn fill(keys: &mut [u16; 18]) { for (k, b) in keys.iter_mut().zip(Bind::ALL) { if *k == 0 || *k as usize > KEYS.len() { *k = default_for(b); } } }
 
+/// The inspector's keys. None of them is in `KEYS`, so nobody can have bound one to anything else.
+pub fn tool(k: KeyCode, shift: bool) -> Option<Tool> {
+    let n = [F1, F2, F3, F4, F5, F6, F7, F8, F9].iter().position(|f| *f == k)? as u8 + 1;
+    let of = |shift| Tool::ALL.into_iter().find(|t| t.key() == (n, shift));
+    of(shift).or_else(|| of(false))
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_tools_key_is_nobody_elses() {
+        use winit::keyboard::KeyCode::*;
+        let all = [F1, F2, F3, F4, F5, F6, F7, F8, F9];
+        for t in gem_ui::Tool::ALL { assert!(all.iter().any(|k| super::tool(*k, t.key().1) == Some(t)), "{t:?}"); }
+        assert!(all.iter().all(|k| super::code(*k).is_none()));
+        assert_eq!((super::tool(F1, true), super::tool(F10, false), super::tool(KeyW, false)), (Some(gem_ui::Tool::Panel), None, None));
+    }
     #[test]
     fn every_default_is_a_different_key() {
         let mut k = [0; 18];

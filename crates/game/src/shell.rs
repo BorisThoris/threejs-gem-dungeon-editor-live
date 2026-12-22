@@ -86,6 +86,7 @@ impl App {
         if let Some(s) = &self.steam { s.run(); }
         if g.settings.fullscreen != self.full { self.full = g.settings.fullscreen; window.set_fullscreen(self.full.then_some(Fullscreen::Borderless(None))); }
         self.sound.frame(g.world.as_ref(), g.view, &g.events, g.paused, g.settings.volume, g.settings.music, dt);
+        gfx.lens = g.lens();
         if let Err(e) = gfx.frame(g.world.as_ref(), g.view, g.alpha, dt, &g.events, &g.out, &g.settings) { fail(&e); el.exit(); }
         if let Some((kind, seconds)) = gfx.pour() { self.sound.pour(kind, seconds); }
         // The page has one thread: figures are sampled a few at a time, from the title on.
@@ -164,6 +165,8 @@ impl ApplicationHandler for App {
                 let down = event.state == ElementState::Pressed;
                 if down { self.sound.start(); }
                 if down && !event.repeat && (k == KeyCode::F11 || k == KeyCode::Enter && self.hands_alt()) { self.game.settings.fullscreen = !self.game.settings.fullscreen; return; }
+                // The inspector's keys, where there is one. Alt with one of them is the system's.
+                if down && !event.repeat && !self.hands_alt() && let Some(t) = keys::tool(k, self.hands.holds(KeyCode::ShiftLeft) || self.hands.holds(KeyCode::ShiftRight)) && self.game.tool(t) { return; }
                 self.hands.key(k, down, event.repeat, &self.game.settings, self.game.ui.listening());
             }
             WindowEvent::CursorMoved { position: p, .. } => self.hands.point(p.x as f32, p.y as f32),
@@ -233,7 +236,12 @@ pub fn run() {
     let atlas = gem_art::Atlas::load();
     let auto = flag("autoplay").map(|s| Auto { until: s.parse().unwrap_or(20.), ran: 0., frames: 0, worst: 0., busy: 0. });
     let mut game = Game::new(&atlas, if auto.is_some() { Store::Nowhere } else { Store::open() });
-    if auto.is_some() {
+    // `--lab [seed]`: the room for trying things in, with the inspector open. `--inspect`: the same panel in any run. F1 shuts it and opens it.
+    if flag("inspect").is_some() { game.inspect(true); }
+    if let Some(s) = flag("lab") {
+        game.lab(s.parse().ok().or_else(|| flag("seed")?.parse().ok()).unwrap_or(5));
+        game.inspect(true);
+    } else if auto.is_some() {
         game.bot = Some(Bot::new(true));
         game.start(Delver::ALL[0], Some(flag("seed").and_then(|s| s.parse().ok()).unwrap_or(7)));
     }

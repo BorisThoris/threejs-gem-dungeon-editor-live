@@ -2,6 +2,7 @@
 //! the headless captures both drive it, so what is filmed and tested is what is played.
 
 use crate::store::Store;
+use crate::tools::Tools;
 use gem_core::bot::Bot;
 use gem_core::map::MobKind;
 use gem_core::tuning::DT;
@@ -25,7 +26,8 @@ pub struct Game {
     pub events: Vec<Event>, pub asks: Vec<Ask>, /// How far between the last two steps this frame falls.
     pub alpha: f32, pub view: View, /// Plays by itself when set.
     pub bot: Option<Bot>,
-    store: Store, saved: String, time: f32, owed: f32, held: f32, pending: Input, counted: i32, over: bool, lab: bool,
+    store: Store, saved: String, time: f32, owed: f32, held: f32, pending: Input, counted: i32, over: bool, pub(crate) lab: bool, /// The inspector, and the lab's own clock.
+    pub tools: Tools,
 }
 
 impl Game {
@@ -40,7 +42,7 @@ impl Game {
         let saved = if World::resume(&saved).is_some() { saved } else { String::new() };
         Game {
             world: None, ui: Ui::new(atlas), out: UiFrame::default(), settings, records: Records::from_text(&store.get("records")), paused: false, events: vec![], asks: vec![], alpha: 1., view: View::default(), bot: None,
-            store, saved, time: 0., owed: 0., held: 0., pending: Input::default(), counted: 0, over: false, lab: false,
+            store, saved, time: 0., owed: 0., held: 0., pending: Input::default(), counted: 0, over: false, lab: false, tools: Tools::default(),
         }
     }
 
@@ -56,6 +58,7 @@ impl Game {
         self.enter(World::new(seed, delver));
     }
     fn enter(&mut self, w: World) {
+        self.tools.rest();
         self.counted = w.stats.taken;
         self.view = View { yaw: w.player.face, pitch: 0. };
         (self.world, self.paused, self.owed, self.held, self.over, self.pending) = (Some(w), false, 0., 0., false, Input::default());
@@ -68,7 +71,9 @@ impl Game {
     }
     fn save(&mut self) {
         if self.lab { return; }
-        let now = self.world.as_ref().map_or("", |w| w.checkpoint());
+        // At the title there is nothing to save, and what is saved stays: only `Quit` and the end of a run clear it.
+        let Some(w) = &self.world else { return };
+        let now = w.checkpoint();
         if now != self.saved { self.saved = now.to_string(); self.store.put("run", &self.saved); }
     }
 
@@ -78,13 +83,17 @@ impl Game {
         self.time += dt;
         self.events.clear();
         self.asks.clear();
+        self.use_tools();
+        let since = (self.tools.shown && self.may_look()).then(web_time::Instant::now);
         self.step(dt.min(0.1), hands);
         if let Some(w) = &mut self.world { self.ui.events(w, &self.events); }
+        let panel = self.panel();
         let ctx = Ctx {
             w: hands.ui.0, h: hands.ui.1, time: self.time, dt, press: hands.press, device: hands.device, world: self.world.as_ref(), paused: self.paused, view: self.view, records: &self.records,
-            can_resume: !self.saved.is_empty(), version: env!("CARGO_PKG_VERSION"), key_name: hands.key_name, to_screen: hands.to_ui, can_exit: cfg!(not(target_arch = "wasm32")),
+            can_resume: !self.saved.is_empty(), version: env!("CARGO_PKG_VERSION"), key_name: hands.key_name, to_screen: hands.to_ui, can_exit: cfg!(not(target_arch = "wasm32")), panel: panel.as_ref(),
         };
         for a in self.ui.frame(&ctx, &mut self.settings, &mut self.out) { self.act(a); }
+        if let Some(t) = since { self.tools.work += (t.elapsed().as_secs_f32() * 1000. - self.tools.work) * 0.05; }
     }
 
     fn step(&mut self, dt: f32, hands: &Hands) {
@@ -106,8 +115,14 @@ impl Game {
             };
         } else { *p = Input::default(); }
         // A blow that lands holds the world still for a moment.
-        if self.held > 0. { self.held -= dt; return; }
-        self.owed += dt;
+        let clock = &mut self.tools;
+        if clock.still {
+            // Nothing moves but the head, or exactly one step is taken, whatever the frame was worth.
+            (self.held, self.owed, self.alpha) = (0., 0., 1.);
+            if clock.steps == 0 { return; }
+            clock.steps -= 1;
+            self.owed = DT;
+        } else if self.held > 0. { self.held -= dt; return; } else { self.owed += dt / clock.slow as f32; }
         while self.owed >= DT {
             self.owed -= DT;
             if let Some(b) = &mut self.bot { *p = b.play(w); }
@@ -129,7 +144,7 @@ impl Game {
             if self.held > 0. { self.owed = 0.; break; }
         }
         self.alpha = (self.owed / DT).clamp(0., 1.);
-        if self.held > 0. { self.alpha = 1.; }
+        if self.held > 0. || self.tools.still { self.alpha = 1.; }
 
         let ended = !self.lab && matches!(w.phase, Phase::Won | Phase::Lost);
         if ended && !self.over {
@@ -143,6 +158,8 @@ impl Game {
 
     fn act(&mut self, a: Action) {
         match (a, &mut self.world) {
+            // The lab only ever leads back to itself, or out.
+            (Action::Start { .. }, Some(_)) if self.lab => self.again(),
             (Action::Start { delver, seed }, _) => self.start(delver, seed),
             (Action::Resume, _) => if let Some(w) = World::resume(&self.saved) { self.lab = false; self.enter(w); },
             (Action::Pause(on), _) => self.paused = on,
@@ -150,6 +167,8 @@ impl Game {
                 // Walking away from a run in progress ends it; the summary screen has already done so.
                 self.world = None;
                 self.paused = false;
+                // The lab was never a run, and the one that is saved is still there.
+                if std::mem::take(&mut self.lab) { return; }
                 self.saved.clear();
                 self.store.put("run", "");
             }

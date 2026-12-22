@@ -13,6 +13,7 @@ mod font_body;
 mod font_title;
 mod hud;
 mod icons;
+mod inspect;
 mod matter;
 mod menus;
 mod nav;
@@ -29,6 +30,7 @@ mod ui;
 
 pub use hud::{PadButton, pad_button};
 pub use icons::Icon;
+pub use inspect::{Bench, Panel, Tool};
 pub use touch::{STICK_REACH, Touch, TouchRegion};
 pub use strip::strip;
 pub use ui::Ui;
@@ -123,6 +125,8 @@ pub struct Ctx<'a> {
     pub to_screen: &'a dyn Fn(f32, f32, f32) -> (f32, f32),
     /// Whether this build can close itself (the desktop one can).
     pub can_exit: bool,
+    /// The inspector, while it is open.
+    pub panel: Option<&'a Panel>,
 }
 
 /// What the player asked for.

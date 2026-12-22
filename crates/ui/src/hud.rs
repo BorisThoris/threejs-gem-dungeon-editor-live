@@ -3,6 +3,7 @@
 use crate::chart::{self, Style};
 use crate::draw::*;
 use crate::icons::Icon;
+use crate::inspect;
 use crate::sheet::Nine;
 use crate::sights::bearing;
 use crate::ui::{Screen, Ui};
@@ -195,6 +196,9 @@ impl Ui {
             bar(pen, r(x + 12., y + 9., 50., 4.), left / full, c);
             y += 17.;
         }
+        // The inspector stands under that, and what is said in the middle keeps clear of it.
+        let aside = if ctx.panel.is_some() && !tall { inspect::WIDE + 12. } else { 0. };
+        if let Some(q) = ctx.panel { inspect::draw(ctx, w, pen, q, y, touch); }
 
         // ---------------------------------------- top right: the map, the mood of the floor
         let map_at = corner(ctx);
@@ -238,7 +242,7 @@ impl Ui {
         // The newest line of narration, up here where no hand can cover it.
         let age = w.time - w.notice_at;
         if !w.notice.is_empty() && (0. ..6.).contains(&age) {
-            let side = map_at.w + if touch { 40. } else { 12. };
+            let side = aside.max(map_at.w + if touch { 40. } else { 12. });
             let nw = if tall { ctx.w - 24. } else { (ctx.w - side * 2.).min(320.) };
             let nh = pen.height(&w.notice, nw);
             pen.alpha = ease(age / 0.25) * (1. - smooth((age - 5.2) / 0.8));
@@ -248,7 +252,7 @@ impl Ui {
         }
         let quiet = w.notice.is_empty() || !(0. ..6.).contains(&age);
         if let Some((line, k)) = self.hints.say(w, quiet && ctx.records.runs < 6, dt) {
-            let nw = if tall { ctx.w - 24. } else { (ctx.w - (map_at.w + if touch { 40. } else { 12. }) * 2.).min(320.) };
+            let nw = if tall { ctx.w - 24. } else { (ctx.w - aside.max(map_at.w + if touch { 40. } else { 12. }) * 2.).min(320.) };
             let nh = pen.height(line, nw);
             pen.alpha = k;
             pen.para(r(((ctx.w - nw) / 2.).round(), top.y, nw, nh), Al::Mid, line, crate::matter::ETHER, On::World);
@@ -261,7 +265,7 @@ impl Ui {
         self.status(ctx, w, s, pen, touch);
         if touch { self.touch_overlay(ctx, w, pen); }
         pen.layer();
-        if let Some(q) = &w.prompt { self.prompt(ctx, s, pen, q); }
+        if let Some(q) = &w.prompt { self.prompt(ctx, s, pen, q, aside); }
     }
 
     fn corner_map(&mut self, ctx: &Ctx, w: &World, s: &Settings, pen: &mut Pen, map: &mut MapImage, at: R) {
@@ -289,10 +293,10 @@ impl Ui {
     }
 
     /// What Use would do, just under the crosshair.
-    fn prompt(&self, ctx: &Ctx, s: &Settings, pen: &mut Pen, q: &gem_core::Prompt) {
+    fn prompt(&self, ctx: &Ctx, s: &Settings, pen: &mut Pen, q: &gem_core::Prompt, aside: f32) {
         let gw = if q.ok { bind_glyph(pen, ctx, s, Bind::Use, 0., 0., false) } else { 7. };
         let lead = if gw > 0. { gw + 5. } else { 0. };
-        let most = (ctx.w - 24.).min(290.) - lead - 12.;
+        let most = (ctx.w - 24f32.max(aside * 2.)).min(290.) - lead - 12.;
         let mut tw = 0f32;
         let n = pen.wrap(&q.text, most, |l| tw = tw.max(pen.width(l)));
         let (bw, bh) = (tw + lead + 12., (n as f32 * LINE + 6.).max(17.));

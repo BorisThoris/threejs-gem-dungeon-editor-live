@@ -44,7 +44,7 @@ fn every_screen_fits() {
 }
 fn middle(_: f32, _: f32, _: f32) -> (f32, f32) { (180., 150.) }
 fn ctx(sc: &stage::Scene, w: f32, h: f32) -> Ctx<'_> {
-    Ctx { w, h, time: 3., dt: 0.001, press: Press::default(), device: sc.device, world: sc.world.as_ref(), paused: sc.paused, view: View::default(), records: &sc.records, can_resume: true, version: "2.0.0", key_name: &stage::key_name, to_screen: &middle, can_exit: true }
+    Ctx { w, h, time: 3., dt: 0.001, press: Press::default(), device: sc.device, world: sc.world.as_ref(), paused: sc.paused, view: View::default(), records: &sc.records, can_resume: true, version: "2.0.0", key_name: &stage::key_name, to_screen: &middle, can_exit: true, panel: sc.panel.as_ref() }
 }
 
 /// Everything the game can say in the notice line and the prompt, at the narrowest width.
@@ -261,4 +261,67 @@ fn a_frame_is_cheap() {
     }
     println!("worst frame {:.3} ms ({})", worst.0, worst.1);
     assert!(worst.0 < 0.5, "{worst:?}");
+}
+/// The inspector: shut, it is not there at all; open, it says everything it can be asked to and stays out of the middle.
+#[test]
+fn the_inspector_fits_and_keeps_to_its_side() {
+    use gem_core::inspect::{Lens, What};
+    let (atlas, _) = stage::atlas();
+    let mut bad = vec![];
+    // A grain to have a full floor of, shot out of the lab's guard.
+    let mut lab = World::lab(5);
+    (lab.player.x, lab.player.y) = (9.5, 6.5);
+    lab.equip(Weapon::Pistol);
+    for i in 0..60 { lab.step(&Input { attack: i > 30, aim: Some(lab.player.face), ..Default::default() }); }
+    let grain = *lab.grains.first().expect("a shot guard lets go of something");
+    for (w, h) in SIZES { for name in ["inspect_lab", "inspect_run"] { for (device, contrast) in [(Device::Keyboard, false), (Device::Pad, true), (Device::Touch, false)] {
+        let mut sc = scene(name);
+        (sc.device, sc.settings.high_contrast) = (device, contrast);
+        let open = sc.panel.take().unwrap();
+        let quads = |sc: &stage::Scene, bad: &mut Vec<String>| {
+            let (mut ui, mut out) = (Ui::new(&atlas), UiFrame::default());
+            ui.frame(&ctx(sc, w, h), &mut sc.settings.clone(), &mut out);
+            bad.extend(faults(name, w, h, &ui.log, &out));
+            (out.quads.len(), ui.log.lines.iter().any(|l| l.2.starts_with("grains ")))
+        };
+        let shut = quads(&sc, &mut bad);
+        assert!(!shut.1, "shut, it still says something");
+        sc.panel = Some(open);
+        assert!(quads(&sc, &mut bad).0 > shut.0);
+        // The widest of everything there is to say.
+        let world = sc.world.as_mut().unwrap();
+        world.grains = vec![grain; 16000];
+        let looks: Vec<_> = {
+            let mut l = scene("inspect_lab").panel.unwrap().look.expect("the guard is in front of you");
+            assert!(matches!(l.what, What::Mob(_)) && !l.able.is_empty() && l.armour > 0. && l.zone.is_some(), "{l:?}");
+            (l.left, l.held_by, l.far) = ((8888, 8888), (12, 12), 11.9);
+            [l.what, What::Prop(0), What::Lost(1), What::Grain, What::Pool].map(|what| { let mut l = l.clone(); l.what = what; if !matches!(what, What::Mob(_)) { l.able.clear(); } if matches!(what, What::Grain | What::Pool) { (l.zone, l.figure) = (None, None); } l }).to_vec()
+        };
+        for look in looks { for lens in Lens::ALL { for (held, slow, pour) in [(false, 1, "lamp oil"), (true, 16, "tallow")] {
+            let p = sc.panel.as_mut().unwrap();
+            (p.look, p.lens, p.work) = (Some(look.clone()), lens, 123.45);
+            p.inside = matches!(look.what, What::Prop(_)).then_some("lamp oil");
+            if let Some(b) = &mut p.bench { (b.held, b.slow, b.pour) = (held, slow, pour); }
+            quads(&sc, &mut bad);
+        } } }
+        // Clear of the crosshair and all it does, and of the hands. The lowest it can be pushed is under three draughts.
+        let p = sc.panel.as_ref().unwrap();
+        let touch = device == Device::Touch;
+        let b = crate::inspect::place(&ctx(&sc, w, h), p, 59., touch);
+        let (cx, cy) = (w / 2., h / 2.);
+        for (what, keep) in [("the crosshair", r(cx - 22., cy - 22., 44., 44.)), ("the hands", r(cx - 28., cy, 56., cy))] { let o = b.and(keep); if o.w > 0. && o.h > 0. { bad.push(format!("{name} {w}x{h}: {b:?} covers {what}")); } }
+        if b.y < 0. || b.bottom() > h - strip(w) { bad.push(format!("{name} {w}x{h}: {b:?} is on the strip")); }
+    } } }
+    bad.sort();
+    bad.dedup();
+    assert!(bad.is_empty(), "{} faults:\n{}", bad.len(), bad.join("\n"));
+}
+#[test]
+fn every_tool_has_a_key_of_its_own() {
+    for (i, a) in Tool::ALL.iter().enumerate() {
+        let k = a.key().0;
+        // Eleven fills the screen; ten and twelve belong to the system and the browser.
+        assert!((1..10).contains(&k));
+        assert!(Tool::ALL[..i].iter().all(|b| b.key() != a.key()), "{a:?}");
+    }
 }

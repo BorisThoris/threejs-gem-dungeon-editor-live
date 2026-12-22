@@ -62,6 +62,7 @@ impl Studio {
         self.game.frame(dt, &Hands { input, look: (0., 0.), press, device: Device::Keyboard, ui, to_ui: &|x, y, h| g.to_ui(x, y, h), key_name: &keys::name });
         if !self.hud { self.game.out.quads.clear(); }
         let game = start.elapsed().as_secs_f32() * 1000.;
+        self.gfx.lens = self.game.lens();
         self.gfx.frame(self.game.world.as_ref(), self.game.view, self.game.alpha, dt, &self.game.events, &self.game.out, &self.game.settings).expect("a frame");
         (start.elapsed().as_secs_f32() * 1000., game)
     }
@@ -70,7 +71,8 @@ impl Studio {
 /// Does what a line of words says in the lab, and takes pictures of it.
 ///
 ///     at X Y | to X Y (look there) | pitch P | wait S | hit | shoot | shove | hold (the guards stand still from here on) | free
-///     guard X Y [clad] | clear (nobody) | strip LegL,ArmR,.. | pour Water X Y | light X Y | shot NAME
+///     guard X Y [clad] | clear (nobody) | strip LegL,ArmR,.. | pour Water X Y | light X Y | ether (no powder, a full purse)
+///     panel [off] | lens Stuff|Zone|Heat|Bonds|Worn|Off | shot NAME
 fn lab(s: &mut Studio, dir: &str) {
     use gem_core::Mode;
     let text = std::env::args().skip_while(|a| a != "--do").nth(1).unwrap_or("wait 1; shot lab".into());
@@ -98,6 +100,9 @@ fn lab(s: &mut Studio, dir: &str) {
             "strip" => { let of: Vec<_> = gem_matter::Zone::ALL.into_iter().filter(|z| w[1].split(',').any(|n| n == format!("{z:?}"))).collect(); for m in &mut world.mobs { m.strip(&of); } }
             "pour" => world.lab_pour(stuff(1), n(2), n(3)),
             "light" => world.lab_light(n(1), n(2)),
+            "panel" => s.game.inspect(w.get(1) != Some(&"off")),
+            "lens" => { s.game.inspect(true); s.game.set_lens(*gem_core::inspect::Lens::ALL.iter().find(|l| format!("{l:?}") == w[1]).unwrap_or_else(|| panic!("no lens called {}", w[1]))); }
+            "ether" => { world.player.ether = 90.; world.player.charges = 0; }
             "shot" => { s.play(1. / 60., Press::default(), input); s.save(&format!("{dir}/{}.png", w[1])); }
             _ => panic!("no such thing to do: {line:?}"),
         }
