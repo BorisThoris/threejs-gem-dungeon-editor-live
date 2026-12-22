@@ -42,25 +42,15 @@ pub enum Eye {
     Front { peek: f32, zoom: f32 },
     /// From straight above, north up.
     Above,
-    /// Through the player's own eyes, at the origin: x ahead, y right, z up. The picture is then drawn down to `SMALL`
-    /// about the point `at` pixels right of the middle of the bottom edge, so a hand stays in its corner.
-    Hand { at: f32 },
 }
-/// Pixels per unit, a unit away from the eye. A longer lens than the game's own, or hands would bulge.
-const LENS: f32 = 430.;
-const HALF: f32 = gem_art::HAND_SCREEN.1 as f32 / 2.;
-pub const PLANE: f32 = 1.6;
-const SMALL: f32 = 0.65;
 impl Eye {
     pub const fn front(peek: f32) -> Eye { Eye::Front { peek, zoom: 1. } }
-    pub fn near(self) -> bool { matches!(self, Eye::Hand { .. }) }
     /// Pixels per unit where it matters.
-    fn fine(self) -> f32 { match self { Eye::Hand { .. } => LENS * SMALL / PLANE, Eye::Front { zoom, .. } => PPU * zoom, Eye::Above => PPU } }
+    fn fine(self) -> f32 { match self { Eye::Front { zoom, .. } => PPU * zoom, Eye::Above => PPU } }
     fn ray(self, x: f32, y: f32) -> (V, V) {
         match self {
             Eye::Front { peek, zoom } => (v(x / PPU / zoom, 0., -y / PPU / zoom), v(0., -1., -peek).norm()),
             Eye::Above => (v(x / PPU, y / PPU, 0.), v(0., 0., -1.)),
-            Eye::Hand { at } => (V::default(), v(1., (at + (x - at) / SMALL) / LENS, -(y / SMALL + HALF) / LENS).norm()),
         }
     }
     /// Pixel, and nearness to the viewer in units.
@@ -68,14 +58,13 @@ impl Eye {
         match self {
             Eye::Front { peek, zoom } => (p.0 * PPU * zoom, (peek * p.1 - p.2) * PPU * zoom, p.1 * zoom),
             Eye::Above => (p.0 * PPU, p.1 * PPU, p.2),
-            Eye::Hand { at } => { let x = p.0.max(0.05); (at + (p.1 / x * LENS - at) * SMALL, (-p.2 / x * LENS - HALF) * SMALL, PLANE - p.0) }
         }
     }
-    fn size(self, p: V, r: f32) -> f32 {
-        match self { Eye::Front { peek, zoom } => r * PPU * zoom * (1. + peek * 0.5), Eye::Above => r * PPU, Eye::Hand { .. } => r * LENS * SMALL / (p.0 - r).max(0.35) }
+    fn size(self, r: f32) -> f32 {
+        match self { Eye::Front { peek, zoom } => r * PPU * zoom * (1. + peek * 0.5), Eye::Above => r * PPU }
     }
-    fn normal(self, n: V) -> V { match self { Eye::Front { .. } => v(n.0, n.2, n.1), Eye::Above => v(n.0, -n.1, n.2), Eye::Hand { .. } => v(n.1, n.2, -n.0) } }
-    fn sky(self) -> V { match self { Eye::Front { .. } => v(-0.22, 0.35, 0.92), Eye::Above => v(-0.4, -0.4, 0.82), Eye::Hand { .. } => v(-0.35, -0.35, 0.87) } }
+    fn normal(self, n: V) -> V { match self { Eye::Front { .. } => v(n.0, n.2, n.1), Eye::Above => v(n.0, -n.1, n.2) } }
+    fn sky(self) -> V { match self { Eye::Front { .. } => v(-0.22, 0.35, 0.92), Eye::Above => v(-0.4, -0.4, 0.82) } }
 }
 
 const SUB: usize = 3;
@@ -94,19 +83,17 @@ pub fn render(m: &mut Shot, angle: f32) -> Frame {
     let m = &*m;
     let (eye, turn) = (m.eye, yaw(angle));
     let (ppu, sky) = (eye.fine(), turn.back(eye.sky().norm()));
-    let hand = eye.near();
     // Screen bounds of every part, and of the whole.
     let spheres: Vec<(V, f32)> = m.spheres().collect();
-    let parts: Vec<[f32; 3]> = spheres.iter().map(|&(c, r)| { let w = turn.go(c); let s = eye.see(w); [s.0, s.1, eye.size(w, r) + 1.] }).collect();
+    let parts: Vec<[f32; 3]> = spheres.iter().map(|&(c, r)| { let w = turn.go(c); let s = eye.see(w); [s.0, s.1, eye.size(r) + 1.] }).collect();
     let edge = |i: usize, s: f32| parts.iter().map(|p| s * (p[i] + s * p[2])).fold(f32::MIN, f32::max) * s;
-    let (mut x0, mut y0, mut x1, mut y1) = (edge(0, -1.).floor() as i32 - 2, edge(1, -1.).floor() as i32 - 2, edge(0, 1.).ceil() as i32 + 2, edge(1, 1.).ceil() as i32 + 2);
-    if hand { let (w, h) = (gem_art::HAND_SCREEN.0 as i32 / 2, gem_art::HAND_SCREEN.1 as i32); (x0, x1, y0, y1) = (x0.max(-w - 40), x1.min(w + 40), y0.max(-h), y1.min(gem_art::HAND_HANG)); }
-    else if !m.below && !matches!(eye, Eye::Above) { y1 = y1.min((ppu * 0.5) as i32); }
+    let (x0, y0, x1, mut y1) = (edge(0, -1.).floor() as i32 - 2, edge(1, -1.).floor() as i32 - 2, edge(0, 1.).ceil() as i32 + 2, edge(1, 1.).ceil() as i32 + 2);
+    if !m.below && !matches!(eye, Eye::Above) { y1 = y1.min((ppu * 0.5) as i32); }
     let (w, h) = ((x1 - x0) as usize, (y1 - y0) as usize);
     let mut grid: Vec<Option<Px>> = vec![None; w * h];
     let all: Vec<u16> = (0..parts.len() as u16).collect();
     // How fat a ray is that covers `px` pixels each way: measured far off, where they spread the most.
-    let fat = |px: f32| px * std::f32::consts::SQRT_2 / if hand { LENS * SMALL / 3.2 } else { ppu } + 0.02 / ppu;
+    let fat = |px: f32| px * std::f32::consts::SQRT_2 / ppu + 0.02 / ppu;
 
     for ty in (0..h).step_by(TILE) {
         for tx in (0..w).step_by(TILE) {
@@ -116,7 +103,7 @@ pub fn render(m: &mut Shot, angle: f32) -> Frame {
             // A fat ray for the tile, then one per pixel, find where the thin ones may start.
             let ray = |x: f32, y: f32| { let (o, d) = eye.ray(x0 as f32 + x, y0 as f32 + y); (turn.back(o), turn.back(d)) };
             let half = TILE as f32 / 2.;
-            let Some(from) = reach(m, &list, &spheres, ray(tx as f32 + half, ty as f32 + half), if hand { 0.2 } else { f32::MIN }, fat(half)) else { continue };
+            let Some(from) = reach(m, &list, &spheres, ray(tx as f32 + half, ty as f32 + half), f32::MIN, fat(half)) else { continue };
             for y in ty..(ty + TILE).min(h) {
                 for x in tx..(tx + TILE).min(w) {
                     let Some(from) = reach(m, &list, &spheres, ray(x as f32 + 0.5, y as f32 + 0.5), from, fat(0.5)) else { continue };
@@ -159,7 +146,7 @@ pub fn render(m: &mut Shot, angle: f32) -> Frame {
         }
     }
     tidy(&mut grid, w);
-    lines(&mut grid, w, if hand { 0.3 } else { 1. });
+    lines(&mut grid, w, 1.);
     for d in &m.dots {
         let (p, n) = (turn.go(d.p), eye.normal(turn.go(d.n)));
         let (sx, sy, near) = eye.see(p);
@@ -187,7 +174,7 @@ fn span(m: &Shot, list: &[u16], spheres: &[(V, f32)], (o, dir): (V, V), fat: f32
         let off = (r + fat) * (r + fat) - side.dot(side);
         if off > 0. { t = t.min(along - off.sqrt()); end = end.max(along + off.sqrt()); }
     }
-    (t, if m.below || m.eye.near() { end } else { end.min(if dir.2 < -1e-4 { (0.004 + fat * 2. + o.2) / -dir.2 } else if o.2 < -0.03 - fat { f32::MIN } else { f32::MAX }) })
+    (t, if m.below { end } else { end.min(if dir.2 < -1e-4 { (0.004 + fat * 2. + o.2) / -dir.2 } else if o.2 < -0.03 - fat { f32::MIN } else { f32::MAX }) })
 }
 /// How far a ray `fat` units thick gets before it might touch something.
 fn reach(m: &Shot, list: &[u16], spheres: &[(V, f32)], (o, dir): (V, V), from: f32, fat: f32) -> Option<f32> {
@@ -221,7 +208,7 @@ fn occlusion(m: &Shot, all: &[u16], p: V, n: V) -> f32 {
     for (h, k) in [(0.07, 3.2), (0.17, 1.7), (0.34, 0.8)] {
         let q = p + n * h;
         let mut d = m.dist(q, all).0;
-        if m.grounded && !m.below && !m.eye.near() { d = d.min(q.2.max(0.) + 0.02); }
+        if m.grounded && !m.below { d = d.min(q.2.max(0.) + 0.02); }
         o += (h - d).max(0.) * k;
     }
     (1. - o).clamp(0., 1.)

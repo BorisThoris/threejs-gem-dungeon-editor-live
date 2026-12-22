@@ -11,11 +11,6 @@
 /// Whatever lies flat, and every floor and ceiling, is seen from straight above with north up.
 /// Hung things and doors are seen face-on, right as the viewer sees it, with the anchor at the foot of the wall.
 pub const PPU: f32 = 32.;
-/// Hands are drawn for a screen this big, 1:1, their anchor on the middle of its bottom edge. They go on for
-/// `HAND_HANG` more rows below the anchor, so they can bob up without showing where they end.
-pub const HAND_SCREEN: (u32, u32) = (640, 360);
-pub const HAND_HANG: i32 = 24;
-
 /// Direction index for sprites with 8 directions: 0 faces the viewer's right, 1 right and towards them, 2 straight at
 /// them, 3 left and towards, 4 left, 5 left and away, 6 straight away, 7 right and away. So for something facing
 /// `face`, seen along a line of sight pointing `sight`: `dir8(face - sight - PI / 2)`.
@@ -29,10 +24,6 @@ const STILL: &[AnimSpec] = &[a("idle", 1, 1., true)];
 const V4: &[AnimSpec] = &[a("v0", 1, 1., true), a("v1", 1, 1., true), a("v2", 1, 1., true), a("v3", 1, 1., true)];
 /// Delvers are only ever seen on cards: facing the viewer, and falling (the last frame lies still).
 const DELVER: &[AnimSpec] = &[a("idle", 4, 5., true), a("dead", 4, 8., false)];
-/// A swing: 0 and 1 draw back, 2 is the blow, 3 follows through, 4 and 5 come home.
-const BLADE: &[AnimSpec] = &[a("idle", 1, 1., true), a("swing", 6, 16., false)];
-/// A shot: 0 is the flash, 1 the kick with the last of the fire, 2 the arm coming down. Smoke is left to particles.
-const GUN: &[AnimSpec] = &[a("idle", 1, 1., true), a("fire", 3, 14., false), a("reload", 6, 7., false)];
 
 macro_rules! sprites {
     ($($(#[$m:meta])* $v:ident $name:literal $dirs:literal $anims:expr;)+) => {
@@ -48,8 +39,7 @@ macro_rules! sprites {
 }
 // A thing stands on its anchor. Things hung on walls have their anchor at the wall's foot and the picture above it.
 sprites! {
-    // What is left after the world went over to grains: cards, icons, marks on floors and walls, the surfaces, and the
-    // hands until the renderer draws them as figures too.
+    // What is left after the world went over to grains: cards, icons, marks on floors and walls, and the surfaces.
     Vagrant "vagrant" 1 DELVER; Robber "robber" 1 DELVER; Ratcatcher "ratcatcher" 1 DELVER; Courier "courier" 1 DELVER; Pilgrim "pilgrim" 1 DELVER;
     /// The boss, on the title card.
     Crown "crown" 1 &[a("idle", 4, 5., true)];
@@ -69,12 +59,6 @@ sprites! {
     // Hung on a wall, seen face-on; the anchor is at the wall's foot. The stair's arch is 3 wide and 2.6 high. The crack
     // is only a crack, to lay over a wall.
     Torch "torch" 1 &[a("idle", 6, 10., true)]; Writing "writing" 1 STILL; Stairs "stairs" 1 STILL; CrackFace "crack_face" 1 STILL;
-    // First-person, right hand unless it says otherwise. See HAND_SCREEN.
-    HandSword "hand_sword" 1 BLADE; HandSpear "hand_spear" 1 BLADE; HandAxe "hand_axe" 1 BLADE; HandPistol "hand_pistol" 1 GUN; HandBlunderbuss "hand_blunderbuss" 1 GUN;
-    /// The left hand, open, in a gauntlet: it lands on frame 2.
-    HandShove "hand_shove" 1 &[a("shove", 5, 16., false)];
-    /// The left hand, holding up the lantern.
-    HandLantern "hand_lantern" 1 &[a("idle", 4, 8., true)];
     // Seamless surfaces, in Biome order; anchors are top-left. Floors and ceilings are 8 x 8 units = 256 x 256 px, wrapping
     // both ways, column = east and row = south for both. Walls are 8 units along by 4 high = 256 x 128 px, wrapping along;
     // the bottom row is the wall's foot, and above 4 units it starts again from the bottom.
@@ -93,7 +77,6 @@ pub struct Rect { pub x: u16, pub y: u16, pub w: u16, pub h: u16, pub ax: i16, p
 /// * `aux`: R, G = normal, `n * 0.5 + 0.5`: R towards the picture's right, G towards its top; the third component faces
 ///   the viewer and is never negative. (On a floor that is east, north, up; on a ceiling east, north, down.)
 ///   B = how far that point stands out towards the viewer from the anchor's plane, in units: `128 + round(d * 32)`.
-///   For hands the plane is 1.6 units ahead of the eye.
 ///   A = how strongly the pixel gives off its own albedo.
 ///   Sprites only the interface draws, everything before `Flag` and the torch, have nothing on this page.
 pub struct Atlas { pub w: u32, pub h: u32, pub color: Vec<u8>, pub aux: Vec<u8>, frames: Vec<Rect>, first: Vec<u32> }

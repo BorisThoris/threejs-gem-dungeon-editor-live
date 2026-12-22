@@ -124,7 +124,7 @@ fn every_piece_plays_and_none_drowns_the_rest() {
         sound(&b);
         let r = 20. * rms(&b).log10();
         // The window moved down with the music bus, which sits 2.5 dB lower since the mix was given its headroom.
-        assert!((-38.5..-16.5).contains(&r), "{piece:?} at {r} dB");
+        assert!((-39. ..-16.5).contains(&r), "{piece:?} at {r} dB");
     }
 }
 

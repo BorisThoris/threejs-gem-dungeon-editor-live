@@ -1,6 +1,6 @@
 //! Bakes every sprite in the table: `bake` writes the atlas into assets/, `bake sheet <dir> <name>...` draws contact
 //! sheets, `bake board <dir> <title> <name>...` puts small things side by side, `bake stand`
-//! lines figures up to scale, `bake tiles` shows surfaces and `bake hands` the first-person frames on their screen.
+//! lines figures up to scale and `bake tiles` shows surfaces.
 //! `bake grains <dir> <Figure>...` shows figures as the game builds them.
 //!
 //! The models are `gem_matter`'s. To add a sprite: a figure there and a row of the same name in `gem_art`'s table.
@@ -8,7 +8,6 @@
 mod ether;
 mod glyphs;
 mod grains;
-mod hands;
 mod holes;
 mod pack;
 mod raster;
@@ -28,7 +27,6 @@ fn make(s: Sprite, a: usize, f: usize) -> Vec<Frame> {
     let spec = s.spec();
     let an = &spec.anims[a];
     match s {
-        Sprite::HandSword | Sprite::HandSpear | Sprite::HandAxe | Sprite::HandPistol | Sprite::HandBlunderbuss | Sprite::HandShove | Sprite::HandLantern => return vec![hands::frame(s, an.name, f, an.frames as usize)],
         Sprite::CrackFace => return vec![holes::crack()],
         Sprite::Scorch => return vec![ether::scorch(a)],
         Sprite::Writing => return vec![glyphs::build("chalk")],
@@ -97,7 +95,6 @@ fn main() {
         Some("board") => sheet::board(Path::new(&args[1]), &args[2], &named(3)),
         Some("stand") => sheet::stand(Path::new(&args[1]), &args[2], &args[3], &named(4)),
         Some("tiles") => sheet::tiles(Path::new(&args[1]), &args[2], &named(3)),
-        Some("hands") => sheet::hands(Path::new(&args[1]), &named(2)),
         Some("grains") => for n in &args[2..] { grains::sheet(Path::new(&args[1]), n); },
         _ => atlas(),
     }

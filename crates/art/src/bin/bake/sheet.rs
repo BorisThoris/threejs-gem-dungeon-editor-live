@@ -122,26 +122,6 @@ pub fn lineup(dir: &Path, name: &str, anim: &str, list: &[Sprite]) {
     c.save(&dir.join(format!("{name}.png")), (1900 / c.w).clamp(1, 6));
 }
 
-/// First-person frames on the screen they are drawn for, two to a row, over a dim wall.
-pub fn hands(dir: &Path, list: &[Sprite]) {
-    let (w, h) = (gem_art::HAND_SCREEN.0 as usize, gem_art::HAND_SCREEN.1 as usize);
-    for &s in list {
-        let jobs: Vec<(usize, usize)> = s.spec().anims.iter().enumerate().flat_map(|(a, an)| (0..an.frames as usize).map(move |f| (a, f))).collect();
-        let made = crate::parallel(jobs.len(), |i| make(s, jobs[i].0, jobs[i].1).swap_remove(0));
-        // Only the lower two thirds of each screen, or nothing would fit.
-        let (cw, ch) = (w * 3 / 4, h * 2 / 3);
-        let left = matches!(s, Sprite::HandLantern | Sprite::HandShove);
-        let mut c = Canvas::new(cw * 4, ch * made.len().div_ceil(4), [40, 37, 46]);
-        for (i, f) in made.iter().enumerate() {
-            let (x, y) = ((i % 4 * cw) as i32, (i / 4 * ch) as i32);
-            let mut one = Canvas::new(cw, ch, if (i % 4 + i / 4) % 2 == 0 { [40, 37, 46] } else { [52, 48, 56] });
-            one.draw(f, if left { w as i32 / 2 } else { cw as i32 - w as i32 / 2 }, ch as i32, None);
-            for (j, p) in one.px.iter().enumerate() { c.px[(y as usize + j / cw) * c.w + x as usize + j % cw] = *p; }
-        }
-        c.save(&dir.join(format!("{}.png", s.spec().name)), 1);
-    }
-}
-
 /// Surfaces as they are above and under a lamp below, for the names given.
 pub fn tiles(dir: &Path, name: &str, list: &[Sprite]) {
     let made = crate::parallel(list.len(), |i| crate::surfaces::build(list[i]));

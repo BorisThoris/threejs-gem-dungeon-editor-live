@@ -184,6 +184,7 @@ fn main() {
     let mut s = Stage::new(w, h);
     s.set.touch_controls = flag("--weak");
     if flag("--motes") { return motes(&mut s); }
+    if flag("--swarm") { return swarm(&mut s); }
     for name in names {
         if name != "boot" { s.afresh(); }
         let mut strip = Strip { w: 0, h: 0, cells: vec![] };
@@ -253,6 +254,27 @@ fn bench(s: &mut Stage, name: &str) {
     s.rest(1.5);
     let without = run(s);
     println!("{name}: gpu ms, quartile and median: pouring {:.3} {:.3}, resting {:.3} {:.3}, the pour {:.3}", with.0, with.1, without.0, without.1, with.1 - without.1);
+}
+/// Card and processor time of a frame in a quiet room, a burning one and one a bomb goes off in every second: medians.
+/// Run once as it is and once with GEM_SWARM=off to see what the swarm costs.
+fn swarm(s: &mut Stage) {
+    let gpu = |r: &Renderer| r.info().rsplit_once("gpu ").and_then(|(_, v)| v.trim_end_matches(" ms").parse::<f32>().ok()).unwrap_or(f32::NAN);
+    let median = |v: &mut Vec<f32>| { v.sort_by(f32::total_cmp); v[v.len() / 2] };
+    for name in ["wall", "fire", "boom"] {
+        let (events, _) = happen(s, name).unwrap();
+        let events = if name == "wall" { vec![] } else { events };
+        s.rest(2.);
+        let (mut card, mut cpu) = (vec![], vec![]);
+        for i in 0..300 {
+            let t = cycles();
+            s.frame(1. / 60., Press::default(), if i % 60 == 0 { &events } else { &[] });
+            cpu.push((cycles() - t) as f32 / 2.9e6);
+            card.push(gpu(&s.r));
+            std::thread::sleep(std::time::Duration::from_millis(6));
+        }
+        let room = match name { "wall" => "quiet room", "fire" => "burning room", _ => "a bomb a second" };
+        println!("swarm {}: {room}: gpu {:.3} ms, cpu {:.3} ms (medians of 300)", std::env::var("GEM_SWARM").unwrap_or("on".into()), median(&mut card), median(&mut cpu));
+    }
 }
 /// Processor time of a whole frame while nothing happens, and of the frames in which a great deal does, taking turns.
 fn motes(s: &mut Stage) {

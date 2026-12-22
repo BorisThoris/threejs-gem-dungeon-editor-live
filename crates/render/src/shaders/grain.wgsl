@@ -17,8 +17,8 @@ struct Surface { @location(0) color: vec4f, @location(1) shape: vec4f }
 fn texel(i: u32) -> vec2i { return vec2i(i32(i & 2047u), i32(i >> 11u)); }
 fn head(b: u32, k: u32) -> vec4u { return textureLoad(heads, texel(b * 4u + k), 0); }
 
-// The square for a grain at p facing n, `side` across in the world when seen square on. `seed` picks its flicker when it burns.
-fn square(i: u32, p: vec3f, n: vec3f, side: f32, rgb: vec3f, glow_in: f32, burn: u32, gloss: u32, seed: f32) -> Mid {
+// The square for a grain at p facing n, `side` across in the world when seen square on, at most `most` pixels. `seed` picks its flicker when it burns.
+fn square(i: u32, p: vec3f, n: vec3f, side: f32, rgb: vec3f, glow_in: f32, burn: u32, gloss: u32, seed: f32, most: f32) -> Mid {
     var o: Mid;
     o.clip = vec4f(0.0, 0.0, 0.0, 1.0);
     let d = p - g.eye.xyz;
@@ -29,7 +29,7 @@ fn square(i: u32, p: vec3f, n: vec3f, side: f32, rgb: vec3f, glow_in: f32, burn:
     // Where a surface tilts away its rows spread out in depth; squares there grow until they meet, or the picture has holes
     // in it. Very near, the rows are many pixels apart and must only just meet, or the shape goes to mush.
     let tilt = min(1.18 / max(-dot(n, d) / away, 0.5), 1.7);
-    let s = max(ceil(side * max(tilt / 1.22, mix(0.84, 1.0, smoothstep(0.8, 1.6, z))) * zoom), 1.0);
+    let s = clamp(ceil(side * max(tilt / 1.22, mix(0.84, 1.0, smoothstep(0.8, 1.6, z))) * zoom), 1.0, most);
     let mid = (vec2f(dot(d, g.right.xyz) / g.right.w, -dot(d, g.up.xyz) / g.up.w) / z * 0.5 + 0.5) * g.size.xy;
     let px = floor(mid - s * 0.5 + 0.5) + corner(i) * s;
     o.clip = vec4f(px / g.size.xy * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), depth_of(z), 1.0);
@@ -57,7 +57,7 @@ fn square(i: u32, p: vec3f, n: vec3f, side: f32, rgb: vec3f, glow_in: f32, burn:
     let far = select(0u, 1u, away > 7.0) + select(0u, 1u, away > 13.0);
     if (dot(n, d) > 0.02 * away || (far == 1u && rank > 1u) || (far == 2u && rank > 0u)) { return o; }
     let side = f32(v.at.w & 16383u) / 4096.0 * select(select(1.0, 1.42, far == 1u), 2.0, far == 2u);
-    return square(i, p, n, side * 1.22, v.rgb.rgb, v.rgb.a, v.face.w >> 4u, v.face.w & 15u, f32(v.at.x & 1023u) + f32(v.at.z & 1023u) * 0.37);
+    return square(i, p, n, side * 1.22, v.rgb.rgb, v.rgb.a, v.face.w >> 4u, v.face.w & 15u, f32(v.at.x & 1023u) + f32(v.at.z & 1023u) * 0.37, select(1e4, 2.0, v.rgb.a > 0.5));
 }
 
 @vertex fn vs_body(@builtin(vertex_index) i: u32, @builtin(instance_index) k: u32) -> Mid {
@@ -120,7 +120,12 @@ fn square(i: u32, p: vec3f, n: vec3f, side: f32, rgb: vec3f, glow_in: f32, burn:
     if ((flags & 1u) != 0u && glow > 60.0 / 255.0) { rgb = vec3f(40.0, 35.0, 38.0) / 255.0; glow = 0.0; }
     glow = min(glow + bitcast<f32>(h2.y), 1.0);
     let burn = select(0u, clamp((heat - 200u) / 4u, 1u, 15u), heat > 200u);
-    var o2 = square(i, p, n, bitcast<f32>(h3.x), rgb, glow, burn, (s.z >> 24u) & 15u, f32(j));
+    if ((flags & 4u) != 0u) {
+        // What is held sits right against the lantern: darker stuff, and only the flame itself shining, or it all burns to white.
+        rgb *= 0.55;
+        glow = select(glow * 0.3, glow, glow > 0.8);
+    }
+    var o2 = square(i, p, n, bitcast<f32>(h3.x), rgb, glow, burn, (s.z >> 24u) & 15u, f32(j), 1e4);
     // What the player holds is in front of everything, walls too, but lit where it really is.
     if ((flags & 4u) != 0u) { o2.clip.z *= 0.02; }
     return o2;

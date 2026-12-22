@@ -392,8 +392,7 @@ impl Ether {
         self.lamp = now.world.map_or(0., |w| if w.player.lamp_up { w.player.raise } else { 0. });
         let ([x, y, z], [u, v, t]) = (self.ball.from, self.ball.way);
         let shot = ([x, y, z, self.clock - self.ball.at], [u, v, t, self.ball.far]);
-        let ground = now.level.ground_at(now.cam.eye[0], now.cam.eye[1]);
-        if let Some(s) = &mut self.swarm { s.frame(gpu, now.cam.eye, ground, now.dt, self.clock, shot); }
+        if let Some(s) = &mut self.swarm { s.frame(gpu, now.cam.eye, now.dt, self.clock, shot); }
         gpu.queue.write_buffer(&self.air_data, 0, bytemuck::bytes_of(&AirData { now: [self.clock, now.ui_scale, self.lamp, self.clock - self.ball.at], shot: [x, y, z, 0.], way: [u, v, t, self.ball.far] }));
     }
 

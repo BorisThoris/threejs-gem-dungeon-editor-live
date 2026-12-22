@@ -8,6 +8,7 @@
 use crate::camera::V3;
 use crate::gpu::{Gpu, Targets};
 use bytemuck::{Pod, Zeroable};
+use std::collections::VecDeque;
 use wgpu::*;
 
 /// What a grain is. The numbers are the shader's.
@@ -32,7 +33,10 @@ pub struct Swarm {
     step_pipe: RenderPipeline, draw_pipe: RenderPipeline, seed_pipe: RenderPipeline, name_pipe: RenderPipeline,
     data: Buffer, seeds: Buffer, seeds_group: BindGroup, halves: [Half; 2], what: TextureView, wide: u32, high: u32,
     /// Which half holds the present.
-    now: usize, next: u32, sown: u32, new: Vec<Seed>, origin: V3, shift: V3, ground: f32, dt: f32, clock: f32,
+    now: usize, next: u32, sown: u32, new: Vec<Seed>, origin: V3, shift: V3, dt: f32,
+    /// Each frame's births, oldest first: where they start, how many, and when the last of them is gone. The slots from the
+    /// first of these to `next` are the only ones alive, so only they are moved and drawn.
+    batches: VecDeque<(u32, u32, f32)>, longest: f32, time: f32, moved: (u32, u32), drawn: (u32, u32),
 }
 
 const SEEDS: usize = 4096;
@@ -49,8 +53,8 @@ const SIZE: (u32, u32) = if cfg!(target_arch = "wasm32") { (256, 128) } else { (
 impl Swarm {
     /// Nothing, where the card cannot keep grains, or will not take them: then the motes stand in, and the game goes on.
     pub fn new(gpu: &Gpu, shaders: [&ShaderModule; 2]) -> Option<Swarm> {
-        // GEM_SWARM=off or half tries the paths a weaker card takes, here.
-        let format = match std::env::var("GEM_SWARM").as_deref() { Ok("off") => None, Ok("half") => gpu.sim.map(|_| TextureFormat::Rgba16Float), _ => gpu.sim }?;
+        // GEM_SWARM=off or half tries the paths a weaker card takes, here; broken, a swarm the card refuses.
+        let format = match std::env::var("GEM_SWARM").as_deref() { Ok("off") => None, Ok("half") => gpu.sim.map(|_| TextureFormat::Rgba16Float), Ok("broken") => gpu.sim.map(|_| TextureFormat::Rgba32Uint), _ => gpu.sim }?;
         let scope = gpu.device.push_error_scope(ErrorFilter::Validation);
         let swarm = Swarm::make(gpu, shaders, format);
         // Native answers at once; a browser's WebGPU answers later, and there it has been checked against the same rules.
@@ -100,7 +104,8 @@ impl Swarm {
             seed_pipe: pipe("swarm seeds", &seeding, draw, ("seed", "sown"), &[Some(seed.clone())], &targets[1], PrimitiveTopology::PointList, false),
             name_pipe: pipe("swarm names", &seeding, draw, ("seed", "named"), &[Some(seed)], &targets[2], PrimitiveTopology::PointList, false),
             seeds: d.create_buffer(&BufferDescriptor { label: Some("swarm seeds"), size: (SEEDS * size_of::<Seed>()) as u64, usage: BufferUsages::VERTEX | BufferUsages::COPY_DST, mapped_at_creation: false }),
-            data, seeds_group, halves, what, wide, high, now: 0, next: 0, sown: 0, new: Vec::with_capacity(SEEDS), origin: [0.; 3], shift: [0.; 3], ground: 0., dt: 0., clock: 0.,
+            data, seeds_group, halves, what, wide, high, now: 0, next: 0, sown: 0, new: Vec::with_capacity(SEEDS), origin: [0.; 3], shift: [0.; 3], dt: 0.,
+            batches: VecDeque::with_capacity(512), longest: 0., time: 0., moved: (0, 0), drawn: (0, 0),
         }
     }
 
@@ -111,35 +116,60 @@ impl Swarm {
         self.next = (self.next + 1) % n;
         let rel = [b.at[0] - self.origin[0], b.at[1] - self.origin[1], b.at[2] - self.origin[2]];
         let life = (b.life / 0.15).round().clamp(1., 63.) as u8;
+        self.longest = self.longest.max(life as f32 * 0.15);
         self.new.push(Seed { a: [rel[0], rel[1], rel[2], 0.], b: [b.v[0], b.v[1], b.v[2], b.heat], c: [b.rgb[0], b.rgb[1], b.rgb[2], life << 2 | b.kind as u8], slot });
     }
     /// Once a frame, before drawing: where the origin is, and the time.
-    pub fn frame(&mut self, gpu: &Gpu, eye: V3, ground: f32, dt: f32, clock: f32, shot: ([f32; 4], [f32; 4])) {
+    pub fn frame(&mut self, gpu: &Gpu, eye: V3, dt: f32, clock: f32, shot: ([f32; 4], [f32; 4])) {
         // Near the eye, in whole steps, so half floats keep a grain's width of detail.
         let to = [(eye[0] / 4.).round() * 4., (eye[1] / 4.).round() * 4., 0.];
         // Every grain there is moves back by the shift as it is stepped; the new ones are put in after that, so they move now.
         self.shift = std::array::from_fn(|i| to[i] - self.origin[i]);
         for s in &mut self.new { for i in 0..3 { s.a[i] -= self.shift[i]; } }
         self.origin = to;
-        (self.ground, self.dt, self.clock) = (ground, dt.min(0.05), clock);
-        let o = self.origin;
-        gpu.queue.write_buffer(&self.data, 0, bytemuck::bytes_of(&Data { step: [self.dt, clock, self.wide as f32, self.high as f32], origin: [o[0], o[1], o[2], ground], shift: [self.shift[0], self.shift[1], self.shift[2], 0.], shot: shot.0, way: shot.1 }));
-        if !self.new.is_empty() { gpu.queue.write_buffer(&self.seeds, 0, bytemuck::cast_slice(&self.new)); }
+        self.dt = dt.min(0.05);
+        // The card ages a grain by the same steps; a little slack covers a frame drawn without being moved.
+        self.time += self.dt;
+        let n = self.wide * self.high;
+        while self.batches.front().is_some_and(|b| b.2 < self.time) { self.batches.pop_front(); }
+        self.moved = self.span();
         self.sown = self.new.len() as u32;
+        if self.sown > 0 {
+            self.batches.push_back(((self.next + n - self.sown) % n, self.sown, self.time + self.longest + 0.2));
+            // A ring that has gone all the way round has written over its oldest.
+            let mut total: u32 = self.batches.iter().map(|b| b.1).sum();
+            while total > n { total -= self.batches.pop_front().map_or(0, |b| b.1); }
+            gpu.queue.write_buffer(&self.seeds, 0, bytemuck::cast_slice(&self.new));
+        }
+        (self.drawn, self.longest) = (self.span(), 0.);
         self.new.clear();
+        let o = self.origin;
+        gpu.queue.write_buffer(&self.data, 0, bytemuck::bytes_of(&Data { step: [self.dt, clock, self.wide as f32, self.high as f32], origin: [o[0], o[1], o[2], 0.], shift: [self.shift[0], self.shift[1], self.shift[2], self.drawn.0 as f32], shot: shot.0, way: shot.1 }));
+    }
+    /// The first live slot, and how many follow it to the newest.
+    fn span(&self) -> (u32, u32) {
+        let n = self.wide * self.high;
+        let Some(first) = self.batches.front() else { return (0, 0) };
+        let count = (self.next + n - first.0) % n;
+        (first.0, if count == 0 { n } else { count })
     }
     /// Before the scene: moves every grain on, then puts the new ones in.
     pub fn step(&mut self, e: &mut CommandEncoder, gpu: &Gpu, t: &Targets) {
-        let next = 1 - self.now;
+        let ((from, count), n) = (self.moved, self.wide * self.high);
+        // Nothing to move: the new ones go straight into the present.
+        let next = if count == 0 { self.now } else { 1 - self.now };
         fn attach(v: &TextureView, load: LoadOp<Color>) -> Option<RenderPassColorAttachment<'_>> { Some(RenderPassColorAttachment { view: v, depth_slice: None, resolve_target: None, ops: Operations { load, store: StoreOp::Store } }) }
-        {
+        if count > 0 {
             let h = &self.halves[next];
             let mut p = e.begin_render_pass(&RenderPassDescriptor { label: Some("swarm step"), color_attachments: &[attach(&h.a, LoadOp::Clear(Color::TRANSPARENT)), attach(&h.b, LoadOp::Clear(Color::TRANSPARENT))], ..Default::default() });
             p.set_pipeline(&self.step_pipe);
             p.set_bind_group(0, &gpu.common, &[]);
             p.set_bind_group(1, &t.to_compose, &[]);
             p.set_bind_group(2, &self.halves[self.now].read, &[]);
-            p.draw(0..6, 0..1);
+            // Only the rows the live slots are in, in one piece or two where the ring has wrapped.
+            let last = from + count - 1;
+            let rows = if last < n { [(from / self.wide, last / self.wide), (1, 0)] } else { [(from / self.wide, self.high - 1), (0, (last - n) / self.wide)] };
+            for (a, b) in rows.into_iter().filter(|r| r.0 <= r.1) { p.set_scissor_rect(0, a, self.wide, b - a + 1); p.draw(0..6, 0..1); }
         }
         if self.sown > 0 {
             let h = &self.halves[next];
@@ -155,9 +185,10 @@ impl Swarm {
     }
     /// In the scene, among the other grains.
     pub fn draw(&self, p: &mut RenderPass) -> u32 {
+        if self.drawn.1 == 0 { return 0; }
         p.set_pipeline(&self.draw_pipe);
         p.set_bind_group(2, &self.halves[self.now].read, &[]);
-        p.draw(0..4, 0..self.wide * self.high);
+        p.draw(0..4, 0..self.drawn.1);
         1
     }
 }

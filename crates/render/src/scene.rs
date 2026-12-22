@@ -224,7 +224,12 @@ impl Scene {
         // In a passage the eye belongs to every room whose doorway it can be in.
         let here = f.room_of(ex, ey);
         if here >= 0 { self.deep[here as usize] = 0; }
-        for d in &f.doors { let (x, y) = d.center(); if (x - ex).hypot(y - ey) < 1.6 || here < 0 && clear(f, ex, ey, x, y, false) { self.deep[d.room] = 0; self.deep[d.other] = 0; } }
+        for d in &f.doors {
+            // Standing in a doorway, both sides are here; a shut door hides the other side, however near.
+            let (x, y) = d.center();
+            let near = (x - ex).hypot(y - ey) < 1.6 || here < 0 && clear(f, ex, ey, x, y, false);
+            if near && (d.open > 0. || here < 0) { self.deep[d.room] = 0; self.deep[d.other] = 0; }
+        }
         for step in 0..3 { for d in f.doors.iter().filter(|d| d.open > 0.) {
             let (a, b) = (self.deep[d.room], self.deep[d.other]);
             if a.min(b) == step { (self.deep[d.room], self.deep[d.other]) = (a.min(step + 1), b.min(step + 1)); }

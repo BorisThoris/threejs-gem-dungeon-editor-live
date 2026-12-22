@@ -83,7 +83,9 @@ fn dot(at: V, side: f32, rank: u32, rgb: [u8; 3], glow: u8, n: V, burn: u8, glos
 /// A place in a figure, in 4096ths of a unit from 8 below.
 fn q(v: f32) -> u32 { ((v + 8.) * 4096.).clamp(0., 65535.) as u32 }
 fn byte(v: f32) -> u32 { (v.clamp(-1., 1.) * 127. + 127.) as u32 }
-fn keep(far: f32) -> u32 { if far > 13. { 0 } else if far > 7. { 1 } else { 3 } }
+/// How many of a thing's grains are drawn at this distance: 0 a quarter, 1 half, 3 all. The web, and WebGL2 most of all,
+/// has less to spend.
+fn keep(far: f32) -> u32 { let (half, quarter) = if cfg!(target_arch = "wasm32") { (3., 6.) } else { (4.5, 9.) }; if far > quarter { 0 } else if far > half { 1 } else { 3 } }
 /// Puts a figure together somewhere, after what `out` has.
 fn stand(p: &Pose, one: &mut Vec<Part>, out: &mut Vec<Part>) {
     pose(p.f, p.act, p.t, one);

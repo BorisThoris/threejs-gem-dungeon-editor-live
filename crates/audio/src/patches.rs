@@ -364,7 +364,7 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
         Unravel => {
             let i = m.run as f32;
             let (g, foot) = (0.4 + 0.6 * (m.n.max(0.).min(3.) / 3.).sqrt(), 2. + 8. * m.ether);
-            let g = g * (1. / (1. + 0.06 * i).sqrt()).max(0.5);
+            let g = g * (1. / (1. + 0.04 * i).sqrt()).max(0.6);
             let (lean, span) = ((i * 2.4).sin() * 0.35, 3. + (m.run % 3) as f32 * 1.5);
             let flow = Cloud { ring: 0.07 + 0.09 * (0.5 + 0.5 * (i * 0.83).sin()), warp: 0.12 * (m.run % 4) as f32, ..cloud(foot - span + 1., foot + span, 14., 95.) };
             k.at.pan = (k.at.pan + lean).clamp(-1., 1.);

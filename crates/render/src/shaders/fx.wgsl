@@ -25,6 +25,8 @@ fn level(kind: u32) -> bool { return kind == 1u || kind == 2u || kind == 4u || k
         // Never less than a pixel, however far.
         let z = dot(v.pos - g.eye.xyz, g.fwd.xyz);
         ext = max(ext, vec2f(z * g.right.w / g.size.x * 1.05));
+        // Sparks and motes stay specks however near: two pixels across at most.
+        if (kind == 0u) { ext = min(ext, vec2f(z * g.right.w / g.size.x * 2.0)); }
         at += g.right.xyz * c.x * ext.x - g.up.xyz * c.y * ext.y;
     }
     o.clip = place(at);

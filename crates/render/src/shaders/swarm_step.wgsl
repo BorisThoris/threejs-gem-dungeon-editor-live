@@ -3,8 +3,8 @@
 // will do where full ones cannot be drawn into.
 struct Swarm {
     step: vec4f,   // seconds this frame; the ether's clock; texels across; texels down
-    origin: vec4f, // where 0 is in the world; w: the floor under the eye
-    shift: vec4f,  // how far the origin moved this frame
+    origin: vec4f, // where 0 is in the world
+    shift: vec4f,  // how far the origin moved this frame; w: the oldest live slot
     shot: vec4f,   // where the last ball left the gun; w: seconds since
     way: vec4f,    // which way it went; w: how far
 }
@@ -87,8 +87,8 @@ struct Out { @location(0) a: vec4f, @location(1) b: vec4f }
             }
         }
     }
-    // The floor under the eye catches what the picture does not.
-    let ground = s.origin.w - s.origin.z;
+    // The floor of the tile it is over (alpha: (ground + 2) / 8) catches what the picture does not.
+    let ground = tile_at(vec2i(floor(n.xy + s.origin.xy))).a * 8.0 - 2.0 - s.origin.z;
     if (n.z < ground) { n.z = ground; v = vec3f(v.xy * 0.55, abs(v.z) * 0.3); }
     // Heavy things come to rest.
     if ((kind == 1u || kind == 2u) && n.z <= ground + 0.01 && length(v) < 0.35) { v = vec3f(0.0); }

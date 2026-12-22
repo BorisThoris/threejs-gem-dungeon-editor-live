@@ -52,10 +52,10 @@ fn sprites_keep_to_a_small_palette() {
 
 #[test]
 fn the_download_stays_small() {
-    // The pages are most of the web build. Hands still come as pictures; once they are figures this can drop to 1.2 MB.
+    // The pages are most of the web build.
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
     let bytes: u64 = ["color.png", "shape.png", "atlas.bin"].iter().map(|n| std::fs::metadata(dir.join(n)).unwrap().len()).sum();
-    assert!(bytes < 1_600_000, "the atlas is {bytes} bytes");
+    assert!(bytes < 1_200_000, "the atlas is {bytes} bytes");
 }
 
 #[test]

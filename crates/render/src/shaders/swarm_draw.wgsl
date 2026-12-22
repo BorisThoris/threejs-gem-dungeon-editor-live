@@ -18,7 +18,9 @@ fn fire(h: f32) -> vec3f {
 @vertex fn draw(@builtin(vertex_index) i: u32, @builtin(instance_index) id: u32) -> Mid {
     var o: Mid; o.clip = vec4f(2.0, 2.0, 2.0, 1.0);
     let wide = u32(s.step.z);
-    let px = vec2i(i32(id % wide), i32(id / wide));
+    // Counted from the oldest live slot (shift.w), round the ring.
+    let slot = (u32(s.shift.w) + id) % (wide * u32(s.step.w));
+    let px = vec2i(i32(slot % wide), i32(slot / wide));
     let a = textureLoad(ta, px, 0); let c = textureLoad(tc, px, 0);
     let code = u32(round(c.a * 255.0)); let kind = code & 3u; let life = f32(code >> 2u) * 0.15;
     if (a.w >= life) { return o; }
@@ -34,7 +36,9 @@ fn fire(h: f32) -> vec3f {
     else if (kind == 0u) { rgb = fire((heat - 0.3) / 0.7); own = 1.0; }
     else if (kind == 1u) { rgb = select(mix(vec3f(0.3, 0.27, 0.27), fire(heat * 2.0), smoothstep(0.08, 0.3, heat)), fire(heat), heat > 0.5); own = smoothstep(0.1, 0.4, heat); }
     let at = vec2f((q.x / q.w * 0.5 + 0.5) * g.size.x, (0.5 - q.y / q.w * 0.5) * g.size.y);
-    let side = max(round(GRAIN * size * g.size.y * 0.5 / g.up.w / q.w), 1.0);
+    // Specks stay specks up close: sparks 2 virtual pixels at most, flame and crumbs 3, smoke 4.
+    let cap = select(select(3.0, 2.0, kind == 1u), 4.0, smoke);
+    let side = clamp(round(GRAIN * size * g.size.y * 0.5 / g.up.w / q.w), 1.0, cap);
     let corner = floor(at - side * 0.5 + 0.5) + vec2f(f32(i & 1u), f32(i >> 1u)) * side;
     o.clip = vec4f(corner.x / g.size.x * 2.0 - 1.0, 1.0 - corner.y / g.size.y * 2.0, depth_of(q.w), 1.0);
     o.color = vec4f(rgb, own); o.at = vec2f(q.w, show);
