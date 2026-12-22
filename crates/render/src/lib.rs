@@ -13,13 +13,16 @@ mod fx;
 mod gpu;
 mod grains;
 mod hands;
+mod lens;
 mod level;
 mod look;
+mod pools;
 mod scene;
 
 use camera::{Camera, FAR, NEAR};
 use fx::Fx;
 use gem_art::Atlas;
+use gem_core::inspect::Lens;
 use gem_core::map::{Biome, Floor, Options};
 use gem_core::{Event, View, World};
 use gem_ui::{Settings, Tex, UiFrame};
@@ -28,6 +31,7 @@ use grains::Grains;
 use hands::Hands;
 use level::Level;
 use look::Grade;
+use pools::Pools;
 use scene::{Scene, Shot};
 use wgpu::*;
 
@@ -35,10 +39,10 @@ pub struct Renderer {
     gpu: Gpu, targets: Targets, surface: Option<(Surface<'static>, SurfaceConfiguration)>, /// Stands in for the window when there is none.
     offscreen: Option<Texture>, format: TextureFormat,
     w: u32, h: u32, scale: u32, ui_scale: u32,
-    atlas: Atlas, level: Level, scene: Scene, grains: Grains, fx: Fx, ether: ether::Ether, hands: Hands, cam: Camera, grade: Grade, time: f32,
+    atlas: Atlas, level: Level, scene: Scene, grains: Grains, fx: Fx, pools: Pools, ether: ether::Ether, hands: Hands, cam: Camera, grade: Grade, time: f32,
     title: Option<(Floor, Vec<(f32, f32)>)>, on_title: bool, bytes: Vec<u8>, /// How far the eyes have got used to lamplight.
     used: f32, map_version: Option<u32>, draws: u32, count: u32, cpu_ms: f32, /// What the inspector has bodies and pools coloured by.
-    pub lens: gem_core::inspect::Lens,
+    pub lens: Lens,
 }
 
 fn scale_for(w: u32, h: u32) -> u32 { ((w as f32 / 640.).min(h as f32 / 360.)).round().max(1.) as u32 }
@@ -81,7 +85,7 @@ impl Renderer {
         let targets = gpu.targets(size.0, size.1);
         let ether = ether::Ether::new(&gpu);
         let mut r = Renderer {
-            gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, atlas, level: Level::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(),
+            gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, atlas, level: Level::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), pools: Pools::default(),
             ether, hands: Hands::default(), cam: Camera::default(), grade: look::grade(Biome::Stone), time: 0., title: None, on_title: false,
             bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., lens: Default::default(),
         };
@@ -148,11 +152,12 @@ impl Renderer {
         if new { self.scene.forget(); self.grains.forget(); self.fx.clear(); self.cam.forget(); }
         if self.level.update(floor) { self.gpu.send_tiles(&self.level.texels); }
 
-        self.grains.begin(dt);
+        self.grains.begin(dt, self.lens);
         for e in events {
             self.fx.event(e, floor, &mut self.cam);
             let ground = self.level.ground_at(e.x, e.y);
             self.grains.blow(e, ground);
+            if let (gem_core::Ev::Arc, Some(w)) = (e.kind, world) { self.pools.strike(w, e.x, e.y); }
             if e.kind == gem_core::Ev::Puff { if let Some((at, n)) = level::struck(floor, e.x, e.y) { self.grains.pit(&self.gpu, [at.0, at.1, ground + e.h], [n.0, n.1, 0.]); } }
         }
         match (world, &title) {
@@ -172,13 +177,14 @@ impl Renderer {
         self.grade.toward(&look::grade(biome), if dt > 0. { 1. - (-dt * 2.).exp() } else { 1. });
         self.fx.air(biome, eye[0] - 8., eye[1] - 8., 16., 16., dt);
         self.fx.step(dt, floor, time);
+        self.pools.frame(&self.gpu, world, self.lens, dt);
         self.scene.note(events);
-        self.scene.build(&Shot { floor, world, level: &self.level, cam: &self.cam, time, dt, alpha }, &self.gpu, &self.atlas, &mut self.fx, &mut self.grains);
+        self.scene.build(&Shot { floor, world, level: &self.level, cam: &self.cam, pools: &self.pools, time, dt, alpha }, &self.gpu, &self.atlas, &mut self.fx, &mut self.grains);
         if let Some(w) = world { self.hands.hold(w, events, &self.cam, &mut self.grains, (sw as f32, sh as f32), time, dt, settings.bob); } else { self.hands.grips.clear(); }
         self.grains.end(&self.gpu, &self.cam);
         self.fx.draw(&mut self.scene.marks, &self.cam);
 
-        let now = ether::Now { world, cam: &self.cam, level: &self.level, flame: self.hands.flame, ui, ui_scale: self.ui_scale as f32, calm: settings.calm, weak: settings.touch_controls, dt };
+        let now = ether::Now { world, cam: &self.cam, level: &self.level, flame: self.hands.flame, ui, ui_scale: self.ui_scale as f32, calm: settings.calm, weak: settings.touch_controls, struck: &self.pools.sparks, dt };
         self.ether.frame(&self.gpu, &self.targets, &now, events);
 
         // --- one buffer for every instance
@@ -215,6 +221,7 @@ impl Renderer {
             amb: [g.amb[0] * lift, g.amb[1] * lift, g.amb[2] * lift, 0.055 + 0.1 * (1. - self.used)], low: c3(g.low, g.sat), high: c3(g.high, 1.25),
             post: [hurt, gloom, glare, if settings.flashes { self.fx.gain } else { 0. }],
             hand_dir: self.scene.hand_dir, hand_color: self.scene.hand_color, movers: self.scene.movers,
+            wet: [(self.lens != Lens::Off) as u8 as f32, self.pools.since, 0., 0.],
         };
         self.gpu.queue.write_buffer(&self.gpu.globals, 0, bytemuck::bytes_of(&globals));
         self.title = title;

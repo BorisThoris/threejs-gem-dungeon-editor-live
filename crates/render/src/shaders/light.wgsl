@@ -1,4 +1,4 @@
-// Light, added up one flame at a time into a buffer of its own. t0: colour, t1: shape
+// Light, added up one flame at a time into a buffer of its own; a: only what glances off, for what is wet. t0: colour, t1: shape
 struct In { @location(0) at: vec4f, @location(1) color: vec4f, @location(2) box: vec4f } // x, y, height, radius; rgb, width of the flame; where on the screen it can fall
 struct Mid { @builtin(position) clip: vec4f, @location(0) @interpolate(flat, either) at: vec4f, @location(1) @interpolate(flat, either) color: vec4f }
 
@@ -54,5 +54,6 @@ struct Mid { @builtin(position) clip: vec4f, @location(0) @interpolate(flat, eit
     let held = select(0.12 + 0.88 * smoothstep(0.2, 2.6, sqrt(d2)), 0.22 + 0.78 * smoothstep(0.5, 5.5, sqrt(d2)), m.color.a < 0.0);
     let half_ = normalize(l + normalize(g.eye.xyz - p));
     let spec = pow(max(dot(n, half_), 0.0), 8.0 + 60.0 * gloss) * gloss * 1.4;
-    return vec4f(m.color.rgb * select(1.0, 0.8 + (1.1 + 2.2 * smoothstep(3.0, 11.0, sqrt(d2))) * g.hand_color[0].a * beam(normalize(p - g.eye.xyz)), m.color.a < 0.0) * held * (facing + spec) * fade * open / g.out_.y, 0.0);
+    return vec4f(m.color.rgb * select(1.0, 0.8 + (1.1 + 2.2 * smoothstep(3.0, 11.0, sqrt(d2))) * g.hand_color[0].a * beam(normalize(p - g.eye.xyz)), m.color.a < 0.0) * held * (facing + spec) * fade * open / g.out_.y,
+        luma(m.color.rgb) * held * spec * fade * open / g.out_.y);
 }

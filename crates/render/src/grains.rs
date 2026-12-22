@@ -9,10 +9,12 @@ use crate::camera::V3;
 use crate::gpu::{Gpu, vertices};
 use wgpu::{BindGroup, Texture};
 use bytemuck::{Pod, Zeroable};
-use gem_core::ether::{Body, Grain, Mind};
+use crate::lens;
+use gem_core::ether::{Body, Grain, Mind, Skin};
+use gem_core::inspect::Lens;
 use gem_core::map::DOOR_H;
 use gem_core::{Ev, Event, tuning::DT};
-use gem_matter::{Act, Figure, GRAIN, Part, Stuff, V, plan, pose, yaw};
+use gem_matter::{Act, Figure, GRAIN, Part, Slot, Stuff, V, plan, pose, yaw};
 use std::f32::consts::TAU;
 use wgpu::Buffer;
 
@@ -27,6 +29,8 @@ const LIVE: usize = if cfg!(target_arch = "wasm32") { 30_000 } else { 60_000 };
 const PITS: usize = 256;
 const PIT: usize = 16;
 const RIPPLE: f32 = 0.22;
+/// Nearer than this a grain in the air is drawn smaller, so that it is no bigger on the screen than it was here.
+const NEAR_EYE: f32 = 1.4;
 
 /// Something in one of its moments, somewhere.
 #[derive(Clone, Copy)]
@@ -35,6 +39,9 @@ pub struct Pose { pub f: Figure, pub act: Act, pub t: f32, pub at: V3, pub face:
     pub dead: bool, /// A lifted door is gone above the lintel.
     pub cut: f32 }
 pub fn still(f: Figure, at: V3, face: f32) -> Pose { Pose { f, act: Act::Idle, t: 0., at, face, flash: 0., glow: 0., dead: false, cut: 99. } }
+
+/// Rows for figures nobody has touched, coloured for a lens; one does for all of a kind.
+const WHOLE: u32 = 1 << 31;
 
 /// One figure's slots on the card: where they start, and how many are drawn from afar, from the middle distance and near.
 struct Fig { at: u32, n: [u32; 3], /// Where each slot went, by its place in the plan.
@@ -62,7 +69,7 @@ struct Card { slots: Texture, rows: u32, bones: Texture, heads: Texture, skins: 
 
 #[derive(Default)]
 pub struct Grains {
-    pub live: Vec<Dot>, store: Vec<Dot>, buffer: Option<Buffer>, pits: usize,
+    lens: Lens, pub live: Vec<Dot>, store: Vec<Dot>, buffer: Option<Buffer>, pits: usize,
     one: Vec<Part>, pub spare: [Vec<Part>; 2], blows: Vec<(V, f32)>,
     figs: Vec<Option<Fig>>, slots: Vec<[u32; 4]>, sent: usize,
     rooms: Vec<Set>, items: Vec<Item>, parts: Vec<Part>, bones: Vec<[f32; 4]>, heads: Vec<[u32; 4]>,
@@ -75,6 +82,9 @@ fn whim(i: usize) -> f32 { ((i as u32).wrapping_mul(0x9e37_79b1) >> 16) as f32 /
 /// 0 is kept however far it is, 1 up to the middle distance, 2 and 3 only near. Even along any row of slots.
 fn rank(i: usize) -> u32 { (i as u32).wrapping_mul(0x9e37_79b1) >> 30 }
 fn gloss(s: Stuff) -> u8 { s.row().gloss }
+/// The half of a doorway's stones that stands inside the passage, a tile from its middle, lies in the plane of the walls
+/// there or a hair behind it, and would show through them in broken lines. The half towards the room stays.
+fn buried(f: Figure, s: &Slot) -> bool { f == Figure::Frame && (0.96..1.09).contains(&s.at.0.abs()) && s.at.1 < 0.02 }
 fn dot(at: V, side: f32, rank: u32, rgb: [u8; 3], glow: u8, n: V, burn: u8, gloss: u8) -> Dot {
     let q = |v: f32| (v * 512.) as u16;
     let b = |v: f32| (v * 127. + 127.) as u8;
@@ -99,7 +109,8 @@ fn item(p: &Pose, parts: (u32, u32)) -> Item {
 impl Grains {
     /// Another floor: nothing that stood is standing.
     pub fn forget(&mut self) { self.rooms.clear(); self.store.clear(); self.blows.clear(); self.pits = 0; self.rows.clear(); }
-    pub fn begin(&mut self, dt: f32) {
+    pub fn begin(&mut self, dt: f32, lens: Lens) {
+        if self.lens != lens { self.lens = lens; self.rows.clear(); }
         self.live.clear();
         self.items.clear();
         self.parts.clear();
@@ -154,7 +165,9 @@ impl Grains {
         if self.figs[k].is_none() {
             let slots = &plan(f).slots;
             let mut order: Vec<u32> = (0..slots.len() as u32).collect();
-            order.sort_by_key(|&i| rank(i as usize));
+            // Past the last of them is what is never drawn.
+            let rank = |i: u32| if buried(f, &slots[i as usize]) { 4 } else { rank(i as usize) };
+            order.sort_by_key(|&i| rank(i));
             let at = self.slots.len() as u32;
             let mut to = vec![0; slots.len()];
             for (j, &i) in order.iter().enumerate() {
@@ -163,16 +176,14 @@ impl Grains {
                 let n = s.normal;
                 self.slots.push([q(s.at.0) | q(s.at.1) << 16, q(s.at.2) | (s.part as u32) << 16, byte(n.0) | byte(n.1) << 8 | byte(n.2) << 16 | (gloss(s.stuff) as u32) << 24, s.rgb[0] as u32 | (s.rgb[1] as u32) << 8 | (s.rgb[2] as u32) << 16 | (s.glow as u32) << 24]);
             }
-            let n = [0, 1, 3].map(|r| order.iter().filter(|&&i| rank(i as usize) <= r).count() as u32);
+            let n = [0, 1, 3].map(|r| order.iter().filter(|&&i| rank(i) <= r).count() as u32);
             self.figs[k] = Some(Fig { at, n, to });
         }
         self.figs[k].as_ref().expect("made above")
     }
 
-    /// Where a touched body keeps its skin on the card; marked to go up again if it changed.
-    fn skin(&mut self, id: u32, f: Figure, body: &Body) -> u32 {
-        let skin = &body.skin;
-        let len = skin.len() as u32;
+    /// Which of `rows` is kept for `id`: the one it has, or a new one. None when the card is full.
+    fn row(&mut self, id: u32, len: u32) -> Option<usize> {
         let i = match self.rows.iter().position(|r| r.id == id && r.len == len) {
             Some(i) => i,
             None => {
@@ -183,16 +194,45 @@ impl Grains {
                 self.rows.sort_by_key(|r| r.at);
                 let mut at = 0;
                 for r in &self.rows { if r.at >= at + need { break; } at = at.max(r.at + r.len.div_ceil(WIDE) * WIDE); }
-                if at + need > SKIN_ROWS * WIDE { return u32::MAX; }
+                if at + need > SKIN_ROWS * WIDE { return None; }
                 self.rows.push(Row { id, at, len, rev: 0, used: 0 });
                 self.rows.len() - 1
             }
         };
         self.rows[i].used = self.frame;
+        if self.skins.len() < (SKIN_ROWS * WIDE) as usize { self.skins.resize((SKIN_ROWS * WIDE) as usize, 0); }
+        Some(i)
+    }
+    /// The colours of a figure nobody has touched, for the lens that is up.
+    fn whole(&mut self, f: Figure) -> u32 {
+        let p = plan(f);
+        let Some(i) = self.row(WHOLE | f as u32, p.slots.len() as u32) else { return u32::MAX };
+        let at = self.rows[i].at;
+        if self.rows[i].rev == 0 {
+            self.rows[i].rev = 1;
+            self.paint(f, &[], at);
+        }
+        at
+    }
+    /// Every grain of a figure as the lens has it. All of them each time: what one is coloured by may be its neighbours.
+    fn paint(&mut self, f: Figure, skin: &[Skin], at: u32) {
+        self.fig(f);
+        let (p, to) = (plan(f), &self.figs[f as usize].as_ref().expect("made above").to);
+        for (j, k) in to.iter().enumerate() {
+            let c = lens::grain(self.lens, p, skin, j);
+            let held = skin.get(j).is_none_or(|s| s.held);
+            self.skins[(at + k) as usize] = c[0] as u32 | (c[1] as u32) << 8 | (c[2] as u32) << 16 | (held as u32) << 31;
+        }
+        for r in at / WIDE..(at + to.len() as u32).div_ceil(WIDE) { if !self.dirty.contains(&r) { self.dirty.push(r); } }
+    }
+    /// Where a touched body keeps its skin on the card; marked to go up again if it changed.
+    fn skin(&mut self, id: u32, f: Figure, body: &Body) -> u32 {
+        let skin = &body.skin;
+        let Some(i) = self.row(id, skin.len() as u32) else { return u32::MAX };
         let (at, since) = (self.rows[i].at, self.rows[i].rev);
         if since != body.rev || since == 0 {
             self.rows[i].rev = body.rev.max(1);
-            if self.skins.len() < (SKIN_ROWS * WIDE) as usize { self.skins.resize((SKIN_ROWS * WIDE) as usize, 0); }
+            if self.lens != Lens::Off { self.paint(f, skin, at); return at; }
             self.fig(f);
             let fig = self.figs[f as usize].as_ref().expect("made above");
             // Only what changed since it was last sent: a blow touches a few blocks of a body, not all of it.
@@ -224,7 +264,10 @@ impl Grains {
             };
             let still = g.pinned || matches!(g.mind, Mind::Lie | Mind::Reel);
             let at = if still { V(g.x, g.y, g.h) } else { V(g.x + g.vx * ahead, g.y + g.vy * ahead, g.h + g.vh * ahead) };
-            self.live.push(dot(at + V(0., 0., ground(g.x, g.y)), GRAIN * side, rank, if glow > 200 { g.rgb } else { g.rgb.map(|c| (c as u16 * 7 / 8) as u8) }, glow, n, if burning { 12 } else { 0 }, gloss(g.stuff)));
+            // One that flies into the eye does not fill it.
+            let near = if still { 1. } else { (far / NEAR_EYE).clamp(0.3, 1.) };
+            if let Some(rgb) = lens::loose(self.lens, g.stuff, g.heat) { self.live.push(dot(at + V(0., 0., ground(g.x, g.y)), GRAIN * near, rank, rgb, 255, n, 0, 0)); continue; }
+            self.live.push(dot(at + V(0., 0., ground(g.x, g.y)), GRAIN * side * near, rank, if glow > 200 { g.rgb } else { g.rgb.map(|c| (c as u16 * 7 / 8) as u8) }, glow, n, if burning { 12 } else { 0 }, gloss(g.stuff)));
         }
     }
 
@@ -327,6 +370,7 @@ impl Grains {
             wanted.push((Item { parts: (first, 0), ..*it }, far));
         }
         wanted.truncate((HEAD_ROWS * WIDE / 4) as usize - 1);
+        if self.lens != Lens::Off { for (it, _) in wanted.iter_mut().filter(|w| w.0.skin == u32::MAX && w.0.flags & HAND == 0) { it.skin = self.whole(it.f); } }
         for &(it, far) in &wanted {
             let f = it.f;
             let level = keep(far);
@@ -400,7 +444,6 @@ impl Grains {
     pub fn standing(&self) -> Option<&Buffer> { self.buffer.as_ref() }
 }
 
-/// What a closed door shows, `open` of the way up.
 /// Sends the rows of `now` that are not what `had` says the texture holds, and remembers them.
 fn send_changed(q: &wgpu::Queue, t: &Texture, now: &[u8], had: &mut Vec<u8>) {
     let row = (WIDE * 16) as usize;
@@ -422,4 +465,30 @@ fn put_rows(q: &wgpu::Queue, t: &Texture, from: u32, bytes: &[u8], texel: u32) {
     q.write_texture(wgpu::TexelCopyTextureInfo { texture: t, mip_level: 0, origin: wgpu::Origin3d { x: 0, y: from, z: 0 }, aspect: wgpu::TextureAspect::All }, bytes, wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(WIDE * texel), rows_per_image: None }, wgpu::Extent3d { width: WIDE, height: rows, depth_or_array_layers: 1 });
 }
 
+/// What a closed door shows, `open` of the way up.
 pub fn lifted(f: Figure, at: V3, face: f32, open: f32) -> Pose { Pose { at: [at[0], at[1], at[2] + open * (DOOR_H - 0.12)], cut: at[2] + DOOR_H, ..still(f, at, face) } }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// Two surfaces in one plane fight over every pixel of it.
+    #[test]
+    fn a_doorway_leaves_the_walls_of_the_passage_alone() {
+        let slots = &plan(Figure::Frame).slots;
+        let gone = slots.iter().filter(|s| buried(Figure::Frame, s)).count();
+        assert!(gone > 50 && gone < slots.len() / 12, "{gone} of {}", slots.len());
+        assert!(plan(Figure::Crate).slots.iter().all(|s| !buried(Figure::Crate, s)));
+    }
+    #[test]
+    fn a_lens_has_a_row_for_what_was_never_hit() {
+        let mut g = Grains::default();
+        g.begin(0.1, Lens::Stuff);
+        let at = g.whole(Figure::Barrel);
+        let n = plan(Figure::Barrel).slots.len();
+        assert!(g.skins[at as usize..at as usize + n].iter().all(|t| t >> 31 == 1 && t & 0xff_ffff != 0));
+        assert_eq!(g.whole(Figure::Barrel), at);
+        assert_ne!(g.whole(Figure::Crate), at);
+        g.begin(0.1, Lens::Off);
+        assert!(g.rows.is_empty());
+    }
+}

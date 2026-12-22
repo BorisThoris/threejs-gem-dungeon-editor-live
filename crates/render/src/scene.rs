@@ -3,6 +3,7 @@
 use crate::fx::{Fx, Mark, ground, mark};
 use crate::camera::{Camera, V3, dot};
 use crate::level::Level;
+use crate::pools::Pools;
 use crate::look::burn;
 use bytemuck::{Pod, Zeroable};
 use crate::gpu::Gpu;
@@ -32,7 +33,7 @@ struct Look { rgb: [f32; 3], show: f32, flash: f32, gloss: f32, /// Nothing abov
 const PLAINLY: Look = Look { rgb: [1.; 3], show: 1., flash: 0., gloss: 0., cut: 9., glow: 1. };
 
 /// What the picture is taken of this frame.
-pub struct Shot<'a> { pub floor: &'a Floor, pub world: Option<&'a World>, pub level: &'a Level, pub cam: &'a Camera, pub time: f32, pub dt: f32, pub alpha: f32 }
+pub struct Shot<'a> { pub floor: &'a Floor, pub world: Option<&'a World>, pub level: &'a Level, pub cam: &'a Camera, pub pools: &'a Pools, pub time: f32, pub dt: f32, pub alpha: f32 }
 
 #[derive(Default)]
 pub struct Scene {
@@ -460,6 +461,13 @@ impl Scene {
         self.hand_color[1][3] = DUST[s.level.biomes[s.floor.idx(eye[0], eye[1])] as usize % 6];
         // With the lamp down there is still the ember in it.
         if s.world.is_some_and(|w| w.player.sees <= 2.2) { let at = self.lamp_at(s); self.glow(s, at, 2.6, [0.22, 0.26, 0.36], 0.1); self.on_hands([-0.5, 0.3, 0.6], [0.05, 0.06, 0.085]); }
+        // What glows on the floor lights the room from below, and breathes.
+        for (x, y, rgb, much) in &s.pools.lights {
+            let k = (0.35 + 0.65 * much) * (1. + (s.time * 2.7 + x * 3.).sin() * 0.08 + (s.time * 6.1 + y * 5.).sin() * 0.05);
+            let (at, c) = ([*x, *y, s.level.ground_at(*x, *y) + 0.22], rgb.map(|c| (c as f32 / 255.).powf(2.2) * 3.4 * k));
+            self.glow(s, at, 2.2 + 2.6 * much, c, 0.3);
+            self.near_hands(s, at, 2.2 + 2.6 * much, c);
+        }
         for l in &fx.flashes {
             let k = (1. - l.age / l.life).powi(2);
             let (at, c) = ([l.x, l.y, l.h], l.rgb.map(|c| c * k));

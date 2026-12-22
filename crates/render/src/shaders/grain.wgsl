@@ -29,16 +29,25 @@ fn square(i: u32, p: vec3f, n: vec3f, side: f32, rgb: vec3f, glow_in: f32, burn:
     // Where a surface tilts away its rows spread out in depth; squares there grow until they meet, or the picture has holes
     // in it. Very near, the rows are many pixels apart and must only just meet, or the shape goes to mush.
     let tilt = min(1.18 / max(-dot(n, d) / away, 0.5), 1.7);
-    let s = clamp(ceil(side * max(tilt / 1.22, mix(0.84, 1.0, smoothstep(0.8, 1.6, z))) * zoom), 1.0, most);
+    // Away from the middle of a wide view things are drawn out sideways, and nearer than arm's length that opens gaps
+    // between planks: there a grain is as wide as its own square of the surface comes out.
+    let out_x = g.right.xyz - g.fwd.xyz * (dot(d, g.right.xyz) / z);
+    let out_y = g.up.xyz - g.fwd.xyz * (dot(d, g.up.xyz) / z);
+    let drawn = max(length(out_x - n * dot(out_x, n)), length(out_y - n * dot(out_y, n)));
+    let full = max(tilt / 1.22, mix(0.84, 1.0, smoothstep(0.8, 1.6, z)));
+    let s = clamp(ceil(side * mix(max(full, drawn), full, smoothstep(1.4, 2.2, z)) * zoom), 1.0, most);
     let mid = (vec2f(dot(d, g.right.xyz) / g.right.w, -dot(d, g.up.xyz) / g.up.w) / z * 0.5 + 0.5) * g.size.xy;
     let px = floor(mid - s * 0.5 + 0.5) + corner(i) * s;
     o.clip = vec4f(px / g.size.xy * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), depth_of(z), 1.0);
     var c = to_linear(rgb) * 0.85;
     var glow = glow_in;
     if (burn > 0u) {
-        let k = hash(vec2f(seed, floor(g.eye.w * 11.0) * 3.7)) * 0.6 + f32(burn) / 15.0 * 0.4;
-        c = select(select(select(vec3f(0.55, 0.035, 0.012), vec3f(0.87, 0.16, 0.012), k > 0.35), vec3f(1.0, 0.42, 0.04), k > 0.6), vec3f(1.0, 0.77, 0.25), k > 0.85);
-        glow = 0.55 + 0.45 * k;
+        // Flame licks up over it in patches; between them it is charred, and the shape of the thing can still be read.
+        let t = floor(g.eye.w * 11.0) / 11.0;
+        let lick = noise(vec2f((p.x + p.y) * 6.0, p.z * 4.5 - t * 2.6)) * 0.8 + hash(vec2f(seed, t * 40.7)) * 0.2;
+        let k = lick * (0.8 + 0.25 * f32(burn) / 15.0);
+        c = select(select(select(select(c * 0.13, vec3f(0.42, 0.028, 0.008), k > 0.4), vec3f(0.8, 0.12, 0.01), k > 0.5), vec3f(1.0, 0.27, 0.02), k > 0.63), vec3f(1.0, 0.52, 0.1), k > 0.78);
+        glow = select(0.0, 0.1 + 0.6 * k, k > 0.4);
     }
     o.color = vec4f(c, pack_alpha(glow, f32(gloss) / 15.0));
     o.shape = pack_shape(n, z);
@@ -57,7 +66,12 @@ fn square(i: u32, p: vec3f, n: vec3f, side: f32, rgb: vec3f, glow_in: f32, burn:
     let far = select(0u, 1u, away > 7.0) + select(0u, 1u, away > 13.0);
     if (dot(n, d) > 0.02 * away || (far == 1u && rank > 1u) || (far == 2u && rank > 0u)) { return o; }
     let side = f32(v.at.w & 16383u) / 4096.0 * select(select(1.0, 1.42, far == 1u), 2.0, far == 2u);
-    return square(i, p, n, side * 1.22, v.rgb.rgb, v.rgb.a, v.face.w >> 4u, v.face.w & 15u, f32(v.at.x & 1023u) + f32(v.at.z & 1023u) * 0.37, select(1e4, 2.0, v.rgb.a > 0.5));
+    if (g.wet.x > 0.5 && v.rgb.a > 0.99) {
+        o = square(i, p, n, side * 1.22, v.rgb.rgb, 1.0, 0u, 0u, 0.0, 1e4);
+        o.color.a = pack_marked(1.0, 0.0);
+        return o;
+    }
+    return square(i, p, n, side * 1.22, v.rgb.rgb, v.rgb.a, v.face.w >> 4u, v.face.w & 15u, f32(v.at.x & 1023u) + f32(v.at.z & 1023u) * 0.37, select(select(1e4, 8.0, (v.face.w >> 4u) > 0u), 2.0, v.rgb.a > 0.5));
 }
 
 @vertex fn vs_body(@builtin(vertex_index) i: u32, @builtin(instance_index) k: u32) -> Mid {
@@ -123,9 +137,11 @@ fn square(i: u32, p: vec3f, n: vec3f, side: f32, rgb: vec3f, glow_in: f32, burn:
     if ((flags & 4u) != 0u) {
         // What is held sits right against the lantern: darker stuff, and only the flame itself shining, or it all burns to white.
         rgb *= 0.55;
-        glow = select(glow * 0.3, glow, glow > 0.8);
+        glow = select(glow * 0.3, glow * 0.55, glow > 0.8);
     }
     var o2 = square(i, p, n, bitcast<f32>(h3.x), rgb, glow, burn, (s.z >> 24u) & 15u, f32(j), 1e4);
+    // Under a lens a skin is what the lens says and nothing else.
+    if (g.wet.x > 0.5 && h0.w != 0xffffffffu) { o2.color.a = pack_marked(1.0, 0.0); }
     // What the player holds is in front of everything, walls too, but lit where it really is.
     if ((flags & 4u) != 0u) { o2.clip.z *= 0.02; }
     return o2;

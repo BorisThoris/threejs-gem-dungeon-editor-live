@@ -141,5 +141,6 @@ fn gap(a: f32, b: f32) -> f32 { let d = fract((a - b) / TAU + 0.5) - 0.5; return
         let p = g.eye.xyz + ray(m.clip.xy) * m.z;
         c *= min(light, vec3f(0.9)) + g.amb.rgb * 0.6 + select(0.0, 1.0, m.meta_.x == 0u) * vec3f(1.0, 0.7, 0.4) * beam(normalize(p - g.eye.xyz)) * g.hand_color[0].a * 2.2 / (1.0 + m.z * 0.25);
     }
+    if (g.wet.x > 0.5) { a *= 0.15; }
     return vec4f(c * a / g.out_.y, clamp(a * (1.0 - add), 0.0, 1.0));
 }

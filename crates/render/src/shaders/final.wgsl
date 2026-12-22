@@ -23,7 +23,12 @@ fn wide(uv: vec2f) -> vec3f {
     c += vec3f(0.42, 0.012, 0.008) * g.post.x * smoothstep(0.1, 1.5, far);
     c += vec3f(1.0, 0.86, 0.6) * g.post.z + vec3f(0.05, 0.038, 0.012) * g.post.w;
     // A gentle shoulder, and a toe that keeps black black.
-    c = c * (1.0 + c * 0.12) / (1.0 + c * 0.62);
+    // What is bright and strongly coloured gets it by its strongest part, or a fire goes yellow and then white. Lamplit stone is
+    // neither, and keeps its shine.
+    let top = max(c.r, max(c.g, c.b));
+    let kept = c * ((1.0 + top * 0.12) / (1.0 + top * 0.62));
+    c = mix(c * (1.0 + c * 0.12) / (1.0 + c * 0.62), kept, smoothstep(0.5, 1.6, top) * (1.0 - smoothstep(0.15, 0.4, min(c.r, min(c.g, c.b)) / max(top, 0.001))));
+    c = rolled(c, 0.8, 0.19);
     var o = to_srgb(c);
     o += (bayer(px) - 0.5) / 255.0;
     return vec4f(o, 1.0);

@@ -170,18 +170,24 @@ impl Swarm {
             let last = from + count - 1;
             let rows = if last < n { [(from / self.wide, last / self.wide), (1, 0)] } else { [(from / self.wide, self.high - 1), (0, (last - n) / self.wide)] };
             for (a, b) in rows.into_iter().filter(|r| r.0 <= r.1) { p.set_scissor_rect(0, a, self.wide, b - a + 1); p.draw(0..6, 0..1); }
+            // The new ones in the same pass: beginning one is what costs the processor most here.
+            if self.sown > 0 { p.set_scissor_rect(0, 0, self.wide, self.high); self.sow(&mut p, &self.seed_pipe); }
         }
         if self.sown > 0 {
             let h = &self.halves[next];
-            for (pipe, to) in [(&self.seed_pipe, &[attach(&h.a, LoadOp::Load), attach(&h.b, LoadOp::Load)][..]), (&self.name_pipe, &[attach(&self.what, LoadOp::Load)][..])] {
+            let (seeds, names) = ([attach(&h.a, LoadOp::Load), attach(&h.b, LoadOp::Load)], [attach(&self.what, LoadOp::Load)]);
+            for (pipe, to) in [(&self.seed_pipe, &seeds[..]), (&self.name_pipe, &names[..])].into_iter().skip((count > 0) as usize) {
                 let mut p = e.begin_render_pass(&RenderPassDescriptor { label: Some("swarm seeds"), color_attachments: to, ..Default::default() });
-                p.set_pipeline(pipe);
-                p.set_bind_group(2, &self.seeds_group, &[]);
-                p.set_vertex_buffer(0, self.seeds.slice(..));
-                p.draw(0..self.sown, 0..1);
+                self.sow(&mut p, pipe);
             }
         }
         self.now = next;
+    }
+    fn sow(&self, p: &mut RenderPass, pipe: &RenderPipeline) {
+        p.set_pipeline(pipe);
+        p.set_bind_group(2, &self.seeds_group, &[]);
+        p.set_vertex_buffer(0, self.seeds.slice(..));
+        p.draw(0..self.sown, 0..1);
     }
     /// In the scene, among the other grains.
     pub fn draw(&self, p: &mut RenderPass) -> u32 {

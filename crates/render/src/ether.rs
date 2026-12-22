@@ -12,7 +12,9 @@ use crate::level::Level;
 use bytemuck::{Pod, Zeroable};
 use gem_core::map::MobKind;
 use gem_core::{Ev, Event, LightKind, World};
-use gem_matter::Figure;
+use gem_core::props::stance;
+use gem_matter::Stuff as Stuffs;
+use gem_matter::{Act, Figure, Part, Plan, bank::sears, pose, yaw};
 #[path = "swarm.rs"]
 mod swarm;
 use swarm::{Birth, Kind, Swarm};
@@ -63,7 +65,8 @@ pub struct Now<'a> {
     pub world: Option<&'a World>, pub cam: &'a Camera, pub level: &'a Level, /// The lantern's flame, in picture pixels.
     pub flame: Option<(f32, f32)>, pub ui: &'a UiFrame, /// Picture pixels to an interface pixel.
     pub ui_scale: f32, pub calm: bool, /// A machine that would rather move blocks of four.
-    pub weak: bool, pub dt: f32,
+    pub weak: bool, /// Where a charge is running through the wet.
+    pub struck: &'a [(f32, f32)], pub dt: f32,
 }
 
 // ------------------------------------------------------------------ motes
@@ -98,9 +101,9 @@ const GEM: [[u8; 3]; 3] = [[124, 226, 214], [226, 255, 248], [44, 132, 146]];
 const WOOD: [[u8; 3]; 3] = [[110, 80, 57], [77, 55, 48], [140, 104, 70]];
 const SOOT: [[u8; 3]; 3] = [[40, 36, 38], [62, 56, 58], [28, 24, 26]];
 const STONE: [[u8; 3]; 3] = [[104, 96, 100], [70, 64, 72], [136, 124, 118]];
+const STEEL: [[u8; 3]; 3] = [[255, 226, 150], [255, 170, 60], [255, 128, 30]];
+const STEAM: [[u8; 3]; 3] = [[214, 222, 230], [180, 190, 202], [236, 240, 244]];
 const BRASS: [[u8; 3]; 3] = [[255, 210, 110], [255, 236, 170], [196, 140, 60]];
-/// Falls, lands, and stays a while.
-const GRIT: Throw = Throw { fall: 11., drag: 0.7, floor: 0., wander: 0. };
 /// About as big as a grain.
 const BIT: Stuff = Stuff { rgb: ETHER, glow: 0., size: 3, life: 0.9, wait: 0. };
 
@@ -152,7 +155,7 @@ struct Ball { at: f32, from: V3, way: V3, far: f32 }
 pub struct Ether {
     pour_pipe: RenderPipeline, deep_pipe: RenderPipeline, copy_pipe: RenderPipeline, world_pipe: RenderPipeline, dust_pipe: RenderPipeline, glass_pipe: RenderPipeline,
     pour_group: BindGroupLayout, pour_data: Buffer, air_data: Buffer, air: BindGroup, vats: Option<Vats>,
-    world: Ring, glass: Ring, swarm: Option<Swarm>, clock: f32, seed: u32, ball: Ball, lamp: f32,
+    world: Ring, glass: Ring, swarm: Option<Swarm>, clock: f32, seed: u32, ball: Ball, lamp: f32, parts: Vec<Part>,
     was: Shown, pour: Option<Pour>,
     /// Stops a pour at this share of its way, for pictures and for timing.
     pub hold: Option<f32>, /// The pour that has just begun, until somebody asks: its kind and its seconds.
@@ -193,7 +196,7 @@ impl Ether {
             world_pipe: pipe("motes", &airs, &m[1], ("vs", "world"), &mote, strip, true), dust_pipe: pipe("dust", &airs, &m[1], ("dust", "world"), &[], strip, true),
             glass_pipe: pipe("motes in the glass", &airs, &m[1], ("vs", "glass"), &mote, strip, false),
             air: d.create_bind_group(&BindGroupDescriptor { label: Some("air"), layout: &air_group, entries: &[BindGroupEntry { binding: 0, resource: air_data.as_entire_binding() }] }),
-            pour_group, pour_data, air_data, vats: None, world: Ring::new(d, many), glass: Ring::new(d, few), swarm: Swarm::new(gpu, [&m[3], &m[4]]), clock: 0., seed: 0x2545_f491, ball: Ball { at: -9., from: [0.; 3], way: [1., 0., 0.], far: 0. }, lamp: 0.,
+            pour_group, pour_data, air_data, vats: None, world: Ring::new(d, many), glass: Ring::new(d, few), swarm: Swarm::new(gpu, [&m[3], &m[4]]), clock: 0., seed: 0x2545_f491, ball: Ball { at: -9., from: [0.; 3], way: [1., 0., 0.], far: 0. }, lamp: 0., parts: vec![],
             was: Shown { screen: Screen::Boot, floor: None }, pour: None, hold: None, begun: None,
         }
     }
@@ -225,6 +228,12 @@ impl Ether {
         let t = match b.kind { Kind::Flame => Throw { fall: -2.5, drag: 3., floor: -9., wander: 0.2 }, Kind::Smoke => Throw { fall: -0.6, drag: 2., floor: -9., wander: 0.3 }, _ => Throw { fall: 9., drag: 0.5, floor: 0., wander: 0. } };
         let rgb = if b.kind == Kind::Flame { self.one(&FIRE) } else { b.rgb };
         self.throw(b.at, b.v, Stuff { rgb, glow: (b.kind != Kind::Crumb && b.kind != Kind::Smoke) as u8 as f32, size: 3, life: b.life.min(1.5), wait: 0. }, t);
+    }
+    /// The colour of some grain of a figure, from about this high up it.
+    fn of(&mut self, p: &Plan, h: f32) -> [u8; 3] {
+        let mut any = || (self.unit() * p.slots.len() as f32) as usize % p.slots.len();
+        let i = (0..6).map(|_| any()).min_by(|a, b| (p.slots[*a].at.2 - h).abs().total_cmp(&(p.slots[*b].at.2 - h).abs())).unwrap_or(0);
+        lighter(p.slots[i].rgb)
     }
     /// `n` of a kind from round a point, thrown about by `speed` and up by `up`.
     fn spray(&mut self, n: usize, at: V3, spread: f32, speed: f32, up: f32, kind: Kind, colors: &[[u8; 3]; 3], heat: f32, life: (f32, f32)) {
@@ -259,6 +268,24 @@ impl Ether {
             let n = self.due((m.body.hot as f32).min(150.) * 0.9, dt);
             let up = size.1 * self.unit();
             self.spray(n, [m.x, m.y, g + m.h + up], size.0 * 0.4, 0.3, 0.3, Kind::Flame, &FIRE, 1., (0.9, 1.8));
+        }
+        // Furniture burns where the fire has got to in it.
+        for p in w.props.iter().filter(|p| p.body.hot > 0) {
+            let t = &w.floor.things[p.thing];
+            let Some((f, face)) = stance(t).filter(|_| !t.gone && near(t.x, t.y)) else { continue };
+            let n = self.due((p.body.hot as f32).min(220.) * 0.8, dt);
+            if n == 0 { continue; }
+            let (slots, turn, g) = (&gem_matter::plan(f).slots, yaw(face), now.level.ground_at(t.x, t.y));
+            let mut parts = std::mem::take(&mut self.parts);
+            pose(f, Act::Idle, 0., &mut parts);
+            for _ in 0..n {
+                // A few tries at finding a grain that is alight.
+                let Some(i) = (0..12).map(|_| (self.unit() * slots.len() as f32) as usize % slots.len()).find(|i| p.body.skin.get(*i).is_some_and(|s| s.held && s.heat > 200)) else { continue };
+                let at = turn.go(parts[slots[i].part as usize].put(slots[i].at));
+                let ember = self.unit() < 0.08;
+                self.spray(1, [t.x + at.0, t.y + at.1, g + at.2], 0.03, if ember { 0.8 } else { 0.25 }, if ember { 1.6 } else { 0.35 }, if ember { Kind::Spark } else { Kind::Flame }, &FIRE, 1., (0.7, 1.5));
+            }
+            self.parts = parts;
         }
         if w.player.blade_lit_until > w.time {
             let n = self.due(36., dt);
@@ -349,12 +376,36 @@ impl Ether {
             // knocked over (n 1) breaks into nothing.
             Ev::Smash if e.n != 1. => {
                 let plan = (e.cells as usize).checked_sub(1).and_then(|i| Figure::ALL.get(i)).map(|f| gem_matter::plan(*f));
-                for _ in 0..160 {
-                    let (v, life) = (self.ball(2.4), self.span(2.5, 5.));
-                    let (rgb, at) = match plan { Some(p) if !p.slots.is_empty() => { let q = &p.slots[(self.unit() * p.slots.len() as f32) as usize % p.slots.len()]; (q.rgb, [e.x + q.at.0, e.y + q.at.1, g + q.at.2.max(0.)]) } _ => { let b = self.ball(0.3); (self.one(&WOOD), [e.x + b[0], e.y + b[1], g + 0.4 + b[2]]) } };
-                    self.sow(Birth { at, v: [v[0], v[1], v[2].abs() + 1.2], rgb, kind: Kind::Crumb, heat: 0., life });
+                for _ in 0..240 {
+                    let (v, life) = (self.ball(2.9), self.span(3., 6.));
+                    let (rgb, at) = match plan { Some(p) if !p.slots.is_empty() => { let q = &p.slots[(self.unit() * p.slots.len() as f32) as usize % p.slots.len()]; (lighter(q.rgb), [e.x + q.at.0, e.y + q.at.1, g + q.at.2.max(0.)]) } _ => { let b = self.ball(0.3); (self.one(&WOOD), [e.x + b[0], e.y + b[1], g + 0.4 + b[2]]) } };
+                    self.sow(Birth { at, v: [v[0], v[1], v[2].abs() + 1.4], rgb, kind: Kind::Crumb, heat: 0., life });
                 }
             }
+            // Iron on iron. Hot, quick and few; `n` is how much of the blow it stopped.
+            Ev::Clang => self.spray((14. + 66. * e.n) as usize, [e.x - cam.fwd[0] * 0.15, e.y - cam.fwd[1] * 0.15, g + e.h], 0.05, 1.8 + 2.6 * e.n, 1.1, Kind::Spark, &STEEL, 1., (0.4, 1.)),
+            Ev::Disarm => self.spray(110, [e.x - cam.fwd[0] * 0.15, e.y - cam.fwd[1] * 0.15, g + e.h], 0.1, 4., 1.6, Kind::Spark, &STEEL, 1., (0.6, 1.4)),
+            // Out of furniture: crumbs of its own colours, back towards whoever struck it.
+            Ev::Chip => if let Some(p) = Figure::ALL.get(e.n as usize).map(|f| gem_matter::plan(*f)).filter(|p| !p.slots.is_empty()) {
+                let n = (e.cells as usize / 5).clamp(12, 70);
+                for _ in 0..n {
+                    let (b, v, life, rgb) = (self.ball(0.1), self.ball(1.7), self.span(2.5, 5.), self.of(p, e.h));
+                    self.sow(Birth { at: [e.x + b[0], e.y + b[1], g + e.h + b[2]], v: [v[0] - cam.fwd[0] * 1.1, v[1] - cam.fwd[1] * 1.1, v[2].abs() + 0.9], rgb, kind: Kind::Crumb, heat: 0., life });
+                }
+            },
+            // Something that runs gets out. Drops of it: they are pool by the time they have landed.
+            Ev::Pour => if let Some((s, f)) = Stuffs::ALL.get(e.n as usize).and_then(|s| Some((*s, s.row().flow?))) {
+                let n = (e.cells as usize * 5).clamp(26, 150);
+                let k = f.rgb.map(|c| (c as u16 * 3 / 2 + 24).min(255) as u8);
+                let kinds = [k, f.rgb, k.map(|c| (c as u16 + 40).min(255) as u8)];
+                self.spray(n, [e.x, e.y, g + e.h], 0.16, 1.9, 1.3, if sears(s) { Kind::Spark } else { Kind::Crumb }, &kinds, 1., (0.45, 0.8));
+            },
+            Ev::Quench => self.spray(46, [e.x, e.y, g + 0.05], 0.3, 0.7, 1.7, Kind::Smoke, &STEAM, 0., (0.9, 1.9)),
+            Ev::Arc => if !now.struck.is_empty() { for _ in 0..(now.struck.len() * 2).clamp(12, 160) {
+                let (x, y) = now.struck[(self.unit() * now.struck.len() as f32) as usize % now.struck.len()];
+                let (a, b, v, life, wait) = (self.span(-0.12, 0.12), self.span(-0.12, 0.12), self.ball(0.9), self.span(0.15, 0.4), self.unit() * 0.2);
+                self.throw([x + a, y + b, now.level.ground_at(x, y) + 0.03], [v[0], v[1], v[2].abs() + 0.8], Stuff { rgb: ETHER, glow: 1., size: 2, life, wait }, Throw { fall: 5., drag: 1., floor: 0., wander: 0. });
+            } },
             Ev::Shoot => {
                 let at = ahead(0.8, 0.14, -0.16);
                 for _ in 0..14 { let (v, life) = (self.ball(1.4), self.span(0.15, 0.4)); self.sow(Birth { at, v: std::array::from_fn(|i| cam.fwd[i] * 5. + v[i]), rgb: FIRE[0], kind: Kind::Spark, heat: 1., life }); }
@@ -480,6 +531,8 @@ impl Ether {
     }
 }
 
+/// Broken open, a thing is paler than it was outside.
+fn lighter(c: [u8; 3]) -> [u8; 3] { c.map(|c| (c as u16 * 9 / 8 + 26).min(255) as u8) }
 /// The flame, or as near to it as leaves everything in sight: the lantern hangs below the picture until it is raised.
 fn wick((fx, fy): (f32, f32), x: f32, y: f32) -> [f32; 2] { [fx.clamp(x * 0.18, x * 0.82), fy.clamp(y * 0.3, y * 0.72)] }
 

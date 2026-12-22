@@ -1,0 +1,199 @@
+//! What runs and lies on the floor, as the card sees it: a picture with a texel for every cell there could be, which the
+//! floor's own shader (`level.wgsl`) reads and gives its ragged edge. Under the cells is one row that says what each stuff
+//! looks like, straight from the bank. A frame sends only the corner of it that has changed, and mostly nothing has.
+
+use crate::gpu::Gpu;
+use crate::level::{MAP, solid};
+use crate::lens;
+use gem_core::World;
+use gem_core::inspect::Lens;
+use gem_core::map::Tile;
+use gem_core::tuning::wet::CELLS;
+use gem_matter::{Stuff, bank::carries};
+
+/// Cells across the picture, and down.
+pub const WIDE: usize = MAP * CELLS as usize;
+/// Texels a stuff has in the row under the cells: colour and glow; gloss; its colour through the lens.
+const ROW: usize = 3;
+/// Depths told apart. Few, so that drying seldom crosses from one to the next.
+const DEPTHS: f32 = 12.;
+/// Seconds between looks at how deep things are, while no cell comes or goes.
+const LOOK: f32 = 0.25;
+/// How long a charge can be seen running through the wet.
+pub const ARC: f32 = 0.32;
+/// Light of its own from which a pool lights the room too, 0 to 255.
+const SHINES: u8 = 128;
+
+/// Corners of what changed, the far ones just past it.
+type Patch = (usize, usize, usize, usize);
+
+#[derive(Default)]
+pub struct Pools {
+    /// What the card has, and what it should have. r: one more than the stuff, g: how deep, b: a charge runs through it.
+    card: Vec<[u8; 4]>, now: Vec<[u8; 4]>, wet: Vec<u32>, was: Vec<u32>,
+    rev: u32, floor: (u32, u32), wait: f32, lens: Option<Lens>,
+    /// Cells a charge is in, where they are, and for how long it has been.
+    struck: Vec<u32>, pub sparks: Vec<(f32, f32)>, pub since: f32,
+    /// Pools that light the room: where, their colour, and how much of them there is, up to 1.
+    pub lights: Vec<(f32, f32, [u8; 3], f32)>,
+}
+
+impl Pools {
+    pub fn frame(&mut self, gpu: &Gpu, world: Option<&World>, lens: Lens, dt: f32) {
+        if self.lens != Some(lens) { self.lens = Some(lens); gpu.send_pools(0, WIDE, bytemuck::cast_slice(&names(lens)), WIDE, (WIDE, 1)); }
+        self.since += dt;
+        if let Some((x0, y0, x1, y1)) = self.follow(world, dt) { gpu.send_pools(x0, y0, bytemuck::cast_slice(&self.card[y0 * WIDE + x0..]), WIDE, (x1 - x0, y1 - y0)); }
+    }
+
+    /// Brings `card` up to the world, and says which part of it is not what it was.
+    fn follow(&mut self, world: Option<&World>, dt: f32) -> Option<Patch> {
+        let (rev, floor) = world.map_or((0, (0, 0)), |w| (w.pools.rev, (w.floor.seed, w.depth)));
+        self.wait -= dt;
+        let over = !self.struck.is_empty() && self.since > ARC;
+        if over { self.struck.clear(); self.sparks.clear(); }
+        let same = (rev, floor) == (self.rev, self.floor);
+        if same && !over && (self.wait > 0. || self.wet.is_empty()) { return None; }
+        (self.rev, self.floor, self.wait) = (rev, floor, LOOK);
+        self.write(world)
+    }
+
+    fn write(&mut self, world: Option<&World>) -> Option<Patch> {
+        if self.card.is_empty() { self.card.resize(WIDE * WIDE, [0; 4]); self.now.resize(WIDE * WIDE, [0; 4]); }
+        std::mem::swap(&mut self.was, &mut self.wet);
+        self.wet.clear();
+        for i in &self.was { self.now[*i as usize] = [0; 4]; }
+        self.lights.clear();
+        if let Some(w) = world {
+            let across = w.pools.w.max(1);
+            let place = |x: i32, y: i32| (x >= 0 && y >= 0 && x < WIDE as i32 && y < WIDE as i32).then_some(y as usize * WIDE + x as usize);
+            let texel = |c: &gem_core::wet::Cell| {
+                let stands = c.stuff.row().flow.map_or(1., |f| f.stands);
+                [c.stuff as u8 + 1, ((c.deep / stands * DEPTHS).ceil().clamp(1., DEPTHS) * 255. / DEPTHS) as u8, 0, 255]
+            };
+            // It lies right up to a wall, so the wall has it too: or the edge would be drawn where the wall begins.
+            for c in &w.pools.cells {
+                let (x, y) = (c.at as i32 % across, c.at as i32 / across);
+                for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)] {
+                    let (x, y) = (x + dx, y + dy);
+                    if !solid(&w.floor, x.div_euclid(CELLS), y.div_euclid(CELLS)) { continue; }
+                    if let Some(i) = place(x, y) { self.now[i] = texel(c); self.wet.push(i as u32); }
+                }
+            }
+            for c in &w.pools.cells {
+                let (x, y) = (c.at as i32 % across, c.at as i32 / across);
+                if let Some(i) = place(x, y) { self.now[i] = texel(c); self.wet.push(i as u32); }
+                let row = c.stuff.row();
+                if let Some(f) = row.flow.filter(|_| row.glow >= SHINES) {
+                    // Cells within a tile or so of each other are one light.
+                    let ((x, y), much) = (w.pools.spot(c.at), c.deep / f.stands / 12.);
+                    match self.lights.iter_mut().find(|l| (l.0 - x).hypot(l.1 - y) < 1.2) {
+                        Some(l) => { let k = much / (l.3 + much); (l.0, l.1, l.3) = (l.0 + (x - l.0) * k, l.1 + (y - l.1) * k, l.3 + much); }
+                        None => if self.lights.len() < 8 { self.lights.push((x, y, f.rgb, much)); },
+                    }
+                }
+            }
+            for l in &mut self.lights { l.3 = l.3.min(1.); }
+            for c in &self.struck { if let Some(i) = place(*c as i32 % across, *c as i32 / across) { self.now[i][2] = 255; self.wet.push(i as u32); } }
+        }
+        let mut patch: Option<Patch> = None;
+        for i in self.was.iter().chain(&self.wet) {
+            let i = *i as usize;
+            if self.card[i] == self.now[i] { continue; }
+            self.card[i] = self.now[i];
+            let (x, y) = (i % WIDE, i / WIDE);
+            let p = patch.unwrap_or((x, y, x + 1, y + 1));
+            patch = Some((p.0.min(x), p.1.min(y), p.2.max(x + 1), p.3.max(y + 1)));
+        }
+        patch
+    }
+
+    /// A charge comes down here: every cell it can run to from there, through standing water as well, as the rules have it.
+    pub fn strike(&mut self, w: &World, x: f32, y: f32) {
+        let (wide, high) = (w.pools.w, w.pools.h);
+        if wide == 0 { return; }
+        let mut runs = vec![false; (wide * high) as usize];
+        for c in w.pools.cells.iter().filter(|c| carries(c.stuff)) { runs[c.at as usize] = true; }
+        let wet = |c: i32| runs[c as usize] || w.floor.tiles[(c / wide / CELLS * w.floor.w + c % wide / CELLS) as usize] == Tile::Water;
+        let (cx, cy) = ((x * CELLS as f32) as i32, (y * CELLS as f32) as i32);
+        let near = (-1..=1).flat_map(|b| (-1..=1).map(move |a| (cx + a, cy + b))).filter(|c| c.0 >= 0 && c.1 >= 0 && c.0 < wide && c.1 < high).map(|c| c.1 * wide + c.0).find(|c| wet(*c));
+        let Some(first) = near else { return };
+        let mut been = vec![false; runs.len()];
+        been[first as usize] = true;
+        self.struck.clear();
+        self.struck.push(first as u32);
+        let mut k = 0;
+        while k < self.struck.len() && k < gem_core::tuning::wet::POOLS_MAX {
+            let at = self.struck[k] as i32;
+            k += 1;
+            for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                let (nx, ny) = (at % wide + dx, at / wide + dy);
+                if nx < 0 || ny < 0 || nx >= wide || ny >= high { continue; }
+                let n = ny * wide + nx;
+                if !been[n as usize] && wet(n) { been[n as usize] = true; self.struck.push(n as u32); }
+            }
+        }
+        self.sparks.clear();
+        self.sparks.extend(self.struck.iter().map(|c| w.pools.spot(*c)));
+        self.since = 0.;
+        // Whatever `rev` says, this has to go up.
+        self.rev = w.pools.rev.wrapping_sub(1);
+    }
+}
+
+/// The row under the cells, for one lens.
+fn names(lens: Lens) -> Vec<[u8; 4]> {
+    let mut row = vec![[0; 4]; WIDE];
+    for (s, to) in Stuff::ALL.iter().zip(row.chunks_exact_mut(ROW)) {
+        let r = s.row();
+        let Some(f) = r.flow else { continue };
+        to[0] = [f.rgb[0], f.rgb[1], f.rgb[2], r.glow];
+        to[1] = [r.gloss * 17, 0, 0, 0];
+        if let Some(c) = lens::pool(lens, *s) { to[2] = [c[0], c[1], c[2], 255]; }
+    }
+    row
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn wet() -> World { let mut w = World::lab(5); w.lab_pour(Stuff::Water, 9.5, 7.); w }
+
+    #[test]
+    fn only_what_changed_goes_up() {
+        let (mut w, mut p) = (wet(), Pools::default());
+        assert!(p.follow(Some(&w), 1.).is_some());
+        assert!(p.follow(Some(&w), 1.).is_none(), "nothing happened");
+        // Dries by less than can be told apart: looked at, not sent.
+        for c in &mut w.pools.cells { c.deep -= 1e-4; }
+        assert!(p.follow(Some(&w), 1.).is_none());
+        for c in &mut w.pools.cells { c.deep *= 0.5; }
+        assert!(p.follow(Some(&w), 0.01).is_none(), "not looked at every frame");
+        assert!(p.follow(Some(&w), 1.).is_some());
+    }
+
+    #[test]
+    fn what_has_dried_is_gone_from_the_card() {
+        let (mut w, mut p) = (wet(), Pools::default());
+        p.follow(Some(&w), 1.);
+        assert!(p.card.iter().any(|t| t[0] > 0));
+        w.pools.cells.clear();
+        w.pools.rev += 1;
+        assert!(p.follow(Some(&w), 0.).is_some());
+        assert!(p.card.iter().all(|t| *t == [0; 4]));
+    }
+
+    #[test]
+    fn a_charge_runs_through_all_of_one_pool_and_goes_out() {
+        let (mut w, mut p) = (wet(), Pools::default());
+        let n = w.pools.cells.len();
+        w.lab_pour(Stuff::Water, 4.5, 9.5);
+        w.lab_pour(Stuff::Oil, 13.5, 8.);
+        p.strike(&w, 9.5, 7.);
+        assert_eq!(p.sparks.len(), n);
+        p.follow(Some(&w), 0.);
+        assert_eq!(p.card.iter().filter(|t| t[2] > 0).count(), n);
+        p.since = ARC + 0.1;
+        assert!(p.follow(Some(&w), 0.).is_some());
+        assert!(p.card.iter().all(|t| t[2] == 0));
+    }
+}

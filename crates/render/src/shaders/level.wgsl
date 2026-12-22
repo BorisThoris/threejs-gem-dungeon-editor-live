@@ -51,15 +51,18 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
     if (water) { at = at + vec3f(noise(at.xy * 2.0 + time * 0.4) - 0.5, noise(at.yx * 2.3 - time * 0.33) - 0.5, 0.0) * 0.2; }
     let flat_uv = vec2f(at.x, at.y) / 8.0;
     let wall_uv = vec2f(dot(at, side) / 8.0, -(at.z - m.base) * PPU / f32(textureDimensions(wall_color).y));
-    // Both are sampled whatever the kind: derivatives must not depend on a branch.
-    // A surface seen edge-on is squeezed one way only. Picking the detail by the squeezed way smears it into streaks; by
-    // the other, at most twice as fine, it stays crisp, as a card's anisotropic filtering would but without blurring the texels.
-    let fg = squeeze(dpdx(flat_uv), dpdy(flat_uv));
-    let wg = squeeze(dpdx(wall_uv), dpdy(wall_uv));
-    let fc = textureSampleGrad(flat_color, chunky, flat_uv, layer, fg[0], fg[1]); let fa = textureSampleGrad(flat_aux, chunky, flat_uv, layer, fg[0], fg[1]);
-    let wc = textureSampleGrad(wall_color, chunky, wall_uv, layer, wg[0], wg[1]); let wa = textureSampleGrad(wall_aux, chunky, wall_uv, layer, wg[0], wg[1]);
-    var color = select(fc.rgb, wc.rgb, wall);
-    let aux = select(fa, wa, wall);
+    let size = select(vec2f(textureDimensions(flat_color)), vec2f(textureDimensions(wall_color)), wall);
+    let uv = select(flat_uv, wall_uv, wall);
+    // Derivatives of both, whatever the kind: they must not depend on a branch.
+    let s = squeeze(select(dpdx(flat_uv), dpdx(wall_uv), wall) * size, select(dpdy(flat_uv), dpdy(wall_uv), wall) * size);
+    let gx = vec2f(s.fine / size.x, 0.0); let gy = vec2f(0.0, s.fine / size.y);
+    var color = vec3f(0.0); var aux = vec4f(0.0);
+    for (var k = 0; k < s.looks; k++) {
+        let q = uv + s.along / size * ((f32(k) + 0.5) / f32(s.looks) - 0.5);
+        if (wall) { color += textureSampleGrad(wall_color, chunky, q, layer, gx, gy).rgb; aux += textureSampleGrad(wall_aux, chunky, q, layer, gx, gy); }
+        else { color += textureSampleGrad(flat_color, chunky, q, layer, gx, gy).rgb; aux += textureSampleGrad(flat_aux, chunky, q, layer, gx, gy); }
+    }
+    color /= f32(s.looks); aux /= f32(s.looks);
     var t = vec3f(aux.rg * 2.0 - 1.0, 0.0);
     t.z = sqrt(max(1.0 - dot(t.xy, t.xy), 0.0));
     var n = normalize(side * t.x + top * t.y + out_ * t.z);
@@ -95,16 +98,104 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
         if (lap < 0.05 + 0.06 * noise(q * 2.0 + time * 0.5)) { color = color * 2.0 + vec3f(0.03, 0.05, 0.05); }
         gloss = 1.0; glow = 0.0;
     }
+    var marked = false;
+    if (!wall && kind != 1u) {
+        let l = lying(m.at.xy, water, color, ao);
+        if (l.is) {
+            color = l.color; glow = l.glow; gloss = max(l.gloss, 0.06); n = normalize(mix(n, l.n, l.over)); marked = l.marked;
+        } else { color *= 1.0 - 0.38 * l.over; }
+    }
     var o: Surface;
-    o.color = vec4f(color, pack_alpha(glow, gloss));
+    o.color = vec4f(color, select(pack_alpha(glow, gloss), pack_marked(1.0, 0.0), marked));
     o.shape = pack_shape(n, dot(m.at - g.eye.xyz, g.fwd.xyz));
     return o;
 }
 
-/// Screen derivatives of a texture place, the longer cut to twice the shorter, and both a little sharper.
-fn squeeze(dx: vec2f, dy: vec2f) -> array<vec2f, 2> {
-    let lx = length(dx);
-    let ly = length(dy);
-    let most = 2.0 * max(min(lx, ly), 1e-8);
-    return array<vec2f, 2>(dx * min(1.0, most / max(lx, 1e-8)) * 0.76, dy * min(1.0, most / max(ly, 1e-8)) * 0.76);
+/// How to look at a texture whose place moves by these many texels from one pixel to the next. A surface seen edge-on is
+/// squeezed one way only. Picking the detail by the squeezed way blurs it, by the other it breaks into streaks; so it is
+/// picked by the other, and looked at a few times along the squeezed one. Where texels are bigger than pixels, once: they
+/// stay hard squares.
+struct Look { along: vec2f, fine: f32, looks: i32 }
+fn squeeze(dx: vec2f, dy: vec2f) -> Look {
+    let lx = length(dx); let ly = length(dy);
+    let most = max(lx, ly); let least = min(lx, ly);
+    var o: Look;
+    o.along = select(dy, dx, lx > ly);
+    o.looks = clamp(i32(ceil(most / max(least, 1.0) - 0.25)), 1, 6);
+    o.fine = max(least, most / f32(o.looks) * 0.7) * 0.76;
+    return o;
+}
+
+/// What lies on the floor here. `over`: how wholly it covers; where nothing lies, how damp the stone beside it is.
+struct Lying { is: bool, color: vec3f, n: vec3f, glow: f32, gloss: f32, over: f32, marked: bool }
+const GRAINS: f32 = 24.0; // to a tile
+const CELLS: f32 = 4.0;
+fn pool(c: vec2i) -> vec4f { return textureLoad(pools, clamp(c, vec2i(0), vec2i(i32(CELLS) * 128 - 1)), 0) * vec4f(255.0, 1.0, 1.0, 1.0); }
+fn name_of(stuff: f32, k: i32) -> vec4f { return textureLoad(pools, vec2i(i32(stuff - 0.5) * 3 + k, i32(CELLS) * 128), 0); }
+
+fn lying(at: vec2f, water: bool, floor_: vec3f, ao: f32) -> Lying {
+    var o: Lying;
+    o.is = false; o.over = 0.0; o.marked = false; o.glow = 0.0; o.gloss = 0.0; o.n = vec3f(0.0, 0.0, 1.0); o.color = floor_;
+    let q = floor(at * GRAINS);
+    let c = (q + 0.5) / GRAINS * CELLS - 0.5;
+    let i = vec2i(floor(c)); let f = c - floor(c);
+    let a = pool(i); let b = pool(i + vec2i(1, 0)); let d = pool(i + vec2i(0, 1)); let e = pool(i + vec2i(1, 1));
+    let what = round(vec4f(a.r, b.r, d.r, e.r)); let deep = vec4f(a.g, b.g, d.g, e.g);
+    let struck = vec4f(a.b, b.b, d.b, e.b);
+    let near = vec4f((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);
+    let time = g.eye.w;
+    let charge = dot(near, struck) * step(0.45, dot(near, struck)) * (1.0 - smoothstep(0.12, 0.32, g.wet.y));
+    if (any(what > vec4f(0.5)) && !water) {
+        // Whichever stuff there is most of round here, and how much: cells of one stuff run together, two never mix.
+        let have = near * step(vec4f(0.5), what) * (0.6 + 0.4 * deep);
+        let sums = vec4f(dot(have, vec4f(what == vec4f(what.x))), dot(have, vec4f(what == vec4f(what.y))), dot(have, vec4f(what == vec4f(what.z))), dot(have, vec4f(what == vec4f(what.w))));
+        var best = what.x; var much = sums.x;
+        if (sums.y > much) { best = what.y; much = sums.y; }
+        if (sums.z > much) { best = what.z; much = sums.z; }
+        if (sums.w > much) { best = what.w; much = sums.w; }
+        let all = have.x + have.y + have.z + have.w;
+        let rough = (noise(q * 0.21) - 0.5) * 0.34 + (hash(q) - 0.5) * 0.12;
+        let inside = all - 0.4 - rough;
+        if (inside <= 0.0) { o.over = smoothstep(-0.2, -0.02, inside); o.over = floor(o.over * 2.0 + 0.5) / 2.0; }
+        else {
+            let look = name_of(best, 0); let more = name_of(best, 1); let seen = name_of(best, 2);
+            let depth = clamp(dot(have, deep) / max(all, 0.01), 0.0, 1.0) * smoothstep(0.0, 0.35, inside);
+            let dots = bayer(vec2i(q));
+            let ink = to_linear(look.rgb);
+            o.is = true;
+            o.gloss = more.r;
+            // Thin, the stone shows through it, wet and dark; deep, it is itself.
+            o.over = 0.5 + 0.45 * floor(depth * 4.0 + dots) / 4.0;
+            let thin = more.r > 0.5;
+            let wave = q / GRAINS * vec2f(3.1, 4.3);
+            let drift = select(0.0, time * 0.5, thin);
+            let h = ripple(wave, drift);
+            o.n = normalize(vec3f(h - ripple(wave + vec2f(0.13, 0.0), drift), h - ripple(wave + vec2f(0.0, 0.13), drift), select(1.6, 5.0, thin)));
+            o.color = mix(floor_ * 0.4, ink * ao * select(0.8, 0.62, thin) * (0.8 + 0.4 * noise(q * 0.17 + 3.0)), o.over);
+            // Where it heaves it catches what light there is, in short broken lines.
+            let line = abs(fract(h * 2.6) - 0.5);
+            if (thin && line < 0.07 && noise(q * 0.3 - drift) > 0.56) { o.color = o.color * 1.6 + vec3f(0.03) * o.gloss; }
+            // It stands a little proud of the stone: a lip that catches the light, and a dark line under it.
+            if (inside < 0.05) { o.color *= 0.62; } else if (inside < 0.11) { o.color = o.color * 1.5 + vec3f(0.012); }
+            if (look.a > 0.0) {
+                // Light of its own, from under a skin that breaks and closes. It cools from the edges in.
+                let crust = noise(q * 0.16 + vec2f(time * 0.16, -time * 0.1)) * 0.7 + noise(q * 0.43 - vec2f(time * 0.2, 0.0)) * 0.3;
+                let hot = floor(clamp((depth * 0.85 + 0.1 - crust) * 2.6, 0.0, 1.0) * 4.0 + dots * 0.8) / 4.0;
+                let skin = select(ink * 0.5, vec3f(0.05, 0.022, 0.018), look.a > 0.5);
+                o.color = mix(skin, mix(ink, vec3f(1.0, 0.62, 0.12) * max(ink.r, ink.g), hot * hot * 0.55 * step(0.5, look.a)), hot);
+                o.glow = look.a * (0.06 + 0.38 * hot);
+            }
+            if (g.wet.x > 0.5 && seen.a > 0.5) { o.color = to_linear(seen.rgb); o.marked = true; return o; }
+        }
+    }
+    if (charge > 0.0) {
+        // Threads that jump from place to place, twenty times a second, over a wash that dies away.
+        let hop = floor(time * 22.0) * 7.31;
+        let r = abs(noise(q * 0.115 + hop) - 0.5) + 0.35 * abs(noise(q * 0.31 - hop) - 0.5);
+        let thread = select(select(0.0, 0.45, r < 0.085), 1.0, r < 0.04);
+        o.is = true; o.over = 1.0; o.gloss = 0.0;
+        o.color = mix(o.color, vec3f(0.19, 0.87, 0.7), max(thread, 0.22 * charge));
+        o.glow = max(o.glow, max(thread, 0.16) * charge);
+    }
+    return o;
 }

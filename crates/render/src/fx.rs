@@ -4,6 +4,7 @@ use bytemuck::{Pod, Zeroable};
 use crate::camera::{Camera, V3};
 use gem_core::map::Floor;
 use gem_core::{Ev, Event, Weapon};
+use gem_matter::Stuff as Stuffs;
 use std::f32::consts::{PI, TAU};
 
 /// One shape for `fx.wgsl`.
@@ -167,6 +168,19 @@ impl Fx {
                 self.glare = 1.; self.shake(1.);
             }
             Ev::Smash => { self.burst(SPLINTER, 26, x, y, 0.5, 3.4, 4.6); self.burst(DUST, 14, x, y, 0.3, 1.8, 1.2); self.shake(0.14); }
+            // Iron rings: a shower of sparks and the light of them, as much as was stopped.
+            Ev::Clang => { let k = n.clamp(0.2, 1.); self.burst(SPARK, (6. + 16. * k) as usize, x, y, e.h, 2.5 + 3.5 * k, 1.5 + 2. * k); self.flash(x, y, e.h, 1.2 + 1.6 * k, [5. * k, 3.2 * k, 1.3 * k], 0.12); if n > 0.35 { self.shake(0.1 * k); } }
+            Ev::Disarm => { self.burst(SPARK, 28, x, y, e.h, 5., 4.); self.flash(x, y, e.h, 3., [6., 3.8, 1.6], 0.15); self.shake(0.2); }
+            Ev::Rearm => self.burst(DUST, 6, x, y, e.h, 0.8, 0.5),
+            Ev::Chip => for _ in 0..(e.cells / 40).clamp(2, 5) { self.puff(x, y, e.h, 2., 5., 0.55, 0.4, [150, 128, 100], 0.2); },
+            Ev::Pour if n as usize != Stuffs::Slag as usize => { self.burst(WATER, 8, x, y, e.h, 1.4, 1.6); if e.cells > 4 { self.ring(x, y, 0.1, 1., 0.5, [120, 150, 160], 0.3); } }
+            // Steam: it leaps up white, spreads under nothing and is gone.
+            Ev::Quench => for k in 0..9 {
+                let (a, s) = (self.span(-PI, PI), self.span(0.7, 1.3));
+                let r = 0.22 * s;
+                self.puff(x + a.cos() * r, y + a.sin() * r, 0.08 + 0.05 * k as f32, 4.5 * s, 17. * s, 1.2 + 0.5 * s, 0.85, [206, 214, 222], 0.7 + 0.8 * s);
+            },
+            Ev::Arc => { self.flash(x, y, 0.4, (3. + n * 0.03).min(8.), [0.5, 3., 2.5], 0.3); self.shake(0.12); }
             Ev::WallOpen => { for _ in 0..12 { let (a, b) = (self.span(-0.9, 0.9), self.span(-0.6, 0.6)); self.puff(x + a, y + b, 0.4, 8., 12., 1.8, 0.7, [120, 112, 104], 0.4); } self.burst(CHIP, 70, x, y, 0.9, 4., 5.); self.shake(0.7); }
             Ev::Draft => for _ in 0..6 { let a = self.span(-0.8, 0.8); self.burst(DUST, 1, x + a, y, 0.8, 1.6, 0.2); },
             Ev::SnareSprung => { self.burst(SPARK, 16, x, y, 0.2, 4., 3.); self.shake(0.25); }

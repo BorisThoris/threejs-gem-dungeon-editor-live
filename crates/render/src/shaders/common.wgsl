@@ -18,6 +18,7 @@ struct Globals {
     hand_dir: array<vec4f, 2>, // light on what the player holds, in the camera's own axes: the strongest, and the rest
     hand_color: array<vec4f, 2>, // a: how strong the lantern's beam is; how much dust there is for it to show in
     movers: array<vec4f, 8>, // x, y, radius, height of bodies that throw shadows
+    wet: vec4f,    // 1 while the inspector's lens is up; seconds since a charge ran through the pools
 }
 @group(0) @binding(0) var<uniform> g: Globals;
 @group(0) @binding(1) var atlas_color: texture_2d<f32>;
@@ -31,6 +32,7 @@ struct Globals {
 @group(0) @binding(9) var flat_aux: texture_2d_array<f32>;
 @group(0) @binding(10) var wall_color: texture_2d_array<f32>;
 @group(0) @binding(11) var wall_aux: texture_2d_array<f32>;
+@group(0) @binding(12) var pools: texture_2d<f32>; // what lies on the floor, cell by cell, and what each stuff looks like (pools.rs)
 @group(1) @binding(0) var t0: texture_2d<f32>;
 @group(1) @binding(1) var t1: texture_2d<f32>;
 @group(1) @binding(2) var t2: texture_2d<f32>;
@@ -63,7 +65,9 @@ fn normal_of(s: vec4f) -> vec3f {
     return normalize(vec3f(o, z));
 }
 fn far_of(s: vec4f) -> f32 { return (round(s.b * 255.0) + s.a) / 255.0 * REACH; }
-fn pack_alpha(glow: f32, gloss: f32) -> f32 { return (floor(clamp(glow, 0.0, 1.0) * 15.0 + 0.5) * 16.0 + floor(clamp(gloss, 0.0, 1.0) * 15.0 + 0.5)) / 255.0; }
+// Under a lens the topmost step of glow is kept for what the lens has coloured.
+fn pack_alpha(glow: f32, gloss: f32) -> f32 { return pack_marked(min(glow, 1.0 - 0.067 * g.wet.x), gloss); }
+fn pack_marked(glow: f32, gloss: f32) -> f32 { return (floor(clamp(glow, 0.0, 1.0) * 15.0 + 0.5) * 16.0 + floor(clamp(gloss, 0.0, 1.0) * 15.0 + 0.5)) / 255.0; }
 fn glow_of(a: f32) -> f32 { return floor(round(a * 255.0) / 16.0) / 15.0; }
 fn gloss_of(a: f32) -> f32 { let v = round(a * 255.0); return (v - floor(v / 16.0) * 16.0) / 15.0; }
 
@@ -90,6 +94,12 @@ fn luma(c: vec3f) -> f32 { return dot(c, vec3f(0.2627, 0.678, 0.0593)); }
 fn to_srgb(c: vec3f) -> vec3f { let x = max(c, vec3f(0.0)); return select(1.055 * pow(x, vec3f(1.0 / 2.4)) - 0.055, x * 12.92, x <= vec3f(0.0031308)); }
 fn to_linear(c: vec3f) -> vec3f { return select(pow((c + 0.055) / 1.055, vec3f(2.4)), c / 12.92, c <= vec3f(0.04045)); }
 
+/// Brighter than `knee` a colour is held back and comes no nearer than `room` above it. Its hue stays what it was.
+fn rolled(c: vec3f, knee: f32, room: f32) -> vec3f {
+    let m = max(c.r, max(c.g, c.b));
+    if (m <= knee) { return c; }
+    return c * ((knee + room * (1.0 - exp((knee - m) / room))) / m);
+}
 /// Light falls in steps, like paint. The dither lives only near the steps, so flat areas stay flat.
 fn band(l: vec3f, dots: f32) -> vec3f {
     let m = max(l.r, max(l.g, l.b));
