@@ -70,8 +70,9 @@ fn worked() -> f32 {
         // The counter ticks at the processor's nominal speed.
         ((c - start) as f64 / (NOMINAL_GHZ * 1e6)) as f32
     }
+    // Nanoseconds on a processor, as the kernel counts them.
     #[cfg(not(windows))]
-    { 0. }
+    { std::fs::read_to_string("/proc/thread-self/schedstat").ok().and_then(|s| s.split(' ').next()?.parse::<f64>().ok()).unwrap_or(0.) as f32 / 1e6 }
 }
 /// Of the machine this is measured on (i7-10700).
 #[cfg(windows)]

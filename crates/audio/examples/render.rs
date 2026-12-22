@@ -16,6 +16,11 @@ unsafe extern "system" { fn QueryThreadCycleTime(t: isize, c: *mut u64) -> i32; 
 /// This thread's own cycles, so that time the scheduler gave to somebody else is not counted.
 #[cfg(windows)]
 fn ticks() -> f64 { let mut c = 0u64; unsafe { QueryThreadCycleTime(GetCurrentThread(), &mut c); } c as f64 }
+#[cfg(not(windows))]
+fn ticks() -> f64 { std::fs::read_to_string("/proc/thread-self/schedstat").ok().and_then(|s| s.split(' ').next()?.parse().ok()).unwrap_or(0.) }
+/// There they are nanoseconds, the thread's own just the same.
+#[cfg(not(windows))]
+fn cycle_rate() -> f64 { 1e9 }
 /// Cycles a second, from the best of many short tries: a try the scheduler interrupted only reads low.
 #[cfg(windows)]
 fn cycle_rate() -> f64 {
