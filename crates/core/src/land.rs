@@ -146,10 +146,10 @@ impl Floor {
         f.build_cave();
         f.settle();
         f.furnish();
+        f.plant_land(seed);
         f.start = START;
         (f.exit, f.exit_room) = (WAYS[0], Spot::Gate as usize);
         f.measure();
-        f.plant_land(seed);
         f
     }
 

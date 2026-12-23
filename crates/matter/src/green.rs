@@ -18,6 +18,8 @@ const BIRCH: Ramp = &[0x3a3238, 0x6d6468, 0xa39c98, 0xcfc9bd, 0xeeeadb, 0xffffff
 
 /// How much bigger its grains are than those of what walks.
 pub fn coarse(f: Figure) -> f32 { match f { Figure::Oak | Figure::Pine | Figure::Birch => 2.5, Figure::Bush => 1.9, Figure::Stump | Figure::Log => 1.7, _ => 1. } }
+/// How far the wind takes the top of it, for each unit of height squared; 0 for what is no plant.
+pub fn sways(f: Figure) -> f32 { match f { Figure::Oak => 0.0045, Figure::Pine => 0.0035, Figure::Birch => 0.0075, Figure::Bush => 0.02, _ => 0. } }
 /// Whether it is a tree that stands.
 pub fn is_tree(f: Figure) -> bool { matches!(f, Figure::Oak | Figure::Pine | Figure::Birch) }
 /// Where a trunk is cut: what begins below it is the stump.
