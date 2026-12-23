@@ -30,6 +30,9 @@ struct App {
     #[cfg(feature = "steam")] steam: Option<crate::steam::Steam>,
     /// `--autoplay SECONDS`: the bot plays, then the program reports how it ran and closes.
     auto: Option<Auto>,
+    /// The pictures, until there is a card to put them on.
+    atlas: Option<gem_art::Atlas>, /// Frames that have been shown.
+    shown: u32,
 }
 struct Auto { until: f32, ran: f32, frames: u32, worst: f32, busy: f32 }
 
@@ -43,6 +46,13 @@ impl App {
         #[cfg(target_arch = "wasm32")]
         if crate::card::card() != crate::card::Card::Here { *slot = None; }
         let gfx = match &mut *slot { Some(Ok(g)) => g, Some(Err(e)) => { fail(e); el.exit(); return; } None => return };
+        // What the first picture shows is on its way: better the loading page than half a second of nothing for each figure.
+        #[cfg(target_arch = "wasm32")]
+        if self.shown == 0 && help::coming() && let Some(f) = gem_matter::FIRST.iter().rev().find(|f| !gem_matter::is_made(**f)) {
+            // Meanwhile what could wait is made, and then figures from the other end of the list.
+            if !gfx.prepare() { gem_matter::plan(*f); }
+            return;
+        }
         let Some(window) = &self.window else { return };
         let size = window.inner_size();
         if size.width == 0 || size.height == 0 { return; }
@@ -94,9 +104,13 @@ impl App {
         gfx.lens = g.lens();
         if let Err(e) = gfx.frame(g.world.as_ref(), g.view, g.alpha, dt, &g.events, &g.out, &g.settings) { fail(&e); el.exit(); }
         if let Some((kind, seconds)) = gfx.pour() { self.sound.pour(kind, seconds); }
-        // The page has one thread: figures are sampled a few at a time, from the title on.
         #[cfg(target_arch = "wasm32")]
-        gem_matter::warm(Duration::from_millis(4));
+        {
+            if self.shown == 0 { uncover(); }
+            // What could wait, one a frame. Then the figures, if nobody else is building them: a little of one in every frame.
+            if self.shown < 2 || !gfx.prepare() { if !help::coming() { let from = Instant::now(); gem_matter::warm_while(|| from.elapsed() < Duration::from_millis(4)); } }
+        }
+        self.shown = self.shown.saturating_add(1);
 
         if let Some(a) = &mut self.auto {
             a.ran += dt;
@@ -138,6 +152,7 @@ impl ApplicationHandler for App {
         { if again { crate::card::taken(); } else { crate::card::listen(); } }
         self.window = Some(window.clone());
         let slot = self.gfx.clone();
+        let atlas = self.atlas.take().unwrap_or_else(gem_art::Atlas::load);
         let make = async move {
             #[cfg(target_arch = "wasm32")]
             let (instance, surface) = crate::card::open(&window, flag("webgl").is_some(), flag("webgpu").is_some()).await;
@@ -151,7 +166,7 @@ impl ApplicationHandler for App {
             };
             let size = window.inner_size();
             let made = match surface {
-                Ok(s) => { let (w, h, px) = Ui::sheet(); Renderer::new(&instance, Some(s), size.width.max(1), size.height.max(1), (w, h, &px)).await }
+                Ok(s) => { let (w, h, px) = Ui::sheet(); Renderer::with_atlas(&instance, Some(s), size.width.max(1), size.height.max(1), (w, h, &px), atlas).await }
                 Err(e) => Err(e.to_string()),
             };
             *slot.borrow_mut() = Some(made);
@@ -235,6 +250,33 @@ fn log(s: &str) {
     #[cfg(not(target_arch = "wasm32"))]
     println!("{s}");
 }
+/// The loading page goes when there is something behind it.
+#[cfg(target_arch = "wasm32")]
+fn uncover() { if let Some(e) = web_sys::window().and_then(|w| w.document()).and_then(|d| d.get_element_by_id("load")) { e.set_class_name("gone"); } }
+
+/// Figures built beside the page. Its helpers are this same program in workers of the browser's: `index.html` starts them, asks each
+/// for every so-manieth figure and hands over what comes. Where there are none, the page does it by itself.
+#[cfg(target_arch = "wasm32")]
+mod help {
+    use std::cell::Cell;
+    use wasm_bindgen::prelude::wasm_bindgen;
+    use web_time::Instant;
+    /// How long a helper may be silent before it is given up.
+    const PATIENCE: f32 = 4.;
+    thread_local! { static HEARD: Cell<Option<Instant>> = const { Cell::new(None) }; }
+    /// Whether figures are still being built elsewhere.
+    pub fn coming() -> bool { HEARD.get().is_some_and(|t| t.elapsed().as_secs_f32() < PATIENCE) }
+    /// The page has helpers at work, or no longer has.
+    #[wasm_bindgen]
+    pub fn helped(yes: bool) { HEARD.set(yes.then(Instant::now)); }
+    /// In a helper: the figure that is wanted `n`th. None when there are no more.
+    #[wasm_bindgen]
+    pub fn figure(n: usize) -> Option<Vec<u8>> { gem_matter::in_order().nth(n).map(gem_matter::parcel::pack) }
+    /// In the page: one has come.
+    #[wasm_bindgen]
+    pub fn figure_made(bytes: &[u8]) { if gem_matter::parcel::unpack(bytes).is_some() && HEARD.get().is_some() { helped(true); } }
+}
+
 /// The one failure a player can meet: no graphics device good enough.
 fn fail(why: &str) {
     log(&format!("Gem Dungeon cannot start: {why}"));
@@ -247,9 +289,12 @@ fn fail(why: &str) {
 }
 
 pub fn run() {
+    // A helper of the page's is only asked for figures.
+    #[cfg(target_arch = "wasm32")]
+    if web_sys::window().is_none() { return; }
     let el = EventLoop::new().expect("an event loop");
     #[cfg(not(target_arch = "wasm32"))]
-    std::thread::spawn(|| while !gem_matter::warm(Duration::MAX) {});
+    for _ in 0..3 { std::thread::spawn(|| gem_matter::warm(Duration::MAX)); }
     let atlas = gem_art::Atlas::load();
     let auto = flag("autoplay").map(|s| Auto { until: s.parse().unwrap_or(20.), ran: 0., frames: 0, worst: 0., busy: 0. });
     let mut game = Game::new(&atlas, if auto.is_some() { Store::Nowhere } else { Store::open() });
@@ -270,7 +315,7 @@ pub fn run() {
     let full = false;
     #[allow(unused_mut)]
     let mut app = App {
-        window: None, gfx: Slot::default(), game, sound: Sound::new(), hands: Hands::new(), last: Instant::now(), hidden: false, full, focused: true, grabbed: false, tried: None, #[cfg(target_arch = "wasm32")] locked: false, auto,
+        window: None, gfx: Slot::default(), game, sound: Sound::new(), hands: Hands::new(), last: Instant::now(), hidden: false, full, focused: true, grabbed: false, tried: None, #[cfg(target_arch = "wasm32")] locked: false, auto, atlas: Some(atlas), shown: 0,
         #[cfg(feature = "steam")] steam: crate::steam::Steam::start(),
     };
     #[cfg(target_arch = "wasm32")]
