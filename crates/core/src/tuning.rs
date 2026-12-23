@@ -326,6 +326,9 @@ pub mod building {
 pub mod lying {
     /// So many ways up are tried, to find what a thing can lie on.
     pub const WAYS: usize = 700;
+    /// What is set down on something lies as high as that is so near its middle. Several lie so far out from there.
+    pub const SET_WITHIN: f32 = 0.2;
+    pub const SET_APART: f32 = 0.16;
     /// It does not stay on a side that has its middle so many times as high as the lowest one has.
     pub const STANDS_UP: f32 = 1.45;
     /// As cosines: two sides are never nearer to each other than this, and a side is lower than all within this of it.

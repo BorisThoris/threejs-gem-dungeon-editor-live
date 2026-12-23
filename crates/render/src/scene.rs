@@ -388,13 +388,11 @@ impl Scene {
                 out.put(Pose { dead: !w.wonder_shines(*p), ..still(Figure::Stars, [p.0, p.1, roof], k as f32 * 1.7) });
             }
         }
-        let none = Body::default();
         for t in f.things.iter().filter(|t| !t.gone) {
             let far = (t.x - eye[0]).hypot(t.y - eye[1]);
             if far > s.cam.reach() || far > 3. && !s.cam.sees([t.x, t.y, 1.4], 2.) { continue; }
             let (x, y) = (t.x, t.y);
             let g = foot(t, s.level);
-            let bob = 0.16 + (s.time * 2.6 + t.id as f32).sin() * 0.05;
             let r = match t.kind {
                 Pillar => 0.62, Barrel => 0.52, Crate => 0.6, Urn => 0.42, Statue => 0.58, Table => 0.62, Lectern => 0.45, Charges => 0.25, Stand => 0.55, Plinth => 0.58, Nest => 0.6, Rattle => 0.2,
                 Rubble => 0.4, Mushroom | Bomb => 0.3, Chest => 0.55, Forge => 0.75, Anvil | Tub | Cauldron => 0.55, Cask | Sac => 0.6, Sporecap => 0.35,
@@ -421,10 +419,10 @@ impl Scene {
                 Vein if veins => { let o = t.out(); self.glint(s, x + o.0 * 0.2, y + o.1 * 0.2, g + 1.25, t.id, 0.55, 6., [130, 235, 255], 1.); }
                 // One that has been struck has a body, and is drawn with those.
                 Spikes if t.state >= 2 && s.world.is_none_or(|w| w.prop(t.id).is_none()) => out.put(Pose { act: Act::Open, t: (t.t / 0.09).min(1.), ..still(Figure::Spikes, [x, y, g], 0.) }),
-                Stand => self.goods(s, t, g, out),
-                Plinth if !t.on => for k in 0..t.n.clamp(0, 4) {
-                    let a = k as f32 * TAU / t.n as f32 + s.time * 0.8;
-                    out.put(Pose { t: s.time * 0.3, ..still(Figure::Gem, [x + a.cos() * 0.18, y + a.sin() * 0.18, g + 1.05 + bob], a) });
+                Stand => self.goods(s, t, g, far, out),
+                Plinth if !t.on => for k in 0..t.n.clamp(0, 4) as usize {
+                    let (at, turn) = lying::set_on(Figure::Plinth, Figure::Gem, k, t.n as usize, t.face);
+                    self.lies(s, t, Figure::Gem, V(x, y, 0.) + at, turn, g, far, out);
                 },
                 Ward => {
                     out.put(Pose { t: s.time, ..still(Figure::Ward, [x, y, g], s.time * 0.5) });
@@ -451,22 +449,26 @@ impl Scene {
                 // It lies as it came to lie. On the move it is one of the lost.
                 Gem | Key | Drop | Charges | Slip => {
                     let Some((what, at, turn)) = s.world.and_then(|w| w.goods_lie(t.id)) else { continue };
-                    out.body(0, what, &none, g, 0., 0., |parts, _| lying::posed(what, at, turn, parts));
-                    self.glints(s, what, at, turn, g);
-                    let l = Rest::whole(what).shines();
-                    if l.glow > 0. && far < GLEAMS_FAR {
-                        let mid = V(at.0, at.1, at.2 + g);
-                        match self.gleams.iter_mut().find(|o| (o.2 - mid).len() < GLEAMS_AS_ONE) {
-                            Some(o) => { o.2 = o.2 + (mid - o.2) * (l.all() / (o.1.all() + l.all())); o.1.add(&l); }
-                            None => self.gleams.push(((PROPS | t.id as u32) as u64, l, mid)),
-                        }
-                    }
+                    self.lies(s, t, what, at, turn, g, far, out);
                 }
                 _ => {}
             }
         }
     }
 
+    /// A thing at rest, on the floor or on what bears it, with the light it gives and the light it throws back.
+    #[allow(clippy::too_many_arguments)]
+    fn lies(&mut self, s: &Shot, t: &Thing, what: Figure, at: V, turn: gem_matter::R, g: f32, far: f32, out: &mut Grains) {
+        out.body(0, what, &Body::default(), g, 0., 0., |parts, _| lying::posed(what, at, turn, parts));
+        self.glints(s, what, at, turn, g);
+        let l = Rest::whole(what).shines();
+        if l.glow <= 0. || far >= GLEAMS_FAR { return; }
+        let mid = V(at.0, at.1, at.2 + g);
+        match self.gleams.iter_mut().find(|o| (o.2 - mid).len() < GLEAMS_AS_ONE) {
+            Some(o) => { o.2 = o.2 + (mid - o.2) * (l.all() / (o.1.all() + l.all())); o.1.add(&l); }
+            None => self.gleams.push(((PROPS | t.id as u32) as u64, l, mid)),
+        }
+    }
     /// A loose thing throws back the light that falls on it, by the faces it has and what they are of.
     fn glints(&mut self, s: &Shot, f: Figure, at: V, turn: gem_matter::R, g: f32) {
         let faces = mirrors(f);
@@ -512,7 +514,7 @@ impl Scene {
         if k < 0.22 { self.marks.push(mark(7, [x, y, h], [(size + 2.) / 32.; 2], [(k / 0.22 * PI).sin() * size, 0., 0., 0.], rgb, 2.8, show, 0)); }
     }
 
-    fn goods(&mut self, s: &Shot, t: &Thing, g: f32, out: &mut Grains) {
+    fn goods(&mut self, s: &Shot, t: &Thing, g: f32, far: f32, out: &mut Grains) {
         let what = match t.goods {
             Goods::None => return,
             Goods::Relic(_) if t.on => return,
@@ -520,9 +522,8 @@ impl Scene {
             Goods::Bomb => Figure::Bomb, Goods::Oil => Figure::Oil,
             Goods::Weapon => match self.offers.5 { Some(w) => Figure::WSword.look(w as usize), None => return },
         };
-        let h = g + 0.98 + (s.time * 1.8 + t.x).sin() * 0.03;
-        out.put(still(what, [t.x, t.y, h], t.face + (s.time * 0.7 + t.x).sin() * 0.6));
-        self.marks.push(mark(6, [t.x, t.y, h + 0.3], [0.8, 0.8], [0.8, 0.8, 0., 0.], [255, 190, 110], 0.5, 0.35, 0));
+        let (at, turn) = lying::set_on(Figure::Stand, what, 0, 1, t.face);
+        self.lies(s, t, what, V(t.x, t.y, 0.) + at, turn, g, far, out);
     }
 
     fn plate(&mut self, s: &Shot, t: &Thing, g: f32, atlas: &Atlas) {

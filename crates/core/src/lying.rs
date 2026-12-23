@@ -76,6 +76,23 @@ pub fn posed(f: Figure, at: V, turn: R, parts: &mut Vec<Part>) {
 }
 /// How the `i`th lies that nobody has touched since it was put there: on any of its sides, any way round.
 fn laid(i: usize, f: Figure) -> (f32, R) { let all = sides(f); let s = all[(i * 7 + 3) % all.len()]; (s.h, yaw(i as f32 * 2.399_963).then(s.turn)) }
+/// How high the top of a figure is in the middle, where things are set down on it.
+fn top(f: Figure) -> f32 {
+    static ALL: [OnceLock<f32>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
+    *ALL[f as usize].get_or_init(|| {
+        let mut parts = vec![];
+        pose(f, Act::Idle, 0., &mut parts);
+        plan(f).slots.iter().map(|s| parts[s.part as usize].put(s.at)).filter(|p| p.0.hypot(p.1) < SET_WITHIN).fold(0., |a, p| p.2.max(a)) + GRAIN * 0.5
+    })
+}
+/// How the `k`th of so many lies on what it was set down on: where its middle is from the middle of that, and its turn.
+pub fn set_on(under: Figure, f: Figure, k: usize, many: usize, face: f32) -> (V, R) {
+    let all = sides(f);
+    let s = if many > 1 { all[(k * 3 + 1) % all.len()] } else { all[0] };
+    let (y, x) = (face + k as f32 * std::f32::consts::TAU / many.max(1) as f32).sin_cos();
+    let out = if many > 1 { SET_APART } else { 0. };
+    (V(x * out, y * out, top(under) + s.h), yaw(face + k as f32 * 2.399_963).then(s.turn))
+}
 
 impl World {
     /// What a loose thing is made to, where its middle is, over the ground there, and how it is turned. None while it is on
@@ -259,5 +276,19 @@ mod tests {
                 assert!((lowest(f, s.turn) + GRAIN * 0.5 - s.h).abs() < 1e-3, "{f:?}: {} and {}", lowest(f, s.turn), s.h);
             }
         }
+    }
+    /// Goods on a stand and gems on the plinth: none floats over what bears it, none is in it, and no two are in one another.
+    #[test]
+    fn what_is_set_down_lies_on_what_bears_it() {
+        let gems = (0..2).map(|k| (Figure::Plinth, Figure::Gem, k, 2));
+        let goods = [Figure::Bomb, Figure::Oil, Figure::WSword, Figure::RChit].map(|f| (Figure::Stand, f, 0, 1));
+        for (under, f, k, many) in gems.chain(goods) {
+            let (at, turn) = set_on(under, f, k, many, 0.7);
+            let foot = at.2 - lowest(f, turn) - GRAIN * 0.5;
+            assert!((foot - top(under)).abs() < 1e-3, "{f:?} has its foot at {foot}, and {under:?} ends at {}", top(under));
+            assert!((0.6..1.).contains(&foot), "{under:?} is {foot} high");
+        }
+        let (a, b) = (set_on(Figure::Plinth, Figure::Gem, 0, 2, 0.7).0, set_on(Figure::Plinth, Figure::Gem, 1, 2, 0.7).0);
+        assert!((a - b).len() > plan(Figure::Gem).size.0, "{a:?} and {b:?}");
     }
 }
