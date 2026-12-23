@@ -70,6 +70,17 @@ pub fn cut(rng: &mut Rng, biome: Biome, most: (i32, i32), eye: bool, used: &[&'s
     None
 }
 
+/// The same for ground that nobody built on: a cave as big as there is room for.
+pub fn hollow(rng: &mut Rng, biome: Biome, most: (i32, i32), used: &[&'static str]) -> Option<Grid> {
+    if most.0.min(most.1) < 12 { return None; }
+    let names: Vec<&'static str> = names(Shape::Cave).iter().copied().filter(|n| !used.contains(n)).collect();
+    if names.is_empty() { return None; }
+    let g = Grid::solid(rng.pick(&names), Shape::Cave, most.0.min(30), most.1.min(26));
+    let mut g = lay(rng, g, Shape::Cave, biome)?;
+    furnish(rng, &mut g, biome, false);
+    (g.whole() && g.slots().len() >= 8).then_some(g)
+}
+
 fn names(s: Shape) -> &'static [&'static str] {
     match s {
         Shape::Chamber => &["The Counting Floor", "The Long Wait", "The Lower Assembly", "The Unfinished Room", "The Tally Room", "The Quarter Room", "The Bare Boards"],
@@ -223,6 +234,8 @@ fn furnish(rng: &mut Rng, g: &mut Grid, biome: Biome, eye: bool) {
     // Along the walls: light first, then whatever suits.
     let round = (g.w + g.h) as usize;
     g.hang = (0..round / 9).map(|_| b'i').chain((0..round / 16).map(|_| if matches!(biome, Biome::Timber | Biome::Stone) && rng.chance(0.5) { b's' } else { b'b' })).collect();
+    // Nobody hangs a banner in a cave.
+    if g.shape == Shape::Cave { g.hang.retain(|c| *c == b'i'); }
     rng.shuffle(&mut g.hang);
 }
 

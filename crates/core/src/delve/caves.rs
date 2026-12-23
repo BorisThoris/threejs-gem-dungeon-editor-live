@@ -104,7 +104,7 @@ pub fn shape(f: &mut Floor, r: usize, bounds: Bounds, salt: u32) {
     // Easing takes the small things out with the great ones. Trodden by nobody, it is nowhere even: a few sixteenths, everywhere.
     for &i in &hall.all {
         let ((x, y), least) = (at(i), level.map_or(deep, |l| l + 1));
-        if f.tiles[i] != Tile::Water { want[i] = (lie[i].max(least + 4) - lumps(salt ^ 13, x, y, 2, 2) - lumps(salt ^ 14, x, y, 1, 2)).clamp(-slope * gate[i], slope * gate[i]); }
+        if f.tiles[i] != Tile::Water { want[i] = (lie[i].max(least + 4) - lumps(salt ^ 13, x, y, 1, 4)).clamp(-slope * gate[i], slope * gate[i]); }
         else { want[i] = lie[i]; }
     }
     let lie = hall.eased(&want, slope);
