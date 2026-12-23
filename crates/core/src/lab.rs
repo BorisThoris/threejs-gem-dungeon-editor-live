@@ -201,7 +201,9 @@ impl World {
     }
 
     /// A real floor with nobody on it but who is wanted, in front of one of its secrets: `hollow`, `iron`, `crystal`, `gold`,
-    /// `Statue`, `Pillar`, `Crate` or `Barrel` with something in it, or a room that tells `Charred`, `Bled`, ... Says where to look.
+    /// `Statue`, `Pillar`, `Crate` or `Barrel` with something in it, or a room that tells `Charred`, `Bled`, ...,
+    /// or somebody's coffer: `Pedlar`, `Thief`, `Watch`, `Smith`, `Dead`; or a wonder: `Bell`,
+    /// `Giant`, `Stars`. Says where to look.
     pub fn lab_secret(seed: u32, what: &str) -> (World, (f32, f32)) {
         let floors = (seed..seed + 400).flat_map(|s| (1..=crate::tuning::FLOORS).map(move |d| (s.wrapping_mul(0x9e37_79b1), d)));
         let (mut w, at, room) = floors.into_iter().find_map(|(s, d)| {
@@ -217,7 +219,11 @@ impl World {
                 "ice" => { let z = w.secrets.frozen.first()?; (z.at, z.room) }
                 "iron" | "crystal" | "gold" => thing(w.secrets.seams.iter().find(|s| format!("{:?}", crate::secrets::Ore::of(&f.things[s.thing])).to_lowercase() == what)?.thing),
                 "Statue" | "Pillar" | "Crate" | "Barrel" => thing(w.secrets.stowed.iter().find(|s| format!("{:?}", f.things[s.thing].kind) == what && !matches!(s.what, crate::secrets::What::Slip(_)))?.thing),
-                _ => { let s = w.secrets.scenes.iter().find(|s| format!("{:?}", s.tale) == what)?; (s.at, s.room) }
+                _ if w.wonder.as_ref().is_some_and(|m| format!("{:?}", m.what) == what) => { let m = w.wonder.as_ref()?; (m.at, m.room) }
+                _ => match w.hoard.iter().find(|c| format!("{:?}", c.whose) == what) {
+                    Some(c) => thing(c.thing),
+                    None => { let s = w.secrets.scenes.iter().find(|s| format!("{:?}", s.tale) == what)?; (s.at, s.room) }
+                },
             };
             Some((w, at, room))
         }).expect("some floor has one");

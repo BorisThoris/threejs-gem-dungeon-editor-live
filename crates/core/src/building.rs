@@ -277,6 +277,7 @@ impl World {
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
         for i in 0..self.floor.things.len() { let t = &self.floor.things[i]; if !t.gone && is_breakable(t.kind) && under(self, t.x, t.y) { self.smash(i); } }
+        self.traps_crushed(x, y);
         self.rain(x, y, ROOF_R * 0.9, self.floor.ceil_at(x, y), ROOF_CRUMBS);
         // It lies where it fell, and can be walked over.
         let room = self.floor.things[f.thing].room;

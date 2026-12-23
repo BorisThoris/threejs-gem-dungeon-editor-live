@@ -1,0 +1,458 @@
+//! A run as what was done to it: how it began, and then everything from outside that writes a `World`, in order and at its
+//! step. The rules are the same every time, so doing it all again is the same run: to film it, or to see where another build
+//! parts from it. Nothing here reads a file or a clock.
+//!
+//! What it cannot promise: `sin`, `atan2` and their like come from the machine's own library, so a tape made in the browser may
+//! part from the same build on a desk, and one from Windows on Linux. Its marks say so if it does.
+
+use crate::data::*;
+use crate::ether::{Body, Grain};
+use crate::state::*;
+use crate::tuning::DT;
+use std::fmt::{Debug, Write};
+
+/// Steps between two marks: how finely a tape can say where it parts.
+pub const EVERY: u32 = 60;
+/// Goes up when `sums` counts anything otherwise: marks made by another count say nothing about this one's.
+const COUNT: u32 = 2;
+
+/// How a run began. These are not the same thing: a floor that is come back to is not quite one that was walked down to.
+#[derive(Clone, PartialEq, Debug)]
+pub enum Start { New { seed: u32, delver: Delver }, /// In the yard, with these ways out of it open: `Ways::open`.
+    Above { seed: u32, delver: Delver, open: u8 }, /// The text of `World::checkpoint`.
+    From(String) }
+impl Start { pub fn world(&self) -> Option<World> { match self { Start::New { seed, delver } => Some(World::new(*seed, *delver)), Start::Above { seed, delver, open } => Some(World::above_with(*seed, *delver, *open)), Start::From(text) => World::resume(text) } } }
+
+/// What a menu does to the world, between two steps.
+#[derive(Clone, PartialEq, Debug)]
+pub enum Between { UseItem(usize), Swap(usize, usize), Equip(Weapon), Guess(Vec<(Item, Item)>), FaceCrown, ClimbOut, ContinueCycle }
+impl Between {
+    pub fn on(&self, w: &mut World) {
+        match self {
+            Between::UseItem(i) => { w.use_item(*i); }
+            Between::Swap(a, b) => w.swap(*a, *b),
+            Between::Equip(k) => { w.equip(*k); }
+            Between::Guess(n) => { w.guess(n); }
+            Between::FaceCrown => w.face_crown(),
+            Between::ClimbOut => w.climb_out(),
+            Between::ContinueCycle => w.continue_cycle(),
+        }
+    }
+    fn write(&self, o: &mut String) {
+        let _ = match self {
+            Between::UseItem(i) => write!(o, "do use {i}"),
+            Between::Swap(a, b) => write!(o, "do swap {a} {b}"),
+            Between::Equip(k) => write!(o, "do equip {}", *k as usize),
+            Between::Guess(n) => write!(o, "do guess {}", n.iter().map(|(a, b)| format!("{}:{}", *a as usize, *b as usize)).collect::<Vec<_>>().join(",")),
+            Between::FaceCrown => write!(o, "do crown"),
+            Between::ClimbOut => write!(o, "do climb"),
+            Between::ContinueCycle => write!(o, "do again"),
+        };
+    }
+    fn read(s: &str) -> Option<Between> {
+        let (what, of) = s.split_once(' ').unwrap_or((s, ""));
+        let item = |n: &str| Item::from_index(n.parse().ok()?);
+        Some(match what {
+            "use" => Between::UseItem(of.parse().ok()?),
+            "swap" => { let (a, b) = of.split_once(' ')?; Between::Swap(a.parse().ok()?, b.parse().ok()?) }
+            "equip" => Between::Equip(Weapon::from_index(of.parse().ok()?)?),
+            "guess" => Between::Guess(of.split(',').filter(|p| !p.is_empty()).map(|p| { let (a, b) = p.split_once(':')?; Some((item(a)?, item(b)?)) }).collect::<Option<_>>()?),
+            "crown" => Between::FaceCrown,
+            "climb" => Between::ClimbOut,
+            "again" => Between::ContinueCycle,
+            _ => return None,
+        })
+    }
+}
+
+/// An `Input` to the bit, so that two can be told apart.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Given { mx: u32, my: u32, pitch: u32, aim: Option<u32>, /// The buttons, one bit each, and the belt slot above them.
+    down: u32 }
+impl From<&Input> for Given {
+    fn from(i: &Input) -> Given {
+        // Every field by name: a new one that is not on the tape would be a run that does not play back.
+        let Input { mx, my, pitch, aim, sprint, attack, shove, use_, lamp, bar, mark, drop_key, next, prev, slot, power } = *i;
+        let down = [sprint, attack, shove, use_, lamp, bar, mark, drop_key, next, prev, power].iter().enumerate().fold((slot as u32) << 16, |n, (k, on)| n | (*on as u32) << k);
+        Given { mx: mx.to_bits(), my: my.to_bits(), pitch: pitch.to_bits(), aim: aim.map(f32::to_bits), down }
+    }
+}
+impl Given {
+    pub fn input(&self) -> Input {
+        let (f, d) = (f32::from_bits, |k: u32| self.down >> k & 1 == 1);
+        Input { mx: f(self.mx), my: f(self.my), pitch: f(self.pitch), aim: self.aim.map(f), sprint: d(0), attack: d(1), shove: d(2), use_: d(3), lamp: d(4), bar: d(5), mark: d(6), drop_key: d(7), next: d(8), prev: d(9), power: d(10), slot: (self.down >> 16) as u8 }
+    }
+}
+
+/// Where the eyes were after a step: mostly it follows from the rest, and then only how it does is kept.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Look { /// Where the step was aimed, or where they were when it was not.
+    Aim, /// After the player's face, as `follow` turns.
+    Face, /// Neither, so here it is: a thumb's blow was bent a little, say. Yaw and pitch, as bits.
+    At(u32, u32) }
+/// The bot snaps; a head does not. One step of turning after a face.
+pub fn follow(v: View, face: f32) -> View {
+    use std::f32::consts::{PI, TAU};
+    let off = (face - v.yaw + 3. * PI).rem_euclid(TAU) - PI;
+    View { yaw: (v.yaw + off * (1. - (-9. * DT).exp())).rem_euclid(TAU), pitch: v.pitch * 0.95 }
+}
+/// The view as it goes along, and the floor it is on: a new one starts looking where its first room opens.
+#[derive(Clone, Copy)]
+struct Eyes { view: View, floor: (u32, u32) }
+impl Eyes {
+    fn of(w: &World) -> Eyes { Eyes { view: View { yaw: w.player.face, pitch: 0. }, floor: (w.depth, w.cycle) } }
+    fn between(self, w: &World) -> Eyes { if self.floor == (w.depth, w.cycle) { self } else { Eyes::of(w) } }
+    fn step(self, w: &World, g: &Given, look: Look) -> Eyes {
+        let mut e = self.between(w);
+        match (look, g.aim) {
+            (Look::Aim, Some(a)) if e.floor == self.floor => e.view = View { yaw: f32::from_bits(a), pitch: f32::from_bits(g.pitch) },
+            (Look::Aim, _) => {}
+            (Look::Face, _) => e.view = follow(e.view, w.player.face),
+            (Look::At(yaw, pitch), _) => e.view = View { yaw: f32::from_bits(yaw), pitch: f32::from_bits(pitch) },
+        }
+        e
+    }
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub enum Entry { /// So many steps alike.
+    Steps { n: u32, given: Given, look: Look }, Between(Between), /// What `sums` came to here, one for each of `Tape::parts`.
+    Mark(Vec<u32>) }
+
+/// How a run began and all that was done to it since.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Tape { pub start: Start, /// Which count its marks were made by, and the names of the parts.
+    count: u32, pub parts: Vec<String>, pub entries: Vec<Entry> }
+
+/// Two runs were still alike after step `from`, and not after step `to`. A tape parted at step 0 was never the same world:
+/// another floor is drawn from the seed, or other things are put on it.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Parted { pub from: u32, pub to: u32, /// What was not the same any more, by the names `sums` has for it.
+    pub parts: Vec<String> }
+
+/// Where two tapes are not the same.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Differs { pub start: bool, /// The first step that was given something else, or was led up to otherwise; counted from 1. The view does not count.
+    pub input: Option<u32>, pub parted: Option<Parted>, /// Their marks were made by the same count. Without that `parted` knows nothing.
+    pub told: bool }
+
+const HEAD: &str = "tape1";
+
+impl Tape {
+    pub fn steps(&self) -> u32 { self.entries.iter().map(|e| if let Entry::Steps { n, .. } = e { *n } else { 0 }).fold(0, u32::saturating_add) }
+    /// One thing to a line. A step says only what is not as in the one before it, floats as their bits, and the last line is how
+    /// many steps there are and a sum over all the text before it.
+    pub fn to_text(&self) -> String {
+        let mut o = format!("{HEAD}\n");
+        let _ = match &self.start { Start::New { seed, delver } => writeln!(o, "new {seed} {}", *delver as usize), Start::Above { seed, delver, open } => writeln!(o, "above {seed} {} {open}", *delver as usize), Start::From(text) => writeln!(o, "from {text}") };
+        let _ = writeln!(o, "marks {} {}", self.count, self.parts.join("|"));
+        let (mut was, mut saw) = (Given::default(), Look::Aim);
+        for e in &self.entries {
+            match e {
+                Entry::Steps { n, given: g, look } => {
+                    let _ = write!(o, "{n}");
+                    for (k, now, old) in [('x', g.mx, was.mx), ('y', g.my, was.my), ('p', g.pitch, was.pitch), ('d', g.down, was.down)] { if now != old { let _ = write!(o, " {k}{now:x}"); } }
+                    if g.aim != was.aim { let _ = match g.aim { Some(a) => write!(o, " a{a:x}"), None => write!(o, " a-") }; }
+                    if *look != saw { let _ = match look { Look::Aim => write!(o, " va"), Look::Face => write!(o, " vf"), Look::At(y, p) => write!(o, " v{y:x},{p:x}") }; }
+                    (was, saw) = (*g, *look);
+                }
+                Entry::Between(b) => b.write(&mut o),
+                Entry::Mark(m) => { o.push('='); for s in m { let _ = write!(o, " {s:x}"); } }
+            }
+            o.push('\n');
+        }
+        let sum = o.bytes().fold(Sum::new(), |mut h, b| { h.n(b as u64); h }).0;
+        let _ = writeln!(o, "end {} {sum:016x}", self.steps());
+        o
+    }
+    /// All of it or nothing: None when it is cut short, damaged or from another version.
+    pub fn from_text(text: &str) -> Option<Tape> {
+        let bits = |s: &str| u32::from_str_radix(s, 16).ok();
+        let mut lines = text.lines();
+        if lines.next()? != HEAD { return None; }
+        let start = match lines.next()?.split_once(' ')? {
+            ("new", s) => { let (seed, d) = s.split_once(' ')?; Start::New { seed: seed.parse().ok()?, delver: Delver::from_index(d.parse().ok()?)? } }
+            ("above", s) => { let v: Vec<&str> = s.split(' ').collect(); let [seed, d, open] = v[..] else { return None }; Start::Above { seed: seed.parse().ok()?, delver: Delver::from_index(d.parse().ok()?)?, open: open.parse().ok()? } }
+            ("from", s) => Start::From(s.into()),
+            _ => return None,
+        };
+        let (count, parts) = lines.next()?.strip_prefix("marks ")?.split_once(' ')?;
+        let mut t = Tape { start, count: count.parse().ok()?, parts: parts.split('|').map(String::from).collect(), entries: vec![] };
+        let (mut g, mut look) = (Given::default(), Look::Aim);
+        for l in lines {
+            t.entries.push(if let Some(s) = l.strip_prefix("do ") { Entry::Between(Between::read(s)?) } else if let Some(s) = l.strip_prefix('=') {
+                Entry::Mark(s.split_whitespace().map(bits).collect::<Option<Vec<_>>>().filter(|m| m.len() == t.parts.len())?)
+            } else if l.starts_with("end ") { break } else {
+                let mut words = l.split(' ');
+                let n = words.next()?.parse().ok().filter(|n| *n > 0)?;
+                for w in words {
+                    let (k, v) = w.split_at_checked(1)?;
+                    match (k, v) {
+                        ("x", v) => g.mx = bits(v)?, ("y", v) => g.my = bits(v)?, ("p", v) => g.pitch = bits(v)?, ("d", v) => g.down = bits(v)?,
+                        ("a", "-") => g.aim = None, ("a", v) => g.aim = Some(bits(v)?),
+                        ("v", "a") => look = Look::Aim, ("v", "f") => look = Look::Face, ("v", v) => { let (y, p) = v.split_once(',')?; look = Look::At(bits(y)?, bits(p)?); }
+                        _ => return None,
+                    }
+                }
+                Entry::Steps { n, given: g, look }
+            });
+        }
+        // Whatever is not exactly what this tape would be written as, its last line too, is not this tape.
+        (t.to_text() == text).then_some(t)
+    }
+    /// All that was done, step by step, and how many steps had been taken by then.
+    fn done(&self) -> impl Iterator<Item = (u32, Result<&Given, &Between>)> {
+        let mut at = 0u32;
+        self.entries.iter().flat_map(|e| { let (n, what) = match e { Entry::Steps { n, given, .. } => (*n, Some(Ok(given))), Entry::Between(b) => (1, Some(Err(b))), Entry::Mark(_) => (0, None) }; (0..n).filter_map(move |_| what) })
+            .map(move |what| { let was = at; at += what.is_ok() as u32; (was, what) })
+    }
+    fn marks(&self) -> impl Iterator<Item = (u32, &[u32])> {
+        let mut at = 0u32;
+        self.entries.iter().filter_map(move |e| match e { Entry::Steps { n, .. } => { at = at.saturating_add(*n); None } Entry::Mark(m) => Some((at, &m[..])), _ => None })
+    }
+    /// Where two tapes first differ in what was done, and where in what came of it, without playing either.
+    pub fn differs(&self, o: &Tape) -> Differs {
+        let (mut a, mut b) = (self.done(), o.done());
+        let input = loop { match (a.next(), b.next()) { (None, None) => break None, (x, y) if x == y => {} (x, y) => break x.into_iter().chain(y).map(|k| k.0 + 1).min() } };
+        let told = (self.count, &self.parts) == (o.count, &o.parts);
+        let (mut from, mut parted) = (0, None);
+        if told { for ((at, a), (_, b)) in self.marks().zip(o.marks()).take_while(|(a, b)| a.0 == b.0) {
+            if a != b { parted = Some(Parted { from, to: at, parts: unlike(&self.parts, a, b) }); break; }
+            from = at;
+        } }
+        Differs { start: self.start != o.start, input, parted, told }
+    }
+}
+fn unlike(names: &[String], a: &[u32], b: &[u32]) -> Vec<String> { names.iter().zip(a.iter().zip(b)).filter(|(_, (a, b))| a != b).map(|(n, _)| n.clone()).collect() }
+
+/// Writes a tape while a run is played. It reads the world and never touches it.
+pub struct Recorder { tape: Tape, at: u32, eyes: Eyes }
+impl Recorder {
+    /// `w` is what `start` has just made, before its first step. None in the lab, which writes the world in too many ways.
+    pub fn new(start: Start, w: &World) -> Option<Recorder> {
+        if w.sim.lab { return None; }
+        let mut r = Recorder { tape: Tape { start, count: COUNT, parts: sums(w).iter().map(|s| s.0.into()).collect(), entries: vec![] }, at: 0, eyes: Eyes::of(w) };
+        r.mark(w);
+        Some(r)
+    }
+    fn mark(&mut self, w: &World) { self.tape.entries.push(Entry::Mark(marked(w))); }
+    /// After every step: what it was given, and where the eyes were then. Without a view they follow the player's face.
+    pub fn step(&mut self, input: &Input, view: Option<View>, w: &World) {
+        let given = Given::from(input);
+        let bits = |v: View| (v.yaw.to_bits(), v.pitch.to_bits());
+        let last = self.tape.entries.iter().rev().find_map(|e| if let Entry::Steps { look, .. } = e { Some(*look) } else { None }).unwrap_or(Look::Aim);
+        let look = view.map_or(Look::Face, |v| [last, Look::Aim, Look::Face].into_iter().find(|l| bits(self.eyes.step(w, &given, *l).view) == bits(v)).unwrap_or(Look::At(bits(v).0, bits(v).1)));
+        self.eyes = self.eyes.step(w, &given, look);
+        match self.tape.entries.last_mut() { Some(Entry::Steps { n, given: g, look: l }) if (*g, *l) == (given, look) => *n += 1, _ => self.tape.entries.push(Entry::Steps { n: 1, given, look }) }
+        self.at += 1;
+        if self.at.is_multiple_of(EVERY) { self.mark(w); }
+    }
+    /// After something was done between two steps.
+    pub fn between(&mut self, what: Between, w: &World) {
+        self.tape.entries.push(Entry::Between(what));
+        self.eyes = self.eyes.between(w);
+    }
+    /// Marks where the run stands now, so that its last steps are held to it too. It may go on after that.
+    pub fn close(&mut self, w: &World) { if !matches!(self.tape.entries.last(), Some(Entry::Mark(_))) { self.mark(w); } }
+    pub fn tape(&self) -> &Tape { &self.tape }
+}
+
+/// Does it all again, to a world that nobody else may touch meanwhile.
+pub struct Player { tape: Tape, next: usize, /// Of the steps alike at `next`, how many are done.
+    done: u32, at: u32, eyes: Eyes, from: u32, parted: Option<Parted> }
+impl Player {
+    /// None when it does not begin with anything this build can make a world of.
+    pub fn new(tape: &Tape) -> Option<(World, Player)> {
+        let w = tape.start.world()?;
+        let mut p = Player { tape: tape.clone(), next: 0, done: 0, at: 0, eyes: Eyes::of(&w), from: 0, parted: None };
+        p.check(&w);
+        Some((w, p))
+    }
+    /// Whatever lay between, and then one step. False when there was no step left; what still lay there is done all the same.
+    /// `World::events` is the caller's to drain.
+    pub fn step(&mut self, w: &mut World) -> bool {
+        self.check(w);
+        while let Some(Entry::Between(b)) = self.tape.entries.get(self.next) {
+            b.on(w);
+            self.eyes = self.eyes.between(w);
+            self.next += 1;
+            self.check(w);
+        }
+        let Some(Entry::Steps { n, given, look }) = self.tape.entries.get(self.next) else { return false };
+        w.step(&given.input());
+        self.eyes = self.eyes.step(w, given, *look);
+        self.at += 1;
+        self.done += 1;
+        if self.done >= *n { (self.done, self.next) = (0, self.next + 1); }
+        self.check(w);
+        true
+    }
+    /// Holds the world to the marks that lie here.
+    fn check(&mut self, w: &World) {
+        while let Some(Entry::Mark(m)) = self.tape.entries.get(self.next) {
+            if self.parted.is_none() && self.tells() {
+                let now = marked(w);
+                if now == *m { self.from = self.at; } else { self.parted = Some(Parted { from: self.from, to: self.at, parts: unlike(&self.tape.parts, m, &now) }); }
+            }
+            self.next += 1;
+        }
+    }
+    /// Where the player was looking after the last step.
+    pub fn view(&self) -> View { self.eyes.view }
+    /// How many steps have been taken.
+    pub fn at(&self) -> u32 { self.at }
+    /// The first stretch in which this world went another way than the one on the tape, as far as has been played.
+    pub fn parted(&self) -> Option<&Parted> { self.parted.as_ref() }
+    /// Whether the marks were made by the count this build makes. If not, `parted` never says anything.
+    pub fn tells(&self) -> bool { self.tape.count == COUNT }
+}
+
+fn marked(w: &World) -> Vec<u32> { sums(w).iter().map(|s| (s.1 ^ s.1 >> 32) as u32).collect() }
+
+struct Sum(u64);
+impl Sum {
+    fn new() -> Sum { Sum(0xcbf2_9ce4_8422_2325) }
+    fn n(&mut self, v: u64) { self.0 = (self.0 ^ v).wrapping_mul(0x100_0000_01b3).rotate_left(23); }
+    fn i(&mut self, v: &[i32]) { for v in v { self.n(*v as u32 as u64); } }
+    fn u(&mut self, v: &[usize]) { self.n(v.len() as u64); for v in v { self.n(*v as u64); } }
+    fn b(&mut self, v: &[bool]) { for v in v { self.n(*v as u64); } }
+    fn f(&mut self, v: &[f32]) { for v in v { self.n(v.to_bits() as u64); } }
+    /// Names and small things only: it is slow, and whatever has fields changes its text when it gets another.
+    fn t(&mut self, v: &dyn Debug) { let _ = write!(self, "{v:?};"); }
+    fn body(&mut self, b: &Body) {
+        self.n(b.skin.len() as u64);
+        for s in &b.skin { self.n(s.stuff as u64 | (s.held as u64) << 8 | (s.heat as u64) << 16 | (s.frail as u64) << 24 | (s.worth.to_bits() as u64) << 32); }
+        self.f(&[b.leak, b.spent, b.roast]);
+        self.i(&[b.left as i32, b.worn as i32, b.hot as i32, b.warm as i32]);
+    }
+    fn grain(&mut self, g: &Grain) { self.f(&[g.x, g.y, g.h, g.vx, g.vy, g.vh, g.heat, g.t, g.worth]); self.n(g.stuff as u64 | (g.mind as u64) << 8 | (g.pinned as u64) << 16 | (g.iron as u64) << 17 | (g.claimed() as u64) << 18); }
+}
+impl Write for Sum { fn write_str(&mut self, s: &str) -> std::fmt::Result { for b in s.bytes() { self.n(b as u64); } Ok(()) } }
+
+/// A number for every part of the world that decides how it goes on, by name. Field by field, so that a build in which
+/// something has got a new field can still be held to a tape from before it.
+///
+/// Not in it, because nothing follows from them: words (`notice`, `prompt`, `lore.unknown`), `events`, `lights`, `tread`, `traces` and `smoke`, colours, `rev`s,
+/// what is worked out afresh from the rest (the fields that lead somewhere, `Below`) and room to work in. Not in it, because
+/// they are private to their modules: which body a grain is climbing onto, how pieces and lost weapons tumble (a piece is only counted), how
+/// fast furniture sinks, which way round a creature circles, oil about to drip, what the player let loose a moment ago (`fate`), whether a door's leaf is lit, and the place at
+/// which pools, growth and marks go on. Those show in what is here as soon as they do anything, so at worst a parting is named a mark late.
+pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
+    let part = |name: &'static str, go: &dyn Fn(&mut Sum)| { let mut h = Sum::new(); go(&mut h); (name, h.0) };
+    // Every field by name, so that a new one has to be thought of here. Those with an underscore are left out for the reasons above.
+    let World { seed: _, cycle: _, delver: _, floor: f, depth: _, phase: _, phase_t: _, time: _, dwell: _, grains: _, fires: _, building: _, pools: _, props: _, lost: _, stores, met: _, fallen, growth: _, life, sky, green, player: p, mobs: _,
+        lights: _, alarm: _, heat: _, warden_says: _, toll: _, prompt: _, secrets, hoard, wonder, notice: _, notice_at: _, mapped: _, lore: _, arena: _, boss: _, memory: _, stats: _, ended_by: _, fate, deeds: _, events: _, tread: _, traces: _, smoke: _, ways, sim: s } = w;
+    vec![
+        part("run", &|h| {
+            h.i(&[w.seed as i32, w.cycle as i32, w.depth as i32, w.delver as i32, w.phase as i32, w.toll, w.stats.taken, w.stats.spent, w.stats.lives_lost, w.stats.kills, w.stats.rooms]);
+            h.f(&[w.phase_t, w.time, w.dwell, w.alarm, w.heat, w.stats.seconds]);
+            h.b(&[w.mapped, w.stats.floor_lamp, ways.above]);
+            h.i(&[ways.by as i32, ways.dives as i32, ways.open as i32]);
+            h.n(w.met);
+            for c in &w.lore.charge { h.n(*c as u64); }
+            for d in &w.deeds { h.n(*d as u64); }
+            // What has been tried is not paid for again. How lives went is only told.
+            if fate.tried != 0 { h.n(fate.tried); }
+        }),
+        // The next two throws of a copy stand for the dice.
+        part("dice", &|h| if let Some(mut r) = s.rng.clone() { h.i(&[r.next() as i32, r.next() as i32]); }),
+        part("player", &|h| {
+            h.f(&[p.x, p.y, p.vx, p.vy, p.face, p.act_t, p.ready_at, p.shove_at, p.safe_until, p.ether, p.blade_lit_until, p.oil, p.raise, p.sees, p.swift_until, p.mire_until, p.gloom_until, p.exposure]);
+            h.b(&[p.moving, p.sprinting, p.lamp_up, p.gear.cracked]);
+            h.i(&[p.act as i32, p.weapon as i32, p.lives, p.max_lives, p.gems, p.keys, p.kits, p.charges, p.slots as i32, p.room]);
+            h.u(&p.weapons.iter().map(|k| *k as usize).collect::<Vec<_>>());
+            for of in [&p.items, &p.known] { h.u(&of.iter().map(|k| *k as usize).collect::<Vec<_>>()); }
+            h.u(&p.relics.iter().map(|k| *k as usize).collect::<Vec<_>>());
+            h.f(&p.gear.dull);
+            if let Some((of, b)) = &p.gear.plates { h.n(*of as u64); h.body(b); }
+            for (k, e) in p.gear.bound.edges.iter().enumerate() { if let Some(e) = e { h.i(&[k as i32, e.stuff as i32, e.left as i32]); } }
+            for (k, c) in p.gear.bound.coats.iter().enumerate() { if let Some(c) = c { h.i(&[k as i32, c.stuff as i32, c.left as i32]); } }
+            for (of, n) in p.craft.store.all() { h.i(&[of as i32, n as i32]); }
+            h.n(p.craft.power as u64); h.f(&[p.craft.held]); h.b(&[p.craft.turned]);
+            // Only what there is of it, so that a tape from before there were debts still holds.
+            if p.owed > 0 { h.i(&[p.owed]); }
+        }),
+        part("creatures", &|h| for m in &w.mobs {
+            h.i(&[m.id as i32, m.kind as i32, m.mode as i32, m.hp, m.max_hp, m.room, m.wounds]);
+            h.f(&[m.x, m.y, m.h, m.face, m.t, m.hurt_until, m.v, m.since, m.tx, m.ty, m.timer, m.fed]);
+            h.b(&[m.moving, m.gone, m.clad, m.flag]);
+            let k = &m.wits;
+            h.t(&(k.by, k.want, k.sap));
+            h.t(&(k.heard, k.wants));
+            h.b(&[k.landed, k.ran, k.icy, k.stiff, k.mixed]);
+            h.f(&[k.wore, k.dares_at, k.still_until, k.chill, k.looks_at, k.hungry_at, k.bites_at, k.squeals_at, k.full_until]);
+            h.body(&m.body);
+            for g in &m.maw { h.grain(g); }
+        }),
+        part("floor", &|h| {
+            h.i(&[f.seed as i32, f.w, f.h, f.toll, f.free_gems, f.exit_room as i32]);
+            h.f(&[f.start.0, f.start.1, f.exit.0, f.exit.1]);
+            for (t, g) in f.tiles.iter().zip(&f.flags) { h.n((*t as u64) << 8 | *g as u64); }
+            h.u(&f.opened);
+            for r in &f.rooms { h.i(&[r.kind as i32, r.x, r.y, r.w, r.h]); h.b(&[r.visited, r.charted, r.marked, r.felt]); }
+        }),
+        part("doors", &|h| {
+            for d in &f.doors { h.i(&[d.kind as i32, d.x, d.y, d.hits]); h.f(&[d.open, d.grate_until]); h.b(&[d.locked, d.barred, d.jammed, d.seen, d.broken]); }
+            for l in &w.building.leaves { h.n(l.door as u64); h.body(&l.body); }
+            h.f(&s.door_shut_at);
+            for (i, until) in &s.iced { h.n(*i as u64); h.f(&[*until]); }
+        }),
+        part("things", &|h| {
+            for t in &f.things { h.i(&[t.kind as i32, t.room as i32, t.state as i32, t.n]); h.f(&[t.x, t.y, t.t, t.face]); h.b(&[t.solid, t.on, t.gone]); h.t(&t.goods); h.n(t.puzzle as u64); }
+            for k in fallen { h.t(k); }
+        }),
+        part("walls", &|h| {
+            for m in &w.building.marked { h.i(&[m.x, m.y]); for c in &m.chips { h.n(c.side as u64); h.f(&[c.along, c.h, c.r]); } }
+            for k in w.building.weak.iter().chain(&s.gaps) { h.i(&[k.x, k.y, k.room as i32]); h.f(&[k.ground, k.left]); }
+            for k in &w.building.falls { h.n(k.thing as u64); h.f(&[k.x, k.y, k.at]); }
+            h.n(w.building.rests.len() as u64);
+        }),
+        part("stores", &|h| for k in stores { h.u(&[k.gate, k.stuff as usize]); h.f(&[k.left, k.from.unwrap_or(-1.)]); }),
+        part("secrets", &|h| {
+            for k in &secrets.hollows { h.b(&[k.open]); }
+            for k in &secrets.stowed { h.u(&[k.thing]); }
+            for k in &secrets.seams { h.u(&[k.thing]); h.f(&[k.left]); }
+            for k in &secrets.frozen { h.f(&[k.at.0, k.at.1]); }
+        }),
+        part("hoard", &|h| {
+            for c in hoard { h.u(&[c.thing, c.whose as usize]); h.t(&c.holds); h.b(&[c.known]); }
+            if let Some(m) = wonder { h.u(&[m.what as usize, m.room]); h.f(&[m.at.0, m.at.1, m.since, m.dark]); h.i(&[m.rung as i32]); h.b(&[m.seen, m.read]); }
+        }),
+        part("furniture", &|h| for k in &w.props { h.n(k.thing as u64); h.n(k.holds.map_or(0, |s| s as u64 + 1)); h.f(&[k.left, k.hole.0, k.hole.1, k.sunk]); h.body(&k.body); }),
+        part("lost", &|h| for l in &w.lost { h.i(&[l.id as i32, l.owner as i32, l.figure as i32]); h.b(&[l.rests, l.suit.is_some()]); h.f(&[l.at.0, l.at.1, l.at.2, l.v.0, l.v.1, l.v.2, l.spin.0, l.spin.1, l.spin.2, l.t, l.suit.unwrap_or(0.)]); for q in &l.parts { h.f(&[q.at.0, q.at.1, q.at.2]); } if let Some(k) = &l.shard { h.f(&[k.mass]); h.b(&[k.rooted]); h.n(k.of as u64); } h.body(&l.body); }),
+        part("grains", &|h| { for g in &w.grains { h.grain(g); } h.n(s.pieces.len() as u64); for (i, k) in s.heaps.iter().enumerate().filter(|k| *k.1 > 0) { h.n((i as u64) << 16 | *k as u64); } }),
+        part("fires", &|h| { for k in &w.fires { h.i(&[k.x, k.y]); h.f(&[k.heat, k.fuel]); } for (at, by) in &s.sparks { h.i(&[at.0, at.1, *by as i32]); } for at in &s.doused { h.i(&[at.0, at.1]); } }),
+        part("pools", &|h| for c in &w.pools.cells { h.n((c.at as u64) << 8 | c.stuff as u64); h.f(&[c.deep, c.warm]); }),
+        part("growth", &|h| {
+            for c in &w.growth.cells { h.n((c.at as u64) << 8 | c.stuff as u64); h.f(&[c.deep, c.warm]); }
+            h.u(&s.caps);
+            for (at, of) in &s.rot { h.n((*at as u64) << 8 | *of as u64); }
+            for g in &s.glows { h.f(&[g.0, g.1, g.2]); }
+            for (who, way) in &s.bitten { h.n(*who as u64); h.f(&[*way]); }
+            h.b(&[s.wild]);
+        }),
+        part("life", &|h| {
+            h.t(&life.climes);
+            for m in &w.mobs { h.n(m.id as u64); h.t(&m.soul); }
+        }),
+        part("weather", &|h| if sky.on { h.n(sky.seed as u64); h.n(sky.clock.to_bits()); h.f(&[sky.soaked, sky.lying]); h.t(&sky.fixed); }),
+        part("green", &|h| for t in &green.tufts { h.n(t.sort as u64); h.f(&[t.high, t.full, t.worn, t.burnt]); }),
+        part("trials", &|h| {
+            if let Some(a) = &w.arena { h.f(&[a.x, a.y, a.from, a.until, a.angle, a.inner, a.outer]); h.i(&[a.arms as i32, a.room]); }
+            if let Some(m) = &w.memory { h.i(&[m.room, m.show, m.expect as i32]); h.i(&m.order); h.f(&[m.t]); h.b(&[m.playing]); }
+            if let Some(b) = &w.boss { h.i(&[b.hp, b.max, b.beat]); h.f(&[b.x, b.y, b.progress, b.radius]); h.b(&[b.warning, b.outer]); let c = &b.crown; h.n(c.by as u64); h.f(&[c.to, c.fed]); h.u(&[c.runs, c.dam.map_or(0, |d| d + 1)]); }
+        }),
+        part("the Warden's mind", &|h| { let m = &s.warden; h.f(&[m.lured_until, m.scent_at, m.back_at, m.beat_at, m.search, m.braced_until, m.bit_until, s.stolen, s.pulled]); h.b(&[m.learned, m.kept_out]); h.i(&[m.wounds]); }),
+        part("the rest", &|h| {
+            for v in [&s.walk, &s.thru, &s.shun, &s.deaf] { h.b(v); }
+            for n in &s.noises { h.f(&[n.x, n.y, n.r]); h.b(&[n.mine]); }
+            for (room, until) in &s.wards { h.n(*room as u64); h.f(&[*until]); }
+            h.f(&[s.stride, s.loud_at, s.still, s.lamp_for, s.draft_at, s.beat_t, s.pitch, s.swing_tilt, s.coming, s.hiss_at, s.frost_at]);
+            h.b(&[s.dirty, s.struck, s.books_used, s.told_husk, s.told_dull]); h.b(&s.bought);
+            h.i(&[s.heat_band as i32, s.next_id as i32, s.same_side as i32, s.lore_seed as i32, s.beat as i32, s.sink as i32]);
+            h.t(&(s.plate_under, s.edge)); h.u(&s.drawn);
+            for (of, n) in s.salvaging.all() { h.i(&[of as i32, n as i32]); }
+            for n in &s.owing { h.n(*n as u64); }
+        }),
+    ]
+}

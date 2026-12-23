@@ -209,7 +209,7 @@ impl World {
     /// What Use says of plates on the floor, if they are any use.
     pub(crate) fn offers_suit(&self, l: &crate::lost::Lost) -> Option<&'static str> {
         if l.suit.is_none() || !l.rests || self.player.gear.armour() > SUIT_FULL { return None; }
-        Some(if self.player.gear.plates.is_some() { "Patch your plates with his" } else { "Put on the dead man's plates" })
+        Some(match &self.player.gear.plates { None => "Put on the dead man's plates", Some(p) if p.0 == l.figure => "Patch your plates with his", _ => "Change your plates for his" })
     }
     pub(crate) fn put_on(&mut self, id: u32) {
         let Some(k) = self.lost.iter().position(|l| l.id == id) else { return };
