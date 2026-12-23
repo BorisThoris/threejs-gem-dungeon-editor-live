@@ -112,7 +112,7 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
         if ((by & 10u) == 0u && (by & 128u) != 0u) { ao *= nook(max(r, d), 0.6); }
     } else {
         // Damp climbs from the floor.
-        if (!wild) { color *= mix(0.72, 1.0, smoothstep(0.0, 0.7, d)); }
+        if (!wild && (g.sun.w < 0.5 || (by & 8u) != 0u)) { color *= mix(0.72, 1.0, smoothstep(0.0, 0.7, d)); }
         let k = broken(m.at, out_, color, n);
         color = k.color; n = k.n; glow *= k.whole; gloss *= k.whole;
     }
@@ -182,7 +182,7 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
     if (kind != 1u && !water) {
         // On the floor by where it is, up a wall by what grows at its foot, as high as that is thick.
         var v = grown(m.at.xy, m.at.xy, 0.0, color, ao);
-        if (wall) { v = grown(m.at.xy + out_.xy * 0.13, vec2f(dot(m.at, side), m.at.z), 0.1 + 0.36 * max(m.at.z - m.base, 0.0), color, ao); }
+        if (wall) { v = grown(m.at.xy + out_.xy * 0.13, vec2f(dot(m.at, side), m.at.z), 0.1 + 0.36 * max(select(m.at.z - m.base, d, g.sun.w > 0.5), 0.0), color, ao); }
         if (v.is) { color = v.color; glow = v.glow; gloss = 0.06; n = normalize(n + (side * v.n.x + top * v.n.y) * 0.9); marked = v.marked; }
     }
     var o: Surface;
@@ -435,7 +435,10 @@ fn earth(m: Mid, face: bool, up: vec2f, over: bool) -> vec3f {
     let k = floor(tone * 5.0) / 4.0;
     switch kind {
         case 1u: { // Meadow: green in the hollows, gold where it is dry.
-            let gold = floor(clamp((broad - 0.42) * 3.0 + (fine - 0.5) * 0.5, 0.0, 1.0) * 4.0) / 4.0;
+            // Deep soil (`rich` in earth.rs) stays green, but for a bare patch here and there.
+            let rich = select(m.base, 0.0, face);
+            if (rich > 0.0 && noise(p * 0.055 + 60.0) * 0.8 + 0.2 * noise(p * 0.3) + 0.12 * (fine - 0.5) > 0.68) { return mix(vec3f(0.12, 0.085, 0.05), vec3f(0.31, 0.235, 0.145), k); }
+            let gold = floor(clamp((broad - 0.42) * 3.0 + (fine - 0.5) * 0.5, 0.0, 1.0) * (1.0 - 0.85 * rich) * 4.0) / 4.0;
             return mix(mix(vec3f(0.035, 0.07, 0.022), vec3f(0.115, 0.165, 0.05), k), mix(vec3f(0.1, 0.092, 0.032), vec3f(0.27, 0.225, 0.09), k), gold);
         }
         case 2u: { return mix(mix(vec3f(0.02, 0.04, 0.014), vec3f(0.07, 0.115, 0.03), k), mix(vec3f(0.05, 0.03, 0.014), vec3f(0.15, 0.085, 0.032), k), floor(clamp((broad - 0.35) * 2.6, 0.0, 1.0) * 3.0 + fine * 0.8) / 3.8); }

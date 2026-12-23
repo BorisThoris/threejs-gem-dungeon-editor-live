@@ -212,7 +212,7 @@ impl Floor {
         if ceil < SKY { self.over[i] = if self.tiles[i].open() { ceil + 0.75 } else { self.ceil[i].max(ceil + 0.5) }; }
         (self.tiles[i], self.flags[i], self.room_at[i], self.ground[i], self.ceil[i], self.soil[i]) = (Tile::Floor, 0, spot as i16, ground, ceil, Soil::Built);
     }
-    fn wall(&mut self, x: i32, y: i32, ground: f32, top: f32) {
+    pub(crate) fn wall(&mut self, x: i32, y: i32, ground: f32, top: f32) {
         let i = (y * self.w + x) as usize;
         (self.tiles[i], self.flags[i], self.room_at[i], self.ground[i], self.ceil[i], self.over[i], self.soil[i]) = (Tile::Wall, SOLID | OPAQUE, -1, ground, top, 0., Soil::Built);
     }
@@ -222,8 +222,9 @@ impl Floor {
         let (x0, y0, w, h) = YARD;
         let g = YARD_H;
         for y in y0 - 1..=y0 + h { for x in x0 - 1..=x0 + w {
-            if x < x0 || y < y0 || x == x0 + w || y == y0 + h { self.wall(x, y, g - 1., g + crate::earth::top(self.seed, x, y)); } else { self.plot(x, y, Spot::Yard, g, SKY); }
+            if x < x0 || y < y0 || x == x0 + w || y == y0 + h { self.wall(x, y, g - 1., g + 2.75); } else { self.plot(x, y, Spot::Yard, g, SKY); }
         } }
+        for y in y0 - 2..=y0 + h + 1 { for x in x0 - 2..=x0 + w + 1 { if crate::earth::walled(x, y) { self.wall(x, y, g - 1., g + crate::earth::top(self.seed, x, y)); } } }
         for y in y0 - 7..y0 { for x in 51..=60 {
             let tower = !(53..=58).contains(&x);
             if (54..=57).contains(&x) && y > y0 - 5 { self.plot(x, y, Spot::Gate, g, g + 3.); self.over[(y * self.w + x) as usize] = g + 4.; } else { self.wall(x, y, g - 1., g + if tower { 4.75 } else { 4. }); }
@@ -324,7 +325,10 @@ impl Floor {
                 let off = (lumps(self.seed ^ 10, x as i32, y as i32, 5.) - 0.5) * 2.4;
                 for (dx, dy) in [(0., 0.), (0.6, 0.6)] {
                     let (x, y) = (x + off + dx, y + off * 0.6 + dy);
-                    let i = self.idx(x, y + crate::earth::round(self.seed, x.floor() as i32, y.floor() as i32) as f32);
+                    let y = y + crate::earth::round(self.seed, x.floor() as i32, y.floor() as i32) as f32;
+                    // On the side of a bank there is room for one behind the other, and turf has taken some of that.
+                    if crate::earth::regrown(self.seed, x.floor() as i32, y.floor() as i32, dx > 0.) { continue; }
+                    let i = self.idx(x, y);
                     if self.tiles[i] == Tile::Floor && self.ceil[i] >= SKY && self.soil[i] != Soil::Built { self.soil[i] = Soil::Path; }
                 }
             }

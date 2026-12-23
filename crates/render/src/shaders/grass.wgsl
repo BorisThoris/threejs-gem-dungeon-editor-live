@@ -71,8 +71,8 @@ fn thick(away: f32) -> f32 { return clamp(1.12 - away * 0.075, 0.1, 1.0) * (1.0 
     let n = normalize(vec3f(-lean * 0.35, 1.0) - g.fwd.xyz * vec3f(0.35, 0.35, 0.0));
     var c = to_linear(v.look.rgb);
     if (!head) {
-        // The colours of the ground it stands on (`earth` in level.wgsl), so that a meadow goes on where its blades end.
-        let gold = clamp((noise(foot.xy * 0.17 + 5.0) - 0.42) * 3.0 + (v.look.g - 0.5) * 0.7, 0.0, 1.0);
+        // On deep soil no blade is dry: that is a 0. The colours of the ground it stands on (`earth` in level.wgsl), so that a meadow goes on where its blades end.
+        let gold = clamp((noise(foot.xy * 0.17 + 5.0) - 0.42) * 3.0 + (v.look.g - 0.5) * 0.7, 0.0, 1.0) * select(1.0, 0.2, v.look.g == 0.0);
         let k = 0.55 + 0.6 * v.look.r;
         c = mix(vec3f(0.12, 0.23, 0.04), vec3f(0.36, 0.30, 0.08), gold) * k;
         if (sort == 1u) { c = vec3f(0.06, 0.15, 0.035) * k; }
