@@ -218,7 +218,9 @@ fn what_has_set_breaks_off_in_lumps() {
         if old { for s in &mut w.mobs[0].body.skin { s.frail = 0; } }
         let (left, worth) = (w.mobs[0].body.left, all(&w));
         let hurt = blow(&mut w, 1.2, -0.85);
-        assert!((all(&w) - worth).abs() < 0.5);
+        // What has come off may get up, and pays for that.
+        let paid: f32 = w.events.iter().filter(|e| e.kind == Ev::HuskRise).map(|e| e.n).sum();
+        assert!((all(&w) + paid - worth).abs() < 0.5, "{} and {paid} of {worth}", all(&w));
         (hurt, (left as f32 - w.mobs[0].body.left as f32) / w.mobs[0].body.skin.len() as f32)
     };
     let (set, runs) = (legs(true, Weapon::Sword, false), legs(false, Weapon::Sword, false));

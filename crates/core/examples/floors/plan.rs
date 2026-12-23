@@ -201,6 +201,10 @@ pub const MOBS: &[(MobKind, Look)] = { use MobKind::*; &[
     mob(Gob, 'O', TEAL[5]),
     mob(Olm, 'A', LINEN[5]),
     mob(Chiton, 'J', STONE[5]),
+    mob(Cinder, 'Z', FIRE[4]),
+    mob(Prism, 'X', TEAL[5]),
+    mob(Briar, 'Y', MOSS[3]),
+    mob(Mimic, 'Q', WOOD[5]),
 ] };
 const DOORS: &[(DoorKind, Rgb)] = &[(DoorKind::Door, [190, 124, 56]), (DoorKind::Vault, [240, 210, 60]), (DoorKind::Crack, [170, 110, 255]), (DoorKind::Arch, [150, 146, 160])];
 const WEAK: Rgb = [255, 120, 30];

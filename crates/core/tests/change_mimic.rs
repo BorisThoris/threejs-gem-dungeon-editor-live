@@ -101,10 +101,10 @@ fn whoever_strikes_first_has_the_better_of_it() {
     assert!(shut < awake && awake <= 8, "{shut} against {awake}");
 }
 
-/// It is wood, and burns; it gets up for that.
+/// It is wood, and burns; it gets up for that. What it comes to is gone after a time, as all the dead are.
 #[test]
 fn fire_wakes_it_and_ends_it() {
-    let after = |lit: bool| { let mut w = with(5.); if lit { w.lab_light(AT.0, AT.1); } look(&mut w, 0.6, UP); let shut = w.mobs[0].mode == Mode::Sleep; for _ in 0..60 * 20 { (w.player.x, w.player.y) = (3.5, 11.); step(&mut w, Input { aim: Some(DOWN), ..Default::default() }); } (shut, w.mobs[0].hp) };
+    let after = |lit: bool| { let mut w = with(5.); if lit { w.lab_light(AT.0, AT.1); } look(&mut w, 0.6, UP); let shut = w.mobs[0].mode == Mode::Sleep; for _ in 0..60 * 20 { (w.player.x, w.player.y) = (3.5, 11.); step(&mut w, Input { aim: Some(DOWN), ..Default::default() }); } (shut, w.mobs.first().map_or(0, |m| m.hp)) };
     let (lit, not) = (after(true), after(false));
     assert!(!lit.0 && lit.1 < nature(MobKind::Mimic).unwrap().hp, "{lit:?}");
     assert_eq!(not, (true, nature(MobKind::Mimic).unwrap().hp));
