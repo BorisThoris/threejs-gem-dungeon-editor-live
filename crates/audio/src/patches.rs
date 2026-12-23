@@ -66,7 +66,7 @@ pub fn manner(ev: Ev) -> Manner {
         Tread => (3, 4.5, 0.),
         Groan => (5, 6., 0.),
         // Never the voices of a blow, and the fall itself has the music's place already.
-        Lands => (4, 7., 0.),
+        PieceDown => (4, 7., 0.),
         RatSqueak | ToadCroak | ToadPlop | BatsStir | WispCalls | Splash => (4, 5., 0.),
         EnterRoom | Notice | MothSettles | Draft => (1, 4., 0.),
         _ => (5, 5.5, 0.),
@@ -163,7 +163,7 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
         Tread => touch::foot(k, Touch::of(m.n)),
         WardenStep => touch::foot(k, Touch::of(m.n)),
         Groan => touch::groan(k, Touch::of(m.n)),
-        Lands => touch::lands(k, Touch::of(m.n), m.run),
+        PieceDown => touch::lands(k, Touch::of(m.n), m.run),
         Splash => touch::foot(k, Touch::of(m.n)),
 
         // --- the player's own hands ---
@@ -352,7 +352,7 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
             k.t(Tone { src: Noise, pass: Some(Band), c: 190., cto: 60., ct: 1., q: 1.1, a: 0.1, h: 0.3, d: 2.2, amp: 0.9, ..T });
             k.grit(90., 1300., 0.6, 1.1, 0.7, 0.18); k.grit(40., 3200., 0.7, 0.9, 0.4, 0.3);
         }
-        // Knocked in. Most of its pieces are heard as each comes down (`Lands`); here are only the splinters.
+        // Knocked in. Most of its pieces are heard as each comes down (`PieceDown`); here are only the splinters.
         Smash => {
             let t = Touch::of(m.n);
             touch::strike(k, t, 0.6, 0.);

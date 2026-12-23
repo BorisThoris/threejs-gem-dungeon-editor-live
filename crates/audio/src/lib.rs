@@ -49,13 +49,13 @@ impl Listener {
         if let Some(p) = &mut self.purse { p.3 += dt; if p.3 >= 0.15 { handful = Some(Event { kind: Ev::Unravel, n: p.0, x: p.1, y: p.2, ..Default::default() }); self.purse = None; } }
         if world.is_none() { self.purse = None; }
         if let Some(w) = world {
-            let hear = |x: f32, y: f32| { let at = self.ears.hear(&w.floor, x, y, patches::manner(Ev::Lands).reach); Place { gain: at.gain.min(1.), ..at } };
-            for e in events.iter().filter(|e| e.kind == Ev::Lands) { let at = hear(e.x, e.y); if at.gain >= 0.004 && let Some(n) = touch::heard(w, e) { self.heap.add(touch::Touch::of(n), at); } }
+            let hear = |x: f32, y: f32| { let at = self.ears.hear(&w.floor, x, y, patches::manner(Ev::PieceDown).reach); Place { gain: at.gain.min(1.), ..at } };
+            for e in events.iter().filter(|e| e.kind == Ev::PieceDown) { let at = hear(e.x, e.y); if at.gain >= 0.004 && let Some(n) = touch::heard(w, e) { self.heap.add(touch::Touch::of(n), at); } }
             let slides = self.heap.slides(w, if paused { 0. } else { dt }, hear);
-            self.heap.next(dt, |t, at| send(Cmd::Play { ev: Ev::Lands, n: t.pack(), at }));
-            if let Some((t, at)) = slides { send(Cmd::Play { ev: Ev::Lands, n: t.pack(), at }); }
+            self.heap.next(dt, |t, at| send(Cmd::Play { ev: Ev::PieceDown, n: t.pack(), at }));
+            if let Some((t, at)) = slides { send(Cmd::Play { ev: Ev::PieceDown, n: t.pack(), at }); }
         } else { self.heap = heap::Heap::default(); }
-        for e in events.iter().filter(|e| !matches!(e.kind, Ev::Unravel | Ev::Grain | Ev::Lands)).chain(&handful) {
+        for e in events.iter().filter(|e| !matches!(e.kind, Ev::Unravel | Ev::Grain | Ev::PieceDown)).chain(&handful) {
             let m = patches::manner(e.kind);
             let at = match world { Some(w) if m.reach > 0. => self.ears.hear(&w.floor, e.x, e.y, m.reach), _ => HERE };
             if at.gain < 0.004 { continue; }

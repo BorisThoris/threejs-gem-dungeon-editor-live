@@ -410,7 +410,7 @@ impl Ether {
                 }
             },
             // And off what lands: every way, and in its own colour.
-            Ev::Lands => if let Some(s) = Stuffs::ALL.get(e.n as usize) {
+            Ev::PieceDown => if let Some(s) = Stuffs::ALL.get(e.n as usize) {
                 let dust = gem_core::groan::crumb(*s);
                 for _ in 0..(e.cells as usize / 8).clamp(6, 60) {
                     let (b, v, life, k) = (self.ball(0.1), self.ball(1.7), self.span(2.5, 5.), self.span(0.8, 1.25));

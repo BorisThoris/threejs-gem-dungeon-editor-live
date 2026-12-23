@@ -64,7 +64,7 @@ pub fn heard(w: &World, e: &Event) -> Option<f32> {
         Ev::Smash => thing(*Figure::ALL.get((e.cells as usize).checked_sub(1)?)?, 1.),
         Ev::DoorFall => { let d = w.floor.doors.iter().find(|d| { let c = d.center(); (c.0 - e.x).hypot(c.1 - e.y) < 1. })?; Touch { state: State::Whole, ..thing(gem_core::doors::figure(&w.floor, d), 1.) } }
         // A piece of something, on whatever lies there.
-        Ev::Lands => {
+        Ev::PieceDown => {
             let at = here();
             Touch { on: *Stuff::ALL.get(e.n as usize)?, by: at.on, state: if at.state == State::Hollow { State::Hollow } else { State::Whole }, size: crate::heap::weighs(e.cells as f32), force: e.n.fract() * 1.2, mail: 0. }
         }

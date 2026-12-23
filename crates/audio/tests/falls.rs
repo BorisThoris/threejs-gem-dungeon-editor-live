@@ -25,8 +25,8 @@ fn a_piece_is_heard_as_what_it_is_and_where_it_falls() {
     let mut w = lab();
     let heard = |w: &World, s: Stuff, cells: u64| {
         let mut out = None;
-        let e = Event { kind: Ev::Lands, x: w.player.x + 1., y: w.player.y, n: s as usize as f32 + 0.4, cells, ..Default::default() };
-        Listener::default().frame(Some(w), View::default(), &[e], false, 1., 1., DT, |c| if let Cmd::Play { ev: Ev::Lands, n, .. } = c { out = Some(Touch::of(n)); });
+        let e = Event { kind: Ev::PieceDown, x: w.player.x + 1., y: w.player.y, n: s as usize as f32 + 0.4, cells, ..Default::default() };
+        Listener::default().frame(Some(w), View::default(), &[e], false, 1., 1., DT, |c| if let Cmd::Play { ev: Ev::PieceDown, n, .. } = c { out = Some(Touch::of(n)); });
         out.expect("heard at once")
     };
     let (a, b) = (heard(&w, Stuff::Wood, 60), heard(&w, Stuff::Stone, 4000));
@@ -34,7 +34,7 @@ fn a_piece_is_heard_as_what_it_is_and_where_it_falls() {
     w.lab_pour(Stuff::Water, w.player.x + 1., w.player.y);
     assert_eq!(heard(&w, Stuff::Wood, 60).by, Stuff::Water);
     // Big is low, and iron is not cloth.
-    let of = |on, size| play(Ev::Lands, Touch { on, by: Stuff::Stone, size, force: 0.6, ..Touch::default() }, 1.);
+    let of = |on, size| play(Ev::PieceDown, Touch { on, by: Stuff::Stone, size, force: 0.6, ..Touch::default() }, 1.);
     assert!(high(&of(Stuff::Stone, 0.95)) < high(&of(Stuff::Stone, 0.15)) * 0.3);
     assert!(rms(&of(Stuff::Stone, 0.95)) > rms(&of(Stuff::Stone, 0.15)) * 2.);
     assert!(high(&of(Stuff::Iron, 0.4)) > high(&of(Stuff::Cloth, 0.4)) * 2.);
@@ -53,8 +53,8 @@ fn many_pieces_are_a_few_sounds() {
             w.player.lives = 9;
             w.step(&Input { aim: Some(0.), ..Default::default() });
             let events = std::mem::take(&mut w.events);
-            landed += events.iter().filter(|e| e.kind == Ev::Lands).count();
-            ears.frame(Some(&w), View::default(), &events, false, 1., 0., DT, |c| if let Cmd::Play { ev: Ev::Lands, .. } = c { played.push(i); });
+            landed += events.iter().filter(|e| e.kind == Ev::PieceDown).count();
+            ears.frame(Some(&w), View::default(), &events, false, 1., 0., DT, |c| if let Cmd::Play { ev: Ev::PieceDown, .. } = c { played.push(i); });
             rec.frame(Some(&w), View::default(), &events, false, 1., 0., DT, &mut out);
         }
         for i in &played { busiest = busiest.max(played.iter().filter(|j| (*i..*i + 60).contains(*j)).count()); }
@@ -79,7 +79,7 @@ fn a_blow_gets_through_a_fall() {
         let of = Touch { by: Stuff::Stone, size: 0.6, force: 0.8, mail: 1., ..Touch::default() };
         let mut out = vec![];
         for i in 0..24 {
-            a.apply(Cmd::Play { ev: Ev::Lands, n: of.pack(), at: HERE });
+            a.apply(Cmd::Play { ev: Ev::PieceDown, n: of.pack(), at: HERE });
             if hit && i == 16 { a.apply(Cmd::Play { ev: Ev::Hit, n: 1., at: HERE }); }
             let mut b = vec![0.; 2880 * 2];
             a.render(&mut b);
@@ -113,7 +113,7 @@ fn a_block_that_is_pushed_grates() {
     for _ in 0..800 { w.player.lives = 9; w.step(&Input::default()); w.events.clear(); }
     let k = w.lost.iter().position(|l| l.rests && l.shard.as_ref().is_some_and(|s| !s.rooted && s.of == Stuff::Stone)).expect("a block lies there");
     (w.player.x, w.player.y) = (w.lost[k].at.0 - 1.5, w.lost[k].at.1);
-    let grates = |w: &World| { let (mut e, mut n) = (Listener::default(), 0); for _ in 0..60 { e.frame(Some(w), View::default(), &[], false, 1., 1., DT, |c| if let Cmd::Play { ev: Ev::Lands, n: t, .. } = c { assert_eq!(Touch::of(t).state, State::Dragged); n += 1; }); } n };
+    let grates = |w: &World| { let (mut e, mut n) = (Listener::default(), 0); for _ in 0..60 { e.frame(Some(w), View::default(), &[], false, 1., 1., DT, |c| if let Cmd::Play { ev: Ev::PieceDown, n: t, .. } = c { assert_eq!(Touch::of(t).state, State::Dragged); n += 1; }); } n };
     assert_eq!(grates(&w), 0);
     (w.lost[k].rests, w.lost[k].v) = (false, gem_matter::V(1., 0., 0.));
     assert!((3..=5).contains(&grates(&w)));

@@ -265,7 +265,7 @@ pub enum Ev {
     /// The Crown sets off with its head down (n: 0), or runs into something that does not give (1).
     CrownReels,
     /// A piece of something comes down on what is there. n: its Stuff, and after the point its speed in tens. cells: what it weighs.
-    Lands,
+    PieceDown,
     /// Somebody cries out to its own. n: which `life::herd::Word`.
     Cry,
     /// Something with no eyes clicks, and listens. n: 0 to itself, 1 it has heard something, 2 as it strikes.
