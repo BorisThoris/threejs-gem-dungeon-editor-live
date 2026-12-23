@@ -395,3 +395,30 @@ fn a_recording_is_exact_and_repeatable() {
     assert!(rms(&a) > 0.005);
     assert!(a == take());
 }
+
+/// Under the sky there is little music, much of it nothing, and it is never louder than a floor's.
+#[test]
+fn what_is_played_above_is_quiet_and_leaves_off() {
+    for hour in 0..4 {
+        let mut a = Audio::new(SR, 5 + hour as u32);
+        a.apply(Cmd::Scene(Scene { music: 1., cue: Cue { piece: Piece::Above(hour), tension: 0., chase: false, fight: false, rage: false }, ..scene() }));
+        let (played, rest) = (hear(&mut a, 22.), { hear(&mut a, 9.); hear(&mut a, 18.) });
+        let db = |b: &[f32]| 20. * rms(b).max(1e-9).log10();
+        println!("above {hour}: {:.1} dB, then {:.1} dB", db(&played), db(&rest));
+        assert!((-50. ..-24.).contains(&db(&played)) && db(&rest) < db(&played) - 12.);
+    }
+}
+#[test]
+fn wind_rain_and_what_sings_are_heard_and_do_not_shout() {
+    for (hum, x) in [(Hum::Wind, 0.2), (Hum::Wind, 1.), (Hum::Rain, 0.2), (Hum::Rain, 1.), (Hum::Small, 0.), (Hum::Small, 1.)] {
+        let mut a = Audio::new(SR, 9);
+        let mut held = [OFF; HUMS];
+        held[hum as usize] = Level { gain: 0.6, x, ..OFF };
+        a.apply(Cmd::Scene(Scene { held, ..scene() }));
+        let b = hear(&mut a, 20.);
+        sound(&b);
+        let r = 20. * rms(&b).log10();
+        println!("{hum:?} {x}: {r:.1} dB, peak {:.2}", peak(&b));
+        assert!((-62. ..-18.).contains(&r), "{hum:?} {x} at {r} dB");
+    }
+}
