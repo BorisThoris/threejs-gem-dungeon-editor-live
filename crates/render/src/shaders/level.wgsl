@@ -63,7 +63,7 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
     var layer = i32(m.meta_.y); var seam = 1.0;
     if (any(m.ends > vec4f(0.0))) {
         let p = floor(select(m.at.xy, vec2f(dot(m.at, side), m.at.z), wall) * PPU);
-        let c = select(vec2f(m.uv.x, m.uv.y), vec2f(m.uv.x, 0.0), wall);
+        let c = select(m.uv, vec2f(fract((p.x + 0.5) / PPU * (side.x + side.y)), 0.0), wall);
         let on = select((p + 0.5) / PPU - floor(m.at.xy), c, wall || water);
         let more = mix(mix(m.ends.x, m.ends.y, on.x), mix(m.ends.z, m.ends.w, on.x), on.y) - ragged(p);
         if (more > 0.0) { layer = i32(m.meta_.w); }

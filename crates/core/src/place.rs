@@ -126,11 +126,12 @@ impl Floor {
         let i = self.idx(x + out.0 as f32 * 0.5, y + out.1 as f32 * 0.5);
         let (two, c) = self.border(i);
         // The two corners at the foot of it, and how far along from the first the point is.
-        let ((p, q), along) = match out { (1, _) => ((0, 2), y), (_, 1) => ((0, 1), x), (-1, _) => ((1, 3), y), _ => ((2, 3), x) };
+        let (p, q) = match out { (1, _) => (0, 2), (_, 1) => (0, 1), (-1, _) => (1, 3), _ => (2, 3) };
         if c[p] == 0 && c[q] == 0 { return two.0; }
         let (a, b) = (c[p] as f32 / 255., c[q] as f32 / 255.);
         // Squares are counted to the right of whoever faces it, as `level.wgsl` does.
-        let right = x * out.1 as f32 - y * out.0 as f32;
-        if a + (b - a) * (along - along.floor()) > ragged((right * FINE).floor(), (z * FINE).floor()) { two.1 } else { two.0 }
+        let to = (out.1 - out.0) as f32;
+        let qx = ((x * out.1 as f32 - y * out.0 as f32) * FINE).floor();
+        if a + (b - a) * ((qx + 0.5) / FINE * to).rem_euclid(1.) > ragged(qx, (z * FINE).floor()) { two.1 } else { two.0 }
     }
 }
