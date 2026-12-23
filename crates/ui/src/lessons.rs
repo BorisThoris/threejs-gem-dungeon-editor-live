@@ -63,7 +63,7 @@ impl Hints {
             if (e.x - w.player.x).hypot(e.y - w.player.y) > NEAR && !matches!(e.kind, Ev::Shed | Ev::HuskRise) { continue; }
             // One of those that are only rows says what kind of thing it is with its first sound.
             let like = e.mob.filter(|k| gem_core::beings::made(*k)).map(|k| gem_matter::anatomy(gem_core::ether::figure(k)));
-            if let Some(a) = like { if a.hard { self.raise(Lesson::Hard); } if a.runs_on > 0. { self.raise(Lesson::Runs); } if a.drinks { self.raise(Lesson::Drinks); } }
+            if let Some(a) = like { for (is, l) in [(a.hard, Lesson::Hard), (a.runs_on > 0., Lesson::Runs), (a.drinks, Lesson::Drinks)] { if is { self.raise(l); } } }
             match e.kind {
                 Ev::Shed => self.raise(Lesson::Pieces), Ev::HuskRise => self.raise(Lesson::Husk),
                 Ev::Clang if e.mob.is_some() && !like.is_some_and(|a| a.hard) => self.raise(Lesson::Armour), Ev::Disarm => self.raise(Lesson::Dropped), Ev::Arc => self.raise(Lesson::Charge),
