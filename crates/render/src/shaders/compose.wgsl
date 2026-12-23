@@ -23,6 +23,22 @@ fn shown(lamps: vec3f, p: vec3f, color: vec4f, n: vec3f, away: f32, to_eye: vec3
     let day = daylight(p, n, faint);
     return vec4f(color.rgb * (band(light * day.lamp, dots) + day.light) + color.rgb * glow_of(color.a) * 2.6, day.sky);
 }
+/// The least there is to see by, whatever has gone out. Every grain holds a little ether, and that glimmers in the grain's own
+/// colour, too faintly for any but an eye that has no other light. No rule counts it, and nobody is found by it.
+/// So far off, in tiles, all of it is seen; and by there no more than a trace, for the big shapes.
+const LEAST_NEAR: f32 = 2.0;
+const LEAST_FAR: f32 = 11.0;
+const LEAST_TRACE: f32 = 0.12;
+fn least(c: vec3f, color: vec3f, px: vec2i, p: vec3f, n: vec3f, to_eye: vec3f, away: f32, dots: f32) -> vec3f {
+    let own = max(luma(color), 0.002); let now = luma(c);
+    // The way a surface faces is what tells a wall from a floor and a step from its edge; what faces down has least.
+    let shape = 0.22 + 0.42 * max(n.z, 0.0) + 0.42 * max(dot(n, to_eye), 0.0) + 0.1 * min(n.z, 0.0);
+    // Pale stuff more than soot. Smoke, steam and the like take little of it close by, and more further off.
+    let want = LEAST * shape * (0.25 + 2.4 * pow(own, 0.7)) * mix(1.0, LEAST_TRACE, smoothstep(LEAST_NEAR, LEAST_FAR, away)) * (0.92 + 0.16 * dots);
+    // Only what is darker than that is raised, and only up to it: where there is light nothing changes.
+    if (now >= want) { return c; }
+    return c + mix(vec3f(0.85, 1.0, 1.2), color / own, 0.8) * max(want * (1.0 - 0.6 * cornered(px, p, n, away)) - now, 0.0);
+}
 /// What of the picture is met on a way: `much` of it, 0 if there is nothing.
 struct Glance { px: vec2i, p: vec3f, n: vec3f, away: f32, much: f32 }
 /// What a wet floor shows of the room above it: a short walk along the way out, through the picture itself.
@@ -105,5 +121,7 @@ fn glance(p: vec3f, way: vec3f, dots: f32) -> Glance {
         c = far_off(lit, away, sky);
     }
     c = weathered(c, px, p, n, way, away);
+    // Under the open sky the night has its own light.
+    if (!bare && sky < 1.0) { c = mix(least(c, color.rgb, px, p, n, -way, away, dots), c, sky); }
     return vec4f(c / g.out_.y, 1.0);
 }

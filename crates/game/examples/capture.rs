@@ -171,6 +171,7 @@ impl Reel {
 ///     ground Moss N (from here on in the Nth plain room of that biome, off real floors) | chunk SEED DEPTH ROOM, or X0 Y0 X1 Y1 (that much of a real floor and nothing else; tiles, the last one in)
 ///     show Warden|Table|.. (alone in the Assay Room, before you; an underscore is a space) | bank Iron edge 9 (that number of the bank, in this lab only)
 ///     glade|grove|above SEED (a clearing, the same with trees, the whole land) | sky HOUR CLOUD RAIN SNOW MIST WIND WARM (from here on) | lies SOAKED SNOW | bolt X Y | fell X Y A (the tree nearest to there, that way)
+///     dark (every light there is goes out, the lantern too)
 ///     set calm|flashes|contrast|captions|marks|touch [off]
 fn lab(s: &mut Studio, dir: &str, text: &str) {
     use gem_core::Mode;
@@ -272,6 +273,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "lies" => (world.sky.soaked, world.sky.lying) = (n(1), n(2)),
             "bolt" => world.lab_bolt(n(1), n(2)),
             "fell" => { let p = (n(1), n(2)); let i = (0..world.floor.things.len()).filter(|i| gem_core::green::is_tree(world.floor.things[*i].kind)).min_by(|a, b| { let d = |i: usize| { let t = &world.floor.things[i]; (t.x - p.0).hypot(t.y - p.1) }; d(*a).total_cmp(&d(*b)) }).expect("a tree"); world.lab_fell(i, n(3)); }
+            "dark" => world.lab_dark(),
             "blade" => world.lab_blade(),
             // An edge, or what a blade is wet with; so much of something to bind; and a power, worked.
             "edge" => world.lab_edge(stuff(1)),

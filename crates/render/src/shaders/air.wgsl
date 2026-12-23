@@ -49,8 +49,9 @@ const PAST_HANDS: f32 = 0.0205;
         sum += a.thick; hue += a.rgb * a.thick;
     }
     let gone = 1.0 - exp(-sum * end / 6.0);
-    // Below there is no such light but the eye's own least: the air makes none.
-    let light = vec3f(LEAST_SEEN * 0.5) + mix(g.horizon.rgb, g.fill.rgb, 0.5) * g.sun.w;
+    // Below there is no such light but the eye's own least, and little of that: what the air shows of itself lies over all that stands
+    // in it.
+    let light = vec3f(LEAST * 0.2) + mix(g.horizon.rgb, g.fill.rgb, 0.5) * g.sun.w;
     return vec4f(hue / sum * light * gone / g.out_.y, gone);
 }
 

@@ -209,8 +209,8 @@ fn smoke_at(p: vec3f) -> f32 {
 fn mist_at(z: f32, on: f32) -> f32 { return 0.085 * g.fall.z * exp(-0.7 * max(z - on - 0.2, 0.0) - 0.14 * max(on - g.zenith.w, 0.0)); }
 /// How high the ground of a tile is, whatever its heights are written in.
 fn foot(t: vec2i) -> f32 { if (g.disc.w > 0.5) { return high(t, 0).x; } return tile_at(t).a * 8.0 - 2.0; }
-/// What nobody is ever without: the eye's own least light, `LEAST` in compose.wgsl.
-const LEAST_SEEN: f32 = 0.030;
+/// What nobody is ever without: the eye's own least light. How it falls on things is `least` in compose.wgsl.
+const LEAST: f32 = 0.030;
 /// Dark, never blind: however thick the air is, it hides nothing within reach of a blade (`VEIL_NEAR`, as for the guards), no more than
 /// a third of what stands within a few steps, and further off no more than four fifths.
 fn most_hid(away: f32) -> f32 { return mix(0.32 * smoothstep(0.8, 3.0, away), 0.8, smoothstep(4.0, 12.0, away)); }
