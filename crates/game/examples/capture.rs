@@ -6,6 +6,10 @@
 //!     capture lab   <folder> --do "at 9.5 8; to 9.5 4.5; hold; hit; shot armour"      (or --script FILE; every word it knows: `lab` below)
 //!                       [--lab-room cistern|oilstore|smithy|nest|kitchen|overgrown|rot|sluice|slagvault|vault|boss|..]   (one of the dungeon's own rooms, see `scene::Place`; says where everything in it is)
 //!
+//!     capture list            (every room, biome, creature and thing there is a name for)
+//!     capture check --from CHECKOUT      (are its shaders right? no graphics card)
+//!     ... --from CHECKOUT     (its shaders and pictures instead of the ones built in: needs `--features look`)
+//!
 //! The bot plays, so a seed and a time always give the same picture.
 
 use gem_core::bot::Bot;
@@ -15,6 +19,9 @@ use gem_dungeon::{keys, store::Store};
 use gem_render::Renderer;
 use gem_ui::{Device, Press, Ui};
 use std::io::Write;
+
+#[path = "look/mod.rs"]
+mod look;
 
 struct Args(Vec<String>);
 impl Args {
@@ -40,10 +47,11 @@ impl Studio {
         // Dozen, the only way to the card from inside WSL, does not claim to be all of Vulkan.
         if cfg!(target_os = "linux") { d.flags |= wgpu::InstanceFlags::ALLOW_UNDERLYING_NONCOMPLIANT_ADAPTER; }
         let (w, h, px) = Ui::sheet();
-        let gfx = pollster::block_on(Renderer::new(&wgpu::Instance::new(d.with_env()), None, size.0, size.1, (w, h, &px))).expect("a renderer");
+        let from = a.get("--from").map(std::path::Path::new);
+        let gfx = pollster::block_on(Renderer::with_atlas(&wgpu::Instance::new(d.with_env()), None, size.0, size.1, (w, h, &px), look::atlas(from))).expect("a renderer");
         // Never film on a software renderer.
         assert!(gfx.info().contains("NVIDIA") || a.has("--any-gpu"), "not the graphics card: {}", gfx.info());
-        let mut game = Game::new(&gem_art::Atlas::load(), Store::Nowhere);
+        let mut game = Game::new(&look::atlas(from), Store::Nowhere);
         game.settings.shake = !a.has("--steady");
         if a.0.first().is_some_and(|c| c == "lab") {
             let seed = a.num("--seed", 5.) as u32;
@@ -127,6 +135,8 @@ impl Reel {
 ///     move X Y to X Y P S (walks and turns there in S seconds, P the pitch) | panel [off] | lens Stuff|Zone|Heat|Bonds|Worn|Hangs|Carries|Wet|Owner|Off | shot NAME
 ///     cost N (what a picture from here costs the card, over N readings)
 ///     page Paint|SetDown|Harm|Why|Bank|Scene|Cost [ROW TO] (the workbench, and one row of it turned to this; an underscore is a space) | do (what the page does, where you look) | back | stop | go (the lab's clock) | bring (the scene last kept, out of its line of text)
+///     ground Moss N (from here on in the Nth plain room of that biome, off real floors) | chunk SEED DEPTH ROOM, or X0 Y0 X1 Y1 (that much of a real floor and nothing else; tiles, the last one in)
+///     show Warden|Table|.. (alone in the Assay Room, before you; an underscore is a space) | bank Iron edge 9 (that number of the bank, in this lab only)
 ///     set calm|flashes|contrast|captions|marks|touch [off]
 fn lab(s: &mut Studio, dir: &str) {
     use gem_core::Mode;
@@ -219,6 +229,10 @@ fn lab(s: &mut Studio, dir: &str) {
                 s.game.tools.bench.page = page;
                 if w.len() > 3 { assert!(s.game.tools.bench.set(s.game.world.as_mut().unwrap(), page, &w[2].replace('_', " "), &w[3].replace('_', " ")), "no such row: {line:?}"); }
             }
+            "ground" => { let w = look::ground(look::biome(w[1]), w.get(2).map_or(0, |_| n(2) as usize)); s.game.view.yaw = w.player.face; look::enter(world, w); told(world); }
+            "chunk" => { let w = look::chunk(n(1) as u32, n(2) as u32, &(3..w.len()).map(|i| n(i) as i32).collect::<Vec<_>>()); s.game.view.yaw = w.player.face; look::enter(world, w); told(world); }
+            "show" => { let w = look::show(&w[1].replace('_', " ")); s.game.view.yaw = w.player.face; look::enter(world, w); }
+            "bank" => look::bank(world, stuff(1), w[2], n(3)),
             "do" => { s.game.tool(gem_ui::Tool::Do); secs = 0.02; }
             "bring" => { assert!(s.game.lab_scene(&kept), "nothing was kept"); secs = 0.02; }
             "back" => { s.game.tool(gem_ui::Tool::Back); secs = 0.02; }
@@ -294,6 +308,9 @@ const NOMINAL_GHZ: f64 = 2.9;
 
 fn main() {
     let a = Args(std::env::args().skip(1).collect());
+    if a.0.first().is_some_and(|c| c == "list") { return look::list(); }
+    if let Some(from) = a.get("--from") { look::shaders(std::path::Path::new(from)); }
+    if a.0.first().is_some_and(|c| c == "check") { return; }
     let mut s = Studio::new(&a);
     match a.0.first().map(|s| s.as_str()) {
         Some("shot") => {
