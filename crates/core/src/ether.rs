@@ -19,10 +19,11 @@ pub fn figure(kind: MobKind) -> Figure {
     use MobKind::*;
     match kind { Warden => Figure::Warden, Bonehand => Figure::Bonehand, Cutpurse => Figure::Cutpurse, Harrier => Figure::Harrier, Keeper => Figure::Keeper, Reaper => Figure::Reaper, Crown => Figure::Crown, Husk => Figure::Husk, Rat => Figure::Rat, Toad => Figure::Toad, Moth => Figure::Moth, Bats => Figure::Bat, Wisp => Figure::Wisp, Sentry => Figure::Sentry,
         Louse => Figure::Louse, Stoat => Figure::Stoat,
-        Golem => Figure::Golem, Clockwork => Figure::Clockwork, Slime => Figure::Slime, Gob => Figure::Gob }
+        Golem => Figure::Golem, Clockwork => Figure::Clockwork, Slime => Figure::Slime, Gob => Figure::Gob,
+        Olm => Figure::Olm, Chiton => Figure::Chiton }
 }
 /// Whether a creature comes apart at all. The Keeper is one stone.
-pub fn parts(kind: MobKind) -> bool { crate::beings::made(kind) || matches!(kind, MobKind::Warden | MobKind::Bonehand | MobKind::Cutpurse | MobKind::Harrier | MobKind::Rat | MobKind::Husk | MobKind::Louse | MobKind::Stoat | MobKind::Crown) }
+pub fn parts(kind: MobKind) -> bool { crate::beings::made(kind) || matches!(kind, MobKind::Warden | MobKind::Bonehand | MobKind::Cutpurse | MobKind::Harrier | MobKind::Rat | MobKind::Husk | MobKind::Louse | MobKind::Stoat | MobKind::Olm | MobKind::Chiton | MobKind::Crown) }
 /// Whether loose grains climb onto it. What the Crown loses it has lost.
 fn knits(kind: MobKind) -> bool { parts(kind) && kind != MobKind::Crown }
 /// What is left of its heat when it is fixed to a body: what burns goes out, and only what holds warmth keeps any.
@@ -31,10 +32,12 @@ fn kept(s: Stuff, heat: u8) -> u8 { if heat > ALIGHT || s.row().warmth.takes <= 
 pub fn burnable(kind: MobKind) -> bool { parts(kind) && !matches!(kind, MobKind::Warden | MobKind::Crown) && !anatomy(figure(kind)).hard }
 /// Ether in a whole creature. The Warden's keeps little, or it would be a well.
 fn worth(f: Figure) -> f32 { match f { Figure::Warden => 5., Figure::Rat | Figure::Louse => 2., Figure::Stoat => 4., Figure::Harrier => 16., Figure::Bonehand | Figure::Ironhand | Figure::Cutpurse => 12.,
-    Figure::Golem => 20., Figure::Clockwork => 8., Figure::Slime => 12., Figure::Gob => 5., _ => 0. } }
+    Figure::Golem => 20., Figure::Clockwork => 8., Figure::Slime => 12., Figure::Gob => 5.,
+    Figure::Olm => 8., Figure::Chiton => 4., _ => 0. } }
 /// What a fire may take from the player: never anything a floor needs. (A chest is wood too.)
 pub fn flammable(kind: ThingKind) -> bool { use ThingKind::*; matches!(kind, Barrel | Crate | Table | Shelf | Banner | Web | Tub | Cask | Sac | Sporecap
-    | Sluice | Post | Cleat | Boards) }
+    | Sluice | Post | Cleat | Boards
+    | Oak | Pine | Birch | Bush | Log) }
 /// The same of one that stands there: the boards of an open gate are up in its frame, out of the way of any fire.
 pub(crate) fn takes_fire(t: &Thing) -> bool { flammable(t.kind) && !(t.kind == ThingKind::Sluice && t.on) }
 /// What is in one place on a body.
@@ -467,6 +470,8 @@ impl World {
         let keen = self.sim.edge.map_or(1., |e| e.0);
         let hammer = self.hammers();
         let solid = anatomy(f).hard;
+        let mut binds = [1.; 5];
+        if gem_matter::solid(f) { use gem_matter::breaks::Breaks::*; (binds[Splinters as usize], binds[Rings as usize]) = crate::tuning::shards::BINDS; }
         if share < 1. && (blow.built || big || b.worn > 0 || solid) {
             s.order[..n].sort_unstable();
             let (mut left, mut k) = (budget, 0);
@@ -477,8 +482,8 @@ impl World {
                     let cracks = if r.cracks > 0 && blow.weight >= r.cracks { CRACKED } else { 1. };
                     if skin[i].frail > 0 { BRITTLE_COSTS } else if matches!(cut, Cut::Ball { .. }) { (r.ball * cracks / keen).max(1.) } else if hammer { (r.ball * cracks).max(1.) } else { (r.edge * cracks / keen).max(1.) }
                 } else { 1. };
-                // One inside stands for more than itself, and a blade binds in solid timber, and in iron.
-                let hard = if blow.built && slots[i].core { hard * crate::tuning::shards::CORE_WEIGHS * if matches!(skin[i].stuff.breaks(), gem_matter::breaks::Breaks::Splinters | gem_matter::breaks::Breaks::Rings) { crate::tuning::shards::BINDS } else { 1. } } else { hard };
+                // One inside stands for more than itself; and what is the same all through closes on a blade, if it is timber or iron.
+                let hard = if blow.built { hard * binds[skin[i].stuff.breaks() as usize] * if slots[i].core { crate::tuning::shards::CORE_WEIGHS } else { 1. } } else { hard };
                 left -= hard;
                 // Of what is hard all through, only what it costs beyond flesh was stopped.
                 // On a big one what is brittle stops nothing: it goes, and what is under it is hit.
@@ -708,9 +713,11 @@ impl World {
         self.secrets_step();
         self.stores_step();
         self.bleed();
+        self.sky_step();
         self.wet_step();
         self.flow_step();
         self.growth_step();
+        self.green_step();
         self.why_mark("pools");
         self.flames();
         self.smoulder();
@@ -1015,7 +1022,7 @@ impl World {
         let (tx, ty) = (x.floor() as i32, y.floor() as i32);
         if tx < 0 || ty < 0 || tx >= self.floor.w || ty >= self.floor.h || !self.floor.tile(x, y).open() || self.floor.tile(x, y) == Tile::Water || self.fires.iter().any(|f| (f.x, f.y) == (tx, ty)) || self.fires.len() >= FIRES_MAX { return false; }
         let wood = self.floor.things.iter().any(|t| !t.gone && takes_fire(t) && t.x.floor() as i32 == tx && t.y.floor() as i32 == ty);
-        let fuel = fuel.max(if wood { WOOD_BURNS } else { 0. }).max(self.fuel_on(tx, ty)).max(self.growth_fuel(tx, ty)).max(self.door_fuel(x, y));
+        let fuel = fuel.max(if wood { WOOD_BURNS } else { 0. }).max(self.fuel_on(tx, ty)).max(self.growth_fuel(tx, ty)).max(self.green_fuel(tx, ty)).max(self.door_fuel(x, y));
         if fuel <= 0. { return false; }
         self.fires.push(Fire { x: tx, y: ty, heat: 0.15, fuel });
         self.came_to_fire(Meet::Light, tx, ty);
@@ -1046,7 +1053,7 @@ impl World {
             f.fuel -= DT;
             f.heat = if f.fuel > 1. { (f.heat + DT * 0.9).min(1.) } else { f.fuel.max(0.) };
             // Along anything that has been spilt it runs.
-            if spread && f.heat > 0.6 { for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1), (1, -1), (-1, 1)] { let runs = self.fuel_on(f.x + dx, f.y + dy).max(self.growth_fuel(f.x + dx, f.y + dy)) > 0.8; if self.rng().chance(if runs { RUNS } else { 0.1 }) { next.push((f.x + dx, f.y + dy, self.lit_by(f.x, f.y))); } } }
+            if spread && f.heat > 0.6 { for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1), (1, -1), (-1, 1)] { let runs = self.fuel_on(f.x + dx, f.y + dy).max(self.growth_fuel(f.x + dx, f.y + dy)).max(self.green_fuel(f.x + dx, f.y + dy)) > 0.8; let fans = self.sky_fans(f.x, f.y, dx, dy) * self.green_slows(f.x + dx, f.y + dy); if self.rng().chance((if runs { RUNS } else { 0.1 }) * fans) { next.push((f.x + dx, f.y + dy, self.lit_by(f.x, f.y))); } } }
         }
         // What burnt is gone, and so is what was in it.
         fires.retain(|f| {
@@ -1055,6 +1062,7 @@ impl World {
             if self.sim.doused.contains(&(f.x, f.y)) { return false; }
             self.pools.drain(f.x, f.y, f32::MAX, |s| meet(s, Stuff::Ember) == Some((Meet::Light, true)));
             self.growth_burnt(f.x, f.y);
+            self.green_burnt(f.x, f.y);
             for i in 0..self.floor.things.len() {
                 let t = &self.floor.things[i];
                 if t.gone || !takes_fire(t) || t.x.floor() as i32 != f.x || t.y.floor() as i32 != f.y { continue; }
@@ -1086,6 +1094,7 @@ impl World {
     }
     /// A thing that fire has had all of.
     pub(crate) fn burnt(&mut self, i: usize) {
+        if self.tree_burnt(i) { return; }
         let (x, y, kind) = { let t = &mut self.floor.things[i]; t.gone = true; (t.x, t.y, t.kind) };
         // What hangs over something solid never stood in the way itself.
         if self.floor.things[i].solid { self.unblock(x, y); }
