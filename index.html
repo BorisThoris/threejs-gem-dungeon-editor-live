@@ -37,13 +37,20 @@
       :root { color-scheme: dark; }
       html, body { margin: 0; height: 100%; background: #050608; overflow: hidden; overscroll-behavior: none; }
       #game { display: block; width: 100vw; height: 100dvh; outline: none; touch-action: none; image-rendering: pixelated; user-select: none; -webkit-user-select: none; }
-      #load { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 16px; background: #050608; color: #c9b48a; font: 16px/1.4 Georgia, serif; text-align: center; padding: 24px; transition: opacity .4s; }
-      #load.gone { opacity: 0; pointer-events: none; }
+      #load { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 16px; background: #050608; color: #c9b48a; font: 16px/1.4 Georgia, serif; text-align: center; padding: 24px; transition: opacity .4s, visibility 0s .4s; }
+      #load.gone { opacity: 0; visibility: hidden; pointer-events: none; }
       #load p { margin: 0; max-width: 40ch; }
       progress { appearance: none; width: 192px; height: 8px; border: 2px solid #4a3a22; background: #14100a; }
       progress::-webkit-progress-bar { background: #14100a; }
       progress::-webkit-progress-value { background: #e0a040; }
       progress::-moz-progress-bar { background: #e0a040; }
+      /* The bar is what has come down. This only says that something goes on; the page's own thread is busy for seconds then, so it is
+         moved without it: nothing but transform and opacity. */
+      #spark { width: 8px; height: 8px; margin: -8px 0; background: #ffd678; animation: seek 1.4s ease-in-out infinite alternate; will-change: transform; }
+      @keyframes seek { from { transform: translateX(-88px) rotate(45deg); } to { transform: translateX(88px) rotate(45deg); } }
+      @keyframes glow { from { opacity: .25; } }
+      @media (prefers-reduced-motion: reduce) { #spark { transform: rotate(45deg); animation: glow 2.4s ease-in-out infinite alternate; will-change: opacity; } }
+      #bar[hidden] + #spark, .lost #spark { display: none; }
     </style>
   </head>
   <body>
@@ -52,23 +59,45 @@
       <img src="/favicon.svg" alt="" width="96" height="96" />
       <p id="note">Lighting the lantern</p>
       <progress id="bar" max="%GAME_BYTES%" value="0" aria-label="Loading"></progress>
+      <i id="spark" aria-hidden="true"></i>
     </div>
     <noscript>Gem Dungeon needs JavaScript and WebAssembly.</noscript>
     <script type="module">
-      const note = document.getElementById("note"), bar = document.getElementById("bar"), load = document.getElementById("load");
+      const note = document.getElementById("note"), bar = document.getElementById("bar");
+      // Figures are built from shapes when the game starts, which takes a phone seconds. The page has one thread, so copies of the program do
+      // it beside it, share the figures out among them, and are gone when they have done. Without them the game builds its own.
+      let begun; const ready = new Promise((r) => { begun = r; });
+      function helpers(module) {
+        const n = Math.min(4, (navigator.hardwareConcurrency || 1) >> 1);
+        let left = n;
+        try {
+          const at = URL.createObjectURL(new Blob([`import start, { figure } from "${location.origin}%GAME_JS%";
+            onmessage = async ({ data: [module, k, n] }) => { await start({ module_or_path: module }); for (let f; (f = figure(k)); k += n) postMessage(f, [f.buffer]); postMessage(null); };`], { type: "text/javascript" }));
+          for (let k = 0; k < n; k++) {
+            const w = new Worker(at, { type: "module" });
+            const done = async () => { w.onerror = w.onmessageerror = w.onmessage = null; w.terminate(); const game = await ready; if (!--left) game.helped(false); };
+            w.onerror = w.onmessageerror = done;
+            w.onmessage = async ({ data }) => { const game = await ready; if (data) game.figure_made(data); else done(); };
+            w.postMessage([module, k, n]);
+          }
+          return n > 0;
+        } catch { return false; }
+      }
       try {
         const [game, res] = await Promise.all([import("%GAME_JS%"), fetch("%GAME_WASM%")]);
         if (!res.ok) throw new Error("HTTP " + res.status);
         // Counted on its way through, and compiled as it arrives.
         let got = 0;
         const counted = res.body.pipeThrough(new TransformStream({ transform(c, to) { got += c.length; bar.value = got; to.enqueue(c); } }));
-        await game.default({ module_or_path: new Response(counted, { headers: { "content-type": "application/wasm" } }) });
-        load.classList.add("gone");
+        const module = await WebAssembly.compileStreaming(new Response(counted, { headers: { "content-type": "application/wasm" } }));
+        const helping = helpers(module);
+        // winit may leave its event loop by throwing; that one is not a failure.
+        await game.default({ module_or_path: module }).catch((e) => { if (!String(e).includes("Using exceptions for control flow")) throw e; });
+        if (helping) game.helped(true);
+        begun(game);
         document.getElementById("game").focus();
       } catch (e) {
-        // winit leaves its event loop by throwing; that one is not a failure.
-        if (String(e).includes("Using exceptions for control flow")) load.classList.add("gone");
-        else { console.error(e); note.textContent = "The dungeon did not load. Check the connection and reload the page."; bar.hidden = true; }
+        console.error(e); note.textContent = "The dungeon did not load. Check the connection and reload the page."; bar.hidden = true;
       }
     </script>
   </body>

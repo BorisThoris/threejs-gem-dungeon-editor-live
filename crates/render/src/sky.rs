@@ -2,45 +2,76 @@
 //! light by. Below ground all of it is nothing, and costs nothing.
 
 use crate::camera::V3;
+use crate::palette;
 
 /// How far there is something to be seen, under a sky and under a roof.
 pub const FAR_ABOVE: f32 = 150.;
 
 /// As `common.wgsl` has it.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 pub struct Day {
     /// Which way the light comes from; and how much of it is the sun's own.
     pub to: V3, pub light: V3, /// What comes from everywhere else over the ground; overhead; and at the horizon.
     pub fill: V3, pub top: V3, pub low: V3,
     /// Which way the sun and the moon are, whichever of them lights.
     pub sun: V3, pub moon: V3, /// 0 to 1: stars to be seen, and how much of the sky is cloud.
-    pub stars: f32, pub cloud: f32,
+    pub stars: f32, pub cloud: f32, /// Everything the land is coloured by.
+    pub tints: palette::Tints,
 }
 
-fn mix(a: V3, b: V3, k: f32) -> V3 { std::array::from_fn(|i| a[i] + (b[i] - a[i]) * k) }
-fn unit(v: V3) -> V3 { let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt(); v.map(|c| c / l) }
+impl Default for Day { fn default() -> Day { let o = [0.; 3]; Day { to: o, light: o, fill: o, top: o, low: o, sun: o, moon: o, stars: 0., cloud: 0., tints: [[0.; 4]; palette::ROOM] } } }
 fn ramp(a: f32, b: f32, v: f32) -> f32 { let k = ((v - a) / (b - a)).clamp(0., 1.); k * k * (3. - 2. * k) }
+
+/// What is up there now and then: a red moon, lights in the north, lanterns, a rainbow, 0 to 1 each.
+pub fn omens(s: &gem_core::sky::Sky) -> [f32; 4] {
+    use gem_core::nights::Night;
+    let (deep, is) = (s.deep(), |n| (s.night_is() == n) as u8 as f32);
+    [is(Night::Red) * deep, is(Night::Lights) * deep, is(Night::Lanterns) * deep, s.bow()]
+}
+impl Day {
+    /// By a red moon the night has another colour, and is no darker for it.
+    pub fn redden(&mut self, much: f32) {
+        if much <= 0. { return; }
+        let to = |v: V3, c: V3, k: f32| -> V3 { let l = (v[0] + v[1] + v[2]) / (c[0] + c[1] + c[2]); [0, 1, 2].map(|i| v[i] + (c[i] * l - v[i]) * k * much) };
+        for (k, c, by) in [(palette::MOONLIGHT, [1., 0.2, 0.12], 0.9), (palette::SHADE, [0.6, 0.18, 0.5], 0.5), (palette::SKY_LOW, [0.7, 0.14, 0.22], 0.6), (palette::SKY_MID, [0.4, 0.12, 0.42], 0.45), (palette::HAZE, [0.6, 0.16, 0.34], 0.5),
+            (palette::CLOUD_LIT, [0.8, 0.26, 0.3], 0.75), (palette::CLOUD_SHADE, [0.5, 0.14, 0.32], 0.7), (palette::RIDGE_NEAR, [0.4, 0.1, 0.3], 0.6), (palette::RIDGE_FAR, [0.5, 0.13, 0.33], 0.6)] {
+            let t = &mut self.tints[k];
+            let v = to([t[0], t[1], t[2]], c, by);
+            t[..3].copy_from_slice(&v);
+        }
+        let own = |k: usize| -> V3 { [self.tints[k][0], self.tints[k][1], self.tints[k][2]] };
+        (self.fill, self.low) = (own(palette::SHADE), own(palette::SKY_LOW));
+        if self.to == self.moon { self.light = to(self.light, [1., 0.2, 0.12], 0.9); }
+    }
+}
 
 /// The sky at an hour, 0 to 24. The sun is up from six to six, and stands in the south at noon.
 pub fn day(hour: f32, cloud: f32) -> Day {
-    let a = (hour - 6.) / 12. * std::f32::consts::PI;
-    let sun = unit([a.cos(), 0.55 + 0.1 * a.sin(), a.sin() * 0.95]);
-    let moon = unit([-a.cos(), 0.4, -a.sin() * 0.8 + 0.05]);
-    // By how high the sun is: night, the edge of the day, day.
-    let (up, edge) = (ramp(-0.12, 0.25, sun[2]), ramp(-0.2, 0.02, sun[2]) * (1. - ramp(0.08, 0.45, sun[2])));
-    let top = mix(mix([0.006, 0.01, 0.028], [0.09, 0.25, 0.62], up), [0.16, 0.17, 0.36], edge * 0.6);
-    let low = mix(mix([0.018, 0.026, 0.05], [0.5, 0.66, 0.78], up), [1.0, 0.42, 0.16], edge * 0.75);
-    let grey = 1. - 0.75 * cloud;
-    let warm = mix([1.0, 0.45, 0.18], [1.0, 0.9, 0.72], ramp(0.05, 0.5, sun[2]));
-    let shines = ramp(0.02, 0.2, sun[2]);
-    let (to, light) = if sun[2] > 0.02 { (sun, warm.map(|c| c * 3.4 * shines * grey)) } else { (moon, [0.32, 0.42, 0.66].map(|c| c * 0.42 * ramp(0., 0.3, moon[2]) * (1. - ramp(-0.2, 0.02, sun[2])) * grey)) };
-    let veil = |c: V3| { let g = (c[0] + c[1] + c[2]) / 3.; mix(c, [g * 0.95, g, g * 1.05], 0.7 * cloud) };
-    Day { to, light, fill: mix([0.05, 0.07, 0.13], [0.52, 0.62, 0.78], up).map(|c| c * (1. - 0.25 * cloud)), top: veil(top), low: veil(low), sun, moon, stars: (1. - ramp(-0.2, 0.05, sun[2])) * (1. - cloud), cloud }
+    let (sun, moon): (V3, V3) = (gem_core::sky::sun_way(hour).into(), gem_core::sky::moon_way(hour).into());
+    let tints = palette::at(palette::Place::Fair, hour, cloud);
+    let own = |k: usize| -> V3 { [tints[k][0], tints[k][1], tints[k][2]] };
+    // Whichever is up lights, and neither does when they hand over.
+    let shines = ramp(0.02, 0.16, sun[2]);
+    let (to, light, much) = if sun[2] > 0.02 { (sun, own(palette::SUN), shines) } else { (moon, own(palette::MOONLIGHT), ramp(0., 0.3, moon[2]) * (1. - ramp(-0.2, 0.02, sun[2]))) };
+    let mut day = Day { to, light: light.map(|c| c * much), fill: own(palette::SHADE), top: own(palette::SKY_TOP), low: own(palette::SKY_LOW), sun, moon, stars: (1. - ramp(-0.35, -0.02, sun[2])) * (1. - cloud), cloud, tints };
+    // How much of its light the sun has just now, for a place that has another sun.
+    day.tints[palette::SUN][3] = if sun[2] > 0.02 { shines } else { 0. };
+    day
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_red_moon_is_red_and_no_darker() {
+        let (was, mut now) = (day(0., 0.), day(0., 0.));
+        now.redden(1.);
+        assert!(was.light[2] > was.light[0] && now.light[0] > 2. * now.light[2]);
+        for (a, b) in [(was.light, now.light), (was.fill, now.fill), (was.low, now.low)] { assert!(((a[0] + a[1] + a[2]) - (b[0] + b[1] + b[2])).abs() < 1e-3); }
+        let mut noon = day(12., 0.);
+        noon.redden(0.);
+        assert_eq!(noon.light, day(12., 0.).light);
+    }
     /// Night is dark, noon is bright, and nothing jumps when the sun hands over to the moon.
     #[test]
     fn the_light_goes_round() {

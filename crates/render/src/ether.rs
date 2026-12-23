@@ -7,7 +7,7 @@
 //! swarm: simulated on the card alone (swarm.rs), and born here.
 
 use crate::camera::{Camera, V3};
-use crate::gpu::{DEPTH, Gpu, PICTURE, Targets};
+use crate::gpu::{DEPTH, Gpu, Late, PICTURE, Targets};
 use crate::level::Level;
 use bytemuck::{Pod, Zeroable};
 use gem_core::map::MobKind;
@@ -154,9 +154,10 @@ struct Vats { size: (u32, u32), div: (u32, u32), old: TextureView, poured: Textu
 struct Ball { at: f32, from: V3, way: V3, far: f32 }
 
 pub struct Ether {
-    pour_pipe: RenderPipeline, deep_pipe: RenderPipeline, copy_pipe: RenderPipeline, world_pipe: RenderPipeline, dust_pipe: RenderPipeline, glass_pipe: RenderPipeline,
+    pour_pipe: RenderPipeline, deep_pipe: RenderPipeline, copy_pipe: RenderPipeline, world_pipe: RenderPipeline, dust_pipe: Late, glass_pipe: Late,
     pour_group: BindGroupLayout, pour_data: Buffer, air_data: Buffer, air: BindGroup, vats: Option<Vats>,
-    world: Ring, glass: Ring, swarm: Option<Swarm>, clock: f32, seed: u32, ball: Ball, lamp: f32, parts: Vec<Part>,
+    world: Ring, glass: Ring, swarm: Option<Swarm>, /// The swarm, while it is being made.
+    growing: Option<swarm::Growing>, prepared: usize, clock: f32, seed: u32, ball: Ball, lamp: f32, parts: Vec<Part>,
     was: Shown, pour: Option<Pour>,
     /// Stops a pour at this share of its way, for pictures and for timing.
     pub hold: Option<f32>, /// The pour that has just begun, until somebody asks: its kind and its seconds.
@@ -165,7 +166,16 @@ pub struct Ether {
 
 const DUST: u32 = if cfg!(target_arch = "wasm32") { 500 } else { 1400 };
 
+fn module(d: &Device, k: usize) -> ShaderModule { d.create_shader_module(ShaderModuleDescriptor { label: Some(SHADERS[k].0), source: ShaderSource::Wgsl(crate::source(SHADERS[k].0, SHADERS[k].1).into()) }) }
+
 impl Ether {
+    /// Makes one of the things that could wait. Says whether there was one. Until the swarm is there, motes stand in.
+    pub fn prepare(&mut self) -> bool {
+        if let Some(g) = &mut self.growing { if let Some(s) = gem_matter::slow::poll(g.as_mut()) { (self.swarm, self.growing) = (s, None); } return true; }
+        let next = [&self.dust_pipe, &self.glass_pipe].into_iter().nth(self.prepared).map(std::cell::LazyCell::force);
+        self.prepared += next.is_some() as usize;
+        next.is_some()
+    }
     pub fn new(gpu: &Gpu) -> Ether {
         let d = &gpu.device;
         let uniform = |binding| BindGroupLayoutEntry { binding, visibility: ShaderStages::VERTEX_FRAGMENT, ty: BindingType::Buffer { ty: BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }, count: None };
@@ -175,18 +185,21 @@ impl Ether {
         let (shared, group) = (gpu.pipes.window.get_bind_group_layout(0), gpu.pipes.window.get_bind_group_layout(1));
         let layout = |groups: &[Option<&BindGroupLayout>]| d.create_pipeline_layout(&PipelineLayoutDescriptor { label: None, bind_group_layouts: groups, immediate_size: 0 });
         let (pours, airs, copies) = (layout(&[Some(&shared), Some(&group), Some(&pour_group)]), layout(&[Some(&shared), Some(&group), Some(&air_group)]), layout(&[Some(&shared), Some(&group)]));
-        let m: [ShaderModule; 5] = std::array::from_fn(|k| d.create_shader_module(ShaderModuleDescriptor { label: Some(SHADERS[k].0), source: ShaderSource::Wgsl(crate::source(SHADERS[k].0, SHADERS[k].1).into()) }));
-        let attributes = vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Unorm8x4, 4 => Uint8x4];
-        let mote = [Some(VertexBufferLayout { array_stride: size_of::<Mote>() as u64, step_mode: VertexStepMode::Instance, attributes: &attributes })];
+        let m: [ShaderModule; 3] = std::array::from_fn(|k| module(d, k));
+        const ATTRIBUTES: [VertexAttribute; 5] = vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Unorm8x4, 4 => Uint8x4];
+        const MOTE: [Option<VertexBufferLayout>; 1] = [Some(VertexBufferLayout { array_stride: size_of::<Mote>() as u64, step_mode: VertexStepMode::Instance, attributes: &ATTRIBUTES })];
         // Quads as strips of four; a whole picture as two triangles, like everywhere else. Only what is in the scene has depth.
-        let pipe = |label: &str, layout: &PipelineLayout, m: &ShaderModule, (vs, fs): (&str, &str), buffers: &[Option<VertexBufferLayout>], topology, scene: bool| d.create_render_pipeline(&RenderPipelineDescriptor {
+        fn make(d: &Device, hdr: TextureFormat, label: &str, layout: &PipelineLayout, m: &ShaderModule, (vs, fs): (&str, &str), buffers: &[Option<VertexBufferLayout>], topology: PrimitiveTopology, scene: bool) -> RenderPipeline { d.create_render_pipeline(&RenderPipelineDescriptor {
             label: Some(label), layout: Some(layout),
             vertex: VertexState { module: m, entry_point: Some(vs), compilation_options: Default::default(), buffers },
-            fragment: Some(FragmentState { module: m, entry_point: Some(fs), compilation_options: Default::default(), targets: &[Some(ColorTargetState { format: if scene { gpu.hdr } else { PICTURE }, blend: scene.then_some(BlendState::PREMULTIPLIED_ALPHA_BLENDING), write_mask: ColorWrites::ALL })] }),
+            fragment: Some(FragmentState { module: m, entry_point: Some(fs), compilation_options: Default::default(), targets: &[Some(ColorTargetState { format: if scene { hdr } else { PICTURE }, blend: scene.then_some(BlendState::PREMULTIPLIED_ALPHA_BLENDING), write_mask: ColorWrites::ALL })] }),
             primitive: PrimitiveState { topology, ..Default::default() },
             depth_stencil: scene.then(|| DepthStencilState { format: DEPTH, depth_write_enabled: Some(false), depth_compare: Some(CompareFunction::LessEqual), stencil: StencilState::default(), bias: DepthBiasState::default() }),
             multisample: MultisampleState::default(), multiview_mask: None, cache: None,
-        });
+        }) }
+        let pipe = |label: &str, layout: &PipelineLayout, m: &ShaderModule, entries: (&str, &str), buffers: &[Option<VertexBufferLayout>], topology, scene: bool| make(d, gpu.hdr, label, layout, m, entries, buffers, topology, scene);
+        // Dust hangs in a lantern's light, and nothing crosses the glass, until somebody is down there.
+        let late = |label: &'static str, entries: (&'static str, &'static str), motes: bool, scene: bool| { let (d, hdr, layout, m) = (d.clone(), gpu.hdr, airs.clone(), m[1].clone()); Late::new(Box::new(move || make(&d, hdr, label, &layout, &m, entries, if motes { &MOTE } else { &[] }, PrimitiveTopology::TriangleStrip, scene))) };
         let (strip, list) = (PrimitiveTopology::TriangleStrip, PrimitiveTopology::TriangleList);
         let buffer = |label, size: usize| d.create_buffer(&BufferDescriptor { label: Some(label), size: size as u64, usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST, mapped_at_creation: false });
         let (pour_data, air_data) = (buffer("pour", size_of::<PourData>()), buffer("air", size_of::<AirData>()));
@@ -194,10 +207,10 @@ impl Ether {
         Ether {
             pour_pipe: pipe("pour", &pours, &m[0], ("vs", "fs"), &[], strip, false), deep_pipe: pipe("deep", &pours, &m[0], ("deep", "dark"), &[], list, false),
             copy_pipe: pipe("copy", &copies, &m[2], ("vs", "fs"), &[], list, false),
-            world_pipe: pipe("motes", &airs, &m[1], ("vs", "world"), &mote, strip, true), dust_pipe: pipe("dust", &airs, &m[1], ("dust", "world"), &[], strip, true),
-            glass_pipe: pipe("motes in the glass", &airs, &m[1], ("vs", "glass"), &mote, strip, false),
+            world_pipe: pipe("motes", &airs, &m[1], ("vs", "world"), &MOTE, strip, true), dust_pipe: late("dust", ("dust", "world"), false, true),
+            glass_pipe: late("motes in the glass", ("vs", "glass"), true, false),
             air: d.create_bind_group(&BindGroupDescriptor { label: Some("air"), layout: &air_group, entries: &[BindGroupEntry { binding: 0, resource: air_data.as_entire_binding() }] }),
-            pour_group, pour_data, air_data, vats: None, world: Ring::new(d, many), glass: Ring::new(d, few), swarm: Swarm::new(gpu, [&m[3], &m[4]]), clock: 0., seed: 0x2545_f491, ball: Ball { at: -9., from: [0.; 3], way: [1., 0., 0.], far: 0. }, lamp: 0., parts: vec![],
+            pour_group, pour_data, air_data, vats: None, world: Ring::new(d, many), glass: Ring::new(d, few), swarm: None, growing: Some(Swarm::grow(gpu, module)), prepared: 0, clock: 0., seed: 0x2545_f491, ball: Ball { at: -9., from: [0.; 3], way: [1., 0., 0.], far: 0. }, lamp: 0., parts: vec![],
             was: Shown { screen: Screen::Boot, floor: None }, pour: None, hold: None, begun: None,
         }
     }
