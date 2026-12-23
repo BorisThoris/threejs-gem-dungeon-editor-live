@@ -97,7 +97,11 @@ fn every_item_and_writing_fits() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-fn scene(name: &str) -> stage::Scene { stage::scenes().into_iter().find(|s| s.name == name).unwrap() }
+/// A copy of one of them: to stage them all takes a good part of a second.
+fn scene(name: &str) -> stage::Scene {
+    static ALL: std::sync::LazyLock<Vec<stage::Scene>> = std::sync::LazyLock::new(stage::scenes);
+    ALL.iter().find(|s| s.name == name).unwrap().clone()
+}
 fn drive(name: &str, script: Vec<Press>) -> (Ui, Vec<Action>) {
     let (atlas, _) = stage::atlas();
     let mut sc = scene(name);
