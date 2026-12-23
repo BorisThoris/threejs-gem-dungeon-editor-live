@@ -71,6 +71,9 @@ fn whoever_stands_on_it_is_warned_and_then_falls_hurt_and_alive() {
     assert!(w.player.owed > 0, "the door above was not paid");
     let (p, f) = (&w.player, &w.floor);
     assert!(f.flags[f.idx(p.x, p.y)] & SOLID == 0 && f.reachable(false)[f.idx(p.x, p.y)]);
+    // The sound and the dust of it hang on this: said once, and where they are now, not where they fell from.
+    let lands: Vec<(f32, f32)> = w.events.iter().filter(|e| e.kind == Ev::Lands).map(|e| (e.x, e.y)).collect();
+    assert_eq!(lands, [(p.x, p.y)]);
     w.way_on().unwrap();
 }
 

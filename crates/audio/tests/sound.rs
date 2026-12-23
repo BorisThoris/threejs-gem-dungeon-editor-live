@@ -422,3 +422,21 @@ fn wind_rain_and_what_sings_are_heard_and_do_not_shout() {
         assert!((-62. ..-18.).contains(&r), "{hum:?} {x} at {r} dB");
     }
 }
+
+/// Somebody goes through thin ground, and is heard to land on the floor below.
+#[test]
+fn a_landing_is_heard() {
+    let thin = |w: &World| w.floor.things.iter().find(|t| t.kind == ThingKind::Slab).map(|t| (t.x, t.y));
+    let mut w = (1..200).map(|s| World::new(s, Delver::ALL[0])).find(|w| thin(w).is_some()).expect("one in two hundred has some");
+    let (x, y) = thin(&w).unwrap();
+    w.mobs.clear();
+    (w.player.x, w.player.y, w.player.px, w.player.py) = (x, y, x, y);
+    let (mut ears, mut heard) = (Ears::default(), vec![]);
+    for _ in 0..60 * 20 {
+        w.step(&Default::default());
+        let events = std::mem::take(&mut w.events);
+        ears.frame(Some(&w), View::default(), &events, false, 1., 1., DT, |c| if let Cmd::Play { ev: Ev::Lands, at, .. } = c { heard.push((w.depth, at.gain)); });
+        if w.depth > 1 { break; }
+    }
+    assert!(matches!(heard[..], [(2, gain)] if gain > 0.5), "{heard:?}");
+}
