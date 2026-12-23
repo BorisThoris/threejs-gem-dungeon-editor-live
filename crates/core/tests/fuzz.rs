@@ -130,3 +130,14 @@ fn a_wall_that_was_blown_in_is_open_in_the_labs_line() {
     assert_eq!(d(&w), 1.);
     assert_eq!(d(&line(&w, at)), 1.);
 }
+
+#[test]
+fn nobody_in_the_labs_line_has_more_life_than_there_is() {
+    let mut w = World::lab(5);
+    w.mobs.clear();
+    w.lab_beast(map::MobKind::Rat, 8.5, 6.5);
+    let t = w.lab_text(5, scene::Place::Own);
+    let bad = t.replace(",1,1,0,0,whole", ",7,1,0,0,whole");
+    assert_ne!(t, bad);
+    if let Some((v, ..)) = World::lab_read(&bad) { check::all(&v).unwrap(); }
+}

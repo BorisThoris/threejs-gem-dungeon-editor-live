@@ -176,7 +176,7 @@ impl World {
                     let (x, y) = (n(x)?, n(y)?);
                     if !on(&w, x, y) { return None; }
                     let m = w.spawn(kind, x, y);
-                    (m.h, m.face, m.hp, m.max_hp, m.clad) = (n(h)?, n(face)?, hp.parse().ok()?, max.parse().ok()?, clad == "1");
+                    (m.h, m.face, m.hp, m.max_hp, m.clad) = (n(h)?, n(face)?, hp.parse::<i32>().ok()?.min(max.parse().ok()?), max.parse().ok()?, clad == "1");
                     if m.gone { m.gone = false; m.set(Mode::Seek); }
                     if sleeps == "1" { m.set(Mode::Sleep); } else if m.mode == Mode::Sleep { m.set(Mode::Chase); m.timer = 9.; }
                     if body != "whole" { m.body = body_from(m.figure(), body)?; }
