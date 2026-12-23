@@ -61,7 +61,7 @@ pub fn cut(rng: &mut Rng, biome: Biome, most: (i32, i32), eye: bool, used: &[&'s
         let shape = *rng.pick(&fit);
         let names: Vec<&'static str> = names(shape).iter().copied().filter(|n| !used.contains(n)).collect();
         if names.is_empty() { continue; }
-        let g = Grid::solid(*rng.pick(&names), shape, w, h);
+        let g = Grid::solid(rng.pick(&names), shape, w, h);
         let Some(mut g) = lay(rng, g, shape, biome) else { continue };
         if !g.whole() { continue; }
         furnish(rng, &mut g, biome, eye);

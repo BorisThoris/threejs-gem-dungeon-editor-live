@@ -177,7 +177,7 @@ pub fn fit(rng: &mut Rng, p: Purpose, biome: Biome, most: (i32, i32), eye: bool,
             for (y, front) in rows {
                 for x in 1..w - 1 { g.put(x, front, b'#'); }
                 let mut x = 1;
-                while x + 3 <= w - 1 {
+                while x + 3 < w {
                     // The last of them takes what is left over.
                     let end = if x + 7 > w - 1 { w - 1 } else { x + 3 };
                     if end < w - 1 { for y in [y, y + 1] { g.put(end, y, b'#'); } }
