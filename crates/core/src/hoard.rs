@@ -230,7 +230,7 @@ impl World {
         if !case.locked() { self.noise(x, y, noise::BAR, false); return self.coffer_opens(i); }
         match self.coffer_way() {
             Some(Way::Key) => if !self.player.relics.contains(&Relic::Cut) { self.player.keys -= 1; },
-            Some(Way::Wire) => if let Some(k) = self.player.items.iter().position(|i| *i == Item::Snare) { self.player.items.remove(k); },
+            Some(Way::Wire) => if let Some(k) = self.player.find(Item::Snare) { self.player.take_from(k); },
             None => return,
         }
         self.emit(Ev::Unlock, x, y, 0.);

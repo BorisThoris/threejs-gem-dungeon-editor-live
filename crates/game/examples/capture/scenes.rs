@@ -39,7 +39,7 @@ pub fn all(a: &Args) {
     for (name, words, script) in &list {
         let done = catch_unwind(AssertUnwindSafe(|| opened(words))).and_then(|game| {
             let (w, h) = words.size();
-            let mut s = Studio { gfx: gfx.take().expect("put back below").afresh(w, h), game, hud: !words.has("--no-hud"), sums: true };
+            let mut s = Studio { gfx: gfx.take().expect("put back below").afresh(w, h), game, hud: !words.has("--no-hud"), device: Device::Keyboard, sums: true };
             s.game.tools.timed = false;
             let done = catch_unwind(AssertUnwindSafe(|| match words.0[0].as_str() {
                 "lab" => lab(&mut s, dir, script),
