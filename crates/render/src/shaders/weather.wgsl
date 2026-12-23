@@ -4,9 +4,9 @@
 fn meets(way: vec3f, r: f32) -> vec3f { return g.eye.xyz + way * (r / max(length(way.xy), 0.05)); }
 /// Whether what falls gets to a point: nothing solid there, and no roof over it.
 fn under_open(p: vec3f) -> bool {
-    let o = cell_at(vec2i(floor(p.xy)));
-    if (p.x < 0.0 || p.y < 0.0 || p.x >= g.out_.z || p.y >= g.out_.w) { return true; }
-    return !(o.solid || o.ceil < 90.0) || p.z > o.over - o.slack;
+    let t = vec2i(floor(p.xy)); let o = tile_at(t);
+    if (p.x < 0.0 || p.y < 0.0 || p.x >= g.out_.z || p.y >= g.out_.w || skyward(o)) { return true; }
+    return p.z > high(t, 1).x - select(0.02, 0.5, o.r > 0.5 && o.g > 0.5);
 }
 
 fn weather(c_in: vec3f, px: vec2i, p: vec3f, n: vec3f, way: vec3f, away: f32) -> vec3f {
