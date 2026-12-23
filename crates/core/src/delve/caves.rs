@@ -104,7 +104,7 @@ pub fn shape(f: &mut Floor, r: usize, bounds: Bounds, salt: u32) {
     // Easing takes the small things out with the great ones. Trodden by nobody, it is nowhere even: a few sixteenths, everywhere.
     for &i in &hall.all {
         let ((x, y), least) = (at(i), level.map_or(deep, |l| l + 1));
-        if f.tiles[i] != Tile::Water { want[i] = (lie[i].max(least + 3) - lumps(salt ^ 13, x, y, 2, 4)).clamp(-slope * gate[i], slope * gate[i]); }
+        if f.tiles[i] != Tile::Water { want[i] = (lie[i].max(least + 4) - lumps(salt ^ 13, x, y, 2, 2) - lumps(salt ^ 14, x, y, 1, 2)).clamp(-slope * gate[i], slope * gate[i]); }
         else { want[i] = lie[i]; }
     }
     let lie = hall.eased(&want, slope);
@@ -176,7 +176,16 @@ pub fn cavern(rng: &mut Rng, name: &'static str, w: i32, h: i32, wet: bool) -> O
         if rng.chance(0.5) { let (a, b) = *rng.pick(&[(0, 0), (1, 0), (0, 1), (1, 1)]); g.put(x + a, y + b, b'.'); }
         left -= 1;
     }
-    let g = g.trimmed();
+    let mut g = g.trimmed();
+    // A cave comes to its edge in few places. On each side it is let out where it is nearest, wide enough for a way in.
+    for side in 0..4 {
+        const WIDE: i32 = 4;
+        let len = if side % 2 == 0 { g.h } else { g.w };
+        let tile = |g: &Grid, k: i32, d: i32| match side { 0 => (g.w - 1 - d, k), 1 => (k, g.h - 1 - d), 2 => (d, k), _ => (k, d) };
+        let deep = |g: &Grid, k: i32| (1..len).find(|&d| { let (x, y) = tile(g, k, d); g.at(x, y) != b'#' }).unwrap_or(99);
+        let Some(from) = (1..len - WIDE).min_by_key(|&k| ((k..k + WIDE).map(|k| deep(&g, k)).sum::<i32>(), (2 * k + WIDE - len).abs(), k)) else { continue };
+        for k in from..from + WIDE { for d in 1..deep(&g, k).min(8) { let (x, y) = tile(&g, k, d); g.put(x, y, b'.'); } }
+    }
     g.whole().then_some(g)
 }
 

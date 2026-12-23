@@ -50,19 +50,19 @@ fn rock(biome: i32, at: vec3f, out_: vec3f) -> Rock {
     let q = vec3f(p.xy * 0.55 + bend.xy, p.z * 1.35 + dot(p.xy, vec2f(0.16, -0.11)) + bend.z * 1.6);
     let big = block(q);
     let small = block(q * 2.3 + big.id * 5.3);
-    let long_ = block(q * 0.36 + bend * 0.4 + 19.0);
+    let long_ = block(vec3f(p.xy * 0.2, p.z * 0.3 + dot(p.xy, vec2f(0.05, -0.04))) + bend * 0.12 + 19.0);
     let fine = mix(0.5, hash3(cell), sharp);
     let blot = lumps(p * 1.9 + 11.0);
     let own = hash3(big.id + 3.0); let bit = hash3(small.id + 9.0);
     // Every block has its own face, and every flake of it a little of its own. What is walked on is worn, and shows less of it.
-    let much = mix(1.0, 0.4, up);
+    let much = 1.0 - 0.6 * up - 0.4 * roof;
     var o: Rock;
     o.n = normalize(out_ + (thrown(big.id) * 1.1 + thrown(small.id) * 0.55 * sharp) * much);
     let tone = clamp(0.1 + 0.26 * own + 0.16 * bit + 0.42 * blot + 0.2 * (fine - 0.5), 0.0, 1.0);
     o.color = mix(dark, pale, floor(tone * 6.0 + 0.5) / 6.0);
     // A bed stands out over the one below it: under its lower edge is its shadow, along its upper one light. Cracks are few and
     // long, and lost again after a tile or two.
-    let gap = long_.crack < 0.006 + 0.012 * blot && lumps(q * 0.4 + 40.0) > 0.44;
+    let gap = long_.crack < 0.003 + 0.011 * blot && lumps(p * 0.3 + 40.0) > 0.54;
     let under = big.crack < (0.03 + 0.07 * blot) * wall && big.next.z < -0.5;
     if (gap) { o.color = dark * 0.45; }
     else if (under) { o.color = mix(o.color, dark * 0.6, 0.75); }
@@ -78,7 +78,7 @@ fn rock(biome: i32, at: vec3f, out_: vec3f) -> Rock {
         case 2: { // Moss lies on what faces up, and hangs a little way down from there.
             let lies = 0.36 * up + 0.56 * roof + (0.6 + 0.09 * p.z) * wall;
             let k = lumps(p * 0.8 + 21.0) * 0.6 + lumps(p * 3.1) * 0.25 + 0.15 * fine;
-            if (k > lies && !gap) { o.color = on * (0.45 + 0.9 * floor((k - lies) * 14.0 + fine) / 5.0); o.n = normalize(mix(o.n, out_, 0.5)); }
+            if (k > lies) { o.color = on * (0.45 + 0.9 * floor((k - lies) * 14.0 + fine) / 5.0); o.n = normalize(mix(o.n, out_, 0.5)); }
         }
         case 3: { // Lime come out of the water, in streaks.
             if (wall > 0.5 && noise(vec2f(dot(p.xy, vec2f(3.0, 2.6)), p.z * 0.35) + 8.0) > 0.66) { o.color = mix(o.color, on * 1.5, 0.6); o.gloss = 0.6; }
@@ -91,7 +91,7 @@ fn rock(biome: i32, at: vec3f, out_: vec3f) -> Rock {
             if (wall > 0.5) { let fold = sin(dot(p.xy, vec2f(8.5, 7.0)) + 5.0 * noise(vec2f(p.x + p.y, p.z * 0.3))); o.color *= 0.84 + 0.24 * fold; }
         }
         default: { // Veins of something paler.
-            if (abs(lumps(p * 0.7 + bend + 90.0) - 0.5) < 0.012) { o.color = mix(o.color, on, 0.7); }
+            if (abs(lumps(p * vec3f(0.16, 0.16, 0.5) + 0.25 * bend + 90.0) - 0.5) < 0.006 && blot > 0.45) { o.color = mix(o.color, on, 0.7); }
         }
     }
     return o;
