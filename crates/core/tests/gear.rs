@@ -102,6 +102,8 @@ fn a_blunt_blade_is_slower_through_armour_and_still_gets_there() {
         let (keen, blunt) = (blows(0., true, arm), blows(1., true, arm));
         println!("{arm:?}: {keen} blows keen, {blunt} blunt, {} on bone", blows(1., false, arm));
         assert!(blunt >= keen && blunt <= keen * 2 + 1, "{arm:?}: {keen} and {blunt}");
+        // An axe has weight enough not to care.
+        assert!(arm == Weapon::Axe || blunt > keen, "{arm:?} is no worse for it");
         assert_eq!(blows(0., false, arm), blows(1., false, arm), "bone does not ask how sharp it is");
     }
     // The first blow shows it best: how much iron it takes off.

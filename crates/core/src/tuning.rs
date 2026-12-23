@@ -215,7 +215,7 @@ pub mod gear {
     /// What a blow all of which meets iron or stone takes off an edge, what is left of its bite on armour when there is no edge
     /// to speak of, and how many notches that is.
     pub const WEAR: f32 = 0.04;
-    pub const KEEN_LEAST: f32 = 0.6;
+    pub const KEEN_LEAST: f32 = 0.5;
     pub const NICKS: u32 = 8;
     /// A blade that meets nobody meets the wall behind them, this near.
     pub const WALL_REACH: f32 = 1.1;
