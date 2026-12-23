@@ -71,7 +71,8 @@ impl Place {
     /// All that can be said of a room.
     pub fn of(f: &Floor, room: usize) -> Vec<Place> {
         if f.is_land() { return Spot::ALL.get(room).map(|s| Place::Above(*s)).into_iter().collect(); }
-        f.made_of(room).map(Place::Made).into_iter().chain(f.room_bent(room).map(Place::Bent)).chain([Place::Biome(f.rooms[room].biome)]).collect()
+        // What the ground is like (`Place::Bent`, by `room_bent`) comes back with the ground map: no floor is built after it yet.
+        f.made_of(room).map(Place::Made).into_iter().chain([Place::Biome(f.rooms[room].biome)]).collect()
     }
 }
 
