@@ -1,6 +1,7 @@
 //! Where roots go. One begins in the earth, at the foot of a wall or in a crack under the roof, and feels its way over the stone a
 //! length at a time: along joints where there are any, round corners, over the edge of the roof and along that. It has dice
-//! of its own, so a floor is drawn the same with it or without, and it keeps off doors and whatever hangs on a wall.
+//! of its own, so a floor is drawn the same with it or without, and it keeps off doors and whatever hangs on a wall. Only
+//! + - * / and roots of numbers are used here, so that it finds the same way on every machine.
 
 use super::{Roots, Run};
 use crate::map::*;
@@ -13,8 +14,9 @@ use gem_matter::{Figure, V, hash2};
 #[derive(Clone, Copy, Debug)]
 struct Tip { at: V, out: V, to: V }
 
-/// A turn about an axis.
-fn about(v: V, n: V, a: f32) -> V { let (s, c) = a.sin_cos(); v * c + n.cross(v) * s + n * (n.dot(v) * (1. - c)) }
+fn long(x: f32, y: f32) -> f32 { (x * x + y * y).sqrt() }
+/// A turn about an axis, by nearly `a`.
+fn about(v: V, n: V, a: f32) -> V { let t = a * 0.5; let (s, c) = (2. * t / (1. + t * t), (1. - t * t) / (1. + t * t)); v * c + n.cross(v) * s + n * (n.dot(v) * (1. - c)) }
 
 /// How far a point on a wall or a roof is from the nearest joint between blocks, and the way to that along the stone. To be
 /// asked of the stone itself as soon as that says where its joints are.
@@ -41,7 +43,7 @@ impl Floor {
     fn root_clear(&self, at: V, out: V) -> bool {
         let wall = out.2.abs() < 0.5;
         self.doors.iter().all(|d| { let (x, y) = d.center(); at.2 > DOOR_H + 0.12 || (x - at.0).abs().max((y - at.1).abs()) > 1.35 })
-            && (!wall || self.things.iter().filter(|t| !t.gone && is_hung(t.kind)).all(|t| (t.x - at.0).hypot(t.y - at.1) > if t.kind == ThingKind::Stairs { 1.6 } else { 0.55 }))
+            && (!wall || self.things.iter().filter(|t| !t.gone && is_hung(t.kind)).all(|t| long(t.x - at.0, t.y - at.1) > if t.kind == ThingKind::Stairs { 1.6 } else { 0.55 }))
     }
 }
 
@@ -91,7 +93,7 @@ impl Roots {
         let (mut tip, mut up, mut wander, mut bound) = (from, up, 0f32, from.to);
         for n in 0..runs {
             if self.runs.len() >= RUNS_MAX { return; }
-            let thick = |k: usize| r * (1. - 0.9 * ((n * LENGTHS + k) as f32 / whole as f32).powf(1.3));
+            let thick = |k: usize| { let u = (n * LENGTHS + k) as f32 / whole as f32; r * (1. - 0.9 * u * (0.7 + 0.3 * u)) };
             let fig = run_of(thick(0));
             let bead = |t: &Tip, k: usize| Bead { at: t.at, out: t.out, thick: (thick(k) / girth(fig)).max(0.14) };
             let mut way = [bead(&tip, 0); LENGTHS + 1];
@@ -138,10 +140,11 @@ impl Roots {
     /// A vine, from a point under the roof straight down, and over nobody's head.
     fn hang(&mut self, f: &Floor, d: &mut Rng, room: i16, g: f32, at: V, up: (u32, u8)) {
         if self.runs.len() >= RUNS_MAX { return; }
-        let long = (at.2 - CLEARS).min(LENGTHS as f32 * LONG) * d.between(0.65, 1.);
-        if long < 0.5 || !f.root_open(f.idx(at.0, at.1), room) { return; }
-        let a = d.between(0., std::f32::consts::TAU);
-        let way = std::array::from_fn(|k| { let u = k as f32 / LENGTHS as f32; Bead { at: at + V((u * 5. + a).sin() * 0.02 * u, (u * 4. + a).cos() * 0.02 * u, -long * u), out: V(a.cos(), a.sin(), 0.), thick: 1. - 0.35 * u } });
+        let down = (at.2 - CLEARS).min(LENGTHS as f32 * LONG) * d.between(0.65, 1.);
+        if down < 0.5 || !f.root_open(f.idx(at.0, at.1), room) { return; }
+        let (a, b) = (d.between(-1., 1.), if d.chance(0.5) { 1. } else { -1. });
+        let out = V(a, b, 0.).norm();
+        let way = std::array::from_fn(|k| { let u = k as f32 / LENGTHS as f32; let w = 0.05 * u * (1. - u) * a; Bead { at: at + V(-out.1 * w, out.0 * w, -down * u), out, thick: 1. - 0.35 * u } });
         self.add(Run::new(Figure::Vine, way, Some(up), room, g, 0));
     }
 
@@ -162,12 +165,12 @@ impl Roots {
             let out = V(a as f32, b as f32, 0.);
             let r = d.between(0.06, 0.125);
             let foot = V(x as f32 + 0.5 - out.0 * (0.5 - r * SITS) + b.abs() as f32 * (along - 0.5), y as f32 + 0.5 - out.1 * (0.5 - r * SITS) + a.abs() as f32 * (along - 0.5), 0.);
-            if taken.iter().any(|t| (t.0 - foot.0).hypot(t.1 - foot.1) < APART) { continue; }
+            if taken.iter().any(|t| long(t.0 - foot.0, t.1 - foot.1) < APART) { continue; }
             let i = (y * f.w + x) as usize;
             let (g, top) = (f.ground[i], f.ceil[i] - f.ground[i]);
             // Most come down through the joint under the roof, from what grows above; the rest up out of the earth at the foot of the wall.
             let down = k % 5 >= 2;
-            let at = V(foot.0, foot.1, if down { top - r } else { 0. });
+            let at = V(foot.0, foot.1, if down { top + 0.03 } else { 0. });
             let lean = d.between(-0.5, 0.5);
             let to = V(-out.1 * lean, out.0 * lean, if down { -1. } else { 1. }).norm();
             if !f.root_wall(at, out, room) || !f.root_clear(V(at.0, at.1, 1.), out) { continue; }
