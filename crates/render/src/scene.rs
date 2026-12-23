@@ -198,6 +198,7 @@ impl Scene {
             out.put(Pose { glow: if m.mode == Mode::Idle { 0. } else { 0.1 }, ..still(Figure::Sentry, [x, y, g], m.v) });
         } else if m.body.skin.is_empty() || m.body.left > 0 {
             if let Some(w) = s.world { out.wet = w.tread.wet(m.id); }
+            out.sick = m.body.ill;
             out.body(m.id, m.figure(), &m.body, g, flash, warn, |parts, spare| m.stand(s.alpha, parts, spare)); }
         let up = (1. - m.h * 0.2).max(0.3) * if m.body.skin.is_empty() { 1. } else { (m.body.left as f32 / m.body.skin.len() as f32).sqrt() };
         if up > 0.05 { self.shade(x, y, g, r * up * 1.2, 0.6 * up); }
@@ -358,7 +359,9 @@ impl Scene {
             let bob = 0.16 + (s.time * 2.6 + t.id as f32).sin() * 0.05;
             let r = match t.kind {
                 Pillar => 0.62, Barrel => 0.52, Crate => 0.6, Urn => 0.42, Statue => 0.58, Table => 0.62, Lectern => 0.45, Charges => 0.25, Stand => 0.55, Plinth => 0.58, Nest => 0.6, Rattle => 0.2,
-                Rubble => 0.4, Mushroom | Bomb => 0.3, Chest => 0.55, Forge => 0.75, Anvil | Tub | Cauldron => 0.55, Cask | Sac => 0.6, Sporecap => 0.35, Brazier => 0.45, Font => 0.6, Shopkeeper => 0.5, Gem | Key | Drop => 0.22, Post => 0.3, Lamp => 0.45,
+                Rubble => 0.4, Mushroom | Bomb => 0.3, Chest => 0.55, Forge => 0.75, Anvil | Tub | Cauldron => 0.55, Cask | Sac => 0.6, Sporecap => 0.35,
+                Jar => 0.3, Lodestone => 0.5,
+                Brazier => 0.45, Font => 0.6, Shopkeeper => 0.5, Gem | Key | Drop => 0.22, Post => 0.3, Lamp => 0.45,
                 Coffer => 0.55, Wonder => 0.7, Oak | Pine | Birch => 0.5, Bush => 0.6, Stump => 0.4, _ => 0.,
             };
             if r > 0. { self.shade(x, y, g, r, 0.55); }
@@ -703,6 +706,7 @@ fn dress(t: &Thing, level: &Level, veins: bool, to: &mut Vec<Pose>) {
         Torch => still(Figure::Torch, at, t.face),
         Forge => Pose { dead: !t.on, ..still(Figure::Forge, at, t.face) }, Cauldron => Pose { dead: !t.on, ..open(Figure::Cauldron, !t.on as u8 as f32) },
         Anvil => still(Figure::Anvil, at, askew), Tub => still(Figure::Tub, at, askew), Cask => still(Figure::Cask, at, t.face), Sac => still(Figure::Sac, at, askew), Sporecap if t.state == 0 => still(Figure::Sporecap, at, askew),
+        Jar => still(gem_core::props::jar(t), at, askew), Lodestone => still(Figure::Lodestone, at, askew),
         Sluice => Pose { dead: !gem_core::store::behind(t).is_some_and(gem_matter::bank::sears), ..open(Figure::Sluice, t.on as u8 as f32) },
         Wonder if t.n > 0 => still(gem_core::wonders::part(t), at, t.face),
         Coffer => open(gem_core::hoard::Case::of(t).figure(), t.on as u8 as f32),

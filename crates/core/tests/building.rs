@@ -44,7 +44,7 @@ fn no_wall_that_falls_is_a_way_past_anything() {
         if let Err(e) = f.audit() { panic!("{at}: {e}"); }
         // Whatever is behind a lock or a hidden wall is behind it still...
         let tiles = |d: &Door| d.tiles().map(|(x, y)| (y * f.w + x) as usize);
-        let gates: Vec<usize> = f.doors.iter().filter(|d| d.kind != DoorKind::Door).flat_map(tiles).collect();
+        let gates: Vec<usize> = f.doors.iter().filter(|d| !matches!(d.kind, DoorKind::Door | DoorKind::Arch)).flat_map(tiles).collect();
         let (a, b) = (walk(&was, f.start, |i| gates.contains(&i)), walk(&f, f.start, |i| gates.contains(&i)));
         for i in 0..a.len() { assert!(a[i] == b[i] || was.tiles[i] == Tile::Wall, "{},{} is behind something, and a wall lets you round it; {at}", i as i32 % f.w, i as i32 / f.w); }
         // ...and a room whose doors can drop is as shut as it was when they do.
@@ -160,6 +160,15 @@ fn nothing_else_ever_opens() {
             (b.on, b.t) = (true, 0.01);
             if k % 8 == 0 { w.player.lives = 9; w.player.gems = 0; w.step(&Input::default()); w.events.clear(); }
         }
+        for i in 0..was.len() { assert!(w.floor.tiles[i] == was[i] || weak.contains(&i) || hollow.contains(&i), "seed {n}: {i} opened"); }
+        // Those that had too little of it get theirs from right beside them.
+        for _ in 0..4 { for i in weak.iter().map(|i| *i as i32) { for j in [i - 1, i + 1, i - w.floor.w, i + w.floor.w] {
+            if w.floor.tiles[i as usize].open() || !w.floor.tiles[j as usize].open() { continue; }
+            let b = w.floor.add_thing(ThingKind::Bomb, (j % w.floor.w) as f32 + 0.5, (j / w.floor.w) as f32 + 0.5, 0);
+            (b.on, b.t) = (true, 0.01);
+            w.player.lives = 9;
+            w.step(&Input::default());
+        } } }
         for i in 0..was.len() { assert!(w.floor.tiles[i] == was[i] || weak.contains(&i) || hollow.contains(&i), "seed {n}: {i} opened"); }
         assert!(weak.iter().all(|i| w.floor.tiles[*i].open()), "and every one of those can");
         w.audit().unwrap();
@@ -284,7 +293,7 @@ fn a_door_falls_in_and_stays_that_way() {
 fn a_door_burns_through() {
     let mut w = World::lab_door(3, Biome::Timber);
     let i = door_ahead(&w);
-    let c = w.floor.doors[i].tiles()[0];
+    let c = w.floor.doors[i].tiles().next().unwrap();
     // Too far off to raise it.
     (w.player.x, w.player.y) = w.floor.start;
     w.lab_light(c.0 as f32 + 0.5, c.1 as f32 + 0.5);
@@ -295,7 +304,7 @@ fn a_door_burns_through() {
     // Iron does not.
     let mut w = World::lab_door(3, Biome::Ember);
     let i = door_ahead(&w);
-    let c = w.floor.doors[i].tiles()[0];
+    let c = w.floor.doors[i].tiles().next().unwrap();
     (w.player.x, w.player.y) = w.floor.start;
     w.lab_light(c.0 as f32 + 0.5, c.1 as f32 + 0.5);
     go(&mut w, &Input::default(), 16.);
@@ -311,7 +320,7 @@ fn a_broken_door_can_still_be_barred_and_grated() {
         // Blows on the vault's door and on hidden walls: they are none the worse.
         for i in 0..w.floor.doors.len() {
             let d = w.floor.doors[i].clone();
-            if d.kind == DoorKind::Door { continue; }
+            if matches!(d.kind, DoorKind::Door | DoorKind::Arch) { continue; }
             let c = d.center();
             for k in [-1.9, 1.9f32] {
                 let p = if d.across { (c.0 + k, c.1 - 0.5) } else { (c.0 - 0.5, c.1 + k) };

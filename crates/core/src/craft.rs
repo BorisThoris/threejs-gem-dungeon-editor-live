@@ -3,6 +3,7 @@
 //! blade in hand, and from then on it does what that stuff does, until it is worn off it. What runs is not kept: a blade is
 //! dipped in it where it lies. What each stuff makes of an edge is in the bank (`Stuff::hone`); nothing here knows one by name.
 
+use crate::poison::sickens;
 use crate::data::Weapon;
 use crate::ether::{Body, Grain};
 use crate::map::MobKind;
@@ -39,12 +40,14 @@ pub struct Coat { pub stuff: Stuff, pub left: u8 }
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Bound { pub edges: [Option<Edge>; Weapon::ALL.len()], pub coats: [Option<Coat>; Weapon::ALL.len()] }
 
+/// How much of it a blade takes up, in full cells.
+fn takes(s: Stuff) -> f32 { if sickens(s) { crate::tuning::poison::COAT } else { DIP_TAKES } }
 /// Whether a blade comes out of it wet with something worth having there.
-pub fn coats(s: Stuff) -> bool { s.row().flow.is_some() && (flares(s) || eats(s)) }
+pub fn coats(s: Stuff) -> bool { s.row().flow.is_some() && (flares(s) || eats(s) || sickens(s)) }
 fn flares(s: Stuff) -> bool { meet(s, Stuff::Ember) == Some((Meet::Light, true)) }
 fn eats(s: Stuff) -> bool { meet(s, Stuff::Iron) == Some((Meet::Eat, true)) }
 
-fn named(s: &str) -> Option<Stuff> { Stuff::ALL.into_iter().find(|k| format!("{k:?}") == s) }
+pub(crate) fn named(s: &str) -> Option<Stuff> { Stuff::ALL.into_iter().find(|k| format!("{k:?}") == s) }
 fn list(all: impl Iterator<Item = String>) -> String { let v: Vec<String> = all.collect(); if v.is_empty() { "none".into() } else { v.join(",") } }
 
 impl Bound {
@@ -68,6 +71,19 @@ impl Bound {
         b
     }
 }
+
+/// Something that can be done to the gear at a forge, an anvil or lit coals.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Work { /// Runs so much ether into whatever is nicked or cracked.
+    Mend { what: &'static str, takes: i32 }, /// Puts a stuff on the blade in hand, in the place of what is there.
+    Bind(Stuff), /// Puts the coals out.
+    Snuff }
+/// One of them, and what stands in its way.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Job { pub work: Work, pub can: Result<(), String> }
+/// All of them, at one place.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Bench { pub coals: bool, pub jobs: Vec<Job> }
 
 /// What the player keeps for working matter with, and which power comes to hand.
 #[derive(Clone, Debug, Default)]
@@ -101,15 +117,24 @@ impl World {
     pub(crate) fn shed_shards(&mut self, x: f32, y: f32) { let to = self.within(x, y); let a = (y - self.player.y).atan2(x - self.player.x); self.edge_dust(Stuff::Gem, VEIN_SHEDS, to.0, to.1, a); }
 
     // ------------------------------------------------------------ binding
-    /// What would go on the blade in hand next: the first stuff after the one it has of which there is enough. What is left of
-    /// an old edge comes off it again, so that counts.
+    /// How much there is of a stuff for the blade in hand: what is kept, and what is left of it on the edge, for that comes off
+    /// again.
+    pub fn to_hand(&self, s: Stuff) -> u16 { self.player.craft.store.of(s) + self.on_edge(s) }
+    fn on_edge(&self, s: Stuff) -> u16 { let p = &self.player; p.gear.bound.edges[p.weapon as usize].filter(|e| e.stuff == s).map_or(0, |e| e.left) }
+    /// Whether a stuff would go on the blade in hand, and what is wrong if not.
+    fn binds(&self, s: Stuff) -> Result<(), String> {
+        if self.player.weapon.info().balls > 0 { return Err("Take a blade in hand: this has no edge.".into()); }
+        if s.hone().is_none() { return Err("It would make no edge.".into()); }
+        if self.on_edge(s) >= EDGE_TAKES { return Err("It is on the edge already, and none of it is gone.".into()); }
+        let had = self.to_hand(s);
+        if had < EDGE_TAKES { return Err(format!("An edge takes {EDGE_TAKES} grains of {}. You are {} short.", s.row().name, EDGE_TAKES - had)); }
+        Ok(())
+    }
+    /// What would go on the blade in hand next: the first stuff after the one it has of which there is enough.
     pub fn bindable(&self) -> Option<Stuff> {
         let p = &self.player;
-        if p.weapon.info().balls > 0 { return None; }
-        let on = p.gear.bound.edges[p.weapon as usize];
-        let from = on.map_or(0, |e| e.stuff as usize + 1);
-        let had = |s: Stuff| on.filter(|e| e.stuff == s).map_or(0, |e| e.left);
-        (0..Stuff::ALL.len()).map(|k| Stuff::ALL[(from + k) % Stuff::ALL.len()]).find(|&s| s.hone().is_some() && had(s) < EDGE_TAKES && p.craft.store.of(s) + had(s) >= EDGE_TAKES)
+        let from = p.gear.bound.edges[p.weapon as usize].map_or(0, |e| e.stuff as usize + 1);
+        (0..Stuff::ALL.len()).map(|k| Stuff::ALL[(from + k) % Stuff::ALL.len()]).find(|&s| self.binds(s).is_ok())
     }
     /// What Use says of it. Coals take only a bare blade, or nobody could put them out any more.
     pub(crate) fn offers_edge(&self, coals: bool) -> Option<String> {
@@ -118,12 +143,48 @@ impl World {
         let s = self.bindable()?;
         Some(format!("Bind {} to the edge ({})", s.row().name, s.hone()?.says))
     }
+    /// What can be done where the player stands and looks, if it is a place for such work: everything an edge could be made
+    /// of, what else there is, and for each what stands in its way. The same answers decide whether it is done.
+    pub fn bench(&self) -> Option<Bench> {
+        let coals = self.at_bench()?;
+        let mut jobs = vec![];
+        if coals && let Some((what, takes)) = self.mending() {
+            let short = takes as f32 - self.player.ether;
+            jobs.push(Job { work: Work::Mend { what, takes }, can: if short <= 0. { Ok(()) } else { Err(format!("That takes {takes} ether. You are {} short.", short.ceil() as i32)) } });
+        }
+        jobs.extend(Stuff::ALL.into_iter().filter(|s| s.hone().is_some()).map(|s| Job { work: Work::Bind(s), can: self.binds(s) }));
+        if coals { jobs.push(Job { work: Work::Snuff, can: Ok(()) }); }
+        Some(Bench { coals, jobs })
+    }
+    /// Whether Use has more than one thing to do here, so that somebody ought to be asked: two things that could go on or be
+    /// put right, or one that would take the place of what is on the edge. Coals under a blade that has its edge are only
+    /// put out, as ever; an anvil that can do nothing yet with what has been gathered is still worth a look at what it would take.
+    pub fn bench_asks(&self) -> Option<Bench> {
+        let b = self.bench()?;
+        let edge = self.player.gear.bound.edges[self.player.weapon as usize].is_some();
+        let n = b.jobs.iter().filter(|j| j.can.is_ok() && match j.work { Work::Snuff => false, Work::Bind(_) => !(b.coals && edge && self.forge().is_none()), Work::Mend { .. } => true }).count();
+        // A fire nobody has seen to is trimmed first, if there is nothing else to be done at it.
+        if n == 0 && self.fire_low() { return None; }
+        // A gun has no edge to look anything up for.
+        (n > 1 || !b.coals && self.player.weapon.info().balls == 0 && (n == 0 || edge)).then_some(b)
+    }
+    /// One thing of those `bench` lists, and only if it says so.
+    pub fn work_bench(&mut self, work: Work) -> Result<(), String> {
+        let job = self.bench().and_then(|b| b.jobs.into_iter().find(|j| j.work == work)).ok_or("Not here.")?;
+        job.can?;
+        match work { Work::Mend { takes, .. } => self.mend_at(takes), Work::Bind(s) => self.bind(s), Work::Snuff => self.snuff() }
+        self.prompt = self.target().map(|t| t.1);
+        Ok(())
+    }
     pub(crate) fn bind_edge(&mut self) {
-        let Some(s) = self.bindable() else { return };
+        match self.bindable() { Some(s) => self.bind(s), None => self.say(format!("There is nothing to bind yet. An edge takes {EDGE_TAKES} grains of one stuff, broken loose and gathered.")) }
+    }
+    fn bind(&mut self, s: Stuff) {
         let (x, y, w) = (self.player.x, self.player.y, self.player.weapon as usize);
         if let Some(e) = self.player.gear.bound.edges[w].take() { let over = e.left.saturating_sub(self.player.craft.store.room(e.stuff)); self.player.craft.store.add(e.stuff, e.left); self.edge_dust(e.stuff, over, x, y, self.player.face); }
         if !self.player.craft.store.spend(s, EDGE_TAKES) { return; }
         self.player.gear.bound.edges[w] = Some(Edge { stuff: s, left: EDGE_TAKES });
+        self.sees_to_fire();
         self.events.push(Event { kind: Ev::Bound, x, y, h: 1., n: s as usize as f32, ..Default::default() });
         self.noise(x, y, crate::tuning::noise::HIT, true);
     }
@@ -143,7 +204,7 @@ impl World {
     pub(crate) fn hammers(&self) -> bool { self.sim.edge.is_some() && self.player.gear.bound.hone(self.player.weapon).is_some_and(|h| h.blunt) }
     /// The weight of what is in hand: 1 for iron. How long it takes to come back, and how far it throws.
     pub(crate) fn heft(&self) -> f32 { self.player.gear.bound.hone(self.player.weapon).map_or(1., |h| h.heft) }
-    /// How much more a cut does to whatever bleeds.
+    /// How much more harm a blow does.
     pub(crate) fn cuts(&self) -> i32 { self.player.gear.bound.hone(self.player.weapon).map_or(0, |h| h.cuts) }
 
     /// A blow is over. `met`: how much of what it met was as hard as iron; `far`: where. True if something bound to the
@@ -171,6 +232,11 @@ impl World {
     pub(crate) fn coat_lands(&mut self, m: &mut Mob, lit: bool) {
         let w = self.player.weapon as usize;
         let Some(mut c) = self.player.gear.bound.coats[w] else { return };
+        if sickens(c.stuff) && !lit {
+            c.left -= 1;
+            self.player.gear.bound.coats[w] = (c.left > 0).then_some(c);
+            return self.poison_mob(m, takes(c.stuff) / COAT_LASTS as f32);
+        }
         if flares(c.stuff) {
             // Once, and all of it.
             if !lit { return; }
@@ -206,15 +272,29 @@ impl World {
         }
         off.len()
     }
+    /// Water takes off a blade whatever mixes with it, and has it from then on; and what undoes it is spent on it.
+    pub(crate) fn rinse(&mut self, x: f32, y: f32) {
+        let w = self.player.weapon as usize;
+        let Some(c) = self.player.gear.bound.coats[w] else { return };
+        let much = takes(c.stuff) * c.left as f32 / COAT_LASTS as f32;
+        if self.doused_at(x, y) && meet(c.stuff, Stuff::Water) == Some((Meet::Foul, true)) { self.pour(c.stuff, x, y, much); }
+        else if self.pools.drain(x as i32, y as i32, much, |s| meet(s, c.stuff) == Some((Meet::Cure, true))) > 0. { self.came(Stuff::Balm, c.stuff, x, y); }
+        else { return; }
+        self.player.gear.bound.coats[w] = None;
+        self.events.push(Event { kind: Ev::EdgeGoes, x, y, h: 0.1, n: c.stuff as usize as f32, ..Default::default() });
+    }
     /// The blade has gone through what lies on the floor there.
     pub(crate) fn dip(&mut self, x: f32, y: f32) {
         let w = self.player.weapon as usize;
         let Some((s, _)) = self.pools.at(x, y).filter(|p| coats(p.0)) else { return };
         if self.player.gear.bound.coats[w].is_some_and(|c| c.stuff == s && c.left == COAT_LASTS) { return; }
-        if self.pools.drain(x as i32, y as i32, DIP_TAKES, |o| o == s) < DIP_TAKES * 0.5 { return; }
-        self.player.gear.bound.coats[w] = Some(Coat { stuff: s, left: COAT_LASTS });
+        let got = self.pools.drain(x as i32, y as i32, takes(s), |o| o == s);
+        if got < takes(s) * 0.5 { return; }
+        // What is in somebody afterwards is no more than was on the floor.
+        let left = if sickens(s) { (got / takes(s) * COAT_LASTS as f32 + 0.01) as u8 } else { COAT_LASTS };
+        self.player.gear.bound.coats[w] = Some(Coat { stuff: s, left });
         self.events.push(Event { kind: Ev::Bound, x, y, h: 0.1, n: s as usize as f32, ..Default::default() });
-        self.say(if flares(s) { format!("The blade comes up wet with {}. One spark, and it burns once.", s.row().name) } else { format!("The blade comes up wet with {}. It eats iron: theirs first, and then yours.", s.row().name) });
+        self.say(if sickens(s) { format!("The blade comes up wet with {}. Whoever has blood will sicken of it; and one spark, and it burns.", s.row().name) } else if flares(s) { format!("The blade comes up wet with {}. One spark, and it burns once.", s.row().name) } else { format!("The blade comes up wet with {}. It eats iron: theirs first, and then yours.", s.row().name) });
     }
     /// How much longer than iron the edge in hand stays alight.
     pub(crate) fn burns_on(&self) -> f32 { self.player.gear.bound.edges[self.player.weapon as usize].map_or(1., |e| 1. + EDGE_BURNS * e.stuff.row().tinder) }
@@ -234,7 +314,7 @@ impl World {
         self.say(format!("{} has burnt away from the edge.", capital(e.stuff.row().name)));
     }
 }
-fn capital(s: &str) -> String { let mut c = s.chars(); c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect()) }
+pub(crate) fn capital(s: &str) -> String { let mut c = s.chars(); c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect()) }
 
 /// The colour of a stuff by itself, for an edge of it and what comes off that.
 pub fn edge_rgb(s: Stuff) -> [u8; 3] { s.hone().map(|h| h.rgb).or(s.row().flow.map(|f| f.rgb)).unwrap_or([150, 156, 166]) }

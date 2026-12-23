@@ -3,6 +3,7 @@
 //! not stopped by a door, so what comes for those who stay too long still comes.
 
 use crate::map::*;
+use crate::sim::Target;
 use crate::state::*;
 use crate::tuning::{DT, haven::*};
 use gem_matter::Stuff;
@@ -103,6 +104,13 @@ impl World {
         let wet: f32 = self.pools.cells.iter().filter(|c| runs(c.stuff)).filter(|c| { let (x, y) = self.pools.spot(c.at); f.room_of(x, y) == room as i32 }).map(|c| c.deep / c.stuff.row().flow.map_or(1., |f| f.stands)).sum();
         wet < PUDDLE
     }
+
+    /// The fire the player looks at, if it is one.
+    fn fire_faced(&self) -> Option<usize> { match self.target()?.0 { Target::Thing(i) if is_hearth(self.floor.things.get(i)?) => Some(i), _ => None } }
+    /// It burns low: nobody has seen to it.
+    pub(crate) fn fire_low(&self) -> bool { self.fire_faced().is_some_and(|i| !is_kept_fire(&self.floor.things[i])) }
+    /// Whoever works at a fire has seen to it.
+    pub(crate) fn sees_to_fire(&mut self) { if let Some(i) = self.fire_faced() { self.floor.things[i].state = TENDED; } }
 
     pub(crate) fn haven_step(&mut self) {
         let here = self.player.room;
