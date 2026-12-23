@@ -10,7 +10,7 @@ use gem_audio::{Audio, Cmd, Recorder, Scene, patches};
 use gem_core::bot::Bot;
 use gem_core::map::ThingKind;
 use gem_core::{Delver, Ev, Input, Phase, View, World, tuning::DT};
-use gem_matter::{Figure, Stuff};
+use gem_matter::{Stuff};
 use std::path::Path;
 
 /// Processor time this thread has used, in seconds. The wall clock says more about the other programs than about this one.

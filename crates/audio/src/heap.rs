@@ -16,7 +16,7 @@ const SCRAPES: f32 = 0.24;
 const SLIDES: f32 = 0.35;
 
 #[derive(Default)]
-pub struct Heap { wait: Vec<(Touch, Place, f32)>, since: f32, heard: f32, scraped: f32 }
+pub struct Heap { wait: Vec<(Touch, Place, f32)>, busy: f32, heard: f32, scraped: f32 }
 impl Heap {
     pub fn add(&mut self, t: Touch, at: Place) {
         let loud = at.gain * loud(t);
@@ -24,11 +24,11 @@ impl Heap {
     }
     /// A frame on: who of those that waited is to be heard now.
     pub fn next(&mut self, dt: f32, mut play: impl FnMut(Touch, Place)) {
-        self.since += dt;
+        self.busy = (self.busy - dt).max(0.);
         self.heard *= (-dt / FADES).exp();
         // The first after a while waits for nobody.
-        if self.wait.is_empty() || self.since < APART { return; }
-        self.since = 0.;
+        if self.wait.is_empty() || self.busy > 0. { return; }
+        self.busy = APART;
         self.wait.sort_by(|a, b| b.2.total_cmp(&a.2));
         let first = self.wait[0];
         // One of another sort is heard beside it: an iron bar among stones.
@@ -81,7 +81,7 @@ mod tests {
         assert!((6..=10).contains(&stones.len()), "{} of 120", stones.len());
         assert!(stones.iter().skip(1).all(|t| t.size == 0.5 && t.mail > 0.5), "the hardest, with the rest behind it");
         assert_eq!(said.iter().filter(|t| t.on == Stuff::Iron).count(), 1, "and the one that is not like them");
-        assert!(first.unwrap() < 5, "nor does the first of them wait");
+        assert!(first == Some(0), "nor does the first of them wait");
         // A tap under a crash is not worth a voice; by itself it is.
         let mut h = Heap::default();
         let mut n = 0;
