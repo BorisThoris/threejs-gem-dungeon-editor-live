@@ -30,7 +30,7 @@ fn there_is_something_to_find_on_most_floors_and_never_too_much() {
         let (s, d) = (&w.secrets, w.depth as usize - 1);
         use tuning::secrets as t;
         assert!(s.hollows.len() <= t::HOLLOWS[d] && s.stowed.len() <= t::STOWS[d] && s.seams.len() <= t::SEAMS[d]);
-        let g = s.hollows.iter().map(|h| h.holds).chain(s.stowed.iter().map(|s| s.what)).filter(|w| *w == What::Gem).count();
+        let g = s.hollows.iter().map(|h| h.holds).chain(s.stowed.iter().map(|s| s.what)).chain(s.frozen.iter().map(|z| z.what)).filter(|w| *w == What::Gem).count();
         assert!(g <= t::GEMS);
         (hollow, inside, gems, n) = (hollow + !s.hollows.is_empty() as usize, inside + !s.stowed.is_empty() as usize, gems + g, n + 1);
         for s in &s.seams { ore[Ore::of(&w.floor.things[s.thing]) as usize] += 1; worth += s.left; }

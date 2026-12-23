@@ -428,8 +428,8 @@ impl World {
 
     pub(crate) fn secrets_step(&mut self) {
         let beat = self.sim.beat;
-        if beat % SEEP_EVERY == 0 { self.seeps(); self.tales_step(); self.stays_cold(); }
-        if beat % EATS_EVERY == 0 { self.eaten(); }
+        if beat.is_multiple_of(SEEP_EVERY) { self.seeps(); self.tales_step(); self.stays_cold(); }
+        if beat.is_multiple_of(EATS_EVERY) { self.eaten(); }
         // What was in a thing that is no more lies where it stood; paper does not come through a fire.
         let mut k = 0;
         while k < self.secrets.stowed.len() {
@@ -442,6 +442,6 @@ impl World {
         }
     }
     /// Whether a room is as it was left: see `kept`.
-    pub(crate) fn untold(&self, x: f32, y: f32) -> bool { self.secrets.keeps(self.floor.room_of(x, y)) }
+    pub(crate) fn untold(&self, x: f32, y: f32) -> bool { !self.secrets.scenes.is_empty() && self.secrets.keeps(self.floor.room_of(x, y)) }
 }
 

@@ -49,7 +49,8 @@ fn the_way_on_is_always_open_and_the_door_is_fair() {
         for c in &w.pools.cells {
             let (x, y) = w.pools.spot(c.at);
             let r = f.room_of(x, y);
-            // Blood that tells of something is not theirs.
+            // Blood that tells of something is not theirs, nor is old ice.
+            if w.secrets.frozen.iter().any(|z| z.room as i32 == r) && c.stuff == Stuff::Ice { continue; }
             if w.secrets.scenes.iter().any(|s| s.room as i32 == r) && f.made_of(r as usize).is_none() { continue; }
             assert!(r >= 0 && f.made_of(r as usize).is_some(), "it ran out of the room; {at}");
             let i = f.idx(x, y);
