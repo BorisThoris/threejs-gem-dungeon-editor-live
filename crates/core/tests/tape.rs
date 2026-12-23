@@ -63,6 +63,17 @@ fn a_run_that_was_come_back_to_plays_back() {
     assert!(Player::new(&{ let mut t = t; t.start = Start::From("rubbish".into()); t }).is_none());
 }
 
+#[test]
+fn a_run_begun_in_the_yard_plays_back() {
+    let (t, w) = record(Start::Above { seed: 7, delver: Delver::ALL[0], open: 5 }, 600);
+    assert!(w.ways.above && w.ways.open & 5 == 5);
+    let read = Tape::from_text(&t.to_text()).unwrap();
+    assert!(read == t);
+    let (again, p) = play(&read);
+    assert!(p.parted().is_none());
+    assert_eq!((state(&again), again.ways), (state(&w), w.ways));
+}
+
 /// One step given something else is caught at the first mark after it, and not at one before.
 #[test]
 fn one_input_changed_is_caught_where_it_is() {

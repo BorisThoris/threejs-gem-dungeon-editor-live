@@ -18,9 +18,10 @@ const COUNT: u32 = 2;
 
 /// How a run began. These are not the same thing: a floor that is come back to is not quite one that was walked down to.
 #[derive(Clone, PartialEq, Debug)]
-pub enum Start { New { seed: u32, delver: Delver }, /// The text of `World::checkpoint`.
+pub enum Start { New { seed: u32, delver: Delver }, /// In the yard, with these ways out of it open: `Ways::open`.
+    Above { seed: u32, delver: Delver, open: u8 }, /// The text of `World::checkpoint`.
     From(String) }
-impl Start { pub fn world(&self) -> Option<World> { match self { Start::New { seed, delver } => Some(World::new(*seed, *delver)), Start::From(text) => World::resume(text) } } }
+impl Start { pub fn world(&self) -> Option<World> { match self { Start::New { seed, delver } => Some(World::new(*seed, *delver)), Start::Above { seed, delver, open } => Some(World::above_with(*seed, *delver, *open)), Start::From(text) => World::resume(text) } } }
 
 /// What a menu does to the world, between two steps.
 #[derive(Clone, PartialEq, Debug)]
@@ -143,7 +144,7 @@ impl Tape {
     /// many steps there are and a sum over all the text before it.
     pub fn to_text(&self) -> String {
         let mut o = format!("{HEAD}\n");
-        let _ = match &self.start { Start::New { seed, delver } => writeln!(o, "new {seed} {}", *delver as usize), Start::From(text) => writeln!(o, "from {text}") };
+        let _ = match &self.start { Start::New { seed, delver } => writeln!(o, "new {seed} {}", *delver as usize), Start::Above { seed, delver, open } => writeln!(o, "above {seed} {} {open}", *delver as usize), Start::From(text) => writeln!(o, "from {text}") };
         let _ = writeln!(o, "marks {} {}", self.count, self.parts.join("|"));
         let (mut was, mut saw) = (Given::default(), Look::Aim);
         for e in &self.entries {
@@ -171,6 +172,7 @@ impl Tape {
         if lines.next()? != HEAD { return None; }
         let start = match lines.next()?.split_once(' ')? {
             ("new", s) => { let (seed, d) = s.split_once(' ')?; Start::New { seed: seed.parse().ok()?, delver: Delver::from_index(d.parse().ok()?)? } }
+            ("above", s) => { let v: Vec<&str> = s.split(' ').collect(); let [seed, d, open] = v[..] else { return None }; Start::Above { seed: seed.parse().ok()?, delver: Delver::from_index(d.parse().ok()?)?, open: open.parse().ok()? } }
             ("from", s) => Start::From(s.into()),
             _ => return None,
         };
@@ -339,12 +341,13 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
     let part = |name: &'static str, go: &dyn Fn(&mut Sum)| { let mut h = Sum::new(); go(&mut h); (name, h.0) };
     // Every field by name, so that a new one has to be thought of here. Those with an underscore are left out for the reasons above.
     let World { seed: _, cycle: _, delver: _, floor: f, depth: _, phase: _, phase_t: _, time: _, dwell: _, grains: _, fires: _, building: _, pools: _, props: _, lost: _, stores, met: _, growth: _, player: p, mobs: _,
-        lights: _, alarm: _, heat: _, warden_says: _, toll: _, prompt: _, secrets, notice: _, notice_at: _, mapped: _, lore: _, arena: _, boss: _, memory: _, stats: _, ended_by: _, deeds: _, events: _, tread: _, traces: _, smoke: _, sim: s } = w;
+        lights: _, alarm: _, heat: _, warden_says: _, toll: _, prompt: _, secrets, notice: _, notice_at: _, mapped: _, lore: _, arena: _, boss: _, memory: _, stats: _, ended_by: _, deeds: _, events: _, tread: _, traces: _, smoke: _, ways, sim: s } = w;
     vec![
         part("run", &|h| {
             h.i(&[w.seed as i32, w.cycle as i32, w.depth as i32, w.delver as i32, w.phase as i32, w.toll, w.stats.taken, w.stats.spent, w.stats.lives_lost, w.stats.kills, w.stats.rooms]);
             h.f(&[w.phase_t, w.time, w.dwell, w.alarm, w.heat, w.stats.seconds]);
-            h.b(&[w.mapped, w.stats.floor_lamp]);
+            h.b(&[w.mapped, w.stats.floor_lamp, ways.above]);
+            h.i(&[ways.by as i32, ways.dives as i32, ways.open as i32]);
             h.n(w.met);
             for c in &w.lore.charge { h.n(*c as u64); }
             for d in &w.deeds { h.n(*d as u64); }
