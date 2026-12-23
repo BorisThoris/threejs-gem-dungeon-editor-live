@@ -44,7 +44,7 @@ pub fn is_wood(k: ThingKind) -> bool { is_tree(k) || matches!(k, ThingKind::Bush
 pub(crate) fn bite(f: Figure, all: f32) -> f32 {
     let c = gem_matter::green::coarse(f);
     if c <= 1. { return crate::tuning::wet::PROP_BITE; }
-    crate::tuning::wet::PROP_BITE * (GROWN * knob(1) * BARREL / (all * c * c * c)).min(1.)
+    crate::tuning::wet::PROP_BITE * (GROWN * BARREL / (all * c * c * c)).min(1.)
 }
 
 impl Floor {
@@ -138,7 +138,7 @@ impl World {
         wood.max(if t.high > 0.12 { GRASS_BURNS * t.high * self.dry() } else { 0. })
     }
     /// Grass does not hand on fire as readily as oil: green grass hardly at all, dry grass well enough.
-    pub(crate) fn green_slows(&self, tx: i32, ty: i32) -> f32 { if self.green.tufts.is_empty() { return 1.; } let t = self.tuft(tx as f32 + 0.5, ty as f32 + 0.5); if t.sort == Sort::Bare { 1. } else { (CATCHES.0 + CATCHES.1 * t.high) * knob(0) } }
+    pub(crate) fn green_slows(&self, tx: i32, ty: i32) -> f32 { if self.green.tufts.is_empty() { return 1.; } let t = self.tuft(tx as f32 + 0.5, ty as f32 + 0.5); if t.sort == Sort::Bare { 1. } else { (CATCHES.0 + CATCHES.1 * t.high) } }
     fn trees_on(&self, tx: i32, ty: i32) -> impl Iterator<Item = usize> + '_ { self.floor.things.iter().filter(move |t| !t.gone && is_tree(t.kind) && t.x.floor() as i32 == tx && t.y.floor() as i32 == ty).map(|t| t.id) }
     pub(crate) fn green_burnt(&mut self, tx: i32, ty: i32) {
         if self.green.tufts.is_empty() { return; }
@@ -243,8 +243,6 @@ impl World {
     /// For the lab: fells one towards `dir` at once, as a blast on its other side would.
     pub fn lab_fell(&mut self, i: usize, dir: f32) { let t = &self.floor.things[i]; let from = (t.x - dir.cos(), t.y - dir.sin()); if is_tree(t.kind) { self.undermined(i, Some(from)); } }
 }
-pub static KNOBS: [std::sync::atomic::AtomicU32; 2] = [const { std::sync::atomic::AtomicU32::new(1000) }; 2];
-fn knob(k: usize) -> f32 { KNOBS[k].load(std::sync::atomic::Ordering::Relaxed) as f32 / 1000. }
 fn leaf_rgb(s: Sort) -> [u8; 3] { match s { Sort::Reed => [150, 156, 84], Sort::Fern => [62, 104, 48], _ => [104, 140, 62] } }
 
 #[cfg(test)]

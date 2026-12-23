@@ -171,34 +171,47 @@ fn heaps(p: &Plan, of: &[usize]) -> Vec<Vec<usize>> {
     out
 }
 /// Where the weight of what stands is more than what is left under it can carry: how high, the middle of what is left there,
-/// how far that reaches, and which way the rest goes.
+/// how far that reaches, and which way the rest goes. However it was made to lean, that it could carry: only what leans further
+/// than that goes over, so that a crooked tree stands until somebody cuts it.
 fn weakest(p: &Plan, b: &Body, at: &[V]) -> Option<(f32, V, f32, V)> {
     const ROW: f32 = GRAIN * 2.5;
+    type Row = (f32, V, V, f32);
     let top = held(b).map(|i| at[i].2).fold(0., f32::max);
     let rows = (top / ROW) as usize + 1;
-    // Of each row: how many there were, and of those there are how many, where they are, and how that spreads.
-    let mut row = vec![(0u32, 0f32, V::default(), V::default(), 0f32); rows];
+    // Of each row, as it was made and as it is: how many there are, where they are, how that spreads, and what they weigh.
+    let (mut made, mut row) = (vec![Row::default(); rows], vec![Row::default(); rows]);
+    // What has been taken off the top was on it once.
+    let (mut had, mut had_over) = (0., V::default());
+    let weighs = |i: usize| b.skin[i].stuff.weighs() * if p.slots[i].core { CORE_WEIGHS } else { 1. };
     for i in 0..b.skin.len() {
-        let Some(r) = row.get_mut((at[i].2 / ROW).max(0.) as usize) else { continue };
-        r.0 += 1;
-        if b.skin[i].held { let q = at[i]; (r.1, r.2, r.3, r.4) = (r.1 + 1., r.2 + q, r.3 + V(q.0 * q.0, q.1 * q.1, 0.), r.4 + b.skin[i].stuff.weighs() * if p.slots[i].core { CORE_WEIGHS } else { 1. }); }
+        let (q, k) = (at[i], (at[i].2 / ROW).max(0.) as usize);
+        let add = |r: &mut Row| *r = (r.0 + 1., r.1 + q, r.2 + V(q.0 * q.0, q.1 * q.1, 0.), r.3 + weighs(i));
+        if k >= rows { (had, had_over) = (had + weighs(i), had_over + q * weighs(i)); continue; }
+        add(&mut made[k]);
+        if b.skin[i].held { add(&mut row[k]); }
     }
-    let all: f32 = row.iter().map(|r| r.4).sum();
+    // Where the middle of a row is, how far it reaches that way, how far off the weight over it is, and which way.
+    let leans = |r: &Row, over: V| {
+        let mid = r.1 * (1. / r.0);
+        let wide = V((r.2.0 / r.0 - mid.0 * mid.0).max(0.).sqrt(), (r.2.1 / r.0 - mid.1 * mid.1).max(0.).sqrt(), 0.);
+        let off = V(over.0 - mid.0, over.1 - mid.1, 0.);
+        let to = off.norm();
+        (mid, V(to.0 * wide.0, to.1 * wide.1, 0.).len().max(GRAIN * 0.5), off.len(), to)
+    };
+    let all: f32 = row.iter().map(|r| r.3).sum();
     let (mut up, mut over) = (0., V::default());
     let mut worst: Option<(f32, usize, V, f32, V)> = None;
     for k in (1..rows).rev() {
-        let r = row[k];
+        let (r, m) = (&row[k], &made[k]);
         // Next to nothing on it: whatever holds that up will do.
-        if up > all * TRIFLE && r.1 > 0. {
-            let (mid, over) = (r.2 * (1. / r.1), over * (1. / up));
-            let wide = V((r.3.0 / r.1 - mid.0 * mid.0).max(0.).sqrt(), (r.3.1 / r.1 - mid.1 * mid.1).max(0.).sqrt(), 0.);
-            let off = V(over.0 - mid.0, over.1 - mid.1, 0.);
-            let to = off.norm();
-            let reach = (V(to.0 * wide.0, to.1 * wide.1, 0.)).len().max(GRAIN * 0.5);
-            let bad = (off.len() / reach / LEANS_OUT).max(NECK * r.0 as f32 / r.1);
+        if up > all * TRIFLE && r.0 > 0. {
+            let (mid, reach, off, to) = leans(r, over * (1. / up));
+            let limit = if had > 0. { let (_, reach, off, _) = leans(m, had_over * (1. / had)); LEANS_OUT.max(off / reach * LEANS_ON) } else { LEANS_OUT };
+            let bad = (off / reach / limit).max(NECK * m.0 / r.0);
             if bad > 1. && worst.is_none_or(|w| bad > w.0) { worst = Some((bad, k, mid, reach, to)); }
         }
-        if r.1 > 0. { over = over + r.2 * (r.4 / r.1); up += r.4; }
+        if r.0 > 0. { over = over + r.1 * (r.3 / r.0); up += r.3; }
+        if m.0 > 0. { had_over = had_over + m.1 * (m.3 / m.0); had += m.3; }
     }
     worst.map(|(_, k, mid, reach, to)| ((k as f32 + 0.5) * ROW, mid, reach, to))
 }

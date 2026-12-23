@@ -334,6 +334,8 @@ pub mod shards {
     pub const LEANS_OUT: f32 = 1.75;
     /// Less than this share of the whole asks nothing of what is under it.
     pub const TRIFLE: f32 = 0.08;
+    /// How much further than it was made to it may lean.
+    pub const LEANS_ON: f32 = 1.3;
     /// How far over it is, in radians, when it lets go of what it stood on.
     pub const LETS_GO: f32 = 0.9;
     /// Nothing falls faster than this in here.
@@ -971,7 +973,7 @@ pub mod green {
     /// How many grains a barrel is made of, which `wet::PROP_BITE` was set by; and how much less a blow takes of wood that has
     /// grown in one than of boards that were nailed together.
     pub const BARREL: f32 = 1400.;
-    pub const GROWN: f32 = 0.25;
+    pub const GROWN: f32 = 0.15;
     /// How readily grass hands on fire, against oil: the shortest, and what the highest has over that.
     pub const CATCHES: (f32, f32) = (0.08, 0.2);
 }

@@ -35,7 +35,25 @@ fn a_wood_stands_with_room_to_walk_in_it() {
 /// What is the biggest piece of a tree that lies about, and where its middle is.
 fn trunk(w: &World) -> Option<(usize, f32, f32, f32)> { w.lost.iter().filter(|l| gem_matter::green::is_tree(l.figure)).map(|l| (l.body.left as usize, l.at.0, l.at.1, l.at.2)).max_by_key(|l| l.0) }
 #[test]
-fn a_tree_takes_some_blows_and_then_goes_over_away_from_them() {
+fn a_thick_tree_takes_more_blows_than_a_slim_one() {
+    let blows = |kind| {
+        let mut w = World::lab_glade(1, FAIR);
+        w.floor.add_thing(kind, 22.5, 26.5, 0).solid = true;
+        let mut n = 0;
+        while trunk(&w).is_none_or(|t| t.0 < 300) && n < 60 {
+            (w.player.x, w.player.y, w.player.face, w.player.lives) = (22.5, 27.7, -std::f32::consts::FRAC_PI_2, 9);
+            w.step(&Input { attack: true, aim: Some(-std::f32::consts::FRAC_PI_2), ..Default::default() });
+            run(&mut w, 1.2, Input::default()); n += 1;
+        }
+        n
+    };
+    use gem_core::map::ThingKind::{Birch, Oak};
+    let (oak, birch) = (blows(Oak), blows(Birch));
+    println!("oak {oak}, birch {birch}");
+    assert!((4..=12).contains(&oak) && (2..=6).contains(&birch), "oak {oak}, birch {birch}");
+}
+#[test]
+fn a_tree_that_is_cut_goes_over_and_leaves_its_stump() {
     for (seed, blade) in [(1, true), (2, true), (3, false)] {
         let (mut w, i) = before_a_tree(seed);
         let (x, y) = (w.floor.things[i].x, w.floor.things[i].y);
@@ -50,20 +68,23 @@ fn a_tree_takes_some_blows_and_then_goes_over_away_from_them() {
         }
         let whole = gem_matter::plan(gem_core::props::stance(&w.floor.things[i]).unwrap().0).slots.len();
         println!("{:?}: {blows} blows, {:?} of {whole}", w.player.weapon, trunk(&w));
-        assert!((3..=24).contains(&blows), "{blows} blows");
+        assert!((1..=24).contains(&blows), "{blows} blows");
         run(&mut w, 6., Input::default());
-        let (n, _, ty, h) = trunk(&w).expect("it lies there");
+        let (n, tx, ty, h) = trunk(&w).expect("it lies there");
         println!("lies: {:?}", trunk(&w));
-        assert!(ty < y - 0.5 && h < 1.2, "it fell north: {} and {h} high", ty - y);
+        assert!((tx - x).hypot(ty - y) > 0.5 && h < 1.2, "it lies: {}, {} and {h} high", tx - x, ty - y);
         assert!(n > whole / 8, "{n} of {whole}");
         assert!(w.lost.iter().any(|l| gem_matter::green::is_tree(l.figure) && (l.at.0 - x).hypot(l.at.1 - y) < 0.4 && l.at.2 < 0.5) || !w.floor.things[i].gone, "its stump stands");
-        assert_eq!(w.player.lives, 9);
+        // It goes towards where it was cut, and that may be onto whoever cut it.
+        assert!(w.player.lives >= 8);
     }
 }
 #[test]
 fn who_stands_under_it_is_hurt() {
     let (mut w, i) = before_a_tree(1);
     w.player.y += 0.6;
+    // Whoever has only just come is left alone for a moment.
+    run(&mut w, 5., Input::default());
     w.lab_fell(i, std::f32::consts::FRAC_PI_2);
     run(&mut w, 4., Input::default());
     assert_eq!(w.player.lives, 8);

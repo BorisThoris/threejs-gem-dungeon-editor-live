@@ -41,34 +41,35 @@ pub fn build(m: &mut Model, f: Figure) {
     match f {
         Figure::Oak => {
             foot(m, wood, 0.2, 5);
-            m.on(Zone::Torso).limb(wood, v(0., 0., CUT), v(0.06, 0.03, 1.7), 0.2, 0.14);
+            m.on(Zone::Torso).limb(wood, v(0., 0., CUT), v(0., 0., 1.7), 0.2, 0.14);
             let leaf = mt(LEAF, 0.3).pat(dapple).of(Stuff::Leaf);
-            let tops = [(0.4, 0.62, 2.1, 0.62), (2.3, 0.7, 2.25, 0.66), (4.2, 0.66, 2.0, 0.6), (5.4, 0.45, 2.6, 0.58), (1.4, 0.35, 2.85, 0.62)];
+            // Evenly round it: what leans further out than its trunk is wide goes over at the first cut (`shards::weakest`).
+            let tops = [(0.4, 0.62, 2.1, 0.62), (1.66, 0.58, 2.7, 0.62), (2.91, 0.64, 2.25, 0.64), (4.17, 0.6, 2.0, 0.6), (5.43, 0.6, 2.55, 0.62)];
             for (i, (a, d, h, r)) in tops.into_iter().enumerate() {
                 let to = polar(a, d, h);
-                m.on(if i % 2 == 0 { Zone::ArmL } else { Zone::ArmR }).limb(wood, v(0.05, 0.02, 1.2 + 0.09 * i as f32), to, 0.09, 0.04);
+                m.on(if i % 2 == 0 { Zone::ArmL } else { Zone::ArmR }).limb(wood, v(0., 0., 1.2 + 0.09 * i as f32), to, 0.09, 0.04);
                 clump(m, leaf.up(if i > 2 { 0.4 } else { 0. }), to, r);
             }
-            clump(m, leaf, v(0.05, 0., 2.35), 0.6);
+            clump(m, leaf, v(0., 0., 2.6), 0.62);
         }
         Figure::Birch => {
             let white = mat(BIRCH).pat(bands).of(Stuff::Wood);
-            foot(m, white.up(-1.), 0.115, 4);
-            m.on(Zone::Torso).limb(white, v(0., 0., CUT), v(0.1, -0.05, 2.9), 0.115, 0.05);
+            foot(m, white.up(-1.), 0.15, 4);
+            m.on(Zone::Torso).limb(white, v(0., 0., CUT), v(0., 0., 2.9), 0.15, 0.06);
             let leaf = mt(PALE, 0.1).pat(dapple).of(Stuff::Leaf);
-            for (i, (a, d, h, r)) in [(0.8, 0.36, 1.95, 0.36), (3.0, 0.4, 2.25, 0.4), (5.0, 0.36, 2.55, 0.4), (1.9, 0.24, 2.95, 0.4)].into_iter().enumerate() {
+            for (i, (a, d, h, r)) in [(0.8, 0.38, 1.95, 0.38), (3.94, 0.38, 2.3, 0.38), (2.37, 0.34, 2.55, 0.4), (5.51, 0.34, 2.85, 0.4)].into_iter().enumerate() {
                 let to = polar(a, d, h);
-                m.on(if i % 2 == 0 { Zone::ArmL } else { Zone::ArmR }).limb(white, v(0.04, -0.02, h - 0.45), to, 0.045, 0.025);
+                m.on(if i % 2 == 0 { Zone::ArmL } else { Zone::ArmR }).limb(white, v(0., 0., h - 0.45), to, 0.045, 0.025);
                 clump(m, leaf, to, r);
             }
-            clump(m, leaf.up(0.4), v(0.1, -0.05, 3.3), 0.32);
+            clump(m, leaf.up(0.4), v(0., 0., 3.3), 0.32);
         }
         Figure::Pine => {
             foot(m, wood.up(-0.4), 0.16, 4);
-            m.on(Zone::Torso).limb(wood.up(-0.4), v(0., 0., CUT), v(0., 0., 3.5), 0.16, 0.04);
+            m.on(Zone::Torso).limb(wood.up(-0.4), v(0., 0., CUT), v(0., 0., 3.7), 0.16, 0.04);
             let leaf = mt(NEEDLE, 0.).pat(dapple).of(Stuff::Leaf);
             // Skirts, one over the other.
-            for i in 0..5 { let (k, i) = (i as f32 / 4., i as f32); m.on(Zone::Loose).put(leaf.up(k * 0.5), Cone(0.92 - 0.6 * k, 0.16 - 0.13 * k, 0.42 - 0.06 * k), v(0., 0., 1.25 + 0.6 * i)); }
+            for i in 0..5 { let (k, i) = (i as f32 / 4., i as f32); m.on(Zone::Loose).put(leaf.up(k * 0.5), Cone(0.92 - 0.6 * k, 0.16 - 0.13 * k, 0.42 - 0.06 * k), v(0., 0., 1.85 + 0.52 * i)); }
         }
         Figure::Bush => {
             m.on(Zone::Heart).limb(wood, V::default(), v(0., 0., 0.3), 0.07, 0.05);
