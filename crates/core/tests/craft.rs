@@ -1,6 +1,6 @@
 //! What is gathered, what is made of it, and what ether does to matter when it is paid out.
 
-use gem_core::craft::Bound;
+use gem_core::craft::{Bound, Work};
 use gem_core::map::{MobKind, ThingKind, Tile};
 use gem_core::powers::Power;
 use gem_core::tuning::craft::*;
@@ -25,6 +25,8 @@ fn cast(w: &mut World, p: Power, aim: f32, pitch: f32) -> bool {
     w.events.clear();
     let i = Input { aim: Some(aim), pitch, ..Default::default() };
     for _ in 0..3 { step(w, Input { power: true, ..i }); }
+    // What was foreseen is what comes of it, there and then.
+    { let mut now = w.clone(); let said = now.foresee(); assert_eq!(now.lab_work(), said.is_ok(), "{p:?}: {said:?}"); }
     step(w, i);
     saw(w, Ev::Worked)
 }
@@ -141,6 +143,17 @@ fn an_edge_wears_and_the_iron_under_it_does_not() {
 fn bone_is_light_and_stone_is_heavy() {
     let ready = |s: Option<Stuff>| { let mut w = empty(); if let Some(s) = s { bind(&mut w, s); } step(&mut w, Input { attack: true, ..Default::default() }); w.player.ready_at };
     assert!(ready(Some(Stuff::Bone)) < ready(None) && ready(None) < ready(Some(Stuff::Stone)));
+}
+/// A walk to a forge is worth it: whatever is bound, the blade is a good deal better at something, on the soft or on plate.
+#[test]
+fn every_edge_is_plainly_worth_the_stop() {
+    for w in [Weapon::Sword, Weapon::Spear, Weapon::Axe] { for s in Stuff::ALL { if let Some(h) = s.hone() {
+        let i = w.info();
+        let soft = (i.damage + h.cuts) as f32 / i.damage as f32 * (i.windup + i.recovery) / (i.windup + i.recovery * h.heft);
+        println!("{w:?} {s:?}: {soft:.2} of the harm in the same time, bites {:.2}, {:.0} blows on the soft", h.bite, EDGE_TAKES as f32 / (EDGE_TAKES as f32 * EDGE_WEAR * h.chips * SOFT).ceil());
+        assert!(soft >= 1.15 || h.bite >= 1.25 || h.blunt, "{w:?} {s:?}");
+        assert!(soft >= 1., "{w:?} {s:?} is slower for nothing");
+    } } }
 }
 #[test]
 fn crystal_cuts_deepest_and_goes_to_pieces_on_iron() {
@@ -620,4 +633,150 @@ fn draw_calls_in_what_lies_about_and_mend_rights_what_you_carry() {
     assert!(!cast(&mut w, Power::Mend, UP, 0.), "an edge is iron, and there is none");
     w.lab_store(Stuff::Iron, EDGE_TAKES);
     assert!(cast(&mut w, Power::Mend, UP, 0.) && w.player.gear.dull[0] == 0.);
+}
+
+// ---------------------------------------------------------------- foreseen
+/// Everything a power may touch, as far as anybody outside can see it.
+fn state(w: &World) -> String {
+    let bodies = |b: &ether::Body| (b.left, b.worn, b.hot, b.skin.iter().map(|s| s.frail as u32).sum::<u32>());
+    format!("{:?}", (
+        w.growth.cells.iter().map(|c| (c.at, c.deep)).collect::<Vec<_>>(),
+        (w.pools.rev, w.building.rev, w.grains.iter().filter(|g| g.mind == ether::Mind::Reel).count()),
+        w.fires.iter().map(|f| f.fuel).collect::<Vec<_>>(), w.floor.things.iter().map(|t| (t.on, t.gone)).collect::<Vec<_>>(), w.floor.doors.iter().map(|d| (d.broken, d.open > 0.)).collect::<Vec<_>>(),
+        w.lost.iter().map(|l| (l.at.0, l.v.0, l.v.2)).collect::<Vec<_>>(), w.mobs.iter().map(|m| (m.x, m.y, m.hp, m.mode as u8, bodies(&m.body))).collect::<Vec<_>>(), w.props.iter().map(|p| bodies(&p.body)).collect::<Vec<_>>(),
+        (0..w.floor.doors.len()).map(|i| w.iced(i)).collect::<Vec<_>>(), w.player.gear.cracked, w.player.gear.dull, w.player.gear.plates.as_ref().map(|p| p.1.worn),
+    ))
+}
+/// Whatever stands on a floor and wherever the player looks: a power that was foreseen does something and is paid for, and one
+/// that was not changes nothing and costs nothing.
+#[test]
+fn what_is_foreseen_and_what_is_done_cannot_disagree() {
+    let (mut yes, mut no, mut drawn) = ([0; 3], [0; 3], 0);
+    for seed in 0..40u32 {
+        let mut w = World::new(seed, Delver::ALL[0]);
+        for _ in 0..240 { step(&mut w, Input::default()); }
+        w.phase = Phase::Play;
+        w.lab_gear(if seed % 3 == 0 { 0.5 } else { 0. }, seed % 4 == 1, seed % 5 == 0);
+        if seed % 2 == 0 { for s in Stuff::ALL { w.lab_store(s, 300); } }
+        let mut rng = rng::Rng::named(seed, "foresight");
+        let places: Vec<(f32, f32)> = w.floor.things.iter().filter(|t| !t.gone).map(|t| (t.x, t.y)).chain(w.mobs.iter().map(|m| (m.x, m.y))).chain(w.floor.doors.iter().map(|d| d.center())).collect();
+        for _ in 0..12 {
+            let (x, y) = places[rng.int(0, places.len() as i32 - 1) as usize];
+            let (a, d) = (rng.between(0., std::f32::consts::TAU), rng.between(1.2, 4.));
+            let (px, py) = (x + a.cos() * d, y + a.sin() * d);
+            if !w.floor.tile(px, py).open() || !nav::clear(&w.floor, px, py, x, y, false) { continue; }
+            let mut w = w.clone();
+            at(&mut w, px, py);
+            if rng.chance(0.3) { w.lab_pour([Stuff::Oil, Stuff::Water, Stuff::Slag][rng.int(0, 2) as usize], x, y); }
+            if rng.chance(0.2) { w.lab_light(x, y); }
+            let i = Input { aim: Some((y - py).atan2(x - px)), pitch: if rng.chance(0.5) { down(d) } else { 0. }, attack: rng.chance(0.4), ..Default::default() };
+            for k in 0..30 { step(&mut w, Input { attack: i.attack && k == 0, ..i }); }
+            for p in Power::ALL {
+                let mut w = w.clone();
+                (w.player.craft.power, w.player.ether) = (p, 60.);
+                let (was, said) = (state(&w), w.foresee());
+                assert_eq!(state(&w), was);
+                let done = w.lab_work();
+                assert_eq!((done, w.player.ether < 60.), (said.is_ok(), said.is_ok()), "seed {seed} {p:?}: {said:?}");
+                // What Draw calls of small things only sets out in the steps after.
+                let same = state(&w) == was;
+                if same && done && p == Power::Draw { for _ in 0..10 { step(&mut w, i); } assert_ne!(state(&w), was); drawn += 1; } else { assert_eq!(same, !done, "seed {seed} {p:?}: {said:?}"); }
+                if done { yes[p as usize] += 1; } else { no[p as usize] += 1; }
+            }
+        }
+    }
+    println!("found {yes:?}, found nothing {no:?}, small things drawn {drawn}");
+    assert!(yes.iter().chain(&no).all(|n| *n > 5), "{yes:?} {no:?}");
+}
+/// It is asked five times a second on whatever the player has made of the floor.
+#[test]
+fn foresight_is_cheap() {
+    let mut w = empty();
+    for k in 0..6 { w.lab_pour(Stuff::Water, 6.5 + k as f32, 6.5); }
+    guard(&mut w, 5., true);
+    look(&mut w, 0.5, UP);
+    // And with far more lying about than anybody leaves: the most cells there may be, and thousands of grains nobody can take.
+    let mut full = w.clone();
+    for k in 0..240 { full.lab_pour(Stuff::Water, 2.5 + (k % 16) as f32, 2.5 + (k / 16 % 10) as f32); }
+    let mut g = full.grain_for_tools(Stuff::Ash);
+    for k in 0..6000 { (g.x, g.y, g.h) = (3. + (k % 13) as f32, 3. + (k % 7) as f32, 0.02); full.grains.push(g); }
+    for mut w in [w, full] { for p in Power::ALL { for pitch in [0., down(2.)] {
+        w.player.craft.power = p;
+        step(&mut w, Input { pitch, ..Default::default() });
+        // The quickest of many, so a busy machine does not count against it.
+        let us = (0..200).map(|_| { let t = std::time::Instant::now(); std::hint::black_box(w.foresee().is_ok()); t.elapsed().as_secs_f32() * 1e6 }).fold(f32::MAX, f32::min);
+        println!("{p:?} at {pitch:.2}: {us:.1} us over {} cells, {} grains: {:?}", w.pools.cells.len(), w.grains.len(), w.foresee());
+        assert!(us < 1000., "{p:?} takes {us} us");
+    } } }
+}
+
+// ---------------------------------------------------------------- the bench
+fn can(w: &World, k: Work) -> Option<Result<(), String>> { w.bench()?.jobs.into_iter().find(|j| j.work == k).map(|j| j.can) }
+#[test]
+fn a_named_stuff_is_bound_and_only_where_and_when_it_can_be() {
+    let mut w = empty();
+    (w.player.weapon, w.player.weapons) = (Weapon::Sword, vec![Weapon::Sword, Weapon::Pistol]);
+    for s in [Stuff::Bone, Stuff::Stone, Stuff::Gem] { w.lab_store(s, 250); }
+    w.lab_store(Stuff::Wood, 120);
+    step(&mut w, Input::default());
+    assert!(w.bench().is_none() && w.work_bench(Work::Bind(Stuff::Gem)).is_err(), "there is no place for it here");
+    w.floor.add_thing(ThingKind::Anvil, 9.5, 7.4, 0);
+    step(&mut w, Input::default());
+    // Everything an edge can be made of is on the list, and what is missing is said.
+    let b = w.bench_asks().expect("three to choose from");
+    assert_eq!(b.jobs.len(), Stuff::ALL.iter().filter(|s| s.hone().is_some()).count());
+    assert!(can(&w, Work::Bind(Stuff::Wood)).unwrap().unwrap_err().contains("80 short"));
+    let before = w.player.craft.store.clone();
+    assert!(w.work_bench(Work::Bind(Stuff::Wood)).is_err() && w.player.craft.store == before);
+    assert!(w.work_bench(Work::Snuff).is_err(), "an anvil has no coals");
+    w.events.clear();
+    w.work_bench(Work::Bind(Stuff::Gem)).unwrap();
+    let on = |w: &World| w.player.gear.bound.edges[0].map(|e| (e.stuff, e.left));
+    assert!(saw(&w, Ev::Bound) && on(&w) == Some((Stuff::Gem, EDGE_TAKES)) && w.player.craft.store.of(Stuff::Gem) == 50);
+    assert!(can(&w, Work::Bind(Stuff::Gem)).unwrap().is_err(), "it is on already");
+    // The old one comes back whole.
+    w.work_bench(Work::Bind(Stuff::Stone)).unwrap();
+    assert_eq!((on(&w), w.player.craft.store.of(Stuff::Gem), w.player.craft.store.of(Stuff::Stone)), (Some((Stuff::Stone, EDGE_TAKES)), 250, 50));
+    w.equip(Weapon::Pistol);
+    assert!(w.bench_asks().is_none() && w.work_bench(Work::Bind(Stuff::Bone)).is_err(), "a gun has no edge");
+    w.audit().unwrap();
+}
+#[test]
+fn use_asks_only_when_there_is_something_to_choose() {
+    let mut w = empty();
+    let i = w.floor.add_thing(ThingKind::Anvil, 9.5, 7.4, 0).id;
+    step(&mut w, Input::default());
+    assert!(w.prompt.is_none() && w.bench().is_none(), "nothing has been gathered");
+    // Not enough yet: it says so, and the list says what is missing.
+    w.lab_store(Stuff::Wood, 20);
+    step(&mut w, Input::default());
+    assert!(w.prompt.is_some() && w.bench_asks().is_some());
+    step(&mut w, Input { use_: true, ..Default::default() });
+    assert!(w.player.gear.bound.edges[0].is_none() && w.notice.contains("200"), "{}", w.notice);
+    // One thing, on a bare blade: Use does it.
+    w.lab_store(Stuff::Bone, 200);
+    step(&mut w, Input::default());
+    assert!(w.bench_asks().is_none());
+    step(&mut w, Input { use_: true, ..Default::default() });
+    assert_eq!(w.player.gear.bound.edges[0].map(|e| e.stuff), Some(Stuff::Bone));
+    // The same over another edge would lose that, so it asks.
+    w.lab_store(Stuff::Stone, 200);
+    step(&mut w, Input::default());
+    assert!(w.bench_asks().is_some());
+    // Coals: a gone edge and a bare blade are two things to do.
+    w.floor.things[i].gone = true;
+    let c = w.floor.add_thing(ThingKind::Brazier, 9.5, 7.4, 0).id;
+    w.floor.things[c].on = true;
+    step(&mut w, Input::default());
+    assert!(w.bench_asks().is_none(), "with an edge on, coals are put out as ever");
+    w.lab_gear(0.8, false, false);
+    w.player.ether = 90.;
+    step(&mut w, Input::default());
+    let b = w.bench_asks().expect("mend, or bind");
+    let mend = b.jobs[0].work;
+    assert!(matches!(mend, Work::Mend { takes, .. } if takes > 0));
+    w.work_bench(mend).unwrap();
+    assert!(w.player.gear.dull[0] == 0. && w.player.ether < 90. && can(&w, mend).is_none());
+    w.work_bench(Work::Snuff).unwrap();
+    assert!(!w.floor.things[c].on && w.bench().is_none());
 }

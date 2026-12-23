@@ -2,7 +2,7 @@
 
 use gem_core::bot::Bot;
 use gem_core::fate::Help;
-use gem_core::map::{Biome, DoorKind, MobKind};
+use gem_core::map::{Biome, DoorKind, MobKind, SOLID, ThingKind};
 use gem_core::tuning::{DT, fate::*};
 use gem_core::*;
 use gem_matter::Stuff;
@@ -258,13 +258,28 @@ fn it_has_an_end() {
     assert!(d.fate.losses.windows(2).all(|l| l[0].at < l[1].at) && d.fate.help.len() <= HELPS);
 }
 
-/// A run far enough along to have a checkpoint with something in it.
+/// A life lost on the first floor to somebody's blow, two things tried, and the stair taken: the game writes the checkpoint.
 fn saved() -> World {
-    (77..140).find_map(|seed| {
-        let (mut w, mut bot) = (World::new(seed, Delver::ALL[2]), Bot::new(false));
-        while w.phase != Phase::Lost && w.depth == 1 && w.time < 900. { let i = bot.play(&w); w.step(&i); w.events.clear(); if w.depth == 1 { w.fate.tried |= 0b101; } }
-        (w.depth == 2 && w.phase != Phase::Lost && !w.fate.losses.is_empty()).then_some(w)
-    }).expect("somebody gets that far, and not unhurt")
+    let mut w = World::new(77, Delver::ALL[2]);
+    w.mobs.clear();
+    // Nothing lies about that would turn the blow.
+    w.lost.clear();
+    let open = |w: &World, x: f32, y: f32| w.floor.flags[w.floor.idx(x, y)] & SOLID == 0;
+    let beside = |w: &World, x: f32, y: f32| [(1., 0.), (-1., 0.), (0., 1.), (0., -1.)].into_iter().map(|d| (x + d.0, y + d.1)).find(|p| open(w, p.0, p.1)).expect("somewhere to stand");
+    let (x, y) = (w.player.x, w.player.y);
+    let at = beside(&w, x, y);
+    comes(&mut w, MobKind::Bonehand, at.0, at.1, false);
+    for _ in 0..60 * 20 { if w.fate.losses.is_empty() { w.step(&Input { aim: Some(to(&w, at.0, at.1)), ..Default::default() }); } }
+    assert!(w.fate.losses.len() == 1 && w.player.lives > 0 && w.phase == Phase::Play, "one blow and not the last: {:?}", w.fate.losses);
+    w.mobs.clear();
+    w.fate.tried |= 0b101;
+    w.player.gems = w.toll;
+    let s = w.floor.things.iter().find(|t| t.kind == ThingKind::Stairs && t.n < ways::UP).map(|t| (t.x, t.y)).unwrap();
+    let at = beside(&w, s.0, s.1);
+    (w.player.x, w.player.y, w.player.px, w.player.py) = (at.0, at.1, at.0, at.1);
+    for k in 0..60 * 5 { if w.depth == 1 { w.step(&Input { aim: Some(to(&w, s.0, s.1)), use_: k % 10 == 9, ..Default::default() }); } }
+    assert_eq!(w.depth, 2, "the stair was not taken: {:?}", w.prompt);
+    w
 }
 #[test]
 fn it_is_in_the_save_and_an_old_one_still_loads() {

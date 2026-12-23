@@ -18,9 +18,11 @@ use std::fmt::Write;
 pub enum Place { Own, Made(Made), Kind(RoomKind), /// The country over the dungeon, from its yard.
     Land }
 impl Place {
-    pub const ALL: [Place; 24] = { use RoomKind::*; [Place::Own, Place::Made(Made::Cistern), Place::Made(Made::Oilstore), Place::Made(Made::Smithy), Place::Made(Made::Nest), Place::Made(Made::Kitchen), Place::Made(Made::Overgrown), Place::Made(Made::Rot), Place::Made(Made::Sluice), Place::Made(Made::Slagvault),
+    pub const ALL: [Place; 25] = { use RoomKind::*; [Place::Own, Place::Made(Made::Cistern), Place::Made(Made::Oilstore), Place::Made(Made::Smithy), Place::Made(Made::Nest), Place::Made(Made::Kitchen), Place::Made(Made::Overgrown), Place::Made(Made::Rot), Place::Made(Made::Sluice), Place::Made(Made::Slagvault),
         Place::Kind(Start), Place::Kind(Exit), Place::Kind(Normal), Place::Kind(Treasure), Place::Kind(Shop), Place::Kind(Shrine), Place::Kind(Vault), Place::Kind(Arena), Place::Kind(Memory), Place::Kind(Ledger), Place::Kind(Trap), Place::Kind(Secret), Place::Kind(Boss),
-        Place::Land] };
+        Place::Land,
+        Place::Made(Made::Still),
+    ] };
     pub fn name(self) -> String { match self { Place::Own => "assay".into(), Place::Made(m) => m.name().into(), Place::Kind(k) => format!("{k:?}").to_lowercase(), Place::Land => "land".into() } }
     pub fn named(s: &str) -> Option<Place> { Place::ALL.into_iter().find(|p| p.name() == s) }
 }
@@ -106,7 +108,10 @@ impl World {
         for m in w.mobs.iter().filter(|m| !m.gone && m.mode != Mode::Dead) {
             let b = if m.body.skin.is_empty() { "whole".into() } else { body_text(m.figure(), &m.body) };
             let _ = write!(o, " mob={:?},{:.2},{:.2},{:.2},{:.3},{},{},{},{},{b}", m.kind, m.x, m.y, m.h, m.face, m.hp, m.max_hp, m.clad as u8, (m.mode == Mode::Sleep) as u8);
+            if m.body.ill > 0. || m.body.drawn { let _ = write!(o, " ill={:.2},{}", m.body.ill, m.body.drawn as u8); }
         }
+        if p.ill > 0. || p.mends > 0. { let _ = write!(o, " ails={:.2},{:.2}", p.ill, p.mends); }
+        if p.gear.bound != Default::default() { let _ = write!(o, " {}", p.gear.bound.to_text()); }
         for f in &w.fires { let _ = write!(o, " fire={},{},{:.2},{:.2}", f.x, f.y, f.heat, f.fuel); }
         for (name, of) in [("pool", &w.pools), ("grow", &w.growth)] {
             let mut cells = of.cells.clone();
@@ -197,6 +202,11 @@ impl World {
                     if sleeps == "1" { m.set(Mode::Sleep); } else if kind == MobKind::Bonehand { m.set(Mode::Chase); m.timer = 9.; }
                     if body != "whole" { m.body = body_from(m.figure(), body)?; }
                 }
+                // Of the one just named; and the player's own.
+                "ill" => { let [n, drawn] = nums(v)?[..] else { return None }; if !(0. ..=1.).contains(&n) { return None; } let m = w.mobs.last_mut()?; if m.body.skin.is_empty() { m.body = crate::ether::Body::of(m.figure(), true, 0); } (m.body.ill, m.body.drawn) = (n, drawn > 0.); }
+                "ails" => { let [ill, mends] = nums(v)?[..] else { return None }; (w.player.ill, w.player.mends) = (ill.clamp(0., 1.), mends.clamp(0., 9.)); }
+                "edges" => w.player.gear.bound.edges = crate::craft::Bound::from_text(Some(v), None).edges,
+                "coats" => w.player.gear.bound.coats = crate::craft::Bound::from_text(None, Some(v)).coats,
                 "fire" => { let [x, y, heat, fuel] = nums(v)?[..] else { return None }; w.fires.push(Fire { x: x as i32, y: y as i32, heat, fuel }); }
                 "pool" | "grow" => {
                     let v: Vec<&str> = v.split(',').collect();
