@@ -138,6 +138,10 @@ pub struct World {
     pub deeds: Vec<Deed>,
     /// Drained by the shell every frame.
     pub events: Vec<Event>,
+    /// What feet and fire and water have left behind them, and the smoke under the ceiling: for eyes and ears only.
+    pub tread: crate::tread::Treads,
+    pub traces: crate::traces::Traces,
+    pub smoke: crate::smoke::Smoke,
     pub(crate) sim: crate::sim::Hidden,
 }
 
@@ -217,6 +221,10 @@ pub enum Ev {
     Ratchet,
     /// A slime.
     Slosh,
+    /// A creature's foot comes down. n: how much of that foot there is, 0 to 1, or -1 for one that drags itself. cells: its id.
+    Tread,
+    /// Something that has not long to stand says so. n: its Stuff, and after the point how far gone it is.
+    Groan,
     Notice,
 }
 

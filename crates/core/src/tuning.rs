@@ -456,6 +456,47 @@ pub mod minds {
     pub const WARDEN_FIST: f32 = 1.15;
 }
 
+/// What the world shows and tells of itself: see `tread`, `traces`, `smoke` and `groan`.
+pub mod senses {
+    /// A step is this much of how tall somebody is; one onto a foot that is gone is this much of that.
+    pub const STRIDE: f32 = 0.5;
+    pub const HOBBLES: f32 = 0.55;
+    /// From this tall the ground shakes a little at every step.
+    pub const HEAVY: f32 = 2.;
+    /// How far apart the drags of one with no legs are.
+    pub const DRAGS: f32 = 0.7;
+    /// Steps that a wet sole still marks the floor, how many marks there may be, and how long one can be seen.
+    pub const SOLE_LASTS: f32 = 7.;
+    pub const PRINTS_MAX: usize = 96;
+    pub const PRINT_LASTS: f32 = 40.;
+    /// How long somebody who has stood in water is wet, and seconds between drips.
+    pub const SOAKED: f32 = 14.;
+    pub const DRIPS_EVERY: f32 = 0.9;
+    /// Traces are looked after in so many slices, one a step.
+    pub const SLICES: usize = 32;
+    /// How far round the middle of a burning tile it chars, in tiles, and how much more of it is black after a round.
+    pub const CHARS: f32 = 0.95;
+    pub const CHARRING: f32 = 26.;
+    /// What a pool leaves when it is gone, and what the frost leaves: seconds until it cannot be seen.
+    pub const DAMP_LASTS: f32 = 35.;
+    pub const RIME_LASTS: f32 = 9.;
+    /// How far past the ice the frost creeps, in tiles, and seconds it takes to get there.
+    pub const RIME_REACH: f32 = 0.8;
+    pub const RIME_TAKES: f32 = 3.;
+    /// Smoke moves so many steps apart. What a burning tile gives in a second, how much of a difference to the next tile is
+    /// made up in one move, and seconds until half of it has gone through the cracks.
+    pub const SMOKE_EVERY: u32 = 6;
+    pub const SMOKES: f32 = 0.9;
+    pub const SMOKE_SPREADS: f32 = 0.16;
+    pub const SMOKE_HALF: f32 = 9.;
+    /// How often the weak are asked, in steps; from how near they are heard; how worn a thing is before it says so; and seconds
+    /// between one creak and the next, at first and at the last.
+    pub const GROAN_EVERY: u32 = 12;
+    pub const GROAN_HEARD: f32 = 8.;
+    pub const GROANS_FROM: f32 = 0.3;
+    pub const GROAN_APART: (f32, f32) = (7., 1.4);
+}
+
 /// What grows. Depths are 0 to 1, times in seconds, distances in tiles. See `growth`.
 pub mod growth {
     /// Cells there may ever be, and how many a floor begins with at most, give or take a patch.

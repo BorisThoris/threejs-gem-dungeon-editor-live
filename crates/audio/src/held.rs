@@ -23,7 +23,8 @@ pub enum Hum {
     Ward,
     /// Bonehands on their feet, nearest first, each in its own place. x: 1 when it means it.
     Bones, Bones2, Bones3,
-    /// The Harrier's wings, the Cutpurse's feet and purse, a Rat's claws, a Keeper's armour.
+    /// The Harrier's wings, the Cutpurse's purse, the claws of what is too quick on its feet to hear them singly, a
+    /// Keeper's armour.
     Wings, Purse, Claws, Keeper,
     /// What is on fire that should not be. x: how much of it there is.
     Blaze, /// Loose grains on the move, by the swarm, each in its own place. x: the share the lantern pins.
@@ -106,7 +107,7 @@ impl State {
     fn place(&self, gain: f32, wet: f32) -> Place { Place { gain: self.now.gain * gain, pan: self.now.pan, cut: self.now.cut, wet } }
 }
 
-/// Where creatures have feet: a run of small knocks, two to a stride, spawned in the creature's own place.
+/// Something that knocks as it goes: a run of small ones, spawned in the creature's own place.
 fn patter(s: &mut State, pool: &mut Pool, sr: f32, every: f32, prio: u8, tone: impl Fn(f32) -> Tone) {
     s.timer = s.timer.min(every * 1.2) - BLOCK as f32 / sr;
     if s.timer > 0. { return; }
@@ -267,8 +268,7 @@ fn voice(h: Hum, s: &mut State, b: &mut Buf, sr: f32, pool: &mut Pool, chord: &[
             0.3
         }
         Hum::Bones | Hum::Bones2 | Hum::Bones3 => {
-            // Dry knocks in a hurry, over a loose rattle: nothing else down here sounds like it, from any direction.
-            patter(s, pool, sr, 0.34 - 0.13 * x, 4, |r| Tone { src: Src::Strike(Body::Bone, 0.7), f: 520. + 330. * r, d: 0.07, amp: 1.1, loose: 0.08, ..T });
+            // A loose rattle, that goes on between its steps: those are events, and say what they fall on.
             s.f[0].set(1900., 1.4, sr);
             let odds = ((24. + 50. * x) / sr * 4294967296.) as u32;
             for y in b.iter_mut() { let c = if s.dice.next() < odds { s.dice.bi() * 4. } else { 0. }; *y = s.f[0].band(c); }
@@ -282,7 +282,7 @@ fn voice(h: Hum, s: &mut State, b: &mut Buf, sr: f32, pool: &mut Pool, chord: &[
             0.3
         }
         Hum::Purse => {
-            patter(s, pool, sr, 0.17, 4, |r| if r < 0.4 { Tone { src: Src::Strike(Body::Glass, 0.5), f: 2600. + 2400. * r, d: 0.16, amp: 0.36, loose: 0.1, ..T } } else { Tone { f: 210., to: 120., d: 0.05, amp: 0.7, loose: 0.1, ..T } });
+            patter(s, pool, sr, 0.3, 4, |r| Tone { src: Src::Strike(Body::Glass, 0.5), f: 2600. + 2400. * r, d: 0.16, amp: 0.5, loose: 0.1, ..T });
             0.
         }
         Hum::Claws => {
