@@ -159,7 +159,7 @@ impl World {
         self.lay_out();
         self.growth_lay();
         self.appetite_people();
-        if depth > 0 { self.being_settle(); self.hide_secrets(); self.clear_landing(); } else { self.secrets = Default::default(); self.lay_signs(); }
+        if depth > 0 { self.being_settle(); self.hide_secrets(); self.clear_landing(); } else { self.secrets = Default::default(); }
         self.support_settles();
         self.flow_stills();
         if !self.mobs.iter().any(|m| m.kind == MobKind::Warden) { self.player.ether = (self.player.ether + std::mem::take(&mut self.sim.stolen)).min(crate::tuning::ether::ETHER_MAX); }
@@ -182,7 +182,7 @@ impl World {
         self.write_checkpoint();
     }
 
-    pub(crate) fn options(&self, depth: u32) -> Options { let relics = &self.player.relics; Options { tally: depth > 1 && relics.contains(&Relic::Tally), hoard: Pair::FullCount.held(relics) } }
+    fn options(&self, depth: u32) -> Options { let relics = &self.player.relics; Options { tally: depth > 1 && relics.contains(&Relic::Tally), hoard: Pair::FullCount.held(relics) } }
     /// Drawing a floor takes several frames, so the next one is begun beside the game when the player finds the way down.
     /// A floor is its seed and options and nothing else: whether this is done, or when it is ready, changes nothing.
     fn look_below(&mut self) {

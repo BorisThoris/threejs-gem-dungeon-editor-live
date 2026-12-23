@@ -5,15 +5,64 @@ use bytemuck::{Pod, Zeroable};
 use gem_core::land::{SKY, Soil};
 use gem_core::map::{DOOR_H, DoorKind, Floor, ROUND, ThingKind, Tile};
 
-/// One rectangle for `level.wgsl`. `pos[3]` is the height of the ground its wall stands on.
-#[derive(Clone, Copy, Pod, Zeroable)]
+/// One rectangle for `level.wgsl`. `pos[3]` is the height of the ground its wall stands on. Its corners may be out of level: `lift`, in
+/// 256ths, first the two with the smaller y (on a wall: its top), of each two first the one further west (on a wall: north or west).
+#[derive(Clone, Copy, Pod, Zeroable, Default)]
 #[repr(C)]
-pub struct Slab { pos: [f32; 4], size: [f32; 2], meta: [u8; 4] }
+pub struct Slab { pos: [f32; 4], size: [f32; 2], meta: [u8; 4], lift: [i16; 4], lean: [[i8; 4]; 2] }
+
+const FINE: f32 = 256.;
+/// Heights that slopes are drawn between lie on 256ths, so that one corner is one point for whoever draws to it.
+fn snap(h: f32) -> f32 { (h * FINE).round() / FINE }
+fn lifts(from: f32, to: [f32; 4]) -> [i16; 4] { to.map(|h| ((h - from) * FINE).round().clamp(-32000., 32000.) as i16) }
+/// Which way the ground faces at each corner of a tile, from the corners on both sides.
+fn leans(f: &Floor, x: i32, y: i32) -> [[i8; 4]; 2] {
+    let own = f.corners(x, y);
+    let at = [(x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)];
+    // Over an edge the ground is another one, and has no say in how this lies.
+    let near = |k: usize, a: i32, b: i32| { let h = f.corner(a, b); if (h - own[k]).abs() < 0.8 { h } else { own[k] } };
+    let byte = |v: f32| (v / 1.5 * 127.).round().clamp(-127., 127.) as i8;
+    let fall = |dx: i32, dy: i32| std::array::from_fn(|k| byte((near(k, at[k].0 - dx, at[k].1 - dy) - near(k, at[k].0 + dx, at[k].1 + dy)) / 2.));
+    [fall(1, 0), fall(0, 1)]
+}
+/// The top of what is solid, or of what grew over a roof, at its corners. Rock runs from tile to tile and is worn down where it ends;
+/// what somebody built is as level as they left it.
+fn crown(f: &Floor, x: i32, y: i32) -> [f32; 4] {
+    let i = (y * f.w + x) as usize;
+    let grown = |i: usize| (f.soil[i] != Soil::Built).then(|| if !f.tiles[i].open() { f.ceil[i] } else if f.ceil[i] < SKY { f.over[i] } else { f32::MIN }).filter(|h| f.tiles[i] != Tile::Void || *h > 0.);
+    let Some(own) = grown(i) else { return [snap(if f.tiles[i].open() { f.over[i] } else { f.ceil[i] }); 4] };
+    [(x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)].map(|(a, b)| {
+        let (mut sum, mut n, mut low) = (0., 0., f32::MAX);
+        for (a, b) in [(a - 1, b - 1), (a, b - 1), (a - 1, b), (a, b)] {
+            if a < 0 || b < 0 || a >= f.w || b >= f.h { continue; }
+            let i = (b * f.w + a) as usize;
+            match grown(i) { Some(h) if h > f32::MIN => (sum, n) = (sum + h, n + 1.), Some(_) => low = low.min(f.ground[i]), None => {} }
+        }
+        let h = if n > 0. { sum / n } else { own };
+        snap(if low < h { h - ((h - low) * 0.35).min(1.1) } else { h })
+    })
+}
+/// Which way a tile faces that is a face of its own.
+fn facet(c: [f32; 4]) -> [[i8; 4]; 2] {
+    let byte = |v: f32| (v / 1.5 * 127.).round().clamp(-127., 127.) as i8;
+    [[byte((c[0] + c[2] - c[1] - c[3]) / 2.); 4], [byte((c[0] + c[1] - c[2] - c[3]) / 2.); 4]]
+}
+/// The face between two tiles whose corners do not meet, seen from the first, on its side `k`: from where to where, and its lifts.
+fn riser(own: [f32; 4], next: [f32; 4], k: usize) -> Option<(f32, f32, [i16; 4])> {
+    let (low, high) = (EDGES[k].0.map(|c| own[c]), EDGES[k].1.map(|c| next[c]));
+    let high = [high[0].max(low[0]), high[1].max(low[1])];
+    if high[0] < low[0] + 0.005 && high[1] < low[1] + 0.005 { return None; }
+    let (from, to) = (low[0].min(low[1]), high[0].max(high[1]));
+    let (a, b) = (lifts(to, [high[0], high[1], 0., 0.]), lifts(from, [low[0], low[1], 0., 0.]));
+    Some((from, to, [a[0], a[1], b[0], b[1]]))
+}
+/// On each side of a tile (west, north, east, south): its own corners there, and those of the next that meet them.
+const EDGES: [([usize; 2], [usize; 2]); 4] = [([0, 2], [1, 3]), ([0, 1], [2, 3]), ([1, 3], [0, 2]), ([2, 3], [0, 1])];
 
 /// Side of the tile map texture; every floor fits.
 pub const MAP: usize = 128;
 /// How far water lies below the ground around it.
-pub const SUNK: f32 = 0.12;
+pub use gem_core::land::SUNK;
 
 const FLOOR: u8 = 0;
 const CEILING: u8 = 1;
@@ -28,7 +77,11 @@ pub struct Level {
     /// r: solid, or up to 115 how thick smoke hangs there, g: height of round furniture / 8, b: height of the opening overhead / 8, a: (the ground + 2) / 8, rounded up,
     /// since sunken floors go below 0.
     pub texels: Vec<[u8; 4]>,
-    pub biomes: Vec<u8>, pub ground: Vec<f32>, pub w: i32, pub h: i32,
+    /// Heights with room, for floors that need it, else empty: two rows' halves of `MAP` each, as `high` in common.wgsl reads them.
+    pub highs: Vec<[u8; 4]>, /// How high anything on such a floor stands.
+    pub top: f32,
+    pub biomes: Vec<u8>, pub ground: Vec<f32>, pub w: i32, pub h: i32, /// The corners of tiles that slope, if any do.
+    corners: Vec<[f32; 4]>,
     flags: Vec<u8>, open: u32, /// How far on the run was when last seen.
     time: f32,
 }
@@ -58,6 +111,13 @@ impl Level {
         self.texels.clear();
         self.texels.resize(MAP * MAP, [255, 0, 0, 0]);
         self.ground.clone_from(&f.ground);
+        self.corners.clear();
+        if !f.soil.is_empty() { self.corners.extend((0..f.tiles.len() as i32).map(|i| if f.slopes(i as usize) { f.corners(i % f.w, i / f.w).map(snap) } else { [f.ground[i as usize]; 4] })); }
+        // Eight bits have room for so much, and most floors need no more.
+        let wide = !f.soil.is_empty() || (0..f.tiles.len()).any(|i| f.tiles[i].open() && (f.ground[i] < -2. || f.ceil[i] > 8.));
+        self.highs.clear();
+        self.highs.resize(if wide { 2 * MAP * MAP } else { 0 }, [0; 4]);
+        self.top = (0..f.tiles.len()).fold(0f32, |t, i| t.max(if !f.tiles[i].open() { f.ceil[i] } else { f.ground[i].max(f.over.get(i).copied().unwrap_or(0.)) }));
         self.biomes.clear();
         self.biomes.extend((0..f.tiles.len()).map(|i| f.built_at(i) as u8));
 
@@ -66,6 +126,7 @@ impl Level {
         let id = |x: i32, y: i32| (y * f.w + x) as usize;
         // Where the ground, or the water, can be seen to be.
         let ground = |x: i32, y: i32| f.ground[id(x, y)] - if f.tiles[id(x, y)] == Tile::Water { SUNK } else { 0. };
+        let lie = |x: i32, y: i32| if f.slopes(id(x, y)) { self.corners[id(x, y)] } else { [ground(x, y); 4] };
         let ceil = |x: i32, y: i32| f.ceil[id(x, y)];
         const ROUND_US: [(i32, i32); 8] = [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)];
         for y in 0..f.h { for x in 0..f.w {
@@ -74,22 +135,25 @@ impl Level {
             let mask = |hit: &dyn Fn(i32, i32) -> bool| ROUND_US.iter().enumerate().fold(0u8, |m, (k, d)| m | (hit(x + d.0, y + d.1) as u8) << k);
             let wet = f.tiles[id(x, y)] == Tile::Water;
             let low = mask(&|a, b| solid(f, a, b) || ground(a, b) > g + 0.01);
-            self.slabs.push(Slab { pos: [fx, fy, g, g], size: [1., 1.], meta: [if wet { WATER } else { FLOOR }, biome, low, 0] });
-            self.slabs.push(Slab { pos: [fx, fy, c, c], size: [1., 1.], meta: [CEILING, CEILINGS + biome, mask(&|a, b| solid(f, a, b) || ceil(a, b) < c - 0.01), 0] });
+            self.slabs.push(Slab { pos: [fx, fy, g, g], size: [1., 1.], meta: [if wet { WATER } else { FLOOR }, biome, low, 0], ..if f.slopes(id(x, y)) { Slab { lift: lifts(g, lie(x, y)), lean: leans(f, x, y), ..Default::default() } } else { Default::default() } });
+            self.slabs.push(Slab { pos: [fx, fy, c, c], size: [1., 1.], meta: [CEILING, CEILINGS + biome, mask(&|a, b| solid(f, a, b) || ceil(a, b) < c - 0.01), 0], ..Default::default() });
             // The faces of whatever stands around, seen from here: whole walls, risers, and the drop of a lower ceiling.
             for (k, (dx, dy)) in [(-1, 0), (0, -1), (1, 0), (0, 1)].into_iter().enumerate() {
                 let (a, b) = (x + dx, y + dy);
                 let at = [fx + (dx > 0) as u8 as f32, fy + (dy > 0) as u8 as f32];
-                let mut face = |from: f32, to: f32, ends: u8| if to > from + 0.005 {
-                    self.slabs.push(Slab { pos: [at[0], at[1], from, f.ground[id(x, y)]], size: [1., to - from], meta: [WALL + k as u8, biome, ends, 0] });
+                let own = lie(x, y);
+                let slabs = &mut self.slabs;
+                let mut face = |from: f32, to: f32, ends: u8, lift: [i16; 4]| if to > from + 0.005 {
+                    slabs.push(Slab { pos: [at[0], at[1], from, f.ground[id(x, y)]], size: [1., to - from], meta: [WALL + k as u8, biome, ends, 0], lift, ..Default::default() });
                 };
+                let foot = |from: f32| { let l = lifts(from, own); [0, 0, l[EDGES[k].0[0]], l[EDGES[k].0[1]]] };
                 if solid(f, a, b) {
                     // Along the wall: are the next tiles over walls that turn a corner here?
                     let (sx, sy) = (dy.abs(), dx.abs());
-                    face(g, c, solid(f, x - sx, y - sy) as u8 | (solid(f, x + sx, y + sy) as u8) << 1 | 4 | 8);
+                    face(g, c, solid(f, x - sx, y - sy) as u8 | (solid(f, x + sx, y + sy) as u8) << 1 | 4 | 8, foot(g));
                 } else {
-                    face(g, ground(a, b).min(c), 8);
-                    face(ceil(a, b).max(g), c, 4);
+                    if f.slopes(id(x, y)) || f.slopes(id(a, b)) { if let Some((from, to, lift)) = riser(own, lie(a, b), k) { face(from, to, 8, lift); } } else { face(g, ground(a, b).min(c), 8, [0; 4]); }
+                    face(ceil(a, b).max(g), c, 4, [0; 4]);
                 }
             }
         } }
@@ -98,7 +162,7 @@ impl Level {
             const HALF: f32 = 0.25;
             let (g, biome) = (f.ground_at(t.x, t.y), self.biomes[f.idx(t.x, t.y)]);
             for (k, (dx, dy)) in [(HALF, -HALF), (-HALF, HALF), (-HALF, -HALF), (-HALF, -HALF)].into_iter().enumerate() {
-                self.slabs.push(Slab { pos: [t.x + dx, t.y + dy, g + from, g], size: [HALF * 2., to - from], meta: [WALL + k as u8, biome, 4, 0] });
+                self.slabs.push(Slab { pos: [t.x + dx, t.y + dy, g + from, g], size: [HALF * 2., to - from], meta: [WALL + k as u8, biome, 4, 0], ..Default::default() });
             }
         } }
         (new, true)
@@ -110,7 +174,9 @@ impl Level {
         let id = |x: i32, y: i32| (y * f.w + x) as usize;
         let on = |x: i32, y: i32| x >= 0 && y >= 0 && x < f.w && y < f.h;
         let sea = |x: i32, y: i32| !on(x, y) || f.tiles[id(x, y)] == Tile::Void;
-        let foot = |i: usize| f.ground[i] - if f.tiles[i] == Tile::Water { SUNK } else { 0. };
+        let foot = |i: usize| snap(f.ground[i] - if f.tiles[i] == Tile::Water { SUNK } else { 0. });
+        // The corners of the ground of a tile, as it is drawn.
+        let lie = |x: i32, y: i32| { let i = id(x, y); if solid(f, x, y) { crown(f, x, y) } else if f.slopes(i) { self.corners[i] } else { [foot(i); 4] } };
         // The air over a tile, from where to where; under a roof there is some below it too.
         let air = |x: i32, y: i32| -> [(f32, f32); 2] {
             if sea(x, y) { return [(gem_core::land::SEA - 1., SKY), (0., 0.)]; }
@@ -130,21 +196,16 @@ impl Level {
             let here = air(x, y);
             for (k, (lo, hi)) in here.into_iter().enumerate().filter(|(_, a)| a.1 > a.0) {
                 // What stands well over this ground darkens its edge; a hillside is not a stair.
-                let over = |x: i32, y: i32, z: f32| !sea(x, y) && air(x, y).iter().all(|a| a.0 > z + 0.35 || a.1 < z + 0.3);
+                let over = |x: i32, y: i32, z: f32| !sea(x, y) && air(x, y).iter().all(|a| a.0 > z + 0.6 || a.1 < z + 0.3);
                 let low = ROUND_US.iter().enumerate().fold(0u8, |m, (k, d)| m | (over(x + d.0, y + d.1, lo) as u8) << k);
                 let wet = f.tiles[i] == Tile::Water;
-                // The lie of it, from the ground on both sides, for light to fall on.
-                let lean = |a: (i32, i32), b: (i32, i32)| {
-                    let at = |d: (i32, i32)| if sea(x + d.0, y + d.1) { lo - 0.1 } else { air(x + d.0, y + d.1)[0].0 };
-                    let (p, q) = (at(a) - lo, at(b) - lo);
-                    let keep = |v: f32| if v.abs() < 1.2 { v } else { 0. };
-                    (((keep(p) - keep(q)) * 0.5).clamp(-0.95, 0.95) * 63. + 64.).round()
-                };
-                let tilt = if own == 0 || wet { 64. * 128. + 64. } else { lean((-1, 0), (1, 0)) * 128. + lean((0, -1), (0, 1)) };
-                self.slabs.push(Slab { pos: [fx, fy, lo, tilt], size: [1., 1.], meta: [if wet && k == 0 { WATER } else { FLOOR }, if wet { 3 } else { packed }, if wet { ROUND_US.iter().enumerate().fold(0u8, |m, (k, d)| m | ((!sea(x + d.0, y + d.1) && f.tiles[id(x + d.0, y + d.1)] != Tile::Water) as u8) << k) } else { low }, spare | 128 * (own != 0 && !wet) as u8] });
+                let own = if k == 0 { lie(x, y) } else { crown(f, x, y) };
+                let grown = k == 1 || solid(f, x, y);
+                let sloped = grown || f.slopes(i);
+                self.slabs.push(Slab { pos: [fx, fy, lo, lo], size: [1., 1.], meta: [if wet && k == 0 { WATER } else { FLOOR }, if wet { 3 } else { packed }, if wet { ROUND_US.iter().enumerate().fold(0u8, |m, (k, d)| m | ((!sea(x + d.0, y + d.1) && f.tiles[id(x + d.0, y + d.1)] != Tile::Water) as u8) << k) } else { low }, spare | 128 * (own != 0 && !wet) as u8], ..if sloped { Slab { lift: lifts(lo, own), lean: if grown { facet(own) } else { leans(f, x, y) }, ..Default::default() } } else { Default::default() } });
                 if hi < SKY {
                     let lower = ROUND_US.iter().enumerate().fold(0u8, |m, (k, d)| m | (solid(f, x + d.0, y + d.1) as u8) << k);
-                    self.slabs.push(Slab { pos: [fx, fy, hi, hi], size: [1., 1.], meta: [CEILING, if own == 0 { CEILINGS + biome } else { own | own << 3 | (own & 3) << 6 }, lower, if own == 0 { 0 } else { 128 | own | (own >> 2) << 3 | own << 4 }] });
+                    self.slabs.push(Slab { pos: [fx, fy, hi, hi], size: [1., 1.], meta: [CEILING, if own == 0 { CEILINGS + biome } else { own | own << 3 | (own & 3) << 6 }, lower, if own == 0 { 0 } else { 128 | own | (own >> 2) << 3 | own << 4 }] , ..Default::default() });
                 }
                 for (s, (dx, dy)) in SIDES.into_iter().enumerate() {
                     let (a, b) = (x + dx, y + dy);
@@ -155,12 +216,19 @@ impl Level {
                     let roof = there[1].1 > there[1].0;
                     let rock = soil(a, b) as u8;
                     for (from, to, foot) in [(lo - 9., there[0].0, true), (there[0].1, there[1].0, false)].into_iter().take(1 + roof as usize) {
-                        let (from, to) = (from.max(lo), to.min(hi));
+                        let (from, to, lift) = if foot {
+                            let Some((from, to, lift)) = riser(own, lie(a, b), s) else { continue };
+                            (from, to.min(hi), lift)
+                        } else {
+                            // Between a roof and what grows on it.
+                            let Some((_, top, lift)) = riser([from.max(lo); 4], crown(f, a, b), s) else { continue };
+                            (from.max(lo), top, lift)
+                        };
                         if to <= from + 0.005 { continue; }
                         let (sx, sy) = (dy.abs(), dx.abs());
                         let turn = |x: i32, y: i32| over(x, y, lo) as u8;
                         let ends = if to - from < 0.35 { 0 } else { turn(x - sx, y - sy) | turn(x + sx, y + sy) << 1 | (foot as u8) << 3 | ((hi < SKY) as u8) << 2 };
-                        self.slabs.push(Slab { pos: [at[0], at[1], from, if rock == 0 { f.ground[id(a, b)].max(lo.min(f.ground[i])) } else { lo }], size: [1., to - from], meta: [WALL + s as u8, if rock == 0 { self.biomes[id(a, b)] } else { rock | rock << 3 | (rock & 3) << 6 }, ends, if rock == 0 { 0 } else { 128 | rock | (rock >> 2) << 3 | rock << 4 }] });
+                        self.slabs.push(Slab { pos: [at[0], at[1], from, if rock == 0 { f.ground[id(a, b)].max(lo.min(f.ground[i])) } else { lo }], size: [1., to - from], meta: [WALL + s as u8, if rock == 0 { self.biomes[id(a, b)] } else { rock | rock << 3 | (rock & 3) << 6 }, ends, if rock == 0 { 0 } else { 128 | rock | (rock >> 2) << 3 | rock << 4 }] , lift, ..Default::default() });
                     }
                 }
             }
@@ -174,26 +242,40 @@ impl Level {
         if self.flags == f.flags && open == self.open { return false; }
         self.flags.clone_from(&f.flags);
         self.open = open;
+        let wide = !self.highs.is_empty();
+        let two = |a: f32, b: f32| { let [a, b] = [a, b].map(|h| (((h + 64.) * FINE).round().clamp(0., 65535.) as u16).to_be_bytes()); [a[0], a[1], b[0], b[1]] };
         let eighth = |h: f32| (h / 8. * 255.).round().clamp(0., 255.) as u8;
         for y in 0..f.h.min(MAP as i32) { for x in 0..f.w.min(MAP as i32) {
             let i = (y * f.w + x) as usize;
-            self.texels[y as usize * MAP + x as usize] = if solid(f, x, y) { [255, 0, 0, if f.is_land() { ((f.ceil[i] + 2.) / 8. * 255.).ceil().clamp(0., 255.) as u8 } else { 0 }] }
-                else if f.is_land() && f.ceil[i] < SKY { [0, 0, eighth(f.ceil[i]).min(250), ((f.over[i] + 2.) / 8. * 255.).ceil().clamp(0., 255.) as u8] } else { [0, 0, eighth(f.ceil[i]), ((f.ground[i] + 2.) / 8. * 255.).ceil().clamp(0., 255.) as u8] };
+            self.texels[y as usize * MAP + x as usize] = if solid(f, x, y) { [255, 0, 0, 0] }
+                else if wide { [0, 0, f.slopes(i) as u8 * 255, 0] } else { [0, 0, eighth(f.ceil[i]), ((f.ground[i] + 2.) / 8. * 255.).ceil().clamp(0., 255.) as u8] };
+            if wide {
+                let k = y as usize * 2 * MAP + x as usize;
+                let over = if solid(f, x, y) { f.ceil[i] } else { f.over.get(i).copied().unwrap_or(f.ceil[i]) };
+                self.highs[k] = two(f.ground[i], f.ceil[i]);
+                self.highs[k + MAP] = two(over, snap(f.corner(x, y)));
+            }
         } }
         for d in f.doors.iter().filter(|d| !matches!(d.kind, DoorKind::Crack | DoorKind::Arch)) {
-            for (x, y) in d.tiles() { self.texels[y as usize * MAP + x as usize][2] = eighth(f.ground[(y * f.w + x) as usize] + d.open * DOOR_H); }
+            for (x, y) in d.tiles() {
+                let g = f.ground[(y * f.w + x) as usize];
+                if wide { self.highs[y as usize * 2 * MAP + x as usize] = two(g, g + d.open * DOOR_H); } else { self.texels[y as usize * MAP + x as usize][2] = eighth(g + d.open * DOOR_H); }
+            }
         }
         for t in f.things.iter().filter(|t| !t.gone) {
             let i = f.idx(t.x, t.y);
             if f.flags[i] & ROUND == 0 { continue; }
             let h = match t.kind { ThingKind::Pillar => 8., ThingKind::Statue | ThingKind::Forge => 2., ThingKind::Cask | ThingKind::Barrel | ThingKind::Crate => 1., _ => continue };
-            self.texels[(t.y as usize) * MAP + t.x as usize][1] = eighth(f.ground[i] + h).max(1);
+            self.texels[(t.y as usize) * MAP + t.x as usize][1] = eighth(if wide { h } else { f.ground[i] + h }).max(1);
         }
         true
     }
 
     pub fn ground_at(&self, x: f32, y: f32) -> f32 {
+        let (u, v) = (x - x.floor(), y - y.floor());
         let (x, y) = (x.floor() as i32, y.floor() as i32);
-        if x < 0 || y < 0 || x >= self.w || y >= self.h { 0. } else { self.ground[(y * self.w + x) as usize] }
+        if x < 0 || y < 0 || x >= self.w || y >= self.h { return 0. }
+        let i = (y * self.w + x) as usize;
+        self.corners.get(i).map_or(self.ground[i], |c| gem_core::land::rise(*c, u, v))
     }
 }
