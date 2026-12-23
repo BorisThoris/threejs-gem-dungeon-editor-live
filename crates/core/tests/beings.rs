@@ -101,6 +101,32 @@ fn it_puts_rubble_where_a_limb_was_and_only_where_there_is_rubble() {
     assert!(without.0 < 0.5 && without.2 == 0, "{without:?}");
 }
 
+/// Bring a pillar down near it, and it has something to mend with that was not there before.
+#[test]
+fn what_a_fallen_pillar_leaves_is_a_limb_to_it() {
+    let mends = |fell: bool| {
+        let mut w = with(MobKind::Golem);
+        w.lab_pillar(13.5, 6.5);
+        if fell {
+            (w.player.x, w.player.y) = (12.3, 6.5);
+            for _ in 0..40 {
+                for k in 0..60 { let m = &mut w.mobs[0]; (m.x, m.y) = (5.5, 6.5); m.set(Mode::Sleep); w.player.lives = 9; w.step(&Input { aim: Some(0.), attack: k == 0, ..Default::default() }); if saw(&w, Ev::PillarGives) { w.player.x = 9.5; } }
+                if saw(&w, Ev::RoofFall) { break; }
+            }
+            assert!(saw(&w, Ev::RoofFall), "it comes down");
+        }
+        w.mobs[0].hp = w.mobs[0].max_hp;
+        w.mobs[0].strip(&[Zone::ArmL, Zone::ArmR]);
+        (w.mobs[0].x, w.mobs[0].y) = (10.5, 5.);
+        (w.player.x, w.player.y) = (3.5, 11.);
+        w.mobs[0].set(Mode::Chase);
+        for _ in 0..60 * 8 { w.mobs[0].timer = 9.; step(&mut w, Input::default()); }
+        w.mobs[0].body.share(Zone::ArmL).max(w.mobs[0].body.share(Zone::ArmR))
+    };
+    let (fell, stands) = (mends(true), mends(false));
+    assert!(fell > 0.95 && stands < 0.5, "{fell} {stands}");
+}
+
 #[test]
 fn it_does_not_mind_a_fire() {
     let mut w = with(MobKind::Golem);
