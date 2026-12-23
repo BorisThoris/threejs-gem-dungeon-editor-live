@@ -682,6 +682,7 @@ impl World {
         let carrying = m.kind == MobKind::Cutpurse && m.lets_go();
         self.fate_down(m);
         self.fall(m);
+        self.codex_died(m);
         self.poison_ends(m);
         m.set(Mode::Dead);
         m.hp = 0;

@@ -178,6 +178,7 @@ impl Ui {
         if let Some(at) = hunter { h.hunter = at; }
 
         self.marks.watch(w, &mut self.hints, dt);
+        if s.marks { self.knowhow.watch(w, &ctx.records.learnt, dt); }
         self.hunted(ctx, w, s, pen);
         self.sights(ctx, w, s, pen);
         self.power.watch(w, dt);
