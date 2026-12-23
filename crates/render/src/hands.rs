@@ -67,18 +67,18 @@ impl Hands {
         let shoving = p.act == Act::Shove;
         let low = (1. - smooth(self.up)) * 0.45 + if shoving { smooth(p.act_t / SHOVE_WINDUP) * 0.05 } else { 0. };
         let lit = p.blade_lit_until > time && !gun;
-        out.held(f, act, u, V(0., (bx + sway.0) * k, -(by + breath + sway.1 + sink) * k - low), cam, if lit { 0.3 } else { 0. });
+        out.held(f, act, u, V(0., (bx + sway.0) * k, -(by + breath + sway.1 + sink) * k - low), cam, if lit { 0.3 } else { 0. }, if gun { 0. } else { p.blade_heat(time) });
 
         // The lantern hangs from the other hand and swings a little behind it. A shove needs that hand.
         self.lamp += ((if p.lamp_up && !shoving && p.act != Act::Dead { p.raise.clamp(0.12, 1.) } else { 0. }) - self.lamp).clamp(-dt * 6., dt * 6.);
         if self.lamp > 0. {
             let (act, u) = if self.lamp < 1. { (Do::Cast, smooth(self.lamp)) } else { (Do::Idle, (self.still / span(Figure::ArmLantern, Do::Idle).0.max(0.1)).fract()) };
             let shift = V(0., (-bx * 0.7 + sway.0 * 1.25) * k, -(-by * 0.6 + breath * 0.7 + sway.1 * 1.2 + sink) * k);
-            if let Some(at) = out.held(Figure::ArmLantern, act, u, shift, cam, 0.) {
+            if let Some(at) = out.held(Figure::ArmLantern, act, u, shift, cam, 0., 0.) {
                 // Where its fire is on the screen, for the light it throws and the glass it shines through.
                 if at.0 > 0.05 { self.flame = Some((size.0 * 0.5 + at.1 / at.0 * LENS * size.0 / 640., size.1 * 0.5 - at.2 / at.0 * LENS * size.1 / 360.)); }
             }
         }
-        if shoving { out.held(Figure::ArmShove, Do::Attack, (p.act_t / span(Figure::ArmShove, Do::Attack).0.max(0.1)).min(1.), V::default(), cam, 0.); }
+        if shoving { out.held(Figure::ArmShove, Do::Attack, (p.act_t / span(Figure::ArmShove, Do::Attack).0.max(0.1)).min(1.), V::default(), cam, 0., 0.); }
     }
 }

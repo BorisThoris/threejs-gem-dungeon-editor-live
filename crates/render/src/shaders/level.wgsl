@@ -132,6 +132,8 @@ const GRAINS: f32 = 24.0; // to a tile
 fn pool(c: vec2i) -> vec4f { return textureLoad(ground, clamp(c, vec2i(0), vec2i(i32(CELLS) * MAP - 1)), 0) * vec4f(255.0, 1.0, 1.0, 1.0); }
 fn name_of(stuff: f32, k: i32) -> vec4f { return textureLoad(ground, vec2i(i32(stuff - 0.5) * 3 + k, i32(CELLS) * MAP), 0); }
 
+fn frozen(stuff: f32) -> f32 { if (stuff < 0.5) { return 0.0; } return step(0.5, name_of(stuff, 1).g); }
+
 fn lying(at: vec2f, water: bool, floor_: vec3f, ao: f32) -> Lying {
     var o: Lying;
     o.is = false; o.over = 0.0; o.marked = false; o.glow = 0.0; o.gloss = 0.0; o.n = vec3f(0.0, 0.0, 1.0); o.color = floor_;
@@ -139,12 +141,15 @@ fn lying(at: vec2f, water: bool, floor_: vec3f, ao: f32) -> Lying {
     let c = (q + 0.5) / GRAINS * CELLS - 0.5;
     let i = vec2i(floor(c)); let f = c - floor(c);
     let a = pool(i); let b = pool(i + vec2i(1, 0)); let d = pool(i + vec2i(0, 1)); let e = pool(i + vec2i(1, 1));
-    let what = round(vec4f(a.r, b.r, d.r, e.r)); let deep = vec4f(a.g, b.g, d.g, e.g);
+    var what = round(vec4f(a.r, b.r, d.r, e.r));
+    // On standing water nothing lies but what is frozen.
+    if (water) { what *= vec4f(frozen(what.x), frozen(what.y), frozen(what.z), frozen(what.w)); }
+    let deep = vec4f(a.g, b.g, d.g, e.g);
     let struck = vec4f(a.b, b.b, d.b, e.b);
     let near = vec4f((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);
     let time = g.eye.w;
     let charge = dot(near, struck) * step(0.45, dot(near, struck)) * (1.0 - smoothstep(0.12, 0.32, g.wet.y));
-    if (any(what > vec4f(0.5)) && !water) {
+    if (any(what > vec4f(0.5))) {
         // Whichever stuff there is most of round here, and how much: cells of one stuff run together, two never mix.
         let have = near * step(vec4f(0.5), what) * (0.6 + 0.4 * deep);
         let sums = vec4f(dot(have, vec4f(what == vec4f(what.x))), dot(have, vec4f(what == vec4f(what.y))), dot(have, vec4f(what == vec4f(what.z))), dot(have, vec4f(what == vec4f(what.w))));
@@ -174,6 +179,14 @@ fn lying(at: vec2f, water: bool, floor_: vec3f, ao: f32) -> Lying {
             // Where it heaves it catches what light there is, in short broken lines.
             let line = abs(fract(h * 2.6) - 0.5);
             if (thin && line < 0.07 && noise(q * 0.3 - drift) > 0.56) { o.color = o.color * 1.6 + vec3f(0.03) * o.gloss; }
+            if (more.g > 0.5) {
+                // Ice: level, still, clouded in patches, and cracked in long lines.
+                o.n = normalize(vec3f(noise(q * 0.09) - 0.5, noise(q * 0.09 + 31.0) - 0.5, 9.0));
+                let cloud = floor((0.35 + 0.5 * noise(q * 0.12 + 5.0) + 0.1 * dots) * 5.0) / 5.0;
+                o.color = mix(floor_ * vec3f(0.5, 0.62, 0.7), ink * ao, cloud * o.over);
+                let bent = q + 9.0 * vec2f(noise(q * 0.07), noise(q * 0.07 + 17.0));
+                if (abs(noise(bent * 0.11 + 3.0) - 0.5) < 0.013) { o.color = mix(o.color, ink * 1.25 * ao, 0.7); }
+            }
             // It stands a little proud of the stone: a lip that catches the light, and a dark line under it.
             if (inside < 0.05) { o.color *= 0.62; } else if (inside < 0.11) { o.color = o.color * 1.5 + vec3f(0.012); }
             if (look.a > 0.0) {

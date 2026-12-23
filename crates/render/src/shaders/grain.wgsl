@@ -54,6 +54,16 @@ fn square(i: u32, p: vec3f, n: vec3f, side: f32, rgb: vec3f, glow_in: f32, burn:
     return o;
 }
 
+// How hot, in the bank's steps, to its colour and how much it shines: `shines` in `bank.rs`.
+struct Hot { rgb: vec3f, glow: f32 }
+fn shines(rgb: vec3f, heat: f32) -> Hot {
+    if (heat < 100.0 || heat > 200.0) { return Hot(rgb, 0.0); }
+    let k = (heat - 100.0) / 100.0;
+    let low = vec3f(204.0, 52.0, 18.0) / 255.0;
+    let hot = select(mix(low, vec3f(255.0, 136.0, 40.0) / 255.0, k * 2.0 - 1.0), mix(vec3f(96.0, 22.0, 16.0) / 255.0, low, k * 2.0), k < 0.5);
+    return Hot(mix(rgb, hot, 0.4 + 0.6 * k), (30.0 + 130.0 * k) / 255.0);
+}
+
 @vertex fn vs(@builtin(vertex_index) i: u32, v: In) -> Mid {
     var o: Mid;
     o.clip = vec4f(0.0, 0.0, 0.0, 1.0);
@@ -96,6 +106,9 @@ fn square(i: u32, p: vec3f, n: vec3f, side: f32, rgb: vec3f, glow_in: f32, burn:
         if ((q >> 31u) == 0u) { return o; }
         rgb = vec3f(f32(q & 255u), f32((q >> 8u) & 255u), f32((q >> 16u) & 255u)) / 255.0;
         heat = ((q >> 24u) & 127u) * 2u;
+        let h = shines(rgb, f32(heat));
+        rgb = h.rgb;
+        glow = max(glow, h.glow);
     }
     let local = vec3f(f32(s.x & 65535u), f32(s.x >> 16u), f32(s.y & 65535u)) / 4096.0 - 8.0;
     let normal = (vec3f(f32(s.z & 255u), f32((s.z >> 8u) & 255u), f32((s.z >> 16u) & 255u)) - 127.0) / 127.0;
@@ -138,6 +151,8 @@ fn square(i: u32, p: vec3f, n: vec3f, side: f32, rgb: vec3f, glow_in: f32, burn:
         // What is held sits right against the lantern: darker stuff, and only the flame itself shining, or it all burns to white.
         rgb *= 0.55;
         glow = select(glow * 0.3, glow * 0.55, glow > 0.8);
+        // Iron that has been through fire: gloss 7 is iron, and nothing else is.
+        if (((s.z >> 24u) & 15u) == 7u) { let h = shines(rgb, bitcast<f32>(h3.y)); rgb = h.rgb; glow = max(glow, h.glow * 0.6); }
     }
     var o2 = square(i, p, n, bitcast<f32>(h3.x), rgb, glow, burn, (s.z >> 24u) & 15u, f32(j), 1e4);
     // Under a lens a skin is what the lens says and nothing else.
