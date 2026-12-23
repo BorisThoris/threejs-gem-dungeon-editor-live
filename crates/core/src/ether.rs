@@ -764,7 +764,7 @@ impl World {
             let start = self.rng().int(0, n as i32 - 1) as usize;
             // What it needs to do anything with comes before the rest; and once it can stand, iron goes on the outside.
             let (f, up) = (m.figure(), m.enough());
-            let wants = |i: usize| { let s = &p.slots[i]; if s.zone == Zone::Heart || up && s.worn { 8 } else if anatomy(f).organs.iter().any(|o| o.of.contains(&s.zone) && m.body.share(s.zone) < o.full) { 4 } else { 0 } };
+            let wants = |i: usize| { let s = &p.slots[i]; if s.zone == Zone::Heart || up && s.worn { 8 } else if anatomy(f).organs.iter().any(|o| o.of.contains(&s.zone) && m.body.share(s.zone) < o.full) { 7 } else { 0 } };
             let gap = (0..n.min(512)).map(|i| (start + i * 7919) % n).filter(|i| m.body.takes(&p.slots[*i], *i, g.stuff)).take(24).max_by_key(|i| wants(*i) + p.near[*i].iter().filter(|j| (**j as usize) < n && m.body.skin[**j as usize].held).count());
             let Some(i) = gap else {
                 // No place for such a one: it lies down again.

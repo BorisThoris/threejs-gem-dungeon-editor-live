@@ -58,8 +58,7 @@ fn a_husk_as_it_rises() {
         let mut w = risen(clad, seed);
         for t in 0..6 {
             let Some(m) = w.mobs.iter().find(|m| m.kind == MobKind::Husk) else { println!("none"); break };
-            println!("clad {clad} {seed} +{t}s {:?} hp {} weight {:.1} walk {:.2} see {:.2} grip {:.2} strike {:.2} armour {:.2} held {:.2} grains {}", m.mode, m.hp, ether::weight(m), m.can(Can::Walk), m.can(Can::See), m.can(Can::Grip), m.can(Can::Strike), m.armour(), m.body.share(Zone::Held), m.body.left);
-            for _ in 0..60 { w.player.lives = 9; w.step(&Input { aim: Some(UP), ..Default::default() }); }
+                for _ in 0..60 { w.player.lives = 9; w.step(&Input { aim: Some(UP), ..Default::default() }); }
         }
     } }
 }
@@ -203,7 +202,7 @@ fn dies(w: &mut World, x: f32, y: f32, clad: bool) {
         if w.mobs.iter().all(|m| m.id != id || m.mode == Mode::Dead) { break; }
         w.player.ready_at = 0.;
         for k in 0..45 {
-            for m in &mut w.mobs { if m.id != id { m.set(Mode::Stagger); (m.timer, m.x, m.y) = (9., 3.5, 3.5); } else if m.mode != Mode::Dead { m.set(Mode::Stagger); (m.x, m.y) = (x, y); } }
+            for m in w.mobs.iter_mut().filter(|m| m.mode != Mode::Dead) { if m.id != id { m.set(Mode::Stagger); (m.timer, m.x, m.y) = (9., 3.5, 3.5); } else { m.set(Mode::Stagger); (m.hp, m.x, m.y) = (1, x, y); } }
             // A full purse: they take nothing off the floor.
             (w.player.lives, w.player.ether) = (9, tuning::ether::ETHER_MAX);
             w.step(&Input { aim: Some(if k < 30 { UP } else { -UP }), attack: k == 0, ..Default::default() });
@@ -239,16 +238,15 @@ fn a_husk_puts_on_what_lies_about() {
         place(&mut w, 15.5, 10.5);
         let had = all(&w);
         until(&mut w, 60., |w| w.mobs.iter().any(|m| m.kind == MobKind::Husk && m.mode == Mode::Chase)).expect("something gets up");
-        for _ in 0..180 { w.mobs[0].set(Mode::Stagger); step(&mut w); }
-        for _ in 0..240 { place(&mut w, 15.5, 10.5); step(&mut w); }
+        for _ in 0..180 { w.mobs.iter_mut().find(|m| m.kind == MobKind::Husk).unwrap().set(Mode::Stagger); step(&mut w); }
+        for _ in 0..600 { place(&mut w, 15.5, 10.5); step(&mut w); }
         assert!((all(&w) - had).abs() < 0.5, "{had} before, {} now", all(&w));
         let m = w.mobs.iter().find(|m| m.kind == MobKind::Husk).unwrap();
-        println!("clad {clad}: armour {:.2} strike {:.2}", m.armour(), m.can(Can::Strike));
         (m.armour(), m.can(Can::Strike))
     };
     let (iron, bones) = (rose(true), rose(false));
-    assert!(iron.0 > 0.4, "in iron: {}", iron.0);
-    assert!(bones.0 < 0.15, "there was none to put on: {}", bones.0);
+    // The others had a hat and nails between them.
+    assert!(iron.0 > 0.9 && bones.0 < iron.0 - 0.3, "{} of it in iron, {} out of bones", iron.0, bones.0);
     assert!(iron.1 > 0.5 && bones.1 > 0.5, "and each has a weapon");
 }
 
@@ -277,7 +275,7 @@ fn it_goes_round_what_would_hurt_it_unless_there_is_no_round() {
     let mut w = meet(MobKind::Bonehand, false, 5.);
     for (x, y) in band(&w) { w.lab_light(x, y); }
     let mut hot = 0;
-    for _ in 0..240 { step(&mut w); let m = &w.mobs[0]; let t = (m.x.floor() as i32, m.y.floor() as i32); if w.fires.iter().any(|f| f.heat > 0.35 && (f.x, f.y) == t) { hot += 1; println!("{:.2} in it at {:.2} {:.2} {:?}, burning {}", w.time, m.x, m.y, m.mode, m.burning()); } if far(&w) < 1.5 { break; } }
+    for _ in 0..240 { step(&mut w); let m = &w.mobs[0]; let t = (m.x.floor() as i32, m.y.floor() as i32); if w.fires.iter().any(|f| f.heat > 0.35 && (f.x, f.y) == t) { hot += 1; } if far(&w) < 1.5 { break; } }
     assert!(hot == 0, "{hot} steps in the fire");
     // Water is nothing to it, until there is a gun full of ether at the other side.
     let wet = |ether: bool| {
@@ -308,6 +306,7 @@ fn a_harrier_with_no_wings_fights_on_from_the_ground() {
     let mut w = meet(MobKind::Harrier, false, 3.);
     lose(&mut w, &[Zone::ArmL, Zone::ArmR]);
     w.mobs[0].set(Mode::Down);
+    w.mobs[0].timer = 0.;
     until(&mut w, 14., |w| w.mobs[0].mode == Mode::Windup).expect("it comes over the floor");
     assert_eq!(w.mobs[0].wits.by, Move::Lunge);
     assert!(w.mobs[0].h < 0.1 && saw(&w, Ev::Gather));

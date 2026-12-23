@@ -138,10 +138,11 @@ impl World {
         }
         let far = dx.hypot(dy).min(LOOKS_AHEAD);
         let ahead = |a: f32| !self.dreads(m, m.x + a.cos() * far * 0.5, m.y + a.sin() * far * 0.5) && !self.dreads(m, m.x + a.cos() * far, m.y + a.sin() * far);
-        if ahead(way) { m.wits.balked = (m.wits.balked - DT * 0.5).max(0.); return Some(to); }
+        if ahead(way) { m.wits.balked = (m.wits.balked - DT * 0.5).max(0.); if m.wits.balked == 0. { m.wits.side = 0.; } return Some(to); }
         let side = if m.wits.side == 0. { if m.id % 2 == 0 { 1. } else { -1. } } else { m.wits.side };
-        let round = [0.6, 1.1, 1.6].into_iter().flat_map(|a| [(a, side), (a, -side)]).find(|(a, s)| ahead(way + a * s) && safe(way + a * s, far));
-        m.wits.balked += DT;
+        // The way round it has begun on first, for as long as there is one: the other always looks shorter from half way.
+        let round = [side, -side].into_iter().flat_map(|s| [0.6, 1.1, 1.6, 2.1].map(|a| (a, s))).find(|(a, s)| ahead(way + a * s) && safe(way + a * s, far));
+        m.wits.balked += DT * if round.is_some() { 0.4 } else { 1. };
         if m.wits.balked > PATIENCE { (m.wits.balked, m.wits.driven_until) = (0., self.time + DRIVEN); return Some(to); }
         let (a, s) = round?;
         m.wits.side = s;

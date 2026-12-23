@@ -288,6 +288,8 @@ pub mod minds {
     pub const CLUB_TRIES: f32 = 4.;
     pub const CLUB_AGAIN: f32 = 6.;
     pub const CLUB_GRAINS: usize = 170;
+    /// Less than this much of what its hand is made for is no weapon.
+    pub const STUMP: f32 = 0.35;
     /// How long the weapon of one who is dead lies there whole for others to take.
     pub const LOOT_LASTS: f32 = 45.;
     /// How much of a blow plates on straps take, and how much more it does where they are gone.
