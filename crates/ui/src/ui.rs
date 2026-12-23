@@ -83,7 +83,8 @@ impl Ui {
     }
 
     /// Call once a frame, before `frame`, with the events the simulation has raised since last time.
-    pub fn events(&mut self, world: &World, events: &[gem_core::Event]) { self.hud.events(world, events); self.matter.events(events); self.hints.events(world, events); self.marks.events(world, events); }
+    pub fn events(&mut self, world: &World, events: &[gem_core::Event]) { self.hud.events(world, events); self.matter.events(events); self.hints.events(world, events); self.marks.events(world, events); self.first_tries(events); }
+    fn first_tries(&mut self, events: &[gem_core::Event]) { for e in events.iter().filter(|e| e.kind == gem_core::Ev::Tried) { self.say(&crate::reckoning::new_to_you(e.n as usize)); } }
 
     /// Draws everything into `out` (cleared first) and says what the player asked for. `settings` is edited in place.
     pub fn frame(&mut self, ctx: &Ctx, settings: &mut Settings, out: &mut UiFrame) -> Vec<Action> {

@@ -166,7 +166,7 @@ impl Gpu {
         let group = d.create_bind_group_layout(&BindGroupLayoutDescriptor { label: Some("pass"), entries: &[tex(0), tex(1), tex(2)] });
         let layout = d.create_pipeline_layout(&PipelineLayoutDescriptor { label: None, bind_group_layouts: &[Some(&shared), Some(&group)], immediate_size: 0 });
 
-        let module = |k: usize| d.create_shader_module(ShaderModuleDescriptor { label: Some(SHADERS[k].0), source: ShaderSource::Wgsl(SHADERS[k].1.into()) });
+        let module = |k: usize| d.create_shader_module(ShaderModuleDescriptor { label: Some(SHADERS[k].0), source: ShaderSource::Wgsl(crate::source(SHADERS[k].0, SHADERS[k].1).into()) });
         let m: [ShaderModule; 12] = std::array::from_fn(module);
         let depth = |write, compare| Some(DepthStencilState { format: DEPTH, depth_write_enabled: Some(write), depth_compare: Some(compare), stencil: StencilState::default(), bias: DepthBiasState::default() });
         let pipe = |label: &str, m: &ShaderModule, entry: &str, buffers: &[Option<VertexBufferLayout>], targets: &[Option<ColorTargetState>], depth_stencil| d.create_render_pipeline(&RenderPipelineDescriptor {

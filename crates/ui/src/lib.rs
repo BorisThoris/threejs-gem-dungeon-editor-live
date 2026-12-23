@@ -22,6 +22,7 @@ mod menus;
 mod nav;
 mod options;
 mod portraits;
+mod reckoning;
 mod satchel;
 mod sheet;
 mod sights;
