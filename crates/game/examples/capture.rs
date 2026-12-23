@@ -4,7 +4,7 @@
 //!     capture film  <out.mp4> [--seed N] [--from S] [--seconds S] [--size WxH] [--fps N]      (needs ffmpeg; h264_nvenc)
 //!     capture bench [--seconds S] [--size WxH]
 //!     capture lab   <folder> --do "at 9.5 8; to 9.5 4.5; hold; hit; shot armour"      (or --script FILE; every word it knows: `lab` below)
-//!                       [--lab-room cistern|oilstore|smithy|nest|kitchen|overgrown|rot|vault|boss|..]   (one of the dungeon's own rooms, see `scene::Place`; says where everything in it is)
+//!                       [--lab-room cistern|oilstore|smithy|nest|kitchen|overgrown|rot|sluice|slagvault|vault|boss|..]   (one of the dungeon's own rooms, see `scene::Place`; says where everything in it is)
 //!
 //! The bot plays, so a seed and a time always give the same picture.
 
@@ -122,6 +122,7 @@ impl Reel {
 ///     known (every room is on the map) | door SEED Timber (on a real floor from here on, before a door of that biome) | bomb X Y | pillar X Y | cap X Y (full of spores) | weak SEED (on a real floor from here on, with nobody in it, before its first cracked wall)
 ///     secret SEED hollow|flame|Slip|ice|iron|crystal|gold|Statue|Pillar|Crate|Barrel|Charred|Bled|Disarmed|Eaten|Dug (on a real floor from here on, before the first of those) | stand F S (F forward and S to the right of where one stands)
 ///     crown SEED (the Crown Chamber from here on) | unhang Heart,ArmL,.. (what the Crown wears over that is shot off)
+///     open (the nearest gate, in a room that has one) | hollow X Y R (the floor goes down there) | lamp X Y WX WY (and the cleat on a wall that holds it) | post X Y | boards X Y
 ///     roll NAME (films from here on) | rest (stops filming, for setting up; `roll` goes on with the same film)
 ///     move X Y to X Y P S (walks and turns there in S seconds, P the pitch) | panel [off] | lens Stuff|Zone|Heat|Bonds|Worn|Hangs|Carries|Wet|Owner|Off | shot NAME
 ///     page Paint|SetDown|Harm|Why|Bank|Scene|Cost [ROW TO] (the workbench, and one row of it turned to this; an underscore is a space) | do (what the page does, where you look) | back | stop | go (the lab's clock) | bring (the scene last kept, out of its line of text)
@@ -181,6 +182,11 @@ fn lab(s: &mut Studio, dir: &str) {
             "bomb" => world.lab_bomb(n(1), n(2)),
             "pillar" => { world.lab_pillar(n(1), n(2)); }
             "cap" => { world.lab_cap(n(1), n(2)); }
+            "open" => { let (x, y) = (world.player.x, world.player.y); let i = world.floor.things.iter().filter(|t| t.kind == gem_core::map::ThingKind::Sluice).min_by(|a, b| (a.x - x).hypot(a.y - y).total_cmp(&(b.x - x).hypot(b.y - y))).expect("a gate").id; world.lab_open(i); }
+            "hollow" => world.lab_hollow(n(1), n(2), n(3) as i32),
+            "lamp" => { world.lab_lamp((n(1), n(2)), (n(3), n(4))); }
+            "post" => { world.lab_rest(gem_core::map::ThingKind::Post, n(1), n(2)); }
+            "boards" => { world.lab_rest(gem_core::map::ThingKind::Boards, n(1), n(2)); }
             "door" => { let b = [gem_core::map::Biome::Timber, gem_core::map::Biome::Stone, gem_core::map::Biome::Moss, gem_core::map::Biome::Cistern, gem_core::map::Biome::Ember, gem_core::map::Biome::Bone]; *world = gem_core::World::lab_door(n(1) as u32, *b.iter().find(|b| format!("{b:?}") == w[2]).expect("a biome")); s.game.view.yaw = world.player.face; }
             "known" => for r in &mut world.floor.rooms { r.visited = true; },
             "weak" => { *world = gem_core::World::lab_weak(n(1) as u32); s.game.view.yaw = world.player.face; }

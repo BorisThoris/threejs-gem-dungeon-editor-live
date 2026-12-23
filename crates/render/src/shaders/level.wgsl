@@ -338,12 +338,13 @@ const GRAINS: f32 = 24.0; // to a tile
 fn pool(c: vec2i) -> vec4f { return textureLoad(ground, clamp(c, vec2i(0), vec2i(i32(CELLS) * MAP - 1)), 0) * vec4f(255.0, 1.0, 1.0, 1.0); }
 fn name_of(stuff: f32, k: i32) -> vec4f { return textureLoad(ground, vec2i(i32(stuff - 0.5) * 3 + k, i32(CELLS) * MAP), 0); }
 
-/// Stripes for what is slick, dots for what carries a charge, a mesh for what sets fire and squares for what eats.
+/// Stripes for what is slick, dots for what carries a charge, a mesh for what sets fire, squares for what eats and bars for what bears a foot.
 fn weave(q: vec2f, how: f32) -> bool {
-    let k = i32(how * 4.0 + 0.5); let p = vec2i(q);
+    let k = i32(how * 5.0 + 0.5); let p = vec2i(q);
     if (k == 1) { return (p.x + p.y) % 6 < 2; }
     if (k == 2) { return p.x % 6 < 2 && (p.y + (p.x / 6 % 2) * 3) % 6 < 2; }
     if (k == 3) { return p.x % 7 < 2 || p.y % 7 < 2; }
+    if (k == 5) { return p.y % 6 < 2; }
     return k == 4 && (p.x / 4 + p.y / 4) % 2 == 0;
 }
 

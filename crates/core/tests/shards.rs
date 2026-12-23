@@ -1,0 +1,149 @@
+//! Things that stand about come apart where they are cut, and what comes off falls as what it is.
+
+use gem_core::map::*;
+use gem_core::tuning::shards::*;
+use gem_core::*;
+use gem_core::lost::Lost;
+
+fn lab() -> World { let mut w = World::lab(5); w.mobs.clear(); w.step(&Input::default()); w.events.clear(); w }
+fn shards(w: &World) -> impl Iterator<Item = &Lost> { w.lost.iter().filter(|l| l.shard.is_some()) }
+/// Grains of a thing that are still in one piece with others, wherever they are.
+fn held(w: &World) -> u32 { shards(w).map(|l| l.body.left).sum::<u32>() + w.props.iter().map(|p| p.body.left).sum::<u32>() }
+/// Strikes at what is ahead, `n` times at most, until `done`.
+fn strikes(w: &mut World, a: f32, pitch: f32, n: usize, done: impl Fn(&World) -> bool) -> usize {
+    for k in 1..=n { for t in 0..60 {
+        w.player.lives = 9;
+        w.step(&Input { aim: Some(a), pitch, attack: t == 0, ..Default::default() });
+        if done(w) { return k; }
+    } }
+    n + 1
+}
+fn settles(w: &mut World, s: f32) -> f32 {
+    let from = w.time;
+    while w.time - from < s { w.step(&Input::default()); w.player.lives = 9; if shards(w).all(|l| l.rests) && w.building.falls.is_empty() { break; } }
+    w.time - from
+}
+/// Every place of every piece is above the floor and out of the walls, give or take a hand.
+fn sound(w: &World) {
+    for l in shards(w) {
+        assert!(w.floor.tile(l.at.0, l.at.1).open(), "in a wall at {:?}", l.at);
+        for (s, slot) in l.body.skin.iter().zip(&gem_matter::plan(l.figure).slots).filter(|(s, _)| s.held) {
+            let _ = s;
+            let p = l.parts[slot.part as usize].put(slot.at);
+            assert!(p.2 > -0.2 && p.2 < 6. && p.0.is_finite(), "{:?} is at {p:?}", l.figure);
+        }
+    }
+}
+
+#[test]
+fn a_pillar_comes_apart_where_it_is_cut() {
+    let mut w = lab();
+    let i = w.lab_pillar(8.5, 7.5);
+    (w.player.x, w.player.y) = (7.3, 7.5);
+    let n = strikes(&mut w, 0., 0., 30, |w| shards(w).any(|l| l.shard.as_ref().unwrap().mass > WHOLE * 0.2));
+    println!("{n} blows");
+    assert!((5..=16).contains(&n), "{n}");
+    let had = held(&w);
+    let top = shards(&w).max_by_key(|l| l.body.left).unwrap().clone();
+    assert!(!w.floor.things[i].gone && w.prop(i).unwrap().body.left > 200, "what is under the cut stands");
+    // Over it goes: slowly, and then not.
+    for _ in 0..12 { w.step(&Input::default()); }
+    let l = shards(&w).find(|l| l.id == top.id).expect("in one piece yet");
+    assert!(l.at.2 > top.at.2 - 0.05 && !l.rests, "it leans first");
+    w.player.x = 4.5;
+    let took = settles(&mut w, 12.);
+    println!("down in {took:.1} s, {} pieces: {:?}", shards(&w).count(), shards(&w).map(|l| (l.body.left, (l.at.2 * 100.) as i32)).collect::<Vec<_>>());
+    assert!(took < 9.);
+    assert!(shards(&w).count() >= 3 && shards(&w).all(|l| l.id != top.id && l.body.left < top.body.left), "it broke where it landed");
+    assert!(held(&w) * 10 > had * 7, "and most of it is still there: {had} to {}", held(&w));
+    sound(&w);
+    w.audit().unwrap();
+}
+
+#[test]
+fn it_is_the_same_every_time() {
+    let play = || { let mut w = lab(); for (x, y) in [(7.5, 6.5), (9.5, 8.5)] { w.lab_pillar(x, y); } w.lab_bomb(8.5, 7.5); for _ in 0..400 { w.step(&Input::default()); } shards(&w).map(|l| (l.id, l.body.left, l.at.0.to_bits(), l.at.2.to_bits())).collect::<Vec<_>>() };
+    let a = play();
+    assert!(a.len() > 5 && a == play());
+}
+
+/// A bomb between four pillars is as much as there can be at once.
+#[test]
+fn there_are_never_too_many() {
+    let mut w = lab();
+    for (x, y) in [(7.5, 6.5), (9.5, 6.5), (7.5, 8.5), (9.5, 8.5)] { w.lab_pillar(x, y); }
+    w.lab_bomb(8.5, 7.5);
+    let (mut most, mut high) = (0, 0f32);
+    for _ in 0..900 { w.player.lives = 9; w.step(&Input::default()); most = most.max(shards(&w).count()); high = shards(&w).map(|l| l.at.2).fold(high, f32::max); }
+    // The stone under the roof starts out this high; nothing is thrown over that.
+    assert!(high < 2.5, "one flew {high} up");
+    println!("{most} at most, {} after, {} moving", shards(&w).count(), shards(&w).filter(|l| !l.rests).count());
+    assert!(most <= MOST && shards(&w).all(|l| l.rests));
+    sound(&w);
+}
+
+#[test]
+fn furniture_goes_to_pieces_and_gives_up_what_is_in_it() {
+    for kind in [ThingKind::Table, ThingKind::Crate, ThingKind::Barrel, ThingKind::Statue, ThingKind::Urn] {
+        let mut w = lab();
+        let t = w.floor.add_thing(kind, 8.5, 7.5, 0);
+        t.n = 3;
+        let i = w.floor.things.len() - 1;
+        (w.player.x, w.player.y) = (7.4, 7.5);
+        let n = strikes(&mut w, 0., -0.3, 30, |w| w.floor.things[i].gone);
+        settles(&mut w, 10.);
+        println!("{kind:?}: {n} blows, {:?}", shards(&w).map(|l| l.body.left).collect::<Vec<_>>());
+        assert!(n <= 30, "{kind:?}");
+        assert!(shards(&w).count() >= 1, "{kind:?} left nothing");
+        assert!(w.floor.flags[w.floor.idx(8.5, 7.5)] & SOLID == 0);
+        sound(&w);
+        w.audit().unwrap();
+    }
+}
+
+/// Whatever lies there, whoever walks on gets by: over it, round it, or by pushing.
+#[test]
+fn nobody_is_shut_in_by_what_fell() {
+    for n in 0..6 {
+        let mut w = lab();
+        for k in 0..5 { w.lab_pillar(8.5, 5.5 + k as f32); }
+        for k in 0..5 { w.lab_bomb(7.6 + n as f32 * 0.35, 5.5 + k as f32); }
+        for _ in 0..500 { w.player.lives = 9; (w.player.x, w.player.y) = (4.5, 7.5); w.step(&Input::default()); }
+        let from = w.time;
+        while w.player.x < 12. && w.time - from < 25. { w.player.lives = 9; w.step(&Input { mx: 1., aim: Some(0.), ..Default::default() }); }
+        println!("{n}: {:.1} s", w.time - from);
+        assert!(w.player.x >= 12., "stuck at {},{}", w.player.x, w.player.y);
+    }
+}
+
+#[test]
+fn what_falls_on_somebody_hurts() {
+    let mut w = lab();
+    w.lab_pillar(8.5, 7.5);
+    w.lab_guard(10., 7.5, false);
+    let hp = w.mobs[0].hp;
+    w.lab_bomb(7., 7.5);
+    let mut hit = false;
+    for _ in 0..85 { w.player.lives = 9; (w.player.x, w.player.y) = (3.5, 10.5); w.mobs[0].set(Mode::Sleep); (w.mobs[0].x, w.mobs[0].y) = (10., 7.5); w.step(&Input::default()); hit |= w.mobs[0].hp < hp; }
+    assert!(hit, "it fell on him before the roof did");
+}
+
+#[test]
+fn a_piece_can_be_cut_and_kept() {
+    let mut w = lab();
+    w.lab_pillar(8.5, 7.5);
+    w.lab_bomb(7.5, 7.5);
+    for _ in 0..700 { w.player.lives = 9; (w.player.x, w.player.y) = (3.5, 10.5); w.step(&Input::default()); }
+    let text = w.lab_text(5, scene::Place::Own);
+    let (r, ..) = World::lab_read(&text).expect("what it wrote");
+    let all = |w: &World| { let mut v: Vec<_> = shards(w).map(|l| (l.body.left, l.shard.as_ref().unwrap().rooted, l.at)).collect(); v.sort_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)).then(a.2.0.total_cmp(&b.2.0))); v };
+    let (a, b) = (all(&w), all(&r));
+    assert!(a.len() == b.len() && a.iter().zip(&b).all(|(a, b)| (a.0, a.1) == (b.0, b.1) && (a.2 - b.2).len() < 0.01), "{a:?}\n{b:?}");
+    // Stand over the biggest and cut down into it.
+    let big = shards(&w).filter(|l| !l.shard.as_ref().unwrap().rooted).max_by_key(|l| l.body.left).unwrap();
+    let (at, left) = (big.at, held(&w));
+    (w.player.x, w.player.y) = (at.0 - 0.9, at.1);
+    let pitch = -((tuning::EYE_H - 0.1 - at.2) / 0.9).atan();
+    strikes(&mut w, 0., pitch, 3, |_| false);
+    assert!(held(&w) < left, "{left} before, {} after", held(&w));
+}
