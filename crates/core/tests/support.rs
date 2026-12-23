@@ -85,11 +85,18 @@ fn nobody_who_sees_it_coming_stays() {
     let mut w = bare();
     w.lab_guard(9.5, 7.9, false);
     w.mobs[0].set(Mode::Chase);
+    w.mobs[0].timer = 9.;
     let p = w.lab_rest(ThingKind::Post, 10.5, 7.5);
     w.smash_for_tools(p);
     wait(&mut w, 0.2);
     let m = &w.mobs[0];
     assert!(w.dreads(m, 10.5, 7.9) && !w.dreads(m, 4.5, 4.5));
+    // And he goes, though the shortest way to you is to stay on under it, and it comes down on nobody.
+    let hp = m.hp;
+    (w.player.x, w.player.y) = (15.5, 7.5);
+    let mut out = false;
+    for _ in 0..120 { if saw(&w, Ev::RoofFall) { break; } let m = &w.mobs[0]; out = !w.dreads(m, m.x, m.y); wait(&mut w, 1. / 60.); }
+    assert!(saw(&w, Ev::RoofFall) && out && w.mobs[0].hp == hp, "{out}, {} of {hp}", w.mobs[0].hp);
 }
 
 /// Nothing that is put up is in the way, and with all of it down there is as much floor as before.

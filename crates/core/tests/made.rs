@@ -218,11 +218,12 @@ fn the_tub_in_the_smithy_is_enough_to_put_the_forge_out() {
 fn kept_in(what: Made, s: f32) -> (World, u32, i32, f32) {
     let mut w = World::lab_room(5, what);
     let l = w.floor.made.iter().find(|m| m.what == what).unwrap().lies[0];
-    let beside = if w.floor.tile(l.x + 0.55, l.y).open() { 0.55 } else { -0.55 };
     let id = w.mobs.iter().find(|m| m.clad).expect("somebody in iron").id;
     w.mobs.retain(|m| m.id == id);
+    // As near the middle of it as there is somewhere to stand.
+    let on = w.pools.cells.iter().filter(|c| c.stuff == l.stuff).map(|c| w.pools.spot(c.at)).filter(|p| w.floor.flags[w.floor.idx(p.0, p.1)] & SOLID == 0).min_by(|a, b| (a.0 - l.x).hypot(a.1 - l.y).total_cmp(&(b.0 - l.x).hypot(b.1 - l.y))).expect("somewhere to stand in it");
     let (hp, iron) = (w.mobs[0].hp, w.mobs[0].armour());
-    for _ in 0..(s * 60.) as u32 { w.player.lives = 9; let Some(m) = w.mobs.iter_mut().find(|m| m.id == id) else { break }; if !m.fightable() { break; } m.set(Mode::Stagger); (m.x, m.y) = (l.x + beside, l.y); w.step(&Input::default()); }
+    for _ in 0..(s * 60.) as u32 { w.player.lives = 9; let Some(m) = w.mobs.iter_mut().find(|m| m.id == id) else { break }; if !m.fightable() { break; } m.set(Mode::Stagger); (m.x, m.y) = on; w.step(&Input::default()); }
     (w, id, hp, iron)
 }
 #[test]
@@ -299,8 +300,8 @@ fn harm(seed: u32, what: Made, deed: impl Fn(&mut World) -> bool) -> Option<(usi
 fn asleep_near(w: &World, p: (f32, f32)) -> (f32, f32) { w.mobs.iter().map(|m| (m.x, m.y)).min_by(|a, b| (a.0 - p.0).hypot(a.1 - p.1).total_cmp(&(b.0 - p.0).hypot(b.1 - p.1))).unwrap() }
 #[test]
 fn one_push_in_the_kitchen_or_the_oil_store_reaches_who_sleeps_there() {
-    let kitchen: Vec<_> = (0..12).filter_map(|s| harm(s * 100, Made::Kitchen, |w| { let i = thing(w, ThingKind::Cauldron); let to = asleep_near(w, at(w, i)); push(w, i, to) })).collect();
-    let store: Vec<_> = (0..12).filter_map(|s| harm(s * 100, Made::Oilstore, |w| {
+    let kitchen: Vec<_> = (0..60).filter_map(|s| harm(s * 100, Made::Kitchen, |w| { let i = thing(w, ThingKind::Cauldron); let to = asleep_near(w, at(w, i)); push(w, i, to) })).collect();
+    let store: Vec<_> = (0..60).filter_map(|s| harm(s * 100, Made::Oilstore, |w| {
         let l = w.floor.made.iter().find(|m| m.what == Made::Oilstore).unwrap().lies.clone();
         let near = |w: &World, i: usize| { let p = at(w, i); (p.0 - l[0].x).hypot(p.1 - l[0].y) };
         let i = (0..w.floor.things.len()).filter(|&i| w.floor.things[i].kind == ThingKind::Brazier && w.floor.things[i].on).min_by(|a, b| near(w, *a).total_cmp(&near(w, *b))).unwrap();

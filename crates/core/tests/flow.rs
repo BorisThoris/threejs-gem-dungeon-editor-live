@@ -114,3 +114,44 @@ fn nothing_goes_missing_on_any_floor() {
         for d in w.floor.doors.iter().filter(|d| d.kind != gem_core::map::DoorKind::Door && d.open == 0.) { for (x, y) in d.tiles() { assert!(w.pools.on(x, y, |_| true) == 0.); } }
     }
 }
+
+/// Along a flood goes what floats on it and what lies loose and is light; what is heavy stays where it is.
+#[test]
+fn a_flood_carries_oil_and_ash_and_leaves_iron() {
+    let mut w = sunk();
+    let lay = |w: &mut World, s: Stuff| for k in 0..40 { let mut g = w.grain_for_tools(s); (g.x, g.y, g.h, g.vx, g.vy, g.vh, g.mind) = (6.1 + (k % 8) as f32 * 0.1, 6.1 + (k / 8) as f32 * 0.15, 0.1, 0., 0., 0., ether::Mind::Fly); w.grains.push(g); };
+    for s in [Stuff::Ash, Stuff::Wood, Stuff::Iron] { lay(&mut w, s); }
+    wait(&mut w, 1.);
+    let east = |w: &World, s: Stuff| { let g: Vec<f32> = w.grains.iter().filter(|g| g.stuff == s && g.mind == ether::Mind::Lie).map(|g| g.x).collect(); g.iter().sum::<f32>() / g.len() as f32 };
+    let was = [Stuff::Ash, Stuff::Wood, Stuff::Iron].map(|s| east(&w, s));
+    w.lab_pour(Stuff::Oil, 6.5, 6.5);
+    for _ in 0..8 { w.lab_pour(Stuff::Water, 5.5, 6.5); wait(&mut w, 0.5); }
+    wait(&mut w, 2.);
+    let is = [Stuff::Ash, Stuff::Wood, Stuff::Iron].map(|s| east(&w, s));
+    println!("from {was:?} to {is:?}; {} of {} oil low", low(&w, Stuff::Oil), w.pools.all_of(Stuff::Oil));
+    assert!(is[0] > was[0] + 0.8 && is[1] > was[1] + 0.8, "{was:?} {is:?}");
+    assert!((is[2] - was[2]).abs() < 0.05, "iron stays: {was:?} {is:?}");
+    assert!(low(&w, Stuff::Oil) > w.pools.all_of(Stuff::Oil) * 0.5);
+    balanced(&w);
+}
+
+/// A shot of ether into the shallow end finds who stands in the deep, once water joins the two, and through oil on top of it.
+#[test]
+fn a_charge_runs_down_a_flood() {
+    let shot = |flood: bool| {
+        let mut w = sunk();
+        if flood { for _ in 0..12 { w.lab_pour(Stuff::Water, 5.5, 6.5); wait(&mut w, 0.25); } w.lab_pour(Stuff::Oil, 9.5, 6.5); wait(&mut w, 1.); }
+        let id = w.lab_guard(9.5, 6.5, true);
+        let hold = |w: &mut World| for m in &mut w.mobs { m.set(Mode::Stagger); m.timer = 9.; (m.x, m.y) = (9.5, 6.5); };
+        // Down at the floor in front of him, from the dry, with no powder.
+        (w.player.x, w.player.y, w.player.charges, w.player.ether) = (5.5, 9.0, 0, 90.);
+        w.equip(Weapon::Pistol);
+        let hp = w.mobs[0].hp;
+        let north = Some(-std::f32::consts::FRAC_PI_2);
+        for _ in 0..60 { hold(&mut w); w.step(&Input { aim: north, ..Default::default() }); }
+        for k in 0..40 { hold(&mut w); w.step(&Input { aim: north, pitch: -0.42, attack: k == 0, ..Default::default() }); w.audit().unwrap(); }
+        (saw(&w, Ev::Arc), w.mobs.iter().find(|m| m.id == id).is_none_or(|m| m.hp < hp))
+    };
+    assert_eq!(shot(true), (true, true));
+    assert_eq!(shot(false), (false, false), "and not without it");
+}
