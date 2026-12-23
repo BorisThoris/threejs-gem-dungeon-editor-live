@@ -55,7 +55,6 @@ pub enum Mode { /// The bot for a minute, then chaos, and so on, from the first 
 impl Mode {
     pub const ALL: [Mode; 11] = [Mode::Mixed, Mode::Deep, Mode::Chaos, Mode::Odd, Mode::Habit, Mode::Bots, Mode::Lab, Mode::Raw, Mode::Break, Mode::Save, Mode::Scene];
     pub fn named(s: &str) -> Option<Mode> { Mode::ALL.into_iter().find(|m| format!("{m:?}").eq_ignore_ascii_case(s)) }
-    fn lab(self) -> bool { matches!(self, Mode::Lab | Mode::Raw | Mode::Break | Mode::Scene) }
     /// How long a run of it is, in steps.
     fn long(self) -> usize { match self { Mode::Mixed | Mode::Deep => 36_000, Mode::Bots => 90_000, Mode::Chaos | Mode::Odd => 12_000, Mode::Habit => 30_000, Mode::Lab | Mode::Raw => 4_000, Mode::Break => 9_000, Mode::Save | Mode::Scene => 150 } }
 }
