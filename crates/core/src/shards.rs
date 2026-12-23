@@ -175,7 +175,8 @@ fn heaps(p: &Plan, of: &[usize]) -> Vec<Vec<usize>> {
 #[derive(Clone, Copy, Debug)]
 pub struct Weak { /// How much of what it bears there is asked of it: over 1 it goes. How much of its narrowest place is left.
     pub share: f32, pub left: f32, /// How high, the middle of what is left there, how far that reaches, and which way the rest goes.
-    neck: (f32, V, f32), to: V }
+    neck: (f32, V, f32), to: V, /// How far all that is over it lies out from where the middle of that place was when it was whole, against how wide that was.
+    out: V }
 const ROW: f32 = GRAIN * 2.5;
 /// What a slice of a thing bears pressed and pulled, how many grains it has, where they are and how far spread, and what they weigh.
 #[derive(Clone, Copy, Default)]
@@ -209,10 +210,18 @@ fn strained(p: &Plan, b: &Body, at: &[V], roof: f32, knock: f32) -> (Vec<f32>, W
     let head = { let (n, m) = at.iter().fold((0., V::default()), |a, q| (a.0 + 1., a.1 + *q)); m * (1. / f32::max(n, 1.)) };
     let bore = asked(&made, row, load * roof.min(1.), head, 0.).0;
     let (mut out, how) = asked(&is, row, load * roof, head, knock);
-    let mut worst = Weak { share: 0., left, neck: (0., V::default(), 0.), to: V::default() };
+    let mut worst = Weak { share: 0., left, neck: (0., V::default(), 0.), to: V::default(), out: V::default() };
+    let mut goes = 0;
     for (k, s) in out.iter_mut().enumerate() {
         *s /= (bore[k] * LEANS_ON).max(1.);
-        if *s > worst.share { (worst.share, worst.neck, worst.to) = (*s, how[k].0, how[k].1); }
+        if *s > worst.share { (worst.share, worst.neck, worst.to, goes) = (*s, how[k].0, how[k].1, k); }
+    }
+    // A notch moves the middle of what is left, but not the weight over it.
+    if worst.share > 0. {
+        let (up, over) = is[goes + 1..].iter().fold((0., V::default()), |a, r| (a.0 + r.weighs, a.1 + r.over));
+        let m = made[goes];
+        let (mid, wide) = (m.mid * (1. / m.n), ((m.wide.0 + m.wide.1) / m.n - (m.mid * (1. / m.n)).0.powi(2) - (m.mid * (1. / m.n)).1.powi(2)).max(GRAIN * GRAIN).sqrt());
+        if up > 0. { let o = over * (1. / up) - mid; worst.out = V(o.0, o.1, 0.) * (1. / wide); }
     }
     (out, worst)
 }
@@ -313,17 +322,26 @@ impl World {
         self.comes_off(f, b, frame, push, |i| feet[i]);
         let parts = std::mem::take(&mut self.sim.pose);
         let at: Vec<V> = (0..p.slots.len()).map(|i| spot(p, &parts, i)).collect();
-        let mut weak = Weak { share: 0., left: 1., neck: (0., V::default(), 0.), to: V::default() };
+        let mut weak = Weak { share: 0., left: 1., neck: (0., V::default(), 0.), to: V::default(), out: V::default() };
         if !hangs(f) && b.left > 0 {
             weak = strained(p, b, &at, roof, knock).1;
             if weak.share > 1. {
-                self.topple(f, b, &parts, frame, weak.neck, (weak.to + push * 0.12).norm(), 0.);
+                let to = self.goes_over(&weak, push);
+                self.topple(f, b, &parts, frame, weak.neck, to, 0.);
                 // How the rest of it fares without that, and unstruck.
                 weak = Weak { left: 0.05, ..strained(p, b, &at, 0., 0.).1 };
             } else { weak.share = strained(p, b, &at, roof, 0.).1.share; }
         }
         self.sim.pose = parts;
         weak
+    }
+    /// Which way a thing goes that breaks at its narrowest: with the blow, down the slope it stands on, and the way it leaned
+    /// before anybody touched it. The notch says little against those, and all there is to say if there was no blow.
+    fn goes_over(&self, w: &Weak, push: V) -> V {
+        let (x, y) = (w.neck.1.0, w.neck.1.1);
+        let g = |dx: f32, dy: f32| { let i = self.floor.idx(x + dx, y + dy); if self.floor.tiles[i] == Tile::Floor { self.floor.ground[i] } else { self.floor.ground_at(x, y) } };
+        let down = V(g(-1., 0.) - g(1., 0.), g(0., -1.) - g(0., 1.), 0.) * 0.5;
+        (V(push.0, push.1, 0.) * WITH_BLOW + down * DOWNHILL + w.out + w.to * BY_NOTCH).norm()
     }
     /// How it says it was cut, to the roof it holds if it does.
     pub(crate) fn weakened(&mut self, i: usize, w: &Weak) { self.frame_cut(i, w.left, w.share); }
