@@ -23,8 +23,13 @@ mod look;
 mod marks;
 mod haze;
 mod pools;
+mod places;
+mod cast;
+mod lit;
+mod quality;
 mod scene;
 mod sky;
+mod state;
 
 use camera::{Camera, FAR, NEAR};
 use fx::Fx;
@@ -39,6 +44,7 @@ use hands::Hands;
 use level::Level;
 use look::Grade;
 use pools::Pools;
+use quality::{Pace, STEPS};
 use scene::{Scene, Shot};
 use wgpu::*;
 
@@ -51,15 +57,25 @@ use fresh::source;
 pub struct Renderer {
     gpu: Gpu, targets: Targets, surface: Option<(Surface<'static>, SurfaceConfiguration)>, /// Stands in for the window when there is none.
     offscreen: Option<Texture>, format: TextureFormat,
-    w: u32, h: u32, scale: u32, ui_scale: u32,
+    w: u32, h: u32, scale: u32, ui_scale: u32, hand: f32,
     atlas: Atlas, level: Level, marks: marks::Marks, haze: haze::Haze, scene: Scene, grains: Grains, fx: Fx, pools: Pools, ether: ether::Ether, hands: Hands, cam: Camera, grade: Grade, time: f32,
     title: Option<(Floor, Vec<(f32, f32)>)>, on_title: bool, bytes: Vec<u8>, /// How far the eyes have got used to lamplight.
     used: f32, map_version: Option<u32>, draws: u32, count: u32, cpu_ms: f32, /// What the inspector has bodies and pools coloured by.
-    pub lens: Lens,
+    pub lens: Lens, /// Which of `STEPS` the scene is drawn at, and who chooses while the player does not.
+    step: usize, pace: Pace, /// Seconds the program itself worked on the last frame, where the shell can tell.
+    pub work: f32, /// And how long it is since the one before it, uncut; 0 where that is what `frame` is told.
+    pub gap: f32,
     grass: grass::Grass,
 }
 
-fn scale_for(w: u32, h: u32) -> u32 { ((w as f32 / 640.).min(h as f32 / 360.)).round().max(1.) as u32 }
+/// Window pixels to one of the game's. `hand` is how many of them make one pixel of a page on a screen held in the hand,
+/// and nought on any other: there small text has to stay readable, so the game's pixels are no smaller than the page's as
+/// long as the interface has the room it needs.
+fn scale_for(w: u32, h: u32, hand: f32) -> u32 {
+    let (w, h) = (w as f32, h as f32);
+    let room = if w > h { (w / 480.).min(h / 270.) } else { (w / 360.).min(h / 480.) };
+    (w / 640.).min(h / 360.).round().max((hand * 1.1).ceil().min(room.floor())).max(1.) as u32
+}
 /// Scene size: the window in virtual pixels, so that the middle of one is the middle of the other.
 fn scene_size(w: u32, h: u32, s: u32) -> (u32, u32) { (w.div_ceil(s).max(8), h.div_ceil(s).max(8)) }
 
@@ -98,17 +114,18 @@ impl Renderer {
 
     /// One that has drawn nothing yet, at a size of its own, on the same card: for many pictures, none of which may show what was
     /// drawn before it. Without a window only.
-    pub fn afresh(self, w: u32, h: u32) -> Renderer { self.gpu.wipe(); Renderer::over(self.gpu, None, self.format, w.max(1), h.max(1), Atlas::load()) }
+    pub fn afresh(mut self, w: u32, h: u32) -> Renderer { self.gpu.wipe(); Renderer::over(self.gpu, None, self.format, w.max(1), h.max(1), Atlas::load()) }
 
     fn over(gpu: Gpu, surface: Option<(Surface<'static>, SurfaceConfiguration)>, format: TextureFormat, w: u32, h: u32, atlas: Atlas) -> Renderer {
-        let scale = scale_for(w, h);
+        let scale = scale_for(w, h, 0.);
         let size = scene_size(w, h, scale);
-        let targets = gpu.targets(size.0, size.1);
+        let targets = gpu.targets(size, STEPS[0].div, None);
         let ether = ether::Ether::new(&gpu);
         let mut r = Renderer {
-            gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, atlas, level: Level::default(), marks: Default::default(), haze: Default::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), pools: Pools::default(),
+            gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, hand: 0., atlas, level: Level::default(), marks: Default::default(), haze: Default::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), pools: Pools::default(),
             ether, hands: Hands::default(), cam: Camera::default(), grade: look::grade(Biome::Stone), time: 0., title: None, on_title: false,
             bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., lens: Default::default(), grass: Default::default(),
+            step: 0, pace: Pace::new(STEPS.len() - 1), work: 0., gap: 0.,
         };
         r.offscreen();
         r
@@ -125,20 +142,27 @@ impl Renderer {
     pub fn resize(&mut self, w: u32, h: u32) {
         let (w, h) = (w.max(1), h.max(1));
         if (w, h) == (self.w, self.h) { return; }
-        (self.w, self.h, self.scale) = (w, h, scale_for(w, h));
+        (self.w, self.h) = (w, h);
         if let Some((s, c)) = &mut self.surface { (c.width, c.height) = (w, h); s.configure(&self.gpu.device, c); }
         self.offscreen();
-        let size = scene_size(w, h, self.scale);
-        if size != self.targets.size { self.targets = self.gpu.targets(size.0, size.1); }
+        self.measure();
+    }
+    /// The screen is held in the hand, and one pixel of its page is this many of its own; nought when it stands on a desk.
+    pub fn hand(&mut self, page: f32) { if self.hand != page { self.hand = page; self.measure(); } }
+    fn measure(&mut self) {
+        self.scale = scale_for(self.w, self.h, self.hand);
+        let size = scene_size(self.w, self.h, self.scale);
+        self.pace.rest();
+        if size != self.targets.size { self.targets = self.gpu.targets(size, self.targets.div, None); }
     }
 
     /// The size the interface should lay itself out for, in its own pixels.
     pub fn ui_size(&self, ui_scale: u32) -> (f32, f32) { let k = (self.scale * ui_scale.max(1)) as f32; (self.w as f32 / k, self.h as f32 / k) }
     /// Where a point `h` above the ground is, in interface pixels; far off the screen when it is behind the eye.
     pub fn to_ui(&self, x: f32, y: f32, h: f32) -> (f32, f32) {
-        let k = self.ui_scale as f32;
+        let (k, t) = (self.ui_scale as f32 / self.targets.div.0 as f32, &self.targets.grid);
         match self.cam.project([x, y, h + self.level.ground_at(x, y)]) {
-            Some((u, v)) => ((u * 0.5 + 0.5) * self.targets.size.0 as f32 / k, (0.5 - v * 0.5) * self.targets.size.1 as f32 / k),
+            Some((u, v)) => ((u * 0.5 + 0.5) * t.0 as f32 / k, (0.5 - v * 0.5) * t.1 as f32 / k),
             None => (-9999., -9999.),
         }
     }
@@ -149,7 +173,22 @@ impl Renderer {
     pub fn info(&self) -> String {
         let i = &self.gpu.info;
         let gpu = self.gpu.clock.as_ref().map_or(String::new(), |c| format!(", gpu {:.3} ms", c.ms));
-        format!("{} ({}), {:?}, light {:?}, scene {}x{} x{}, {} draws, {} instances, cpu {:.3} ms{gpu}", i.name, i.backend, self.format, self.gpu.hdr, self.targets.size.0, self.targets.size.1, self.scale, self.draws, self.count, self.cpu_ms)
+        format!("{} ({}), {:?}, light {:?}, quality {}, scene {}x{} x{}, {} draws, {} instances, cpu {:.3} ms{gpu}", i.name, i.backend, self.format, self.gpu.hdr, self.step, self.targets.grid.0, self.targets.grid.1, self.scale * self.targets.div.0, self.draws, self.count, self.cpu_ms)
+    }
+
+    /// Goes to the step the player has chosen, or else to the one the last frames call for. `gap`: seconds since the last of them.
+    fn choose(&mut self, chosen: u32, gap: f32) {
+        // While one picture turns into another nothing is as usual, and what is being poured must stay the size it is.
+        let pouring = self.ether.pouring();
+        if pouring || chosen > 0 { self.pace.rest(); }
+        let step = self.pace.frame(gap, self.work);
+        let step = (chosen as usize).checked_sub(1).unwrap_or(step).min(STEPS.len() - 1);
+        // GEM_QUALITY=1 and up draws as if the player had chosen it, for pictures and for timing.
+        #[cfg(not(target_arch = "wasm32"))]
+        let step = std::env::var("GEM_QUALITY").ok().and_then(|v| v.parse::<usize>().ok()).map_or(step, |v| v.clamp(1, STEPS.len()) - 1);
+        if step == self.step || pouring { return; }
+        self.step = step;
+        self.targets = self.gpu.targets(self.targets.size, STEPS[step].div, Some(self.targets.picture.clone()));
     }
 
     /// Draws one frame and shows it. `view` is where the player looks, which is fresher than the world's last step.
@@ -157,6 +196,7 @@ impl Renderer {
     pub fn frame(&mut self, world: Option<&World>, view: View, alpha: f32, dt: f32, events: &[Event], ui: &UiFrame, settings: &Settings) -> Result<(), String> {
         #[cfg(not(target_arch = "wasm32"))]
         let started = std::time::Instant::now();
+        self.choose(settings.quality, if self.gap > 0. { self.gap } else { dt });
         let dt = dt.clamp(0., 0.1);
         self.time += dt;
         self.ui_scale = settings.ui_scale.max(1);
@@ -172,9 +212,15 @@ impl Renderer {
         let title = self.title.take();
         let floor = world.map_or_else(|| &title.as_ref().expect("made above").0, |w| &w.floor);
         if let Some(w) = world { self.level.at(w.time); }
+        self.level.over.clear();
+        if let Some(w) = world.filter(|w| !w.building.fallen.is_empty() || self.lens == gem_core::inspect::Lens::Load) {
+            self.level.over.resize(floor.tiles.len(), 0);
+            if self.lens == gem_core::inspect::Lens::Load { for (i, k) in w.roof_shares(w.player.x, w.player.y) { self.level.over[i] = 1 + (k.clamp(0., 1.) * (level::MOST - 1) as f32) as u8 / 8 * 8; } }
+            for i in &w.building.fallen { self.level.over[*i] = level::BROKEN; }
+        }
         let (new, changed) = self.level.build(floor);
         if changed { self.gpu.send_slabs(&self.level.slabs); }
-        if new { self.scene.forget(); self.grains.forget(); self.fx.clear(); self.cam.forget(); self.grass.forget(); }
+        if new { self.pace.rest(); self.scene.forget(); self.grains.forget(); self.fx.clear(); self.cam.forget(); self.grass.forget(); }
         let fresh = self.level.update(floor);
         if fresh { self.gpu.send_highs(&self.level.highs); }
         let hazy = self.haze.follow(world, &mut self.level, fresh);
@@ -204,7 +250,8 @@ impl Renderer {
             _ => {}
         }
         let (sw, sh) = self.targets.size;
-        self.cam.lens(settings.fov, sw, sh);
+        let (gw, gh) = self.targets.grid;
+        self.cam.lens(settings.fov, gw, gh);
         self.cam.far = if floor.is_land() { sky::FAR_ABOVE } else { FAR };
         if settings.shake { self.cam.shake(self.fx.trauma * self.fx.trauma, self.time); }
 
@@ -259,9 +306,10 @@ impl Renderer {
         let (c3, cam) = (|v: [f32; 3], w: f32| [v[0], v[1], v[2], w], &self.cam);
         let globals = Globals {
             eye: c3(eye, time), right: c3(cam.right, cam.tan.0), up: c3(cam.up, cam.tan.1), fwd: c3(cam.fwd, cam.far),
-            size: [sw as f32, sh as f32, NEAR, if cfg!(target_arch = "wasm32") { 2. } else { 4. }],
+            size: [gw as f32, gh as f32, NEAR, STEPS[self.step].rays],
             scr: [self.w as f32, self.h as f32, self.scale as f32, self.ui_scale as f32],
             out: [matches!(self.format, TextureFormat::Bgra8UnormSrgb | TextureFormat::Rgba8UnormSrgb) as u8 as f32, self.gpu.range, floor.w as f32, floor.h as f32],
+            fine: [sw as f32, sh as f32, self.targets.div.0 as f32, self.targets.div.1 as f32],
             amb: [g.amb[0] * lift, g.amb[1] * lift, g.amb[2] * lift, 0.055 + 0.1 * (1. - self.used)], low: c3(g.low, g.sat), high: c3(g.high, 1.25),
             post: [hurt, gloom, glare, if settings.flashes { self.fx.gain } else { 0. }],
             hand_dir: self.scene.hand_dir, hand_color: self.scene.hand_color, movers: self.scene.movers,
@@ -269,6 +317,7 @@ impl Renderer {
             // Whoever wants things to stand out from each other gets less of what hides them.
             air: [if self.haze.any && self.lens == Lens::Off { if settings.high_contrast { 0.45 } else { 1. } } else { 0. }, if settings.calm { 0. } else { time }, 0., 0.],
             sun: c3(day.to, up.is_some() as u8 as f32), sunlight: c3(day.light, day.cloud), fill: c3(day.fill, day.stars), zenith: c3(day.top, gem_core::land::SEA), horizon: c3(day.low, if settings.calm { 0. } else { time }), disc: c3(day.sun, !self.level.highs.is_empty() as u8 as f32), moon: c3(day.moon, self.level.top),
+            under: self.scene.under,
             wind, fall, soak,
         };
         self.gpu.queue.write_buffer(&self.gpu.globals, 0, bytemuck::bytes_of(&globals));
@@ -408,6 +457,22 @@ impl Renderer {
 
 #[cfg(test)]
 mod tests {
+    /// Phones by what their pages are wide, high and dense, lying down and standing: a line of 11 is at least 11 of the page's
+    /// pixels, or as large as the smallest layout leaves room for. A desk keeps the scale it had.
+    #[test]
+    fn small_text_is_readable_on_a_phone() {
+        use super::scale_for;
+        for (w, h, dense) in [(390., 844., 3.), (430., 932., 3.), (412., 915., 2.625), (360., 800., 3.), (375., 667., 2.), (768., 1024., 2.)] {
+            for (w, h) in [(w, h), (h, w)] {
+                let (pw, ph) = ((w * dense) as u32, (h * dense) as u32);
+                let k = scale_for(pw, ph, dense);
+                let (uw, uh) = (pw as f32 / k as f32, ph as f32 / k as f32);
+                assert!(k as f32 / dense >= 0.99, "{w}x{h} at {dense}: {k}");
+                assert!(if uw > uh { uw >= 480. && uh >= 270. } else { uw >= 360. && uh >= 480. }, "{w}x{h}: laid out for {uw}x{uh}");
+            }
+        }
+        assert_eq!([(1280, 720), (1920, 1080), (2560, 1440), (800, 600)].map(|s| scale_for(s.0, s.1, 0.)), [2, 3, 4, 1]);
+    }
     /// WebGL2 gets these shaders as GLSL ES 3.00, so every one of them has to survive the translation.
     #[test]
     fn shaders_translate_to_webgl2() {

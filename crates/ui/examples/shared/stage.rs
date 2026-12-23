@@ -57,7 +57,7 @@ pub fn ok() -> Press { at(|p| p.accept = true) }
 fn some_records() -> Records {
     Records { runs: 23, escapes: 4, best_haul: 17, deepest: 4, fastest: 1284., gems_ever: 188, escaped_as: vec![Delver::Vagrant, Delver::Courier, Delver::Pilgrim], deeds: vec![Deed::Escape, Deed::Haul, Deed::NotToday, Deed::ThroughWall], last_delver: Some(Delver::Robber),
         // A little of everything there is to find out, as an old hand's own save has it.
-        learnt: Records::from_text("rec1 stuffs=bone,iron,cloth,flesh,ember,ether,ash,water,lamp_oil,tallow,slag,bile met=water+ember,lamp_oil+ember,slag+water told=pieces").learnt, open: 0 }
+        learnt: Records::from_text("rec1 stuffs=bone,iron,cloth,flesh,ember,ether,ash,water,lamp_oil,tallow,slag,bile met=water+ember,lamp_oil+ember,slag+water told=pieces").learnt, open: 0, odd: Default::default() }
 }
 /// Someone halfway down floor two with a bit of everything.
 pub fn run(seed: u32, who: Delver) -> World {
@@ -175,6 +175,31 @@ pub fn scenes() -> Vec<Scene> {
         w
     };
     v.push(s("hud_edge", Some(crafted()), false, vec![]));
+    // The table at an anvil with everything on it, over an edge that is half gone; at coals with little; and with nothing yet.
+    let at_work = |kind: ThingKind, kept: &[(gem_matter::Stuff, u16)]| {
+        let mut w = base();
+        (w.player.weapon, w.player.ether) = (Weapon::Sword, 31.);
+        let (x, y) = (w.player.x + w.player.face.cos(), w.player.y + w.player.face.sin());
+        for t in &mut w.floor.things { if (t.x - x).hypot(t.y - y) < 2. { t.gone = true; } }
+        w.floor.add_thing(kind, x, y, 0).on = true;
+        for (s, n) in kept { w.lab_store(*s, *n); }
+        w
+    };
+    {
+        use gem_matter::Stuff::*;
+        let mut w = at_work(ThingKind::Anvil, &[(Iron, 90), (Bone, 412), (Wood, 200), (Stone, 230), (Gem, 480)]);
+        w.lab_edge(Bone);
+        if let Some(e) = &mut w.player.gear.bound.edges[0] { e.left = 96; }
+        v.push(s("forge", Some(w.clone()), true, vec![down(); 4]));
+        v.push(Scene { device: Device::Touch, ..s("forge_touch", Some(w), true, vec![down(); 3]) });
+        let mut w = at_work(ThingKind::Brazier, &[(Bone, 412), (Stone, 60)]);
+        w.lab_gear(0.8, true, true);
+        w.player.ether = 90.;
+        w.lab_edge(Bone);
+        v.push(Scene { device: Device::Pad, ..s("forge_coals", Some(w), true, vec![]) });
+        let w = at_work(ThingKind::Anvil, &[(Wood, 20)]);
+        v.push(s("forge_bare", Some(w), true, vec![down()]));
+    }
     v.push(s("satchel_edge", Some(crafted()), true, { let mut k = vec![down(), ok()]; k.extend(vec![right(); 4]); k }));
 
     // The faces, and the marks a blow leaves on either side.
@@ -235,6 +260,7 @@ pub fn scenes() -> Vec<Scene> {
         v.push(Scene { events: e, late: Some(late), then: |w| (w.player.ether, w.player.gems) = (65., w.player.gems + 1), ..s(name, Some(w), false, vec![]) });
     }
     v.push(s("pause", Some(base()), true, vec![down()]));
+    for (name, world) in [("title_touch", None), ("pause_touch", Some(base()))] { let paused = world.is_some(); v.push(Scene { device: Device::Touch, ..s(name, world, paused, vec![]) }); }
     v.push(s("abandon", Some(base()), true, vec![up(), ok()]));
     v.push(s("satchel", Some(base()), true, vec![down(), ok(), right()]));
     v.push(s("satchel_use", Some(base()), true, vec![down(), ok(), right(), right(), ok()]));
@@ -258,7 +284,22 @@ pub fn scenes() -> Vec<Scene> {
     (w.phase, w.depth, w.ended_by) = (Phase::Lost, 2, gem_core::blame::Spark::Slag.says());
     w.deeds = vec![Deed::Bombed];
     w.stats.kills = 9; w.stats.lives_lost = 3;
-    v.push(s("lost", Some(w), false, vec![]));
+    v.push(s("lost", Some(w.clone()), false, vec![]));
+    // As much as there can be to say: the longest of everything, and lives lost before.
+    use gem_core::fate::{Help, Loss};
+    let by = "the thing that comes when you stay";
+    let blow = |by: &'static str, depth| Loss { by: by.into(), depth, cycle: 0, at: 200., lives: 1, iron: true, behind: true, past: true, stood: Some(gem_matter::Stuff::Oil) };
+    w.ended_by = by;
+    w.fate.losses = vec![blow("a sac, from too near", 1), blow("your own shot, through the wet", 1), blow("a fire that running slag had lit", 2), blow(by, 2)];
+    w.fate.help = vec![Help::Wear, Help::Charge(gem_matter::Stuff::Water)];
+    w.fate.tried = 0b1011;
+    w.deeds = vec![Deed::Bombed, Deed::Unscathed, Deed::ThreeWays, Deed::Conductor, Deed::Doused];
+    v.push(s("lost_told", Some(w.clone()), false, vec![]));
+    // And as it mostly is.
+    (w.ended_by, w.deeds) = ("a Bonehand", vec![]);
+    w.fate.losses = vec![blow("a slime", 1), Loss { iron: false, past: false, stood: None, ..blow("a Bonehand", 2) }];
+    w.fate.help = vec![Help::Still];
+    v.push(s("lost_plain", Some(w), false, vec![]));
     let mut w = base();
     (w.phase, w.depth, w.player.gems, w.cycle, w.stats.seconds) = (Phase::Won, 4, 31, 2, 4210.);
     w.seed = u32::MAX;
@@ -301,6 +342,7 @@ pub fn play(ui: &mut Ui, sc: &mut Scene, w: f32, h: f32, out: &mut UiFrame, mut 
     let mut settings = sc.settings.clone();
     let mut acts = vec![];
     if let Some(t) = sc.toast { ui.say(t); }
+    if sc.name.starts_with("forge") { ui.open_forge(); }
     let world = &mut sc.world;
     let mut frame = |ui: &mut Ui, world: &Option<World>, events: &[Event], press: Press, t: f32, out: &mut UiFrame| {
         let to = |x: f32, y: f32, z: f32| { let p = world.as_ref().map_or((0., 0.), |w| (w.player.x, w.player.y)); (w / 2. + (x - p.0) * 20., h / 2. + (y - p.1) * 15. - z * 15.) };

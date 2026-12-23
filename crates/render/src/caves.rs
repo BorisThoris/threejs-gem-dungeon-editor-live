@@ -2,7 +2,7 @@
 //! moved about, always out of the way of whoever walks, so that no wall runs straight, none stands plumb, and the roof hangs as
 //! the ground lies. Its surface is `rock.wgsl`.
 
-use crate::level::{CEILING, CEILINGS, EDGES, FLOOR, SUNK, Slab, WALL, WATER, leans, lifts, riser, snap, solid};
+use crate::level::{CAVE, CEILING, CEILINGS, EDGES, FLOOR, SUNK, Slab, WALL, WATER, leans, lifts, riser, snap, solid};
 use gem_core::land::Soil;
 use gem_core::map::{Floor, Tile, is_hung};
 
@@ -68,8 +68,8 @@ impl<'a> Caves<'a> {
         let mask = |hit: &dyn Fn(i32, i32) -> bool| ROUND_US.iter().enumerate().fold(0u8, |m, (k, d)| m | (hit(x + d.0, y + d.1) as u8) << k);
         // Water laps at whatever is not water; ground is only dark where rock stands on it.
         let edge = if wet { mask(&|a, b| solid(f, a, b) || f.tiles[(b * f.w + a) as usize] != Tile::Water) } else { mask(&|a, b| solid(f, a, b)) };
-        slabs.push(Slab { pos: [fx, fy, g, g], size: [1., 1.], meta: [if wet { WATER } else { FLOOR }, biome, edge, 1], lift: lifts(g, own), lean: if wet { Default::default() } else { leans(f, x, y) }, nudge: at(0) });
-        slabs.push(Slab { pos: [fx, fy, c, c], size: [1., 1.], meta: [CEILING, CEILINGS + biome, mask(&|a, b| solid(f, a, b)), 1], lift: lifts(c, roof), nudge: at(2), ..Default::default() });
+        slabs.push(Slab { pos: [fx, fy, g, g], size: [1., 1.], meta: [if wet { WATER } else { FLOOR }, biome, edge, CAVE], lift: lifts(g, own), lean: if wet { Default::default() } else { leans(f, x, y) }, nudge: at(0) });
+        slabs.push(Slab { pos: [fx, fy, c, c], size: [1., 1.], meta: [CEILING, CEILINGS + biome, mask(&|a, b| solid(f, a, b)), CAVE], lift: lifts(c, roof), nudge: at(2), ..Default::default() });
         for (k, (dx, dy)) in [(-1, 0), (0, -1), (1, 0), (0, 1)].into_iter().enumerate() {
             let (a, b) = (x + dx, y + dy);
             let ends = EDGES[k].0;
@@ -79,7 +79,7 @@ impl<'a> Caves<'a> {
                 if z1 < z0 + 0.005 { return None; }
                 let (t, u) = (lifts(z1, [high[0], high[1], 0., 0.]), lifts(z0, [low[0], low[1], 0., 0.]));
                 let (over, under) = (at(layers.1), at(layers.0));
-                Some(Slab { pos: [from[0], from[1], z0, f.ground[i]], size: [1., z1 - z0], meta: [WALL + k as u8, biome, by, 1], lift: [t[0], t[1], u[0], u[1]], nudge: [over[ends[0]], over[ends[1]], under[ends[0]], under[ends[1]]], ..Default::default() })
+                Some(Slab { pos: [from[0], from[1], z0, f.ground[i]], size: [1., z1 - z0], meta: [WALL + k as u8, biome, by, CAVE], lift: [t[0], t[1], u[0], u[1]], nudge: [over[ends[0]], over[ends[1]], under[ends[0]], under[ends[1]]], ..Default::default() })
             };
             let (low, high) = (ends.map(|c| own[c]), ends.map(|c| roof[c]));
             if solid(f, a, b) {
@@ -92,7 +92,7 @@ impl<'a> Caves<'a> {
             } else {
                 if let Some((z0, z1, lift)) = riser(own, lie(a, b), k) {
                     let foot = at(0);
-                    slabs.push(Slab { pos: [from[0], from[1], z0, f.ground[i]], size: [1., z1 - z0], meta: [WALL + k as u8, biome, 0, 1], lift, nudge: [foot[ends[0]], foot[ends[1]], foot[ends[0]], foot[ends[1]]], ..Default::default() });
+                    slabs.push(Slab { pos: [from[0], from[1], z0, f.ground[i]], size: [1., z1 - z0], meta: [WALL + k as u8, biome, 0, CAVE], lift, nudge: [foot[ends[0]], foot[ends[1]], foot[ends[0]], foot[ends[1]]], ..Default::default() });
                 }
                 let next = over(a, b);
                 let hangs = EDGES[k].1.map(|c| next[c]);

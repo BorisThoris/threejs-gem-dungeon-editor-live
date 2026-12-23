@@ -45,7 +45,8 @@ pub struct Bench { pub held: bool, /// It goes at one part in this many of full 
 const ROW: f32 = 10.;
 const WIDE: f32 = 144.;
 /// By `Lens`.
-const LENSES: [&str; 10] = ["off", "stuff", "part", "heat", "bonds", "worn", "hangs", "charge", "wet", "whose"];
+const LENSES: [&str; 11] = ["off", "stuff", "part", "heat", "bonds", "worn", "hangs", "charge", "wet", "whose",
+    "load"];
 
 /// A button for a finger.
 const BUTTON: (f32, f32) = (33., 18.);
@@ -152,7 +153,7 @@ fn leaf(pen: &mut Pen, at: &mut R, k: &Bench, look: Option<&Look>) {
     if s.text.is_empty() && at.h >= 2. * ROW {
         seam(pen, at);
         match look {
-            Some(l) => { let what = l.figure.map_or(String::new(), |f| format!("{f:?}")); pair(pen, at.top(ROW), l.zone.filter(|_| matches!(l.what, What::Mob(_))).map_or(if what.is_empty() { "loose" } else { &what }, |z| ZONES[z as usize]), l.stuff.row().name, TEXT); }
+            Some(l) => { let what = l.figure.map_or(String::new(), |f| gem_core::why::plain(&f)); pair(pen, at.top(ROW), l.zone.filter(|_| matches!(l.what, What::Mob(_))).map_or(if what.is_empty() { "loose" } else { &what }, |z| ZONES[z as usize]), l.stuff.row().name, TEXT); }
             None => { pen.line(at.top(ROW), Al::Left, "Nothing in reach", DIM, On::Shade); }
         }
     }
@@ -160,7 +161,7 @@ fn leaf(pen: &mut Pen, at: &mut R, k: &Bench, look: Option<&Look>) {
 
 /// The thing itself, in seven rows or fewer.
 fn seen(pen: &mut Pen, at: &mut R, l: &Look, inside: Option<&str>) {
-    let whose = l.figure.map_or(String::new(), |f| format!("{f:?}"));
+    let whose = l.figure.map_or(String::new(), |f| gem_core::why::title(&f));
     let name = match l.what { What::Mob(_) | What::Prop(_) => match inside { Some(s) => format!("{whose} of {s}"), None => whose }, What::Lost(_) => format!("{whose}, lost"), What::Grain => "Loose grain".into(), What::Pool => "Pool".into() };
     pair(pen, at.top(ROW), &name, &format!("{:.1} off", l.far), GOLD);
     let k = l.stuff.row();
