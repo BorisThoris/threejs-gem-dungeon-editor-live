@@ -3,6 +3,7 @@
 pub mod blame;
 pub mod bot;
 pub mod building;
+pub mod crown;
 pub mod data;
 pub mod delve;
 pub mod doors;

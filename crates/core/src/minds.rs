@@ -70,6 +70,7 @@ impl Mob {
     pub(crate) fn spent(&self) -> f32 { let r = self.wits.by.reach(); if self.wits.by == Move::Blow && self.one_armed() { ONE_ARM_SPENT } else { r.spent } }
     /// Over what the pose says: how far it tips forward and to the side, and how high it is off the ground.
     pub(crate) fn poise(&self) -> (f32, f32, f32) {
+        if self.kind == MobKind::Crown { return (0., 0., 0.); }
         let r = self.wits.by.reach();
         let (back, out) = match self.mode { Mode::Windup => ((self.t / self.tell()).min(1.), 0.), Mode::Attack => (0., (1. - (self.t / r.spent).min(1.)).powi(2)), _ => return (0., 0., 0.) };
         match self.wits.by {
@@ -95,6 +96,7 @@ pub(crate) fn harm(f: Figure, stopped: f32) -> f32 {
 pub(crate) fn unstrapped(f: Figure, b: &crate::ether::Body, off: &mut Vec<(usize, bool)>) {
     let straps = anatomy(f).straps;
     if straps <= 0. || b.worn == 0 { return; }
+    if gem_matter::bulky(f) { return crate::crown::unhung(f, b, off); }
     let p = plan(f);
     let mut of = vec![(0u32, 0u32); p.parts];
     for (s, k) in b.skin.iter().zip(&p.slots).filter(|(_, k)| k.worn) { let o = &mut of[k.part as usize]; *o = (o.0 + s.held as u32, o.1 + 1); }
@@ -114,7 +116,7 @@ impl World {
     // ------------------------------------------------------------ what it will not step in
     /// Whether this one would rather not stand here, by what the bank says of what lies there and of what it is made of.
     pub fn dreads(&self, m: &Mob, x: f32, y: f32) -> bool {
-        let burns = crate::ether::parts(m.kind) && m.kind != MobKind::Warden;
+        let burns = crate::ether::burnable(m.kind);
         if burns && self.hot(x, y) { return true; }
         let shock = self.shows_ether() && (self.player.x - x).hypot(self.player.y - y) < SHOCK_FEARED;
         if shock && self.floor.tile(x, y) == Tile::Water { return true; }
@@ -182,6 +184,8 @@ impl World {
     pub(crate) fn harks(&self, m: &mut Mob, n: &crate::sim::Noise) {
         if !m.blind() || !crate::ether::parts(m.kind) || matches!(m.mode, Mode::Sleep | Mode::Rise | Mode::Dead) || !n.mine && (n.x - m.x).hypot(n.y - m.y) < 1.5 { return; }
         m.wits.heard = Some((n.x, n.y));
+        // It keeps its own time.
+        if m.kind == MobKind::Crown { return; }
         // Elsewhere the timer says how long it reels.
         if matches!(m.mode, Mode::Idle | Mode::Chase) { m.timer = m.timer.max(6.); if m.mode == Mode::Idle { m.set(Mode::Chase); } }
     }

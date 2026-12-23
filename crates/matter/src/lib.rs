@@ -23,6 +23,7 @@ pub mod vermin;
 pub mod works;
 
 pub use anatomy::{Can, able, anatomy, chills};
+pub use anatomy::bulky;
 pub use bank::{Meet, meet};
 pub use space::*;
 use std::sync::OnceLock;
@@ -61,6 +62,8 @@ pub struct Slot {
     pub rgb: [u8; 3], pub stuff: Stuff, pub glow: u8, pub zone: Zone,
     /// On top of the body and not of it: the body goes on underneath.
     pub worn: bool,
+    /// What it is worn over, or else its own zone.
+    pub over: Zone,
 }
 pub struct Plan {
     pub slots: Vec<Slot>, pub parts: usize,
@@ -226,7 +229,7 @@ pub fn span(f: Figure, act: Act) -> (f32, bool) {
 /// The `t` of Act::Attack at which the blow lands: the pose is snapped to exactly then.
 pub fn strike(f: Figure) -> f32 {
     use Figure::*;
-    match f { Warden => 4. / 7., ArmSword | ArmSpear | ArmAxe => 3. / 7., ArmPistol | ArmBlunderbuss => 0., _ => 0.5 }
+    match f { Warden | Crown => 4. / 7., ArmSword | ArmSpear | ArmAxe => 3. / 7., ArmPistol | ArmBlunderbuss => 0., _ => 0.5 }
 }
 /// From one set of parts to another: k = 0 is `a`, 1 is `b`.
 pub fn mix(a: &[Part], b: &[Part], k: f32, out: &mut Vec<Part>) {
@@ -311,13 +314,23 @@ mod tests {
     }
     #[test]
     fn whatever_wears_plates_stands_without_them() {
-        for (f, plates) in [(Figure::Husk, 6), (Figure::Warden, 5)] {
+        for (f, plates) in [(Figure::Husk, 6), (Figure::Warden, 5), (Figure::Crown, 5)] {
             let (left, n) = bared(f);
             println!("{f:?} {left} {n} worn {} of {}", plan(f).slots.iter().filter(|s| s.worn).count(), plan(f).slots.len());
             assert!(left > 0.97, "{f:?}: only {left} of it holds together without them");
             assert!(n >= plates, "{f:?}: {n} plates");
-            assert!(plan(f).slots.iter().all(|s| !s.worn || s.stuff == Stuff::Iron), "{f:?} wears what is not iron");
+            assert!(plan(f).slots.iter().all(|s| !s.worn || s.stuff == Stuff::Iron || f == Figure::Crown && matches!(s.stuff, Stuff::Gold | Stuff::Ember)), "{f:?} wears what is not iron");
         }
+    }
+
+    /// Each of the five covers what it should, and it can neither see nor reach without the two that matter.
+    #[test]
+    fn the_crown_wears_five_plates() {
+        let p = plan(Figure::Crown);
+        let n = |z: Zone, worn: bool| p.slots.iter().filter(|s| s.over == z && s.worn == worn).count();
+        for z in [Zone::ArmL, Zone::ArmR, Zone::Heart, Zone::Torso, Zone::Head] { println!("{z:?}: {} worn over {}", n(z, true), n(z, false)); assert!(n(z, true) > 400, "{z:?}"); }
+        assert!(p.slots.iter().filter(|s| s.zone == Zone::Head).all(|s| s.glow < 200 || s.stuff == Stuff::Ember));
+        println!("{} in all", p.slots.len());
     }
 
     /// The eyes behind the slit are his own, and a plate that is struck off takes no other plate with it.

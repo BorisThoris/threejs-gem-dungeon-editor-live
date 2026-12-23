@@ -254,7 +254,7 @@ impl World {
             if !under(self, m.x, m.y) { continue; }
             // On the head, from above.
             let cut = Cut::Ball { eye: V(m.x, m.y, 2.5), dir: V(0., 0., -1.) };
-            if m.kind == MobKind::Warden { self.trap(m, false); } else if m.fightable() || m.kind == MobKind::Rat { self.wound(m, ROOF_HURTS, (m.y - y).atan2(m.x - x), 0.2, cut); }
+            if m.kind == MobKind::Warden { self.trap(m, false); } else if m.kind == MobKind::Crown { self.crown_buried(m); } else if m.fightable() || m.kind == MobKind::Rat { self.wound(m, ROOF_HURTS, (m.y - y).atan2(m.x - x), 0.2, cut); }
         }
         mobs.append(&mut self.mobs);
         self.mobs = mobs;

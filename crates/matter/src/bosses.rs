@@ -72,60 +72,88 @@ pub fn reaper(m: &mut Model, act: Act, t: f32) {
     });
 }
 
-/// How the king holds himself.
-struct Reign { lean: f32, tilt: f32, arms: f32, heat: f32, fall: f32 }
+/// How the king holds himself. `arms`: how high each hand is, 0 at rest to 1; `wide`: how far out; `reach`: how far forward.
+struct Reign { lean: f32, tilt: f32, turn: f32, arms: [f32; 2], wide: f32, reach: f32, heat: f32, fall: f32 }
+/// A fire in a cage, plates on straps over the cage, and all of it grown out of a broken pillar. What it wears comes off in
+/// five pieces: each shoulder with the arm that hangs from it, the breast, the back, and the crown.
 pub fn crown(m: &mut Model, act: Act, t: f32) {
-    let (s, c) = (t * TAU).sin_cos();
+    let s = (t * TAU).sin();
     let k = sway(t);
+    let rest = Reign { lean: 0.03 + 0.03 * s, tilt: 0.02 * s, turn: 0., arms: [0.10 + 0.03 * s; 2], wide: 0., reach: 0., heat: 0.9, fall: 0. };
+    // Every blow lands at half: drawn back until then, and spent after.
     let r = match act {
-        Act::Cast => Reign { lean: -0.10 + 0.05 * s, tilt: 0., arms: 0.95 + 0.08 * c, heat: 1., fall: 0. },
-        Act::Stagger => Reign { lean: 0.18 - 0.3 * k, tilt: 0.16 - 0.3 * k, arms: 0.25, heat: 0.6, fall: 0. },
-        Act::Dead => Reign { lean: track(&[-0.2, 0.1, 0.3, 0.4, 0.5, 0.5], t), tilt: track(&[0.1, -0.06, 0.08, 0.14, 0.2, 0.22], t), arms: track(&[0.8, 0.4, 0.15, 0.05, 0., 0.], t), heat: track(&[1., 0.8, 0.5, 0.25, 0.1, 0.], t), fall: track(&[0., 0.08, 0.22, 0.45, 0.62, 0.68], t) },
-        _ => Reign { lean: 0.03 + 0.03 * s, tilt: 0.02 * s, arms: 0.10 + 0.03 * s, heat: 0.8, fall: 0. },
+        // Both fists up, and down.
+        Act::Attack => Reign { lean: track(&[0., -0.12, -0.22, -0.24, 0.42, 0.34, 0.12], t), arms: [track(&[0.1, 0.7, 1.15, 1.2, -0.25, -0.2, 0.05], t); 2], reach: track(&[0., 0., 0.1, 0.1, 0.45, 0.35, 0.], t), heat: 1., ..rest },
+        // Wound up to one side with both arms out, and round.
+        Act::Cast => Reign { lean: 0.10, turn: track(&[0., 0.5, 0.9, 1., -0.9, -0.7, -0.1], t), arms: [track(&[0.1, 0.4, 0.55, 0.55, 0.4, 0.3, 0.1], t); 2], wide: track(&[0., 0.7, 1., 1., 1., 0.7, 0.1], t), heat: 1., ..rest },
+        // Head down, with all of it.
+        Act::Dive => Reign { lean: track(&[0., -0.16, -0.26, -0.2, 0.62, 0.62, 0.55], t), arms: [0.; 2], heat: 1., ..rest },
+        Act::Stagger => Reign { lean: 0.18 - 0.3 * k, tilt: 0.16 - 0.3 * k, arms: [0.25, 0.05], heat: 0.6, ..rest },
+        Act::Dead => { let a = track(&[0.8, 0.4, 0.15, 0.05, 0., 0.], t); Reign { lean: track(&[-0.2, 0.1, 0.3, 0.4, 0.5, 0.5], t), tilt: track(&[0.1, -0.06, 0.08, 0.14, 0.2, 0.22], t), arms: [a; 2], heat: track(&[1., 0.8, 0.5, 0.25, 0.1, 0.], t), fall: track(&[0., 0.08, 0.22, 0.45, 0.62, 0.68], t), ..rest } }
+        _ => rest,
     };
-    let (iron, stone, gilt) = (PLATE.up(-0.6), ROCK.up(0.2), BRASS.up(-0.4));
+    let (iron, cage, stone, gilt) = (PLATE.up(-0.4), mt(DARK_IRON, -1.5), ROCK.up(0.2), BRASS.up(-0.3));
     let lit = m.lit;
     let warm = |up: f32| if lit { mat(FIRE).up(up - (1. - r.heat) * 1.6).glow(r.heat) } else { mt(BLACK, 1.) };
     // The pillar he grew out of: a broken drum, and roots of iron over it.
     m.on(Zone::LegL).put(stone, Shape::Cyl(0.74, 0.16, 0.05), v(0., 0., 0.16)).join(0.06, stone.up(0.3), Shape::Cyl(0.58, 0.30, 0.06), v(0., 0., 0.50));
     for i in 0..9 { let (q, c) = (i as f32 * 0.698).sin_cos(); m.cut(stone.up(-1.4), Shape::Cyl(0.055, 0.5, 0.), v(c * 0.60, q * 0.60, 0.62)); }
+    m.on(Zone::LegR);
     for i in 0..7 {
         let (q, c) = (i as f32 * 0.9 + 0.3).sin_cos();
-        let (a, b) = (v(c * 0.72, q * 0.72, 0.42), iron.up(-0.7));
-        m.limb(b, v(c * 0.42, q * 0.42, 1.0), a, 0.12, 0.075).join_limb(0.05, b, a, v(c * 0.98, q * 0.98, 0.03), 0.075, 0.03);
+        let (a, b) = (v(c * 0.74, q * 0.74, 0.42), iron.up(-0.7));
+        m.limb(b, v(c * 0.40, q * 0.40, 0.98), a, 0.12, 0.075).join_limb(0.05, b, a, v(c * 1.08, q * 1.08, 0.03), 0.075, 0.03);
     }
-    m.within(v(0.02, 0., 0.86), pitch(r.lean + r.fall).then(roll(r.tilt)), |m| {
-        m.on(Zone::Torso).put(iron.up(-0.5), Shape::Cone(0.44, 0.40, 0.26), v(0., 0., 0.12));
-        m.put(iron, ball(0.44, 0.60, 0.48), v(0.02, 0., 0.60)).cut(SHADE, ball(0.24, 0.21, 0.26), v(0.42, 0., 0.52));
-        m.on(Zone::Heart).put(warm(0.4), ball(0.20, 0.19, 0.24), v(0.24, 0., 0.52)).on(Zone::Torso);
-        for y in [-0.10, 0., 0.10] { m.limb(iron.up(-1.).thin(), v(0.45, y, 0.28), v(0.45, y, 0.76), 0.022, 0.022); }
-        m.put(gilt, Shape::Ring(0.42, 0.05), v(0., 0., 0.20));
-        // Cracks of heat across the plates.
-        if r.heat > 0.2 { for (y, z) in [(0.30f32, 0.26f32), (0.34, 0.20), (0.37, 0.14), (0.35, 0.08), (-0.32, 0.), (-0.36, 0.06), (-0.38, 0.12), (-0.30, 0.30)] {
-            let x = (1. - (y / 0.6) * (y / 0.6) - (z / 0.48) * (z / 0.48)).max(0.).sqrt() * 0.44;
-            m.dot(v(0.02 + x, y, 0.60 + z), v(1., y, 0.2), 0xf0701f, r.heat);
-        } }
-        for y in [-1., 1.] {
-            m.on(Zone::Torso);
-            let sh = v(0., 0.62 * y, 0.90);
-            m.turn(iron.up(0.2), ball(0.36, 0.32, 0.27), sh, roll(0.3 * y)).join_turn(0., gilt, Shape::Ring(0.31, 0.045), sh - v(0., 0., 0.07), roll(0.3 * y));
-            for a in [-0.8, 0., 0.8] { m.limb(stone.up(0.2), sh + v(a * 0.24, 0.10 * y, 0.16), sh + v(a * 0.40, 0.20 * y, 0.44), 0.10, 0.02); }
-            m.on(if y < 0. { Zone::ArmL } else { Zone::ArmR });
-            // Great hands: low and open at rest, thrown up to cast.
-            let hand = sh + v(0.42 - 0.15 * r.arms, (0.22 + 0.22 * r.arms) * y, -0.74 + 1.4 * r.arms);
-            m.bend([iron.up(-0.6), iron], sh, hand, (0.48, 0.50), v(-0.4, y, -0.3), [0.15, 0.14, 0.13]);
+    m.within(v(0.02, 0., 0.86), yaw(r.turn).then(pitch(r.lean + r.fall)).then(roll(r.tilt)), |m| {
+        // Under the plates: ribs of black iron, open in front, and what burns in there.
+        m.on(Zone::Torso).put(cage, Shape::Cone(0.38, 0.34, 0.26), v(0., 0., 0.12));
+        m.put(cage, ball(0.37, 0.50, 0.42), v(0., 0., 0.60)).cut(SHADE, block(0.24, 0.32, 0.30, 0.08), v(0.34, 0., 0.58));
+        for y in [-0.21, 0., 0.21] { m.limb(cage.up(0.9).thin(), v(0.34 - y * y * 1.2, y, 0.26), v(0.34 - y * y * 1.2, y, 0.92), 0.026, 0.026); }
+        for z in [0.42, 0.78] { m.put(cage.up(0.6), Shape::Ring(0.36, 0.026), v(0., 0., z)); }
+        m.on(Zone::Heart).put(warm(0.4), ball(0.27, 0.33, 0.31), v(0.06, 0., 0.57));
+        // The breast: half a barrel with a grate low in it, bound with gilt.
+        m.wear(|m| {
+            m.put(iron, ball(0.46, 0.62, 0.50), v(0.02, 0., 0.60)).cut(iron, ball(0.41, 0.57, 0.45), v(0.02, 0., 0.60)).cut(iron, block(0.5, 0.8, 0.8, 0.), v(-0.48, 0., 0.60)).cut(SHADE, block(0.2, 0.17, 0.15, 0.05), v(0.44, 0., 0.48));
+            for y in [-0.10, 0., 0.10] { m.limb(iron.up(-0.8).thin(), v(0.47, y, 0.31), v(0.47, y, 0.66), 0.022, 0.022); }
+            m.put(gilt, block(0.03, 0.045, 0.17, 0.02), v(0.46, 0., 0.86)).join(0., gilt, block(0.03, 0.16, 0.04, 0.02), v(0.455, 0., 0.90));
+            for y in [-0.34, 0.34] { for z in [0.36, 0.60, 0.82] { m.dot(v(0.38, y, z), v(1., y, 0.1), 0xb09a83, 0.); } }
+        });
+        // The back, and the bands it is belted with.
+        m.on(Zone::Torso).wear(|m| {
+            m.put(iron.up(-0.3), ball(0.46, 0.62, 0.50), v(-0.02, 0., 0.60)).cut(iron, ball(0.41, 0.57, 0.45), v(-0.02, 0., 0.60)).cut(iron, block(0.5, 0.8, 0.8, 0.), v(0.48, 0., 0.60));
+            for (z, a) in [(0.16, 0.47), (0.02, 0.45)] { m.put(iron.up(0.2), Shape::Cone(a, a - 0.03, 0.07), v(0., 0., z)).cut(iron, Shape::Cyl(a - 0.06, 0.12, 0.), v(0., 0., z)); }
+            m.put(gilt, Shape::Ring(0.45, 0.035), v(0., 0., 0.09));
+        });
+        for (i, y) in [(0, -1.), (1, 1.)] {
+            let z = if i == 0 { Zone::ArmL } else { Zone::ArmR };
+            let sh = v(0., 0.60 * y, 0.88);
+            let up = r.arms[i];
+            m.on(z).put(cage, orb(0.17), sh);
+            // Great hands: low and open at rest, over the head or out to the side to strike.
+            let hand = sh + v(0.42 - 0.15 * up + 0.5 * r.reach - 0.2 * r.wide, (0.22 + 0.18 * up + 0.42 * r.wide) * y, -0.74 + 1.4 * up - 0.12 * r.wide);
+            m.bend([cage, iron.up(-0.3)], sh, hand, (0.50, 0.52), v(-0.4, y, -0.3), [0.14, 0.13, 0.13]);
             m.join(0.04, iron.up(0.3), orb(0.19), hand);
-            for k in [-1., 0., 1.] { let q = hand + v(0.08, 0.10 * k, 0.05); m.join_limb(0.02, iron.up(0.3), q, q + v(0.16, 0.05 * k, -0.16).lerp(v(0.02, 0.05 * k, 0.24), smooth(0.2, 0.8, r.arms)), 0.065, 0.045); }
-            m.on(Zone::Loose).chain(STEEL.up(-0.8).thin(), hand - v(0., 0., 0.10), v(0.55, 0.85 * y, -0.74), 0.12, 9, 0.055);
+            for k in [-1., 0., 1.] { let q = hand + v(0.08, 0.10 * k, 0.05); m.join_limb(0.02, iron.up(0.3), q, q + v(0.16, 0.05 * k, -0.16).lerp(v(0.02, 0.05 * k, 0.24), smooth(0.2, 0.8, up)), 0.065, 0.045); }
+            // The shoulder: a lid of iron with broken pillars for horns.
+            m.wear(|m| { m.within(sh + v(0., 0.03 * y, 0.02), roll(0.3 * y), |m| {
+                m.put(iron.up(0.3), ball(0.38, 0.34, 0.30), v(0., 0., 0.)).cut(iron, ball(0.33, 0.29, 0.25), v(0., 0., -0.01)).cut(iron, block(0.6, 0.6, 0.3, 0.), v(0., 0., -0.40));
+                m.put(gilt, Shape::Ring(0.345, 0.045), v(0., 0., -0.08));
+                for a in [-0.8, 0., 0.8] { m.limb(iron.up(-0.5), v(a * 0.24, 0.10 * y, 0.18), v(a * 0.42, 0.22 * y, 0.50), 0.095, 0.015); }
+            }); });
+            m.on(Zone::Loose).chain(STEEL.up(-0.8).thin(), hand - v(0., 0., 0.10), hand + v(0.10, 0.12 * y, -0.52), 0.05, 6, 0.055);
         }
-        m.on(Zone::Head).within(v(0.10, 0., 1.18), pitch(0.10 + r.fall * 0.5 + 0.03 * s), |m| {
-            m.put(iron.up(0.2), ball(0.30, 0.28, 0.33), v(0., 0., 0.02)).join(0.03, iron.up(0.2), block(0.12, 0.16, 0.11, 0.05), v(0.17, 0., -0.22)).cut(SHADE, block(0.12, 0.20, 0.055, 0.02), v(0.27, 0., 0.03)).cut(SHADE, block(0.12, 0.035, 0.18, 0.01), v(0.29, 0., -0.12));
-            m.put(warm(0.6), ball(0.18, 0.19, 0.17), v(0.06, 0., -0.02));
-            if r.heat > 0.2 { for y in [-0.10, 0.10] { m.dot(v(0.27, y, 0.03), FWD, HOT, 1.).dot(v(0.27, y * 1.5, 0.05), FWD, 0xffe38a, 1.); } }
-            // The crown is part of the skull.
-            m.put(BRASS, Shape::Cyl(0.31, 0.06, 0.02), v(0., 0., 0.22)).cut(SHADE, Shape::Cyl(0.24, 0.2, 0.), v(0., 0., 0.34));
-            for k in 0..7 { let (q, c) = (k as f32 * TAU / 7.).sin_cos(); m.limb(BRASS.up(0.2), v(c * 0.29, q * 0.29, 0.25), v(c * 0.36, q * 0.36, if k % 2 == 0 { 0.60 } else { 0.48 }), 0.055, 0.012); }
-            m.dot(v(0.32, 0., 0.22), FWD, 0xe07148, 1.);
+        m.on(Zone::Head).within(v(0.10, 0., 1.18), pitch(0.10 + r.fall * 0.5 - r.lean * 0.4 + 0.03 * s), |m| {
+            // A skull with no eyes in it: they are in what sits on it.
+            m.put(cage.up(0.5), ball(0.235, 0.215, 0.265), v(-0.01, 0., 0.0)).join(0.03, cage.up(0.5), block(0.10, 0.12, 0.09, 0.04), v(0.13, 0., -0.21)).cut(SHADE, block(0.10, 0.030, 0.11, 0.01), v(0.24, 0., -0.17)).cut(SHADE, block(0.08, 0.10, 0.08, 0.03), v(0.23, 0., 0.02));
+            m.put(warm(-0.2), ball(0.12, 0.13, 0.12), v(0.03, 0., 0.0));
+            m.wear(|m| {
+                m.put(iron.up(0.3), ball(0.31, 0.29, 0.34), v(0., 0., 0.03)).cut(iron, ball(0.265, 0.245, 0.295), v(0., 0., 0.03)).cut(iron, block(0.5, 0.5, 0.3, 0.), v(0., 0., -0.36)).cut(SHADE, block(0.12, 0.20, 0.045, 0.02), v(0.28, 0., 0.03));
+                for y in [-0.10, 0.10] { m.limb(iron.up(0.1), v(0.27, y, -0.02), v(0.25, y * 1.1, -0.26), 0.05, 0.02); }
+                if r.heat > 0.2 { for y in [-0.10, 0.10] { m.dot(v(0.29, y, 0.03), FWD, HOT, 1.).dot(v(0.29, y * 1.5, 0.04), FWD, 0xffe38a, 1.); } }
+                m.put(BRASS, Shape::Cyl(0.325, 0.065, 0.02), v(0., 0., 0.22)).cut(SHADE, Shape::Cyl(0.27, 0.2, 0.), v(0., 0., 0.30));
+                for k in 0..7 { let (q, c) = (k as f32 * TAU / 7.).sin_cos(); m.limb(BRASS.up(0.2), v(c * 0.30, q * 0.30, 0.25), v(c * 0.38, q * 0.38, if k % 2 == 0 { 0.64 } else { 0.50 }), 0.06, 0.012); }
+                m.dot(v(0.335, 0., 0.22), FWD, 0xe07148, 0.);
+            });
         });
     });
 }

@@ -40,6 +40,7 @@ pub fn manner(ev: Ev) -> Manner {
         Gem | Win | Lose | BossDead | PuzzleWon | RelicGet => (8, 0., 0.45),
         WardenStep => (7, 5.5, 0.),
         WardenSwing | WardenStagger | WardenRout | WardenLoses | WardenReturns | KeeperSwing | KeeperKneels | KeeperRises | BossStrike | BossBeat => (7, 8., 0.25),
+        CrownLoses | CrownReels => (8, 9., 0.4),
         ReaperComes | ReaperStrikes => (8, 9., 0.4),
         SentryAlarm | HarrierCome | HarrierDive | SentrySees | BoneRise => (7, 7., 0.25),
         GrateDrop | GrateBreak | BarHit | Smash | BatsBurst | Rattle | Echo | WallOpen | WallFall | PillarGives | RoofFall | DoorFall | FlagFall | ArenaStart => (6, 7., 0.2),
@@ -616,6 +617,9 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
             k.t(Tone { src: Noise, pass: Some(Low), c: 5000., cto: 200., ct: 0.2, d: 0.6, amp: 0.8, drive: 0.5, crush: 11000., ..T });
             k.hit(Iron, 185., 0.8, 1.4, 0.4, 0.); k.hit(Bell, midi(39.), 0.6, 1.8, 0.3, 0.);
         }
+        // A plate as big as a door comes off it and rings; stone dragged over stone, and what stops it.
+        CrownLoses => { k.thump(90., 34., 0.7, 0.9); k.hit(Iron, 150., 0.8, 1.8, 0.45, 0.02); k.hit(Bell, midi(45.), 0.5, 2.6, 0.25, 0.05); iron_rain(k, 6, 0.09, 0.25, 0.25); growl(k, 44., 30., 0.9, 0.5); }
+        CrownReels => { k.grit(60., 900., 0.6, 0.6, 0.6, 0.); growl(k, 38., 52., 0.5, 0.45); if m.n > 0.5 { k.thump(110., 28., 0.9, 1.); k.hit(Stone, 88., 0.9, 0.5, 0.6, 0.02); k.hit(Iron, 170., 0.6, 1.2, 0.35, 0.03); } }
         BossDead => {
             k.t(Tone { f: 110., to: 26., slide: 0.5, d: 2.2, amp: 0.9, drive: 0.4, ..T });
             iron_rain(k, 6, 0.13, 0.2, 0.1);

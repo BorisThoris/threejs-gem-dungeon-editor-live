@@ -530,8 +530,12 @@ impl Scene {
     fn warnings(&mut self, s: &Shot, w: &World, out: &mut Grains) {
         let at = |x: f32, y: f32| s.level.ground_at(x, y);
         if let Some(b) = w.boss.as_ref().filter(|b| b.warning) {
+            let to = b.crown.to;
+            if b.crown.by == gem_core::minds::Move::Ram { let far = gem_core::tuning::crown::RAM_GOES + 1.; self.marks.push(ground(5, b.x, b.y, at(b.x, b.y) + 0.03, far, [to, 0.9, 0.9 + (far - 0.9) * (b.progress * 2.).min(1.), 1.1], [255, 40, 18], 1.4 + b.progress * 1.6, 1.)); }
+            else {
             let p = if b.outer { [b.radius, 13., b.progress, 0.] } else { [0., b.radius, b.progress, 0.] };
             self.marks.push(ground(2, b.x, b.y, at(b.x, b.y) + 0.03, p[1], p, [255, 40, 18], 1.4 + b.progress * 1.6, 1.));
+            }
         }
         // A roof about to come down: where, and how soon.
         for f in &w.building.falls {
