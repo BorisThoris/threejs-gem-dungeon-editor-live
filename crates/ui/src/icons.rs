@@ -704,6 +704,70 @@ ss...ss
 ..sws..
 .ss.ss.
 ss...ss"
+StuffIron "
+.......
+..555..
+.54445.
+5444445
+5444445
+4333334
+......."
+StuffBone "
+.pp.pp.
+.ppppp.
+...p...
+...p...
+...p...
+.ppppp.
+.pp.pp."
+StuffWood "
+.qqqqq.
+q.....q
+q.qqq.q
+q.q.q.q
+q.qqq.q
+q.....q
+.qqqqq."
+StuffStone "
+555.555
+555.555
+.......
+5555555
+5555555
+.......
+555.555"
+StuffGem "
+...t...
+..tut..
+.tuutt.
+tuutttv
+.ttttv.
+..ttv..
+...v..."
+StuffOther "
+.......
+...5...
+..5.5..
+.5...5.
+..5.5..
+...5...
+......."
+Bile "
+s.s.s.s
+.......
+ss.s.ss
+sssssss
+sssssss
+.sssss.
+..sss.."
+Hammer "
+.44444.
+4555554
+4555554
+.44444.
+...q...
+...q...
+...q..."
 Drop "
 ...t...
 ..ttt..

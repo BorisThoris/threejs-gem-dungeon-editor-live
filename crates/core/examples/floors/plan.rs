@@ -171,6 +171,10 @@ pub const THINGS: &[(ThingKind, Look)] = { use ThingKind::*; &[
     (Slab, small("x.xxxxx|xx.xxxx|xx.x.xx|xxx..xx|xx.xx.x|x.xxxxx|xxxxxxx", STONE[4])),
     (Bars, big("x.x.x.x|xxxxxxx|x.x.x.x|x.x.x.x|xxxxxxx|x.x.x.x|x.x.x.x", IRON[4])),
     (Scale, small("xxxxxxx|x.....x|x.ooo.x|x.ooo.x|x.ooo.x|x.....x|xxxxxxx", IRON[5])),
+    (Jar, small("..ooo..|...x...|..xxx..|.xx+xx.|.x+xxx.|.xxxxx.|..xxx..", VIOLET[5])),
+    (Lodestone, small("..xx.o.|.xxxx..|oxxxxx.|.xx+xxo|xxxxxx.|.xxxxo.|..x.x..", STONE[2])),
+    (Coffer, big(".......|xxxxxxx|x.....x|xxx+xxx|xxx+xxx|xxxxxxx|.......", GOLD[3])),
+    (Wonder, big("x.....x|.x...x.|..x+x..|...+...|..x+x..|.x...x.|x.....x", BONE[5])),
 ] };
 const fn mob(k: MobKind, l: char, c: u32) -> (MobKind, Look) { (k, Look { letter: Some(l), ..big(ROUND_ART, c) }) }
 /// Every kind of creature, each with a letter of its own.
@@ -516,7 +520,7 @@ fn held(w: gem_core::secrets::What) -> String {
 /// Every name there could be, and what sort of thing goes by it.
 pub fn names() -> Vec<(&'static str, String)> {
     use gem_core::{scene::Place, secrets::Tale};
-    let mut out: Vec<(&'static str, String)> = Place::ALL.iter().filter_map(|p| match p { Place::Kind(k) => Some(("room", low(k))), Place::Made(m) => Some(("made", low(m))), Place::Own | Place::Land => None }).collect();
+    let mut out: Vec<(&'static str, String)> = Place::ALL.iter().filter_map(|p| match p { Place::Kind(k) => Some(("room", low(k))), Place::Made(m) => Some(("made", low(m))), Place::Own | Place::Land | Place::Odd(_) => None }).collect();
     out.extend(THINGS.iter().map(|t| ("thing", low(t.0))));
     out.extend(MOBS.iter().map(|m| ("mob", low(m.0))));
     out.extend(Stuff::ALL.iter().filter(|s| s.row().flow.is_some() || s.row().grows.is_some()).map(|s| ("stuff", s.row().name.into())));
