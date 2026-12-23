@@ -264,6 +264,7 @@ impl World {
         if self.time - self.building.crashed > CRASH_EVERY { self.building.crashed = self.time; self.emit(Ev::RoofFall, x, y, 1.); self.noise(x, y, ROOF_HEARD, true); }
         self.crushes(x, y, BAY_R, ROOF_HURTS, "a roof you brought down");
         for i in 0..self.floor.things.len() { let t = &self.floor.things[i]; if !t.gone && is_breakable(t.kind) && !is_hung(t.kind) && self.floor.idx(t.x, t.y) == tile { self.smash(i); } }
+        self.traps_crushed(x, y, BAY_R);
         self.rain(x, y, 0.6, self.floor.ground[tile] + 1.5, BAY_CRUMBS);
         if self.floor.tiles[tile] == Tile::Floor && self.floor.flags[tile] & SOLID == 0 && !self.floor.things.iter().any(|t| !t.gone && self.floor.idx(t.x, t.y) == tile) {
             let room = self.floor.room_at[tile].max(0) as usize;
