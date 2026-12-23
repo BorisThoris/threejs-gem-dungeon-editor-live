@@ -27,6 +27,22 @@ fn aim(w: &World, x: f32, y: f32, h: f32) -> Aim {
     let eye = V(w.player.x, w.player.y, EYE_H);
     Aim { eye, dir: (V(x, y, h) - eye).norm(), spot: (x, y), room: Some((x, y)) }
 }
+/// Looking at the one that is there, about so high up: a skeleton is mostly gaps, so the eyes go on until they meet it.
+fn onto(w: &World, h: f32) -> Aim {
+    let m = &w.mobs[0];
+    (0..200).map(|k| { let (a, r) = (k as f32 * 2.4, 0.02 * (k as f32).sqrt()); aim(w, m.x + a.cos() * r, m.y, h + a.sin() * r) }).find(|a| w.look(a.eye, a.dir, 12.).is_some_and(|l| matches!(l.what, inspect::What::Mob(_)))).expect("somebody to be seen")
+}
+/// A guard that has got up, with you before it, and much life in it. They lie in a heap until they are woken.
+fn guard(clad: bool, rows: Option<trial::Rows>) -> World {
+    let mut w = bare();
+    w.lab_rows(rows);
+    let at = aim(&w, 9.5, 5., 0.);
+    w.lab_do(|w| w.lab_put(Put::Mob(MobKind::Bonehand, clad), true, &at)).unwrap();
+    run(&mut w, 90);
+    let (x, y) = { let m = &mut w.mobs[0]; (m.hp, m.max_hp) = (90, 90); (m.x, m.y) };
+    stand(&mut w, x, y + 1.5);
+    w
+}
 /// The lab with nobody in it.
 fn bare() -> World { let mut w = World::lab(5); w.mobs.clear(); w.watch(None); w }
 fn stand(w: &mut World, x: f32, y: f32) { let p = &mut w.player; (p.x, p.y, p.px, p.py) = (x, y, x, y); }
@@ -51,13 +67,11 @@ fn every_stuff_goes_on_the_floor_into_the_air_and_onto_a_body() {
         assert!(!w.grains.is_empty() && w.grains.iter().all(|g| g.stuff == s && g.h > 0.4), "{s:?} in the air");
         run(&mut w, 90);
 
-        let mut w = bare();
-        stand(&mut w, 9.5, 6.5);
-        w.lab_put(Put::Mob(MobKind::Bonehand, true), true, &aim(&w, 9.5, 5., 0.)).unwrap();
+        let mut w = guard(true, None);
         // Rubbing next to nothing out gives it a body of its own, to compare with.
-        w.lab_do(|w| w.lab_paint(None, 0.01, true, &aim(w, 9.5, 5., 1.))).unwrap();
+        w.lab_do(|w| w.lab_paint(None, 0.01, false, &onto(w, 1.))).unwrap();
         let was = { let b = &w.mobs[0].body; (b.left, b.hot, b.warm) };
-        w.lab_do(|w| w.lab_paint(Some(s), 0.25, false, &aim(w, 9.5, 5., 1.))).unwrap();
+        w.lab_do(|w| w.lab_paint(Some(s), 0.25, false, &onto(w, 1.))).unwrap();
         let b = &w.mobs[0].body;
         assert!(b.skin.iter().any(|k| k.held && k.stuff == s) || (b.left, b.hot, b.warm) != was, "{s:?} on a body");
         w.audit().unwrap();
@@ -67,14 +81,12 @@ fn every_stuff_goes_on_the_floor_into_the_air_and_onto_a_body() {
 #[test]
 fn paint_does_what_the_bank_says_it_does() {
     // Bile eats the plates it is put on, water makes hot ones brittle, and the log says by which row.
-    let mut w = bare();
-    stand(&mut w, 9.5, 6.5);
-    w.lab_put(Put::Mob(MobKind::Bonehand, true), true, &aim(&w, 9.5, 5., 0.)).unwrap();
-    let at = aim(&w, 9.5, 5., 1.);
+    let mut w = guard(true, None);
+    let at = onto(&w, 1.);
     w.lab_do(|w| w.lab_paint(Some(Stuff::Bile), 0.25, false, &at)).unwrap();
     assert!(w.mobs[0].armour() < 1.);
     assert!(said(&w, "bile ate iron: MEETINGS row 6"), "{:?}", w.why().unwrap().lines);
-    let at = aim(&w, 9.5, 5., 0.7);
+    let at = onto(&w, 0.7);
     w.lab_do(|w| w.lab_harm(Harm::Heat, 12, 0., None, &at)).unwrap();
     assert!(w.mobs[0].body.skin.iter().any(|s| s.heat > 100));
     w.lab_do(|w| w.lab_paint(Some(Stuff::Water), 0.25, false, &at)).unwrap();
@@ -84,13 +96,11 @@ fn paint_does_what_the_bank_says_it_does() {
 
 #[test]
 fn a_support_rubbed_out_lets_go_of_what_hung_on_it() {
-    let mut w = bare();
-    stand(&mut w, 9.5, 6.5);
-    w.lab_put(Put::Mob(MobKind::Bonehand, false), true, &aim(&w, 9.5, 5., 0.)).unwrap();
+    let mut w = guard(false, None);
     w.mobs[0].strip(&[]);
     // All of its trunk but the heart: whatever only hung by that comes down.
     let (n, loose) = (w.mobs[0].body.left, w.grains.len());
-    let at = aim(&w, 9.5, 5., 0.8);
+    let at = onto(&w, 0.8);
     w.lab_do(|w| w.lab_paint(None, 0.5, false, &at)).unwrap();
     assert!(w.grains.len() > loose && said(&w, "came loose"), "{:?}", w.why().unwrap().lines);
     assert!(w.mobs.is_empty() || w.mobs[0].body.left < n);
@@ -134,10 +144,9 @@ fn everything_can_be_set_down_and_lived_with() {
 
 #[test]
 fn a_blow_lands_on_the_part_it_is_aimed_at() {
-    let guard = |clad| { let mut w = bare(); stand(&mut w, 9.5, 6.5); let at = aim(&w, 9.5, 5., 0.); w.lab_put(Put::Mob(MobKind::Bonehand, clad), true, &at).unwrap(); w.mobs[0].hp = 90; w.mobs[0].max_hp = 90; w };
     for z in [Zone::Head, Zone::LegL, Zone::LegR, Zone::ArmL] {
-        let mut w = guard(false);
-        let at = aim(&w, 9.5, 5., 0.9);
+        let mut w = guard(false, None);
+        let at = onto(&w, 0.9);
         for _ in 0..12 { let _ = w.lab_do(|w| w.lab_harm(Harm::Pierce, 9, 0., Some(z), &at)); }
         let b = &w.mobs[0].body;
         assert!(b.share(z) < 0.6, "{z:?} {}", b.share(z));
@@ -146,17 +155,17 @@ fn a_blow_lands_on_the_part_it_is_aimed_at() {
         w.audit().unwrap();
     }
     // What a body can no longer do is in the log, and why.
-    let mut w = guard(false);
-    let at = aim(&w, 9.5, 5., 0.9);
+    let mut w = guard(false, None);
+    let at = onto(&w, 0.9);
     for _ in 0..30 { if w.mobs[0].can(Can::Walk) > 0.9 { let _ = w.lab_do(|w| w.lab_harm(Harm::Pierce, 9, 0., Some(Zone::LegL), &at)); } }
     assert!(said(&w, "left leg") && said(&w, "limps"), "{:?}", w.why().unwrap().lines);
     // Iron stops more of the same cut than bone does.
-    let lost = |clad| { let mut w = guard(clad); let at = aim(&w, 9.5, 5., 0.9); w.lab_do(|w| w.lab_harm(Harm::Cut, 20, 0., Some(Zone::Head), &at)).unwrap(); (w.mobs[0].body.skin.iter().filter(|s| !s.held).count() as f32 / w.mobs[0].body.skin.len() as f32, said(&w, "armour took")) };
+    let lost = |clad| { let mut w = guard(clad, None); let at = onto(&w, 0.9); w.lab_do(|w| w.lab_harm(Harm::Cut, 20, 0., Some(Zone::Head), &at)).unwrap(); (w.mobs[0].body.skin.iter().filter(|s| !s.held).count() as f32 / w.mobs[0].body.skin.len() as f32, said(&w, "armour took")) };
     let (bare_lost, clad_lost) = (lost(false), lost(true));
     assert!(bare_lost.0 > clad_lost.0 && clad_lost.1 && !bare_lost.1, "{bare_lost:?} {clad_lost:?}");
     // A shove takes life and no grains.
-    let mut w = guard(false);
-    let at = aim(&w, 9.5, 5., 0.9);
+    let mut w = guard(false, None);
+    let at = onto(&w, 0.9);
     w.lab_do(|w| w.lab_harm(Harm::Blunt, 5, 0., None, &at)).unwrap();
     assert!(w.mobs[0].hp == 85 && w.mobs[0].whole());
     // Cold freezes what lies there, and a charge runs through it once it is water.
@@ -221,12 +230,8 @@ fn nothing_of_it_reaches_a_run() {
 fn a_changed_row_changes_what_happens_there() {
     // How much of a cut the plates stop, by what their iron costs an edge.
     let left = |edge: f32| {
-        let mut w = bare();
-        w.lab_rows(trial::with(None, Stuff::Iron, Number::Edge, edge));
-        stand(&mut w, 9.5, 6.5);
-        w.lab_put(Put::Mob(MobKind::Bonehand, true), true, &aim(&w, 9.5, 5., 0.)).unwrap();
-        (w.mobs[0].hp, w.mobs[0].max_hp) = (90, 90);
-        w.lab_do(|w| w.lab_harm(Harm::Cut, 20, 0., None, &aim(w, 9.5, 5., 1.))).unwrap();
+        let mut w = guard(true, trial::with(None, Stuff::Iron, Number::Edge, edge));
+        w.lab_do(|w| w.lab_harm(Harm::Cut, 20, 0., None, &onto(w, 1.))).unwrap();
         w.mobs[0].body.left
     };
     assert!(left(20.) > left(4.) && left(4.) > left(1.));

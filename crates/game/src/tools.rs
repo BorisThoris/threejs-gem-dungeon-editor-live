@@ -412,7 +412,7 @@ mod tests {
         press(&mut g, Tool::Row);
         press(&mut g, Tool::More);
         press(&mut g, Tool::Do);
-        assert!(g.asks.is_empty(), "asked in the frame before");
+        assert!(g.asks.iter().any(|a| matches!(a, Ask::Print(t) if t.contains("Iron") && t.contains("4.5"))), "{:?}", g.asks);
         set(&mut g, Page::SetDown, "what", "Toad");
         press(&mut g, Tool::Do);
         set(&mut g, Page::Scene, "do", "keep it");
