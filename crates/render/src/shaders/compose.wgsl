@@ -53,7 +53,10 @@ fn glance(p: vec3f, way: vec3f, dots: f32, standing: bool) -> Glance {
 /// and the picture in it breaks. Those streaks lie on the water, so they are flat to the eye, and the thinner the further off.
 fn swell(p: vec3f, n: vec3f, to_eye: vec3f) -> vec4f {
     let time = select(g.eye.w, 0.0, g.wet.z > 0.5);
-    let s = noise(p.xy * vec2f(1.1, 1.3) + time * 0.12) + 0.4 * noise(p.yx * 2.7 - time * 0.17) - 0.7 + 0.15 * (n.x + n.y);
+    var s = 0.15 * (n.x + n.y) - 0.7;
+    // The long ones, then shorter ones that go the other way.
+    var q = vec3f(p.xy * vec2f(1.1, 1.3) + time * 0.12, 1.0);
+    for (var k = 0; k < 2; k++) { s += noise(q.xy) * q.z; q = vec3f(p.yx * 2.7 - time * 0.17, 0.4); }
     return vec4f(normalize(vec3f(normalize(to_eye.xy + 1e-4) * s * 0.07 + n.xy * 0.06, 1.0)), s);
 }
 // `sky.wgsl` says why nothing long is called from two places here: each call is another copy for some compilers to chew on.
@@ -65,7 +68,7 @@ fn swell(p: vec3f, n: vec3f, to_eye: vec3f) -> vec4f {
     let bare = far <= 0.0;
     if (bare && !ABOVE) { return vec4f(0.0, 0.0, 0.0, 1.0); }
     let way = normalize(ray(at.xy));
-    var p = g.eye.xyz + way * 200.0; var n = vec3f(0.0); var away = 200.0; var dots = bayer(px);
+    var p = g.eye.xyz + way * 200.0; var n = vec3f(0.0); let grid = bayer(px); var away = 200.0; var dots = grid;
     var lit = vec3f(0.0); var slant = 0.0; var lamps = vec4f(0.0); var sky = 0.0;
     let gloss = gloss_of(color.a);
     // By how it shines: from 4 of 15 stone that is damp, from 7 a pool (or iron), 15 standing water.
@@ -139,12 +142,12 @@ fn swell(p: vec3f, n: vec3f, to_eye: vec3f) -> vec4f {
         let end = min(away, 14.0);
         var thick = 0.0;
         for (var k = 0; k < 6; k++) {
-            let q = g.eye.xyz + way * end * (f32(k) + bayer(px)) / 6.0;
+            let q = g.eye.xyz + way * end * (f32(k) + grid) / 6.0;
             let s = smoke_at(q);
             if (s > 0.004) { thick += s * (0.35 + 1.3 * noise(q.xy * 1.3 + vec2f(q.z * 2.0 - g.air.y * 0.16, g.air.y * 0.11))); }
         }
         let much = 1.0 - exp(-thick * end / 6.0 * 0.75 * g.air.x);
-        let veil = floor(much * 10.0 + bayer(px)) / 10.0;
+        let veil = floor(much * 10.0 + grid) / 10.0;
         // It is seen by whatever light there is behind it and round it.
         let light = min(light_at(px).rgb * g.out_.y, vec3f(1.2));
         c = mix(c, g.amb.rgb * 0.25 + vec3f(0.007, 0.005, 0.004) + light * vec3f(0.066, 0.05, 0.038), min(veil, 0.88));
