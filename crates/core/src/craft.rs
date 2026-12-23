@@ -219,7 +219,7 @@ impl World {
     /// An edge that can burn does, for as long as there is fire on it.
     pub(crate) fn craft_step(&mut self) {
         let w = self.player.weapon as usize;
-        if self.player.blade_lit_until <= self.time || self.sim.beat % EDGE_BURNS_EVERY != 0 { return; }
+        if self.player.blade_lit_until <= self.time || !self.sim.beat.is_multiple_of(EDGE_BURNS_EVERY) { return; }
         let Some(e) = &mut self.player.gear.bound.edges[w] else { return };
         if e.stuff.row().tinder <= 0. { return; }
         e.left = e.left.saturating_sub(1);
