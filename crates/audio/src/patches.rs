@@ -679,7 +679,19 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
         }
         // --- those that change: each a line of its own ---
         Seethe => { k.hiss(Band, 700., 300., 1.2, 0.05, 0.4, 0.4); k.thump(90., 40., 0.3, 0.5); }
-        Shiver => { k.hit(Crystal, midi(79.), 0.5, 0.6, 0.2, 0.); }
+        Shiver => match m.n as i32 {
+            // On points: two small glasses set down.
+            4 => { let f = midi(91.) * (1. + 0.06 * k.roll()); k.hit(Crystal, f, 0.5, 0.12, 0.12, 0.); k.hit(Glass, f * 1.5, 0.4, 0.06, 0.07, 0.03); }
+            1 => { k.whoosh(900., 3200., 0.12, 0.8); k.hit(Crystal, midi(86.), 0.6, 0.35, 0.25, 0.05); }
+            2 => { for i in 0..12 { let f = midi(98. - 2.5 * i as f32) * (1. + 0.05 * k.roll()); k.hit(if i % 3 == 0 { Glass } else { Crystal }, f, 0.6, 0.3, 0.3, 0.04 * i as f32 * (1. + 0.12 * i as f32)); } k.grit(90., 4200., 0.4, 0.6, 0.4, 0.1); }
+            // It cannot bear it: a crack, and then all of a plate on the floor.
+            3 => { k.hit(Glass, midi(74.), 0.9, 0.5, 0.8, 0.); k.hit(Crystal, midi(75.), 0.9, 0.9, 0.5, 0.01); for i in 0..9 { let f = midi(88.) * (1. + 0.7 * k.roll()); k.hit(Glass, f, 0.6, 0.12, 0.26, 0.10 + 0.05 * i as f32); } k.grit(120., 5200., 0.2, 0.4, 0.5, 0.05); }
+            // A plate is whole: three notes up, each let ring.
+            5 => { for (i, n) in [79., 83., 86.].into_iter().enumerate() { k.hit(Crystal, midi(n), 0.5, 0.9, 0.24, 0.09 * i as f32); } }
+            // One stops a blow: a wineglass struck with a knife.
+            6 => { k.hit(Crystal, midi(81.), 0.8, 1.6, 0.5, 0.); k.hit(Crystal, midi(81.) * 1.007, 0.6, 1.6, 0.3, 0.); k.hit(Glass, midi(93.), 0.7, 0.2, 0.3, 0.); }
+            _ => { for (i, n) in [74., 81., 85.].into_iter().enumerate() { k.hit(Crystal, midi(n), 0.4, 1.1, 0.2, 0.16 * i as f32); } }
+        },
         Rustle => { k.grit(70., 1900., 0.2, 0.3, 0.4, 0.); }
         Clatter => { for i in 0..3 { k.hit(Bone, 300. + 60. * i as f32, 0.5, 0.08, 0.3, 0.05 * i as f32); } }
         // --- everything else that lives down here ---

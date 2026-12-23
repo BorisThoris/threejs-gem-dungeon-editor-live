@@ -126,12 +126,12 @@ impl Body {
     }
     /// Whether a loose grain may climb into this place. A body is made of anything; what is worn, and what is in the hand, only
     /// of what it was made of. A weapon that is gone does not grow again: it lies somewhere. That of one who cannot drop it does.
-    fn takes(&self, f: Figure, s: &gem_matter::Slot, i: usize, g: Stuff) -> bool { !self.skin[i].held && if s.zone == Zone::Held { s.stuff == g && (self.zones[Zone::Held as usize] > 0 || !drops(f)) } else { !s.worn || s.stuff == g } }
+    fn takes(&self, f: Figure, s: &gem_matter::Slot, i: usize, g: Stuff) -> bool { !self.skin[i].held && if s.zone == Zone::Held { s.stuff == g && (self.zones[Zone::Held as usize] > 0 || !drops(f)) } else { !s.worn || s.stuff == g || anatomy(f).plates } }
     /// Which stuffs it has any place for at all. Nobody else has any business climbing after it.
     fn wants(&mut self, f: Figure) -> u64 {
         if self.room.1 != self.rev {
             let held = self.zones[Zone::Held as usize] > 0 || !drops(f);
-            let mask = plan(f).slots.iter().zip(&self.skin).filter(|(_, k)| !k.held).fold(0, |m, (s, _)| m | if s.zone == Zone::Held { (held as u64) << s.stuff as u32 } else if s.worn { 1 << s.stuff as u32 } else { u64::MAX });
+            let mask = plan(f).slots.iter().zip(&self.skin).filter(|(_, k)| !k.held).fold(0, |m, (s, _)| m | if s.zone == Zone::Held { (held as u64) << s.stuff as u32 } else if s.worn && !anatomy(f).plates { 1 << s.stuff as u32 } else { u64::MAX });
             self.room = (mask, self.rev);
         }
         self.room.0
@@ -499,6 +499,7 @@ impl World {
         }
         let tilt = self.sim.swing_tilt;
         let at = mid[(n > 0) as usize];
+        self.prism_rings(f, at, stopped, blow.who);
         if stopped > 0.25 { self.events.push(Event { kind: Ev::Clang, x: at.0, y: at.1, h: at.2, n: stopped, cells: off.len() as u64, mob: blow.who.map(|w| w.0) }); }
         match blow.who {
             Some((kind, _)) => self.events.push(Event { kind: Ev::Shed, x: at.0, y: at.1, h: at.2, n: tilt, cells: off.len() as u64, mob: Some(kind) }),
@@ -932,7 +933,9 @@ impl World {
             let wants = |i: usize| { let s = &p.slots[i]; if s.zone == Zone::Heart || up && s.worn { 8 } else if anatomy(f).organs.iter().any(|o| o.of.contains(&s.zone) && m.body.share(s.zone) < o.full) { 7 } else { 0 } };
             let gap = (0..n.min(512)).map(|i| (start + i * 7919) % n).filter(|i| m.body.takes(f, &p.slots[*i], *i, g.stuff)).take(24).max_by_key(|i| wants(*i) + p.near[*i].iter().filter(|j| (**j as usize) < n && m.body.skin[**j as usize].held).count());
             let Some(i) = gap else { next += 1; continue };
+            let i = m.prism_seat(i);
             m.body.take(p, i, &g);
+            self.prism_sets(m, i);
             m.body.knit += 1;
             m.hp = m.hp.max((m.max_hp as f32 * m.mass()).floor() as i32);
             if m.body.knit >= KNITS || m.whole() { let n = std::mem::take(&mut m.body.knit); self.events.push(Event { kind: Ev::Knit, x: m.x, y: m.y, h: m.h + 0.9, n: m.id as f32, cells: n as u64, mob: Some(m.kind) }); }

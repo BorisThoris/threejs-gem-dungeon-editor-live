@@ -93,6 +93,10 @@ impl World {
     pub fn lab_light(&mut self, x: f32, y: f32) { self.ignite(x, y, 4.); }
     /// Lays a bomb that is about to go off.
     pub fn lab_bomb(&mut self, x: f32, y: f32) { let t = self.floor.add_thing(ThingKind::Bomb, x, y, 0); (t.on, t.t) = (true, 0.3); }
+    /// A noise, heard so far off.
+    pub fn lab_noise(&mut self, x: f32, y: f32, r: f32) { self.noise(x, y, r, false); }
+    /// One loose grain in the air, as a blow would leave it.
+    pub fn lab_spilt(&mut self, stuff: gem_matter::Stuff, x: f32, y: f32, worth: f32) { let g = crate::ether::Grain::new(x, y, 0.3, (0., 0., 0.), crate::tries::tint(stuff, self.grains.len()), stuff, crate::ether::Mind::Fly).worthy(worth); self.free(g); }
     /// Sets a spore cap down.
     pub fn lab_cap(&mut self, x: f32, y: f32) -> usize { let i = self.floor.add_thing(ThingKind::Sporecap, x, y, 0).id; self.sim.caps.push(i); i }
     /// What is across a doorway: planks, a grate for so long, or neither.

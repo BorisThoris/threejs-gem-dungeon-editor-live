@@ -13,10 +13,10 @@ const BONES: Body = Body { size: 1.26, hip: 0.47, torso: 0.40, neck: 0.31, hips:
 /// Every face of a stone catches the light by itself, all of it at once.
 fn cut_in(p: V, sides: f32) -> f32 { let k = (p.1.atan2(p.0) * sides / TAU).round().rem_euclid(sides); hash2(k as i32, (p.2 > 0.) as i32, 23) * 2.2 - 1.1 }
 /// What it is under the plates is soft: ether that has set, and no harder than flesh.
-const DARK: Mat = mat(BLUE).up(-0.1).spec(1.5).of(Stuff::Ether).pat(|p| cut_in(p, 5.));
+const DARK: Mat = mat(BLUE).up(-0.35).spec(1.5).of(Stuff::Ether).pat(|p| cut_in(p, 5.));
 const LIGHT: Mat = mat(ETHER).glow(1.);
 /// The plates: what gems are, a little of their light with it.
-const PANE: Mat = Mat { glow: 0.16, ..mat(GEM).up(0.35).spec(1.2).pat(|p| cut_in(p, 6.)) };
+const PANE: Mat = Mat { glow: 0.05, ..mat(GEM).up(0.1).spec(1.2).pat(|p| cut_in(p, 6.)) };
 
 pub fn build(m: &mut Model, act: Act, t: f32) {
     let both = |x: f32, y: f32, z: f32| [v(x, -y, z), v(x, y, z)];
@@ -50,7 +50,7 @@ pub fn build(m: &mut Model, act: Act, t: f32) {
         let (elbow, hand) = joint(j.shoulder[i], j.hand[i], (bone, bone), j.spine.go(v(-0.8, 0.7 * y, 0.1)));
         shard(m, DARK.up(-0.2), 0.066, 0.09, bone * 0.9, j.shoulder[i].lerp(elbow, 0.12), j.shoulder[i] - elbow);
         // From the elbow down it is a blade.
-        m.turn(DARK.up(0.7), Shape::Crystal(0.078, 0.13, bone * 1.22, 4.), elbow.lerp(hand, 0.18), aim(elbow - hand, FWD));
+        m.turn(mat(BLUE).up(0.5).spec(1.5).of(Stuff::Ether), Shape::Crystal(0.078, 0.13, bone * 1.22, 4.), elbow.lerp(hand, 0.18), aim(elbow - hand, FWD));
     }
     m.on(Zone::Torso);
     shard(m, DARK.up(-0.4), 0.12, 0.13, 0.15, j.hips, j.spine.2);
@@ -69,7 +69,7 @@ pub fn build(m: &mut Model, act: Act, t: f32) {
         m.within(j.chest, j.spine, |m| {
             m.put(PANE, Shape::Crystal(0.33, 0.21, 0.42, 6.), v(0., 0., -0.08));
             for y in [-1., 1.] { m.join_turn(0., PANE.up(0.3), Shape::Crystal(0.075, 0.25, 0.12, 6.), v(0.17, 0.17 * y, 0.02), roll(0.45 * y)); }
-            m.cut(VOID, Shape::Crystal(0.275, 0.175, 0.36, 6.), v(0., 0., -0.08)).cut(VOID, block(0.4, 0.6, 0.8, 0.), v(-0.34, 0., 0.)).cut(VOID, block(0.2, 0.030, 0.19, 0.), v(0.34, 0., -0.11));
+            m.cut(VOID, Shape::Crystal(0.275, 0.175, 0.36, 6.), v(0., 0., -0.08)).cut(VOID, block(0.4, 0.6, 0.8, 0.), v(-0.34, 0., 0.)).cut(VOID, block(0.2, 0.055, 0.20, 0.), v(0.34, 0., -0.11));
         });
         // A shoulder goes up in a horn, further than the head.
         for (i, y) in [(1, 1.), (0, -1.)] {
