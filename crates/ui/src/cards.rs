@@ -22,7 +22,7 @@ impl Ui {
         pen.cut_to(glow, r(cx - 190., cy - 70., 380., 150.), fade([190, 90, 40, 255], 0.16 * self.come(0)));
         // Four beats: which floor, its name, its warning, and what you bring to it.
         let beat = |i: usize| self.fade_in((self.t - 0.06 - i as f32 * 0.12) / 0.3);
-        let count = if w.depth > FLOORS { "Below the last stair".to_string() } else { format!("Floor {} of {FLOORS}", w.depth) };
+        let count = if w.is_above() { "Above ground".to_string() } else if w.depth > FLOORS { "Below the last stair".to_string() } else { format!("Floor {} of {FLOORS}", w.depth) };
         let count = if w.cycle > 0 { format!("{count}, round {}", w.cycle + 1) } else { count };
         pen.alpha = beat(0);
         pen.line(r(0., cy - 38., ctx.w, 9.), Al::Mid, &count, DIM, On::Bare);
