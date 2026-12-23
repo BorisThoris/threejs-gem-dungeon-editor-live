@@ -126,7 +126,7 @@ impl Scene {
         self.doors(s, atlas, m);
         for b in &fx.bolts { m.put(Pose { glow: 0.2, ..still(Figure::DartBolt, [b.x, b.y, b.h], b.dir) }); }
         self.burning(s, fx);
-        self.gleam();
+        self.gleam(s);
         if let Some(w) = s.world {
             self.shining(s, w);
             self.casts.pick(&self.near.seen, &self.glows, s.cam.eye, s.dt, &mut self.movers, &mut self.under);
@@ -454,7 +454,7 @@ impl Scene {
                     out.body(0, what, &none, g, 0., 0., |parts, _| lying::posed(what, at, turn, parts));
                     self.glints(s, what, at, turn, g);
                     let l = Rest::whole(what).shines();
-                    if l.glow > 0. && far < 10. {
+                    if l.glow > 0. && far < GLEAMS_FAR {
                         let mid = V(at.0, at.1, at.2 + g);
                         match self.gleams.iter_mut().find(|o| (o.2 - mid).len() < GLEAMS_AS_ONE) {
                             Some(o) => { o.2 = o.2 + (mid - o.2) * (l.all() / (o.1.all() + l.all())); o.1.add(&l); }
@@ -493,8 +493,18 @@ impl Scene {
         let size = 2. + 5. * best.0;
         self.marks.push(mark(7, [p.0, p.1, p.2], [(size + 2.) / 32.; 2], [size, 0., 0., 0.], [255, 255, 255], 2.4, best.0.sqrt(), 0));
     }
-    /// What lies about shines on what is round it. The light stands over it, or it would only light the floor beneath.
-    fn gleam(&mut self) { for (id, l, at) in std::mem::take(&mut self.gleams) { self.glowing.push((id, l, [at.0, at.1, at.2 + GLEAMS_OVER])); } }
+    /// What lies about shines on what is round it: the nearest few, for each light asks for shadows. It stands a little over
+    /// them, or it would only light the floor beneath.
+    fn gleam(&mut self, s: &Shot) {
+        let mut all = std::mem::take(&mut self.gleams);
+        let far = |at: V| (at.0 - s.cam.eye[0]).hypot(at.1 - s.cam.eye[1]);
+        all.sort_by(|a, b| far(a.2).total_cmp(&far(b.2)).then(a.0.cmp(&b.0)));
+        for (_, l, at) in all.iter().take(GLEAMS_MOST) {
+            let k = (l.glow / GLEAMS_FULL).min(1.).sqrt() * (1. - far(*at) / GLEAMS_FAR).max(0.);
+            let top = l.rgb.iter().fold(1e-6f32, |a, c| a.max(*c));
+            self.glow(s, [at.0, at.1, at.2 + GLEAMS_OVER], GLEAMS_REACH, l.rgb.map(|c| c / top * GLEAMS * k), 0.12);
+        }
+    }
 
     /// A star that opens and closes now and then.
     fn glint(&mut self, s: &Shot, x: f32, y: f32, h: f32, id: usize, rate: f32, size: f32, rgb: [u8; 3], show: f32) {
@@ -743,6 +753,13 @@ fn foot(t: &Thing, level: &Level) -> f32 { if is_hung(t.kind) { let o = t.out();
 /// and from how near to the mirror's way it begins.
 const GLEAMS_AS_ONE: f32 = 1.5;
 const GLEAMS_OVER: f32 = 0.55;
+/// So many of these lights at most, how far off they have faded away, how far each reaches, in tiles, how much glow makes a
+/// whole one, in grains that shine as hard as they can, and how bright that is. `light.wgsl` leaves a tenth of it so near.
+const GLEAMS_MOST: usize = 4;
+const GLEAMS_FAR: f32 = 10.;
+const GLEAMS_REACH: f32 = 2.4;
+const GLEAMS_FULL: f32 = 100.;
+const GLEAMS: f32 = 9.;
 const GLINTS_FAR: f32 = 9.;
 const GLINTS_FROM: f32 = 0.985;
 /// What shines at least so much, by its row in the bank, has faces that throw light back.
