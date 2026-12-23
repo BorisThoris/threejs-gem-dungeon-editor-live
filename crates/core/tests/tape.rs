@@ -71,13 +71,13 @@ fn what_is_done_at_the_coals_plays_back() {
     use gem_matter::Stuff;
     let mut done = 0;
     for seed in 0..40 {
-        let mut w = World::new(seed, Delver::ALL[0]);
-        w.player.gear.dull[w.player.weapon as usize] = 0.5;
-        w.player.ether = 90.;
-        let text = w.checkpoint();
-        assert!(text.contains(" store=none "));
-        let start = Start::From(text.replace(" store=none ", " store=Stone:400 "));
+        let w = World::new(seed, Delver::ALL[0]);
+        // A blunt blade, ether to mend it with, and stone for an edge and more.
+        let dull: Vec<&str> = (0..Weapon::ALL.len()).map(|k| if k == w.player.weapon as usize { "0.5" } else { "0" }).collect();
+        let text: Vec<String> = w.checkpoint().split(' ').map(|f| match f.split_once('=') { Some(("dull", _)) => format!("dull={}", dull.join(",")), Some(("ether", _)) => "ether=90".into(), Some(("store", _)) => "store=Stone:400".into(), _ => f.into() }).collect();
+        let start = Start::From(text.join(" "));
         let mut w = start.world().unwrap();
+        assert!(w.mending().is_some_and(|m| m.1 <= 90) && w.player.craft.store.of(Stuff::Stone) == 400);
         let mut r = Recorder::new(start, &w).unwrap();
         let walk = w.floor.steps(w.floor.start);
         let near = |t: &map::Thing| [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().map(|d| walk[w.floor.idx(t.x + d.0 as f32, t.y + d.1 as f32)]).min().unwrap();
