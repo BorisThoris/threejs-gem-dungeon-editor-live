@@ -91,6 +91,29 @@ impl World {
         self.roots.runs.iter().filter(|r| !r.gone).flat_map(|r| r.way.iter().zip(r.sap.iter().chain([&r.sap[LENGTHS - 1]])).filter(|b| *b.1 > DRY).map(|b| b.0.at))
             .filter(|p| p.2 < 0.6).map(|p| ((p.0 - x).hypot(p.1 - y), p)).filter(|p| p.0 < within).min_by(|a, b| a.0.total_cmp(&b.0)).map(|p| (p.1.0, p.1.1, p.1.2))
     }
+    /// How low the lowest root over a point is, over the floor there, as it is now: swollen, or with a gap cut in it. Not what
+    /// lies along a wall, which stands out of that by no more than its own thickness, nor what only hangs and gives way.
+    pub fn root_over(&self, x: f32, y: f32, r: f32) -> Option<f32> {
+        const BESIDE: f32 = 0.5;
+        let here = self.floor.ground.get(self.floor.idx(x, y)).copied().unwrap_or(0.);
+        let mut low: Option<f32> = None;
+        for (i, q) in self.roots.runs.iter().enumerate().filter(|(_, q)| !q.gone && !q.hangs()) {
+            let m = q.mid();
+            if (m.0 - x).hypot(m.1 - y) > r + LENGTHS as f32 * gem_matter::roots::LONG { continue; }
+            for k in 0..LENGTHS {
+                let (a, b) = (q.way[k], q.way[k + 1]);
+                if a.out.2.abs() < 0.5 { continue; }
+                let d = b.at - a.at;
+                let u = (((x - a.at.0) * d.0 + (y - a.at.1) * d.1) / (d.0 * d.0 + d.1 * d.1).max(1e-6)).clamp(0., 1.);
+                let p = a.at + d * u;
+                let thick = girth(q.f) * (a.thick + (b.thick - a.thick) * u) * q.damp(k).thick(q.stuff());
+                if (p.0 - x).hypot(p.1 - y) > r + thick || self.root_lost(i, k) { continue; }
+                let under = p.2 - thick + q.ground - here;
+                if under >= BESIDE && low.is_none_or(|l| under < l) { low = Some(under); }
+            }
+        }
+        low
+    }
     fn root_body(&mut self, i: usize) { let r = &mut self.roots.runs[i]; if r.body.skin.is_empty() { r.body = Body::of(r.f, true, r.body.rev); } }
 
     // ------------------------------------------------------------ blows

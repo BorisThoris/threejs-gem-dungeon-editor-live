@@ -120,3 +120,19 @@ fn a_vine_falls_with_what_it_hung_on() {
     wait(&mut w, 2.);
     assert!(w.roots.runs[v].gone, "it hangs in the air");
 }
+
+#[test]
+fn a_root_across_a_way_says_how_low_it_is_until_it_is_cut() {
+    let mut w = room();
+    let i = rooted(&w);
+    let r = &mut w.roots.runs[i];
+    for (k, b) in r.way.iter_mut().enumerate() { b.at = gem_matter::V(9. + k as f32 * 0.16, 7., 1.1); b.out = gem_matter::V(0., 0., -1.); b.thick = 1.; }
+    let low = w.root_over(9.6, 7., 0.3).expect("it is over one's head");
+    assert!((0.9..1.1).contains(&low), "{low}");
+    assert_eq!(w.root_over(9.6, 8.5, 0.3).filter(|h| *h < 1.7), None, "it reaches too far");
+    // Watered it hangs lower.
+    w.roots.runs[i].sap = [1.; LENGTHS];
+    assert!(w.root_over(9.6, 7., 0.3).unwrap() < low);
+    for k in 1..7 { for _ in 0..12 { if w.lab_root_share(i, k) > 0. { w.lab_root_cut(i, k); } } }
+    assert!(w.root_over(9.6, 7., 0.1).is_none_or(|h| h > 1.7), "what is cut away is still in the way");
+}
