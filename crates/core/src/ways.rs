@@ -144,6 +144,7 @@ impl World {
             self.sim.lore_seed = seed;
         }
         (self.ways.by, self.ways.dives) = (by as u8, self.ways.dives + 1);
+        self.sky.goes_on();
         self.emit(Ev::Descend, self.player.x, self.player.y, 0.);
         self.enter(DEEP[by]);
         (self.phase, self.phase_t) = (Phase::Descend, 0.);
