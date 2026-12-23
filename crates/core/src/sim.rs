@@ -43,6 +43,8 @@ pub struct Hidden {
     pub below: Below, pub beat: u32, pub sink: usize, pub pose: Vec<gem_matter::Part>, pub spare: [Vec<gem_matter::Part>; 2], pub cut: ether::Cutting,
     /// Pillars a blast has taken the foot from, and where it was: they go over one a step.
     pub felled: Vec<(usize, (f32, f32))>, /// The shape of what is left of things that were cut into, and how much that was.
+    /// How fast the player would go, and where, if nothing were in the way.
+    pub wants: (f32, f32),
     pub(crate) stumps: Vec<(usize, u32, crate::shards::Slices)>,
     /// Who is alive, for those who act. The way to somewhere only one of them wants to go, and where that is.
     pub folk: Vec<crate::minds::Folk>, pub to_errand: Field, pub errand_key: (usize, u32),
@@ -65,7 +67,8 @@ impl Clone for Below { fn clone(&self) -> Below { Below(None) } }
 #[derive(Clone, Copy)]
 pub struct Noise { pub x: f32, pub y: f32, pub r: f32, pub mine: bool }
 #[derive(Clone, Default)]
-pub struct WardenMind { pub lured_until: f32, pub scent_at: f32, pub learned: bool, pub wounds: i32, pub back_at: f32, pub beat_at: f32, pub search: f32, pub kept_out: bool, pub braced_until: f32, pub bit_until: f32 }
+pub struct WardenMind { pub lured_until: f32, pub scent_at: f32, pub learned: bool, pub wounds: i32, pub back_at: f32, pub beat_at: f32, pub search: f32, pub kept_out: bool, pub braced_until: f32, pub bit_until: f32, /// When it last struck home and how often running, and until when it has turned away.
+    pub struck_at: f32, pub struck: i32, pub away_until: f32 }
 
 pub fn angle_gap(a: f32, b: f32) -> f32 {
     let d = (a - b).rem_euclid(std::f32::consts::TAU);
@@ -365,6 +368,7 @@ impl World {
         if mired { speed *= MIRE; }
         if busy { speed *= 0.5; }
         if wet { speed *= 0.85; }
+        self.sim.wants = (mx * speed, my * speed);
         let slides = self.pools.at(p.x, p.y).is_some_and(|(s, _)| gem_matter::bank::slick(s));
         let grip = (FOOTING * DT * if slides { crate::tuning::wet::SLIDES } else { 1. }).min(1.);
         p.vx += (mx * speed - p.vx) * grip;

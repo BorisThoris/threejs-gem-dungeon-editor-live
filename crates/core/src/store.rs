@@ -38,7 +38,7 @@ impl World {
         self.emit(Ev::Flood, x, y, s as usize as f32);
         self.noise(x, y, HEARD, true);
         self.flow_frees(room);
-        self.say(if sears(s) { "It is coming, and it is white hot. Get off the low ground." } else { "The wall shudders. All of it is coming, and it will find the low ground." });
+        if self.news(x, y) { self.say(if sears(s) { "It is coming, and it is white hot. Get off the low ground." } else { "The wall shudders. All of it is coming, and it will find the low ground." }); }
     }
     pub(crate) fn stores_step(&mut self) {
         for k in 0..self.stores.len() {

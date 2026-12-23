@@ -32,6 +32,7 @@ pub struct Hands {
 }
 
 impl Hands {
+    #[allow(clippy::new_without_default)]
     pub fn new() -> Hands {
         Hands {
             held: vec![], press: Press::default(), shot: Input::default(), look: (0., 0.), wheel: 0., mouse: None, mouse_held: [false; 2], fingers: vec![], touch: Input::default(), tools: vec![], device: Device::Keyboard, running: false,
