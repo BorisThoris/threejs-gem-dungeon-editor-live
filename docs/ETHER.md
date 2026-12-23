@@ -161,6 +161,11 @@ whatever is stiffest. Each bay and pillar was made for what it bore when the pla
 it, and the rest is asked for more. What is asked too much cracks, warns and comes down, the furthest gone first, and then the rest may hold.
 Nothing is reckoned until something is cut or struck, and only in that room.
 
+**What comes down is heard as what it is.** Each piece that lands sends `PieceDown` with its stuff, speed and weight; the ear adds what it falls
+on, and `touch::lands` makes the sound of the two. `audio/src/heap.rs` lets the hardest be heard every 55 ms and makes one rattle of the rest, so
+that a falling hall is a few sounds. Groans say how near the end a thing is, by the strain the rules keep, and a warning (`Creak`, `PillarGives`)
+lasts exactly as long as there is time to get out.
+
 **Three steps of drawing** (`render/src/quality.rs`): full; lighter, with light at half the size; coarse, with the whole scene in pixels twice as
 large. The interface stays sharp at all of them. Unless the player has chosen one, the time between frames decides: a step down that buys nothing
 is taken back, and a finer one is tried again ever more seldom. On the RT7 tablet a frame of the boss room takes 56 ms at full, 33 at lighter and
