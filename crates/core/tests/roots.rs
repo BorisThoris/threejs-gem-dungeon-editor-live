@@ -166,3 +166,26 @@ fn two_worlds_with_other_roots_are_not_the_same() {
     b.lab_root_cut(rooted(&a), 3);
     assert_ne!(of(&a), of(&b));
 }
+
+/// One that comes down out of the roof has its foot up there, and drinks with its tip.
+#[test]
+fn it_drinks_with_its_tip_and_the_water_goes_up() {
+    let w = room();
+    let (i, k) = (0..w.roots.runs.len()).flat_map(|i| (4..LENGTHS).map(move |k| (i, k))).find(|(i, k)| { let r = &w.roots.runs[*i]; r.f != Figure::Vine && r.way[0].at.2 > 1. && r.way[*k].at.2 < 0.3 }).expect("one that comes down to the floor");
+    let sap = |stuff: Option<Stuff>| {
+        let mut w = room();
+        let b = w.roots.runs[i].way[k];
+        for _ in 0..20 { if let Some(s) = stuff { w.lab_pour(s, b.at.0 + b.out.0 * 0.2, b.at.1 + b.out.1 * 0.2); } wait(&mut w, 1.); }
+        (w.roots.runs[i].sap, w.roots.runs[i].bad)
+    };
+    let (dry, wet, bad) = (sap(None), sap(Some(Stuff::Water)), sap(Some(Stuff::Bile)));
+    assert!(wet.0[k] > 0.9 && wet.0[k - 3] > dry.0[k - 3] + 0.05, "dry {dry:?}, wet {wet:?}");
+    assert!(bad.1[k] > 0.4 && bad.1[k - 2] > 0.1, "{bad:?}");
+}
+#[test]
+fn no_crumb_of_it_hangs_on_where_it_was_cut_through() {
+    let mut w = room();
+    let i = rooted(&w);
+    for _ in 0..12 { if w.lab_root_share(i, 4) >= 0.3 { w.lab_root_cut(i, 4); } }
+    assert_eq!(w.lab_root_share(i, 4), 0., "crumbs are left");
+}

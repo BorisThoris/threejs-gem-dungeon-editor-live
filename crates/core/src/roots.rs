@@ -190,15 +190,17 @@ impl World {
         let frame = self.sim.pose[0].turn;
         let frame = gem_matter::R(frame.0.norm(), frame.1.norm(), frame.2.norm());
         let had = b.left;
-        self.comes_off(f, &mut b, frame, push, |j| grips >> on(j) & 1 == 1 || foot && on(j) == 0);
+        // Of a length that is as good as gone the crumbs do not cling on.
+        let (mut has, mut all) = ([0u32; LENGTHS], [0u32; LENGTHS]);
+        for (j, s) in b.skin.iter().enumerate() { all[on(j)] += 1; has[on(j)] += s.held as u32; }
+        let there: [bool; LENGTHS] = std::array::from_fn(|k| has[k] as f32 >= all[k] as f32 * GAP);
+        self.comes_off(f, &mut b, frame, push, |j| there[on(j)] && (grips >> on(j) & 1 == 1 || foot && on(j) == 0));
         // What of it the water still reaches.
         let mut seen = vec![false; b.skin.len()];
         let mut todo: Vec<usize> = (0..b.skin.len()).filter(|j| b.skin[*j].held && on(*j) == 0).collect();
         for j in &todo { seen[*j] = true; }
         let mut n = [0u32; LENGTHS];
         while let Some(j) = todo.pop() { n[on(j)] += 1; for q in p.near[j] { if q != NONE && b.skin[q as usize].held && !std::mem::replace(&mut seen[q as usize], true) { todo.push(q as usize); } } }
-        let mut all = [0u32; LENGTHS];
-        for j in 0..p.slots.len() { all[on(j)] += 1; }
         let joined = (0..LENGTHS).fold(0u8, |m, k| m | ((n[k] as f32 > all[k] as f32 * GAP) as u8) << k);
         let gone = b.left < (b.skin.len() / 24) as u32;
         let r = &mut self.roots.runs[i];
@@ -260,7 +262,7 @@ impl World {
                 if heat > 0.35 { for i in 0..self.roots.runs.len() { if self.roots.runs[i].way.iter().any(|b| by_fire(b.at, x, y)) { self.roots.wake(i); } } }
             }
         }
-        if beat.is_multiple_of(LOOKS * 4) && !self.pools.cells.is_empty() { for i in 0..self.roots.runs.len() { if self.roots.runs[i].up.is_none() && !self.roots.runs[i].awake && self.root_stands_in(i).is_some() { self.roots.wake(i); } } }
+        if beat.is_multiple_of(LOOKS * 4) && !self.pools.cells.is_empty() { for i in 0..self.roots.runs.len() { if !self.roots.runs[i].awake && (0..LENGTHS).any(|k| self.root_stands_in(i, k).is_some()) { self.roots.wake(i); } } }
         let mut k = 0;
         while k < self.roots.awake.len() {
             let i = self.roots.awake[k] as usize;
@@ -277,10 +279,11 @@ impl World {
         go(&mut r.sway.1, &mut r.pull.1);
         if r.sway.0.abs() + r.sway.1.abs() + r.pull.0.abs() + r.pull.1.abs() < 0.004 { (r.sway, r.pull) = ((0., 0.), (0., 0.)); }
     }
-    /// What runs at its foot.
-    fn root_stands_in(&self, i: usize) -> Option<(Stuff, f32, f32)> {
+    /// What length `k` of it stands in.
+    fn root_stands_in(&self, i: usize, k: usize) -> Option<(Stuff, f32, f32)> {
         let r = &self.roots.runs[i];
-        let b = &r.way[0];
+        if r.gone { return None; }
+        let b = &r.way[k];
         if b.at.2 > 0.4 { return None; }
         [0.12, 0.35].into_iter().map(|d| (b.at.0 + b.out.0 * d, b.at.1 + b.out.1 * d)).find_map(|(x, y)| self.pools.at(x, y).map(|p| (p.0, x, y)).or((self.floor.tile(x, y) == Tile::Water).then_some((Stuff::Water, x, y)))).filter(|s| matches!(s.0, Stuff::Water | Stuff::Bile | Stuff::Blood))
     }
@@ -301,17 +304,29 @@ impl World {
         let foot = self.root_foot(i);
         let (mut wants, mut brings) = (DAMP, 0.);
         if let Some((u, k)) = self.roots.runs[i].up { if foot { let u = &self.roots.runs[u as usize]; let on = u.joined >> k & 1 == 1; (wants, brings) = (if on { u.sap[k as usize] } else { 0. }, u.bad[k as usize]); } else { wants = 0.; } }
-        else if let Some((s, x, y)) = self.root_stands_in(i) {
-            wants = FULL;
-            if s == Stuff::Bile { brings = 1.; }
-            if self.roots.runs[i].sap[0] < 0.97 || s == Stuff::Bile { let c = self.pools.cell(x, y); self.pools.lift(c, DRINKS); }
+        // It drinks wherever it stands in something, and most of them do that with their tips.
+        let mut wets: [Option<Damp>; LENGTHS] = [None; LENGTHS];
+        for k in 0..LENGTHS {
+            let Some((s, x, y)) = self.root_stands_in(i, k) else { continue };
+            if self.root_lost(i, k) { continue; }
+            wets[k] = Some(Damp { wet: FULL, bad: if s == Stuff::Bile { 1. } else { 0. }, cold: 0. });
+            if self.roots.runs[i].sap[k] < 0.97 || s == Stuff::Bile { let c = self.pools.cell(x, y); self.pools.lift(c, DRINKS); }
         }
+        if let Some(w) = wets[0].filter(|_| self.roots.runs[i].up.is_none()) { (wants, brings) = (w.wet, w.bad); }
+        // From what grows out of it water comes back, if there is more of it there.
+        let kids: Vec<(usize, Damp)> = self.roots.runs.iter().enumerate().filter(|(_, c)| !c.gone && c.up.is_some_and(|u| u.0 == i as u32)).filter(|(j, _)| !self.root_lost(*j, 0)).map(|(_, c)| (c.up.expect("it has one").1 as usize, c.damp(0))).collect();
+        let whole: [bool; LENGTHS] = std::array::from_fn(|k| !self.root_lost(i, k));
         let r = &mut self.roots.runs[i];
         let (was_sap, was_bad, was_cold) = (r.sap, r.bad, r.cold);
         for k in 0..LENGTHS {
             let joined = r.joined >> k & 1 == 1 && (k > 0 || foot);
             let from = if k == 0 { Damp { wet: wants, bad: brings, cold: 0. } } else { Damp { wet: was_sap[k - 1], bad: was_bad[k - 1], cold: 0. } };
-            let d = r.damp(k).passes(r.stuff(), joined.then_some(from), secs);
+            let mut d = r.damp(k).passes(r.stuff(), joined.then_some(from), secs);
+            if whole[k] {
+                if let Some(w) = wets[k] { d = d.draws(r.stuff(), w, secs); }
+                if k + 1 < LENGTHS && whole[k + 1] { d = d.draws(r.stuff(), Damp { wet: was_sap[k + 1], bad: was_bad[k + 1], cold: was_cold[k + 1] }, secs); }
+                for (_, c) in kids.iter().filter(|c| c.0 == k) { d = d.draws(r.stuff(), *c, secs); }
+            }
             r.set(k, d);
         }
         self.root_burns(i, secs);
@@ -328,9 +343,12 @@ impl World {
         let moves = |a: &[f32; LENGTHS], b: &[f32; LENGTHS]| a.iter().zip(b).any(|(a, b)| (a - b).abs() > 2e-4);
         let changed = moves(&r.sap, &was_sap) || moves(&r.bad, &was_bad) || moves(&r.cold, &was_cold);
         // What grows out of it feels that.
-        if changed { for c in 0..self.roots.runs.len() { if self.roots.runs[c].up.is_some_and(|u| u.0 == i as u32) { self.roots.wake(c); } } }
+        if changed {
+            for c in 0..self.roots.runs.len() { if self.roots.runs[c].up.is_some_and(|u| u.0 == i as u32) { self.roots.wake(c); } }
+            if let Some((u, _)) = self.roots.runs[i].up { self.roots.wake(u as usize); }
+        }
         let r = &self.roots.runs[i];
-        let heals = !r.body.skin.is_empty() && (r.body.left as usize) < r.body.skin.len() && r.damp(0).heals(r.stuff());
+        let heals = !r.body.skin.is_empty() && (r.body.left as usize) < r.body.skin.len() && (0..LENGTHS).any(|k| r.damp(k).heals(r.stuff()));
         !r.gone && (changed || r.alight() || heals || r.sway != (0., 0.) || self.root_by_fire(i))
     }
     fn root_by_fire(&self, i: usize) -> bool { self.fires.iter().filter(|f| f.heat > 0.35).any(|f| self.roots.runs[i].way.iter().any(|b| by_fire(b.at, f.x as f32 + 0.5, f.y as f32 + 0.5))) }
@@ -388,17 +406,17 @@ impl World {
     /// One with all the water it can hold grows again what it has lost, from what is left outwards.
     fn root_heals(&mut self, i: usize) {
         let r = &self.roots.runs[i];
-        if r.body.skin.is_empty() || !r.damp(0).heals(r.stuff()) || r.alight() || !self.root_foot(i) || r.body.left as usize == r.body.skin.len() { return; }
+        if r.body.skin.is_empty() || !(0..LENGTHS).any(|k| r.damp(k).heals(r.stuff())) || r.alight() || !self.root_foot(i) || r.body.left as usize == r.body.skin.len() { return; }
         let (f, p) = (r.f, plan(r.f));
         let of = lengths(f);
         let on = |j: usize| of[p.slots[j].part as usize] as usize;
-        let mut gaps: Vec<usize> = (0..p.slots.len()).filter(|j| !r.body.skin[*j].held && p.near[*j].iter().any(|q| *q != NONE && r.body.skin[*q as usize].held && r.joined >> on(*q as usize) & 1 == 1)).collect();
+        let mut gaps: Vec<usize> = (0..p.slots.len()).filter(|j| !r.body.skin[*j].held && p.near[*j].iter().any(|q| *q != NONE && r.body.skin[*q as usize].held && r.joined >> on(*q as usize) & 1 == 1 && r.damp(on(*q as usize)).heals(r.stuff()))).collect();
         gaps.sort_by_key(|j| (on(*j), *j));
         gaps.truncate(GROWS);
         let r = &mut self.roots.runs[i];
         for j in &gaps { r.body.put(p, *j, lean(f).skin[*j]); if f != Figure::Vine { r.grips |= 1 << on(*j); } }
         r.shown = [0; LENGTHS];
-        if !gaps.is_empty() { let (at, s) = (on(gaps[0]), r.sap[0]); r.sap[at] = r.sap[at].max(s * 0.8); self.root_parts(i, V::default()); }
+        if !gaps.is_empty() { let (at, s) = (on(gaps[0]), r.sap.iter().fold(0f32, |a, s| a.max(*s))); r.sap[at] = r.sap[at].max(s * 0.8); self.root_parts(i, V::default()); }
     }
     /// Its skin says how it is.
     fn root_shows(&mut self, i: usize) {

@@ -33,6 +33,14 @@ impl Damp {
     /// `secs` of fire on it, from 0 to 1: the water goes first. True while there is enough of that to hiss.
     pub fn heated(&mut self, heat: f32, secs: f32) -> bool { let hiss = self.wet > BURNS; self.wet = (self.wet - STEAMS * heat * secs).max(0.); self.cold = 0.; hiss }
     pub fn chilled(&mut self, secs: f32) { self.cold = (self.cold + CHILLS * secs).min(1.); }
+    /// `secs` beside something wetter that it touches: water comes over, and what is in that. Nothing comes from what is drier.
+    pub fn draws(self, s: Stuff, from: Damp, secs: f32) -> Damp {
+        let mut d = self;
+        if !soaks(s) || self.frozen() || from.frozen() || from.wet <= self.wet { return d; }
+        if !self.killed(s) { d.wet += (from.wet - self.wet) * (RISES * secs).min(1.); }
+        d.bad += (from.bad - self.bad).max(0.) * (RISES * 0.6 * secs).min(1.);
+        d
+    }
     /// `secs` beside what it draws from (none: it is cut off from that).
     pub fn passes(self, s: Stuff, from: Option<Damp>, secs: f32) -> Damp {
         let mut d = self;
