@@ -174,6 +174,10 @@ pub mod ether {
     pub const HUSK_WORTH: f32 = 6.;
     pub const HUSKS_MAX: usize = 3;
     pub const HUSK_HP: i32 = 5;
+    /// The share of their ether that getting up costs the pieces that do it: they do it a few times, and then lie.
+    pub const HUSK_RISES_FOR: f32 = 0.3;
+    /// Seconds until one that lies in pieces is no more than its pieces.
+    pub const DEAD_LEAVE: f32 = 10.;
     /// Seconds a rising Husk waits for enough of them to climb in.
     pub const HUSK_GIVES_UP: f32 = 6.;
     /// The share of a body it cannot do without.
@@ -260,10 +264,12 @@ pub mod wet {
     /// Cells' worth in a barrel, and how much runs out of a hole in a second.
     pub const BARREL_HOLDS: f32 = 34.;
     pub const BARREL_RUNS: f32 = 6.;
+    /// And in a sealed jar.
+    pub const JAR_HOLDS: f32 = 10.;
     /// What a charge that runs through a pool does to whoever stands in it, and to whoever does so in iron.
     pub const ARC_HURTS: i32 = 1;
     pub const ARC_IRON: i32 = 3;
-    /// How likely in a second a skeleton is to go over on something slick: see `bank::grip`.
+    /// How likely in a second a skeleton is to go over on oil, and on the rest by `bank::slides`.
     pub const SLIPS: f32 = 0.7;
     /// Fire goes one grain further in so many steps, and leaves nothing worth the name of what is down to this share.
     pub const PROP_BURNS: u32 = 14;
@@ -397,6 +403,12 @@ pub mod made {
     pub const RUN: f32 = 14.;
     pub const TRAIL: f32 = 5.;
     pub const BLOOD: f32 = 16.;
+    pub const VENOM: f32 = 11.;
+    /// And how far from any door whoever lies in it must be, in tiles times tiles.
+    pub const VENOM_OFF: i32 = 11;
+    /// Of so many urns one is a jar of balm and three are poison, if they stand this far from a door, in tiles times tiles.
+    pub const JARS_ONE_IN: u32 = 24;
+    pub const JARS_OFF: i32 = 9;
     /// Each patch of it, in cells: over the sleepers, and over the dead.
     pub const CREEPER: f32 = 180.;
     pub const FUNGUS: f32 = 50.;
@@ -557,6 +569,18 @@ pub mod minds {
     pub const ONE_ARM_SPENT: f32 = 1.05;
     /// How near a blind one must be to know by itself that you are there.
     pub const FEELS: f32 = 0.9;
+    /// What it feels about it while it searches, beyond its own girth; for how long it does that, and how fast, as a share of how
+    /// fast it goes; and how long it pushes at what is in its way.
+    pub const FEELS_ROUND: f32 = 0.6;
+    pub const SEARCHES: f32 = 20.;
+    pub const GROPES: f32 = 0.6;
+    pub const BALKED: f32 = 0.7;
+    /// Whoever keeps within so many tiles can be smelt a little further off with every second, up to so far. How often one that
+    /// cannot see tries the air.
+    pub const SCENT_STAYS: f32 = 1.2;
+    pub const SCENT_GROWS: f32 = 0.25;
+    pub const SCENT_FAR: f32 = 9.;
+    pub const SNIFFS: f32 = 2.5;
     /// Less armour than this is none. How far off one without keeps, how long until it dares, and for how long it does.
     pub const SHORN: f32 = 0.3;
     pub const KEEPS_OFF: f32 = 2.7;
@@ -824,6 +848,21 @@ pub mod lab {
     pub const HEAT_REACH: f32 = 0.2;
 }
 
+/// What is put near the way in of the first floor: see `crate::first`.
+pub mod first {
+    /// Rooms away from the way in; how much of the dead man's suit is left; how far out of the way it may lie, in steps.
+    pub const DOORS: i32 = 2;
+    pub const LEFT_OF_IT: f32 = 0.3;
+    pub const STREWN: f32 = 8.;
+    /// Seconds it lies there once its room has been entered, before the time any plates have begins.
+    pub const WAITS: f32 = 240.;
+}
+/// What is written on the walls: see `crate::scrawl`.
+pub mod scrawl {
+    /// The share of a thing a stuff has to be before anybody would write about it; and more letters than any line has.
+    pub const MATTERS: f32 = 0.12;
+    pub const LONGEST: usize = 110;
+}
 pub mod craft {
     /// Grains of one stuff that can be carried, how many an edge takes, and what mending something bigger does.
     pub const STORE_HOLDS: u16 = 600;
@@ -893,8 +932,10 @@ pub mod fate {
     /// Seconds for which plates have lain there; and between going through a door and being struck by who came after.
     pub const LAIN: f32 = 3.;
     pub const LET_IN: f32 = 8.;
-    /// Ether for the first time two stuffs are brought together in a run.
-    pub const PAYS: f32 = 4.;
+    /// Ether for all the ways there are of bringing two stuffs together, if somebody finds every one in a run: a life's worth.
+    pub const PURSE: usize = 100;
+    /// And for the first time of each: a longer table does not pay more in all.
+    pub const PAYS: f32 = (PURSE / gem_matter::bank::MEETINGS.len()) as f32;
     /// How long, and how far about, what comes of something let loose is still the doing of whoever let it; and how many
     /// such places are kept.
     pub const WAKE_S: f32 = 8.;
@@ -1049,6 +1090,65 @@ pub mod secrets {
     /// Whoever a room tells of stays in it, though they wake, while the player is further off than this and has not been in.
     pub const STAYS: f32 = 9.;
 }
+/// Poison and balm in the blood: see `poison`.
+pub mod poison {
+    /// Everything here is counted in full cells of it. The most that goes into one body, and how much of it can be seen on them.
+    pub const MOST: f32 = 1.;
+    pub const SHOWS: f32 = 0.12;
+    /// A creature is looked at once in so many steps. Standing in it takes so much in a second, and so many times as much more
+    /// when it is all wound; so many drops still to bleed count as that.
+    pub const EVERY: u32 = 12;
+    pub const TAKES: f32 = 1.2;
+    pub const GAPES_MORE: f32 = 2.;
+    pub const GAPES: f32 = 40.;
+    /// Harm in a second with the most there can be, and how much is over in a second: half of the most is just enough for a rat.
+    pub const HARMS: f32 = 0.25;
+    pub const WEARS: f32 = 0.03;
+    /// How much slower the worst of it makes them; how often they stop to retch, and for how long.
+    pub const SLOWS: f32 = 0.45;
+    pub const RETCH_EVERY: f32 = 3.5;
+    pub const RETCHES: f32 = 0.8;
+    /// What goes down with a mouthful that lay in it, and what one has in it whose blood it is.
+    pub const SUPS: f32 = 0.3;
+    pub const CARRIES: f32 = 0.35;
+    /// Of a dozen drops so many are poison, out of whoever is as ill as can be; the less there is in them the fewer.
+    pub const OF_A_DOZEN: f32 = 3.;
+    /// How near a jar is too near when it bursts, and what that puts on a creature and on you. A blade reaches further, just.
+    pub const SPLASHES: f32 = 0.95;
+    pub const SPLASH: f32 = 0.6;
+    pub const SPLASH_ME: f32 = 0.2;
+    /// Deeper than this it is seen for what it is, and gone round.
+    pub const SEEN: f32 = 0.2;
+    /// What a blade takes up of it, and gives away by thirds. More than of anything else, as the half of it is bled out again.
+    pub const COAT: f32 = 0.9;
+    /// The player: taken in a second from what they stand in, from when it is said, what is left after it has cost a life, and
+    /// how much clean water takes off in a second.
+    pub const STEEPS: f32 = 0.2;
+    pub const WARNS: f32 = 0.15;
+    pub const AFTER: f32 = 0.4;
+    pub const WASHES: f32 = 0.25;
+    /// Balm: how much of it goes into anybody in a second; what a life takes, which is what is in a jar less what dries
+    /// meanwhile; what a whole body takes to grow again, and a point of health.
+    pub const DRINKS: f32 = 2.5;
+    pub const HEART: f32 = 9.;
+    pub const BODY: f32 = 6.;
+    pub const HEALS: f32 = 1.5;
+    /// From how far off it is seen, and how fast they go to it.
+    pub const BALM_SEEN: f32 = 7.;
+    pub const SEEKS: f32 = 2.2;
+}
+/// What hangs in the air: see `smoke`.
+pub mod gas {
+}
+/// Iron that knows its shape: see `wilful`.
+pub mod wilful {
+}
+/// Stone that draws: see `lode`.
+pub mod lode {
+}
+/// What eats: see `void`.
+pub mod void {
+}
 pub mod hoard {
     /// By depth - 1: coffers on a floor at most; and how often one that would fit is there.
     pub const MOST: [usize; 3] = [1, 2, 2];
@@ -1153,4 +1253,17 @@ pub mod green {
     pub const SPARKS: f32 = 0.35;
     /// How readily grass hands on fire, against oil: the shortest, and what the highest has over that.
     pub const CATCHES: (f32, f32) = (0.08, 0.2);
+}
+
+/// Odd places, one to a run at most: `odd.rs`.
+pub mod odd {
+    /// The share of runs for each finished place, and the most of them all: the other half keep a wonder.
+    pub const EACH: f32 = 1. / 8.;
+    pub const MOST: f32 = 0.5;
+    /// So many finished, and from then on one nobody has found counts so many times, and none in `DRY` runs is enough.
+    pub const MANY: usize = 8;
+    pub const UNMET: u32 = 2;
+    pub const DRY: u32 = 3;
+    /// How many of the last found are not drawn again yet.
+    pub const LAST: usize = 3;
 }

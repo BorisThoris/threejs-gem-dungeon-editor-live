@@ -53,7 +53,7 @@ wait 3; at 60 68; to 50 58; wait 0.5; shot land-meadow
 == land-wood lab --size 1280x720 --steady --no-hud --lab-room land
 wait 3; at 42 52; to 25 45; wait 0.5; shot land-wood
 == land-village lab --size 1280x720 --steady --no-hud --lab-room land
-wait 3; at 72 76; to 84 70; wait 0.5; shot land-village
+wait 3; at 73 73; to 84 70; wait 0.5; shot land-village
 == land-hills lab --size 1280x720 --steady --no-hud --lab-room land
 wait 3; at 56 32; to 62 8; wait 0.5; shot land-hills
 == land-shore lab --size 1280x720 --steady --no-hud --lab-room land
