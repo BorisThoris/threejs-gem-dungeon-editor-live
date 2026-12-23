@@ -1,13 +1,16 @@
 //! The elder trees: a handful on the whole land, older than anything else on it. Each is one body like any other tree, only so big
-//! that one walks in among its roots. Its bark is as fine as furniture, for it is stood in front of; its leaves are coarse, for
-//! nobody is ever near them (`Mat::big`). In the cracks of the bark lives what shines (`Stuff::Glimmer`).
+//! that one walks in among its roots. Its foot is put together out of shapes, its crown is grown (`grow`, `tree`). In the cracks of the bark lives what shines (`Stuff::Glimmer`).
 
 use crate::Figure;
 use crate::palette::*;
-use crate::sdf::{Model, Shape::{Ball, Cyl}, ball};
+use crate::grain::Blueprint;
+use crate::grow::{self, Colonize, Dice, Skeleton, colonize};
+use crate::sdf::{Model, Shape::{Ball, Cyl}};
 use crate::space::*;
-use crate::{Stuff, Zone};
+use crate::tree::{Bark, Leaves, lay, masses};
+use crate::{NONE as NOBODY, Plan, Slot, Stuff, Zone};
 use std::f32::consts::TAU;
+use std::sync::OnceLock;
 
 const CROWN: Ramp = &[0x10231f, 0x1a3d2c, 0x2b5f35, 0x4b883b, 0x8ab548, 0xdfe37e];
 const HANGS: Ramp = &[0x1c2a26, 0x2f4738, 0x4c6a48, 0x73905a, 0xa3b877, 0xd4dda2];
@@ -33,27 +36,105 @@ static ROOT_VEINS: Seam = Seam { runs: root_cracked, rgb: LIGHT, stuff: Stuff::G
 static BEADS: Seam = Seam { runs: beaded, rgb: LIGHT, stuff: Stuff::Glimmer, glow: 150 };
 fn lined(p: V) -> bool { (p.2 * 9. + p.0 * 6.).sin() * (p.1 * 14. + p.2 * 5.).sin() > 0.72 }
 static LINING: Seam = Seam { runs: lined, rgb: LIGHT, stuff: Stuff::Glimmer, glow: 200 };
-/// Lit in patches, as light falls through more leaves.
-fn dapple(p: V) -> f32 { let s = (p.0 * 5.1).sin() * (p.1 * 6.3 + 1.).sin() + (p.2 * 5.7 + p.0 * 2.3).sin() + 0.5 * (p.1 * 17. + p.2 * 13.).sin(); if s > 0.85 { 0.9 } else if s < -0.8 { -0.9 } else { 0. } }
-
 /// What one of them is like.
-struct Shape { /// Of the trunk at the waist, and how high it is to the first bough.
-    thick: f32, clear: f32, /// How many boughs, how far out they go and how much they rise.
-    boughs: usize, out: f32, rise: f32, /// The size of a cloud of leaves.
-    cloud: f32, roots: usize, /// Which of the roots goes over in an arch that is walked under.
+struct Shape { /// Of the trunk at the waist.
+    thick: f32, roots: usize, /// Which of the roots goes over in an arch that is walked under.
     arch: usize }
-const BROAD: Shape = Shape { thick: 1.2, clear: 4., boughs: 7, out: 4.7, rise: 2.2, cloud: 1.55, roots: 9, arch: 2 };
+const BROAD: Shape = Shape { thick: 1.2, roots: 9, arch: 2 };
 
 fn some(i: usize, k: u32) -> f32 { hash(i as u32 * 13 + k * 7919 + 5) }
 
-pub fn build(m: &mut Model, _f: Figure) {
+/// How many places something hangs from.
+const STRANDS: usize = 44;
+
+/// The wood of its crown, grown from the top of the trunk into the room there is: masses with sky between them.
+fn bones(f: Figure) -> &'static Skeleton {
+    static ALL: OnceLock<Skeleton> = OnceLock::new();
+    let _ = f;
+    ALL.get_or_init(|| {
+        let mut d = Dice::new(977);
+        let mut s = Skeleton::default();
+        let mut on = s.add(v(0.1, 0.12, 2.9), crate::grow::NONE);
+        for k in 0..6 { on = s.add(v(0.1 - 0.035 * k as f32, 0.12 + 0.012 * k as f32, 3.12 + 0.22 * k as f32), on); }
+        let turn = d.roll();
+        let mut of = vec![];
+        for i in 0..7 { let r = d.between(1.05, 1.5); of.push((grow::polar(turn + (i as f32 + d.off(0.3)) / 7., d.between(3.3, 4.5), d.between(5.3, 6.7)), v(r, r, r * 0.6))); }
+        for i in 0..5 { let r = d.between(1., 1.4); of.push((grow::polar(turn + 0.08 + (i as f32 + d.off(0.3)) / 5., d.between(1.8, 2.9), d.between(7.1, 8.1)), v(r, r, r * 0.62))); }
+        for i in 0..3 { let r = d.between(0.9, 1.25); of.push((grow::polar(turn + i as f32 / 3., d.between(0.5, 1.2), d.between(8.6, 9.2)), v(r, r, r * 0.6))); }
+        let room = masses(&mut d, &of, 62);
+        colonize(&mut s, &room, Colonize { step: 0.22, kills: 0.48, feels: 12., up: v(0., 0., 0.04), keeps: 0.4, from: 3, most: 3200 });
+        s.thicken(1.);
+        let twig = TOP / (s.nodes[0].tips as f32).sqrt();
+        s.relocate().smooth(2).sag(0.004).thicken(twig);
+        s
+    })
+}
+/// How thick the trunk is where the crown grows out of it.
+const TOP: f32 = 0.84;
+const BARK: Bark = Bark { ramp: WOOD, twig: WOOD, ridges: 8., deep: 0.16, birch: false, flare: 0., high: 0. };
+const LEAVES: Leaves = Leaves { ramp: CROWN, apart: 0.62, wide: (0.42, 0.8), flat: 0.6, tufts: 8, each: 10, tuft: 0.22, hang: -0.14, big: 1.75, on: 4 };
+/// Boughs that are parts of their own, at most.
+const PARTS: usize = 24;
+
+/// Roots and trunk are put together, for one of them is a gate; the crown is grown; and the two are one body.
+pub(crate) fn blueprint(f: Figure) -> Blueprint {
+    let foot = crate::grain::sculpted(f);
+    let parts = crate::grain::at_rest(&foot, f);
+    let t = lay(977, bones(f).clone(), BARK, Some(LEAVES));
+    let nodes = &t.bones.nodes;
+    let each = nodes.iter().map(|n| n.bough as usize).max().unwrap_or(0).div_ceil(PARTS).max(1);
+    // The first part is all that was put together, the second the stem, and then come the boughs.
+    let part = |bough: u16| if bough == 0 { 1 } else { (bough as usize - 1) / each + 2 };
+    let mut rest = vec![V::default(), nodes[0].at];
+    for n in nodes { if part(n.bough) == rest.len() { rest.push(nodes[n.from as usize].at); } }
+    let Plan { slots, mut near, grain, .. } = foot.plan;
+    let mut slots: Vec<Slot> = slots.into_iter().map(|s| { let p = &parts[s.part as usize]; Slot { part: 0, at: p.put(s.at), normal: p.turn.go(s.normal), ..s } }).collect();
+    let n = slots.len();
+    slots.extend(t.laid.iter().map(|g| { let k = part(nodes[g.node as usize].bough); let zone = if g.zone == Zone::Heart { Zone::Torso } else { g.zone }; Slot { part: k as u16, at: g.at - rest[k], normal: g.normal, rgb: g.rgb, stuff: g.stuff, glow: 0, zone, worn: false, over: zone, core: false, big: g.big, thin: g.thin } }));
+    near.extend(t.near.iter().map(|o| o.map(|j| if j == NOBODY { NOBODY } else { j + n as u16 })));
+    // The stem holds on to the trunk all round, and what hangs from a bough to that bough.
+    let free = |near: &Vec<[u16; 6]>, i: usize| near[i].iter().position(|j| *j == NOBODY);
+    let tie = |near: &mut Vec<[u16; 6]>, a: usize, b: usize| if let (Some(i), Some(j)) = (free(near, a), free(near, b)) { if !near[a].contains(&(b as u16)) { near[a][i] = b as u16; near[b][j] = a as u16; } };
+    let all: Vec<V> = slots.iter().map(|s| s.at + rest[s.part as usize]).collect();
+    let reach = |near: &mut Vec<[u16; 6]>, i: usize, on: std::ops::Range<usize>, most: f32| {
+        if free(near, i).is_none() { return; }
+        let best = on.filter(|j| slots[*j].stuff == Stuff::Wood && free(near, *j).is_some()).map(|j| { let d = all[j] - all[i]; (d.dot(d), j) }).min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        if let Some((_, j)) = best.filter(|b| b.0 < most * most) { tie(near, i, j); }
+    };
+    let stem: Vec<usize> = (n..all.len()).filter(|i| slots[*i].part == 1 && slots[*i].stuff == Stuff::Wood && (3.3..3.9).contains(&all[*i].2)).step_by(2).collect();
+    for i in stem { reach(&mut near, i, 0..n, 0.5); }
+    // The top of each strand: whatever of it has nothing of its own over it.
+    let hangs: Vec<usize> = (0..n).filter(|i| slots[*i].stuff == Stuff::Creeper && all[*i].2 > 2.).collect();
+    // Before they were hung up they were tied to the nearest of the trunk, so that nothing was loose: that goes.
+    for &i in &hangs { for k in 0..6 { let j = near[i][k] as usize; if j < n && slots[j].stuff == Stuff::Wood { near[i][k] = NOBODY; for o in &mut near[j] { if *o as usize == i { *o = NOBODY; } } } } }
+    let tops: Vec<usize> = hangs.iter().copied().filter(|i| near[*i].iter().all(|j| *j == NOBODY || all[*j as usize].2 <= all[*i].2 + 0.01)).collect();
+    for i in tops { reach(&mut near, i, n..all.len(), 1.); }
+    whole(&mut near, &all);
+    let size = all.iter().fold((0f32, 0f32), |a, p| (a.0.max(p.0.hypot(p.1)), a.1.max(p.2)));
+    Blueprint { plan: Plan { slots, parts: rest.len(), size: (size.0 * 2., size.1), grain, flame: None, near, of: vec![], sections: vec![] }, rest }
+}
+/// Whatever is still loose is tied to the nearest that is not, and holes in the lists are closed.
+fn whole(near: &mut [[u16; 6]], at: &[V]) {
+    for o in near.iter_mut() { o.sort_by_key(|j| *j == NOBODY); }
+    let mut seen = vec![false; at.len()];
+    fn flood(near: &[[u16; 6]], seen: &mut [bool], from: usize) { let mut todo = vec![from]; seen[from] = true; while let Some(i) = todo.pop() { for j in near[i] { if j != NOBODY && !std::mem::replace(&mut seen[j as usize], true) { todo.push(j as usize); } } } }
+    flood(near, &mut seen, 0);
+    for i in 0..at.len() {
+        if seen[i] || near[i][5] != NOBODY { continue; }
+        let best = (0..at.len()).filter(|j| seen[*j] && near[*j][5] == NOBODY).map(|j| { let d = at[j] - at[i]; (d.dot(d), j) }).min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        let Some((_, j)) = best else { return };
+        for (a, b) in [(i, j), (j, i)] { let k = near[a].iter().position(|o| *o == NOBODY).unwrap(); near[a][k] = b as u16; }
+        flood(near, &mut seen, i);
+    }
+}
+
+pub fn build(m: &mut Model, f: Figure) {
     let s = BROAD;
-    let bark = mt(WOOD, -0.3).pat(trunk_bark).seam(&VEINS).of(Stuff::Wood);
-    let root = mt(WOOD, -0.2).pat(root_bark).seam(&ROOT_VEINS).of(Stuff::Wood);
-    let bough = mt(WOOD, -0.6).pat(root_bark).of(Stuff::Wood);
+    let bark = mt(WOOD, -0.3).pat(trunk_bark).seam(&VEINS).of(Stuff::Wood).big(1.25);
+    let root = mt(WOOD, -0.2).pat(root_bark).seam(&ROOT_VEINS).of(Stuff::Wood).big(1.25);
     let r = s.thick;
     // The trunk leans one way and then the other, and has a waist.
-    let line = [(v(0., 0., -0.2), r * 1.45), (v(0.06, -0.05, 1.1), r * 1.05), (v(0.16, 0.08, 2.3), r * 0.9), (v(0.02, 0.18, s.clear + 0.5), r * 0.86), (v(-0.2, 0.05, s.clear + 2.2), r * 0.5), (v(-0.1, -0.1, s.clear + 4.), r * 0.22)];
+    let line = [(v(0., 0., -0.2), r * 1.45), (v(0.06, -0.05, 1.1), r * 1.05), (v(0.16, 0.08, 2.3), r * 0.9), (v(0.05, 0.14, 3.5), r * 0.74)];
     m.on(Zone::Heart).limb(bark, line[0].0, line[1].0, line[0].1, line[1].1);
     m.join_limb(0.3, bark, line[1].0, line[2].0, line[1].1, line[2].1);
     m.on(Zone::Torso).join_limb(0.3, bark, line[2].0, line[3].0, line[2].1, line[3].1);
@@ -72,44 +153,19 @@ pub fn build(m: &mut Model, _f: Figure) {
     let p = [polar(a, r * 0.6, 2.35), polar(a + 0.1, r + 1.1, 2.75), polar(a + 0.16, r + 2.4, 2.45), polar(a + 0.12, r + 3.3, 1.3), polar(a + 0.06, r + 3.7, -0.2)];
     for (k, w) in p.windows(2).enumerate() { let t = [0.36, 0.33, 0.3, 0.3, 0.34]; m.join_limb(0.2, root, w[0], w[1], t[k], t[k + 1]); }
     // Behind it the trunk is open: a cleft as high as a door, and what lives in the bark is thick on its walls.
-    m.cut(mt(WOOD, -1.4).seam(&LINING).of(Stuff::Wood), Ball(v(0.85, 0.46, 1.25)), polar(a, r * 1.05, 0.85));
-    // The leader, and boughs that rest on nothing.
-    m.on(Zone::Torso).limb(bough, line[3].0, line[4].0, line[3].1, line[4].1).join_limb(0.2, bough, line[4].0, line[5].0, line[4].1, line[5].1);
-    let leaf = mt(CROWN, 0.1).pat(dapple).of(Stuff::Leaf).big(2.1).rough(1.1);
-    let moss = mt(HANGS, 0.2).of(Stuff::Creeper).seam(&BEADS).thin().big(1.15);
-    let mut strands: Vec<(V, f32)> = vec![];
-    let mut clouds: Vec<(V, f32, f32)> = vec![];
-    for i in 0..s.boughs {
-        let a = (i as f32 + 0.3 * some(i, 11)) * TAU / s.boughs as f32 + 0.3;
-        let low = s.clear + 0.15 + 0.9 * some(i, 12);
-        let far = s.out * (0.86 + 0.28 * some(i, 13));
-        let bend = (some(i, 14) - 0.5) * 0.7;
-        let p = [v(0.02, 0.15, low), polar(a, far * 0.36, low + 0.75), polar(a + bend * 0.6, far * 0.7, low + s.rise * 0.62), polar(a + bend, far, low + s.rise)];
-        m.on(if i % 2 == 0 { Zone::ArmL } else { Zone::ArmR }).limb(bough, p[0], p[1], 0.42, 0.33).join_limb(0.1, bough, p[1], p[2], 0.33, 0.22).join_limb(0.08, bough, p[2], p[3], 0.22, 0.1);
-        for (k, to) in [(0, -0.5), (1, 0.5)] {
-            let q = polar(a + bend * 0.6 + to, far * (0.88 + 0.16 * some(i, 20 + k)), low + s.rise * (0.8 + 0.35 * some(i, 22 + k)));
-            m.join_limb(0.06, bough, p[2], q, 0.16, 0.06);
-            clouds.push((q + v(0., 0., 0.25), s.cloud * (0.62 + 0.25 * some(i, 24 + k)), i as f32 * 0.07));
-            strands.push((q, 1.));
-        }
-        clouds.push((p[3] + v(0., 0., 0.35), s.cloud * (0.85 + 0.25 * some(i, 15)), 0.));
-        for k in 0..5 { let t = 0.25 + 0.17 * k as f32; let on = if t < 0.5 { p[1].lerp(p[2], t * 2.) } else { p[2].lerp(p[3], t * 2. - 1.) }; strands.push((on, 0.7 + 0.6 * some(i * 5 + k, 30))); }
-    }
-    // Over all of it.
-    for i in 0..5 { let a = i as f32 * TAU / 5. + 0.9; clouds.push((polar(a, s.out * 0.46, s.clear + s.rise + 1.75 + 0.5 * some(i, 40)), s.cloud * (0.95 + 0.2 * some(i, 41)), 0.4)); }
-    clouds.push((v(-0.1, 0., s.clear + s.rise + 2.9), s.cloud * 1.1, 0.7));
+    m.cut(mt(WOOD, -1.4).seam(&LINING).of(Stuff::Wood).big(1.25), Ball(v(0.85, 0.46, 1.25)), polar(a, r * 1.05, 0.85));
+    // What hangs from its boughs.
+    let moss = mt(HANGS, 0.2).of(Stuff::Creeper).seam(&BEADS).thin().big(1.5);
     m.on(Zone::Loose);
-    for (n, (at, r, up)) in clouds.iter().enumerate() {
-        let leaf = leaf.up(*up);
-        m.put(leaf, Ball(v(*r, *r, *r * 0.6)), *at);
-        // Its edge is made of smaller ones.
-        for k in 0..6 { let a = k as f32 * TAU / 6. + n as f32; let q = r * (0.36 + 0.18 * some(n * 7 + k, 50)); m.join(0.12, leaf, ball(q, q, q * 0.72), *at + polar(a, r * 0.82, r * (0.22 * some(n * 7 + k, 51) - 0.2))); }
-    }
-    for (n, (at, long)) in strands.iter().enumerate() {
+    let mut last: Vec<V> = vec![];
+    for (n, at) in bones(f).nodes.iter().enumerate().filter(|(_, n)| (0.05..0.34).contains(&n.r) && n.at.2 < 7.4 && n.at.0.hypot(n.at.1) > 1.5).map(|(i, n)| (i, n.at - v(0., 0., n.r * 0.6))) {
+        if last.len() >= STRANDS || last.iter().any(|o| (*o - at).len() < 0.85) { continue; }
+        last.push(at);
         for k in 0..4 {
             let i = n * 4 + k;
-            let from = *at + v((some(i, 60) - 0.5) * 0.7, (some(i, 61) - 0.5) * 0.7, 0.05);
-            let to = from + v((some(i, 62) - 0.5) * 0.12, (some(i, 63) - 0.5) * 0.12, -long * (0.55 + 1.1 * some(i, 64)));
+            let from = at + v((some(i, 60) - 0.5) * 0.5, (some(i, 61) - 0.5) * 0.5, 0.05);
+            let long = (0.5 + 1.7 * some(i, 64) * some(n, 65)).min(from.2 - 2.1);
+            let to = from + v((some(i, 62) - 0.5) * 0.14, (some(i, 63) - 0.5) * 0.14, -long);
             if k == 0 { m.limb(moss, from, to, 0.05, 0.02); } else { m.join_limb(0., moss, from, to, 0.05, 0.02); }
         }
     }

@@ -90,7 +90,7 @@ impl Laying {
 }
 
 /// Lays the grains. The skeleton has been thickened.
-fn lay(seed: u32, bones: Skeleton, bark: Bark, leaves: Option<Leaves>) -> Tree {
+pub(crate) fn lay(seed: u32, bones: Skeleton, bark: Bark, leaves: Option<Leaves>) -> Tree {
     let nodes = &bones.nodes;
     let mut l = Laying { laid: vec![], near: vec![], held: vec![] };
     let zone = |n: &Node| if n.bough == 0 { if n.run < 0.6 { Zone::Heart } else { Zone::Torso } } else if n.bough % 2 == 0 { Zone::ArmL } else { Zone::ArmR };
@@ -185,7 +185,7 @@ fn leaf(seed: u32, nodes: &[Node], l: &mut Laying, rings: &[std::ops::Range<usiz
     let first = l.laid.len();
     // How much is where, to know how dark it is there.
     const CELL: f32 = 0.22;
-    const N: i32 = 48;
+    const N: i32 = 56;
     let mut thick = vec![0f32; (N * N * N) as usize];
     let cell = |p: V| { let k = |x: f32| (x / CELL).floor() as i32; let (x, y, z) = (k(p.0) + N / 2, k(p.1) + N / 2, k(p.2)); if (0..N).contains(&x) && (0..N).contains(&y) && (0..N).contains(&z) { Some((z * N * N + y * N + x) as usize) } else { None } };
     // For each leaf, how high in its spray, and its tuft's own shade.
@@ -244,7 +244,7 @@ const BIRCH: Bark = Bark { ramp: BIRCH_BARK, twig: BIRCH_TWIG, ridges: 7., deep:
 const BROAD: Leaves = Leaves { ramp: OAK_LEAF, apart: 0.46, wide: (0.28, 0.54), flat: 0.65, tufts: 8, each: 11, tuft: 0.15, hang: -0.12, big: 1.25, on: 4 };
 
 /// Room for a crown: masses round about, thicker towards their outsides, with nothing between them.
-fn masses(dice: &mut Dice, of: &[(V, V)], many: usize) -> Vec<V> {
+pub(crate) fn masses(dice: &mut Dice, of: &[(V, V)], many: usize) -> Vec<V> {
     let mut out = vec![];
     for (mid, r) in of { for _ in 0..many { let b = dice.ball(); let l = b.len(); if l < 0.45 && dice.roll() < 0.7 { continue; } out.push(*mid + v(b.0 * r.0, b.1 * r.1, b.2 * r.2)); } }
     out
@@ -300,7 +300,7 @@ pub fn look(kind: Figure, v: u8) -> Figure {
     match (kind, v % 6) { (Oak, 1 | 4) => Oak1, (Oak, 2 | 5) => Oak2, (Pine, 1 | 3 | 5) => Pine1, (Birch, 1 | 3 | 5) => Birch1, _ => kind }
 }
 /// How far its crown reaches and between which heights it is.
-pub fn crown(f: Figure) -> (f32, f32, f32) { use Figure::*; match f { Oak | Oak1 | Oak2 => (3.2, 2.2, 7.), Pine | Pine1 => (2.1, 1.6, 7.2), Birch | Birch1 => (1.8, 2.6, 7.), _ => (0., 0., 0.) } }
+pub fn crown(f: Figure) -> (f32, f32, f32) { use Figure::*; match f { Oak | Oak1 | Oak2 => (3.2, 2.2, 7.), Pine | Pine1 => (2.1, 1.6, 7.2), Birch | Birch1 => (1.8, 2.6, 7.), _ if crate::elder::is(f) => (5.4, 4.6, 9.9), _ => (0., 0., 0.) } }
 
 /// Boughs that are parts of their own, at most.
 const PARTS: usize = 24;

@@ -182,6 +182,8 @@ impl Body {
     /// No more fire on it.
     pub(crate) fn douse(&mut self) { for i in 0..self.skin.len() { if self.skin[i].heat > ALIGHT { self.skin[i].heat = 0; self.singe(i, 0.8); } } self.hot = 0; }
     /// A place goes black, that much of the way, and stays so.
+    /// It goes out where it is, and is black from then on if it burnt.
+    pub(crate) fn chars(&mut self, i: usize, black: Option<[u8; 3]>) { let s = &mut self.skin[i]; if s.heat > ALIGHT { self.hot = self.hot.saturating_sub(1); } s.heat = 0; if let Some(c) = black { s.rgb = c; } self.touch(i); }
     fn singe(&mut self, i: usize, by: f32) { if let Some(s) = self.skin.get_mut(i) { s.rgb = std::array::from_fn(|c| (s.rgb[c] as f32 + ([22., 18., 17.][c] - s.rgb[c] as f32) * by) as u8); self.touch(i); } }
     /// How many grains no longer hang on the heart.
     pub(crate) fn adrift(&self, f: Figure) -> usize { let (mut a, mut b) = (Flood::default(), vec![]); self.loose(lean(f), &mut a, &mut b); b.len() }
@@ -450,7 +452,7 @@ impl World {
                 let (eye, line, flat) = match cut { Cut::Ball { eye, dir } => (eye, dir, None), Cut::Blade { eye, normal } => (eye, V(push.0, push.1, 0.), Some(normal)), Cut::None => unreachable!() };
                 let off = |i: usize| { let d = less(at(i), eye); let k = dot(d, line); (match flat { Some(n) => dot(d, n).abs(), None => (dot(d, d) - k * k).max(0.).sqrt() }, dot(d, d)) };
                 // Where on so much of it an edge lands is where it is looked at, and not whatever of it is nearest.
-                let ahead = flat.filter(|_| big).map(|n| line * n.2 - V(0., 0., dot(line, n))).map(|v| v * (1. / v.len()));
+                let ahead = flat.filter(|_| big || gem_matter::elder::is(f)).map(|n| line * n.2 - V(0., 0., dot(line, n))).map(|v| v * (1. / v.len()));
                 let aside = |i: usize| ahead.map_or(0., |v| { let d = less(at(i), eye); let k = dot(d, v); 1000. * (1. - k * k / dot(d, d)) });
                 let Some(hit) = held.clone().min_by(|a, b| { let v = |i| { let (o, d) = off(i); (o - 0.05).max(0.) * 100. + d + aside(i) }; v(*a).total_cmp(&v(*b)) }) else { return false };
                 // Wood takes a cut; what breaks in blocks takes no slit, and a hollow is chipped out of it.
@@ -1018,7 +1020,7 @@ impl World {
     pub(crate) fn ignite(&mut self, x: f32, y: f32, fuel: f32) -> bool {
         let (tx, ty) = (x.floor() as i32, y.floor() as i32);
         if tx < 0 || ty < 0 || tx >= self.floor.w || ty >= self.floor.h || !self.floor.tile(x, y).open() || self.floor.tile(x, y) == Tile::Water || self.fires.iter().any(|f| (f.x, f.y) == (tx, ty)) || self.fires.len() >= FIRES_MAX { return false; }
-        let wood = self.floor.things.iter().any(|t| !t.gone && takes_fire(t) && t.x.floor() as i32 == tx && t.y.floor() as i32 == ty);
+        let wood = self.floor.things.iter().any(|t| !t.gone && takes_fire(t) && t.x.floor() as i32 == tx && t.y.floor() as i32 == ty) || self.elder_on(tx, ty);
         let fuel = fuel.max(if wood { WOOD_BURNS } else { 0. }).max(self.fuel_on(tx, ty)).max(self.growth_fuel(tx, ty)).max(self.green_fuel(tx, ty)).max(self.door_fuel(x, y));
         if fuel <= 0. { return false; }
         self.fires.push(Fire { x: tx, y: ty, heat: 0.15, fuel });

@@ -59,3 +59,42 @@ fn they_are_the_same_every_time_and_none_live_below() {
     assert_eq!(a.flies.swarms, b.flies.swarms);
     assert!(World::new(7, gem_core::data::Delver::ALL[0]).flies.swarms.is_empty());
 }
+
+fn elder(w: &World) -> usize { w.floor.things.iter().position(|t| elder::is_elder(t.kind)).unwrap() }
+fn stand_at(w: &mut World, x: f32, y: f32, to: (f32, f32), pitch: f32) -> Input {
+    let p = &mut w.player;
+    (p.x, p.y, p.px, p.py) = (x, y, x, y);
+    p.weapon = gem_core::Weapon::Axe;
+    Input { aim: Some((to.1 - y).atan2(to.0 - x)), pitch, ..Default::default() }
+}
+#[test]
+fn an_axe_goes_into_a_root_and_the_tree_stands() {
+    let mut w = World::lab_elder(3);
+    let i = elder(&w);
+    // From the side the arch springs on, down at what runs out over the ground there.
+    let look = stand_at(&mut w, 21.2, 23.6, (17.5, 20.5), -0.3);
+    let all = plan(Figure::ElderBroad).slots.len() as u32;
+    for _ in 0..12 { for k in 0..60 { w.step(&Input { attack: k < 4, ..look }); } }
+    let p = w.prop(i).expect("a blow left a mark");
+    println!("{} of {all} left after twelve blows", p.body.left);
+    assert!(p.body.left < all && p.body.left as f32 > all as f32 * 0.9, "{} of {all}", p.body.left);
+    assert!(!w.floor.things[i].gone);
+    w.audit().unwrap();
+}
+#[test]
+fn a_fire_at_its_foot_leaves_a_scar_and_goes_out() {
+    let mut w = World::lab_elder(3);
+    let i = elder(&w);
+    let wood = |w: &World| w.prop(i).map_or(0, |p| p.body.skin.iter().filter(|s| s.held && s.stuff == Stuff::Wood).count());
+    let covers = w.floor.elder_covers(&w.floor.things[i]);
+    let mut lit = 0;
+    for j in covers { if lit < 4 && w.floor.tiles[j] == Tile::Floor { w.lab_light((j as i32 % w.floor.w) as f32 + 0.5, (j as i32 / w.floor.w) as f32 + 0.5); lit += 1; } }
+    run(&mut w, 6.);
+    assert!(w.prop(i).is_some_and(|p| p.body.hot > 0), "it took");
+    run(&mut w, 60.);
+    let p = w.prop(i).unwrap();
+    let all = plan(Figure::ElderBroad).slots.iter().filter(|s| s.stuff == Stuff::Wood).count();
+    println!("{} of {all} wood left, {} alight", wood(&w), p.body.hot);
+    assert!(p.body.skin.iter().filter(|s| s.held && s.rgb == [26, 22, 22]).count() > 60, "a scar");
+    assert!(p.body.hot == 0 && wood(&w) > all * 8 / 10);
+}

@@ -545,6 +545,7 @@ impl World {
         // Furniture breaks, and what is in it falls out. A flame does not stop a blade.
         let mut stopped = any;
         for i in 0..self.floor.things.len() {
+            if crate::elder::is_elder(self.floor.things[i].kind) { if !shove && self.elder_struck(i, face, reach.min(2.), damage, thrust, lit) { (any, stopped) = (true, true); } continue; }
             let t = &self.floor.things[i];
             let flame = is_alight(t);
             let (tx, ty, hangs) = (t.x, t.y, !is_breakable(t.kind));
@@ -597,6 +598,7 @@ impl World {
             }
             for (i, t) in self.floor.things.iter().enumerate().filter(|(_, t)| !t.gone && (takes_blows(t.kind) || is_alight(t))) {
                 // A torch hangs on the very wall that stops the ball.
+                if crate::elder::is_elder(t.kind) { if let Some((_, d)) = self.elder_met(i, a, far + 0.6, 0.08) { (far, mob, thing) = (d, None, Some(i)); } continue; }
                 if let Some(d) = meet(t.x, t.y, 0.38).filter(|d| *d < far + if t.kind == ThingKind::Torch && mob.is_none() { 0.2 } else { 0. }) { (far, mob, thing) = (d, None, Some(i)); }
             }
             let shard = if mob.is_none() && thing.is_none() { self.shard_ahead(a, far) } else { None };
@@ -1295,6 +1297,7 @@ impl World {
         self.shards_blown(x, y, BOMB_RADIUS);
         for i in 0..self.floor.things.len() {
             let t = &self.floor.things[i];
+            if crate::elder::is_elder(t.kind) { if !t.gone { self.elder_blown(i, x, y, BOMB_RADIUS); } continue; }
             let d = (t.x - x).hypot(t.y - y);
             if t.gone || d > BOMB_RADIUS { continue; }
             if is_breakable(t.kind) || t.kind == ThingKind::Boards { self.falls_apart(i, Some((x, y))); self.smash(i); }

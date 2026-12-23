@@ -40,7 +40,9 @@ fn rest(f: Figure) -> (Act, f32) {
 
 thread_local! { static SCENE: RefCell<Model> = RefCell::default(); }
 
-pub fn pose(b: &Blueprint, f: Figure, act: Act, t: f32, out: &mut Vec<Part>) { if crate::tree::is(f) { return crate::tree::pose(&b.rest, out); } SCENE.with_borrow_mut(|m| posed(m, &b.rest, f, act, t, out)); }
+/// Where the parts of one that is put together are at rest.
+pub(crate) fn at_rest(b: &Blueprint, f: Figure) -> Vec<Part> { let (mut out, (act, t)) = (vec![], rest(f)); SCENE.with_borrow_mut(|m| posed(m, &b.rest, f, act, t, &mut out)); out }
+pub fn pose(b: &Blueprint, f: Figure, act: Act, t: f32, out: &mut Vec<Part>) { if crate::tree::is(f) || crate::elder::is(f) { return crate::tree::pose(&b.rest, out); } SCENE.with_borrow_mut(|m| posed(m, &b.rest, f, act, t, out)); }
 fn posed(m: &mut Model, rest: &[V], f: Figure, act: Act, t: f32, out: &mut Vec<Part>) {
     let k = scale(f);
     figure(m, f, act, t);
@@ -74,8 +76,8 @@ fn in_sight(f: Figure, rest: &[V], slots: &mut Vec<Slot>, spots: &mut Vec<V>, pl
     let mut keep = seen.iter(); plate.retain(|_| *keep.next().unwrap());
 }
 
-pub fn blueprint(f: Figure) -> Blueprint {
-    if let Some(b) = crate::tree::blueprint(f) { return b; }
+pub fn blueprint(f: Figure) -> Blueprint { if let Some(b) = crate::tree::blueprint(f) { b } else if crate::elder::is(f) { crate::elder::blueprint(f) } else { sculpted(f) } }
+pub(crate) fn sculpted(f: Figure) -> Blueprint {
     let mut m = Model::default();
     let (act, t) = rest(f);
     figure(&mut m, f, act, t);

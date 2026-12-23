@@ -1001,3 +1001,20 @@ pub mod flies {
     pub const CALMS: f32 = 14.;
     pub const STARTLES: f32 = 2.5;
 }
+/// What an elder tree takes: `crate::elder`.
+pub mod elder {
+    /// How far beside the line of a blow it still meets something.
+    pub const WIDE: f32 = 0.16;
+    /// How often fire goes on from grain to grain, in steps; and how high a fire on the ground licks, and how gladly it is taken.
+    pub const BURNS_EVERY: u32 = 14;
+    pub const LICKS: f32 = 1.3;
+    pub const TAKES: f32 = 0.05;
+    /// What of that living wood and leaves let through. Wood by itself goes out: each grain lights less than one other.
+    pub const WOOD_WET: f32 = 0.04;
+    pub const LEAF_WET: f32 = 0.12;
+    pub const CATCHES: f32 = 0.7;
+    /// A grain that burns ends so often, and so much of the wood that does is gone and not only black.
+    pub const ENDS: f32 = 0.08;
+    pub const EATEN: f32 = 0.3;
+    pub const BOMB_BITES: i32 = 14;
+}

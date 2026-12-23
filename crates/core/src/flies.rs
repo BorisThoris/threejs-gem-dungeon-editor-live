@@ -55,7 +55,8 @@ impl World {
         let air = over(7., 13., k.warm) * (1. - over(0.02, 0.2, k.rain)) * (1. - over(0., 0.1, k.snow)) * (1. - over(2.2, 5., k.wind));
         // Best after rain, when all is wet and still.
         let near = self.fires.iter().any(|f| f.heat > 0.3 && (f.x as f32 + 0.5 - s.x).hypot(f.y as f32 + 0.5 - s.y) < s.r + 3.);
-        if near { 0. } else { hour(k.hour) * air * (0.7 + 0.3 * k.soaked) }
+        let burns = self.props.iter().any(|p| p.body.hot > 60 && { let t = &self.floor.things[p.thing]; (t.x - s.x).hypot(t.y - s.y) < s.r + 3. });
+        if near || burns { 0. } else { hour(k.hour) * air * (0.7 + 0.3 * k.soaked) }
     }
     /// As many as there would be had the evening always been like this.
     pub(crate) fn flies_settle(&mut self) { for i in 0..self.flies.swarms.len() { let s = self.flies.swarms[i]; (self.flies.swarms[i].out, self.flies.swarms[i].shy) = (self.flies_want(&s), 0.); } }

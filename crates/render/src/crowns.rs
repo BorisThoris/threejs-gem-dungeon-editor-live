@@ -13,7 +13,7 @@ pub fn near(w: &World, level: &Level, eye: [f32; 3]) -> [[f32; 4]; MANY * 2] {
     let mut out = [[0.; 4]; MANY * 2];
     if !w.sky.on { return out; }
     let far = |t: &gem_core::map::Thing| (t.x - eye[0]).hypot(t.y - eye[1]);
-    let mut all: Vec<_> = w.floor.things.iter().enumerate().filter(|(i, t)| !t.gone && is_tree(t.kind) && far(t) < FAR && w.prop(*i).is_none_or(|p| p.body.left as usize * 2 > p.body.skin.len())).map(|(_, t)| t).collect();
+    let mut all: Vec<_> = w.floor.things.iter().enumerate().filter(|(i, t)| !t.gone && (is_tree(t.kind) || gem_core::elder::is_elder(t.kind)) && far(t) < FAR && w.prop(*i).is_none_or(|p| p.body.left as usize * 2 > p.body.skin.len())).map(|(_, t)| t).collect();
     all.sort_by(|a, b| far(a).total_cmp(&far(b)).then(a.id.cmp(&b.id)));
     for (k, t) in all.into_iter().take(MANY).enumerate() {
         let Some((f, face)) = stance(t) else { continue };
