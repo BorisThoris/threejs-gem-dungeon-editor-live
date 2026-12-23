@@ -6,6 +6,10 @@
 //!     capture lab   <folder> --do "at 9.5 8; to 9.5 4.5; hold; hit; shot armour"      (or --script FILE; every word it knows: `lab` below)
 //!                       [--lab-room cistern|oilstore|smithy|nest|kitchen|overgrown|rot|sluice|slagvault|vault|boss|..]   (one of the dungeon's own rooms, see `scene::Place`; says where everything in it is)
 //!
+//!     capture scenes <folder> --script FILE [--only WORD]     (many scenes on one device, each as if it were alone: `capture/scenes.rs`; `scripts/eyes.mjs` runs it)
+//!     capture names                                           (every creature, stuff and room there is, for scripts)
+//!     capture film  <out.mp4> --tape FILE [--from S] [--seconds S]      (a run that was recorded: see `gem_core::tape`)
+//!
 //! The bot plays, so a seed and a time always give the same picture.
 
 use gem_core::bot::Bot;
@@ -16,11 +20,15 @@ use gem_render::Renderer;
 use gem_ui::{Device, Press, Ui};
 use std::io::Write;
 
+#[path = "capture/scenes.rs"]
+mod scenes;
+
 struct Args(Vec<String>);
 impl Args {
     fn get(&self, k: &str) -> Option<&str> { self.0.iter().position(|a| a == k).and_then(|i| self.0.get(i + 1)).map(|s| s.as_str()) }
     fn num(&self, k: &str, or: f32) -> f32 { self.get(k).and_then(|s| s.parse().ok()).unwrap_or(or) }
     fn has(&self, k: &str) -> bool { self.0.iter().any(|a| a == k) }
+    fn size(&self) -> (u32, u32) { self.get("--size").unwrap_or("1920x1080").split_once('x').map(|(w, h)| (w.parse().unwrap(), h.parse().unwrap())).unwrap() }
 }
 
 /// Where everything is in the room the player stands in, for writing scripts by.
@@ -31,10 +39,33 @@ fn told(w: &World) {
     for m in &w.mobs { println!("{:?} {} {}{}", m.kind, m.x, m.y, if m.clad { " clad" } else { "" }); }
 }
 
-struct Studio { gfx: Renderer, game: Game, hud: bool }
+/// The game as these words ask for it, before anything has been drawn.
+fn opened(a: &Args) -> Game {
+    let mut game = Game::new(&gem_art::Atlas::load(), Store::Nowhere);
+    game.settings.shake = !a.has("--steady");
+    if a.0.first().is_some_and(|c| c == "lab") {
+        let seed = a.num("--seed", 5.) as u32;
+        match a.get("--lab-room") {
+            Some(name) => { game.lab_place(seed, gem_core::scene::Place::named(name).unwrap_or_else(|| panic!("no room called {name}"))); told(game.world.as_ref().unwrap()); }
+            None => game.lab(seed),
+        }
+    }
+    else if a.get("--screen") != Some("title") {
+        game.bot = Some(Bot::new(!a.has("--direct")));
+        game.start(Delver::ALL[a.num("--delver", 0.) as usize % Delver::ALL.len()], Some(a.num("--seed", 7.) as u32));
+        let depth = a.num("--depth", 1.) as u32;
+        let w = game.world.as_mut().unwrap();
+        while w.depth < depth && depth <= 3 { let text = w.checkpoint().replace(&format!("depth={}", w.depth), &format!("depth={}", w.depth + 1)); *w = World::resume(&text).unwrap(); }
+        if depth == 4 { w.phase = Phase::Crossroads; w.face_crown(); }
+    }
+    game
+}
+
+struct Studio { gfx: Renderer, game: Game, hud: bool, /// Whether what the world was like goes beside every picture.
+    sums: bool }
 impl Studio {
     fn new(a: &Args) -> Studio {
-        let size = a.get("--size").unwrap_or("1920x1080").split_once('x').map(|(w, h)| (w.parse().unwrap(), h.parse().unwrap())).unwrap();
+        let size = a.size();
         let mut d = wgpu::InstanceDescriptor::new_without_display_handle();
         d.backends = wgpu::Backends::DX12 | wgpu::Backends::VULKAN;
         // Dozen, the only way to the card from inside WSL, does not claim to be all of Vulkan.
@@ -43,30 +74,19 @@ impl Studio {
         let gfx = pollster::block_on(Renderer::new(&wgpu::Instance::new(d.with_env()), None, size.0, size.1, (w, h, &px))).expect("a renderer");
         // Never film on a software renderer.
         assert!(gfx.info().contains("NVIDIA") || a.has("--any-gpu"), "not the graphics card: {}", gfx.info());
-        let mut game = Game::new(&gem_art::Atlas::load(), Store::Nowhere);
-        game.settings.shake = !a.has("--steady");
-        if a.0.first().is_some_and(|c| c == "lab") {
-            let seed = a.num("--seed", 5.) as u32;
-            match a.get("--lab-room") {
-                Some(name) => { game.lab_place(seed, gem_core::scene::Place::named(name).unwrap_or_else(|| panic!("no room called {name}"))); told(game.world.as_ref().unwrap()); }
-                None => game.lab(seed),
-            }
-        }
-        else if a.get("--screen") != Some("title") {
-            game.bot = Some(Bot::new(!a.has("--direct")));
-            game.start(Delver::ALL[a.num("--delver", 0.) as usize % Delver::ALL.len()], Some(a.num("--seed", 7.) as u32));
-            let depth = a.num("--depth", 1.) as u32;
-            let w = game.world.as_mut().unwrap();
-            while w.depth < depth && depth <= 3 { let text = w.checkpoint().replace(&format!("depth={}", w.depth), &format!("depth={}", w.depth + 1)); *w = World::resume(&text).unwrap(); }
-            if depth == 4 { w.phase = Phase::Crossroads; w.face_crown(); }
-        }
-        Studio { gfx, game, hud: !a.has("--no-hud") }
+        Studio { gfx, game: opened(a), hud: !a.has("--no-hud"), sums: false }
+    }
+    /// Plays up to where the picture is wanted.
+    fn wait(&mut self, a: &Args) {
+        for _ in 0..(a.num("--at", 6.) * 60.) as u32 { self.frame(1. / 60., Press::default()); }
+        if a.get("--screen") == Some("pause") { self.frame(1. / 60., Press { pause: true, ..Default::default() }); for _ in 0..40 { self.frame(1. / 60., Press::default()); } }
     }
     fn save(&mut self, path: &str) {
         let (w, h, px) = self.gfx.read_pixels();
         let mut e = png::Encoder::new(std::io::BufWriter::new(std::fs::File::create(path).unwrap()), w, h);
         e.set_color(png::ColorType::Rgba);
         e.write_header().unwrap().write_image_data(&px).unwrap();
+        if let Some(w) = self.game.world.as_ref().filter(|_| self.sums) { std::fs::write(std::path::Path::new(path).with_extension("txt"), scenes::sums(w)).unwrap(); }
     }
     /// Returns how long it took, and how much of that was the game's: the rest is the renderer's. Milliseconds.
     fn frame(&mut self, dt: f32, press: Press) -> (f32, f32) { self.play(dt, press, Input::default()) }
@@ -127,10 +147,8 @@ impl Reel {
 ///     move X Y to X Y P S (walks and turns there in S seconds, P the pitch) | panel [off] | lens Stuff|Zone|Heat|Bonds|Worn|Hangs|Carries|Wet|Owner|Off | shot NAME
 ///     page Paint|SetDown|Harm|Why|Bank|Scene|Cost [ROW TO] (the workbench, and one row of it turned to this; an underscore is a space) | do (what the page does, where you look) | back | stop | go (the lab's clock) | bring (the scene last kept, out of its line of text)
 ///     set calm|flashes|contrast|captions|marks|touch [off]
-fn lab(s: &mut Studio, dir: &str) {
+fn lab(s: &mut Studio, dir: &str, text: &str) {
     use gem_core::Mode;
-    let given = |k: &str| std::env::args().skip_while(|a| a != k).nth(1);
-    let text = given("--script").map(|f| std::fs::read_to_string(f).unwrap()).or(given("--do")).unwrap_or("wait 1; shot lab".into());
     std::fs::create_dir_all(dir).unwrap();
     let mut held = false;
     let mut kept = String::new();
@@ -157,7 +175,7 @@ fn lab(s: &mut Studio, dir: &str) {
             "guard" => { world.lab_guard(n(1), n(2), w.get(3) == Some(&"clad")); }
             "beast" => {
                 use gem_core::map::MobKind::*;
-                let k = [Warden, Bonehand, Rat, Harrier, Cutpurse, Husk, Louse, Stoat, Golem, Clockwork, Slime, Gob].into_iter().find(|k| format!("{k:?}") == w[1]).unwrap_or_else(|| panic!("no beast called {}", w[1]));
+                let k = gem_core::tries::MOBS.into_iter().find(|k| format!("{k:?}") == w[1]).unwrap_or_else(|| panic!("no beast called {}", w[1]));
                 world.lab_beast(k, n(2), n(3));
                 // What is small has its own business.
                 for m in world.mobs.iter_mut().filter(|m| !matches!(m.kind, Rat | Louse | Stoat)) { m.set(Mode::Chase); m.timer = 60.; }
@@ -184,7 +202,7 @@ fn lab(s: &mut Studio, dir: &str) {
             "cap" => { world.lab_cap(n(1), n(2)); }
             "open" => { let (x, y) = (world.player.x, world.player.y); let i = world.floor.things.iter().filter(|t| t.kind == gem_core::map::ThingKind::Sluice).min_by(|a, b| (a.x - x).hypot(a.y - y).total_cmp(&(b.x - x).hypot(b.y - y))).expect("a gate").id; world.lab_open(i); }
             "hollow" => world.lab_hollow(n(1), n(2), n(3) as i32),
-            "lamp" => { world.lab_lamp((n(1), n(2)), (n(3), n(4))); }
+            "lamp" if w.len() > 3 => { world.lab_lamp((n(1), n(2)), (n(3), n(4))); }
             "post" => { world.lab_rest(gem_core::map::ThingKind::Post, n(1), n(2)); }
             "boards" => { world.lab_rest(gem_core::map::ThingKind::Boards, n(1), n(2)); }
             "door" => { let b = [gem_core::map::Biome::Timber, gem_core::map::Biome::Stone, gem_core::map::Biome::Moss, gem_core::map::Biome::Cistern, gem_core::map::Biome::Ember, gem_core::map::Biome::Bone]; *world = gem_core::World::lab_door(n(1) as u32, *b.iter().find(|b| format!("{b:?}") == w[2]).expect("a biome")); s.game.view.yaw = world.player.face; }
@@ -243,7 +261,6 @@ fn lab(s: &mut Studio, dir: &str) {
         }
     }
     if let Some(r) = reel { r.cut(); }
-    println!("{}", s.gfx.info());
 }
 
 /// Milliseconds this thread has actually run, whatever the clock on the wall says; 0 where nobody can tell.
@@ -279,15 +296,17 @@ const NOMINAL_GHZ: f64 = 2.9;
 
 fn main() {
     let a = Args(std::env::args().skip(1).collect());
+    if a.0.first().is_some_and(|c| c == "names") { return scenes::names(); }
+    if a.0.first().is_some_and(|c| c == "scenes") { return scenes::all(&a); }
     let mut s = Studio::new(&a);
     match a.0.first().map(|s| s.as_str()) {
         Some("shot") => {
-            for _ in 0..(a.num("--at", 6.) * 60.) as u32 { s.frame(1. / 60., Press::default()); }
-            if a.get("--screen") == Some("pause") { s.frame(1. / 60., Press { pause: true, ..Default::default() }); for _ in 0..40 { s.frame(1. / 60., Press::default()); } }
+            s.wait(&a);
             s.save(&a.0[1]);
             let w = s.game.world.as_ref();
             println!("{} | {}", s.gfx.info(), w.map_or("title".into(), |w| format!("depth {} room {} {:?} lives {} gems {}", w.depth, w.player.room, w.phase, w.player.lives, w.player.gems)));
         }
+        Some("film") if a.has("--tape") => scenes::tape(&mut s, &a),
         Some("film") => {
             let (from, secs, fps) = (a.num("--from", 0.), a.num("--seconds", 20.), a.num("--fps", 60.));
             for _ in 0..(from * 60.) as u32 { s.frame(1. / 60., Press::default()); }
@@ -295,7 +314,7 @@ fn main() {
             for _ in 0..(secs * fps) as u32 { s.frame(1. / fps, Press::default()); reel.take(&mut s); }
             reel.cut();
         }
-        Some("lab") => lab(&mut s, &a.0[1]),
+        Some("lab") => { let text = a.get("--script").map(|f| std::fs::read_to_string(f).unwrap()).or(a.get("--do").map(String::from)).unwrap_or("wait 1; shot lab".into()); lab(&mut s, &a.0[1], &text); println!("{}", s.gfx.info()); }
         Some("bench") => {
             // Figures are sampled while the title is up, so that is not part of a frame.
             while !gem_matter::warm(std::time::Duration::MAX) {}

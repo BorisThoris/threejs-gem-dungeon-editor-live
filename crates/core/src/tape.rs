@@ -330,14 +330,16 @@ impl Write for Sum { fn write_str(&mut self, s: &str) -> std::fmt::Result { for 
 /// A number for every part of the world that decides how it goes on, by name. Field by field, so that a build in which
 /// something has got a new field can still be held to a tape from before it.
 ///
-/// Not in it, because nothing follows from them: words (`notice`, `prompt`, `lore.unknown`), `events`, `lights`, colours, `rev`s,
+/// Not in it, because nothing follows from them: words (`notice`, `prompt`, `lore.unknown`), `events`, `lights`, `tread`, `traces` and `smoke`, colours, `rev`s,
 /// what is worked out afresh from the rest (the fields that lead somewhere, `Below`) and room to work in. Not in it, because
 /// they are private to their modules: which body a grain is climbing onto, how pieces and lost weapons tumble (a piece is only counted), how
 /// fast furniture sinks, which way round a creature circles, oil about to drip, whether a door's leaf is lit, and the place at
 /// which pools, growth and marks go on. Those show in what is here as soon as they do anything, so at worst a parting is named a mark late.
-fn sums(w: &World) -> Vec<(&'static str, u64)> {
+pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
     let part = |name: &'static str, go: &dyn Fn(&mut Sum)| { let mut h = Sum::new(); go(&mut h); (name, h.0) };
-    let (s, p, f) = (&w.sim, &w.player, &w.floor);
+    // Every field by name, so that a new one has to be thought of here. Those with an underscore are left out for the reasons above.
+    let World { seed: _, cycle: _, delver: _, floor: f, depth: _, phase: _, phase_t: _, time: _, dwell: _, grains: _, fires: _, building: _, pools: _, props: _, lost: _, stores, met: _, growth: _, player: p, mobs: _,
+        lights: _, alarm: _, heat: _, warden_says: _, toll: _, prompt: _, secrets, notice: _, notice_at: _, mapped: _, lore: _, arena: _, boss: _, memory: _, stats: _, ended_by: _, deeds: _, events: _, tread: _, traces: _, smoke: _, sim: s } = w;
     vec![
         part("run", &|h| {
             h.i(&[w.seed as i32, w.cycle as i32, w.depth as i32, w.delver as i32, w.phase as i32, w.toll, w.stats.taken, w.stats.spent, w.stats.lives_lost, w.stats.kills, w.stats.rooms]);
@@ -393,9 +395,17 @@ fn sums(w: &World) -> Vec<(&'static str, u64)> {
             for m in &w.building.marked { h.i(&[m.x, m.y]); for c in &m.chips { h.n(c.side as u64); h.f(&[c.along, c.h, c.r]); } }
             for k in w.building.weak.iter().chain(&s.gaps) { h.i(&[k.x, k.y, k.room as i32]); h.f(&[k.ground, k.left]); }
             for k in &w.building.falls { h.n(k.thing as u64); h.f(&[k.x, k.y, k.at]); }
+            h.n(w.building.rests.len() as u64);
+        }),
+        part("stores", &|h| for k in stores { h.u(&[k.gate, k.stuff as usize]); h.f(&[k.left, k.from.unwrap_or(-1.)]); }),
+        part("secrets", &|h| {
+            for k in &secrets.hollows { h.b(&[k.open]); }
+            for k in &secrets.stowed { h.u(&[k.thing]); }
+            for k in &secrets.seams { h.u(&[k.thing]); h.f(&[k.left]); }
+            for k in &secrets.frozen { h.f(&[k.at.0, k.at.1]); }
         }),
         part("furniture", &|h| for k in &w.props { h.n(k.thing as u64); h.n(k.holds.map_or(0, |s| s as u64 + 1)); h.f(&[k.left, k.hole.0, k.hole.1, k.sunk]); h.body(&k.body); }),
-        part("lost", &|h| for l in &w.lost { h.i(&[l.id as i32, l.owner as i32, l.figure as i32]); h.b(&[l.rests, l.suit.is_some()]); h.f(&[l.at.0, l.at.1, l.at.2, l.v.0, l.v.1, l.v.2, l.spin.0, l.spin.1, l.spin.2, l.t, l.suit.unwrap_or(0.)]); h.body(&l.body); }),
+        part("lost", &|h| for l in &w.lost { h.i(&[l.id as i32, l.owner as i32, l.figure as i32]); h.b(&[l.rests, l.suit.is_some()]); h.f(&[l.at.0, l.at.1, l.at.2, l.v.0, l.v.1, l.v.2, l.spin.0, l.spin.1, l.spin.2, l.t, l.suit.unwrap_or(0.)]); for q in &l.parts { h.f(&[q.at.0, q.at.1, q.at.2]); } if let Some(k) = &l.shard { h.f(&[k.mass]); h.b(&[k.rooted]); h.n(k.of as u64); } h.body(&l.body); }),
         part("grains", &|h| { for g in &w.grains { h.grain(g); } h.n(s.pieces.len() as u64); for (i, k) in s.heaps.iter().enumerate().filter(|k| *k.1 > 0) { h.n((i as u64) << 16 | *k as u64); } }),
         part("fires", &|h| { for k in &w.fires { h.i(&[k.x, k.y]); h.f(&[k.heat, k.fuel]); } for (at, by) in &s.sparks { h.i(&[at.0, at.1, *by as i32]); } for at in &s.doused { h.i(&[at.0, at.1]); } }),
         part("pools", &|h| for c in &w.pools.cells { h.n((c.at as u64) << 8 | c.stuff as u64); h.f(&[c.deep, c.warm]); }),
@@ -410,7 +420,7 @@ fn sums(w: &World) -> Vec<(&'static str, u64)> {
         part("trials", &|h| {
             if let Some(a) = &w.arena { h.f(&[a.x, a.y, a.from, a.until, a.angle, a.inner, a.outer]); h.i(&[a.arms as i32, a.room]); }
             if let Some(m) = &w.memory { h.i(&[m.room, m.show, m.expect as i32]); h.i(&m.order); h.f(&[m.t]); h.b(&[m.playing]); }
-            if let Some(b) = &w.boss { h.i(&[b.hp, b.max, b.beat]); h.f(&[b.x, b.y, b.progress, b.radius]); h.b(&[b.warning, b.outer]); }
+            if let Some(b) = &w.boss { h.i(&[b.hp, b.max, b.beat]); h.f(&[b.x, b.y, b.progress, b.radius]); h.b(&[b.warning, b.outer]); let c = &b.crown; h.n(c.by as u64); h.f(&[c.to, c.fed]); h.u(&[c.runs, c.dam.map_or(0, |d| d + 1)]); }
         }),
         part("the Warden's mind", &|h| { let m = &s.warden; h.f(&[m.lured_until, m.scent_at, m.back_at, m.beat_at, m.search, m.braced_until, m.bit_until, s.stolen, s.pulled]); h.b(&[m.learned, m.kept_out]); h.i(&[m.wounds]); }),
         part("the rest", &|h| {

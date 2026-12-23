@@ -81,7 +81,14 @@ impl Renderer {
             }
         };
         let format = surface.as_ref().map_or(TextureFormat::Rgba8Unorm, |s| s.1.format);
-        let gpu = Gpu::new(&adapter, device, queue, format, sheet, &atlas);
+        Ok(Renderer::over(Gpu::new(&adapter, device, queue, format, sheet, &atlas), surface, format, w, h, atlas))
+    }
+
+    /// One that has drawn nothing yet, at a size of its own, on the same card: for many pictures, none of which may show what was
+    /// drawn before it. Without a window only.
+    pub fn afresh(self, w: u32, h: u32) -> Renderer { Renderer::over(self.gpu, None, self.format, w.max(1), h.max(1), Atlas::load()) }
+
+    fn over(gpu: Gpu, surface: Option<(Surface<'static>, SurfaceConfiguration)>, format: TextureFormat, w: u32, h: u32, atlas: Atlas) -> Renderer {
         let scale = scale_for(w, h);
         let size = scene_size(w, h, scale);
         let targets = gpu.targets(size.0, size.1);
@@ -92,7 +99,7 @@ impl Renderer {
             bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., lens: Default::default(),
         };
         r.offscreen();
-        Ok(r)
+        r
     }
 
     fn offscreen(&mut self) {

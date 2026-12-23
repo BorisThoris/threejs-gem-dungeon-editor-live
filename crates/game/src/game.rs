@@ -72,6 +72,8 @@ impl Game {
         self.tape.as_ref().map(|r| r.tape())
     }
     fn roll(&mut self, start: Start) { if self.taping { self.tape = self.world.as_ref().and_then(|w| Recorder::new(start, w)); } }
+    /// Shows a world that somebody else moves: its time stands still here, and whatever is in its `events` is seen and heard.
+    pub fn watch(&mut self, w: World) { self.enter(w); self.tools.still = true; }
     fn enter(&mut self, w: World) {
         self.tools.rest();
         self.tape = None;
@@ -149,7 +151,8 @@ impl Game {
         if clock.still {
             // Nothing moves but the head, or exactly one step is taken, whatever the frame was worth.
             (self.held, self.owed, self.alpha) = (0., 0., 1.);
-            if clock.steps == 0 { return; }
+            // Whoever moves the world from outside, as a tape does, has left here what came of it.
+            if clock.steps == 0 { if !self.lab { self.events.append(&mut w.events); } return; }
             clock.steps -= 1;
             self.owed = DT;
         } else if self.held > 0. { self.held -= dt; return; } else { self.owed += dt / clock.slow as f32; }
