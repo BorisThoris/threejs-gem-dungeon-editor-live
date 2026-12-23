@@ -79,7 +79,7 @@ fn what_lies_on_it_weighs_it_down() {
     let before: f32 = w.chains_asked().iter().sum();
     // One lump of iron and stone after another is laid on it, each a finger over what is there.
     let mut lay = vec![];
-    for k in 0..4 {
+    for k in 0..2 {
         let top = piece(&w, id).unwrap().at.2 + 0.5;
         let l = w.lab_piece(Figure::Fallen, 8.5, 7.5 + (k % 2) as f32 * 0.1, top + 0.05 + 0.36 * (k / 2) as f32);
         lay.push(l);
@@ -87,6 +87,7 @@ fn what_lies_on_it_weighs_it_down() {
         println!("{k}: weighs {:.0}, lies at {:?}; the boulder at {:?}, chains {:?}", piece(&w, l).map_or(0., |l| l.shard.as_ref().unwrap().mass), piece(&w, l).map(|l| l.at), piece(&w, id).map(|l| l.at), w.chains_asked());
     }
     let l = piece(&w, id).expect("whole yet");
+    for k in &lay { assert!(piece(&w, *k).is_some_and(|q| q.at.2 > l.at.2 + 0.3), "it lies on it yet"); }
     let now: f32 = w.chains_asked().iter().sum();
     assert!(now < before * 0.8 || l.at.2 < high - 0.1, "{before} to {now}, {high} to {}", l.at.2);
 }
@@ -95,13 +96,14 @@ fn what_lies_on_it_weighs_it_down() {
 fn chipped_lighter_it_pulls_less() {
     let mut w = lab();
     let id = w.moor(8.5, 7.5, 0.);
-    let falls = |w: &World| piece(w, id).unwrap().shard.as_ref().map(|s| s.falls).unwrap();
-    let was = falls(&w);
+    // How hard all of it pulls upwards, in grains of stone.
+    let pull = |w: &World| piece(w, id).unwrap().shard.as_ref().map(|s| -s.falls * s.mass).unwrap();
+    let was = pull(&w);
     (w.player.x, w.player.y) = (8.5, 8.75);
     for t in 0..60 * 14 { w.player.lives = 9; w.step(&Input { aim: Some(-std::f32::consts::FRAC_PI_2), pitch: 0.1, attack: t % 60 == 0, ..Default::default() }); if piece(&w, id).is_none() { break; } }
     let l = piece(&w, id).expect("still held");
-    println!("falls {was:.2} to {:.2}, {} grains left", falls(&w), l.body.left);
-    assert!((falls(&w) - was).abs() > 0.01 && chains(&w) == 2);
+    println!("pulls {was:.0} to {:.0}, {} grains left", pull(&w), l.body.left);
+    assert!(pull(&w) < was * 0.95 && chains(&w) == 2);
 }
 
 #[test]
