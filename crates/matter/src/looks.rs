@@ -39,7 +39,7 @@ const ASHES: [f32; 3] = [124., 116., 112.];
 const RUSTS: [[f32; 3]; 3] = [[58., 27., 24.], [100., 50., 34.], [138., 80., 46.]];
 const PALE: [f32; 3] = [190., 186., 200.];
 const CRACK: [f32; 3] = [14., 11., 16.];
-const RIME: [f32; 3] = [146., 202., 255.];
+const RIME: [f32; 3] = [176., 226., 255.];
 
 impl Stuff {
     /// The colour of a fresh break, where it is not simply a lighter one.
