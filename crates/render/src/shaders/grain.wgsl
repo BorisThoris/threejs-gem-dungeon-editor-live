@@ -18,6 +18,8 @@ struct Surface { @location(0) color: vec4f, @location(1) shape: vec4f }
 fn texel(i: u32) -> vec2i { return vec2i(i32(i & 2047u), i32(i >> 11u)); }
 fn head(b: u32, k: u32) -> vec4u { return textureLoad(heads, texel(b * 4u + k), 0); }
 
+/// How wide a leaf may be, in pixels of a picture 640 wide.
+const LEAF_WIDE: f32 = 4.0;
 // The square for a grain at p facing n, `side` across in the world when seen square on, at most `most` pixels. `seed` picks its flicker when it burns.
 fn square(i: u32, p: vec3f, n: vec3f, side: f32, rgb: vec3f, glow_in: f32, burn: u32, gloss: u32, seed: f32, most: f32, leaf: bool) -> Mid {
     var o: Mid;
@@ -239,7 +241,9 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
         grown *= near;
     }
     let own_side = select(1.0, 1.18 / lean, thin) * grown * stem;
-    var o2 = square(i, p, n, own_side * bitcast<f32>(h3.x) * select(1.0, 1.65, core) * (1.0 + 0.25 * f32(s.z >> 29u)), rgb, glow, burn, gloss, f32(j), 1e4, blade);
+    // However few of them there are, one is no wider than this on the screen, but near.
+    let most = select(1e4, LEAF_WIDE * g.size.x / 640.0 * max(1.0, 7.0 / distance(p, g.eye.xyz)), thin && (flags & 4u) == 0u);
+    var o2 = square(i, p, n, own_side * bitcast<f32>(h3.x) * select(1.0, 1.65, core) * (1.0 + 0.25 * f32(s.z >> 29u)), rgb, glow, burn, gloss, f32(j), most, blade);
     // Under a lens a skin is what the lens says and nothing else.
     if (g.wet.x > 0.5 && h0.w != 0xffffffffu && (flags & 4u) == 0u) { o2.color.a = pack_marked(1.0, 0.0); }
     // What the player holds is in front of everything, walls too, but lit where it really is.

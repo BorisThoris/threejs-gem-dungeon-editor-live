@@ -44,7 +44,8 @@ const HELD: u32 = 1 << 28;
 
 /// One figure's slots on the card: where they start, and how many are drawn from afar, from the middle distance and near.
 struct Fig { at: u32, /// Of something grown, how many show while it is whole, and how many of those are its trunk.
-    shell: u32, trunk: u32, n: [u32; 3], /// All of them, with what is inside: for one that has been broken open.
+    shell: u32, trunk: u32, /// And how many hang deep in its crown.
+    deep: u32, n: [u32; 3], /// All of them, with what is inside: for one that has been broken open.
     all: u32, /// Where each slot went, by its place in the plan.
     to: Vec<u32> }
 /// A thing to draw this frame, if it is in sight.
@@ -131,26 +132,60 @@ const BIG_FAR: f32 = 90.;
 const BIG_FEW: f32 = if cfg!(target_arch = "wasm32") { 17. } else { 26. };
 /// What is grown is drawn with so many of its grains that a leaf is about as big on the screen however far off it is: all of them up
 /// to here, and then fewer by the square of the distance, each that much wider.
-const LEAFY: f32 = if cfg!(target_arch = "wasm32") { 3.5 } else { 5. };
+const LEAFY: f32 = if cfg!(target_arch = "wasm32") { 5.5 } else { 9. };
 /// What all of it may come to unless `Grains::wood` says otherwise, and the smallest share of one that still has its shape.
-const WOOD: u32 = if cfg!(target_arch = "wasm32") { 30_000 } else { 90_000 };
+const WOOD: u32 = if cfg!(target_arch = "wasm32") { 60_000 } else { 220_000 };
 const LEAST: f32 = 0.02;
 fn share(far: f32) -> f32 { (LEAFY / far.max(LEAFY)).powi(2).max(LEAST) }
 /// How much wider each is when only this share of them is drawn; a little more than it takes, for they do not lie quite evenly.
+/// No leaf gets wider than the shader's `LEAF_WIDE` for it: past that a crown has more sky in it.
 fn wider(share: f32) -> f32 { (1. + 0.24 * (1. - share).min(0.5)) / share.sqrt() }
 /// The trunk keeps so many times the share its leaves do, and each that much less wide, or from afar it is a few big blocks.
 const STEM: f32 = 4.;
+/// Leaves deep in a crown, which others hide from all sides, keep this much of it.
+const DEEP: f32 = 0.2;
 fn stem(share: f32) -> f32 { (share * STEM).min(1.) }
-/// How many are drawn of `all`, of which so many are the trunk.
-fn drawn((all, trunk): (u32, u32), share: f32) -> f32 { (all - trunk) as f32 * share + trunk as f32 * stem(share) }
-/// How much of their share those further off may have, so that all in sight stay under `most`: `all` is how far each is and its grains.
-fn spare(all: &[(f32, (u32, u32))], most: f32) -> f32 {
-    let near: f32 = all.iter().filter(|a| a.0 <= LEAFY).map(|a| a.1.0 as f32).sum();
+/// Of the grains of what is grown: all, those of its trunk, and those deep in its crown.
+type Grown = (u32, u32, u32);
+/// How many of them are drawn.
+fn drawn((all, trunk, deep): Grown, share: f32) -> f32 { (all - trunk - deep) as f32 * share + trunk as f32 * stem(share) + deep as f32 * if share < 1. { share * DEEP } else { 1. } }
+/// Which of a figure's grains are leaves that hang so deep in its crown that hardly anybody sees them, from whichever side.
+fn deep(f: Figure) -> Vec<bool> {
+    const CELL: f32 = 0.25;
+    let (slots, mut parts) = (&plan(f).slots, vec![]);
+    gem_matter::pose(f, Act::default(), 0., &mut parts);
+    let cell = |p: V| ((p.0 / CELL).floor() as i32, (p.1 / CELL).floor() as i32, (p.2 / CELL).floor() as i32);
+    let at: Vec<_> = slots.iter().map(|s| (s.thin && s.stuff == Stuff::Leaf).then(|| cell(parts[s.part as usize].put(s.at)))).collect();
+    let mut thick = std::collections::HashMap::new();
+    for c in at.iter().flatten() { *thick.entry(*c).or_insert(0u32) += 1; }
+    let ways = [(1, 0, 0), (0, 1, 0), (0, 0, 1), (1, 1, 1), (1, 1, -1), (1, -1, 1), (-1, 1, 1)];
+    let hides = |c: (i32, i32, i32), w: (i32, i32, i32), k: i32| (1..7).filter_map(|i| thick.get(&(c.0 + w.0 * i * k, c.1 + w.1 * i * k, c.2 + w.2 * i * k))).sum::<u32>() >= HIDES;
+    let hidden: std::collections::HashMap<_, _> = thick.keys().map(|&c| (c, ways.iter().flat_map(|&w| [(w, 1), (w, -1)]).filter(|&(w, k)| !hides(c, w, k)).count() <= 2)).collect();
+    at.iter().map(|c| c.is_some_and(|c| hidden[&c])).collect()
+}
+/// So many leaves in a row of cells and one hardly sees through them.
+const HIDES: u32 = 36;
+/// How much of a tree is left to see behind those nearer: `all` is which way each lies from the eye, how wide it looks and how far it
+/// is. It goes up and down with every step one takes and never by a jump.
+fn seen_past(all: &[(f32, f32, f32)]) -> Vec<f32> {
+    use std::f32::consts::{PI, TAU};
+    all.iter().map(|a| {
+        let hid: f32 = all.iter().map(|b| {
+            let off = ((a.0 - b.0 + PI).rem_euclid(TAU) - PI).abs();
+            (1. - off / (a.1 + b.1)).max(0.) * ((a.2 - b.2) / 4.).clamp(0., 1.)
+        }).sum();
+        1. / (1. + 1.5 * hid)
+    }).collect()
+}
+/// How much of their share those further off may have, so that all in sight stay under `most`: `all` is the share of each and its grains.
+/// Those that have all of theirs keep it.
+fn spare(all: &[(f32, Grown)], most: f32) -> f32 {
+    let near: f32 = all.iter().filter(|a| a.0 >= 1.).map(|a| a.1.0 as f32).sum();
     let room = (most - near).max(most * 0.35);
     let mut k = 1.;
     // The trunks do not shrink as fast as the rest, so it is asked again.
     for _ in 0..12 {
-        let rest: f32 = all.iter().filter(|a| a.0 > LEAFY).map(|a| drawn(a.1, share(a.0) * k)).sum();
+        let rest: f32 = all.iter().filter(|a| a.0 < 1.).map(|a| drawn(a.1, a.0 * k)).sum();
         if rest <= room { break; }
         k *= room / rest;
     }
@@ -239,7 +274,12 @@ impl Grains {
             // Past the last of them is what is never drawn.
             let rank = |i: u32| if buried(f, &slots[i as usize]) { 5 } else if slots[i as usize].core { 4 } else { rank(i as usize) };
             // What is grown is drawn by any number of them, of its trunk by more.
-            if gem_matter::tree::is(f) { order.sort_by_key(|&i| (slots[i as usize].core, (i.wrapping_mul(0x9e37_79b1) as f32 / if is_stem(&slots[i as usize]) { STEM } else { 1. }) as u32, i)); }
+            let hid = if gem_matter::tree::is(f) { deep(f) } else { vec![] };
+            if gem_matter::tree::is(f) {
+                // Past one, a deep leaf comes after all those that show.
+                let turn = |i: u32| (i.wrapping_mul(0x9e37_79b1) as f64 / if is_stem(&slots[i as usize]) { STEM } else if hid[i as usize] { DEEP } else { 1. } as f64) as u64;
+                order.sort_by_key(|&i| (slots[i as usize].core, turn(i), i));
+            }
             // Of the first of them, the first sixteenth again stands for all.
             else { order.sort_by_key(|&i| rank(i) << 2 | (whim(i as usize) * 4096.) as u32 & 3); }
             let at = self.slots.len() as u32;
@@ -254,7 +294,7 @@ impl Grains {
             let all = order.iter().filter(|&&i| rank(i) <= 4).count() as u32;
             let shell = slots.iter().filter(|s| !s.core).count() as u32;
             let trunk = slots.iter().filter(|s| is_stem(s)).count() as u32;
-            self.figs[k] = Some(Fig { at, shell, trunk, n, all, to });
+            self.figs[k] = Some(Fig { at, shell, trunk, deep: hid.iter().filter(|h| **h).count() as u32, n, all, to });
         }
         self.figs[k].as_ref().expect("made above")
     }
@@ -431,7 +471,9 @@ impl Grains {
             }
         }
         for it in &items {
-            let far = if it.flags & HAND != 0 { 0. } else { (it.mid.0 - eye.0).hypot(it.mid.1 - eye.1) - 1. };
+            let mut far = if it.flags & HAND != 0 { 0. } else { (it.mid.0 - eye.0).hypot(it.mid.1 - eye.1) - 1. };
+            // A tree that lies there is as far off as its nearest bough, and not as its foot.
+            if gem_matter::tree::is(it.f) { far = self.parts[it.parts.0 as usize..it.parts.1 as usize].iter().map(|p| (p.at.0 - eye.0).hypot(p.at.1 - eye.1) - 1.).fold(far, f32::min); }
             if far > if gem_matter::green::sways(it.f) > 0. { BIG_FAR } else { cam.reach() } || it.flags & HAND == 0 && !cam.sees([it.mid.0, it.mid.1, it.mid.2], it.r) { continue; }
             if self.bones.len() + 3 * (it.parts.1 - it.parts.0) as usize > room_cap { break; }
             let first = (self.bones.len() / 3) as u32;
@@ -444,12 +486,18 @@ impl Grains {
         // One that is broken open keeps all of its grains twice as far, with what is inside.
         let seen = |it: &Item, far: f32| if it.flags & HOLES != 0 { far * 0.5 } else { far };
         let most = if self.wood == 0 { WOOD } else { self.wood } as f32;
-        let all: Vec<_> = wanted.iter().filter(|w| grown(w.0.f)).map(|w| { let g = self.fig(w.0.f); (seen(&w.0, w.1), (g.shell, g.trunk)) }).collect();
+        let lies: Vec<_> = wanted.iter().filter(|w| grown(w.0.f)).map(|w| { let far = w.1.max(1.); ((w.0.mid.1 - eye.1).atan2(w.0.mid.0 - eye.0), (plan(w.0.f).size.0 * 0.4 / far).atan(), far) }).collect();
+        let mut shows = seen_past(&lies).into_iter();
+        let all: Vec<_> = wanted.iter().filter(|w| grown(w.0.f)).map(|w| {
+            let (g, left) = (self.fig(w.0.f), shows.next().unwrap_or(1.));
+            let far = seen(&w.0, w.1);
+            (if far <= LEAFY { 1. } else { (share(far) * left).min(0.999) }, (g.shell, g.trunk, g.deep))
+        }).collect();
         let spare = spare(&all, most);
+        let mut shares = all.iter().map(|a| a.0);
         for (it, far) in &wanted {
             let far = *far;
             let f = it.f;
-            let true_far = far;
             // What is bigger is as far off as something small that is nearer.
             let far = far / gem_matter::green::looms(f);
             let level = keep(far);
@@ -463,9 +511,9 @@ impl Grains {
             let mut wide = match level { _ if few => 3.7, 0 => 2., 1 => 1.42, _ => 1. };
             let (mut n, mut flags) = (n, it.flags);
             if grown(f) {
-                let near = seen(it, true_far);
-                let part = if near <= LEAFY { 1. } else { share(near) * spare };
-                (n, wide) = (if part == 1. && it.flags & HOLES != 0 { fig.all } else { drawn((fig.shell, fig.trunk), part) as u32 }, wider(part));
+                let own = shares.next().unwrap_or(1.);
+                let part = if own >= 1. { 1. } else { own * spare };
+                (n, wide) = (if part == 1. && it.flags & HOLES != 0 { fig.all } else { drawn((fig.shell, fig.trunk, fig.deep), part) as u32 }, wider(part));
                 flags |= (((1. - wider(stem(part)) / wide) * 30.).round().clamp(0., 15.) as u32) << SLIM;
             }
             let side = plan(f).grain * gem_matter::COVER * wide;
@@ -576,16 +624,38 @@ mod tests {
         assert!(gone > 50 && gone < slots.len() / 12, "{gone} of {}", slots.len());
         assert!(plan(Figure::Crate).slots.iter().all(|s| !buried(Figure::Crate, s)));
     }
-/// However many trees there are, and however one walks, they stay under what they may come to and none of them jumps.
+/// Of two rows of trees the one in front keeps its grains, and nothing jumps as one walks past them.
+    #[test]
+    fn a_wood_is_drawn_where_it_shows() {
+        let look = |x: f32| -> Vec<f32> {
+            let at = (0..40).map(|i| ((i % 20) as f32 * 3. - 30., 12. + (i / 20) as f32 * 5.));
+            seen_past(&at.map(|(tx, ty)| { let far = (tx - x).hypot(ty); (ty.atan2(tx - x), (3f32 / far).atan(), far) }).collect::<Vec<_>>())
+        };
+        let (mut was, mut x) = (look(0.), 0.);
+        assert!(was[10] > 0.8 && was[30] < 0.6 && was[30] > 0.1, "in front {}, behind {}", was[10], was[30]);
+        while x < 12. { x += 0.05; let now = look(x); for (a, b) in was.iter().zip(&now) { assert!((a - b).abs() < 0.05, "at {x}: {a} to {b}"); } was = now; }
+    }
+    /// What nobody sees of a crown is a good part of it, and never what is at its rim.
+    #[test]
+    fn leaves_deep_in_a_crown_are_told_from_those_at_its_rim() {
+        for f in [Figure::Oak, Figure::Oak1, Figure::Pine, Figure::Birch, Figure::Bush] {
+            let (deep, slots) = (deep(f), &plan(f).slots);
+            let leaves = slots.iter().filter(|s| s.thin && s.stuff == Stuff::Leaf).count();
+            let n = deep.iter().filter(|d| **d).count();
+            println!("{f:?}: {} grains, {leaves} leaves, {n} deep", slots.len());
+            assert!(n < leaves * 2 / 3, "{f:?}");
+        }
+    }
+    /// However many trees there are, and however one walks, they stay under what they may come to and none of them jumps.
     #[test]
     fn a_wood_stays_within_its_means() {
         let n = plan(Figure::Oak).slots.len() as u32;
         for many in [1, 10, 30, 170] {
-            let all: Vec<(f32, (u32, u32))> = (0..many).map(|i| (6. + (i as f32 * 7.3) % 60., (n, n / 8))).collect();
-            let k = spare(&all, 90_000.);
-            let sum: f32 = all.iter().map(|a| drawn(a.1, share(a.0) * k)).sum();
+            let all: Vec<(f32, Grown)> = (0..many).map(|i| (share(6. + (i as f32 * 7.3) % 60.), (n, n / 8, n / 3))).collect();
+            let k = spare(&all, WOOD as f32);
+            let sum: f32 = all.iter().map(|a| drawn(a.1, a.0 * k)).sum();
             println!("{many} trees: {sum} grains, {k} of their share");
-            assert!(sum <= 90_100. && k > 0.);
+            assert!(sum <= WOOD as f32 + 100. && k > 0.);
         }
         let (mut was, mut far) = (share(1.), 1.);
         while far < 90. { far += 0.1; let now = share(far); assert!(now <= was && now > was * 0.94, "at {far}: {was} to {now}"); was = now; }

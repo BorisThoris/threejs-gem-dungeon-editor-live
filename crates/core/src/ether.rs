@@ -22,6 +22,8 @@ pub fn figure(kind: MobKind) -> Figure {
         Golem => Figure::Golem, Clockwork => Figure::Clockwork, Slime => Figure::Slime, Gob => Figure::Gob,
         Olm => Figure::Olm, Chiton => Figure::Chiton }
 }
+/// The same in the armour it died in, if it has that on.
+pub fn dressed(kind: MobKind, clad: bool) -> Figure { if clad { Figure::Ironhand } else { figure(kind) } }
 /// Whether a creature comes apart at all. The Keeper is one stone.
 pub fn parts(kind: MobKind) -> bool { crate::beings::made(kind) || matches!(kind, MobKind::Warden | MobKind::Bonehand | MobKind::Cutpurse | MobKind::Harrier | MobKind::Rat | MobKind::Husk | MobKind::Louse | MobKind::Stoat | MobKind::Olm | MobKind::Chiton | MobKind::Crown) }
 /// Whether loose grains climb onto it. What the Crown loses it has lost.
@@ -317,7 +319,7 @@ fn whim(i: usize) -> f32 { ((i as u32).wrapping_mul(0x9e37_79b1) >> 16) as f32 /
 
 impl Mob {
     /// Its blueprint.
-    pub fn figure(&self) -> Figure { if self.clad { Figure::Ironhand } else { figure(self.kind) } }
+    pub fn figure(&self) -> Figure { dressed(self.kind, self.clad) }
     /// What it is doing, and how far through, for the blueprint.
     pub fn act(&self) -> (Act, f32) {
         use Mode::*;
@@ -492,6 +494,7 @@ impl World {
         }
         // Nobody cuts a piece out of a fire, or out of the cage it is in. They take the blow, and it is felt.
         if big { let mut k = 0; for j in 0..n { if !matches!(slots[s.order[j] as u32 as usize].zone, Zone::Heart | Zone::Torso) { s.order.swap(k, j); k += 1; } } if share < 1. { n = k; } }
+        self.codex_cut(cut, blow.weight, blow.at, s.order[..n].iter().map(|i| skin[*i as u32 as usize].stuff));
         if let Some(e) = &mut self.sim.edge { e.1 = e.1.max(s.order[..n].iter().filter(|i| crate::gear::turns(skin[**i as u32 as usize].stuff)).count() as f32 / n.max(1) as f32); }
         let done = end(stopped);
         // Which places, and whether they were struck off or only came down with the rest.

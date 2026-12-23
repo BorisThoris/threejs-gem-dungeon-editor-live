@@ -354,6 +354,19 @@ pub mod shards {
     pub const WITH_BLOW: f32 = 0.6;
     pub const DOWNHILL: f32 = 1.6;
     pub const BY_NOTCH: f32 = 0.2;
+    /// What an old lean has to say to that at most, and how far ahead a struck thing goes for each step aside.
+    pub const LEANS_MOST: f32 = 0.35;
+    pub const AHEAD: f32 = 0.4;
+    /// A limb that comes to a stop bears so many times what hangs on it, for each tile a second; it snaps in so many places at
+    /// once, and nothing less than this share of the whole counts.
+    pub const LANDS: f32 = 0.5;
+    pub const SNAPS: usize = 2;
+    pub const SNAPS_OFF: f32 = 0.01;
+    /// From what speed it is asked, and how often a piece may have snapped.
+    pub const LIMB_BEARS: f32 = 1.2;
+    pub const LIMB_WEARS: u8 = 8;
+    /// So many boughs come off by one blow at most.
+    pub const LIMBS: usize = 4;
     /// How far over it is, in radians, when it lets go of what it stood on.
     pub const LETS_GO: f32 = 0.9;
     /// Nothing falls faster than this in here.
@@ -374,6 +387,8 @@ pub mod shards {
     /// What is heavy enough to do harm, and how heavy times how fast it takes to cost you a life.
     pub const HURTS: f32 = 250.;
     pub const HURTS_YOU: f32 = 2500.;
+    /// How much room somebody needs over their feet.
+    pub const TALL: f32 = 1.5;
     /// How high somebody steps without thinking of it; and seconds of leaning on it until it goes.
     pub const STEPS: f32 = 0.38;
     pub const GIVES: f32 = 1.6;
@@ -486,6 +501,12 @@ pub mod crown {
 }
 
 /// Finding things out.
+pub mod answers {
+    /// Seconds before the same try rings again.
+    pub const AGAIN: f32 = 0.35;
+    /// How long what runs out of something the player has holed is their doing: a barrel is empty by then.
+    pub const RUNS: f32 = 12.;
+}
 pub mod learn {
     /// How near something has to happen to be noticed, in tiles.
     pub const NOTICES: f32 = 7.;
@@ -706,6 +727,8 @@ pub mod frame {
     pub const BAY_R: f32 = 0.75;
     pub const BAY_CRUMBS: usize = 60;
     pub const CRASH_EVERY: f32 = 0.35;
+    /// What trickles out of the crack of one that holds after all.
+    pub const HOLDS_CRUMBS: usize = 14;
     /// How far up the hole goes.
     pub const HOLE: (f32, f32) = (0.7, 1.3);
 }
@@ -846,6 +869,26 @@ pub mod lab {
     /// Steps of the thermometer to each one of strength, and how far round the spot it goes in.
     pub const HEAT_STEPS: u8 = 12;
     pub const HEAT_REACH: f32 = 0.2;
+}
+
+/// What the ground is like: see `crate::nature`.
+pub mod nature {
+    /// Tiles to a square of the map, and squares between two rolls.
+    pub const ACROSS: i32 = 4;
+    pub const KNOTS: i32 = 4;
+    /// From how much of something on a place is said to be that.
+    pub const MARKED: f32 = 0.6;
+}
+
+/// What is told to whoever has found it out. See `crate::codex`.
+pub mod codex {
+    /// It can do less of something than this and is seen to have lost it.
+    pub const LAME: f32 = 0.66;
+    /// How near a creature something that eats at it has to be to be worth a word; and how near what would take fire.
+    pub const AT_HAND: f32 = 3.;
+    pub const LIGHTS: f32 = 3.5;
+    /// How far off the line of a shot somebody may stand and be meant by it.
+    pub const WIDE: f32 = 0.4;
 }
 
 /// What is put near the way in of the first floor: see `crate::first`.
@@ -1181,6 +1224,11 @@ pub mod wonders {
     pub const RIBS: usize = 4;
     /// Seconds in the dark until somebody sees what they are looking at.
     pub const LOOKS_UP: f32 = 3.;
+    /// How loud something must be to make a bell hum anywhere on its floor (as in `noise`), and seconds until it does so again.
+    pub const HUMS_AT: f32 = 14.;
+    pub const HUMS_EVERY: f32 = 20.;
+    /// So many places next door are tried for the rib that has gone through the wall.
+    pub const STRAYS: usize = 6;
 }
 
 /// The open sky and its weather. See `crate::sky`.
