@@ -32,6 +32,10 @@ pub struct Player {
     pub sees: f32,
     /// What is wearing out: edges, plates, the lantern's glass.
     pub gear: crate::gear::Gear,
+    /// What is the matter with them, besides the hearts that are gone.
+    pub wounds: crate::wounds::Wounds,
+    /// What they are made of, where it is not flesh.
+    pub limbs: crate::limbs::Limbs,
     /// What has been gathered to work with, and the power to hand.
     pub craft: crate::craft::Craft,
     /// The satchel. The first four are the belt.
@@ -226,7 +230,12 @@ pub enum Ev {
     Flood, /// Wood or rope with more on it than it holds. n: in how many seconds it goes.
     Creak, /// Something grown is cut down. n: how many cells.
     Reap, /// A spore cap has felt somebody, and then it goes.
-    Swell, Burst,
+    Swell, Burst, /// Something is the matter with the player. n: how bad it is by now, 0 to 1. cells: which `Ail`.
+    Wound, /// And no longer. cells: as `Wound`.
+    Eased, /// A shield stops a blow. n: how much of it is left.
+    Blocked, /// And comes apart.
+    Splits, /// A blade breaks. n: how much of it is left.
+    Snaps,
     /// Something is on the blade that was not. n: which Stuff.
     Bound,
     /// The last of it is off again. n: which Stuff. cells: how many grains went at once.
@@ -272,6 +281,12 @@ pub enum Ev {
     Clamp,
     /// Lightning. n: 1 if it came down there, 0 if it was a long way off.
     Thunder,
+    /// A stuff takes a place in the player. n: how much of a whole one. cells: the `Place`, and the stuff above it. For the next two as well.
+    LimbSets,
+    /// Some of it comes off again. n: the share that is left.
+    LimbChips,
+    /// And the last of it. n: 1 if it broke off whole.
+    LimbGoes,
     Notice,
 }
 

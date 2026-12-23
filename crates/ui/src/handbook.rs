@@ -3,11 +3,13 @@
 
 use crate::draw::*;
 use crate::icons::Icon;
+use crate::lessons::{Lesson, wound};
 use crate::nav::Id;
 use crate::sheet::Nine;
 use crate::ui::Ui;
 use crate::*;
 use gem_core::learn::Learnt;
+use gem_core::wounds::Ail;
 use gem_matter::{Meet, Stuff, bank::{self, MEETINGS}};
 
 /// Open fire goes by `Ember` in the table, and by its own name everywhere else.
@@ -73,7 +75,11 @@ impl Ui {
         let pages: Vec<Option<(String, usize)>> = Stuff::ALL.iter().map(|s| known.stuffs.contains(s).then(|| page(*s, known))).collect();
         // Those side by side are as tall as the wordier.
         let tall: Vec<f32> = pages.chunks(cols).map(|two| two.iter().map(|p| p.as_ref().map_or(0., |(t, left)| pen.height(t, tw) + if *left > 0 { LINE } else { 0. })).fold(0., f32::max) + 21.).collect();
-        let full = tall.iter().sum::<f32>();
+        // Under the stuffs, what can be the matter with whoever goes down there.
+        let stuffs = tall.iter().sum::<f32>();
+        let ails: Vec<Option<&str>> = Ail::ALL.iter().map(|a| known.told(&Lesson::Hurt(*a).id()).then(|| wound(*a))).collect();
+        let deep: Vec<f32> = ails.chunks(cols).map(|two| two.iter().map(|t| t.map_or(0., |t| pen.height(t, tw))).fold(0., f32::max) + 21.).collect();
+        let full = stuffs + 16. + deep.iter().sum::<f32>();
         let off = self.scrolled(ctx, view, full);
         pen.clip = Some(view.moved(0., pen.dy));
         for (i, (s, p)) in Stuff::ALL.iter().zip(&pages).enumerate() {
@@ -92,6 +98,20 @@ impl Ui {
                     if *left > 0 { pen.line(t.top(LINE), Al::Left, if *left == 1 { "It does something else as well." } else { "It does other things as well." }, DIM, On::Shade); }
                 }
                 None => { pen.icon(Icon::Question, at.x + 10., at.y + 6.); pen.line(t.top(11.), Al::Left, "Not met yet", DIM, On::Shade); }
+            }
+            if hit.on { pen.nine(Nine::Focus, at, WHITE); }
+        }
+        let head = r(view.x, view.y + stuffs - off + 2., view.w, 11.);
+        if head.bottom() > view.y && head.y < view.bottom() { pen.line(head, Al::Mid, "What a blow leaves on you", DIM, On::Shade); }
+        for (i, (a, t)) in Ail::ALL.iter().zip(&ails).enumerate() {
+            let y = stuffs + 16. + deep[..i / cols].iter().sum::<f32>();
+            let at = r(view.x + (i % cols) as f32 * (cw + 8.), view.y + y - off, cw, deep[i / cols] - 3.);
+            let hit = self.nav.item((Stuff::ALL.len() + i) as Id, at, Some(view));
+            pen.nine(Nine::Slot, at, if t.is_some() { WHITE } else { [170, 170, 180, 255] });
+            let mut l = r(at.x + 26., at.y + 4., tw, at.h - 4.);
+            match t {
+                Some(t) => { pen.icon(crate::strip::ail_look(*a).0, at.x + 10., at.y + 6.); pen.line(l.top(11.), Al::Left, a.name(), GOLD, On::Shade); pen.para(l, Al::Left, t, TEXT, On::Shade); }
+                None => { pen.icon(Icon::Question, at.x + 10., at.y + 6.); pen.line(l.top(11.), Al::Left, "Not had yet", DIM, On::Shade); }
             }
             if hit.on { pen.nine(Nine::Focus, at, WHITE); }
         }

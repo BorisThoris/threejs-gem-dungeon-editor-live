@@ -44,12 +44,12 @@ pub fn coats(s: Stuff) -> bool { s.row().flow.is_some() && (flares(s) || eats(s)
 fn flares(s: Stuff) -> bool { meet(s, Stuff::Ember) == Some((Meet::Light, true)) }
 fn eats(s: Stuff) -> bool { meet(s, Stuff::Iron) == Some((Meet::Eat, true)) }
 
-fn named(s: &str) -> Option<Stuff> { Stuff::ALL.into_iter().find(|k| format!("{k:?}") == s) }
+pub(crate) fn named(s: &str) -> Option<Stuff> { Stuff::ALL.into_iter().find(|k| format!("{k:?}") == s) }
 fn list(all: impl Iterator<Item = String>) -> String { let v: Vec<String> = all.collect(); if v.is_empty() { "none".into() } else { v.join(",") } }
 
 impl Bound {
-    /// Seconds from one swing of it to the next.
-    pub fn takes(&self, w: Weapon) -> f32 { w.info().windup + w.info().recovery * self.hone(w).map_or(1., |h| h.heft) }
+    /// Seconds from one swing of it to the next, for an arm so many times as slow as a whole one.
+    pub fn takes(&self, w: Weapon, slow: f32) -> f32 { w.info().windup + w.info().recovery * self.hone(w).map_or(1., |h| h.heft) * slow }
     pub fn hone(&self, w: Weapon) -> Option<&'static Hone> { self.edges[w as usize].and_then(|e| e.stuff.hone()) }
     /// Changes whenever what a blade looks like does, and fits in 18 bits.
     pub(crate) fn look(&self, w: Weapon) -> u32 {
@@ -128,7 +128,7 @@ impl World {
         self.noise(x, y, crate::tuning::noise::HIT, true);
     }
     /// What comes off an edge lies on the floor as what it was.
-    fn edge_dust(&mut self, s: Stuff, n: u16, x: f32, y: f32, a: f32) {
+    pub(crate) fn edge_dust(&mut self, s: Stuff, n: u16, x: f32, y: f32, a: f32) {
         let rgb = edge_rgb(s);
         for k in 0..n {
             let (u, v) = { let r = self.rng(); (r.between(-1., 1.), r.unit()) };
@@ -140,7 +140,7 @@ impl World {
     /// How well the blade in hand bites, against iron as good as new.
     pub(crate) fn bites(&self) -> f32 { let p = &self.player; p.gear.bound.hone(p.weapon).map_or_else(|| p.gear.keen(p.weapon), |h| h.bite) }
     /// Whether the blow that is landing is a hammer's, whatever swung it.
-    pub(crate) fn hammers(&self) -> bool { self.sim.edge.is_some() && self.player.gear.bound.hone(self.player.weapon).is_some_and(|h| h.blunt) }
+    pub(crate) fn hammers(&self) -> bool { self.sim.fist || self.sim.edge.is_some() && self.player.gear.bound.hone(self.player.weapon).is_some_and(|h| h.blunt) }
     /// The weight of what is in hand: 1 for iron. How long it takes to come back, and how far it throws.
     pub(crate) fn heft(&self) -> f32 { self.player.gear.bound.hone(self.player.weapon).map_or(1., |h| h.heft) }
     /// How much more a cut does to whatever bleeds.

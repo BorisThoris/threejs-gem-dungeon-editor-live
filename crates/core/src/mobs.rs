@@ -247,7 +247,7 @@ impl World {
                 m.set(Mode::Attack);
                 self.emit(Ev::WardenSwing, m.x, m.y, 0.);
                 self.noise(m.x, m.y, noise::SWING, false);
-                if d < reach + 0.25 && angle_gap(dir, m.face) < 1.1 && self.sees_player(m, false) { let had = self.player.lives; self.hurt("the Warden", m.x, m.y); if self.player.lives < had { self.warden_struck(); } }
+                if d < reach + 0.25 && angle_gap(dir, m.face) < 1.1 && self.sees_player(m, false) { let had = self.player.lives; self.struck("the Warden", m.x, m.y, m.strikes()); if self.player.lives < had { self.warden_struck(); } }
             } return; }
             Mode::Attack => { if m.t > 0.9 { if away { let (x, y) = self.far_room(); self.send_warden(m, x, y); } else { m.set(Mode::Chase); } } return; }
             Mode::Stagger => { if m.t > m.timer { self.sim.warden.braced_until = time + 6.; self.send_warden(m, self.player.x, self.player.y); } return; }
@@ -499,7 +499,7 @@ impl World {
                 m.y += (m.ty - m.y) * 0.25;
                 if u >= 1. {
                     m.h = 0.;
-                    if d < HARRIER_TOUCH { self.hurt("the Harrier", m.x, m.y); }
+                    if d < HARRIER_TOUCH { self.struck("the Harrier", m.x, m.y, m.strikes()); }
                     self.noise(m.x, m.y, noise::HIT, false);
                     m.set(Mode::Down);
                     m.timer = 1.6;
@@ -595,7 +595,7 @@ impl World {
         let (d, dir) = self.to_player(m);
         match m.mode {
             Mode::Kneel => if m.t > KEEPER_KNEEL { m.set(Mode::Idle); self.emit(Ev::KeeperRises, m.x, m.y, 0.); if self.news(m.x, m.y) { self.say("The Keeper stands."); } },
-            Mode::Windup => if m.t > 0.65 { m.set(Mode::Attack); self.emit(Ev::KeeperSwing, m.x, m.y, 0.); if d < KEEPER_REACH + 0.15 && angle_gap(dir, m.face) < 1.5 { self.hurt("the Keeper", m.x, m.y); } },
+            Mode::Windup => if m.t > 0.65 { m.set(Mode::Attack); self.emit(Ev::KeeperSwing, m.x, m.y, 0.); if d < KEEPER_REACH + 0.15 && angle_gap(dir, m.face) < 1.5 { self.struck("the Keeper", m.x, m.y, crate::wounds::Strike::HALBERD); } },
             Mode::Attack => if m.t > 1. { m.set(Mode::Idle); },
             _ => { if d < 6. { m.face = dir; } if d < KEEPER_REACH && self.sees_player(m, false) { m.set(Mode::Windup); } }
         }
@@ -614,7 +614,7 @@ impl World {
         let s = if back { -1.5 } else { reaper_speed(m.v) };
         m.x = (m.x + dir.cos() * s * DT).clamp(0.5, self.floor.w as f32 - 0.5);
         m.y = (m.y + dir.sin() * s * DT).clamp(0.5, self.floor.h as f32 - 0.5);
-        if !back && d < REAPER_TOUCH { self.emit(Ev::ReaperStrikes, m.x, m.y, 0.); self.hurt("the thing that comes when you stay", m.x, m.y); m.set(Mode::Away); }
+        if !back && d < REAPER_TOUCH { self.emit(Ev::ReaperStrikes, m.x, m.y, 0.); self.struck("the thing that comes when you stay", m.x, m.y, crate::wounds::Strike::SCYTHE); m.set(Mode::Away); }
     }
 
     // ------------------------------------------------------------ being hurt
@@ -623,12 +623,15 @@ impl World {
         if m.mode == Mode::Dead { return; }
         self.emit(Ev::Hit, m.x, m.y, damage as f32);
         if m.kind == MobKind::Keeper { return; }
+        let Some((damage, cut)) = self.fended(m, damage, angle, cut) else { return };
         m.hurt_until = self.time + 0.14;
         let push = if m.kind == MobKind::Crown { 0. } else { push };
         (m.x, m.y, _) = nav::slide(&self.floor, m.x, m.y, angle.cos() * push, angle.sin() * push, 0.3, &self.sim.walk);
         // Something asleep takes it badly.
         let damage = if m.mode == Mode::Sleep { damage * 3 } else { damage };
         let had = m.hp.max(1);
+        // A fist that does harm shoves all the same.
+        let shoved = damage == 0 || self.sim.fist;
         let throw = (angle.cos(), angle.sin());
         let frozen = self.being_struck(m, damage, &cut);
         let done = self.cleave(m, damage as f32 / had as f32 * CUT_SHARE, damage, cut, throw, m.kind == MobKind::Cutpurse || frozen);
@@ -638,15 +641,15 @@ impl World {
         match m.kind {
             MobKind::Warden => {
                 self.sim.warden.away_until = 0.;
-                if damage == 0 && self.time > self.sim.warden.braced_until && !matches!(m.mode, Mode::Stagger | Mode::Flee) {
+                if shoved && self.time > self.sim.warden.braced_until && !matches!(m.mode, Mode::Stagger | Mode::Flee) {
                     m.set(Mode::Stagger);
                     m.timer = WARDEN_STAGGER;
                     self.emit(Ev::WardenStagger, m.x, m.y, 0.);
                 } else if matches!(m.mode, Mode::Wander | Mode::Seek) { let (x, y) = (self.player.x, self.player.y); self.send_warden(m, x, y); m.face = angle + PI; }
             }
-            MobKind::Bonehand | MobKind::Husk => m.reel(if damage == 0 { 1.2 } else { 0.4 }),
+            MobKind::Bonehand | MobKind::Husk => m.reel(if shoved { 1.2 } else { 0.4 }),
             // What it does not feel does not stop it.
-            k => if let Some(n) = crate::beings::nature(k).filter(|_| damage == 0 || m.hp < had) { if damage > 0 { self.being_holed(m); } m.reel(n.flinch * if damage == 0 { 1.2 } else { 0.4 }); },
+            k => if let Some(n) = crate::beings::nature(k).filter(|_| shoved || m.hp < had) { if damage > 0 { self.being_holed(m); } m.reel(n.flinch * if shoved { 1.2 } else { 0.4 }); },
         }
     }
 

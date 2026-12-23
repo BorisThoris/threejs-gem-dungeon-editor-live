@@ -157,7 +157,7 @@ impl World {
     fn rouse_about(&mut self, x: f32, y: f32) { self.noise(x, y, crate::tuning::noise::SMASH, true); }
     /// It comes down on whoever is under it, from above.
     fn support_crushes(&mut self, x: f32, y: f32, r: f32, damage: i32, says: &'static str) {
-        if (self.player.x - x).hypot(self.player.y - y) < r { self.hurt(says, x, y); }
+        if (self.player.x - x).hypot(self.player.y - y) < r { self.struck(says, x, y, crate::wounds::Strike::of(gem_matter::arms::Force { weight: 2., ..gem_matter::arms::Force::BLUNT }, gem_matter::Stuff::Iron, 1.7)); }
         let mut mobs = std::mem::take(&mut self.mobs);
         for m in mobs.iter_mut().filter(|m| !m.gone && m.mode != Mode::Dead && m.kind != MobKind::Warden && (m.fightable() || m.kind == MobKind::Rat) && (m.x - x).hypot(m.y - y) < r) {
             self.wound(m, damage, (m.y - y).atan2(m.x - x), 0.2, Cut::Ball { eye: V(m.x, m.y, 2.5), dir: V(0., 0., -1.) });

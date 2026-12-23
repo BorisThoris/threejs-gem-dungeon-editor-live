@@ -266,7 +266,7 @@ impl World {
         self.emit(Ev::RoofFall, x, y, ROOF_R);
         self.noise(x, y, ROOF_HEARD, true);
         let under = |w: &World, bx: f32, by: f32| (bx - x).hypot(by - y) < ROOF_R && nav::clear(&w.floor, x, y, bx, by, false);
-        if under(self, self.player.x, self.player.y) { self.hurt("a roof you brought down", x, y); }
+        if under(self, self.player.x, self.player.y) { self.struck("a roof you brought down", x, y, crate::wounds::Strike::of(gem_matter::arms::Force { weight: 3., ..gem_matter::arms::Force::BLUNT }, Stuff::Stone, 1.7)); }
         let mut mobs = std::mem::take(&mut self.mobs);
         for m in mobs.iter_mut().filter(|m| !m.gone && m.mode != Mode::Dead) {
             if !under(self, m.x, m.y) { continue; }
