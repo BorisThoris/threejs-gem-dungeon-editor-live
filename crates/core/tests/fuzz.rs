@@ -120,3 +120,13 @@ fn whatever_is_put_down_is_in_the_labs_line() {
     let v = line(&w, scene::Place::Own);
     assert_eq!(v.floor.things.len(), w.floor.things.len());
 }
+
+#[test]
+fn a_wall_that_was_blown_in_is_open_in_the_labs_line() {
+    let (at, mut w, c) = scene::Place::ALL.into_iter().find_map(|at| { let w = World::lab_at(5, at); let c = w.floor.doors.iter().find(|d| d.kind == map::DoorKind::Crack)?.center(); Some((at, w, c)) }).expect("a crack somewhere");
+    w.lab_do(|w| w.lab_bomb(c.0, c.1));
+    for _ in 0..40 { w.step(&Input::default()); }
+    let d = |w: &World| w.floor.doors.iter().find(|d| d.center() == c).unwrap().open;
+    assert_eq!(d(&w), 1.);
+    assert_eq!(d(&line(&w, at)), 1.);
+}

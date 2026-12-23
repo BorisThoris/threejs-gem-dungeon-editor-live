@@ -86,7 +86,7 @@ impl World {
         let (w, p) = (self, &self.player);
         let mut o = format!("lab1 at={} seed={seed} you={:.2},{:.2},{:.3}", at.name(), p.x, p.y, p.face);
         for (s, n, to) in trial::changes(self.sim.trial) { let _ = write!(o, " row={},{},{to}", word(s), n.name()); }
-        for i in &w.floor.opened { let _ = write!(o, " open={i}"); }
+        for i in w.floor.opened.iter().enumerate().filter(|(k, i)| w.floor.tiles[**i].open() && !w.floor.opened[..*k].contains(i)).map(|k| k.1) { let _ = write!(o, " open={i}"); }
         for k in w.building.weak.iter().filter(|k| new.floor.tile(k.x as f32, k.y as f32).open()) { let _ = write!(o, " wall={},{},{:.2}", k.x, k.y, k.left); }
         for (i, t) in w.floor.things.iter().enumerate() {
             match new.floor.things.get(i) {
@@ -138,7 +138,7 @@ impl World {
         for (k, v) in &words {
             match *k {
                 "you" => { let [x, y, face] = nums(v)?[..] else { return None }; if !on(&w, x, y) || !w.floor.tile(x, y).open() { return None; } let p = &mut w.player; (p.x, p.y, p.px, p.py, p.face) = (x, y, x, y, face); }
-                "open" => { let i: usize = v.parse().ok().filter(|i| *i < all)?; let (x, y) = (i as i32 % w.floor.w, i as i32 / w.floor.w); let k = w.building.weak.iter().position(|k| (k.x, k.y) == (x, y)); let (room, ground) = k.map_or((-1, 0.), |k| { let k = w.building.weak.swap_remove(k); (k.room, k.ground) }); if !w.floor.tiles[i].open() { w.floor.open_up(x, y, room, ground); } }
+                "open" => { let i: usize = v.parse().ok().filter(|i| *i < all)?; let (x, y) = (i as i32 % w.floor.w, i as i32 / w.floor.w); let k = w.building.weak.iter().position(|k| (k.x, k.y) == (x, y)); let (room, ground) = k.map_or((-1, 0.), |k| { let k = w.building.weak.swap_remove(k); (k.room, k.ground) }); if !w.floor.tiles[i].open() || w.floor.flags[i] & SOLID != 0 { w.floor.open_up(x, y, room, ground); } if let Some(d) = w.floor.doors.get_mut(w.floor.door_at[i].max(0) as usize).filter(|d| d.kind == DoorKind::Crack && d.tiles().contains(&(x, y))) { (d.open, d.seen) = (1., true); } }
                 "wall" => {
                     let [x, y, left] = nums(v)?[..] else { return None };
                     if !on(&w, x, y) || !w.floor.tile(x, y).open() { return None; }
