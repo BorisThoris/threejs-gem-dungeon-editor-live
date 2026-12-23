@@ -39,7 +39,8 @@ impl World {
     /// it that anybody needs is moved.
     pub(crate) fn lay_wonder(&mut self) {
         self.wonder = None;
-        if self.depth > FLOORS { return; }
+        // One or the other: a run that has an odd place has no wonder, wherever that is.
+        if self.depth > FLOORS || self.odds.draw.what.is_some() { return; }
         let mut rng = Rng::named(self.floor.seed, "wonder");
         // Drawn alike on every floor of a run, so that only one of them has it.
         let (deep, off) = (rng.int(1, FLOORS as i32) as u32, rng.int(0, 2) as usize);
@@ -221,7 +222,7 @@ impl World {
     /// Whether the roof shines there: only while there is nobody under it with a lantern that outshines it.
     pub fn wonder_shines(&self, at: (f32, f32)) -> bool { !(self.player.lamp_up && self.floor.room_of(at.0, at.1) == self.player.room) }
     /// Whether a room is spoken for.
-    pub(crate) fn wondrous(&self, room: usize) -> bool { self.wonder.as_ref().is_some_and(|m| m.room == room) }
+    pub(crate) fn wondrous(&self, room: usize) -> bool { self.wonder.as_ref().is_some_and(|m| m.room == room) || self.odd_in(room) }
     /// Paper that says where it is.
     pub(crate) fn wonder_told(&mut self) {
         let Some(m) = &self.wonder else { return };

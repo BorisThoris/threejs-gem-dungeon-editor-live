@@ -21,6 +21,7 @@ pub struct Globals {
     /// See `common.wgsl`.
     pub air: [f32; 4],
     pub sun: [f32; 4], pub sunlight: [f32; 4], pub fill: [f32; 4], pub zenith: [f32; 4], pub horizon: [f32; 4], pub disc: [f32; 4], pub moon: [f32; 4],
+    pub under: [[f32; 4]; 4],
     pub wind: [f32; 4], pub fall: [f32; 4], pub soak: [f32; 4],
 }
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -274,8 +275,14 @@ impl Gpu {
         send(&self.queue, &self.map_tex, w, h, rgba);
     }
 
-    /// Nothing lies on the floor any more: this is the only picture that is written a piece at a time, and so the only one that remembers.
-    pub fn wipe(&self) { let (w, h) = (self.ground.width() as usize, self.ground.height() as usize); self.send_ground(0, 0, &vec![0; w * h * 4], w, (w, h)); }
+    /// Forgets the last scene: whatever is sent only when it changes would else stay for the next one. All fields are named here,
+    /// so that a new one has to be thought of.
+    pub fn wipe(&mut self) {
+        let Gpu { ground, blades, slabs, info: _, pipes: _, group: _, bodies: _, shared: _, samplers: _, blank: _, surfaces: _, globals: _, common: _, atlas: _, sheet: _, map: _, map_tex: _, instances: _, hdr: _, range: _, clock: _, sim: _, device: _, queue: _ } = self;
+        (blades.1, slabs.1) = (0, 0);
+        let (w, h) = (ground.width() as usize, ground.height() as usize);
+        self.send_ground(0, 0, &vec![0; w * h * 4], w, (w, h));
+    }
 
     pub fn send_slabs(&mut self, slabs: &[Slab]) {
         let bytes: &[u8] = bytemuck::cast_slice(slabs);
