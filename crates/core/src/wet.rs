@@ -127,6 +127,8 @@ impl World {
                 Some(c) if c.stuff == stuff => { let take = (flow.stands - c.deep).min(left); if take > 0. { left -= take; self.pools.put(at, stuff, c.deep + take); } }
                 Some(c) => match meet(stuff, c.stuff) {
                     Some((Meet::Set(into), _)) => { left -= c.deep; let i = self.pools.place(at).expect("just seen"); self.pools.take(i); self.set_hard(at, into); let (x, y) = self.pools.spot(at); self.came(stuff, c.stuff, x, y); }
+                    // Each is spent on the other.
+                    Some((Meet::Cure, _)) => { let n = c.deep.min(left); left -= n; self.pools.lift(at, n); let (x, y) = self.pools.spot(at); self.came(stuff, c.stuff, x, y); }
                     // They do not mix: it goes round, or over what is hardly there.
                     _ => { if c.deep < 0.1 && !kin(stuff, c.stuff) { let take = flow.stands.min(left); left -= take; self.pools.put(at, stuff, take); } }
                 },

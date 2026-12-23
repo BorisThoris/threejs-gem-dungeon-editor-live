@@ -169,6 +169,7 @@ impl Scene {
             out.put(Pose { glow: if m.mode == Mode::Idle { 0. } else { 0.1 }, ..still(Figure::Sentry, [x, y, g], m.v) });
         } else if m.body.skin.is_empty() || m.body.left > 0 {
             if let Some(w) = s.world { out.wet = w.tread.wet(m.id); }
+            out.sick = m.body.ill;
             out.body(m.id, m.figure(), &m.body, g, flash, warn, |parts, spare| m.stand(s.alpha, parts, spare)); }
         let up = (1. - m.h * 0.2).max(0.3) * if m.body.skin.is_empty() { 1. } else { (m.body.left as f32 / m.body.skin.len() as f32).sqrt() };
         if up > 0.05 { self.shade(x, y, g, r * up * 1.2, 0.6 * up); }

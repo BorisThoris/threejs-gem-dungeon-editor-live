@@ -44,12 +44,14 @@ pub struct Hidden {
     /// Who is alive, for those who act. The way to somewhere only one of them wants to go, and where that is.
     pub folk: Vec<crate::minds::Folk>, pub to_errand: Field, pub errand_key: (usize, u32),
     /// Spore caps that have not gone off, by thing. Cells with something of the dead in them, and what. Where what grows is
-    /// light enough to see by: a place, and how much. Who has just been bitten, and which way; and whether that is going on.
-    pub caps: Vec<usize>, pub rot: Vec<(u32, gem_matter::Stuff)>, pub glows: Vec<(f32, f32, f32)>, pub bitten: Vec<(u32, f32)>, pub wild: bool,
+    /// light enough to see by: a place, and how much. Who has just been bitten, which way, and by whom; and whether that is going on.
+    pub caps: Vec<usize>, pub rot: Vec<(u32, gem_matter::Stuff)>, pub glows: Vec<(f32, f32, f32)>, pub bitten: Vec<(u32, f32, u32)>, pub wild: bool,
     /// What is written down for whoever asks why. Nothing in a run: see `crate::why`.
     pub why: Option<Box<crate::why::Why>>,
     /// Rows of the bank as the lab would have them. None in a run.
     pub trial: Option<gem_matter::trial::Rows>,
+    /// When it may be said again that balm is at work.
+    pub soothes_at: f32,
 }
 /// A floor that is being drawn. A copy of the world draws its own.
 #[derive(Default)]
@@ -117,6 +119,7 @@ impl World {
         (p.x, p.y) = self.floor.start;
         (p.px, p.py, p.keys, p.kits, p.room, p.gloom_until, p.mire_until) = (p.x, p.y, 0, KITS, -2, 0., 0.);
         p.safe_until = self.time + 1.5;
+        (p.ill, p.mends, p.blade_ill) = (0., 0., 0.);
         self.toll = self.floor.toll;
         self.alarm = if depth > FLOORS { 0. } else { (depth - 1) as f32 * 0.5 + self.delver.info().alarm };
         self.dwell = 0.;
@@ -499,6 +502,7 @@ impl World {
             let a = dy.atan2(dx);
             let cut = if shove { Cut::None } else { self.aimed(a, thrust) };
             self.wound(m, damage, a, if shove { 1.6 } else { 0.35 }, cut);
+            if !shove { self.poison_cut(m); }
             if !ether::parts(m.kind) { self.rang(m.figure()); }
             fire |= !shove && m.burning();
             if lit { self.kindle(m, 0.9); }
@@ -623,7 +627,7 @@ impl World {
         if self.time < self.player.safe_until || self.phase != Phase::Play { return; }
         self.lose(power(self.cycle).min(self.player.lives), by, fx, fy);
     }
-    fn lose(&mut self, n: i32, by: &'static str, fx: f32, fy: f32) {
+    pub(crate) fn lose(&mut self, n: i32, by: &'static str, fx: f32, fy: f32) {
         let p = &mut self.player;
         p.lives -= n;
         p.safe_until = self.time + HURT_GRACE;

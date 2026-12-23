@@ -105,7 +105,9 @@ impl World {
         for m in w.mobs.iter().filter(|m| !m.gone && m.mode != Mode::Dead) {
             let b = if m.body.skin.is_empty() { "whole".into() } else { body_text(m.figure(), &m.body) };
             let _ = write!(o, " mob={:?},{:.2},{:.2},{:.2},{:.3},{},{},{},{},{b}", m.kind, m.x, m.y, m.h, m.face, m.hp, m.max_hp, m.clad as u8, (m.mode == Mode::Sleep) as u8);
+            if m.body.ill > 0. { let _ = write!(o, " ill={:.2}", m.body.ill); }
         }
+        if p.ill > 0. || p.blade_ill > 0. || p.mends > 0. { let _ = write!(o, " coat={:.2},{:.2},{:.2}", p.ill, p.blade_ill, p.mends); }
         for f in &w.fires { let _ = write!(o, " fire={},{},{:.2},{:.2}", f.x, f.y, f.heat, f.fuel); }
         for (name, of) in [("pool", &w.pools), ("grow", &w.growth)] {
             let mut cells = of.cells.clone();
@@ -184,6 +186,9 @@ impl World {
                     if sleeps == "1" { m.set(Mode::Sleep); } else if kind == MobKind::Bonehand { m.set(Mode::Chase); m.timer = 9.; }
                     if body != "whole" { m.body = body_from(m.figure(), body)?; }
                 }
+                // Of the one just named; and the player's own.
+                "ill" => { let n = v.parse::<f32>().ok().filter(|n| (0. ..=1.).contains(n))?; let m = w.mobs.last_mut()?; if m.body.skin.is_empty() { m.body = crate::ether::Body::of(m.figure(), true, 0); } m.body.ill = n; }
+                "coat" => { let v: Vec<f32> = v.split(',').filter_map(|n| n.parse().ok()).filter(|n: &f32| (0. ..=9.).contains(n)).collect(); let [ill, blade, mends] = v[..] else { return None }; (w.player.ill, w.player.blade_ill, w.player.mends) = (ill.min(1.), blade.min(1.), mends); }
                 "fire" => { let [x, y, heat, fuel] = nums(v)?[..] else { return None }; w.fires.push(Fire { x: x as i32, y: y as i32, heat, fuel }); }
                 "pool" | "grow" => {
                     let v: Vec<&str> = v.split(',').collect();

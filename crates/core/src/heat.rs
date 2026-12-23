@@ -195,6 +195,7 @@ impl World {
         if self.fires.iter().any(through) { self.light_blade(); }
         let Some((tx, ty)) = self.floor_ahead(reach).filter(|_| !stopped) else { return };
         if self.shatter(tx, ty, EDGE_CRACKS) { return; }
+        self.poison_blade(tx, ty);
         let hot = self.blade_sears();
         if self.pools.at(tx, ty).is_some_and(|(s, _)| sears(s)) { self.light_blade(); }
         else if self.doused_at(tx, ty) { if hot { self.player.blade_lit_until = 0.; self.hiss(tx, ty, 0.1); } }

@@ -44,8 +44,8 @@ pub struct Wits {
     pub(crate) ran: bool, pub(crate) dares_at: f32,
     /// Which way round it goes, how long it has been kept from where it wants to be, and until when it does not care.
     side: f32, balked: f32, driven_until: f32,
-    /// Water it is running to. The furniture it means to have a piece of, and when it may look for another.
-    water: Option<(f32, f32)>, pub(crate) wants: Option<usize>, pub(crate) looks_at: f32,
+    /// Water it is running to, and balm. The furniture it means to have a piece of, and when it may look for another.
+    water: Option<(f32, f32)>, pub(crate) balm: Option<(f32, f32)>, pub(crate) wants: Option<usize>, pub(crate) looks_at: f32,
     /// What it has an appetite for just now; when it looks about again, bites again and cries out again; and until when it
     /// keeps what it has eaten. See `appetite`.
     pub want: Option<crate::appetite::Want>, pub(crate) hungry_at: f32, pub(crate) bites_at: f32, pub(crate) squeals_at: f32, pub(crate) full_until: f32,
@@ -121,6 +121,7 @@ impl World {
         if burns && self.hot(x, y) { return true; }
         let shock = self.shows_ether() && (self.player.x - x).hypot(self.player.y - y) < SHOCK_FEARED;
         if shock && self.floor.tile(x, y) == Tile::Water { return true; }
+        if self.poison_at(x, y, false) > crate::tuning::poison::SEEN && m.quick() { return true; }
         let Some((s, deep)) = self.pools.at(x, y) else { return false };
         // What runs in it does it no harm.
         if deep < 0.1 || anatomy(m.figure()).bleeds == Some(s) { return false; }

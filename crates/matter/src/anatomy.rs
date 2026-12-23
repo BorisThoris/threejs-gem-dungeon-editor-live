@@ -36,6 +36,7 @@ pub fn anatomy(f: Figure) -> &'static Anatomy {
         Cutpurse => const { &Anatomy { organs: &[EYES, LEGS, HAND], bleeds: Some(Stuff::Blood), straps: 0. } },
         Harrier => const { &Anatomy { organs: &[EYES, organ(Can::Fly, &[Zone::ArmL, Zone::ArmR], 0.2, 0.7)], bleeds: Some(Stuff::Bile), straps: 0. } },
         Rat | Stoat => const { &Anatomy { organs: &[], bleeds: Some(Stuff::Blood), straps: 0. } },
+        Louse => const { &Anatomy { organs: &[], bleeds: Some(Stuff::Venom), straps: 0. } },
         _ => const { &Anatomy { organs: &[], bleeds: None, straps: 0. } },
     }
 }

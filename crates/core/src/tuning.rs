@@ -337,6 +337,10 @@ pub mod made {
     pub const RUN: f32 = 14.;
     pub const TRAIL: f32 = 5.;
     pub const BLOOD: f32 = 16.;
+    pub const VENOM: f32 = 9.;
+    /// Of so many urns one is a jar of balm and three are poison, if they stand this far from a door, in tiles times tiles.
+    pub const JARS_ONE_IN: u32 = 24;
+    pub const JARS_OFF: i32 = 9;
     /// Each patch of it, in cells: over the sleepers, and over the dead.
     pub const CREEPER: f32 = 180.;
     pub const FUNGUS: f32 = 50.;
@@ -583,6 +587,45 @@ pub mod senses {
 }
 /// Poison and balm in the blood: see `poison`.
 pub mod poison {
+    /// Everything here is counted in full cells of it. The most that goes into one body, and how much of it can be seen on them.
+    pub const MOST: f32 = 1.;
+    pub const SHOWS: f32 = 0.12;
+    /// A creature is looked at once in so many steps. Standing in it takes so much in a second, and so many times as much more
+    /// when it is all wound; so many drops still to bleed count as that.
+    pub const EVERY: u32 = 12;
+    pub const TAKES: f32 = 1.2;
+    pub const GAPES_MORE: f32 = 2.;
+    pub const GAPES: f32 = 40.;
+    /// Harm in a second with the most there can be, and how much is over in a second: half of the most is just enough for a rat.
+    pub const HARMS: f32 = 0.25;
+    pub const WEARS: f32 = 0.03;
+    /// How much slower the worst of it makes them; how often they stop to retch, and for how long.
+    pub const SLOWS: f32 = 0.45;
+    pub const RETCH_EVERY: f32 = 3.5;
+    pub const RETCHES: f32 = 0.8;
+    /// What goes down with a mouthful that lay in it, and what one has in it whose blood it is.
+    pub const SUPS: f32 = 0.3;
+    pub const CARRIES: f32 = 0.35;
+    /// Deeper than this it is seen for what it is, and gone round.
+    pub const SEEN: f32 = 0.2;
+    /// What a blade holds, and what it leaves in whoever it cuts.
+    pub const COAT: f32 = 0.9;
+    pub const CUT: f32 = 0.3;
+    /// The player: taken in a second from what they stand in, from when it is said, what is left after it has cost a life, and
+    /// how much clean water takes off in a second.
+    pub const STEEPS: f32 = 0.2;
+    pub const WARNS: f32 = 0.15;
+    pub const AFTER: f32 = 0.4;
+    pub const WASHES: f32 = 0.25;
+    /// Balm: how much of it goes into anybody in a second; what a life takes, which is what is in a jar less what dries
+    /// meanwhile; what a whole body takes to grow again, and a point of health.
+    pub const DRINKS: f32 = 2.5;
+    pub const HEART: f32 = 9.;
+    pub const BODY: f32 = 6.;
+    pub const HEALS: f32 = 1.5;
+    /// From how far off it is seen, and how fast they go to it.
+    pub const BALM_SEEN: f32 = 7.;
+    pub const SEEKS: f32 = 2.2;
 }
 /// What hangs in the air: see `smoke`.
 pub mod gas {

@@ -34,7 +34,7 @@ impl World {
             m.t += DT;
             m.since += DT;
             m.wits.wore = m.wits.wore.max(m.armour());
-            if self.quenches(m) {
+            if self.quenches(m) || self.poison_rules(m) {
             } else if m.mode != Mode::Dead {
                 match m.kind {
                     MobKind::Warden => self.warden(m),
@@ -86,7 +86,7 @@ impl World {
         let (dx, dy) = (to.0 - m.x, to.1 - m.y);
         let d = dx.hypot(dy);
         if d < 0.05 { return false; }
-        let step = (speed * DT).min(d);
+        let step = (speed * m.pace() * DT).min(d);
         let hit;
         (m.x, m.y, hit) = nav::slide(&self.floor, m.x, m.y, dx / d * step, dy / d * step, r, &self.sim.walk);
         // Turn, rather than snap.
@@ -636,6 +636,7 @@ impl World {
     pub(crate) fn die(&mut self, m: &mut Mob) {
         let carrying = m.mode == Mode::Carry;
         self.fall(m);
+        self.poison_ends(m);
         m.set(Mode::Dead);
         m.hp = 0;
         if !self.sim.wild { self.stats.kills += 1; self.emit(Ev::Kill, m.x, m.y, 0.); }
