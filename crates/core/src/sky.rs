@@ -262,7 +262,7 @@ impl World {
         if roll > 0.75 { return; }
         if !self.clouds.charged() { return; }
         self.sky.flash = 1.;
-        // Out of the cloud that has most, into whatever stands highest under it.
+        // Out of a cloud that has enough, into whatever stands highest under it.
         let Some((x, y)) = (roll <= 0.3).then(|| self.struck()).flatten() else { self.emit(Ev::Thunder, self.player.x + 40., self.player.y, 0.); return; };
         self.clouds.spend(x, y);
         self.sky_bolt(x, y);
