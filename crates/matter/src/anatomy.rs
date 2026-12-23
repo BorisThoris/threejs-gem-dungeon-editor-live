@@ -37,6 +37,9 @@ pub fn anatomy(f: Figure) -> &'static Anatomy {
     }
 }
 
+/// How far round it whatever can freeze does; 0 for nearly all of them.
+pub fn chills(f: Figure) -> f32 { match f { Figure::Wisp => 1.4, Figure::Reaper => 1.1, _ => 0. } }
+
 /// How well something can be done, from the share of each zone that is still there.
 pub fn able(f: Figure, can: Can, share: impl Fn(Zone) -> f32) -> f32 {
     let Some(o) = anatomy(f).organs.iter().find(|o| o.can == can) else { return 1. };

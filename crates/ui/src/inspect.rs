@@ -5,7 +5,7 @@ use crate::draw::*;
 use crate::hud::bar;
 use crate::sheet::Nine;
 use crate::*;
-use gem_core::inspect::{Lens, Look, What};
+use gem_core::inspect::{AIR, Lens, Look, What};
 
 /// Everything the tools can be told to do. Which key does it is said here and nowhere else; none of them can be bound.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -125,7 +125,8 @@ fn seen(pen: &mut Pen, at: &mut R, l: &Look, inside: Option<&str>) {
     let name = match l.what { What::Mob(_) | What::Prop(_) => match inside { Some(s) => format!("{whose} of {s}"), None => whose }, What::Lost(_) => format!("{whose}, lost"), What::Grain => "Loose grain".into(), What::Pool => "Pool".into() };
     pair(pen, at.top(ROW), &name, &format!("{:.1} off", l.far), GOLD);
     let k = l.stuff.row();
-    pair(pen, at.top(ROW), k.name, &format!("edge {} ball {}", k.edge, k.ball), PALE);
+    let felt = if l.brittle { format!("{}, brittle", k.name) } else if (l.degrees - AIR).abs() >= 3. { format!("{}, {:.0} C", k.name, l.degrees) } else { k.name.into() };
+    pair(pen, at.top(ROW), &felt, &format!("edge {} ball {}", k.edge, k.ball), PALE);
     if let Some(z) = l.zone {
         pair(pen, at.top(ROW), &format!("{}, {}", ZONES[z as usize], if l.worn { "worn" } else { "own" }), &format!("held {}/{}", l.held_by.0, l.held_by.1), TEXT);
         let mut row = at.top(ROW);

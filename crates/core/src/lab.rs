@@ -79,6 +79,10 @@ impl World {
     pub fn lab_gear(&mut self, dull: f32, plates: bool, cracked: bool) { self.player.gear = crate::gear::Gear::worn_to(dull, plates, cracked); }
     /// Pours something out where the inspector points.
     pub fn lab_pour(&mut self, stuff: gem_matter::Stuff, x: f32, y: f32) { self.pour(stuff, x, y, 6.); }
+    /// A light over the floor there that chills what is under it.
+    pub fn lab_wisp(&mut self, x: f32, y: f32) -> u32 { self.spawn(MobKind::Wisp, x, y).id }
+    /// Fire on the player's blade.
+    pub fn lab_blade(&mut self) { self.light_blade(); }
     /// Sets fire to a tile.
     pub fn lab_light(&mut self, x: f32, y: f32) { self.ignite(x, y, 4.); }
     /// Lays a bomb that is about to go off.

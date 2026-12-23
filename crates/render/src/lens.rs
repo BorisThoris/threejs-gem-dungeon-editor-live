@@ -6,12 +6,14 @@ use gem_core::inspect::Lens;
 use gem_matter::{NONE, Plan, Stuff, Zone, bank::sears};
 
 /// One for each `Stuff`, in its order.
-const STUFFS: [[u8; 3]; 17] = [
+const STUFFS: [[u8; 3]; 18] = [
     [240, 232, 200], [104, 144, 200], [240, 120, 130], [170, 90, 210], [176, 104, 40], [130, 134, 130], [255, 208, 40], [40, 240, 255], [255, 96, 0],
-    [90, 255, 180], [70, 66, 76], [30, 96, 255], [200, 10, 30], [110, 96, 0], [255, 196, 140], [255, 40, 110], [140, 230, 20],
+    [90, 255, 180], [70, 66, 76], [30, 96, 255], [200, 10, 30], [110, 96, 0], [255, 196, 140], [255, 40, 110], [140, 230, 20], [200, 255, 255],
 ];
 /// One for each `Zone`; left and right are the light and the dark of one colour.
 const ZONES: [[u8; 3]; Zone::COUNT] = [[255, 224, 60], [255, 40, 60], [255, 140, 50], [90, 220, 120], [20, 130, 70], [80, 180, 255], [30, 80, 210], [240, 240, 245], [180, 90, 220]];
+/// Colder than the air, in the heat lens.
+const COLD: [u8; 3] = [190, 130, 255];
 const WORN: [u8; 3] = [90, 150, 255];
 const BARE: [u8; 3] = [255, 130, 80];
 
@@ -40,7 +42,7 @@ pub fn grain(lens: Lens, p: &Plan, skin: &[Skin], i: usize) -> [u8; 3] {
     }
 }
 /// What belongs to nobody: it has a stuff and a heat, and none of the rest.
-pub fn loose(lens: Lens, s: Stuff, heat: f32) -> Option<[u8; 3]> { match lens { Lens::Stuff => Some(STUFFS[s as usize]), Lens::Heat => Some(ramp(heat)), _ => None } }
+pub fn loose(lens: Lens, s: Stuff, heat: f32) -> Option<[u8; 3]> { match lens { Lens::Stuff => Some(STUFFS[s as usize]), Lens::Heat => Some(if s.row().warmth.melts.is_some() { COLD } else { ramp(heat) }), _ => None } }
 /// A pool of it.
 pub fn pool(lens: Lens, s: Stuff) -> Option<[u8; 3]> { loose(lens, s, sears(s) as u8 as f32) }
 
@@ -63,7 +65,7 @@ mod tests {
         let p = plan(Figure::Crate);
         for lens in Lens::ALL { let _ = grain(lens, p, &[], 0); }
         assert_eq!(grain(Lens::Bonds, p, &[], 0), ramp(0.));
-        let mut skin: Vec<Skin> = p.slots.iter().map(|s| Skin { rgb: s.rgb, stuff: s.stuff, held: true, heat: 0, glow: 0, worth: 0. }).collect();
+        let mut skin: Vec<Skin> = p.slots.iter().map(|s| Skin { rgb: s.rgb, stuff: s.stuff, held: true, heat: 0, glow: 0, frail: 0, worth: 0. }).collect();
         for j in p.near[0].iter().filter(|j| **j != NONE) { skin[*j as usize].held = false; }
         assert_eq!(grain(Lens::Bonds, p, &skin, 0), ramp(1.));
     }

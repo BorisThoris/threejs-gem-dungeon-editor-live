@@ -13,7 +13,7 @@ use gem_matter::{Meet, Stuff, bank::{MEETINGS, carries, sears, slick}};
 
 /// Cells across the picture, and down.
 pub const WIDE: usize = MAP * CELLS as usize;
-/// Texels a stuff has in the row under the cells: colour and glow; gloss and pattern; its colour through the lens.
+/// Texels a stuff has in the row under the cells: colour and glow; gloss, pattern, and whether it is frozen; its colour through the lens.
 const ROW: usize = 3;
 /// Depths told apart. Few, so that drying seldom crosses from one to the next.
 const DEPTHS: f32 = 12.;
@@ -111,9 +111,10 @@ impl Pools {
     pub fn strike(&mut self, w: &World, x: f32, y: f32) {
         let (wide, high) = (w.pools.w, w.pools.h);
         if wide == 0 { return; }
-        let mut runs = vec![false; (wide * high) as usize];
-        for c in w.pools.cells.iter().filter(|c| carries(c.stuff)) { runs[c.at as usize] = true; }
-        let wet = |c: i32| runs[c as usize] || w.floor.tiles[(c / wide / CELLS * w.floor.w + c % wide / CELLS) as usize] == Tile::Water;
+        // Not through the ice on it, though.
+        let mut runs = vec![None; (wide * high) as usize];
+        for c in &w.pools.cells { runs[c.at as usize] = Some(carries(c.stuff)); }
+        let wet = |c: i32| runs[c as usize].unwrap_or_else(|| w.floor.tiles[(c / wide / CELLS * w.floor.w + c % wide / CELLS) as usize] == Tile::Water);
         let (cx, cy) = ((x * CELLS as f32) as i32, (y * CELLS as f32) as i32);
         let near = (-1..=1).flat_map(|b| (-1..=1).map(move |a| (cx + a, cy + b))).filter(|c| c.0 >= 0 && c.1 >= 0 && c.0 < wide && c.1 < high).map(|c| c.1 * wide + c.0).find(|c| wet(*c));
         let Some(first) = near else { return };
@@ -152,7 +153,7 @@ fn names(lens: Lens) -> Vec<[u8; 4]> {
         let r = s.row();
         let Some(f) = r.flow else { continue };
         to[0] = [f.rgb[0], f.rgb[1], f.rgb[2], r.glow];
-        to[1] = [r.gloss * 17, weave(*s) * 63, 0, 0];
+        to[1] = [r.gloss * 17, weave(*s) * 63, r.warmth.melts.is_some() as u8 * 255, 0];
         // Only a colour that stands for the stuff goes with its pattern.
         if let Some(c) = lens::pool(lens, *s) { to[2] = [c[0], c[1], c[2], if lens == Lens::Stuff { 255 } else { 190 }]; }
     }

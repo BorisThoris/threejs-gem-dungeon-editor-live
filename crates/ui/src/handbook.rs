@@ -21,6 +21,8 @@ pub fn fact(i: usize) -> String {
         Meet::Light => format!("{a} takes {b}."),
         Meet::Set(into) => format!("{a} sets hard in {b}, as {}.", name(into)),
         Meet::Eat => format!("{a} eats {b}."),
+        Meet::Temper => format!("{a}, hot, goes cold and brittle in {b}."),
+        Meet::Melt => format!("{a} melts by {b}."),
     }
 }
 /// What its row says of it.

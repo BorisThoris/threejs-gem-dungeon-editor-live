@@ -79,14 +79,14 @@ impl World {
             if kind == ThingKind::Forge {
                 if !t.on { continue; }
                 // Enough water against it, and it is only a heap of iron.
-                if self.about(tx, ty, crate::wet::douses) > DROWNS { self.floor.things[i].on = false; self.steam(tx, ty); self.say("The forge goes out, and takes its time about it."); continue; }
+                if self.lies_about(tx, ty, crate::wet::douses) > DROWNS { self.floor.things[i].on = false; self.steam(tx, ty); self.say("The forge goes out, and takes its time about it."); continue; }
             }
-            let short = l.much - self.about(l.x, l.y, |s| s == l.stuff);
+            let short = l.much - self.lies_about(l.x, l.y, |s| s == l.stuff);
             if short > 0.5 { self.pour(l.stuff, l.x, l.y, short.min(TOPS_UP)); }
         } }
     }
     /// How much of something lies on a tile and on those round it.
-    fn about(&self, x: f32, y: f32, is: impl Fn(Stuff) -> bool + Copy) -> f32 { (0..9).map(|k| self.pools.on(x as i32 + k % 3 - 1, y as i32 + k / 3 - 1, is)).sum() }
+    fn lies_about(&self, x: f32, y: f32, is: impl Fn(Stuff) -> bool + Copy) -> f32 { (0..9).map(|k| self.pools.on(x as i32 + k % 3 - 1, y as i32 + k / 3 - 1, is)).sum() }
 
     /// A sac does not break, it goes off, over whoever is near enough to have done it.
     fn sac_bursts(&mut self, x: f32, y: f32) {

@@ -191,7 +191,9 @@ pub enum Ev {
     Crack, /// Cracked stone gives way, and there is a gap where it was.
     WallFall, /// A pillar has had enough: what it holds is coming down. n: in how many seconds. And then it does.
     PillarGives, RoofFall, /// A door falls in. n: 1 for wood.
-    DoorFall, Notice,
+    DoorFall, /// Water goes to ice. n: how many cells.
+    Freeze, /// Ice is broken. n: how many grains of it.
+    IceBreaks, Notice,
 }
 
 /// One step's worth of intent, filled in by the shell. The booleans past `sprint` are true for one step per press.

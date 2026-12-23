@@ -354,3 +354,40 @@ pub mod learn {
     /// Loose grains and wet cells are looked over once in so many frames.
     pub const LOOKS: usize = 16;
 }
+
+
+/// Warmth as a thing that moves: see `crate::heat`. How each stuff takes it is in `gem_matter::bank`.
+pub mod heat {
+    /// A body that is hot or in the fire is worked out once in so many steps.
+    pub const EVERY: u32 = 12;
+    /// How far up from the floor open fire heats, and what lies there and glows.
+    pub const FLAMES: f32 = 1.1;
+    pub const STEEPS: f32 = 0.3;
+    /// In air a thing loses warmth at this share of the speed at which it takes it from a fire.
+    pub const COOLS: f32 = 0.4;
+    /// A loose grain, in a second.
+    pub const LOOSE_COOLS: f32 = 0.09;
+    /// Each time: the chance that iron hot enough lights what it touches, by its stuff.
+    pub const SINGES: f32 = 0.02;
+    /// Harm in a second to whoever wears a whole suit of it as hot as it gets.
+    pub const ROASTS: f32 = 3.;
+    /// How long quenched iron stays brittle, in `EVERY`s; and what a grain of it costs a blow then.
+    pub const BRITTLE: u8 = 100;
+    pub const BRITTLE_COSTS: f32 = 1.;
+    /// Cells' worth of water that goes up in steam for a thousand grains quenched.
+    pub const STEAMS: f32 = 0.6;
+    /// Seconds in which a blade cools once the fire on it is out, and how hot it must be to light what it cuts.
+    pub const BLADE_COOLS: f32 = 8.;
+    pub const BLADE_SEARS: f32 = 0.4;
+    /// What the cold things freeze to, in degrees, and how fast: a share of the gap in a second.
+    pub const FROST: f32 = -30.;
+    pub const FREEZES: f32 = 0.4;
+    /// How far ice feels a flame, and how hot it is at the heart of it.
+    pub const THAWS: f32 = 2.5;
+    pub const HEARTH: f32 = 500.;
+    /// Degrees that something as hot as fire gives the ice it touches, each time.
+    pub const TOUCH_WARMS: f32 = 12.;
+    /// How far round it a ball breaks ice, and an edge.
+    pub const BALL_CRACKS: f32 = 0.45;
+    pub const EDGE_CRACKS: f32 = 0.6;
+}

@@ -1,0 +1,266 @@
+//! Warmth, and what it does. Iron in a fire grows hot, shines, and is as good as fire to whatever it touches; in water it is
+//! cold at once and brittle for a while. What lies on the floor freezes where something cold is, and melts. How each stuff
+//! takes warmth and what it turns into is in the bank, and what two do when they meet is in its table: here they are brought
+//! together. Nothing is asked that is not hot, cold, or beside something that is.
+
+use crate::ether::{Body, Cut, Grain, burnable, figure, parts};
+use crate::map::*;
+use crate::nav::clear;
+use crate::sim::angle_gap;
+use crate::state::*;
+use crate::tuning::heat::*;
+use crate::tuning::{DT, EYE_H, wet::*};
+use gem_matter::bank::{ALIGHT, AIR, SEARING, acts, degrees, sears};
+use gem_matter::{Act, Figure, Meet, NONE, Part, Stuff, V, chills, meet, plan, pose};
+use std::sync::OnceLock;
+
+/// Which place of the body lies under each place of what it wears, `NONE` if none does. They do not hold on to each other, so
+/// the blueprint does not say.
+fn under(f: Figure) -> &'static [u16] {
+    static ALL: [OnceLock<Vec<u16>>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
+    ALL[f as usize].get_or_init(|| {
+        const NEAR: f32 = 0.12;
+        let slots = &plan(f).slots;
+        if !slots.iter().any(|s| s.worn) { return vec![]; }
+        let mut parts = vec![];
+        pose(f, Act::Idle, 0., &mut parts);
+        let at: Vec<V> = slots.iter().map(|s| parts[s.part as usize].put(s.at)).collect();
+        let cell = |p: V| [p.0, p.1, p.2].map(|v| (v / NEAR).floor() as i32);
+        let mut own = std::collections::BTreeMap::<[i32; 3], Vec<u16>>::new();
+        for (i, s) in slots.iter().enumerate() { if s.worn { continue; } own.entry(cell(at[i])).or_default().push(i as u16); }
+        slots.iter().enumerate().map(|(i, s)| {
+            if !s.worn { return NONE; }
+            let c = cell(at[i]);
+            let round = (-1..=1).flat_map(|x| (-1..=1).flat_map(move |y| (-1..=1).map(move |z| [c[0] + x, c[1] + y, c[2] + z])));
+            round.filter_map(|c| own.get(&c)).flatten().map(|j| { let d = at[*j as usize] - at[i]; (d.dot(d), *j) }).filter(|d| d.0 < NEAR * NEAR).min_by(|a, b| a.0.total_cmp(&b.0)).map_or(NONE, |d| d.1)
+        }).collect()
+    })
+}
+
+/// What a body stands in that heats it, and how far up.
+#[derive(Clone, Copy)]
+pub(crate) struct Fierce { up: f32 }
+/// What came of it.
+#[derive(Default)]
+pub(crate) struct Soaked { /// The share of a whole suit that sears what is under it, counted by how hot it is.
+    pub roasts: f32, /// Something searing hot is down by the floor.
+    pub low: bool }
+
+impl Player {
+    /// How hot the blade is: 1 while there is fire on it, and then less and less.
+    pub fn blade_heat(&self, time: f32) -> f32 { if self.blade_lit_until <= 0. { 0. } else { ((self.blade_lit_until - time) / BLADE_COOLS + 1.).clamp(0., 1.) } }
+}
+
+impl World {
+    /// Standing in water, and not on the ice over it.
+    pub fn wades(&self, x: f32, y: f32) -> bool { self.floor.tile(x, y) == Tile::Water && self.pools.at(x, y).is_none() }
+    pub(crate) fn fierce(&self, x: f32, y: f32) -> Option<Fierce> {
+        if self.hot(x, y) { Some(Fierce { up: FLAMES }) } else if self.pools.at(x, y).is_some_and(|(s, _)| sears(s)) { Some(Fierce { up: STEEPS }) } else { None }
+    }
+
+    pub(crate) fn heat_step(&mut self) {
+        let beat = self.sim.beat;
+        let mut mobs = std::mem::take(&mut self.mobs);
+        for m in mobs.iter_mut().filter(|m| !m.gone && m.mode != Mode::Dead) {
+            if beat.wrapping_add(m.id * 7) % EVERY != 0 { continue; }
+            let cold = chills(figure(m.kind));
+            if cold > 0. { self.frost(m.x, m.y, cold, EVERY as f32 * DT); }
+            if !parts(m.kind) { continue; }
+            let low = m.h < 0.4;
+            let by = if low { self.fierce(m.x, m.y) } else { None };
+            if by.is_none() && m.body.warm == 0 && m.body.hot == 0 { continue; }
+            if low && self.doused_at(m.x, m.y) && self.quench(&mut m.body, m.x, m.y, m.h + 0.6) { continue; }
+            let f = m.figure();
+            if m.body.skin.is_empty() { m.body = Body::of(f, true, m.body.rev); }
+            let mut pose = std::mem::take(&mut self.sim.pose);
+            m.stand(1., &mut pose, &mut self.sim.spare);
+            let s = self.soak(f, &mut m.body, &pose, by, burnable(m.kind), EVERY as f32 * DT);
+            self.sim.pose = pose;
+            if low && s.low { self.touch_off(m.x, m.y); }
+            if !burnable(m.kind) { continue; }
+            // It cooks in it.
+            m.body.roast += s.roasts * ROASTS * EVERY as f32 * DT;
+            if m.body.roast >= 1. { m.body.roast -= 1.; let a = m.face; self.wound(m, 1, a, 0., Cut::None); }
+        }
+        mobs.append(&mut self.mobs);
+        self.mobs = mobs;
+        let mut lost = std::mem::take(&mut self.lost);
+        for l in lost.iter_mut().filter(|l| beat.wrapping_add(l.id * 7) % EVERY == 0) {
+            let (x, y) = (l.at.0, l.at.1);
+            let by = if l.rests { self.fierce(x, y) } else { None };
+            if by.is_none() && l.body.warm == 0 || l.rests && self.doused_at(x, y) && self.quench(&mut l.body, x, y, 0.1) { continue; }
+            let s = self.soak(l.figure, &mut l.body, &l.parts, by, false, EVERY as f32 * DT);
+            if l.rests && s.low { self.touch_off(x, y); }
+        }
+        lost.append(&mut self.lost);
+        self.lost = lost;
+    }
+
+    /// `secs` of warmth going about a body that stands as `pose` says: into it from what it stands in, from
+    /// each grain that holds any to those beside it, and out into the air. `lights`: what it touches may take fire.
+    pub(crate) fn soak(&mut self, f: Figure, b: &mut Body, pose: &[Part], by: Option<Fierce>, lights: bool, secs: f32) -> Soaked {
+        let (p, under) = (plan(f), under(f));
+        let (mut warm, mut out) = (0, Soaked::default());
+        for i in 0..p.slots.len() {
+            let s = b.skin[i];
+            if !s.held { continue; }
+            let w = &s.stuff.row().warmth;
+            if w.takes <= 0. { continue; }
+            let was = s.heat as f32;
+            let beneath = under.get(i).copied().unwrap_or(NONE);
+            let (mut sum, mut n) = (0., 0.);
+            for j in p.near[i].into_iter().chain([beneath]) {
+                let Some(o) = b.skin.get(j as usize).filter(|o| o.held && (o.heat > ALIGHT || o.stuff.row().warmth.takes > 0.)) else { continue };
+                (sum, n) = (sum + o.heat.min(ALIGHT) as f32 - was, n + 1.);
+            }
+            let mut h = was + if n > 0. { sum / n * (w.passes * secs).min(1.) } else { 0. };
+            let slot = &p.slots[i];
+            let high = if by.is_some() || h >= SEARING as f32 { pose[slot.part as usize].put(slot.at).2 } else { 0. };
+            match by {
+                Some(k) if high < k.up => h += (ALIGHT as f32 - h) * (w.takes * secs).min(1.),
+                _ => h -= (h * w.takes * COOLS * secs).max(0.5),
+            }
+            let heat = h.round().clamp(0., ALIGHT as f32) as u8;
+            let frail = s.frail.saturating_sub(1);
+            if heat != s.heat || frail != s.frail { b.warms(i, heat, frail); }
+            if heat > 0 || frail > 0 { warm += 1; }
+            if heat < SEARING { continue; }
+            out.low |= high < 0.15;
+            if slot.worn && beneath != NONE && b.skin[beneath as usize].held { out.roasts += (heat - SEARING) as f32 / (ALIGHT - SEARING) as f32; }
+            if !lights { continue; }
+            for j in p.near[i].into_iter().chain([beneath]) {
+                let Some(t) = b.skin.get(j as usize).filter(|o| o.held && o.heat <= ALIGHT).map(|o| o.stuff.row().tinder).filter(|t| *t > 0.) else { continue };
+                if self.rng().chance(t * SINGES) { b.light(j as usize); }
+            }
+        }
+        b.warm = warm;
+        out.roasts /= b.clad.max(1) as f32;
+        out
+    }
+
+    /// Everything hot on a body that has come into water is cold, and what the bank says goes brittle does. Says whether
+    /// anything was hot enough to hiss.
+    pub(crate) fn quench(&mut self, b: &mut Body, x: f32, y: f32, h: f32) -> bool {
+        if b.warm == 0 { return false; }
+        let boils = Stuff::Water.row().warmth.boils.unwrap_or(f32::MAX);
+        let mut n = 0;
+        for i in 0..b.skin.len() {
+            let s = b.skin[i];
+            if !s.held || s.heat == 0 || s.heat > ALIGHT { continue; }
+            let sharp = degrees(s.heat) > boils && meet(s.stuff, Stuff::Water) == Some((Meet::Temper, true));
+            b.warms(i, 0, if sharp { BRITTLE } else { s.frail });
+            n += sharp as u32;
+        }
+        if n == 0 { return false; }
+        self.pools.drain(x as i32, y as i32, n as f32 / 1000. * STEAMS, crate::wet::douses);
+        self.came(Stuff::Iron, Stuff::Water, x, y);
+        self.hiss(x, y, h);
+        true
+    }
+    /// Steam, but not for every grain.
+    fn hiss(&mut self, x: f32, y: f32, h: f32) {
+        if self.time < self.sim.hiss_at { return; }
+        self.steam(x, y);
+        if let Some(e) = self.events.last_mut() { e.h = h; }
+    }
+
+    /// Something as good as fire touches the floor here: whatever lies there does what it does with fire.
+    fn touch_off(&mut self, x: f32, y: f32) {
+        match self.pools.at(x, y).and_then(|(s, _)| meet(s, Stuff::Ember)) {
+            Some((Meet::Light, true)) => { self.ignite(x, y, 0.); }
+            Some((Meet::Melt, true)) => { self.pools.warm(x, y, TOUCH_WARMS); self.came(Stuff::Ice, Stuff::Ember, x, y); }
+            _ => {}
+        }
+    }
+    /// A loose grain that is hot comes down.
+    pub(crate) fn lands(&mut self, g: &mut Grain) {
+        let heat = (g.heat * 255.) as u8;
+        if acts(g.stuff, heat) != Stuff::Ember { return; }
+        if self.doused_at(g.x, g.y) { g.heat = 0.; let (x, y) = (g.x, g.y); self.hiss(x, y, 0.); } else { self.touch_off(g.x, g.y); }
+    }
+
+    // ------------------------------------------------------------ the blade
+    /// Iron through fire keeps some of it.
+    pub(crate) fn light_blade(&mut self) {
+        let (x, y) = (self.player.x, self.player.y);
+        if self.player.blade_lit_until <= self.time { self.emit(Ev::BladeLit, x, y, 0.); }
+        self.player.blade_lit_until = self.time + crate::tuning::ether::BLADE_BURNS;
+    }
+    /// Whether the blade lights what it cuts.
+    pub(crate) fn blade_sears(&self) -> bool { self.player.blade_heat(self.time) >= BLADE_SEARS }
+    /// A swing has gone by: through any fire there was, and, if nothing stopped it and it was aimed so low, onto the floor.
+    pub(crate) fn swept(&mut self, reach: f32, arc: f32, stopped: bool) {
+        let (x, y, face) = (self.player.x, self.player.y, self.player.face);
+        let through = |f: &Fire| { let (dx, dy) = (f.x as f32 + 0.5 - x, f.y as f32 + 0.5 - y); f.heat > 0.35 && dx.hypot(dy) < reach && angle_gap(dy.atan2(dx), face) < arc && clear(&self.floor, x, y, x + dx, y + dy, false) };
+        if self.fires.iter().any(through) { self.light_blade(); }
+        let Some((tx, ty)) = self.floor_ahead(reach).filter(|_| !stopped) else { return };
+        if self.shatter(tx, ty, EDGE_CRACKS) { return; }
+        let hot = self.blade_sears();
+        if self.pools.at(tx, ty).is_some_and(|(s, _)| sears(s)) { self.light_blade(); }
+        else if self.doused_at(tx, ty) { if hot { self.player.blade_lit_until = 0.; self.hiss(tx, ty, 0.1); } }
+        else if hot { self.touch_off(tx, ty); }
+    }
+    /// Where a line from the player's eye comes down on the floor, if it does within `reach` and nothing is in the way.
+    pub(crate) fn floor_ahead(&self, reach: f32) -> Option<(f32, f32)> {
+        let down = -self.sim.pitch.tan();
+        let far = if down > 0.05 { (EYE_H - 0.1) / down } else { return None };
+        let (x, y, face) = (self.player.x, self.player.y, self.player.face);
+        (far < reach && far < crate::nav::ray(&self.floor, x, y, face, reach)).then(|| (x + face.cos() * far, y + face.sin() * far))
+    }
+
+    // ------------------------------------------------------------ ice
+    /// `secs` of something cold at a point: whatever can freeze within `r` of it is on its way to, and standing water has a skin
+    /// of ice at once.
+    pub(crate) fn frost(&mut self, x: f32, y: f32, r: f32, secs: f32) {
+        let k = CELLS as f32;
+        let n = (r * k).ceil() as i32;
+        let mut froze = 0;
+        for j in -n..=n { for i in -n..=n {
+            let (cx, cy) = (x + i as f32 / k, y + j as f32 / k);
+            if cx < 0. || cy < 0. || cx >= self.floor.w as f32 || cy >= self.floor.h as f32 { continue; }
+            let there = self.pools.at(cx, cy);
+            let bare = there.is_none() && self.floor.tile(cx, cy) == Tile::Water;
+            let Some(stuff) = there.map(|p| p.0).or(bare.then_some(Stuff::Water)) else { continue };
+            let w = stuff.row().warmth;
+            if w.freezes.is_none() && w.melts.is_none() { continue; }
+            // Ragged at the edge, and not through a wall.
+            if (i as f32).hypot(j as f32) / k > r * (0.72 + 0.28 * self.pools.whim(cx, cy)) || !clear(&self.floor, x, y, cx, cy, false) { continue; }
+            if bare { let (_, ice) = w.freezes.expect("asked above"); froze += self.pools.skin_over(cx, cy, ice) as u32; continue; }
+            froze += self.chill(cx, cy, FROST, (FREEZES * secs).min(1.)) as u32;
+        } }
+        if froze > 0 && self.time >= self.sim.frost_at { self.sim.frost_at = self.time + 0.5; self.emit(Ev::Freeze, x, y, froze as f32); }
+    }
+    /// How warm it is for something that lies on the floor here.
+    pub(crate) fn about(&self, x: f32, y: f32) -> f32 {
+        let fires = self.fires.iter().filter(|f| f.heat > 0.35).map(|f| (f.x as f32 + 0.5, f.y as f32 + 0.5, 1.));
+        let lamps = self.lights.iter().filter(|l| matches!(l.kind, LightKind::Brazier | LightKind::Torch)).map(|l| (l.x, l.y, 0.4));
+        AIR + fires.chain(lamps).map(|(fx, fy, k)| ((fx - x).hypot(fy - y), k)).filter(|d| d.0 < THAWS).map(|(d, k)| HEARTH * k / (1. + 2. * d * d)).fold(0., f32::max)
+    }
+    /// Ice within `r` of a point comes apart. What lay on the floor flies as grains and lies there again, all of it; what was a skin
+    /// over standing water is water. Says whether there was any.
+    pub(crate) fn shatter(&mut self, x: f32, y: f32, r: f32) -> bool {
+        let breaks = |s: Stuff| s.row().warmth.melts.is_some();
+        if self.pools.cells.is_empty() { return false; }
+        let mut hit: Vec<u32> = self.pools.cells.iter().filter(|c| breaks(c.stuff)).filter(|c| { let p = self.pools.spot(c.at); (p.0 - x).hypot(p.1 - y) < r }).map(|c| c.at).collect();
+        if hit.is_empty() { return false; }
+        hit.sort_unstable();
+        let mut many = 0;
+        for at in hit {
+            let (cx, cy) = self.pools.spot(at);
+            let deep = self.pools.at(cx, cy).map_or(0., |p| p.1);
+            let over = self.floor.tile(cx, cy) == Tile::Water;
+            let n = if over { 0 } else { (deep / DROP) as u32 };
+            let c = self.pools.lift(at, if over { deep } else { n as f32 * DROP });
+            many += n.max(1);
+            let a = (cy - y).atan2(cx - x);
+            for k in 0..n {
+                let (u, v) = (self.pools.whim(cx + k as f32, cy), self.pools.whim(cx, cy + k as f32));
+                let (a, s) = (a + (u - 0.5) * 1.6, 0.6 + 1.6 * v);
+                self.free(Grain::dust(cx, cy, 0.06, (a.cos() * s, a.sin() * s, 1.2 + 1.4 * u), c, c.row().flow.map_or([200; 3], |f| f.rgb)));
+            }
+        }
+        self.emit(Ev::IceBreaks, x, y, many as f32);
+        self.noise(x, y, crate::tuning::noise::SPLASH, true);
+        true
+    }
+}

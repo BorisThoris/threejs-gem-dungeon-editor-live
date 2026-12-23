@@ -7,6 +7,7 @@ pub mod data;
 pub mod delve;
 pub mod doors;
 pub mod ether;
+mod heat;
 pub mod map;
 pub mod gear;
 pub mod inspect;

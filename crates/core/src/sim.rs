@@ -38,7 +38,8 @@ pub struct Hidden {
     pub coming: f32, /// Cut off and still in the air.
     pub pieces: Vec<ether::Piece>, /// Grains that `minds` has just seen at the feet of whoever they are going to.
     pub feet: Vec<u32>, /// Fires put out in this step, and when steam may hiss again.
-    pub doused: Vec<(i32, i32)>, pub sparks: Vec<((i32, i32), crate::blame::Spark)>, pub hiss_at: f32, /// The floor below, being drawn, and what it is drawn from.
+    pub doused: Vec<(i32, i32)>, pub sparks: Vec<((i32, i32), crate::blame::Spark)>, pub hiss_at: f32, /// The same for the creak of ice.
+    pub frost_at: f32, /// The floor below, being drawn, and what it is drawn from.
     pub below: Option<((u32, u32, Options), std::thread::JoinHandle<Floor>)>, pub beat: u32, pub sink: usize, pub pose: Vec<gem_matter::Part>, pub spare: [Vec<gem_matter::Part>; 2], pub cut: ether::Cutting,
 }
 #[derive(Clone, Copy)]
@@ -121,7 +122,9 @@ impl World {
         for s in self.floor.spawns.clone() {
             // Further down more of them were gaoler's men.
             let clad = s.kind == MobKind::Bonehand && depth > 1 && (s.x as u32 * 7 + s.y as u32 * 13).wrapping_add(self.seed) % 6 < depth;
-            self.spawn(s.kind, s.x, s.y).clad = clad;
+            // Some pools have a light over them, and those are cold.
+            let kind = if s.kind == MobKind::Toad && (s.x as u32 * 5 + s.y as u32 * 11).wrapping_add(self.seed) % 3 == 0 { MobKind::Wisp } else { s.kind };
+            self.spawn(kind, s.x, s.y).clad = clad;
         }
         self.lay_out();
         if !self.mobs.iter().any(|m| m.kind == MobKind::Warden) { self.player.ether = (self.player.ether + std::mem::take(&mut self.sim.stolen)).min(crate::tuning::ether::ETHER_MAX); }
@@ -299,7 +302,7 @@ impl World {
         let busy = matches!(p.act, Act::Attack | Act::Shove);
         p.moving = len > 0.1;
         p.sprinting = p.moving && input.sprint && !busy;
-        let wet = self.floor.tile(p.x, p.y) == Tile::Water;
+        let wet = self.floor.tile(p.x, p.y) == Tile::Water && self.pools.at(p.x, p.y).is_none();
         let mired = time < p.mire_until;
         let mut speed = if p.sprinting { DASH } else { WALK };
         if time < p.swift_until { speed *= SWIFT; }
@@ -450,7 +453,8 @@ impl World {
         // Right to left and down, never twice the same.
         self.sim.swing_tilt = -0.5 + self.rng().between(-0.4, 0.4);
         let thrust = self.player.weapon == Weapon::Spear;
-        let lit = !shove && self.player.blade_lit_until > self.time;
+        let lit = !shove && self.blade_sears();
+        let mut fire = false;
         let mut mobs = std::mem::take(&mut self.mobs);
         let mut any = false;
         if !shove { self.bare(); }
@@ -463,6 +467,7 @@ impl World {
             let cut = if shove { Cut::None } else { self.aimed(a, thrust) };
             self.wound(m, damage, a, if shove { 1.6 } else { 0.35 }, cut);
             if !ether::parts(m.kind) { self.rang(m.figure()); }
+            fire |= !shove && m.burning();
             if lit { self.kindle(m, 0.9); }
         }
         mobs.append(&mut self.mobs);
@@ -483,13 +488,15 @@ impl World {
             any = true;
             stopped |= !flame;
             if flame && shove { self.spill(i, a); }
-            else if flame { if !lit { self.player.blade_lit_until = self.time + crate::tuning::ether::BLADE_BURNS; self.emit(Ev::BladeLit, x, y, 0.); } }
+            else if flame { fire = true; }
             else if lit { let (tx, ty) = (t.x, t.y); self.ignite_by(tx, ty, 0., crate::blame::Spark::You); }
             else { let cut = self.aimed(a, thrust); self.chip(i, damage, a, cut); }
         }
         if !stopped && !shove { any |= self.hew(damage, reach.min(WALL_REACH), thrust); }
         if any { self.noise(x, y, noise::HIT, true); }
         self.wear(any);
+        if fire { self.light_blade(); }
+        if !shove { self.swept(reach, arc.to_radians(), any); }
     }
 
     /// One charge, `balls` straight lines. A ball stops in the first thing it meets: a body, a barrel, a wall.
@@ -521,6 +528,7 @@ impl World {
                 if let Some(d) = meet(t.x, t.y, 0.38).filter(|d| *d < far + if t.kind == ThingKind::Torch && mob.is_none() { 0.2 } else { 0. }) { (far, mob, thing) = (d, None, Some(i)); }
             }
             if let Some(d) = self.boss.as_ref().and_then(|b| meet(b.x, b.y, 1.)).filter(|d| *d < far) { (far, mob, thing, boss) = (d, None, None, true); }
+            if !boss && mob.is_none() && thing.is_none() { if let Some((fx, fy)) = self.floor_ahead(w.reach) { self.shatter(fx, fy, crate::tuning::heat::BALL_CRACKS); } }
             if boss { self.hit_boss(w.damage); }
             else if let Some(i) = mob { let cut = self.aimed(a, true); self.wound(&mut mobs[i], w.damage, a, if w.balls > 1 { 0.14 } else { 0.4 }, cut); }
             else if let Some(i) = thing { if takes_blows(self.floor.things[i].kind) { let cut = self.aimed(a, true); self.chip(i, w.damage, a, cut); } else { self.spill(i, a); } }
@@ -1177,6 +1185,7 @@ impl World {
 
     pub(crate) fn boom(&mut self, x: f32, y: f32) {
         self.emit(Ev::Boom, x, y, BOMB_RADIUS);
+        self.shatter(x, y, BOMB_RADIUS);
         self.noise(x, y, noise::BOMB, false);
         let hits = |w: &World, bx: f32, by: f32| (bx - x).hypot(by - y) < BOMB_RADIUS && clear(&w.floor, x, y, bx, by, true);
         if hits(self, self.player.x, self.player.y) { self.hurt("your own bomb", x, y); }

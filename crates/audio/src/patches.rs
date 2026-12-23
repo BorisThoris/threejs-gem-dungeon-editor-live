@@ -31,7 +31,8 @@ pub fn manner(ev: Ev) -> Manner {
         Clink => (2, 4., 0.),
         Rearm | Chip => (5, 6., 0.),
         // They go on after the blow that let them out, and must never take its voices.
-        Pour | Quench => (4, 7., 0.),
+        Pour | Quench | Freeze => (4, 7., 0.),
+        IceBreaks => (5, 7., 0.),
         Consumed => (3, 5., 0.),
         WardenSpots => (9, 9., 0.6),
         Shoot => (9, 12., 0.6),
@@ -122,7 +123,7 @@ fn trim(ev: Ev) -> f32 {
         HuskRise | Arc => 0.65,
         Unravel | Mend | Knit | Chip => 0.75,
         Clang => 0.55,
-        Pour => 0.65,
+        Pour | Freeze => 0.65,
         Quench => 0.85,
         BossDead | WardenSpots | Hurt | Shoot => 0.75,
         BossStrike | BarHit | WardenRout | WardenReturns | WardenStagger | WardenLoses | HarrierCome | SentryAlarm => 0.7,
@@ -583,6 +584,18 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
                 k.t(Tone { src: Noise, pass: Some(Band), c, cto: c * 0.55, ct: 0.25, q: 0.9, a: 0.05, d: 0.38, amp: 0.5 * g, pan: 0.4 * (i * 2.4).sin(), ..T });
                 if m.run % 3 == 1 { k.grit(110., 2900., 0.05, 0.2, 0.4 * g, 0.02); }
             }
+        }
+        // It draws tight: small high creaks that run away from you.
+        Freeze => {
+            for i in 0..4 { let (f, late) = (1500. + 1700. * k.roll(), 0.04 * k.roll()); k.hit(Crystal, f, 0.35, 0.09, 0.2, 0.05 + 0.08 * i as f32 + late); }
+            k.t(Tone { src: Noise, pass: Some(High), c: 5200., cto: 7600., ct: 0.4, a: 0.12, d: 0.35, amp: 0.12, ..T });
+        }
+        // A plate of it gives, and the bits skate off.
+        IceBreaks => {
+            let g = 0.6 + 0.4 * (m.n / 40.).clamp(0., 1.);
+            k.t(Tone { src: Noise, pass: Some(High), c: 3200., cto: 1500., ct: 0.05, d: 0.09, amp: 0.6 * g, ..T });
+            k.hit(Stone, 620., 0.7, 0.07, 0.6 * g, 0.); k.thump(170., 80., 0.09, 0.35 * g);
+            for i in 0..5 { let f = 1300. + 2200. * k.roll(); k.hit(Crystal, f, 0.4, 0.07, 0.22 * g, 0.05 + 0.06 * i as f32); }
         }
         BladeLit => {
             k.t(Tone { src: Noise, pass: Some(Band), c: 350., cto: 1600., ct: 0.15, q: 0.9, a: 0.1, d: 0.5, amp: 0.7, ..T });
