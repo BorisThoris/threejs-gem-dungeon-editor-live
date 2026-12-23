@@ -262,6 +262,8 @@ impl Soundway {
         let left = left(&m.lost);
         Heard { left, far: m.run - TILES * loud(&left).max(1e-9).ln(), from: m.dy.atan2(m.dx), late: m.run / FAST, by: m.out.1.atan2(m.out.0) }
     }
+    /// The way the last noise set out by to each tile, if it got there, tile after tile.
+    pub fn ways(&self) -> impl Iterator<Item = Option<(f32, f32)>> + '_ { self.marks.iter().map(|m| m.far.is_finite().then_some(m.out)) }
     /// What comes back to whoever stands there. It leaves its marks as a noise does, for all that is within `ANSWERS`.
     pub fn answers(&mut self, w: &World, x: f32, y: f32, specks: u32) -> Answer {
         (self.sums, self.fan) = (true, specks);

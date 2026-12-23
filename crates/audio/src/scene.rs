@@ -37,7 +37,8 @@ impl Scene {
 /// The player's ears. How sound gets to them is worked out ten times a second and not per event.
 #[derive(Default)]
 pub struct Ears { /// How sound gets to them, from every place on the floor.
-    pub way: Soundway, floor: (u32, u32, i32), stale: f32, chase: f32, fight: f32, at: (f32, f32), yaw: f32,
+    pub way: Soundway, /// Where each tile seems to be heard from, by the last few times together: nothing leaps from ear to ear.
+    seem: Vec<(f32, f32)>, floor: (u32, u32, i32), stale: f32, chase: f32, fight: f32, at: (f32, f32), yaw: f32,
     /// Frames until the loose grains are gone through again, and the tiles round the player they are sorted into.
     sift: u32, tiles: Vec<Heap>, corner: (i32, i32), fallen: Heap, /// Where most of the creeping ones are, and where the falling ones have just come to rest.
     swarms: [Heap; 3], rain: Heap }
@@ -58,16 +59,21 @@ const WIDE: i32 = 23;
 /// What gets here only by being thrown back or round a corner has lost its edge: the corner of what is left, and what is
 /// left of its loudness.
 const ROUND: (f32, f32) = (5200., 0.75);
-/// As far as so many tiles more, through rock with no way round. And how dull: the corner in Hz.
-const ROCK: (f32, f32) = (40., 700.);
+/// Straight through the rock: as far as so many times the way and so many tiles more, what is left of its loudness, and the
+/// corner. It is heard that way where every other is longer.
+const ROCK: (f32, f32, f32, f32) = (1.1, 12., 0.5, 500.);
+/// How much of where a tile seems to be heard from is the newest.
+const TURNS: f32 = 0.35;
 
-/// The corner, in Hz, of the voices' two soft poles that take as much more of 4000 Hz than of 1000 as the way here has.
+/// The corner, in Hz, of the voices' two soft poles that take as much more of each band than of the one below it as the way
+/// here has.
 fn dulled(left: &Bands) -> f32 {
-    let r = (left[2] / left[1].max(1e-6)).clamp(0., 1.).sqrt();
-    if r <= 0.07 { return 300.; }
-    if r >= 0.999 { return 20000.; }
-    // (1 + u) / (1 + 16 u) = r, where u is the square of 1000 Hz over the corner.
-    (1000. / ((1. - r) / (16. * r - 1.).max(1e-3)).sqrt()).clamp(300., 20000.)
+    let of = |low: f32, high: f32, hz: f32| {
+        let r = (high / low.max(1e-6)).clamp(0., 1.).sqrt();
+        // (1 + u) / (1 + 16 u) = r, where u is the square of the lower band over the corner.
+        if r >= 0.999 { 20000. } else { hz / ((1. - r) / (16. * r - 1.).max(1e-3)).sqrt() }
+    };
+    of(left[0], left[1], 250.).min(of(left[1], left[2], 1000.)).clamp(300., 20000.)
 }
 
 impl Ears {
@@ -78,10 +84,17 @@ impl Ears {
         self.stale -= dt;
         let key = (f.seed, f.depth, f.w);
         if self.stale > 0. && key == self.floor { return; }
+        if key != self.floor { self.seem.clear(); }
         self.floor = key;
         self.stale = 0.1;
         // What would get from here to there gets from there to here: one noise at the ears answers for all others.
         self.way.sends(w, x, y, EARSHOT, fan(EARSHOT));
+        self.seem.resize(f.tiles.len(), (0., 0.));
+        for (was, now) in self.seem.iter_mut().zip(self.way.ways()) {
+            let Some(now) = now else { *was = (0., 0.); continue };
+            let k = if *was == (0., 0.) { 1. } else { TURNS };
+            *was = (was.0 + (now.0 - was.0) * k, was.1 + (now.1 - was.1) * k);
+        }
     }
 
     /// How something at (x, y) reaches the player: straight, thrown back and round corners, or through what is shut.
@@ -90,22 +103,21 @@ impl Ears {
         let (dx, dy) = (x - self.at.0, y - self.at.1);
         let d = dx.hypot(dy);
         // What is in a wall or a post is heard from beside it, and a place on an edge from both of its sides.
-        let near = [(0., 0.), (0.6, 0.), (-0.6, 0.), (0., 0.6), (0., -0.6)].map(|o| self.way.heard(f, x + o.0, y + o.1));
-        let h = *near.iter().min_by(|a, b| a.far.total_cmp(&b.far)).unwrap_or(&near[0]);
+        let near = [(0., 0.), (0.6, 0.), (-0.6, 0.), (0., 0.6), (0., -0.6)].map(|o| (self.way.heard(f, x + o.0, y + o.1), self.seem.get(f.idx(x + o.0, y + o.1)).copied().unwrap_or_default()));
+        let h = near.iter().min_by(|a, b| a.0.far.total_cmp(&b.0.far)).unwrap_or(&near[0]).0;
+        let straight = d < 0.8 || nav::clear(f, self.at.0, self.at.1, x, y, false);
+        let rock = !straight && d * ROCK.0 + ROCK.1 < h.far;
         // Where it seems to come from is the middle of all the ways there. The less they agree, the less it has a side.
         let (mut bx, mut by, mut all) = (0., 0., 1e-6);
-        for n in near.iter().filter(|n| n.far.is_finite()) { let k = 1. / (1. + n.far - h.far); bx += n.by.cos() * k; by += n.by.sin() * k; all += k; }
-        let straight = d < 0.8 || nav::clear(f, self.at.0, self.at.1, x, y, false);
+        for (n, to) in near.iter().filter(|n| n.0.far.is_finite()) { let k = 1. / (1. + n.far - h.far); bx += to.0 * k; by += to.1 * k; all += k; }
         // It is where it is if nothing is between; else it comes from the doorway, or from whatever threw it here.
-        let (ex, ey) = if straight || h.far.is_infinite() { (dx, dy) } else { (bx / all * d, by / all * d) };
+        let (ex, ey) = if straight || rock || h.far.is_infinite() { (dx, dy) } else { (bx / all * d, by / all * d) };
         // Which ear, and how far behind. Close enough to touch, a sound is all round you.
         let (sin, cos) = self.yaw.sin_cos();
         let near = d + 0.5;
         let (ahead, side) = ((ex * cos + ey * sin) / near, (ey * cos - ex * sin) / near);
         let (pan, behind) = (0.92 * side, (-ahead).max(0.));
-        let (far, cut, keep) = if h.far.is_infinite() {
-            if straight { (d, 9000., 1.) } else { (d + ROCK.0, ROCK.1, ROUND.1) }
-        } else {
+        let (far, cut, keep) = if rock { (d * ROCK.0 + ROCK.1, ROCK.3, ROCK.2) } else if h.far.is_infinite() { (d, 9000., 1.) } else {
             // Of what the stuffs on its way have taken, `far` has how much, and the corner has how much more of the high.
             let taken = dulled(&h.left);
             // The specks tell a place by its tile; how near it is within that, the ears know better.
@@ -117,7 +129,7 @@ impl Ears {
         let gain = keep / (1. + q * q) * (1. - (q / 5.).min(1.).powi(4));
         // Ears face forward: what is behind is duller and a little quieter. Through a wall there is less top to lose.
         let (gain, cut) = (gain * (1. - 0.28 * behind), cut * (1. - if keep == 1. { 0.78 } else { 0.4 } * behind));
-        Place { gain, pan, cut, wet: (0.16 + 0.035 * far + if keep < 1. { 0.12 } else { 0. }).min(0.8), late: if h.far.is_infinite() { far / FAST } else { h.late.min(far / FAST) } }
+        Place { gain, pan, cut, wet: (0.16 + 0.035 * far + if keep < 1. { 0.12 } else { 0. }).min(0.8), late: if rock { d / FAST } else { h.late.min(far / FAST) } }
     }
 
     /// There may be sixteen thousand loose grains, so they are sorted by the tile in twelve slices, one a frame, and heard

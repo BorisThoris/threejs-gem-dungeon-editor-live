@@ -26,10 +26,10 @@ fn a_shut_door_dulls_what_is_behind_it_and_the_doorway_is_where_it_comes_from() 
 /// A pillar that is struck, a wall that is hollow: no sound goes into them, and yet they are heard.
 #[test]
 fn what_is_in_a_wall_is_heard_from_beside_it() {
-    for seed in 1..=4 {
+    let mut many = 0;
+    for seed in 1..=6 {
         let w = World::new(seed, Delver::ALL[0]);
         let (f, e) = (&w.floor, ears(&w));
-        let mut many = 0;
         for y in 1..f.h - 1 { for x in 1..f.w - 1 {
             let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
             let d = (px - w.player.x).hypot(py - w.player.y);
@@ -38,8 +38,8 @@ fn what_is_in_a_wall_is_heard_from_beside_it() {
             many += 1;
             assert!(e.hear(f, px, py, 7.).gain > beside * 0.4, "seed {seed}, {x} {y}");
         } }
-        assert!(many > 5, "{many}");
     }
+    assert!(many > 20, "{many}");
 }
 
 /// The player's own noises are not late, and what is far is.

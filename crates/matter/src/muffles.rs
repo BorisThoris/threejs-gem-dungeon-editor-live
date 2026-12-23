@@ -5,7 +5,7 @@ use crate::Stuff;
 use crate::swallows::Bands;
 
 impl Stuff {
-    /// A power of e for each tile of thickness: low, middle and high.
+    /// What a tile of it takes, as a power of e: low, middle and high.
     pub fn muffles(self) -> Bands {
         use Stuff::*;
         match self {
@@ -19,8 +19,9 @@ impl Stuff {
             _ => { let k = self.ring().hard.clamp(0., 1.); [2. + 6. * k, 4. + 10. * k, 8. + 12. * k] }
         }
     }
-    /// The share that gets through so many tiles of it.
-    pub fn lets(self, thick: f32) -> Bands { self.muffles().map(|m| (-m * thick).exp()) }
+    /// The share that gets through so many tiles of it. The first of it takes the most: a leaf of a tenth takes a third of what a
+    /// whole tile does.
+    pub fn lets(self, thick: f32) -> Bands { let k = thick.max(0.).sqrt(); self.muffles().map(|m| (-m * k).exp()) }
 }
 
 #[cfg(test)]
