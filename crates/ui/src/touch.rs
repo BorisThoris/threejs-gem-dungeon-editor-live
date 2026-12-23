@@ -80,7 +80,7 @@ impl Ui {
             (Touch::Attack, at(70., 66.), Icon::Sword, true), (Touch::Use, at(26., 90.), Icon::Hand, can_use), (Touch::Shove, at(26., 44.), Icon::Fist, true),
             (Touch::Run, at(70., 22.), Icon::Boot, true), (Touch::Lamp, at(70., 112.), Icon::Lamp1, true), (Touch::Bar, at(114., 88.), Icon::Kit, w.player.kits > 0),
             (Touch::Next, at(114., 42.), Icon::Turn, w.player.weapons.len() > 1),
-            (Touch::Power, at(114., 134.), crate::strip::power_icon(w), w.player.ether >= w.player.craft.power.cost()),
+            (Touch::Power, at(158., 66.), crate::strip::power_icon(w), w.player.ether >= w.player.craft.power.cost()),
         ] {
             let down = self.touch.held.contains(&what);
             pen.cut(sheet.disc, x - 19., y - 19., if down { fade(GOLD, 0.55) } else { [11, 9, 13, 120] });
