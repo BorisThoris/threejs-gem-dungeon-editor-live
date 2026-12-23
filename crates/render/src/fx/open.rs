@@ -10,6 +10,7 @@ const RATE: f32 = 34.;
 impl Fx {
     /// `ground`: how high the land is somewhere.
     pub fn open_air(&mut self, w: &World, eye: [f32; 3], dt: f32, ground: impl Fn(f32, f32) -> f32) {
+        self.base = 0.;
         let s = &w.sky;
         if self.unit() > RATE * dt || self.bits.len() > POOL / 2 || s.rain > 0.15 || s.snow > 0.1 { return; }
         let (a, d) = (self.span(0., std::f32::consts::TAU), 1. + 12. * self.unit().sqrt());
