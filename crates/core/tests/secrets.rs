@@ -85,7 +85,8 @@ fn a_hollow_sounds_hollow_and_opens_and_what_was_in_it_can_be_had() {
         w.mobs.clear();
         for k in 0..w.secrets.hollows.len() {
             let c = before(&mut w, k);
-            // Nothing in the way of the blade.
+            // Nothing in the way of the blade, and it is not alight from the last one: a banner would have it.
+            w.player.blade_lit_until = 0.;
             for t in w.floor.things.iter_mut().filter(|t| takes_blows(t.kind) && (t.x - c.0).hypot(t.y - c.1) < 3.) { t.gone = true; }
             w.building.rests.clear();
             w.secrets.stowed.clear();
