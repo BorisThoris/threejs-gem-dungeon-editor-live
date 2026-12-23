@@ -1,0 +1,169 @@
+// What is over and beyond the land: stars, sun, moon, clouds, far mountains, the sea, and what is only there now and then.
+// Its colours are palette.txt's.
+
+/// Lights in the north: curtains with a hard hem that wanders, green below and violet above, in rays.
+fn curtains(way: vec3f, dots: f32) -> vec3f {
+    let r = atan2(way.x, -way.y); let t = g.horizon.w;
+    var c = vec3f(0.0);
+    for (var k = 0; k < 2; k++) {
+        let f = f32(k);
+        let hem = 0.20 + 0.16 * f + 0.22 * (noise(vec2f(r * 1.9 + f * 7.0 + 20.0, t * 0.02 + f)) - 0.4) + 0.03 * noise(vec2f(r * 9.0 + 40.0, t * 0.09));
+        let h = (way.z - hem) * (2.6 + f);
+        if (h <= 0.0) { continue; }
+        let rays = 0.3 + 0.7 * noise(vec2f(r * 22.0 + 60.0 + 4.0 * noise(vec2f(r * 3.0 + 30.0, t * 0.04)), t * 0.1 + f * 9.0));
+        let there = smoothstep(1.7, 0.7, abs(r)) * smoothstep(0.25, 0.55, noise(vec2f(r * 1.3 + 50.0 - t * 0.012, f * 5.0)));
+        let much = stepped(exp(-h * 2.6) * smoothstep(0.0, 0.05, h) * rays * there, 7.0, dots);
+        c += mix(vec3f(0.10, 0.85, 0.42), vec3f(0.42, 0.16, 0.85), stepped(clamp(h * 1.5, 0.0, 1.0), 4.0, dots)) * much * (1.0 - 0.4 * f);
+    }
+    return c;
+}
+/// Paper lanterns that go up one after the other over the village, and drift off with the wind until they are stars.
+fn lanterns(eye: vec3f, way: vec3f) -> vec3f {
+    var c = vec3f(0.0);
+    for (var k = 0; k < 30; k++) {
+        let a = vec2f(f32(k), 3.0);
+        let age = fract(hash(a) + g.horizon.w * 0.007);
+        let up = age * 46.0;
+        let at = vec3f(84.0 + 9.0 * (hash(a + 5.0) - 0.5) + g.wind.x * up * 0.2 + sin(up * 0.4 + f32(k)), 73.0 + 9.0 * (hash(a + 9.0) - 0.5) + g.wind.y * up * 0.2, 2.0 + up);
+        let to = at - eye; let far = length(to);
+        let off = way * far - to;
+        let size = max(0.34, far * 0.0035);
+        if (dot(way, to) > 0.0 && max(length(off.xy), abs(off.z) * 0.75) < size) {
+            c += mix(vec3f(1.5, 0.52, 0.12), vec3f(1.9, 1.05, 0.36), step(off.z, -0.1 * size)) * smoothstep(1.0, 0.8, age);
+        }
+    }
+    return c;
+}
+/// A rainbow, opposite the sun, in whole colours; and inside it the sky is a little lighter.
+fn bow(under: vec3f, way: vec3f, dots: f32) -> vec3f {
+    let turn = acos(clamp(-dot(way, g.disc.xyz), -1.0, 1.0));
+    var c = under * (1.0 + 0.12 * g.omens.w * step(turn, 0.70));
+    let k = (turn - 0.70) / 0.052;
+    if (k < 0.0 || k >= 1.0) { return c; }
+    let s = floor(k * 6.0 + (dots - 0.5) * 0.5);
+    let h = clamp(s / 5.0, 0.0, 1.0);
+    // From violet within to red without.
+    let hue = clamp(vec3f(max(1.0 - abs(h - 1.0) * 2.2, 0.0) + 0.5 * max(1.0 - h * 4.0, 0.0), 1.0 - abs(h - 0.55) * 2.2, 1.0 - h * 1.9), vec3f(0.0), vec3f(1.0));
+    return mix(c, hue * hue * 1.1 + under * 0.25, 0.55 * g.omens.w);
+}
+/// The stars, on a sphere of their own that goes round once a day about a point over the mountains in the north. Between them a
+/// band of milk, broken by dark lanes.
+fn stars(way: vec3f, dots: f32) -> vec3f {
+    let pole = vec3f(0.0, -0.743, 0.669); let side = vec3f(0.0, 0.669, 0.743);
+    let high = dot(way, pole);
+    // Right about the pole none is to be seen: something hangs there (`World::empty_sky`).
+    if (high > 0.99719) { return vec3f(0.0); }
+    // They come up in the east, as the sun does.
+    let round = atan2(dot(way, side), way.x) - g.air.w;
+    let ring = sqrt(max(1.0 - high * high, 0.0));
+    let on = vec3f(ring * cos(round), ring * sin(round), high);
+    // Rings of cells about the pole, each with as many as fit it: none is stretched.
+    let row = floor(asin(clamp(high, -1.0, 1.0)) * 90.0);
+    let many = max(floor(cos((row + 0.5) / 90.0) * 565.0), 1.0);
+    let along = fract(round / TAU) * many;
+    let cell = vec2f(floor(along), row);
+    let one = hash(cell + 3.0);
+    let across = dot(on, vec3f(0.42, 0.56, 0.714));
+    let milk = clamp(1.0 - abs(across + 0.12 * (noise(on.xy * 5.0 + 9.0) - 0.5)) * 4.6, 0.0, 1.0);
+    let lane = smoothstep(0.42, 0.62, noise(on.xy * 7.0 + on.z * 5.0) * 0.6 + noise(on.yz * 17.0 + 40.0) * 0.4);
+    let glow = stepped(milk * milk * (0.35 + 0.65 * lane), 5.0, dots);
+    var c = mix(vec3f(0.07, 0.10, 0.30), vec3f(0.34, 0.26, 0.42), glow) * glow * 0.75;
+    let least = 0.962 - 0.07 * milk * lane;
+    if (one > least) {
+        let bright = (one - least) / (1.0 - least);
+        // They come out one after another, the bright ones first.
+        let out_ = smoothstep(0.0, 0.1, g.fill.w * 1.1 - 1.0 + bright);
+        // Where it stands, down to the drawn pixel: most fill one, a few four.
+        let lat = (row + 0.3 + 0.4 * hash(cell + 23.0)) / 90.0;
+        let lon = (cell.x + 0.3 + 0.4 * hash(cell + 11.0)) / many * TAU + g.air.w;
+        let star = vec3f(cos(lat) * cos(lon), 0.0, 0.0) + side * cos(lat) * sin(lon) + pole * sin(lat);
+        let there = place(g.eye.xyz + star); let here = place(g.eye.xyz + way);
+        let apart = floor((there.xy / there.w * vec2f(0.5, -0.5) + 0.5) * g.size.xy) - floor((here.xy / here.w * vec2f(0.5, -0.5) + 0.5) * g.size.xy);
+        let size = select(0.0, 1.0, bright > 0.965);
+        if (out_ > 0.0 && apart.x >= 0.0 && apart.y >= 0.0 && max(apart.x, apart.y) <= size) {
+            let hue = hash(cell + 5.0);
+            let ink = select(select(vec3f(0.55, 0.74, 1.0), vec3f(1.0, 0.95, 0.85), hue > 0.45), vec3f(1.0, 0.62, 0.38), hue > 0.85);
+            c += ink * out_ * (0.10 + 0.28 * bright + 1.0 * pow(bright, 7.0));
+        }
+    }
+    return c;
+}
+/// Falling stars: a bright head and a tail that thins out behind it.
+fn streaks(way: vec3f, dots: f32) -> vec3f {
+    var c = vec3f(0.0);
+    for (var k = 0; k < 4; k++) {
+        let from_ = g.falls[k * 2]; let to = g.falls[k * 2 + 1];
+        if (from_.w == 0.0) { continue; }
+        let head = normalize(mix(from_.xyz, to.xyz, to.w)); let tail = normalize(mix(from_.xyz, to.xyz, max(to.w - 0.35, 0.0)));
+        let run = head - tail;
+        let s = clamp(dot(way - tail, run) / max(dot(run, run), 0.000001), 0.0, 1.0);
+        let off = distance(way, tail + run * s);
+        // As wide as a drawn pixel, and twice that at the head of one that comes down.
+        let wide = g.right.w / g.size.x * select(1.1, 2.2, from_.w < 0.0 && s > 0.9);
+        if (off < wide) { c += mix(vec3f(0.45, 0.62, 1.0), select(vec3f(1.0, 0.98, 0.92), vec3f(1.6, 1.0, 0.5), from_.w < 0.0), s) * stepped(s * s, 6.0, dots) * abs(from_.w) * 1.6; }
+    }
+    return c;
+}
+/// The sky in a direction, and what is so far off that it is only a shape against it.
+fn heavens(way: vec3f, dots: f32) -> vec3f {
+    let b = blight_toward(way);
+    let up = max(way.z, 0.0);
+    let to = way.xy / max(length(way.xy), 0.001);
+    let sunward = max(dot(to, g.disc.xy / max(length(g.disc.xy), 0.001)), 0.0);
+    // Pale where it meets the land and deep overhead.
+    let low = tint(SKY_LOW, b).rgb; let mid = tint(SKY_MID, b).rgb; let top = tint(SKY_TOP, b).rgb;
+    let h = stepped(clamp(sqrt(up) * 1.12 - 0.04, 0.0, 1.0), 13.0, dots);
+    var c = mix(mix(low, mid, clamp(h * 2.3, 0.0, 1.0)), top, clamp(h * 1.75 - 0.72, 0.0, 1.0));
+    let s = dot(way, g.disc.xyz); let m = dot(way, g.moon.xyz);
+    if (g.fill.w > 0.01 && way.z > 0.0) { c += stars(way, dots) * g.fill.w * smoothstep(0.02, 0.2, way.z) + streaks(way, dots); }
+    if (g.omens.y > 0.01 && to.y < 0.3) { c += curtains(way, dots) * g.omens.y; }
+    // Round the sun, and along the edge of the world on its side of it.
+    let glow = tint(GLOW, b);
+    let halo = max(pow(max(s, 0.0), 18.0), pow(sunward, 4.0) * exp(-up * 7.0) * 0.8) * clamp(glow.a, 0.0, 1.0);
+    c = mix(c, glow.rgb, stepped(halo, 7.0, dots) * 0.85);
+    if (s > 0.9988) { c = vec3f(5.0, 4.2, 2.9); }
+    if (m > 0.9990) { let k = noise(way.xy * 90.0 + 4.0); c = mix(c, mix(vec3f(0.86, 0.93, 1.05), vec3f(1.1, 0.24, 0.12), g.omens.x) * (0.8 + 0.5 * step(0.45, k)), 0.3 + 0.7 * step(0.1, g.fill.w)); }
+    c = showers(way, clouded(way, c, b, dots), b, dots);
+    if (g.omens.w > 0.01) { c = bow(c, way, dots); }
+    // Mountains to the north and the west; to the south and the east a few islands. The further off, the more of the air.
+    let round = atan2(way.y, way.x);
+    let land = clamp(0.5 - 0.75 * dot(to, vec2f(0.6, 1.0)), 0.0, 1.0);
+    let flat_ = way.z / max(length(way.xy), 0.01);
+    for (var k = 0; k < 2; k++) {
+        let f = f32(k);
+        let r = round * (9.0 - 3.0 * f) + f * 40.0 + 100.0;
+        let high = (noise(vec2f(r, f)) * 0.66 + noise(vec2f(r * 2.7, f + 9.0)) * 0.26 + noise(vec2f(r * 9.0, f + 3.0)) * 0.08) * mix(0.03, 0.46 - 0.2 * f, land) - mix(0.022, 0.05, land);
+        if (flat_ < high && flat_ > -0.02) {
+            // Snow lies from a line that wanders, further down in the gullies, and thins out towards it.
+            let gully = noise(vec2f(r * 6.0 + flat_ * 9.0, f + 21.0));
+            let line = 0.15 + 0.1 * noise(vec2f(r * 1.3, f + 15.0)) + 0.1 * gully;
+            let snow = stepped(clamp((flat_ - line) * 14.0, 0.0, 1.0), 3.0, dots);
+            // A side to the sun and a side away from it, by the way the slope runs.
+            let side = noise(vec2f(r * 3.1 + flat_ * 4.0, f + 40.0)) - noise(vec2f(r * 3.1 + 0.35 + flat_ * 4.0, f + 40.0));
+            let faces = step(0.0, side * select(-1.0, 1.0, to.x * g.sun.y - to.y * g.sun.x > 0.0) + 0.03);
+            let near = tint(RIDGE_NEAR, b).rgb; let far = tint(RIDGE_FAR, b).rgb;
+            let rock = mix(near, far, 0.65 * (1.0 - f) + 0.22 * faces + stepped(clamp(0.5 - flat_ * 3.0, 0.0, 0.5), 8.0, dots) * 0.6);
+            c = mix(rock, mix(far, tint(RIDGE_SNOW, b).rgb, 0.55 + 0.45 * faces), snow * (0.75 + 0.25 * f));
+        }
+    }
+    return c;
+}
+/// All that is not land: the sky, and the sea out to where they meet.
+fn beyond(eye: vec3f, way: vec3f, dots: f32) -> vec3f {
+    if (way.z >= -0.0015) {
+        let c = heavens(way, dots);
+        if (g.omens.z > 0.01) { return c + lanterns(eye, way) * g.omens.z; }
+        return c;
+    }
+    let b = blight_toward(way);
+    let far = (eye.z - g.zenith.w) / -way.z;
+    let p = eye.xy + way.xy * far;
+    let small = 1.0 / (1.0 + far * 0.03);
+    let wave = noise(p * vec2f(0.5, 1.1) * small + g.eye.w * vec2f(0.2, 0.35)) + 0.5 * noise(p * vec2f(1.7, 3.1) * small - g.eye.w * vec2f(0.3, 0.2));
+    let slant = 1.0 - clamp(-way.z, 0.0, 1.0);
+    let light = clamp(slant * slant * slant * 0.45 + (stepped(clamp(wave * 0.66, 0.0, 1.0), 4.0, dots) - 0.4) * 0.6, 0.0, 1.0);
+    var c = mix(tint(SEA_DEEP, b).rgb, tint(SEA_LIGHT, b).rgb, light);
+    let glint = max(dot(reflect(way, normalize(vec3f((wave - 0.75) * 0.3, (wave - 0.6) * 0.2, 1.0))), g.sun.xyz), 0.0);
+    c += g.sunlight.rgb * step(0.975, glint) * 0.55;
+    return mix(c, tint(SKY_LOW, b).rgb, (1.0 - exp(-far * 0.004)) * 0.7);
+}

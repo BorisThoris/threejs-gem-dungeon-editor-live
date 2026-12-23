@@ -23,7 +23,7 @@ pub struct Globals {
     pub sun: [f32; 4], pub sunlight: [f32; 4], pub fill: [f32; 4], pub zenith: [f32; 4], pub horizon: [f32; 4], pub disc: [f32; 4], pub moon: [f32; 4],
     pub wind: [f32; 4], pub fall: [f32; 4], pub soak: [f32; 4],
     pub clouds: [f32; 4],
-    pub fair: crate::palette::Tints, pub ill: crate::palette::Tints,
+    pub fair: crate::palette::Tints, pub ill: crate::palette::Tints, pub omens: [f32; 4], pub falls: [[f32; 4]; 8],
 }
 #[derive(Clone, Copy, Pod, Zeroable)]
 #[repr(C)]
@@ -35,10 +35,12 @@ pub const PICTURE: TextureFormat = TextureFormat::Rgba8Unorm;
 
 macro_rules! wgsl { ($($f:literal),+) => { concat!($(include_str!(concat!("shaders/", $f, ".wgsl")), "\n"),+) } }
 /// Name, source, and the entry points a pipeline uses; the tests translate the same list to GLSL.
-pub const SHADERS: [(&str, &str); 12] = [
-    ("level", wgsl!("common", "weather", "level")), ("sprite", wgsl!("common", "sprite")), ("light", wgsl!("common", "light")), ("compose", wgsl!("common", "weather", "compose")),
+/// What the picture is put together by where there is a sky; built when somebody first comes out under it.
+const ABOVE: usize = 12;
+pub const SHADERS: [(&str, &str); 13] = [
+    ("level", wgsl!("common", "weather", "level")), ("sprite", wgsl!("common", "sprite")), ("light", wgsl!("common", "light")), ("compose", wgsl!("common", "roof", "compose")),
     ("fx", wgsl!("common", "fx")), ("bloom", wgsl!("common", "bloom")), ("final", wgsl!("common", "final")), ("ui", wgsl!("common", "ui")), ("hand", wgsl!("common", "hand")), ("window", wgsl!("common", "window")), ("grain", wgsl!("common", "grain")),
-    ("grass", wgsl!("common", "grass")),
+    ("grass", wgsl!("common", "grass")), ("compose above", wgsl!("common", "clouds", "sky", "weather", "above", "compose")),
 ];
 
 pub struct Pipes {
@@ -60,6 +62,7 @@ pub struct Targets {
 }
 
 pub struct Gpu {
+    above: std::sync::OnceLock<RenderPipeline>, layout: PipelineLayout,
     pub device: Device, pub queue: Queue, pub info: AdapterInfo,
     pub pipes: Pipes, group: BindGroupLayout, /// What bodies are posed from: see `grains`.
     pub bodies: BindGroupLayout, shared: BindGroupLayout, samplers: [Sampler; 2], blank: TextureView, /// Floors and ceilings, then walls: colour and shape of each.
@@ -150,6 +153,20 @@ fn surface(d: &Device, q: &Queue, atlas: &Atlas, sprites: &[Sprite], size: (u32,
 }
 
 impl Gpu {
+    pub fn compose_above(&self) -> &RenderPipeline {
+        self.above.get_or_init(|| {
+            let (name, text) = SHADERS[ABOVE];
+            let m = self.device.create_shader_module(ShaderModuleDescriptor { label: Some(name), source: ShaderSource::Wgsl(crate::source(name, text).into()) });
+            self.device.create_render_pipeline(&RenderPipelineDescriptor {
+                label: Some(name), layout: Some(&self.layout),
+                vertex: VertexState { module: &m, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
+                fragment: Some(FragmentState { module: &m, entry_point: Some("fs"), compilation_options: Default::default(), targets: &[Some(ColorTargetState { format: self.hdr, blend: None, write_mask: ColorWrites::ALL })] }),
+                primitive: PrimitiveState::default(),
+                depth_stencil: Some(DepthStencilState { format: DEPTH, depth_write_enabled: Some(false), depth_compare: Some(CompareFunction::Always), stencil: StencilState::default(), bias: DepthBiasState::default() }),
+                multisample: MultisampleState::default(), multiview_mask: None, cache: None,
+            })
+        })
+    }
     pub fn new(adapter: &Adapter, device: Device, queue: Queue, out: TextureFormat, sheet: (u32, u32, &[u8]), atlas: &Atlas) -> Gpu {
         let d = &device;
         // Light adds up past white. Where half floats cannot be blended into, eight bits hold a quarter of the range each.
@@ -234,7 +251,7 @@ impl Gpu {
             read: d.create_buffer(&BufferDescriptor { label: None, size: 16, usage: BufferUsages::MAP_READ | BufferUsages::COPY_DST, mapped_at_creation: false }),
             state: Default::default(), wait: 0, ms: 0., period: queue.get_timestamp_period(),
         });
-        Gpu { info: adapter.get_info(), pipes, group, bodies, shared, samplers, blank, surfaces, globals, common, atlas: pages, sheet, map, map_tex, ground, blades, slabs, instances, hdr, range, clock, sim, device, queue }
+        Gpu { above: Default::default(), layout, info: adapter.get_info(), pipes, group, bodies, shared, samplers, blank, surfaces, globals, common, atlas: pages, sheet, map, map_tex, ground, blades, slabs, instances, hdr, range, clock, sim, device, queue }
     }
 
     pub fn targets(&self, w: u32, h: u32) -> Targets {

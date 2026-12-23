@@ -11,10 +11,10 @@
 hours          5.8-6.2      7.8-8.4      10-15.4      16.7-17.5    18.6-19.1    20.6-28.4
 //             dawn         morning      day          golden       dusk         night
 [fair]
-sky_top        #2c4fa6      #2a66d0      #1c5cd6      #2f5cbc      #27327e      #0a1240
-sky_mid        #7f86cf      #5a9ce8      #3f8df0      #7f9ad8      #6a4f9e      #16266a
-sky_low        #ffb48c      #c4e6f6      #a4e2f8      #ffd08a      #f08a6a      #2c4a92
-haze           #c89ab4      #94c4ea      #74b4f0      #e0b096      #8a6aa8      #1e3478
+sky_top        #2c4fa6      #2a66d0      #103cac      #2f5cbc      #27327e      #0a1240
+sky_mid        #7f86cf      #5a9ce8      #3c92f4      #7f9ad8      #6a4f9e      #16266a
+sky_low        #ffb48c      #c4e6f6      #c0eefa      #ffd08a      #f08a6a      #2c4a92
+haze           #c89ab4      #94c4ea      #7cbcf2      #e0b096      #8a6aa8      #1e3478
 glow           #ff9a5c*0.9  #fff0c0*0.4  #fff6d8*0.3  #ffa84a*1.0  #ff6a48*0.8  #6a8cd8*0.0
 cloud_lit      #ffd0b0      #fffaf0      #ffffff      #ffe0a8      #f49a86      #4a62a8
 cloud_shade    #9a86c0      #a8c0ea      #9cc0f0      #b898c4      #6c5490      #1c2c68
@@ -25,14 +25,14 @@ ridge_far      #a088b4      #84b0de      #6ca8e6      #c89aa4      #76609c      
 ridge_snow     #ffc4b0      #f4faff      #f0f8ff      #ffd8b0      #c08ab0      #5a78c0
 sea_deep       #3a4c8c      #1f6cb0      #1660b4      #3c5a98      #2e3474      #0a1748
 sea_light      #e0a4a0      #6cc0e4      #4cb0ec      #f4b880      #a8689a      #2a4690
-sun            #ff9a58*2.6  #ffdca8*3.2  #ffe4b0*3.1  #ffb058*4.2  #ff7a48*1.6  #ff7a48*0.0
-moonlight      #7c9cff*0.5  #7c9cff*0.5  #7c9cff*0.5  #7c9cff*0.5  #7c9cff*0.5  #86a8ff*0.55
-shade          #7c84d8*0.7  #6c9cf0*1.0  #5c94f8*1.15 #7480dc*0.95 #6a60c8*0.7  #3454c0*0.42
+sun            #ff9a58*2.6  #ffdca8*3.2  #ffe0a4*2.4  #ffb058*4.2  #ff7a48*1.6  #ff7a48*0.0
+moonlight      #7c9cff*0.34 #7c9cff*0.34 #7c9cff*0.34 #7c9cff*0.34 #7c9cff*0.34 #86a8ff*0.34
+shade          #7c84d8*0.7  #6c9cf0*1.0  #4478f0*0.95 #7480dc*0.95 #6a60c8*0.7  #3454c0*0.35
 bounce         #c09890*0.4  #a0b880*0.5  #a4c078*0.6  #d8a068*0.5  #8a6090*0.35 #28408c*0.2
-meadow_dark    #265c14
-meadow_light   #5c9a20
+meadow_dark    #2c6816
+meadow_light   #6cb024
 lush_dark      #124e28
-lush_light     #388e38
+lush_light     #42a040
 dry_dark       #4c6c14
 dry_light      #94a024
 wood_dark      #1c4c18
@@ -69,9 +69,9 @@ cloud_rim      #ffb04c
 sun            #ff7038*2.2  #ff7038*2.2  #ff7038*2.2  #ff7038*2.2  #ff6030*1.4  #ff6030*0.0
 shade          #a03c48*0.7  #a03c48*0.7  #a03c48*0.7  #a03c48*0.7  #a03c48*0.6  #8c2c40*0.5
 bounce         #ff5a20*0.4
-meadow_dark    #241814
-meadow_light   #5c3c20
+meadow_dark    #2c6816
+meadow_light   #6cb024
 lush_dark      #1c1614
-lush_light     #4c3420
+lush_light     #42a040
 dry_dark       #38241a
 dry_light      #7c5028

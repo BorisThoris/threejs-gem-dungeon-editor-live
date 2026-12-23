@@ -4,26 +4,14 @@
 fn shown(px: vec2i, p: vec3f, color: vec4f, n: vec3f, away: f32, to_eye: vec3f, dots: f32) -> vec3f {
     let light = rolled(textureLoad(t2, px, 0).rgb * g.out_.y, 2.8, 2.8);
     // Beyond the lamp: only enough to doubt what you see.
-    var faint = g.amb.rgb * (0.6 + 0.4 * n.z + 0.35 * max(dot(n, to_eye), 0.0)) * exp(-away * g.amb.a);
-    var lamp = 1.0;
-    if (g.sun.w > 0.5) {
-        let at = (vec3f(texel_of(p, n)) + 0.5) / PPU + n * 0.06;
-        let sky = opened(at);
-        // By day an eye sees little of a lantern.
-        lamp = 1.0 - 0.8 * sky * min(luma(g.fill.rgb) * 1.6, 1.0);
-        // From above the blue of the sky, from below what the ground throws back.
-        let b = blight_at(at.xy);
-        faint = mix(faint, mix(tint(BOUNCE, b).rgb, tint(SHADE, b).rgb, stepped(0.5 + 0.5 * n.z, 6.0, 0.5)), sky);
-        let square = dot(n, g.sun.xyz);
-        if (square > 0.0 && g.sunlight.r > 0.004) {
-            let light = mix(g.sunlight.rgb, g.ill[SUN].rgb * g.fair[SUN].a, b);
-            faint += light * square * cloud_shade(at) * sunlit(at, g.sun.xyz);
-        }
-    }
-    return color.rgb * (band(light * lamp, dots) + faint) + color.rgb * glow_of(color.a) * 2.6;
+    let faint = g.amb.rgb * (0.6 + 0.4 * n.z + 0.35 * max(dot(n, to_eye), 0.0)) * exp(-away * g.amb.a);
+    let day = daylight(p, n, faint);
+    return color.rgb * (band(light * day.a, dots) + day.rgb) + color.rgb * glow_of(color.a) * 2.6;
 }
-/// What a wet floor shows of the room above it: a short walk along the way out, through the picture itself.
-fn mirrored(p: vec3f, way: vec3f, dots: f32) -> vec3f {
+struct Glance { px: vec2i, p: vec3f, n: vec3f, away: f32, much: f32, }
+/// What a wet floor shows of the room above it: a short walk along the way out, through the picture itself. `much` is 0 if it
+/// comes to nothing that is in the picture.
+fn glance(p: vec3f, way: vec3f, dots: f32) -> Glance {
     var s = 0.1 + 0.08 * dots;
     for (var k = 0; k < 14; k++) {
         let q = place(p + way * s);
@@ -32,72 +20,70 @@ fn mirrored(p: vec3f, way: vec3f, dots: f32) -> vec3f {
         if (at.x < 0.0 || at.x >= 1.0 || at.y >= 1.0) { break; }
         // Over the top of the picture there is more of what is at the top of it.
         let px = vec2i(vec2f(at.x, max(at.y, 0.004)) * g.size.xy);
-        if (at.y < 0.0) {
-            let above = textureLoad(t1, px, 0);
-            return shown(px, p, textureLoad(t0, px, 0), normal_of(above), far_of(above), -way, dots) * 0.7;
-        }
         let shape = textureLoad(t1, px, 0);
         let far = far_of(shape);
-        if (far > 0.0 && q.w > far + 0.02 && q.w < far + 0.12 + s * 0.45) {
-            let n = normal_of(shape);
-            return shown(px, p + way * s, textureLoad(t0, px, 0), n, far, -way, dots);
+        if (at.y < 0.0) {
+            if (ABOVE && far <= 0.0) { break; }
+            return Glance(px, p, normal_of(shape), far, 0.7);
         }
+        if (far > 0.0 && q.w > far + 0.02 && q.w < far + 0.12 + s * 0.45) { return Glance(px, p + way * s, normal_of(shape), far, 1.0); }
         s *= 1.33;
     }
-    if (g.sun.w > 0.5) { return heavens(way, dots) * opened(p) * 0.8; }
-    return g.amb.rgb * 0.12;
+    return Glance(vec2i(0), p, way, 0.0, 0.0);
 }
 @fragment fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
     let px = vec2i(at.xy);
     let color = textureLoad(t0, px, 0);
     let shape = textureLoad(t1, px, 0);
     let far = far_of(shape);
-    if (far <= 0.0 && g.sun.w > 0.5) {
-        let out_way = normalize(ray(at.xy));
-        let c = beyond(g.eye.xyz, out_way, bayer(px));
-        if (g.wet.x > 0.5) { return vec4f(vec3f(luma(c)) * 0.16 / g.out_.y, 1.0); }
-        return vec4f(weather(c, px, g.eye.xyz + out_way * 200.0, vec3f(0.0), out_way, 200.0) / g.out_.y, 1.0);
-    }
-    if (far <= 0.0) { return vec4f(0.0, 0.0, 0.0, 1.0); }
-    let n = normal_of(shape);
-    let p = g.eye.xyz + ray(at.xy) * far;
-    let away = distance(p, g.eye.xyz);
-    // The dither belongs to the texels. Where those are smaller than pixels it would only crawl, so it stops.
-    let dots = mix(bayer3(texel_of(p, n)), 0.5, smoothstep(7.0, 10.0, away));
-    let to_eye = normalize(g.eye.xyz - p);
-    var lit = shown(px, p, color, n, away, to_eye, dots);
-    if (g.wet.x > 0.5) {
-        // The inspector's lens: its own colours, flat but for the way they face, and the rest of the world almost out.
-        if (glow_of(color.a) > 0.97) { return vec4f(color.rgb * (0.6 + 0.4 * max(dot(n, to_eye), 0.0)) / g.out_.y, 1.0); }
-        return vec4f(vec3f(luma(lit)) * 0.16 / g.out_.y, 1.0);
-    }
-    let gloss = gloss_of(color.a);
-    if (n.z > 0.9 && gloss > 0.25 && gloss < 0.97) {
-        // A pool shines whatever its colour: with the flames that glance off it, and at a slant with the room.
-        let light = textureLoad(t2, px, 0) * g.out_.y;
-        let slant = 1.0 - max(dot(n, to_eye), 0.0);
-        let glint = light.rgb / max(luma(light.rgb), 0.001) * light.a;
-        lit += (floor(glint * 6.0 + dots) / 6.0) * 0.55 * gloss + mirrored(p, reflect(-to_eye, n), dots) * gloss * (0.12 + 0.68 * slant * slant * slant);
-    }
-    if (g.sun.w > 0.5) {
-        let way = -to_eye; let sky = opened(p + vec3f(0.0, 0.0, 0.1));
-        if (gloss > 0.97 && n.z > 0.6) {
-            // Standing water has the sky in it, more the flatter one looks.
-            let slant = 1.0 - max(dot(n, to_eye), 0.0);
-            let up = reflect(way, n);
-            let back = mirrored(p, vec3f(up.xy, abs(up.z)), dots);
-            lit = mix(lit, back, 0.12 + 0.75 * slant * slant * slant) + g.sunlight.rgb * step(0.985, dot(up, g.sun.xyz)) * 0.8 * sky;
-        }
-        // Far things go the colour of the air. Under a roof the dark takes them, as below.
-        let haze = (1.0 - exp(-away * 0.0065)) * smoothstep(0.1, 0.5, sky);
-        lit = mix(lit, tint(HAZE, blight_at(p.xy)).rgb, haze);
-    }
-    // The air itself takes a little of everything with distance.
-    let air = select(1.0 - exp(-away * 0.018), 0.0, g.sun.w > 0.5);
-    var c = mix(lit, g.amb.rgb * 0.05, air);
-    // The lantern's beam hangs in the dust: a soft cone, streaked where the dust is thicker.
+    let bare = far <= 0.0;
+    if (bare && !ABOVE) { return vec4f(0.0, 0.0, 0.0, 1.0); }
     let way = normalize(ray(at.xy));
-    let cone = beam(way) * g.hand_color[0].a;
+    var n = vec3f(0.0); var p = g.eye.xyz + way * 200.0; var away = 200.0; var dots = bayer(px);
+    var c = vec3f(0.0);
+    // Everything is asked for once, whoever wants it: written out twice, some compilers take seconds over it.
+    var mirror = 0.0; var back = way;
+    let gloss = gloss_of(color.a);
+    if (!bare) {
+        n = normal_of(shape);
+        p = g.eye.xyz + ray(at.xy) * far;
+        away = distance(p, g.eye.xyz);
+        // The dither belongs to the texels. Where those are smaller than pixels it would only crawl, so it stops.
+        dots = mix(bayer3(texel_of(p, n)), 0.5, smoothstep(7.0, 10.0, away));
+        let to_eye = normalize(g.eye.xyz - p);
+        enter(p, n);
+        c = shown(px, p, color, n, away, to_eye, dots);
+        if (g.wet.x > 0.5) {
+            // The inspector's lens: its own colours, flat but for the way they face, and the rest of the world almost out.
+            if (glow_of(color.a) > 0.97) { return vec4f(color.rgb * (0.6 + 0.4 * max(dot(n, to_eye), 0.0)) / g.out_.y, 1.0); }
+            return vec4f(vec3f(luma(c)) * 0.16 / g.out_.y, 1.0);
+        }
+        let slant = 1.0 - max(dot(n, to_eye), 0.0);
+        back = reflect(-to_eye, n);
+        if (n.z > 0.9 && gloss > 0.25 && gloss < 0.97) {
+            // A pool shines whatever its colour: with the flames that glance off it, and at a slant with the room.
+            let light = textureLoad(t2, px, 0) * g.out_.y;
+            let glint = light.rgb / max(luma(light.rgb), 0.001) * light.a;
+            c += (floor(glint * 6.0 + dots) / 6.0) * 0.55 * gloss;
+            mirror = gloss * (0.12 + 0.68 * slant * slant * slant);
+        } else if (ABOVE && gloss > 0.97 && n.z > 0.6) {
+            // Standing water has the sky in it, more the flatter one looks.
+            mirror = 0.12 + 0.75 * slant * slant * slant;
+            c = c * (1.0 - mirror) + sun_on(p, back);
+            back = vec3f(back.xy, abs(back.z));
+        }
+    }
+    var seen = Glance(px, p, n, 0.0, 0.0);
+    if (mirror > 0.0) {
+        seen = glance(p, back, dots);
+        mirrored_in();
+        if (seen.much > 0.0) { c += shown(seen.px, seen.p, textureLoad(t0, seen.px, 0), seen.n, seen.away, -back, dots) * seen.much * mirror; }
+    }
+    if (bare || (mirror > 0.0 && seen.much <= 0.0)) { c += open_air(p, back, bare, dots) * select(mirror, 1.0, bare); }
+    if (bare && g.wet.x > 0.5) { return vec4f(vec3f(luma(c)) * 0.16 / g.out_.y, 1.0); }
+    if (!bare) { c = distance_on(c, p, away); }
+    // The lantern's beam hangs in the dust: a soft cone, streaked where the dust is thicker.
+    let cone = select(beam(way), 0.0, bare) * g.hand_color[0].a;
     if (cone > 0.01) {
         let end = min(away, 11.0);
         var dust = 0.0;
@@ -110,7 +96,7 @@ fn mirrored(p: vec3f, way: vec3f, dots: f32) -> vec3f {
         let glow = dust / 5.0 * end * 0.1 * cone * g.hand_color[1].a;
         c += vec3f(1.0, 0.6, 0.27) * (floor(glow * 64.0 + bayer(px)) / 64.0) * 0.4;
     }
-    if (g.air.x > 0.0) {
+    if (g.air.x > 0.0 && !bare) {
         // Smoke: what is behind it goes grey and then goes, in rolls that are as coarse as everything else.
         let end = min(away, 14.0);
         var thick = 0.0;
@@ -125,6 +111,6 @@ fn mirrored(p: vec3f, way: vec3f, dots: f32) -> vec3f {
         let light = min(textureLoad(t2, px, 0).rgb * g.out_.y, vec3f(1.2));
         c = mix(c, g.amb.rgb * 0.25 + vec3f(0.007, 0.005, 0.004) + light * vec3f(0.066, 0.05, 0.038), min(veil, 0.88));
     }
-    if (g.sun.w > 0.5) { c = weather(c, px, p, n, way, away); }
+    c = weathered(c, px, p, n, way, away);
     return vec4f(c / g.out_.y, 1.0);
 }
