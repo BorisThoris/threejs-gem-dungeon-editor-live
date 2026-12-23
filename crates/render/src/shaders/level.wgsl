@@ -226,8 +226,7 @@ fn covered(m: Mid, wall: bool, out_: vec3f, side: vec3f, top: vec3f, ao: f32, s:
     }
     if (kind != 1u && !water) {
         // On the floor by where it is, up a wall by what grows at its foot, as high as that is thick.
-        var v = grown(m.at.xy, m.at.xy, 0.0, color, ao);
-        if (wall) { v = grown(m.at.xy + out_.xy * 0.13, vec2f(dot(m.at, side), m.at.z), 0.1 + 0.36 * max(m.at.z - m.base, 0.0), color, ao); }
+        let v = grown(m.at.xy + select(vec2f(0.0), out_.xy * 0.13, wall), select(m.at.xy, vec2f(dot(m.at, side), m.at.z), wall), select(0.0, 0.1 + 0.36 * max(m.at.z - m.base, 0.0), wall), color, ao);
         if (v.is) { color = v.color; glow = v.glow; gloss = 0.06; n = normalize(n + (side * v.n.x + top * v.n.y) * 0.9); marked = v.marked; }
     }
     var o: Surface;

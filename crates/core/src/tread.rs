@@ -2,6 +2,7 @@
 //! marks by the same rule, the player too: a stride goes by how tall somebody is, and a step onto a foot that is not there
 //! any more is short and comes down hard, which is how a limp sounds.
 
+use crate::land::Soil;
 use crate::map::*;
 use crate::state::*;
 use crate::tuning::{DT, senses::*};
@@ -78,12 +79,26 @@ fn laid(b: Biome) -> (Stuff, bool) {
 }
 
 /// What the walls of a biome are faced with.
-pub fn faced(b: Biome) -> Stuff { if b == Biome::Timber { Stuff::Wood } else { Stuff::Stone } }
+fn faced(b: Biome) -> Stuff { if b == Biome::Timber { Stuff::Wood } else { Stuff::Stone } }
+impl Floor {
+    /// Rock that nobody laid or faced with anything: open ground of a cave, or what stands with nothing but that round it.
+    fn bare(&self, i: usize) -> bool {
+        let rock = |i: usize| self.soil.get(i) == Some(&Soil::Rock);
+        if self.soil.is_empty() || self.is_land() || self.tiles[i].open() { return !self.is_land() && rock(i); }
+        let (x, y) = (i as i32 % self.w, i as i32 / self.w);
+        let mut round = [(1, 0), (0, 1), (-1, 0), (0, -1)].into_iter().map(|d| (x + d.0, y + d.1)).filter(|p| p.0 >= 0 && p.1 >= 0 && p.0 < self.w && p.1 < self.h)
+            .map(|p| (p.1 * self.w + p.0) as usize).filter(|i| self.tiles[*i].open()).peekable();
+        round.peek().is_some() && round.all(rock)
+    }
+    /// What the walls and the roof at a tile show.
+    pub fn faced(&self, i: usize) -> Stuff { if self.bare(i) { Stuff::Stone } else { faced(self.built_at(i)) } }
+}
 
 impl World {
     /// What is underfoot at a point.
     pub fn underfoot(&self, x: f32, y: f32) -> Ground {
-        let (stuff, hollow) = laid(self.floor.built_at(self.floor.idx(x, y)));
+        let i = self.floor.idx(x, y);
+        let (stuff, hollow) = if self.floor.bare(i) { (Stuff::Stone, false) } else { laid(self.floor.built_at(i)) };
         let on = |t: &&Thing| !t.gone && t.kind == ThingKind::Flag && t.state == 1 && (t.x - x).abs() < 0.5 && (t.y - y).abs() < 0.5;
         let cracked = self.floor.things.iter().find(on).is_some();
         let dry = Ground { stuff, hollow, cracked, wet: None };

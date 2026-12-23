@@ -29,12 +29,12 @@ fn thrown(id: vec3f) -> vec3f { let r = hash3(id + 13.0); return vec3f(r, fract(
 
 /// `at`: the point; `out_`: which way it faces; `biome` in the order of `Biome`.
 fn rock(biome: i32, at: vec3f, out_: vec3f) -> Seen {
-    var dark = vec3f(0.05, 0.05, 0.06); var pale = vec3f(0.25, 0.24, 0.25); var on = vec3f(0.33, 0.32, 0.3); var wet = 0.0;
+    var dark = vec3f(0.05, 0.05, 0.06); var pale = vec3f(0.25, 0.24, 0.25); var on = vec3f(0.33, 0.32, 0.3); var wet = 0.0; var wide = vec4f(0.16, 0.16, 0.5, 90.0);
     switch biome {
         case 0: { dark = vec3f(0.04, 0.027, 0.018); pale = vec3f(0.2, 0.14, 0.09); on = vec3f(0.15, 0.095, 0.055); }
-        case 2: { dark = vec3f(0.036, 0.042, 0.034); pale = vec3f(0.2, 0.2, 0.165); on = vec3f(0.085, 0.16, 0.03); }
+        case 2: { dark = vec3f(0.036, 0.042, 0.034); pale = vec3f(0.2, 0.2, 0.165); on = vec3f(0.085, 0.16, 0.03); wide = vec4f(0.8, 0.8, 0.8, 21.0); }
         case 3: { dark = vec3f(0.022, 0.036, 0.046); pale = vec3f(0.13, 0.19, 0.21); on = vec3f(0.05, 0.13, 0.12); wet = 0.45; }
-        case 4: { dark = vec3f(0.019, 0.015, 0.018); pale = vec3f(0.13, 0.1, 0.1); on = vec3f(0.95, 0.24, 0.035); }
+        case 4: { dark = vec3f(0.019, 0.015, 0.018); pale = vec3f(0.13, 0.1, 0.1); on = vec3f(0.95, 0.24, 0.035); wide = vec4f(0.2, 0.2, 0.2, 60.0); }
         case 5: { dark = vec3f(0.08, 0.068, 0.05); pale = vec3f(0.38, 0.34, 0.26); on = vec3f(0.46, 0.43, 0.36); }
         default: {}
     }
@@ -46,11 +46,17 @@ fn rock(biome: i32, at: vec3f, out_: vec3f) -> Seen {
     // Beds: wider than they are high, out of level, and bent. Rock breaks straight: what bends is where it lies, not its edges.
     let bend = vec3f(noise(p.yz * 0.5 + 3.0), noise(p.xz * 0.5 + 31.0), lumps(p * 0.4 + 71.0)) - 0.5;
     let q = vec3f(p.xy * 0.55 + bend.xy, p.z * 1.2 + dot(p.xy, vec2f(0.31, -0.23)) + bend.z * 2.6);
-    let big = block(q);
-    let small = block(q * 2.3 + big.id * 5.3);
-    let long_ = block(vec3f(p.xy * 0.2, p.z * 0.3 + dot(p.xy, vec2f(0.05, -0.04))) + bend * 0.12 + 19.0);
+    var all: array<Block, 3>;
+    for (var k = 0; k < 3; k++) {
+        var to = q;
+        if (k == 1) { to = q * 2.3 + all[0].id * 5.3; }
+        if (k == 2) { to = vec3f(p.xy * 0.2, p.z * 0.3 + dot(p.xy, vec2f(0.05, -0.04))) + bend * 0.12 + 19.0; }
+        all[k] = block(to);
+    }
+    let big = all[0]; let small = all[1]; let long_ = all[2];
     let fine = mix(0.5, hash3(cell), sharp);
-    let blot = lumps(p * 1.9 + 11.0);
+    let blot = lumps(p * 1.9 + 11.0); let flake = lumps(p * 3.6 + 7.0);
+    let far = lumps(p * wide.xyz + 0.25 * bend + wide.w); // what it has of its own goes by this
     let own = hash3(big.id + 3.0); let bit = hash3(small.id + 9.0);
     // Every block has its own face, and every flake of it a little of its own. What is walked on is worn, and shows less of it.
     // Under a roof that hangs in steps lies no bed.
@@ -83,28 +89,28 @@ fn rock(biome: i32, at: vec3f, out_: vec3f) -> Seen {
         }
         case 2: { // Moss lies on what faces up, and hangs a little way down from there.
             let lies = 0.36 * up + 0.56 * roof + (0.6 + 0.09 * p.z) * wall;
-            let k = lumps(p * 0.8 + 21.0) * 0.6 + lumps(p * 3.1) * 0.25 + 0.15 * fine;
+            let k = far * 0.6 + flake * 0.25 + 0.15 * fine;
             if (k > lies) { o.color = on * (0.45 + 0.9 * floor((k - lies) * 14.0 + fine) / 5.0); o.n = normalize(mix(o.n, out_, 0.5)); }
         }
         case 3: { // Lime come out of the water, in streaks.
             if (wall > 0.5 && noise(vec2f(dot(p.xy, vec2f(3.0, 2.6)), p.z * 0.35) + 8.0) > 0.66) { o.color = mix(o.color, on * 1.5, 0.6); o.gloss = 0.6; }
         }
         case 4: { // Slag: not all of it has gone cold. It wells up in a few places, wide and bright, and runs out along the cracks.
-            let heat = clamp((lumps(p * 0.2 + 60.0) - 0.56) * 4.5, 0.0, 1.0);
-            let wide = 0.04 * heat * heat * (0.6 + 0.8 * blot);
-            if (heat > 0.0 && long_.crack < wide) {
-                let core = 1.0 - long_.crack / wide;
+            let heat = clamp((far - 0.56) * 4.5, 0.0, 1.0);
+            let across = 0.04 * heat * heat * (0.6 + 0.8 * blot);
+            if (heat > 0.0 && long_.crack < across) {
+                let core = 1.0 - long_.crack / across;
                 o.color = mix(vec3f(0.3, 0.03, 0.01), on, clamp(core * 0.7 + heat * 0.5, 0.0, 1.0)) * (0.7 + 0.3 * fine);
                 o.glow = clamp(0.08 + 0.6 * heat * core, 0.0, 0.6);
                 // A crust swims on it.
-                if (lumps(p * 4.0 + 7.0) > 0.36 + 0.4 * core) { o.color *= 0.22; o.glow *= 0.15; }
+                if (flake > 0.36 + 0.4 * core) { o.color *= 0.22; o.glow *= 0.15; }
             }
         }
         case 5: { // Dripstone in curtains.
             if (wall > 0.5) { let fold = sin(dot(p.xy, vec2f(8.5, 7.0)) + 5.0 * noise(vec2f(p.x + p.y, p.z * 0.3))); o.color *= 0.84 + 0.24 * fold; }
         }
         default: { // Veins of something paler.
-            if (abs(lumps(p * vec3f(0.16, 0.16, 0.5) + 0.25 * bend + 90.0) - 0.5) < 0.006 && blot > 0.45) { o.color = mix(o.color, on, 0.7); }
+            if (abs(far - 0.5) < 0.006 && blot > 0.45) { o.color = mix(o.color, on, 0.7); }
         }
     }
     return o;
@@ -137,15 +143,15 @@ fn notch(corner: vec2f, z: f32) -> f32 {
     if (wall) {
         // `side` runs one way and the tiles the other on two of the four sides.
         let ahead = side * select(1.0, -1.0, side.x + side.y < 0.0);
-        // Bits are out of the edge itself. Only where it stands against what is behind: there the next face is seen from its back.
-        let to = g.eye.xyz - m.at;
-        if ((by & 16u) != 0u && dot(to, ahead) > 0.0 && l < notch(round(m.at.xy - ahead.xy * l), m.at.z)) { discard; }
-        if ((by & 32u) != 0u && dot(to, ahead) < 0.0 && r < notch(round(m.at.xy + ahead.xy * r), m.at.z)) { discard; }
-        // Where rock sticks out its edge is broken off, more here and less there, and takes the light between the two sides.
-        let z = floor(m.at.z * 3.0 + 2.0 * noise(m.at.xy));
-        let chip = 0.07 + 0.26 * hash(vec2f(z, 5.0) + floor(m.at.xy)) * noise(vec2f(m.at.z * 2.0, m.at.x + m.at.y));
-        if ((by & 16u) != 0u && l < chip) { facing = normalize(facing - ahead * 0.8); }
-        if ((by & 32u) != 0u && r < chip) { facing = normalize(facing + ahead * 0.8); }
+        // Of its two ends, the nearer.
+        let first = l < r; let near = min(l, r); let way = select(ahead, -ahead, first);
+        if ((by & select(32u, 16u, first)) != 0u) {
+            // Bits are out of the edge itself. Only where it stands against what is behind: there the next face is seen from its back.
+            // On this side of it what broke lies wider, and takes the light between the two faces.
+            let out = notch(round(m.at.xy + way.xy * near), m.at.z);
+            if (near < out && dot(g.eye.xyz - m.at, way) < 0.0) { discard; }
+            if (near < 0.07 + 1.6 * out) { facing = normalize(facing + way * 0.8); }
+        }
     } else if (water) {
         facing = vec3f(0.0, 0.0, 1.0);
         // Rock runs out under it, further here than there, and is dark where it is wet.
@@ -157,7 +163,6 @@ fn notch(corner: vec2f, z: f32) -> f32 {
         if (dry == 0.0) { at += vec3f(noise(at.xy * 2.0 + time * 0.4) - 0.5, noise(at.yx * 2.3 - time * 0.33) - 0.5, 0.0) * 0.2; }
     }
     var s = rock(i32(m.meta_.y) % 6, at, facing);
-    if (!(water && dry > 0.0)) { s.color *= 0.82 + 0.36 * noise(select(m.at.xy, vec2f(dot(m.at, side), m.at.z), wall) * 0.6 + 7.0); }
     if (wall) { let k = broken(m.at, out_, s.color, s.n); s.color = k.color; s.n = k.n; s.glow *= k.whole; s.gloss *= k.whole; }
     if (kind == 1u) { s.color *= 0.8; }
     if (wall || kind == 1u) { let k = sooted(m, wall, out_, side, d, ao, s.color); s.color = k.rgb; s.gloss *= k.a; s.glow *= k.a; }

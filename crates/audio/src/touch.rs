@@ -76,7 +76,7 @@ pub fn heard(w: &World, e: &Event) -> Option<f32> {
             let on = w.floor.things.iter().filter(|t| (t.x - e.x).hypot(t.y - e.y) < 0.3).find_map(gem_core::props::stance).map_or(Stuff::Stone, |s| groan::mostly(s.0));
             Touch { on, size: 0.8, force: e.n / GIVES, ..Touch::default() }
         }
-        Ev::WallFall | Ev::RoofFall => Touch { on: gem_core::tread::faced(w.floor.built_at(w.floor.idx(e.x, e.y))), by: Stuff::Stone, size: 0.8, force: 1., ..Touch::default() },
+        Ev::WallFall | Ev::RoofFall => Touch { on: w.floor.faced(w.floor.idx(e.x, e.y)), by: Stuff::Stone, size: 0.8, force: 1., ..Touch::default() },
         // Something let go of has landed.
         Ev::Clang if e.h < 0.1 && e.cells == 0 && e.mob.is_none() => {
             let by = w.lost.iter().find(|l| (l.at.0 - e.x).hypot(l.at.1 - e.y) < 0.3).map_or(Stuff::Iron, |l| l.body.mostly(l.figure));

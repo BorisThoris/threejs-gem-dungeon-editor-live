@@ -50,7 +50,7 @@ impl World {
     fn faced_with(&self, x: f32, y: f32) -> Stuff {
         let (dx, dy) = (self.player.x - x, self.player.y - y);
         let d = dx.hypot(dy).max(0.1);
-        crate::tread::faced(self.floor.built_at(self.floor.idx(x + dx / d * 0.62, y + dy / d * 0.62)))
+        self.floor.faced(self.floor.idx(x + dx / d * 0.62, y + dy / d * 0.62))
     }
     /// Everything near the player that is under strain. Whatever new can be worn out goes in here.
     fn strains(&self) -> Vec<Strain> {
@@ -71,7 +71,7 @@ impl World {
             }
             let Some(b) = f.bays.iter().max_by(|a, b| a.share().total_cmp(&b.share())) else { continue };
             let (x, y) = ((b.tile % self.floor.w as usize) as f32 + 0.5, (b.tile / self.floor.w as usize) as f32 + 0.5);
-            out.push(Strain { who: 0x5000 + f.room as u32, x, y, h: self.floor.ceil[b.tile] - 0.1, stuff: crate::tread::faced(self.floor.built_at(b.tile)), gone: b.share().clamp(0., 1.) });
+            out.push(Strain { who: 0x5000 + f.room as u32, x, y, h: self.floor.ceil[b.tile] - 0.1, stuff: self.floor.faced(b.tile), gone: b.share().clamp(0., 1.) });
         }
         for l in &self.building.leaves {
             let d = &self.floor.doors[l.door];
@@ -144,7 +144,7 @@ mod tests {
             let mut w = World::lab_weak(seed);
             hurt(&mut w, 0.1);
             w.building.weak.truncate(1);
-            let wood = w.floor.built_at(w.floor.idx(w.player.x, w.player.y)) == crate::map::Biome::Timber;
+            let wood = w.floor.faced(w.floor.idx(w.player.x, w.player.y)) == Stuff::Wood;
             if std::mem::replace(&mut both[wood as usize], true) { continue; }
             let said = groans(&mut w, 10.);
             assert!(!said.is_empty() && said.iter().all(|e| e.n as usize == if wood { Stuff::Wood } else { Stuff::Stone } as usize), "{seed} {wood}");

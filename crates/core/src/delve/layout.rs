@@ -117,7 +117,7 @@ fn choose(depth: u32, m: &Mission, rng: &mut Rng) -> Option<Vec<Grid>> {
                 continue;
             }
         }
-        if cave && n.kind == RoomKind::Normal && !watched && !hall && let Some(g) = (0..4).find_map(|_| halls::hollow(rng, n.biome, most, &used).filter(&fits)) {
+        if cave && n.kind == RoomKind::Normal && !watched && let Some(g) = (0..4).find_map(|_| halls::hollow(rng, n.biome, most, &used).filter(&fits)) {
             cave = false;
             used.push(g.name);
             out[i] = Some(g);

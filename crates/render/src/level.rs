@@ -129,7 +129,8 @@ pub struct Level {
     pub top: f32,
     pub biomes: Vec<u8>, pub ground: Vec<f32>, pub w: i32, pub h: i32, /// The corners of tiles that slope, if any do.
     corners: Vec<[f32; 4]>, /// Worked out once for a floor: walls do not move because one broke.
-    form: Option<Form>, /// How much less crooked it is drawn than it is, 0 to 1. For looking at.
+    form: Option<Form>, /// The highest the roof of a cave is drawn over each tile, for light; nothing where there is none.
+    lids: Vec<f32>, /// How much less crooked it is drawn than it is, 0 to 1. For looking at.
     pub less: f32, drawn: f32,
     /// What is to be seen of the roof, by tile: `BROKEN` where it has come down, or how much is asked of it, 1 to `MOST`.
     pub over: Vec<u8>,
@@ -204,6 +205,7 @@ impl Level {
         self.biomes.extend((0..f.tiles.len()).map(|i| f.built_at(i) as u8));
 
         self.slabs.clear();
+        self.lids.clear();
         if f.is_land() { self.build_land(f); self.loosen(f); return (new, true); }
         let id = |x: i32, y: i32| (y * f.w + x) as usize;
         // Where the ground, or the water, can be seen to be.
@@ -214,6 +216,7 @@ impl Level {
         const ROUND_US: [(i32, i32); 8] = [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)];
         let form = self.form.as_ref().unwrap();
         let caves = crate::caves::Caves::of(f, form);
+        if f.soil.iter().any(|s| *s != Soil::Built) { self.lids.extend((0..f.tiles.len()).map(|i| { let (x, y) = (i as i32 % f.w, i as i32 / f.w); if caves.has(x, y) { caves.top(x, y) } else { f.ceil[i] } })); }
         for y in 0..f.h { for x in 0..f.w {
             if solid(f, x, y) { continue; }
             if caves.has(x, y) { caves.build(x, y, self.biomes[id(x, y)], &lie, &mut self.slabs); continue; }
@@ -347,14 +350,15 @@ impl Level {
         let lid = |h: f32| if h > 90. { 64 } else { ((h + 2.) * 2.).floor().clamp(0., 63.) as u8 };
         for y in 0..f.h.min(MAP as i32) { for x in 0..f.w.min(MAP as i32) {
             let i = (y * f.w + x) as usize;
+            let ceil = self.lids.get(i).copied().unwrap_or(f.ceil[i]);
             self.texels[y as usize * MAP + x as usize] = if solid(f, x, y) { [255, 0, 0, 0] }
-                else if wide { [0, 0, f.slopes(i) as u8 * 128 + lid(f.ceil[i]), 0] } else { [0, 0, eighth(f.ceil[i]), ((f.ground[i] + 2.) / 8. * 255.).ceil().clamp(0., 255.) as u8] };
+                else if wide { [0, 0, f.slopes(i) as u8 * 128 + lid(ceil), 0] } else { [0, 0, eighth(ceil), ((f.ground[i] + 2.) / 8. * 255.).ceil().clamp(0., 255.) as u8] };
             if wide {
                 let k = y as usize * 2 * MAP + x as usize;
                 let rough = solid(f, x, y) && f.soil.get(i).is_some_and(|s| *s != Soil::Built);
                 if rough { self.texels[y as usize * MAP + x as usize][1] = 255; }
                 let over = if rough { crown(f, x, y).iter().sum::<f32>() / 4. } else if solid(f, x, y) { f.ceil[i] } else { f.over.get(i).copied().unwrap_or(f.ceil[i]) };
-                self.highs[k] = two(f.ground[i], f.ceil[i]);
+                self.highs[k] = two(f.ground[i], ceil);
                 self.highs[k + MAP] = two(over, snap(f.corner(x, y)));
                 self.texels[y as usize * MAP + x as usize][3] = top(if solid(f, x, y) { over } else { f.ground[i] - 0.4 });
             }
