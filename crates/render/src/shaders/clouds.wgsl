@@ -75,9 +75,13 @@ fn clouded(way: vec3f, under: vec3f, blight: f32, dots: f32) -> vec3f {
             cell = vec3i(floor(p));
             next = select(from_ - vec3f(cell), vec3f(cell) + 1.0 - from_, way > vec3f(0.0)) * inv;
         }
-        else if (next.x < next.y && next.x < next.z) { t = next.x; next.x += inv.x; cell.x += st.x; }
-        else if (next.y < next.z) { t = next.y; next.y += inv.y; cell.y += st.y; }
-        else { t = next.z; next.z += inv.z; cell.z += 1; }
+        else {
+            // Into whichever is next: across, along or up.
+            t = min(next.x, min(next.y, next.z));
+            let into = next <= vec3f(t);
+            next += select(vec3f(0.0), inv, into);
+            cell += select(vec3i(0), st, into);
+        }
         if (cell.z >= LAYERS || near + t * PUFF > most) { return under; }
     }
     if (lit < 0.0) { return under; }

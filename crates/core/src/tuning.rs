@@ -374,6 +374,8 @@ pub mod shards {
     /// What is heavy enough to do harm, and how heavy times how fast it takes to cost you a life.
     pub const HURTS: f32 = 250.;
     pub const HURTS_YOU: f32 = 2500.;
+    /// How much room somebody needs over their feet.
+    pub const TALL: f32 = 1.5;
     /// How high somebody steps without thinking of it; and seconds of leaning on it until it goes.
     pub const STEPS: f32 = 0.38;
     pub const GIVES: f32 = 1.6;
@@ -486,6 +488,12 @@ pub mod crown {
 }
 
 /// Finding things out.
+pub mod answers {
+    /// Seconds before the same try rings again.
+    pub const AGAIN: f32 = 0.35;
+    /// How long what runs out of something the player has holed is their doing: a barrel is empty by then.
+    pub const RUNS: f32 = 12.;
+}
 pub mod learn {
     /// How near something has to happen to be noticed, in tiles.
     pub const NOTICES: f32 = 7.;
@@ -706,6 +714,8 @@ pub mod frame {
     pub const BAY_R: f32 = 0.75;
     pub const BAY_CRUMBS: usize = 60;
     pub const CRASH_EVERY: f32 = 0.35;
+    /// What trickles out of the crack of one that holds after all.
+    pub const HOLDS_CRUMBS: usize = 14;
     /// How far up the hole goes.
     pub const HOLE: (f32, f32) = (0.7, 1.3);
 }
@@ -848,6 +858,26 @@ pub mod lab {
     pub const HEAT_REACH: f32 = 0.2;
 }
 
+/// What the ground is like: see `crate::nature`.
+pub mod nature {
+    /// Tiles to a square of the map, and squares between two rolls.
+    pub const ACROSS: i32 = 4;
+    pub const KNOTS: i32 = 4;
+    /// From how much of something on a place is said to be that.
+    pub const MARKED: f32 = 0.6;
+}
+
+/// What is told to whoever has found it out. See `crate::codex`.
+pub mod codex {
+    /// It can do less of something than this and is seen to have lost it.
+    pub const LAME: f32 = 0.66;
+    /// How near a creature something that eats at it has to be to be worth a word; and how near what would take fire.
+    pub const AT_HAND: f32 = 3.;
+    pub const LIGHTS: f32 = 3.5;
+    /// How far off the line of a shot somebody may stand and be meant by it.
+    pub const WIDE: f32 = 0.4;
+}
+
 /// What is put near the way in of the first floor: see `crate::first`.
 pub mod first {
     /// Rooms away from the way in; how much of the dead man's suit is left; how far out of the way it may lie, in steps.
@@ -980,6 +1010,31 @@ pub mod beings {
     /// How much of a blade all that eats iron has, where plain iron has 1; and how far apart two halves go.
     pub const EATS_EDGE: f32 = 2.5;
     pub const SPLITS_APART: f32 = 0.45;
+}
+
+/// Relics that do something to matter, what delvers bring of it, and what the shopkeeper is short of.
+pub mod wares {
+    /// How many times as far a stuff goes with the hook.
+    pub const HOOK_GOES: u16 = 2;
+    /// A shove with the glove: how far ahead the cold is, how far about that place it goes, and how many seconds of cold it is.
+    pub const GLOVE_REACH: f32 = 1.3;
+    pub const GLOVE_WIDE: f32 = 1.1;
+    pub const GLOVE_SECS: f32 = 20.;
+    /// How far off a blow with the pommel puts its spark, and how far about it what is brittle splits.
+    pub const FLINT_REACH: f32 = 1.1;
+    pub const SPLIT_REACH: f32 = 1.1;
+    /// A commission: grains of one stuff, the gems for it, and how many times that much has to be on the floor before he asks. How
+    /// far down one looks to hand it over, when he could do something else.
+    pub const ASKS: u16 = 150;
+    pub const PAYS: i32 = 2;
+    pub const PLENTY: f32 = 2.;
+    pub const LOOKS_DOWN: f32 = -0.45;
+    /// The share of a thing that comes to hand when it is broken, by how its stuff breaks (measured on thirty runs, and the low
+    /// side of it); and of a body, but for its plate.
+    pub const BLOCKS: f32 = 0.04;
+    pub const RINGS: f32 = 0.07;
+    pub const SPLINTERS: f32 = 0.2;
+    pub const BODIES: f32 = 0.33;
 }
 
 /// Light out of matter, and what stands in its way. See `shine.rs`.
@@ -1181,6 +1236,11 @@ pub mod wonders {
     pub const RIBS: usize = 4;
     /// Seconds in the dark until somebody sees what they are looking at.
     pub const LOOKS_UP: f32 = 3.;
+    /// How loud something must be to make a bell hum anywhere on its floor (as in `noise`), and seconds until it does so again.
+    pub const HUMS_AT: f32 = 14.;
+    pub const HUMS_EVERY: f32 = 20.;
+    /// So many places next door are tried for the rib that has gone through the wall.
+    pub const STRAYS: usize = 6;
 }
 
 pub mod clouds {
@@ -1230,10 +1290,10 @@ pub mod clouds {
     pub const SUMS: u32 = 30;
     pub const EASES: f32 = 1.2;
     /// What a tile that burns adds to the warmth of the air over it at each of those sums; how warm a column has to be for its cloud to
-    /// go, a grain at a look; and what it loses at a look.
+    /// go, half of it at a look; and what it loses at a look.
     pub const WARMS: f32 = 6.;
-    pub const PARTS: u8 = 60;
-    pub const COOLS: u8 = 6;
+    pub const PARTS: u8 = 160;
+    pub const COOLS: u8 = 12;
     /// Less than this is none.
     pub const DROP: f32 = 0.004;
     /// Columns looked at in a step. All of them take four seconds.

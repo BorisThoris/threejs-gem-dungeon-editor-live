@@ -151,10 +151,15 @@ impl Clouds {
             let i = self.turn * 6151 % self.grains.len();
             let has = self.grains[i];
             let wants = if self.warm[i] >= PARTS { 0 } else { wants(i, asks.clock, asks.cover, self.lift(i)) };
-            self.warm[i] = self.warm[i].saturating_sub(COOLS);
             let (more, less) = (wants & !has, has & !wants);
-            if less != 0 { self.grains[i] ^= 1 << less.ilog2(); self.air += WHOLE; }
+            if less != 0 {
+                // Warm air takes half of it at a time.
+                let n = if self.warm[i] >= PARTS { less.count_ones().div_ceil(2) } else { 1 };
+                for _ in 0..n { self.grains[i] ^= 1 << (self.grains[i] & less).ilog2(); }
+                self.air += n as i64 * WHOLE;
+            }
             else if more != 0 && self.air >= WHOLE { self.grains[i] ^= 1 << more.trailing_zeros(); self.air -= WHOLE; }
+            self.warm[i] = self.warm[i].saturating_sub(COOLS);
             let load = self.load[i] as i64;
             // A thin cloud holds nothing back; a high one drinks while the weather is for rain, and dries when it is not.
             let drinks = if asks.falls > 0. && self.bears(i) { ((DRINKS as f32 * asks.falls).ceil() as i64).min(self.air).min(BRIMS as i64 - load) } else { -(load.min(DRIES)) };
@@ -349,7 +354,7 @@ mod tests {
                 c.step(Asks { cover: 1., ..FINE });
             }
             c.audit().unwrap();
-            (4..12).map(|k| c.grains[c.over(30.5 + k as f32 * PUFF, 50.5)].count_ones()).sum::<u32>()
+            (6..14).map(|k| c.grains[c.over(30.5 + k as f32 * PUFF, 50.5)].count_ones()).sum::<u32>()
         };
         let (none, small, great) = (grains(0), grains(1), grains(9));
         assert!(none > 20 && small == none && great * 3 < none, "{none} without a fire, {small} over a small one, {great} over a great one");
