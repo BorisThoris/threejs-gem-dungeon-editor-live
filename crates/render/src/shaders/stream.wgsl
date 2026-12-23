@@ -7,11 +7,13 @@ struct In {
     @location(5) foam: vec4f, // how white it is there
     @location(6) meta_: vec4u, // 0: which neighbours are dry; depth * 200; 1 in a pool; 1 if anything is adrift there. 1: bit 0 and 1, goes on to that side
     @location(7) slick: vec4f, // how thick what is adrift lies at the corners
+    @location(8) lid: u32,    // which of its 16 cells have something on them that stands; its colour is then that of the tile
 }
 struct Mid {
     @builtin(position) clip: vec4f, @location(0) at: vec3f, @location(1) uv: vec2f,
     @location(2) @interpolate(flat, either) kind: vec4f, @location(3) @interpolate(flat, either) z: vec4f, @location(4) @interpolate(flat, either) drop: vec4f,
     @location(5) @interpolate(flat, either) flow_a: vec4f, @location(6) @interpolate(flat, either) flow_b: vec4f, @location(7) @interpolate(flat, either) foam: vec4f, @location(8) @interpolate(flat, either) meta_: vec4u, @location(9) @interpolate(flat, either) slick: vec4f,
+    @location(10) @interpolate(flat, either) lid: u32,
 }
 struct Surface { @location(0) color: vec4f, @location(1) shape: vec4f }
 const FAST: f32 = 4.0;
@@ -33,7 +35,7 @@ const FINE: f32 = 24.0; // grains to a tile, as on the floor
             o.uv = vec2f(c.x, t);
         } else { at = vec3f(v.at.xy + side * (c.x - 0.5), mix(v.z.x, v.z.y, c.y)); }
     }
-    o.clip = place(at); o.at = at; o.kind = v.at; o.z = v.z; o.drop = v.drop; o.flow_a = v.flow_a; o.flow_b = v.flow_b; o.foam = v.foam; o.meta_ = v.meta_; o.slick = v.slick;
+    o.clip = place(at); o.at = at; o.kind = v.at; o.z = v.z; o.drop = v.drop; o.flow_a = v.flow_a; o.flow_b = v.flow_b; o.foam = v.foam; o.meta_ = v.meta_; o.slick = v.slick; o.lid = v.lid;
     return o;
 }
 
@@ -77,13 +79,13 @@ const FINE: f32 = 24.0; // grains to a tile, as on the floor
     var color = water(tone);
     // Near the bank its bed shows.
     if (tone < 1.5) { let bed = vec3f(0.075, 0.062, 0.036) * (0.5 + 0.9 * hash(floor(q * 12.0))); color = mix(color, bed * vec3f(0.55, 0.85, 0.8), floor(clamp(shallow * 0.75, 0.0, 0.7) * 3.0 + dots) / 3.0 * 0.75); }
+    let c = u32(m.kind.w);
+    let own = pow(vec3f(f32(c >> 16u), f32((c >> 8u) & 255u), f32(c & 255u)) / 255.0, vec3f(2.2));
     // Something else in it: in patches, drawn out as the water goes.
     var slick = 0.0;
     if (m.meta_.w > 0u) {
         let much = mix(mix(m.slick.x, m.slick.y, u.x), mix(m.slick.z, m.slick.w, u.x), u.y);
         slick = step(1.02 - 0.75 * much, run + 0.3 * noise(q * 4.0 - v * time * 0.5));
-        let c = u32(m.kind.w);
-        let own = pow(vec3f(f32(c >> 16u), f32((c >> 8u) & 255u), f32(c & 255u)) / 255.0, vec3f(2.2));
         color = mix(color, own * (0.75 + 0.5 * step(2.5, tone)), slick * 0.85);
     }
     let e = 0.09;
@@ -91,6 +93,17 @@ const FINE: f32 = 24.0; // grains to a tile, as on the floor
     let slope = vec2f(noise((q + vec2f(e, 0.0)) * 5.0 - v * time * 0.4) - h, noise((q + vec2f(0.0, e)) * 5.0 - v * time * 0.4) - h);
     let n = normalize(vec3f(-slope * 0.55 - ringing * 0.22, 1.0));
     var o: Surface;
+    // What stands on it lies still: plates with cracks between them.
+    if (m.lid != 0u) {
+        let cell = vec2u(clamp((u + 0.09 * (vec2f(noise(q * 7.0), noise(q * 7.0 + 9.0)) - 0.5)) * 4.0, vec2f(0.0), vec2f(3.99)));
+        if (((m.lid >> (cell.x + cell.y * 4u)) & 1u) != 0u) {
+            let crack = 1.0 - smoothstep(0.0, 0.07, abs(noise(q * 2.6 + 4.0) - 0.5));
+            let light_ = 0.8 + 0.3 * floor(noise(q * 6.0) * 3.0 + dots) / 3.0;
+            o.color = vec4f(own * mix(light_, 0.45, step(0.5, crack)), pack_alpha(0.0, 0.6));
+            o.shape = pack_shape(vec3f(0.0, 0.0, 1.0), dot(m.at - g.eye.xyz, g.fwd.xyz));
+            return o;
+        }
+    }
     let gloss = select(select(0.87, 1.0, g.sun.w > 0.5), 0.2, tone > 2.5);
     o.color = vec4f(color, pack_alpha(0.0, gloss));
     o.shape = pack_shape(n, dot(m.at - g.eye.xyz, g.fwd.xyz));
