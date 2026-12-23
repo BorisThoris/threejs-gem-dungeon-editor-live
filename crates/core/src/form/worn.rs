@@ -37,9 +37,10 @@ impl Form {
             let z = low + 0.35 + (high - low - 0.8).max(0.) * roll(i, 2);
             let deep = NICK[0] + (NICK[1] - NICK[0]) * roll(i, 3);
             let (from, to) = (snap(z - 0.06 - 0.12 * roll(i, 4)), snap(z + 0.08 + 0.2 * roll(i, 5)));
+            let most = |z: f32| if z < low + CHEST { LOW } else { BACK[1] };
             let way = |z: f32, deep: f32, tag: u32| {
                 let was = self.offset(x, y, z);
-                Bend { z, off: [0, 1].map(|k| (was[k] as i32 + out[k] * deep as i32).clamp(-BACK[1], BACK[1]) as i8), tag }
+                Bend { z, off: [0, 1].map(|k| (was[k] as i32 + out[k] * deep as i32).clamp(-most(z), most(z)) as i8), tag }
             };
             let nick = vec![way(from, 0., 10), way(snap(z), deep, 11), way(to, 0., 12)];
             self.more.insert(i, nick);
@@ -61,6 +62,13 @@ impl Form {
                 let n = roll(i * 4 + k as i32, 7);
                 let (from, to, back) = if torn { (low + TORN[0], low + TORN[1], TORN_DEEP) } else if fallen { (high - CORNICE, high + 9., CORNICE_DEEP) }
                     else { let z = low + COURSE * (2. + (n * ((high - low) / COURSE - 5.).max(0.)).floor()); (z, z + COURSE, if n < 0.4 { -COURSE_OUT } else { COURSE_IN * (0.5 + 0.5 * n) }) };
+                // Where a chest is, a hole may be no deeper than the wall may stand back.
+                let mut back = back;
+                if from < low + CHEST {
+                    let gone = ends.iter().flat_map(|e| [from, (from + to) / 2., to].map(|z| self.offset(e.0, e.1, z)[k % 2] as i32 * if k < 2 { -1 } else { 1 })).max().unwrap_or(0);
+                    back = back.min((LOW - gone) as f32 / UNIT);
+                }
+                if back.abs() < 0.02 { continue; }
                 let tag = BITES + (i as u32 * 4 + k as u32) * 2;
                 let cuts: Vec<(usize, Bend)> = [(from, tag), (to, tag + 1)].into_iter().filter(|(z, _)| *z < high).flat_map(|(z, tag)| [0, 1].map(|n| (at[n], Bend { z: snap(z), off: self.offset(ends[n].0, ends[n].1, snap(z)), tag }))).collect();
                 // Two bends at a corner never lie on one another.

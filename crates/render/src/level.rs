@@ -7,13 +7,19 @@ use gem_core::land::{SKY, Soil};
 use gem_core::map::{DOOR_H, DoorKind, Floor, ROUND, ThingKind, Tile};
 
 /// One rectangle for `level.wgsl`. `pos[3]` is the height of the ground its wall stands on. Its corners may be out of level: `lift`, in
-/// 256ths, first the two with the smaller y (on a wall: its top), of each two first the one further west (on a wall: north or west).
+/// 512ths, first the two with the smaller y (on a wall: its top), of each two first the one further west (on a wall: north or west).
 /// `nudge`: how far each is moved east and south, in halves of a tile, for what is not square (`caves.rs`).
 #[derive(Clone, Copy, Pod, Zeroable, Default)]
 #[repr(C)]
 pub struct Slab { pub(crate) pos: [f32; 4], pub(crate) size: [f32; 2], pub(crate) meta: [u8; 4], pub(crate) lift: [i16; 4], pub(crate) lean: [[i8; 4]; 2], pub(crate) nudge: [[i8; 2]; 4] }
+impl Slab {
+    /// What `rock.wgsl` draws, with a program of its own.
+    pub fn of_cave(&self) -> bool { self.meta[3] == crate::caves::CAVE }
+}
 
 const FINE: f32 = 256.;
+/// How steep the cones are that hold the land (`cones`).
+const CONE: f32 = 0.5;
 /// Heights that slopes are drawn between lie on 256ths, so that one corner is one point for whoever draws to it.
 pub(crate) fn snap(h: f32) -> f32 { (h * FINE).round() / FINE }
 pub(crate) fn lifts(from: f32, to: [f32; 4]) -> [i16; 4] { to.map(|h| ((h - from) * FINE).round().clamp(-32000., 32000.) as i16) }
@@ -27,6 +33,12 @@ pub(crate) fn leans(f: &Floor, x: i32, y: i32) -> [[i8; 4]; 2] {
     let fall = |dx: i32, dy: i32| std::array::from_fn(|k| byte((near(k, at[k].0 - dx, at[k].1 - dy) - near(k, at[k].0 + dx, at[k].1 + dy)) / 2.));
     [fall(1, 0), fall(0, 1)]
 }
+/// Whether the corner north-west of a tile is one of wild rock, with nothing built or roofed at it.
+fn slips(f: &Floor, x: i32, y: i32) -> bool {
+    let at = [(x - 1, y - 1), (x, y - 1), (x - 1, y), (x, y)];
+    at.iter().all(|&(a, b)| a >= 0 && b >= 0 && a < f.w && b < f.h && { let i = (b * f.w + a) as usize; f.tiles[i] != Tile::Void && f.soil.get(i).is_some_and(|s| *s != Soil::Built) && (!f.tiles[i].open() || f.ceil[i] >= SKY) })
+        && at.iter().any(|&(a, b)| !f.tiles[(b * f.w + a) as usize].open())
+}
 /// The top of what is solid, or of what grew over a roof, at its corners. Rock runs from tile to tile and is worn down where it ends;
 /// what somebody built is as level as they left it.
 fn crown(f: &Floor, x: i32, y: i32) -> [f32; 4] {
@@ -34,14 +46,15 @@ fn crown(f: &Floor, x: i32, y: i32) -> [f32; 4] {
     let grown = |i: usize| (f.soil[i] != Soil::Built).then(|| if !f.tiles[i].open() { f.ceil[i] } else if f.ceil[i] < SKY { f.over[i] } else { f32::MIN }).filter(|h| f.tiles[i] != Tile::Void || *h > 0.);
     let Some(own) = grown(i) else { return [snap(if f.tiles[i].open() { f.over[i] } else { f.ceil[i] }); 4] };
     [(x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)].map(|(a, b)| {
-        let (mut sum, mut n, mut low) = (0., 0., f32::MAX);
+        let (mut sum, mut n, mut low, mut lip) = (0., 0., f32::MAX, false);
         for (a, b) in [(a - 1, b - 1), (a, b - 1), (a - 1, b), (a, b)] {
             if a < 0 || b < 0 || a >= f.w || b >= f.h { continue; }
             let i = (b * f.w + a) as usize;
+            lip |= f.is_land() && gem_core::country::on_shelf(a, b);
             match grown(i) { Some(h) if h > f32::MIN => (sum, n) = (sum + h, n + 1.), Some(_) => low = low.min(f.ground[i]), None => {} }
         }
         let h = if n > 0. { sum / n } else { own };
-        snap(if low < h { h - ((h - low) * 0.35).min(1.1) } else { h })
+        snap(if low < h && !lip { h - ((h - low) * 0.35).min(1.1) } else { h })
     })
 }
 /// Which way a tile faces that is a face of its own.
@@ -49,9 +62,10 @@ fn facet(c: [f32; 4]) -> [[i8; 4]; 2] {
     let byte = |v: f32| (v / 1.5 * 127.).round().clamp(-127., 127.) as i8;
     [[byte((c[0] + c[2] - c[1] - c[3]) / 2.); 4], [byte((c[0] + c[1] - c[2] - c[3]) / 2.); 4]]
 }
-/// The face between two tiles whose corners do not meet, seen from the first, on its side `k`: from where to where, and its lifts.
-pub(crate) fn riser(own: [f32; 4], next: [f32; 4], k: usize) -> Option<(f32, f32, [i16; 4])> {
-    let (low, high) = (EDGES[k].0.map(|c| own[c]), EDGES[k].1.map(|c| next[c]));
+/// The face between two tiles whose corners do not meet, seen from the first, on its side `k`: from where to where, and its lifts. It
+/// goes no higher than the first one's roof.
+pub(crate) fn riser(own: [f32; 4], next: [f32; 4], k: usize, roof: f32) -> Option<(f32, f32, [i16; 4])> {
+    let (low, high) = (EDGES[k].0.map(|c| own[c]), EDGES[k].1.map(|c| next[c].min(roof)));
     let high = [high[0].max(low[0]), high[1].max(low[1])];
     if high[0] < low[0] + 0.005 && high[1] < low[1] + 0.005 { return None; }
     let (from, to) = (low[0].min(low[1]), high[0].max(high[1]));
@@ -151,7 +165,8 @@ pub const CEILINGS: u8 = 6;
 pub struct Level {
     key: (u32, u32, i32, usize, u32), pub slabs: Vec<Slab>,
     /// r: solid, or up to 115 how thick smoke hangs there, g: height of round furniture / 8, b: height of the opening overhead / 8, a: (the ground + 2) / 8, rounded up,
-    /// since sunken floors go below 0.
+    /// since sunken floors go below 0. Where heights are written wide: g on solid tiles that they are rough, b whether an open one slopes (128) and
+    /// has the sky over it (64) and then the foot of its cone, else its ceiling, a the top of what is there, as `clear_of` in common.wgsl has it.
     pub texels: Vec<[u8; 4]>,
     /// Heights with room, for floors that need it, else empty: two rows' halves of `MAP` each, as `high` in common.wgsl reads them.
     pub highs: Vec<[u8; 4]>, /// How high anything on such a floor stands.
@@ -166,18 +181,18 @@ pub struct Level {
     time: f32,
 }
 
-/// How far the faces of a solid tile lean back at most, for the light that passes them (`reach` in common.wgsl): the low four bits
-/// in fortieths of a tile, and a bit for each of west, east, north and south that has a face.
+/// How far the faces of a solid tile lean back at most, for the light that passes them (`past` in common.wgsl): the low three bits in
+/// twentieths of a tile, and a bit for each of west, east, north and south that has a face. Under 128, for over that it is rough.
 fn back(form: &Form, f: &Floor, x: i32, y: i32) -> u8 {
     let mut most = 0;
     let mut sides = 0;
     for (k, (a, b, axis, way)) in [(x - 1, y, 0, 1), (x + 1, y, 0, -1), (x, y - 1, 1, 1), (x, y + 1, 1, -1)].into_iter().enumerate() {
         if solid(f, a, b) { continue; }
-        sides |= 16 << k;
+        sides |= 8 << k;
         let (px, py) = (x + (k == 1) as i32, y + (k == 3) as i32);
         for c in [form.corner(px, py), if axis == 0 { form.corner(px, py + 1) } else { form.corner(px + 1, py) }] { for v in [c.foot, c.belly, c.head] { most = most.max(v[axis] as i32 * way); } }
     }
-    if most == 0 { 0 } else { sides | (most * 40 + 253).div_euclid(254).min(15) as u8 }
+    if most == 0 { 0 } else { sides | ((most * 20 + 253) / 254).min(7) as u8 }
 }
 
 /// A cracked wall nobody has broken is a wall in every way that can be seen.
@@ -187,13 +202,11 @@ pub fn solid(f: &Floor, x: i32, y: i32) -> bool {
     !f.tiles[i].open() || f.door_at[i] >= 0 && { let d = &f.doors[f.door_at[i] as usize]; d.kind == DoorKind::Crack && d.open == 0. }
 }
 
-/// In `over`: the roof over a tile is down. And the most that a lens may say of one that is not.
-pub const BROKEN: u8 = 255;
-/// Ground nobody made, whatever the slab is.
-pub const CAVE: u8 = 253;
+/// All under 128, which on the card is soil. In `over`: the roof over a tile is down. And the most that a lens may say of one that is not.
+pub const BROKEN: u8 = 120;
+pub const MOST: u8 = 96;
 /// Plain earth on any face, with the soil in its low bits: 0 is what lies behind a wall.
 const EARTH: u8 = 128;
-pub const MOST: u8 = 200;
 /// What is left of the beams over a hole: they stick out of whatever edge of it still holds, each broken off where it would.
 fn stubs(to: &mut Vec<Slab>, f: &Floor, x: i32, y: i32, holds: impl Fn(i32, i32) -> bool) {
     const HALF: f32 = 0.07;
@@ -251,16 +264,16 @@ impl Level {
         self.biomes.extend((0..f.tiles.len()).map(|i| f.built_at(i) as u8));
 
         self.slabs.clear();
-        if f.is_land() { self.build_land(f); return (new, true); }
+        if f.is_land() { self.build_land(f); self.loosen(f); return (new, true); }
         let id = |x: i32, y: i32| (y * f.w + x) as usize;
         // Where the ground, or the water, can be seen to be.
-        let ground = |x: i32, y: i32| f.ground[id(x, y)] - if f.tiles[id(x, y)] == Tile::Water { SUNK } else { 0. };
+        let ground = |x: i32, y: i32| snap(f.ground[id(x, y)] - if f.tiles[id(x, y)] == Tile::Water { SUNK } else { 0. });
         let lie = |x: i32, y: i32| if f.slopes(id(x, y)) { self.corners[id(x, y)] } else { [ground(x, y); 4] };
         let ceil = |x: i32, y: i32| f.ceil[id(x, y)];
         let over = |x: i32, y: i32| self.over.get(id(x, y)).copied().unwrap_or(0);
         const ROUND_US: [(i32, i32); 8] = [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)];
-        let caves = crate::caves::Caves::of(f);
         let form = self.form.as_ref().unwrap();
+        let caves = crate::caves::Caves::of(f, form);
         for y in 0..f.h { for x in 0..f.w {
             if solid(f, x, y) { continue; }
             if caves.has(x, y) { caves.build(x, y, self.biomes[id(x, y)], &lie, &mut self.slabs); continue; }
@@ -300,7 +313,18 @@ impl Level {
                 self.slabs.push(Slab { pos: [t.x + dx, t.y + dy, g + from, g], size: [HALF * 2., to - from], meta: [WALL + k as u8, biome, 4, 0], ..Default::default() });
             }
         } }
+        self.loosen(f);
+        // Those that another program draws come last.
+        self.slabs.sort_by_key(Slab::of_cave);
         (new, true)
+    }
+
+    /// Marks the corners that may slip: the last bit of a lift.
+    fn loosen(&mut self, f: &Floor) {
+        for s in &mut self.slabs { for k in 0..4 {
+            let (a, b) = match s.meta[0] { FLOOR | CEILING | WATER => (k & 1, k >> 1), w if (w - WALL) % 2 == 0 => (0, k & 1), _ => (k & 1, 0) };
+            s.lift[k] = s.lift[k] * 2 + slips(f, s.pos[0] as i32 + a as i32, s.pos[1] as i32 + b as i32) as i16;
+        } }
     }
 
     /// A land with a sky. Every tile is a pile of what is solid and what is air, and wherever the air of one stands beside the
@@ -337,7 +361,7 @@ impl Level {
                 let hem = if k == 0 { lie(x, y) } else { crown(f, x, y) };
                 let grown = k == 1 || solid(f, x, y);
                 let sloped = grown || f.slopes(i);
-                self.slabs.push(Slab { pos: [fx, fy, lo, lo], size: [1., 1.], meta: [if wet && k == 0 { WATER } else { FLOOR }, if wet { 3 } else { packed }, if wet { ROUND_US.iter().enumerate().fold(0u8, |m, (k, d)| m | ((!sea(x + d.0, y + d.1) && f.tiles[id(x + d.0, y + d.1)] != Tile::Water) as u8) << k) } else { low }, spare | 128 * (own != 0 && !wet) as u8], ..if sloped { Slab { lift: lifts(lo, hem), lean: if grown { facet(hem) } else { leans(f, x, y) }, ..Default::default() } } else { Default::default() } });
+                self.slabs.push(Slab { pos: [fx, fy, lo, lo], size: [1., 1.], meta: [if wet && k == 0 { WATER } else { FLOOR }, if wet { 3 } else { packed }, if wet { ROUND_US.iter().enumerate().fold(0u8, |m, (k, d)| m | ((!sea(x + d.0, y + d.1) && f.tiles[id(x + d.0, y + d.1)] != Tile::Water) as u8) << k) } else { low }, spare | (128 * (own != 0 && !wet) as u8)], ..if sloped { Slab { lift: lifts(lo, hem), lean: if grown { facet(hem) } else { leans(f, x, y) }, ..Default::default() } } else { Default::default() } });
                 if hi < SKY {
                     let lower = ROUND_US.iter().enumerate().fold(0u8, |m, (k, d)| m | (solid(f, x + d.0, y + d.1) as u8) << k);
                     self.slabs.push(Slab { pos: [fx, fy, hi, hi], size: [1., 1.], meta: [CEILING, if own == 0 { CEILINGS + biome } else { own | own << 3 | (own & 3) << 6 }, lower, if own == 0 { 0 } else { 128 | own | (own >> 2) << 3 | own << 4 }] , ..Default::default() });
@@ -352,11 +376,11 @@ impl Level {
                     let rock = soil(a, b) as u8;
                     for (from, foot) in [(lo - 9., true), (there[0].1, false)].into_iter().take(1 + roof as usize) {
                         let (from, to, lift) = if foot {
-                            let Some((from, to, lift)) = riser(hem, lie(a, b), s) else { continue };
-                            (from, to.min(hi), lift)
+                            let Some((from, to, lift)) = riser(hem, lie(a, b), s, hi) else { continue };
+                            (from, to, lift)
                         } else {
                             // Between a roof and what grows on it.
-                            let Some((_, top, lift)) = riser([from.max(lo); 4], crown(f, a, b), s) else { continue };
+                            let Some((_, top, lift)) = riser([from.max(lo); 4], crown(f, a, b), s, hi) else { continue };
                             (from.max(lo), top, lift)
                         };
                         if to <= from + 0.005 { continue; }
@@ -380,34 +404,67 @@ impl Level {
         let wide = !self.highs.is_empty();
         let two = |a: f32, b: f32| { let [a, b] = [a, b].map(|h| (((h + 64.) * FINE).round().clamp(0., 65535.) as u16).to_be_bytes()); [a[0], a[1], b[0], b[1]] };
         let eighth = |h: f32| (h / 8. * 255.).round().clamp(0., 255.) as u8;
+        let top = |h: f32| ((h + 2.) * 8.).ceil().clamp(0., 255.) as u8;
+        let lid = |h: f32| if h > 90. { 64 } else { ((h + 2.) * 2.).floor().clamp(0., 63.) as u8 };
         for y in 0..f.h.min(MAP as i32) { for x in 0..f.w.min(MAP as i32) {
             let i = (y * f.w + x) as usize;
-            self.texels[y as usize * MAP + x as usize] = if solid(f, x, y) { [255, 0, 0, self.form.as_ref().map_or(0, |form| back(form, f, x, y))] }
-                else if wide { [0, 0, f.slopes(i) as u8 * 255, 0] } else { [0, 0, eighth(f.ceil[i]), ((f.ground[i] + 2.) / 8. * 255.).ceil().clamp(0., 255.) as u8] };
+            self.texels[y as usize * MAP + x as usize] = if solid(f, x, y) { [255, self.form.as_ref().map_or(0, |form| back(form, f, x, y)), 0, 0] }
+                else if wide { [0, 0, f.slopes(i) as u8 * 128 + lid(f.ceil[i]), 0] } else { [0, 0, eighth(f.ceil[i]), ((f.ground[i] + 2.) / 8. * 255.).ceil().clamp(0., 255.) as u8] };
             if wide {
                 let k = y as usize * 2 * MAP + x as usize;
-                let over = if solid(f, x, y) { f.ceil[i] } else { f.over.get(i).copied().unwrap_or(f.ceil[i]) };
+                let rough = solid(f, x, y) && f.soil.get(i).is_some_and(|s| *s != Soil::Built);
+                if rough { self.texels[y as usize * MAP + x as usize][1] = 255; }
+                let over = if rough { crown(f, x, y).iter().sum::<f32>() / 4. } else if solid(f, x, y) { f.ceil[i] } else { f.over.get(i).copied().unwrap_or(f.ceil[i]) };
                 self.highs[k] = two(f.ground[i], f.ceil[i]);
                 self.highs[k + MAP] = two(over, snap(f.corner(x, y)));
+                self.texels[y as usize * MAP + x as usize][3] = top(if solid(f, x, y) { over } else { f.ground[i] - 0.4 });
             }
         } }
         for d in f.doors.iter().filter(|d| !matches!(d.kind, DoorKind::Crack | DoorKind::Arch)) {
             for (x, y) in d.tiles() {
                 let g = f.ground[(y * f.w + x) as usize];
-                if wide { self.highs[y as usize * 2 * MAP + x as usize] = two(g, g + d.open * DOOR_H); } else { self.texels[y as usize * MAP + x as usize][2] = eighth(g + d.open * DOOR_H); }
+                if wide {
+                    self.highs[y as usize * 2 * MAP + x as usize] = two(g, g + d.open * DOOR_H);
+                    self.texels[y as usize * MAP + x as usize][2] = lid(g + d.open * DOOR_H);
+                } else { self.texels[y as usize * MAP + x as usize][2] = eighth(g + d.open * DOOR_H); }
             }
         }
         for t in f.things.iter().filter(|t| !t.gone) {
             let i = f.idx(t.x, t.y);
             if f.flags[i] & ROUND == 0 { continue; }
             let h = match t.kind { k if gem_core::green::is_tree(k) => 3., ThingKind::Pillar => 8., ThingKind::Statue | ThingKind::Forge => 2., ThingKind::Cask | ThingKind::Barrel | ThingKind::Crate => 1., _ => continue };
-            self.texels[(t.y as usize) * MAP + t.x as usize][1] = eighth(if wide { h } else { f.ground[i] + h }).max(1);
+            let texel = &mut self.texels[(t.y as usize) * MAP + t.x as usize];
+            texel[1] = eighth(if wide { h } else { f.ground[i] + h }).max(1);
+            if wide { texel[3] = texel[3].max(top(f.ground[i] + h)); }
         }
+        if !f.soil.is_empty() { self.cones(); }
         true
     }
 
     /// Where a point on a wall is drawn, by where the rules have it.
     pub fn moved(&self, p: [f32; 3]) -> [f32; 2] { self.form.as_ref().map_or([p[0], p[1]], |f| f.moved(p)) }
+    /// How high the foot of a cone stands on each tile under the sky, so that nothing round about is out of it: `sunlit` in sky.wgsl.
+    fn cones(&mut self) {
+        let mut all: Vec<f32> = (0..MAP * MAP).map(|i| match self.texels[i] {
+            [_, _, _, 255] => 64.,
+            [r, _, b, _] if r < 128 && b & 64 == 0 => { let h = self.highs[i / MAP * 2 * MAP + i % MAP + MAP]; u16::from_be_bytes([h[0], h[1]]) as f32 / FINE - 64. }
+            [_, _, _, a] => a as f32 / 8. - 2.,
+        }).collect();
+        // There and back again, each from the four it has passed. Such a way is up to a twelfth longer than the straight one.
+        use std::f32::consts::SQRT_2;
+        let step = CONE * 0.92;
+        for back in [false, true] { for n in 0..MAP * MAP {
+            let (i, s) = if back { (MAP * MAP - 1 - n, -1) } else { (n, 1) };
+            let (x, y) = ((i % MAP) as i32, (i / MAP) as i32);
+            for (dx, dy, far) in [(-1, 0, 1.), (0, -1, 1.), (-1, -1, SQRT_2), (1, -1, SQRT_2)] {
+                let (x, y) = (x + dx * s, y + dy * s);
+                if x >= 0 && y >= 0 && x < MAP as i32 && y < MAP as i32 { all[i] = all[i].max(all[y as usize * MAP + x as usize] - far * step); }
+            }
+        } }
+        // From side to side of two tiles it is up to a tile's diagonal less.
+        for (t, h) in self.texels.iter_mut().zip(&all) { if t[0] < 128 && t[2] & 64 != 0 { t[2] = t[2] & 0xc0 | ((h + CONE * 1.42 + 2.) * 2.).ceil().clamp(0., 63.) as u8; } }
+    }
+
     pub fn ground_at(&self, x: f32, y: f32) -> f32 {
         let (u, v) = (x - x.floor(), y - y.floor());
         let (x, y) = (x.floor() as i32, y.floor() as i32);
@@ -429,7 +486,7 @@ mod tests {
             let (a, b) = ((c & 1) as i32, (c >> 1) as i32);
             let (x, y) = (s.pos[0] as i32, s.pos[1] as i32);
             let (at, z) = if !(WALL..WATER).contains(&k) { ((x + a, y + b), s.pos[2]) } else { (if (k - WALL) % 2 == 0 { (x, y + a) } else { (x + a, y) }, s.pos[2] + (1 - b) as f32 * s.size[1]) };
-            (at, ((z + s.lift[c] as f32 / FINE) * 65536.).round() as i32, s.nudge[c])
+            (at, ((z + (s.lift[c] >> 1) as f32 / FINE) * 65536.).round() as i32, s.nudge[c])
         })
     }
     /// Whatever ends at a corner at some height ends in the same place, and where the way of the corner bends every face is
@@ -474,7 +531,7 @@ mod tests {
     fn drawn(s: &Slab) -> [[f32; 3]; 4] {
         std::array::from_fn(|c| {
             let (a, b) = ((c & 1) as f32, (c >> 1) as f32);
-            let [x, y, z] = [s.pos[0], s.pos[1], s.pos[2] + s.lift[c] as f32 / FINE];
+            let [x, y, z] = [s.pos[0], s.pos[1], s.pos[2] + (s.lift[c] >> 1) as f32 / FINE];
             let p = match s.meta[0] { 2 | 4 => [x, y + a * s.size[0], z + (1. - b) * s.size[1]], 3 | 5 => [x + a * s.size[0], y, z + (1. - b) * s.size[1]], _ => [x + a * s.size[0], y + b * s.size[1], z] };
             [p[0] + s.nudge[c][0] as f32 / UNIT, p[1] + s.nudge[c][1] as f32 / UNIT, p[2]]
         })
@@ -513,5 +570,43 @@ mod tests {
         }
         println!("slabs a floor at depth 3: {} straight, {} crooked, {} bytes each", flat / 39, bent / 39, size_of::<Slab>());
         assert!(bent * 100 < flat * 125, "{flat} {bent}");
+    }
+
+    #[test]
+    fn nothing_stands_out_of_a_cone() {
+        let f = Floor::land(gem_core::land::LAND);
+        let mut l = Level::default();
+        l.build(&f);
+        l.update(&f);
+        let tall: Vec<(f32, f32, f32)> = (0..MAP * MAP).filter(|i| l.texels[*i][3] > 0).map(|i| ((i % MAP) as f32, (i / MAP) as f32, l.texels[i][3] as f32 / 8. - 2.)).collect();
+        for i in (0..MAP * MAP).step_by(7).filter(|i| l.texels[*i][0] < 128 && l.texels[*i][2] & 64 != 0) {
+            let (x, y, foot) = ((i % MAP) as f32, (i / MAP) as f32, (l.texels[i][2] & 63) as f32 / 2. - 2.);
+            for (a, b, top) in &tall {
+                let far = (((a - x).abs() - 1.).max(0.)).hypot(((b - y).abs() - 1.).max(0.));
+                assert!(foot + CONE * far >= top - 0.01, "{x} {y} by {a} {b}: {foot}, {top} at {far}");
+            }
+        }
+    }
+    /// Rays go through a tile on one look when `passes` in common.wgsl says so, so that may never let them through anything.
+    #[test]
+    fn one_look_never_misses_what_is_in_the_way() {
+        for f in [Floor::land(gem_core::land::LAND), gem_core::World::lab(5).floor] {
+            let mut l = Level::default();
+            l.build(&f);
+            l.update(&f);
+            if l.highs.is_empty() { continue; }
+            let height = |t: [u8; 4], k: usize| u16::from_be_bytes([t[k], t[k + 1]]) as f32 / FINE - 64.;
+            for y in 0..f.h as usize { for x in 0..f.w as usize {
+                let (t, k) = (l.texels[y * MAP + x], y * 2 * MAP + x);
+                let (ground, ceil, over, solid) = (height(l.highs[k], 0), height(l.highs[k], 2), height(l.highs[k + MAP], 0), t[0] > 127);
+                let most = if solid { over } else if t[1] > 0 { ground + t[1] as f32 * 8. / 255. } else { ground - 0.45 };
+                let top = t[3] as f32 / 8. - 2.;
+                assert!(t[3] == 255 || top >= most - 0.02, "{x} {y}: {top} for {most}");
+                assert!(t[3] == 0 || top < most + 0.2, "and is near: {x} {y}: {top} for {most}");
+                if solid { continue; }
+                assert_eq!(t[2] & 64 != 0, ceil > 90., "{x} {y}");
+                if ceil < 90. { assert!((t[2] & 63) as f32 / 2. - 2. <= ceil.max(-2.), "{x} {y}: {ceil}"); }
+            } }
+        }
     }
 }

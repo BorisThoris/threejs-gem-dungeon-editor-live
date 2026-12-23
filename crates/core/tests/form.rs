@@ -1,5 +1,5 @@
 //! Walls that are not straight: within their bounds, for a reason, and of no concern to the rules.
-use gem_core::form::{BACK, Cause, Form, OUT, SAG, UNIT};
+use gem_core::form::{BACK, CHEST, Cause, Form, LOW, OUT, SAG, UNIT};
 use gem_core::map::{Floor, holds_roof, is_hung};
 
 fn floors(seeds: u32) -> impl Iterator<Item = Floor> { (1..=seeds).flat_map(|s| (1..=gem_core::tuning::FLOORS).map(move |d| Floor::generate(s, d, Default::default()))) }
@@ -18,7 +18,8 @@ fn wrong(f: &Floor, form: &Form) -> Option<String> {
                 let v = form.offset(x, y, z)[axis] as i32;
                 if v == 0 { continue; }
                 let into = -rock.signum() * v;
-                let most = if shut.iter().filter(|s| **s).count() == 1 { (0, BACK[1]) } else { (OUT[(z >= low + 2.) as usize], BACK[0]) };
+                let most = if shut.iter().filter(|s| **s).count() == 1 { (0, BACK[1]) } else { (OUT, BACK[0]) };
+                let most = (most.0, if z < low + CHEST { most.1.min(LOW) } else { most.1 });
                 if rock == 0 || into < -most.0 - 1 || into > most.1 { return Some(format!("{x},{y} at {z}: {v}, {:?}", c.why)); }
             }
         }
@@ -77,6 +78,28 @@ fn walls_stay_when_one_opens() {
         let after = Form::of(&f);
         for y in 0..=f.h { for x in 0..=f.w { assert_eq!((before.corner(x, y), before.knots(x, y)), (after.corner(x, y), after.knots(x, y))); } }
     }
+}
+
+#[test]
+fn a_roof_sags_most_where_the_lens_for_loads_says_it_bears_most() {
+    let mut rooms = 0;
+    for seed in 1..40 {
+        let w = gem_core::World::new(seed, Default::default());
+        let (f, form) = (&w.floor, Form::of(&w.floor));
+        for (r, why) in form.rooms.iter().enumerate() {
+            if !matches!(why, Cause::Load | Cause::Thrust) || f.things.iter().any(|t| t.room == r && holds_roof(t.kind)) { continue; }
+            let Some(i) = (0..f.tiles.len()).find(|&i| f.room_at[i] == r as i16 && f.tiles[i].open()) else { continue };
+            let shares = w.roof_shares((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5);
+            let sag = |i: usize| { let (x, y) = (i as i32 % f.w, i as i32 / f.w); [(0, 0), (1, 0), (0, 1), (1, 1)].iter().map(|c| form.corner(x + c.0, y + c.1).sag as f32).sum::<f32>() / 4. };
+            let most = shares.iter().map(|s| sag(s.0)).fold(0., f32::max);
+            if most < 20. { continue; }
+            let (worst, _) = shares.iter().copied().max_by(|a, b| a.1.total_cmp(&b.1)).unwrap();
+            assert!(sag(worst) > most * 0.8, "seed {seed} room {r}: {} of {most} where it bears most", sag(worst));
+            rooms += 1;
+        }
+    }
+    println!("{rooms} roofs sag where they bear most");
+    assert!(rooms > 20, "only {rooms} roofs sagged");
 }
 
 /// Worked out once on the way into a floor, so it may take a moment and no more.

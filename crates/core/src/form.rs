@@ -34,11 +34,14 @@ impl Corner {
 }
 
 pub const UNIT: f32 = 254.;
-/// The most a face may stand out into the room, up to `HEADS` over the ground and above it; and back into the rock, along a
-/// wall and where a corner sticks out. In 254ths: 0.04, 0.12, 0.35, 0.20.
-pub const OUT: [i32; 2] = [10, 30];
-pub const HEADS: f32 = 2.;
+/// The most a face may stand out into the room, which leaves whoever stands against the wall the better part of their own breadth.
+/// 0.12, in 254ths.
+pub const OUT: i32 = 30;
+/// And back into the rock, along a wall and where a corner sticks out: 0.35 and 0.20. Feet stop where the grid has the wall, so
+/// from the ground up to `CHEST` over it no more than `LOW`, 0.15: nobody stops in front of air.
 pub const BACK: [i32; 2] = [88, 50];
+pub const LOW: i32 = 38;
+pub const CHEST: f32 = 1.3;
 /// How far a ceiling may hang, and what stays over the ground.
 pub const SAG: i32 = 76;
 const ROOM: f32 = 2.5;
@@ -145,9 +148,9 @@ impl Form {
                 let (slip, swell) = (256 - ease((s - worst).abs(), SLIP), swell[(s - run.from) as usize]);
                 let [foot, belly, head] = match why {
                     Cause::Thrust => [0, 18, 88],
-                    Cause::Earth => [88, 20, -30].map(|v| v * slip / 256 * swell.max(200) / 256),
-                    Cause::Water => [84 * swell / 256, -10, 60 * swell / 256].map(|v| v * hump / 256),
-                    _ => { let v = line[(s - run.from) as usize] * room.map_or(60, |r| (ages[r] * 100.) as i32) / 100; [v, v, v + 8] }
+                    Cause::Earth => [38, 6, -30].map(|v| v * slip / 256 * swell.max(200) / 256),
+                    Cause::Water => [38, -30 * swell / 256, 70 * swell / 256].map(|v| v * hump / 256),
+                    _ => { let v = line[(s - run.from) as usize] * room.map_or(60, |r| (ages[r] * 100.) as i32) / 100; [v / 2, v / 2, v + 8] }
                 };
                 let c = &mut form.at[place(s)];
                 if c.why == Cause::Dug { continue; }
@@ -227,7 +230,7 @@ impl Form {
     fn dig(&mut self, i: usize, rock: usize) {
         let roll = |k: u32| { let mut r = Rng::new((i as u32).wrapping_mul(0x9e37_79b1) ^ k.wrapping_mul(0xc2b2_ae35)); r.next(); r.int(0, 256) };
         // In 254ths: from, and by how much more.
-        let far = [(0, 56), (36, 53), (0, 66)].map(|(from, more)| { let k = roll(more as u32 + from as u32 * 64); if rock == 3 { -(8 + 22 * k / 256) } else { from + more * k / 256 + if rock == 1 { 25 } else { 0 } } });
+        let far = [(0, 38), (8, 30), (0, 66)].map(|(from, more)| { let k = roll(more as u32 + from as u32 * 64); if rock == 3 { -(8 + 22 * k / 256) } else { from + more * k / 256 + if rock == 1 { 25 } else { 0 } } });
         self.at[i] = Corner { foot: [far[0] as i8; 2], belly: [far[1] as i8; 2], head: [far[2] as i8; 2], sag: 0, why: Cause::Dug };
         let [low, _, high] = self.knots[i];
         self.knots[i][1] = snap(low + ((high - low) * 0.62).min(0.8 + 0.8 * roll(7) as f32 / 256.));
@@ -267,22 +270,21 @@ impl Form {
             let into = -side.signum();
             // Rock says only how far; which way is worked out here. In its corners it may be filled as far as nobody's feet can get.
             if c.why == Cause::Dug { for v in [&mut c.foot[k], &mut c.belly[k], &mut c.head[k]] { *v = (*v as i32 * into) as i8; } }
-            let (back, out) = match rock { 0 | 4 => (0, [0, 0]), 3 if c.why == Cause::Dug => (BACK[0], [OUT[1]; 2]), 1 => (BACK[1], [0, 0]), _ => (BACK[0], OUT) };
-            let hold = |v: i8, out: i32| if into == 0 { 0 } else { ((v as i32 * into).clamp(-out, back) * into) as i8 };
-            (c.foot[k], c.belly[k], c.head[k]) = (hold(c.foot[k], out[0]), hold(c.belly[k], out[0]), hold(c.head[k], out[1]));
-            // Where heads are, between the belly and the top, it may not come out as far as it may above them.
+            let (back, out) = match rock { 0 | 4 => (0, 0), 1 => (BACK[1], 0), _ => (BACK[0], OUT) };
+            let hold = |v: i8, back: i32| if into == 0 { 0 } else { ((v as i32 * into).clamp(-out, back) * into) as i8 };
+            (c.foot[k], c.belly[k], c.head[k]) = (hold(c.foot[k], back.min(LOW)), hold(c.belly[k], back.min(LOW)), hold(c.head[k], back));
+            // Between the belly and the top it goes back no further than it may where a chest is.
             let (belly, head) = (c.belly[k] as f32 * into as f32, c.head[k] as f32 * into as f32);
-            let t = (low + HEADS - mid) / (high - mid);
-            if c.why == Cause::Dug { continue; }
-            if t < 1. && belly + (head - belly) * t < -out[0] as f32 { c.head[k] = ((belly + (-out[0] as f32 - belly) / t).ceil() as i32 * into) as i8; }
-            else if t >= 1. { c.head[k] = hold(c.head[k], out[0]); }
+            let t = (low + CHEST - mid) / (high - mid);
+            if t >= 1. { c.head[k] = hold(c.head[k], back.min(LOW)); }
+            else if t > 0. && belly + (head - belly) * t > LOW as f32 { c.head[k] = ((belly + (LOW as f32 - belly) / t).floor() as i32 * into) as i8; }
         }
         if c.foot == [0; 2] && c.belly == [0; 2] && c.head == [0; 2] && c.sag == 0 { c.why = Cause::True; }
     }
 }
 
-/// How old a room is, 1 for the oldest. The body of a house was there before its wings; what is only dug was dug from the stairs on.
-fn age(f: &Floor, r: usize) -> f32 {
+/// How old a room is, 1 for the oldest. Whoever knows better one day says it here, and nowhere else. The body of a house was there before its wings; what is only dug was dug from the stairs on.
+pub fn age(f: &Floor, r: usize) -> f32 {
     let (wing, wings) = (f.site(r).wing as usize, f.plan.wings.len());
     let late = if wings > 1 { wing as f32 / (wings - 1) as f32 } else { r as f32 / f.rooms.len().max(2) as f32 };
     1. - YOUNG * late.min(1.)

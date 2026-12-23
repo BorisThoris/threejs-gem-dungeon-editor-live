@@ -7,7 +7,7 @@ use crate::land::{H, SLOPE, TOWER_H, W, YARD_H, lumps, smooth};
 pub const STREAM: [(f32, f32); 6] = [(77., 9.), (77., 14.5), (77., 18.5), (75., 23.5), (78., 29.5), (82., 38.)];
 /// How high its bed is at each of them.
 const BED: [f32; 6] = [7.5, 7.3, 3.2, 2.5, 1.4, -0.5];
-/// The shelf it springs on: x, y, width, depth. Over its south side it falls, and nobody has got up there.
+/// The rock it springs on: x, y, width, depth. Over its south side it falls.
 pub const SHELF: (i32, i32, i32, i32) = (75, 8, 5, 7);
 /// Rises with a level top, for a tree that can be seen from far away; the last lies low, in the wood.
 pub const ELDERS: [(f32, f32); 4] = [(37., 60.), (66., 24.), (94., 59.), (27., 40.)];
@@ -19,9 +19,9 @@ pub const STEPS: [i32; 2] = [86, 87];
 
 /// Dips in the western meadow; the ground under the last of them is hollow.
 pub const DIPS: [(f32, f32); 3] = [(42., 42.), (40., 46.), (41., 56.)];
-/// A round place on the shoulder of the watch hill where snow does not lie, and the crack in a rock face west of the tower.
-pub const WARM: (f32, f32) = (48., 25.);
-pub const CRACK: (f32, f32) = (45., 18.);
+/// A round place south of the crag on the watch hill's shoulder, where snow does not lie; and the foot of a rock face west of that, which has a crack.
+pub const WARM: (f32, f32) = (48.5, 32.);
+pub const CRACK: (f32, f32) = (39., 21.);
 /// An island in the lake, and how far it is across from its middle.
 pub const ISLE: (f32, f32, f32) = (89., 43., 2.4);
 /// How deep the lake is there, `lake` counted from its middle.
@@ -42,6 +42,9 @@ fn along(at: (f32, f32), line: &[(f32, f32)]) -> (f32, f32) {
     best
 }
 
+/// The hollow under that, and its floor: a hand over the water in the basin.
+pub fn behind(x: i32, y: i32) -> bool { (76..=79).contains(&x) && (13..=14).contains(&y) }
+pub const BEHIND_H: f32 = 3.45;
 pub fn on_shelf(x: i32, y: i32) -> bool { (SHELF.0..SHELF.0 + SHELF.2).contains(&x) && (SHELF.1..SHELF.1 + SHELF.3).contains(&y) }
 
 /// `lake` counts from its middle, 1 at the shore; `inland` is tiles from the sea.
@@ -61,7 +64,6 @@ pub fn height(seed: u32, x: i32, y: i32, lake: f32, inland: f32) -> f32 {
     h = over(h, 6. - (SLOPE - 0.03) * (along(at, &[(65., 19.), ELDERS[1], (67., 30.)]).0 - 2.).max(0.), 0.7);
     h = over(h, 2.7 - 0.25 * (far(ELDERS[2]) - 3.).max(0.), 0.6);
     for p in DIPS { h -= 0.7 * smooth(1.4 - far(p) / 2.6); }
-    h = h + (h.max(5.) - h) * smooth(1.6 - far(WARM) / 4.);
     // Low and even, where something is to lie.
     let even = |h: f32, to: f32, (l, t, r, b): (f32, f32, f32, f32)| { let d = (l - at.0).max(at.0 - r).max(0.).hypot((t - at.1).max(at.1 - b).max(0.)); h + (to - h) * smooth(1. - d / 6.) };
     h = even(h, 1.6, (73., 59., 85., 67.));
@@ -75,7 +77,9 @@ pub fn height(seed: u32, x: i32, y: i32, lake: f32, inland: f32) -> f32 {
     let basin = far(STREAM[2]);
     h = under(h, bed + 0.3 + (SLOPE - 0.08) * (off - 1.8).max(0.) + 0.3 * roll(14, 4.), 0.5);
     if off < 1.05 { h = bed; }
-    if basin < 3.6 { h = if basin < 2.6 { BED[2] - 0.35 } else { BED[2] + if at.1 > 20. && off < 1.05 { 0. } else { 0.3 } }; }
+    // Water lands in front of the hollow, and beside that one gets in with dry feet.
+    if basin < 3.6 && at.1 < 17. && at.0 > 76. { return if at.0 > 78. { BEHIND_H - 0.3 * (at.1 - 15.5) } else { BEHIND_H - 0.35 }; }
+    if basin < 3.6 { h = if basin < 2.6 { BED[2] - 0.35 } else { if at.1 > 20. && off < 1.05 { BED[2] } else { BED[2] + 0.3 } }; }
     // Down to the lake and the sea.
     if far((ISLE.0, ISLE.1)) < ISLE.2 { return 0.5 - 0.35 * far((ISLE.0, ISLE.1)); }
     h = under(h, -0.4 + (lake - 1.) * 4.2, 0.4);
