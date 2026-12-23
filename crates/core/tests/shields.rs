@@ -36,6 +36,8 @@ fn wait(w: &mut World, s: f32) { for _ in 0..(s * 60.) as u32 { step(w, Input::d
 fn blow(w: &mut World) { let a = (6. - w.player.y).atan2(9.5 - w.player.x); for k in 0..90 { hold(w, Input { aim: Some(a), attack: k == 0, ..Default::default() }); } }
 fn saw(w: &World, e: Ev) -> bool { w.events.iter().any(|x| x.kind == e) }
 fn all(w: &World) -> f32 { w.mobs.iter().map(ether::weight).sum::<f32>() + w.loose().1 + w.player.ether + w.player.gear.worth() }
+/// Whether a blow has got to him: to what he wears, or to him.
+fn reached(w: &World) -> bool { let m = &w.mobs[0]; m.hp < 40 || m.clad && m.armour() < 1. }
 fn boards(w: &World) -> u32 { w.mobs[0].shield.as_ref().map_or(0, |h| h.body.left) }
 fn mine(w: &World) -> u32 { w.player.gear.shield.as_ref().map_or(0, |b| b.left) }
 fn whole() -> u32 { plan(Figure::Shield).slots.len() as u32 }
@@ -62,7 +64,7 @@ fn it_stops_a_blow_from_the_front_and_none_from_behind() {
         let mut w = meet(clad, true, 1.2);
         w.player.weapon = arm;
         blow(&mut w);
-        assert!(saw(&w, Ev::Blocked) && w.mobs[0].hp == 40, "{arm:?}: {}", w.mobs[0].hp);
+        assert!(saw(&w, Ev::Blocked) && !reached(&w), "{arm:?}: {}", w.mobs[0].hp);
         assert!(boards(&w) < whole(), "{arm:?} leaves its mark");
         // Round behind him, and from the side.
         for (x, y) in [(9.5, 4.8), (10.7, 6.)] {
@@ -70,7 +72,7 @@ fn it_stops_a_blow_from_the_front_and_none_from_behind() {
             w.player.weapon = arm;
             place(&mut w, x, y);
             blow(&mut w);
-            assert!(w.mobs[0].hp < 40 && boards(&w) == whole(), "{arm:?} from {x} {y}: {}", w.mobs[0].hp);
+            assert!(reached(&w) && boards(&w) == whole(), "{arm:?} from {x} {y}: {}", w.mobs[0].hp);
         }
     }
 }
@@ -80,7 +82,7 @@ fn over_it_there_is_nothing() {
     for (pitch, clad) in [(0.35, false), (0.42, false), (0.35, true), (0.42, true)] {
         let mut w = meet(clad, true, 1.2);
         for k in 0..60 { hold(&mut w, Input { attack: k == 0, pitch, ..Default::default() }); }
-        assert!(w.mobs[0].hp < 40 && boards(&w) == whole(), "{pitch}: {} {} of {}", w.mobs[0].hp, boards(&w), whole());
+        assert!(reached(&w) && boards(&w) == whole(), "{pitch}: {} {} of {}", w.mobs[0].hp, boards(&w), whole());
     }
 }
 
@@ -92,7 +94,7 @@ fn it_is_chopped_through_and_then_does_nothing() {
         w.player.charges = 24;
         still(&mut w, 1.);
         let mut n = 0;
-        while w.mobs[0].hp == 40 { n += 1; assert!(n < 20, "{arm:?} never gets through"); blow(&mut w); if arm == Weapon::Pistol { still(&mut w, 1.); } }
+        while !reached(&w) { n += 1; assert!(n < 20, "{arm:?} never gets through"); blow(&mut w); if arm == Weapon::Pistol { still(&mut w, 1.); } }
         println!("{arm:?} {clad}: through at blow {n}, {} of {} left", boards(&w), whole());
         assert!((2..=most).contains(&n), "{arm:?} took {n}");
     }
@@ -106,7 +108,7 @@ fn shoved_aside(clad: bool) {
     assert!(!w.mobs[0].guards());
     w.player.ready_at = 0.;
     blow(&mut w);
-    assert!(w.mobs[0].hp < 40 && boards(&w) == whole());
+    assert!(reached(&w) && boards(&w) == whole());
     still(&mut w, 1.5);
     assert!(w.mobs[0].guards(), "and he has it up again");
 }
@@ -396,6 +398,7 @@ fn a_charge_goes_up_iron_and_not_up_wood() {
     let strikes = |clad: bool| {
         let mut w = meet(clad, false, 1.);
         for _ in 0..3 { w.lab_pour(Stuff::Water, 9.5, 7.3); }
+        w.equip(Weapon::Spear);
         still(&mut w, 1.);
         w.lab_arc(w.player.x, w.player.y);
         (w.mobs[0].hp, w.player.lives, w.player.safe_until) = (40, 9, 0.);
@@ -471,20 +474,18 @@ fn whoever_comes_too_late_for_one_gets_up_again() {
 }
 
 #[test]
-fn zz_probe() {
-    for (clad, pitch) in [(true, 0.), (true, -0.15), (true, -0.35), (false, 0.)] {
-        let mut w = meet(clad, true, 1.2);
-        let (mut at, mut spare) = (vec![], Default::default());
-        w.mobs[0].stand_shield(1., &mut at, &mut spare);
-        let r = |f: fn(gem_matter::V) -> f32| plan(Figure::Shield).slots.iter().map(|s| f(at[s.part as usize].put(s.at))).fold((9e9f32, -9e9f32), |a, v| (a.0.min(v), a.1.max(v)));
-        println!("PROBE {clad} x {:?} y {:?} z {:?}", r(|p| p.0), r(|p| p.1), r(|p| p.2));
-        w.equip(Weapon::Pistol);
-        w.player.charges = 9;
-        still(&mut w, 1.);
-        for n in 0..3 {
-            w.events.clear();
-            for k in 0..100 { hold(&mut w, Input { attack: k == 0, pitch, ..Default::default() }); for e in &w.events { if matches!(e.kind, Ev::Shoot | Ev::Blocked | Ev::Hit | Ev::Shed) { println!("PROBE   {clad} {pitch} ball {n} step {k} {:?} {}", e.kind, e.n); } } w.events.clear(); }
-            println!("PROBE   hp {} left {} up {:?}", w.mobs[0].hp, boards(&w), w.mobs[0].shield.as_ref().map(|h| h.up));
-        }
-    }
+fn it_is_down_while_a_gun_is_loaded() {
+    let mut w = World::lab(5);
+    w.mobs.clear();
+    wait(&mut w, 1.6);
+    w.equip(Weapon::Pistol);
+    w.lab_shield(None);
+    wait(&mut w, 1.);
+    assert!(w.player.guards());
+    step(&mut w, Input { attack: true, ..Default::default() });
+    let mut n = 0;
+    while w.time < w.player.ready_at { assert!(n < 9 || !w.player.guards(), "both hands are at the gun"); step(&mut w, Input::default()); n += 1; }
+    assert!(n > 40);
+    wait(&mut w, 0.4);
+    assert!(w.player.guards());
 }

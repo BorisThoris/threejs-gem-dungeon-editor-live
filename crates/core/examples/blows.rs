@@ -78,6 +78,8 @@ fn behind(seed: u32, arm: Weapon) -> (f32, f32) {
     let mut w = set(seed, WHO[1], arm, 1.2);
     let id = w.mobs[0].id;
     w.lab_shield(Some(id));
+    // On his feet, and it is in front of him.
+    for _ in 0..60 { let m = &mut w.mobs[0]; m.set(Mode::Idle); (m.x, m.y) = (9.5, 6.8); w.step(&Input { aim: Some(-FRAC_PI_2), ..Default::default() }); }
     let mut through = 0.;
     for n in 0..60 {
         for k in 0..130 {

@@ -84,6 +84,8 @@ impl Mob {
     }
 }
 impl Player {
+    /// Whether there is nothing in the left hand that keeps a shield down: the lantern, for one.
+    pub fn left_hand_free(&self) -> bool { !self.lamp_up }
     /// Whether the shield is in front of them now. The hand that holds it is the lantern's, and whoever strikes is open.
     pub fn guards(&self) -> bool { self.gear.shield.is_some() && self.gear.raise >= 1. && !matches!(self.act, crate::state::Act::Attack | crate::state::Act::Dead) }
 }
@@ -200,8 +202,9 @@ impl World {
 
     // ------------------------------------------------------------ up and down, and burning
     pub(crate) fn shields_step(&mut self) {
+        // A gun wants both hands until it is loaded again.
         let g = &self.player;
-        let up = g.gear.shield.is_some() && !g.lamp_up;
+        let up = g.gear.shield.is_some() && g.left_hand_free() && !(self.time < g.gear.loads_until && g.weapon.info().balls > 0);
         let g = &mut self.player.gear;
         g.raise = if up { (g.raise + DT / RAISES).min(1.) } else { 0. };
         if self.player.gear.shield.as_ref().is_some_and(|b| b.hot > 0) {

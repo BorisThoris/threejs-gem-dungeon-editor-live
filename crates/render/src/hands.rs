@@ -84,7 +84,9 @@ impl Hands {
         out.held(f, self.arm(f, (!gun).then_some(weapon), &p.gear), act, u, V(0., (bx + sway.0) * k, -(by + breath + sway.1 + sink) * k - low), cam, if lit { 0.1 } else { 0. }, if gun { 0. } else { p.blade_heat(time) });
 
         // The lantern hangs from the other hand and swings a little behind it. A shove needs that hand.
-        self.lamp += ((if p.lamp_up && !shoving && p.act != Act::Dead { p.raise.clamp(0.12, 1.) } else { 0. }) - self.lamp).clamp(-dt * 6., dt * 6.);
+        // So does loading a gun, and its figure brings that hand itself.
+        let busy = shoving || gun && act == Do::Open;
+        self.lamp += ((if p.lamp_up && !busy && p.act != Act::Dead { p.raise.clamp(0.12, 1.) } else { 0. }) - self.lamp).clamp(-dt * 6., dt * 6.);
         if self.lamp > 0. {
             let (act, u) = if self.lamp < 1. { (Do::Cast, smooth(self.lamp)) } else { (Do::Idle, (self.still / span(Figure::ArmLantern, Do::Idle).0.max(0.1)).fract()) };
             let shift = V(0., (-bx * 0.7 + sway.0 * 1.25) * k, -(-by * 0.6 + breath * 0.7 + sway.1 * 1.2 + sink) * k);
@@ -96,7 +98,7 @@ impl Hands {
         // The shield comes up where the lantern was, and is out of the way of the player's own blow.
         self.jolt = (self.jolt - dt * 5.).max(0.);
         if events.iter().any(|e| e.kind == Ev::Blocked && e.mob.is_none()) { self.jolt = 1.; }
-        let to = if p.gear.shield.is_none() || p.lamp_up || p.act == Act::Dead { 0. } else if p.act == Act::Attack { 0.6 } else { 1. };
+        let to = if p.gear.shield.is_none() || !p.left_hand_free() || busy && !shoving || p.act == Act::Dead { 0. } else if p.act == Act::Attack { 0.6 } else { 1. };
         self.shield += (to - self.shield).clamp(-dt * 5., dt * 5.);
         if p.gear.shield.is_none() { self.shield = 0.; }
         if self.shield > 0. {

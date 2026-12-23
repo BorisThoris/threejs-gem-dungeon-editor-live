@@ -22,6 +22,8 @@ pub struct Gear {
     pub blades: [crate::snaps::Blade; Weapon::ALL.len()],
     /// What is on the left arm, and how far it has been brought up since the lantern went down. See `shields`.
     pub shield: Option<Body>, pub raise: f32,
+    /// World time until which both hands are at a gun, loading it.
+    pub loads_until: f32,
 }
 impl Gear {
     /// For the lab and for pictures: every edge as far gone as `dull`, a whole suit or none.
