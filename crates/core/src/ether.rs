@@ -516,7 +516,7 @@ impl World {
     // ------------------------------------------------------------ places
     /// Whether something at this height cannot be here: a wall, a shut door, or furniture it is not above.
     #[inline]
-    fn shut(&self, x: f32, y: f32, h: f32) -> bool { let i = self.floor.idx(x, y); let f = self.floor.flags[i]; !self.floor.tiles[i].open() || f & OPAQUE != 0 || f & SOLID != 0 && h < 0.8 }
+    pub(crate) fn shut(&self, x: f32, y: f32, h: f32) -> bool { let i = self.floor.idx(x, y); let f = self.floor.flags[i]; !self.floor.tiles[i].open() || f & OPAQUE != 0 || f & SOLID != 0 && h < 0.8 }
     /// The nearest place to here on the way to the player that is not inside anything.
     pub(crate) fn within(&self, x: f32, y: f32) -> (f32, f32) {
         let (dx, dy) = (self.player.x - x, self.player.y - y);
@@ -545,9 +545,9 @@ impl World {
     fn heap_at(&self, x: f32, y: f32) -> usize { let w = self.floor.w as usize * HEAPS; ((y * HEAPS as f32) as usize).min(self.floor.h as usize * HEAPS - 1) * w + ((x * HEAPS as f32) as usize).min(w - 1) }
     /// How high the grains lie at a point.
     pub fn heap(&self, x: f32, y: f32) -> f32 { self.sim.heaps.get(self.heap_at(x, y)).map_or(0., |n| ((*n).min(255) / LAYER) as f32 * GRAIN) }
-    fn settle(&mut self, k: usize) { let i = self.heap_at(self.grains[k].x, self.grains[k].y); if let Some(n) = self.sim.heaps.get_mut(i) { *n = n.saturating_add(1); } }
+    pub(crate) fn settle(&mut self, k: usize) { let i = self.heap_at(self.grains[k].x, self.grains[k].y); if let Some(n) = self.sim.heaps.get_mut(i) { *n = n.saturating_add(1); } }
     /// Takes a grain off its heap, if it was on one.
-    fn lift(&mut self, k: usize) { if self.grains[k].mind == Mind::Lie { let i = self.heap_at(self.grains[k].x, self.grains[k].y); if let Some(n) = self.sim.heaps.get_mut(i) { *n = n.saturating_sub(1); } } }
+    pub(crate) fn lift(&mut self, k: usize) { if self.grains[k].mind == Mind::Lie { let i = self.heap_at(self.grains[k].x, self.grains[k].y); if let Some(n) = self.sim.heaps.get_mut(i) { *n = n.saturating_sub(1); } } }
 
     pub(crate) fn add_ether(&mut self, n: f32) {
         self.player.ether += n;
@@ -583,6 +583,7 @@ impl World {
         self.made_step();
         self.bleed();
         self.wet_step();
+        self.flow_step();
         self.flames();
         self.smoulder();
         self.heat_step();

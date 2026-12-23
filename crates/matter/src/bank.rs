@@ -73,7 +73,8 @@ const fn dry(name: &'static str, edge: f32, ball: f32, tinder: f32, gloss: u8) -
 const fn wet(name: &'static str, tinder: f32, gloss: u8, glow: u8, flow: Flow) -> Row { Row { name, edge: 1., ball: 1., tinder, gloss, glow, flow: Some(flow), warmth: PLAIN } }
 
 impl Stuff {
-    pub const ALL: [Stuff; 18] = { use Stuff::*; [Bone, Iron, Flesh, Cloth, Wood, Stone, Gold, Gem, Ember, Ether, Ash, Water, Blood, Oil, Tallow, Slag, Bile, Ice] };
+    pub const ALL: [Stuff; 19] = { use Stuff::*; [Bone, Iron, Flesh, Cloth, Wood, Stone, Gold, Gem, Ember, Ether, Ash, Water, Blood, Oil, Tallow, Slag, Bile, Ice,
+        Clinker] };
     pub const fn row(self) -> &'static Row {
         match self {
             Stuff::Bone => const { &dry("bone", 1.2, 1.4, 0.35, 1) },
@@ -95,6 +96,8 @@ impl Stuff {
             Stuff::Bile => const { &wet("bile", 0., 11, 60, Flow { lasts: 25., stands: 0.5, fuel: 0., rgb: [122, 168, 38] }) },
             // It does not dry: it melts, and then that does. Nor does it stand deeper than the water it was.
             Stuff::Ice => const { &Row { edge: 1.5, warmth: Warmth { comes: -30., melts: Some((0., Stuff::Water)), ..holds(0.03, 0.) }, ..wet("ice", 0., 12, 0, Flow { lasts: f32::INFINITY, stands: 0.35, fuel: 0., rgb: [138, 176, 194] }) } },
+            // Slag that has gone hard. It bears a foot, and nothing runs over it.
+            Stuff::Clinker => const { &Row { edge: 9., ball: 6., ..wet("clinker", 0., 1, 0, Flow { lasts: 900., stands: 1., fuel: 0., rgb: [62, 54, 56] }) } },
         }
     }
 }
@@ -114,9 +117,13 @@ pub enum Meet {
     Temper,
     /// The first melts: into what, its row says.
     Melt,
+    /// The first lies on the second and spreads over all of it, and keeps the air from it.
+    Float,
+    /// The first goes through all of the second: that is still there, and is as bad as the first.
+    Foul,
 }
 /// The whole of the chemistry. Either order may be asked for; the answer is told from the side of the row.
-pub const MEETINGS: [(Stuff, Stuff, Meet); 9] = {
+pub const MEETINGS: [(Stuff, Stuff, Meet); 14] = {
     use Stuff::*;
     [
         (Water, Ember, Meet::Quench),
@@ -128,6 +135,11 @@ pub const MEETINGS: [(Stuff, Stuff, Meet); 9] = {
         (Iron, Water, Meet::Temper),
         (Ice, Ember, Meet::Melt),
         (Slag, Ice, Meet::Set(Stone)),
+        (Oil, Water, Meet::Float),
+        (Tallow, Water, Meet::Float),
+        (Oil, Blood, Meet::Float),
+        (Bile, Water, Meet::Foul),
+        (Blood, Water, Meet::Foul),
     ]
 };
 /// What happens where `a` and `b` touch, and whether `a` is the one the row is about.
@@ -137,6 +149,10 @@ pub fn meet(a: Stuff, b: Stuff) -> Option<(Meet, bool)> {
 /// Whether a charge runs through it, and whether a foot slides on it.
 pub fn carries(s: Stuff) -> bool { matches!(s, Stuff::Water | Stuff::Blood | Stuff::Bile) }
 pub fn slick(s: Stuff) -> bool { matches!(s, Stuff::Oil | Stuff::Tallow | Stuff::Ice) }
+/// Whether the first comes to lie on the second when both run.
+pub fn rides(a: Stuff, b: Stuff) -> bool { matches!(meet(a, b), Some((Meet::Float | Meet::Foul, true))) }
+/// How many cells of floor (a quarter of a tile) it runs in a second where the floor falls away. 0: it lies where it is.
+pub fn runs(s: Stuff) -> f32 { match s { Stuff::Water => 15., Stuff::Oil | Stuff::Bile => 7.5, Stuff::Blood => 5., Stuff::Slag => 3., Stuff::Tallow => 2., _ => 0. } }
 /// Whether it sets light to what it touches.
 pub fn sears(s: Stuff) -> bool { matches!(s, Stuff::Slag | Stuff::Ember) }
 

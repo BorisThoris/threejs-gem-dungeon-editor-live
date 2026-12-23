@@ -451,3 +451,19 @@ pub mod minds {
     /// What the Warden's fist reaches.
     pub const WARDEN_FIST: f32 = 1.15;
 }
+/// Fluids that run, and what is let go to run.
+pub mod flow {
+    use gem_matter::Stuff;
+    /// Steps between one look at what is on its way and the next, and how many cells get one: the rest wait.
+    pub const EVERY: u32 = 4;
+    pub const AWAKE: usize = 320;
+    /// Tiles from a step down at which a level floor still falls towards it.
+    pub const RUNS: u8 = 5;
+    /// The share of what it stands at that stays behind as a film, and dries there.
+    pub const FILM: f32 = 0.12;
+    /// How deep what floats is when it has done spreading.
+    pub const SLICK: f32 = 0.03;
+    /// What slag is once it has met water, and how much of it makes a crust.
+    pub const CRUST: Stuff = Stuff::Clinker;
+    pub const CRUSTS: f32 = 0.05;
+}

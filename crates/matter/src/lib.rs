@@ -41,7 +41,8 @@ pub enum Stuff { Bone, Iron, Flesh, Cloth, Wood, Stone, Gold, Gem, Ember, Ether,
     Tallow, /// The Warden's: iron that has not set.
     Slag, /// A Harrier's. It eats iron.
     Bile, /// Water that has frozen, and lies where the water lay.
-    Ice }
+    Ice, /// Slag that has met water: a crust that bears a foot.
+    Clinker }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 #[repr(u8)]

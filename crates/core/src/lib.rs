@@ -9,6 +9,7 @@ pub mod doors;
 pub mod ether;
 mod heat;
 pub mod map;
+pub mod flow;
 pub mod gear;
 pub mod inspect;
 pub mod lab;

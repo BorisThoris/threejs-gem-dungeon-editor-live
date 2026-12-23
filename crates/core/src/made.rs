@@ -58,6 +58,7 @@ impl World {
             for l in &m.lies { self.pour(l.stuff, l.x, l.y, l.much); }
             if let Some(m) = m.smith.and_then(|i| self.mobs.get_mut(i)) { m.clad = true; }
         }
+        self.flow_stills();
     }
     /// Nothing dries where nobody has been: it is as it was left until somebody sees it.
     pub(crate) fn kept(&self, x: f32, y: f32) -> bool { let r = self.floor.room_of(x, y); r >= 0 && !self.floor.rooms[r as usize].visited && self.floor.made_of(r as usize).is_some() }

@@ -23,6 +23,8 @@ pub fn fact(i: usize) -> String {
         Meet::Eat => format!("{a} eats {b}."),
         Meet::Temper => format!("{a}, hot, goes cold and brittle in {b}."),
         Meet::Melt => format!("{a} melts by {b}."),
+        Meet::Float => format!("{a} floats on {b}, and what burns still burns there."),
+        Meet::Foul => format!("{a} spreads through {b} and fouls all of it."),
     }
 }
 /// What its row says of it.
