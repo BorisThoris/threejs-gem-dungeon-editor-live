@@ -77,6 +77,7 @@ impl World {
         let mut w = World {
             seed, cycle: 0, delver, floor: Floor::generate(seed, 1, Options::default()), depth: 1, phase: Phase::Play, phase_t: 0., time: 0., dwell: 0.,
             player, grains: vec![], fires: vec![], building: Default::default(), pools: Default::default(), props: vec![], lost: vec![], met: 0, growth: Default::default(), mobs: vec![], lights: vec![], alarm: 0., heat: 0., warden_says: "", toll: 0, prompt: None, notice: String::new(), notice_at: -99.,
+            codex: Default::default(),
             mapped: false, lore: lore_for(seed), arena: None, boss: None, memory: None, stats: Stats::default(), ended_by: "", deeds: vec![], events: vec![], sim: Hidden::default(),
         };
         w.sim.lore_seed = seed;
@@ -493,6 +494,7 @@ impl World {
             let cut = if shove { Cut::None } else { self.aimed(a, thrust) };
             self.wound(m, damage, a, if shove { 1.6 } else { 0.35 }, cut);
             if !ether::parts(m.kind) { self.rang(m.figure()); }
+            if !shove { self.codex_struck(m); }
             fire |= !shove && m.burning();
             if lit { self.kindle(m, 0.9); }
         }
@@ -500,7 +502,7 @@ impl World {
         self.mobs = mobs;
         if damage > 0 { if let Some(b) = &self.boss {
             let (dx, dy) = (b.x - x, b.y - y);
-            if dx.hypot(dy) - 0.9 < reach && angle_gap(dy.atan2(dx), face) < arc.to_radians() + 0.3 { any = true; self.hit_boss(damage); self.rang(gem_matter::Figure::Crown); }
+            if dx.hypot(dy) - 0.9 < reach && angle_gap(dy.atan2(dx), face) < arc.to_radians() + 0.3 { any = true; self.hit_boss(damage); self.rang(gem_matter::Figure::Crown); self.codex_boss(); }
         } }
         // Furniture breaks, and what is in it falls out. A flame does not stop a blade.
         let mut stopped = any;
@@ -556,17 +558,18 @@ impl World {
             }
             if let Some(d) = self.boss.as_ref().and_then(|b| meet(b.x, b.y, 1.)).filter(|d| *d < far) { (far, mob, thing, boss) = (d, None, None, true); }
             if !boss && mob.is_none() && thing.is_none() { if let Some((fx, fy)) = self.floor_ahead(w.reach) { self.shatter(fx, fy, crate::tuning::heat::BALL_CRACKS); } }
-            if boss { self.hit_boss(w.damage); }
+            if boss { self.hit_boss(w.damage); self.codex_boss(); }
             else if let Some(i) = mob { let cut = self.aimed(a, true); self.wound(&mut mobs[i], w.damage, a, if w.balls > 1 { 0.14 } else { 0.4 }, cut); }
             else if let Some(i) = thing { if takes_blows(self.floor.things[i].kind) { let cut = self.aimed(a, true); self.chip(i, w.damage, a, cut); } else { self.spill(i, a); } }
             else if far < w.reach { if let Some(m) = crate::building::meets(&self.floor, x, y, a, w.reach) { self.mar(m, (EYE_H - 0.1 + self.sim.pitch.tan() * far).clamp(0.05, 2.5), w.damage as f32); } else if let Some(i) = self.meets_door(x, y, a, w.reach) { let cut = self.aimed(a, true); self.batter(i, w.damage, a, cut); } let n = 1. + self.rng().unit() * 0.7; let (hx, hy, h) = (x + dx * (far - 0.06), y + dy * (far - 0.06), (EYE_H - 0.1 + self.sim.pitch.tan() * far).clamp(0.05, 2.5)); self.events.push(Event { kind: Ev::Puff, x: hx, y: hy, n, h, ..Default::default() }); }
+            if let Some(i) = mob { self.codex_struck(&mobs[i]); }
         }
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
         if let Some((x, y)) = charge { self.arc(x, y); }
     }
     /// Ether out of a gun is a charge: where it comes down in something wet, it is everywhere that is wet.
-    fn comes_down(&self, x: f32, y: f32, face: f32) -> (f32, f32) {
+    pub(crate) fn comes_down(&self, x: f32, y: f32, face: f32) -> (f32, f32) {
         // What it meets first: somebody, the floor, or a wall.
         let ((dy, dx), down) = (face.sin_cos(), -self.sim.pitch.tan());
         let reach = nav::ray(&self.floor, x, y, face, 16.) - 0.05;

@@ -119,7 +119,8 @@ pub struct World {
     /// Every grain nobody holds.
     pub grains: Vec<crate::ether::Grain>, pub fires: Vec<Fire>, /// What has been spilt, furniture that has been hit, and what was struck out of somebody's hand.
     pub building: crate::building::Building, pub pools: crate::wet::Pools, pub props: Vec<crate::props::Prop>, pub lost: Vec<crate::lost::Lost>, /// Rows of `gem_matter::MEETINGS` that have come about where the player could see it, a bit each.
-    pub met: u64, /// What grows, in cells like the pools'.
+    pub met: u64, /// What stuffs and creatures have done in front of the player.
+    pub codex: crate::codex::Seen, /// What grows, in cells like the pools'.
     pub growth: crate::wet::Pools,
     pub player: Player, pub mobs: Vec<Mob>, /// Rebuilt every step.
     pub lights: Vec<Light>,

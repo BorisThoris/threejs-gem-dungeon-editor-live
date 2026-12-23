@@ -548,3 +548,14 @@ pub mod nature {
     /// From how much of something on a place is said to be that.
     pub const MARKED: f32 = 0.6;
 }
+
+/// What is told to whoever has found it out. See `crate::codex`.
+pub mod codex {
+    /// It can do less of something than this and is seen to have lost it.
+    pub const LAME: f32 = 0.66;
+    /// How near a creature something that eats at it has to be to be worth a word; and how near what would take fire.
+    pub const AT_HAND: f32 = 3.;
+    pub const LIGHTS: f32 = 3.5;
+    /// How far off the line of a shot somebody may stand and be meant by it.
+    pub const WIDE: f32 = 0.4;
+}

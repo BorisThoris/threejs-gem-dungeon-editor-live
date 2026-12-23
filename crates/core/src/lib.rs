@@ -5,6 +5,7 @@ pub mod bench;
 pub mod blame;
 pub mod bot;
 pub mod building;
+pub mod codex;
 pub mod data;
 pub mod delve;
 pub mod doors;

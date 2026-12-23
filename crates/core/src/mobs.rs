@@ -643,6 +643,7 @@ impl World {
     pub(crate) fn die(&mut self, m: &mut Mob) {
         let carrying = m.mode == Mode::Carry;
         self.fall(m);
+        self.codex_died(m);
         m.set(Mode::Dead);
         m.hp = 0;
         if !self.sim.wild { self.stats.kills += 1; self.emit(Ev::Kill, m.x, m.y, 0.); }
