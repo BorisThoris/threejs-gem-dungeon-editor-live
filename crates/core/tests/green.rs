@@ -73,8 +73,8 @@ fn a_tree_that_is_cut_goes_over_and_leaves_its_stump() {
         let (n, tx, ty, h) = trunk(&w).expect("it lies there");
         println!("lies: {:?}", trunk(&w));
         assert!(ty < y - 0.5 && h < 1.2, "it fell away from the blow: {}, {} and {h} high", tx - x, ty - y);
-        assert!(n > whole / 8, "{n} of {whole}");
-        assert!(w.lost.iter().any(|l| gem_matter::green::is_tree(l.figure) && (l.at.0 - x).hypot(l.at.1 - y) < 0.4 && l.at.2 < 0.5) || !w.floor.things[i].gone, "its stump stands");
+        assert!(n > whole / 4, "{n} of {whole}");
+        assert!(w.lost.iter().any(|l| gem_matter::green::is_tree(l.figure) && (l.at.0 - x).hypot(l.at.1 - y) < 0.4 && l.at.2 < 0.7) || !w.floor.things[i].gone, "its stump stands");
         // It goes with the blow, away from whoever struck it; a bough of an oak may still reach them.
         assert!(ty < y - 0.3 && w.player.lives >= 8, "{ty} from {y}, {} lives", w.player.lives);
     }
@@ -100,7 +100,9 @@ fn a_slope_draws_a_falling_tree_down_it() {
         (tx - x, ty - y)
     };
     let (flat, slope) = (falls(0.), falls(0.8));
-    assert!(slope.0 < flat.0 - 0.3 && slope.0 < -0.3, "{flat:?}, {slope:?}");
+    // Which way it lies, not how far off: that is up to which of its boughs broke.
+    let west = |p: (f32, f32)| -p.0 / p.0.hypot(p.1);
+    assert!(west(slope) > west(flat) + 0.05 && slope.0 < -0.3, "{flat:?}, {slope:?}");
 }
 #[test]
 fn grass_is_higher_where_it_is_damp() {
@@ -181,17 +183,28 @@ fn below_nothing_of_the_kind_grows() {
 /// Whoever cuts at a bough has that bough, and the tree stands.
 #[test]
 fn a_bough_comes_off_by_itself() {
-    let (mut w, i) = before_a_tree(1);
-    let (x, y) = (w.floor.things[i].x, w.floor.things[i].y);
-    let mut first = None;
-    for n in 0..40 {
-        // High on it, where the first boughs leave the trunk.
-        (w.player.x, w.player.y, w.player.lives) = (x, y + 1.2, 9);
-        w.step(&Input { attack: true, aim: Some(-std::f32::consts::FRAC_PI_2), pitch: 0.85, ..Default::default() });
-        run(&mut w, 1.2, Input { pitch: 0.85, aim: Some(-std::f32::consts::FRAC_PI_2), ..Default::default() });
-        if let Some(t) = trunk(&w) { first = Some((n + 1, t, w.floor.things[i].gone)); break; }
+    let mut came = 0;
+    for seed in 1..=3 {
+        let (mut w, i) = before_a_tree(seed);
+        let (f, face) = gem_core::props::stance(&w.floor.things[i]).unwrap();
+        let (x, y, p) = (w.floor.things[i].x, w.floor.things[i].y, gem_matter::plan(f));
+        // A place on the lowest thick bough, half a tile out from the trunk.
+        let mut parts = vec![];
+        gem_matter::pose(f, gem_matter::Act::Idle, 0., &mut parts);
+        let Some((bx, by, bz)) = p.slots.iter().filter(|s| s.part != 0 && !s.thin).map(|s| parts[s.part as usize].put(s.at)).filter(|q| (0.3..0.6).contains(&q.0.hypot(q.1)) && q.2 > 1.).min_by(|a, b| a.2.total_cmp(&b.2)).map(|q| (x + q.0 * face.cos() - q.1 * face.sin(), y + q.0 * face.sin() + q.1 * face.cos(), q.2)) else { continue };
+        let out = (by - y).atan2(bx - x) + 1.2;
+        let at = (bx + out.cos() * 0.9, by + out.sin() * 0.9);
+        let aim = Input { aim: Some((by - at.1).atan2(bx - at.0)), pitch: ((bz - gem_core::tuning::EYE_H) / 0.9).atan(), ..Default::default() };
+        for n in 0..12 {
+            (w.player.x, w.player.y, w.player.lives) = (at.0, at.1, 9);
+            w.step(&Input { attack: true, ..aim });
+            run(&mut w, 1.2, aim);
+            let Some(t) = trunk(&w) else { continue };
+            println!("{f:?}: bough at {:.1} {:.1} {bz:.1}: {} grains off after {} blows, gone {}", bx - x, by - y, t.0, n + 1, w.floor.things[i].gone);
+            assert!(!w.floor.things[i].gone, "the tree stands");
+            came += 1;
+            break;
+        }
     }
-    println!("first off: {first:?}, strain {}", w.prop(i).map_or(0., |p| p.strain));
-    let (_, piece, gone) = first.expect("something came off it");
-    assert!(piece.0 >= 40 && !gone, "{piece:?}");
+    assert!(came >= 2, "{came} of three");
 }

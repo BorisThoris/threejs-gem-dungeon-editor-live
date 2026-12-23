@@ -6,7 +6,7 @@
 //! that carry no more than they did are as good as new, and nothing is ever asked of them.
 
 use crate::ether::Body;
-use crate::tuning::shards::{CORE_WEIGHS, LEANS_ON};
+use crate::tuning::shards::{CORE_WEIGHS, LANDS, LEANS_ON, SNAPS, SNAPS_OFF};
 use gem_matter::{GRAIN, NONE, Part, Plan, V};
 
 /// One place across a limb, as it was made or as it is.
@@ -22,10 +22,8 @@ pub(crate) struct Gives { /// How much of what it bears there is asked of it: ov
 /// Whether a figure is asked this way, or by level slices.
 pub(crate) fn has(p: &Plan) -> bool { !p.sections.is_empty() }
 
-/// How much is asked of each section of a body whose grains are at `at`, and where that is most. `slice`: how thick the
-/// slices are that anything is asked by; `knock`: a blow, which is felt
-/// where it has bitten and nowhere else.
-pub(crate) fn asked(p: &Plan, b: &Body, parts: &[Part], at: &[V], slice: f32, knock: f32) -> (Vec<f32>, Gives) {
+/// Every section as it was made and as it is, and how far each reaches to every side of its middle, squared.
+fn measured(p: &Plan, b: &Body, parts: &[Part], at: &[V], slice: f32) -> (Vec<Cut>, Vec<Cut>, Vec<f32>) {
     let big = (p.grain / GRAIN).max(1.);
     let n = p.sections.len();
     let (mut made, mut is) = (vec![Cut::default(); n], vec![Cut::default(); n]);
@@ -57,6 +55,14 @@ pub(crate) fn asked(p: &Plan, b: &Body, parts: &[Part], at: &[V], slice: f32, kn
         let long = (made[k].mid * (1. / made[k].n) - on.mid * (1. / on.n)).len().clamp(GRAIN * 0.5, slice * 2.);
         for c in [&mut made, &mut is] { let c = &mut c[k]; (c.pressed, c.pulled) = (c.pressed * slice / long, c.pulled * slice / long); }
     }
+    (made, is, wide)
+}
+/// How much is asked of each section of a body whose grains are at `at`, and where that is most. `slice`: how thick the
+/// slices are that anything is asked by; `knock`: a blow, which is felt
+/// where it has bitten and nowhere else.
+pub(crate) fn asked(p: &Plan, b: &Body, parts: &[Part], at: &[V], slice: f32, knock: f32) -> (Vec<f32>, Gives) {
+    let n = p.sections.len();
+    let (made, is, wide) = measured(p, b, parts, at, slice);
     let bent = |cuts: &[Cut], knock: f32| {
         let (mut up, mut over) = (vec![0f32; n], vec![V::default(); n]);
         let mut out = vec![(0f32, V::default()); n];
@@ -93,6 +99,37 @@ pub(crate) fn asked(p: &Plan, b: &Body, parts: &[Part], at: &[V], slice: f32, kn
         }
     }
     (shares, worst)
+}
+/// Where a body snaps that comes down with `speed` on the place `hit`: everything but that place would go on, and hangs by
+/// the limbs that lead there. The worst first, and a few at most.
+pub(crate) fn lands(p: &Plan, b: &Body, parts: &[Part], at: &[V], slice: f32, hit: V, speed: f32) -> Vec<usize> {
+    let n = p.sections.len();
+    let (_, is, wide) = measured(p, b, parts, at, slice);
+    let Some(on) = (0..at.len()).filter(|i| b.skin[*i].held).min_by(|a, b| (at[*a] - hit).len().total_cmp(&(at[*b] - hit).len())) else { return vec![] };
+    let (mut weighs, mut over, mut has) = (vec![0f32; n], vec![V::default(); n], vec![false; n]);
+    has[p.of[on] as usize] = true;
+    for k in (0..n).rev() {
+        (weighs[k], over[k]) = (weighs[k] + is[k].weighs, over[k] + is[k].over);
+        let to = p.sections[k].towards;
+        if to != NONE { let to = to as usize; (weighs[to], over[to], has[to]) = (weighs[to] + weighs[k], over[to] + over[k], has[to] || has[k]); }
+    }
+    let all = (0..n).filter(|k| p.sections[*k].towards == NONE).fold((0., V::default()), |a, k| (a.0 + weighs[k], a.1 + over[k]));
+    let mut out: Vec<(f32, usize)> = (0..n).filter(|k| p.sections[*k].towards != NONE && is[*k].n > 0. && is[*k].pulled > 0.).filter_map(|k| {
+        // The side that did not hit goes on.
+        let (w, o) = if has[k] { (all.0 - weighs[k], all.1 - over[k]) } else { (weighs[k], over[k]) };
+        // A twig is no matter, on either side.
+        if weighs[k].min(all.0 - weighs[k]) < SNAPS_OFF * all.0 { return None; }
+        let (a, mid) = (parts[p.sections[k].part as usize].face(p.sections[k].axis), is[k].mid * (1. / is[k].n));
+        let turn = (o - mid * w).cross(V(0., 0., -1.));
+        let turn = turn - a * turn.dot(a);
+        let share = turn.len() / (wide[k] * 0.5).sqrt().max(GRAIN * 0.5) * (1. + speed * LANDS) / is[k].pulled;
+        (share > 1.).then_some((share, k))
+    }).collect();
+    out.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+    // One break to a limb: beside it the next is as weak, and has nothing left to bear.
+    let mut cuts: Vec<usize> = vec![];
+    for (_, k) in out { if cuts.len() < SNAPS && cuts.iter().all(|c| p.sections[*c].part != p.sections[k].part) { cuts.push(k); } }
+    cuts
 }
 /// Which sections lie beyond one, that one not among them.
 pub(crate) fn beyond(p: &Plan, section: usize) -> Vec<bool> {
