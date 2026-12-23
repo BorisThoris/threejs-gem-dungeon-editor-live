@@ -30,20 +30,15 @@ const LEAST: f32 = 0.030;
 const LEAST_NEAR: f32 = 2.0;
 const LEAST_FAR: f32 = 11.0;
 const LEAST_TRACE: f32 = 0.12;
-/// What smoke, steam and the like leave of it, close by and further off.
-const LEAST_THICK: vec2f = vec2f(0.95, 0.35);
 fn least(c: vec3f, color: vec3f, px: vec2i, p: vec3f, n: vec3f, to_eye: vec3f, away: f32, thick: f32, dots: f32) -> vec3f {
+    let own = max(luma(color), 0.002); let now = luma(c);
     // The way a surface faces is what tells a wall from a floor and a step from its edge; what faces down has least.
     let shape = 0.22 + 0.42 * max(n.z, 0.0) + 0.42 * max(dot(n, to_eye), 0.0) + 0.1 * min(n.z, 0.0);
-    let pale = 0.25 + 2.4 * pow(max(luma(color), 0.0), 0.7);
-    let far = mix(1.0, LEAST_TRACE, smoothstep(LEAST_NEAR, LEAST_FAR, away));
-    let veil = 1.0 - thick * (1.0 - mix(LEAST_THICK.x, LEAST_THICK.y, smoothstep(3.0, 7.0, away)));
-    var want = LEAST * shape * pale * far * veil * (0.92 + 0.16 * dots);
+    // Pale stuff more than soot. Smoke, steam and the like take little of it close by, and more further off.
+    let want = LEAST * shape * (0.25 + 2.4 * pow(own, 0.7)) * mix(1.0, LEAST_TRACE, smoothstep(LEAST_NEAR, LEAST_FAR, away)) * (1.0 - 0.65 * thick * smoothstep(3.0, 7.0, away)) * (0.92 + 0.16 * dots);
     // Only what is darker than that is raised, and only up to it: where there is light nothing changes.
-    if (luma(c) >= want) { return c; }
-    want *= 1.0 - 0.6 * cornered(px, p, n, away);
-    let hue = mix(vec3f(0.85, 1.0, 1.2), color / max(luma(color), 0.002), 0.8);
-    return c + hue * max(want - luma(c), 0.0);
+    if (now >= want) { return c; }
+    return c + mix(vec3f(0.85, 1.0, 1.2), color / own, 0.8) * max(want * (1.0 - 0.6 * cornered(px, p, n, away)) - now, 0.0);
 }
 /// What of the picture is met on a way: `much` of it, 0 if there is nothing.
 struct Glance { px: vec2i, p: vec3f, n: vec3f, away: f32, much: f32 }
