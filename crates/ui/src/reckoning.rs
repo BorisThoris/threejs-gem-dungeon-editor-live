@@ -19,13 +19,13 @@ pub fn cause(w: &World) -> String {
 /// What there was to be done about it.
 pub fn advice(h: Help) -> String {
     match h {
-        Help::Drink => "You still had a potion of healing on your belt.".into(),
+        Help::Drink => "You still had a Potion of Healing on your belt.".into(),
         Help::Wear => "A dead man's plates lay near. They would have stopped that blow.".into(),
         Help::Charge(s) => format!("It stood in {}, and you had the ether for a shot into it.", name(s)),
         Help::Burn(s) => format!("It stood in {}, with fire close by to light it.", name(s)),
         Help::Bar => "It came through a door that you had the planks to bar.".into(),
-        Help::Still => "A working of Set would have stopped it for a moment. You had the ether.".into(),
-        Help::Douse => "A working of Set would have stilled what burnt under you. You had the ether.".into(),
+        Help::Still => "Set would have stopped it for a moment. You had the ether.".into(),
+        Help::Douse => "Set would have stilled what burnt under you. You had the ether.".into(),
     }
 }
 /// The lives before the last one, in a line. Empty when there were none.

@@ -138,7 +138,7 @@ fn fire_would_have_dealt_with_it() {
     w.lab_pour(Stuff::Oil, at - 0.35, fy);
     let d = dies(w, west);
     d.says(Help::Burn(Stuff::Oil));
-    // Through the coals with the blade, and then at whoever is there.
+    // Through the brazier with the blade, and then at whoever is there.
     let it = |w: &World| w.mobs.first().map_or((5.7, fy), |m| (m.x, m.y));
     let end = d.helps(2.2, 1., |w, k| { let m = it(w); if k < 45 { Input { aim: Some(0.), attack: k == 0, ..Default::default() } } else { Input { aim: Some(to(w, m.0, m.1)), pitch: -0.5, attack: true, ..Default::default() } } }, west);
     assert!(end.mobs.iter().all(|m| m.burning() || m.mode == Mode::Dead));
