@@ -89,6 +89,8 @@ fn whim(i: usize) -> f32 { ((i as u32).wrapping_mul(0x9e37_79b1) >> 16) as f32 /
 fn rank(i: usize) -> u32 { (i as u32).wrapping_mul(0x9e37_79b1) >> 30 }
 fn gloss(s: Stuff) -> u8 { s.row().gloss }
 /// Over the four bits of gloss: whether its light answers whoever is near, and how much bigger than the rest it is, in quarters.
+/// The top bit of a slot's second number, over the number of its part: a leaf or a twig, seen from both sides.
+const THIN: u32 = 1 << 31;
 fn shape(s: &Slot) -> u32 { (s.stuff.row().stirs > 0.) as u32 * 16 | (((s.big - 1.) * 4.).round() as u32).min(7) * 32 }
 /// The half of a doorway's stones that stands inside the passage, a tile from its middle, lies in the plane of the walls
 /// there or a hair behind it, and would show through them in broken lines. The half towards the room stays.
@@ -193,7 +195,7 @@ impl Grains {
                 let s = &slots[i as usize];
                 to[i as usize] = j as u32;
                 let n = s.normal;
-                self.slots.push([q(s.at.0) | q(s.at.1) << 16, q(s.at.2) | (s.part as u32) << 16, byte(n.0) | byte(n.1) << 8 | byte(n.2) << 16 | (gloss(s.stuff) as u32 | shape(s)) << 24, s.rgb[0] as u32 | (s.rgb[1] as u32) << 8 | (s.rgb[2] as u32) << 16 | (s.glow as u32) << 24]);
+                self.slots.push([q(s.at.0) | q(s.at.1) << 16, q(s.at.2) | (s.part as u32) << 16 | if s.thin { THIN } else { 0 }, byte(n.0) | byte(n.1) << 8 | byte(n.2) << 16 | (gloss(s.stuff) as u32 | shape(s)) << 24, s.rgb[0] as u32 | (s.rgb[1] as u32) << 8 | (s.rgb[2] as u32) << 16 | (s.glow as u32) << 24]);
             }
             let n = [0, 1, 3].map(|r| order.iter().filter(|&&i| rank(i) <= r).count() as u32);
             let all = order.iter().filter(|&&i| rank(i) <= 4).count() as u32;
@@ -534,8 +536,7 @@ mod tests {
             let f = gem_core::props::stance(&w.floor.things[i]).unwrap().0;
             let at = g.skin(1 << 30 | i as u32, f, &p.body);
             let to = &g.figs[f as usize].as_ref().unwrap().to;
-            let n = p.body.skin.iter().enumerate().filter(|(j, s)| (g.skins[(at + to[*j]) as usize] >> 31 == 1) != s.held).count();
-            n
+            p.body.skin.iter().enumerate().filter(|(j, s)| (g.skins[(at + to[*j]) as usize] >> 31 == 1) != s.held).count()
         };
         let mut runs = [-0.5, -0.8, -0.3, -1., -0.1].into_iter().filter_map(play);
         let (a, i) = runs.next().expect("one of them lands");

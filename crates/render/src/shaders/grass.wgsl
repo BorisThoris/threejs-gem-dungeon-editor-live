@@ -74,7 +74,11 @@ fn thick(away: f32) -> f32 { return clamp(1.12 - away * 0.075, 0.1, 1.0) * (1.0 
         // The colours of the ground it stands on (`earth` in level.wgsl), so that a meadow goes on where its blades end.
         let gold = clamp((noise(foot.xy * 0.17 + 5.0) - 0.42) * 3.0 + (v.look.g - 0.5) * 0.7, 0.0, 1.0);
         let k = 0.55 + 0.6 * v.look.r;
-        c = mix(vec3f(0.12, 0.23, 0.04), vec3f(0.36, 0.30, 0.08), gold) * k;
+        // Three greens in patches, deeper and bluer where it is damp, and gold only where it is dry.
+        let damp = v.look.b;
+        let patch_ = smoothstep(0.35, 0.65, noise(foot.xy * 0.31 + 60.0) + (v.look.r - 0.5) * 0.3);
+        let green = mix(mix(vec3f(0.13, 0.27, 0.035), vec3f(0.075, 0.23, 0.05), patch_), vec3f(0.035, 0.17, 0.055), smoothstep(0.45, 0.9, damp));
+        c = mix(green, vec3f(0.33, 0.31, 0.07), gold * (1.0 - smoothstep(0.25, 0.6, damp)) * 0.7) * k;
         if (sort == 1u) { c = vec3f(0.06, 0.15, 0.035) * k; }
         if (sort == 2u) { c = mix(vec3f(0.09, 0.17, 0.05), vec3f(0.26, 0.24, 0.10), v.look.g) * k; }
         if (sort == 5u) { c = vec3f(0.022, 0.019, 0.018); }

@@ -21,7 +21,8 @@ pub enum Sort { #[default] Bare, Grass, /// Grass with flowers in it. They open 
     Reed }
 /// What grows on one tile: how high it stands, 0 to 1, how high it would, how trodden the ground is, and how black.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
-pub struct Tuft { pub sort: Sort, pub high: f32, pub full: f32, pub worn: f32, pub burnt: f32 }
+pub struct Tuft { pub sort: Sort, pub high: f32, pub full: f32, pub worn: f32, pub burnt: f32, /// How damp its ground is: low, or by water.
+    pub damp: f32 }
 #[derive(Clone, Default)]
 pub struct Green { /// One for each tile of the floor, or none at all where nothing of the kind grows.
     pub tufts: Vec<Tuft>, /// Goes up whenever any of it looks otherwise.
@@ -38,6 +39,8 @@ fn lumps(seed: u32, x: f32, y: f32) -> f32 {
 
 pub fn is_tree(k: ThingKind) -> bool { matches!(k, ThingKind::Oak | ThingKind::Pine | ThingKind::Birch) }
 /// Everything that is a thing and grew.
+/// What stands by its own roots.
+pub(crate) fn grown(f: Figure) -> bool { gem_matter::green::is_tree(f) }
 pub fn is_wood(k: ThingKind) -> bool { is_tree(k) || matches!(k, ThingKind::Bush | ThingKind::Stump | ThingKind::Log) }
 /// How much of a thing a blow takes. It is so much stuff and no more, whatever is struck: of something whose grains are bigger,
 /// or that has more of them than any furniture, that is a smaller share.
@@ -110,8 +113,13 @@ impl World {
             if matches!(soil, Soil::Built | Soil::Path) || matches!(soil, Soil::Rock | Soil::Shore) && !near(1) && k < 0.9 { continue; }
             let shade = shade || soil == Soil::Wood && m > 0.6;
             let sort = if (near(1) || soil == Soil::Marsh && n > 0.55) && m > 0.35 { Sort::Reed } else if shade && m > 0.45 { Sort::Fern } else if n > 0.6 && !shade { Sort::Flowers } else if n + 0.2 * k > 0.2 { Sort::Grass } else { Sort::Bare };
-            let full = match sort { Sort::Bare => 0., Sort::Grass => 0.25 + 0.6 * n * (0.7 + 0.3 * k), Sort::Flowers => 0.35 + 0.2 * k, Sort::Fern => 0.6 + 0.2 * k, Sort::Reed => 0.8 + 0.2 * k };
-            all[i] = Tuft { sort, high: full, full, worn: 0., burnt: 0. };
+            // Low ground is damp and so is what lies by water, and a hilltop is dry.
+            let (mut sum, mut many) = (0., 0.);
+            for b in -2..=2 { for a in -2..=2 { let p = (x + a as f32 * 1.5, y + b as f32 * 1.5); if f.tile(p.0, p.1).open() { (sum, many) = (sum + f.ground_at(p.0, p.1), many + 1.); } } }
+            let hollow = if many > 0. { sum / many - f.ground[i] } else { 0. };
+            let damp = (0.35 + 0.4 * (n - 0.5) + hollow * HOLLOWS + if near(1) { 0.5 } else if near(3) { 0.3 } else { 0. } + if shade { 0.15 } else { 0. }).clamp(0., 1.);
+            let full = match sort { Sort::Bare => 0., Sort::Grass => (0.2 + 0.35 * n * (0.7 + 0.3 * k) + 0.4 * damp).min(1.), Sort::Flowers => 0.35 + 0.2 * k, Sort::Fern => 0.6 + 0.2 * k, Sort::Reed => 0.8 + 0.2 * k };
+            all[i] = Tuft { sort, high: full, full, worn: 0., burnt: 0., damp };
         }
         self.green.tufts = all;
     }
@@ -138,7 +146,7 @@ impl World {
         wood.max(if t.high > 0.12 { GRASS_BURNS * t.high * self.dry() } else { 0. })
     }
     /// Grass does not hand on fire as readily as oil: green grass hardly at all, dry grass well enough.
-    pub(crate) fn green_slows(&self, tx: i32, ty: i32) -> f32 { if self.green.tufts.is_empty() { return 1.; } let t = self.tuft(tx as f32 + 0.5, ty as f32 + 0.5); if t.sort == Sort::Bare { 1. } else { (CATCHES.0 + CATCHES.1 * t.high) } }
+    pub(crate) fn green_slows(&self, tx: i32, ty: i32) -> f32 { if self.green.tufts.is_empty() { return 1.; } let t = self.tuft(tx as f32 + 0.5, ty as f32 + 0.5); if t.sort == Sort::Bare { 1. } else { CATCHES.0 + CATCHES.1 * t.high } }
     fn trees_on(&self, tx: i32, ty: i32) -> impl Iterator<Item = usize> + '_ { self.floor.things.iter().filter(move |t| !t.gone && is_tree(t.kind) && t.x.floor() as i32 == tx && t.y.floor() as i32 == ty).map(|t| t.id) }
     pub(crate) fn green_burnt(&mut self, tx: i32, ty: i32) {
         if self.green.tufts.is_empty() { return; }
@@ -241,10 +249,14 @@ impl World {
         true
     }
     /// For the lab: fells one towards `dir` at once, as a blast on its other side would.
+    /// Which way a cut tree goes: on the way of the blow, so away from whoever cuts it, and down the slope; how it leans counts
+    /// for little, for the last of the wood holds it on the side that is not cut.
+    pub fn tree_goes(&self, at: (f32, f32), push: gem_matter::V, leans: gem_matter::V) -> gem_matter::V {
+        let g = |a: f32, b: f32| { let (x, y) = (at.0 + a, at.1 + b); if self.floor.tile(x, y).open() { self.floor.ground_at(x, y) } else { self.floor.ground_at(at.0, at.1) } };
+        let down = gem_matter::V((g(-1., 0.) - g(1., 0.)) * 0.5, (g(0., -1.) - g(0., 1.)) * 0.5, 0.);
+        let to = gem_matter::V(push.0, push.1, 0.) + down * SLOPE_PULLS + leans * 0.15;
+        if to.0.hypot(to.1) < 1e-3 { leans } else { to.norm() }
+    }
     pub fn lab_fell(&mut self, i: usize, dir: f32) { let t = &self.floor.things[i]; let from = (t.x - dir.cos(), t.y - dir.sin()); if is_tree(t.kind) { self.undermined(i, Some(from)); } }
 }
 fn leaf_rgb(s: Sort) -> [u8; 3] { match s { Sort::Reed => [150, 156, 84], Sort::Fern => [62, 104, 48], _ => [104, 140, 62] } }
-
-#[cfg(test)]
-mod tests {
-}

@@ -77,6 +77,11 @@ pub const WARDEN_WINDUP: f32 = 0.5;
 pub const WARDEN_SIGHT: f32 = 8.5;
 pub const WARDEN_STAGGER: f32 = 3.5;
 pub const WARDEN_RETURNS: f32 = 60.;
+/// On the first floor it keeps to its own room so long, unless whoever came down rouses it or is heard.
+pub const WARDEN_KEEPS: f32 = 120.;
+/// There, too, it turns away when it has struck twice within `WARDEN_HUNT`, or when one life is left, and minds nothing for `WARDEN_TURNS`.
+pub const WARDEN_HUNT: f32 = 30.;
+pub const WARDEN_TURNS: f32 = 25.;
 pub const HARRIER_HP: i32 = 6;
 pub const HARRIER_SPEED: f32 = 7.;
 pub const HARRIER_TOUCH: f32 = 0.8;
@@ -626,7 +631,7 @@ pub mod events {
     pub const FLOODED: f32 = 20.;
     /// How far fire that has just got into a room wakes whoever sleeps there.
     pub const WAKES: f32 = 5.;
-    /// Tiles at which a burning door is the player's business.
+    /// Tiles at which what happens in the next room is the player's business.
     pub const HEARS: f32 = 14.;
     /// Seconds before the next such line.
     pub const AGAIN: f32 = 12.;
@@ -976,6 +981,10 @@ pub mod green {
     pub const GROWN: f32 = 0.15;
     /// How readily grass hands on fire, against oil: the shortest, and what the highest has over that.
     pub const CATCHES: (f32, f32) = (0.08, 0.2);
+    /// How much a slope has to say in which way a tree falls, against the blow: at 1 in 1 this much.
+    pub const SLOPE_PULLS: f32 = 1.6;
+    /// How damp a tile is for each unit it lies below what is round it.
+    pub const HOLLOWS: f32 = 1.4;
 }
 /// Fireflies: `crate::flies`.
 pub mod flies {

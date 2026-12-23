@@ -33,6 +33,8 @@ struct Globals {
     wind: vec4f,     // which way it blows and how fast; how fast; how far its gusts have come
     fall: vec4f,     // rain, snow and mist, 0 to 1 each; how deep snow lies
     soak: vec4f,     // how wet the ground is; lightning; -; how much of the day it is
+    // The crowns of the trees next to the eye, two for each: its middle; how far it reaches, which is 0 for none. Then half its height; which way it was turned; -; -.
+    crowns: array<vec4f, 32>,
 }
 @group(0) @binding(0) var<uniform> g: Globals;
 @group(0) @binding(1) var atlas_color: texture_2d<f32>;
@@ -189,6 +191,29 @@ fn reach(a: vec3f, b: vec3f) -> f32 {
 
 // --- under a sky
 /// Whether the sun gets to a point: over the tops of what is solid, and not through a roof.
+/// What gets through the crowns between a point and the light: whole flecks of it, on the picture's own grid, that move with the leaves.
+/// The deeper the leaves it comes through, the fewer. What is within a crown has its own shade already (`tree.rs`).
+fn crowns(p: vec3f, to: vec3f) -> f32 {
+    for (var i = 0; i < 16; i++) {
+        let a = g.crowns[i * 2];
+        if (a.w <= 0.0) { break; }
+        let b = g.crowns[i * 2 + 1];
+        let size = vec3f(a.w, a.w, b.x);
+        let o = (p - a.xyz) / size;
+        if (dot(o, o) < 1.0) { continue; }
+        let d = to / size;
+        let dd = dot(d, d);
+        let near = -dot(o, d) / dd;
+        let off = o + d * near;
+        let in_ = 1.0 - dot(off, off);
+        if (near <= 0.0 || in_ <= 0.0) { continue; }
+        // Where the light goes through the middle of it, seen from where it comes.
+        let at = floor((p + to * near - a.xyz).xy * 16.0) / 16.0 + blows_at(a.xy) * 0.03;
+        let gaps = noise(at * 2.3 + b.y) * 0.62 + noise(at * 6.1 + b.y * 3.0) * 0.38;
+        if (gaps < 0.36 + 0.27 * sqrt(in_)) { return 0.0; }
+    }
+    return 1.0;
+}
 fn sunlit(p: vec3f, to: vec3f) -> f32 {
     var t = vec2i(floor(p.xy));
     let here = tile_at(t);
@@ -204,7 +229,7 @@ fn sunlit(p: vec3f, to: vec3f) -> f32 {
         if (under) { let c = tile_at(t).b * 8.0; if (p.z + to.z * min(next.x, next.y) > c) { return 0.0; } }
         if (next.x < next.y) { t.x += st.x; u = next.x; next.x += inv.x; } else { t.y += st.y; u = next.y; next.y += inv.y; }
         let z = p.z + to.z * u;
-        if (z > 6.0) { return 1.0; }
+        if (z > 6.0) { return crowns(p, to); }
         let o = tile_at(t);
         if (o.r > 0.5) { if (z < o.a * 8.0 - 2.0 - 0.02) { return 0.0; } under = false; continue; }
         if (o.b < 0.99) {
@@ -216,7 +241,7 @@ fn sunlit(p: vec3f, to: vec3f) -> f32 {
             if (k > 0.0 && length(c - to.xy * k) < 0.35 && p.z + to.z * k < o.g * 8.0) { return 0.0; }
         }
     }
-    return 1.0;
+    return crowns(p, to);
 }
 /// How much of the sky is over a point, 0 to 1: day comes some way in under a roof and dies there.
 fn opened(p: vec3f) -> f32 {

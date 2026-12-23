@@ -8,6 +8,7 @@
 //! 5. a whole-number upscale to the window.
 
 mod camera;
+mod crowns;
 mod ether;
 mod fx;
 mod gpu;
@@ -85,7 +86,14 @@ impl Renderer {
             }
         };
         let format = surface.as_ref().map_or(TextureFormat::Rgba8Unorm, |s| s.1.format);
-        let gpu = Gpu::new(&adapter, device, queue, format, sheet, &atlas);
+        Ok(Renderer::over(Gpu::new(&adapter, device, queue, format, sheet, &atlas), surface, format, w, h, atlas))
+    }
+
+    /// One that has drawn nothing yet, at a size of its own, on the same card: for many pictures, none of which may show what was
+    /// drawn before it. Without a window only.
+    pub fn afresh(self, w: u32, h: u32) -> Renderer { self.gpu.wipe(); Renderer::over(self.gpu, None, self.format, w.max(1), h.max(1), Atlas::load()) }
+
+    fn over(gpu: Gpu, surface: Option<(Surface<'static>, SurfaceConfiguration)>, format: TextureFormat, w: u32, h: u32, atlas: Atlas) -> Renderer {
         let scale = scale_for(w, h);
         let size = scene_size(w, h, scale);
         let targets = gpu.targets(size.0, size.1);
@@ -96,7 +104,7 @@ impl Renderer {
             bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., lens: Default::default(), grass: Default::default(),
         };
         r.offscreen();
-        Ok(r)
+        r
     }
 
     fn offscreen(&mut self) {
@@ -239,7 +247,7 @@ impl Renderer {
             // Whoever wants things to stand out from each other gets less of what hides them.
             air: [if self.haze.any && self.lens == Lens::Off { if settings.high_contrast { 0.45 } else { 1. } } else { 0. }, if settings.calm { 0. } else { time }, 0., 0.],
             sun: c3(day.to, up.is_some() as u8 as f32), sunlight: c3(day.light, day.cloud), fill: c3(day.fill, day.stars), zenith: c3(day.top, gem_core::land::SEA), horizon: c3(day.low, if settings.calm { 0. } else { time }), disc: c3(day.sun, 0.), moon: c3(day.moon, 0.),
-            wind, fall, soak,
+            wind, fall, soak, crowns: world.map_or([[0.; 4]; 32], |w| crowns::near(w, &self.level, eye)),
         };
         self.gpu.queue.write_buffer(&self.gpu.globals, 0, bytemuck::bytes_of(&globals));
         self.title = title;

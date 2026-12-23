@@ -269,7 +269,8 @@ impl World {
             self.sent(f, b, &parts, frame, &heap, push, 0);
         }
         if !hangs(f) && let Some((h, mid, reach, to)) = weakest(p, b, &at) {
-            fell += self.topple(f, b, &parts, frame, (h, mid, reach), (to + push * 0.12).norm(), 0.);
+            let to = if crate::green::grown(f) { self.tree_goes((at[0].0, at[0].1), push, to) } else { (to + push * 0.12).norm() };
+            fell += self.topple(f, b, &parts, frame, (h, mid, reach), to, 0.);
         }
         self.sim.pose = parts;
         fell as f32 > had as f32 * 0.25
@@ -695,8 +696,11 @@ impl World {
             let (px, py) = (self.player.x, self.player.y);
             if near(px, py) && let Some((nx, ny, deep)) = out(s, px, py, crate::tuning::PLAYER_R * 0.8) {
                 let to = (px + nx * deep.min(0.08), py + ny * deep.min(0.08));
-                let into = -(self.player.vx * nx + self.player.vy * ny);
                 if !nav::bumps(&self.floor, to.0, to.1, crate::tuning::PLAYER_R * 0.9, &self.sim.walk) { (self.player.x, self.player.y) = to; }
+            }
+            // Held between it and a wall one does not move, and leans on it all the same: it counts where one wants to go.
+            if near(px, py) && let Some((nx, ny, _)) = out(s, px, py, crate::tuning::PLAYER_R * 1.4) {
+                let into = -(self.sim.wants.0 * nx + self.sim.wants.1 * ny);
                 if into > 0.3 { leant = true; push = push - V(nx, ny, 0.) * into.min(3.); }
             }
             for m in self.mobs.iter_mut().filter(|m| m.h < 0.4 && !m.gone && !matches!(m.mode, Mode::Dead | Mode::Sleep | Mode::Away) && near(m.x, m.y)) {
@@ -705,9 +709,10 @@ impl World {
                 if !nav::bumps(&self.floor, to.0, to.1, 0.2, &self.sim.walk) { (m.x, m.y) = to; }
                 if m.moving { leant = true; push = push - V(nx, ny, 0.) * 1.5; }
             }
-            if !leant { s.leant = (s.leant - DT).max(0.); continue; }
+            if !leant { s.leant = (s.leant - DT * 0.25).max(0.); continue; }
             s.leant += DT;
-            if s.rooted { continue; }
+            // What is left standing was cut through once: its foot has cracked, and gives like the rest.
+            if s.rooted { if s.leant > GIVES { (s.rooted, s.leant) = (false, 0.); } continue; }
             // It has to be got going, and then it grates along.
             if s.leant > 0.15 { let k = (LIGHT * 4. / s.mass).min(1.); (l.rests, s.still) = (false, 0.); l.v = V(push.0 * k, push.1 * k, l.v.2.min(0.)); }
             if s.leant > GIVES { done.push(id); s.leant = 0.; }
@@ -761,7 +766,7 @@ impl World {
             let Some(k) = self.cast(f, &mut l.body, &parts, s.turn, &heap, v, l.spin, s.worn) else { continue };
             let new = &mut self.lost[k];
             new.rests = stays;
-            if let Some(q) = &mut new.shard { (q.rooted, q.struck) = (stays, s.struck); if n == 0 && !s.rooted { q.hinge = s.hinge; } }
+            if let Some(q) = &mut new.shard { (q.rooted, q.struck, q.leant) = (stays, s.struck, s.leant); if n == 0 && !s.rooted { q.hinge = s.hinge; } }
             if n == 0 { new.id = was; }
         }
     }

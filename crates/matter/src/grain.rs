@@ -10,7 +10,7 @@ use std::f32::consts::{PI, TAU};
 pub struct Blueprint {
     pub plan: Plan,
     /// The size of every shape at rest, so that a pose can say how far it has stretched.
-    rest: Vec<V>,
+    pub(crate) rest: Vec<V>,
 }
 /// How far apart they sit, in grains. With every other row shifted, squares of `COVER` close it from any side.
 const SPACING: f32 = 1.12;
@@ -40,7 +40,7 @@ fn rest(f: Figure) -> (Act, f32) {
 
 thread_local! { static SCENE: RefCell<Model> = RefCell::default(); }
 
-pub fn pose(b: &Blueprint, f: Figure, act: Act, t: f32, out: &mut Vec<Part>) { SCENE.with_borrow_mut(|m| posed(m, &b.rest, f, act, t, out)); }
+pub fn pose(b: &Blueprint, f: Figure, act: Act, t: f32, out: &mut Vec<Part>) { if crate::tree::is(f) { return crate::tree::pose(&b.rest, out); } SCENE.with_borrow_mut(|m| posed(m, &b.rest, f, act, t, out)); }
 fn posed(m: &mut Model, rest: &[V], f: Figure, act: Act, t: f32, out: &mut Vec<Part>) {
     let k = scale(f);
     figure(m, f, act, t);
@@ -75,6 +75,7 @@ fn in_sight(f: Figure, rest: &[V], slots: &mut Vec<Slot>, spots: &mut Vec<V>, pl
 }
 
 pub fn blueprint(f: Figure) -> Blueprint {
+    if let Some(b) = crate::tree::blueprint(f) { return b; }
     let mut m = Model::default();
     let (act, t) = rest(f);
     figure(&mut m, f, act, t);
@@ -131,7 +132,7 @@ pub fn blueprint(f: Figure) -> Blueprint {
                 let (part, own) = place(p, first[i], p.r.back(at - p.t));
                 let seam = p.mat.seam.filter(|s| (s.runs)(p.local(at)));
                 let (rgb, stuff, glow) = seam.map_or_else(|| (rgb, p.mat.stuff.or_else(|| stuff_of(p.mat.ramp)).unwrap_or(solid), (p.mat.glow * 255.) as u8), |s| (s.rgb, s.stuff, s.glow));
-                slots.push(Slot { part, at: own * k, normal: p.r.back(n), rgb, stuff, glow, zone: p.zone, worn: p.worn, over: p.over, core: false, big: p.mat.big });
+                slots.push(Slot { part, at: own * k, normal: p.r.back(n), rgb, stuff, glow, zone: p.zone, worn: p.worn, over: p.over, core: false, big: p.mat.big, thin: false });
             }
         }
     }
@@ -154,7 +155,7 @@ pub fn blueprint(f: Figure) -> Blueprint {
     let wide = spots.iter().fold((0f32, 0f32), |a, p| (a.0.max(p.1.abs()), a.1.max(p.2)));
     let bigs: Vec<f32> = slots.iter().map(|s| s.big).collect();
     let near = neighbours(&spots, &plate, gap, &bigs);
-    Blueprint { plan: Plan { slots, parts, size: (wide.0 * 2. * k, wide.1 * k), grain, flame, near }, rest }
+    Blueprint { plan: Plan { slots, parts, size: (wide.0 * 2. * k, wide.1 * k), grain, flame, near, of: vec![], sections: vec![] }, rest }
 }
 
 /// Stone all the way through: broken, it shows more of itself and not that it was a shell.
@@ -177,7 +178,7 @@ fn fill(m: &Model, all: &[u16], k: f32, gap: f32, first: &[usize], slots: &mut V
         // Paler than the face, which is dark with handling, and no two grains of it quite alike.
         let ramp = p.mat.ramp;
         let light = (ramp.len() as f32 * 0.62 + hash2(x + 40 * z, y, 7) * 1.6 - 0.8).clamp(0., ramp.len() as f32 - 1.) as usize;
-        slots.push(Slot { part, at: own * k, normal: V::default(), rgb: bytes(ramp[light]), stuff: stuff_of(ramp).unwrap_or(Stuff::Stone), glow: 0, zone: p.zone, worn: false, over: p.over, core: true, big: 1. });
+        slots.push(Slot { part, at: own * k, normal: V::default(), rgb: bytes(ramp[light]), stuff: stuff_of(ramp).unwrap_or(Stuff::Stone), glow: 0, zone: p.zone, worn: false, over: p.over, core: true, big: 1., thin: false });
         spots.push(at);
         plate.push(0);
     } } }
@@ -226,7 +227,7 @@ fn dots(m: &Model, all: &[u16], k: f32, first: &[usize], slots: &mut Vec<Slot>, 
             let o = |i: i32| ((i as f32 + 0.5) / n as f32 * 2. - 1.) * half;
             let at = c + x * o(j % n) + y * o(j / n) + d.n * 0.012;
             let (part, own) = place(p, first[i], p.r.back(at - p.t));
-            slots.push(Slot { part, at: own * k, normal: p.r.back(d.n), rgb: bytes(d.rgb), stuff: if d.glow > 0.5 { if d.rgb & 255 > (d.rgb >> 16) { Stuff::Ether } else { Stuff::Ember } } else { stuff_of(p.mat.ramp).unwrap_or(Stuff::Ash) }, glow: (d.glow * 255.) as u8, zone: p.zone, worn: p.worn, over: p.over, core: false, big: 1. });
+            slots.push(Slot { part, at: own * k, normal: p.r.back(d.n), rgb: bytes(d.rgb), stuff: if d.glow > 0.5 { if d.rgb & 255 > (d.rgb >> 16) { Stuff::Ether } else { Stuff::Ember } } else { stuff_of(p.mat.ramp).unwrap_or(Stuff::Ash) }, glow: (d.glow * 255.) as u8, zone: p.zone, worn: p.worn, over: p.over, core: false, big: 1., thin: false });
             spots.push(at);
             plate.push(if p.worn { gi + 1 } else { 0 });
         }
