@@ -24,6 +24,12 @@ pub fn fact(i: usize) -> String {
         Meet::Temper => format!("{a}, hot, goes cold and brittle in {b}."),
         Meet::Melt => format!("{a} melts by {b}."),
         Meet::Feed => format!("{a} grows on {b}."),
+        Meet::Sicken => format!("{a} gets into {b}, and goes on harming it."),
+        Meet::Mend => format!("{a} closes {b}."),
+        Meet::Cure => format!("{a} is spent on {b}, and undoes it."),
+        Meet::Flash => format!("{a} goes off at {b}, all at once."),
+        Meet::Wake => format!("{a} goes back to its shape by {b}."),
+        Meet::Draw => format!("{a} draws {b} to it."),
     }
 }
 /// What its row says of it.
@@ -41,7 +47,12 @@ fn traits(s: Stuff) -> String {
         if g.light > 0 { t.push("Shines, on you as well."); }
         if g.holds { t.push("What lies in it lies still."); }
     }
-    t.join(" ")
+    let air = k.airs.map(|a| {
+        let does: Vec<&str> = [(a.hides >= 0.5, "hides what is behind it"), (a.chokes >= 0.3, "chokes"), (a.scalds > 0., "scalds"), (a.fuel > 0., "burns all at once")].into_iter().filter(|d| d.0).map(|d| d.1).collect();
+        let lies = if a.rises > 0.6 { "gathers under the ceiling" } else if a.rises < 0.2 { "lies along the floor" } else { "hangs in the air" };
+        format!("As {} it {}.", a.name, std::iter::once(lies).chain(does).collect::<Vec<_>>().join(", "))
+    });
+    t.into_iter().map(String::from).chain(air).collect::<Vec<_>>().join(" ")
 }
 /// The whole page, and how many of its meetings are still to be found out.
 fn page(s: Stuff, known: &Learnt) -> (String, usize) {

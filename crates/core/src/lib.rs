@@ -38,6 +38,10 @@ pub mod tread;
 pub mod traces;
 pub mod smoke;
 pub mod groan;
+pub mod poison;
+pub mod wilful;
+pub mod lode;
+pub mod void;
 
 pub use data::*;
 pub use state::*;

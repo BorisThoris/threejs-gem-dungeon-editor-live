@@ -30,6 +30,24 @@ pub struct Grows {
     pub rgb: [u8; 3],
 }
 
+/// How a stuff behaves when it hangs in the air as gas. All of it lies in the one field of `gem_core::smoke`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Airs {
+    /// What it is called then.
+    pub name: &'static str,
+    /// Where it hangs: 1 under the ceiling, 0 along the floor.
+    pub rises: f32,
+    /// Seconds until half of it is gone.
+    pub lasts: f32,
+    /// How much of a difference to the next tile it makes up in a second.
+    pub spreads: f32,
+    /// How much of what is behind a full tile of it is lost to an eye, how it shuts a throat, and how it scalds bare skin, 0 to 1.
+    pub hides: f32, pub chokes: f32, pub scalds: f32,
+    /// Seconds a full tile of it burns when a flame gets to it, all of it at once. 0: it does not.
+    pub fuel: f32,
+    pub rgb: [u8; 3],
+}
+
 /// What warmth does to a stuff, in degrees of the thermometer. A grain on a body counts them in steps: see `degrees`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Warmth {
@@ -82,13 +100,22 @@ pub struct Row {
     pub flow: Option<Flow>,
     pub warmth: Warmth,
     pub grows: Option<Grows>,
+    /// What it is in the air, if it can be.
+    pub airs: Option<Airs>,
 }
 
-const fn dry(name: &'static str, edge: f32, ball: f32, tinder: f32, gloss: u8) -> Row { Row { name, edge, ball, tinder, gloss, glow: 0, flow: None, warmth: PLAIN, grows: None } }
-const fn wet(name: &'static str, tinder: f32, gloss: u8, glow: u8, flow: Flow) -> Row { Row { name, edge: 1., ball: 1., tinder, gloss, glow, flow: Some(flow), warmth: PLAIN, grows: None } }
+const fn dry(name: &'static str, edge: f32, ball: f32, tinder: f32, gloss: u8) -> Row { Row { name, edge, ball, tinder, gloss, glow: 0, flow: None, warmth: PLAIN, grows: None, airs: None } }
+const fn wet(name: &'static str, tinder: f32, gloss: u8, glow: u8, flow: Flow) -> Row { Row { name, edge: 1., ball: 1., tinder, gloss, glow, flow: Some(flow), warmth: PLAIN, grows: None, airs: None } }
 
 impl Stuff {
-    pub const ALL: [Stuff; 20] = { use Stuff::*; [Bone, Iron, Flesh, Cloth, Wood, Stone, Gold, Gem, Ember, Ether, Ash, Water, Blood, Oil, Tallow, Slag, Bile, Ice, Creeper, Fungus] };
+    pub const ALL: [Stuff; 26] = { use Stuff::*; [Bone, Iron, Flesh, Cloth, Wood, Stone, Gold, Gem, Ember, Ether, Ash, Water, Blood, Oil, Tallow, Slag, Bile, Ice, Creeper, Fungus,
+        Venom,
+        Balm,
+        Damp,
+        Wilful,
+        Lode,
+        Void,
+    ] };
     /// What the rules read: the row as it is written here, or as the lab would have it (`trial`).
     #[inline]
     pub fn row(self) -> &'static Row { crate::trial::row(self).unwrap_or(self.written()) }
@@ -104,8 +131,8 @@ impl Stuff {
             Stuff::Gem => const { &Row { warmth: holds(0.05, 0.6), ..dry("gemstone", 12., 8., 0., 14) } },
             Stuff::Ember => const { &Row { glow: 0, warmth: Warmth { comes: 900., ..PLAIN }, ..dry("ember", 1., 1., 0., 0) } },
             Stuff::Ether => const { &Row { glow: 170, ..dry("ether", 1., 1., 0., 6) } },
-            Stuff::Ash => const { &dry("ash", 1., 1., 0., 0) },
-            Stuff::Water => const { &Row { warmth: Warmth { freezes: Some((0., Stuff::Ice)), boils: Some(100.), ..holds(0.03, 0.) }, ..wet("water", 0., 14, 0, Flow { lasts: 45., stands: 0.35, fuel: 0., rgb: [38, 62, 74] }) } },
+            Stuff::Ash => const { &Row { airs: Some(Airs { name: "smoke", rises: 1., lasts: 9., spreads: 1.6, hides: 0.8, chokes: 0.4, scalds: 0., fuel: 0., rgb: [66, 58, 54] }), ..dry("ash", 1., 1., 0., 0) } },
+            Stuff::Water => const { &Row { airs: Some(Airs { name: "steam", rises: 0.7, lasts: 3.5, spreads: 2.4, hides: 1., chokes: 0., scalds: 0.5, fuel: 0., rgb: [176, 186, 190] }), warmth: Warmth { freezes: Some((0., Stuff::Ice)), boils: Some(100.), ..holds(0.03, 0.) }, ..wet("water", 0., 14, 0, Flow { lasts: 45., stands: 0.35, fuel: 0., rgb: [38, 62, 74] }) } },
             Stuff::Blood => const { &wet("blood", 0., 10, 0, Flow { lasts: 60., stands: 0.6, fuel: 0., rgb: [92, 14, 20] }) },
             Stuff::Oil => const { &wet("lamp oil", 1., 13, 0, Flow { lasts: 180., stands: 0.4, fuel: 6., rgb: [58, 44, 18] }) },
             Stuff::Tallow => const { &wet("tallow", 0.9, 5, 0, Flow { lasts: 120., stands: 0.9, fuel: 4., rgb: [176, 160, 112] }) },
@@ -114,7 +141,13 @@ impl Stuff {
             // It does not dry: it melts, and then that does. Nor does it stand deeper than the water it was.
             Stuff::Ice => const { &Row { edge: 1.5, warmth: Warmth { comes: -30., melts: Some((0., Stuff::Water)), ..holds(0.03, 0.) }, ..wet("ice", 0., 12, 0, Flow { lasts: f32::INFINITY, stands: 0.35, fuel: 0., rgb: [138, 176, 194] }) } },
             Stuff::Creeper => const { &Row { grows: Some(Grows { fuel: 2.6, hush: 0.6, light: 0, holds: false, rgb: [58, 92, 38] }), ..dry("creeper", 1., 1., 1., 0) } },
-            Stuff::Fungus => const { &Row { grows: Some(Grows { fuel: 2., hush: 0., light: 120, holds: true, rgb: [96, 190, 168] }), ..dry("fungus", 1., 1., 0.7, 0) } },
+            Stuff::Fungus => const { &Row { airs: Some(Airs { name: "spores", rises: 0.4, lasts: 6., spreads: 0.8, hides: 0.3, chokes: 1., scalds: 0., fuel: 1.2, rgb: [196, 150, 110] }), grows: Some(Grows { fuel: 2., hush: 0., light: 120, holds: true, rgb: [96, 190, 168] }), ..dry("fungus", 1., 1., 0.7, 0) } },
+            Stuff::Venom => const { &Row { airs: Some(Airs { name: "poison fumes", rises: 0.4, lasts: 7., spreads: 1., hides: 0.2, chokes: 0.3, scalds: 0., fuel: 0., rgb: [128, 64, 160] }), ..wet("poison", 0.4, 12, 40, Flow { lasts: 70., stands: 0.4, fuel: 2.5, rgb: [116, 52, 150] }) } },
+            Stuff::Balm => const { &wet("balm", 0., 10, 90, Flow { lasts: 90., stands: 0.6, fuel: 0., rgb: [236, 150, 170] }) },
+            Stuff::Damp => const { &Row { airs: Some(Airs { name: "foul air", rises: 0., lasts: 90., spreads: 0.5, hides: 0.1, chokes: 0.5, scalds: 0., fuel: 1.6, rgb: [122, 128, 84] }), ..dry("foul air", 1., 1., 1., 0) } },
+            Stuff::Wilful => const { &Row { warmth: holds(0.5, 3.), ..dry("wilful iron", 4., 2.2, 0., 8) } },
+            Stuff::Lode => const { &Row { glow: 30, warmth: holds(0.05, 0.3), ..dry("lodestone", 9., 6., 0., 3) } },
+            Stuff::Void => const { &wet("void", 0., 0, 0, Flow { lasts: 20., stands: 1., fuel: 0., rgb: [10, 5, 18] }) },
         }
     }
 }
@@ -136,9 +169,21 @@ pub enum Meet {
     Melt,
     /// The first grows where the second is.
     Feed,
+    /// The first gets into the second, and goes on harming it.
+    Sicken,
+    /// The first closes what has been done to the second.
+    Mend,
+    /// Both are spent, and nothing is left of the harm.
+    Cure,
+    /// The first goes off, all of it at once.
+    Flash,
+    /// The first, warmed, goes back to the shape it was made in.
+    Wake,
+    /// The first draws the second to it from afar.
+    Draw,
 }
 /// The whole of the chemistry. Either order may be asked for; the answer is told from the side of the row.
-pub const MEETINGS: [(Stuff, Stuff, Meet); 18] = {
+pub const MEETINGS: [(Stuff, Stuff, Meet); 34] = {
     use Stuff::*;
     [
         (Water, Ember, Meet::Quench),
@@ -159,6 +204,22 @@ pub const MEETINGS: [(Stuff, Stuff, Meet); 18] = {
         (Fungus, Ember, Meet::Light),
         (Bile, Creeper, Meet::Eat),
         (Bile, Fungus, Meet::Eat),
+        (Venom, Ember, Meet::Light),
+        (Venom, Flesh, Meet::Sicken),
+        (Balm, Flesh, Meet::Mend),
+        (Balm, Venom, Meet::Cure),
+        (Damp, Ember, Meet::Flash),
+        (Wilful, Ember, Meet::Wake),
+        (Bile, Wilful, Meet::Eat),
+        (Lode, Iron, Meet::Draw),
+        (Void, Iron, Meet::Eat),
+        (Void, Bone, Meet::Eat),
+        (Void, Wood, Meet::Eat),
+        (Void, Water, Meet::Eat),
+        (Void, Oil, Meet::Eat),
+        (Void, Blood, Meet::Eat),
+        (Void, Ember, Meet::Eat),
+        (Ether, Void, Meet::Quench),
     ]
 };
 /// What happens where `a` and `b` touch, and whether `a` is the one the row is about.
@@ -166,7 +227,8 @@ pub fn meet(a: Stuff, b: Stuff) -> Option<(Meet, bool)> {
     MEETINGS.iter().find_map(|&(p, q, m)| if (p, q) == (a, b) { Some((m, true)) } else if (p, q) == (b, a) { Some((m, false)) } else { None })
 }
 /// Whether a charge runs through it, and whether a foot slides on it.
-pub fn carries(s: Stuff) -> bool { matches!(s, Stuff::Water | Stuff::Blood | Stuff::Bile) }
+pub fn carries(s: Stuff) -> bool { matches!(s, Stuff::Water | Stuff::Blood | Stuff::Bile
+    | Stuff::Venom | Stuff::Balm) }
 pub fn slick(s: Stuff) -> bool { matches!(s, Stuff::Oil | Stuff::Tallow | Stuff::Ice) }
 /// Whether it sets light to what it touches.
 pub fn sears(s: Stuff) -> bool { matches!(s, Stuff::Slag | Stuff::Ember) }
@@ -209,6 +271,17 @@ mod tests {
         // `grain.wgsl` knows it by this number.
         assert_eq!(Stuff::Iron.row().gloss, 7);
         assert!(SEARING < SHINES && SHINES < ALIGHT);
+    }
+
+    #[test]
+    fn what_hangs_in_the_air_does_something_there() {
+        for s in Stuff::ALL {
+            let Some(a) = s.row().airs else { continue };
+            assert!(a.lasts > 0. && a.spreads > 0. && [a.rises, a.hides, a.chokes, a.scalds].iter().all(|k| (0. ..=1.).contains(k)) && a.hides + a.chokes + a.scalds + a.fuel > 0., "{s:?}");
+            // Whatever goes off in the air is lit by fire elsewhere too.
+            if a.fuel > 0. { assert!(matches!(meet(s, Stuff::Ember), Some((Meet::Light | Meet::Flash, true))), "{s:?}"); }
+            assert!(Stuff::ALL.iter().all(|o| *o == s || o.row().airs.is_none_or(|b| b.name != a.name)));
+        }
     }
 
     #[test]

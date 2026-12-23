@@ -278,7 +278,8 @@ fn name_of(stuff: f32, k: i32) -> vec4f { return textureLoad(ground, vec2i(i32(s
 
 /// Stripes for what is slick, dots for what carries a charge, a mesh for what sets fire and squares for what eats.
 fn weave(q: vec2f, how: f32) -> bool {
-    let k = i32(how * 4.0 + 0.5); let p = vec2i(q);
+    let k = i32(how * 255.0 / 51.0 + 0.5); let p = vec2i(q);
+    if (k == 5) { return (p.x * p.x + p.y * p.y) % 9 < 3; }
     if (k == 1) { return (p.x + p.y) % 6 < 2; }
     if (k == 2) { return p.x % 6 < 2 && (p.y + (p.x / 6 % 2) * 3) % 6 < 2; }
     if (k == 3) { return p.x % 7 < 2 || p.y % 7 < 2; }

@@ -150,11 +150,11 @@ mod tests {
     #[test]
     fn a_row_is_printed_as_it_would_be_written() {
         let t = printed(with(None, Stuff::Water, Number::Stands, 0.5), Stuff::Water);
-        assert_eq!(t, "Stuff::Water => const { &Row { name: \"water\", edge: 1.0, ball: 1.0, tinder: 0.0, gloss: 14, glow: 0, flow: Some(Flow { lasts: 45.0, stands: 0.5, fuel: 0.0, rgb: [38, 62, 74] }), warmth: Warmth { comes: 12.0, takes: 0.03, passes: 0.0, melts: None, freezes: Some((0.0, Stuff::Ice)), boils: Some(100.0) }, grows: None } },");
+        assert_eq!(t, "Stuff::Water => const { &Row { name: \"water\", edge: 1.0, ball: 1.0, tinder: 0.0, gloss: 14, glow: 0, flow: Some(Flow { lasts: 45.0, stands: 0.5, fuel: 0.0, rgb: [38, 62, 74] }), warmth: Warmth { comes: 12.0, takes: 0.03, passes: 0.0, melts: None, freezes: Some((0.0, Stuff::Ice)), boils: Some(100.0) }, grows: None, airs: Some(Airs { name: \"steam\", rises: 0.7, lasts: 3.5, spreads: 2.4, hides: 1.0, chokes: 0.0, scalds: 0.5, fuel: 0.0, rgb: [176, 186, 190] }) } },");
         assert!(printed(None, Stuff::Ice).contains("lasts: f32::INFINITY"));
         // That is Rust: what is pasted here is what `Stuff::Water` was printed as, but for the one number.
-        use crate::bank::{Flow, Row, Warmth};
-        const PASTED: &Row = const { &Row { name: "water", edge: 1.0, ball: 1.0, tinder: 0.0, gloss: 14, glow: 0, flow: Some(Flow { lasts: 45.0, stands: 0.35, fuel: 0.0, rgb: [38, 62, 74] }), warmth: Warmth { comes: 12.0, takes: 0.03, passes: 0.0, melts: None, freezes: Some((0.0, Stuff::Ice)), boils: Some(100.0) }, grows: None } };
+        use crate::bank::{Airs, Flow, Row, Warmth};
+        const PASTED: &Row = const { &Row { name: "water", edge: 1.0, ball: 1.0, tinder: 0.0, gloss: 14, glow: 0, flow: Some(Flow { lasts: 45.0, stands: 0.35, fuel: 0.0, rgb: [38, 62, 74] }), warmth: Warmth { comes: 12.0, takes: 0.03, passes: 0.0, melts: None, freezes: Some((0.0, Stuff::Ice)), boils: Some(100.0) }, grows: None, airs: Some(Airs { name: "steam", rises: 0.7, lasts: 3.5, spreads: 2.4, hides: 1.0, chokes: 0.0, scalds: 0.5, fuel: 0.0, rgb: [176, 186, 190] }) } };
         assert_eq!(PASTED, Stuff::Water.written());
     }
 }

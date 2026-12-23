@@ -254,6 +254,8 @@ pub mod wet {
     /// Cells' worth in a barrel, and how much runs out of a hole in a second.
     pub const BARREL_HOLDS: f32 = 34.;
     pub const BARREL_RUNS: f32 = 6.;
+    /// And in a sealed jar.
+    pub const JAR_HOLDS: f32 = 10.;
     /// What a charge that runs through a pool does to whoever stands in it, and to whoever does so in iron.
     pub const ARC_HURTS: i32 = 1;
     pub const ARC_IRON: i32 = 3;
@@ -578,4 +580,19 @@ pub mod senses {
     pub const GROAN_HEARD: f32 = 8.;
     pub const GROANS_FROM: f32 = 0.3;
     pub const GROAN_APART: (f32, f32) = (7., 1.4);
+}
+/// Poison and balm in the blood: see `poison`.
+pub mod poison {
+}
+/// What hangs in the air: see `smoke`.
+pub mod gas {
+}
+/// Iron that knows its shape: see `wilful`.
+pub mod wilful {
+}
+/// Stone that draws: see `lode`.
+pub mod lode {
+}
+/// What eats: see `void`.
+pub mod void {
 }

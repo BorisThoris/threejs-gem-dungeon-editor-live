@@ -30,7 +30,9 @@ impl Prop {
 
 /// What a thing that can be chipped is made to, and which way it stands: nothing carried down by hand stands quite straight.
 pub fn stance(t: &Thing) -> Option<(Figure, f32)> {
-    Some(match t.kind { ThingKind::Barrel => (Figure::Barrel, askew(t)), ThingKind::Crate => (Figure::Crate, askew(t)), ThingKind::Table => (Figure::Table, askew(t)), ThingKind::Shelf => (Figure::Shelf, t.face), ThingKind::Pillar => (Figure::Pillar, t.face), ThingKind::Tub => (Figure::Tub, askew(t)), ThingKind::Cask => (Figure::Cask, t.face), ThingKind::Sac => (Figure::Sac, askew(t)), ThingKind::Sporecap => (Figure::Sporecap, askew(t)), _ => return None })
+    Some(match t.kind { ThingKind::Barrel => (Figure::Barrel, askew(t)), ThingKind::Crate => (Figure::Crate, askew(t)), ThingKind::Table => (Figure::Table, askew(t)), ThingKind::Shelf => (Figure::Shelf, t.face), ThingKind::Pillar => (Figure::Pillar, t.face), ThingKind::Tub => (Figure::Tub, askew(t)), ThingKind::Cask => (Figure::Cask, t.face), ThingKind::Sac => (Figure::Sac, askew(t)), ThingKind::Sporecap => (Figure::Sporecap, askew(t)),
+        ThingKind::Lodestone => (Figure::Lodestone, askew(t)),
+        _ => return None })
 }
 fn height(slot: &gem_matter::Slot, parts: &[Part]) -> f32 { parts[slot.part as usize].put(slot.at).2 }
 /// Poses it where it is, `sunk` lower than it was put there.
@@ -42,10 +44,16 @@ pub fn stand(t: &Thing, sunk: f32, parts: &mut Vec<Part>) -> Option<Figure> {
     Some(f)
 }
 pub fn askew(t: &Thing) -> f32 { t.face + ((t.id * 37 % 11) as f32 - 5.) * 0.05 }
+/// What a jar looks like, by what is in it.
+pub fn jar(t: &Thing) -> Figure { match holds(t) { Some(Stuff::Balm) => Figure::JarBalm, Some(Stuff::Void) => Figure::JarVoid, _ => Figure::JarVenom } }
+/// How much there is in a thing that has not been touched.
+pub fn full(t: &Thing) -> f32 { if t.kind == ThingKind::Jar { JAR_HOLDS } else { BARREL_HOLDS } }
 /// What is in a barrel: `n` says (1 water, 2 lamp oil, 3 nothing), or else a third of them are each. It cannot be seen.
 pub fn holds(t: &Thing) -> Option<Stuff> {
     // These say for themselves what is in them.
-    match t.kind { ThingKind::Tub => return Some(Stuff::Water), ThingKind::Cask => return Some(Stuff::Oil), ThingKind::Sac => return Some(Stuff::Bile), ThingKind::Barrel => {} _ => return None }
+    match t.kind { ThingKind::Tub => return Some(Stuff::Water), ThingKind::Cask => return Some(Stuff::Oil), ThingKind::Sac => return Some(Stuff::Bile), ThingKind::Barrel => {}
+        ThingKind::Jar => return Stuff::ALL.get(t.n as usize).copied().filter(|s| s.row().flow.is_some()),
+        _ => return None }
     let n = if t.n > 0 { t.n as usize - 1 } else { t.id * 7 + t.x as usize * 3 + t.y as usize };
     [Some(Stuff::Water), Some(Stuff::Oil), None][n % 3]
 }
@@ -83,7 +91,7 @@ impl World {
     pub(crate) fn spill_out(&mut self, i: usize) {
         let t = &self.floor.things[i];
         let (x, y) = (t.x, t.y);
-        let (stuff, much) = match self.props.iter().position(|p| p.thing == i) { Some(k) => { let p = self.props.swap_remove(k); (p.holds, p.left) } None => (holds(t), BARREL_HOLDS) };
+        let (stuff, much) = match self.props.iter().position(|p| p.thing == i) { Some(k) => { let p = self.props.swap_remove(k); (p.holds, p.left) } None => (holds(t), full(t)) };
         if let Some(s) = stuff.filter(|_| much > 0.) { self.events.push(Event { kind: Ev::Pour, x, y, h: 0.2, n: s as usize as f32, cells: much as u64, mob: None }); self.pour(s, x, y, much); }
     }
 

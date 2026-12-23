@@ -46,7 +46,8 @@ impl Skin {
 pub struct Body { pub skin: Vec<Skin>, pub left: u32, /// Grains held and places there are, by zone.
     zones: [u32; Zone::COUNT], whole: [u32; Zone::COUNT], /// Of what it wears: grains left, and grains there were.
     pub worn: u32, pub clad: u32, /// How much of what runs in it is still to come out, in drops.
-    pub leak: f32, /// Grains alight.
+    pub leak: f32, /// How much poison is in its blood: see `poison`.
+    pub ill: f32, /// Grains alight.
     pub hot: u32, /// Grains that are hot or brittle without burning, when they were last looked at; and harm done by what it wears.
     pub warm: u32, pub(crate) roast: f32, /// Grains taken in since it was last said.
     knit: u32, /// Goes up whenever anything in it changes, and never down: see `changed`.

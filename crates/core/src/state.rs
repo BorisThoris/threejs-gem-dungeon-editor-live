@@ -35,6 +35,8 @@ pub struct Player {
     /// The satchel. The first four are the belt.
     pub items: Vec<Item>, pub slots: usize, pub known: Vec<Item>, pub relics: Vec<Relic>,
     pub swift_until: f32, pub mire_until: f32, pub gloom_until: f32,
+    /// How much poison is in the blood, 0 for none: see `poison`.
+    pub ill: f32,
     /// Room index, or -1 in a passage.
     pub room: i32, /// 0..1: how lit the player is, and so how quickly they are seen.
     pub exposure: f32,
@@ -210,6 +212,16 @@ pub enum Ev {
     Tread,
     /// Something that has not long to stand says so. n: its Stuff, and after the point how far gone it is.
     Groan,
+    /// Poison gets into somebody. n: 1 for the player. And balm does its work on them.
+    Sicken, Soothe,
+    /// Bad air gets into a throat. n: 1 for the player's.
+    Cough,
+    /// Gas goes off, all of it at once. n: how many tiles of it.
+    Flash,
+    /// Wilful iron finds its shape again. n: how many grains.
+    Wake,
+    /// The void has eaten. n: which Stuff. cells: hundredths of a cell of it.
+    Devour,
     Notice,
 }
 
