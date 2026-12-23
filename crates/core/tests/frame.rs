@@ -1,0 +1,160 @@
+//! Roofs, and what they stand on: who bears what, and what happens when that is too much.
+
+use gem_core::frame::Frame;
+use gem_core::map::*;
+use gem_core::support::Load;
+use gem_core::*;
+use gem_matter::{Stuff, breaks::Breaks};
+
+fn lab() -> World { let mut w = World::lab(5); w.mobs.clear(); w.step(&Input::default()); w.events.clear(); w }
+fn wait(w: &mut World, s: f32) { for _ in 0..(s * 60.) as u32 { w.player.lives = 9; w.step(&Input::default()); } }
+fn worst(f: &Frame) -> f32 { f.bays.iter().map(|b| b.share()).fold(0., f32::max) }
+fn hall() -> (World, [usize; 4]) { let mut w = lab(); let v = [(6.5, 5.5), (12.5, 5.5), (6.5, 9.5), (12.5, 9.5)].map(|p| w.lab_pillar(p.0, p.1)); (w.player.x, w.player.y) = (3.5, 11.5); (w, v) }
+
+/// The case it is all for: one of four goes, and the rest groan; the next goes, and that side of the roof is down.
+#[test]
+fn one_pillar_is_borne_and_the_second_is_too_much() {
+    let (mut w, v) = hall();
+    w.lab_give(v[0]);
+    wait(&mut w, 7.);
+    let one = w.building.fallen.clone();
+    let f = &w.building.frames[0];
+    assert!(f.still && w.building.falls.is_empty(), "it has settled");
+    assert!((1..=5).contains(&one.len()), "what lay on it is down, {} bays", one.len());
+    assert!((0.5..=1.).contains(&worst(f)), "and the rest has more to bear: {}", worst(f));
+    assert!(f.posts.len() == 3 && f.posts.iter().any(|p| f.bears(p) > 1.05), "the others too");
+    assert!(w.worn_at(9.5, 5.5) > 0. || worst(f) > 0.3, "that can be heard");
+    let had = one.len();
+    w.lab_give(v[1]);
+    wait(&mut w, 8.);
+    let two: Vec<(i32, i32)> = w.building.fallen[had..].iter().map(|i| (*i as i32 % w.floor.w, *i as i32 / w.floor.w)).collect();
+    println!("{had}, then {two:?}");
+    assert!(two.len() > had, "{} after {had}", two.len());
+    assert!(two.iter().all(|t| t.1 <= 8), "on that side: {two:?}");
+    assert!(w.building.frames[0].posts.len() == 2 && [v[2], v[3]].iter().all(|i| !w.floor.things[*i].gone), "the other two stand");
+    w.audit().unwrap();
+}
+
+/// Half cut through it bears less, and what it does not bear the others do.
+#[test]
+fn a_pillar_that_is_cut_leaves_its_load_to_the_others() {
+    let (mut w, v) = hall();
+    (w.player.x, w.player.y) = (5.3, 5.5);
+    let mut asked = 0.;
+    for k in 0..360 { w.player.lives = 9; w.step(&Input { aim: Some(0.), pitch: -0.4, attack: k % 60 == 0, ..Default::default() }); if w.floor.things[v[0]].gone { break; } if let Some(p) = w.prop(v[0]) { asked = p.strain; } }
+    let f = &w.building.frames[0];
+    let of = |i: usize| f.posts.iter().find(|p| p.thing == i).map(|p| (f.asked(p), f.bears(p)));
+    println!("asked {asked}, {:?}", v.map(of));
+    assert!(asked > 0.3 && w.worn_at(6.5, 5.5) > 0.3, "it groans: {asked}");
+    assert!(of(v[1]).unwrap().1 >= 1.);
+}
+
+/// Nobody has touched it: no roof anywhere is asked for more than it bears, and nothing is worked out for it.
+#[test]
+fn no_floor_cracks_by_itself() {
+    let mut rooms = 0;
+    for s in 0..40u32 { for d in 1..=6 {
+        let f = Floor::generate(s.wrapping_mul(0x9e37_79b1), d, Options::default());
+        let mut w = World::lab_on(f);
+        w.mobs.clear();
+        for r in 0..w.floor.rooms.len() {
+            let Some(t) = w.floor.things.iter().find(|t| holds_roof(t.kind) && t.room == r) else { continue };
+            // Somebody taps it, and that is all.
+            let i = t.id;
+            assert!(w.building.frames.iter().all(|f| f.room != r as i16));
+            w.lab_frame(i);
+            let f = w.building.frames.last().unwrap();
+            assert!(worst(f) < 0.95 && f.posts.iter().all(|p| f.asked(p) < 0.5), "seed {s} floor {d} room {r}: {}", worst(f));
+            rooms += 1;
+        }
+        wait(&mut w, 1.);
+        assert!(w.building.fallen.is_empty() && !w.building.falls.iter().any(|f| matches!(f.load, Load::Bay(_))), "seed {s} floor {d}");
+    } }
+    assert!(rooms > 300, "{rooms}");
+}
+
+/// The same shape under the same load, struck the same: what becomes of it is up to what it is made of.
+#[test]
+fn five_stuffs_have_five_ends() {
+    let end = |s: Stuff| {
+        let mut w = lab();
+        let i = w.lab_pillar(8.5, 7.5);
+        w.lab_made_of(i, s);
+        (w.player.x, w.player.y) = (7.35, 7.5);
+        let mut n = 0;
+        while n < 40 && !w.floor.things[i].gone { for t in 0..60 { w.player.lives = 9; w.step(&Input { aim: Some(0.), pitch: -0.5, attack: t == 0, ..Default::default() }); } n += 1; }
+        (w.player.x, w.player.y) = (3.5, 11.5);
+        wait(&mut w, 5.);
+        let of: Vec<u32> = w.lost.iter().filter(|l| l.shard.as_ref().is_some_and(|q| q.of == s && !q.rooted)).map(|l| l.body.left).collect();
+        (n, of.len(), of.iter().max().copied().unwrap_or(0))
+    };
+    let all = [Stuff::Stone, Stuff::Wood, Stuff::Iron, Stuff::Gem, Stuff::Cloth].map(|s| (s, end(s)));
+    for (s, e) in &all { println!("{s:?} ({:?}): {} blows, {} pieces, the biggest of {}", s.breaks(), e.0, e.1, e.2); }
+    let [stone, wood, iron, gem, cloth] = all.map(|a| a.1);
+    assert!(all.iter().map(|a| a.0.breaks()).collect::<Vec<_>>().windows(2).all(|p| p[0] != p[1]) && all[4].0.breaks() == Breaks::Gives);
+    assert!(iron.0 > stone.0 && stone.0 > wood.0.min(cloth.0), "iron stands longest");
+    assert!(cloth.0 <= wood.0, "cloth holds up nothing");
+    assert!(iron.0 == 40 || iron.2 > stone.2, "iron stays whole where stone breaks");
+    assert!(gem.2 < stone.2 || gem.1 > stone.1, "crystal is slivers");
+    let mut ends = [stone, wood, iron, gem, cloth].to_vec(); ends.sort_unstable(); ends.dedup();
+    assert_eq!(ends.len(), 5);
+}
+
+/// Whoever has nothing to do has eyes for the roof.
+#[test]
+fn whoever_is_idle_steps_out_from_under_it() {
+    let (mut w, v) = hall();
+    let g = w.lab_guard(6.5, 6.6, false);
+    let m = w.mobs.iter_mut().find(|m| m.id == g).unwrap();
+    m.set(Mode::Idle);
+    let hp = m.hp;
+    // Out of its sight, or it would have better things to do.
+    w.lab_give(v[0]);
+    for _ in 0..600 { w.player.lives = 9; (w.player.x, w.player.y) = (16.5, 11.5); if let Some(m) = w.mobs.iter_mut().find(|m| m.id == g) && !matches!(m.mode, Mode::Idle | Mode::Dead) { m.set(Mode::Idle); } w.step(&Input::default()); }
+    assert!(!w.building.fallen.is_empty());
+    assert!(w.mobs.iter().any(|m| m.id == g && m.hp == hp), "it stood there");
+}
+
+/// A bomb breaks a thing once.
+#[test]
+fn there_is_no_more_of_it_after_a_bomb_than_there_was() {
+    let left = |kind: ThingKind, bomb: bool| {
+        let mut w = lab();
+        // Alone with it.
+        for t in &mut w.floor.things { t.gone |= is_breakable(t.kind); }
+        w.floor.add_thing(kind, 8.5, 7.5, 0).n = 3;
+        let i = w.floor.things.len() - 1;
+        (w.player.x, w.player.y) = (3.5, 10.5);
+        if bomb { w.lab_bomb(7.5, 7.5); } else { w.lab_break(i); }
+        let mut most = 0;
+        for _ in 0..200 { w.player.lives = 9; most = most.max(w.lost.iter().map(|l| l.body.left).sum::<u32>()); w.step(&Input::default()); }
+        most
+    };
+    for kind in [ThingKind::Barrel, ThingKind::Crate, ThingKind::Table, ThingKind::Urn] { let (a, b) = (left(kind, false), left(kind, true)); assert!(b > 0 && b <= a, "{kind:?}: {b} under a bomb, {a} without"); }
+}
+
+/// Walking into what lies there, or shoving it, costs nobody a life.
+#[test]
+fn what_you_push_does_not_hurt_you() {
+    let (mut tried, mut hurt) = (0, 0);
+    for n in 0..3 {
+        let mut w = lab();
+        w.lab_pillar(8.5, 7.5);
+        w.lab_bomb(7.2 + n as f32 * 0.4, 7.);
+        for _ in 0..900 { w.player.lives = 9; (w.player.x, w.player.y) = (3.5, 10.5); w.step(&Input::default()); }
+        for id in w.lost.iter().filter(|l| l.shard.as_ref().is_some_and(|s| !s.rooted && s.mass > 300.)).map(|l| l.id).collect::<Vec<_>>() { for k in 0..12 { for shove in [false, true] {
+            let mut v = w.clone();
+            let at = v.lost.iter().find(|l| l.id == id).unwrap().at;
+            let a = k as f32 * std::f32::consts::TAU / 12.;
+            let (x, y) = (at.0 - a.cos() * 1.5, at.1 - a.sin() * 1.5);
+            if !v.floor.tile(x, y).open() || v.floor.flags[v.floor.idx(x, y)] & SOLID != 0 { continue; }
+            (v.player.x, v.player.y, v.player.px, v.player.py, v.player.face, v.player.safe_until) = (x, y, x, y, a, 0.);
+            v.player.lives = 9;
+            for _ in 0..25 { v.step(&Input { mx: a.cos(), my: a.sin(), aim: Some(a), ..Default::default() }); }
+            for t in 0..60 { v.step(&Input { aim: Some(a), shove: shove && t == 0, ..Default::default() }); }
+            (tried, hurt) = (tried + 1, hurt + (v.player.lives < 9) as u32);
+        } } }
+    }
+    println!("{hurt} of {tried}");
+    assert!(tried > 200 && hurt == 0, "{hurt} of {tried}");
+}
