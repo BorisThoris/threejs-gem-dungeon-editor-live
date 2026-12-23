@@ -8,7 +8,7 @@ use crate::props::Prop;
 use crate::state::*;
 use crate::tuning::{shine::*, wet::BARREL_HOLDS};
 use gem_matter::bank::{ALIGHT, SHINES};
-use gem_matter::{Figure, Part, Slot, Stuff, V, plan};
+use gem_matter::{Figure, Part, Slot, Stuff, V, Zone, plan};
 use std::sync::OnceLock;
 
 /// How brightly a grain of this stuff shines by itself where the blueprint has a glow of `glow`, 0 to 1. Put something else
@@ -39,7 +39,8 @@ impl Shine {
 /// What is left of one part of a body: how many grains, the box they fill in the part's own space, the light they give and the
 /// middle of that.
 #[derive(Clone, Copy, Debug)]
-pub struct Bit { part: u16, n: u32, lo: V, hi: V, shine: Shine, from: V }
+pub struct Bit { part: u16, /// What it holds in its hand: that gives light, and makes nobody wider or taller.
+    arms: bool, n: u32, lo: V, hi: V, shine: Shine, from: V }
 /// What is left of a whole one, part by part. Worked out when the body changes, and put where it stands every frame.
 #[derive(Clone, Default, Debug)]
 pub struct Rest(Vec<Bit>);
@@ -62,11 +63,12 @@ impl Rest {
     fn count(f: Figure, held: impl Fn(usize) -> Option<(Stuff, u8, [u8; 3])>) -> Rest {
         let p = plan(f);
         let far = V(f32::MAX, f32::MAX, f32::MAX);
-        let mut all = vec![Bit { part: 0, n: 0, lo: far, hi: -far, shine: Shine::default(), from: V::default() }; p.parts];
+        let mut all = vec![Bit { part: 0, arms: false, n: 0, lo: far, hi: -far, shine: Shine::default(), from: V::default() }; p.parts * 2];
         for (i, s) in p.slots.iter().enumerate() {
             let Some((stuff, warm, rgb)) = held(i) else { continue };
-            let b = &mut all[s.part as usize];
-            (b.part, b.n) = (s.part, b.n + 1);
+            let arms = s.zone == Zone::Held;
+            let b = &mut all[s.part as usize * 2 + arms as usize];
+            (b.part, b.arms, b.n) = (s.part, arms, b.n + 1);
             (b.lo, b.hi) = (V(b.lo.0.min(s.at.0), b.lo.1.min(s.at.1), b.lo.2.min(s.at.2)), V(b.hi.0.max(s.at.0), b.hi.1.max(s.at.1), b.hi.2.max(s.at.2)));
             let k = glows(s, stuff);
             let mut one = if k > 0. { Shine::glowing(k, rgb) } else { Shine::default() };
@@ -85,30 +87,33 @@ impl Rest {
     pub fn stood(&self, parts: &[Part], scratch: &mut Vec<(f32, u32)>) -> Stood {
         let mut o = Stood::default();
         let there = |b: &Bit| parts.get(b.part as usize).copied().unwrap_or_default();
+        // A sword by itself is all there is to it.
+        let bare = self.0.iter().all(|b| b.arms);
+        let counts = |b: &Bit| bare || !b.arms;
+        let mut m = 0;
         for b in &self.0 {
             let q = there(b);
             o.n += b.n;
-            o.mid = o.mid + q.put((b.lo + b.hi) * 0.5) * b.n as f32;
+            if counts(b) { m += b.n; o.mid = o.mid + q.put((b.lo + b.hi) * 0.5) * b.n as f32; }
             o.shine.add(&b.shine);
             o.from = o.from + q.put(b.from) * b.shine.all();
         }
         if o.n == 0 { return o; }
-        o.mid = o.mid * (1. / o.n as f32);
+        o.mid = o.mid * (1. / m as f32);
         o.from = if o.shine.all() > 0. { o.from * (1. / o.shine.all()) } else { o.mid };
         // Half of the box, along an axis of the world.
         let half = |b: &Bit, q: &Part| { let h = (b.hi - b.lo) * 0.5; let t = q.turn; let w = |x: f32, y: f32, z: f32| (x * h.0).abs() + (y * h.1).abs() + (z * h.2).abs(); V(w(t.0.0, t.1.0, t.2.0), w(t.0.1, t.1.1, t.2.1), w(t.0.2, t.1.2, t.2.2)) };
         let mut wide = 0.;
-        for b in &self.0 {
+        for b in self.0.iter().filter(|b| counts(b)) {
             let q = there(b);
             let (at, h) = (q.put((b.lo + b.hi) * 0.5) - o.mid, half(b, &q));
             wide += b.n as f32 * (at.0 * at.0 + at.1 * at.1 + (h.0 * h.0 + h.1 * h.1) / 3.);
         }
-        o.r = (wide / o.n as f32).sqrt() * REACHES;
-        // A blade held up does not make it a wall as high as that.
-        let few = (o.n as f32 * STRAY) as u32;
+        o.r = (wide / m as f32).sqrt() * REACHES;
+        let few = (m as f32 * STRAY) as u32;
         let mut edge = |up: f32| {
             scratch.clear();
-            scratch.extend(self.0.iter().map(|b| { let q = there(b); (up * q.put((b.lo + b.hi) * 0.5).2 + half(b, &q).2, b.n) }));
+            scratch.extend(self.0.iter().filter(|b| counts(b)).map(|b| { let q = there(b); (up * q.put((b.lo + b.hi) * 0.5).2 + half(b, &q).2, b.n) }));
             scratch.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
             let mut n = 0;
             up * scratch.iter().find(|e| { n += e.1; n > few }).map_or(0., |e| e.0)
@@ -152,7 +157,7 @@ pub fn strength(l: &Light) -> f32 { match l.kind { LightKind::Warden => l.radius
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gem_matter::{Act, Zone, pose};
+    use gem_matter::{Act, pose};
 
     fn warden(without: &[Zone]) -> Mob {
         let mut w = World::lab(5);
@@ -207,9 +212,13 @@ mod tests {
         assert_eq!(without(&[]).top, whole.top);
         assert!(without(&[Zone::Head]).top < whole.top - 0.15);
         let legless = without(&[Zone::LegL, Zone::LegR]);
-        assert!(legless.low > whole.low + 0.1 && legless.n < whole.n, "its blade still hangs down");
-        assert!(without(&[Zone::LegL, Zone::LegR, Zone::Held]).low > 0.3);
-        assert!(without(&[Zone::ArmL, Zone::ArmR, Zone::Held]).r < whole.r);
+        assert!(legless.low > 0.3 && legless.n < whole.n);
+        // What it carries is no part of that, unless there is nothing else.
+        let empty = without(&[Zone::Held]);
+        assert!((empty.r, empty.low, empty.top) == (whole.r, whole.low, whole.top) && empty.n < whole.n);
+        let blade = without(&Zone::ALL.into_iter().filter(|z| *z != Zone::Held).collect::<Vec<_>>());
+        assert!(blade.n > 0 && blade.r > 0. && blade.top > blade.low, "{blade:?}");
+        assert!(without(&[Zone::ArmL, Zone::ArmR]).r < whole.r);
         let dead = stood(f, Act::Dead, Rest::whole(f));
         println!("dead {dead:?}");
         assert!(dead.r.is_finite());
@@ -228,5 +237,27 @@ mod tests {
         // Of whatever stuff: loose, only the bank says so.
         for s in Stuff::ALL { assert_eq!(Shine::loose(s, [90; 3], 0.).glow > 0., s.row().glow > 0, "{s:?}"); }
         assert!(Shine::loose(Stuff::Wood, [90; 3], 1.).fire == 1. && Shine::loose(Stuff::Iron, [90; 3], 0.7).heat > 0.5);
+    }
+
+    /// How well the delver can be seen beside one, with what is said cut out of it. Theirs is the only light but the lamp.
+    fn seen_beside(kind: MobKind, without: &[Zone]) -> (f32, f32) {
+        let mut w = World::lab(5);
+        w.mobs.clear();
+        w.floor.things.clear();
+        w.lab_beast(kind, 9.5, 5.5);
+        (w.player.x, w.player.y, w.player.lamp_up) = (9.5, 7.5, false);
+        w.mobs[0].strip(without);
+        w.light_up();
+        (w.player.exposure, w.lights.iter().filter(|l| l.kind != LightKind::Lamp).map(|l| l.radius).sum())
+    }
+    #[test]
+    fn who_is_seen_by_the_light_of_whom() {
+        // Nobody is by a Warden's, whole or not.
+        let (a, b) = (seen_beside(MobKind::Warden, &[]), seen_beside(MobKind::Warden, &[Zone::Head, Zone::Heart]));
+        assert!(a.0 == b.0 && a.1 > 0. && b.1 == 0., "{a:?} {b:?}");
+        // By the Crown's they are, and less so once its fire has been cut down.
+        let (a, b) = (seen_beside(MobKind::Crown, &[]), seen_beside(MobKind::Crown, &[Zone::Head, Zone::Heart]));
+        println!("the Crown: {a:?}, and without its head and heart {b:?}");
+        assert!(a.1 == 8. && a.0 > 0.3 && b.0 < a.0);
     }
 }
