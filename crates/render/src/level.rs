@@ -136,7 +136,7 @@ impl Level {
                 self.slabs.push(Slab { pos: [fx, fy, lo, tilt], size: [1., 1.], meta: [if wet && k == 0 { WATER } else { FLOOR }, if wet { 3 } else { packed }, if wet { ROUND_US.iter().enumerate().fold(0u8, |m, (k, d)| m | ((!sea(x + d.0, y + d.1) && f.tiles[id(x + d.0, y + d.1)] != Tile::Water) as u8) << k) } else { low }, spare | 128 * (own != 0 && !wet) as u8] });
                 if hi < SKY {
                     let lower = ROUND_US.iter().enumerate().fold(0u8, |m, (k, d)| m | (solid(f, x + d.0, y + d.1) as u8) << k);
-                    self.slabs.push(Slab { pos: [fx, fy, hi, hi], size: [1., 1.], meta: [CEILING, CEILINGS + biome, lower, 0] });
+                    self.slabs.push(Slab { pos: [fx, fy, hi, hi], size: [1., 1.], meta: [CEILING, if own == 0 { CEILINGS + biome } else { own | own << 3 | (own & 3) << 6 }, lower, if own == 0 { 0 } else { 128 | own | (own >> 2) << 3 | own << 4 }] });
                 }
                 for (s, (dx, dy)) in SIDES.into_iter().enumerate() {
                     let (a, b) = (x + dx, y + dy);

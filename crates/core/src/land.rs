@@ -86,7 +86,7 @@ impl Lie {
         let mut top: Option<f32> = None;
         // The mountain's foot to the north and the west; the sea has the other two sides.
         let rim = (9. + rough * 5. - fy).max(5. + rough * 4. - fx);
-        if rim > 0. { top = Some(3.4 + rim * 0.35); }
+        if rim > 0. { top = Some(2.2 + rim * 0.25 + 2.4 * lumps(self.seed ^ 11, x, y, 7.)); }
         // Middle, half-widths, height: each hides one part of the country from another, and can be known again.
         for (cx, cy, rx, ry, h) in [(31., 31., 10., 3.5, 3.4), (94., 22., 12., 10., 4.6), (24., 68., 8., 3.5, 3.), (77., 65., 5., 3., 2.6), (68., 27., 4., 5.5, 3.8), (45., 14., 3., 3., 5.2)] {
             let d = ((fx - cx) / rx).hypot((fy - cy) / ry) + (rough - 0.5) * 0.5;
@@ -196,6 +196,7 @@ impl Floor {
                 let i = ((y + b) * W + x + a) as usize;
                 if self.tiles[i].open() && self.ceil[i] < SKY || self.tiles[i].open() && y + b > 30 { continue; }
                 self.plot(x + a, y + b, Spot::Cave, 0., 2.6 + if r > 2 { 0.75 } else { 0. });
+                self.soil[i] = Soil::Rock;
             } }
         }
     }
@@ -205,7 +206,7 @@ impl Floor {
         let i = (y * self.w + x) as usize;
         if !self.tiles[i].open() || self.ceil[i] < SKY { return; }
         let g = self.ground[i];
-        self.wall(x, y, g - 0.5, (g + top).min(HIGHEST));
+        self.wall(x, y, (g - 0.5).max(LOWEST), (g + top).min(HIGHEST));
     }
     /// Where people lived before there was a yard. One house still has its cellar, and the cellar had a floor.
     fn build_village(&mut self) {
@@ -331,6 +332,9 @@ impl World {
     /// In the place above, where nothing hunts, counts or hurries.
     pub fn is_above(&self) -> bool { self.depth == 0 }
 }
+
+/// What a wall up here is built like: the yard of stone, the village and the lean-to of boards.
+pub(crate) fn built(x: i32, y: i32) -> Biome { if x > 72 && y > 60 || (58..64).contains(&x) && y > 57 { Biome::Timber } else { Biome::Stone } }
 
 /// Dice of the land's own, for whoever adds to it: the same every time.
 pub fn dice_for(what: &str) -> Rng { Rng::named(LAND, &format!("land-{what}")) }

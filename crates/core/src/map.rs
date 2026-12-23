@@ -167,6 +167,7 @@ impl Floor {
     pub fn built_at(&self, i: usize) -> Biome {
         if let Some(r) = usize::try_from(self.room_at[i]).ok().and_then(|r| self.rooms.get(r)) { return r.biome; }
         let (x, y) = (i as i32 % self.w, i as i32 / self.w);
+        if self.is_land() { return crate::land::built(x, y); }
         self.rooms.iter().min_by_key(|r| { let (dx, dy) = ((r.x - x).max(x - r.x - r.w + 1).max(0), (r.y - y).max(y - r.y - r.h + 1).max(0)); dx * dx + dy * dy }).map_or(Biome::Stone, |r| r.biome)
     }
 

@@ -34,39 +34,47 @@ impl Ways {
 /// The tiles that shut each way out of the yard.
 fn shut() -> [[(i32, i32); 2]; 3] { let t = |p: (f32, f32)| (p.0 as i32, p.1 as i32); [land::CRACKED, land::STACKED.map(t), [t(land::STATUE); 2]] }
 
+/// The foot of a stair: where it is in its wall, which way it lets out, and into which room.
+#[derive(Clone, Copy)]
+struct Foot { x: f32, y: f32, out: (f32, f32), room: usize }
+
 impl Floor {
-    /// A bare stretch of wall on the north side of a room, and the place in front of it: as far from the start as the room allows
-    /// if `far`, else as near.
-    fn bare_wall(&self, room: usize, far: bool) -> Option<(f32, f32)> {
+    /// A bare stretch of a room's wall for a stair to come out of, as far from the start as the room allows if `far`, else as near.
+    /// Where there is no such stretch, a narrow one with things beside it will do.
+    fn bare_wall(&self, room: usize, far: bool) -> Option<Foot> {
         let from = self.steps(self.start);
         let clear = |x: i32, y: i32| { let i = (y * self.w + x) as usize; self.room_at[i] == room as i16 && self.tiles[i] == Tile::Floor && self.flags[i] & SOLID == 0 };
         let r = &self.rooms[room];
-        let mut best: Option<(i32, f32, f32)> = None;
-        for y in r.y.max(1)..r.y + r.h - 1 { for x in r.x.max(2)..(r.x + r.w).min(self.w - 2) {
-            let walled = (-1..=1).all(|d| self.tiles[((y - 1) * self.w + x + d) as usize] == Tile::Wall && clear(x + d, y));
-            if !walled || !clear(x, y + 1) { continue; }
-            let (cx, cy) = (x as f32 + 0.5, y as f32 + 0.5);
-            if self.things.iter().any(|t| !t.gone && (t.x - cx).hypot(t.y - cy) < 1.7) { continue; }
-            if self.doors.iter().any(|d| d.tiles().iter().any(|t| (t.0 as f32 + 0.5 - cx).hypot(t.1 as f32 + 0.5 - cy) < 2.6)) { continue; }
-            let d = from[(y * self.w + x) as usize];
-            if d == u16::MAX { continue; }
-            let d = if far { -(d as i32) } else { d as i32 };
-            if best.is_none_or(|b| d < b.0) { best = Some((d, cx, y as f32)); }
-        } }
-        best.map(|b| (b.1, b.2))
+        [true, false].into_iter().find_map(|wide| {
+            let mut best: Option<(i32, Foot)> = None;
+            for y in r.y.max(2)..(r.y + r.h).min(self.h - 2) { for x in r.x.max(2)..(r.x + r.w).min(self.w - 2) {
+                let d = from[(y * self.w + x) as usize];
+                if d == u16::MAX || !clear(x, y) { continue; }
+                let d = if far { -(d as i32) } else { d as i32 };
+                if best.is_some_and(|b| d >= b.0) { continue; }
+                let (cx, cy) = (x as f32 + 0.5, y as f32 + 0.5);
+                let (things, doors) = if wide { (1.7, 2.6) } else { (1., 1.6) };
+                if self.things.iter().any(|t| !t.gone && (t.x - cx).hypot(t.y - cy) < things) || self.doors.iter().any(|d| d.tiles().iter().any(|t| (t.0 as f32 + 0.5 - cx).hypot(t.1 as f32 + 0.5 - cy) < doors)) { continue; }
+                // Out of a wall in the north first: that is the one it is looked at from everywhere.
+                let side = [(0, 1), (1, 0), (-1, 0), (0, -1)].into_iter().find(|&(ox, oy)| clear(x + ox, y + oy)
+                    && (-1..=1).all(|k| !wide && k != 0 || self.tiles[((y - oy + k * ox) * self.w + x - ox + k * oy) as usize] == Tile::Wall && clear(x + k * oy, y + k * ox)));
+                if let Some((ox, oy)) = side { best = Some((d, Foot { x: cx - ox as f32 * 0.48, y: cy - oy as f32 * 0.48, out: (ox as f32, oy as f32), room })); }
+            } }
+            best.map(|b| b.1)
+        })
     }
     /// The room somebody comes into who did not come by the front: an ordinary one, well away from the start and from whatever
     /// waits on this floor, with a wall to come out of.
-    fn back_room(&self) -> Option<(f32, f32, usize)> {
+    fn back_room(&self) -> Option<Foot> {
         let from = self.steps(self.start);
-        let near = |x: f32, y: f32| self.spawns.iter().map(|s| (s.x - x).hypot(s.y - y)).fold(f32::MAX, f32::min);
-        let warden = self.spawns.iter().find(|s| s.kind == MobKind::Warden).map(|s| (s.x, s.y));
+        let off = |s: &Spawn, f: &Foot| (s.x - f.x).hypot(s.y - f.y);
         self.rooms.iter().filter(|r| r.kind == RoomKind::Normal).filter_map(|r| {
-            let (x, y) = self.bare_wall(r.id, true)?;
-            let off = warden.map_or(20., |w| (w.0 - x).hypot(w.1 - y).min(20.));
-            let score = from[self.idx(x, y + 0.5)].min(60) as f32 + 2. * off + 3. * near(x, y).min(6.);
-            Some((score, x, y, r.id))
-        }).max_by(|a, b| a.0.total_cmp(&b.0).then(b.3.cmp(&a.3))).map(|b| (b.1, b.2, b.3))
+            let f = self.bare_wall(r.id, true)?;
+            let near = self.spawns.iter().map(|s| off(s, &f)).fold(6., f32::min);
+            let warden = self.spawns.iter().filter(|s| s.kind == MobKind::Warden).map(|s| off(s, &f)).fold(20., f32::min);
+            let score = from[self.idx(f.x + f.out.0 * 0.5, f.y + f.out.1 * 0.5)].min(60) as f32 + 2. * warden + 3. * near;
+            Some((score, f))
+        }).max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.room.cmp(&a.1.room))).map(|b| b.1)
     }
 }
 
@@ -96,10 +104,11 @@ impl World {
             return f;
         }
         if DEEP[by] != self.depth { return f; }
-        let at = if by == 0 { f.bare_wall(f.room_of(f.start.0, f.start.1).max(0) as usize, false).map(|p| (p.0, p.1, f.room_of(f.start.0, f.start.1) as usize)) } else { f.back_room() };
-        if let Some((x, y, room)) = at {
-            f.add_thing(ThingKind::Stairs, x, y + 0.02, room).n = UP + by as i32;
-            if by > 0 { f.start = (x, y + 1.5); }
+        let foot = if by == 0 { usize::try_from(f.room_of(f.start.0, f.start.1)).ok().and_then(|r| f.bare_wall(r, false)) } else { f.back_room() };
+        if let Some(Foot { x, y, out, room }) = foot {
+            let t = f.add_thing(ThingKind::Stairs, x, y, room);
+            (t.n, t.face) = (UP + by as i32, out.1.atan2(out.0));
+            if by > 0 { f.start = (x + out.0 * 1.48, y + out.1 * 1.48); }
         }
         f
     }

@@ -102,14 +102,14 @@ fn take(w: &mut World, k: usize) {
     for n in 0..60 { w.step(&Input { aim: Some(w.player.face), use_: n % 6 == 3, ..Default::default() }); if w.depth != depth { return; } }
     panic!("the stair at {},{} on {depth} does nothing: {:?}", t.x, t.y, w.prompt);
 }
-fn stair(w: &World, n: i32) -> usize { w.floor.things.iter().position(|t| t.kind == ThingKind::Stairs && t.n == n).unwrap_or_else(|| panic!("no stair {n} on {}", w.depth)) }
+fn stair(w: &World, n: i32) -> usize { w.floor.things.iter().position(|t| t.kind == ThingKind::Stairs && t.n == n).unwrap_or_else(|| panic!("no stair {n} on {} of {}", w.depth, w.seed)) }
 
 /// Down each way and up it again: it comes out where it went in, and there is a way to the toll from wherever it comes in.
 #[test]
 fn each_way_goes_both_ways() {
     use gem_core::ways::{DEEP, UP};
     let mut near = vec![];
-    for seed in 1..=24 { for by in 0..WAYS.len() {
+    for seed in 1..=60 { for by in 0..WAYS.len() {
         let mut w = World::above(seed, Delver::ALL[0]);
         let k = stair(&w, by as i32);
         take(&mut w, k);
