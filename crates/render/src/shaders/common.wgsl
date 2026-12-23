@@ -136,13 +136,11 @@ fn blows_at(p: vec2f) -> vec2f {
 /// Grass that a gust lays over shows its pale side: how light a meadow is at a point, blades and ground alike, so that the wind is
 /// seen to cross a hillside.
 fn gleam(p: vec2f) -> f32 {
-    if (g.wind.z < 0.01) { return 1.0; }
-    // The same front as in `blows_at`, narrower and with a ragged edge, and a lull behind it.
-    let to = g.wind.xy / g.wind.z;
-    let q = vec2f(dot(p, to), p.y * to.x - p.x * to.y);
-    let s = sin(q.x * 0.35 - g.wind.w + 0.5 * sin(q.y * 0.7 + 2.0) + 0.4 * sin(q.y * 1.7 - q.x * 0.4));
-    let front = smoothstep(0.45, 0.85, s); let lull = smoothstep(0.1, 0.9, -s);
-    return 1.0 + (0.6 * front - 0.3 * lull) * smoothstep(1.0, 4.0, g.wind.z) * (1.0 - 0.7 * g.fall.w);
+    // The same front as in `blows_at`, narrower and with a ragged edge, and a fainter lull behind it.
+    let to = g.wind.xy / max(g.wind.z, 0.01);
+    let y = p.y * to.x - p.x * to.y;
+    let s = sin(dot(p, to) * 0.35 - g.wind.w + 0.5 * sin(y * 0.7 + 2.0) + 0.3 * sin(y * 1.7));
+    return 1.0 + s * s * s * select(0.3, 0.65, s > 0.0) * min(g.wind.z * 0.25, 1.0) * (1.0 - 0.7 * g.fall.w);
 }
 fn luma(c: vec3f) -> f32 { return dot(c, vec3f(0.2627, 0.678, 0.0593)); }
 fn to_srgb(c: vec3f) -> vec3f { let x = max(c, vec3f(0.0)); return select(1.055 * pow(x, vec3f(1.0 / 2.4)) - 0.055, x * 12.92, x <= vec3f(0.0031308)); }
@@ -323,7 +321,7 @@ const BIRCH_LIGHT: i32 = 42;
 /// A colour at this hour, so much of it as in the place where something is wrong.
 fn tint(name: i32, blight: f32) -> vec4f { return mix(g.fair[name], g.ill[name], blight); }
 /// How warm the ground is from below, 0 to 1: no snow lies there and no rime.
-fn hearth(p: vec2f) -> f32 { return g.warmth.w * (1.0 - smoothstep(0.7, 1.0, distance(p, g.warmth.xy) / max(g.warmth.z, 0.01) + 0.06 * (sin(p.x * 4.0 + p.y) + sin(p.y * 5.0 - p.x * 2.0)))); }
+fn hearth(p: vec2f) -> f32 { return g.warmth.w * (1.0 - smoothstep(0.7, 1.0, distance(p, g.warmth.xy) / max(g.warmth.z, 0.01) + 0.08 * sin(p.x * 4.0 + 3.0 * sin(p.y * 3.0)))); }
 /// How wrong things are, 0 to 1: at a point of the land, and in the sky that way out from the eye.
 fn blight_at(p: vec2f) -> f32 { return 0.0; }
 fn blight_toward(way: vec3f) -> f32 { return 0.0; }
