@@ -175,8 +175,7 @@ impl Damp {
         let had = if takes_over { 0. } else { had };
         if takes_over { self.with = what.with; }
         let there = if self.with == what.with { what.share } else { 0. };
-        let of = if self.with == what.with { had / self.wet } else { 0. };
-        let of = of + there * by / self.wet;
+        let of = (had + there * by) / self.wet;
         self.share = (of + (there - of) * mixes).clamp(0., 1.);
     }
     /// `secs` beside another piece, `other` of stuff `o`: what it draws from that one. The two are to be asked with what both were before.
