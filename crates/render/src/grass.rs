@@ -5,6 +5,7 @@ use crate::level::Level;
 use bytemuck::{Pod, Zeroable};
 use gem_core::World;
 use gem_core::green::Sort;
+use gem_core::inspect::Lens;
 
 #[derive(Clone, Copy, Pod, Zeroable, Debug, PartialEq)]
 #[repr(C)]
@@ -66,6 +67,13 @@ impl Grass {
         } }
         true
     }
+}
+
+/// Wind, what falls and what is wet, as `common.wgsl` has them.
+pub fn weather(w: Option<&World>, lens: Lens, calm: bool, flashes: bool) -> [[f32; 4]; 3] {
+    let Some(s) = w.map(|w| &w.sky).filter(|s| s.on && lens == Lens::Off) else { return [[0.; 4]; 3] };
+    let wind = if calm { s.wind.min(0.8) } else { s.wind };
+    [[s.blows.0 * wind, s.blows.1 * wind, wind, if calm { 0. } else { s.drift }], [s.rain, s.snow, s.mist, s.lying], [s.soaked, if flashes { s.flash } else { 0. }, 0., s.light()]]
 }
 
 #[cfg(test)]

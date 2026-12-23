@@ -372,9 +372,9 @@ impl Ether {
                 let (v, right, up, life, rgb) = (self.ball(2.4), self.span(-0.9, 0.9), self.span(0., 2.4), self.span(3., 6.), self.one(&STONE));
                 self.sow(Birth { at: [e.x + side.0 * right, e.y + side.1 * right, g + up], v: [v[0] - cam.fwd[0], v[1] - cam.fwd[1], v[2].abs() * 0.8], rgb, kind: Kind::Crumb, heat: 0., life });
             },
-            // A ball meets wall or furniture at height `n`.
+            // A ball meets wall or furniture at height `h`.
             Ev::Puff => {
-                let at = [e.x - cam.fwd[0] * 0.05, e.y - cam.fwd[1] * 0.05, g + e.n];
+                let at = [e.x - cam.fwd[0] * 0.05, e.y - cam.fwd[1] * 0.05, g + e.h];
                 self.spray(12, at, 0.04, 2.6, 0.5, Kind::Spark, &FIRE, 1., (0.3, 0.7));
                 self.spray(14, at, 0.06, 1.6, 0.8, Kind::Crumb, &STONE, 0., (2., 4.));
                 self.spray(10, at, 0.08, 0.3, 0.2, Kind::Smoke, &SOOT, 0., (0.8, 1.5));

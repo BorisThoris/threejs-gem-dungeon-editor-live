@@ -243,7 +243,7 @@ mod tests {
         for s in Stuff::ALL { assert_eq!(s.row().gloss == Stuff::Iron.row().gloss, s == Stuff::Iron, "{s:?}"); }
         // `grain.wgsl` knows it by this number.
         assert_eq!(Stuff::Iron.row().gloss, 7);
-        assert!(SEARING < SHINES && SHINES < ALIGHT);
+        const { assert!(SEARING < SHINES && SHINES < ALIGHT) };
     }
 
     #[test]

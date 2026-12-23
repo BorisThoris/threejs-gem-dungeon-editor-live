@@ -271,7 +271,8 @@ const _: () = assert!(size_of::<Grain>() == 48);
 
 /// Scratch for a blow, kept from one to the next.
 #[derive(Default, Clone)]
-pub struct Cutting { spots: Vec<V>, order: Vec<u64>, off: Vec<(usize, bool)>, fell: Vec<u32>, flood: Flood }
+pub struct Cutting { spots: Vec<V>, order: Vec<u64>, off: Vec<(usize, bool)>, fell: Vec<u32>, flood: Flood, /// Places struck off that were hot or brittle, and how much.
+    warm: Vec<(usize, u8, u8)> }
 
 /// Something cut off, on its way to the floor: its grains keep their places in it until it touches anything.
 #[derive(Clone, Copy)]
@@ -489,19 +490,25 @@ impl World {
         let mut off = std::mem::take(&mut s.off);
         off.clear();
         off.extend(s.order[..n].iter().map(|i| (*i as u32 as usize, true)));
-        for (i, _) in &off { b.drop(&slots[*i], *i); }
+        // A place that is empty is cold. What was in it is not, unless it was alight: the blow puts that out.
+        let mut warm = std::mem::take(&mut s.warm);
+        warm.clear();
+        let mut goes = |b: &mut Body, i: usize| { let w = b.drop(&slots[i], i); if w.heat <= ALIGHT && (w.heat > 0 || w.frail > 0) { warm.push((i, w.heat, w.frail)); } };
+        for (i, _) in &off { goes(b, *i); }
         let mut down = n;
         if done { off.extend(s.order[n..].iter().map(|i| (*i as u32 as usize, false))); } else {
             crate::minds::unstrapped(f, b, &mut off);
-            for (i, _) in &off[n..] { b.drop(&slots[*i], *i); }
+            for (i, _) in &off[n..] { goes(b, *i); }
             down = off.len();
             // A tree does not come down in crumbs: see `green`.
             if gem_matter::green::is_tree(f) { s.fell.clear(); } else { b.loose(l, &mut s.flood, &mut s.fell); } off.extend(s.fell.iter().map(|i| (*i as usize, false))); self.why_loose(s.fell.len()); }
-        for (i, _) in &off[down..] { b.drop(&slots[*i], *i); }
+        for (i, _) in &off[down..] { goes(b, *i); }
+        for (i, heat, frail) in &warm { (b.skin[*i].heat, b.skin[*i].frail) = (*heat, *frail); }
+        let cool = |b: &mut Body, warm: &[(usize, u8, u8)]| for (i, ..) in warm { if !b.skin[*i].held { (b.skin[*i].heat, b.skin[*i].frail) = (0, 0); } };
         if big { if let Some((_, id)) = blow.who { self.crown_sheds(f, b, id, &mut off, &s.spots, blow); } }
         else if done { self.leave_suit(f, b, &mut off, blow, share >= 1.); }
         if let Some((_, id)) = blow.who { self.let_go(f, b, id, &mut off, &s.spots, blow); }
-        if off.is_empty() { s.off = off; self.sim.cut = s; return done; }
+        if off.is_empty() { cool(b, &warm); (s.off, s.warm) = (off, warm); self.sim.cut = s; return done; }
         if anatomy(f).bleeds.is_some() && !done { b.leak = (b.leak + off.iter().filter(|(i, _)| !slots[*i].worn).count() as f32 * DRIPS).min(LEAK_MAX); }
 
         // A piece flies as one: thrown together, turning about its middle. It is grains again when it lands.
@@ -529,6 +536,8 @@ impl World {
             let host = if loose || (x, y) != (at.0, at.1) { 0 } else { first + *a as u32 + 1 };
             self.free(Grain { host, ..s.loose(x, y, at.2, (w.0 + spin.0 + r.0 * k * 3., w.1 + spin.1 + r.1 * k * 3., w.2 + spin.2 + r.2 * k), blow.iron) });
         }
+        cool(b, &warm);
+        s.warm = warm;
         let tilt = self.sim.swing_tilt;
         let at = mid[(n > 0) as usize];
         if stopped > 0.25 { self.events.push(Event { kind: Ev::Clang, x: at.0, y: at.1, h: at.2, n: stopped, cells: off.len() as u64, mob: blow.who.map(|w| w.0) }); }
@@ -1075,7 +1084,8 @@ impl World {
     pub(crate) fn burnt(&mut self, i: usize) {
         if self.tree_burnt(i) { return; }
         let (x, y, kind) = { let t = &mut self.floor.things[i]; t.gone = true; (t.x, t.y, t.kind) };
-        self.unblock(x, y);
+        // What hangs over something solid never stood in the way itself.
+        if self.floor.things[i].solid { self.unblock(x, y); }
         self.spill_out(i);
         self.emit(Ev::Consumed, x, y, kind as usize as f32);
     }
@@ -1112,7 +1122,7 @@ impl World {
             for n in p.near[i] {
                 let cold = |n: u16| b.skin.get(n as usize).filter(|o| o.held && o.heat <= 200).map(|o| o.stuff.row().tinder);
                 // Iron does not burn, but it does not keep the fire from what is on the other side of it.
-                let n = match cold(n) { Some(t) if t == 0. => p.near[n as usize][self.sim.beat as usize / 6 % 6], _ => n };
+                let n = match cold(n) { Some(0.) => p.near[n as usize][self.sim.beat as usize / 6 % 6], _ => n };
                 let Some(t) = cold(n) else { continue };
                 if self.rng().chance(t * CATCHES) { b.light(n as usize); }
             }
