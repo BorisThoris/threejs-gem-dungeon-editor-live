@@ -14,7 +14,7 @@ use crate::state::*;
 use crate::tuning::ether::ETHER_SHOT;
 use crate::tuning::fate::*;
 use crate::tuning::gear::BLOW_CHIPS;
-use crate::tuning::power;
+use crate::tuning::{SHOVE_REACH, power};
 use gem_matter::bank::{MEETINGS, carries, slick};
 use gem_matter::{Meet, Stuff};
 use std::borrow::Cow;
@@ -41,7 +41,7 @@ pub enum Help {
     Wear,
     /// It stood in this, and there was a gun and the ether for a charge.
     Charge(Stuff),
-    /// It stood in something that burns, or beside a flame that can be knocked over; and there was fire to hand.
+    /// It stood in something that burns, with fire to hand; or where a flame would have landed that could be knocked over.
     Burn(Option<Stuff>),
     /// It came through a door that there was time to bar, and planks for it.
     Bar,
@@ -71,7 +71,7 @@ pub struct Fate {
     /// The next blow is one that iron does not stop. A blow that has not been looked into.
     pub(crate) seared: bool, blow: Option<Blow>,
     /// A door the player could have barred behind them, when, and from which side; and who came through it after that.
-    door: Option<(usize, f32, (f32, f32))>, through: Option<(u32, f32)>,
+    door: Option<(usize, f32, (f32, f32))>, through: Vec<(u32, f32)>,
 }
 #[derive(Clone, Copy, Debug)]
 struct Blow { x: f32, y: f32, seared: bool, /// Lives there were.
@@ -151,7 +151,9 @@ impl World {
         if let Some(m) = foe {
             if let Some(s) = self.fate_shot(b, m) { all.push(Help::Charge(s)); }
             if let Some(on) = self.fate_burns(m) { all.push(Help::Burn(on)); }
-            if self.fate.through.is_some_and(|t| t.0 == m.id && self.time - t.1 < LET_IN) { all.push(Help::Bar); }
+            // Everybody who was there had come that way.
+            let came = |id: u32| self.fate.through.iter().any(|t| t.0 == id && self.time - t.1 < LET_IN);
+            if came(m.id) && !self.fate_pressed(|o| came(o.id)) { all.push(Help::Bar); }
         }
         if p.ether >= Power::Set.cost() {
             if let Some(m) = foe && self.fate_stills(b, m) { all.push(Help::Still); }
@@ -167,6 +169,10 @@ impl World {
         (w.phase, w.player.lives, w.player.safe_until) = (Phase::Play, b.had, 0.);
         w
     }
+    /// Somebody is close enough to strike and about to, other than those who are accounted for.
+    fn fate_pressed(&self, but: impl Fn(&Mob) -> bool) -> bool {
+        self.mobs.iter().any(|o| o.fightable() && matches!(o.mode, Mode::Chase | Mode::Seek | Mode::Windup | Mode::Attack) && (o.x - self.player.x).hypot(o.y - self.player.y) < THROAT && !but(o))
+    }
     /// Set, worked in such a copy.
     fn fate_sets(&self, b: Blow, face: f32, pitch: f32) -> World {
         let mut w = self.fate_before(b);
@@ -178,8 +184,7 @@ impl World {
     /// It would have been dazed by the cold, and nobody else there was about to strike.
     fn fate_stills(&self, b: Blow, m: &Mob) -> bool {
         let w = self.fate_sets(b, (m.y - self.player.y).atan2(m.x - self.player.x), 0.);
-        let near = |o: &Mob| (o.x - w.player.x).hypot(o.y - w.player.y) < THROAT;
-        w.mobs.iter().any(|o| o.id == m.id && o.mode == Mode::Stagger) && !w.mobs.iter().any(|o| o.fightable() && matches!(o.mode, Mode::Chase | Mode::Seek | Mode::Windup | Mode::Attack) && near(o))
+        w.mobs.iter().any(|o| o.id == m.id && o.mode == Mode::Stagger) && !w.fate_pressed(|_| false)
     }
     /// The fire under the player would have been out, and none left near enough to light it again.
     fn fate_cools(&self, b: Blow) -> bool {
@@ -195,21 +200,23 @@ impl World {
         let mut w = self.fate_before(b);
         w.arc(m.x, m.y);
         let after = w.mobs.iter().find(|o| o.id == m.id);
-        let settled = after.is_none_or(|o| o.mode == Mode::Dead || o.gone || o.wits.still_until > w.time || (m.hp - o.hp) * 2 >= m.hp);
-        (settled && w.player.lives == b.had).then_some(s)
+        let settled = after.is_none_or(|o| o.mode == Mode::Dead || o.gone || o.wits.still_until > w.time);
+        (settled && w.player.lives == b.had && !w.fate_pressed(|o| o.id == m.id)).then_some(s)
     }
     /// Whether it could have been set alight where it stood: by what lay under it, or by a flame beside it.
     fn fate_burns(&self, m: &Mob) -> Option<Option<Stuff>> {
         let p = &self.player;
         let tile = |x: f32, y: f32| (x.floor() as i32, y.floor() as i32);
         let (me, it) = (tile(p.x, p.y), tile(m.x, m.y));
-        if !m.fears_fire() || m.burning() || m.h >= 0.8 || self.doused_at(m.x, m.y) || me == it { return None; }
+        if !m.fears_fire() || m.burning() || m.h >= 0.8 || self.doused_at(m.x, m.y) || me == it || self.fate_pressed(|o| o.id == m.id) { return None; }
         let near = |x: f32, y: f32, r: f32| (x - p.x).hypot(y - p.y) < r && clear(&self.floor, p.x, p.y, x, y, false);
         let flames = || self.floor.things.iter().filter(|t| !t.gone && is_alight(t));
         let fire = self.blade_sears() || flames().any(|t| near(t.x, t.y, WALKS)) || self.fires.iter().any(|f| f.heat > 0.35 && near(f.x as f32 + 0.5, f.y as f32 + 0.5, WALKS));
         // Not where it would have come back along the floor.
         if fire && self.fuel_on(it.0, it.1) > 0.8 && self.fuel_on(me.0, me.1) <= 0.8 { return Stuff::ALL.into_iter().find(|s| s.row().tinder > 0. && self.pools.on(it.0, it.1, |o| o == *s) > 0.).map(Some); }
-        flames().any(|t| (t.x - m.x).hypot(t.y - m.y) < SPILLS && near(t.x, t.y, WALKS)).then_some(None)
+        // Where it would land, shoved from here: see `spill`.
+        let lands = |t: &Thing| if t.kind == ThingKind::Torch { let o = t.out(); tile(t.x + o.0 * 0.6, t.y + o.1 * 0.6) } else { let d = (t.x - p.x).hypot(t.y - p.y).max(0.01); tile(t.x + (t.x - p.x) / d, t.y + (t.y - p.y) / d) };
+        flames().any(|t| near(t.x, t.y, SHOVE_REACH) && lands(t) == it).then_some(None)
     }
     /// Doors the player has gone through with somebody after them.
     fn fate_doors(&mut self) {
@@ -225,7 +232,7 @@ impl World {
         let c = d.center();
         // Whoever is in the doorway now, and was not on the player's side of it.
         let over = |m: &Mob| { let was = if d.across { (m.px - c.0) * side.0 } else { (m.py - c.1) * side.1 }; was <= 0. };
-        if let Some(m) = self.mobs.iter().find(|m| m.walks() && !m.gone && matches!(m.mode, Mode::Chase | Mode::Seek) && (m.x - c.0).hypot(m.y - c.1) < 0.6 && over(m)) { self.fate.through = Some((m.id, time)); }
+        if let Some(m) = self.mobs.iter().find(|m| m.walks() && !m.gone && matches!(m.mode, Mode::Chase | Mode::Seek) && (m.x - c.0).hypot(m.y - c.1) < 0.6 && over(m)) { let id = m.id; self.fate.through.retain(|t| t.0 != id && time - t.1 < LET_IN); self.fate.through.push((id, time)); }
     }
 
     // ------------------------------------------------------------ things tried

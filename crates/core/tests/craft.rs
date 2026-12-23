@@ -192,7 +192,8 @@ fn bile_eats_his_iron_and_then_yours() {
     assert!(w.mobs[0].body.worn < dry.mobs[0].body.worn, "{} against {}", w.mobs[0].body.worn, dry.mobs[0].body.worn);
     assert!(w.player.gear.dull[0] > dry.player.gear.dull[0]);
     assert!(w.player.gear.bound.coats[0].is_none());
-    assert!((all(&w) - had).abs() < 0.05);
+    // Nothing is lost by it; and the first time in a run it pays.
+    assert!((all(&w) - had - w.fate.tries() as f32 * gem_core::tuning::fate::PAYS).abs() < 0.05);
     // Bound in something it does not eat, the blade is safe from it.
     let mut w = empty();
     guard(&mut w, 7.2, true);

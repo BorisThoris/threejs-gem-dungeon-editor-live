@@ -603,9 +603,8 @@ pub mod fate {
     /// How far from where a blow came from whoever dealt it is, at most. Past what angle something is behind the player.
     pub const SAME_SPOT: f32 = 0.15;
     pub const BEHIND: f32 = 1.9;
-    /// Near enough to have been got to; how far a flame falls from where it stood; and near enough to strike.
+    /// Near enough to have been got to; and near enough to strike.
     pub const WALKS: f32 = 3.5;
-    pub const SPILLS: f32 = 1.5;
     pub const THROAT: f32 = 3.;
     /// Seconds for which plates have lain there; and between going through a door and being struck by who came after.
     pub const LAIN: f32 = 3.;

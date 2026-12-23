@@ -23,19 +23,19 @@ pub fn advice(h: Help) -> String {
         Help::Wear => "A dead man's plates lay near. They would have stopped that blow.".into(),
         Help::Charge(s) => format!("It stood in {}, and you had the ether for a shot into it.", name(s)),
         Help::Burn(Some(s)) => format!("It stood in {}, with fire close by to light it.", name(s)),
-        Help::Burn(None) => "There was a flame beside it, to be knocked over onto it.".into(),
+        Help::Burn(None) => "There was a flame above it, to be knocked down onto it.".into(),
         Help::Bar => "It came through a door that you had the planks to bar.".into(),
-        Help::Still => "Set would have stopped it for a moment, and you had the ether.".into(),
-        Help::Douse => "Set would have put that fire out, and you had the ether.".into(),
+        Help::Still => "A working of Set would have stopped it for a moment. You had the ether.".into(),
+        Help::Douse => "A working of Set would have stilled what burnt under you. You had the ether.".into(),
     }
 }
 /// The lives before the last one, in a line. Empty when there were none.
 pub fn before(w: &World) -> String {
     let all = &w.fate.losses;
     let last = if w.phase == gem_core::Phase::Lost { 1 } else { 0 };
-    let cost = |l: &Loss| format!("{} on floor {}", l.by, l.depth);
+    let cost = |l: &Loss| format!("{} (floor {})", l.by, l.depth);
     let told: Vec<String> = all[..all.len().saturating_sub(last)].iter().rev().take(3).rev().map(cost).collect();
-    if told.is_empty() { String::new() } else { format!("Lives went to {}.", told.join(", ")) }
+    if told.is_empty() { String::new() } else { format!("Lives went to {}.", told.join("; ")) }
 }
 /// How much of what there is to try has been.
 pub fn tried(w: &World) -> String { format!("{} of {} pairs", w.fate.tries(), MEETINGS.len()) }

@@ -2,7 +2,7 @@
 
 use gem_core::bot::Bot;
 use gem_core::fate::Help;
-use gem_core::map::{Biome, DoorKind, MobKind};
+use gem_core::map::{Biome, DoorKind, MobKind, ThingKind};
 use gem_core::tuning::{DT, fate::*};
 use gem_core::*;
 use gem_matter::Stuff;
@@ -35,7 +35,7 @@ struct Death { end: World, past: VecDeque<World> }
 #[track_caller]
 fn dies(mut w: World, mut does: impl FnMut(&World) -> Input) -> Death {
     let mut past = VecDeque::new();
-    for _ in 0..60 * 20 {
+    for _ in 0..60 * 40 {
         past.push_back(w.clone());
         if past.len() > 60 * 4 { past.pop_front(); }
         let i = does(&w);
@@ -101,6 +101,7 @@ fn a_shot_into_what_it_stood_in_would_have_stopped_it() {
     // Where it will stand.
     let mut w = room();
     comes(&mut w, MobKind::Clockwork, 9.5, 6., false);
+    w.player.weapons = vec![Weapon::Sword, Weapon::Pistol];
     let dry = dies(w.clone(), still).end;
     let at = (dry.mobs[0].x, dry.mobs[0].y);
     w.lab_pour(Stuff::Water, at.0, at.1 - 0.3);
@@ -112,10 +113,10 @@ fn a_shot_into_what_it_stood_in_would_have_stopped_it() {
     w.player.ether = 10.;
     let d = dies(w.clone(), still);
     assert_eq!(d.end.fate.help, [Help::Charge(Stuff::Water)]);
-    let shoots = |w: &World, k: u32| { let m = &w.mobs[0]; Input { aim: Some(to(w, m.x, m.y)), attack: k > 25, ..Default::default() } };
-    let mut early = d;
-    for w in &mut early.past { w.equip(Weapon::Pistol); }
-    early.helps(0.7, 0.5, shoots, |w| Input { aim: Some(to(w, w.mobs[0].x, w.mobs[0].y)), ..Default::default() });
+    // The gun is the next thing to hand.
+    let shoots = |w: &World, k: u32| { let m = &w.mobs[0]; Input { aim: Some(to(w, m.x, m.y)), next: k == 0, attack: k > 25, ..Default::default() } };
+    let end = d.helps(0.7, 0.5, shoots, still);
+    assert!(end.player.ether < 10. && end.player.weapon == Weapon::Pistol);
     // And not when the player is in the same water.
     for y in [8.6, 9., 9.5, 9.5] { w.lab_pour(Stuff::Water, 9.5, y); }
     assert_eq!(dies(w, still).end.fate.help, []);
@@ -128,7 +129,7 @@ fn fire_would_have_dealt_with_it() {
     let (fx, fy) = lab::FIRE;
     (w.player.x, w.player.y) = (fx - 1.3, fy);
     let west = |_: &World| Input { aim: Some(PI), ..Default::default() };
-    comes(&mut w, MobKind::Bonehand, 8.5, fy, false);
+    comes(&mut w, MobKind::Bonehand, 5.7, fy, false);
     let dry = dies(w.clone(), west);
     assert!(!dry.end.fate.help.iter().any(|h| matches!(h, Help::Burn(Some(_)))), "{:?}", dry.end.fate.help);
     let at = dry.end.mobs[0].x;
@@ -137,10 +138,24 @@ fn fire_would_have_dealt_with_it() {
     let d = dies(w, west);
     d.says(Help::Burn(Some(Stuff::Oil)));
     // Through the coals with the blade, and then at whoever is there.
-    let mut early = d;
-    for w in &mut early.past { w.player.weapon = Weapon::Sword; }
-    let end = early.helps(2.6, 1., |w, k| { let m = &w.mobs[0]; if k < 45 { Input { aim: Some(0.), attack: k == 0, ..Default::default() } } else { Input { aim: Some(to(w, m.x, m.y)), pitch: -0.5, attack: true, ..Default::default() } } }, west);
-    assert!(end.mobs[0].burning() || end.mobs[0].mode == Mode::Dead);
+    let it = |w: &World| w.mobs.first().map_or((5.7, fy), |m| (m.x, m.y));
+    let end = d.helps(2.6, 1., |w, k| { let m = it(w); if k < 45 { Input { aim: Some(0.), attack: k == 0, ..Default::default() } } else { Input { aim: Some(to(w, m.0, m.1)), pitch: -0.5, attack: true, ..Default::default() } } }, west);
+    assert!(end.mobs.iter().all(|m| m.burning() || m.mode == Mode::Dead));
+}
+
+#[test]
+fn a_torch_on_the_wall_behind_it_would_have_dealt_with_it() {
+    let mut w = room();
+    (w.player.x, w.player.y) = (9.5, 3.6);
+    let id = comes(&mut w, MobKind::Bonehand, 9.5, 2.45, false);
+    let m = w.mobs.iter_mut().find(|m| m.id == id).unwrap();
+    (m.mode, m.timer) = (Mode::Stagger, 3.);
+    assert_eq!(dies(w.clone(), still).end.fate.help, []);
+    w.floor.add_thing(ThingKind::Torch, 9.5, 2.05, 0).face = FRAC_PI_2;
+    let d = dies(w, still);
+    assert_eq!(d.end.fate.help, [Help::Burn(None)]);
+    let end = d.helps(2.5, 1., |w, k| Input { shove: k == 0, ..still(w) }, still);
+    assert!(end.mobs.iter().all(|m| m.burning() || m.mode == Mode::Dead), "{:?}", end.mobs[0].mode);
 }
 
 /// Another real floor, the player on this side of a door, and somebody coming from beyond it.
@@ -251,9 +266,9 @@ fn it_is_written_down_what_mattered() {
 fn it_has_an_end() {
     let mut w = room();
     comes(&mut w, MobKind::Bonehand, 9.5, 6., false);
-    w.player.lives = 12;
+    (w.player.lives, w.player.max_lives) = (10, 10);
     let d = dies(w, still).end;
-    assert_eq!((d.fate.losses.len(), d.stats.lives_lost), (LOSSES, 12));
+    assert_eq!((d.fate.losses.len(), d.stats.lives_lost), (LOSSES, 10));
     assert!(d.fate.losses.windows(2).all(|l| l[0].at < l[1].at) && d.fate.help.len() <= HELPS);
 }
 
@@ -348,8 +363,8 @@ fn a_save_is_no_way_to_be_paid_twice() {
 fn deeds_that_ask_for_understanding() {
     // Two in armour in one pool, nearly done for, and a charge into it.
     let mut w = room();
-    for y in [5.8, 6.2, 6.6, 6.2] { w.lab_pour(Stuff::Water, 9.2, y); w.lab_pour(Stuff::Water, 9.8, y); }
-    for x in [9.2, 9.8] { let id = w.lab_guard(x, 6.2, true); let m = w.mobs.iter_mut().find(|m| m.id == id).unwrap(); (m.hp, m.timer) = (3, 60.); m.set(Mode::Stagger); }
+    for y in [6., 6.4, 6.2, 6.2] { for x in [8.6, 9., 9.5, 10., 10.4] { w.lab_pour(Stuff::Water, x, y); } }
+    for x in [8.6, 10.4] { let id = w.lab_guard(x, 6.2, true); let m = w.mobs.iter_mut().find(|m| m.id == id).unwrap(); (m.hp, m.timer) = (3, 60.); m.set(Mode::Stagger); }
     (w.player.charges, w.player.ether, w.player.lives) = (0, 20., 9);
     w.equip(Weapon::Pistol);
     // Down at the water before them.
@@ -360,8 +375,8 @@ fn deeds_that_ask_for_understanding() {
     let mut w = room();
     let id = w.lab_guard(9.5, 8.3, true);
     w.player.lives = 9;
-    for k in 0..60 * 20 { for m in &mut w.mobs { if m.mode != Mode::Dead { m.set(Mode::Stagger); m.timer = 60.; } } w.step(&Input { attack: k % 2 == 0, ..still(&w) }); }
-    assert!(w.mobs.iter().any(|m| m.id == id && m.mode == Mode::Dead) || w.stats.kills == 1);
+    for k in 0..60 * 20 { for m in &mut w.mobs { if m.mode != Mode::Dead { m.set(Mode::Stagger); (m.timer, m.x, m.y) = (60., 9.5, 8.3); } } w.step(&Input { attack: k % 2 == 0, ..still(&w) }); }
+    assert!(!w.mobs.iter().any(|m| m.id == id && m.mode != Mode::Dead), "{:?}", w.mobs[0].hp);
     assert!(!w.deeds.contains(&Deed::Unscathed), "{:?}", w.deeds);
 }
 #[test]
@@ -370,14 +385,14 @@ fn three_things_in_one_fight_and_six_in_a_run() {
     w.player.lives = 9;
     let id = w.lab_guard(9.5, 5.5, true);
     let hold = |w: &mut World| for m in &mut w.mobs { if m.id == id { m.set(Mode::Stagger); (m.timer, m.hp, m.x, m.y) = (60., 4, 9.5, 5.5); } };
-    // Oil and then tallow with a lit blade, and then ice.
-    for (k, s) in [Stuff::Oil, Stuff::Tallow, Stuff::Ice].into_iter().enumerate() {
+    // Oil with a lit blade, and tallow, and then water on a fire of their own.
+    for (k, s) in [Stuff::Oil, Stuff::Tallow, Stuff::Oil].into_iter().enumerate() {
         assert!(!w.deeds.contains(&Deed::ThreeWays), "{k}");
         let x = 7.5 + 2. * k as f32;
         (w.player.x, w.player.y) = (x, 9.5);
         w.lab_pour(s, x, 8.3);
         w.lab_blade();
-        for k in 0..50 { hold(&mut w); w.step(&Input { pitch: -0.75, attack: k == 0, ..still(&w) }); }
+        for i in 0..90 { hold(&mut w); if k == 2 && i > 60 && i % 5 == 0 { w.lab_pour(Stuff::Water, x, 8.3); } w.step(&Input { pitch: -0.75, attack: i == 0, ..still(&w) }); }
     }
     assert!(w.deeds.contains(&Deed::ThreeWays), "{:b} {:?}", w.fate.tried, w.deeds);
     assert!(!w.deeds.contains(&Deed::Assayer));
@@ -410,7 +425,7 @@ fn what_two_hundred_deaths_were_told() {
             }
             if w.phase != Phase::Lost { continue; }
             let mut tried = vec![];
-            for h in &w.fate.help { if let Some(ok) = carry(&w, &past, *h) { tried.push((*h, ok)); } }
+            for h in &w.fate.help { if let Some(ok) = carry(&w, &past, *h) { tried.push((*h, ok, bot_alone(&w, &past))); } }
             let p = &w.player;
             let near: Vec<String> = w.mobs.iter().filter(|m| !m.gone && m.mode != Mode::Dead && (m.x - p.x).hypot(m.y - p.y) < 3.).map(|m| format!("{:?}/{:?}", m.kind, m.mode)).collect();
             let gun = p.weapons.iter().any(|w| w.info().balls > 0);
@@ -425,8 +440,8 @@ fn what_two_hundred_deaths_were_told() {
     for h in all.iter().flat_map(|a| &a.0) { *n.entry(format!("{h:?}")).or_insert(0) += 1; }
     println!("{n:?}");
     let mut done = std::collections::BTreeMap::new();
-    for (h, ok) in all.iter().flat_map(|a| &a.1) { let e = done.entry(format!("{h:?}")).or_insert((0, 0)); e.1 += 1; e.0 += *ok as i32; }
-    println!("carried out, and alive a second after the death (helped, of): {done:?}");
+    for (h, ok, alone) in all.iter().flat_map(|a| &a.1) { let e = done.entry(format!("{h:?}")).or_insert((0, 0, 0)); e.1 += *alone as i32; e.2 += 1; e.0 += *ok as i32; }
+    println!("carried out, and alive a second after the death (with it, the same bot without it, of): {done:?}");
     println!("pairs tried in a run, by how many runs: {:?}", (0..8).map(|k| all.iter().filter(|a| a.2 == k).count()).collect::<Vec<_>>());
     for a in &all { println!("{}", a.3); }
     assert!(all.len() >= 200);
@@ -434,16 +449,22 @@ fn what_two_hundred_deaths_were_told() {
 /// Does as it is told from some moment before the end, and says whether that got the player past it. None for what takes more than a press.
 fn carry(end: &World, past: &VecDeque<World>, h: Help) -> Option<bool> {
     if !matches!(h, Help::Drink | Help::Still | Help::Douse) { return None; }
+    Some(plays_on(end, past, Some(h)))
+}
+/// What becomes of it from the same moment when nobody is told anything.
+fn bot_alone(end: &World, past: &VecDeque<World>) -> bool { plays_on(end, past, None) }
+fn plays_on(end: &World, past: &VecDeque<World>, h: Option<Help>) -> bool {
     let foe = |w: &World| w.mobs.iter().filter(|m| m.fightable()).map(|m| ((m.x - w.player.x).hypot(m.y - w.player.y), m)).min_by(|a, b| a.0.total_cmp(&b.0)).map(|m| to(w, m.1.x, m.1.y));
-    Some(past.iter().rev().filter(|w| end.time - w.time > 0.1).any(|from| {
+    // One moment, half a second before the end or a little less.
+    past.iter().find(|w| end.time - w.time < 0.5).is_some_and(|from| {
         let (mut w, mut bot) = (from.clone(), Bot::new(true));
         w.player.craft.power = powers::Power::Set;
         let slot = w.player.items.iter().position(|i| *i == Item::Healing).map_or(0, |i| i as u8 + 1);
         for k in 0..((end.time + 1. - from.time) / DT) as u32 {
             let i = match h {
-                Help::Drink if k == 0 => Input { slot, ..Default::default() },
-                Help::Still if k < 3 => Input { power: k == 1, aim: foe(&w), ..Default::default() },
-                Help::Douse if k < 3 => Input { power: k == 1, pitch: -1.2, ..Default::default() },
+                Some(Help::Drink) if k == 0 => Input { slot, ..Default::default() },
+                Some(Help::Still) if k < 3 => Input { power: k == 1, aim: foe(&w), ..Default::default() },
+                Some(Help::Douse) if k < 3 => Input { power: k == 1, pitch: -1.2, ..Default::default() },
                 _ => bot.play(&w),
             };
             w.step(&i);
@@ -451,5 +472,5 @@ fn carry(end: &World, past: &VecDeque<World>, h: Help) -> Option<bool> {
             if w.phase == Phase::Lost { return false; }
         }
         true
-    }))
+    })
 }
