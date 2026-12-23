@@ -1,0 +1,39 @@
+//! A few seconds of `examples/fuzz.rs`, the same ones every time; and what the long runs of it have found, each as small as it goes.
+
+#[allow(dead_code)]
+#[path = "../examples/fuzz.rs"]
+mod fuzz;
+
+use fuzz::{Mode, Op, Play, Start, Watch, replay, run};
+use gem_core::play::check;
+use gem_core::*;
+
+/// Some of every mode, and each of them the same when it is played again.
+#[test]
+fn nothing_breaks_in_a_few_seconds_of_anything() {
+    let (mut refused, mut read) = (0, 0);
+    for (mode, runs, long) in [(Mode::Mixed, 2, 6000), (Mode::Deep, 4, 4000), (Mode::Chaos, 4, 2500), (Mode::Odd, 4, 2500), (Mode::Habit, 6, 3000), (Mode::Lab, 8, 600), (Mode::Raw, 8, 600), (Mode::Save, 60, 40), (Mode::Scene, 24, 40)] {
+        for seed in 0..runs {
+            let (_, _, seen, bad) = run(mode, seed, long, false, seed % 2 == 0);
+            if let Some(b) = bad { panic!("{mode:?} {seed} at {}: {}", b.at, b.what); }
+            if mode == Mode::Save { if seen.refused { refused += 1 } else { read += 1 } }
+        }
+    }
+    assert!(refused > 5 && read > 5, "saves that somebody has been at: {refused} refused and {read} read");
+}
+
+/// The numbers that say whether two worlds are the same tell them apart when they are not.
+#[test]
+fn a_difference_is_seen() {
+    let from = Start::New(5, 0);
+    let steps = |last: Input| { let mut p = Play::new(&from).unwrap(); for k in 0..90 { p.go(&Op::Step(if k == 60 { last } else { Input::default() })).unwrap(); } p.w };
+    let (a, b) = (steps(Input::default()), steps(Input::default()));
+    assert_eq!(check::differs(&a, &b), None);
+    assert!(check::differs(&a, &steps(Input { attack: true, ..Input::default() })).is_some());
+    let mut c = a.clone();
+    c.stats.kills += 1;
+    assert_eq!(check::differs(&a, &c), Some("run"));
+    c.player.lives = c.player.max_lives + 1;
+    assert!(check::step(&c).is_err());
+    let _ = replay(&from, &[], Watch { twin: None, marks: false, soft: false });
+}
