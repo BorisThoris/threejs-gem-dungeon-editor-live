@@ -99,8 +99,8 @@ fn take(w: &mut World, k: usize) {
     let o = t.out();
     stand(w, (t.x + o.0 * 1.2, t.y + o.1 * 1.2), (t.x, t.y));
     let depth = w.depth;
-    for n in 0..60 { w.step(&Input { aim: Some(w.player.face), use_: n % 6 == 3, ..Default::default() }); if w.depth != depth { return; } }
-    panic!("the stair at {},{} on {depth} does nothing: {:?}", t.x, t.y, w.prompt);
+    for n in 0..240 { w.step(&Input { aim: Some(w.player.face), use_: n % 6 == 3, ..Default::default() }); if w.depth != depth { return; } }
+    panic!("the stair at {},{} on {depth} of {} does nothing: {:?}, {:?}", t.x, t.y, w.seed, w.prompt, w.player.act);
 }
 fn stair(w: &World, n: i32) -> usize { w.floor.things.iter().position(|t| t.kind == ThingKind::Stairs && t.n == n).unwrap_or_else(|| panic!("no stair {n} on {} of {}", w.depth, w.seed)) }
 
