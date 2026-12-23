@@ -120,6 +120,7 @@ impl World {
             Ev::Arc => format!("a charge ran through {:.0} wet cells", e.n),
             Ev::Freeze => format!("{:.0} cells went to ice", e.n),
             Ev::IceBreaks => format!("ice broke: {:.0} grains", e.n),
+            Ev::PieceDown => format!("{} came down: {} grains' weight at {:.1} a second", Stuff::ALL.get(e.n as usize).map_or("something", |s| s.row().name), e.cells, e.n.fract() * 10.),
             Ev::PillarGives => "a pillar gives: more is asked of what is left than that bears".into(),
             Ev::RoofFall => "the roof came down where it hung lowest".into(),
             Ev::WallFall => "a cracked wall has had all it can take".into(),
