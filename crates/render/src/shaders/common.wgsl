@@ -109,7 +109,12 @@ fn beam(dir: vec3f) -> f32 { let c = dot(dir, g.fwd.xyz); return smoothstep(0.86
 fn hash(p: vec2f) -> f32 { var q = fract(vec3f(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 fn noise(p: vec2f) -> f32 {
     let i = floor(p); let f = fract(p); let u = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash(i), hash(i + vec2f(1.0, 0.0)), u.x), mix(hash(i + vec2f(0.0, 1.0)), hash(i + vec2f(1.0, 1.0)), u.x), u.y);
+    // `hash` at the four corners in one go: noise is asked for in so many places that its length counts.
+    let x = fract((i.xxxx + vec4f(0.0, 1.0, 0.0, 1.0)) * 0.1031); let y = fract((i.yyyy + vec4f(0.0, 0.0, 1.0, 1.0)) * 0.1031);
+    let d = x * (y + 33.33) + y * (x + 33.33) + x * (x + 33.33);
+    let h = fract((x + y + 2.0 * d) * (x + d));
+    let k = mix(h.xz, h.yw, u.x);
+    return mix(k.x, k.y, u.y);
 }
 /// The wind at a place: gusts, going the way it blows. `Sky::gust` says the same.
 fn blows_at(p: vec2f) -> vec2f {
