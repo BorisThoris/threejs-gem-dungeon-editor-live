@@ -722,12 +722,17 @@ impl World {
     /// Grains that have reached a body find a place on it. Enough of them with nobody to go to make one.
     fn join(&mut self) {
         let mut mobs = std::mem::take(&mut self.mobs);
+        // Whoever can take any at all, asked once: most grains are on their way to one that is still far off.
+        let mut open: Vec<(u32, f32, f32, usize)> = mobs.iter().enumerate().filter(|(_, m)| m.h < 1.2 && !m.gone && m.mode != Mode::Dead && !m.whole() && !m.burning()).map(|(i, m)| (m.id + 1, m.x, m.y, i)).collect();
         // So many find a place in a step; the others wait at its feet.
         let (mut k, mut turns) = (0, JOIN_AT_ONCE);
-        while k < self.grains.len() && turns > 0 {
-            let g = self.grains[k];
+        while k < self.grains.len() && turns > 0 && !open.is_empty() {
+            let g = &self.grains[k];
             if g.mind != Mind::Creep || g.host == 0 || g.pinned { k += 1; continue; }
-            let Some(m) = mobs.iter_mut().find(|m| m.id + 1 == g.host && (m.x - g.x).hypot(m.y - g.y) < 0.55 && m.h < 1.2 && !m.gone && m.mode != Mode::Dead && !m.whole() && !m.burning()) else { k += 1; continue };
+            // The square says no to nearly all of them, with room to spare; the rest are measured.
+            let at_its_feet = |o: &(u32, f32, f32, usize)| { let (dx, dy) = (o.1 - g.x, o.2 - g.y); o.0 == g.host && dx * dx + dy * dy < 0.31 && dx.hypot(dy) < 0.55 };
+            let Some(o) = open.iter().position(at_its_feet) else { k += 1; continue };
+            let (g, m) = (*g, &mut mobs[open[o].3]);
             turns -= 1;
             let p = plan(m.figure());
             let n = p.slots.len();
@@ -740,6 +745,7 @@ impl World {
             m.body.knit += 1;
             m.hp = m.hp.max((m.max_hp as f32 * m.mass()).floor() as i32);
             if m.body.knit >= KNITS || m.whole() { let n = std::mem::take(&mut m.body.knit); self.events.push(Event { kind: Ev::Knit, x: m.x, y: m.y, h: m.h + 0.9, n: m.id as f32, cells: n as u64, mob: Some(m.kind) }); }
+            if m.whole() { open.swap_remove(o); }
             self.grains.swap_remove(k);
         }
         mobs.append(&mut self.mobs);
