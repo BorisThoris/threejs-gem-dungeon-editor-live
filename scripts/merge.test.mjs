@@ -106,6 +106,15 @@ test('one name at two spots of one conflict is refused too', () => {
   assert.deepEqual([r.text, r.settled, r.refused], [text, [], [{ line: 2, why: 'both added `X`' }]]);
 });
 
+test('a base in conflict with itself holds up only the conflicts it is in', () => {
+  const nested = '<<<<<<<<< one\n    1\n=========\n    2\n>>>>>>>>> two\n', put = (x, y) => `enum E {\n${x}    Z,\n}\nfn f() -> u8 {\n${y}}\n`;
+  const left = marked('    3\n', nested, '    4\n'), sides = [put('    X,\n', '    3\n'), put('', nested), put('    Y,\n', '    4\n')];
+  const r = settleFile(put(marked('    X,\n', '', '    Y,\n'), left), sides);
+  assert.equal(r.text, put('    X,\n    Y,\n', left));
+  assert.deepEqual(r.refused.map((s) => s.why), ['the common ancestor is itself in conflict']);
+  assert.equal(settleFile(put(marked('    X,\n', '', '    Y,\n'), left), [sides[0], sides[1], sides[1]]).settled.length, 0);
+});
+
 /** A repository of its own with `base`, and the two sides of it: { file: text, or null to delete }. */
 function repository(t, base, ours, theirs) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'merge-test-'));

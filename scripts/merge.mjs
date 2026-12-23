@@ -482,7 +482,8 @@ export function settleFile(marked, sides, veto = new Map()) {
   }
   sides = sides.map((s) => s.replaceAll('\r\n', '\n'));
   const back = (s) => (crlf ? s.replaceAll('\n', '\r\n') : s);
-  if (sides.some((s) => MARK.test(s))) return refuseAll(back(marked), 'the file has lines of its own that look like markers');
+  // The base may have some, where two branches have merged each other before: only the conflicts that hold them are refused.
+  if (MARK.test(sides[0]) || MARK.test(sides[2])) return refuseAll(back(marked), 'the file has lines of its own that look like markers');
   const settled = [], refused = [], woven = new Set(), given = marked;
   // `as` is the file with ours where a conflict is left, to know what a later one stands in.
   let text = '', as = '', from = 0;
