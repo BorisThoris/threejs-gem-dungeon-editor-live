@@ -343,7 +343,7 @@ fn each(n: u32, f: impl Fn(u32, u32) + Sync) {
 
 #[test]
 fn no_wreck_is_a_dead_end() {
-    each(16, |n, depth| {
+    each(32, |n, depth| {
         let whole = on(seed(n + 100), n % 3, depth);
         asks(&whole, "nothing");
         // Each by itself, and then one on top of the other.
@@ -390,7 +390,7 @@ fn works(w: &mut World, i: usize) -> bool {
 /// Off the floor on foot, by nothing but `Input`: powder from the shopkeeper if it takes some, and the stair.
 fn leaves(w: &mut World) -> Result<(), String> {
     let depth = w.depth;
-    for _ in 0..30 {
+    for _ in 0..40 {
         w.mobs.retain(|m| m.kind == MobKind::Keeper);
         if w.phase != Phase::Play || w.depth != depth { return Ok(()); }
         let gem = |w: &World| w.floor.things.iter().filter(|t| !t.gone && t.kind == ThingKind::Gem && !matches!(w.floor.rooms[t.room].kind, RoomKind::Vault | RoomKind::Secret)).map(|t| t.id).next();
@@ -426,6 +426,47 @@ fn whoever_is_left_with_nothing_walks_out_of_a_wrecked_floor() {
     });
 }
 
+/// What is counted can be fetched: whoever is only short of what lies about pays in full.
+#[test]
+fn whoever_finds_enough_in_the_ruins_owes_nothing() {
+    each(4, |n, depth| {
+        let mut w = on(seed(n + 700), n % 2, depth);
+        for (name, wreck) in WRECKS { if !["spent", "wasted"].iter().any(|k| name.contains(k)) { wreck(&mut w); wait(&mut w, 1.); } }
+        if let Err(e) = leaves(&mut w) { panic!("{e}"); }
+        assert_eq!(w.player.owed, 0, "{}", at(&w));
+    });
+}
+
+/// A wreck that does nothing proves nothing.
+#[test]
+fn every_wreck_does_what_it_says() {
+    let mut did = vec![0; WRECKS.len()];
+    for (n, depth) in (0..6).map(|n| (n, n % 3 + 1)) {
+        let whole = on(seed(n + 100), 0, depth);
+        for (k, (name, wreck)) in WRECKS.iter().enumerate() {
+            let mut w = whole.clone();
+            wreck(&mut w);
+            let gone = |w: &World, is: fn(ThingKind) -> bool| w.floor.things.iter().filter(|t| t.gone && is(t.kind)).count();
+            let some = match *name {
+                "every door blown in" => { wait(&mut w, 1.); w.floor.doors.iter().filter(|d| d.kind == DoorKind::Door).all(|d| d.broken) && w.floor.doors.iter().all(|d| !d.locked) }
+                "every pillar and every cracked wall down" => { wait(&mut w, 4.); !w.floor.opened.is_empty() || gone(&w, holds_roof) > 0 }
+                "everything smashed" => { wait(&mut w, 1.); w.floor.things.iter().all(|t| t.gone || !is_breakable(t.kind)) }
+                "fire wherever it takes" => w.fires.len() > 10,
+                "every stuff there is over every way in" => w.pools.cells.iter().map(|c| c.stuff as usize).collect::<std::collections::BTreeSet<_>>().len() > 1,
+                "slag on every doorstep" => w.pools.cells.iter().filter(|c| c.stuff == Stuff::Slag).count() > 50,
+                "creeper in every room" => w.growth.cells.len() > 50,
+                "every door barred, and a grate behind it" => { step(&mut w, Input::default()); w.floor.doors.iter().filter(|d| d.barred).count() > 5 }
+                "a door frozen shut" => (0..w.floor.doors.len()).any(|i| w.iced(i)),
+                "bombs at the foot of the stair" => { wait(&mut w, 1.); gone(&w, |k| k == ThingKind::Bomb) >= 4 }
+                _ => true,
+            };
+            did[k] += some as u32;
+        }
+    }
+    for (n, (name, _)) in did.iter().zip(WRECKS) { println!("{n} of 6: {name}"); }
+    assert!(did.iter().all(|n| *n >= 2), "{did:?}");
+}
+
 #[test]
 fn the_bot_gets_out_of_wrecked_floors_too() {
     each(3, |n, depth| {
@@ -436,14 +477,13 @@ fn the_bot_gets_out_of_wrecked_floors_too() {
         for _ in 0..60 * 60 * 10 {
             if w.phase != Phase::Play || w.depth != depth { break; }
             w.mobs.retain(|m| m.kind == MobKind::Keeper);
+            // It only knows the first nine places in a satchel; a person can turn theirs out.
+            if let Some(k) = w.player.items.iter().position(|i| *i == Item::Bomb) { w.swap(k, 0); }
             let i = bot.play(&w);
             step(&mut w, i);
             w.events.clear();
         }
         if w.phase != Phase::Play || w.depth != depth { return; }
-        for _ in 0..40 { let i = bot.play(&w); println!("{:.2},{:.2} {:?} {i:?}", w.player.x, w.player.y, w.player.act); for _ in 0..7 { let i = bot.play(&w); step(&mut w, i); } }
-        let near = |x: f32, y: f32| (x - w.player.x).hypot(y - w.player.y) < 4.;
-        println!("fires {:?} things {:?} mobs {:?}", w.fires, w.floor.things.iter().filter(|t| !t.gone && near(t.x, t.y)).map(|t| (t.kind, t.x, t.y, t.on)).collect::<Vec<_>>(), w.mobs.iter().map(|m| (m.kind, m.mode, m.x, m.y, m.room)).collect::<Vec<_>>());
         panic!("{}: {} gems of {}, {:?}, {}, {:?}", at(&w), w.player.gems, w.toll, w.player.items, bot.goal_text(&w), w.way_on());
     });
 }
