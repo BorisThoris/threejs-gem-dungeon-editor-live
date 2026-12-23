@@ -261,7 +261,7 @@ impl World {
         // Several that settle together are one sound.
         if self.time - self.building.eased < CRASH_EVERY { return; }
         self.building.eased = self.time;
-        let of = crate::tread::faced(self.floor.built_at(tile));
+        let of = self.floor.faced(tile);
         self.events.push(Event { kind: Ev::Holds, x: f.x, y: f.y, h: top, n: of as usize as f32, ..Default::default() });
     }
     /// It lets go: there is a hole where it was, and it is on its way.

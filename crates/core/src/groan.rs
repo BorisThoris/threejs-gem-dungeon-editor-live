@@ -144,7 +144,10 @@ mod tests {
             let mut w = World::lab_weak(seed);
             hurt(&mut w, 0.1);
             w.building.weak.truncate(1);
-            let wood = w.floor.faced(w.floor.idx(w.player.x, w.player.y)) == Stuff::Wood;
+            // Asked where the wall begins: whoever looks at it from two steps off may stand in the next room already.
+            let k = w.building.weak[0];
+            let (dx, dy) = ((w.player.x - k.x as f32 - 0.5).signum() * ((w.player.x - k.x as f32 - 0.5).abs() > 0.5) as u8 as f32, (w.player.y - k.y as f32 - 0.5).signum() * ((w.player.y - k.y as f32 - 0.5).abs() > 0.5) as u8 as f32);
+            let wood = w.floor.faced(w.floor.idx(k.x as f32 + 0.5 + dx, k.y as f32 + 0.5 + dy)) == Stuff::Wood;
             if std::mem::replace(&mut both[wood as usize], true) { continue; }
             let said = groans(&mut w, 10.);
             assert!(!said.is_empty() && said.iter().all(|e| e.n as usize == if wood { Stuff::Wood } else { Stuff::Stone } as usize), "{seed} {wood}");
