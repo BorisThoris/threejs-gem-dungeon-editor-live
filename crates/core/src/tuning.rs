@@ -1021,4 +1021,6 @@ pub mod elder {
     pub const ENDS: f32 = 0.08;
     pub const EATEN: f32 = 0.3;
     pub const BOMB_BITES: i32 = 14;
+    /// How many times the bite of any other tree a blow takes out of it: its wood is old, and what is cut out of a wall has to be seen.
+    pub const BITE: f32 = 6.;
 }

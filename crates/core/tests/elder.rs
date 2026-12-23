@@ -81,7 +81,7 @@ fn an_axe_goes_into_a_root_and_the_tree_stands() {
     for _ in 0..12 { for k in 0..60 { w.step(&Input { attack: k < 4, ..look }); } }
     let p = w.prop(i).expect("a blow left a mark");
     println!("{} of {all} left after twelve blows", p.body.left);
-    assert!(p.body.left < all && p.body.left as f32 > all as f32 * 0.9, "{} of {all}", p.body.left);
+    assert!(p.body.left + 200 < all && p.body.left as f32 > all as f32 * 0.9, "{} of {all}", p.body.left);
     assert!(!w.floor.things[i].gone);
     w.audit().unwrap();
 }
@@ -101,4 +101,18 @@ fn a_fire_at_its_foot_leaves_a_scar_and_goes_out() {
     println!("{} of {all} wood left, {} alight", wood(&w), p.body.hot);
     assert!(p.body.skin.iter().filter(|s| s.held && s.rgb == [26, 22, 22]).count() > 60, "a scar");
     assert!(p.body.hot == 0 && wood(&w) > all * 8 / 10);
+}
+
+#[test]
+fn lightning_burns_the_top_of_it_and_leaves_the_rest() {
+    let mut w = World::lab_elder(3);
+    let i = elder(&w);
+    let slots = &plan(Figure::ElderBroad).slots;
+    let top = slots.iter().enumerate().filter(|s| s.1.stuff == Stuff::Leaf).count();
+    w.lab_bolt(elder::TREE.0, elder::TREE.1);
+    let left = |w: &World| w.prop(i).map_or(top, |p| slots.iter().zip(&p.body.skin).filter(|(s, k)| s.stuff == Stuff::Leaf && k.held).count());
+    for s in 0..60 { run(&mut w, 1.); if s % 4 == 0 { println!("{s} s: {} of {top} leaves, {} alight", left(&w), w.prop(i).map_or(0, |p| p.body.hot)); } }
+    let (left, all) = (left(&w) as f32, top as f32);
+    assert!(left < all * 0.97 && left > all * 0.5, "{left} of {all}");
+    assert!(w.prop(i).is_some_and(|p| p.body.hot == 0), "it goes out");
 }
