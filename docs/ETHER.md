@@ -308,6 +308,8 @@ In the web build the rules are compiled at speed level 2, everything else but th
 
 On the web the game has two ways to the graphics card (`card.rs`). Android is asked for WebGL 2 first, because the one tablet measured (RT7, Mali-G57) runs at 30 frames a second on it and 18 on WebGPU; everywhere else WebGPU goes first. `?webgl` and `?webgpu` force one. When the browser takes a WebGL context away the game stands still, and when it gives it back the renderer is made anew. A lost WebGPU device is not handled.
 
+Direct3D writes a function out wherever it is called, so in the browser on Windows a shader costs by its size once written out, not by its text. `compose` is therefore made twice: a short one for floors with a roof, at the start, and one for the land, when somebody first comes out there. All WebGL 2 programs together took 7.2 s there instead of 24.5 s (23 December 2026, RTX 3090, median of 3), before the ground's own programs were made shorter by a third. A test holds the sizes.
+
 ## 6. What comes next
 
 Each is playable by itself. The first is this branch.
