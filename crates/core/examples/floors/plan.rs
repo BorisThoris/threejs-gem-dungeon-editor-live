@@ -302,7 +302,8 @@ impl Plan {
         for s in &self.seen { match out.iter_mut().find(|o| (o.0.sort, &o.0.name, &o.0.more, o.0.away) == (s.sort, &s.name, &s.more, s.away)) { Some(o) => o.1 += s.n, None => out.push((s, s.n)) } }
         out
     }
-    /// All of it on one line: `key=value` with spaces between, `_` for a space in a name, `*` before a count.
+    /// All of it on one line: `key=value` with spaces between, commas in a list, `_` for a space in a name, `*` before a count. In
+    /// `found` each is `sort:name@x,y`, with `;` between.
     pub fn line(&self, found: &[&Seen]) -> String {
         let tidy = |s: &str| s.replace(' ', "_").replace(',', "");
         let mut sorts: BTreeMap<&str, Vec<String>> = BTreeMap::new();
@@ -316,7 +317,7 @@ impl Plan {
         let mut out = format!("seed={} depth={} w={} h={} rate={} toll={} free={} walk={}", self.seed, self.depth, self.floor.w, self.floor.h, self.rate.map_or("-".into(), |r| format!("{r:.1}")), self.floor.toll, self.floor.free_gems, self.walk);
         if self.played.1 > 0 { out += &format!(" steps={}/{} at={:.1},{:.1} {}", self.played.0, self.played.1, self.player.0, self.player.1, self.opts); }
         for (k, v) in sorts.iter().filter(|s| !s.1.is_empty()) { out += &format!(" {k}={}", v.join(",")); }
-        if !found.is_empty() { out += &format!(" found={}", found.iter().map(|s| format!("{}:{}@{:.1},{:.1}", s.sort, tidy(&s.name), s.x, s.y)).collect::<Vec<_>>().join(",")); }
+        if !found.is_empty() { out += &format!(" found={}", found.iter().map(|s| format!("{}:{}@{:.1},{:.1}", s.sort, tidy(&s.name), s.x, s.y)).collect::<Vec<_>>().join(";")); }
         let s = self.strangers();
         if !s.is_empty() { out += &format!(" UNKNOWN={}", s.join(",")); }
         out
