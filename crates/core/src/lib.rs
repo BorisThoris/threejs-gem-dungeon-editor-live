@@ -11,6 +11,7 @@ pub mod data;
 pub mod delve;
 pub mod doors;
 pub mod ether;
+pub mod fate;
 pub mod growth;
 mod heat;
 pub mod map;

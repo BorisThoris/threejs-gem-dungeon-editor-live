@@ -604,6 +604,7 @@ impl World {
     pub(crate) fn wound(&mut self, m: &mut Mob, damage: i32, angle: f32, push: f32, cut: Cut) {
         if m.mode == Mode::Dead { return; }
         self.emit(Ev::Hit, m.x, m.y, damage as f32);
+        if damage > 0 { self.fate_cut(m, cut); }
         if m.kind == MobKind::Keeper { return; }
         m.hurt_until = self.time + 0.14;
         (m.x, m.y, _) = nav::slide(&self.floor, m.x, m.y, angle.cos() * push, angle.sin() * push, 0.3, &self.sim.walk);
@@ -651,6 +652,7 @@ impl World {
 
     pub(crate) fn die(&mut self, m: &mut Mob) {
         let carrying = m.mode == Mode::Carry;
+        self.fate_down(m);
         self.fall(m);
         m.set(Mode::Dead);
         m.hp = 0;

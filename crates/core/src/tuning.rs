@@ -595,6 +595,34 @@ pub mod craft {
 }
 
 
+/// The end of a run, and what is paid for trying things: see `crate::fate`.
+pub mod fate {
+    /// Lives lost that are remembered, and pieces of advice at the end.
+    pub const LOSSES: usize = 8;
+    pub const HELPS: usize = 2;
+    /// How far from where a blow came from whoever dealt it is, at most. Past what angle something is behind the player.
+    pub const SAME_SPOT: f32 = 0.15;
+    pub const BEHIND: f32 = 1.9;
+    /// Near enough to have been got to; how far a flame falls from where it stood; and near enough to strike.
+    pub const WALKS: f32 = 3.5;
+    pub const SPILLS: f32 = 1.5;
+    pub const THROAT: f32 = 3.;
+    /// Seconds for which plates have lain there; and between going through a door and being struck by who came after.
+    pub const LAIN: f32 = 3.;
+    pub const LET_IN: f32 = 8.;
+    /// Ether for the first time two stuffs are brought together in a run.
+    pub const PAYS: f32 = 4.;
+    /// How long, and how far about, what comes of something let loose is still the doing of whoever let it; and how many
+    /// such places are kept.
+    pub const WAKE_S: f32 = 8.;
+    pub const WAKE_R: f32 = 2.5;
+    pub const WAKES: usize = 16;
+    /// Seconds that count as one fight, and different things tried that are many.
+    pub const ONE_FIGHT: f32 = 20.;
+    pub const MANY: u32 = 6;
+}
+
+
 /// Those that are only rows. What each of them is like is in `crate::beings::nature` and in its anatomy; this is what the
 /// rules they share go by.
 pub mod beings {

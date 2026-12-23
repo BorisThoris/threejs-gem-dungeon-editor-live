@@ -1,0 +1,47 @@
+//! How a run ended, in words: what `gem_core::fate` has written down, as sentences.
+
+use crate::handbook::name;
+use gem_core::World;
+use gem_core::fate::{Help, Loss};
+use gem_matter::Stuff;
+use gem_matter::bank::MEETINGS;
+
+/// By what, and what about it mattered.
+pub fn cause(w: &World) -> String {
+    if w.ended_by.is_empty() { return "The dark did the rest.".into(); }
+    let Some(l) = w.fate.losses.last() else { return format!("Ended by {}.", w.ended_by) };
+    let mut s = format!("Ended by {}{}.", w.ended_by, if l.behind { ", from behind" } else { "" });
+    if l.iron { s += " It wore iron."; }
+    if let Some(on) = l.stood { s += &format!(" You stood in {}.", name(on)); }
+    if l.past { s += " Plates do not stop that."; }
+    s
+}
+/// What there was to be done about it.
+pub fn advice(h: Help) -> String {
+    match h {
+        Help::Drink => "You still had a potion of healing on your belt.".into(),
+        Help::Wear => "A dead man's plates lay near. They would have stopped that blow.".into(),
+        Help::Charge(s) => format!("It stood in {}, and you had the ether for a shot into it.", name(s)),
+        Help::Burn(Some(s)) => format!("It stood in {}, with fire close by to light it.", name(s)),
+        Help::Burn(None) => "There was a flame beside it, to be knocked over onto it.".into(),
+        Help::Bar => "It came through a door that you had the planks to bar.".into(),
+        Help::Still => "Set would have stopped it for a moment, and you had the ether.".into(),
+        Help::Douse => "Set would have put that fire out, and you had the ether.".into(),
+    }
+}
+/// The lives before the last one, in a line. Empty when there were none.
+pub fn before(w: &World) -> String {
+    let all = &w.fate.losses;
+    let last = if w.phase == gem_core::Phase::Lost { 1 } else { 0 };
+    let cost = |l: &Loss| format!("{} on floor {}", l.by, l.depth);
+    let told: Vec<String> = all[..all.len().saturating_sub(last)].iter().rev().take(3).rev().map(cost).collect();
+    if told.is_empty() { String::new() } else { format!("Lives went to {}.", told.join(", ")) }
+}
+/// How much of what there is to try has been.
+pub fn tried(w: &World) -> String { format!("{} of {} pairs", w.fate.tries(), MEETINGS.len()) }
+/// Said when the player has brought two stuffs together that they had not before.
+pub fn new_to_you(row: usize) -> String {
+    let (a, b, _) = MEETINGS[row.min(MEETINGS.len() - 1)];
+    let of = |s: Stuff| name(s);
+    format!("First try: {} and {}. {} ether", of(a), of(b), gem_core::tuning::fate::PAYS)
+}

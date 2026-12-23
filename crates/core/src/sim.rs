@@ -81,7 +81,7 @@ impl World {
         let mut w = World {
             seed, cycle: 0, delver, floor: Floor::generate(seed, 1, Options::default()), depth: 1, phase: Phase::Play, phase_t: 0., time: 0., dwell: 0.,
             player, grains: vec![], fires: vec![], building: Default::default(), pools: Default::default(), props: vec![], lost: vec![], met: 0, growth: Default::default(), mobs: vec![], lights: vec![], alarm: 0., heat: 0., warden_says: "", toll: 0, prompt: None, notice: String::new(), notice_at: -99.,
-            mapped: false, lore: lore_for(seed), arena: None, boss: None, memory: None, stats: Stats::default(), ended_by: "", deeds: vec![], events: vec![], sim: Hidden::default(),
+            mapped: false, lore: lore_for(seed), arena: None, boss: None, memory: None, stats: Stats::default(), ended_by: "", fate: Default::default(), deeds: vec![], events: vec![], sim: Hidden::default(),
         };
         w.sim.lore_seed = seed;
         w.know(Item::Bomb);
@@ -293,9 +293,12 @@ impl World {
         self.stats.seconds += DT;
         self.move_player(input);
         self.look_below();
+        self.fate_acts(true);
         self.actions(input);
         self.why_mark("you");
         self.power_button(input.power);
+        self.fate_acts(false);
+        if self.phase != Phase::Play { self.fate_step(); }
         if self.phase != Phase::Play { return; }
         self.doors();
         self.things();
@@ -320,6 +323,7 @@ impl World {
         self.heat();
         self.light_up();
         if self.phase == Phase::Play { self.prompt = self.target().map(|t| t.1); }
+        self.fate_step();
         self.why_mark("the rest");
         self.why_end();
     }
@@ -621,9 +625,11 @@ impl World {
     /// The same from what iron does not stop.
     pub(crate) fn sear(&mut self, by: &'static str, fx: f32, fy: f32) {
         if self.time < self.player.safe_until || self.phase != Phase::Play { return; }
+        self.fate.seared = true;
         self.lose(power(self.cycle).min(self.player.lives), by, fx, fy);
     }
     fn lose(&mut self, n: i32, by: &'static str, fx: f32, fy: f32) {
+        self.fate_lost(n, by, fx, fy);
         let p = &mut self.player;
         p.lives -= n;
         p.safe_until = self.time + HURT_GRACE;
