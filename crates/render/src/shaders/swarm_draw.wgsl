@@ -47,8 +47,8 @@ fn fire(h: f32) -> vec3f {
 }
 @fragment fn lit(m: Mid) -> @location(0) vec4f {
     let px = vec2i(m.clip.xy);
-    if (m.at.y <= bayer(px)) { discard; }
     let p = g.eye.xyz + ray(m.clip.xy) * m.at.x;
+    if (m.at.y * gets_here(p) <= bayer(px)) { discard; }
     let light = textureLoad(t2, px, 0).rgb * g.out_.y + g.amb.rgb * 0.6 + vec3f(1.0, 0.7, 0.4) * beam(normalize(p - g.eye.xyz)) * g.hand_color[0].a * 0.8 / (1.0 + m.at.x * 0.25);
     return vec4f(to_linear(m.color.rgb) * mix(light, vec3f(2.2), m.color.a) / g.out_.y, 1.0);
 }

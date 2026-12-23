@@ -114,7 +114,9 @@ impl World {
         let (wet, time) = (self.soaks_sole(who, x, y), self.time);
         let w = self.tread.walker(who);
         w.left = !w.left;
+        self.snow.trodden(x, y);
         if wet { return; }
+        let w = self.tread.walker(who);
         let Some((stuff, much)) = w.sole else { return };
         w.sole = Some((stuff, much - 1. / SOLE_LASTS)).filter(|s| s.1 > 0.05);
         let side = if w.left { -0.09 } else { 0.09 } * long / 0.26;
@@ -126,7 +128,9 @@ impl World {
         self.soaks_sole(0, self.player.x, self.player.y);
         let mut mobs = std::mem::take(&mut self.mobs);
         for m in mobs.iter_mut().filter(|m| m.legged() && !m.gone && m.mode != Mode::Dead) {
+            let was = self.tread.wet(m.id);
             self.drips(m);
+            m.dries(was, self.tread.wet(m.id));
             let far = (m.x - m.px).hypot(m.y - m.py);
             // One that was put somewhere else did not walk there.
             if m.h > 0.2 || !(1e-4..0.5).contains(&far) { continue; }

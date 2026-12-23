@@ -7,6 +7,7 @@
 //! 4. bloom and the grade, then the interface, still at that size: the picture,
 //! 5. a whole-number upscale to the window.
 
+mod air;
 mod camera;
 mod ether;
 #[cfg(feature = "look")]
@@ -23,8 +24,12 @@ mod marks;
 pub mod palette;
 mod haze;
 mod pools;
+mod places;
+mod cast;
+mod lit;
 mod scene;
 mod sky;
+mod state;
 
 use camera::{Camera, FAR, NEAR};
 use fx::Fx;
@@ -264,6 +269,7 @@ impl Renderer {
             // Whoever wants things to stand out from each other gets less of what hides them.
             air: [if self.haze.any && self.lens == Lens::Off { if settings.high_contrast { 0.45 } else { 1. } } else { 0. }, if settings.calm { 0. } else { time }, self.outside, world.map_or(0., |w| w.hour()) / 24. * std::f32::consts::TAU],
             sun: c3(day.to, up.is_some() as u8 as f32), sunlight: c3(day.light, day.cloud), fill: c3(day.fill, day.stars), zenith: c3(day.top, gem_core::land::SEA), horizon: c3(day.low, if settings.calm { 0. } else { time }), disc: c3(day.sun, !self.level.highs.is_empty() as u8 as f32), moon: c3(day.moon, self.level.top),
+            under: self.scene.under,
             wind, fall, soak, warmth,
             fair: day.tints, ill: day.tints, omens, falls: [[0.; 4]; 8],
         };
@@ -328,6 +334,9 @@ impl Renderer {
             p.set_pipeline(&g.pipes.light);
             if n[1] > 0 { p.set_vertex_buffer(0, g.instances.slice(at[0]..at[1])); p.draw(0..6, 0..n[1]); draws += 1; }
         }
+        // Under a lens there is no air to see.
+        let much = if self.lens == Lens::Off { air::much() } else { air::Much::Off };
+        if much != air::Much::Off { draws += air::gather(&mut e, g, t, g.instances.slice(at[0]..at[1]), n[1]); }
         {
             let mut p = e.begin_render_pass(&RenderPassDescriptor {
                 label: Some("scene"), color_attachments: &[clear(&t.scene, black)],
@@ -338,6 +347,7 @@ impl Renderer {
             p.set_pipeline(if self.was_land { g.compose_above() } else { &g.pipes.compose });
             p.draw(0..3 * 2, 0..1);
             draws += 1;
+            if much != air::Much::Off { draws += air::lay(&mut p, g, t, much); }
             if n[2] > 0 { p.set_pipeline(&g.pipes.fx); p.set_vertex_buffer(0, g.instances.slice(at[1]..at[2])); p.draw(0..6, 0..n[2]); draws += 1; }
             draws += self.ether.in_world(&mut p);
             if n[3] > 0 { p.set_pipeline(&g.pipes.hand); p.set_vertex_buffer(0, g.instances.slice(at[2]..at[3])); p.draw(0..6, 0..n[3]); draws += 1; }
@@ -410,7 +420,7 @@ mod tests {
         use crate::gpu::Globals;
         use std::mem::offset_of;
         macro_rules! at { ($($f:ident),+) => { vec![$((stringify!($f).trim_end_matches('_'), offset_of!(Globals, $f))),+] } }
-        let ours = at!(eye, right, up, fwd, size, scr, out, amb, low, high, post, hand_dir, hand_color, movers, wet, air, sun, sunlight, fill, zenith, horizon, disc, moon, wind, fall, soak, warmth, fair, ill, omens, falls);
+        let ours = at!(eye, right, up, fwd, size, scr, out, amb, low, high, post, hand_dir, hand_color, movers, wet, air, sun, sunlight, fill, zenith, horizon, disc, moon, under, wind, fall, soak, warmth, fair, ill, omens, falls);
         let module = naga::front::wgsl::parse_str(include_str!("shaders/common.wgsl")).unwrap();
         let (members, span) = module.types.iter().find_map(|(_, t)| match &t.inner { naga::TypeInner::Struct { members, span } if t.name.as_deref() == Some("Globals") => Some((members, *span)), _ => None }).unwrap();
         let theirs: Vec<(&str, usize)> = members.iter().map(|m| (m.name.as_deref().unwrap().trim_end_matches('_'), m.offset as usize)).collect();
@@ -431,6 +441,8 @@ mod tests {
                 let mut w = glsl::Writer::new(&mut out, &module, &info, &options, &pipeline, naga::proc::BoundsCheckPolicies::default()).unwrap_or_else(|e| panic!("{name}/{}: {e}", entry.name));
                 w.write().unwrap_or_else(|e| panic!("{name}/{}: {e}", entry.name));
                 assert!(out.starts_with("#version 300 es"));
+                // GEM_GLSL=folder keeps them, for whoever wants to time a compiler on one.
+                if let Ok(dir) = std::env::var("GEM_GLSL") { std::fs::write(format!("{dir}/{name}.{}.glsl", entry.name), &out).unwrap(); }
             }
         }
     }

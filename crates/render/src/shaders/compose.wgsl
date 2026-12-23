@@ -82,35 +82,6 @@ fn glance(p: vec3f, way: vec3f, dots: f32) -> Glance {
     if (bare || (mirror > 0.0 && seen.much <= 0.0)) { c += open_air(p, back, bare, dots) * select(mirror, 1.0, bare); }
     if (bare && g.wet.x > 0.5) { return vec4f(vec3f(luma(c)) * 0.16 / g.out_.y, 1.0); }
     if (!bare) { c = distance_on(c, p, away); }
-    // The lantern's beam hangs in the dust: a soft cone, streaked where the dust is thicker.
-    let cone = select(beam(way), 0.0, bare) * g.hand_color[0].a;
-    if (cone > 0.01) {
-        let end = min(away, 11.0);
-        var dust = 0.0;
-        for (var k = 0; k < 5; k++) {
-            let s = (f32(k) + bayer(px)) / 5.0;
-            let q = g.eye.xyz + way * end * s;
-            let thick = noise(q.xy * 0.9 + vec2f(q.z * 1.3 + g.eye.w * 0.11, g.eye.w * 0.07)) * noise(q.xy * 3.1 - vec2f(g.eye.w * 0.2, q.z * 2.7));
-            dust += thick * (1.0 - s * end / 12.0) * smoothstep(0.3, 1.5, s * end);
-        }
-        let glow = dust / 5.0 * end * 0.1 * cone * g.hand_color[1].a;
-        c += vec3f(1.0, 0.6, 0.27) * (floor(glow * 64.0 + bayer(px)) / 64.0) * 0.4;
-    }
-    if (g.air.x > 0.0 && !bare) {
-        // Smoke: what is behind it goes grey and then goes, in rolls that are as coarse as everything else.
-        let end = min(away, 14.0);
-        var thick = 0.0;
-        for (var k = 0; k < 6; k++) {
-            let q = g.eye.xyz + way * end * (f32(k) + bayer(px)) / 6.0;
-            let s = smoke_at(q);
-            if (s > 0.004) { thick += s * (0.35 + 1.3 * noise(q.xy * 1.3 + vec2f(q.z * 2.0 - g.air.y * 0.16, g.air.y * 0.11))); }
-        }
-        let much = 1.0 - exp(-thick * end / 6.0 * 0.75 * g.air.x);
-        let veil = floor(much * 10.0 + bayer(px)) / 10.0;
-        // It is seen by whatever light there is behind it and round it.
-        let light = min(textureLoad(t2, px, 0).rgb * g.out_.y, vec3f(1.2));
-        c = mix(c, g.amb.rgb * 0.25 + vec3f(0.007, 0.005, 0.004) + light * vec3f(0.066, 0.05, 0.038), min(veil, 0.88));
-    }
     c = weathered(c, px, p, n, way, away);
     return vec4f(c / g.out_.y, 1.0);
 }

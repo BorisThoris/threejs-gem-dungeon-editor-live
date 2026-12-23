@@ -13,18 +13,6 @@ fn weather(c_in: vec3f, px: vec2i, p: vec3f, n: vec3f, way: vec3f, away: f32) ->
     var c = c_in;
     let light = g.fill.rgb + g.sunlight.rgb * 0.12 + vec3f(g.soak.y * 0.8);
     let still = g.wet.z > 0.5;
-    if (g.fall.z > 0.01) {
-        // Mist lies low and drifts: thick over water and hollows, thin on the hills.
-        var thick = 0.0;
-        let end = min(away, 42.0);
-        for (var k = 0; k < 5; k++) {
-            let q = g.eye.xyz + way * end * (f32(k) + bayer(px)) / 5.0;
-            let low = exp(-max(q.z - 0.2, 0.0) * 0.7);
-            thick += low * (0.25 + 1.5 * noise(q.xy * 0.22 - g.wind.xy * 0.02 * g.wind.w));
-        }
-        let much = 1.0 - exp(-thick / 5.0 * end * 0.085 * g.fall.z);
-        c = mix(c, mix(g.horizon.rgb, g.fill.rgb, 0.5) * 0.9, floor(much * 14.0 + bayer(px)) / 14.0 * 0.92);
-    }
     if (g.fall.x > 0.01) {
         // Rain: straight lines on four sheets, slanted by the wind, each drop its own length.
         c = mix(c, g.fill.rgb * 0.42, (1.0 - exp(-away * 0.022 * g.fall.x)) * 0.8);
@@ -77,16 +65,38 @@ fn weather(c_in: vec3f, px: vec2i, p: vec3f, n: vec3f, way: vec3f, away: f32) ->
     return c;
 }
 
-/// What lies on open ground: snow, first in the hollows between the pixels, or a wet shine. `gloss` is how much it shines.
-struct Lies { rgb: vec3f, gloss: f32 }
+/// What the weather leaves on open ground: snow by the cell, the ground dark and wet where it has gone, rime. `n` leans with the
+/// snow's own lie; `gloss` is how much of it shines, 0 to 1.
+struct Lies { rgb: vec3f, gloss: f32, lean: vec2f }
 fn lies(rgb: vec3f, p: vec3f, up: f32) -> Lies {
-    if (g.fall.w < 0.01 && g.soak.x < 0.01 && g.soak.z < 0.01) { return Lies(rgb, 0.0); }
-    let o = cell_at(vec2i(floor(p.xy)));
-    if (!o.solid && o.ceil < 90.0 && p.z < o.ceil) { return Lies(rgb, 0.0); }
-    let q = floor(p.xy * 16.0);
-    let cold = 1.0 - hearth(p.xy);
-    let deep = g.fall.w * cold * 1.35 - 0.35 * noise(q * 0.09) - 0.25 * hash(q);
-    if (deep * up > 0.12) { return Lies(vec3f(0.66, 0.72, 0.82) * (0.88 + 0.12 * noise(q * 0.2)), 0.0); }
-    let rime = g.soak.z * cold * up * step(0.35, hash(q + 3.0) * 0.6 + 0.6 * noise(q * 0.13)) * 0.3;
-    return Lies(mix(rgb * (1.0 - 0.35 * g.soak.x), vec3f(0.50, 0.58, 0.68), rime), 0.0);
+    var o = Lies(rgb, 0.0, vec2f(0.0));
+    let c = cell_at(vec2i(floor(p.xy)));
+    if (!c.solid && c.ceil < 90.0 && p.z < c.ceil) { return o; }
+    let q = floor(p.xy * 16.0); let at = (q + 0.5) / 16.0;
+    var s = snow_in(at);
+    // The cells under a roof are the floor's: on top it lies as it does on the whole.
+    if (!c.solid && c.ceil < 90.0) { s = vec3f(g.fall.w * (1.0 - hearth(at)) * (0.4 + 1.1 * noise(q * 0.09)), g.soak.x * step(0.01, g.fall.w), 0.2); }
+    // What holds water is dark and shines, and most where the snow has just gone.
+    let damp = floor(clamp(max(g.soak.x, s.y) * up * (0.75 + 0.5 * noise(q * 0.21)), 0.0, 1.0) * 4.0 + 0.5) / 4.0;
+    o.rgb = rgb * (1.0 - 0.45 * damp); o.gloss = 0.36 * damp;
+    // Its edge is torn, and more so when it is wet through: holes in it, crumbs before it.
+    let torn = (noise(q * 0.31) - 0.5) * (0.16 + 0.16 * s.y) + (hash(q) - 0.5) * (0.05 + 0.12 * s.y);
+    let deep = s.x * mix(0.35, 1.0, up) + torn * smoothstep(0.0, 0.05, s.x) * (1.0 - smoothstep(0.25, 0.6, s.x));
+    if (deep > 0.07) {
+        let ice = to_linear(textureLoad(ground, vec2i(ICE * 3, i32(CELLS) * MAP), 0).rgb);
+        let glaze = smoothstep(0.7, 0.95, s.z);
+        // Loose, it is ice full of air, and throws nearly everything back. Water and feet drive the air out.
+        var c = mix(vec3f(0.60, 0.65, 0.73), mix(ice, vec3f(0.42, 0.47, 0.54), 0.5), clamp(0.35 * s.y + 0.25 * s.z + 0.45 * glaze, 0.0, 1.0));
+        // Thin, the ground shows through.
+        c = mix(o.rgb * 0.8 + c * 0.35, c, smoothstep(0.07, 0.2, floor(deep * 24.0) / 24.0));
+        o.rgb = c * (0.9 + 0.12 * noise(q * 0.2) - 0.1 * s.z * step(0.7, hash(q + 5.0)));
+        if (deep < 0.1) { o.rgb *= 0.72; }
+        o.gloss = 0.2 * s.y + 0.7 * glaze;
+        let e = 0.2;
+        o.lean = vec2f(snow_in(at - vec2f(e, 0.0)).x - snow_in(at + vec2f(e, 0.0)).x, snow_in(at - vec2f(0.0, e)).x - snow_in(at + vec2f(0.0, e)).x) * 0.9;
+        return o;
+    }
+    let rime = g.soak.z * (1.0 - hearth(at)) * up * step(0.35, hash(q + 3.0) * 0.6 + 0.6 * noise(q * 0.13)) * 0.3;
+    o.rgb = mix(o.rgb, vec3f(0.50, 0.58, 0.68), rime);
+    return o;
 }

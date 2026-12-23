@@ -21,6 +21,7 @@ pub struct Globals {
     /// See `common.wgsl`.
     pub air: [f32; 4],
     pub sun: [f32; 4], pub sunlight: [f32; 4], pub fill: [f32; 4], pub zenith: [f32; 4], pub horizon: [f32; 4], pub disc: [f32; 4], pub moon: [f32; 4],
+    pub under: [[f32; 4]; 4],
     pub wind: [f32; 4], pub fall: [f32; 4], pub soak: [f32; 4], pub warmth: [f32; 4],
     pub fair: crate::palette::Tints, pub ill: crate::palette::Tints, pub omens: [f32; 4], pub falls: [[f32; 4]; 8],
 }
@@ -35,17 +36,20 @@ pub const PICTURE: TextureFormat = TextureFormat::Rgba8Unorm;
 macro_rules! wgsl { ($($f:literal),+) => { concat!($(include_str!(concat!("shaders/", $f, ".wgsl")), "\n"),+) } }
 /// Name, source, and the entry points a pipeline uses; the tests translate the same list to GLSL.
 /// What the picture is put together by where there is a sky; built when somebody first comes out under it.
-const ABOVE: usize = 12;
-pub const SHADERS: [(&str, &str); 13] = [
+const ABOVE: usize = 13;
+pub const SHADERS: [(&str, &str); 14] = [
     ("level", wgsl!("common", "weather", "level")), ("sprite", wgsl!("common", "sprite")), ("light", wgsl!("common", "light")), ("compose", wgsl!("common", "roof", "compose")),
     ("fx", wgsl!("common", "fx")), ("bloom", wgsl!("common", "bloom")), ("final", wgsl!("common", "final")), ("ui", wgsl!("common", "ui")), ("hand", wgsl!("common", "hand")), ("window", wgsl!("common", "window")), ("grain", wgsl!("common", "grain")),
-    ("grass", wgsl!("common", "grass")), ("compose above", wgsl!("common", "sky", "weather", "above", "compose")),
+    ("grass", wgsl!("common", "grass")), ("air", wgsl!("common", "air")),
+    ("compose above", wgsl!("common", "sky", "weather", "above", "compose")),
 ];
 
 pub struct Pipes {
     pub level: RenderPipeline, pub grain: RenderPipeline, pub body: RenderPipeline, pub sprite: RenderPipeline, pub light: RenderPipeline, pub compose: RenderPipeline, pub fx: RenderPipeline,
     pub pick: RenderPipeline, pub down: RenderPipeline, pub finish: RenderPipeline, pub ui: RenderPipeline, pub hand: RenderPipeline, pub window: RenderPipeline,
     pub grass: RenderPipeline,
+    /// Light in the air: see `air`.
+    pub air: crate::air::Pipes,
 }
 
 /// Everything sized by the window.
@@ -56,6 +60,8 @@ pub struct Targets {
     /// Scene and interface together at the scene's size, before it is blown up to the window. `shape` holds the distance to
     /// whatever each of its pixels shows (`far_of` in common.wgsl).
     pub picture: TextureView,
+    /// What is seen of light in the air, half as large each way.
+    pub air: TextureView, pub to_lay: BindGroup,
     /// Textures read by: the light pass, the composition, both steps of the bloom, the grade, and the window.
     pub to_light: BindGroup, pub to_compose: BindGroup, pub to_bloom: [BindGroup; 2], pub to_final: BindGroup, pub to_window: BindGroup,
 }
@@ -185,14 +191,15 @@ impl Gpu {
         let layout = d.create_pipeline_layout(&PipelineLayoutDescriptor { label: None, bind_group_layouts: &[Some(&shared), Some(&group)], immediate_size: 0 });
 
         let module = |k: usize| d.create_shader_module(ShaderModuleDescriptor { label: Some(SHADERS[k].0), source: ShaderSource::Wgsl(crate::source(SHADERS[k].0, SHADERS[k].1).into()) });
-        let m: [ShaderModule; 12] = std::array::from_fn(module);
+        let m: [ShaderModule; 13] = std::array::from_fn(module);
         let depth = |write, compare| Some(DepthStencilState { format: DEPTH, depth_write_enabled: Some(write), depth_compare: Some(compare), stencil: StencilState::default(), bias: DepthBiasState::default() });
-        let pipe = |label: &str, m: &ShaderModule, entry: &str, buffers: &[Option<VertexBufferLayout>], targets: &[Option<ColorTargetState>], depth_stencil| d.create_render_pipeline(&RenderPipelineDescriptor {
+        // The names of both ends of it, "vs/fs", or only the second where the first is `vs`.
+        let pipe = |label: &str, m: &ShaderModule, entry: &str, buffers: &[Option<VertexBufferLayout>], targets: &[Option<ColorTargetState>], depth_stencil| { let (vs, entry) = entry.split_once('/').unwrap_or(("vs", entry)); d.create_render_pipeline(&RenderPipelineDescriptor {
             label: Some(label), layout: Some(&layout),
-            vertex: VertexState { module: m, entry_point: Some("vs"), compilation_options: Default::default(), buffers },
+            vertex: VertexState { module: m, entry_point: Some(vs), compilation_options: Default::default(), buffers },
             fragment: Some(FragmentState { module: m, entry_point: Some(entry), compilation_options: Default::default(), targets }),
             primitive: PrimitiveState::default(), depth_stencil, multisample: MultisampleState::default(), multiview_mask: None, cache: None,
-        });
+        }) };
         let plain = |format| Some(ColorTargetState { format, blend: None, write_mask: ColorWrites::ALL });
         let blend = |format, src, dst| { let c = BlendComponent { src_factor: src, dst_factor: dst, operation: BlendOperation::Add }; Some(ColorTargetState { format, blend: Some(BlendState { color: c, alpha: BlendComponent { src_factor: BlendFactor::One, dst_factor: dst, operation: BlendOperation::Add } }), write_mask: ColorWrites::ALL }) };
         let inst = |stride: usize, attributes| Some(VertexBufferLayout { array_stride: stride as u64, step_mode: VertexStepMode::Instance, attributes });
@@ -208,6 +215,12 @@ impl Gpu {
             primitive: PrimitiveState::default(), depth_stencil: depth(true, CompareFunction::Less), multisample: MultisampleState::default(), multiview_mask: None, cache: None,
         });
         let pipes = Pipes { body,
+            air: crate::air::Pipes {
+                veil: pipe("air veil", &m[12], "veil", &[], &[plain(hdr)], None),
+                lamp: pipe("air lamp", &m[12], "vs_lamp/lamp", &[inst(size_of::<Glow>(), &vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4])], &[blend(hdr, BlendFactor::One, BlendFactor::One)], None),
+                lay: pipe("air lay", &m[12], "vs_lay/lay", &[], &[blend(hdr, BlendFactor::One, BlendFactor::OneMinusSrcAlpha)], depth(false, CompareFunction::Less)),
+                speck: pipe("air speck", &m[12], "vs_speck/speck", &[], &[blend(hdr, BlendFactor::One, BlendFactor::One)], depth(false, CompareFunction::Less)),
+            },
             grass: pipe("grass", &m[11], "fs", &[inst(size_of::<Blade>(), &vertex_attr_array![0 => Float32x4, 1 => Unorm8x4, 2 => Unorm8x4])], &gbuffer, depth(true, CompareFunction::Less)),
             level: pipe("level", &m[0], "fs", &[inst(size_of::<Slab>(), &vertex_attr_array![0 => Float32x4, 1 => Float32x2, 2 => Uint8x4, 3 => Sint16x4, 4 => Snorm8x4, 5 => Snorm8x4])], &gbuffer, depth(true, CompareFunction::LessEqual)),
             sprite: pipe("sprite", &m[1], "fs", &[inst(size_of::<Stamp>(), &vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Uint16x4, 3 => Sint16x2, 4 => Unorm8x4, 5 => Unorm8x4])], &gbuffer, depth(true, CompareFunction::LessEqual)),
@@ -261,9 +274,11 @@ impl Gpu {
         let (light, scene) = (target("light", w, h, self.hdr), target("scene", w, h, self.hdr));
         let bloom = [4, 16].map(|k| target("bloom", w.div_ceil(k), h.div_ceil(k), self.hdr));
         let picture = target("picture", w, h, PICTURE);
+        let air = target("air", w.div_ceil(crate::air::COARSE), h.div_ceil(crate::air::COARSE), self.hdr);
         let bind = |a: &TextureView, b: &TextureView, c: &TextureView| d.create_bind_group(&BindGroupDescriptor { label: None, layout: &self.group, entries: &[a, b, c].map(BindingResource::TextureView).iter().enumerate().map(|(i, r)| BindGroupEntry { binding: i as u32, resource: r.clone() }).collect::<Vec<_>>() });
         let one = |a: &TextureView| bind(a, &self.blank, &self.blank);
         Targets {
+            to_lay: bind(&air, &shape, &self.blank), air,
             to_light: bind(&color, &shape, &self.blank), to_compose: bind(&color, &shape, &light),
             to_bloom: [one(&scene), one(&bloom[0])], to_final: bind(&scene, &bloom[0], &bloom[1]), to_window: bind(&picture, &shape, &self.blank),
             size: (w, h), color, shape, depth, light, scene, bloom, picture,
