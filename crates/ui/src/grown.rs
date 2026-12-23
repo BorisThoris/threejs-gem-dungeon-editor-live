@@ -9,7 +9,7 @@ const RESTS: f32 = 90.;
 const NAMES: usize = 3;
 
 #[derive(Default)]
-pub struct Grown { had: Option<[usize; 7]>, on: Vec<Topic>, since: f32, rest: f32 }
+pub struct Grown { had: Option<[usize; 8]>, on: Vec<Topic>, since: f32, rest: f32 }
 impl Grown {
     /// What is new is at the end of each list. Where a thing was found is on its page, but nobody needs telling.
     pub fn watch(&mut self, l: &Learnt, dt: f32) {

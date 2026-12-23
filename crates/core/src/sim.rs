@@ -69,6 +69,8 @@ pub struct Hidden {
     pub sprung: Vec<usize>,
     /// How much rain has come down on those who burn.
     pub rained: f32,
+    /// What came of nothing: see `crate::answers`.
+    pub answers: crate::answers::Answers,
 }
 /// A floor that is being drawn. A copy of the world draws its own.
 #[derive(Default)]
@@ -602,7 +604,7 @@ impl World {
             else if flame { fire = true; }
             else if lit && (self.ignite_by(tx, ty, 0., crate::blame::Spark::You) || hangs) {}
             // What does not take fire is struck like anything else.
-            else { let cut = self.aimed(a, thrust); self.chip(i, damage, a, cut); }
+            else { let cut = self.aimed(a, thrust); self.lets_out(); self.chip(i, damage, a, cut); }
         }
         if shove && !any && !self.shard_shoved(reach.min(1.4)) { self.heaves(reach); }
         // What lies there is cut where it is looked at.
@@ -649,7 +651,7 @@ impl World {
             if mob.is_none() && thing.is_none() { self.trap_shot(w.damage, a, w.reach); }
             if mob.is_none() && thing.is_none() { if let Some((fx, fy)) = self.floor_ahead(w.reach) { self.shatter(fx, fy, crate::tuning::heat::BALL_CRACKS); } }
             if let Some(i) = mob { let cut = self.aimed(a, true); self.wound(&mut mobs[i], w.damage, a, if w.balls > 1 { 0.14 } else { 0.4 }, cut); }
-            else if let Some(i) = thing { if takes_blows(self.floor.things[i].kind) { let cut = self.aimed(a, true); self.chip(i, w.damage, a, cut); } else { self.spill(i, a); } }
+            else if let Some(i) = thing { if takes_blows(self.floor.things[i].kind) { let cut = self.aimed(a, true); self.lets_out(); self.chip(i, w.damage, a, cut); } else { self.spill(i, a); } }
             else if far < w.reach { if let Some(m) = crate::building::meets(&self.floor, x, y, a, w.reach) { self.mar(m, (EYE_H - 0.1 + self.sim.pitch.tan() * far).clamp(0.05, 2.5), w.damage as f32); } else if let Some(i) = self.meets_door(x, y, a, w.reach) { let cut = self.aimed(a, true); self.batter(i, w.damage, a, cut); } let n = 1. + self.rng().unit() * 0.7; let (hx, hy, h) = (x + dx * (far - 0.06), y + dy * (far - 0.06), (EYE_H - 0.1 + self.sim.pitch.tan() * far).clamp(0.05, 2.5)); self.events.push(Event { kind: Ev::Puff, x: hx, y: hy, n, h, ..Default::default() }); }
             if let Some(i) = mob { self.codex_struck(&mobs[i]); }
         }

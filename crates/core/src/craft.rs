@@ -3,6 +3,7 @@
 //! blade in hand, and from then on it does what that stuff does, until it is worn off it. What runs is not kept: a blade is
 //! dipped in it where it lies. What each stuff makes of an edge is in the bank (`Stuff::hone`); nothing here knows one by name.
 
+use crate::answers::{Lacks, alone};
 use crate::poison::sickens;
 use crate::data::Weapon;
 use crate::ether::{Body, Grain};
@@ -233,7 +234,9 @@ impl World {
         if sickens(c.stuff) && !lit {
             c.left -= 1;
             self.player.gear.bound.coats[w] = (c.left > 0).then_some(c);
-            return self.poison_mob(m, takes(c.stuff) / COAT_LASTS as f32);
+            self.poison_mob(m, takes(c.stuff) / COAT_LASTS as f32);
+            if !m.quick() { self.idles(c.stuff, m); }
+            return;
         }
         if flares(c.stuff) {
             // Once, and all of it.
@@ -248,8 +251,10 @@ impl World {
         self.player.gear.bound.coats[w] = (c.left > 0).then_some(c);
         // It does not ask whose iron it is.
         if self.player.gear.bound.edges[w].is_none_or(|e| e.stuff == Stuff::Iron) { let d = &mut self.player.gear.dull[w]; *d = (*d + BILE_DULLS).min(1.); }
-        if eaten > 0 { self.steam(m.x, m.y); }
+        if eaten > 0 { self.steam(m.x, m.y); } else { self.idles(c.stuff, m); }
     }
+    /// What was on the blade did nothing to what it went into.
+    fn idles(&mut self, s: Stuff, m: &Mob) { let of = m.body.mostly(m.figure()); if alone(s, of) { self.tries(s, of, Lacks::Much, m.x, m.y); } }
     /// Iron on a creature comes away in flakes. Says how many grains.
     fn eat_iron(&mut self, m: &mut Mob, by: Stuff) -> usize {
         if !crate::ether::parts(m.kind) || m.mode == Mode::Dead { return 0; }
@@ -271,24 +276,30 @@ impl World {
         }
         off.len()
     }
-    /// Water takes off a blade whatever mixes with it, and has it from then on; and what undoes it is spent on it.
-    pub(crate) fn rinse(&mut self, x: f32, y: f32) {
+    /// What the blade in hand meets things with.
+    pub(crate) fn blade_is(&self) -> Stuff { self.player.gear.bound.edges[self.player.weapon as usize].map_or(Stuff::Iron, |e| e.stuff) }
+    /// Water takes off a blade whatever mixes with it, and has it from then on; and what undoes it is spent on it. Says whether either came about.
+    pub(crate) fn rinse(&mut self, x: f32, y: f32) -> bool {
         let w = self.player.weapon as usize;
-        let Some(c) = self.player.gear.bound.coats[w] else { return };
+        let Some(c) = self.player.gear.bound.coats[w] else { return false };
         let much = takes(c.stuff) * c.left as f32 / COAT_LASTS as f32;
         if self.doused_at(x, y) && meet(c.stuff, Stuff::Water) == Some((Meet::Foul, true)) { self.pour(c.stuff, x, y, much); }
         else if self.pools.drain(x as i32, y as i32, much, |s| meet(s, c.stuff) == Some((Meet::Cure, true))) > 0. { self.came(Stuff::Balm, c.stuff, x, y); }
-        else { return; }
+        else { return false; }
         self.player.gear.bound.coats[w] = None;
         self.events.push(Event { kind: Ev::EdgeGoes, x, y, h: 0.1, n: c.stuff as usize as f32, ..Default::default() });
+        true
     }
     /// The blade has gone through what lies on the floor there.
     pub(crate) fn dip(&mut self, x: f32, y: f32) {
         let w = self.player.weapon as usize;
-        let Some((s, _)) = self.pools.at(x, y).filter(|p| coats(p.0)) else { return };
+        let Some((s, _)) = self.pools.at(x, y) else { return };
+        let of = self.blade_is();
+        // What is hard there is only struck.
+        if !coats(s) { if gem_matter::bank::runs(s) > 0. { self.tries(of, s, Lacks::Heat(0.), x, y); } return; }
         if self.player.gear.bound.coats[w].is_some_and(|c| c.stuff == s && c.left == COAT_LASTS) { return; }
         let got = self.pools.drain(x as i32, y as i32, takes(s), |o| o == s);
-        if got < takes(s) * 0.5 { return; }
+        if got < takes(s) * 0.5 { return self.wets_little(s, x, y); }
         // What is in somebody afterwards is no more than was on the floor.
         let left = if sickens(s) { (got / takes(s) * COAT_LASTS as f32 + 0.01) as u8 } else { COAT_LASTS };
         self.player.gear.bound.coats[w] = Some(Coat { stuff: s, left });

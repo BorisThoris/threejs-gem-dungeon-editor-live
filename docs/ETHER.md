@@ -270,6 +270,8 @@ None of these were written as such:
   water strikes everyone who stands in it, you among them.
 - A guard who has lost its falchion goes back for it. Stand on the oil between them.
 
+**Every try answers.** When the player's own hand brings two stuffs together and nothing comes of it, `World::tries` (`core/src/answers.rs`) says so: two dull knocks, first the one stuff and then the other, each time; a line once a run ("Bone and blood leave each other alone."); and a sentence on both pages of the handbook, kept with the records. If the bank has a row for the two and it was only too cold or too little, there is a wisp or a drop instead, and the line says what was wanting; that is not news for the handbook. Whether two stuffs leave each other alone is asked of the bank (`answers::alone`), so a new row takes the pair out of the list, and out of old records as well. It hears of a blade swung low onto what lies there, of bile on a body without iron, and of what runs out of something the player has holed. New ways to bring stuffs together call `tries` where nothing came of it.
+
 **The handbook is a codex.** The world marks what stuffs and creatures do in front of the player (`World.codex`), `Learnt` keeps it with the records, and a page says only what has been seen, in words read off the bank, the blueprints, the anatomy and the appetites. No rule asks what is known: it pays in what is shown. `World::codex_here` says what would work on what is under the crosshair, and the interface says it to whoever has found it out.
 
 Bats go through walls, but not off the map: at the rim they turn back.

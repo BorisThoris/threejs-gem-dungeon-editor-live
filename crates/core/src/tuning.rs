@@ -486,6 +486,12 @@ pub mod crown {
 }
 
 /// Finding things out.
+pub mod answers {
+    /// Seconds before the same try rings again.
+    pub const AGAIN: f32 = 0.35;
+    /// How long what runs out of something the player has holed is their doing: a barrel is empty by then.
+    pub const RUNS: f32 = 12.;
+}
 pub mod learn {
     /// How near something has to happen to be noticed, in tiles.
     pub const NOTICES: f32 = 7.;

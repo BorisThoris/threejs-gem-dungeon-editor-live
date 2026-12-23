@@ -82,6 +82,7 @@ pub fn heard(w: &World, e: &Event) -> Option<f32> {
             let by = w.lost.iter().find(|l| (l.at.0 - e.x).hypot(l.at.1 - e.y) < 0.3).map_or(Stuff::Iron, |l| l.body.mostly(l.figure));
             Touch { by, size: 0.35, force: 0.5, ..here() }
         }
+        Ev::Idle => Touch { by: *Stuff::ALL.get(e.n as usize)?, on: *Stuff::ALL.get(e.cells as usize)?, ..Touch::default() },
         _ => return None,
     }.pack())
 }
@@ -112,6 +113,13 @@ pub fn strike(k: &mut Kit, t: Touch, g: f32, at: f32) {
     if t.state == State::Hollow { k.t(Tone { f: f * 0.62, to: f * 0.5, slide: 0.05, d: 0.09 + 0.12 * t.size, amp: 0.55 * g, at, send: 0.8, loose: 0.03, ..T }); }
     let crumbs = on.grit * if t.state == State::Cracked { 1.7 } else { 1. };
     if crumbs > 0.08 { k.grit(90. + 260. * crumbs, 1300. + 1500. * on.hard, 0.01 + 0.05 * crumbs * t.size, 0.05 + 0.12 * t.size, 0.55 * g * crumbs.min(1.), at + 0.004); }
+}
+/// The one and then the other, each with a hand on it: two knocks that go nowhere.
+pub fn dull(k: &mut Kit, t: Touch) {
+    for (i, s) in [t.by, t.on].into_iter().enumerate() {
+        let r = s.ring();
+        k.hit(body(r.timbre), (r.pitch * 0.5).clamp(90., 900.), 0.12, (r.decay * 0.25).clamp(0.03, 0.07), 0.5 - 0.12 * i as f32, 0.13 * i as f32);
+    }
 }
 /// What runs, trodden on or fallen into: thick stuff is duller and slower.
 fn splash(k: &mut Kit, s: Stuff, g: f32, at: f32) {
