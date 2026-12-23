@@ -59,7 +59,7 @@ impl Pools {
         if over { self.struck.clear(); self.sparks.clear(); }
         let same = (rev, floor) == (self.rev, self.floor);
         self.thaw -= dt;
-        let flakes = world.map_or(0, |w| w.snow.rev);
+        let flakes = world.map_or(0, |w| w.snow.rev.wrapping_add(w.litter.rev));
         self.snows = flakes != self.flakes && (self.thaw <= 0. || !same);
         if self.snows { (self.flakes, self.thaw) = (flakes, SNOW_LOOK); }
         if same && !over && !self.snows && (self.wait > 0. || self.wet.is_empty() && world.is_none_or(|w| w.traces.cells.is_empty())) { return None; }
@@ -126,14 +126,14 @@ impl Pools {
             for l in &mut self.lights { l.3 = l.3.min(1.); }
             for c in &self.struck { if let Some(i) = place(*c as i32 % across, *c as i32 / across) { self.now[i][2] |= CHARGED; self.wet.push(i as u32); } }
         }
-        // Snow is where nothing else lies: the byte that says how deep is free there. See `gem_core::snow::shown`.
+        // Snow and leaves are where nothing else lies: the byte that says how deep is free there. See `on_open`.
         let (wide, high) = world.map_or((0, 0), |w| (w.snow.w as usize, w.snow.h as usize));
-        let snow = |i: usize| { let (x, y) = (i % WIDE, i / WIDE); match world { Some(w) if x < wide && y < high => w.snow.cells.get(y * wide + x).map_or(0, |f| gem_core::snow::shown(*f)), _ => 0 } };
+        let open = |i: usize| { let (x, y) = (i % WIDE, i / WIDE); match world { Some(w) if x < wide && y < high => { let c = y * wide + x; on_open(w.snow.cells.get(c).copied().unwrap_or_default(), w.litter.cells.get(c).copied().unwrap_or_default()) } _ => (0, 0) } };
         let some = !self.snows;
         let every = if some { 0 } else { WIDE * WIDE };
         let mut patch: Option<Patch> = None;
         for i in self.was.iter().chain(&self.wet).map(|i| *i as usize).filter(|_| some).chain(0..every) {
-            if self.now[i][0] == 0 { self.now[i][1] = snow(i); }
+            if self.now[i][0] == 0 { let (lies, hue) = open(i); self.now[i][1] = lies; if self.now[i][3] < 4 { self.now[i][3] = hue; } }
             if self.card[i] == self.now[i] { continue; }
             self.card[i] = self.now[i];
             let (x, y) = (i % WIDE, i / WIDE);
@@ -182,6 +182,10 @@ impl Pools {
 fn left_here(w: &World, cell: u32) -> u8 { let k = |t| w.traces.level(t, cell); k(Trace::Char) >> 5 | k(Trace::Rime) >> 6 << 3 | k(Trace::Damp) >> 6 << 5 }
 /// A charge runs through the cell, in the same byte.
 const CHARGED: u8 = 128;
+
+/// Snow as `gem_core::snow::shown` has it; and where there is none, how thick leaves lie, 1 to 3, in the bits for how packed it is.
+/// Then whose leaves they are, which is less than any number that `growing` gives.
+fn on_open(f: gem_core::snow::Flakes, l: gem_core::litter::Fallen) -> (u8, u8) { let s = gem_core::snow::shown(f); if f.deep > 0 { (s, 0) } else { (s & 0b1100 | l.deep.div_ceil(85), if l.deep > 0 { l.hue } else { 0 }) } }
 
 /// What grows in a cell, in one number: four thicknesses to a stuff, and 0 for nothing.
 fn growing(c: &gem_core::wet::Cell) -> u8 { (c.stuff as u8 + 1) * 4 + (c.deep * 4.).ceil().clamp(1., 4.) as u8 - 1 }

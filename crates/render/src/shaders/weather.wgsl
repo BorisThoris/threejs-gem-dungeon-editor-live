@@ -73,6 +73,8 @@ fn heaped(q: vec2f, s: vec3f, up: f32) -> f32 {
     let torn = (noise(q * 0.31) - 0.5) * (0.16 + 0.16 * s.y) + (hash(q) - 0.5) * (0.05 + 0.12 * s.y);
     return s.x * mix(0.35, 1.0, up) + torn * smoothstep(0.0, 0.05, s.x) * (1.0 - smoothstep(0.25, 0.6, s.x));
 }
+/// Leaves as they lie: `HUES` in tuning.rs.
+const LEAVES = array<vec3f, 4>(vec3f(0.202, 0.216, 0.054), vec3f(0.287, 0.093, 0.019), vec3f(0.617, 0.352, 0.034), vec3f(0.238, 0.042, 0.018));
 fn lies(rgb: vec3f, p: vec3f, up: f32) -> Lies {
     var o = Lies(rgb, 0.0, vec2f(0.0));
     let c = cell_at(vec2i(floor(p.xy)));
@@ -84,6 +86,12 @@ fn lies(rgb: vec3f, p: vec3f, up: f32) -> Lies {
     // What holds water is dark and shines, and most where the snow has just gone.
     let damp = floor(clamp(max(g.soak.x, s.y) * up * (0.75 + 0.5 * noise(q * 0.21)), 0.0, 1.0) * 4.0 + 0.5) / 4.0;
     o.rgb = rgb * (1.0 - 0.45 * damp); o.gloss = 0.36 * damp;
+    if (up > 0.5) {
+        // Leaves lie one by one, thicker or thinner, and not all of a colour: `on_open` in pools.rs says how many and whose.
+        let v = textureLoad(ground, vec2i(floor((at + 0.3 * (vec2f(hash(q + 1.0), hash(q + 2.0)) - 0.5)) * CELLS)), 0);
+        let k = i32(v.g * 255.0 + 0.5);
+        if (v.r == 0.0 && k < 16 && hash(q + 7.0) < f32(k & 3) * 0.3) { o.rgb = LEAVES[i32(v.a * 255.0 + 0.5) & 3] * (0.45 + 0.75 * hash(floor(q * 0.5) + 4.0)) * (1.0 - 0.45 * damp); o.gloss *= 0.5; }
+    }
     let deep = heaped(q, s, up);
     // The next texel towards the eye: where snow ends there, one sees its side; where it begins behind bare ground, the ground is in its shade.
     let on = q + round(normalize(g.eye.xy - p.xy + vec2f(1e-4, 0.0)));

@@ -164,7 +164,7 @@ fn flakes(c: vec2i) -> vec3f {
     let v = textureLoad(ground, clamp(c, vec2i(0), vec2i(i32(CELLS) * MAP - 1)), 0);
     if (v.r > 0.0) { return vec3f(0.0, 0.0, 0.0); }
     let k = u32(v.g * 255.0 + 0.5);
-    return vec3f(f32(k >> 4u) / 15.0, f32((k >> 2u) & 3u) / 3.0, f32(k & 3u) / 3.0);
+    return vec3f(f32(k >> 4u) / 15.0, f32((k >> 2u) & 3u) / 3.0, select(0.0, f32(k & 3u) / 3.0, k > 15u));
 }
 fn snow_in(at: vec2f) -> vec3f {
     let c = at * CELLS - 0.5; let i = vec2i(floor(c)); let f = c - floor(c);
