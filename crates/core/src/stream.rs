@@ -199,6 +199,21 @@ fn widen(f: &Floor, s: &Spring, dam: &[f32], out: &mut Vec<Reach>, been: &mut st
 fn throw(drop: f32) -> f32 { (0.22 + 0.27 * drop.max(0.).sqrt()).min(0.85) }
 
 /// Everywhere the course goes over an edge.
+/// Where nothing taller than grass takes root: in running water and hard by it, and further round where it comes down.
+pub(crate) fn washed(f: &Floor) -> Vec<bool> {
+    let dam = vec![0.; f.tiles.len()];
+    let mut out = vec![false; f.tiles.len()];
+    for s in &f.springs {
+        let all = course(f, s, &dam);
+        let down = falls(f, &all);
+        for (i, wet) in out.iter_mut().enumerate() {
+            let (x, y) = ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5);
+            let near = |r: &Reach| { let at = r.at as i32; ((at % f.w) as f32 + 0.5 - x).abs().max(((at / f.w) as f32 + 0.5 - y).abs()) < 1.1 };
+            *wet |= all.iter().any(near) || down.iter().any(|l| { let (a, b) = l.lands(); l.drop() > VEILS && (a + l.dir.0 * 2. - x).hypot(b + l.dir.1 * 2. - y) < 4.5 });
+        }
+    }
+    out
+}
 fn falls(f: &Floor, reaches: &[Reach]) -> Vec<Fall> {
     let mut out = vec![];
     let by = beside(reaches);

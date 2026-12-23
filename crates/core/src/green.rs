@@ -80,8 +80,8 @@ impl Floor {
     /// What grows on the land by what its ground is: the wood is a wood, and elsewhere a tree stands alone.
     pub(crate) fn plant_land(&mut self, seed: u32) {
         let soil = self.soil.clone();
-        let (w, woods) = (self.w, Floor::woods(seed));
-        self.plant(seed, 1., |x, y| match soil[(y as i32 * w + x as i32) as usize] { Soil::Wood => 0.35 + 0.65 * woods(x, y), Soil::Meadow => 0.3 * (woods(x, y) - 0.3).max(0.02), Soil::Marsh => 0.15, Soil::Rock => 0.08, _ => 0. });
+        let (w, woods, bare) = (self.w, Floor::woods(seed), crate::stream::washed(self));
+        self.plant(seed, 1., |x, y| if bare[(y as i32 * w + x as i32) as usize] { 0. } else { match soil[(y as i32 * w + x as i32) as usize] { Soil::Wood => 0.35 + 0.65 * woods(x, y), Soil::Meadow => 0.3 * (woods(x, y) - 0.3).max(0.02), Soil::Marsh => 0.15, Soil::Rock => 0.08, _ => 0. } });
     }
     /// How a wood lies over open ground, for whoever has no better idea: thick here and there, clear between.
     pub fn woods(seed: u32) -> impl Fn(f32, f32) -> f32 { move |x, y| ((lumps(seed ^ 0x51, x / 9., y / 9.) - 0.42) * 3.2).clamp(0., 1.).max(0.06) }
@@ -94,10 +94,10 @@ impl World {
         if !self.sky.on { return; }
         let (f, seed) = (&self.floor, self.floor.seed ^ 0x6a55);
         let mut all = vec![Tuft::default(); f.tiles.len()];
-        for i in (0..all.len()).filter(|i| self.sky.over(*i) && f.tiles[*i] == Tile::Floor && f.door_at[*i] < 0) {
+        for i in (0..all.len()).filter(|i| self.sky.over(*i) && f.tiles[*i] == Tile::Floor && self.streams.deep(f, (*i as i32 % f.w) as f32 + 0.5, (*i as i32 / f.w) as f32 + 0.5) == 0. && f.door_at[*i] < 0) {
             let (x, y) = ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5);
             let (n, m, k) = (lumps(seed, x / 5., y / 5.), lumps(seed ^ 9, x / 7., y / 7.), dice(seed, 3, i as u32));
-            let near = |r: i32| (-r..=r).any(|b| (-r..=r).any(|a| f.tile(x + a as f32, y + b as f32) == Tile::Water));
+            let near = |r: i32| (-r..=r).any(|b| (-r..=r).any(|a| self.watery(x + a as f32, y + b as f32)));
             let shade = f.things.iter().any(|t| is_tree(t.kind) && !t.gone && (t.x - x).hypot(t.y - y) < 1.8);
             let soil = f.soil[i];
             if matches!(soil, Soil::Built | Soil::Path) || matches!(soil, Soil::Rock | Soil::Shore) && !near(1) && k < 0.9 { continue; }

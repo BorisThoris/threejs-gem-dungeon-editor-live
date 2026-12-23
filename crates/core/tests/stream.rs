@@ -125,6 +125,8 @@ fn the_stream_on_the_land_falls_and_gets_to_the_lake() {
         assert_eq!(dry, 6, "at {x},{y}");
     }
     println!("stones at {path:?}");
+    // Nothing that grew stands in it.
+    for t in w.floor.things.iter().filter(|t| gem_core::green::is_wood(t.kind)) { assert!(w.stream_deep(t.x, t.y) == 0., "{:?} in the water at {},{}", t.kind, t.x, t.y); }
     // Stones are no dam: it goes on as before, now and when it has been looked at again.
     wait(&mut w, 2.);
     assert!(w.streams.arrives(&w.floor) > 0.1);
