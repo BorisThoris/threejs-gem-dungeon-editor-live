@@ -26,7 +26,7 @@ fn step(w: &mut World, i: Input) { w.step(&Input { aim: Some(i.aim.unwrap_or(UP)
 fn pace(w: &mut World, secs: f32) { for _ in 0..(secs / DT) as u32 { step(w, Input { mx: if ((w.time * 2.) as u32).is_multiple_of(2) { 0.6 } else { -0.6 }, ..Default::default() }); } }
 fn stand(w: &mut World, secs: f32) { for _ in 0..(secs / DT) as u32 { step(w, Input::default()); } }
 fn of(w: &World, a: Ail) -> f32 { w.player.wounds.of(a) }
-fn all(w: &World) -> [f32; 6] { Ail::ALL.map(|a| of(w, a)) }
+fn all(w: &World) -> [f32; Ail::ALL.len()] { Ail::ALL.map(|a| of(w, a)) }
 fn heard(w: &World, e: Ev, a: Ail) -> usize { w.events.iter().filter(|x| x.kind == e && x.cells == a as u64).count() }
 /// Whoever is made to swing at the player, from `side` (0: in front, 1: from the right), until it lands.
 fn swung(w: &mut World, clad: bool, side: f32) {
@@ -173,21 +173,6 @@ fn a_bleeding_player_leaves_a_trail_and_one_who_is_whole_does_not() {
     assert!(blood(&w) >= 3, "{}", blood(&w));
 }
 #[test]
-fn a_poisoned_player_has_to_go_closer_for_the_pieces() {
-    let reel = |ill: bool| {
-        let mut w = alone(Bites::Full);
-        if ill { w.lab_wound(Ail::Poison, 1.); }
-        w.player.ether = 0.;
-        let (x, y) = (w.player.x, w.player.y);
-        w.lab_pour(Stuff::Bone, x, y - 2.6);
-        let was = w.grains.iter().filter(|g| g.worth > 0.).count();
-        for _ in 0..90 { if ill { w.lab_wound(Ail::Poison, 1.); } step(&mut w, Input::default()); }
-        (was, w.player.ether)
-    };
-    let ((n, well), (_, ill)) = (reel(false), reel(true));
-    assert!(n > 0 && well > 0. && ill == 0., "{n} pieces: {well} and {ill}");
-}
-#[test]
 fn everything_wears_off_and_sooner_on_the_light_setting() {
     for a in Ail::ALL {
         let long = |b| { let mut w = alone(b); w.lab_wound(a, 1.); w.events.clear(); let mut t = 0; while of(&w, a) > 0. { pace(&mut w, 0.5); t += 1; assert!(t < 400, "{a:?} never ends"); } assert_eq!(heard(&w, Ev::Eased, a), 1, "{a:?}"); (t as f32 / 2., w.player.lives) };
@@ -298,7 +283,7 @@ fn a_font_clears_all_of_it_even_for_whoever_has_every_heart() {
     near(&mut w, ThingKind::Font, false);
     for a in Ail::ALL { w.lab_wound(a, 1.); }
     use_it(&mut w, "font");
-    assert_eq!((all(&w), w.player.lives), ([0.; 6], 9));
+    assert_eq!((all(&w), w.player.lives), ([0.; Ail::ALL.len()], 9));
 }
 #[test]
 fn a_potion_of_healing_clears_all_of_it() {
@@ -306,7 +291,7 @@ fn a_potion_of_healing_clears_all_of_it() {
     w.player.items = vec![Item::Healing];
     for a in Ail::ALL { w.lab_wound(a, 1.); }
     step(&mut w, Input { slot: 1, ..Default::default() });
-    assert_eq!(all(&w), [0.; 6]);
+    assert_eq!(all(&w), [0.; Ail::ALL.len()]);
 }
 
 // ---------------------------------------------------------------- the setting
@@ -334,7 +319,7 @@ fn off_is_the_run_without_the_system() {
             for (w, bot) in [(&mut off, &mut a), (&mut wiped, &mut b)] { let i = bot.play(w); w.step(&i); w.events.clear(); }
             wiped.lab_well();
             wiped.events.clear();
-            assert_eq!(all(&off), [0.; 6]);
+            assert_eq!(all(&off), [0.; Ail::ALL.len()]);
             assert_eq!(print(&off), print(&wiped), "seed {seed}, step {k}");
             if off.phase != Phase::Play && off.phase != Phase::Descend { break; }
         }
@@ -372,12 +357,12 @@ fn turning_it_off_ends_it_and_nothing_starts() {
     let mut w = alone(Bites::Full);
     for a in Ail::ALL { w.lab_wound(a, 1.); }
     w.set_bites(Bites::Off);
-    assert_eq!(all(&w), [0.; 6]);
+    assert_eq!(all(&w), [0.; Ail::ALL.len()]);
     let (x, y) = (w.player.x, w.player.y);
     w.lab_light(x, y);
     stand(&mut w, 1.);
     assert!(w.player.lives < 9);
-    assert_eq!(all(&w), [0.; 6]);
+    assert_eq!(all(&w), [0.; Ail::ALL.len()]);
 }
 #[test]
 fn light_is_half_of_full() {
@@ -405,10 +390,10 @@ fn wounds_go_down_the_stair_and_into_the_save() {
     assert_eq!(r.checkpoint(), s);
     // One from before there were any, and nonsense.
     let old: String = s.split(' ').filter(|p| !p.starts_with("wounds=")).collect::<Vec<_>>().join(" ");
-    assert_eq!(all(&World::resume(&old).expect("an old save")), [0.; 6]);
-    for junk in ["", "1,2", "NaN,0,0,0,0,0,0", "0,0,0,0,0,7,0", "-1,0,0,0,0,0,0", "0.5,0,0,0,0,0,inf", "a,b,c,d,e,f,g"] {
+    assert_eq!(all(&World::resume(&old).expect("an old save")), [0.; Ail::ALL.len()]);
+    for junk in ["", "1,2", "NaN,0,0,0,0,0", "0,0,0,0,7,0", "-1,0,0,0,0,0", "0.5,0,0,0,0,inf", "a,b,c,d,e,f", "0.5,0,0,0,0,0,0"] {
         let r = World::resume(&format!("{old} wounds={junk}")).unwrap_or_else(|| panic!("{junk} should not lose the run"));
-        assert_eq!(all(&r), [0.; 6], "{junk}");
+        assert_eq!(all(&r), [0.; Ail::ALL.len()], "{junk}");
     }
 }
 #[test]
@@ -421,4 +406,34 @@ fn the_dungeon_still_has_what_helps() {
         assert!(n(&[ThingKind::Brazier, ThingKind::Torch]) >= 1, "seed {seed} floor {depth}");
     } }
     let _ = MobKind::Rat;
+}
+/// Both an edge and a wound could be seen to there: the prompt says the wound, and nobody is asked what else.
+#[test]
+fn whoever_bleeds_is_not_asked_what_to_do_at_the_coals() {
+    let mut w = alone(Bites::Light);
+    near(&mut w, ThingKind::Brazier, true);
+    for s in [Stuff::Bone, Stuff::Gem] { w.lab_store(s, 200); }
+    step(&mut w, Input::default());
+    assert!(w.bench_asks().is_some(), "there is more than one thing to do");
+    w.lab_wound(Ail::Bleed, 0.9);
+    step(&mut w, Input::default());
+    assert!(w.bench_asks().is_none());
+    use_it(&mut w, "brazier");
+    assert_eq!(of(&w, Ail::Bleed), 0.);
+    step(&mut w, Input::default());
+    assert!(w.bench_asks().is_some());
+}
+/// It gets in where blood gets out.
+#[test]
+fn poison_underfoot_is_worse_for_whoever_bleeds() {
+    let ill = |bleeds: bool| {
+        let mut w = alone(Bites::Light);
+        if bleeds { w.lab_wound(Ail::Bleed, 1.); }
+        let (x, y) = (w.player.x, w.player.y);
+        w.lab_pour(Stuff::Venom, x, y);
+        for _ in 0..12 { step(&mut w, Input::default()); }
+        w.player.ill
+    };
+    let (whole, open) = (ill(false), ill(true));
+    assert!(whole > 0. && open > whole * 1.5, "{whole} and {open}");
 }

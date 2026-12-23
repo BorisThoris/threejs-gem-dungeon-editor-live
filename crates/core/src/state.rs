@@ -40,6 +40,9 @@ pub struct Player {
     pub items: Vec<Item>, /// Places among them that were emptied, a bit each. See `satchel`.
     pub gaps: u32, pub slots: usize, pub known: Vec<Item>, pub relics: Vec<Relic>,
     pub swift_until: f32, pub mire_until: f32, pub gloom_until: f32,
+    /// How much poison is in the blood, 0 for none: see `poison`.
+    pub ill: f32, /// Balm that has gone towards the next life.
+    pub mends: f32,
     /// Room index, or -1 in a passage.
     pub room: i32, /// 0..1: how lit the player is, and so how quickly they are seen.
     pub exposure: f32, /// Gems a door let them by without: the next one asks for them. See `crate::passage`.
@@ -147,6 +150,8 @@ pub struct World {
     pub hoard: Vec<crate::hoard::Coffer>,
     /// What there is one of, if it is on this floor. See `crate::wonders`.
     pub wonder: Option<crate::wonders::Marvel>,
+    /// The odd place this run has, if it has one, and what is known of them. See `crate::odd`.
+    pub odds: crate::odd::Odds,
     /// The newest line of narration, and when it was said.
     pub notice: String, pub notice_at: f32,
     pub mapped: bool, pub lore: Lore,
@@ -276,6 +281,16 @@ pub enum Ev {
     Tread,
     /// Something that has not long to stand says so. n: its Stuff, and after the point how far gone it is.
     Groan,
+    /// Poison gets into somebody. n: 1 for the player. And balm does its work on them.
+    Sicken, Soothe,
+    /// Bad air gets into a throat. n: 1 for the player's.
+    Cough,
+    /// Gas goes off, all of it at once. n: how many tiles of it.
+    Flash,
+    /// Wilful iron finds its shape again. n: how many grains.
+    Wake,
+    /// The void has eaten. n: which Stuff. cells: hundredths of a cell of it.
+    Devour,
     /// The Crown has lost a plate. n: the `Zone` it lay over.
     CrownLoses,
     /// The Crown sets off with its head down (n: 0), or runs into something that does not give (1).
@@ -327,4 +342,6 @@ pub struct Records {
     pub fastest: f32, pub gems_ever: u32, pub escaped_as: Vec<Delver>, pub deeds: Vec<Deed>, pub last_delver: Option<Delver>, /// What has been found out, for the handbook, and what need not be said again.
     pub learnt: crate::learn::Learnt, /// The ways out of the yard that were ever opened: `Ways::open`.
     pub open: u8,
+    /// Which odd places were found, and how long ago: a new run asks, so that it does not have the same again.
+    pub odd: crate::odd::Known,
 }

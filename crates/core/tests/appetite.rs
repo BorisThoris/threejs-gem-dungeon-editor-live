@@ -57,7 +57,7 @@ fn the_hunter_is_nobodys_kill() {
     w.lab_beast(MobKind::Stoat, 9.5, 9.);
     let had = all(&w);
     wait(&mut w, 60.);
-    assert!(rats.iter().any(|r| mob(&w, *r).mode == Mode::Dead), "it caught none");
+    assert!(rats.iter().any(|r| w.mobs.iter().find(|m| m.id == *r).is_none_or(|m| m.mode == Mode::Dead)), "it caught none");
     assert!(w.stats.kills == 0 && w.events.iter().all(|e| e.kind != Ev::Kill));
     assert!((all(&w) - had).abs() < 0.01 && w.alarm < 0.5);
 }

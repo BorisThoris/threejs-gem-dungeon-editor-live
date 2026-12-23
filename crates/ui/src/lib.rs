@@ -11,6 +11,7 @@ mod chart;
 mod draw;
 mod font_body;
 mod font_title;
+mod forge;
 mod handbook;
 mod hud;
 mod icons;
@@ -22,6 +23,7 @@ mod menus;
 mod nav;
 mod options;
 mod portraits;
+mod power;
 mod reckoning;
 mod satchel;
 mod sheet;
@@ -144,6 +146,8 @@ pub struct Ctx<'a> {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
     Start { delver: Delver, seed: Option<u32> }, Resume, Pause(bool), Quit, Exit,
+    /// At a forge, an anvil or lit coals: one of the things `World::bench` lists.
+    Work(gem_core::craft::Work),
     UseItem(usize), Swap(usize, usize), Equip(Weapon), Guess(Vec<(Item, Item)>),
     /// At the crossroads: face the Crown Warden, or go round again at double the danger. Also offered after winning.
     FaceCrown, ContinueCycle,
