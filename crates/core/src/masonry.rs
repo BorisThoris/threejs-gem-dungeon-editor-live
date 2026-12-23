@@ -29,7 +29,8 @@ fn back(d: usize) -> usize { match d { UP => DOWN, DOWN => UP, d => (d + 2) % 4 
 #[derive(Clone, Debug)]
 pub struct Wall {
     pub x: i32, pub y: i32, /// From how high to how high in the world anybody can see it.
-    pub lo: f32, pub hi: f32, pub of: Stuff, /// Which blocks are there.
+    pub lo: f32, pub hi: f32, /// What it was built of, and what each block is of now.
+    pub of: Stuff, stuffs: Vec<Stuff>, /// Which blocks are there.
     pub held: u64, /// Which joints are cracked through, for each way out.
     cut: [u64; 6], /// How much of each block is whole, 0 to 1; which way it was knocked; and how much more it carries than it was laid to.
     sound: Vec<f32>, shove: Vec<(f32, f32)>, more: Vec<f32>, /// The roof has been told that nothing is left at the top; what that put on it when somebody first asked, and what more it puts on each block now.
@@ -56,6 +57,7 @@ impl Wall {
     /// From where to where a course reaches, as far as it can be seen.
     pub fn span(&self, course: usize) -> (f32, f32) { let z = LOWEST + course as f32 * BLOCK; (z.max(self.lo), (z + BLOCK).min(self.hi)) }
     pub fn has(&self, k: usize) -> bool { self.held >> k & 1 == 1 }
+    pub fn stuff(&self, k: usize) -> Stuff { self.stuffs[k] }
     pub fn courses(&self) -> std::ops::RangeInclusive<usize> { self.first()..=self.last() }
     /// The course that is so high in the world.
     fn course(&self, h: f32) -> usize { (((h - LOWEST) / BLOCK).max(0.) as usize).clamp(self.first(), self.last()) }
@@ -181,7 +183,7 @@ impl World {
         if lo > hi { (lo, hi) = (0., DOOR_H); }
         let hi = hi.min(LOWEST + COURSES as f32 * BLOCK);
         let of = crate::tread::faced(f.built_at((y * f.w + x) as usize));
-        let mut w = Wall { x, y, lo: lo.max(LOWEST), hi, of, held: 0, cut: [0; 6], sound: vec![1.; ALL], shove: vec![(0., 0.); ALL], more: vec![0.; ALL], bare: false, roof: None, extra: 0., busy: true };
+        let mut w = Wall { x, y, lo: lo.max(LOWEST), hi, of, stuffs: vec![of; ALL], held: 0, cut: [0; 6], sound: vec![1.; ALL], shove: vec![(0., 0.); ALL], more: vec![0.; ALL], bare: false, roof: None, extra: 0., busy: true };
         for c in w.courses() { w.held |= 15 << (c * 4); }
         let (wide, tiles) = (f.w, f.tiles.len());
         let walls = &mut self.floor.walls;
@@ -225,7 +227,7 @@ impl World {
     pub(crate) fn wall_harm(&mut self, n: usize, k: usize, force: f32, to: (f32, f32)) -> f32 {
         let joined = (0..6).filter(|d| !matches!(self.wall_next(n, k, *d), Next::Nothing)).count() as f32;
         let w = &mut self.floor.walls.of[n];
-        let b = w.of.bears();
+        let b = w.stuffs[k].bears();
         let stands = (b.pressed * b.pulled).sqrt() * TOUGH * (ALONE + (1. - ALONE) * joined / 6.);
         let had = w.sound[k] * stands;
         w.sound[k] = (w.sound[k] - force / stands).max(0.);
@@ -295,7 +297,7 @@ impl World {
         let next = self.wall_next(n, k, d);
         let other = match next { Next::Block(m, j) => self.floor.walls.of[m].more[j], Next::Firm => 0., Next::Nothing => return 0. };
         // No more of it is good than of the weaker of its two sides.
-        let one = |n: usize, k: usize, presses: f32, slides: f32| { let w = &self.floor.walls.of[n]; w.of.asked(0, 0, w.sound[k].max(0.05) * FACE * MORTAR, BLOCK / GRAIN, presses, 0., slides) };
+        let one = |n: usize, k: usize, presses: f32, slides: f32| { let w = &self.floor.walls.of[n]; w.stuffs[k].asked(0, 0, w.sound[k].max(0.05) * FACE * MORTAR, BLOCK / GRAIN, presses, 0., slides) };
         let w = &self.floor.walls.of[n];
         let goes = (w.more[k] - other) * if d == DOWN { STIFF } else { 1. };
         let (presses, slides) = if d == DOWN { (goes + w.bore(k / 4), 0.) } else { (0., goes.abs()) };
@@ -310,7 +312,7 @@ impl World {
         // Who holds whom does not change while this goes on.
         let near: Vec<([(u32, u32); 6], f32, f32)> = blocks.iter().map(|&(n, k)| {
             let w = &self.floor.walls.of[n];
-            let (mut to, mut stiff, mut much) = ([(u32::MAX, 0); 6], 0., WHOLE * w.of.weighs());
+            let (mut to, mut stiff, mut much) = ([(u32::MAX, 0); 6], 0., WHOLE * w.stuffs[k].weighs());
             for (d, to) in to.iter_mut().enumerate() {
                 let next = self.wall_next(n, k, d);
                 let s = if d >= UP { STIFF } else { 1. };
@@ -409,7 +411,7 @@ impl World {
 
     /// A block, and the one it goes with, is out of the wall and a piece by itself.
     fn wall_sheds(&mut self, n: usize, k: usize, with: Option<usize>) {
-        let (x, y, shove, span, of) = { let w = &mut self.floor.walls.of[n]; w.held &= !(1 << k | with.map_or(0, |j| 1 << j)); (w.x, w.y, w.shove[k], w.span(k / 4), w.of) };
+        let (x, y, shove, span, of) = { let w = &mut self.floor.walls.of[n]; w.held &= !(1 << k | with.map_or(0, |j| 1 << j)); (w.x, w.y, w.shove[k], w.span(k / 4), w.stuffs[k]) };
         self.floor.walls.rev += 1;
         self.floor.walls.stir(x, y);
         self.floor.walls.went.extend([Some(k), with].into_iter().flatten().map(|k| (x, y, k)));
