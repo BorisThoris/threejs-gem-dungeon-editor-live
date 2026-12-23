@@ -165,6 +165,9 @@ fn the_blind_go_by_what_they_hear() {
     w.mobs[0].face = UP;
     for _ in 0..120 { step(&mut w); }
     assert!(w.mobs[0].wits.heard.is_none() && far(&w) > 4.5, "it does not know that somebody stands there: {}", far(&w));
+    // It has gone some way meanwhile, and a swing carries five tiles.
+    let (x, y) = (w.mobs[0].x, w.mobs[0].y);
+    place(&mut w, x, y + 4.8);
     // A swing at nothing is heard.
     w.player.ready_at = 0.;
     w.step(&Input { aim: Some(-UP), attack: true, ..Default::default() });
