@@ -7,7 +7,7 @@ use crate::draw::{Log, r};
 use crate::*;
 use gem_core::*;
 
-const SIZES: [(f32, f32); 4] = [(480., 270.), (640., 360.), (854., 360.), (360., 640.)];
+pub(crate) const SIZES: [(f32, f32); 4] = [(480., 270.), (640., 360.), (854., 360.), (360., 640.)];
 
 fn faults(name: &str, w: f32, h: f32, log: &Log, out: &UiFrame) -> Vec<String> {
     let mut bad: Vec<String> = log.faults.iter().map(|f| format!("{name} {w}x{h}: {f}")).collect();
@@ -413,6 +413,48 @@ fn a_blow_reads_by_its_shape() {
     let all = [shape("mark_armour", None, true), shape("mark_armour", Some(Ev::Hit), true), shape("mark_armour", Some(Ev::Clang), true), shape("mark_loose", None, true), shape("mark_gone", None, true)];
     for (i, a) in all.iter().enumerate() { for b in &all[..i] { assert_ne!(a, b, "{i}"); } }
     for (name, kind) in [("mark_armour", Some(Ev::Clang)), ("mark_gone", None)] { assert_eq!(shape(name, kind, false), all[0], "switched off, {name} says nothing"); }
+}
+/// The handbook goes from one part to the other by keys, by pad and by finger, and what has been looked at is reported once.
+#[test]
+fn the_handbook_is_leafed_through() {
+    use stage::*;
+    let open = || vec![down(), down(), down(), ok()];
+    let told = |a: &[Action]| a.iter().filter_map(|a| match a { Action::Told(t) => Some(t.clone()), _ => None }).collect::<Vec<_>>();
+    let shows = |ui: &Ui, t: &str| ui.log.lines.iter().any(|l| l.2.contains(t));
+    let with = |script: Vec<Press>| { let mut p = open(); p.extend(script); drive("handbook", p) };
+    let (ui, acts) = with(vec![up(), right(), down(), down()]);
+    assert!(shows(&ui, "Warden") && shows(&ui, "Made of"), "{:?}", ui.log.lines);
+    assert!(told(&acts).contains(&"page_warden".to_string()) && !told(&acts).contains(&"page_rat".to_string()), "{acts:?}");
+    let t = told(&acts);
+    for (i, a) in t.iter().enumerate() { assert!(!t[..i].contains(a), "{a} twice"); }
+    // The first of the stuffs has been read before.
+    let (_, acts) = with(vec![]);
+    assert_eq!(told(&acts), Vec::<String>::new());
+    // A finger on the second part and then on the third name in it.
+    let (atlas, _) = atlas();
+    let mut sc = scene("handbook_touch");
+    let (mut ui, mut out) = (Ui::new(&atlas), UiFrame::default());
+    play(&mut ui, &mut sc, 360., 640., &mut out, |_, _| {});
+    for id in [901, 2] {
+        let at = ui.nav.at(id).expect("it is there").mid();
+        for (down_now, up_now) in [(true, false), (false, true)] { ui.frame(&Ctx { press: Press { pointer: Some(at), down_now, up_now, held: down_now, ..Default::default() }, ..ctx(&sc, 360., 640.) }, &mut sc.settings.clone(), &mut out); }
+        ui.frame(&ctx(&sc, 360., 640.), &mut sc.settings.clone(), &mut out);
+    }
+    ui.log = Log::default();
+    ui.frame(&ctx(&sc, 360., 640.), &mut sc.settings.clone(), &mut out);
+    assert!(ui.log.lines.iter().any(|l| l.2.starts_with("Made of")), "{:?}", ui.log.lines);
+}
+/// What is known is said where it would work, and with the marks off it is not.
+#[test]
+fn know_how_can_be_switched_off() {
+    let (atlas, _) = stage::atlas();
+    for (name, says) in [("know_eats", "Bile eats iron"), ("know_runs", "to it"), ("know_you", "and you"), ("know_legs", "It walks with this")] { for on in [true, false] {
+        let mut sc = scene(name);
+        sc.settings.marks = on;
+        let (mut ui, mut out) = (Ui::new(&atlas), UiFrame::default());
+        stage::play(&mut ui, &mut sc, 640., 360., &mut out, |_, _| {});
+        assert_eq!(ui.log.lines.iter().any(|l| l.2.contains(says)), on, "{name} {on}: {:?}", ui.log.lines);
+    } }
 }
 /// A line that is said is reported, so that it can be kept.
 #[test]

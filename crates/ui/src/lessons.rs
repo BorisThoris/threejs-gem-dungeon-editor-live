@@ -52,7 +52,9 @@ impl Lesson {
 }
 
 #[derive(Default)]
-pub struct Hints { said: Vec<Lesson>, due: Vec<(Lesson, f32)>, up: Option<(String, f32)>, rest: f32 }
+pub struct Hints { said: Vec<Lesson>, due: Vec<(Lesson, f32)>, up: Option<(String, f32)>, rest: f32,
+    /// Pages of the handbook, for when there is nothing else to say.
+    grown: crate::grown::Grown }
 impl Hints {
     pub fn raise(&mut self, l: Lesson) { if !self.said.contains(&l) { self.said.push(l); self.due.push((l, 0.)); } }
     pub fn events(&mut self, w: &World, events: &[Event]) {
@@ -77,12 +79,14 @@ impl Hints {
         self.due.retain_mut(|(l, t)| { *t += dt; if *t > KEEPS { said.retain(|s| s != l); } *t <= KEEPS });
 
         if self.up.as_ref().is_some_and(|u| u.1 + dt >= STANDS) { self.up = None; self.rest = RESTS; }
+        self.grown.watch(known, dt);
         let mut new = None;
         match &mut self.up {
             Some(u) => u.1 += dt,
             None => {
                 self.rest -= dt;
                 if quiet && self.rest <= 0. && !self.due.is_empty() { let l = self.due.remove(0).0; new = Some(l.id()); self.up = Some((l.line(), 0.)); }
+                else if quiet && self.rest <= 0. && let Some(l) = self.grown.line() { self.up = Some((l, 0.)); }
             }
         }
         (self.up.as_ref().map(|(s, t)| (s.as_str(), ease(*t / 0.3) * (1. - smooth((*t - STANDS + 0.7) / 0.7)))), new)
