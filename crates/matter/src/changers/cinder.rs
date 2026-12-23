@@ -121,6 +121,9 @@ mod tests {
         let of = p.slots.iter().filter(|s| s.zone == Zone::ArmR).max_by(|a, b| a.at.len().total_cmp(&b.at.len()).then(b.part.cmp(&a.part))).unwrap();
         let mut out = vec![];
         let mut at = |t: f32| { pose(Figure::Cinder, Act::Attack, t, &mut out); out[of.part as usize].put(of.at) };
-        for i in 0..200 { let (a, b) = (at(i as f32 / 200.), at((i + 1) as f32 / 200.)); assert!((a - b).len() < 0.3, "it jumps {} at {i}", (a - b).len()); }
+        // It comes down fast, but it is a swing: a quarter of the time is a quarter of the way.
+        let most = |at: &mut dyn FnMut(f32) -> V, n: usize| (0..n).map(|i| (at((i + 1) as f32 / n as f32) - at(i as f32 / n as f32)).len()).fold(0., f32::max);
+        let (long, short) = (most(&mut at, 200), most(&mut at, 800));
+        assert!(long < 0.35 && short < long * 0.4, "it jumps: {long} {short}");
     }
 }
