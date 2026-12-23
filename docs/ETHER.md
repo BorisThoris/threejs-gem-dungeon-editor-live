@@ -46,6 +46,7 @@ met. A missing limb was known to the rules by its zone, creature by creature. Fu
 | Falling apart | pieces of what stood about: how they come loose, fall, break and lie | `core/src/shards.rs`, `matter/src/breaks.rs` |
 | People | those who live above: where the hour has them, what they deal in, who hurt them | `core/src/folk.rs`, `matter/src/folk.rs` |
 | Home | what the place above remembers, as one line of text; the house that shows the records | `core/src/home.rs`, `house.rs` |
+| The place above | the country, its ways down and up, what a dive takes along | `core/src/land.rs`, `core/src/ways.rs` |
 | Inspector | what is under a line of sight, and the colours the lens shows | `core/src/inspect.rs` |
 | Assay Room | one of everything, a workbench, and why it happened | `core/src/lab.rs`, `bench.rs`, `tries.rs`, `why.rs`, `scene.rs` |
 
@@ -137,6 +138,11 @@ slag; without its crown it is blind and listens. Nobody cuts a piece out of the 
 from the forge and the four braziers feed it. Fed, it strikes sooner and mends; starved, it does neither. Water sets the channel hard,
 and makes its hot iron brittle. A ram that meets a pillar brings the roof down on it. No order is needed, and blade and ball are enough.
 See `crown.rs`.
+
+**The place above.** `land.rs` draws the country over the dungeon as an ordinary `Floor` at depth 0, with a sky for a ceiling and a `Soil` for
+each tile. `ways.rs` owns the ways between above and below: which stair leads where, what a dive takes along (`go_under`), and which walls
+of the yard have been opened (`Records.open`). A stair leads up only in a run that has a place above. The first dive keeps the run's seed;
+every later one is a new dungeon with starting gear. Runs begin in the yard only when `Game.hub` is set, which it is not yet.
 
 **What stands about is solid,** and comes down by what it is made of. After a cut the sim floods from where a thing touches the floor, a wall
 or the roof; what is no longer joined to that falls as one stiff piece with its own weight and spin, and so does whatever stands over a
@@ -265,9 +271,9 @@ This is today's rule, and no part of it changes until the choices below are made
 
 **Choices that would change how one gets on.** None is made here. Until it is, the game does what the second column says.
 
-| choice | today | recommended |
-|---|---|---|
-| taking something down from above | nothing: the starting gear | one thing from the house for each dive, gone if you die |
-| coming up in the middle of a dive | the dive is over, and what was carried is gone at the next one | the same, but one thing may be left in the house |
-| gems brought up | they are not money above | the same: people trade in stuffs, and gems stay the game below |
-| after an escape | the summary, then the title | the summary, then the yard, with something of it in the house |
+| choice | today | recommended | where it is decided |
+|---|---|---|---|
+| taking something down from above | nothing: the starting gear | one thing from the house for each dive, gone if you die | `World::carried` in `ways.rs` |
+| coming up in the middle of a dive | the dive is over, and what was carried is gone at the next one | the same, but one thing may be left in the house | `World::go_up` in `ways.rs` |
+| gems brought up | they are not money above | the same: people trade in stuffs, and gems stay the game below | `Person::has` and `pay` in `folk.rs` |
+| after an escape | the summary, then the title | the summary, then the yard, with something of it in the house | the buttons of `ending` in `ui/src/cards.rs` |

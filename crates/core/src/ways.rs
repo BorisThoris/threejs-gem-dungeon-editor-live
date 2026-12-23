@@ -135,6 +135,8 @@ impl World {
         }
         if self.ways.open != was { self.write_checkpoint(); }
     }
+    /// Whoever goes down, with what they take along: the first time and every other, what they always began with (`docs/ETHER.md` §9).
+    fn carried(&self) -> Player { World::arriving(self.seed, self.delver, blank(0, 0, 1, 1, vec![])).player }
     /// Down from above. The first time it is the run that was begun; after that, another one, from the beginning.
     pub(crate) fn go_under(&mut self, by: usize) {
         self.note_open();
@@ -145,8 +147,7 @@ impl World {
             (self.seed, self.cycle, self.stats, self.lore) = (seed, 0, fresh.stats, fresh.lore);
             self.sim.lore_seed = seed;
         }
-        // The first time too: nothing from above goes along (`docs/ETHER.md` §9).
-        self.player = World::arriving(self.seed, self.delver, blank(0, 0, 1, 1, vec![])).player;
+        self.player = self.carried();
         self.home_left();
         (self.ways.by, self.ways.dives) = (by as u8, self.ways.dives + 1);
         self.emit(Ev::Descend, self.player.x, self.player.y, 0.);

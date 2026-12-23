@@ -67,6 +67,12 @@ impl Person {
         let by = |a: &&Turn, b: &&Turn| latest(a).total_cmp(&latest(b));
         self.day.iter().filter(|t| t.from <= hour).max_by(by).or_else(|| self.day.iter().max_by(by)).expect("everybody has a day")
     }
+    /// How much the player has that is money to them: grains of what they can use, and nothing else.
+    fn has(&self, by: &Player) -> u32 { by.craft.store.all().filter(|(s, _)| (self.takes)(*s)).map(|s| s.1 as u32).sum() }
+    fn pay(&self, by: &mut Player, n: u16) {
+        let mut left = n;
+        for s in Stuff::ALL.into_iter().filter(|s| (self.takes)(*s)) { let k = left.min(by.craft.store.of(s)); by.craft.store.spend(s, k); left -= k; }
+    }
 }
 
 impl World {
@@ -167,7 +173,7 @@ impl World {
             Trade::Glass if g.cracked => ("grind a new glass", GLASS_TAKES),
             _ => return None,
         };
-        Some((what, n, self.player.craft.store.all().filter(|(s, _)| (p.takes)(*s)).map(|s| s.1 as u32).sum::<u32>() >= n as u32))
+        Some((what, n, p.has(&self.player) >= n as u32))
     }
     /// What Use says of the one looked at.
     pub(crate) fn folk_offers(&self, m: &Mob) -> Option<(String, bool)> {
@@ -193,8 +199,7 @@ impl World {
         if !r.met { self.home.folk[who].met = true; return self.say(p.hello); }
         match self.folk_deal(p) {
             Some((_, n, true)) => {
-                let mut left = n;
-                for s in Stuff::ALL.into_iter().filter(|s| (p.takes)(*s)) { let k = left.min(self.player.craft.store.of(s)); self.player.craft.store.spend(s, k); left -= k; }
+                p.pay(&mut self.player, n);
                 match p.trade {
                     Trade::Edge => { self.player.gear.dull = Default::default(); self.emit(Ev::Whet, self.player.x, self.player.y, 0.); }
                     Trade::Oil => { self.player.oil = (self.player.oil + OIL_MEASURE).min(OIL_MAX); self.emit(Ev::LampUp, self.player.x, self.player.y, 0.); }
