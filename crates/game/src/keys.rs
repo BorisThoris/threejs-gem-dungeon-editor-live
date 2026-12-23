@@ -15,6 +15,9 @@ const KEYS: &[(KeyCode, &str)] = &[
 ];
 
 pub fn code(k: KeyCode) -> Option<u16> { KEYS.iter().position(|e| e.0 == k).map(|i| i as u16 + 1) }
+/// And back.
+#[cfg(test)]
+pub fn key(code: u16) -> Option<KeyCode> { KEYS.get((code as usize).wrapping_sub(1)).map(|k| k.0) }
 pub fn name(code: u16) -> String { KEYS.get((code as usize).wrapping_sub(1)).map_or("-", |k| k.1).into() }
 pub fn digit(k: KeyCode) -> Option<u8> {
     [[Digit0, Digit1, Digit2, Digit3, Digit4, Digit5, Digit6, Digit7, Digit8, Digit9], [Numpad0, Numpad1, Numpad2, Numpad3, Numpad4, Numpad5, Numpad6, Numpad7, Numpad8, Numpad9]]

@@ -31,6 +31,7 @@ pub fn manner(ev: Ev) -> Manner {
         Nick => (4, 5., 0.),
         Bound | EdgeGoes | Worked => (7, 0., 0.1),
         PowerTurns => (4, 0., 0.),
+        Tried => (6, 0., 0.2),
         Clink => (2, 4., 0.),
         Rearm | Chip => (5, 6., 0.),
         // They go on after the blow that let them out, and must never take its voices.
@@ -46,6 +47,8 @@ pub fn manner(ev: Ev) -> Manner {
         Consumed => (3, 5., 0.),
         Reap | Swell => (4, 5., 0.),
         Burst => (5, 7., 0.),
+        Sicken | Soothe | Cough | Wake | Devour => (5, 6., 0.),
+        Flash => (7, 14., 0.4),
         WardenSpots => (9, 9., 0.6),
         Shoot => (9, 12., 0.6),
         Hurt | Die => (9, 0., 0.7),
@@ -598,6 +601,13 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
         // Leaves and stalks, and no iron in it.
         Reap => { k.hiss(Band, 2600., 900., 0.8, 0.004, 0.16, 0.3); k.grit(90., 3400., 0.1, 0.25, 0.2, 0.01); }
         Swell => { k.t(Tone { f: 90., to: 210., slide: 0.6, a: 0.08, d: 0.6, amp: 0.3, ..T }); k.grit(40., 700., 0.3, 0.5, 0.2, 0.05); }
+        // A wet catch in a throat, and a breath let go.
+        Sicken => { k.t(Tone { f: 170., to: 70., slide: 0.3, a: 0.02, d: 0.35, amp: 0.35, ..T }); k.grit(26., 520., 0.05, 0.3, 0.3, 0.02); }
+        Soothe => { k.hiss(Band, 700., 1500., 0.7, 0.12, 0.5, 0.2); k.hit(Crystal, 880., 0.3, 0.1, 0.12, 0.08); }
+        Cough => { for i in 0..2 { k.t(Tone { src: Noise, pass: Some(Band), c: 900., cto: 420., ct: 0.08, q: 0.8, a: 0.004, d: 0.1, amp: 0.4, at: 0.17 * i as f32, ..T }); } }
+        Flash => { let g = 0.5 + 0.5 * (m.n / 30.).clamp(0., 1.); k.thump(90., 32., 0.25, 0.9 * g); k.hiss(Band, 500., 1900., 0.7, 0.03, 0.6, 0.7 * g); }
+        Wake => { k.hit(Iron, 540., 0.6, 0.12, 0.35, 0.); k.t(Tone { f: 210., to: 330., slide: 0.25, a: 0.03, d: 0.3, amp: 0.2, ..T }); }
+        Devour => { k.t(Tone { f: 95., to: 38., slide: 0.4, a: 0.06, d: 0.4, amp: 0.45, ..T }); k.hiss(Low, 420., 120., 0.7, 0.1, 0.35, 0.3); }
         Burst => { k.thump(150., 60., 0.1, 0.4); k.hiss(Band, 1400., 420., 0.8, 0.01, 0.7, 0.5); }
         IceBreaks => {
             let g = 0.6 + 0.4 * (m.n / 40.).clamp(0., 1.);
@@ -781,6 +791,8 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
             k.whoosh(a, b, 0.35, 0.5); k.hit(Crystal, midi(74. + 4. * m.n), 0.5, 0.9, 0.2, 0.04); k.thump(110., 60., 0.25, 0.35);
         }
         PowerTurns => k.hit(Crystal, midi(74. + 4. * m.n), 0.3, 0.3, 0.16, 0.),
+        // The first two notes of a deed.
+        Tried => for (i, n) in [74., 78.].into_iter().enumerate() { k.hit(Crystal, midi(n), 0.4, 0.8, 0.1, i as f32 * 0.09); },
         // Over the coals, along the stone, and it sings again.
         Whet => {
             for i in 0..3 { let at = i as f32 * 0.17; k.t(Tone { src: Noise, pass: Some(Band), c: 2300., cto: 5200., ct: 0.12, q: 2.4, a: 0.03, d: 0.09, amp: 0.42, at, loose: 0.04, ..T }); }
