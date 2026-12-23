@@ -71,7 +71,7 @@ fn thick(away: f32) -> f32 { return clamp(1.12 - away * 0.075, 0.1, 1.0) * (1.0 
     let n = normalize(vec3f(-lean * 0.35, 1.0) - g.fwd.xyz * vec3f(0.35, 0.35, 0.0));
     var c = to_linear(v.look.rgb);
     if (!head) {
-        // The colours of the ground it stands on (`earth` in level.wgsl), so that a meadow goes on where its blades end.
+        // The colours of the ground it stands on (`earth` in land.wgsl), so that a meadow goes on where its blades end.
         let k = v.look.r * 0.85 + 0.15;
         let b = blight_at(foot.xy);
         // As the ground under it, and deeper and bluer where that is damp.

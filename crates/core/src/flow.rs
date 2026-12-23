@@ -209,7 +209,7 @@ impl World {
         }
         if whole < 1e-4 { return 0.; }
         // The lighter on top; and what is hardly there is in nobody's way.
-        let (over, under) = if rides(s, c.stuff) { ((s, whole), (c.stuff, c.deep)) } else if rides(c.stuff, s) { ((c.stuff, c.deep), (s, whole)) } else if c.deep < 0.1 && !kin(s, c.stuff) { ((s, whole), (c.stuff, c.deep)) } else { return 0. };
+        let (over, under) = if rides(s, c.stuff) { ((s, whole), (c.stuff, c.deep)) } else if rides(c.stuff, s) { ((c.stuff, c.deep), (s, whole)) } else if c.deep < 0.1 && !kin(s, c.stuff) { ((s, whole), (c.stuff, c.deep)) } else { let (x, y) = self.pools.spot(at); self.lies_beside(s, c.stuff, x, y); return 0. };
         if meet(over.0, under.0).is_some() { let (x, y) = self.pools.spot(at); self.came(over.0, under.0, x, y); }
         self.pools.put(at, over.0, over.1);
         self.pools.cells[i].under = Some(under);
