@@ -30,7 +30,8 @@ pub struct Leaves { pub ramp: Ramp, /// How far from each other the sprays are, 
 #[derive(Clone, Copy)]
 pub struct Bark { pub ramp: Ramp, pub twig: Ramp, pub ridges: f32, pub deep: f32, /// White, with dark marks across.
     pub birch: bool, /// How thick its foot is against its trunk, and how high that goes.
-    pub flare: f32, pub high: f32 }
+    pub flare: f32, pub high: f32, /// How coarse it is, against others.
+    pub big: f32 }
 
 /// A grain of bark.
 pub const FINE: f32 = 1.3 / 24.;
@@ -95,7 +96,7 @@ impl Laying {
 }
 
 /// Lays the grains. The skeleton has been thickened.
-fn lay(seed: u32, bones: Skeleton, bark: Bark, leaves: Option<Leaves>) -> Tree {
+pub(crate) fn lay(seed: u32, bones: Skeleton, bark: Bark, leaves: Option<Leaves>) -> Tree {
     let nodes = &bones.nodes;
     let mut l = Laying { laid: vec![], near: vec![], held: vec![] };
     let zone = |n: &Node| if n.bough == 0 { if n.run < 0.6 { Zone::Heart } else { Zone::Torso } } else if n.bough % 2 == 0 { Zone::ArmL } else { Zone::ArmR };
@@ -113,7 +114,7 @@ fn lay(seed: u32, bones: Skeleton, bark: Bark, leaves: Option<Leaves>) -> Tree {
         let x = { let was = rows[n.from as usize].2; let x = was - to * was.dot(to); if x.dot(x) < 1e-4 { beside(to).0 } else { x.norm() } };
         let y = to.cross(x);
         let fork = f.bough != n.bough || f.order != n.order;
-        let big = if n.bough == 0 || n.r < 0.06 { 1. } else { 1.25 };
+        let big = if n.bough == 0 || n.r < 0.06 { 1. } else { 1.25 } * if n.r < 0.035 { 1. } else { bark.big };
         let s = FINE * GAP * big;
         let (ra, rb) = (if fork { n.r } else { f.r }, n.r);
         let from = l.laid.len();
@@ -219,7 +220,7 @@ fn leaf(seed: u32, nodes: &[Node], l: &mut Laying, rings: &[std::ops::Range<usiz
     let first = l.laid.len();
     // How much is where, to know how dark it is there.
     const CELL: f32 = 0.22;
-    const N: i32 = 48;
+    const N: i32 = 56;
     let mut thick = vec![0f32; (N * N * N) as usize];
     let cell = |p: V| { let k = |x: f32| (x / CELL).floor() as i32; let (x, y, z) = (k(p.0) + N / 2, k(p.1) + N / 2, k(p.2)); if (0..N).contains(&x) && (0..N).contains(&y) && (0..N).contains(&z) { Some((z * N * N + y * N + x) as usize) } else { None } };
     // For each leaf, how high in its spray, and its tuft's own shade.
@@ -277,15 +278,15 @@ const OAK_LEAF: Ramp = &[0x10241a, 0x163a1c, 0x1f5420, 0x356f22, 0x5c9826, 0x86a
 const PINE_LEAF: Ramp = &[0x0a1f1e, 0x0d3026, 0x12442c, 0x205a34, 0x347440, 0x5c8e50];
 const BIRCH_LEAF: Ramp = &[0x1e3614, 0x335618, 0x4c7c18, 0x729622, 0x98b02c, 0xb8c452];
 
-const OAK: Bark = Bark { ramp: OAK_BARK, twig: OAK_BARK, ridges: 11., deep: 0.16, birch: false, flare: 0.9, high: 1.1 };
-const SHRUB: Bark = Bark { ramp: OAK_BARK, twig: OAK_BARK, ridges: 5., deep: 0.05, birch: false, flare: 0., high: 0.1 };
+const OAK: Bark = Bark { ramp: OAK_BARK, twig: OAK_BARK, ridges: 11., deep: 0.16, birch: false, flare: 0.9, high: 1.1, big: 1. };
+const SHRUB: Bark = Bark { ramp: OAK_BARK, twig: OAK_BARK, ridges: 5., deep: 0.05, birch: false, flare: 0., high: 0.1, big: 1. };
 const BUSH_LEAF: Ramp = &[0x0f2216, 0x17381b, 0x24501f, 0x3a6a24, 0x5f8a2c, 0x8ba046];
-const PINE: Bark = Bark { ramp: PINE_BARK, twig: PINE_TWIG, ridges: 9., deep: 0.12, birch: false, flare: 0.6, high: 0.7 };
-const BIRCH: Bark = Bark { ramp: BIRCH_BARK, twig: BIRCH_TWIG, ridges: 7., deep: 0.05, birch: true, flare: 0.6, high: 0.6 };
+const PINE: Bark = Bark { ramp: PINE_BARK, twig: PINE_TWIG, ridges: 9., deep: 0.12, birch: false, flare: 0.6, high: 0.7, big: 1. };
+const BIRCH: Bark = Bark { ramp: BIRCH_BARK, twig: BIRCH_TWIG, ridges: 7., deep: 0.05, birch: true, flare: 0.6, high: 0.6, big: 1. };
 const BROAD: Leaves = Leaves { ramp: OAK_LEAF, apart: 0.46, wide: (0.28, 0.54), flat: 0.65, tufts: 8, each: 11, tuft: 0.15, hang: -0.12, big: 1.25, on: 4 };
 
 /// Room for a crown: masses round about, thicker towards their outsides, with nothing between them.
-fn masses(dice: &mut Dice, of: &[(V, V)], many: usize) -> Vec<V> {
+pub(crate) fn masses(dice: &mut Dice, of: &[(V, V)], many: usize) -> Vec<V> {
     let mut out = vec![];
     for (mid, r) in of { for _ in 0..many { let b = dice.ball(); let l = b.len(); if l < 0.45 && dice.roll() < 0.7 { continue; } out.push(*mid + v(b.0 * r.0, b.1 * r.1, b.2 * r.2)); } }
     out
@@ -368,15 +369,16 @@ pub fn look(kind: Figure, v: u8) -> Figure {
     match (kind, v % 6) { (Oak, 1 | 4) => Oak1, (Oak, 2 | 5) => Oak2, (Pine, 1 | 3 | 5) => Pine1, (Birch, 1 | 3 | 5) => Birch1, _ => kind }
 }
 /// How far its crown reaches and between which heights it is.
-pub fn crown(f: Figure) -> (f32, f32, f32) { use Figure::*; match f { Oak | Oak1 | Oak2 => (3.2, 2.2, 7.), Pine | Pine1 => (2.1, 1.6, 7.2), Birch | Birch1 => (1.8, 2.6, 7.), _ => (0., 0., 0.) } }
+pub fn crown(f: Figure) -> (f32, f32, f32) { use Figure::*; match f { Oak | Oak1 | Oak2 => (3.2, 2.2, 7.), Pine | Pine1 => (2.1, 1.6, 7.2), Birch | Birch1 => (1.8, 2.6, 7.), _ if crate::elder::is(f) => (5.4, 4.6, 9.9), _ => (0., 0., 0.) } }
 
 /// Boughs that are parts of their own, at most.
 const PARTS: usize = 24;
 /// The blueprint of one that is grown. A bough is a part, and its place is where it leaves the trunk: how far along it a grain is,
 /// is how far it is from there. Its parts at rest are in `rest`.
-pub(crate) fn blueprint(f: Figure) -> Option<Blueprint> {
+pub(crate) async fn blueprint(f: Figure) -> Option<Blueprint> {
     let (grow, seed) = how(f)?;
     let t = grow(seed * 977 + 31 * (f as u32 & 1));
+    crate::slow::breath().await;
     let nodes = &t.bones.nodes;
     // A pine has many boughs: those that leave the trunk after one another go together.
     let many = nodes.iter().map(|n| n.bough as usize).max().unwrap_or(0);
@@ -402,7 +404,7 @@ mod tests {
     fn each_is_the_same_every_time() {
         for f in ALL {
             let sum = |p: &Plan| { let mut h = 0xcbf2_9ce4_8422_2325u64; let mut add = |x: u32| h = (h ^ x as u64).wrapping_mul(0x100_0000_01b3); for (s, n) in p.slots.iter().zip(&p.near) { for x in [s.at.0, s.at.1, s.at.2] { add((x * 4096.).round() as i32 as u32); } add(s.part as u32); for j in n { add(*j as u32); } } h };
-            assert_eq!(sum(&blueprint(f).unwrap().plan), sum(&blueprint(f).unwrap().plan), "{f:?}");
+            assert_eq!(sum(&crate::slow::now(blueprint(f)).unwrap().plan), sum(&crate::slow::now(blueprint(f)).unwrap().plan), "{f:?}");
         }
     }
     /// One body: everything hangs together, nothing is in it twice, and there is room for it on the card.
