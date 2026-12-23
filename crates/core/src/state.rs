@@ -147,6 +147,8 @@ pub struct World {
     pub tread: crate::tread::Treads,
     pub traces: crate::traces::Traces,
     pub smoke: crate::smoke::Smoke,
+    /// What hangs over the land: see `crate::clouds`.
+    pub clouds: crate::clouds::Clouds,
     /// How this run goes between the place above and what is under it.
     pub ways: crate::ways::Ways,
     pub(crate) sim: crate::sim::Hidden,

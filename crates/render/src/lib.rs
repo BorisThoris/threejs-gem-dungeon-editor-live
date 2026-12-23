@@ -17,6 +17,7 @@ mod lens;
 mod level;
 mod look;
 mod marks;
+mod clouds;
 mod haze;
 mod pools;
 mod scene;
@@ -42,7 +43,7 @@ pub struct Renderer {
     gpu: Gpu, targets: Targets, surface: Option<(Surface<'static>, SurfaceConfiguration)>, /// Stands in for the window when there is none.
     offscreen: Option<Texture>, format: TextureFormat,
     w: u32, h: u32, scale: u32, ui_scale: u32,
-    atlas: Atlas, level: Level, marks: marks::Marks, haze: haze::Haze, scene: Scene, grains: Grains, fx: Fx, pools: Pools, ether: ether::Ether, hands: Hands, cam: Camera, grade: Grade, time: f32,
+    atlas: Atlas, level: Level, marks: marks::Marks, haze: haze::Haze, clouds: clouds::Sheet, scene: Scene, grains: Grains, fx: Fx, pools: Pools, ether: ether::Ether, hands: Hands, cam: Camera, grade: Grade, time: f32, drift: (f32, f32),
     title: Option<(Floor, Vec<(f32, f32)>)>, on_title: bool, bytes: Vec<u8>, /// How far the eyes have got used to lamplight.
     used: f32, map_version: Option<u32>, draws: u32, count: u32, cpu_ms: f32, /// What the inspector has bodies and pools coloured by.
     pub lens: Lens,
@@ -88,8 +89,8 @@ impl Renderer {
         let targets = gpu.targets(size.0, size.1);
         let ether = ether::Ether::new(&gpu);
         let mut r = Renderer {
-            gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, atlas, level: Level::default(), marks: Default::default(), haze: Default::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), pools: Pools::default(),
-            ether, hands: Hands::default(), cam: Camera::default(), grade: look::grade(Biome::Stone), time: 0., title: None, on_title: false,
+            gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, atlas, level: Level::default(), marks: Default::default(), haze: Default::default(), clouds: Default::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), pools: Pools::default(),
+            ether, hands: Hands::default(), cam: Camera::default(), grade: look::grade(Biome::Stone), time: 0., drift: (0., 0.), title: None, on_title: false,
             bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., lens: Default::default(),
         };
         r.offscreen();
@@ -212,6 +213,10 @@ impl Renderer {
         let g = &self.grade;
         let up = floor.is_land().then(|| sky::day(world.map_or(10., |w| w.hour()), 0.25));
         let day = up.unwrap_or_default();
+        self.clouds.frame(&self.gpu, world.map(|w| &w.clouds), day.to);
+        // Whoever wants nothing to stir sees them hang where they were when that began.
+        let drift = world.map_or((0., 0.), |w| w.clouds.drift);
+        if !settings.calm || up.is_none() { self.drift = drift; }
         let gloom = world.map_or(0., |w| ((w.player.gloom_until - w.time) * 0.5).clamp(0., 1.));
         let last = world.map_or(0., |w| if w.player.lives == 1 { 0.32 + 0.16 * (time * 4.2).sin() } else { 0. });
         let hurt = self.fx.hurt.max(last);
@@ -231,7 +236,7 @@ impl Renderer {
             hand_dir: self.scene.hand_dir, hand_color: self.scene.hand_color, movers: self.scene.movers,
             wet: [(self.lens != Lens::Off) as u8 as f32, self.pools.since, settings.calm as u8 as f32, !settings.flashes as u8 as f32 + 2. * settings.high_contrast as u8 as f32],
             // Whoever wants things to stand out from each other gets less of what hides them.
-            air: [if self.haze.any && self.lens == Lens::Off { if settings.high_contrast { 0.45 } else { 1. } } else { 0. }, if settings.calm { 0. } else { time }, 0., 0.],
+            air: [if self.haze.any && self.lens == Lens::Off { if settings.high_contrast { 0.45 } else { 1. } } else { 0. }, if settings.calm { 0. } else { time }, self.drift.0, self.drift.1],
             sun: c3(day.to, up.is_some() as u8 as f32), sunlight: c3(day.light, day.cloud), fill: c3(day.fill, day.stars), zenith: c3(day.top, gem_core::land::SEA), horizon: c3(day.low, if settings.calm { 0. } else { time }), disc: c3(day.sun, 0.), moon: c3(day.moon, 0.),
         };
         self.gpu.queue.write_buffer(&self.gpu.globals, 0, bytemuck::bytes_of(&globals));

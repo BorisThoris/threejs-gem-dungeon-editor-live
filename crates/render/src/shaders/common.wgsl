@@ -20,7 +20,7 @@ struct Globals {
     movers: array<vec4f, 8>, // x, y, radius, height of bodies that throw shadows
     wet: vec4f,    // 1 while the inspector's lens is up; seconds since a charge ran through the pools;
                    // 1 when nothing is to stir; 1 when no light is to flicker, and 2 more for high contrast
-    air: vec4f,    // how thickly smoke is to be drawn, 0 when there is none; the time it drifts by
+    air: vec4f,    // how thickly smoke is to be drawn, 0 when there is none; the time it drifts by; how far the wind has carried the clouds, in tiles
     // The sky, where there is one (sky.rs): all nothing below ground.
     sun: vec4f,      // which way the light comes from; 1 if there is a sky at all
     sunlight: vec4f, // its colour; how much of the sky is cloud
@@ -221,6 +221,65 @@ fn opened(p: vec3f) -> f32 {
     if (here.r < 0.5 && here.b < 0.99 && p.z <= here.b * 8.0 + 0.1) { return much * much * 1.2; }
     return 0.45 + 0.55 * much;
 }
+// --- clouds: grains of water a few tiles across, in a grid that goes with the wind (clouds.rs, here and in the rules)
+const PUFF: f32 = 3.0;
+const LOFT: f32 = 44.0;
+const LAYERS: i32 = 14;
+const CLOUDS: i32 = 769; // the row of the ground's picture where they begin
+/// Half a column, four bits to a grain: 0 for none, else its tone and one.
+fn grains_at(c: vec3i) -> u32 {
+    let t = vec4u(textureLoad(ground, vec2i((c.x & 127) * 2 + (c.z >> 3u), CLOUDS + (c.y & 127)), 0) * 255.0 + 0.5);
+    return t.x | (t.y << 8u) | (t.z << 16u) | (t.w << 24u);
+}
+/// What a cloud looks like, from the dark of a heavy underside, 0, to full sun, 1.
+fn cloud_tint(v: f32) -> vec3f {
+    let day = clamp(luma(g.fill.rgb) * 1.7, 0.05, 1.0);
+    let sun = mix(vec3f(1.0, 0.98, 0.94), g.sunlight.rgb / max(luma(g.sunlight.rgb), 0.01), 0.35) * 1.12;
+    return mix(mix(vec3f(0.25, 0.32, 0.54), vec3f(0.42, 0.52, 0.78), min(v * 2.5, 1.0)), sun, max(v - 0.4, 0.0) / 0.6) * day;
+}
+/// The clouds in a direction, before what is behind them.
+fn clouded(way: vec3f, under: vec3f, dots: f32) -> vec3f {
+    if (way.z < 0.03) { return under; }
+    let near = (LOFT - g.eye.z) / way.z;
+    let most = min(near + PUFF * f32(LAYERS) / way.z, 400.0);
+    if (near > most) { return under; }
+    let from_ = vec3f(g.eye.xy + way.xy * near - g.air.zw, 0.0) / PUFF;
+    var cell = vec3i(vec2i(floor(from_.xy)), 0);
+    let st = select(vec3i(-1), vec3i(1), way > vec3f(0.0));
+    let inv = 1.0 / max(abs(way), vec3f(1e-4));
+    let f = from_ - floor(from_);
+    var next = select(f, 1.0 - f, way > vec3f(0.0)) * inv;
+    var t = 0.0;
+    for (var i = 0; i < 200; i++) {
+        let tone = (grains_at(cell) >> (u32(cell.z & 7) * 4u)) & 15u;
+        if (tone > 0u) {
+            // A grain is a ball a little too big for its place, cut off where the next one begins.
+            let o = vec3f(cell) + 0.5 - from_; let k = dot(o, way);
+            let d = 0.5476 - (dot(o, o) - k * k);
+            if (d > 0.0) {
+                let at = from_ + way * (k - sqrt(d)); let n = normalize(at - vec3f(cell) - 0.5);
+                // Whole tones, and between two of them a narrow belt where both lie mixed, by the grain's own texels.
+                let u = clamp(f32(tone - 1u) / 14.0 + 0.2 * dot(n, g.sun.xyz) - 0.06, 0.0, 1.0) * 6.0;
+                let mixed = clamp((fract(u) - 0.5) * 2.6 + 0.5, 0.0, 1.0) > bayer3(vec3i(floor(at * 4.0 + n * 0.02)));
+                let far = near + t * PUFF;
+                return mix(under, cloud_tint((floor(u) + select(0.0, 1.0, mixed)) / 6.0), floor((1.0 - smoothstep(150.0, 400.0, far)) * 8.0 + dots) / 8.0);
+            }
+        }
+        if (next.x < next.y && next.x < next.z) { t = next.x; next.x += inv.x; cell.x += st.x; }
+        else if (next.y < next.z) { t = next.y; next.y += inv.y; cell.y += st.y; }
+        else { t = next.z; next.z += inv.z; cell.z += 1; }
+        if (cell.z >= LAYERS || near + t * PUFF > most) { break; }
+    }
+    return under;
+}
+/// How much of the sun gets past the clouds to a point of the land: 1 for all of it.
+fn cloud_shade(p: vec3f) -> f32 {
+    let to = g.sun.xyz / max(g.sun.z, 0.2);
+    // The rim of a shadow is mixed, as the steps of light are.
+    let rim = (bayer(vec2i(floor(p.xy * 8.0))) - 0.5) * PUFF * 0.8;
+    let at = (p.xy + to.xy * (LOFT + PUFF - p.z) + rim - g.air.zw) / PUFF;
+    return select(1.0, 0.42, grains_at(vec3i(vec2i(floor(at)), 0)) != 0u);
+}
 /// The sky in a direction, and what is so far off that it is only a shape against it.
 fn heavens(way: vec3f, dots: f32) -> vec3f {
     let up = max(way.z, 0.0);
@@ -235,17 +294,7 @@ fn heavens(way: vec3f, dots: f32) -> vec3f {
     c += g.horizon.rgb * vec3f(1.0, 0.75, 0.5) * floor(pow(max(s, 0.0), 24.0) * 5.0 + dots) / 5.0 * 0.35 * step(-0.12, g.disc.z);
     if (s > 0.9988) { c = vec3f(5.0, 4.2, 2.9); }
     if (m > 0.9990) { let k = noise(way.xy * 90.0 + 4.0); c = vec3f(0.78, 0.84, 0.95) * (0.75 + 0.5 * step(0.45, k)) * (0.35 + 0.65 * step(0.1, g.fill.w)); }
-    if (way.z > 0.015) {
-        // Clouds on a sheet a good way up, flat below and lit from the side of the sun.
-        let q = way.xy / (way.z + 0.09) * 1.5 + vec2f(g.horizon.w * 0.012, g.horizon.w * 0.004);
-        let thick = noise(q) * 0.55 + noise(q * 2.3 + 7.0) * 0.3 + noise(q * 5.1 + 3.0) * 0.15;
-        let edge = mix(0.66, 0.28, g.sunlight.w);
-        let body = smoothstep(edge, edge + 0.16, thick);
-        let k = floor(body * 4.0 + dots) / 4.0;
-        let lit = noise((q + g.sun.xy * 0.22) * 2.3 + 7.0);
-        let white = mix(g.fill.rgb * 1.05 + g.horizon.rgb * 0.35, g.fill.rgb * 0.75 + g.horizon.rgb * 0.15, clamp(lit * 0.7 + body * 0.5 - 0.3, 0.0, 1.0)) + g.sunlight.rgb * 0.1 * (1.0 - lit);
-        c = mix(c, white, k * smoothstep(0.015, 0.14, way.z) * 0.9);
-    }
+    c = clouded(way, c, dots);
     // Mountains to the north and the west; to the south and the east a few islands.
     let round = atan2(way.y, way.x);
     let land = clamp(0.5 - 0.75 * (way.x * 0.6 + way.y) / max(length(way.xy), 0.01), 0.0, 1.0);

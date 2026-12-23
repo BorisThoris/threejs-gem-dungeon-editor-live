@@ -98,6 +98,8 @@ pub fn texture(d: &Device, label: &str, w: u32, h: u32, format: TextureFormat, u
 fn view(t: &Texture) -> TextureView { t.create_view(&TextureViewDescriptor::default()) }
 /// The row of the ground's picture where the tiles begin, under the pools and the names of their stuffs.
 const TILES: usize = crate::pools::WIDE + 1;
+/// And where the clouds do. The rows between them and the tiles are kept for the lie of the land.
+const CLOUDS: usize = TILES + 2 * MAP;
 fn send(q: &Queue, t: &Texture, w: u32, h: u32, rgba: &[u8]) {
     if w == 0 || h == 0 || rgba.len() < (w * h * 4) as usize { return; }
     q.write_texture(t.as_image_copy(), &rgba[..(w * h * 4) as usize], TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 4), rows_per_image: None }, Extent3d { width: w, height: h, depth_or_array_layers: 1 });
@@ -213,7 +215,7 @@ impl Gpu {
         let map_tex = image(d, &queue, "ui map", 1, 1, TextureFormat::Rgba8Unorm, &[0; 4]);
         let map = (view(&map_tex), (1, 1));
         // The pools, a row that names their stuffs, and the tiles: one picture, for WebGL 2 lets a pipeline have no more than sixteen.
-        let ground = image(d, &queue, "ground", crate::pools::WIDE as u32, (TILES + MAP) as u32, TextureFormat::Rgba8Unorm, &[]);
+        let ground = image(d, &queue, "ground", crate::pools::WIDE as u32, (CLOUDS + gem_core::clouds::ACROSS) as u32, TextureFormat::Rgba8Unorm, &[]);
         let common = common(d, &shared, &globals, &pages, &ground, &sheet, &map.0, &samplers, &surfaces);
         let slabs = (vertices(d, 64), 0);
         let instances = vertices(d, 1 << 19);
@@ -247,6 +249,9 @@ impl Gpu {
 
     /// What is out of the walls: beside the tiles.
     pub fn send_marks(&self, texels: &[[u8; 4]]) { use crate::marks::{TALL, WIDE}; self.send_ground(MAP, TILES, bytemuck::cast_slice(texels), WIDE, (WIDE, TALL)); }
+
+    /// Whole rows of the clouds, from this one on.
+    pub fn send_clouds(&self, row: usize, texels: &[[u8; 4]]) { use crate::clouds::WIDE; self.send_ground(0, CLOUDS + row, bytemuck::cast_slice(texels), WIDE, (WIDE, texels.len() / WIDE)); }
 
     /// Part of the picture of what lies on the floor: `texels` starts at its first and goes on for whole rows of `row`.
     pub fn send_ground(&self, x: usize, y: usize, texels: &[u8], row: usize, (w, h): (usize, usize)) {

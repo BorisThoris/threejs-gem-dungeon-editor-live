@@ -48,6 +48,7 @@ pub mod wet;
 pub mod tread;
 pub mod traces;
 pub mod smoke;
+pub mod clouds;
 pub mod groan;
 pub mod why;
 pub mod shards;

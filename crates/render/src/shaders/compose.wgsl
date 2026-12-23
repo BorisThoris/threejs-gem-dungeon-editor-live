@@ -14,10 +14,7 @@ fn shown(px: vec2i, p: vec3f, color: vec4f, n: vec3f, away: f32, to_eye: vec3f, 
         faint = mix(faint, g.fill.rgb * (0.62 + 0.38 * n.z), sky);
         let square = dot(n, g.sun.xyz);
         if (square > 0.0 && g.sunlight.r > 0.004) {
-            var falls = 1.0;
-            // The shadows of clouds go over the land.
-            if (g.sunlight.w > 0.02) { falls = 1.0 - 0.65 * smoothstep(0.62 - 0.3 * g.sunlight.w, 0.74 - 0.3 * g.sunlight.w, noise(at.xy * 0.045 - vec2f(g.horizon.w * 0.02, g.horizon.w * 0.007))); }
-            faint += g.sunlight.rgb * square * falls * sunlit(at, g.sun.xyz);
+            faint += g.sunlight.rgb * square * cloud_shade(at) * sunlit(at, g.sun.xyz);
         }
     }
     return color.rgb * (band(light * lamp, dots) + faint) + color.rgb * glow_of(color.a) * 2.6;

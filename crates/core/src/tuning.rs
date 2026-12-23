@@ -904,3 +904,20 @@ pub mod secrets {
     /// Whoever a room tells of stays in it, though they wake, while the player is further off than this and has not been in.
     pub const STAYS: f32 = 9.;
 }
+
+pub mod clouds {
+    /// How much of the sky is covered on a fine day, 0 to 1, and how the air goes up there, in tiles a second.
+    pub const COVER: f32 = 0.25;
+    pub const WIND: (f32, f32) = (0.9, 0.3);
+    /// How strongly the air has to rise for a cloud where none is wanted, and where the whole sky is to be one.
+    pub const BARE: f32 = 0.68;
+    pub const FULL: f32 = 0.36;
+    /// How much the lobes stand out, and the curls on them; and how much harder a grain is held at the top than at the foot.
+    pub const LOBES: f32 = 0.62;
+    pub const CURLS: f32 = 0.2;
+    pub const HEAVES: f32 = 0.95;
+    /// Seconds in which where the air rises goes over into somewhere else.
+    pub const STIRS: f64 = 240.;
+    /// Columns looked at in a step. All of them take four seconds.
+    pub const LOOKS: usize = 64;
+}
