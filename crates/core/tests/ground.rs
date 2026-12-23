@@ -2,6 +2,7 @@
 
 use gem_core::ground::{CRACKED, GOING, HOLE, What, open};
 use gem_core::map::*;
+use gem_core::tuning::FLOORS;
 use gem_core::*;
 
 const EACH: u32 = 60;
