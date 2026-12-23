@@ -2,12 +2,14 @@
 //
 //   node scripts/picture-diff.mjs <before> <after> <out>
 //
-// Exit code 0: all are the same. 1: something differs. 2: it could not be done. All the numbers go to <out>/report.json.
+// Exit code 0: all are the same. 1: something differs. 2: it could not be done. All the numbers go to <out>/report.json, and what
+// differs is drawn on <out>/sheet-01.jpg and on: before, after and the difference, and under them the biggest small patches enlarged.
 // A `<name>.txt` beside a picture may hold sums of parts of the game's world at that moment, as lines of `key value`. When both
 // sides have one, it is told whether the rules went another way or only the drawing differs.
 // Needs ImageMagick (`convert`), which only reads and writes pictures; the comparing is done here.
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -191,12 +193,133 @@ export function told(i) {
     if (i.word === 'size') said.push(`another size: ${i.sizes.join(' before, ')} after`);
     if (i.pixels) {
         said.push(`${i.word}: ${count(i.pixels, 'pixel')} (${percent(i.share)}), off by ${i.largest} at most and ${i.mean} on average, in ${count(i.patches, 'patch')}, box ${box(i.box)}`);
-        if (i.patches > 1) said.push(`biggest patch ${box((i.seen ?? i).biggest[0].box)}`);
+        if (i.patches > 1) said.push(`biggest patch ${box(i.biggest[0].box)}`);
+        if (i.seen && i.seen.pixels < i.pixels) said.push(`off by more than ${RULES.faint}: ${count(i.seen.pixels, 'pixel')}, most of it ${box(i.seen.biggest[0].box)}`);
     }
     if (i.word === 'rules') said.push('the picture is the same');
     if (i.rules?.length) said.push(`the rules went another way, in: ${i.rules.join(', ')}`);
     else if (i.rules && i.pixels) said.push('only the drawing differs');
     return said.join('; ');
+}
+
+/** A sheet is at most 2000 a side, so that it can be looked at whole. Panels stand three to a row, enlarged patches two to a panel. */
+const SIDE = 2000, EDGE = 16, GAP = 12, PANEL = [648, 640], CUT = [318, 240], LABEL = 30;
+const PAPER = [21, 19, 26], EMPTY = [44, 40, 54], BOX = [95, 240, 220], WINDOW = [240, 236, 228];
+const NAME = { size: 28, step: 36, colour: '#5ff0dc' }, WORDS = { size: 20, step: 28, colour: '#f0ece4' };
+
+/** A picture of `h` rows as wide as a sheet, on which other pictures (three bytes a pixel) are put. */
+function canvas(h) {
+    const px = Buffer.alloc(SIDE * h * 3);
+    const fill = (x, y, w, tall, colour) => { for (let v = Math.max(0, y); v < Math.min(h, y + tall); v++) for (let u = Math.max(0, x); u < Math.min(SIDE, x + w); u++) { const o = (v * SIDE + u) * 3; px[o] = colour[0]; px[o + 1] = colour[1]; px[o + 2] = colour[2]; } };
+    fill(0, 0, SIDE, h, PAPER);
+    return {
+        px, h, fill,
+        put(pic, x, y) { for (let v = 0; v < pic.h; v++) pic.px.copy(px, ((y + v) * SIDE + x) * 3, v * pic.w * 3, (v + 1) * pic.w * 3); },
+        /** A frame around a box of a picture that is drawn `scale` times as large within `at`. Never too small to see, and kept inside. */
+        frame(at, b, scale, thick, colour) {
+            const near = (lo, len, from, size) => {
+                const mid = from + (lo + len / 2) * scale, half = Math.max(7, len * scale / 2 + thick + 2);
+                const a = Math.max(from, Math.round(mid - half)), z = Math.min(from + size, Math.round(mid + half));
+                return [a, z - a];
+            };
+            const [x, w] = near(b.x, b.w, at.x, at.w), [y, t] = near(b.y, b.h, at.y, at.h);
+            fill(x, y, w, thick, colour); fill(x, y + t - thick, w, thick, colour); fill(x, y, thick, t, colour); fill(x + w - thick, y, thick, t, colour);
+        },
+    };
+}
+
+/** Which source pixels lie under each of `to` drawn ones, from `at[k]` up to `at[k + 1]` in `src`, and how much of each. Enlarging by a
+ * whole number gives hard pixels. */
+function under(from, to) {
+    const at = new Int32Array(to + 1), src = [], part = [];
+    for (let k = 0; k < to; k++) {
+        const lo = k * from / to, hi = (k + 1) * from / to;
+        for (let s = Math.floor(lo + 1e-9); s < hi - 1e-9; s++) { src.push(s); part.push(Math.min(hi, s + 1) - Math.max(lo, s)); }
+        at[k + 1] = src.length;
+    }
+    return { at, src: Int32Array.from(src), part: Float64Array.from(part) };
+}
+
+/** The window `b` of a picture, `w` by `h` large. With `off`, the difference instead: what is off glows over a dim grey picture, never
+ * weaker than can be seen and never averaged away when the picture is made smaller. */
+function draw(pic, b, w, h, off, largest) {
+    const px = Buffer.alloc(w * h * 3), across = under(b.w, w), down = under(b.h, h), from = pic.px;
+    for (let y = 0, o = 0; y < h; y++) for (let x = 0; x < w; x++, o += 3) {
+        let red = 0, green = 0, blue = 0, all = 0, far = 0;
+        for (let v = down.at[y]; v < down.at[y + 1]; v++) for (let u = across.at[x]; u < across.at[x + 1]; u++) {
+            const i = (b.y + down.src[v]) * pic.w + b.x + across.src[u], k = i * 4, part = down.part[v] * across.part[u];
+            red += from[k] * part; green += from[k + 1] * part; blue += from[k + 2] * part; all += part;
+            if (off && off[i] > far) far = off[i];
+        }
+        if (far) { const t = far / largest; px[o] = 215 + 40 * t; px[o + 1] = 70 + 170 * t; px[o + 2] = 30 + 100 * t; } else if (off) px[o] = px[o + 1] = px[o + 2] = (red * 0.3 + green * 0.59 + blue * 0.11) / all * 0.35;
+        else { px[o] = Math.round(red / all); px[o + 1] = Math.round(green / all); px[o + 2] = Math.round(blue / all); }
+    }
+    return { w, h, px };
+}
+
+/** Windows around the biggest patches that are small enough to enlarge, two at most: first of what can be seen, then of everything. Each with the
+ * whole number it is enlarged by. */
+function cuts(item, pic, shown) {
+    const list = [], [first, ...rest] = (item.seen ?? item).biggest;
+    for (const { box: b } of [first, item.biggest[0], ...rest]) {
+        const scale = Math.min(12, Math.floor(Math.min(CUT[0] / (b.w + 8), CUT[1] / (b.h + 8))));
+        if (scale < 1 || scale < shown * 1.5) continue;
+        const w = Math.min(pic.w, Math.floor(CUT[0] / scale)), h = Math.min(pic.h, Math.floor(CUT[1] / scale));
+        const at = (lo, len, size, all) => Math.max(0, Math.min(all - size, Math.round(lo + len / 2 - size / 2)));
+        const c = { x: at(b.x, b.w, w, pic.w), y: at(b.y, b.h, h, pic.h), w, h, scale };
+        if (list.some((o) => b.x >= o.x && b.y >= o.y && b.x + b.w <= o.x + o.w && b.y + b.h <= o.y + o.h)) continue;
+        list.push(c);
+        if (list.length === 2) break;
+    }
+    return list;
+}
+
+/** Text in lines of at most `most` letters, broken at spaces where it can be. Letters of the far east are twice as wide. */
+function wrap(text, most) {
+    const lines = [''];
+    const wide = (s) => [...s].reduce((n, c) => n + (c.codePointAt(0) > 0x2e7f ? 2 : 1), 0);
+    for (const word of text.split(/(?<= )/)) {
+        if (wide(lines.at(-1) + word.trimEnd()) > most && lines.at(-1)) lines.push('');
+        for (const c of word) { if (wide(lines.at(-1) + c) > most && c !== ' ') lines.push(''); lines[lines.length - 1] += c; }
+    }
+    return lines.length > 6 ? [...lines.slice(0, 5), '...'] : lines;
+}
+
+/** One picture's part of a sheet, as plain pixels, and its height. */
+async function card({ item, pics, off }) {
+    const words = [];
+    let y = EDGE;
+    for (const [text, how, most] of [[plain(item.name), NAME, 116], [told(item), WORDS, 162]]) for (const line of wrap(text, most)) { words.push([line, how, EDGE, y + how.size]); y += how.step; }
+    const shapes = pics.map((p) => {
+        if (!p) return null;
+        const s = Math.min(PANEL[0] / p.w, PANEL[1] / p.h), scale = s >= 1 ? Math.floor(s) : s;
+        return { scale, w: Math.max(1, Math.round(p.w * scale)), h: Math.max(1, Math.round(p.h * scale)) };
+    });
+    const tall = Math.max(...shapes.map((s) => s?.h ?? 0)) || 120;
+    const small = item.pixels ? cuts(item, pics[1], shapes[1].scale) : [];
+    const low = Math.max(0, ...small.map((c) => c.h * c.scale));
+    const top = y + LABEL, below = top + tall + LABEL;
+    const c = canvas(small.length ? below + low + EDGE : top + tall + EDGE);
+    const left = (k) => EDGE + k * (PANEL[0] + GAP);
+    const label = (text, x, at) => words.push([text, WORDS, x, at - 8]);
+    for (const [k, side] of ['before', 'after', 'difference'].entries()) {
+        const x = left(k), last = k === 2, from = last ? 1 : k;
+        if (last && !item.pixels) break;
+        label(side, x, top);
+        if (!pics[from]) { c.fill(x, top, PANEL[0], tall, EMPTY); label(item.missing === side ? 'no picture' : 'cannot be read', x + GAP, top + 44); continue; }
+        const { w, h, scale } = shapes[from], whole = { x: 0, y: 0, w: pics[from].w, h: pics[from].h }, seen = last ? off : undefined;
+        c.put(draw(pics[from], whole, w, h, seen, item.largest), x, top);
+        if (last) { for (const s of small) c.frame({ x, y: top, w, h }, s, scale, 1, WINDOW); c.frame({ x, y: top, w, h }, item.box, scale, 2, BOX); }
+        for (const [n, s] of small.entries()) {
+            const u = x + n * (CUT[0] + GAP);
+            c.put(draw(pics[from], s, s.w * s.scale, s.h * s.scale, seen, item.largest), u, below);
+            label(`${s.scale}x, at ${s.x},${s.y}`, u, below);
+        }
+    }
+    // A percent sign or a backslash would be an order to ImageMagick, and so would an at sign at the start: hence the space.
+    const safe = (text) => text.replaceAll('\\', '\\\\').replaceAll('%', '%%').replace(/^@/, ' @');
+    const write = words.flatMap(([text, how, x, at]) => ['-fill', how.colour, '-pointsize', String(how.size), '-annotate', `+${x}+${at}`, safe(text)]);
+    return { h: c.h, px: await im(['-size', `${SIDE}x${c.h}`, '-depth', '8', 'rgb:-', '-font', 'DejaVu-Sans-Mono', ...write, '-depth', '8', 'rgb:-'], c.px) };
 }
 
 /** Does `work` on every item, `jobs` at a time, and gives the results in the items' order. The first failure stops the rest. */
@@ -216,27 +339,53 @@ const pngs = (dir) => readdirSync(dir).filter((f) => /\.png$/i.test(f));
 /** A name on one line: a file may be called anything. */
 const plain = (name) => name.replace(/\p{C}/gu, '?');
 
-/** Compares the pictures in `before` and `after` and writes `report.json` into `out`. Prints nothing. Gives the report: `differ` and
- * `same` (how many), `pictures` (the most changed first, the same ones last) and `text` (lines for a terminal). What cannot be
- * done at all is thrown; a picture that cannot be read is a difference.
- * Options: `jobs`, how many pictures at a time (4). */
-export async function compare(before, after, out, { jobs = 4 } = {}) {
+/** Compares the pictures in `before` and `after` and writes `report.json` and the sheets into `out`. Prints nothing. Gives the report: `differ` and
+ * `same` (how many), `pictures` (the most changed first, the same ones last) and `text` (lines for a terminal) and `sheets`
+ * (their paths; each picture has the name of its own in `sheet`). What cannot be done at all is thrown; a picture that cannot be read
+ * is a difference. Options: `jobs`, how many pictures at a time (4); `sheets: false` draws none. */
+export async function compare(before, after, out, { jobs = 4, sheets: drawn = true } = {}) {
     const dirs = [before, after];
     mkdirSync(out, { recursive: true });
     if (dirs.some((d) => existsSync(d) && realpathSync(d) === realpathSync(out))) throw new Error('<out> must be a folder of its own');
     // What an earlier run left here must not be taken for this one's, least of all when this one cannot be done.
-    rmSync(path.join(out, 'report.json'), { force: true });
+    for (const f of readdirSync(out)) if (/^(report\.json|sheet-\d+\.jpg)$/.test(f)) rmSync(path.join(out, f));
     const names = [...new Set(dirs.flatMap(pngs))].sort();
     if (!names.length) throw new Error(`no pictures (*.png) in ${before} nor in ${after}`);
-    const pictures = await pool(names, jobs, async (name) => (await pair(name, dirs)).item);
-    const rank = (i) => RULES.order.indexOf(i.word);
-    pictures.sort((a, b) => rank(a) - rank(b) || (b.amount ?? 0) - (a.amount ?? 0) || (a.name < b.name ? -1 : 1));
-    const differ = pictures.filter((i) => i.word !== 'same').length, same = pictures.length - differ;
-    const text = pictures.slice(0, differ).map((i) => `${plain(i.name)}: ${told(i)}`);
-    text.push(differ ? `${differ} of ${pictures.length} differ, ${same} the same.` : `All ${same} are the same.`);
-    const report = { before: path.resolve(before), after: path.resolve(after), differ, same, words: RULES, text, pictures };
-    writeFileSync(path.join(out, 'report.json'), JSON.stringify(report, null, 1));
-    return report;
+    // The parts of the sheets wait on the disk: their order is known only when all are compared.
+    const tmp = mkdtempSync(path.join(tmpdir(), 'picture-diff-')), cards = new Map(), sheets = [];
+    try {
+        const pictures = await pool(names, jobs, async (name, k) => {
+            const both = await pair(name, dirs), { item } = both;
+            if (drawn && item.word !== 'same' && item.word !== 'rules') {
+                const { h, px } = await card(both), at = path.join(tmp, String(k));
+                writeFileSync(at, px);
+                cards.set(item, { h, at });
+            }
+            return item;
+        });
+        const rank = (i) => RULES.order.indexOf(i.word);
+        pictures.sort((a, b) => rank(a) - rank(b) || (b.amount ?? 0) - (a.amount ?? 0) || (a.name < b.name ? -1 : 1));
+        const pages = [];
+        for (const i of pictures.filter((i) => cards.has(i))) {
+            const { h } = cards.get(i);
+            if (!pages.length || pages.at(-1).h + h > SIDE) pages.push({ h: 0, items: [] });
+            pages.at(-1).h += h;
+            pages.at(-1).items.push(i);
+        }
+        await pool(pages, jobs, async ({ h, items }, k) => {
+            const name = `sheet-${String(k + 1).padStart(2, '0')}.jpg`;
+            const px = Buffer.concat(items.map((i) => readFileSync(cards.get(i).at)));
+            writeFileSync(path.join(out, name), await im(['-size', `${SIDE}x${h}`, '-depth', '8', 'rgb:-', '-sampling-factor', '4:4:4', '-quality', '90', 'jpg:-'], px));
+            sheets[k] = path.resolve(out, name);
+            for (const i of items) i.sheet = name;
+        });
+        const differ = pictures.filter((i) => i.word !== 'same').length, same = pictures.length - differ;
+        const text = pictures.slice(0, differ).map((i) => `${plain(i.name)}: ${told(i)}`);
+        text.push(differ ? `${differ} of ${pictures.length} differ, ${same} the same.` : `All ${same} are the same.`);
+        const report = { before: path.resolve(before), after: path.resolve(after), differ, same, words: RULES, text, sheets, pictures };
+        writeFileSync(path.join(out, 'report.json'), JSON.stringify(report, null, 1));
+        return report;
+    } finally { rmSync(tmp, { recursive: true, force: true }); }
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -244,7 +393,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
     if (!out || more.length) { console.error('picture-diff.mjs <before> <after> <out>'); process.exit(2); }
     try {
         const report = await compare(before, after, out);
-        for (const line of report.text) console.log(line);
+        for (const line of [...report.text, ...report.sheets]) console.log(line);
         process.exitCode = report.differ ? 1 : 0;
     } catch (e) { console.error(`could not be done: ${e.message}`); process.exitCode = 2; }
 }

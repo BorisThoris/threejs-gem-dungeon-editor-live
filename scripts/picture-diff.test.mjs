@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -103,6 +103,37 @@ test('names with odd letters', async (t) => {
     const { report } = await run(t, all(png(picture())), all(png(picture((x, y) => (inside(x, y, 30, 30, 5) ? [250, 20, 20] : null)))));
     assert.deepEqual(report.pictures.map((i) => [i.word, i.pixels]), names.map(() => ['local', 25]));
     assert.ok(report.text.every((l) => !l.includes('\n')));
+});
+
+/** A JPEG as rows of RGB, and a look for a colour near this one in a part of it. */
+function sheet(at) {
+    const go = (...list) => spawnSync('convert', ['jpg:-', ...list], { input: readFileSync(at), maxBuffer: 1 << 26 }).stdout;
+    const [w, h] = go('-format', '%w %h', 'info:-').toString().split(' ').map(Number), px = go('-depth', '8', 'rgb:-');
+    return { w, h, has(colour, x0, x1, near = 40) {
+        for (let y = 0; y < h; y++) for (let x = x0; x < x1; x++) if (colour.every((c, k) => Math.abs(c - px[(y * w + x) * 3 + k]) < near)) return true;
+        return false;
+    } };
+}
+
+test('sheets of what differs: none too large, a single faint pixel glows, and old ones go', async (t) => {
+    const big = (paint) => png(picture(paint, 1280, 720)), good = big(), before = {}, after = {};
+    for (const n of ['a', 'b', 'c', 'd', 'e']) { before[`${n}.png`] = good; after[`${n}.png`] = big((x, y) => (x === 700 && y === 333 ? [40 + 700 % 60, 50 + 333 % 50, 71] : null)); }
+    Object.assign(before, { 'same.png': good, '@%w [0]\\n 龍.png': good, 'tall.png': png(picture(undefined, 390, 844)), 'size.png': good, 'broken.png': 'no', 'rules.png': good, 'rules.txt': 'dice 1' });
+    Object.assign(after, { 'same.png': good, 'tall.png': png(picture((x) => [x % 250, 9, 9], 390, 844)), 'size.png': png(picture()), 'broken.png': 'no', 'rules.png': good, 'rules.txt': 'dice 2' });
+    const { report, dirs, of } = await run(t, before, after);
+    assert.ok(report.sheets.length > 1);
+    for (const s of report.sheets) { const { w, h } = sheet(s); assert.ok(w <= 2000 && h <= 2000, `${w}x${h}`); }
+    for (const i of report.pictures) assert.equal(Boolean(i.sheet), !['same', 'rules'].includes(i.word), i.name);
+    assert.deepEqual(report.sheets.map((s) => path.basename(s)), [...new Set(report.pictures.flatMap((i) => i.sheet ?? []))], 'the most changed first');
+    // The last sheet holds nothing but faint pictures: the glow of one pixel off by one, in the third column only.
+    const last = report.pictures.filter((i) => i.sheet === path.basename(report.sheets.at(-1)));
+    assert.ok(last.every((i) => i.word === 'faint' && i.largest === 1));
+    const s = sheet(report.sheets.at(-1));
+    assert.deepEqual([s.has([255, 240, 130], 16, 1324), s.has([255, 240, 130], 1336, 1984)], [false, true]);
+    assert.equal(of('e.png').seen, undefined);
+    const again = await compare(dirs[0], dirs[0], dirs[2]);
+    assert.equal(again.differ, 1, 'a file that is no picture differs even from itself');
+    assert.deepEqual(readdirSync(dirs[2]).sort(), ['report.json', 'sheet-01.jpg']);
 });
 
 test('the command gives 0 for the same, 1 for a difference, 2 when it could not be done', async (t) => {
