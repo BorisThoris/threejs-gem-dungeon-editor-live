@@ -2,7 +2,7 @@
 
 use gem_core::bot::Bot;
 use gem_core::fate::Help;
-use gem_core::map::{Biome, DoorKind, MobKind};
+use gem_core::map::{Biome, DoorKind, MobKind, ThingKind};
 use gem_core::tuning::{DT, fate::*};
 use gem_core::*;
 use gem_matter::Stuff;
@@ -422,6 +422,68 @@ fn deeds_in_sixty_runs() {
 
 // ------------------------------------------------------------ many deaths
 
+/// What the world does not keep about one plate: when it last sounded and whose foot that was, when its teeth came up, and since
+/// when the player has been on it. World times.
+#[derive(Clone, Default)]
+struct Plate { state: u8, sounded: f32, me: bool, other: bool, up: f32, on: Option<f32> }
+/// Every plate of the floor the player is on, watched from step to step.
+#[derive(Default)]
+struct Plates { floor: (u32, u32), all: Vec<Plate>, feet: Vec<(f32, f32)> }
+impl Plates {
+    /// Before a step: creatures tread where they are now, for they move after the plates have had their turn.
+    fn before(&mut self, w: &World) { self.feet.clear(); self.feet.extend(w.mobs.iter().filter(|m| m.grounded()).map(|m| (m.x, m.y))); }
+    /// After it. If the player died of a plate, says how.
+    fn after(&mut self, w: &World) -> Option<String> {
+        if self.floor != (w.depth, w.floor.seed) { (self.floor, self.all) = ((w.depth, w.floor.seed), vec![]); }
+        self.all.resize(w.floor.things.len().max(self.all.len()), Plate::default());
+        let p = &w.player;
+        let off = |x: f32, y: f32| (p.x - x).abs().max((p.y - y).abs());
+        let teeth = |k: ThingKind| matches!(k, ThingKind::Spikes | ThingKind::Flag);
+        // Whoever has just died of one was on it, wherever the blow has thrown them.
+        let fatal = (w.phase == Phase::Lost && w.fate.losses.last().is_some_and(|l| l.by == "the floor's own spikes"))
+            .then(|| w.floor.things.iter().enumerate().filter(|(_, t)| teeth(t.kind) && t.state == 2).min_by(|a, b| off(a.1.x, a.1.y).total_cmp(&off(b.1.x, b.1.y))).map(|t| t.0)).flatten();
+        for (i, t) in w.floor.things.iter().enumerate().filter(|(_, t)| teeth(t.kind)) {
+            let a = &mut self.all[i];
+            if off(t.x, t.y) < 0.55 || fatal == Some(i) { a.on.get_or_insert(w.time); } else { a.on = None; }
+            if t.state == 1 && t.t == 0. {
+                a.sounded = w.time;
+                if a.state != 1 { (a.me, a.other) = (a.on.is_some(), self.feet.iter().any(|f| (f.0 - t.x).abs().max((f.1 - t.y).abs()) < 0.55)); }
+            }
+            if t.state == 2 && a.state != 2 { a.up = w.time; }
+            a.state = t.state;
+        }
+        let i = fatal?;
+        let (t, a) = (&w.floor.things[i], &self.all[i]);
+        let on = a.on.unwrap();
+        let bit = if a.up == w.time { "as they rose" } else if on > a.up { "up already, walked onto" } else { "up already, on it since before" };
+        let whose = match (a.me, a.other) { (true, false) => "player", (false, true) => "creature", (true, true) => "both", _ => "nobody seen" };
+        Some(format!("{:?}: {bit}; set off by {whose}; {}", t.kind, if on <= a.sounded { "on it since it sounded" } else { "came onto it later" }))
+    }
+}
+#[test]
+fn the_watch_on_the_plates_sees_what_happens() {
+    // Where the player is, step by step, and whether a creature is on the plate as it all begins.
+    let ends = |guard: bool, on: &dyn Fn(u32) -> bool| {
+        let mut w = room();
+        w.player.lives = 1;
+        w.lab_rest(ThingKind::Spikes, 9.5, 5.5);
+        let mut all = Plates::default();
+        if guard { comes(&mut w, MobKind::Bonehand, 9.5, 5.5, false); }
+        for n in 0..90 {
+            if n == 1 { w.mobs.clear(); }
+            (w.player.x, w.player.y) = if on(n) { (9.5, 5.5) } else { ME };
+            all.before(&w);
+            w.step(&still(&w));
+            if let Some(how) = all.after(&w) { return how; }
+        }
+        "nothing".into()
+    };
+    assert_eq!(ends(false, &|_| true), "Spikes: as they rose; set off by player; on it since it sounded");
+    assert_eq!(ends(true, &|n| n > 10), "Spikes: as they rose; set off by creature; came onto it later");
+    assert_eq!(ends(false, &|n| n == 0 || n > 35), "Spikes: up already, walked onto; set off by player; came onto it later");
+    assert_eq!(ends(false, &|_| false), "nothing");
+}
+
 /// Two hundred of the bot's deaths: how often there is something to be said, and whether it is true. What can be done with one or two
 /// presses is carried out from a little before the end, and the bot plays on.
 #[test]
@@ -434,10 +496,13 @@ fn what_two_hundred_deaths_were_told() {
             let mut w = World::new(seed * 7919 + 5, Delver::ALL[seed as usize % Delver::ALL.len()]);
             let mut bot = Bot::new(seed % 2 == 0);
             let mut past: VecDeque<World> = VecDeque::new();
+            let (mut plates, mut spiked) = (Plates::default(), None);
             for n in 0..25 * 60 * 60 {
                 if n % 12 == 0 { past.push_back(w.clone()); if past.len() > 10 { past.pop_front(); } }
                 let i = bot.play(&w);
+                plates.before(&w);
                 w.step(&i);
+                spiked = plates.after(&w);
                 w.events.clear();
                 if w.phase == Phase::Crossroads { w.climb_out(); }
                 if matches!(w.phase, Phase::Won | Phase::Lost) { break; }
@@ -448,7 +513,7 @@ fn what_two_hundred_deaths_were_told() {
             let p = &w.player;
             let near: Vec<String> = w.mobs.iter().filter(|m| !m.gone && m.mode != Mode::Dead && (m.x - p.x).hypot(m.y - p.y) < 3.).map(|m| format!("{:?}/{:?}", m.kind, m.mode)).collect();
             let gun = p.weapons.iter().any(|w| w.info().balls > 0);
-            out.push((w.fate.help.clone(), tried, w.fate.tries(), format!("{seed} floor {} {:?} | ether {:.0} charges {} gun {gun} kits {} items {:?} plates {:.2} suits {} | near {near:?} | {:?}", w.depth, w.fate.losses.last().unwrap(), p.ether, p.charges, p.kits, p.items.iter().filter(|i| w.knows(**i)).collect::<Vec<_>>(), p.gear.armour(), w.lost.iter().filter(|l| l.suit.is_some()).count(), w.fate.help)));
+            out.push((w.fate.help.clone(), tried, w.fate.tries(), format!("{seed} floor {} {:?} | ether {:.0} charges {} gun {gun} kits {} items {:?} plates {:.2} suits {} | near {near:?} | {:?}", w.depth, w.fate.losses.last().unwrap(), p.ether, p.charges, p.kits, p.items.iter().filter(|i| w.knows(**i)).collect::<Vec<_>>(), p.gear.armour(), w.lost.iter().filter(|l| l.suit.is_some()).count(), w.fate.help), spiked));
         }
         out
     };
@@ -462,7 +527,11 @@ fn what_two_hundred_deaths_were_told() {
     for (h, ok, alone) in all.iter().flat_map(|a| &a.1) { let e = done.entry(format!("{h:?}")).or_insert((0, 0, 0)); e.1 += *alone as i32; e.2 += 1; e.0 += *ok as i32; }
     println!("carried out, and alive a second after the death (with it, the same bot without it, of): {done:?}");
     println!("pairs tried in a run, by how many runs: {:?}", (0..8).map(|k| all.iter().filter(|a| a.2 == k).count()).collect::<Vec<_>>());
-    for a in &all { println!("{}", a.3); }
+    let mut how = std::collections::BTreeMap::new();
+    for s in all.iter().filter_map(|a| a.4.as_ref()) { *how.entry(s).or_insert(0) += 1; }
+    println!("of the floor's own spikes, {}:", how.values().sum::<i32>());
+    for (s, n) in how { println!("  {n:3} {s}"); }
+    for a in &all { println!("{}{}", a.3, a.4.as_ref().map_or(String::new(), |s| format!(" | {s}"))); }
     assert!(all.len() >= 200);
 }
 /// Does as it is told from some moment before the end, and says whether that got the player past it. None for what takes more than a press.
