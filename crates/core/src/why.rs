@@ -4,7 +4,8 @@
 
 use crate::state::*;
 use crate::tuning::{able::{BEATS, BLIND, UNARMED}, ether::ENOUGH, minds::{CRAWLS, FLIES}};
-use gem_matter::{Can, Meet, Stuff, Zone, bank::MEETINGS};
+use crate::map::MobKind;
+use gem_matter::{Can, Zone, bank};
 use std::collections::VecDeque;
 
 /// How many lines are kept, for how many seconds the same thing again is the same line, and how fast a time follows what it is of.
@@ -35,20 +36,19 @@ impl Why {
     }
 }
 
-/// A row of `MEETINGS` as something that happened, and which row it is, counted from one.
-pub fn told(i: usize) -> String {
-    let (a, b, how) = MEETINGS[i];
-    let (a, b) = (a.row().name, b.row().name);
-    let what = match how {
-        Meet::Quench => format!("{a} put out {b}"), Meet::Light => format!("{b} lit {a}"), Meet::Set(s) => format!("{a} set to {} on {b}", s.row().name),
-        Meet::Eat => format!("{a} ate {b}"), Meet::Temper => format!("{b} made hot {a} brittle"), Meet::Melt => format!("{b} melted {a}"),
-        Meet::Sicken => format!("{a} got into {b}"), Meet::Mend => format!("{a} closed {b}"), Meet::Cure => format!("{a} was spent on {b}"),
-        Meet::Flash => format!("{b} set off {a}"), Meet::Wake => format!("{b} gave {a} its shape again"), Meet::Draw => format!("{a} drew {b}"),
-        #[allow(unreachable_patterns)]
-        how => format!("{a} met {b}: {how:?}"),
-    };
-    format!("{what}: MEETINGS row {}", i + 1)
+/// The name of a variant as words: "BarrelStump" is a barrel stump, "Rubble2" is rubble, "WSword" a sword.
+pub fn plain(v: &dyn std::fmt::Debug) -> String {
+    let v = format!("{v:?}");
+    let v: Vec<char> = v.chars().filter(|c| c.is_alphabetic()).collect();
+    // One capital before another only says what sort of thing it is.
+    let v = if v.len() > 2 && v[0].is_uppercase() && v[1].is_uppercase() { &v[1..] } else { &v[..] };
+    let mut s = String::new();
+    for (i, c) in v.iter().enumerate() { if i > 0 && c.is_uppercase() { s.push(' '); } s.extend(c.to_lowercase()); }
+    s
 }
+/// The same with a capital, to begin with.
+pub fn title(v: &dyn std::fmt::Debug) -> String { let mut s = plain(v); if let Some(c) = s.get_mut(..1) { c.make_ascii_uppercase(); } s }
+fn creature(k: MobKind) -> String { if k == MobKind::Crown { "Crown Warden".into() } else { title(&k) } }
 
 impl World {
     /// From now on it is written down. `clock` gives milliseconds; the rules have none of their own.
@@ -70,13 +70,13 @@ impl World {
         y.last = now;
     }
     #[inline]
-    pub(crate) fn why_met(&mut self, row: usize) { self.because(|| told(row)); }
+    pub(crate) fn why_met(&mut self, row: usize) { self.because(|| bank::fact(row)); }
     #[inline]
     pub(crate) fn why_loose(&mut self, n: usize) { if n > 0 { self.because(|| format!("came loose: {n} grains had no way to the heart")); } }
     pub(crate) fn why_ends(&mut self, m: &Mob, by_blow: bool) {
         self.because(|| {
             let heart = m.body.share(Zone::Heart);
-            if by_blow { format!("{:?} ends: no life left in it", m.kind) } else if heart <= BEATS { format!("{:?} ends: heart {:.0}%, needs {:.0}%", m.kind, heart * 100., BEATS * 100.) } else { format!("{:?} ends: under {:.0}% of it left", m.kind, ENOUGH * 100.) }
+            if by_blow { format!("{} ends: no life left in it", creature(m.kind)) } else if heart <= BEATS { format!("{} ends: heart {:.0}%, needs {:.0}%", creature(m.kind), heart * 100., BEATS * 100.) } else { format!("{} ends: under {:.0}% of it left", creature(m.kind), ENOUGH * 100.) }
         });
     }
 
@@ -95,18 +95,18 @@ impl World {
             for (k, c) in Can::ALL.iter().enumerate() {
                 // Going down past one of these, and no further; coming back up is said by the one that is left.
                 let steps: &[(f32, &str)] = match c { Can::See => &[(BLIND, "is blind")], Can::Walk => &[(CRAWLS, "crawls"), (LIMPS, "limps")], Can::Strike => &[(UNARMED, "cannot strike")], Can::Fly => &[(FLIES, "cannot fly")], Can::Grip => &[(f32::MIN_POSITIVE, "cannot hold a thing")], Can::Claw => &[] };
-                let Some((_, what)) = steps.iter().find(|s| can[k] < s.0) else { if had[k] < steps.last().map_or(0., |s| s.0) { y.say(self.time, format!("{:?} is whole enough again to {}", m.kind, c.name())); } continue };
+                let Some((_, what)) = steps.iter().find(|s| can[k] < s.0) else { if had[k] < steps.last().map_or(0., |s| s.0) { y.say(self.time, format!("{} is whole enough again to {}", creature(m.kind), c.name())); } continue };
                 if steps.iter().find(|s| had[k] < s.0).is_some_and(|s| s.1 == *what) { continue; }
                 let worst = organs.iter().filter(|o| o.can == *c).flat_map(|o| o.of.iter().copied()).min_by(|a, b| m.body.share(*a).total_cmp(&m.body.share(*b)));
-                y.say(self.time, match worst { Some(z) => format!("{:?} {} {:.0}%: {what}", m.kind, crate::bench::ZONES[z as usize], m.body.share(z) * 100.), None => format!("{:?} {what}", m.kind) });
+                y.say(self.time, match worst { Some(z) => format!("{} {} {:.0}%: {what}", creature(m.kind), crate::bench::ZONES[z as usize], m.body.share(z) * 100.), None => format!("{} {what}", creature(m.kind)) });
             }
         }
         y.was = was;
         self.sim.why = Some(y);
     }
     fn reads(&self, e: &Event) -> Option<String> {
-        let who = e.mob.map_or("somebody".into(), |k| format!("{k:?}"));
-        let figure = |n: usize| gem_matter::Figure::ALL.get(n).map_or("it".into(), |f| format!("{f:?}"));
+        let who = e.mob.map_or("somebody".into(), creature);
+        let figure = |n: usize| gem_matter::Figure::ALL.get(n).map_or("it".into(), |f| plain(f));
         Some(match e.kind {
             Ev::Shed => format!("{who}: {} grains off", e.cells),
             Ev::Clang => format!("{who}: armour took {:.0}% of the blow", e.n * 100.),
@@ -118,12 +118,14 @@ impl World {
             Ev::Rearm => "picked its weapon up again".into(),
             Ev::Knit => "loose grains climbed back on".into(),
             Ev::HuskRise => "loose ether stood up as a Husk".into(),
-            Ev::Pour => format!("{} runs out", Stuff::ALL.get(e.n as usize).map_or("something", |s| s.row().name)),
+            Ev::Pour => format!("{} runs out", gem_matter::Stuff::ALL.get(e.n as usize).map_or("something", |s| bank::name(*s))),
             Ev::Arc => format!("a charge ran through {:.0} wet cells", e.n),
             Ev::Freeze => format!("{:.0} cells went to ice", e.n),
             Ev::IceBreaks => format!("ice broke: {:.0} grains", e.n),
-            Ev::PieceDown => format!("{} came down: {} grains' weight at {:.1} a second", Stuff::ALL.get(e.n as usize).map_or("something", |s| s.row().name), e.cells, e.n.fract() * 10.),
+            Ev::PieceDown => format!("{} came down: {} grains' weight at {:.1} a second", gem_matter::Stuff::ALL.get(e.n as usize).map_or("something", |s| s.row().name), e.cells, e.n.fract() * 10.),
+            Ev::ComesApart => format!("{} of {} grains' weight came apart", gem_matter::Stuff::ALL.get(e.n as usize).map_or("something", |s| s.row().name), e.cells),
             Ev::PillarGives => "a pillar gives: more is asked of what is left than that bears".into(),
+            Ev::Holds => "a cracked roof holds: what fell beside it hangs on it no more".into(),
             Ev::RoofFall => "the roof came down where it hung lowest".into(),
             Ev::WallFall => "a cracked wall has had all it can take".into(),
             Ev::DoorFall => "a door fell in: too little of it left".into(),
@@ -131,5 +133,33 @@ impl World {
             Ev::Nick => format!("your edge is {:.0}% gone", e.n * 100.),
             _ => return None,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gem_matter::{Figure, bank::MEETINGS};
+
+    /// "resin met ember: Soak" stood on this page. Whatever is added to the tables, only words come out here.
+    #[test]
+    fn no_code_name_reaches_the_page() {
+        let mut w = World::lab(5);
+        w.watch(None);
+        for (i, (_, _, how)) in MEETINGS.into_iter().enumerate() {
+            w.why_met(i);
+            let how = format!("{how:?}");
+            let code = how.split('(').next().unwrap();
+            let says = &w.why().unwrap().lines.back().unwrap().says;
+            assert!(says.ends_with('.') && says.starts_with(char::is_uppercase) && !says[1..].contains(char::is_uppercase), "{says}");
+            assert!(says.split(|c: char| !c.is_alphabetic()).skip(1).all(|t| t != code) && !says.contains("ember"), "{says}");
+        }
+        let words = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_lowercase() || c == ' ') && s.split(' ').all(|t| t.len() > 1);
+        for f in Figure::ALL { assert!(words(&plain(f)), "{f:?}: {}", plain(f)); }
+        assert_eq!([plain(&Figure::BarrelStump), plain(&Figure::Rubble2), plain(&Figure::WSword), creature(MobKind::Bonehand)], ["barrel stump", "rubble", "sword", "Bonehand"]);
+        for (k, f) in Figure::ALL.iter().enumerate() {
+            let says = w.reads(&Event { kind: Ev::Smash, cells: k as u64 + 1, ..Default::default() }).unwrap();
+            assert!(!says.contains(&format!("{f:?}")), "{says}");
+        }
     }
 }
