@@ -1,0 +1,203 @@
+//! Two stuffs meet, and this is what it sounds like: footsteps, blows on furniture, things coming down. Nothing here knows
+//! what a barrel is. Each stuff rings by its row in `gem_matter::ring`; a big thing is lower than a small one, what is
+//! cracked is dull and beats against itself, what is hollow booms, and whatever is soft takes the ring out of what it meets.
+
+use crate::dsp::{Pass::*, exp2};
+use crate::patches::Kit;
+use crate::voice::{Body, Src::*, T, Tone};
+use gem_core::{Ev, Event, World, groan};
+use gem_matter::{Figure, Stuff, plan, ring::{Ring, Timbre}};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum State { Whole, Cracked, Hollow, /// Not struck but pulled along.
+    Dragged }
+const STATES: [State; 4] = [State::Whole, State::Cracked, State::Hollow, State::Dragged];
+
+/// What touches what. An event has one number to say it in: `pack`.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Touch {
+    /// What is struck or stood on, and what does it.
+    pub on: Stuff, pub by: Stuff, pub state: State,
+    /// Of what is struck, or of whoever walks: 0 a rat, a half an arm's length of something, 1 a wall.
+    pub size: f32, /// 0 to 1.
+    pub force: f32, /// How much iron is hung on whoever walks, 0 to 1.
+    pub mail: f32,
+}
+impl Default for Touch { fn default() -> Self { Touch { on: Stuff::Stone, by: Stuff::Cloth, state: State::Whole, size: 0.5, force: 0.5, mail: 0. } } }
+impl Touch {
+    /// As a whole number that a float holds exactly: 24 bits of it.
+    pub fn pack(self) -> f32 {
+        let q = |v: f32, n: f32| (v.clamp(0., 1.) * n).round() as u32;
+        (q(self.force, 15.) | q(self.size, 15.) << 4 | (self.state as u32) << 8 | q(self.mail, 3.) << 10 | (self.on as u32 & 63) << 12 | (self.by as u32 & 63) << 18) as f32
+    }
+    /// Any number at all is something.
+    pub fn of(n: f32) -> Touch {
+        let k = n as u32;
+        let stuff = |i: u32| Stuff::ALL[(i & 63) as usize % Stuff::ALL.len()];
+        Touch { force: (k & 15) as f32 / 15., size: (k >> 4 & 15) as f32 / 15., state: STATES[(k >> 8 & 3) as usize], mail: (k >> 10 & 3) as f32 / 3., on: stuff(k >> 12), by: stuff(k >> 18) }
+    }
+}
+/// How big something a unit across, or as tall as that, is for the ear.
+pub fn size(units: f32) -> f32 { ((units.max(0.05) / 0.9).log2() * 0.22 + 0.5).clamp(0., 1.) }
+
+/// How heavily somebody that tall treads.
+fn weight(tall: f32) -> f32 { ((tall / 1.7).log2() * 0.9 + 0.45).clamp(0., 1.) }
+
+/// What an event says of what touched what, for those that go by this rule: the number `play` is given.
+pub fn heard(w: &World, e: &Event) -> Option<f32> {
+    let here = || { let g = w.underfoot(e.x, e.y); Touch { on: g.wet.unwrap_or(g.stuff), state: if g.cracked { State::Cracked } else if g.hollow { State::Hollow } else { State::Whole }, ..Touch::default() } };
+    let thing = |f: Figure, force: f32| {
+        let state = if w.worn_at(e.x, e.y) > 0.45 { State::Cracked } else if groan::hollow(f) { State::Hollow } else { State::Whole };
+        Touch { on: groan::mostly(f), by: Stuff::Iron, state, size: size(plan(f).size.1), force, mail: 0. }
+    };
+    Some(match e.kind {
+        Ev::Step | Ev::Splash => Touch { size: weight(1.7), force: if e.n > 0.5 { 1. } else { 0.27 }, ..here() },
+        Ev::Tread | Ev::WardenStep => {
+            let m = w.mobs.iter().find(|m| m.id as u64 == e.cells)?;
+            let foot = e.n.abs();
+            // One that is half gone comes down hard on what is left of it.
+            let force = if m.mode == gem_core::Mode::Chase { 0.6 } else { 0.4 } + if foot < 0.5 { 0.3 } else { 0. };
+            let at = here();
+            Touch { by: m.foot(w.tread.left(m.id)), state: if e.n < 0. { State::Dragged } else { at.state }, size: weight(plan(m.figure()).size.1), force, mail: m.armour(), ..at }
+        }
+        Ev::Chip => thing(*Figure::ALL.get(e.n as usize)?, 0.3 + e.cells as f32 / 170.),
+        Ev::Smash => thing(*Figure::ALL.get((e.cells as usize).checked_sub(1)?)?, 1.),
+        Ev::DoorFall => { let d = w.floor.doors.iter().find(|d| { let c = d.center(); (c.0 - e.x).hypot(c.1 - e.y) < 1. })?; Touch { state: State::Whole, ..thing(gem_core::doors::figure(&w.floor, d), 1.) } }
+        // Something let go of has landed.
+        Ev::Clang if e.h < 0.1 && e.cells == 0 && e.mob.is_none() => {
+            let by = w.lost.iter().find(|l| (l.at.0 - e.x).hypot(l.at.1 - e.y) < 0.3).map_or(Stuff::Iron, |l| l.body.mostly(l.figure));
+            Touch { by, size: 0.35, force: 0.5, ..here() }
+        }
+        _ => return None,
+    }.pack())
+}
+
+fn body(t: Timbre) -> Body {
+    match t { Timbre::Bell => Body::Bell, Timbre::Crystal => Body::Crystal, Timbre::Glass => Body::Glass, Timbre::Wood => Body::Wood, Timbre::Stone => Body::Stone, Timbre::Iron => Body::Iron, Timbre::Bone => Body::Bone, Timbre::Skin => Body::Skin }
+}
+fn runs(s: Stuff) -> bool { s.row().flow.is_some() && s.row().warmth.melts.is_none() }
+/// What a stuff of this size and in this state is pitched at, and how long it lasts when `with` is against it.
+fn bend(r: Ring, with: Ring, state: State, size: f32) -> (f32, f32) {
+    let (f, d) = (r.pitch * exp2(1.2 - 2.4 * size), r.decay * (0.7 + 0.8 * size) * (0.35 + 0.65 * with.hard));
+    match state { State::Whole | State::Dragged => (f, d), State::Cracked => (f * 0.94, d * 0.5), State::Hollow => (f * 0.72, d * 1.35) }
+}
+
+/// One knock, `g` loud, `at` seconds from now.
+pub fn strike(k: &mut Kit, t: Touch, g: f32, at: f32) {
+    let (on, by) = (t.on.ring(), t.by.ring());
+    if runs(t.on) { return splash(k, t.on, g, at); }
+    let (f, d) = bend(on, by, t.state, t.size);
+    let bright = (0.25 + 0.65 * by.hard) * if t.state == State::Cracked { 0.7 } else { 1. };
+    k.hit(body(on.timbre), f, bright, d, g, at);
+    // The other half of it, or the same one again a shade off, which beats.
+    if t.state == State::Cracked { k.hit(body(on.timbre), f * 1.09, bright, d * 0.8, g * 0.6, at + 0.004); }
+    if by.hard > 0.5 { let (f, d) = bend(by, on, State::Whole, 0.35); k.hit(body(by.timbre), f, 0.4 + 0.4 * on.hard, d, 0.35 * g, at + 0.002); }
+    if t.state == State::Hollow { k.t(Tone { f: f * 0.62, to: f * 0.5, slide: 0.05, d: 0.09 + 0.12 * t.size, amp: 0.55 * g, at, send: 0.8, loose: 0.03, ..T }); }
+    let crumbs = on.grit * if t.state == State::Cracked { 1.7 } else { 1. };
+    if crumbs > 0.08 { k.grit(90. + 260. * crumbs, 1300. + 1500. * on.hard, 0.01 + 0.05 * crumbs * t.size, 0.05 + 0.12 * t.size, 0.55 * g * crumbs.min(1.), at + 0.004); }
+}
+/// What runs, trodden on or fallen into: thick stuff is duller and slower.
+fn splash(k: &mut Kit, s: Stuff, g: f32, at: f32) {
+    // Oil and what is thicker holds together.
+    let thick = s.row().flow.map_or(0., |f| ((f.stands - 0.35) * 2.).clamp(0., 1.));
+    let up = 1. - 0.45 * thick;
+    k.t(Tone { src: Noise, pass: Some(Band), c: 1250. * up, cto: 420. * up, ct: 0.14, q: 0.9, a: 0.006, d: 0.22, amp: 0.6 * g, at, ..T });
+    for i in 0..3 { let f = (500. + 900. * k.roll()) * up; k.t(Tone { f, to: f * 1.9, slide: 0.03, d: 0.07, amp: 0.16 * g, at: at + 0.05 + i as f32 * 0.05, loose: 0.2, ..T }); }
+}
+
+/// A foot comes down: weight, then what it stands on, then what hangs on whoever it is.
+pub fn foot(k: &mut Kit, t: Touch) {
+    if t.state == State::Dragged { return scrape(k, t, 0.3 + 0.25 * t.size); }
+    let g = 0.27 + 0.73 * t.force;
+    let (on, by) = (t.on.ring(), t.by.ring());
+    let heavy = t.size * t.size;
+    k.t(Tone { f: 118. - 50. * t.size, to: 60. - 26. * t.size, slide: 0.02 + 0.02 * heavy, d: 0.05 + 0.22 * heavy, amp: g * (0.14 + 1.15 * heavy), send: 0.3, loose: 0.06, ..T });
+    if runs(t.on) { splash(k, t.on, g, 0.); } else {
+        // A floor is as big as it is; the foot only picks how much of it speaks. A hollow one is boards.
+        let (f, d) = bend(on, by, t.state, 0.62 - 0.25 * (1. - t.size));
+        let soft = 0.25 + 0.75 * on.hard.max(by.hard);
+        k.t(Tone { src: Strike(body(on.timbre), 0.25 + 0.4 * by.hard), f: f * (1. + 0.1 * t.force), d, amp: 0.95 * g * soft, loose: 0.08, ..T });
+        if t.state == State::Hollow { k.t(Tone { f: f * 0.8, to: f * 0.62, slide: 0.03, d: 0.08, amp: 0.3 * g, loose: 0.08, ..T }); }
+        if t.state == State::Cracked { k.grit(200., 1900., 0.03, 0.2, 0.5 * g, 0.03); }
+        // Earth and ash give under a sole; stone only scuffs.
+        k.t(Tone { src: Noise, pass: Some(Low), c: 380. + 1500. * on.hard, cto: 240. + 500. * on.hard, ct: 0.05, a: 0.004, d: 0.045 + 0.05 * (1. - on.hard), amp: g * (0.25 + 0.55 * (1. - on.hard)), loose: 0.1, ..T });
+        if on.grit > 0.15 { k.t(Tone { src: Grit(200. + 700. * on.grit), pass: Some(Band), c: 1300. + 900. * on.hard, q: 1., a: 0.006, h: 0.02 * on.grit, d: 0.08, amp: 0.5 * g * on.grit, at: 0.015, loose: 0.12, ..T }); }
+        // A bare claw or a shod heel has a sound of its own.
+        if by.hard > 0.4 { let (f, d) = bend(by, on, State::Whole, 0.15 + 0.45 * t.size); k.t(Tone { src: Strike(body(by.timbre), 0.5), f, d: d * 0.8, amp: 0.4 * g * by.hard, loose: 0.14, ..T }); }
+    }
+    mail(k, t.mail, g, t.size);
+}
+/// Plates on whoever moves, the fewer the less.
+pub fn mail(k: &mut Kit, much: f32, g: f32, size: f32) {
+    if much < 0.05 { return; }
+    let r = Stuff::Iron.ring();
+    for i in 0..1 + (much * 1.5) as i32 { let f = r.pitch * exp2(1. - size + 0.9 * k.roll()); k.hit(Body::Iron, f, 0.35, 0.05 + 0.11 * size, 0.24 * g * much, 0.03 + 0.05 * i as f32); }
+}
+
+/// Dragged along: what the two of them wear off each other.
+pub fn scrape(k: &mut Kit, t: Touch, secs: f32) {
+    let (on, by) = (t.on.ring(), t.by.ring());
+    let g = 0.3 + 0.5 * t.force;
+    k.t(Tone { src: Noise, pass: Some(Band), c: 500. + 1500. * on.hard * by.hard, cto: 420. + 900. * on.hard, ct: secs, q: 1.3, a: secs * 0.4, h: secs * 0.2, d: secs * 0.6, amp: 0.7 * g, loose: 0.1, ..T });
+    k.grit(70. + 200. * on.grit, 900. + 1400. * on.hard, secs * 0.6, secs * 0.5, 0.6 * g * (0.3 + on.grit), 0.02);
+    if by.hard > 0.8 { k.hit(body(by.timbre), by.pitch * 1.6, 0.3, 0.12, 0.12 * g, secs * 0.3); }
+    mail(k, t.mail, g, t.size);
+}
+
+/// It comes down in pieces, `n` of them over so many seconds, each its own size.
+pub fn tumble(k: &mut Kit, t: Touch, n: usize, secs: f32, g: f32) {
+    let r = t.on.ring();
+    for i in 0..n {
+        let (f, d) = bend(r, t.by.ring(), State::Whole, (t.size - 0.15 + 0.3 * k.roll()).clamp(0., 1.));
+        let at = secs * (i as f32 + 0.6 * k.roll()) / n as f32;
+        k.hit(body(r.timbre), f, 0.7, d, g * (1. - 0.4 * i as f32 / n as f32), at);
+    }
+}
+
+/// On its way to coming down. `gone`: how far, 0 to 1. What bends creaks, what is brittle ticks, what rings sings.
+pub fn groan(k: &mut Kit, s: Stuff, gone: f32) {
+    let r = s.ring();
+    let g = 0.35 + 0.45 * gone;
+    match r.timbre {
+        Timbre::Wood | Timbre::Iron => {
+            let f = r.pitch * 0.24;
+            k.creak(f, f * (1.25 + 0.3 * gone), r.pitch * 2.6, 0.18 + 0.3 * gone, 0.75 * g, 0.);
+            k.hit(body(r.timbre), r.pitch * 1.4, 0.6, r.decay, 0.35 * g, 0.2 + 0.25 * gone);
+        }
+        Timbre::Crystal | Timbre::Glass | Timbre::Bell => {
+            // Two of it a hair apart: the closer to the end, the wider and the quicker they beat.
+            for f in [1., 1.004 + 0.02 * gone] { k.t(Tone { f: r.pitch * 0.5 * f, a: 0.12, h: 0.3, d: 0.5, amp: 0.11 * g, vib: (5. + 6. * gone, 0.12 * gone), send: 1.4, ..T }); }
+            k.hit(body(r.timbre), r.pitch * 1.9, 0.8, 0.09, 0.3 * g, 0.28);
+        }
+        _ => {
+            k.t(Tone { src: Noise, pass: Some(Low), c: 140., cto: 300., ct: 0.4, q: 2., a: 0.06, h: 0.2 + 0.3 * gone, d: 0.25, amp: 0.7 * g, ..T });
+            for i in 0..1 + (2. * gone) as i32 { let f = r.pitch * (0.9 + 0.6 * k.roll()); k.hit(body(r.timbre), f, 0.8, r.decay * 0.7, 0.5 * g, 0.1 + 0.16 * i as f32); }
+        }
+    }
+    if r.grit > 0.1 { k.grit(50. + 60. * gone, 1500., 0.2, 0.3, 0.5 * g * r.grit.max(0.3), 0.1); }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_touch_goes_through_one_number_and_back() {
+        for on in Stuff::ALL { for by in Stuff::ALL { for state in STATES {
+            let t = Touch { on, by, state, size: 0.6, force: 0.2, mail: 1. };
+            assert_eq!(Touch::of(t.pack()), t);
+        } } }
+        for n in [-3., 1e9, f32::NAN, f32::INFINITY] { let t = Touch::of(n); assert!(t.size <= 1. && t.force <= 1.); }
+    }
+
+    #[test]
+    fn size_wear_and_what_it_meets_bend_the_ring() {
+        let r = Stuff::Iron.ring();
+        let (soft, hard) = (Stuff::Cloth.ring(), Stuff::Stone.ring());
+        assert!(bend(r, hard, State::Whole, 0.9).0 < bend(r, hard, State::Whole, 0.2).0 * 0.5, "big is low");
+        assert!(bend(r, soft, State::Whole, 0.5).1 < bend(r, hard, State::Whole, 0.5).1 * 0.5, "cloth stops it");
+        let of = |s| bend(r, hard, s, 0.5);
+        assert!(of(State::Cracked).1 < of(State::Whole).1 && of(State::Hollow).1 > of(State::Whole).1 && of(State::Hollow).0 < of(State::Whole).0);
+        assert!(size(0.3) < size(0.9) && size(0.9) < size(1.9) && size(3.) <= 1.);
+    }
+}

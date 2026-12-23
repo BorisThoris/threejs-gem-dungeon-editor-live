@@ -1,0 +1,81 @@
+//! What a touch sounds like comes from the world and not from a list: the same foot on other ground, the same creature with
+//! fewer plates, the same barrel with less left of it.
+
+use gem_audio::{Audio, Cmd, Listener, Scene, held::Hum, scene::{Ears, listen}, touch::*, voice::HERE};
+use gem_core::map::{MobKind, ThingKind};
+use gem_core::{Ev, Event, View, World, tuning::DT};
+use gem_matter::{Figure, Stuff};
+
+/// What the ears make of one event.
+fn heard(w: &World, e: Event) -> Touch {
+    let mut out = None;
+    Listener::default().frame(Some(w), View::default(), &[e], false, 1., 1., DT, |c| if let Cmd::Play { ev, n, .. } = c && ev == e.kind { out = Some(Touch::of(n)); });
+    out.expect("something was heard")
+}
+fn sound(ev: Ev, t: Touch) -> Vec<f32> {
+    let mut a = Audio::new(48000., 4);
+    a.apply(Cmd::Scene(Scene { live: true, music: 0., ..Scene::empty() }));
+    let mut b = vec![0.; 9600];
+    a.render(&mut b);
+    a.apply(Cmd::Play { ev, n: t.pack(), at: HERE });
+    let mut b = vec![0.; 48000];
+    a.render(&mut b);
+    b
+}
+/// Roughly how high it is: how often it crosses nothing, by the loudness of where it does.
+fn bright(b: &[f32]) -> f32 { let l: Vec<f32> = b.iter().step_by(2).copied().collect(); l.windows(2).map(|w| (w[1] - w[0]).powi(2)).sum::<f32>() / l.iter().map(|x| x * x).sum::<f32>().max(1e-9) }
+
+#[test]
+fn a_step_is_the_ground_it_falls_on() {
+    let mut w = World::lab(5);
+    let e = Event { kind: Ev::Step, x: w.player.x, y: w.player.y, ..Default::default() };
+    assert_eq!((heard(&w, e).on, heard(&w, e).state), (Stuff::Stone, State::Whole));
+    w.lab_pour(Stuff::Oil, w.player.x, w.player.y);
+    assert_eq!(heard(&w, e).on, Stuff::Oil);
+    assert!(heard(&w, Event { n: 1., ..e }).force > heard(&w, e).force);
+}
+
+#[test]
+fn plates_are_heard_until_they_are_off() {
+    let mut w = World::lab(5);
+    w.mobs.clear();
+    let (x, y) = (w.player.x + 1., w.player.y);
+    let id = w.lab_guard(x, y, true);
+    let e = Event { kind: Ev::Tread, x, y, n: 1., cells: id as u64, ..Default::default() };
+    let clad = heard(&w, e);
+    w.mobs[0].clad = false;
+    let bare = heard(&w, e);
+    assert!(clad.mail == 1. && bare.mail == 0. && Touch { mail: 0., ..clad }.on == bare.on, "{clad:?} {bare:?}");
+    assert!(bright(&sound(Ev::Tread, clad)) > bright(&sound(Ev::Tread, bare)) * 1.2);
+    // On what is left of a leg it comes down harder, and on none at all it drags.
+    assert!(heard(&w, Event { n: 0.1, ..e }).force > bare.force);
+    assert_eq!(heard(&w, Event { n: -1., ..e }).state, State::Dragged);
+    w.mobs.clear();
+    let rat = w.lab_beast(MobKind::Rat, x, y);
+    assert!(heard(&w, Event { cells: rat as u64, ..e }).size < bare.size);
+}
+
+#[test]
+fn a_blow_says_what_was_hit_and_how_whole_it_is() {
+    let w = World::lab(5);
+    let t = w.floor.things.iter().find(|t| t.kind == ThingKind::Barrel).expect("a barrel in the lab");
+    let of = |f: Figure| heard(&w, Event { kind: Ev::Chip, x: t.x, y: t.y, n: f as usize as f32, cells: 40, ..Default::default() });
+    assert_eq!((of(Figure::Barrel).on, of(Figure::Barrel).state), (Stuff::Wood, State::Hollow));
+    assert_eq!((of(Figure::Pillar).on, of(Figure::Pillar).state), (Stuff::Stone, State::Whole));
+    assert_eq!(of(Figure::Grate).on, Stuff::Iron);
+}
+
+#[test]
+fn nothing_goes_on_foot_unheard() {
+    for kind in [MobKind::Warden, MobKind::Bonehand, MobKind::Cutpurse, MobKind::Keeper, MobKind::Rat, MobKind::Louse, MobKind::Stoat] {
+        let mut w = World::lab(5);
+        w.mobs.clear();
+        w.lab_beast(kind, w.player.x + 1.5, w.player.y);
+        w.mobs[0].moving = true;
+        // Either each step is an event of its own, or how it goes is one sound that lasts: claws too quick to count, plates.
+        let mut ears = Ears::default();
+        let held = (0..13).map(|_| listen(&w, View::default(), &mut ears, DT)).last().unwrap().held;
+        let goes_on = [Hum::Claws, Hum::Keeper].iter().any(|h| held[*h as usize].gain > 0.);
+        assert!(w.mobs[0].legged() != goes_on, "{kind:?}: {goes_on}");
+    }
+}

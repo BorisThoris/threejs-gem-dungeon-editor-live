@@ -213,7 +213,7 @@ fn a_wooden_edge_burns_long_and_is_gone() {
     assert!(w.player.blade_lit_until - w.time > iron * 2.);
     wait(&mut w, EDGE_TAKES as f32 * EDGE_BURNS_EVERY as f32 / 60. + 1.);
     let e = w.player.gear.bound.edges[0];
-    assert!(e.is_none_or(|e| e.left < EDGE_TAKES), "{e:?}");
+    assert!(e.is_none(), "{e:?}");
 }
 #[test]
 fn every_edge_shows_on_the_blade() {
@@ -451,13 +451,9 @@ fn mend_closes_a_gap_that_can_be_opened_again() {
 }
 #[test]
 fn mend_stops_a_cask_and_holds_up_a_roof() {
-    let mut w = empty();
-    let i = w.lab_pillar(9.5, 7.3);
-    wait(&mut w, 0.1);
-    while !saw(&w, Ev::PillarGives) { w.events.clear(); swing(&mut w, 0.); if saw(&w, Ev::RoofFall) { break; } }
-    // Again, by hand: a swing takes longer than a roof.
+    // By hand: a whole swing takes longer than a roof.
     let mut w2 = empty();
-    let _ = w2.lab_pillar(9.5, 7.3);
+    let i = w2.lab_pillar(9.5, 7.3);
     wait(&mut w2, 0.1);
     'cut: for _ in 0..40 { for k in 0..80 { step(&mut w2, Input { attack: k == 0, ..Default::default() }); if saw(&w2, Ev::PillarGives) { break 'cut; } } }
     w2.lab_store(Stuff::Stone, STORE_HOLDS);

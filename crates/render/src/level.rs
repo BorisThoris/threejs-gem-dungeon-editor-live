@@ -2,7 +2,7 @@
 //! are read from.
 
 use bytemuck::{Pod, Zeroable};
-use gem_core::map::{Biome, DOOR_H, DoorKind, Floor, ROUND, ThingKind, Tile};
+use gem_core::map::{DOOR_H, DoorKind, Floor, ROUND, ThingKind, Tile};
 
 /// One rectangle for `level.wgsl`. `pos[3]` is the height of the ground its wall stands on.
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -24,7 +24,7 @@ pub const CEILINGS: u8 = 6;
 #[derive(Default)]
 pub struct Level {
     key: (u32, u32, i32, usize), pub slabs: Vec<Slab>,
-    /// r: solid, g: height of round furniture / 8, b: height of the opening overhead / 8, a: (the ground + 2) / 8, rounded up,
+    /// r: solid, or up to 115 how thick smoke hangs there, g: height of round furniture / 8, b: height of the opening overhead / 8, a: (the ground + 2) / 8, rounded up,
     /// since sunken floors go below 0.
     pub texels: Vec<[u8; 4]>,
     pub biomes: Vec<u8>, pub ground: Vec<f32>, pub w: i32, pub h: i32,
@@ -48,7 +48,7 @@ impl Level {
     }
     /// Rebuilds when the floor under us is another one (first), or a wall has come down (second).
     pub fn build(&mut self, f: &Floor) -> (bool, bool) {
-        let key = (f.seed, f.depth, f.w * 1000 + f.h, f.opened.len());
+        let key = (f.seed, f.depth, f.w * 1000 + f.h, f.opened.len() + 1000 * f.things.iter().filter(|t| gem_core::shards::pier(f, t).is_some()).count());
         if key == self.key { return (false, false); }
         let new = (key.0, key.1, key.2) != (self.key.0, self.key.1, self.key.2);
         self.key = key;
@@ -57,13 +57,8 @@ impl Level {
         self.texels.clear();
         self.texels.resize(MAP * MAP, [255, 0, 0, 0]);
         self.ground.clone_from(&f.ground);
-        // Passages belong to whichever room is nearest.
         self.biomes.clear();
-        self.biomes.extend((0..f.tiles.len()).map(|i| {
-            let (x, y) = (i as i32 % f.w, i as i32 / f.w);
-            if f.room_at[i] >= 0 { return f.rooms[f.room_at[i] as usize].biome as u8; }
-            f.rooms.iter().min_by_key(|r| { let (dx, dy) = ((r.x - x).max(x - r.x - r.w + 1).max(0), (r.y - y).max(y - r.y - r.h + 1).max(0)); dx * dx + dy * dy }).map_or(Biome::Stone, |r| r.biome) as u8
-        }));
+        self.biomes.extend((0..f.tiles.len()).map(|i| f.built_at(i) as u8));
 
         self.slabs.clear();
         let id = |x: i32, y: i32| (y * f.w + x) as usize;
@@ -96,6 +91,14 @@ impl Level {
                 }
             }
         } }
+        // What the roof stands on its pillars with.
+        for t in &f.things { if let Some((from, to)) = gem_core::shards::pier(f, t) {
+            const HALF: f32 = 0.25;
+            let (g, biome) = (f.ground_at(t.x, t.y), self.biomes[f.idx(t.x, t.y)]);
+            for (k, (dx, dy)) in [(HALF, -HALF), (-HALF, HALF), (-HALF, -HALF), (-HALF, -HALF)].into_iter().enumerate() {
+                self.slabs.push(Slab { pos: [t.x + dx, t.y + dy, g + from, g], size: [HALF * 2., to - from], meta: [WALL + k as u8, biome, 4, 0] });
+            }
+        } }
         (new, true)
     }
 
@@ -111,7 +114,7 @@ impl Level {
             let i = (y * f.w + x) as usize;
             self.texels[y as usize * MAP + x as usize] = if solid(f, x, y) { [255, 0, 0, 0] } else { [0, 0, eighth(f.ceil[i]), ((f.ground[i] + 2.) / 8. * 255.).ceil().clamp(0., 255.) as u8] };
         } }
-        for d in f.doors.iter().filter(|d| d.kind != DoorKind::Crack) {
+        for d in f.doors.iter().filter(|d| !matches!(d.kind, DoorKind::Crack | DoorKind::Arch)) {
             for (x, y) in d.tiles() { self.texels[y as usize * MAP + x as usize][2] = eighth(f.ground[(y * f.w + x) as usize] + d.open * DOOR_H); }
         }
         for t in f.things.iter().filter(|t| !t.gone) {
