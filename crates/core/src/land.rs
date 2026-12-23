@@ -196,6 +196,8 @@ impl Floor {
         f.build_tower();
         f.roads();
         f.settle();
+        let (x, y) = country::STREAM[0];
+        f.springs.push(crate::stream::Spring { x: x as i32 - 1, y: y as i32, wide: 2, high: None });
         f.furnish();
         f.plant_land(seed);
         f.start = START;

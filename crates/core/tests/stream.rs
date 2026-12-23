@@ -105,3 +105,27 @@ fn some_floors_below_have_a_brook_that_gets_to_its_pool() {
     assert!((4..=36).contains(&n), "{n} of 40, {wet} have standing water: {long:?}");
     println!("{long:?}");
 }
+
+/// Over the dungeon it springs on the crag, falls past the hollow, and gets to the lake; and the path goes over it on stones.
+#[test]
+fn the_stream_on_the_land_falls_and_gets_to_the_lake() {
+    let mut w = World::above(7, gem_core::Delver::ALL[0]);
+    let f = w.floor.clone();
+    let far = w.streams.falls.iter().map(|l| l.drop()).fold(0., f32::max);
+    assert!(far > 3., "it falls {far}: {:?}", w.streams.falls);
+    assert!(w.streams.arrives(&f) > 0.1, "{} gets there", w.streams.arrives(&f));
+    let ends: Vec<_> = w.streams.reaches.iter().filter(|r| r.to.is_none()).map(|r| tile(&f, r)).collect();
+    println!("{} tiles, to {ends:?}; pool of {}", w.streams.reaches.len(), w.streams.reaches.iter().filter(|r| r.pool).count());
+    // It is one stream, not a flood.
+    assert!((20..220).contains(&w.streams.reaches.len()), "{}", w.streams.reaches.len());
+    let path: Vec<_> = w.streams.reaches.iter().filter(|r| !r.top && f.soil[r.at as usize] == gem_core::land::Soil::Path).map(|r| tile(&f, r)).collect();
+    assert!(!path.is_empty(), "no path goes through it");
+    for &(x, y) in &path {
+        let dry = (0..16).filter(|k| !w.wades(x as f32 + (k % 4) as f32 * 0.25 + 0.125, y as f32 + (k / 4) as f32 * 0.25 + 0.125)).count();
+        assert_eq!(dry, 6, "at {x},{y}");
+    }
+    println!("stones at {path:?}");
+    // Stones are no dam: it goes on as before, now and when it has been looked at again.
+    wait(&mut w, 2.);
+    assert!(w.streams.arrives(&w.floor) > 0.1);
+}

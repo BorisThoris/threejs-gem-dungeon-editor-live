@@ -233,6 +233,20 @@ impl World {
     pub(crate) fn stream_opens(&mut self) {
         self.streams = Streams { rev: self.streams.rev + 1, ..Default::default() };
         self.stream_look();
+        self.stones();
+    }
+    /// Where a path goes through a stream somebody has put slabs of old slag in it, a foot apart. They lie on their own weight
+    /// like any crust: the water goes round them, and what breaks a crust breaks them.
+    fn stones(&mut self) {
+        use crate::tuning::wet::CELLS;
+        let on: Vec<(i32, i32)> = self.streams.reaches.iter().filter(|r| !r.top && self.floor.soil.get(r.at as usize) == Some(&crate::land::Soil::Path)).map(|r| (r.at as i32 % self.floor.w, r.at as i32 / self.floor.w)).collect();
+        for (x, y) in on { for k in 0..CELLS * CELLS {
+            let (a, b) = (k % CELLS, k / CELLS);
+            // Every slab is three cells by two, and the next lies a little to the side of it.
+            if a == CELLS - 1 || (b - (x + y) % 2) / 2 != 0 || b < (x + y) % 2 { continue; }
+            let at = |t: i32, c: i32| t as f32 + (c as f32 + 0.5) / CELLS as f32;
+            self.pools.skin_over(at(x, a), at(y, b), gem_matter::Stuff::Clinker);
+        } }
     }
     /// Finds the way the water goes as things are now.
     pub(crate) fn stream_look(&mut self) {
