@@ -30,7 +30,7 @@ fn sweep() {
             let (mut w, i) = new(); w.player.y = 26.5 + far; assert!(is_tree(w.floor.things[i].kind));
             w.lab_fell(i, 1.5708);
             println!("UNDER {kind:?} {far}: mass {:?}", w.lost.iter().map(|l| l.shard.as_ref().map(|s| s.mass)).collect::<Vec<_>>());
-            for t in 0..150 { w.step(&Input::default()); if t % 15 == 0 { print!("{:?} ", w.lost.first().map(|l| (l.body.left, (l.at.1 * 100.) as i32, (l.at.2 * 100.) as i32, (l.v.len() * 10.) as i32, (l.spin.len() * 10.) as i32))); } }
+            for t in 0..150 { w.step(&Input::default()); if t % 15 == 0 { print!("{:?} ", w.lost.first().map(|l| (l.body.left, (l.at.1 * 100.) as i32, (l.at.2 * 100.) as i32, (l.v.len() * 10.) as i32))); } }
             println!("\n   lives {} at {:?}", w.player.lives, (w.player.x, w.player.y));
         }
     }
