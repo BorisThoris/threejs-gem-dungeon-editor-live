@@ -63,23 +63,23 @@ struct Mid { @builtin(position) clip: vec4f, @location(0) @interpolate(flat, eit
     // Wet ground is grains, some coarse and most fine, and each lies a little its own way: the few that happen to face half way
     // between lamp and eye throw the flame back whole, near as pale as its core. Between a lamp and the eye there are more of those
     // than to the sides, and so it makes a street by itself. Further off, where many grains share a pixel, it shows what they come
-    // to together: how many of them lie the way it takes. One in eight lies any way at
-    // all and is rounder, so a lamp in the hand finds a few as well. Pools and glaze are smooth: they mirror (compose.wgsl).
+    // to together: how many of them lie the way it takes. Some lie any way at all and are rounder and duller, or a lamp in the hand,
+    // which shines from where one looks, would find none. Pools and glaze are smooth: they mirror (compose.wgsl).
     var street = 0.0; var pale = 0.0;
     if (n.z > 0.75 && gloss > 0.12 && gloss < 0.45) {
         let coarse = floor(p.xy * PPU * 0.5);
         let grain = select(floor(p.xy * PPU), coarse + 0.5, hash(coarse + 17.0) > 0.72);
         let lies = (vec2f(hash(grain), hash(grain + 41.3)) + vec2f(hash(grain + 7.9), hash(grain + 83.1)) - 1.0) * 0.46;
         let own = hash(grain + 5.7);
-        let any_way = hash(grain + 63.0) > 0.87;
-        let up = 0.1 + 0.9 * hash(grain + 7.9); let round = TAU * hash(grain);
+        let any_way = hash(grain + 63.0) > select(0.9, 0.7, m.color.a < 0.0);
+        let up = 0.1 + 0.9 * sqrt(hash(grain + 7.9)); let round = TAU * hash(grain);
         let face = select(normalize(n + vec3f(lies, 0.0)), vec3f(vec2f(cos(round), sin(round)) * sqrt(1.0 - up * up), up), any_way);
-        let one = smoothstep(0.4, 0.8, pow(max(dot(face, half_), 0.0), select(420.0, 60.0, any_way))) * (0.3 + 1.4 * own);
+        let one = smoothstep(0.4, 0.8, pow(max(dot(face, half_), 0.0), select(420.0, 60.0, any_way))) * (0.3 + 1.4 * own) * select(1.0, 0.45, any_way);
         let slope = half_.xy / max(half_.z, 0.05) - n.xy / n.z;
         let away = distance(p, g.eye.xyz);
         let many = select(smoothstep(3.0, 8.0, away), smoothstep(7.0, 11.0, away), any_way);
         street = mix(one, 0.07 * exp(-dot(slope, slope) * 14.0), many) * gloss * 45.0;
-        pale = mix(0.15 + 0.6 * own, 0.6, many);
+        pale = mix(select(0.15 + 0.6 * own, 0.2 * own, any_way), 0.6, many);
     }
     let warm = m.color.rgb * select(1.0, 0.8 + (1.1 + 2.2 * smoothstep(3.0, 11.0, sqrt(d2))) * g.hand_color[0].a * beam(normalize(p - g.eye.xyz)), m.color.a < 0.0);
     let back = mix(warm, vec3f(max(warm.r, max(warm.g, warm.b))), pale);
