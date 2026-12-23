@@ -270,6 +270,7 @@ fn every_kind_of_room_can_be_the_lab() {
         assert_eq!(Place::named(&at.name()), Some(at));
         let mut w = World::lab_at(5, at);
         let (x, y) = (w.player.x, w.player.y);
+        assert!(w.player.face.is_finite(), "{at:?}: looks nowhere");
         let r = w.floor.room_of(x, y);
         assert!(w.floor.tile(x, y).open() && w.floor.flags[w.floor.idx(x, y)] & map::SOLID == 0, "{at:?}");
         if let Place::Kind(k) = at { assert_eq!(w.floor.rooms[r as usize].kind, k); }

@@ -330,6 +330,9 @@ fn whoever_stands_in_what_sickens_in_the_lab_is_ill() {
         let mut b = Bench::on(Page::Meets);
         if sickens { for (row, to) in [("where", "water"), ("meets", "flesh"), ("it", "sickens it")] { assert!(b.set(&mut w, Page::Meets, row, to), "{row} {to}"); } }
         w.lab_beast(MobKind::Cutpurse, AT.0, AT.1);
+        // It is about, and lasts.
+        let m = &mut w.mobs[0];
+        (m.gone, m.hp, m.max_hp) = (false, 900, 900);
         pin(&mut w, 0.1);
         for _ in 0..8 { w.lab_pour(Stuff::Water, AT.0, AT.1); }
         let mut most = 0f32;
