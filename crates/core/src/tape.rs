@@ -377,6 +377,8 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             let k = &m.wits;
             h.t(&(k.by, k.want, k.sap));
             h.t(&(k.heard, k.wants));
+            // Only of whoever goes by it, so that a tape from before they searched still holds.
+            if m.blind() { h.t(&k.gropes); }
             h.b(&[k.landed, k.ran, k.icy, k.stiff, k.mixed]);
             h.f(&[k.wore, k.dares_at, k.still_until, k.chill, k.looks_at, k.hungry_at, k.bites_at, k.squeals_at, k.full_until]);
             h.body(&m.body);
