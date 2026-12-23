@@ -114,7 +114,9 @@ impl World {
         let (wet, time) = (self.soaks_sole(who, x, y), self.time);
         let w = self.tread.walker(who);
         w.left = !w.left;
+        self.snow.trodden(x, y);
         if wet { return; }
+        let w = self.tread.walker(who);
         let Some((stuff, much)) = w.sole else { return };
         w.sole = Some((stuff, much - 1. / SOLE_LASTS)).filter(|s| s.1 > 0.05);
         let side = if w.left { -0.09 } else { 0.09 } * long / 0.26;

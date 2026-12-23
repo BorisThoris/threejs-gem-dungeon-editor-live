@@ -710,6 +710,8 @@ impl World {
         self.stores_step();
         self.bleed();
         self.sky_step();
+        self.snow_step();
+        self.leaves_step();
         self.wet_step();
         self.flow_step();
         self.growth_step();

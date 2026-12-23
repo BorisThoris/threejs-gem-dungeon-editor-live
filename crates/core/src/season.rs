@@ -1,0 +1,126 @@
+//! The year. It is a number that follows from the clock, and it does two things only: days grow longer and shorter, and warmer
+//! and colder. All that is seen of a season comes from those two, by the rules that hold for warmth and light at any time.
+//!
+//! Leaves are the first of them. A bud opens on warm days that are not too dark. When days grow short the leaf grows old, sooner
+//! where it is cold: it turns, and lets go. So a tree on warm ground keeps its leaves longer, and nobody had to say so.
+
+use crate::sky::Sky;
+use crate::state::*;
+use crate::map::ThingKind;
+use crate::tuning::{season::*, sky::DAY};
+use std::f32::consts::FRAC_PI_2;
+
+/// Where in the year a day is, counted from the first morning: 0 the middle of spring, 1 of summer, 2 of autumn, 3 of winter.
+pub fn year_at(days: f64) -> f32 { (FIRST + days / DAYS).rem_euclid(4.) as f32 }
+/// The clock at which it is that time of the year, the first time round, the same time of day as on the first morning.
+pub fn clock_of(year: f32) -> f64 { ((year as f64 - FIRST).rem_euclid(4.) * DAYS).round() * DAY }
+/// How long the days are: 1 in summer, -1 in winter. The sun's height goes by it.
+pub fn daylight(year: f32) -> f32 { (year * FRAC_PI_2).sin() }
+/// Degrees in the middle of a middling day.
+pub fn warmth(year: f32) -> f32 { MIDDLING + SWINGS * daylight(year) }
+
+impl Sky {
+    /// Days since the first morning, with their fraction.
+    pub fn days(&self) -> f64 { self.clock / DAY }
+    pub fn year(&self) -> f32 { year_at(self.days()) }
+}
+
+/// How old the leaves of a tree are after a day of so many degrees and so much daylight, `longer` or shorter than the one before:
+/// 0 is a bud, 1 a leaf; from there to 2 it turns and lets go, and what is left is the bud of the next.
+fn ages(leaf: f32, warm: f32, light: f32, longer: bool, days: f32) -> f32 {
+    if leaf < 1. {
+        // Warmth alone opens nothing in the dark of the year.
+        if light < DIM || !longer && leaf <= 0. { return leaf; }
+        return (leaf + ((warm - BUDS) / WELL).clamp(0., 1.6) * days / OPENS).min(1.);
+    }
+    // What is still there when the days grow again, on warm ground, is pushed off by the next.
+    if longer && leaf > 1. { let old = leaf + days; return if old >= 2. { 0. } else { old }; }
+    if longer || light > SHORT { return leaf; }
+    let old = leaf + (0.35 + 0.65 * (SHORT - light)) * ((26. - warm) / 14.).clamp(0.12, 1.5) * days / TURNS;
+    if old >= 2. { 0. } else { old }
+}
+/// The leaves of a tree after so many days, where the ground is so much warmer than elsewhere; `early`, -1 to 1, is its own. It is
+/// gone through from the winter before last, so it holds after any time away and need not be kept.
+pub fn leaf_at(days: f64, warmer: f32, early: f32) -> f32 {
+    const STEP: f64 = 0.125;
+    let mut leaf = 0.;
+    let begin = (FIRST + days / DAYS).div_euclid(4.) * 4. - 5.;
+    let mut t = (begin - FIRST) * DAYS;
+    while t < days {
+        let year = year_at(t) + early * APART * 0.25;
+        leaf = ages(leaf, warmth(year) + warmer, daylight(year), (year * FRAC_PI_2).cos() > 0., STEP as f32);
+        t += STEP;
+    }
+    leaf
+}
+
+/// A needle is made to stay the winter, and ages as fast as it grows.
+fn stays(k: ThingKind) -> bool { k == ThingKind::Pine }
+
+/// How the leaves of everything rooted here are, by its place among the things: 1 for whatever has none.
+#[derive(Clone, Default)]
+pub struct Leaves { of: Vec<f32>, trees: Vec<u32>, turn: usize, /// Goes up when one looks otherwise.
+    pub rev: u32 }
+impl Leaves { pub fn of(&self, thing: usize) -> f32 { self.of.get(thing).copied().unwrap_or(1.) } }
+
+impl World {
+    pub(crate) fn leaves_lay(&mut self) {
+        self.leaves = Leaves { rev: self.leaves.rev.wrapping_add(1), ..Default::default() };
+        if !self.sky.on { return; }
+        self.leaves.trees = (0..self.floor.things.len()).filter(|i| crate::green::is_tree(self.floor.things[*i].kind) || self.floor.things[*i].kind == ThingKind::Bush).map(|i| i as u32).collect();
+        self.leaves.of = vec![1.; self.floor.things.len()];
+        for k in 0..self.leaves.trees.len() { let i = self.leaves.trees[k] as usize; self.leaves.of[i] = self.leaf_now(i); }
+    }
+    /// One of them a step. A day is long, and they are none of them in a hurry.
+    pub(crate) fn leaves_step(&mut self) {
+        if self.leaves.trees.is_empty() { return; }
+        self.leaves.turn = (self.leaves.turn + 1) % (self.leaves.trees.len() * 4);
+        if !self.leaves.turn.is_multiple_of(4) { return; }
+        let i = self.leaves.trees[self.leaves.turn / 4] as usize;
+        let now = self.leaf_now(i);
+        if (now * 127.) as u32 != (self.leaves.of[i] * 127.) as u32 { self.leaves.rev = self.leaves.rev.wrapping_add(1); }
+        self.leaves.of[i] = now;
+    }
+    fn leaf_now(&self, thing: usize) -> f32 {
+        let t = &self.floor.things[thing];
+        if stays(t.kind) { return 1.; }
+        let own = (thing as u32).wrapping_mul(0x9e37_79b1) >> 16;
+        leaf_at(self.sky.days(), BELOW * self.sky.hearth(t.x, t.y), own as f32 / 32768. - 1.)
+    }
+    /// The same place at another time of the year, for trying things in.
+    pub fn lab_year(&mut self, year: f32) { self.sky.clock = clock_of(year); self.sky.fix(self.sky.fixed); self.leaves_lay(); }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn the_year_goes_round_and_begins_before_summer() {
+        assert!((year_at(0.) - 0.6).abs() < 1e-4 && (year_at(24.) - 0.6).abs() < 1e-4);
+        for y in [0., 1., 2., 3.] { assert!((year_at(clock_of(y) / DAY) - y).abs() < 0.1, "{y}"); }
+        assert!(warmth(1.) > 20. && warmth(3.) < 3.);
+    }
+    #[test]
+    fn leaves_come_turn_and_go_and_come_again() {
+        let at = |year: f64| leaf_at((year - FIRST) * DAYS, 0., 0.);
+        for round in [0., 4., 8.] {
+            assert_eq!(at(round + 1.), 1., "green in summer");
+            assert!((1.1..2.).contains(&at(round + 2.)), "turning in autumn: {}", at(round + 2.));
+            assert_eq!(at(round + 3.), 0., "bare in winter");
+            assert!((0.01..1.).contains(&at(round + 3.95)) , "in bud in spring: {}", at(round + 3.95));
+        }
+        assert_eq!(leaf_at(0., 0., 0.), 1., "the first morning is green");
+    }
+    #[test]
+    fn warm_ground_keeps_them_longer_and_greens_nothing_in_winter() {
+        let bare = |warmer: f32| (0..240).map(|k| 1. + k as f64 / 100.).find(|y| leaf_at((y - FIRST) * DAYS, warmer, 0.) == 0.).expect("they go");
+        assert!(bare(12.) > bare(0.) + 0.1, "{} and {}", bare(12.), bare(0.));
+        assert!(bare(-4.) < bare(0.));
+        assert_eq!(leaf_at((3. - FIRST) * DAYS, 25., 0.), 0.);
+    }
+    #[test]
+    fn nothing_jumps_but_the_last_leaf() {
+        let mut was = leaf_at(0., 0., 0.);
+        for k in 1..24 * 16 { let now = leaf_at(k as f64 / 16., 0., 0.); assert!((now - was).abs() < 0.12 || was > 1.85 && now < 0.1, "{k}: {was} {now}"); was = now; }
+    }
+}

@@ -49,6 +49,8 @@ pub mod tuning;
 pub mod ways;
 pub mod wet;
 pub mod sky;
+pub mod season;
+pub mod snow;
 pub mod glade;
 pub mod green;
 pub mod tread;

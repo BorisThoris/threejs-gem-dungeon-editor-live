@@ -984,3 +984,51 @@ pub mod green {
     /// How damp a tile is for each unit it lies below what is round it.
     pub const HOLLOWS: f32 = 1.4;
 }
+
+/// The year. See `crate::season`.
+pub mod season {
+    /// Days in one of the four, and where in the year the first morning is: 0 is the middle of spring, 1 of summer.
+    pub const DAYS: f64 = 6.;
+    pub const FIRST: f64 = 0.6;
+    /// Degrees a middling day has in the middle of spring, how much more in summer and less in winter; and what ground warm from below adds.
+    pub const MIDDLING: f32 = 12.;
+    pub const SWINGS: f32 = 11.;
+    pub const BELOW: f32 = 25.;
+    /// A bud opens on days warmer than this and no darker than that, and takes so many days over it, at so many degrees more.
+    pub const BUDS: f32 = 8.;
+    pub const DIM: f32 = -0.35;
+    pub const OPENS: f32 = 2.;
+    pub const WELL: f32 = 5.;
+    /// Days that grow shorter than this make a leaf old, sooner the shorter and the colder they are, as many days at the worst.
+    pub const SHORT: f32 = 0.5;
+    pub const TURNS: f32 = 3.2;
+    /// How much one tree is ahead of another, in the same measure.
+    pub const APART: f32 = 0.5;
+}
+
+/// Snow on the ground, by the cell. Its depth, its water and how packed it is go from 0 to 255 each. See `crate::snow`.
+pub mod snow {
+    /// How deep it is when it lies as deep as `Sky::lying` can say, and how high that is, in tiles.
+    pub const FULL: f32 = 160.;
+    pub const HIGH: f32 = 0.35;
+    /// Steps in which every cell has had its turn.
+    pub const SHARE: usize = 240;
+    /// Degrees from which it does not stay where it falls.
+    pub const STAYS: f32 = 1.5;
+    /// How much faster it goes where the ground shows through, from what depth on; and how much slower when it is packed.
+    pub const DARK: f32 = 1.8;
+    pub const THIN: f32 = 90.;
+    pub const HOLDS: f32 = 0.45;
+    /// What a unit of it gives in water, and seconds until the ground has drunk what it stood full of.
+    pub const GIVES: f32 = 5.;
+    pub const DRINKS: f32 = 110.;
+    /// Water that a degree of frost sets in a second, and how packed that leaves it: harder than feet can.
+    pub const SETS: f32 = 1.6;
+    pub const GLAZE: f32 = 200.;
+    /// What a foot presses together and how far down, and how packed it can make it.
+    pub const PRESSES: f32 = 55.;
+    pub const SINKS: f32 = 0.2;
+    pub const TRODDEN: f32 = 170.;
+    /// What is left on a way that people have gone all day.
+    pub const WAYS: f32 = 0.3;
+}

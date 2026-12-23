@@ -146,6 +146,19 @@ fn band(l: vec3f, dots: f32) -> vec3f {
     return l * (mix(q * q, m, 0.35) / m);
 }
 
+/// Snow at a point: how deep, how much water is in it or in the ground under it, and how packed, 0 to 1 each; packed as hard as
+/// ice above 0.8. It is in the picture of the pools, where no pool lies: `gem_core::snow::shown`. For fragments only.
+const ICE: i32 = 17; // its place in `Stuff`
+fn flakes(c: vec2i) -> vec3f {
+    let v = textureLoad(ground, clamp(c, vec2i(0), vec2i(i32(CELLS) * MAP - 1)), 0);
+    if (v.r > 0.0) { return vec3f(0.0, 0.0, 0.0); }
+    let k = u32(v.g * 255.0 + 0.5);
+    return vec3f(f32(k >> 4u) / 15.0, f32((k >> 2u) & 3u) / 3.0, f32(k & 3u) / 3.0);
+}
+fn snow_in(at: vec2f) -> vec3f {
+    let c = at * CELLS - 0.5; let i = vec2i(floor(c)); let f = c - floor(c);
+    return mix(mix(flakes(i), flakes(i + vec2i(1, 0)), f.x), mix(flakes(i + vec2i(0, 1)), flakes(i + vec2i(1, 1)), f.x), f.y);
+}
 fn tile_at(t: vec2i) -> vec4f { return textureLoad(ground, clamp(t, vec2i(0), vec2i(g.out_.zw) - 1) + vec2i(0, i32(CELLS) * MAP + 1), 0); }
 
 /// Two heights out of a picture of a floor with slopes or levels: 0 ground and ceiling, 1 the top of what is solid or roofed, and the corner
