@@ -858,9 +858,12 @@ impl World {
         // Loose grains on a hot tile take the heat, each as its stuff does.
         let beat = self.sim.beat as usize;
         let (a, b) = self.fires.iter().fold(((f32::MAX, f32::MAX), (f32::MIN, f32::MIN)), |(a, b), f| ((a.0.min(f.x as f32), a.1.min(f.y as f32)), (b.0.max(f.x as f32 + 1.), b.1.max(f.y as f32 + 1.))));
+        // Which tiles are hot, by tile: there may be forty of them, and thousands of grains to ask.
+        let mut hot = vec![false; self.floor.tiles.len()];
+        for f in self.fires.iter().filter(|f| f.heat > 0.35) { hot[(f.y * self.floor.w + f.x) as usize] = true; }
         for k in (beat % 4..self.grains.len()).step_by(4) {
-            let g = self.grains[k];
-            if g.h > 0.6 || g.x < a.0 || g.x > b.0 || g.y < a.1 || g.y > b.1 || g.mind == Mind::Reel || g.heat > 0.8 || !self.hot(g.x, g.y) { continue; }
+            let g = &self.grains[k];
+            if g.h > 0.6 || g.x < a.0 || g.x > b.0 || g.y < a.1 || g.y > b.1 || g.mind == Mind::Reel || g.heat > 0.8 || !hot[self.floor.idx(g.x, g.y)] { continue; }
             self.grains[k].heat += g.stuff.row().tinder * 4. * DT * 2.;
         }
     }
