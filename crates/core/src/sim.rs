@@ -83,7 +83,7 @@ impl World {
         let mut w = World {
             seed, cycle: 0, delver, floor: Floor::generate(seed, 1, Options::default()), depth: 1, phase: Phase::Play, phase_t: 0., time: 0., dwell: 0.,
             player, grains: vec![], fires: vec![], building: Default::default(), pools: Default::default(), props: vec![], lost: vec![], met: 0, growth: Default::default(), life: Default::default(), mobs: vec![], lights: vec![], secrets: Default::default(), alarm: 0., heat: 0., warden_says: "", toll: 0, prompt: None, notice: String::new(), notice_at: -99.,
-            mapped: false, lore: lore_for(seed), arena: None, boss: None, memory: None, stats: Stats::default(), ended_by: "", deeds: vec![], events: vec![], tread: Default::default(), traces: Default::default(), smoke: Default::default(), sky: crate::sky::Sky::new(seed), sim: Hidden::default(),
+            mapped: false, lore: lore_for(seed), arena: None, boss: None, memory: None, stats: Stats::default(), ended_by: "", deeds: vec![], events: vec![], tread: Default::default(), traces: Default::default(), smoke: Default::default(), sky: crate::sky::Sky::new(seed), green: Default::default(), sim: Hidden::default(),
         };
         w.sim.lore_seed = seed;
         w.know(Item::Bomb);
@@ -150,6 +150,7 @@ impl World {
         self.growth = crate::wet::Pools::dry(&self.floor, self.growth.rev);
         self.lay_out();
         self.growth_lay();
+        self.green_lay();
         self.appetite_people();
         self.life_lay();
         self.being_settle();
@@ -381,7 +382,7 @@ impl World {
             self.emit(if wet { Ev::Splash } else { Ev::Step }, x, y, run as u8 as f32);
             self.tread_mine();
             let r = if run { noise::SPRINT } else if wet { noise::SPLASH * 0.6 } else { noise::WALK };
-            let soft = self.growth_hush(x, y);
+            let soft = self.growth_hush(x, y) * self.green_hush(x, y);
             let gear = &self.player.gear;
             let (loud, plates) = (gear.loud(), (gear.armour() * 100.) as u64);
             if plates > 0 { self.events.push(Event { kind: Ev::Clink, x, y, n: run as u8 as f32, cells: plates, ..Default::default() }); }
@@ -535,7 +536,7 @@ impl World {
         }
         if shove && !any { self.heaves(reach); }
         if !stopped && !shove { any |= self.hew(damage, reach.min(WALL_REACH), thrust); }
-        if !shove { self.growth_cut(reach, arc.to_radians()); }
+        if !shove { self.growth_cut(reach, arc.to_radians()); self.green_cut(reach, arc.to_radians()); }
         if any { self.noise(x, y, noise::HIT, true); }
         self.wear(any);
         if fire { self.light_blade(); }
@@ -596,6 +597,7 @@ impl World {
     }
 
     pub(crate) fn smash(&mut self, i: usize) {
+        if self.tree_struck_down(i) { return; }
         let t = &mut self.floor.things[i];
         if t.gone { return; }
         t.gone = true;

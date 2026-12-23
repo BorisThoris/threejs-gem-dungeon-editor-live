@@ -39,6 +39,12 @@ impl Floor {
         for i in 0..f.flags.len() { if f.tiles[i].open() { f.flags[i] = 0; } }
         f
     }
+    /// The same with a wood round it.
+    pub fn grove(seed: u32) -> Floor {
+        let mut f = Floor::glade(seed);
+        f.plant(seed, 0.8, |x, y| { let d = (x - STAND.0).hypot(y - STAND.1); if d < 6. { 0. } else { Floor::woods(seed)(x, y) } });
+        f
+    }
 }
 impl World {
     /// The glade, in whatever weather is wanted, with nobody in it.
@@ -52,6 +58,14 @@ impl World {
         g.player.weapons = crate::data::Weapon::ALL.to_vec();
         g.player.face = -std::f32::consts::FRAC_PI_2;
         g.sim.checkpoint.clear();
+        g
+    }
+    /// The same with trees in it.
+    pub fn lab_grove(seed: u32, w: Weather) -> World {
+        let mut g = World::lab_glade(seed, w);
+        g.open(Floor::grove(seed));
+        g.mobs.clear();
+        g.player.face = -std::f32::consts::FRAC_PI_2;
         g
     }
     pub fn lab_bolt(&mut self, x: f32, y: f32) { self.sky_bolt(x, y); }

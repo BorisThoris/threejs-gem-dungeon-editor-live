@@ -35,6 +35,7 @@ impl Prop {
 /// What a thing that can be chipped is made to, and which way it stands: nothing carried down by hand stands quite straight.
 pub fn stance(t: &Thing) -> Option<(Figure, f32)> {
     Some(match t.kind { ThingKind::Barrel => (Figure::Barrel, askew(t)), ThingKind::Crate => (Figure::Crate, askew(t)), ThingKind::Table => (Figure::Table, askew(t)), ThingKind::Shelf => (Figure::Shelf, t.face), ThingKind::Pillar => (Figure::Pillar, t.face), ThingKind::Tub => (Figure::Tub, askew(t)), ThingKind::Cask => (Figure::Cask, t.face), ThingKind::Sac => (Figure::Sac, askew(t)),
+        ThingKind::Oak => (Figure::Oak, t.face), ThingKind::Pine => (Figure::Pine, t.face), ThingKind::Birch => (Figure::Birch, t.face), ThingKind::Bush => (Figure::Bush, t.face), ThingKind::Stump => (Figure::Stump, t.face), ThingKind::Log => (Figure::Log, t.face),
         ThingKind::Statue => (Figure::Statue, t.face), ThingKind::Ore => (crate::secrets::Ore::of(t).figure(), t.face), ThingKind::Sporecap => (Figure::Sporecap, askew(t)), _ => return None })
 }
 fn height(slot: &gem_matter::Slot, parts: &[Part]) -> f32 { parts[slot.part as usize].put(slot.at).2 }
@@ -43,7 +44,8 @@ pub fn stand(t: &Thing, sunk: f32, parts: &mut Vec<Part>) -> Option<Figure> {
     let (f, face) = stance(t)?;
     let turn = yaw(face);
     pose(f, Act::Idle, 0., parts);
-    for q in parts { *q = Part { at: turn.go(q.at) + V(t.x, t.y, -sunk), turn: turn.then(q.turn) }; }
+    for q in parts.iter_mut() { *q = Part { at: turn.go(q.at) + V(t.x, t.y, -sunk), turn: turn.then(q.turn) }; }
+    crate::green::lean(t, -sunk, parts);
     Some(f)
 }
 pub fn askew(t: &Thing) -> f32 { t.face + ((t.id * 37 % 11) as f32 - 5.) * 0.05 }
@@ -69,17 +71,21 @@ impl World {
         let t = &self.floor.things[i];
         let (x, y, kind) = (t.x, t.y, t.kind);
         let Some((f, _)) = stance(t) else { return self.smash(i) };
+        // One that is on its way down is let go.
+        if crate::green::is_tree(kind) && t.state == 1 { return; }
         if t.gone || self.building.falls.iter().any(|f| f.thing == i) { return; }
         let mut p = self.unprop(i);
         stand(&self.floor.things[i], p.sunk, &mut self.sim.pose);
         let all = p.body.skin.len() as f32;
-        let share = (damage as f32 * match kind { k if holds_roof(k) => crate::tuning::building::PILLAR_BITE, ThingKind::Statue => crate::tuning::secrets::STATUE_BITE, ThingKind::Ore => crate::tuning::secrets::SEAM_BITE[crate::secrets::Ore::of(&self.floor.things[i]) as usize], _ => PROP_BITE } * all / p.body.left.max(1) as f32).min(1.);
+        let share = (damage as f32 * match kind { k if holds_roof(k) => crate::tuning::building::PILLAR_BITE, ThingKind::Statue => crate::tuning::secrets::STATUE_BITE, ThingKind::Ore => crate::tuning::secrets::SEAM_BITE[crate::secrets::Ore::of(&self.floor.things[i]) as usize], k if crate::green::is_tree(k) => crate::tuning::green::TREE_BITE, _ => PROP_BITE } * all / p.body.left.max(1) as f32).min(1.);
         let blow = Blow { share, cut, push: (angle.cos(), angle.sin()), at: V(x, y, 0.4), iron: false, built: true, weight: 0, who: None };
         self.carve(f, &mut p.body, &blow, |_| false);
         p.settle(f, &self.sim.pose);
         (p.hole.0, p.hole.1) = (x - angle.cos() * 0.45, y - angle.sin() * 0.45);
         self.noise(x, y, crate::tuning::noise::HIT, true);
-        let falls = p.fell();
+        let tree = crate::green::is_tree(kind);
+        if tree && !self.tree_gives(i, &p, angle) { let to = self.within(x, y); let parts = std::mem::take(&mut self.sim.pose); self.come_down(f, &mut p.body, &parts, to); self.sim.pose = parts; }
+        let falls = !tree && p.fell();
         let ball = matches!(cut, Cut::Ball { .. });
         if kind == ThingKind::Ore { self.dug(i, &p.body, ball); } else if self.secrets.inside(i).is_some() { self.jogs(i); }
         self.props.push(p);
@@ -118,7 +124,8 @@ impl World {
         p.settle(f, &parts);
         if turn % (PROP_BURNS * 3) == 0 {
             let to = self.within(x, y);
-            self.come_down(f, &mut p.body, &parts, to);
+            let away = p.thing as f32 * 2.4;
+            if !self.tree_gives(p.thing, p, away) && self.floor.things[p.thing].state != 1 { self.come_down(f, &mut p.body, &parts, to); }
         }
         self.sim.pose = parts;
     }

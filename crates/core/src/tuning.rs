@@ -842,8 +842,10 @@ pub mod green {
     pub const GROWN_AT_ONCE: usize = 8;
     /// How much one foot treads down.
     pub const TREADS: f32 = 0.05;
-    /// From here on what is small is out of sight in it; how much of a step the highest swallows; what a blade leaves, and how far it mows.
-    pub const COVERS: f32 = 0.55;
+    /// Seconds of keeping still until one is part of it, and from how far off one is seen in none of it.
+    pub const STILL: f32 = 0.8;
+    pub const SEEN: f32 = 18.;
+    /// How much of a step the highest swallows; what a blade leaves, and how far it mows.
     pub const HUSH: f32 = 0.45;
     pub const STUBBLE: f32 = 0.12;
     pub const MOWS: f32 = 2.;
@@ -854,7 +856,7 @@ pub mod green {
     pub const SPARKS_EVERY: u32 = 40;
     pub const SPARKS: f32 = 0.35;
     /// As `wet::PROP_BITE`: a trunk takes some blows. Seconds until it is down, and what it does to who is under it.
-    pub const TREE_BITE: f32 = 0.007;
+    pub const TREE_BITE: f32 = 0.0009;
     pub const FALLS: f32 = 1.7;
     pub const TREE_HURTS: i32 = 4;
 }

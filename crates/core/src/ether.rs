@@ -35,7 +35,7 @@ fn worth(f: Figure) -> f32 { match f { Figure::Warden => 5., Figure::Rat | Figur
     Figure::Golem => 20., Figure::Clockwork => 8., Figure::Slime => 12., Figure::Gob => 5.,
     Figure::Olm => 8., Figure::Chiton => 4., _ => 0. } }
 /// What a fire may take from the player: never anything a floor needs. (A chest is wood too.)
-pub fn flammable(kind: ThingKind) -> bool { use ThingKind::*; matches!(kind, Barrel | Crate | Table | Shelf | Banner | Web | Tub | Cask | Sac | Sporecap) }
+pub fn flammable(kind: ThingKind) -> bool { use ThingKind::*; matches!(kind, Oak | Pine | Birch | Bush | Log | Barrel | Crate | Table | Shelf | Banner | Web | Tub | Cask | Sac | Sporecap) }
 /// What is in one place on a body.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Skin { pub rgb: [u8; 3], pub stuff: Stuff, pub held: bool, /// How hot, in the steps of `bank::degrees`: to 200 it is only that, above it is alight.
@@ -179,6 +179,8 @@ impl Body {
     pub(crate) fn douse(&mut self) { for i in 0..self.skin.len() { if self.skin[i].heat > ALIGHT { self.skin[i].heat = 0; self.singe(i, 0.8); } } self.hot = 0; }
     /// A place goes black, that much of the way, and stays so.
     fn singe(&mut self, i: usize, by: f32) { if let Some(s) = self.skin.get_mut(i) { s.rgb = std::array::from_fn(|c| (s.rgb[c] as f32 + ([22., 18., 17.][c] - s.rgb[c] as f32) * by) as u8); self.touch(i); } }
+    /// How many grains no longer hang on the heart.
+    pub(crate) fn adrift(&self, f: Figure) -> usize { let (mut a, mut b) = (Flood::default(), vec![]); self.loose(lean(f), &mut a, &mut b); b.len() }
     /// What no longer hangs on the heart, in `out`.
     pub(crate) fn loose(&self, l: &Lean, f: &mut Flood, out: &mut Vec<u32>) {
         // One bit for each place that is held and not yet reached: all of a big one fits where the processor is quickest.
@@ -493,7 +495,8 @@ impl World {
             crate::minds::unstrapped(f, b, &mut off);
             for (i, _) in &off[n..] { b.drop(&slots[*i], *i); }
             down = off.len();
-            b.loose(l, &mut s.flood, &mut s.fell); off.extend(s.fell.iter().map(|i| (*i as usize, false))); self.why_loose(s.fell.len()); }
+            // A tree does not come down in crumbs: see `green`.
+            if gem_matter::green::is_tree(f) { s.fell.clear(); } else { b.loose(l, &mut s.flood, &mut s.fell); } off.extend(s.fell.iter().map(|i| (*i as usize, false))); self.why_loose(s.fell.len()); }
         for (i, _) in &off[down..] { b.drop(&slots[*i], *i); }
         if big { if let Some((_, id)) = blow.who { self.crown_sheds(f, b, id, &mut off, &s.spots, blow); } }
         else if done { self.leave_suit(f, b, &mut off, blow, share >= 1.); }
@@ -693,6 +696,7 @@ impl World {
         self.sky_step();
         self.wet_step();
         self.growth_step();
+        self.green_step();
         self.why_mark("pools");
         self.flames();
         self.smoulder();
@@ -997,7 +1001,7 @@ impl World {
         let (tx, ty) = (x.floor() as i32, y.floor() as i32);
         if tx < 0 || ty < 0 || tx >= self.floor.w || ty >= self.floor.h || !self.floor.tile(x, y).open() || self.floor.tile(x, y) == Tile::Water || self.fires.iter().any(|f| (f.x, f.y) == (tx, ty)) || self.fires.len() >= FIRES_MAX { return false; }
         let wood = self.floor.things.iter().any(|t| !t.gone && flammable(t.kind) && t.x.floor() as i32 == tx && t.y.floor() as i32 == ty);
-        let fuel = fuel.max(if wood { WOOD_BURNS } else { 0. }).max(self.fuel_on(tx, ty)).max(self.growth_fuel(tx, ty)).max(self.door_fuel(x, y));
+        let fuel = fuel.max(if wood { WOOD_BURNS } else { 0. }).max(self.fuel_on(tx, ty)).max(self.growth_fuel(tx, ty)).max(self.green_fuel(tx, ty)).max(self.door_fuel(x, y));
         if fuel <= 0. { return false; }
         self.fires.push(Fire { x: tx, y: ty, heat: 0.15, fuel });
         self.came_to_fire(Meet::Light, tx, ty);
@@ -1028,7 +1032,7 @@ impl World {
             f.fuel -= DT;
             f.heat = if f.fuel > 1. { (f.heat + DT * 0.9).min(1.) } else { f.fuel.max(0.) };
             // Along anything that has been spilt it runs.
-            if spread && f.heat > 0.6 { for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1), (1, -1), (-1, 1)] { let runs = self.fuel_on(f.x + dx, f.y + dy).max(self.growth_fuel(f.x + dx, f.y + dy)) > 0.8; let fans = self.sky_fans(f.x, f.y, dx, dy); if self.rng().chance(if runs { RUNS } else { 0.1 } * fans) { next.push((f.x + dx, f.y + dy, self.lit_by(f.x, f.y))); } } }
+            if spread && f.heat > 0.6 { for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1), (1, -1), (-1, 1)] { let runs = self.fuel_on(f.x + dx, f.y + dy).max(self.growth_fuel(f.x + dx, f.y + dy)).max(self.green_fuel(f.x + dx, f.y + dy)) > 0.8; let fans = self.sky_fans(f.x, f.y, dx, dy) * self.green_slows(f.x + dx, f.y + dy); if self.rng().chance((if runs { RUNS } else { 0.1 }) * fans) { next.push((f.x + dx, f.y + dy, self.lit_by(f.x, f.y))); } } }
         }
         // What burnt is gone, and so is what was in it.
         fires.retain(|f| {
@@ -1037,6 +1041,7 @@ impl World {
             if self.sim.doused.contains(&(f.x, f.y)) { return false; }
             self.pools.drain(f.x, f.y, f32::MAX, |s| meet(s, Stuff::Ember) == Some((Meet::Light, true)));
             self.growth_burnt(f.x, f.y);
+            self.green_burnt(f.x, f.y);
             for i in 0..self.floor.things.len() {
                 let t = &self.floor.things[i];
                 if t.gone || !flammable(t.kind) || t.x.floor() as i32 != f.x || t.y.floor() as i32 != f.y { continue; }
@@ -1068,6 +1073,7 @@ impl World {
     }
     /// A thing that fire has had all of.
     pub(crate) fn burnt(&mut self, i: usize) {
+        if self.tree_burnt(i) { return; }
         let (x, y, kind) = { let t = &mut self.floor.things[i]; t.gone = true; (t.x, t.y, t.kind) };
         self.unblock(x, y);
         self.spill_out(i);

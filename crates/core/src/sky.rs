@@ -268,7 +268,7 @@ impl World {
     }
 }
 /// Higher than anybody's head.
-fn tall(k: ThingKind) -> bool { matches!(k, ThingKind::Pillar | ThingKind::Statue) }
+fn tall(k: ThingKind) -> bool { crate::green::is_tree(k) || matches!(k, ThingKind::Pillar | ThingKind::Statue) }
 /// No ground is quite even.
 fn lumps(seed: u32, x: f32, y: f32) -> f32 {
     let at = |a: i32, b: i32| dice(seed, 0x51 ^ a as u32, b as u32);

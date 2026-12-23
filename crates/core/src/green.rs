@@ -114,8 +114,13 @@ impl World {
     fn bush_at(&self, x: f32, y: f32) -> bool { !self.green.tufts.is_empty() && self.floor.things.iter().any(|t| t.kind == ThingKind::Bush && !t.gone && (t.x - x).hypot(t.y - y) < 0.6) }
     /// How much of whoever keeps low and still here cannot be seen, 0 to 1.
     pub fn green_hides(&self, x: f32, y: f32) -> f32 { if self.green.tufts.is_empty() { 0. } else if self.bush_at(x, y) { 0.85 } else { ((self.tuft(x, y).high - 0.4) * 1.6).clamp(0., 0.75) } }
-    /// How high what is small is covered here.
-    pub(crate) fn green_covers(&self, x: f32, y: f32) -> bool { self.tuft(x, y).high >= COVERS }
+    /// Whether whoever looks from here misses the player, who keeps still in what grows. From near by nobody does.
+    pub(crate) fn green_veils(&self, x: f32, y: f32) -> bool {
+        if self.green.tufts.is_empty() || self.sim.still < STILL { return false; }
+        let (px, py) = (self.player.x, self.player.y);
+        let hid = self.green_hides(px, py);
+        hid > 0. && (px - x).hypot(py - y) > 1.5 + SEEN * (1. - hid)
+    }
     /// How much is left of a footstep.
     pub(crate) fn green_hush(&self, x: f32, y: f32) -> f32 { 1. - HUSH * self.tuft(x, y).high }
     /// How dry everything out here is: 0 in the wet, 1 after a fair day.
@@ -217,12 +222,24 @@ impl World {
 
     // ------------------------------------------------------------ trees
     /// Whether so little holds it up that it goes. `struck`: which way the last blow went.
-    pub(crate) fn tree_gives(&mut self, i: usize, p: &mut crate::props::Prop, struck: f32) -> bool {
+    pub(crate) fn tree_gives(&mut self, i: usize, p: &crate::props::Prop, struck: f32) -> bool {
         let t = &self.floor.things[i];
         if !is_tree(t.kind) || t.state != 0 { return false; }
         let Some((f, _)) = crate::props::stance(t) else { return false };
         let hangs = p.body.left as usize - p.body.adrift(f);
         if hangs as f32 > p.body.left as f32 * 0.55 && !p.fell() { return false; }
+        self.tree_goes(i, struck);
+        true
+    }
+    /// Whatever would break a barrel at once brings a tree down, away from the player. Whether it was one.
+    pub(crate) fn tree_struck_down(&mut self, i: usize) -> bool {
+        let t = &self.floor.things[i];
+        if t.gone || !is_tree(t.kind) { return false; }
+        if t.state == 0 { if self.prop(i).is_none() { let p = self.unprop(i); self.props.push(p); } let t = &self.floor.things[i]; let a = (t.y - self.player.y).atan2(t.x - self.player.x); self.tree_goes(i, a); }
+        true
+    }
+    fn tree_goes(&mut self, i: usize, struck: f32) {
+        let t = &self.floor.things[i];
         // With the blow, a little to one side, and with the wind.
         let (x, y) = (t.x, t.y);
         let w = self.wind_at(x, y);
@@ -232,7 +249,6 @@ impl World {
         (t.state, t.t, t.n) = (1, 0., (dir * 1000.) as i32);
         self.emit(Ev::Groan, x, y, Stuff::Wood as usize as f32 + 0.9);
         self.noise(x, y, 14., true);
-        true
     }
     fn trees_fall(&mut self) {
         for i in 0..self.floor.things.len() {
@@ -284,7 +300,7 @@ impl World {
         true
     }
     /// For the lab: fells one towards `dir` at once.
-    pub fn lab_fell(&mut self, i: usize, dir: f32) { let t = &mut self.floor.things[i]; if is_tree(t.kind) { (t.state, t.t, t.n) = (1, 0., (dir * 1000.) as i32); } }
+    pub fn lab_fell(&mut self, i: usize, dir: f32) { if is_tree(self.floor.things[i].kind) { let p = self.unprop(i); self.props.push(p); self.tree_goes(i, dir); } }
 }
 fn leaf_rgb(s: Sort) -> [u8; 3] { match s { Sort::Reed => [150, 156, 84], Sort::Fern => [62, 104, 48], _ => [104, 140, 62] } }
 
