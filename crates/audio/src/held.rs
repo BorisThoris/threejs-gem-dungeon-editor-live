@@ -4,6 +4,8 @@
 use crate::dsp::*;
 use crate::voice::{Body, Bus, Past, Place, Pool, Src, T, Tone, rung};
 
+mod open;
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(usize)]
 pub enum Hum {
@@ -31,10 +33,13 @@ pub enum Hum {
     Blaze, /// Loose grains on the move, by the swarm, each in its own place. x: the share the lantern pins.
     Crawl, Crawl2, Crawl3, Husk, /// Grains coming to rest. x: how thickly.
     Settle,
+    /// Out of doors (`open`). x: how hard it blows; how hard it falls; 0 by day and 1 by night.
+    Wind, Rain, Small,
 }
-pub const HUMS: usize = 28;
+pub const HUMS: usize = 31;
 pub const ALL: [Hum; HUMS] = [Hum::Air, Hum::Air2, Hum::Fire, Hum::Water, Hum::Warden, Hum::Wisp, Hum::Sentry, Hum::Reaper, Hum::Heart, Hum::Fuse, Hum::Bats, Hum::Moth, Hum::Arena, Hum::Crown, Hum::Ward,
-    Hum::Bones, Hum::Bones2, Hum::Bones3, Hum::Wings, Hum::Purse, Hum::Claws, Hum::Keeper, Hum::Blaze, Hum::Crawl, Hum::Crawl2, Hum::Crawl3, Hum::Husk, Hum::Settle];
+    Hum::Bones, Hum::Bones2, Hum::Bones3, Hum::Wings, Hum::Purse, Hum::Claws, Hum::Keeper, Hum::Blaze, Hum::Crawl, Hum::Crawl2, Hum::Crawl3, Hum::Husk, Hum::Settle,
+    Hum::Wind, Hum::Rain, Hum::Small];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Level { pub gain: f32, pub pan: f32, pub cut: f32, pub x: f32 }
@@ -122,6 +127,7 @@ fn voice(h: Hum, s: &mut State, b: &mut Buf, sr: f32, pool: &mut Pool, chord: &[
     let x = s.now.x;
     let hz = |m: f32| midi(m) / sr;
     match h {
+        Hum::Wind => open::wind(s, b, sr), Hum::Rain => open::rain(s, b, sr), Hum::Small => open::small(s, b, sr, pool),
         Hum::Air | Hum::Air2 => {
             let a = &AIR[(x + 0.5).clamp(0., 5.) as usize];
             let (u, v) = (s.sway(0, 0.071, sr), s.sway(1, 0.113, sr));

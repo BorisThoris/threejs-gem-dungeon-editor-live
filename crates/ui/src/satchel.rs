@@ -44,15 +44,19 @@ impl Ui {
         let Some(w) = ctx.world else { return };
         self.scrim(ctx, pen, 0.62);
         const ALL: [&str; 6] = ["Resume", "Satchel", "Map", "Handbook", "Options", "Abandon the run"];
-        let step = ((ctx.h - 125.) / ALL.len() as f32).clamp(18., 22.).floor();
-        let mut room = self.window(ctx, pen, 220., ALL.len() as f32 * step + 66., "Paused");
+        let touch = ctx.device == Device::Touch;
+        let step = if touch { self.thumb(ctx, 0.) + 3. } else { ((ctx.h - 125.) / ALL.len() as f32).clamp(18., 22.).floor() };
+        // Two and two where a column of them is too tall for fingers.
+        let cols = if touch && ALL.len() as f32 * step + 66. > ctx.h - FOOT - 6. { 2 } else { 1 };
+        let mut room = self.window(ctx, pen, if cols > 1 { 320. } else { 220. }, ALL.len().div_ceil(cols) as f32 * step + 66., "Paused");
         let place = w.place().0;
         pen.line(room.top(11.), Al::Mid, place, TEXT, On::Shade);
         pen.line(room.top(14.), Al::Mid, &format!("{}, seed {}", clock(w.stats.seconds), w.seed), DIM, On::Shade);
         room.top(3.);
         for (i, name) in ALL.iter().enumerate() {
-            let at = room.top(step).pad(14., 0.);
-            if !self.button(pen, i as Id, r(at.x, at.y, at.w, step - 3.), name, true) { continue; }
+            let all = room.pad(14., 0.);
+            let w = ((all.w - (cols - 1) as f32 * 8.) / cols as f32).floor();
+            if !self.button(pen, i as Id, r(all.x + (i % cols) as f32 * (w + 8.), all.y + (i / cols) as f32 * step, w, step - 3.), name, true) { continue; }
             match i { 0 => acts.push(Action::Pause(false)), 1 => self.open(Screen::Satchel), 2 => self.open(Screen::Chart), 3 => self.open(Screen::Handbook), 4 => self.open(Screen::Options), _ => self.open(Screen::Abandon) }
         }
         self.end_window(pen);
@@ -61,14 +65,15 @@ impl Ui {
 
     pub(crate) fn abandon(&mut self, ctx: &Ctx, pen: &mut Pen, acts: &mut Vec<Action>) {
         self.scrim(ctx, pen, 0.62);
-        let mut room = self.window(ctx, pen, 250., 128., "Abandon the run?");
+        let bh = self.thumb(ctx, 19.);
+        let mut room = self.window(ctx, pen, 250., 109. + bh, "Abandon the run?");
         let gems = ctx.world.map_or(0, |w| w.player.gems);
         let line = if gems > 0 { format!("{} go back into the dark with you. Nothing is kept but the record of it.", plural(gems, "gem", "gems")) } else { "Nothing is kept but the record of it.".into() };
         pen.para(room.top(36.), Al::Mid, &line, TEXT, On::Shade);
-        let b = room.foot(20.);
+        let b = room.foot(bh + 1.);
         let half = ((b.w - 10.) / 2.).floor();
-        if self.button(pen, 0, r(b.x, b.y, half, 19.), "Keep going", true) { self.close(); }
-        else if self.button(pen, 1, r(b.x + half + 10., b.y, half, 19.), "Abandon", true) { acts.push(Action::Quit); }
+        if self.button(pen, 0, r(b.x, b.y, half, bh), "Keep going", true) { self.close(); }
+        else if self.button(pen, 1, r(b.x + half + 10., b.y, half, bh), "Abandon", true) { acts.push(Action::Quit); }
         self.end_window(pen);
         if self.footer(ctx, pen, "Choose", "Back") && self.top() == Screen::Abandon { self.close(); }
     }
@@ -80,7 +85,8 @@ impl Ui {
         self.scrim(ctx, pen, 0.62);
         let tall = ctx.w < 460.;
         let mut room = self.window(ctx, pen, 590., if tall { 540. } else { 316. }, "Satchel");
-        let tile = if ctx.h < 300. { 25. } else { 28. };
+        let tile = self.thumb(ctx, if ctx.h < 300. { 25. } else { 28. });
+        let bh = self.thumb(ctx, 18.);
         let gw = tile * 4. + 6.;
         let (mut left, mut mid, arms) = if tall {
             let mut up = room.top((room.h * 0.46).round());
@@ -100,15 +106,16 @@ impl Ui {
         pen.line(r(left.x, left.y - 11., left.w, 11.), Al::Right, &count, if p.items.len() >= p.slots { ORANGE } else { DIM }, On::Shade);
         let top = left.y + 1.;
         let place = |i: usize| r(left.x + (i % 4) as f32 * (tile + 2.), top + (i / 4) as f32 * (tile + 2.) + if i > 3 { 6. } else { 0. }, tile, tile);
-        if self.satchel.pick.is_some_and(|i| i >= p.items.len()) { self.satchel.rest(); }
+        if self.satchel.pick.is_some_and(|i| p.at(i).is_none()) { self.satchel.rest(); }
         let mut looked = self.satchel.pick;
         let mut dropped = None;
-        for i in 0..p.slots.max(p.items.len()).min(16) {
+        for i in 0..p.places().min(16) {
             let at = place(i);
             let hit = self.nav.item(i as Id, at, None);
             pen.nine(if i < 4 { Nine::Belt } else { Nine::Slot }, at, WHITE);
-            let Some(&item) = p.items.get(i) else {
-                if hit.go { if self.satchel.moving.take().is_some() { self.nav.sounds.push(2); } else { self.nav.sounds.push(3); } }
+            let Some(item) = p.at(i) else {
+                if self.satchel.dragged { if ctx.press.up_now && ctx.press.pointer.is_some_and(|q| at.has(q)) { dropped = Some(i); } }
+                else if hit.go { if self.satchel.moving.is_some() { dropped = Some(i); } else { self.nav.sounds.push(3); } }
                 continue;
             };
             let lifted = self.satchel.moving == Some(i);
@@ -131,22 +138,22 @@ impl Ui {
         }
         if self.satchel.dragged && !ctx.press.held { self.satchel.rest(); }
         // The rest of what is carried, under the grid.
-        let rows = p.slots.max(p.items.len()).div_ceil(4).min(4) as f32;
+        let rows = p.places().div_ceil(4).min(4) as f32;
         let mut y = top + rows * (tile + 2.) + 11.;
         for (icon, line) in [(Icon::Gem, if w.toll > 0 { format!("{} of {} for the door", p.gems, w.toll) } else { plural(p.gems, "gem", "gems") }), (Icon::Key, if p.keys > 0 { plural(p.keys, "iron key", "iron keys") } else { "No key".into() }), (Icon::Kit, if p.kits > 0 { format!("Planks for {}", plural(p.kits, "door", "doors")) } else { "No planks".into() })] {
-            if y + 9. > left.bottom() - 21. { break; }
+            if y + 9. > left.bottom() - bh - 3. { break; }
             let (iw, ih) = pen.icon_size(icon);
             pen.icon(icon, left.x + ((11. - iw) / 2.).floor(), y + ((8. - ih) / 2.).floor());
             pen.line(r(left.x + 16., y, left.w - 16., 8.), Al::Left, &line, DIM, On::Shade);
             y += 13.;
         }
-        if y + 9. <= left.bottom() - 21. {
+        if y + 9. <= left.bottom() - bh - 3. {
             pen.icon(Icon::Drop, left.x + 2., y);
             pen.line(r(left.x + 16., y, left.w - 16., 8.), Al::Left, &format!("{:.0} ether", p.ether.floor()), DIM, On::Shade);
             y += 13.;
         }
         // What has been gathered: a tube of each, marked off in edges.
-        if y + 9. <= left.bottom() - 21. {
+        if y + 9. <= left.bottom() - bh - 3. {
             let holds = gem_core::tuning::craft::STORE_HOLDS as f32;
             for (i, (stuff, n)) in p.craft.store.all().enumerate() {
                 let (at, c) = (r(left.x + 2. + i as f32 * 22., y, 20., 7.), gem_core::craft::edge_rgb(stuff));
@@ -156,8 +163,8 @@ impl Ui {
             }
         }
         let unknown = Item::ALL.iter().filter(|i| self.satchel.met[**i as usize] && !w.knows(**i)).count();
-        let b = left.foot(19.);
-        if self.button(pen, NAME, r(b.x, b.y + 1., b.w, 18.), &format!("Name them ({unknown})"), unknown >= 3) { self.open(Screen::Naming); self.end_window(pen); return; }
+        let b = left.foot(bh + 1.);
+        if self.button(pen, NAME, r(b.x, b.y + 1., b.w, bh), &format!("Name them ({unknown})"), unknown >= 3) { self.open(Screen::Naming); self.end_window(pen); return; }
 
         // Arms on top, relics under, on the right.
         let mut arms = arms;
@@ -166,6 +173,8 @@ impl Ui {
         pen.line(arms.top(12.), Al::Left, "Weapons", GOLD, On::Shade);
         // Five to a rack at most; past three they stand closer.
         let rack = if p.weapons.len() > 3 { if ctx.h < 300. { 17. } else { 20. } } else { 24. };
+        // For a finger as tall as leaves room for the relics.
+        let rack = if ctx.device == Device::Touch { ((arms.h - 87.) / p.weapons.len().clamp(1, 5) as f32).floor().clamp(rack, rack.max(self.thumb(ctx, 0.) + 2.)) } else { rack };
         for (i, &a) in p.weapons.iter().enumerate().take(5) {
             let at = arms.top(rack);
             let at = r(at.x, at.y, at.w, rack - 2.);
@@ -174,9 +183,11 @@ impl Ui {
             let k = a.info();
             pen.nine(Nine::Slot, at, WHITE);
             pen.sprite_in(self.art.weapon(a), r(at.x + 2., at.y + 1., 34., at.h - 2.), if held { WHITE } else { [170, 162, 174, 255] });
-            pen.line(r(at.x + 38., at.y, at.w - 87., at.h), Al::Left, k.name, if held { PALE } else { TEXT }, On::Shade);
-            if held { pen.icon(Icon::Check, at.right() - 47., at.y + ((at.h - 7.) / 2.).floor()); }
-            pen.line(r(at.right() - 50., at.y, 45., at.h), Al::Right, if held { "in hand" } else { "" }, DIM, On::Shade);
+            // A long name in a narrow rack leaves room for the tick, and not for the words after it.
+            let wide = pen.width(k.name) <= at.w - 87.;
+            pen.line(r(at.x + 38., at.y, at.w - if wide { 87. } else { 52. }, at.h), Al::Left, k.name, if held { PALE } else { TEXT }, On::Shade);
+            if held { pen.icon(Icon::Check, at.right() - if wide { 47. } else { 11. }, at.y + ((at.h - 7.) / 2.).floor()); }
+            pen.line(r(at.right() - 50., at.y, 45., at.h), Al::Right, if held && wide { "in hand" } else { "" }, DIM, On::Shade);
             if hit.on { shown = Some(a); seen = Some((k.name, format!("{}{}", stats(w, a), bound(w, a)), k.blurb.into(), if held { PALE } else { TEXT })); }
             if hit.go { if held { self.nav.sounds.push(3); } else { self.nav.sounds.push(1); acts.push(Action::Equip(a)); } }
         }
@@ -213,8 +224,7 @@ impl Ui {
         // Between them, whatever is lit, looked at properly.
         pen.nine(Nine::Well, mid, WHITE);
         mid = mid.pad(8., 7.);
-        if let Some(i) = looked.filter(|_| seen.is_none() || self.satchel.pick.is_some()) {
-            let item = p.items[i];
+        if let Some((i, item)) = looked.filter(|_| seen.is_none() || self.satchel.pick.is_some()).and_then(|i| Some((i, p.at(i)?))) {
             let (known, charge) = (w.knows(item), w.lore.charge[item as usize]);
             let info = item.info();
             let show = mid.top(40.);
@@ -239,11 +249,11 @@ impl Ui {
             let note = match (charge, info.cruel && known) { (Charge::Blessed, false) => "Half again as strong.", (Charge::Blessed, true) => "Blessed, it is over sooner.", (Charge::Cursed, true) => "Cursed, it lingers. And it is loud.", (Charge::Cursed, false) => "Half as strong, and loud.", _ => "" };
             if known && charge != Charge::Plain && !matches!(info.family, Family::Bomb) { mid.top(3.); pen.para(mid, Al::Mid, note, DIM, On::Shade); }
             if self.satchel.pick == Some(i) {
-                let b = mid.foot(18.);
+                let b = mid.foot(bh);
                 let bw = ((b.w - 8.) / 2.).floor();
                 let verb = match info.family { Family::Potion => "Drink", Family::Scroll => "Read", _ => "Set down" };
-                if self.button(pen, DO, r(b.x, b.y, bw, 18.), verb, true) { acts.push(Action::UseItem(i)); acts.push(Action::Pause(false)); self.satchel.rest(); }
-                else if self.button(pen, DO + 1, r(b.x + bw + 8., b.y, bw, 18.), "Move", p.items.len() > 1) { self.satchel.moving = Some(i); self.satchel.pick = None; self.nav.focus = i as Id; }
+                if self.button(pen, DO, r(b.x, b.y, bw, bh), verb, true) { acts.push(Action::UseItem(i)); acts.push(Action::Pause(false)); self.satchel.rest(); }
+                else if self.button(pen, DO + 1, r(b.x + bw + 8., b.y, bw, bh), "Move", true) { self.satchel.moving = Some(i); self.satchel.pick = None; self.nav.focus = i as Id; }
             }
         } else if let Some((name, line, text, c)) = seen {
             if let Some(a) = shown {
@@ -266,7 +276,7 @@ impl Ui {
         }
         if self.nav.focus < ARMS || (ARMS..DO).contains(&self.nav.focus) { self.glow_frame(pen, ctx.dt); }
         // What is being carried rides with the pointer, or sits over the lit slot.
-        if let Some(i) = self.satchel.moving && let Some(&item) = p.items.get(i) {
+        if let Some(i) = self.satchel.moving && let Some(item) = p.at(i) {
             let (x, y) = if self.satchel.dragged { ctx.press.pointer.unwrap_or_default() } else { let g = self.nav.glide; (g.mid().0, g.mid().1 - 5.) };
             pen.sprite_mid(self.art.item(item, &w.lore), r(x - 12., y - 12., 24., 24.), WHITE);
         }
@@ -284,13 +294,13 @@ impl Ui {
         let Some(w) = ctx.world else { return };
         self.scrim(ctx, pen, 0.62);
         let rows: Vec<Item> = Item::ALL.iter().copied().filter(|i| self.satchel.met[*i as usize] && !w.knows(*i)).collect();
-        let mut room = self.window(ctx, pen, 400., 108. + rows.len() as f32 * 24., "Name them");
+        let (bh, step) = (self.thumb(ctx, 18.), self.thumb(ctx, 22.) + 2.);
+        let mut room = self.window(ctx, pen, 400., 90. + bh + rows.len() as f32 * step, "Name them");
         let rule = "Put a name to exactly three. If all three are right they are yours. If any is wrong nothing settles, and you are not told which.";
         let h = pen.height(rule, room.w);
         pen.para(room.top(h + 5.), Al::Mid, rule, DIM, On::Shade);
-        let foot = room.foot(21.);
+        let foot = room.foot(bh + 3.);
         let view = r(room.x, room.y, room.w - 6., room.h);
-        let step = 24.;
         let full = rows.len() as f32 * step;
         let off = self.scrolled(ctx, view, full);
         pen.clip = Some(view.moved(0., pen.dy));
@@ -314,8 +324,9 @@ impl Ui {
             let half = (at.w * 0.5).round();
             pen.line(r(at.x + 27., at.y, half - 30., at.h), Al::Left, &heading(&w.lore.unknown[item as usize]).replace("Scroll marked ", ""), if hit.on { PALE } else { TEXT }, On::Shade);
             let slot = r(at.x + half, at.y, at.w - half - 4., at.h);
-            pen.icon(Icon::ArrowL, slot.x, at.y + 8.);
-            pen.icon(Icon::ArrowR, slot.right() - 6., at.y + 8.);
+            let ay = at.y + ((at.h - 6.) / 2.).floor();
+            pen.icon(Icon::ArrowL, slot.x, ay);
+            pen.icon(Icon::ArrowR, slot.right() - 6., ay);
             let short = g.map_or("no name", |i| i.info().name.trim_start_matches("Potion of ").trim_start_matches("Scroll of "));
             pen.line(slot.pad(9., 0.), Al::Mid, short, if g.is_some() { GOLD } else { FAINT }, On::Shade);
             if hit.on { pen.nine(Nine::Focus, at, WHITE); }
@@ -325,8 +336,8 @@ impl Ui {
         let named: Vec<(Item, Item)> = rows.iter().filter_map(|&i| self.satchel.guess[i as usize].map(|g| (i, g))).collect();
         let twice = named.iter().enumerate().any(|(i, a)| named[..i].iter().any(|b| b.1 == a.1));
         let label = if twice { "The same name twice".to_string() } else if named.len() == 3 { "Swear to it".into() } else { format!("{} of 3 named", named.len()) };
-        let b = foot.center(160., 18.);
-        if self.button(pen, NAME, r(b.x, foot.y + 3., b.w, 18.), &label, named.len() == 3 && !twice) { acts.push(Action::Guess(named)); self.end_window(pen); self.close(); return; }
+        let b = foot.center(160., bh);
+        if self.button(pen, NAME, r(b.x, foot.y + 3., b.w, bh), &label, named.len() == 3 && !twice) { acts.push(Action::Guess(named)); self.end_window(pen); self.close(); return; }
         self.end_window(pen);
         if self.footer(ctx, pen, "Next name", "Back") { self.close(); self.nav.focus = NAME; }
     }
