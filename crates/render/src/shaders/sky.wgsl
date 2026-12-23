@@ -1,47 +1,82 @@
 // What is over the land and how much of it gets to a place, for `above.wgsl`. In a file of its own, for it is long and no shader below
 // ground wants it: Direct3D writes every function out wherever it is called, and took 18 s over this in the browser.
-/// Whether the sun gets to a point: over the tops of what is solid, and not through a roof.
-fn sunlit(p: vec3f, to: vec3f) -> f32 {
+// Under a sky heights are always written wide, and as in `reach` nearly every step is one look.
+/// How high rock and what is built stands on a solid tile, less how far the top may be from level.
+fn top_of(t: vec2i, o: vec4f) -> f32 { return high(t, 1).x - select(0.02, 0.5, o.g > 0.5); }
+/// Rock is not square to its tile, and what is far off is not known to a hair: a point of a face may lie in the stone. Then the point
+/// to ask about is a little nearer to the eye.
+fn outside(p: vec3f) -> vec3f {
+    let t = vec2i(floor(p.xy)); let o = tile_at(t);
+    if (o.r <= 0.5 || clear_of(o, p.z)) { return p; }
+    if (p.z > top_of(t, o)) { return p; }
+    let to = g.eye.xyz - p;
+    return p + to * min(0.45 / max(length(to.xy), 0.01), 1.0);
+}
+/// How steep the cones are that hold the land, as `CONE` in level.rs has it.
+const CONE: f32 = 0.5;
+/// Whether the sun gets to a point: over the tops of what is solid, and not through a roof. Nothing round a tile stands higher than the
+/// cone that opens upwards from it, so a ray that is over its foot has that much way to go before anything could be in it.
+fn sunlit(at: vec3f, to: vec3f) -> f32 {
+    let p = outside(at);
     var t = vec2i(floor(p.xy));
+    // Under a roof, light only comes in at the side: how high the roof is, or far up where there is none.
+    var roof = 1000.0;
     let here = tile_at(t);
-    // Under a roof, light only comes in at the side.
-    let in_ = here.r < 0.5 && here.b < 0.99 && p.z < here.b * 8.0;
+    if (here.r < 0.5 && !skyward(here)) { roof = high(t, 0).y; if (p.z >= roof) { roof = 1000.0; } }
     let inv = 1.0 / max(abs(to.xy), vec2f(1e-4));
     let st = select(vec2i(-1), vec2i(1), to.xy > vec2f(0.0));
     let f = p.xy - vec2f(t);
     var next = select(f, 1.0 - f, to.xy > vec2f(0.0)) * inv;
-    var under = in_;
-    var u = 0.0;
+    let flat_ = max(length(to.xy), 1e-4);
+    var u = 0.0; var there = false;
     for (var i = 0; i < 36; i++) {
-        if (under) { let c = tile_at(t).b * 8.0; if (p.z + to.z * min(next.x, next.y) > c) { return 0.0; } }
-        if (next.x < next.y) { t.x += st.x; u = next.x; next.x += inv.x; } else { t.y += st.y; u = next.y; next.y += inv.y; }
+        if (!there) {
+            if (p.z + to.z * min(next.x, next.y) > roof) { return 0.0; }
+            if (next.x < next.y) { t.x += st.x; u = next.x; next.x += inv.x; } else { t.y += st.y; u = next.y; next.y += inv.y; }
+        }
+        there = false;
         let z = p.z + to.z * u;
-        if (z > 6.0) { return 1.0; }
-        let o = tile_at(t);
-        if (o.r > 0.5) { if (z < o.a * 8.0 - 2.0 - 0.02) { return 0.0; } under = false; continue; }
-        if (o.b < 0.99) {
-            if (z < o.b * 8.0) { under = true; } else if (z < o.a * 8.0 - 2.0) { return 0.0; } else { under = false; }
-        } else { under = false; }
+        if (z > g.moon.w) { return 1.0; }
+        roof = 1000.0;
+        let o = tile_at(t); let sky = skyward(o);
+        if (sky && clear_of(o, z)) {
+            let over = z + 2.0 - f32(u32(round(o.b * 255.0)) & 63u) * 0.5;
+            if (over <= 0.0) { continue; }
+            if (to.z >= CONE * flat_) { return 1.0; }
+            let far = over / (CONE * flat_ - to.z);
+            if (far * flat_ > 1.5) {
+                u += far; there = true;
+                t = vec2i(floor(p.xy + to.xy * u));
+                next = max(abs(vec2f(t + max(st, vec2i(0))) - p.xy) * inv, vec2f(u));
+            }
+            continue;
+        }
+        if (o.r > 0.5 && clear_of(o, z)) { continue; }
+        if (o.r > 0.5) { if (z < top_of(t, o)) { return 0.0; } continue; }
+        let h = high(t, 0);
+        if (z < h.x - 0.45) { return 0.0; }
+        if (!sky) { if (z < h.y) { roof = h.y; } else if (z < high(t, 1).x) { return 0.0; } }
         if (o.g > 0.0) {
             let c = vec2f(t) + 0.5 - p.xy;
             let k = dot(c, to.xy) / max(dot(to.xy, to.xy), 1e-4);
-            if (k > 0.0 && length(c - to.xy * k) < 0.35 && p.z + to.z * k < o.g * 8.0) { return 0.0; }
+            if (k > 0.0 && length(c - to.xy * k) < 0.35 && p.z + to.z * k < h.x + o.g * 8.0) { return 0.0; }
         }
     }
     return 1.0;
 }
 /// How much of the sky is over a point, 0 to 1: day comes some way in under a roof and dies there.
-fn opened(p: vec3f) -> f32 {
+fn opened(at: vec3f) -> f32 {
+    let p = outside(at);
     var much = 0.0;
     for (var k = 0; k < 9; k++) {
-        let q = p.xy + vec2f(f32(k % 3) - 1.0, f32(k / 3) - 1.0) * 1.6;
-        let o = tile_at(vec2i(floor(q)));
-        if (o.r > 0.5) { much += select(0.25, 1.0, p.z > o.a * 8.0 - 2.1); }
-        else if (o.b > 0.99 || p.z > o.b * 8.0 + 0.1) { much += 1.0; }
+        let t = vec2i(floor(p.xy + vec2f(f32(k % 3) - 1.0, f32(k / 3) - 1.0) * 1.6)); let o = tile_at(t);
+        if (skyward(o)) { much += 1.0; }
+        else if (o.r > 0.5) { if (clear_of(o, p.z) || p.z > top_of(t, o) - 0.08) { much += 1.0; } else { much += 0.25; } }
+        else if (p.z > high(t, 0).y + 0.1) { much += 1.0; }
     }
     much /= 9.0;
-    let here = tile_at(vec2i(floor(p.xy)));
-    if (here.r < 0.5 && here.b < 0.99 && p.z <= here.b * 8.0 + 0.1) { return much * much * 1.2; }
+    let t = vec2i(floor(p.xy)); let o = tile_at(t);
+    if (o.r < 0.5 && !skyward(o) && p.z <= high(t, 0).y + 0.1) { return much * much * 1.2; }
     return 0.45 + 0.55 * much;
 }
 /// The sky in a direction, and what is so far off that it is only a shape against it.

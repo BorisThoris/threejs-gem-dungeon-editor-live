@@ -202,6 +202,7 @@ impl Renderer {
         if changed { self.gpu.send_slabs(&self.level.slabs); }
         if new { self.pace.rest(); self.scene.forget(); self.grains.forget(); self.fx.clear(); self.cam.forget(); self.grass.forget(); }
         let fresh = self.level.update(floor);
+        if fresh { self.gpu.send_highs(&self.level.highs); }
         let hazy = self.haze.follow(world, &mut self.level, fresh);
         self.marks.frame(&self.gpu, world.map(|w| &w.building), &mut self.level, fresh, hazy);
 
@@ -285,7 +286,7 @@ impl Renderer {
             wet: [(self.lens != Lens::Off) as u8 as f32, self.pools.since, settings.calm as u8 as f32, !settings.flashes as u8 as f32 + 2. * settings.high_contrast as u8 as f32],
             // Whoever wants things to stand out from each other gets less of what hides them.
             air: [if self.haze.any && self.lens == Lens::Off { if settings.high_contrast { 0.45 } else { 1. } } else { 0. }, if settings.calm { 0. } else { time }, 0., 0.],
-            sun: c3(day.to, up.is_some() as u8 as f32), sunlight: c3(day.light, day.cloud), fill: c3(day.fill, day.stars), zenith: c3(day.top, gem_core::land::SEA), horizon: c3(day.low, if settings.calm { 0. } else { time }), disc: c3(day.sun, 0.), moon: c3(day.moon, 0.),
+            sun: c3(day.to, up.is_some() as u8 as f32), sunlight: c3(day.light, day.cloud), fill: c3(day.fill, day.stars), zenith: c3(day.top, gem_core::land::SEA), horizon: c3(day.low, if settings.calm { 0. } else { time }), disc: c3(day.sun, !self.level.highs.is_empty() as u8 as f32), moon: c3(day.moon, self.level.top),
             wind, fall, soak,
         };
         self.gpu.queue.write_buffer(&self.gpu.globals, 0, bytemuck::bytes_of(&globals));
@@ -497,7 +498,10 @@ mod tests {
         // Those that were over it already, as big as they were. They may shrink. `level` was let up from 55 000 to 58 000 when fall6's
         // roofs came into it (56 909); asking noise for its four corners at once would bring it to some 38 000.
         let known = |name: &str, entry: &str| match (name, entry) { ("level", "fs") => 58_000, ("ether pour", "vs") => 41_000, ("compose above", "fs") => 31_000, _ => LIMIT };
-        let over: Vec<String> = translated().iter().map(|(name, entry, text)| (name, entry, written_out(text))).filter(|(name, entry, n)| *n > known(name, entry)).map(|(name, entry, n)| format!("{name}/{entry}: {n}, no more than {} allowed", known(name, entry))).collect();
+        let sizes: Vec<_> = translated().into_iter().map(|(name, entry, text)| (name, entry, written_out(&text))).collect();
+        // Seen with `-- --nocapture`.
+        for (name, entry, n) in &sizes { println!("{n:6} {name}/{entry}"); }
+        let over: Vec<String> = sizes.iter().filter(|(name, entry, n)| *n > known(name, entry)).map(|(name, entry, n)| format!("{name}/{entry}: {n}, no more than {} allowed", known(name, entry))).collect();
         assert!(over.is_empty(), "Too much for Direct3D, see above this test:\n{}", over.join("\n"));
     }
 }
