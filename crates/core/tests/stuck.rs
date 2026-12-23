@@ -126,13 +126,16 @@ fn a_thief_that_falls_does_not_swallow_the_gem() {
     let (x, y) = ((w.player.x + 2. * w.player.face.cos()).floor() + 0.5, (w.player.y + 2. * w.player.face.sin()).floor() + 0.5);
     assert!(w.floor.tile(x, y).open() && w.floor.flags[w.floor.idx(x, y)] & SOLID == 0);
     let boards = w.lab_rest(ThingKind::Boards, x, y);
-    w.player.gems = 0;
-    w.lab_beast(MobKind::Cutpurse, x, y);
-    let m = w.mobs.last_mut().unwrap();
-    // It has a gem that was the player's.
-    (m.gone, m.mode) = (false, Mode::Carry);
+    // It takes the one gem there is, by its own hand.
     let about = |w: &World| w.floor.things.iter().filter(|t| !t.gone).map(|t| match t.kind { ThingKind::Gem => 1, ThingKind::Nest => t.n, _ => 0 }).sum::<i32>() + w.player.gems;
     let was = about(&w);
+    w.player.gems = 1;
+    let (px, py) = (w.player.x, w.player.y);
+    w.lab_beast(MobKind::Cutpurse, px, py);
+    let m = w.mobs.last_mut().unwrap();
+    (m.gone, m.mode) = (false, Mode::Seek);
+    for _ in 0..180 { if w.player.gems == 0 { break; } step(&mut w, Input::default()); }
+    assert_eq!((w.player.gems, about(&w)), (0, was), "it has it");
     w.lab_break(boards);
     for _ in 0..180 {
         let m = w.mobs.iter_mut().find(|m| m.kind == MobKind::Cutpurse).unwrap();
