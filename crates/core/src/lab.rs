@@ -56,6 +56,8 @@ impl World {
         f.things.retain(|t| t.kind == ThingKind::Brazier);
         for (i, t) in f.things.iter_mut().enumerate() { t.id = i; }
         f.spawns.clear();
+        // Water in one corner, so that one sees what they are after.
+        for y in 2..4 { for x in 12..16 { let i = (y * f.w + x) as usize; f.tiles[i] = Tile::Water; } }
         let mut w = World::lab_on(f);
         w.roots_lab();
         (w.player.lives, w.player.max_lives, w.player.charges) = (9, 9, 12);

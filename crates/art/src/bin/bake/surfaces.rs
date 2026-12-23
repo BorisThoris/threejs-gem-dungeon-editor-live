@@ -148,11 +148,6 @@ fn beam(along: f32, d: f32, half: f32, h: usize, out: f32, seed: u32) -> Bit {
     let chip = 1.6 * smooth(0.6, 0.8, noise(along, d.signum() * 9. + 20., h, 26, 4, seed + 3));
     bit(700 + (seed % 90) as u16, out + face(d, half - chip, 2.4) * 1.2 - if split { 1.5 } else { 0. } + g * 0.7, 0.35 + g * 1.5 - if split { 1.4 } else { 0. }, mat(WOOD).up(1.2))
 }
-/// Something long and wandering, like a root: signed distance from its middle at `t` along it.
-fn wander(x: f32, t: f32, h: usize, at: f32, amp: f32, seed: u32) -> f32 {
-    let mid = at + amp * (noise(at, t, h, 1, 5, seed) - 0.5) * 2. + amp * 0.35 * (noise(at, t, h, 1, 17, seed + 1) - 0.5);
-    (x - mid + 128.).rem_euclid(256.) - 128.
-}
 /// A skull face on, `r` pixels to the cheekbones.
 fn skull(a: f32, b: f32, r: f32, seed: f32) -> Option<(f32, f32)> {
     let (a, b) = (a / r, b / r);
@@ -264,7 +259,6 @@ fn floor(s: Sprite) -> Paint {
             dressed(cobbles(x, y, h, 8, 8, 0.2, 46), x, y, h, 0., SLATE.up(-0.5), 47)
         }),
         CeilMoss => Box::new(move |x, y| {
-            for (k, at) in [30., 118., 190.].into_iter().enumerate() { let d = wander(x, y, h, at, 34., 80 + k as u32 * 3); let r = 2.2 + 2. * noise(at, y, h, 1, 9, 84 + k as u32); if d.abs() < r { return bit(910 + k as u16, 5. + round(d, r), (noise(x, y, h, 60, 90, 85) - 0.5) * 1.6 + 0.2, mat(LEATHER).up(0.9)); } }
             let g = noise(x, y, h, 7, 7, 77) + 0.3 * noise(x, y, h, 30, 30, 78);
             if g > 0.78 { return bit(900, 3. + (g - 0.78) * 14. + noise(x, y, h, 70, 70, 79) * 2., (noise(x, y, h, 60, 60, 74) - 0.5) * 1.9, mat(MOSS).up(0.8)); }
             dressed(cobbles(x, y, h, 11, 10, 0.75, 48), x, y, h, 0., SLATE.up(-0.35), 49)
@@ -390,7 +384,6 @@ fn wall(s: Sprite) -> Paint {
         }),
         WallMoss => Box::new(move |x, y| {
             let z = 128. - y;
-            for (k, at) in [50., 150., 215.].into_iter().enumerate() { let d = wander(x, y, h, at, 18., 100 + k as u32 * 5); let r = 1.4 + 2.2 * noise(at, y, h, 1, 7, 103 + k as u32); if d.abs() < r { return bit(910 + k as u16, 7. + round(d, r) * 1.2, (noise(x, y, h, 60, 50, 85) - 0.5) * 1.8 + 0.3 + grime(x, z) * 0.5, mat(LEATHER).up(1.1)); } }
             // Moss lies along the tops of things and hangs in rags off the band.
             let hang = 34. * noise(x, 0., h, 52, 1, 107).powi(2) * smooth(0.35, 0.75, noise(x, 0., h, 9, 1, 108));
             let foot = 5. + 14. * noise(x, 0., h, 30, 1, 109) * noise(x, 0., h, 7, 1, 110);

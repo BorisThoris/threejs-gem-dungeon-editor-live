@@ -28,13 +28,14 @@ pub struct Run {
     /// How full of water each length is, how bad that is, and how frozen: 0 to 1.
     pub sap: [f32; LENGTHS], pub bad: [f32; LENGTHS], pub cold: [f32; LENGTHS],
     /// The lengths that hang together with its foot; what the skin of each was last coloured for.
-    joined: u8, shown: [u8; LENGTHS],
+    joined: u8, shown: [u8; LENGTHS], /// The lengths that stood in something when it was last looked at, and those that stood in poison.
+    stood: (u8, u8),
     pub gone: bool, awake: bool, /// How it swings, if it hangs: how far to each side, and how fast.
     pub sway: (f32, f32), pull: (f32, f32),
 }
 impl Run {
     fn new(f: Figure, way: [Bead; LENGTHS + 1], up: Option<(u32, u8)>, room: i16, ground: f32, grips: u8) -> Run {
-        Run { f, way, ground, room, up, grips, body: Body::default(), sap: [DAMP; LENGTHS], bad: [0.; LENGTHS], cold: [0.; LENGTHS], joined: 0xff, shown: [0; LENGTHS], gone: false, awake: false, sway: (0., 0.), pull: (0., 0.) }
+        Run { f, way, ground, room, up, grips, body: Body::default(), sap: [DAMP; LENGTHS], bad: [0.; LENGTHS], cold: [0.; LENGTHS], joined: 0xff, shown: [0; LENGTHS], stood: (0, 0), gone: false, awake: false, sway: (0., 0.), pull: (0., 0.) }
     }
     pub fn mid(&self) -> V { self.way[LENGTHS / 2].at }
     /// It is held only at its foot.
@@ -84,7 +85,16 @@ fn coloured(own: [u8; 3], look: u8) -> [u8; 3] {
 
 impl World {
     /// The lab's: roots over every wall there is.
-    pub fn roots_lab(&mut self) { let mut r = Roots::default(); let mut d = Rng::named(self.seed, "roots"); r.overrun(&self.floor, &mut d, 0, 1.); r.opened = self.floor.opened.len(); self.roots = r; }
+    pub fn roots_lab(&mut self) { let mut r = Roots::default(); let mut d = Rng::named(self.seed, "roots"); r.overrun(&self.floor, &mut d, 0, 1.); r.opened = self.floor.opened.len(); self.roots = r; self.roots_settle(); }
+    /// What stands in water has stood there for years: it is full of it before anybody comes.
+    fn roots_settle(&mut self) {
+        for i in 0..self.roots.runs.len() { if self.root_stood(i) != (0, 0) { self.roots.wake(i); } }
+        for _ in 0..SETTLES {
+            if self.roots.awake.is_empty() { return; }
+            let mut k = 0;
+            while k < self.roots.awake.len() { let i = self.roots.awake[k] as usize; if self.root_look(i) { k += 1; } else { self.roots.runs[i].awake = false; self.roots.awake.swap_remove(k); } }
+        }
+    }
 
     /// The nearest point of a living root to a place by the floor.
     pub fn root_near(&self, x: f32, y: f32, within: f32) -> Option<(f32, f32, f32)> {
@@ -262,7 +272,7 @@ impl World {
                 if heat > 0.35 { for i in 0..self.roots.runs.len() { if self.roots.runs[i].way.iter().any(|b| by_fire(b.at, x, y)) { self.roots.wake(i); } } }
             }
         }
-        if beat.is_multiple_of(LOOKS * 4) && !self.pools.cells.is_empty() { for i in 0..self.roots.runs.len() { if !self.roots.runs[i].awake && (0..LENGTHS).any(|k| self.root_stands_in(i, k).is_some()) { self.roots.wake(i); } } }
+        if beat.is_multiple_of(LOOKS * 4) { for i in 0..self.roots.runs.len() { if !self.roots.runs[i].awake && self.root_stood(i) != self.roots.runs[i].stood { self.roots.wake(i); } } }
         let mut k = 0;
         while k < self.roots.awake.len() {
             let i = self.roots.awake[k] as usize;
@@ -279,6 +289,8 @@ impl World {
         go(&mut r.sway.1, &mut r.pull.1);
         if r.sway.0.abs() + r.sway.1.abs() + r.pull.0.abs() + r.pull.1.abs() < 0.004 { (r.sway, r.pull) = ((0., 0.), (0., 0.)); }
     }
+    /// The lengths that stand in something, and those that stand in poison, a bit each.
+    fn root_stood(&self, i: usize) -> (u8, u8) { (0..LENGTHS).fold((0, 0), |m, k| self.root_stands_in(i, k).map_or(m, |s| (m.0 | 1 << k, m.1 | (foul(s.0) as u8) << k))) }
     /// What length `k` of it stands in.
     fn root_stands_in(&self, i: usize, k: usize) -> Option<(Stuff, f32, f32)> {
         let r = &self.roots.runs[i];
@@ -306,10 +318,11 @@ impl World {
         if let Some((u, k)) = self.roots.runs[i].up { if foot { let u = &self.roots.runs[u as usize]; let on = u.joined >> k & 1 == 1; (wants, brings) = (if on { u.sap[k as usize] } else { 0. }, u.bad[k as usize]); } else { wants = 0.; } }
         // It drinks wherever it stands in something, and most of them do that with their tips.
         let mut wets: [Option<Damp>; LENGTHS] = [None; LENGTHS];
+        self.roots.runs[i].stood = self.root_stood(i);
         for k in 0..LENGTHS {
             let Some((s, x, y)) = self.root_stands_in(i, k) else { continue };
             if self.root_lost(i, k) { continue; }
-            let foul = matches!(s, Stuff::Bile | Stuff::Venom);
+            let foul = foul(s);
             wets[k] = Some(Damp { wet: FULL, bad: if foul { 1. } else { 0. }, cold: 0. });
             if self.roots.runs[i].sap[k] < 0.97 || foul { let c = self.pools.cell(x, y); self.pools.lift(c, DRINKS); }
         }
@@ -448,6 +461,8 @@ impl World {
         out.extend(near.into_iter().take(LIGHTS).map(|n| n.1));
     }
 }
+/// What kills whatever drinks it.
+fn foul(s: Stuff) -> bool { matches!(s, Stuff::Bile | Stuff::Venom) }
 fn r_out(r: &Run, k: usize) -> V { r.way[k].out }
 fn by_fire(p: V, x: f32, y: f32) -> bool { p.2 < FIRE_H && (p.0 - x).hypot(p.1 - y) < FIRE_R }
 /// How much of one of its lengths is left.

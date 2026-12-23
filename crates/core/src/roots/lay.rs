@@ -119,6 +119,8 @@ impl Roots {
             // Where it can go no further it goes into the stone.
             let ends = k <= LENGTHS;
             if ends { let (a, b) = (way[k - 1], way[k - 2]); let to = ((a.at - b.at).norm() - a.out * 0.7).norm(); for (j, w) in way.iter_mut().enumerate().skip(k) { let i = (j - k + 1) as f32; *w = Bead { at: a.at + to * (LONG * 0.35 * i), out: a.out, thick: a.thick * (1. - 0.09 * i) }; } }
+            // And where it ends in the open it thins out into the stone: no grain is as thin as the end of a root.
+            else if n + 1 == runs { for (w, by) in way[LENGTHS - 2..].iter_mut().zip([0.012, 0.03, 0.055]) { w.at = w.at - w.out * by; } }
             let id = self.add(Run::new(fig, way, up, room, g, 0xff));
             // Side roots, thinner, and off to one side.
             if thick(4) > THINNEST && runs > 1 {
@@ -153,29 +155,36 @@ impl Roots {
         // Every stretch of wall that looks into the room, by the tile before it.
         let mut feet: Vec<(i32, i32, i32, i32)> = vec![];
         for y in 1..f.h - 1 { for x in 1..f.w - 1 {
-            if !f.root_open((y * f.w + x) as usize, room) || f.tiles[(y * f.w + x) as usize] == Tile::Water { continue; }
+            if !f.root_open((y * f.w + x) as usize, room) { continue; }
             for (a, b) in [(1, 0), (0, 1), (-1, 0), (0, -1)] { let j = ((y - b) * f.w + x - a) as usize; if f.tiles[j] == Tile::Wall && f.door_at[j] < 0 { feet.push((x, y, a, b)); } }
         } }
         let n = (feet.len() as f32 * much * EVERY_WALL).round() as usize;
         let mut taken: Vec<(f32, f32)> = vec![];
-        for k in 0..n * 4 {
+        // They are where water is: thick and many beside it, and few and thin where there is none.
+        let water: Vec<(f32, f32)> = (0..f.tiles.len()).filter(|i| f.tiles[*i] == Tile::Water).map(|i| ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5)).collect();
+        for k in 0..n * 6 {
             if taken.len() >= n || feet.is_empty() { break; }
             let (x, y, a, b) = feet[d.int(0, feet.len() as i32 - 1) as usize];
+            let near = water.iter().map(|w| (long(w.0 - x as f32 - 0.5, w.1 - y as f32 - 0.5), w)).min_by(|a, b| a.0.total_cmp(&b.0)).filter(|w| w.0 < SMELLS);
+            let damp = near.map_or(0., |w| 1. - (w.0 - 1.).max(0.) / SMELLS);
+            if !d.chance(PARCHED + (1. - PARCHED) * damp) { continue; }
             let along = d.between(0.2, 0.8);
             let out = V(a as f32, b as f32, 0.);
-            let r = d.between(0.06, 0.125);
+            let r = d.between(0.05, 0.09) + 0.035 * damp;
             let foot = V(x as f32 + 0.5 - out.0 * (0.5 - r * SITS) + b.abs() as f32 * (along - 0.5), y as f32 + 0.5 - out.1 * (0.5 - r * SITS) + a.abs() as f32 * (along - 0.5), 0.);
             if taken.iter().any(|t| long(t.0 - foot.0, t.1 - foot.1) < APART) { continue; }
             let i = (y * f.w + x) as usize;
             let (g, top) = (f.ground[i], f.ceil[i] - f.ground[i]);
             // Most come down through the joint under the roof, from what grows above; the rest up out of the earth at the foot of the wall.
-            let down = k % 5 >= 2;
+            let down = k % 5 >= 2 || f.tiles[i] == Tile::Water;
             let at = V(foot.0, foot.1, if down { top + 0.03 } else { 0. });
-            let lean = d.between(-0.5, 0.5);
+            // And they make for it.
+            let to = near.map_or(0., |w| { let to = (w.1.0 - foot.0) * -out.1 + (w.1.1 - foot.1) * out.0; to.clamp(-1., 1.) * 0.6 });
+            let lean = d.between(-0.4, 0.4) + to;
             let to = V(-out.1 * lean, out.0 * lean, if down { -1. } else { 1. }).norm();
             if !f.root_wall(at, out, room) || !f.root_clear(V(at.0, at.1, 1.), out) { continue; }
             taken.push((foot.0, foot.1));
-            let runs = d.int(2, 4) as usize;
+            let runs = d.int(2, 3) as usize + (damp > 0.5) as usize;
             self.sprout(f, d, room, g, Tip { at, out, to }, r, runs, None);
         }
     }

@@ -9,7 +9,7 @@ fn room() -> World { World::lab_roots(5) }
 fn wait(w: &mut World, secs: f32) { for _ in 0..(secs * 60.) as usize { w.player.lives = 9; w.step(&Input::default()); } }
 /// One with its foot in the floor and something growing on from it.
 fn rooted(w: &World) -> usize {
-    (0..w.roots.runs.len()).find(|i| { let r = &w.roots.runs[*i]; r.up.is_none() && r.way[0].at.2 < 0.2 && r.f != Figure::Rootlet && w.roots.runs.iter().any(|c| c.up == Some((*i as u32, LENGTHS as u8 - 1))) }).expect("a root out of the floor")
+    (0..w.roots.runs.len()).find(|i| { let r = &w.roots.runs[*i]; r.up.is_none() && r.way[0].at.2 < 0.2 && r.way[0].at.0 < 9. && r.f != Figure::Rootlet && w.roots.runs.iter().any(|c| c.up == Some((*i as u32, LENGTHS as u8 - 1))) }).expect("a root out of the floor")
 }
 fn next(w: &World, i: usize) -> usize { w.roots.runs.iter().position(|c| c.up == Some((i as u32, LENGTHS as u8 - 1))).expect("it goes on") }
 fn whole(r: &Run) -> bool { r.body.skin.is_empty() || r.body.left as usize == r.body.skin.len() }
@@ -188,4 +188,16 @@ fn no_crumb_of_it_hangs_on_where_it_was_cut_through() {
     let i = rooted(&w);
     for _ in 0..12 { if w.lab_root_share(i, 4) >= 0.3 { w.lab_root_cut(i, 4); } }
     assert_eq!(w.lab_root_share(i, 4), 0., "crumbs are left");
+}
+
+#[test]
+fn they_are_where_water_is() {
+    let (mut near, mut far) = (0, 0);
+    for seed in 1..20 {
+        let w = World::lab_roots(seed);
+        // The pool lies from 12 to 16, along the far wall.
+        for r in w.roots.runs.iter().filter(|r| r.up.is_none()) { let p = r.way[0].at; if (p.0 - 14.).hypot(p.1 - 3.) < 5. { near += 1; } else { far += 1; } }
+    }
+    // Three times as much wall is far from it as is near.
+    assert!(near > far, "{near} by the water, {far} away from it");
 }

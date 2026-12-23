@@ -1071,6 +1071,9 @@ pub mod roots {
     /// Roots that begin along one tile of wall where there are as many as there can be, and how near two of them begin.
     pub const EVERY_WALL: f32 = 0.42;
     pub const APART: f32 = 0.8;
+    /// From how many tiles off they make for water, and how many there are where there is none, of those beside it.
+    pub const SMELLS: f32 = 5.;
+    pub const PARCHED: f32 = 0.12;
     /// How far its middle is from the stone, of its own thickness.
     pub const SITS: f32 = 0.45;
     /// How much its way changes with each length, and how a joint between blocks draws it.
@@ -1085,6 +1088,8 @@ pub mod roots {
     pub const CLEARS: f32 = 1.75;
     /// A root is looked at once in so many steps, and only while something is going on in it.
     pub const LOOKS: u32 = 12;
+    /// Looks at the most, before anybody comes, until what stands in water is as full as it gets.
+    pub const SETTLES: usize = 160;
     /// What one that stands in a pool takes out of it for each look.
     pub const DRINKS: f32 = 0.012;
     /// The share of a run's grains that a blow is worth for each point of its harm.

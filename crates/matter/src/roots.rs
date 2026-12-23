@@ -80,11 +80,16 @@ pub fn build(m: &mut Model, f: Figure) {
         for k in 0..LENGTHS { m.on(if k == 0 { Zone::Heart } else { Zone::Torso }); limbs(m, bark().up(-0.5 * (s % 2) as f32), &[knot(k), knot(k + 1)]); }
     }
     // Where a side root was, and finer ones.
-    for (k, side) in [(1.6, 1.), (4.4, -1.), (6.3, 1.)] { m.on(Zone::Torso).put(bark().up(0.5), orb(g * 0.62), at(k, side * g * 0.62, g * 0.35)); }
+    for (k, side) in [(1.6, 1.), (4.4, -1.), (6.3, 1.)] { m.on(Zone::Torso).put(bark().up(0.4), orb(g * 0.5), at(k, side * g * 0.45, g * 0.3)); }
     let fine = mt(BARK, 0.9).of(Stuff::Bark);
-    for (i, k) in [1.2f32, 2.7, 3.9, 5.2, 6.6].into_iter().enumerate() {
+    // They lean the way it runs, lie down on the stone and end in it: a grain is as thin as anything gets, so nothing can come to
+    // a point but by going out of sight.
+    let twigs: &[(f32, f32)] = if f == Figure::Rootlet { &[(1.6, 0.8), (4.7, 0.65)] } else { &[(0.7, 1.), (3., 0.8), (5.3, 0.9)] };
+    for (i, &(k, long)) in twigs.iter().enumerate() {
         let side = if i % 2 == 0 { 1. } else { -1. };
-        m.on(if i % 2 == 0 { Zone::ArmL } else { Zone::ArmR }).limb(fine, at(k, side * g * 0.7, -g * 0.2), at(k + 0.75, side * (g + 0.075), -g * 0.55), 0.017, 0.009);
+        m.on(if i % 2 == 0 { Zone::ArmL } else { Zone::ArmR });
+        let (a, b, c) = (at(k, side * g * 0.6, -g * 0.1), at(k + 0.8 * long, side * (g + 0.028), -g * 0.35), at(k + 1.75 * long, side * (g + 0.062), -g * 0.45 - 0.035));
+        m.limb(fine, a, b, 0.018, 0.014).join_limb(0.01, fine, b, c, 0.014, 0.006);
     }
 }
 
