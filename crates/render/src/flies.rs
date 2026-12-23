@@ -48,7 +48,7 @@ pub fn fly(f: &Flakes, n: f32, at: V3, calm: bool, roll: &mut impl FnMut() -> f3
         // A splinter flies in one piece, along the way it was torn.
         let of = if one.kind == Kind::Crumb && !runs { long(f.of).min(left) } else { 1 };
         let (b, up) = (a + span(-0.9, 0.9), span(-0.5, 0.5));
-        for k in 0..of { let d = k as f32 * GRAIN * 0.8; out.push(Birth { at: [from[0] + b.cos() * d, from[1] + b.sin() * d, (from[2] + up * d).max(at[2] - 0.02)], ..one }); }
+        for k in 0..of { let d = k as f32 * GRAIN * 0.5; out.push(Birth { at: [from[0] + b.cos() * d, from[1] + b.sin() * d, (from[2] + up * d).max(at[2] - 0.02)], ..one }); }
         if one.kind == Kind::Crumb && !runs && f.how == How::Broken && span(0., 1.) < dust * 0.3 { out.push(birth(from, Kind::Smoke, 0., span(0.6, 1.4), 0.35)); }
         left -= of;
     }
