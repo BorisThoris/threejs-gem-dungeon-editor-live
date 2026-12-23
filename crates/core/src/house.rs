@@ -29,7 +29,7 @@ pub fn keepsake(d: Deed) -> Figure {
         Escape => Figure::Key, Haul => Figure::Gem, Routed => Figure::RCut, Wirework => Figure::Snare, NotToday => Figure::RChit, Reclaimed => Figure::Charges, ShutOut => Figure::RRod, DarkRunner => Figure::RHood,
         Unspent => Figure::Potion1, EveryDelver => Figure::RTally, ThroughWall => Figure::Scroll, Bombed => Figure::Bomb, LastBreath => Figure::Rattle, Spiked => Figure::DartBolt, Slipped => Figure::RCant,
         EveryDraught => Figure::Potion3, Crowned => Figure::Ward,
-        Unscathed => Figure::Bones0, ThreeWays => Figure::Potion2, Conductor => Figure::WPistol, Doused => Figure::TorchStub, Assayer => Figure::Potion0,
+        Unscathed => Figure::Bones0, ThreeWays => Figure::Potion2, Conductor => Figure::Bones2, Doused => Figure::TorchStub, Assayer => Figure::Potion0,
     }
 }
 /// Where the `k`th hangs, how high, and which way it faces: in two rows, on the wall across from the door, then on either side,
