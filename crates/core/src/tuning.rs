@@ -348,6 +348,8 @@ pub mod shards {
     pub const WITH_BLOW: f32 = 0.6;
     pub const DOWNHILL: f32 = 1.6;
     pub const BY_NOTCH: f32 = 0.2;
+    /// So many boughs come off by one blow at most.
+    pub const LIMBS: usize = 4;
     /// How far over it is, in radians, when it lets go of what it stood on.
     pub const LETS_GO: f32 = 0.9;
     /// Nothing falls faster than this in here.

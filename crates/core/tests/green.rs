@@ -177,3 +177,21 @@ fn below_nothing_of_the_kind_grows() {
     run(&mut w, 3., Input::default());
     assert!(w.green.tufts.is_empty() && !w.floor.things.iter().any(|t| gem_core::green::is_wood(t.kind)));
 }
+
+/// Whoever cuts at a bough has that bough, and the tree stands.
+#[test]
+fn a_bough_comes_off_by_itself() {
+    let (mut w, i) = before_a_tree(1);
+    let (x, y) = (w.floor.things[i].x, w.floor.things[i].y);
+    let mut first = None;
+    for n in 0..40 {
+        // High on it, where the first boughs leave the trunk.
+        (w.player.x, w.player.y, w.player.lives) = (x, y + 1.2, 9);
+        w.step(&Input { attack: true, aim: Some(-std::f32::consts::FRAC_PI_2), pitch: 0.85, ..Default::default() });
+        run(&mut w, 1.2, Input { pitch: 0.85, aim: Some(-std::f32::consts::FRAC_PI_2), ..Default::default() });
+        if let Some(t) = trunk(&w) { first = Some((n + 1, t, w.floor.things[i].gone)); break; }
+    }
+    println!("first off: {first:?}, strain {}", w.prop(i).map_or(0., |p| p.strain));
+    let (_, piece, gone) = first.expect("something came off it");
+    assert!(piece.0 >= 40 && !gone, "{piece:?}");
+}

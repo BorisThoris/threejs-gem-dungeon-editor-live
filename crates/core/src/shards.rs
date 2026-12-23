@@ -269,6 +269,7 @@ pub fn strains(f: Figure, b: &Body, roof: f32) -> Vec<f32> {
     gem_matter::pose(f, gem_matter::Act::Idle, 0., &mut parts);
     let at: Vec<V> = (0..p.slots.len()).map(|i| spot(p, &parts, i)).collect();
     if hangs(f) { return vec![0.; at.len()]; }
+    if crate::limbs::has(p) { let by = crate::limbs::asked(p, b, &parts, &at, row_of(p), 0.).0; return p.of.iter().map(|s| by[*s as usize]).collect(); }
     let rows = strained(p, b, &at, roof, 0.).0;
     at.iter().map(|q| rows.get((q.2 / row_of(p)).max(0.) as usize).copied().unwrap_or(0.)).collect()
 }
@@ -331,7 +332,8 @@ impl World {
         let parts = std::mem::take(&mut self.sim.pose);
         let at: Vec<V> = (0..p.slots.len()).map(|i| spot(p, &parts, i)).collect();
         let mut weak = Weak { share: 0., left: 1., neck: (0., V::default(), 0.), to: V::default(), out: V::default() };
-        if !hangs(f) && b.left > 0 {
+        if !hangs(f) && b.left > 0 && crate::limbs::has(p) { weak = self.limbs_give(f, b, &parts, &at, frame, push, knock); }
+        else if !hangs(f) && b.left > 0 {
             weak = strained(p, b, &at, roof, knock).1;
             if weak.share > 1. {
                 let to = self.goes_over(&weak, push);
@@ -341,6 +343,35 @@ impl World {
             } else { weak.share = strained(p, b, &at, roof, 0.).1.share; }
         }
         self.sim.pose = parts;
+        weak
+    }
+    /// The same of what has limbs: a bough goes by itself where it leaves the rest, and the trunk with all that is on it.
+    #[allow(clippy::too_many_arguments)]
+    fn limbs_give(&mut self, f: Figure, b: &mut Body, parts: &[Part], at: &[V], frame: R, push: V, knock: f32) -> Weak {
+        let p = plan(f);
+        let mut weak = Weak { share: 0., left: 1., neck: (0., V::default(), 0.), to: V::default(), out: V::default() };
+        // What one lets go of the next no longer has to bear; the blow is spent on the first.
+        for k in 0..LIMBS {
+            let g = crate::limbs::asked(p, b, parts, at, row_of(p), if k == 0 { knock } else { 0. }).1;
+            weak = Weak { share: g.share, left: g.left, neck: (g.at.2, g.at, g.reach), to: g.to, out: g.out };
+            if g.share <= 1. { break; }
+            let far = crate::limbs::beyond(p, g.section);
+            let of: Vec<usize> = held(b).filter(|i| far[p.of[*i] as usize]).collect();
+            if of.is_empty() { break; }
+            let trunk = p.sections[g.section].part == 0;
+            let to = self.goes_over(&weak, push);
+            for (k, heap) in heaps(p, &of).into_iter().enumerate() {
+                if k == 0 && trunk { self.topples(f, b, parts, frame, &heap, weak.neck, to, 0.); continue; }
+                // It hangs by its broken end for a moment, and that end is the last to go.
+                let mid = heap.iter().fold(V::default(), |a, i| a + at[*i]) * (1. / heap.len() as f32);
+                let arm = mid - g.at;
+                let spin = V(arm.1, -arm.0, 0.) * (-1. / arm.len().max(0.3)) * 0.8;
+                self.cast(f, b, parts, frame, &heap, V(push.0, push.1, 0.) * 0.3, spin, 0);
+            }
+            if trunk { weak.left = 0.05; break; }
+        }
+        // How the rest fares, unstruck.
+        weak.share = if b.left > 0 { crate::limbs::asked(p, b, parts, at, row_of(p), 0.).1.share } else { 0. };
         weak
     }
     /// Which way a thing goes that breaks at its narrowest: with the blow, down the slope it stands on, and the way it leaned
