@@ -260,7 +260,6 @@ impl World {
         let light = p.slots.len() < DRAW_LIGHT && d > 1.;
         if light {
             (m.x, m.y, _) = nav::slide(&self.floor, m.x, m.y, dx / d * (d - 0.9), dy / d * (d - 0.9), 0.2, &self.sim.walk);
-            self.lets_go(m);
             m.reel(0.8);
         }
         light || !off.is_empty()
