@@ -35,7 +35,7 @@ struct Globals {
     wind: vec4f,     // which way it blows and how fast; how fast; how far its gusts have come
     fall: vec4f,     // rain, snow and mist, 0 to 1 each; how deep snow lies
     soak: vec4f,     // how wet the ground is; lightning; rime on what is out in the open; how much of the day it is
-    warmth: vec4f,   // the nearest place whose ground is warm from below: where, how far round, how much of it
+    warmth: vec4f,   // the nearest place whose ground is warm from below: where, how far round (0: none); how green grass is elsewhere
     // The colours of the land at this hour (palette.txt), where all is well and in the nearest place where it is not: see `tint`.
     fair: array<vec4f, 48>,
     ill: array<vec4f, 48>,
@@ -127,8 +127,12 @@ fn blows_at(p: vec2f) -> vec2f {
 /// seen to cross a hillside.
 fn gleam(p: vec2f) -> f32 {
     if (g.wind.z < 0.01) { return 1.0; }
-    let gust = length(blows_at(p)) / g.wind.z - 0.75;
-    return 1.0 + (0.5 * max(gust, 0.0) + 0.15 * min(gust, 0.0)) * smoothstep(0.6, 3.0, g.wind.z) * (1.0 - 0.7 * g.fall.w);
+    // The same front as in `blows_at`, narrower and with a ragged edge, and a lull behind it.
+    let to = g.wind.xy / g.wind.z;
+    let q = vec2f(dot(p, to), p.y * to.x - p.x * to.y);
+    let s = sin(q.x * 0.35 - g.wind.w + 1.8 * (noise(vec2f(q.x * 0.25, q.y * 0.45) + 40.0) - 0.5));
+    let front = smoothstep(0.45, 0.85, s); let lull = smoothstep(0.1, 0.9, -s);
+    return 1.0 + (0.8 * front - 0.3 * lull) * smoothstep(1.0, 4.0, g.wind.z) * (1.0 - 0.7 * g.fall.w);
 }
 fn luma(c: vec3f) -> f32 { return dot(c, vec3f(0.2627, 0.678, 0.0593)); }
 fn to_srgb(c: vec3f) -> vec3f { let x = max(c, vec3f(0.0)); return select(1.055 * pow(x, vec3f(1.0 / 2.4)) - 0.055, x * 12.92, x <= vec3f(0.0031308)); }
@@ -433,9 +437,15 @@ const BIRCH_LIGHT: i32 = 42;
 fn tint(name: i32, blight: f32) -> vec4f { return mix(g.fair[name], g.ill[name], blight); }
 /// How wrong things are, 0 to 1: at a point of the land, and in the sky that way out from the eye.
 /// How warm the ground is from below, 0 to 1: no snow lies there and no rime.
-fn hearth(p: vec2f) -> f32 { return g.warmth.w * (1.0 - smoothstep(0.7, 1.0, distance(p, g.warmth.xy) / max(g.warmth.z, 0.01) + 0.25 * (noise(p * 1.3) - 0.5))); }
+fn hearth(p: vec2f) -> f32 { return step(0.01, g.warmth.z) * (1.0 - smoothstep(0.7, 1.0, distance(p, g.warmth.xy) / max(g.warmth.z, 0.01) + 0.25 * (noise(p * 1.3) - 0.5))); }
 fn blight_at(p: vec2f) -> f32 { return 0.0; }
 fn blight_toward(way: vec3f) -> f32 { return 0.0; }
+/// What was green, by the time of the year: straw when it has been cold for days, but not on warm ground (`World::green_fresh`).
+fn faded(c: vec3f, p: vec2f, fine: f32, k: f32, b: f32) -> vec3f {
+    let fresh = max(g.warmth.w, 0.85 * hearth(p));
+    let straw = mix(mix(tint(DRY_DARK, b), tint(LITTER_DARK, b), 0.6), mix(tint(DRY_LIGHT, b), tint(LITTER_LIGHT, b), 0.45), k).rgb;
+    return mix(straw, c, smoothstep(0.0, 1.0, clamp(fresh * 1.5 - 0.25 + (fine - 0.5) * 0.5, 0.0, 1.0)));
+}
 /// What a meadow is coloured like at a point, for the ground and for the blades on it: lush in the hollows, yellower where it is
 /// dry. `fine` is a throw for the pixel or the blade, `k` from its dark tone to its light one.
 fn meadow(at: vec2f, fine: f32, k: f32, b: f32) -> vec3f {
@@ -444,7 +454,7 @@ fn meadow(at: vec2f, fine: f32, k: f32, b: f32) -> vec3f {
     let lush = floor(clamp((0.46 - broad) * 3.2 + (fine - 0.5) * 0.5, 0.0, 1.0) * 4.0 + 0.2) / 4.0;
     let dark = mix(mix(tint(MEADOW_DARK, b), tint(LUSH_DARK, b), lush), tint(DRY_DARK, b), dry);
     let light = mix(mix(tint(MEADOW_LIGHT, b), tint(LUSH_LIGHT, b), lush), tint(DRY_LIGHT, b), dry);
-    return mix(dark, light, k).rgb;
+    return faded(mix(dark, light, k).rgb, at, fine, k, b);
 }
 /// In so many steps, with the dither only close to where one ends and the next begins: flat tones, and a woven edge.
 fn stepped(v: f32, steps: f32, dots: f32) -> f32 {
