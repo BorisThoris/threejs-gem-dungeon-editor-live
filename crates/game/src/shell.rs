@@ -78,6 +78,7 @@ impl App {
             Ask::Exit => el.exit(),
             Ask::Sound(n) => self.sound.ui(*n),
             Ask::Settings => {}
+            Ask::Print(t) => log(t),
             #[cfg(feature = "steam")]
             Ask::Deed(d) => if let Some(s) = &self.steam { s.deed(*d); },
             #[cfg(not(feature = "steam"))]
@@ -237,11 +238,12 @@ pub fn run() {
     let atlas = gem_art::Atlas::load();
     let auto = flag("autoplay").map(|s| Auto { until: s.parse().unwrap_or(20.), ran: 0., frames: 0, worst: 0., busy: 0. });
     let mut game = Game::new(&atlas, if auto.is_some() { Store::Nowhere } else { Store::open() });
-    // `--lab [seed]`: the room for trying things in, with the inspector open; `--lab-room NAME`: one of the dungeon's own (see `made::Made::name`). `--inspect`: the same panel in any run. F1 shuts it and opens it.
+    // `--lab [seed]`: the room for trying things in, with the inspector open; `--lab-room NAME`: one of the dungeon's own (see `scene::Place::name`); `--lab-scene TEXT`: one that was kept, as it was printed. `--inspect`: the same panel in any run. F1 shuts it and opens it.
     if flag("inspect").is_some() { game.inspect(true); }
-    let room = flag("lab-room").and_then(|s| gem_core::made::Made::named(&s));
-    if let Some(what) = room {
-        game.lab_room(flag("lab").or_else(|| flag("seed")).and_then(|s| s.parse().ok()).unwrap_or(5), what);
+    let room = flag("lab-room").and_then(|s| gem_core::scene::Place::named(&s));
+    if flag("lab-scene").is_some_and(|t| game.lab_scene(&t)) { game.inspect(true); }
+    else if let Some(what) = room {
+        game.lab_place(flag("lab").or_else(|| flag("seed")).and_then(|s| s.parse().ok()).unwrap_or(5), what);
         game.inspect(true);
     } else if let Some(s) = flag("lab") {
         game.lab(s.parse().ok().or_else(|| flag("seed")?.parse().ok()).unwrap_or(5));

@@ -255,8 +255,18 @@ pub fn scenes() -> Vec<Scene> {
     (w.phase, w.player.x, w.player.y) = (Phase::Play, 9.5, 6.5);
     // It sleeps sitting, so the eyes go down it until they meet it.
     let look = (0..12).find_map(|k| w.look_from(k as f32 * -0.08).filter(|l| matches!(l.what, What::Mob(_))));
-    v.push(Scene { panel: Some(Panel { look, inside: None, lens: Lens::Off, work: 0.42, bench: Some(Bench { held: false, slow: 1, pour: "lamp oil" }) }), ..s("inspect_lab", Some(w), false, vec![]) });
-    v.push(Scene { device: Device::Touch, panel: Some(Panel { look: None, inside: None, lens: Lens::Stuff, work: 0.42, bench: Some(Bench { held: true, slow: 4, pour: "lamp oil" }) }), ..s("inspect_touch", Some(World::lab(5)), false, vec![]) });
+    v.push(Scene { panel: Some(Panel { look, inside: None, lens: Lens::Off, work: 0.42, bench: Some(Bench { held: false, slow: 1, hand: false, back: 0., sheet: Default::default() }) }), ..s("inspect_lab", Some(w), false, vec![]) });
+    v.push(Scene { device: Device::Touch, panel: Some(Panel { look: None, inside: None, lens: Lens::Stuff, work: 0.42, bench: Some(Bench { held: true, slow: 4, hand: false, back: 7.5, sheet: Default::default() }) }), ..s("inspect_touch", Some(World::lab(5)), false, vec![]) });
+    // A page of the workbench under the keys, and one under fingers.
+    for (name, page, device) in [("bench_paint", bench::Page::Paint, Device::Keyboard), ("bench_why", bench::Page::Why, Device::Keyboard), ("bench_bank", bench::Page::Bank, Device::Touch)] {
+        let mut w = World::lab(5);
+        (w.player.x, w.player.y) = (9.5, 6.5);
+        w.watch(None);
+        let look = (0..12).find_map(|k| w.look_from(k as f32 * -0.08).filter(|l| matches!(l.what, What::Mob(_))));
+        if let Some(l) = &look { let eye = gem_matter::V(9.5, 6.5, tuning::EYE_H); let a = tries::Aim { eye, dir: (l.at - eye).norm(), spot: (9.5, 4.5), room: None }; for part in [Zone::ArmL, Zone::LegR] { let _ = w.lab_do(|w| w.lab_harm(tries::Harm::Cut, 1, 0., Some(part), &a)); } }
+        let sheet = bench::Bench::on(page).sheet(&w);
+        v.push(Scene { device, panel: Some(Panel { look, inside: None, lens: Lens::Off, work: 0.42, bench: Some(Bench { held: true, slow: 1, hand: name == "bench_paint", back: 7.5, sheet }) }), ..s(name, Some(w), false, vec![]) });
+    }
     let mut w = base();
     let t = w.time;
     (w.player.swift_until, w.player.mire_until, w.player.gloom_until) = (t + 9., t + 5., t + 20.);
