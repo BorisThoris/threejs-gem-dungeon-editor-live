@@ -46,12 +46,18 @@ pub fn hollow(f: Figure) -> bool {
 fn gone(left: u32, of: usize, stands: f32) -> f32 { ((1. - left as f32 / of.max(1) as f32) / (1. - stands)).clamp(0., 1.) }
 
 impl World {
+    /// What a wall is faced with on the side the player is on.
+    fn faced_with(&self, x: f32, y: f32) -> Stuff {
+        let (dx, dy) = (self.player.x - x, self.player.y - y);
+        let d = dx.hypot(dy).max(0.1);
+        crate::tread::faced(self.floor.built_at(self.floor.idx(x + dx / d * 0.62, y + dy / d * 0.62)))
+    }
     /// Everything near the player that is under strain. Whatever new can be worn out goes in here.
     fn strains(&self) -> Vec<Strain> {
         let (px, py) = (self.player.x, self.player.y);
         let near = |x: f32, y: f32| (x - px).hypot(y - py) < GROAN_HEARD;
         let mut out = vec![];
-        for w in &self.building.weak { out.push(Strain { who: (w.y * 509 + w.x) as u32, x: w.x as f32 + 0.5, y: w.y as f32 + 0.5, h: 2.2, stuff: Stuff::Stone, gone: 1. - w.left / WALL_STANDS }); }
+        for w in &self.building.weak { out.push(Strain { who: (w.y * 509 + w.x) as u32, x: w.x as f32 + 0.5, y: w.y as f32 + 0.5, h: 2.2, stuff: self.faced_with(w.x as f32 + 0.5, w.y as f32 + 0.5), gone: 1. - w.left / WALL_STANDS }); }
         for p in &self.props {
             let t = &self.floor.things[p.thing];
             let Some((f, _)) = crate::props::stance(t).filter(|_| !t.gone) else { continue };
@@ -121,7 +127,19 @@ mod tests {
         hurt(&mut w, 0.1);
         let many = groans(&mut w, 30.);
         assert!(!some.is_empty() && many.len() > some.len() * 2, "{} {}", some.len(), many.len());
-        assert!(many.iter().all(|e| e.n as usize == Stuff::Stone as usize && e.n.fract() > 0.8));
+        assert!(many.iter().all(|e| e.n.fract() > 0.8));
+        // And it says it as what it is: boards creak, stone grinds.
+        let mut both = [false; 2];
+        for seed in 0..40 {
+            let mut w = World::lab_weak(seed);
+            hurt(&mut w, 0.1);
+            w.building.weak.truncate(1);
+            let wood = w.floor.built_at(w.floor.idx(w.player.x, w.player.y)) == crate::map::Biome::Timber;
+            if std::mem::replace(&mut both[wood as usize], true) { continue; }
+            let said = groans(&mut w, 10.);
+            assert!(!said.is_empty() && said.iter().all(|e| e.n as usize == if wood { Stuff::Wood } else { Stuff::Stone } as usize), "{seed} {wood}");
+        }
+        assert_eq!(both, [true; 2], "one of each was found");
     }
 
     #[test]

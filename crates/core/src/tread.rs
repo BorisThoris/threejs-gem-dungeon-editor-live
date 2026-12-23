@@ -77,11 +77,13 @@ fn laid(b: Biome) -> (Stuff, bool) {
     match b { Biome::Timber => (Stuff::Wood, true), Biome::Moss => (Stuff::Cloth, false), Biome::Ember => (Stuff::Ash, false), Biome::Bone => (Stuff::Bone, false), Biome::Stone | Biome::Cistern => (Stuff::Stone, false) }
 }
 
+/// What the walls of a biome are faced with.
+pub(crate) fn faced(b: Biome) -> Stuff { if b == Biome::Timber { Stuff::Wood } else { Stuff::Stone } }
+
 impl World {
     /// What is underfoot at a point.
     pub fn underfoot(&self, x: f32, y: f32) -> Ground {
-        let room = usize::try_from(self.floor.room_of(x, y)).ok().and_then(|r| self.floor.rooms.get(r));
-        let (stuff, hollow) = room.map_or((Stuff::Stone, false), |r| laid(r.biome));
+        let (stuff, hollow) = laid(self.floor.built_at(self.floor.idx(x, y)));
         let on = |t: &&Thing| !t.gone && t.kind == ThingKind::Flag && t.state == 1 && (t.x - x).abs() < 0.5 && (t.y - y).abs() < 0.5;
         let cracked = self.floor.things.iter().find(on).is_some();
         let dry = Ground { stuff, hollow, cracked, wet: None };

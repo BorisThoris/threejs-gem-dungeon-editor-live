@@ -181,7 +181,6 @@ impl Scene {
         }
     }
 
-    /// The floor remembers where it burnt.
     /// Where wet feet have been.
     fn prints(&mut self, s: &Shot, w: &World) {
         for p in &w.tread.prints {
