@@ -94,74 +94,74 @@ const LETTERS: [u16; 26] = [0o25755, 0o65656, 0o34443, 0o65556, 0o74647, 0o74644
 const BROAD: [(char, &str); 3] = [('W', "#...#/#...#/#.#.#/#.#.#/.#.#."), ('M', "#...#/##.##/#.#.#/#...#/#...#"), ('N', "#...#/##..#/#.#.#/#..##/#...#")];
 
 // ---------------------------------------------------------------- what things look like
-/// Seven rows of seven: `x` its colour, `o` darker, `+` lighter. `small`: furniture and the like, only a spot of colour on a sheet.
+/// Seven rows of seven, with `|` between them (`check.mjs` takes two dots and a slash for a path): `x` its colour, `o` darker, `+` lighter. `small`: furniture and the like, only a spot of colour on a sheet.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Look { pub art: &'static str, pub rgb: Rgb, pub letter: Option<char>, pub small: bool }
 const fn big(art: &'static str, c: u32) -> Look { Look { art, rgb: rgb(c), letter: None, small: false } }
 const fn small(art: &'static str, c: u32) -> Look { Look { art, rgb: rgb(c), letter: None, small: true } }
-pub const UNKNOWN: Look = big("xxxxxxx/xxx+xxx/xxx+xxx/xxx+xxx/xxxxxxx/xxx+xxx/xxxxxxx", 0xff00ff);
-const ROUND_ART: &str = ".xxxxx./xxxxxxx/xxxxxxx/xxxxxxx/xxxxxxx/xxxxxxx/.xxxxx.";
-const PERSON: Look = Look { rgb: GREEN, ..big("..xxx../..x+x../..xxx../.xxxxx./x.xxx.x/..x.x../.x...x.", 0) };
-const START: Look = Look { rgb: GREEN, ..big("xxxxxxx/x.....x/x..x..x/x.xxx.x/x..x..x/x.....x/xxxxxxx", 0) };
-const FLAMES: Look = big("..x..../..xx..x/.xxx.xx/.x+xxx./xx++xx./x+++xx./.xxxx..", FIRE[2]);
-const INSIDE: Look = big("....xxx/....x+x/....xxx/......./......./......./.......", GOLD[4]);
+pub const UNKNOWN: Look = big("xxxxxxx|xxx+xxx|xxx+xxx|xxx+xxx|xxxxxxx|xxx+xxx|xxxxxxx", 0xff00ff);
+const ROUND_ART: &str = ".xxxxx.|xxxxxxx|xxxxxxx|xxxxxxx|xxxxxxx|xxxxxxx|.xxxxx.";
+const PERSON: Look = Look { rgb: GREEN, ..big("..xxx..|..x+x..|..xxx..|.xxxxx.|x.xxx.x|..x.x..|.x...x.", 0) };
+const START: Look = Look { rgb: GREEN, ..big("xxxxxxx|x.....x|x..x..x|x.xxx.x|x..x..x|x.....x|xxxxxxx", 0) };
+const FLAMES: Look = big("..x....|..xx..x|.xxx.xx|.x+xxx.|xx++xx.|x+++xx.|.xxxx..", FIRE[2]);
+const INSIDE: Look = big("....xxx|....x+x|....xxx|.......|.......|.......|.......", GOLD[4]);
 const FROZEN: Look = Look { rgb: rgb(BLUE[5]), ..INSIDE };
-const HOLLOW: Look = big("xx.x.xx/x.....x/......./x..+..x/......./x.....x/xx.x.xx", GOLD[4]);
-const TALE: Look = big("..xxx../.x...x./.....x./...xx../...x.../......./...x...", VIOLET[5]);
-const LOST: Look = small("x....../xx...../.xx..../..xx..x/...xxx./...xx../..x..x.", IRON[5]);
+const HOLLOW: Look = big("xx.x.xx|x.....x|.......|x..+..x|.......|x.....x|xx.x.xx", GOLD[4]);
+const TALE: Look = big("..xxx..|.x...x.|.....x.|...xx..|...x...|.......|...x...", VIOLET[5]);
+const LOST: Look = small("x......|xx.....|.xx....|..xx..x|...xxx.|...xx..|..x..x.", IRON[5]);
 
 /// Every kind of thing. A new one wants a row here; without it, it is `UNKNOWN`.
 pub const THINGS: &[(ThingKind, Look)] = { use ThingKind::*; &[
-    (Gem, big("...x.../..xxx../.x++xx./xx+xxxx/.xxxxx./..xxx../...x...", GEM[2])),
-    (Vein, big("x.....x/.x...x./..x.x../...+.../..x.x../.x...x./x.....x", GEM[3])),
-    (Chest, big("......./.xxxxx./xxxxxxx/ooo+ooo/xxx+xxx/xxxxxxx/.......", GOLD[3])),
-    (Key, big(".xxx.../xx.xx../x...x../xx.xx../.xxx.../..xxx../..xx...", GOLD[4])),
-    (Brazier, big("...x.../..xx.../..x+x../.xx+xx./.xx+xx./ooooooo/.o...o.", FIRE[2])),
-    (Torch, small("..x..../..xx.../.x+x.../.xxx.../..o..../..o..../..o....", FIRE[3])),
-    (Pillar, small(".xxxxx./xxxxxxx/xxoooxx/xxoooxx/xxoooxx/xxxxxxx/.xxxxx.", STONE[5])),
-    (Barrel, small("..xxx../.xxxxx./ooooooo/xxxxxxx/ooooooo/.xxxxx./..xxx..", WOOD[4])),
-    (Crate, small("xxxxxxx/xoxxxox/xxoxoxx/xxxoxxx/xxoxoxx/xoxxxox/xxxxxxx", WOOD[5])),
-    (Urn, small("..xxx../...x.../..xxx../.xxxxx./.xxxxx./..xxx../..xxx..", RUST[4])),
-    (Statue, small("..xxx../..xxx../...x.../.xxxxx./.x.x.x./...x.../.ooooo.", LINEN[3])),
-    (Table, small("......./xxxxxxx/xxxxxxx/xxxxxxx/.o...o./.o...o./.......", WOOD[3])),
-    (Shelf, small("xxxxxxx/x+o+o+x/xxxxxxx/xo+o+ox/xxxxxxx/x.....x/.......", WOOD[3])),
-    (Bones, small("......./xx...xx/.xxxxx./xx...xx/......./......./.......", BONE[4])),
-    (Rubble, small("......./.xx..../.xx..x./....xxx/.x..xx./xxx..../.......", STONE[4])),
-    (Web, small("x..x..x/.x.x.x./..xxx../xxx.xxx/..xxx../.x.x.x./x..x..x", LINEN[3])),
-    (Mushroom, small("..xxx../.xxxxx./xxxxxxx/...o.../...o.../..ooo../.......", VIOLET[4])),
-    (Banner, small(".xxxxx./.xxxxx./.xx+xx./.xxxxx./.xxxxx./.xx.xx./.x...x.", RED[3])),
-    (Spikes, small("x..x..x/x..x..x/......./x..x..x/x..x..x/......./x..x..x", IRON[5])),
-    (Dart, small("......./....x../xxxxxx./xxxxxxx/xxxxxx./....x../.......", RED[4])),
-    (Flag, small("xxxxxxx/xxx.xxx/xx..xxx/xxx..xx/xx..xxx/xxx.xxx/xxxxxxx", STONE[3])),
-    (Stand, small("xxxxxxx/x.....x/x.+++.x/x.+++.x/x.....x/xxxxxxx/.o...o.", VIOLET[5])),
-    (Shopkeeper, big("..xxx../..xxx../.xxxxx./xxxxxxx/xxxxxxx/.xxxxx./.xx.xx.", VIOLET[5])),
-    (Font, big("......./xxxxxxx/x+++++x/.xxxxx./..xxx../..xxx../.xxxxx.", BLUE[4])),
-    (Lectern, big("x.....x/xxxxxxx/.x+++x./..xxx../...x.../...x.../..xxx..", DRAB[5])),
-    (Plate, small("......./.xxxxx./.xooox./.xooox./.xooox./.xxxxx./.......", MOSS[4])),
-    (Plinth, big("...+.../..+++../...+.../.xxxxx./..xxx../..xxx../xxxxxxx", LINEN[4])),
-    (Stairs, big("xx...../xx...../xxxx.../xxxx.../xxxxxx./xxxxxx./xxxxxxx", LINEN[5])),
-    (Nest, big("......./..x.x../.x+x+x./x+x+x+x/xx+x+xx/.xxxxx./.......", DRAB[4])),
-    (Writing, small("......./xx.xxx./......./xxxx.xx/......./x.xxxx./.......", LINEN[5])),
-    (Snare, big(".xxxxx./x.....x/x.xxx.x/x.x.x.x/x.xxx.x/x.....x/.xxxxx.", IRON[4])),
-    (Bomb, big(".....+./....x../..xxx../.xxxxx./.xxxxx./.xxxxx./..xxx..", RED[3])),
-    (Rattle, big("xxx.xxx/x.xxx.x/xxx.xxx/.x...x./xxx.xxx/x.xxx.x/xxx.xxx", RUST[4])),
-    (Ward, big("...x.../.xxxxx./.x+++x./.x+++x./.xx+xx./..xxx../...x...", TEAL[5])),
-    (Drop, big(".xxxxx./xx...xx/....xx./...xx../...x.../......./...x...", GOLD[5])),
-    (Charges, big("......./.xx.xx./.xx.xx./......./...xx../...xx../.......", IRON[5])),
-    (Forge, big("xxxxxxx/xoooox+/xo+o+ox/xo+++ox/x+++++x/xxxxxxx/xxxxxxx", RED[4])),
-    (Anvil, big("......./xxxxxxx/.xxxxx./...x.../..xxx../.xxxxx./.......", IRON[4])),
-    (Tub, big("......./x+++++x/x+++++x/xxxxxxx/.xxxxx./......./.......", BLUE[3])),
-    (Cask, big(".xxxxx./xoxxxox/xoxxxox/xoxx+ox/xoxxxox/.xxxxx./....+..", RUST[5])),
-    (Cauldron, big("..+.+../xxxxxxx/.xxxxx./.xxxxx./.xxxxx./..xxx../.x...x.", IRON[3])),
-    (Sac, big("...x.../..xxx../.xx+xx./.x+xxx./.xxxxx./..xxx../.......", MOSS[5])),
-    (Sporecap, big("..xxx../.x+x+x./xxxxxxx/x+xxx+x/...o.../...o.../..ooo..", RED[4])),
-    (Ore, big("xx...../xx..xx./....xx./.xx..../.xx..xx/.....xx/.......", GOLD[4])),
-    (Slip, big(".xxxxx./.xooox./.xxxxx./.xooox./.xxxxx./.xooxx./.xxxxx.", LINEN[5])),
-    (Sluice, big("xxxxxxx/x..x..x/xxxxxxx/x..x..x/xxxxxxx/.+.+.+./+.+.+.+", BLUE[4])),
-    (Post, small(".xxxxx./...x.../...x.../...x.../...x.../...x.../..xxx..", WOOD[5])),
-    (Lamp, big("...x.../...x.../..xxx../.x+++x./.x+++x./..xxx../.......", FIRE[4])),
-    (Cleat, small("......./x..x..x/.xxxxx./...x.../..xxx../......./.......", IRON[4])),
-    (Boards, small("xxxxxxx/......./xxxxxxx/......./xxxxxxx/......./xxxxxxx", WOOD[4])),
+    (Gem, big("...x...|..xxx..|.x++xx.|xx+xxxx|.xxxxx.|..xxx..|...x...", GEM[2])),
+    (Vein, big("x.....x|.x...x.|..x.x..|...+...|..x.x..|.x...x.|x.....x", GEM[3])),
+    (Chest, big(".......|.xxxxx.|xxxxxxx|ooo+ooo|xxx+xxx|xxxxxxx|.......", GOLD[3])),
+    (Key, big(".xxx...|xx.xx..|x...x..|xx.xx..|.xxx...|..xxx..|..xx...", GOLD[4])),
+    (Brazier, big("...x...|..xx...|..x+x..|.xx+xx.|.xx+xx.|ooooooo|.o...o.", FIRE[2])),
+    (Torch, small("..x....|..xx...|.x+x...|.xxx...|..o....|..o....|..o....", FIRE[3])),
+    (Pillar, small(".xxxxx.|xxxxxxx|xxoooxx|xxoooxx|xxoooxx|xxxxxxx|.xxxxx.", STONE[5])),
+    (Barrel, small("..xxx..|.xxxxx.|ooooooo|xxxxxxx|ooooooo|.xxxxx.|..xxx..", WOOD[4])),
+    (Crate, small("xxxxxxx|xoxxxox|xxoxoxx|xxxoxxx|xxoxoxx|xoxxxox|xxxxxxx", WOOD[5])),
+    (Urn, small("..xxx..|...x...|..xxx..|.xxxxx.|.xxxxx.|..xxx..|..xxx..", RUST[4])),
+    (Statue, small("..xxx..|..xxx..|...x...|.xxxxx.|.x.x.x.|...x...|.ooooo.", LINEN[3])),
+    (Table, small(".......|xxxxxxx|xxxxxxx|xxxxxxx|.o...o.|.o...o.|.......", WOOD[3])),
+    (Shelf, small("xxxxxxx|x+o+o+x|xxxxxxx|xo+o+ox|xxxxxxx|x.....x|.......", WOOD[3])),
+    (Bones, small(".......|xx...xx|.xxxxx.|xx...xx|.......|.......|.......", BONE[4])),
+    (Rubble, small(".......|.xx....|.xx..x.|....xxx|.x..xx.|xxx....|.......", STONE[4])),
+    (Web, small("x..x..x|.x.x.x.|..xxx..|xxx.xxx|..xxx..|.x.x.x.|x..x..x", LINEN[3])),
+    (Mushroom, small("..xxx..|.xxxxx.|xxxxxxx|...o...|...o...|..ooo..|.......", VIOLET[4])),
+    (Banner, small(".xxxxx.|.xxxxx.|.xx+xx.|.xxxxx.|.xxxxx.|.xx.xx.|.x...x.", RED[3])),
+    (Spikes, small("x..x..x|x..x..x|.......|x..x..x|x..x..x|.......|x..x..x", IRON[5])),
+    (Dart, small(".......|....x..|xxxxxx.|xxxxxxx|xxxxxx.|....x..|.......", RED[4])),
+    (Flag, small("xxxxxxx|xxx.xxx|xx..xxx|xxx..xx|xx..xxx|xxx.xxx|xxxxxxx", STONE[3])),
+    (Stand, small("xxxxxxx|x.....x|x.+++.x|x.+++.x|x.....x|xxxxxxx|.o...o.", VIOLET[5])),
+    (Shopkeeper, big("..xxx..|..xxx..|.xxxxx.|xxxxxxx|xxxxxxx|.xxxxx.|.xx.xx.", VIOLET[5])),
+    (Font, big(".......|xxxxxxx|x+++++x|.xxxxx.|..xxx..|..xxx..|.xxxxx.", BLUE[4])),
+    (Lectern, big("x.....x|xxxxxxx|.x+++x.|..xxx..|...x...|...x...|..xxx..", DRAB[5])),
+    (Plate, small(".......|.xxxxx.|.xooox.|.xooox.|.xooox.|.xxxxx.|.......", MOSS[4])),
+    (Plinth, big("...+...|..+++..|...+...|.xxxxx.|..xxx..|..xxx..|xxxxxxx", LINEN[4])),
+    (Stairs, big("xx.....|xx.....|xxxx...|xxxx...|xxxxxx.|xxxxxx.|xxxxxxx", LINEN[5])),
+    (Nest, big(".......|..x.x..|.x+x+x.|x+x+x+x|xx+x+xx|.xxxxx.|.......", DRAB[4])),
+    (Writing, small(".......|xx.xxx.|.......|xxxx.xx|.......|x.xxxx.|.......", LINEN[5])),
+    (Snare, big(".xxxxx.|x.....x|x.xxx.x|x.x.x.x|x.xxx.x|x.....x|.xxxxx.", IRON[4])),
+    (Bomb, big(".....+.|....x..|..xxx..|.xxxxx.|.xxxxx.|.xxxxx.|..xxx..", RED[3])),
+    (Rattle, big("xxx.xxx|x.xxx.x|xxx.xxx|.x...x.|xxx.xxx|x.xxx.x|xxx.xxx", RUST[4])),
+    (Ward, big("...x...|.xxxxx.|.x+++x.|.x+++x.|.xx+xx.|..xxx..|...x...", TEAL[5])),
+    (Drop, big(".xxxxx.|xx...xx|....xx.|...xx..|...x...|.......|...x...", GOLD[5])),
+    (Charges, big(".......|.xx.xx.|.xx.xx.|.......|...xx..|...xx..|.......", IRON[5])),
+    (Forge, big("xxxxxxx|xoooox+|xo+o+ox|xo+++ox|x+++++x|xxxxxxx|xxxxxxx", RED[4])),
+    (Anvil, big(".......|xxxxxxx|.xxxxx.|...x...|..xxx..|.xxxxx.|.......", IRON[4])),
+    (Tub, big(".......|x+++++x|x+++++x|xxxxxxx|.xxxxx.|.......|.......", BLUE[3])),
+    (Cask, big(".xxxxx.|xoxxxox|xoxxxox|xoxx+ox|xoxxxox|.xxxxx.|....+..", RUST[5])),
+    (Cauldron, big("..+.+..|xxxxxxx|.xxxxx.|.xxxxx.|.xxxxx.|..xxx..|.x...x.", IRON[3])),
+    (Sac, big("...x...|..xxx..|.xx+xx.|.x+xxx.|.xxxxx.|..xxx..|.......", MOSS[5])),
+    (Sporecap, big("..xxx..|.x+x+x.|xxxxxxx|x+xxx+x|...o...|...o...|..ooo..", RED[4])),
+    (Ore, big("xx.....|xx..xx.|....xx.|.xx....|.xx..xx|.....xx|.......", GOLD[4])),
+    (Slip, big(".xxxxx.|.xooox.|.xxxxx.|.xooox.|.xxxxx.|.xooxx.|.xxxxx.", LINEN[5])),
+    (Sluice, big("xxxxxxx|x..x..x|xxxxxxx|x..x..x|xxxxxxx|.+.+.+.|+.+.+.+", BLUE[4])),
+    (Post, small(".xxxxx.|...x...|...x...|...x...|...x...|...x...|..xxx..", WOOD[5])),
+    (Lamp, big("...x...|...x...|..xxx..|.x+++x.|.x+++x.|..xxx..|.......", FIRE[4])),
+    (Cleat, small(".......|x..x..x|.xxxxx.|...x...|..xxx..|.......|.......", IRON[4])),
+    (Boards, small("xxxxxxx|.......|xxxxxxx|.......|xxxxxxx|.......|xxxxxxx", WOOD[4])),
 ] };
 const fn mob(k: MobKind, l: char, c: u32) -> (MobKind, Look) { (k, Look { letter: Some(l), ..big(ROUND_ART, c) }) }
 /// Every kind of creature, each with a letter of its own.

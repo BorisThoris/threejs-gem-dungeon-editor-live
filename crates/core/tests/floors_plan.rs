@@ -25,7 +25,7 @@ fn every_kind_has_a_look() {
     let not = |all: &[String], has: &[String]| all.iter().filter(|k| !has.contains(k)).cloned().collect::<Vec<_>>();
     assert_eq!((not(&all, &things), not(&foes, &mobs)), (vec![], vec![]), "no look in examples/floors/plan.rs");
     for (k, l) in THINGS.iter().map(|t| (format!("{:?}", t.0), t.1)).chain(MOBS.iter().map(|m| (format!("{:?}", m.0), m.1))) {
-        assert!(l.art.split('/').count() == 7 && l.art.split('/').all(|r| r.len() == 7 && r.bytes().all(|b| b"x.o+".contains(&b))), "{k} is not seven by seven");
+        assert!(l.art.split('|').count() == 7 && l.art.split('|').all(|r| r.len() == 7 && r.bytes().all(|b| b"x.o+".contains(&b))), "{k} is not seven by seven");
         assert_ne!(l.rgb, LOUD, "{k} looks like something nobody knows");
     }
     for (i, a) in THINGS.iter().enumerate() { for b in &THINGS[..i] { assert!(a.1.art != b.1.art && a.0 != b.0, "{:?} and {:?} look the same", a.0, b.0); } }
