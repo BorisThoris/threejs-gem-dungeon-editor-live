@@ -54,6 +54,19 @@ pub fn leaf_at(days: f64, warmer: f32, early: f32) -> f32 {
     leaf
 }
 
+/// How green grass is after so many days, 0 straw to 1, where the ground is so much warmer than elsewhere: it goes after the
+/// warmth and a little after the light, days behind them, and holds after any time away.
+pub fn sward_at(days: f64, warmer: f32) -> f32 {
+    const STEP: f64 = 0.25;
+    let mut green = 1.;
+    for k in (0..40).rev() {
+        let year = year_at(days - k as f64 * STEP);
+        let goal = ((warmth(year) + warmer - 3.) / 7.).clamp(0., 1.) * (0.85 + 0.15 * daylight(year));
+        green += (goal - green) * STEP as f32 / FADES;
+    }
+    green
+}
+
 /// A needle is made to stay the winter, and ages as fast as it grows.
 fn stays(k: ThingKind) -> bool { k == ThingKind::Pine }
 
@@ -94,6 +107,14 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn grass_goes_to_straw_in_the_cold_and_comes_back_and_stays_green_on_warm_ground() {
+        let at = |year: f32, warmer| { let mut d = (year as f64 - FIRST) * DAYS; if d < 0. { d += 4. * DAYS; } sward_at(d, warmer) };
+        println!("{:?}", (0..16).map(|k| (k as f32 / 4., at(k as f32 / 4., 0.))).collect::<Vec<_>>());
+        assert!(at(1., 0.) > 0.9 && at(0.7, 0.) > 0.85 && at(3.2, 0.) < 0.15 && at(3.2, 14.) > 0.6);
+        // It is behind the warmth: at the same warmth there is more green in autumn than in spring.
+        assert!(at(2.4, 0.) > at(3.6, 0.) + 0.1);
+    }
     #[test]
     fn the_year_goes_round_and_begins_before_summer() {
         assert!((year_at(0.) - 0.6).abs() < 1e-4 && (year_at(24.) - 0.6).abs() < 1e-4);

@@ -1000,10 +1000,11 @@ pub mod sky {
     pub const EARLY: f32 = 6.1;
     /// Seconds from one weather to the next.
     pub const FRONT: f64 = 420.;
-    /// Degrees: over a whole day, between noon and midnight each way, and between a warm week and a cold one.
-    pub const MILD: f32 = 12.;
+    /// Degrees: between noon and midnight each way, and between a warm week and a cold one. What the year does is `season::warmth`.
     pub const SWING: f32 = 5.;
-    pub const SPELLS: f32 = 30.;
+    pub const SPELLS: f32 = 9.;
+    /// How much sooner a front brings rain in the middle of spring and of autumn.
+    pub const WETTER: f32 = 0.05;
     /// What there is to see by at night with no moon, and with one.
     pub const NIGHT: f32 = 0.05;
     pub const MOONLIT: f32 = 0.12;
@@ -1064,6 +1065,8 @@ pub mod green {
     /// grown in one than of boards that were nailed together.
     pub const BARREL: f32 = 1400.;
     pub const GROWN: f32 = 0.15;
+    /// How green ground that is warm from below keeps what grows on it, whatever the year does.
+    pub const KEPT_GREEN: f32 = 0.85;
     /// How readily grass hands on fire, against oil: the shortest, and what the highest has over that.
     pub const CATCHES: (f32, f32) = (0.08, 0.2);
     /// How damp a tile is for each unit it lies below what is round it.
@@ -1078,6 +1081,8 @@ pub mod season {
     /// Degrees a middling day has in the middle of spring, how much more in summer and less in winter; and what ground warm from below adds.
     pub const MIDDLING: f32 = 12.;
     pub const SWINGS: f32 = 11.;
+    /// Days grass is behind the warmth, turning and greening.
+    pub const FADES: f32 = 1.2;
     pub const BELOW: f32 = 25.;
     /// A bud opens on days warmer than this and no darker than that, and takes so many days over it, at so many degrees more.
     pub const BUDS: f32 = 8.;
