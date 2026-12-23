@@ -27,7 +27,8 @@ const PETALS: [[u8; 3]; 5] = [[236, 232, 214], [240, 200, 74], [214, 84, 92], [1
 #[derive(Default)]
 pub struct Grass { pub blades: Vec<Blade>, rev: u32, eye: [f32; 2], since: f32, seed: u32 }
 impl Grass {
-    pub fn forget(&mut self) { self.rev = u32::MAX; self.since = EVERY; self.blades.clear(); }
+    /// The blades stay till the next frame: it has to see that there were any, or the card keeps them.
+    pub fn forget(&mut self) { self.rev = u32::MAX; self.since = EVERY; }
     /// Whether they are other blades than before.
     pub fn frame(&mut self, w: Option<&World>, level: &Level, eye: [f32; 3], dt: f32) -> bool {
         let Some(w) = w.filter(|w| !w.green.tufts.is_empty()) else { let had = !self.blades.is_empty(); self.blades.clear(); return had };
@@ -100,4 +101,11 @@ mod tests {
     /// The shader draws fewer the further off; there must always be as many here as it asks for.
     #[test]
     fn there_are_never_fewer_than_are_drawn() { for k in 0..300 { let d = k as f32 * 0.1; assert!(thick(d) >= thick(d + 0.1) - 1e-5); } assert!(thick(0.) == 1. && thick(30.) < 1e-5); }
+    #[test]
+    fn a_floor_without_grass_takes_the_old_blades_off_the_card() {
+        let mut g = Grass { blades: vec![Blade::zeroed()], ..Grass::default() };
+        g.forget();
+        assert!(g.frame(None, &Level::default(), [0.; 3], 0.01), "the card is told");
+        assert!(g.blades.is_empty());
+    }
 }
