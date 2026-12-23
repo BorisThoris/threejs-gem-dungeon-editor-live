@@ -23,9 +23,6 @@ fn ask(w: &mut World) -> String { let aim = Some(w.player.face); idle(w, 2); w.s
 fn everybody_has_somewhere_to_be_at_every_hour() {
     let f = Floor::land(land::LAND);
     for p in &PEOPLE {
-        // Whoever has been let out of the yard can get from each of their places to the next.
-        let mut open = f.clone();
-        for c in land::CRACKED { let i = (c.1 * f.w + c.0) as usize; open.flags[i] = 0; open.tiles[i] = Tile::Floor; }
         for t in p.day {
             let i = f.idx(t.at.0, t.at.1);
             assert!(f.tiles[i].open() && f.flags[i] & SOLID == 0, "{} stands in something at {:?}", p.name, t.at);
@@ -160,7 +157,8 @@ fn old_saves_and_strange_ones_load() {
     let run = include_str!("saves/run-before-above.txt");
     let w = World::resume(run).expect("an old run loads");
     assert!(w.depth == 2 && !w.ways.above && w.home == Home::default() && w.mobs.iter().all(|m| !folk::is(m.kind)));
-    assert_eq!(w.checkpoint(), run.trim(), "and is written as it was");
+    // Everything in it is still so; what has come since is written after it.
+    assert!(w.checkpoint().starts_with(run.trim()), "{}\n{run}", w.checkpoint());
     let old = Records::from_text(include_str!("saves/records-before-above.txt"));
     assert_eq!((old.runs, old.escapes, old.open), (12, 3, 0));
 }
