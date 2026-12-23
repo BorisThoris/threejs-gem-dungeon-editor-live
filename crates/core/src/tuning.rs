@@ -645,6 +645,8 @@ pub mod changes {
         pub const AT_ONCE: usize = 16;
         /// How much of the brightness of what has just set goes, in each tenth of a second.
         pub const DIMS: u8 = 16;
+        /// A plate with less of it left than this comes off at the next blow.
+        pub const BEARS: f32 = 0.65;
         /// Seconds it stirs nothing: after a blow, and after a noise that went through it.
         pub const STUNG: f32 = 1.2;
         pub const SHAKEN: f32 = 3.;

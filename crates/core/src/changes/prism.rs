@@ -103,31 +103,39 @@ impl World {
         m.prism_dress();
         m.wits.turn.cracks_at = self.time + CRACKS_EVERY;
         m.wits.turn.grows_at = self.time + SHAKEN;
-        let (f, p) = (m.figure(), plan(m.figure()));
-        let mut pose = std::mem::take(&mut self.sim.pose);
-        m.stand(1., &mut pose, &mut self.sim.spare);
-        let to = self.within(m.x, m.y);
+        let f = m.figure();
         let mut bare = true;
         for _ in 0..if loud >= SHATTERS { 2 } else { 1 } {
             // The last it grew goes first.
             let Some(plate) = plates(f).iter().filter(|r| held(&m.body, r) > 0).max_by_key(|r| held(&m.body, r) * 2 > r.len()) else { break };
             bare = false;
-            for &i in plate {
-                if !m.body.skin[i].held { continue; }
-                let (s, at) = (m.body.drop(&p.slots[i], i), pose[p.slots[i].part as usize].put(p.slots[i].at));
-                let (dx, dy, k) = (at.0 - m.x, at.1 - m.y, gem_matter::hash(i as u32));
-                let (x, y) = self.home(at.0, at.1, at.2, to);
-                self.free(s.loose(x, y, at.2, (dx * (2. + 4. * k), dy * (2. + 4. * k), 0.5 + 1.8 * k), false));
-            }
+            self.prism_sheds(m, plate);
         }
-        self.sim.pose = pose;
         self.being_says(m, crate::beings::OWN);
         m.reel(if bare { REELS_BARE } else { REELS });
         true
     }
 
-    pub(super) fn prism_struck(&mut self, m: &mut Mob, _damage: i32, _cut: &Cut) -> bool {
+    /// All that is left of a plate comes off it, outwards.
+    fn prism_sheds(&mut self, m: &mut Mob, plate: &[usize]) {
+        let p = plan(m.figure());
+        let mut pose = std::mem::take(&mut self.sim.pose);
+        m.stand(1., &mut pose, &mut self.sim.spare);
+        let to = self.within(m.x, m.y);
+        for &i in plate {
+            if !m.body.skin[i].held { continue; }
+            let (s, at) = (m.body.drop(&p.slots[i], i), pose[p.slots[i].part as usize].put(p.slots[i].at));
+            let (dx, dy, k) = (at.0 - m.x, at.1 - m.y, gem_matter::hash(i as u32));
+            let (x, y) = self.home(at.0, at.1, at.2, to);
+            self.free(s.loose(x, y, at.2, (dx * (2. + 4. * k), dy * (2. + 4. * k), 0.5 + 1.8 * k), false));
+        }
+        self.sim.pose = pose;
+    }
+
+    /// A plate that is cracked half through, or only begun, does not bear another blow, wherever that lands.
+    pub(super) fn prism_struck(&mut self, m: &mut Mob, damage: i32, cut: &Cut) -> bool {
         m.prism_dress();
+        if damage > 0 && !matches!(cut, Cut::None) { for p in plates(m.figure()) { if (held(&m.body, p) as f32) < p.len() as f32 * BEARS { self.prism_sheds(m, p); } } }
         m.wits.turn.grows_at = m.wits.turn.grows_at.max(self.time + STUNG);
         false
     }

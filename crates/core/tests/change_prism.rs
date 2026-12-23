@@ -150,13 +150,35 @@ fn an_edge_skates_off_a_whole_suit_and_weight_cracks_it() {
     assert!(bare.0 >= 2 && bare.2 == 0, "{bare:?}");
 }
 
-/// The breast has no back to it, and a thigh no plate.
+/// One blow at a whole suit, so many radians beside its middle: the harm, the plates' grains it cost, and the rest of it.
+fn struck(a: Weapon, pitch: f32, beside: f32) -> (i32, u32, u32) {
+    let mut w = suited();
+    (w.mobs[0].face, w.mobs[0].hp, w.mobs[0].max_hp) = (-UP, 20, 20);
+    wield(&mut w, a);
+    let d = if a.info().balls > 0 { 3. } else { 1.2 };
+    (w.player.x, w.player.y, w.player.ready_at, w.player.charges) = (AT.0, AT.1 + d, 0., 9);
+    let had = (w.mobs[0].hp, w.mobs[0].body.worn, w.mobs[0].body.left - w.mobs[0].body.worn);
+    for k in 0..40 { let m = &mut w.mobs[0]; (m.x, m.y) = AT; m.set(Mode::Stagger); m.timer = 9.; step(&mut w, Input { attack: k == 0, pitch, aim: Some(UP + beside), ..Default::default() }); }
+    let m = &w.mobs[0];
+    (had.0 - m.hp, had.1 - m.body.worn, had.2 - (m.body.left - m.body.worn))
+}
+/// Low on the breast there is a gap between the plates: an edge is stopped on both sides of it, and a point goes in.
 #[test]
-fn from_behind_it_is_bare() {
-    let hurt = |off: f32| { let mut w = suited(); w.mobs[0].face = -UP; wield(&mut w, Weapon::Sword); (0..3).map(|_| blow(&mut w, (0., off), 0.)).sum::<i32>() };
-    let (front, back) = (hurt(1.2), hurt(-1.2));
-    println!("in front {front}, behind {back}");
-    assert!(back > front, "{back} {front}");
+fn a_point_finds_the_gap() {
+    let (gap, crown, edge) = (struck(Weapon::Spear, -0.5, 0.), struck(Weapon::Spear, 0.2, 0.), struck(Weapon::Sword, -0.5, 0.));
+    assert!(gap.0 >= 2 && crown.0 == 0 && edge.0 == 0, "{gap:?} {crown:?} {edge:?}");
+}
+/// Plain steel does for it, sooner the less it wears.
+#[test]
+fn plain_fighting_is_enough() {
+    let (bare, met, full) = (blows(Weapon::Sword, stripped()), blows(Weapon::Sword, prism()), blows(Weapon::Sword, suited()));
+    println!("a sword: bare {bare}, as met {met}, in all its plates {full}");
+    assert!(bare < met && met < full && (4..=9).contains(&met) && full <= 14, "{bare} {met} {full}");
+}
+#[test]
+#[ignore = "a measurement"]
+fn where_it_is_struck() {
+    for a in [Weapon::Sword, Weapon::Spear, Weapon::Axe, Weapon::Pistol] { for pitch in [0.2, 0., -0.2, -0.35, -0.5, -0.7, -0.9] { println!("{a:?} at {pitch}: {:?}", [-0.3, -0.2, -0.1, 0., 0.1, 0.2, 0.3].map(|b| struck(a, pitch, b))); } }
 }
 
 /// By how loud and how near, whatever it was: too far off, or not loud enough, and nothing comes of it.
