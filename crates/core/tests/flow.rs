@@ -162,3 +162,23 @@ fn a_charge_runs_down_a_flood() {
     assert_eq!(shot(true), (true, true));
     assert_eq!(shot(false), (false, false), "and not without it");
 }
+
+/// A run of slag one cell wide is stepped over, wherever on it the foot comes down; a broad one is not.
+#[test]
+fn a_narrow_run_of_slag_is_stepped_over() {
+    let hurt = |wide: i32| {
+        let mut w = World::lab(5);
+        w.mobs.clear();
+        for i in 0..wide { for j in 0..16 {
+            let spot = (5.125 + i as f32 * 0.25, 5.125 + j as f32 * 0.25);
+            w.lab_paint(Some(Stuff::Slag), 0.05, false, &tries::Aim { eye: gem_matter::V(5., 5., 1.), dir: gem_matter::V(0., 0., -1.), spot, room: Some(spot) }).unwrap();
+        } }
+        assert_eq!(w.pools.cells.len() as i32, wide * 16);
+        let mut lost = 0;
+        for k in 0..90 { let p = &mut w.player; (p.x, p.y, p.lives, p.safe_until) = (5.125 + (wide / 2) as f32 * 0.25, 6. + k as f32 / 60., 9, 0.); w.step(&Input { aim: Some(0.), ..Default::default() }); lost += 9 - w.player.lives; }
+        assert!(w.pools.at(5.125, 7.).is_some_and(|c| c.1 > 0.6), "still hot");
+        lost
+    };
+    assert_eq!(hurt(1), 0);
+    assert!(hurt(6) > 0);
+}
