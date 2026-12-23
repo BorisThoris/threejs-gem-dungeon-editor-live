@@ -68,7 +68,7 @@ fn least(c: vec3f, color: vec3f, px: vec2i, p: vec3f, n: vec3f, to_eye: vec3f, a
     // Only what is darker than that is raised, and only up to it: where there is light nothing changes.
     if (luma(c) >= want) { return c; }
     want *= 1.0 - 0.6 * cornered(px, p, n, away);
-    let hue = mix(vec3f(0.85, 1.0, 1.2), color / max(luma(color), 0.002), 0.65);
+    let hue = mix(vec3f(0.85, 1.0, 1.2), color / max(luma(color), 0.002), 0.8);
     return c + hue * max(want - luma(c), 0.0);
 }
 /// What a wet floor shows of the room above it: a short walk along the way out, through the picture itself.
