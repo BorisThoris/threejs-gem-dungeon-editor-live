@@ -270,6 +270,8 @@ pub enum Ev {
     CrownReels,
     /// A piece of something comes down on what is there. n: its Stuff, and after the point its speed in tens. cells: what it weighs.
     PieceDown,
+    /// A thing or a piece of one comes apart. n: its Stuff. cells: what it weighed.
+    ComesApart,
     /// A great bell is struck. n: how often it has been.
     Toll,
     /// Somebody cries out to its own. n: which `life::herd::Word`.

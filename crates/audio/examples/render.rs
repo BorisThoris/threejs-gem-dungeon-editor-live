@@ -176,6 +176,30 @@ fn main() {
         // A cracked wall worn down, blow after blow, with time between them to hear what it says.
         let (w, a) = { let w = World::lab_weak(3); let a = w.player.face; (w, a) };
         staged(&dir, "fall_wall", w, 30., |w, i| Input { aim: Some(a), attack: !w.building.weak.is_empty() && i % 90 == 0, ..Default::default() });
+        // One of each stuff comes apart, small and big; and the same over nothing.
+        for on in [Stuff::Wood, Stuff::Stone, Stuff::Bone, Stuff::Ice, Stuff::Gem] { for (q, size, state) in [("small", 0.3, State::Whole), ("big", 0.95, State::Whole), ("floor", 0.9, State::Hollow)] {
+            let mut a = Audio::new(SR, 7);
+            a.apply(Cmd::Scene(base));
+            let mut out = vec![];
+            a.apply(Cmd::Play { ev: Ev::ComesApart, n: Touch { on, state, size, force: 0.35 + 0.65 * size, ..Touch::default() }.pack(), at: HERE });
+            seconds(&mut a, &mut out, 3.);
+            save(&dir, &format!("apart_{on:?}_{q}").to_lowercase(), &out);
+        } }
+        // A pillar goes over onto a floor with nothing under it: of boards that hold, of boards that go, and of flags.
+        for (name, floor, goes) in [("pillar_on_boards_that_hold", Stuff::Wood, false), ("pillar_on_boards", Stuff::Wood, true), ("pillar_on_flags", Stuff::Stone, true)] {
+            let mut a = Audio::new(SR, 7);
+            a.apply(Cmd::Scene(base));
+            let (mut out, mut most) = (vec![], 0);
+            let stone = Touch { on: Stuff::Stone, by: floor, state: State::Hollow, size: 0.95, force: 0.6, mail: 0. };
+            let mut then = |a: &mut Audio, all: &[(Ev, Touch)], secs: f32| { for (ev, t) in all { a.apply(Cmd::Play { ev: *ev, n: t.pack(), at: HERE }); } for _ in 0..(secs * 50.) as usize { seconds(a, &mut out, 0.02); most = most.max(a.sounding().0); } };
+            then(&mut a, &[(Ev::PillarGives, Touch { on: Stuff::Stone, by: Stuff::Stone, size: 0.8, force: 1. / gem_audio::touch::GIVES, ..Touch::default() })], 1.);
+            then(&mut a, &[(Ev::PieceDown, stone), (Ev::ComesApart, Touch { state: State::Whole, by: floor, force: 0.5, ..stone })], 0.04);
+            if goes { then(&mut a, &[(Ev::GroundGives, Touch { on: floor, size: 0.9, force: 1., ..stone })], 0.5); }
+            then(&mut a, &[(Ev::PieceDown, Touch { by: if goes { Stuff::Stone } else { floor }, state: if goes { State::Whole } else { State::Hollow }, size: 0.6, force: 0.55, ..stone })], 0.2);
+            then(&mut a, &[(Ev::PieceDown, Touch { by: if goes { Stuff::Stone } else { floor }, state: State::Whole, size: 0.4, force: 0.4, ..stone })], 3.5);
+            save(&dir, name, &out);
+            println!("    {name}: most voices {most}");
+        }
         // What it says on its way: five stuffs, each further and further gone.
         for s in [Stuff::Wood, Stuff::Iron, Stuff::Stone, Stuff::Gem, Stuff::Ice] {
             let mut a = Audio::new(SR, 7);

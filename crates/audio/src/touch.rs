@@ -68,6 +68,9 @@ pub fn heard(w: &World, e: &Event) -> Option<f32> {
             let at = here();
             Touch { on: *Stuff::ALL.get(e.n as usize)?, by: at.on, state: if at.state == State::Hollow { State::Hollow } else { State::Whole }, size: crate::heap::weighs(e.cells as f32), force: e.n.fract() * 1.2, mail: 0. }
         }
+        // How much of it goes, goes by how big it was.
+        Ev::ComesApart => { let size = crate::heap::weighs(e.cells as f32); Touch { on: *Stuff::ALL.get(e.n as usize)?, by: here().on, size, force: 0.35 + 0.65 * size, ..Touch::default() } }
+        Ev::GroundGives => Touch { on: gem_core::tread::laid(w.floor.built_at(w.floor.idx(e.x, e.y))).0, state: State::Hollow, size: 0.9, force: 1., ..Touch::default() },
         // How big it is, it says by what it weighs or by how high it is.
         Ev::Groan => Touch { on: *Stuff::ALL.get(e.n as usize)?, by: Stuff::Stone, size: if e.cells > 0 { crate::heap::weighs(e.cells as f32) } else { size(e.h) }, force: e.n.fract(), ..Touch::default() },
         // Force is how long it has: a quarter of a second to each of its fifteen steps.
@@ -86,7 +89,7 @@ pub fn heard(w: &World, e: &Event) -> Option<f32> {
     }.pack())
 }
 
-fn body(t: Timbre) -> Body {
+pub(crate) fn body(t: Timbre) -> Body {
     match t { Timbre::Bell => Body::Bell, Timbre::Crystal => Body::Crystal, Timbre::Glass => Body::Glass, Timbre::Wood => Body::Wood, Timbre::Stone => Body::Stone, Timbre::Iron => Body::Iron, Timbre::Bone => Body::Bone, Timbre::Skin => Body::Skin }
 }
 /// Whether it gives way under what falls on it. Some of what once ran has gone hard, and that is stone.
@@ -193,6 +196,7 @@ pub fn lands(k: &mut Kit, t: Touch, run: u32) {
     if on.hard < 0.2 { k.t(Tone { src: Noise, pass: Some(Low), c: 420., cto: 180., ct: 0.05, a: 0.003, d: 0.07 + 0.08 * t.size, amp: 0.6 * g, loose: 0.1, ..T }); }
     if wet { return; }
     if t.state == State::Hollow { k.t(Tone { f: 128. - 44. * t.size, to: 84. - 30. * t.size, slide: 0.04, d: 0.1 + 0.16 * t.size, amp: 0.55 * g, send: 0.8, loose: 0.05, ..T }); }
+    if !clatter { crate::shower::bends(k, t, g); }
     // It comes down on one end and then on the other. In a heap of them nobody can tell.
     if t.size > 0.3 && !clatter { let at = 0.05 + 0.13 * t.size; k.t(Tone { src: Strike(body(on.timbre), 0.4), f: f * 1.26, d: d * 0.8, amp: 0.45 * g * ring, at, loose: 0.12, ..T }); }
     // The flat of something big: a slap, well over what a small speaker leaves out.
