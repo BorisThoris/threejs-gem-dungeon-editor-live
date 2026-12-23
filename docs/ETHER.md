@@ -256,6 +256,10 @@ the same words. At the crosshair armour answers with bars and a lost limb with a
 
 **Odd places** (`odd.rs`). A run has a wonder, an odd place or neither, never two. What it has is drawn once, as the run begins, from the seed and from what the player has found before (`Known`, in the records). It goes with the run into its save (`odd=`, `knew=`) and onto its tape (`Start::Knowing`). A typed seed ignores the record. Each finished place adds one chance in eight, up to a half. Once eight stand, one not yet found counts double, and three runs without one make the fourth certain. The last three found are left out. A place is a row in `Odd::row` (weight, floors, `lay`, `step`) and a file in `odd/`; until its row is `ready`, only the lab shows it (`odd SEED name`). Its rooms are plain ones that nobody has to pass through, with two ways out or one that cannot shut. No coffer, tale or hollow is put in them.
 
+**The land, and how high it is.** `core/src/country.rs` alone says how high the country is at a point, and where its stream, its rises, its dips and its hollows are. `land.rs` builds on it: it makes tiles of it and sets the yard, the village and the cave there. Whoever wants a place up there takes it from these two and keeps no number of its own. Open ground that nobody has levelled runs from corner to corner (`Floor::slopes`, `corners`), and `rise` splits a tile in the same two halves as the renderer, so feet are where the eye sees them. Tiles whose heights differ by no more than `SLOPE` (0.4) meet in one corner; across more than that there is an edge. Below ground a floor has no `soil`, and so no slopes.
+
+**How height is written for the card.** The floor's map has one texel to a tile. Below ground it holds heights in 8 bits, over 8 tiles. A floor that needs more also gets `highs`: two texels to a tile, each height in 16 bits, in 256ths of a tile from 64 below. The first has the ground and the ceiling, the second the top of what is over the tile and the height of its north-west corner. `high` in `common.wgsl` reads them. On such a floor the map's own texel answers most steps of a ray in one look: how high what stands there reaches, in eighths rounded up, and whether the sky is over it. Under the sky it also has the foot of a cone that holds all the land round about, so a ray to the sun can jump and need not go tile by tile (`cones` in `level.rs`, `sunlit` in `sky.wgsl`). Loops over tiles ask `tile_at` and `high`, never `cell_at`: that made the boss room's frame 0.65 ms where it is 0.36. In a slab's last byte 128 and up is wild soil and nothing else. What is to be seen of a roof stays under that: `BROKEN` (120) is a bay that has come down, 1 to `MOST` (96) is how much the lens for loads says it bears. When a fallen bay was 255, it was drawn as wild ground.
+
 ## 3. What comes of it
 
 None of these were written as such:
@@ -265,6 +269,8 @@ None of these were written as such:
 - A holed barrel of water puts out the fire you started with the one beside it. If you have ether for powder, the same
   water strikes everyone who stands in it, you among them.
 - A guard who has lost its falchion goes back for it. Stand on the oil between them.
+
+Bats go through walls, but not off the map: at the rim they turn back.
 
 ## 4. What protects the run
 
@@ -308,7 +314,7 @@ In the web build the rules are compiled at speed level 2, everything else but th
 
 On the web the game has two ways to the graphics card (`card.rs`). Android is asked for WebGL 2 first, because the one tablet measured (RT7, Mali-G57) runs at 30 frames a second on it and 18 on WebGPU; everywhere else WebGPU goes first. `?webgl` and `?webgpu` force one. When the browser takes a WebGL context away the game stands still, and when it gives it back the renderer is made anew. A lost WebGPU device is not handled.
 
-Direct3D writes a function out wherever it is called, so in the browser on Windows a shader costs by its size once written out, not by its text. `compose` is therefore made twice: a short one for floors with a roof, at the start, and one for the land, when somebody first comes out there. All WebGL 2 programs together took 7.2 s there instead of 24.5 s (23 December 2026, RTX 3090, median of 3), before the ground's own programs were made shorter by a third. A test holds the sizes.
+**Two programs put the picture together.** `compose.wgsl` is one text for both. `above.wgsl` with `sky.wgsl` and `weather.wgsl` answers its questions on the land, `roof.wgsl` below ground, so the dungeon's program carries no sky. Direct3D writes every call out where it stands, so copies make a browser slow to start; but length is not all of it. On 23 December 2026 (Windows, WebGL 2, RTX 3090, a busy PC, medians of 5) the shorter land program took 2.4 s to prepare where the longer took 6.1, and `reach` with its wide heights cost 0.14 s in the lamps' light and 0.2 s in `fx` without adding much text. So a change to these programs is timed there. `no_shader_takes_direct3d_long` counts it: 10,000 for a program, the dungeon's too (8,063); 25,000 for the land's (23,862); 40,000 for `level` (38,384); 24,000 for the pouring of ether (22,646). These limits only go down. Two things keep them low: `noise` asks for its four corners at once, and a pixel and what it mirrors are lit from one place in the text, in a loop of two. With the first split, before the hills, all WebGL 2 programs together took 7.2 s there instead of 24.5 s.
 
 ## 6. What comes next
 
