@@ -57,7 +57,13 @@ pub struct Hidden {
 }
 /// A floor that is being drawn. A copy of the world draws its own.
 #[derive(Default)]
-pub struct Below(pub Option<((u32, u32, Options), std::thread::JoinHandle<Floor>)>);
+pub struct Below(pub Option<((u32, u32, Options), Drawing)>);
+/// By a thread of its own; or, where there are none, by the steps of the world, a breath in each.
+pub enum Drawing { Beside(std::thread::JoinHandle<Floor>), Between(std::sync::Mutex<gem_matter::slow::Slow<Floor>>), Done(Box<Floor>) }
+impl Drawing {
+    fn on(&mut self) { if let Drawing::Between(f) = self && let Some(f) = f.get_mut().ok().and_then(|f| f.step()) { *self = Drawing::Done(Box::new(f)); } }
+    fn done(self) -> Option<Floor> { match self { Drawing::Beside(t) => t.join().ok(), Drawing::Between(f) => f.into_inner().ok().map(|f| f.finish()), Drawing::Done(f) => Some(*f) } }
+}
 impl Clone for Below { fn clone(&self) -> Below { Below(None) } }
 #[derive(Clone, Copy)]
 pub struct Noise { pub x: f32, pub y: f32, pub r: f32, pub mine: bool }
@@ -94,7 +100,7 @@ impl World {
         self.depth = depth;
         let opts = self.options(depth);
         let floor = if depth > FLOORS { Floor::crown_chamber(self.seed) } else {
-            match self.sim.below.0.take() { Some((of, made)) if of == (self.seed, depth, opts) => made.join().ok(), _ => None }.unwrap_or_else(|| Floor::generate(self.seed, depth, opts))
+            match self.sim.below.0.take() { Some((of, made)) if of == (self.seed, depth, opts) => made.done(), _ => None }.unwrap_or_else(|| Floor::generate(self.seed, depth, opts))
         };
         self.open(floor);
     }
@@ -171,10 +177,12 @@ impl World {
     /// Drawing a floor takes several frames, so the next one is begun beside the game when the player finds the way down.
     /// A floor is its seed and options and nothing else: whether this is done, or when it is ready, changes nothing.
     fn look_below(&mut self) {
-        // The web has one thread; there it is drawn on the way down.
-        if cfg!(target_arch = "wasm32") || self.depth >= FLOORS || self.sim.below.0.is_some() || self.player.room != self.floor.exit_room as i32 { return; }
+        if let Some((_, f)) = &mut self.sim.below.0 { return f.on(); }
+        if self.depth >= FLOORS || self.player.room != self.floor.exit_room as i32 { return; }
         let of = (self.seed, self.depth + 1, self.options(self.depth + 1));
-        self.sim.below.0 = std::thread::Builder::new().spawn(move || Floor::generate(of.0, of.1, of.2)).ok().map(|t| (of, t));
+        // The web has one thread.
+        let beside = if cfg!(target_arch = "wasm32") { None } else { std::thread::Builder::new().spawn(move || Floor::generate(of.0, of.1, of.2)).ok() };
+        self.sim.below.0 = Some((of, beside.map_or_else(|| Drawing::Between(gem_matter::slow::Slow::new(crate::delve::draw(of.0, of.1, of.2)).into()), Drawing::Beside)));
     }
 
     pub(crate) fn spawn(&mut self, kind: MobKind, x: f32, y: f32) -> &mut Mob {
