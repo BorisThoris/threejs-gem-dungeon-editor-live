@@ -440,7 +440,9 @@ fn what_is_in_the_ice_comes_out_of_it() {
         assert!(w.floor.things.len() > things || w.floor.things.iter().any(|t| (t.x, t.y) == z.at), "nothing came of it");
     }
     println!("ice on {n} of {wet} floors with water");
-    assert!(n * 3 > wet);
+    // Over 240 seeds and three depths there was ice on 161 of 476 such floors at 9200c0d3, and on 158 of 472 once there was a Sump:
+    // about a third, so of these 60 it is now a few more than that and now a few less.
+    assert!(n * 4 >= wet, "{n} of {wet}");
 }
 
 /// Whoever takes all there is and starts the floor again has none of it, and it is all there again: nothing is had twice.
