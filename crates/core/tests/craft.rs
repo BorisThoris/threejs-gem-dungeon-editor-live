@@ -454,11 +454,13 @@ fn mend_stops_a_cask_and_holds_up_a_roof() {
     let mut w2 = empty();
     let i = w2.lab_pillar(9.5, 7.3);
     wait(&mut w2, 0.1);
-    'cut: for _ in 0..40 { for k in 0..80 { step(&mut w2, Input { attack: k == 0, ..Default::default() }); if saw(&w2, Ev::PillarGives) { break 'cut; } } }
+    let asked = |w: &World| w.prop(i).map_or(0., |p| p.strain);
+    'cut: for _ in 0..40 { for k in 0..80 { step(&mut w2, Input { attack: k == 0, ..Default::default() }); if asked(&w2) > 0.5 { break 'cut; } } }
+    assert!(asked(&w2) > 0.5 && !w2.floor.things[i].gone, "nearly through");
     w2.lab_store(Stuff::Stone, STORE_HOLDS);
     assert!(cast(&mut w2, Power::Mend, UP, 0.), "{}", w2.notice);
     wait(&mut w2, 3.);
-    assert!(!w2.floor.things[i].gone && !saw(&w2, Ev::RoofFall));
+    assert!(!w2.floor.things[i].gone && !saw(&w2, Ev::RoofFall) && asked(&w2) < 0.3 && w2.building.frames.iter().all(|f| f.still));
 
     let mut w = empty();
     at(&mut w, lab::OIL.0, lab::OIL.1 + 1.2);

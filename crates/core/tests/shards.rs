@@ -40,12 +40,13 @@ fn a_pillar_comes_apart_where_it_is_cut() {
     let mut w = lab();
     let i = w.lab_pillar(8.5, 7.5);
     (w.player.x, w.player.y) = (7.3, 7.5);
-    let n = strikes(&mut w, 0., 0., 30, |w| shards(w).any(|l| l.shard.as_ref().unwrap().mass > WHOLE * 0.2));
+    let n = strikes(&mut w, 0., -0.5, 30, |w| shards(w).any(|l| { let s = l.shard.as_ref().unwrap(); !s.rooted && s.mass > WHOLE * 0.2 }));
     println!("{n} blows");
     assert!((5..=16).contains(&n), "{n}");
     let had = held(&w);
-    let top = shards(&w).max_by_key(|l| l.body.left).unwrap().clone();
-    assert!(!w.floor.things[i].gone && w.prop(i).unwrap().body.left > 200, "what is under the cut stands");
+    let top = shards(&w).filter(|l| !l.shard.as_ref().unwrap().rooted && l.at.2 < 2.).max_by_key(|l| l.body.left).unwrap().clone();
+    let stump = |w: &World| w.prop(i).map(|p| p.body.left).or(shards(w).find(|l| l.shard.as_ref().unwrap().rooted).map(|l| l.body.left));
+    assert!(stump(&w).is_some_and(|n| n > 200), "what is under the cut stands");
     // Over it goes: slowly, and then not.
     for _ in 0..12 { w.step(&Input::default()); }
     let l = shards(&w).find(|l| l.id == top.id).expect("in one piece yet");
@@ -54,7 +55,7 @@ fn a_pillar_comes_apart_where_it_is_cut() {
     let took = settles(&mut w, 12.);
     println!("down in {took:.1} s, {} pieces: {:?}", shards(&w).count(), shards(&w).map(|l| (l.body.left, (l.at.2 * 100.) as i32)).collect::<Vec<_>>());
     assert!(took < 9.);
-    assert!(shards(&w).count() >= 3 && shards(&w).all(|l| l.id != top.id && l.body.left < top.body.left), "it broke where it landed");
+    assert!(shards(&w).count() >= 3 && shards(&w).all(|l| l.id != top.id), "it broke where it landed");
     assert!(held(&w) * 10 > had * 7, "and most of it is still there: {had} to {}", held(&w));
     sound(&w);
     w.audit().unwrap();
