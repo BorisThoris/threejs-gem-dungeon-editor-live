@@ -184,7 +184,7 @@ impl World {
     pub(crate) fn light_blade(&mut self) {
         let (x, y) = (self.player.x, self.player.y);
         if self.player.blade_lit_until <= self.time { self.emit(Ev::BladeLit, x, y, 0.); }
-        self.player.blade_lit_until = self.time + crate::tuning::ether::BLADE_BURNS;
+        self.player.blade_lit_until = self.time + crate::tuning::ether::BLADE_BURNS * self.burns_on();
     }
     /// Whether the blade lights what it cuts.
     pub(crate) fn blade_sears(&self) -> bool { self.player.blade_heat(self.time) >= BLADE_SEARS }
@@ -199,6 +199,7 @@ impl World {
         if self.pools.at(tx, ty).is_some_and(|(s, _)| sears(s)) { self.light_blade(); }
         else if self.doused_at(tx, ty) { if hot { self.player.blade_lit_until = 0.; self.hiss(tx, ty, 0.1); } }
         else if hot { self.touch_off(tx, ty); }
+        else { self.dip(tx, ty); }
     }
     /// Where a line from the player's eye comes down on the floor, if it does within `reach` and nothing is in the way.
     pub(crate) fn floor_ahead(&self, reach: f32) -> Option<(f32, f32)> {

@@ -39,6 +39,7 @@ impl World {
 
     /// A blow on a door. How far it goes in is for what the door is made of to say.
     pub(crate) fn batter(&mut self, i: usize, damage: i32, angle: f32, cut: Cut) {
+        self.thaw_door(i);
         let mut l = self.leaf(i);
         let f = hang(&self.floor, &self.floor.doors[i], &mut self.sim.pose);
         let (x, y) = self.floor.doors[i].center();

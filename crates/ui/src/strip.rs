@@ -10,6 +10,8 @@ use crate::sheet::Nine;
 use crate::sights::bearing;
 use crate::ui::Ui;
 use crate::*;
+use gem_core::craft::edge_rgb;
+use gem_core::tuning::craft::EDGE_TAKES;
 use gem_core::tuning::ether::ETHER_SHOT;
 use gem_core::tuning::gear::{BLOW_CHIPS, MENDS_AT};
 use gem_core::tuning::{BANDS, OIL_MAX};
@@ -34,6 +36,8 @@ fn lay(ctx: &Ctx) -> Lay {
     let ether = r(face.x - 4. - vw, y + 5., vw, 28.);
     Lay { y, face, zoom, life: (edge, y), ether, bag: (bag, y), arms: (ether.x - 101., y), belt: (face.right() + 8., y), lamp: (ctx.w - edge.max(8.) - 86., y) }
 }
+/// The picture of the power that is to hand.
+pub(crate) fn power_icon(w: &World) -> Icon { [Icon::PowerSet, Icon::PowerDraw, Icon::PowerMend][w.player.craft.power as usize] }
 /// How far apart the hearts stand.
 fn heart_step(w: &World) -> f32 { let n = w.player.max_lives.max(w.player.lives); if n > 7 { (76. / n as f32).floor() } else { 11. } }
 pub fn anchors(ctx: &Ctx, w: &World) -> Anchors {
@@ -126,11 +130,20 @@ impl Ui {
         let live = p.weapon.info().balls > 0;
         // How much edge is left on it, once some is gone.
         let dull = p.gear.dull[p.weapon as usize];
-        if !live && dull > 0. {
+        let bound = (p.gear.bound.edges[p.weapon as usize], p.gear.bound.coats[p.weapon as usize]);
+        if let (Some(e), false) = (bound.0, live) {
+            // What is bound over it goes first.
+            let long = (32. * e.left as f32 / EDGE_TAKES as f32).ceil().min(32.);
+            let c = edge_rgb(e.stuff);
+            pen.rect(r(well.x + 3., well.bottom() - 6., 34., 4.), INK);
+            pen.rect(r(well.x + 4., well.bottom() - 5., long, 2.), [c[0], c[1], c[2], 255]);
+        } else if !live && dull > 0. {
             pen.rect(r(well.x + 3., well.bottom() - 5., 34., 3.), INK);
             pen.rect(r(well.x + 4., well.bottom() - 4., 32., 1.), [110, 40, 40, 255]);
             pen.rect(r(well.x + 4., well.bottom() - 4., (32. * (1. - dull)).round(), 1.), if dull >= MENDS_AT { ORANGE } else { PALE });
         }
+        // One drop for each blow it is still wet for.
+        if let (Some(k), false) = (bound.1, live) { let c = edge_rgb(k.stuff); for i in 0..k.left { let at = r(well.x + 4. + i as f32 * 5., well.y + 4., 3., 3.); pen.rect(at.inset(-1.), INK); pen.rect(at, [c[0], c[1], c[2], 255]); } }
         if live || p.weapons.iter().any(|a| a.info().balls > 0) {
             // Out of powder it fires ether: what is left in the vessel, counted in shots.
             let ether = p.charges <= 0 && p.ether >= ETHER_SHOT;
@@ -169,6 +182,14 @@ impl Ui {
         // Deeper is darker.
         pen.cut_to(pen.sheet.fade_v_back, r(jar.x, jar.y + 6., jar.w, jar.h - 6.), [4, 30, 40, 150]);
         pen.rect(r(l.ether.x + 2., l.ether.y + 3., 1., l.ether.h - 8.), [255, 255, 255, 60]);
+
+        // What it can be spent on, on a tab of its own; dark while there is too little in it.
+        if !touch {
+            let gw = bind_glyph(pen, ctx, s, Bind::Power, 0., 0., false);
+            let tab = r((l.ether.mid().0 - (gw + 13.) / 2.).round(), l.y - 14., gw + 13., 13.);
+            bind_glyph(pen, ctx, s, Bind::Power, tab.x, tab.y, true);
+            pen.icon_tint(power_icon(w), tab.x + gw + 4., tab.y + 3., if p.ether >= p.craft.power.cost() { WHITE } else { [110, 102, 116, 255] });
+        }
 
         self.lantern(w, pen, l.lamp.0, l.lamp.1 + 33.);
         self.face(ctx, w, s, pen, l.face, l.zoom);

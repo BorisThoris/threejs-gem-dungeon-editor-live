@@ -317,6 +317,7 @@ impl World {
         let (hits, barred) = (self.floor.doors[i].hits, self.floor.doors[i].barred);
         self.emit(Ev::BarHit, cx, cy, hits as f32);
         self.noise(cx, cy, noise::HIT, false);
+        if hits % 3 == 0 { self.thaw_door(i); }
         if barred && hits >= 4 { self.deed(Deed::ShutOut); }
         if barred && hits >= 8 {
             let d = &mut self.floor.doors[i];
