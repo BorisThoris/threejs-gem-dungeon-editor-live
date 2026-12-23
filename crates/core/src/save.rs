@@ -19,12 +19,14 @@ impl World {
         let _ = write!(o, " seed={} cycle={} depth={} delver={} lives={} max={} gems={} oil={} lamp={} slots={} weapon={}", self.seed, self.cycle, self.depth, self.delver as usize, p.lives, p.max_lives, p.gems, p.oil, p.lamp_up as u8, p.slots, p.weapon as usize);
         let _ = write!(o, " weapons={} items={} known={} relics={} charge={} deeds={}", list(&p.weapons, |w| w as usize), list(&p.items, |w| w as usize), list(&p.known, |w| w as usize), list(&p.relics, |w| w as usize), list(&self.lore.charge, |w| w as usize), list(&self.deeds, |w| w as usize));
         let _ = write!(o, " taken={} spent={} lost={} kills={} rooms={} seconds={} lore={} books={} charges={} ether={} stolen={}", s.taken, s.spent, s.lives_lost, s.kills, s.rooms, s.seconds, self.sim.lore_seed, self.sim.books_used as u8, self.player.charges, self.player.ether, self.sim.stolen);
+        if p.gaps != 0 { let _ = write!(o, " gaps={}", p.gaps); }
         let _ = write!(o, " {}", self.player.gear.to_text());
         let _ = write!(o, " {} {}", self.player.gear.bound.to_text(), self.player.craft.to_text());
         let _ = write!(o, " {}", self.fate.to_text());
         let _ = write!(o, " owed={}", self.player.owed);
         let _ = write!(o, " {}", self.sky.to_text());
         o += &self.ways.to_text();
+        o += &self.odds.to_text();
         self.sim.checkpoint = o;
     }
     /// The run as it stood when this floor began. Empty once the run is over: a finished run cannot be resumed.
@@ -54,6 +56,9 @@ impl World {
         p.craft = crate::craft::Craft::from_text(get(s, "store"), get(s, "power"));
         p.items = ids(s, "items", Item::from_index);
         p.items.truncate(p.slots);
+        p.gaps = num(s, "gaps").unwrap_or(0);
+        p.tidy_gaps();
+        if p.places() > p.slots { p.gaps = 0; }
         p.known = ids(s, "known", Item::from_index);
         p.relics = ids(s, "relics", Relic::from_index);
         let charge = ids(s, "charge", |n| [Charge::Blessed, Charge::Plain, Charge::Cursed].into_iter().find(|c| *c as usize == n));
@@ -66,6 +71,7 @@ impl World {
         w.sky = crate::sky::Sky::from_text(get(s, "sky"), w.seed);
         w.ways = crate::ways::Ways::from_text(get(s, "ways"));
         w.ways.above |= depth == 0;
+        w.odds = crate::odd::Odds::from_text(get(s, "odd"), get(s, "knew"));
         w.events.clear();
         w.enter(depth);
         Some(w)
@@ -74,13 +80,14 @@ impl World {
 
 impl Records {
     pub fn to_text(&self) -> String {
-        format!("rec1 runs={} escapes={} haul={} deepest={} fastest={} gems={} as={} deeds={} last={} open={} {}", self.runs, self.escapes, self.best_haul, self.deepest, self.fastest, self.gems_ever, list(&self.escaped_as, |d| d as usize), list(&self.deeds, |d| d as usize), self.last_delver.map_or(-1, |d| d as i32), self.open, self.learnt.to_text())
+        format!("rec1 runs={} escapes={} haul={} deepest={} fastest={} gems={} as={} deeds={} last={} open={} odds={} {}", self.runs, self.escapes, self.best_haul, self.deepest, self.fastest, self.gems_ever, list(&self.escaped_as, |d| d as usize), list(&self.deeds, |d| d as usize), self.last_delver.map_or(-1, |d| d as i32), self.open, self.odd.to_text(), self.learnt.to_text())
     }
     pub fn from_text(s: &str) -> Records {
         if !s.trim().starts_with("rec1") { return Records::default(); }
         Records {
             runs: num(s, "runs").unwrap_or(0), escapes: num(s, "escapes").unwrap_or(0), best_haul: num(s, "haul").unwrap_or(0), deepest: num(s, "deepest").unwrap_or(0), fastest: num(s, "fastest").unwrap_or(0.),
             gems_ever: num(s, "gems").unwrap_or(0), escaped_as: ids(s, "as", Delver::from_index), deeds: ids(s, "deeds", Deed::from_index), last_delver: num::<usize>(s, "last").and_then(Delver::from_index), learnt: crate::learn::Learnt::from_text(|k| get(s, k)), open: num::<u8>(s, "open").unwrap_or(0) & 7,
+            odd: get(s, "odds").and_then(crate::odd::Known::from_text).unwrap_or_default(),
         }
     }
     /// Counts a finished run (`counted`: gems of it already in the tally), and returns the deeds nobody had done before.

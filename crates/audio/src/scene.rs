@@ -5,11 +5,14 @@
 use crate::held::{HUMS, Hum, Level, OFF};
 use crate::score::{Cue, Piece};
 use crate::voice::Place;
-use gem_core::map::{Floor, MobKind, OPAQUE, ThingKind, Tile};
-use gem_core::nav::{self, FAR, Field};
+use gem_core::map::{Floor, MobKind, ThingKind, Tile};
+use gem_core::nav;
+use gem_core::soundway::Soundway;
+use gem_core::tuning::soundway::{EARSHOT, FAST, SPECKS};
 use gem_core::tuning::{ALARM_MAX, ether::ETHER_MAX, BOMB_FUSE, SENTRY_PATIENCE, heat_band};
 use gem_core::ether::Mind;
 use gem_matter::Stuff;
+use gem_matter::swallows::Bands;
 use gem_core::{LightKind, Mode, Phase, View, World};
 
 /// The room's own sound: seconds to die away, the corner its walls damp above, and how much of it there is.
@@ -31,9 +34,10 @@ impl Scene {
     }
 }
 
-/// The player's ears: remembers how far sound has to walk, so it is worked out ten times a second and not per event.
+/// The player's ears. How sound gets to them is worked out ten times a second and not per event.
 #[derive(Default)]
-pub struct Ears { walk: Field, deaf: Vec<bool>, floor: (u32, u32, i32), stale: f32, chase: f32, fight: f32, at: (f32, f32), yaw: f32,
+pub struct Ears { /// How sound gets to them, from every place on the floor.
+    pub way: Soundway, floor: (u32, u32, i32), stale: f32, chase: f32, fight: f32, at: (f32, f32), yaw: f32,
     /// Frames until the loose grains are gone through again, and the tiles round the player they are sorted into.
     sift: u32, tiles: Vec<Heap>, corner: (i32, i32), fallen: Heap, /// Where most of the creeping ones are, and where the falling ones have just come to rest.
     swarms: [Heap; 3], rain: Heap }
@@ -51,41 +55,58 @@ impl Heap {
 const SLICES: u32 = 12;
 const WIDE: i32 = 23;
 
-/// How far down a corridor anything can be heard at all, in tiles.
-const EARSHOT: u16 = 44;
+/// What gets here only by being thrown back or round a corner has lost its edge: the corner of what is left, and what is
+/// left of its loudness.
+const ROUND: (f32, f32) = (5200., 0.75);
+/// As far as so many tiles more, through rock with no way round. And how dull: the corner in Hz.
+const ROCK: (f32, f32) = (40., 700.);
+
+/// The corner, in Hz, of the voices' two soft poles that take as much more of 4000 Hz than of 1000 as the way here has.
+fn dulled(left: &Bands) -> f32 {
+    let r = (left[2] / left[1].max(1e-6)).clamp(0., 1.).sqrt();
+    if r <= 0.07 { return 300.; }
+    if r >= 0.999 { return 20000.; }
+    // (1 + u) / (1 + 16 u) = r, where u is the square of 1000 Hz over the corner.
+    (1000. / ((1. - r) / (16. * r - 1.).max(1e-3)).sqrt()).clamp(300., 20000.)
+}
 
 impl Ears {
-    fn attend(&mut self, f: &Floor, x: f32, y: f32, yaw: f32, dt: f32) {
+    fn attend(&mut self, w: &World, yaw: f32, dt: f32) {
+        let (f, x, y) = (&w.floor, w.player.x, w.player.y);
         self.at = (x, y);
         self.yaw = if yaw.is_finite() { yaw } else { 0. };
         self.stale -= dt;
         let key = (f.seed, f.depth, f.w);
         if self.stale > 0. && key == self.floor { return; }
-        if key != self.floor { self.walk = Field::new(f); self.floor = key; }
+        self.floor = key;
         self.stale = 0.1;
-        self.deaf.clear();
-        self.deaf.extend(f.flags.iter().map(|g| g & OPAQUE != 0));
-        self.walk.flood(x, y, &self.deaf, EARSHOT);
+        // What would get from here to there gets from there to here: one noise at the ears answers for all others.
+        self.way.sends(w, x, y, EARSHOT, SPECKS);
     }
 
-    /// How something at (x, y) reaches the player: straight, round corners and down passages, or through stone.
+    /// How something at (x, y) reaches the player: straight, thrown back and round corners, or through what is shut.
     /// `reach` is the distance at which it has halved.
     pub fn hear(&self, f: &Floor, x: f32, y: f32, reach: f32) -> Place {
         let (dx, dy) = (x - self.at.0, y - self.at.1);
         let d = dx.hypot(dy);
+        let h = self.way.heard(f, x, y);
+        let straight = d < 0.8 || nav::clear(f, self.at.0, self.at.1, x, y, false);
+        // It is where it is if nothing is between; else it comes from the doorway, or from whatever threw it here.
+        let (ex, ey) = if straight || h.far.is_infinite() { (dx, dy) } else { (h.by.cos() * d, h.by.sin() * d) };
         // Which ear, and how far behind. Close enough to touch, a sound is all round you.
         let (sin, cos) = self.yaw.sin_cos();
         let near = d + 0.5;
-        let (ahead, side) = ((dx * cos + dy * sin) / near, (dy * cos - dx * sin) / near);
+        let (ahead, side) = ((ex * cos + ey * sin) / near, (ey * cos - ex * sin) / near);
         let (pan, behind) = (0.92 * side, (-ahead).max(0.));
-        let walk = [(0., 0.), (0.6, 0.), (-0.6, 0.), (0., 0.6), (0., -0.6)].iter().map(|o| self.walk.at(x + o.0, y + o.1)).min().unwrap_or(FAR);
-        let (far, cut, keep) = if d < 0.8 || nav::clear(f, self.at.0, self.at.1, x, y, false) {
-            (d, (22000. - 650. * d).max(9000.), 1.)
-        } else if walk != FAR {
-            // An open way round: it comes duller the more of its journey was corners.
-            let round = (walk as f32).max(d);
-            (round, 5200. / (1. + 0.09 * round), 0.75)
-        } else { (d * 1.25, 1500. / (1. + 0.14 * d), 0.5) };
+        let (far, cut, keep) = if h.far.is_infinite() {
+            if straight { (d, 9000., 1.) } else { (d + ROCK.0, ROCK.1, ROUND.1) }
+        } else {
+            // Of what the stuffs on its way have taken, `far` has how much, and the corner has how much more of the high.
+            let taken = dulled(&h.left);
+            // The specks tell a place by its tile; how near it is within that, the ears know better.
+            if straight { (d + (h.far - h.late * FAST).max(0.), taken.min((22000. - 650. * d).max(9000.)), 1.) }
+            else { let run = h.far.max(d); (run, taken.min(ROUND.0 / (1. + 0.09 * run)), ROUND.1) }
+        };
         let q = far / reach.max(0.1);
         // The tail of the curve is brought down to nothing, so distant things leave rather than linger.
         let gain = keep / (1. + q * q) * (1. - (q / 5.).min(1.).powi(4));
@@ -161,7 +182,7 @@ pub fn listen(w: &World, view: View, ears: &mut Ears, dt: f32) -> Scene {
     let (f, p) = (&w.floor, &w.player);
     let mut s = Scene::empty();
     let playing = w.phase == Phase::Play;
-    ears.attend(f, p.x, p.y, view.yaw, dt);
+    ears.attend(w, view.yaw, dt);
 
     let here = usize::try_from(p.room).ok().and_then(|i| f.rooms.get(i));
     let (biome, area) = here.map_or((1, 14.), |r| (r.biome as u8, (r.w * r.h) as f32));

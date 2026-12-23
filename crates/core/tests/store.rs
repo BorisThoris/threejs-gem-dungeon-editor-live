@@ -133,7 +133,7 @@ fn the_way_on_is_never_shut_and_no_lock_is_passed() {
         let was = w.floor.reachable(false);
         let floor: Vec<bool> = w.floor.tiles.iter().map(|t| t.open()).collect();
         let solid: Vec<bool> = w.floor.flags.iter().map(|f| f & SOLID != 0).collect();
-        let gems = w.floor.things.iter().filter(|t| t.kind == ThingKind::Gem && !t.gone).count();
+        let gems: Vec<usize> = w.floor.things.iter().filter(|t| t.kind == ThingKind::Gem && !t.gone).map(|t| t.id).collect();
         let doors: Vec<(bool, bool)> = w.floor.doors.iter().map(|d| (d.locked, d.kind != DoorKind::Door && d.open > 0.)).collect();
         // Every one there is, with somebody to see it, and all at once.
         for g in w.floor.things.iter().filter(|t| t.kind == ThingKind::Sluice).map(|t| t.id).collect::<Vec<_>>() { let r = w.floor.things[g].room; w.floor.rooms[r].visited = true; w.lab_open(g); gates += 1; }
@@ -158,7 +158,8 @@ fn the_way_on_is_never_shut_and_no_lock_is_passed() {
         assert!(shut_for < 45., "the stair is behind it for {shut_for} s; {at}");
         longest = longest.max(shut_for);
         spilt = spilt.max(w.pools.gone(if m.what == Made::Sluice { Stuff::Water } else { Stuff::Slag }, Why::Lost));
-        assert_eq!(gems, w.floor.things.iter().filter(|t| t.kind == ThingKind::Gem && !t.gone).count(), "{at}");
+        // None is lost. There may be more: a crate that burns gives up what was in it.
+        assert!(gems.iter().all(|i| w.floor.things[*i].kind == ThingKind::Gem && !w.floor.things[*i].gone), "{at}");
         balanced(&w);
     } }
     println!("{floors} floors, {gates} gates; the stair was behind something hot for {longest} s at the most");

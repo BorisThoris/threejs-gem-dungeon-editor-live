@@ -1,4 +1,4 @@
-//! The way of sound, measured and drawn: `cargo run --release -p gem_core --example sound -- <folder>`.
+//! The way of sound, measured and drawn: `cargo run --release -p gem_core --example sound -- [folder]`.
 //!
 //! First a table: what a fan of so many specks costs, and how far its answer is from that of 2048. Then what a noise leaves by the
 //! length of the way today's rules go, set beside theirs. Then pictures from above, one for each place: the
@@ -58,8 +58,8 @@ fn table(cases: &[Case]) {
     println!("{:>7} {:>13} {:>13} {:>13} {:>9} {:>9} {:>9} {:>9} {:>9} {:>9}", "specks", "8 bombs, ms", "worst floor", "8 blows, ms", "off by", "9 in 10", "99th", "nothing", "other at", "other at");
     println!("{:>7} {:>13} {:>13} {:>13} {:>9} {:>9} {:>9} {:>9} {:>9} {:>9}", "", "reach 34", "ms", "reach 10", "tiles", "tiles", "tiles", "%", "7, %", "11, %");
     let ears: Vec<Vec<(f32, f32)>> = cases.iter().map(|c| { let f = &c.w.floor; (0..f.tiles.len()).filter(|i| f.tiles[*i].open()).map(|i| ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5)).collect() }).collect();
-    let mut s = Soundway::default();
-    let mut all = |n: u32| -> Vec<Vec<Vec<Heard>>> { cases.iter().zip(&ears).map(|(c, e)| c.from.iter().map(|p| { s.sends(&c.w, p.0, p.1, REACH as f32, n); e.iter().map(|q| s.heard(&c.w, q.0, q.1)).collect() }).collect()).collect() };
+    let (mut s, mut s2) = (Soundway::default(), Soundway::default());
+    let mut all = |n: u32| -> Vec<Vec<Vec<Heard>>> { cases.iter().zip(&ears).map(|(c, e)| c.from.iter().map(|p| { s.sends(&c.w, p.0, p.1, REACH as f32, n); e.iter().map(|q| s.heard(&c.w.floor, q.0, q.1)).collect() }).collect()).collect() };
     let truth = all(MOST);
     for n in [16, 32, 64, 128, 256] {
         let ours = all(n);
@@ -77,13 +77,30 @@ fn table(cases: &[Case]) {
         let hundred = |k: i32, of: i32| k as f32 * 100. / of as f32;
         println!("{n:>7} {:>13.3} {:>13.3} {:>13.3} {:>9.2} {:>9.2} {:>9.2} {:>9.1} {:>9.1} {:>9.1}", mean(&bombs), most(&bombs), mean(&blows), at(&mut off, 50), at(&mut off, 90), at(&mut off, 99), hundred(none, many[2]), hundred(other[0], many[0]), hundred(other[1], many[1]));
     }
+    // Who of those the most specks reach are missed by the few, by how near they are to the end of a bomb's reach.
+    let ours = all(SPECKS);
+    let mut by = [[0; 3]; 7];
+    for (t, o) in truth.iter().flatten().flatten().zip(ours.iter().flatten().flatten()).filter(|p| p.0.far <= REACH as f32) {
+        let b = &mut by[(t.far / 5.) as usize];
+        *b = [b[0] + 1, b[1] + o.far.is_infinite() as i32, b[2] + (o.far > t.far + 5.) as i32];
+    }
+    println!("\nas far as (tiles, {MOST} specks): ears, missed by {SPECKS}, more than 5 tiles farther off for them");
+    for (k, b) in by.iter().enumerate() { println!("{:>3} to {:<3} {:>7} {:>6} {:>6}", k * 5, k * 5 + 5, b[0], b[1], b[2]); }
+    // The same for noises of every reach: nobody within half of it may be left out.
+    for reach in [7., 10., 14., 22., REACH as f32] {
+        let (mut near, mut miss) = (0, 0);
+        for ((c, e), t) in cases.iter().zip(&ears).zip(&truth) { for (p, t) in c.from.iter().zip(t) {
+            s2.sends(&c.w, p.0, p.1, reach, SPECKS);
+            for (q, t) in e.iter().zip(t).filter(|p| p.1.far <= reach * 0.5) { near += 1; miss += (s2.heard(&c.w.floor, q.0, q.1).far > reach) as i32; }
+        } }
+        println!("a noise of {reach}: {miss} of {near} ears within half of that miss it");
+    }
     let flood = cases.iter().map(|c| { let mut walk = Field::new(&c.w.floor); least(|| for p in &c.from { walk.flood(p.0, p.1, &c.deaf, REACH); }) }).sum::<f64>() / cases.len() as f64;
     let new = cases.iter().map(|c| least(|| Soundway::default().looks(&c.w))).fold(0., f64::max);
     let again = cases.iter().map(|c| { let mut w = World::lab_on(c.w.floor.clone()); let mut s = Soundway::default(); s.looks(&w); let mut k = 0; for p in c.from.iter().cycle().take(400) { k += 1; w.lab_pour(Stuff::Water, p.0 + (k % 7) as f32 * 0.25, p.1 + (k % 5) as f32 * 0.25); } least(|| { w.pools.rev += 1; s.looks(&w); }) }).fold(0., f64::max);
     println!("today's way for the same 8 bombs: {flood:.3} ms. A new floor, once: {new:.3} ms. Something spilt since the last noise: {again:.3} ms. An answer for the ears of the player: {:.3} ms.", { let c = &cases[0]; let mut s = Soundway::default(); s.looks(&c.w); least(|| { s.answers(&c.w, c.from[0].0, c.from[0].1, SPECKS); }) });
 
     println!("\nsteps of today's way, and as far as so many tiles for {SPECKS} specks (one in ten under, middle, one in ten over), and the share that hears nothing, %");
-    let ours = all(SPECKS);
     let mut by: Vec<Vec<f32>> = vec![vec![]; REACH as usize + 1];
     for ((c, e), t) in cases.iter().zip(&ears).zip(&ours) { for (p, t) in c.from.iter().zip(t) {
         let mut walk = Field::new(&c.w.floor);
@@ -127,7 +144,7 @@ fn picture(path: &str, title: &str, w: &World, at: (f32, f32), ear: (f32, f32)) 
         if x < 0 || y < 0 || x >= f.w || y >= f.h || f.tiles[(y * f.w + x) as usize] == Tile::Void { continue; }
         let i = (y * f.w + x) as usize;
         ground(&mut p, 0, i, x, y, None);
-        let h = s.heard(w, x as f32 + 0.5, y as f32 + 0.5);
+        let h = s.heard(f, x as f32 + 0.5, y as f32 + 0.5);
         ground(&mut p, wide * S + gap, i, x, y, Some(h.far));
     } }
     let put = |x: f32, y: f32| ((x - x0 as f32) * S as f32, (y - y0 as f32) * S as f32 + head as f32);
@@ -149,7 +166,7 @@ fn picture(path: &str, title: &str, w: &World, at: (f32, f32), ear: (f32, f32)) 
     for ox in [0, wide * S + gap] {
         for (q, c) in [(at, [255, 255, 255]), (ear, [80, 220, 255])] { let (x, y) = put(q.0, q.1); p.rect(ox + x as i32 - 6, y as i32 - 6, 12, 12, [0; 3]); p.rect(ox + x as i32 - 4, y as i32 - 4, 8, 8, c); }
     }
-    let h = s.heard(w, ear.0, ear.1);
+    let h = s.heard(f, ear.0, ear.1);
     let a = Soundway::default().answers(w, at.0, at.1, SPECKS);
     let steps = { let mut walk = Field::new(f); walk.flood(at.0, at.1, &f.flags.iter().map(|g| g & SOLID != 0 && g & OPAQUE != 0).collect::<Vec<_>>(), 60); walk.at(ear.0, ear.1) };
     let share = |v: f32| (v * 100.).round();
@@ -167,9 +184,11 @@ fn hall(b: Biome) -> (World, usize) {
 }
 
 fn main() {
-    let to = std::env::args().nth(1).expect("a folder");
-    std::fs::create_dir_all(&to).unwrap();
+    let to = std::env::args().nth(1);
     table(&cases());
+    // With no folder it only measures, which is all a program without files can do.
+    let Some(to) = to else { return };
+    std::fs::create_dir_all(&to).unwrap();
     println!();
     let free = |f: &Floor, x: f32, y: f32| { let mut all: Vec<usize> = (0..f.tiles.len()).filter(|i| f.tiles[*i].open() && f.flags[*i] & (SOLID | OPAQUE) == 0).collect(); let far = |i: &usize| ((*i as i32 % f.w) as f32 + 0.5 - x).hypot((*i as i32 / f.w) as f32 + 0.5 - y); all.sort_by(|a, b| far(a).total_cmp(&far(b))); let i = all[0] as i32; ((i % f.w) as f32 + 0.5, (i / f.w) as f32 + 0.5) };
     let (mut w, r) = hall(Biome::Stone);
