@@ -2,6 +2,7 @@
 //! star to be seen. On some nights one comes down, by the seed and the number of the night: hot stone and iron, that burns the
 //! ground black and does with water what anything hot does. Nothing here says what it is worth, or that it is brittle.
 
+use crate::ether::Body;
 use crate::map::Tile;
 use crate::sky::Sky;
 use crate::state::*;
@@ -23,6 +24,8 @@ pub struct Stars {
     was: f32,
     /// The one that is coming down: where to, and for how long it has.
     comes: Option<(f32, f32, f32)>,
+    /// And what it is, hot all through, for as long as it comes.
+    body: Option<Box<Body>>,
     /// The last night whose star has been seen to: whoever breaks it or carries it off does not find it there again.
     pub had: u32,
     /// The piece it is, and of which night.
@@ -32,6 +35,8 @@ pub struct Stars {
 fn dice(seed: u32, night: u32, k: u32) -> f32 { gem_matter::hash(seed ^ night.wrapping_mul(0x9e37_79b1) ^ k.wrapping_mul(0x85eb_ca6b)) }
 /// The number of a night, counted up at noon; and how much of the time from noon to noon is over.
 fn night(s: &Sky) -> u32 { let since = s.clock / crate::tuning::sky::DAY + (crate::tuning::sky::FIRST_HOUR as f64 - 12.) / 24.; (since.floor() + 1.).max(0.) as u32 }
+/// All of it that takes warmth is as hot as it can be without burning.
+fn glows(b: &mut Body) { for i in 0..b.skin.len() { if b.skin[i].held && b.skin[i].stuff.row().warmth.takes > 0. { let frail = b.skin[i].frail; b.warms(i, ALIGHT, frail); } } }
 fn gone(hour: f32) -> f32 { (hour - 12.).rem_euclid(24.) / 24. }
 /// When in a night something falls: between nine in the evening and four.
 fn when(seed: u32, night: u32, k: u32) -> f32 { 0.375 + 0.29 * dice(seed, night, k * 7 + 1) }
@@ -48,7 +53,7 @@ impl World {
 
     /// Somebody has come up: a star that fell while they were below lies there, and is cold.
     pub(crate) fn stars_lay(&mut self) {
-        (self.stars.lights, self.stars.lasts, self.stars.comes, self.stars.lies) = (vec![], vec![], None, None);
+        (self.stars.lights, self.stars.lasts, self.stars.comes, self.stars.body, self.stars.lies) = (vec![], vec![], None, None, None);
         self.stars.was = gone(self.sky.hour);
         if !self.sky.on { return; }
         let n = night(&self.sky);
@@ -106,12 +111,15 @@ impl World {
     }
     /// It is on its way: a light like the others at first, only that it does not go out.
     pub(crate) fn star_comes(&mut self, x: f32, y: f32) {
-        self.stars.comes = Some((x, y, 0.));
+        let mut b = Body::whole(Figure::Fallen);
+        glows(&mut b);
+        (self.stars.comes, self.stars.body) = (Some((x, y, 0.)), Some(Box::new(b)));
         let (to, e) = (V(x - self.player.x, y - self.player.y, 0.), self.empty_sky());
         if self.stars.lights.len() >= AT_ONCE { self.stars.lights.remove(0); self.stars.lasts.remove(0); }
         self.stars.lights.push(Falling { from: (e[0], e[1], e[2]), to: norm(to), t: 0., bright: 1., real: true });
         self.stars.lasts.push(COMES);
     }
+    pub fn star_body(&self) -> Option<&Body> { self.stars.body.as_deref() }
     /// Where it is now, over the ground it will come down on; and how far that is over.
     pub fn star_at(&self) -> Option<(f32, f32, f32, f32)> {
         let (x, y, t) = self.stars.comes?;
@@ -126,7 +134,7 @@ impl World {
         c.2 += DT;
         let (x, y, t) = *c;
         if t < COMES { return; }
-        self.stars.comes = None;
+        (self.stars.comes, self.stars.body) = (None, None);
         let n = night(&self.sky);
         self.star_lands(x, y, n, true);
         self.noise(x, y, HEARD, false);
@@ -140,6 +148,6 @@ impl World {
         let Some(l) = self.lost.iter_mut().find(|l| l.id == id) else { return };
         l.rests = true;
         if let Some(s) = &mut l.shard { s.rooted = true; }
-        if hot { for i in 0..l.body.skin.len() { if l.body.skin[i].held && l.body.skin[i].stuff.row().warmth.takes > 0. { let frail = l.body.skin[i].frail; l.body.warms(i, ALIGHT, frail); } } }
+        if hot { glows(&mut l.body); }
     }
 }

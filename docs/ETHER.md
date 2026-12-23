@@ -44,6 +44,7 @@ met. A missing limb was known to the rules by its zone, creature by creature. Fu
 | Wonders | what there is one of in a run | `core/src/wonders.rs`, `matter/src/wonders.rs`, `tuning::wonders` |
 | Fate | why the player died, what would have helped, what is paid for trying | `core/src/fate.rs`, `ui/src/reckoning.rs`, `tuning::fate` |
 | Satchel | which place on the belt a thing has, and which are empty | `core/src/satchel.rs` |
+| Halls | how a floor's rooms are cut, joined and given a purpose | `core/src/delve/halls.rs`, `delve/house.rs` |
 | Senses | feet, traces, smoke and what is under strain; how stuffs sound | `core/src/tread.rs`, `traces.rs`, `smoke.rs`, `groan.rs`, `audio/src/touch.rs` |
 | The Crown | the last fight: plates, fire, what feeds it | `core/src/crown.rs` |
 | Flow | what runs, what rests on what, gates and what is behind them | `core/src/flow.rs`, `store.rs`, `support.rs`, `events.rs`, `matter/src/holds.rs` |
@@ -115,6 +116,8 @@ crack it (`cracks` in the bank) or fire and water have made it brittle. `mends`:
 long. `drinks`: it is made of what it last crossed, and carries, burns, eats iron or freezes as that does. They are put down after
 everybody else with dice of their own, so a floor and a run draw the same with them or without.
 
+**Halls.** A room is cut, not picked: `delve/halls.rs` draws the columns and rows of a floor uneven and cuts one of ten shapes to the size it gets. `delve/house.rs` makes a floor a house: a porch, a great room at its heart and up to two wings along firm links, each with a purpose that furnishes its rooms. Rooms that suit each other are joined by an open way with an arch at both ends. A hidden way between ordinary rooms has one cracked wall, so whoever reads a Crack must ask whether a Secret room lies behind it. No floor is wider or longer than 128 tiles, the size of the renderer's map.
+
 **What is there and is not said** (`core/src/secrets.rs`, `secrets/tales.rs`). After a floor is laid out, a seed of its own hides things in
 it; the floor is the same with or without them, and nothing the way on needs is among them. A hollow is one or two cells of rock
 behind one wall: it answers a knock, bends flames within three tiles, drinks what is spilt beside it, and opens to whatever breaks
@@ -165,6 +168,33 @@ Nothing is reckoned until something is cut or struck, and only in that room.
 on, and `touch::lands` makes the sound of the two. `audio/src/heap.rs` lets the hardest be heard every 55 ms and makes one rattle of the rest, so
 that a falling hall is a few sounds. Groans say how near the end a thing is, by the strain the rules keep, and a warning (`Creak`, `PillarGives`)
 lasts exactly as long as there is time to get out.
+
+**Whoever has lost what they saw with** goes by the rest (`blind.rs`). A noise comes first. Without one it goes to where it last knew somebody to be
+and strikes at that, touches what is within reach of its body, and every 2.5 s smells the air: whoever stays within 1.2 tiles spreads a scent that
+grows by a quarter tile a second, up to nine, round corners and through doorways, and none in water. Finding nothing, it goes along the walls with a
+hand on them and crosses over after each round. The Crown does the same at its own pace and width.
+
+**Poison and balm.** Poison is a stuff that runs, burns and carries a charge. It gets into whatever has blood or flesh, and more of it through a
+wound; bones, iron, oil and slime take no harm. Whoever has it shows violet, stops to retch, walks slower and loses health until it wears off or
+kills them. It is counted in full cells and never made: what is in a body came off a floor, a blade or a louse. It comes out again with the blood,
+goes on into whoever eats there, and fouls water and blood. A blade drawn through it is good for three cuts; water washes it off, a spark burns it.
+Balm closes flesh and is used up by it, and balm and poison are spent on each other; it is a little slick underfoot. A jar of balm is worth one
+heart, and nothing to whoever is whole. You are warned before poison costs a heart, and it never takes the last one. The Still is a room of
+sleepers, sealed jars, a leak and a flame.
+
+**Hands.** A place to work an edge lists its jobs (`World::bench`), and `work_bench` is the only way to do one of them by name; the table in the ui
+and the tape both go through it. Use does the job itself when there is only one, and asks when there is a choice. Every row of `Hone` is plainly
+better than the bare blade at something. `World::foresee` says whether the power to hand would find anything, by the same finders that do the work,
+so what is shown and what happens cannot disagree. Writings on the wall are drawn from the rows of `MEETINGS` for what is in the room. On the first
+floor of every run `first_settle` lays a worn suit within two doors of the start, with dice of its own, after everything else is laid and never in
+the Warden's room.
+
+**Getting up again has its price.** A husk pays 0.3 of the ether in the free pieces under it each time it rises (`HUSK_RISES_FOR`), so nothing gets
+up for ever. None rises on a live trap or a hot tile. What has come apart leaves the list of creatures ten seconds after it died; its pieces stay.
+
+**Seeing what a change did.** The same program gives the same picture to the byte, so `scripts/eyes.mjs` compares a fixed set of scenes with another
+commit's and lets nothing off. A run is a tape: how it began and what was done to it at each step (`gem_core::tape`), with sums every 60 steps that
+say where another build parts from it. It can be played, compared and filmed. `--example floors` draws a floor from above with all that is on it.
 
 **Three steps of drawing** (`render/src/quality.rs`): full; lighter, with light at half the size; coarse, with the whole scene in pixels twice as
 large. The interface stays sharp at all of them. Unless the player has chosen one, the time between frames decides: a step down that buys nothing
@@ -220,6 +250,12 @@ from above with all that is on it. `look <checkout> <room, biome, creature or th
 **Finding out.** Rules report a meeting with `World::came`; the interface words it from the bank, once, and the handbook shows
 the same words. At the crosshair armour answers with bars and a lost limb with a broken ring.
 
+**Light comes from matter.** How much a body gives is counted from the grains it still holds: those that glow, are hot enough to shine, or burn (`shine.rs`). Cut them out or douse them and the room is darker by as much. A Warden's light is only for the eye; by the Crown's and a sac's the player is seen, and less so as they lose it. The renderer adds up to twelve small lights for whatever else shines, which no rule goes by (`lit.rs`). Eight bodies throw shadows, as tall and as wide as what is left of them (`cast.rs`).
+
+**What was done to a body stays on it.** Burnt, eaten, rusted and frosted are kept beside its grains and are not their colour, so one can go without taking another with it; a body nothing has happened to keeps nothing. They change only how it looks. How each looks comes from the stuff (`gem_matter::looks`), and the renderer adds the inside wherever a neighbour is gone.
+
+**Odd places** (`odd.rs`). A run has a wonder, an odd place or neither, never two. What it has is drawn once, as the run begins, from the seed and from what the player has found before (`Known`, in the records). It goes with the run into its save (`odd=`, `knew=`) and onto its tape (`Start::Knowing`). A typed seed ignores the record. Each finished place adds one chance in eight, up to a half. Once eight stand, one not yet found counts double, and three runs without one make the fourth certain. The last three found are left out. A place is a row in `Odd::row` (weight, floors, `lay`, `step`) and a file in `odd/`; until its row is `ready`, only the lab shows it (`odd SEED name`). Its rooms are plain ones that nobody has to pass through, with two ways out or one that cannot shut. No coffer, tale or hollow is put in them.
+
 ## 3. What comes of it
 
 None of these were written as such:
@@ -243,7 +279,7 @@ None of these were written as such:
 A step of the rules has 16.7 ms, and on the web shares it with the picture on one thread. `cargo run -p gem_core --release
 --example cost` fills the Assay Room until nothing more fits and prints this; `--slow` names the worst steps.
 
-Every blow that takes a life is written down with what mattered about it: iron, from behind, past the plates, what the player stood in. At the last one the world is looked at as it stands, and at most two things are named that were within reach and would have helped. That is asked of the bank, the anatomy and the rules, so whatever comes to kill people later is judged like the rest, and where nothing can be said nothing is. The first time in a run that two stuffs meet by the player's doing pays 4 ether; what comes of something let loose is still the doing of whoever let it for 8 seconds.
+Every blow that takes a life is written down with what mattered about it: iron, from behind, past the plates, what the player stood in. At the last one the world is looked at as it stands, and at most two things are named that were within reach and would have helped. That is asked of the bank, the anatomy and the rules, so whatever comes to kill people later is judged like the rest, and where nothing can be said nothing is. The first time in a run that two stuffs meet by the player's doing pays ether: 100 divided over the whole table, so a longer table does not pay more in all; what comes of something let loose is still the doing of whoever let it for 8 seconds.
 
 The world goes in steps of a sixtieth of a second, whatever the machine draws. A blow holds it for a number of those steps, not of frames, so a fight lasts as long at fifteen frames a second as at sixty. What is left of a long frame after a hold is played, to the nearest step. After a stall at most a tenth of a second is made up, and nothing is owed after that. A press that falls between two steps, or into a hold, is done at the next step, once.
 

@@ -108,7 +108,8 @@ pub fn hide(f: &Floor, weak: &[Weak], busy: &[usize]) -> (Vec<Hollow>, Vec<Stowe
     // Solid all round, so that nothing leads on from it and no room is let into another; and with a place that is on the map
     // not far behind, so that the map has a thickness in it that wants explaining.
     let solid = |x: i32, y: i32| x > 2 && y > 2 && x < f.w - 3 && y < f.h - 3 && (0..9).all(|k| { let i = id(x + k % 3 - 1, y + k / 3 - 1); !f.tiles[i].open() && f.door_at[i] < 0 });
-    let mut found: Vec<(i32, Hollow)> = vec![];
+    let lies = crate::flow::lies(f);
+    let mut found: Vec<((bool, bool), Hollow)> = vec![];
     for a in all.iter().filter(|a| f.made_of(a.room).is_none() && !busy.contains(&a.room)) {
         let into = (-a.out.0, -a.out.1);
         let first = (a.wall.0 + into.0, a.wall.1 + into.1);
@@ -119,7 +120,9 @@ pub fn hide(f: &Floor, weak: &[Weak], busy: &[usize]) -> (Vec<Hollow>, Vec<Stowe
         let flanked = (2..=FLANKED).any(|k| { let (x, y) = (first.0 + into.0 * k, first.1 + into.1 * k); x > 0 && y > 0 && x < f.w && y < f.h && f.tiles[id(x, y)].open() });
         if !flanked { continue; }
         let flame = f.things.iter().any(|t| !t.gone && (t.kind == ThingKind::Torch || t.kind == ThingKind::Brazier && t.on) && (t.x - a.front.0 as f32 - 0.5).hypot(t.y - a.front.1 as f32 - 0.5) < DRAWS * 0.8);
-        found.push((-(flame as i32), Hollow { seam: a.wall, out: a.out, room: a.room, cells, holds: What::Bones, took: vec![], open: false, rung: -9., seeps: -9. }));
+        // Where the floor falls away, what is spilt runs off before the crack has drawn it in, and tells nobody anything.
+        let runs = (0..9).any(|k| { let i = id(a.front.0 + k % 3 - 1, a.front.1 + k / 3 - 1); f.tiles[i].open() && !lies[i] });
+        found.push(((runs, !flame), Hollow { seam: a.wall, out: a.out, room: a.room, cells, holds: What::Bones, took: vec![], open: false, rung: -9., seeps: -9. }));
     }
     found.sort_by_key(|h| h.0);
     let mut hollows: Vec<Hollow> = vec![];
@@ -194,7 +197,8 @@ impl World {
         self.secrets = Secrets::default();
         if self.depth > crate::tuning::FLOORS { return; }
         self.tell_tales();
-        let busy: Vec<usize> = self.secrets.scenes.iter().map(|s| s.room).collect();
+        // Nor is anything walled up, stowed or dug for in an odd place: that has its own to tell.
+        let busy: Vec<usize> = self.secrets.scenes.iter().map(|s| s.room).chain(self.odds.here.iter().flat_map(|h| h.rooms.iter().copied())).collect();
         let (hollows, stowed, lodes) = hide(&self.floor, &self.building.weak, &busy);
         // Rock that has a hole behind it has a face there too.
         for h in &hollows { for c in &h.cells { for k in 0..9 {
@@ -427,7 +431,7 @@ impl World {
             let iron = slots.iter().filter(|s| s.stuff == Stuff::Iron).count().max(1);
             let left = low.len().saturating_sub(EATS) as f32 / iron as f32;
             low.sort_by(|a, b| slots[*a].at.2.total_cmp(&slots[*b].at.2).then(a.cmp(b)));
-            for j in low.into_iter().take(EATS) { p.body.drop(&slots[j], j); }
+            for j in low.into_iter().take(EATS) { p.body.drop(&slots[j], j); p.body.gnawed(plan(Ore::Iron.figure()), j); }
             self.props.push(p);
             if let Some(s) = by { self.came(s, Stuff::Iron, x, y); }
             if left < LETS_GO { self.torn_out(i, BILE); }

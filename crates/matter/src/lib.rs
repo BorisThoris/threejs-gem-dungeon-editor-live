@@ -18,6 +18,7 @@ mod grain;
 pub mod guns;
 pub mod hands;
 pub mod husk;
+pub mod looks;
 pub mod palette;
 pub mod props;
 pub mod rig;
@@ -55,10 +56,23 @@ pub enum Stuff { Bone, Iron, Flesh, Cloth, Wood, Stone, Gold, Gem, Ember, Ether,
     Bile, /// Water that has frozen, and lies where the water lay.
     Ice, /// What grows, from here on: a leaf that lives on water, and what lives on the dead.
     Creeper,
-    Fungus, /// Slag that has met water: a crust that bears a foot.
+    Fungus,
+    /// Slag that has met water: a crust that bears a foot.
     Clinker,
     /// Of what stands rooted under the sky, and grass.
     Leaf,
+    /// It gets into the blood of whatever has any. It burns, and what goes up from it is as bad.
+    Venom,
+    /// It closes flesh, and spends itself on poison.
+    Balm,
+    /// Air that has gone bad: it lies low, and goes off at a flame. It is never anything but air.
+    Damp,
+    /// Iron that knows its shape, and goes back to it when it is warm.
+    Wilful,
+    /// Stone that draws whatever is loose, and iron most.
+    Lode,
+    /// It lives on what it touches, and starves without.
+    Void,
     /// Stone that falls upwards.
     Lightstone }
 
@@ -166,6 +180,10 @@ figures! {
     Olm Chiton
     /// What is rooted in the open, what is left of a tree, and what lies beside that: see `green`.
     Oak Pine Birch Bush Stump Log
+    /// Sealed jars, and what can be seen through the side of each.
+    JarVenom JarBalm JarVoid
+    /// A standing stone with iron stuck all over it.
+    Lodestone
     /// What falls upwards, what holds it down, and how it lies in a wall: see `aloft`.
     Boulder Chain OreLight Fallen
 }
@@ -225,6 +243,8 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         DoorTimber | DoorStone | DoorMoss | DoorCistern | DoorEmber | DoorBone | DoorVault | Bars | Grate | Frame => doors::build(m, f),
         ArmLantern | ArmSword | ArmSpear | ArmAxe | ArmPistol | ArmBlunderbuss | ArmShove => { m.within(hands::place(f), R::ID, |m| hands::build(m, f, act, t)); }
         Forge | Anvil | Tub | Cask | Cauldron | Sac => works::build(m, f, act, t),
+        JarVenom | JarBalm | JarVoid => works::jar(m, f),
+        Lodestone => works::lodestone(m),
         OreIron | OreGold | OreCrystal => ores::build(m, f),
         Sluice | Post | Lamp | Cleat | Boards | Slab => holds::build(m, f, act, t),
         Coffer | Strongbox | Tomb => cases::build(m, f, act, t),
