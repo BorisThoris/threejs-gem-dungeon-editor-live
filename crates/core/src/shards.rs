@@ -316,7 +316,10 @@ impl World {
     /// What is left of a thing that is no longer that thing: it stays where it is, in the way as far as it is high.
     pub(crate) fn leaves_stump(&mut self, i: usize) {
         let t = &self.floor.things[i];
-        let (Some((f, face)), rooted) = (crate::props::stance(t), in_stone(t.kind)) else { return };
+        // In a gap no wider than itself nothing of it stays rooted: whoever cut it down could never get by.
+        let wall = |dx: f32, dy: f32| !self.floor.tile(t.x + dx, t.y + dy).open();
+        let plugs = wall(1., 0.) && wall(-1., 0.) || wall(0., 1.) && wall(0., -1.);
+        let (Some((f, face)), rooted) = (crate::props::stance(t), in_stone(t.kind) && !plugs) else { return };
         if t.kind == ThingKind::Ore { return; }
         let Some(k) = self.props.iter().position(|p| p.thing == i && p.body.left > 0) else { return };
         let (mut b, sunk) = { let p = &mut self.props[k]; let rev = p.body.rev; (std::mem::replace(&mut p.body, Body::of(f, false, rev)), p.sunk) };

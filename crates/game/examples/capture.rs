@@ -115,12 +115,13 @@ impl Reel {
 
 /// Does what a line of words says in the lab, and takes pictures of it.
 ///
-///     at X Y | to X Y (look there) | pitch P | wait S | hit | strike (and no longer than the blow itself) | draw (the pistol) | shoot | shove | hold (the guards stand still from here on) | free
+///     at X Y | to X Y (look there) | pitch P | wait S | hit | strike (and no longer than the blow itself) | draw (the pistol) | shoot | shove | use | hold (the guards stand still from here on) | free
 ///     gear DULL [plates] [crack] (0 to 1 of every edge gone, a suit on, the glass gone) | wield Sword|Spear|Axe|..
 ///     edge Bone|Stone|Gem|Oil|Bile|.. (bound to the blade in hand, or what it is wet with) | store Bone N (to bind) | power Set|Draw|Mend (worked; wait a moment after)
 ///     guard X Y [clad] | beast Warden X Y (any kind) | till Kneel (until one of them does that, for 20 s at most) | asleep (all of them) | rubble X Y | clear (nobody) | strip LegL,ArmR,.. | pour Water X Y | light X Y | wisp X Y (cold: what is wet under it freezes) | blade (fire on it) | pond X Y (standing water, three tiles across) | ether (no powder, a full purse)
 ///     known (every room is on the map) | door SEED Timber (on a real floor from here on, before a door of that biome) | bomb X Y | pillar X Y | cap X Y (full of spores) | weak SEED (on a real floor from here on, with nobody in it, before its first cracked wall)
 ///     secret SEED hollow|flame|Slip|ice|iron|crystal|gold|Statue|Pillar|Crate|Barrel|Charred|Bled|Disarmed|Eaten|Dug (on a real floor from here on, before the first of those) | stand F S (F forward and S to the right of where one stands)
+///     house N (the place above from here on, and the house there with N stuffs known)
 ///     crown SEED (the Crown Chamber from here on) | unhang Heart,ArmL,.. (what the Crown wears over that is shot off)
 ///     open (the nearest gate, in a room that has one) | hollow X Y R (the floor goes down there) | lamp X Y WX WY (and the cleat on a wall that holds it) | post X Y | boards X Y
 ///     roll NAME (films from here on) | rest (stops filming, for setting up; `roll` goes on with the same film)
@@ -149,6 +150,7 @@ fn lab(s: &mut Studio, dir: &str) {
             "wait" => secs = n(1),
             "hit" => (secs, input.attack) = (0.9, true),
             "strike" => (secs, input.attack) = (0.3, true),
+            "use" => (secs, input.use_) = (0.016, true),
             "shove" => (secs, input.shove) = (0.6, true),
             "draw" => { world.equip(gem_core::Weapon::Pistol); secs = 0.8; }
             "shoot" => (secs, input.attack) = (1.3, true),
@@ -193,6 +195,8 @@ fn lab(s: &mut Studio, dir: &str) {
             "secret" => { let (w, at) = gem_core::World::lab_secret(n(1) as u32, w[2]); s.game.view.yaw = w.player.face; println!("{:?} seed {} depth {} in room {}", at, w.seed, w.depth, w.floor.room_of(w.player.x, w.player.y)); *world = w; }
             "stand" => { let (d, side) = (n(1), n(2)); let p = &mut world.player; let (s, c) = p.face.sin_cos(); (p.x, p.y) = (p.x + c * d - s * side, p.y + s * d + c * side); (p.px, p.py) = (p.x, p.y); }
             "wisp" => { world.lab_wisp(n(1), n(2)); }
+            // The yard from here on, with every way out open, and the house as it is with so many stuffs known and every deed done.
+            "house" => *world = World::above_as(5, Delver::ALL[0], 7, Default::default(), gem_core::house::Shown { stuffs: n(1) as usize, deeds: gem_core::Deed::ALL.to_vec() }),
             "crown" => { *world = gem_core::World::lab_crown(n(1) as u32, 0); s.game.view.yaw = world.player.face; }
             "unhang" => for z in gem_matter::Zone::ALL.into_iter().filter(|z| w[1].split(',').any(|n| n == format!("{z:?}"))) { world.lab_unhang(z); },
             "blade" => world.lab_blade(),
