@@ -282,7 +282,8 @@ mod tests {
             (m.hp, m.max_hp, m.wits.wore) = (40, 40, 1.);
             // Asleep he would take it three times as badly.
             m.set(Mode::Stagger);
-            m.strip(&[]);
+            // Nor has he anything in his hand to bring it to him.
+            m.strip(&[Zone::Held]);
             if !iron { bared(&mut m.body); assert!(m.body.worn > 400 && m.armour() == 0. && m.shorn()); } else { assert!(m.armour() == 1. && !m.shorn()); }
             w.lab_pour(Stuff::Water, 9.5, 7.5);
             w.arc(9.5, 7.5);

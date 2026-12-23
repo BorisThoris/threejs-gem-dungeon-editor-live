@@ -478,6 +478,7 @@ impl World {
         // their stuff does, so there the same blow gets less far.
         let mut stopped = 0.;
         let keen = self.sim.edge.map_or(1., |e| e.0);
+        // Stone bound on a blade breaks the plate itself, and is felt under it as well.
         let hammer = self.hammers();
         let solid = anatomy(f).hard;
         let mut binds = [1.; 5];
@@ -494,7 +495,7 @@ impl World {
                 } else { 1. };
                 // One inside stands for more than itself; and what is the same all through closes on a blade, if it is timber or iron.
                 let hard = if blow.built { hard * binds[skin[i].stuff.breaks() as usize] * if slots[i].core { crate::tuning::shards::CORE_WEIGHS } else { 1. } } else { hard };
-                let hard = crate::blows::costs(force, thrust, &slots[i], &skin[i], keen, hard, left);
+                let hard = if hammer { hard } else { crate::blows::costs(force, thrust, &slots[i], &skin[i], keen, hard, left) };
                 left -= hard;
                 // Of what is hard all through, only what it costs beyond flesh was stopped.
                 // On a big one what is brittle stops nothing: it goes, and what is under it is hit.
