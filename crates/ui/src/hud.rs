@@ -64,13 +64,14 @@ impl Hud {
 
 /// A button on the pad, by its name on the glyph.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum PadButton { A, B, X, Y, Lb, Rb, Lt, Rt, Up, Right, Down, Left, Start, Back, LeftStick, RightStick, LeftClick }
+pub enum PadButton { A, B, X, Y, Lb, Rb, Lt, Rt, Up, Right, Down, Left, Start, Back, LeftStick, RightStick, LeftClick, /// The right bumper while the left one is held.
+    BothB }
 /// The pad layout every prompt assumes; the shell reads its pad through this too, so the two cannot disagree.
 /// Not binds: Start pauses, and pressing the right stick opens the map. In menus A accepts and B goes back.
 pub fn pad_button(b: Bind) -> PadButton {
     use PadButton::*;
     match b {
-        Bind::Up | Bind::Down | Bind::Left | Bind::Right => LeftStick, Bind::Use => A, Bind::Attack => Rt, Bind::Shove => Lt, Bind::Lamp => X, Bind::Bar => B, Bind::Mark => Rb,
+        Bind::Up | Bind::Down | Bind::Left | Bind::Right => LeftStick, Bind::Use => A, Bind::Attack => Rt, Bind::Shove => Lt, Bind::Lamp => X, Bind::Bar => B, Bind::Mark => BothB, Bind::Power => Rb,
         Bind::Sprint => Lb, Bind::DropKey => LeftClick, Bind::Inventory => Back, Bind::Slot1 => Up, Bind::Slot2 => Right, Bind::Slot3 => Down, Bind::Slot4 => Left, Bind::NextWeapon => Y,
     }
 }
@@ -94,7 +95,7 @@ pub fn pad_glyph(pen: &mut Pen, x: f32, y: f32, b: PadButton) -> f32 {
     match b {
         A => { face_button(pen, x, y, "A"); 11. } B => { face_button(pen, x, y, "B"); 11. } X => { face_button(pen, x, y, "X"); 11. } Y => { face_button(pen, x, y, "Y"); 11. }
         Lb => word(Nine::Pad, "LB"), Rb => word(Nine::Pad, "RB"), Lt => word(Nine::Trigger, "LT"), Rt => word(Nine::Trigger, "RT"),
-        LeftStick => { face_button(pen, x, y, "L"); 11. } RightStick => { face_button(pen, x, y, "R"); 11. } LeftClick => word(Nine::Pad, "L3"),
+        LeftStick => { face_button(pen, x, y, "L"); 11. } RightStick => { face_button(pen, x, y, "R"); 11. } LeftClick => word(Nine::Pad, "L3"), BothB => { word(Nine::Pad, "LB"); pen.nine(Nine::Pad, r(x + 18., y, 17., 12.), WHITE); let w = pen.width("RB"); pen.text(x + 18. + ((17. - w) / 2.).ceil(), y + 2., "RB", WHITE, On::Bare); 35. }
         Start => { pen.icon(Icon::PadStart, x, y + 2.); 13. } Back => { pen.icon(Icon::PadBack, x, y + 2.); 13. }
         Up | Right | Down | Left => {
             pen.icon(Icon::PadDpad, x, y + 1.);
@@ -106,7 +107,7 @@ pub fn pad_glyph(pen: &mut Pen, x: f32, y: f32, b: PadButton) -> f32 {
         }
     }
 }
-pub fn pad_width(b: PadButton) -> f32 { use PadButton::*; match b { Lb | Rb | Lt | Rt | LeftClick => 17., Start | Back => 13., _ => 11. } }
+pub fn pad_width(b: PadButton) -> f32 { use PadButton::*; match b { Lb | Rb | Lt | Rt | LeftClick => 17., BothB => 35., Start | Back => 13., _ => 11. } }
 /// Mouse buttons are drawn, not named: the shell calls them "Left mouse" and "Right mouse".
 fn mouse(name: &str) -> Option<Icon> { match name { "Left mouse" => Some(Icon::MouseL), "Right mouse" => Some(Icon::MouseR), _ => None } }
 

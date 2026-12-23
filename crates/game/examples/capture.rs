@@ -117,6 +117,7 @@ impl Reel {
 ///
 ///     at X Y | to X Y (look there) | pitch P | wait S | hit | draw (the pistol) | shoot | shove | hold (the guards stand still from here on) | free
 ///     gear DULL [plates] [crack] (0 to 1 of every edge gone, a suit on, the glass gone) | wield Sword|Spear|Axe|..
+///     edge Bone|Stone|Gem|Oil|Bile|.. (bound to the blade in hand, or what it is wet with) | store Bone N (to bind) | power Set|Draw|Mend (worked; wait a moment after)
 ///     guard X Y [clad] | beast Warden X Y (any kind) | till Kneel (until one of them does that, for 20 s at most) | clear (nobody) | strip LegL,ArmR,.. | pour Water X Y | light X Y | wisp X Y (cold: what is wet under it freezes) | blade (fire on it) | pond X Y (standing water, three tiles across) | ether (no powder, a full purse)
 ///     known (every room is on the map) | door SEED Timber (on a real floor from here on, before a door of that biome) | bomb X Y | pillar X Y | cap X Y (full of spores) | weak SEED (on a real floor from here on, with nobody in it, before its first cracked wall)
 ///     roll NAME (films from here on) | rest (stops filming, for setting up; `roll` goes on with the same film)
@@ -180,6 +181,15 @@ fn lab(s: &mut Studio, dir: &str) {
             "weak" => { *world = gem_core::World::lab_weak(n(1) as u32); s.game.view.yaw = world.player.face; }
             "wisp" => { world.lab_wisp(n(1), n(2)); }
             "blade" => world.lab_blade(),
+            // An edge, or what a blade is wet with; so much of something to bind; and a power, worked.
+            "edge" => world.lab_edge(stuff(1)),
+            "store" => world.lab_store(stuff(1), n(2) as u16),
+            "power" => {
+                world.player.craft.power = *gem_core::powers::Power::ALL.iter().find(|p| p.name().to_lowercase() == w[1].to_lowercase()).expect("a power");
+                world.player.ether = world.player.ether.max(60.);
+                input.power = true;
+                secs = 0.05;
+            }
             // Another seed, or the walls and the floor would not be looked at again.
             "pond" => { for y in 0..3 { for x in 0..3 { let i = world.floor.idx(n(1) + x as f32 - 1., n(2) + y as f32 - 1.); world.floor.tiles[i] = gem_core::map::Tile::Water; } } world.floor.seed ^= 1; }
             "panel" => s.game.inspect(w.get(1) != Some(&"off")),

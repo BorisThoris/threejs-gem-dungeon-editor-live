@@ -41,7 +41,9 @@ fn traits(s: Stuff) -> String {
         if g.light > 0 { t.push("Shines, on you as well."); }
         if g.holds { t.push("What lies in it lies still."); }
     }
-    t.join(" ")
+    let mut t = t.join(" ");
+    if let Some(h) = s.hone() { t += &format!(" As an edge: {}.", h.says); }
+    t
 }
 /// The whole page, and how many of its meetings are still to be found out.
 fn page(s: Stuff, known: &Learnt) -> (String, usize) {

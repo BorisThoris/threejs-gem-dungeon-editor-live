@@ -16,6 +16,8 @@ pub struct Prop { /// Its place in `floor.things`.
     pub sunk: f32, rests: f32, speed: f32 }
 impl Prop {
     fn new(thing: usize, f: Figure, holds: Option<Stuff>) -> Prop { Prop { thing, body: Body::of(f, true, 0), holds, left: if holds.is_some() { BARREL_HOLDS } else { 0. }, hole: (0., 0.), sunk: 0., rests: 0., speed: 0. } }
+    /// As it was made, but for what has run out of it.
+    pub(crate) fn make_whole(&mut self, f: Figure) { (self.body, self.hole, self.sunk, self.rests, self.speed) = (Body::of(f, true, self.body.rev), (0., 0.), 0., 0., 0.); }
     /// Too little is left of it to stand.
     pub(crate) fn fell(&self) -> bool { self.body.left as f32 / (self.body.skin.len() as f32) < PROP_STANDS || self.body.share(Zone::Heart) < 0.2 }
     /// It rests on the lowest of what is left of it, as `parts` has it stand now. A splinter or two will not carry it.

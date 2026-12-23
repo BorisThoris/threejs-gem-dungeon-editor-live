@@ -37,6 +37,7 @@ met. A missing limb was known to the rules by its zone, creature by creature. Fu
 | Minds, Salvage | what a creature does with what is left of it and with what lies about | `core/src/minds.rs`, `salvage.rs` |
 | Finding out | what the player has seen, and whose fire it was | `core/src/learn.rs`, `blame.rs`; the words in `ui/src/lessons.rs`, `handbook.rs` |
 | Growth, Appetite | what spreads and lives on what; what small creatures go for | `core/src/growth.rs`, `appetite.rs` |
+| Craft, Powers | what the player has salvaged, what is bound to an edge; Set, Draw and Mend | `core/src/craft.rs`, `powers.rs` |
 | Inspector | what is under a line of sight, and the colours the lens shows | `core/src/inspect.rs` |
 | Assay Room | one of everything, a workbench, and why it happened | `core/src/lab.rs`, `bench.rs`, `tries.rs`, `why.rs`, `scene.rs` |
 
@@ -86,6 +87,13 @@ shine, hold and burn is `Row.grows`. They spread only to a cell where there is f
 Small life has appetites: `APPETITES` says who wants what, from how far and what they do with it, and one rule reads it. What
 is eaten is not gone: a creature keeps the grains in its maw until it lets them fall or is cut open. A made room that nobody
 has entered stays as it was left, so whoever walks into the rot walks into the middle of a meal.
+
+**Working matter.** What the player breaks loose is theirs to keep: a grain that is worth no ether goes to the store
+(`craft.rs`), at most 600 of each stuff. At a forge, an anvil or live coals a stored stuff is bound to the edge of the blade in
+hand, and what it then does is its `Hone` row in the bank: how it bites, cuts, weighs, chips, blunts and shatters. Oil and bile
+are coats, taken by dipping, and are used up. Three powers (`powers.rs`) are paid for in ether. Set stills what runs, burns or is
+hot; Draw pulls what is loose; Mend regrows bonds, whoever they belong to. Each asks the bank and the anatomy what it has met,
+never a name. Nothing is made from nothing: what Mend regrows is written down in `sim.owing`, and salvage pays that first.
 
 **Finding out.** Rules report a meeting with `World::came`; the interface words it from the bank, once, and the handbook shows
 the same words. At the crosshair armour answers with bars and a lost limb with a broken ring.
@@ -138,8 +146,8 @@ Budget: all of it at once stays under 2 ms in the middle and 8 ms at the 99th, n
 
 Each is playable by itself. The first is this branch.
 
-Done: the slice, the building, heat, the player as matter, rooms made of something, creatures that rebuild, finding out, living things, the
-playground.
+Done: the slice, the building, heat, the player as matter, rooms made of something, creatures that rebuild, finding out,
+living things, the playground, working matter.
 
 Being built, each on its own branch from there:
 
@@ -147,9 +155,8 @@ Being built, each on its own branch from there:
 2. **Beings.** A golem, a clockwork guard and a slime, as data.
 3. **The Crown** as a structure with a fire in it, not a bar with phases.
 4. **Secrets** that are there to be read: hollow walls, veins, things inside things, rooms where something happened.
-5. **Working matter.** Salvage, edges put on by hand, and powers paid for in ether.
-6. **Senses.** Sound and surfaces out of the bank's rows.
-7. **Flow.** Water that runs, floods, and one rule for what stands on what.
+5. **Senses.** Sound and surfaces out of the bank's rows.
+6. **Flow.** Water that runs, floods, and one rule for what stands on what.
 
 ## 7. How the old was moved
 

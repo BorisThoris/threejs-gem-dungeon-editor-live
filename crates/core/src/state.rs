@@ -32,6 +32,8 @@ pub struct Player {
     pub sees: f32,
     /// What is wearing out: edges, plates, the lantern's glass.
     pub gear: crate::gear::Gear,
+    /// What has been gathered to work with, and the power to hand.
+    pub craft: crate::craft::Craft,
     /// The satchel. The first four are the belt.
     pub items: Vec<Item>, pub slots: usize, pub known: Vec<Item>, pub relics: Vec<Relic>,
     pub swift_until: f32, pub mire_until: f32, pub gloom_until: f32,
@@ -201,7 +203,15 @@ pub enum Ev {
     IceBreaks, /// Something with no weapon draws itself together to throw itself at you. n: 1 with its head down, 0 from the ground.
     Gather, /// Something grown is cut down. n: how many cells.
     Reap, /// A spore cap has felt somebody, and then it goes.
-    Swell, Burst, Notice,
+    Swell, Burst,
+    /// Something is on the blade that was not. n: which Stuff.
+    Bound,
+    /// The last of it is off again. n: which Stuff. cells: how many grains went at once.
+    EdgeGoes,
+    /// A power has done something there; and another one comes to hand. n: which.
+    Worked,
+    PowerTurns,
+    Notice,
 }
 
 /// One step's worth of intent, filled in by the shell. The booleans past `sprint` are true for one step per press.
@@ -217,9 +227,11 @@ pub struct Input {
     pub next: bool, pub prev: bool,
     /// 1..=4 to use that belt slot, 0 for none.
     pub slot: u8,
+    /// Down for as long as the button is: a tap works the power to hand, and holding brings the next.
+    pub power: bool,
 }
 impl Default for Input {
-    fn default() -> Self { Self { mx: 0., my: 0., pitch: 0., aim: None, sprint: false, attack: false, shove: false, use_: false, lamp: false, bar: false, mark: false, drop_key: false, next: false, prev: false, slot: 0 } }
+    fn default() -> Self { Self { mx: 0., my: 0., pitch: 0., aim: None, sprint: false, attack: false, shove: false, use_: false, lamp: false, bar: false, mark: false, drop_key: false, next: false, prev: false, slot: 0, power: false } }
 }
 
 /// Where the player's eyes are pointed. The shell owns it, so looking is as smooth as the screen; the rules only ever hear

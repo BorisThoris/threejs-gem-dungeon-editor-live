@@ -34,12 +34,13 @@ impl World {
         let k = self.floor.door_at[self.floor.idx(x + angle.cos() * (far + 0.01), y + angle.sin() * (far + 0.01))];
         (k >= 0 && plain(&self.floor.doors[k as usize])).then_some(k as usize)
     }
-    fn leaf(&mut self, i: usize) -> Leaf {
+    pub(crate) fn leaf(&mut self, i: usize) -> Leaf {
         match self.building.leaves.iter().position(|l| l.door == i) { Some(k) => self.building.leaves.swap_remove(k), None => Leaf { door: i, body: Body::of(figure(&self.floor, &self.floor.doors[i]), true, 0), lit: false } }
     }
 
     /// A blow on a door. How far it goes in is for what the door is made of to say.
     pub(crate) fn batter(&mut self, i: usize, damage: i32, angle: f32, cut: Cut) {
+        self.thaw_door(i);
         let mut l = self.leaf(i);
         let f = hang(&self.floor, &self.floor.doors[i], &mut self.sim.pose);
         let (x, y) = self.floor.doors[i].center();

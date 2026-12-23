@@ -41,6 +41,8 @@ impl Skin {
     pub(crate) fn loose(&self, x: f32, y: f32, h: f32, v: (f32, f32, f32), iron: bool) -> Grain { Grain { iron, heat: self.heat as f32 / 255., worth: self.worth, ..Grain::new(x, y, h, v, self.rgb, self.stuff, Mind::Fly) } }
 }
 
+/// The colour of frost.
+const RIME: [f32; 3] = [206., 232., 250.];
 /// The grains a creature is holding. Nothing is stored for one that has never been touched.
 #[derive(Clone, Default, Debug)]
 pub struct Body { pub skin: Vec<Skin>, pub left: u32, /// Grains held and places there are, by zone.
@@ -136,6 +138,17 @@ impl Body {
         if self.skin[i].heat / 8 != heat / 8 { self.touch(i); }
         (self.skin[i].heat, self.skin[i].frail) = (heat, frail);
         self.warm = self.warm.max(1);
+    }
+    /// White with cold, in patches, or its own colour again.
+    pub(crate) fn rime(&mut self, p: &Plan, i: usize, on: bool) {
+        if self.skin[i].stuff != p.slots[i].stuff { return; }
+        let (own, at) = (p.slots[i].rgb, p.slots[i].at);
+        // Leaves of it, a hand across, thicker here and there, and never in rows.
+        let (x, y) = (at.0 + at.1 * 0.6, at.2);
+        let leaf = (x * 8. + 2.6 * (y * 4.7 + 1.).sin()).sin() + 0.7 * (y * 11. + 2.2 * (x * 6.1).sin()).sin();
+        let thick = if on { 0.22 + 0.5 * (leaf / 1.7).max(0.) } else { 0. };
+        self.skin[i].rgb = std::array::from_fn(|k| (own[k] as f32 + (RIME[k] - own[k] as f32) * thick) as u8);
+        self.touch(i);
     }
     /// No more fire on it.
     pub(crate) fn douse(&mut self) { for i in 0..self.skin.len() { if self.skin[i].heat > ALIGHT { self.skin[i].heat = 0; self.touch(i); } } self.hot = 0; }
@@ -406,12 +419,13 @@ impl World {
         // their stuff does, so there the same blow gets less far.
         let mut stopped = 0.;
         let keen = self.sim.edge.map_or(1., |e| e.0);
+        let hammer = self.hammers();
         if share < 1. && (blow.built || b.worn > 0) {
             s.order[..n].sort_unstable();
             let (mut left, mut k) = (budget, 0);
             while k < n && left > 0. {
                 let i = s.order[k] as u32 as usize;
-                let hard = if slots[i].worn || blow.built { let r = skin[i].stuff.row(); if skin[i].frail > 0 { BRITTLE_COSTS } else if matches!(cut, Cut::Ball { .. }) { r.ball / keen } else { r.edge / keen } } else { 1. };
+                let hard = if slots[i].worn || blow.built { let r = skin[i].stuff.row(); if skin[i].frail > 0 { BRITTLE_COSTS } else if matches!(cut, Cut::Ball { .. }) { r.ball / keen } else if hammer { r.ball } else { r.edge / keen } } else { 1. };
                 left -= hard;
                 if slots[i].worn { stopped += hard; }
                 k += 1;
@@ -571,6 +585,37 @@ impl World {
             self.say("Enough of them to make one more of you.");
         }
     }
+    /// Every loose grain within `r` of a place that would be taken in close by sets out from there. Says how many.
+    pub(crate) fn reel_in(&mut self, at: (f32, f32), r: f32) -> usize {
+        let mut n = 0;
+        for k in 0..self.grains.len() {
+            let g = self.grains[k];
+            if g.mind == Mind::Reel || g.iron || g.heat > 0.8 || (g.x - at.0).hypot(g.y - at.1) > r || g.worth > self.room() || g.worth <= 0. && !self.salvages(g.stuff) || !self.seen(g.x, g.y) { continue; }
+            self.lift(k);
+            let g = &mut self.grains[k];
+            (g.mind, g.t, g.pinned, g.host) = (Mind::Reel, 0., false, (whim(k) < 0.5) as u32);
+            self.sim.coming += g.worth;
+            let s = g.stuff;
+            self.sim.salvaging.add(s, 1);
+            n += 1;
+        }
+        n
+    }
+    /// Nothing lies on a tile any more: what did is beside it, on the player's side.
+    pub(crate) fn clear_tile(&mut self, x: i32, y: i32) {
+        let on = |a: f32, b: f32| a.floor() as i32 == x && b.floor() as i32 == y;
+        let (px, py) = (self.player.x, self.player.y);
+        for k in 0..self.grains.len() {
+            if !on(self.grains[k].x, self.grains[k].y) { continue; }
+            self.lift(k);
+            let g = &mut self.grains[k];
+            for _ in 0..16 { if !on(g.x, g.y) { break; } let d = (px - g.x).hypot(py - g.y).max(0.01); g.x += (px - g.x) / d * 0.15; g.y += (py - g.y) / d * 0.15; }
+            if on(g.x, g.y) { (g.x, g.y) = (px, py); }
+            (g.mind, g.t, g.host) = (Mind::Fly, 0., 0);
+        }
+        self.pools.drain(x, y, f32::MAX, |_| true);
+        self.fires.retain(|f| (f.x, f.y) != (x, y));
+    }
     /// What the purse can still take, counting what is on its way.
     fn room(&self) -> f32 { if self.phase != Phase::Play { 0. } else if self.player.lives < self.player.max_lives { f32::MAX } else { (ETHER_MAX - self.player.ether - self.sim.coming).max(0.) } }
 
@@ -602,6 +647,8 @@ impl World {
         self.pull();
         self.mend();
         self.gear_step();
+        self.craft_step();
+        self.powers_step();
         // A dry lamp drinks.
         let p = &mut self.player;
         if p.lamp_up && p.oil < 1. && p.ether > 0. { p.oil = 1.; p.ether = (p.ether - LAMP_DRINKS * DT).max(0.); }
@@ -622,8 +669,9 @@ impl World {
         self.sim.view.clear();
         self.sim.view.resize(self.floor.tiles.len(), 0);
         self.sim.coming = 0.;
+        self.sim.salvaging.clear();
         for g in &self.grains {
-            if g.mind == Mind::Reel { self.sim.coming += g.worth; }
+            if g.mind == Mind::Reel { self.sim.coming += g.worth; self.sim.salvaging.add(g.stuff, 1); }
             if g.mind != Mind::Creep || g.host != 0 || g.iron { continue; }
             let i = self.floor.idx(g.x, g.y);
             if spot[i] == 0 { crowd.push(Crowd { x: g.x.floor() + 0.5, y: g.y.floor() + 0.5, n: 0, worth: 0., to: None }); spot[i] = crowd.len() as u16; }
@@ -669,10 +717,11 @@ impl World {
             let ahead = dx * look.0 + dy * look.1;
             // Whoever looks at them from close by has them: out of the air too, if they are long about falling.
             let ripe = match g.mind { Mind::Fly => 0.35 + 0.7 * whim(k), Mind::Lie | Mind::Creep => 0.1 + 0.4 * whim(k), _ => f32::MAX };
-            if think && g.worth > 0. && g.heat <= 0.8 && g.t > ripe && d < UNRAVEL_REACH && (d < 0.8 || ahead > d * wide) && g.worth <= self.room() && self.seen(g.x, g.y) {
+            if think && (g.worth > 0. || self.salvages(g.stuff)) && g.heat <= 0.8 && g.t > ripe && d < UNRAVEL_REACH && (d < 0.8 || ahead > d * wide) && g.worth <= self.room() && self.seen(g.x, g.y) {
                 self.lift(k);
                 (g.mind, g.t, g.pinned, g.host) = (Mind::Reel, 0., false, (whim(k) < 0.5) as u32);
                 self.sim.coming += g.worth;
+                self.sim.salvaging.add(g.stuff, 1);
                 self.grains[k] = g;
                 k += 1;
                 continue;
@@ -771,7 +820,8 @@ impl World {
                     if d < 0.55 || g.t > 1.2 {
                         got += g.worth;
                         from = (from.0 + g.x, from.1 + g.y, from.2 + g.h, from.3 + 1.);
-                        self.fly_to_glass(&g, 0.);
+                        self.salvage(g.stuff);
+                        self.fly_to_glass(&g, if g.worth > 0. { 0. } else { 3. });
                         gone = true;
                     }
                 }
