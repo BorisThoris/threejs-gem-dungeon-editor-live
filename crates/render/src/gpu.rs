@@ -32,7 +32,7 @@ pub const PICTURE: TextureFormat = TextureFormat::Rgba8Unorm;
 macro_rules! wgsl { ($($f:literal),+) => { concat!($(include_str!(concat!("shaders/", $f, ".wgsl")), "\n"),+) } }
 /// Name, source, and the entry points a pipeline uses; the tests translate the same list to GLSL.
 pub const SHADERS: [(&str, &str); 11] = [
-    ("level", wgsl!("common", "level")), ("sprite", wgsl!("common", "sprite")), ("light", wgsl!("common", "light")), ("compose", wgsl!("common", "compose")),
+    ("level", wgsl!("common", "rock", "level")), ("sprite", wgsl!("common", "sprite")), ("light", wgsl!("common", "light")), ("compose", wgsl!("common", "compose")),
     ("fx", wgsl!("common", "fx")), ("bloom", wgsl!("common", "bloom")), ("final", wgsl!("common", "final")), ("ui", wgsl!("common", "ui")), ("hand", wgsl!("common", "hand")), ("window", wgsl!("common", "window")), ("grain", wgsl!("common", "grain")),
 ];
 
@@ -185,7 +185,7 @@ impl Gpu {
             primitive: PrimitiveState::default(), depth_stencil: depth(true, CompareFunction::Less), multisample: MultisampleState::default(), multiview_mask: None, cache: None,
         });
         let pipes = Pipes { body,
-            level: pipe("level", &m[0], "fs", &[inst(size_of::<Slab>(), &vertex_attr_array![0 => Float32x4, 1 => Float32x2, 2 => Uint8x4, 3 => Sint16x4, 4 => Snorm8x4, 5 => Snorm8x4])], &gbuffer, depth(true, CompareFunction::LessEqual)),
+            level: pipe("level", &m[0], "fs", &[inst(size_of::<Slab>(), &vertex_attr_array![0 => Float32x4, 1 => Float32x2, 2 => Uint8x4, 3 => Sint16x4, 4 => Snorm8x4, 5 => Snorm8x4, 6 => Snorm8x4, 7 => Snorm8x4])], &gbuffer, depth(true, CompareFunction::LessEqual)),
             sprite: pipe("sprite", &m[1], "fs", &[inst(size_of::<Stamp>(), &vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Uint16x4, 3 => Sint16x2, 4 => Unorm8x4, 5 => Unorm8x4])], &gbuffer, depth(true, CompareFunction::LessEqual)),
             grain: pipe("grain", &m[10], "fs", &[inst(size_of::<Dot>(), &vertex_attr_array![0 => Uint16x4, 1 => Unorm8x4, 2 => Uint8x4])], &gbuffer, depth(true, CompareFunction::Less)),
             light: pipe("light", &m[2], "fs", &[inst(size_of::<Glow>(), &vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4])], &[blend(hdr, BlendFactor::One, BlendFactor::One)], None),

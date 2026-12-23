@@ -3,7 +3,8 @@ struct In {
     @location(0) pos: vec4f, @location(1) size: vec2f, // w: height of the ground the wall stands on
     @location(3) lift: vec4i, // how much higher each corner is than the rectangle's, in 256ths
     @location(4) east: vec4f, @location(5) south: vec4f, // how steeply the ground falls that way at each corner, in one and a halves
-    @location(2) meta_: vec4u, // kind (0 floor, 1 ceiling, 2..5 wall facing east, south, west, north, 6 water), layer, neighbours, spare
+    @location(6) north: vec4f, @location(7) under: vec4f, // how far each corner is moved east and south, in halves: of a wall, first its top
+    @location(2) meta_: vec4u, // kind (0 floor, 1 ceiling, 2..5 wall facing east, south, west, north, 6 water), layer, neighbours, spare: over 127 out of doors, 1 in a cave
 }
 struct Mid {
     @builtin(position) clip: vec4f, @location(0) at: vec3f, @location(1) uv: vec2f,
@@ -28,6 +29,16 @@ struct Surface { @location(0) color: vec4f, @location(1) shape: vec4f }
         default: { at.x += c.x * v.size.x; at.y += c.y * v.size.y; }
     }
     let k = u32(c.x + 2.0 * c.y);
+    if (v.meta_.w == 1u) {
+        // Nothing in a cave is square, so nor is what is behind it.
+        switch v.meta_.x {
+            case 1u: { away = e.z > f32(max(max(v.lift.x, v.lift.y), max(v.lift.z, v.lift.w))) / 256.0; }
+            case 2u: { away = e.x < -0.5; } case 3u: { away = e.y < -0.5; }
+            case 4u: { away = e.x > 0.5; } case 5u: { away = e.y > 0.5; } default: {}
+        }
+        let by = select(v.north, v.under, k > 1u);
+        at += vec3f(select(by.xy, by.zw, (k & 1u) == 1u) * 0.5, 0.0);
+    }
     at.z += f32(v.lift[k]) / 256.0;
     var o: Mid;
     o.lean = vec2f(v.east[k], v.south[k]) * 1.5;
@@ -62,8 +73,10 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
     let s = squeeze(select(dpdx(flat_uv), dpdx(wall_uv), wall) * size, select(dpdy(flat_uv), dpdy(wall_uv), wall) * size);
     let gx = vec2f(s.fine / size.x, 0.0); let gy = vec2f(0.0, s.fine / size.y);
     var color = vec3f(0.0); var aux = vec4f(0.0);
-    let wild = m.meta_.w > 127u;
-    for (var k = 0; k < select(s.looks, 0, wild); k++) {
+    let wild = m.meta_.w > 127u; let cave = m.meta_.w == 1u && !water;
+    var facet = normalize(cross(dpdx(m.at), dpdy(m.at)));
+    if (dot(facet, g.eye.xyz - m.at) < 0.0) { facet = -facet; }
+    for (var k = 0; k < select(s.looks, 0, wild || cave); k++) {
         let q = uv + s.along / size * ((f32(k) + 0.5) / f32(s.looks) - 0.5);
         if (wall) { color += textureSampleGrad(wall_color, chunky, q, layer, gx, gy).rgb; aux += textureSampleGrad(wall_aux, chunky, q, layer, gx, gy); }
         else { color += textureSampleGrad(flat_color, chunky, q, layer, gx, gy).rgb; aux += textureSampleGrad(flat_aux, chunky, q, layer, gx, gy); }
@@ -86,9 +99,15 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
         }
     }
 
+    if (cave) {
+        let along = vec2f(dot(m.at, side), m.at.z);
+        let r = rock(layer % 6, select(select(0, 1, kind == 1u), 2, wall), m.at, select(m.at.xy, along, wall), side, top, select(facet, normalize(vec3f(m.lean, 1.0)), kind == 0u));
+        color = r.color; n = r.n; gloss = r.gloss; glow = r.glow;
+    }
+
     // Big soft patches of wear, so an eight-tile pattern never reads as one.
     color *= 0.82 + 0.36 * noise(select(m.at.xy, vec2f(dot(m.at, side), m.at.z), wall) * 0.6 + 7.0);
-    let l = m.uv.x * m.size.x; let r = (1.0 - m.uv.x) * m.size.x; let u = m.uv.y * m.size.y; let d = (1.0 - m.uv.y) * m.size.y;
+    let l = m.uv.x * m.size.x; let r = (1.0 - m.uv.x) * m.size.x; let u = m.uv.y * m.size.y; let d = select((1.0 - m.uv.y) * m.size.y, m.at.z - m.base, cave && wall);
     var ao = 1.0;
     if ((by & 1u) != 0u) { ao *= nook(l, 0.5); }
     if ((by & 2u) != 0u) { ao *= nook(r, 0.5); }
@@ -101,7 +120,7 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
         if ((by & 10u) == 0u && (by & 128u) != 0u) { ao *= nook(max(r, d), 0.6); }
     } else {
         // Damp climbs from the floor.
-        if (!wild) { color *= mix(0.72, 1.0, smoothstep(0.0, 0.7, d)); }
+        if (!wild && !cave) { color *= mix(0.72, 1.0, smoothstep(0.0, 0.7, d)); }
         let k = broken(m.at, out_, color, n);
         color = k.color; n = k.n; glow *= k.whole; gloss *= k.whole;
     }

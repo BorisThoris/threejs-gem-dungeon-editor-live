@@ -198,3 +198,52 @@ impl Floor {
         f
     }
 }
+
+/// How deep a ravine is cut, and how much its floor climbs from tile to tile on the way out at either end. In sixteenths.
+const DEEP: i32 = 42;
+const CLIMB_OUT: i32 = 5;
+
+impl Floor {
+    /// A ravine and nobody in it: two banks, a cut between them that one can walk the length of and come up from at both ends, and
+    /// in the middle the place for a bridge. Says where that is: the last tile of each bank, north and south, on one column.
+    pub fn ravine(seed: u32) -> (Floor, [(i32, i32); 2]) {
+        const EDGE: i32 = 3;
+        let (w, h) = (44, 23);
+        let mut rng = Rng::named(seed, "ravine");
+        let salt = rng.next();
+        let biome = [Biome::Stone, Biome::Moss, Biome::Cistern, Biome::Ember, Biome::Bone, Biome::Timber][seed as usize % 6];
+        let room = Room { id: 0, kind: RoomKind::Start, cx: 0, cy: 0, x: EDGE, y: EDGE, w, h, dist: 0, biome, links: vec![], name: "The Ravine", visited: true, charted: false, marked: false, felt: false };
+        let mut f = blank(seed, 1, w + EDGE * 2, h + EDGE * 2, vec![room]);
+        f.plan = Plan { sites: vec![Site { shape: Shape::Cave, ..Default::default() }], ..Default::default() };
+        (f.toll, f.soil) = (0, vec![Soil::Built; f.tiles.len()]);
+        // It winds, slowly enough that one never sees the whole of it from below; five to seven tiles from lip to lip.
+        let mid = |x: i32| h / 2 - 3 + lumps(salt, x, 0, 9, 6);
+        let lips = |x: i32| { let (m, wide) = (mid(x), 5 + lumps(salt ^ 6, x, 0, 5, 2)); (m - wide / 2, m - wide / 2 + wide) };
+        let bridge = w / 2;
+        for y in 0..h { for x in 0..w {
+            // The rock comes in raggedly from above and below, and closes round either end.
+            let round = { let e = x.min(w - 1 - x); if e < 6 { (6 - e) * (6 - e) / 7 } else { 0 } };
+            let (over, under) = (round + lumps(salt ^ 7, x, 0, 3, 3), round + lumps(salt ^ 8, x, 0, 3, 3));
+            if y < over || y >= h - under { continue; }
+            let i = ((y + EDGE) * f.w + x + EDGE) as usize;
+            let (a, b) = lips(x);
+            let low = (a..b).contains(&y).then(|| -DEEP.min((x.min(w - 1 - x) - 5).max(0) * CLIMB_OUT));
+            // The stream keeps to one side of the bottom, where it is deepest; the other is a way.
+            let wet = low == Some(-DEEP) && y >= b - 2 - (lumps(salt ^ 9, x, 0, 4, 2) > 0) as i32;
+            (f.tiles[i], f.room_at[i], f.soil[i]) = (if wet { Tile::Water } else { Tile::Floor }, 0, Soil::Rock);
+            let far = (a - 1 - y).max(y - b).max(0);
+            let bank = (lumps(salt ^ 10, x, y, 4, 8) - 3 + far.min(6)).min(far * 3);
+            f.ground[i] = match low { Some(l) => if wet { l } else { l + lumps(salt ^ 11, x, y, 3, 3) * (l < 0) as i32 }, None => if x.min(w - 1 - x) < 6 { bank.min(2) } else { bank } } as f32 / FINE as f32;
+            f.ceil[i] = 5. + lumps(salt ^ 12, x, y, 5, 14) as f32 / FINE as f32 - far.min(8) as f32 * 0.12;
+        } }
+        f.wall_up();
+        super::clad(&mut f);
+        let (a, b) = lips(bridge);
+        // Whatever carries the bridge is level with it.
+        for y in [a - 1, b] { for x in bridge - 1..=bridge + 1 { let i = ((y + EDGE) * f.w + x + EDGE) as usize; f.ground[i] = 0.; } }
+        let at = |x: i32, y: i32| ((x + EDGE) as f32 + 0.5, (y + EDGE) as f32 + 0.5);
+        (f.start, f.exit) = (at(bridge - 5, lips(bridge - 5).0 - 2), at(bridge - 5, lips(bridge - 5).0 - 2));
+        for (x, y) in [(bridge + 3, lips(bridge + 3).0 - 2), (bridge - 3, lips(bridge - 3).0), (bridge + 8, lips(bridge + 8).1 + 1)] { let p = at(x, y); f.add_thing(ThingKind::Brazier, p.0, p.1, 0).on = true; }
+        (f, [(bridge + EDGE, a - 1 + EDGE), (bridge + EDGE, b + EDGE)])
+    }
+}

@@ -8,6 +8,7 @@
 //! 5. a whole-number upscale to the window.
 
 mod camera;
+mod caves;
 mod ether;
 mod fx;
 mod gpu;

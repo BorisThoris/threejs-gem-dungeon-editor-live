@@ -141,7 +141,7 @@ fn cell_at(t: vec2i) -> Cell {
     let h = high(t, 0);
     c.ground = h.x; c.ceil = h.y; c.over = h.x;
     if (c.solid || c.ceil < 90.0) { c.over = high(t, 1).x; }
-    c.stuff = select(0.0, c.ground + o.g * 8.0, o.stuff > 0.0);
+    c.stuff = select(0.0, c.ground + o.g * 8.0, o.g > 0.0);
     return c;
 }
 /// How high the ground is at a point, slopes and all: `rise` in land.rs.

@@ -57,7 +57,7 @@ fn rock(biome: i32, how: i32, at: vec3f, up: vec2f, side: vec3f, top: vec3f, out
     let hair = small.crack < 0.055 && bit > 0.45 && sharp > 0.3;
     if (gap) { o.color = mix(o.color, dark * 0.45, 0.9); }
     else if (hair) { o.color *= 0.62; }
-    else if (big.crack < wide * 2.4 && big.off.y < 0.0 == (how == 2)) { o.color *= 1.28; }
+    else if (big.crack < wide * 2.4 && ((big.off.y < 0.0) == (how == 2))) { o.color *= 1.28; }
     o.gloss = 0.05 + wet * step(0.5, blot + 0.2 * own); o.glow = 0.0;
     switch biome {
         case 0: { // Roots, thick as an arm, running down out of the roof.

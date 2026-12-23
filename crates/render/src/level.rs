@@ -7,16 +7,17 @@ use gem_core::map::{DOOR_H, DoorKind, Floor, ROUND, ThingKind, Tile};
 
 /// One rectangle for `level.wgsl`. `pos[3]` is the height of the ground its wall stands on. Its corners may be out of level: `lift`, in
 /// 256ths, first the two with the smaller y (on a wall: its top), of each two first the one further west (on a wall: north or west).
+/// `nudge`: how far each is moved east and south, in halves of a tile, for what is not square (`caves.rs`).
 #[derive(Clone, Copy, Pod, Zeroable, Default)]
 #[repr(C)]
-pub struct Slab { pos: [f32; 4], size: [f32; 2], meta: [u8; 4], lift: [i16; 4], lean: [[i8; 4]; 2] }
+pub struct Slab { pub(crate) pos: [f32; 4], pub(crate) size: [f32; 2], pub(crate) meta: [u8; 4], pub(crate) lift: [i16; 4], pub(crate) lean: [[i8; 4]; 2], pub(crate) nudge: [[i8; 2]; 4] }
 
 const FINE: f32 = 256.;
 /// Heights that slopes are drawn between lie on 256ths, so that one corner is one point for whoever draws to it.
-fn snap(h: f32) -> f32 { (h * FINE).round() / FINE }
-fn lifts(from: f32, to: [f32; 4]) -> [i16; 4] { to.map(|h| ((h - from) * FINE).round().clamp(-32000., 32000.) as i16) }
+pub(crate) fn snap(h: f32) -> f32 { (h * FINE).round() / FINE }
+pub(crate) fn lifts(from: f32, to: [f32; 4]) -> [i16; 4] { to.map(|h| ((h - from) * FINE).round().clamp(-32000., 32000.) as i16) }
 /// Which way the ground faces at each corner of a tile, from the corners on both sides.
-fn leans(f: &Floor, x: i32, y: i32) -> [[i8; 4]; 2] {
+pub(crate) fn leans(f: &Floor, x: i32, y: i32) -> [[i8; 4]; 2] {
     let own = f.corners(x, y);
     let at = [(x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)];
     // Over an edge the ground is another one, and has no say in how this lies.
@@ -48,7 +49,7 @@ fn facet(c: [f32; 4]) -> [[i8; 4]; 2] {
     [[byte((c[0] + c[2] - c[1] - c[3]) / 2.); 4], [byte((c[0] + c[1] - c[2] - c[3]) / 2.); 4]]
 }
 /// The face between two tiles whose corners do not meet, seen from the first, on its side `k`: from where to where, and its lifts.
-fn riser(own: [f32; 4], next: [f32; 4], k: usize) -> Option<(f32, f32, [i16; 4])> {
+pub(crate) fn riser(own: [f32; 4], next: [f32; 4], k: usize) -> Option<(f32, f32, [i16; 4])> {
     let (low, high) = (EDGES[k].0.map(|c| own[c]), EDGES[k].1.map(|c| next[c]));
     let high = [high[0].max(low[0]), high[1].max(low[1])];
     if high[0] < low[0] + 0.005 && high[1] < low[1] + 0.005 { return None; }
@@ -57,17 +58,17 @@ fn riser(own: [f32; 4], next: [f32; 4], k: usize) -> Option<(f32, f32, [i16; 4])
     Some((from, to, [a[0], a[1], b[0], b[1]]))
 }
 /// On each side of a tile (west, north, east, south): its own corners there, and those of the next that meet them.
-const EDGES: [([usize; 2], [usize; 2]); 4] = [([0, 2], [1, 3]), ([0, 1], [2, 3]), ([1, 3], [0, 2]), ([2, 3], [0, 1])];
+pub(crate) const EDGES: [([usize; 2], [usize; 2]); 4] = [([0, 2], [1, 3]), ([0, 1], [2, 3]), ([1, 3], [0, 2]), ([2, 3], [0, 1])];
 
 /// Side of the tile map texture; every floor fits.
 pub const MAP: usize = 128;
 /// How far water lies below the ground around it.
 pub use gem_core::land::SUNK;
 
-const FLOOR: u8 = 0;
-const CEILING: u8 = 1;
-const WALL: u8 = 2; // + 0 facing east, 1 south, 2 west, 3 north
-const WATER: u8 = 6;
+pub(crate) const FLOOR: u8 = 0;
+pub(crate) const CEILING: u8 = 1;
+pub(crate) const WALL: u8 = 2; // + 0 facing east, 1 south, 2 west, 3 north
+pub(crate) const WATER: u8 = 6;
 /// The array layer ceilings start at.
 pub const CEILINGS: u8 = 6;
 
@@ -129,8 +130,10 @@ impl Level {
         let lie = |x: i32, y: i32| if f.slopes(id(x, y)) { self.corners[id(x, y)] } else { [ground(x, y); 4] };
         let ceil = |x: i32, y: i32| f.ceil[id(x, y)];
         const ROUND_US: [(i32, i32); 8] = [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)];
+        let caves = crate::caves::Caves::of(f);
         for y in 0..f.h { for x in 0..f.w {
             if solid(f, x, y) { continue; }
+            if caves.has(x, y) { caves.build(x, y, self.biomes[id(x, y)], &lie, &mut self.slabs); continue; }
             let (fx, fy, g, c, biome) = (x as f32, y as f32, ground(x, y), ceil(x, y), self.biomes[id(x, y)]);
             let mask = |hit: &dyn Fn(i32, i32) -> bool| ROUND_US.iter().enumerate().fold(0u8, |m, (k, d)| m | (hit(x + d.0, y + d.1) as u8) << k);
             let wet = f.tiles[id(x, y)] == Tile::Water;
