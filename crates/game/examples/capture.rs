@@ -117,6 +117,7 @@ impl Reel {
 ///
 ///     at X Y | to X Y (look there) | pitch P | wait S | hit | draw (the pistol) | shoot | shove | hold (the guards stand still from here on) | free
 ///     gear DULL [plates] [crack] (0 to 1 of every edge gone, a suit on, the glass gone) | wield Sword|Spear|Axe|..
+///     wound Bleed|Chill|Burn|Arm|Leg|Poison HOW (0 to 1)
 ///     guard X Y [clad] | beast Warden X Y (any kind) | till Kneel (until one of them does that, for 20 s at most) | clear (nobody) | strip LegL,ArmR,.. | pour Water X Y | light X Y | wisp X Y (cold: what is wet under it freezes) | blade (fire on it) | pond X Y (standing water, three tiles across) | ether (no powder, a full purse)
 ///     known (every room is on the map) | door SEED Timber (on a real floor from here on, before a door of that biome) | bomb X Y | pillar X Y | cap X Y (full of spores) | weak SEED (on a real floor from here on, with nobody in it, before its first cracked wall)
 ///     roll NAME (films from here on) | rest (stops filming, for setting up; `roll` goes on with the same film)
@@ -168,6 +169,7 @@ fn lab(s: &mut Studio, dir: &str) {
             }
             "clear" => world.mobs.clear(),
             "gear" => world.lab_gear(n(1), w.contains(&"plates"), w.contains(&"crack")),
+            "wound" => { let a = gem_core::wounds::Ail::ALL.into_iter().find(|a| format!("{a:?}") == w[1]).unwrap_or_else(|| panic!("no wound called {}", w[1])); world.lab_wound(a, n(2)); secs = 0.02; }
             "wield" => { let a = *gem_core::Weapon::ALL.iter().find(|a| format!("{a:?}") == w[1]).expect("a weapon"); world.equip(a); secs = 0.8; }
             "strip" => { let of: Vec<_> = gem_matter::Zone::ALL.into_iter().filter(|z| w[1].split(',').any(|n| n == format!("{z:?}"))).collect(); for m in &mut world.mobs { m.strip(&of); } }
             "pour" => world.lab_pour(stuff(1), n(2), n(3)),

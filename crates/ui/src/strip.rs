@@ -47,7 +47,33 @@ pub fn anchors(ctx: &Ctx, w: &World) -> Anchors {
 /// The four belt slots.
 pub fn belt(ctx: &Ctx) -> [R; 4] { let (x, y) = lay(ctx).belt; std::array::from_fn(|i| r(x + i as f32 * 26., y + 8., 24., 24.)) }
 
+/// Seconds a new wound is called by its name.
+const NAMED: f32 = 5.;
+/// The picture and the colour of what can be wrong with the player.
+pub fn ail_look(a: gem_core::wounds::Ail) -> (Icon, Color) {
+    use gem_core::wounds::Ail::*;
+    match a { Bleed => (Icon::Blood, [246, 128, 110, 255]), Chill => (Icon::Cold, [150, 214, 246, 255]), Burn => (Icon::Burn, ORANGE), Arm => (Icon::ArmHurt, PALE), Leg => (Icon::LegHurt, PALE), Poison => (Icon::Venom, [150, 210, 110, 255]) }
+}
+
 impl Ui {
+    /// What is the matter with the player, on the strip's edge over the hearts: a picture for each, how bad it is under it, and
+    /// for a while after it was dealt its name and how long it will last.
+    fn wounds(&mut self, ctx: &Ctx, w: &World, pen: &mut Pen, at: (f32, f32)) {
+        use gem_core::wounds::Ail;
+        let o = &w.player.wounds;
+        if let Some(a) = &mut self.hud.ail { a.1 += ctx.dt; if a.1 > NAMED || !o.shows(a.0) { self.hud.ail = None; } }
+        let mut x = at.0;
+        for a in Ail::ALL.into_iter().filter(|a| o.shows(*a)) {
+            let (icon, c) = ail_look(a);
+            if pen.contrast { pen.rect(r(x - 1., at.1 - 14., 9., 13.), INK); }
+            pen.icon(icon, x, at.1 - 13.);
+            pen.rect(r(x - 1., at.1 - 5., 9., 4.), INK);
+            pen.rect(r(x, at.1 - 4., 7., 2.), [66, 58, 72, 255]);
+            pen.rect(r(x, at.1 - 4., (7. * o.of(a)).ceil(), 2.), c);
+            x += 11.;
+        }
+        if let Some((a, _)) = self.hud.ail { pen.text(x + 1., at.1 - 12., &format!("{} {}s", a.name(), o.left(a).ceil() as i32), ail_look(a).1, On::World); }
+    }
     /// Which side of the screen the Warden pulls from, -1 to 1.
     pub(crate) fn pulled_to(&self, ctx: &Ctx, w: &World) -> f32 { let a = bearing(ctx, w, self.matter.puller.0, self.matter.puller.1); a.sin() }
     pub(crate) fn status(&mut self, ctx: &Ctx, w: &World, s: &Settings, pen: &mut Pen, touch: bool) {
@@ -97,6 +123,7 @@ impl Ui {
             pen.rect(r(x, y + 17., (long * suit).ceil(), 1.), PALE);
             for k in 1..blows as i32 { pen.rect(r((x + long * k as f32 / blows).round(), y + 17., 1., 2.), INK); }
         }
+        self.wounds(ctx, w, pen, (x, l.y));
         // The count answers when its pixels land, not when they set out; lost gems have none coming.
         let (lit, coming) = self.matter.landing();
         let hop = if s.calm { 0. } else if coming || lit > 0. { lit } else { gem_kick };

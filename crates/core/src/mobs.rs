@@ -574,7 +574,7 @@ impl World {
         let (d, dir) = self.to_player(m);
         match m.mode {
             Mode::Kneel => if m.t > KEEPER_KNEEL { m.set(Mode::Idle); self.emit(Ev::KeeperRises, m.x, m.y, 0.); self.say("The Keeper stands."); },
-            Mode::Windup => if m.t > 0.65 { m.set(Mode::Attack); self.emit(Ev::KeeperSwing, m.x, m.y, 0.); if d < KEEPER_REACH + 0.15 && angle_gap(dir, m.face) < 1.5 { self.hurt("the Keeper", m.x, m.y); } },
+            Mode::Windup => if m.t > 0.65 { m.set(Mode::Attack); self.emit(Ev::KeeperSwing, m.x, m.y, 0.); if d < KEEPER_REACH + 0.15 && angle_gap(dir, m.face) < 1.5 { self.struck("the Keeper", m.x, m.y, crate::wounds::Strike::HALBERD); } },
             Mode::Attack => if m.t > 1. { m.set(Mode::Idle); },
             _ => { if d < 6. { m.face = dir; } if d < KEEPER_REACH && self.sees_player(m, false) { m.set(Mode::Windup); } }
         }
@@ -591,7 +591,7 @@ impl World {
         let s = if back { -1.5 } else { REAPER_SPEED };
         m.x = (m.x + dir.cos() * s * DT).clamp(0.5, self.floor.w as f32 - 0.5);
         m.y = (m.y + dir.sin() * s * DT).clamp(0.5, self.floor.h as f32 - 0.5);
-        if !back && d < REAPER_TOUCH { self.emit(Ev::ReaperStrikes, m.x, m.y, 0.); self.hurt("the thing that comes when you stay", m.x, m.y); m.set(Mode::Away); }
+        if !back && d < REAPER_TOUCH { self.emit(Ev::ReaperStrikes, m.x, m.y, 0.); self.struck("the thing that comes when you stay", m.x, m.y, crate::wounds::Strike::SCYTHE); m.set(Mode::Away); }
     }
 
     // ------------------------------------------------------------ being hurt
@@ -720,6 +720,6 @@ impl World {
         }
         // There is somebody standing there: walk round them.
         if d < 0.95 && d > 0.01 { let k = (0.95 - d) / d; (self.player.x, self.player.y, _) = nav::slide(&self.floor, self.player.x, self.player.y, dx * k, dy * k, PLAYER_R, &self.sim.walk); }
-        if hit { self.hurt("the Crown Warden", bx, by); }
+        if hit { self.struck("the Crown Warden", bx, by, crate::wounds::Strike::QUAKE); }
     }
 }

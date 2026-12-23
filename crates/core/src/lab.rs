@@ -77,6 +77,10 @@ impl World {
     pub fn lab_guard(&mut self, x: f32, y: f32, clad: bool) -> u32 { let m = self.spawn(MobKind::Bonehand, x, y); m.clad = clad; m.id }
     /// What the player carries, in whatever state it is wanted.
     pub fn lab_gear(&mut self, dull: f32, plates: bool, cracked: bool) { self.player.gear = crate::gear::Gear::worn_to(dull, plates, cracked); }
+    /// What is the matter with the player, just so bad, whatever the setting would make of it.
+    pub fn lab_wound(&mut self, a: crate::wounds::Ail, much: f32) { self.wound_is(a, much); }
+    /// And nothing at all.
+    pub fn lab_well(&mut self) { for a in crate::wounds::Ail::ALL { self.wound_is(a, 0.); } }
     /// Any creature at all, for trying things on.
     pub fn lab_beast(&mut self, kind: MobKind, x: f32, y: f32) -> u32 { self.spawn(kind, x, y).id }
     /// Pours something out where the inspector points.

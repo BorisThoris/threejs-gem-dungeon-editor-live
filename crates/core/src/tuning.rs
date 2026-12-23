@@ -523,6 +523,67 @@ pub mod wounds {
     pub const LIGHT: f32 = 0.5;
     /// Seconds the worst of each lasts if nobody does anything about it, in the order of `Ail`.
     pub const LASTS: [f32; 6] = [30., 12., 20., 14., 20., 40.];
+    /// And so many times as long on the full one.
+    pub const LINGERS: f32 = 3.;
+    /// Less than this is a scratch: nobody shows it, or tears down a banner for it.
+    pub const SCRATCH: f32 = 0.1;
+
+    // What a blow comes to. Iron that stopped it lets so much of its weight through, and so much of what was sharp lands blunt.
+    pub const THROUGH_IRON: f32 = 0.6;
+    pub const EDGE_JARS: f32 = 0.3;
+    /// A blow this heavy shakes a limb as badly as can be, in the weights of `arms::Force`. Lower than this it finds the leg, and
+    /// what is sharp down there lames by so much. From the left the arm with the weapon has the whole body in front of it.
+    pub const STUNS: f32 = 1.5;
+    pub const LOW: f32 = 0.5;
+    pub const HAMSTRINGS: f32 = 0.6;
+    pub const FAR_SIDE: f32 = 0.4;
+    /// What fire leaves, and how much worse it is on skin that is burnt already. The last two: a bomb's flash, and bile.
+    pub const FIRE_BURNS: f32 = 0.6;
+    pub const TENDER: f32 = 1.6;
+    pub const FLASH_BURNS: f32 = 0.5;
+    pub const BILE_BURNS: f32 = 0.7;
+
+    // The cold: a share a second, and how far that goes.
+    pub const ICE_CHILLS: (f32, f32) = (0.12, 0.8);
+    pub const WATER_CHILLS: (f32, f32) = (0.06, 0.6);
+    pub const COLD_ONES_CHILL: (f32, f32) = (0.25, 1.);
+    /// How far past the edge of what it freezes a cold thing is felt.
+    pub const COLD_FELT: f32 = 0.6;
+
+    // What the worst of each does. A bad leg only tells in a sprint, a chill always; together they never cost more than this, so
+    // that whoever sprints still gets away: see `tests/invariants.rs`.
+    pub const LIMP: f32 = 0.15;
+    pub const STIFF: f32 = 0.08;
+    pub const WORST_GAIT: f32 = 0.85;
+    /// So much longer from one blow to the next, for a shaken arm and for cold hands; and how far off its line the arm carries it.
+    pub const SHAKEN: f32 = 0.35;
+    pub const NUMB: f32 = 0.2;
+    pub const WAVERS: f32 = 0.14;
+    /// Burnt hands are longer about the next shove.
+    pub const SORE: f32 = 0.6;
+    /// Pieces come from nearer by so much of their reach.
+    pub const DIMS: f32 = 0.5;
+    /// Steps between two drops, and how much of a cell one is.
+    pub const DRIP_EVERY: u32 = 24;
+    pub const DRIP: f32 = 0.08;
+    /// Seconds of the worst bleeding that cost a heart, on the full setting and never the last one; and how much it closes then.
+    pub const BLEEDS_OUT: f32 = 35.;
+    pub const CLOSES: f32 = 0.5;
+
+    // What helps, in seconds for the worst of it: a fire near by, a run, water or ice on a burn, and rest, after standing so long.
+    pub const FIRE_WARMS: f32 = 4.;
+    pub const RUN_WARMS: f32 = 8.;
+    pub const WATER_COOLS: f32 = 3.;
+    pub const REST_HEALS: f32 = 5.;
+    pub const REST_AFTER: f32 = 1.;
+    /// A burn does not heal this close to a fire.
+    pub const SMARTS: f32 = 2.;
+    /// How much a binding takes off a limb (a wound it shuts), how many grains of cloth make one, and from how far.
+    pub const SPLINTS: f32 = 0.6;
+    pub const RAGS: usize = 12;
+    pub const RAGS_REACH: f32 = 0.9;
+    /// What it costs to sear a wound shut.
+    pub const SEARING_BURNS: f32 = 0.5;
 }
 
 /// Where a body stops being able to. `crate::why` says them too.

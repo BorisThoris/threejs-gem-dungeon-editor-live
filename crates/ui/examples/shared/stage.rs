@@ -56,7 +56,7 @@ pub fn ok() -> Press { at(|p| p.accept = true) }
 fn some_records() -> Records {
     Records { runs: 23, escapes: 4, best_haul: 17, deepest: 4, fastest: 1284., gems_ever: 188, escaped_as: vec![Delver::Vagrant, Delver::Courier, Delver::Pilgrim], deeds: vec![Deed::Escape, Deed::Haul, Deed::NotToday, Deed::ThroughWall], last_delver: Some(Delver::Robber),
         // A little of everything there is to find out, as an old hand's own save has it.
-        learnt: Records::from_text("rec1 stuffs=bone,iron,cloth,flesh,ember,ether,ash,water,lamp_oil,tallow,slag,bile met=water+ember,lamp_oil+ember,slag+water told=pieces").learnt }
+        learnt: Records::from_text("rec1 stuffs=bone,iron,cloth,flesh,ember,ether,ash,water,lamp_oil,tallow,slag,bile met=water+ember,lamp_oil+ember,slag+water told=pieces,wound_bleed,wound_chill,wound_burn,wound_arm,wound_leg,wound_poison").learnt }
 }
 /// Someone halfway down floor two with a bit of everything.
 pub fn run(seed: u32, who: Delver) -> World {
@@ -113,6 +113,8 @@ pub fn scenes() -> Vec<Scene> {
         s("handbook_new", Some(base()), true, vec![down(), down(), down(), ok(), down(), down(), down(), down(), down(), down(), down()]),
         s("records", None, false, vec![up(), up(), up(), ok()]),
         s("options", None, false, vec![up(), up(), ok(), down()]),
+        s("options_wounds", None, false, { let mut k = vec![up(), up(), ok()]; k.extend(vec![down(); 16]); k }),
+        Scene { device: Device::Pad, ..s("handbook_wounds", None, false, { let mut k = vec![down(), down(), down(), ok()]; k.extend(vec![down(); 12]); k }) },
         s("options_keys", None, false, { let mut k = vec![up(), up(), ok()]; k.extend(vec![down(); 17]); k.push(ok()); k }),
     ];
     v.iter_mut().filter(|s| s.name == "handbook_new").for_each(|s| s.records.learnt = Default::default());
@@ -164,6 +166,24 @@ pub fn scenes() -> Vec<Scene> {
     w.lab_gear(1., true, true);
     (w.player.max_lives, w.player.lives, w.player.gems, w.player.oil) = (9, 6, 12, 70.);
     v.push(s("hud_gear", Some(w), false, vec![]));
+
+    // One of each wound by itself, and all of them on whoever has as many hearts as there can be.
+    for (k, a) in wounds::Ail::ALL.into_iter().enumerate() {
+        let mut w = base();
+        w.lab_wound(a, 0.35 + 0.12 * k as f32);
+        let e = Event { kind: Ev::Wound, x: w.player.x, y: w.player.y, n: 0.5, cells: a as u64, ..Default::default() };
+        v.push(Scene { events: vec![e], late: Some(3), ..s(["wound_bleed", "wound_chill", "wound_burn", "wound_arm", "wound_leg", "wound_poison"][k], Some(w), false, vec![]) });
+    }
+    for (name, device) in [("wounds_all", Device::Keyboard), ("wounds_touch", Device::Touch)] {
+        let mut w = base();
+        w.lab_gear(1., true, true);
+        (w.player.max_lives, w.player.lives, w.player.gems, w.player.oil) = (9, 6, 12, 70.);
+        for (k, a) in wounds::Ail::ALL.into_iter().enumerate() { w.lab_wound(a, 1. - 0.15 * k as f32); }
+        let e = Event { kind: Ev::Wound, x: w.player.x, y: w.player.y, n: 0.5, cells: wounds::Ail::Arm as u64, ..Default::default() };
+        let mut c = Scene { device, events: vec![e], late: Some(3), ..s(name, Some(w), false, vec![]) };
+        c.settings.captions = true;
+        v.push(c);
+    }
 
     // The faces, and the marks a blow leaves on either side.
     for (name, who, lives, kind) in [("face_hurt", Delver::Vagrant, 2, Ev::Hurt), ("face_last", Delver::Pilgrim, 1, Ev::Hit), ("face_kill", Delver::Courier, 3, Ev::Kill), ("face_calm", Delver::Ratcatcher, 2, Ev::Step)] {

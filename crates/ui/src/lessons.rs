@@ -5,13 +5,15 @@ use crate::draw::{ease, smooth};
 use crate::handbook::{fact, name};
 use gem_core::ether::Mind;
 use gem_core::learn::Learnt;
+use gem_core::wounds::Ail;
 use gem_core::{Ev, Event, World};
 use gem_matter::{Stuff, bank::{self, MEETINGS}};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Lesson { Pieces, Lying, Light, Husk, /// Something was stopped by what a creature wears.
     Armour, /// What it held was struck out of its hand.
-    Dropped, Legs, Eyes, Leaks, Charge, Slick, /// Two stuffs met: a row of `MEETINGS`.
+    Dropped, Legs, Eyes, Leaks, Charge, Slick, /// Something is the matter with the player.
+    Hurt(Ail), /// Two stuffs met: a row of `MEETINGS`.
     Met(usize) }
 
 /// Seconds a line stands; the rest between two of them; and how long one may wait for its turn before the moment is gone.
@@ -29,12 +31,24 @@ fn those(is: fn(Stuff) -> bool) -> String {
     let s = match all.split_last() { Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")), Some((last, _)) => last.to_string(), None => String::new() };
     crate::satchel::heading(&s)
 }
+/// What each does and what helps, for whoever has it. The handbook says the same.
+pub fn wound(a: Ail) -> &'static str {
+    match a {
+        Ail::Bleed => "You bleed, and it leaves a trail. Bind it with a banner or a dead man's rags, or sear it shut at the coals.",
+        Ail::Chill => "The cold is in your hands and feet, and slows both. A fire drives it out, or a run.",
+        Ail::Burn => "Burnt skin takes the next fire worse, and is slow to shove. Water cools it, or ice.",
+        Ail::Arm => "Your arm is shaken: it swings late, and wide. Stand still a while, or bind it with cloth.",
+        Ail::Leg => "A bad leg does not sprint so fast. Stand still a while, or bind it with cloth.",
+        Ail::Poison => "Poisoned, you see less, and pieces come only from close by. A font clears it, or a potion of healing.",
+    }
+}
 impl Lesson {
     /// Its name in the records. Never change one: it would be said again.
     pub fn id(self) -> String {
         use Lesson::*;
         match self {
             Pieces => "pieces", Lying => "lying", Light => "light", Husk => "husk", Armour => "armour", Dropped => "dropped", Legs => "legs", Eyes => "eyes", Leaks => "leaks", Charge => "charge", Slick => "slick",
+            Hurt(a) => ["wound_bleed", "wound_chill", "wound_burn", "wound_arm", "wound_leg", "wound_poison"][a as usize],
             Met(i) => { let (a, b, _) = MEETINGS[i]; return format!("{}+{}", a.row().name, b.row().name).replace(' ', "_"); }
         }.into()
     }
@@ -46,6 +60,7 @@ impl Lesson {
             Legs => "Aim low, and it has to do without its legs.", Eyes => "Aim high, and it has nothing left to see you with.", Leaks => "What a barrel holds runs out where it is holed.",
             Charge => return format!("{} carry an ether shot to whoever stands there. You as well.", those(bank::carries)),
             Slick => return format!("{} are slick underfoot, theirs and yours.", those(bank::slick)),
+            Hurt(a) => wound(a),
             Met(i) => return fact(i),
         }.into()
     }
@@ -61,7 +76,9 @@ impl Hints {
             match e.kind {
                 Ev::Shed => self.raise(Lesson::Pieces), Ev::HuskRise => self.raise(Lesson::Husk),
                 Ev::Clang if e.mob.is_some() => self.raise(Lesson::Armour), Ev::Disarm => self.raise(Lesson::Dropped), Ev::Arc => self.raise(Lesson::Charge),
-                Ev::Pour => self.raise(Lesson::Leaks), _ => {}
+                Ev::Pour => self.raise(Lesson::Leaks),
+                Ev::Wound => if let Some(a) = Ail::ALL.get(e.cells as usize).filter(|a| w.player.wounds.shows(**a)) { self.raise(Lesson::Hurt(*a)); },
+                _ => {}
             }
         }
     }
@@ -99,7 +116,7 @@ mod tests {
     use std::f32::consts::PI;
 
     fn lab() -> World { let mut w = World::lab(5); w.mobs.clear(); w }
-    fn all() -> Vec<Lesson> { use Lesson::*; [Pieces, Lying, Light, Husk, Armour, Dropped, Legs, Eyes, Leaks, Charge, Slick].into_iter().chain((0..MEETINGS.len()).map(Met)).collect() }
+    fn all() -> Vec<Lesson> { use Lesson::*; [Pieces, Lying, Light, Husk, Armour, Dropped, Legs, Eyes, Leaks, Charge, Slick].into_iter().chain(Ail::ALL.map(Hurt)).chain((0..MEETINGS.len()).map(Met)).collect() }
 
     #[test]
     fn every_line_has_a_name_that_a_save_can_hold() {
@@ -164,6 +181,13 @@ mod tests {
         (w.player.x, w.player.y) = (9.5, 9.0);
         let got = raised(&mut w, 30, Input { my: -1., aim: up, ..Default::default() });
         assert!(got.contains(&Lesson::Slick), "{got:?}");
+
+        let mut w = lab();
+        w.set_bites(gem_core::wounds::Bites::Light);
+        (w.player.x, w.player.y, w.player.safe_until) = (9.5, 7., 0.);
+        w.lab_light(9.5, 7.);
+        let got = raised(&mut w, 30, Input { aim: up, ..Default::default() });
+        assert!(got.contains(&Lesson::Hurt(Ail::Burn)), "{got:?}");
     }
 
     /// The bank says which stuffs these are; if it changes its mind, so do they.
