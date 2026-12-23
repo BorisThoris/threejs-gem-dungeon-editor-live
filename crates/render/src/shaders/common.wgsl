@@ -132,15 +132,16 @@ fn high(t: vec2i, k: i32) -> vec2f {
     return v.xz + v.yw / 256.0 - 64.0;
 }
 /// A tile in units, whatever its heights are written in. Where there is a sky the ceiling is far above 90.
-struct Cell { solid: bool, ground: f32, ceil: f32, over: f32, stuff: f32 } // over: the outside top of rock and roofs; stuff: the top of round furniture, 0 for none
+struct Cell { solid: bool, ground: f32, ceil: f32, over: f32, stuff: f32, slack: f32 } // slack: how far its top may be from level; over: the outside top of rock and roofs; stuff: the top of round furniture, 0 for none
 fn cell_at(t: vec2i) -> Cell {
     let o = tile_at(t);
     var c: Cell;
-    c.solid = o.r > 0.5;
+    c.solid = o.r > 0.5; c.slack = 0.02;
     if (g.disc.w < 0.5) { c.ground = o.a * 8.0 - 2.0; c.over = c.ground; c.ceil = o.b * 8.0; c.stuff = o.g * 8.0; return c; }
     let h = high(t, 0);
     c.ground = h.x; c.ceil = h.y; c.over = h.x;
     if (c.solid || c.ceil < 90.0) { c.over = high(t, 1).x; }
+    if (c.solid && o.a > 0.5) { c.slack = 0.5; }
     c.stuff = select(0.0, c.ground + o.g * 8.0, o.g > 0.0);
     return c;
 }
@@ -209,8 +210,17 @@ fn reach(a: vec3f, b: vec3f) -> f32 {
 }
 
 // --- under a sky
+/// Rock is not square to its tile, and what is far off is not known to a hair: a point of a face may lie in the stone. Then the point
+/// to ask about is a little nearer to the eye.
+fn outside(p: vec3f) -> vec3f {
+    let c = cell_at(vec2i(floor(p.xy)));
+    if (!c.solid || p.z > c.over - c.slack) { return p; }
+    let to = g.eye.xyz - p;
+    return p + to * min(0.45 / max(length(to.xy), 0.01), 1.0);
+}
 /// Whether the sun gets to a point: over the tops of what is solid, and not through a roof.
-fn sunlit(p: vec3f, to: vec3f) -> f32 {
+fn sunlit(at: vec3f, to: vec3f) -> f32 {
+    let p = outside(at);
     var t = vec2i(floor(p.xy));
     let here = cell_at(t);
     // Under a roof, light only comes in at the side.
@@ -227,7 +237,7 @@ fn sunlit(p: vec3f, to: vec3f) -> f32 {
         let z = p.z + to.z * u;
         if (z > g.moon.w) { return 1.0; }
         let o = cell_at(t);
-        if (o.solid) { if (z < o.over - 0.02) { return 0.0; } under = false; continue; }
+        if (o.solid) { if (z < o.over - o.slack) { return 0.0; } under = false; continue; }
         if (z < o.ground - 0.45) { return 0.0; }
         if (o.ceil < 90.0) {
             if (z < o.ceil) { under = true; } else if (z < o.over) { return 0.0; } else { under = false; }
@@ -241,12 +251,13 @@ fn sunlit(p: vec3f, to: vec3f) -> f32 {
     return 1.0;
 }
 /// How much of the sky is over a point, 0 to 1: day comes some way in under a roof and dies there.
-fn opened(p: vec3f) -> f32 {
+fn opened(at: vec3f) -> f32 {
+    let p = outside(at);
     var much = 0.0;
     for (var k = 0; k < 9; k++) {
         let q = p.xy + vec2f(f32(k % 3) - 1.0, f32(k / 3) - 1.0) * 1.6;
         let o = cell_at(vec2i(floor(q)));
-        if (o.solid) { much += select(0.25, 1.0, p.z > o.over - 0.1); }
+        if (o.solid) { much += select(0.25, 1.0, p.z > o.over - 0.08 - o.slack); }
         else if (o.ceil > 90.0 || p.z > o.ceil + 0.1) { much += 1.0; }
     }
     much /= 9.0;

@@ -54,9 +54,10 @@ fn facet(c: [f32; 4]) -> [[i8; 4]; 2] {
     let byte = |v: f32| (v / 1.5 * 127.).round().clamp(-127., 127.) as i8;
     [[byte((c[0] + c[2] - c[1] - c[3]) / 2.); 4], [byte((c[0] + c[1] - c[2] - c[3]) / 2.); 4]]
 }
-/// The face between two tiles whose corners do not meet, seen from the first, on its side `k`: from where to where, and its lifts.
-fn riser(own: [f32; 4], next: [f32; 4], k: usize) -> Option<(f32, f32, [i16; 4])> {
-    let (low, high) = (EDGES[k].0.map(|c| own[c]), EDGES[k].1.map(|c| next[c]));
+/// The face between two tiles whose corners do not meet, seen from the first, on its side `k`: from where to where, and its lifts. It
+/// goes no higher than the first one's roof.
+fn riser(own: [f32; 4], next: [f32; 4], k: usize, roof: f32) -> Option<(f32, f32, [i16; 4])> {
+    let (low, high) = (EDGES[k].0.map(|c| own[c]), EDGES[k].1.map(|c| next[c].min(roof)));
     let high = [high[0].max(low[0]), high[1].max(low[1])];
     if high[0] < low[0] + 0.005 && high[1] < low[1] + 0.005 { return None; }
     let (from, to) = (low[0].min(low[1]), high[0].max(high[1]));
@@ -159,7 +160,7 @@ impl Level {
                     let (sx, sy) = (dy.abs(), dx.abs());
                     face(g, c, solid(f, x - sx, y - sy) as u8 | (solid(f, x + sx, y + sy) as u8) << 1 | 4 | 8, foot(g));
                 } else {
-                    if f.slopes(id(x, y)) || f.slopes(id(a, b)) { if let Some((from, to, lift)) = riser(own, lie(a, b), k) { face(from, to, 8, lift); } } else { face(g, ground(a, b).min(c), 8, [0; 4]); }
+                    if f.slopes(id(x, y)) || f.slopes(id(a, b)) { if let Some((from, to, lift)) = riser(own, lie(a, b), k, c) { face(from, to, 8, lift); } } else { face(g, ground(a, b).min(c), 8, [0; 4]); }
                     face(ceil(a, b).max(g), c, 4, [0; 4]);
                 }
             }
@@ -233,11 +234,11 @@ impl Level {
                     let rock = soil(a, b) as u8;
                     for (from, foot) in [(lo - 9., true), (there[0].1, false)].into_iter().take(1 + roof as usize) {
                         let (from, to, lift) = if foot {
-                            let Some((from, to, lift)) = riser(hem, lie(a, b), s) else { continue };
-                            (from, to.min(hi), lift)
+                            let Some((from, to, lift)) = riser(hem, lie(a, b), s, hi) else { continue };
+                            (from, to, lift)
                         } else {
                             // Between a roof and what grows on it.
-                            let Some((_, top, lift)) = riser([from.max(lo); 4], crown(f, a, b), s) else { continue };
+                            let Some((_, top, lift)) = riser([from.max(lo); 4], crown(f, a, b), s, hi) else { continue };
                             (from.max(lo), top, lift)
                         };
                         if to <= from + 0.005 { continue; }
@@ -267,7 +268,9 @@ impl Level {
                 else if wide { [0, 0, f.slopes(i) as u8 * 255, 0] } else { [0, 0, eighth(f.ceil[i]), ((f.ground[i] + 2.) / 8. * 255.).ceil().clamp(0., 255.) as u8] };
             if wide {
                 let k = y as usize * 2 * MAP + x as usize;
-                let over = if solid(f, x, y) { f.ceil[i] } else { f.over.get(i).copied().unwrap_or(f.ceil[i]) };
+                let rough = solid(f, x, y) && f.soil.get(i).is_some_and(|s| *s != Soil::Built);
+                if rough { self.texels[y as usize * MAP + x as usize][3] = 255; }
+                let over = if rough { crown(f, x, y).iter().sum::<f32>() / 4. } else if solid(f, x, y) { f.ceil[i] } else { f.over.get(i).copied().unwrap_or(f.ceil[i]) };
                 self.highs[k] = two(f.ground[i], f.ceil[i]);
                 self.highs[k + MAP] = two(over, snap(f.corner(x, y)));
             }

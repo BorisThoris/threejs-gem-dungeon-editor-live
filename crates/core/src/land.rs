@@ -191,6 +191,7 @@ impl Floor {
         } }
         f.build_yard();
         f.build_cave();
+        f.cover();
         f.build_village();
         f.build_tower();
         f.roads();
@@ -246,6 +247,18 @@ impl Floor {
                 self.soil[i] = Soil::Rock;
             } }
         }
+    }
+
+    /// No hollow in rock is seen into from above: what stands round it is higher than its roof, and so is what lies on that.
+    fn cover(&mut self) {
+        const OVER: f32 = 1.4;
+        for y in 1..self.h - 1 { for x in 1..self.w - 1 {
+            let i = (y * self.w + x) as usize;
+            if !self.tiles[i].open() || self.ceil[i] >= SKY || self.soil[i] != Soil::Rock { continue; }
+            let least = self.ceil[i] + OVER;
+            self.over[i] = self.over[i].max(least);
+            for b in -1..=1 { for a in -1..=1 { let j = ((y + b) * self.w + x + a) as usize; if self.tiles[j] == Tile::Wall && self.soil[j] == Soil::Rock { self.ceil[j] = self.ceil[j].max(least); } } }
+        } }
     }
 
     /// Stones of a house that was: its wall, higher in the corners, with what fell out of it.
