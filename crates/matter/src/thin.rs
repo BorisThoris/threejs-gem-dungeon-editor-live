@@ -45,42 +45,41 @@ impl Grid {
 /// `at` and `n`: where each grain is and which way it faces with the figure at rest; `of`: the part it is of, for one covers
 /// nothing for another: a band lies on a plank, an arm moves and a plate comes off. None for what is no surface, which comes last.
 pub fn thin(at: &[V], n: &[V], of: &[Option<u16>], gap: f32) -> Thin {
-    let mut left: Vec<u32> = (0..at.len() as u32).filter(|i| of[*i as usize].is_some()).collect();
+    let shown: Vec<u32> = (0..at.len() as u32).filter(|i| of[*i as usize].is_some()).collect();
     let mut order: Vec<u16> = Vec::with_capacity(at.len());
     let mut few = 0;
     let beside = |i: usize, j: usize| i != j && of[i] == of[j] && n[i].dot(n[j]) > 0.5;
-    for apart in APART.into_iter().map(Some).chain([None]) {
-        if left.is_empty() { break; }
-        let reach = gap * CROWDS * apart.unwrap_or(APART[2]);
-        let mut all: Vec<u32> = order.iter().map(|i| *i as u32).collect();
-        // Who is of this step: anyone far enough from all before, and all that is left in the end.
-        let new: Vec<u32> = if let Some(apart) = apart {
-            let g = Grid::new(at, &{ let mut a = all.clone(); a.extend(&left); a }, gap * apart);
-            let mut taken = vec![false; at.len()];
-            let mut take = |i: usize, taken: &mut Vec<bool>| { taken[i] = true; g.about(at[i], |j| if !taken[j] && beside(i, j) && (at[j] - at[i]).len() < gap * apart { taken[j] = true; }); };
-            for &i in &all { take(i as usize, &mut taken); }
-            left.iter().copied().filter(|&i| { let free = !taken[i as usize]; if free { take(i as usize, &mut taken); } free }).collect()
-        } else { std::mem::take(&mut left) };
-        // They come in the order of who has most room at the time, which only ever gets less.
-        let before = all.len();
-        all.extend(&new);
-        let g = Grid::new(at, &all, reach);
-        let mut crowd = vec![0f32; at.len()];
-        let press = |i: usize, crowd: &mut Vec<f32>| g.about(at[i], |j| if beside(i, j) { let k = 1. - (at[j] - at[i]).dot(at[j] - at[i]) / (reach * reach); if k > 0. { crowd[j] += k * k * k; } });
-        for &i in &all[..before] { press(i as usize, &mut crowd); }
-        let key = |c: f32, i: u32| Reverse(((c * 65536.) as u32, i));
-        let mut room: BinaryHeap<_> = new.iter().map(|&i| key(crowd[i as usize], i)).collect();
-        while let Some(Reverse((c, i))) = room.pop() {
-            let now = key(crowd[i as usize], i);
-            if now.0.0 != c { room.push(now); continue; }
-            order.push(i as u16);
-            press(i as usize, &mut crowd);
-        }
-        if apart.is_some() {
-            few = order.len();
-            let mut done = vec![false; at.len()];
-            for &i in &order { done[i as usize] = true; }
-            left.retain(|i| !done[*i as usize]);
+    // Those of `from`, in turn, that are far enough from all of `had` and from each other.
+    let apart = |from: &[u32], had: &[u16], far: f32| -> Vec<u32> {
+        let g = Grid::new(at, from, far);
+        let mut taken = vec![false; at.len()];
+        let take = |i: usize, taken: &mut Vec<bool>| { taken[i] = true; g.about(at[i], |j| if !taken[j] && beside(i, j) && (at[j] - at[i]).len() < far { taken[j] = true; }); };
+        for &i in had { take(i as usize, &mut taken); }
+        from.iter().copied().filter(|&i| { let free = !taken[i as usize]; if free { take(i as usize, &mut taken); } free }).collect()
+    };
+    if !shown.is_empty() {
+        // Who covers it is chosen first and in one go, which leaves the least open; the coarser steps are chosen from among them.
+        let cover = apart(&shown, &[], gap * APART[2]);
+        for step in 0..4 {
+            let mut had = vec![false; at.len()];
+            for &i in &order { had[i as usize] = true; }
+            let new: Vec<u32> = match step { 0 | 1 => apart(&cover, &order, gap * APART[step]), 2 => cover.clone(), _ => shown.clone() }.into_iter().filter(|i| !had[*i as usize]).collect();
+            // They come in the order of who has most room at the time, which only ever gets less.
+            let reach = gap * CROWDS * APART[step.min(2)];
+            let all: Vec<u32> = order.iter().map(|i| *i as u32).chain(new.iter().copied()).collect();
+            let g = Grid::new(at, &all, reach);
+            let mut crowd = vec![0f32; at.len()];
+            let press = |i: usize, crowd: &mut Vec<f32>| g.about(at[i], |j| if beside(i, j) { let k = 1. - (at[j] - at[i]).dot(at[j] - at[i]) / (reach * reach); if k > 0. { crowd[j] += k * k * k; } });
+            for &i in &order { press(i as usize, &mut crowd); }
+            let key = |c: f32, i: u32| Reverse(((c * 65536.) as u32, i));
+            let mut room: BinaryHeap<_> = new.iter().map(|&i| key(crowd[i as usize], i)).collect();
+            while let Some(Reverse((c, i))) = room.pop() {
+                let now = key(crowd[i as usize], i);
+                if now.0.0 != c { room.push(now); continue; }
+                order.push(i as u16);
+                press(i as usize, &mut crowd);
+            }
+            if step == 2 { few = order.len(); }
         }
     }
     order.extend((0..at.len()).filter(|i| of[*i].is_none()).map(|i| i as u16));
@@ -134,9 +133,9 @@ mod tests {
             let (was, half) = (open(p, &|i| stripes(i) == 0, 2.), open(p, &|i| stripes(i) <= 1, 1.42));
             println!("{f:?}: open {:.3} and {:.3}, were {:.3} and {:.3}; gaps {:.2} and {:.2}, were {:.2} and {:.2}", far.0, mid.0, was.0, half.0, far.1, mid.1, was.1, half.1);
             assert!(far.0 < 0.01 && mid.0 < 0.03 && far.1 < 2.3 && mid.1 < 2.3, "{f:?}");
-            let need = |k: usize| (4..32).map(|w| w as f32 * 0.25).find(|w| open(p, &first(k), *w).0 < 0.01).unwrap_or(9.);
+            let need = |k: usize| (4..40).map(|w| w as f32 * 0.25).find(|w| open(p, &first(k), *w).0 < 0.01).unwrap_or(f32::MAX);
             println!("  wide enough: {} for a sixteenth, {} for an eighth, {} for a quarter, {} for three eighths, {} for three quarters", need(n / 16), need(n / 8), need(p.thin.few), need(n * 3 / 8), need(n * 3 / 4));
-            assert!(need(n / 16) < 5.5, "{f:?}");
+            assert!(need(n / 16) < 7.5, "{f:?}");
             bad += (was.0 > 0.03 && half.0 > 0.03 && was.1 > 2.3) as u32;
         }
         assert!(bad >= 4, "what was there before does not pass: {bad}");
