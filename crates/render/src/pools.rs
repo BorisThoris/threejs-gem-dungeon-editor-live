@@ -174,7 +174,7 @@ fn growing(c: &gem_core::wet::Cell) -> u8 { (c.stuff as u8 + 1) * 4 + (c.deep * 
 /// The pattern a stuff goes by where colour is not enough, as `weave` in the shader numbers them. The bank says which.
 fn weave(s: Stuff) -> u8 {
     let eats = MEETINGS.iter().any(|m| m.0 == s && m.2 == Meet::Eat);
-    if sears(s) { 3 } else if eats { 4 } else if slick(s) { 1 } else if carries(s) { 2 } else { 5 }
+    if sears(s) { 3 } else if eats { if carries(s) { 4 } else { 6 } } else if slick(s) { if carries(s) { 7 } else { 1 } } else if carries(s) { 2 } else { 5 }
 }
 /// The row under the cells, for one lens.
 fn names(lens: Lens) -> Vec<[u8; 4]> {
@@ -187,7 +187,7 @@ fn names(lens: Lens) -> Vec<[u8; 4]> {
         }
         let Some(f) = r.flow else { continue };
         to[0] = [f.rgb[0], f.rgb[1], f.rgb[2], r.glow];
-        to[1] = [r.gloss * 17, weave(*s) * 51, r.warmth.melts.is_some() as u8 * 255, 0];
+        to[1] = [r.gloss * 17, weave(*s) * 36, r.warmth.melts.is_some() as u8 * 255, 0];
         // Only a colour that stands for the stuff goes with its pattern.
         if let Some(c) = lens::pool(lens, *s) { to[2] = [c[0], c[1], c[2], if lens == Lens::Stuff { 255 } else { 190 }]; }
     }
