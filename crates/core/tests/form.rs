@@ -102,6 +102,22 @@ fn a_roof_sags_most_where_the_lens_for_loads_says_it_bears_most() {
     assert!(rooms > 20, "only {rooms} roofs sagged");
 }
 
+#[test]
+fn earth_shows_in_the_tear_and_not_over_or_under_it() {
+    let mut tears = 0;
+    for f in floors(12) {
+        let form = Form::of(&f);
+        for y in 0..f.h { for x in 0..f.w { for k in 0..4 {
+            let torn = form.bite(x, y, k).is_some_and(|b| b.torn);
+            let low = form.knots(x, y)[0].max(form.knots(x + 1, y + 1)[0]);
+            assert_eq!(form.earth(x, y, k, low + 1.), torn, "{x},{y} side {k}");
+            assert!(!form.earth(x, y, k, low + 0.2) && !form.earth(x, y, k, low + 2.));
+            tears += torn as i32;
+        } } }
+    }
+    assert!(tears > 5, "{tears} walls torn");
+}
+
 /// Worked out once on the way into a floor, so it may take a moment and no more.
 #[test]
 fn the_deepest_floor_is_soon_worked_out() {

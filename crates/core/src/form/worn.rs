@@ -22,6 +22,13 @@ impl Form {
     /// What is wrong with the face on side `k` of an open tile: west, north, east, south.
     pub fn bite(&self, x: i32, y: i32, k: usize) -> Option<Bite> { self.bites.get(&((y * self.w + x) * 4 + k as i32)).copied() }
 
+    /// Whether earth shows at a height of the world on the face on side `k` of an open tile.
+    pub fn earth(&self, x: i32, y: i32, k: usize, z: f32) -> bool {
+        let Some(b) = self.bite(x, y, k).filter(|b| b.torn) else { return false };
+        let (a, c) = [((x, y), (x, y + 1)), ((x, y), (x + 1, y)), ((x + 1, y), (x + 1, y + 1)), ((x, y + 1), (x + 1, y + 1))][k];
+        [a, c].iter().any(|e| { let at = |tag: u32| self.more(e.0, e.1).iter().find(|b| b.tag == tag).map(|b| b.z); at(b.tag).is_some_and(|from| z >= from) && at(b.tag + 1).is_none_or(|to| z <= to) })
+    }
+
     pub(super) fn wear(&mut self, f: &Floor, shut: &impl Fn(i32, i32) -> bool, fixed: &[bool], ages: &[f32], torn: &[i32]) {
         let roll = |i: i32, k: u32| { let mut r = Rng::new((i as u32).wrapping_mul(0x9e37_79b1) ^ f.seed.wrapping_mul(31) ^ k.wrapping_mul(0xc2b2_ae35)); r.next(); r.unit() };
         let age = |x: i32, y: i32| if x < 0 || y < 0 || x >= f.w || y >= f.h { 0. } else { usize::try_from(f.room_at[(y * f.w + x) as usize]).map_or(0., |r| ages[r]) };
