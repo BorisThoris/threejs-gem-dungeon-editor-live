@@ -440,7 +440,11 @@ fn the_bot_gets_out_of_wrecked_floors_too() {
             step(&mut w, i);
             w.events.clear();
         }
-        assert!(w.phase != Phase::Play || w.depth != depth, "{}: {} gems of {}, {}, {:?}", at(&w), w.player.gems, w.toll, bot.goal_text(&w), w.way_on());
+        if w.phase != Phase::Play || w.depth != depth { return; }
+        for _ in 0..40 { let i = bot.play(&w); println!("{:.2},{:.2} {:?} {i:?}", w.player.x, w.player.y, w.player.act); for _ in 0..7 { let i = bot.play(&w); step(&mut w, i); } }
+        let near = |x: f32, y: f32| (x - w.player.x).hypot(y - w.player.y) < 4.;
+        println!("fires {:?} things {:?} mobs {:?}", w.fires, w.floor.things.iter().filter(|t| !t.gone && near(t.x, t.y)).map(|t| (t.kind, t.x, t.y, t.on)).collect::<Vec<_>>(), w.mobs.iter().map(|m| (m.kind, m.mode, m.x, m.y, m.room)).collect::<Vec<_>>());
+        panic!("{}: {} gems of {}, {:?}, {}, {:?}", at(&w), w.player.gems, w.toll, w.player.items, bot.goal_text(&w), w.way_on());
     });
 }
 

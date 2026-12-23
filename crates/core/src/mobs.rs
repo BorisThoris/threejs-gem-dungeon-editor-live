@@ -511,7 +511,7 @@ impl World {
         let (d, dir) = self.to_player(m);
         // Nothing to steal with: it drops what it has, and goes.
         if m.can(Can::Grip) <= 0. && matches!(m.mode, Mode::Seek | Mode::Carry) {
-            if m.mode == Mode::Carry { let room = self.floor.room_of(m.x, m.y).max(0) as usize; self.floor.add_thing(ThingKind::Gem, m.x, m.y, room); }
+            if m.flag { m.flag = false; let room = self.floor.room_of(m.x, m.y).max(0) as usize; self.floor.add_thing(ThingKind::Gem, m.x, m.y, room); }
             m.set(Mode::Flee);
         }
         let legs = m.legs();
@@ -535,6 +535,8 @@ impl World {
                 if d < 0.95 && self.sim.still > 0.7 && self.player.gems > 0 {
                     self.player.gems -= 1;
                     m.set(Mode::Carry);
+                    // Its fist stays shut, whatever happens to the rest of it.
+                    m.flag = true;
                     self.emit(Ev::ThiefTakes, m.x, m.y, 0.);
                     self.say("Small fingers. One gem lighter. Run it down!");
                     return;
@@ -550,6 +552,7 @@ impl World {
                 let on = self.follow(m, Way::ToNest, THIEF_SPEED * legs, 0.25);
                 if (x - m.x).hypot(y - m.y) < 0.8 || !on && m.t > 20. {
                     self.floor.things[n].n += 1;
+                    m.flag = false;
                     m.gone = true;
                     m.set(Mode::Away);
                     m.timer = 45.;
@@ -557,7 +560,7 @@ impl World {
                     self.say("It has gone to ground somewhere with your gem.");
                 }
             }
-            _ => m.set(Mode::Seek),
+            _ => m.set(if m.flag { Mode::Carry } else { Mode::Seek }),
         }
     }
 
@@ -650,7 +653,7 @@ impl World {
     }
 
     pub(crate) fn die(&mut self, m: &mut Mob) {
-        let carrying = m.mode == Mode::Carry;
+        let carrying = m.kind == MobKind::Cutpurse && std::mem::take(&mut m.flag);
         self.fall(m);
         m.set(Mode::Dead);
         m.hp = 0;

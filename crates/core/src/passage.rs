@@ -8,7 +8,7 @@
 use crate::data::Item;
 use crate::map::*;
 use crate::state::*;
-use crate::tuning::{BOMB_PRICE, FLOORS};
+use crate::tuning::{BOMB_PRICE, FLOORS, passage::OWED_ROUSES};
 use std::collections::VecDeque;
 
 /// What the door at the stair will settle for.
@@ -59,7 +59,7 @@ impl World {
             _ => 0,
         };
         let lie: i32 = self.floor.things.iter().filter(|t| !t.gone && of(t) > 0 && self.passage_near(reach, t)).map(of).sum();
-        lie + self.mobs.iter().filter(|m| m.kind == MobKind::Cutpurse && m.mode == Mode::Carry).count() as i32
+        lie + self.mobs.iter().filter(|m| m.kind == MobKind::Cutpurse && m.flag).count() as i32
     }
 
     pub fn door_terms(&self) -> Terms {
@@ -97,8 +97,69 @@ impl World {
         let near = |k: ThingKind| self.floor.things.iter().any(|t| !t.gone && t.kind == k && self.passage_near(&reach, t));
         let at = format!("seed {} cycle {} floor {}, from {:.1},{:.1}", self.seed, self.cycle, self.depth, self.player.x, self.player.y);
         if !near(ThingKind::Stairs) { return Err(format!("the stair cannot be walked to ({at})")); }
-        if self.stair_kept() && !self.bomb_about(&reach) && self.bomb_stand().is_none() { return Err(format!("the Keeper stands, and there is no bomb to be had ({at})")); }
-        if let Terms::Owes(by) = self.door_terms() { return Err(format!("the door asks {}, {by} more than there is, and all that is left is {} ({at})", self.toll, self.gems_within(&reach))); }
+        if self.stair_kept() && !self.bomb_about(&reach) && !near(ThingKind::Shopkeeper) { return Err(format!("the Keeper stands, and there is no bomb to be had ({at})")); }
+        // The door itself is never in the way: it asks for what there is, and writes down the rest.
         Ok(())
     }
+
+    // ------------------------------------------------------------ what the rules call
+    pub(crate) fn door_says(&self) -> (String, bool) {
+        if self.stair_kept() { return ("The Keeper stands on the stair".into(), false); }
+        let (toll, owed, gems) = (self.toll, self.player.owed, self.player.gems);
+        let of = if owed > 0 { format!(" ({owed} of it owed)") } else { String::new() };
+        match self.door_terms() {
+            Terms::Pays => (format!("Pay {toll}{of} and go down"), true),
+            Terms::Short { by, left } => (format!("The door asks {toll}{of}. You are {by} short, with {left} left on this floor"), false),
+            Terms::Owes(by) => {
+                let gives = if gems > 0 { format!("Give the {gems} you have and go down owing {by}") } else { format!("Go down owing {by}") };
+                (format!("{gives}. {}", if self.depth < FLOORS { "The next door will ask for it, and the floor there will know" } else { "It comes off what you carry out" }), true)
+            }
+        }
+    }
+    /// The toll, or as much of it as there is.
+    pub(crate) fn door_takes(&mut self) {
+        let p = &mut self.player;
+        let pays = self.toll.min(p.gems);
+        p.gems -= pays;
+        p.owed = self.toll - pays;
+    }
+    /// On a new floor: its door asks for what is owed as well, and somebody has been told.
+    pub(crate) fn slate_follows(&mut self) {
+        let owed = self.player.owed;
+        if owed == 0 || self.floor.toll == 0 { return; }
+        self.toll += owed;
+        self.alarm = (self.alarm + owed as f32 * OWED_ROUSES).min(crate::tuning::ALARM_MAX);
+        self.say(format!("What you owe came down ahead of you. The door here asks {}.", self.toll));
+    }
+    /// Out in the light, it is paid.
+    pub(crate) fn slate_settles(&mut self) {
+        let p = &mut self.player;
+        let pays = p.owed.min(p.gems);
+        (p.gems, p.owed) = (p.gems - pays, p.owed - pays);
+    }
+
+    pub(crate) fn powder_says(&self, p: Powder) -> (String, bool) {
+        let gems = self.player.gems;
+        (match p {
+            Powder::Sells => format!("Another bomb, from under the counter ({BOMB_PRICE} gems)"),
+            Powder::Waits(by) => format!("He has another bomb, for {BOMB_PRICE} gems. You are {by} short, and there are more on this floor"),
+            Powder::Trusts(by) if gems > 0 => format!("A bomb for the Keeper: the {gems} you have, and {by} on the slate. The floor will hear of it"),
+            Powder::Trusts(by) => format!("A bomb for the Keeper, {by} on the slate. The floor will hear of it"),
+        }, p.ready())
+    }
+    pub(crate) fn powder_sold(&mut self) {
+        if self.player.items.len() >= self.player.slots { self.say("Your satchel is full."); return; }
+        let pays = BOMB_PRICE.min(self.player.gems);
+        let owes = BOMB_PRICE - pays;
+        if let Some(i) = self.bomb_stand() { self.floor.things[i].on = true; }
+        self.spend(pays);
+        self.player.owed += owes;
+        self.toll += owes;
+        if owes > 0 { self.rouse(owes as f32 * OWED_ROUSES); }
+        self.give(Item::Bomb);
+        self.say(if owes > 0 { "\u{201c}The door will want it back.\u{201d}" } else { "\u{201c}The last one was for practice, then.\u{201d}" });
+    }
+}
+impl Powder {
+    pub fn ready(self) -> bool { !matches!(self, Powder::Waits(_)) }
 }
