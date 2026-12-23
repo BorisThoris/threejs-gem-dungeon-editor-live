@@ -152,7 +152,7 @@ pub enum Ev {
     /// n: 0 walk, 1 run.
     #[default] Step, Splash, /// n: weapon index.
     Swing, /// A gun goes off. n: weapon index.
-    Shoot, /// A ball lands on wall or furniture. n: height above the ground.
+    Shoot, /// A ball lands on wall or furniture, at height `h`.
     Puff, /// The trigger pulled on nothing.
     DryFire, /// Another weapon comes to hand. n: weapon index.
     Draw, /// n: how many.

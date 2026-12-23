@@ -217,8 +217,6 @@ pub mod gear {
     pub const WEAR: f32 = 0.04;
     pub const KEEN_LEAST: f32 = 0.5;
     pub const NICKS: u32 = 8;
-    /// A blade that meets nobody meets the wall behind them, this near.
-    pub const WALL_REACH: f32 = 1.1;
     /// How far gone an edge is before it is worth anybody's while, and the ether it takes from there and from a cracked glass.
     pub const MENDS_AT: f32 = 0.25;
     pub const EDGE_ETHER: f32 = 10.;
