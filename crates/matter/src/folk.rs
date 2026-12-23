@@ -11,7 +11,7 @@ const DARK: Mat = mat(BLACK).flat(0.2);
 
 fn moves(f: Figure, act: Act, t: f32) -> Pose {
     let s = (t * TAU).sin();
-    let i = Pose { root: v(0., 0., -0.02 + 0.012 * s), head: (0.02 + 0.02 * s, 0.10 * s, 0.), sway: (0., 0.02 * s), t, ..REST_POSE };
+    let i = Pose { root: v(0., 0., -0.02 + 0.012 * s), head: (0.02 + 0.02 * s, 0.10 * s, 0.), foot: [v(0., -0.02, 0.), v(-0.03, 0.03, 0.)], sway: (0., 0.02 * s), t, ..REST_POSE };
     match act {
         Act::Walk => Pose { hand: [v(0.10, -0.12, -0.30), v(0.14 + 0.08 * (t * TAU).cos(), 0.10, -0.30)], aim: v(0.6, 0., -0.8), ..gait(t, 0.24, 0.12, 0.03, 0.06) },
         Act::Stagger => Pose { root: v(-0.10, 0., -0.08), lean: (-0.35, 0.15 * s), head: (-0.3, 0.2, 0.2 * s), hand: [v(0.24, -0.24, 0.10), v(0.24, 0.24, 0.10)], ..i },
@@ -46,10 +46,10 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
 fn eyes(m: &mut Model, fwd: f32, gap: f32) { for s in [-1., 1.] { m.dot(v(fwd, gap * s, 0.), v(1., 0.3 * s, 0.2), INK, 0.); } }
 
 fn smith(m: &mut Model, b: &Body, j: &Joints, p: &Pose) {
-    legs(m, b, j, mt(DRAB, -1.), HIDE.up(-1.), 0.09);
+    legs(m, b, j, mt(DRAB, -1.), HIDE.up(-1.), 0.082);
     m.turn(mt(LINEN, -0.8), Shape::Cloth(Cloth { h: 0.46, top: 0.23, hem: 0.25, flat: 0.8, folds: 3., deep: 0.015, rag: 0., sway: (0., 0.), phase: 0. }), j.chest + v(0., 0., 0.12), j.spine);
     // The apron, chest to knee.
-    m.turn(HIDE.up(0.3), Shape::Cloth(Cloth { h: 0.60, top: 0.20, hem: 0.29, flat: 0.95, folds: 3., deep: 0.015, rag: 0.02, sway: p.sway, phase: 0.4 }), j.chest + j.spine.go(v(0.05, 0., 0.02)), j.spine);
+    m.turn(HIDE.up(0.3), Shape::Cloth(Cloth { h: 0.60, top: 0.21, hem: 0.31, flat: 1., folds: 3., deep: 0.015, rag: 0.02, sway: p.sway, phase: 0.4 }), j.chest + j.spine.go(v(0.05, 0., 0.02)), j.spine);
     m.turn(HIDE.up(-0.8), Shape::Ring(0.27, 0.035), j.hips + v(0.02, 0., 0.10), j.spine);
     for i in 0..2 { arm(m, b, j, i, [mt(LINEN, -0.6), FLESH.up(-0.4)], FLESH.up(-0.5), 0.096); }
     let zone = std::mem::replace(&mut m.zone, Zone::Held);
@@ -69,8 +69,8 @@ fn smith(m: &mut Model, b: &Body, j: &Joints, p: &Pose) {
 }
 
 fn lamplighter(m: &mut Model, b: &Body, j: &Joints, p: &Pose) {
-    legs(m, b, j, mt(BLUE, -1.4), HIDE.up(-0.6), 0.072);
-    m.turn(mt(BLUE, -0.4), Shape::Cloth(Cloth { h: 0.74, top: 0.18, hem: 0.31, flat: 0.86, folds: 5., deep: 0.025, rag: 0.03, sway: p.sway, phase: 0.7 }), j.chest + v(0., 0., 0.12), j.spine);
+    legs(m, b, j, mt(BLUE, -1.4), HIDE.up(-0.6), 0.066);
+    m.turn(mt(BLUE, -0.4), Shape::Cloth(Cloth { h: 0.74, top: 0.19, hem: 0.33, flat: 0.98, folds: 5., deep: 0.025, rag: 0.03, sway: p.sway, phase: 0.7 }), j.chest + v(0., 0., 0.12), j.spine);
     m.turn(mt(GOLD, -0.6), Shape::Ring(0.16, 0.055), j.chest + j.spine.go(v(0.02, 0., 0.11)), j.spine);
     // A basket on the back, and what was found in it.
     m.within(j.chest + j.spine.go(v(-0.27, 0., -0.10)), j.spine, |m| {
@@ -89,9 +89,9 @@ fn lamplighter(m: &mut Model, b: &Body, j: &Joints, p: &Pose) {
 }
 
 fn watcher(m: &mut Model, b: &Body, j: &Joints, p: &Pose) {
-    legs(m, b, j, mt(MOSS, -1.2), HIDE.up(-0.4), 0.07);
-    m.turn(mt(MOSS, 0.2), Shape::Cloth(Cloth { h: 0.78, top: 0.17, hem: 0.38, flat: 0.88, folds: 7., deep: 0.03, rag: 0.02, sway: p.sway, phase: 0.2 }), j.chest + v(0., 0., 0.12), j.spine);
-    m.turn(mt(LINEN, 0.5), Shape::Cloth(Cloth { h: 0.24, top: 0.16, hem: 0.30, flat: 0.86, folds: 5., deep: 0.02, rag: 0., sway: (0., 0.), phase: 1. }), j.chest + v(-0.01, 0., 0.17), j.spine);
+    legs(m, b, j, mt(MOSS, -1.2), HIDE.up(-0.4), 0.062);
+    m.turn(mt(MOSS, 0.2), Shape::Cloth(Cloth { h: 0.78, top: 0.17, hem: 0.38, flat: 0.98, folds: 7., deep: 0.03, rag: 0.02, sway: p.sway, phase: 0.2 }), j.chest + v(0., 0., 0.12), j.spine);
+    m.turn(mt(LINEN, 0.5), Shape::Cloth(Cloth { h: 0.26, top: 0.19, hem: 0.34, flat: 0.98, folds: 5., deep: 0.02, rag: 0., sway: (0., 0.), phase: 1. }), j.chest + v(-0.01, 0., 0.17), j.spine);
     for i in 0..2 { arm(m, b, j, i, [mt(MOSS, 0.4), mt(MOSS, 0.6)], FLESH.up(-1.), 0.074); }
     let zone = std::mem::replace(&mut m.zone, Zone::Held);
     m.within(j.hand[1], j.grip, |m| { m.limb(BRASS, v(0., 0., -0.10), v(0., 0., 0.14), 0.040, 0.040).join(0., BRASS.up(0.8), Shape::Cyl(0.055, 0.03, 0.01), v(0., 0., 0.30)).join_limb(0., BRASS.up(-0.6), v(0., 0., 0.12), v(0., 0., 0.29), 0.048, 0.050); });
