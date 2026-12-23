@@ -37,6 +37,7 @@ Codex list them by themselves (Codex through the link `.agents/skills`); anybody
 
 - `house-style`: how code, words, tests and commits are written.
 - `look-at-game`: seeing something without a window, before and after, and reporting in pictures.
+- `add-stuff`, `add-furniture`: putting something new in, and what the compiler does not ask for.
 - `why-in-lab`: finding out why something happened, or did not.
 - `check-web`: proving that the web version builds and plays, and how big it is.
 
