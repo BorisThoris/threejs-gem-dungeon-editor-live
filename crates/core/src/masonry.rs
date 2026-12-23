@@ -90,8 +90,8 @@ impl Walls {
 }
 
 /// Which tiles of wall may be opened, and how high the ground will be there: every one that has open floor about it which anyone
-/// can already walk to, and nothing else: not the outer edge, no doorway, and nothing beside a room that locks, hides or shuts
-/// somebody in. All of them at once let nobody past anything.
+/// can already walk to, and nothing else: no doorway, nothing at the rim of the map, and nothing beside a room that locks, hides
+/// or shuts somebody in. All of them at once let nobody past anything.
 pub fn may_open(f: &Floor) -> Vec<f32> {
     let (w, reach) = (f.w, f.reachable(false));
     let mut out = vec![f32::NAN; f.tiles.len()];
@@ -107,9 +107,9 @@ pub fn may_open(f: &Floor) -> Vec<f32> {
     }
     for y in 2..f.h - 2 { for x in 2..w - 2 {
         let i = (y * w + x) as usize;
-        // Rock may touch it at a corner: that is wall when it comes to it.
-        let fine = |j: usize, corner: bool| (corner || f.tiles[j] != Tile::Void) && f.door_at[j] < 0 && (!f.tiles[j].open() || reach[j] || f.flags[j] & SOLID != 0) && !shut(f.room_at[j]);
-        if f.tiles[i] != Tile::Wall || keep[i] || !(-1..=1).all(|b| (-1..=1).all(|a| fine((i as i32 + b * w + a) as usize, a != 0 && b != 0))) { continue; }
+        // Behind most walls is rock. That is wall when it comes to it, and never opens itself: one digs a niche, and no way.
+        let fine = |j: usize| f.door_at[j] < 0 && (!f.tiles[j].open() || reach[j] || f.flags[j] & SOLID != 0) && !shut(f.room_at[j]);
+        if f.tiles[i] != Tile::Wall || keep[i] || !(-1..=1).all(|b| (-1..=1).all(|a| fine((i as i32 + b * w + a) as usize))) { continue; }
         // No higher than a step from anything beside it that is open, or may be.
         // From somewhere one can stand, and not only from behind what stands there.
         let (mut low, mut high, mut way) = (f32::MIN, f32::MAX, false);

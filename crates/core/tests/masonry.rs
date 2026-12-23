@@ -48,7 +48,7 @@ fn no_wall_that_opens_is_a_way_past_anything() {
         }
     } }
     println!("{:.1} tiles of wall a floor may be opened, of {:.1}", some as f32 / floors as f32, all as f32 / floors as f32);
-    assert!(some > floors * 10, "there is little to break: {some} on {floors}");
+    assert!(some > floors * 100, "there is little to break: {some} on {floors}");
 }
 
 /// By hand: a hole to look through first, and to shoot through; then a way through; and what is over it stays, for one tile.
@@ -213,4 +213,29 @@ fn a_blow_goes_where_it_is_aimed() {
     };
     assert!(marks(0., 6.) && marks(-0.7, 6.2), "the wall, and its foot");
     assert!(!marks(-1.1, 5.6), "the floor lies nearer");
+}
+
+/// Behind a wall with nothing behind it is rock: one can dig a niche to stand in, and that is as far as it goes.
+#[test]
+fn a_niche_leads_nowhere() {
+    let (mut dug, mut stopped) = (0, 0);
+    for n in 0..8 {
+        let mut w = World::new(seed(n), Delver::ALL[0]);
+        w.mobs.clear();
+        let (f, may) = (w.floor.clone(), w.floor.walls.may.clone());
+        let id = |x: i32, y: i32| (y * f.w + x) as usize;
+        let Some((x, y, s)) = (0..may.len()).filter(|i| !may[*i].is_nan()).map(|i| (i as i32 % f.w, i as i32 / f.w)).filter(|p| w.wall_gives(p.0, p.1) && w.building.weak_at(p.0, p.1).is_none())
+            .find_map(|(x, y)| SIDES.into_iter().find(|s| f.tiles[id(x + s.0, y + s.1)] == Tile::Void && f.tiles[id(x - s.0, y - s.1)].open()).map(|s| (x, y, s))) else { continue };
+        w.lab_blocks_out(x, y, -1., 9.);
+        go(&mut w, &Input::default(), 5.);
+        assert!(open(&w, x, y), "seed {n}");
+        dug += 1;
+        assert_eq!(w.floor.tile((x + s.0) as f32 + 0.5, (y + s.1) as f32 + 0.5), Tile::Wall, "rock has a face now");
+        assert!(!w.wall_gives(x + s.0, y + s.1));
+        // As many bombs as one likes.
+        for _ in 0..4 { let b = w.floor.add_thing(ThingKind::Bomb, x as f32 + 0.5, y as f32 + 0.5, 0); (b.on, b.t) = (true, 0.01); go(&mut w, &Input::default(), 2.); }
+        stopped += !open(&w, x + s.0, y + s.1) as i32;
+        w.audit().unwrap();
+    }
+    assert!(dug >= 6 && stopped == dug, "{dug} dug, {stopped} went no further");
 }
