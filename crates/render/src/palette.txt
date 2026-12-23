@@ -25,7 +25,7 @@ ridge_far      #a088b4      #84b0de      #6ca8e6      #c89aa4      #76609c      
 ridge_snow     #ffc4b0      #f4faff      #f0f8ff      #ffd8b0      #c08ab0      #5a78c0
 sea_deep       #3a4c8c      #1f6cb0      #1660b4      #3c5a98      #2e3474      #0a1748
 sea_light      #e0a4a0      #6cc0e4      #4cb0ec      #f4b880      #a8689a      #2a4690
-sun            #ff9a58*2.6  #ffdca8*3.2  #ffe0a4*2.4  #ffb058*4.2  #ff7a48*1.6  #ff7a48*0.0
+sun            #ff9a58*2.6  #ffe8c4*3.0  #fff0cc*2.3  #ffb058*4.2  #ff7a48*1.6  #ff7a48*0.0
 moonlight      #7c9cff*0.34 #7c9cff*0.34 #7c9cff*0.34 #7c9cff*0.34 #7c9cff*0.34 #86a8ff*0.34
 shade          #7c84d8*0.7  #6c9cf0*1.0  #4478f0*0.95 #7480dc*0.95 #6a60c8*0.7  #3454c0*0.35
 bounce         #c09890*0.4  #a0b880*0.5  #a4c078*0.6  #d8a068*0.5  #8a6090*0.35 #28408c*0.2

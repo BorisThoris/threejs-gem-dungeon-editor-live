@@ -114,7 +114,7 @@ fn lanterns(eye: vec3f, way: vec3f) -> vec3f {
         let off = way * far - to;
         let size = max(0.34, far * 0.0035);
         if (dot(way, to) > 0.0 && max(length(off.xy), abs(off.z) * 0.75) < size) {
-            c += mix(vec3f(1.5, 0.52, 0.12), vec3f(1.9, 1.05, 0.36), step(off.z, -0.1 * size)) * smoothstep(1.0, 0.8, age);
+            c += mix(vec3f(2.4, 0.8, 0.16), vec3f(3.4, 1.7, 0.5), step(off.z, -0.1 * size)) * smoothstep(1.0, 0.8, age);
         }
     }
     return c;
