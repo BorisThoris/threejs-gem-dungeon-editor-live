@@ -565,7 +565,7 @@ pub mod wounds {
     pub const DIMS: f32 = 0.5;
     /// Steps between two drops, and how much of a cell one is.
     pub const DRIP_EVERY: u32 = 24;
-    pub const DRIP: f32 = 0.08;
+    pub const DRIP: f32 = 0.2;
     /// Seconds of the worst bleeding that cost a heart, on the full setting and never the last one; and how much it closes then.
     pub const BLEEDS_OUT: f32 = 35.;
     pub const CLOSES: f32 = 0.5;

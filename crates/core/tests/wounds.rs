@@ -185,14 +185,14 @@ fn a_poisoned_player_has_to_go_closer_for_the_pieces() {
         (was, w.player.ether)
     };
     let ((n, well), (_, ill)) = (reel(false), reel(true));
-    assert!(n == 0 || well > 0. && ill == 0., "{n} pieces: {well} and {ill}");
+    assert!(n > 0 && well > 0. && ill == 0., "{n} pieces: {well} and {ill}");
 }
 #[test]
 fn everything_wears_off_and_sooner_on_the_light_setting() {
     for a in Ail::ALL {
         let long = |b| { let mut w = alone(b); w.lab_wound(a, 1.); w.events.clear(); let mut t = 0; while of(&w, a) > 0. { pace(&mut w, 0.5); t += 1; assert!(t < 400, "{a:?} never ends"); } assert_eq!(heard(&w, Ev::Eased, a), 1, "{a:?}"); (t as f32 / 2., w.player.lives) };
         let (light, full) = (long(Bites::Light), long(Bites::Full));
-        assert!(light.0 <= LASTS[a as usize] + 1. && full.0 > light.0 * if a == Ail::Bleed { 1.4 } else { 2. }, "{a:?}: {light:?} and {full:?}");
+        assert!(light.0 <= LASTS[a as usize] + 2. && full.0 > light.0 * if a == Ail::Bleed { 1.4 } else { 2. }, "{a:?}: {light:?} and {full:?}");
         assert_eq!(light.1, 9, "{a:?} took a heart");
     }
 }

@@ -47,7 +47,7 @@ const WORDS: [(&str, &str); 17] = [
     ("Look upside down", "Up looks down, and down looks up."),
     ("Reduced motion", "Pictures fade instead of pouring. The strip and what is spilt hold still."),
     ("Blow marks", "The crosshair tells armour from flesh, and shows a limb giving way."),
-    ("Wounds", "What a blow leaves behind. Light passes soon and never costs a heart; full lasts. Yours only."),
+    ("Wounds", "What a blow leaves behind. Light passes soon and never costs a heart. Full lasts."),
 ];
 
 impl Ui {
@@ -132,12 +132,9 @@ impl Ui {
                     if hit.on { about.push_str(WORDS[16].1); }
                     if !shown { continue; }
                     let word = s.wounds.word();
-                    pen.line(right, Al::Right, word, TEXT, On::Shade);
-                    if hit.on {
-                        let x = right.right() - pen.width(word) - 9.;
-                        if to > 0 { pen.icon(Icon::ArrowL, x, right.y + 5.); }
-                        if to < 2 { pen.icon(Icon::ArrowR, x - if to > 0 { 8. } else { 0. }, right.y + 5.); }
-                    }
+                    pen.line(r(right.x, right.y, right.w - 9., right.h), Al::Right, word, TEXT, On::Shade);
+                    if hit.on && to > 0 { pen.icon(Icon::ArrowL, right.right() - pen.width(word) - 18., right.y + 5.); }
+                    if hit.on && to < 2 { pen.icon(Icon::ArrowR, right.right() - 5., right.y + 5.); }
                 }
                 Row::Key(i) => {
                     let b = Bind::ALL[i];

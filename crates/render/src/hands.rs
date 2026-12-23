@@ -75,7 +75,7 @@ impl Hands {
         let k = 0.75 / LENS;
         // A shaken arm hangs, and will not be held still; a cut one shows it.
         let shaken = p.wounds.of(Ail::Arm);
-        let sag = shaken * (0.045 + if bob && !cam.calm { (self.still * 21.).sin() * (self.still * 13.).sin() * 0.004 } else { 0. });
+        let sag = shaken * (0.10 + if bob && !cam.calm { (self.still * 21.).sin() * (self.still * 13.).sin() * 0.004 } else { 0. });
         let bled = (p.wounds.of(Ail::Bleed) * 8.).ceil() as u32;
 
         let info = weapon.info();
@@ -100,12 +100,12 @@ impl Hands {
         if self.lamp > 0. {
             let (act, u) = if self.lamp < 1. { (Do::Cast, smooth(self.lamp)) } else { (Do::Idle, (self.still / span(Figure::ArmLantern, Do::Idle).0.max(0.1)).fract()) };
             let shift = V(0., (-bx * 0.7 + sway.0 * 1.25) * k, -(-by * 0.6 + breath * 0.7 + sway.1 * 1.2 + sink) * k);
-            if let Some(at) = out.held(Figure::ArmLantern, self.arm(Figure::ArmLantern, None, &p.gear, 0), act, u, shift, cam, 0., 0.) {
+            if let Some(at) = out.held(Figure::ArmLantern, self.arm(Figure::ArmLantern, None, &p.gear, bled), act, u, shift, cam, 0., 0.) {
                 // Where its fire is on the screen, for the light it throws and the glass it shines through.
                 if at.0 > 0.05 { self.flame = Some((size.0 * 0.5 + at.1 / at.0 * LENS * size.0 / 640., size.1 * 0.5 - at.2 / at.0 * LENS * size.1 / 360.)); }
             }
         }
-        if shoving { out.held(Figure::ArmShove, self.arm(Figure::ArmShove, None, &p.gear, 0), Do::Attack, (p.act_t / span(Figure::ArmShove, Do::Attack).0.max(0.1)).min(1.), V::default(), cam, 0., 0.); }
+        if shoving { out.held(Figure::ArmShove, self.arm(Figure::ArmShove, None, &p.gear, bled), Do::Attack, (p.act_t / span(Figure::ArmShove, Do::Attack).0.max(0.1)).min(1.), V::default(), cam, 0., 0.); }
     }
 }
 

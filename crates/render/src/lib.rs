@@ -210,7 +210,7 @@ impl Renderer {
         let g = &self.grade;
         let gloom = world.map_or(0., |w| ((w.player.gloom_until - w.time) * 0.5).clamp(0., 1.));
         // Poison closes in from the edges as a gloom does, and leaves the middle.
-        let gloom = gloom.max(world.map_or(0., |w| w.player.wounds.of(gem_core::wounds::Ail::Poison) * 0.45));
+        let gloom = gloom.max(world.map_or(0., |w| w.player.wounds.of(gem_core::wounds::Ail::Poison) * 0.8));
         let last = world.map_or(0., |w| if w.player.lives == 1 { 0.32 + 0.16 * (time * 4.2).sin() } else { 0. });
         let hurt = self.fx.hurt.max(last);
         let glare = if settings.flashes { self.fx.glare * 0.16 } else { 0. };
