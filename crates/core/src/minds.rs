@@ -137,7 +137,7 @@ impl World {
             return Some(to);
         }
         let far = dx.hypot(dy).min(LOOKS_AHEAD);
-        let ahead = |a: f32| !self.dreads(m, m.x + a.cos() * far * 0.5, m.y + a.sin() * far * 0.5) && !self.dreads(m, m.x + a.cos() * far, m.y + a.sin() * far);
+        let ahead = |a: f32| [0.15, 0.3, 0.6, 1.].iter().all(|k| !self.dreads(m, m.x + a.cos() * far * k, m.y + a.sin() * far * k));
         if ahead(way) { m.wits.balked = (m.wits.balked - DT * 0.5).max(0.); if m.wits.balked == 0. { m.wits.side = 0.; } return Some(to); }
         let side = if m.wits.side == 0. { if m.id % 2 == 0 { 1. } else { -1. } } else { m.wits.side };
         // The way round it has begun on first, for as long as there is one: the other always looks shorter from half way.
@@ -182,8 +182,8 @@ impl World {
     pub(crate) fn harks(&self, m: &mut Mob, n: &crate::sim::Noise) {
         if !m.blind() || !crate::ether::parts(m.kind) || matches!(m.mode, Mode::Sleep | Mode::Rise | Mode::Dead) || !n.mine && (n.x - m.x).hypot(n.y - m.y) < 1.5 { return; }
         m.wits.heard = Some((n.x, n.y));
-        m.timer = m.timer.max(6.);
-        if m.mode == Mode::Idle { m.set(Mode::Chase); }
+        // Elsewhere the timer says how long it reels.
+        if matches!(m.mode, Mode::Idle | Mode::Chase) { m.timer = m.timer.max(6.); if m.mode == Mode::Idle { m.set(Mode::Chase); } }
     }
     /// Blind: to where it last heard something, a blow at whatever is there, and then it stands and listens.
     pub(crate) fn gropes(&mut self, m: &mut Mob, speed: f32) {

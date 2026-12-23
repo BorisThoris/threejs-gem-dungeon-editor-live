@@ -110,7 +110,7 @@ fn meet(kind: MobKind, clad: bool, d: f32) -> World {
 }
 fn place(w: &mut World, x: f32, y: f32) { (w.player.x, w.player.y, w.player.px, w.player.py) = (x, y, x, y); }
 /// One step with the player looking the other way, so that nothing on the floor comes to them, and the books in order.
-fn step(w: &mut World) { w.player.lives = 9; w.player.safe_until = 0.; if let Some(m) = w.mobs.first_mut() { m.timer = m.timer.max(5.); } w.step(&Input { aim: Some(-UP), ..Default::default() }); w.audit().unwrap(); }
+fn step(w: &mut World) { w.player.lives = 9; w.player.safe_until = 0.; if let Some(m) = w.mobs.first_mut().filter(|m| m.mode == Mode::Chase) { m.timer = m.timer.max(5.); } w.step(&Input { aim: Some(-UP), ..Default::default() }); w.audit().unwrap(); }
 /// Until something is so. The seconds it took.
 fn until(w: &mut World, s: f32, f: impl Fn(&World) -> bool) -> Option<f32> { let t = w.time; while w.time < t + s { step(w); if f(w) { return Some(w.time - t); } } None }
 fn saw(w: &World, e: Ev) -> bool { w.events.iter().any(|x| x.kind == e) }
@@ -346,4 +346,67 @@ fn a_loaf_of_grains_too_high_to_count_is_still_counted() {
     let mut w = World::lab(5);
     for _ in 0..400 { let mut g = w.grain_for_tools(Stuff::Bone); (g.x, g.y, g.h) = (12.51, 6.51, 0.05); w.grains.push(g); }
     for _ in 0..240 { step(&mut w); }
+}
+
+#[test]
+fn a_noise_does_not_keep_the_blind_reeling() {
+    let mut w = meet(MobKind::Bonehand, false, 5.);
+    lose(&mut w, &[Zone::Head]);
+    w.mobs[0].set(Mode::Stagger);
+    w.mobs[0].timer = 0.4;
+    w.player.ready_at = 0.;
+    w.step(&Input { aim: Some(-UP), attack: true, ..Default::default() });
+    until(&mut w, 1., |w| w.mobs[0].mode != Mode::Stagger).expect("it is on its feet again");
+    assert!(w.mobs[0].wits.heard.is_some(), "and has heard that");
+}
+
+#[test]
+fn whoever_has_no_room_for_them_does_not_keep_them_from_each_other() {
+    let mut w = meet(MobKind::Bonehand, false, 5.);
+    dies(&mut w, 9.5, 6., false);
+    dies(&mut w, 9.9, 6.2, false);
+    w.lost.clear();
+    // One that has only lost its weapon, and stands by.
+    w.mobs.retain(|m| m.mode != Mode::Dead);
+    w.mobs[0].body = Default::default();
+    lose(&mut w, &[Zone::Held]);
+    w.player.ether = 0.;
+    place(&mut w, 15.5, 10.5);
+    for _ in 0..60 * 25 { let m = &mut w.mobs[0]; m.set(Mode::Stagger); (m.timer, m.x, m.y) = (9., 9.5, 5.); step(&mut w); if w.mobs.iter().any(|m| m.kind == MobKind::Husk) { return; } }
+    panic!("they lie at the feet of somebody who cannot use them");
+}
+
+#[test]
+fn the_warden_gets_his_cleaver_back() {
+    let mut w = meet(MobKind::Warden, false, 6.);
+    (w.mobs[0].hp, w.mobs[0].max_hp) = (12, 12);
+    // Struck off, all of it: it is his, and comes home.
+    let mut n = 0;
+    while !w.mobs[0].disarmed() && n < 8 {
+        n += 1;
+        place(&mut w, 9.5, 6.6);
+        w.player.ready_at = 0.;
+        for k in 0..50 { w.player.lives = 9; let m = &mut w.mobs[0]; m.hp = 12; m.set(Mode::Stagger); (m.timer, m.x, m.y, m.face) = (9., 9.5, 5., -UP); w.step(&Input { aim: Some(UP), pitch: -0.25, attack: k == 0, ..Default::default() }); }
+    }
+    assert!(w.mobs[0].disarmed(), "it can be taken from him");
+    place(&mut w, 15.5, 10.5);
+    let t = until(&mut w, 60., |w| { let m = &w.mobs[0]; !m.disarmed() }).expect("but not for good");
+    println!("disarmed for {t:.1}");
+}
+
+#[test]
+fn it_goes_round_slag_and_in_iron_round_bile() {
+    let crossed = |stuff: Stuff, clad: bool| {
+        let mut w = meet(MobKind::Bonehand, clad, 5.);
+        for (x, y) in band(&w) { w.lab_pour(stuff, x, y); }
+        for (_, y) in band(&w).into_iter().take(1) { assert!(w.pools.at(9.5, y).is_some_and(|p| p.0 == stuff), "{stuff:?} lies there"); }
+        let mut n = 0;
+        for _ in 0..240 { step(&mut w); let m = &w.mobs[0]; let over = w.pools.at(m.x, m.y).is_some_and(|(s, d)| s == stuff && d > 0.1); n += over as u32; if far(&w) < 1.5 { break; } }
+        (n, w.mobs[0].armour())
+    };
+    assert_eq!(crossed(Stuff::Slag, false).0, 0, "bones and all burn");
+    // A toe over the edge at most.
+    let (n, iron) = crossed(Stuff::Bile, true);
+    assert!(n <= 2 && iron > 0.99, "it eats iron: {n} steps, {iron} left");
+    assert!(crossed(Stuff::Bile, false).0 > 5, "and nothing else");
 }

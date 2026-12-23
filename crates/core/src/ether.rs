@@ -41,7 +41,8 @@ pub struct Body { pub skin: Vec<Skin>, pub left: u32, /// Grains held and places
     pub hot: u32, /// Grains taken in since it was last said.
     knit: u32, /// Goes up whenever anything in it changes, and never down: see `changed`.
     pub rev: u32, /// The `rev` at which each `BLOCK` of places last changed.
-    stamps: Vec<u32> }
+    stamps: Vec<u32>, /// The stuffs it has places for, one bit each, and the `rev` at which that was so.
+    room: (u32, u32) }
 /// Places are watched for change so many at a time.
 const BLOCK: usize = 64;
 impl Body {
@@ -104,8 +105,17 @@ impl Body {
         of
     }
     /// Whether a loose grain may climb into this place. A body is made of anything; what is worn, and what is in the hand, only
-    /// of what it was made of, and a weapon that is gone does not grow again.
-    fn takes(&self, s: &gem_matter::Slot, i: usize, g: Stuff) -> bool { !self.skin[i].held && if s.zone == Zone::Held { s.stuff == g && self.zones[Zone::Held as usize] > 0 } else { !s.worn || s.stuff == g } }
+    /// of what it was made of. A weapon that is gone does not grow again: it lies somewhere. That of one who cannot drop it does.
+    fn takes(&self, f: Figure, s: &gem_matter::Slot, i: usize, g: Stuff) -> bool { !self.skin[i].held && if s.zone == Zone::Held { s.stuff == g && (self.zones[Zone::Held as usize] > 0 || !drops(f)) } else { !s.worn || s.stuff == g } }
+    /// Which stuffs it has any place for at all. Nobody else has any business climbing after it.
+    fn wants(&mut self, f: Figure) -> u32 {
+        if self.room.1 != self.rev {
+            let held = self.zones[Zone::Held as usize] > 0 || !drops(f);
+            let mask = plan(f).slots.iter().zip(&self.skin).filter(|(_, k)| !k.held).fold(0, |m, (s, _)| m | if s.zone == Zone::Held { (held as u32) << s.stuff as u32 } else if s.worn { 1 << s.stuff as u32 } else { u32::MAX });
+            self.room = (mask, self.rev);
+        }
+        self.room.0
+    }
     /// How much of a zone is still there, 0 to 1.
     pub fn share(&self, z: Zone) -> f32 { let n = self.whole[z as usize]; if self.skin.is_empty() || n == 0 { 1. } else { self.zones[z as usize] as f32 / n as f32 } }
     pub(crate) fn light(&mut self, i: usize) { self.skin[i].heat = 255; self.hot += 1; self.touch(i); }
@@ -124,6 +134,10 @@ impl Body {
         for (w, b) in bits.iter().enumerate() { let mut b = *b; while b != 0 { out.push((w * 64) as u32 + b.trailing_zeros()); b &= b - 1; } }
     }
 }
+/// Whether what it has in its hand can be struck out of it, and lie there.
+fn drops(f: Figure) -> bool { f != Figure::Warden && anatomy(f).organs.iter().any(|o| o.can == Can::Strike) }
+/// One a grain may climb into: its id, where it is, whether it is the Warden, and what it has places for.
+type Host = (u32, f32, f32, f32, bool, u32);
 /// Scratch for `Body::loose`.
 #[derive(Default)]
 pub struct Flood { bits: Vec<u64>, todo: Vec<u16> }
@@ -430,7 +444,7 @@ impl World {
         let (push, blade) = (blow.push, matches!(blow.cut, Cut::Blade { .. }));
         let slots = &lean(f).plan.slots;
         let all = b.whole[Zone::Held as usize];
-        if all == 0 || f == Figure::Warden || !anatomy(f).organs.iter().any(|o| o.can == Can::Strike) { return; }
+        if all == 0 || !drops(f) { return; }
         let count = |hit: bool| off.iter().filter(|(i, a)| *a == hit && slots[*i].zone == Zone::Held).count() as u32;
         let (hit, fell) = (count(true), count(false));
         let holds = b.zones[Zone::Held as usize];
@@ -550,7 +564,7 @@ impl World {
         let (time, px, py, face) = (self.time, self.player.x, self.player.y, self.player.face);
         self.sim.beat = self.sim.beat.wrapping_add(1);
         let beat = self.sim.beat;
-        let hosts: Vec<(u32, f32, f32, f32, bool)> = self.mobs.iter().filter(|m| parts(m.kind) && !m.gone && m.mode != Mode::Dead && !m.whole()).map(|m| (m.id, m.x, m.y, m.h, m.kind == MobKind::Warden)).collect();
+        let hosts: Vec<Host> = self.mobs.iter_mut().filter(|m| parts(m.kind) && !m.gone && m.mode != Mode::Dead && !m.whole()).map(|m| (m.id, m.x, m.y, m.h, m.kind == MobKind::Warden, { let f = m.figure(); m.body.wants(f) })).collect();
         // Where the wandering ones are thickest, by tile.
         let mut crowd = std::mem::take(&mut self.sim.crowd);
         crowd.clear();
@@ -656,8 +670,8 @@ impl World {
                     else if g.mind == Mind::Lie { if g.t > STIR_AFTER + 3. * whim(k) && !g.pinned { self.lift(k); (g.mind, g.t) = (Mind::Creep, 0.); } }
                     else {
                         // Back to what it was cut from; else to anything with a gap; else to the others.
-                        let near = |h: &(u32, f32, f32, f32, bool)| (h.1 - g.x).hypot(h.2 - g.y);
-                        let host = hosts.iter().filter(|h| h.4 == g.iron && (g.iron || near(h) < CREEP_SEES)).min_by(|a, b| near(a).total_cmp(&near(b)));
+                        let near = |h: &Host| (h.1 - g.x).hypot(h.2 - g.y);
+                        let host = hosts.iter().filter(|h| h.4 == g.iron && h.5 >> g.stuff as u32 & 1 == 1 && (g.iron || near(h) < CREEP_SEES)).min_by(|a, b| near(a).total_cmp(&near(b)));
                         let to = host.map(|h| (h.1, h.2)).or_else(|| {
                             let c = (spot[self.floor.idx(g.x, g.y)] as usize).checked_sub(1).filter(|_| !g.iron)?;
                             Some(match crowd[c].to { Some(to) => to, None => { let to = self.best(&crowd, c); crowd[c].to = Some(to); to } })
@@ -765,13 +779,8 @@ impl World {
             // What it needs to do anything with comes before the rest; and once it can stand, iron goes on the outside.
             let (f, up) = (m.figure(), m.enough());
             let wants = |i: usize| { let s = &p.slots[i]; if s.zone == Zone::Heart || up && s.worn { 8 } else if anatomy(f).organs.iter().any(|o| o.of.contains(&s.zone) && m.body.share(s.zone) < o.full) { 7 } else { 0 } };
-            let gap = (0..n.min(512)).map(|i| (start + i * 7919) % n).filter(|i| m.body.takes(&p.slots[*i], *i, g.stuff)).take(24).max_by_key(|i| wants(*i) + p.near[*i].iter().filter(|j| (**j as usize) < n && m.body.skin[**j as usize].held).count());
-            let Some(i) = gap else {
-                // No place for such a one: it lies down again.
-                if !(0..n).any(|i| m.body.takes(&p.slots[i], i, g.stuff)) { let g = &mut self.grains[k]; (g.mind, g.t, g.host, g.vx, g.vy, g.vh) = (Mind::Lie, 0., 0, 0., 0., 0.); self.settle(k); }
-                k += 1;
-                continue;
-            };
+            let gap = (0..n.min(512)).map(|i| (start + i * 7919) % n).filter(|i| m.body.takes(f, &p.slots[*i], *i, g.stuff)).take(24).max_by_key(|i| wants(*i) + p.near[*i].iter().filter(|j| (**j as usize) < n && m.body.skin[**j as usize].held).count());
+            let Some(i) = gap else { k += 1; continue };
             m.body.take(p, i, &g);
             m.body.knit += 1;
             m.hp = m.hp.max((m.max_hp as f32 * m.mass()).floor() as i32);
