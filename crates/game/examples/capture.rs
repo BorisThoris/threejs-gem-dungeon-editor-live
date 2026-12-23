@@ -171,7 +171,7 @@ impl Reel {
 ///     device Keyboard|Pad|Touch (what the prompts speak of, and what is drawn for fingers) | use | press up|down|left|right|accept|back|bag (in a menu)
 ///     ground Moss N (from here on in the Nth plain room of that biome, off real floors) | chunk SEED DEPTH ROOM, or X0 Y0 X1 Y1 (that much of a real floor and nothing else; tiles, the last one in)
 ///     show Warden|Table|.. (alone in the Assay Room, before you; an underscore is a space) | bank Iron edge 9 (that number of the bank, in this lab only)
-///     glade|grove|above SEED (a clearing, the same with trees, the whole land) | wood SEED N (the clearing with N trees in rows, every look of every kind) | trees N (how many grains all trees in sight may come to; 0 as always) | sky HOUR CLOUD RAIN SNOW MIST WIND WARM (from here on) | lies SOAKED SNOW | bolt X Y | fell X Y A (the tree nearest to there, that way)
+///     glade|grove|above SEED [DIVES] (a clearing, the same with trees, the whole land; after so many times below, when the light blinds for a moment) | wood SEED N (the clearing with N trees in rows, every look of every kind) | trees N (how many grains all trees in sight may come to; 0 as always) | sky HOUR CLOUD RAIN SNOW MIST WIND WARM (from here on) | night Quiet|Falling|Red|Lights|Lanterns | lies SOAKED SNOW | bolt X Y | fell X Y A (the tree nearest to there, that way)
 ///     set calm|flashes|contrast|captions|marks|touch [off]
 fn lab(s: &mut Studio, dir: &str, text: &str) {
     use gem_core::Mode;
@@ -277,6 +277,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "glade" | "grove" | "above" => {
                 *world = match w[0] { "glade" => gem_core::World::lab_glade(n(1) as u32, Default::default()), "grove" => gem_core::World::lab_grove(n(1) as u32, Default::default()), _ => gem_core::World::lab_land(n(1) as u32) };
                 s.game.view.yaw = world.player.face;
+                if w.len() > 2 { world.ways.dives = n(2) as u32; }
                 println!("{} things, begins at {:?}", world.floor.things.len(), world.floor.start);
             }
             "wood" => {
@@ -285,6 +286,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
                 for t in world.floor.things.iter().filter(|t| gem_core::green::is_tree(t.kind)) { println!("{:?} {} at {} {}", t.kind, t.v, t.x, t.y); }
             }
             "sky" => world.sky.fix(Some(gem_core::sky::Weather { hour: n(1), cloud: n(2), rain: n(3), snow: n(4), mist: n(5), wind: n(6), warm: n(7) })),
+            "night" => world.sky.night_fixed = Some(*gem_core::nights::Night::ALL.iter().find(|k| format!("{k:?}") == w[1]).expect("Quiet, Falling, Red, Lights or Lanterns")),
             "lies" => (world.sky.soaked, world.sky.lying) = (n(1), n(2)),
             "bolt" => world.lab_bolt(n(1), n(2)),
             "fell" => { let p = (n(1), n(2)); let i = (0..world.floor.things.len()).filter(|i| gem_core::green::is_tree(world.floor.things[*i].kind)).min_by(|a, b| { let d = |i: usize| { let t = &world.floor.things[i]; (t.x - p.0).hypot(t.y - p.1) }; d(*a).total_cmp(&d(*b)) }).expect("a tree"); world.lab_fell(i, n(3)); }
