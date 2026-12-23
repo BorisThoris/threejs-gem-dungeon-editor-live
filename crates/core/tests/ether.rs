@@ -520,6 +520,8 @@ fn strike(w: &mut World) {
 fn a_ball_goes_through_and_throws_one_piece() {
     let mut w = stage(4.);
     (w.mobs[0].kind, w.mobs[0].hp, w.mobs[0].max_hp) = (MobKind::Husk, 12, 12);
+    // One that has found no iron to put on: that would stop it.
+    w.mobs[0].strip(&[gem_matter::Zone::Loose]);
     w.equip(Weapon::Pistol);
     let (a, eye) = (w.player.face, gem_matter::V(w.player.x, w.player.y, tuning::EYE_H - 0.1));
     strike(&mut w);

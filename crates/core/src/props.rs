@@ -15,8 +15,10 @@ pub struct Prop { /// Its place in `floor.things`.
     pub sunk: f32, rests: f32, speed: f32 }
 impl Prop {
     fn new(thing: usize, f: Figure, holds: Option<Stuff>) -> Prop { Prop { thing, body: Body::of(f, true, 0), holds, left: if holds.is_some() { BARREL_HOLDS } else { 0. }, hole: (0., 0.), sunk: 0., rests: 0., speed: 0. } }
+    /// Too little is left of it to stand.
+    pub(crate) fn fell(&self) -> bool { self.body.left as f32 / (self.body.skin.len() as f32) < PROP_STANDS || self.body.share(Zone::Heart) < 0.2 }
     /// It rests on the lowest of what is left of it, as `parts` has it stand now. A splinter or two will not carry it.
-    fn settle(&mut self, f: Figure, parts: &[Part]) {
+    pub(crate) fn settle(&mut self, f: Figure, parts: &[Part]) {
         let (mut at, mut n) = ([0u16; 64], 0);
         for (s, slot) in self.body.skin.iter().zip(&gem_matter::plan(f).slots) { if s.held { at[(((height(slot, parts) + self.sunk).max(0.) / GRAIN) as usize).min(63)] += 1; } }
         let low = at.iter().position(|k| { n += k; n > PROP_FOOT }).unwrap_or(0);
@@ -50,25 +52,30 @@ pub fn holds(t: &Thing) -> Option<Stuff> {
 impl World {
     pub fn prop(&self, thing: usize) -> Option<&Prop> { self.props.iter().find(|p| p.thing == thing) }
 
+    /// Lifts the body of a piece of furniture out of the world, whole if nothing had touched it. Whoever does so puts it back.
+    pub(crate) fn unprop(&mut self, i: usize) -> Prop {
+        if let Some(k) = self.props.iter().position(|p| p.thing == i) { return self.props.swap_remove(k); }
+        let t = &self.floor.things[i];
+        Prop::new(i, stance(t).expect("furniture").0, holds(t))
+    }
     /// A blow on a piece of furniture. It takes out what is nearest to it, as deep as the stuff lets it.
     pub(crate) fn chip(&mut self, i: usize, damage: i32, angle: f32, cut: Cut) {
         let t = &self.floor.things[i];
-        let (x, y, held) = (t.x, t.y, holds(t));
+        let (x, y, kind) = (t.x, t.y, t.kind);
         let Some((f, _)) = stance(t) else { return self.smash(i) };
         if t.gone || self.building.falls.iter().any(|f| f.thing == i) { return; }
-        let k = self.props.iter().position(|p| p.thing == i).unwrap_or_else(|| { self.props.push(Prop::new(i, f, held)); self.props.len() - 1 });
-        let mut p = self.props.swap_remove(k);
+        let mut p = self.unprop(i);
         stand(&self.floor.things[i], p.sunk, &mut self.sim.pose);
         let all = p.body.skin.len() as f32;
-        let share = (damage as f32 * if t.kind == ThingKind::Pillar { crate::tuning::building::PILLAR_BITE } else { PROP_BITE } * all / p.body.left.max(1) as f32).min(1.);
+        let share = (damage as f32 * if kind == ThingKind::Pillar { crate::tuning::building::PILLAR_BITE } else { PROP_BITE } * all / p.body.left.max(1) as f32).min(1.);
         let blow = Blow { share, cut, push: (angle.cos(), angle.sin()), at: V(x, y, 0.4), iron: false, built: true, who: None };
         self.carve(f, &mut p.body, &blow, |_| false);
         p.settle(f, &self.sim.pose);
         (p.hole.0, p.hole.1) = (x - angle.cos() * 0.45, y - angle.sin() * 0.45);
         self.noise(x, y, crate::tuning::noise::HIT, true);
-        let falls = p.body.left as f32 / all < PROP_STANDS || p.body.share(Zone::Heart) < 0.2;
+        let falls = p.fell();
         self.props.push(p);
-        if falls { if self.floor.things[i].kind == ThingKind::Pillar { self.give_way(i) } else { self.smash(i) } }
+        if falls { if kind == ThingKind::Pillar { self.give_way(i) } else { self.smash(i) } }
     }
 
     /// What was in a thing that is gone, all at once.

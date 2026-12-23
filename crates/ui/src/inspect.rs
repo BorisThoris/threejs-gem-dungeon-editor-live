@@ -136,6 +136,8 @@ fn seen(pen: &mut Pen, at: &mut R, l: &Look, inside: Option<&str>) {
     let mut bars = vec![("heat", l.heat, ORANGE)];
     match l.what { What::Mob(_) => bars.push(("armour", l.armour, BLUE)), What::Prop(_) if inside.is_some() => bars.push(("inside", l.deep, TEAL)), What::Pool => bars.push(("deep", l.deep, TEAL)), _ => {} }
     bars.extend(l.able.iter().map(|(c, k)| (c.name(), *k, if *k < 0.33 { RED } else { GOLD })));
+    // Three rows of them fit. What goes is what a hand can do bare, which its grip half says already.
+    bars.truncate(6);
     for two in bars.chunks(2) {
         let mut row = at.top(ROW);
         for (name, k, c) in two { let half = row.left(66.); gauge(pen, half, name, *k, *c); }

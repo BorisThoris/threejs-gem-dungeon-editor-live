@@ -56,7 +56,9 @@ impl World {
         let mut k = 0;
         while k < lost.len() {
             let mine = self.mobs.iter().any(|m| m.id == lost[k].owner && m.mode != Mode::Dead && !m.gone);
-            if lost[k].t < if lost[k].suit.is_some() { crate::tuning::gear::SUIT_LASTS } else if mine { LOST_LASTS } else { 1.5 } { k += 1; continue; }
+            // A dead one's is the player's as its grains are, for a look; or it lies there for whoever wants a weapon.
+            let l = &lost[k];
+            if l.t < if lost[k].suit.is_some() { crate::tuning::gear::SUIT_LASTS } else if mine { LOST_LASTS } else if l.t > 1.5 && self.gathers(l.at.0, l.at.1) { 0. } else { crate::tuning::minds::LOOT_LASTS } { k += 1; continue; }
             let l = lost.swap_remove(k);
             self.crumble(&l);
         }
@@ -73,13 +75,16 @@ impl World {
             self.free(s.loose(x, y, at.2.max(GRAIN * 0.5), (0., 0., 0.), false));
         }
     }
-    /// The nearest thing of this creature's own that it could walk to and pick up.
+    /// The nearest weapon it could walk to and pick up: its own, or one whose owner is dead. A stump is not one.
     pub(crate) fn mislaid(&self, m: &Mob) -> Option<(usize, f32)> {
-        self.lost.iter().enumerate().filter(|(_, l)| l.owner == m.id && l.rests).map(|(i, l)| (i, (l.at.0 - m.x).hypot(l.at.1 - m.y))).filter(|(_, d)| *d < FETCHES).min_by(|a, b| a.1.total_cmp(&b.1))
+        let all = plan(m.figure()).slots.iter().filter(|s| s.zone == gem_matter::Zone::Held).count() as f32;
+        self.lost.iter().enumerate().filter(|(_, l)| l.rests && l.body.left as f32 > all * crate::tuning::minds::STUMP && (l.owner == m.id || !self.lives(l.owner))).map(|(i, l)| (i, (l.at.0 - m.x).hypot(l.at.1 - m.y))).filter(|(_, d)| *d < FETCHES).min_by(|a, b| a.1.total_cmp(&b.1))
     }
     /// It takes back what it lost, grain for grain. What has grown again meanwhile it has no room for, and that falls.
     pub(crate) fn rearm(&mut self, m: &mut Mob, i: usize) {
         let mut l = self.lost.swap_remove(i);
+        // Made for another hand than this one, it goes in as well as it will.
+        if l.figure != m.figure() || m.body.share(gem_matter::Zone::Held) > 0. { return self.grasp(m, l.body.skin.iter().filter(|s| s.held).copied().collect()); }
         let n = m.body.regain(plan(l.figure), &mut l.body);
         self.crumble(&l);
         self.events.push(Event { kind: Ev::Rearm, x: m.x, y: m.y, h: m.h + 0.8, n: 1., cells: n as u64, mob: Some(m.kind) });

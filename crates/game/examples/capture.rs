@@ -117,7 +117,7 @@ impl Reel {
 ///
 ///     at X Y | to X Y (look there) | pitch P | wait S | hit | draw (the pistol) | shoot | shove | hold (the guards stand still from here on) | free
 ///     gear DULL [plates] [crack] (0 to 1 of every edge gone, a suit on, the glass gone) | wield Sword|Spear|Axe|..
-///     guard X Y [clad] | clear (nobody) | strip LegL,ArmR,.. | pour Water X Y | light X Y | wisp X Y (cold: what is wet under it freezes) | blade (fire on it) | pond X Y (standing water, three tiles across) | ether (no powder, a full purse)
+///     guard X Y [clad] | beast Warden X Y (any kind) | till Kneel (until one of them does that, for 20 s at most) | clear (nobody) | strip LegL,ArmR,.. | pour Water X Y | light X Y | wisp X Y (cold: what is wet under it freezes) | blade (fire on it) | pond X Y (standing water, three tiles across) | ether (no powder, a full purse)
 ///     door SEED Timber (on a real floor from here on, before a door of that biome) | bomb X Y | pillar X Y | weak SEED (on a real floor from here on, with nobody in it, before its first cracked wall)
 ///     roll NAME (films from here on) | rest (stops filming, for setting up; `roll` goes on with the same film)
 ///     move X Y to X Y P S (walks and turns there in S seconds, P the pitch) | panel [off] | lens Stuff|Zone|Heat|Bonds|Worn|Off | shot NAME
@@ -133,7 +133,7 @@ fn lab(s: &mut Studio, dir: &str) {
         let w: Vec<&str> = line.split_whitespace().collect();
         let n = |i: usize| w.get(i).and_then(|v| v.parse::<f32>().ok()).unwrap_or_else(|| panic!("a number, in {line:?}"));
         let stuff = |i: usize| *gem_matter::Stuff::ALL.iter().find(|s| format!("{s:?}") == w[i]).unwrap_or_else(|| panic!("no stuff called {}", w[i]));
-        let (mut secs, mut input, mut going) = (0., Input::default(), None);
+        let (mut secs, mut input, mut going, mut mode) = (0., Input::default(), None, None::<String>);
         let world = s.game.world.as_mut().unwrap();
         match *w.first().unwrap_or(&"") {
             "" => {}
@@ -148,6 +148,13 @@ fn lab(s: &mut Studio, dir: &str) {
             "hold" => held = true,
             "free" => held = false,
             "guard" => { world.lab_guard(n(1), n(2), w.get(3) == Some(&"clad")); }
+            "beast" => {
+                use gem_core::map::MobKind::*;
+                let k = [Warden, Bonehand, Rat, Harrier, Cutpurse, Husk].into_iter().find(|k| format!("{k:?}") == w[1]).unwrap_or_else(|| panic!("no beast called {}", w[1]));
+                world.lab_beast(k, n(2), n(3));
+                for m in &mut world.mobs { m.set(Mode::Chase); m.timer = 60.; }
+            }
+            "till" => { mode = Some(w[1].to_string()); secs = 20.; }
             "roll" => { rolling = true; if reel.is_none() { reel = Some(Reel::new(s, &format!("{dir}/{}.mp4", w[1]), 60.)); } }
             "rest" => rolling = false,
             "move" => {
@@ -180,6 +187,7 @@ fn lab(s: &mut Studio, dir: &str) {
         for k in 0..(secs * 60.) as u32 {
             let world = s.game.world.as_mut().unwrap();
             world.player.lives = 9;
+            if mode.as_ref().is_some_and(|q| world.mobs.iter().any(|m| format!("{:?}", m.mode) == *q)) { break; }
             if held { for m in world.mobs.iter_mut().filter(|m| !matches!(m.mode, Mode::Dead | Mode::Stagger)) { m.set(Mode::Stagger); m.timer = 0.4; } }
             if let Some((from, to, view, turn, tilt)) = going {
                 let u = (k + 1) as f32 / (secs * 60.).floor();

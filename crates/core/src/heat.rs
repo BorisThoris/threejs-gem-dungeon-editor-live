@@ -173,7 +173,7 @@ impl World {
         }
     }
     /// A loose grain that is hot comes down.
-    pub(crate) fn lands(&mut self, g: &mut Grain) {
+    pub(crate) fn settles_hot(&mut self, g: &mut Grain) {
         let heat = (g.heat * 255.) as u8;
         if acts(g.stuff, heat) != Stuff::Ember { return; }
         if self.doused_at(g.x, g.y) { g.heat = 0.; let (x, y) = (g.x, g.y); self.hiss(x, y, 0.); } else { self.touch_off(g.x, g.y); }

@@ -7,33 +7,36 @@ use crate::{Figure, Stuff, Zone};
 pub enum Can { See, /// How well it gets about: 1 whole, half on one leg, nothing without any.
     Walk, /// To hold a thing, and to pick it up again.
     Grip, /// To hit with what it was made to hit with.
-    Strike, Fly }
-impl Can { pub const ALL: [Can; 5] = [Can::See, Can::Walk, Can::Grip, Can::Strike, Can::Fly];
-    pub fn name(self) -> &'static str { match self { Can::See => "see", Can::Walk => "walk", Can::Grip => "grip", Can::Strike => "strike", Can::Fly => "fly" } } }
+    Strike, Fly, /// To hit with a bare hand, either one.
+    Claw }
+impl Can { pub const ALL: [Can; 6] = [Can::See, Can::Walk, Can::Grip, Can::Strike, Can::Fly, Can::Claw];
+    pub fn name(self) -> &'static str { match self { Can::See => "see", Can::Walk => "walk", Can::Grip => "grip", Can::Strike => "strike", Can::Fly => "fly", Can::Claw => "claw" } } }
 
 /// It can do `can` as well as the mean of these zones is there: not at all at `none` of them or less, fully from `full`.
 #[derive(Clone, Copy, Debug)]
 pub struct Organ { pub can: Can, pub of: &'static [Zone], pub none: f32, pub full: f32 }
 
 pub struct Anatomy { pub organs: &'static [Organ], /// What runs out of it where it is cut.
-    pub bleeds: Option<Stuff> }
+    pub bleeds: Option<Stuff>, /// Its plates hang on straps: one that has lost more than this much of itself comes off whole. 0 if they do not.
+    pub straps: f32 }
 
 const fn organ(can: Can, of: &'static [Zone], none: f32, full: f32) -> Organ { Organ { can, of, none, full } }
 const EYES: Organ = organ(Can::See, &[Zone::Head], 0.25, 0.7);
 const LEGS: Organ = organ(Can::Walk, &[Zone::LegL, Zone::LegR], 0., 0.8);
 const HAND: Organ = organ(Can::Grip, &[Zone::ArmR], 0.3, 0.8);
+const ARMS: Organ = organ(Can::Claw, &[Zone::ArmL, Zone::ArmR], 0.3, 0.8);
 const TOOL: Organ = organ(Can::Strike, &[Zone::Held], 0.25, 0.7);
 
 pub fn anatomy(f: Figure) -> &'static Anatomy {
     use Figure::*;
     match f {
-        Bonehand | Ironhand => const { &Anatomy { organs: &[EYES, LEGS, HAND, TOOL], bleeds: Some(Stuff::Tallow) } },
-        Warden => const { &Anatomy { organs: &[EYES, LEGS, HAND, TOOL], bleeds: Some(Stuff::Slag) } },
-        Husk => const { &Anatomy { organs: &[EYES, LEGS], bleeds: None } },
-        Cutpurse => const { &Anatomy { organs: &[EYES, LEGS, HAND], bleeds: Some(Stuff::Blood) } },
-        Harrier => const { &Anatomy { organs: &[EYES, organ(Can::Fly, &[Zone::ArmL, Zone::ArmR], 0.2, 0.7)], bleeds: Some(Stuff::Bile) } },
-        Rat => const { &Anatomy { organs: &[], bleeds: Some(Stuff::Blood) } },
-        _ => const { &Anatomy { organs: &[], bleeds: None } },
+        Bonehand | Ironhand => const { &Anatomy { organs: &[EYES, LEGS, HAND, TOOL, ARMS], bleeds: Some(Stuff::Tallow), straps: 0. } },
+        Warden => const { &Anatomy { organs: &[EYES, LEGS, HAND, TOOL], bleeds: Some(Stuff::Slag), straps: 0.25 } },
+        Husk => const { &Anatomy { organs: &[EYES, LEGS, HAND, TOOL, ARMS], bleeds: None, straps: 0. } },
+        Cutpurse => const { &Anatomy { organs: &[EYES, LEGS, HAND], bleeds: Some(Stuff::Blood), straps: 0. } },
+        Harrier => const { &Anatomy { organs: &[EYES, organ(Can::Fly, &[Zone::ArmL, Zone::ArmR], 0.2, 0.7)], bleeds: Some(Stuff::Bile), straps: 0. } },
+        Rat => const { &Anatomy { organs: &[], bleeds: Some(Stuff::Blood), straps: 0. } },
+        _ => const { &Anatomy { organs: &[], bleeds: None, straps: 0. } },
     }
 }
 
