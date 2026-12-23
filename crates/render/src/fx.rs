@@ -259,7 +259,7 @@ impl Fx {
         if self.unit() < rate * dt * 0.25 { self.puff(x, y, h + 0.3, 1.5, 3., 1.6, 0.16, [70, 62, 60], 0.8); }
     }
     /// Something is about to burn: a thread of smoke.
-    pub fn smoulders(&mut self, x: f32, y: f32, h: f32, k: f32, dt: f32) { if self.unit() < (3. + 9. * k) * dt { self.puff(x, y, h, 0.4, 1.2, 1.8, 0.10 + 0.14 * k, [150, 148, 150], 0.7); } }
+    pub fn smoulders(&mut self, x: f32, y: f32, h: f32, k: f32, dt: f32) { if self.unit() < (9. + 14. * k) * dt { self.puff(x, y, h, 0.4, 1.2, 1.8, 0.14 + 0.16 * k, [92, 88, 90], 0.8); } }
     pub fn fuse(&mut self, x: f32, y: f32, h: f32, dt: f32) { if self.unit() < 40. * dt { self.burst(SPARK, 1, x, y, h, 1.2, 2.2); } }
 
     /// What hangs in the air of a place, kept topped up around the view.

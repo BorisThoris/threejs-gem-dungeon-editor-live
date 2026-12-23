@@ -279,7 +279,7 @@ impl Scene {
         }
         self.lit = lit;
         // Where the sun is drawn together it is brighter than day.
-        for b in &w.gathered.beams { self.glow(s, [b.to.0, b.to.1, b.to.2 + 0.12], 0.9, [2.6 * b.much, 2.3 * b.much, 1.5 * b.much], 0.12); }
+        for b in &w.gathered.beams { self.glow(s, [b.to.0, b.to.1, b.to.2 + 0.22], 1.1, [11. * b.much, 9.6 * b.much, 6. * b.much], 0.2); }
         if let Some((x, y, h, _)) = w.star_at() { self.glow(s, [x, y, h + s.level.ground_at(x, y)], 14., [3., 2.2, 1.4], 0.6); }
         let k = w.player.blade_heat(w.time);
         if k > 0.1 && w.player.blade_lit_until <= w.time { self.on_hands([0.2, 0.7, 0.4], [0.3 * k, 0.08 * k, 0.02 * k]); }
