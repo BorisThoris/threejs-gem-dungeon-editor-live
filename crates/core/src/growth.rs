@@ -226,7 +226,9 @@ impl World {
             let (x, y) = (t.x, t.y);
             if t.gone { self.sim.caps.swap_remove(k); self.cap_bursts(x, y); continue; }
             k += 1;
-            if t.state == 0 {
+            // The first cut lets it out.
+            if self.prop(i).is_some_and(|p| (p.body.left as usize) < p.body.skin.len()) { self.floor.things[i].gone = true; }
+            else if t.state == 0 {
                 if self.kept(x, y) { continue; }
                 // What lives down here goes round them, or there would be none left.
                 let near = |a: f32, b: f32| (a - x).hypot(b - y) < CAP_FEELS;

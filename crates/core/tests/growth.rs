@@ -182,6 +182,18 @@ fn a_cap_can_be_shot_and_takes_the_swing_out_of_a_guard() {
 }
 
 #[test]
+fn one_blow_lets_it_out() {
+    let mut w = lab();
+    w.lab_cap(9.5, 7.);
+    (w.player.x, w.player.y) = (9.5, 8.2);
+    w.equip(Weapon::Sword);
+    w.player.ready_at = 0.;
+    // It has not been walked by: standing still, only the blade is there.
+    for k in 0..40 { w.step(&Input { attack: k == 0, aim: Some(-std::f32::consts::FRAC_PI_2), pitch: -0.3, ..Default::default() }); }
+    assert!(saw(&w, Ev::Burst) && !saw(&w, Ev::Swell));
+}
+
+#[test]
 fn a_cap_taken_off_the_floor_is_no_cap() {
     let mut w = lab();
     w.lab_cap(9.5, 7.);

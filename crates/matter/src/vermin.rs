@@ -26,7 +26,7 @@ pub fn louse(m: &mut Model, act: Act, t: f32) {
     for i in 0..5 { let u = i as f32 - 2.; m.join(0.01, shell(if i % 2 == 0 { 0.5 } else { -0.1 }), ball(0.075, 0.17 - 0.022 * u.abs(), 0.115 - 0.014 * u.abs()), v(-0.02 + 0.095 * u, 0., 0.115)); }
     m.join(0.02, shell(0.2), ball(0.07, 0.09, 0.06), v(0.24, 0., 0.10));
     // Seams that what is inside shows through.
-    for i in 0..4 { for y in [-0.07, 0., 0.07] { m.dot(v(-0.165 + 0.095 * i as f32, y, 0.225), v(0., y, 1.), 0x5fc8a8, 0.35); } }
+    for i in 0..4 { m.dot(v(-0.165 + 0.095 * i as f32, 0., 0.225), v(0., 0., 1.), 0x5fc8a8, 0.35); }
     for y in [-1., 1.] {
         m.limb(mt(DRAB, 0.6).thin(), v(0.27, 0.04 * y, 0.12), v(0.40, 0.11 * y, 0.15 + 0.02 * (t * TAU).sin()), 0.02, 0.012);
         for i in 0..4 { let s = (t * TAU + i as f32 * 1.6 + y).sin() * w; let x = -0.16 + 0.11 * i as f32; m.limb(mt(DRAB, 0.2).thin(), v(x, 0.12 * y, 0.08), v(x + 0.04 * s, 0.22 * y, 0.02), 0.022, 0.018); }
