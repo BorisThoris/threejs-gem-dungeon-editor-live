@@ -41,6 +41,7 @@ pub fn manner(ev: Ev) -> Manner {
         Shift => (6, 6., 0.),
         Seep => (4, 5., 0.),
         Idle | Nearly => (5, 5., 0.),
+        Toll => (9, 60., 0.6),
         Flood => (7, 9., 0.35),
         Creak => (5, 6., 0.1),
         Consumed => (3, 5., 0.),
@@ -731,6 +732,12 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
             if m.n > 0.5 { for (i, f) in [1480., 1130., 1610., 980.].into_iter().enumerate() { k.hit(if i % 2 == 0 { Crystal } else { Iron }, f, 0.5, 0.13, 0.3 / (1. + 0.4 * i as f32), 0.13 + 0.075 * i as f32); } }
         }
         // It runs in, and drips a long way down behind the stone.
+        // The stroke, the hum an octave under it, and a third that is a little flat, which is how one knows a bell.
+        Toll => {
+            k.hit(Iron, 210., 0.7, 0.5, 0.35, 0.); k.thump(74., 40., 0.6, 0.6);
+            for (n, d, g) in [(33., 9., 0.5), (45., 7., 0.4), (48., 5.5, 0.26), (52., 4.5, 0.18), (57., 3.5, 0.14)] { k.hit(Bell, midi(n), 0.35, d, g, 0.01); }
+            if m.n > 1. { k.hit(Bell, midi(46.), 0.4, 6., 0.3, 0.2); }
+        }
         Seep => {
             k.t(Tone { src: Noise, pass: Some(Band), c: 900., cto: 520., ct: 0.5, q: 3., a: 0.12, h: 0.2, d: 0.4, amp: 0.3, ..T });
             for i in 0..3 { let f = 420. + 260. * k.roll(); k.t(Tone { f, to: f * 1.8, slide: 0.05, a: 0.004, d: 0.09, amp: 0.22, at: 0.1 + 0.17 * i as f32, loose: 0.08, ..T }); }
