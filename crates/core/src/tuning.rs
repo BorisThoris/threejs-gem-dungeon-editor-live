@@ -845,7 +845,40 @@ pub mod beings {
     pub const SPLITS_APART: f32 = 0.45;
 }
 /// Ground that gives way: see `crate::ground`.
-pub mod ground {}
+pub mod ground {
+    /// Patches of it by depth - 1: none on the last floor, where there is nothing to fall to. And places that are tried.
+    pub const PATCHES: [usize; 3] = [1, 2, 0];
+    pub const TRIES: usize = 24;
+    /// Tiles from the way in.
+    pub const FROM_START: f32 = 6.;
+    /// The weight it carries for good, as `World::weight_on` counts: a rat, not a person. Under just that much it lasts so
+    /// many seconds, under more it goes as many times faster, up to `MOST` times.
+    pub const BEARS: f32 = 500.;
+    pub const LASTS: f32 = 6.;
+    pub const MOST: f32 = 6.;
+    /// It is weighed once in so many steps. It shows cracks when so much of it is used up, and once all is, it warns for so many seconds.
+    pub const EVERY: u32 = 8;
+    pub const CRACKS: f32 = 0.25;
+    pub const WARNS: f32 = 0.7;
+    /// What one of damage takes, what a bomb on top of it takes, and what a slab takes along of the ones it is joined to.
+    pub const BLOW: f32 = 0.12;
+    pub const BLAST: f32 = 2.2;
+    pub const PULLS: f32 = 0.3;
+    /// How deep the hole looks.
+    pub const DEEP: f32 = 2.6;
+    /// Hearts it costs, and seconds nothing else can hurt you.
+    pub const HURTS: i32 = 1;
+    pub const LANDS_SAFE: f32 = 2.5;
+    pub const STUNS: f32 = 2.5;
+    /// Whoever is pushed is over the edge when it is this near.
+    pub const TIPS: f32 = 0.7;
+    /// Where you land is so far from the Warden, and from anybody else.
+    pub const FROM_WARDEN: f32 = 12.;
+    pub const FROM_FOES: f32 = 5.;
+    /// Pieces that are found again below, and the most a save says of what fell.
+    pub const PIECES: usize = 12;
+    pub const SAVED: usize = 40;
+}
 /// Traps as bodies: see `crate::traps`.
 pub mod traps {
     /// The share of a trap a blow of 1 is measured by, before what its stuff costs; and the most any one blow takes.

@@ -190,6 +190,7 @@ fn lab(s: &mut Studio, dir: &str) {
             "door" => { let b = [gem_core::map::Biome::Timber, gem_core::map::Biome::Stone, gem_core::map::Biome::Moss, gem_core::map::Biome::Cistern, gem_core::map::Biome::Ember, gem_core::map::Biome::Bone]; *world = gem_core::World::lab_door(n(1) as u32, *b.iter().find(|b| format!("{b:?}") == w[2]).expect("a biome")); s.game.view.yaw = world.player.face; }
             "known" => for r in &mut world.floor.rooms { r.visited = true; },
             "weak" => { *world = gem_core::World::lab_weak(n(1) as u32); s.game.view.yaw = world.player.face; }
+            "thin" => { *world = gem_core::World::lab_ground(n(1) as u32); s.game.view.yaw = world.player.face; }
             "secret" => { let (w, at) = gem_core::World::lab_secret(n(1) as u32, w[2]); s.game.view.yaw = w.player.face; println!("{:?} seed {} depth {} in room {}", at, w.seed, w.depth, w.floor.room_of(w.player.x, w.player.y)); *world = w; }
             "stand" => { let (d, side) = (n(1), n(2)); let p = &mut world.player; let (s, c) = p.face.sin_cos(); (p.x, p.y) = (p.x + c * d - s * side, p.y + s * d + c * side); (p.px, p.py) = (p.x, p.y); }
             "wisp" => { world.lab_wisp(n(1), n(2)); }

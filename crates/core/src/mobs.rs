@@ -607,6 +607,7 @@ impl World {
         m.hurt_until = self.time + 0.14;
         let push = if m.kind == MobKind::Crown { 0. } else { push };
         (m.x, m.y, _) = nav::slide(&self.floor, m.x, m.y, angle.cos() * push, angle.sin() * push, 0.3, &self.sim.walk);
+        self.ground_tips(m, angle, push);
         // Something asleep takes it badly.
         let damage = if m.mode == Mode::Sleep { damage * 3 } else { damage };
         let had = m.hp.max(1);
