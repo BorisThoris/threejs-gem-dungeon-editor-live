@@ -4,9 +4,9 @@
 fn meets(way: vec3f, r: f32) -> vec3f { return g.eye.xyz + way * (r / max(length(way.xy), 0.05)); }
 /// Whether what falls gets to a point: nothing solid there, and no roof over it.
 fn under_open(p: vec3f) -> bool {
-    let o = tile_at(vec2i(floor(p.xy)));
+    let o = cell_at(vec2i(floor(p.xy)));
     if (p.x < 0.0 || p.y < 0.0 || p.x >= g.out_.z || p.y >= g.out_.w) { return true; }
-    return select(o.b > 0.99, p.z > o.a * 8.0 - 2.0, o.r > 0.5) || (o.r <= 0.5 && o.b < 0.99 && p.z > o.a * 8.0 - 2.0);
+    return !(o.solid || o.ceil < 90.0) || p.z > o.over - o.slack;
 }
 
 fn weather(c_in: vec3f, px: vec2i, p: vec3f, n: vec3f, way: vec3f, away: f32) -> vec3f {
@@ -69,8 +69,8 @@ fn weather(c_in: vec3f, px: vec2i, p: vec3f, n: vec3f, way: vec3f, away: f32) ->
 struct Lies { rgb: vec3f, gloss: f32 }
 fn lies(rgb: vec3f, p: vec3f, up: f32) -> Lies {
     if (g.fall.w < 0.01 && g.soak.x < 0.01) { return Lies(rgb, 0.0); }
-    let o = tile_at(vec2i(floor(p.xy)));
-    if (o.r <= 0.5 && o.b < 0.99 && p.z < o.b * 8.0) { return Lies(rgb, 0.0); }
+    let o = cell_at(vec2i(floor(p.xy)));
+    if (!o.solid && o.ceil < 90.0 && p.z < o.ceil) { return Lies(rgb, 0.0); }
     let q = floor(p.xy * 16.0);
     let deep = g.fall.w * 1.35 - 0.35 * noise(q * 0.09) - 0.25 * hash(q);
     if (deep * up > 0.12) { return Lies(vec3f(0.66, 0.72, 0.82) * (0.88 + 0.12 * noise(q * 0.2)), 0.0); }
