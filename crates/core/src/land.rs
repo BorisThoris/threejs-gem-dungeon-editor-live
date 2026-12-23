@@ -175,7 +175,7 @@ impl Floor {
             if x < x0 || y < y0 || x == x0 + w || y == y0 + h { self.wall(x, y, g - 1., g + 2.75 + if (x + y) % 2 == 0 { 0.5 } else { 0. }); } else { self.plot(x, y, Spot::Yard, g, SKY); }
         } }
         for y in y0 - 7..y0 { for x in 51..=60 {
-            let tower = x < 53 || x > 58;
+            let tower = !(53..=58).contains(&x);
             if (54..=57).contains(&x) && y > y0 - 5 { self.plot(x, y, Spot::Gate, g, g + 3.); self.over[(y * self.w + x) as usize] = g + 4.; } else { self.wall(x, y, g - 1., g + if tower { 4.75 } else { 4. }); }
         } }
         // Where stores were handed through. It was roofed over, and the way round behind it was never shut.
