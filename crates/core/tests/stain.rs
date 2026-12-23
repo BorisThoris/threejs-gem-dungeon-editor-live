@@ -72,7 +72,9 @@ fn frost_goes_by_itself_and_char_stays() {
     w.player.lives = 9;
     for _ in 0..3 { w.step(&Input { aim: Some(0.), power: true, ..Default::default() }); }
     for _ in 0..30 { w.step(&Input { aim: Some(0.), ..Default::default() }); }
-    let all = w.mobs[0].body.left as usize;
+    // All but its eyes.
+    let all = w.mobs[0].body.skin.iter().filter(|s| s.held && s.glow == 0).count();
+    assert!(all < w.mobs[0].body.left as usize);
     assert!(count(&w, |_, k| k.rime > 200) == all, "bone freezes over as iron does: {} of {all}", count(&w, |_, k| k.rime > 0));
     pin(&mut w, 22.);
     assert_eq!((count(&w, |_, k| k.rime > 0), count(&w, |_, k| k.char > 100)), (0, burnt));

@@ -121,7 +121,7 @@ impl World {
             if !b.skin[i].held { continue; }
             let (was, looks) = (b.stain(i), b.skin[i].stuff.looks());
             let to = match what {
-                "Frost" => Stain { rime: n, ..was }, "Char" if looks.chars => Stain { char: n, ..was },
+                "Frost" if b.skin[i].glow == 0 => Stain { rime: n, ..was }, "Char" if looks.chars => Stain { char: n, ..was },
                 "Rust" if looks.rusts => Stain { rust: n, ..was }, "Eaten" if looks.eaten.is_some() => Stain { eaten: n, ..was },
                 "Brittle" if looks.snaps => { b.warms(i, 0, (BRITTLE as f32 * much) as u8); continue; }
                 _ => continue,
