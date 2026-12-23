@@ -136,6 +136,9 @@ impl World {
             let thing = |i: usize| ((f.things[i].x, f.things[i].y), f.things[i].room);
             let (at, room) = match what {
                 "hollow" => { let h = w.secrets.hollows.first()?; (h.crack(), h.room) }
+                // A torch by a hollow, and something with a note in it.
+                "flame" => thing(f.things.iter().find(|t| t.kind == ThingKind::Torch && w.draught(t.x, t.y).0.hypot(w.draught(t.x, t.y).1) > 0.5)?.id),
+                "Slip" => thing(w.secrets.stowed.iter().find(|s| matches!(s.what, crate::secrets::What::Slip(_)) && matches!(f.things[s.thing].kind, ThingKind::Crate | ThingKind::Barrel))?.thing),
                 "ice" => { let z = w.secrets.frozen.first()?; (z.at, z.room) }
                 "iron" | "crystal" | "gold" => thing(w.secrets.seams.iter().find(|s| format!("{:?}", crate::secrets::Ore::of(&f.things[s.thing])).to_lowercase() == what)?.thing),
                 "Statue" | "Pillar" | "Crate" | "Barrel" => thing(w.secrets.stowed.iter().find(|s| format!("{:?}", f.things[s.thing].kind) == what && !matches!(s.what, crate::secrets::What::Slip(_)))?.thing),

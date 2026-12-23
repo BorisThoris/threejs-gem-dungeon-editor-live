@@ -406,3 +406,25 @@ fn what_is_in_the_ice_comes_out_of_it() {
     println!("ice on {n} of {wet} floors with water");
     assert!(n * 3 > wet);
 }
+
+/// Whoever takes all there is and starts the floor again has none of it, and it is all there again: nothing is had twice.
+#[test]
+fn starting_again_gives_it_all_back() {
+    let mut w = worlds(40).find(|w| !w.secrets.frozen.is_empty() && !w.secrets.seams.is_empty() && !w.secrets.hollows.is_empty()).unwrap();
+    let ice = |w: &World| w.pools.cells.iter().filter(|c| c.stuff == Stuff::Ice).map(|c| c.at).collect::<Vec<_>>();
+    let (was, cold, had, text) = (format!("{:?}", w.secrets), ice(&w), (w.player.ether, w.player.gems, w.player.items.len()), w.checkpoint().to_string());
+    w.mobs.clear();
+    let (z, h) = (w.secrets.frozen[0].at, w.secrets.hollows[0].clone());
+    let ore = { let t = &w.floor.things[w.secrets.seams[0].thing]; (t.x + t.out().0 * 0.4, t.y + t.out().1 * 0.4) };
+    for at in [z, ore, (h.crack().0 + h.out.0 as f32 * 0.4, h.crack().1 + h.out.1 as f32 * 0.4)] { w.lab_bomb(at.0, at.1); }
+    wait(&mut w, 4.);
+    assert!(w.secrets.frozen.is_empty() && w.secrets.hollows[0].open && w.secrets.seams[0].left <= 0.);
+    // Gathers what flew out of the seam.
+    put(&mut w, ore.0, ore.1, (ore.0 + 1., ore.1));
+    wait(&mut w, 3.);
+    w.player.ether += 1.;
+    assert_eq!(w.checkpoint(), text, "it is written when a floor begins, and not since");
+    let b = World::resume(&text).unwrap();
+    assert_eq!((format!("{:?}", b.secrets), ice(&b)), (was, cold));
+    assert_eq!((b.player.ether, b.player.gems, b.player.items.len()), had);
+}
