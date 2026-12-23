@@ -70,7 +70,7 @@ impl World {
         let mut s = Scene::new(Tale::Charred, room, (0., 0.));
         for i in burnt {
             let (x, y, kind) = { let t = &mut self.floor.things[i]; t.gone = true; (t.x, t.y, t.kind) };
-            self.unblock(x, y);
+            if self.floor.things[i].solid { self.unblock(x, y); }
             if matches!(kind, ThingKind::Barrel | ThingKind::Crate) { s.stumps.push((x, y, kind == ThingKind::Crate)); }
             for d in SIDES.into_iter().chain([(0, 0)]) {
                 let c = (x.floor() as i32 + d.0, y.floor() as i32 + d.1);
@@ -194,7 +194,7 @@ impl World {
         for p in &mut parts { p.at = p.at + mid; }
         let id = self.sim.next_id;
         self.sim.next_id += 1;
-        self.lost.push(Lost { id, figure: f, body, parts, at: mid, v: V::default(), spin: V::default(), rests: true, t: 0., owner: owner.unwrap_or(u32::MAX), suit: None });
+        self.lost.push(Lost { id, figure: f, body, parts, at: mid, v: V::default(), spin: V::default(), rests: true, t: 0., owner: owner.unwrap_or(u32::MAX), suit: None, shard: None });
         id
     }
 

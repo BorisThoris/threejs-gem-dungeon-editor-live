@@ -49,7 +49,7 @@ impl World {
         w
     }
     /// A floor as it is when somebody first comes down to it.
-    pub fn lab_on(f: Floor) -> World { let mut w = World::new(f.seed, crate::data::Delver::ALL[0]); w.depth = f.depth; w.open(f); w }
+    pub fn lab_on(f: Floor) -> World { let mut w = World::new(f.seed, crate::data::Delver::ALL[0]); w.depth = f.depth; w.open(f); w.sim.lab = true; w }
     /// A room made of something, off a floor the dungeon would really have, with nobody on it but who belongs there. Seeds are
     /// tried from this one on until there is one.
     pub fn lab_room(seed: u32, what: crate::made::Made) -> World {
@@ -117,6 +117,25 @@ impl World {
     pub fn lab_guard(&mut self, x: f32, y: f32, clad: bool) -> u32 { let m = self.spawn(MobKind::Bonehand, x, y); m.clad = clad; m.id }
     /// What the player carries, in whatever state it is wanted.
     pub fn lab_gear(&mut self, dull: f32, plates: bool, cracked: bool) { self.player.gear = crate::gear::Gear::worn_to(dull, plates, cracked); }
+    /// A gate opened from here.
+    pub fn lab_open(&mut self, gate: usize) { self.store_opens(gate, false); }
+    /// Something that holds something up. Says which thing it is.
+    pub fn lab_rest(&mut self, kind: ThingKind, x: f32, y: f32) -> usize { self.sim.dirty = true; let i = self.floor.add_thing(kind, x, y, 0).id; self.building.rests = crate::support::rests(&self.floor); i }
+    /// A lamp over a place, and the cleat on a wall that its rope is made fast to, facing south.
+    pub fn lab_lamp(&mut self, at: (f32, f32), wall: (f32, f32)) -> (usize, usize) {
+        let roof = self.floor.ceil_at(at.0, at.1);
+        let l = { let t = self.floor.add_thing(ThingKind::Lamp, at.0, at.1, 0); (t.on, t.t) = (true, roof); t.id };
+        let c = { let t = self.floor.add_thing(ThingKind::Cleat, wall.0, wall.1, 0); t.n = l as i32; t.id };
+        self.building.rests = crate::support::rests(&self.floor);
+        (l, c)
+    }
+    /// It is gone, whatever did it.
+    pub fn smash_for_tools(&mut self, i: usize) { self.smash(i); }
+    /// The floor falls away to a hollow two steps deep, `r` tiles from here to its rim.
+    pub fn lab_hollow(&mut self, x: f32, y: f32, r: i32) {
+        for b in -r..=r { for a in -r..=r { let i = self.floor.idx(x + a as f32, y + b as f32); if self.floor.tiles[i] == Tile::Floor { self.floor.ground[i] = -0.25 * (r - a.abs().max(b.abs()) + 1).min(2) as f32; } } }
+        self.floor.opened.push(self.floor.idx(x, y));
+    }
     /// Any creature at all, for trying things on.
     pub fn lab_beast(&mut self, kind: MobKind, x: f32, y: f32) -> u32 { self.spawn(kind, x, y).id }
     /// Pours something out where the inspector points.

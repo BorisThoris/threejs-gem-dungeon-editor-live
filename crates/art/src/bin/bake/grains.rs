@@ -17,7 +17,7 @@ fn draw(c: &mut Canvas, f: Figure, w: &View, x: i32, y: i32) {
     for (i, s) in plan(f).slots.iter().enumerate() {
         let part = &w.parts[s.part as usize];
         let at = part.put(s.at);
-        if !(w.keep)(i, at) { continue; }
+        if s.core || !(w.keep)(i, at) { continue; }
         let (p, n) = (turn.go(at), turn.go(part.face(s.normal)));
         // The eye is a little above the middle of things and near: it sees the tops.
         let eye = v(0., 2.2, 1.5);
@@ -50,7 +50,7 @@ fn arms(dir: &Path, f: Figure) {
         let (x0, y0) = (i as i32 % 3 * 640, i as i32 / 3 * 540);
         let mut depth = vec![f32::MAX; 640 * 360];
         for q in 0..640 * 360 { let k = (y0 as usize + q / 640) * 1920 + x0 as usize + q % 640; c.px[k] = if (q / 640 + q % 640) % 40 == 0 { [40, 38, 50, 255] } else { [36, 34, 45, 255] }; }
-        for s in &plan(f).slots {
+        for s in plan(f).slots.iter().filter(|s| !s.core) {
             let part = &parts[s.part as usize];
             let (at, n) = (part.put(s.at), part.face(s.normal));
             let face = -n.dot(at.norm());

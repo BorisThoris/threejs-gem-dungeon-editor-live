@@ -47,7 +47,9 @@ fn caption(e: Ev) -> Option<(&'static str, f32)> {
         Tread => ("footsteps, after you", 9.),
         Swell => ("something stretching", 6.), Burst => ("a soft burst", 12.),
         Grind => ("stone, going over stone", 14.), Ratchet => ("clockwork, ticking", 12.), Slosh => ("something wet, dragging itself", 9.),
-        Quench => ("steam, hissing", 12.), Arc => ("a charge, crackling through the wet", 16.), Pour => ("something running out", 8.), Clang => ("iron, stopping a blow", 10.), Disarm => ("a weapon, spinning away", 10.), Crack => ("your lantern's glass, cracking", 3.), _ => return None,
+        Quench => ("steam, hissing", 12.), Arc => ("a charge, crackling through the wet", 16.), Pour => ("something running out", 8.), Clang => ("iron, stopping a blow", 10.), Disarm => ("a weapon, spinning away", 10.), Crack => ("your lantern's glass, cracking", 3.),
+        Flood => ("a gate gives, and something is coming", 30.), Creak => ("wood, straining", 12.),
+        _ => return None,
     })
 }
 
@@ -132,8 +134,7 @@ pub fn bind_glyph(pen: &mut Pen, ctx: &Ctx, s: &Settings, b: Bind, x: f32, y: f3
 /// How much of a swing or a shove is still to recover, 1 to 0.
 pub fn recovering(w: &World, shove: bool) -> f32 {
     let p = &w.player;
-    let k = p.weapon.info();
-    let (left, full) = if shove { (p.shove_at - w.time, tuning::SHOVE_WINDUP + tuning::SHOVE_RECOVERY) } else { (p.ready_at - w.time, k.windup + k.recovery) };
+    let (left, full) = if shove { (p.shove_at - w.time, tuning::SHOVE_WINDUP + tuning::SHOVE_RECOVERY) } else { (p.ready_at - w.time, p.gear.bound.takes(p.weapon)) };
     (left / full).clamp(0., 1.)
 }
 /// Where the corner map sits.
