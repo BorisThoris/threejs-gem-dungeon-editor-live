@@ -186,6 +186,8 @@ impl Body {
     fn singe(&mut self, i: usize, by: f32) { if let Some(s) = self.skin.get_mut(i) { s.rgb = std::array::from_fn(|c| (s.rgb[c] as f32 + ([22., 18., 17.][c] - s.rgb[c] as f32) * by) as u8); self.touch(i); } }
     /// How many grains no longer hang on the heart.
     pub(crate) fn adrift(&self, f: Figure) -> usize { let (mut a, mut b) = (Flood::default(), vec![]); self.loose(lean(f), &mut a, &mut b); b.len() }
+    /// The same, for whoever tries a new figure.
+    pub fn adrift_of(&self, f: Figure) -> usize { self.adrift(f) }
     /// What no longer hangs on the heart, in `out`.
     pub(crate) fn loose(&self, l: &Lean, f: &mut Flood, out: &mut Vec<u32>) {
         // One bit for each place that is held and not yet reached: all of a big one fits where the processor is quickest.

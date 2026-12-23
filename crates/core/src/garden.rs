@@ -10,7 +10,7 @@ use std::f32::consts::FRAC_PI_2;
 
 /// The walled garden by the village. North is up. `#` wall, `x` the same but cracked through, `A` the way in under an arch, `.` path,
 /// `=` a bed with nothing in it now, `'` grass; the rest is `planted`.
-const KITCHEN: [&str; 10] = [
+const KITCHEN: [&str; 9] = [
     "#############",
     "#t=t=sss=t=t#",
     "#...........#",
@@ -19,17 +19,19 @@ const KITCHEN: [&str; 10] = [
     "#.....w.....x",
     "#.b=b=.c=cc.#",
     "#.=b=b.ssss.#",
-    "#'..........#",
     "######A######",
 ];
 /// Where its north-west corner is.
-pub const KITCHEN_AT: (i32, i32) = (74, 60);
+pub const KITCHEN_AT: (i32, i32) = (73, 59);
 /// The middle of the well, which everybody comes to, and of the way in.
 pub const WELL: (f32, f32) = (KITCHEN_AT.0 as f32 + 6.5, KITCHEN_AT.1 as f32 + 5.5);
-pub const GATE: (f32, f32) = (KITCHEN_AT.0 as f32 + 6.5, KITCHEN_AT.1 as f32 + 9.5);
+pub const GATE: (f32, f32) = (KITCHEN_AT.0 as f32 + 6.5, KITCHEN_AT.1 as f32 + 8.5);
+
+/// Where the way from it meets the road.
+const ROAD: (f32, f32) = (71.5, 68.8);
 
 /// The meadow: its middle and how far it goes each way.
-pub const MEADOW: (f32, f32, f32, f32) = (52., 68., 11., 7.);
+pub const MEADOW: (f32, f32, f32, f32) = (38.5, 49., 8., 10.);
 
 /// What a letter stands for, and which way it looks.
 fn planted(c: u8) -> Option<(ThingKind, f32)> {
@@ -43,16 +45,20 @@ pub fn is_low(k: ThingKind) -> bool { use ThingKind::*; matches!(k, Cabbage | He
 
 fn tiles() -> impl Iterator<Item = (i32, i32, u8)> { KITCHEN.iter().enumerate().flat_map(|(y, row)| row.bytes().enumerate().map(move |(x, c)| (KITCHEN_AT.0 + x as i32, KITCHEN_AT.1 + y as i32, c))) }
 /// Whether what stands there is a garden's wall, which is of stone wherever it is.
-pub(crate) fn walled(x: i32, y: i32) -> bool { let (a, b) = (x - KITCHEN_AT.0, y - KITCHEN_AT.1); (0..13).contains(&a) && (0..10).contains(&b) }
+pub(crate) fn walled(x: i32, y: i32) -> bool { let (a, b) = (x - KITCHEN_AT.0, y - KITCHEN_AT.1); (0..13).contains(&a) && (0..9).contains(&b) }
 
+/// How far inside the meadow, 0 at its edge and 1 in its middle.
+fn within_meadow(seed: u32, x: i32, y: i32) -> f32 {
+    let (dx, dy) = ((x as f32 + 0.5 - MEADOW.0) / MEADOW.2, (y as f32 + 0.5 - MEADOW.1) / MEADOW.3);
+    1. - dx.hypot(dy) + (lumps(seed ^ 0x3d1, x, y, 4.) - 0.5) * 0.5
+}
 /// Which flowers stand here, if any do: one kind to a drift, and drifts lie along the hill with plain grass between them. 0 to 1
 /// is how thick they are.
 pub fn drift(seed: u32, x: i32, y: i32) -> Option<(u8, f32)> {
-    let (dx, dy) = ((x as f32 + 0.5 - MEADOW.0) / MEADOW.2, (y as f32 + 0.5 - MEADOW.1) / MEADOW.3);
-    let edge = 1. - dx.hypot(dy) + (lumps(seed ^ 0x3d1, x, y, 4.) - 0.5) * 0.5;
+    let edge = within_meadow(seed, x, y);
     if edge <= 0. { return None; }
     // Long lumps, a little aslant.
-    let (a, b) = (x + y / 2, y * 2 - x / 2);
+    let (a, b) = (y + x / 2, x * 2 - y / 2);
     let mut best = (0, 0.);
     for k in 0..DRIFTS { let v = lumps(seed ^ 0x3e0 ^ k as u32, a, b, 7.); if v > best.1 { best = (k, v); } }
     let thick = ((best.1 - 0.5) * 4.).min(edge * 3.).clamp(0., 1.);
@@ -65,6 +71,8 @@ impl Floor {
         let mut rng = dice_for("garden");
         for (x, y, c) in tiles() {
             let i = (y * self.w + x) as usize;
+            // Whoever built it took away what rock there was.
+            if self.tiles[i] == Tile::Wall && self.soil[i] == Soil::Rock { (self.tiles[i], self.flags[i], self.ceil[i], self.room_at[i]) = (Tile::Floor, 0, SKY, crate::land::Spot::Village as i16); }
             if !self.tiles[i].open() || self.ceil[i] < SKY { continue; }
             let g = self.ground[i];
             match c {
@@ -76,6 +84,14 @@ impl Floor {
                 _ => self.soil[i] = Soil::Bed,
             }
         }
+        // From its gate to the road.
+        for k in 0..=40 {
+            let t = k as f32 / 40.;
+            let i = self.idx(GATE.0 + (ROAD.0 - GATE.0) * t, GATE.1 + 1. + (ROAD.1 - GATE.1 - 1.) * t);
+            if self.tiles[i] == Tile::Floor && self.ceil[i] >= SKY && self.soil[i] != Soil::Built { self.soil[i] = Soil::Path; }
+        }
+        // The wood was kept off the meadow.
+        for i in 0..self.soil.len() { if self.soil[i] == Soil::Wood && within_meadow(self.seed, i as i32 % self.w, i as i32 / self.w) > 0. { self.soil[i] = Soil::Meadow; } }
     }
     /// What grows in them, before anything grows wild.
     pub(crate) fn plant_gardens(&mut self) {
