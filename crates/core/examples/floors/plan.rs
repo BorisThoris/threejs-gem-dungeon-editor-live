@@ -67,7 +67,9 @@ impl Page {
             let (ay, by) = (if j < 0 { y - 1 } else { y + j * k }, if (0..7).contains(&j) { k } else { 1 });
             self.rect(ax, ay, bx, by, c);
         } }
-        if let Some(n) = l.letter {
+        if let Some((_, art)) = l.letter.and_then(|n| BROAD.iter().find(|b| b.0 == n)) {
+            for (i, b) in art.bytes().filter(|b| *b != b'/').enumerate() { if b == b'#' { self.rect(x + (1 + i as i32 % 5) * k, y + (1 + i as i32 / 5) * k, k, k, DARK); } }
+        } else if let Some(n) = l.letter {
             for b in 0..15 { if LETTERS[(n as u8 - b'A') as usize] >> (14 - b) & 1 == 1 { self.rect(x + (2 + b % 3) * k, y + (1 + b / 3) * k, k, k, DARK); } }
         }
     }
@@ -88,6 +90,8 @@ pub fn wide(s: &str, k: i32) -> i32 { s.chars().map(|c| letter(c).map_or(font::S
 
 /// Three by five, a row to an octal digit: what fits in a creature's mark.
 const LETTERS: [u16; 26] = [0o25755, 0o65656, 0o34443, 0o65556, 0o74647, 0o74644, 0o34553, 0o55755, 0o72227, 0o11153, 0o55655, 0o44447, 0o57755, 0o65555, 0o75557, 0o65644, 0o75573, 0o65655, 0o34216, 0o72222, 0o55557, 0o55552, 0o55775, 0o55255, 0o55222, 0o71247];
+/// These three cannot be told from one another, or from H, in three.
+const BROAD: [(char, &str); 3] = [('W', "#...#/#...#/#.#.#/#.#.#/.#.#."), ('M', "#...#/##.##/#.#.#/#...#/#...#"), ('N', "#...#/##..#/#.#.#/#..##/#...#")];
 
 // ---------------------------------------------------------------- what things look like
 /// Seven rows of seven: `x` its colour, `o` darker, `+` lighter. `small`: furniture and the like, only a spot of colour on a sheet.
@@ -101,6 +105,7 @@ const PERSON: Look = Look { rgb: GREEN, ..big("..xxx../..x+x../..xxx../.xxxxx./x
 const START: Look = Look { rgb: GREEN, ..big("xxxxxxx/x.....x/x..x..x/x.xxx.x/x..x..x/x.....x/xxxxxxx", 0) };
 const FLAMES: Look = big("..x..../..xx..x/.xxx.xx/.x+xxx./xx++xx./x+++xx./.xxxx..", FIRE[2]);
 const INSIDE: Look = big("....xxx/....x+x/....xxx/......./......./......./.......", GOLD[4]);
+const FROZEN: Look = Look { rgb: rgb(BLUE[5]), ..INSIDE };
 const HOLLOW: Look = big("xx.x.xx/x.....x/......./x..+..x/......./x.....x/xx.x.xx", GOLD[4]);
 const TALE: Look = big("..xxx../.x...x./.....x./...xx../...x.../......./...x...", VIOLET[5]);
 const LOST: Look = small("x....../xx...../.xx..../..xx..x/...xxx./...xx../..x..x.", IRON[5]);
@@ -177,7 +182,7 @@ pub const MOBS: &[(MobKind, Look)] = { use MobKind::*; &[
     mob(Slime, 'E', TEAL[5]),
     mob(Gob, 'O', TEAL[5]),
 ] };
-const DOORS: &[(DoorKind, Rgb)] = &[(DoorKind::Door, [190, 124, 56]), (DoorKind::Vault, [240, 210, 60]), (DoorKind::Crack, [255, 120, 30])];
+const DOORS: &[(DoorKind, Rgb)] = &[(DoorKind::Door, [190, 124, 56]), (DoorKind::Vault, [240, 210, 60]), (DoorKind::Crack, [170, 110, 255])];
 const WEAK: Rgb = [255, 120, 30];
 fn look<K: PartialEq + Copy>(of: &[(K, Look)], k: K) -> Option<Look> { of.iter().find(|r| r.0 == k).map(|r| r.1) }
 
@@ -224,7 +229,8 @@ impl Plan {
             let mut l = has.unwrap_or(UNKNOWN);
             let out = matches!(t.kind, Brazier | Forge | Cauldron) && !t.on;
             if out { l.rgb = mix(l.rgb, rgb(STONE[2]), 0.75); }
-            let more = if t.kind == Stand { w.goods(t).map_or("bare".into(), |g| format!("{}, {} gems", g.0.split(['.', ',']).next().unwrap_or("").to_lowercase(), g.1)) }
+            if t.kind == Barrel && let Some(s) = gem_core::props::holds(t) { l.rgb = mix(l.rgb, if s == Stuff::Oil { rgb(GOLD[4]) } else { rgb(BLUE[3]) }, 0.5); }
+            let more = if t.kind == Stand { w.goods(t).map_or("bare".into(), |g| format!("{}, {} gem{}", g.0.split(['.', ',']).next().unwrap_or("").to_lowercase(), g.1, if g.1 == 1 { "" } else { "s" })) }
                 else if t.kind == Drop { Item::from_index(t.n.max(0) as usize).map_or("?".into(), |i| i.info().name.to_lowercase()) }
                 else if t.kind == Ore { low(gem_core::secrets::Ore::of(t)) }
                 else if t.kind == Barrel { gem_core::props::holds(t).map_or("empty".into(), |s| s.row().name.into()) }
@@ -236,9 +242,11 @@ impl Plan {
         }
         for m in &w.mobs {
             let has = look(MOBS, m.kind);
+            let mut l = has.unwrap_or(UNKNOWN);
+            if m.mode == Mode::Dead { l.rgb = mix(l.rgb, DARK, 0.5); }
             let how = [(m.clad, "in armour"), (m.mode == Mode::Sleep, "asleep"), (m.mode == Mode::Dead, "dead"), (m.mode == Mode::Kneel, "kneeling")];
             let more = how.iter().filter(|h| h.0).map(|h| h.1).collect::<Vec<_>>().join(", ");
-            seen.push(Seen { sort: "mob", name: low(m.kind), more, x: m.x, y: m.y, look: Some(has.unwrap_or(UNKNOWN)), away: m.gone, strange: has.is_none(), ..base.clone() });
+            seen.push(Seen { sort: "mob", name: low(m.kind), more, x: m.x, y: m.y, look: Some(l), away: m.gone, strange: has.is_none(), ..base.clone() });
         }
         for d in &f.doors {
             let c = DOORS.iter().find(|k| k.0 == d.kind).map(|k| k.1);
@@ -267,7 +275,7 @@ impl Plan {
         }
         for h in w.secrets.hollows.iter().filter(|h| !h.open) { seen.push(Seen { sort: "secret", name: "hollow".into(), more: held(h.holds), x: h.seam.0 as f32 + 0.5, y: h.seam.1 as f32 + 0.5, look: Some(HOLLOW), fixed: true, ..base.clone() }); }
         for s in &w.secrets.stowed { let t = &f.things[s.thing]; seen.push(Seen { sort: "secret", name: "stowed".into(), more: format!("{} in a {}", held(s.what), low(t.kind)), x: t.x, y: t.y, look: Some(INSIDE), away: t.gone, fixed: true, ..base.clone() }); }
-        for s in &w.secrets.frozen { seen.push(Seen { sort: "secret", name: "frozen".into(), more: held(s.what), x: s.at.0, y: s.at.1, look: Some(INSIDE), fixed: true, ..base.clone() }); }
+        for s in &w.secrets.frozen { seen.push(Seen { sort: "secret", name: "frozen".into(), more: held(s.what), x: s.at.0, y: s.at.1, look: Some(FROZEN), fixed: true, ..base.clone() }); }
         for s in &w.secrets.scenes { seen.push(Seen { sort: "tale", name: low(s.tale), x: s.at.0, y: s.at.1, look: Some(TALE), ..base.clone() }); }
         for l in &w.lost { seen.push(Seen { sort: "lost", name: format!("off a {}", low(l.figure)), x: l.at.0, y: l.at.1, look: Some(LOST), ..base.clone() }); }
         if !w.grains.is_empty() { seen.push(Seen { sort: "grains", name: "loose grains".into(), x: w.grains[0].x, y: w.grains[0].y, rgb: rgb(ETHER[3]), n: w.grains.len(), ..base.clone() }); }
@@ -358,7 +366,7 @@ impl Plan {
             if d.broken || d.open > 0.5 { let q = s / 3; if d.across { p.rect(ox + x, oy + y, w, q, c); p.rect(ox + x, oy + y + h - q, w, q, c); } else { p.rect(ox + x, oy + y, q, h, c); p.rect(ox + x + w - q, oy + y, q, h, c); } } else { p.rect(ox + x, oy + y, w, h, c); }
             if d.locked || d.barred { let c = d.center(); let c = at(c.0, c.1); p.rect(c.0 as i32 - s / 5, c.1 as i32 - s / 5, s * 2 / 5, s * 2 / 5, DARK); }
         }
-        for &i in &self.path { let (x, y) = at((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5); let t = (s / 5).max(2); p.rect(x as i32 - t / 2, y as i32 - t / 2, t, t, mix(GREEN, DARK, 0.25)); }
+        for &i in &self.path { let (x, y) = at((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5); let t = (s / 4).max(2); p.rect(x as i32 - t / 2, y as i32 - t / 2, t, t, GREEN); }
         for (n, t) in self.trail.windows(2).enumerate() { p.line(at(t[0].0, t[0].1), at(t[1].0, t[1].1), (s / 8).max(1), mix(rgb(VIOLET[3]), WALKED, n as f32 / self.trail.len() as f32)); }
         for g in &self.grains { let q = at(g.0, g.1); p.rect(q.0 as i32, q.1 as i32, k, k, g.2); }
         if let Some((x, y, a, b)) = self.arena { let q = at(x, y); for r in [a, b] { p.ring(q.0, q.1, r * s as f32, k as f32 * 1.5, rgb(RED[4])); } }
@@ -378,7 +386,7 @@ impl Plan {
                 let round = (1..=4).flat_map(|r| (0..8).map(move |a| { let a = a as f32 * std::f32::consts::FRAC_PI_4; (a.cos() * r as f32 * 0.5, a.sin() * r as f32 * 0.5) }));
                 to = round.map(|d| ((x + d.0 * s as f32) as i32, (y + d.1 * s as f32) as i32)).min_by_key(|q| (over(q.0, q.1) - half * half / 2).max(0) * 100 + (q.0 - x as i32).abs() + (q.1 - y as i32).abs()).unwrap_or(to);
             }
-            if l != INSIDE { held.push((to.0, to.1, half)); }
+            if l != INSIDE && l != FROZEN { held.push((to.0, to.1, half)); }
             if spot { p.rect(to.0 - half, to.1 - half, half * 2, half * 2, l.rgb); } else if o.name == "player" { last.push((l, to)); } else {
                 if to != (x as i32, y as i32) { p.line((x, y), (to.0 as f32, to.1 as f32), 1, l.rgb); }
                 p.mark(&l, to.0, to.1, k);
@@ -392,17 +400,19 @@ impl Plan {
     fn names(&self, p: &mut Page, ox: i32, oy: i32, s: i32, k: i32) {
         let f = &self.floor;
         let mut used: Vec<(i32, i32, i32, i32)> = vec![];
+        let (bx, by, bw, bh) = self.bounds();
         for r in &f.rooms {
             let made = f.made_of(r.id);
             let name = made.map_or(low(r.kind), low);
             let c = if made.is_some() { rgb(GOLD[4]) } else if r.kind == RoomKind::Normal { FAINT } else { WHITE };
             let full = format!("{} {name}", r.id);
             let (w, h) = (wide(&full, k), 9 * k);
-            let bare = |x: i32, y: i32| (y.div_euclid(s)..=(y + h - 1).div_euclid(s)).all(|j| (x.div_euclid(s)..=(x + w - 1).div_euclid(s)).all(|i| i < 0 || j < 0 || i >= f.w || j >= f.h || f.tiles[(j * f.w + i) as usize] == Tile::Void && !self.hollows.contains(&(i, j))))
+            let bare = |x: i32, y: i32| x >= bx * s && y >= by * s && x + w <= (bx + bw) * s && y + h <= (by + bh) * s && (y.div_euclid(s)..=(y + h - 1).div_euclid(s)).all(|j| (x.div_euclid(s)..=(x + w - 1).div_euclid(s)).all(|i| i < 0 || j < 0 || i >= f.w || j >= f.h || f.tiles[(j * f.w + i) as usize] == Tile::Void && !self.hollows.contains(&(i, j))))
                 && !used.iter().any(|u| x < u.0 + u.2 && u.0 < x + w && y < u.1 + u.3 && u.1 < y + h);
-            let rows = [(r.y - 1) * s - h - k, (r.y + r.h + 1) * s + k];
+            let rows = [(r.y - 1) * s - h - 3, (r.y + r.h + 1) * s + 5];
             // Walls are thicker in places, so it may have to stand further off.
-            let place = rows.into_iter().enumerate().flat_map(|(n, y)| (0..3).flat_map(move |up| [0, 1, 2, 3, 4, 5].map(|q| ((r.x - 1) * s + q * ((r.w + 2) * s - w).max(0) / 5, y + (if n == 0 { -up } else { up }) * s)))).find(|q| bare(q.0, q.1));
+            let place = rows.into_iter().enumerate().flat_map(|(n, y)| (0..3).flat_map(move |up| [0, 1, 2, 3, 4, 5].map(|q| ((r.x - 1) * s + q * ((r.w + 2) * s - w).max(0) / 5, y + (if n == 0 { -up } else { up }) * s))))
+                .chain((0..=r.h).flat_map(|j| [((r.x - 1) * s - w - 4, (r.y + j) * s), ((r.x + r.w + 1) * s + 5, (r.y + j) * s)])).find(|q| bare(q.0, q.1));
             match place {
                 Some((x, y)) => { p.text(ox + x, oy + y, k, c, &full); used.push((x, y, w, h)); }
                 None => { let n = r.id.to_string(); let (x, y) = (r.x * s - wide(&n, k), (r.y - 1) * s + (s - 7 * k) / 2); p.rect(ox + x - k, oy + y - k, wide(&n, k) + k, 9 * k, DARK); p.text(ox + x, oy + y, k, c, &n); }
@@ -442,13 +452,13 @@ impl Plan {
         const ROW: i32 = 21;
         let head = 44;
         let wide_ = rows.iter().map(|r| r.wide()).max().unwrap_or(0) + 24;
-        let h = (head + bh * s + 8).max(900);
+        let h = (head + bh * s + 8).max((head + 8 + rows.len() as i32 * ROW).min(900));
         let per = ((h - head - 8) / ROW) as usize;
         let cols = rows.len().div_ceil(per) as i32;
         let mut p = Page::new((bw * s + cols * wide_ + 8).max(900), h, PAPER);
         let x = p.text(12, 12, 3, WHITE, &self.title());
         let walked = if self.played.1 > 0 { format!("   played {} of {} steps", self.played.0, self.played.1) } else { String::new() };
-        p.text(x + 24, 16, 2, FAINT, &format!("toll {}   free gems {}   {} steps to the stair{walked}", self.floor.toll, self.floor.free_gems, self.walk));
+        p.text(x + 24, 16, 2, FAINT, &if self.rate.is_some() { format!("toll {}   free gems {}   {} steps to the stair{walked}", self.floor.toll, self.floor.free_gems, self.walk) } else { walked });
         self.draw(&mut p, 0, head, s, false, found);
         for (n, r) in rows.iter().enumerate() { r.draw(&mut p, bw * s + 8 + (n / per) as i32 * wide_, head + (n % per) as i32 * ROW); }
         p
@@ -469,7 +479,7 @@ impl Plan {
                 out.push(Row { look: s.look, swatch: s.look.is_none().then_some(s.rgb), text: format!("{count}{}{name}", if s.strange { "UNKNOWN: " } else { "" }), dim: s.more.clone(), loud: s.strange, ..Row::default() });
             }
         }
-        out.push(Row { swatch: Some(mix(GREEN, DARK, 0.25)), text: "way to the stair".into(), dim: format!("{} steps", self.walk), ..Row::default() });
+        if self.walk > 0 { out.push(Row { swatch: Some(GREEN), text: "way to the stair".into(), dim: format!("{} steps", self.walk), ..Row::default() }); }
         if self.played.1 > 0 { out.push(Row { swatch: Some(WALKED), text: "where they walked".into(), ..Row::default() }); }
         if self.arena.is_some() { out.push(Row { swatch: Some(rgb(RED[4])), text: "reach of the arms".into(), ..Row::default() }); }
         let away: Vec<_> = all.iter().filter(|(s, _)| s.away).collect();

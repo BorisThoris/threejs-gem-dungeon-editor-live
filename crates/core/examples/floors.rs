@@ -191,14 +191,15 @@ type Sign = (i32, i32, Seen, String);
 /// Every mark that is on any of them, once, in rows as wide as the page.
 fn key(plans: &[&Plan], w: i32) -> (Vec<Sign>, i32) {
     let mut of: Vec<&Seen> = vec![];
-    for s in plans.iter().flat_map(|p| &p.seen).filter(|s| !s.away && !matches!(s.sort, "room" | "made")) { if !of.iter().any(|o| (o.sort, &o.name) == (s.sort, &s.name)) { of.push(s); } }
+    for s in plans.iter().flat_map(|p| &p.seen).filter(|s| !s.away && !matches!(s.sort, "room" | "made")) { if !of.iter().any(|o| (o.sort, &o.name, o.look) == (s.sort, &s.name, s.look)) { of.push(s); } }
     of.sort_by_key(|s| (!s.strange, s.sort, s.name.clone()));
     let (mut x, mut y, mut out) = (0, 0, vec![]);
-    for s in of {
-        let name = if s.sort == "door" && s.name != "door" { format!("{} door", s.name) } else { s.name.clone() };
+    for s in &of {
+        let twice = of.iter().any(|o| (o.sort, &o.name) == (s.sort, &s.name) && o.look != s.look);
+        let name = if s.sort == "door" && s.name != "door" { format!("{} door", s.name) } else if twice && !s.more.is_empty() { format!("{} ({})", s.name, s.more) } else { s.name.clone() };
         let need = 24 + wide(&name, 2) + 18;
         if x + need > w { (x, y) = (0, y + 21); }
-        out.push((x, y, s.clone(), name));
+        out.push((x, y, (*s).clone(), name));
         x += need;
     }
     (out, y + 21)
