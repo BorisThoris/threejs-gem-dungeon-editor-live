@@ -224,7 +224,7 @@ pub enum Meet {
     Foul,
 }
 /// The whole of the chemistry. Either order may be asked for; the answer is told from the side of the row.
-pub const MEETINGS: [(Stuff, Stuff, Meet); 42] = {
+pub const MEETINGS: [(Stuff, Stuff, Meet); 30] = {
     use Stuff::*;
     [
         (Water, Ember, Meet::Quench),
@@ -249,18 +249,6 @@ pub const MEETINGS: [(Stuff, Stuff, Meet); 42] = {
         (Venom, Flesh, Meet::Sicken),
         (Balm, Flesh, Meet::Mend),
         (Balm, Venom, Meet::Cure),
-        (Damp, Ember, Meet::Flash),
-        (Wilful, Ember, Meet::Wake),
-        (Bile, Wilful, Meet::Eat),
-        (Lode, Iron, Meet::Draw),
-        (Void, Iron, Meet::Eat),
-        (Void, Bone, Meet::Eat),
-        (Void, Wood, Meet::Eat),
-        (Void, Water, Meet::Eat),
-        (Void, Oil, Meet::Eat),
-        (Void, Blood, Meet::Eat),
-        (Void, Ember, Meet::Eat),
-        (Ether, Void, Meet::Quench),
         (Stone, Water, Meet::Temper),
         (Oil, Water, Meet::Float),
         (Tallow, Water, Meet::Float),

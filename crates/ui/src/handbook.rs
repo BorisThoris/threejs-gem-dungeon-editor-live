@@ -51,12 +51,7 @@ fn traits(s: Stuff) -> String {
         if g.holds { t.push("What lies in it lies still."); }
     }
     if t.is_empty() && k.flow.is_some() { t.push("Runs, and lies in pools."); }
-    let air = k.airs.map(|a| {
-        let does: Vec<&str> = [(a.hides >= 0.5, "hides what is behind it"), (a.chokes >= 0.3, "chokes"), (a.scalds > 0., "scalds"), (a.fuel > 0., "burns all at once")].into_iter().filter(|d| d.0).map(|d| d.1).collect();
-        let lies = if a.rises > 0.6 { "gathers under the ceiling" } else if a.rises < 0.2 { "lies along the floor" } else { "hangs in the air" };
-        format!("As {} it {}.", a.name, std::iter::once(lies).chain(does).collect::<Vec<_>>().join(", "))
-    });
-    let mut t = t.into_iter().map(String::from).chain(air).collect::<Vec<_>>().join(" ");
+    let mut t = t.join(" ");
     if let Some(h) = s.hone() { t += &format!(" As an edge: {}.", h.says); }
     t
 }
