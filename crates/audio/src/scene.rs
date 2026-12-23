@@ -166,7 +166,8 @@ pub fn listen(w: &World, view: View, ears: &mut Ears, dt: f32) -> Scene {
     let here = usize::try_from(p.room).ok().and_then(|i| f.rooms.get(i));
     let (biome, area) = here.map_or((1, 14.), |r| (r.biome as u8, (r.w * r.h) as f32));
     s.biome = biome;
-    s.room = room(biome, area);
+    // Out of doors nothing comes back but a little off the walls and the crags.
+    s.room = if f.under_sky(p.x, p.y) { Room { t60: 0.5, damp: 1800., wet: 0.1 } } else { room(biome, area) };
     s.alarm = w.alarm;
     s.ether = (p.ether / ETHER_MAX).clamp(0., 1.);
     s.live = playing;
@@ -178,7 +179,18 @@ pub fn listen(w: &World, view: View, ears: &mut Ears, dt: f32) -> Scene {
 
     let held = &mut s.held;
     let mut put = |h: Hum, l: Level| join(&mut held[h as usize], l);
-    put(Hum::Air, Level { gain: 0.42, pan: 0., cut: 20000., x: biome as f32 });
+    // Out of doors it is the wind that is never quiet. Under a roof up there it is still to be heard, from outside.
+    let (sky, out) = (&w.sky, w.floor.under_sky(p.x, p.y));
+    put(Hum::Air, Level { gain: if out { 0.06 } else { 0.42 }, pan: 0., cut: 20000., x: biome as f32 });
+    if sky.on {
+        let (all, cut) = if out { (1., 20000.) } else { (0.45, 800.) };
+        let hard = (sky.wind / 7.).clamp(0., 1.);
+        put(Hum::Wind, Level { gain: all * (0.16 + 0.5 * hard) * (1. - 0.4 * sky.lying), pan: 0., cut, x: hard });
+        if sky.rain > 0.02 { put(Hum::Rain, Level { gain: all * (0.15 + 0.45 * sky.rain), pan: 0., cut, x: sky.rain }); }
+        // Nothing sings in the rain or the cold.
+        let sings = (1. - 2.5 * sky.rain) * (1. - sky.snow) * ((sky.warm - 2.) / 6.).clamp(0., 1.);
+        if sings > 0.05 { put(Hum::Small, Level { gain: all * 0.6 * sings, pan: 0., cut, x: sky.night() as u8 as f32 }); }
+    }
     for l in &w.lights {
         if (l.x - p.x).abs().max((l.y - p.y).abs()) > 12. { continue; }
         match l.kind {
@@ -209,6 +221,7 @@ pub fn listen(w: &World, view: View, ears: &mut Ears, dt: f32) -> Scene {
         match t.kind {
             ThingKind::Cauldron if t.on => { let l = ears.level(f, t.x, t.y, 2.8, 0.34, 0.); put(Hum::Water, Level { cut: l.cut.min(520.), ..l }); put(Hum::Fire, ears.level(f, t.x, t.y, 2., 0.3, 0.)); }
             ThingKind::Sac => { let l = ears.level(f, t.x, t.y, 2.4, 0.26, 0.); put(Hum::Water, Level { cut: l.cut.min(900.), ..l }); }
+            ThingKind::Sluice if w.stores.iter().any(|s| s.gate == t.id && s.left > 0. && s.from.is_some_and(|at| w.time >= at)) => put(Hum::Water, ears.level(f, t.x, t.y, 5., 0.7, 0.)),
             ThingKind::Forge if t.on => put(Hum::Blaze, ears.level(f, t.x, t.y, 3., 0.3, 0.)),
             _ => {}
         }
@@ -252,7 +265,7 @@ pub fn listen(w: &World, view: View, ears: &mut Ears, dt: f32) -> Scene {
             }
             MobKind::Harrier if !idle => { fought |= d < 12.; danger = danger.max(0.5 - d / 20.); put(Hum::Wings, ears.level(f, m.x, m.y, 6., 0.65, 0.)); }
             MobKind::Cutpurse if !idle => put(Hum::Purse, ears.level(f, m.x, m.y, 5., if m.moving { 0.5 } else { 0. }, 0.)),
-            MobKind::Rat | MobKind::Louse | MobKind::Stoat => put(Hum::Claws, ears.level(f, m.x, m.y, 2.6, if m.moving { 0.3 } else { 0. }, 0.)),
+            MobKind::Rat | MobKind::Louse | MobKind::Stoat | MobKind::Olm | MobKind::Chiton => put(Hum::Claws, ears.level(f, m.x, m.y, 2.6, if m.moving { 0.3 } else { 0. }, 0.)),
             MobKind::Keeper => { fought |= d < 7. && m.mode != Mode::Kneel; put(Hum::Keeper, ears.level(f, m.x, m.y, 4.5, 0.6, 0.)); }
             _ => {}
         }
@@ -276,7 +289,7 @@ pub fn listen(w: &World, view: View, ears: &mut Ears, dt: f32) -> Scene {
     ears.fight = if fought { 2.5 } else { (ears.fight - dt).max(0.) };
     let heat = heat_band(w.heat) as f32 / 4.;
     let rage = w.boss.as_ref().is_some_and(|b| b.hp * 2 <= b.max);
-    s.cue = Cue { piece: if w.boss.is_some() { Piece::Boss } else { Piece::Floor(w.depth.min(4) as u8) }, tension: (w.alarm / ALARM_MAX * 0.85).max(heat).clamp(0., 1.), chase: ears.chase > 0., fight: ears.fight > 0., rage };
+    s.cue = Cue { piece: if w.boss.is_some() { Piece::Boss } else if w.sky.on && w.is_above() { Piece::Above(if sky.rain > 0.25 { 3 } else if sky.night() { 2 } else if (7.5..16.5).contains(&sky.hour) { 0 } else { 1 }) } else { Piece::Floor(w.depth.min(4) as u8) }, tension: (w.alarm / ALARM_MAX * 0.85).max(heat).clamp(0., 1.), chase: ears.chase > 0., fight: ears.fight > 0., rage };
     s
 }
 

@@ -5,6 +5,9 @@
 // --both plays it twice in one browser, on WebGPU and then on WebGL 2; the pictures are out-webgpu.png and out-webgl.png.
 // --url plays a build that is already served somewhere, such as a preview deploy, instead of dist/.
 // --mouse then starts a run by hand and checks that the page takes the mouse and gives it back without a complaint.
+// --phone plays on a small screen with two pixels to each unit, then starts a run by touch. It fails when the canvas has fewer pixels
+// than the screen, or when a touch lands anywhere but under the finger. The scale is Chrome's own flag: the one Playwright pretends
+// never reaches the size of the canvas. Chrome keeps 87 units of the window for itself, which leaves the page 844x390.
 // In the Linux VM: gpuq node scripts/check-web.mjs --flags "$(gpu-chromium-flags)" --gpu "RTX 3090" --webgl. --gpu refuses any other card.
 // On Windows it must run through Start-IsolatedProcess.ps1 (see AGENTS.md); browser-safety.mjs refuses otherwise.
 // Programs in that station run below normal priority: on a busy PC each one can take half a minute to start, so the
@@ -13,12 +16,13 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from './browser-safety.mjs';
+import { freePort } from './free-port.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const arg = (name, or) => { const i = process.argv.indexOf(name); return i < 0 ? or : process.argv[i + 1]; };
 const has = (name) => process.argv.includes(name);
 const seconds = Number(arg('--seconds', 12));
-const port = Number(arg('--port', 4117));
+const port = Number(arg('--port', 0)) || await freePort();
 const origin = new URL(arg('--url', `http://127.0.0.1:${port}`)).origin;
 const patience = 900_000;
 const software = /swiftshader|llvmpipe|softpipe|lavapipe|warp|basic render/i;
@@ -63,6 +67,34 @@ async function mouse(context, shot) {
   await Promise.race([broken, page.close()]);
 }
 
+/** Fails unless the game draws a pixel for every pixel of the screen. */
+async function sharp(page) {
+  const [ratio, w, h, cw, ch] = await page.evaluate(() => { const c = document.getElementById('game'); return [devicePixelRatio, c.width, c.height, c.clientWidth, c.clientHeight]; });
+  say(`phone: ${cw}x${ch} on the page, ${w}x${h} drawn, ${ratio} pixels to a unit`);
+  if (ratio !== 2 || Math.abs(w - cw * 2) > 2 || Math.abs(h - ch * 2) > 2) throw new Error('the canvas is not drawn at twice its size on the page');
+}
+
+/** Starts a run with a finger: "Descend" on the title is one narrow line, so a touch that lands elsewhere starts nothing. */
+async function touch(context, webgl, shot) {
+  const { page, broken } = await watched(context);
+  const wait = (ms) => Promise.race([broken, page.waitForTimeout(ms)]);
+  const run = () => page.evaluate(() => localStorage.getItem('gem-dungeon.run') ?? '');
+  await page.goto(`${origin}/${webgl ? '?webgl' : ''}`, { timeout: patience });
+  await Promise.race([broken, page.waitForSelector('#load.gone', { state: 'attached', timeout: patience })]);
+  await wait(3000);
+  await sharp(page);
+  if (await run()) throw new Error('a run was there before anything was touched');
+  const { w, h } = await page.evaluate(() => ({ w: innerWidth, h: innerHeight }));
+  await page.touchscreen.tap(w * 0.07 + 25, h * 0.42 + 10);
+  // The first touch on a card picks it, the second goes down.
+  for (let i = 0; i < 8 && !await run(); i++) { await wait(1500); await page.touchscreen.tap(w / 2, h / 2); }
+  await wait(3000);
+  if (shot) await page.screenshot({ path: shot, timeout: patience });
+  if (!await run()) throw new Error('touching "Descend" and then a delver started no run');
+  say('phone: a run started by touch');
+  await Promise.race([broken, page.close()]);
+}
+
 /** One run on one backend. Throws if the game does not play, or plays on another backend than the one asked for. */
 async function play(context, webgl, shot) {
   const { page, lines, reported, broken } = await watched(context);
@@ -81,6 +113,7 @@ async function play(context, webgl, shot) {
   if (used === 'none' || software.test(used)) throw new Error(`no graphics card (${used}): nothing measured`);
   await Promise.race([broken, page.waitForSelector('#load.gone', { state: 'attached', timeout: patience })]);
   say(`loaded, ${((Date.now() - opened) / 1000).toFixed(1)} s after the page was asked for: ${await page.evaluate(() => performance.getEntriesByType('resource').map((e) => e.name.split('/').pop()).filter((n) => n.endsWith('.wasm')).join())}`);
+  if (has('--phone')) await sharp(page);
   await Promise.race([broken, page.waitForTimeout(seconds * 700)]);
   const picture = await page.screenshot({ path: shot, timeout: patience });
   if (shot) say(`picture: ${shot}`);
@@ -98,13 +131,14 @@ let failed = false, wrongCard = false;
 try {
   for (const end = Date.now() + patience; ;) { try { await fetch(origin); break; } catch (e) { if (Date.now() > end) throw e; await new Promise((r) => setTimeout(r, 200)); } }
   say(`playing ${origin}`);
-  browser = await chromium.launch({ channel: 'chrome', headless: true, timeout: patience, args: [...arg('--flags', '--enable-gpu --ignore-gpu-blocklist --enable-unsafe-webgpu --use-angle=d3d11').split(' ').filter(Boolean), '--mute-audio', '--autoplay-policy=no-user-gesture-required'] });
+  browser = await chromium.launch({ channel: 'chrome', headless: true, timeout: patience, args: [...arg('--flags', '--enable-gpu --ignore-gpu-blocklist --enable-unsafe-webgpu --use-angle=d3d11').split(' ').filter(Boolean), '--mute-audio', '--autoplay-policy=no-user-gesture-required', ...(has('--phone') ? ['--force-device-scale-factor=2', '--window-size=844,477'] : [])] });
   say(`Chrome ${browser.version()}`);
-  const context = await browser.newContext(has('--phone') ? { viewport: { width: 844, height: 390 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true } : { viewport: { width: 1280, height: 720 } });
+  const context = await browser.newContext(has('--phone') ? { viewport: null, hasTouch: true } : { viewport: { width: 1280, height: 720 } });
   const shot = arg('--shot');
   for (const webgl of has('--both') ? [false, true] : [has('--webgl')]) {
     if (wrongCard) break;
-    try { await play(context, webgl, shot && has('--both') ? shot.replace(/(\.\w+)$/, `-${webgl ? 'webgl' : 'webgpu'}$1`) : shot); } catch (e) { failed = true; console.error(`[web] ${webgl ? 'WebGL 2' : 'WebGPU'}: ${e.message}`); if (e.message.endsWith('nothing measured')) wrongCard = true; }
+    const phone = shot?.replace(/(\.\w+)$/, `-touch${webgl ? '-webgl' : ''}$1`);
+    try { await play(context, webgl, shot && has('--both') ? shot.replace(/(\.\w+)$/, `-${webgl ? 'webgl' : 'webgpu'}$1`) : shot); if (has('--phone')) { const own = await browser.newContext({ viewport: null, hasTouch: true }); await touch(own, webgl, phone); await own.close(); } } catch (e) { failed = true; console.error(`[web] ${webgl ? 'WebGL 2' : 'WebGPU'}: ${e.message}`); if (e.message.endsWith('nothing measured')) wrongCard = true; }
   }
   if (has('--mouse') && !wrongCard) try { await mouse(context, shot?.replace(/(\.\w+)$/, '-mouse$1')); } catch (e) { failed = true; console.error(`[web] mouse: ${e.message}`); }
 } catch (e) { failed = true; console.error(`[web] ${e.message}`); } finally { await browser?.close(); server?.kill(); }

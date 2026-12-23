@@ -16,30 +16,59 @@ pub enum Made { /// Sleepers lying in black water, and a dry way round them.
     Nest, /// A cauldron of tallow on the coals, and blood on the floor.
     Kitchen, /// Creeper over everything, sleepers under it, and one open fire.
     Overgrown, /// Somebody died here, and all that lives on that has come.
-    Rot }
+    Rot,
+    /// Where somebody made poison, and what is good against it.
+    Still,
+    /// A low place where bad air has gathered, and a flame not far off.
+    Sump,
+    /// Where the rare things are kept: a stone that draws, a jar that must not be opened.
+    Reliquary, /// A gate with water behind it, over a hollow where they sleep, and a cask of oil to go on top.
+    Sluice, /// The same with slag behind it, and a tub to make a way over that.
+    Slagvault }
 impl Made {
-    pub const ALL: [Made; 7] = [Made::Cistern, Made::Oilstore, Made::Smithy, Made::Nest, Made::Kitchen, Made::Overgrown, Made::Rot];
-    pub fn name(self) -> &'static str { match self { Made::Cistern => "cistern", Made::Oilstore => "oilstore", Made::Smithy => "smithy", Made::Nest => "nest", Made::Kitchen => "kitchen", Made::Overgrown => "overgrown", Made::Rot => "rot" } }
+    pub const ALL: [Made; 10] = [Made::Cistern, Made::Oilstore, Made::Smithy, Made::Nest, Made::Kitchen, Made::Overgrown, Made::Rot,
+        Made::Sluice, Made::Slagvault,
+        Made::Still,
+        // `Sump` and `Reliquary` are not built yet: whoever builds one puts it here, and in `Place::ALL`.
+    ];
+    pub fn name(self) -> &'static str { match self { Made::Cistern => "cistern", Made::Oilstore => "oilstore", Made::Smithy => "smithy", Made::Nest => "nest", Made::Kitchen => "kitchen", Made::Overgrown => "overgrown", Made::Rot => "rot",
+        Made::Sluice => "sluice", Made::Slagvault => "slagvault",
+        Made::Still => "still",
+        Made::Sump => "sump",
+        Made::Reliquary => "reliquary",
+    } }
     pub fn named(s: &str) -> Option<Made> { Made::ALL.into_iter().find(|m| m.name() == s) }
     /// Said once, on the way in: what it is, and a little of what that means.
     pub fn line(self) -> &'static str {
         match self {
-            Made::Cistern => "Black water, and somebody lying in it. What touches one of them touches all.",
+            Made::Cistern => "Black water, and somebody lying in it. An ether shot into it reaches all who stand there.",
             Made::Oilstore => "Lamp oil, by the smell. One of the casks is weeping.",
             Made::Smithy => "The forge is lit, and what runs out of it is not cooling.",
             Made::Nest => "Green light. Whatever is in those sacs has been at the ironwork.",
             Made::Kitchen => "Something is rendering in the pot. It is not food, and it would burn.",
             Made::Overgrown => "Creeper, wall to wall. It swallows your steps, and it is dry as tinder.",
             Made::Rot => "Something died in here, and everything that eats has come. Mind the red caps.",
+            Made::Still => "Jars on every side, violet and rose. One kind was made to put the other right.",
+            Made::Sump => "The air lies thick down here, and it smells of eggs. Keep fire out of it.",
+            Made::Reliquary => "Dust and nails are creeping over the floor to that stone. And something here is stoppered very tight.",
+            Made::Sluice => "A gate in the wall, and it weeps. Whatever is behind it would find them where they lie.",
+            Made::Slagvault => "An iron tap, too hot to touch, and a crust under it where it has run before.",
         }
     }
     /// Where it is most at home. Elsewhere it turns up less often.
     pub fn suits(self, b: Biome) -> bool {
         use Biome::*;
-        match self { Made::Cistern => matches!(b, Cistern | Moss), Made::Oilstore => matches!(b, Timber | Stone), Made::Smithy => matches!(b, Ember | Stone), Made::Nest => matches!(b, Moss | Bone), Made::Kitchen => matches!(b, Bone | Timber | Ember), Made::Overgrown => matches!(b, Moss | Timber), Made::Rot => matches!(b, Moss | Cistern | Bone) }
+        match self { Made::Cistern => matches!(b, Cistern | Moss), Made::Oilstore => matches!(b, Timber | Stone), Made::Smithy => matches!(b, Ember | Stone), Made::Nest => matches!(b, Moss | Bone), Made::Kitchen => matches!(b, Bone | Timber | Ember), Made::Overgrown => matches!(b, Moss | Timber), Made::Rot => matches!(b, Moss | Cistern | Bone),
+            Made::Sluice => matches!(b, Cistern | Moss | Stone), Made::Slagvault => matches!(b, Ember | Bone),
+            Made::Still => matches!(b, Timber | Bone),
+            Made::Sump => matches!(b, Cistern | Stone),
+            Made::Reliquary => matches!(b, Stone | Ember),
+        }
     }
     /// Some need more of a room than others, and are asked for sooner.
     pub(crate) fn rare(self) -> f32 { match self { Made::Smithy => 0.6, Made::Cistern => 0.3, _ => 0. } }
+    /// Its floor goes down in the middle, for what is let into it.
+    pub fn sinks(self) -> bool { matches!(self, Made::Sluice | Made::Slagvault) }
 }
 
 /// Something that lies on the floor from the start.
@@ -64,7 +93,7 @@ impl World {
         }
     }
     /// Nothing dries where nobody has been: it is as it was left until somebody sees it.
-    pub(crate) fn kept(&self, x: f32, y: f32) -> bool { let r = self.floor.room_of(x, y); r >= 0 && !self.floor.rooms[r as usize].visited && self.floor.made_of(r as usize).is_some() }
+    pub(crate) fn kept(&self, x: f32, y: f32) -> bool { let r = self.floor.room_of(x, y); r >= 0 && !self.floor.rooms[r as usize].visited && self.floor.made_of(r as usize).is_some() || self.untold(x, y) }
 
     pub(crate) fn made_step(&mut self) {
         if self.floor.made.is_empty() { return; }
@@ -82,8 +111,8 @@ impl World {
             if !turn || !self.floor.rooms[self.floor.made[k].room].visited { continue; }
             if kind == ThingKind::Forge {
                 if !t.on { continue; }
-                // Enough water against it, and it is only a heap of iron.
-                if self.lies_about(tx, ty, crate::wet::douses) > DROWNS { self.floor.things[i].on = false; self.steam(tx, ty); self.say("The forge goes out, and takes its time about it."); continue; }
+                // Enough water against it, and it is only a heap of iron. The clinker there is what water has already spent itself on.
+                if self.lies_about(tx, ty, |s| s == Stuff::Clinker || crate::wet::douses(s)) > DROWNS { self.floor.things[i].on = false; self.steam(tx, ty); if self.news(tx, ty) { self.say("The forge goes out, and takes its time about it."); } continue; }
             }
             let short = l.much - self.lies_about(l.x, l.y, |s| s == l.stuff);
             if short > 0.5 { self.pour(l.stuff, l.x, l.y, short.min(TOPS_UP)); }
@@ -98,6 +127,6 @@ impl World {
         for m in mobs.iter_mut().filter(|m| m.fightable() && m.h < 1. && (m.x - x).hypot(m.y - y) < BURSTS) { self.wound(m, 1, (m.y - y).atan2(m.x - x), 0.3, Cut::None); }
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
-        if (self.player.x - x).hypot(self.player.y - y) < BURSTS { self.hurt("a sac, from too near", x, y); }
+        if (self.player.x - x).hypot(self.player.y - y) < BURSTS { self.hurt("a sac that burst too near", x, y); }
     }
 }

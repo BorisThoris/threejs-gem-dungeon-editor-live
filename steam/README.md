@@ -45,7 +45,7 @@ fullscreen; F11 toggles.
 
 ## 5. Achievements
 
-The game has seventeen deeds and reports each the first time it is earned. `Deed::info` in `crates/core/src/data.rs` is
+The game has twenty-two deeds and reports each the first time it is earned. `Deed::info` in `crates/core/src/data.rs` is
 the list, with the Steam API name of each. Create these in **Steamworks > Stats & Achievements**:
 
 | API name | Display name | What it is for |
@@ -63,10 +63,15 @@ the list, with the Steam API name of each. Create these in **Steamworks > Stats 
 | `WALL_OPENED` | Behind the Wall | Open a room the map does not show |
 | `WARDEN_BOMBED` | Fire and Iron | Rout the Warden with a bomb |
 | `FLOOR_LAST_BREATH` | Last Breath | Leave a floor while it already knows where you are |
-| `HARRIER_SPIKED` | Spiked | Down the Harrier over something that bites |
+| `HARRIER_SPIKED` | Spiked | Bring the Harrier down on the floor's own spikes |
 | `KEEPER_SLIPPED` | Past the Keeper | Take the last stairs while the Keeper kneels |
 | `ALL_DRAUGHTS_KNOWN` | All Draughts Known | Name every potion and scroll in one run |
 | `CROWN_BROKEN` | Uncrowned | Put down the Crown Warden |
+| `ARMOUR_UNTOUCHED` | Not a Scratch | Put down somebody in armour whom no blade or ball of yours has touched |
+| `THREE_MEETINGS` | Three Ways | Bring three different pairs of stuffs together in one fight |
+| `CHARGE_TWO` | Good Conductor | Strike two at once with one charge through the wet, and not yourself |
+| `FIRE_DOUSED` | Doused | Put a fire out with water you let loose |
+| `SIX_TRIED` | Assayer | Try six different pairs of stuffs in one run |
 
 Each also wants a 64x64 icon, earned and unearned.
 

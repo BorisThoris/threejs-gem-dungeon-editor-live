@@ -8,24 +8,9 @@ use crate::sheet::Nine;
 use crate::ui::Ui;
 use crate::*;
 use gem_core::learn::Learnt;
-use gem_matter::{Meet, Stuff, bank::{self, MEETINGS}};
+use gem_matter::{Stuff, bank::{self, MEETINGS}};
 
-/// Open fire goes by `Ember` in the table, and by its own name everywhere else.
-pub fn name(s: Stuff) -> &'static str { if s == Stuff::Ember { "fire" } else { s.row().name } }
-/// A row of the table, as a sentence.
-pub fn fact(i: usize) -> String {
-    let (a, b, how) = MEETINGS[i];
-    let (a, b) = (crate::satchel::heading(name(a)), name(b));
-    match how {
-        Meet::Quench => format!("{a} puts out {b}."),
-        Meet::Light => format!("{a} takes {b}."),
-        Meet::Set(into) => format!("{a} sets hard in {b}, as {}.", name(into)),
-        Meet::Eat => format!("{a} eats {b}."),
-        Meet::Temper => format!("{a}, hot, goes cold and brittle in {b}."),
-        Meet::Melt => format!("{a} melts by {b}."),
-        Meet::Feed => format!("{a} grows on {b}."),
-    }
-}
+pub use gem_matter::bank::{fact, name};
 /// What its row says of it.
 fn traits(s: Stuff) -> String {
     let k = s.row();
@@ -42,6 +27,7 @@ fn traits(s: Stuff) -> String {
         if g.light > 0 { t.push("Shines, on you as well."); }
         if g.holds { t.push("What lies in it lies still."); }
     }
+    if t.is_empty() && k.flow.is_some() { t.push("Runs, and lies in pools."); }
     let mut t = t.join(" ");
     if let Some(h) = s.hone() { t += &format!(" As an edge: {}.", h.says); }
     t
@@ -83,7 +69,7 @@ impl Ui {
             match p {
                 Some((text, left)) => {
                     // Its colour on the floor, for what can lie there.
-                    if let Some(rgb) = s.row().flow.map(|f| f.rgb).or(s.row().grows.map(|g| g.rgb)) { let b = r(at.x + 8., at.y + 5., 10., 8.); pen.rect(b, INK); pen.rect(b.inset(1.), [rgb[0], rgb[1], rgb[2], 255]); } else { pen.icon(Icon::Dot, at.x + 9., at.y + 6.); }
+                    if let Some(rgb) = s.row().flow.map(|f| f.rgb).or(s.row().grows.map(|g| g.rgb)) { let b = r(at.x + 8., at.y + 5., 10., 8.); pen.rect(b, INK); pen.rect(b.inset(1.), [rgb[0], rgb[1], rgb[2], 255]); } else if s.hone().is_some() { pen.icon(crate::forge::sign(*s), at.x + 9., at.y + 6.); } else { pen.icon(Icon::Dot, at.x + 9., at.y + 6.); }
                     pen.line(t.top(11.), Al::Left, &crate::satchel::heading(s.row().name), GOLD, On::Shade);
                     let h = pen.height(text, tw);
                     pen.para(t.top(h), Al::Left, text, TEXT, On::Shade);

@@ -27,13 +27,14 @@ impl Marks {
             let t = &mut level.texels[at(m.x, m.y)];
             if t[0] < 128 { continue; }
             t[2] = if m.chips.is_empty() { 0 } else { k as u8 + 1 };
-            for (j, c) in m.chips.iter().enumerate() { self.card[k / ACROSS * WIDE + k % ACROSS * CHIPS_MAX + j] = [byte(c.along), byte((c.h + 1.) / 8.), byte(c.r * 2.).max(1), c.side * 64 + (j as u8 * 7 & 63)]; }
+            for (j, c) in m.chips.iter().enumerate() { self.card[k / ACROSS * WIDE + k % ACROSS * CHIPS_MAX + j] = [byte(c.along), byte((c.h + 1.) / 8.), byte(c.r * 2.).max(1), c.side * 64 + ((j as u8 * 7) & 63)]; }
         }
         true
     }
-    pub fn frame(&mut self, gpu: &Gpu, b: Option<&Building>, level: &mut Level, fresh: bool) {
+    /// `hazy`: the smoke has moved.
+    pub fn frame(&mut self, gpu: &Gpu, b: Option<&Building>, level: &mut Level, fresh: bool, hazy: bool) {
         let marked = b.is_some_and(|b| self.follow(b, level, fresh));
-        if marked || fresh { gpu.send_tiles(&level.texels); }
+        if marked || fresh || hazy { gpu.send_tiles(&level.texels); }
         if marked { gpu.send_marks(&self.card); }
     }
 }

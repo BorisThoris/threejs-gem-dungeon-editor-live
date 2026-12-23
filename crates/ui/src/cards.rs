@@ -10,20 +10,20 @@ use crate::sheet::Nine;
 use crate::ui::{FOOT, Ui};
 use crate::*;
 use gem_core::tuning::FLOORS;
-use gem_core::{FLOOR_LINES, Phase};
+use gem_core::Phase;
 
 impl Ui {
     pub(crate) fn floor_card(&mut self, ctx: &Ctx, s: &Settings, pen: &mut Pen) {
         let Some(w) = ctx.world else { return };
         pen.rect(r(0., 0., ctx.w, ctx.h), INK);
-        let (name, line) = FLOOR_LINES[(w.depth as usize).clamp(1, 4) - 1];
+        let (name, line) = w.place();
         let (cx, cy) = ((ctx.w / 2.).round(), (ctx.h * 0.44).round());
         let glow = pen.sheet.glow;
         pen.cut_to(glow, r(cx - 190., cy - 70., 380., 150.), fade([190, 90, 40, 255], 0.16 * self.come(0)));
         // Four beats: which floor, its name, its warning, and what you bring to it.
         let beat = |i: usize| self.fade_in((self.t - 0.06 - i as f32 * 0.12) / 0.3);
         let count = if w.depth > FLOORS { "Below the last stair".to_string() } else { format!("Floor {} of {FLOORS}", w.depth) };
-        let count = if w.cycle > 0 { format!("{count}, descent {}", w.cycle + 1) } else { count };
+        let count = if w.cycle > 0 { format!("{count}, round {}", w.cycle + 1) } else { count };
         pen.alpha = beat(0);
         pen.line(r(0., cy - 38., ctx.w, 9.), Al::Mid, &count, DIM, On::Bare);
         pen.alpha = beat(1);
@@ -41,7 +41,7 @@ impl Ui {
         let tw: f32 = parts.iter().map(|(i, s)| pen.icon_size(*i).0 + 4. + pen.width(s)).sum::<f32>() + 14. * (parts.len() - 1) as f32;
         let mut x = (cx - tw / 2.).round();
         for (i, s) in &parts { let (iw, ih) = pen.icon_size(*i); pen.icon(*i, x, y + ((8. - ih) / 2.).round()); x += iw + 4.; x += pen.text(x, y, s, TEXT, On::Bare) + 14.; }
-        if w.toll > 0 { pen.line(r(0., y + 16., ctx.w, 9.), Al::Mid, &format!("The door here asks {}.", w.toll), ORANGE, On::Bare); }
+        if w.toll > 0 { pen.line(r(0., y + 16., ctx.w, 9.), Al::Mid, &format!("The door here asks {} gems.", w.toll), ORANGE, On::Bare); }
         pen.alpha = if w.phase_t > 0.8 { ease((w.phase_t - 0.8) / 0.3) * 0.9 } else { 0. };
         let hint = if ctx.device == Device::Touch { "Tap to go on" } else { "Go on" };
         let g = bind_glyph(pen, ctx, s, Bind::Use, 0., 0., false);
@@ -66,7 +66,7 @@ impl Ui {
         let cards: [(&str, String, String, Action); 3] = [
             ("Climb out", format!("Leave now with {gems}."), "The run ends, and it counts as an escape.".into(), Action::ClimbOut),
             ("The Crown", "Face the Crown Warden. There is no stair back.".into(), format!("Put it down and you leave with {} more gems. Fall and you leave with nothing.", gem_core::tuning::BOSS_REWARD), Action::FaceCrown),
-            ("Go round again", "Three fresh floors. You keep your lives, gems, arms, relics and satchel.".into(), format!("Everything down there doubles in strength and health, to {}× what it was at first.", 1u64 << again.min(20)), Action::ContinueCycle),
+            ("Go round again", "Three fresh floors. You keep your lives, gems, weapons, relics and satchel.".into(), format!("Everything down there doubles in strength and health, to {}× what it was at first.", 1u64 << again.min(20)), Action::ContinueCycle),
         ];
         let gap = 6.;
         let (cw, ch) = if tall { (room.w, ((room.h - gap * 2.) / 3.).floor().min(132.)) } else { (((room.w - gap * 2.) / 3.).floor().min(190.), (room.h - 4.).min(236.)) };
@@ -112,6 +112,8 @@ impl Ui {
 
     pub(crate) fn ending(&mut self, ctx: &Ctx, pen: &mut Pen, acts: &mut Vec<Action>) {
         let Some(w) = ctx.world else { return };
+        // The deeds are listed below, and nothing may hide what ended the run.
+        self.toasts.clear();
         let won = w.phase == Phase::Won;
         let p = &w.player;
         pen.rect(r(0., 0., ctx.w, ctx.h), fade(NIGHT, self.fade_in(self.t / 0.5)));
@@ -124,8 +126,17 @@ impl Ui {
         pen.rule((ctx.w / 2. - 110.).round(), room.y + 1., 220.);
         room.top(9.);
         let how = if won { if p.gems == 0 { "With nothing to show for it but the air.".to_string() } else { format!("You climb into the light with {}.", plural(p.gems, "gem", "gems")) } }
-            else if w.ended_by.is_empty() { "The dark did the rest.".into() } else { format!("Ended by {}.", w.ended_by) };
-        pen.para(room.top(24.), Al::Mid, &how, TEXT, On::Shade);
+            else { reckoning::cause(w) };
+        let wide = room.w.min(470.);
+        let at = room.top(pen.height(&how, wide).max(LINE) + 4.);
+        pen.para(at.center(wide, at.h), Al::Mid, &how, TEXT, On::Shade);
+        // What might have saved you, where it cannot be missed.
+        if !won { for h in &w.fate.help {
+            let s = reckoning::advice(*h);
+            let at = room.top(pen.height(&s, wide) + 2.);
+            pen.para(at.center(wide, at.h), Al::Mid, &s, TEAL, On::Shade);
+        } }
+        room.top(6.);
 
         // Buttons first in the reckoning, so the rest gets what is left.
         let mut labels: Vec<(&str, Action)> = vec![];
@@ -134,7 +145,8 @@ impl Ui {
         labels.push(("Same seed", Action::Start { delver: w.delver, seed: Some(w.seed) }));
         labels.push(("Title", Action::Quit));
         let n = labels.len();
-        let foot = room.foot(if tall { n as f32 * 23. } else { 24. });
+        let bh = self.thumb(ctx, 19.);
+        let foot = room.foot(if tall { n as f32 * (bh + 4.) } else { bh + 5. });
         let note = room.foot(if won { 14. } else { 2. });
 
         let body = room.center(if tall { room.w } else { room.w.min(470.) }, room.h);
@@ -159,15 +171,21 @@ impl Ui {
         let s = &w.stats;
         let best = won && p.gems > b.best_haul;
         let place = if w.depth > FLOORS { "the Crown Chamber".to_string() } else { format!("{} of {FLOORS}", w.depth) };
-        let place = if w.cycle > 0 { format!("{place}, descent {}", w.cycle + 1) } else { place };
+        let place = if w.cycle > 0 { format!("{place}, round {}", w.cycle + 1) } else { place };
         let deep = w.depth > b.deepest;
         let fast = won && w.cycle == 0 && (b.fastest == 0. || s.seconds < b.fastest);
         let rows = [
             ("Haul", if won { plural(p.gems, "gem", "gems") } else { format!("{}, left behind", plural(p.gems, "gem", "gems")) }, best), ("Floor", place, deep), ("Time", clock(s.seconds), fast),
-            ("Put down", plural(s.kills, "thing", "things"), false), ("Lives lost", s.lives_lost.to_string(), false), ("Seed", w.seed.to_string(), false),
+            ("Put down", plural(s.kills, "thing", "things"), false), ("Lives lost", s.lives_lost.to_string(), false), ("Tried", reckoning::tried(w), false), ("Seed", w.seed.to_string(), false),
         ];
         let news = w.deeds.iter().filter(|d| !b.deeds.contains(d)).count();
-        let step = ((list.h - if news > 0 { 30. } else { 4. }) / rows.len() as f32).clamp(11., 15.).floor();
+        let two = list.w > 250.;
+        let named = if news > 0 { 18. + news.div_ceil(if two { 2 } else { 1 }) as f32 * 13. } else { 0. };
+        // The lives before this one are told where there is room for that beside the rest.
+        let tale = reckoning::before(w);
+        let tale_h = pen.height(&tale, list.w) + 6.;
+        let told = !tale.is_empty() && list.h >= rows.len() as f32 * 12. + named + tale_h;
+        let step = ((list.h - if told { named + tale_h } else if news > 0 { 30. } else { 4. }) / rows.len() as f32).clamp(11., 15.).floor();
         for (i, (a, v, new)) in rows.iter().enumerate() {
             let at = list.top(step);
             pen.alpha = beat(i + 2);
@@ -177,12 +195,16 @@ impl Ui {
             pen.line(r(end.x, end.y, 66., end.h), Al::Left, a, DIM, On::Shade);
             pen.line(r(end.x + 66., end.y, end.w - 66., end.h), Al::Right, v, TEXT, On::Shade);
         }
+        if told {
+            let at = list.top(tale_h);
+            pen.alpha = beat(8);
+            pen.para(at.pad(6., 4.), Al::Left, &tale, DIM, On::Shade);
+        }
         if news > 0 {
             list.top(6.);
             pen.alpha = beat(8);
             pen.line(list.top(12.), Al::Left, if news == 1 { "A new deed" } else { "New deeds" }, GOLD, On::Shade);
             // As many as fit by name, and a count of the rest.
-            let two = list.w > 250.;
             let (cols, cw) = if two { (2, (list.w / 2.).floor()) } else { (1, list.w) };
             let room = ((list.h / 13.).floor() as usize).max(1) * cols;
             let show = if news > room { room - 1 } else { news };
@@ -198,7 +220,7 @@ impl Ui {
         let bw = if tall { foot.w.min(200.) } else { ((foot.w - 6. * (n - 1) as f32) / n as f32).floor().min(116.) };
         let x0 = (foot.x + (foot.w - if tall { bw } else { bw * n as f32 + 6. * (n - 1) as f32 }) / 2.).round();
         for (i, (label, act)) in labels.into_iter().enumerate() {
-            let at = if tall { r(x0, foot.y + 2. + i as f32 * 23., bw, 19.) } else { r(x0 + i as f32 * (bw + 6.), foot.y + 3., bw, 19.) };
+            let at = if tall { r(x0, foot.y + 2. + i as f32 * (bh + 4.), bw, bh) } else { r(x0 + i as f32 * (bw + 6.), foot.y + 3., bw, bh) };
             if self.button(pen, i as Id, at, label, true) { acts.push(act); }
         }
         pen.alpha = 1.;

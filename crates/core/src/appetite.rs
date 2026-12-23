@@ -25,7 +25,7 @@ pub struct Appetite { pub who: MobKind, pub food: Food, pub does: Does, /// From
 const fn row(who: MobKind, food: Food, does: Does, sees: f32, fast: f32) -> Appetite { Appetite { who, food, does, sees, fast } }
 
 /// Who wants what. Of two things in sight it goes to the nearer.
-pub const APPETITES: [Appetite; 10] = {
+pub const APPETITES: [Appetite; 15] = {
     use Does::*;
     use Food::*;
     use MobKind::*;
@@ -40,6 +40,11 @@ pub const APPETITES: [Appetite; 10] = {
         row(Stoat, Lying(Stuff::Flesh), Eats, 3., 2.),
         row(Louse, Growing(Stuff::Fungus), Eats, 8., 1.3),
         row(Louse, Growing(Stuff::Creeper), Eats, 6., 1.1),
+        row(Olm, Beast(Rat), Hunts, 8., 4.6),
+        row(Olm, Beast(Louse), Hunts, 8., 4.6),
+        row(Olm, Beast(Stoat), Hunts, 8., 4.6),
+        row(Chiton, Lying(Stuff::Stone), Eats, 5., 0.9),
+        row(Chiton, Growing(Stuff::Fungus), Eats, 5., 0.9),
     ]
 };
 /// Whether one of these is food to the other.
@@ -55,12 +60,14 @@ pub struct Want { pub row: usize, pub x: f32, pub y: f32, pub(crate) id: u32, si
 /// How each kind of small life takes to being come upon: from how near it runs, how fast, and how fast it goes about.
 pub(crate) struct Nerve { near: f32, runs: f32, ambles: f32 }
 fn nerve(k: MobKind) -> Nerve {
-    match k { MobKind::Louse => Nerve { near: 2.8, runs: 3.4, ambles: 0.7 }, MobKind::Stoat => Nerve { near: 3.2, runs: 6., ambles: 2. }, _ => Nerve { near: 2.4, runs: 5.4, ambles: 1.6 } }
+    match k { MobKind::Louse => Nerve { near: 2.8, runs: 3.4, ambles: 0.7 }, MobKind::Stoat => Nerve { near: 3.2, runs: 6., ambles: 2. },
+        MobKind::Olm => Nerve { near: 0., runs: 5.2, ambles: 1.2 }, MobKind::Chiton => Nerve { near: 1.6, runs: 1.2, ambles: 0.5 }, _ => Nerve { near: 2.4, runs: 5.4, ambles: 1.6 } }
 }
 
 impl World {
     /// The mind of anything small: it runs from the player and from what would eat it, goes to what it wants, and else potters.
     pub(crate) fn small_life(&mut self, m: &mut Mob) {
+        if m.mode == Mode::Stagger { if m.t > m.timer { m.set(Mode::Wander); m.timer = 0.; } return; }
         let n = nerve(m.kind);
         if m.fed > 0. { m.fed = (m.fed - DT / GLOW_LASTS).max(0.); }
         if !m.maw.is_empty() && self.time > m.wits.full_until { self.appetite_drops(m); }
@@ -107,6 +114,7 @@ impl World {
         if self.time < m.wits.bites_at { return true; }
         m.wits.bites_at = self.time + BITES_EVERY;
         if !self.appetite_bites(m, a, w) { m.wits.want = None; }
+        self.poison_meal(m, w.x, w.y);
         true
     }
 
@@ -153,7 +161,7 @@ impl World {
                 if s.row().grows.is_some_and(|g| g.light > 0) { m.fed = (m.fed + GRAZES * 0.5).min(1.); }
                 deep > LEAVES + GRAZES
             }
-            Food::Beast(_) => { self.sim.bitten.push((w.id, m.face)); m.wits.hungry_at = self.time + 0.4; false }
+            Food::Beast(_) => { self.sim.bitten.push((w.id, m.face, m.id)); m.wits.hungry_at = self.time + 0.4; false }
         }
     }
     /// Goes to the nest with it, if there is a nest and a way there.
@@ -172,12 +180,14 @@ impl World {
     }
     /// Those that were caught, once everybody has had their turn. It is nobody's deed.
     pub(crate) fn appetite_ends(&mut self, mobs: &mut [Mob]) {
-        for (id, a) in std::mem::take(&mut self.sim.bitten) {
+        for (id, a, by) in std::mem::take(&mut self.sim.bitten) {
             let Some(m) = mobs.iter_mut().find(|m| m.id == id && m.fightable()) else { continue };
+            let foul = m.poison_drawn();
             self.sim.wild = true;
             self.emit(Ev::RatSqueak, m.x, m.y, 1.);
             self.wound(m, 1, a, 0.1, Cut::None);
             self.sim.wild = false;
+            if let Some(m) = mobs.iter_mut().find(|m| m.id == by) { self.poison_mob(m, foul); }
         }
     }
 

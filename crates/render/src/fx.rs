@@ -1,5 +1,7 @@
 //! What moves for a moment: particles, rings, flashes, shaking. Fixed pools, no allocation once warm.
 
+mod open;
+
 use bytemuck::{Pod, Zeroable};
 use crate::camera::{Camera, V3};
 use gem_core::map::Floor;
@@ -158,7 +160,7 @@ impl Fx {
             Ev::GrateLift => self.burst(DUST, 8, x, y, 1.8, 0.8, 0.),
             Ev::SpikesUp => { self.burst(SPARK, 7, x, y, 0.3, 2.4, 3.); self.burst(DUST, 6, x, y, 0.1, 1.6, 0.8); self.shake(0.1); }
             Ev::SpikesArm | Ev::Plate => self.burst(DUST, 4, x, y, 0.05, 0.9, 0.5),
-            Ev::Dart => if self.bolts.len() < 16 { self.bolts.push(Bolt { x, y, h: self.base + 1., dir: n, left: 14. }); self.burst(DUST, 6, x, y, 1., 1., 0.5); },
+            Ev::Dart => if self.bolts.len() < 16 { self.bolts.push(Bolt { x, y, h: self.base + 1., dir: n, left: if e.cells > 0 { e.cells as f32 / 100. } else { 14. } }); self.burst(DUST, 6, x, y, 1., 1., 0.5); },
             Ev::FlagCrack => self.burst(DUST, 8, x, y, 0.05, 1., 0.8),
             Ev::FlagFall => { self.burst(CHIP, 12, x, y, 0., 1.6, 2.); for _ in 0..4 { self.puff(x, y, 0.1, 5., 8., 0.8, 0.5, [110, 100, 92], 0.5); } self.shake(0.2); }
             Ev::BombLit | Ev::BombTick => self.burst(SPARK, 8, x, y, 0.4, 1.6, 2.),
@@ -183,6 +185,8 @@ impl Fx {
             Ev::Crack => { self.burst(PANE, 14, x, y, 1.1, 2., 1.6); self.shake(0.12); }
             Ev::Rearm => self.burst(DUST, 6, x, y, e.h, 0.8, 0.5),
             Ev::Chip => for _ in 0..(e.cells / 40).clamp(2, 5) { self.puff(x, y, e.h, 2., 5., 0.55, 0.4, [150, 128, 100], 0.2); },
+            // Its own dust goes up from under it, the more the heavier it is.
+            Ev::PieceDown => { let k = (e.cells as f32 / 400.).sqrt().clamp(0.5, 2.5); let rgb = gem_matter::Stuff::ALL.get(n as usize).map_or([150, 128, 100], |s| gem_core::groan::crumb(*s)); for _ in 0..(2. * k) as usize { self.puff(x, y, e.h, 2. * k, 5. * k, 0.55, 0.4, rgb, 0.2); } }
             Ev::Pour if n as usize != Stuffs::Slag as usize => { self.burst(WATER, 8, x, y, e.h, 1.4, 1.6); if e.cells > 4 { self.ring(x, y, 0.1, 1., 0.5, [120, 150, 160], 0.3); } }
             // Steam: it leaps up white, spreads under nothing and is gone.
             Ev::Quench => for k in 0..9 {
@@ -195,6 +199,7 @@ impl Fx {
             Ev::IceBreaks => { self.burst(ICE, (8. + n * 0.5).min(40.) as usize, x, y, 0.08, 2.6, 2.8); self.shake(0.06); }
             Ev::Arc => { self.flash(x, y, 0.4, (3. + n * 0.03).min(8.), [0.5, 3., 2.5], 0.3); self.shake(0.12); }
             Ev::PillarGives => self.shake(0.35),
+            Ev::Flood => self.shake(0.5),
             Ev::WallOpen | Ev::WallFall | Ev::RoofFall => { for _ in 0..12 { let (a, b) = (self.span(-0.9, 0.9), self.span(-0.6, 0.6)); self.puff(x + a, y + b, 0.4, 8., 12., 1.8, 0.7, [120, 112, 104], 0.4); } self.burst(CHIP, 70, x, y, 0.9, 4., 5.); self.shake(0.7); }
             Ev::Draft => for _ in 0..6 { let a = self.span(-0.8, 0.8); self.burst(DUST, 1, x + a, y, 0.8, 1.6, 0.2); },
             Ev::SnareSprung => { self.burst(SPARK, 16, x, y, 0.2, 4., 3.); self.shake(0.25); }
@@ -205,9 +210,14 @@ impl Fx {
             Ev::ArenaStart | Ev::BossBeat => { self.ring(x, y, 0.5, 5., 0.6, [255, 110, 50], 1.2); self.shake(0.4); }
             Ev::BossStrike => { self.burst(EMBER, 60, x, y, 0.1, 8., 3.); self.burst(DUST, 40, x, y, 0.1, 7., 1.6); self.ring(x, y, 0.5, 8., 0.4, [255, 150, 70], 2.4); self.flash(x, y, 1.5, 9., [2.6, 1., 0.35], 0.35); self.shake(0.7); }
             Ev::BossDead => { self.burst(EMBER, 200, x, y, 1.8, 7., 6.); self.burst(CHIP, 80, x, y, 2., 5., 7.); self.flash(x, y, 2., 12., [5., 2.4, 1.], 1.2); self.glare = 0.7; self.shake(1.); }
+            Ev::CrownLoses => { self.burst(SPARK, 50, x, y, 2., 5., 4.); self.burst(EMBER, 40, x, y, 1.8, 3., 4.); self.flash(x, y, 2., 8., [2.6, 1.2, 0.4], 0.4); self.shake(0.6); }
+            Ev::CrownReels => { self.burst(DUST, if n > 0.5 { 50 } else { 24 }, x, y, 0.2, 5., 1.8); self.burst(CHIP, if n > 0.5 { 40 } else { 10 }, x, y, 0.8, 4., 4.); self.shake(if n > 0.5 { 0.9 } else { 0.4 }); }
             Ev::WardenStep => { self.burst(DUST, 6, x, y, 0.05, 1.6, 0.8); self.shake(if n > 0.5 { 0.10 } else { 0.05 }); }
             Ev::WardenSpots => { self.ring(x, y, 0.3, 2.6, 0.5, [255, 70, 30], 1.6); self.shake(0.3); }
             // Dust from under it, before it comes.
+            Ev::Toll => { self.shake(0.2); for _ in 0..10 { self.puff(x, y, 3., 2., 7., 1.6, 0.3, [132, 124, 114], 0.2); } }
+            Ev::Hollow => for _ in 0..(3. * n) as u32 { self.puff(x, y, e.h, 2., 6., 1.1, 0.35, [132, 124, 114], 0.25); },
+            Ev::Shift => self.burst(DUST, 5, x, y, 0.1, 0.9, 0.5),
             Ev::Gather => self.burst(DUST, 10, x, y, 0.1, 1.2, 0.5),
             Ev::WardenSwing | Ev::KeeperSwing | Ev::BoneSwing => { self.burst(DUST, 8, x, y, 0.2, 2.4, 0.8); self.shake(0.2); }
             Ev::WardenStagger | Ev::KeeperKneels => { self.burst(SPARK, 22, x, y, 1.6, 4.4, 3.); self.shake(0.35); }
@@ -220,6 +230,16 @@ impl Fx {
             Ev::Shiver if e.n == gem_core::tuning::changes::prism::RINGS => { self.burst(ICE, 8, x, y, e.h, 2.6, 1.4); self.ring(x, y, 0.2, 1.1, 0.3, [190, 250, 255], 1.); }
             Ev::Ratchet if e.n == gem_core::beings::OWN => self.burst(SPARK, 14, x, y, 1.2, 2.4, 1.6),
             Ev::Slosh if e.n != gem_core::beings::TREADS => self.burst(WATER, 14, x, y, 0.3, 2.2, 2.),
+            Ev::GroundCracks => { self.burst(DUST, 6 + (n * 14.) as usize, x, y, 0.35, 1.2, 0.8); self.burst(CHIP, 3 + (n * 6.) as usize, x, y, 0.3, 1.2, 1.6); self.shake(0.05 + 0.15 * n); }
+            Ev::GroundGives => { for _ in 0..5 { let (a, b) = (self.span(-0.5, 0.5), self.span(-0.5, 0.5)); self.puff(x + a, y + b, 0.1, 8., 12., 1.6, 0.6, [120, 112, 104], 0.4); } self.burst(CHIP, 26, x, y, 0.45, 2.2, 2.4); self.shake(0.4); }
+            Ev::Lands => { self.burst(DUST, 40, x, y, 0.5, 3., 1.6); self.burst(CHIP, 24, x, y, 0.4, 3., 3.); self.shake(0.8); }
+            Ev::TrapBreaks | Ev::TrapJams | Ev::BarsGive => { self.burst(SPARK, 8, x, y, 0.3, 2.2, 2.); self.burst(DUST, 6, x, y, 0.2, 1.4, 0.8); self.shake(0.12); }
+            Ev::PanMoves => self.burst(DUST, 8, x, y, 0.05, 1.1, 0.5),
+            Ev::Clatter if e.n != gem_core::beings::TREADS => { self.burst(DUST, 12, x, y, 0.1, 1.4, 1.2); self.burst(CHIP, 5, x, y, 0.5, 1.4, 1.6); }
+            Ev::Clatter => self.burst(DUST, 3, x, y, 0.05, 0.8, 0.4),
+            Ev::Seethe if e.n == gem_core::beings::TREADS => self.burst(EMBER, 2, x, y, 0.05, 0.8, 0.6),
+            Ev::Seethe if e.n == gem_core::beings::OWN => { self.burst(CHIP, 16, x, y, 0.6, 1.8, 1.8); self.burst(DUST, 12, x, y, 0.6, 1.4, 1.); self.shake(0.12); }
+            Ev::Seethe => { self.burst(EMBER, 18, x, y, 0.8, 2.4, 2.4); self.burst(SPARK, 10, x, y, 0.8, 3., 2.6); }
             Ev::BoneRise => { self.burst(DUST, 14, x, y, 0.1, 1.2, 1.2); self.burst(CHIP, 6, x, y, 0.1, 1.2, 2.6); }
             Ev::Reap => self.burst(LEAF, (4. + n * 0.6).min(30.) as usize, x, y, 0.35, 2., 2.2),
             Ev::Swell => self.ring(x, y, 0.2, SPORES, CAP_SWELLS, [240, 130, 90], 0.7),
