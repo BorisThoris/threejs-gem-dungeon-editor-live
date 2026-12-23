@@ -43,8 +43,9 @@ pub fn grade(b: Biome) -> Grade {
         Biome::Bone => Grade { amb: [0.110, 0.101, 0.146], low: [0.96, 0.92, 1.14], high: [1.05, 1.02, 0.9], sat: 0.98 },
     }
 }
-/// Above ground nothing is graded: what palette.txt says is what one sees. Under a roof the dark stays the biome's own.
-pub fn above(b: Biome) -> Grade { Grade { low: [1.; 3], high: [1.; 3], sat: 1., ..grade(b) } }
+/// Above ground what palette.txt says is nearly what one sees; only greens are a little fresher, for leaves have no row there yet
+/// and came out olive. Under a roof the dark stays the biome's own.
+pub fn above(b: Biome) -> Grade { Grade { low: [0.92, 1.03, 1.], high: [0.99, 1.03, 0.94], sat: 1.12, ..grade(b) } }
 impl Grade {
     pub fn toward(&mut self, o: &Grade, k: f32) {
         for i in 0..3 {

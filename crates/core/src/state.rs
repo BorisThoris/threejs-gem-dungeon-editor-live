@@ -174,6 +174,10 @@ pub struct World {
     pub green: crate::green::Green,
     /// How this run goes between the place above and what is under it.
     pub ways: crate::ways::Ways,
+    /// What those above remember.
+    pub home: crate::home::Home,
+    /// What there is to show for it, up there. The shell says so: it follows from the records.
+    pub shown: crate::house::Shown,
     pub(crate) sim: crate::sim::Hidden,
 }
 
@@ -181,7 +185,7 @@ pub struct World {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Event { pub kind: Ev, pub x: f32, pub y: f32, pub n: f32,
     /// For things made of grains: the height it happened at, how many it happened to (for `Grain`, its colour as 0xRRGGBB;
-    /// for `Smash`, one more than the `Figure` that broke), and whose they were.
+    /// for `Smash`, one more than the `Figure` that broke, and its n two more than what that was of), and whose they were.
     pub h: f32, pub cells: u64, pub mob: Option<MobKind> }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash, Default)]
 pub enum Ev {
@@ -293,6 +297,8 @@ pub enum Ev {
     CrownReels,
     /// A piece of something comes down on what is there. n: its Stuff, and after the point its speed in tens. cells: what it weighs.
     PieceDown,
+    /// A thing or a piece of one comes apart. n: its Stuff. cells: what it weighed.
+    ComesApart,
     /// A great bell is struck. n: how often it has been.
     Toll,
     /// Somebody cries out to its own. n: which `life::herd::Word`.
