@@ -68,6 +68,10 @@ pub mod wonders;
 pub mod why;
 pub mod watch;
 pub mod shards;
+pub mod poison;
+pub mod wilful;
+pub mod lode;
+pub mod void;
 
 pub use data::*;
 pub use state::*;

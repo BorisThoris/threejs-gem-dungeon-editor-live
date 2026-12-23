@@ -61,7 +61,10 @@ pub struct Body { pub skin: Vec<Skin>, pub left: u32, /// Grains held and places
     zones: [u32; Zone::COUNT], whole: [u32; Zone::COUNT], /// Of what it wears: grains left, and grains there were.
     pub worn: u32, pub clad: u32, /// The same by what it is worn over.
     over: [u32; Zone::COUNT], laid: [u32; Zone::COUNT], /// How much of what runs in it is still to come out, in drops.
-    pub leak: f32, /// And how much of it has: only what runs on it cares.
+    pub leak: f32, /// How much poison is in its blood: see `poison`.
+    pub ill: f32, /// The poison that runs in it by nature has gone out of it: that is there once.
+    pub drawn: bool, /// Harm that has done and not dealt yet; below 0, balm that has gone towards mending it.
+    pub(crate) sick: f32, /// And how much of it has: only what runs on it cares.
     pub spent: f32, /// Grains alight.
     pub hot: u32, /// Grains that are hot or brittle without burning, when they were last looked at; and harm done by what it wears.
     pub warm: u32, pub(crate) roast: f32, /// Grains taken in since it was last said.
@@ -1063,6 +1066,7 @@ impl World {
             if f.fuel > 0. { return true; }
             // Put out is not burnt out.
             if self.sim.doused.contains(&(f.x, f.y)) { return false; }
+            self.poison_fumes(f.x, f.y, self.poison_at(f.x as f32, f.y as f32, true));
             self.pools.drain(f.x, f.y, f32::MAX, |s| meet(s, Stuff::Ember) == Some((Meet::Light, true)));
             self.growth_burnt(f.x, f.y);
             self.green_burnt(f.x, f.y);
@@ -1222,6 +1226,7 @@ impl World {
                     let at = place(i);
                     let (x, y) = self.home(at.0, at.1, at.2, within);
                     let v = (0.5 * whim(i) - 0.25 + 0.3 * m.face.cos(), 0.5 * whim(i + 5) - 0.25 + 0.3 * m.face.sin(), 0.4 * whim(i + 11));
+                    let (stuff, rgb) = m.body.drips((stuff, rgb));
                     self.free(Grain::dust(x, y, at.2, v, stuff, rgb));
                 }
             }

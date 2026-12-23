@@ -202,9 +202,11 @@ impl World {
         if self.shatter(tx, ty, EDGE_CRACKS) { return; }
         let hot = self.blade_sears();
         if self.pools.at(tx, ty).is_some_and(|(s, _)| sears(s)) { self.light_blade(); }
-        else if self.doused_at(tx, ty) { if hot { self.player.blade_lit_until = 0.; self.hiss(tx, ty, 0.1); } }
+        // Poison goes through the water it is in.
+        else if !hot && self.poison_at(tx, ty, false) > 0. { self.dip(tx, ty); }
+        else if self.doused_at(tx, ty) { self.rinse(tx, ty); if hot { self.player.blade_lit_until = 0.; self.hiss(tx, ty, 0.1); } }
         else if hot { self.touch_off(tx, ty, Spark::You); }
-        else { self.dip(tx, ty); }
+        else { self.rinse(tx, ty); self.dip(tx, ty); }
     }
     /// Where a line from the player's eye comes down on the floor, if it does within `reach` and nothing is in the way.
     pub(crate) fn floor_ahead(&self, reach: f32) -> Option<(f32, f32)> {

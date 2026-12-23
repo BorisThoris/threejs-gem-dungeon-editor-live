@@ -36,7 +36,7 @@ impl World {
             m.t += DT;
             m.since += DT;
             m.wits.wore = m.wits.wore.max(m.armour());
-            if self.quenches(m) || self.steps_out(m) {
+            if self.quenches(m) || self.steps_out(m) || self.poison_rules(m) {
             } else if m.mode != Mode::Dead {
                 match m.kind {
                     MobKind::Warden => self.warden(m),
@@ -89,7 +89,7 @@ impl World {
         let (dx, dy) = (to.0 - m.x, to.1 - m.y);
         let d = dx.hypot(dy);
         if d < 0.05 { return false; }
-        let step = (speed * DT).min(d);
+        let step = (speed * m.pace() * DT).min(d);
         let hit;
         (m.x, m.y, hit) = nav::slide(&self.floor, m.x, m.y, dx / d * step, dy / d * step, r, &self.sim.walk);
         // Turn, rather than snap.
@@ -365,7 +365,7 @@ impl World {
                 if self.sees_player(m, true) { m.timer = 6.; if !m.blind() { m.wits.gropes.knew = Some((self.player.x, self.player.y)); } } else { m.timer -= DT; }
                 if m.timer < 0. { m.set(Mode::Idle); return; }
                 // Bones on oil.
-                if m.legs() > 0.5 && !crate::beings::legless(m.figure()) && self.pools.at(m.x, m.y).is_some_and(|(s, d)| gem_matter::bank::slick(s) && d > 0.1 && m.sap() != Some(s)) && self.rng().chance(crate::tuning::wet::SLIPS * DT) { m.set(Mode::Stagger); m.timer = 0.7; return; }
+                if m.legs() > 0.5 && !crate::beings::legless(m.figure()) && self.pools.at(m.x, m.y).is_some_and(|(s, d)| gem_matter::bank::slick(s) && d > 0.1 && m.sap() != Some(s) && self.rng().chance(crate::tuning::wet::SLIPS * gem_matter::bank::slides(s) * DT)) { m.set(Mode::Stagger); m.timer = 0.7; return; }
                 if self.arms_itself(m, d, speed) { return; }
                 if m.blind() && !self.sees_player(m, false) { return self.gropes(m, speed); }
                 if d < reach && self.sees_player(m, false) { m.face = dir; self.draws_back(m); return; }
@@ -675,6 +675,7 @@ impl World {
         let carrying = m.kind == MobKind::Cutpurse && m.lets_go();
         self.fate_down(m);
         self.fall(m);
+        self.poison_ends(m);
         m.set(Mode::Dead);
         m.hp = 0;
         if !self.sim.wild { self.stats.kills += 1; self.emit(Ev::Kill, m.x, m.y, 0.); }

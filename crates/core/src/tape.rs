@@ -324,6 +324,8 @@ impl Sum {
         for s in &b.skin { self.n(s.stuff as u64 | (s.held as u64) << 8 | (s.heat as u64) << 16 | (s.frail as u64) << 24 | (s.worth.to_bits() as u64) << 32); }
         self.f(&[b.leak, b.spent, b.roast]);
         self.i(&[b.left as i32, b.worn as i32, b.hot as i32, b.warm as i32]);
+        // Only what there is of it, as below.
+        if b.ill > 0. || b.sick != 0. || b.drawn { self.f(&[b.ill, b.sick]); self.b(&[b.drawn]); }
     }
     fn grain(&mut self, g: &Grain) { self.f(&[g.x, g.y, g.h, g.vx, g.vy, g.vh, g.heat, g.t, g.worth]); self.n(g.stuff as u64 | (g.mind as u64) << 8 | (g.pinned as u64) << 16 | (g.iron as u64) << 17 | (g.claimed() as u64) << 18); }
 }
@@ -371,6 +373,7 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             h.n(p.craft.power as u64); h.f(&[p.craft.held]); h.b(&[p.craft.turned]);
             // Only what there is of it, so that a tape from before there were debts still holds.
             if p.owed > 0 { h.i(&[p.owed]); }
+            if p.ill > 0. || p.mends > 0. { h.f(&[p.ill, p.mends]); }
         }),
         part("creatures", &|h| for m in &w.mobs {
             h.i(&[m.id as i32, m.kind as i32, m.mode as i32, m.hp, m.max_hp, m.room, m.wounds]);
@@ -430,7 +433,7 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             h.u(&s.caps);
             for (at, of) in &s.rot { h.n((*at as u64) << 8 | *of as u64); }
             for g in &s.glows { h.f(&[g.0, g.1, g.2]); }
-            for (who, way) in &s.bitten { h.n(*who as u64); h.f(&[*way]); }
+            for (who, way, _) in &s.bitten { h.n(*who as u64); h.f(&[*way]); }
             h.b(&[s.wild]);
         }),
         part("life", &|h| {

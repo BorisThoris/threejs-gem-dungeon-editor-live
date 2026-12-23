@@ -45,8 +45,8 @@ pub struct Wits {
     pub(crate) ran: bool, pub(crate) dares_at: f32,
     /// Which way round it goes, how long it has been kept from where it wants to be, and until when it does not care.
     side: f32, balked: f32, driven_until: f32,
-    /// Water it is running to. The furniture it means to have a piece of, and when it may look for another.
-    water: Option<(f32, f32)>, /// Its works stand still until then; how long it has been cold. See `crate::beings`.
+    /// Water it is running to, and balm. The furniture it means to have a piece of, and when it may look for another.
+    water: Option<(f32, f32)>, pub(crate) balm: Option<(f32, f32)>, /// Its works stand still until then; how long it has been cold. See `crate::beings`.
     pub(crate) still_until: f32, pub(crate) chill: f32,
     /// What it is made of, for one that is made of what it drinks; whether any of that is ice, and whether most is.
     pub(crate) sap: Option<Stuff>, pub(crate) icy: bool, pub(crate) stiff: bool, /// Something else is in it still.
@@ -130,6 +130,7 @@ impl World {
         if burns && self.hot(x, y) { return true; }
         let shock = self.shows_ether() && (self.player.x - x).hypot(self.player.y - y) < SHOCK_FEARED;
         if shock && self.floor.tile(x, y) == Tile::Water { return true; }
+        if self.poison_at(x, y, false) > crate::tuning::poison::SEEN && m.quick() { return true; }
         let Some((s, deep)) = self.pools.at(x, y) else { return false };
         // What runs in it does it no harm.
         if deep < 0.1 || m.sap() == Some(s) { return false; }
