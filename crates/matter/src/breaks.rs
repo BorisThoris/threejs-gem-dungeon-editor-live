@@ -1,6 +1,7 @@
-//! What becomes of a piece of something when it falls hard: whether it breaks, along what, and what it weighs.
+//! What a stuff can bear: its weight, how much of it a grain carries, and what becomes of it when it is given more. One row
+//! each; whatever is made of a stuff stands, leans and breaks by this and by nothing else.
 
-use crate::Stuff;
+use crate::{GRAIN, Stuff, bank::ALIGHT};
 
 /// How a stuff takes a hard knock.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -17,20 +18,81 @@ pub enum Breaks {
     Gives,
 }
 
+/// How a stuff bears weight. All weights are in grains of stone.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Bears {
+    /// What a grain of it weighs, where one of stone weighs 1.
+    pub weighs: f32,
+    /// What a grain in the way of a load carries before it is crushed.
+    pub pressed: f32,
+    /// What it holds on to when it is pulled, as the outer side of anything is that is bent. Stone has next to nothing of that.
+    pub pulled: f32,
+    /// The share of both that is left when it is as hot as a fire makes it.
+    pub hot: f32,
+    pub breaks: Breaks,
+}
+/// The share of its pull that is left to what was quenched and is brittle.
+pub const BRITTLE: f32 = 0.2;
+
+const fn row(weighs: f32, pressed: f32, pulled: f32, hot: f32, breaks: Breaks) -> Bears { Bears { weighs, pressed, pulled, hot, breaks } }
 impl Stuff {
-    pub const fn breaks(self) -> Breaks {
-        use Stuff::*;
+    pub const fn bears(self) -> &'static Bears {
+        use Breaks::*;
         match self {
-            Stone | Bone | Clinker => Breaks::Blocks,
-            Wood => Breaks::Splinters,
-            Gem | Ether | Ice => Breaks::Shatters,
-            Iron | Gold => Breaks::Rings,
-            Flesh | Cloth | Ember | Ash | Water | Blood | Oil | Tallow | Slag | Bile | Creeper | Fungus | Leaf => Breaks::Gives,
+            Stuff::Stone => const { &row(1., 1200., 27., 0.8, Blocks) },
+            Stuff::Clinker => const { &row(1., 500., 12., 0.6, Blocks) },
+            Stuff::Bone => const { &row(0.7, 800., 160., 0.6, Blocks) },
+            Stuff::Wood => const { &row(0.3, 500., 300., 0.35, Splinters) },
+            Stuff::Iron => const { &row(3., 4000., 4000., 0.3, Rings) },
+            Stuff::Gold => const { &row(6., 1500., 1500., 0.15, Rings) },
+            Stuff::Gem => const { &row(1., 2000., 14., 0.7, Shatters) },
+            Stuff::Ether => const { &row(0.4, 300., 40., 1., Shatters) },
+            Stuff::Ice => const { &row(0.4, 250., 9., 0.1, Shatters) },
+            Stuff::Flesh => const { &row(0.4, 60., 60., 0.7, Gives) },
+            Stuff::Cloth => const { &row(0.15, 12., 90., 0.2, Gives) },
+            Stuff::Creeper => const { &row(0.15, 25., 50., 0.2, Gives) },
+            Stuff::Fungus => const { &row(0.15, 40., 20., 0.3, Gives) },
+            Stuff::Ash | Stuff::Ember => const { &row(0.15, 4., 1., 1., Gives) },
+            Stuff::Slag => const { &row(2., 2., 1., 1., Gives) },
+            Stuff::Water | Stuff::Blood | Stuff::Oil | Stuff::Bile => const { &row(0.4, 1., 1., 1., Gives) },
+            Stuff::Tallow => const { &row(0.4, 20., 8., 0.1, Gives) },
+            Stuff::Leaf => const { &row(0.04, 6., 20., 0.2, Gives) },
         }
     }
-    /// What a grain of it weighs, where one of stone weighs 1.
-    pub const fn weighs(self) -> f32 {
-        use Stuff::*;
-        match self { Iron => 3., Gold => 6., Stone | Gem | Clinker => 1., Bone => 0.7, Wood => 0.3, Slag => 2., Leaf => 0.04, Cloth | Ash | Ember | Creeper | Fungus => 0.15, _ => 0.4 }
+    pub const fn breaks(self) -> Breaks { self.bears().breaks }
+    pub const fn weighs(self) -> f32 { self.bears().weighs }
+    /// What a grain of it carries pressed and pulled as it is now: `heat` and `frail` as a body keeps them for each.
+    pub fn holds(self, heat: u8, frail: u8) -> (f32, f32) {
+        let b = self.bears();
+        let k = 1. - (1. - b.hot) * (heat as f32 / ALIGHT as f32).min(1.);
+        (b.pressed * k, b.pulled * k * if frail > 0 { BRITTLE } else { 1. })
+    }
+    /// What may lie on the middle of a slab of it one tile wide before that cracks through: `thick`, and held up at both ends
+    /// `across` tiles apart. Its own weight is not in it.
+    pub fn slab(self, thick: f32, across: f32, heat: u8, frail: u8) -> f32 {
+        let t = thick / GRAIN;
+        // A load in the middle bends it by a quarter of itself times the span, and the slab stands that by its width times
+        // the square of how thick it is, over six.
+        let (pressed, pulled) = self.holds(heat, frail);
+        pressed.min(pulled) * t * t * (4. / 6.) / across.max(0.1)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn heat_and_frost_take_the_strength_out_of_a_stuff() {
+        for s in Stuff::ALL {
+            let (b, cold, hot, quenched) = (s.bears(), s.holds(0, 0), s.holds(ALIGHT, 0), s.holds(0, 9));
+            assert!(b.weighs > 0. && b.pressed > 0. && b.pulled > 0. && (0. ..=1.).contains(&b.hot), "{s:?}");
+            assert_eq!(cold, (b.pressed, b.pulled));
+            assert!(hot.0 <= cold.0 && hot.1 <= cold.1 && quenched.1 < cold.1 && quenched.0 == cold.0, "{s:?}");
+        }
+        // Iron spans where stone does not, and twice as thick bears four times as much.
+        let slab = |s: Stuff, t: f32| s.slab(t, 1., 0, 0);
+        assert!(slab(Stuff::Iron, 0.1) > slab(Stuff::Wood, 0.1) && slab(Stuff::Wood, 0.1) > slab(Stuff::Stone, 0.1) && slab(Stuff::Stone, 0.1) > slab(Stuff::Ice, 0.1));
+        assert!((slab(Stuff::Stone, 0.2) / slab(Stuff::Stone, 0.1) - 4.).abs() < 0.01);
     }
 }
