@@ -75,13 +75,14 @@ impl Frame {
         let n = f_.bays.iter().filter(|b| !b.gone).count().max(1) as f32;
         let mean = f_.bays.iter().map(|b| b.hangs).sum::<f32>() / n;
         for b in &mut f_.bays { b.may = MARGIN * (b.hangs * (1. - EVEN) + mean * EVEN).max(1e-3); }
-        // What wants shoring up was never good for much.
+        // What wants shoring up was never good for much, but for no more than once.
+        let mut shored = vec![false; f_.bays.len()];
         for k in 0..f_.posts.len() {
             let (thing, bay) = (f_.posts[k].thing, f_.posts[k].bay);
             f_.posts[k].bore = f_.bays[bay].hangs.max(1e-4) * PILLAR;
             if f.things[thing].kind != ThingKind::Post { continue; }
             let (x, y) = ((f_.bays[bay].tile % w) as i32, (f_.bays[bay].tile / w) as i32);
-            for b in &mut f_.bays { if ((b.tile % w) as i32 - x).abs().max(((b.tile / w) as i32 - y).abs()) <= 1 { b.may *= SHORED; } }
+            for (b, was) in f_.bays.iter_mut().zip(&mut shored) { if ((b.tile % w) as i32 - x).abs().max(((b.tile / w) as i32 - y).abs()) <= 1 && !std::mem::replace(was, true) { b.may *= SHORED; } }
         }
         f_.still = true;
         f_

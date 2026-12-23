@@ -180,6 +180,9 @@ fn fell(w: &mut World) -> usize {
 /// As `go`, with whoever is there left there; stops when a pillar gives.
 fn go_with(w: &mut World, i: &Input, s: f32) { for _ in 0..(s * 60.) as u32 { w.step(i); if saw(w, Ev::PillarGives) { return; } } }
 
+/// Whichever comes down before all the others.
+fn first(w: &World) -> gem_core::building::Fall { *w.building.falls.iter().min_by(|a, b| a.at.total_cmp(&b.at)).unwrap() }
+
 #[test]
 fn a_pillar_warns_and_then_brings_the_roof_down() {
     // Whoever walks away when it warns is not under it.
@@ -193,7 +196,7 @@ fn a_pillar_warns_and_then_brings_the_roof_down() {
         // It takes a moment until all of the roof has felt that.
         while w.building.falls.is_empty() { w.step(&Input::default()); }
         let had = had.max(w.time);
-        let f = *w.building.falls.iter().find(|f| matches!(f.load, gem_core::support::Load::Bay(_))).unwrap();
+        let f = first(&w);
         if stay { (w.player.x, w.player.y) = (f.x, f.y); }
         while !saw(&w, Ev::RoofFall) { w.step(&Input { aim: Some(std::f32::consts::PI), mx: if stay { 0. } else { -1. }, ..Default::default() }); }
         let warned = w.time - had;
@@ -225,8 +228,8 @@ fn a_roof_falls_on_whoever_is_under_it() {
     for _ in 0..3 { w.step(&Input::default()); }
     assert!(saw(&w, Ev::PillarGives));
     while w.building.falls.is_empty() { w.step(&Input::default()); for m in &mut w.mobs { m.set(Mode::Sleep); } }
-    (w.mobs[0].x, w.mobs[0].y) = (w.building.falls[0].x, w.building.falls[0].y);
-    while !saw(&w, Ev::RoofFall) { w.step(&Input::default()); for m in &mut w.mobs { m.set(Mode::Sleep); } }
+    // Under whichever is the next to come.
+    while !saw(&w, Ev::RoofFall) { if !w.building.falls.is_empty() { let f = first(&w); (w.mobs[0].x, w.mobs[0].y) = (f.x, f.y); } w.step(&Input::default()); for m in &mut w.mobs { m.set(Mode::Sleep); } }
     assert!(w.mobs[0].hp < hp[0] || w.mobs[0].mode == Mode::Dead, "{:?}", w.mobs[0]);
     assert_eq!(w.mobs[1].hp, hp[1], "and nobody else");
 }

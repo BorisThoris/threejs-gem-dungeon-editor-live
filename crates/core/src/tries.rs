@@ -254,6 +254,7 @@ impl World {
                 (t.n, t.on) = (n, matches!(kind, ThingKind::Brazier | ThingKind::Forge | ThingKind::Cauldron | ThingKind::Bomb));
                 if kind == ThingKind::Bomb { t.t = BOMB_FUSE; }
                 self.sim.dirty = true;
+                if holds_roof(kind) { self.building.rests = crate::support::rests(&self.floor); self.building.frames.clear(); }
             }
             Put::Weak => {
                 if !free(self) { return Err("Something is there already"); }
