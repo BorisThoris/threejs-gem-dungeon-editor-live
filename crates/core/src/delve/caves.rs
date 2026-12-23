@@ -76,7 +76,9 @@ pub fn shape(f: &mut Floor, r: usize, bounds: Bounds, salt: u32) {
     // The first of the best, so that nothing hangs on the order of anything.
     let best = |of: &dyn Fn(usize) -> i32| hall.all.iter().copied().max_by_key(|&i| (of(i), std::cmp::Reverse(i))).unwrap();
 
-    let sink = if wet.is_empty() { best(&|i| rim[i].min(4) * 3 + gate[i].min(6) * 2 + lumps(salt, at(i).0, at(i).1, 5, 8)) } else { wet[0] };
+    // What was let into the floor on purpose, a sluice's water or slag, has its hollow where it comes in.
+    let let_in = f.made_of(r).filter(|m| m.sinks()).and_then(|_| f.made.iter().find(|m| m.room == r)?.lies.first().map(|l| f.idx(l.x, l.y))).filter(|&i| hall.on[i]);
+    let sink = if let Some(i) = let_in { i } else if wet.is_empty() { best(&|i| rim[i].min(4) * 3 + gate[i].min(6) * 2 + lumps(salt, at(i).0, at(i).1, 5, 8)) } else { wet[0] };
     let down = hall.far(if wet.is_empty() { vec![sink] } else { wet.clone() });
     // Up where there is something worth going up for, if that is not at the door; else as far from it all as one can get.
     let prize = |i: usize| f.things.iter().any(|t| matches!(t.kind, ThingKind::Gem | ThingKind::Chest | ThingKind::Nest) && f.idx(t.x, t.y) == i);

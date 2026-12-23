@@ -54,7 +54,7 @@ pub fn cut(rng: &mut Rng, biome: Biome, most: (i32, i32), eye: bool, used: &[&'s
         if short >= 13 { fit.extend([Shape::Cross, Shape::Round, Shape::Court]); }
         if short >= 15 { fit.extend([Shape::Hall, Shape::Nested, Shape::Nested]); }
         if short >= 17 && area > 300 { fit.extend([Shape::Hall, Shape::Court]); }
-        if short >= 12 && rock { fit.extend([Shape::Cave, Shape::Cave]); }
+        if short >= 12 { fit.push(Shape::Cave); if rock { fit.push(Shape::Cave); } }
         if fit.is_empty() { fit.push(Shape::Gallery); }
     }
     for _ in 0..6 {
@@ -186,23 +186,7 @@ fn lay(rng: &mut Rng, mut g: Grid, shape: Shape, biome: Biome) -> Option<Grid> {
             // What is worth walling in is in here.
             for c in b"$Z" { let (x, y) = (rng.int(ix + 1, ix + iw - 2), rng.int(iy + 1, iy + ih - 2)); if g.at(x, y) == b'.' { g.put(x, y, *c); } }
         }
-        Shape::Cave => {
-            g.dig(all);
-            for y in 1..h - 1 { for x in 1..w - 1 {
-                let rim = x.min(y).min(w - 1 - x).min(h - 1 - y);
-                if rng.chance(if rim < 3 { 0.5 } else { 0.36 }) { g.put(x, y, b'#'); }
-            } }
-            for _ in 0..4 {
-                let old = g.clone();
-                for y in 1..h - 1 { for x in 1..w - 1 {
-                    let n = (0..9).filter(|k| old.at(x + k % 3 - 1, y + k / 3 - 1) == b'#').count();
-                    g.put(x, y, if n >= 5 { b'#' } else { b'.' });
-                } }
-            }
-            g.keep_largest();
-            if g.count(b'.') * 2 < ((w - 2) * (h - 2)) as usize { return None; }
-            g = g.trimmed();
-        }
+        Shape::Cave => { let wet = match biome { Biome::Cistern => 0.8, Biome::Moss => 0.5, _ => 0. }; let wet = rng.chance(wet); g = super::caves::cavern(rng, g.name, w, h, wet)?; }
     }
     Some(g)
 }
@@ -220,6 +204,8 @@ fn furnish(rng: &mut Rng, g: &mut Grid, biome: Biome, eye: bool) {
         if let Some(&(x, y)) = at.first() { g.put(x, y, b'E'); }
     }
     let kinds: &[u8] = match biome { Biome::Timber => b"CBPC", Biome::Stone => b"PSPC", Biome::Moss => b"PPB", Biome::Cistern => b"PBU", Biome::Ember => b"PCF", Biome::Bone => b"PSU" };
+    // Nobody put up a column in a cave: the rock left standing in it is there already, and what is about is what fell or grew.
+    let kinds: &[u8] = if g.shape != Shape::Cave { kinds } else { match biome { Biome::Timber => b"mCm", Biome::Moss | Biome::Cistern => b"mm,", Biome::Bone => b"xx,", _ => b",,x" } };
     // Fewer to the tile the bigger it is.
     let mut left = ((size as f32).sqrt() / 2.) as i32 - g.c.iter().filter(|c| stands(**c)).count() as i32 / 2;
     let mut at = floor(g);
