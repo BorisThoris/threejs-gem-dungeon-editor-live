@@ -288,7 +288,7 @@ fn where_a_blow_lands() {
     for z in [Zone::Head, Zone::ArmL, Zone::ArmR, Zone::Heart, Zone::Torso] {
         for back in [1.2, 1.6, 2.0] {
             let mut w = World::lab_crown(3, 0);
-            wait(&mut w, 3., |_| {});
+            wait(&mut w, 4., |_| {});
             stand(&mut w, 13.5, 12.5 + back);
             w.mobs.iter_mut().for_each(|m| { m.face = 1.5708; m.set(Mode::Stagger); m.timer = 9.; });
             let mut i = Input { attack: true, ..Default::default() };

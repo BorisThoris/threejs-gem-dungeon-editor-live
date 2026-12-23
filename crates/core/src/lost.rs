@@ -68,12 +68,16 @@ impl World {
             let mine = self.mobs.iter().any(|m| m.id == lost[k].owner && m.mode != Mode::Dead && !m.gone);
             // A dead one's is the player's as its grains are, for a look; or it lies there for whoever wants a weapon.
             let l = &lost[k];
-            if l.t < if lost[k].suit.is_some() { crate::tuning::gear::SUIT_LASTS } else if mine { LOST_LASTS } else if l.t > 1.5 && self.gathers(l.at.0, l.at.1) { 0. } else { crate::tuning::minds::LOOT_LASTS } { k += 1; continue; }
+            if l.t < if l.suit.is_some() { if l.rests && self.husk_wants(l) { 0. } else { crate::tuning::gear::SUIT_LASTS } } else if mine { LOST_LASTS } else if l.t > 1.5 && self.gathers(l.at.0, l.at.1) { 0. } else { crate::tuning::minds::LOOT_LASTS } { k += 1; continue; }
             let l = lost.swap_remove(k);
             self.crumble(&l);
         }
         lost.append(&mut self.lost);
         self.lost = lost;
+    }
+    /// One that puts itself together out of what lies about has got to a suit, and the player has not got a hand on it.
+    fn husk_wants(&self, l: &Lost) -> bool {
+        !self.gathers(l.at.0, l.at.1) && self.mobs.iter().any(|m| m.kind == MobKind::Husk && m.armour() < 1. && !m.gone && !matches!(m.mode, Mode::Dead | Mode::Rise) && (m.x - l.at.0).hypot(m.y - l.at.1) < CREEP_SEES)
     }
     /// It is grains again, where it lies.
     fn crumble(&mut self, l: &Lost) {
@@ -88,7 +92,7 @@ impl World {
     /// The nearest weapon it could walk to and pick up: its own, or one whose owner is dead. A stump is not one.
     pub(crate) fn mislaid(&self, m: &Mob) -> Option<(usize, f32)> {
         let all = plan(m.figure()).slots.iter().filter(|s| s.zone == gem_matter::Zone::Held).count() as f32;
-        self.lost.iter().enumerate().filter(|(_, l)| l.rests && l.body.left as f32 > all * crate::tuning::minds::STUMP && (l.owner == m.id || !self.lives(l.owner))).map(|(i, l)| (i, (l.at.0 - m.x).hypot(l.at.1 - m.y))).filter(|(_, d)| *d < FETCHES).min_by(|a, b| a.1.total_cmp(&b.1))
+        self.lost.iter().enumerate().filter(|(_, l)| l.rests && l.suit.is_none() && l.body.left as f32 > all * crate::tuning::minds::STUMP && (l.owner == m.id || !self.lives(l.owner))).map(|(i, l)| (i, (l.at.0 - m.x).hypot(l.at.1 - m.y))).filter(|(_, d)| *d < FETCHES).min_by(|a, b| a.1.total_cmp(&b.1))
     }
     /// It takes back what it lost, grain for grain. What has grown again meanwhile it has no room for, and that falls.
     pub(crate) fn rearm(&mut self, m: &mut Mob, i: usize) {

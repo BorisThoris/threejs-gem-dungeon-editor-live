@@ -465,7 +465,8 @@ impl World {
             let d = dx.hypot(dy) - m.girth();
             if d > reach || d > 0.3 && angle_gap(dy.atan2(dx), face) > arc.to_radians() + m.girth() - 0.35 || !clear(&self.floor, x, y, m.x, m.y, false) { continue; }
             any = true;
-            let a = dy.atan2(dx);
+            // Something so big is struck where one looks, and not in the middle.
+            let a = if gem_matter::bulky(m.figure()) { face } else { dy.atan2(dx) };
             let cut = if shove { Cut::None } else { self.aimed(a, thrust) };
             self.wound(m, damage, a, if shove { 1.6 } else { 0.35 }, cut);
             if !ether::parts(m.kind) { self.rang(m.figure()); }
@@ -1206,7 +1207,7 @@ impl World {
             let d = (t.x - x).hypot(t.y - y);
             if t.gone || d > BOMB_RADIUS { continue; }
             if is_breakable(t.kind) { self.smash(i); }
-            else if t.kind == ThingKind::Pillar { if d < PILLAR_BLAST && clear(&self.floor, x, y, t.x, t.y, false) { self.give_way(i); } }
+            else if holds_roof(t.kind) { if d < PILLAR_BLAST && clear(&self.floor, x, y, t.x, t.y, false) { self.give_way(i); } }
             else if t.kind == ThingKind::Flag && t.state < 2 { let t = &mut self.floor.things[i]; (t.state, t.t, t.on) = (2, 0., true); }
             else if t.kind == ThingKind::Bomb && t.on && t.t > 0.12 { self.floor.things[i].t = 0.12; }
         }

@@ -148,3 +148,31 @@ pub fn signs(w: &World, mut each: impl FnMut(Sign)) {
     }
     for t in w.floor.things.iter().filter(|t| t.kind == ThingKind::Nest && !t.gone && t.n > 0 && known(w, t.room) == 2) { each(Sign { icon: MNest, x: t.x, y: t.y, n: t.n, faint: false }); }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A wall that comes down is on the map without anybody asking for a new one.
+    #[test]
+    fn a_gap_is_drawn_once_it_is_there() {
+        let mut w = World::lab_weak(1);
+        for r in &mut w.floor.rooms { r.visited = true; }
+        let (mut chart, mut out) = (Chart::default(), MapImage::default());
+        chart.update(&w, Style::Corner, 4, false, &mut out);
+        let (was, version) = (out.rgba.clone(), out.version);
+        let input = |attack| gem_core::Input { aim: Some(w.player.face), attack, ..Default::default() };
+        let (strike, wait) = (input(true), input(false));
+        for _ in 0..30 {
+            if !w.floor.opened.is_empty() { break; }
+            w.step(&strike);
+            for _ in 0..50 { w.step(&wait); }
+        }
+        let i = w.floor.opened[0] as i32;
+        let wide = out.w as i32;
+        let mid = |rgba: &[u8]| { let at = (((i / w.floor.w) * 4 + 2) * wide + (i % w.floor.w) * 4 + 2) as usize * 4; rgba[at..at + 4].to_vec() };
+        assert_eq!(mid(&was)[3], 0, "it was wall");
+        chart.update(&w, Style::Corner, 4, false, &mut out);
+        assert!(out.version != version && mid(&out.rgba)[3] == 255, "and now it is floor");
+    }
+}

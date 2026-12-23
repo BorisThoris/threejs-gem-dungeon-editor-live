@@ -42,6 +42,8 @@ fn the_way_on_is_always_open_and_the_door_is_fair() {
         if f.made.is_empty() { continue; }
         let w = opened(&f);
         let at = format!("seed {} depth {} {:?}", f.seed, f.depth, f.made.iter().map(|m| (m.what, m.room)).collect::<Vec<_>>());
+        // The one it was meant for wears it, whoever else does.
+        for m in &f.made { if let Some(i) = m.smith { assert!(w.mobs[i].kind == MobKind::Bonehand && w.mobs[i].clad && f.room_of(w.mobs[i].x, w.mobs[i].y) == m.room as i32, "{at}"); } }
         assert!(w.pools.cells.len() < 400, "{} cells; {at}", w.pools.cells.len());
         let mut bad = vec![false; f.tiles.len()];
         for c in &w.pools.cells {
@@ -112,7 +114,8 @@ fn at(w: &World, i: usize) -> (f32, f32) { (w.floor.things[i].x, w.floor.things[
 fn push(w: &mut World, i: usize, to: (f32, f32)) -> bool {
     let t = at(w, i);
     let a = (to.1 - t.1).atan2(to.0 - t.0);
-    let Some(p) = before(w, t, 1.05, |_, x, y| (x - t.0) * a.cos() + (y - t.1) * a.sin() < -0.8) else { return false };
+    let behind = |x: f32, y: f32| (x - t.0) * a.cos() + (y - t.1) * a.sin();
+    let Some(p) = [-1.02, -0.95, -0.8].into_iter().find_map(|k| before(w, t, 1.05, |_, x, y| behind(x, y) < k)) else { return false };
     stand(w, p.0, p.1);
     act(w, Weapon::Sword, true, t, 0.);
     true
@@ -190,6 +193,27 @@ fn slag_burns_whoever_stands_in_it_and_water_ends_the_forge() {
     assert_eq!(costs(&mut w, l.0, l.1, 1.), 0);
 }
 
+/// All the water there is to do it with is in the tub that stands there.
+#[test]
+fn the_tub_in_the_smithy_is_enough_to_put_the_forge_out() {
+    let mut out = vec![];
+    for seed in 0..12 {
+        let mut w = World::lab_room(seed * 100, Made::Smithy);
+        w.mobs.clear();
+        let r = w.floor.made.iter().find(|m| m.what == Made::Smithy).unwrap().room;
+        let of = |w: &World, k| w.floor.things.iter().position(|t| t.kind == k && t.room == r).unwrap();
+        let (tub, forge) = (of(&w, ThingKind::Tub), of(&w, ThingKind::Forge));
+        let t = at(&w, tub);
+        let p = before(&w, t, 1.1, |w, x, y| !w.pools.at(x, y).is_some_and(|c| bank::sears(c.0))).unwrap();
+        stand(&mut w, p.0, p.1);
+        for _ in 0..6 { if !w.floor.things[tub].gone { w.player.lives = 9; act(&mut w, Weapon::Sword, false, t, 0.); } }
+        wait(&mut w, 2.);
+        let f = at(&w, forge);
+        out.push((!w.floor.things[forge].on, (f.0 - t.0).hypot(f.1 - t.1)));
+    }
+    assert!(out.iter().all(|o| o.0), "{out:?}");
+}
+
 /// Somebody in iron, kept standing where the first of the room's pools is.
 fn kept_in(what: Made, s: f32) -> (World, u32, i32, f32) {
     let mut w = World::lab_room(5, what);
@@ -236,4 +260,51 @@ fn a_cauldron_goes_the_way_it_is_pushed_and_burns_there() {
     wait(&mut w, 1.);
     assert!(w.fires.iter().any(|f| f.heat > 0.2 && (f.x as f32 + 0.5 - t.0) * a.cos() + (f.y as f32 + 0.5 - t.1) * a.sin() > 0.));
     assert_eq!(costs(&mut w, t.0 - a.cos() * 2., t.1 - a.sin() * 2., 1.), 0, "and not behind");
+}
+
+/// What runs in somebody's veins does them no harm on the floor.
+#[test]
+fn the_warden_can_stand_in_what_it_bleeds() {
+    let mut w = World::lab(5);
+    w.mobs.clear();
+    stand(&mut w, 3.5, 10.5);
+    let mut m = World::new(5, Delver::ALL[0]).mobs.into_iter().find(|m| m.kind == MobKind::Warden).unwrap();
+    (m.x, m.y) = (9.5, 7.5);
+    let had = m.hp;
+    w.mobs.push(m);
+    let mut hot = 0;
+    for k in 0..600 {
+        if k % 30 == 0 { w.lab_pour(Stuff::Slag, 9.5, 7.5); }
+        let m = &mut w.mobs[0];
+        (m.x, m.y) = (9.5, 7.5);
+        m.set(Mode::Stagger);
+        w.step(&Input::default());
+        hot = hot.max(w.mobs[0].body.hot);
+    }
+    assert!(hot == 0 && w.mobs[0].hp == had, "{hot} alight, {} of {had}", w.mobs[0].hp);
+}
+
+/// How many sleepers a room had, and how many of them came to harm from one thing done in it.
+fn harm(seed: u32, what: Made, deed: impl Fn(&mut World) -> bool) -> Option<(usize, usize)> {
+    let mut w = World::lab_room(seed, what);
+    w.mobs.retain(|m| m.kind == MobKind::Bonehand);
+    let had: Vec<(u32, i32)> = w.mobs.iter().map(|m| (m.id, m.hp)).collect();
+    if !deed(&mut w) { return None; }
+    // Whoever did it stands there and does nothing more: they come, or they do not, and only the room can hurt them.
+    let mut hurt = vec![false; had.len()];
+    for _ in 0..720 { w.player.lives = 9; w.step(&Input::default()); for (h, (id, hp)) in hurt.iter_mut().zip(&had) { *h |= w.mobs.iter().find(|m| m.id == *id).is_none_or(|m| m.hp < *hp || m.body.hot > 0); } }
+    Some((had.len(), hurt.iter().filter(|h| **h).count()))
+}
+fn asleep_near(w: &World, p: (f32, f32)) -> (f32, f32) { w.mobs.iter().map(|m| (m.x, m.y)).min_by(|a, b| (a.0 - p.0).hypot(a.1 - p.1).total_cmp(&(b.0 - p.0).hypot(b.1 - p.1))).unwrap() }
+#[test]
+fn one_push_in_the_kitchen_or_the_oil_store_reaches_who_sleeps_there() {
+    let kitchen: Vec<_> = (0..12).filter_map(|s| harm(s * 100, Made::Kitchen, |w| { let i = thing(w, ThingKind::Cauldron); let to = asleep_near(w, at(w, i)); push(w, i, to) })).collect();
+    let store: Vec<_> = (0..12).filter_map(|s| harm(s * 100, Made::Oilstore, |w| {
+        let l = w.floor.made.iter().find(|m| m.what == Made::Oilstore).unwrap().lies.clone();
+        let near = |w: &World, i: usize| { let p = at(w, i); (p.0 - l[0].x).hypot(p.1 - l[0].y) };
+        let i = (0..w.floor.things.len()).filter(|&i| w.floor.things[i].kind == ThingKind::Brazier && w.floor.things[i].on).min_by(|a, b| near(w, *a).total_cmp(&near(w, *b))).unwrap();
+        push(w, i, (l.last().unwrap().x, l.last().unwrap().y))
+    })).collect();
+    println!("kitchen {kitchen:?}\nstore {store:?}");
+    for of in [kitchen, store] { assert!(of.len() >= 8 && of.iter().filter(|h| h.1 > 0).count() * 2 > of.len(), "{of:?}"); }
 }
