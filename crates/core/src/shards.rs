@@ -775,7 +775,7 @@ impl World {
         // A corner in a wall can keep one trembling for ever; it is given so long.
         let lies = s.still > LIES || touching && l.t > SETTLES;
         // A tree that would stay up on the tips of its boughs: they are asked once more, for all of it lies on them.
-        if lies && s.hard < PROPS && s.worn < LIMB_WEARS && l.at.2 > PROPPED && crate::limbs::has(plan(l.figure)) {
+        if lies && s.hard < PROPS && s.worn < PROP_WEARS && l.at.2 > PROPPED && crate::limbs::has(plan(l.figure)) {
             let low = s.hull.iter().map(|q| l.at + s.turn.go(*q)).min_by(|a, b| a.2.total_cmp(&b.2));
             (s.due, s.hard, s.still) = (low, PROPS, 0.);
         }
@@ -902,10 +902,12 @@ impl World {
     /// What lies across over somebody's head there: how high its underside is over the ground, and its top. By its grains, not
     /// by its box: a slab that leans is higher at one end. None where nothing does, or where it is a wall and no lintel.
     pub fn lies_over(&self, x: f32, y: f32) -> Option<(f32, f32)> {
-        let g = self.floor.ground_at(x, y);
+        let ground = self.floor.ground_at(x, y);
         let mut over: Option<(f32, f32)> = None;
         for l in self.lost.iter().filter(|l| l.rests) {
             let Some(s) = &l.shard else { continue };
+            // How much higher the ground is here than under its middle, from where its own height counts.
+            let g = ground - self.floor.ground_at(l.at.0, l.at.1);
             if (l.at.0 - x).hypot(l.at.1 - y) > s.reach + GRAIN || l.at.2 + s.top() < g + STEPS { continue; }
             let (p, wide) = (plan(l.figure), plan(l.figure).grain.max(GRAIN) * 1.2);
             let here = held(&l.body).filter(|i| !p.slots[*i].thin).map(|i| spot(p, &l.parts, i)).filter(|q| (q.0 - x).abs().max((q.1 - y).abs()) < wide);
@@ -933,17 +935,16 @@ impl World {
         for l in lost.iter_mut() {
             let (at, id) = (l.at, l.id);
             let Some(s) = &mut l.shard else { continue };
-            let g = self.floor.ground_at(at.0, at.1);
-            if s.hinge.is_some() || !l.rests && l.v.len() > 1. || at.2 + s.top() < g + STEPS { continue; }
+            // Its height counts from the ground it is over, as theirs does.
+            if s.hinge.is_some() || !l.rests && l.v.len() > 1. || at.2 + s.top() < STEPS { continue; }
             let near = |x: f32, y: f32| (x - at.0).hypot(y - at.1) < s.reach + 0.4;
             // How far out of it, and which way, somebody of that width and height has to go. What is all over their head is in nobody's way.
             let out = |s: &Shard, x: f32, y: f32, r: f32, tall: f32| {
-                let low = g + 0.15;
-                let c = s.turn.back(V(x, y, at.2.clamp(low, (g + tall).max(low))) - at);
+                let c = s.turn.back(V(x, y, at.2.clamp(0.15, tall.max(0.15))) - at);
                 let q = each(each(c, s.lo, f32::max), s.hi, f32::min);
                 let d = s.turn.go(c - q);
                 let far = d.0.hypot(d.1);
-                if d.2 < -0.05 && at.2 > g + tall || d.2.abs() > 0.3 || far > r { return None; }
+                if d.2 < -0.05 && at.2 > tall || d.2.abs() > 0.3 || far > r { return None; }
                 if far > 1e-3 { return Some((d.0 / far, d.1 / far, r - far)); }
                 let d = (x - at.0).hypot(y - at.1).max(1e-3);
                 Some(((x - at.0) / d, (y - at.1) / d, 0.06))
