@@ -67,6 +67,30 @@ fn it_is_the_same_every_time() {
     assert!(a.len() > 5 && a == play());
 }
 
+/// What is left of a thing that filled a gap one tile wide shuts nobody in, wherever it was cut, and whether they go on hitting
+/// it or only lean on it.
+#[test]
+fn a_stump_never_shuts_a_way() {
+    let mut longest = 0;
+    for kind in [ThingKind::Pillar, ThingKind::Statue] { for pitch in [0.1f32, -0.2, -0.4, -0.6] { for side in [-0.2f32, 0., 0.2] { for hits in [false, true] {
+        let mut w = lab();
+        for y in 1..w.floor.h - 1 { if y != 7 { let i = w.floor.idx(8.5, y as f32 + 0.5); w.floor.tiles[i] = Tile::Wall; } }
+        for t in &mut w.floor.things { t.gone |= is_breakable(t.kind); }
+        w.floor.add_thing(kind, 8.5, 7.5, 0);
+        let i = w.floor.things.len() - 1;
+        (w.player.x, w.player.y) = (7.3, 7.5);
+        for n in 0..120 * 50 { if w.floor.things[i].gone { break; } w.player.lives = 9; w.step(&Input { aim: Some(0.), pitch, attack: n % 50 == 0, ..Default::default() }); }
+        assert!(w.floor.things[i].gone, "{kind:?} at {pitch}: {:?} left", w.prop(i).map(|p| p.body.left));
+        for _ in 0..240 { w.player.lives = 9; w.step(&Input { aim: Some(0.), ..Default::default() }); }
+        let mut n = 0;
+        while w.player.x < 9.5 && n < 1200 { w.player.lives = 9; w.step(&Input { mx: 1., my: (7.5 + side - w.player.y).clamp(-1., 1.) * 0.5, aim: Some(0.), pitch: -0.6, attack: hits && n % 50 == 49, ..Default::default() }); n += 1; }
+        assert!(w.player.x >= 9.5, "{kind:?} cut at {pitch}, {side} to the side, hits {hits}");
+        longest = longest.max(n);
+    } } } }
+    println!("{longest} steps at most");
+    assert!(longest < 900);
+}
+
 /// A bomb between four pillars is as much as there can be at once.
 #[test]
 fn there_are_never_too_many() {

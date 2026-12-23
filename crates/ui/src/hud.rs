@@ -38,7 +38,7 @@ fn caption(e: Ev) -> Option<(&'static str, f32)> {
     Some(match e {
         WardenStep => ("heavy steps", 13.), WardenSpots => ("the Warden roars", 40.), WardenLoses => ("the Warden loses you", 40.), WardenSwing => ("iron swings", 8.), WardenReturns => ("something large stands up", 99.),
         SentrySees => ("a sentry hums at you", 14.), SentryAlarm => ("a sentry shrieks", 40.), BatsStir => ("wings shifting", 12.), BatsBurst => ("bats, all at once", 30.),
-        ThiefCome => ("small feet, running", 30.), ThiefTakes => ("a gem, going", 30.), ReaperComes => ("a scythe drags", 99.), HarrierCome => ("wingbeats overhead", 99.), HarrierDive => ("it dives", 20.),
+        ThiefCome => ("small feet, running", 30.), ThiefTakes => ("a gem, taken", 30.), ReaperComes => ("a scythe drags", 99.), HarrierCome => ("wingbeats overhead", 99.), HarrierDive => ("it dives", 20.),
         BoneRise => ("bones getting up", 14.), BoneSwing => ("a pick swings", 8.), Gather => ("something draws itself together", 8.), Hollow => ("a knock, and it is hollow", 8.), Seep => ("something running away behind stone", 6.), KeeperSwing => ("a halberd turns", 10.), KeeperRises => ("the Keeper stands", 20.), RatSqueak => ("a rat squeals", 10.), ToadCroak => ("a toad croaks", 10.),
         WispCalls => ("a voice, calling", 24.), Draft => ("a draft, whistling", 8.), Dart => ("a dart, loosed", 12.), SpikesArm => ("spikes grinding", 6.), FlagCrack => ("the floor cracks", 6.),
         BarHit => ("planks splintering", 40.), GrateDrop => ("a grate slams", 30.), GrateLift => ("a grate lifts", 14.), BombTick => ("a fuse, hissing", 14.), Boom => ("an explosion", 99.), DoorFall => ("a door falling in", 20.), WallFall | RoofFall => ("stone coming down", 24.), PillarGives => ("stone groaning overhead", 16.), Echo => ("a clatter, far off", 99.),
@@ -47,6 +47,8 @@ fn caption(e: Ev) -> Option<(&'static str, f32)> {
         Tread => ("footsteps, after you", 9.),
         Swell => ("something stretching", 6.), Burst => ("a soft burst", 12.),
         Grind => ("stone, going over stone", 14.), Ratchet => ("clockwork, ticking", 12.), Slosh => ("something wet, dragging itself", 9.),
+        GroundCracks => ("the ground, cracking", 9.), GroundGives => ("ground falling in", 24.), TrapBreaks => ("a trap, coming apart", 8.), TrapJams => ("a trap, straining", 8.), BarsGive => ("bars giving", 14.), PanMoves => ("a weight on stone", 9.),
+        Cry => ("a small cry", 9.), Click => ("clicking, and then a silence", 12.), Clamp => ("a shell, shutting on stone", 7.), Thunder => ("thunder", 60.),
         Quench => ("steam, hissing", 12.), Arc => ("a charge, crackling through the wet", 16.), Pour => ("something running out", 8.), Clang => ("iron, stopping a blow", 10.), Disarm => ("a weapon, spinning away", 10.), Crack => ("your lantern's glass, cracking", 3.),
         Flood => ("a gate gives, and something is coming", 30.), Creak => ("wood, straining", 12.),
         _ => return None,
@@ -197,12 +199,16 @@ impl Ui {
         self.corner_map(ctx, w, s, pen, map, map_at);
         let band = tuning::heat_band(w.heat);
         let mut y = map_at.bottom() + 5.;
+        // Dark enough behind them that they read over any room, a white one too.
+        let mood = crate::satchel::heading(w.heat_name());
+        let wide = pen.width(&mood).max(pen.width(w.warden_says)).max(42.);
+        pen.rect(r(map_at.right() - wide - 4., y - 2., wide + 7., if w.warden_says.is_empty() { 23. } else { 23. + LINE }), fade(INK, 0.9));
         // Six teeth for the alarm, filled from the left, and the same thing in words.
         let teeth = (w.alarm.round() as i32).clamp(0, ALARM_MAX as i32);
         for i in 0..ALARM_MAX as i32 { pen.icon(if i < teeth { Icon::HeatOn } else { Icon::HeatOff }, map_at.right() - 42. + i as f32 * 7., y); }
         y += 11.;
         let c = [DIM, TEXT, ORANGE, [250, 126, 84, 255], RED][band];
-        pen.line(r(ctx.w - 176., y, 170., 8.), Al::Right, &crate::satchel::heading(w.heat_name()), c, On::World);
+        pen.line(r(ctx.w - 176., y, 170., 8.), Al::Right, &mood, c, On::World);
         y += LINE;
         if !w.warden_says.is_empty() { pen.line(r(ctx.w - 176., y, 170., 8.), Al::Right, w.warden_says, if hunter.is_some() { RED } else { DIM }, On::World); }
         y += LINE + 3.;
@@ -225,7 +231,7 @@ impl Ui {
             let armed = w.time >= a.from;
             // What lasts for as long as its fire does has no end to show.
             let lasts = a.until == f32::MAX;
-            pen.line(top.top(10.), Al::Mid, if armed { "Walk with the gap" } else if lasts { "Fire is coming out of it" } else { "The doors are down" }, PALE, On::World);
+            pen.line(top.top(10.), Al::Mid, if armed { "Walk with the gap" } else if lasts { "Fire is coming out of it" } else { "It begins to turn" }, PALE, On::World);
             if !lasts { bar(pen, top.top(6.), if armed { (a.until - w.time) / (a.until - a.from).max(0.1) } else { 1. }, ORANGE); }
             top.top(4.);
         }
@@ -246,14 +252,22 @@ impl Ui {
         }
         let quiet = w.notice.is_empty() || !(0. ..6.).contains(&age);
         let (line, new) = self.hints.say(w, &ctx.records.learnt, ctx.records.runs, quiet, dt);
+        let line = line.map(|(l, k)| (l.to_string(), k));
+        let button = self.hints.button;
         if let Some(id) = new { acts.push(Action::Told(id)); }
-        if let Some((line, k)) = line {
+        if let Some((line, k)) = &line {
+            let k = *k;
             let nw = if tall { ctx.w - 24. } else { (ctx.w - aside.max(map_at.w + if touch { 40. } else { 12. }) * 2.).min(320.) };
             let nh = pen.height(line, nw);
             pen.alpha = k;
             pen.para(r(((ctx.w - nw) / 2.).round(), top.y, nw, nh), Al::Mid, line, crate::matter::ETHER, On::World);
-            pen.alpha = 1.;
             top.top(nh + 4.);
+            // The button it speaks of, under it.
+            if let Some(b) = button {
+                let gw = bind_glyph(pen, ctx, s, b, 0., 0., false);
+                if gw > 0. { bind_glyph(pen, ctx, s, b, ((ctx.w - gw) / 2.).round(), top.y, true); top.top(17.); }
+            }
+            pen.alpha = 1.;
         }
         self.hud.low = top.y;
         if s.captions { self.captions(ctx, w, pen, if tall { y.max(top.y) } else { y }, dt); }
