@@ -37,6 +37,10 @@ fn pin(w: &mut World, s: f32, e: Ev) -> usize {
     }
     n
 }
+/// Until whatever is coming down has come down: a pillar that falls on somebody says nothing about a trap.
+fn settle(w: &mut World) {
+    for _ in 0..20 { if w.building.falls.is_empty() && w.lost.iter().all(|l| l.rests) { return; } pin(w, 0.5, Ev::RoofFall); }
+}
 fn dead(w: &World, id: u32) -> bool { w.mobs.iter().find(|m| m.id == id).is_none_or(|m| m.gone || m.mode == Mode::Dead) }
 fn guard(w: &mut World, x: f32, y: f32) -> u32 { w.lab_guard(x, y, false) }
 /// Down in front of it from the west, looking at it.
@@ -366,7 +370,7 @@ fn every_trap_on_a_real_floor_can_be_dealt_with_in_two_ways() {
         };
         let bare = stood(&mut whole.clone());
         let stone = { let mut w = whole.clone(); for t in &traps { heap(&mut w, Stuff::Stone, t.1, t.2, 60); } pin(&mut w, 0.6, Ev::Kill); stood(&mut w) };
-        let bomb = { let mut w = whole.clone(); for t in &traps { w.lab_bomb(t.1 + 0.2, t.2); } pin(&mut w, 0.6, Ev::Boom); let up = stood(&mut w); traps.iter().zip(up).map(|(t, up)| up && w.floor.things[t.0].state == DEAD).collect::<Vec<_>>() };
+        let bomb = { let mut w = whole.clone(); for t in &traps { w.lab_bomb(t.1 + 0.2, t.2); } pin(&mut w, 0.6, Ev::Boom); settle(&mut w); let up = stood(&mut w); traps.iter().zip(up).map(|(t, up)| up && w.floor.things[t.0].state == DEAD).collect::<Vec<_>>() };
         let mut w = whole.clone();
         for t in traps.iter().step_by(3) {
             // From wherever there is to stand.
