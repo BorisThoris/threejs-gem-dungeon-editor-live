@@ -25,7 +25,7 @@ pub const CEILINGS: u8 = 6;
 pub struct Level {
     key: (u32, u32, i32, usize), pub slabs: Vec<Slab>,
     /// r: solid, or up to 115 how thick smoke hangs there, g: height of round furniture / 8, b: height of the opening overhead / 8, a: (the ground + 2) / 8, rounded up,
-    /// since sunken floors go below 0.
+    /// since sunken floors go below 0. A solid tile has nothing in g, its marks in b (`marks.rs`) and the light behind it in a (`behind.rs`).
     pub texels: Vec<[u8; 4]>,
     pub biomes: Vec<u8>, pub ground: Vec<f32>, pub w: i32, pub h: i32,
     flags: Vec<u8>, open: u32, /// How far on the run was when last seen.
@@ -79,7 +79,7 @@ impl Level {
                 let (a, b) = (x + dx, y + dy);
                 let at = [fx + (dx > 0) as u8 as f32, fy + (dy > 0) as u8 as f32];
                 let mut face = |from: f32, to: f32, ends: u8| if to > from + 0.005 {
-                    self.slabs.push(Slab { pos: [at[0], at[1], from, f.ground[id(x, y)]], size: [1., to - from], meta: [WALL + k as u8, biome, ends, 0] });
+                    self.slabs.push(Slab { pos: [at[0], at[1], from, f.ground[id(x, y)]], size: [1., to - from], meta: [WALL + k as u8, biome, ends, wet as u8] });
                 };
                 if solid(f, a, b) {
                     // Along the wall: are the next tiles over walls that turn a corner here?
