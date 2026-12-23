@@ -428,6 +428,9 @@ export function lost(ours, base, theirs, result, shared = new Map()) {
     const n = (m, t) => m.get(t) ?? 0;
     for (const t of new Set([...ca.keys(), ...cb.keys()])) if (n(cr, t) < n(ca, t) + n(cb, t) - n(co, t) - n(shared, t)) return JSON.stringify(t);
   }
+  // As every word is there, a separator missing in one place is one too many in another.
+  const code = r.filter((w) => !w.note), two = code.findIndex((w, i) => /^[,|]$/.test(w.t) && code[i + 1]?.t === w.t);
+  if (two >= 0) return `what should stand between two \`${code[two].t}\``;
   for (const [side, other] of [[a, b], [b, a]]) {
     const gone = new Set(edits(o, other).flatMap((e) => Array.from({ length: e.e - e.s }, (_, k) => e.s + k)));
     const out = new Set(align(o, side).filter(([i]) => gone.has(i)).map(([, j]) => j));

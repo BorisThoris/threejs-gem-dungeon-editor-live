@@ -74,6 +74,7 @@ test('the check after settling finds what is gone', () => {
   assert.equal(lost(a, o, b, 'A, one, two, Z'), null);
   assert.match(lost(a, o, b, 'A, one, Z'), /two|,/);
   assert.match(lost('A, one two, Z', o, b, 'A, one, two two, Z'), /one/);
+  assert.match(lost('A, one, Z', o, b, 'A, , one two, Z'), /between/);
   assert.match(lost(a, o, b, 'A, Z, two, one'), /one|,/);
   assert.match(lost('A, k, x, k, Z', o, 'A, k, Z', 'A, k, x, k, Z'), /k|,/);
 });
