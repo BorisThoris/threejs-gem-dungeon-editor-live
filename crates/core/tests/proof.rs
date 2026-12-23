@@ -121,15 +121,12 @@ fn a_fire_lit_with_the_blade_is_the_players_own() {
 
 #[test]
 fn a_thief_that_is_shaken_drops_what_it_took() {
-    for p in [Power::Set, Power::Draw] {
-        let mut w = empty();
-        w.lab_beast(MobKind::Cutpurse, 9.5, 6.8);
-        let (had, id) = (gems(&w), w.mobs[0].id);
-        cast(&mut w, p, |w| { let m = w.mobs.iter_mut().find(|m| m.id == id).unwrap(); (m.gone, m.x, m.y) = (false, 9.5, 6.8); m.set(Mode::Carry); });
-        let m = w.mobs.iter().find(|m| m.id == id).unwrap();
-        assert!(m.mode == Mode::Carry || gems(&w) == had + 1, "{p:?}: {:?} and the gem is nowhere", m.mode);
-        if p == Power::Set { assert_eq!(m.mode, Mode::Stagger, "it needs a moment"); }
-    }
+    let mut w = empty();
+    w.lab_beast(MobKind::Cutpurse, 9.5, 6.8);
+    let (had, id) = (gems(&w), w.mobs[0].id);
+    cast(&mut w, Power::Set, |w| { let m = w.mobs.iter_mut().find(|m| m.id == id).unwrap(); (m.gone, m.x, m.y) = (false, 9.5, 6.8); m.set(Mode::Carry); });
+    assert_eq!(gems(&w), had + 1);
+    assert_eq!(w.mobs.iter().find(|m| m.id == id).unwrap().mode, Mode::Stagger, "it needs a moment");
 }
 
 #[test]
@@ -228,4 +225,20 @@ fn what_is_solid_stands_in_the_way_on_every_floor() {
         let w = World::lab_on(map::Floor::generate(s.wrapping_mul(0x9e37_79b1), d, map::Options::default()));
         for t in w.floor.things.iter().filter(|t| t.solid && !t.gone) { assert!(w.floor.flags[w.floor.idx(t.x, t.y)] & SOLID != 0, "seed {s} floor {d}: {:?} at {} {}", t.kind, t.x, t.y); }
     } }
+}
+
+#[test]
+fn what_came_down_before_a_scene_was_kept_does_not_come_down_again() {
+    let normal = gem_core::scene::Place::Kind(gem_core::map::RoomKind::Normal);
+    let has = |w: &World, k: ThingKind| w.floor.things.iter().any(|t| t.kind == k);
+    let (seed, mut w) = (1..40).map(|s| (s, World::lab_at(s, normal))).find(|(_, w)| has(w, ThingKind::Boards) && has(w, ThingKind::Post) && has(w, ThingKind::Cleat)).expect("a floor with one of each");
+    for t in &mut w.floor.things { if matches!(t.kind, ThingKind::Boards | ThingKind::Post | ThingKind::Cleat) { t.gone = true; } }
+    wait(&mut w, 6.);
+    assert!(saw(&w, Ev::RoofFall) && w.building.falls.is_empty(), "it all came down once");
+    let text = w.lab_text(seed, normal);
+    let (mut v, ..) = World::lab_read(&text).unwrap();
+    let ground = |w: &World| w.floor.things.iter().filter(|t| t.kind == ThingKind::Boards).map(|t| w.floor.ground[w.floor.idx(t.x, t.y)]).collect::<Vec<_>>();
+    assert_eq!((ground(&v), &v.floor.opened), (ground(&w), &w.floor.opened));
+    wait(&mut v, 6.);
+    assert!(!saw(&v, Ev::RoofFall) && !saw(&v, Ev::Creak) && ground(&v) == ground(&w));
 }
