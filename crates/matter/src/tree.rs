@@ -134,7 +134,7 @@ fn lay(seed: u32, bones: Skeleton, bark: Bark, leaves: Option<Leaves>) -> Tree {
             let begin = l.laid.len();
             if r < s * 0.42 {
                 // A twig: one after the other.
-                let rgb = shade(bark.twig, 0.25 + 0.3 * hash(seed ^ (i * 7 + k) as u32));
+                let rgb = shade(bark.twig, 0.1 + 0.3 * hash(seed ^ (i * 7 + k) as u32));
                 l.put(Laid { at: mid, normal: (v(0., 0., 1.) - to * to.2).norm(), node: i as u32, rgb, stuff: Stuff::Wood, big, thin: true, zone: zone(n), core: false });
             } else {
                 let many = ((std::f32::consts::TAU * r / s) + 0.5).max(3.) as usize;
@@ -256,10 +256,11 @@ fn leaf(seed: u32, nodes: &[Node], l: &mut Laying, rings: &[std::ops::Range<usiz
     // Light: from straight above, from the sides, and from the south, less for every leaf on the way.
     let most = q.each as f32 * 0.8;
     let ways = [(v(0., 0., 1.), 0.34), (v(0.7, 0., 0.7), 0.13), (v(-0.7, 0., 0.7), 0.13), (v(0., 0.7, 0.7), 0.2), (v(0., -0.7, 0.7), 0.1), (v(0.9, 0.4, 0.1), 0.05), (v(-0.9, 0.4, 0.1), 0.05)];
+    let lit = |p: V| ways.iter().map(|(w, much)| { let in_way: f32 = (1..9).filter_map(|k| cell(p + *w * (k as f32 * CELL))).map(|c| thick[c]).sum(); much / (1. + in_way / most) }).sum::<f32>();
+    // The wood in among them stands in the same shade, or it shines out of the crown in scraps.
+    for g in l.laid[..first].iter_mut().filter(|g| !g.core) { let k = 0.38 + 0.62 * lit(g.at).min(1.); g.rgb = g.rgb.map(|c| (c as f32 * k) as u8); }
     for j in first..l.laid.len() {
-        let p = l.laid[j].at;
-        let mut light = 0.;
-        for (w, much) in ways { let mut in_way = 0.; for k in 1..9 { if let Some(c) = cell(p + w * (k as f32 * CELL)) { in_way += thick[c]; } } light += much / (1. + in_way / most) ; }
+        let light = lit(l.laid[j].at);
         let (high, tone) = own[j - first];
         let k = 0.04 + 0.78 * light + 0.16 * high.clamp(-1., 1.) + 0.07 * tone + 0.05 * (hash(seed ^ j as u32) - 0.5);
         l.laid[j].rgb = shade(q.ramp, 0.46 + (k - 0.5) * 1.35);

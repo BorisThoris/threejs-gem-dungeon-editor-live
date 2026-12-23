@@ -229,11 +229,12 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
     }
     // A leaf is no piece of a surface that has to stay closed where it tilts away.
     let lean = min(1.18 / max(abs(dot(n, normalize(p - g.eye.xyz))), 0.5), 1.7);
-    // From afar a trunk keeps more of its grains than its leaves do, and each is less wide.
-    let stem = select(1.0, 1.0 - f32((flags >> 20u) & 15u) / 30.0, !thin && ((s.y >> 16u) & 0x7fffu) == 0u);
+    // From afar a trunk keeps more of its grains than its leaves do, and each is less wide. So are those of the boughs and twigs, though they
+    // are no more: wood as wide as leaves are from there is a flat square among them.
+    let stem = select(1.0, 1.0 - f32((flags >> 20u) & 15u) / 30.0, !blade && !core);
     // A leaf or a twig that hangs before the eye does not fill it: it dwindles as it comes near, and one looks past it.
     if (thin && (flags & 4u) == 0u) {
-        let near = smoothstep(0.4, 1.0, distance(p, g.eye.xyz));
+        let near = smoothstep(0.4, 1.8, distance(p, g.eye.xyz));
         if (near <= 0.0) { return o; }
         grown *= near;
     }
