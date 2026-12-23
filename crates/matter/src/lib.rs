@@ -6,6 +6,7 @@
 
 pub mod anatomy;
 pub mod bank;
+pub mod breaks;
 pub mod beings;
 pub mod bosses;
 pub mod delvers;
@@ -20,12 +21,15 @@ pub mod props;
 pub mod rig;
 pub mod ring;
 pub mod sdf;
+pub mod ores;
 mod space;
 pub mod trial;
 pub mod vermin;
+mod holds;
 pub mod works;
 
 pub use anatomy::{Can, able, anatomy, chills, has, wields};
+pub use anatomy::bulky;
 pub use bank::{Meet, meet};
 pub use space::*;
 use std::sync::OnceLock;
@@ -46,7 +50,8 @@ pub enum Stuff { Bone, Iron, Flesh, Cloth, Wood, Stone, Gold, Gem, Ember, Ether,
     Bile, /// Water that has frozen, and lies where the water lay.
     Ice, /// What grows, from here on: a leaf that lives on water, and what lives on the dead.
     Creeper,
-    Fungus }
+    Fungus, /// Slag that has met water: a crust that bears a foot.
+    Clinker }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 #[repr(u8)]
@@ -66,6 +71,10 @@ pub struct Slot {
     pub rgb: [u8; 3], pub stuff: Stuff, pub glow: u8, pub zone: Zone,
     /// On top of the body and not of it: the body goes on underneath.
     pub worn: bool,
+    /// What it is worn over, or else its own zone.
+    pub over: Zone,
+    /// Inside what is solid all through: it has no face (`normal` is nothing) and is seen only where it has been broken open.
+    pub core: bool,
 }
 pub struct Plan {
     pub slots: Vec<Slot>, pub parts: usize,
@@ -75,7 +84,7 @@ pub struct Plan {
     pub grain: f32,
     /// Where its fire is, if it has one: a part, and a place in it.
     pub flame: Option<(u16, V)>,
-    /// Neighbours on the surface, for heat and for holding together: both name each other, `NONE` fills up the rest.
+    /// Neighbours on the surface and under it, for heat and for holding together: both name each other, `NONE` fills up the rest.
     /// Following them gets from any slot to any other.
     pub near: Vec<[u16; 6]>,
 }
@@ -119,6 +128,8 @@ figures! {
     Torch Banner Shelf Vein TorchStub BarrelStump CrateStump
     /// What rooms made of something are furnished with. A cauldron tips over with `Open`, the way it faces.
     Forge Anvil Tub Cask Cauldron Sac
+    /// What holds something back or up. A sluice's gate goes up with `Open`; it is lit when what is behind it is.
+    Sluice Post Lamp Cleat Boards
     /// Doors in Biome order; all of them stand across x, two units wide, their sill at 0.
     DoorTimber DoorStone DoorMoss DoorCistern DoorEmber DoorBone
     DoorVault Bars Grate
@@ -133,6 +144,9 @@ figures! {
     Sporecap
     // Stone about an ether core; plates over clockwork; what has eaten everything in reach, and half of that: see `beings`.
     Golem Clockwork Slime Gob
+
+    /// What grows in the walls: see `gem_core::secrets`.
+    OreIron OreGold OreCrystal
 }
 impl Figure {
     /// The `n`th look after this one: `Figure::Bones0.look(2)`, `Figure::DoorTimber.look(biome)`.
@@ -187,6 +201,8 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         DoorTimber | DoorStone | DoorMoss | DoorCistern | DoorEmber | DoorBone | DoorVault | Bars | Grate | Frame => doors::build(m, f),
         ArmLantern | ArmSword | ArmSpear | ArmAxe | ArmPistol | ArmBlunderbuss | ArmShove => { m.within(hands::place(f), R::ID, |m| hands::build(m, f, act, t)); }
         Forge | Anvil | Tub | Cask | Cauldron | Sac => works::build(m, f, act, t),
+        OreIron | OreGold | OreCrystal => ores::build(m, f),
+        Sluice | Post | Lamp | Cleat | Boards => holds::build(m, f, act, t),
         _ => props::build(m, f, act, t),
     }
 }
@@ -251,7 +267,7 @@ pub fn span(f: Figure, act: Act) -> (f32, bool) {
 /// The `t` of Act::Attack at which the blow lands: the pose is snapped to exactly then.
 pub fn strike(f: Figure) -> f32 {
     use Figure::*;
-    match f { Warden => 4. / 7., ArmSword | ArmSpear | ArmAxe => 3. / 7., ArmPistol | ArmBlunderbuss => 0., _ => 0.5 }
+    match f { Warden | Crown => 4. / 7., ArmSword | ArmSpear | ArmAxe => 3. / 7., ArmPistol | ArmBlunderbuss => 0., _ => 0.5 }
 }
 /// From one set of parts to another: k = 0 is `a`, 1 is `b`.
 pub fn mix(a: &[Part], b: &[Part], k: f32, out: &mut Vec<Part>) {
@@ -336,12 +352,32 @@ mod tests {
     }
     #[test]
     fn whatever_wears_plates_stands_without_them() {
-        for (f, plates) in [(Figure::Husk, 6), (Figure::Warden, 5), (Figure::Clockwork, 7)] {
+        for (f, plates) in [(Figure::Husk, 6), (Figure::Warden, 5), (Figure::Clockwork, 7), (Figure::Crown, 5)] {
             let (left, n) = bared(f);
             println!("{f:?} {left} {n} worn {} of {}", plan(f).slots.iter().filter(|s| s.worn).count(), plan(f).slots.len());
             assert!(left > 0.97, "{f:?}: only {left} of it holds together without them");
             assert!(n >= plates, "{f:?}: {n} plates");
-            assert!(plan(f).slots.iter().all(|s| !s.worn || s.stuff == Stuff::Iron), "{f:?} wears what is not iron");
+            assert!(plan(f).slots.iter().all(|s| !s.worn || s.stuff == Stuff::Iron || f == Figure::Crown && matches!(s.stuff, Stuff::Gold | Stuff::Ember)), "{f:?} wears what is not iron");
+        }
+    }
+
+    /// Each of the five covers what it should, and it can neither see nor reach without the two that matter.
+    #[test]
+    fn the_crown_wears_five_plates() {
+        let p = plan(Figure::Crown);
+        let n = |z: Zone, worn: bool| p.slots.iter().filter(|s| s.over == z && s.worn == worn).count();
+        for z in [Zone::ArmL, Zone::ArmR, Zone::Heart, Zone::Torso, Zone::Head] { println!("{z:?}: {} worn over {}", n(z, true), n(z, false)); assert!(n(z, true) > 400, "{z:?}"); }
+        assert!(p.slots.iter().filter(|s| s.zone == Zone::Head).all(|s| s.glow < 200 || s.stuff == Stuff::Ember));
+        // With all of them off, and the arms, the rest still hangs together: what does not hang from its fire falls.
+        let bare = |i: usize| !p.slots[i].worn && !matches!(p.slots[i].zone, Zone::ArmL | Zone::ArmR | Zone::Loose);
+        let mut seen = vec![false; p.slots.len()];
+        let mut todo: Vec<usize> = (0..p.slots.len()).filter(|i| p.slots[*i].zone == Zone::Heart && bare(*i)).collect();
+        for i in &todo { seen[*i] = true; }
+        while let Some(i) = todo.pop() { for j in p.near[i] { let j = j as usize; if j < seen.len() && !seen[j] && bare(j) { seen[j] = true; todo.push(j); } } }
+        for z in [Zone::Torso, Zone::Head, Zone::LegL, Zone::LegR] {
+            let (has, all) = (0..p.slots.len()).filter(|i| p.slots[*i].zone == z && bare(*i)).fold((0, 0), |a, i| (a.0 + seen[i] as usize, a.1 + 1));
+            println!("{z:?}: {has} of {all} hang from the fire");
+            assert!(has * 10 > all * 9, "{z:?}: {has} of {all}");
         }
     }
 
