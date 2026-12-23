@@ -182,6 +182,17 @@ impl World {
         let sets = |o: Stuff| match meet(s, o) { Some((Meet::Set(into), _)) => Some(into), _ => None };
         if let Some(into) = sets(c.stuff) { return self.flow_sets(at, s, (c.stuff, c.deep), false, into, much); }
         if let Some(u) = c.under && let Some(into) = sets(u.0).filter(|_| !hard(c.stuff)) { return self.flow_sets(at, s, u, true, into, much); }
+        // Each is spent on the other.
+        let cures = |o: Stuff| matches!(meet(s, o), Some((Meet::Cure, _)));
+        if let Some((o, deep, below)) = c.bare(&cures) {
+            let n = deep.min(much);
+            let (x, y) = self.pools.spot(at);
+            self.pools.draw(at, below, n);
+            self.came(s, o, x, y);
+            self.pools.run.went(s, n, Why::Used);
+            self.pools.run.went(o, n, Why::Used);
+            return n;
+        }
         if c.stuff == s { let n = (flow.stands - c.deep).min(much).max(0.); if n > 0. { self.pools.cells[i].deep += n; self.pools.wake(at); } return n; }
         if hard(c.stuff) || hard(s) { return 0.; }
         match c.under {

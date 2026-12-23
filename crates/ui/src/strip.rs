@@ -92,6 +92,12 @@ impl Ui {
             let whole = i < p.lives && !(self.matter.built.is_some() && i + 1 == p.lives);
             pen.icon(if whole { Icon::Heart } else { Icon::HeartEmpty }, x + i as f32 * step, y + 7. - lift);
         }
+        // Poison creeps along over them. When it is at the end of them it takes one.
+        if p.ill > 0.02 {
+            let long = (n as f32 * step - 2.).min(76.);
+            pen.rect(r(x - 1., y + 2., long + 2., 4.), INK);
+            pen.rect(r(x, y + 3., (long * p.ill).ceil(), 2.), VIOLET);
+        }
         // Plates go under the hearts they stand in front of, in as many lengths as there are blows left in a whole suit.
         let suit = p.gear.armour();
         if suit > 0. {

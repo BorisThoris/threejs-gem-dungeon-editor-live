@@ -44,6 +44,8 @@ pub(crate) struct Block { id: u32, at: V, turn: R, cuts: Slices, reach: f32, v: 
 struct Touch { r: V, n: V, deep: f32, jn: f32, back: f32, v: V, who: u32 }
 
 const G: f32 = 14.;
+/// A grain of something made of bigger ones weighs so much more.
+fn big(p: &Plan) -> f32 { (p.grain / GRAIN).max(1.).powi(3) }
 /// A turn about an axis, `s` seconds of `spin`.
 fn turned(spin: V, s: f32) -> R {
     let a = spin.len() * s;
@@ -70,13 +72,13 @@ impl Shard {
     fn of(f: Figure, b: &Body, held: &[usize], parts: &[Part], frame: R) -> Option<(Shard, V)> {
         let p = plan(f);
         let (mut mid, mut mass) = (V::default(), 0.);
-        for &i in held { let w = b.skin[i].stuff.weighs() * if p.slots[i].core { CORE_WEIGHS } else { 1. }; mid = mid + spot(p, parts, i) * w; mass += w; }
+        for &i in held { let w = big(p) * b.skin[i].stuff.weighs() * if p.slots[i].core { CORE_WEIGHS } else { 1. }; mid = mid + spot(p, parts, i) * w; mass += w; }
         if mass <= 0. { return None; }
         let mid = mid * (1. / mass);
         let (mut m, mut lo, mut hi, mut reach) = (slate(), V(9., 9., 9.), V(-9., -9., -9.), 0f32);
         let mut at = Vec::with_capacity(held.len());
         for &i in held {
-            let w = b.skin[i].stuff.weighs() * if p.slots[i].core { CORE_WEIGHS } else { 1. };
+            let w = big(p) * b.skin[i].stuff.weighs() * if p.slots[i].core { CORE_WEIGHS } else { 1. };
             let r = frame.back(spot(p, parts, i) - mid);
             at.push(r);
             // A grain is not a point, or a splinter would spin for nothing.
@@ -169,37 +171,53 @@ fn heaps(p: &Plan, of: &[usize]) -> Vec<Vec<usize>> {
     out
 }
 /// Where the weight of what stands is more than what is left under it can carry: how high, the middle of what is left there,
-/// how far that reaches, and which way the rest goes.
+/// how far that reaches, and which way the rest goes. However it was made to lean, that it could carry: only what leans further
+/// than that goes over, so that a crooked tree stands until somebody cuts it.
 fn weakest(p: &Plan, b: &Body, at: &[V]) -> Option<(f32, V, f32, V)> {
     const ROW: f32 = GRAIN * 2.5;
+    type Row = (f32, V, V, f32);
     let top = held(b).map(|i| at[i].2).fold(0., f32::max);
     let rows = (top / ROW) as usize + 1;
-    // Of each row: how many there were, and of those there are how many, where they are, and how that spreads.
-    let mut row = vec![(0u32, 0f32, V::default(), V::default(), 0f32); rows];
+    // Of each row, as it was made and as it is: how many there are, where they are, how that spreads, and what they weigh.
+    let (mut made, mut row) = (vec![Row::default(); rows], vec![Row::default(); rows]);
+    // What has been taken off the top was on it once.
+    let (mut had, mut had_over) = (0., V::default());
+    let weighs = |i: usize| b.skin[i].stuff.weighs() * if p.slots[i].core { CORE_WEIGHS } else { 1. };
     for i in 0..b.skin.len() {
-        let Some(r) = row.get_mut((at[i].2 / ROW).max(0.) as usize) else { continue };
-        r.0 += 1;
-        if b.skin[i].held { let q = at[i]; (r.1, r.2, r.3, r.4) = (r.1 + 1., r.2 + q, r.3 + V(q.0 * q.0, q.1 * q.1, 0.), r.4 + b.skin[i].stuff.weighs() * if p.slots[i].core { CORE_WEIGHS } else { 1. }); }
+        let (q, k) = (at[i], (at[i].2 / ROW).max(0.) as usize);
+        let add = |r: &mut Row| *r = (r.0 + 1., r.1 + q, r.2 + V(q.0 * q.0, q.1 * q.1, 0.), r.3 + weighs(i));
+        if k >= rows { (had, had_over) = (had + weighs(i), had_over + q * weighs(i)); continue; }
+        add(&mut made[k]);
+        if b.skin[i].held { add(&mut row[k]); }
     }
-    let all: f32 = row.iter().map(|r| r.4).sum();
+    // Where the middle of a row is, how far it reaches that way, how far off the weight over it is, and which way.
+    let leans = |r: &Row, over: V| {
+        let mid = r.1 * (1. / r.0);
+        let wide = V((r.2.0 / r.0 - mid.0 * mid.0).max(0.).sqrt(), (r.2.1 / r.0 - mid.1 * mid.1).max(0.).sqrt(), 0.);
+        let off = V(over.0 - mid.0, over.1 - mid.1, 0.);
+        let to = off.norm();
+        (mid, V(to.0 * wide.0, to.1 * wide.1, 0.).len().max(GRAIN * 0.5), off.len(), to)
+    };
+    let all: f32 = row.iter().map(|r| r.3).sum();
     let (mut up, mut over) = (0., V::default());
     let mut worst: Option<(f32, usize, V, f32, V)> = None;
     for k in (1..rows).rev() {
-        let r = row[k];
+        let (r, m) = (&row[k], &made[k]);
         // Next to nothing on it: whatever holds that up will do.
-        if up > all * TRIFLE && r.1 > 0. {
-            let (mid, over) = (r.2 * (1. / r.1), over * (1. / up));
-            let wide = V((r.3.0 / r.1 - mid.0 * mid.0).max(0.).sqrt(), (r.3.1 / r.1 - mid.1 * mid.1).max(0.).sqrt(), 0.);
-            let off = V(over.0 - mid.0, over.1 - mid.1, 0.);
-            let to = off.norm();
-            let reach = (V(to.0 * wide.0, to.1 * wide.1, 0.)).len().max(GRAIN * 0.5);
-            let bad = (off.len() / reach / LEANS_OUT).max(NECK * r.0 as f32 / r.1);
+        if up > all * TRIFLE && r.0 > 0. {
+            let (mid, reach, off, to) = leans(r, over * (1. / up));
+            let limit = if had > 0. { let (_, reach, off, _) = leans(m, had_over * (1. / had)); LEANS_OUT.max(off / reach * LEANS_ON) } else { LEANS_OUT };
+            let bad = (off / reach / limit).max(NECK * m.0 / r.0);
             if bad > 1. && worst.is_none_or(|w| bad > w.0) { worst = Some((bad, k, mid, reach, to)); }
         }
-        if r.1 > 0. { over = over + r.2 * (r.4 / r.1); up += r.4; }
+        if r.0 > 0. { over = over + r.1 * (r.3 / r.0); up += r.3; }
+        if m.0 > 0. { had_over = had_over + m.1 * (m.3 / m.0); had += m.3; }
     }
     worst.map(|(_, k, mid, reach, to)| ((k as f32 + 0.5) * ROW, mid, reach, to))
 }
+
+/// What is left of a body weighs so much, in grains of stone: the ones inside of what is solid stand for more than themselves.
+pub fn weight(f: Figure, b: &Body) -> f32 { let p = plan(f); held(b).map(|i| b.skin[i].stuff.weighs() * if p.slots[i].core { CORE_WEIGHS } else { 1. }).sum() }
 
 impl World {
     fn dice(&self, id: u32) -> Rng { Rng::named(self.seed ^ id.wrapping_mul(0x9e37_79b1), "shard") }
@@ -272,7 +290,7 @@ impl World {
     fn sent(&mut self, f: Figure, b: &mut Body, parts: &[Part], frame: R, of: &[usize], push: V, worn: u8) {
         let p = plan(f);
         let low = of.iter().map(|i| spot(p, parts, *i).2).fold(f32::MAX, f32::min);
-        let weighs: f32 = of.iter().map(|i| b.skin[*i].stuff.weighs()).sum();
+        let weighs: f32 = big(p) * of.iter().map(|i| b.skin[*i].stuff.weighs()).sum::<f32>();
         if weighs > LIGHT * 2. && low > 0.2 {
             // It sits on what it was part of until it is over the edge of that.
             let foot: Vec<V> = of.iter().map(|i| spot(p, parts, *i)).filter(|q| q.2 < low + GRAIN * 3.).collect();
@@ -313,7 +331,7 @@ impl World {
     /// What is left of a thing that is no longer that thing: it stays where it is, in the way as far as it is high.
     pub(crate) fn leaves_stump(&mut self, i: usize) {
         let t = &self.floor.things[i];
-        let (Some((f, face)), rooted) = (crate::props::stance(t), in_stone(t.kind)) else { return };
+        let (Some((f, face)), rooted) = (crate::props::stance(t), in_stone(t.kind) || crate::green::is_tree(t.kind)) else { return };
         if t.kind == ThingKind::Ore { return; }
         let Some(k) = self.props.iter().position(|p| p.thing == i && p.body.left > 0) else { return };
         let (mut b, sunk) = { let p = &mut self.props[k]; let rev = p.body.rev; (std::mem::replace(&mut p.body, Body::of(f, false, rev)), p.sunk) };
@@ -677,8 +695,11 @@ impl World {
             let (px, py) = (self.player.x, self.player.y);
             if near(px, py) && let Some((nx, ny, deep)) = out(s, px, py, crate::tuning::PLAYER_R * 0.8) {
                 let to = (px + nx * deep.min(0.08), py + ny * deep.min(0.08));
-                let into = -(self.player.vx * nx + self.player.vy * ny);
                 if !nav::bumps(&self.floor, to.0, to.1, crate::tuning::PLAYER_R * 0.9, &self.sim.walk) { (self.player.x, self.player.y) = to; }
+            }
+            // Held between it and a wall one does not move, and leans on it all the same: it counts where one wants to go.
+            if near(px, py) && let Some((nx, ny, _)) = out(s, px, py, crate::tuning::PLAYER_R * 1.4) {
+                let into = -(self.sim.wants.0 * nx + self.sim.wants.1 * ny);
                 if into > 0.3 { leant = true; push = push - V(nx, ny, 0.) * into.min(3.); }
             }
             for m in self.mobs.iter_mut().filter(|m| m.h < 0.4 && !m.gone && !matches!(m.mode, Mode::Dead | Mode::Sleep | Mode::Away) && near(m.x, m.y)) {
@@ -687,9 +708,10 @@ impl World {
                 if !nav::bumps(&self.floor, to.0, to.1, 0.2, &self.sim.walk) { (m.x, m.y) = to; }
                 if m.moving { leant = true; push = push - V(nx, ny, 0.) * 1.5; }
             }
-            if !leant { s.leant = (s.leant - DT).max(0.); continue; }
+            if !leant { s.leant = (s.leant - DT * 0.25).max(0.); continue; }
             s.leant += DT;
-            if s.rooted { continue; }
+            // What is left standing was cut through once: its foot has cracked, and gives like the rest.
+            if s.rooted { if s.leant > GIVES { (s.rooted, s.leant) = (false, 0.); } continue; }
             // It has to be got going, and then it grates along.
             if s.leant > 0.15 { let k = (LIGHT * 4. / s.mass).min(1.); (l.rests, s.still) = (false, 0.); l.v = V(push.0 * k, push.1 * k, l.v.2.min(0.)); }
             if s.leant > GIVES { done.push(id); s.leant = 0.; }
@@ -743,7 +765,7 @@ impl World {
             let Some(k) = self.cast(f, &mut l.body, &parts, s.turn, &heap, v, l.spin, s.worn) else { continue };
             let new = &mut self.lost[k];
             new.rests = stays;
-            if let Some(q) = &mut new.shard { (q.rooted, q.struck) = (stays, s.struck); if n == 0 && !s.rooted { q.hinge = s.hinge; } }
+            if let Some(q) = &mut new.shard { (q.rooted, q.struck, q.leant) = (stays, s.struck, s.leant); if n == 0 && !s.rooted { q.hinge = s.hinge; } }
             if n == 0 { new.id = was; }
         }
     }

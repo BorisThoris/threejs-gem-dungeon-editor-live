@@ -93,18 +93,6 @@ pub fn sporecap(m: &mut Model, act: Act, t: f32) {
     for i in 0..5 { let a = i as f32 * TAU / 5. + 0.4; m.put(mt(BONE, -0.9), ball(0.05, 0.05, 0.035), polar(a, 0.20, 0.025)); m.limb(mt(BONE, -1.), polar(a, 0.07, 0.03), polar(a, 0.20, 0.02), 0.03, 0.02); }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    /// The mouth of a pot that has been pushed over is on the side it was pushed to, and that is where the fat goes.
-    #[test]
-    fn a_cauldron_tips_the_way_it_faces() {
-        let mut m = Model::default();
-        build(&mut m, Figure::Cauldron, Act::Open, 1.);
-        let fat: Vec<f32> = m.prims.iter().filter(|p| p.mat.stuff == Some(Stuff::Tallow)).map(|p| p.t.1).collect();
-        assert!(!fat.is_empty() && fat.iter().all(|y| *y > 0.25), "{fat:?}");
-    }
-}
 /// Fired clay with a window of horn in it, stopped with wax: what it holds is no secret.
 pub fn jar(m: &mut Model, f: Figure) {
     let (ramp, stuff) = match f { Figure::JarVenom => (VIOLET, Stuff::Venom), Figure::JarBalm => (RED, Stuff::Balm), _ => (BLACK, Stuff::Void) };
@@ -119,4 +107,17 @@ pub fn lodestone(m: &mut Model) {
     let stone = mt(BLACK, 1.2).spec(0.5).of(Stuff::Lode);
     m.put(stone, Shape::Rock(v(0.30, 0.26, 0.30), 3), v(0., 0., 0.26)).join(0.08, stone.up(0.4), Shape::Rock(v(0.21, 0.19, 0.36), 7), v(0.03, 0., 0.66)).join(0.05, stone.up(0.8), Shape::Rock(v(0.13, 0.12, 0.18), 11), v(0.05, 0.02, 1.02));
     for i in 0..14u32 { let (a, z) = (i as f32 * 2.4, 0.2 + 0.055 * i as f32); let r = 0.27 - 0.012 * i as f32; m.limb(PLATE.up(0.6), polar(a, r, z), polar(a + 0.12, r + 0.10, z + 0.03), 0.016, 0.010); }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// The mouth of a pot that has been pushed over is on the side it was pushed to, and that is where the fat goes.
+    #[test]
+    fn a_cauldron_tips_the_way_it_faces() {
+        let mut m = Model::default();
+        build(&mut m, Figure::Cauldron, Act::Open, 1.);
+        let fat: Vec<f32> = m.prims.iter().filter(|p| p.mat.stuff == Some(Stuff::Tallow)).map(|p| p.t.1).collect();
+        assert!(!fat.is_empty() && fat.iter().all(|y| *y > 0.25), "{fat:?}");
+    }
 }

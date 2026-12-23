@@ -36,6 +36,7 @@ impl Dresser<'_> {
         }
         // Slag stays one; water that was none is none again.
         for i in 0..trap.len() { if self.p.f.tiles[i] == Tile::Water { self.trap[i] = trap[i]; } }
+        self.odd_jars();
         self.rng = after;
     }
     /// Does it, or leaves everything as it was.

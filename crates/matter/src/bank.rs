@@ -110,8 +110,8 @@ const fn dry(name: &'static str, edge: f32, ball: f32, tinder: f32, gloss: u8) -
 const fn wet(name: &'static str, tinder: f32, gloss: u8, glow: u8, flow: Flow) -> Row { Row { name, edge: 1., ball: 1., cracks: 0, tinder, gloss, glow, flow: Some(flow), warmth: PLAIN, grows: None, airs: None } }
 
 impl Stuff {
-    pub const ALL: [Stuff; 27] = { use Stuff::*; [Bone, Iron, Flesh, Cloth, Wood, Stone, Gold, Gem, Ember, Ether, Ash, Water, Blood, Oil, Tallow, Slag, Bile, Ice, Creeper, Fungus,
-        Clinker,
+    pub const ALL: [Stuff; 28] = { use Stuff::*; [Bone, Iron, Flesh, Cloth, Wood, Stone, Gold, Gem, Ember, Ether, Ash, Water, Blood, Oil, Tallow, Slag, Bile, Ice, Creeper, Fungus,
+        Clinker, Leaf,
         Venom,
         Balm,
         Damp,
@@ -153,6 +153,7 @@ impl Stuff {
             Stuff::Void => const { &wet("void", 0., 0, 0, Flow { lasts: 20., stands: 1., fuel: 0., rgb: [10, 5, 18] }) },
             // Slag that has gone hard. It bears a foot, and nothing runs over it.
             Stuff::Clinker => const { &Row { edge: 9., ball: 6., ..wet("clinker", 0., 1, 0, Flow { lasts: 900., stands: 1., fuel: 0., rgb: [62, 54, 56] }) } },
+            Stuff::Leaf => const { &dry("leaf", 1., 1., 0.9, 1) },
         }
     }
 }
@@ -223,7 +224,7 @@ pub enum Meet {
     Foul,
 }
 /// The whole of the chemistry. Either order may be asked for; the answer is told from the side of the row.
-pub const MEETINGS: [(Stuff, Stuff, Meet); 40] = {
+pub const MEETINGS: [(Stuff, Stuff, Meet); 31] = {
     use Stuff::*;
     [
         (Water, Ember, Meet::Quench),
@@ -244,28 +245,19 @@ pub const MEETINGS: [(Stuff, Stuff, Meet); 40] = {
         (Fungus, Ember, Meet::Light),
         (Bile, Creeper, Meet::Eat),
         (Bile, Fungus, Meet::Eat),
-        (Stone, Water, Meet::Temper),
         (Venom, Ember, Meet::Light),
         (Venom, Flesh, Meet::Sicken),
         (Balm, Flesh, Meet::Mend),
         (Balm, Venom, Meet::Cure),
-        (Damp, Ember, Meet::Flash),
-        (Wilful, Ember, Meet::Wake),
-        (Bile, Wilful, Meet::Eat),
-        (Lode, Iron, Meet::Draw),
-        (Void, Iron, Meet::Eat),
-        (Void, Bone, Meet::Eat),
-        (Void, Wood, Meet::Eat),
-        (Void, Water, Meet::Eat),
-        (Void, Oil, Meet::Eat),
-        (Void, Blood, Meet::Eat),
-        (Void, Ember, Meet::Eat),
-        (Ether, Void, Meet::Quench),
+        (Stone, Water, Meet::Temper),
         (Oil, Water, Meet::Float),
         (Tallow, Water, Meet::Float),
         (Oil, Blood, Meet::Float),
         (Bile, Water, Meet::Foul),
         (Blood, Water, Meet::Foul),
+        (Venom, Water, Meet::Foul),
+        (Venom, Blood, Meet::Foul),
+        (Damp, Ember, Meet::Flash),
     ]
 };
 /// What happens where `a` and `b` touch, and whether `a` is the one the row is about.
@@ -279,7 +271,7 @@ pub fn slick(s: Stuff) -> bool { matches!(s, Stuff::Oil | Stuff::Tallow | Stuff:
 /// Whether the first comes to lie on the second when both run.
 pub fn rides(a: Stuff, b: Stuff) -> bool { matches!(meet(a, b), Some((Meet::Float | Meet::Foul, true))) }
 /// How many cells of floor (a quarter of a tile) it runs in a second where the floor falls away. 0: it lies where it is.
-pub fn runs(s: Stuff) -> f32 { match s { Stuff::Water => 15., Stuff::Oil | Stuff::Bile => 7.5, Stuff::Blood | Stuff::Slag => 5., Stuff::Tallow => 2., _ => 0. } }
+pub fn runs(s: Stuff) -> f32 { match s { Stuff::Water => 15., Stuff::Oil | Stuff::Bile | Stuff::Venom => 7.5, Stuff::Blood | Stuff::Slag | Stuff::Balm => 5., Stuff::Tallow => 2., _ => 0. } }
 /// Whether it sets light to what it touches.
 pub fn sears(s: Stuff) -> bool { matches!(s, Stuff::Slag | Stuff::Ember) }
 

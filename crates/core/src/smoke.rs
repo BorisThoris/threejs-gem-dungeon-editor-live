@@ -146,6 +146,26 @@ impl World {
         for l in 0..self.smoke.on.len() { let i = self.smoke.on[l] as usize; if near((i as i32 % w) as f32 + 0.5, (i as i32 / w) as f32 + 0.5) { for k in 0..KINDS { self.smoke.lose(k, i, 2.); } } }
         self.smoke.rev += 1;
     }
+    // What others go by. This is the one place where it is kept what is in the air; 1 is a tile as full of it as it gets.
+
+    /// Lets so much of a stuff out over a point. Says how much there was room for near by; the rest was never there.
+    pub fn air_add(&mut self, stuff: Stuff, x: f32, y: f32, much: f32) -> f32 {
+        let Some(k) = kind_of(stuff) else { return 0. };
+        let had = self.smoke.came[k];
+        self.gas_pour(stuff, x, y, much, 1.);
+        (self.smoke.came[k] - had) as f32
+    }
+    /// Takes up to so much of a stuff out of the air of one tile. Says how much it was.
+    pub fn air_take(&mut self, stuff: Stuff, x: f32, y: f32, much: f32) -> f32 {
+        let (Some(k), i) = (kind_of(stuff), self.floor.idx(x, y)) else { return 0. };
+        let got = self.smoke.of_kind(k, i).min(much).max(0.);
+        if got > 0. { self.smoke.lose(k, i, got); self.smoke.rev += 1; }
+        got
+    }
+    /// How much of a stuff is in the air of a tile, and how much of that at a height, 0 the floor and 1 the ceiling.
+    pub fn air_of(&self, stuff: Stuff, x: f32, y: f32) -> f32 { kind_of(stuff).map_or(0., |k| self.smoke.of_kind(k, self.floor.idx(x, y))) }
+    pub fn air_of_at(&self, stuff: Stuff, x: f32, y: f32, high: f32) -> f32 { kind_of(stuff).map_or(0., |k| at(k, self.air_of(stuff, x, y), high)) }
+
     /// So much water, in cells, went up in steam.
     pub(crate) fn gas_steam(&mut self, x: f32, y: f32, water: f32) { self.gas_pour(Stuff::Water, x, y, water * STEAM, 1.); }
 

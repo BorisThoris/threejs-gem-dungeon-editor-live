@@ -1,0 +1,60 @@
+# The scenes that `eyes.mjs diff` photographs before and after a change. How a scene is written: crates/game/examples/capture/scenes.rs.
+# The words of the lab: above `fn lab` in crates/game/examples/capture.rs. Every creature, stuff and room is added to these by the script.
+# A scene in the lab begins with three seconds of waiting: for that long a new floor is still being poured, and shows black.
+# Staged scenes come first: a run that a bot plays goes another way after any change to the rules, and then says little.
+
+== fire lab --size 1280x720 --steady
+wait 3; clear; at 9.5 8.6; to 9.5 5; pitch -0.25; pour Oil 8.4 6; pour Oil 9.6 5.6; light 8.4 6; wait 1.5; shot fire; wait 6; shot fire-later
+== wet lab --size 1280x720 --steady
+wait 3; clear; at 9.5 8.6; to 9.5 5; pitch -0.35; pour Water 8.6 6.4; pour Blood 10.4 6.4; pour Oil 9.5 5.4; pond 12.5 6; wait 1; shot wet; wisp 8.6 6.4; wait 6; shot wet-frozen
+== growth lab --size 1280x720 --steady
+wait 3; clear; at 9.5 8.4; to 9.5 5; pitch -0.35; pour Creeper 8.4 6; pour Fungus 10.6 6; cap 9.5 5; wait 2; shot growth
+== fight lab --size 1280x720 --steady
+wait 3; clear; at 9.5 6.6; to 9.5 5; guard 9.5 5 clad; hold; wait 0.5; shot fight-plated; hit; hit; hit; shot fight-cut
+== burning lab --size 1280x720 --steady
+wait 3; clear; at 9.5 7.4; to 9.5 5; guard 9.5 5; hold; pour Oil 9.5 5; light 9.5 5; wait 1; shot burning
+== bomb lab --size 1280x720 --steady
+wait 3; clear; at 9.5 9.4; to 9.5 5; pillar 9.5 4.5; bomb 9.5 5.2; wait 0.35; shot bomb; wait 3; shot bomb-after
+== door lab --size 1280x720 --steady
+door 3 Timber; wait 3; shot door; hit; hit; shot door-cut
+== wall lab --size 1280x720 --steady
+weak 3; wait 3; shot wall; hit; hit; shot wall-cut
+== gear lab --size 1280x720 --steady
+wait 3; clear; gear 0.8 plates crack; edge Gem; wait 1; shot gear; blade; wait 0.5; shot gear-alight
+== lens lab --size 1280x720 --steady
+wait 3; clear; at 9.5 7; to 9.5 5; guard 9.5 5 clad; hold; lens Stuff; wait 0.5; shot lens-stuff; lens Heat; light 9.5 5; wait 1; shot lens-heat
+== bench lab --size 1280x720 --steady
+wait 3; clear; page Paint; wait 0.5; shot bench-paint; page Bank; wait 0.3; shot bench-bank
+== title shot --screen title --at 3 --size 1280x720 --steady
+== pause shot --screen pause --at 3 --seed 7 --size 1280x720 --steady
+== satchel shot --screen satchel --at 12 --seed 7 --size 1280x720 --steady
+== map shot --screen map --at 12 --seed 7 --size 1280x720 --steady
+== handbook shot --screen handbook --at 12 --seed 7 --size 1280x720 --steady
+== options shot --screen options --at 12 --seed 7 --size 1280x720 --steady
+== play shot --seed 7 --at 12 --size 1280x720 --steady
+== play-second shot --seed 9 --depth 2 --at 8 --size 1280x720 --steady
+== play-third shot --seed 11 --depth 3 --at 8 --size 1280x720 --steady
+== crown shot --seed 5 --depth 4 --at 8 --size 1280x720 --steady
+== phone-title shot --screen title --at 3 --size 390x844 --steady
+== phone-pause shot --screen pause --at 3 --size 844x390 --steady
+== phone lab --size 844x390 --steady
+wait 3; set touch; clear; at 9.5 8.6; to 9.5 5; guard 9.5 5; hold; wait 0.5; shot phone
+== phone-upright lab --size 390x844 --steady
+wait 3; set touch; clear; at 9.5 8.6; to 9.5 5; guard 9.5 5; hold; wait 0.5; shot phone-upright
+== wide lab --size 2560x1080 --steady
+wait 3; clear; at 9.5 8.6; to 9.5 5; guard 9.5 5; hold; wait 0.5; shot wide
+== calm lab --size 1280x720 --steady
+wait 3; set calm; set contrast; set captions; set marks; clear; at 9.5 8.6; to 9.5 5; guard 9.5 5; hold; light 8 6; wait 1; shot calm
+# Above ground, at the places of `crates/core/src/land.rs`.
+== land-lake lab --size 1280x720 --steady --no-hud --lab-room land
+wait 3; at 68 50; to 85 45; wait 0.5; shot land-lake
+== land-meadow lab --size 1280x720 --steady --no-hud --lab-room land
+wait 3; at 60 68; to 50 58; wait 0.5; shot land-meadow
+== land-wood lab --size 1280x720 --steady --no-hud --lab-room land
+wait 3; at 42 52; to 25 45; wait 0.5; shot land-wood
+== land-village lab --size 1280x720 --steady --no-hud --lab-room land
+wait 3; at 72 76; to 84 70; wait 0.5; shot land-village
+== land-hills lab --size 1280x720 --steady --no-hud --lab-room land
+wait 3; at 56 32; to 62 8; wait 0.5; shot land-hills
+== land-shore lab --size 1280x720 --steady --no-hud --lab-room land
+wait 3; at 60 74; to 72 95; wait 0.5; shot land-shore

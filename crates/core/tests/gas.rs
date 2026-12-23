@@ -55,6 +55,16 @@ fn a_scene_keeps_its_air_and_a_rubbed_out_place_has_none() {
 }
 
 #[test]
+fn what_others_put_in_and_take_out_is_in_the_books() {
+    let mut w = room();
+    assert!((w.air_add(Stuff::Water, 9.5, 6.5, 2.5) - 2.5).abs() < 1e-4 && w.air_add(Stuff::Iron, 9.5, 6.5, 1.) == 0.);
+    assert!(w.air_of(Stuff::Water, 9.5, 6.5) == 1. && w.air_of_at(Stuff::Water, 9.5, 6.5, 0.7) == 1. && w.air_of_at(Stuff::Water, 9.5, 6.5, 0.) < 1.);
+    assert!((w.air_take(Stuff::Water, 9.5, 6.5, 0.4) - 0.4).abs() < 1e-5 && (w.air_take(Stuff::Water, 9.5, 6.5, 5.) - 0.6).abs() < 1e-5 && w.air_take(Stuff::Water, 9.5, 6.5, 5.) == 0.);
+    assert!((all(&w, Stuff::Water) - 1.5).abs() < 1e-4);
+    w.audit().unwrap();
+}
+
+#[test]
 fn a_shut_door_stops_it_and_an_open_one_does_not() {
     for s in HANGS {
         let mut w = World::lab_door(7, Biome::Timber);
