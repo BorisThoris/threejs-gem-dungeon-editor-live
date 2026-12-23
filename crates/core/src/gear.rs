@@ -191,7 +191,7 @@ impl World {
     fn lay_suit(&mut self, figure: Figure, body: Body, at: (f32, f32), face: f32, t: f32) {
         let id = self.sim.next_id;
         self.sim.next_id += 1;
-        let mut l = crate::lost::Lost { id, figure, body, parts: vec![], at: V(at.0, at.1, 0.2), v: V::default(), spin: V::default(), rests: false, t, owner: u32::MAX, suit: Some(face) };
+        let mut l = crate::lost::Lost { id, figure, body, parts: vec![], at: V(at.0, at.1, 0.2), v: V::default(), spin: V::default(), rests: false, t, owner: u32::MAX, suit: Some(face), shard: None };
         slump(&mut l);
         self.lost.push(l);
     }

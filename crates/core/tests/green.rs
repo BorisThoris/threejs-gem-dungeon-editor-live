@@ -32,24 +32,31 @@ fn a_wood_stands_with_room_to_walk_in_it() {
         assert_eq!(shut, 0, "seed {seed}");
     }
 }
+/// What is the biggest piece of a tree that lies about, and where its middle is.
+fn trunk(w: &World) -> Option<(usize, f32, f32, f32)> { w.lost.iter().filter(|l| gem_matter::green::is_tree(l.figure)).map(|l| (l.body.left as usize, l.at.0, l.at.1, l.at.2)).max_by_key(|l| l.0) }
 #[test]
-fn a_tree_takes_some_blows_and_then_falls_away_from_them_whole() {
+fn a_tree_takes_some_blows_and_then_goes_over_away_from_them() {
     for (seed, blade) in [(1, true), (2, true), (3, false)] {
         let (mut w, i) = before_a_tree(seed);
         let (x, y) = (w.floor.things[i].x, w.floor.things[i].y);
         w.player.weapon = if blade { Weapon::ALL[0] } else { *Weapon::ALL.iter().find(|k| k.info().balls > 0).unwrap() };
         w.player.charges = 99;
         let mut blows = 0;
-        while w.floor.things[i].state == 0 && blows < 60 { w.step(&Input { attack: true, aim: Some(-std::f32::consts::FRAC_PI_2), ..Default::default() }); run(&mut w, 1.2, Input::default()); (w.player.x, w.player.y, w.player.face, w.player.charges) = (x, y + 1.2, -std::f32::consts::FRAC_PI_2, 99); blows += 1; }
-        println!("{:?}: {blows} blows", w.player.weapon);
+        while trunk(&w).is_none_or(|t| t.0 < 500) && blows < 60 {
+            assert!(!w.floor.things[i].gone, "it stands until it goes over");
+            w.step(&Input { attack: true, aim: Some(-std::f32::consts::FRAC_PI_2), ..Default::default() });
+            run(&mut w, 1.2, Input::default());
+            (w.player.x, w.player.y, w.player.face, w.player.charges) = (x, y + 1.2, -std::f32::consts::FRAC_PI_2, 99); blows += 1;
+        }
+        let whole = gem_matter::plan(gem_core::props::stance(&w.floor.things[i]).unwrap().0).slots.len();
+        println!("{:?}: {blows} blows, {:?} of {whole}", w.player.weapon, trunk(&w));
         assert!((3..=24).contains(&blows), "{blows} blows");
-        assert!(w.floor.flags[w.floor.idx(x, y)] & SOLID != 0, "it still stands in the way");
-        w.events.clear();
-        run(&mut w, 2., Input::default());
-        assert_eq!(w.floor.things[i].kind, ThingKind::Stump);
-        assert!(w.floor.flags[w.floor.idx(x, y)] & SOLID == 0);
-        let log = w.floor.things.iter().find(|t| t.kind == ThingKind::Log).expect("a log");
-        assert!(log.y < y - 1., "it fell north");
+        run(&mut w, 6., Input::default());
+        let (n, _, ty, h) = trunk(&w).expect("it lies there");
+        println!("lies: {:?}", trunk(&w));
+        assert!(ty < y - 0.5 && h < 1.2, "it fell north: {} and {h} high", ty - y);
+        assert!(n > whole / 8, "{n} of {whole}");
+        assert!(w.lost.iter().any(|l| gem_matter::green::is_tree(l.figure) && (l.at.0 - x).hypot(l.at.1 - y) < 0.4 && l.at.2 < 0.5) || !w.floor.things[i].gone, "its stump stands");
         assert_eq!(w.player.lives, 9);
     }
 }
@@ -58,7 +65,7 @@ fn who_stands_under_it_is_hurt() {
     let (mut w, i) = before_a_tree(1);
     w.player.y += 0.6;
     w.lab_fell(i, std::f32::consts::FRAC_PI_2);
-    run(&mut w, 2., Input::default());
+    run(&mut w, 4., Input::default());
     assert_eq!(w.player.lives, 8);
 }
 #[test]
@@ -100,7 +107,8 @@ fn a_tree_that_burns_leaves_a_black_stump_or_falls() {
     (w.player.x, w.player.y) = (22.5, 32.5);
     let (x, y) = (w.floor.things[i].x, w.floor.things[i].y);
     w.lab_light(x, y);
-    run(&mut w, 40., Input::default());
+    run(&mut w, 60., Input::default());
+    println!("{:?} gone {} and {:?}", w.floor.things[i].kind, w.floor.things[i].gone, trunk(&w));
     assert_eq!(w.floor.things[i].kind, ThingKind::Stump);
 }
 #[test]

@@ -154,7 +154,7 @@ impl Scene {
             // Up in its slot it is as far out of sight as a whole one.
             if s.cam.sees([x, y, 1.3], 2.4) { out.body(LEAVES | l.door as u32, figure(&w.floor, d), &l.body, g, 0., 0., |parts, _| { hang(&w.floor, d, parts); }); out.trim(g + gem_core::map::DOOR_H); }
         }
-        for l in &w.lost { if s.cam.sees([l.at.0, l.at.1, l.at.2], 1.2) { out.body(LOST | l.id, l.figure, &l.body, s.level.ground_at(l.at.0, l.at.1), 0., 0., |parts, _| parts.clone_from(&l.parts)); } }
+        for l in &w.lost { if s.cam.sees([l.at.0, l.at.1, l.at.2], if gem_matter::green::coarse(l.figure) > 1. { 2.6 } else { 1.2 }) { out.body(LOST | l.id, l.figure, &l.body, s.level.ground_at(l.at.0, l.at.1), 0., 0., |parts, _| parts.clone_from(&l.parts)); } }
     }
 
     fn creature(&mut self, m: &Mob, x: f32, y: f32, g: f32, s: &Shot, fx: &mut Fx, far: f32, out: &mut Grains) {

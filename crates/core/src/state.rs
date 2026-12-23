@@ -260,8 +260,6 @@ pub enum Ev {
     Clamp,
     /// Lightning. n: 1 if it came down there, 0 if it was a long way off.
     Thunder,
-    /// A tree comes down on the ground.
-    Timber,
     Notice,
 }
 

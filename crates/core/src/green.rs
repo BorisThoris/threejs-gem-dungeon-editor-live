@@ -1,17 +1,17 @@
 //! What is rooted in the open: grass and flowers, a height to every tile, and trees and bushes, which are things on the floor
 //! made of grains like any others. Grass is eaten, mown, trodden and burnt, and comes again; it swallows steps, hides what is
-//! small and whoever crouches in it, and carries fire when it is dry. A tree is chipped, falls the way it was struck, lies
-//! there, and leaves its stump. What the weather does is `sky`'s; what fire does is what it always did.
+//! small and whoever crouches in it, and carries fire when it is dry. A tree is cut
+//! through and goes over like whatever else is cut through: `shards`. What the weather does is `sky`'s; what fire does is what it always did.
 
-use crate::ether::{Cut, Grain};
+use crate::ether::Grain;
 use crate::land::Soil;
 use crate::map::*;
 use crate::nav::clear;
 use crate::sim::angle_gap;
 use crate::state::*;
 use crate::tuning::{DT, green::*};
-use gem_matter::{Part, R, Stuff, V, green::CUT};
-use std::f32::consts::{FRAC_PI_2, TAU};
+use gem_matter::{Figure, Stuff};
+use std::f32::consts::TAU;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Hash)]
 #[repr(u8)]
@@ -39,17 +39,12 @@ fn lumps(seed: u32, x: f32, y: f32) -> f32 {
 pub fn is_tree(k: ThingKind) -> bool { matches!(k, ThingKind::Oak | ThingKind::Pine | ThingKind::Birch) }
 /// Everything that is a thing and grew.
 pub fn is_wood(k: ThingKind) -> bool { is_tree(k) || matches!(k, ThingKind::Bush | ThingKind::Stump | ThingKind::Log) }
-/// How a falling tree has been falling for `t` seconds: slowly, and then not.
-fn tilt(t: f32) -> f32 { ((t / FALLS).clamp(0., 1.)).powf(2.6) * (FRAC_PI_2 - 0.08) }
-/// Leans a tree that is on its way down over its stump. `parts` stand in the world, their floor at `h`.
-pub(crate) fn lean(t: &Thing, h: f32, parts: &mut [Part]) {
-    if !is_tree(t.kind) || t.state != 1 { return; }
-    let (dir, a) = (t.n as f32 / 1000., tilt(t.t));
-    let (over, up, side) = (V(dir.cos(), dir.sin(), 0.), V(0., 0., 1.), V(-dir.sin(), dir.cos(), 0.));
-    let (s, c) = a.sin_cos();
-    let go = |v: V| { let (k, l, m) = (v.dot(over), v.dot(up), v.dot(side)); over * (k * c + l * s) + up * (l * c - k * s) + side * m };
-    let foot = V(t.x, t.y, h + CUT);
-    for p in parts.iter_mut().filter(|p| p.at.2 - h > CUT - 0.03) { *p = Part { at: foot + go(p.at - foot), turn: R(go(p.turn.0), go(p.turn.1), go(p.turn.2)) }; }
+/// How much of a thing a blow takes. It is so much stuff and no more, whatever is struck: of something whose grains are bigger,
+/// or that has more of them than any furniture, that is a smaller share.
+pub(crate) fn bite(f: Figure, all: f32) -> f32 {
+    let c = gem_matter::green::coarse(f);
+    if c <= 1. { return crate::tuning::wet::PROP_BITE; }
+    crate::tuning::wet::PROP_BITE * (BARREL / (all * c * c * c)).min(1.)
 }
 
 impl Floor {
@@ -211,7 +206,6 @@ impl World {
             t.high = (t.high + much / GROWS * (1. - 0.6 * t.burnt)).min(t.full * (1. - t.worn)).max(0.);
             if (t.high * 16.) as i32 != was { self.green.rev += 1; }
         }
-        self.trees_fall();
         self.trees_burn();
     }
     /// From a crown that burns, sparks go with the wind.
@@ -234,74 +228,6 @@ impl World {
     }
 
     // ------------------------------------------------------------ trees
-    /// Whether so little holds it up that it goes. `struck`: which way the last blow went.
-    pub(crate) fn tree_gives(&mut self, i: usize, p: &crate::props::Prop, struck: f32) -> bool {
-        let t = &self.floor.things[i];
-        if !is_tree(t.kind) || t.state != 0 { return false; }
-        let Some((f, _)) = crate::props::stance(t) else { return false };
-        let hangs = p.body.left as usize - p.body.adrift(f);
-        if hangs as f32 > p.body.left as f32 * 0.55 && !p.fell() { return false; }
-        self.tree_goes(i, struck);
-        true
-    }
-    /// Whatever would break a barrel at once brings a tree down, away from the player. Whether it was one.
-    pub(crate) fn tree_struck_down(&mut self, i: usize) -> bool {
-        let t = &self.floor.things[i];
-        if t.gone || !is_tree(t.kind) { return false; }
-        if t.state == 0 { if self.prop(i).is_none() { let p = self.unprop(i); self.props.push(p); } let t = &self.floor.things[i]; let a = (t.y - self.player.y).atan2(t.x - self.player.x); self.tree_goes(i, a); }
-        true
-    }
-    fn tree_goes(&mut self, i: usize, struck: f32) {
-        let t = &self.floor.things[i];
-        // With the blow, a little to one side, and with the wind.
-        let (x, y) = (t.x, t.y);
-        let w = self.wind_at(x, y);
-        let d = struck + (dice(self.floor.seed, i as u32, self.sim.beat) - 0.5) * 0.5;
-        let dir = (d.sin() + w.1 * 0.12).atan2(d.cos() + w.0 * 0.12);
-        let t = &mut self.floor.things[i];
-        (t.state, t.t, t.n) = (1, 0., (dir * 1000.) as i32);
-        self.emit(Ev::Groan, x, y, Stuff::Wood as usize as f32 + 0.9);
-        self.noise(x, y, 14., true);
-    }
-    fn trees_fall(&mut self) {
-        for i in 0..self.floor.things.len() {
-            let t = &mut self.floor.things[i];
-            if t.gone || t.state != 1 || !is_tree(t.kind) { continue; }
-            t.t += DT;
-            if t.t >= FALLS { self.tree_lands(i); }
-        }
-    }
-    /// It is down. Whoever stood under it knows it; its leaves are everywhere; the trunk lies there and the stump stands.
-    fn tree_lands(&mut self, i: usize) {
-        let (x, y, room, dir) = { let t = &self.floor.things[i]; (t.x, t.y, t.room, t.n as f32 / 1000.) };
-        let hot = self.props.iter().find(|p| p.thing == i).is_some_and(|p| p.body.hot > 0);
-        self.props.retain(|p| p.thing != i);
-        let (c, s) = (dir.cos(), dir.sin());
-        self.emit(Ev::Timber, x + c * 1.8, y + s * 1.8, 0.);
-        self.noise(x + c * 1.8, y + s * 1.8, 24., true);
-        let under = |px: f32, py: f32| { let (a, b) = ((px - x) * c + (py - y) * s, (py - y) * c - (px - x) * s); (0.5..3.4).contains(&a) && b.abs() < if a > 1.6 { 0.8 } else { 0.4 } };
-        if under(self.player.x, self.player.y) { self.hurt("a tree you felled", x, y); }
-        let mut mobs = std::mem::take(&mut self.mobs);
-        for m in mobs.iter_mut().filter(|m| m.fightable() && m.h < 1.5 && under(m.x, m.y)) { self.wound(m, TREE_HURTS, dir, 0.3, Cut::Ball { eye: V(m.x, m.y, 2.5), dir: V(0., 0., -1.) }); }
-        mobs.append(&mut self.mobs);
-        self.mobs = mobs;
-        for k in 0..70u32 {
-            let r = |j| dice(self.sim.beat ^ i as u32, k, j);
-            let (a, b, h) = (1.4 + 1.9 * r(1), (r(2) - 0.5) * 1.6, 0.2 + r(3) * 0.7);
-            let (gx, gy) = (x + c * a - s * b, y + s * a + c * b);
-            if !clear(&self.floor, x, y, gx, gy, false) { continue; }
-            let wood = k % 5 == 0;
-            let mut g = Grain::dust(gx, gy, h, ((r(4) - 0.5) * 2., (r(5) - 0.5) * 2., 1. + r(6)), if wood { Stuff::Wood } else { Stuff::Leaf }, if wood { [110, 80, 57] } else { leaf_rgb(Sort::Fern) });
-            g.heat = if hot { 1. } else { 0. };
-            self.free(g);
-        }
-        // The stump keeps its place. The log lies as far along as there is room for it.
-        self.unblock(x, y);
-        let t = &mut self.floor.things[i];
-        (t.kind, t.state, t.t, t.n, t.solid) = (ThingKind::Stump, 0, 0., 0, false);
-        let lies = [1.9, 1.5, 2.4].into_iter().map(|d| (x + c * d, y + s * d)).find(|p| { let i = self.floor.idx(p.0, p.1); self.floor.tiles[i] == Tile::Floor && self.floor.flags[i] & SOLID == 0 && clear(&self.floor, x, y, p.0, p.1, false) });
-        if let Some((lx, ly)) = lies { self.floor.add_thing(ThingKind::Log, lx, ly, room).face = dir - FRAC_PI_2; self.sim.dirty = true; if hot { self.ignite_by(lx, ly, 0., crate::blame::Spark::Stray); } }
-    }
     /// Fire has had all of it: a tree leaves a black stump.
     pub(crate) fn tree_burnt(&mut self, i: usize) -> bool {
         if !is_tree(self.floor.things[i].kind) { return false; }
@@ -314,28 +240,12 @@ impl World {
         self.emit(Ev::Consumed, x, y, ThingKind::Oak as usize as f32);
         true
     }
-    /// For the lab: fells one towards `dir` at once.
-    pub fn lab_fell(&mut self, i: usize, dir: f32) { if is_tree(self.floor.things[i].kind) { let p = self.unprop(i); self.props.push(p); self.tree_goes(i, dir); } }
+    /// For the lab: fells one towards `dir` at once, as a blast on its other side would.
+    pub fn lab_fell(&mut self, i: usize, dir: f32) { let t = &self.floor.things[i]; let from = (t.x - dir.cos(), t.y - dir.sin()); if is_tree(t.kind) { self.undermined(i, Some(from)); } }
 }
 fn leaf_rgb(s: Sort) -> [u8; 3] { match s { Sort::Reed => [150, 156, 84], Sort::Fern => [62, 104, 48], _ => [104, 140, 62] } }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn a_falling_tree_turns_over_its_stump_and_lies_down() {
-        assert!(tilt(0.) == 0. && tilt(FALLS) > 1.45 && tilt(FALLS) < FRAC_PI_2 && tilt(FALLS * 0.5) < 0.3);
-        let mut f = Floor::glade(1);
-        f.add_thing(ThingKind::Pine, 10.5, 30.5, 0);
-        let t = f.things.last_mut().unwrap();
-        (t.state, t.t, t.n) = (1, FALLS, (std::f32::consts::PI * 1000.) as i32);
-        let t = t.clone();
-        let mut parts = vec![];
-        crate::props::stand(&t, 0., &mut parts).unwrap();
-        let plan = gem_matter::plan(gem_matter::Figure::Pine);
-        let at: Vec<V> = plan.slots.iter().map(|s| parts[s.part as usize].put(s.at)).collect();
-        let west = at.iter().map(|p| p.0).fold(f32::MAX, f32::min);
-        let high = at.iter().map(|p| p.2).fold(f32::MIN, f32::max);
-        assert!(west < 8. && high < 2., "it reaches to {west} and stands {high}");
-    }
 }

@@ -119,7 +119,9 @@ fn each_way_goes_both_ways() {
         assert!(steps[id(f, f.exit)] < u16::MAX, "seed {seed} way {by}: no way on");
         if by > 0 {
             assert_ne!(f.rooms[f.room_of(f.start.0, f.start.1) as usize].kind, RoomKind::Start);
-            near.push(w.mobs.iter().map(|m| ((m.x - f.start.0).hypot(m.y - f.start.1) * 10.) as i32).min().unwrap_or(999));
+let off = |m: &Mob| (m.x - f.start.0).hypot(m.y - f.start.1);
+            for m in w.mobs.iter().filter(|m| m.fightable() && off(m) < 5.) { panic!("seed {seed} way {by}: a {:?} waits {:.1} from the stair", m.kind, off(m)); }
+            near.extend(w.mobs.iter().filter(|m| m.kind == MobKind::Warden).map(|m| off(m) as i32));
         }
         let again = World::resume(w.checkpoint()).expect("loads");
         assert_eq!((again.floor.start, again.ways, again.floor.things.len()), (w.floor.start, w.ways, w.floor.things.len()));
@@ -134,8 +136,8 @@ fn each_way_goes_both_ways() {
         assert!(w.seed != seed && w.player.gems == Delver::ALL[0].info().gems && w.ways.dives == 2);
     } }
     near.sort();
-    println!("nearest creature to where one comes in, tenths of a tile: {near:?}");
-    assert!(near[0] >= 25, "somebody is waiting at the back door: {near:?}");
+    println!("tiles from the back stair to the Warden: {near:?}");
+    assert!(near[0] >= 12, "it is waiting at the back door: {near:?}");
 }
 
 /// What was opened stays open, through a dive and through a save.

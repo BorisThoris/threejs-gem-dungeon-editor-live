@@ -87,7 +87,7 @@ pub enum ThingKind {
     /// A gate in a wall with something held back behind it: `n` says what, see `store`. The rest is `support`: a post under a bad
     /// roof, a lamp on a rope, the cleat the rope is made fast to, and boards over a hole.
     Sluice, Post, Lamp, Cleat, Boards,
-    /// What is rooted in the open (`crate::green`). A tree's `state` is 1 while it falls, towards `n` thousandths of a radian; a stump's `n` is 1 if fire left it.
+    /// What is rooted in the open (`crate::green`). A stump's `n` is 1 if fire left it.
     Oak, Pine, Birch, Bush, Stump, Log,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]

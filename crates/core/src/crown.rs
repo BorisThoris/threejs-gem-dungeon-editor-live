@@ -97,7 +97,7 @@ impl World {
             let k = 1. / dx.hypot(dy).max(0.3);
             let rng = self.rng();
             let (v, spin) = (V(dx * k * rng.between(1.4, 2.4), dy * k * rng.between(1.4, 2.4), rng.between(1., 2.2)), V(rng.between(-3., 3.), rng.between(-3., 3.), rng.between(-2., 2.)));
-            self.lost.push(Lost { id, figure: f, body, parts, at: mid + shift, v, spin, rests: false, t: 0., owner, suit: None });
+            self.lost.push(Lost { id, figure: f, body, parts, at: mid + shift, v, spin, rests: false, t: 0., owner, suit: None, shard: None });
         }
     }
     /// Its feet are in something, as `is` has it: they reach further out than its middle.
@@ -328,7 +328,7 @@ impl World {
             self.noise(m.x, m.y, noise::BAR, false);
             self.emit(Ev::CrownReels, m.x, m.y, 1.);
             match post {
-                Some(i) => self.give_way(i),
+                Some(i) => { self.undermined(i, Some((m.x, m.y))); self.give_way(i) }
                 None => if let Some(at) = crate::building::meets(&self.floor, m.x, m.y, b.crown.to, RAM_WIDE + 1.) { self.mar(at, 1.4, WALL_MARRED); self.rain(m.x + c * RAM_WIDE, m.y + s * RAM_WIDE, 0.6, 3., 60); },
             }
             return self.crown_reels(b, m, if post.is_some() { STUNNED } else { DAZED });

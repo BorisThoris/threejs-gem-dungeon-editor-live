@@ -55,7 +55,6 @@ pub fn manner(ev: Ev) -> Manner {
         CrownLoses | CrownReels => (8, 9., 0.4),
         Cry | Click | Clamp => (4, 6., 0.),
         Thunder => (6, 30., 0.2),
-        Timber => (5, 14., 0.),
         ReaperComes | ReaperStrikes => (8, 9., 0.4),
         SentryAlarm | HarrierCome | HarrierDive | SentrySees | BoneRise => (7, 7., 0.25),
         GrateDrop | GrateBreak | BarHit | Smash | BatsBurst | Rattle | Echo | WallOpen | WallFall | PillarGives | RoofFall | DoorFall | FlagFall | ArenaStart => (6, 7., 0.2),
@@ -800,13 +799,6 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
             let (near, at) = if m.n > 0.5 { (1., 0.) } else { (0.45, 1.6) };
             if near > 0.9 { k.hiss(High, 2400., 900., 0.7, 0.001, 0.12, 0.6); k.thump(120., 30., 0.5, 1.); }
             for i in 0..4 { let w = 0.35 * i as f32 + 0.2 * k.roll(); k.t(Tone { src: Noise, pass: Some(Low), c: 260. * near + 90., cto: 60., ct: 1.6, q: 0.8, a: 0.05 + 0.1 * i as f32, h: 0.3, d: 1.5, amp: near * (0.9 - 0.18 * i as f32), at: at + w, ..T }); }
-        }
-        // Leaves all along it, and then the trunk.
-        Timber => {
-            k.hiss(Band, 3200., 700., 0.6, 0.05, 0.5, 0.6);
-            touch::strike(k, Touch { on: Stuff::Wood, size: 1., force: 1., ..Default::default() }, 0.9, 0.1);
-            k.thump(90., 34., 0.35, 0.9);
-            k.grit(70., 2100., 0.3, 0.8, 0.5, 0.12);
         }
         Notice => k.t(Tone { src: Noise, pass: Some(Band), c: 3200., q: 1.2, a: 0.006, d: 0.035, amp: 0.1, ..T }),
     }

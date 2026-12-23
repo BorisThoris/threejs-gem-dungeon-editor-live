@@ -19,7 +19,7 @@ impl Prop {
     /// As it was made, but for what has run out of it.
     pub(crate) fn make_whole(&mut self, f: Figure) { (self.body, self.hole, self.sunk, self.rests, self.speed) = (Body::of(f, true, self.body.rev), (0., 0.), 0., 0., 0.); }
     /// Too little is left of it to stand.
-    pub(crate) fn fell(&self) -> bool { self.body.left as f32 / (self.body.skin.len() as f32) < PROP_STANDS || self.body.share(Zone::Heart) < 0.2 }
+    pub(crate) fn fell(&self) -> bool { (self.body.left as f32) < self.body.skin.len() as f32 * PROP_STANDS }
     /// It rests on the lowest of what is left of it, as `parts` has it stand now. A splinter or two will not carry it.
     pub(crate) fn settle(&mut self, f: Figure, parts: &[Part]) {
         // What is in a wall does not come down with what was under it.
@@ -46,7 +46,6 @@ pub fn stand(t: &Thing, sunk: f32, parts: &mut Vec<Part>) -> Option<Figure> {
     let turn = yaw(face);
     pose(f, Act::Idle, 0., parts);
     for q in parts.iter_mut() { *q = Part { at: turn.go(q.at) + V(t.x, t.y, -sunk), turn: turn.then(q.turn) }; }
-    crate::green::lean(t, -sunk, parts);
     Some(f)
 }
 pub fn askew(t: &Thing) -> f32 { t.face + ((t.id * 37 % 11) as f32 - 5.) * 0.05 }
@@ -72,24 +71,21 @@ impl World {
         let t = &self.floor.things[i];
         let (x, y, kind) = (t.x, t.y, t.kind);
         let Some((f, _)) = stance(t) else { return self.smash(i) };
-        // One that is on its way down is let go.
-        if crate::green::is_tree(kind) && t.state == 1 { return; }
         if t.gone || kind == ThingKind::Sluice && t.on || self.building.falls.iter().any(|f| f.thing == i) { return; }
         let mut p = self.unprop(i);
         stand(&self.floor.things[i], p.sunk, &mut self.sim.pose);
         let all = p.body.skin.len() as f32;
-        let share = (damage as f32 * match kind { ThingKind::Pillar => crate::tuning::building::PILLAR_BITE, ThingKind::Statue => crate::tuning::secrets::STATUE_BITE, ThingKind::Ore => crate::tuning::secrets::SEAM_BITE[crate::secrets::Ore::of(&self.floor.things[i]) as usize], k if crate::green::is_tree(k) => crate::tuning::green::TREE_BITE, _ => PROP_BITE } * all / p.body.left.max(1) as f32).min(1.);
-        let blow = Blow { share, cut, push: (angle.cos(), angle.sin()), at: V(x, y, 0.4), iron: false, built: true, weight: 0, who: None };
+        let share = (damage as f32 * match kind { ThingKind::Pillar => crate::tuning::building::PILLAR_BITE, ThingKind::Statue => crate::tuning::secrets::STATUE_BITE, ThingKind::Ore => crate::tuning::secrets::SEAM_BITE[crate::secrets::Ore::of(&self.floor.things[i]) as usize], _ => crate::green::bite(f, all) } * all / p.body.left.max(1) as f32).min(1.);
+        let blow = Blow { share, cut, push: (angle.cos(), angle.sin()), at: V(x, y, 0.4), iron: false, built: true, apart: kind != ThingKind::Ore, weight: 0, who: None };
         self.carve(f, &mut p.body, &blow, |_| false);
-        p.settle(f, &self.sim.pose);
+        let fell = kind != ThingKind::Ore && { let face = yaw(stance(&self.floor.things[i]).expect("furniture").1); self.comes_apart(f, &mut p.body, face, V(angle.cos(), angle.sin(), 0.)) };
         (p.hole.0, p.hole.1) = (x - angle.cos() * 0.45, y - angle.sin() * 0.45);
         self.noise(x, y, crate::tuning::noise::HIT, true);
-        let tree = crate::green::is_tree(kind);
-        if tree && !self.tree_gives(i, &p, angle) { let to = self.within(x, y); let parts = std::mem::take(&mut self.sim.pose); self.come_down(f, &mut p.body, &parts, to); self.sim.pose = parts; }
-        let falls = !tree && p.fell();
+        let falls = p.fell() || if kind == ThingKind::Ore { p.body.share(Zone::Heart) < 0.2 } else { fell && !self.bears(f, &p.body) && self.building.rests.iter().any(|r| r.on == crate::support::On::Thing(i)) };
         let ball = matches!(cut, Cut::Ball { .. });
         if kind == ThingKind::Ore { self.dug(i, &p.body, ball); } else if self.secrets.inside(i).is_some() { self.jogs(i); }
         self.props.push(p);
+        if falls && !holds_roof(kind) { self.leaves_stump(i); }
         if falls { match kind { k if holds_roof(k) => self.give_way(i), ThingKind::Ore => self.torn_out(i, if ball { crate::tuning::secrets::BALL } else { crate::tuning::secrets::BLADE }), _ => self.smash(i) } }
     }
 
@@ -126,7 +122,9 @@ impl World {
         if turn % (PROP_BURNS * 3) == 0 {
             let to = self.within(x, y);
             let away = p.thing as f32 * 2.4;
-            if !self.tree_gives(p.thing, p, away) && self.floor.things[p.thing].state != 1 { self.come_down(f, &mut p.body, &parts, to); }
+            // What is as big as a tree goes over when it is burnt through; a chair falls to crumbs.
+            if gem_matter::green::coarse(f) > 1. { self.sim.pose = parts; self.comes_apart(f, &mut p.body, yaw(stance(&self.floor.things[p.thing]).map_or(0., |s| s.1)), V(away.cos(), away.sin(), 0.) * 0.2); return; }
+            self.come_down(f, &mut p.body, &parts, to);
         }
         self.sim.pose = parts;
     }
