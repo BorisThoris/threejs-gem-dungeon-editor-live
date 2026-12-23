@@ -226,7 +226,9 @@ impl World {
             let r = |k| dice(beat, k, (f.x * 512 + f.y) as u32);
             let (a, d) = (r(1) * TAU, 1.2 + r(2));
             let (tx, ty) = (x + a.cos() * d + w.0 * 0.5, y + a.sin() * d + w.1 * 0.5);
-            self.free(Grain { heat: 1., ..Grain::dust(x, y, 2., ((tx - x) * 0.8, (ty - y) * 0.8, 0.8), Stuff::Leaf, [240, 120, 40]) });
+            let mut g = Grain::dust(x, y, 2., ((tx - x) * 0.8, (ty - y) * 0.8, 0.8), Stuff::Leaf, [240, 120, 40]);
+            g.heat = 1.;
+            self.free(g);
             if r(3) < SPARKS * self.dry() && clear(&self.floor, x, y, tx, ty, false) { let by = self.lit_by(f.x, f.y); self.ignite_by(tx, ty, 0., by); }
         }
     }
@@ -289,7 +291,9 @@ impl World {
             let (gx, gy) = (x + c * a - s * b, y + s * a + c * b);
             if !clear(&self.floor, x, y, gx, gy, false) { continue; }
             let wood = k % 5 == 0;
-            self.free(Grain { heat: if hot { 1. } else { 0. }, ..Grain::dust(gx, gy, h, ((r(4) - 0.5) * 2., (r(5) - 0.5) * 2., 1. + r(6)), if wood { Stuff::Wood } else { Stuff::Leaf }, if wood { [110, 80, 57] } else { leaf_rgb(Sort::Fern) }) });
+            let mut g = Grain::dust(gx, gy, h, ((r(4) - 0.5) * 2., (r(5) - 0.5) * 2., 1. + r(6)), if wood { Stuff::Wood } else { Stuff::Leaf }, if wood { [110, 80, 57] } else { leaf_rgb(Sort::Fern) });
+            g.heat = if hot { 1. } else { 0. };
+            self.free(g);
         }
         // The stump keeps its place. The log lies as far along as there is room for it.
         self.unblock(x, y);
@@ -324,7 +328,7 @@ mod tests {
         let mut f = Floor::glade(1);
         f.add_thing(ThingKind::Pine, 10.5, 30.5, 0);
         let t = f.things.last_mut().unwrap();
-        (t.state, t.t, t.n) = (1, FALLS, (PI * 1000.) as i32);
+        (t.state, t.t, t.n) = (1, FALLS, (std::f32::consts::PI * 1000.) as i32);
         let t = t.clone();
         let mut parts = vec![];
         crate::props::stand(&t, 0., &mut parts).unwrap();
