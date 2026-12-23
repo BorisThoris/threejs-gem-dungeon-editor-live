@@ -84,10 +84,10 @@ impl World {
             if t.kind == ThingKind::Sporecap { caps.push(i); }
             if t.gone || t.kind != ThingKind::Mushroom || self.growth.cells.len() > SOWN { continue; }
             let roll = dice(i as u32, self.seed);
-            if roll % 3 == 0 { self.growth_sow(Stuff::Fungus, x, y, 9.); }
+            if roll.is_multiple_of(3) { self.growth_sow(Stuff::Fungus, x, y, 9.); }
             // Some of them are not mushrooms.
             let far = |a: (f32, f32), d: f32| (a.0 - x).hypot(a.1 - y) > d;
-            if roll / 3 % 6 == 0 && caps.len() < CAPS_MAX && far(start, 6.) && self.floor.rooms[r].kind == RoomKind::Normal && self.floor.doors.iter().all(|d| far(d.center(), 1.8)) && caps.iter().all(|c| far((self.floor.things[*c].x, self.floor.things[*c].y), 3.)) {
+            if (roll / 3).is_multiple_of(6) && caps.len() < CAPS_MAX && far(start, 6.) && self.floor.rooms[r].kind == RoomKind::Normal && self.floor.doors.iter().all(|d| far(d.center(), 1.8)) && caps.iter().all(|c| far((self.floor.things[*c].x, self.floor.things[*c].y), 3.)) {
                 self.floor.things[i].kind = ThingKind::Sporecap;
                 caps.push(i);
             }
@@ -104,7 +104,7 @@ impl World {
 
     /// What there is here for it to live on, if anything.
     fn growth_food(&self, s: Stuff, x: f32, y: f32) -> Option<Stuff> {
-        if let Some((on, _)) = self.pools.at(x, y) { if feeds(s, on) { return Some(on); } }
+        if let Some((on, _)) = self.pools.at(x, y) && feeds(s, on) { return Some(on); }
         if feeds(s, Stuff::Water) && self.by_water(x, y, 0.7) { return Some(Stuff::Water); }
         let at = self.growth.cell(x, y);
         self.sim.rot.binary_search_by_key(&at, |r| r.0).ok().map(|i| self.sim.rot[i].1).filter(|on| feeds(s, *on))
@@ -113,7 +113,7 @@ impl World {
     pub(crate) fn growth_step(&mut self) {
         self.caps_step();
         if self.growth.cells.is_empty() { return; }
-        if self.sim.beat % 32 == 0 { self.growth_rot(); self.growth_glows(); }
+        if self.sim.beat.is_multiple_of(32) { self.growth_rot(); self.growth_glows(); }
         for _ in 0..self.growth.cells.len().div_ceil(LOOKS) {
             if self.growth.cells.is_empty() { break; }
             let i = self.growth.next % self.growth.cells.len();
@@ -138,7 +138,7 @@ impl World {
         self.growth.cells[i].deep = (c.deep + THICKENS).min(1.);
         // Thick enough, it puts out a runner now and then, and it takes where there is more of the same.
         let roll = dice(c.at, self.sim.beat);
-        if c.deep < 0.5 || roll % RUNNERS != 0 || self.growth.cells.len() >= GROWTH_MAX { return; }
+        if c.deep < 0.5 || !roll.is_multiple_of(RUNNERS) || self.growth.cells.len() >= GROWTH_MAX { return; }
         let k = 1. / CELLS as f32;
         let (dx, dy) = [(k, 0.), (-k, 0.), (0., k), (0., -k)][(roll / RUNNERS % 4) as usize];
         let (nx, ny) = (x + dx, y + dy);

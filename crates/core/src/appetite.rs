@@ -79,7 +79,7 @@ impl World {
             let (px, py) = (m.x, m.y);
             self.go(m, (m.x + a.cos(), m.y + a.sin()), n.runs, 0.18);
             // Against a wall, along it.
-            if (m.x - px).hypot(m.y - py) < n.runs * DT * 0.3 { let side = if m.id % 2 == 0 { 1.4 } else { -1.4 }; self.go(m, (m.x + (a + side).cos(), m.y + (a + side).sin()), n.runs, 0.18); }
+            if (m.x - px).hypot(m.y - py) < n.runs * DT * 0.3 { let side = if m.id.is_multiple_of(2) { 1.4 } else { -1.4 }; self.go(m, (m.x + (a + side).cos(), m.y + (a + side).sin()), n.runs, 0.18); }
             if d < PREY_FEELS && self.time > m.wits.squeals_at { m.wits.squeals_at = self.time + 2.; self.emit(Ev::RatSqueak, m.x, m.y, 0.); }
             return;
         }
@@ -161,7 +161,7 @@ impl World {
         let Some(t) = self.floor.things.iter().find(|t| t.kind == ThingKind::Nest && !t.gone).map(|t| (t.x, t.y)) else { return false };
         if (t.0 - m.x).hypot(t.1 - m.y) < 0.9 { self.appetite_drops(m); m.wits.hungry_at = self.time + RESTS; return true; }
         m.wits.full_until = self.time + KEEPS;
-        self.to_the_nest(m, t, 2.6)
+        self.appetite_to_nest(m, t, 2.6)
     }
     /// Lets fall all it has. Not one grain of it is lost.
     pub(crate) fn appetite_drops(&mut self, m: &mut Mob) {

@@ -371,7 +371,7 @@ impl World {
     }
 
     pub(crate) fn runs_from_player(&self, m: &mut Mob, speed: f32) -> bool { self.follow(m, Way::FromPlayer, speed, 0.18) }
-    pub(crate) fn to_the_nest(&mut self, m: &mut Mob, (x, y): (f32, f32), speed: f32) -> bool {
+    pub(crate) fn appetite_to_nest(&mut self, m: &mut Mob, (x, y): (f32, f32), speed: f32) -> bool {
         let rev = self.sim.rev;
         let s = &mut self.sim;
         if s.nest_rev != rev { s.nest_rev = rev; s.to_nest.flood(x, y, &s.walk, FAR - 1); }
