@@ -324,7 +324,7 @@ fn broken(at: vec3f, out_: vec3f, base: f32, built: i32, gx: vec2f, gy: vec2f, c
     let much = f32(behind >> 6u); let root = vec3f(f32((behind >> 4u) & 3u), f32((behind >> 2u) & 3u), f32(behind & 3u)) / 3.0;
     let beyond = root * root * (0.4 + 0.2 * much); let shine = 0.12 + 0.17 * much;
     // The deepest of the holes it is in.
-    var deep = -1.0; var off = vec2f(0.0); var grains = 0.0;
+    var deep = -1.0; var off = vec2f(0.0); var grains = 0.0; var half = 1.0;
     if (cracked || behind > 0u) {
         // Cracked through: a web of dark lines that widens with every blow. One that hides a room has only the light in it.
         let worn = select(0.0, clamp((tile.r * 255.0 - 140.0) / 90.0, 0.0, 1.0), cracked);
@@ -340,7 +340,7 @@ fn broken(at: vec3f, out_: vec3f, base: f32, built: i32, gx: vec2f, gy: vec2f, c
             let s = stone(i);
             let d = (vec2f(along, p.y - base) - s.xy - 0.08 * (vec2f(hash(vec2f(t) + f32(i)), hash(vec2f(t) + f32(i) + 40.0)) - 0.5)) / s.zw;
             let e = 1.0 - max(abs(d.x), abs(d.y)) + rough * 0.45;
-            if (e > deep) { deep = e; off = d; }
+            if (e > deep) { deep = e; off = d; half = s.w * GRAINS; }
             grains = max(grains, ceil(e * min(s.z, s.w) * GRAINS));
         }
     }
@@ -352,16 +352,23 @@ fn broken(at: vec3f, out_: vec3f, base: f32, built: i32, gx: vec2f, gy: vec2f, c
             if (c.b == 0.0) { break; }
             if (i32(c.a * 255.0 + 0.5) / 64 != side) { continue; }
             let d = (vec2f(along, p.y) - vec2f(c.r, c.g * 8.0 - 1.0)) / (c.b * 0.5);
-            let e = 1.0 - length(d) + rough * 0.6;
-            if (e > deep) { deep = e; off = d; }
+            let e = 1.0 - length(d) + rough * 0.9;
+            if (e > deep) { deep = e; off = d; half = c.b * 0.5 * GRAINS; }
             if (e > 0.0) { grains = max(grains, min(ceil(sqrt(min(e, 1.0)) * c.b * GRAINS), 12.0)); }
         }
     }
     if (deep > 0.0) {
-        // Hollow: it leans to its middle on every side. What lies there, so many grains in, and less light on it the further in and the nearer under its upper lip.
-        let dark = clamp(0.15 + grains * 0.09 + max(off.y, 0.0) * 0.5, 0.0, 1.0);
-        o.color = inner(built, uv, gx, gy, grains) * mix(1.0, 0.22, floor(dark * 4.0 + 0.5) / 4.0);
-        o.n = normalize(out_ - (across * off.x + vec3f(0.0, 0.0, off.y)) * 0.9);
+        // The light comes from above and before it. How far below its upper rim a grain lies, and how far over its lower one: what
+        // is further in than it is below the rim has no light, and the ledge at the bottom has most of it.
+        let rim = sqrt(max(1.0 - off.x * off.x, 0.0));
+        let below = (rim - off.y) * half; let over = (rim + off.y) * half;
+        var lit = 0.4;
+        if (below < grains * 0.4) { lit = 0.04; } else if (below < grains * 0.85) { lit = 0.12; } else if (grains > 5.0) { lit = 0.22; }
+        if (below > grains * 0.6) { if (over < 2.2) { lit = 1.4; } else if (over < 3.6) { lit = 0.5; } }
+        o.color = inner(built, uv, gx, gy, grains) * lit;
+        // Its floor faces out of the wall; only its sides lean, so that no middle stands out round.
+        let side_ = smoothstep(0.55, 0.9, length(off));
+        o.n = normalize(out_ - (across * off.x + vec3f(0.0, 0.0, off.y)) * select(0.9, 0.25, off.y < 0.0) * side_);
         o.whole = 0.0; o.gloss = DRY; o.glow = 0.0;
         // What came loose lies on the lower lip.
         if (off.y < -0.3 && hash(floor(q / vec2f(2.0, 1.0)) + 71.0) > 0.45 + 0.5 * (off.y + 1.0)) { o.color = fresh * (0.55 + 0.5 * hash(q + 13.0)); o.n = normalize(out_ + vec3f(0.0, 0.0, 1.2)); }

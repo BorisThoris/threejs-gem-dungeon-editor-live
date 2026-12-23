@@ -170,18 +170,28 @@ fn carved(u: i32, v: i32, b: &Block) -> Option<Bit> {
             2..=7 if (1..=4).contains(&t) && tooth(0) > 0.025 => cut(out + if t == 1 || t == 4 || y == 2 { 4.2 } else { 5. } - chip, (tooth(1) - 0.5) * 0.9 + 0.2),
             2..=7 => cut(out + 0.6, -1.4), _ => cut(out + 0.4, -0.6 + wear) };
     }
-    // From over the foot to under the teeth, as one cut.
-    let across = (u.rem_euclid(ROUND)).rem_euclid(BAY) - PIER.0;
-    let (from, to) = ((PLINTH + 1) * BLOCK + 5, BAND * BLOCK - 5);
-    if (8..=16).contains(&across) && (from..to).contains(&v) {
-        // Hacked out with a pick, slantwise, and sooted from whatever once burnt in it: the most under its head.
-        let row = v + across / 2;
-        let hit = dice(row.div_euclid(5) + ROUND * (u.rem_euclid(ROUND) / BAY), across / 5, 75) > 0.45;
-        let mark = if !hit { 0. } else { match row.rem_euclid(5) { 0 => -0.8, 1 => 0.5, _ => 0. } };
-        let soot = ((v - from) as f32 / (to - from) as f32 * 1.5 - 0.6).clamp(0., 1.) * (0.6 + noise(u, v, 40, 24, 76));
-        return cut(if mark < 0. { 0. } else { 0.6 }, -0.7 + wear * 0.8 + mark - soot);
+    // Down one pier runs a slot, from over its foot to under the teeth. That of the next was shorter, and has been walled up.
+    let (across, shut) = (u.rem_euclid(BAY) - PIER.0, u.rem_euclid(ROUND) >= BAY);
+    if !(8..=16).contains(&across) { return None; }
+    let (from, to) = if shut { (4 * BLOCK - 3, 6 * BLOCK + 5) } else { ((PLINTH + 1) * BLOCK + 5, BAND * BLOCK - 5) };
+    if !(from..to).contains(&v) { return None; }
+    if shut {
+        // Whatever stones were at hand, set in much mortar; one of them has dropped out.
+        let (row, y, a) = ((v - from) / 7, (v - from) % 7, across - 8);
+        let split = 3 + (dice(row, 0, 77) * 4.) as i32;
+        let right = a > split;
+        let gone = row == 3 && right;
+        if gone { return cut(-1.5, -1.6); }
+        if y == 0 || a == split && row != 1 { return Some(Bit { of: Of::Mortar, stone: 0, high: 0.6, tone: 0.1 + wear * 0.6 }); }
+        let own = dice(row * 2 + right as i32, 1, 77);
+        return cut(1.4 + own - if y == 1 || y == 6 || a == 0 || a == 8 { 0.7 } else { 0. }, (own - 0.5) * 1.3 - 0.35 + wear * 0.8);
     }
-    None
+    // Hacked out with a pick, slantwise, and sooted from whatever once burnt in it: the most under its head.
+    let row = v + across / 2;
+    let hit = dice(row.div_euclid(5), across / 5, 75) > 0.45;
+    let mark = if !hit { 0. } else { match row.rem_euclid(5) { 0 => -0.8, 1 => 0.5, _ => 0. } };
+    let soot = ((v - from) as f32 / (to - from) as f32 * 1.5 - 0.6).clamp(0., 1.) * (0.6 + noise(u, v, 40, 24, 76));
+    cut(if mark < 0. { 0. } else { 0.6 }, -0.7 + wear * 0.8 + mark - soot)
 }
 
 /// Coffers between moulded ribs, a boss where the ribs cross. A rib is one long stone from boss to boss; a coffer is closed by
@@ -243,8 +253,10 @@ mod tests {
     }
     #[test]
     fn no_joint_runs_through_a_slot() {
-        let mut n = 0;
-        for bay in 0..2 { for v in 45..75 { for a in 8..=16 { let g = page(1, Deep::Face).at(bay * BAY + PIER.0 + a, v); assert!(g.of == Of::Stone && g.out < 0.02, "{a} {v}"); n += 1; } } }
-        assert_eq!(n, 2 * 30 * 9);
+        let of = |bay: i32, v: i32, a: i32| page(1, Deep::Face).at(bay * BAY + PIER.0 + a, v);
+        for v in 45..75 { for a in 8..=16 { let g = of(0, v, a); assert!(g.of == Of::Stone && g.out < 0.02, "{a} {v}"); } }
+        // The next pier has none that is open: nearly all of it is filled again.
+        let filled = (45..75).flat_map(|v| (8..=16).map(move |a| (v, a))).filter(|(v, a)| of(1, *v, *a).out > 0.).count();
+        assert!(filled > 200 && filled < 270, "{filled}");
     }
 }

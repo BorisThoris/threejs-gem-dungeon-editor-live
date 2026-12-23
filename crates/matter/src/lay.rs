@@ -143,7 +143,7 @@ pub fn rough(u: i32, v: i32) -> f32 {
 /// stone breaks away and is not worn away, and its middle is as deep as the hole is wide: a good one gets at the rubble.
 pub fn sunk(u: i32, v: i32, along: f32, high: f32, r: f32) -> i32 {
     let (x, y) = (((u as f32 + 0.5) * GRAIN - along) / r, ((v as f32 + 0.5) * GRAIN + LOWEST - high) / r);
-    let deep = 1. - (x * x + y * y).sqrt() + rough(u, v) * 0.6;
+    let deep = 1. - (x * x + y * y).sqrt() + rough(u, v) * 0.9;
     // No deeper than a block: what is behind that may be gone already.
     if deep > 0. { ((deep.min(1.).sqrt() * 2. * r / GRAIN).ceil() as i32).min(BLOCK) } else { 0 }
 }
@@ -357,11 +357,13 @@ mod tests {
         assert!(share(Deep::Core, Of::Mortar) > 0.12 && share(Deep::Core, Of::Stone) > 0.4, "{}", share(Deep::Core, Of::Mortar));
         assert!(share(Deep::Earth, Of::Earth) > 0.7);
         // The same stones at the face and behind it, but where a tooth or a string was cut over a joint's corner.
-        let (mut both, mut over) = (0, 0);
+        let (mut both, mut over, mut filled) = (0, 0, 0);
         for (f, b) in page(1, Deep::Face).all().iter().zip(page(1, Deep::Body).all()) {
-            if f.stone > 0 && b.stone > 0 { assert_eq!(f.stone, b.stone); both += 1; } else if f.stone != b.stone { assert!(f.stone > 0); over += 1; }
+            if f.stone > 0 && b.stone > 0 { assert_eq!(f.stone, b.stone); both += 1; } else if f.stone != b.stone { if f.stone > 0 { over += 1; } else { filled += 1; } }
         }
         assert!(over * 50 < both, "{over} of {both}");
+        // The one thing with joints of its own is what the slot of a pier has been walled up with.
+        assert!((1..100).contains(&filled), "{filled}");
     }
     #[test]
     fn only_whole_colours() {
@@ -407,7 +409,7 @@ mod tests {
     #[test]
     fn stone_lies_where_it_lay() {
         let sum = |all: &mut dyn Iterator<Item = u32>| all.flat_map(u32::to_le_bytes).fold(0x811c_9dc5u32, |h, k| (h ^ k as u32).wrapping_mul(0x0100_0193));
-        for (side, want) in [(Side::Wall, [3648480649, 3952044073, 3337721117, 2856234217, 867637102]), (Side::Floor, [2390369012, 3337721117, 3337721117, 2856234217, 1106644677]), (Side::Ceiling, [1849628582, 3337721117, 3337721117, 2856234217, 3404246296])] {
+        for (side, want) in [(Side::Wall, [3819674708, 3952044073, 3337721117, 2856234217, 1585403522]), (Side::Floor, [2390369012, 3337721117, 3337721117, 2856234217, 1106644677]), (Side::Ceiling, [1849628582, 3337721117, 3337721117, 2856234217, 3404246296])] {
             let mut own: Vec<u32> = Deep::ALL.iter().map(|d| sum(&mut leaf(side, 1, *d).all().iter().flat_map(|g| {
                 let ([r, gr, b], [x, y, z]) = (g.rgb.map(u32::from), g.normal.map(f32::to_bits));
                 [g.of as u32, g.stone as u32, r, gr, b, x, y, z, g.out.to_bits()]
