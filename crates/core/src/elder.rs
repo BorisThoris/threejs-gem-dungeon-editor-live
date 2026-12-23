@@ -109,7 +109,7 @@ impl World {
     }
     /// A blow at whatever of it is in front. Says whether there was any.
     pub(crate) fn elder_struck(&mut self, i: usize, face: f32, reach: f32, damage: i32, thrust: bool, lit: bool) -> bool {
-        let Some((k, _)) = self.elder_met(i, face, reach, WIDE) else { return false };
+        let Some((k, _)) = self.elder_met(i, face, reach + DOWN, WIDE) else { return false };
         if lit { self.elder_lit(i, k); }
         let cut = self.aimed(face, thrust);
         self.chip(i, damage, face, cut);
@@ -140,8 +140,12 @@ impl World {
         let Some(i) = self.floor.things.iter().position(|t| is_elder(t.kind) && !t.gone && (t.x - x).hypot(t.y - y) < 1.) else { return };
         let mut top = (0, 0.);
         elder_spots(&self.floor.things[i], |k, q| if q.2 > top.1 && self.elder_holds(i, k) { top = (k, q.2); });
-        self.elder_lit(i, top.0);
+        let Some(at) = self.elder_at(i, top.0) else { return };
+        let mut round = vec![];
+        elder_spots(&self.floor.things[i], |k, q| if (q - at).len() < BOLT { round.push(k); });
+        for k in round { self.elder_lit(i, k); }
     }
+    fn elder_at(&self, i: usize, k: usize) -> Option<V> { let mut at = None; elder_spots(&self.floor.things[i], |j, q| if j == k { at = Some(q); }); at }
     /// Fire on it, for one elder after the other.
     pub(crate) fn elders_burn(&mut self) {
         for i in 0..self.floor.things.len() {

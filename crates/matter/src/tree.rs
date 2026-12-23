@@ -29,7 +29,8 @@ pub struct Leaves { pub ramp: Ramp, /// How far from each other the sprays are, 
 #[derive(Clone, Copy)]
 pub struct Bark { pub ramp: Ramp, pub twig: Ramp, pub ridges: f32, pub deep: f32, /// White, with dark marks across.
     pub birch: bool, /// How thick its foot is against its trunk, and how high that goes.
-    pub flare: f32, pub high: f32 }
+    pub flare: f32, pub high: f32, /// How coarse it is, against others.
+    pub big: f32 }
 
 /// A grain of bark.
 pub const FINE: f32 = 1.3 / 24.;
@@ -106,7 +107,7 @@ pub(crate) fn lay(seed: u32, bones: Skeleton, bark: Bark, leaves: Option<Leaves>
         let x = { let was = rows[n.from as usize].2; let x = was - to * was.dot(to); if x.dot(x) < 1e-4 { beside(to).0 } else { x.norm() } };
         let y = to.cross(x);
         let fork = f.bough != n.bough || f.order != n.order;
-        let big = if n.bough == 0 || n.r < 0.035 { 1. } else { 1.25 };
+        let big = if n.bough == 0 || n.r < 0.035 { 1. } else { 1.25 } * if n.r < 0.035 { 1. } else { bark.big };
         let s = FINE * GAP * big;
         let (ra, rb) = (if fork { n.r } else { f.r }, n.r);
         let from = l.laid.len();
@@ -238,9 +239,9 @@ const OAK_LEAF: Ramp = &[0x142b1f, 0x20492a, 0x336b2f, 0x529137, 0x84b944, 0xc4d
 const PINE_LEAF: Ramp = &[0x0d2221, 0x143a32, 0x20543f, 0x32744d, 0x57985a, 0x98c274];
 const BIRCH_LEAF: Ramp = &[0x24421f, 0x40692a, 0x679434, 0x95bb45, 0xc3d963, 0xecf09c];
 
-const OAK: Bark = Bark { ramp: OAK_BARK, twig: OAK_BARK, ridges: 11., deep: 0.16, birch: false, flare: 0.9, high: 1.1 };
-const PINE: Bark = Bark { ramp: PINE_BARK, twig: PINE_BARK, ridges: 9., deep: 0.12, birch: false, flare: 0.6, high: 0.7 };
-const BIRCH: Bark = Bark { ramp: BIRCH_BARK, twig: BIRCH_TWIG, ridges: 7., deep: 0.05, birch: true, flare: 0.6, high: 0.6 };
+const OAK: Bark = Bark { ramp: OAK_BARK, twig: OAK_BARK, ridges: 11., deep: 0.16, birch: false, flare: 0.9, high: 1.1, big: 1. };
+const PINE: Bark = Bark { ramp: PINE_BARK, twig: PINE_BARK, ridges: 9., deep: 0.12, birch: false, flare: 0.6, high: 0.7, big: 1. };
+const BIRCH: Bark = Bark { ramp: BIRCH_BARK, twig: BIRCH_TWIG, ridges: 7., deep: 0.05, birch: true, flare: 0.6, high: 0.6, big: 1. };
 const BROAD: Leaves = Leaves { ramp: OAK_LEAF, apart: 0.46, wide: (0.28, 0.54), flat: 0.65, tufts: 8, each: 11, tuft: 0.15, hang: -0.12, big: 1.25, on: 4 };
 
 /// Room for a crown: masses round about, thicker towards their outsides, with nothing between them.

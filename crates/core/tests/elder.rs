@@ -71,8 +71,12 @@ fn stand_at(w: &mut World, x: f32, y: f32, to: (f32, f32), pitch: f32) -> Input 
 fn an_axe_goes_into_a_root_and_the_tree_stands() {
     let mut w = World::lab_elder(3);
     let i = elder(&w);
-    // From the side the arch springs on, down at what runs out over the ground there.
-    let look = stand_at(&mut w, 21.2, 23.6, (17.5, 20.5), -0.3);
+    // Next to a root, well out from the trunk, looking down at it.
+    let f = &w.floor;
+    let mid = |j: usize| ((j as i32 % f.w) as f32 + 0.5, (j as i32 / f.w) as f32 + 0.5);
+    let (root, from) = f.elder_covers(&f.things[i]).into_iter().map(mid).filter(|r| (r.0 - elder::TREE.0).hypot(r.1 - elder::TREE.1) > 2.2)
+        .find_map(|r| [(1., 0.), (-1., 0.), (0., 1.), (0., -1.)].iter().map(|d| (r.0 + d.0, r.1 + d.1)).find(|q| f.flags[f.idx(q.0, q.1)] & SOLID == 0 && f.tile(q.0, q.1) == Tile::Floor).map(|q| (r, q))).unwrap();
+    let look = stand_at(&mut w, from.0, from.1, root, -0.8);
     let all = plan(Figure::ElderBroad).slots.len() as u32;
     for _ in 0..12 { for k in 0..60 { w.step(&Input { attack: k < 4, ..look }); } }
     let p = w.prop(i).expect("a blow left a mark");

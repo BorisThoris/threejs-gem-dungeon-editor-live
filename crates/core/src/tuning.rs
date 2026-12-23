@@ -1005,6 +1005,10 @@ pub mod flies {
 pub mod elder {
     /// How far beside the line of a blow it still meets something.
     pub const WIDE: f32 = 0.16;
+    /// And how much further it reaches there: a root is looked down at.
+    pub const DOWN: f32 = 0.5;
+    /// How far round the top of it lightning sets it alight.
+    pub const BOLT: f32 = 0.9;
     /// How often fire goes on from grain to grain, in steps; and how high a fire on the ground licks, and how gladly it is taken.
     pub const BURNS_EVERY: u32 = 14;
     pub const LICKS: f32 = 1.3;

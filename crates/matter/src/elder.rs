@@ -45,7 +45,7 @@ const BROAD: Shape = Shape { thick: 1.2, roots: 9, arch: 2 };
 fn some(i: usize, k: u32) -> f32 { hash(i as u32 * 13 + k * 7919 + 5) }
 
 /// How many places something hangs from.
-const STRANDS: usize = 44;
+const STRANDS: usize = 40;
 
 /// The wood of its crown, grown from the top of the trunk into the room there is: masses with sky between them.
 fn bones(f: Figure) -> &'static Skeleton {
@@ -58,9 +58,9 @@ fn bones(f: Figure) -> &'static Skeleton {
         for k in 0..6 { on = s.add(v(0.1 - 0.035 * k as f32, 0.12 + 0.012 * k as f32, 3.12 + 0.22 * k as f32), on); }
         let turn = d.roll();
         let mut of = vec![];
-        for i in 0..7 { let r = d.between(1.05, 1.5); of.push((grow::polar(turn + (i as f32 + d.off(0.3)) / 7., d.between(3.3, 4.5), d.between(5.3, 6.7)), v(r, r, r * 0.6))); }
-        for i in 0..5 { let r = d.between(1., 1.4); of.push((grow::polar(turn + 0.08 + (i as f32 + d.off(0.3)) / 5., d.between(1.8, 2.9), d.between(7.1, 8.1)), v(r, r, r * 0.62))); }
-        for i in 0..3 { let r = d.between(0.9, 1.25); of.push((grow::polar(turn + i as f32 / 3., d.between(0.5, 1.2), d.between(8.6, 9.2)), v(r, r, r * 0.6))); }
+        for i in 0..9 { let r = d.between(1.15, 1.5); of.push((grow::polar(turn + (i as f32 + d.off(0.25)) / 9., d.between(3.7, 4.9), d.between(5., 6.3)), v(r, r, r * 0.55))); }
+        for i in 0..6 { let r = d.between(1.1, 1.45); of.push((grow::polar(turn + 0.08 + (i as f32 + d.off(0.25)) / 6., d.between(2., 3.1), d.between(6.9, 7.9)), v(r, r, r * 0.6))); }
+        for i in 0..3 { let r = d.between(1., 1.35); of.push((grow::polar(turn + i as f32 / 3., d.between(0.6, 1.3), d.between(8.5, 9.1)), v(r, r, r * 0.6))); }
         let room = masses(&mut d, &of, 62);
         colonize(&mut s, &room, Colonize { step: 0.22, kills: 0.48, feels: 12., up: v(0., 0., 0.04), keeps: 0.4, from: 3, most: 3200 });
         s.thicken(1.);
@@ -71,8 +71,8 @@ fn bones(f: Figure) -> &'static Skeleton {
 }
 /// How thick the trunk is where the crown grows out of it.
 const TOP: f32 = 0.84;
-const BARK: Bark = Bark { ramp: WOOD, twig: WOOD, ridges: 8., deep: 0.16, birch: false, flare: 0., high: 0. };
-const LEAVES: Leaves = Leaves { ramp: CROWN, apart: 0.62, wide: (0.42, 0.8), flat: 0.6, tufts: 8, each: 10, tuft: 0.22, hang: -0.14, big: 1.75, on: 4 };
+const BARK: Bark = Bark { ramp: WOOD, twig: WOOD, ridges: 8., deep: 0.16, birch: false, flare: 0., high: 0., big: 1.5 };
+const LEAVES: Leaves = Leaves { ramp: CROWN, apart: 0.56, wide: (0.45, 0.85), flat: 0.6, tufts: 9, each: 9, tuft: 0.25, hang: -0.14, big: 2., on: 6 };
 /// Boughs that are parts of their own, at most.
 const PARTS: usize = 24;
 
@@ -130,8 +130,8 @@ fn whole(near: &mut [[u16; 6]], at: &[V]) {
 
 pub fn build(m: &mut Model, f: Figure) {
     let s = BROAD;
-    let bark = mt(WOOD, -0.3).pat(trunk_bark).seam(&VEINS).of(Stuff::Wood).big(1.25);
-    let root = mt(WOOD, -0.2).pat(root_bark).seam(&ROOT_VEINS).of(Stuff::Wood).big(1.25);
+    let bark = mt(WOOD, -0.3).pat(trunk_bark).seam(&VEINS).of(Stuff::Wood).big(1.5);
+    let root = mt(WOOD, -0.2).pat(root_bark).seam(&ROOT_VEINS).of(Stuff::Wood).big(1.5);
     let r = s.thick;
     // The trunk leans one way and then the other, and has a waist.
     let line = [(v(0., 0., -0.2), r * 1.45), (v(0.06, -0.05, 1.1), r * 1.05), (v(0.16, 0.08, 2.3), r * 0.9), (v(0.05, 0.14, 3.5), r * 0.74)];
@@ -153,9 +153,9 @@ pub fn build(m: &mut Model, f: Figure) {
     let p = [polar(a, r * 0.6, 2.35), polar(a + 0.1, r + 1.1, 2.75), polar(a + 0.16, r + 2.4, 2.45), polar(a + 0.12, r + 3.3, 1.3), polar(a + 0.06, r + 3.7, -0.2)];
     for (k, w) in p.windows(2).enumerate() { let t = [0.36, 0.33, 0.3, 0.3, 0.34]; m.join_limb(0.2, root, w[0], w[1], t[k], t[k + 1]); }
     // Behind it the trunk is open: a cleft as high as a door, and what lives in the bark is thick on its walls.
-    m.cut(mt(WOOD, -1.4).seam(&LINING).of(Stuff::Wood).big(1.25), Ball(v(0.85, 0.46, 1.25)), polar(a, r * 1.05, 0.85));
+    m.cut(mt(WOOD, -1.4).seam(&LINING).of(Stuff::Wood).big(1.5), Ball(v(0.85, 0.46, 1.25)), polar(a, r * 1.05, 0.85));
     // What hangs from its boughs.
-    let moss = mt(HANGS, 0.2).of(Stuff::Creeper).seam(&BEADS).thin().big(1.5);
+    let moss = mt(HANGS, 0.2).of(Stuff::Creeper).seam(&BEADS).thin().big(1.75);
     m.on(Zone::Loose);
     let mut last: Vec<V> = vec![];
     for (n, at) in bones(f).nodes.iter().enumerate().filter(|(_, n)| (0.05..0.34).contains(&n.r) && n.at.2 < 7.4 && n.at.0.hypot(n.at.1) > 1.5).map(|(i, n)| (i, n.at - v(0., 0., n.r * 0.6))) {
