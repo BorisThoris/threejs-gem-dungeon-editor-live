@@ -64,6 +64,8 @@ pub struct Mob {
     pub tx: f32, pub ty: f32, pub timer: f32, pub wounds: i32, pub flag: bool, pub wits: crate::minds::Wits,
     /// Grains it has eaten or is carrying, whose they are until it lets them fall; and 0 to 1, how much light.
     pub maw: Vec<crate::ether::Grain>, pub fed: f32,
+    /// What it is like, what it wants and what it has noticed. See `life`.
+    pub soul: crate::life::Soul,
 }
 
 /// One burning tile. Heat 0..1 is how tall the flame stands.
@@ -109,7 +111,8 @@ pub struct Light { pub x: f32, pub y: f32, pub h: f32, pub radius: f32, pub kind
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum LightKind { Lamp, Brazier, Torch, Wisp, Warden, Sentry, Ward, Moth, Shop, Font, Boss, Bomb, Fire, /// Bile, through the skin of what holds it.
     Sac, /// What grows and shines, or what has eaten it.
-    Glow }
+    Glow, /// What falls down a stair from outside.
+    Day }
 
 #[derive(Clone)]
 pub struct World {
@@ -125,6 +128,8 @@ pub struct World {
     pub stores: Vec<crate::store::Store>, /// Rows of `gem_matter::MEETINGS` that have come about where the player could see it, a bit each.
     pub met: u64, /// What grows, in cells like the pools'.
     pub growth: crate::wet::Pools,
+    /// What the floor knows of its own life: see `life`.
+    pub life: crate::life::Life,
     pub player: Player, pub mobs: Vec<Mob>, /// Rebuilt every step.
     pub lights: Vec<Light>,
     pub alarm: f32, pub heat: f32,
@@ -146,6 +151,12 @@ pub struct World {
     pub tread: crate::tread::Treads,
     pub traces: crate::traces::Traces,
     pub smoke: crate::smoke::Smoke,
+    /// The hour and the weather: see `crate::sky`.
+    pub sky: crate::sky::Sky,
+    /// Grass, and what is rooted in the open.
+    pub green: crate::green::Green,
+    /// How this run goes between the place above and what is under it.
+    pub ways: crate::ways::Ways,
     pub(crate) sim: crate::sim::Hidden,
 }
 
@@ -241,6 +252,14 @@ pub enum Ev {
     CrownLoses,
     /// The Crown sets off with its head down (n: 0), or runs into something that does not give (1).
     CrownReels,
+    /// Somebody cries out to its own. n: which `life::herd::Word`.
+    Cry,
+    /// Something with no eyes clicks, and listens. n: 0 to itself, 1 it has heard something, 2 as it strikes.
+    Click,
+    /// Something in a shell shuts it, or lets it go again. n: 1 for shut.
+    Clamp,
+    /// Lightning. n: 1 if it came down there, 0 if it was a long way off.
+    Thunder,
     Notice,
 }
 
@@ -274,5 +293,6 @@ pub struct View { pub yaw: f32, pub pitch: f32 }
 pub struct Records {
     pub runs: u32, pub escapes: u32, pub best_haul: i32, pub deepest: u32, /// Seconds; 0 when nobody has escaped.
     pub fastest: f32, pub gems_ever: u32, pub escaped_as: Vec<Delver>, pub deeds: Vec<Deed>, pub last_delver: Option<Delver>, /// What has been found out, for the handbook, and what need not be said again.
-    pub learnt: crate::learn::Learnt,
+    pub learnt: crate::learn::Learnt, /// The ways out of the yard that were ever opened: `Ways::open`.
+    pub open: u8,
 }

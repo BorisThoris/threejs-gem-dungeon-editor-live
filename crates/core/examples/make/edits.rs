@@ -13,6 +13,7 @@ const LENS: &str = "crates/render/src/lens.rs";
 const MAP: &str = "crates/core/src/map.rs";
 const KEPT: &str = "crates/core/src/kept.rs";
 const TRIES: &str = "crates/core/src/tries.rs";
+const PLAN: &str = "crates/core/examples/floors/plan.rs";
 const MADE: &str = "crates/core/src/made.rs";
 const PLANS: &str = "crates/core/src/plans.rs";
 const SCENE: &str = "crates/core/src/scene.rs";
@@ -133,6 +134,10 @@ impl Src {
         let m = f + t[f..].find("match ").ok_or("`listed` matches nothing")?;
         let head = t[f..m + t[m..].find('{').ok_or("`listed` matches nothing")? + 1].to_string();
         self.grow(TRIES, &head, '{', &format!("{camel} => {n},"))?;
+        // A letter for the plan of a floor: one of its own name if that is free.
+        let used: Vec<char> = self.file(PLAN)?.split("    mob(").skip(1).filter_map(|r| r.split('\'').nth(1)?.chars().next()).collect();
+        let l = camel.to_uppercase().chars().chain('A'..='Z').chain('0'..='9').chain('a'..='z').find(|c| !used.contains(c)).ok_or("every letter of the plan of a floor is taken")?;
+        self.grow(PLAN, "pub const MOBS: &[(MobKind, Look)] = { use MobKind::*; &[", '[', &format!("mob({camel}, '{l}', BONE[4]),"))?;
         Ok(Done(format!("{camel} is a creature. What it is: crates/matter/sheets/{name}.txt. It is in the lab at once; it lives on a floor when `homes` and `most` say so.")))
     }
 

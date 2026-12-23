@@ -29,6 +29,12 @@ fn a_new_creature_is_named_wherever_one_has_to_be() {
     let n = gem_core::tries::MOBS.len();
     let t = &s.now["crates/core/src/tries.rs"];
     assert!(t.contains(&format!("LampMan => {n},")) && t.contains(&format!("TinMan => {},", n + 1)) && t.contains(&format!("[MobKind; {}]", n + 2)));
+    // Each has a letter on the plan of a floor that nobody else has.
+    let plan = &s.now["crates/core/examples/floors/plan.rs"];
+    let mut letters: Vec<char> = plan.split("    mob(").skip(1).map(|r| r.split('\'').nth(1).unwrap().chars().next().unwrap()).collect();
+    letters.sort();
+    letters.dedup();
+    assert!(plan.contains("    mob(LampMan, '") && plan.contains("    mob(TinMan, '") && letters.len() == n + 2, "{letters:?}");
     let sheet = &s.now["crates/matter/sheets/tin_man.txt"];
     assert!(sheet.contains("like Golem\nwho a tin man\n"), "{sheet}");
     for (name, like) in [("wick", None), ("lamp_man", None), ("Lamp", None), ("other", Some("Nobody"))] { assert!(s.creature(name, like).is_err(), "{name}"); }

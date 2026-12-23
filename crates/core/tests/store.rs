@@ -55,7 +55,7 @@ fn the_warning_is_heard_out() {
         let g = gate(&w);
         w.lab_open(g);
         let said = w.notice.clone();
-        for _ in 0..60 { (w.player.lives, w.player.safe_until) = (9, f32::MAX); w.step(&Input::default()); assert!(!w.notice.starts_with("It has got as far"), "{} instead of {said}, seed {n}", w.notice); }
+        for _ in 0..60 { (w.player.lives, w.player.safe_until) = (9, f32::MAX); w.step(&Input::default()); assert!(!w.notice.contains("has got as far as"), "{} instead of {said}, seed {n}", w.notice); }
     } }
 }
 

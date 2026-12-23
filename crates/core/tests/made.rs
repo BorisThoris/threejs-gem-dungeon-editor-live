@@ -223,8 +223,7 @@ fn kept_in(what: Made, s: f32) -> (World, u32, i32, f32) {
     let l = w.floor.made.iter().find(|m| m.what == what).unwrap().lies[0];
     let id = w.mobs.iter().find(|m| m.clad).expect("somebody in iron").id;
     w.mobs.retain(|m| m.id == id);
-    // As near the middle of it as there is somewhere to stand.
-    let on = w.pools.cells.iter().filter(|c| c.stuff == l.stuff).map(|c| w.pools.spot(c.at)).filter(|p| w.floor.flags[w.floor.idx(p.0, p.1)] & SOLID == 0).min_by(|a, b| (a.0 - l.x).hypot(a.1 - l.y).total_cmp(&(b.0 - l.x).hypot(b.1 - l.y))).expect("somewhere to stand in it");
+    assert!(w.pools.cells.iter().filter(|c| c.stuff == l.stuff).map(|c| w.pools.spot(c.at)).any(|p| w.floor.flags[w.floor.idx(p.0, p.1)] & SOLID == 0), "somewhere to stand in it");
     let (hp, iron) = (w.mobs[0].hp, w.mobs[0].armour());
     // Beside what stands in the middle of it, on whichever side it runs to.
     let l = [(0.55, 0.), (-0.55, 0.), (0., 0.55), (0., -0.55)].map(|o| (l.x + o.0, l.y + o.1)).into_iter().find(|p| w.pools.at(p.0, p.1).is_some_and(|q| q.0 == l.stuff)).expect("it lies about there");

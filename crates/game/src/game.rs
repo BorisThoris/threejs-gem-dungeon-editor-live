@@ -5,6 +5,7 @@ use crate::store::Store;
 use crate::tools::Tools;
 use gem_core::bot::Bot;
 use gem_core::map::MobKind;
+use gem_core::tape::{Between, Recorder, Start, Tape, follow};
 use gem_core::tuning::DT;
 use gem_core::*;
 use gem_ui::{Action, Ctx, Device, Press, Settings, Ui, UiFrame};
@@ -27,8 +28,11 @@ pub struct Game {
     pub events: Vec<Event>, pub asks: Vec<Ask>, /// How far between the last two steps this frame falls.
     pub alpha: f32, pub view: View, /// Plays by itself when set.
     pub bot: Option<Bot>,
-    store: Store, saved: String, pub(crate) time: f32, owed: f32, held: f32, pending: Input, counted: i32, over: bool, pub(crate) lab: bool, /// The inspector, and everything of the lab's.
+    store: Store, saved: String, pub(crate) time: f32, owed: f32, held: f32, pending: Input, counted: i32, over: bool, /// A run begins in the yard above and not on the first floor. Off until the place above is worth finding.
+    pub hub: bool, dives: u32, pub(crate) lab: bool, /// The inspector, and everything of the lab's.
     pub tools: Tools,
+    /// Whether runs are put on tape, and the one that is, or was last.
+    taping: bool, tape: Option<Recorder>,
 }
 
 impl Game {
@@ -43,7 +47,8 @@ impl Game {
         let saved = if World::resume(&saved).is_some() { saved } else { String::new() };
         Game {
             world: None, ui: Ui::new(atlas), out: UiFrame::default(), settings, records: Records::from_text(&store.get("records")), paused: false, events: vec![], asks: vec![], alpha: 1., view: View::default(), bot: None,
-            store, saved, time: 0., owed: 0., held: 0., pending: Input::default(), counted: 0, over: false, lab: false, tools: Tools::default(),
+            store, saved, time: 0., owed: 0., held: 0., pending: Input::default(), counted: 0, over: false, hub: false, dives: 0, lab: false, tools: Tools::default(),
+            taping: false, tape: None,
         }
     }
 
@@ -53,14 +58,29 @@ impl Game {
             ((t ^ t >> 29).wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 40) as u32 % 1_000_000
         });
         self.lab = false;
-        self.records.runs += 1;
+        // From the yard it is not a run until somebody goes down.
+        if !self.hub { self.records.runs += 1; }
         self.records.last_delver = Some(delver);
         self.store.put("records", &self.records.to_text());
-        self.enter(World::new(seed, delver));
+        let start = if self.hub { Start::Above { seed, delver, open: self.records.open } } else { Start::New { seed, delver } };
+        self.enter(start.world().expect("a run that is begun has nothing to misread"));
+        self.roll(start);
     }
+    /// Puts every run on tape, from the next one that is begun or come back to: a tape has to begin where its run does. Never the
+    /// lab, which writes the world in too many ways to follow. Costs nothing when off.
+    pub fn record(&mut self, on: bool) { self.taping = on; }
+    /// The run being played, as far as it has come, or the last one until another world is entered.
+    pub fn tape(&mut self) -> Option<&Tape> {
+        if let (Some(r), Some(w)) = (&mut self.tape, &self.world) { r.close(w); }
+        self.tape.as_ref().map(|r| r.tape())
+    }
+    fn roll(&mut self, start: Start) { if self.taping { self.tape = self.world.as_ref().and_then(|w| Recorder::new(start, w)); } }
+    /// Shows a world that somebody else moves: its time stands still here, and whatever is in its `events` is seen and heard.
+    pub fn watch(&mut self, w: World) { self.enter(w); self.tools.still = true; }
     fn enter(&mut self, w: World) {
         self.tools.rest();
-        self.counted = w.stats.taken;
+        self.tape = None;
+        (self.counted, self.dives) = (w.stats.taken, w.ways.dives);
         self.view = View { yaw: w.player.face, pitch: 0. };
         (self.world, self.paused, self.owed, self.held, self.over, self.pending) = (Some(w), false, 0., 0., false, Input::default());
         self.save();
@@ -97,7 +117,7 @@ impl Game {
         self.events.clear();
         self.asks.clear();
         self.use_tools();
-        let since = (self.tools.shown && self.may_look()).then(web_time::Instant::now);
+        let since = (self.tools.shown && self.tools.timed && self.may_look()).then(web_time::Instant::now);
         self.step(dt.min(0.1), hands);
         if let Some(w) = &mut self.world { self.ui.events(w, &self.events); }
         let panel = self.panel();
@@ -134,7 +154,8 @@ impl Game {
         if clock.still {
             // Nothing moves but the head, or exactly one step is taken, whatever the frame was worth.
             (self.held, self.owed, self.alpha) = (0., 0., 1.);
-            if clock.steps == 0 { return; }
+            // Whoever moves the world from outside, as a tape does, has left here what came of it.
+            if clock.steps == 0 { if !self.lab { self.events.append(&mut w.events); } return; }
             clock.steps -= 1;
             self.owed = DT;
         } else if self.held > 0. { self.held -= dt; return; } else { self.owed += dt / clock.slow as f32; }
@@ -147,11 +168,9 @@ impl Game {
             // A new floor starts looking where its first room opens.
             if floor != (w.depth, w.cycle) { *view = View { yaw: w.player.face, pitch: 0. }; }
             if self.bot.is_some() {
-                // The bot snaps; a head does not.
-                let off = (w.player.face - view.yaw + 3. * std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
-                view.yaw = (view.yaw + off * (1. - (-9. * DT).exp())).rem_euclid(std::f32::consts::TAU);
-                view.pitch *= 0.95;
+                *view = follow(*view, w.player.face);
             }
+            if let Some(r) = &mut self.tape { r.step(p, Some(*view), w); }
             *p = Input { mx: p.mx, my: p.my, aim: p.aim, pitch: p.pitch, sprint: p.sprint, power: h.power && self.bot.is_none(), ..Input::default() };
             for e in &w.events {
                 self.held = self.held.max(match e.kind { Ev::Kill | Ev::Hurt => 0.07, Ev::Hit if e.n > 0. => 0.035, Ev::Boom | Ev::BossDead => 0.09, _ => 0. });
@@ -163,6 +182,11 @@ impl Game {
         if self.held > 0. || self.tools.still { self.alpha = 1.; }
 
         if !self.lab && self.records.learnt.watch(w) { self.store.put("records", &self.records.to_text()); }
+        if !self.lab && w.ways.above && (w.ways.dives != self.dives || w.ways.open & !self.records.open != 0) {
+            if w.ways.dives != self.dives { (self.dives, self.counted) = (w.ways.dives, w.stats.taken); self.records.runs += 1; }
+            self.records.open |= w.ways.open;
+            self.store.put("records", &self.records.to_text());
+        }
         let ended = !self.lab && matches!(w.phase, Phase::Won | Phase::Lost);
         if ended && !self.over {
             for d in self.records.finish(w, self.counted) { self.asks.push(Ask::Deed(d)); self.ui.say(&format!("Deed done: {}", d.info().0)); }
@@ -174,14 +198,16 @@ impl Game {
     }
 
     fn act(&mut self, a: Action) {
+        let does = self.tape.as_ref().and_then(|_| between(&a));
         match (a, &mut self.world) {
             // The lab only ever leads back to itself, or out.
             (Action::Start { .. }, Some(_)) if self.lab => self.again(),
             (Action::Start { delver, seed }, _) => self.start(delver, seed),
-            (Action::Resume, _) => if let Some(w) = World::resume(&self.saved) { self.lab = false; self.enter(w); },
+            (Action::Resume, _) => if let Some(w) = World::resume(&self.saved) { let from = self.saved.clone(); self.lab = false; self.enter(w); self.roll(Start::From(from)); },
             (Action::Pause(on), _) => self.paused = on,
             (Action::Quit, _) => {
                 // Walking away from a run in progress ends it; the summary screen has already done so.
+                self.tape();
                 self.world = None;
                 self.paused = false;
                 // The lab was never a run, and the one that is saved is still there.
@@ -198,16 +224,31 @@ impl Game {
             (Action::UseItem(i), Some(w)) => { let e = w.use_item(i); if !e.is_empty() { self.ui.say(&e); } self.events.append(&mut w.events); }
             (Action::Swap(a, b), Some(w)) => w.swap(a, b),
             (Action::Equip(k), Some(w)) => { let e = w.equip(k); if !e.is_empty() { self.ui.say(&e); } }
-            (Action::Guess(n), Some(w)) => { let e = w.guess(&n); self.ui.say(if e.is_empty() { "All three. They settle." } else { &e }); }
+            (Action::Guess(n), Some(w)) => { let e = w.guess(&n); self.ui.say(if e.is_empty() { "All three are right, and settle." } else { &e }); }
             (Action::FaceCrown, Some(w)) => { w.face_crown(); self.view = View { yaw: w.player.face, pitch: 0. }; }
             (Action::ClimbOut, Some(w)) => w.climb_out(),
             (Action::ContinueCycle, Some(w)) => { w.continue_cycle(); self.view = View { yaw: w.player.face, pitch: 0. }; }
             (_, None) => {}
         }
+        if let (Some(b), Some(r), Some(w)) = (does, &mut self.tape, &self.world) { r.between(b, w); }
     }
 
     /// Leaving the program mid-run keeps the floor you were on.
     pub fn leave(&mut self) { self.save(); }
+}
+
+/// What a menu asks for that writes the world, for the tape. Every action by name, so that a new one has to say which it is.
+fn between(a: &Action) -> Option<Between> {
+    Some(match a {
+        Action::UseItem(i) => Between::UseItem(*i),
+        Action::Swap(a, b) => Between::Swap(*a, *b),
+        Action::Equip(k) => Between::Equip(*k),
+        Action::Guess(n) => Between::Guess(n.clone()),
+        Action::FaceCrown => Between::FaceCrown,
+        Action::ClimbOut => Between::ClimbOut,
+        Action::ContinueCycle => Between::ContinueCycle,
+        Action::Start { .. } | Action::Resume | Action::Pause(_) | Action::Quit | Action::Exit | Action::ClearRecords | Action::SettingsChanged | Action::Told(_) | Action::Sound(_) => return None,
+    })
 }
 
 /// Thumbs are not mice: a blow or a ball bends a few degrees towards whatever is nearly in front.
@@ -269,6 +310,59 @@ mod tests {
         assert!(g.view.pitch <= 1.2);
     }
 
+    /// By hand at an uneven rate, with thumbs, through the satchel, then by the bot down a stair: the tape of it is that run, and
+    /// shows it from the same eyes. The same for one that is come back to, and nothing of the lab.
+    #[test]
+    fn a_run_on_tape_plays_back_the_same() {
+        use gem_core::tape::{Entry, Player};
+        let state = |w: &World| { let p = &w.player; format!("{:?}", (w.depth, w.time, w.alarm, (p.x, p.y, p.face, p.oil, p.gems, p.lives, p.weapon, &p.items), w.mobs.iter().map(|m| (m.id, m.x, m.y, m.hp, m.mode)).collect::<Vec<_>>(), &w.grains, &w.floor.things)) };
+        let same = |g: &mut Game| {
+            let t = Tape::from_text(&g.tape().unwrap().to_text()).unwrap();
+            let (mut w, mut p) = Player::new(&t).unwrap();
+            while p.step(&mut w) { w.events.clear(); }
+            assert_eq!((p.parted(), p.at(), p.view()), (None, t.steps(), g.view));
+            assert_eq!(state(&w), state(g.world.as_ref().unwrap()));
+            t
+        };
+        let mut g = Game::new(&gem_art::Atlas::load(), Store::Nowhere);
+        g.start(Delver::Ratcatcher, Some(TAPED));
+        assert!(g.tape().is_none(), "nobody asked for it");
+        g.record(true);
+        g.start(Delver::Ratcatcher, Some(TAPED));
+        for n in 0..900 {
+            let i = Input { mx: 0.3, my: -1., sprint: n % 200 > 150, attack: n % 90 == 0, lamp: n % 400 == 399, use_: n % 50 == 0, ..Input::default() };
+            let mut h = hands(i, ((n as f32 * 0.05).sin() * 0.04, 0.002));
+            if n > 500 { h.device = Device::Touch; }
+            g.frame([1. / 144., 1. / 60., 1. / 25.][n % 3], &h);
+            match n {
+                200 => g.act(Action::Swap(0, 1)),
+                300 => { g.act(Action::Pause(true)); g.act(Action::Equip(Weapon::Pistol)); }
+                310 => { g.act(Action::UseItem(1)); g.act(Action::Pause(false)); }
+                _ => {}
+            }
+        }
+        let w = g.world.as_ref().unwrap();
+        assert!(w.player.weapon == Weapon::Pistol && w.player.items.len() < 2 && w.phase == Phase::Play);
+        same(&mut g);
+        g.bot = Some(Bot::new(false));
+        for _ in 0..60 * 60 * 10 { g.frame(1. / 60., &hands(Input::default(), (0., 0.))); if g.world.as_ref().is_some_and(|w| w.depth == 2 && w.phase == Phase::Play || w.phase == Phase::Lost) { break; } }
+        for _ in 0..100 { g.frame(1. / 60., &hands(Input::default(), (0., 0.))); }
+        assert_eq!(g.world.as_ref().unwrap().depth, 2, "it is to get down a stair");
+        let t = same(&mut g);
+        println!("{} steps, {} bytes", t.steps(), t.to_text().len());
+        assert_eq!(t.entries.iter().filter(|e| matches!(e, Entry::Between(_))).count(), 3);
+        g.act(Action::Resume);
+        for _ in 0..200 { g.frame(1. / 60., &hands(Input::default(), (0., 0.))); }
+        assert!(matches!(same(&mut g).start, Start::From(_)));
+        let steps = g.tape().unwrap().steps();
+        g.act(Action::Quit);
+        assert_eq!(g.tape().map(|t| t.steps()), Some(steps), "it is there after the run");
+        g.lab(5);
+        g.frame(1. / 60., &hands(Input::default(), (0., 0.)));
+        assert!(g.tape().is_none());
+    }
+    const TAPED: u32 = 7;
+
     /// What was found out and what was said outlive the program, from a run; and from the lab neither does.
     #[test]
     fn what_was_learnt_is_there_next_time() {
@@ -296,5 +390,24 @@ mod tests {
         let l = open().records.learnt;
         assert!(l.stuffs.contains(&Stuff::Oil) && l.met.contains(&(Stuff::Oil, Stuff::Ember)) && l.told("lamp_oil+ember"), "{l:?}");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// From the yard the way down is a run like any other, counted when it is begun, and the yard keeps what was done to it.
+    #[test]
+    fn a_run_can_begin_in_the_yard() {
+        let mut g = Game::new(&gem_art::Atlas::load(), Store::Nowhere);
+        g.start(Delver::ALL[0], Some(7));
+        assert!(g.world.as_ref().unwrap().depth == 1 && g.records.runs == 1, "nobody gets there yet");
+        g.hub = true;
+        g.start(Delver::ALL[0], Some(7));
+        assert!(g.world.as_ref().unwrap().is_above() && g.records.runs == 1);
+        g.world.as_mut().unwrap().floor.things.iter().position(|t| (t.x, t.y) == gem_core::land::STATUE).map(|i| { let f = &mut g.world.as_mut().unwrap().floor; f.things[i].gone = true; let k = f.idx(f.things[i].x, f.things[i].y); f.flags[k] = 0; }).unwrap();
+        g.bot = Some(Bot::new(false));
+        for _ in 0..60 * 20 { g.frame(1. / 60., &hands(Input::default(), (0., 0.))); if g.world.as_ref().unwrap().depth == 1 { break; } }
+        assert!(g.world.as_ref().unwrap().depth == 1 && g.records.runs == 2, "the bot does not find the stair");
+        assert_eq!(gem_core::Records::from_text(&g.records.to_text()).open, 4);
+        g.start(Delver::ALL[0], Some(8));
+        let f = &g.world.as_ref().unwrap().floor;
+        assert_eq!(f.flags[f.idx(64.5, 52.5)] & gem_core::map::SOLID, 0, "it is back in its niche");
     }
 }
