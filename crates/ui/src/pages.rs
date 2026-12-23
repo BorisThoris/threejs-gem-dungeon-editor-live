@@ -56,7 +56,15 @@ fn stuff(s: Stuff, l: &Learnt) -> Page {
 
     let mut does: Vec<String> = says(s).into_iter().filter(|t| l.knows(s, t.0)).map(|t| t.1).collect();
     let mut more = Trait::ALL.into_iter().any(|t| t.shows(s) && !l.knows(s, t));
-    for (i, (a, b, _)) in MEETINGS.iter().enumerate().filter(|(_, m)| concerns(s, m)) { if !l.met.contains(&(*a, *b)) { more = true; } else if s == *a || s == *b { does.push(fact(i)); } else { does.push(heading(&format!("{} leaves it on {}.", name(*a), name(*b)))); } }
+    let mut others: Vec<(&str, String)> = vec![];
+    for (i, (a, b, _)) in MEETINGS.iter().enumerate().filter(|(_, m)| concerns(s, m)) { if !l.met.contains(&(*a, *b)) { more = true; } else if s == *a { does.push(fact(i)); } else if s == *b { others.push((name(*a), fact(i)[name(*a).len()..].into())); } else { does.push(heading(&format!("{} leaves it on {}.", name(*a), name(*b)))); } }
+    // What is true of several is said of one, and then who else.
+    while let Some((who, what)) = others.first().cloned() {
+        let too: Vec<String> = others.iter().skip(1).filter(|o| o.1 == what).map(|o| o.0.into()).collect();
+        others.retain(|o| o.1 != what);
+        does.push(format!("{}{what}", heading(who)));
+        if !too.is_empty() { does.push(format!("So {} {}.", if too.len() > 1 { "do" } else { "does" }, list(&too))); }
+    }
     let wants = |how: Does| list(&APPETITES.iter().filter(|a| a.does == how && of(a.food) == Some(s) && l.ate.contains(&(a.who, a.food))).map(|a| format!("the {}", beast(a.who))).fold(vec![], |mut v, w| { if !v.contains(&w) { v.push(w); } v }));
     let eaten = [(Does::Eats, "is after it"), (Does::Carries, "carries it off")].map(|(how, what)| { let w = wants(how); if w.is_empty() { w } else { heading_the(&format!("{w} {}.", if w.contains(" and ") { what.replace("is ", "are ").replace("carries", "carry") } else { what.into() })) } });
     Page { says: vec![found, together(&whose), does.join(" "), together(&eaten)], more }
@@ -138,9 +146,11 @@ mod tests {
             }
             for (i, (a, b, _)) in MEETINGS.iter().enumerate().filter(|(_, m)| concerns(s, m)) {
                 let fact = |i| if s == *a || s == *b { fact(i) } else { format!("leaves it on {}.", name(*b)) };
-                assert!(t.page(&l).more && !text(t, &l).contains(&fact(i)), "{s:?} gives it away");
+                // Or it is one of those it is true of as well.
+                let said = |l: &Learnt| text(t, l).contains(&fact(i)) || text(t, l).split(". ").any(|w| w.starts_with("So do") && w.contains(name(*a)));
+                assert!(t.page(&l).more && !said(&l), "{s:?} gives it away");
                 l.met.push((*a, *b));
-                assert!(text(t, &l).contains(&fact(i)), "{s:?}");
+                assert!(said(&l), "{s:?}: {}", text(t, &l));
             }
             println!("{s:?}: {}", text(t, &l));
             assert!(!t.page(&l).more && !text(t, &l).is_empty(), "{s:?}: {}", text(t, &l));

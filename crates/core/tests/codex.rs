@@ -150,7 +150,8 @@ fn a_dinner_is_seen_by_whoever_is_there() {
         match a.food {
             Food::Pooled(s) | Food::Growing(s) => w.lab_pour(s, 9.5, 5.),
             Food::Lying(s) => for k in 0..80 { lay(&mut w, s, 9.4 + (k % 9) as f32 * 0.02, 5. + (k / 9) as f32 * 0.02, 0.1); },
-            Food::Beast(k) => { w.lab_beast(k, 9.5, 5.); }
+            // Somebody who cannot run: whether it is caught is not asked here.
+            Food::Beast(k) => { w.lab_beast(k, 9.5, 5.); let m = w.mobs.last_mut().unwrap(); m.set(Mode::Stagger); m.timer = 99.; }
         }
         (w.player.x, w.player.y) = (9.5, 9.5);
         assert!(l.ate.is_empty());

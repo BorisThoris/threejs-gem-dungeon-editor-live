@@ -80,7 +80,8 @@ mod tests {
             let n: usize = p.iter().map(|r| r.2 as usize).sum();
             assert!(n > 60 && p.len() < 1600, "{k:?}: {n} pixels in {} runs", p.len());
             assert!(p.iter().all(|r| (r.0 + r.2) as usize <= W && (r.1 as usize) < H));
-            for o in &MOBS[..i] { assert_ne!(p, portrait(*o), "{k:?} {o:?}"); }
+            // Whoever still goes about in the body of another looks like it.
+            for o in MOBS[..i].iter().filter(|o| plan(figure(**o)).slots != plan(figure(k)).slots) { assert_ne!(p, portrait(*o), "{k:?} {o:?}"); }
         }
     }
 }
