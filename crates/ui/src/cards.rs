@@ -145,7 +145,8 @@ impl Ui {
         labels.push(("Same seed", Action::Start { delver: w.delver, seed: Some(w.seed) }));
         labels.push(("Title", Action::Quit));
         let n = labels.len();
-        let foot = room.foot(if tall { n as f32 * 23. } else { 24. });
+        let bh = self.thumb(ctx, 19.);
+        let foot = room.foot(if tall { n as f32 * (bh + 4.) } else { bh + 5. });
         let note = room.foot(if won { 14. } else { 2. });
 
         let body = room.center(if tall { room.w } else { room.w.min(470.) }, room.h);
@@ -219,7 +220,7 @@ impl Ui {
         let bw = if tall { foot.w.min(200.) } else { ((foot.w - 6. * (n - 1) as f32) / n as f32).floor().min(116.) };
         let x0 = (foot.x + (foot.w - if tall { bw } else { bw * n as f32 + 6. * (n - 1) as f32 }) / 2.).round();
         for (i, (label, act)) in labels.into_iter().enumerate() {
-            let at = if tall { r(x0, foot.y + 2. + i as f32 * 23., bw, 19.) } else { r(x0 + i as f32 * (bw + 6.), foot.y + 3., bw, 19.) };
+            let at = if tall { r(x0, foot.y + 2. + i as f32 * (bh + 4.), bw, bh) } else { r(x0 + i as f32 * (bw + 6.), foot.y + 3., bw, bh) };
             if self.button(pen, i as Id, at, label, true) { acts.push(act); }
         }
         pen.alpha = 1.;

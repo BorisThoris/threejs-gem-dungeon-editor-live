@@ -39,7 +39,8 @@ struct Auto { until: f32, ran: f32, frames: u32, worst: f32, busy: f32 }
 impl App {
     fn frame(&mut self, el: &ActiveEventLoop) {
         let now = Instant::now();
-        let dt = (now - self.last).as_secs_f32().min(0.25);
+        let gap = (now - self.last).as_secs_f32();
+        let dt = gap.min(0.25);
         self.last = now;
         let mut slot = self.gfx.borrow_mut();
         // The game stands still until there is a card to show it on again.
@@ -53,6 +54,7 @@ impl App {
             if !gfx.prepare() { gem_matter::plan(*f); }
             return;
         }
+        gfx.gap = gap;
         let Some(window) = &self.window else { return };
         let size = window.inner_size();
         if size.width == 0 || size.height == 0 { return; }
@@ -61,6 +63,7 @@ impl App {
         let k = (ui.0 / size.width as f32, ui.1 / size.height as f32);
         #[cfg(target_arch = "wasm32")]
         { let (x, y) = crate::mouse::moved(); if self.grabbed && (x, y) != (0., 0.) { self.hands.turn(x, y); } }
+        self.game.ui.finger = 40. * window.scale_factor() as f32 * k.1;
         self.hands.read_fingers(&mut self.game.ui, k);
         for t in self.hands.tools.drain(..) { self.game.tool(t); }
         let (input, mut press, look) = self.hands.take(dt, &self.game.settings);
@@ -106,6 +109,7 @@ impl App {
         if let Some((kind, seconds)) = gfx.pour() { self.sound.pour(kind, seconds); }
         #[cfg(target_arch = "wasm32")]
         {
+            gfx.work = now.elapsed().as_secs_f32();
             if self.shown == 0 { uncover(); }
             // What could wait, one a frame. Then the figures, if nobody else is building them: a little of one in every frame.
             if self.shown < 2 || !gfx.prepare() { if !help::coming() { let from = Instant::now(); gem_matter::warm_while(|| from.elapsed() < Duration::from_millis(4)); } }
