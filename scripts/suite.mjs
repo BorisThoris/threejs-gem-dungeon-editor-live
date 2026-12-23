@@ -40,6 +40,7 @@ export async function runAll(list, wide, before, start) {
 }
 
 async function main(args) {
+  if (args.includes('--')) { console.error('[suite] nothing goes to the tests themselves: for that, cargo test ... -- ...'); return 2; }
   const threads = Number(process.env.CARGO_BUILD_JOBS) || 12, began = Date.now();
   const built = spawnSync('cargo', ['test', ...(args.length ? args : ['--workspace']), '--release', '-j', String(threads), '--no-run', '--message-format=json-render-diagnostics'], { cwd: root, stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8', maxBuffer: 1 << 30 });
   if (built.status !== 0) { console.error(`[suite] not built${built.error ? `: ${built.error.message}` : ''}`); return 1; }
