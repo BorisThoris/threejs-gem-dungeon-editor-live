@@ -113,7 +113,7 @@ fn lightning_burns_the_top_of_it_and_leaves_the_rest() {
     let left = |w: &World| w.prop(i).map_or(top, |p| slots.iter().zip(&p.body.skin).filter(|(s, k)| s.stuff == Stuff::Leaf && k.held).count());
     for s in 0..60 { run(&mut w, 1.); if s % 4 == 0 { println!("{s} s: {} of {top} leaves, {} alight", left(&w), w.prop(i).map_or(0, |p| p.body.hot)); } }
     let (left, all) = (left(&w) as f32, top as f32);
-    assert!(left < all * 0.97 && left > all * 0.5, "{left} of {all}");
+    assert!(left < all * 0.96 && left > all * 0.5, "{left} of {all}");
     let p = w.prop(i).unwrap();
     // Black or gone, by where it is: at the foot, where the ground burnt too, and over that, where only the strike came by.
     let mut pose = vec![];

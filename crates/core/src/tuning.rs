@@ -1278,7 +1278,7 @@ pub mod elder {
     /// And how much further it reaches there: a root is looked down at.
     pub const DOWN: f32 = 0.5;
     /// How far from its way through the wood lightning still drives the water out, and how near to it what is there takes fire at once.
-    pub const DRIES: f32 = 0.8;
+    pub const DRIES: f32 = 1.;
     pub const SEARS: f32 = 0.16;
     /// What of that heat goes each time fire goes on, of 255. While it lasts, that place burns like dry wood.
     pub const COOLS: u8 = 1;

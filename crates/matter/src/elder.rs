@@ -90,7 +90,7 @@ pub(crate) fn blueprint(f: Figure) -> Blueprint {
     let Plan { slots, mut near, grain, .. } = foot.plan;
     let mut slots: Vec<Slot> = slots.into_iter().map(|s| { let p = &parts[s.part as usize]; Slot { part: 0, at: p.put(s.at), normal: p.turn.go(s.normal), ..s } }).collect();
     let n = slots.len();
-    slots.extend(t.laid.iter().map(|g| { let k = part(nodes[g.node as usize].bough); let zone = if g.zone == Zone::Heart { Zone::Torso } else { g.zone }; Slot { part: k as u16, at: g.at - rest[k], normal: g.normal, rgb: g.rgb, stuff: g.stuff, glow: 0, zone, worn: false, over: zone, core: false, big: g.big, thin: g.thin } }));
+    slots.extend(t.laid.iter().map(|g| { let k = part(nodes[g.node as usize].bough); let zone = if g.zone == Zone::Heart { Zone::Torso } else { g.zone }; Slot { part: k as u16, at: g.at - rest[k], normal: g.normal, rgb: g.rgb, stuff: g.stuff, glow: 0, zone, worn: false, over: zone, core: g.core, big: g.big, thin: g.thin } }));
     near.extend(t.near.iter().map(|o| o.map(|j| if j == NOBODY { NOBODY } else { j + n as u16 })));
     // The stem holds on to the trunk all round, and what hangs from a bough to that bough.
     let free = |near: &Vec<[u16; 6]>, i: usize| near[i].iter().position(|j| *j == NOBODY);
@@ -155,7 +155,7 @@ pub fn build(m: &mut Model, f: Figure) {
     // Behind it the trunk is open: a cleft as high as a door, and what lives in the bark is thick on its walls.
     m.cut(mt(WOOD, -1.4).seam(&LINING).of(Stuff::Wood).big(1.5), Ball(v(0.85, 0.46, 1.25)), polar(a, r * 1.05, 0.85));
     // What hangs from its boughs.
-    let moss = mt(HANGS, 0.2).of(Stuff::Creeper).seam(&BEADS).thin().big(1.75);
+    let moss = mt(HANGS, 0.2).of(Stuff::Creeper).seam(&BEADS).thin().big(1.2);
     m.on(Zone::Loose);
     let mut last: Vec<V> = vec![];
     for (n, at) in bones(f).nodes.iter().enumerate().filter(|(_, n)| (0.05..0.34).contains(&n.r) && n.at.2 < 7.4 && n.at.0.hypot(n.at.1) > 1.5).map(|(i, n)| (i, n.at - v(0., 0., n.r * 0.6))) {

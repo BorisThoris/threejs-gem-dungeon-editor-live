@@ -167,7 +167,12 @@ impl World {
             let s = &p.body.skin[k];
             if !s.held || s.heat > ALIGHT || s.stuff.row().tinder <= 0. { continue; }
             let d = way.iter().map(|j| (*q - at[*j]).len()).fold(f32::MAX, f32::min);
-            if d < SEARS { p.body.light(k); } else if d < DRIES { let hot = (ALIGHT as f32 * (1. - d / DRIES).powi(2)) as u8; if hot > s.heat { let frail = s.frail; p.body.warms(k, hot, frail); } }
+            if d < SEARS { p.body.light(k); } else if d < DRIES {
+                // There is more water in wood than in a leaf, and it takes more to drive it out.
+                let by = 1. - d / DRIES;
+                let hot = (ALIGHT as f32 * if s.stuff == Stuff::Leaf { by.sqrt() } else { by * by }) as u8;
+                if hot > s.heat { let frail = s.frail; p.body.warms(k, hot, frail); }
+            }
         }
         self.props.push(p);
     }
