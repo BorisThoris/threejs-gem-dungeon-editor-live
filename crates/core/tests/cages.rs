@@ -243,7 +243,11 @@ fn the_rubble_of_a_pillar_holds_them_up() {
     let (mut w, b, _) = cage(Stuff::Iron);
     w.lab_pillar(8.5, 5.5);
     w.lab_bomb(10.5, 5.5);
-    assert!(until(&mut w, 6., |w| w.floor.things.iter().any(|t| t.kind == ThingKind::Rubble && (t.x, t.y) == PAN)), "it falls on the pan like anywhere else");
+    // It comes down in pieces, with what it held up, and only what lies on the pan counts.
+    assert_eq!(w.weight_on(7, 5), 0);
+    until(&mut w, 6., |w| w.weight_on(7, 5) >= LIFTS);
+    println!("a pillar and its roof: {} of {LIFTS} on the pan", w.weight_on(7, 5));
+    assert!(w.weight_on(7, 5) >= LIFTS, "it falls on the pan like anywhere else: {}", w.weight_on(7, 5));
     is_lifted(&mut w, b, "rubble");
     // Stone does not dry.
     put(&mut w, AWAY, PI);
