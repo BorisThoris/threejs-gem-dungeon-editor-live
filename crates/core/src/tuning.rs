@@ -359,6 +359,9 @@ pub mod shards {
     /// From what speed it is asked, and how often a piece may have snapped.
     pub const LIMB_BEARS: f32 = 1.2;
     pub const LIMB_WEARS: u8 = 8;
+    /// One whose middle comes to rest higher than this is asked again, as if it had come down so fast.
+    pub const PROPPED: f32 = 0.8;
+    pub const PROPS: f32 = 6.;
     /// So many boughs come off by one blow at most.
     pub const LIMBS: usize = 4;
     /// How far over it is, in radians, when it lets go of what it stood on.

@@ -773,7 +773,13 @@ impl World {
         let slow = l.v.dot(l.v) + l.spin.dot(l.spin) * s.reach * s.reach < 0.05;
         s.still = if slow && touching { s.still + DT } else { 0. };
         // A corner in a wall can keep one trembling for ever; it is given so long.
-        if s.still > LIES || touching && l.t > SETTLES { (l.rests, l.v, l.spin, s.struck, s.yours, l.t) = (true, V::default(), V::default(), false, false, 0.); }
+        let lies = s.still > LIES || touching && l.t > SETTLES;
+        // A tree that would stay up on the tips of its boughs: they are asked once more, for all of it lies on them.
+        if lies && s.hard < PROPS && s.worn < LIMB_WEARS && l.at.2 > PROPPED && crate::limbs::has(plan(l.figure)) {
+            let low = s.hull.iter().map(|q| l.at + s.turn.go(*q)).min_by(|a, b| a.2.total_cmp(&b.2));
+            (s.due, s.hard, s.still) = (low, PROPS, 0.);
+        }
+        else if lies { (l.rests, l.v, l.spin, s.struck, s.yours, l.t) = (true, V::default(), V::default(), false, false, 0.); }
         let i = self.floor.idx(l.at.0, l.at.1);
         if !self.floor.tiles[i].open() || l.at.2 < -0.5 { let to = self.within(l.at.0, l.at.1); (l.at.0, l.at.1, l.at.2) = (to.0, to.1, l.at.2.max(0.2)); l.v = V::default(); }
         l.shard = Some(s);
