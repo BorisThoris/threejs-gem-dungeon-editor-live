@@ -99,6 +99,9 @@ impl Play {
         let Some((v, ..)) = World::lab_read(&t) else { return Err(format!("the lab cannot read its own line: {t}")) };
         check::all(&v).map_err(|e| format!("the lab's line read back: {e}"))?;
         let u = v.lab_text(self.seed, self.place);
+        // What has lost its hold and is still up there is read as down already, so then it is the second reading that has to be the same.
+        let loose = self.w.building.rests.iter().any(|r| matches!(r.on, gem_core::support::On::Thing(i) if self.w.floor.things[i].gone));
+        let (t, u) = if loose { let Some((v, ..)) = World::lab_read(&u) else { return Err(format!("the lab cannot read its own line: {u}")) }; (u, v.lab_text(self.seed, self.place)) } else { (t, u) };
         if t.split(' ').count() != u.split(' ').count() || !t.split(' ').zip(u.split(' ')).all(|k| alike(k.0, k.1)) { let (a, b): (Vec<&str>, Vec<&str>) = (t.split(' ').collect(), u.split(' ').collect()); let k = (0..a.len().max(b.len())).find(|k| !alike(a.get(*k).unwrap_or(&""), b.get(*k).unwrap_or(&""))).unwrap_or(0); return Err(format!("the lab's line comes back another: {:.300} / {:.300}", a.get(k).unwrap_or(&"(end)"), b.get(k).unwrap_or(&"(end)"))); }
         Ok(t)
     }
