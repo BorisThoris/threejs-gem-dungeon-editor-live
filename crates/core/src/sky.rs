@@ -5,7 +5,7 @@
 
 use crate::map::*;
 use crate::state::*;
-use crate::tuning::{DT, sky::*, wet::CELLS};
+use crate::tuning::{DT, clouds::SPARKS, sky::*, wet::CELLS};
 use gem_matter::{Meet, Stuff, bank::{AIR, sears}, meet};
 use std::f32::consts::{PI, TAU};
 
@@ -260,11 +260,21 @@ impl World {
         if was == now { return; }
         let roll = dice(self.sky.seed, 11, now);
         if roll > 0.75 { return; }
+        if !self.clouds.charged() { return; }
         self.sky.flash = 1.;
-        let high: Vec<(f32, f32)> = self.floor.things.iter().filter(|t| !t.gone && tall(t.kind) && self.sky.over(self.floor.idx(t.x, t.y)) && (t.x - self.player.x).hypot(t.y - self.player.y) > SPARED).map(|t| (t.x, t.y)).collect();
-        if roll > 0.3 || high.is_empty() { self.emit(Ev::Thunder, self.player.x + 40., self.player.y, 0.); return; }
-        let (x, y) = high[(dice(self.sky.seed, 12, now) * high.len() as f32) as usize % high.len()];
+        // Out of the cloud that has most, into whatever stands highest under it.
+        let Some((x, y)) = (roll <= 0.3).then(|| self.struck()).flatten() else { self.emit(Ev::Thunder, self.player.x + 40., self.player.y, 0.); return; };
+        self.clouds.spend(x, y);
         self.sky_bolt(x, y);
+    }
+    /// What the next stroke goes to: the highest thing in the open under a cloud that is charged enough, iron before wood. Never by the player.
+    fn struck(&self) -> Option<(f32, f32)> {
+        self.floor.things.iter().filter(|t| !t.gone && self.sky.over(self.floor.idx(t.x, t.y)) && (t.x - self.player.x).hypot(t.y - self.player.y) > SPARED && self.clouds.charge_at(t.x, t.y) >= SPARKS)
+            .filter_map(|t| {
+                let p = gem_matter::plan(crate::props::stance(t)?.0);
+                let iron = p.slots.iter().filter(|s| s.stuff == Stuff::Iron).count() as f32 / p.slots.len().max(1) as f32;
+                Some((self.floor.ground[self.floor.idx(t.x, t.y)] + p.size.1 + iron * IRON_DRAWS, (t.x, t.y)))
+            }).filter(|(high, _)| *high > 0.).max_by(|a, b| a.0.total_cmp(&b.0)).map(|b| b.1)
     }
     /// It comes down there: what stands there burns, and it runs on through whatever is wet.
     pub(crate) fn sky_bolt(&mut self, x: f32, y: f32) {
@@ -278,8 +288,6 @@ impl World {
         self.sim.wild = was;
     }
 }
-/// Higher than anybody's head.
-fn tall(k: ThingKind) -> bool { crate::green::is_tree(k) || matches!(k, ThingKind::Pillar | ThingKind::Statue) }
 /// No ground is quite even.
 fn lumps(seed: u32, x: f32, y: f32) -> f32 {
     let at = |a: i32, b: i32| dice(seed, 0x51 ^ a as u32, b as u32);

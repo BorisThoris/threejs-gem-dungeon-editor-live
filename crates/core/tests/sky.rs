@@ -89,3 +89,14 @@ fn whoever_comes_up_from_any_floor_leaves_its_secrets_there() {
         run(&mut World::lab_glade(seed, FAIR), 1.);
     }
 }
+/// The brief of the clouds: what falls was up there, a place without a cloud over it stays dry, and the stroke goes to the highest.
+#[test]
+fn rain_comes_out_of_the_cloud_overhead() {
+    let mut w = World::lab_glade(3, RAIN);
+    run(&mut w, 20.);
+    assert!(w.clouds.fell > 0 && w.clouds.shed > 0.);
+    // Nothing up there, nothing down here, whatever the weather is for.
+    w.clouds.pours.fill(false);
+    let n = w.floor.tiles.len() as i32;
+    assert!((0..n).all(|i| w.rains_on((i % w.floor.w) as f32 + 0.5, (i / w.floor.w) as f32 + 0.5) == 0.));
+}

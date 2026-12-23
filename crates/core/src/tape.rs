@@ -430,7 +430,7 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             for m in &w.mobs { h.n(m.id as u64); h.t(&m.soul); }
         }),
         part("weather", &|h| if sky.on { h.n(sky.seed as u64); h.n(sky.clock.to_bits()); h.f(&[sky.soaked, sky.lying]); h.t(&sky.fixed); }),
-        part("clouds", &|h| { for g in &clouds.grains { h.n(*g as u64); } for l in &clouds.load { h.n(*l as u64); } h.n(clouds.air as u64); h.f(&[clouds.drift.0, clouds.drift.1]); }),
+        part("clouds", &|h| { for g in &clouds.grains { h.n(*g as u64); } for l in &clouds.load { h.n(*l as u64); } for c in &clouds.charge { h.n(*c as u64); } h.n(clouds.air as u64); h.f(&[clouds.drift.0, clouds.drift.1]); }),
         part("green", &|h| for t in &green.tufts { h.n(t.sort as u64); h.f(&[t.high, t.full, t.worn, t.burnt]); }),
         part("trials", &|h| {
             if let Some(a) = &w.arena { h.f(&[a.x, a.y, a.from, a.until, a.angle, a.inner, a.outer]); h.i(&[a.arms as i32, a.room]); }

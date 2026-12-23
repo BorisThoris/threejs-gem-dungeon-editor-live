@@ -27,6 +27,8 @@ pub struct Clouds {
     pub drift: (f32, f32),
     /// Water a column carries beyond what its grains are made of, in parts of a grain: the more, the darker. And whether it lets go of it.
     pub load: Vec<u8>, pub pours: Vec<bool>,
+    /// What has gathered in a column by its rubbing, 0 to 255: only one that stands high and pours gets any.
+    pub charge: Vec<u8>,
     /// Water in the air that nobody sees, in the same parts; and what has come in with the wind, gone out with it, and fallen.
     pub air: i64, pub came: i64, pub went: i64, pub fell: i64,
     /// How much more readily the air rises over each place of the land: over water and over hills.
@@ -105,10 +107,10 @@ impl Clouds {
     /// The sky over a land as this weather has it once it has settled.
     pub fn new(asks: Asks, lifts: Vec<f32>, wide: usize) -> Clouds {
         let n = ACROSS * ACROSS;
-        let mut c = Clouds { grains: vec![0; n], load: vec![0; n], pours: vec![false; n], air: damp(asks.cover), lifts, wide, ..Default::default() };
+        let mut c = Clouds { grains: vec![0; n], load: vec![0; n], pours: vec![false; n], charge: vec![0; n], air: damp(asks.cover), lifts, wide, ..Default::default() };
         for i in 0..n {
             c.grains[i] = wants(i, asks.clock, asks.cover, c.lift(i));
-            if asks.falls > 0. && c.bears(i) { (c.load[i], c.pours[i]) = (BRIMS - 1, true); }
+            if asks.falls > 0. && c.bears(i) { (c.load[i], c.pours[i]) = (BRIMS - 1, true); if c.grains[i].count_ones() >= TOWERS { c.charge[i] = SPARKS; } }
         }
         c.came = c.held();
         c
@@ -154,7 +156,16 @@ impl Clouds {
             let falls = if self.pours[i] { FALLS.min(load) } else { 0 };
             self.fell += falls;
             self.load[i] = (load - falls) as u8;
+            let rubs = self.pours[i] && self.grains[i].count_ones() >= TOWERS;
+            self.charge[i] = if rubs { self.charge[i].saturating_add(CHARGES) } else { self.charge[i].saturating_sub(LEAKS) };
         }
+    }
+    pub fn charge_at(&self, x: f32, y: f32) -> u8 { self.charge.get(self.over(x, y)).copied().unwrap_or(0) }
+    /// Whether any of them has enough for a stroke.
+    pub fn charged(&self) -> bool { self.charge.iter().any(|c| *c >= SPARKS) }
+    /// A stroke takes the charge of the whole cloud round there.
+    pub(crate) fn spend(&mut self, x: f32, y: f32) {
+        for b in -SPENDS..=SPENDS { for a in -SPENDS..=SPENDS { let i = self.over(x + a as f32 * PUFF, y + b as f32 * PUFF); if let Some(c) = self.charge.get_mut(i) { *c = 0; } } }
     }
     /// How hard it comes down on a spot, 0 to 1: as hard as the cloud over it is full.
     pub fn falls_at(&self, x: f32, y: f32) -> f32 {
@@ -283,6 +294,19 @@ mod tests {
         run(&mut c, WET, 30);
         for i in 0..c.grains.len() { let (x, y) = c.stands(i); if c.grains[i] == 0 && c.load[i] == 0 { assert_eq!(c.falls_at(x, y), 0.); } }
         assert!((0..c.grains.len()).any(|i| { let (x, y) = c.stands(i); c.over(x, y) == i && c.falls_at(x, y) > 0.3 }));
+    }
+    #[test]
+    fn only_a_high_cloud_that_pours_is_charged_and_a_stroke_empties_it() {
+        let mut c = sky(FINE);
+        run(&mut c, FINE, 60);
+        assert!(!c.charged());
+        let c = &mut sky(WET);
+        run(c, WET, 60);
+        assert!(c.charged() && (0..c.grains.len()).all(|i| c.charge[i] < SPARKS || c.grains[i] != 0));
+        let i = (0..c.grains.len()).find(|i| c.charge[*i] >= SPARKS).unwrap();
+        let (x, y) = c.stands(i);
+        c.spend(x, y);
+        assert_eq!(c.charge_at(x, y), 0);
     }
     #[test]
     fn they_gather_over_water_and_hills() {

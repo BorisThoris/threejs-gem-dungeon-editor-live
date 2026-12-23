@@ -982,6 +982,13 @@ pub mod clouds {
     pub const DRINKS: i64 = 14;
     pub const FALLS: i64 = 14;
     pub const DRIES: i64 = 10;
+    /// Grains a column has to have to be charged; what it gains at a look while it pours, and loses when it does not; what a stroke
+    /// takes, and how many columns round it are empty after one.
+    pub const TOWERS: u32 = 8;
+    pub const CHARGES: u8 = 20;
+    pub const LEAKS: u8 = 6;
+    pub const SPARKS: u8 = 120;
+    pub const SPENDS: i32 = 6;
     /// Steps between two sums of what falls on the land, and how fast a shower begins round somebody, a second.
     pub const SUMS: u32 = 30;
     pub const EASES: f32 = 1.2;
@@ -1030,6 +1037,8 @@ pub mod sky {
     pub const BOLTS: f64 = 9.;
     pub const SPARED: f32 = 7.;
     pub const BOLT_BURNS: f32 = 6.;
+    /// How many tiles higher a thing counts that is all iron.
+    pub const IRON_DRAWS: f32 = 3.;
 }
 
 /// What is rooted in the open. See `crate::green`.
