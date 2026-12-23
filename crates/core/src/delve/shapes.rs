@@ -2,13 +2,13 @@
 
 use super::prefabs::Prefab;
 use crate::map::Biome;
-use crate::place::Shape;
+use crate::place::{Purpose, Shape};
 use crate::rng::Rng;
 
 /// Letters as in `prefabs`, outer wall included.
 #[derive(Clone, Debug)]
 pub struct Grid { pub name: &'static str, pub w: i32, pub h: i32, pub c: Vec<u8>, /// Things to hang wherever a wall turns out to have room.
-    pub hang: Vec<u8>, pub shape: Shape }
+    pub hang: Vec<u8>, pub shape: Shape, pub purpose: Purpose }
 
 /// Somewhere a doorway fits: its north-west tile, which side of the room (0 east, 1 south, 2 west, 3 north), and how poor a choice it is.
 #[derive(Clone, Copy, Debug)]
@@ -21,12 +21,12 @@ pub fn stands(c: u8) -> bool { matches!(c, b'P' | b'Y' | b'B' | b'C' | b'U' | b'
 
 impl Grid {
     fn new(name: &'static str, w: i32, h: i32, fill: u8) -> Grid {
-        let mut g = Grid { name, w, h, c: vec![b'#'; (w * h) as usize], hang: vec![], shape: Shape::Chamber };
+        let mut g = Grid { name, w, h, c: vec![b'#'; (w * h) as usize], hang: vec![], shape: Shape::Chamber, purpose: Purpose::Any };
         for y in 1..h - 1 { for x in 1..w - 1 { g.put(x, y, fill); } }
         g
     }
     /// All rock, to be dug out.
-    pub fn solid(name: &'static str, shape: Shape, w: i32, h: i32) -> Grid { Grid { name, w, h, c: vec![b'#'; (w * h) as usize], hang: vec![], shape } }
+    pub fn solid(name: &'static str, shape: Shape, w: i32, h: i32) -> Grid { Grid { name, w, h, c: vec![b'#'; (w * h) as usize], hang: vec![], shape, purpose: Purpose::Any } }
     /// Fills a rectangle: its corner, and how much each way. The outer wall stays whatever is asked.
     pub fn fill(&mut self, (x0, y0, w, h): (i32, i32, i32, i32), c: u8) { for y in y0.max(1)..(y0 + h).min(self.h - 1) { for x in x0.max(1)..(x0 + w).min(self.w - 1) { self.put(x, y, c); } } }
     pub fn dig(&mut self, r: (i32, i32, i32, i32)) { self.fill(r, b'.'); }
@@ -51,7 +51,7 @@ impl Grid {
         let (w, h) = (rows[0].len() as i32, rows.len() as i32);
         // Nobody wrote down what the drawings are, so it is told from their measure.
         let shape = if w.max(h) >= w.min(h) * 2 { Shape::Gallery } else if w * h > 340 { Shape::Hall } else if w * h < 80 { Shape::Cell } else { Shape::Chamber };
-        Grid { name: p.name, w, h, c: rows.concat().into_bytes(), hang: vec![], shape }
+        Grid { name: p.name, w, h, c: rows.concat().into_bytes(), hang: vec![], shape, purpose: Purpose::Any }
     }
     pub fn at(&self, x: i32, y: i32) -> u8 { if x < 0 || y < 0 || x >= self.w || y >= self.h { b'#' } else { self.c[(y * self.w + x) as usize] } }
     pub fn put(&mut self, x: i32, y: i32, c: u8) { let i = (y * self.w + x) as usize; self.c[i] = c; }
@@ -263,7 +263,7 @@ impl Grid {
         let (x0, x1) = (open.iter().map(|p| p.0).min().unwrap_or(1), open.iter().map(|p| p.0).max().unwrap_or(1));
         let (y0, y1) = (open.iter().map(|p| p.1).min().unwrap_or(1), open.iter().map(|p| p.1).max().unwrap_or(1));
         let mut g = Grid::new(self.name, x1 - x0 + 3, y1 - y0 + 3, b'.');
-        g.shape = self.shape;
+        (g.shape, g.purpose) = (self.shape, self.purpose);
         for y in 1..g.h - 1 { for x in 1..g.w - 1 { g.put(x, y, self.at(x0 + x - 1, y0 + y - 1)); } }
         g
     }

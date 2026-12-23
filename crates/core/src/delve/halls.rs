@@ -24,9 +24,10 @@ impl Measure {
         let d = depth.clamp(1, 3) as usize - 1;
         let mut share = |of: &dyn Fn(usize) -> i32, all: i32, least: i32| -> Vec<i32> {
             let n = (0..m.nodes.len()).map(of).max().unwrap_or(0) + 1;
-            let used: Vec<bool> = (0..n).map(|c| (0..m.nodes.len()).any(|i| of(i) == c)).collect();
-            // Every column has as much as the dearest of its rooms cannot do without; what is left over goes by the roll.
-            let w: Vec<f32> = used.iter().map(|u| if *u { let r = rng.between(0.25, 1.6); r * r } else { 0. }).collect();
+            let heart = m.heart.map(of);
+        let used: Vec<bool> = (0..n).map(|c| (0..m.nodes.len()).any(|i| of(i) == c)).collect();
+            // What a house is built round has the most room. Every column has as much as the dearest of its rooms cannot do without; what is left over goes by the roll.
+            let w: Vec<f32> = used.iter().enumerate().map(|(c, u)| if *u { let r = rng.between(0.25, 1.6); r * r + if heart == Some(c as i32) { 1.2 } else { 0. } } else { 0. }).collect();
             let (sum, spare) = (w.iter().sum::<f32>().max(0.01), (all - least * used.iter().filter(|u| **u).count() as i32).max(0));
             w.iter().map(|w| (least + (spare as f32 * w / sum) as i32).min(WIDEST)).collect()
         };
@@ -231,6 +232,16 @@ fn furnish(rng: &mut Rng, g: &mut Grid, biome: Biome, eye: bool) {
         if matches!(c, b'C' | b'B') { for (a, b) in [(1, 0), (0, 1)] { if rng.chance(0.5) && g.at(x + a, y + b) == b'.' { g.put(x + a, y + b, c); } } }
         left -= 1;
     }
+    wants(rng, g);
+    // Along the walls: light first, then whatever suits.
+    let round = (g.w + g.h) as usize;
+    g.hang = (0..round / 9).map(|_| b'i').chain((0..round / 16).map(|_| if matches!(biome, Biome::Timber | Biome::Stone) && rng.chance(0.5) { b's' } else { b'b' })).collect();
+    rng.shuffle(&mut g.hang);
+}
+
+/// What a room might hold and who might lie in it, as chances for the floor to take up.
+pub fn wants(rng: &mut Rng, g: &mut Grid) {
+    let floor = |g: &Grid| -> Vec<(i32, i32)> { (1..g.h - 1).flat_map(|y| (1..g.w - 1).map(move |x| (x, y))).filter(|&(x, y)| g.at(x, y) == b'.').collect() };
     // The gem is where it takes longest to be out again; whoever sleeps, sleeps near it.
     let mut at = floor(g);
     rng.shuffle(&mut at);
@@ -242,7 +253,7 @@ fn furnish(rng: &mut Rng, g: &mut Grid, biome: Biome, eye: bool) {
         let p = at.iter().copied().find(|p| g.at(p.0, p.1) == b'.' && prizes.iter().all(|q| (q.0 - p.0).abs() + (q.1 - p.1).abs() > 7));
         if let Some(p) = p { g.put(p.0, p.1, *c); prizes.push(p); }
     }
-    let mut n = if size < 60 { 2 } else { 4 };
+    let mut n = if floor(g).len() < 60 { 2 } else { 4 };
     if let Some(&(px, py)) = prizes.first() {
         let mut beds = floor(g);
         rng.shuffle(&mut beds);
@@ -250,10 +261,6 @@ fn furnish(rng: &mut Rng, g: &mut Grid, biome: Biome, eye: bool) {
     }
     let spare = floor(g);
     if spare.len() > 8 { let (x, y) = *rng.pick(&spare); g.put(x, y, b'R'); }
-    // Along the walls: light first, then whatever suits.
-    let round = (g.w + g.h) as usize;
-    g.hang = (0..round / 9).map(|_| b'i').chain((0..round / 16).map(|_| if matches!(biome, Biome::Timber | Biome::Stone) && rng.chance(0.5) { b's' } else { b'b' })).collect();
-    rng.shuffle(&mut g.hang);
 }
 
 /// May the way between these two stand open?

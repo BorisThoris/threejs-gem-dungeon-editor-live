@@ -88,6 +88,29 @@ fn rooms_stand_open_to_each_other() {
     assert!(arches > floors * 2 && shapes.len() >= 9 && least < 50 && most > 350, "{arches} open ways on {floors} floors, rooms of {least} to {most} tiles, {shapes:?}");
 }
 
+/// Two floors in three are somebody's house: a great room, and wings whose rooms hang together and were for something.
+#[test]
+fn houses_have_wings() {
+    use gem_core::place::{House, Purpose};
+    let (mut houses, mut kept, mut meant, mut short) = (0, 0, 0, 0);
+    let mut kinds = std::collections::BTreeSet::new();
+    for k in 0..80 { for d in 1..=FLOORS {
+        let f = floor(seed(k), d, Options::default());
+        short += f.doors.iter().any(|x| x.kind == DoorKind::Crack && [x.room, x.other].iter().all(|r| f.rooms[*r].kind != RoomKind::Secret)) as u32;
+        if f.plan.house == House::Delve { continue; }
+        houses += 1;
+        let rooms = f.rooms.iter().filter(|r| f.site(r.id).purpose != Purpose::Any).inspect(|r| { kinds.insert(format!("{:?}", f.site(r.id).purpose)); }).count();
+        meant += rooms;
+        kept += (rooms >= 3) as u32;
+        for w in 1..f.plan.wings.len() {
+            let of: Vec<usize> = (0..f.rooms.len()).filter(|r| f.site(*r).wing == w as u8).collect();
+            assert!(!of.is_empty() && of.iter().all(|r| of.len() == 1 || f.rooms[*r].links.iter().any(|o| of.contains(o))), "seed {k} depth {d}: a wing in pieces, {of:?}");
+        }
+    } }
+    println!("{houses} houses in 240 floors, {kept} with three rooms or more to them, {meant} rooms meant for something, {short} floors with a way through a wall: {kinds:?}");
+    assert!(houses > 150 && kept * 10 > houses * 7 && kinds.len() >= 9 && short > 20, "{houses} houses, {kept} kept, {short} ways through: {kinds:?}");
+}
+
 fn check(f: &Floor, seed: u32) -> Metrics {
     let depth = f.depth;
     if let Err(e) = f.audit() { panic!("seed {seed} depth {depth}: {e}"); }

@@ -424,6 +424,8 @@ impl World {
             RoomKind::Vault => self.say("Nobody has been in here for a long time."),
             RoomKind::Secret => { self.deed(Deed::ThroughWall); self.say("The map does not show this room."); }
             _ => if let Some(m) = self.floor.made_of(id) { self.say(m.line()); }
+                // The first of its kind on the floor says what it was; after that one knows the look of it.
+                else if let p = self.floor.site(id).purpose && !p.line().is_empty() && !self.floor.rooms.iter().any(|r| r.id != id && r.visited && self.floor.site(r.id).purpose == p) { self.say(p.line()); }
         } }
     }
 
@@ -1268,7 +1270,8 @@ impl World {
                 (d.open, d.seen) = (1., true);
                 for (tx, ty) in self.floor.doors[i].tiles() { self.floor.open_up(tx, ty, -1, 0.); }
                 self.emit(Ev::WallOpen, cx, cy, 0.);
-                self.say("The wall comes down. There was a room behind it.");
+                let secret = [self.floor.doors[i].room, self.floor.doors[i].other].iter().any(|r| self.floor.rooms[*r].kind == RoomKind::Secret);
+                self.say(if secret { "The wall comes down. There was a room behind it." } else { "The wall comes down. There is a way through behind it." });
             }
             let d = &mut self.floor.doors[i];
             if d.locked { d.locked = false; self.emit(Ev::Unlock, cx, cy, 0.); }

@@ -1,11 +1,12 @@
 //! Where everything is: picks a drawing for each room, stands them on the map and digs the passages.
 
 use super::halls::{self, Measure};
+use super::house;
 use super::mission::{Lane, Link, Mission, Node};
 use super::prefabs::PREFABS;
 use super::shapes::{Grid, Slot, is_wall, is_wet, rules};
 use crate::map::{Door, DoorKind, Floor, Room, RoomKind, Tile, blank};
-use crate::place::{Plan, Site};
+use crate::place::{Plan, Purpose, Site};
 use crate::rng::Rng;
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
@@ -39,7 +40,7 @@ pub fn build(seed: u32, depth: u32, m: Mission, rng: &mut Rng) -> Option<Plot> {
     if w + EDGE > halls::MOST || h + EDGE > halls::MOST { return None; }
     let mut f = blank(seed, depth, w + EDGE, h + EDGE, rooms);
     f.exit_room = m.exit;
-    f.plan = Plan { house: m.house, wings: m.wings.clone(), sites: m.nodes.iter().zip(&grids).map(|(n, g)| Site { shape: g.shape, ..n.site }).collect() };
+    f.plan = Plan { house: m.house, wings: m.wings.clone(), sites: m.nodes.iter().zip(&grids).map(|(n, g)| Site { shape: g.shape, purpose: g.purpose, ..n.site }).collect() };
     let n = f.tiles.len();
     let mut p = Plot { f, grids, nodes: m.nodes, ways: vec![], way_at: vec![-1; n], near: vec![0; n], best: vec![(0, 0); n * 4], from: vec![0; n * 4], pass: 0 };
     let mut open = vec![];
@@ -102,7 +103,15 @@ fn choose(depth: u32, m: &Mission, rng: &mut Rng) -> Option<Vec<Grid>> {
         let watched = n.lane == Lane::Short && eyes > 0;
         let hall = halls > 0 && n.kind == RoomKind::Normal && !watched && (n.links.len() > 2 || n.lane == Lane::Hub);
         let most = measure.of(n.cx, n.cy);
-        // Most plain rooms are cut to the room there is for them.
+        if n.kind == RoomKind::Normal && !watched && n.site.purpose != Purpose::Any {
+            if let Some(g) = (0..6).find_map(|_| house::fit(rng, n.site.purpose, n.biome, most, &used).filter(&fits)) {
+                halls -= (hall && g.w * g.h > BIG as i32) as usize;
+                used.push(g.name);
+                out[i] = Some(g);
+                continue;
+            }
+        }
+        // Most other plain rooms are cut to the room there is for them.
         if n.kind == RoomKind::Normal && rng.chance(CUT) {
             if let Some(g) = (0..4).find_map(|_| halls::cut(rng, n.biome, most, watched, &used).filter(&fits)) {
                 halls -= (hall && g.w * g.h > BIG as i32) as usize;
