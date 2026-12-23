@@ -85,7 +85,7 @@ fn patches(f: &Floor, rng: &mut Rng) -> Vec<Vec<usize>> {
 
 impl World {
     pub(crate) fn ground_lay(&mut self) {
-        if self.depth >= FLOORS || self.floor.depth != self.depth || self.sim.lab { return; }
+        if self.depth == 0 || self.depth >= FLOORS || self.floor.depth != self.depth || self.sim.lab { return; }
         let mut rng = Rng::named(self.seed, &format!("ground{}", self.depth));
         for (n, p) in patches(&self.floor, &mut rng).into_iter().enumerate() {
             let w = self.floor.w;
@@ -229,7 +229,7 @@ impl World {
     }
     /// Down, without paying. It costs a heart, but never the last one, and the door that was not paid is owed below.
     pub(crate) fn falls_through(&mut self) {
-        if self.phase != Phase::Play || self.depth >= FLOORS { return; }
+        if self.phase != Phase::Play || self.depth == 0 || self.depth >= FLOORS { return; }
         let (x, y) = (self.player.x, self.player.y);
         self.emit(Ev::Descend, x, y, self.depth as f32);
         let n = HURTS.min(self.player.lives - 1);

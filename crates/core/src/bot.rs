@@ -98,7 +98,7 @@ impl Bot {
     }
 
     fn leave(&mut self, w: &World) -> Option<Goal> {
-        let stairs = w.floor.things.iter().find(|t| t.kind == ThingKind::Stairs)?;
+        let stairs = w.floor.things.iter().find(|t| t.kind == ThingKind::Stairs && t.n < crate::ways::UP)?;
         let kept = w.mobs.iter().find(|m| m.kind == MobKind::Keeper && m.mode != Mode::Kneel);
         let Some(k) = kept else { return Some(Goal { what: What::Thing(stairs.id), x: stairs.x, y: stairs.y, near: 1.3 }) };
         if w.time < self.bombed { return Some(Goal { what: What::Wait, x: self.last.0, y: self.last.1, near: 99. }); }

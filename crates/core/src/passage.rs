@@ -91,13 +91,14 @@ impl World {
     /// Whether the player could still leave this floor, as things stand; and if not, what is missing, in words. It looks over
     /// the whole floor, so it is for asking now and then. Where nothing is asked of anybody there is nothing in the way.
     pub fn way_on(&self) -> Result<(), String> {
-        if self.phase != Phase::Play || self.depth > FLOORS || self.sim.lab { return Ok(()); }
+        if self.phase != Phase::Play || self.depth == 0 || self.depth > FLOORS || self.sim.lab { return Ok(()); }
         let reach = self.passage_reach();
         // So is a hole that somebody can get to the edge of.
         if self.ways_down().any(|(x, y)| [(1., 0.), (-1., 0.), (0., 1.), (0., -1.)].iter().any(|d| reach[self.floor.idx(x + d.0, y + d.1)])) { return Ok(()); }
         let near = |k: ThingKind| self.floor.things.iter().any(|t| !t.gone && t.kind == k && self.passage_near(&reach, t));
         let at = format!("seed {} cycle {} floor {}, from {:.1},{:.1}", self.seed, self.cycle, self.depth, self.player.x, self.player.y);
-        if !near(ThingKind::Stairs) { return Err(format!("the stair cannot be walked to ({at})")); }
+        // A stair that goes up is not the way on.
+        if !self.floor.things.iter().any(|t| t.kind == ThingKind::Stairs && t.n < crate::ways::UP && self.passage_near(&reach, t)) { return Err(format!("the stair cannot be walked to ({at})")); }
         if self.stair_kept() && !self.bomb_held() && !self.bomb_lies(&reach) && !near(ThingKind::Shopkeeper) { return Err(format!("the Keeper stands, and there is no bomb to be had ({at})")); }
         // The door itself is never in the way: it asks for what there is, and writes down the rest.
         Ok(())
