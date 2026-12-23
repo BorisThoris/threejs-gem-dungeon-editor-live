@@ -79,7 +79,7 @@ fn sees(px: vec2i) -> vec4f {
     let d2 = dot(m.at.xyz - p, m.at.xyz - p);
     let k = min(d2 / r2, 1.0);
     let air = air_at(p);
-    let got = passes(p, m.at.xyz);
+    let got = passes(p, m.at.xyz, most_of(m.color.a));
     if (got.x <= 0.0) { discard; }
     // Ends at nothing where the lamp's light does: there is no edge.
     let fades = (1.0 - k) * (1.0 - k) / (1.0 + 2.5 * k);
@@ -88,7 +88,7 @@ fn sees(px: vec2i) -> vec4f {
     var back = exp(-got.y - air.thick * s * 0.5);
     // By day an eye sees little of a lamp: compose.wgsl.
     if (g.sun.w > 0.5) { back *= 1.0 - 0.9 * min(luma(g.fill.rgb) * 1.6, 1.0); }
-    let much = air.thick * (a1 - a0) / off * fades * thrown * back * 0.28;
+    let much = air.thick * (a1 - a0) / off * fades * thrown * back * got.x * 0.28;
     return vec4f(m.color.rgb * air.rgb * much / g.out_.y, 0.0);
 }
 

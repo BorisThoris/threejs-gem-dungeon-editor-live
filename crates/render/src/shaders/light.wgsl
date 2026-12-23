@@ -32,7 +32,7 @@ struct Mid { @builtin(position) clip: vec4f, @location(0) @interpolate(flat, eit
     for (var k = 0; k < rays; k++) {
         let f = (f32(k) + 0.5) / f32(rays) * 2.0 - 1.0;
         // What the air on the way keeps is seen there: air.wgsl.
-        let got = passes(from_, vec3f(m.at.xy + across * f, m.at.z));
+        let got = passes(from_, vec3f(m.at.xy + across * f, m.at.z), most_of(m.color.a));
         open += got.x * exp(-got.y);
     }
     open /= f32(rays);
