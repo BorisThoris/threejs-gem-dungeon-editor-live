@@ -260,8 +260,10 @@ impl Grains {
         for (i, g) in grains.iter().enumerate() {
             let rank = rank(i);
             let (dx, dy) = (g.x - eye[0], g.y - eye[1]);
-            let far = dx.hypot(dy);
-            if dx * fwd[0] + dy * fwd[1] < -1. || far > 28. || rank > keep(far) { continue; }
+            // Half of them are behind the eye: those cost nothing but the asking.
+            if dx * fwd[0] + dy * fwd[1] < -1. { continue; }
+            let far = (dx * dx + dy * dy).sqrt();
+            if far > 28. || rank > keep(far) { continue; }
             let burning = g.heat > 0.8;
             let (side, glow) = match g.mind {
                 Mind::Reel => (1., 130), Mind::Creep => (1., 26),
@@ -417,7 +419,13 @@ impl Grains {
         let n = self.heads.len().div_ceil(WIDE as usize) * WIDE as usize;
         self.heads.resize(n, [0; 4]);
         send_changed(q, &c.heads, bytemuck::cast_slice(&self.heads), &mut self.had_heads);
-        for &r in &self.dirty { put_rows(q, &c.skins, r, bytemuck::cast_slice(&self.skins[(r * WIDE) as usize..((r + 1) * WIDE) as usize]), 4); }
+        // Rows beside each other go as one: it is the asking that is dear, not the bytes.
+        let mut to = 0;
+        while let Some(from) = self.dirty.iter().copied().filter(|r| *r >= to).min() {
+            to = from + 1;
+            while self.dirty.contains(&to) { to += 1; }
+            put_rows(q, &c.skins, from, bytemuck::cast_slice(&self.skins[(from * WIDE) as usize..(to * WIDE) as usize]), 4);
+        }
         self.dirty.clear();
     }
     /// What the bodies are drawn with.

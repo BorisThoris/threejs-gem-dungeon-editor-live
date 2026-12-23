@@ -32,6 +32,8 @@ fn every_meeting_is_noticed_when_it_comes_about() {
             (Stuff::Iron, _) => { w.lab_guard(9.5, 6.5, true); w.mobs[0].set(Mode::Stagger); }
             _ => w.lab_pour(b, 9.5, 6.5),
         }
+        // It takes a fire a while to get through ice.
+        if how == Meet::Melt { wait(&mut w, &mut l, 15.); }
         for _ in 0..8 { wait(&mut w, &mut l, 0.25); w.lab_pour(a, 9.5, 6.5); for m in &mut w.mobs { m.set(Mode::Stagger); (m.x, m.y) = (9.5, 6.5); } }
         assert!(l.met.contains(&(a, b)), "{a:?} and {b:?}: {l:?}");
         assert!(l.stuffs.contains(&b));

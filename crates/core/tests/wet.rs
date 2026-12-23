@@ -166,8 +166,11 @@ fn nothing_runs_through_what_is_shut() {
                 w.floor.tiles[i] == Tile::Floor && w.floor.room_at[i] as i32 != d.room as i32 && !t.contains(&(x, y))
             });
             let Some((x, y)) = beside else { continue };
+            // Some rooms have something lying in them from the start.
+            let within = |w: &World| w.pools.cells.iter().filter(|c| { let p = w.pools.spot(c.at); w.floor.room_of(p.0, p.1) == d.room as i32 }).count();
+            let had = within(&w);
             for _ in 0..6 { w.lab_pour(Stuff::Oil, x as f32 + 0.5, y as f32 + 0.5); }
-            let beyond = w.pools.cells.iter().filter(|c| { let p = w.pools.spot(c.at); w.floor.room_of(p.0, p.1) == d.room as i32 }).count();
+            let beyond = within(&w) - had;
             if beyond > 0 { through.push((seed, d.kind, d.x, d.y, beyond)); }
         }
     }
