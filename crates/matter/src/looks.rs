@@ -128,7 +128,7 @@ pub fn shown(s: Stuff, rgb: [u8; 3], is: &State, at: V, i: usize) -> ([u8; 3], u
         c = if there > 0.12 { mix(c, CRACK, 0.88) } else if there > -0.06 { mix(c, dye(by), 0.8) } else { mix(c, by.map(|v| v * 0.4), 0.45 * much) };
         gloss *= 1. - 0.8 * much;
     }
-    if is.damp.dry > 0 && looks.breaks {
+    if is.damp.dry > 0 && looks.breaks && s.soaks().rest > 0. {
         // It goes grey and pale, and then it cracks.
         let much = of(is.damp.dry);
         let grey = 0.3 * c[0] + 0.5 * c[1] + 0.2 * c[2];
@@ -156,17 +156,13 @@ pub fn shown(s: Stuff, rgb: [u8; 3], is: &State, at: V, i: usize) -> ([u8; 3], u
         c = if net(at) < 0.06 + 0.08 * much { CRACK } else { mix(c, dye(PALE), 0.35 + 0.3 * much) };
         gloss = gloss.min(2.);
     }
-    if is.damp.cold > 0 {
-        // Frost over all of it; and what was wet is glazed, with white splits.
-        let (much, wet) = (of(is.damp.cold), of(is.damp.wet));
-        c = mix(c, RIME, (0.18 + 0.5 * (leaf(at) * 2. - 1.).max(0.) + 0.22 * wet) * much);
-        if wet > 0.3 && net(at) < 0.05 + 0.12 * wet { c = mix(c, GLAZE, 0.85 * much); }
-        gloss = gloss.max((5. + 8. * wet) * much);
-    }
-    if k.rime > 0 {
-        let thick = (0.22 + 0.55 * (leaf(at) * 2. - 1.).max(0.)) * of(k.rime);
+    if is.damp.cold > 0 || k.rime > 0 {
+        // Frost over all of it, once, wherever it comes from; and what was wet is glazed, with white splits.
+        let (cold, wet, edge) = (of(is.damp.cold), of(is.damp.wet), (leaf(at) * 2. - 1.).max(0.));
+        let thick = ((0.18 + 0.5 * edge + 0.22 * wet) * cold).max((0.22 + 0.55 * edge) * of(k.rime));
         c = mix(c, RIME, thick);
-        gloss = gloss.max(12. * thick);
+        if wet > 0.3 && net(at) < 0.05 + 0.12 * wet { c = mix(c, GLAZE, 0.85 * cold); }
+        gloss = gloss.max(12. * thick).max((5. + 8. * wet) * cold);
     }
     (c.map(|v| v.clamp(0., 255.) as u8), gloss.round().clamp(0., 15.) as u8)
 }
@@ -175,12 +171,14 @@ pub fn shown(s: Stuff, rgb: [u8; 3], is: &State, at: V, i: usize) -> ([u8; 3], u
 mod tests {
     use super::*;
     const ALL: u8 = 255;
-    fn states() -> [(&'static str, State); 6] {
+    fn states() -> [(&'static str, State); 10] {
         let s = |stain| State { stain, ..Default::default() };
+        let d = |wet, dry, cold| State { damp: Wet { wet, dry, cold, of: None }, ..Default::default() };
         [("brittle", State { frail: 100, ..Default::default() }), ("frosted", s(Stain { rime: ALL, ..Stain::NONE })), ("burnt", s(Stain { char: 204, ..Stain::NONE })), ("eaten", s(Stain { eaten: 200, ..Stain::NONE })),
-            ("rusted", s(Stain { rust: 200, ..Stain::NONE })), ("broken", State { raw: ALL, ..Default::default() })]
+            ("rusted", s(Stain { rust: 200, ..Stain::NONE })), ("broken", State { raw: ALL, ..Default::default() }),
+            ("soaked", d(248, 0, 0)), ("dry", d(0, 248, 0)), ("frozen", d(0, 0, 248)), ("frozen wet", d(248, 0, 248))]
     }
-    fn can(s: Stuff, what: &str) -> bool { let l = s.looks(); match what { "brittle" => l.snaps, "burnt" => l.chars, "eaten" => l.eaten.is_some(), "rusted" => l.rusts, "broken" => l.breaks, _ => true } }
+    fn can(s: Stuff, what: &str) -> bool { let l = s.looks(); match what { "brittle" => l.snaps, "burnt" => l.chars, "eaten" => l.eaten.is_some(), "rusted" => l.rusts, "broken" => l.breaks, "dry" => s.soaks().rest > 0. && l.breaks, _ => true } }
     /// A flat piece of it, as wide as a chest.
     fn piece(s: Stuff, rgb: [u8; 3], is: &State) -> Vec<[u8; 3]> { (0..256).map(|i| shown(s, rgb, is, V((i % 16) as f32 / 24., 0.1, (i / 16) as f32 / 24.), i).0).collect() }
     /// How far apart two pieces are, grain by grain, in all colours; and how much of that is light and dark, for whoever sees no more.
@@ -196,7 +194,8 @@ mod tests {
             let mut seen = vec![("plain", piece(s, rgb, &State::default()))];
             for (name, is) in states().iter().filter(|k| can(s, k.0)) {
                 let now = piece(s, rgb, is);
-                for (other, was) in &seen {
+                // Frost is frost, whether it lies on something or goes through it.
+                for (other, was) in seen.iter().filter(|o| (o.0, name) != ("frosted", &"frozen")) {
                     let (all, light) = apart(&now, was);
                     assert!(all > 48. && light > 11., "{s:?} {rgb:?}: {name} and {other} are {all:.0} apart, {light:.0} of it in light");
                 }

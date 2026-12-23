@@ -22,7 +22,7 @@ impl Body {
     /// Whether anything at all is kept for it.
     pub fn stained(&self) -> bool { !self.stains.marks.is_empty() }
     /// All that can be seen of a place, but for what is missing round it.
-    pub fn state(&self, i: usize) -> State { State { stain: self.stain(i), frail: self.skin[i].frail, raw: 0, damp: if self.damped() { self.damp(i).seen(self.skin[i].stuff) } else { Default::default() } } }
+    pub fn state(&self, i: usize) -> State { State { stain: self.stain(i), frail: self.skin[i].frail, raw: 0, damp: if self.damped() && self.skin[i].glow == 0 { self.damp(i).seen(self.skin[i].stuff) } else { Default::default() } } }
     pub(crate) fn stain_with(&mut self, i: usize, to: Stain) {
         if self.stain(i) == to || !self.skin.get(i).is_some_and(|s| s.held) { return; }
         if self.stains.marks.is_empty() { self.stains.marks.resize(self.skin.len(), Mark::default()); }
