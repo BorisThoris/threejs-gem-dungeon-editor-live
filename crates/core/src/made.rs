@@ -14,10 +14,12 @@ pub enum Made { /// Sleepers lying in black water, and a dry way round them.
     Oilstore, /// A forge that runs slag, a tub to quench in, and somebody in what was made there.
     Smithy, /// Sacs of what eats iron, and somebody in iron among them.
     Nest, /// A cauldron of tallow on the coals, and blood on the floor.
-    Kitchen }
+    Kitchen, /// Creeper over everything, sleepers under it, and one open fire.
+    Overgrown, /// Somebody died here, and all that lives on that has come.
+    Rot }
 impl Made {
-    pub const ALL: [Made; 5] = [Made::Cistern, Made::Oilstore, Made::Smithy, Made::Nest, Made::Kitchen];
-    pub fn name(self) -> &'static str { match self { Made::Cistern => "cistern", Made::Oilstore => "oilstore", Made::Smithy => "smithy", Made::Nest => "nest", Made::Kitchen => "kitchen" } }
+    pub const ALL: [Made; 7] = [Made::Cistern, Made::Oilstore, Made::Smithy, Made::Nest, Made::Kitchen, Made::Overgrown, Made::Rot];
+    pub fn name(self) -> &'static str { match self { Made::Cistern => "cistern", Made::Oilstore => "oilstore", Made::Smithy => "smithy", Made::Nest => "nest", Made::Kitchen => "kitchen", Made::Overgrown => "overgrown", Made::Rot => "rot" } }
     pub fn named(s: &str) -> Option<Made> { Made::ALL.into_iter().find(|m| m.name() == s) }
     /// Said once, on the way in: what it is, and a little of what that means.
     pub fn line(self) -> &'static str {
@@ -27,12 +29,14 @@ impl Made {
             Made::Smithy => "The forge is lit, and what runs out of it is not cooling.",
             Made::Nest => "Green light. Whatever is in those sacs has been at the ironwork.",
             Made::Kitchen => "Something is rendering in the pot. It is not food, and it would burn.",
+            Made::Overgrown => "Creeper, wall to wall. It swallows your steps, and it is dry as tinder.",
+            Made::Rot => "Something died in here, and everything that eats has come. Mind the red caps.",
         }
     }
     /// Where it is most at home. Elsewhere it turns up less often.
     pub fn suits(self, b: Biome) -> bool {
         use Biome::*;
-        match self { Made::Cistern => matches!(b, Cistern | Moss), Made::Oilstore => matches!(b, Timber | Stone), Made::Smithy => matches!(b, Ember | Stone), Made::Nest => matches!(b, Moss | Bone), Made::Kitchen => matches!(b, Bone | Timber | Ember) }
+        match self { Made::Cistern => matches!(b, Cistern | Moss), Made::Oilstore => matches!(b, Timber | Stone), Made::Smithy => matches!(b, Ember | Stone), Made::Nest => matches!(b, Moss | Bone), Made::Kitchen => matches!(b, Bone | Timber | Ember), Made::Overgrown => matches!(b, Moss | Timber), Made::Rot => matches!(b, Moss | Cistern | Bone) }
     }
     /// Some need more of a room than others, and are asked for sooner.
     pub(crate) fn rare(self) -> f32 { match self { Made::Smithy => 0.6, Made::Cistern => 0.3, _ => 0. } }

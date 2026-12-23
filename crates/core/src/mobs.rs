@@ -39,7 +39,7 @@ impl World {
                 match m.kind {
                     MobKind::Warden => self.warden(m),
                     MobKind::Bonehand | MobKind::Husk => self.bonehand(m),
-                    MobKind::Rat => self.rat(m),
+                    MobKind::Rat | MobKind::Louse | MobKind::Stoat => self.small_life(m),
                     MobKind::Moth => self.moth(m),
                     MobKind::Bats => self.bats(m),
                     MobKind::Toad => self.toad(m),
@@ -64,6 +64,7 @@ impl World {
             if m.mode == mode && m.act().0 != did.0 { m.leave(did); }
             m.room = self.floor.room_of(m.x, m.y);
         }
+        self.appetite_ends(&mut mobs);
         // Bodies do not stack.
         for i in 0..mobs.len() { for j in i + 1..mobs.len() {
             let (a, b) = (&mobs[i], &mobs[j]);
@@ -110,7 +111,7 @@ impl World {
     pub(crate) fn to_player(&self, m: &Mob) -> (f32, f32) { let (dx, dy) = (self.player.x - m.x, self.player.y - m.y); (dx.hypot(dy), dy.atan2(dx)) }
     pub(crate) fn sees_player(&self, m: &Mob, props: bool) -> bool { (!m.blind() || (m.x - self.player.x).hypot(m.y - self.player.y) < crate::tuning::minds::FEELS) && clear(&self.floor, m.x, m.y, self.player.x, self.player.y, props) }
 
-    fn amble(&mut self, m: &mut Mob, speed: f32, r: f32) {
+    pub(crate) fn amble(&mut self, m: &mut Mob, speed: f32, r: f32) {
         m.timer -= DT;
         if (m.tx - m.x).hypot(m.ty - m.y) < 0.3 || m.timer < 0. {
             if m.timer > 0. { return; }
@@ -369,17 +370,16 @@ impl World {
         }
     }
 
-    fn rat(&mut self, m: &mut Mob) {
-        let (d, _) = self.to_player(m);
-        if m.mode != Mode::Flee && d < 2.4 && self.player.moving { m.set(Mode::Flee); self.emit(Ev::RatSqueak, m.x, m.y, 0.); }
-        if m.mode == Mode::Flee {
-            // Panic runs it over whatever is in the way, which is useful to anyone watching the floor.
-            if !self.follow(m, Way::FromPlayer, 5.4, 0.18) || m.t > 2.5 { m.set(Mode::Wander); m.timer = 0.; }
-        } else { self.amble(m, 1.6, 0.18); }
+    pub(crate) fn runs_from_player(&self, m: &mut Mob, speed: f32) -> bool { self.follow(m, Way::FromPlayer, speed, 0.18) }
+    pub(crate) fn to_the_nest(&mut self, m: &mut Mob, (x, y): (f32, f32), speed: f32) -> bool {
+        let rev = self.sim.rev;
+        let s = &mut self.sim;
+        if s.nest_rev != rev { s.nest_rev = rev; s.to_nest.flood(x, y, &s.walk, FAR - 1); }
+        self.follow(m, Way::ToNest, speed, 0.18)
     }
 
     fn moth(&mut self, m: &mut Mob) {
-        let light = self.lights.iter().filter(|l| matches!(l.kind, LightKind::Lamp | LightKind::Brazier | LightKind::Torch | LightKind::Wisp)).map(|l| (l, (l.x - m.x).hypot(l.y - m.y)))
+        let light = self.lights.iter().filter(|l| matches!(l.kind, LightKind::Lamp | LightKind::Brazier | LightKind::Torch | LightKind::Wisp | LightKind::Glow)).map(|l| (l, (l.x - m.x).hypot(l.y - m.y)))
             .filter(|(l, d)| *d < 10. && clear(&self.floor, m.x, m.y, l.x, l.y, false)).max_by(|a, b| (a.0.radius / (2. + a.1)).total_cmp(&(b.0.radius / (2. + b.1)))).map(|(l, d)| (l.x, l.y, l.kind, d));
         m.h = 1.1 + (self.time * 5. + m.id as f32).sin() * 0.18;
         let Some((x, y, kind, d)) = light else { m.flag = false; self.amble(m, 1.2, 0.1); return };
@@ -645,8 +645,7 @@ impl World {
         self.fall(m);
         m.set(Mode::Dead);
         m.hp = 0;
-        self.stats.kills += 1;
-        self.emit(Ev::Kill, m.x, m.y, 0.);
+        if !self.sim.wild { self.stats.kills += 1; self.emit(Ev::Kill, m.x, m.y, 0.); }
         // The bones went down armed, some of them.
         if m.kind == MobKind::Bonehand && self.rng().chance(0.55) { let room = self.floor.room_of(m.x, m.y).max(0) as usize; let n = self.rng().int(1, 3); self.floor.add_thing(ThingKind::Charges, m.x, m.y, room).n = n; }
         match m.kind {

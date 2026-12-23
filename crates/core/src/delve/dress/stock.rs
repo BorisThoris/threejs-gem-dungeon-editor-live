@@ -97,7 +97,7 @@ impl Dresser<'_> {
     }
 
     fn fill(&mut self, r: usize, what: Made) -> Filled {
-        match what { Made::Cistern => self.cistern(r), Made::Oilstore => self.oilstore(r), Made::Smithy => self.smithy(r), Made::Nest => self.nest(r), Made::Kitchen => self.kitchen(r) }
+        match what { Made::Cistern => self.cistern(r), Made::Oilstore => self.oilstore(r), Made::Smithy => self.smithy(r), Made::Nest => self.nest(r), Made::Kitchen => self.kitchen(r), Made::Overgrown => self.overgrown(r), Made::Rot => self.rot(r) }
     }
 
     /// Water under the sleepers and about them, as much as leaves a dry way to everything else.
@@ -196,6 +196,45 @@ impl Dresser<'_> {
             let from = (blood.x as i32, blood.y as i32);
             for t in s.spots(r, 2, |_, x, y| -(apart((x, y), from) - 1.5).abs()).into_iter().take(2) { s.put(r, Bones, t.0, t.1); }
             Some((vec![blood], None))
+        }))
+    }
+
+    /// Lets something grow here, over so many cells. It is in nobody's way, so it need only keep off the doorstep.
+    fn grow(&self, r: usize, stuff: Stuff, much: f32, (x, y): At) -> Option<Lie> {
+        let wide = (much / PI).sqrt() * 1.25 / crate::tuning::wet::CELLS as f32;
+        ((self.door2(r, x, y) as f32).sqrt() > wide + 0.5).then_some(Lie { stuff, x: x as f32 + 0.5, y: y as f32 + 0.5, much, from: None })
+    }
+    /// Creeper over the sleepers and what lies about, and a fire a push away from it.
+    fn overgrown(&mut self, r: usize) -> Filled {
+        let mut lies: Vec<Lie> = vec![];
+        for (x, y) in self.spots(r, 3, |s, x, y| -s.abed(r, x, y) * 1.5) {
+            if lies.len() == 3 || lies.iter().any(|l| apart((x, y), (l.x as i32, l.y as i32)) < 2.6) { continue; }
+            lies.extend(self.grow(r, Stuff::Creeper, own::CREEPER, (x, y)));
+        }
+        if lies.len() < 2 { return None; }
+        let from = (lies[0].x as i32, lies[0].y as i32);
+        let near = |t: At| (2.2..5.).contains(&apart(t, from));
+        let old = self.p.f.things.iter().find(|t| t.room == r && t.kind == Brazier && near((t.x as i32, t.y as i32))).map(|t| t.id);
+        let fire = match old { Some(f) => f, None => { let mut at = self.spots(r, 3, |_, x, y| -(apart((x, y), from) - 2.8).abs() * 3.); at.retain(|a| near(*a)); self.stand_at(r, Brazier, at)?.0 } };
+        self.p.f.things[fire].on = true;
+        // Somebody lost these in it.
+        let under = self.spots(r, 3, |_, x, y| -apart((x, y), from));
+        if let Some((i, _)) = self.stand_at(r, Charges, under) { self.p.f.things[i].n = 2; }
+        Some((lies, None))
+    }
+
+    /// Blood and what bled it, fungus on that, and caps about it. Who comes to it is `World::appetite_people`.
+    fn rot(&mut self, r: usize) -> Filled {
+        let spots = self.spots(r, 4, |s, x, y| s.abed(r, x, y).min(4.) - s.walls_by(x, y) as f32);
+        spots.into_iter().find_map(|at| self.attempt(|s| {
+            let bed = s.grow(r, Stuff::Fungus, own::FUNGUS, at)?;
+            let blood = s.lie(r, Stuff::Blood, own::BLOOD * 0.6, at, None)?;
+            s.put(r, Bones, at.0, at.1);
+            let mut caps: Vec<At> = vec![];
+            for t in s.spots(r, 2, |_, x, y| -(apart((x, y), at) - 2.8).abs() * 2.) { if caps.len() < 3 && apart(t, at) > 1.9 && caps.iter().all(|c| apart(*c, t) > 2.2) && s.stand(r, Sporecap, t).is_some() { caps.push(t); } }
+            if caps.len() < 2 { return None; }
+            let more = caps.first().and_then(|c| s.grow(r, Stuff::Fungus, own::FUNGUS * 0.4, *c));
+            Some(([bed, blood].into_iter().chain(more).collect(), None))
         }))
     }
 

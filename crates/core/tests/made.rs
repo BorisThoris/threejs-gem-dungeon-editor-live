@@ -21,7 +21,7 @@ fn costs(w: &mut World, x: f32, y: f32, s: f32) -> i32 { stand(w, x, y); let had
 
 #[test]
 fn every_kind_turns_up_and_never_too_many() {
-    let mut n = [0; 5];
+    let mut n = [0; Made::ALL.len()];
     for f in floors() {
         assert!(f.made.len() <= tuning::made::MOST[f.depth as usize - 1]);
         for m in &f.made {

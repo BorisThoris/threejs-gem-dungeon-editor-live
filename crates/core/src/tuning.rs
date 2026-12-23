@@ -334,6 +334,9 @@ pub mod made {
     pub const LEAK: f32 = 14.;
     pub const TRAIL: f32 = 5.;
     pub const BLOOD: f32 = 16.;
+    /// Each patch of it, in cells: over the sleepers, and over the dead.
+    pub const CREEPER: f32 = 90.;
+    pub const FUNGUS: f32 = 50.;
     pub const CAULDRON_HOLDS: f32 = 40.;
     /// A source looks this often, in steps, whether its pool has shrunk, and then gives this much at most.
     pub const TOPS_EVERY: u32 = 30;
@@ -450,4 +453,64 @@ pub mod minds {
     pub const OPEN_FEELS: f32 = 0.6;
     /// What the Warden's fist reaches.
     pub const WARDEN_FIST: f32 = 1.15;
+}
+
+/// What grows. Depths are 0 to 1, times in seconds, distances in tiles. See `growth`.
+pub mod growth {
+    /// Cells there may ever be, and how many a floor begins with at most, give or take a patch.
+    pub const GROWTH_MAX: usize = 1600;
+    pub const SOWN: usize = 900;
+    /// A cell is looked at once in so many steps, and all of what follows is for one look.
+    pub const LOOKS: usize = 64;
+    pub const THICKENS: f32 = 0.03;
+    pub const WITHERS: f32 = 0.35;
+    /// What it takes out of the pool it stands in.
+    pub const SIPS: f32 = 0.008;
+    /// One look in so many puts out a runner.
+    pub const RUNNERS: u32 = 7;
+    /// How thick it has to be to hide something, and to hold loose grains still.
+    pub const HIDES: f32 = 0.5;
+    pub const HOLDS: f32 = 0.3;
+    /// A second of frost.
+    pub const FROST_KILLS: f32 = 0.8;
+    /// How far a blade clears it.
+    pub const CUTS: f32 = 1.5;
+    /// Full cells within a tile or so that make a light, and how many of those are lit at once.
+    pub const GLOWS: f32 = 5.;
+    pub const GLOWS_SEEN: usize = 8;
+    /// Spore caps: from how near one feels a foot, how long it swells, how far it reaches, how long that chokes, and how
+    /// long a flash of it burns.
+    pub const CAP_FEELS: f32 = 0.95;
+    pub const CAP_SWELLS: f32 = 0.7;
+    pub const SPORES: f32 = 1.7;
+    pub const CHOKES: f32 = 2.5;
+    pub const CAP_BURNS: f32 = 1.2;
+    pub const CAPS_MAX: usize = 6;
+}
+
+/// What draws whom. See `appetite`.
+pub mod appetite {
+    /// How often it looks about, how long it keeps at one thing, and how long it then lets be.
+    pub const LOOKS_EVERY: f32 = 0.7;
+    pub const TRIES: f32 = 9.;
+    pub const RESTS: f32 = 7.;
+    pub const REACH: f32 = 0.4;
+    pub const BITES_EVERY: f32 = 0.45;
+    /// Grains to a mouthful, how many it holds, and how long until it lets them fall.
+    pub const MOUTHFUL: usize = 12;
+    pub const MAW: usize = 110;
+    pub const KEEPS: f32 = 40.;
+    /// Out of a pool, and off what grows; and what it leaves of that.
+    pub const LAPS: f32 = 0.08;
+    pub const GRAZES: f32 = 0.16;
+    pub const LEAVES: f32 = 0.3;
+    /// How long a full belly of light shines.
+    pub const GLOW_LASTS: f32 = 40.;
+    /// From how near the hunted know it.
+    pub const PREY_FEELS: f32 = 2.2;
+    /// How many rooms of a floor have grazers, and how many rats there must be before there is something after them.
+    pub const LICE: usize = 3;
+    pub const PREY_ENOUGH: usize = 3;
+    /// Ether in what lies in the rot from the start.
+    pub const ROT_WORTH: f32 = 4.;
 }

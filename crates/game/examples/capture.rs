@@ -150,9 +150,10 @@ fn lab(s: &mut Studio, dir: &str) {
             "guard" => { world.lab_guard(n(1), n(2), w.get(3) == Some(&"clad")); }
             "beast" => {
                 use gem_core::map::MobKind::*;
-                let k = [Warden, Bonehand, Rat, Harrier, Cutpurse, Husk].into_iter().find(|k| format!("{k:?}") == w[1]).unwrap_or_else(|| panic!("no beast called {}", w[1]));
+                let k = [Warden, Bonehand, Rat, Harrier, Cutpurse, Husk, Louse, Stoat].into_iter().find(|k| format!("{k:?}") == w[1]).unwrap_or_else(|| panic!("no beast called {}", w[1]));
                 world.lab_beast(k, n(2), n(3));
-                for m in &mut world.mobs { m.set(Mode::Chase); m.timer = 60.; }
+                // What is small has its own business.
+                for m in world.mobs.iter_mut().filter(|m| !matches!(m.kind, Rat | Louse | Stoat)) { m.set(Mode::Chase); m.timer = 60.; }
             }
             "till" => { mode = Some(w[1].to_string()); secs = 20.; }
             "roll" => { rolling = true; if reel.is_none() { reel = Some(Reel::new(s, &format!("{dir}/{}.mp4", w[1]), 60.)); } }

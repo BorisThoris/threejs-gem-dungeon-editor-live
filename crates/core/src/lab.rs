@@ -80,7 +80,11 @@ impl World {
     /// Any creature at all, for trying things on.
     pub fn lab_beast(&mut self, kind: MobKind, x: f32, y: f32) -> u32 { self.spawn(kind, x, y).id }
     /// Pours something out where the inspector points.
-    pub fn lab_pour(&mut self, stuff: gem_matter::Stuff, x: f32, y: f32) { self.pour(stuff, x, y, 6.); }
+    pub fn lab_pour(&mut self, stuff: gem_matter::Stuff, x: f32, y: f32) {
+        if stuff.row().grows.is_some() { self.growth_sow(stuff, x, y, 14.); }
+        else if stuff.row().flow.is_none() { for k in 0..12 { let a = k as f32 * 2.4; self.free(crate::ether::Grain::new(x + a.cos() * 0.15, y + a.sin() * 0.15, 0.1, (0., 0., 0.), [187, 166, 127], stuff, crate::ether::Mind::Fly).worthy(0.01)); } }
+        else { self.pour(stuff, x, y, 6.); }
+    }
     /// A light over the floor there that chills what is under it.
     pub fn lab_wisp(&mut self, x: f32, y: f32) -> u32 { self.spawn(MobKind::Wisp, x, y).id }
     /// Fire on the player's blade.
@@ -89,6 +93,8 @@ impl World {
     pub fn lab_light(&mut self, x: f32, y: f32) { self.ignite(x, y, 4.); }
     /// Lays a bomb that is about to go off.
     pub fn lab_bomb(&mut self, x: f32, y: f32) { let t = self.floor.add_thing(ThingKind::Bomb, x, y, 0); (t.on, t.t) = (true, 0.3); }
+    /// Sets a spore cap down.
+    pub fn lab_cap(&mut self, x: f32, y: f32) -> usize { let i = self.floor.add_thing(ThingKind::Sporecap, x, y, 0).id; self.sim.caps.push(i); i }
     /// Stands a pillar somewhere.
     pub fn lab_pillar(&mut self, x: f32, y: f32) -> usize { self.sim.dirty = true; self.floor.add_thing(ThingKind::Pillar, x, y, 0).id }
     /// A real floor with nobody on it, two steps in front of a door of this biome (seeds without one are passed over).

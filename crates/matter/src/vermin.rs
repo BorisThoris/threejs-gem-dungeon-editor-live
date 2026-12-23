@@ -18,6 +18,35 @@ pub fn rat(m: &mut Model, act: Act, t: f32) {
     m.limb(pink.thin(), v(-0.22, 0., 0.13), bend, 0.028, 0.02).join_limb(0.01, pink.thin(), bend, v(-0.52, -0.05 * s, 0.13), 0.02, 0.012);
 }
 
+/// A woodlouse the size of a cat: plates over plates, and under the last of them whatever it has eaten.
+pub fn louse(m: &mut Model, act: Act, t: f32) {
+    let w = if act == Act::Walk { 1. } else { 0. };
+    let shell = |k: f32| mt(STONE, k).spec(1.3).of(crate::Stuff::Bone);
+    m.put(shell(-0.6), ball(0.24, 0.15, 0.10), v(-0.02, 0., 0.10));
+    for i in 0..5 { let u = i as f32 - 2.; m.join(0.01, shell(if i % 2 == 0 { 0.5 } else { -0.1 }), ball(0.075, 0.17 - 0.022 * u.abs(), 0.115 - 0.014 * u.abs()), v(-0.02 + 0.095 * u, 0., 0.115)); }
+    m.join(0.02, shell(0.2), ball(0.07, 0.09, 0.06), v(0.24, 0., 0.10));
+    // Seams that what is inside shows through.
+    for i in 0..4 { for y in [-0.07, 0., 0.07] { m.dot(v(-0.165 + 0.095 * i as f32, y, 0.225), v(0., y, 1.), 0x7fe8c8, 0.8); } }
+    for y in [-1., 1.] {
+        m.limb(mt(DRAB, 0.6).thin(), v(0.27, 0.04 * y, 0.12), v(0.40, 0.11 * y, 0.15 + 0.02 * (t * TAU).sin()), 0.02, 0.012);
+        for i in 0..4 { let s = (t * TAU + i as f32 * 1.6 + y).sin() * w; let x = -0.16 + 0.11 * i as f32; m.limb(mt(DRAB, 0.2).thin(), v(x, 0.12 * y, 0.08), v(x + 0.04 * s, 0.22 * y, 0.02), 0.022, 0.018); }
+    }
+}
+
+/// White, long and low, and never quite straight.
+pub fn stoat(m: &mut Model, act: Act, t: f32) {
+    let w = if act == Act::Walk { 1. } else { 0. };
+    let (s, c) = (t * TAU).sin_cos();
+    let (fur, dark) = (mt(LINEN, 0.6).of(crate::Stuff::Flesh), mt(DRAB, -1.2).of(crate::Stuff::Flesh));
+    let arch = 0.07 * c * w;
+    m.put(fur, ball(0.17, 0.10, 0.11), v(-0.20, 0., 0.20 - arch)).join_limb(0.05, fur, v(-0.18, 0., 0.20 - arch), v(0.14, 0., 0.21 + arch), 0.10, 0.09);
+    m.join_limb(0.04, fur, v(0.14, 0., 0.21 + arch), v(0.32, 0.02 * s, 0.32), 0.075, 0.06).join(0.03, fur, ball(0.10, 0.065, 0.06), v(0.38, 0.02 * s, 0.33)).join_limb(0.02, mt(SKIN, -0.4), v(0.42, 0.02 * s, 0.32), v(0.49, 0.02 * s, 0.305), 0.035, 0.018);
+    for y in [-1., 1.] { m.join(0.01, fur, orb(0.032), v(0.33, 0.05 * y + 0.02 * s, 0.39)); m.dot(v(0.43, 0.04 * y + 0.02 * s, 0.35), v(0.6, y, 0.4), 0xe8402c, 0.9); }
+    for (x, y, k) in [(0.14, -1., 1.), (0.14, 1., 0.7), (-0.20, -1., -1.), (-0.20, 1., -0.7)] { m.limb(fur.up(-0.8), v(x, 0.07 * y, 0.15), v(x + 0.10 * c * k * w + 0.02, 0.08 * y, 0.03 + 0.04 * (s * k).max(0.) * w), 0.04, 0.03); }
+    let bend = v(-0.46, 0.05 * s, 0.17);
+    m.limb(fur, v(-0.32, 0., 0.20 - arch), bend, 0.04, 0.035).join_limb(0.01, dark, bend, v(-0.62, -0.04 * s, 0.22), 0.04, 0.02);
+}
+
 pub fn toad(m: &mut Model, act: Act, t: f32) {
     let skin = mt(MOSS, 0.).pat(|p| if hash2((p.0 * 14.).floor() as i32, (p.1 * 14.).floor() as i32, 3) > 0.8 { -1. } else { 0. });
     let puff = 0.06 * sway(t);

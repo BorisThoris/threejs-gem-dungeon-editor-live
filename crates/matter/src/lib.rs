@@ -41,7 +41,9 @@ pub enum Stuff { Bone, Iron, Flesh, Cloth, Wood, Stone, Gold, Gem, Ember, Ether,
     Tallow, /// The Warden's: iron that has not set.
     Slag, /// A Harrier's. It eats iron.
     Bile, /// Water that has frozen, and lies where the water lay.
-    Ice }
+    Ice, /// What grows, from here on: a leaf that lives on water, and what lives on the dead.
+    Creeper,
+    Fungus }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 #[repr(u8)]
@@ -122,6 +124,10 @@ figures! {
     /// The player's own hands, as their eyes see them: the eye is at the origin. Finer than the rest, see `Plan::grain`.
     /// Blades swing with `Attack`, guns kick with it and are loaded with `Open`, the lantern goes up with `Cast`.
     ArmLantern ArmSword ArmSpear ArmAxe ArmPistol ArmBlunderbuss ArmShove
+    /// What lives down there whether anybody comes or not.
+    Louse Stoat
+    /// A bag of spores on a stalk. It swells with `Open`.
+    Sporecap
 }
 impl Figure {
     /// The `n`th look after this one: `Figure::Bones0.look(2)`, `Figure::DoorTimber.look(biome)`.
@@ -144,7 +150,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
     use Figure::*;
     let t = if span(f, act).1 { t.rem_euclid(1.) } else { t.clamp(0., 1.) };
     m.clear(match f {
-        Warden | Bonehand | Ironhand | Cutpurse | Harrier | Keeper | Reaper | Crown | Husk | Rat | Toad | Moth | Bat | Wisp | Shopkeeper | Vagrant | Robber | Ratcatcher | Courier | Pilgrim | DartBolt | ArenaArm | ArmLantern | ArmSword | ArmSpear | ArmAxe | ArmPistol | ArmBlunderbuss | ArmShove => R::ID,
+        Warden | Bonehand | Ironhand | Cutpurse | Harrier | Keeper | Reaper | Crown | Husk | Rat | Louse | Stoat | Toad | Moth | Bat | Wisp | Shopkeeper | Vagrant | Robber | Ratcatcher | Courier | Pilgrim | DartBolt | ArenaArm | ArmLantern | ArmSword | ArmSpear | ArmAxe | ArmPistol | ArmBlunderbuss | ArmShove => R::ID,
         // Built facing y.
         _ => yaw(-std::f32::consts::FRAC_PI_2),
     });
@@ -160,6 +166,9 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         Husk => husk::husk(m, act, t),
         Harrier => vermin::harrier(m, act, t),
         Rat => vermin::rat(m, act, t),
+        Louse => vermin::louse(m, act, t),
+        Stoat => vermin::stoat(m, act, t),
+        Sporecap => works::sporecap(m, act, t),
         Toad => vermin::toad(m, act, t),
         Bat => vermin::bat(m, act, t),
         Moth => vermin::moth(m, t),
@@ -211,7 +220,8 @@ pub fn span(f: Figure, act: Act) -> (f32, bool) {
         (Dead, _) => (0.5, false),
         (Walk, Cutpurse) | (Carry, _) => (0.38, true),
         (Walk, Warden) => (0.86, true),
-        (Walk, Rat) | (Dive | Stir, _) => (0.25, true),
+        (Walk, Rat | Louse) | (Dive | Stir, _) => (0.25, true),
+        (Walk, Stoat) => (0.32, true),
         (Walk, _) => (0.7, true),
         (Stagger | Down, _) => (0.35, true),
         (Kneel | Under, _) => (1., true),
