@@ -106,7 +106,7 @@ fn lay(seed: u32, bones: Skeleton, bark: Bark, leaves: Option<Leaves>) -> Tree {
         let x = { let was = rows[n.from as usize].2; let x = was - to * was.dot(to); if x.dot(x) < 1e-4 { beside(to).0 } else { x.norm() } };
         let y = to.cross(x);
         let fork = f.bough != n.bough || f.order != n.order;
-        let big = if n.bough == 0 || n.r < 0.035 { 1. } else { 1.25 };
+        let big = if n.bough == 0 || n.r < 0.06 { 1. } else { 1.25 };
         let s = FINE * GAP * big;
         let (ra, rb) = (if fork { n.r } else { f.r }, n.r);
         let from = l.laid.len();
@@ -151,7 +151,7 @@ fn lay(seed: u32, bones: Skeleton, bark: Bark, leaves: Option<Leaves>) -> Tree {
                     let mut stuff = Stuff::Wood;
                     // Moss on the north side, more of it low down.
                     let north = -out.1 * 0.9 + out.2 * 0.5 - run * 0.16 + 0.9 * (lumps(seed ^ 13, a, 6, run * 4.) - 0.5);
-                    if north > 0.52 && n.r > 0.07 { rgb = shade(MOSSY, 0.3 + 0.5 * fine + 0.2 * out.2); stuff = Stuff::Creeper; }
+                    if north > 0.6 && n.r > 0.11 { rgb = shade(MOSSY, 0.12 + 0.5 * fine + 0.2 * out.2); stuff = Stuff::Creeper; }
                     l.put(Laid { at: mid + out * (rr - 0.3 * s), normal: out, node: i as u32, rgb, stuff, big, thin: false, zone: zone(n) });
                 }
                 let ring = begin..l.laid.len();
@@ -236,13 +236,16 @@ fn leaf(seed: u32, nodes: &[Node], l: &mut Laying, rings: &[std::ops::Range<usiz
 const OAK_BARK: Ramp = &[0x1e1a20, 0x352c2c, 0x51433b, 0x72614f, 0x958268, 0xb9a888];
 const PINE_BARK: Ramp = &[0x1c1519, 0x33211f, 0x523329, 0x744a34, 0x986646, 0xbd8d62];
 const BIRCH_BARK: Ramp = &[0x2a262c, 0x5b5558, 0x9a9592, 0xcac5bb, 0xebe7da, 0xffffff];
+const PINE_TWIG: Ramp = &[0x121a18, 0x1c2620, 0x2a2e24, 0x3c3428];
 const BIRCH_TWIG: Ramp = &[0x261c1e, 0x382a28, 0x4c3a30, 0x64503e];
 const OAK_LEAF: Ramp = &[0x10241a, 0x163a1c, 0x1f5420, 0x356f22, 0x5c9826, 0x86ac3e];
 const PINE_LEAF: Ramp = &[0x0a1f1e, 0x0d3026, 0x12442c, 0x205a34, 0x347440, 0x5c8e50];
 const BIRCH_LEAF: Ramp = &[0x1e3614, 0x335618, 0x4c7c18, 0x729622, 0x98b02c, 0xb8c452];
 
 const OAK: Bark = Bark { ramp: OAK_BARK, twig: OAK_BARK, ridges: 11., deep: 0.16, birch: false, flare: 0.9, high: 1.1 };
-const PINE: Bark = Bark { ramp: PINE_BARK, twig: PINE_BARK, ridges: 9., deep: 0.12, birch: false, flare: 0.6, high: 0.7 };
+const SHRUB: Bark = Bark { ramp: OAK_BARK, twig: OAK_BARK, ridges: 5., deep: 0.05, birch: false, flare: 0., high: 0.1 };
+const BUSH_LEAF: Ramp = &[0x0f2216, 0x17381b, 0x24501f, 0x3a6a24, 0x5f8a2c, 0x8ba046];
+const PINE: Bark = Bark { ramp: PINE_BARK, twig: PINE_TWIG, ridges: 9., deep: 0.12, birch: false, flare: 0.6, high: 0.7 };
 const BIRCH: Bark = Bark { ramp: BIRCH_BARK, twig: BIRCH_TWIG, ridges: 7., deep: 0.05, birch: true, flare: 0.6, high: 0.6 };
 const BROAD: Leaves = Leaves { ramp: OAK_LEAF, apart: 0.46, wide: (0.28, 0.54), flat: 0.65, tufts: 8, each: 11, tuft: 0.15, hang: -0.12, big: 1.25, on: 4 };
 
@@ -267,10 +270,20 @@ fn oak(seed: u32) -> Tree {
     let mut s = trunk(&mut d, 1.9, 0.15, 0.6);
     let turn = d.roll();
     let mut m = vec![];
-    for i in 0..8 { let a = turn + (i as f32 + d.off(0.3)) / 8.; let r = d.between(0.75, 1.15); m.push((polar(a, d.between(1.9, 2.7), d.between(2.7, 3.9)), v(r, r, r * 0.75))); }
-    for i in 0..6 { let a = turn + 0.1 + (i as f32 + d.off(0.3)) / 6.; let r = d.between(0.8, 1.15); m.push((polar(a, d.between(1.3, 2.1), d.between(4.3, 5.3)), v(r, r, r * 0.75))); }
-    for i in 0..3 { let r = d.between(0.75, 1.05); m.push((polar(turn + i as f32 / 3., d.between(0.4, 1.), d.between(5.7, 6.4)), v(r, r, r * 0.75))); }
-    let room = masses(&mut d, &m, 70);
+    // Masses that stand apart, no two alike: a low storey with a side left open and one bough that goes far out, a storey over it
+    // that is turned against it, and a head that is not over the middle.
+    let gone = d.roll();
+    for i in 0..7 {
+        let u = (i as f32 + d.off(0.35)) / 7.;
+        let far = if i == 0 { 3.1 } else { d.between(1.7, 2.6) };
+        let r = d.between(0.75, 1.2);
+        if i == 3 && gone < 0.7 { continue; }
+        m.push((polar(turn + u, far, d.between(2.7, 3.7)), v(r * 1.1, r * 1.1, r * 0.66)));
+    }
+    for i in 0..5 { let r = d.between(0.75, 1.2); m.push((polar(turn + 0.12 + (i as f32 + d.off(0.4)) / 5., d.between(1.1, 2.1), d.between(4.4, 5.4)), v(r, r, r * 0.7))); }
+    let head = turn + d.off(0.5);
+    for i in 0..3 { let r = d.between(0.7, 1.05); m.push((polar(head + i as f32 * 0.3, d.between(0.4, 1.1), 5.9 + i as f32 * 0.35 + d.off(0.3)), v(r, r, r * 0.7))); }
+    let room = masses(&mut d, &m, 95);
     let from = s.nodes.len() - 4;
     colonize(&mut s, &room, Colonize { step: 0.15, kills: 0.34, feels: 9., up: v(0., 0., 0.05), keeps: 0.35, from, most: 2600 });
     s.thicken(0.018).relocate().smooth(2).sag(0.012).thicken(0.0185);
@@ -291,10 +304,27 @@ fn birch(seed: u32) -> Tree {
     lay(seed, s, BIRCH, Some(q))
 }
 
+/// Many stems from one root, and none of them the trunk.
+fn bush(seed: u32) -> Tree {
+    let mut d = Dice::new(seed);
+    let mut s = Skeleton::default();
+    let root = s.add(v(0., 0., -0.08), NONE);
+    s.add(v(0., 0., 0.), root);
+    let turn = d.roll();
+    let mut m = vec![];
+    for i in 0..7 { let r = d.between(0.2, 0.34); m.push((polar(turn + (i as f32 + d.off(0.3)) / 7., d.between(0.24, 0.5), d.between(0.24, 0.62)), v(r, r, r * 0.8))); }
+    for i in 0..2 { let r = d.between(0.2, 0.3); m.push((polar(turn + i as f32 * 0.4, d.between(0.05, 0.25), d.between(0.75, 1.)), v(r, r, r))); }
+    let room = masses(&mut d, &m, 40);
+    colonize(&mut s, &room, Colonize { step: 0.07, kills: 0.12, feels: 4., up: v(0., 0., 0.05), keeps: 0.3, from: 0, most: 500 });
+    s.thicken(0.011).relocate().smooth(1);
+    let q = Leaves { ramp: BUSH_LEAF, apart: 0.13, wide: (0.11, 0.19), flat: 0.9, tufts: 6, each: 9, tuft: 0.09, hang: -0.3, big: 1., on: 4 };
+    lay(seed, s, SHRUB, Some(q))
+}
+
 /// Whether a figure is grown, and how.
 fn how(f: Figure) -> Option<(fn(u32) -> Tree, u32)> {
     use Figure::*;
-    Some(match f { Oak => (oak, 1), Oak1 => (oak, 2), Oak2 => (oak, 3), Pine => (pine, 1), Pine1 => (pine, 2), Birch => (birch, 1), Birch1 => (birch, 2), _ => return None })
+    Some(match f { Oak => (oak, 1), Oak1 => (oak, 2), Oak2 => (oak, 3), Pine => (pine, 1), Pine1 => (pine, 2), Birch => (birch, 1), Birch1 => (birch, 2), Bush => (bush, 5), _ => return None })
 }
 pub fn is(f: Figure) -> bool { how(f).is_some() }
 /// The `v`th of its kind.
@@ -330,7 +360,7 @@ pub(crate) fn pose(rest: &[V], out: &mut Vec<Part>) { out.clear(); out.extend(re
 mod tests {
     use super::*;
     use crate::plan;
-    const ALL: [Figure; 7] = { use Figure::*; [Oak, Oak1, Oak2, Pine, Pine1, Birch, Birch1] };
+    const ALL: [Figure; 8] = { use Figure::*; [Oak, Oak1, Oak2, Pine, Pine1, Birch, Birch1, Bush] };
     /// The same every time and everywhere: the game rests on it that a body fits its figure. A tree that is meant to be another
     /// gets another number here.
     #[test]
@@ -346,7 +376,7 @@ mod tests {
         for f in ALL {
             let p = plan(f);
             let n = p.slots.len();
-            assert!((6000..30_000).contains(&n) && p.parts <= PARTS + 1, "{f:?}: {n} grains in {} parts", p.parts);
+            assert!((if f == Figure::Bush { 1000..4000 } else { 6000..30_000 }).contains(&n) && p.parts <= PARTS + 1, "{f:?}: {n} grains in {} parts", p.parts);
             assert!(p.slots.iter().all(|s| s.at.0.abs().max(s.at.1.abs()).max(s.at.2.abs()) < 8.), "{f:?}");
             for (i, near) in p.near.iter().enumerate() { for j in near.iter().filter(|j| **j != NOBODY) { assert!(p.near[*j as usize].contains(&(i as u16)), "{f:?}: {i} holds {j}"); } }
             let mut seen = vec![false; n];
@@ -368,7 +398,7 @@ mod tests {
     /// A crown and no ball: from the side there is sky in it, and one passes under it.
     #[test]
     fn there_is_sky_in_the_crown() {
-        for f in ALL {
+        for f in ALL.into_iter().filter(|f| crate::green::is_tree(*f)) {
             let mut parts = vec![];
             crate::pose(f, crate::Act::Idle, 0., &mut parts);
             let (wide, low, top) = crown(f);

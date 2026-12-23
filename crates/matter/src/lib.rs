@@ -233,9 +233,9 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         Forge | Anvil | Tub | Cask | Cauldron | Sac => works::build(m, f, act, t),
         OreIron | OreGold | OreCrystal => ores::build(m, f),
         Sluice | Post | Lamp | Cleat | Boards => holds::build(m, f, act, t),
-        Bush | Stump | Log => green::build(m, f),
+        Stump | Log => green::build(m, f),
         // Grown, and not put together: `tree::blueprint`.
-        Oak | Pine | Birch | Oak1 | Oak2 | Pine1 | Birch1 => {}
+        Oak | Pine | Birch | Oak1 | Oak2 | Pine1 | Birch1 | Bush => {}
         ElderBroad => elder::build(m, f),
         _ => props::build(m, f, act, t),
     }

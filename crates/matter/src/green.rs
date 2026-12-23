@@ -14,14 +14,14 @@ fn polar(a: f32, r: f32, z: f32) -> V { v(a.cos() * r, a.sin() * r, z) }
 const LEAF: Ramp = &[0x14241c, 0x1e4128, 0x2b612f, 0x428336, 0x64a03e, 0x90bb50];
 
 /// How much bigger its grains are than those of what walks.
-pub fn coarse(f: Figure) -> f32 { match f { _ if crate::tree::is(f) => 1.3, Figure::Bush => 1.5, Figure::Stump | Figure::Log => 1.4, Figure::ElderBroad => 1.8, _ => 1. } }
+pub fn coarse(f: Figure) -> f32 { match f { _ if crate::tree::is(f) => 1.3, Figure::Stump | Figure::Log => 1.4, Figure::ElderBroad => 1.8, _ => 1. } }
 /// How far the wind takes the top of it, for each unit of height squared; 0 for what is no plant.
 pub fn sways(f: Figure) -> f32 { match f { Figure::Oak | Figure::Oak1 | Figure::Oak2 => 0.0011, Figure::Pine | Figure::Pine1 => 0.0012, Figure::Birch | Figure::Birch1 => 0.0024, Figure::Bush => 0.02,
     Figure::ElderBroad => 0.0009, _ => 0. } }
 /// From how much further off than another thing it is seen as finely.
 pub fn looms(f: Figure) -> f32 { if crate::elder::is(f) { 2.4 } else if crate::tree::is(f) { 1.2 } else { 1. } }
 /// Whether it is a tree that stands.
-pub fn is_tree(f: Figure) -> bool { crate::tree::is(f) }
+pub fn is_tree(f: Figure) -> bool { f != Figure::Bush && crate::tree::is(f) }
 /// Where a trunk is cut: what begins below it is the stump.
 pub const CUT: f32 = 0.42;
 
@@ -38,13 +38,6 @@ fn clump(m: &mut Model, leaf: Mat, at: V, r: f32) { m.on(Zone::Loose).put(leaf, 
 pub fn build(m: &mut Model, f: Figure) {
     let wood = mt(WOOD, -0.4).pat(bark).of(Stuff::Wood);
     match f {
-        Figure::Bush => {
-            m.on(Zone::Heart).limb(wood, V::default(), v(0., 0., 0.3), 0.07, 0.05);
-            let leaf = mt(LEAF, 0.1).pat(dapple).of(Stuff::Leaf);
-            for (a, d, h, r) in [(0.3, 0.2, 0.42, 0.36), (2.4, 0.24, 0.36, 0.34), (4.4, 0.2, 0.5, 0.36)] { let to = polar(a, d, h); m.on(Zone::Torso).limb(wood, v(0., 0., 0.12), to, 0.04, 0.03); clump(m, leaf, to, r); }
-            // Berries.
-            for i in 0..7 { let a = i as f32 * 2.4; let p = polar(a, 0.44, 0.4 + 0.07 * (i % 3) as f32); m.on(Zone::Loose).put(mt(RED, 1.).of(Stuff::Leaf), ball(0.045, 0.045, 0.045), p); }
-        }
         Figure::Stump => {
             foot(m, wood, 0.2, 5);
             m.on(Zone::Torso).put(mt(WOOD, 1.4).of(Stuff::Wood).pat(|p| if (p.0.hypot(p.1) * 90.).sin() > 0.3 { -1. } else { 0. }), Cyl(0.17, 0.03, 0.01), v(0., 0., CUT + 0.17));
