@@ -31,6 +31,24 @@ fn a_fight_without_it_has_none_of_it() {
 }
 
 
+/// Balm gives a little underfoot: one goes on further after letting go than on stone, and not nearly as far as on oil.
+#[test]
+fn balm_is_a_little_slick() {
+    let coasts = |s: Option<Stuff>| {
+        let mut w = lab();
+        if let Some(s) = s { for i in 0..9 { w.lab_pour(s, 6.5 + i as f32, 7.); } }
+        (w.player.x, w.player.y) = (7., 7.);
+        for _ in 0..40 { w.step(&Input { mx: 1., sprint: true, aim: Some(0.), ..Default::default() }); }
+        let from = w.player.x;
+        for _ in 0..80 { w.step(&Input { aim: Some(0.), ..Default::default() }); }
+        w.player.x - from
+    };
+    let (stone, balm, oil) = (coasts(None), coasts(Some(Stuff::Balm)), coasts(Some(Stuff::Oil)));
+    println!("coasts {stone:.2} on stone, {balm:.2} on balm, {oil:.2} on oil");
+    assert!(balm > stone * 1.2 && balm < oil * 0.6);
+}
+
+
 // ------------------------------------------------------------ helpers
 fn lab() -> World { let mut w = World::lab(5); w.mobs.clear(); (w.player.x, w.player.y, w.player.safe_until) = (3.5, 10.5, 0.); w }
 fn step(w: &mut World) { w.step(&Input { aim: Some(0.), ..Default::default() }); w.audit().unwrap(); }

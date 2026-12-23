@@ -235,6 +235,7 @@ pub fn scenes() -> Vec<Scene> {
         v.push(Scene { events: e, late: Some(late), then: |w| (w.player.ether, w.player.gems) = (65., w.player.gems + 1), ..s(name, Some(w), false, vec![]) });
     }
     v.push(s("pause", Some(base()), true, vec![down()]));
+    for (name, world) in [("title_touch", None), ("pause_touch", Some(base()))] { let paused = world.is_some(); v.push(Scene { device: Device::Touch, ..s(name, world, paused, vec![]) }); }
     v.push(s("abandon", Some(base()), true, vec![up(), ok()]));
     v.push(s("satchel", Some(base()), true, vec![down(), ok(), right()]));
     v.push(s("satchel_use", Some(base()), true, vec![down(), ok(), right(), right(), ok()]));

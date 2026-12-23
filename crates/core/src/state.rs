@@ -35,7 +35,8 @@ pub struct Player {
     /// What has been gathered to work with, and the power to hand.
     pub craft: crate::craft::Craft,
     /// The satchel. The first four are the belt.
-    pub items: Vec<Item>, pub slots: usize, pub known: Vec<Item>, pub relics: Vec<Relic>,
+    pub items: Vec<Item>, /// Places among them that were emptied, a bit each. See `satchel`.
+    pub gaps: u32, pub slots: usize, pub known: Vec<Item>, pub relics: Vec<Relic>,
     pub swift_until: f32, pub mire_until: f32, pub gloom_until: f32,
     /// How much poison is in the blood, 0 for none: see `poison`.
     pub ill: f32, /// Balm that has gone towards the next life.
@@ -234,7 +235,7 @@ pub enum Ev {
     Freeze, /// Ice is broken. n: how many grains of it.
     IceBreaks, /// Something with no weapon draws itself together to throw itself at you. n: 1 with its head down, 0 from the ground.
     Gather, /// A gate is open, and what was behind it is coming. n: which stuff.
-    Flood, /// Wood or rope with more on it than it holds. n: in how many seconds it goes.
+    Flood, /// Something with more on it than it holds. n: in how many seconds it goes. cells: one more than its Stuff, or 0 for wood.
     Creak, /// Something grown is cut down. n: how many cells.
     Reap, /// A spore cap has felt somebody, and then it goes.
     Swell, Burst,
@@ -289,6 +290,8 @@ pub enum Ev {
     CrownLoses,
     /// The Crown sets off with its head down (n: 0), or runs into something that does not give (1).
     CrownReels,
+    /// A piece of something comes down on what is there. n: its Stuff, and after the point its speed in tens. cells: what it weighs.
+    PieceDown,
     /// A great bell is struck. n: how often it has been.
     Toll,
     /// Somebody cries out to its own. n: which `life::herd::Word`.
