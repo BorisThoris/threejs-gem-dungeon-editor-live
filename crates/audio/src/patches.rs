@@ -55,6 +55,8 @@ pub fn manner(ev: Ev) -> Manner {
         WardenSwing | WardenStagger | WardenRout | WardenLoses | WardenReturns | KeeperSwing | KeeperKneels | KeeperRises | BossStrike | BossBeat => (7, 8., 0.25),
         Grind | Ratchet | Slosh => (5, 7., 0.1),
         CrownLoses | CrownReels => (8, 9., 0.4),
+        Cry | Click | Clamp => (4, 6., 0.),
+        Thunder => (6, 30., 0.2),
         ReaperComes | ReaperStrikes => (8, 9., 0.4),
         SentryAlarm | HarrierCome | HarrierDive | SentrySees | BoneRise => (7, 7., 0.25),
         GrateDrop | GrateBreak | BarHit | Smash | BatsBurst | Rattle | Echo | WallOpen | WallFall | PillarGives | RoofFall | DoorFall | FlagFall | ArenaStart => (6, 7., 0.2),
@@ -690,6 +692,9 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
             k.t(Tone { f: 210. * low, to: 90. * low, slide: 0.12, a: 0.01, d: 0.2 * long, amp: 0.45 * g, ..T });
             for i in 0..(5. * long) as i32 + 1 { let f = (260. + 420. * k.roll()) * low; k.t(Tone { f, to: f * 1.8, slide: 0.04, a: 0.004, d: 0.09, amp: 0.24 * g, at: 0.05 + 0.08 * i as f32, loose: 0.002, ..T }); }
         }
+        Cry => { let p = match m.n as i32 { 0 => 1.25, 1 => 1., 2 => 0.8, 3 => 0.9, _ => 1.1 }; squeak(k, 1900. * p, 0.14, 0.); squeak(k, 2300. * p, 0.1, 0.12); }
+        Click => { let (n, f) = match m.n as i32 { 0 => (3, 1700.), 1 => (6, 2300.), _ => (2, 700.) }; for i in 0..n { k.hit(Bone, f + 60. * i as f32, 0.4, 0.03, 0.3, 0.055 * i as f32); } }
+        Clamp => { k.hit(Stone, if m.n > 0.5 { 380. } else { 560. }, 0.6, 0.07, 0.4, 0.); k.grit(70., 1100., 0.2, 0.18, 0.3, 0.); }
         // --- everything else that lives down here ---
         BoneRise => { for i in 0..7 { let f = 420. + 95. * i as f32; k.hit(Bone, f, 0.6, 0.08, 0.3, i as f32 * 0.07); } k.grit(80., 1300., 0.3, 0.3, 0.6, 0.); k.creak(38., 66., 900., 0.4, 0.2, 0.1); }
         // Bone dragged back over stone, and a breath held.
@@ -799,6 +804,12 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
         Splits => { for i in 0..4 { let f = 210. + 130. * k.roll(); k.hit(Wood, f, 0.7, 0.14, 0.42, 0.03 * i as f32); } k.grit(50., 1500., 0.05, 0.25, 0.4, 0.); }
         // The ring of it stops short, and the rest rings on the floor.
         Snaps => { k.hit(Iron, 1900., 0.9, 0.09, 0.6, 0.); k.hit(Iron, 1240., 0.8, 0.7, 0.3, 0.18); iron_rain(k, 4, 0.06, 0.2, 0.18); }
+        // Overhead it cracks and then rolls; a long way off it only rolls, and later.
+        Thunder => {
+            let (near, at) = if m.n > 0.5 { (1., 0.) } else { (0.45, 1.6) };
+            if near > 0.9 { k.hiss(High, 2400., 900., 0.7, 0.001, 0.12, 0.6); k.thump(120., 30., 0.5, 1.); }
+            for i in 0..4 { let w = 0.35 * i as f32 + 0.2 * k.roll(); k.t(Tone { src: Noise, pass: Some(Low), c: 260. * near + 90., cto: 60., ct: 1.6, q: 0.8, a: 0.05 + 0.1 * i as f32, h: 0.3, d: 1.5, amp: near * (0.9 - 0.18 * i as f32), at: at + w, ..T }); }
+        }
         Notice => k.t(Tone { src: Noise, pass: Some(Band), c: 3200., q: 1.2, a: 0.006, d: 0.035, amp: 0.1, ..T }),
     }
 }

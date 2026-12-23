@@ -40,19 +40,25 @@ fn check(w: &World) {
 #[test]
 fn the_dungeon_can_be_finished() {
     let runs = 60;
-    let threads: Vec<_> = (0..4).map(|t| std::thread::spawn(move || {
-        let (mut out, mut crossed, mut why) = (0, 0, vec![]);
-        for seed in (0..runs).filter(|s| s % 4 == t) {
-            let d = Delver::ALL[seed as usize % Delver::ALL.len()];
-            let w = run(seed * 7919 + 5, d, seed % 2 == 0, 25., false);
-            if w.phase == Phase::Won { out += 1; }
-            if w.depth > 1 || w.phase == Phase::Won { crossed += 1; }
-            why.push(format!("{seed:>3} {:<11} {:?} depth {} gems {}/{} lives {} heat {:.1} {:.0}s kills {} rooms {} {}", d.info().name, w.phase, w.depth, w.player.gems, w.toll, w.player.lives, w.heat, w.stats.seconds, w.stats.kills, w.stats.rooms, w.ended_by));
-        }
-        (out, crossed, why)
-    })).collect();
-    let (mut out, mut crossed) = (0, 0);
-    for t in threads { let (o, c, why) = t.join().unwrap(); out += o; crossed += c; for l in why { println!("{l}"); } }
+    // Whoever is free takes the next one: the runs are of very different lengths. No more threads than the tests were given.
+    let given = std::env::var("RUST_TEST_THREADS").ok().and_then(|n| n.parse().ok()).unwrap_or(12);
+    let next = std::sync::atomic::AtomicU32::new(0);
+    let mut why: Vec<(u32, bool, bool, String)> = std::thread::scope(|s| {
+        let threads: Vec<_> = (0..std::thread::available_parallelism().map_or(4, |n| n.get()).min(given)).map(|_| s.spawn(|| {
+            let mut why = vec![];
+            loop {
+                let seed = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                if seed >= runs { return why; }
+                let d = Delver::ALL[seed as usize % Delver::ALL.len()];
+                let w = run(seed * 7919 + 5, d, seed % 2 == 0, 25., false);
+                why.push((seed, w.phase == Phase::Won, w.depth > 1 || w.phase == Phase::Won, format!("{seed:>3} {:<11} {:?} depth {} gems {}/{} lives {} heat {:.1} {:.0}s kills {} rooms {} {}", d.info().name, w.phase, w.depth, w.player.gems, w.toll, w.player.lives, w.heat, w.stats.seconds, w.stats.kills, w.stats.rooms, w.ended_by)));
+            }
+        })).collect();
+        threads.into_iter().flat_map(|t| t.join().unwrap()).collect()
+    });
+    why.sort();
+    for w in &why { println!("{}", w.3); }
+    let (out, crossed) = (why.iter().filter(|w| w.1).count() as u32, why.iter().filter(|w| w.2).count() as u32);
     println!("escaped {out}/{runs}, past the first floor {crossed}/{runs}");
     assert!(crossed * 10 >= runs * 8, "only {crossed} of {runs} runs got off the first floor");
     assert!(out * 10 >= runs * 3, "only {out} of {runs} runs got out: too hard, or something is broken");

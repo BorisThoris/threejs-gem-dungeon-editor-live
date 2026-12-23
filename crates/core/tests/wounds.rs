@@ -251,7 +251,7 @@ fn coals_and_a_hot_blade_shut_a_wound_at_a_price() {
     let mut w = alone(Bites::Full);
     let i = near(&mut w, ThingKind::Brazier, true);
     w.lab_wound(Ail::Bleed, 0.9);
-    use_it(&mut w, "coals");
+    use_it(&mut w, "brazier");
     assert!(of(&w, Ail::Bleed) == 0. && of(&w, Ail::Burn) > 0.3 && w.floor.things[i].on, "{:?}", all(&w));
     assert_eq!(w.player.lives, 9);
     let mut w = alone(Bites::Full);

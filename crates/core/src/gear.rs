@@ -156,7 +156,7 @@ impl World {
         let (x, y) = self.home(x + a.cos() * far, y + a.sin() * far, 1.1, (x, y));
         for k in 0..4 { let u = unit(mix(k, now)) - 0.5; self.free(Grain::dust(x, y, 1.1, (u * 2. - a.cos(), k as f32 * 0.5 - 0.75 - a.sin(), 1.2 + u), Stuff::Iron, [150, 156, 166])); }
         self.events.push(Event { kind: Ev::Nick, x, y, h: 1.1, n: dull, cells: now as u64, mob: None });
-        if dull >= MENDS_AT && !self.sim.told_dull { self.sim.told_dull = true; self.say("The edge is going. Hot coals and a little ether would bring it back."); }
+        if dull >= MENDS_AT && !self.sim.told_dull { self.sim.told_dull = true; self.say("Your blade is going blunt. A lit brazier and a little ether will mend it."); }
     }
 
     // ------------------------------------------------------------ putting it right
@@ -224,7 +224,7 @@ impl World {
         }
         self.events.push(Event { kind: Ev::Rearm, x, y, h: 1., n: 1., cells: n as u64, mob: None });
         self.noise(x, y, crate::tuning::noise::HIT, true);
-        self.say("It will turn a blow or two. Everything will hear you coming. What drops a key takes it off.");
+        self.say("Plates turn a blow or two, and everything hears you coming. They come off as a key is dropped.");
     }
     /// Out of them again. They lie where they are put.
     pub(crate) fn lay_down(&mut self) {
