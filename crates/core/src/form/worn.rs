@@ -52,12 +52,14 @@ impl Form {
             let nick = vec![way(from, 0., 10), way(snap(z), deep, 11), way(to, 0., 12)];
             self.more.insert(i, nick);
         } }
+        let mut rubble = vec![false; f.tiles.len()];
+        for t in f.things.iter().filter(|t| t.kind == ThingKind::Rubble) { rubble[f.idx(t.x, t.y)] = true; }
         for y in 0..f.h { for x in 0..f.w {
             let i = y * f.w + x;
             if shut(x, y) || f.door_at[i as usize] >= 0 || self.at[(y * (self.w + 1) + x) as usize].why == Cause::Dug { continue; }
             let old = age(x, y);
             if old == 0. { continue; }
-            let fallen = f.things.iter().any(|t| t.kind == ThingKind::Rubble && f.idx(t.x, t.y) == i as usize);
+            let fallen = rubble[i as usize];
             for (k, (a, b)) in [(x - 1, y), (x, y - 1), (x + 1, y), (x, y + 1)].into_iter().enumerate() {
                 let torn = torn.contains(&(i * 4 + k as i32));
                 if !shut(a, b) || !fallen && !torn && roll(i * 4 + k as i32, 6) >= old * SHIFTED { continue; }

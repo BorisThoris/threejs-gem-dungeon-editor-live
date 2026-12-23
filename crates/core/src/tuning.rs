@@ -1271,7 +1271,7 @@ pub mod odd {
 pub mod form {
     /// How much younger than the oldest room the youngest is, and how old one has to be to have any faults of its own.
     pub const YOUNG: f32 = 0.5;
-    pub const NEW: f32 = 0.7;
+    pub const NEW: f32 = 0.65;
     /// How far a roof of timber hangs when it has all it stands, as `frame` reckons.
     pub const HANGS: f32 = 8.;
     /// Ground is so many tiles deep, and a wall so many long, that no more of either pushes any harder.
@@ -1280,6 +1280,8 @@ pub mod form {
     /// Less strain than this does nothing; more than that, and the walls give as well as the roof.
     pub const QUIET: f32 = 0.35;
     pub const GIVES: f32 = 0.8;
+    /// So much ground behind a wall for its age pushes it in. Nearly every wall has some, and most stand it.
+    pub const PUSHED: f32 = 0.85;
     /// How far the end of a beam has settled at most, in 254ths.
     pub const SETTLED: f32 = 22.;
     /// How many of the edges that stick out are knocked about where all is old, and how deep, in 254ths.

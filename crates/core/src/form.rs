@@ -66,6 +66,9 @@ struct Run { line: i32, from: i32, to: i32, /// It runs south, and so faces east
     into: i32, room: i16 }
 
 fn snap(z: f32) -> f32 { (z * 256.).round() / 256. }
+/// How far a roof that sags is down, as it is drawn: the way of a corner bends there and not where the roof once was, or a higher
+/// roof beside it would have its wall run on past the end of this one.
+fn hung(sag: u8) -> f32 { snap(sag as f32 / UNIT) }
 /// 0 to 256 in a soft curve, for 0 to `of`.
 fn ease(k: i32, of: i32) -> i32 { let t = k.clamp(0, of) * 256 / of.max(1); t * t * (768 - 2 * t) / 65536 }
 
@@ -203,7 +206,8 @@ impl Form {
     }
     /// Less of it all, for looking at how much is enough. 0 to 1.
     pub fn scaled(mut self, by: f32) -> Form {
-        for c in &mut self.at {
+        for (c, k) in self.at.iter_mut().zip(&mut self.knots) {
+            k[2] += hung(c.sag) - hung((c.sag as f32 * by).round() as u8);
             for v in [&mut c.foot, &mut c.belly, &mut c.head].into_iter().flatten() { *v = (*v as f32 * by).round() as i8; }
             c.sag = (c.sag as f32 * by).round() as u8;
         }
@@ -253,6 +257,7 @@ impl Form {
             let free = open.iter().map(|&i| f.ceil[i] - f.ground[i] - ROOM).fold(f32::MAX, f32::min);
             self.at[i].sag = sag.min(free * UNIT).max(0.) as u8;
             if self.at[i].sag > 0 && self.at[i].why == Cause::True { self.at[i].why = Cause::Load; }
+            self.knots[i][2] -= hung(self.at[i].sag);
         } }
     }
 
@@ -319,8 +324,7 @@ fn ails(f: &Floor, r: usize, push: f32, strain: f32) -> Cause {
     if proud(f, r) { return Cause::True; }
     let wet = (m.y..m.y + m.h).flat_map(|y| (m.x..m.x + m.w).map(move |x| (y * f.w + x) as usize)).filter(|&i| f.room_at[i] == r as i16 && f.tiles[i] == Tile::Water).count();
     if wet > 3 { return Cause::Water; }
-    if strain.max(push) < QUIET { return if age(f, r) < NEW { Cause::True } else { Cause::Hand }; }
-    if push > strain { Cause::Earth } else if strain >= GIVES { Cause::Thrust } else { Cause::Load }
+    if push >= PUSHED && push > strain { Cause::Earth } else if strain >= GIVES { Cause::Thrust } else if strain >= QUIET { Cause::Load } else if age(f, r) < NEW { Cause::True } else { Cause::Hand }
 }
 
 /// Every stretch of wall there is, in a fixed order.
