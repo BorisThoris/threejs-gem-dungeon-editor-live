@@ -207,7 +207,7 @@ impl Level {
         if f.is_land() { self.build_land(f); self.loosen(f); return (new, true); }
         let id = |x: i32, y: i32| (y * f.w + x) as usize;
         // Where the ground, or the water, can be seen to be.
-        let ground = |x: i32, y: i32| f.ground[id(x, y)] - if f.tiles[id(x, y)] == Tile::Water { SUNK } else { 0. };
+        let ground = |x: i32, y: i32| snap(f.ground[id(x, y)] - if f.tiles[id(x, y)] == Tile::Water { SUNK } else { 0. });
         let lie = |x: i32, y: i32| if f.slopes(id(x, y)) { self.corners[id(x, y)] } else { [ground(x, y); 4] };
         let ceil = |x: i32, y: i32| f.ceil[id(x, y)];
         let over = |x: i32, y: i32| self.over.get(id(x, y)).copied().unwrap_or(0);

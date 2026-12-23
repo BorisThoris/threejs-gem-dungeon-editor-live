@@ -35,9 +35,9 @@ impl<'a> Caves<'a> {
         let f = self.f;
         let i = (y * f.w + x) as usize;
         let wet = f.tiles[i] == Tile::Water;
-        let (fx, fy, g, c) = (x as f32, y as f32, f.ground[i] - if wet { SUNK } else { 0. }, f.ceil[i]);
+        let (fx, fy, g, c) = (x as f32, y as f32, snap(f.ground[i] - if wet { SUNK } else { 0. }), snap(f.ceil[i]));
         let own = lie(x, y);
-        let over = |a: i32, b: i32| if self.has(a, b) { AT.map(|(p, q)| self.roof(a + p, b + q)) } else { [f.ceil[(b * f.w + a) as usize]; 4] };
+        let over = |a: i32, b: i32| if self.has(a, b) { AT.map(|(p, q)| self.roof(a + p, b + q)) } else { [snap(f.ceil[(b * f.w + a) as usize]); 4] };
         let roof = over(x, y);
         let round = AT.map(|(p, q)| self.form.corner(x + p, y + q));
         let mask = |hit: &dyn Fn(i32, i32) -> bool| ROUND_US.iter().enumerate().fold(0u8, |m, (k, d)| m | (hit(x + d.0, y + d.1) as u8) << k);
