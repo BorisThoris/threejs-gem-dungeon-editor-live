@@ -168,6 +168,7 @@ impl Reel {
 ///     ground Moss N (from here on in the Nth plain room of that biome, off real floors) | chunk SEED DEPTH ROOM, or X0 Y0 X1 Y1 (that much of a real floor and nothing else; tiles, the last one in)
 ///     show Warden|Table|.. (alone in the Assay Room, before you; an underscore is a space) | bank Iron edge 9 (that number of the bank, in this lab only)
 ///     glade|grove|above SEED (a clearing, the same with trees, the whole land) | sky HOUR CLOUD RAIN SNOW MIST WIND WARM (from here on) | lies SOAKED SNOW | bolt X Y | fell X Y A (the tree nearest to there, that way)
+///     goods gem|key|charges|NUMBER X Y H (a loose thing let go that high over the floor; a number is that item)
 ///     set calm|flashes|contrast|captions|marks|touch [off]
 fn lab(s: &mut Studio, dir: &str, text: &str) {
     use gem_core::Mode;
@@ -222,6 +223,12 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "pour" => world.lab_pour(stuff(1), n(2), n(3)),
             "light" => world.lab_light(n(1), n(2)),
             "bomb" => world.lab_bomb(n(1), n(2)),
+            "goods" => {
+                use gem_core::map::ThingKind::*;
+                let (kind, k) = match w[1] { "gem" => (Gem, 0), "key" => (Key, 0), "charges" => (Charges, 2), v => (Drop, v.parse().unwrap_or_else(|_| panic!("goods gem|key|charges|NUMBER X Y H, in {line:?}"))) };
+                let i = world.lab_goods(kind, n(2), n(3), n(4), gem_matter::V::default());
+                if k > 0 { world.floor.things[i].n = k; }
+            }
             "pillar" => { world.lab_pillar(n(1), n(2)); }
             "give" => { let (x, y) = (n(1), n(2)); let i = world.floor.things.iter().position(|t| !t.gone && gem_core::map::holds_roof(t.kind) && (t.x - x).hypot(t.y - y) < 0.6).expect("a pillar there"); world.lab_give(i); }
             "cap" => { world.lab_cap(n(1), n(2)); }
