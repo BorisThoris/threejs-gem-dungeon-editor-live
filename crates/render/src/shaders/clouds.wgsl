@@ -28,17 +28,15 @@ fn showers(way: vec3f, under: vec3f, blight: f32, dots: f32) -> vec3f {
         much += textureLoad(ground, vec2i(256 + (c.x & 127), CLOUDS + (c.y & 127)), 0).r;
     }
     let to = atan2(way.y, way.x);
-    let streak = hash(floor(vec2f((to + way.z * dot(lean, vec2f(-sin(to), cos(to)))) * 160.0, way.z * 9.0 + g.horizon.w * 1.4)));
+    let streak = hash(floor(vec2f(to * 160.0, way.z * 9.0 + g.horizon.w * 1.4)));
     let thick = (1.0 - smoothstep(0.18, 0.4, way.z)) * (1.0 - exp(-much / 10.0 * max(end - 40.0, 0.0) * 0.012 * (0.55 + 0.9 * streak)));
     return mix(under, mix(tint(CLOUD_HEAVY, blight).rgb, tint(CLOUD_SHADE, blight).rgb, 0.3) * (1.0 - 0.3 * g.clouds.z), floor(thick * 8.0 + dots) / 8.0 * 0.85);
 }
 fn tone_at(c: vec3i) -> f32 { return f32((grains_at(c) >> (u32(c.z % 7) * 4u)) & 15u); }
 /// The clouds in a direction, before what is behind them.
 fn clouded(way: vec3f, under: vec3f, blight: f32, dots: f32) -> vec3f {
-    if (way.z < 0.03) { return under; }
-    let near = (LOFT - g.eye.z) / way.z;
-    let most = min(near + PUFF * f32(LAYERS) / way.z, 400.0);
-    if (near > most) { return under; }
+    let near = (LOFT - g.eye.z) / max(way.z, 0.03);
+    if (near > 400.0) { return under; }
     let from_ = vec3f(g.eye.xy + way.xy * near - g.clouds.xy, 0.0) / PUFF;
     var cell = vec3i(vec2i(floor(from_.xy)), 0);
     let ahead = step(vec3f(0.0), way);
@@ -77,17 +75,16 @@ fn clouded(way: vec3f, under: vec3f, blight: f32, dots: f32) -> vec3f {
             t = min(next.x, min(next.y, next.z));
             cell += select(vec3i(0), vec3i(ahead) * 2 - 1, next <= vec3f(t));
         }
-        if (cell.z >= LAYERS || near + t * PUFF > most) { return under; }
+        if (cell.z >= LAYERS || near + t * PUFF > 400.0) { return under; }
     }
     if (lit < 0.0) { return under; }
     // Whole tones, and between two of them a narrow belt where both lie mixed, by the cloud's own texels.
     let u = lit * 9.0;
-    let mixed = clamp((fract(u) - 0.5) * 2.2 + 0.5, 0.0, 1.0) > bayer3(vec3i(floor(at * 5.0)));
-    let v = (floor(u) + select(0.0, 1.0, mixed)) / 9.0;
+    let v = (floor(u) + step(bayer3(vec3i(floor(at * 5.0))), fract(u) * 2.2 - 0.6)) / 9.0;
     // Against the sun the edge shines: where there is nothing more a little further on, its light comes through.
     let past = vec3i(floor(at + way * 3.0));
-    let thin = past.z >= LAYERS || tone_at(past) < 0.5;
-    let rim = select(0.0, smoothstep(0.72, 1.0, dot(way, g.sun.xyz)), thin);
+    var rim = smoothstep(0.72, 1.0, dot(way, g.sun.xyz));
+    if (past.z < LAYERS && tone_at(past) > 0.5) { rim = 0.0; }
     return mix(under, cloud_tint(v * v, rim, blight), floor((1.0 - smoothstep(150.0, 400.0, near + length(at - from_) * PUFF)) * 8.0 + dots) / 8.0);
 }
 /// How much of the sun gets past the clouds to a point of the land: 1 for all of it.
