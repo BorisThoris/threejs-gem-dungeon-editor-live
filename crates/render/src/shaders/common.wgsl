@@ -143,12 +143,13 @@ fn high(t: vec2i, k: i32) -> vec2f {
     return v.xz + v.yw / 256.0 - 64.0;
 }
 /// A tile in units, whatever its heights are written in. Where there is a sky the ceiling is far above 90.
-struct Cell { solid: bool, ground: f32, ceil: f32, over: f32, stuff: f32 } // over: the outside top of rock and roofs; stuff: the top of round furniture, 0 for none
+struct Cell { solid: bool, ground: f32, ceil: f32, over: f32, stuff: f32, back: vec4f } // over: the outside top of rock and roofs; stuff: the top of round furniture, 0 for none; back: how far its west, east, north and south faces lean back at most
 fn cell_at(t: vec2i) -> Cell {
     let o = tile_at(t);
     var c: Cell;
     c.solid = o.r > 0.5;
-    if (g.disc.w < 0.5) { c.ground = o.a * 8.0 - 2.0; c.over = c.ground; c.ceil = o.b * 8.0; c.stuff = o.g * 8.0; return c; }
+    if (c.solid) { let v = u32(o.a * 255.0 + 0.5); c.back = vec4f((vec4u(v) >> vec4u(4u, 5u, 6u, 7u)) & vec4u(1u)) * f32(v & 15u) * 0.025; }
+    if (g.disc.w < 0.5) { c.ground = select(o.a * 8.0, 0.0, c.solid) - 2.0; c.over = c.ground; c.ceil = o.b * 8.0; c.stuff = o.g * 8.0; return c; }
     let h = high(t, 0);
     c.ground = h.x; c.ceil = h.y; c.over = h.x;
     if (c.solid || c.ceil < 90.0) { c.over = high(t, 1).x; }
@@ -204,7 +205,16 @@ fn reach(a: vec3f, b: vec3f) -> f32 {
         if (u >= 1.0) { return 1.0; }
         let o = cell_at(t);
         if (u <= grace) { continue; }
-        if (o.solid) { if (g.sun.w < 0.5 || a.z + d.z * u < o.over) { return 0.0; } continue; }
+        if (o.solid) {
+            // Past the edge of a wall that leans back there is nothing in the way. The eye sees round it, and so must the lamp.
+            if (any(o.back > vec4f(0.0))) {
+                let p = (vec2f(t) + o.back.xz - a.xy) * inv * vec2f(st); let q = (vec2f(t) + 1.0 - o.back.yw - a.xy) * inv * vec2f(st);
+                let near = min(p, q); let far = max(p, q);
+                if (max(near.x, near.y) >= min(far.x, far.y)) { continue; }
+            }
+            if (g.sun.w < 0.5 || a.z + d.z * u < o.over) { return 0.0; }
+            continue;
+        }
         // A rise in the ground is in the way too.
         if (g.disc.w > 0.5 && a.z + d.z * u < o.ground - 0.45) { return 0.0; }
         let out_u = min(min(next.x, next.y), 1.0);

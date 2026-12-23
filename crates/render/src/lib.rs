@@ -180,6 +180,17 @@ impl Renderer {
         let hazy = self.haze.follow(world, &mut self.level, fresh);
         self.marks.frame(&self.gpu, world.map(|w| &w.building), &mut self.level, fresh, hazy);
 
+        // What a shot throws up comes off the wall where it is drawn.
+        let moved: Vec<Event>;
+        let events = if events.iter().any(|e| e.kind == gem_core::Ev::Puff) {
+            let l = &self.level;
+            moved = events.iter().map(|e| if e.kind != gem_core::Ev::Puff { *e } else {
+                let g = l.ground_at(e.x, e.y);
+                let [x, y] = l.moved([e.x, e.y, g + e.h]);
+                Event { x, y, h: e.h + g - l.ground_at(x, y), ..*e }
+            }).collect();
+            &moved
+        } else { events };
         self.grains.begin(dt, self.lens);
         for e in events {
             self.fx.event(e, floor, &mut self.cam);

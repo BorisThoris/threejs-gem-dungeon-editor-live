@@ -120,6 +120,20 @@ pub struct Level {
     time: f32,
 }
 
+/// How far the faces of a solid tile lean back at most, for the light that passes them (`reach` in common.wgsl): the low four bits
+/// in fortieths of a tile, and a bit for each of west, east, north and south that has a face.
+fn back(form: &Form, f: &Floor, x: i32, y: i32) -> u8 {
+    let mut most = 0;
+    let mut sides = 0;
+    for (k, (a, b, axis, way)) in [(x - 1, y, 0, 1), (x + 1, y, 0, -1), (x, y - 1, 1, 1), (x, y + 1, 1, -1)].into_iter().enumerate() {
+        if solid(f, a, b) { continue; }
+        sides |= 16 << k;
+        let (px, py) = (x + (k == 1) as i32, y + (k == 3) as i32);
+        for c in [form.corner(px, py), if axis == 0 { form.corner(px, py + 1) } else { form.corner(px + 1, py) }] { for v in [c.foot, c.belly, c.head] { most = most.max(v[axis] as i32 * way); } }
+    }
+    if most == 0 { 0 } else { sides | (most * 40 + 253).div_euclid(254).min(15) as u8 }
+}
+
 /// A cracked wall nobody has broken is a wall in every way that can be seen.
 pub fn solid(f: &Floor, x: i32, y: i32) -> bool {
     if x < 0 || y < 0 || x >= f.w || y >= f.h { return true; }
@@ -286,7 +300,7 @@ impl Level {
         let eighth = |h: f32| (h / 8. * 255.).round().clamp(0., 255.) as u8;
         for y in 0..f.h.min(MAP as i32) { for x in 0..f.w.min(MAP as i32) {
             let i = (y * f.w + x) as usize;
-            self.texels[y as usize * MAP + x as usize] = if solid(f, x, y) { [255, 0, 0, 0] }
+            self.texels[y as usize * MAP + x as usize] = if solid(f, x, y) { [255, 0, 0, self.form.as_ref().map_or(0, |form| back(form, f, x, y))] }
                 else if wide { [0, 0, f.slopes(i) as u8 * 255, 0] } else { [0, 0, eighth(f.ceil[i]), ((f.ground[i] + 2.) / 8. * 255.).ceil().clamp(0., 255.) as u8] };
             if wide {
                 let k = y as usize * 2 * MAP + x as usize;
@@ -310,6 +324,8 @@ impl Level {
         true
     }
 
+    /// Where a point on a wall is drawn, by where the rules have it.
+    pub fn moved(&self, p: [f32; 3]) -> [f32; 2] { self.form.as_ref().map_or([p[0], p[1]], |f| f.moved(p)) }
     pub fn ground_at(&self, x: f32, y: f32) -> f32 {
         let (u, v) = (x - x.floor(), y - y.floor());
         let (x, y) = (x.floor() as i32, y.floor() as i32);

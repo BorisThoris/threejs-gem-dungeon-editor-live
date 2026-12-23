@@ -79,6 +79,44 @@ fn walls_stay_when_one_opens() {
     }
 }
 
+#[test]
+fn what_is_on_a_wall_goes_with_it() {
+    let mut most = 0f32;
+    for f in floors(6) {
+        let form = Form::of(&f);
+        for y in 1..f.h - 1 { for x in 1..f.w - 1 {
+            // The face between a tile and the one west of it.
+            if open(&f, x, y) == open(&f, x - 1, y) { continue; }
+            let z = form.knots(x, y)[1];
+            let (a, b) = (form.offset(x, y, z), form.offset(x, y + 1, z));
+            let [px, py] = form.moved([x as f32 + 0.02, y as f32 + 0.5, z]);
+            let half = |k: usize| (a[k] as f32 + b[k] as f32) / 2. / UNIT;
+            assert!((px - x as f32 - 0.02 - half(0)).abs() < 1e-3 && (py - y as f32 - 0.5 - half(1)).abs() < 1e-3, "{x},{y}: {px},{py} for {a:?} and {b:?}");
+            assert_eq!(form.moved([x as f32 + 0.5, y as f32 + 0.5, z]), [x as f32 + 0.5, y as f32 + 0.5], "nothing but what is on a wall moves");
+            most = most.max(half(0).abs());
+        } }
+    }
+    assert!(most > 0.1, "no wall had moved: {most}");
+}
+
+/// Whoever walks, sees or shoots does it on the grid. The day a rule asks how a wall leans, two pictures of one floor play differently.
+#[test]
+fn no_rule_asks_how_a_wall_leans() {
+    fn look(dir: &std::path::Path, seen: &mut usize) {
+        for e in std::fs::read_dir(dir).unwrap() {
+            let p = e.unwrap().path();
+            if p.is_dir() { look(&p, seen); continue; }
+            if p.file_name().unwrap() == "form.rs" { continue; }
+            let text = std::fs::read_to_string(&p).unwrap();
+            assert!(!text.contains("form::") && !text.contains("Form::of"), "{} reads the form of the walls", p.display());
+            *seen += 1;
+        }
+    }
+    let mut seen = 0;
+    look(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut seen);
+    assert!(seen > 20, "only {seen} files were read");
+}
+
 /// `--nocapture` and `ROOMS=seed,depth ..`: where each room is most crooked, and from where one sees it, as words for the lab.
 #[test]
 fn which_rooms() {

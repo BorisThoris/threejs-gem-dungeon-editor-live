@@ -38,10 +38,14 @@ pub const SAG: i32 = 76;
 const ROOM: f32 = 2.5;
 /// Ground of a cave that differs by more breaks off, and does not slope.
 const LIP: f32 = 0.4;
+/// What is so near to a face is on it.
+const NEAR: f32 = 0.08;
 /// The belly is so far over the ground.
 const BELLY: f32 = 1.;
 /// So many tiles from a corner that has to stay where it is, a wall is as crooked as it gets.
 const EASE: i32 = 2;
+/// Earth has moved so many tiles of a wall, to either side of the worst.
+const SLIP: i32 = 4;
 /// How many plain rooms in a hundred are true, besides those somebody was proud of.
 const TRUE: f32 = 0.06;
 
@@ -115,6 +119,10 @@ impl Form {
             if why == Cause::True { continue; }
             let long = run.to - run.from;
             let line = wander(&mut dice, long);
+            // Earth pushes in at one place, and the wall on either side of it stands: nobody takes a wall that slants whole for one
+            // that is giving way. Water makes it belly here more and there less, and not at one height.
+            let worst = run.from + long * dice.int(90, 166) / 256;
+            let swell: Vec<i32> = (0..=long).map(|_| dice.int(150, 257)).collect();
             let place = |s: i32| if run.down { corner(run.line, s) } else { corner(s, run.line) };
             let pins: Vec<i32> = (run.from..=run.to).filter(|s| fixed[place(*s)]).collect();
             for s in run.from..=run.to {
@@ -123,10 +131,11 @@ impl Form {
                 // Most in the middle of a stretch, and still a good deal at its ends.
                 let t = (s - run.from) * 256 / long.max(1);
                 let hump = 90 + 166 * (4 * t * (256 - t) / 256) / 256;
+                let (slip, swell) = (256 - ease((s - worst).abs(), SLIP), swell[(s - run.from) as usize]);
                 let [foot, belly, head] = match why {
                     Cause::Thrust => [0, 18, 88],
-                    Cause::Earth => [88, 44, -30].map(|v| v * hump / 256),
-                    Cause::Water => [84, -10, 60].map(|v| v * hump / 256),
+                    Cause::Earth => [88, 20, -30].map(|v| v * slip / 256 * swell.max(200) / 256),
+                    Cause::Water => [84 * swell / 256, -10, 60 * swell / 256].map(|v| v * hump / 256),
                     _ => { let v = line[(s - run.from) as usize] * if room.is_none() { 60 } else { 100 } / 100; [v, v, v + 8] }
                 };
                 let c = &mut form.at[place(s)];
@@ -134,6 +143,10 @@ impl Form {
                 let axis = !run.down as usize;
                 for (to, v) in [(&mut c.foot, foot), (&mut c.belly, belly), (&mut c.head, head)] { to[axis] = (run.into * v * k / 256) as i8; }
                 if foot != 0 || belly != 0 || head != 0 { c.why = why; }
+                if why == Cause::Water {
+                    let [low, _, high] = form.knots[place(s)];
+                    form.knots[place(s)][1] = snap((low + BELLY * (0.75 + (swell - 150) as f32 / 150.)).min(high - 0.4));
+                }
             }
         }
         form.hang(f, &shut, &held);
@@ -154,6 +167,15 @@ impl Form {
         let (c, [low, mid, high]) = (self.corner(x, y), self.knots(x, y));
         let between = |a: [i8; 2], b: [i8; 2], from: f32, to: f32| { let t = ((z - from) / (to - from)).clamp(0., 1.); [0, 1].map(|k| (a[k] as f32 + (b[k] as f32 - a[k] as f32) * t).round() as i8) };
         if z <= low { c.foot } else if z < mid { between(c.foot, c.belly, low, mid) } else if z < high { between(c.belly, c.head, mid, high) } else { c.head }
+    }
+    /// Where a point on the face of a wall has gone with the wall. A point that is on no line of the grid stays.
+    pub fn moved(&self, [x, y, z]: [f32; 3]) -> [f32; 2] {
+        let off = |v: f32| (v - v.round()).abs();
+        if off(x).min(off(y)) > NEAR { return [x, y]; }
+        let (down, along) = if off(x) <= off(y) { (true, y) } else { (false, x) };
+        let (line, from, t) = (if down { x } else { y }.round() as i32, along.floor() as i32, along - along.floor());
+        let [a, b] = [from, from + 1].map(|s| if down { self.offset(line, s, z) } else { self.offset(s, line, z) });
+        [0, 1].map(|k| [x, y][k] + (a[k] as f32 + (b[k] as f32 - a[k] as f32) * t) / UNIT)
     }
     /// Less of it all, for looking at how much is enough. 0 to 1.
     pub fn scaled(mut self, by: f32) -> Form {

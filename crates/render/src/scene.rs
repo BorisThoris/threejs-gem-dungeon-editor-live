@@ -460,6 +460,9 @@ impl Scene {
         let near = (1. - ((x - s.cam.eye[0]).hypot(y - s.cam.eye[1]) - 2.) / 8.).clamp(0., 1.);
         let shows = w.sees_cracks();
         if near <= 0. || !shows && !d.seen || w.door_overgrown(d) { return; }
+        // Flat, before a wall that may not be: it stands where the wall comes out furthest.
+        let far = |p: &[f32; 2]| (p[0] - x) * face.cos() + (p[1] - y) * face.sin();
+        let [x, y] = [0.1, 1., 2.4].map(|z| s.level.moved([x, y, g + z])).into_iter().max_by(|a, b| far(a).total_cmp(&far(b))).unwrap();
         self.hang(atlas.rect(Sprite::CrackFace, 0, 0, 0), x, y, g, face, Look { show: 0.3 + 0.7 * near, ..PLAINLY });
         if !shows { return; }
         let beat = s.time * 0.5 + i as f32 * 0.31;
