@@ -7,6 +7,7 @@
 pub mod anatomy;
 pub mod bank;
 pub mod beings;
+pub mod deep;
 pub mod bosses;
 pub mod delvers;
 pub mod doors;
@@ -132,6 +133,8 @@ figures! {
     Sporecap
     // Stone about an ether core; plates over clockwork; what has eaten everything in reach, and half of that: see `beings`.
     Golem Clockwork Slime Gob
+    /// Who was here first: see `deep`.
+    Olm Chiton
 }
 impl Figure {
     /// The `n`th look after this one: `Figure::Bones0.look(2)`, `Figure::DoorTimber.look(biome)`.
@@ -156,6 +159,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
     m.clear(match f {
         Warden | Bonehand | Ironhand | Cutpurse | Harrier | Keeper | Reaper | Crown | Husk | Rat | Louse | Stoat | Toad | Moth | Bat | Wisp | Shopkeeper | Vagrant | Robber | Ratcatcher | Courier | Pilgrim | DartBolt | ArenaArm | ArmLantern | ArmSword | ArmSpear | ArmAxe | ArmPistol | ArmBlunderbuss | ArmShove => R::ID,
         Golem | Clockwork | Slime | Gob => R::ID,
+        Olm | Chiton => R::ID,
         // Built facing y.
         _ => yaw(-std::f32::consts::FRAC_PI_2),
     });
@@ -173,6 +177,8 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         Clockwork => beings::clockwork(m, act, t),
         Slime => beings::slime(m, act, t),
         Gob => beings::gob(m, act, t),
+        Olm => deep::olm(m, act, t),
+        Chiton => deep::chiton(m, act, t),
         Harrier => vermin::harrier(m, act, t),
         Rat => vermin::rat(m, act, t),
         Louse => vermin::louse(m, act, t),

@@ -18,6 +18,7 @@ pub mod gear;
 pub mod inspect;
 pub mod lab;
 pub mod learn;
+pub mod life;
 pub mod lost;
 pub mod made;
 pub mod minds;
