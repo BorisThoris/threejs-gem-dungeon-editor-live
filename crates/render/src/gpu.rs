@@ -4,7 +4,7 @@
 //! slabs (the floor), dots (grains: whatever has a body), stamps (pictures on walls and ground), glows (lights), marks (effects), grips (hands) and the interface's quads.
 
 use crate::fx::Mark;
-use crate::level::{MAP, Slab};
+use crate::level::{MAP, Program, Slab};
 use crate::grains::Dot;
 use crate::grass::Blade;
 use crate::hands::Grip;
@@ -13,7 +13,7 @@ use bytemuck::{Pod, Zeroable};
 use gem_art::{Atlas, Sprite};
 use wgpu::*;
 
-#[derive(Clone, Copy, Pod, Zeroable, Default)]
+#[derive(Clone, Copy, Pod, Zeroable)]
 #[repr(C)]
 pub struct Globals {
     pub eye: [f32; 4], pub right: [f32; 4], pub up: [f32; 4], pub fwd: [f32; 4], pub size: [f32; 4], pub scr: [f32; 4], pub out: [f32; 4], pub fine: [f32; 4],
@@ -21,7 +21,9 @@ pub struct Globals {
     /// See `common.wgsl`.
     pub air: [f32; 4],
     pub sun: [f32; 4], pub sunlight: [f32; 4], pub fill: [f32; 4], pub zenith: [f32; 4], pub horizon: [f32; 4], pub disc: [f32; 4], pub moon: [f32; 4],
+    pub under: [[f32; 4]; 4],
     pub wind: [f32; 4], pub fall: [f32; 4], pub soak: [f32; 4],
+    pub fair: crate::palette::Tints, pub ill: crate::palette::Tints, pub omens: [f32; 4], pub falls: [[f32; 4]; 8],
 }
 #[derive(Clone, Copy, Pod, Zeroable)]
 #[repr(C)]
@@ -34,7 +36,7 @@ pub const PICTURE: TextureFormat = TextureFormat::Rgba8Unorm;
 macro_rules! wgsl { ($($f:literal),+) => { concat!($(include_str!(concat!("shaders/", $f, ".wgsl")), "\n"),+) } }
 /// Name, source, and the entry points a pipeline uses; the tests translate the same list to GLSL.
 pub const SHADERS: [(&str, &str); 13] = [
-    ("level", wgsl!("common", "weather", "level")), ("sprite", wgsl!("common", "sprite")), ("light", wgsl!("common", "light")), ("compose", wgsl!("common", "roof", "compose")),
+    ("level", wgsl!("common", "weather", "level", "land")), ("sprite", wgsl!("common", "sprite")), ("light", wgsl!("common", "light")), ("compose", wgsl!("common", "roof", "compose")),
     ("fx", wgsl!("common", "fx")), ("bloom", wgsl!("common", "bloom")), ("final", wgsl!("common", "final")), ("ui", wgsl!("common", "ui")), ("hand", wgsl!("common", "hand")), ("window", wgsl!("common", "window")), ("grain", wgsl!("common", "grain")),
     ("grass", wgsl!("common", "grass")), ("compose above", wgsl!("common", "sky", "weather", "above", "compose")),
 ];
@@ -66,14 +68,15 @@ pub struct Targets {
 }
 
 pub struct Gpu {
-    above: std::cell::OnceCell<RenderPipeline>, layout: PipelineLayout,
+    above: std::cell::OnceCell<RenderPipeline>, land: std::cell::OnceCell<RenderPipeline>, layout: PipelineLayout,
     pub device: Device, pub queue: Queue, pub info: AdapterInfo,
     pub pipes: Pipes, group: BindGroupLayout, /// What bodies are posed from: see `grains`.
     pub bodies: BindGroupLayout, shared: BindGroupLayout, samplers: [Sampler; 2], blank: TextureView, /// Floors and ceilings, then walls: colour and shape of each.
     surfaces: [TextureView; 4],
     pub globals: Buffer, pub common: BindGroup, atlas: [TextureView; 2], sheet: TextureView, map: (TextureView, (u32, u32)), map_tex: Texture, ground: Texture,
     pub blades: (Buffer, u32),
-    pub slabs: (Buffer, u32), pub instances: Buffer, pub hdr: TextureFormat, pub range: f32, pub clock: Option<Clock>,
+    /// Which of them each `Program` draws.
+    pub slabs: (Buffer, [std::ops::Range<u32>; Program::ALL.len()]), pub instances: Buffer, pub hdr: TextureFormat, pub range: f32, pub clock: Option<Clock>,
     /// What the swarm can keep its grains in: full floats, half floats, or nothing it can draw into (see swarm.rs).
     pub sim: Option<TextureFormat>,
 }
@@ -112,6 +115,8 @@ pub fn texture(d: &Device, label: &str, w: u32, h: u32, format: TextureFormat, u
 fn view(t: &Texture) -> TextureView { t.create_view(&TextureViewDescriptor::default()) }
 /// The row of the ground's picture where the tiles begin, under the pools and the names of their stuffs.
 const TILES: usize = crate::pools::WIDE + 1;
+/// And the one where the heights do: see `highs` in common.wgsl.
+const HIGHS: usize = TILES + MAP;
 fn send(q: &Queue, t: &Texture, w: u32, h: u32, rgba: &[u8]) {
     if w == 0 || h == 0 || rgba.len() < (w * h * 4) as usize { return; }
     q.write_texture(t.as_image_copy(), &rgba[..(w * h * 4) as usize], TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 4), rows_per_image: None }, Extent3d { width: w, height: h, depth_or_array_layers: 1 });
@@ -190,7 +195,32 @@ fn composing(d: &Device, layout: &PipelineLayout, name: &str, m: &ShaderModule, 
     })
 }
 
+/// What draws the slabs: `fs` what is built, `fs_land` open country.
+fn laying(d: &Device, layout: &PipelineLayout, m: &ShaderModule, entry: &str) -> RenderPipeline {
+    let plain = |format| Some(ColorTargetState { format, blend: None, write_mask: ColorWrites::ALL });
+    d.create_render_pipeline(&RenderPipelineDescriptor {
+        label: Some(entry), layout: Some(layout),
+        vertex: VertexState { module: m, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[Some(VertexBufferLayout { array_stride: size_of::<Slab>() as u64, step_mode: VertexStepMode::Instance,
+            attributes: &vertex_attr_array![0 => Float32x4, 1 => Float32x2, 2 => Uint8x4, 3 => Sint16x4, 4 => Snorm8x4, 5 => Snorm8x4] })] },
+        fragment: Some(FragmentState { module: m, entry_point: Some(entry), compilation_options: Default::default(), targets: &[plain(TextureFormat::Rgba8UnormSrgb), plain(TextureFormat::Rgba8Unorm)] }),
+        primitive: PrimitiveState::default(),
+        depth_stencil: Some(DepthStencilState { format: DEPTH, depth_write_enabled: Some(true), depth_compare: Some(CompareFunction::LessEqual), stencil: StencilState::default(), bias: DepthBiasState::default() }),
+        multisample: MultisampleState::default(), multiview_mask: None, cache: None,
+    })
+}
+
 impl Gpu {
+    /// The program of open country is made when it is first wanted, and whoever wants it first waits for it.
+    pub fn slabs_by(&self, which: Program) -> &RenderPipeline {
+        match which {
+            Program::Built => &self.pipes.level,
+            Program::Land => self.land.get_or_init(|| {
+                let (name, text) = SHADERS[0];
+                let m = self.device.create_shader_module(ShaderModuleDescriptor { label: Some("land"), source: ShaderSource::Wgsl(crate::source(name, text).into()) });
+                laying(&self.device, &self.layout, &m, "fs_land")
+            }),
+        }
+    }
     /// Puts the picture together on the land. Whoever calls it first waits for it.
     pub fn compose_above(&self) -> &RenderPipeline {
         self.above.get_or_init(|| {
@@ -244,7 +274,7 @@ impl Gpu {
         });
         let pipes = Pipes { body,
             grass: pipe("grass", m(11), "fs", &[inst(size_of::<Blade>(), &vertex_attr_array![0 => Float32x4, 1 => Unorm8x4, 2 => Unorm8x4])], &gbuffer, depth(true, CompareFunction::Less)),
-            level: pipe("level", m(0), "fs", &[inst(size_of::<Slab>(), &vertex_attr_array![0 => Float32x4, 1 => Float32x2, 2 => Uint8x4])], &gbuffer, depth(true, CompareFunction::LessEqual)),
+            level: laying(d, &layout, m(0), "fs"),
             sprite: pipe("sprite", m(1), "fs", &[inst(size_of::<Stamp>(), &vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Uint16x4, 3 => Sint16x2, 4 => Unorm8x4, 5 => Unorm8x4])], &gbuffer, depth(true, CompareFunction::LessEqual)),
             grain: pipe("grain", m(10), "fs", &[inst(size_of::<Dot>(), &vertex_attr_array![0 => Uint16x4, 1 => Unorm8x4, 2 => Uint8x4])], &gbuffer, depth(true, CompareFunction::Less)),
             light: pipe("light", m(2), "fs", &[inst(size_of::<Glow>(), &vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4])], &[blend(hdr, BlendFactor::One, BlendFactor::One)], None),
@@ -279,9 +309,9 @@ impl Gpu {
         let map_tex = image(d, &queue, "ui map", 1, 1, TextureFormat::Rgba8Unorm, &[0; 4]);
         let map = (view(&map_tex), (1, 1));
         // The pools, a row that names their stuffs, and the tiles: one picture, for WebGL 2 lets a pipeline have no more than sixteen.
-        let ground = image(d, &queue, "ground", crate::pools::WIDE as u32, (TILES + MAP) as u32, TextureFormat::Rgba8Unorm, &[]);
+        let ground = image(d, &queue, "ground", crate::pools::WIDE as u32, (HIGHS + MAP) as u32, TextureFormat::Rgba8Unorm, &[]);
         let common = common(d, &shared, &globals, &pages, &ground, &sheet, &map.0, &samplers, &surfaces);
-        let slabs = (vertices(d, 64), 0);
+        let slabs = (vertices(d, 64), Default::default());
         let blades = (vertices(d, 64), 0);
         let instances = vertices(d, 1 << 19);
         let clock = d.features().contains(Features::TIMESTAMP_QUERY).then(|| Clock {
@@ -290,7 +320,7 @@ impl Gpu {
             read: d.create_buffer(&BufferDescriptor { label: None, size: 16, usage: BufferUsages::MAP_READ | BufferUsages::COPY_DST, mapped_at_creation: false }),
             state: Default::default(), wait: 0, ms: 0., period: queue.get_timestamp_period(),
         });
-        Gpu { above: Default::default(), layout, info: adapter.get_info(), pipes, group, bodies, shared, samplers, blank, surfaces, globals, common, atlas: pages, sheet, map, map_tex, ground, blades, slabs, instances, hdr, range, clock, sim, device, queue }
+        Gpu { above: Default::default(), land: Default::default(), layout, info: adapter.get_info(), pipes, group, bodies, shared, samplers, blank, surfaces, globals, common, atlas: pages, sheet, map, map_tex, ground, blades, slabs, instances, hdr, range, clock, sim, device, queue }
     }
 
     /// `picture`: one of that size to go on drawing into, for a pour may be about to begin from what is in it.
@@ -314,6 +344,9 @@ impl Gpu {
 
     pub fn send_tiles(&self, texels: &[[u8; 4]]) { if texels.len() >= MAP * MAP { self.send_ground(0, TILES, bytemuck::cast_slice(texels), MAP, (MAP, MAP)); } }
 
+    /// Heights in sixteen bits: two pictures of `MAP` by `MAP` side by side, with room for two more.
+    pub fn send_highs(&self, texels: &[[u8; 4]]) { if !texels.is_empty() { self.send_ground(0, HIGHS, bytemuck::cast_slice(texels), 2 * MAP, (2 * MAP, MAP)); } }
+
     /// What is out of the walls: beside the tiles.
     pub fn send_marks(&self, texels: &[[u8; 4]]) { use crate::marks::{TALL, WIDE}; self.send_ground(MAP, TILES, bytemuck::cast_slice(texels), WIDE, (WIDE, TALL)); }
 
@@ -334,14 +367,21 @@ impl Gpu {
         send(&self.queue, &self.map_tex, w, h, rgba);
     }
 
-    /// Nothing lies on the floor any more: this is the only picture that is written a piece at a time, and so the only one that remembers.
-    pub fn wipe(&self) { let (w, h) = (self.ground.width() as usize, self.ground.height() as usize); self.send_ground(0, 0, &vec![0; w * h * 4], w, (w, h)); }
+    /// Forgets the last scene: whatever is sent only when it changes would else stay for the next one. All fields are named here,
+    /// so that a new one has to be thought of.
+    pub fn wipe(&mut self) {
+        let Gpu { ground, blades, slabs, info: _, pipes: _, above: _, land: _, layout: _, group: _, bodies: _, shared: _, samplers: _, blank: _, surfaces: _, globals: _, common: _, atlas: _, sheet: _, map: _, map_tex: _, instances: _, hdr: _, range: _, clock: _, sim: _, device: _, queue: _ } = self;
+        (blades.1, slabs.1) = (0, Default::default());
+        let (w, h) = (ground.width() as usize, ground.height() as usize);
+        self.send_ground(0, 0, &vec![0; w * h * 4], w, (w, h));
+    }
 
     pub fn send_slabs(&mut self, slabs: &[Slab]) {
         let bytes: &[u8] = bytemuck::cast_slice(slabs);
         if self.slabs.0.size() < bytes.len() as u64 { self.slabs.0 = vertices(&self.device, bytes.len()); }
         self.queue.write_buffer(&self.slabs.0, 0, bytes);
-        self.slabs.1 = slabs.len() as u32;
+        // `Level::build` has put them in this order.
+        self.slabs.1 = Program::ALL.map(|k| slabs.partition_point(|s| s.program() < k) as u32..slabs.partition_point(|s| s.program() <= k) as u32);
     }
 
     pub fn send_blades(&mut self, blades: &[Blade]) {

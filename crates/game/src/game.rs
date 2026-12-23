@@ -4,6 +4,7 @@
 use crate::store::Store;
 use crate::tools::Tools;
 use gem_core::bot::Bot;
+use gem_core::craft::Work;
 use gem_core::map::MobKind;
 use gem_core::tape::{Between, Recorder, Start, Tape, follow};
 use gem_core::tuning::DT;
@@ -55,6 +56,8 @@ impl Game {
     }
 
     pub fn start(&mut self, delver: Delver, seed: Option<u32>) {
+        // A seed that was typed in is the same run for everybody, whatever they have found before.
+        let typed = seed.is_some();
         let seed = seed.unwrap_or_else(|| {
             let t = web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64);
             ((t ^ t >> 29).wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 40) as u32 % 1_000_000
@@ -64,7 +67,7 @@ impl Game {
         if !self.hub { self.records.runs += 1; }
         self.records.last_delver = Some(delver);
         self.store.put("records", &self.records.to_text());
-        let start = if self.hub { Start::Above { seed, delver, open: self.records.open } } else { Start::New { seed, delver } };
+        let start = if !typed { Start::Knowing { seed, delver, open: self.hub.then_some(self.records.open), known: self.records.odd.clone() } } else if self.hub { Start::Above { seed, delver, open: self.records.open } } else { Start::New { seed, delver } };
         self.enter(start.world().expect("a run that is begun has nothing to misread"));
         self.roll(start);
     }
@@ -147,6 +150,8 @@ impl Game {
             view.yaw = (view.yaw + hands.look.0).rem_euclid(std::f32::consts::TAU);
             view.pitch = (view.pitch + hands.look.1).clamp(-1.2, 1.2);
         }
+        // A place with more than one thing to do asks which.
+        if playing && self.bot.is_none() && hands.input.use_ && w.bench_asks().is_some() { self.pending = Input::default(); self.paused = true; return self.ui.open_forge(); }
         // One-shot presses wait for the next step, however many frames that takes.
         let (h, p) = (&hands.input, &mut self.pending);
         if playing {
@@ -198,7 +203,7 @@ impl Game {
         self.alpha = (self.owed / DT).clamp(0., 1.);
         if self.held > 0. || self.tools.still { self.alpha = 1.; }
 
-        if !self.lab && self.records.learnt.watch(w) { self.store.put("records", &self.records.to_text()); }
+        if !self.lab && (self.records.learnt.watch(w) | self.records.odd.watch(w)) { self.store.put("records", &self.records.to_text()); }
         if !self.lab && w.ways.above && (w.ways.dives != self.dives || w.ways.open & !self.records.open != 0) {
             if w.ways.dives != self.dives { (self.dives, self.counted) = (w.ways.dives, w.stats.taken); self.records.runs += 1; }
             self.records.open |= w.ways.open;
@@ -239,6 +244,7 @@ impl Game {
             (Action::Told(line), _) => if !self.lab { self.records.learnt.told.push(line); self.store.put("records", &self.records.to_text()); },
             (Action::Sound(n), _) => self.asks.push(Ask::Sound(n)),
             (Action::UseItem(i), Some(w)) => { let e = w.use_item(i); if !e.is_empty() { self.ui.say(&e); } self.events.append(&mut w.events); }
+            (Action::Work(k), Some(w)) => { if let Err(e) = w.work_bench(k) { self.ui.say(&e); } self.events.append(&mut w.events); }
             (Action::Swap(a, b), Some(w)) => w.swap(a, b),
             (Action::Equip(k), Some(w)) => { let e = w.equip(k); if !e.is_empty() { self.ui.say(&e); } }
             (Action::Guess(n), Some(w)) => { let e = w.guess(&n); self.ui.say(if e.is_empty() { "All three are right, and settle." } else { &e }); }
@@ -264,6 +270,9 @@ fn between(a: &Action) -> Option<Between> {
         Action::FaceCrown => Between::FaceCrown,
         Action::ClimbOut => Between::ClimbOut,
         Action::ContinueCycle => Between::ContinueCycle,
+        Action::Work(Work::Mend { .. }) => Between::Mend,
+        Action::Work(Work::Bind(s)) => Between::Bind(*s),
+        Action::Work(Work::Snuff) => Between::Snuff,
         Action::Start { .. } | Action::Resume | Action::Pause(_) | Action::Quit | Action::Exit | Action::ClearRecords | Action::SettingsChanged | Action::Told(_) | Action::Sound(_) => return None,
     })
 }

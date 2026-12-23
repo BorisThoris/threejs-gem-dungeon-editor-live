@@ -22,6 +22,8 @@ pub struct Gear {
     pub bound: crate::craft::Bound,
 }
 impl Gear {
+    /// What a delver comes down with.
+    pub(crate) fn brought(k: &crate::data::Kit) -> Gear { Gear { cracked: k.cracked, bound: crate::craft::Bound::brought(k), ..Default::default() } }
     /// For the lab and for pictures: every edge as far gone as `dull`, a whole suit or none.
     pub(crate) fn worn_to(dull: f32, plates: bool, cracked: bool) -> Gear {
         let whole = format!("{:?}:{}", Figure::Ironhand, u32::MAX);
@@ -138,13 +140,17 @@ impl World {
     /// A blade is about to land. Until `wear`, `carve` cuts with the edge it has and says what it met.
     pub(crate) fn bare(&mut self) { self.sim.edge = Some((self.bites(), 0.)); }
     /// It has met something that does not come apart.
-    pub(crate) fn rang(&mut self, f: Figure) { if let Some(e) = &mut self.sim.edge { e.1 = e.1.max(hard(f)); } }
+    pub(crate) fn rang(&mut self, f: Figure) {
+        if let Some(e) = &mut self.sim.edge { e.1 = e.1.max(hard(f)); }
+        self.codex_rang(f);
+    }
     /// The blow is over. `any`: it met something; if it did not, a wall may have been in the way.
     pub(crate) fn wear(&mut self, any: bool) {
         let Some((_, met)) = self.sim.edge.take() else { return };
         let (x, y, a, w) = (self.player.x, self.player.y, self.player.face, self.player.weapon);
         if !any { return; }
         let far = (crate::nav::ray(&self.floor, x, y, a, 1.) - 0.08).clamp(0.1, 0.9);
+        self.flint(met);
         if self.edge_wears(met, far) || met <= 0. { return; }
         let had = self.player.gear.nicks(w);
         let dull = (self.player.gear.dull[w as usize] + WEAR * met).min(1.);
@@ -168,6 +174,12 @@ impl World {
     }
     /// The same, if the purse holds that much.
     pub(crate) fn forge(&self) -> Option<(&'static str, i32)> { self.mending().filter(|m| self.player.ether >= m.1 as f32) }
+    /// Over the coals, for so much ether.
+    pub(crate) fn mend_at(&mut self, takes: i32) {
+        self.player.ether -= takes as f32;
+        self.mend_gear();
+        self.say("The ether runs into it and sets. As good as new.");
+    }
     pub(crate) fn mend_gear(&mut self) {
         let g = &mut self.player.gear;
         g.dull = Default::default();
@@ -183,12 +195,12 @@ impl World {
         let kept = |i: usize, hit: bool| p.slots[i].worn && (all || !hit);
         if blow.iron || blow.who.is_none() || b.clad == 0 || (off.iter().filter(|(i, a)| kept(*i, *a)).count() as f32) < b.clad as f32 * SUIT_LEAST { return; }
         let mut body = Body::of(f, false, 0);
-        off.retain(|(i, a)| { let mine = kept(*i, *a); if mine { body.put(p, *i, b.skin[*i]); } !mine });
+        off.retain(|(i, a)| { let mine = kept(*i, *a); if mine { body.put(p, *i, b.skin[*i]); body.inherits(b, *i); } !mine });
         let face = if blow.push == (0., 0.) { 0. } else { (-blow.push.1).atan2(-blow.push.0) };
         self.lay_suit(f, body, (blow.at.0, blow.at.1), face, 0.);
     }
     /// Plates on the floor, or `t` seconds into coming down on it.
-    fn lay_suit(&mut self, figure: Figure, body: Body, at: (f32, f32), face: f32, t: f32) {
+    pub(crate) fn lay_suit(&mut self, figure: Figure, body: Body, at: (f32, f32), face: f32, t: f32) {
         let id = self.sim.next_id;
         self.sim.next_id += 1;
         let mut l = crate::lost::Lost { id, figure, body, parts: vec![], at: V(at.0, at.1, 0.2), v: V::default(), spin: V::default(), rests: false, t, owner: u32::MAX, suit: Some(face), shard: None };
@@ -218,7 +230,7 @@ impl World {
                 mine.regain(p, &mut l.body);
                 let over: Vec<usize> = (0..p.slots.len()).filter(|i| l.body.skin[*i].held).collect();
                 let to = self.within(l.at.0, l.at.1);
-                for i in over { let at = l.parts[p.slots[i].part as usize].put(p.slots[i].at); self.spill_grain(&l.body.skin[i], at, (0., 0., 0.), to); }
+                for i in over { let at = l.parts[p.slots[i].part as usize].put(p.slots[i].at); self.spill_grain(&Skin { rgb: l.body.seen(&p.slots[i], i), ..l.body.skin[i] }, at, (0., 0., 0.), to); }
             }
         }
         self.events.push(Event { kind: Ev::Rearm, x, y, h: 1., n: 1., cells: n as u64, mob: None });

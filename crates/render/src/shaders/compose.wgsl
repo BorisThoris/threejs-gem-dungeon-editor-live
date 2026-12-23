@@ -15,13 +15,30 @@ fn light_on(px: vec2i, far: f32, n: vec3f) -> vec4f {
     }
     return textureLoad(t2, own, 0);
 }
-/// What a pixel of the scene shows by the light on it, with `dots` to dither its light by.
-fn shown(lamps: vec3f, p: vec3f, color: vec4f, n: vec3f, away: f32, to_eye: vec3f, dots: f32) -> vec3f {
+/// What a pixel of the scene shows by the light on it, with `dots` to dither its light by; a: how much of the sky is over it.
+fn shown(lamps: vec3f, p: vec3f, color: vec4f, n: vec3f, away: f32, to_eye: vec3f, dots: f32) -> vec4f {
     let light = rolled(lamps * g.out_.y, 2.8, 2.8);
     // Beyond the lamp: only enough to doubt what you see.
     let faint = g.amb.rgb * (0.6 + 0.4 * n.z + 0.35 * max(dot(n, to_eye), 0.0)) * exp(-away * g.amb.a);
     let day = daylight(p, n, faint);
-    return color.rgb * (band(light * day.a, dots) + day.rgb) + color.rgb * glow_of(color.a) * 2.6;
+    return vec4f(color.rgb * (band(lamplight(light, day.sky) * day.lamp, dots) + day.light) + color.rgb * glow_of(color.a) * 2.6, day.sky);
+}
+/// The least there is to see by, whatever has gone out. Every grain holds a little ether, and that glimmers in the grain's own
+/// colour, too faintly for any but an eye that has no other light. No rule counts it, and nobody is found by it.
+const LEAST: f32 = 0.030;
+/// So far off, in tiles, all of it is seen; and by there no more than a trace, for the big shapes.
+const LEAST_NEAR: f32 = 2.0;
+const LEAST_FAR: f32 = 11.0;
+const LEAST_TRACE: f32 = 0.12;
+fn least(c: vec3f, color: vec3f, px: vec2i, p: vec3f, n: vec3f, to_eye: vec3f, away: f32, thick: f32, dots: f32) -> vec3f {
+    let own = max(luma(color), 0.002); let now = luma(c);
+    // The way a surface faces is what tells a wall from a floor and a step from its edge; what faces down has least.
+    let shape = 0.22 + 0.42 * max(n.z, 0.0) + 0.42 * max(dot(n, to_eye), 0.0) + 0.1 * min(n.z, 0.0);
+    // Pale stuff more than soot. Smoke, steam and the like take little of it close by, and more further off.
+    let want = LEAST * shape * (0.25 + 2.4 * pow(own, 0.7)) * mix(1.0, LEAST_TRACE, smoothstep(LEAST_NEAR, LEAST_FAR, away)) * (1.0 - 0.65 * thick * smoothstep(3.0, 7.0, away)) * (0.92 + 0.16 * dots);
+    // Only what is darker than that is raised, and only up to it: where there is light nothing changes.
+    if (now >= want) { return c; }
+    return c + mix(vec3f(0.85, 1.0, 1.2), color / own, 0.8) * max(want * (1.0 - 0.6 * cornered(px, p, n, away)) - now, 0.0);
 }
 /// What of the picture is met on a way: `much` of it, 0 if there is nothing.
 struct Glance { px: vec2i, p: vec3f, n: vec3f, away: f32, much: f32 }
@@ -37,7 +54,10 @@ fn glance(p: vec3f, way: vec3f, dots: f32) -> Glance {
         let px = vec2i(vec2f(at.x, max(at.y, 0.004)) * g.size.xy);
         let shape = textureLoad(t1, px, 0);
         let far = far_of(shape);
-        if (at.y < 0.0) { return Glance(px, p, normal_of(shape), far, 0.7); }
+        if (at.y < 0.0) {
+            if (ABOVE && far <= 0.0) { break; }
+            return Glance(px, p, normal_of(shape), far, 0.7);
+        }
         if (far > 0.0 && q.w > far + 0.02 && q.w < far + 0.12 + s * 0.45) { return Glance(px, p + way * s, normal_of(shape), far, 1.0); }
         s *= 1.33;
     }
@@ -53,10 +73,11 @@ fn glance(p: vec3f, way: vec3f, dots: f32) -> Glance {
     if (bare && !ABOVE) { return vec4f(0.0, 0.0, 0.0, 1.0); }
     let way = normalize(ray(at.xy));
     var p = g.eye.xyz + way * 200.0; var n = vec3f(0.0); var away = 200.0; var dots = bayer(px);
-    var lit = vec3f(0.0); var slant = 0.0; var lamps = vec4f(0.0);
+    var lit = vec3f(0.0); var slant = 0.0; var lamps = vec4f(0.0); var sky = 0.0; var veiled = 0.0;
     let gloss = gloss_of(color.a);
     // A pool shines whatever its colour. Standing water has the sky in it, more the flatter one looks.
-    var pool = false; var water = false; var out_way = way;
+    var pool = false; var water = false; var out_way = way; var up = way;
+    var back = vec3f(0.0); var seen = Glance(px, p, n, 0.0, 0.0);
     if (!bare) {
         n = normal_of(shape);
         p = g.eye.xyz + ray(at.xy) * far;
@@ -65,24 +86,29 @@ fn glance(p: vec3f, way: vec3f, dots: f32) -> Glance {
         dots = mix(bayer3(texel_of(p, n)), 0.5, smoothstep(7.0, 10.0, away));
         let to_eye = normalize(g.eye.xyz - p);
         lamps = light_on(px, far, n);
-        lit = shown(lamps.rgb, p, color, n, away, to_eye, dots);
-        if (g.wet.x > 0.5) {
-            // The inspector's lens: its own colours, flat but for the way they face, and the rest of the world almost out.
-            if (glow_of(color.a) > 0.97) { return vec4f(color.rgb * (0.6 + 0.4 * max(dot(n, to_eye), 0.0)) / g.out_.y, 1.0); }
-            return vec4f(vec3f(luma(lit)) * 0.16 / g.out_.y, 1.0);
-        }
+        let lens = g.wet.x > 0.5;
+        // The inspector's lens: its own colours, flat but for the way they face, and the rest of the world almost out.
+        if (lens && glow_of(color.a) > 0.97) { return vec4f(color.rgb * (0.6 + 0.4 * max(dot(n, to_eye), 0.0)) / g.out_.y, 1.0); }
         slant = 1.0 - max(dot(n, to_eye), 0.0);
         out_way = reflect(-to_eye, n);
-        pool = n.z > 0.9 && gloss > 0.25 && gloss < 0.97;
-        water = ABOVE && gloss > 0.97 && n.z > 0.6;
+        pool = !lens && n.z > 0.9 && gloss > 0.25 && gloss < 0.97;
+        water = !lens && ABOVE && gloss > 0.97 && n.z > 0.6;
+        up = select(out_way, vec3f(out_way.xy, abs(out_way.z)), water);
+        // First what is here, then what it mirrors.
+        for (var k = 0; k < 2; k++) {
+            var on = Glance(px, p, n, away, 1.0); var by = lamps.rgb; var from_ = to_eye;
+            if (k == 1) {
+                if (!pool && !water) { break; }
+                seen = glance(p, up, dots);
+                if (seen.much <= 0.0) { break; }
+                on = seen; by = light_at(seen.px).rgb; from_ = -up;
+            }
+            let got = shown(by, on.p, textureLoad(t0, on.px, 0), on.n, on.away, from_, dots);
+            if (k == 0) { lit = got.rgb; sky = got.a; } else { back = got.rgb * seen.much; }
+        }
+        if (lens) { return vec4f(vec3f(luma(lit)) * 0.16 / g.out_.y, 1.0); }
     }
-    let up = select(out_way, vec3f(out_way.xy, abs(out_way.z)), water);
-    var back = vec3f(0.0); var seen = Glance(px, p, n, 0.0, 0.0);
-    if (pool || water) {
-        seen = glance(p, up, dots);
-        if (seen.much > 0.0) { back = shown(light_at(seen.px).rgb, seen.p, textureLoad(t0, seen.px, 0), seen.n, seen.away, -up, dots) * seen.much; }
-    }
-    if (bare || ((pool || water) && seen.much == 0.0)) { back = open_air(p, up, bare, dots); }
+    if (bare || ((pool || water) && seen.much == 0.0)) { back = open_air(up, bare, sky, dots); }
     if (bare) {
         lit = back;
         if (g.wet.x > 0.5) { return vec4f(vec3f(luma(lit)) * 0.16 / g.out_.y, 1.0); }
@@ -95,12 +121,12 @@ fn glance(p: vec3f, way: vec3f, dots: f32) -> Glance {
     }
     var c = lit;
     if (!bare) {
-        let sky = overhead(p + vec3f(0.0, 0.0, 0.1));
         if (water) { lit = mix(lit, back, 0.12 + 0.75 * slant * slant * slant) + sun_in(out_way) * sky; }
-        c = far_off(lit, away, sky);
+        c = far_off(lit, p, away, sky);
     }
-    // The lantern's beam hangs in the dust: a soft cone, streaked where the dust is thicker.
-    let cone = select(beam(way), 0.0, bare) * g.hand_color[0].a;
+    // The lantern's beam hangs in the dust: a soft cone, streaked where the dust is thicker. It is dust near the lamp that shows:
+    // in a great room, with no wall to cut the beam short, all of it would stand there as a lit block, so the deeper the view the less of it.
+    let cone = select(beam(way) * beam(way) * dust(sky), 0.0, bare) * g.hand_color[0].a;
     if (cone > 0.01) {
         let end = min(away, 11.0);
         var dust = 0.0;
@@ -108,10 +134,10 @@ fn glance(p: vec3f, way: vec3f, dots: f32) -> Glance {
             let s = (f32(k) + bayer(px)) / 5.0;
             let q = g.eye.xyz + way * end * s;
             let thick = noise(q.xy * 0.9 + vec2f(q.z * 1.3 + g.eye.w * 0.11, g.eye.w * 0.07)) * noise(q.xy * 3.1 - vec2f(g.eye.w * 0.2, q.z * 2.7));
-            dust += thick * (1.0 - s * end / 12.0) * smoothstep(0.3, 1.5, s * end);
+            dust += thick * exp(-s * end * 0.5) * smoothstep(0.3, 1.5, s * end);
         }
-        let glow = dust / 5.0 * end * 0.1 * cone * g.hand_color[1].a;
-        c += vec3f(1.0, 0.6, 0.27) * (floor(glow * 64.0 + bayer(px)) / 64.0) * 0.4;
+        let glow = dust / 5.0 * end * mix(0.28, 0.05, smoothstep(3.0, 12.0, away)) * cone * g.hand_color[1].a;
+        c += vec3f(1.0, 0.6, 0.27) * (floor(glow * 200.0 + bayer(px)) / 200.0) * 0.4;
     }
     if (g.air.x > 0.0 && !bare) {
         // Smoke: what is behind it goes grey and then goes, in rolls that are as coarse as everything else.
@@ -124,10 +150,14 @@ fn glance(p: vec3f, way: vec3f, dots: f32) -> Glance {
         }
         let much = 1.0 - exp(-thick * end / 6.0 * 0.75 * g.air.x);
         let veil = floor(much * 10.0 + bayer(px)) / 10.0;
+        // However thick, it leaves half of what is a few steps off: nobody is blind in it either.
+        veiled = min(veil, mix(0.5, 0.88, smoothstep(4.0, 10.0, away)));
         // It is seen by whatever light there is behind it and round it.
         let light = min(light_at(px).rgb * g.out_.y, vec3f(1.2));
-        c = mix(c, g.amb.rgb * 0.25 + vec3f(0.007, 0.005, 0.004) + light * vec3f(0.066, 0.05, 0.038), min(veil, 0.88));
+        c = mix(c, g.amb.rgb * 0.25 + vec3f(0.007, 0.005, 0.004) + light * vec3f(0.066, 0.05, 0.038), veiled);
     }
     c = weathered(c, px, p, n, way, away);
+    // Under the open sky the night has its own light.
+    if (!bare && sky < 1.0) { c = mix(least(c, color.rgb, px, p, n, -way, away, veiled, dots), c, sky); }
     return vec4f(c / g.out_.y, 1.0);
 }
