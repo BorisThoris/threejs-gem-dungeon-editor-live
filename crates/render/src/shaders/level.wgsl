@@ -419,7 +419,7 @@ fn earth(m: Mid, face: bool, up: vec2f, over: bool) -> vec3f {
     let k = floor(tone * 5.0) / 4.0;
     let b = blight_at(m.at.xy);
     switch kind {
-        case 1u: { return meadow(at, fine, k, b); }
+        case 1u: { return meadow(at, fine, k, b) * gleam(at); }
         case 2u: { return mix(mix(tint(WOOD_DARK, b), tint(WOOD_LIGHT, b), k), mix(tint(LITTER_DARK, b), tint(LITTER_LIGHT, b), k), floor(clamp((broad - 0.4) * 2.6, 0.0, 1.0) * 3.0 + fine * 0.8) / 3.8).rgb; }
         case 3u: { return mix(tint(SAND_DARK, b), tint(SAND_LIGHT, b), 0.35 + 0.65 * k * (0.7 + 0.3 * broad)).rgb; }
         case 4u: {

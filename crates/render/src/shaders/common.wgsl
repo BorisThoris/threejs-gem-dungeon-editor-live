@@ -118,6 +118,13 @@ fn blows_at(p: vec2f) -> vec2f {
     let s = dot(p, to) * 0.35 - g.wind.w;
     return g.wind.xy * (0.75 + 0.4 * sin(s) + 0.25 * sin(s * 2.3 + (p.y * to.x - p.x * to.y) * 0.2));
 }
+/// Grass that a gust lays over shows its pale side: how light a meadow is at a point, blades and ground alike, so that the wind is
+/// seen to cross a hillside.
+fn gleam(p: vec2f) -> f32 {
+    if (g.wind.z < 0.01) { return 1.0; }
+    let gust = length(blows_at(p)) / g.wind.z - 0.75;
+    return 1.0 + (0.5 * max(gust, 0.0) + 0.15 * min(gust, 0.0)) * smoothstep(0.6, 3.0, g.wind.z) * (1.0 - 0.7 * g.fall.w);
+}
 fn luma(c: vec3f) -> f32 { return dot(c, vec3f(0.2627, 0.678, 0.0593)); }
 fn to_srgb(c: vec3f) -> vec3f { let x = max(c, vec3f(0.0)); return select(1.055 * pow(x, vec3f(1.0 / 2.4)) - 0.055, x * 12.92, x <= vec3f(0.0031308)); }
 fn to_linear(c: vec3f) -> vec3f { return select(pow((c + 0.055) / 1.055, vec3f(2.4)), c / 12.92, c <= vec3f(0.04045)); }

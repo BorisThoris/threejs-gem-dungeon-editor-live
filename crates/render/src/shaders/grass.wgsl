@@ -78,6 +78,7 @@ fn thick(away: f32) -> f32 { return clamp(1.12 - away * 0.075, 0.1, 1.0) * (1.0 
         c = mix(meadow(foot.xy, v.look.g, k, b), mix(tint(LUSH_DARK, b), tint(LUSH_LIGHT, b), k).rgb, smoothstep(0.5, 0.9, v.look.b) * 0.8);
         if (sort == 1u) { c = mix(tint(WOOD_DARK, b), tint(WOOD_LIGHT, b), k).rgb; }
         if (sort == 2u) { c = mix(tint(MARSH_DARK, b), tint(MARSH_LIGHT, b), k).rgb; }
+        c *= mix(1.0, gleam(foot.xy), select(1.0, 0.5, sort == 1u));
         if (sort == 5u) { c = vec3f(0.022, 0.019, 0.018); }
     }
     c *= 1.0 - 0.3 * g.soak.x;
