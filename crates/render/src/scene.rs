@@ -396,7 +396,7 @@ impl Scene {
         if let Some((w, m)) = s.world.and_then(|w| w.wonder.as_ref().map(|m| (w, m))) {
             for (k, p) in m.lights.iter().enumerate().filter(|(_, p)| s.cam.sees([p.0, p.1, 4.], 2.4)) {
                 let roof = f.ceil_at(p.0, p.1);
-                out.put(Pose { dead: !w.wonder_shines(), ..still(Figure::Stars, [p.0, p.1, roof], k as f32 * 1.7) });
+                out.put(Pose { dead: !w.wonder_shines(*p), ..still(Figure::Stars, [p.0, p.1, roof], k as f32 * 1.7) });
             }
         }
         for t in f.things.iter().filter(|t| !t.gone) {

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Opens the built game in a real browser on the graphics card, lets it play itself, and says how it went.
-//   node scripts/check-web.mjs [--webgl | --both] [--seconds 12] [--phone] [--shot out.png] [--url https://...] [--mouse]
+//   node scripts/check-web.mjs [--webgl | --both] [--seconds 12] [--phone] [--shot out.png] [--url https://...] [--mouse] [--yard]
 //     [--flags "<Chrome flags>"] [--gpu "RTX 3090"]
 // --both plays it twice in one browser, on WebGPU and then on WebGL 2; the pictures are out-webgpu.png and out-webgl.png.
 // --url plays a build that is already served somewhere, such as a preview deploy, instead of dist/.
@@ -99,7 +99,7 @@ async function touch(context, webgl, shot) {
 async function play(context, webgl, shot) {
   const { page, lines, reported, broken } = await watched(context);
   const opened = Date.now();
-  await page.goto(`${origin}/?autoplay=${seconds}&seed=7${webgl ? '&webgl' : ''}`, { timeout: patience });
+  await page.goto(`${origin}/?autoplay=${seconds}&seed=7${webgl ? '&webgl' : ''}${has('--yard') ? '&yard' : ''}`, { timeout: patience });
   const gpu = await page.evaluate(async () => {
     const gl = document.createElement('canvas').getContext('webgl2');
     const e = gl?.getExtension('WEBGL_debug_renderer_info');
