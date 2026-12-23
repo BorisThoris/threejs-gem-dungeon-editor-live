@@ -64,10 +64,14 @@ pub fn ail_look(a: gem_core::wounds::Ail) -> (Icon, Color) {
 impl Ui {
     /// What is the matter with the player, on the strip's edge over the hearts: a picture for each, how bad it is under it, and
     /// for a while after it was dealt its name and how long it will last.
-    fn wounds(&mut self, ctx: &Ctx, w: &World, pen: &mut Pen, at: (f32, f32)) {
+    fn wounds(&mut self, ctx: &Ctx, w: &World, pen: &mut Pen, at: (f32, f32), tab: f32) {
         use gem_core::wounds::Ail;
         let o = &w.player.wounds;
         if let Some(a) = &mut self.hud.ail { a.1 += ctx.dt; if a.1 > NAMED || !o.shows(a.0) { self.hud.ail = None; } }
+        let name = self.hud.ail.map(|(a, _)| (a, format!("{} {}s", a.name(), o.left(a).ceil() as i32)));
+        let long = Ail::ALL.into_iter().filter(|a| o.shows(*a)).count() as f32 * 11. + name.as_ref().map_or(0., |(_, n)| pen.width(n) + 1.);
+        // What would run into the tab stands above it.
+        let at = if ctx.device != Device::Touch && at.0 + long > tab { (at.0, at.1 - 15.) } else { at };
         let mut x = at.0;
         for a in Ail::ALL.into_iter().filter(|a| o.shows(*a)) {
             let (icon, c) = ail_look(a);
@@ -78,7 +82,7 @@ impl Ui {
             pen.rect(r(x, at.1 - 4., (7. * o.of(a)).ceil(), 2.), c);
             x += 11.;
         }
-        if let Some((a, _)) = self.hud.ail { pen.text(x + 1., at.1 - 12., &format!("{} {}s", a.name(), o.left(a).ceil() as i32), ail_look(a).1, On::World); }
+        if let Some((a, n)) = name { pen.text(x + 1., at.1 - 12., &n, ail_look(a).1, On::World); }
     }
     /// Which side of the screen the Warden pulls from, -1 to 1.
     pub(crate) fn pulled_to(&self, ctx: &Ctx, w: &World) -> f32 { let a = bearing(ctx, w, self.matter.puller.0, self.matter.puller.1); a.sin() }
@@ -135,8 +139,9 @@ impl Ui {
             pen.rect(r(x, y + 17., (long * suit).ceil(), 1.), PALE);
             for k in 1..blows as i32 { pen.rect(r((x + long * k as f32 / blows).round(), y + 17., 1., 2.), INK); }
         }
-        // On a narrow window the tab of the powers has that corner.
-        self.wounds(ctx, w, pen, (x, l.y - if ctx.w < 460. && !touch { 15. } else { 0. }));
+        // The powers' tab stands on the strip's edge too, and begins further left the more it says.
+        let (tab, _) = crate::power::tab_at(ctx, w, s, pen, l.ether.right());
+        self.wounds(ctx, w, pen, (x, l.y), tab);
         // The count answers when its pixels land, not when they set out; lost gems have none coming.
         let (lit, coming) = self.matter.landing();
         let hop = if s.calm { 0. } else if coming || lit > 0. { lit } else { gem_kick };
