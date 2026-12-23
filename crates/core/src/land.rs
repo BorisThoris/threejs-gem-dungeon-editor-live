@@ -22,7 +22,7 @@ pub const SLOPE: f32 = 0.2;
 pub const LOWEST: f32 = -1.75;
 pub const HIGHEST: f32 = 5.9;
 /// About where the lanterns stand along the southern road: each comes to the nearest free place beside it.
-const LANTERNS: [(f32, f32); 2] = [(74.5, 67.), (84.5, 69.)];
+const LANTERNS: [(f32, f32); 2] = [(74.5, 70.), (84.5, 69.)];
 /// Which country it is. There is one.
 pub const LAND: u32 = 61;
 
