@@ -292,7 +292,7 @@ pub mod building {
     pub const FALL_HEARD: f32 = 16.;
     /// A pillar, across, for a blade; and how near a bomb has to be to take the legs from under what it holds.
     /// As `wet::PROP_BITE`, for one that is a good deal thicker than furniture.
-    pub const PILLAR_BITE: f32 = 0.055;
+    pub const PILLAR_BITE: f32 = 0.036;
     pub const PILLAR_R: f32 = 0.42;
     pub const PILLAR_BLAST: f32 = 2.2;
     /// The roof over a pillar: how long it warns, how wide it falls, what it does to whoever is there, and how far it is heard.
@@ -315,6 +315,55 @@ pub mod building {
     pub const DOOR_LIFTS: f32 = crate::map::DOOR_H - 0.12;
 }
 
+/// Pieces of what has been broken, falling and lying. See `crate::shards`. What they weigh is in grains of stone.
+pub mod shards {
+    /// How many there may be at once, and how many grains it takes to be one.
+    pub const MOST: usize = 40;
+    /// How many of them may be on their way at once; and how many grains' worth of them breaks in one step.
+    pub const MOVING: usize = 24;
+    pub const BREAKS: usize = 1500;
+    pub const LEAST: usize = 40;
+    /// A grain inside a thing stands for so many on its face.
+    pub const CORE_WEIGHS: f32 = 3.;
+    /// What a blow still sends flying; what a whole pillar comes to; and what is small, and does not lie there long.
+    pub const LIGHT: f32 = 150.;
+    pub const WHOLE: f32 = 6000.;
+    pub const SMALL: f32 = 200.;
+    /// The share of a thing's width there has to be under what is left of it, and how far out over that its weight may lie.
+    pub const NECK: f32 = 0.3;
+    pub const LEANS_OUT: f32 = 1.75;
+    /// Less than this share of the whole asks nothing of what is under it.
+    pub const TRIFLE: f32 = 0.08;
+    /// How far over it is, in radians, when it lets go of what it stood on.
+    pub const LETS_GO: f32 = 0.9;
+    /// Nothing falls faster than this in here.
+    pub const FASTEST: f32 = 9.;
+    /// How it bounces, from how fast, and how it grates along.
+    pub const BOUNCES: f32 = 0.6;
+    pub const RUBS: f32 = 0.55;
+    /// Seconds after which it lies, whatever it still wants.
+    pub const SETTLES: f32 = 8.;
+    /// Seconds of hardly moving after which it lies for good, until something strikes it.
+    pub const LIES: f32 = 0.25;
+    /// And in which those that broke apart are out of each other's way.
+    pub const PARTS_IN: f32 = 0.45;
+    /// Where it hits, so far round it is chips; into how many it may go at once, and how often over.
+    pub const CHIPS: f32 = 0.1;
+    pub const PIECES: usize = 10;
+    pub const WEARS: u8 = 2;
+    /// What is heavy enough to do harm, and how heavy times how fast it takes to cost you a life.
+    pub const HURTS: f32 = 250.;
+    pub const HURTS_YOU: f32 = 2500.;
+    /// How high somebody steps without thinking of it; and seconds of leaning on it until it goes.
+    pub const STEPS: f32 = 0.38;
+    pub const GIVES: f32 = 1.6;
+    /// How fast a blast sends what lies next to it.
+    pub const BLOWN: f32 = 5.;
+    /// What weighs this much is not blown to pieces where it stands.
+    pub const STOUT: f32 = 1500.;
+    /// Seconds a small one lies there, and a big one.
+    pub const LASTS: (f32, f32) = (60., 400.);
+}
 
 /// Rooms made of something. See `crate::made`.
 pub mod made {

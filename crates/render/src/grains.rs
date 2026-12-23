@@ -41,7 +41,8 @@ const WHOLE: u32 = 1 << 31;
 const HELD: u32 = 1 << 28;
 
 /// One figure's slots on the card: where they start, and how many are drawn from afar, from the middle distance and near.
-struct Fig { at: u32, n: [u32; 3], /// Where each slot went, by its place in the plan.
+struct Fig { at: u32, n: [u32; 3], /// All of them, with what is inside: for one that has been broken open.
+    all: u32, /// Where each slot went, by its place in the plan.
     to: Vec<u32> }
 /// A thing to draw this frame, if it is in sight.
 #[derive(Clone, Copy)]
@@ -173,7 +174,7 @@ impl Grains {
             let slots = &plan(f).slots;
             let mut order: Vec<u32> = (0..slots.len() as u32).collect();
             // Past the last of them is what is never drawn.
-            let rank = |i: u32| if buried(f, &slots[i as usize]) { 4 } else { rank(i as usize) };
+            let rank = |i: u32| if buried(f, &slots[i as usize]) { 5 } else if slots[i as usize].core { 4 } else { rank(i as usize) };
             order.sort_by_key(|&i| rank(i));
             let at = self.slots.len() as u32;
             let mut to = vec![0; slots.len()];
@@ -184,7 +185,8 @@ impl Grains {
                 self.slots.push([q(s.at.0) | q(s.at.1) << 16, q(s.at.2) | (s.part as u32) << 16, byte(n.0) | byte(n.1) << 8 | byte(n.2) << 16 | (gloss(s.stuff) as u32) << 24, s.rgb[0] as u32 | (s.rgb[1] as u32) << 8 | (s.rgb[2] as u32) << 16 | (s.glow as u32) << 24]);
             }
             let n = [0, 1, 3].map(|r| order.iter().filter(|&&i| rank(i) <= r).count() as u32);
-            self.figs[k] = Some(Fig { at, n, to });
+            let all = order.iter().filter(|&&i| rank(i) <= 4).count() as u32;
+            self.figs[k] = Some(Fig { at, n, all, to });
         }
         self.figs[k].as_ref().expect("made above")
     }
@@ -365,7 +367,10 @@ impl Grains {
             let level = keep(far);
             let blow = self.blows.iter().find(|b| (b.0.0 - it.mid.0).hypot(b.0.1 - it.mid.1) < 1.2).copied().unwrap_or((V::default(), RIPPLE));
             let fig = self.fig(f);
-            let (at, n) = (fig.at, fig.n[level.min(2) as usize]);
+            // Broken open, all of it is drawn: from afar as well, or it would look like a shell.
+            let open = it.flags & HOLES != 0 && fig.all > fig.n[2];
+            let level = if open { 3 } else { level };
+            let (at, n) = (fig.at, if open { fig.all } else { fig.n[level.min(2) as usize] });
             let side = plan(f).grain * gem_matter::COVER * match level { 0 => 2., 1 => 1.42, _ => 1. };
             let b = |v: f32| v.to_bits();
             self.heads.extend([
