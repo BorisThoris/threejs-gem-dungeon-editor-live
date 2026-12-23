@@ -106,7 +106,7 @@ pub fn solid(f: &Floor, x: i32, y: i32) -> bool {
     !f.tiles[i].open() || f.door_at[i] >= 0 && { let d = &f.doors[f.door_at[i] as usize]; d.kind == DoorKind::Crack && d.open == 0. }
 }
 
-/// In `over`: the roof over a tile is down. And the most that a lens may say of one that is not.
+/// All under 128, which on the card is soil. In `over`: the roof over a tile is down. And the most that a lens may say of one that is not.
 pub const BROKEN: u8 = 120;
 pub const MOST: u8 = 96;
 /// From 128 on that byte says what soil it is, on the card as well.
@@ -338,7 +338,7 @@ impl Level {
         true
     }
 
-    /// How high the foot of a cone stands on each tile under the sky, so that nothing round about is out of it: `sunlit` in common.wgsl.
+    /// How high the foot of a cone stands on each tile under the sky, so that nothing round about is out of it: `sunlit` in sky.wgsl.
     fn cones(&mut self) {
         let mut all: Vec<f32> = (0..MAP * MAP).map(|i| match self.texels[i] {
             [_, _, _, 255] => 64.,

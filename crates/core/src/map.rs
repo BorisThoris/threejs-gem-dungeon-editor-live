@@ -98,6 +98,10 @@ pub enum ThingKind {
     /// Bars across an alcove, solid until they are out of the way, and a pan in the floor that lifts them while enough lies on
     /// it: see `crate::cages`. `n` of a scale is the bars it lifts; `v` of bars says what they are made of.
     Bars, Scale,
+    /// Sealed, and good for one blow: `n` is the `Stuff` in it.
+    Jar,
+    /// It draws what is loose: see `lode`.
+    Lodestone,
     /// What people planted, and what they built to grow it by (`crate::garden`).
     Cabbage, Herbs, Sunflower, Beans, Trellis, Well, Wicket,
 }
@@ -153,6 +157,7 @@ pub struct Floor {
 pub fn is_solid(k: ThingKind) -> bool {
     use ThingKind::*;
     matches!(k, Chest | Brazier | Pillar | Barrel | Crate | Urn | Statue | Table | Stand | Shopkeeper | Font | Lectern | Plinth | Forge | Anvil | Tub | Cask | Cauldron | Sac
+        | Jar | Lodestone
         | Post
         | Coffer
         | Wonder | Oak | Pine | Birch | Well)
@@ -173,6 +178,7 @@ pub fn in_stone(k: ThingKind) -> bool { matches!(k, ThingKind::Pillar | ThingKin
 /// Has the roof on it, and brings it down.
 pub fn holds_roof(k: ThingKind) -> bool { matches!(k, ThingKind::Pillar | ThingKind::Post) }
 pub fn is_breakable(k: ThingKind) -> bool { crate::green::is_wood(k) || crate::garden::is_garden(k) || matches!(k, ThingKind::Barrel | ThingKind::Crate | ThingKind::Urn | ThingKind::Table | ThingKind::Shelf | ThingKind::Tub | ThingKind::Cask | ThingKind::Sac | ThingKind::Sporecap
+    | ThingKind::Jar | ThingKind::Lodestone
     | ThingKind::Sluice | ThingKind::Cleat
     | ThingKind::Coffer
     | ThingKind::Wonder) }

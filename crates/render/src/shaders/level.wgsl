@@ -3,7 +3,7 @@ struct In {
     @location(0) pos: vec4f, @location(1) size: vec2f, // w: height of the ground the wall stands on
     @location(3) lift: vec4i, // how much higher each corner is than the rectangle's, in 512ths; the odd ones are of corners that may slip
     @location(4) east: vec4f, @location(5) south: vec4f, // how steeply the ground falls that way at each corner, in one and a halves
-    @location(2) meta_: vec4u, // kind (0 floor, 1 ceiling, 2..5 wall facing east, south, west, north, 6 water), layer, neighbours, of a ceiling: 120 broken open, or 1 to 96 how much is asked of it; from 128 on it is soil
+    @location(2) meta_: vec4u, // kind (0 floor, 1 ceiling, 2..5 wall facing east, south, west, north, 6 water), layer, neighbours, of a ceiling: 120 broken open, or 1 to 96 how much is asked of it
 }
 struct Mid {
     @builtin(position) clip: vec4f, @location(0) at: vec3f, @location(1) uv: vec2f,
@@ -329,13 +329,15 @@ const GRAINS: f32 = 24.0; // to a tile
 fn pool(c: vec2i) -> vec4f { return textureLoad(ground, clamp(c, vec2i(0), vec2i(i32(CELLS) * MAP - 1)), 0) * vec4f(255.0, 1.0, 1.0, 1.0); }
 fn name_of(stuff: f32, k: i32) -> vec4f { return textureLoad(ground, vec2i(i32(stuff - 0.5) * 3 + k, i32(CELLS) * MAP), 0); }
 
-/// Stripes for what is slick, dots for what carries a charge, a mesh for what sets fire, squares for what eats and bars for what bears a foot.
+/// Stripes for what is slick, broken ones if it carries a charge as well, dots for what carries a charge, a mesh for what sets fire, squares for what eats and bars for what bears a foot.
 fn weave(q: vec2f, how: f32) -> bool {
-    let k = i32(how * 5.0 + 0.5); let p = vec2i(q);
+    let k = i32(how * 255.0 / 36.0 + 0.5); let p = vec2i(q);
     if (k == 1) { return (p.x + p.y) % 6 < 2; }
     if (k == 2) { return p.x % 6 < 2 && (p.y + (p.x / 6 % 2) * 3) % 6 < 2; }
     if (k == 3) { return p.x % 7 < 2 || p.y % 7 < 2; }
     if (k == 5) { return p.y % 6 < 2; }
+    if (k == 6) { return (p.x * p.x + p.y * p.y) % 9 < 3; }
+    if (k == 7) { return (p.x + p.y) % 6 < 2 && p.x % 6 < 4; }
     return k == 4 && (p.x / 4 + p.y / 4) % 2 == 0;
 }
 
@@ -465,10 +467,8 @@ fn earth(m: Mid, face: bool, up: vec2f, over: bool) -> vec3f {
             return select(mix(c, vec3f(0.07, 0.12, 0.03), step(0.62, broad * 0.75 + fine * 0.3)), c, wall);
         }
         case 5u: { return mix(vec3f(0.025, 0.045, 0.025), vec3f(0.11, 0.13, 0.05), k) * (0.75 + 0.5 * broad); }
-        case 7u: { // Turned earth: dark, in rows, damp in the furrows.
-            let row = abs(fract(at.y * 2.0 + 0.08 * noise(at * 3.0)) - 0.5) * 2.0;
-            return mix(vec3f(0.035, 0.022, 0.016), vec3f(0.16, 0.10, 0.06), floor(clamp(row * 0.7 + fine * 0.45, 0.0, 1.0) * 4.0) / 4.0);
-        }
+        // Turned earth, in rows.
+        case 7u: { return mix(vec3f(0.035, 0.022, 0.016), vec3f(0.16, 0.10, 0.06), floor(clamp(abs(fract(at.y * 2.0) - 0.5) * 1.4 + fine * 0.45, 0.0, 1.0) * 4.0) * 0.25); }
         default: { return mix(vec3f(0.12, 0.085, 0.05), vec3f(0.31, 0.235, 0.145), k); }
     }
 }

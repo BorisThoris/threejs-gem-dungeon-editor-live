@@ -122,7 +122,8 @@ fn main() {
             p.page(BIG, &[]).save(&format!("{dir}/{seed}-{depth}.png"));
             heights(f).save(&format!("{dir}/{seed}-{depth}-h.png"));
             if p.rate.is_some() { let m = measure(f); say = format!("{seed}-{depth} {}x{} score {:.1} {m:?}\n", f.w, f.h, rate(f, &m)); }
-            say += &format!("   {}", f.rooms.iter().map(|r| format!("{}:{:?}/{}", r.id, r.kind, r.name)).collect::<Vec<_>>().join(", "));
+            say += &format!("   a {:?}, its wings {:?}", f.plan.house, f.plan.wings.iter().skip(1).map(|w| w.purpose).collect::<Vec<_>>());
+            for r in &f.rooms { let s = f.site(r.id); say += &format!("\n   {:>2} {:<26} {:?} {:?} {:?} wing {} {:?} {}x{}, to {:?}", r.id, r.name, r.kind, s.shape, s.purpose, s.wing, r.biome, r.w, r.h, r.links); }
         }
         Some((k, p.line(&found), p.strangers(), say, (sheet && k < most || !wants.is_empty()).then_some(p)))
     };
