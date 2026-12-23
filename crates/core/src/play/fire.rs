@@ -9,7 +9,7 @@ use crate::map::*;
 use crate::nav::clear;
 use crate::props::holds;
 use crate::state::*;
-use crate::tuning::{building::WALL_REACH, frame::BAY_R};
+use crate::tuning::{building::{ROOF_WARNS, WALL_REACH}, frame::BAY_R};
 use crate::tuning::ether::ETHER_SHOT;
 use crate::tuning::heat::BLADE_SEARS;
 use crate::tuning::*;
@@ -406,9 +406,14 @@ fn topple(fire: &mut Fires, w: &World, i: &mut Input) -> bool {
     }
     // While there is more to come down beside them the blade waits: it is the roof that is to have them. They are led to
     // where a push sends them under it.
-    let next = w.building.falls.iter().filter(|f| f.at - w.time > 0.1 && f.at - w.time < 3.).min_by(|a, b| a.at.total_cmp(&b.at));
+    let next = w.building.falls.iter().filter(|f| f.at - w.time > 0.1 && f.at - w.time < ROOF_WARNS && far(w, f.x, f.y) < 5. && seen(w, f.x, f.y)).min_by(|a, b| a.at.total_cmp(&b.at));
     if let (Some(f), Some(m)) = (next, w.mobs.iter().filter(|m| foe(m) && seen(w, m.x, m.y)).min_by(|a, b| far(w, a.x, a.y).total_cmp(&far(w, b.x, b.y)))) && far(w, m.x, m.y) < 3. && p.lives > 1 {
         i.attack = false;
+        // Out of the way of a blow first, as ever, or they are pushed out of it.
+        if matches!(m.mode, Mode::Windup | Mode::Attack) {
+            if far(w, m.x, m.y) < SHOVE_REACH && ready(w, true) { fire.strikes(w, i, way(w, m.x, m.y), 0., true); }
+            return true;
+        }
         // Across from that, with them between.
         let a = (p.y - f.y).atan2(p.x - f.x);
         let side = (m.y - p.y) * a.cos() - (m.x - p.x) * a.sin();
