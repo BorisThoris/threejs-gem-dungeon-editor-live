@@ -18,6 +18,11 @@ pub struct Hems { /// Where something comes up out of the ground: the tile, what
 pub fn sheds(b: Biome) -> &'static [Stuff] {
     match b { Biome::Timber => &[Stuff::Wood, Stuff::Oil], Biome::Stone => &[Stuff::Stone], Biome::Moss => &[Stuff::Fungus, Stuff::Creeper], Biome::Cistern => &[Stuff::Water], Biome::Ember => &[Stuff::Slag, Stuff::Ember], Biome::Bone => &[Stuff::Bone, Stuff::Blood] }
 }
+/// How well cloth and paper keep on a wall there, 0 to 1: not at all where anything lies that sears, and badly in the wet and among what grows.
+pub fn hangs(b: Biome) -> f32 {
+    let any = |is: &dyn Fn(Stuff) -> bool| sheds(b).iter().any(|s| is(*s));
+    if any(&sears) { 0. } else if any(&|s| s.row().grows.is_some() || crate::wet::douses(s)) { 0.4 } else { 1. }
+}
 /// What comes of two places meeting: how, and what does it to what.
 pub fn comes_of(a: Biome, b: Biome) -> Option<(Meet, Stuff, Stuff)> {
     sheds(a).iter().flat_map(|p| sheds(b).iter().map(move |q| (*p, *q)))

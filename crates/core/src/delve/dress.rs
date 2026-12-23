@@ -317,7 +317,7 @@ impl Dresser<'_> {
         let (biome, w, h) = { let m = &self.p.f.rooms[r]; (m.biome, m.w, m.h) };
         for side in 0..4 {
             let hung = self.p.f.things.iter().any(|t| t.room == r && on_wall(t.kind) && t.face == [0., FRAC_PI_2, PI, -FRAC_PI_2][side]);
-            if hung || !self.rng.chance(0.7) { continue; }
+            if hung || !self.rng.chance(0.7 * crate::hems::hangs(biome)) { continue; }
             let kind = if self.rng.chance(match biome { Biome::Timber | Biome::Stone => 0.5, Biome::Bone => 0.3, _ => 0.1 }) { Shelf } else { Banner };
             let spots: &[f32] = if (if side % 2 == 0 { h } else { w }) > 12 { &[0.25, 0.75] } else { &[0.5] };
             for &at in spots { self.hang_along(r, kind, Some(side), at); }
