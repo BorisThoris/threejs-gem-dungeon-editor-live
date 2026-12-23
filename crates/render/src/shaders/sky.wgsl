@@ -18,7 +18,7 @@ const CONE: f32 = 0.5;
 /// The deeper the leaves it comes through, the fewer, in one crown or in several. What is within a crown has its own shade already
 /// (`tree.rs`). The loop only adds up, and the flecks are asked for once after it: Direct3D writes a short loop out as often as it runs.
 fn crowns(p: vec3f, to: vec3f) -> f32 {
-    var deep = 0.0; var most = 0.0; var at = vec3f(0.0); var foot = vec2f(0.0);
+    var deep = 0.0;
     for (var i = 0; i < 16; i++) {
         let a = g.crowns[i * 2];
         if (a.w <= 0.0) { break; }
@@ -31,12 +31,12 @@ fn crowns(p: vec3f, to: vec3f) -> f32 {
         let in_ = 1.0 - dot(off, off);
         if (dot(o, o) < 1.0 || near <= 0.0 || in_ <= 0.0) { continue; }
         deep += sqrt(in_);
-        // Where the light goes through the middle of the one that has most of it, seen from where it comes.
-        if (in_ > most) { most = in_; at = vec3f((p + to * near - a.xyz).xy, b.y); foot = a.xy; }
     }
     if (deep <= 0.0) { return 1.0; }
-    let q = floor(at.xy * 16.0) / 16.0 + blows_at(foot) * 0.03;
-    let gaps = noise(q * 2.3 + at.z) * 0.62 + noise(q * 6.1 + at.z * 3.0) * 0.38;
+    // Where the light comes through a level as high as crowns are, the same for all of them: so there is no seam between two.
+    let at = floor((p.xy + to.xy * ((4.0 - p.z) / max(to.z, 0.05))) * 16.0) / 16.0;
+    let q = at + blows_at(at) * 0.03;
+    let gaps = noise(q * 2.3) * 0.62 + noise(q * 6.1 + 3.0) * 0.38;
     return step(0.36 + 0.27 * min(deep, 1.7), gaps);
 }
 /// Whether the sun gets to a point past stone and roofs: over the tops of what is solid, and not through a roof. Nothing round a tile stands higher than the
