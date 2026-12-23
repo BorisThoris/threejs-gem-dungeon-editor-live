@@ -52,7 +52,7 @@ pub struct Body { pub skin: Vec<Skin>, pub left: u32, /// Grains held and places
     knit: u32, /// Goes up whenever anything in it changes, and never down: see `changed`.
     pub rev: u32, /// The `rev` at which each `BLOCK` of places last changed.
     stamps: Vec<u32>, /// The stuffs it has places for, one bit each, and the `rev` at which that was so.
-    room: (u32, u32) }
+    room: (u64, u32) }
 /// Places are watched for change so many at a time.
 const BLOCK: usize = 64;
 impl Body {
@@ -120,10 +120,10 @@ impl Body {
     /// of what it was made of. A weapon that is gone does not grow again: it lies somewhere. That of one who cannot drop it does.
     fn takes(&self, f: Figure, s: &gem_matter::Slot, i: usize, g: Stuff) -> bool { !self.skin[i].held && if s.zone == Zone::Held { s.stuff == g && (self.zones[Zone::Held as usize] > 0 || !drops(f)) } else { !s.worn || s.stuff == g } }
     /// Which stuffs it has any place for at all. Nobody else has any business climbing after it.
-    fn wants(&mut self, f: Figure) -> u32 {
+    fn wants(&mut self, f: Figure) -> u64 {
         if self.room.1 != self.rev {
             let held = self.zones[Zone::Held as usize] > 0 || !drops(f);
-            let mask = plan(f).slots.iter().zip(&self.skin).filter(|(_, k)| !k.held).fold(0, |m, (s, _)| m | if s.zone == Zone::Held { (held as u32) << s.stuff as u32 } else if s.worn { 1 << s.stuff as u32 } else { u32::MAX });
+            let mask = plan(f).slots.iter().zip(&self.skin).filter(|(_, k)| !k.held).fold(0, |m, (s, _)| m | if s.zone == Zone::Held { (held as u64) << s.stuff as u32 } else if s.worn { 1 << s.stuff as u32 } else { u64::MAX });
             self.room = (mask, self.rev);
         }
         self.room.0
@@ -156,7 +156,7 @@ impl Body {
 /// Whether what it has in its hand can be struck out of it, and lie there.
 fn drops(f: Figure) -> bool { f != Figure::Warden && anatomy(f).organs.iter().any(|o| o.can == Can::Strike) }
 /// One a grain may climb into: its id, where it is, whether it is the Warden, and what it has places for.
-type Host = (u32, f32, f32, f32, bool, u32);
+type Host = (u32, f32, f32, f32, bool, u64);
 /// Scratch for `Body::loose`.
 #[derive(Default)]
 pub struct Flood { bits: Vec<u64>, todo: Vec<u16> }

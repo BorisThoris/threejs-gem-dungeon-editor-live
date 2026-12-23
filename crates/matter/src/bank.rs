@@ -146,6 +146,8 @@ mod tests {
 
     #[test]
     fn every_stuff_has_a_row_of_its_own() {
+        // The rules keep sets of stuffs, and of meetings, in 64 bits.
+        assert!(Stuff::ALL.len() <= 64 && MEETINGS.len() <= 64);
         for (i, s) in Stuff::ALL.iter().enumerate() {
             assert_eq!(*s as usize, i, "{s:?} is out of order");
             let r = s.row();
