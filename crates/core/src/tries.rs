@@ -183,9 +183,9 @@ impl World {
                 let p = plan(f);
                 let spots: Vec<V> = p.slots.iter().map(|s| pose[s.part as usize].put(s.at)).collect();
                 go(self, p, &mut q.body, &spots);
-                if kind != ThingKind::Ore { self.sim.pose = pose; let face = gem_matter::yaw(crate::props::stance(&self.floor.things[i]).map_or(0., |s| s.1)); self.comes_apart(f, &mut q.body, face, V(0., 0., 0.)); }
+                if kind != ThingKind::Ore { self.sim.pose = pose; let face = gem_matter::yaw(crate::props::stance(&self.floor.things[i]).map_or(0., |s| s.1)); let roof = self.frame_on(i).unwrap_or(0.); let weak = self.comes_apart(f, &mut q.body, face, V(0., 0., 0.), roof, 0.); q.strain = weak.share; self.weakened(i, &weak); } else { self.sim.pose = pose; }
                 if q.body.left as usize * 10 < q.body.skin.len() * 9 && q.hole == (0., 0.) { q.hole = (x, y); }
-                let falls = q.fell();
+                let falls = kind != ThingKind::Ore && !self.stands_up(f, &q.body);
                 self.props.push(q);
                 if falls { if holds_roof(kind) { self.give_way(i) } else { self.smash(i) } }
             }
@@ -261,6 +261,7 @@ impl World {
                 (t.n, t.on) = (n, matches!(kind, ThingKind::Brazier | ThingKind::Forge | ThingKind::Cauldron | ThingKind::Bomb));
                 if kind == ThingKind::Bomb { t.t = BOMB_FUSE; }
                 self.sim.dirty = true;
+                if holds_roof(kind) { self.building.rests = crate::support::rests(&self.floor); self.building.frames.clear(); }
             }
             Put::Weak => {
                 if !free(self) { return Err("Something is there already"); }
