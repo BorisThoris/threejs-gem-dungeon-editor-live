@@ -382,6 +382,8 @@ pub(crate) fn neighbours(spots: &[V], plate: &[u16], gap: f32) -> Vec<[u16; 6]> 
         pieces.sort_by_key(|p| (p.len(), p[0]));
         // The rest reach for the body, even where what it wears is more than it.
         if dressed && plate.iter().any(|p| *p > 0) { pieces.retain(|p| p.iter().all(|&i| plate[i] > 0)); } else { pieces.pop(); }
+        // Where nothing has a seat left to tie anything to, it stays in pieces: whoever asked can see that.
+        let mut tied = false;
         for piece in pieces {
             let own = top(&mut root, piece[0]);
             let mut best = (f32::MAX, 0, 0);
@@ -392,12 +394,13 @@ pub(crate) fn neighbours(spots: &[V], plate: &[u16], gap: f32) -> Vec<[u16; 6]> 
                 if near[j][5] != NONE || plate[j] > 0 || top(&mut root, j) == own { continue; }
                 for &i in &free { let o = spots[i] - spots[j]; if o.dot(o) < best.0 { best = (o.dot(o), i, j); } }
             }
-            if best.0 < f32::MAX { tie(best.1, best.2, 6, &mut near, &mut root); }
+            if best.0 < f32::MAX { tied |= tie(best.1, best.2, 6, &mut near, &mut root); }
             if plate[piece[0]] == 0 { continue; }
             for &i in free.iter().step_by(free.len().div_ceil(STRAPS).max(1)) {
                 let to = (0..n).filter(|&j| plate[j] == 0 && near[j][5] == NONE).map(|j| { let o = spots[i] - spots[j]; (o.dot(o), j) }).min_by(|a, b| a.0.total_cmp(&b.0));
-                if let Some((_, j)) = to.filter(|_| near[i][5] == NONE) { tie(i, j, 6, &mut near, &mut root); }
+                if let Some((_, j)) = to.filter(|_| near[i][5] == NONE) { tied |= tie(i, j, 6, &mut near, &mut root); }
             }
         }
+        if !tied { return near; }
     }
 }

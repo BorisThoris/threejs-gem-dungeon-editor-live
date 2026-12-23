@@ -167,9 +167,8 @@ impl Sheet {
         let gap = base.plan.grain * grain::SPACING;
         let mut b = Clay { slots: base.plan.slots.clone(), spots: vec![], plate: plates(&base.plan), gap, near: Some(base.plan.near.clone()) };
         b.spots = b.slots.iter().map(|s| parts[s.part as usize].put(s.at)).collect();
-        for (i, k) in &self.strokes { b.stroke(k, &parts).map_err(|e| format!("line {i}: {e}"))?; }
+        for (i, k) in &self.strokes { b.stroke(k, &parts).map_err(|e| format!("line {i}: {e}"))?; if b.slots.len() > MOST { return Err(format!("line {i}: that is {} grains, and {MOST} is the most", b.slots.len())); } }
         if !b.slots.iter().any(|s| s.zone == Zone::Heart) { return Err("it has no heart left".into()); }
-        if b.slots.len() > 20000 { return Err(format!("{} grains is too many", b.slots.len())); }
         for o in self.anatomy.organs { for z in o.of { if !b.slots.iter().any(|s| s.zone == *z) { return Err(format!("it is to {} with its {z:?}, and has none", o.can.name())); } } }
         let near = match b.near.take() { Some(n) => n, None => { let n = grain::neighbours(&b.spots, &b.plate, gap); one_piece(&b.spots, &n)?; n } };
         let mut plan = crate::Plan { slots: b.slots, parts: base.plan.parts, size: base.plan.size, grain: base.plan.grain, flame: None, near };
@@ -184,6 +183,8 @@ impl Sheet {
     pub(crate) fn pose(&self, act: crate::Act, t: f32, out: &mut Vec<Part>) { pose(self.like, act, t, out); if self.size != 1. { for p in out { p.at = p.at * self.size; } } }
 }
 
+/// The most grains one creature may have.
+const MOST: usize = 20000;
 /// How far a layer stands off what is under it. One that has a layer over it is this near to some of it.
 const LAYER: f32 = 0.034;
 const UNDER: f32 = 0.075;
@@ -365,6 +366,27 @@ mod tests {
             while let Some(i) = todo.pop() { for &j in p.near[i].iter().filter(|j| **j != NONE) { assert!(p.near[j as usize].contains(&(i as u16))); if !std::mem::replace(&mut seen[j as usize], true) { todo.push(j as usize); } } }
             assert!(seen.iter().all(|s| *s), "{more}");
         }
+    }
+    /// Whatever somebody writes, it is read or refused, and that soon: all of these once had no end or no place to tie to.
+    #[test]
+    fn no_sheet_is_read_for_ever() {
+        let cores = [Figure::Bonehand, Figure::Golem, Figure::Slime, Figure::Clockwork, Figure::Gob, Figure::Husk];
+        let all = "wear iron on Head\nwear iron on Torso\nwear cloth on ArmL\nwear cloth on ArmR\nwear cloth on LegL\nwear cloth on LegR\nwear cloth on Loose\nwear cloth on Heart\n";
+        let mut texts: Vec<String> = cores.iter().map(|f| format!("like {f:?}\n") + &all.lines().filter(|l| Sheet::read(&format!("like {f:?}\n{l}")).is_ok()).collect::<Vec<_>>().join("\n")).collect();
+        texts.push(format!("{MAN}cut at 0,0,0.45 r 0.25\n{all}"));
+        // Hardly any body, and all of it worn.
+        texts.push(format!("{MAN}cut on ArmL\ncut on ArmR\ncut on LegL\ncut on LegR\ncut on Held\ncut on Loose\nwear iron on Torso\nwear iron on Head\n"));
+        texts.push(MAN.to_string() + &"bear WAxe as Loose at 0,0,1 size 0.2\n".repeat(40));
+        let (to, done) = std::sync::mpsc::channel();
+        let n = texts.len();
+        std::thread::spawn(move || for t in texts { let _ = to.send(Sheet::read(&t).map(|s| s.blueprint().plan.slots.len())); });
+        for k in 0..n { let said = done.recv_timeout(std::time::Duration::from_secs(60)).unwrap_or_else(|_| panic!("number {k} is still being read")); println!("{k}: {said:?}"); }
+        // As many in one place as there are seats, and not one left to hang the rest by.
+        let spots: Vec<V> = (0..7).map(|_| V::default()).chain([V(9., 0., 0.)]).collect();
+        let near = grain::neighbours(&spots, &[0, 0, 0, 0, 0, 0, 0, 1], 0.05);
+        assert_eq!(near.len(), 8);
+        let near = grain::neighbours(&spots, &[1; 8], 0.05);
+        assert!(one_piece(&spots, &near).is_err());
     }
     #[test]
     fn what_it_can_do_is_said_in_words() {
