@@ -48,6 +48,8 @@ fn named(s: &str) -> Option<Stuff> { Stuff::ALL.into_iter().find(|k| format!("{k
 fn list(all: impl Iterator<Item = String>) -> String { let v: Vec<String> = all.collect(); if v.is_empty() { "none".into() } else { v.join(",") } }
 
 impl Bound {
+    /// Seconds from one swing of it to the next.
+    pub fn takes(&self, w: Weapon) -> f32 { w.info().windup + w.info().recovery * self.hone(w).map_or(1., |h| h.heft) }
     pub fn hone(&self, w: Weapon) -> Option<&'static Hone> { self.edges[w as usize].and_then(|e| e.stuff.hone()) }
     /// Changes whenever what a blade looks like does, and fits in 18 bits.
     pub(crate) fn look(&self, w: Weapon) -> u32 {
@@ -148,8 +150,8 @@ impl World {
     /// blade took the wear, and the iron did not.
     pub(crate) fn edge_wears(&mut self, met: f32, far: f32) -> bool {
         let (x, y, a, w) = (self.player.x, self.player.y, self.player.face, self.player.weapon as usize);
-        // Iron on something hard is a spark, and a spark is enough for oil.
-        if met >= SPARKS && self.player.gear.bound.coats[w].is_some_and(|c| flares(c.stuff)) && self.player.blade_heat(self.time) <= 0. { self.light_blade(); }
+        // Iron on something hard is a spark, and a spark is enough for oil. Over 1 it is being eaten, not struck.
+        if (SPARKS..=1.).contains(&met) && self.player.gear.bound.coats[w].is_some_and(|c| flares(c.stuff)) && self.player.blade_heat(self.time) <= 0. { self.light_blade(); }
         let Some(mut e) = self.player.gear.bound.edges[w] else { return false };
         let Some(h) = e.stuff.hone() else { return false };
         let all = h.shatters && met >= SHATTERS;

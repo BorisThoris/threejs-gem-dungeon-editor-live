@@ -12,7 +12,7 @@ use gem_core::*;
 #[test]
 fn nothing_breaks_in_a_few_seconds_of_anything() {
     let (mut refused, mut read) = (0, 0);
-    for (mode, runs, long) in [(Mode::Mixed, 2, 6000), (Mode::Deep, 4, 4000), (Mode::Chaos, 4, 2500), (Mode::Odd, 4, 2500), (Mode::Habit, 6, 3000), (Mode::Lab, 8, 600), (Mode::Raw, 8, 600), (Mode::Save, 60, 40), (Mode::Scene, 24, 40)] {
+    for (mode, runs, long) in [(Mode::Mixed, 2, 6000), (Mode::Deep, 4, 4000), (Mode::Chaos, 4, 2500), (Mode::Odd, 4, 2500), (Mode::Habit, 6, 3000), (Mode::Lab, 8, 600), (Mode::Raw, 8, 600), (Mode::Break, 10, 1200), (Mode::Save, 60, 40), (Mode::Scene, 24, 40)] {
         for seed in 0..runs {
             let (_, _, seen, bad) = run(mode, seed, long, false, seed % 2 == 0);
             if let Some(b) = bad { panic!("{mode:?} {seed} at {}: {}", b.at, b.what); }
@@ -98,8 +98,8 @@ fn line(w: &World, at: scene::Place) -> World {
     let (v, ..) = World::lab_read(&t).unwrap_or_else(|| panic!("it can be read: {t}"));
     check::all(&v).unwrap();
     let u = v.lab_text(5, at);
-    if let Some((a, b)) = t.split(' ').zip(u.split(' ')).find(|k| k.0 != k.1) { panic!("{at:?}: {a:.200} comes back as {b:.200}"); }
-    assert_eq!(t.len(), u.len(), "{at:?}");
+    if let Some((a, b)) = t.split(' ').zip(u.split(' ')).find(|k| !fuzz::alike(k.0, k.1)) { panic!("{at:?}: {a:.200} comes back as {b:.200}"); }
+    assert_eq!(t.split(' ').count(), u.split(' ').count(), "{at:?}");
     v
 }
 #[test]

@@ -3,6 +3,7 @@
 use crate::map::Tile;
 use crate::state::*;
 use crate::tuning::*;
+use gem_matter::V;
 use std::fmt::Write;
 
 /// Cheap, and good after every step. `Err` says what is wrong and nothing of where.
@@ -30,6 +31,17 @@ fn places(w: &World) -> Result<(), String> {
     if let Some(d) = f.doors.iter().find(|d| !d.open.is_finite() || !(0. ..=1.).contains(&d.open) || !d.grate_until.is_finite()) { return Err(format!("{d:?}")); }
     if let Some(r) = w.fires.iter().find(|r| r.x < 0 || r.y < 0 || r.x >= f.w || r.y >= f.h || !r.heat.is_finite() || !r.fuel.is_finite()) { return Err(format!("{r:?}")); }
     if let Some(l) = w.lost.iter().find(|l| ![l.at.0, l.at.1, l.at.2, l.v.0, l.v.1, l.v.2, l.t].iter().all(|v| v.is_finite()) || f.tile(l.at.0, l.at.1) == Tile::Void) { return Err(format!("{:?} of {} lies at {:?}", l.figure, l.owner, l.at)); }
+    let all = |v: V| v.0.is_finite() && v.1.is_finite() && v.2.is_finite();
+    for l in &w.lost {
+        let held = l.body.skin.iter().filter(|s| s.held).count() as u32;
+        if held != l.body.left || held == 0 { return Err(format!("{:?} that lies there holds {held}, says {}", l.figure, l.body.left)); }
+        let Some(s) = &l.shard else { continue };
+        if !all(l.spin) || !s.mass.is_finite() || s.mass <= 0. || ![s.turn.0, s.turn.1, s.turn.2].iter().all(|v| all(*v) && (v.len() - 1.).abs() < 0.01) || !l.parts.iter().all(|p| all(p.at)) { return Err(format!("a piece of {:?} is out of shape: at {:?} going {:?} turning {:?}, it weighs {}", l.figure, l.at, l.v, l.spin, s.mass)); }
+        if !(-1. ..=8.).contains(&l.at.2) { return Err(format!("a piece of {:?} is out of the room: at {:?}", l.figure, l.at)); }
+        if l.rests && !f.tile(l.at.0, l.at.1).open() { return Err(format!("a piece of {:?} lies in a wall: at {:?}", l.figure, l.at)); }
+    }
+    for r in &w.building.rests { for i in [match r.load { crate::support::Load::Hangs(i) => Some(i), _ => None }, match r.on { crate::support::On::Thing(i) => Some(i), _ => None }].into_iter().flatten() { if i >= f.things.len() { return Err(format!("{r:?}, and there is no such thing")); } } }
+    if let Some(s) = w.stores.iter().find(|s| s.gate >= f.things.len() || !s.left.is_finite() || s.left < -0.01) { return Err(format!("{s:?}")); }
     for (k, p) in w.props.iter().enumerate() { if p.thing >= f.things.len() || w.props[..k].iter().any(|o| o.thing == p.thing) { return Err(format!("two bodies for thing {}, or no such thing", p.thing)); } }
     for (k, l) in w.building.leaves.iter().enumerate() { if l.door >= f.doors.len() || w.building.leaves[..k].iter().any(|o| o.door == l.door) { return Err(format!("two leaves in doorway {}, or no such door", l.door)); } }
     for (k, m) in w.mobs.iter().enumerate() { if w.mobs[..k].iter().any(|o| o.id == m.id) { return Err(format!("two creatures are {}", m.id)); } }
@@ -42,7 +54,7 @@ pub fn sizes(w: &World) -> Vec<(&'static str, usize, usize)> {
     let (f, s, b, p, tiles) = (&w.floor, &w.sim, &w.building, &w.player, w.floor.tiles.len());
     vec![
         ("things", f.things.len(), 1200), ("tiles opened", f.opened.len(), 600), ("grains", w.grains.len(), GRAINS_MAX), ("fires", w.fires.len(), FIRES_MAX), ("props", w.props.len(), f.things.len()),
-        ("lost", w.lost.len(), 64), ("mobs", w.mobs.len(), 400), ("lights", w.lights.len(), 400), ("pools", w.pools.cells.len(), POOLS_MAX), ("growth", w.growth.cells.len(), GROWTH_MAX.max(POOLS_MAX)),
+        ("lost", w.lost.iter().filter(|l| l.shard.is_none()).count(), 64), ("broken off", w.lost.iter().filter(|l| l.shard.is_some()).count(), shards::MOST), ("felled", s.felled.len(), f.things.len()), ("stumps", s.stumps.len(), f.things.len()), ("rests", b.rests.len(), f.things.len()), ("stores", w.stores.len(), f.things.len()), ("footprints", w.tread.prints.len(), 96), ("traces", w.traces.cells.len(), (w.traces.w * w.traces.h) as usize), ("mobs", w.mobs.len(), 400), ("lights", w.lights.len(), 400), ("pools", w.pools.cells.len(), POOLS_MAX), ("growth", w.growth.cells.len(), GROWTH_MAX.max(POOLS_MAX)),
         ("marked walls", b.marked.len(), MARKED_MAX), ("chips in a wall", b.marked.iter().map(|m| m.chips.len()).max().unwrap_or(0), CHIPS_MAX), ("weak walls", b.weak.len(), 200), ("falls", b.falls.len(), f.things.len()), ("leaves", b.leaves.len(), f.doors.len()),
         ("weapons", p.weapons.len(), crate::data::Weapon::ALL.len()), ("relics", p.relics.len(), crate::data::Relic::ALL.len()), ("known", p.known.len(), crate::data::Item::ALL.len()), ("deeds", w.deeds.len(), crate::data::Deed::ALL.len()),
         ("noises", s.noises.len(), 400), ("wards", s.wards.len(), 4), ("pieces", s.pieces.len(), 400), ("doused", s.doused.len(), 400), ("sparks", s.sparks.len(), 400), ("caps", s.caps.len(), f.things.len()), ("rot", s.rot.len(), tiles * 16),
@@ -77,12 +89,13 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
         part("player", &|h| { let p = Player { gear: Default::default(), ..w.player.clone() }; let _ = write!(h, "{p:?}{:?}{}{:?}", w.player.gear.dull, w.player.gear.cracked, w.player.gear.bound); if let Some((f, b)) = &w.player.gear.plates { h.n(*f as u64); h.body(b); } }),
         part("creatures", &|h| for m in &w.mobs { let _ = write!(h, "{:?}", Mob { body: Default::default(), maw: vec![], ..m.clone() }); h.body(&m.body); for g in &m.maw { h.grain(g); } }),
         part("floor", &|h| { let _ = write!(h, "{:?}", w.floor); }),
-        part("building", &|h| { let b = &w.building; let _ = write!(h, "{:?}{:?}{:?}", b.marked, b.weak, b.falls); for l in &b.leaves { h.n(l.door as u64); h.body(&l.body); } }),
+        part("building", &|h| { let b = &w.building; let _ = write!(h, "{:?}{:?}{:?}{:?}{}", b.marked, b.weak, b.falls, b.rests, b.leaf_rev); for l in &b.leaves { h.n(l.door as u64); h.body(&l.body); } }),
         part("furniture", &|h| for p in &w.props { h.n(p.thing as u64); h.f(&[p.left, p.hole.0, p.hole.1, p.sunk]); h.body(&p.body); }),
-        part("lost", &|h| for l in &w.lost { h.n((l.id as u64) << 32 | l.owner as u64); h.f(&[l.at.0, l.at.1, l.at.2, l.v.0, l.v.1, l.v.2, l.t]); h.body(&l.body); }),
+        part("lost", &|h| for l in &w.lost { h.n((l.id as u64) << 32 | l.owner as u64); h.f(&[l.at.0, l.at.1, l.at.2, l.v.0, l.v.1, l.v.2, l.spin.0, l.spin.1, l.spin.2, l.t]); h.n(l.rests as u64); for p in &l.parts { h.f(&[p.at.0, p.at.1, p.at.2, p.turn.0.0, p.turn.0.1, p.turn.0.2, p.turn.1.0, p.turn.1.1, p.turn.1.2]); } if let Some(s) = &l.shard { h.f(&[s.mass]); h.n(s.rooted as u64); } h.body(&l.body); }),
         part("grains", &|h| for g in &w.grains { h.grain(g); }),
         part("fires", &|h| for f in &w.fires { h.n((f.x as u64) << 32 | f.y as u64); h.f(&[f.heat, f.fuel]); }),
-        part("wet", &|h| for c in w.pools.cells.iter().chain(&w.growth.cells) { h.n((c.at as u64) << 8 | c.stuff as u64); h.f(&[c.deep, c.warm]); }),
+        part("wet", &|h| for c in w.pools.cells.iter().chain(&w.growth.cells) { h.n((c.at as u64) << 8 | c.stuff as u64); h.f(&[c.deep, c.warm]); if let Some(u) = c.under { h.n(u.0 as u64); h.f(&[u.1]); } }),
+        part("stores and secrets", &|h| { let _ = write!(h, "{:?}{:?}", w.stores, w.secrets); }),
         part("the arena, the memory and the Crown", &|h| { let _ = write!(h, "{:?}{:?}{:?}", w.arena, w.memory, w.boss); }),
         part("what is private", &|h| {
             for v in [&s.walk, &s.thru, &s.shun, &s.deaf] { for b in v { h.n(*b as u64); } }
@@ -92,6 +105,7 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             let _ = write!(h, "{:?}", (s.sink, s.errand_key, &s.caps, &s.rot, &s.glows, &s.bitten, s.wild, &s.owing[..], &s.gaps, &s.iced, &s.drawn, &s.salvaging));
             let m = &s.warden;
             let _ = write!(h, "{:?}", (m.lured_until, m.scent_at, m.learned, m.wounds, m.back_at, m.beat_at, m.search, m.kept_out, m.braced_until, m.bit_until));
+            let _ = write!(h, "{:?}", s.felled);
             for n in &s.noises { h.f(&[n.x, n.y, n.r]); }
             h.n(s.pieces.len() as u64);
             for k in &s.heaps { h.n(*k as u64); }

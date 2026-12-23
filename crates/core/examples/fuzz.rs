@@ -31,7 +31,9 @@ pub enum Op { Step(Input), Use(usize), Equip(usize), Swap(usize, usize), Guess([
     /// The lab's bench, as its keys work it.
     Page(i32), Row, Turn(i32), Do,
     /// The lab's own functions, by number, with a stuff or a creature and a place.
-    Raw(u8, usize, f32, f32) }
+    Raw(u8, usize, f32, f32),
+    /// Goes to stand by a thing; breaks it outright; lays a bomb beside it. By its number, or what is left when that is taken round.
+    To(usize), Smash(usize), Blast(usize) }
 
 /// Where a run begins.
 #[derive(Clone, Debug)]
@@ -46,18 +48,26 @@ pub enum Mode { /// The bot for a minute, then chaos, and so on, from the first 
     Habit, /// Players of every style, left alone.
     Bots, /// Every room of the lab, by its bench.
     Lab, /// And by its functions.
-    Raw, /// Saves that somebody has been at.
+    Raw, /// Whatever stands is brought down, by hand and by powder.
+    Break, /// Saves that somebody has been at.
     Save, /// And lines of the lab's.
     Scene }
 impl Mode {
-    pub const ALL: [Mode; 10] = [Mode::Mixed, Mode::Deep, Mode::Chaos, Mode::Odd, Mode::Habit, Mode::Bots, Mode::Lab, Mode::Raw, Mode::Save, Mode::Scene];
+    pub const ALL: [Mode; 11] = [Mode::Mixed, Mode::Deep, Mode::Chaos, Mode::Odd, Mode::Habit, Mode::Bots, Mode::Lab, Mode::Raw, Mode::Break, Mode::Save, Mode::Scene];
     pub fn named(s: &str) -> Option<Mode> { Mode::ALL.into_iter().find(|m| format!("{m:?}").eq_ignore_ascii_case(s)) }
-    fn lab(self) -> bool { matches!(self, Mode::Lab | Mode::Raw | Mode::Scene) }
+    fn lab(self) -> bool { matches!(self, Mode::Lab | Mode::Raw | Mode::Break | Mode::Scene) }
     /// How long a run of it is, in steps.
-    fn long(self) -> usize { match self { Mode::Mixed | Mode::Deep => 36_000, Mode::Bots => 90_000, Mode::Chaos | Mode::Odd => 12_000, Mode::Habit => 30_000, Mode::Lab | Mode::Raw => 4_000, Mode::Save | Mode::Scene => 150 } }
+    fn long(self) -> usize { match self { Mode::Mixed | Mode::Deep => 36_000, Mode::Bots => 90_000, Mode::Chaos | Mode::Odd => 12_000, Mode::Habit => 30_000, Mode::Lab | Mode::Raw => 4_000, Mode::Break => 9_000, Mode::Save | Mode::Scene => 150 } }
 }
 
 // ------------------------------------------------------------------ doing it
+/// Whether two words of the lab's line say the same. A piece of something lies where it is worked out to lie, and that is only good
+/// to a few of the four places it is written with; everything else has to be the same to the letter.
+pub fn alike(a: &str, b: &str) -> bool {
+    let (Some(x), Some(y)) = (a.strip_prefix("shard="), b.strip_prefix("shard=")) else { return a == b };
+    let (x, y): (Vec<&str>, Vec<&str>) = (x.split(',').collect(), y.split(',').collect());
+    x.len() == y.len() && x.iter().zip(&y).enumerate().all(|(k, (a, b))| a == b || (1..13).contains(&k) && matches!((a.parse::<f32>(), b.parse::<f32>()), (Ok(a), Ok(b)) if (a - b).abs() < 0.002))
+}
 /// A world and what somebody holds who works on it.
 pub struct Play { pub w: World, bench: Bench, seed: u32, place: Place, lab: bool, kept: Option<String> }
 impl Play {
@@ -89,7 +99,7 @@ impl Play {
         let Some((v, ..)) = World::lab_read(&t) else { return Err(format!("the lab cannot read its own line: {t}")) };
         check::all(&v).map_err(|e| format!("the lab's line read back: {e}"))?;
         let u = v.lab_text(self.seed, self.place);
-        if t != u { let (a, b): (Vec<&str>, Vec<&str>) = (t.split(' ').collect(), u.split(' ').collect()); let k = (0..a.len().max(b.len())).find(|k| a.get(*k) != b.get(*k)).unwrap_or(0); return Err(format!("the lab's line comes back another: {:.300} / {:.300}", a.get(k).unwrap_or(&"(end)"), b.get(k).unwrap_or(&"(end)"))); }
+        if t.split(' ').count() != u.split(' ').count() || !t.split(' ').zip(u.split(' ')).all(|k| alike(k.0, k.1)) { let (a, b): (Vec<&str>, Vec<&str>) = (t.split(' ').collect(), u.split(' ').collect()); let k = (0..a.len().max(b.len())).find(|k| !alike(a.get(*k).unwrap_or(&""), b.get(*k).unwrap_or(&""))).unwrap_or(0); return Err(format!("the lab's line comes back another: {:.300} / {:.300}", a.get(k).unwrap_or(&"(end)"), b.get(k).unwrap_or(&"(end)"))); }
         Ok(t)
     }
     pub fn go(&mut self, op: &Op) -> Result<(), String> {
@@ -101,6 +111,16 @@ impl Play {
             Op::Swap(a, b) => w.swap(a, b),
             Op::Guess(g) => { let i = |k: usize| Item::ALL[k % Item::ALL.len()]; w.guess(&g.map(|(a, b)| (i(a), i(b)))); }
             Op::Cycle => w.continue_cycle(), Op::Crown => w.face_crown(), Op::Climb => w.climb_out(), Op::Key => w.player.keys += 1,
+            Op::To(n) | Op::Smash(n) | Op::Blast(n) => {
+                let stands: Vec<usize> = w.floor.things.iter().filter(|t| !t.gone && (t.solid || matches!(t.kind, ThingKind::Cleat | ThingKind::Boards | ThingKind::Lamp))).map(|t| t.id).collect();
+                if stands.is_empty() { return Ok(()); }
+                let i = stands[n % stands.len()];
+                let (x, y, kind) = (w.floor.things[i].x, w.floor.things[i].y, w.floor.things[i].kind);
+                if let Op::Smash(_) = op { if is_breakable(kind) { w.lab_do(|w| w.lab_break(i)); } return Ok(()); }
+                let to = [(0.9, 0.), (-0.9, 0.), (0., 0.9), (0., -0.9)].map(|d| (x + d.0, y + d.1)).into_iter().cycle().skip(n % 4).take(4).find(|p| { let i = w.floor.idx(p.0, p.1); w.floor.tiles[i].open() && w.floor.flags[i] & SOLID == 0 && w.floor.door_at[i] < 0 });
+                let Some(to) = to else { return Ok(()) };
+                if let Op::Blast(_) = op { w.lab_do(|w| w.lab_bomb(to.0, to.1)); } else { let p = &mut w.player; p.lives = p.max_lives; (p.x, p.y, p.px, p.py, p.face) = (to.0, to.1, to.0, to.1, (y - to.1).atan2(x - to.0)); }
+            }
             Op::Page(by) => self.bench.next_page(by),
             Op::Row => if !matches!(self.bench.page, Page::Look | Page::Cost) { self.bench.next_row() },
             Op::Turn(by) => self.bench.turn(w, by),
@@ -185,7 +205,11 @@ impl Chaos {
             Phase::Descend => return Some(Op::Step(Input { use_: self.r.chance(0.3), ..Input::default() })),
             Phase::Play => {}
         }
-        if self.mode.lab() && self.mode != Mode::Scene && self.r.chance(0.12) {
+        if self.mode == Mode::Break && self.r.chance(0.02) {
+            let n = self.r.int(0, 4000) as usize;
+            return Some(match self.r.int(0, 9) { 0..=3 => Op::To(n), 4 | 5 => Op::Smash(n), 6..=8 => Op::Blast(n), _ => Op::Raw(11, n, self.r.unit(), self.r.unit()) });
+        }
+        if matches!(self.mode, Mode::Lab | Mode::Raw) && self.r.chance(0.12) {
             if self.mode == Mode::Raw { return Some(Op::Raw(self.r.int(0, 255) as u8, self.r.int(0, 4000) as usize, self.r.unit(), self.r.unit())); }
             return Some(match self.r.int(0, 11) { 0 => Op::Page(1), 1 => Op::Page(-1), 2 | 3 => Op::Row, 4..=7 => Op::Turn(if self.r.chance(0.7) { 1 } else { -1 }), _ => Op::Do });
         }
@@ -256,7 +280,7 @@ pub fn start(mode: Mode, seed: u32) -> Start {
         Mode::Deep => Start::Save(deep(dungeon, &mut r)),
         Mode::Habit => Start::Save(put(&deep(dungeon, &mut r), "items", &format!("{0},{0},{0}", Item::Rattle as usize))),
         Mode::Chaos | Mode::Odd if seed % 3 > 0 => Start::Save(deep(dungeon, &mut r)),
-        Mode::Lab | Mode::Raw => Start::Lab(seed / 21 + 5, seed as usize),
+        Mode::Lab | Mode::Raw | Mode::Break => Start::Lab(seed / 21 + 5, seed as usize),
         // A few floors are enough: it is the text that differs.
         Mode::Save => { let t = deep(seed % 40, &mut r); Start::Save(garble(&t, &mut r)) }
         Mode::Scene => {
@@ -330,6 +354,7 @@ pub fn play(from: &Start, tape: &mut Vec<Op>, watch: Watch, mut next: impl FnMut
         saved(&p.w, p.lab)?;
         let mut floor = (p.w.cycle, p.w.depth);
         let mut twin: Option<World> = None;
+        let mut aloft: BTreeMap<u32, usize> = BTreeMap::new();
         while let Some(op) = next(&p.w, at) {
             tape.push(op);
             at += 1;
@@ -342,7 +367,13 @@ pub fn play(from: &Start, tape: &mut Vec<Op>, watch: Watch, mut next: impl FnMut
             // The shell drains these every frame.
             if p.w.events.len() > 6000 { return Err(format!("{} events in one step", p.w.events.len())); }
             p.w.events.clear();
-            if at % 40 == 0 { check::all(&p.w)?; check::room(&p.w)?; }
+            if at % 40 == 0 {
+                check::all(&p.w)?;
+                check::room(&p.w)?;
+                // Half a minute is long enough to fall in.
+                aloft = p.w.lost.iter().filter(|l| l.shard.is_some() && !l.rests).map(|l| (l.id, aloft.get(&l.id).map_or(at, |n| *n))).collect();
+                if let Some((id, _)) = aloft.iter().find(|a| at - a.1 > 1800) { let l = p.w.lost.iter().find(|l| l.id == *id).expect("it is there"); return Err(format!("a piece of {:?} never comes to rest: at {:?} going {:?}", l.figure, l.at, l.v)); }
+            }
             if at % 600 == 0 { for (k, n, _) in check::sizes(&p.w) { let m = seen.most.entry(k).or_default(); *m = (*m).max(n); } }
             if (p.w.cycle, p.w.depth) != floor { floor = (p.w.cycle, p.w.depth); seen.floors += 1; saved(&p.w, p.lab)?; }
             if let Some(mut o) = twin.take() {
