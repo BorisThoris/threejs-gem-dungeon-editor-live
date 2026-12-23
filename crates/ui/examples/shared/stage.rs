@@ -6,7 +6,7 @@ use gem_art::Atlas;
 use gem_core::map::{DoorKind, MobKind, RoomKind, ThingKind};
 use gem_core::inspect::{Lens, What};
 use gem_core::*;
-use gem_matter::Zone;
+use gem_matter::{Stuff, Zone};
 
 #[derive(Clone)]
 pub struct Scene { pub name: &'static str, pub world: Option<World>, pub paused: bool, pub device: Device, pub records: Records, pub settings: Settings, pub resume: bool,
@@ -57,7 +57,9 @@ pub fn ok() -> Press { at(|p| p.accept = true) }
 fn some_records() -> Records {
     Records { runs: 23, escapes: 4, best_haul: 17, deepest: 4, fastest: 1284., gems_ever: 188, escaped_as: vec![Delver::Vagrant, Delver::Courier, Delver::Pilgrim], deeds: vec![Deed::Escape, Deed::Haul, Deed::NotToday, Deed::ThroughWall], last_delver: Some(Delver::Robber),
         // A little of everything there is to find out, as an old hand's own save has it.
-        learnt: Records::from_text("rec1 stuffs=bone,iron,cloth,flesh,ember,ether,ash,water,lamp_oil,tallow,slag,bile met=water+ember,lamp_oil+ember,slag+water told=pieces,wound_bleed,wound_chill,wound_burn,wound_arm,wound_leg").learnt, open: 0, odd: Default::default() }
+        learnt: Records::from_text("rec1 stuffs=bone,iron,cloth,flesh,ember,ether,ash,water,lamp_oil,tallow,slag,bile met=water+ember,lamp_oil+ember,slag+water told=pieces,wound_bleed,wound_chill,wound_burn,wound_arm,wound_leg,page_iron,page_bone,page_cloth,page_flesh \
+            did=lamp_oil+slick,lamp_oil+fire,iron+blade,iron+fire,bone+blade,water+carries,slag+sears,flesh+fire found=lamp_oil+made_oilstore,lamp_oil+in_timber,water+bent_wet,water+in_cistern,iron+made_smithy,iron+in_ember,bone+in_bone \
+            beasts=bonehand+seen,bonehand+clad,bonehand+struck,bonehand+cut,rat+seen,rat+struck,rat+killed,warden+seen,harrier+seen,louse+seen lost=bonehand+walk,bonehand+grip ate=rat+flesh,rat+tallow").learnt, open: 0, odd: Default::default() }
 }
 /// Someone halfway down floor two with a bit of everything.
 pub fn run(seed: u32, who: Delver) -> World {
@@ -115,9 +117,34 @@ pub fn scenes() -> Vec<Scene> {
         s("records", None, false, vec![up(), up(), up(), ok()]),
         s("options", None, false, vec![up(), up(), ok(), down()]),
         s("options_wounds", None, false, { let mut k = vec![up(), up(), ok()]; k.extend(vec![down(); 17]); k }),
-        Scene { device: Device::Pad, ..s("handbook_wounds", None, false, { let mut k = vec![down(), down(), down(), ok()]; k.extend(vec![down(); 12]); k }) },
+        Scene { device: Device::Pad, ..s("handbook_wounds", None, false, vec![down(), down(), down(), ok(), up(), right(), right(), down()]) },
         s("options_keys", None, false, { let mut k = vec![up(), up(), ok()]; k.extend(vec![down(); 18]); k.push(ok()); k }),
     ];
+    let downs = |n: usize, mut to: Vec<Press>| { to.extend(vec![down(); n]); to };
+    for (name, n) in [("handbook_full", 19), ("handbook_oil", 13)] { v.push(s(name, Some(base()), true, downs(n, vec![down(), down(), down(), ok()]))); }
+    for (name, n) in [("handbook_beast", 1), ("handbook_beast_warden", 2), ("handbook_beast_full", 1), ("handbook_beast_rat", 4), ("handbook_beast_crown", 12)] { v.push(s(name, None, false, downs(n, vec![down(), down(), down(), ok(), up(), right()]))); }
+    v.iter_mut().filter(|s| s.name.ends_with("_full") || s.name.ends_with("_crown")).for_each(|s| s.records.learnt = gem_core::learn::Learnt::everything());
+    // What somebody knows, at the crosshair: what eats at a guard in armour, what would carry a shot to him and to them, what he
+    // walks on, and what is in a cask.
+    for (name, spill, ether, near, pitch) in [("know_eats", Stuff::Bile, 0., false, -0.1f32), ("know_runs", Stuff::Water, 90., false, -0.1), ("know_you", Stuff::Water, 90., true, -0.1), ("know_legs", Stuff::Tallow, 0., false, -0.24)] {
+        let mut w = World::lab(5);
+        w.mobs.truncate(1);
+        w.mobs[0].set(Mode::Stagger);
+        (w.mobs[0].x, w.mobs[0].y, w.mobs[0].timer) = (9.5, 6.5, 99.);
+        (w.player.x, w.player.y) = (9.5, 9.5);
+        if name != "know_legs" { for x in [9.0, 10.0] { w.lab_pour(spill, x, 6.5); } }
+        if near { for y in [7.3, 8.1, 8.9, 9.5] { w.lab_pour(spill, 9.5, y); } }
+        if ether > 0. { w.equip(Weapon::Pistol); (w.player.charges, w.player.ether) = (0, ether); }
+        for _ in 0..2 { w.step(&Input { aim: Some(-std::f32::consts::FRAC_PI_2), pitch, ..Default::default() }); }
+        // The line has to find a leg and not go by between them.
+        if name == "know_legs" { for k in 0..80 {
+            w.player.x = 9.4 + (k % 4) as f32 * 0.06;
+            w.step(&Input { aim: Some(-std::f32::consts::FRAC_PI_2), pitch: -0.2 - (k / 4) as f32 * 0.02, ..Default::default() });
+            if w.codex_here().iter().any(|h| matches!(h, gem_core::codex::Would::Does(_, gem_matter::Can::Walk))) { break; }
+        } }
+        w.notice.clear();
+        v.push(Scene { records: Records { runs: 9, learnt: gem_core::learn::Learnt::everything(), ..some_records() }, ..s(name, Some(w), false, vec![]) });
+    }
     v.iter_mut().filter(|s| s.name == "handbook_new").for_each(|s| s.records.learnt = Default::default());
     let mut w = base();
     w.notice = "Inside: a cursed cloudy potion, and a coil of black wire.".into();
