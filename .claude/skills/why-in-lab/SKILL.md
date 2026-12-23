@@ -9,13 +9,19 @@ writes down what each step did and by which rule (`core/src/why.rs`). A run writ
 
 ## 1. Say it as one small set-up
 One creature or one puddle, and the thing you suspect beside it. Where the lab's furniture stands is at the top of `core/src/lab.rs`.
+Look first whether a test does it already: `git grep -n "fn .*burn" -- crates/core/tests` (or your word).
+
+**Then the same without the thing you suspect.** For "why did it *not* happen" this is the only way: the answer is a line that is missing, and
+only the other run shows which. `pour` lays 6 cells' worth, and `light` brings four seconds of fuel of its own, so it burns on bare floor
+too; `lab_light_only` brings none.
 
 ## 2. Read the log
 Quickest is a picture (`look-at-game` says how to build and run `capture`): put `page Why; shot why` at the end of a script.
 ```
 clear; at 14.5 10; to 14.5 6.5; pitch -0.3; wait 2; pour Oil 14.5 7.3; pour Slag 14.5 7.5; wait 0.7; page Why; shot why
 ```
-The page has the last few lines, newest first. For all of them, as text, put a test at the end of `crates/core/tests/lab.rs`, whose
+The page has only the last few lines, newest first, so a line that is not on it proves nothing. Several scripts like this, each without one thing,
+are cheaper than a compile; run them in the background, for one can take half a minute. For all lines, as text, put a test at the end of `crates/core/tests/lab.rs`, whose
 helpers (`bare`, `guard`, `run`, `aim`, `onto`, `said`) are there for it:
 ```rust
 #[test]
@@ -31,7 +37,10 @@ fn oil_burns_where_slag_runs_into_it() {
 cargo test -p gem_core --release --test lab -- oil_burns --nocapture
 ```
 What the lines mean:
-- `ember lit lamp oil: MEETINGS row N`: that row of `MEETINGS` in `matter/src/bank.rs`, counted from one. Find it by its two stuffs.
+- `ember lit lamp oil: MEETINGS row N`, `lamp oil met water: Float`: that row of `MEETINGS` in `matter/src/bank.rs`, counted from one. Find it by its two stuffs.
+  The row says what the two do; when, how much and how far is in the rule that asks it: `wet.rs` (pools, putting out), `flow.rs` (what lies on what,
+  setting), `ether.rs` and `heat.rs` (fire, warmth), `growth.rs`, `poison.rs`; the numbers are in `tuning.rs`.
+- `fire at X, Y: fuel for N s`: how long it has yet to burn.
 - `Bonehand head 39%: is blind`: too little is left of what the anatomy does it with (`matter/src/anatomy.rs`).
 - `Bonehand ends: ..`: no life left, too little heart, or too little of it altogether. Three different faults.
 - `came loose: N grains had no way to the heart`: nothing struck those; what they hung on is gone.
@@ -52,7 +61,6 @@ For what no line can say, colour the picture: `lens Bonds` (red is about to come
 - `page Scene do keep_it; do` prints the whole set-up as one line, `lab1 at=.. seed=.. ..`. In a test `World::lab_read(line)` gives it
   back, with the seed and the place; then `watch(None)`, for it does not come watched. Not in it: marks on walls, doors, what the player carries.
 - Step by step, in a test: `run(&mut w, 1)` in a loop, and stop or print when the thing is there.
-- Change one thing and run it again. If the cause is what you think, taking it away stops it.
 
 ## 5. Something that went wrong in a run
 ```bash
@@ -62,8 +70,8 @@ Two minutes of a bot's run: every five seconds where it was, what it had and wha
 The number picks the run; its seed is `number * 7919 + 5`. When you know the place and the moment, stage that in the lab.
 
 ## 6. Leave a test
-Turn the answer into the smallest test that would have caught it: what should happen, and beside it the same without the cause, where it
-must not. Ask what became of the world (`w.fires.is_empty()`), and use the log's words only to say which rule. Take the `println!` out.
+Turn the answer into the smallest test that would have caught it: what should happen, and in the same test the same without the cause, where it
+must not. It goes beside the tests of that rule (`tests/wet.rs`, `flow.rs`, ..); `tests/lab.rs` is for the lab itself. Ask what became of the world (`w.fires.is_empty()`), and use the log's words only to say which rule. Take the `println!` out.
 
-**It works when** the test fails with the cause put back, or the fix taken out, and passes otherwise. See both. If it says `running 0 tests`,
+**It works when** you have seen it fail too: with the fix taken out, or, if the game was right all along, in a copy without the cause that you delete again. If it says `running 0 tests`,
 the name you gave matches none, or this checkout shares its `target` folder with another and cargo ran that one's program: give it a folder of its own.

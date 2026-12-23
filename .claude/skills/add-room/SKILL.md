@@ -6,7 +6,9 @@ description: Put a new kind of made room in Gem Dungeon, one with a trick in it 
 
 A made room is a `Made` (`crates/core/src/made.rs`): an ordinary room that the generator then fills
 (`crates/core/src/delve/dress/stock.rs`). It adds nobody; it uses who sleeps there. The trick is what lies and stands in it,
-doing what the bank has it do; a rule for this room alone is the wrong way. A plan alone is a drawing in `PREFABS`
+doing what the bank has it do; a rule for this room alone is the wrong way. See first, in
+the lab, that the things do it: a shove moves only some of them (`heaves` in `secrets.rs`) and knocks over what burns. If the trick needs more, that
+is a rule for every thing of its sort, and work of its own before the room. A plan alone is a drawing in `PREFABS`
 (`delve/prefabs.rs`), checked by `every_drawing_is_a_room` in `tests/generation.rs`, and needs none of this.
 
 ## 1. In this order
@@ -21,14 +23,17 @@ doing what the bank has it do; a rule for this room alone is the wrong way. A pl
    ever get filled?", and `every_kind_turns_up_and_never_too_many` fails.
 5. `crates/core/src/scene.rs`, `Place::ALL`, beside the other made rooms, and its length. **Nobody asks at all**: without it
    the room is not on the lab's list and `--lab-room` does not know it.
-6. `made.rs`, `rare`, if few rooms can hold it: a higher number has it tried **sooner**, so it turns up more often. `sinks`, if
-   its floor should go down in the middle for what is let in. What runs, runs downhill (`flow.rs`): look where yours will go.
+6. The rooms named at the top of `crates/game/examples/capture.rs`.
+7. `made.rs`, `rare`, if few rooms can hold it: a higher number has it tried **sooner**, so it turns up more often. `sinks`, if
+   its floor should go down in the middle for what is let in. What runs, runs downhill (`flow.rs`): look where yours will go. Standing water
+   swallows what is poured into it: `fill` should refuse a room with `Tile::Water` in it if the trick is on the floor. Water by itself hurts nobody; it
+   carries a charge. A lie that comes `from` a thing is topped up as long as that thing stands, so measure depth without it.
 
 ## 2. The seeds change
 A new room in `Made::ALL` takes rooms from the others, so floors come out differently, and
 `the_same_seed_is_the_same_floor_everywhere` in `crates/core/tests/generation.rs` fails. That is a change to every seed anyone
-has shared. It is the price of a new room and paid once: when the room is finished, write down the number the failing test
-prints, and say so in the commit. If it fails for any other reason, dice are drawn where they should not be: `stock` puts the
+has shared. It is the price of a new room and paid once: last of all, for every change to `fill` moves it, write down the number the failing test
+prints, run `generation` once more, and say so in the commit. If it fails for any other reason, dice are drawn where they should not be: `stock` puts the
 floor's dice back when it is done.
 
 ## 3. What makes it fair (tests ask)
@@ -42,10 +47,11 @@ own inputs, as `one_push_in_the_kitchen_or_the_oil_store_reaches_who_sleeps_ther
 ## 4. Prove it
 ```
 cargo check --workspace --all-targets --release
-cargo test -p gem_core --release --test made --test generation --test lab
+cargo test --release --no-fail-fast -p gem_core --test made --test generation --test lab
 ```
-`every_kind_turns_up_and_never_too_many` prints how many there were of each (`-- --nocapture`).
+If you changed a thing that other rooms have, add `--test store --test wet`. `every_kind_turns_up_and_never_too_many` prints how many there were of each (`-- --nocapture`).
 
 Then see it, with `look-at-game`: `capture lab DIR --lab-room NAME --do "wait 3; shot door"` starts at its way in and prints
-where everything in it stands, to walk by. NAME is what `name` gives, without spaces. How strong it makes the player is for
+where everything in it stands, to walk by. NAME is what `name` gives, without spaces. The biome it
+shows may be one it does not lean to. How strong it makes the player is for
 `judge-balance`.

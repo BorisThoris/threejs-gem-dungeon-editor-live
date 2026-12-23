@@ -23,7 +23,9 @@ A small animal is the other way, as `Olm` and `Chiton` are: no `nature`, but row
    is doing, and one part that is `Zone::Heart`. Tests ask for both.
 4. `anatomy.rs`, `anatomy`: left out it is `PLAIN`, and cannot be lamed, blinded or disarmed, and does not bleed. What an organ
    hangs on must be in the figure: a test says "Snail is to See with a Head it has not got".
-5. `span`, `scale` and `strike` in `lib.rs`, if the usual timings are wrong for it.
+5. On four legs: the hind ones are `LegL` and `LegR`, the only ones the gait and the limp know (`tread.rs`); the forelegs are `ArmL` and `ArmR`.
+   A bite is `organ(Can::Strike, &[Zone::Head], ..)`. Without a `Walk` organ losing legs does not slow it.
+6. `span`, `scale` and `strike` in `lib.rs`, if the usual timings are wrong for it.
 
 ## 2. The kind (`crates/core`)
 1. `map.rs`, `MobKind`: add it **last**; its number is in the floor fingerprint.
@@ -40,8 +42,9 @@ A small animal is the other way, as `Olm` and `Chiton` are: no `nature`, but row
 | the list of near ones in `bot.rs` | the bot never fights it, and balance runs lie |
 | `HABITS`, `crates/core/src/life/kinds.rs`, and its length | no senses of its own and nothing it cares for |
 | `MOBS`, `crates/core/examples/floors/plan.rs`, with a letter of its own | a loud mark on the plan of a floor; `floors_plan` fails |
-| `Lesson`, `crates/ui/src/lessons.rs` | nobody is told of a new oddity in its anatomy |
-| three lists in `crates/core/tests/beings.rs` | no test knows it |
+| `Lesson`, `crates/ui/src/lessons.rs` | nobody is told of a new oddity in its anatomy; one that others have is told already |
+| the lists in `crates/core/tests/beings.rs` and in the tests of `crates/matter/src/beings.rs` | no test knows it |
+| its kin's paragraph in `docs/ETHER.md` | nobody reads of it |
 
 `grep -rn "MobKind::Slime\|Slime" crates --include=*.rs` shows every place its nearest kin is named.
 
@@ -53,22 +56,25 @@ were; `being_settle` does. Placed in the generator instead, it changes every flo
   one after that is outside its lists.
 - The compiler asks for the sound (`play` in `crates/audio/src/patches.rs`). It does not ask for `manner` above it, which says
   how soon it gives way to others and from how far it is heard; nor for `caption` in `hud.rs`.
-- A voice is told what it is for by number: `WAKES`, `STRIKES`, `FALLS`, `OWN`, `TREADS` in `beings.rs`.
+- Nor for what is seen of it, a burst or a shake (`crates/render/src/fx.rs`), nor for the list in `crates/audio/examples/render.rs`, by which
+  sounds are listened to without speakers.
+- The voices there are fit stone, clockwork and what is wet, and their captions say so; anything else needs its own. A voice is told what it is for by number: `WAKES`, `STRIKES`, `FALLS`, `OWN`, `TREADS` in `beings.rs`.
 
 ## 5. Prove it
 ```
 cargo check --workspace --all-targets --release
-cargo test -p gem_matter --release --lib
-cargo test -p gem_audio --release --test sound
-cargo test -p gem_core --release --test beings --test lab --test floors_plan
+cargo test --release --no-fail-fast -p gem_matter --lib
+cargo test --release --no-fail-fast -p gem_audio --test sound
+cargo test --release --no-fail-fast -p gem_core --test beings --test lab --test floors_plan
 ```
-Add it to the lists in `tests/beings.rs` first: `each_of_them_comes_and_strikes_and_can_be_seen_to` then says whether it lands a
+Add it to the lists in `tests/beings.rs` first (in `they_are_few_and_never_in_the_way` the last place of `n` counts floors: make `n` longer and
+move that on): `each_of_them_comes_and_strikes_and_can_be_seen_to` then says whether it lands a
 blow and warns before it, `the_run_goes_on_as_if_they_had_not_been_drawn` whether the dice held, and
 `they_are_few_and_never_in_the_way` whether it turns up, more than 15 times on 180 floors. If it does not, raise `most` and widen
 `homes` in `nature`, not the test: `being_settle` leaves out every room with a Warden, a Keeper, a sentry or a made room's
 sleepers in it, so most tries find none free. Six homes and `most: [2, 2, 3]` gave 24.
 
 Then see it, with `look-at-game`, in the lab. For one called `Snail` (the way in covers the first seconds, so wait them
-out):
-`clear; at 9.5 9.5; to 9.5 6; wait 3; beast Snail 9.5 6.5; wait 0.3; shot front; hit; shot struck; hit; hit; wait 0.5; shot down`
-Look for: it faces you, stands on the floor with a shadow under it, and pieces of it are gone after the blows.
+out; a quick one is under your feet at once, so `hold` it, which also wakes it; for a low one look down, or `hit` goes over it):
+`clear; at 9.5 9.5; to 9.5 6; pitch -0.35; wait 3; beast Snail 9.5 7.9; hold; wait 0.3; shot front; hit; shot struck; hit; hit; wait 0.5; shot down`
+One as big as the Golem fills the picture there: set it at 9.5 6.9 for `front`. And one of it walking, from the side, without `hold`. Look for: it faces you, stands on the floor with a shadow under it, and pieces of it are gone after the blows.
