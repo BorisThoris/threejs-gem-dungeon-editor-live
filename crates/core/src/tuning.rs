@@ -354,6 +354,19 @@ pub mod shards {
     pub const WITH_BLOW: f32 = 0.6;
     pub const DOWNHILL: f32 = 1.6;
     pub const BY_NOTCH: f32 = 0.2;
+    /// What an old lean has to say to that at most, and how far ahead a struck thing goes for each step aside.
+    pub const LEANS_MOST: f32 = 0.35;
+    pub const AHEAD: f32 = 0.4;
+    /// A limb that comes to a stop bears so many times what hangs on it, for each tile a second; it snaps in so many places at
+    /// once, and nothing less than this share of the whole counts.
+    pub const LANDS: f32 = 0.5;
+    pub const SNAPS: usize = 2;
+    pub const SNAPS_OFF: f32 = 0.01;
+    /// From what speed it is asked, and how often a piece may have snapped.
+    pub const LIMB_BEARS: f32 = 1.2;
+    pub const LIMB_WEARS: u8 = 8;
+    /// So many boughs come off by one blow at most.
+    pub const LIMBS: usize = 4;
     /// How far over it is, in radians, when it lets go of what it stood on.
     pub const LETS_GO: f32 = 0.9;
     /// Nothing falls faster than this in here.
