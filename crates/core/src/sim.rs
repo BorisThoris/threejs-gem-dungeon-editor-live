@@ -148,6 +148,7 @@ impl World {
         self.growth_lay();
         self.appetite_people();
         self.being_settle();
+        self.first_settle();
         if !self.mobs.iter().any(|m| m.kind == MobKind::Warden) { self.player.ether = (self.player.ether + std::mem::take(&mut self.sim.stolen)).min(crate::tuning::ether::ETHER_MAX); }
         if depth > FLOORS {
             let hp = BOSS_HP * power(self.cycle);
@@ -641,8 +642,20 @@ impl World {
     }
 
     // ------------------------------------------------------------ using things
+    /// Whether what Use would act on is a place to work the edge at, and if so whether it is coals.
+    pub(crate) fn at_bench(&self) -> Option<bool> {
+        let Target::Thing(i) = self.target()?.0 else { return None };
+        match &self.floor.things[i] { t if t.on && t.kind == ThingKind::Brazier => Some(true), t if t.kind == ThingKind::Anvil || t.on && t.kind == ThingKind::Forge => Some(false), _ => None }
+    }
+    /// The coals the player looks at go out.
+    pub(crate) fn snuff(&mut self) {
+        let Some((Target::Thing(i), _)) = self.target() else { return };
+        self.floor.things[i].on = false;
+        let (x, y) = (self.floor.things[i].x, self.floor.things[i].y);
+        self.emit(Ev::LampDown, x, y, 1.);
+    }
     /// The thing Use would act on, and what the prompt says about it.
-    fn target(&self) -> Option<(Target, Prompt)> {
+    pub(crate) fn target(&self) -> Option<(Target, Prompt)> {
         let (x, y, face) = (self.player.x, self.player.y, self.player.face);
         // What is looked at wins; what is behind is not on offer unless it is underfoot.
         let turn = |tx: f32, ty: f32, d: f32| if d < 0.55 { 0. } else { angle_gap((ty - y).atan2(tx - x), face) };
@@ -657,7 +670,8 @@ impl World {
             let reach = if t.solid { USE_REACH + 0.15 } else if t.kind == ThingKind::Stairs { 1.6 } else { USE_REACH - 0.2 };
             let off = turn(t.x, t.y, d);
             if d > reach || off > 1.1 { continue; }
-            if let Some((text, ok)) = self.describe(t) { offer(d + off * 1.4 - if t.solid { 0. } else { 0.3 }, Target::Thing(t.id), text, t.x, t.y, ok); }
+            // What has nothing to do but be looked at stands behind everything else.
+            if let Some((text, ok)) = self.describe(t) { offer(d + off * 1.4 - if t.solid { 0. } else { 0.3 } + if text == BARE_BENCH { 9. } else { 0. }, Target::Thing(t.id), text, t.x, t.y, ok); }
         }
         for l in &self.lost {
             let d = (l.at.0 - x).hypot(l.at.1 - y);
@@ -696,8 +710,8 @@ impl World {
             Drop => (format!("Take {}", self.name_of(Item::from_index(t.n as usize)?)), !full),
             Chest if !t.on => ("Open the chest".into(), true),
             Brazier if t.on => match self.forge() { Some((what, n)) => (format!("Mend {what} in the coals ({n} ether)"), true), None => (self.offers_edge(true).unwrap_or_else(|| "Snuff the brazier".into()), true) },
-            Forge if t.on => (self.offers_edge(false)?, true),
-            Anvil => (self.offers_edge(false)?, true),
+            Forge if t.on => (self.offers_edge(false).unwrap_or_else(|| BARE_BENCH.into()), true),
+            Anvil => (self.offers_edge(false).unwrap_or_else(|| BARE_BENCH.into()), true),
             Brazier => ("Light the brazier".into(), true),
             Font if !t.on => if p.lives < p.max_lives { ("Drink from the font".into(), true) } else { ("The font is full. So are you".into(), false) },
             Lectern if !t.on && t.puzzle == Puzzle::Memory => ("Touch the lectern and watch the plates".into(), self.memory.as_ref().is_none_or(|m| !m.playing)),
@@ -813,12 +827,7 @@ impl World {
                 self.add_charges(powder);
                 self.say(format!("Inside: {}, and some powder.", names.join(", ")));
             }
-            Brazier if t.on && self.forge().is_some() => {
-                let (_, n) = self.forge().expect("just asked");
-                self.player.ether -= n as f32;
-                self.mend_gear();
-                self.say("It runs into the iron and is iron. As good as it was made.");
-            }
+            Brazier if t.on && self.forge().is_some() => { let (_, n) = self.forge().expect("just asked"); self.mend_at(n); }
             Brazier if t.on && self.offers_edge(true).is_some() => self.bind_edge(),
             Forge | Anvil => self.bind_edge(),
             Brazier => {
@@ -846,7 +855,7 @@ impl World {
                 self.take_gems(t.n, x, y);
                 self.start_arena(i);
             }
-            Writing => { self.say(format!("Scratched in the wall: \u{201c}{}\u{201d}", WRITINGS[t.n as usize % WRITINGS.len()])); }
+            Writing => { self.say(format!("Scratched in the wall: \u{201c}{}\u{201d}", self.scrawl(t.room, t.n.max(0) as usize))); }
             Nest => {
                 self.floor.things[i].n = 0;
                 self.player.gems += t.n;
@@ -1376,8 +1385,10 @@ impl World {
     }
 }
 
+/// What Use says of a forge or an anvil when there is nothing to work there with.
+const BARE_BENCH: &str = "See what an edge could be made of here";
 #[derive(Clone, Copy)]
-enum Target { Thing(usize), Door(usize), /// By id, in `lost`.
+pub(crate) enum Target { Thing(usize), Door(usize), /// By id, in `lost`.
     Suit(u32) }
 #[derive(Clone, Copy)]
 enum Service { Name(Item), Lift(Item), Mend(&'static str) }

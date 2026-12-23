@@ -349,7 +349,7 @@ impl World {
                     })?;
                     if sharp > 0 { self.because(|| format!("{sharp} hot grains chilled at once: brittle")); }
                 }
-                None if harm == Harm::Cold => self.frost(x, y, 0.4 + 0.15 * much as f32, much as f32),
+                None if harm == Harm::Cold => { self.frost(x, y, 0.4 + 0.15 * much as f32, much as f32); }
                 None => if !self.ignite_by(x, y, 0., Spark::You) { if self.pools.at(x, y).is_none() { return Err("Nothing there will take fire"); } self.pools.warm(x, y, much as f32 * 20.); },
             },
             Harm::Charge => {

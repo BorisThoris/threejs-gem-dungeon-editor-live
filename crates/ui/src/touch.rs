@@ -24,7 +24,9 @@ use crate::*;
 pub enum Touch { Stick, Use, Attack, Shove, Lamp, Bar, Run, Pause, Map, Bag, /// A belt slot, 0..=3.
     Slot(u8), /// Drag anywhere in it to look around; report the drag, not the place.
     Look, /// The next weapon you own.
-    Next, /// The power over matter that is to hand: held is held.
+    Next, /// Chalk on this room's floor, for the map.
+    Mark, /// Puts one key down. Only there while there is one.
+    DropKey, /// The power over matter that is to hand: held is held.
     Power, /// A tool of the inspector's: tell the game, as its key would.
     Tool(Tool) }
 /// Something a finger can land on, in interface pixels: a rectangle for the stick's zone, the map and the belt; a circle
@@ -80,26 +82,33 @@ impl Ui {
             (Touch::Attack, at(70., 66.), Icon::Sword, true), (Touch::Use, at(26., 90.), Icon::Hand, can_use), (Touch::Shove, at(26., 44.), Icon::Fist, true),
             (Touch::Run, at(70., 22.), Icon::Boot, true), (Touch::Lamp, at(70., 112.), Icon::Lamp1, true), (Touch::Bar, at(114., 88.), Icon::Kit, w.player.kits > 0),
             (Touch::Next, at(114., 42.), Icon::Turn, w.player.weapons.len() > 1),
-            (Touch::Power, at(158., 66.), crate::strip::power_icon(w), w.player.ether >= w.player.craft.power.cost()),
+            (Touch::Power, at(158., 66.), crate::strip::power_icon(w), self.power.ready(w)),
         ] {
             let down = self.touch.held.contains(&what);
             pen.cut(sheet.disc, x - 19., y - 19., if down { fade(GOLD, 0.55) } else { [11, 9, 13, 120] });
-            pen.cut(sheet.ring, x - 19., y - 19., fade(if what == Touch::Use && live { GOLD } else { TEXT }, if live { 0.75 } else { 0.28 }));
+            pen.cut(sheet.ring, x - 19., y - 19., fade(if matches!(what, Touch::Use | Touch::Power) && live { GOLD } else { TEXT }, if live { 0.75 } else { 0.28 }));
             let busy = match what { Touch::Attack => hud::recovering(w, false), Touch::Shove => hud::recovering(w, true), _ => 0. };
             let face = r(x - 19., y - 19., 38., 38.);
             let c = fade(WHITE, if live && busy <= 0. { 0.95 } else { 0.4 });
             if what == Touch::Attack { pen.sprite_in(self.art.weapon(w.player.weapon), face.inset(5.), c); } else { pen.icon_mid(icon, face, c); }
+            if what == Touch::Power {
+                let k = crate::power::pays(w);
+                pen.line(r(x - 19., y - 14., 38., 8.), Al::Mid, w.player.craft.power.name(), if live { PALE } else { DIM }, On::World);
+                pen.line(r(x - 19., y + 6., 38., 8.), Al::Mid, &crate::power::cost(w), if k { TEXT } else { ORANGE }, On::World);
+            }
             if busy > 0. { hud::bar(pen, r(x - 10., y + 9., 20., 4.), 1. - busy, GOLD); }
             self.touch.regions.push(TouchRegion { what, x: x - 22., y: y - 22., w: 44., h: 44., round: true });
         }
         let map = hud::corner(ctx);
         self.touch.regions.push(TouchRegion { what: Touch::Map, x: map.x, y: map.y, w: map.w, h: map.h, round: false });
-        for (i, (what, icon)) in [(Touch::Pause, Icon::Bars), (Touch::Bag, Icon::Bag)].into_iter().enumerate() {
+        for (i, (what, icon)) in [(Touch::Pause, Icon::Bars), (Touch::Bag, Icon::Bag), (Touch::Mark, Icon::MMark)].into_iter().enumerate() {
             let b = r(map.x - 28., map.y + i as f32 * 30., 24., 24.);
             pen.nine(crate::sheet::Nine::Belt, b, if self.touch.held.contains(&what) { GOLD } else { WHITE });
             pen.icon_mid(icon, b, WHITE);
             self.touch.regions.push(TouchRegion { what, x: b.x - 4., y: b.y - 3., w: 32., h: 30., round: false });
         }
+        // The count of keys on the strip is where one is put down.
+        if w.player.keys > 0 { let k = crate::strip::keys(ctx); self.touch.regions.push(TouchRegion { what: Touch::DropKey, x: k.x, y: k.y, w: k.w, h: k.h, round: false }); pen.icon(Icon::ArrowD, k.x + 8., k.y - 5.); }
         for (i, s) in crate::strip::belt(ctx).iter().enumerate() {
             self.touch.regions.push(TouchRegion { what: Touch::Slot(i as u8), x: s.x - 1., y: s.y - 6., w: s.w + 2., h: s.h + 12., round: false });
         }

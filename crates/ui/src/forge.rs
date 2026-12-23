@@ -1,0 +1,150 @@
+//! The table at a forge, an anvil or lit coals: what has been gathered, what each of it would make of the blade in hand,
+//! against what is on it now, and whatever else there is to do there. `World::bench` says what that is; nothing here
+//! decides anything, and what is chosen is only asked for.
+
+use crate::draw::*;
+use crate::icons::Icon;
+use crate::nav::Id;
+use crate::satchel::heading;
+use crate::sheet::Nine;
+use crate::ui::Ui;
+use crate::*;
+use gem_core::craft::{Bench, Job, Work, edge_rgb};
+use gem_core::tuning::craft::{EDGE_BURNS, EDGE_TAKES};
+use gem_core::tuning::gear::MENDS_AT;
+use gem_matter::{Stuff, bank::Hone};
+
+/// Which row is looked at: the last that was lit, so that a finger may go from it to the button.
+#[derive(Default)]
+pub struct Forge { look: usize }
+const DO: Id = 40;
+
+/// The picture of a stuff, so that nobody has to go by its colour.
+pub fn sign(s: Stuff) -> Icon {
+    match s { Stuff::Iron => Icon::StuffIron, Stuff::Bone => Icon::StuffBone, Stuff::Wood => Icon::StuffWood, Stuff::Stone => Icon::StuffStone, Stuff::Gem => Icon::StuffGem, Stuff::Oil => Icon::Drop, Stuff::Bile => Icon::Bile, _ => Icon::StuffOther }
+}
+
+/// What a blade does, in numbers: as it is, or as it would be.
+#[derive(Clone, Copy, PartialEq, Debug)]
+struct Does { bite: f32, heft: f32, lasts: f32 }
+fn does(h: &Hone) -> Does { Does { bite: h.bite, heft: h.heft, lasts: 1. / h.chips.max(0.1) } }
+fn now(w: &World) -> Does {
+    let p = &w.player;
+    p.gear.bound.hone(p.weapon).map_or(Does { bite: p.gear.keen(p.weapon), heft: 1., lasts: 1. }, does)
+}
+/// What else there is to an edge, said out loud.
+fn besides(s: Stuff, h: &Hone) -> String {
+    let mut t: Vec<String> = vec![];
+    if h.cuts > 0 { t.push("Cuts deeper into what bleeds.".into()); }
+    if h.blunt { t.push("Lands like a hammer.".into()); }
+    if h.shatters { t.push("One hard blow on iron and it is gone.".into()); }
+    if s.row().tinder > 0. { t.push(format!("Set alight, it burns {:.1} times as long.", 1. + EDGE_BURNS * s.row().tinder)); }
+    t.join(" ")
+}
+fn on_now(w: &World) -> String {
+    let p = &w.player;
+    let name = p.weapon.info().name;
+    if p.weapon.info().balls > 0 { return format!("{name}: it has no edge"); }
+    match p.gear.bound.edges[p.weapon as usize] {
+        Some(e) => format!("{name}: {}, {} of {EDGE_TAKES} left", e.stuff.row().name, e.left),
+        None => format!("{name}: bare iron, {}", match p.gear.dull[p.weapon as usize] { d if d <= 0. => "keen", d if d < MENDS_AT => "nicked", _ => "going blunt" }),
+    }
+}
+fn label(j: &Job) -> String { match j.work { Work::Mend { what, .. } => format!("Mend {what}"), Work::Bind(s) => heading(s.row().name), Work::Snuff => "Put the coals out".into() } }
+
+impl Ui {
+    /// The game asks which: it is about to hold still, and the next frame shows the table.
+    pub fn open_forge(&mut self) { self.direct = Some(crate::ui::Screen::Forge); }
+
+    pub(crate) fn forge(&mut self, ctx: &Ctx, pen: &mut Pen, acts: &mut Vec<Action>) {
+        let Some(w) = ctx.world else { return };
+        let Some(Bench { coals, jobs }) = w.bench() else { return self.leave(acts) };
+        self.scrim(ctx, pen, 0.62);
+        let tall = ctx.w < 460.;
+        let mut room = self.window(ctx, pen, 520., if tall { 460. } else { 290. }, if coals { "At the coals" } else { "At the anvil" });
+        let top = room.top(13.);
+        pen.line(top, Al::Mid, &on_now(w), TEXT, On::Shade);
+        room.top(2.);
+        let step = if tall { 24. } else { ((room.h - 4.) / jobs.len() as f32).clamp(20., 26.).floor() };
+        let (list, mut side) = if tall { let l = room.top(step * jobs.len() as f32 + 4.); (l, room) } else { let l = room.left((room.w * 0.47).round()); room.left(8.); (l, room) };
+
+        let mut chosen = None;
+        for (i, j) in jobs.iter().enumerate() {
+            let at = r(list.x, list.y + i as f32 * step, list.w, step - 2.);
+            let hit = self.nav.item(i as Id, at, None);
+            let live = j.can.is_ok();
+            pen.nine(Nine::Slot, at, if live { WHITE } else { [170, 170, 180, 255] });
+            let icon = match j.work { Work::Mend { .. } => Icon::Drop, Work::Bind(s) => sign(s), Work::Snuff => Icon::Cross };
+            pen.icon_mid(icon, r(at.x + 4., at.y, 13., at.h), WHITE);
+            // How much there is of it, against what it takes: a bar with its end marked, and the same in figures.
+            let have = match j.work { Work::Bind(s) => Some((w.to_hand(s) as f32, EDGE_TAKES as f32, edge_rgb(s))), Work::Mend { takes, .. } => Some((w.player.ether, takes as f32, [116, 222, 208])), Work::Snuff => None };
+            let words = have.map(|(n, of, _)| format!("{} of {}", n as i32, of as i32)).unwrap_or_default();
+            let ww = pen.width(&words);
+            let c = if !live { DIM } else if hit.on { PALE } else { TEXT };
+            pen.line(r(at.x + 22., at.y, at.w - ww - 46., at.h - if have.is_some() { 4. } else { 0. }), Al::Left, &label(j), c, On::Shade);
+            pen.line(r(at.right() - ww - 18., at.y, ww + 1., at.h - if have.is_some() { 4. } else { 0. }), Al::Left, &words, c, On::Shade);
+            pen.icon_mid(if live { Icon::Check } else { Icon::Cross }, r(at.right() - 15., at.y, 12., at.h), if live { WHITE } else { [170, 160, 170, 255] });
+            if let Some((n, of, rgb)) = have {
+                let long = at.w - 42.;
+                pen.rect(r(at.x + 21., at.bottom() - 6., long + 2., 3.), INK);
+                pen.rect(r(at.x + 22., at.bottom() - 5., (long * (n / of.max(1.)).min(1.)).round(), 1.), [rgb[0], rgb[1], rgb[2], 255]);
+            }
+            if hit.on { self.forge.look = i; }
+            // A finger looks first, and presses the button after.
+            if hit.go && ctx.device != Device::Touch { chosen = Some(i); }
+            if hit.go && ctx.device == Device::Touch { self.nav.sounds.push(0); }
+        }
+
+        let look = self.forge.look.min(jobs.len() - 1);
+        let j = &jobs[look];
+        pen.nine(Nine::Well, side, WHITE);
+        side = side.pad(8., 6.);
+        let b = side.foot(19.);
+        side.foot(3.);
+        let verb = match j.work { Work::Mend { .. } => "Mend", Work::Bind(_) => "Bind it", Work::Snuff => "Put them out" };
+        if self.button(pen, DO, b.center(b.w.min(140.), 18.), verb, j.can.is_ok()) { chosen = Some(look); }
+        pen.line(side.top(12.), Al::Mid, &label(j), GOLD, On::Shade);
+        let (says, more) = match j.work {
+            Work::Bind(s) => { let h = s.hone().expect("it is on the bench"); (format!("{}.", heading(h.says)), besides(s, h)) }
+            Work::Mend { takes, .. } => (format!("{takes} ether runs into the iron and is iron."), "What is bound over it stays as it is.".into()),
+            Work::Snuff => ("Dark, and nobody sees you by it.".into(), String::new()),
+        };
+        let h = pen.height(&says, side.w);
+        pen.para(side.top(h + 2.), Al::Mid, &says, TEXT, On::Shade);
+        if let Work::Bind(s) = j.work && w.player.weapon.info().balls == 0 {
+            let (new, old) = (does(s.hone().expect("it is on the bench")), now(w));
+            for (name, a, b, words) in [("Bite", new.bite, old.bite, ["duller", "sharper"]), ("Weight", new.heft, old.heft, ["lighter", "heavier"]), ("Lasts", new.lasts, old.lasts, ["less long", "longer"])] {
+                let at = side.top(13.);
+                pen.line(r(at.x, at.y, 40., 11.), Al::Left, name, DIM, On::Shade);
+                // What it would be, over a mark where it is now.
+                let long = (at.w - 40. - 62.).max(20.);
+                let k = |v: f32| (long * (v / 2.5).clamp(0., 1.)).round();
+                let bar = r(at.x + 40., at.y + 3., long, 5.);
+                pen.rect(bar.inset(-1.), INK);
+                pen.rect(r(bar.x, bar.y, k(a), bar.h), PALE);
+                pen.rect(r(bar.x + k(b) - 1., bar.y - 2., 3., bar.h + 4.), INK);
+                pen.rect(r(bar.x + k(b), bar.y - 1., 1., bar.h + 2.), ORANGE);
+                let same = (a - b).abs() < 0.03;
+                let x = bar.right() + 5.;
+                if !same { pen.icon(if a > b { Icon::ArrowU } else { Icon::ArrowD }, x, at.y + 3.); }
+                pen.line(r(x + 10., at.y, 48., 11.), Al::Left, if same { "the same" } else { words[(a > b) as usize] }, TEXT, On::Shade);
+            }
+        }
+        side.top(2.);
+        let note = match &j.can { Err(why) => why.clone(), Ok(()) => more };
+        pen.para(side, Al::Mid, &note, if j.can.is_ok() { DIM } else { ORANGE }, On::Shade);
+
+        if let Some(i) = chosen {
+            let j = &jobs[i];
+            if self.accept_job(j) {
+                acts.push(Action::Work(j.work));
+                // Mended, there may be an edge to see to; anything else is what they came for.
+                if !matches!(j.work, Work::Mend { .. }) { acts.push(Action::Pause(false)); }
+            }
+        }
+        if look < jobs.len() { self.glow_frame(pen, ctx.dt); }
+        self.end_window(pen);
+        if self.footer(ctx, pen, if self.nav.focus == DO { verb } else { "Do it" }, "Leave it") { self.leave(acts); }
+    }
+    fn accept_job(&mut self, j: &Job) -> bool { self.nav.sounds.push(if j.can.is_ok() { 1 } else { 3 }); j.can.is_ok() }
+}

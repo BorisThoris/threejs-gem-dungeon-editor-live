@@ -1,0 +1,74 @@
+//! What somebody who has never been down can meet within the first few rooms, over many seeds.
+
+use gem_core::map::*;
+use gem_core::*;
+use gem_matter::Stuff;
+
+const SEEDS: u32 = 200;
+/// Doors from the way in.
+const FEW: i32 = 2;
+
+/// Something that spills, something that burns, armour, a place to forge, something to bind there, ether for a power.
+fn meets(w: &World) -> [bool; 6] {
+    let f = &w.floor;
+    let near = |x: f32, y: f32| { let r = f.room_of(x, y); r >= 0 && f.rooms[r as usize].dist <= FEW };
+    let things: Vec<&Thing> = f.things.iter().filter(|t| !t.gone && near(t.x, t.y)).collect();
+    let holds: Vec<Stuff> = things.iter().filter_map(|t| props::holds(t)).collect();
+    let lies = |is: fn(Stuff) -> bool| w.pools.cells.iter().chain(&w.growth.cells).any(|c| { let p = w.pools.spot(c.at); is(c.stuff) && near(p.0, p.1) });
+    let burns: fn(Stuff) -> bool = |s| s.row().tinder >= 0.8;
+    let mobs: Vec<&Mob> = w.mobs.iter().filter(|m| near(m.x, m.y) && ether::parts(m.kind) && m.kind != MobKind::Warden).collect();
+    [
+        !holds.is_empty() || lies(|s| s.row().flow.is_some()), holds.iter().any(|s| burns(*s)) || lies(burns) || things.iter().any(|t| t.kind == ThingKind::Web),
+        mobs.iter().any(|m| m.armour() > 0. && m.clad) || w.lost.iter().any(|l| l.suit.is_some() && near(l.at.0, l.at.1)),
+        things.iter().any(|t| matches!(t.kind, ThingKind::Brazier | ThingKind::Forge | ThingKind::Anvil)),
+        things.iter().any(|t| matches!(t.kind, ThingKind::Crate | ThingKind::Table | ThingKind::Shelf | ThingKind::Barrel | ThingKind::Vein | ThingKind::Pillar)) || mobs.iter().any(|m| m.kind == MobKind::Bonehand),
+        mobs.iter().map(|m| ether::weight(m)).sum::<f32>() >= powers::Power::ALL.iter().map(|p| p.cost()).fold(f32::MAX, f32::min),
+    ]
+}
+const NAMES: [&str; 6] = ["spills", "burns", "armour", "forge", "edge stuff", "ether"];
+
+#[test]
+fn what_the_first_rooms_have() {
+    let mut n = [0; 6];
+    let mut rooms = 0;
+    for seed in 0..SEEDS {
+        let w = World::new(seed, Delver::ALL[0]);
+        rooms += w.floor.rooms.iter().filter(|r| r.dist <= FEW).count();
+        for (n, has) in n.iter_mut().zip(meets(&w)) { *n += has as u32; }
+    }
+    println!("{SEEDS} seeds, {:.1} rooms within {FEW} doors", rooms as f32 / SEEDS as f32);
+    for (k, n) in NAMES.iter().zip(n) { println!("{k:>10}: {:.0}%", n as f32 * 100. / SEEDS as f32); }
+}
+
+/// Plates lie near the way in of every first floor, the same ones in the same place every time, on nothing and in nobody's way.
+#[test]
+fn a_dead_mans_plates_are_near_the_way_in_and_block_nothing() {
+    let mut none = 0;
+    for seed in 0..SEEDS {
+        let w = World::new(seed, Delver::ALL[0]);
+        w.audit().unwrap_or_else(|e| panic!("seed {seed}: {e}"));
+        // The floor is as it was drawn.
+        let plain = Floor::generate(seed, 1, Options::default());
+        assert!(w.floor.things.len() == plain.things.len() && w.floor.tiles == plain.tiles && w.floor.steps(w.floor.start) == plain.steps(plain.start), "seed {seed}");
+        let suits: Vec<&lost::Lost> = w.lost.iter().filter(|l| l.suit.is_some()).collect();
+        if suits.is_empty() { none += !meets(&w)[2] as u32; continue; }
+        let l = suits[0];
+        assert!(suits.len() == 1 && l.rests && w.floor.flags[w.floor.idx(l.at.0, l.at.1)] & SOLID == 0, "seed {seed}");
+        assert!(w.floor.steps(w.floor.start)[w.floor.idx(l.at.0, l.at.1)] < u16::MAX, "seed {seed}");
+        let again = World::new(seed, Delver::ALL[0]);
+        assert_eq!((again.lost[0].at.0, again.lost[0].at.1, again.lost[0].body.worn), (l.at.0, l.at.1, l.body.worn));
+        // It can be put on, and stops a blow.
+        if seed % 20 == 0 {
+            let mut w = w;
+            (w.phase, w.player.x, w.player.y) = (Phase::Play, w.lost[0].at.0, w.lost[0].at.1);
+            w.step(&Input::default());
+            w.step(&Input { use_: true, ..Default::default() });
+            assert!(w.player.gear.armour() > 0., "seed {seed}: {:?}", w.prompt);
+        }
+    }
+    println!("{none} of {SEEDS} seeds have no armour near the way in");
+    assert!(none * 20 <= SEEDS, "{none}");
+}
+/// Further down, and the second time round, it is as it always was.
+#[test]
+fn nothing_is_put_down_further_in() { for seed in 0..20 { assert!(World::lab_on(Floor::generate(seed, 2, Options::default())).lost.is_empty()); } }

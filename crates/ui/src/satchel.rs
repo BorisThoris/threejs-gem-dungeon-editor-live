@@ -145,13 +145,16 @@ impl Ui {
             pen.line(r(left.x + 16., y, left.w - 16., 8.), Al::Left, &format!("{:.0} ether", p.ether.floor()), DIM, On::Shade);
             y += 13.;
         }
-        // What has been gathered: a tube of each, marked off in edges.
-        if y + 9. <= left.bottom() - 21. {
+        // What has been gathered: the sign of each, over a tube marked off in edges where there is room for that.
+        if y + 8. <= left.bottom() - 21. {
             let holds = gem_core::tuning::craft::STORE_HOLDS as f32;
             for (i, (stuff, n)) in p.craft.store.all().enumerate() {
-                let (at, c) = (r(left.x + 2. + i as f32 * 22., y, 20., 7.), gem_core::craft::edge_rgb(stuff));
+                let x = left.x + 2. + i as f32 * 22.;
+                pen.icon(crate::forge::sign(stuff), x + 6., y);
+                if y + 15. > left.bottom() - 21. { continue; }
+                let (at, c) = (r(x, y + 9., 20., 6.), gem_core::craft::edge_rgb(stuff));
                 pen.rect(at, INK);
-                pen.rect(r(at.x + 1., at.y + 1., (18. * n as f32 / holds).ceil(), 5.), [c[0], c[1], c[2], 255]);
+                pen.rect(r(at.x + 1., at.y + 1., (18. * n as f32 / holds).ceil(), 4.), [c[0], c[1], c[2], 255]);
                 for k in 1..3 { pen.rect(r(at.x + 1. + k as f32 * 6., at.y + 1., 1., 2.), INK); }
             }
         }
