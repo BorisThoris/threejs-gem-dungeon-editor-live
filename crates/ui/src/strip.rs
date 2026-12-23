@@ -186,7 +186,8 @@ impl Ui {
         // What it can be spent on, on a tab of its own; dark while there is too little in it.
         if !touch {
             let gw = bind_glyph(pen, ctx, s, Bind::Power, 0., 0., false);
-            let tab = r((l.ether.mid().0 - (gw + 13.) / 2.).round(), l.y - 14., gw + 13., 13.);
+            // A long name for a key grows away from the face.
+            let tab = r((l.ether.mid().0 - (gw + 13.) / 2.).min(l.ether.right() - gw - 13.).round(), l.y - 14., gw + 13., 13.);
             bind_glyph(pen, ctx, s, Bind::Power, tab.x, tab.y, true);
             pen.icon_tint(power_icon(w), tab.x + gw + 4., tab.y + 3., if p.ether >= p.craft.power.cost() { WHITE } else { [110, 102, 116, 255] });
         }
