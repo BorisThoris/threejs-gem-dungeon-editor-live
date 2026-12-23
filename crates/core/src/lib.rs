@@ -2,6 +2,7 @@
 
 pub mod appetite;
 pub mod bench;
+pub mod beings;
 pub mod blame;
 pub mod bot;
 pub mod building;
@@ -30,12 +31,17 @@ pub mod props;
 pub mod salvage;
 mod save;
 pub mod scene;
+pub mod secrets;
 pub mod sim;
 pub mod state;
 pub mod stress;
 pub mod tries;
 pub mod tuning;
 pub mod wet;
+pub mod tread;
+pub mod traces;
+pub mod smoke;
+pub mod groan;
 pub mod why;
 
 pub use data::*;

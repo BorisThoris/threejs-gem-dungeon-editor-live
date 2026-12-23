@@ -80,8 +80,8 @@ impl World {
         };
         let mut w = World {
             seed, cycle: 0, delver, floor: Floor::generate(seed, 1, Options::default()), depth: 1, phase: Phase::Play, phase_t: 0., time: 0., dwell: 0.,
-            player, grains: vec![], fires: vec![], building: Default::default(), pools: Default::default(), props: vec![], lost: vec![], met: 0, growth: Default::default(), mobs: vec![], lights: vec![], alarm: 0., heat: 0., warden_says: "", toll: 0, prompt: None, notice: String::new(), notice_at: -99.,
-            mapped: false, lore: lore_for(seed), arena: None, boss: None, memory: None, stats: Stats::default(), ended_by: "", deeds: vec![], events: vec![], sim: Hidden::default(),
+            player, grains: vec![], fires: vec![], building: Default::default(), pools: Default::default(), props: vec![], lost: vec![], met: 0, growth: Default::default(), mobs: vec![], lights: vec![], secrets: Default::default(), alarm: 0., heat: 0., warden_says: "", toll: 0, prompt: None, notice: String::new(), notice_at: -99.,
+            mapped: false, lore: lore_for(seed), arena: None, boss: None, memory: None, stats: Stats::default(), ended_by: "", deeds: vec![], events: vec![], tread: Default::default(), traces: Default::default(), smoke: Default::default(), sim: Hidden::default(),
         };
         w.sim.lore_seed = seed;
         w.know(Item::Bomb);
@@ -136,6 +136,7 @@ impl World {
         self.props.clear();
         self.lost.clear();
         self.pools = crate::wet::Pools::dry(&self.floor, self.pools.rev);
+        self.senses_open();
         for s in self.floor.spawns.clone() {
             // Further down more of them were gaoler's men.
             let clad = s.kind == MobKind::Bonehand && depth > 1 && (s.x as u32 * 7 + s.y as u32 * 13).wrapping_add(self.seed) % 6 < depth;
@@ -147,6 +148,8 @@ impl World {
         self.lay_out();
         self.growth_lay();
         self.appetite_people();
+        self.being_settle();
+        self.hide_secrets();
         if !self.mobs.iter().any(|m| m.kind == MobKind::Warden) { self.player.ether = (self.player.ether + std::mem::take(&mut self.sim.stolen)).min(crate::tuning::ether::ETHER_MAX); }
         if depth > FLOORS {
             let hp = BOSS_HP * power(self.cycle);
@@ -177,11 +180,11 @@ impl World {
     }
 
     pub(crate) fn spawn(&mut self, kind: MobKind, x: f32, y: f32) -> &mut Mob {
-        let hp = match kind { MobKind::Warden => WARDEN_HP, MobKind::Harrier => HARRIER_HP, MobKind::Bonehand => BONE_HP, MobKind::Husk => crate::tuning::ether::HUSK_HP, MobKind::Crown => BOSS_HP, _ => 1 } * power(self.cycle);
+        let hp = match kind { MobKind::Warden => WARDEN_HP, MobKind::Harrier => HARRIER_HP, MobKind::Bonehand => BONE_HP, MobKind::Husk => crate::tuning::ether::HUSK_HP, MobKind::Crown => BOSS_HP, _ => crate::beings::nature(kind).map_or(1, |n| n.hp) } * power(self.cycle);
         let id = self.sim.next_id;
         self.sim.next_id += 1;
         let face = self.rng().between(-3.1, 3.1);
-        let mode = match kind { MobKind::Bonehand => Mode::Sleep, MobKind::Warden | MobKind::Rat | MobKind::Louse | MobKind::Stoat | MobKind::Moth => Mode::Wander, MobKind::Harrier | MobKind::Cutpurse => Mode::Away, _ => Mode::Idle };
+        let mode = match kind { k if crate::beings::nature(k).is_some_and(|n| n.sleeps) => Mode::Sleep, MobKind::Bonehand => Mode::Sleep, MobKind::Warden | MobKind::Rat | MobKind::Louse | MobKind::Stoat | MobKind::Moth => Mode::Wander, MobKind::Harrier | MobKind::Cutpurse => Mode::Away, _ => Mode::Idle };
         self.mobs.push(Mob {
             id, kind, x, y, px: x, py: y, h: 0., face: if matches!(kind, MobKind::Keeper | MobKind::Crown) { 1.57 } else { face }, mode, t: 0., hp, max_hp: hp,
             moving: false, hurt_until: 0., since: 1., room: self.floor.room_of(x, y), gone: matches!(kind, MobKind::Harrier | MobKind::Cutpurse), v: if kind == MobKind::Sentry { face } else { 0. },
@@ -314,6 +317,7 @@ impl World {
         self.why_mark("creatures");
         self.ether_step();
         self.why_mark("body heat");
+        self.senses_step();
         self.boss();
         self.hear();
         self.heat();
@@ -370,6 +374,7 @@ impl World {
         if self.sim.stride > if run { 1.25 } else { 0.9 } {
             self.sim.stride = 0.;
             self.emit(if wet { Ev::Splash } else { Ev::Step }, x, y, run as u8 as f32);
+            self.tread_mine();
             let r = if run { noise::SPRINT } else if wet { noise::SPLASH * 0.6 } else { noise::WALK };
             let soft = self.growth_hush(x, y);
             let gear = &self.player.gear;
@@ -523,6 +528,7 @@ impl World {
             else if lit { let (tx, ty) = (t.x, t.y); self.ignite_by(tx, ty, 0., crate::blame::Spark::You); }
             else { let cut = self.aimed(a, thrust); self.chip(i, damage, a, cut); }
         }
+        if shove && !any { self.heaves(reach); }
         if !stopped && !shove { any |= self.hew(damage, reach.min(WALL_REACH), thrust); }
         if !shove { self.growth_cut(reach, arc.to_radians()); }
         if any { self.noise(x, y, noise::HIT, true); }
@@ -566,7 +572,7 @@ impl World {
         }
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
-        if let Some((x, y)) = charge { self.arc(x, y); }
+        if let Some((x, y)) = charge { self.being_charged(x, y); self.arc(x, y); }
     }
     /// Ether out of a gun is a charge: where it comes down in something wet, it is everywhere that is wet.
     fn comes_down(&self, x: f32, y: f32, face: f32) -> (f32, f32) {
@@ -589,7 +595,7 @@ impl World {
         if t.gone { return; }
         t.gone = true;
         let (x, y, room) = (t.x, t.y, t.room);
-        let of = match t.kind { ThingKind::Barrel => gem_matter::Figure::Barrel, ThingKind::Crate => gem_matter::Figure::Crate, ThingKind::Table => gem_matter::Figure::Table, ThingKind::Shelf => gem_matter::Figure::Shelf, ThingKind::Tub => gem_matter::Figure::Tub, ThingKind::Cask => gem_matter::Figure::Cask, ThingKind::Sac => gem_matter::Figure::Sac, ThingKind::Sporecap => gem_matter::Figure::Sporecap, _ => gem_matter::Figure::Urn };
+        let of = match t.kind { ThingKind::Barrel => gem_matter::Figure::Barrel, ThingKind::Crate => gem_matter::Figure::Crate, ThingKind::Table => gem_matter::Figure::Table, ThingKind::Shelf => gem_matter::Figure::Shelf, ThingKind::Tub => gem_matter::Figure::Tub, ThingKind::Cask => gem_matter::Figure::Cask, ThingKind::Sac => gem_matter::Figure::Sac, ThingKind::Sporecap => gem_matter::Figure::Sporecap, _ => crate::props::stance(t).map_or(gem_matter::Figure::Urn, |s| s.0) };
         let stores = matches!(t.kind, ThingKind::Barrel | ThingKind::Crate | ThingKind::Urn);
         if t.solid { self.solidify(x, y, false); }
         self.spill_out(i);
@@ -1099,6 +1105,7 @@ impl World {
             let (x, y, state) = (t.x, t.y, t.state);
             match t.kind {
                 Charges => if self.player.charges < CHARGES_MAX && (self.player.x - x).hypot(self.player.y - y) < 0.75 { let n = t.n; self.floor.things[i].gone = true; self.add_charges(n); }
+                Slip => if (self.player.x - x).hypot(self.player.y - y) < 0.75 { self.reads_slip(i); }
                 Spikes | Flag | Dart => {
                     let on = |bx: f32, by: f32| (bx - x).abs() < 0.55 && (by - y).abs() < 0.55;
                     let me = on(self.player.x, self.player.y);
@@ -1221,6 +1228,7 @@ impl World {
     pub(crate) fn boom(&mut self, x: f32, y: f32) {
         self.emit(Ev::Boom, x, y, BOMB_RADIUS);
         self.shatter(x, y, BOMB_RADIUS);
+        self.chars(x, y, BOMB_RADIUS * 0.6, 255.);
         self.noise(x, y, noise::BOMB, false);
         let hits = |w: &World, bx: f32, by: f32| (bx - x).hypot(by - y) < BOMB_RADIUS && clear(&w.floor, x, y, bx, by, true);
         if hits(self, self.player.x, self.player.y) { self.hurt("your own bomb", x, y); }
@@ -1246,6 +1254,7 @@ impl World {
             if t.gone || d > BOMB_RADIUS { continue; }
             if is_breakable(t.kind) { self.smash(i); }
             else if holds_roof(t.kind) { if d < PILLAR_BLAST && clear(&self.floor, x, y, t.x, t.y, false) { self.give_way(i); } }
+            else if in_stone(t.kind) { if d < PILLAR_BLAST && clear(&self.floor, x, y, t.x, t.y, false) { if t.kind == ThingKind::Ore { self.torn_out(i, crate::tuning::secrets::BOMB); } else { self.smash(i); } } }
             else if t.kind == ThingKind::Flag && t.state < 2 { let t = &mut self.floor.things[i]; (t.state, t.t, t.on) = (2, 0., true); }
             else if t.kind == ThingKind::Bomb && t.on && t.t > 0.12 { self.floor.things[i].t = 0.12; }
         }
@@ -1388,9 +1397,9 @@ impl Mob {
     /// Knocked back into the start of its stagger, whatever it was at.
     pub fn reel(&mut self, long: f32) { self.leave(self.act()); self.mode = Mode::Stagger; self.t = 0.; self.timer = long; }
     /// Can be struck.
-    pub fn fightable(&self) -> bool { !self.gone && self.mode != Mode::Dead && matches!(self.kind, MobKind::Warden | MobKind::Bonehand | MobKind::Harrier | MobKind::Cutpurse | MobKind::Rat | MobKind::Keeper | MobKind::Husk | MobKind::Louse | MobKind::Stoat | MobKind::Crown) }
+    pub fn fightable(&self) -> bool { !self.gone && self.mode != Mode::Dead && (crate::beings::made(self.kind) || matches!(self.kind, MobKind::Warden | MobKind::Bonehand | MobKind::Harrier | MobKind::Cutpurse | MobKind::Rat | MobKind::Keeper | MobKind::Husk | MobKind::Louse | MobKind::Stoat | MobKind::Crown)) }
     /// Opens doors and blocks doorways.
-    pub fn walks(&self) -> bool { matches!(self.kind, MobKind::Warden | MobKind::Bonehand | MobKind::Cutpurse | MobKind::Rat | MobKind::Husk | MobKind::Louse | MobKind::Stoat) }
+    pub fn walks(&self) -> bool { crate::beings::made(self.kind) || matches!(self.kind, MobKind::Warden | MobKind::Bonehand | MobKind::Cutpurse | MobKind::Rat | MobKind::Husk | MobKind::Louse | MobKind::Stoat) }
     /// Has feet on the ground now, for things that bite feet.
     pub fn grounded(&self) -> bool { !self.gone && !matches!(self.mode, Mode::Dead | Mode::Sleep) && (self.walks() || self.kind == MobKind::Harrier && (self.mode == Mode::Down || self.flag)) }
 }

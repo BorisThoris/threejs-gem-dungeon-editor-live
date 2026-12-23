@@ -20,11 +20,12 @@ struct Globals {
     movers: array<vec4f, 8>, // x, y, radius, height of bodies that throw shadows
     wet: vec4f,    // 1 while the inspector's lens is up; seconds since a charge ran through the pools;
                    // 1 when nothing is to stir; 1 when no light is to flicker, and 2 more for high contrast
+    air: vec4f,    // how thickly smoke is to be drawn, 0 when there is none; the time it drifts by
 }
 @group(0) @binding(0) var<uniform> g: Globals;
 @group(0) @binding(1) var atlas_color: texture_2d<f32>;
 @group(0) @binding(2) var atlas_aux: texture_2d<f32>;
-// What lies on the floor, cell by cell; a row of what each stuff looks like (pools.rs); then the tiles, r: solid,
+// What lies on the floor, cell by cell; a row of what each stuff looks like (pools.rs); then the tiles, r: solid if over a half, else smoke under the ceiling,
 // g: furniture's height / 8, b: height of the opening overhead / 8.
 @group(0) @binding(3) var ground: texture_2d<f32>;
 const CELLS: f32 = 4.0;
@@ -116,6 +117,18 @@ fn band(l: vec3f, dots: f32) -> vec3f {
 }
 
 fn tile_at(t: vec2i) -> vec4f { return textureLoad(ground, clamp(t, vec2i(0), vec2i(g.out_.zw) - 1) + vec2i(0, i32(CELLS) * MAP + 1), 0); }
+
+/// How thick the smoke is at a point, 0 to 1. It hangs under the ceiling and comes lower the more of it there is.
+fn smoke_at(p: vec3f) -> f32 {
+    let c = p.xy - 0.5; let i = vec2i(floor(c)); let f = c - floor(c);
+    let a = tile_at(i); let b = tile_at(i + vec2i(1, 0)); let d = tile_at(i + vec2i(0, 1)); let e = tile_at(i + vec2i(1, 1));
+    let near = vec4f((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);
+    let open = step(vec4f(a.r, b.r, d.r, e.r), vec4f(0.5)) * near;
+    let much = dot(open, vec4f(a.r, b.r, d.r, e.r)) * 2.2 / max(dot(open, vec4f(1.0)), 0.05);
+    let under = tile_at(vec2i(floor(p.xy))).b * 8.0 - p.z;
+    let thick = much * much;
+    return thick * (1.0 - smoothstep(0.25 + 0.9 * much, 0.7 + 1.9 * much, under));
+}
 
 /// How much light gets from b to a: a walk over the tile grid, the one the rules use (`nav::clear`), with height added:
 /// a ray also has to pass under every lintel, under a door that is only part way up, and over low furniture.

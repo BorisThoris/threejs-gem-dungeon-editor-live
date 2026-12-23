@@ -210,10 +210,16 @@ impl Fx {
             Ev::WardenStep => { self.burst(DUST, 6, x, y, 0.05, 1.6, 0.8); self.shake(if n > 0.5 { 0.10 } else { 0.05 }); }
             Ev::WardenSpots => { self.ring(x, y, 0.3, 2.6, 0.5, [255, 70, 30], 1.6); self.shake(0.3); }
             // Dust from under it, before it comes.
+            Ev::Hollow => for _ in 0..(3. * n) as u32 { self.puff(x, y, e.h, 2., 6., 1.1, 0.35, [132, 124, 114], 0.25); },
+            Ev::Shift => self.burst(DUST, 5, x, y, 0.1, 0.9, 0.5),
             Ev::Gather => self.burst(DUST, 10, x, y, 0.1, 1.2, 0.5),
             Ev::WardenSwing | Ev::KeeperSwing | Ev::BoneSwing => { self.burst(DUST, 8, x, y, 0.2, 2.4, 0.8); self.shake(0.2); }
             Ev::WardenStagger | Ev::KeeperKneels => { self.burst(SPARK, 22, x, y, 1.6, 4.4, 3.); self.shake(0.35); }
             Ev::WardenRout => { self.burst(EMBER, 60, x, y, 1.4, 4., 4.); self.flash(x, y, 1.6, 6., [2.6, 0.9, 0.3], 0.5); self.shake(0.5); }
+            Ev::Grind if e.n != gem_core::beings::TREADS => { self.burst(DUST, 18, x, y, 0.2, 2.2, 1.); self.burst(CHIP, 8, x, y, 0.2, 1.6, 2.2); self.shake(0.45); }
+            Ev::Grind => { self.burst(DUST, 4, x, y, 0.05, 1., 0.5); self.shake(0.08); }
+            Ev::Ratchet if e.n == gem_core::beings::OWN => self.burst(SPARK, 14, x, y, 1.2, 2.4, 1.6),
+            Ev::Slosh if e.n != gem_core::beings::TREADS => self.burst(WATER, 14, x, y, 0.3, 2.2, 2.),
             Ev::BoneRise => { self.burst(DUST, 14, x, y, 0.1, 1.2, 1.2); self.burst(CHIP, 6, x, y, 0.1, 1.2, 2.6); }
             Ev::Reap => self.burst(LEAF, (4. + n * 0.6).min(30.) as usize, x, y, 0.35, 2., 2.2),
             Ev::Swell => self.ring(x, y, 0.2, SPORES, CAP_SWELLS, [240, 130, 90], 0.7),

@@ -130,6 +130,8 @@ pub struct World {
     /// What the Warden is doing, in words; empty when there is none.
     pub warden_says: &'static str,
     pub toll: i32, pub prompt: Option<Prompt>,
+    /// What is there to be found. See `crate::secrets`.
+    pub secrets: crate::secrets::Secrets,
     /// The newest line of narration, and when it was said.
     pub notice: String, pub notice_at: f32,
     pub mapped: bool, pub lore: Lore,
@@ -139,6 +141,10 @@ pub struct World {
     pub deeds: Vec<Deed>,
     /// Drained by the shell every frame.
     pub events: Vec<Event>,
+    /// What feet and fire and water have left behind them, and the smoke under the ceiling: for eyes and ears only.
+    pub tread: crate::tread::Treads,
+    pub traces: crate::traces::Traces,
+    pub smoke: crate::smoke::Smoke,
     pub(crate) sim: crate::sim::Hidden,
 }
 
@@ -212,6 +218,22 @@ pub enum Ev {
     /// A power has done something there; and another one comes to hand. n: which.
     Worked,
     PowerTurns,
+    /// A golem: stone going over stone. For this and the next two, n is as `beings::WAKES` and what follows it.
+    Grind,
+    /// A clockwork guard.
+    Ratchet,
+    /// A slime.
+    Slosh,
+    /// A wall is struck and there is nothing behind it. n: 1 on the place, less beside it.
+    Hollow,
+    /// Furniture or stone is jogged. n: 1 if something in it moves. cells: its Figure.
+    Shift,
+    /// What is spilt runs away into a crack.
+    Seep,
+    /// A creature's foot comes down. n: how much of that foot there is, 0 to 1, or -1 for one that drags itself. cells: its id.
+    Tread,
+    /// Something that has not long to stand says so. n: its Stuff, and after the point how far gone it is.
+    Groan,
     /// The Crown has lost a plate. n: the `Zone` it lay over.
     CrownLoses,
     /// The Crown sets off with its head down (n: 0), or runs into something that does not give (1).

@@ -254,7 +254,7 @@ impl Ether {
             let n = self.due(f.heat * 90., dt);
             self.spray(n, [x, y, g + 0.02], 0.4, 0.3, 0.3, Kind::Flame, &FIRE, 1., (1.4, 2.6));
             let n = self.due(f.heat * 5., dt);
-            if !now.calm { self.spray(n, [x, y, g + 0.3], 0.3, 1.2, 2.4, Kind::Spark, &FIRE, 1., (1.2, 2.4)); }
+            if !now.calm { self.spray(n, [x, y, g + 0.3], 0.3, 1.2, 2.4, Kind::Spark, &FIRE, 1., (2.8, 4.6)); }
         }
         // What stands out of the Crown's open breast.
         if let Some(a) = w.arena.as_ref().filter(|a| w.boss.is_some() && w.time >= a.from) {
