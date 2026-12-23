@@ -558,7 +558,7 @@ impl World {
         }
     }
     /// A thief that is shaken lets go of what it took.
-    pub(crate) fn lets_go(&mut self, m: &mut Mob) { if m.kind == MobKind::Cutpurse && std::mem::take(&mut m.flag) { let room = self.floor.room_of(m.x, m.y).max(0) as usize; self.floor.add_thing(ThingKind::Gem, m.x, m.y, room); } }
+    pub(crate) fn lets_go(&mut self, m: &mut Mob) { if m.kind == MobKind::Cutpurse && m.lets_go() { let room = self.floor.room_of(m.x, m.y).max(0) as usize; self.floor.add_thing(ThingKind::Gem, m.x, m.y, room); } }
 
     fn sentry(&mut self, m: &mut Mob) {
         m.v = (m.v + SENTRY_SPIN * DT).rem_euclid(PI * 2.);
@@ -651,7 +651,7 @@ impl World {
     }
 
     pub(crate) fn die(&mut self, m: &mut Mob) {
-        let carrying = m.kind == MobKind::Cutpurse && std::mem::take(&mut m.flag);
+        let carrying = m.kind == MobKind::Cutpurse && m.lets_go();
         self.fall(m);
         m.set(Mode::Dead);
         m.hp = 0;

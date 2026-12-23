@@ -140,7 +140,7 @@ fn whoever_has_spent_it_all_is_let_by_and_owes_the_rest() {
     uses(&mut payer, stair);
     assert!(beside(&mut w, stair));
     let (text, ok) = says(&w);
-    assert!(ok && text.contains("owing 3"), "{text}");
+    assert!(ok && text.contains("owe 3"), "{text}");
     press(&mut w);
     assert_eq!((w.depth, w.player.gems, w.player.owed, w.toll), (2, 0, 3, toll_for(2) + 3));
     assert!(w.alarm > payer.alarm, "it is known below: {} and {}", w.alarm, payer.alarm);
@@ -212,7 +212,7 @@ fn a_wasted_bomb_is_not_the_end() {
     let was = w.alarm;
     assert!(beside(&mut w, him));
     let (text, ok) = says(&w);
-    assert!(ok && text.contains("slate"), "{text}");
+    assert!(ok && text.contains("you owe"), "{text}");
     press(&mut w);
     assert_eq!((w.player.items.iter().filter(|i| **i == Item::Bomb).count(), w.player.owed, w.toll), (1, BOMB_PRICE, toll_for(3) + BOMB_PRICE));
     assert!(w.alarm > was);
