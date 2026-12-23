@@ -254,7 +254,7 @@ impl Ether {
             let n = self.due(f.heat * 90., dt);
             self.spray(n, [x, y, g + 0.02], 0.4, 0.3, 0.3, Kind::Flame, &FIRE, 1., (1.4, 2.6));
             let n = self.due(f.heat * 5., dt);
-            self.spray(n, [x, y, g + 0.3], 0.3, 1.2, 2.4, Kind::Spark, &FIRE, 1., (1.2, 2.4));
+            if !now.calm { self.spray(n, [x, y, g + 0.3], 0.3, 1.2, 2.4, Kind::Spark, &FIRE, 1., (1.2, 2.4)); }
         }
         for l in w.lights.iter().filter(|l| matches!(l.kind, LightKind::Torch | LightKind::Brazier) && near(l.x, l.y)) {
             let (rate, wide) = if l.kind == LightKind::Torch { (24., 0.035) } else { (55., 0.14) };

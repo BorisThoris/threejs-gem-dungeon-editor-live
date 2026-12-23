@@ -132,6 +132,15 @@ const GRAINS: f32 = 24.0; // to a tile
 fn pool(c: vec2i) -> vec4f { return textureLoad(ground, clamp(c, vec2i(0), vec2i(i32(CELLS) * MAP - 1)), 0) * vec4f(255.0, 1.0, 1.0, 1.0); }
 fn name_of(stuff: f32, k: i32) -> vec4f { return textureLoad(ground, vec2i(i32(stuff - 0.5) * 3 + k, i32(CELLS) * MAP), 0); }
 
+/// Stripes for what is slick, dots for what carries a charge, a mesh for what sets fire and squares for what eats.
+fn weave(q: vec2f, how: f32) -> bool {
+    let k = i32(how * 4.0 + 0.5); let p = vec2i(q);
+    if (k == 1) { return (p.x + p.y) % 6 < 2; }
+    if (k == 2) { return p.x % 6 < 2 && (p.y + (p.x / 6 % 2) * 3) % 6 < 2; }
+    if (k == 3) { return p.x % 6 == 0 || p.y % 6 == 0; }
+    return k == 4 && (p.x / 4 + p.y / 4) % 2 == 0;
+}
+
 fn lying(at: vec2f, water: bool, floor_: vec3f, ao: f32) -> Lying {
     var o: Lying;
     o.is = false; o.over = 0.0; o.marked = false; o.glow = 0.0; o.gloss = 0.0; o.n = vec3f(0.0, 0.0, 1.0); o.color = floor_;
@@ -142,7 +151,8 @@ fn lying(at: vec2f, water: bool, floor_: vec3f, ao: f32) -> Lying {
     let what = round(vec4f(a.r, b.r, d.r, e.r)); let deep = vec4f(a.g, b.g, d.g, e.g);
     let struck = vec4f(a.b, b.b, d.b, e.b);
     let near = vec4f((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);
-    let time = g.eye.w;
+    let still = g.wet.z > 0.5; let plain = g.wet.w >= 1.5; let even = still || g.wet.w - select(0.0, 2.0, plain) > 0.5;
+    let time = select(g.eye.w, 0.0, still);
     let charge = dot(near, struck) * step(0.45, dot(near, struck)) * (1.0 - smoothstep(0.12, 0.32, g.wet.y));
     if (any(what > vec4f(0.5)) && !water) {
         // Whichever stuff there is most of round here, and how much: cells of one stuff run together, two never mix.
@@ -184,12 +194,16 @@ fn lying(at: vec2f, water: bool, floor_: vec3f, ao: f32) -> Lying {
                 o.color = mix(skin, mix(ink, vec3f(1.0, 0.62, 0.12) * max(ink.r, ink.g), hot * hot * 0.55 * step(0.5, look.a)), hot);
                 o.glow = look.a * (0.06 + 0.38 * hot);
             }
-            if (g.wet.x > 0.5 && seen.a > 0.5) { o.color = to_linear(seen.rgb); o.marked = true; return o; }
+            // What it does, as a pattern: for eyes that cannot go by the colour.
+            let told = weave(q, more.g);
+            if (g.wet.x > 0.5 && seen.a > 0.5) { o.color = to_linear(seen.rgb) * select(1.0, 0.35, told && seen.a > 0.9); o.marked = true; return o; }
+            if (plain && told) { o.color = mix(o.color, select(vec3f(0.0), vec3f(0.5), max(o.color.r, max(o.color.g, o.color.b)) < 0.18), 0.6); }
         }
     }
     if (charge > 0.0) {
-        // Threads that jump from place to place, twenty times a second, over a wash that dies away.
-        let hop = floor(time * 22.0) * 7.31;
+        // Threads that jump from place to place, twenty times a second, over a wash that dies away. They stay where they are
+        // for whoever has asked for no flicker.
+        let hop = select(floor(time * 22.0) * 7.31, 7.31, even);
         let r = abs(noise(q * 0.115 + hop) - 0.5) + 0.35 * abs(noise(q * 0.31 - hop) - 0.5);
         let thread = select(select(0.0, 0.45, r < 0.085), 1.0, r < 0.04);
         o.is = true; o.over = 1.0; o.gloss = 0.0;

@@ -9,11 +9,11 @@ use gem_core::World;
 use gem_core::inspect::Lens;
 use gem_core::map::Tile;
 use gem_core::tuning::wet::CELLS;
-use gem_matter::{Stuff, bank::carries};
+use gem_matter::{Meet, Stuff, bank::{MEETINGS, carries, sears, slick}};
 
 /// Cells across the picture, and down.
 pub const WIDE: usize = MAP * CELLS as usize;
-/// Texels a stuff has in the row under the cells: colour and glow; gloss; its colour through the lens.
+/// Texels a stuff has in the row under the cells: colour and glow; gloss and pattern; its colour through the lens.
 const ROW: usize = 3;
 /// Depths told apart. Few, so that drying seldom crosses from one to the next.
 const DEPTHS: f32 = 12.;
@@ -140,6 +140,11 @@ impl Pools {
     }
 }
 
+/// The pattern a stuff goes by where colour is not enough, as `weave` in the shader numbers them. The bank says which.
+fn weave(s: Stuff) -> u8 {
+    let eats = MEETINGS.iter().any(|m| m.0 == s && m.2 == Meet::Eat);
+    if sears(s) { 3 } else if eats { 4 } else if slick(s) { 1 } else if carries(s) { 2 } else { 0 }
+}
 /// The row under the cells, for one lens.
 fn names(lens: Lens) -> Vec<[u8; 4]> {
     let mut row = vec![[0; 4]; WIDE];
@@ -147,8 +152,9 @@ fn names(lens: Lens) -> Vec<[u8; 4]> {
         let r = s.row();
         let Some(f) = r.flow else { continue };
         to[0] = [f.rgb[0], f.rgb[1], f.rgb[2], r.glow];
-        to[1] = [r.gloss * 17, 0, 0, 0];
-        if let Some(c) = lens::pool(lens, *s) { to[2] = [c[0], c[1], c[2], 255]; }
+        to[1] = [r.gloss * 17, weave(*s) * 63, 0, 0];
+        // Only a colour that stands for the stuff goes with its pattern.
+        if let Some(c) = lens::pool(lens, *s) { to[2] = [c[0], c[1], c[2], if lens == Lens::Stuff { 255 } else { 190 }]; }
     }
     row
 }
@@ -169,6 +175,15 @@ mod tests {
         for c in &mut w.pools.cells { c.deep *= 0.5; }
         assert!(p.follow(Some(&w), 0.01).is_none(), "not looked at every frame");
         assert!(p.follow(Some(&w), 1.).is_some());
+    }
+
+    /// By colour alone some would look alike, so whatever lies on a floor has a pattern too, and what does different things has another.
+    #[test]
+    fn colour_is_never_the_only_sign() {
+        for a in Stuff::ALL.into_iter().filter(|s| s.row().flow.is_some()) {
+            assert!(weave(a) > 0, "{a:?}");
+            for b in Stuff::ALL.into_iter().filter(|s| s.row().flow.is_some()) { if weave(a) == weave(b) { assert_eq!((carries(a), slick(a), sears(a)), (carries(b), slick(b), sears(b)), "{a:?} and {b:?}"); } }
+        }
     }
 
     #[test]
