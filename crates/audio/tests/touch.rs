@@ -9,7 +9,7 @@ use gem_matter::{Figure, Stuff};
 /// What the ears make of one event.
 fn heard(w: &World, e: Event) -> Touch {
     let mut out = None;
-    Listener::default().frame(Some(w), View::default(), &[e], false, 1., 1., DT, |c| if let Cmd::Play { ev, n, .. } = c { if ev == e.kind { out = Some(Touch::of(n)); } });
+    Listener::default().frame(Some(w), View::default(), &[e], false, 1., 1., DT, |c| if let Cmd::Play { ev, n, .. } = c && ev == e.kind { out = Some(Touch::of(n)); });
     out.expect("something was heard")
 }
 fn sound(ev: Ev, t: Touch) -> Vec<f32> {

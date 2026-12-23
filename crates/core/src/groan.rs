@@ -89,13 +89,13 @@ impl World {
     pub fn worn_at(&self, x: f32, y: f32) -> f32 { self.strains().iter().filter(|s| (s.x - x).hypot(s.y - y) < 1.).map(|s| s.gone).fold(0., f32::max) }
 
     pub(crate) fn groan_step(&mut self) {
-        if self.sim.beat % GROAN_EVERY != 0 { return; }
+        if !self.sim.beat.is_multiple_of(GROAN_EVERY) { return; }
         for s in self.strains() {
             // Each has a time of its own, and it runs faster the further gone it is.
             let k = (s.gone - GROANS_FROM) / (1. - GROANS_FROM);
             let apart = GROAN_APART.0 + (GROAN_APART.1 - GROAN_APART.0) * k;
             let steps = ((apart * 60.) as u32 / GROAN_EVERY).max(1);
-            if (self.sim.beat / GROAN_EVERY).wrapping_add(s.who.wrapping_mul(0x9e37_79b1) >> 20) % steps != 0 { continue; }
+            if !(self.sim.beat / GROAN_EVERY).wrapping_add(s.who.wrapping_mul(0x9e37_79b1) >> 20).is_multiple_of(steps) { continue; }
             self.events.push(Event { kind: Ev::Groan, x: s.x, y: s.y, h: s.h, n: s.stuff as usize as f32 + s.gone.min(0.99), cells: 0, mob: None });
             if s.h <= 0. { continue; }
             // Out of the side that can be seen.
