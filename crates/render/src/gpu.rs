@@ -198,8 +198,8 @@ impl Gpu {
             air: crate::air::Pipes {
                 veil: pipe("air veil", &m[12], "veil", &[], &[plain(hdr)], None),
                 lamp: pipe("air lamp", &m[12], "vs_lamp/lamp", &[inst(size_of::<Glow>(), &vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4])], &[blend(hdr, BlendFactor::One, BlendFactor::One)], None),
-                lay: pipe("air lay", &m[12], "lay", &[], &[blend(hdr, BlendFactor::One, BlendFactor::OneMinusSrcAlpha)], depth(false, CompareFunction::Always)),
-                speck: pipe("air speck", &m[12], "vs_speck/speck", &[], &[blend(hdr, BlendFactor::One, BlendFactor::One)], depth(false, CompareFunction::Always)),
+                lay: pipe("air lay", &m[12], "vs_lay/lay", &[], &[blend(hdr, BlendFactor::One, BlendFactor::OneMinusSrcAlpha)], depth(false, CompareFunction::Less)),
+                speck: pipe("air speck", &m[12], "vs_speck/speck", &[], &[blend(hdr, BlendFactor::One, BlendFactor::One)], depth(false, CompareFunction::Less)),
             },
             grass: pipe("grass", &m[11], "fs", &[inst(size_of::<Blade>(), &vertex_attr_array![0 => Float32x4, 1 => Unorm8x4, 2 => Unorm8x4])], &gbuffer, depth(true, CompareFunction::Less)),
             level: pipe("level", &m[0], "fs", &[inst(size_of::<Slab>(), &vertex_attr_array![0 => Float32x4, 1 => Float32x2, 2 => Uint8x4])], &gbuffer, depth(true, CompareFunction::LessEqual)),

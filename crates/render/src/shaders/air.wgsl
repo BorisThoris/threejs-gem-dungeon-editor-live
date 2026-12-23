@@ -34,6 +34,9 @@ fn sees(px: vec2i) -> vec4f {
 }
 
 @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f { return full(i); }
+/// Behind all that is in the player's hands, which lies in the first two hundredths (grain.wgsl), and before the rest.
+const PAST_HANDS: f32 = 0.0205;
+@vertex fn vs_lay(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f { return vec4f(full(i).xy, PAST_HANDS, 1.0); }
 
 /// What the air hides on the way out from the eye, in a; and what it shows by the light that is everywhere.
 @fragment fn veil(@builtin(position) at: vec4f) -> @location(0) vec4f {
@@ -84,12 +87,13 @@ fn sees(px: vec2i) -> vec4f {
     // Ends at nothing where the lamp's light does: there is no edge.
     let fades = (1.0 - k) * (1.0 - k) / (1.0 + 2.5 * k);
     // The lamp in the hand throws its light ahead.
-    let thrown = select(1.0, 0.2 + 0.7 * g.hand_color[0].a * smoothstep(0.3, 1.0, dot(see.xyz, g.fwd.xyz)), m.color.a < 0.0);
-    var back = exp(-got.y - air.thick * s * 0.5);
+    let thrown = select(1.0, 0.35 + 0.9 * g.hand_color[0].a * smoothstep(0.3, 1.0, dot(see.xyz, g.fwd.xyz)), m.color.a < 0.0);
+    // Vapour lets red by sooner than blue: so a flame is redder the more of it lies between.
+    var back = exp(-(got.y + air.thick * s * 0.5) * vec3f(0.6, 1.1, 1.8));
     // By day an eye sees little of a lamp: compose.wgsl.
     if (g.sun.w > 0.5) { back *= 1.0 - 0.9 * min(luma(g.fill.rgb) * 1.6, 1.0); }
-    let much = air.thick * (a1 - a0) / off * fades * thrown * back * got.x * 0.45 * smoothstep(0.2, 3.6, s);
-    return vec4f(m.color.rgb * air.rgb * much / g.out_.y, 0.0);
+    let much = air.thick * (a1 - a0) / off * fades * thrown * got.x * 0.45 * smoothstep(0.2, select(3.6, 2.4, m.color.a < 0.0), s);
+    return vec4f(m.color.rgb * back * air.rgb * much / g.out_.y, 0.0);
 }
 
 /// Whether a pixel of the small picture looks about as far as that.
@@ -118,8 +122,7 @@ fn alike(q: vec2i, own: f32) -> bool {
         sum += textureLoad(t0, q, 0) * w; all += w;
     }
     var c = sum / all;
-    // What is in the hands is this side of it all.
-    c = vec4f(c.rgb * smoothstep(0.5, 1.4, own), min(c.a, 1.0));
+    c.a = min(c.a, 1.0);
     // Nor does light in the air drown what stands behind it, however bright the lamp.
     let up_to = 0.3;
     let full_ = max(c.r, max(c.g, c.b)) * g.out_.y;
@@ -150,7 +153,7 @@ struct Speck { @builtin(position) clip: vec4f, @location(0) @interpolate(flat, e
     let mid = vec2f(at.x, -at.y) / max(at.w, 0.01);
     // One pixel, on the picture's own grid.
     let px = (floor((mid * 0.5 + 0.5) * g.size.xy) + corner(i)) / g.size.xy * 2.0 - 1.0;
-    o.clip = select(vec4f(2.0, 2.0, 0.0, 1.0), vec4f(px.x, -px.y, 0.0, 1.0), at.w > 0.3);
+    o.clip = select(vec4f(2.0, 2.0, 0.0, 1.0), vec4f(px.x, -px.y, PAST_HANDS, 1.0), at.w > 0.3);
     o.p = p; o.z = at.w; o.one = fract(seed.x * 57.0 + seed.y * 13.0);
     return o;
 }
