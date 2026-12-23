@@ -292,7 +292,8 @@ impl World {
             if eats && !self.floor.things[i].on { self.coffer_eaten(i); }
             let Some(p) = self.prop(i) else { continue };
             // The lock is off it before the box is broken, or it is broken.
-            let (falls, sprung) = (p.fell(), p.body.share(Zone::Held) < LOCK_HOLDS);
+            let sprung = p.body.share(Zone::Held) < LOCK_HOLDS;
+            let falls = eats && self.prop_fell(i);
             if falls { self.smash(i); } else if sprung { self.coffer_opens(i); }
         }
     }

@@ -11,10 +11,10 @@ type Tally = [f64; 6];
 
 fn main() {
     let many = std::env::args().nth(1).map_or(60, |s| s.parse::<u32>().unwrap());
-    let threads: Vec<_> = (0..4).map(|t| std::thread::spawn(move || {
+    let threads: Vec<_> = (0..2).map(|t| std::thread::spawn(move || {
         let mut all = [Tally::default(); 3];
         let mut out = 0;
-        for seed in (0..many).filter(|s| s % 4 == t) {
+        for seed in (0..many).filter(|s| s % 2 == t) {
             let mut w = World::new(seed * 7919 + 5, Delver::ALL[seed as usize % Delver::ALL.len()]);
             let mut bot = Bot::new(seed % 2 == 0);
             // Not counted as gone until out of sight for a while.

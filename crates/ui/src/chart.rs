@@ -122,7 +122,7 @@ impl Chart {
         } } }
 
         let ink = |c: [u8; 3], d: [u8; 3]| if style == Style::Sheet { d } else { c };
-        for d in f.doors.iter().filter(|d| door_known(w, d) && d.kind != DoorKind::Crack) {
+        for d in f.doors.iter().filter(|d| door_known(w, d) && !matches!(d.kind, DoorKind::Crack | DoorKind::Arch)) {
             let what = look(w, d);
             if what == DoorLook::Open {
                 let (c, m) = (ink([148, 108, 62], [150, 96, 52]), (k - 1) / 2);

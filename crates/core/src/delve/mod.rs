@@ -5,6 +5,8 @@
 //! every machine.
 
 mod dress;
+pub mod halls;
+pub mod house;
 mod layout;
 mod mingle;
 mod mission;

@@ -66,7 +66,7 @@ fn opened(a: &Args) -> Game {
     game
 }
 
-struct Studio { gfx: Renderer, game: Game, hud: bool, /// Whether what the world was like goes beside every picture.
+struct Studio { gfx: Renderer, game: Game, hud: bool, device: Device, /// Whether what the world was like goes beside every picture.
     sums: bool }
 impl Studio {
     fn new(a: &Args) -> Studio {
@@ -80,7 +80,7 @@ impl Studio {
         let gfx = pollster::block_on(Renderer::with_atlas(&wgpu::Instance::new(d.with_env()), None, size.0, size.1, (w, h, &px), look::atlas(from))).expect("a renderer");
         // Never film on a software renderer.
         assert!(gfx.info().contains("NVIDIA") || a.has("--any-gpu"), "not the graphics card: {}", gfx.info());
-        Studio { gfx, game: opened(a), hud: !a.has("--no-hud"), sums: false }
+        Studio { gfx, game: opened(a), hud: !a.has("--no-hud"), device: Device::Keyboard, sums: false }
     }
     /// Plays up to where the picture is wanted.
     fn wait(&mut self, a: &Args) {
@@ -112,7 +112,7 @@ impl Studio {
         let start = std::time::Instant::now();
         let ui = self.gfx.ui_size(self.game.settings.ui_scale);
         let g = &self.gfx;
-        self.game.frame(dt, &Hands { input, look: (0., 0.), press, device: Device::Keyboard, ui, to_ui: &|x, y, h| g.to_ui(x, y, h), key_name: &keys::name });
+        self.game.frame(dt, &Hands { input, look: (0., 0.), press, device: self.device, ui, to_ui: &|x, y, h| g.to_ui(x, y, h), key_name: &keys::name });
         if !self.hud { self.game.out.quads.clear(); }
         let game = start.elapsed().as_secs_f32() * 1000.;
         self.gfx.lens = self.game.lens();
@@ -156,16 +156,19 @@ impl Reel {
 ///     at X Y | to X Y (look there) | pitch P | wait S | hit | strike (and no longer than the blow itself) | draw (the pistol) | shoot | shove | hold (the guards stand still from here on) | free
 ///     gear DULL [plates] [crack] (0 to 1 of every edge gone, a suit on, the glass gone) | wield Sword|Spear|Axe|..
 ///     edge Bone|Stone|Gem|Oil|Bile|.. (bound to the blade in hand, or what it is wet with) | store Bone N (to bind) | power Set|Draw|Mend (worked; wait a moment after)
-///     guard X Y [clad] | beast Warden X Y (any kind) | till Kneel (until one of them does that, for 20 s at most) | asleep (all of them) | rubble X Y | clear (nobody) | strip LegL,ArmR,.. | pour Water X Y | light X Y | wisp X Y (cold: what is wet under it freezes) | blade (fire on it) | pond X Y (standing water, three tiles across) | ether (no powder, a full purse)
-///     known (every room is on the map) | door SEED Timber (on a real floor from here on, before a door of that biome) | bomb X Y | pillar X Y | cap X Y (full of spores) | weak SEED (on a real floor from here on, with nobody in it, before its first cracked wall)
-///     secret SEED hollow|flame|Slip|ice|iron|crystal|gold|Statue|Pillar|Crate|Barrel|Charred|Bled|Disarmed|Eaten|Dug (on a real floor from here on, before the first of those) | stand F S (F forward and S to the right of where one stands)
+///     guard X Y [clad] | beast Warden X Y (any kind) | till Kneel (until one of them does that, for 20 s at most) | asleep (all of them) | rubble X Y | clear (nobody) | strip LegL,ArmR,.. | pour Water X Y | jar Venom X Y (Balm, Void) | made SEED still (on a real floor from here on, in the first such room) | coat (poison on the blade) | ill N [me] (so much poison in everybody who can have it, 0 to 1, or in you) | light X Y | wisp X Y (cold: what is wet under it freezes) | blade (fire on it) | pond X Y (standing water, three tiles across) | ether (no powder, a full purse)
+///     known (every room is on the map) | door SEED Timber (on a real floor from here on, before a door of that biome) | bomb X Y | pillar X Y | give X Y (that pillar goes) | cap X Y (full of spores) | weak SEED (on a real floor from here on, with nobody in it, before its first cracked wall) | hall SEED Library|Court|.. (a real floor from here on, just inside its first room of that purpose or shape)
+///     stain Brittle|Frost|Char|Rust|Eaten 0.8 (everybody, and furniture nearer than three tiles, as if that had been done to them) | thing Crate|Barrel|Table X Y
+///     secret SEED hollow|flame|Slip|ice|iron|crystal|gold|Statue|Pillar|Crate|Barrel|Charred|Bled|Disarmed|Eaten|Dug (on a real floor from here on, before the first of those) | odd SEED evening|mousehole|bakery|snore|cupboard|lake|kitchen|supper|queue|brittle|cloud|exchange|tabletop (the same with one of those, finished or not) | stand F S (F forward and S to the right of where one stands)
 ///     crown SEED (the Crown Chamber from here on) | unhang Heart,ArmL,.. (what the Crown wears over that is shot off)
 ///     open (the nearest gate, in a room that has one) | hollow X Y R (the floor goes down there) | lamp X Y WX WY (and the cleat on a wall that holds it) | post X Y | boards X Y
 ///     roll NAME (films from here on) | rest (stops filming, for setting up; `roll` goes on with the same film)
 ///     hem SEED DEPTH Moss Bone (on a real floor from here on, before the broadest border of those two that it has)
-///     move X Y to X Y P S (walks and turns there in S seconds, P the pitch) | panel [off] | lens Stuff|Zone|Heat|Bonds|Worn|Hangs|Carries|Wet|Owner|Off | shot NAME
+///     move X Y to X Y P S (walks and turns there in S seconds, P the pitch) | panel [off] | lens Stuff|Zone|Heat|Bonds|Worn|Hangs|Carries|Wet|Owner|Load|Off | shot NAME
 ///     cost N (what a picture from here costs the card, over N readings)
 ///     page Paint|SetDown|Harm|Why|Bank|Scene|Cost [ROW TO] (the workbench, and one row of it turned to this; an underscore is a space) | do (what the page does, where you look) | back | stop | go (the lab's clock) | bring (the scene last kept, out of its line of text)
+///     first SEED (the first floor of a first descent, before the plates that lie there)
+///     device Keyboard|Pad|Touch (what the prompts speak of, and what is drawn for fingers) | use | press up|down|left|right|accept|back|bag (in a menu)
 ///     ground Moss N (from here on in the Nth plain room of that biome, off real floors) | chunk SEED DEPTH ROOM, or X0 Y0 X1 Y1 (that much of a real floor and nothing else; tiles, the last one in)
 ///     show Warden|Table|.. (alone in the Assay Room, before you; an underscore is a space) | bank Iron edge 9 (that number of the bank, in this lab only)
 ///     glade|grove|above SEED (a clearing, the same with trees, the whole land) | sky HOUR CLOUD RAIN SNOW MIST WIND WARM (from here on) | lies SOAKED SNOW | bolt X Y | fell X Y A (the tree nearest to there, that way)
@@ -207,6 +210,8 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             }
             "asleep" => for m in &mut world.mobs { m.set(Mode::Sleep); },
             "rubble" => { world.floor.add_thing(gem_core::map::ThingKind::Rubble, n(1), n(2), 0); world.floor.seed ^= 1; }
+            "stain" => { let at = (world.player.x, world.player.y); assert!(world.lab_stain(w[1], n(2), at), "no stain called {}", w[1]); }
+            "thing" => { use gem_core::map::ThingKind::*; let k = [Crate, Barrel, Table].into_iter().find(|k| format!("{k:?}") == w[1]).expect("a thing"); world.floor.add_thing(k, n(2), n(3), 0); }
             "till" => { mode = Some(w[1].to_string()); secs = 20.; }
             "roll" => { rolling = true; if reel.is_none() { reel = Some(Reel::new(s, &format!("{dir}/{}.mp4", w[1]), 60.)); } }
             "rest" => rolling = false,
@@ -222,8 +227,13 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "strip" => { let of: Vec<_> = gem_matter::Zone::ALL.into_iter().filter(|z| w[1].split(',').any(|n| n == format!("{z:?}"))).collect(); for m in &mut world.mobs { m.strip(&of); } }
             "pour" => world.lab_pour(stuff(1), n(2), n(3)),
             "light" => world.lab_light(n(1), n(2)),
+            "made" => { *world = gem_core::World::lab_room(n(1) as u32, gem_core::made::Made::named(w[2]).expect("a room made of something")); s.game.view.yaw = world.player.face; }
+            "jar" => { world.lab_jar(stuff(1), n(2), n(3)); }
+            "coat" => world.lab_coat(),
+            "ill" => if w.get(2) == Some(&"me") { world.lab_ill_me(n(1)); } else { world.lab_ill(n(1)); },
             "bomb" => world.lab_bomb(n(1), n(2)),
             "pillar" => { world.lab_pillar(n(1), n(2)); }
+            "give" => { let (x, y) = (n(1), n(2)); let i = world.floor.things.iter().position(|t| !t.gone && gem_core::map::holds_roof(t.kind) && (t.x - x).hypot(t.y - y) < 0.6).expect("a pillar there"); world.lab_give(i); }
             "cap" => { world.lab_cap(n(1), n(2)); }
             "open" => { let (x, y) = (world.player.x, world.player.y); let i = world.floor.things.iter().filter(|t| t.kind == gem_core::map::ThingKind::Sluice).min_by(|a, b| (a.x - x).hypot(a.y - y).total_cmp(&(b.x - x).hypot(b.y - y))).expect("a gate").id; world.lab_open(i); }
             "hollow" => world.lab_hollow(n(1), n(2), n(3) as i32),
@@ -233,8 +243,24 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "door" => { let b = [gem_core::map::Biome::Timber, gem_core::map::Biome::Stone, gem_core::map::Biome::Moss, gem_core::map::Biome::Cistern, gem_core::map::Biome::Ember, gem_core::map::Biome::Bone]; *world = gem_core::World::lab_door(n(1) as u32, *b.iter().find(|b| format!("{b:?}") == w[2]).expect("a biome")); s.game.view.yaw = world.player.face; }
             "known" => for r in &mut world.floor.rooms { r.visited = true; },
             "weak" => { *world = gem_core::World::lab_weak(n(1) as u32); s.game.view.yaw = world.player.face; }
+            "hall" => { *world = gem_core::World::lab_hall(n(1) as u32, w[2]); s.game.view.yaw = world.player.face; let r = &world.floor.rooms[world.floor.room_of(world.player.x, world.player.y).max(0) as usize]; println!("seed {} depth {} {} ({}x{}), {:?}", world.seed, world.depth, r.name, r.w, r.h, world.floor.site(r.id)); }
+            "first" => {
+                *world = World::new(n(1) as u32, Delver::ALL[0]);
+                world.phase = Phase::Play;
+                let at = world.lost.iter().find(|l| l.suit.is_some()).expect("plates on the first floor").at;
+                let free = |x: f32, y: f32| { let f = &world.floor; f.room_of(x, y) == f.room_of(at.0, at.1) && f.flags[f.idx(x, y)] & gem_core::map::SOLID == 0 };
+                let (x, y) = (0..16).map(|k| k as f32 * std::f32::consts::TAU / 16.).map(|a| (at.0 + a.cos() * 1.2, at.1 + a.sin() * 1.2)).find(|p| free(p.0, p.1)).expect("somewhere to stand");
+                let p = &mut world.player;
+                (p.x, p.y, p.px, p.py) = (x, y, x, y);
+                (s.game.view.yaw, s.game.view.pitch) = ((at.1 - y).atan2(at.0 - x), -0.75);
+                secs = 0.5;
+            }
             "secret" => { let (w, at) = gem_core::World::lab_secret(n(1) as u32, w[2]); s.game.view.yaw = w.player.face; println!("{:?} seed {} depth {} in room {}", at, w.seed, w.depth, w.floor.room_of(w.player.x, w.player.y)); *world = w; }
             "hem" => { let b = |i: usize| *gem_core::map::Biome::ALL.iter().find(|b| format!("{b:?}") == w[i]).expect("a biome"); *world = gem_core::World::lab_hem(n(1) as u32, n(2) as u32, b(3), b(4)); s.game.view.yaw = world.player.face; println!("seed {} depth {} at {:.1} {:.1}", world.seed, world.depth, world.player.x, world.player.y); }
+            "odd" => match gem_core::odd::Odd::named(w[2]).ok_or("no such place".to_string()).and_then(|o| gem_core::World::lab_odd(n(1) as u32, o)) {
+                Ok((w, at)) => { s.game.view.yaw = w.player.face; println!("{:?} seed {} depth {}", at, w.seed, w.depth); *world = w; }
+                Err(e) => { eprintln!("odd: {e}"); std::process::exit(2) }
+            },
             "stand" => { let (d, side) = (n(1), n(2)); let p = &mut world.player; let (s, c) = p.face.sin_cos(); (p.x, p.y) = (p.x + c * d - s * side, p.y + s * d + c * side); (p.px, p.py) = (p.x, p.y); }
             "wisp" => { world.lab_wisp(n(1), n(2)); }
             "crown" => { *world = gem_core::World::lab_crown(n(1) as u32, 0); s.game.view.yaw = world.player.face; }
@@ -252,6 +278,14 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             // An edge, or what a blade is wet with; so much of something to bind; and a power, worked.
             "edge" => world.lab_edge(stuff(1)),
             "store" => world.lab_store(stuff(1), n(2) as u16),
+            "device" => { s.device = *[Device::Keyboard, Device::Pad, Device::Touch].iter().find(|d| format!("{d:?}") == w[1]).expect("a device"); secs = 0.05; }
+            "use" => (secs, input.use_) = (0.3, true),
+            "press" => {
+                let mut p = Press::default();
+                *match w[1] { "up" => &mut p.up, "down" => &mut p.down, "left" => &mut p.left, "right" => &mut p.right, "accept" => &mut p.accept, "back" => &mut p.back, "bag" => &mut p.inventory, o => panic!("no press called {o}") } = true;
+                s.play(1. / 60., p, Input::default());
+                secs = 0.3;
+            }
             "power" => {
                 world.player.craft.power = *gem_core::powers::Power::ALL.iter().find(|p| p.name().to_lowercase() == w[1].to_lowercase()).expect("a power");
                 world.player.ether = world.player.ether.max(60.);
