@@ -34,6 +34,8 @@ fn uses(w: &mut World, i: usize) {
 }
 /// Every gem there is for certain, picked up by hand; what puzzles and the arena pay is taken as spent already.
 fn gathers(w: &mut World) {
+    // Veins are seen in the dark.
+    (w.player.lamp_up, w.player.raise) = (false, 0.);
     for t in &mut w.floor.things { if matches!(t.kind, ThingKind::Plinth | ThingKind::Lectern) { t.on = true; } }
     let all: Vec<usize> = w.floor.things.iter().filter(|t| !t.gone && matches!(t.kind, ThingKind::Gem | ThingKind::Vein) && !matches!(w.floor.rooms[t.room].kind, RoomKind::Vault | RoomKind::Secret)).map(|t| t.id).collect();
     for i in all { if !w.floor.things[i].gone { uses(w, i); } }
@@ -116,25 +118,33 @@ fn a_bomb_that_goes_off_in_another_room_is_not_the_end() {
     after_the_bomb(&mut w);
 }
 
+/// Boards go from under a thief on its way home: it loses its feet, and what it carried must still be somewhere.
 #[test]
-fn a_thief_that_is_drawn_does_not_swallow_the_gem() {
+fn a_thief_that_falls_does_not_swallow_the_gem() {
     let mut w = World::lab_room(3, gem_core::made::Made::ALL[0]);
     w.mobs.clear();
-    w.player.gems = 1;
-    let (x, y, face) = (w.player.x, w.player.y, w.player.face);
-    w.lab_beast(MobKind::Cutpurse, x + face.cos() * 2.5, y + face.sin() * 2.5);
-    let m = w.mobs.last_mut().unwrap();
-    (m.gone, m.mode) = (false, Mode::Carry);
-    // It has the one gem.
+    let (x, y) = ((w.player.x + 2. * w.player.face.cos()).floor() + 0.5, (w.player.y + 2. * w.player.face.sin()).floor() + 0.5);
+    assert!(w.floor.tile(x, y).open() && w.floor.flags[w.floor.idx(x, y)] & SOLID == 0);
+    let boards = w.lab_rest(ThingKind::Boards, x, y);
     w.player.gems = 0;
-    let loose = |w: &World| w.floor.things.iter().filter(|t| !t.gone && t.kind == ThingKind::Gem).count() as i32 + w.floor.things.iter().filter(|t| t.kind == ThingKind::Nest).map(|t| t.n).sum::<i32>() + w.player.gems;
-    let was = loose(&w);
-    (w.player.ether, w.player.craft.power) = (100., Power::Draw);
-    for power in [false, true, false] { step(&mut w, Input { power, aim: Some(face), ..Default::default() }); }
-    assert!(w.mobs[0].mode == Mode::Stagger, "Draw has hold of it: {:?}", w.mobs[0].mode);
+    w.lab_beast(MobKind::Cutpurse, x, y);
+    let m = w.mobs.last_mut().unwrap();
+    // It has a gem that was the player's.
+    (m.gone, m.mode) = (false, Mode::Carry);
+    let about = |w: &World| w.floor.things.iter().filter(|t| !t.gone).map(|t| match t.kind { ThingKind::Gem => 1, ThingKind::Nest => t.n, _ => 0 }).sum::<i32>() + w.player.gems;
+    let was = about(&w);
+    w.lab_break(boards);
+    for _ in 0..180 {
+        let m = w.mobs.iter_mut().find(|m| m.kind == MobKind::Cutpurse).unwrap();
+        if m.mode == Mode::Stagger { break; }
+        (m.x, m.y, m.px, m.py) = (x, y, x, y);
+        step(&mut w, Input::default());
+    }
+    let mode = |w: &World| w.mobs.iter().find(|m| m.kind == MobKind::Cutpurse).map(|m| m.mode);
+    assert_eq!(mode(&w), Some(Mode::Stagger), "the boards went from under it");
     // Long enough to come round, and to be home with it if it still has it.
-    for _ in 0..60 * 40 { step(&mut w, Input::default()); if loose(&w) > was { return; } }
-    panic!("the gem is nowhere: not on the floor, not in the nest, not in the purse; the thief is at {:?}", w.mobs.iter().find(|m| m.kind == MobKind::Cutpurse).map(|m| m.mode));
+    for _ in 0..60 * 40 { if about(&w) > was { return; } step(&mut w, Input::default()); }
+    panic!("the gem is not on the floor, not in the nest and not in the purse; the thief is at {:?}", mode(&w));
 }
 
 // ---------------------------------------------------------------- whether it ends
@@ -148,7 +158,8 @@ fn whoever_stays_is_fetched() {
     println!("over after {} s, by {}", n / 60, w.ended_by);
     assert_eq!(w.phase, Phase::Lost, "half an hour, and nothing came of it");
 }
-/// But whoever goes round in a ring is not: the Reaper is slower than a sprint, and cuts no corner that is wide enough.
+/// And so ought whoever goes round in a ring: the Reaper is slower than a sprint, and somebody who turns away from it in time is
+/// not to be caught by it alone.
 #[test]
 fn whoever_runs_in_a_ring_is_fetched_as_well() {
     // An empty piece of floor, five tiles across.
@@ -160,7 +171,8 @@ fn whoever_runs_in_a_ring_is_fetched_as_well() {
         Some((w, (at.0 as f32 + 0.5, at.1 as f32 + 0.5)))
     }).expect("there is such a place");
     w.player.gems = 0;
-    put(&mut w, at.0 + 2.2, at.1);
+    put(&mut w, at.0 + 2.6, at.1);
+    let mut way = 1.;
     w.player.safe_until = 0.;
     let (mut came, mut struck) = (None, 0);
     for n in 0..60 * 60 * 30 {
@@ -169,8 +181,11 @@ fn whoever_runs_in_a_ring_is_fetched_as_well() {
         w.mobs.retain(|m| m.kind == MobKind::Reaper);
         if came.is_none() && !w.mobs.is_empty() { came = Some(n / 60); }
         let (dx, dy) = (w.player.x - at.0, w.player.y - at.1);
-        let a = dy.atan2(dx) + 0.5;
-        let (tx, ty) = (at.0 + a.cos() * 2.2 - w.player.x, at.1 + a.sin() * 2.2 - w.player.y);
+        let a = dy.atan2(dx);
+        // Whichever way round leads away from it.
+        if let Some(m) = w.mobs.first() { let (ax, ay) = (w.player.x - m.x, w.player.y - m.y); if ax.hypot(ay) < 4. { let along = -a.sin() * ax + a.cos() * ay; if along * way < -0.3 { way = -way; } } }
+        let a = a + 0.4 * way;
+        let (tx, ty) = (at.0 + a.cos() * 2.6 - w.player.x, at.1 + a.sin() * 2.6 - w.player.y);
         let d = tx.hypot(ty);
         w.step(&Input { mx: tx / d, my: ty / d, sprint: true, ..Default::default() });
         struck += w.events.iter().filter(|e| e.kind == Ev::ReaperStrikes).count();
@@ -182,10 +197,11 @@ fn whoever_runs_in_a_ring_is_fetched_as_well() {
 }
 
 // ---------------------------------------------------------------- the last fight
+fn crown() -> World { let mut w = World::lab_crown(3, 0); while w.phase == Phase::Descend { step(&mut w, Input::default()); } w }
 /// The worst that can be brought to it: a sword with no edge, no powder and no ether. Every blow is still felt, wherever it lands.
 #[test]
 fn a_blunt_sword_is_enough_for_the_crown() {
-    let mut w = World::lab_crown(3, 0);
+    let mut w = crown();
     w.lab_gear(9., false, true);
     (w.player.charges, w.player.ether, w.player.weapon) = (0, 0., Weapon::Sword);
     let (mut blows, mut least, mut n) = (0, i32::MAX, 0);
@@ -210,15 +226,20 @@ fn a_blunt_sword_is_enough_for_the_crown() {
 /// Without its crown it goes by what it hears, and somebody who stands still is not heard. No Reaper comes there either.
 #[test]
 fn a_blind_crown_does_not_wait_for_ever() {
-    let mut w = World::lab_crown(3, 0);
+    // One hit is enough to know that it goes on. With its eyes it does not take long.
+    let idle = |w: &mut World| { w.player.safe_until = 0.; let (was, mut n) = (w.player.lives, 0); while w.phase == Phase::Play && w.player.lives == was && n < 60 * 60 * 10 { w.step(&Input::default()); w.events.clear(); n += 1; } n / 60 };
+    let mut w = crown();
+    put(&mut w, 13.5, 18.5);
+    let sees = idle(&mut w);
+    assert!(sees < 60, "{sees} s");
+    let mut w = crown();
     put(&mut w, 13.5, 18.5);
     w.lab_unhang(Zone::Head);
     // What was heard while that was done is over with.
     for _ in 0..60 * 20 { step(&mut w, Input::default()); }
-    w.player.safe_until = 0.;
-    let (was, mut n) = (w.player.lives, 0);
-    while w.phase == Phase::Play && w.player.lives == was && n < 60 * 60 * 10 { w.step(&Input::default()); w.events.clear(); n += 1; }
-    assert!(w.player.lives < was || w.phase != Phase::Play, "ten minutes in one room with it, and neither has done a thing");
+    assert!(w.mobs.iter().any(|m| m.kind == MobKind::Crown && m.blind()));
+    let blind = idle(&mut w);
+    assert!(blind < 600, "ten minutes in one room with it, and neither has done a thing; with its eyes it struck after {sees} s");
 }
 
 // ---------------------------------------------------------------- going back to it
