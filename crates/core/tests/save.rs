@@ -313,6 +313,35 @@ fn nothing_is_forgotten() {
     w.lab_give(v[1]);
     wait(&mut w, 600, &|w| !w.building.falls.is_empty());
     on("a roof coming down", w, &|w| !w.building.falls.is_empty());
+    // The same with bombs among the pillars, saved at every moment there is in a fall, as each of them comes.
+    let stage = |w: &World, k: usize| shards(w).any(|l| l.shard.as_ref().unwrap().stage()[k]);
+    let bay = |w: &World, loose: bool| w.building.falls.iter().any(|f| matches!(f.load, support::Load::Bay(_)) && f.loose == loose);
+    let moments: [(&str, &dyn Fn(&World) -> bool); 9] = [
+        ("pillars struck that have still to go over", &|w| w.save_felled() > 0),
+        ("a pillar on its hinge", &|w| stage(w, 0)),
+        ("a piece about to break", &|w| stage(w, 1)),
+        ("pieces of one another in the air", &|w| shards(w).any(|l| l.shard.as_ref().unwrap().stage()[2] && !l.rests)),
+        ("a stump in the ground and pieces in the air", &|w| shards(w).any(|l| l.shard.as_ref().unwrap().rooted) && shards(w).any(|l| !l.rests)),
+        ("a bay that trickles", &|w| bay(w, false)),
+        ("a bay in the air", &|w| bay(w, true)),
+        ("a bay down and another on its way", &|w| !w.building.fallen.is_empty() && !w.building.falls.is_empty()),
+        ("a roof that settles", &|w| !w.building.fallen.is_empty() && w.building.falls.is_empty() && w.building.frames.iter().any(|f| !f.still)),
+    ];
+    let mut w = World::lab(5);
+    w.mobs.clear();
+    w.step(&Input::default());
+    for x in [7.5, 9.5, 11.5] { for y in [5.5, 8.5] { w.lab_pillar(x, y); } }
+    (w.player.x, w.player.y) = (3.5, 11.5);
+    for x in [8.5, 10.5] { w.lab_bomb(x, 5.5); }
+    let mut met = [false; 9];
+    for k in 0..1800 {
+        w.player.lives = 90;
+        w.step(&Input::default());
+        if k == 500 { w.lab_bomb(8.5, 8.5); w.lab_bomb(10.5, 8.5); }
+        for (n, (what, is)) in moments.iter().enumerate() { if !met[n] && is(&w) { met[n] = true; on(what, w.clone(), is); } }
+        if met.iter().all(|m| *m) { break; }
+    }
+    let never: Vec<&str> = moments.iter().zip(met).filter(|m| !m.1).map(|m| m.0.0).collect();
     // A bell that has been struck.
     let (mut w, at) = World::lab_secret(3, "Bell");
     for t in &mut w.floor.things { if t.kind != ThingKind::Wonder && (t.x - at.0).hypot(t.y - at.1) < 3. { t.gone = true; } }
@@ -336,6 +365,7 @@ fn nothing_is_forgotten() {
     w.life.cries.push(herd::Cry { x: 7.5, y: 5.5, by: id, kind: MobKind::Rat, word: herd::Word::Food, about: Some((8., 6.)), r: 6. });
     on("a rat with something on its mind", w, &|w| w.mobs.iter().any(|m| m.soul.mark.is_some()) && w.life.cries.len() == 1);
     println!("{done} set-ups");
+    assert!(never.is_empty(), "a fall without these: {never:?}");
     assert!(wrong.is_empty(), "these do not stand as they say: {wrong:?}");
 }
 
