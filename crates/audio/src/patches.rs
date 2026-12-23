@@ -47,6 +47,8 @@ pub fn manner(ev: Ev) -> Manner {
         Consumed => (3, 5., 0.),
         Reap | Swell => (4, 5., 0.),
         Burst => (5, 7., 0.),
+        Sicken | Soothe | Cough | Wake | Devour => (5, 6., 0.),
+        Flash => (7, 14., 0.4),
         WardenSpots => (9, 9., 0.6),
         Shoot => (9, 12., 0.6),
         Hurt | Die => (9, 0., 0.7),
@@ -67,6 +69,8 @@ pub fn manner(ev: Ev) -> Manner {
         Step => (2, 4., 0.),
         Tread => (3, 4.5, 0.),
         Groan => (5, 6., 0.),
+        // Never the voices of a blow, and the fall itself has the music's place already.
+        PieceDown => (4, 7., 0.),
         RatSqueak | ToadCroak | ToadPlop | BatsStir | WispCalls | Splash => (4, 5., 0.),
         EnterRoom | Notice | MothSettles | Draft => (1, 4., 0.),
         _ => (5, 5.5, 0.),
@@ -162,7 +166,8 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
         Step => touch::foot(k, Touch::of(m.n)),
         Tread => touch::foot(k, Touch::of(m.n)),
         WardenStep => touch::foot(k, Touch::of(m.n)),
-        Groan => { let (s, gone) = apart(m.n); touch::groan(k, Stuff::ALL[s as usize % Stuff::ALL.len()], gone); }
+        Groan => touch::groan(k, Touch::of(m.n)),
+        PieceDown => touch::lands(k, Touch::of(m.n), m.run),
         Splash => touch::foot(k, Touch::of(m.n)),
 
         // --- the player's own hands ---
@@ -351,11 +356,11 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
             k.t(Tone { src: Noise, pass: Some(Band), c: 190., cto: 60., ct: 1., q: 1.1, a: 0.1, h: 0.3, d: 2.2, amp: 0.9, ..T });
             k.grit(90., 1300., 0.6, 1.1, 0.7, 0.18); k.grit(40., 3200., 0.7, 0.9, 0.4, 0.3);
         }
-        // Knocked in, and the pieces after it.
+        // Knocked in. Most of its pieces are heard as each comes down (`PieceDown`); here are only the splinters.
         Smash => {
             let t = Touch::of(m.n);
             touch::strike(k, t, 0.6, 0.);
-            touch::tumble(k, Touch { size: t.size - 0.3, ..t }, 4, 0.16, 0.34);
+            touch::tumble(k, Touch { size: t.size - 0.35, ..t }, 3, 0.16, 0.24);
             k.t(Tone { src: Noise, pass: Some(Band), c: 2600., cto: 1100., ct: 0.1, q: 0.7, d: 0.15, amp: 0.55, crush: 12000., ..T });
             k.grit(130., 2300., 0.12, 0.35, 0.5, 0.05);
         }
@@ -368,7 +373,7 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
         WallFall => {
             k.t(Tone { src: Noise, pass: Some(Low), c: 420., cto: 190., ct: 0.5, q: 1.3, a: 0.02, h: 0.35, d: 0.6, amp: 0.9, ..T });
             k.thump(110., 36., 0.35, 0.7); k.grit(170., 1200., 0.45, 0.8, 0.8, 0.02);
-            touch::tumble(k, Touch { size: 0.7, by: Stuff::Stone, ..Touch::default() }, 5, 0.45, 0.45);
+            touch::tumble(k, Touch { size: 0.7, by: Stuff::Stone, ..Touch::of(m.n) }, 5, 0.45, 0.45);
         }
         // Boards going one after another, and the straps with them.
         // One board, one bar or one stone after another.
@@ -377,24 +382,19 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
             touch::tumble(k, Touch { size: 0.75, ..t }, 5, 0.32, 0.55); touch::tumble(k, Touch { size: 0.3, ..t }, 4, 0.34, 0.3);
             k.thump(120., 44., 0.25, 0.8); k.hit(Iron, 640., 0.5, 0.35, 0.2, 0.22); k.grit(130., 1900., 0.3, 0.4, 0.6, 0.05);
         }
-        // Stone groaning under more than it can carry, and crumbs of it; long enough to be out from under by the end.
-        PillarGives => {
-            k.t(Tone { src: Noise, pass: Some(Low), c: 130., cto: 330., ct: 1.2, q: 2.2, a: 0.1, h: 1., d: 0.3, amp: 0.8, ..T });
-            k.creak(46., 71., 260., 1.1, 0.5, 0.05); k.grit(60., 1500., 1.2, 0.3, 0.6, 0.05);
-            for i in 0..4 { let f = 260. + 160. * k.roll(); k.hit(Stone, f, 0.8, 0.07, 0.5, [0., 0.5, 0.9, 1.2][i]); }
-        }
+        // More on it than it can carry; long enough to be out from under by the end.
+        PillarGives | Creak => touch::gives(k, Touch::of(m.n)),
         // A gate in its grooves, and then the weight of what was behind it.
         Flood => {
             k.creak(58., 92., 420., 0.9, 0.5, 0.); k.hit(Iron, 210., 0.7, 0.4, 0.4, 0.1);
             k.t(Tone { src: Noise, pass: Some(Low), c: 160., cto: 900., ct: 1.4, q: 1.1, a: 0.5, h: 1.2, d: 1.4, amp: 0.9, at: 0.4, ..T });
             k.thump(80., 30., 0.6, 0.7);
         }
-        // More on it than it was made for.
-        Creak => { k.creak(110., 190., 900., 0.4, 0.5, 0.); k.hit(Wood, 310., 0.7, 0.07, 0.4, 0.3); k.hit(Wood, 420., 0.6, 0.05, 0.3, 0.42); }
         RoofFall => {
             k.t(Tone { f: 96., to: 26., slide: 0.14, d: 1., amp: 0.9, drive: 0.5, send: 0.6, ..T });
             k.t(Tone { src: Noise, pass: Some(Low), c: 2600., cto: 160., ct: 0.6, q: 0.9, d: 1.1, amp: 0.9, drive: 0.3, ..T });
-            touch::tumble(k, Touch { size: 0.9, by: Stuff::Stone, ..Touch::default() }, 7, 0.5, 0.5);
+            // The blocks of it are heard as each comes down.
+            touch::tumble(k, Touch { size: 0.9, by: Stuff::Stone, ..Touch::of(m.n) }, 3, 0.3, 0.45);
             k.grit(120., 1000., 0.7, 1.1, 0.8, 0.1);
         }
         Draft => k.t(Tone { src: Noise, pass: Some(Band), c: 520., cto: 830., ct: 0.7, q: 9., a: 0.45, h: 0.2, d: 0.9, amp: 0.55, loose: 0.1, ..T }),
@@ -619,6 +619,13 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
         // Leaves and stalks, and no iron in it.
         Reap => { k.hiss(Band, 2600., 900., 0.8, 0.004, 0.16, 0.3); k.grit(90., 3400., 0.1, 0.25, 0.2, 0.01); }
         Swell => { k.t(Tone { f: 90., to: 210., slide: 0.6, a: 0.08, d: 0.6, amp: 0.3, ..T }); k.grit(40., 700., 0.3, 0.5, 0.2, 0.05); }
+        // A wet catch in a throat, and a breath let go.
+        Sicken => { k.t(Tone { f: 170., to: 70., slide: 0.3, a: 0.02, d: 0.35, amp: 0.35, ..T }); k.grit(26., 520., 0.05, 0.3, 0.3, 0.02); }
+        Soothe => { k.hiss(Band, 700., 1500., 0.7, 0.12, 0.5, 0.2); k.hit(Crystal, 880., 0.3, 0.1, 0.12, 0.08); }
+        Cough => { for i in 0..2 { k.t(Tone { src: Noise, pass: Some(Band), c: 900., cto: 420., ct: 0.08, q: 0.8, a: 0.004, d: 0.1, amp: 0.4, at: 0.17 * i as f32, ..T }); } }
+        Flash => { let g = 0.5 + 0.5 * (m.n / 30.).clamp(0., 1.); k.thump(90., 32., 0.25, 0.9 * g); k.hiss(Band, 500., 1900., 0.7, 0.03, 0.6, 0.7 * g); }
+        Wake => { k.hit(Iron, 540., 0.6, 0.12, 0.35, 0.); k.t(Tone { f: 210., to: 330., slide: 0.25, a: 0.03, d: 0.3, amp: 0.2, ..T }); }
+        Devour => { k.t(Tone { f: 95., to: 38., slide: 0.4, a: 0.06, d: 0.4, amp: 0.45, ..T }); k.hiss(Low, 420., 120., 0.7, 0.1, 0.35, 0.3); }
         Burst => { k.thump(150., 60., 0.1, 0.4); k.hiss(Band, 1400., 420., 0.8, 0.01, 0.7, 0.5); }
         IceBreaks => {
             let g = 0.6 + 0.4 * (m.n / 40.).clamp(0., 1.);
@@ -646,7 +653,8 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
             k.hit(Iron, 185., 0.8, 1.4, 0.4, 0.); k.hit(Bell, midi(39.), 0.6, 1.8, 0.3, 0.);
         }
         // A plate as big as a door comes off it and rings; stone dragged over stone, and what stops it.
-        CrownLoses => { k.thump(90., 34., 0.7, 0.9); k.hit(Iron, 150., 0.8, 1.8, 0.45, 0.02); k.hit(Bell, midi(45.), 0.5, 2.6, 0.25, 0.05); iron_rain(k, 6, 0.09, 0.25, 0.25); growl(k, 44., 30., 0.9, 0.5); }
+        // It tears, and a moment later what it lost is on the floor.
+        CrownLoses => { k.creak(58., 150., 900., 0.4, 1., 0.); k.grit(90., 1300., 0.2, 0.3, 0.6, 0.05); k.hit(Bone, 420., 0.9, 0.12, 0.7, 0.32); k.t(Tone { f: 110., to: 36., slide: 0.05, d: 0.5, amp: 0.8, drive: 0.3, at: 0.5, ..T }); k.hit(Iron, 150., 0.8, 1.8, 0.4, 0.5); }
         CrownReels => { k.grit(60., 900., 0.6, 0.6, 0.6, 0.); growl(k, 38., 52., 0.5, 0.45); if m.n > 0.5 { k.thump(110., 28., 0.9, 1.); k.hit(Stone, 88., 0.9, 0.5, 0.6, 0.02); k.hit(Iron, 170., 0.6, 1.2, 0.35, 0.03); } }
         BossDead => {
             k.t(Tone { f: 110., to: 26., slide: 0.5, d: 2.2, amp: 0.9, drive: 0.4, ..T });

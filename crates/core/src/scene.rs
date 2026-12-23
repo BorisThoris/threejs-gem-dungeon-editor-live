@@ -19,10 +19,12 @@ pub enum Place { Own, Made(Made), Kind(RoomKind), /// The country over the dunge
     Land, /// A room of the Moss with roots over it.
     Roots }
 impl Place {
-    pub const ALL: [Place; 25] = { use RoomKind::*; [Place::Own, Place::Made(Made::Cistern), Place::Made(Made::Oilstore), Place::Made(Made::Smithy), Place::Made(Made::Nest), Place::Made(Made::Kitchen), Place::Made(Made::Overgrown), Place::Made(Made::Rot), Place::Made(Made::Sluice), Place::Made(Made::Slagvault),
+    pub const ALL: [Place; 26] = { use RoomKind::*; [Place::Own, Place::Made(Made::Cistern), Place::Made(Made::Oilstore), Place::Made(Made::Smithy), Place::Made(Made::Nest), Place::Made(Made::Kitchen), Place::Made(Made::Overgrown), Place::Made(Made::Rot), Place::Made(Made::Sluice), Place::Made(Made::Slagvault),
         Place::Kind(Start), Place::Kind(Exit), Place::Kind(Normal), Place::Kind(Treasure), Place::Kind(Shop), Place::Kind(Shrine), Place::Kind(Vault), Place::Kind(Arena), Place::Kind(Memory), Place::Kind(Ledger), Place::Kind(Trap), Place::Kind(Secret), Place::Kind(Boss),
         Place::Land,
-        Place::Roots] };
+        Place::Made(Made::Still),
+        Place::Roots,
+    ] };
     pub fn name(self) -> String { match self { Place::Own => "assay".into(), Place::Made(m) => m.name().into(), Place::Kind(k) => format!("{k:?}").to_lowercase(), Place::Land => "land".into(), Place::Roots => "roots".into() } }
     pub fn named(s: &str) -> Option<Place> { Place::ALL.into_iter().find(|p| p.name() == s) }
 }
@@ -90,7 +92,8 @@ impl World {
         let (w, p) = (self, &self.player);
         let mut o = format!("lab1 at={} seed={seed} you={:.2},{:.2},{:.3}", at.name(), p.x, p.y, p.face);
         for (s, n, to) in trial::changes(self.sim.trial) { let _ = write!(o, " row={},{},{to}", word(s), n.name()); }
-        for i in &w.floor.opened { let _ = write!(o, " open={i}"); }
+        for i in w.floor.opened.iter().filter(|i| !w.building.fallen.contains(i)) { let _ = write!(o, " open={i}"); }
+        for i in &w.building.fallen { let _ = write!(o, " bay={i}"); }
         for k in w.building.weak.iter().filter(|k| new.floor.tile(k.x as f32, k.y as f32).open()) { let _ = write!(o, " wall={},{},{:.2}", k.x, k.y, k.left); }
         for (i, t) in w.floor.things.iter().enumerate() {
             match new.floor.things.get(i) {
@@ -106,7 +109,10 @@ impl World {
         for m in w.mobs.iter().filter(|m| !m.gone && m.mode != Mode::Dead) {
             let b = if m.body.skin.is_empty() { "whole".into() } else { body_text(m.figure(), &m.body) };
             let _ = write!(o, " mob={:?},{:.2},{:.2},{:.2},{:.3},{},{},{},{},{b}", m.kind, m.x, m.y, m.h, m.face, m.hp, m.max_hp, m.clad as u8, (m.mode == Mode::Sleep) as u8);
+            if m.body.ill > 0. || m.body.drawn { let _ = write!(o, " ill={:.2},{}", m.body.ill, m.body.drawn as u8); }
         }
+        if p.ill > 0. || p.mends > 0. { let _ = write!(o, " ails={:.2},{:.2}", p.ill, p.mends); }
+        if p.gear.bound != Default::default() { let _ = write!(o, " {}", p.gear.bound.to_text()); }
         for f in &w.fires { let _ = write!(o, " fire={},{},{:.2},{:.2}", f.x, f.y, f.heat, f.fuel); }
         for (name, of) in [("pool", &w.pools), ("grow", &w.growth)] {
             let mut cells = of.cells.clone();
@@ -147,6 +153,7 @@ impl World {
             match *k {
                 "you" => { let [x, y, face] = nums(v)?[..] else { return None }; if !on(&w, x, y) || !w.floor.tile(x, y).open() { return None; } let p = &mut w.player; (p.x, p.y, p.px, p.py, p.face) = (x, y, x, y, face); }
                 "open" => { let i: usize = v.parse().ok().filter(|i| *i < all)?; let (x, y) = (i as i32 % w.floor.w, i as i32 / w.floor.w); let k = w.building.weak.iter().position(|k| (k.x, k.y) == (x, y)); let (room, ground) = k.map_or((-1, 0.), |k| { let k = w.building.weak.swap_remove(k); (k.room, k.ground) }); if !w.floor.tiles[i].open() { w.floor.open_up(x, y, room, ground); } else { w.floor.opened.push(i); } }
+                "bay" => { let i = v.parse::<usize>().ok().filter(|i| *i < all && w.floor.tiles[*i].open())?; if !w.building.fallen.contains(&i) { w.building.fallen.push(i); w.floor.unroof(i); } }
                 "wall" => {
                     let [x, y, left] = nums(v)?[..] else { return None };
                     if !on(&w, x, y) || !w.floor.tile(x, y).open() { return None; }
@@ -195,6 +202,11 @@ impl World {
                     if sleeps == "1" { m.set(Mode::Sleep); } else if kind == MobKind::Bonehand { m.set(Mode::Chase); m.timer = 9.; }
                     if body != "whole" { m.body = body_from(m.figure(), body)?; }
                 }
+                // Of the one just named; and the player's own.
+                "ill" => { let [n, drawn] = nums(v)?[..] else { return None }; if !(0. ..=1.).contains(&n) { return None; } let m = w.mobs.last_mut()?; if m.body.skin.is_empty() { m.body = crate::ether::Body::of(m.figure(), true, 0); } (m.body.ill, m.body.drawn) = (n, drawn > 0.); }
+                "ails" => { let [ill, mends] = nums(v)?[..] else { return None }; (w.player.ill, w.player.mends) = (ill.clamp(0., 1.), mends.clamp(0., 9.)); }
+                "edges" => w.player.gear.bound.edges = crate::craft::Bound::from_text(Some(v), None).edges,
+                "coats" => w.player.gear.bound.coats = crate::craft::Bound::from_text(None, Some(v)).coats,
                 "fire" => { let [x, y, heat, fuel] = nums(v)?[..] else { return None }; w.fires.push(Fire { x: x as i32, y: y as i32, heat, fuel }); }
                 "pool" | "grow" => {
                     let v: Vec<&str> = v.split(',').collect();

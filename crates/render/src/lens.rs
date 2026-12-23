@@ -6,12 +6,13 @@ use gem_core::inspect::Lens;
 use gem_matter::{NONE, Plan, Stuff, Zone, bank::{carries, sears}};
 
 /// One for each `Stuff`, in its order.
-const STUFFS: [[u8; 3]; 22] = [
+const STUFFS: [[u8; 3]; 28] = [
     [240, 232, 200], [104, 144, 200], [240, 120, 130], [170, 90, 210], [176, 104, 40], [130, 134, 130], [255, 208, 40], [40, 240, 255], [255, 96, 0],
     [90, 255, 180], [70, 66, 76], [30, 96, 255], [200, 10, 30], [110, 96, 0], [255, 196, 140], [255, 40, 110], [140, 230, 20], [200, 255, 255],
     [30, 130, 30], [200, 150, 255],
     [120, 20, 90],
     [60, 210, 90],
+    [110, 0, 200], [120, 250, 100], [200, 200, 90], [90, 40, 20], [20, 40, 110], [0, 0, 20],
 ];
 /// One for each `Zone`; left and right are the light and the dark of one colour.
 const ZONES: [[u8; 3]; Zone::COUNT] = [[255, 224, 60], [255, 40, 60], [255, 140, 50], [90, 220, 120], [20, 130, 70], [80, 180, 255], [30, 80, 210], [240, 240, 245], [180, 90, 220]];
@@ -20,7 +21,7 @@ const COLD: [u8; 3] = [190, 130, 255];
 const WORN: [u8; 3] = [90, 150, 255];
 const BARE: [u8; 3] = [255, 130, 80];
 /// What the lens is not about.
-const PLAIN: [u8; 3] = [74, 74, 84];
+pub const PLAIN: [u8; 3] = [74, 74, 84];
 const CHARGED: [u8; 3] = [255, 236, 60];
 /// Whose: its own, taken in since it was made, the player's, on its way to somebody, the Warden's, the lantern's.
 const OWN: [u8; 3] = [90, 200, 110];
@@ -31,7 +32,7 @@ const IRONS: [u8; 3] = [255, 60, 40];
 const PINNED: [u8; 3] = [255, 255, 180];
 
 /// 0 blue and cold, through green and yellow, 1 red.
-fn ramp(k: f32) -> [u8; 3] {
+pub fn ramp(k: f32) -> [u8; 3] {
     const STOPS: [[f32; 3]; 5] = [[36., 70., 190.], [30., 170., 190.], [70., 210., 80.], [255., 210., 40.], [255., 40., 30.]];
     let u = k.clamp(0., 1.) * 4.;
     let i = (u as usize).min(3);
@@ -54,6 +55,8 @@ pub fn grain(lens: Lens, p: &Plan, skin: &[Skin], i: usize) -> [u8; 3] {
         Lens::Worn => if s.worn { WORN } else { BARE },
         Lens::Hangs => hangs(p, skin)[i],
         Lens::Carries | Lens::Wet => loose(lens, skin.get(i).map_or(s.stuff, |k| k.stuff), 0.).unwrap_or(PLAIN),
+        // Only all of it together can say: see `Grains::paint`.
+        Lens::Load => PLAIN,
         Lens::Owner => if skin.get(i).is_some_and(|k| (k.stuff, k.rgb) != (s.stuff, s.rgb)) { TAKEN } else { OWN },
     }
 }

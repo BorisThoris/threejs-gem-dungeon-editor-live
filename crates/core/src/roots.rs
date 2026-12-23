@@ -285,7 +285,7 @@ impl World {
         if r.gone { return None; }
         let b = &r.way[k];
         if b.at.2 > 0.4 { return None; }
-        [0.12, 0.35].into_iter().map(|d| (b.at.0 + b.out.0 * d, b.at.1 + b.out.1 * d)).find_map(|(x, y)| self.pools.at(x, y).map(|p| (p.0, x, y)).or((self.floor.tile(x, y) == Tile::Water).then_some((Stuff::Water, x, y)))).filter(|s| matches!(s.0, Stuff::Water | Stuff::Bile | Stuff::Blood))
+        [0.12, 0.35].into_iter().map(|d| (b.at.0 + b.out.0 * d, b.at.1 + b.out.1 * d)).find_map(|(x, y)| self.pools.at(x, y).map(|p| (p.0, x, y)).or((self.floor.tile(x, y) == Tile::Water).then_some((Stuff::Water, x, y)))).filter(|s| matches!(s.0, Stuff::Water | Stuff::Bile | Stuff::Venom | Stuff::Blood))
     }
     fn roots_unwalled(&mut self) {
         for i in 0..self.roots.runs.len() {
@@ -309,8 +309,9 @@ impl World {
         for k in 0..LENGTHS {
             let Some((s, x, y)) = self.root_stands_in(i, k) else { continue };
             if self.root_lost(i, k) { continue; }
-            wets[k] = Some(Damp { wet: FULL, bad: if s == Stuff::Bile { 1. } else { 0. }, cold: 0. });
-            if self.roots.runs[i].sap[k] < 0.97 || s == Stuff::Bile { let c = self.pools.cell(x, y); self.pools.lift(c, DRINKS); }
+            let foul = matches!(s, Stuff::Bile | Stuff::Venom);
+            wets[k] = Some(Damp { wet: FULL, bad: if foul { 1. } else { 0. }, cold: 0. });
+            if self.roots.runs[i].sap[k] < 0.97 || foul { let c = self.pools.cell(x, y); self.pools.lift(c, DRINKS); }
         }
         if let Some(w) = wets[0].filter(|_| self.roots.runs[i].up.is_none()) { (wants, brings) = (w.wet, w.bad); }
         // From what grows out of it water comes back, if there is more of it there.
