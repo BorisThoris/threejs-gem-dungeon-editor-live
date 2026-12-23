@@ -81,17 +81,17 @@ pub enum ThingKind {
     Forge, Anvil, Tub, Cask, Cauldron, Sac,
     /// `state`: 1 when it has felt somebody and is about to go; then `t` is for how long.
     Sporecap,
-    /// Thin ground, one to a tile: see `crate::ground`. `state`: 0 sound to look at, 1 cracked, 2 going, 3 a hole. `t`: what it can still take.
-    Slab,
-    /// Bars across an alcove, solid until they are out of the way, and a pan in the floor that lifts them while enough lies on
-    /// it: see `crate::cages`. `n` of a scale is the bars it lifts; `v` of bars says what they are made of.
-    Bars, Scale,
     /// In a wall, for whoever digs. `n`: which `crate::secrets::Ore`.
     Ore, /// A slip of paper, read by walking over it. `n`: which hollow it is about.
     Slip,
     /// A gate in a wall with something held back behind it: `n` says what, see `store`. The rest is `support`: a post under a bad
     /// roof, a lamp on a rope, the cleat the rope is made fast to, and boards over a hole.
     Sluice, Post, Lamp, Cleat, Boards,
+    /// Thin ground, one to a tile: see `crate::ground`. `state`: 0 sound to look at, 1 cracked, 2 going, 3 a hole. `t`: what it can still take.
+    Slab,
+    /// Bars across an alcove, solid until they are out of the way, and a pan in the floor that lifts them while enough lies on
+    /// it: see `crate::cages`. `n` of a scale is the bars it lifts; `v` of bars says what they are made of.
+    Bars, Scale,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Goods { #[default] None, /// The nth relic the shop offers.
