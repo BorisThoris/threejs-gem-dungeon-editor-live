@@ -71,7 +71,7 @@ mod tests {
     fn both_sides_of_a_break_are_fresh() {
         for f in [gem_matter::Figure::Crate, gem_matter::Figure::Statue] {
             let p = plan(f);
-            let half = |of: bool| { let mut b = Body::of(f, true, 0); for (s, k) in p.slots.iter().zip(&mut b.skin) { k.held = (s.at.0 > 0.) != of; } b };
+            let half = |of: bool| { let mut b = Body::default(); b.skin = p.slots.iter().map(|s| Skin { rgb: s.rgb, stuff: s.stuff, held: (s.at.0 > 0.) == of, heat: 0, glow: s.glow, frail: 0, worth: 0. }).collect(); b };
             for b in [half(true), half(false)] {
                 let fresh = |core: bool| (0..p.slots.len()).filter(|i| b.skin[*i].held && p.slots[*i].core == core && { let (c, t) = (p.slots[*i].rgb, texel(p, &b, *i)[0]); t & 0xff_ffff != c[0] as u32 | (c[1] as u32) << 8 | (c[2] as u32) << 16 }).count();
                 assert!(fresh(false) > 20, "{f:?}: {}", fresh(false));
