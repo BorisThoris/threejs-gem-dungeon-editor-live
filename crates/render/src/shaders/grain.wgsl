@@ -219,7 +219,9 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
     }
     // A leaf is no piece of a surface that has to stay closed where it tilts away.
     let lean = min(1.18 / max(abs(dot(n, normalize(p - g.eye.xyz))), 0.5), 1.7);
-    let own_side = select(1.0, 1.18 / lean, thin) * grown;
+    // From afar a trunk keeps more of its grains than its leaves do, and each is less wide.
+    let stem = select(1.0, 1.0 - f32((flags >> 4u) & 15u) / 30.0, !thin && ((s.y >> 16u) & 0x7fffu) == 0u);
+    let own_side = select(1.0, 1.18 / lean, thin) * grown * stem;
     var o2 = square(i, p, n, own_side * bitcast<f32>(h3.x) * select(1.0, 1.65, core) * (1.0 + 0.25 * f32(s.z >> 29u)), rgb, glow, burn, gloss, f32(j), 1e4, blade);
     // Under a lens a skin is what the lens says and nothing else.
     if (g.wet.x > 0.5 && h0.w != 0xffffffffu && (flags & 4u) == 0u) { o2.color.a = pack_marked(1.0, 0.0); }
