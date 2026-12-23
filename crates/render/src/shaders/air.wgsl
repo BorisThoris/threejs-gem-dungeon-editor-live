@@ -10,6 +10,12 @@ const COARSE: i32 = 2;
 /// Even the cleanest air shows something close to a flame.
 const CLEAN: f32 = 0.006;
 
+/// Dark, never blind: however thick the air is, it hides no more than so much of what stands within a few steps, and further off
+/// no more than so much. Tiles from the eye where the first ends and the second begins.
+const HIDES_NEAR: f32 = 0.5;
+const HIDES_FAR: f32 = 0.92;
+const STEPS: vec2f = vec2f(3.0, 7.0);
+
 /// What there is at a point: how much it takes on a tile's length, and its colour.
 struct Air { rgb: vec3f, thick: f32 }
 fn air_at(p: vec3f) -> Air {
@@ -43,7 +49,7 @@ fn sees(px: vec2i) -> vec4f {
     }
     let gone = 1.0 - exp(-sum * end / 6.0);
     let light = g.amb.rgb * 0.5 + g.fill.rgb * 0.8 * g.sun.w;
-    return vec4f(hue / sum * light * gone / g.out_.y, min(gone, 0.92));
+    return vec4f(hue / sum * light * gone / g.out_.y, gone);
 }
 
 @vertex fn vs_lamp(@builtin(vertex_index) i: u32, v: In) -> Mid {
@@ -109,7 +115,9 @@ fn sees(px: vec2i) -> vec4f {
         let q = floor(v + bayer(px)) / 26.0;
         c = vec4f(c.rgb * pow(q, 2.2222) / m, c.a);
     }
-    return vec4f(c.rgb, floor(c.a * 24.0 + bayer(px)) / 24.0);
+    // Asked here and not in the small picture, so that it goes by how far this very pixel looks.
+    let most_hid = mix(HIDES_NEAR, HIDES_FAR, smoothstep(STEPS.x, STEPS.y, own));
+    return vec4f(c.rgb, min(floor(c.a * 24.0 + bayer(px)) / 24.0, most_hid));
 }
 
 // Specks: whatever hangs in the air, a piece at a time. They have no store: each is where the drift has taken it in a box about the
