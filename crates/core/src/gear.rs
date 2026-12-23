@@ -20,6 +20,11 @@ pub struct Gear {
     pub cracked: bool, drip: f32,
 }
 impl Gear {
+    /// For the lab and for pictures: every edge as far gone as `dull`, a whole suit or none.
+    pub(crate) fn worn_to(dull: f32, plates: bool, cracked: bool) -> Gear {
+        let whole = format!("{:?}:{}", Figure::Bonehand, u32::MAX);
+        Gear { dull: [dull; Weapon::ALL.len()], ..Gear::from_text(None, plates.then_some(&*whole), cracked.then_some("1")) }
+    }
     /// How much of a suit is on the player, 0 to 1.
     pub fn armour(&self) -> f32 { self.plates.as_ref().map_or(0., |(_, b)| b.worn as f32 / b.clad.max(1) as f32) }
     /// How well a weapon still bites armour, `KEEN_LEAST` to 1.

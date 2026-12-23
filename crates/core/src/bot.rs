@@ -19,7 +19,8 @@ pub struct Bot {
 #[derive(Clone, Copy, PartialEq, Debug)]
 struct Goal { what: What, x: f32, y: f32, near: f32 }
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum What { Thing(usize), Bomb, Wait, Plate }
+enum What { Thing(usize), Bomb, Wait, Plate, /// By id, in `lost`.
+    Suit(u32) }
 
 impl Bot {
     pub fn new(greedy: bool) -> Bot { Bot { greedy, ..Default::default() } }
@@ -78,6 +79,11 @@ impl Bot {
             let d = d + worth;
             if best.is_none_or(|b| d < b.0) { best = Some((d, Goal { what: What::Thing(t.id), x: t.x, y: t.y, near })); }
         }
+        // Iron off the dead is worth a few steps, not a journey.
+        if p.gear.armour() < 0.5 { for l in w.lost.iter().filter(|l| l.suit.is_some() && l.rests) {
+            let d = self.route(w, l.at.0, l.at.1);
+            if d < 9 && best.is_none_or(|b| d < b.0) { best = Some((d, Goal { what: What::Suit(l.id), x: l.at.0, y: l.at.1, near: 0.9 })); }
+        } }
         if best.is_none() && ready { return self.leave(w); }
         best.map(|b| b.1).or(Some(Goal { what: What::Wait, x: w.floor.start.0, y: w.floor.start.1, near: 0.5 }))
     }
@@ -138,7 +144,7 @@ impl Bot {
 
         // --- decide, a few times a second
         self.think += 1;
-        let spent = match self.goal { Some(Goal { what: What::Thing(t), .. }) => { let t = &w.floor.things[t]; t.gone || t.on && t.kind != ThingKind::Stairs } , _ => true };
+        let spent = match self.goal { Some(Goal { what: What::Thing(t), .. }) => { let t = &w.floor.things[t]; t.gone || t.on && t.kind != ThingKind::Stairs }, Some(Goal { what: What::Suit(id), .. }) => w.lost.iter().all(|l| l.id != id), _ => true };
         if self.think % 20 == 1 || spent && self.think % 4 == 0 {
             self.chart(w);
             let was = self.goal;
@@ -157,11 +163,12 @@ impl Bot {
         };
         if there { match g.what {
             What::Thing(id) => { if w.prompt.as_ref().is_some_and(|q| q.ok && (q.x - g.x).abs() < 0.1 && (q.y - g.y).abs() < 0.1) { i.use_ = self.think % 6 == 0; } else if w.floor.things[id].kind != ThingKind::Stairs || d > 0.5 { to = Some((g.x, g.y)); } }
+            What::Suit(_) => { if w.prompt.as_ref().is_some_and(|q| q.ok && (q.x - g.x).abs() < 0.1 && (q.y - g.y).abs() < 0.1) { i.use_ = self.think % 6 == 0; } else { to = Some((g.x, g.y)); } }
             What::Bomb => if let Some(k) = p.items.iter().position(|i| *i == Item::Bomb) { if w.time > self.bombed && k < 9 { i.slot = k as u8 + 1; self.bombed = w.time + 4.; self.last = (p.x, p.y); } },
             _ => {}
         } }
 
-        if w.prompt.as_ref().is_some_and(|q| q.ok && (q.text.starts_with("Unlock") || q.text.starts_with("Work the lock"))) { i.use_ = self.think % 6 == 0; }
+        if w.prompt.as_ref().is_some_and(|q| q.ok && (q.text.starts_with("Unlock") || q.text.starts_with("Work the lock") || q.text.starts_with("Mend"))) { i.use_ = self.think % 6 == 0; }
 
         // --- get away: from fuses, from things that touch, from the arms
         let mut flee: Option<(f32, f32)> = None;
