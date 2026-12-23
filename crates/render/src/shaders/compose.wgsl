@@ -86,8 +86,8 @@ fn mirrored(p: vec3f, way: vec3f, dots: f32, standing: bool) -> vec3f {
             if (bead > 0.66) { lit += band(min(light.rgb, vec3f(1.5)), dots) * gloss * (0.1 + 0.55 * slant) * (1.0 - smoothstep(6.0, 9.0, away)); }
         } else if (!standing) {
             lit += mirrored(p, reflect(-to_eye, n), dots, false) * gloss * (0.12 + 0.68 * slant * slant * slant);
-        } else if (whole) {
-            // Nothing here is dithered: over so much of the picture it would be grit.
+        } else if (whole && g.sun.w < 0.5) {
+            // Under a sky it has that in it, below. Nothing here is dithered: over so much of the picture it would be grit.
             let level = normalize(vec3f(n.xy * 0.22, 1.0));
             lit += band(mirrored(p, reflect(-to_eye, level), 0.5, true), 0.5) * (0.14 + 0.8 * slant * slant * slant);
         }
@@ -98,7 +98,7 @@ fn mirrored(p: vec3f, way: vec3f, dots: f32, standing: bool) -> vec3f {
             // Standing water has the sky in it, more the flatter one looks.
             let slant = 1.0 - max(dot(n, to_eye), 0.0);
             let up = reflect(way, n);
-            let back = mirrored(p, vec3f(up.xy, abs(up.z)), dots);
+            let back = mirrored(p, vec3f(up.xy, abs(up.z)), dots, true);
             lit = mix(lit, back, 0.12 + 0.75 * slant * slant * slant) + g.sunlight.rgb * step(0.985, dot(up, g.sun.xyz)) * 0.8 * sky;
         }
         // Far things go the colour of the air. Under a roof the dark takes them, as below.
