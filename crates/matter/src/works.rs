@@ -45,7 +45,7 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
         Cask => {
             for y in [-0.22, 0.20] { m.put(mt(WOOD, -0.8), block(0.34, 0.05, 0.10, 0.01), v(0., y, 0.10)); }
             let wood = mat(WOOD).up(0.6).pat(staves);
-            m.within(v(0., 0., 0.48), roll(-FRAC_PI_2), |m| {
+            m.within(v(0., 0., 0.48), roll(FRAC_PI_2), |m| {
                 m.put(wood, Shape::Cone(0.29, 0.36, 0.20), v(0., 0., -0.20)).join(0.05, wood, Shape::Cone(0.36, 0.29, 0.20), v(0., 0., 0.20));
                 for (z, r) in [(-0.27, 0.335), (-0.06, 0.365), (0.12, 0.365), (0.30, 0.325)] { m.put(mt(GOLD, -1.2).spec(1.), Shape::Cyl(r, 0.028, 0.01), v(0., 0., z)); }
                 m.put(mt(WOOD, -0.4).pat(|p| if (p.0 * 7.).fract().abs() < 0.2 { -1.4 } else { 0. }), Shape::Cyl(0.25, 0.02, 0.), v(0., 0., 0.40));
@@ -61,7 +61,7 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
             for i in 0..8u32 { let a = i as f32 * 2.4; m.put(if m.lit && i % 3 != 1 { mat(FIRE).up(-0.5).glow(1.) } else { mt(BLACK, 1.6) }, Shape::Rock(v(0.10, 0.09, 0.065), i + 3), polar(a, 0.035 * i as f32, 0.05)); }
             for i in 0..3 { let a = i as f32 * TAU / 3. + 0.5; m.limb(PLATE.up(-0.2), polar(a, 0.30, 0.30), polar(a, 0.40, 0.02), 0.04, 0.03); }
             // The rim goes down and forward, over the front legs.
-            m.within(v(0., 0.24 * open, 0.32 + 0.04 * open), roll(-1.5 * open), |m| {
+            m.within(v(0., 0.24 * open, 0.32 + 0.04 * open), roll(1.5 * open), |m| {
                 let pot = mt(DARK_IRON, -0.5).spec(1.6);
                 m.put(pot, ball(0.40, 0.40, 0.34), v(0., 0., 0.22)).cut(SHADE, ball(0.34, 0.34, 0.29), v(0., 0., 0.25)).cut(pot, block(0.6, 0.6, 0.2, 0.), v(0., 0., 0.62)).join(0., pot.up(1.1), Shape::Ring(0.365, 0.040), v(0., 0., 0.40));
                 for k in [-1., 1.] { m.turn(PLATE.up(0.9), Shape::Ring(0.075, 0.02), v(0.42 * k, 0., 0.32), roll(FRAC_PI_2)); }
@@ -91,4 +91,17 @@ pub fn sporecap(m: &mut Model, act: Act, t: f32) {
     m.join(0.03, skin, ball(0.25 * fat, 0.25 * fat, 0.21 * fat), v(0.02, 0., 0.24 + 0.16 * fat));
     m.join(0.02, mt(BONE, 0.2), ball(0.06, 0.06, 0.05), v(0.02, 0., 0.24 + 0.36 * fat));
     for i in 0..5 { let a = i as f32 * TAU / 5. + 0.4; m.put(mt(BONE, -0.9), ball(0.05, 0.05, 0.035), polar(a, 0.20, 0.025)); m.limb(mt(BONE, -1.), polar(a, 0.07, 0.03), polar(a, 0.20, 0.02), 0.03, 0.02); }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// The mouth of a pot that has been pushed over is on the side it was pushed to, and that is where the fat goes.
+    #[test]
+    fn a_cauldron_tips_the_way_it_faces() {
+        let mut m = Model::default();
+        build(&mut m, Figure::Cauldron, Act::Open, 1.);
+        let fat: Vec<f32> = m.prims.iter().filter(|p| p.mat.stuff == Some(Stuff::Tallow)).map(|p| p.t.1).collect();
+        assert!(!fat.is_empty() && fat.iter().all(|y| *y > 0.25), "{fat:?}");
+    }
 }

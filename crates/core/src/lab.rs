@@ -95,6 +95,8 @@ impl World {
     pub fn lab_bomb(&mut self, x: f32, y: f32) { let t = self.floor.add_thing(ThingKind::Bomb, x, y, 0); (t.on, t.t) = (true, 0.3); }
     /// Sets a spore cap down.
     pub fn lab_cap(&mut self, x: f32, y: f32) -> usize { let i = self.floor.add_thing(ThingKind::Sporecap, x, y, 0).id; self.sim.caps.push(i); i }
+    /// What is across a doorway: planks, a grate for so long, or neither.
+    pub fn lab_bar(&mut self, door: usize, planks: bool, grate: f32) { let until = if grate > 0. { self.time + grate } else { 0. }; let d = &mut self.floor.doors[door]; (d.barred, d.grate_until) = (planks, until); self.sim.dirty = true; }
     /// Stands a pillar somewhere.
     pub fn lab_pillar(&mut self, x: f32, y: f32) -> usize { self.sim.dirty = true; self.floor.add_thing(ThingKind::Pillar, x, y, 0).id }
     /// A real floor with nobody on it, two steps in front of a door of this biome (seeds without one are passed over).
