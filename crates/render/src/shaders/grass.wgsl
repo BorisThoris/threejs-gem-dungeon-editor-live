@@ -3,7 +3,7 @@
 struct In {
     @location(0) at: vec4f,   // where it stands; how high it is
     @location(1) look: vec4f, // colour of a head, or how light and how dry a blade is; what sort it is, in 255ths
-    @location(2) how: vec4f,  // which way it leans, of itself; which share of them is thinner than it; how wide, in 16ths of a unit
+    @location(2) how: vec4f,  // which way it leans, of itself; which share of them is thinner than it; how wide, of a sixth of a unit
 }
 struct Mid { @builtin(position) clip: vec4f, @location(0) color: vec4f, @location(1) shape: vec4f, @location(2) up: f32, @location(3) at: vec2f }
 struct Surface { @location(0) color: vec4f, @location(1) shape: vec4f }
@@ -48,7 +48,7 @@ fn thick(away: f32) -> f32 { return clamp(1.12 - away * 0.075, 0.1, 1.0) * (1.0 
     let tall = high * (1.0 - down) / sqrt(1.0 + dot(lean, lean) * 0.6);
     let z0 = max(dot(d0, g.fwd.xyz), 0.05);
     let pixel = 2.0 * g.right.w * z0 / g.size.x;
-    let wide = max(v.how.w * 16.0 / 255.0 * 0.25 / sqrt(some), pixel * 1.05);
+    let wide = max(v.how.w * 0.16 / sqrt(some), pixel * 1.05);
     var p: vec3f;
     var up = 1.0;
     if (head) {
