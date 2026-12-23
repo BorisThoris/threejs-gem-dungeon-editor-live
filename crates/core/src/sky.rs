@@ -256,13 +256,14 @@ impl World {
             let at = self.sky.hollows[self.sky.turn];
             let (x, y) = self.pools.spot(at);
             match self.pools.at(x, y) {
-                // Where none stands yet it has to fall first.
-                None => if self.rains_on(x, y) > 0. { self.pools.put(at, Stuff::Water, stands * 0.3); }
+                // It has to fall there first, and does not where no cloud is.
+                _ if self.rains_on(x, y) <= 0. => {}
+                None => { self.pools.put(at, Stuff::Water, stands * 0.3); }
                 Some((Stuff::Water, d)) => { self.pools.put(at, Stuff::Water, (d + stands * 0.2).min(stands)); }
                 Some((s, d)) if sears(s) => { self.pools.lift(at, d); self.set_hard(at, match meet(s, Stuff::Water) { Some((Meet::Set(into), _)) => into, _ => Stuff::Stone }); self.came(s, Stuff::Water, x, y); }
                 Some((Stuff::Ice, _)) => {}
                 // It washes the rest away.
-                Some((_, d)) => { if self.rains_on(x, y) > 0. { self.pools.lift(at, d.min(0.08)); } }
+                Some((_, d)) => { self.pools.lift(at, d.min(0.08)); }
             }
         }
     }

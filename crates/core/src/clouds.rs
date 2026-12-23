@@ -114,7 +114,7 @@ impl Clouds {
         let mut c = Clouds { grains: vec![0; n], load: vec![0; n], pours: vec![false; n], charge: vec![0; n], air: damp(asks.cover), lifts, wide, drift, ..Default::default() };
         for i in 0..n {
             c.grains[i] = wants(i, asks.clock, asks.cover, c.lift(i));
-            if asks.falls > 0. && c.bears(i) { (c.load[i], c.pours[i]) = (BRIMS - 1, true); if c.grains[i].count_ones() >= TOWERS { c.charge[i] = SPARKS; } }
+            if asks.falls > 0. && c.bears(i) { (c.load[i], c.pours[i]) = ((BRIMS as f32 * asks.falls).max(SPENT as f32 + 1.) as u8, true); if c.grains[i].count_ones() >= TOWERS { c.charge[i] = SPARKS; } }
         }
         c.came = c.held();
         c
@@ -157,7 +157,7 @@ impl Clouds {
             let load = load + drinks;
             self.air -= drinks;
             self.pours[i] = if self.pours[i] { load > SPENT as i64 } else { load >= BRIMS as i64 };
-            let falls = if self.pours[i] { FALLS.min(load) } else { 0 };
+            let falls = if self.pours[i] { (load * FALLS + BRIMS as i64 / 2) / BRIMS as i64 } else { 0 };
             self.fell += falls;
             self.load[i] = (load - falls) as u8;
             let rubs = self.pours[i] && self.grains[i].count_ones() >= TOWERS;
@@ -188,7 +188,7 @@ impl Clouds {
     pub fn falls_at(&self, x: f32, y: f32) -> f32 {
         if self.grains.is_empty() { return 0.; }
         let i = self.over(x, y);
-        if self.pours[i] { self.load[i] as f32 / BRIMS as f32 } else { 0. }
+        if self.pours[i] { (self.load[i] as f32 / BRIMS as f32).min(1.) } else { 0. }
     }
     fn over_land(&self) -> f32 {
         let n = self.lifts.len().max(1);

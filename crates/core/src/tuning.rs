@@ -958,8 +958,8 @@ pub mod clouds {
     /// How much faster it blows up there than over the ground.
     pub const HIGHER: f32 = 1.3;
     /// How strongly the air has to rise for a cloud where none is wanted, and where the whole sky is to be one.
-    pub const BARE: f32 = 0.7;
-    pub const FULL: f32 = 0.27;
+    pub const BARE: f32 = 0.75;
+    pub const FULL: f32 = 0.1;
     /// How much the lobes stand out, and the curls on them; and how much harder a grain is held at the top than at the foot.
     pub const LOBES: f32 = 0.6;
     pub const CURLS: f32 = 0.05;
@@ -972,13 +972,14 @@ pub mod clouds {
     pub const OVER_HILLS_MOST: f32 = 0.1;
     /// Unseen water in the air, in grains to a column, on a day without a cloud and under a shut sky; steps in which the wind makes up what is missing.
     pub const AIR_FAIR: f32 = 1.5;
-    pub const AIR_FULL: f32 = 6.;
+    pub const AIR_FULL: f32 = 9.;
     pub const BLOWS_IN: i64 = 600;
     /// Grains a column has to have before it can grow heavy. Parts of water it lets go at, and keeps.
-    pub const HEAVY: u32 = 4;
+    pub const HEAVY: u32 = 3;
     pub const BRIMS: u8 = 160;
     pub const SPENT: u8 = 30;
-    /// Parts it takes in at a look, in the hardest weather; that fall from it; and that it gives back to the air when it is to be fine.
+    /// Parts it takes in at a look, in the hardest weather; that fall from it when it is full, and fewer the less it holds: so a cloud in
+    /// heavy weather rains as hard as was asked, and one in light weather in showers; and that it gives back to the air when it is to be fine.
     pub const DRINKS: i64 = 14;
     pub const FALLS: i64 = 14;
     pub const DRIES: i64 = 10;
