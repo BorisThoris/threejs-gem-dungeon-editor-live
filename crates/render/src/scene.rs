@@ -149,6 +149,7 @@ impl Scene {
         // Footprint, and how tall a shadow it throws.
         let (r, tall) = match m.kind {
             Warden | Keeper => (0.6, 2.4), Bonehand | Husk => (0.4, if m.mode == Mode::Sleep { 0. } else { 1.6 }), Cutpurse => (0.34, 1.), Harrier => (0.6, 0.5),
+            Golem => (0.7, if m.mode == Mode::Sleep { 0.7 } else { 1.9 }), Clockwork => (0.45, 2.), Slime => (0.65, 0.6), Gob => (0.36, 0.),
             Reaper => (0.5, 0.), Crown => (1., 3.), Sentry => (0.36, 1.6), Rat | Toad | Louse | Stoat => (0.24, 0.), Moth | Wisp => (0.18, 0.), Bats => (0.42, 0.),
         };
         if !s.cam.sees([x, y, g + m.h + 1.3], 2.6) && far > 3. { return; }

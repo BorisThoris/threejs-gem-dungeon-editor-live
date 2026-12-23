@@ -11,22 +11,25 @@ use crate::nav::clear;
 use crate::sim::angle_gap;
 use crate::state::*;
 use crate::tuning::ether::*;
-use crate::tuning::{DT, EYE_H, heat::{BRITTLE_COSTS, LOOSE_COOLS}, noise};
+use crate::tuning::{DT, EYE_H, beings::CRACKED, heat::{BRITTLE_COSTS, LOOSE_COOLS}, noise};
 use gem_matter::bank::ALIGHT;
 use gem_matter::{Act, Can, Figure, GRAIN, Meet, Part, Plan, Stuff, V, Zone, able, anatomy, meet, plan, pose, span, strike, yaw};
 
 pub fn figure(kind: MobKind) -> Figure {
     use MobKind::*;
-    match kind { Warden => Figure::Warden, Bonehand => Figure::Bonehand, Cutpurse => Figure::Cutpurse, Harrier => Figure::Harrier, Keeper => Figure::Keeper, Reaper => Figure::Reaper, Crown => Figure::Crown, Husk => Figure::Husk, Rat => Figure::Rat, Toad => Figure::Toad, Moth => Figure::Moth, Bats => Figure::Bat, Wisp => Figure::Wisp, Sentry => Figure::Sentry, Louse => Figure::Louse, Stoat => Figure::Stoat }
+    match kind { Warden => Figure::Warden, Bonehand => Figure::Bonehand, Cutpurse => Figure::Cutpurse, Harrier => Figure::Harrier, Keeper => Figure::Keeper, Reaper => Figure::Reaper, Crown => Figure::Crown, Husk => Figure::Husk, Rat => Figure::Rat, Toad => Figure::Toad, Moth => Figure::Moth, Bats => Figure::Bat, Wisp => Figure::Wisp, Sentry => Figure::Sentry,
+        Louse => Figure::Louse, Stoat => Figure::Stoat,
+        Golem => Figure::Golem, Clockwork => Figure::Clockwork, Slime => Figure::Slime, Gob => Figure::Gob }
 }
 /// Whether a creature comes apart at all. The Keeper is one stone, and the Crown has rules of its own.
-pub fn parts(kind: MobKind) -> bool { matches!(kind, MobKind::Warden | MobKind::Bonehand | MobKind::Cutpurse | MobKind::Harrier | MobKind::Rat | MobKind::Husk | MobKind::Louse | MobKind::Stoat) }
+pub fn parts(kind: MobKind) -> bool { crate::beings::made(kind) || matches!(kind, MobKind::Warden | MobKind::Bonehand | MobKind::Cutpurse | MobKind::Harrier | MobKind::Rat | MobKind::Husk | MobKind::Louse | MobKind::Stoat) }
 /// What is left of its heat when it is fixed to a body: what burns goes out, and only what holds warmth keeps any.
 fn kept(s: Stuff, heat: u8) -> u8 { if heat > ALIGHT || s.row().warmth.takes <= 0. { 0 } else { heat } }
 /// Whether it can take fire. The Warden is iron, and what fire there is in it is its own.
-pub fn burnable(kind: MobKind) -> bool { parts(kind) && kind != MobKind::Warden }
+pub fn burnable(kind: MobKind) -> bool { parts(kind) && kind != MobKind::Warden && !anatomy(figure(kind)).hard }
 /// Ether in a whole creature. The Warden's keeps little, or it would be a well.
-fn worth(f: Figure) -> f32 { match f { Figure::Warden => 5., Figure::Rat | Figure::Louse => 2., Figure::Stoat => 4., Figure::Harrier => 16., Figure::Bonehand | Figure::Ironhand | Figure::Cutpurse => 12., _ => 0. } }
+fn worth(f: Figure) -> f32 { match f { Figure::Warden => 5., Figure::Rat | Figure::Louse => 2., Figure::Stoat => 4., Figure::Harrier => 16., Figure::Bonehand | Figure::Ironhand | Figure::Cutpurse => 12.,
+    Figure::Golem => 20., Figure::Clockwork => 8., Figure::Slime => 12., Figure::Gob => 5., _ => 0. } }
 /// What a fire may take from the player: never anything a floor needs. (A chest is wood too.)
 pub fn flammable(kind: ThingKind) -> bool { use ThingKind::*; matches!(kind, Barrel | Crate | Table | Shelf | Banner | Web | Tub | Cask | Sac | Sporecap) }
 /// What is in one place on a body.
@@ -48,7 +51,8 @@ const RIME: [f32; 3] = [206., 232., 250.];
 pub struct Body { pub skin: Vec<Skin>, pub left: u32, /// Grains held and places there are, by zone.
     zones: [u32; Zone::COUNT], whole: [u32; Zone::COUNT], /// Of what it wears: grains left, and grains there were.
     pub worn: u32, pub clad: u32, /// How much of what runs in it is still to come out, in drops.
-    pub leak: f32, /// Grains alight.
+    pub leak: f32, /// And how much of it has: only what runs on it cares.
+    pub spent: f32, /// Grains alight.
     pub hot: u32, /// Grains that are hot or brittle without burning, when they were last looked at; and harm done by what it wears.
     pub warm: u32, pub(crate) roast: f32, /// Grains taken in since it was last said.
     knit: u32, /// Goes up whenever anything in it changes, and never down: see `changed`.
@@ -150,6 +154,13 @@ impl Body {
         self.skin[i].rgb = std::array::from_fn(|k| (own[k] as f32 + (RIME[k] - own[k] as f32) * thick) as u8);
         self.touch(i);
     }
+
+    /// What is in a place is something else from now on, and cold.
+    pub(crate) fn becomes(&mut self, i: usize, stuff: Stuff, rgb: [u8; 3]) {
+        if self.skin[i].heat > ALIGHT { self.hot -= 1; }
+        self.skin[i] = Skin { stuff, rgb, heat: 0, frail: 0, ..self.skin[i] };
+        self.touch(i);
+    }
     /// No more fire on it.
     pub(crate) fn douse(&mut self) { for i in 0..self.skin.len() { if self.skin[i].heat > ALIGHT { self.skin[i].heat = 0; self.touch(i); } } self.hot = 0; }
     /// What no longer hangs on the heart, in `out`.
@@ -167,7 +178,7 @@ impl Body {
     }
 }
 /// Whether what it has in its hand can be struck out of it, and lie there.
-fn drops(f: Figure) -> bool { f != Figure::Warden && anatomy(f).organs.iter().any(|o| o.can == Can::Strike) }
+fn drops(f: Figure) -> bool { f != Figure::Warden && gem_matter::wields(f) }
 /// One a grain may climb into: its id, where it is, whether it is the Warden, and what it has places for.
 type Host = (u32, f32, f32, f32, bool, u64);
 /// Scratch for `Body::loose`.
@@ -338,7 +349,7 @@ impl Mob {
     /// Without most of a head there is nothing to see with.
     pub fn blind(&self) -> bool { self.can(Can::See) < crate::tuning::able::BLIND }
     /// How fast it still goes, 0.35 to 1: on one leg it limps, and on none it drags itself along.
-    pub fn legs(&self) -> f32 { 0.35 + 0.65 * self.can(Can::Walk) }
+    pub fn legs(&self) -> f32 { (0.35 + 0.65 * self.can(Can::Walk)) * self.pep() }
     /// How much longer a blow takes with what arms it has: 1 to 1.7.
     pub fn arms(&self) -> f32 { 1.7 - 0.7 * (self.can(Can::Grip) * 0.4 + self.can(Can::Strike) * 0.6) }
     /// Takes whole places off it, for whoever wants to see it without them. What was there is gone, not on the floor.
@@ -357,7 +368,8 @@ impl Mob {
 pub(crate) struct Blow { pub share: f32, pub cut: Cut, pub push: (f32, f32), /// Its middle, if it has lost its heart.
     pub at: V, /// What comes off is the Warden's.
     pub iron: bool, /// Somebody made it: every grain costs what its stuff costs, not only what is worn.
-    pub built: bool, /// What creature it is, and which.
+    pub built: bool, /// The harm it would do to flesh: some stuffs crack under a heavy one.
+    pub weight: i32, /// What creature it is, and which.
     pub who: Option<(MobKind, u32)> }
 
 impl World {
@@ -377,7 +389,7 @@ impl World {
         if !parts(m.kind) || matches!(cut, Cut::None) { m.hp -= damage; return finish || m.hp <= 0; }
         if m.body.skin.is_empty() { m.body = Body::of(m.figure(), true, m.body.rev); }
         m.stand(1., &mut self.sim.pose, &mut self.sim.spare);
-        let blow = Blow { share, cut, push, at: V(m.x, m.y, m.h + 0.8), iron: m.kind == MobKind::Warden, built: false, who: Some((m.kind, m.id)) };
+        let blow = Blow { share, cut, push, at: V(m.x, m.y, m.h + 0.8), iron: m.kind == MobKind::Warden, built: false, weight: damage, who: Some((m.kind, m.id)) };
         let (mut hp, f) = (m.hp, m.figure());
         let done = self.carve(f, &mut m.body, &blow, |stopped| { hp -= (damage as f32 * crate::minds::harm(f, stopped)).round() as i32; finish || hp <= 0 });
         m.hp = hp;
@@ -420,14 +432,20 @@ impl World {
         let mut stopped = 0.;
         let keen = self.sim.edge.map_or(1., |e| e.0);
         let hammer = self.hammers();
-        if share < 1. && (blow.built || b.worn > 0) {
+        let solid = anatomy(f).hard;
+        if share < 1. && (blow.built || b.worn > 0 || solid) {
             s.order[..n].sort_unstable();
             let (mut left, mut k) = (budget, 0);
             while k < n && left > 0. {
                 let i = s.order[k] as u32 as usize;
-                let hard = if slots[i].worn || blow.built { let r = skin[i].stuff.row(); if skin[i].frail > 0 { BRITTLE_COSTS } else if matches!(cut, Cut::Ball { .. }) { r.ball / keen } else if hammer { r.ball } else { r.edge / keen } } else { 1. };
+                let hard = if slots[i].worn || blow.built || solid {
+                    let r = skin[i].stuff.row();
+                    let cracks = if r.cracks > 0 && blow.weight >= r.cracks { CRACKED } else { 1. };
+                    if skin[i].frail > 0 { BRITTLE_COSTS } else if matches!(cut, Cut::Ball { .. }) { (r.ball * cracks / keen).max(1.) } else if hammer { (r.ball * cracks).max(1.) } else { (r.edge * cracks / keen).max(1.) }
+                } else { 1. };
                 left -= hard;
-                if slots[i].worn { stopped += hard; }
+                // Of what is hard all through, only what it costs beyond flesh was stopped.
+                if slots[i].worn { stopped += hard; } else if solid { stopped += hard - 1.; }
                 k += 1;
             }
             n = k;
@@ -519,7 +537,10 @@ impl World {
     }
 
     /// Whatever a creature still holds drops where it stands.
-    pub(crate) fn fall(&mut self, m: &mut Mob) { if m.body.skin.is_empty() || m.body.left > 0 { self.cleave(m, 1., 0, Cut::Ball { eye: V(m.x, m.y, m.h + 0.8), dir: V(0., 0., 1.) }, (0., 0.), true); } m.body.leak = 0.; self.appetite_drops(m); }
+    pub(crate) fn fall(&mut self, m: &mut Mob) { if m.body.skin.is_empty() || m.body.left > 0 { self.cleave(m, 1., 0, Cut::Ball { eye: V(m.x, m.y, m.h + 0.8), dir: V(0., 0., 1.) }, (0., 0.), true); }
+        // What does not come apart has no grains to leave: if heat, ice or a coat gave it a skin, that goes with it.
+        if !parts(m.kind) { m.body = Body { rev: m.body.rev + 1, ..Body::default() }; }
+        m.body.leak = 0.; self.appetite_drops(m); }
 
     pub(crate) fn free(&mut self, g: Grain) {
         if self.grains.len() < GRAINS_MAX { return self.grains.push(g); }
@@ -644,6 +665,7 @@ impl World {
         self.smoulder();
         self.why_mark("fires");
         self.heat_step();
+        self.being_step();
         self.pull();
         self.mend();
         self.gear_step();
@@ -1115,7 +1137,7 @@ impl World {
             m.stand(1., &mut pose, &mut self.sim.spare);
             let place = |i: usize| pose[p.slots[i].part as usize].put(p.slots[i].at);
             let within = self.within(m.x, m.y);
-            if let (true, Some(stuff)) = (drips, anatomy(f).bleeds) {
+            if let (true, Some(stuff)) = (drips, m.sap()) {
                 let (rgb, start) = (stuff.row().flow.map_or([0; 3], |f| f.rgb), self.rng().int(0, n as i32 - 1) as usize);
                 // Out of the edge of a gap: a grain still held, next to one that is not.
                 let raw = (0..n.min(400)).map(|k| (start + k * 7919) % n).filter(|&i| m.body.skin[i].held && !p.slots[i].worn && p.near[i].iter().any(|j| m.body.skin.get(*j as usize).is_some_and(|s| !s.held) && !p.slots[*j as usize].worn));
@@ -1123,6 +1145,7 @@ impl World {
                 if raw.is_empty() { m.body.leak = 0.; }
                 for i in raw {
                     m.body.leak -= 1.;
+                    m.body.spent += 1.;
                     let at = place(i);
                     let (x, y) = self.home(at.0, at.1, at.2, within);
                     let v = (0.5 * whim(i) - 0.25 + 0.3 * m.face.cos(), 0.5 * whim(i + 5) - 0.25 + 0.3 * m.face.sin(), 0.4 * whim(i + 11));

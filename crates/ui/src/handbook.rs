@@ -32,6 +32,7 @@ fn traits(s: Stuff) -> String {
     let mut t: Vec<&str> = vec![];
     if k.edge >= 8. { t.push("A blade is wasted on it."); } else if k.edge >= 3. { t.push("Turns a blade."); } else if k.edge >= 2. { t.push("Hard to cut."); } else if k.edge > 1. { t.push("A little tougher than flesh."); }
     if k.edge >= 2. && k.ball < k.edge * 0.75 { t.push("A ball does better."); }
+    if k.cracks > 0 { t.push("Cracks under a heavy blow."); }
     if bank::carries(s) { t.push("Carries a charge."); }
     if bank::slick(s) { t.push("Slick underfoot."); }
     if bank::sears(s) { t.push("Sets light to what it touches."); }

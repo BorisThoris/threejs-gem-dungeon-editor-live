@@ -73,6 +73,8 @@ pub struct Row {
     pub name: &'static str,
     /// What a grain of it, worn or built with, costs an edge and a ball, where bare flesh costs 1. Never less than 1.
     pub edge: f32, pub ball: f32,
+    /// A blow that would do this much harm to flesh cracks it, whatever it is dealt with, and costs a quarter. 0: it does not crack.
+    pub cracks: i32,
     /// How readily it takes fire from beside it, 0 to 1; 0 never burns.
     pub tinder: f32,
     /// How it shines, 0 to 15.
@@ -84,8 +86,8 @@ pub struct Row {
     pub grows: Option<Grows>,
 }
 
-const fn dry(name: &'static str, edge: f32, ball: f32, tinder: f32, gloss: u8) -> Row { Row { name, edge, ball, tinder, gloss, glow: 0, flow: None, warmth: PLAIN, grows: None } }
-const fn wet(name: &'static str, tinder: f32, gloss: u8, glow: u8, flow: Flow) -> Row { Row { name, edge: 1., ball: 1., tinder, gloss, glow, flow: Some(flow), warmth: PLAIN, grows: None } }
+const fn dry(name: &'static str, edge: f32, ball: f32, tinder: f32, gloss: u8) -> Row { Row { name, edge, ball, cracks: 0, tinder, gloss, glow: 0, flow: None, warmth: PLAIN, grows: None } }
+const fn wet(name: &'static str, tinder: f32, gloss: u8, glow: u8, flow: Flow) -> Row { Row { name, edge: 1., ball: 1., cracks: 0, tinder, gloss, glow, flow: Some(flow), warmth: PLAIN, grows: None } }
 
 impl Stuff {
     pub const ALL: [Stuff; 20] = { use Stuff::*; [Bone, Iron, Flesh, Cloth, Wood, Stone, Gold, Gem, Ember, Ether, Ash, Water, Blood, Oil, Tallow, Slag, Bile, Ice, Creeper, Fungus] };
@@ -99,9 +101,9 @@ impl Stuff {
             Stuff::Flesh => const { &dry("flesh", 1., 1., 0.5, 0) },
             Stuff::Cloth => const { &dry("cloth", 1., 1., 1., 0) },
             Stuff::Wood => const { &dry("wood", 1.3, 1., 0.6, 0) },
-            Stuff::Stone => const { &Row { warmth: holds(0.05, 0.3), ..dry("stone", 9., 6., 0., 1) } },
+            Stuff::Stone => const { &Row { cracks: 4, warmth: holds(0.12, 0.3), ..dry("stone", 9., 6., 0., 1) } },
             Stuff::Gold => const { &Row { warmth: holds(0.45, 4.), ..dry("gold", 2.5, 2., 0., 11) } },
-            Stuff::Gem => const { &Row { warmth: holds(0.05, 0.6), ..dry("gemstone", 12., 8., 0., 14) } },
+            Stuff::Gem => const { &Row { cracks: 4, warmth: holds(0.05, 0.6), ..dry("gemstone", 12., 8., 0., 14) } },
             Stuff::Ember => const { &Row { glow: 0, warmth: Warmth { comes: 900., ..PLAIN }, ..dry("ember", 1., 1., 0., 0) } },
             Stuff::Ether => const { &Row { glow: 170, ..dry("ether", 1., 1., 0., 6) } },
             Stuff::Ash => const { &dry("ash", 1., 1., 0., 0) },
@@ -169,7 +171,7 @@ pub enum Meet {
     Feed,
 }
 /// The whole of the chemistry. Either order may be asked for; the answer is told from the side of the row.
-pub const MEETINGS: [(Stuff, Stuff, Meet); 18] = {
+pub const MEETINGS: [(Stuff, Stuff, Meet); 19] = {
     use Stuff::*;
     [
         (Water, Ember, Meet::Quench),
@@ -190,6 +192,7 @@ pub const MEETINGS: [(Stuff, Stuff, Meet); 18] = {
         (Fungus, Ember, Meet::Light),
         (Bile, Creeper, Meet::Eat),
         (Bile, Fungus, Meet::Eat),
+        (Stone, Water, Meet::Temper),
     ]
 };
 /// What happens where `a` and `b` touch, and whether `a` is the one the row is about.

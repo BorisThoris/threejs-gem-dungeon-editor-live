@@ -244,6 +244,8 @@ pub fn listen(w: &World, view: View, ears: &mut Ears, dt: f32) -> Scene {
                 let mut one = (d, ears.level(f, m.x, m.y, 5.5, if m.mode == Mode::Stagger { 0.2 } else { 0.55 }, (m.mode == Mode::Chase) as u8 as f32));
                 for b in &mut bones { if one.0 < b.0 { std::mem::swap(b, &mut one); } }
             }
+            // Whatever is only a row has its footfalls; that it is after you is the music's business.
+            k if gem_core::beings::made(k) => if !idle && m.mode != Mode::Idle { fought |= d < 12.; danger = danger.max(0.6 - d / 20.); },
             MobKind::Husk if !idle => {
                 if m.mode != Mode::Idle { fought |= d < 12.; danger = danger.max(0.6 - d / 20.); }
                 put(Hum::Husk, ears.level(f, m.x, m.y, 5., 0.6, (m.mode == Mode::Chase) as u8 as f32));
