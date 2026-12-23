@@ -38,7 +38,7 @@ pub struct Player {
     pub items: Vec<Item>, pub slots: usize, pub known: Vec<Item>, pub relics: Vec<Relic>,
     pub swift_until: f32, pub mire_until: f32, pub gloom_until: f32,
     /// How much poison is in the blood, 0 for none: see `poison`.
-    pub ill: f32, /// Balm that has gone towards the next life, and how much poison is on the blade.
+    pub ill: f32, /// Balm that has gone towards the next life.
     pub mends: f32,
     /// Room index, or -1 in a passage.
     pub room: i32, /// 0..1: how lit the player is, and so how quickly they are seen.

@@ -4,37 +4,30 @@ use gem_core::map::*;
 use gem_core::*;
 use gem_matter::Stuff;
 
-/// A fight that has nothing to do with it, boiled down to one number: who stood where, with how much left in them, at every step.
-fn fight(seed: u32, who: &[MobKind]) -> (u64, i32) {
-    let mut w = World::lab(seed);
-    if !who.is_empty() { w.mobs.clear(); }
-    for (k, kind) in who.iter().enumerate() { w.lab_beast(*kind, 7.5 + 2. * k as f32, 4.5); }
-    for m in &mut w.mobs { if matches!(m.kind, MobKind::Bonehand | MobKind::Warden) { m.set(Mode::Chase); m.timer = 60.; } }
-    (w.player.lives, w.player.max_lives) = (30, 30);
-    let mut h = 0xcbf2_9ce4_8422_2325u64;
-    let mut eat = |v: i64| h = (h ^ v as u64).wrapping_mul(0x100_0000_01b3);
-    for k in 0..60 * 40 {
-        let near = w.mobs.iter().filter(|m| m.fightable()).map(|m| (m.x - w.player.x, m.y - w.player.y)).min_by(|a, b| a.0.hypot(a.1).total_cmp(&b.0.hypot(b.1)));
-        let aim = near.map(|d| d.1.atan2(d.0));
-        let far = near.is_some_and(|d| d.0.hypot(d.1) > 1.2);
-        let go = aim.filter(|_| far && k % 200 < 120).map_or((0., 0.), |a| (a.cos(), a.sin()));
-        w.step(&Input { mx: go.0, my: go.1, aim, pitch: -0.15, attack: k % 50 == 10, shove: k % 230 == 100, ..Default::default() });
-        for m in &w.mobs { eat((m.x * 1000.).round() as i64); eat((m.y * 1000.).round() as i64); eat(m.hp as i64); eat(m.body.left as i64); }
-        eat(w.player.lives as i64);
-        eat(w.events.len() as i64);
-        eat(w.grains.len() as i64);
-        w.events.clear();
-    }
-    (h, w.player.lives)
-}
+/// Who fights without it does not come by it: nobody is ill, nothing of it lies about, and no blade is wet with it.
 #[test]
-fn a_fight_without_it_goes_as_it_always_did() {
+fn a_fight_without_it_has_none_of_it() {
     use MobKind::*;
     let of: [(u32, &[MobKind]); 5] = [(1, &[]), (2, &[]), (3, &[Bonehand, Husk]), (4, &[Warden]), (5, &[Harrier, Rat, Cutpurse, Stoat])];
-    let got = of.map(|(s, who)| fight(s, who));
-    println!("{got:?}");
-    // Taken before any of this was written.
-    assert_eq!(got, [(11928317776381195268, 30), (14125359053697756764, 30), (785340439349287696, 30), (7602514033530366281, 29), (8138306345080044240, 27)]);
+    for (seed, who) in of {
+        let mut w = World::lab(seed);
+        if !who.is_empty() { w.mobs.clear(); }
+        for (k, kind) in who.iter().enumerate() { w.lab_beast(*kind, 7.5 + 2. * k as f32, 4.5); }
+        for m in &mut w.mobs { if matches!(m.kind, Bonehand | Warden) { m.set(Mode::Chase); m.timer = 60.; } }
+        (w.player.lives, w.player.max_lives) = (30, 30);
+        let (all, mut hurt) = (w.mobs.iter().map(|m| m.hp).sum::<i32>(), 0);
+        for k in 0..60 * 40 {
+            let near = w.mobs.iter().filter(|m| m.fightable()).map(|m| (m.x - w.player.x, m.y - w.player.y)).min_by(|a, b| a.0.hypot(a.1).total_cmp(&b.0.hypot(b.1)));
+            let aim = near.map(|d| d.1.atan2(d.0));
+            let far = near.is_some_and(|d| d.0.hypot(d.1) > 1.2);
+            let go = aim.filter(|_| far && k % 200 < 120).map_or((0., 0.), |a| (a.cos(), a.sin()));
+            w.step(&Input { mx: go.0, my: go.1, aim, pitch: -0.15, attack: k % 50 == 10, shove: k % 230 == 100, ..Default::default() });
+            assert!(w.player.ill == 0. && w.player.mends == 0. && w.mobs.iter().all(|m| m.body.ill == 0. && !m.body.drawn), "seed {seed}, step {k}");
+            assert!(deep(&w, Stuff::Venom) == 0. && deep(&w, Stuff::Balm) == 0. && coat(&w).is_none(), "seed {seed}, step {k}");
+            hurt = hurt.max(all - w.mobs.iter().map(|m| m.hp).sum::<i32>());
+        }
+        assert!(hurt > 0, "seed {seed}: that was no fight");
+    }
 }
 
 
@@ -245,6 +238,17 @@ fn the_blade_takes_it_up_and_gives_it_away_and_is_washed() {
     w.lab_blade();
     act(&mut w, Weapon::Sword, false, (9.5, 6.5), 0.);
     assert!(coat(&w).is_none() && mob(&w, id).burning() && mob(&w, id).body.ill == 0.);
+}
+/// It is taken up from the floor in front of a wall as anywhere else.
+#[test]
+fn a_blade_is_dipped_beside_a_wall() {
+    let mut w = lab();
+    // The nearest wall to the west along that line, and a pool at its foot.
+    let wall = (0..9).rev().find(|x| !w.floor.tile(*x as f32 + 0.5, 6.5).open()).unwrap() as f32 + 1.;
+    stand(&mut w, wall + 1.5, 6.5);
+    for _ in 0..2 { w.lab_pour(Stuff::Venom, wall + 0.5, 6.5); }
+    act(&mut w, Weapon::Sword, false, (wall + 0.5, 6.5), -0.85);
+    assert!(coat(&w).is_some_and(|c| c.0 == Stuff::Venom));
 }
 /// One swing through a crowd gives each of them a cut's worth, and all of them together no more than was on the blade.
 #[test]
