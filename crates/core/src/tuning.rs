@@ -928,15 +928,16 @@ pub mod traps {
 }
 /// Alcoves behind bars: see `crate::cages`.
 pub mod cages {
-    /// How many floors have one; how far off the pan may be; and how many places are tried.
-    pub const CHANCE: f32 = 0.5;
+    /// How many floors look for a place for one, and little more than half of those find it; how far off the pan may be; and
+    /// how many places are tried.
+    pub const CHANCE: f32 = 0.9;
     pub const PAN_REACH: i32 = 3;
     pub const TRIES: usize = 60;
     /// How often it is the stuff that goes with the room.
     pub const SUITS: f32 = 0.7;
     /// The share of whole bars that one of damage takes out, if they were made of nothing much; and how much less where the
     /// stuff is as hard as a blade, until so much of it is brittle.
-    pub const BITE: f32 = 0.02;
+    pub const BITE: f32 = 0.03;
     pub const HARD: f32 = 0.1;
     pub const BRITTLE_SHARE: f32 = 0.05;
     /// What lies about them is looked at once in so many steps, and the pan is weighed as often.

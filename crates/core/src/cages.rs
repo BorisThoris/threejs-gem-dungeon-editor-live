@@ -57,7 +57,7 @@ struct Place { front: (i32, i32), side: usize, pan: (i32, i32) }
 /// Everywhere that can be walked to without stepping on a trap or on ground that may not hold.
 fn safely(f: &Floor) -> Vec<bool> {
     let mut out = vec![false; f.tiles.len()];
-    let mut not: Vec<bool> = (0..f.tiles.len()).map(|i| f.flags[i] & SOLID != 0 || !f.tiles[i].open() || f.door_at[i] >= 0 && f.doors[f.door_at[i] as usize].kind != DoorKind::Door).collect();
+    let mut not: Vec<bool> = (0..f.tiles.len()).map(|i| f.flags[i] & SOLID != 0 || !f.tiles[i].open() || f.door_at[i] >= 0 && !matches!(f.doors[f.door_at[i] as usize].kind, DoorKind::Door | DoorKind::Arch)).collect();
     for t in f.things.iter().filter(|t| !t.gone && (is_trap(t.kind) || t.kind == ThingKind::Slab)) { not[f.idx(t.x, t.y)] = true; }
     let mut q = VecDeque::from([f.idx(f.start.0, f.start.1)]);
     out[q[0]] = true;

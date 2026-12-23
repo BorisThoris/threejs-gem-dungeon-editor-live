@@ -271,7 +271,7 @@ fn what_is_enough_and_what_is_not() {
     let (rat, guard) = (of(&|w| { w.lab_beast(Rat, PAN.0, PAN.1); }), of(&|w| { w.lab_beast(Bonehand, PAN.0, PAN.1); }));
     println!("thin ground bears {thin}: a rat {rat}, the player {YOU}, a guard {guard}, the Warden {warden}");
     assert!(rat < thin && [YOU, guard, warden].iter().all(|w| *w > thin * 1.5));
-    assert!(YOU < LIFTS * KEEPS, "nor does the player keep them up alone");
+    const { assert!(YOU < LIFTS * KEEPS, "nor does the player keep them up alone") };
 }
 
 // ------------------------------------------------------------ nobody is caught
