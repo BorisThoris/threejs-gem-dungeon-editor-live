@@ -115,7 +115,7 @@ fn it_takes_weight_off_whoever_carries_it() {
     let mut w = lab();
     w.lab_store(Stuff::Lightstone, 600);
     let k = w.step_weighs();
-    assert!(k < 0.75 && k >= gem_core::tuning::aloft::LEAST_STEP, "{k}");
+    assert!((gem_core::tuning::aloft::LEAST_STEP..0.75).contains(&k), "{k}");
 }
 
 #[test]

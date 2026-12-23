@@ -806,8 +806,9 @@ impl World {
         l.at.2 += g - self.floor.ground_at(l.at.0, l.at.1);
         // The longer it has been at it, the sooner it lies.
         if touching { let tired = 1. - (l.t * 0.02).min(0.08); (l.v, l.spin) = (l.v * (0.992 * tired), l.spin * (0.975 * tired)); }
-        // By a chain it lies as it would on something, and so does what has the air to lie on.
-        touching |= s.moored > 0 || s.falls.abs() < HANGS;
+        // By a chain that is taut it lies as it would on something, and so does what has the air to lie on: with all that is on it.
+        let (load, stuff) = s.laden.iter().fold((s.falls * s.mass, s.mass), |a, q| (a.0 + q.1, a.1 + q.1.abs()));
+        touching |= s.moored > 0 && load < 0. || (load / stuff).abs() < HANGS;
         let slow = l.v.dot(l.v) + l.spin.dot(l.spin) * s.reach * s.reach < 0.05;
         s.still = if slow && touching { s.still + DT } else { 0. };
         // A corner in a wall can keep one trembling for ever; it is given so long.

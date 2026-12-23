@@ -171,6 +171,11 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
         glow = select(glow * 0.3, glow * 0.55, glow > 0.8);
         // Iron that has been through fire: gloss 7 is iron, and nothing else is.
         if (((s.z >> 24u) & 15u) == 7u) { let h = shines(rgb, bitcast<f32>(h3.y)); rgb = h.rgb; glow = max(glow, h.glow * 0.6); }
+    } else if (bitcast<f32>(h3.y) > 0.0) {
+        // Hot all through, whatever it is made of.
+        let h = shines(rgb, bitcast<f32>(h3.y));
+        rgb = h.rgb;
+        glow = max(glow, h.glow);
     }
     // Wet through: darker, and it shines; so do the last of it, low down, where it runs to.
     let wet = f32((flags >> 8u) & 255u) / 255.0;
