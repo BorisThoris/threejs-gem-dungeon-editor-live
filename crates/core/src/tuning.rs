@@ -265,8 +265,7 @@ pub mod wet {
     /// What a charge that runs through a pool does to whoever stands in it, and to whoever does so in iron.
     pub const ARC_HURTS: i32 = 1;
     pub const ARC_IRON: i32 = 3;
-    /// How much of its footing a foot has on something slick, and how likely in a second a skeleton is to go over on it.
-    pub const SLIDES: f32 = 0.16;
+    /// How likely in a second a skeleton is to go over on something slick: see `bank::grip`.
     pub const SLIPS: f32 = 0.7;
     /// The share of a piece of furniture that one of damage takes out, if it were made of nothing much; and what it needs to stand.
     pub const PROP_BITE: f32 = 0.16;

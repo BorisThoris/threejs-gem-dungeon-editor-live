@@ -35,7 +35,8 @@ pub struct Player {
     /// What has been gathered to work with, and the power to hand.
     pub craft: crate::craft::Craft,
     /// The satchel. The first four are the belt.
-    pub items: Vec<Item>, pub slots: usize, pub known: Vec<Item>, pub relics: Vec<Relic>,
+    pub items: Vec<Item>, /// Places among them that were emptied, a bit each. See `satchel`.
+    pub gaps: u32, pub slots: usize, pub known: Vec<Item>, pub relics: Vec<Relic>,
     pub swift_until: f32, pub mire_until: f32, pub gloom_until: f32,
     /// How much poison is in the blood, 0 for none: see `poison`.
     pub ill: f32, /// Balm that has gone towards the next life.

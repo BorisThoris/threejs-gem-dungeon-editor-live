@@ -39,6 +39,7 @@ pub mod play;
 pub mod place;
 pub mod props;
 pub mod salvage;
+pub mod satchel;
 mod save;
 pub mod scene;
 pub mod secrets;
