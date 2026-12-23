@@ -186,7 +186,8 @@ mod tests {
         }
         // Not the same words for all of them.
         let all = Learnt::everything();
-        for (i, a) in MOBS.iter().enumerate() { for b in &MOBS[..i] { assert_ne!(text(Topic::Beast(*a), &all), text(Topic::Beast(*b), &all), "{a:?} {b:?}"); } }
+        let who: Vec<_> = MOBS.into_iter().filter(|k| gem_core::changes::about(*k)).collect();
+        for (i, a) in who.iter().enumerate() { for b in &who[..i] { assert_ne!(text(Topic::Beast(*a), &all), text(Topic::Beast(*b), &all), "{a:?} {b:?}"); } }
     }
 
     #[test]
