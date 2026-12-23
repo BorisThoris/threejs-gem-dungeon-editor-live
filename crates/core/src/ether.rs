@@ -1041,7 +1041,7 @@ impl World {
         let mut mobs = std::mem::take(&mut self.mobs);
         for m in mobs.iter_mut().filter(|m| !m.gone && m.mode != Mode::Dead && parts(m.kind)) {
             let turn = beat.wrapping_add(m.id * 5);
-            let corrodes = turn % 12 == 0 && m.h < 0.4 && self.pools.at(m.x, m.y).is_some_and(|(s, _)| meet(s, Stuff::Iron) == Some((Meet::Eat, true)));
+            let corrodes = turn % 12 == 0 && m.h < 0.4 && !self.untold(m.x, m.y) && self.pools.at(m.x, m.y).is_some_and(|(s, _)| meet(s, Stuff::Iron) == Some((Meet::Eat, true)));
             let drips = turn % DRIP_EVERY == 0 && m.body.leak >= 1.;
             if !corrodes && !drips { continue; }
             if m.body.skin.is_empty() { m.body = Body::of(m.figure(), true, m.body.rev); }

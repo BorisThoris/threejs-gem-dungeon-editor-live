@@ -123,7 +123,19 @@ impl World {
                 let m = &mut self.mobs[i];
                 let f = m.figure();
                 let part = [Zone::ArmL, Zone::LegL, Zone::ArmR, Zone::LegR].into_iter().find(|z| plan(f).slots.iter().any(|s| s.zone == *z));
-                if let Some(z) = part { m.strip(&[z]); }
+                match part {
+                    Some(z) => m.strip(&[z]),
+                    // No arm to lose: a piece out of its side.
+                    None => {
+                        m.strip(&[]);
+                        let mut parts = vec![];
+                        pose(f, Act::Idle, 0., &mut parts);
+                        let slots = &plan(f).slots;
+                        let mut side: Vec<usize> = (0..slots.len()).filter(|i| !matches!(slots[*i].zone, Zone::Heart | Zone::Head)).collect();
+                        side.sort_by(|a, b| { let y = |i: usize| parts[slots[i].part as usize].put(slots[i].at).1; y(*b).total_cmp(&y(*a)).then(a.cmp(b)) });
+                        for &i in &side[..slots.len() / 6] { m.body.drop(&slots[i], i); }
+                    }
+                }
                 m.hp = (m.hp + 1) / 2;
                 s.who = Some(m.id);
             }
