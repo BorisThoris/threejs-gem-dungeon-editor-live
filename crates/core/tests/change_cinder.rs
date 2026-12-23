@@ -322,7 +322,7 @@ fn it_never_makes_a_floor_that_cannot_be_left() {
         worst = worst.max(slag);
         // Out of what is under one's feet in a second's walk.
         let hot = |x: f32, y: f32| w.pools.at(x, y).is_some_and(|(s, d)| sears(s) && d > 0.35) || w.fires.iter().any(|f| f.heat > 0.35 && (f.x, f.y) == (x as i32, y as i32));
-        let free = (0..16).any(|a| { let a = a as f32 * 0.3927; [1., 1.8, 2.6].iter().any(|r| { let (x, y) = (w.player.x + a.cos() * r, w.player.y + a.sin() * r); w.floor.tile(x, y) == Tile::Floor && !hot(x, y) }) });
+        let free = (0..16).any(|a| { let a = a as f32 * std::f32::consts::FRAC_PI_8; [1., 1.8, 2.6].iter().any(|r| { let (x, y) = (w.player.x + a.cos() * r, w.player.y + a.sin() * r); w.floor.tile(x, y) == Tile::Floor && !hot(x, y) }) });
         assert!(free, "at {k}");
     }
     println!("{worst} cells of slag at worst");
