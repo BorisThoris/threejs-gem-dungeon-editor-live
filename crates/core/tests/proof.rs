@@ -1,6 +1,6 @@
 //! What a second reading found wrong: one check for each, the smallest that would have caught it.
 
-use gem_core::map::{Biome, MobKind, SOLID, ThingKind};
+use gem_core::map::{Biome, DoorKind, MobKind, SOLID, ThingKind};
 use gem_core::powers::Power;
 use gem_core::*;
 use gem_matter::Stuff;
@@ -241,4 +241,60 @@ fn what_came_down_before_a_scene_was_kept_does_not_come_down_again() {
     assert_eq!((ground(&v), &v.floor.opened), (ground(&w), &w.floor.opened));
     wait(&mut v, 6.);
     assert!(!saw(&v, Ev::RoofFall) && !saw(&v, Ev::Creak) && ground(&v) == ground(&w));
+}
+
+/// Holds the player still for so long, and says everything that was said to them.
+fn told(w: &mut World, s: f32) -> Vec<String> {
+    let (x, y, mut all) = (w.player.x, w.player.y, vec![w.notice.clone()]);
+    for _ in 0..(s * 60.) as u32 { (w.player.safe_until, w.player.x, w.player.y) = (f32::MAX, x, y); step(w, Input::default()); if all.last() != Some(&w.notice) { all.push(w.notice.clone()); } }
+    all
+}
+/// Puts the player at a place, or in a room that has nothing to do with it.
+fn hears_of(w: &mut World, near: bool, (x, y): (f32, f32)) {
+    w.mobs.clear();
+    let f = &w.floor;
+    let r = f.rooms.iter().find(|r| { let mid = (r.x as f32 + r.w as f32 / 2., r.y as f32 + r.h as f32 / 2.); r.kind == gem_core::map::RoomKind::Normal && (mid.0 - x).hypot(mid.1 - y) > 25. }).expect("a room far off").id;
+    let i = (0..f.tiles.len()).find(|i| f.room_at[*i] == r as i16 && f.tiles[*i].open() && f.flags[*i] & SOLID == 0).unwrap() as i32;
+    let to = if near { (x, y) } else { ((i % f.w) as f32 + 0.5, (i / f.w) as f32 + 0.5) };
+    at(w, to.0, to.1, 0.);
+    w.player.room = w.floor.room_of(to.0, to.1);
+    w.notice.clear();
+}
+
+#[test]
+fn nobody_is_told_of_what_happens_far_off() {
+    use gem_core::made::Made;
+    for near in [true, false] {
+        let mut w = World::lab_room(5, Made::Sluice);
+        let g = w.floor.things.iter().find(|t| t.kind == ThingKind::Sluice).unwrap().clone();
+        let o = g.out();
+        hears_of(&mut w, near, (g.x + o.0 * 0.8, g.y + o.1 * 0.8));
+        w.lab_open(g.id);
+        let all = told(&mut w, 20.);
+        assert!(w.stores.iter().any(|s| s.gate == g.id && s.left < 100.), "it ran");
+        assert_eq!(all.iter().any(|l| l.starts_with("The wall shudders")), near, "{all:?}");
+        assert!(near || !all.iter().any(|l| l.starts_with("It has got as far")), "{all:?}");
+
+        let mut w = World::lab_room(5, Made::Smithy);
+        let t = w.floor.things.iter().find(|t| t.kind == ThingKind::Forge && t.on).unwrap().clone();
+        let r = w.floor.room_of(t.x, t.y);
+        let by = (0..w.floor.tiles.len()).map(|i| ((i as i32 % w.floor.w) as f32 + 0.5, (i as i32 / w.floor.w) as f32 + 0.5)).find(|p| w.floor.room_of(p.0, p.1) == r && w.floor.flags[w.floor.idx(p.0, p.1)] & SOLID == 0 && (p.0 - t.x).hypot(p.1 - t.y) > 2.).unwrap();
+        hears_of(&mut w, near, by);
+        w.floor.rooms[t.room].visited = true;
+        for _ in 0..60 { w.lab_pour(Stuff::Water, t.x, t.y); }
+        let all = told(&mut w, 8.);
+        assert!(!w.floor.things[t.id].on, "it is out");
+        assert_eq!(all.iter().any(|l| l.starts_with("The forge goes out")), near, "{all:?}");
+    }
+    let mut lines = [0; 2];
+    for seed in 1..12 { for near in [true, false] {
+        let mut w = World::new(seed, data::Delver::ALL[0]);
+        let Some(d) = w.floor.doors.iter().find(|d| d.kind == DoorKind::Door && !d.locked && !d.barred).cloned() else { continue };
+        let (x, y) = d.center();
+        hears_of(&mut w, near, (x, y));
+        for k in -3..=3 { for _ in 0..3 { w.lab_pour(Stuff::Oil, x + k as f32, y); w.lab_pour(Stuff::Oil, x, y + k as f32); } }
+        for p in [(2., 0.), (0., 2.)] { w.lab_light(x + p.0, y + p.1); }
+        lines[near as usize] += told(&mut w, 15.).iter().filter(|l| l.starts_with("The door is alight") || l.starts_with("The fire is through")).count();
+    } }
+    assert!(lines[0] == 0 && lines[1] > 0, "{lines:?}");
 }

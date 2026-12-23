@@ -575,7 +575,7 @@ pub mod events {
     pub const FLOODED: f32 = 20.;
     /// How far fire that has just got into a room wakes whoever sleeps there.
     pub const WAKES: f32 = 5.;
-    /// Tiles at which a burning door is the player's business.
+    /// Tiles at which what happens in the next room is the player's business.
     pub const HEARS: f32 = 14.;
     /// Seconds before the next such line.
     pub const AGAIN: f32 = 12.;

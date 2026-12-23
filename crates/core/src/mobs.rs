@@ -320,7 +320,7 @@ impl World {
             (d.barred, d.hits) = (false, 0);
             self.sim.dirty = true;
             self.emit(Ev::GrateBreak, cx, cy, 0.);
-            self.say("The planks give.");
+            if self.news(cx, cy) { self.say("The planks give."); }
         }
     }
 
@@ -574,7 +574,7 @@ impl World {
     fn keeper(&mut self, m: &mut Mob) {
         let (d, dir) = self.to_player(m);
         match m.mode {
-            Mode::Kneel => if m.t > KEEPER_KNEEL { m.set(Mode::Idle); self.emit(Ev::KeeperRises, m.x, m.y, 0.); self.say("The Keeper stands."); },
+            Mode::Kneel => if m.t > KEEPER_KNEEL { m.set(Mode::Idle); self.emit(Ev::KeeperRises, m.x, m.y, 0.); if self.news(m.x, m.y) { self.say("The Keeper stands."); } },
             Mode::Windup => if m.t > 0.65 { m.set(Mode::Attack); self.emit(Ev::KeeperSwing, m.x, m.y, 0.); if d < KEEPER_REACH + 0.15 && angle_gap(dir, m.face) < 1.5 { self.hurt("the Keeper", m.x, m.y); } },
             Mode::Attack => if m.t > 1. { m.set(Mode::Idle); },
             _ => { if d < 6. { m.face = dir; } if d < KEEPER_REACH && self.sees_player(m, false) { m.set(Mode::Windup); } }
