@@ -62,8 +62,8 @@ fn main() {
             p.rect(x * S, y * S, S, S, c);
         } }
         for d in &f.doors {
-            let c = match d.kind { DoorKind::Door => [170, 110, 50], DoorKind::Vault => [230, 200, 60], DoorKind::Crack => [220, 60, 220], DoorKind::Arch => continue };
-            if d.across { p.rect(d.x * S + 2, d.y * S, 4, S * 2, c) } else { p.rect(d.x * S, d.y * S + 2, S * 2, 4, c) }
+            let c = match d.kind { DoorKind::Door => [170, 110, 50], DoorKind::Vault => [230, 200, 60], DoorKind::Crack => [220, 60, 220], DoorKind::Arch => [150, 200, 150] };
+            if d.across { p.rect(d.x * S + 2, d.y * S, 4, S * d.wide, c) } else { p.rect(d.x * S, d.y * S + 2, S * d.wide, 4, c) }
         }
         for t in &f.things {
             use ThingKind::*;
@@ -95,6 +95,7 @@ fn main() {
         heights(&f).save(format!("{dir}/{seed}-{depth}-h.png"));
         let m = measure(&f);
         println!("{seed}-{depth} {}x{} score {:.1} {m:?}", f.w, f.h, rate(&f, &m));
-        println!("   {}", f.rooms.iter().map(|r| format!("{}:{:?}/{}", r.id, r.kind, r.name)).collect::<Vec<_>>().join(", "));
+        println!("   a {:?}, its wings {:?}", f.plan.house, f.plan.wings.iter().skip(1).map(|w| w.purpose).collect::<Vec<_>>());
+        for r in &f.rooms { let s = f.site(r.id); println!("   {:>2} {:<26} {:?} {:?} {:?} wing {} {:?} {}x{}, {} tiles, to {:?}", r.id, r.name, r.kind, s.shape, s.purpose, s.wing, r.biome, r.w, r.h, f.room_at.iter().filter(|x| **x == r.id as i16).count(), r.links); }
     } }
 }
