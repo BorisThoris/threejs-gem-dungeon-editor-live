@@ -225,6 +225,12 @@ impl Damp {
     pub fn chilled(&mut self, secs: f32) -> bool { let was = self.frozen(); self.cold = (self.cold + CHILLS * secs).min(1.); !was && self.frozen() }
     /// Nothing about it is other than at rest, or will change by itself. What is dry stays so until it drinks.
     pub fn sleeps(self, s: Stuff) -> bool { self.cold == 0. && self.wet <= s.soaks().rest && (!s.soaks().lives || self.wet == 0. || self.wet == s.soaks().rest && self.share == 0.) }
+    /// What there is to hear of it, in two bits each: 0 dry, 1 as at rest, 2 damp, 3 soaked; and 0 not frozen, 1 thawing or not
+    /// yet through, 2 frozen, 3 frozen when it was full.
+    pub fn told(self, s: Stuff) -> (u8, u8) {
+        let over = self.over(s);
+        (if self.parched(s) > 0.4 { 0 } else if over > 0.6 { 3 } else if over > 0.15 { 2 } else { 1 }, if self.cold == 0. { 0 } else if !self.frozen() { 1 } else if over > 0.3 && !stays_wet(self) { 3 } else { 2 })
+    }
     /// What there is to see of it.
     pub fn seen(self, s: Stuff) -> looks::Wet {
         let q = |v: f32| (v.clamp(0., 1.) * 8.).round() as u8 * 31;
@@ -248,6 +254,7 @@ mod tests {
         for s in Stuff::ALL {
             let (d, r) = (Damp::rest(s), s.soaks());
             assert_eq!((d.brittle(s), d.thick(s), d.burns(s), d.adds(s)), (1., 1., 1., 0.), "{s:?}");
+            assert_eq!(d.told(s), (1, 0));
             assert!(d.sleeps(s) && !d.carries(s) && !d.dry(s) && d.seen(s) == looks::Wet::default(), "{s:?}");
             let (mut a, mut b) = (d, d);
             a.airs(s, true, 60.);
