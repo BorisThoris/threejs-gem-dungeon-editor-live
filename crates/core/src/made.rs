@@ -29,7 +29,7 @@ impl Made {
     /// Said once, on the way in: what it is, and a little of what that means.
     pub fn line(self) -> &'static str {
         match self {
-            Made::Cistern => "Black water, and somebody lying in it. What touches one of them touches all.",
+            Made::Cistern => "Black water, and somebody lying in it. An ether shot into it reaches all who stand there.",
             Made::Oilstore => "Lamp oil, by the smell. One of the casks is weeping.",
             Made::Smithy => "The forge is lit, and what runs out of it is not cooling.",
             Made::Nest => "Green light. Whatever is in those sacs has been at the ironwork.",
@@ -95,7 +95,7 @@ impl World {
             if kind == ThingKind::Forge {
                 if !t.on { continue; }
                 // Enough water against it, and it is only a heap of iron.
-                if self.lies_about(tx, ty, crate::wet::douses) > DROWNS { self.floor.things[i].on = false; self.steam(tx, ty); self.say("The forge goes out, and takes its time about it."); continue; }
+                if self.lies_about(tx, ty, crate::wet::douses) > DROWNS { self.floor.things[i].on = false; self.steam(tx, ty); if self.news(tx, ty) { self.say("The forge goes out, and takes its time about it."); } continue; }
             }
             let short = l.much - self.lies_about(l.x, l.y, |s| s == l.stuff);
             if short > 0.5 { self.pour(l.stuff, l.x, l.y, short.min(TOPS_UP)); }
@@ -110,6 +110,6 @@ impl World {
         for m in mobs.iter_mut().filter(|m| m.fightable() && m.h < 1. && (m.x - x).hypot(m.y - y) < BURSTS) { self.wound(m, 1, (m.y - y).atan2(m.x - x), 0.3, Cut::None); }
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
-        if (self.player.x - x).hypot(self.player.y - y) < BURSTS { self.hurt("a sac, from too near", x, y); }
+        if (self.player.x - x).hypot(self.player.y - y) < BURSTS { self.hurt("a sac that burst too near", x, y); }
     }
 }

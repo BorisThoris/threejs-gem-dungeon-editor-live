@@ -154,7 +154,8 @@ impl World {
         yes((0..=FLOORS + 1).contains(&self.depth) && self.ways.sane() && self.depth == f.depth && s.rng.is_some() && self.cycle < 1000)?;
         yes(on(p.x, p.y) && on(p.px, p.py) && f.tile(p.x, p.y).open() && room(p.room) && p.vx.abs().max(p.vy.abs()) < HIGH)?;
         yes((1..100).contains(&p.lives) && (1..100).contains(&p.max_lives) && p.slots <= 16 && p.items.len() <= p.slots && p.weapons.contains(&p.weapon) && (0..=CHARGES_MAX).contains(&p.charges))?;
-        yes([p.gems, p.keys, p.kits, self.toll, self.stats.taken, self.stats.spent].iter().all(|n| n.abs() < 1_000_000))?;
+        yes({ let mut q = Player { items: p.items.clone(), gaps: p.gaps, slots: p.slots, ..Default::default() }; q.tidy_gaps(); q.gaps == p.gaps && q.places() <= q.slots })?;
+        yes([p.owed, p.gems, p.keys, p.kits, self.toll, self.stats.taken, self.stats.spent].iter().all(|n| n.abs() < 1_000_000))?;
         let items = crate::data::Item::ALL.len();
         yes([self.lore.unknown.len(), self.lore.tint.len(), self.lore.charge.len()] == [items; 3] && s.heat_band < HEAT_BANDS.len())?;
 
@@ -166,6 +167,8 @@ impl World {
         yes(self.mobs.iter().all(|m| room(m.room) && m.id < s.next_id && (m.gone || m.mode == Mode::Dead || m.maw.len() < GRAINS_MAX)))?;
         yes(self.mobs.iter().all(|m| m.wits.wants.is_none_or(|t| t < things) && m.wits.want.is_none_or(|a| a.row < crate::appetite::APPETITES.len() && on(a.x, a.y))))?;
         yes(self.mobs.iter().all(|m| m.wits.water.into_iter().chain(m.wits.heard).all(|p| on(p.0, p.1))))?;
+        yes(self.mobs.iter().all(|m| m.soul.home.into_iter().chain(m.soul.mark.map(|k| (k.x, k.y))).all(|p| near(p.0, p.1))))?;
+        yes([0, rooms].contains(&self.life.climes.len()) && self.life.cries.iter().all(|c| near(c.x, c.y) && c.about.is_none_or(|a| near(a.0, a.1))))?;
         yes(self.mobs.iter().enumerate().all(|(i, m)| self.mobs[..i].iter().all(|o| o.id != m.id)))?;
         yes(self.lost.len() < 1000 && self.lost.iter().all(|l| on(l.at.0, l.at.1) && l.parts.len() == gem_matter::plan(l.figure).parts && l.body.skin.len() == gem_matter::plan(l.figure).slots.len() && l.shard.as_ref().is_none_or(|s| s.sane(l))))?;
         yes(self.fires.iter().all(|f| tile(f.x, f.y)) && s.noises.iter().all(|n| on(n.x, n.y)) && s.glows.iter().all(|g| on(g.0, g.1)))?;
@@ -181,6 +184,9 @@ impl World {
         yes(self.stores.iter().all(|t| t.gate < things) && self.tread.prints.iter().all(|t| on(t.x, t.y)) && self.smoke.thick.len() == n)?;
         yes((self.traces.w, self.traces.h) == (w * CELLS, h * CELLS))?;
         let doors = f.doors.len();
+        yes(self.hoard.iter().all(|c| c.thing < things && f.things[c.thing].kind == ThingKind::Coffer) && s.sprung.iter().all(|t| *t < things) && self.fate.sane(doors))?;
+        yes(self.wonder.as_ref().is_none_or(|m| m.room < rooms && on(m.at.0, m.at.1) && m.lights.iter().all(|l| on(l.0, l.1))))?;
+        yes([0, n].contains(&self.green.tufts.len()) && self.sky.sane(n, n * (CELLS * CELLS) as usize))?;
         yes(s.rife.sane(rooms, doors) && s.felled.iter().all(|p| p.0 < things && on(p.1.0, p.1.1)) && s.gaps.iter().all(|k| cell(&(k.x, k.y)) && room(k.room as i32)) && s.iced.iter().all(|d| d.0 < doors) && s.drawn.iter().all(|t| *t < things))?;
 
         yes(s.door_shut_at.len() == f.doors.len() && s.wards.iter().all(|r| r.0 < rooms) && s.plate_under.is_none_or(|t| t < things) && s.caps.iter().all(|t| *t < things))?;
@@ -193,7 +199,7 @@ impl World {
     fn save_again(&mut self) -> Option<()> {
         self.pools.lie_again(&self.floor)?;
         self.growth.lie_again(&self.floor)?;
-        crate::past::takes_over(self, [0; 5]);
+        crate::past::takes_over(self, [0; 6]);
         self.smoke.next_again();
         let (f, s) = (&self.floor, &mut self.sim);
         s.ear = crate::nav::Field::new(f);

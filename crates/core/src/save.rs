@@ -13,13 +13,18 @@ fn ids<T>(s: &str, key: &str, of: impl Fn(usize) -> Option<T>) -> Vec<T> { get(s
 
 impl World {
     pub(crate) fn write_checkpoint(&mut self) {
+        self.fate.lands();
         let (p, s) = (&self.player, &self.stats);
         let mut o = String::from("gem1");
         let _ = write!(o, " seed={} cycle={} depth={} delver={} lives={} max={} gems={} oil={} lamp={} slots={} weapon={}", self.seed, self.cycle, self.depth, self.delver as usize, p.lives, p.max_lives, p.gems, p.oil, p.lamp_up as u8, p.slots, p.weapon as usize);
         let _ = write!(o, " weapons={} items={} known={} relics={} charge={} deeds={}", list(&p.weapons, |w| w as usize), list(&p.items, |w| w as usize), list(&p.known, |w| w as usize), list(&p.relics, |w| w as usize), list(&self.lore.charge, |w| w as usize), list(&self.deeds, |w| w as usize));
         let _ = write!(o, " taken={} spent={} lost={} kills={} rooms={} seconds={} lore={} books={} charges={} ether={} stolen={}", s.taken, s.spent, s.lives_lost, s.kills, s.rooms, s.seconds, self.sim.lore_seed, self.sim.books_used as u8, self.player.charges, self.player.ether, self.sim.stolen);
+        if p.gaps != 0 { let _ = write!(o, " gaps={}", p.gaps); }
         let _ = write!(o, " {}", self.player.gear.to_text());
         let _ = write!(o, " {} {}", self.player.gear.bound.to_text(), self.player.craft.to_text());
+        let _ = write!(o, " {}", self.fate.to_text());
+        let _ = write!(o, " owed={}", self.player.owed);
+        let _ = write!(o, " {}", self.sky.to_text());
         o += &self.ways.to_text();
         self.sim.checkpoint = o;
     }
@@ -34,7 +39,13 @@ impl World {
         let mut o = start.to_string();
         let mut items = p.items.clone();
         let had = ids(start, "items", Item::from_index).into_iter().filter(|i| items.iter().position(|o| o == i).map(|k| items.swap_remove(k)).is_some()).collect::<Vec<_>>();
+        // Of what was brought, whatever is gone leaves its place empty.
+        let mut then = Player { items: ids(start, "items", Item::from_index), gaps: num(start, "gaps").unwrap_or(0), ..Default::default() };
+        let mut held = had.clone();
+        let gone = (0..then.items.len()).filter(|k| held.iter().position(|i| *i == then.items[*k]).map(|h| held.remove(h)).is_none()).map(|k| then.place(k)).filter(|p| *p < 32).fold(0, |g, p| g | 1 << p);
+        then.gaps |= gone;
         let _ = write!(o, " left_lives={} left_charges={} left_oil={} left_ether={} left_items={}", p.lives, p.charges, p.oil, p.ether, list(&had, |w| w as usize));
+        if then.gaps != 0 { let _ = write!(o, " left_gaps={}", then.gaps); }
         for w in [p.gear.to_text(), p.craft.to_text()].iter().flat_map(|t| t.split(' ')).filter(|w| ["dull=", "cracked=", "store="].iter().any(|k| w.starts_with(k))) { let _ = write!(o, " left_{w}"); }
         o
     }
@@ -45,7 +56,7 @@ impl World {
         least(s, "left_charges", &mut p.charges);
         least(s, "left_oil", &mut p.oil);
         least(s, "left_ether", &mut p.ether);
-        if get(s, "left_items").is_some() { p.items = ids(s, "left_items", Item::from_index); }
+        if get(s, "left_items").is_some() { (p.items, p.gaps) = (ids(s, "left_items", Item::from_index), num(s, "left_gaps").unwrap_or(0)); }
         let now = crate::gear::Gear::from_text(get(s, "left_dull"), None, get(s, "left_cracked"));
         for (d, n) in p.gear.dull.iter_mut().zip(now.dull) { *d = d.max(n); }
         p.gear.cracked |= now.cracked;
@@ -66,6 +77,7 @@ impl World {
         (w.seed, w.cycle) = (num(s, "seed")?, num(s, "cycle")?);
         let p = &mut w.player;
         (p.lives, p.max_lives, p.gems, p.slots) = (num(s, "lives")?, num(s, "max")?, num(s, "gems")?, num(s, "slots")?);
+        p.owed = num::<i32>(s, "owed").unwrap_or(0).clamp(0, 9999);
         p.charges = num::<i32>(s, "charges")?.clamp(0, CHARGES_MAX);
         p.ether = num::<f32>(s, "ether").filter(|n| n.is_finite())?.clamp(0., 100.);
         p.oil = num::<f32>(s, "oil").filter(|n| n.is_finite())?.clamp(0., OIL_MAX);
@@ -78,9 +90,12 @@ impl World {
         p.gear.bound = crate::craft::Bound::from_text(get(s, "edges"), get(s, "coats"));
         p.craft = crate::craft::Craft::from_text(get(s, "store"), get(s, "power"));
         p.items = ids(s, "items", Item::from_index);
+        p.gaps = num(s, "gaps").unwrap_or(0);
         World::uses_up(p, s);
         if p.lives < 1 || p.slots > 16 { return None; }
         p.items.truncate(p.slots);
+        p.tidy_gaps();
+        if p.places() > p.slots { p.gaps = 0; }
         p.known = ids(s, "known", Item::from_index);
         p.relics = ids(s, "relics", Relic::from_index);
         let charge = ids(s, "charge", |n| [Charge::Blessed, Charge::Plain, Charge::Cursed].into_iter().find(|c| *c as usize == n));
@@ -89,6 +104,8 @@ impl World {
         w.stats = Stats { taken: num(s, "taken")?, spent: num(s, "spent")?, lives_lost: num(s, "lost")?, kills: num(s, "kills")?, rooms: num(s, "rooms")?, seconds: num(s, "seconds")?, floor_lamp: false };
         w.sim.books_used = num::<u8>(s, "books")? == 1;
         w.sim.stolen = num::<f32>(s, "stolen").filter(|n| n.is_finite()).unwrap_or(0.).clamp(0., 100.);
+        w.fate = crate::fate::Fate::from_text(get(s, "fate"), get(s, "tried"));
+        w.sky = crate::sky::Sky::from_text(get(s, "sky"), w.seed);
         w.ways = crate::ways::Ways::from_text(get(s, "ways"));
         w.ways.above |= depth == 0;
         w.events.clear();

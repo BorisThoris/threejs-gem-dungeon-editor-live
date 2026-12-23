@@ -10,10 +10,12 @@ pub const FAR: u16 = u16::MAX;
 pub struct Field { pub d: Vec<u16>, q: Vec<u32>, w: usize }
 /// Only the tile it was last filled from. All the rest follows from that and the walls: see `again`.
 impl crate::pack::Pack for Field {
-    fn put(&self, o: &mut crate::pack::Out) { let Field { d: _, q, w: _ } = self; q.first().copied().unwrap_or(0).put(o); }
-    fn get(i: &mut crate::pack::In) -> Option<Field> { Some(Field { q: vec![u32::get(i)?], ..Default::default() }) }
-    fn shape(s: &mut crate::pack::Shape) { s.say("field"); }
+    fn put(&self, o: &mut crate::pack::Out) { let Field { d: _, q, w: _ } = self; Source { tile: q.first().copied().unwrap_or(0) }.put(o); }
+    fn get(i: &mut crate::pack::In) -> Option<Field> { let Source { tile } = Source::get(i)?; Some(Field { d: vec![], q: vec![tile], w: 0 }) }
+    fn shape(s: &mut crate::pack::Shape) { Source::shape(s); }
 }
+struct Source { tile: u32 }
+crate::pack::pack!(Source { tile });
 
 impl Field {
     pub fn new(f: &Floor) -> Self { let n = (f.w * f.h) as usize; Field { d: vec![FAR; n], q: vec![0; n], w: f.w as usize } }

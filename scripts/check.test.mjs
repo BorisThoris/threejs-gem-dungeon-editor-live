@@ -29,9 +29,9 @@ const sources = {
 const scripts = { 'scripts/a.mjs': '', 'scripts/b.mjs': "import './a.mjs'", 'scripts/a.test.mjs': "import './b.mjs'", 'scripts/c.mjs': '', 'scripts/c.test.mjs': "import './c.mjs'" };
 const place = { crates: list, reads: reads(sources, list), scripts };
 const picks = (files, all) => choose(files, place, all).steps.map((s) => s.cmd.join(' '));
-const cargo = (...files) => picks(files).filter((c) => c.startsWith('cargo'));
+const cargo = (...files) => picks(files).filter((c) => c.startsWith('cargo') || c.endsWith('suite.mjs'));
 const strict = '--no-deps --message-format=json -- --cap-lints warn';
-const everything = [`cargo clippy --workspace --all-targets ${strict}`, 'cargo check -p gem_dungeon --target wasm32-unknown-unknown --lib', 'cargo test --workspace --release'];
+const everything = [`cargo clippy --workspace --all-targets ${strict}`, 'cargo check -p gem_dungeon --target wasm32-unknown-unknown --lib', 'node scripts/suite.mjs'];
 
 test('a crate is linted by itself and tested with all that use it, also only in their tests', () => {
   assert.deepEqual(cargo('crates/audio/src/lib.rs'), [
@@ -39,7 +39,7 @@ test('a crate is linted by itself and tested with all that use it, also only in 
     'cargo check -p gem_dungeon --target wasm32-unknown-unknown --lib',
     'cargo test -p gem_audio -p gem_bench -p gem_dungeon --release',
   ]);
-  assert.equal(cargo('crates/matter/src/lib.rs').at(-1), 'cargo test --workspace --release');
+  assert.equal(cargo('crates/matter/src/lib.rs').at(-1), 'node scripts/suite.mjs');
   assert.deepEqual(cargo('crates/bench/src/lib.rs').map((c) => c.split(' ')[1]), ['clippy', 'test'], 'what the web build does not use');
 });
 
@@ -56,7 +56,7 @@ test('a test file that others use, one that is gone and one that is no target co
 });
 
 test('words compile nothing, unless a crate reads them', () => {
-  assert.deepEqual(picks(['docs/ETHER.md', 'docs/a.png', 'README.md', 'crates/core/NOTES.md', 'docs/WORDS.md']), []);
+  assert.deepEqual(picks(['docs/ETHER.md', '.claude/skills/a/SKILL.md', '.agents/skills', 'docs/a.png', 'README.md', 'crates/core/NOTES.md', 'docs/WORDS.md']), []);
   const read = { ...place, reads: reads({ 'crates/ui/src/lib.rs': 'include_str!("../../../docs/ETHER.md")' }, list) };
   assert.ok(choose(['docs/ETHER.md'], read).steps.some((s) => s.name === 'tests, gem_ui gem_dungeon'));
 });
@@ -70,7 +70,7 @@ test('files outside the crates reach the crates that read them', () => {
 test('manifests, the lock and what nobody knows run everything', () => {
   for (const f of ['Cargo.toml', 'Cargo.lock', '.cargo/config.toml', 'crates/core/Cargo.toml', 'rust-toolchain.toml', 'crates/new/src/lib.rs', 'assets/unread.bin']) assert.deepEqual(cargo(f), everything, f);
   assert.deepEqual(cargo('docs/a.md', 'clippy.toml'), everything, 'words beside it change nothing');
-  assert.deepEqual(picks([], 'asked for').filter((c) => c.startsWith('cargo')), everything);
+  assert.deepEqual(picks([], 'asked for').slice(-3), everything);
   assert.ok(choose(['docs/a.md'], { ...place, crates: [], reads: [] }).all, 'no word from cargo');
 });
 
@@ -118,6 +118,7 @@ test('the prefix goes before cargo and nothing else', () => {
   assert.deepEqual(started(['cargo', 'test'], ' /q/heavy  -x '), ['/q/heavy', '-x', 'cargo', 'test']);
   assert.deepEqual(started(['cargo', 'test']), ['cargo', 'test']);
   assert.deepEqual(started(['node', 'a.mjs'], '/q/heavy'), [process.execPath, 'a.mjs']);
+  assert.deepEqual(started(['node', 'scripts/suite.mjs'], '/q/heavy'), ['/q/heavy', process.execPath, 'scripts/suite.mjs'], 'it compiles');
 });
 
 const real = world();

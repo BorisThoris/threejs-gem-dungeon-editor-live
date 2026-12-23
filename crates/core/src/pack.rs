@@ -152,6 +152,8 @@ pub(crate) trait PackOn: Sized {
 /// A struct, field by field. See the top of this file.
 macro_rules! pack {
     ($t:ident { $($f:ident),* $(,)? } $(anew { $($g:ident: $e:expr),* $(,)? })?) => {
+        // There may be nothing in it yet.
+        #[allow(unused_variables)]
         impl $crate::pack::Pack for $t {
             fn put(&self, o: &mut $crate::pack::Out) { let $t { $($f,)* $($($g: _,)*)? } = self; $(o.mark(stringify!($t.$f)); $crate::pack::Pack::put($f, o);)* }
             fn get(i: &mut $crate::pack::In) -> Option<$t> { Some($t { $($f: $crate::pack::Pack::get(i)?,)* $($($g: $e,)*)? }) }
@@ -262,6 +264,12 @@ impl Pack for String {
     fn put(&self, o: &mut Out) { o.count(self.len() as u64); o.0.extend(self.as_bytes()); }
     fn get(i: &mut In) -> Option<String> { let n = i.many::<u8>()?; let (a, rest) = i.left.split_at_checked(n)?; i.left = rest; String::from_utf8(a.to_vec()).ok() }
     fn shape(s: &mut Shape) { s.say("text"); }
+}
+/// Words from anywhere.
+impl Pack for std::borrow::Cow<'static, str> {
+    fn put(&self, o: &mut Out) { self.to_string().put(o); }
+    fn get(i: &mut In) -> Option<Self> { String::get(i).map(Into::into) }
+    fn shape(s: &mut Shape) { String::shape(s); }
 }
 /// Words of the program's own, and there are only so many of them: each is made to last once.
 impl Pack for &'static str {

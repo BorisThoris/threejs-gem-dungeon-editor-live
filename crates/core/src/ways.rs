@@ -127,6 +127,8 @@ impl World {
     }
     /// Which ways out of the yard have been opened, to be open from now on.
     pub(crate) fn note_open(&mut self) {
+        // The lab has other open places than the one the ways are in.
+        if self.floor.w != land::W || self.floor.h != land::H { return; }
         let was = self.ways.open;
         for (k, tiles) in shut().iter().enumerate() {
             if tiles.iter().any(|&(x, y)| { let i = (y * self.floor.w + x) as usize; self.floor.tiles[i].open() && self.floor.flags[i] & SOLID == 0 }) { self.ways.open |= 1 << k; }

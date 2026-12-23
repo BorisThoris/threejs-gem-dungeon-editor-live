@@ -40,6 +40,11 @@ met. A missing limb was known to the rules by its zone, creature by creature. Fu
 | Craft, Powers | what the player has salvaged, what is bound to an edge; Set, Draw and Mend | `core/src/craft.rs`, `powers.rs` |
 | Beings | creatures that are only a blueprint, an anatomy and a row | `core/src/beings.rs`, `matter/src/beings.rs` |
 | Secrets | what is hidden on a floor, seams of ore, and rooms where something happened | `core/src/secrets.rs`, `matter/src/ores.rs` |
+| Coffers | what somebody shut up, in what, and how one gets at it | `core/src/hoard.rs`, `matter/src/cases.rs`, `tuning::hoard` |
+| Wonders | what there is one of in a run | `core/src/wonders.rs`, `matter/src/wonders.rs`, `tuning::wonders` |
+| Fate | why the player died, what would have helped, what is paid for trying | `core/src/fate.rs`, `ui/src/reckoning.rs`, `tuning::fate` |
+| Satchel | which place on the belt a thing has, and which are empty | `core/src/satchel.rs` |
+| Satchel | which place on the belt a thing has, and which are empty | `core/src/satchel.rs` |
 | Senses | feet, traces, smoke and what is under strain; how stuffs sound | `core/src/tread.rs`, `traces.rs`, `smoke.rs`, `groan.rs`, `audio/src/touch.rs` |
 | The Crown | the last fight: plates, fire, what feeds it | `core/src/crown.rs` |
 | Flow | what runs, what rests on what, gates and what is behind them | `core/src/flow.rs`, `store.rs`, `support.rs`, `events.rs`, `matter/src/holds.rs` |
@@ -118,6 +123,8 @@ holds a purse of ether that each way of digging empties at its own rate, so it c
 happened, and it is true in the simulation: until somebody comes in, `World::untold` keeps it as it was left. Starting a floor again
 puts all of it back.
 
+**A coffer has an owner, and a way in for everyone.** Up to two on a floor, each in a room its owner would have chosen. A key or a wire opens it without harm. Whatever takes its lock off (`Zone::Held`) or its case apart opens it as well, and then glass breaks, and in fire paper and powder are lost. The first knock says what shifts inside. No gem that a floor asks for is ever counted on from one. **A wonder** is laid before secrets and coffers, by dice of its own, one to a run at most: a bell that makes every hollow and coffer answer, once; the bones of a giant; and a roof that is a map of the floor for whoever puts the lantern down. None holds anything to take.
+
 **What the world tells of itself.** Every stuff has a ring (`Stuff::ring`: timbre, pitch, decay, grit, hardness), and a sound is two
 rings, a size and a state (whole, cracked, hollow, dragged), packed into the event's one number by `audio/touch.rs`. Feet are events
 (`tread.rs`): the stride goes by height, a missing foot makes a limp, and soles carry what they stood in. `traces.rs` keeps char, damp
@@ -140,7 +147,8 @@ See `crown.rs`.
 **The place above.** `land.rs` draws the country over the dungeon as an ordinary `Floor` at depth 0, with a sky for a ceiling and a `Soil` for
 each tile. `ways.rs` owns the ways between above and below: which stair leads where, what a dive takes along (`go_under`), and which walls
 of the yard have been opened (`Records.open`). A stair leads up only in a run that has a place above. The first dive keeps the run's seed;
-every later one is a new dungeon with starting gear. Runs begin in the yard only when `Game.hub` is set, which it is not yet.
+every later one is a new dungeon with starting gear. Runs begin in the yard only when `Game.hub` is set, which it is not yet. `?yard` on the page
+and `--yard` on the desktop set it for whoever wants to walk there now.
 
 **What stands about is solid,** and comes down by what it is made of. After a cut the sim floods from where a thing touches the floor, a wall
 or the roof; what is no longer joined to that falls as one stiff piece with its own weight and spin, and so does whatever stands over a
@@ -156,6 +164,52 @@ of a stuff than belongs in a room; opened by hand, blade, blast or fire, it says
 gate never opens or shuts a way. Slag and water make clinker, a crust that bears a foot, and across the Crown's channel it is a dam. Loads
 (`support`) rest on one thing or one face of wall: when that is gone, whatever did it, they warn, wait and fall. What had lost its hold
 before anybody came is down already. Rooms nobody has seen are kept: nothing in them runs, dries or is drunk.
+
+**What is left standing.** Leaning counts by where the player wants to go (`Sim::wants`), not by how fast they still move: held between a piece and
+a wall one does not move at all. A stump that is leant on for `GIVES` seconds comes off its root and is a piece like any other, so nothing broken shuts a way.
+
+**A newcomer's first floor.** On the first floor of a first lap the Warden keeps to its own room for two minutes, unless it hears the player or
+a gem is taken. When it has struck twice, or left one life, it turns away for a while. Further down, and on later laps, it does neither. What
+happens in the dungeon is told only to a player near enough to notice it (`World::news`).
+
+**Weather and green things.** `core/src/sky.rs` works out hour, cloud, rain, snow, mist, wind and warmth from one clock and the seed, so
+a saved run finds the same sky. Rain stands as real water in what lies lowest, soaks the ground and takes the fuel from fires; frost
+makes ice of puddles and of the shore; lightning comes down on what stands high, never by the player, and is nobody's doing.
+`core/src/green.rs` keeps one tuft a tile, which is grazed, mown, trodden, burnt and grows back; fire runs through it as it is high and
+dry, and further with the wind. Trees are figures of Wood and Leaf in coarser grains (`matter/src/green.rs`). They have no rule of their
+own for falling: they are cut like furniture and go over by `shards` when what is left cannot carry them, and what stood crooked when it
+was whole stands until it is cut. All of it is under the open sky only.
+
+**Texts.** A lesson is said once and kept in the records by its id, so never rename an id. Lessons live in `ui/src/lessons.rs`; a new one
+must be added to `Lesson::all()`, which is what the layout test reads. Urgent ones go first and lapse after 4 seconds; the rest wait up to
+25. Every `self.say("...")` in `core/src` is read by `ui/src/tests/words.rs` and must fit the smallest window. A thing has one name everywhere.
+
+**Grip.** How well a foot holds is one number of each stuff, `bank::grip`, 1 for dry stone. The player's feet reach the speed asked of them, and
+stop, in step with it; a guard goes over on whatever is slick, and slick only means a number under 1. The first numbers are the play there was before
+there were numbers: .16 for oil, tallow and ice, 1 for the rest. A new stuff needs an arm there, and the compiler asks for it.
+A film is enough for the player to slide on; a guard goes over only where it is deeper than .1, and never on what runs in itself.
+
+**Satchel.** A thing's place is not its number in `player.items`: `player.gaps` marks the emptied places among them, and
+`core/src/satchel.rs` turns one into the other. Text over the room is drawn `On::Strip`; a test holds it to 4.5 to 1 over
+white. In the middle of the screen one voice speaks at a time; "One voice at a time" in `ui/src/hud.rs` decides whose turn it is.
+
+**Grip.** How well a foot holds is one number of each stuff, `bank::grip`, 1 for dry stone. The player's feet reach the speed asked of them, and
+stop, in step with it; a guard goes over on whatever is slick, and slick only means a number under 1. The first numbers are the play there was before
+there were numbers: .16 for oil, tallow and ice, 1 for the rest. A new stuff needs an arm there, and the compiler asks for it.
+A film is enough for the player to slide on; a guard goes over only where it is deeper than .1, and never on what runs in itself.
+
+**Satchel.** A thing's place is not its number in `player.items`: `player.gaps` marks the emptied places among them, and
+`core/src/satchel.rs` turns one into the other. Text over the room is drawn `On::Strip`; a test holds it to 4.5 to 1 over
+white. In the middle of the screen one voice speaks at a time; "One voice at a time" in `ui/src/hud.rs` decides whose turn it is.
+
+**Traps** are bodies. Spikes, false flags and dart plates have a figure and a stuff like any furniture (`traps.rs`), and get a body only once somebody touches them. A blade reaches one when the player looks down at it; balls, bombs, falling roofs, bile and heat do what the bank says. One that has lost enough is dead and gives its iron. Enough weight on it, from rubble, ice, set slag or a suit of plates, holds it down for as long as it lies there. A dart flies along its row, stops in the first thing in its way, and takes fire with it. No run is ever a dead end (`passage.rs`): `World::way_on` says whether the stair can still be reached and paid for, a door asks no more than the floor still holds, and what it lets off is owed (`player.owed`, in the save) and added at the next.
+
+**The Reaper** comes at 6.5 tiles a second and gets faster while it is out, to 8.4 after two minutes, just past a sprint: running buys time, leaving is the answer (`reaper_speed`). **Test players** live in `play/`: a style is a list of habits (`Piece`), each a small piece of code that proposes errands or acts by reflex, and all of them play through `Input` like anybody. `cargo run --release -p gem_core --example sweep -- --styles plain --runs 400` says how runs end, what killed, and what was used; `--with` and `--without` a habit on the same seeds is how its worth is measured.
+
+**Seeing what a change did.** The same program gives the same picture to the byte, so `scripts/eyes.mjs` compares a fixed set of scenes
+with another commit's and lets nothing off. A run is a tape: how it began and what was done to it at each step (`gem_core::tape`), with
+sums every 60 steps that say where another build parts from it. It can be played, compared and filmed. `--example floors` draws a floor
+from above with all that is on it. `look <checkout> <room, biome, creature or thing>` (beside `heavy`, not in git) takes one picture in seconds: `capture --from` reads that checkout's shaders and atlas, so only a change to the Rust needs a build.
 
 **Finding out.** Rules report a meeting with `World::came`; the interface words it from the bank, once, and the handbook shows
 the same words. At the crosshair armour answers with bars and a lost limb with a broken ring.
@@ -183,17 +237,21 @@ None of these were written as such:
 A step of the rules has 16.7 ms, and on the web shares it with the picture on one thread. `cargo run -p gem_core --release
 --example cost` fills the Assay Room until nothing more fits and prints this; `--slow` names the worst steps.
 
-| scene (22 December 2026, i7-10700, native) | median ms | 99th | worst |
-|---|---|---|---|
-| eight guards in armour, being cut | 0.19 | 1.3 | 3.5 |
-| 2,400 wet cells | 0.002 | 0.003 | 0.2 |
-| a floor of burning oil, 40 fires | 0.03 | 0.3 | 0.7 |
-| 14,000 loose grains | 0.14 | 3.4 | 4.8 |
-| all of it at once | 1.0 | 5.7 | 15.2 |
+Every blow that takes a life is written down with what mattered about it: iron, from behind, past the plates, what the player stood in. At the last one the world is looked at as it stands, and at most two things are named that were within reach and would have helped. That is asked of the bank, the anatomy and the rules, so whatever comes to kill people later is judged like the rest, and where nothing can be said nothing is. The first time in a run that two stuffs meet by the player's doing pays 4 ether; what comes of something let loose is still the doing of whoever let it for 8 seconds.
 
-In a real run (five minutes played by the bot, seed 9) the middle step is as it was, 0.04 ms; the 99th went from 0.55 to
-1.9 ms, because more grains come loose than before: armour is made of them too. Of 60 runs the bot now gets out of 37,
-and before of 41; it takes the Crown 12 times in 12, as before.
+The world goes in steps of a sixtieth of a second, whatever the machine draws. A blow holds it for a number of those steps, not of frames, so a fight lasts as long at fifteen frames a second as at sixty. What is left of a long frame after a hold is played, to the nearest step. After a stall at most a tenth of a second is made up, and nothing is owed after that. A press that falls between two steps, or into a hold, is done at the next step, once.
+
+| scene (23 December 2026, Ryzen 9 9950X3D, native, commit 858c5c3d) | median ms | 99th | worst |
+|---|---|---|---|
+| eight guards in armour, being cut | 0.10 | 0.38 | 1.0 |
+| a flood on its way down | 0.004 | 0.30 | 0.7 |
+| a floor of burning oil, 40 fires | 0.04 | 0.24 | 0.4 |
+| 14,000 loose grains | 0.07 | 0.55 | 0.8 |
+| four pillars and their roof | 0.08 | 1.4 | 4.1 |
+| all of it at once | 0.31 | 0.97 | 1.6 |
+
+The numbers of 22 December were taken on another processor and cannot be set beside these. Of 60 runs the bot now gets out of 42, and
+58 get past the first floor.
 
 What keeps it there, and must go on doing so:
 
@@ -203,6 +261,10 @@ What keeps it there, and must go on doing so:
 - The card is told only which blocks of a body changed.
 
 Budget: all of it at once stays under 2 ms in the middle and 8 ms at the 99th, native. A phase that breaks this is not done.
+
+In the web build the rules are compiled at speed level 2, everything else but the sound for size. Measured in WebAssembly on 23 December 2026 (seed 9, five minutes of the bot, best of four rounds): the average step 90 µs against 119, the 99th in a hundred 509 against 757, for 36 KB more to download. Level 3 gained nothing. Grains are asked the cheap question first: who can take grains is worked out once a step, distances are compared by their squares and measured only when close, and hot tiles are a map. A grain's place in the list is part of the rules (its whim, its turn to think), so the list must never be sorted or compacted for speed. Measure in WebAssembly, not only natively: what is dear is different there.
+
+On the web the game has two ways to the graphics card (`card.rs`). Android is asked for WebGL 2 first, because the one tablet measured (RT7, Mali-G57) runs at 30 frames a second on it and 18 on WebGPU; everywhere else WebGPU goes first. `?webgl` and `?webgpu` force one. When the browser takes a WebGL context away the game stands still, and when it gives it back the renderer is made anew. A lost WebGPU device is not handled.
 
 ## 6. What comes next
 

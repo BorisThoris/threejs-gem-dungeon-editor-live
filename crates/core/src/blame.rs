@@ -16,7 +16,11 @@ impl Spark {
 impl World {
     /// `ignite`, and remembers whose doing it was.
     pub(crate) fn ignite_by(&mut self, x: f32, y: f32, fuel: f32, by: Spark) -> bool {
-        if !self.ignite(x, y, fuel) { return false; }
+        // What lies there meets the fire before it is known whose it is.
+        let was = by == Spark::You && !self.fate_lights(true);
+        let lit = self.ignite(x, y, fuel);
+        if was { self.fate_lights(false); }
+        if !lit { return false; }
         let at = (x.floor() as i32, y.floor() as i32);
         self.sim.sparks.retain(|s| s.0 != at);
         if by != Spark::Stray { self.sim.sparks.push((at, by)); }

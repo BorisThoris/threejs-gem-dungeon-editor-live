@@ -24,19 +24,21 @@ pub struct Traces {
     /// grows no faster for that.
     had: Vec<(u8, u8)>,
 }
-/// A cell with anything on it, or that had frost lately, and how much. All other cells are clean: only these are written.
-type Marks = (Vec<u32>, Vec<[u8; 3]>, Vec<(u32, (u8, u8))>);
+/// What is written of them: the cells with anything on them and how much of each kind, and those that had frost lately. All
+/// others are clean.
+struct Marks { w: i32, h: i32, turn: usize, cells: Vec<u32>, levels: Vec<[u8; 3]>, frost: Vec<(u32, (u8, u8))> }
+crate::pack::pack!(Marks { w, h, turn, cells, levels, frost });
 impl Pack for Traces {
     fn put(&self, o: &mut crate::pack::Out) {
         // `of` says where each is in `cells`, and `rev` is for whoever draws them.
         let Traces { w, h, rev: _, cells, much, of: _, turn, had } = self;
-        (*w, *h, *turn).put(o);
-        let all: Marks = (cells.clone(), cells.iter().map(|c| std::array::from_fn(|k| much[k][*c as usize])).collect(), had.iter().enumerate().filter(|h| *h.1 != (0, 0)).map(|(i, h)| (i as u32, *h)).collect());
-        all.put(o);
+        Marks {
+            w: *w, h: *h, turn: *turn, cells: cells.clone(), levels: cells.iter().map(|c| much.each_ref().map(|m| m[*c as usize])).collect(),
+            frost: had.iter().enumerate().filter(|h| *h.1 != (0, 0)).map(|(i, h)| (i as u32, *h)).collect(),
+        }.put(o);
     }
     fn get(i: &mut crate::pack::In) -> Option<Traces> {
-        let (w, h, turn) = <(i32, i32, usize)>::get(i)?;
-        let (cells, levels, frost) = Marks::get(i)?;
+        let Marks { w, h, turn, cells, levels, frost } = Marks::get(i)?;
         if !(0..=512 * CELLS).contains(&w) || !(0..=512 * CELLS).contains(&h) || levels.len() != cells.len() { return None; }
         let n = (w * h) as usize;
         let mut t = Traces { w, h, rev: 0, much: std::array::from_fn(|_| vec![0; n]), of: vec![0; n], turn, had: vec![(0, 0); n], cells };
@@ -48,7 +50,7 @@ impl Pack for Traces {
         for (c, h) in frost { *t.had.get_mut(c as usize)? = h; }
         Some(t)
     }
-    fn shape(s: &mut crate::pack::Shape) { s.say("traces: w h turn"); Marks::shape(s); }
+    fn shape(s: &mut crate::pack::Shape) { Marks::shape(s); }
 }
 /// Steps of a trace that can be told apart.
 const SHADES: u8 = 32;

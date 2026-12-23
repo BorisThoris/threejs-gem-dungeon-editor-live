@@ -37,15 +37,17 @@ pub struct Player {
     /// What has been gathered to work with, and the power to hand.
     pub craft: crate::craft::Craft,
     /// The satchel. The first four are the belt.
-    pub items: Vec<Item>, pub slots: usize, pub known: Vec<Item>, pub relics: Vec<Relic>,
+    pub items: Vec<Item>, /// Places among them that were emptied, a bit each. See `satchel`.
+    pub gaps: u32, pub slots: usize, pub known: Vec<Item>, pub relics: Vec<Relic>,
     pub swift_until: f32, pub mire_until: f32, pub gloom_until: f32,
     /// Room index, or -1 in a passage.
     pub room: i32, /// 0..1: how lit the player is, and so how quickly they are seen.
-    pub exposure: f32,
+    pub exposure: f32, /// Gems a door let them by without: the next one asks for them. See `crate::passage`.
+    pub owed: i32,
 }
 pack!(Player {
     x, y, px, py, vx, vy, face, moving, sprinting, act, act_t, ready_at, shove_at, weapon, weapons, lives, max_lives, safe_until, gems, keys, kits, charges, ether,
-    blade_lit_until, oil, lamp_up, raise, sees, gear, items, slots, known, relics, swift_until, mire_until, gloom_until, room, exposure, craft,
+    blade_lit_until, oil, lamp_up, raise, sees, gear, items, gaps, slots, known, relics, swift_until, mire_until, gloom_until, room, exposure, owed, craft,
 });
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -61,7 +63,7 @@ pub struct Mob {
     pub t: f32,
     pub hp: i32, pub max_hp: i32, pub moving: bool, /// World time until which it flashes from a blow.
     pub hurt_until: f32, pub room: i32, pub gone: bool,
-    /// Kind-specific. Sentry: beam angle. Toad: 1 when under. Bats: 0 roosting, 0..1 stirring, 1 flying.
+    /// Kind-specific. Sentry: beam angle. Toad: 1 when under. Bats: 0 roosting, 0..1 stirring, 1 flying. Reaper: seconds it has been out.
     pub v: f32, /// It died in its armour, and is in it still. See `Mob::figure`.
     pub clad: bool,
     /// The grains it is holding, and what it was doing before this and how far through that it got. See `ether`.
@@ -71,10 +73,12 @@ pub struct Mob {
     pub tx: f32, pub ty: f32, pub timer: f32, pub wounds: i32, pub flag: bool, pub wits: crate::minds::Wits,
     /// Grains it has eaten or is carrying, whose they are until it lets them fall; and 0 to 1, how much light.
     pub maw: Vec<crate::ether::Grain>, pub fed: f32,
+    /// What it is like, what it wants and what it has noticed. See `life`.
+    pub soul: crate::life::Soul,
 }
 pack!(Mob {
     id, kind, x, y, px, py, h, face, mode, t, hp, max_hp, moving, hurt_until, room, gone, v, clad, was, since, tx, ty, timer, wounds, flag, wits,
-    maw, fed,
+    maw, fed, soul,
 } body { body: Some(if *clad { gem_matter::Figure::Ironhand } else { crate::ether::figure(*kind) }) });
 
 /// One burning tile. Heat 0..1 is how tall the flame stands.
@@ -149,8 +153,11 @@ pub struct World {
     pub grains: Vec<crate::ether::Grain>, pub fires: Vec<Fire>, /// What has been spilt, furniture that has been hit, and what was struck out of somebody's hand.
     pub building: crate::building::Building, pub pools: crate::wet::Pools, pub props: Vec<crate::props::Prop>, pub lost: Vec<crate::lost::Lost>, /// What is held back behind gates.
     pub stores: Vec<crate::store::Store>, /// Rows of `gem_matter::MEETINGS` that have come about where the player could see it, a bit each.
-    pub met: u64, /// What grows, in cells like the pools'.
+    pub met: u64, /// What went down before the player did, and lies on the floor below.
+    pub fallen: Vec<crate::ground::Fallen>, /// What grows, in cells like the pools'.
     pub growth: crate::wet::Pools,
+    /// What the floor knows of its own life: see `life`.
+    pub life: crate::life::Life,
     pub player: Player, pub mobs: Vec<Mob>, /// Rebuilt every step.
     pub lights: Vec<Light>,
     pub alarm: f32, pub heat: f32,
@@ -159,11 +166,17 @@ pub struct World {
     pub toll: i32, pub prompt: Option<Prompt>,
     /// What is there to be found. See `crate::secrets`.
     pub secrets: crate::secrets::Secrets,
+    /// What stands about shut. See `crate::hoard`.
+    pub hoard: Vec<crate::hoard::Coffer>,
+    /// What there is one of, if it is on this floor. See `crate::wonders`.
+    pub wonder: Option<crate::wonders::Marvel>,
     /// The newest line of narration, and when it was said.
     pub notice: String, pub notice_at: f32,
     pub mapped: bool, pub lore: Lore,
     pub arena: Option<Arena>, pub boss: Option<Boss>, pub memory: Option<Memory>,
     pub stats: Stats, pub ended_by: &'static str,
+    /// Lives lost, what might have been done, and what has been tried.
+    pub fate: crate::fate::Fate,
     /// Deeds earned this run, newest last.
     pub deeds: Vec<Deed>,
     /// Drained by the shell every frame.
@@ -172,6 +185,10 @@ pub struct World {
     pub tread: crate::tread::Treads,
     pub traces: crate::traces::Traces,
     pub smoke: crate::smoke::Smoke,
+    /// The hour and the weather: see `crate::sky`.
+    pub sky: crate::sky::Sky,
+    /// Grass, and what is rooted in the open.
+    pub green: crate::green::Green,
     /// How this run goes between the place above and what is under it.
     pub ways: crate::ways::Ways,
     pub(crate) sim: crate::sim::Hidden,
@@ -179,7 +196,7 @@ pub struct World {
 // What happened is told once, and whoever was to hear it has.
 pack!(World {
     seed, cycle, delver, floor, depth, phase, phase_t, time, dwell, grains, fires, pools, lost, stores, met,
-    growth, secrets, tread, traces, smoke, ways,
+    growth, secrets, tread, traces, smoke, ways, fallen, life, hoard, wonder, fate, sky, green,
     player, mobs, lights, alarm, heat, warden_says, toll, prompt, notice, notice_at, mapped, lore, arena, boss, memory, stats, ended_by, deeds, sim,
 } on floor { building, props } anew { events: vec![] });
 
@@ -261,6 +278,18 @@ pub enum Ev {
     Ratchet,
     /// A slime.
     Slosh,
+    /// Two stuffs have been brought together for the first time in this run. n: which of `MEETINGS`.
+    Tried,
+    /// Thin ground cracks. n: how much of it is gone, 0 to 1. And then it goes; and somebody who went with it lands.
+    GroundCracks,
+    GroundGives,
+    Lands,
+    /// A trap is only so much iron now. n: its Figure. And one that would have gone off cannot.
+    TrapBreaks,
+    TrapJams,
+    /// Bars are down, or up, for good. n: which Stuff. And a pan sinks (n: 1) or comes up again (0).
+    BarsGive,
+    PanMoves,
     /// A wall is struck and there is nothing behind it. n: 1 on the place, less beside it.
     Hollow,
     /// Furniture or stone is jogged. n: 1 if something in it moves. cells: its Figure.
@@ -275,6 +304,16 @@ pub enum Ev {
     CrownLoses,
     /// The Crown sets off with its head down (n: 0), or runs into something that does not give (1).
     CrownReels,
+    /// A great bell is struck. n: how often it has been.
+    Toll,
+    /// Somebody cries out to its own. n: which `life::herd::Word`.
+    Cry,
+    /// Something with no eyes clicks, and listens. n: 0 to itself, 1 it has heard something, 2 as it strikes.
+    Click,
+    /// Something in a shell shuts it, or lets it go again. n: 1 for shut.
+    Clamp,
+    /// Lightning. n: 1 if it came down there, 0 if it was a long way off.
+    Thunder,
     Notice,
 }
 

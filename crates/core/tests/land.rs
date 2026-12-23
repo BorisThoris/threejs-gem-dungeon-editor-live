@@ -119,8 +119,8 @@ fn each_way_goes_both_ways() {
         assert!(steps[id(f, f.exit)] < u16::MAX, "seed {seed} way {by}: no way on");
         if by > 0 {
             assert_ne!(f.rooms[f.room_of(f.start.0, f.start.1) as usize].kind, RoomKind::Start);
-let off = |m: &Mob| (m.x - f.start.0).hypot(m.y - f.start.1);
-            for m in w.mobs.iter().filter(|m| m.fightable() && off(m) < 5.) { panic!("seed {seed} way {by}: a {:?} waits {:.1} from the stair", m.kind, off(m)); }
+            let off = |m: &Mob| (m.x - f.start.0).hypot(m.y - f.start.1);
+            if let Some(m) = w.mobs.iter().find(|m| m.fightable() && off(m) < 5.) { panic!("seed {seed} way {by}: a {:?} waits {:.1} from the stair", m.kind, off(m)); }
             near.extend(w.mobs.iter().filter(|m| m.kind == MobKind::Warden).map(|m| off(m) as i32));
         }
         let again = World::resume(w.checkpoint()).expect("loads");
@@ -168,4 +168,18 @@ fn no_stair_goes_up_where_there_is_no_above() {
 fn a_picture_of_it() {
     let f = Floor::land(LAND);
     for y in 0..f.h { println!("{}", (0..f.w).map(|x| { let i = (y * f.w + x) as usize; match f.tiles[i] { Tile::Void => ' ', Tile::Wall if f.soil[i] == Soil::Rock => '^', Tile::Wall => '#', Tile::Water => if f.flags[i] & SOLID != 0 { '=' } else { '~' }, _ if f.flags[i] & SOLID != 0 => 'o', _ if f.soil[i] == Soil::Path => ',', _ if f.ceil[i] < SKY => ':', _ => ['y', 'g', '.', 'w', 'f', 'l', 'v', 'm', 'c', 's'][f.room_at[i] as usize] } }).collect::<String>()); }
+}
+
+/// Whatever the statue breaks into, the way it stood in can be gone through.
+#[test]
+fn what_is_left_of_the_statue_is_not_in_the_way() {
+    for seed in 1..=40 {
+        let mut w = World::above(seed, Delver::ALL[0]);
+        stand(&mut w, (63.4, 52.5), STATUE);
+        let (aim, at) = (Some(w.player.face), w.floor.idx(STATUE.0, STATUE.1));
+        for k in 0..60 * 120 { if w.floor.flags[at] & SOLID == 0 { break; } w.step(&Input { attack: k % 10 == 0, aim, pitch: -0.25, ..Default::default() }); }
+        // Whoever walks there keeps to the middle: the gap is hardly wider than they are.
+        for _ in 0..60 * 6 { if w.player.x > 65.5 { break; } w.step(&Input { mx: 1., my: (STATUE.1 - w.player.y).clamp(-0.5, 0.5), aim, ..Default::default() }); }
+        assert!(w.player.x > 65.5, "seed {seed}: stuck at {},{}", w.player.x, w.player.y);
+    }
 }

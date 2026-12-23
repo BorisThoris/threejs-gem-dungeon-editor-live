@@ -25,7 +25,7 @@ pub struct Appetite { pub who: MobKind, pub food: Food, pub does: Does, /// From
 const fn row(who: MobKind, food: Food, does: Does, sees: f32, fast: f32) -> Appetite { Appetite { who, food, does, sees, fast } }
 
 /// Who wants what. Of two things in sight it goes to the nearer.
-pub const APPETITES: [Appetite; 10] = {
+pub const APPETITES: [Appetite; 15] = {
     use Does::*;
     use Food::*;
     use MobKind::*;
@@ -40,6 +40,11 @@ pub const APPETITES: [Appetite; 10] = {
         row(Stoat, Lying(Stuff::Flesh), Eats, 3., 2.),
         row(Louse, Growing(Stuff::Fungus), Eats, 8., 1.3),
         row(Louse, Growing(Stuff::Creeper), Eats, 6., 1.1),
+        row(Olm, Beast(Rat), Hunts, 8., 4.6),
+        row(Olm, Beast(Louse), Hunts, 8., 4.6),
+        row(Olm, Beast(Stoat), Hunts, 8., 4.6),
+        row(Chiton, Lying(Stuff::Stone), Eats, 5., 0.9),
+        row(Chiton, Growing(Stuff::Fungus), Eats, 5., 0.9),
     ]
 };
 /// Whether one of these is food to the other.
@@ -56,7 +61,8 @@ crate::pack::pack!(Want { row, x, y, id, since });
 /// How each kind of small life takes to being come upon: from how near it runs, how fast, and how fast it goes about.
 pub(crate) struct Nerve { near: f32, runs: f32, ambles: f32 }
 fn nerve(k: MobKind) -> Nerve {
-    match k { MobKind::Louse => Nerve { near: 2.8, runs: 3.4, ambles: 0.7 }, MobKind::Stoat => Nerve { near: 3.2, runs: 6., ambles: 2. }, _ => Nerve { near: 2.4, runs: 5.4, ambles: 1.6 } }
+    match k { MobKind::Louse => Nerve { near: 2.8, runs: 3.4, ambles: 0.7 }, MobKind::Stoat => Nerve { near: 3.2, runs: 6., ambles: 2. },
+        MobKind::Olm => Nerve { near: 0., runs: 5.2, ambles: 1.2 }, MobKind::Chiton => Nerve { near: 1.6, runs: 1.2, ambles: 0.5 }, _ => Nerve { near: 2.4, runs: 5.4, ambles: 1.6 } }
 }
 
 impl World {

@@ -219,7 +219,7 @@ impl World {
         if self.pools.drain(x as i32, y as i32, DIP_TAKES, |o| o == s) < DIP_TAKES * 0.5 { return; }
         self.player.gear.bound.coats[w] = Some(Coat { stuff: s, left: COAT_LASTS });
         self.events.push(Event { kind: Ev::Bound, x, y, h: 0.1, n: s as usize as f32, ..Default::default() });
-        self.say(if flares(s) { "The blade comes up wet with it. One spark, and it burns once." } else { "The blade comes up wet with it. It will eat iron: theirs first, and then yours." });
+        self.say(if flares(s) { format!("The blade comes up wet with {}. One spark, and it burns once.", s.row().name) } else { format!("The blade comes up wet with {}. It eats iron: theirs first, and then yours.", s.row().name) });
     }
     /// How much longer than iron the edge in hand stays alight.
     pub(crate) fn burns_on(&self) -> f32 { self.player.gear.bound.edges[self.player.weapon as usize].map_or(1., |e| 1. + EDGE_BURNS * e.stuff.row().tinder) }

@@ -37,7 +37,7 @@ fn whim(i: usize) -> f32 { gem_matter::sdf::hash2(i as i32, 77, 5) }
 
 impl World {
     /// Bare floor of a room, away from its doors.
-    fn bare_floor(&self, room: usize) -> Vec<(f32, f32)> {
+    pub(crate) fn bare_floor(&self, room: usize) -> Vec<(f32, f32)> {
         let f = &self.floor;
         let r = &f.rooms[room];
         let mut out = vec![];
@@ -53,7 +53,7 @@ impl World {
         let mut rng = Rng::named(self.floor.seed, &format!("tale{}", self.floor.depth));
         // One that comes with the room it is in.
         if let Some(m) = self.floor.made.iter().find(|m| m.what == Made::Nest) { let r = m.room; self.tell_eaten(r); }
-        let mut rooms: Vec<usize> = self.floor.rooms.iter().filter(|r| r.kind == RoomKind::Normal && r.dist > 0 && self.floor.made_of(r.id).is_none()).map(|r| r.id).collect();
+        let mut rooms: Vec<usize> = self.floor.rooms.iter().filter(|r| r.kind == RoomKind::Normal && r.dist > 0 && self.floor.made_of(r.id).is_none() && !self.wondrous(r.id)).map(|r| r.id).collect();
         rng.shuffle(&mut rooms);
         let mut kinds = [Tale::Charred, Tale::Bled, Tale::Disarmed];
         rng.shuffle(&mut kinds);
