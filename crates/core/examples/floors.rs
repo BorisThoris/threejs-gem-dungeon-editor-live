@@ -65,16 +65,20 @@ fn main() {
         let mut p = Page { w: f.w * S, h: f.h * S, px: vec![0; (f.w * f.h * S * S * 3) as usize] };
         for y in 0..f.h { for x in 0..f.w {
             let i = (y * f.w + x) as usize;
-            let r = f.room_at[i];
             let mut c = match f.tiles[i] {
                 Tile::Void => [8, 8, 12],
                 Tile::Wall => if f.tiles.get(i + f.w as usize).is_some_and(|t| t.open()) { [105, 98, 118] } else { [52, 48, 62] },
                 Tile::Water => [40, 80, 130],
-                Tile::Floor => if r < 0 { [96, 90, 84] } else { match f.rooms[r as usize].biome { Biome::Timber => [128, 96, 66], Biome::Stone => [112, 112, 118], Biome::Moss => [84, 112, 78], Biome::Cistern => [78, 108, 118], Biome::Ember => [128, 78, 66], Biome::Bone => [136, 128, 108] } },
+                Tile::Floor => [96, 90, 84],
             };
             if f.tiles[i].open() && !light[i] { c = c.map(|v| (v as f32 * 0.5) as u8); }
             if f.tiles[i].open() && light[i] { c[0] = c[0].saturating_add(30); c[1] = c[1].saturating_add(18); }
             p.rect(x * S, y * S, S, S, c);
+            // What it is laid with, to the square.
+            if f.tiles[i] == Tile::Floor { for v in 0..S { for u in 0..S {
+                let c: [i32; 3] = match f.laid_at(x as f32 + (u as f32 + 0.5) / S as f32, y as f32 + (v as f32 + 0.5) / S as f32) { Biome::Timber => [128, 92, 56], Biome::Stone => [112, 112, 120], Biome::Moss => [76, 116, 66], Biome::Cistern => [64, 108, 128], Biome::Ember => [138, 66, 52], Biome::Bone => [146, 138, 112] };
+                p.dot(x * S + u, y * S + v, c.map(|c| (if light[i] { c + 24 } else { c * 3 / 5 }) as u8));
+            } } }
         } }
         for d in &f.doors {
             let c = match d.kind { DoorKind::Door => [170, 110, 50], DoorKind::Vault => [230, 200, 60], DoorKind::Crack => [220, 60, 220], DoorKind::Arch => continue };

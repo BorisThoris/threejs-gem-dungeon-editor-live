@@ -145,6 +145,8 @@ pub struct World {
     /// What feet and fire and water have left behind them, and the smoke under the ceiling: for eyes and ears only.
     pub tread: crate::tread::Treads,
     pub traces: crate::traces::Traces,
+    /// What comes of two kinds of place meeting: see `crate::hems`.
+    pub hems: crate::hems::Hems,
     pub smoke: crate::smoke::Smoke,
     pub(crate) sim: crate::sim::Hidden,
 }

@@ -124,6 +124,7 @@ impl Reel {
 ///     crown SEED (the Crown Chamber from here on) | unhang Heart,ArmL,.. (what the Crown wears over that is shot off)
 ///     open (the nearest gate, in a room that has one) | hollow X Y R (the floor goes down there) | lamp X Y WX WY (and the cleat on a wall that holds it) | post X Y | boards X Y
 ///     roll NAME (films from here on) | rest (stops filming, for setting up; `roll` goes on with the same film)
+///     hem SEED DEPTH Moss Bone (on a real floor from here on, before the broadest border of those two that it has)
 ///     move X Y to X Y P S (walks and turns there in S seconds, P the pitch) | panel [off] | lens Stuff|Zone|Heat|Bonds|Worn|Hangs|Carries|Wet|Owner|Off | shot NAME
 ///     page Paint|SetDown|Harm|Why|Bank|Scene|Cost [ROW TO] (the workbench, and one row of it turned to this; an underscore is a space) | do (what the page does, where you look) | back | stop | go (the lab's clock) | bring (the scene last kept, out of its line of text)
 ///     set calm|flashes|contrast|captions|marks|touch [off]
@@ -191,6 +192,7 @@ fn lab(s: &mut Studio, dir: &str) {
             "known" => for r in &mut world.floor.rooms { r.visited = true; },
             "weak" => { *world = gem_core::World::lab_weak(n(1) as u32); s.game.view.yaw = world.player.face; }
             "secret" => { let (w, at) = gem_core::World::lab_secret(n(1) as u32, w[2]); s.game.view.yaw = w.player.face; println!("{:?} seed {} depth {} in room {}", at, w.seed, w.depth, w.floor.room_of(w.player.x, w.player.y)); *world = w; }
+            "hem" => { let b = |i: usize| *gem_core::map::Biome::ALL.iter().find(|b| format!("{b:?}") == w[i]).expect("a biome"); *world = gem_core::World::lab_hem(n(1) as u32, n(2) as u32, b(3), b(4)); s.game.view.yaw = world.player.face; println!("seed {} depth {} at {:.1} {:.1}", world.seed, world.depth, world.player.x, world.player.y); }
             "stand" => { let (d, side) = (n(1), n(2)); let p = &mut world.player; let (s, c) = p.face.sin_cos(); (p.x, p.y) = (p.x + c * d - s * side, p.y + s * d + c * side); (p.px, p.py) = (p.x, p.y); }
             "wisp" => { world.lab_wisp(n(1), n(2)); }
             "crown" => { *world = gem_core::World::lab_crown(n(1) as u32, 0); s.game.view.yaw = world.player.face; }

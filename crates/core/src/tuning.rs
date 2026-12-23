@@ -959,3 +959,23 @@ pub mod mingle {
     pub const MOST: f32 = 0.5;
     pub const YIELDS: f32 = 0.35;
 }
+
+/// Borders between two kinds of place: see `crate::hems`.
+pub mod hems {
+    /// How much of a tile each of the two is, at least; how far apart the patches lie, as a pitch; tiles left clear about a way.
+    pub const BOTH: f32 = 0.28;
+    pub const PATCHES: f32 = 0.45;
+    pub const CLEAR: f32 = 2.2;
+    /// Tiles to a floor that are wet for it, and that something grows on for it.
+    pub const WET: usize = 26;
+    pub const GROWS: usize = 34;
+    /// Cells' worth: of water, of what lies on it, of a crust, and how many cells something takes hold in.
+    pub const POOL: f32 = 2.4;
+    pub const FILM: f32 = 0.5;
+    pub const CRUST: f32 = 5.;
+    pub const PATCH: f32 = 12.;
+    /// Places that steam, how many steps from one hiss to the next, and how near one has to be.
+    pub const STEAMS: usize = 8;
+    pub const STEAMS_EVERY: u32 = 170;
+    pub const HEARD: f32 = 10.;
+}

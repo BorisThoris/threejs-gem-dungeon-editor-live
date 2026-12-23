@@ -707,6 +707,7 @@ impl World {
         self.wet_step();
         self.flow_step();
         self.growth_step();
+        self.hems_step();
         self.why_mark("pools");
         self.flames();
         self.smoulder();

@@ -159,7 +159,8 @@ impl World {
             if !self.floor.made.is_empty() || !self.secrets.scenes.is_empty() { let (x, y) = self.pools.spot(c.at); if self.kept(x, y) { continue; } }
             let secs = self.pools.cells.len() as f32 / n as f32 * DT;
             // What lies on something else dries as what is left of it: a film on water lasts.
-            let deep = if c.under.is_none() { c.deep - secs * flow.stands / flow.lasts } else { let d = c.deep * (1. - (secs / flow.lasts).min(1.)); if d < 0.005 { 0. } else { d } };
+            let spot = self.pools.spot(c.at);
+            let deep = if !sears(c.stuff) && self.hems_feed(spot.0, spot.1) { c.deep } else if c.under.is_none() { c.deep - secs * flow.stands / flow.lasts } else { let d = c.deep * (1. - (secs / flow.lasts).min(1.)); if d < 0.005 { 0. } else { d } };
             self.pools.run.went(c.stuff, c.deep - deep.max(0.), Why::Dried);
             if deep <= 0. { self.pools.take(i); continue; }
             self.pools.cells[i].deep = deep;

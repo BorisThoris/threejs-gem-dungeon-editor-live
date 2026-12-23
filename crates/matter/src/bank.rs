@@ -178,7 +178,7 @@ pub enum Meet {
     Foul,
 }
 /// The whole of the chemistry. Either order may be asked for; the answer is told from the side of the row.
-pub const MEETINGS: [(Stuff, Stuff, Meet); 24] = {
+pub const MEETINGS: [(Stuff, Stuff, Meet); 25] = {
     use Stuff::*;
     [
         (Water, Ember, Meet::Quench),
@@ -205,6 +205,8 @@ pub const MEETINGS: [(Stuff, Stuff, Meet); 24] = {
         (Oil, Blood, Meet::Float),
         (Bile, Water, Meet::Foul),
         (Blood, Water, Meet::Foul),
+        // Old boards, in the damp.
+        (Fungus, Wood, Meet::Feed),
     ]
 };
 /// What happens where `a` and `b` touch, and whether `a` is the one the row is about.

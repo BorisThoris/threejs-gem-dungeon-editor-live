@@ -88,3 +88,35 @@ fn what_is_drawn_is_what_a_foot_comes_down_on() {
     assert!(n[0] > 50 && n[1] > 50 && n[0] < n[1] * 3 && n[1] < n[0] * 3, "both of them lie half way: {n:?}");
     assert!((0..4000).all(|k| (0.0..1.0).contains(&ragged(k as f32 * 7., k as f32 * 3.))));
 }
+
+/// What there is loose at the borders of a floor nobody has set foot on, and how much of it.
+#[test]
+fn borders_have_a_life_of_their_own_and_keep_it_to_themselves() {
+    use gem_core::{World, data::Delver, hems::{comes_of, sheds}};
+    use gem_matter::{Meet, Stuff};
+    assert_eq!(comes_of(Biome::Moss, Biome::Bone), Some((Meet::Feed, Stuff::Fungus, Stuff::Bone)));
+    assert_eq!(comes_of(Biome::Cistern, Biome::Moss), comes_of(Biome::Moss, Biome::Cistern));
+    assert!(matches!(comes_of(Biome::Cistern, Biome::Ember), Some((Meet::Set(_), Stuff::Slag, Stuff::Water))));
+    assert!(Biome::ALL.iter().all(|b| !sheds(*b).is_empty() && comes_of(*b, *b).is_none_or(|m| m.0 != Meet::Light)));
+    let (mut with, mut floors) = (0, 0);
+    for k in 0..30 { for d in 1..=FLOORS {
+        let w = World::new(seed(k), Delver::ALL[0]);
+        let mut w = if d == 1 { w } else { World::resume(&w.checkpoint().replace(" depth=1 ", &format!(" depth={d} "))).unwrap() };
+        floors += 1;
+        with += (!w.hems.seeps.is_empty() || !w.hems.steams.is_empty()) as u32;
+        let f = &w.floor;
+        for i in &w.hems.seeps {
+            let b = f.mix_at(*i as usize);
+            let (p, q) = b.pair();
+            assert!(comes_of(p, q).is_some() && b.share(p).min(b.share(q)) > 0.25);
+        }
+        let water = |w: &World| w.pools.cells.iter().filter(|c| w.hems.seeps.binary_search(&(w.floor.idx(w.pools.spot(c.at).0, w.pools.spot(c.at).1) as u32)).is_ok() && c.stuff == Stuff::Water).map(|c| c.deep).sum::<f32>();
+        let (had, grown) = (water(&w), w.growth.cells.len());
+        // Two minutes on, with nobody about but who lives there.
+        w.player.lives = 99;
+        for _ in 0..7200 { w.step(&Default::default()); w.player.lives = 99; }
+        if had > 3. { assert!(water(&w) > had * 0.3, "seed {k} depth {d}: {had} dried to {}", water(&w)); }
+        assert!(w.growth.cells.len() <= grown + 500 && water(&w) <= had * 1.6 + 4., "seed {k} depth {d}: it spreads: {grown} to {}, {had} to {}", w.growth.cells.len(), water(&w));
+    } }
+    println!("{with} of {floors} floors have a border that seeps");
+}

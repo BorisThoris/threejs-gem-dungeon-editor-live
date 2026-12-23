@@ -62,7 +62,7 @@ fn hash(x: f32, y: f32) -> f32 {
     let d = q[0] * (q[1] + 33.33) + q[1] * (q[2] + 33.33) + q[2] * (q[0] + 33.33);
     ((q[0] + q[1] + d * 2.) * (q[2] + d)).rem_euclid(1.)
 }
-fn noise(x: f32, y: f32) -> f32 {
+pub(crate) fn noise(x: f32, y: f32) -> f32 {
     let (i, j, s) = (x.floor(), y.floor(), |f: f32| f * f * (3. - 2. * f));
     let (u, v) = (s(x - i), s(y - j));
     let mix = |a: f32, b: f32, k: f32| a + (b - a) * k;
