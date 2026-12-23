@@ -64,17 +64,18 @@ pub(crate) fn may_stand(f: &Floor, x: f32, y: f32) -> bool {
     !f.things.iter().any(kept) && way_past(f, x, y).is_some()
 }
 
-/// How many empty places of a zone hang together with its heart, over what is there and one another.
-fn may_grow(p: &Plan, b: &Body, zone: Zone) -> usize {
+/// The empty places of a zone that hang together with its heart, over what is there and one another, from the heart outwards:
+/// filled in this order, each has something under it.
+fn may_grow(p: &Plan, b: &Body, zone: Zone) -> Vec<usize> {
     let held = |i: usize| b.skin[i].held;
     let mut seen: Vec<bool> = (0..p.slots.len()).map(|i| p.slots[i].zone == Zone::Heart && held(i)).collect();
-    let mut todo: Vec<usize> = (0..seen.len()).filter(|i| seen[*i]).collect();
-    let mut n = 0;
-    while let Some(i) = todo.pop() {
-        n += !held(i) as usize;
-        for j in p.near[i].iter().map(|j| *j as usize) { if j < seen.len() && !seen[j] && (held(j) || p.slots[j].zone == zone) { seen[j] = true; todo.push(j); } }
+    let mut line: std::collections::VecDeque<usize> = (0..seen.len()).filter(|i| seen[*i]).collect();
+    let mut free = vec![];
+    while let Some(i) = line.pop_front() {
+        if !held(i) { free.push(i); }
+        for j in p.near[i].iter().map(|j| *j as usize) { if j < seen.len() && !seen[j] && (held(j) || p.slots[j].zone == zone) { seen[j] = true; line.push_back(j); } }
     }
-    n
+    free
 }
 
 impl Mob {
@@ -188,7 +189,7 @@ impl World {
         if self.grains.len() > crate::tuning::ether::GRAINS_MAX / 2 { return; }
         for k in 0..n {
             let one = |by: u32| ((self.sim.beat.wrapping_mul(31).wrapping_add(k * 7 + by)).wrapping_mul(0x9e37_79b1) >> 16) as f32 / 65536.;
-            let (a, r, up) = ((k as f32 + one(0)) * TAU / n as f32, ROOT_REACH * (0.75 + 0.25 * one(1)), HEAVES * (0.78 + 0.22 * one(2)));
+            let (a, r, up) = ((k as f32 + one(0)) * TAU / n as f32, ROOT_REACH * (1. + 0.2 * one(1)), HEAVES * (0.78 + 0.22 * one(2)));
             let of = match k % 3 { 0 => s.row().grows.map_or([80, 110, 50], |g| g.rgb), 1 => [128, 94, 62], _ => [146, 134, 116] };
             let (shade, out) = (0.85 + 0.4 * one(3), 1.2 + 0.8 * one(4));
             self.free(Grain::dust(x + a.cos() * r, y + a.sin() * r, 0.05, (a.cos() * out, a.sin() * out, up), s, of.map(|c| (c as f32 * shade).min(255.) as u8)));
@@ -239,7 +240,7 @@ impl World {
         if limbs[0].1 >= 0.9 { return; }
         // Where there is no trunk left for any of them to come out of, that grows first.
         let p = plan(m.figure());
-        let Some((zone, need)) = limbs.into_iter().filter(|z| z.1 < 0.9).map(|z| z.0).chain([Zone::Torso]).map(|z| (z, may_grow(p, &m.body, z))).find(|z| z.1 > 0) else { return };
+        let Some((zone, free)) = limbs.into_iter().filter(|z| z.1 < 0.9).map(|z| z.0).chain([Zone::Torso]).map(|z| (z, may_grow(p, &m.body, z))).find(|z| !z.1.is_empty()) else { return };
         m.wits.turn.mends_at = time + MENDS_EVERY;
         let far = |p: &(f32, f32)| (p.0 - foot.0).hypot(p.1 - foot.1);
         let Some((x, y)) = spots(m.wits.turn.mat, foot).filter(|p| self.growth.at(p.0, p.1).is_some()).max_by(|a, b| far(a).total_cmp(&far(b))) else { return };
@@ -248,8 +249,10 @@ impl World {
         let all = p.slots.iter().filter(|k| k.zone == zone).count();
         let rgb = s.row().grows.map_or([80, 110, 50], |g| g.rgb);
         // Green, where the rest of it is brown: it can be seen what is new.
-        let of = (0..need.min(all / LIMB_COSTS + 1)).map(|i| { let k = 1. + 0.7 * ((i as u32).wrapping_mul(0x9e37_79b1) >> 16) as f32 / 65536.; Skin { rgb: rgb.map(|c| (c as f32 * k).min(255.) as u8), stuff: s, held: true, heat: 0, glow: 0, frail: 0, worth: 0. } }).collect();
-        m.body.graft(p, zone, of);
+        for &i in free.iter().take(all / LIMB_COSTS + 1) {
+            let k = 1. + 0.7 * ((i as u32).wrapping_mul(0x9e37_79b1) >> 16) as f32 / 65536.;
+            m.body.put(p, i, Skin { rgb: rgb.map(|c| (c as f32 * k).min(255.) as u8), stuff: s, held: true, heat: 0, glow: 0, frail: 0, worth: 0. });
+        }
         self.events.push(Event { kind: Ev::Knit, x: m.x, y: m.y, h: 0.8, n: m.id as f32, cells: 1, mob: Some(m.kind) });
     }
 

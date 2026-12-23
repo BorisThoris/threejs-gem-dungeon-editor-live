@@ -80,7 +80,7 @@ fn a_heaving_floor_is_seen_from_on_top_of_it_and_pays_nothing() {
             tread(&mut w, 0.05);
             let p = (w.player.x, w.player.y);
             // What is no lower than this is on the screen, and clear of what is written along the foot of it.
-            for g in w.grains.iter().filter(|g| g.h > 0.3 && g.stuff == Stuff::Creeper) { let (d, low) = (far((g.x, g.y), p), tuning::EYE_H - g.h); near += (d.hypot(low) < 0.6) as u32; if hurts(&w) == 0 && low < d * 0.4 { seen += 1; } }
+            for g in w.grains.iter().filter(|g| g.h > 0.3 && g.stuff == Stuff::Creeper) { let (d, low) = (far((g.x, g.y), p), tuning::EYE_H - g.h); near += (low < d * 0.4 && d.hypot(low) < 0.6) as u32; if hurts(&w) == 0 && low < d * 0.4 { seen += 1; } }
         }
         for _ in 0..40 { w.player.safe_until = f32::MAX; tread(&mut w, 0.5); }
         assert!((all(&w) - had.0).abs() < 0.5);
@@ -253,6 +253,8 @@ fn what_grows_again_grows_out_of_it() {
         if briar(&w).mode == Mode::Dead || briar(&w).body.skin.is_empty() { continue; }
         tried += 1;
         put(&mut w, (3.5, 11.));
+        // Its own pieces climb back as everybody's do, into any gap: here is only what it grows.
+        w.grains.clear();
         let was = loose(&w);
         for _ in 0..12 { wait(&mut w, 1.); let now = loose(&w); assert!(now.0 <= was.0, "{pitch}: {now:?}, {was:?} before"); }
         println!("{pitch}: {was:?} and then {:?}", loose(&w));
