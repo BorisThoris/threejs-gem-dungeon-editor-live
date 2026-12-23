@@ -138,7 +138,7 @@ fn gap(a: f32, b: f32) -> f32 { let d = fract((a - b) / TAU + 0.5) - 0.5; return
             let dir = vec2f(cos(p.x), sin(p.x));
             let e = vec2f(dot(q, dir) / p.y, dot(q, vec2f(-dir.y, dir.x)) / p.z); let e2 = e * e;
             // Nearer to a box than to an egg.
-            a = clamp(1.25 - sqrt(sqrt(dot(e2, e2))) * 1.25, 0.0, 1.0);
+            a = clamp(2.4 - sqrt(sqrt(dot(e2, e2))) * 2.4, 0.0, 1.0);
             a = floor(a * 4.0 + dots) / 4.0; add = 0.0;
         }
         default: {                                                             // 9: a thin ring: p radius, width, fraction drawn
