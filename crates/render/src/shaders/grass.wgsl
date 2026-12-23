@@ -48,7 +48,7 @@ fn thick(away: f32) -> f32 { return clamp(1.12 - away * 0.075, 0.1, 1.0) * (1.0 
     let tall = high * (1.0 - down) / sqrt(1.0 + dot(lean, lean) * 0.6);
     let z0 = max(dot(d0, g.fwd.xyz), 0.05);
     let pixel = 2.0 * g.right.w * z0 / g.size.x;
-    let wide = max(v.how.w * 16.0 / 255.0 * 0.25 / sqrt(some), pixel * 1.05);
+    let wide = max(v.how.w * 0.16 / sqrt(some), pixel * 1.05);
     var p: vec3f;
     var up = 1.0;
     if (head) {
