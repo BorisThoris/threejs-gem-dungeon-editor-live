@@ -22,23 +22,39 @@ fn shown(px: vec2i, p: vec3f, color: vec4f, n: vec3f, away: f32, to_eye: vec3f, 
     }
     return color.rgb * (band(light * lamp, dots) + faint) + color.rgb * glow_of(color.a) * 2.6;
 }
-/// The least there is to see by, whatever has gone out: how bright a surface still is to an eye that is used to the dark. It is the
-/// eye's own, so no rule counts it and nobody is found by it. Pale stuff shows better than soot, but soot is still there.
-const LEAST: f32 = 0.034;
-/// So far off, in tiles, all of it is seen; and by there a quarter.
-const LEAST_NEAR: f32 = 4.0;
-const LEAST_FAR: f32 = 10.0;
+/// The least there is to see by, whatever has gone out. Every grain holds a little ether, and that glimmers in the grain's own
+/// colour, too faintly for any but an eye that has no other light. No rule counts it, and nobody is found by it.
+const LEAST: f32 = 0.030;
+/// So far off, in tiles, all of it is seen; and by there no more than a trace, for the big shapes.
+const LEAST_NEAR: f32 = 2.0;
+const LEAST_FAR: f32 = 11.0;
+const LEAST_TRACE: f32 = 0.12;
 /// What smoke, steam and the like leave of it, close by and further off.
-const LEAST_THICK: vec2f = vec2f(0.75, 0.3);
-fn least(c: vec3f, color: vec3f, n: vec3f, to_eye: vec3f, away: f32, thick: f32, dots: f32) -> vec3f {
-    // The way a surface faces is what tells a wall from a floor and a step from its edge.
-    let shape = 0.3 + 0.45 * max(n.z, 0.0) + 0.35 * max(dot(n, to_eye), 0.0);
-    let pale = 0.3 + 1.7 * sqrt(max(luma(color), 0.0));
-    let far = mix(1.0, 0.25, smoothstep(LEAST_NEAR, LEAST_FAR, away));
+const LEAST_THICK: vec2f = vec2f(0.95, 0.35);
+/// How much of the sky over a surface other surfaces take, from 0 to 1: four looks round it, a third of a tile off.
+fn cornered(px: vec2i, p: vec3f, n: vec3f, away: f32) -> f32 {
+    let far = clamp(0.3 / away / g.up.w * 0.5 * g.size.y, 3.0, 90.0);
+    var shut = 0.0;
+    for (var k = 0; k < 4; k++) {
+        let off = vec2f(f32(k & 1) * 2.0 - 1.0, f32(k / 2) * 2.0 - 1.0) * far * (0.5 + 0.17 * f32(k));
+        let q = clamp(px + vec2i(off), vec2i(0), vec2i(g.size.xy) - 1);
+        let to = g.eye.xyz + ray(vec2f(q) + 0.5) * far_of(textureLoad(t1, q, 0)) - p;
+        let d = length(to);
+        shut += clamp(dot(to, n) / max(d, 0.02) - 0.1, 0.0, 1.0) * smoothstep(1.0, 0.3, d);
+    }
+    return min(shut * 0.5, 1.0);
+}
+fn least(c: vec3f, color: vec3f, px: vec2i, p: vec3f, n: vec3f, to_eye: vec3f, away: f32, thick: f32, dots: f32) -> vec3f {
+    // The way a surface faces is what tells a wall from a floor and a step from its edge; what faces down has least.
+    let shape = 0.22 + 0.42 * max(n.z, 0.0) + 0.42 * max(dot(n, to_eye), 0.0) + 0.1 * min(n.z, 0.0);
+    let pale = 0.25 + 2.4 * pow(max(luma(color), 0.0), 0.7);
+    let far = mix(1.0, LEAST_TRACE, smoothstep(LEAST_NEAR, LEAST_FAR, away));
     let veil = 1.0 - thick * (1.0 - mix(LEAST_THICK.x, LEAST_THICK.y, smoothstep(3.0, 7.0, away)));
-    let want = LEAST * shape * pale * far * veil * (0.92 + 0.16 * dots);
+    var want = LEAST * shape * pale * far * veil * (0.92 + 0.16 * dots);
     // Only what is darker than that is raised, and only up to it: where there is light nothing changes.
-    let hue = mix(vec3f(0.8, 1.0, 1.28), color / max(luma(color), 0.002), 0.25);
+    if (luma(c) >= want) { return c; }
+    want *= 1.0 - 0.6 * cornered(px, p, n, away);
+    let hue = mix(vec3f(0.85, 1.0, 1.2), color / max(luma(color), 0.002), 0.65);
     return c + hue * max(want - luma(c), 0.0);
 }
 /// What a wet floor shows of the room above it: a short walk along the way out, through the picture itself.
@@ -150,6 +166,6 @@ fn mirrored(p: vec3f, way: vec3f, dots: f32) -> vec3f {
     // Under the open sky the night has its own light.
     var open = 0.0;
     if (g.sun.w > 0.5) { open = opened(p + vec3f(0.0, 0.0, 0.1)); }
-    c = mix(least(c, color.rgb, n, to_eye, away, veiled, dots), c, open);
+    c = mix(least(c, color.rgb, px, p, n, to_eye, away, veiled, dots), c, open);
     return vec4f(c / g.out_.y, 1.0);
 }
