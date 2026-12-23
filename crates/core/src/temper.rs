@@ -39,10 +39,10 @@ impl World {
         let p = &self.player;
         if p.weapon.info().balls > 0 { return Err("Take a blade in hand: there is powder in this.".into()); }
         if let Some(e) = p.gear.bound.edges[p.weapon as usize] { return Err(format!("There is {} bound over the iron.", e.stuff.row().name)); }
-        if p.gear.irons.heat[p.weapon as usize] >= ALIGHT as f32 * 0.9 { return Err("It is as hot as these coals.".into()); }
+        if p.gear.irons.heat[p.weapon as usize] >= ALIGHT as f32 * 0.9 { return Err("It is as hot as this fire gets.".into()); }
         Ok(())
     }
-    pub(crate) fn holds_in(&mut self) { if let Some(i) = self.hot_bench() { self.player.gear.irons.held = Some((i, self.player.weapon)); self.say("The blade lies in the coals. Stay by it."); } }
+    pub(crate) fn holds_in(&mut self) { if let Some(i) = self.hot_bench() { self.player.gear.irons.held = Some((i, self.player.weapon)); self.say("The blade lies in the fire. Stay by it."); } }
 
     pub(crate) fn irons_step(&mut self) {
         let (x, y, w) = (self.player.x, self.player.y, self.player.weapon as usize);

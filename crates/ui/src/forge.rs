@@ -50,7 +50,7 @@ fn on_now(w: &World) -> String {
         None => format!("{name}: {} iron, {}", { let t = p.gear.temper(p.weapon); if t.hard() { "hard" } else if t.tough() { "tough" } else { "bare" } }, match p.gear.dull[p.weapon as usize] { d if d <= 0. => "keen", d if d < MENDS_AT => "nicked", _ => "going blunt" }),
     }
 }
-fn label(j: &Job) -> String { match j.work { Work::Mend { what, .. } => format!("Mend {what}"), Work::Bind(s) => heading(s.row().name), Work::Heat => "Hold the blade in the coals".into(), Work::Snuff => "Snuff the brazier".into() } }
+fn label(j: &Job) -> String { match j.work { Work::Mend { what, .. } => format!("Mend {what}"), Work::Bind(s) => heading(s.row().name), Work::Heat => "Hold the blade in the fire".into(), Work::Snuff => "Snuff the brazier".into() } }
 
 impl Ui {
     /// The game asks which: it is about to hold still, and the next frame shows the table.
