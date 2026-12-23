@@ -117,7 +117,7 @@ impl World {
             None if n >= c.grains => (format!("G{give}"), true),
             None => (format!("He wants {} {what} and pays {gems}. You have {n}", c.grains), false),
             Some((s, ok)) if n < c.grains => (format!("{s}\nHe wants {} {what} too, for {gems}. You have {n}", c.grains), ok),
-            Some((s, ok)) if self.hands_over(ok) => (format!("G{give}\n{}{s}", if ok { "Look up: " } else { "" }), true),
+            Some((s, ok)) if self.hands_over(ok) => (format!("G{give}\n{}{s}", if ok { "Look up: " } else { "After that: " }), true),
             Some((s, ok)) => (format!("{s}\nLook down: g{give}"), ok),
         }
     }

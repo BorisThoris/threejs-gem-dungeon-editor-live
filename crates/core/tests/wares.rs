@@ -333,6 +333,8 @@ fn a_commission_never_hides_what_else_he_does() {
     w.player.items = vec![Item::Gloom];
     w.player.known.clear();
     w.lab_store(c.stuff, ASKS);
+    ask(&mut w, 0., false);
+    assert!(said(&w).0.contains("After that: Have him name"), "{:?}", said(&w));
     ask(&mut w, 0., true);
     assert_eq!(w.player.gems, PAYS);
 }

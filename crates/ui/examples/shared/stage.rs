@@ -135,7 +135,7 @@ pub fn scenes() -> Vec<Scene> {
     w.alarm = 6.; w.heat = 9.; w.warden_says = "The Warden has you";
     if let Some(m) = w.mobs.iter_mut().find(|m| m.kind == MobKind::Warden) { (m.mode, m.x, m.y) = (Mode::Chase, w.player.x - 4., w.player.y + 3.); }
     let (px, py) = (w.player.x, w.player.y);
-    w.prompt = Some(Prompt { text: "3 gems (dips into your passage): Flint Pommel. A blow on anything as hard as iron throws a spark. It may land at your feet.".into(), x: px + 1., y: py, ok: true });
+    w.prompt = Some(Prompt { text: "3 gems (dips into your passage): Drowned Man's Glove. Your shove is cold: it douses fire, freezes water, turns iron brittle.".into(), x: px + 1., y: py, ok: true });
     w.notice = "The Assayer's Chit makes a pair: The Full Count. Every chest also holds an edge of what you have least of.".into();
     w.notice_at = t;
     let mut c = s("hud_chased", Some(w), false, vec![]);
@@ -289,7 +289,7 @@ pub fn scenes() -> Vec<Scene> {
     (w.player.swift_until, w.player.mire_until, w.player.gloom_until) = (t + 9., t + 5., t + 20.);
     w.notice = "The Assayer's Chit makes a pair: The Full Count. Every chest also holds an edge of what you have least of.".into();
     w.notice_at = t;
-    w.prompt = Some(Prompt { text: "3 gems (dips into your passage): Flint Pommel. A blow on anything as hard as iron throws a spark. It may land at your feet.".into(), x: 0., y: 0., ok: true });
+    w.prompt = Some(Prompt { text: "3 gems (dips into your passage): Drowned Man's Glove. Your shove is cold: it douses fire, freezes water, turns iron brittle.".into(), x: 0., y: 0., ok: true });
     v.push(Scene { panel: Some(Panel { look: None, inside: None, lens: Lens::Bonds, work: 0.42, bench: None }), ..s("inspect_run", Some(w), false, vec![]) });
     let _ = ThingKind::Gem;
     v

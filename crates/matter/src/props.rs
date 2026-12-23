@@ -251,12 +251,12 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
         RGlove => {
             // Held up by nobody, stiff with ice, and still wet.
             let c = mt(LEATHER, -0.6).pat(|p| if (p.2 * 9. + p.0 * 4.).sin() > 0.8 { 0.9 } else { 0. });
-            let ice = mt(GEM, 1.2).glow(0.35);
+            let ice = mt(GEM, 0.2).glow(0.1);
             m.put(c.up(-0.4), Shape::Cone(0.15, 0.11, 0.08), v(0., 0., 0.09)).join(0.04, c, block(0.115, 0.06, 0.09, 0.04), v(0., 0., 0.25));
             for (x, tip, z) in [(-0.09, -0.12, 0.46), (-0.03, -0.035, 0.51), (0.03, 0.04, 0.50), (0.09, 0.115, 0.44)] { m.join_limb(0.015, c, v(x, 0., 0.31), v(tip, 0.01, z), 0.033, 0.028); }
             m.join_limb(0.03, c, v(0.09, 0.02, 0.20), v(0.20, 0.04, 0.33), 0.042, 0.032);
             for (x, z, long) in [(-0.13, 0.05, 0.10), (-0.05, 0.03, 0.06), (0.06, 0.04, 0.09), (0.13, 0.06, 0.07)] { m.limb(ice.thin(), v(x, 0.09, z + 0.03 + long * 0.3), v(x, 0.10, z - 0.01), 0.026, 0.008); }
-            for (x, z) in [(-0.12, 0.45), (-0.035, 0.50), (0.04, 0.49), (0.115, 0.43), (0.19, 0.32)] { m.dot(v(x, 0.04, z), SOUTH, 0xd8f4ff, 0.4); }
+            for (x, z) in [(-0.12, 0.45), (-0.035, 0.50), (0.04, 0.49), (0.115, 0.43), (0.19, 0.32)] { m.dot(v(x, 0.04, z), SOUTH, 0x9cc4d6, 0.); }
         }
         RFlint => {
             // The end of a sword with the sword taken out of it: a black stone in claws.
