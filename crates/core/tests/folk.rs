@@ -178,20 +178,21 @@ fn a_ruin_becomes_a_house() {
         assert_eq!(!f.under_sky(inside.0, inside.1), stage == 3);
         let (hung, was) = (f.things.iter().filter(|t| t.kind == ThingKind::Keepsake).count(), if stage > 1 { Deed::ALL.len() } else { 0 });
         assert_eq!(hung, was);
-        for t in f.things.iter().filter(|t| t.kind == ThingKind::Keepsake) { assert!(f.tile(t.x, t.y).open() && { let o = t.out(); !f.tile(t.x - o.0 * 0.3, t.y - o.1 * 0.3).open() }, "{} hangs in the air", t.n); }
+        for t in f.things.iter().filter(|t| t.kind == ThingKind::Keepsake) { assert!(f.tile(t.x, t.y).open() && { let o = t.out(); !f.tile(t.x - o.0 * 0.3, t.y - o.1 * 0.3).open() }, "{} hangs in the air", t.n); assert_eq!(f.keepsake_lies(t), gem_matter::props::LEDGE); }
     }
     assert_eq!(up(r(12, &[Deed::Haul])).floor.things.iter().filter(|t| t.kind == ThingKind::Keepsake).count(), 1);
     // Each is another thing, small enough to have been carried, with room round it.
-    let all: Vec<_> = Deed::ALL.iter().enumerate().map(|(k, d)| (keepsake(*d), peg(k))).collect();
+    let all: Vec<_> = Deed::ALL.iter().enumerate().map(|(k, d)| (keepsake(*d), stands(k))).collect();
     let mut wrong = vec![];
     for (k, (f, p)) in all.iter().enumerate() {
-        let (wide, high) = gem_matter::plan(*f).size;
-        if !(wide < 0.9 && high < 0.9 && p.2 + high < 2.4) { wrong.push(format!("{f:?} is {wide} by {high}")); }
+        let size = |f: gem_matter::Figure| { let s = gem_matter::plan(f).size; (s.0 * SMALL, s.1 * SMALL) };
+        let (wide, high) = size(*f);
+        if !(wide < 0.34 && high < 0.34) { wrong.push(format!("{f:?} is {wide} by {high}")); }
         for (g, q) in &all[..k] {
-            let (w, h) = gem_matter::plan(*g).size;
+            let w = size(*g).0;
             assert!(f != g, "{f:?} twice");
-            let (aside, above) = ((p.0 - q.0).hypot(p.1 - q.1), if p.2 > q.2 { p.2 - q.2 - h } else { q.2 - p.2 - high });
-            if !(aside > (wide + w) / 2. || above > 0.) { wrong.push(format!("{f:?} and {g:?} touch: {aside} aside, {above} above")); }
+            let aside = (p.0 - q.0).hypot(p.1 - q.1);
+            if aside <= (wide + w) / 2. { wrong.push(format!("{f:?} and {g:?} touch: {aside} aside")); }
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
@@ -202,6 +203,12 @@ fn a_ruin_becomes_a_house() {
     (p.x, p.y, p.px, p.py, p.face) = (k.x, k.y + 0.8, k.x, k.y + 0.8, -std::f32::consts::FRAC_PI_2);
     idle(&mut w, 2);
     assert!(w.prompt.as_ref().is_some_and(|p| !p.ok && p.text.contains("Worth the Walk")), "{:?}", w.prompt);
+    // With its ledge gone it lies on the floor under it.
+    let mut fell = up(r(12, &[Deed::Haul]));
+    let ledges: Vec<_> = fell.floor.things.iter().filter(|t| t.kind == ThingKind::Ledge).map(|t| t.id).collect();
+    assert_eq!(ledges.len(), 1, "a ledge is up with nothing on it");
+    fell.smash_for_tools(ledges[0]);
+    assert!(fell.floor.keepsake_lies(&fell.floor.things[k.id]) < 0.1);
     // From the door, looking in, nothing beside the door is told of.
     let mut all = up(r(12, Deed::ALL));
     let p = &mut all.player;

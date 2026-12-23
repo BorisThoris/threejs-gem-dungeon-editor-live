@@ -187,6 +187,8 @@ figures! {
     Lodestone
     /// The few who live above: see `folk`.
     Smith Lamplighter Watcher
+    /// What is in their houses.
+    Ledge Bed
 }
 impl Figure {
     /// The `n`th look after this one: `Figure::Bones0.look(2)`, `Figure::DoorTimber.look(biome)`.

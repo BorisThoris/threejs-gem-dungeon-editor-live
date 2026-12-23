@@ -1,5 +1,5 @@
 //! A house in the old village that is whoever's goes down. Nobody builds at it by hand and nothing is paid for it: it is a
-//! ruin, and stands up again as more is known of what the world is made of. On its wall hangs one thing for each deed. All of it
+//! ruin, and stands up again as more is known of what the world is made of. On its walls stands one thing for each deed. All of it
 //! follows from the machine's records and is never written down a second time, and none of it does anything below.
 
 use crate::data::Deed;
@@ -22,7 +22,7 @@ impl Shown {
     /// How far the house has come, 0 to 3.
     pub fn stage(&self) -> usize { STANDS.iter().filter(|n| self.stuffs >= **n).count() }
 }
-/// What hangs there for a deed: something a hand could have carried up.
+/// What stands there for a deed: something a hand could have carried up.
 pub fn keepsake(d: Deed) -> Figure {
     use Deed::*;
     match d {
@@ -32,20 +32,23 @@ pub fn keepsake(d: Deed) -> Figure {
         Unscathed => Figure::Bones0, ThreeWays => Figure::Potion2, Conductor => Figure::Oil, Doused => Figure::TorchStub, Assayer => Figure::Potion0,
     }
 }
-/// Where the `k`th hangs, how high, and which way it faces: in two rows, on the wall across from the door, then on either side,
-/// and the last of them by the door and over the table.
-pub fn peg(k: usize) -> (f32, f32, f32, f32) {
+/// How big one is there, beside what it was below: what lies about down there is made to be seen from across a room.
+pub const SMALL: f32 = 0.34;
+/// So many stand side by side on a ledge.
+pub const ABREAST: usize = 3;
+/// Where the `n`th ledge hangs, and which way it faces: along the wall across from the door, over the bed, over the table and
+/// beside the shelf.
+pub fn ledge(n: usize) -> (f32, f32, f32) {
     use std::f32::consts::{FRAC_PI_2, PI};
-    let ((x0, y0, w, deep), h) = (HOUSE, if k % 2 == 0 { 1.35 } else { 0.65 });
-    match k / 2 {
-        n @ 0..5 => (x0 as f32 + 1.4 + n as f32 * 0.8, y0 as f32 + 1.18, h, FRAC_PI_2),
-        n @ 5..7 => ((x0 + w) as f32 - 1.18, y0 as f32 + 1.8 + (n - 5) as f32 * 0.7, h, PI),
-        n @ 7..9 => (x0 as f32 + 1.18, y0 as f32 + 1.8 + (n - 7) as f32 * 0.7, h, 0.),
-        9 => (x0 as f32 + 2.4, (y0 + deep) as f32 - 1.18, h, -FRAC_PI_2),
-        // Nothing hangs lower here: the table is in the way.
-        _ if k == 20 => ((x0 + w) as f32 - 1.18, y0 as f32 + 3.3, 1.35, PI),
-        _ => (x0 as f32 + 4.35, (y0 + deep) as f32 - 1.18, 1.35, -FRAC_PI_2),
-    }
+    let ((x0, y0, w, deep), n) = (HOUSE, n as f32);
+    let (x0, y0, far, low) = (x0 as f32, y0 as f32, (x0 + w) as f32 - 1.02, (y0 + deep) as f32 - 1.02);
+    if n < 4. { (x0 + 1.5 + n, y0 + 1.02, FRAC_PI_2) } else if n < 6. { (far, y0 + 1.6 + (n - 4.), PI) } else if n < 7. { (x0 + 4.5, low, -FRAC_PI_2) } else { (x0 + 1.02, y0 + 2.5, 0.) }
+}
+/// Where the `k`th stands.
+pub fn stands(k: usize) -> (f32, f32, f32) {
+    let (x, y, face) = ledge(k / ABREAST);
+    let (out, along) = ((face.cos(), face.sin()), ((k % ABREAST) as f32 - 1.) * 0.3);
+    (x + out.0 * 0.11 - out.1 * along, y + out.1 * 0.11 + out.0 * along, face)
 }
 
 impl Floor {
@@ -67,11 +70,26 @@ impl Floor {
             self.add_thing(ThingKind::Brazier, x0 as f32 + 1.5, y0 as f32 + 3.5, room).on = true;
             if stage > 1 { self.add_thing(ThingKind::Table, x0 as f32 + 4.5, y0 as f32 + 3.5, room); }
         }
-        // Before there is a whole wall to hang them on they are not seen.
-        if stage > 1 { for (k, d) in Deed::ALL.iter().enumerate().filter(|(_, d)| s.deeds.contains(d)) {
-            let (x, y, _, face) = peg(k);
-            let t = self.add_thing(ThingKind::Keepsake, x, y, Spot::Village as usize);
+        if stage < 2 { return; }
+        let room = Spot::Village as usize;
+        self.add_thing(ThingKind::Shelf, x0 as f32 + 1.02, y0 as f32 + 1.5, room).face = 0.;
+        self.add_thing(ThingKind::Bed, x0 as f32 + 4.55, y0 as f32 + 2., room).face = std::f32::consts::FRAC_PI_2;
+        // Before there is a whole wall to put them up on they are not seen, and no ledge is put up for nothing.
+        for (k, d) in Deed::ALL.iter().enumerate().filter(|(_, d)| s.deeds.contains(d)) {
+            let n = (k / ABREAST) as i32;
+            if !self.things.iter().any(|t| t.kind == ThingKind::Ledge && t.n == n) {
+                let (x, y, face) = ledge(n as usize);
+                let t = self.add_thing(ThingKind::Ledge, x, y, room);
+                (t.n, t.face) = (n, face);
+            }
+            let (x, y, face) = stands(k);
+            let t = self.add_thing(ThingKind::Keepsake, x, y, room);
             (t.n, t.face) = (*d as i32, face);
-        } }
+        }
+    }
+    /// How far off the floor a keepsake is: on its ledge, or under where that was.
+    pub fn keepsake_lies(&self, t: &Thing) -> f32 {
+        let n = t.n / ABREAST as i32;
+        if self.things.iter().any(|l| l.kind == ThingKind::Ledge && l.n == n && !l.gone) { gem_matter::props::LEDGE } else { 0.02 }
     }
 }

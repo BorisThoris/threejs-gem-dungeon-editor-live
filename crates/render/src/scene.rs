@@ -447,7 +447,7 @@ impl Scene {
                 // Taut, and shaking a little.
                 Sporecap if t.state == 1 && s.world.is_none_or(|w| w.prop(t.id).is_none()) => { let k = (t.t / CAP_SWELLS).min(1.); out.put(Pose { act: Act::Open, t: k, glow: 0.15 * k, ..still(Figure::Sporecap, [x + if s.even { 0. } else { (s.time * 60.).sin() * 0.012 * k }, y, g], askew(t)) }); }
                 Drop if s.world.is_some_and(|w| w.overgrown(x, y)) => {}
-                Keepsake => if let Some(d) = gem_core::Deed::from_index(t.n as usize) { out.put(still(gem_core::house::keepsake(d), [x, y, g + gem_core::house::peg(t.n as usize).2], t.face)); },
+                Keepsake => if let Some(d) = gem_core::Deed::from_index(t.n as usize) { out.put(Pose { size: gem_core::house::SMALL, ..still(gem_core::house::keepsake(d), [x, y, g + f.keepsake_lies(t)], t.face) }); },
                 Gem | Key | Drop => {
                     let (what, rgb) = match t.kind { Gem => (Figure::Gem, [70, 220, 255]), Key => (Figure::Key, [255, 200, 90]), _ => (item(s, t.n as usize), [200, 180, 150]) };
                     out.put(still(what, [x, y, g + bob], s.time * 1.6 + t.id as f32));
@@ -747,6 +747,7 @@ fn dress(t: &Thing, level: &Level, veins: bool, to: &mut Vec<Pose>) {
         Forge => Pose { dead: !t.on, ..still(Figure::Forge, at, t.face) }, Cauldron => Pose { dead: !t.on, ..open(Figure::Cauldron, !t.on as u8 as f32) },
         Anvil => still(Figure::Anvil, at, askew), Tub => still(Figure::Tub, at, askew), Cask => still(Figure::Cask, at, t.face), Sac => still(Figure::Sac, at, askew), Sporecap if t.state == 0 => still(Figure::Sporecap, at, askew),
         Jar => still(gem_core::props::jar(t), at, askew), Lodestone => still(Figure::Lodestone, at, askew),
+        Ledge => still(Figure::Ledge, at, t.face), Bed => still(Figure::Bed, at, t.face),
         Sluice => Pose { dead: !gem_core::store::behind(t).is_some_and(gem_matter::bank::sears), ..open(Figure::Sluice, t.on as u8 as f32) },
         Wonder if t.n > 0 => still(gem_core::wonders::part(t), at, t.face),
         Coffer => open(gem_core::hoard::Case::of(t).figure(), t.on as u8 as f32),
