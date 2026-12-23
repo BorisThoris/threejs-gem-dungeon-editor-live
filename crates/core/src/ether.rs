@@ -713,7 +713,8 @@ impl World {
     fn best(&self, crowd: &[Crowd], from: usize) -> (f32, f32) {
         let me = &crowd[from];
         let mut best = (me.n as f32, (me.x, me.y));
-        for c in crowd {
+        // From no distance at all a crowd pulls as hard as it is big: one that is not big enough need not be measured.
+        for c in crowd.iter().filter(|c| c.n as f32 > me.n as f32) {
             let d = (c.x - me.x).hypot(c.y - me.y);
             let pull = c.n as f32 / (1. + d);
             if pull > best.0 && d < CREEP_SEES && clear(&self.floor, me.x, me.y, c.x, c.y, false) { best = (pull, (c.x, c.y)); }
