@@ -219,7 +219,7 @@ impl World {
         let sees = hunting && d < if lured { 3. } else { sight } && (d < 2. || angle_gap(dir, m.face) < 1.2 || m.mode == Mode::Chase) && self.sees_player(m, true);
         self.warden_says = match m.mode {
             Mode::Chase | Mode::Windup | Mode::Attack => "The Warden has you",
-            Mode::Seek if lured => "The Warden is chasing a voice",
+            Mode::Seek if lured => "The Warden is after something else",
             Mode::Seek if self.sim.warden.kept_out => "The Warden is beating on a door",
             Mode::Seek => "The Warden heard something",
             Mode::Stagger => "The Warden is reeling",
@@ -529,7 +529,7 @@ impl World {
                     self.player.gems -= 1;
                     m.set(Mode::Carry);
                     self.emit(Ev::ThiefTakes, m.x, m.y, 0.);
-                    self.say("Small fingers. One gem lighter. Run it down!");
+                    self.say("The Cutpurse has one of your gems. Run it down!");
                     return;
                 }
                 if d > 0.7 { self.follow(m, Way::ToPlayer, if d < 5. { 3. } else { 4.6 } * legs, 0.25); }
@@ -568,7 +568,7 @@ impl World {
         m.timer += DT;
         // It holds on you while it makes up its mind.
         m.v -= SENTRY_SPIN * DT * 0.7;
-        if m.timer > SENTRY_PATIENCE { m.timer = -5.; m.set(Mode::Attack); self.emit(Ev::SentryAlarm, m.x, m.y, 0.); self.rouse(1.); let (x, y) = (self.player.x, self.player.y); self.ping(x, y); self.say("The eye opens wide. Everything knows."); }
+        if m.timer > SENTRY_PATIENCE { m.timer = -5.; m.set(Mode::Attack); self.emit(Ev::SentryAlarm, m.x, m.y, 0.); self.rouse(1.); let (x, y) = (self.player.x, self.player.y); self.ping(x, y); self.say("The sentry has seen you, and tells the whole floor."); }
     }
 
     fn keeper(&mut self, m: &mut Mob) {

@@ -38,7 +38,7 @@ fn caption(e: Ev) -> Option<(&'static str, f32)> {
     Some(match e {
         WardenStep => ("heavy steps", 13.), WardenSpots => ("the Warden roars", 40.), WardenLoses => ("the Warden loses you", 40.), WardenSwing => ("iron swings", 8.), WardenReturns => ("something large stands up", 99.),
         SentrySees => ("a sentry hums at you", 14.), SentryAlarm => ("a sentry shrieks", 40.), BatsStir => ("wings shifting", 12.), BatsBurst => ("bats, all at once", 30.),
-        ThiefCome => ("small feet, running", 30.), ThiefTakes => ("a gem, going", 30.), ReaperComes => ("a scythe drags", 99.), HarrierCome => ("wingbeats overhead", 99.), HarrierDive => ("it dives", 20.),
+        ThiefCome => ("small feet, running", 30.), ThiefTakes => ("a gem, taken", 30.), ReaperComes => ("a scythe drags", 99.), HarrierCome => ("wingbeats overhead", 99.), HarrierDive => ("it dives", 20.),
         BoneRise => ("bones getting up", 14.), BoneSwing => ("a pick swings", 8.), Gather => ("something draws itself together", 8.), Hollow => ("a knock, and it is hollow", 8.), Seep => ("something running away behind stone", 6.), KeeperSwing => ("a halberd turns", 10.), KeeperRises => ("the Keeper stands", 20.), RatSqueak => ("a rat squeals", 10.), ToadCroak => ("a toad croaks", 10.),
         WispCalls => ("a voice, calling", 24.), Draft => ("a draft, whistling", 8.), Dart => ("a dart, loosed", 12.), SpikesArm => ("spikes grinding", 6.), FlagCrack => ("the floor cracks", 6.),
         BarHit => ("planks splintering", 40.), GrateDrop => ("a grate slams", 30.), GrateLift => ("a grate lifts", 14.), BombTick => ("a fuse, hissing", 14.), Boom => ("an explosion", 99.), DoorFall => ("a door falling in", 20.), WallFall | RoofFall => ("stone coming down", 24.), PillarGives => ("stone groaning overhead", 16.), Echo => ("a clatter, far off", 99.),
@@ -225,7 +225,7 @@ impl Ui {
             let armed = w.time >= a.from;
             // What lasts for as long as its fire does has no end to show.
             let lasts = a.until == f32::MAX;
-            pen.line(top.top(10.), Al::Mid, if armed { "Walk with the gap" } else if lasts { "Fire is coming out of it" } else { "The doors are down" }, PALE, On::World);
+            pen.line(top.top(10.), Al::Mid, if armed { "Walk with the gap" } else if lasts { "Fire is coming out of it" } else { "It begins to turn" }, PALE, On::World);
             if !lasts { bar(pen, top.top(6.), if armed { (a.until - w.time) / (a.until - a.from).max(0.1) } else { 1. }, ORANGE); }
             top.top(4.);
         }
@@ -246,14 +246,22 @@ impl Ui {
         }
         let quiet = w.notice.is_empty() || !(0. ..6.).contains(&age);
         let (line, new) = self.hints.say(w, &ctx.records.learnt, ctx.records.runs, quiet, dt);
+        let line = line.map(|(l, k)| (l.to_string(), k));
+        let button = self.hints.button;
         if let Some(id) = new { acts.push(Action::Told(id)); }
-        if let Some((line, k)) = line {
+        if let Some((line, k)) = &line {
+            let k = *k;
             let nw = if tall { ctx.w - 24. } else { (ctx.w - aside.max(map_at.w + if touch { 40. } else { 12. }) * 2.).min(320.) };
             let nh = pen.height(line, nw);
             pen.alpha = k;
             pen.para(r(((ctx.w - nw) / 2.).round(), top.y, nw, nh), Al::Mid, line, crate::matter::ETHER, On::World);
-            pen.alpha = 1.;
             top.top(nh + 4.);
+            // The button it speaks of, under it.
+            if let Some(b) = button {
+                let gw = bind_glyph(pen, ctx, s, b, 0., 0., false);
+                if gw > 0. { bind_glyph(pen, ctx, s, b, ((ctx.w - gw) / 2.).round(), top.y, true); top.top(17.); }
+            }
+            pen.alpha = 1.;
         }
         self.hud.low = top.y;
         if s.captions { self.captions(ctx, w, pen, if tall { y.max(top.y) } else { y }, dt); }

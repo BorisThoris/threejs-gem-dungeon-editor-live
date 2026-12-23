@@ -129,8 +129,8 @@ pub fn scenes() -> Vec<Scene> {
     w.alarm = 6.; w.heat = 9.; w.warden_says = "The Warden has you";
     if let Some(m) = w.mobs.iter_mut().find(|m| m.kind == MobKind::Warden) { (m.mode, m.x, m.y) = (Mode::Chase, w.player.x - 4., w.player.y + 3.); }
     let (px, py) = (w.player.x, w.player.y);
-    w.prompt = Some(Prompt { text: "Foreman's Tally. Plain rooms on later floors are more often paying ones.: 2 gems (dips into your passage)".into(), x: px + 1., y: py, ok: true });
-    w.notice = "The Assayer's Chit makes a pair: The Full Count. Every vault from here down is a hoard.".into();
+    w.prompt = Some(Prompt { text: "Foreman's Tally. Plain rooms on later floors are more often paying ones.: 2 gems (leaves you short for the door)".into(), x: px + 1., y: py, ok: true });
+    w.notice = "The Assayer's Chit makes a pair: The Full Count. Every vault from here down holds five gems.".into();
     w.notice_at = t;
     let mut c = s("hud_chased", Some(w), false, vec![]);
     c.settings.captions = true;
@@ -139,7 +139,7 @@ pub fn scenes() -> Vec<Scene> {
     v.push(c);
 
     let mut w = base();
-    w.prompt = Some(Prompt { text: "The door asks 5. You are 3 short".into(), x: w.player.x, y: w.player.y - 1., ok: false });
+    w.prompt = Some(Prompt { text: "The door asks 5 gems. You are 3 short".into(), x: w.player.x, y: w.player.y - 1., ok: false });
     w.player.gloom_until = w.time + 20.;
     (w.player.weapon, w.player.charges) = (Weapon::Pistol, 0);
     v.push(Scene { device: Device::Pad, ..s("hud_gloom_pad", Some(w), false, vec![]) });
@@ -156,7 +156,7 @@ pub fn scenes() -> Vec<Scene> {
     w.prompt = Some(Prompt { text: "Open the chest".into(), x: w.player.x + 1., y: w.player.y, ok: true });
     w.arena = Some(Arena { x: 0., y: 0., from: 0., until: w.time + 8., angle: 0., arms: 3, inner: 1., outer: 5., room: 0 });
     w.player.weapon = Weapon::Blunderbuss;
-    w.notice = "The doors drop. Walk with the gap.".into(); w.notice_at = w.time;
+    w.notice = "Grates drop over the doors. They lift when it stops turning.".into(); w.notice_at = w.time;
     v.push(Scene { device: Device::Touch, ..s("hud_touch", Some(w), false, vec![]) });
 
     // As much as there can ever be to say about what the player carries: most hearts, a whole suit, a blunt edge, a cracked lantern.
@@ -281,9 +281,9 @@ pub fn scenes() -> Vec<Scene> {
     let mut w = base();
     let t = w.time;
     (w.player.swift_until, w.player.mire_until, w.player.gloom_until) = (t + 9., t + 5., t + 20.);
-    w.notice = "The Assayer's Chit makes a pair: The Full Count. Every vault from here down is a hoard.".into();
+    w.notice = "The Assayer's Chit makes a pair: The Full Count. Every vault from here down holds five gems.".into();
     w.notice_at = t;
-    w.prompt = Some(Prompt { text: "Foreman's Tally. Plain rooms on later floors are more often paying ones.: 2 gems (dips into your passage)".into(), x: 0., y: 0., ok: true });
+    w.prompt = Some(Prompt { text: "Foreman's Tally. Plain rooms on later floors are more often paying ones.: 2 gems (leaves you short for the door)".into(), x: 0., y: 0., ok: true });
     v.push(Scene { panel: Some(Panel { look: None, inside: None, lens: Lens::Bonds, work: 0.42, bench: None }), ..s("inspect_run", Some(w), false, vec![]) });
     let _ = ThingKind::Gem;
     v

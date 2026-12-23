@@ -44,7 +44,7 @@ const WORDS: [(&str, &str); 16] = [
     ("Head bob", "The view rocks with each step."),
     ("Look speed", "How fast the view turns, by mouse, stick or finger."),
     ("Look upside down", "Up looks down, and down looks up."),
-    ("Reduced motion", "Pictures fade instead of pouring. The strip and what is spilt hold still."),
+    ("Reduced motion", "Pictures fade instead of pouring. What is spilt, and the bar below, hold still."),
     ("Blow marks", "The crosshair tells armour from flesh, and shows a limb giving way."),
 ];
 

@@ -2,6 +2,7 @@
 
 #[path = "../examples/shared/stage.rs"]
 mod stage;
+mod words;
 use crate as ui_api;
 use crate::draw::{Log, r};
 use crate::*;
