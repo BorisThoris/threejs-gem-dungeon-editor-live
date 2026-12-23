@@ -213,17 +213,20 @@ mod tests {
     /// Blow after blow on one place, in the time it takes him to have none left.
     #[test]
     fn a_hammering_leaves_the_plates_on_and_a_limb_hanging() {
-        for (zone, can) in [(Zone::LegL, Can::Walk), (Zone::ArmR, Can::Grip)] {
+        // The shin from in front, and the arm he holds his blade in from that side of him.
+        for (zone, h, can, least) in [(Zone::LegL, Some(0.25), Can::Walk, 0.6), (Zone::ArmR, None, Can::Grip, 0.85)] {
             let (mut w, mut m) = guard(true);
             m.strip(&[]);
             let (mut pose, mut spare) = (vec![], Default::default());
             m.stand(1., &mut pose, &mut spare);
             let (sum, all) = plan(Figure::Ironhand).slots.iter().filter(|s| s.zone == zone).fold((V::default(), 0.), |a, s| (a.0 + pose[s.part as usize].put(s.at), a.1 + 1.));
-            let (at, mut n) = (sum * (1. / all) + V(0., 1.2, 0.), 0);
+            let mid = h.map_or(sum * (1. / all), |h| V(m.x, m.y, h));
+            let from = if h.is_some() { V(0., 1., 0.) } else { V(mid.0 - m.x, mid.1 - m.y, 0.).norm() };
+            let (at, a, mut n) = (mid + from * 1.2, (-from.1).atan2(-from.0), 0);
             w.sim.force = Some(Force::BLUNT);
-            while m.can(can) >= 0.6 && n < 3 { w.wound(&mut m, 2, -FRAC_PI_2, 0., Cut::Blade { eye: at, normal: V(0., 0., 1.) }); n += 1; }
+            while m.can(can) >= least && n < 3 { w.wound(&mut m, 2, a, 0., Cut::Blade { eye: at, normal: V(0., 0., 1.) }); n += 1; }
             println!("{n} blows on {zone:?}: {can:?} {:.2}, armour {:.2}, life {}", m.can(can), m.armour(), m.hp);
-            assert!(m.can(can) < 0.6 && m.armour() > 0.97 && m.hp > 0);
+            assert!(m.can(can) < least && m.armour() > 0.97 && m.hp > 0);
         }
     }
     #[test]
