@@ -55,6 +55,8 @@ impl Game {
     }
 
     pub fn start(&mut self, delver: Delver, seed: Option<u32>) {
+        // A seed that was typed in is the same run for everybody, whatever they have found before.
+        let typed = seed.is_some();
         let seed = seed.unwrap_or_else(|| {
             let t = web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64);
             ((t ^ t >> 29).wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 40) as u32 % 1_000_000
@@ -64,7 +66,7 @@ impl Game {
         if !self.hub { self.records.runs += 1; }
         self.records.last_delver = Some(delver);
         self.store.put("records", &self.records.to_text());
-        let start = if self.hub { Start::Above { seed, delver, open: self.records.open } } else { Start::New { seed, delver } };
+        let start = if !typed { Start::Knowing { seed, delver, open: self.hub.then_some(self.records.open), known: self.records.odd.clone() } } else if self.hub { Start::Above { seed, delver, open: self.records.open } } else { Start::New { seed, delver } };
         self.enter(start.world_as(self.home.clone(), Shown::of(&self.records)).expect("a run that is begun has nothing to misread"));
         self.roll(start);
     }
@@ -193,7 +195,7 @@ impl Game {
         self.alpha = (self.owed / DT).clamp(0., 1.);
         if self.held > 0. || self.tools.still { self.alpha = 1.; }
 
-        if !self.lab && self.records.learnt.watch(w) { w.shown = Shown::of(&self.records); self.store.put("records", &self.records.to_text()); }
+        if !self.lab && (self.records.learnt.watch(w) | self.records.odd.watch(w)) { w.shown = Shown::of(&self.records); self.store.put("records", &self.records.to_text()); }
         if !self.lab && w.ways.above && (w.ways.dives != self.dives || w.ways.open & !self.records.open != 0) {
             if w.ways.dives != self.dives { (self.dives, self.counted) = (w.ways.dives, w.stats.taken); self.records.runs += 1; }
             self.records.open |= w.ways.open;

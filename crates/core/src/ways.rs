@@ -85,10 +85,15 @@ impl World {
     /// In the yard, about to begin.
     pub fn above(seed: u32, delver: Delver) -> World { World::above_with(seed, delver, 0) }
     /// The same, with these ways out of it open from another time.
-    pub fn above_with(seed: u32, delver: Delver, open: u8) -> World { World::above_as(seed, delver, open, Default::default(), Default::default()) }
+    pub fn above_with(seed: u32, delver: Delver, open: u8) -> World { World::above_knowing(seed, delver, open, None) }
+    /// The same for somebody who has found odd places before: see `crate::odd`.
+    pub fn above_knowing(seed: u32, delver: Delver, open: u8, known: Option<crate::odd::Known>) -> World { World::raised(seed, delver, open, known, Default::default(), Default::default()) }
     /// The same, in a place that has seen something already, with this to show for it.
-    pub fn above_as(seed: u32, delver: Delver, open: u8, home: crate::home::Home, shown: crate::house::Shown) -> World {
+    pub fn above_as(seed: u32, delver: Delver, open: u8, home: crate::home::Home, shown: crate::house::Shown) -> World { World::raised(seed, delver, open, None, home, shown) }
+    /// All of these.
+    pub(crate) fn raised(seed: u32, delver: Delver, open: u8, known: Option<crate::odd::Known>, home: crate::home::Home, shown: crate::house::Shown) -> World {
         let mut w = World::arriving(seed, delver, Floor::land(land::LAND));
+        w.odds = crate::odd::Odds::begun(seed, known);
         w.depth = 0;
         w.ways = Ways { above: true, open: open & 7, ..Default::default() };
         (w.home, w.shown) = (home, shown);
@@ -148,6 +153,7 @@ impl World {
             let fresh = World::arriving(seed, self.delver, blank(0, 0, 1, 1, vec![]));
             (self.seed, self.cycle, self.stats, self.lore) = (seed, 0, fresh.stats, fresh.lore);
             self.sim.lore_seed = seed;
+            self.odds.again(seed);
         }
         self.player = self.carried();
         self.home_left();
