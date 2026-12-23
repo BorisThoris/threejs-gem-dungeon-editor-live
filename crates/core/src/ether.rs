@@ -189,6 +189,16 @@ pub(crate) fn turned(spin: V) -> gem_matter::R {
 #[derive(Clone, Copy)]
 pub struct Crowd { x: f32, y: f32, n: u32, worth: f32, to: Option<(f32, f32)> }
 
+/// Somebody loose grains can climb onto now: its id and one, where it stands, and its place among the creatures.
+struct Taker { host: u32, x: f32, y: f32, i: usize }
+fn takers(mobs: &[Mob]) -> Vec<Taker> { mobs.iter().enumerate().filter(|(_, m)| m.h < 1.2 && !m.gone && m.mode != Mode::Dead && !m.whole() && !m.burning()).map(|(i, m)| Taker { host: m.id + 1, x: m.x, y: m.y, i }).collect() }
+impl Taker {
+    /// Whether a grain that is on its way here has arrived. The square says no to nearly all of them, with room to spare; the
+    /// rest are measured.
+    #[inline]
+    fn has(&self, g: &Grain) -> bool { let (dx, dy) = (self.x - g.x, self.y - g.y); self.host == g.host && dx * dx + dy * dy < 0.31 && dx.hypot(dy) < 0.55 }
+}
+
 /// How a blow meets a body, in the world: x east, y south, z up.
 #[derive(Clone, Copy, Debug)]
 pub enum Cut {
@@ -558,10 +568,20 @@ impl World {
             Part { at: p.at - turn.go(was), turn }
         }).collect();
         let (mut got, mut from, mut k) = (0f32, (0f32, 0f32, 0f32, 0f32), 0);
+        // Who has arrived is noticed on the way past, for `join`. What leaves is replaced by one that has not had its turn, so
+        // the places noted stay right.
+        let (open, mut feet) = (takers(&self.mobs), std::mem::take(&mut self.sim.feet));
+        feet.clear();
         while k < self.grains.len() {
             let think = (beat as usize + k) % 8 == 0;
             // Most of them lie there or creep, most of the time, and that must cost next to nothing.
-            if !think && matches!(self.grains[k].mind, Mind::Lie | Mind::Creep) { self.crawl(k, time); k += 1; continue; }
+            if !think && matches!(self.grains[k].mind, Mind::Lie | Mind::Creep) {
+                self.crawl(k, time);
+                let g = &self.grains[k];
+                if g.mind == Mind::Creep && open.iter().any(|o| o.has(g)) { feet.push(k as u32); }
+                k += 1;
+                continue;
+            }
             let mut g = self.grains[k];
             g.t += DT;
             let (dx, dy) = (g.x - px, g.y - py);
@@ -596,11 +616,15 @@ impl World {
                     g.vh -= 14. * DT;
                     let (x, y) = (g.x + g.vx * DT, g.y + g.vy * DT);
                     // What comes down on furniture slips off it.
-                    let off = if self.shut(g.x, g.y, g.h) { self.way_out(g.x, g.y) } else { None };
+                    let here = self.shut(g.x, g.y, g.h);
+                    let off = if here { self.way_out(g.x, g.y) } else { None };
                     if let Some(o) = off { (g.vx, g.vy) = (o.0 * 3., o.1 * 3.); g.x += g.vx * DT; g.y += g.vy * DT; }
                     else {
-                        if self.shut(x, g.y, g.h) { g.vx *= -0.35; } else { g.x = x; }
-                        if self.shut(g.x, y, g.h) { g.vy *= -0.35; } else { g.y = y; }
+                        // Most steps end on the tile they began on, and that has just been asked.
+                        let (tx, ty, h) = (g.x.floor(), g.y.floor(), g.h);
+                        let shut = |x: f32, y: f32| if (x.floor(), y.floor()) == (tx, ty) { here } else { self.shut(x, y, h) };
+                        if shut(x, g.y) { g.vx *= -0.35; } else { g.x = x; }
+                        if shut(g.x, y) { g.vy *= -0.35; } else { g.y = y; }
                     }
                     g.h += g.vh * DT;
                     let floor = self.heap(g.x, g.y) + GRAIN * 0.5;
@@ -628,8 +652,15 @@ impl World {
                     else if g.mind == Mind::Lie { if g.t > STIR_AFTER + 3. * whim(k) && !g.pinned { self.lift(k); (g.mind, g.t) = (Mind::Creep, 0.); } }
                     else {
                         // Back to what it was cut from; else to anything with a gap; else to the others.
-                        let near = |h: &(u32, f32, f32, f32, bool)| (h.1 - g.x).hypot(h.2 - g.y);
-                        let host = hosts.iter().filter(|h| h.4 == g.iron && (g.iron || near(h) < CREEP_SEES)).min_by(|a, b| near(a).total_cmp(&near(b)));
+                        let mut host = None;
+                        let mut most = if g.iron { f32::MAX } else { CREEP_SEES };
+                        for h in hosts.iter().filter(|h| h.4 == g.iron) {
+                            // Measured only if the square, which costs less, does not already say it is further.
+                            let (dx, dy) = (h.1 - g.x, h.2 - g.y);
+                            if dx * dx + dy * dy > most * most * 1.0001 { continue; }
+                            let d = dx.hypot(dy);
+                            if d < most { (host, most) = (Some(h), d); }
+                        }
                         let to = host.map(|h| (h.1, h.2)).or_else(|| {
                             let c = (spot[self.floor.idx(g.x, g.y)] as usize).checked_sub(1).filter(|_| !g.iron)?;
                             Some(match crowd[c].to { Some(to) => to, None => { let to = self.best(&crowd, c); crowd[c].to = Some(to); to } })
@@ -667,10 +698,11 @@ impl World {
                 let lies = g.mind == Mind::Lie && self.grains[k].mind != Mind::Lie;
                 self.grains[k] = g;
                 if lies { self.settle(k); }
+                if g.mind == Mind::Creep && open.iter().any(|o| o.has(&g)) { feet.push(k as u32); }
                 k += 1;
             }
         }
-        (self.sim.crowd, self.sim.spot) = (crowd, spot);
+        (self.sim.crowd, self.sim.spot, self.sim.feet) = (crowd, spot, feet);
         if pieces.iter().all(|p| p.done) { pieces.clear(); }
         self.sim.pieces = pieces;
         if got > 0. {
@@ -702,7 +734,8 @@ impl World {
     fn best(&self, crowd: &[Crowd], from: usize) -> (f32, f32) {
         let me = &crowd[from];
         let mut best = (me.n as f32, (me.x, me.y));
-        for c in crowd {
+        // From no distance at all a crowd pulls as hard as it is big: one that is not big enough need not be measured.
+        for c in crowd.iter().filter(|c| c.n as f32 > me.n as f32) {
             let d = (c.x - me.x).hypot(c.y - me.y);
             let pull = c.n as f32 / (1. + d);
             if pull > best.0 && d < CREEP_SEES && clear(&self.floor, me.x, me.y, c.x, c.y, false) { best = (pull, (c.x, c.y)); }
@@ -722,12 +755,16 @@ impl World {
     /// Grains that have reached a body find a place on it. Enough of them with nobody to go to make one.
     fn join(&mut self) {
         let mut mobs = std::mem::take(&mut self.mobs);
-        // So many find a place in a step; the others wait at its feet.
-        let (mut k, mut turns) = (0, JOIN_AT_ONCE);
-        while k < self.grains.len() && turns > 0 {
+        let mut open = takers(&mobs);
+        let feet = std::mem::take(&mut self.sim.feet);
+        // So many find a place in a step; the others wait at its feet. Where one leaves, the last of all comes to stand, and may
+        // want to climb too: so the same place is asked again.
+        let (mut next, mut turns) = (0, JOIN_AT_ONCE);
+        while turns > 0 && let Some(k) = feet.get(next).map(|k| *k as usize).filter(|k| *k < self.grains.len()) {
             let g = self.grains[k];
-            if g.mind != Mind::Creep || g.host == 0 || g.pinned { k += 1; continue; }
-            let Some(m) = mobs.iter_mut().find(|m| m.id + 1 == g.host && (m.x - g.x).hypot(m.y - g.y) < 0.55 && m.h < 1.2 && !m.gone && m.mode != Mode::Dead && !m.whole() && !m.burning()) else { k += 1; continue };
+            let o = open.iter().position(|o| o.has(&g)).filter(|_| g.mind == Mind::Creep && g.host != 0 && !g.pinned);
+            let Some(o) = o else { next += 1; continue };
+            let m = &mut mobs[open[o].i];
             turns -= 1;
             let p = plan(m.figure());
             let n = p.slots.len();
@@ -735,13 +772,15 @@ impl World {
             // a body that is nearly whole it may take a few.
             let start = self.rng().int(0, n as i32 - 1) as usize;
             let gap = (0..n.min(512)).map(|i| (start + i * 7919) % n).filter(|i| !m.body.skin[*i].held).take(24).max_by_key(|i| if p.slots[*i].zone == Zone::Heart { 4 } else { 0 } + p.near[*i].iter().filter(|j| (**j as usize) < n && m.body.skin[**j as usize].held).count());
-            let Some(i) = gap else { k += 1; continue };
+            let Some(i) = gap else { next += 1; continue };
             m.body.take(p, i, &g);
             m.body.knit += 1;
             m.hp = m.hp.max((m.max_hp as f32 * m.mass()).floor() as i32);
             if m.body.knit >= KNITS || m.whole() { let n = std::mem::take(&mut m.body.knit); self.events.push(Event { kind: Ev::Knit, x: m.x, y: m.y, h: m.h + 0.9, n: m.id as f32, cells: n as u64, mob: Some(m.kind) }); }
+            if m.whole() { open.swap_remove(o); }
             self.grains.swap_remove(k);
         }
+        self.sim.feet = feet;
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
 
@@ -819,9 +858,12 @@ impl World {
         // Loose grains on a hot tile take the heat, each as its stuff does.
         let beat = self.sim.beat as usize;
         let (a, b) = self.fires.iter().fold(((f32::MAX, f32::MAX), (f32::MIN, f32::MIN)), |(a, b), f| ((a.0.min(f.x as f32), a.1.min(f.y as f32)), (b.0.max(f.x as f32 + 1.), b.1.max(f.y as f32 + 1.))));
+        // Which tiles are hot, by tile: there may be forty of them, and thousands of grains to ask.
+        let mut hot = vec![false; self.floor.tiles.len()];
+        for f in self.fires.iter().filter(|f| f.heat > 0.35) { hot[(f.y * self.floor.w + f.x) as usize] = true; }
         for k in (beat % 4..self.grains.len()).step_by(4) {
-            let g = self.grains[k];
-            if g.h > 0.6 || g.x < a.0 || g.x > b.0 || g.y < a.1 || g.y > b.1 || g.mind == Mind::Reel || g.heat > 0.8 || !self.hot(g.x, g.y) { continue; }
+            let g = &self.grains[k];
+            if g.h > 0.6 || g.x < a.0 || g.x > b.0 || g.y < a.1 || g.y > b.1 || g.mind == Mind::Reel || g.heat > 0.8 || !hot[self.floor.idx(g.x, g.y)] { continue; }
             self.grains[k].heat += g.stuff.row().tinder * 4. * DT * 2.;
         }
     }
