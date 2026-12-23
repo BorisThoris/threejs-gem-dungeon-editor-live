@@ -220,6 +220,8 @@ impl World {
     pub fn lab_jar(&mut self, stuff: Stuff, x: f32, y: f32) -> usize { let t = self.floor.add_thing(crate::map::ThingKind::Jar, x, y, 0); t.n = stuff as i32; let i = t.id; self.sim.dirty = true; i }
     /// Poison on the blade, as much as it holds.
     pub fn lab_coat(&mut self) { self.player.blade_ill = COAT; }
+    /// So much poison into you, by the way it always takes.
+    pub fn lab_ill_me(&mut self, much: f32) { self.poison_me(much, "poison"); }
     /// So much poison into everybody who can be harmed by it.
     pub fn lab_ill(&mut self, much: f32) { let mut mobs = std::mem::take(&mut self.mobs); for m in &mut mobs { self.poison_mob(m, much); } mobs.append(&mut self.mobs); self.mobs = mobs; }
 }

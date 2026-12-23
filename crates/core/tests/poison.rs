@@ -398,6 +398,14 @@ fn the_still_keeps() {
         for _ in 0..60 * 60 { w.player.lives = 9; w.step(&Input::default()); }
         assert!(w.fires.is_empty() && w.pools.cells.len() <= had + had / 2 + 40, "{s}: {had} cells, then {}", w.pools.cells.len());
         w.audit().unwrap();
+        // With everybody up and about there is blood and worse as well, but no more poison than there was.
+        let mut o = World::lab_room(s * 100, Still);
+        let cells = |w: &World, k: Stuff| w.pools.cells.iter().filter(|c| c.stuff == k).count();
+        let was = Stuff::ALL.map(|k| cells(&o, k));
+        for _ in 0..60 * 60 { o.player.lives = 9; o.step(&Input::default()); }
+        println!("{s}: {:?}", Stuff::ALL.into_iter().zip(was).map(|(k, n)| (k, n, cells(&o, k))).filter(|c| c.1 + c.2 > 0).collect::<Vec<_>>());
+        let had = was[Stuff::ALL.iter().position(|k| *k == Stuff::Venom).unwrap()];
+        assert!(cells(&o, Stuff::Venom) <= had + had / 2 + 40, "{s}");
         assert!(World::lab_read(&w.lab_text(s * 100, scene::Place::Made(Still))).is_some());
     }
 }

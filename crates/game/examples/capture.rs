@@ -174,7 +174,7 @@ fn lab(s: &mut Studio, dir: &str) {
             "light" => world.lab_light(n(1), n(2)),
             "jar" => { world.lab_jar(stuff(1), n(2), n(3)); }
             "coat" => world.lab_coat(),
-            "ill" => if w.get(2) == Some(&"me") { world.player.ill = n(1); } else { world.lab_ill(n(1)); },
+            "ill" => if w.get(2) == Some(&"me") { world.lab_ill_me(n(1)); } else { world.lab_ill(n(1)); },
             "bomb" => world.lab_bomb(n(1), n(2)),
             "pillar" => { world.lab_pillar(n(1), n(2)); }
             "cap" => { world.lab_cap(n(1), n(2)); }
