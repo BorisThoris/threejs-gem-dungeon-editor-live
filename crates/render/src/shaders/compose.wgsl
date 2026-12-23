@@ -5,9 +5,12 @@ fn shown(px: vec2i, p: vec3f, color: vec4f, n: vec3f, away: f32, to_eye: vec3f, 
     let light = rolled(textureLoad(t2, px, 0).rgb * g.out_.y, 2.8, 2.8);
     // Beyond the lamp: only enough to doubt what you see.
     var faint = g.amb.rgb * (0.6 + 0.4 * n.z + 0.35 * max(dot(n, to_eye), 0.0)) * exp(-away * g.amb.a);
+    var lamp = 1.0;
     if (g.sun.w > 0.5) {
         let at = (vec3f(texel_of(p, n)) + 0.5) / PPU + n * 0.06;
         let sky = opened(at);
+        // By day an eye sees little of a lantern.
+        lamp = 1.0 - 0.8 * sky * min(luma(g.fill.rgb) * 1.6, 1.0);
         faint = mix(faint, g.fill.rgb * (0.62 + 0.38 * n.z), sky);
         let square = dot(n, g.sun.xyz);
         if (square > 0.0 && g.sunlight.r > 0.004) {
@@ -17,7 +20,7 @@ fn shown(px: vec2i, p: vec3f, color: vec4f, n: vec3f, away: f32, to_eye: vec3f, 
             faint += g.sunlight.rgb * square * falls * sunlit(at, g.sun.xyz);
         }
     }
-    return color.rgb * (band(light, dots) + faint) + color.rgb * glow_of(color.a) * 2.6;
+    return color.rgb * (band(light * lamp, dots) + faint) + color.rgb * glow_of(color.a) * 2.6;
 }
 /// What a wet floor shows of the room above it: a short walk along the way out, through the picture itself.
 fn mirrored(p: vec3f, way: vec3f, dots: f32) -> vec3f {

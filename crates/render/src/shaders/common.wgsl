@@ -253,7 +253,7 @@ fn heavens(way: vec3f, dots: f32) -> vec3f {
     for (var k = 0; k < 2; k++) {
         let f = f32(k);
         let r = round * (9.0 - 3.0 * f) + f * 40.0 + 100.0;
-        let high = (noise(vec2f(r, f)) * 0.6 + noise(vec2f(r * 2.7, f + 9.0)) * 0.28 + abs(noise(vec2f(r * 7.0, f + 3.0)) - 0.5) * 0.24) * mix(0.03, 0.46 - 0.2 * f, land) - mix(0.022, 0.05, land);
+        let high = (noise(vec2f(r, f)) * 0.66 + noise(vec2f(r * 2.7, f + 9.0)) * 0.26 + noise(vec2f(r * 9.0, f + 3.0)) * 0.08) * mix(0.03, 0.46 - 0.2 * f, land) - mix(0.022, 0.05, land);
         if (flat_ < high && flat_ > -0.02) {
             let snow = step(0.2, flat_ - 0.02 * noise(vec2f(r * 13.0, 1.0))) * step(0.5, f + 0.9);
             let rock = mix(g.fill.rgb * vec3f(0.2, 0.25, 0.32) + g.sunlight.rgb * 0.035, g.fill.rgb * 0.8 + g.sunlight.rgb * 0.16, snow);

@@ -274,5 +274,6 @@ pub struct View { pub yaw: f32, pub pitch: f32 }
 pub struct Records {
     pub runs: u32, pub escapes: u32, pub best_haul: i32, pub deepest: u32, /// Seconds; 0 when nobody has escaped.
     pub fastest: f32, pub gems_ever: u32, pub escaped_as: Vec<Delver>, pub deeds: Vec<Deed>, pub last_delver: Option<Delver>, /// What has been found out, for the handbook, and what need not be said again.
-    pub learnt: crate::learn::Learnt,
+    pub learnt: crate::learn::Learnt, /// The ways out of the yard that were ever opened: `Ways::open`.
+    pub open: u8,
 }

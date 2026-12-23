@@ -80,10 +80,12 @@ impl Floor {
 
 impl World {
     /// In the yard, about to begin.
-    pub fn above(seed: u32, delver: Delver) -> World {
+    pub fn above(seed: u32, delver: Delver) -> World { World::above_with(seed, delver, 0) }
+    /// The same, with these ways out of it open from another time.
+    pub fn above_with(seed: u32, delver: Delver, open: u8) -> World {
         let mut w = World::arriving(seed, delver, Floor::land(land::LAND));
         w.depth = 0;
-        w.ways.above = true;
+        w.ways = Ways { above: true, open: open & 7, ..Default::default() };
         let f = std::mem::replace(&mut w.floor, blank(0, 0, 1, 1, vec![]));
         w.open(f);
         w
@@ -113,10 +115,12 @@ impl World {
         f
     }
     /// Which ways out of the yard have been opened, to be open from now on.
-    fn note_open(&mut self) {
+    pub(crate) fn note_open(&mut self) {
+        let was = self.ways.open;
         for (k, tiles) in shut().iter().enumerate() {
             if tiles.iter().any(|&(x, y)| { let i = (y * self.floor.w + x) as usize; self.floor.tiles[i].open() && self.floor.flags[i] & SOLID == 0 }) { self.ways.open |= 1 << k; }
         }
+        if self.ways.open != was { self.write_checkpoint(); }
     }
     /// Down from above. The first time it is the run that was begun; after that, another one, from the beginning.
     pub(crate) fn go_under(&mut self, by: usize) {
