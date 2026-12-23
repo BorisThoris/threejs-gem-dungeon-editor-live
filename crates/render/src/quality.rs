@@ -20,8 +20,11 @@ pub const STEPS: [Step; gem_ui::QUALITY.len() - 1] = [
 const WINDOW: (f32, usize) = (2., 12);
 /// How long after any change until frames count again.
 const SETTLE: f32 = 0.5;
-/// This long or longer and it was no slow frame: something was loaded, or nobody was looking.
+/// This long or longer and it was no slow frame, but something that was loaded: unless about this many come together, for then
+/// it is how this card draws. From the last on nobody was looking: a page out of sight gets a frame a second, or none.
 const HITCH: f32 = 0.2;
+const MANY: u32 = 8;
+const AWAY: f32 = 0.9;
 /// This many times the screen's own beat, on the average, is late; this many is on time.
 const LATE: f32 = 1.2;
 const FINE: f32 = 1.08;
@@ -36,7 +39,8 @@ const PROOF: f32 = 60.;
 /// Chooses the step while the player leaves it to us.
 pub struct Pace {
     step: usize, last: usize, /// Gap and work of each frame of this window.
-    seen: Vec<(f32, f32)>, secs: f32, rest: f32, /// The shortest gap that is usual here, which is the screen's: no card can beat it. And that of the last window.
+    seen: Vec<(f32, f32)>, secs: f32, rest: f32, /// Long gaps of late: one more for each, two fewer for each that was not.
+    long: u32, /// The shortest gap that is usual here, which is the screen's: no card can beat it. And that of the last window.
     beat: f32, short: f32, /// Windows in a row that were late; seconds that were not.
     late: u32, good: f32, /// On the way down: from which step, and what the gaps were there.
     from: Option<(usize, f32)>, /// Until down may be tried again, and how long that is to be the next time.
@@ -46,14 +50,18 @@ pub struct Pace {
 
 impl Pace {
     /// Between step 0, the best, and `last`.
-    pub fn new(last: usize) -> Pace { Pace { step: 0, last, seen: Vec::with_capacity(256), secs: 0., rest: 3., beat: 1. / 30., short: 1., late: 0, good: 0., from: None, wait: 0., longer: PATIENCE.0, risen: None, patience: PATIENCE.0 } }
+    pub fn new(last: usize) -> Pace { Pace { step: 0, last, seen: Vec::with_capacity(256), secs: 0., rest: 3., long: 0, beat: 1. / 30., short: 1., late: 0, good: 0., from: None, wait: 0., longer: PATIENCE.0, risen: None, patience: PATIENCE.0 } }
 
     /// What comes now is not play as usual: a floor being made, one picture poured into another, another size.
     pub fn rest(&mut self) { self.seen.clear(); self.secs = 0.; self.rest = self.rest.max(SETTLE); }
 
     /// One frame: how long after the one before it, and how much of that the program itself worked, 0 where nobody knows.
     pub fn frame(&mut self, gap: f32, work: f32) -> usize {
-        if !(gap > 0. && gap < HITCH) { return self.step; }
+        if !(gap > 0. && gap < AWAY) { self.long = 0; return self.step; }
+        if gap < HITCH { self.long = self.long.saturating_sub(2); } else {
+            self.long = (self.long + 1).min(MANY);
+            if self.long < MANY { return self.step; }
+        }
         if self.rest > 0. { self.rest -= gap; return self.step; }
         self.seen.push((gap, work));
         self.secs += gap;
@@ -180,11 +188,27 @@ mod tests {
     fn hitches_and_hidden_pages_are_not_slowness() {
         let (mut p, mut m) = (fresh(), Machine::new(16.67, [8.; 3], 4.));
         for i in 0..60 * 600 {
-            // A figure is made, a floor is laid, somebody looks at another page for a while.
-            let gap = match i { _ if i % 97 == 0 => 0.09, _ if i % 1300 == 0 => 0.7, 9000..9200 => 0.25, _ => m.gap(p.step) };
+            // A figure is made, a floor is laid, a few long ones come together, somebody looks at another page for a while.
+            let gap = match i { _ if i % 97 == 0 => 0.09, _ if i % 1300 == 0 => 0.7, 5000..5007 => 0.3, 9000..9200 => 1., _ => m.gap(p.step) };
             assert_eq!(p.frame(gap, 0.004), 0, "at frame {i}");
         }
         for bad in [f32::NAN, f32::INFINITY, 0., -1.] { assert_eq!(p.frame(bad, 0.), 0); }
+    }
+    /// Whose every frame takes longer than a hitch needs the steps most of all, whether all are that long or nearly all.
+    #[test]
+    fn the_slowest_card_of_all_is_helped() {
+        for full in [205., 230., 330., 600.] {
+            let went = play(&mut fresh(), &mut Machine::new(16.67, [full, full * 0.58, full * 0.41], 9.), 60.);
+            assert_eq!(went.iter().map(|w| w.1).collect::<Vec<_>>(), [1, 2], "{full} ms a picture");
+            assert!(went[0].0 < 30., "{full} ms a picture: {went:?}");
+        }
+        let (mut p, mut t) = (fresh(), 0.);
+        for i in 0.. { let gap = if i % 5 == 0 { 0.15 } else { 0.26 }; t += gap; if p.frame(gap, 0.009) > 0 { break; } assert!(t < 30.); }
+        // The same card behind another page is not judged, and is where it was when somebody looks again.
+        let (mut p, mut m) = (fresh(), Machine::new(16.67, [8.; 3], 4.));
+        play(&mut p, &mut m, 20.);
+        for _ in 0..600 { assert_eq!(p.frame(1., 0.009), 0); }
+        assert!(play(&mut p, &mut m, 60.).is_empty());
     }
     /// Where the light part of a floor has gone by, the full picture comes back and stays.
     #[test]
