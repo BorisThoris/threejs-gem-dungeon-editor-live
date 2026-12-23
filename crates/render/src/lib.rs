@@ -184,7 +184,8 @@ impl Renderer {
         let biome = BIOMES[self.level.biomes[at] as usize % 6];
         self.grade.toward(&look::grade(biome), if dt > 0. { 1. - (-dt * 2.).exp() } else { 1. });
         if self.grass.frame(world, &self.level, eye, dt) { self.gpu.send_blades(&self.grass.blades); }
-        self.fx.air(biome, eye[0] - 8., eye[1] - 8., 16., 16., dt);
+        if let Some(w) = world.filter(|w| w.floor.under_sky(eye[0], eye[1])) { let l = &self.level; self.fx.open_air(w, eye, dt, |x, y| l.ground_at(x, y)); }
+        else { self.fx.air(biome, eye[0] - 8., eye[1] - 8., 16., 16., dt); }
         self.fx.step(dt, floor, time);
         self.pools.frame(&self.gpu, world, self.lens, dt);
         self.scene.note(events);
