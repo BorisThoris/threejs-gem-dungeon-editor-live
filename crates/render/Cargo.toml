@@ -4,7 +4,12 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[features]
+# Shaders read from files, for `capture --from`. Never in what a player gets.
+look = ["dep:naga"]
+
 [dependencies]
+naga = { version = "31", features = ["wgsl-in"], optional = true }
 gem_matter = { workspace = true }
 gem_core = { workspace = true }
 gem_art = { workspace = true }
