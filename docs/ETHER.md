@@ -182,6 +182,20 @@ Balm closes flesh and is used up by it, and balm and poison are spent on each ot
 heart, and nothing to whoever is whole. You are warned before poison costs a heart, and it never takes the last one. The Still is a room of
 sleepers, sealed jars, a leak and a flame.
 
+**Hands.** A place to work an edge lists its jobs (`World::bench`), and `work_bench` is the only way to do one of them by name; the table in the ui
+and the tape both go through it. Use does the job itself when there is only one, and asks when there is a choice. Every row of `Hone` is plainly
+better than the bare blade at something. `World::foresee` says whether the power to hand would find anything, by the same finders that do the work,
+so what is shown and what happens cannot disagree. Writings on the wall are drawn from the rows of `MEETINGS` for what is in the room. On the first
+floor of every run `first_settle` lays a worn suit within two doors of the start, with dice of its own, after everything else is laid and never in
+the Warden's room.
+
+**Getting up again has its price.** A husk pays 0.3 of the ether in the free pieces under it each time it rises (`HUSK_RISES_FOR`), so nothing gets
+up for ever. None rises on a live trap or a hot tile. What has come apart leaves the list of creatures ten seconds after it died; its pieces stay.
+
+**Seeing what a change did.** The same program gives the same picture to the byte, so `scripts/eyes.mjs` compares a fixed set of scenes with another
+commit's and lets nothing off. A run is a tape: how it began and what was done to it at each step (`gem_core::tape`), with sums every 60 steps that
+say where another build parts from it. It can be played, compared and filmed. `--example floors` draws a floor from above with all that is on it.
+
 **Three steps of drawing** (`render/src/quality.rs`): full; lighter, with light at half the size; coarse, with the whole scene in pixels twice as
 large. The interface stays sharp at all of them. Unless the player has chosen one, the time between frames decides: a step down that buys nothing
 is taken back, and a finer one is tried again ever more seldom. On the RT7 tablet a frame of the boss room takes 56 ms at full, 33 at lighter and
