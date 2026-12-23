@@ -64,6 +64,13 @@ fn main() {
         println!("{name:<34}{:>9.3}{:>9.3}{:>9.3}   {end}", slow[300].0, slow[6].0, slow[0].0);
         if std::env::args().any(|a| a == "--slow") { for (ms, k, what) in &slow[..8] { println!("    {ms:>7.2} at step {k}: {what}"); } }
     }
+    // The sky by itself: it hangs over every step out of doors.
+    use gem_core::clouds::{Asks, Clouds};
+    let rains = Asks { clock: 0., wind: (2., 1.), cover: 1., falls: 1. };
+    let mut sky = Clouds::new(rains, vec![0.; 38 * 32], 38);
+    let mut took: Vec<f64> = (0..6000).map(|k| { let was = worked(); sky.step(Asks { clock: k as f64 / 60., ..rains }); worked() - was }).collect();
+    took.sort_by(f64::total_cmp);
+    println!("{:<34}{:>9.4}{:>9.4}{:>9.4}   on average {:.4}", "the clouds of a storm", took[3000], took[5940], took[5999], took.iter().sum::<f64>() / 6000.);
     println!("a step has {:.1} ms at most, and shares them with the picture", tuning::DT * 1000.);
 }
 

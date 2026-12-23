@@ -960,6 +960,11 @@ pub mod clouds {
     /// How strongly the air has to rise for a cloud where none is wanted, and where the whole sky is to be one.
     pub const BARE: f32 = 0.75;
     pub const FULL: f32 = 0.1;
+    /// How much of that is in small swells, that make its edges ragged; the least there is of it where any cloud hangs; and how
+    /// steeply one stands up from its edge.
+    pub const RAGGED: f32 = 0.18;
+    pub const THINNEST: f32 = -0.12;
+    pub const STANDS: f32 = 3.;
     /// How much the lobes stand out, and the curls on them; and how much harder a grain is held at the top than at the foot.
     pub const LOBES: f32 = 0.6;
     pub const CURLS: f32 = 0.05;
@@ -995,6 +1000,8 @@ pub mod clouds {
     /// Steps between two sums of what falls on the land, and how fast a shower begins round somebody, a second.
     pub const SUMS: u32 = 30;
     pub const EASES: f32 = 1.2;
+    /// Less than this is none.
+    pub const DROP: f32 = 0.004;
     /// Columns looked at in a step. All of them take four seconds.
     pub const LOOKS: usize = 64;
 }

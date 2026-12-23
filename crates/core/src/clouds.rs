@@ -89,10 +89,10 @@ fn heaps() -> &'static [f32] {
 /// The grains that would hang in a column if it had time to gather them.
 fn wants(i: usize, clock: f64, cover: f32, lift: f32) -> u16 {
     let (x, y) = ((i % ACROSS) as f32, (i / ACROSS) as f32);
-    let rises = stirred(1, 8, x, y, clock, STIRS) * 0.82 + stirred(2, 21, x, y, clock, STIRS * 0.6) * 0.18;
+    let rises = stirred(1, 8, x, y, clock, STIRS) * (1. - RAGGED) + stirred(2, 21, x, y, clock, STIRS * 0.6) * RAGGED;
     let much = rises + lift - (BARE + (FULL - BARE) * cover);
-    if much < -0.12 { return 0; }
-    heaps()[i * LAYERS..(i + 1) * LAYERS].iter().enumerate().fold(0, |bits, (z, h)| bits | ((much * 3. + h > 0.) as u16) << z)
+    if much < THINNEST { return 0; }
+    heaps()[i * LAYERS..(i + 1) * LAYERS].iter().enumerate().fold(0, |bits, (z, h)| bits | ((much * STANDS + h > 0.) as u16) << z)
 }
 
 /// Parts of water in the unseen air for a sky as covered as this: always enough to make those clouds of, and to load them.
@@ -192,7 +192,7 @@ impl Clouds {
     }
     fn over_land(&self) -> f32 {
         let n = self.lifts.len().max(1);
-        (0..n).map(|k| self.falls_at((k % self.wide.max(1)) as f32 * PUFF + 1.5, (k / self.wide.max(1)) as f32 * PUFF + 1.5)).sum::<f32>() / n as f32
+        (0..n).map(|k| self.falls_at((k % self.wide.max(1)) as f32 * PUFF + PUFF / 2., (k / self.wide.max(1)) as f32 * PUFF + PUFF / 2.)).sum::<f32>() / n as f32
     }
     /// The column over a spot of the land, by its place in `grains`.
     pub fn over(&self, x: f32, y: f32) -> usize {
@@ -238,8 +238,8 @@ impl World {
         let (rain, snow) = if self.sky.snows() { (0., falls) } else { (falls, 0.) };
         let s = &mut self.sky;
         (s.rain, s.snow) = (s.rain + (rain - s.rain) * EASES * DT, s.snow + (snow - s.snow) * EASES * DT);
-        if s.rain < 0.004 { s.rain = 0.; }
-        if s.snow < 0.004 { s.snow = 0.; }
+        if s.rain < DROP { s.rain = 0.; }
+        if s.snow < DROP { s.snow = 0.; }
     }
     /// Steam that has risen out of the open, in cells of water: into the cloud over it, or into the air if there is none.
     pub fn cloud_takes(&mut self, x: f32, y: f32, cells: f32) { if self.sky.over(self.floor.idx(x, y)) { self.clouds.takes(x, y, cells * PARTS_A_CELL); } }
