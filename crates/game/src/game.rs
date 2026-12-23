@@ -4,6 +4,7 @@
 use crate::store::Store;
 use crate::tools::Tools;
 use gem_core::bot::Bot;
+use gem_core::craft::Work;
 use gem_core::map::MobKind;
 use gem_core::tape::{Between, Recorder, Start, Tape, follow};
 use gem_core::tuning::DT;
@@ -258,6 +259,9 @@ fn between(a: &Action) -> Option<Between> {
         Action::FaceCrown => Between::FaceCrown,
         Action::ClimbOut => Between::ClimbOut,
         Action::ContinueCycle => Between::ContinueCycle,
+        Action::Work(Work::Mend { .. }) => Between::Mend,
+        Action::Work(Work::Bind(s)) => Between::Bind(*s),
+        Action::Work(Work::Snuff) => Between::Snuff,
         Action::Start { .. } | Action::Resume | Action::Pause(_) | Action::Quit | Action::Exit | Action::ClearRecords | Action::SettingsChanged | Action::Told(_) | Action::Sound(_) => return None,
     })
 }

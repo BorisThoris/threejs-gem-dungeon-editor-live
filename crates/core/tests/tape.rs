@@ -63,6 +63,53 @@ fn a_run_that_was_come_back_to_plays_back() {
     assert!(Player::new(&{ let mut t = t; t.start = Start::From("rubbish".into()); t }).is_none());
 }
 
+/// Mended, bound and put out at the first coals the bot comes by: that is on the tape as well.
+#[test]
+fn what_is_done_at_the_coals_plays_back() {
+    use gem_core::craft::Work;
+    use gem_matter::Stuff;
+    let mut done = 0;
+    for seed in 0..40 {
+        let mut w = World::new(seed, Delver::ALL[0]);
+        w.player.gear.dull[w.player.weapon as usize] = 0.5;
+        w.player.ether = 90.;
+        let text = w.checkpoint();
+        assert!(text.contains(" store=none "));
+        let start = Start::From(text.replace(" store=none ", " store=Stone:400 "));
+        let mut w = start.world().unwrap();
+        let mut r = Recorder::new(start, &w).unwrap();
+        let (mut bot, mut left) = (Bot::new(true), vec![Between::Snuff, Between::Bind(Stuff::Stone), Between::Mend]);
+        for _ in 0..60 * 60 {
+            if let Some(b) = left.last().cloned() && w.bench().is_some_and(|k| k.coals && k.jobs.iter().any(|j| j.can.is_ok() && match (&b, j.work) { (Between::Mend, Work::Mend { .. }) | (Between::Snuff, Work::Snuff) => true, (Between::Bind(s), Work::Bind(o)) => *s == o, _ => false })) {
+                b.on(&mut w);
+                if b == Between::Bind(Stuff::Stone) { assert!(w.player.gear.bound.edges.iter().flatten().any(|e| e.stuff == Stuff::Stone), "seed {seed}"); }
+                r.between(b, &w);
+                left.pop();
+            }
+            let i = bot.play(&w);
+            w.step(&i);
+            w.events.clear();
+            r.step(&i, None, &w);
+            if w.phase != Phase::Play { break; }
+        }
+        if !left.is_empty() { continue; }
+        r.close(&w);
+        let t = Tape::from_text(&r.tape().to_text()).expect("its own text");
+        assert!(t == *r.tape());
+        let (again, p) = play(&t);
+        assert_eq!((p.parted(), state(&again)), (None, state(&w)), "seed {seed}");
+        // Left off the tape, any one of them makes it another run.
+        for gone in [Between::Mend, Between::Bind(Stuff::Stone), Between::Snuff] {
+            let mut t = t.clone();
+            t.entries.retain(|e| *e != Entry::Between(gone.clone()));
+            assert!(play(&t).1.parted().is_some(), "seed {seed}: nobody misses {gone:?}");
+        }
+        done += 1;
+        if done == 3 { return; }
+    }
+    panic!("only {done} runs worked at the coals");
+}
+
 #[test]
 fn a_run_begun_in_the_yard_plays_back() {
     let (t, w) = record(Start::Above { seed: 7, delver: Delver::ALL[0], open: 5 }, 600);
