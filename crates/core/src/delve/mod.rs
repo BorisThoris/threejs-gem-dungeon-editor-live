@@ -9,6 +9,7 @@ mod layout;
 mod mission;
 pub mod prefabs;
 mod relief;
+mod brook;
 mod score;
 pub mod shapes;
 
@@ -43,5 +44,6 @@ pub fn attempt(seed: u32, depth: u32, opts: Options, n: u32) -> Option<Floor> {
     let mut p = layout::build(seed, depth, m, &mut rng)?;
     dress::furnish(&mut p, opts, rng)?;
     relief::sculpt(&mut p, &mut Rng::named(seed, &format!("relief{depth}:{n}")));
+    brook::rises(&mut p.f, &mut Rng::named(seed, &format!("brook{depth}:{n}")));
     Some(p.f)
 }

@@ -1,6 +1,6 @@
 //! What running water does to whatever is in it.
 use gem_core::map::*;
-use gem_core::{Input, World};
+use gem_core::{Input, Mode, World};
 use gem_matter::Stuff;
 
 fn wait(w: &mut World, secs: f32) { for _ in 0..(secs * 60.) as u32 { w.step(&Input::default()); } }
@@ -13,17 +13,17 @@ fn brook(w: &World) -> (f32, f32) {
 
 #[test]
 fn what_is_light_goes_along_and_what_is_heavy_stays() {
-    let mut w = World::lab_falls(1);
-    let (x, y) = brook(&w);
-    let rat = w.lab_beast(MobKind::Rat, x, y);
-    let big = w.lab_beast(MobKind::Warden, x, y + 0.2);
-    let v = w.current(x, y);
-    assert!(v.0.hypot(v.1) > 0.5, "{v:?}");
     // Nobody walks: only the water moves them.
-    for m in &mut w.mobs { m.mode = Mode::Dead; }
-    wait(&mut w, 1.);
-    let went = |w: &World, id: u32| w.mobs.iter().find(|m| m.id == id).map_or(9., |m| (m.x - x).hypot(m.y - y));
-    assert!(went(&w, rat) > went(&w, big) * 1.5, "{} and {}", went(&w, rat), went(&w, big));
+    let went = |kind: MobKind| {
+        let mut w = World::lab_falls(1);
+        let (x, y) = brook(&w);
+        assert!(w.current(x, y).0.hypot(w.current(x, y).1) > 0.5);
+        let id = w.lab_beast(kind, x, y);
+        for _ in 0..60 { for m in &mut w.mobs { m.mode = Mode::Dead; } w.step(&Input::default()); }
+        w.mobs.iter().find(|m| m.id == id).map(|m| (m.x - x).hypot(m.y - y)).expect("still there")
+    };
+    let (rat, golem) = (went(MobKind::Rat), went(MobKind::Golem));
+    assert!(rat > 0.4 && golem < rat * 0.5, "{rat} and {golem}");
 }
 
 #[test]

@@ -56,7 +56,7 @@ fn a_hollow_without_a_way_out_is_filled_to_no_more_than_its_rim() {
     let mut f = World::lab(1).floor;
     f.ground.fill(0.);
     for (x, y) in [(8, 6), (9, 6), (8, 7), (9, 7), (10, 7)] { let i = (y * f.w + x) as usize; f.ground[i] = -0.5; }
-    let c = course(&f, &gem_core::stream::Spring { x: 8, y: 6, wide: 1 }, &vec![0.; f.tiles.len()]);
+    let c = course(&f, &gem_core::stream::Spring { x: 8, y: 6, wide: 1, high: None }, &vec![0.; f.tiles.len()]);
     assert!(c.len() <= gem_core::tuning::stream::POOL && c.iter().all(|r| r.z <= gem_core::tuning::stream::STANDS + 1e-3));
     assert!(f.ceil.iter().all(|c| *c < SKY));
 }
@@ -83,6 +83,25 @@ fn it_is_water_to_whoever_steps_in() {
     assert!(!w.wades(12.5, 12.5), "what lies on it bears a foot");
 }
 
-/// Nothing the dungeon draws has a spring in it yet, so none of this costs it anything.
+/// Below, it comes out of a wall and finds the pool of that room; and the floor keeps every promise it made without it.
 #[test]
-fn floors_below_have_none() { for d in 1..=3 { let f = Floor::generate(7, d, Options::default()); assert!(f.springs.is_empty()); } }
+fn some_floors_below_have_a_brook_that_gets_to_its_pool() {
+    let (mut n, mut wet, mut long) = (0, 0, vec![]);
+    for seed in 0..40 {
+        let f = Floor::generate(seed, 1 + seed % 3, Options::default());
+        f.audit().unwrap();
+        wet += f.tiles.contains(&Tile::Water) as i32;
+        let Some(s) = f.springs.first() else { continue };
+        n += 1;
+        let w = World::lab_on(f.clone());
+        let (first, last) = (w.streams.reaches[0], w.streams.reaches.last().unwrap());
+        assert!(first.top && w.streams.falls.len() == 1 && w.streams.falls[0].drop() > 1.8, "seed {seed}: {:?}", w.streams.falls);
+        assert_eq!(tile(&f, &first), (s.x, s.y));
+        let (x, y) = tile(&f, last);
+        assert!([(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|d| f.tiles[((y + d.1) * f.w + x + d.0) as usize] == Tile::Water), "seed {seed} ends at {x},{y}");
+        assert!(w.streams.arrives(&f) > 0.);
+        long.push((seed, s.x, s.y, w.streams.reaches.len()));
+    }
+    assert!((4..=36).contains(&n), "{n} of 40, {wet} have standing water: {long:?}");
+    println!("{long:?}");
+}

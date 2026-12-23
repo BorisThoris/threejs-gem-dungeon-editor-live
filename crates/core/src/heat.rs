@@ -5,7 +5,6 @@
 
 use crate::blame::Spark;
 use crate::ether::{Body, Cut, Grain, burnable, figure, parts};
-use crate::map::*;
 use crate::nav::clear;
 use crate::sim::angle_gap;
 use crate::state::*;

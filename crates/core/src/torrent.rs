@@ -8,7 +8,7 @@
 use crate::flow::Why;
 use crate::map::*;
 use crate::state::*;
-use crate::tuning::{DT, stream::*, wet::{CELLS, CRUST as CLINKER}};
+use crate::tuning::{DT, stream::*, flow::CRUST as CLINKER, wet::CELLS};
 use gem_matter::bank::{meet, runs};
 use crate::ether::Mind;
 use gem_matter::{Meet, Stuff};
@@ -124,7 +124,7 @@ impl World {
             let (x, y) = (m.x, m.y);
             if m.gone || m.h > 0.4 || !self.wades(x, y) { continue; }
             let f = m.figure();
-            let weighs = if m.body.skin.is_empty() { gem_matter::plan(f).slots.iter().map(|s| s.stuff.weighs()).sum() } else { crate::shards::weight(f, &m.body) };
+            let weighs = if m.body.skin.is_empty() { gem_matter::plan(f).slots.iter().map(|s| s.stuff.weighs()).sum::<f32>() } else { crate::shards::weight(f, &m.body) };
             let (v, by) = (self.current(x, y), hold(weighs) * DT);
             if by * v.0.hypot(v.1) < 1e-4 { continue; }
             let to = crate::nav::slide(&self.floor, x, y, v.0 * by, v.1 * by, 0.25, &self.sim.walk);

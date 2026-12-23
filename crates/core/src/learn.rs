@@ -3,7 +3,6 @@
 //! there is to find out is never written here: that is the bank, whatever it holds.
 
 use crate::ether::Mind;
-use crate::map::Tile;
 use crate::nav::clear;
 use crate::state::*;
 use crate::tuning::{events::HEARS, learn::*};

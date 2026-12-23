@@ -1104,3 +1104,14 @@ pub mod green {
     /// How readily grass hands on fire, against oil: the shortest, and what the highest has over that.
     pub const CATCHES: (f32, f32) = (0.08, 0.2);
 }
+/// Where water comes out of the walls below. See `crate::delve::brook`.
+pub mod brook {
+    /// On how many floors, of those with a room for it, and how many ways through a room are tried.
+    pub const OFTEN: f32 = 0.6;
+    pub const TRIES: usize = 24;
+    /// How high over its bed it comes out, how deep the bed is dug, and how long it may be.
+    pub const HIGH: f32 = 2.2;
+    pub const DEEP: f32 = 0.2;
+    pub const SHORT: usize = 2;
+    pub const LONG: usize = 16;
+}

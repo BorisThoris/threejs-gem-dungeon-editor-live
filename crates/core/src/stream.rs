@@ -15,7 +15,8 @@ use crate::building::SIDES;
 
 /// Where water comes out, and how many tiles wide it runs where its bed is as wide as that.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub struct Spring { pub x: i32, pub y: i32, pub wide: i32 }
+pub struct Spring { pub x: i32, pub y: i32, pub wide: i32, /// Out of a hole in a wall, so high up.
+    pub high: Option<f32> }
 
 /// One tile of running water.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -82,7 +83,8 @@ pub fn course(f: &Floor, s: &Spring, dam: &[f32]) -> Vec<Reach> {
     let mut out: Vec<Reach> = vec![];
     let mut been = std::collections::BTreeMap::new();
     let start = (s.y * f.w + s.x) as usize;
-    let Some(mut from) = f.tiles.get(start).and_then(|_| into(f, dam, start, SKY)) else { return out };
+    if start >= f.tiles.len() { return out; }
+    let Some(mut from) = s.high.map(|h| ((start, true), h)).or_else(|| into(f, dam, start, SKY)) else { return out };
     while out.len() < LONGEST {
         // One hollow, or one step down: everything from here that is level or has to be filled first.
         let first = out.len();
@@ -118,7 +120,8 @@ pub fn course(f: &Floor, s: &Spring, dam: &[f32]) -> Vec<Reach> {
             new = (spot, bed);
         }
         let n = out.len() - first;
-        let pool = n > 3;
+        // On the level it runs; it stands where it had to rise to get out.
+        let pool = n > 3 && level - low > LEVEL;
         // Every tile of it runs towards where it gets out, by the shortest way.
         let last = next.map_or(out.len() - 1, |n| n.2);
         let mut far = vec![usize::MAX; n];
@@ -325,7 +328,7 @@ impl Floor {
             f.ground[i] = if pool < 1. { -0.35 - 0.3 * (1. - pool) } else if let Some(d) = brook { -0.1 - 0.045 * d } else { up };
             f.soil[i] = if pool < 1.35 || brook.is_some() { Soil::Shore } else { Soil::Meadow };
         } }
-        f.springs.push(Spring { x: 12, y: 2, wide: 2 });
+        f.springs.push(Spring { x: 12, y: 2, wide: 2, high: None });
         (f.start, f.exit) = ((12.5, 18.5), (12.5, 18.5));
         f.add_thing(ThingKind::Brazier, 14.4, 8.5, 0).on = true;
         f
