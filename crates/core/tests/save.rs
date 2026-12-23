@@ -343,11 +343,12 @@ fn an_old_save_gives_the_start_of_its_floor() {
 /// What was used on a floor is gone when it has to be begun again, and what was found there is not got twice.
 #[test]
 fn a_floor_begun_again_gives_nothing_back() {
-    let mut w = World::new(11, Delver::ALL[0]);
-    (w.player.items, w.player.charges, w.player.lives, w.player.max_lives, w.player.oil) = (vec![Item::ALL[0], Item::ALL[1], Item::ALL[0]], 6, 3, 3, 80.);
-    w.lab_store(Stuff::Iron, 40);
-    w.lab_store(Stuff::Gold, 10);
-    w.enter(2);
+    let new = World::new(11, Delver::ALL[0]);
+    let with = |line: String, key: &str, is: &str| line.split(' ').map(|p| match p.split_once('=') { Some((k, _)) if k == key => format!("{k}={is}"), _ => p.to_string() }).collect::<Vec<_>>().join(" ");
+    let mut line = new.checkpoint().to_string();
+    for (key, is) in [("depth", "2"), ("items", "0,1,0"), ("charges", "6"), ("lives", "3"), ("max", "3"), ("oil", "80"), ("store", "Iron:40,Gold:10")] { line = with(line, key, is); }
+    let mut w = World::resume(&line).expect("the second floor");
+    assert_eq!((w.player.items.len(), w.player.charges, w.player.lives, w.player.oil, w.player.craft.store.of(Stuff::Iron)), (3, 6, 3, 80., 40));
     // One drunk and another found; a life, two shots and some oil gone; iron spent and wood got; an edge worn, a glass broken.
     (w.player.items, w.player.charges, w.player.lives, w.player.oil) = (vec![Item::ALL[2], Item::ALL[0], Item::ALL[1]], 4, 2, 31.5);
     w.player.craft.store = Default::default();
