@@ -88,7 +88,7 @@ pub(crate) fn whim(i: usize, k: u32) -> f32 { ((i as u32 ^ k.wrapping_mul(0x85eb
 /// How a stuff looks there, for a grain that was `was`: its own colour, with the light and dark of the arm still in it.
 pub(crate) fn tint(l: &Limb, was: [u8; 3], i: usize) -> ([u8; 3], u8) {
     let lum = was.iter().map(|c| *c as f32).sum::<f32>() / 765.;
-    let k = (0.45 + 1.6 * lum).min(1.25) * (0.88 + 0.24 * whim(i, 5));
+    let k = (0.32 + 1.3 * lum).min(0.95) * (0.88 + 0.24 * whim(i, 5));
     let pale = if l.frail > 0. { 0.35 } else { 0. };
     let rgb = edge_rgb(l.stuff).map(|c| { let c = c as f32 * k; (c + (215. - c) * pale).clamp(0., 255.) as u8 });
     shines(rgb, l.heat as u8).unwrap_or((rgb, 0))
