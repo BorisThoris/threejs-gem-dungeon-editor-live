@@ -88,7 +88,6 @@ pub(crate) fn food_word(f: Food) -> String { match f { Food::Lying(s) | Food::Gr
 /// was done to it (`Done`), and rows of `APPETITES`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Seen { did: Vec<(u8, u8)>, deeds: Vec<(u8, u8)>, ate: Vec<u8> }
-crate::pack::pack!(Seen { did, deeds, ate });
 
 /// What a creature is made of, off its blueprint.
 #[derive(Clone, Debug, Default)]

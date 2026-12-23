@@ -5,11 +5,22 @@ Read `ARCHITECTURE.md` first. The rule that matters most is **one owner per fact
 and icon names in `crates/art/src/lib.rs`. The
 renderer, sound and interface read the `World`; only the simulation writes it.
 
+- **The material system does it.** What a thing does follows from its grains, their stuffs, how they are joined and what they
+  carry: ask the bank (`matter/src/bank.rs`) and the anatomy, never which kind of thing it is.
+- The rules are deterministic: no clocks, no order of a `HashMap`, no dice but the seeded `Rng`. What is new draws from dice of
+  its own, or every floor and run comes out differently.
+- A run can always be won: nothing may shut the player in, or take away what a floor needs.
+- Nothing ornamental: a stuff, creature or room is there because it does something. Finish a small thing rather than sketch a large one.
+- Never run `cargo fmt`; the code is set by hand.
+- Each checkout builds in its own `target/`. Two that share a `CARGO_TARGET_DIR` run each other's rules without a word.
+
+Working with it:
+
 - `cargo test --workspace --release` runs everything that needs no graphics card. Playthroughs in
   `crates/core/tests/playthrough.rs` have a bot finish whole runs through the same inputs a person has: if a rule change
   makes the dungeon impossible, that is where it shows.
 - To look at a change, never open a window. `cargo run -p gem_dungeon --release --example capture -- shot out.png --seed 7
-  --at 12` draws the real game headless; `film` and `bench` are beside it. It refuses to run on a software renderer.
+  --at 20` draws the real game headless; `film` and `bench` are beside it. It refuses to run on a software renderer.
 - `cargo run -p gem_core --release --example trace SEED` prints what happens in a run and the floor it happened on.
 - The native window, if it must be tested, goes through `D:\gha-runners\headless-tools\Start-IsolatedProcess.ps1` with
   `--autoplay SECONDS`, which plays by itself, reports its timings and closes. Browser checks go the same way and use
@@ -18,3 +29,13 @@ renderer, sound and interface read the `World`; only the simulation writes it.
 - Do not commit captures. Bulky output goes to `D:\agent-work\gem-dungeon\`.
 
 When fixing a bug, add the smallest check that would have caught it, and prefer an invariant to a picture.
+
+## Skills
+
+What is done here again and again is written down step by step, with what goes wrong, in `.claude/skills/<name>/SKILL.md`. Claude and
+Codex list them by themselves (Codex through the link `.agents/skills`); anybody else reads the one that fits before starting.
+
+- `house-style`: how code, words, tests and commits are written.
+- `look-at-game`: seeing something without a window, before and after, and reporting in pictures.
+
+A skill says how and in what order; the rules stay here. When a step in one is wrong, mend the skill in the same commit.

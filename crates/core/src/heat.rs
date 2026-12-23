@@ -11,7 +11,7 @@ use crate::sim::angle_gap;
 use crate::state::*;
 use crate::tuning::heat::*;
 use crate::tuning::{DT, EYE_H, wet::*};
-use gem_matter::bank::{ALIGHT, AIR, SEARING, acts, degrees, sears};
+use gem_matter::bank::{ALIGHT, SEARING, acts, degrees, sears};
 use gem_matter::{Act, Figure, Meet, NONE, Part, Stuff, V, chills, meet, plan, pose};
 use std::sync::OnceLock;
 
@@ -243,7 +243,7 @@ impl World {
         let fires = self.fires.iter().filter(|f| f.heat > 0.35).map(|f| (f.x as f32 + 0.5, f.y as f32 + 0.5, 1.));
         // What hangs under the roof warms the roof.
         let lamps = self.lights.iter().filter(|l| matches!(l.kind, LightKind::Brazier | LightKind::Torch) && l.h < 2.).map(|l| (l.x, l.y, 0.4));
-        AIR + fires.chain(lamps).map(|(fx, fy, k)| ((fx - x).hypot(fy - y), k)).filter(|d| d.0 < THAWS).map(|(d, k)| HEARTH * k / (1. + 2. * d * d)).fold(0., f32::max)
+        self.sky_air(x, y) + fires.chain(lamps).map(|(fx, fy, k)| ((fx - x).hypot(fy - y), k)).filter(|d| d.0 < THAWS).map(|(d, k)| HEARTH * k / (1. + 2. * d * d)).fold(0., f32::max)
     }
     /// Ice within `r` of a point comes apart. What lay on the floor flies as grains and lies there again, all of it; what was a skin
     /// over standing water is water. Says whether there was any.

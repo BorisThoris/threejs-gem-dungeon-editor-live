@@ -8,6 +8,7 @@ use gem_core::inspect::{Lens, What};
 use gem_core::*;
 use gem_matter::{Stuff, Zone};
 
+#[derive(Clone)]
 pub struct Scene { pub name: &'static str, pub world: Option<World>, pub paused: bool, pub device: Device, pub records: Records, pub settings: Settings, pub resume: bool,
     /// Pressed one a frame, with a pause between, before the picture is taken.
     pub script: Vec<Press>, pub events: Vec<Event>, pub toast: Option<&'static str>,
@@ -156,8 +157,8 @@ pub fn scenes() -> Vec<Scene> {
     w.alarm = 6.; w.heat = 9.; w.warden_says = "The Warden has you";
     if let Some(m) = w.mobs.iter_mut().find(|m| m.kind == MobKind::Warden) { (m.mode, m.x, m.y) = (Mode::Chase, w.player.x - 4., w.player.y + 3.); }
     let (px, py) = (w.player.x, w.player.y);
-    w.prompt = Some(Prompt { text: "Foreman's Tally. Plain rooms on later floors are more often paying ones.: 2 gems (dips into your passage)".into(), x: px + 1., y: py, ok: true });
-    w.notice = "The Assayer's Chit makes a pair: The Full Count. Every vault from here down is a hoard.".into();
+    w.prompt = Some(Prompt { text: "Foreman's Tally. Plain rooms on later floors are more often paying ones.: 2 gems (leaves you short for the door)".into(), x: px + 1., y: py, ok: true });
+    w.notice = "The Assayer's Chit makes a pair: The Full Count. Every vault from here down holds five gems.".into();
     w.notice_at = t;
     let mut c = s("hud_chased", Some(w), false, vec![]);
     c.settings.captions = true;
@@ -166,7 +167,7 @@ pub fn scenes() -> Vec<Scene> {
     v.push(c);
 
     let mut w = base();
-    w.prompt = Some(Prompt { text: "The door asks 5. You are 3 short".into(), x: w.player.x, y: w.player.y - 1., ok: false });
+    w.prompt = Some(Prompt { text: "The door asks 5 gems. You are 3 short".into(), x: w.player.x, y: w.player.y - 1., ok: false });
     w.player.gloom_until = w.time + 20.;
     (w.player.weapon, w.player.charges) = (Weapon::Pistol, 0);
     v.push(Scene { device: Device::Pad, ..s("hud_gloom_pad", Some(w), false, vec![]) });
@@ -183,7 +184,7 @@ pub fn scenes() -> Vec<Scene> {
     w.prompt = Some(Prompt { text: "Open the chest".into(), x: w.player.x + 1., y: w.player.y, ok: true });
     w.arena = Some(Arena { x: 0., y: 0., from: 0., until: w.time + 8., angle: 0., arms: 3, inner: 1., outer: 5., room: 0 });
     w.player.weapon = Weapon::Blunderbuss;
-    w.notice = "The doors drop. Walk with the gap.".into(); w.notice_at = w.time;
+    w.notice = "Grates drop over the doors. They lift when it stops turning.".into(); w.notice_at = w.time;
     v.push(Scene { device: Device::Touch, ..s("hud_touch", Some(w), false, vec![]) });
 
     // As much as there can ever be to say about what the player carries: most hearts, a whole suit, a blunt edge, a cracked lantern.
@@ -229,7 +230,9 @@ pub fn scenes() -> Vec<Scene> {
     (w.player.ether, w.player.charges, w.player.weapon) = (62., 0, Weapon::Pistol);
     let mut c = s("ether", Some(w), false, vec![]);
     c.records.runs = 1;
-    c.events = vec![Event { kind: Ev::Shed, ..Default::default() }];
+    let (x, y) = c.world.as_ref().map(|w| (w.player.x, w.player.y)).unwrap();
+    c.records.learnt.told.push("aim".into());
+    c.events = vec![Event { kind: Ev::Shed, x, y, ..Default::default() }];
     v.push(c);
     let mut w = base();
     (w.player.ether, w.player.gems, w.player.lives, w.warden_says, w.alarm) = (55., 16, 1, "The Warden has you", 6.);
@@ -282,7 +285,22 @@ pub fn scenes() -> Vec<Scene> {
     (w.phase, w.depth, w.ended_by) = (Phase::Lost, 2, gem_core::blame::Spark::Slag.says());
     w.deeds = vec![Deed::Bombed];
     w.stats.kills = 9; w.stats.lives_lost = 3;
-    v.push(s("lost", Some(w), false, vec![]));
+    v.push(s("lost", Some(w.clone()), false, vec![]));
+    // As much as there can be to say: the longest of everything, and lives lost before.
+    use gem_core::fate::{Help, Loss};
+    let by = "the thing that comes when you stay";
+    let blow = |by: &'static str, depth| Loss { by: by.into(), depth, cycle: 0, at: 200., lives: 1, iron: true, behind: true, past: true, stood: Some(gem_matter::Stuff::Oil) };
+    w.ended_by = by;
+    w.fate.losses = vec![blow("a sac, from too near", 1), blow("your own shot, through the wet", 1), blow("a fire that running slag had lit", 2), blow(by, 2)];
+    w.fate.help = vec![Help::Wear, Help::Charge(gem_matter::Stuff::Water)];
+    w.fate.tried = 0b1011;
+    w.deeds = vec![Deed::Bombed, Deed::Unscathed, Deed::ThreeWays, Deed::Conductor, Deed::Doused];
+    v.push(s("lost_told", Some(w.clone()), false, vec![]));
+    // And as it mostly is.
+    (w.ended_by, w.deeds) = ("a Bonehand", vec![]);
+    w.fate.losses = vec![blow("a slime", 1), Loss { iron: false, past: false, stood: None, ..blow("a Bonehand", 2) }];
+    w.fate.help = vec![Help::Still];
+    v.push(s("lost_plain", Some(w), false, vec![]));
     let mut w = base();
     (w.phase, w.depth, w.player.gems, w.cycle, w.stats.seconds) = (Phase::Won, 4, 31, 2, 4210.);
     w.seed = u32::MAX;
@@ -308,9 +326,9 @@ pub fn scenes() -> Vec<Scene> {
     let mut w = base();
     let t = w.time;
     (w.player.swift_until, w.player.mire_until, w.player.gloom_until) = (t + 9., t + 5., t + 20.);
-    w.notice = "The Assayer's Chit makes a pair: The Full Count. Every vault from here down is a hoard.".into();
+    w.notice = "The Assayer's Chit makes a pair: The Full Count. Every vault from here down holds five gems.".into();
     w.notice_at = t;
-    w.prompt = Some(Prompt { text: "Foreman's Tally. Plain rooms on later floors are more often paying ones.: 2 gems (dips into your passage)".into(), x: 0., y: 0., ok: true });
+    w.prompt = Some(Prompt { text: "Foreman's Tally. Plain rooms on later floors are more often paying ones.: 2 gems (leaves you short for the door)".into(), x: 0., y: 0., ok: true });
     v.push(Scene { panel: Some(Panel { look: None, inside: None, lens: Lens::Bonds, work: 0.42, bench: None }), ..s("inspect_run", Some(w), false, vec![]) });
     let _ = ThingKind::Gem;
     v

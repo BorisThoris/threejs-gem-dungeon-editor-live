@@ -75,11 +75,12 @@ fn show(w: &mut World, l: &mut Learnt, s: Stuff, t: Trait) {
                 Stuff::Iron | Stuff::Bone => { dummy(w, 9.5, 6.5, s == Stuff::Iron); (w.player.x, w.player.y) = (9.5, 6.5 + far); }
                 Stuff::Wood => { let i = w.floor.things.iter().position(|t| t.kind == ThingKind::Table).unwrap(); let (x, y) = (w.floor.things[i].x, w.floor.things[i].y); (w.player.x, w.player.y) = (x, y + far); }
                 Stuff::Stone => { w.lab_pillar(9.5, 6.5); (w.player.x, w.player.y) = (9.5, 6.5 + far); }
-                // What is in a wall is hewn out of it: whatever ore there is, until one has this in it.
+                // What is in a wall is hewn out of it, and what grows on a bush is cut: whatever stands there with this in it.
                 _ if s.row().flow.is_none() && s.row().grows.is_none() => {
-                    let near = (0..9).find_map(|n| { let mut o = w.floor.things[0].clone(); (o.kind, o.n, o.face) = (ThingKind::Ore, n, -1.6); let f = props::stance(&o)?.0; gem_matter::plan(f).slots.iter().any(|p| p.stuff == s).then_some(n) }).unwrap_or_else(|| panic!("no ore of {s:?}"));
-                    let i = w.floor.add_thing(ThingKind::Ore, 9.5, 6.5, 0).id;
-                    (w.floor.things[i].n, w.player.x, w.player.y) = (near, 9.5, 6.5 + far);
+                    let has = |kind: ThingKind, n: i32| { let o = map::Thing { kind, n, face: -1.6, ..w.floor.things[0].clone() }; props::stance(&o).is_some_and(|f| gem_matter::plan(f.0).slots.iter().any(|p| p.stuff == s)) };
+                    let (kind, n) = [(ThingKind::Ore, 0), (ThingKind::Ore, 1), (ThingKind::Ore, 2), (ThingKind::Bush, 0)].into_iter().find(|o| has(o.0, o.1)).unwrap_or_else(|| panic!("nothing stands there with {s:?} in it"));
+                    let i = w.floor.add_thing(kind, 9.5, 6.5, 0).id;
+                    (w.floor.things[i].n, w.player.x, w.player.y) = (n, 9.5, 6.5 + far);
                     for k in 0..40 { if l.knows(s, t) { break; } (w.player.ready_at, w.player.charges) = (0., 9); play(w, l, 0.7, Input { attack: true, pitch: 0.1 - (k % 20) as f32 * 0.04, ..still }); }
                 }
                 _ => (w.player.x, w.player.y) = (9.5, 6.5 + far),
@@ -411,14 +412,14 @@ macro_rules! all { ($of:ident: $($k:ident)*) => { { let _asks = |k: $of| match k
 #[test]
 fn everybody_and_everything_there_is_has_a_page() {
     let all = Learnt::everything();
-    for k in all!(MobKind: Warden Harrier Bonehand Rat Moth Bats Toad Cutpurse Sentry Keeper Reaper Crown Wisp Husk Louse Stoat Golem Clockwork Slime Gob) {
+    for k in all!(MobKind: Warden Harrier Bonehand Rat Moth Bats Toad Cutpurse Sentry Keeper Reaper Crown Wisp Husk Louse Stoat Golem Clockwork Slime Gob Olm Chiton) {
         assert!(MOBS.contains(&k) && all.did(k, Done::Seen) && !makeup(k, false).of.is_empty(), "{k:?}");
         // Whoever can lose something or bleed comes apart, or their page would keep quiet about it.
         let a = gem_matter::anatomy(ether::figure(k));
         assert!(ether::parts(k) || a.organs.is_empty() && a.bleeds.is_none() && !a.hard, "{k:?} is missing from `parts`");
         for o in a.organs { assert!(all.lost.contains(&(k, o.can)), "{k:?} {:?}", o.can); }
     }
-    for s in all!(Stuff: Bone Iron Flesh Cloth Wood Stone Gold Gem Ember Ether Ash Water Blood Oil Tallow Slag Bile Ice Creeper Fungus Clinker) {
+    for s in all!(Stuff: Bone Iron Flesh Cloth Wood Stone Gold Gem Ember Ether Ash Water Blood Oil Tallow Slag Bile Ice Creeper Fungus Clinker Leaf) {
         assert!(all.stuffs.contains(&s), "{s:?}");
         assert!(Trait::ALL.into_iter().any(|t| t.shows(s)) || gem_matter::bank::MEETINGS.iter().any(|m| codex::concerns(s, m)), "{s:?} does nothing that can be seen");
     }
