@@ -115,8 +115,16 @@ fn lightning_burns_the_top_of_it_and_leaves_the_rest() {
     let (left, all) = (left(&w) as f32, top as f32);
     assert!(left < all * 0.97 && left > all * 0.5, "{left} of {all}");
     let p = w.prop(i).unwrap();
-    let scar = slots.iter().enumerate().filter(|(k, s)| s.stuff == Stuff::Wood && (!p.body.skin[*k].held || p.body.stain(*k).char > 200)).count();
-    println!("{scar} grains of wood black or gone, {} still warm", p.body.warm);
+    // Black or gone, by where it is: at the foot, where the ground burnt too, and over that, where only the strike came by.
+    let mut pose = vec![];
+    gem_matter::pose(Figure::ElderBroad, gem_matter::Act::Idle, 0., &mut pose);
+    let (mut foot, mut up, mut wood) = (0, 0, 0);
+    for (k, s) in slots.iter().enumerate().filter(|s| s.1.stuff == Stuff::Wood) {
+        let high = pose[s.part as usize].put(s.at).2 > 2.2;
+        wood += high as u32;
+        if !p.body.skin[k].held || p.body.stain(k).char > 200 { if high { up += 1 } else { foot += 1 } }
+    }
+    println!("{up} of {wood} grains of wood black or gone over the foot, {foot} at it");
     assert!(p.body.hot == 0, "it goes out");
-    assert!(scar > 300 && scar < 8000, "it runs down through the wood: {scar}");
+    assert!(up > 200 && up < wood / 5, "it runs down through the wood, and no further round it: {up} of {wood}");
 }

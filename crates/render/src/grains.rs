@@ -73,10 +73,10 @@ const HAND: u32 = 4;
 const SICK: u32 = 4;
 /// And from here up, how wet it is, 0 to 255.
 const WET: u32 = 8;
-/// How much less wide than the rest the grains of a trunk are, in thirtieths: 0 to 15.
-const SLIM: u32 = 20;
 /// How wide awake what shines in it is, 0 to 15.
 const WAKES: u32 = 16;
+/// How much less wide than the rest the grains of a trunk are, in thirtieths: four bits, as the last has. The four under `WET` are the poison's.
+const SLIM: u32 = 20;
 /// And how its leaves are: 0 says nothing of them, and they are green; else a 127th for each step from the bud on, and one.
 const LEAF: u32 = 24;
 fn leafy(k: f32) -> u32 { if k == 1. { 0 } else { (1 + (k.clamp(0., 2.) * 127.).round() as u32) << LEAF } }
@@ -112,7 +112,7 @@ fn gloss(s: Stuff) -> u8 { s.row().gloss }
 /// Over the four bits of gloss: whether its light answers whoever is near, and how much bigger than the rest it is, in quarters.
 /// The top bit of a slot's second number, over the number of its part: a leaf or a twig, seen from both sides.
 const THIN: u32 = 1 << 31;
-fn shape(s: &Slot) -> u32 { (s.stuff.row().stirs > 0.) as u32 * 16 | (((s.big - 1.) * 4.).round() as u32).min(7) * 32 }
+fn shape(s: &Slot) -> u32 { ((s.stuff.row().stirs > 0.) as u32) << 4 | (((s.big - 1.) * 4.).round() as u32).min(7) << 5 }
 /// The half of a doorway's stones that stands inside the passage, a tile from its middle, lies in the plane of the walls
 /// there or a hair behind it, and would show through them in broken lines. The half towards the room stays.
 fn buried(f: Figure, s: &Slot) -> bool { f == Figure::Frame && (0.96..1.09).contains(&s.at.0.abs()) && s.at.1 < 0.02 }
@@ -241,7 +241,7 @@ impl Grains {
             // What is grown is drawn by any number of them, of its trunk by more.
             if gem_matter::tree::is(f) { order.sort_by_key(|&i| (slots[i as usize].core, (i.wrapping_mul(0x9e37_79b1) as f32 / if is_stem(&slots[i as usize]) { STEM } else { 1. }) as u32, i)); }
             // Of the first of them, the first sixteenth again stands for all.
-            else { order.sort_by_key(|&i| (rank(i) as u32) << 2 | (whim(i as usize) * 4096.) as u32 & 3); }
+            else { order.sort_by_key(|&i| rank(i) << 2 | (whim(i as usize) * 4096.) as u32 & 3); }
             let at = self.slots.len() as u32;
             let mut to = vec![0; slots.len()];
             for (j, &i) in order.iter().enumerate() {
