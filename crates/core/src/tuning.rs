@@ -629,3 +629,23 @@ pub mod beings {
     pub const EATS_EDGE: f32 = 2.5;
     pub const SPLITS_APART: f32 = 0.45;
 }
+
+/// Relics that do something to matter, what delvers bring of it, and what the shopkeeper is short of.
+pub mod wares {
+    /// How many times as far a stuff goes with the hook.
+    pub const HOOK_GOES: u16 = 2;
+    /// A shove with the glove: how far ahead the cold is, how far about that place it goes, and how many seconds of cold it is.
+    pub const GLOVE_REACH: f32 = 1.3;
+    pub const GLOVE_WIDE: f32 = 1.1;
+    pub const GLOVE_SECS: f32 = 20.;
+    /// How far off a blow with the pommel puts its spark, and how far about it what is brittle splits.
+    pub const FLINT_REACH: f32 = 1.1;
+    pub const SPLIT_REACH: f32 = 1.1;
+    /// A commission: grains of one stuff, the gems for it, and how many times that much has to be on the floor before he asks. The
+    /// share of a body that comes to hand when it is dead. How far down one looks to hand it over, when he could do something else.
+    pub const ASKS: u16 = 150;
+    pub const PAYS: i32 = 2;
+    pub const PLENTY: f32 = 3.;
+    pub const BODIES: f32 = 0.5;
+    pub const LOOKS_DOWN: f32 = -0.45;
+}

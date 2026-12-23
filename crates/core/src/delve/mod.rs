@@ -12,7 +12,7 @@ mod relief;
 mod score;
 pub mod shapes;
 
-use crate::map::{Floor, Options};
+use crate::map::Floor;
 use crate::rng::Rng;
 pub use dress::lit;
 pub(crate) use relief::clad;
@@ -21,13 +21,13 @@ pub use score::{Metrics, measure, rate};
 /// Floors to choose between.
 const CANDIDATES: usize = 3;
 
-pub fn floor(seed: u32, depth: u32, opts: Options) -> Floor {
+pub fn floor(seed: u32, depth: u32) -> Floor {
     let mut n = 0;
     loop {
         let mut made = vec![];
         for _ in 0..CANDIDATES + 3 {
             if made.len() == CANDIDATES { break; }
-            if let Some(f) = attempt(seed, depth, opts, n) { let m = measure(&f); if !score::dull(&f, &m) { made.push((rate(&f, &m), f)); } }
+            if let Some(f) = attempt(seed, depth, n) { let m = measure(&f); if !score::dull(&f, &m) { made.push((rate(&f, &m), f)); } }
             n += 1;
         }
         made.sort_by(|a, b| b.0.total_cmp(&a.0));
@@ -37,11 +37,11 @@ pub fn floor(seed: u32, depth: u32, opts: Options) -> Floor {
 }
 
 /// One candidate, or nothing if the pieces would not fit. Public so that tests can see how often they do.
-pub fn attempt(seed: u32, depth: u32, opts: Options, n: u32) -> Option<Floor> {
+pub fn attempt(seed: u32, depth: u32, n: u32) -> Option<Floor> {
     let mut rng = Rng::named(seed, &format!("floor{depth}:{n}"));
-    let m = (0..200).find_map(|_| mission::Mission::draft(depth, opts, &mut rng))?;
+    let m = (0..200).find_map(|_| mission::Mission::draft(depth, &mut rng))?;
     let mut p = layout::build(seed, depth, m, &mut rng)?;
-    dress::furnish(&mut p, opts, rng)?;
+    dress::furnish(&mut p, rng)?;
     relief::sculpt(&mut p, &mut Rng::named(seed, &format!("relief{depth}:{n}")));
     Some(p.f)
 }

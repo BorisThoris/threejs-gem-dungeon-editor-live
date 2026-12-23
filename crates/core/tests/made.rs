@@ -6,7 +6,7 @@ use gem_core::*;
 use gem_matter::{Stuff, bank};
 
 const SEEDS: u32 = 400;
-fn floors() -> impl Iterator<Item = Floor> { (0..SEEDS).flat_map(|s| (1..=tuning::FLOORS).map(move |d| Floor::generate(s.wrapping_mul(0x9e37_79b1), d, Options::default()))) }
+fn floors() -> impl Iterator<Item = Floor> { (0..SEEDS).flat_map(|s| (1..=tuning::FLOORS).map(move |d| Floor::generate(s.wrapping_mul(0x9e37_79b1), d))) }
 fn opened(f: &Floor) -> World { World::lab_on(f.clone()) }
 fn deep(w: &World, s: Stuff) -> f32 { w.pools.cells.iter().filter(|c| c.stuff == s).map(|c| c.deep).sum() }
 fn saw(w: &World, e: Ev) -> bool { w.events.iter().any(|x| x.kind == e) }

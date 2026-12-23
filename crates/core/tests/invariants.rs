@@ -1,18 +1,18 @@
 //! Promises the numbers and the generator make, held across many seeds.
-use gem_core::map::{Floor, Options};
+use gem_core::map::Floor;
 use gem_core::tuning::*;
 
 #[test]
 fn every_floor_keeps_its_promises() {
-    for seed in 0..400 { for depth in 1..=FLOORS { Floor::generate(seed * 7919, depth, Options { tally: seed % 3 == 0, hoard: seed % 5 == 0 }).audit().unwrap(); } }
+    for seed in 0..400 { for depth in 1..=FLOORS { Floor::generate(seed * 7919, depth).audit().unwrap(); } }
 }
 
 #[test]
 fn a_seed_is_a_dungeon() {
-    let (a, b) = (Floor::generate(42, 2, Options::default()), Floor::generate(42, 2, Options::default()));
+    let (a, b) = (Floor::generate(42, 2), Floor::generate(42, 2));
     assert_eq!(a.tiles, b.tiles);
     assert_eq!(a.things.len(), b.things.len());
-    assert_ne!(a.tiles, Floor::generate(43, 2, Options::default()).tiles);
+    assert_ne!(a.tiles, Floor::generate(43, 2).tiles);
 }
 
 #[test]

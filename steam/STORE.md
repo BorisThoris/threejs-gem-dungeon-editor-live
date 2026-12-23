@@ -77,12 +77,13 @@ hiding a room.
 
 **Five ways to go down.**
 
-A Vagrant with nothing and no debts. A Tomb Robber who opens with two gems
-on a floor that already knows them. A Ratcatcher who knows every device on
-sight and has one life fewer. A Courier with a relic nobody else starts
-with and a smaller satchel. A
-Pilgrim with four lives, whom the dungeon minds twice as much. None of
-them is the easy one, and all of them are there from the first run.
+A Vagrant with nothing and no debts. A Tomb Robber with a gemstone edge,
+a lantern that leaks and a floor that already knows them. A Ratcatcher
+who knows every device on sight and has one life fewer. A Courier with a
+relic nobody else starts with and a smaller satchel. A Pilgrim with four
+lives and the knack of mending, whom the dungeon minds twice as much.
+None of them is the easy one, and all of them are there from the first
+run.
 
 ## Features list (short bullets for the page)
 

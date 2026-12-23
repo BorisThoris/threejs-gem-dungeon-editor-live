@@ -103,17 +103,21 @@ impl World {
     fn about_spot(&self, at: Spot, x: f32, y: f32, r: f32) -> bool { (x - at.x).hypot(y - at.y) < r && clear(&self.floor, at.x, at.y, x, y, false) }
 
     // ------------------------------------------------------------ Set
-    fn set_still(&mut self, at: Spot) -> Result<(), String> {
+    fn set_still(&mut self, at: Spot) -> Result<(), String> { if self.still((at.x, at.y), SET_REACH, SET_SECS, f32::MAX) { Ok(()) } else { Err(Power::Set.nothing().into()) } }
+    /// `secs` of cold at once within `r` of a place and on the way to it, and on a shut door no further off than `arm`. Says
+    /// whether it found anything.
+    pub(crate) fn still(&mut self, (x, y): (f32, f32), r: f32, secs: f32, arm: f32) -> bool {
+        let at = Spot { x, y, mob: None };
         let mut any = false;
         let frozen = |w: &World| w.pools.cells.iter().filter(|c| c.stuff.row().warmth.melts.is_some()).count();
         // Along the way there as well: what is frozen can be walked on.
         let (was, x, y) = (frozen(self), self.player.x, self.player.y);
         let far = (at.x - x).hypot(at.y - y);
-        for k in 1..=(far / 0.6) as i32 { let u = k as f32 * 0.6 / far; self.frost(x + (at.x - x) * u, y + (at.y - y) * u, SET_PATH, SET_SECS); }
-        self.frost(at.x, at.y, SET_REACH, SET_SECS);
+        for k in 1..=(far / 0.6) as i32 { let u = k as f32 * 0.6 / far; self.frost(x + (at.x - x) * u, y + (at.y - y) * u, SET_PATH, secs); }
+        self.frost(at.x, at.y, r, secs);
         any |= frozen(self) > was;
         // What glows goes hard.
-        let mut hot: Vec<(u32, f32)> = self.pools.cells.iter().filter(|c| sears(c.stuff)).map(|c| (c.at, c.deep)).filter(|c| { let p = self.pools.spot(c.0); self.about_spot(at, p.0, p.1, SET_REACH) }).collect();
+        let mut hot: Vec<(u32, f32)> = self.pools.cells.iter().filter(|c| sears(c.stuff)).map(|c| (c.at, c.deep)).filter(|c| { let p = self.pools.spot(c.0); self.about_spot(at, p.0, p.1, r) }).collect();
         hot.sort_unstable_by_key(|c| c.0);
         for (cell, deep) in &hot {
             let (cx, cy) = self.pools.spot(*cell);
@@ -123,7 +127,7 @@ impl World {
         any |= !hot.is_empty();
         for i in 0..self.fires.len() {
             let (fx, fy) = (self.fires[i].x as f32 + 0.5, self.fires[i].y as f32 + 0.5);
-            if self.fires[i].fuel <= 0. || !self.about_spot(at, fx, fy, SET_REACH + 0.5) { continue; }
+            if self.fires[i].fuel <= 0. || !self.about_spot(at, fx, fy, r + 0.5) { continue; }
             (self.fires[i].fuel, self.fires[i].heat) = (0., 0.);
             self.sim.doused.push((fx as i32, fy as i32));
             self.steam(fx, fy);
@@ -132,16 +136,16 @@ impl World {
         for i in 0..self.floor.things.len() {
             let t = &self.floor.things[i];
             // A fuse that is out stays out; it can be lit by nobody.
-            if t.gone || t.kind != ThingKind::Bomb || !t.on || !self.about_spot(at, t.x, t.y, SET_REACH) { continue; }
+            if t.gone || t.kind != ThingKind::Bomb || !t.on || !self.about_spot(at, t.x, t.y, r) { continue; }
             self.floor.things[i].on = false;
             any = true;
         }
         let mut mobs = std::mem::take(&mut self.mobs);
-        for m in mobs.iter_mut().filter(|m| m.fightable() && m.h < 1.6) { if self.about_spot(at, m.x, m.y, SET_REACH) { any |= self.chill_body(m); } }
+        for m in mobs.iter_mut().filter(|m| m.fightable() && m.h < 1.6) { if self.about_spot(at, m.x, m.y, r) { any |= self.chill_body(m); } }
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
         // The damp in a shut door holds it to its frame.
-        if let Some(i) = self.door_in_line(|d| d.kind == DoorKind::Door && !d.locked && !d.broken && !d.barred && d.open < 0.5) && !self.sim.iced.iter().any(|d| d.0 == i) {
+        if let Some(i) = self.door_in_line(|d| d.kind == DoorKind::Door && !d.locked && !d.broken && !d.barred && d.open < 0.5 && { let c = d.center(); (c.0 - x).hypot(c.1 - y) < arm }) && !self.sim.iced.iter().any(|d| d.0 == i) {
             let (cx, cy) = self.floor.doors[i].center();
             if !self.mobs.iter().any(|m| m.walks() && !m.gone && (m.x - cx).hypot(m.y - cy) < 0.7) {
                 self.sim.iced.push((i, self.time + DOOR_ICED));
@@ -151,10 +155,10 @@ impl World {
                 any = true;
             }
         }
-        if any { Ok(()) } else { Err(Power::Set.nothing().into()) }
+        any
     }
     /// Cold through and through: iron on it is brittle, fire on it is out, nothing runs out of it, and it needs a moment.
-    fn chill_body(&mut self, m: &mut Mob) -> bool {
+    pub(crate) fn chill_body(&mut self, m: &mut Mob) -> bool {
         if !parts(m.kind) { return false; }
         let f = m.figure();
         let p = plan(f);
@@ -307,6 +311,7 @@ impl World {
     }
     fn pays(&mut self, s: Option<Stuff>, n: u16) -> Result<(), String> {
         let Some(s) = s else { return Ok(()) };
+        let n = n.div_ceil(self.thrift());
         if self.player.craft.store.spend(s, n) { self.sim.owing[s as usize] = self.sim.owing[s as usize].saturating_sub(n as u32); return Ok(()); }
         Err(format!("That takes a good handful of {}, and you have not enough.", s.row().name))
     }
@@ -370,15 +375,16 @@ impl World {
     }
     /// The player's own things, dearest first.
     fn mend_own(&mut self) -> Result<(), String> {
+        let takes = MEND_TAKES.div_ceil(self.thrift());
         if self.player.gear.cracked { self.player.gear.cracked = false; return Ok(()); }
         if let Some((f, b)) = &mut self.player.gear.plates && b.worn < b.clad {
             let p = plan(*f);
             let stuff = p.slots.iter().find(|s| s.worn).map_or(Stuff::Iron, |s| s.stuff);
             let gaps: Vec<usize> = (0..b.skin.len()).filter(|i| p.slots[*i].worn && !b.skin[*i].held).collect();
-            if self.player.craft.store.spend(stuff, MEND_TAKES) {
+            if self.player.craft.store.spend(stuff, takes) {
                 let n = gaps.len().min((b.clad as f32 * PLATES_REGROW).ceil() as usize);
                 for &i in &gaps[..n] { b.put(p, i, fresh(&p.slots[i], 0.)); }
-                self.sim.owing[stuff as usize] += (n as u32).saturating_sub(MEND_TAKES as u32);
+                self.sim.owing[stuff as usize] += (n as u32).saturating_sub(takes as u32);
                 return Ok(());
             }
             return Err("That takes a good handful of iron, and you have not enough.".into());

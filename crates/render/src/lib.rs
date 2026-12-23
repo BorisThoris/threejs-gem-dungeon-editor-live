@@ -24,7 +24,7 @@ use camera::{Camera, FAR, NEAR};
 use fx::Fx;
 use gem_art::Atlas;
 use gem_core::inspect::Lens;
-use gem_core::map::{Biome, Floor, Options};
+use gem_core::map::{Biome, Floor};
 use gem_core::{Event, View, World};
 use gem_ui::{Settings, Tex, UiFrame};
 use gpu::{Globals, Gpu, Targets, UiQuad};
@@ -141,7 +141,7 @@ impl Renderer {
         // --- what there is to see
         if self.on_title != world.is_none() { self.on_title = world.is_none(); self.fx.clear(); self.cam.forget(); self.hands.forget(); }
         if world.is_none() && self.title.is_none() {
-            let mut f = Floor::generate(7, 3, Options::default());
+            let mut f = Floor::generate(7, 3);
             for d in &mut f.doors { if d.kind != gem_core::map::DoorKind::Crack { d.open = 1.; } }
             let path = camera::wander(&f);
             self.title = Some((f, path));

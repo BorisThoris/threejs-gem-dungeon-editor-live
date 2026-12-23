@@ -2,7 +2,7 @@
 //! on the other, so there are always two ways to go; every further branch is an ear that leaves the graph and comes
 //! back to it. Only a room that asks a price (vault, hoard, arena, secret) may be a dead end.
 
-use crate::map::{Biome, Options, RoomKind};
+use crate::map::{Biome, RoomKind};
 use crate::rng::Rng;
 
 /// Which side of the floor's central choice a room is on.
@@ -37,7 +37,7 @@ pub fn distances(links: &[Vec<usize>], from: usize) -> Vec<i32> {
 }
 
 impl Mission {
-    pub fn draft(depth: u32, opts: Options, rng: &mut Rng) -> Option<Mission> {
+    pub fn draft(depth: u32, rng: &mut Rng) -> Option<Mission> {
         let (cols, rows) = match depth { 1 => (4, 4), 2 => (5, 4), _ => (5, 5) };
         let mut m = Mission { nodes: vec![], links: vec![], exit: 0, cols, rows };
         let plan = rng.int(0, 9);
@@ -102,7 +102,7 @@ impl Mission {
         }
         m.measure();
         if m.nodes[exit].dist < 2 + depth.min(2) as i32 { return None; }
-        m.cast(depth, opts, rng)?;
+        m.cast(depth, rng)?;
         m.measure();
         m.settle(depth, rng);
         Some(m)
@@ -174,7 +174,7 @@ impl Mission {
     }
 
     /// Gives every room its part. Traps, puzzles and rests go to rooms on a loop, so none of them can become a cage.
-    fn cast(&mut self, depth: u32, opts: Options, rng: &mut Rng) -> Option<()> {
+    fn cast(&mut self, depth: u32, rng: &mut Rng) -> Option<()> {
         use RoomKind::*;
         let exit = self.exit;
         /// The best plain room for a part, by a score of its own.
@@ -207,7 +207,7 @@ impl Mission {
         rng.shuffle(&mut hosts);
         hosts.sort_by_key(|&i| (self.nodes[i].links.len() > 2) as i32);
         let mut spurs = vec![Vault, Arena];
-        for p in if opts.tally { [0.95, 0.8] } else { [0.35 + depth as f32 * 0.15, 0.] } { if rng.chance(p) { spurs.push(Treasure); } }
+        for p in [0.35 + depth as f32 * 0.15, 0.] { if rng.chance(p) { spurs.push(Treasure); } }
         for kind in spurs {
             let near = if kind == Arena { 2 } else { 1 };
             let on_loop = |n: &Node, _: bool| if n.links.len() == 2 && n.dist > 1 { 1. } else { -9. };

@@ -61,7 +61,7 @@ impl World {
     /// from its middle as the middle can be seen from.
     pub fn lab_kind(seed: u32, kind: RoomKind) -> World {
         let (mut w, r) = if kind == RoomKind::Boss { (World::lab_on(Floor::crown_chamber(seed)), 0) } else {
-            let (f, r) = (0..).find_map(|k: u32| { let f = Floor::generate(seed.wrapping_add(k / 3), k % 3 + 1, Options::default()); let r = f.rooms.iter().position(|r| r.kind == kind)?; Some((f, r)) }).expect("every kind is somewhere");
+            let (f, r) = (0..).find_map(|k: u32| { let f = Floor::generate(seed.wrapping_add(k / 3), k % 3 + 1); let r = f.rooms.iter().position(|r| r.kind == kind)?; Some((f, r)) }).expect("every kind is somewhere");
             (World::lab_on(f), r)
         };
         w.mobs.retain(|m| m.room == r as i32 && m.kind != MobKind::Warden);

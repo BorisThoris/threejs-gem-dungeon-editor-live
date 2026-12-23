@@ -138,11 +138,6 @@ pub fn is_breakable(k: ThingKind) -> bool { matches!(k, ThingKind::Barrel | Thin
 /// Has a flame of its own to light a blade at, and to be knocked over.
 pub fn is_alight(t: &Thing) -> bool { t.kind == ThingKind::Torch || matches!(t.kind, ThingKind::Brazier | ThingKind::Cauldron) && t.on }
 
-#[derive(Clone, Copy, Default, PartialEq)]
-pub struct Options { /// Foreman's Tally: more paying rooms.
-    pub tally: bool, /// The Full Count: the vault is a hoard.
-    pub hoard: bool }
-
 impl Floor {
     #[inline]
     pub fn idx(&self, x: f32, y: f32) -> usize { (y.floor() as i32 * self.w + x.floor() as i32).clamp(0, self.w * self.h - 1) as usize }
@@ -154,7 +149,7 @@ impl Floor {
     pub fn ground_at(&self, x: f32, y: f32) -> f32 { self.ground[self.idx(x, y)] }
 
     /// The best of several layouts, every one of which passes its own audit. See `delve`.
-    pub fn generate(seed: u32, depth: u32, opts: Options) -> Floor { crate::delve::floor(seed, depth, opts) }
+    pub fn generate(seed: u32, depth: u32) -> Floor { crate::delve::floor(seed, depth) }
 
     /// Walls go wherever solid ground touches floor, and flags follow the tiles.
     pub(crate) fn wall_up(&mut self) {

@@ -25,7 +25,7 @@ fn walk(f: &Floor, from: (f32, f32), not: impl Fn(usize) -> bool) -> Vec<bool> {
 fn no_wall_that_falls_is_a_way_past_anything() {
     let (mut places, mut bare, mut floors) = (0, 0, 0);
     for n in 0..300 { for depth in 1..=FLOORS {
-        let mut f = Floor::generate(seed(n), depth, Options { tally: n % 3 == 0, hoard: n % 5 == 0 });
+        let mut f = Floor::generate(seed(n), depth);
         let at = format!("seed {} depth {depth}", seed(n));
         let was = f.clone();
         let weak = weak_spots(&f);

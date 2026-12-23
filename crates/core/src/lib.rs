@@ -35,6 +35,7 @@ pub mod state;
 pub mod stress;
 pub mod tries;
 pub mod tuning;
+pub mod wares;
 pub mod wet;
 pub mod why;
 

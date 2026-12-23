@@ -8,7 +8,7 @@ use super::relief::HALL;
 use super::mission::{Lane, distances};
 use super::shapes::{is_hung, is_wall};
 use crate::data::WRITINGS;
-use crate::map::{is_hung as on_wall, Biome, DoorKind, Goods, MobKind, Options, Puzzle, RoomKind, Spawn, Thing, ThingKind, Tile, SOLID, is_solid};
+use crate::map::{is_hung as on_wall, Biome, DoorKind, Goods, MobKind, Puzzle, RoomKind, Spawn, Thing, ThingKind, Tile, SOLID, is_solid};
 use crate::nav::clear;
 use crate::rng::Rng;
 use crate::tuning::{FLOORS, SPARE_GEMS};
@@ -26,21 +26,21 @@ pub struct Dresser<'a> {
     doors: Vec<Vec<(i32, i32)>>, seen: Vec<u32>, pass: u32,
 }
 
-pub fn furnish(p: &mut Plot, opts: Options, rng: Rng) -> Option<()> {
+pub fn furnish(p: &mut Plot, rng: Rng) -> Option<()> {
     let n = p.f.tiles.len();
     let mut doors = vec![vec![]; p.f.rooms.len()];
     for d in &p.f.doors { doors[d.room].extend(if d.across { [(d.x, d.y), (d.x, d.y + 1)] } else { [(d.x, d.y), (d.x + 1, d.y)] }); }
     let depth = p.f.depth;
-    Dresser { p, rng, depth, taken: vec![false; n], kept: vec![false; n], trap: vec![false; n], marks: vec![], doors, seen: vec![0; n], pass: 0 }.run(opts)
+    Dresser { p, rng, depth, taken: vec![false; n], kept: vec![false; n], trap: vec![false; n], marks: vec![], doors, seen: vec![0; n], pass: 0 }.run()
 }
 
 impl Dresser<'_> {
-    fn run(&mut self, opts: Options) -> Option<()> {
+    fn run(&mut self) -> Option<()> {
         let rooms = self.p.f.rooms.len();
-        for r in 0..rooms { self.draw(r, opts)?; }
+        for r in 0..rooms { self.draw(r)?; }
         self.kindle();
         for r in 0..rooms { self.wear(r); }
-        self.riches(opts)?;
+        self.riches()?;
         self.people()?;
         self.stock();
         for k in 0..self.p.ways.len() { self.passage(k); }
@@ -190,7 +190,7 @@ impl Dresser<'_> {
         base * match self.depth { 1 => 1.1, 2 => 0.85, _ => 0.6 }
     }
 
-    fn draw(&mut self, r: usize, opts: Options) -> Option<()> {
+    fn draw(&mut self, r: usize) -> Option<()> {
         let g = self.p.grids[r].clone();
         let (ox, oy) = (self.p.f.rooms[r].x - 1, self.p.f.rooms[r].y - 1);
         let glow = self.glow(r);
@@ -294,7 +294,7 @@ impl Dresser<'_> {
             for (x, y) in self.marks_in(r, b'c') { self.put(r, Chest, x, y); }
             let mut at = self.marks_in(r, b'$');
             self.rng.shuffle(&mut at);
-            for (x, y) in at.into_iter().take(if opts.hoard { 5 } else { 2 }) { self.put(r, Gem, x, y); }
+            for (x, y) in at.into_iter().take(2) { self.put(r, Gem, x, y); }
         }
         if self.kind(r) == Secret {
             for (x, y) in self.marks_in(r, b'c') { self.put(r, Chest, x, y); }
@@ -399,12 +399,12 @@ impl Dresser<'_> {
     }
 
     // ------------------------------------------------------------ what there is to want
-    fn riches(&mut self, opts: Options) -> Option<()> {
+    fn riches(&mut self) -> Option<()> {
         let f = &self.p.f;
         let rooms = f.rooms.len();
         let links: Vec<Vec<usize>> = f.rooms.iter().map(|r| r.links.clone()).collect();
         let from: Vec<Vec<i32>> = (0..rooms).map(|r| distances(&links, r)).collect();
-        let want = f.toll + SPARE_GEMS + self.rng.int(0, 1) + opts.tally as i32;
+        let want = f.toll + SPARE_GEMS + self.rng.int(0, 1);
         let toll = f.toll;
         // Gems go one at a time to whichever room is dearest and least served, so no single walk pays the door.
         let payers: Vec<usize> = (0..rooms).filter(|&r| matches!(self.kind(r), Normal | Treasure | Trap | Shrine)).collect();

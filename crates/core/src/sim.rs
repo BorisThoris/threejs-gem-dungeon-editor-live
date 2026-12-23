@@ -26,6 +26,8 @@ pub struct Hidden {
     pub bought: [bool; 4], pub heat_band: usize,
     /// It is the room for trying things in, where nobody is hunted.
     pub lab: bool,
+    /// What the shopkeeper is short of on this floor.
+    pub commission: Option<crate::wares::Commission>,
     pub books_used: bool, pub draft_at: f32, pub next_id: u32,
     pub plate_under: Option<usize>, pub door_shut_at: Vec<f32>, pub beat_t: f32, pub same_side: u32,
     pub lure_key: (usize, u32), pub nest_rev: u32, pub lore_seed: u32, pub checkpoint: String,
@@ -57,7 +59,7 @@ pub struct Hidden {
 }
 /// A floor that is being drawn. A copy of the world draws its own.
 #[derive(Default)]
-pub struct Below(pub Option<((u32, u32, Options), std::thread::JoinHandle<Floor>)>);
+pub struct Below(pub Option<((u32, u32), std::thread::JoinHandle<Floor>)>);
 impl Clone for Below { fn clone(&self) -> Below { Below(None) } }
 #[derive(Clone, Copy)]
 pub struct Noise { pub x: f32, pub y: f32, pub r: f32, pub mine: bool }
@@ -76,10 +78,11 @@ impl World {
             lives: d.lives, max_lives: d.lives, gems: d.gems, items: d.items.to_vec(), slots: d.slots, relics: d.relics.to_vec(),
             weapons: vec![Weapon::Sword, Weapon::Pistol], charges: CHARGES_START, oil: OIL_START, lamp_up: true, raise: 1., face: std::f32::consts::FRAC_PI_2,
             known: if delver == Delver::Ratcatcher { Item::ALL.iter().copied().filter(|i| i.info().family == Family::Device).collect() } else { vec![] },
+            gear: crate::gear::Gear::brought(&d.kit), craft: crate::craft::Craft::brought(&d.kit), ether: d.kit.ether,
             ..Default::default()
         };
         let mut w = World {
-            seed, cycle: 0, delver, floor: Floor::generate(seed, 1, Options::default()), depth: 1, phase: Phase::Play, phase_t: 0., time: 0., dwell: 0.,
+            seed, cycle: 0, delver, floor: Floor::generate(seed, 1), depth: 1, phase: Phase::Play, phase_t: 0., time: 0., dwell: 0.,
             player, grains: vec![], fires: vec![], building: Default::default(), pools: Default::default(), props: vec![], lost: vec![], met: 0, growth: Default::default(), mobs: vec![], lights: vec![], alarm: 0., heat: 0., warden_says: "", toll: 0, prompt: None, notice: String::new(), notice_at: -99.,
             mapped: false, lore: lore_for(seed), arena: None, boss: None, memory: None, stats: Stats::default(), ended_by: "", deeds: vec![], events: vec![], sim: Hidden::default(),
         };
@@ -92,9 +95,8 @@ impl World {
     /// Opens a floor: fresh ground, the toll it will ask, and the alarm this delver brings with them.
     pub(crate) fn enter(&mut self, depth: u32) {
         self.depth = depth;
-        let opts = self.options(depth);
         let floor = if depth > FLOORS { Floor::crown_chamber(self.seed) } else {
-            match self.sim.below.0.take() { Some((of, made)) if of == (self.seed, depth, opts) => made.join().ok(), _ => None }.unwrap_or_else(|| Floor::generate(self.seed, depth, opts))
+            match self.sim.below.0.take() { Some((of, made)) if of == (self.seed, depth) => made.join().ok(), _ => None }.unwrap_or_else(|| Floor::generate(self.seed, depth))
         };
         self.open(floor);
     }
@@ -164,17 +166,17 @@ impl World {
         self.emit(Ev::FloorStart, self.player.x, self.player.y, depth as f32);
         self.rebuild();
         self.light_up();
+        self.commission();
         self.write_checkpoint();
     }
 
-    fn options(&self, depth: u32) -> Options { let relics = &self.player.relics; Options { tally: depth > 1 && relics.contains(&Relic::Tally), hoard: Pair::FullCount.held(relics) } }
     /// Drawing a floor takes several frames, so the next one is begun beside the game when the player finds the way down.
-    /// A floor is its seed and options and nothing else: whether this is done, or when it is ready, changes nothing.
+    /// A floor is its seed and depth and nothing else: whether this is done, or when it is ready, changes nothing.
     fn look_below(&mut self) {
         // The web has one thread; there it is drawn on the way down.
         if cfg!(target_arch = "wasm32") || self.depth >= FLOORS || self.sim.below.0.is_some() || self.player.room != self.floor.exit_room as i32 { return; }
-        let of = (self.seed, self.depth + 1, self.options(self.depth + 1));
-        self.sim.below.0 = std::thread::Builder::new().spawn(move || Floor::generate(of.0, of.1, of.2)).ok().map(|t| (of, t));
+        let of = (self.seed, self.depth + 1);
+        self.sim.below.0 = std::thread::Builder::new().spawn(move || Floor::generate(of.0, of.1)).ok().map(|t| (of, t));
     }
 
     pub(crate) fn spawn(&mut self, kind: MobKind, x: f32, y: f32) -> &mut Mob {
@@ -211,8 +213,8 @@ impl World {
         if was < ALARM_HUNTS && self.alarm >= ALARM_HUNTS { self.say("The Warden has your scent now."); }
     }
     pub fn band(&self) -> usize { if self.time < self.player.gloom_until { 4 } else { band_for(self.player.oil, self.player.lamp_up && self.player.raise >= 1.) } }
-    pub fn sees_veins(&self) -> bool { self.band() >= if self.player.relics.contains(&Relic::Hood) { 2 } else { 3 } }
-    pub fn sees_cracks(&self) -> bool { self.band() >= if Pair::LongDark.held(&self.player.relics) { 3 } else { 4 } }
+    pub fn sees_veins(&self) -> bool { self.band() >= 3 }
+    pub fn sees_cracks(&self) -> bool { self.band() >= 4 }
     pub fn knows(&self, i: Item) -> bool { self.player.known.contains(&i) }
     fn know(&mut self, i: Item) {
         if self.knows(i) { return; }
@@ -412,7 +414,7 @@ impl World {
         if first { self.stats.rooms += 1; }
         self.emit(Ev::EnterRoom, self.player.x, self.player.y, id as f32);
         if first && self.dwell > 1. { match self.floor.rooms[id].kind {
-            RoomKind::Shop => self.say("A man with a counter, this far down. He does not ask."),
+            RoomKind::Shop => self.say(match self.wanted() { Some(c) => format!("A man with a counter, this far down. He is short of {}.", c.stuff.row().name), None => "A man with a counter, this far down. He does not ask.".into() }),
             RoomKind::Arena => self.say("A plinth, and two gems on it. The floor around it is scored in circles."),
             RoomKind::Exit if self.depth == FLOORS => self.say("The stair is kept."),
             RoomKind::Exit => self.say(format!("The way down. The door asks {}.", self.toll)),
@@ -500,7 +502,7 @@ impl World {
             let a = dy.atan2(dx);
             let cut = if shove { Cut::None } else { self.aimed(a, thrust) };
             self.wound(m, damage, a, if shove { 1.6 } else { 0.35 * self.heft() }, cut);
-            if !shove { self.coat_lands(m, lit); }
+            if !shove { self.coat_lands(m, lit); } else { self.cold_touch(m); }
             if !ether::parts(m.kind) { self.rang(m.figure()); }
             fire |= !shove && m.burning();
             if lit { self.kindle(m, 0.9); }
@@ -531,6 +533,7 @@ impl World {
         if !shove { self.growth_cut(reach, arc.to_radians()); }
         if any { self.noise(x, y, noise::HIT, true); }
         self.wear(any);
+        if shove { self.cold_hand(); }
         if fire { self.light_blade(); }
         if !shove { self.swept(reach, arc.to_radians(), any); }
     }
@@ -721,12 +724,12 @@ impl World {
                 let line = if deal { format!("Your iron key, and we are square: {name}") } else { format!("{price} gem{}{}: {name}", if price > 1 { "s" } else { "" }, after(price)) };
                 (line, deal || p.gems >= price)
             }
-            Shopkeeper => match self.service() {
-                Some(Service::Name(i)) => (format!("Have him name {} ({NAME_PRICE} gem)", self.name_of(i)), p.gems >= NAME_PRICE),
-                Some(Service::Lift(i)) => (format!("Have him lift {} ({LIFT_PRICE} gems)", self.name_of(i)), p.gems >= LIFT_PRICE),
-                Some(Service::Mend(what)) => (format!("Have him mend {what} ({} gem)", gear::MEND_PRICE), p.gems >= gear::MEND_PRICE),
-                None => ("He has nothing to tell you".into(), false),
-            },
+            Shopkeeper => self.counter(match self.service() {
+                Some(Service::Name(i)) => Some((format!("Have him name {} ({NAME_PRICE} gem)", self.name_of(i)), p.gems >= NAME_PRICE)),
+                Some(Service::Lift(i)) => Some((format!("Have him lift {} ({LIFT_PRICE} gems)", self.name_of(i)), p.gems >= LIFT_PRICE)),
+                Some(Service::Mend(what)) => Some((format!("Have him mend {what} ({} gem)", gear::MEND_PRICE), p.gems >= gear::MEND_PRICE)),
+                None => None,
+            }),
             _ => return None,
         })
     }
@@ -766,6 +769,9 @@ impl World {
             .or_else(|| p.items.iter().copied().find(|i| self.lore.charge[*i as usize] == Charge::Cursed).map(Service::Lift))
             .or_else(|| self.mending().map(|m| Service::Mend(m.0)))
     }
+
+    /// Whether there is something he does that can be paid for.
+    fn serves(&self) -> bool { self.service().is_some_and(|s| self.player.gems >= match s { Service::Name(_) => NAME_PRICE, Service::Lift(_) => LIFT_PRICE, Service::Mend(_) => gear::MEND_PRICE }) }
 
     pub(crate) fn take_gems(&mut self, n: i32, x: f32, y: f32) {
         self.player.gems += n;
@@ -809,9 +815,10 @@ impl World {
                 if self.player.relics.contains(&Relic::Chit) || self.band() == 2 && rng.chance(0.25) { found.push(roll_item(&mut rng, depth)); }
                 let names: Vec<String> = found.iter().map(|&i| self.name_of(i)).collect();
                 for item in found { self.give(item); }
+                let least = self.full_count().map_or(String::new(), |s| format!(" And {}, enough for an edge.", s.row().name));
                 let powder = rng.int(2, 4);
                 self.add_charges(powder);
-                self.say(format!("Inside: {}, and some powder.", names.join(", ")));
+                self.say(format!("Inside: {}, and some powder.{least}", names.join(", ")));
             }
             Brazier if t.on && self.forge().is_some() => {
                 let (_, n) = self.forge().expect("just asked");
@@ -858,6 +865,7 @@ impl World {
             Rattle => { self.floor.things[i].gone = true; self.give(Item::Rattle); }
             Stairs => self.descend(),
             Stand => self.buy(i),
+            Shopkeeper if self.hands_over(self.serves()) => self.hand_over(),
             Shopkeeper => match self.service() {
                 Some(Service::Name(item)) => { self.spend(NAME_PRICE); self.know(item); let n = item.info().name; self.say(format!("He turns it over once. \u{201c}{n}.\u{201d}")); }
                 Some(Service::Lift(item)) => { self.spend(LIFT_PRICE); let c = &mut self.lore.charge[item as usize]; *c = c.lifted(); self.say("Something lets go of it."); }

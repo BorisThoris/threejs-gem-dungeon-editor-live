@@ -2,7 +2,7 @@
 //! With a second number, the bot plays that many runs instead, and says how they ended.
 use gem_core::bot::Bot;
 use gem_core::made::Made;
-use gem_core::map::{Floor, Options};
+use gem_core::map::Floor;
 use gem_core::*;
 
 fn main() {
@@ -10,7 +10,7 @@ fn main() {
     if let Some(&runs) = a.get(1) { return play(runs); }
     let n = a.first().copied().unwrap_or(300);
     for depth in 1..=tuning::FLOORS {
-        let floors: Vec<Floor> = (0..n).map(|s| Floor::generate(s.wrapping_mul(0x9e37_79b1), depth, Options::default())).collect();
+        let floors: Vec<Floor> = (0..n).map(|s| Floor::generate(s.wrapping_mul(0x9e37_79b1), depth)).collect();
         let of = |m: Made| floors.iter().filter(|f| f.made.iter().any(|o| o.what == m)).count();
         println!("depth {depth}: {} of {n} have one, {} two | {}", floors.iter().filter(|f| !f.made.is_empty()).count(), floors.iter().filter(|f| f.made.len() > 1).count(), Made::ALL.map(|m| format!("{} {}", m.name(), of(m))).join(", "));
     }

@@ -45,7 +45,7 @@ fn main() {
     let (dir, from, many) = (&a[1], a[2].parse::<u32>().unwrap(), a[3].parse::<u32>().unwrap());
     let depths = a.get(4).map_or(vec![1, 2, 3], |d| vec![d.parse().unwrap()]);
     for seed in from..from + many { for &depth in &depths {
-        let f = Floor::generate(seed, depth, Options::default());
+        let f = Floor::generate(seed, depth);
         let light = lit(&f);
         let mut p = Page { w: f.w * S, h: f.h * S, px: vec![0; (f.w * f.h * S * S * 3) as usize] };
         for y in 0..f.h { for x in 0..f.w {
