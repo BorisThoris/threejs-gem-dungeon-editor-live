@@ -75,19 +75,32 @@ fn a_tree_that_is_cut_goes_over_and_leaves_its_stump() {
         assert!(ty < y - 0.5 && h < 1.2, "it fell away from the blow: {}, {} and {h} high", tx - x, ty - y);
         assert!(n > whole / 8, "{n} of {whole}");
         assert!(w.lost.iter().any(|l| gem_matter::green::is_tree(l.figure) && (l.at.0 - x).hypot(l.at.1 - y) < 0.4 && l.at.2 < 0.5) || !w.floor.things[i].gone, "its stump stands");
-        assert_eq!(w.player.lives, 9);
+        // It goes with the blow, away from whoever struck it; a bough of an oak may still reach them.
+        assert!(ty < y - 0.3 && w.player.lives >= 8, "{ty} from {y}, {} lives", w.player.lives);
     }
 }
 #[test]
 fn a_slope_draws_a_falling_tree_down_it() {
-    let mut w = World::lab_glade(1, FAIR);
-    let (north, none) = (gem_matter::V(0., -1., 0.), gem_matter::V::default());
-    let flat = w.tree_goes((22.5, 26.5), north, none);
-    assert!(flat.1 < -0.99, "{flat:?}");
-    let i = w.floor.idx(23.5, 26.5);
-    w.floor.ground[i] += 0.8;
-    let to = w.tree_goes((22.5, 26.5), north, none);
-    assert!(to.0 < -0.3 && to.1 < -0.3, "{to:?}");
+    // The same tree cut the same way, on the level and with the ground rising to the east of it: which way its trunk lies.
+    let falls = |rise: f32| {
+        let (mut w, i) = before_a_tree(1);
+        let (x, y) = (w.floor.things[i].x, w.floor.things[i].y);
+        let up = w.floor.idx(x + 1., y);
+        w.floor.ground[up] += rise;
+        w.player.weapon = Weapon::ALL[0];
+        for _ in 0..60 {
+            if trunk(&w).is_some_and(|t| t.0 >= 500) { break; }
+            w.step(&Input { attack: true, aim: Some(-std::f32::consts::FRAC_PI_2), ..Default::default() });
+            run(&mut w, 1.2, Input::default());
+            (w.player.x, w.player.y, w.player.face) = (x, y + 1.2, -std::f32::consts::FRAC_PI_2);
+        }
+        run(&mut w, 6., Input::default());
+        let (_, tx, ty, _) = trunk(&w).expect("it lies there");
+        println!("rise {rise}: {}, {}", tx - x, ty - y);
+        (tx - x, ty - y)
+    };
+    let (flat, slope) = (falls(0.), falls(0.8));
+    assert!(slope.0 < flat.0 - 0.3 && slope.0 < -0.3, "{flat:?}, {slope:?}");
 }
 #[test]
 fn grass_is_higher_where_it_is_damp() {

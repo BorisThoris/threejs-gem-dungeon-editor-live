@@ -39,7 +39,8 @@ pub fn flammable(kind: ThingKind) -> bool { use ThingKind::*; matches!(kind, Bar
     | Sluice | Post | Cleat | Boards
     | Oak | Pine | Birch | Bush | Log) }
 /// The same of one that stands there: the boards of an open gate are up in its frame, out of the way of any fire.
-pub(crate) fn takes_fire(t: &Thing) -> bool { flammable(t.kind) && !(t.kind == ThingKind::Sluice && t.on) }
+pub(crate) fn takes_fire(t: &Thing) -> bool { flammable(t.kind) && !(t.kind == ThingKind::Sluice && t.on)
+    || t.kind == ThingKind::Coffer && crate::hoard::Case::of(t).burns() }
 /// What is in one place on a body.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Skin { pub rgb: [u8; 3], pub stuff: Stuff, pub held: bool, /// How hot, in the steps of `bank::degrees`: to 200 it is only that, above it is alight.
@@ -72,6 +73,8 @@ pub struct Body { pub skin: Vec<Skin>, pub left: u32, /// Grains held and places
 const BLOCK: usize = 64;
 impl Body {
     /// `rev`: that of the body this one takes over from, so that nobody who watched that takes this for old.
+    /// One nobody has touched.
+    pub fn whole(f: Figure) -> Body { Body::of(f, true, 0) }
     pub(crate) fn of(f: Figure, full: bool, rev: u32) -> Body {
         let l = lean(f);
         let mut b = Body { skin: l.skin.clone(), rev: rev + 1, stamps: vec![rev + 1; l.skin.len().div_ceil(BLOCK)], whole: l.whole, clad: l.clad, laid: l.laid, ..Default::default() };
@@ -185,8 +188,6 @@ impl Body {
     /// It goes out where it is, and is black from then on if it burnt.
     pub(crate) fn chars(&mut self, i: usize, black: Option<[u8; 3]>) { let s = &mut self.skin[i]; if s.heat > ALIGHT { self.hot = self.hot.saturating_sub(1); } s.heat = 0; if let Some(c) = black { s.rgb = c; } self.touch(i); }
     fn singe(&mut self, i: usize, by: f32) { if let Some(s) = self.skin.get_mut(i) { s.rgb = std::array::from_fn(|c| (s.rgb[c] as f32 + ([22., 18., 17.][c] - s.rgb[c] as f32) * by) as u8); self.touch(i); } }
-    /// How many grains no longer hang on the heart.
-    pub(crate) fn adrift(&self, f: Figure) -> usize { let (mut a, mut b) = (Flood::default(), vec![]); self.loose(lean(f), &mut a, &mut b); b.len() }
     /// What no longer hangs on the heart, in `out`.
     pub(crate) fn loose(&self, l: &Lean, f: &mut Flood, out: &mut Vec<u32>) {
         // One bit for each place that is held and not yet reached: all of a big one fits where the processor is quickest.
@@ -455,8 +456,8 @@ impl World {
                 let ahead = flat.filter(|_| big || gem_matter::elder::is(f)).map(|n| line * n.2 - V(0., 0., dot(line, n))).map(|v| v * (1. / v.len()));
                 let aside = |i: usize| ahead.map_or(0., |v| { let d = less(at(i), eye); let k = dot(d, v); 1000. * (1. - k * k / dot(d, d)) });
                 let Some(hit) = held.clone().min_by(|a, b| { let v = |i| { let (o, d) = off(i); (o - 0.05).max(0.) * 100. + d + aside(i) }; v(*a).total_cmp(&v(*b)) }) else { return false };
-                // Wood takes a cut; what breaks in blocks takes no slit, and a hollow is chipped out of it.
-                let thin = if blow.built && skin[hit].stuff.breaks() == gem_matter::breaks::Breaks::Blocks { 0. } else { 5. };
+                // Wood takes a cut; nothing hard takes a slit, and a hollow is chipped out of it, if it is thick enough for one.
+                let thin = if blow.built && gem_matter::solid(f) && !matches!(skin[hit].stuff.breaks(), gem_matter::breaks::Breaks::Splinters | gem_matter::breaks::Breaks::Gives) { 0. } else { 5. };
                 let hit = at(hit);
                 s.order.extend(held.map(|i| { let d = less(at(i), hit); let up = flat.map_or(0., |n| dot(d, n)); rank(dot(d, d) + thin * up * up, i) }));
             }
@@ -472,6 +473,8 @@ impl World {
         let keen = self.sim.edge.map_or(1., |e| e.0);
         let hammer = self.hammers();
         let solid = anatomy(f).hard;
+        let mut binds = [1.; 5];
+        if gem_matter::solid(f) { use gem_matter::breaks::Breaks::*; (binds[Splinters as usize], binds[Rings as usize]) = crate::tuning::shards::BINDS; }
         if share < 1. && (blow.built || big || b.worn > 0 || solid) {
             s.order[..n].sort_unstable();
             let (mut left, mut k) = (budget, 0);
@@ -482,6 +485,8 @@ impl World {
                     let cracks = if r.cracks > 0 && blow.weight >= r.cracks { CRACKED } else { 1. };
                     if skin[i].frail > 0 { BRITTLE_COSTS } else if matches!(cut, Cut::Ball { .. }) { (r.ball * cracks / keen).max(1.) } else if hammer { (r.ball * cracks).max(1.) } else { (r.edge * cracks / keen).max(1.) }
                 } else { 1. };
+                // One inside stands for more than itself; and what is the same all through closes on a blade, if it is timber or iron.
+                let hard = if blow.built { hard * binds[skin[i].stuff.breaks() as usize] * if slots[i].core { crate::tuning::shards::CORE_WEIGHS } else { 1. } } else { hard };
                 left -= hard;
                 // Of what is hard all through, only what it costs beyond flesh was stopped.
                 // On a big one what is brittle stops nothing: it goes, and what is under it is hit.
@@ -709,6 +714,8 @@ impl World {
         self.why_mark("furniture");
         self.made_step();
         self.secrets_step();
+        self.hoard_step();
+        self.wonder_step();
         self.stores_step();
         self.bleed();
         self.sky_step();
@@ -1098,6 +1105,7 @@ impl World {
         // What hangs over something solid never stood in the way itself.
         if self.floor.things[i].solid { self.unblock(x, y); }
         self.spill_out(i);
+        if kind == ThingKind::Coffer { self.coffer_bursts(i, true); }
         self.emit(Ev::Consumed, x, y, kind as usize as f32);
     }
     pub(crate) fn hot(&self, x: f32, y: f32) -> bool { let t = (x.floor() as i32, y.floor() as i32); self.fires.iter().any(|f| f.heat > 0.35 && (f.x, f.y) == t) || self.pools.at(x, y).is_some_and(|(s, d)| d > crate::tuning::made::SEARS && gem_matter::bank::sears(s)) }

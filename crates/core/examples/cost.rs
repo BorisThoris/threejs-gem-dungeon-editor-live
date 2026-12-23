@@ -26,9 +26,12 @@ fn worked() -> f64 {
 const FAIR: Weather = Weather { hour: 12., cloud: 0.1, rain: 0., snow: 0., mist: 0., wind: 2., warm: 14. };
 fn above(how: Weather) -> World { let mut w = World::lab_land(7); w.sky.fix(Some(how)); w }
 
+/// Struck again and again on the same side until it goes over.
+const OAK: &str = "an oak, cut down";
+
 fn main() {
     println!("{:<34}{:>9}{:>9}{:>9}   grains pools fires bodies", "one step, ms", "median", "99th", "worst");
-    let scenes: [(&str, fn(&mut World)); 16] = [
+    let scenes: [(&str, fn(&mut World)); 17] = [
         ("an empty room", |w| w.mobs.clear()),
         ("eight guards in armour, cut", guards),
         ("eight guards who stand in fire", |w| { guards(w); for m in &mut w.mobs { (m.hp, m.max_hp) = (900, 900); m.set(Mode::Stagger); m.timer = 99.; } for x in 0..15 { for _ in 0..4 { w.lab_pour(Stuff::Oil, 2.5 + x as f32, 7.5); } } w.lab_light(9.5, 7.5); }),
@@ -44,6 +47,7 @@ fn main() {
         ("the land above, in heavy rain", |w| *w = above(Weather { rain: 1., cloud: 1., wind: 6., ..FAIR })),
         ("the land above, in snow", |w| *w = above(Weather { snow: 1., cloud: 1., warm: -6., ..FAIR })),
         ("dry grass on fire in the wind", |w| { *w = World::lab_glade(3, Weather { wind: 6., ..FAIR }); for k in 0..6 { w.lab_light(10.5 + 4. * k as f32, 26.5); } }),
+        (OAK, |w| { *w = World::lab_glade(1, FAIR); w.floor.add_thing(gem_core::map::ThingKind::Oak, 22.5, 26.5, 0).solid = true; (w.player.x, w.player.y) = (22.5, 27.7); }),
         ("four trees going over", |w| { *w = World::lab_grove(2, FAIR); let all: Vec<usize> = (0..w.floor.things.len()).filter(|i| gem_core::green::is_tree(w.floor.things[*i].kind)).take(4).collect(); for i in all { w.lab_fell(i, 0.5); } }),
     ];
     // The game does this behind its title.
@@ -61,7 +65,7 @@ fn main() {
             for k in 0..600 {
                 w.player.lives = 9;
                 let was = worked();
-                w.step(&Input { aim: Some(k as f32 * 0.02), attack: k % 40 == 0, ..Default::default() });
+                w.step(&Input { aim: Some(if name == OAK { -std::f32::consts::FRAC_PI_2 } else { k as f32 * 0.02 }), attack: k % 40 == 0, ..Default::default() });
                 let took = worked() - was;
                 let mut what: Vec<String> = w.events.drain(..).map(|e| format!("{:?}", e.kind)).collect();
                 what.dedup();

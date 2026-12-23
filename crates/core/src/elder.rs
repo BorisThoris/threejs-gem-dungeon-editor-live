@@ -8,6 +8,7 @@ use crate::ether::Cut;
 use crate::props::Prop;
 use crate::tuning::elder::*;
 use gem_matter::{Act, Figure, Stuff, V, plan, pose, yaw};
+use gem_matter::bank::ALIGHT;
 
 pub fn is_elder(k: ThingKind) -> bool { k == ThingKind::Elder }
 pub fn figure(_t: &Thing) -> Figure { Figure::ElderBroad }
@@ -88,6 +89,24 @@ impl World {
     }
 }
 
+/// How much of a flame gets through to a grain: what is alive is wet, and what has been made hot has lost its water. Whoever keeps
+/// the damp of every grain answers this instead.
+fn dry(s: Stuff, heat: u8) -> f32 {
+    let wet = match s { Stuff::Wood | Stuff::Glimmer => WOOD_WET, Stuff::Leaf => LEAF_WET, _ => 1. };
+    wet + (1. - wet) * heat.min(ALIGHT) as f32 / ALIGHT as f32
+}
+/// The way through what is joined, from one grain to the ground.
+fn way_down(near: &[[u16; 6]], at: &[V], held: impl Fn(usize) -> bool, from: usize) -> Vec<usize> {
+    let mut came = vec![usize::MAX; at.len()];
+    let mut todo = std::collections::VecDeque::from([from]);
+    came[from] = from;
+    while let Some(k) = todo.pop_front() {
+        if at[k].2 < 0.1 { let (mut way, mut k) = (vec![k], k); while came[k] != k { k = came[k]; way.push(k); } return way; }
+        for j in near[k].iter().map(|j| *j as usize).filter(|j| *j < at.len()) { if came[j] == usize::MAX && held(j) { came[j] = k; todo.push_back(j); } }
+    }
+    vec![from]
+}
+
 /// What is done to one. A blow meets the wood where it is, and not the middle of the tree; fire takes what is over the ground that
 /// burns. Its wood is alive and wet: it chars where the fire is and no further. Dry moss and leaves do not, and carry it up.
 impl World {
@@ -119,7 +138,7 @@ impl World {
     fn elder_lit(&mut self, i: usize, k: usize) {
         let mut p = self.unprop(i);
         let near = plan(figure(&self.floor.things[i])).near[k];
-        for j in near.into_iter().map(|j| j as usize).chain([k]) { if p.body.skin.get(j).is_some_and(|s| s.held && s.heat <= gem_matter::bank::ALIGHT && s.stuff.row().tinder > 0.) { p.body.light(j); } }
+        for j in near.into_iter().map(|j| j as usize).chain([k]) { if p.body.skin.get(j).is_some_and(|s| s.held && s.heat <= ALIGHT && s.stuff.row().tinder > 0.) { p.body.light(j); } }
         self.props.push(p);
     }
     /// What has been cut or burnt out of it is no longer in anybody's way.
@@ -140,12 +159,18 @@ impl World {
         let Some(i) = self.floor.things.iter().position(|t| is_elder(t.kind) && !t.gone && (t.x - x).hypot(t.y - y) < 1.) else { return };
         let mut top = (0, 0.);
         elder_spots(&self.floor.things[i], |k, q| if q.2 > top.1 && self.elder_holds(i, k) { top = (k, q.2); });
-        let Some(at) = self.elder_at(i, top.0) else { return };
-        let mut round = vec![];
-        elder_spots(&self.floor.things[i], |k, q| if (q - at).len() < BOLT { round.push(k); });
-        for k in round { self.elder_lit(i, k); }
+        let mut at = vec![];
+        elder_spots(&self.floor.things[i], |_, q| at.push(q));
+        let mut p = self.unprop(i);
+        let way = way_down(&plan(figure(&self.floor.things[i])).near, &at, |k| p.body.skin[k].held, top.0);
+        for (k, q) in at.iter().enumerate() {
+            let s = &p.body.skin[k];
+            if !s.held || s.heat > ALIGHT || s.stuff.row().tinder <= 0. { continue; }
+            let d = way.iter().map(|j| (*q - at[*j]).len()).fold(f32::MAX, f32::min);
+            if d < SEARS { p.body.light(k); } else if d < DRIES { let hot = (ALIGHT as f32 * (1. - d / DRIES)) as u8; if hot > s.heat { let frail = s.frail; p.body.warms(k, hot, frail); } }
+        }
+        self.props.push(p);
     }
-    fn elder_at(&self, i: usize, k: usize) -> Option<V> { let mut at = None; elder_spots(&self.floor.things[i], |j, q| if j == k { at = Some(q); }); at }
     /// Fire on it, for one elder after the other.
     pub(crate) fn elders_burn(&mut self) {
         for i in 0..self.floor.things.len() {
@@ -154,9 +179,10 @@ impl World {
             let turn = self.sim.beat.wrapping_add(t.id as u32 * 5);
             if turn % BURNS_EVERY != 0 { continue; }
             let under: Vec<(i32, i32)> = self.fires.iter().filter(|f| f.heat > 0.35 && (f.x as f32 + 0.5 - t.x).hypot(f.y as f32 + 0.5 - t.y) < 8.).map(|f| (f.x, f.y)).collect();
-            if under.is_empty() && self.prop(i).is_none_or(|p| p.body.hot == 0) { continue; }
+            if under.is_empty() && self.prop(i).is_none_or(|p| p.body.hot == 0 && p.body.warm == 0) { continue; }
             let mut p = self.unprop(i);
             self.elder_burns(i, &mut p, &under);
+            World::elder_cools(&mut p);
             let falls = turn % (BURNS_EVERY * 5) == 0 && p.body.hot > 0;
             if falls { self.elder_drops(i, &mut p, 0.2); }
             self.props.push(p);
@@ -164,7 +190,6 @@ impl World {
         }
     }
     fn elder_burns(&mut self, i: usize, p: &mut Prop, under: &[(i32, i32)]) {
-        const ALIGHT: u8 = gem_matter::bank::ALIGHT;
         let t = &self.floor.things[i];
         let pl = plan(figure(t));
         let mut lit = vec![];
@@ -175,12 +200,24 @@ impl World {
         for k in burning {
             for j in pl.near[k] {
                 let Some(o) = p.body.skin.get(j as usize).filter(|o| o.held && o.heat <= ALIGHT && o.rgb != CHAR) else { continue };
-                let wet = match o.stuff { Stuff::Wood | Stuff::Glimmer => WOOD_WET, Stuff::Leaf => LEAF_WET, _ => 1. };
-                if self.rng().chance(o.stuff.row().tinder * wet * CATCHES) { p.body.light(j as usize); }
+                if self.rng().chance(o.stuff.row().tinder * dry(o.stuff, o.heat) * CATCHES) { p.body.light(j as usize); }
             }
             if self.rng().chance(rain) { p.body.chars(k, None); }
             else if self.rng().chance(ENDS) { if p.body.skin[k].stuff == Stuff::Wood && !self.rng().chance(EATEN) { p.body.chars(k, Some(CHAR)); } else { p.body.drop(&pl.slots[k], k); } }
         }
+    }
+    /// What a strike heated and did not light grows cold, and is as wet as it was.
+    fn elder_cools(p: &mut Prop) {
+        if p.body.warm == 0 { return; }
+        let mut warm = 0;
+        for k in 0..p.body.skin.len() {
+            let s = &p.body.skin[k];
+            if !s.held || s.heat == 0 || s.heat > ALIGHT { continue; }
+            let (heat, frail) = (s.heat.saturating_sub(COOLS), s.frail);
+            p.body.warms(k, heat, frail);
+            warm += (heat > 0) as u32;
+        }
+        p.body.warm = warm;
     }
     /// What is joined to the ground by nothing any more comes down.
     fn elder_drops(&mut self, i: usize, p: &mut Prop, push: f32) {
@@ -188,7 +225,7 @@ impl World {
         let Some(f) = crate::props::stand(&self.floor.things[i], p.sunk, &mut parts) else { return };
         let a = i as f32 * 2.4;
         std::mem::swap(&mut self.sim.pose, &mut parts);
-        self.comes_apart(f, &mut p.body, yaw(self.floor.things[i].face), V(a.cos() * push, a.sin() * push, 0.));
+        self.comes_apart(f, &mut p.body, yaw(self.floor.things[i].face), V(a.cos() * push, a.sin() * push, 0.), 0., 0.);
         std::mem::swap(&mut self.sim.pose, &mut parts);
     }
     /// A bomb that goes off among its roots takes a bite, and no more than that.

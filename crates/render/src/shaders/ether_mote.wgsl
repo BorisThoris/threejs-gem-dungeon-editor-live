@@ -19,11 +19,11 @@ struct Mid {
     @location(1) @interpolate(flat, either) at: vec4f, // distance along the view; how far into the interface; how much of it shows; 1 for dust
 }
 fn unseen() -> Mid { var o: Mid; o.clip = vec4f(2.0, 2.0, 2.0, 1.0); return o; }
-/// Picture pixels, and distance. What is behind the eye comes in from below the picture's edge.
-fn onto(p: vec3f) -> vec3f {
+/// Pixels of a picture `size` big, and distance. What is behind the eye comes in from below the picture's edge.
+fn onto(p: vec3f, size: vec2f) -> vec3f {
     let c = place(p);
-    if (c.w < 0.12) { let side = dot(p - g.eye.xyz, g.right.xyz); return vec3f(g.size.x * (0.5 + 0.35 * clamp(side, -1.0, 1.0)), g.size.y + 12.0, 0.12); }
-    return vec3f((c.x / c.w * 0.5 + 0.5) * g.size.x, (0.5 - c.y / c.w * 0.5) * g.size.y, c.w);
+    if (c.w < 0.12) { let side = dot(p - g.eye.xyz, g.right.xyz); return vec3f(size.x * (0.5 + 0.35 * clamp(side, -1.0, 1.0)), size.y + 12.0, 0.12); }
+    return vec3f((c.x / c.w * 0.5 + 0.5) * size.x, (0.5 - c.y / c.w * 0.5) * size.y, c.w);
 }
 /// Thrown: slowed by the air, pulled down, and bounced twice at most.
 fn thrown(v: In, t: f32) -> vec3f {
@@ -41,21 +41,23 @@ fn thrown(v: In, t: f32) -> vec3f {
     p.z = v.p.z;
     return p;
 }
-fn square(at: vec3f, px: f32, i: u32) -> vec4f {
-    let size = max(round(px), 1.0);
-    let q = floor(at.xy - size * 0.5 + 0.5) + vec2f(f32(i & 1u), f32(i >> 1u)) * size;
-    return vec4f(q.x / g.size.x * 2.0 - 1.0, 1.0 - q.y / g.size.y * 2.0, depth_of(at.z), 1.0);
+fn square(at: vec3f, px: f32, i: u32, size: vec2f) -> vec4f {
+    let side = max(round(px), 1.0);
+    let q = floor(at.xy - side * 0.5 + 0.5) + vec2f(f32(i & 1u), f32(i >> 1u)) * side;
+    return vec4f(q.x / size.x * 2.0 - 1.0, 1.0 - q.y / size.y * 2.0, depth_of(at.z), 1.0);
 }
 @vertex fn vs(@builtin(vertex_index) i: u32, v: In) -> Mid {
     let t = air.now.x - v.a.w; let u = t / v.b.w;
     if (u < 0.0 || u >= 1.0) { return unseen(); }
     var o: Mid;
-    let texel = f32(v.meta_.z) * 0.5 / PPU * g.size.y * 0.5 / g.up.w;
+    // Whatever has an end in the glass is drawn there, on the interface's own pixels; the rest on the scene's.
+    let size = select(g.size.xy, g.fine.xy, v.meta_.y != 0u);
+    let texel = f32(v.meta_.z) * 0.5 / PPU * size.y * 0.5 / g.up.w;
     if (v.meta_.x == 0u) {
-        let at = onto(thrown(v, t));
+        let at = onto(thrown(v, t), size);
         if (at.z <= 0.12) { return unseen(); }
         // Dies by growing small, then by sparseness: never by blinking.
-        o.clip = square(at, texel / at.z * (1.0 - smoothstep(0.7, 1.0, u) * 0.6), i);
+        o.clip = square(at, texel / at.z * (1.0 - smoothstep(0.7, 1.0, u) * 0.6), i, size);
         o.color = v.color; o.at = vec4f(at.z, 0.0, 1.0 - smoothstep(0.6, 1.0, u), 0.0);
         return o;
     }
@@ -65,8 +67,8 @@ fn square(at: vec3f, px: f32, i: u32) -> vec4f {
     var k = select(u * u * (2.0 - u), u * u * (3.0 - 2.0 * u), from_ui);
     if ((v.meta_.w & 4u) != 0u) { k = u * (1.7 - 0.7 * u); }
     var p0 = vec3f(v.a.xy + v.p.xy * loose, 1.0); var p1 = vec3f(v.b.xy, 1.0);
-    if (!from_ui) { p0 = onto(v.a.xyz + v.p.xyz * loose); }
-    if (!to_ui) { p1 = onto(v.b.xyz); }
+    if (!from_ui) { p0 = onto(v.a.xyz + v.p.xyz * loose, size); }
+    if (!to_ui) { p1 = onto(v.b.xyz, size); }
     let way = p1.xy - p0.xy;
     let across = vec2f(-way.y, way.x);
     // The way bows, and a thread twists as it is drawn out.
@@ -79,7 +81,7 @@ fn square(at: vec3f, px: f32, i: u32) -> vec4f {
     var color = v.color.rgb;
     if ((v.meta_.w & 1u) != 0u) { color = mix(color, ETHER * (0.75 + 0.35 * max(color.r, max(color.g, color.b))), smoothstep(0.15, 0.75, u)); }
     if ((v.meta_.w & 2u) != 0u) { color = mix(ETHER * (0.8 + 0.3 * v.color.g), color, smoothstep(0.3, 0.95, u)); }
-    o.clip = square(at, min(mix(w0, w1, k), 9.0), i);
+    o.clip = square(at, min(mix(w0, w1, k), 9.0), i, size);
     o.color = vec4f(color, v.color.a); o.at = vec4f(at.z, inside, 1.0, 0.0);
     return o;
 }
@@ -114,12 +116,12 @@ fn square(at: vec3f, px: f32, i: u32) -> vec4f {
             stir = max(stir, puff * 1.5);
         }
     }
-    let at = onto(p);
+    let at = onto(p, g.size.xy);
     let lit = beam(normalize(p - g.eye.xyz)) * g.hand_color[0].a * air.now.z * exp(-max(at.z - 2.0, 0.0) * 0.28) * (0.4 + 0.6 * r.x) * (1.0 + 2.0 * stir);
     if (at.z < 0.8 || lit < 0.03) { return unseen(); }
     var o: Mid;
     // Never more than a pixel or two: a grain near the eye is out of focus, not a tile.
-    o.clip = square(at, min(0.6 / PPU * g.size.y * 0.5 / g.up.w / at.z, g.size.y / 240.0), i);
+    o.clip = square(at, min(0.6 / PPU * g.size.y * 0.5 / g.up.w / at.z, g.size.y / 240.0), i, g.size.xy);
     o.color = vec4f(vec3f(1.0, 0.8, 0.56) * lit * 0.4, 1.0); o.at = vec4f(at.z, 0.0, clamp(lit * 1.4, 0.0, 1.0), 1.0);
     return o;
 }
@@ -131,15 +133,15 @@ fn turned_(v: vec2f, a: f32) -> vec2f { let s = sin(a); let c = cos(a); return v
     if (m.at.z <= bayer(px)) { discard; }
     if (m.at.w > 0.5) { return vec4f(m.color.rgb / g.out_.y, 0.0); }
     let p = g.eye.xyz + ray(m.clip.xy) * m.at.x;
-    let light = textureLoad(t2, px, 0).rgb * g.out_.y + g.amb.rgb * 0.6 + vec3f(1.0, 0.7, 0.4) * beam(normalize(p - g.eye.xyz)) * g.hand_color[0].a * 0.8 / (1.0 + m.at.x * 0.25);
+    let light = light_at(px).rgb * g.out_.y + g.amb.rgb * 0.6 + vec3f(1.0, 0.7, 0.4) * beam(normalize(p - g.eye.xyz)) * g.hand_color[0].a * 0.8 / (1.0 + m.at.x * 0.25);
     return vec4f(to_linear(m.color.rgb) * mix(light, vec3f(1.9), m.color.a) / g.out_.y, 1.0);
 }
 /// Over the interface. Behind things while it is still down there, and lit as they are; its own light once it is in the glass.
 @fragment fn glass(m: Mid) -> @location(0) vec4f {
-    let px = vec2i(m.clip.xy);
+    let px = vec2i(m.clip.xy) / i32(g.fine.z);
     let far = far_of(textureLoad(t1, px, 0));
     if (m.at.y < 0.3 && far > 0.0 && far < m.at.x - 0.3) { discard; }
-    let light = textureLoad(t2, px, 0).rgb * g.out_.y + g.amb.rgb * 0.6;
+    let light = light_at(px).rgb * g.out_.y + g.amb.rgb * 0.6;
     let own = max(m.color.a, smoothstep(0.02, 0.35, m.at.y));
     return vec4f(to_srgb(to_linear(m.color.rgb) * mix(min(light * 1.2, vec3f(1.2)), vec3f(1.0), own)), 1.0);
 }

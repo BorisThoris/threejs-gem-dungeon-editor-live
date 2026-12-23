@@ -35,11 +35,13 @@ pub struct Player {
     /// What has been gathered to work with, and the power to hand.
     pub craft: crate::craft::Craft,
     /// The satchel. The first four are the belt.
-    pub items: Vec<Item>, pub slots: usize, pub known: Vec<Item>, pub relics: Vec<Relic>,
+    pub items: Vec<Item>, /// Places among them that were emptied, a bit each. See `satchel`.
+    pub gaps: u32, pub slots: usize, pub known: Vec<Item>, pub relics: Vec<Relic>,
     pub swift_until: f32, pub mire_until: f32, pub gloom_until: f32,
     /// Room index, or -1 in a passage.
     pub room: i32, /// 0..1: how lit the player is, and so how quickly they are seen.
-    pub exposure: f32,
+    pub exposure: f32, /// Gems a door let them by without: the next one asks for them. See `crate::passage`.
+    pub owed: i32,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -54,7 +56,7 @@ pub struct Mob {
     pub t: f32,
     pub hp: i32, pub max_hp: i32, pub moving: bool, /// World time until which it flashes from a blow.
     pub hurt_until: f32, pub room: i32, pub gone: bool,
-    /// Kind-specific. Sentry: beam angle. Toad: 1 when under. Bats: 0 roosting, 0..1 stirring, 1 flying.
+    /// Kind-specific. Sentry: beam angle. Toad: 1 when under. Bats: 0 roosting, 0..1 stirring, 1 flying. Reaper: seconds it has been out.
     pub v: f32, /// It died in its armour, and is in it still. See `Mob::figure`.
     pub clad: bool,
     /// The grains it is holding, and what it was doing before this and how far through that it got. See `ether`.
@@ -126,7 +128,8 @@ pub struct World {
     pub grains: Vec<crate::ether::Grain>, pub fires: Vec<Fire>, /// What has been spilt, furniture that has been hit, and what was struck out of somebody's hand.
     pub building: crate::building::Building, pub pools: crate::wet::Pools, pub props: Vec<crate::props::Prop>, pub lost: Vec<crate::lost::Lost>, /// What is held back behind gates.
     pub stores: Vec<crate::store::Store>, /// Rows of `gem_matter::MEETINGS` that have come about where the player could see it, a bit each.
-    pub met: u64, /// What grows, in cells like the pools'.
+    pub met: u64, /// What went down before the player did, and lies on the floor below.
+    pub fallen: Vec<crate::ground::Fallen>, /// What grows, in cells like the pools'.
     pub growth: crate::wet::Pools,
     /// What the floor knows of its own life: see `life`.
     pub life: crate::life::Life,
@@ -138,11 +141,17 @@ pub struct World {
     pub toll: i32, pub prompt: Option<Prompt>,
     /// What is there to be found. See `crate::secrets`.
     pub secrets: crate::secrets::Secrets,
+    /// What stands about shut. See `crate::hoard`.
+    pub hoard: Vec<crate::hoard::Coffer>,
+    /// What there is one of, if it is on this floor. See `crate::wonders`.
+    pub wonder: Option<crate::wonders::Marvel>,
     /// The newest line of narration, and when it was said.
     pub notice: String, pub notice_at: f32,
     pub mapped: bool, pub lore: Lore,
     pub arena: Option<Arena>, pub boss: Option<Boss>, pub memory: Option<Memory>,
     pub stats: Stats, pub ended_by: &'static str,
+    /// Lives lost, what might have been done, and what has been tried.
+    pub fate: crate::fate::Fate,
     /// Deeds earned this run, newest last.
     pub deeds: Vec<Deed>,
     /// Drained by the shell every frame.
@@ -223,7 +232,7 @@ pub enum Ev {
     Freeze, /// Ice is broken. n: how many grains of it.
     IceBreaks, /// Something with no weapon draws itself together to throw itself at you. n: 1 with its head down, 0 from the ground.
     Gather, /// A gate is open, and what was behind it is coming. n: which stuff.
-    Flood, /// Wood or rope with more on it than it holds. n: in how many seconds it goes.
+    Flood, /// Something with more on it than it holds. n: in how many seconds it goes. cells: one more than its Stuff, or 0 for wood.
     Creak, /// Something grown is cut down. n: how many cells.
     Reap, /// A spore cap has felt somebody, and then it goes.
     Swell, Burst,
@@ -240,6 +249,18 @@ pub enum Ev {
     Ratchet,
     /// A slime.
     Slosh,
+    /// Two stuffs have been brought together for the first time in this run. n: which of `MEETINGS`.
+    Tried,
+    /// Thin ground cracks. n: how much of it is gone, 0 to 1. And then it goes; and somebody who went with it lands.
+    GroundCracks,
+    GroundGives,
+    Lands,
+    /// A trap is only so much iron now. n: its Figure. And one that would have gone off cannot.
+    TrapBreaks,
+    TrapJams,
+    /// Bars are down, or up, for good. n: which Stuff. And a pan sinks (n: 1) or comes up again (0).
+    BarsGive,
+    PanMoves,
     /// A wall is struck and there is nothing behind it. n: 1 on the place, less beside it.
     Hollow,
     /// Furniture or stone is jogged. n: 1 if something in it moves. cells: its Figure.
@@ -254,6 +275,10 @@ pub enum Ev {
     CrownLoses,
     /// The Crown sets off with its head down (n: 0), or runs into something that does not give (1).
     CrownReels,
+    /// A piece of something comes down on what is there. n: its Stuff, and after the point its speed in tens. cells: what it weighs.
+    PieceDown,
+    /// A great bell is struck. n: how often it has been.
+    Toll,
     /// Somebody cries out to its own. n: which `life::herd::Word`.
     Cry,
     /// Something with no eyes clicks, and listens. n: 0 to itself, 1 it has heard something, 2 as it strikes.

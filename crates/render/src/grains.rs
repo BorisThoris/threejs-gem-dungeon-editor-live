@@ -10,7 +10,7 @@ use crate::gpu::Gpu;
 use wgpu::{BindGroup, Texture};
 use bytemuck::{Pod, Zeroable};
 use crate::lens;
-use gem_core::ether::{Body, Grain, Mind, Skin};
+use gem_core::ether::{Body, Grain, Mind};
 use gem_core::inspect::Lens;
 use gem_core::map::DOOR_H;
 use gem_core::{Ev, Event, tuning::DT};
@@ -32,8 +32,9 @@ const NEAR_EYE: f32 = 1.4;
 pub struct Pose { pub f: Figure, pub act: Act, pub t: f32, pub at: V3, pub face: f32, /// Towards white, and more light of its own than it has.
     pub flash: f32, pub glow: f32, /// Its fire is out.
     pub dead: bool, /// A lifted door is gone above the lintel.
-    pub cut: f32 }
-pub fn still(f: Figure, at: V3, face: f32) -> Pose { Pose { f, act: Act::Idle, t: 0., at, face, flash: 0., glow: 0., dead: false, cut: 99. } }
+    pub cut: f32, /// How far its leaves are through their year: 0 in the bud, 1 green, then turning, and 2 all down.
+    pub leaf: f32 }
+pub fn still(f: Figure, at: V3, face: f32) -> Pose { Pose { f, act: Act::Idle, t: 0., at, face, flash: 0., glow: 0., dead: false, cut: 99., leaf: 1. } }
 
 /// Rows for figures nobody has touched, coloured for a lens; one does for all of a kind.
 const WHOLE: u32 = 1 << 31;
@@ -41,7 +42,8 @@ const WHOLE: u32 = 1 << 31;
 const HELD: u32 = 1 << 28;
 
 /// One figure's slots on the card: where they start, and how many are drawn from afar, from the middle distance and near.
-struct Fig { at: u32, n: [u32; 3], /// All of them, with what is inside: for one that has been broken open.
+struct Fig { at: u32, /// Of something grown, how many show while it is whole, and how many of those are its trunk.
+    shell: u32, trunk: u32, n: [u32; 3], /// All of them, with what is inside: for one that has been broken open.
     all: u32, /// Where each slot went, by its place in the plan.
     to: Vec<u32> }
 /// A thing to draw this frame, if it is in sight.
@@ -53,7 +55,8 @@ struct Item { f: Figure, parts: (u32, u32), mid: V, r: f32, skin: u32, flash: f3
 struct Set { seen: bool, key: u64, items: Vec<Item>, parts: Vec<Part>, /// The parts as they go to the card.
     bones: Vec<[f32; 4]> }
 /// A touched body's row: where it is in `skins`, how long it is, the body's `rev` when sent, and when it was last drawn.
-struct Row { id: u32, at: u32, len: u32, rev: u32, used: u64 }
+struct Row { id: u32, at: u32, len: u32, rev: u32, used: u64, /// What was on it when it was last coloured.
+    load: f32 }
 
 const WIDE: u32 = 2048;
 const BONE_ROWS: u32 = 32;
@@ -66,7 +69,12 @@ const HOLES: u32 = 2;
 const HAND: u32 = 4;
 /// From here up, how wet it is, 0 to 255; and then how wide awake what shines in it is.
 const WET: u32 = 8;
+/// How much less wide than the rest the grains of a trunk are, in thirtieths: four bits.
+const SLIM: u32 = 16;
 const WAKES: u32 = 16;
+/// And how its leaves are: 0 says nothing of them, and they are green; else a 127th for each step from the bud on, and one.
+const LEAF: u32 = 24;
+fn leafy(k: f32) -> u32 { if k == 1. { 0 } else { (1 + (k.clamp(0., 2.) * 127.).round() as u32) << LEAF } }
 
 /// What lives on the card.
 struct Card { slots: Texture, rows: u32, bones: Texture, heads: Texture, skins: Texture, group: BindGroup }
@@ -78,12 +86,17 @@ pub struct Grains {
     figs: Vec<Option<Fig>>, slots: Vec<[u32; 4]>, sent: usize,
     rooms: Vec<Set>, items: Vec<Item>, parts: Vec<Part>, bones: Vec<[f32; 4]>, heads: Vec<[u32; 4]>,
     rows: Vec<Row>, skins: Vec<u32>, wanted: Vec<(Item, f32)>, dirty: Vec<u32>, card: Option<Card>, frame: u64, had_bones: Vec<u8>, had_heads: Vec<u8>,
+    /// How much of a roof the next thing has on it, if it is one that stands; no lens but one asks.
+    pub load: Option<f32>,
     /// How wet the next body is, 0 to 1.
     pub wet: f32,
+    /// How many grains all trees and bushes in sight may come to, those hard by aside; 0 is what is right for a good card, or for the web.
+    pub wood: u32,
     /// How many grains the bodies and props come to.
     pub posed: u32,
 }
 
+fn is_stem(s: &Slot) -> bool { s.part == 0 && !s.thin && !s.core }
 fn whim(i: usize) -> f32 { ((i as u32).wrapping_mul(0x9e37_79b1) >> 16) as f32 / 65536. }
 /// 0 is kept however far it is, 1 up to the middle distance, 2 and 3 only near. Even along any row of slots.
 fn rank(i: usize) -> u32 { (i as u32).wrapping_mul(0x9e37_79b1) >> 30 }
@@ -108,6 +121,33 @@ const CHAR: u32 = 8;
 /// What is as big as a tree is seen from this far, and from here on by a sixteenth of its grains.
 const BIG_FAR: f32 = 90.;
 const BIG_FEW: f32 = if cfg!(target_arch = "wasm32") { 17. } else { 26. };
+/// What is grown is drawn with so many of its grains that a leaf is about as big on the screen however far off it is: all of them up
+/// to here, and then fewer by the square of the distance, each that much wider.
+const LEAFY: f32 = if cfg!(target_arch = "wasm32") { 3.5 } else { 5. };
+/// What all of it may come to unless `Grains::wood` says otherwise, and the smallest share of one that still has its shape.
+const WOOD: u32 = if cfg!(target_arch = "wasm32") { 30_000 } else { 90_000 };
+const LEAST: f32 = 0.02;
+fn share(far: f32) -> f32 { (LEAFY / far.max(LEAFY)).powi(2).max(LEAST) }
+/// How much wider each is when only this share of them is drawn; a little more than it takes, for they do not lie quite evenly.
+fn wider(share: f32) -> f32 { (1. + 0.24 * (1. - share).min(0.5)) / share.sqrt() }
+/// The trunk keeps so many times the share its leaves do, and each that much less wide, or from afar it is a few big blocks.
+const STEM: f32 = 4.;
+fn stem(share: f32) -> f32 { (share * STEM).min(1.) }
+/// How many are drawn of `all`, of which so many are the trunk.
+fn drawn((all, trunk): (u32, u32), share: f32) -> f32 { (all - trunk) as f32 * share + trunk as f32 * stem(share) }
+/// How much of their share those further off may have, so that all in sight stay under `most`: `all` is how far each is and its grains.
+fn spare(all: &[(f32, (u32, u32))], most: f32) -> f32 {
+    let near: f32 = all.iter().filter(|a| a.0 <= LEAFY).map(|a| a.1.0 as f32).sum();
+    let room = (most - near).max(most * 0.35);
+    let mut k = 1.;
+    // The trunks do not shrink as fast as the rest, so it is asked again.
+    for _ in 0..12 {
+        let rest: f32 = all.iter().filter(|a| a.0 > LEAFY).map(|a| drawn(a.1, share(a.0) * k)).sum();
+        if rest <= room { break; }
+        k *= room / rest;
+    }
+    k
+}
 /// How many of a thing's grains are drawn at this distance: 0 a quarter, 1 half, 3 all. The web, and WebGL2 most of all,
 /// has less to spend.
 fn keep(far: f32) -> u32 { let (half, quarter) = if cfg!(target_arch = "wasm32") { (3., 6.) } else { (4.5, 9.) }; if far > quarter { 0 } else if far > half { 1 } else { 3 } }
@@ -118,7 +158,7 @@ fn stand(p: &Pose, one: &mut Vec<Part>, out: &mut Vec<Part>) {
     out.extend(one.iter().map(|q| Part { at: turn.go(q.at) + V(p.at[0], p.at[1], p.at[2]), turn: turn.then(q.turn) }));
 }
 fn item(p: &Pose, parts: (u32, u32)) -> Item {
-    Item { f: p.f, parts, mid: V(p.at[0], p.at[1], p.at[2] + 0.5), r: plan(p.f).size.1.max(0.8), skin: u32::MAX, hot: 0., flash: p.flash, glow: p.glow, cut: p.cut, flags: if !p.dead { 0 } else if p.f == Figure::Stump { CHAR } else { DEAD } }
+    Item { f: p.f, parts, mid: V(p.at[0], p.at[1], p.at[2] + 0.5), r: plan(p.f).size.1.max(0.8), skin: u32::MAX, hot: 0., flash: p.flash, glow: p.glow, cut: p.cut, flags: (if !p.dead { 0 } else if p.f == Figure::Stump { CHAR } else { DEAD }) | leafy(p.leaf) }
 }
 
 impl Grains {
@@ -133,6 +173,7 @@ impl Grains {
         for b in &mut self.blows { b.1 += dt; }
         self.blows.retain(|b| b.1 < RIPPLE);
     }
+    pub fn looks_at_load(&self) -> bool { self.lens == Lens::Load }
     pub fn blow(&mut self, e: &Event, ground: f32) {
         if matches!(e.kind, Ev::Hit | Ev::Shed) && self.blows.len() < 8 { self.blows.push((V(e.x, e.y, ground + if e.h > 0. { e.h } else { 1. }), 0.)); }
     }
@@ -153,6 +194,8 @@ impl Grains {
     pub fn trim(&mut self, h: f32) { if let Some(i) = self.items.last_mut() { i.cut = h; } }
     /// How wide awake what lives in the last of them is, 0 to 1.
     pub fn wakes(&mut self, k: f32) { if let Some(i) = self.items.last_mut() { i.flags |= ((k.clamp(0., 1.) * 255.) as u32) << WAKES; } }
+    /// How far the leaves of the last of them are through their year: see `Pose::leaf`.
+    pub fn leafs(&mut self, k: f32) { if let Some(i) = self.items.last_mut() { i.flags = i.flags & !(255 << LEAF) | leafy(k); } }
     /// Anything else that moves.
     pub fn put(&mut self, p: Pose) {
         let from = self.parts.len() as u32;
@@ -187,8 +230,10 @@ impl Grains {
             let mut order: Vec<u32> = (0..slots.len() as u32).collect();
             // Past the last of them is what is never drawn.
             let rank = |i: u32| if buried(f, &slots[i as usize]) { 5 } else if slots[i as usize].core { 4 } else { rank(i as usize) };
+            // What is grown is drawn by any number of them, of its trunk by more.
+            if gem_matter::tree::is(f) { order.sort_by_key(|&i| (slots[i as usize].core, (i.wrapping_mul(0x9e37_79b1) as f32 / if is_stem(&slots[i as usize]) { STEM } else { 1. }) as u32, i)); }
             // Of the first of them, the first sixteenth again stands for all.
-            order.sort_by_key(|&i| (rank(i) as u32) << 2 | (whim(i as usize) * 4096.) as u32 & 3);
+            else { order.sort_by_key(|&i| (rank(i) as u32) << 2 | (whim(i as usize) * 4096.) as u32 & 3); }
             let at = self.slots.len() as u32;
             let mut to = vec![0; slots.len()];
             for (j, &i) in order.iter().enumerate() {
@@ -199,7 +244,9 @@ impl Grains {
             }
             let n = [0, 1, 3].map(|r| order.iter().filter(|&&i| rank(i) <= r).count() as u32);
             let all = order.iter().filter(|&&i| rank(i) <= 4).count() as u32;
-            self.figs[k] = Some(Fig { at, n, all, to });
+            let shell = slots.iter().filter(|s| !s.core).count() as u32;
+            let trunk = slots.iter().filter(|s| is_stem(s)).count() as u32;
+            self.figs[k] = Some(Fig { at, shell, trunk, n, all, to });
         }
         self.figs[k].as_ref().expect("made above")
     }
@@ -218,7 +265,7 @@ impl Grains {
                 for r in &self.rows { if r.at >= at + need { break; } at = at.max(r.at + r.len.div_ceil(WIDE) * WIDE); }
                 let own = if id & (HELD | WHOLE) == HELD { 0 } else { HELD_ROWS };
                 if at + need > (SKIN_ROWS - own) * WIDE { return None; }
-                self.rows.push(Row { id, at, len, rev: 0, used: 0 });
+                self.rows.push(Row { id, at, len, rev: 0, used: 0, load: 0. });
                 self.rows.len() - 1
             }
         };
@@ -233,15 +280,18 @@ impl Grains {
         let at = self.rows[i].at;
         if self.rows[i].rev == 0 {
             self.rows[i].rev = 1;
-            self.paint(f, &[], at);
+            // Whoever walks bears nothing but himself.
+            let stands = !p.slots.iter().any(|s| s.zone == gem_matter::Zone::Head);
+            self.paint(f, &Body::whole(f), at, stands.then_some(0.));
         }
         at
     }
     /// Every grain of a figure as the lens has it. All of them each time: what one is coloured by may be its neighbours.
-    fn paint(&mut self, f: Figure, skin: &[Skin], at: u32) {
+    fn paint(&mut self, f: Figure, body: &Body, at: u32, load: Option<f32>) {
         self.fig(f);
+        let skin = &body.skin[..];
         let (p, to) = (plan(f), &self.figs[f as usize].as_ref().expect("made above").to);
-        let all = lens::whole(self.lens, p, skin);
+        let all = if self.lens == Lens::Load { Some(load.map_or_else(|| vec![lens::PLAIN; p.slots.len()], |k| gem_core::shards::strains(f, body, k).into_iter().map(lens::ramp).collect())) } else { lens::whole(self.lens, p, skin) };
         for (j, k) in to.iter().enumerate() {
             let c = all.as_ref().map_or_else(|| lens::grain(self.lens, p, skin, j), |a| a[j]);
             let held = skin.get(j).is_none_or(|s| s.held);
@@ -254,9 +304,11 @@ impl Grains {
         let skin = &body.skin;
         let Some(i) = self.row(id, skin.len() as u32) else { return u32::MAX };
         let (at, since) = (self.rows[i].at, self.rows[i].rev);
-        if since != body.rev || since == 0 {
-            self.rows[i].rev = body.rev.max(1);
-            if self.lens != Lens::Off && id & (HELD | WHOLE) != HELD { self.paint(f, skin, at); return at; }
+        let load = self.load.filter(|_| self.lens == Lens::Load);
+        let shifts = (load.unwrap_or(0.) - self.rows[i].load).abs() > 0.03;
+        if since != body.rev || since == 0 || shifts {
+            (self.rows[i].rev, self.rows[i].load) = (body.rev.max(1), load.unwrap_or(0.));
+            if self.lens != Lens::Off && id & (HELD | WHOLE) != HELD { self.paint(f, body, at, load); return at; }
             self.fig(f);
             let fig = self.figs[f as usize].as_ref().expect("made above");
             // Only what changed since it was last sent: a blow touches a few blocks of a body, not all of it.
@@ -375,8 +427,16 @@ impl Grains {
         }
         wanted.truncate((HEAD_ROWS * WIDE / 4) as usize - 1);
         if self.lens != Lens::Off { for (it, _) in wanted.iter_mut().filter(|w| w.0.skin == u32::MAX && w.0.flags & HAND == 0) { it.skin = self.whole(it.f); } }
-        for &(it, far) in &wanted {
+        let grown = |f: Figure| gem_matter::tree::is(f);
+        // One that is broken open keeps all of its grains twice as far, with what is inside.
+        let seen = |it: &Item, far: f32| if it.flags & HOLES != 0 { far * 0.5 } else { far };
+        let most = if self.wood == 0 { WOOD } else { self.wood } as f32;
+        let all: Vec<_> = wanted.iter().filter(|w| grown(w.0.f)).map(|w| { let g = self.fig(w.0.f); (seen(&w.0, w.1), (g.shell, g.trunk)) }).collect();
+        let spare = spare(&all, most);
+        for (it, far) in &wanted {
+            let far = *far;
             let f = it.f;
+            let true_far = far;
             // What is bigger is as far off as something small that is nearer.
             let far = far / gem_matter::green::looms(f);
             let level = keep(far);
@@ -387,12 +447,20 @@ impl Grains {
             let few = far > BIG_FEW;
             let level = if open && !few { 3 } else { level };
             let (at, n) = (fig.at, if few { fig.n[0] / 4 } else if open { fig.all } else { fig.n[level.min(2) as usize] });
-            let side = plan(f).grain * gem_matter::COVER * match level { _ if few => 3.7, 0 => 2., 1 => 1.42, _ => 1. };
+            let mut wide = match level { _ if few => 3.7, 0 => 2., 1 => 1.42, _ => 1. };
+            let (mut n, mut flags) = (n, it.flags);
+            if grown(f) {
+                let near = seen(it, true_far);
+                let part = if near <= LEAFY { 1. } else { share(near) * spare };
+                (n, wide) = (if part == 1. && it.flags & HOLES != 0 { fig.all } else { drawn((fig.shell, fig.trunk), part) as u32 }, wider(part));
+                flags |= ((1. - wider(stem(part)) / wide) * 30.).round().clamp(0., 15.) as u32 * SLIM;
+            }
+            let side = plan(f).grain * gem_matter::COVER * wide;
             let b = |v: f32| v.to_bits();
             self.heads.extend([
                 [total, at, it.parts.0, it.skin],
                 [b(blow.0.0), b(blow.0.1), b(blow.0.2), b(blow.1)],
-                [b(it.flash), b(it.glow), b(it.cut), it.flags],
+                [b(it.flash), b(it.glow), b(it.cut), flags],
                 [b(side), b(it.hot), b(gem_matter::green::sways(f)), b(it.mid.2 - 0.5)],
             ]);
             total += n;
@@ -493,6 +561,22 @@ mod tests {
         let gone = slots.iter().filter(|s| buried(Figure::Frame, s)).count();
         assert!(gone > 50 && gone < slots.len() / 12, "{gone} of {}", slots.len());
         assert!(plan(Figure::Crate).slots.iter().all(|s| !buried(Figure::Crate, s)));
+    }
+/// However many trees there are, and however one walks, they stay under what they may come to and none of them jumps.
+    #[test]
+    fn a_wood_stays_within_its_means() {
+        let n = plan(Figure::Oak).slots.len() as u32;
+        for many in [1, 10, 30, 170] {
+            let all: Vec<(f32, (u32, u32))> = (0..many).map(|i| (6. + (i as f32 * 7.3) % 60., (n, n / 8))).collect();
+            let k = spare(&all, 90_000.);
+            let sum: f32 = all.iter().map(|a| drawn(a.1, share(a.0) * k)).sum();
+            println!("{many} trees: {sum} grains, {k} of their share");
+            assert!(sum <= 90_100. && k > 0.);
+        }
+        let (mut was, mut far) = (share(1.), 1.);
+        while far < 90. { far += 0.1; let now = share(far); assert!(now <= was && now > was * 0.94, "at {far}: {was} to {now}"); was = now; }
+        // As much of the crown is covered from afar as near by.
+        for k in [1., 0.5, 0.25, 0.05] { let c = k * wider(k) * wider(k); assert!((0.99..1.3).contains(&c), "{k}: {c}"); }
     }
     #[test]
     fn a_lens_has_a_row_for_what_was_never_hit() {

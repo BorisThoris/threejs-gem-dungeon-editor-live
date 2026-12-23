@@ -160,8 +160,8 @@ pub(crate) fn sculpted(f: Figure) -> Blueprint {
     Blueprint { plan: Plan { slots, parts, size: (wide.0 * 2. * k, wide.1 * k), grain, flame, near, of: vec![], sections: vec![] }, rest }
 }
 
-/// Stone all the way through: broken, it shows more of itself and not that it was a shell.
-pub fn solid(f: Figure) -> bool { matches!(f, Figure::Pillar | Figure::Statue) }
+/// The same all the way through: broken, it shows more of itself and not that it was a shell.
+pub fn solid(f: Figure) -> bool { matches!(f, Figure::Pillar | Figure::Statue | Figure::Post | Figure::Slab | Figure::Oak | Figure::Oak1 | Figure::Oak2 | Figure::Pine | Figure::Pine1 | Figure::Birch | Figure::Birch1 | Figure::Stump | Figure::Log) }
 /// How much further apart the grains inside are than those on the face: near enough to be neighbours.
 const CORE: f32 = 1.68;
 /// Grains inside what is solid, in even rows shifted by half, coloured as stone is where nobody has touched it.
@@ -176,11 +176,14 @@ fn fill(m: &Model, all: &[u16], k: f32, gap: f32, first: &[usize], slots: &mut V
         let (d, _, id) = m.dist(at, all);
         if d > -0.75 * gap { continue; }
         let p = &m.prims[id as usize];
+        let stuff = p.mat.stuff.or_else(|| stuff_of(p.mat.ramp)).unwrap_or(Stuff::Stone);
+        // Leaves have air between them.
+        if stuff == Stuff::Leaf { continue; }
         let (part, own) = place(p, first[id as usize], p.r.back(at - p.t));
         // Paler than the face, which is dark with handling, and no two grains of it quite alike.
         let ramp = p.mat.ramp;
         let light = (ramp.len() as f32 * 0.62 + hash2(x + 40 * z, y, 7) * 1.6 - 0.8).clamp(0., ramp.len() as f32 - 1.) as usize;
-        slots.push(Slot { part, at: own * k, normal: V::default(), rgb: bytes(ramp[light]), stuff: stuff_of(ramp).unwrap_or(Stuff::Stone), glow: 0, zone: p.zone, worn: false, over: p.over, core: true, big: 1., thin: false });
+        slots.push(Slot { part, at: own * k, normal: V::default(), rgb: bytes(ramp[light]), stuff, glow: 0, zone: p.zone, worn: false, over: p.over, core: true, big: 1., thin: false });
         spots.push(at);
         plate.push(0);
     } } }
