@@ -851,8 +851,10 @@ pub mod traps {}
 /// Alcoves behind bars: see `crate::cages`.
 pub mod cages {}
 /// What keeps a floor from ever being a dead end: see `crate::passage`.
-pub mod passage {}
-
+pub mod passage {
+    /// Alarm that goes down ahead of whoever owes, for every gem of it.
+    pub const OWED_ROUSES: f32 = 0.25;
+}
 
 /// What is there to be found by whoever looks. See `crate::secrets`.
 pub mod secrets {

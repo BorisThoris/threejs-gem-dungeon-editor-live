@@ -128,6 +128,7 @@ impl World {
         p.safe_until = self.time + 1.5;
         self.toll = self.floor.toll;
         self.alarm = if depth > FLOORS { 0. } else { (depth - 1) as f32 * 0.5 + self.delver.info().alarm };
+        self.slate_follows();
         self.dwell = 0.;
         self.mapped = false;
         (self.arena, self.memory, self.boss, self.prompt) = (None, None, None, None);
@@ -733,12 +734,7 @@ impl World {
             Sluice => return self.store_line(t),
             Nest => if t.n > 0 { (format!("Take back {} stolen gem{}", t.n, if t.n > 1 { "s" } else { "" }), true) } else { return None },
             Rattle => ("Pick up the loose iron".into(), !full),
-            Stairs => {
-                let kept = self.mobs.iter().any(|m| m.kind == MobKind::Keeper && m.mode != Mode::Kneel);
-                if kept { ("The Keeper stands on the stair".into(), false) }
-                else if p.gems >= self.toll { (format!("Pay {} and go down", self.toll), true) }
-                else { (format!("The door asks {}. You are {} short", self.toll, self.toll - p.gems), false) }
-            }
+            Stairs => self.door_says(),
             Stand => {
                 let (name, price) = self.goods(t)?;
                 let deal = self.can_trade_key(price);
@@ -746,6 +742,7 @@ impl World {
                 (line, deal || p.gems >= price)
             }
             Shopkeeper => match self.service() {
+                Some(Service::Powder(p)) => self.powder_says(p),
                 Some(Service::Name(i)) => (format!("Have him name {} ({NAME_PRICE} gem)", self.name_of(i)), p.gems >= NAME_PRICE),
                 Some(Service::Lift(i)) => (format!("Have him lift {} ({LIFT_PRICE} gems)", self.name_of(i)), p.gems >= LIFT_PRICE),
                 Some(Service::Mend(what)) => (format!("Have him mend {what} ({} gem)", gear::MEND_PRICE), p.gems >= gear::MEND_PRICE),
@@ -786,9 +783,13 @@ impl World {
     }
     fn service(&self) -> Option<Service> {
         let p = &self.player;
-        p.items.iter().copied().find(|i| !self.knows(*i)).map(Service::Name)
+        // Whoever has a Keeper in the way needs that first; whoever cannot pay for it yet is told so when there is nothing else.
+        let powder = self.powder();
+        powder.filter(|p| p.ready()).map(Service::Powder)
+            .or_else(|| p.items.iter().copied().find(|i| !self.knows(*i)).map(Service::Name))
             .or_else(|| p.items.iter().copied().find(|i| self.lore.charge[*i as usize] == Charge::Cursed).map(Service::Lift))
             .or_else(|| self.mending().map(|m| Service::Mend(m.0)))
+            .or_else(|| powder.map(Service::Powder))
     }
 
     pub(crate) fn take_gems(&mut self, n: i32, x: f32, y: f32) {
@@ -799,7 +800,7 @@ impl World {
         self.noise(x, y, noise::GEM, true);
         self.rouse(self.delver.info().gem_alarm);
     }
-    fn give(&mut self, item: Item) {
+    pub(crate) fn give(&mut self, item: Item) {
         let (x, y) = (self.player.x, self.player.y);
         if self.player.items.len() < self.player.slots { self.player.items.push(item); self.emit(Ev::ItemGet, x, y, item as usize as f32); }
         else {
@@ -884,6 +885,7 @@ impl World {
             Stairs => self.descend(),
             Stand => self.buy(i),
             Shopkeeper => match self.service() {
+                Some(Service::Powder(_)) => self.powder_sold(),
                 Some(Service::Name(item)) => { self.spend(NAME_PRICE); self.know(item); let n = item.info().name; self.say(format!("He turns it over once. \u{201c}{n}.\u{201d}")); }
                 Some(Service::Lift(item)) => { self.spend(LIFT_PRICE); let c = &mut self.lore.charge[item as usize]; *c = c.lifted(); self.say("Something lets go of it."); }
                 Some(Service::Mend(_)) => { self.spend(gear::MEND_PRICE); self.mend_gear(); self.say("He has a stone for that, and does not look up from it."); }
@@ -893,7 +895,7 @@ impl World {
         }
     }
 
-    fn spend(&mut self, n: i32) {
+    pub(crate) fn spend(&mut self, n: i32) {
         self.player.gems -= n;
         self.stats.spent += n;
         self.emit(Ev::Buy, self.player.x, self.player.y, n as f32);
@@ -972,7 +974,7 @@ impl World {
         if self.depth == FLOORS { self.deed(Deed::Slipped); }
         if heat_band(self.heat) == 4 { self.deed(Deed::LastBreath); }
         if !self.stats.floor_lamp { self.deed(Deed::DarkRunner); }
-        self.player.gems -= self.toll;
+        self.door_takes();
         self.emit(Ev::Descend, x, y, self.depth as f32);
         self.phase_t = 0.;
         if self.depth < FLOORS { self.enter(self.depth + 1); self.phase = Phase::Descend; }
@@ -988,6 +990,7 @@ impl World {
     pub fn climb_out(&mut self) { if self.phase == Phase::Crossroads { self.win(); } }
     pub(crate) fn win(&mut self) {
         (self.phase, self.phase_t) = (Phase::Won, 0.);
+        self.slate_settles();
         self.deed(Deed::Escape);
         if self.player.gems >= 15 { self.deed(Deed::Haul); }
         if self.stats.lives_lost == 0 { self.deed(Deed::Unspent); }
@@ -1417,7 +1420,8 @@ impl World {
 enum Target { Thing(usize), Door(usize), /// By id, in `lost`.
     Suit(u32) }
 #[derive(Clone, Copy)]
-enum Service { Name(Item), Lift(Item), Mend(&'static str) }
+enum Service { Name(Item), Lift(Item), Mend(&'static str),
+    Powder(crate::passage::Powder) }
 
 impl Door {
     pub fn tiles(&self) -> [(i32, i32); 2] { [(self.x, self.y), if self.across { (self.x, self.y + 1) } else { (self.x + 1, self.y) }] }
