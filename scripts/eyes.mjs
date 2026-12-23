@@ -10,7 +10,7 @@
 //   node scripts/eyes.mjs check                whether a scene looks the same whatever was drawn before it
 //
 // --as-built takes the program here as it was last built, instead of going through the queue for it. --out DIR takes the pictures (else a folder of ~/.cache/gem-eyes that the next run empties). The program of a base and its pictures are kept
-// there, for every checkout: the second time costs nothing. GEM_RUN="/path/to/queue" is put before cargo, as for check.mjs.
+// there, for every checkout: the second time costs nothing. GEM_BIN is a folder of programs by commit to share (as `look` keeps them). GEM_RUN="/path/to/queue" is put before cargo, as for check.mjs.
 // Ends with 0 when all is the same, 1 when something differs, 2 when it could not be done.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -41,8 +41,8 @@ function run(cmd, rest, options = {}) {
 }
 const git = (...a) => run('git', a).stdout.trim();
 const seconds = (t) => `${((Date.now() - t) / 1000).toFixed(1)} s`;
-function build(cwd) {
-  const words = [...(process.env.GEM_RUN || '').split(' ').filter(Boolean), 'cargo', ...BUILD];
+function build(cwd, more = []) {
+  const words = [...(process.env.GEM_RUN || '').split(' ').filter(Boolean), 'cargo', ...BUILD, ...more];
   const t = Date.now();
   // Its own target folder: cargo takes another checkout's program for this one's when they share.
   run(words[0], words.slice(1), { cwd, stdio: 'inherit', env: { ...process.env, CARGO_TARGET_DIR: path.join(cwd, 'target') } });
@@ -67,23 +67,37 @@ function alone(what, go) {
   try { return go(); } finally { fs.rmSync(lock, { force: true }); }
 }
 
+/** Where programs are kept by the first eight letters of the commit they were built from: a store that others use too, or our own. */
+const STORE = process.env.GEM_BIN || path.join(KEEP, 'bin');
 /** The program as it was at a commit. Built in one checkout that is kept for this, so that the next base is quick. */
 function programOf(sha) {
-  const dir = path.join(KEEP, sha), exe = path.join(dir, PROGRAM);
-  if (!fs.existsSync(exe)) alone('base', () => {
+  const dir = path.join(STORE, sha.slice(0, 8)), exe = path.join(dir, PROGRAM);
+  if (fs.existsSync(exe)) say(`the program of before is there already: ${exe}`);
+  else alone('base', () => {
     if (fs.existsSync(exe)) return;
     const src = path.join(KEEP, 'src');
     if (!fs.existsSync(path.join(src, '.git'))) run('git', ['worktree', 'add', '--detach', '--force', src, sha]);
     run('git', ['checkout', '--detach', '--force', sha], { cwd: src });
-    const made = build(src);
+    // With what lets it read shaders from files, where it has that: then it serves for looking at things too.
+    const look = /^look *=/m.test(fs.readFileSync(path.join(src, 'crates', 'game', 'Cargo.toml'), 'utf8'));
+    const made = build(src, look ? ['--features', 'look'] : []);
     fs.mkdirSync(dir, { recursive: true });
-    fs.copyFileSync(made, `${exe}.new`);
-    fs.renameSync(`${exe}.new`, exe);
+    fs.writeFileSync(path.join(dir, 'SAFE_TO_DELETE'), `${new Date().toISOString().slice(0, 10)} gem-dungeon eyes.mjs: the capture built from ${sha.slice(0, 8)}, made again when it is needed keep-until=none\n`);
+    // `look` takes any folder with this file for a program it can use.
+    if (look) fs.writeFileSync(path.join(dir, 'stands-for'), `${sha}\n`);
+    // Last, so that nobody finds half of it.
+    fs.copyFileSync(made, `${exe}.${process.pid}`);
+    fs.renameSync(`${exe}.${process.pid}`, exe);
   });
-  fs.utimesSync(dir, new Date(), new Date());
-  const old = fs.readdirSync(KEEP).filter((f) => /^[0-9a-f]{40}$/.test(f)).map((f) => path.join(KEEP, f)).sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs);
-  for (const f of old.slice(BASES)) fs.rmSync(f, { recursive: true, force: true });
   return exe;
+}
+/** Keeps the pictures of the bases used last, and their programs if the store is our own: what others put somewhere is theirs. */
+function tidy(sha) {
+  const dir = path.join(KEEP, sha);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.utimesSync(dir, new Date(), new Date());
+  const old = fs.readdirSync(KEEP).filter((f) => /^[0-9a-f]{40}$/.test(f)).sort((a, b) => fs.statSync(path.join(KEEP, b)).mtimeMs - fs.statSync(path.join(KEEP, a)).mtimeMs);
+  for (const f of old.slice(BASES)) for (const d of [path.join(KEEP, f), ...(process.env.GEM_BIN ? [] : [path.join(STORE, f.slice(0, 8))])]) fs.rmSync(d, { recursive: true, force: true });
 }
 
 /** On the graphics card, in its queue where there is one, and with nothing on the screen. */
@@ -175,6 +189,7 @@ async function diff() {
   const base = git('rev-parse', '--verify', `${get('--base') ?? git('merge-base', 'HEAD', 'ether-engine')}^{commit}`);
   say(`before: ${git('log', '-1', '--format=%h %s', base)}`);
   const exe = mine(), scenes = chosen(exe), was = programOf(base), out = folder('diff');
+  tidy(base);
   const kept = path.join(KEEP, base, createHash('sha256').update(write(scenes)).digest('hex').slice(0, 16));
   if (fs.existsSync(path.join(kept, 'whole'))) say('the pictures of before are there already');
   else alone(`${base}-pictures`, () => { if (fs.existsSync(path.join(kept, 'whole'))) return; photograph(was, scenes, kept); fs.writeFileSync(path.join(kept, 'whole'), ''); });

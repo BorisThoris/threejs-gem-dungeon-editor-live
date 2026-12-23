@@ -5,6 +5,7 @@
 use crate::data::*;
 use crate::map::*;
 use crate::nav::{self, FAR, Field, clear};
+use crate::play::{Errand, Habits, Piece};
 use crate::state::*;
 use crate::tuning::*;
 
@@ -15,15 +16,21 @@ pub struct Bot {
     /// Leaves with exactly the toll when false; otherwise clears what it can reach first.
     pub greedy: bool,
     pub why: &'static str,
+    /// What this one does besides getting through. Nothing, unless it was asked for.
+    pub habits: Habits,
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
 struct Goal { what: What, x: f32, y: f32, near: f32 }
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum What { Thing(usize), Bomb, Wait, /// By id, in `lost`.
-    Suit(u32) }
+    Suit(u32),
+    /// Something one of its habits wants done.
+    Errand(Errand) }
 
 impl Bot {
     pub fn new(greedy: bool) -> Bot { Bot { greedy, ..Default::default() } }
+    /// One with habits: see `play::Style`.
+    pub fn with(greedy: bool, has: &[Piece]) -> Bot { Bot { habits: Habits::new(has), ..Bot::new(greedy) } }
 
     fn chart(&mut self, w: &World) {
         let f = &w.floor;
@@ -33,7 +40,7 @@ impl Bot {
         self.soft.clone_from(&self.walk);
         for t in f.things.iter().filter(|t| !t.gone) {
             let i = f.idx(t.x, t.y);
-            if matches!(t.kind, ThingKind::Spikes | ThingKind::Flag | ThingKind::Dart) || t.kind == ThingKind::Plate && t.puzzle == Puzzle::Memory { self.soft[i] = true; }
+            if crate::traps::live(t) || t.kind == ThingKind::Plate && t.puzzle == Puzzle::Memory { self.soft[i] = true; }
         }
         for t in &w.fires { self.soft[(t.y * f.w + t.x) as usize] = true; }
         for c in w.pools.cells.iter().filter(|c| gem_matter::bank::sears(c.stuff)) { let (x, y) = w.pools.spot(c.at); self.soft[f.idx(x, y)] = true; }
@@ -82,15 +89,23 @@ impl Bot {
         }
         // Iron off the dead is worth a few steps, not a journey.
         if p.gear.armour() < 0.5 { for l in w.lost.iter().filter(|l| l.suit.is_some() && l.rests) {
+            // For another's cut its own have to come off, and would be the next to lie there.
+            if p.gear.plates.as_ref().is_some_and(|m| m.0 != l.figure && l.body.worn as f32 <= l.body.clad as f32 * (p.gear.armour() + 0.25)) { continue; }
             let d = self.route(w, l.at.0, l.at.1);
             if d < 9 && best.is_none_or(|b| d < b.0) { best = Some((d, Goal { what: What::Suit(l.id), x: l.at.0, y: l.at.1, near: 0.9 })); }
         } }
+        for e in self.habits.errands(w) {
+            let d = self.route(w, e.x, e.y);
+            if d > e.far { continue; }
+            let d = d.saturating_sub(e.worth);
+            if best.is_none_or(|b| d < b.0) { best = Some((d, Goal { what: What::Errand(e), x: e.x, y: e.y, near: e.near })); }
+        }
         if best.is_none() && ready { return self.leave(w); }
         best.map(|b| b.1).or(Some(Goal { what: What::Wait, x: w.floor.start.0, y: w.floor.start.1, near: 0.5 }))
     }
 
     fn leave(&mut self, w: &World) -> Option<Goal> {
-        let stairs = w.floor.things.iter().find(|t| t.kind == ThingKind::Stairs)?;
+        let stairs = w.floor.things.iter().find(|t| t.kind == ThingKind::Stairs && t.n < crate::ways::UP)?;
         let kept = w.mobs.iter().find(|m| m.kind == MobKind::Keeper && m.mode != Mode::Kneel);
         let Some(k) = kept else { return Some(Goal { what: What::Thing(stairs.id), x: stairs.x, y: stairs.y, near: 1.3 }) };
         if w.time < self.bombed { return Some(Goal { what: What::Wait, x: self.last.0, y: self.last.1, near: 99. }); }
@@ -108,10 +123,15 @@ impl Bot {
     }
 
     pub fn play(&mut self, w: &World) -> Input {
+        let mut i = self.decide(w);
+        self.habits.reflex(w, &mut i);
+        i
+    }
+    fn decide(&mut self, w: &World) -> Input {
         let mut i = Input::default();
         let p = &w.player;
         if w.phase != Phase::Play { return i; }
-        if self.depth != (w.depth, w.cycle) || self.to.d.len() != w.floor.tiles.len() { *self = Bot { greedy: self.greedy, depth: (w.depth, w.cycle), to: Field::new(&w.floor), last: (p.x, p.y), ..Default::default() }; }
+        if self.depth != (w.depth, w.cycle) || self.to.d.len() != w.floor.tiles.len() { *self = Bot { habits: self.habits.again(), greedy: self.greedy, depth: (w.depth, w.cycle), to: Field::new(&w.floor), last: (p.x, p.y), ..Default::default() }; }
         if let Some(b) = &w.boss { return self.duel(w, b); }
 
         // --- keep breathing
@@ -148,7 +168,7 @@ impl Bot {
 
         // --- decide, a few times a second
         self.think += 1;
-        let spent = match self.goal { Some(Goal { what: What::Thing(t), .. }) => { let t = &w.floor.things[t]; t.gone || t.on && t.kind != ThingKind::Stairs }, Some(Goal { what: What::Suit(id), .. }) => w.lost.iter().all(|l| l.id != id), _ => true };
+        let spent = match self.goal { Some(Goal { what: What::Thing(t), .. }) => { let t = &w.floor.things[t]; t.gone || t.on && t.kind != ThingKind::Stairs }, Some(Goal { what: What::Suit(id), .. }) => w.lost.iter().all(|l| l.id != id), Some(Goal { what: What::Errand(_), .. }) => false, _ => true };
         if self.think % 20 == 1 || spent && self.think % 4 == 0 {
             self.chart(w);
             let was = self.goal;
@@ -157,7 +177,7 @@ impl Bot {
             if let Some(g) = self.goal { self.route(w, g.x, g.y); if self.to.at(p.x, p.y) == FAR { self.to.flood(g.x, g.y, &self.walk, FAR - 1); } }
         }
         let Some(g) = self.goal else { return i };
-        if w.time - self.since > 40. { if let What::Thing(t) = g.what { self.given_up.push((t, w.time + 30.)); } self.since = w.time; self.goal = None; return i; }
+        if w.time - self.since > 40. { if let What::Errand(e) = g.what { self.habits.tire(e.piece, e.id, w, 60.); } if let What::Thing(t) = g.what { self.given_up.push((t, w.time + 30.)); } self.since = w.time; self.goal = None; return i; }
 
         // --- get there
         let d = (g.x - p.x).hypot(g.y - p.y);
@@ -168,7 +188,8 @@ impl Bot {
         if there { match g.what {
             What::Thing(id) => { if w.prompt.as_ref().is_some_and(|q| q.ok && (q.x - g.x).abs() < 0.1 && (q.y - g.y).abs() < 0.1) { i.use_ = self.think % 6 == 0; } else if w.floor.things[id].kind != ThingKind::Stairs || d > 0.5 { to = Some((g.x, g.y)); } }
             What::Suit(_) => { if w.prompt.as_ref().is_some_and(|q| q.ok && (q.x - g.x).abs() < 0.1 && (q.y - g.y).abs() < 0.1) { i.use_ = self.think % 6 == 0; } else { to = Some((g.x, g.y)); } }
-            What::Bomb => if let Some(k) = p.items.iter().position(|i| *i == Item::Bomb) { if w.time > self.bombed && k < 9 { i.slot = k as u8 + 1; self.bombed = w.time + 4.; self.last = (p.x, p.y); } },
+            What::Bomb => if let Some(k) = p.items.iter().position(|i| *i == Item::Bomb) { if w.time > self.bombed { i.slot = k as u8 + 1; self.bombed = w.time + 4.; self.last = (p.x, p.y); } },
+            What::Errand(e) => self.habits.arrived(w, &e, &mut i),
             _ => {}
         } }
 
