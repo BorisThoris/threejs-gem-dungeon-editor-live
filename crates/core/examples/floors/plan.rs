@@ -527,7 +527,7 @@ fn held(w: gem_core::secrets::What) -> String {
 /// Every name there could be, and what sort of thing goes by it.
 pub fn names() -> Vec<(&'static str, String)> {
     use gem_core::{scene::Place, secrets::Tale};
-    let mut out: Vec<(&'static str, String)> = Place::ALL.iter().filter_map(|p| match p { Place::Kind(k) => Some(("room", low(k))), Place::Made(m) => Some(("made", low(m))), Place::Own | Place::Land => None }).collect();
+    let mut out: Vec<(&'static str, String)> = Place::ALL.iter().filter_map(|p| match p { Place::Kind(k) => Some(("room", low(k))), Place::Made(m) => Some(("made", low(m))), Place::Own | Place::Land | Place::Odd(_) => None }).collect();
     out.extend(THINGS.iter().map(|t| ("thing", low(t.0))));
     out.extend(MOBS.iter().map(|m| ("mob", low(m.0))));
     out.extend(Stuff::ALL.iter().filter(|s| s.row().flow.is_some() || s.row().grows.is_some()).map(|s| ("stuff", s.row().name.into())));

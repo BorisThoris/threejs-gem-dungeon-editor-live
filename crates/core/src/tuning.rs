@@ -531,6 +531,21 @@ pub mod heat {
 }
 
 
+/// What stays on a body after it was done, 0 to 255. See `crate::stain`.
+pub mod stain {
+    /// How far round a grain that was eaten the others are, and the most that can come to.
+    pub const GNAWS: u8 = 90;
+    pub const GNAWED_MOST: u8 = 230;
+    /// How much iron rusts for each third of the way that it dries, in a fifth of a second in water, and the most there is of it.
+    pub const RUSTS: u8 = 60;
+    pub const SOAKS: u8 = 2;
+    pub const RUST_MOST: u8 = 230;
+    /// On the plate of one who was found long after something ate through it.
+    pub const EATEN_RUSTS: u8 = 190;
+    /// Frost that goes in a fifth of a second: it is gone a little before what it made brittle is not.
+    pub const THAWS: u8 = 3;
+}
+
 /// How creatures make do with what is left of them. See `crate::minds` and `crate::salvage`.
 pub mod minds {
     /// Below these they crawl, stay down, and cannot use an arm.
@@ -966,6 +981,18 @@ pub mod beings {
     pub const EATS_EDGE: f32 = 2.5;
     pub const SPLITS_APART: f32 = 0.45;
 }
+
+/// Light out of matter, and what stands in its way. See `shine.rs`.
+pub mod shine {
+    /// How far a whole Warden and a full sac shine. What is left of either shines less far.
+    pub const WARDEN: f32 = 3.4;
+    pub const SAC: f32 = 4.;
+    /// With no more than this share of it left a light is out.
+    pub const GOES_OUT: f32 = 0.04;
+    /// A body's shadow is so many times as wide as its grains are from its middle on the average, and goes by all but this share of them for its height.
+    pub const REACHES: f32 = 0.85;
+    pub const STRAY: f32 = 0.04;
+}
 /// Ground that gives way: see `crate::ground`.
 pub mod ground {}
 /// Traps as bodies: see `crate::traps`.
@@ -1156,12 +1183,23 @@ pub mod wonders {
     pub const LOOKS_UP: f32 = 3.;
 }
 
+/// How often a night is one of these. The rest are quiet; so is any after one that was not. See `nights.rs`.
+pub mod nights {
+    pub const FALLING: f32 = 0.16;
+    pub const RED: f32 = 0.11;
+    pub const LIGHTS: f32 = 0.16;
+}
 /// The open sky and its weather. See `crate::sky`.
 pub mod sky {
     /// Seconds in a day, the hour the first one begins at, and for how long it stays fair.
     pub const DAY: f64 = 1200.;
     pub const FIRST_HOUR: f32 = 10.;
     pub const FAIR: f32 = 700.;
+    /// How the hours are spread over those seconds, from the first: day and evening go slowly, and a night is soon over.
+    pub const HOURS: [(f32, f32); 7] = [(0., FIRST_HOUR), (0.33, 16.5), (0.47, 18.), (0.6, 20.5), (0.8, 28.9), (0.9, 32.), (1., 24. + FIRST_HOUR)];
+    /// What share of a day a dive costs, besides the time it takes; the hour, just after sunrise, one comes up at who would come up at night twice running.
+    pub const DIVE: f64 = 0.12;
+    pub const EARLY: f32 = 6.1;
     /// Seconds from one weather to the next.
     pub const FRONT: f64 = 420.;
     /// Degrees: over a whole day, between noon and midnight each way, and between a warm week and a cold one.
@@ -1235,4 +1273,17 @@ pub mod garden {
     pub const ARCH_H: f32 = 2.2;
     /// How many kinds of flowers a meadow has, each in drifts of its own.
     pub const DRIFTS: u8 = 4;
+}
+
+/// Odd places, one to a run at most: `odd.rs`.
+pub mod odd {
+    /// The share of runs for each finished place, and the most of them all: the other half keep a wonder.
+    pub const EACH: f32 = 1. / 8.;
+    pub const MOST: f32 = 0.5;
+    /// So many finished, and from then on one nobody has found counts so many times, and none in `DRY` runs is enough.
+    pub const MANY: usize = 8;
+    pub const UNMET: u32 = 2;
+    pub const DRY: u32 = 3;
+    /// How many of the last found are not drawn again yet.
+    pub const LAST: usize = 3;
 }

@@ -87,7 +87,12 @@ pub fn angle_gap(a: f32, b: f32) -> f32 {
 
 impl World {
     pub fn new(seed: u32, delver: Delver) -> World {
+        World::knowing(seed, delver, None)
+    }
+    /// The same for somebody who has found odd places before: see `crate::odd`.
+    pub fn knowing(seed: u32, delver: Delver, known: Option<crate::odd::Known>) -> World {
         let mut w = World::arriving(seed, delver, Floor::generate(seed, 1, Options::default()));
+        w.odds = crate::odd::Odds::begun(seed, known);
         w.enter(1);
         w
     }
@@ -102,7 +107,7 @@ impl World {
         };
         let mut w = World {
             seed, cycle: 0, delver, floor, depth: 1, phase: Phase::Play, phase_t: 0., time: 0., dwell: 0.,
-            player, grains: vec![], fires: vec![], building: Default::default(), pools: Default::default(), props: vec![], lost: vec![], stores: vec![], met: 0, fallen: vec![], growth: Default::default(), life: Default::default(), mobs: vec![], lights: vec![], secrets: Default::default(), hoard: vec![], wonder: None, alarm: 0., heat: 0., warden_says: "", toll: 0, prompt: None, notice: String::new(), notice_at: -99.,
+            player, grains: vec![], fires: vec![], building: Default::default(), pools: Default::default(), props: vec![], lost: vec![], stores: vec![], met: 0, fallen: vec![], growth: Default::default(), life: Default::default(), mobs: vec![], lights: vec![], secrets: Default::default(), hoard: vec![], wonder: None, odds: Default::default(), alarm: 0., heat: 0., warden_says: "", toll: 0, prompt: None, notice: String::new(), notice_at: -99.,
             mapped: false, lore: lore_for(seed), arena: None, boss: None, memory: None, stats: Stats::default(), ended_by: "", fate: Default::default(), deeds: vec![], events: vec![], tread: Default::default(), traces: Default::default(), smoke: Default::default(), ways: Default::default(), sky: crate::sky::Sky::new(seed), green: Default::default(), sim: Hidden::default(),
         };
         w.sim.lore_seed = seed;
@@ -179,12 +184,13 @@ impl World {
         self.life_lay();
         if depth > 0 {
             self.being_settle();
+            self.lay_odd();
             self.lay_wonder();
             self.hide_secrets();
             self.lay_hoard();
             self.first_settle();
             self.clear_landing();
-        } else { (self.secrets, self.hoard, self.wonder) = (Default::default(), vec![], None); }
+        } else { (self.secrets, self.hoard, self.wonder, self.odds.here) = (Default::default(), vec![], None, None); }
         self.support_settles();
         self.flow_stills();
         self.ground_lay();
@@ -244,7 +250,7 @@ impl World {
         self.emit(Ev::Notice, self.player.x, self.player.y, 0.);
     }
     pub(crate) fn deed(&mut self, d: Deed) {
-        if !self.deeds.contains(&d) { self.deeds.push(d); self.emit(Ev::DeedDone, self.player.x, self.player.y, d as usize as f32); }
+        if !self.deeds.contains(&d) { self.sky.heard(d); self.deeds.push(d); self.emit(Ev::DeedDone, self.player.x, self.player.y, d as usize as f32); }
     }
     pub(crate) fn noise(&mut self, x: f32, y: f32, r: f32, mine: bool) { let r = r * self.sky_hushes(x, y); self.sim.noises.push(Noise { x, y, r, mine }); }
     pub(crate) fn rouse(&mut self, by: f32) {
@@ -1089,6 +1095,7 @@ impl World {
         if !matches!(self.phase, Phase::Crossroads | Phase::Won) { return; }
         self.cycle += 1;
         self.seed = self.seed.wrapping_mul(1664525).wrapping_add(1013904223 + self.cycle);
+        self.odds.again(self.seed);
         self.enter(1);
         (self.phase, self.phase_t) = (Phase::Descend, 0.);
     }
@@ -1432,7 +1439,7 @@ impl World {
             let (h, radius, kind) = match t.kind {
                 ThingKind::Brazier | ThingKind::Forge if t.on => (0.9, 6.5, LightKind::Brazier),
                 ThingKind::Cauldron if t.on => (0.4, 5., LightKind::Fire),
-                ThingKind::Sac => (0.6, 4., LightKind::Sac),
+                ThingKind::Sac => { let Some(r) = crate::shine::sac_light(self.prop(t.id)) else { continue }; (0.6, r, LightKind::Sac) }
                 ThingKind::Torch => (1.5, 5.2, LightKind::Torch),
                 ThingKind::Stairs if t.n >= crate::ways::UP => (1.7, 6., LightKind::Day),
                 ThingKind::Lamp if t.on => (2.2, 5.2, LightKind::Torch),
@@ -1452,10 +1459,7 @@ impl World {
         out.extend(fires.iter().take(6).map(|(_, f)| Light { x: f.x as f32 + 0.5, y: f.y as f32 + 0.5, h: 0.8, radius: 2. + 4. * f.heat, kind: LightKind::Fire }));
         for m in &self.mobs {
             if m.gone || m.mode == Mode::Dead || !near(m.x, m.y) { continue; }
-            let (h, radius, kind) = match m.kind {
-                MobKind::Warden => (1.9, 3.4, LightKind::Warden), MobKind::Wisp => (1.2, 4.2, LightKind::Wisp), MobKind::Moth => (m.h, 1.6, LightKind::Moth),
-                MobKind::Sentry => (1.7, 2., LightKind::Sentry), MobKind::Crown => (3., 8., LightKind::Boss), _ => continue,
-            };
+            let Some((h, radius, kind)) = crate::shine::own_light(m) else { continue };
             out.push(Light { x: m.x, y: m.y, h, radius, kind });
         }
         self.growth_lights(&mut out);

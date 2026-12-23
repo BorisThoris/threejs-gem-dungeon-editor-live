@@ -17,6 +17,7 @@ mod grain;
 pub mod guns;
 pub mod hands;
 pub mod husk;
+pub mod looks;
 pub mod palette;
 pub mod props;
 pub mod rig;
