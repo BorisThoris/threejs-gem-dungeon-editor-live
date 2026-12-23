@@ -168,6 +168,7 @@ impl Reel {
 ///     ground Moss N (from here on in the Nth plain room of that biome, off real floors) | chunk SEED DEPTH ROOM, or X0 Y0 X1 Y1 (that much of a real floor and nothing else; tiles, the last one in)
 ///     show Warden|Table|.. (alone in the Assay Room, before you; an underscore is a space) | bank Iron edge 9 (that number of the bank, in this lab only)
 ///     glade|grove|above SEED (a clearing, the same with trees, the whole land) | sky HOUR CLOUD RAIN SNOW MIST WIND WARM (from here on) | lies SOAKED SNOW | bolt X Y | fell X Y A (the tree nearest to there, that way)
+///     use (whatever is offered, once)
 ///     set calm|flashes|contrast|captions|marks|touch [off]
 fn lab(s: &mut Studio, dir: &str, text: &str) {
     use gem_core::Mode;
@@ -192,6 +193,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "shove" => (secs, input.shove) = (0.6, true),
             "draw" => { world.equip(gem_core::Weapon::Pistol); secs = 0.8; }
             "shoot" => (secs, input.attack) = (1.3, true),
+            "use" => { input.use_ = true; s.play(1. / 60., Press::default(), input); }
             "hold" => held = true,
             "free" => held = false,
             "guard" => { world.lab_guard(n(1), n(2), w.get(3) == Some(&"clad")); }

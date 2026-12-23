@@ -19,7 +19,11 @@ fn main() {
                 any |= a == [true; 4];
                 if a == [true, false, true, true] {
                     let has = |on: bool| w.floor.things.iter().any(|t| t.room == r && !t.gone && t.on == on && (on && map::is_hearth(t) || t.kind == ThingKind::Brazier));
-                    if has(true) { trim += 1; here = true; } else if has(false) { light += 1; here = true; }
+                    if has(true) {
+                        trim += 1;
+                        here = true;
+                        if s < 12 { let (q, t) = (&w.floor.rooms[r], w.floor.things.iter().find(|t| t.room == r && t.on && map::is_hearth(t))); println!("to look at: chunk {} {depth} {} {} {} {}, {:?} {:?}, its fire at {:?}", w.floor.seed, q.x - 2, q.y - 2, q.x + q.w + 1, q.y + q.h + 1, q.kind, q.name, t.map(|t| (t.kind, t.x, t.y))); }
+                    } else if has(false) { light += 1; here = true; }
                 }
                 yes += (a == [true; 4]) as u32;
                 for k in 0..4 { by[k] += a[k] as u32; one[k] += (!a[k] && a.iter().filter(|b| !**b).count() == 1) as u32; }
