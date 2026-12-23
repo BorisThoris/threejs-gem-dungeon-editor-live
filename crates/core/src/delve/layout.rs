@@ -73,7 +73,7 @@ const TRIES: usize = 14;
 /// How many of the plain rooms are cut to measure rather than taken from the library.
 const CUT: f32 = 0.62;
 /// How often two rooms that face each other stand open to each other.
-const OPEN: f32 = 0.6;
+const OPEN: f32 = 0.9;
 /// Letters in the drawing of a hall.
 const BIG: usize = 340;
 const EDGE: i32 = 8;
@@ -103,9 +103,11 @@ fn choose(depth: u32, m: &Mission, rng: &mut Rng) -> Option<Vec<Grid>> {
         let watched = n.lane == Lane::Short && eyes > 0;
         let hall = halls > 0 && n.kind == RoomKind::Normal && !watched && (n.links.len() > 2 || n.lane == Lane::Hub);
         let most = measure.of(n.cx, n.cy);
-        if n.kind == RoomKind::Normal && !watched && n.site.purpose != Purpose::Any {
-            if let Some(g) = (0..6).find_map(|_| house::fit(rng, n.site.purpose, n.biome, most, &used).filter(&fits)) {
+        if n.kind == RoomKind::Start && let Some(g) = house::porch(rng, m.house, most).filter(&fits) { used.push(g.name); out[i] = Some(g); continue; }
+        if n.kind == RoomKind::Normal && n.site.purpose != Purpose::Any {
+            if let Some(g) = (0..6).find_map(|_| house::fit(rng, n.site.purpose, n.biome, most, watched, &used).filter(&fits)) {
                 halls -= (hall && g.w * g.h > BIG as i32) as usize;
+                eyes = eyes.saturating_sub(g.count(b'E'));
                 used.push(g.name);
                 out[i] = Some(g);
                 continue;
@@ -157,7 +159,11 @@ fn arrange(m: &Mission, grids: &[Grid], rng: &mut Rng) -> Vec<(i32, i32)> {
         for i in here {
             y = y.max(rows[m.nodes[i].cy as usize] + sink + rng.int(-2, 2));
             let slack = wide - grids[i].w;
-            spots[i] = (x + (slack / 2 + rng.int(-3, 3)).clamp(0, slack), y);
+            // Up against a neighbour it is joined to, so that there is a wall between them and not a field of rock.
+            let (mut east, mut west) = (false, false);
+            for l in m.links.iter().filter(|l| l.a == i || l.b == i) { let o = &m.nodes[if l.a == i { l.b } else { l.a }]; east |= o.cx > c; west |= o.cx < c; }
+            let at = if east != west && rng.chance(0.85) { if east { slack } else { 0 } } else { slack / 2 + rng.int(-3, 3) };
+            spots[i] = (x + at.clamp(0, slack), y);
             y += grids[i].h + rng.int(4, 7);
         }
         x += wide + rng.int(3, 6);
@@ -380,8 +386,10 @@ impl Plot {
 
     /// Character for a plain passage: a wider stretch, or an alcove to stand in while something goes by.
     fn shape(&mut self, k: usize, rng: &mut Rng) {
-        if self.ways[k].hidden || self.ways[k].gate { return; }
+        if self.ways[k].gate { return; }
         let tiles = self.ways[k].tiles.clone();
+        // Behind a wall nobody squared the stone: it is as broad as the digging happened to make it.
+        if self.ways[k].hidden { for &(x, y) in &tiles { let (dx, dy) = *rng.pick(&[(1, 0), (0, 1), (-1, 0), (0, -1)]); if rng.chance(0.6) { self.dig_all(&[(x + dx, y + dy)], k); } } return; }
         if tiles.len() < 20 { return; }
         for _ in 0..12 {
             if self.ways[k].nooks.len() > tiles.len() / 60 { break; }

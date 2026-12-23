@@ -50,22 +50,25 @@ pub fn raise(m: &mut Mission, rng: &mut Rng) {
     m.nodes[heart].site.purpose = great;
     m.heart = Some(heart);
     m.wings.push(Wing { purpose: great });
-    let links: Vec<Vec<usize>> = m.nodes.iter().map(|n| n.links.clone()).collect();
+    // Only by ways that are sure to be dug.
+    let mut links = vec![vec![]; m.nodes.len()];
+    for l in m.links.iter().filter(|l| !l.spare && !l.hidden) { links[l.a].push(l.b); links[l.b].push(l.a); }
     let mut from = distances(&links, heart);
     let mut choice = choice.to_vec();
     rng.shuffle(&mut choice);
     for p in choice.into_iter().take(2) {
         // As far from the heart, and from the last wing, as there is a plain room.
-        let Some(gate) = (0..m.nodes.len()).filter(|&i| plain(m, i)).max_by_key(|&i| (from[i], i)) else { break };
+        let Some(gate) = (0..m.nodes.len()).filter(|&i| plain(m, i) && m.nodes[i].site.wing == 0).max_by_key(|&i| (from[i], i)) else { break };
         let (wing, mut next, mut rooms) = (m.wings.len() as u8, beside(p).into_iter(), vec![gate]);
         m.wings.push(Wing { purpose: p });
         let mut k = 0;
+        // Whatever else lies on the way through it belongs to it, and stays what it is.
         while k < rooms.len() {
             let r = rooms[k];
             k += 1;
             m.nodes[r].site.wing = wing;
-            if plain(m, r) { match next.next() { Some(p) => m.nodes[r].site.purpose = p, None => break } }
-            for &o in &links[r] { if rooms.len() < 4 && !rooms.contains(&o) && plain(m, o) { rooms.push(o); } }
+            if plain(m, r) { let Some(p) = next.next() else { continue }; m.nodes[r].site.purpose = p; }
+            for &o in &links[r] { if rooms.len() < 5 && !rooms.contains(&o) && m.nodes[o].site.wing == 0 && o != heart && !matches!(m.nodes[o].kind, RoomKind::Start | RoomKind::Exit) { rooms.push(o); } }
         }
         for (i, d) in distances(&links, gate).into_iter().enumerate() { from[i] = from[i].min(d); }
     }
@@ -101,8 +104,25 @@ fn names(p: Purpose) -> &'static [&'static str] {
     }
 }
 
-/// A room furnished for its purpose, or nothing if there is no room for that here.
-pub fn fit(rng: &mut Rng, p: Purpose, biome: Biome, most: (i32, i32), used: &[&'static str]) -> Option<Grid> {
+/// The way into a house, with more room than the way into a hole in the ground has: columns, colours on the walls, and a clear way across.
+pub fn porch(rng: &mut Rng, h: House, most: (i32, i32)) -> Option<Grid> {
+    let name = match h { House::Delve => return None, House::Fortress => "The Gatehouse", House::Temple => "The Narthex", House::Palace => "The Vestibule", House::Prison => "The Intake", House::College => "The Porter's Lodge" };
+    let (w, d) = (most.0.clamp(13, 25), most.1.clamp(11, 17));
+    let mut g = Grid::solid(name, Shape::Hall, w, d);
+    g.dig((1, 1, w - 2, d - 2));
+    let step = rng.int(3, 4);
+    let mut x = w / 2;
+    while x > 4 { x -= step; for x in [x, w - 1 - x] { if x > 2 && x < w - 3 { for y in [3, d - 4] { g.put(x, y, b'P'); } } } }
+    let c = (w / 2, d / 2);
+    for y in c.1 - 1..=c.1 + 1 { for x in c.0 - 1..=c.0 + 1 { g.put(x, y, b':'); } }
+    g.put(c.0, c.1, b'1');
+    for (x, y) in [(1, 1), (w - 2, d - 2)] { g.put(x, y, *rng.pick(b"SUB")); }
+    g.hang = vec![b'b', b'b', b'b', b'i', b'i', b'i', b's'];
+    g.whole().then_some(g)
+}
+
+/// A room furnished for its purpose, or nothing if there is no room for that here. `eye`: somebody will be posted in the middle.
+pub fn fit(rng: &mut Rng, p: Purpose, biome: Biome, most: (i32, i32), eye: bool, used: &[&'static str]) -> Option<Grid> {
     let names: Vec<&'static str> = names(p).iter().copied().filter(|n| !used.contains(n)).collect();
     if names.is_empty() { return None; }
     let (big, tall) = (matches!(p, Throne | Garden), most.1 > most.0);
@@ -194,6 +214,10 @@ pub fn fit(rng: &mut Rng, p: Purpose, biome: Biome, most: (i32, i32), used: &[&'
             g.hang = vec![b'i', b'i', b's'];
         }
         _ => return None,
+    }
+    if eye {
+        let at = (1..g.h - 1).flat_map(|y| (1..g.w - 1).map(move |x| (x, y))).filter(|&(x, y)| g.at(x, y) == b'.').min_by_key(|&(x, y)| (2 * x + 1 - g.w).abs() + (2 * y + 1 - g.h).abs())?;
+        g.put(at.0, at.1, b'E');
     }
     if !g.whole() { return None; }
     let more = (g.w + g.h) as usize / 14;

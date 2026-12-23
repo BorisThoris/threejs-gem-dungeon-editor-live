@@ -11,8 +11,8 @@ use crate::rng::Rng;
 /// The most a floor may be across or down, edge and all: what the renderer's map holds.
 pub const MOST: i32 = 128;
 /// Letters across all the columns together, and down all the rows, by depth. Spacious, not enormous.
-const ACROSS: [i32; 3] = [82, 86, 86];
-const DOWN: [i32; 3] = [70, 72, 74];
+const ACROSS: [i32; 3] = [84, 92, 96];
+const DOWN: [i32; 3] = [73, 78, 83];
 /// The outer measure of any room cut here, and the widest.
 const LEAST: i32 = 8;
 const WIDEST: i32 = 36;
@@ -26,8 +26,9 @@ impl Measure {
             let n = (0..m.nodes.len()).map(of).max().unwrap_or(0) + 1;
             let heart = m.heart.map(of);
         let used: Vec<bool> = (0..n).map(|c| (0..m.nodes.len()).any(|i| of(i) == c)).collect();
-            // What a house is built round has the most room. Every column has as much as the dearest of its rooms cannot do without; what is left over goes by the roll.
-            let w: Vec<f32> = used.iter().enumerate().map(|(c, u)| if *u { let r = rng.between(0.25, 1.6); r * r + if heart == Some(c as i32) { 1.2 } else { 0. } } else { 0. }).collect();
+            // Rooms out of the library are the size they are. What a house is built round has the most room. Every column has as much as the dearest of its rooms cannot do without; what is left over goes by the roll.
+            let cut: Vec<bool> = (0..n).map(|c| (0..m.nodes.len()).any(|i| of(i) == c && matches!(m.nodes[i].kind, RoomKind::Normal | RoomKind::Start))).collect();
+            let w: Vec<f32> = cut.iter().enumerate().map(|(c, u)| if *u { let r = rng.between(0.25, 1.6); r * r + if heart == Some(c as i32) { 1.2 } else { 0. } } else { 0. }).collect();
             let (sum, spare) = (w.iter().sum::<f32>().max(0.01), (all - least * used.iter().filter(|u| **u).count() as i32).max(0));
             w.iter().map(|w| (least + (spare as f32 * w / sum) as i32).min(WIDEST)).collect()
         };
@@ -219,7 +220,7 @@ fn furnish(rng: &mut Rng, g: &mut Grid, biome: Biome, eye: bool) {
         if let Some(&(x, y)) = at.first() { g.put(x, y, b'E'); }
     }
     let kinds: &[u8] = match biome { Biome::Timber => b"CBPC", Biome::Stone => b"PSPC", Biome::Moss => b"PPB", Biome::Cistern => b"PBU", Biome::Ember => b"PCF", Biome::Bone => b"PSU" };
-    // About one to forty tiles, and fewer to the tile the bigger it is.
+    // Fewer to the tile the bigger it is.
     let mut left = ((size as f32).sqrt() / 2.) as i32 - g.c.iter().filter(|c| stands(**c)).count() as i32 / 2;
     let mut at = floor(g);
     rng.shuffle(&mut at);
