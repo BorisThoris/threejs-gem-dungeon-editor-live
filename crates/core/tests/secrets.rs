@@ -91,9 +91,16 @@ fn a_hollow_sounds_hollow_and_opens_and_what_was_in_it_can_be_had() {
             w.secrets.stowed.clear();
             let had = w.floor.things.len();
             w.events.clear();
-            hit(&mut w);
+            // The dust is counted while it falls: where it has rolled to afterwards is chance.
+            let mut dust = 0;
+            for f in 0..48 {
+                w.player.lives = 9;
+                w.step(&Input { aim: Some(w.player.face), attack: f == 0, ..Default::default() });
+                w.audit().unwrap();
+                dust = dust.max(w.grains.iter().filter(|g| g.stuff == Stuff::Stone && (g.x - c.0).hypot(g.y - c.1) < 1.).count());
+            }
             assert_eq!(heard(&w, Ev::Hollow), 1, "seed {} depth {} at {c:?}: {:?}", w.seed, w.depth, w.events.iter().map(|e| e.kind).collect::<Vec<_>>());
-            assert!(w.grains.iter().filter(|g| g.stuff == Stuff::Stone && (g.x - c.0).hypot(g.y - c.1) < 1.).count() > 3, "no dust");
+            assert!(dust > 3, "no dust: {dust}");
             assert!(w.building.weak_at(w.secrets.hollows[k].seam.0, w.secrets.hollows[k].seam.1).is_some());
             for _ in 0..12 { if w.secrets.hollows[k].open { break; } hit(&mut w); }
             let h = w.secrets.hollows[k].clone();
