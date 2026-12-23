@@ -73,7 +73,7 @@ impl World {
     pub(crate) fn chip(&mut self, i: usize, damage: i32, angle: f32, cut: Cut) {
         let t = &self.floor.things[i];
         let (x, y, kind) = (t.x, t.y, t.kind);
-        let Some((f, _)) = stance(t) else { return self.smash(i) };
+        let Some((f, _)) = stance(t) else { if kind != ThingKind::Wonder || !self.wonder_struck(i, true) { self.smash(i); } return };
         if t.gone || kind == ThingKind::Sluice && t.on || self.building.falls.iter().any(|f| f.thing == i) { return; }
         let mut p = self.unprop(i);
         stand(&self.floor.things[i], p.sunk, &mut self.sim.pose);

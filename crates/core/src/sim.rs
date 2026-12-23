@@ -619,7 +619,7 @@ impl World {
 
     pub(crate) fn smash(&mut self, i: usize) {
         if self.floor.things[i].kind == ThingKind::Sluice { return self.store_opens(i, true); }
-        if self.floor.things[i].kind == ThingKind::Wonder && self.wonder_struck(i) { return; }
+        if self.floor.things[i].kind == ThingKind::Wonder && self.wonder_struck(i, false) { return; }
         let t = &mut self.floor.things[i];
         if t.gone { return; }
         t.gone = true;

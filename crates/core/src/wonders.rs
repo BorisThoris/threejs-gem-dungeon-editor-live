@@ -122,8 +122,9 @@ impl World {
     }
 
     // ------------------------------------------------------------ what they do
-    /// A blow lands on part of one. Says whether that is all that happens.
-    pub(crate) fn wonder_struck(&mut self, i: usize) -> bool {
+    /// A blow lands on part of one, `own` if the player struck it: a roof that comes down on a bell rings it too, but nobody is
+    /// blamed for that. Says whether that is all that happens.
+    pub(crate) fn wonder_struck(&mut self, i: usize, own: bool) -> bool {
         let t = &self.floor.things[i];
         if part(t) != Figure::Bell { return false; }
         let (x, y) = (t.x, t.y);
@@ -134,7 +135,7 @@ impl World {
         self.emit(Ev::Toll, x, y, n as f32);
         // Everybody hears that, and it was not here that anybody meant to be found.
         self.noise(x, y, noise::BOMB, true);
-        if n > 1 { self.rouse(AGAIN); self.say("You were told: once. Now they know where you are."); return true; }
+        if n > 1 { if own { self.rouse(AGAIN); self.say("You were told: once. Now they know where you are."); } return true; }
         // What is hollow answers it.
         let hollow: Vec<((f32, f32), usize)> = self.secrets.hollows.iter().filter(|h| !h.open).map(|h| (h.crack(), h.room)).chain(self.hoard.iter().map(|c| &self.floor.things[c.thing]).filter(|t| !t.on && !t.gone).map(|t| ((t.x, t.y), t.room))).collect();
         for (p, r) in &hollow {
@@ -150,9 +151,13 @@ impl World {
         let inside = self.player.room == m.room as i32;
         if inside && !m.seen { m.seen = true; let line = m.what.line(); self.say(line); return; }
         if m.what != Wonder::Stars || m.read { return; }
-        // The lamp down, and nothing burning about.
+        // The lamp down, and nothing burning in there. Below nothing: it has been said that something is.
         let still = self.player.vx.hypot(self.player.vy) < 0.1;
-        m.dark = if inside && still && !self.player.lamp_up && self.fires.is_empty() { m.dark + crate::tuning::DT } else { 0. };
+        if !inside || !still || self.player.lamp_up { m.dark = 0.; return; }
+        let f = &self.floor;
+        let burns = self.fires.iter().any(|b| f.room_of(b.x as f32 + 0.5, b.y as f32 + 0.5) == m.room as i32) || f.things.iter().any(|t| !t.gone && t.on && t.room == m.room && t.kind == ThingKind::Brazier);
+        if burns { if m.dark >= 0. { m.dark = -1.; self.say("Something glints up there. It is not dark enough while that burns."); } return; }
+        m.dark = m.dark.max(0.) + crate::tuning::DT;
         if m.dark < LOOKS_UP { return; }
         m.read = true;
         for r in self.floor.rooms.iter_mut().filter(|r| r.kind != RoomKind::Secret) { r.charted = true; }

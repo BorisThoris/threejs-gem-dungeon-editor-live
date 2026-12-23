@@ -58,10 +58,13 @@ fn the_bell_says_what_is_hollow_and_the_second_time_only_where_you_are() {
     go(&mut w, hit, 1.);
     assert_eq!((heard(&w, Ev::Toll), heard(&w, Ev::Hollow)), (1, 0));
     assert!(w.alarm >= alarm + tuning::wonders::AGAIN * 0.9, "{alarm} {}", w.alarm);
-    // Nothing takes it down.
-    w.lab_bomb(at.0 + 1., at.1 + 1.);
-    go(&mut w, Input::default(), 1.);
-    assert!(!w.floor.things[bell].gone);
+    // Nothing takes it down, and nobody is blamed for what falls on it: it is only heard.
+    go(&mut w, Input::default(), 2.);
+    let alarm = w.alarm;
+    w.events.clear();
+    w.lab_break(bell);
+    assert_eq!(heard(&w, Ev::Toll), 1);
+    assert!(!w.floor.things[bell].gone && w.alarm <= alarm && !w.notice.contains("told"), "{alarm} {} {}", w.alarm, w.notice);
 }
 
 #[test]
@@ -72,7 +75,18 @@ fn the_roof_is_a_map_for_whoever_puts_the_lamp_down() {
     w.player.lamp_up = true;
     go(&mut w, Input::default(), 5.);
     assert!(w.player.room == room as i32 && !w.mapped && !w.wonder_shines());
+    // Something burns in there, and it says so.
     w.player.lamp_up = false;
+    let (r, x, y) = (w.floor.rooms[room].clone(), w.player.x, w.player.y);
+    let there = (r.x..r.x + r.w).flat_map(|i| (r.y..r.y + r.h).map(move |j| (i, j))).filter(|c| w.floor.room_of(c.0 as f32 + 0.5, c.1 as f32 + 0.5) == room as i32).max_by(|a, b| { let k = |c: &(i32, i32)| (c.0 as f32 - x).hypot(c.1 as f32 - y); k(a).total_cmp(&k(b)) }).unwrap();
+    w.fires.push(Fire { x: there.0, y: there.1, heat: 1., fuel: 99. });
+    go(&mut w, Input::default(), 4.);
+    assert!(!w.mapped && w.notice.contains("dark enough"), "{}", w.notice);
+    // What burns in another room is nothing to it.
+    w.fires.clear();
+    let o = w.floor.rooms.iter().filter(|o| o.id != room).max_by(|a, b| { let k = |o: &Room| (o.x as f32 - x).hypot(o.y as f32 - y); k(a).total_cmp(&k(b)) }).unwrap();
+    let o = (o.x + o.w / 2, o.y + o.h / 2);
+    w.fires.push(Fire { x: o.0, y: o.1, heat: 1., fuel: 99. });
     go(&mut w, Input::default(), 1.);
     assert!(w.wonder_shines() && !w.mapped);
     go(&mut w, Input::default(), 4.);
