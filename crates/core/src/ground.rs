@@ -130,7 +130,7 @@ impl World {
         self.emit(Ev::GroundCracks, x, y, far);
         self.noise(x, y, noise::HIT, true);
         self.draws_below();
-        if (self.player.x - x).hypot(self.player.y - y) < 1.2 { self.say(if now == GOING { "It is going." } else { "The floor cracks under you. There is nothing below it." }); }
+        if (self.player.x - x).hypot(self.player.y - y) < 1.2 { self.say(if now == GOING { "The floor is going." } else { "The floor cracks under you. There is nothing below it." }); }
     }
     /// Something struck the floor here, as hard as `force`: 1 breaks a slab that nothing has touched.
     pub(crate) fn ground_struck(&mut self, x: f32, y: f32, force: f32) {
@@ -273,7 +273,7 @@ impl World {
             p.safe_until = self.time + LANDS_SAFE;
             self.emit(Ev::Lands, tx, ty, 0.);
             let owed = self.player.owed;
-            self.say(if owed > 0 { format!("You land in what was the floor. The toll you missed is owed: the door here asks {}.", self.toll) } else { "You land in what was the floor.".into() });
+            self.say(if owed > 0 { format!("You land in what was the floor. The toll you missed is owed: the door here asks {} gems.", self.toll) } else { "You land in what was the floor.".into() });
             for (dx, dy) in [(1., 0.), (0., 1.), (-1., 0.)] {
                 let i = self.floor.idx(tx + dx, ty + dy);
                 if self.floor.tiles[i] == Tile::Floor && !self.sim.walk[i] && self.floor.door_at[i] < 0 && !self.floor.things.iter().any(|t| !t.gone && self.floor.idx(t.x, t.y) == i) {
