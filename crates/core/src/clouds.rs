@@ -210,8 +210,8 @@ impl World {
     pub(crate) fn clouds_lay(&mut self) {
         if !self.sky.on { self.clouds = Clouds { drift: self.clouds.drift, ..Default::default() }; return; }
         let (f, step) = (&self.floor, PUFF as i32);
-        let wide = f.w.div_ceil(step);
-        let lifts = (0..wide * f.h.div_ceil(step)).map(|i| {
+        let wide = (f.w + step - 1) / step;
+        let lifts = (0..wide * ((f.h + step - 1) / step)).map(|i| {
             let (mut sum, mut n) = (0., 0.);
             for y in (i / wide * step..(i / wide + 1) * step).take_while(|y| *y < f.h) { for x in (i % wide * step..(i % wide + 1) * step).take_while(|x| *x < f.w) {
                 let k = (y * f.w + x) as usize;
