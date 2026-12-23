@@ -61,6 +61,7 @@ pub mod smoke;
 pub mod groan;
 pub mod hoard;
 pub mod wonders;
+pub mod odd;
 pub mod why;
 pub mod watch;
 pub mod shards;
