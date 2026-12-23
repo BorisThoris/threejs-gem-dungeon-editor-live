@@ -381,6 +381,8 @@ pub mod shards {
     /// How it bounces, from how fast, and how it grates along.
     pub const BOUNCES: f32 = 0.6;
     pub const RUBS: f32 = 0.55;
+    /// And how on the fresh cut of a stump, which is smooth: nothing stays standing on what it was cut from.
+    pub const SLIPS: f32 = 0.05;
     /// Seconds after which it lies, whatever it still wants.
     pub const SETTLES: f32 = 8.;
     /// Seconds of hardly moving after which it lies for good, until something strikes it.

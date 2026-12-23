@@ -42,8 +42,8 @@ const SLICES: usize = 5;
 fn part(v: V, k: usize) -> f32 { [v.0, v.1, v.2][k] }
 /// Something for a piece to knock into, its foot on the ground `g` high.
 #[derive(Clone, Copy)]
-pub(crate) struct Block { id: u32, at: V, turn: R, cuts: Slices, reach: f32, v: V, g: f32, kin: u32 }
-struct Touch { r: V, n: V, deep: f32, jn: f32, back: f32, v: V, who: u32 }
+pub(crate) struct Block { id: u32, at: V, turn: R, cuts: Slices, reach: f32, v: V, g: f32, kin: u32, rubs: f32 }
+struct Touch { r: V, n: V, deep: f32, jn: f32, back: f32, v: V, who: u32, rubs: f32 }
 
 const G: f32 = 14.;
 /// A grain of something made of bigger ones weighs so much more.
@@ -123,7 +123,7 @@ impl Shard {
     fn yields(&self, j: V) -> V { self.turn.go(self.ease.go(self.turn.back(j))) }
     /// How high the top of it is over its middle.
     fn top(&self) -> f32 { self.hull.iter().map(|h| self.turn.go(*h).2).fold(0., f32::max) }
-    fn block(&self, id: u32, at: V, v: V, g: f32) -> Block { Block { id, at, turn: self.turn, cuts: self.cuts, reach: self.reach, v, g, kin: self.kin } }
+    fn block(&self, id: u32, at: V, v: V, g: f32) -> Block { Block { id, at, turn: self.turn, cuts: self.cuts, reach: self.reach, v, g, kin: self.kin, rubs: if self.rooted && self.of.breaks() == Breaks::Splinters { SLIPS } else { RUBS } } }
 }
 /// So many ways to look for its outermost points in: the six straight ones, and the rest spread evenly round.
 const WAYS: usize = 54;
@@ -648,7 +648,7 @@ impl World {
                     if known[k].1 != p.body.left { (known[k].1, known[k].2) = (p.body.left, Slices::standing(crate::props::stance(t).map_or(Figure::Urn, |s| s.0), &p.body)); }
                     cuts = known[k].2;
                 }
-                blocks.push(Block { id: u32::MAX, at: V(t.x, t.y, 0.), turn: yaw(crate::props::stance(t).map_or(t.face, |s| s.1)), cuts, reach: r * 1.5 + h, v: V::default(), g: g(self, t.x, t.y), kin: 0 });
+                blocks.push(Block { id: u32::MAX, at: V(t.x, t.y, 0.), turn: yaw(crate::props::stance(t).map_or(t.face, |s| s.1)), cuts, reach: r * 1.5 + h, v: V::default(), g: g(self, t.x, t.y), kin: 0, rubs: RUBS });
             }
             let (mut hard, mut woken) = (vec![], vec![]);
             for (k, l) in lost.iter_mut().enumerate().filter(|(_, l)| l.shard.is_some()) {
@@ -729,12 +729,12 @@ impl World {
             for q in &s.hull {
                 let r = s.turn.go(*q);
                 let p = l.at + r;
-                let mut meets = |n: V, deep: f32, v: V, who: u32| if deep > 0. { on.push(Touch { r, n, deep, jn: 0., back: 0., v, who }) };
+                let mut meets = |n: V, deep: f32, v: V, who: u32, rubs: f32| if deep > 0. { on.push(Touch { r, n, deep, jn: 0., back: 0., v, who, rubs }) };
                 let (i, open) = { let i = self.floor.idx(p.0, p.1); (i, self.floor.tiles[i].open() && self.floor.flags[i] & OPAQUE == 0) };
-                if open { let top = self.floor.ceil_at(p.0, p.1) - g; if p.2 > top { meets(V(0., 0., -1.), p.2 - top, V::default(), u32::MAX); } let low = self.floor.ground_at(p.0, p.1) - g; if low - p.2 < 0.45 { meets(V(0., 0., 1.), low + GRAIN * 0.5 - p.2, V::default(), u32::MAX); } }
-                else if let Some((n, deep)) = self.out_of_stone(p, l.at, i) { meets(n, deep, V::default(), u32::MAX); }
+                if open { let top = self.floor.ceil_at(p.0, p.1) - g; if p.2 > top { meets(V(0., 0., -1.), p.2 - top, V::default(), u32::MAX, RUBS); } let low = self.floor.ground_at(p.0, p.1) - g; if low - p.2 < 0.45 { meets(V(0., 0., 1.), low + GRAIN * 0.5 - p.2, V::default(), u32::MAX, RUBS); } }
+                else if let Some((n, deep)) = self.out_of_stone(p, l.at, i) { meets(n, deep, V::default(), u32::MAX, RUBS); }
                 for b in &blocks {
-                    if let Some((deep, n)) = b.holds(p + V(0., 0., g - b.g)) { if deep < 0.3 { meets(n, deep, b.v, b.id); } }
+                    if let Some((deep, n)) = b.holds(p + V(0., 0., g - b.g)) { if deep < 0.3 { meets(n, deep, b.v, b.id, b.rubs); } }
                 }
             }
             touching |= !on.is_empty();
@@ -755,9 +755,9 @@ impl World {
                 let v = l.v + l.spin.cross(c.r) - c.v;
                 let slip = v - c.n * v.dot(c.n);
                 let k = slip.len();
-                if k > 1e-4 { let t = slip * (1. / k); let j = t * -(k * give(t)).min(RUBS * (c.jn - was).max(c.jn * 0.125)); (l.v, l.spin) = (l.v + j, l.spin + s.yields(c.r.cross(j))); }
+                if k > 1e-4 { let t = slip * (1. / k); let j = t * -(k * give(t)).min(c.rubs * (c.jn - was).max(c.jn * 0.125)); (l.v, l.spin) = (l.v + j, l.spin + s.yields(c.r.cross(j))); }
             } }
-            borne = on.iter().map(|c| (c.jn, l.at + c.r)).max_by(|a, b| a.0.total_cmp(&b.0));
+            if let Some(c) = on.iter().max_by(|a, b| a.jn.total_cmp(&b.jn)) { borne = Some((c.jn, l.at + c.r)); }
             if l.spin.len() > 14. { l.spin = l.spin * (14. / l.spin.len()); }
             if l.v.len() > FASTEST { l.v = l.v * (FASTEST / l.v.len()); }
             l.at = l.at + l.v * dt;
