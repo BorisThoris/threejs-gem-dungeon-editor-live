@@ -20,6 +20,7 @@ pub mod rig;
 pub mod sdf;
 mod space;
 pub mod vermin;
+pub mod works;
 
 pub use anatomy::{Can, able, anatomy};
 pub use bank::{Meet, meet};
@@ -110,6 +111,8 @@ figures! {
     WSword WSpear WAxe WPistol WBlunderbuss RChit RTally RRod RHood RCant RCut
     DartBolt ArenaArm
     Torch Banner Shelf Vein TorchStub BarrelStump CrateStump
+    /// What rooms made of something are furnished with. A cauldron tips over with `Open`, the way it faces.
+    Forge Anvil Tub Cask Cauldron Sac
     /// Doors in Biome order; all of them stand across x, two units wide, their sill at 0.
     DoorTimber DoorStone DoorMoss DoorCistern DoorEmber DoorBone
     DoorVault Bars Grate
@@ -163,6 +166,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         Vagrant | Robber | Ratcatcher | Courier | Pilgrim => delvers::build(m, f, act, t),
         DoorTimber | DoorStone | DoorMoss | DoorCistern | DoorEmber | DoorBone | DoorVault | Bars | Grate | Frame => doors::build(m, f),
         ArmLantern | ArmSword | ArmSpear | ArmAxe | ArmPistol | ArmBlunderbuss | ArmShove => { m.within(hands::place(f), R::ID, |m| hands::build(m, f, act, t)); }
+        Forge | Anvil | Tub | Cask | Cauldron | Sac => works::build(m, f, act, t),
         _ => props::build(m, f, act, t),
     }
 }
