@@ -140,7 +140,7 @@ pub async fn blueprint(f: Figure) -> Blueprint {
         }
     }
     dots(&m, &all, k, &first, &mut slots, &mut spots, &mut plate);
-    if solid(f) { fill(&m, &all, k, gap, &first, &mut slots, &mut spots, &mut plate); }
+    if solid(f) { fill(&m, &all, k, gap, &first, &mut slots, &mut spots, &mut plate).await; }
     let rest: Vec<V> = m.prims.iter().map(|p| extent(&p.shape)).collect();
     if near_eye { in_sight(f, &rest, &mut slots, &mut spots, &mut plate).await; }
     breath().await;
@@ -169,12 +169,12 @@ pub fn solid(f: Figure) -> bool { matches!(f, Figure::Pillar | Figure::Statue) }
 /// How much further apart the grains inside are than those on the face: near enough to be neighbours.
 const CORE: f32 = 1.68;
 /// Grains inside what is solid, in even rows shifted by half, coloured as stone is where nobody has touched it.
-fn fill(m: &Model, all: &[u16], k: f32, gap: f32, first: &[usize], slots: &mut Vec<Slot>, spots: &mut Vec<V>, plate: &mut Vec<u16>) {
+async fn fill(m: &Model, all: &[u16], k: f32, gap: f32, first: &[usize], slots: &mut Vec<Slot>, spots: &mut Vec<V>, plate: &mut Vec<u16>) {
     let (mut lo, mut hi) = (spots[0], spots[0]);
     for p in &*spots { lo = v(lo.0.min(p.0), lo.1.min(p.1), lo.2.min(p.2)); hi = v(hi.0.max(p.0), hi.1.max(p.1), hi.2.max(p.2)); }
     let s = gap * CORE;
     let n = |a: f32, b: f32| ((b - a) / s) as i32 + 1;
-    for z in 0..=n(lo.2, hi.2) { for y in 0..=n(lo.1, hi.1) { for x in 0..=n(lo.0, hi.0) {
+    for z in 0..=n(lo.2, hi.2) { for y in 0..=n(lo.1, hi.1) { breath().await; for x in 0..=n(lo.0, hi.0) {
         let off = if z % 2 == 1 { 0.5 } else { 0. };
         let at = lo + v((x as f32 + off) * s, (y as f32 + off) * s, z as f32 * s * ROW);
         let (d, _, id) = m.dist(at, all);

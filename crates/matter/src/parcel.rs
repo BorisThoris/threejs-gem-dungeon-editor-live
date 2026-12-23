@@ -5,7 +5,7 @@ use crate::grain::Blueprint;
 use crate::*;
 
 /// Bytes in a slot.
-const SLOT: usize = 33;
+const SLOT: usize = 35;
 
 /// Builds a figure and wraps it up.
 pub fn pack(f: Figure) -> Vec<u8> {
@@ -19,7 +19,7 @@ pub fn pack(f: Figure) -> Vec<u8> {
     for s in &p.slots {
         for v in [s.at.0, s.at.1, s.at.2, s.normal.0, s.normal.1, s.normal.2] { out.extend(v.to_le_bytes()); }
         out.extend(s.part.to_le_bytes());
-        out.extend([s.rgb[0], s.rgb[1], s.rgb[2], s.glow, s.stuff as u8, s.zone as u8, s.worn as u8]);
+        out.extend([s.rgb[0], s.rgb[1], s.rgb[2], s.glow, s.stuff as u8, s.zone as u8, s.worn as u8, s.over as u8, s.core as u8]);
     }
     for near in &p.near { for n in near { out.extend(n.to_le_bytes()); } }
     out
@@ -46,8 +46,8 @@ fn read(bytes: &[u8]) -> Option<(Figure, Blueprint)> {
     let mut all = Vec::with_capacity(b.room(slots, SLOT + 12)?);
     for _ in 0..slots {
         let (at, normal, part) = (b.place()?, b.place()?, b.half()?);
-        let [r, g, l, glow, stuff, zone, worn] = b.take()?;
-        all.push(Slot { part, at, normal, rgb: [r, g, l], stuff: *Stuff::ALL.get(stuff as usize)?, glow, zone: *Zone::ALL.get(zone as usize)?, worn: worn > 0 });
+        let [r, g, l, glow, stuff, zone, worn, over, core] = b.take()?;
+        all.push(Slot { part, at, normal, rgb: [r, g, l], stuff: *Stuff::ALL.get(stuff as usize)?, glow, zone: *Zone::ALL.get(zone as usize)?, worn: worn > 0, over: *Zone::ALL.get(over as usize)?, core: core > 0 });
     }
     let mut near = Vec::with_capacity(slots);
     for _ in 0..slots { let n = b.take::<12>()?; near.push(std::array::from_fn(|k| u16::from_le_bytes([n[k * 2], n[k * 2 + 1]]))); }
