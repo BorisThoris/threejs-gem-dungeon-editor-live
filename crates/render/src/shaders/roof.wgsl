@@ -3,6 +3,9 @@
 const ABOVE: bool = false;
 fn enter(p: vec3f, n: vec3f) {}
 fn mirrored_in() {}
+fn lamplight(l: vec3f) -> vec3f { return l; }
+/// How much dust there is for a beam to hang in.
+fn dust() -> f32 { return 1.0; }
 /// The light there is without a lamp, and how much of a lamp's one sees by it.
 fn daylight(p: vec3f, n: vec3f, faint: vec3f) -> vec4f { return vec4f(faint, 1.0); }
 /// What there is in a direction where the picture has nothing.

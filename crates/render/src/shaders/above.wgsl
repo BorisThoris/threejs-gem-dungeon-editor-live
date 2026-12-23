@@ -18,6 +18,11 @@ fn enter(p: vec3f, n: vec3f) {
 }
 /// What stands in the water is as open as the water, and in the sun if it faces it.
 fn mirrored_in() { sun_here = 1.0; }
+/// Under the open sky nothing throws a lamp's light back: it ends sooner, and has an edge.
+/// It is a flame's light too, so that green by night is not the green of noon.
+fn lamplight(l: vec3f) -> vec3f { return l * mix(vec3f(1.0), vec3f(0.72, 0.5, 0.34) * smoothstep(0.03, 0.42, luma(l)), open_here); }
+/// Nor is there dust for a beam to hang in.
+fn dust() -> f32 { return 1.0 - open_here; }
 /// The light there is without a lamp, and how much of a lamp's one sees by it.
 fn daylight(p: vec3f, n: vec3f, faint: vec3f) -> vec4f {
     let at = (vec3f(texel_of(p, n)) + 0.5) / PPU + n * 0.06;

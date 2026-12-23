@@ -6,7 +6,7 @@ fn shown(px: vec2i, p: vec3f, color: vec4f, n: vec3f, away: f32, to_eye: vec3f, 
     // Beyond the lamp: only enough to doubt what you see.
     let faint = g.amb.rgb * (0.6 + 0.4 * n.z + 0.35 * max(dot(n, to_eye), 0.0)) * exp(-away * g.amb.a);
     let day = daylight(p, n, faint);
-    return color.rgb * (band(light * day.a, dots) + day.rgb) + color.rgb * glow_of(color.a) * 2.6;
+    return color.rgb * (band(lamplight(light) * day.a, dots) + day.rgb) + color.rgb * glow_of(color.a) * 2.6;
 }
 struct Glance { px: vec2i, p: vec3f, n: vec3f, away: f32, much: f32, }
 /// What a wet floor shows of the room above it: a short walk along the way out, through the picture itself. `much` is 0 if it
@@ -83,7 +83,7 @@ fn glance(p: vec3f, way: vec3f, dots: f32) -> Glance {
     if (bare && g.wet.x > 0.5) { return vec4f(vec3f(luma(c)) * 0.16 / g.out_.y, 1.0); }
     if (!bare) { c = distance_on(c, p, away); }
     // The lantern's beam hangs in the dust: a soft cone, streaked where the dust is thicker.
-    let cone = select(beam(way), 0.0, bare) * g.hand_color[0].a;
+    let cone = select(beam(way) * dust(), 0.0, bare) * g.hand_color[0].a;
     if (cone > 0.01) {
         let end = min(away, 11.0);
         var dust = 0.0;
