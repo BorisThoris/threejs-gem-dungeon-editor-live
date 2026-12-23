@@ -325,7 +325,7 @@ impl World {
         if self.time < self.sim.warden.beat_at { return; }
         self.sim.warden.beat_at = self.time + 1.2;
         let cell = self.floor.idx(at.0, at.1);
-        let Some(i) = self.floor.doors.iter().position(|d| d.tiles().iter().any(|t| (t.1 * self.floor.w + t.0) as usize == cell)) else { return };
+        let Some(i) = self.floor.doors.iter().position(|d| d.tiles().any(|t| (t.1 * self.floor.w + t.0) as usize == cell)) else { return };
         let (cx, cy) = self.floor.doors[i].center();
         self.floor.doors[i].hits += 1;
         let (hits, barred) = (self.floor.doors[i].hits, self.floor.doors[i].barred);

@@ -166,6 +166,20 @@ fn what_is_spilt_beside_it_drains_and_is_behind_the_wall() {
     assert!(lies(&w, Stuff::Water) > had * 0.6);
 }
 
+/// Floors fall away here and there, and a hollow stands where they do not, if there is such a place.
+#[test]
+fn most_hollows_drink_what_is_spilt_before_them() {
+    let drank = (0..160).step_by(4).filter(|n| {
+        let (mut w, c) = World::lab_secret(*n, "hollow");
+        let out = w.secrets.hollows[0].out;
+        w.lab_pour(Stuff::Water, c.0 + out.0 as f32 * 0.8, c.1 + out.1 as f32 * 0.8);
+        wait(&mut w, 8.);
+        w.secrets.hollows[0].took.iter().any(|t| t.0 == Stuff::Water && t.1 > 3.)
+    }).count();
+    println!("{drank} of 40");
+    assert!(drank >= 25, "{drank} of 40");
+}
+
 #[test]
 fn oil_behind_a_wall_brings_it_down_when_fire_gets_to_it() {
     let (mut w, c) = World::lab_secret(3, "hollow");
