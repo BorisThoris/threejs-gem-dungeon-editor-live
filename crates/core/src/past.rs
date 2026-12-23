@@ -1,0 +1,37 @@
+//! The last few seconds, for the lab: a copy of the whole world every so often, and the way back to one of them. The rules
+//! are the same every time, so what follows from there is what followed before, until somebody does something else.
+
+use crate::state::World;
+use std::collections::VecDeque;
+
+/// Seconds between copies, how many there are, and how far one press goes back at least.
+pub const EVERY: f32 = 0.5;
+pub const KEEPS: usize = 16;
+pub const BACK: f32 = 0.75;
+
+#[derive(Default)]
+pub struct Past { kept: VecDeque<World> }
+impl Past {
+    pub fn forget(&mut self) { self.kept.clear(); }
+    /// After every step, or before something is done to the world. Copies only when it is time.
+    pub fn keep(&mut self, w: &World) {
+        if self.kept.back().is_some_and(|k| w.time - k.time < EVERY - 1e-3) { return; }
+        if self.kept.len() == KEEPS { self.kept.pop_front(); }
+        self.kept.push_back(w.clone());
+    }
+    /// How far back it goes, in seconds.
+    pub fn reach(&self, w: &World) -> f32 { self.kept.front().map_or(0., |k| w.time - k.time) }
+    /// The world as it was a moment ago, and further with every call. False when that is all there is.
+    pub fn back(&mut self, w: &mut World) -> bool {
+        while self.kept.len() > 1 && self.kept.back().is_some_and(|k| k.time > w.time - BACK) { self.kept.pop_back(); }
+        let Some(k) = self.kept.back().filter(|k| k.time < w.time) else { return false };
+        let (pools, building) = (w.pools.rev, w.building.rev);
+        *w = k.clone();
+        // A copy has only the room it needs, and growing it later would show.
+        w.grains.reserve(crate::tuning::ether::GRAINS_MAX - w.grains.len());
+        // Whoever draws these goes by their number, and has seen higher ones. Bodies go with the clock: it has turned back.
+        (w.pools.rev, w.building.rev) = (pools.max(w.pools.rev) + 1, building.max(w.building.rev) + 1);
+        w.events.clear();
+        true
+    }
+}

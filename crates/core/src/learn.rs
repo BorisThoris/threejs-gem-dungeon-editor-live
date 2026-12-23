@@ -15,8 +15,8 @@ pub struct Learnt { pub stuffs: Vec<Stuff>, /// The two sides of a row of `MEETI
     pub told: Vec<String> }
 
 /// The name of a stuff as one word, for a save: rows may be put in another order, names stay.
-fn word(s: Stuff) -> String { s.row().name.replace(' ', "_") }
-fn stuff(w: &str) -> Option<Stuff> { Stuff::ALL.into_iter().find(|s| word(*s) == w) }
+pub(crate) fn word(s: Stuff) -> String { s.row().name.replace(' ', "_") }
+pub(crate) fn stuff(w: &str) -> Option<Stuff> { Stuff::ALL.into_iter().find(|s| word(*s) == w) }
 
 impl Learnt {
     /// Looks about once, after the steps of a frame. True when there was something new.
@@ -63,6 +63,7 @@ impl World {
     /// Two stuffs have done to each other what the bank says they do, here. Whoever makes that happen says so.
     pub(crate) fn came(&mut self, a: Stuff, b: Stuff, x: f32, y: f32) {
         let Some(i) = MEETINGS.iter().position(|m| (m.0, m.1) == (a, b) || (m.1, m.0) == (a, b)) else { return };
+        self.why_met(i);
         if self.met >> i & 1 == 0 && self.beside(x, y) { self.met |= 1 << i; }
     }
     /// The same for fire and whatever lies on a tile that does `how` with it.

@@ -4,6 +4,7 @@
 //! has worked where the system says so, since the clock on the wall mostly measures the other programs.
 
 use gem_core::{Input, Mode, World, tuning};
+use gem_core::stress::{Load, dust, flood, guards};
 use gem_matter::Stuff;
 
 /// Milliseconds this thread has worked.
@@ -28,10 +29,10 @@ fn main() {
         ("eight guards in armour, cut", guards),
         ("eight guards who stand in fire", |w| { guards(w); for m in &mut w.mobs { (m.hp, m.max_hp) = (900, 900); m.set(Mode::Stagger); m.timer = 99.; } for x in 0..15 { for _ in 0..4 { w.lab_pour(Stuff::Oil, 2.5 + x as f32, 7.5); } } w.lab_light(9.5, 7.5); }),
         ("a flooded floor", flood),
-        ("a floor of ice", |w| { flood(w); for c in &mut w.pools.cells { c.stuff = Stuff::Ice; c.warm = -30.; } }),
-        ("a floor of burning oil", |w| { oil(w); w.lab_light(9.5, 6.5); }),
+        ("a floor of ice", |w| w.lab_load(Load::Ice)),
+        ("a floor of burning oil", |w| w.lab_load(Load::BurningOil)),
         ("sixteen thousand grains", dust),
-        ("all of it", |w| { guards(w); oil(w); dust(w); w.lab_light(9.5, 6.5); }),
+        ("all of it", |w| w.lab_load(Load::All)),
     ];
     // The game does this behind its title.
     while !gem_matter::warm(std::time::Duration::MAX) {}
@@ -59,14 +60,4 @@ fn main() {
         if std::env::args().any(|a| a == "--slow") { for (ms, k, what) in &slow[..8] { println!("    {ms:>7.2} at step {k}: {what}"); } }
     }
     println!("a step has {:.1} ms at most, and shares them with the picture", tuning::DT * 1000.);
-}
-
-fn guards(w: &mut World) {
-    for k in 0..7 { w.lab_guard(4.5 + k as f32 * 1.4, 7.5, true); }
-    for m in &mut w.mobs { m.strip(&[gem_matter::Zone::ArmL]); m.set(Mode::Chase); m.timer = 9.; }
-}
-fn flood(w: &mut World) { for y in 0..10 { for x in 0..15 { for _ in 0..3 { w.lab_pour(Stuff::Water, 2.5 + x as f32, 2.5 + y as f32); } } } }
-fn oil(w: &mut World) { for y in 0..10 { for x in 0..15 { for _ in 0..2 { w.lab_pour(Stuff::Oil, 2.5 + x as f32, 2.5 + y as f32); } } } }
-fn dust(w: &mut World) {
-    for k in 0..tuning::ether::GRAINS_MAX { let a = k as f32 * 2.4; let r = 4.5 * (k as f32 / tuning::ether::GRAINS_MAX as f32).sqrt(); let mut g = w.grain_for_tools(Stuff::Bone); (g.x, g.y, g.h, g.worth) = (9.5 + a.cos() * r, 7. + a.sin() * r * 0.9, 0.5 + (k % 7) as f32 * 0.1, 1.); w.grains.push(g); }
 }

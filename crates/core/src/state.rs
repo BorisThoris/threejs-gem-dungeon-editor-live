@@ -105,6 +105,7 @@ pub struct Light { pub x: f32, pub y: f32, pub h: f32, pub radius: f32, pub kind
 pub enum LightKind { Lamp, Brazier, Torch, Wisp, Warden, Sentry, Ward, Moth, Shop, Font, Boss, Bomb, Fire, /// Bile, through the skin of what holds it.
     Sac }
 
+#[derive(Clone)]
 pub struct World {
     pub seed: u32, pub cycle: u32, pub delver: Delver,
     pub floor: Floor, /// 1..=3, or 4 in the Crown Chamber.

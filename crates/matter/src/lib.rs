@@ -19,6 +19,7 @@ pub mod props;
 pub mod rig;
 pub mod sdf;
 mod space;
+pub mod trial;
 pub mod vermin;
 pub mod works;
 

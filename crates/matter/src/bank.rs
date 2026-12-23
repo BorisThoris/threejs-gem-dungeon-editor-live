@@ -74,7 +74,10 @@ const fn wet(name: &'static str, tinder: f32, gloss: u8, glow: u8, flow: Flow) -
 
 impl Stuff {
     pub const ALL: [Stuff; 18] = { use Stuff::*; [Bone, Iron, Flesh, Cloth, Wood, Stone, Gold, Gem, Ember, Ether, Ash, Water, Blood, Oil, Tallow, Slag, Bile, Ice] };
-    pub const fn row(self) -> &'static Row {
+    /// What the rules read: the row as it is written here, or as the lab would have it (`trial`).
+    #[inline]
+    pub fn row(self) -> &'static Row { crate::trial::row(self).unwrap_or(self.written()) }
+    pub const fn written(self) -> &'static Row {
         match self {
             Stuff::Bone => const { &dry("bone", 1.2, 1.4, 0.35, 1) },
             Stuff::Iron => const { &Row { warmth: holds(0.35, 3.), ..dry("iron", 4., 2.2, 0., 7) } },
