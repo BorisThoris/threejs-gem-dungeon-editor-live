@@ -63,7 +63,7 @@ impl Limbs {
     /// What runs out of the player where they are open.
     pub fn bleeds(&self) -> Stuff { self.of(Place::Blood).map_or(Stuff::Blood, |l| l.stuff) }
     /// Changes whenever what it looks like does.
-    pub fn look(&self) -> u64 { self.0.iter().fold(0u64, |n, l| n.wrapping_mul(0x9e37_79b9_7f4a_7c15).wrapping_add(l.map_or(0, |l| 1 + l.stuff as u64 | (l.left as u64).div_ceil(8) << 8 | (l.heat as u64 / 8) << 16 | ((l.frail > 0.) as u64) << 24))) }
+    pub fn look(&self) -> u64 { self.0.iter().fold(0u64, |n, l| n.wrapping_mul(0x9e37_79b9_7f4a_7c15).wrapping_add(l.map_or(0, |l| (1 + l.stuff as u64) | ((l.left as u64).div_ceil(8) << 8) | ((l.heat as u64 / 8) << 16) | (((l.frail > 0.) as u64) << 24)))) }
 
     pub(crate) fn audit(&self) -> Result<(), String> { match self.all().find(|(_, l)| l.left == 0 || l.left > TAKES || !(0. ..=ALIGHT as f32).contains(&l.heat) || !(0. ..=BRITTLE_FOR).contains(&l.frail) || l.stuff == Stuff::Flesh) { Some(l) => Err(format!("a limb that cannot be: {l:?}")), None => Ok(()) } }
     /// A word for the checkpoint, and back. Whatever makes no sense is flesh.

@@ -127,7 +127,8 @@ impl Ui {
             pen.rect(r(x, y + 17., (long * suit).ceil(), 1.), PALE);
             for k in 1..blows as i32 { pen.rect(r((x + long * k as f32 / blows).round(), y + 17., 1., 2.), INK); }
         }
-        self.wounds(ctx, w, pen, (x, l.y));
+        // On a narrow window the tab of the powers has that corner.
+        self.wounds(ctx, w, pen, (x, l.y - if ctx.w < 460. && !touch { 15. } else { 0. }));
         // The count answers when its pixels land, not when they set out; lost gems have none coming.
         let (lit, coming) = self.matter.landing();
         let hop = if s.calm { 0. } else if coming || lit > 0. { lit } else { gem_kick };
