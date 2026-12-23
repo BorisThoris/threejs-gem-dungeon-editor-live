@@ -11,7 +11,7 @@ use crate::sim::angle_gap;
 use crate::state::*;
 use crate::tuning::{DT, green::*};
 use gem_matter::{Part, R, Stuff, V, green::CUT};
-use std::f32::consts::{FRAC_PI_2, PI, TAU};
+use std::f32::consts::{FRAC_PI_2, TAU};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Hash)]
 #[repr(u8)]
@@ -222,7 +222,8 @@ impl World {
             if f.heat < 0.6 || self.trees_on(f.x, f.y).next().is_none() { continue; }
             let (x, y) = (f.x as f32 + 0.5, f.y as f32 + 0.5);
             let w = self.wind_at(x, y);
-            let r = |k| dice(self.sim.beat, k, (f.x * 512 + f.y) as u32);
+            let beat = self.sim.beat;
+            let r = |k| dice(beat, k, (f.x * 512 + f.y) as u32);
             let (a, d) = (r(1) * TAU, 1.2 + r(2));
             let (tx, ty) = (x + a.cos() * d + w.0 * 0.5, y + a.sin() * d + w.1 * 0.5);
             self.free(Grain { heat: 1., ..Grain::dust(x, y, 2., ((tx - x) * 0.8, (ty - y) * 0.8, 0.8), Stuff::Leaf, [240, 120, 40]) });

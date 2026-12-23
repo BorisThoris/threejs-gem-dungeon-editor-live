@@ -11,7 +11,7 @@ use crate::sim::angle_gap;
 use crate::state::*;
 use crate::tuning::heat::*;
 use crate::tuning::{DT, EYE_H, wet::*};
-use gem_matter::bank::{ALIGHT, AIR, SEARING, acts, degrees, sears};
+use gem_matter::bank::{ALIGHT, SEARING, acts, degrees, sears};
 use gem_matter::{Act, Figure, Meet, NONE, Part, Stuff, V, chills, meet, plan, pose};
 use std::sync::OnceLock;
 
