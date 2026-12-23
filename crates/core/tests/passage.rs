@@ -376,7 +376,7 @@ fn walk_to(w: &mut World, to: (f32, f32), near: f32) -> bool {
         let held = w.floor.doors.iter().enumerate().filter(|(k, d)| d.barred || w.iced(*k)).map(|(k, d)| (d.center(), d.barred, k)).find(|(c, ..)| (c.0 - x).hypot(c.1 - y) < 1.6);
         if let Some((c, barred, _)) = held { i.aim = Some((c.1 - y).atan2(c.0 - x)); if barred { i.use_ = n % 10 == 0; } else { i.attack = true; } }
         step(w, i);
-        stuck = if (w.player.x - x).hypot(w.player.y - y) < 0.01 { stuck + 1 } else if stuck > 40 && stuck < 80 { stuck + 1 } else { 0 };
+        stuck = if (w.player.x - x).hypot(w.player.y - y) < 0.01 || stuck > 40 && stuck < 80 { stuck + 1 } else { 0 };
     }
     false
 }
