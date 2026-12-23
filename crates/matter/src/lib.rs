@@ -366,7 +366,9 @@ mod tests {
             let mut left = 40 + goes % 7 * 30;
             goes += 1;
             if warm_while(|| { left -= 1; left > 0 }) { break; }
-            if goes % 50 == 0 && let Some(f) = begun().as_ref().map(|b| b.0) { plan(f); }
+            // Named first, so that nobody holds the lock while it is built.
+            let half = begun().as_ref().map(|b| b.0);
+            if goes % 50 == 0 && let Some(f) = half { plan(f); }
         }
         for &f in Figure::ALL {
             assert!(is_made(f));
