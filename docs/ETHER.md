@@ -41,6 +41,7 @@ met. A missing limb was known to the rules by its zone, creature by creature. Fu
 | Beings | creatures that are only a blueprint, an anatomy and a row | `core/src/beings.rs`, `matter/src/beings.rs` |
 | Secrets | what is hidden on a floor, seams of ore, and rooms where something happened | `core/src/secrets.rs`, `matter/src/ores.rs` |
 | Senses | feet, traces, smoke and what is under strain; how stuffs sound | `core/src/tread.rs`, `traces.rs`, `smoke.rs`, `groan.rs`, `audio/src/touch.rs` |
+| The Crown | the last fight: plates, fire, what feeds it | `core/src/crown.rs` |
 | Inspector | what is under a line of sight, and the colours the lens shows | `core/src/inspect.rs` |
 | Assay Room | one of everything, a workbench, and why it happened | `core/src/lab.rs`, `bench.rs`, `tries.rs`, `why.rs`, `scene.rs` |
 
@@ -122,6 +123,13 @@ holds smoke by tile and changes no rule. `groan.rs` lists whatever is under stra
 `strains()`. The renderer only reads: traces share the blue byte of the ground picture with the charge, growth has alpha, and smoke is
 the red of open tiles.
 
+**The Crown** is a creature like the others, only so big that a blow bites where it is looked at and goes no further. Five plates hang on
+straps over a cage with a fire in it. A shoulder takes its arm along, and without arms it rams; without its breastplate the fire spills
+slag; without its crown it is blind and listens. Nobody cuts a piece out of the fire or its cage: they take the blow and it is felt. Slag
+from the forge and the four braziers feed it. Fed, it strikes sooner and mends; starved, it does neither. Water sets the channel hard,
+and makes its hot iron brittle. A ram that meets a pillar brings the roof down on it. No order is needed, and blade and ball are enough.
+See `crown.rs`.
+
 **Finding out.** Rules report a meeting with `World::came`; the interface words it from the bank, once, and the handbook shows
 the same words. At the crosshair armour answers with bars and a lost limb with a broken ring.
 
@@ -174,13 +182,12 @@ Budget: all of it at once stays under 2 ms in the middle and 8 ms at the 99th, n
 Each is playable by itself. The first is this branch.
 
 Done: the slice, the building, heat, the player as matter, rooms made of something, creatures that rebuild, finding out,
-living things, the playground, working matter, beings of stone, clockwork and slime, secrets, senses.
+living things, the playground, working matter, beings of stone, clockwork and slime, secrets, senses, the Crown.
 
 Being built, each on its own branch from there:
 
 1. **Circuits.** Charge through whatever conducts, crystal that keeps it, machinery that wants it.
-2. **The Crown** as a structure with a fire in it, not a bar with phases.
-3. **Flow.** Water that runs, floods, and one rule for what stands on what.
+2. **Flow.** Water that runs, floods, and one rule for what stands on what.
 
 ## 7. How the old was moved
 
