@@ -24,6 +24,8 @@ pub struct Gear {
     pub irons: crate::temper::Irons,
 }
 impl Gear {
+    /// What a delver comes down with.
+    pub(crate) fn brought(k: &crate::data::Kit) -> Gear { Gear { cracked: k.cracked, bound: crate::craft::Bound::brought(k), ..Default::default() } }
     /// For the lab and for pictures: every edge as far gone as `dull`, a whole suit or none.
     pub(crate) fn worn_to(dull: f32, plates: bool, cracked: bool) -> Gear {
         let whole = format!("{:?}:{}", Figure::Ironhand, u32::MAX);
@@ -144,13 +146,17 @@ impl World {
     /// A blade is about to land. Until `wear`, `carve` cuts with the edge it has and says what it met.
     pub(crate) fn bare(&mut self) { self.sim.edge = Some((self.bites(), 0.)); }
     /// It has met something that does not come apart.
-    pub(crate) fn rang(&mut self, f: Figure) { if let Some(e) = &mut self.sim.edge { e.1 = e.1.max(hard(f)); } }
+    pub(crate) fn rang(&mut self, f: Figure) {
+        if let Some(e) = &mut self.sim.edge { e.1 = e.1.max(hard(f)); }
+        self.codex_rang(f);
+    }
     /// The blow is over. `any`: it met something; if it did not, a wall may have been in the way.
     pub(crate) fn wear(&mut self, any: bool) {
         let Some((_, met)) = self.sim.edge.take() else { return };
         let (x, y, a, w) = (self.player.x, self.player.y, self.player.face, self.player.weapon);
         if !any { return; }
         let far = (crate::nav::ray(&self.floor, x, y, a, 1.) - 0.08).clamp(0.1, 0.9);
+        self.flint(met);
         if self.edge_wears(met, far) || met <= 0. { return; }
         let had = self.player.gear.nicks(w);
         let dull = (self.player.gear.dull[w as usize] + WEAR * self.player.gear.temper(w).chips() * met).min(1.);

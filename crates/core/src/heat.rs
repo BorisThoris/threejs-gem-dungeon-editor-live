@@ -231,6 +231,7 @@ impl World {
         let mut froze = 0;
         for j in -n..=n { for i in -n..=n {
             let Some((cx, cy, stuff, bare)) = self.frosts(x, y, r, i, j) else { continue };
+            if bare { self.codex_saw(stuff, crate::codex::Trait::Freezes, cx, cy); }
             if bare { let (_, ice) = stuff.row().warmth.freezes.expect("it runs"); froze += self.pools.skin_over(cx, cy, ice) as u32; continue; }
             froze += self.chill(cx, cy, FROST, (FREEZES * secs).min(1.)) as u32;
         } }
@@ -279,6 +280,7 @@ impl World {
             let deep = self.pools.at(cx, cy).map_or(0., |p| p.1);
             let over = self.floor.tile(cx, cy) == Tile::Water;
             let n = if over { 0 } else { (deep / DROP) as u32 };
+            if let Some(s) = self.pools.at(cx, cy) { self.codex_saw(s.0, crate::codex::Trait::Blade, cx, cy); }
             let c = self.pools.lift(at, if over { deep } else { n as f32 * DROP });
             many += n.max(1);
             let a = (cy - y).atan2(cx - x);
