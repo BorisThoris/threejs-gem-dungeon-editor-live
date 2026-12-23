@@ -57,7 +57,7 @@ pub struct Mob {
     pub body: crate::ether::Body, pub was: (gem_matter::Act, f32), /// Seconds since it stopped doing that.
     pub since: f32,
     // --- the simulation's own business ---
-    pub tx: f32, pub ty: f32, pub timer: f32, pub wounds: i32, pub flag: bool,
+    pub tx: f32, pub ty: f32, pub timer: f32, pub wounds: i32, pub flag: bool, pub wits: crate::minds::Wits,
 }
 
 /// One burning tile. Heat 0..1 is how tall the flame stands.
@@ -178,7 +178,8 @@ pub enum Ev {
     KeeperSwing, KeeperKneels, KeeperRises, ReaperComes, ReaperStrikes,
     /// n: the new alarm.
     AlarmUp, /// n: the heat band reached, 1..=4.
-    HeatUp, Descend, FloorStart, Win, Lose, DeedDone, Notice,
+    HeatUp, Descend, FloorStart, Win, Lose, DeedDone, /// Something with no weapon draws itself together to throw itself at you. n: 1 with its head down, 0 from the ground.
+    Gather, Notice,
 }
 
 /// One step's worth of intent, filled in by the shell. The booleans past `sprint` are true for one step per press.

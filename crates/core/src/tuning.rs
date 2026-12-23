@@ -151,7 +151,7 @@ pub mod ether {
     pub const GRAINS_MAX: usize = 16_000;
     /// Heaps are measured in eighths of a tile, and this many grains there lie one deep.
     pub const HEAPS: usize = 8;
-    pub const LAYER: u8 = 9;
+    pub const LAYER: u16 = 9;
     /// Grains fly to a player this near who is looking at them.
     pub const UNRAVEL_REACH: f32 = 3.4;
     /// Left alone this long, they go looking for company. Those worth nothing sink away after this long instead.
@@ -238,4 +238,61 @@ pub mod wet {
     /// So many grains will not carry a piece of furniture; and how it comes down when its feet are gone, tiles a second each second.
     pub const PROP_FOOT: u16 = 24;
     pub const PROP_FALLS: f32 = 6.;
+}
+
+/// How creatures make do with what is left of them. See `crate::minds` and `crate::salvage`.
+pub mod minds {
+    /// Below these they crawl, stay down, and cannot use an arm.
+    pub const CRAWLS: f32 = 0.2;
+    pub const FLIES: f32 = 0.5;
+    pub const RAKES: f32 = 0.2;
+    /// Seconds each is drawn back for: never less than an ordinary blow. How near it begins and how far it goes, in tiles.
+    pub const RAKE_TELL: f32 = 0.55;
+    pub const RAM_TELL: f32 = 0.7;
+    pub const RAM_NEAR: f32 = 1.4;
+    pub const RAM_GOES: f32 = 1.1;
+    pub const LUNGE_TELL: f32 = 0.65;
+    pub const LUNGE_NEAR: f32 = 1.3;
+    pub const LUNGE_GOES: f32 = 0.9;
+    /// Those that carry it along: for how long, how near is a hit, and how long it lies open after.
+    pub const DASH_S: f32 = 0.22;
+    pub const DASH_TOUCH: f32 = 0.6;
+    pub const DASH_SPENT: f32 = 1.2;
+    /// With one arm a blow is so much slower to raise, and leaves it open so long.
+    pub const ONE_ARM_SLOWER: f32 = 1.2;
+    pub const ONE_ARM_SPENT: f32 = 1.05;
+    /// How near a blind one must be to know by itself that you are there.
+    pub const FEELS: f32 = 0.9;
+    /// Less armour than this is none. How far off one without keeps, how long until it dares, and for how long it does.
+    pub const SHORN: f32 = 0.3;
+    pub const KEEPS_OFF: f32 = 2.7;
+    pub const DARES: f32 = 2.8;
+    pub const DARES_FOR: f32 = 1.8;
+    /// From how far it runs to another of its kind, and for how long at most.
+    pub const REGROUPS: f32 = 11.;
+    pub const REGROUPS_FOR: f32 = 5.;
+    /// How far ahead it looks where it is going, how long it waits at the edge of what it dreads, and how long it then does not care.
+    pub const LOOKS_AHEAD: f32 = 0.6;
+    pub const PATIENCE: f32 = 3.;
+    pub const DRIVEN: f32 = 1.5;
+    /// From how near a gun full of ether keeps them out of the wet.
+    pub const SHOCK_FEARED: f32 = 10.;
+    /// On fire: how far off it sees water, and how fast it goes there.
+    pub const WATER_SEEN: f32 = 7.;
+    pub const BURNS_RUNS: f32 = 4.8;
+    /// Furniture: from how far it is seen to have a club in it, from how near it is broken up, how long that takes, how long it
+    /// tries to get there, how long until it looks again, and how many grains it takes.
+    pub const CLUB_SEEN: f32 = 6.;
+    pub const CLUB_REACH: f32 = 1.05;
+    pub const WRENCHES: f32 = 0.8;
+    pub const CLUB_TRIES: f32 = 4.;
+    pub const CLUB_AGAIN: f32 = 6.;
+    pub const CLUB_GRAINS: usize = 170;
+    /// How long the weapon of one who is dead lies there whole for others to take.
+    pub const LOOT_LASTS: f32 = 45.;
+    /// How much of a blow plates on straps take, and how much more it does where they are gone.
+    pub const PLATES_SPARE: f32 = 0.4;
+    pub const OPEN_FEELS: f32 = 0.6;
+    /// What the Warden's fist reaches.
+    pub const WARDEN_FIST: f32 = 1.15;
 }

@@ -1,0 +1,255 @@
+//! How a creature makes do. What it does next is asked of its body (`Mob::can`), of what lies about and of what the bank says
+//! would hurt it, never of its name: a blow needs a weapon and a hand, a rake needs an arm, and whoever has neither puts its
+//! head down. Every one of them is drawn back for before it comes, so it can be seen and got out of the way of.
+
+use crate::map::*;
+use crate::nav::{self, FAR, clear};
+use crate::state::*;
+use crate::tuning::minds::*;
+use crate::tuning::{BONE_CLAWS, BONE_REACH, BONE_WINDUP, DT};
+use gem_matter::{Can, Figure, Meet, Stuff, anatomy, plan, bank::{carries, sears}, meet};
+use std::f32::consts::PI;
+
+/// A way of hurting somebody.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Move { /// With what is in its hand.
+    #[default] Blow, /// With the hand.
+    Rake, /// Head down, with all of it.
+    Ram, /// From the ground, at the ankles.
+    Lunge }
+/// How near it begins, how long it is drawn back for, how far it carries whoever does it, and how long they are open after.
+#[derive(Clone, Copy, Debug)]
+pub struct Reach { pub near: f32, pub tell: f32, pub dash: f32, pub spent: f32 }
+impl Move {
+    pub fn reach(self) -> Reach {
+        match self {
+            Move::Blow => Reach { near: BONE_REACH, tell: BONE_WINDUP, dash: 0., spent: 0.7 },
+            Move::Rake => Reach { near: BONE_CLAWS, tell: RAKE_TELL, dash: 0., spent: 0.7 },
+            Move::Ram => Reach { near: RAM_NEAR, tell: RAM_TELL, dash: RAM_GOES, spent: DASH_SPENT },
+            Move::Lunge => Reach { near: LUNGE_NEAR, tell: LUNGE_TELL, dash: LUNGE_GOES, spent: DASH_SPENT },
+        }
+    }
+}
+
+/// What a creature has in mind besides its `Mode`. Times are of the world.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Wits {
+    /// The blow it is in the middle of, and whether that has landed.
+    pub by: Move, pub(crate) landed: bool,
+    /// Where it last heard something, for one that cannot see.
+    pub heard: Option<(f32, f32)>,
+    /// The most armour it ever had on, 0 to 1.
+    pub(crate) wore: f32,
+    /// It has run to the others once, and to where; from when it dares to come in again.
+    pub(crate) ran: bool, pub(crate) dares_at: f32,
+    /// Which way round it goes, how long it has been kept from where it wants to be, and until when it does not care.
+    side: f32, balked: f32, driven_until: f32,
+    /// Water it is running to. The furniture it means to have a piece of, and when it may look for another.
+    water: Option<(f32, f32)>, pub(crate) wants: Option<usize>, pub(crate) looks_at: f32,
+}
+/// What everybody may know of everybody while they act.
+#[derive(Clone, Copy)]
+pub struct Folk { id: u32, kind: MobKind, x: f32, y: f32 }
+
+impl Mob {
+    /// What it would do to somebody within reach, with what is left of it.
+    pub fn best(&self) -> Move {
+        if self.can(Can::Walk) < CRAWLS || self.can(Can::Fly) < FLIES { Move::Lunge }
+        else if !self.disarmed() && self.can(Can::Grip) > 0. { Move::Blow }
+        else if self.can(Can::Claw) >= RAKES { Move::Rake }
+        else { Move::Ram }
+    }
+    /// It strikes with one arm and nothing to steady it.
+    fn one_armed(&self) -> bool { self.can(Can::Claw) < 0.6 }
+    /// How long the blow it is at is drawn back for, and how long it is open afterwards.
+    pub fn tell(&self) -> f32 {
+        let r = self.wits.by.reach();
+        if self.wits.by != Move::Blow { return r.tell; }
+        r.tell * self.arms() * if self.one_armed() { ONE_ARM_SLOWER } else { 1. }
+    }
+    pub(crate) fn spent(&self) -> f32 { let r = self.wits.by.reach(); if self.wits.by == Move::Blow && self.one_armed() { ONE_ARM_SPENT } else { r.spent } }
+    /// Over what the pose says: how far it tips forward and to the side, and how high it is off the ground.
+    pub(crate) fn poise(&self) -> (f32, f32, f32) {
+        let r = self.wits.by.reach();
+        let (back, out) = match self.mode { Mode::Windup => ((self.t / self.tell()).min(1.), 0.), Mode::Attack => (0., (1. - (self.t / r.spent).min(1.)).powi(2)), _ => return (0., 0., 0.) };
+        match self.wits.by {
+            Move::Lunge => (-0.45 * back + 0.25 * out, 0., 0.10 * back + 0.9 * out * (1. - out)),
+            Move::Ram => (0.75 * back + 0.95 * out, 0., 0.),
+            // The one arm swings the whole of it round.
+            Move::Blow if self.one_armed() && self.kind != MobKind::Warden => (0., 0.35 * back - 0.45 * out, 0.),
+            _ => (0., 0., 0.),
+        }
+    }
+    /// It had armour, and has lost it.
+    pub fn shorn(&self) -> bool { self.wits.wore > 0.5 && self.armour() < SHORN }
+    /// A Harrier that will not fly again.
+    pub(crate) fn downed(&self) -> bool { self.can(Can::Fly) < FLIES }
+}
+
+/// What share of a blow is felt, when the armour took so much of it, 0 to 1. Whoever is plates on straps feels it more where
+/// there are none.
+pub(crate) fn harm(f: Figure, stopped: f32) -> f32 {
+    if anatomy(f).straps > 0. { 1. - PLATES_SPARE * stopped + OPEN_FEELS * (1. - stopped) } else { 1. - crate::tuning::ether::ARMOUR_SPARES * stopped }
+}
+/// The plates that hang by too little now, and so come off, added to what a blow has struck off.
+pub(crate) fn unstrapped(f: Figure, b: &crate::ether::Body, off: &mut Vec<(usize, bool)>) {
+    let straps = anatomy(f).straps;
+    if straps <= 0. || b.worn == 0 { return; }
+    let p = plan(f);
+    let mut of = vec![(0u32, 0u32); p.parts];
+    for (s, k) in b.skin.iter().zip(&p.slots).filter(|(_, k)| k.worn) { let o = &mut of[k.part as usize]; *o = (o.0 + s.held as u32, o.1 + 1); }
+    for (i, k) in p.slots.iter().enumerate() { if k.worn && b.skin[i].held { let (held, all) = of[k.part as usize]; if (held as f32) < all as f32 * (1. - straps) { off.push((i, false)); } } }
+}
+
+impl World {
+    /// The gun is loaded with ether, and in the hand.
+    pub fn shows_ether(&self) -> bool { let p = &self.player; p.weapon.info().balls > 0 && p.charges < 1 && p.ether >= crate::tuning::ether::ETHER_SHOT }
+
+    pub(crate) fn muster(&mut self, mobs: &[Mob]) {
+        self.sim.folk.clear();
+        self.sim.folk.extend(mobs.iter().filter(|m| m.mode != Mode::Dead && !m.gone).map(|m| Folk { id: m.id, kind: m.kind, x: m.x, y: m.y }));
+    }
+    pub(crate) fn lives(&self, id: u32) -> bool { self.sim.folk.iter().any(|f| f.id == id) }
+
+    // ------------------------------------------------------------ what it will not step in
+    /// Whether this one would rather not stand here, by what the bank says of what lies there and of what it is made of.
+    pub fn dreads(&self, m: &Mob, x: f32, y: f32) -> bool {
+        let burns = crate::ether::parts(m.kind) && m.kind != MobKind::Warden;
+        if burns && self.hot(x, y) { return true; }
+        let shock = self.shows_ether() && (self.player.x - x).hypot(self.player.y - y) < SHOCK_FEARED;
+        if shock && self.floor.tile(x, y) == Tile::Water { return true; }
+        let Some((s, deep)) = self.pools.at(x, y) else { return false };
+        // What runs in it does it no harm.
+        if deep < 0.1 || anatomy(m.figure()).bleeds == Some(s) { return false; }
+        let iron = m.armour() > 0.2 || m.kind == MobKind::Warden;
+        burns && sears(s) || iron && meet(s, Stuff::Iron) == Some((Meet::Eat, true)) || shock && carries(s)
+    }
+    /// Where to put its feet on the way `to`: round what it dreads, or nowhere until it has had enough of waiting. Whoever is
+    /// blind walks into it, and so does whoever burns or runs for its life.
+    pub(crate) fn wend(&self, m: &mut Mob, to: (f32, f32), r: f32) -> Option<(f32, f32)> {
+        if !m.walks() || m.blind() || m.burning() || m.mode == Mode::Flee || self.time < m.wits.driven_until { return Some(to); }
+        let (dx, dy) = (to.0 - m.x, to.1 - m.y);
+        let way = dy.atan2(dx);
+        let safe = |a: f32, far: f32| { let p = (m.x + a.cos() * far, m.y + a.sin() * far); !self.dreads(m, p.0, p.1) && !nav::bumps(&self.floor, p.0, p.1, r, &self.sim.walk) };
+        if self.dreads(m, m.x, m.y) {
+            // In it already: out by the shortest way, and of two the one that is nearer to where it was going.
+            for far in [0.4, 0.8, 1.3] { for k in [0., 1., -1., 2., -2., 3., -3., 4.] { let a = way + k * PI / 4.; if safe(a, far) { return Some((m.x + a.cos() * far, m.y + a.sin() * far)); } } }
+            return Some(to);
+        }
+        let far = dx.hypot(dy).min(LOOKS_AHEAD);
+        let ahead = |a: f32| !self.dreads(m, m.x + a.cos() * far * 0.5, m.y + a.sin() * far * 0.5) && !self.dreads(m, m.x + a.cos() * far, m.y + a.sin() * far);
+        if ahead(way) { m.wits.balked = (m.wits.balked - DT * 0.5).max(0.); return Some(to); }
+        let side = if m.wits.side == 0. { if m.id % 2 == 0 { 1. } else { -1. } } else { m.wits.side };
+        let round = [0.6, 1.1, 1.6].into_iter().flat_map(|a| [(a, side), (a, -side)]).find(|(a, s)| ahead(way + a * s) && safe(way + a * s, far));
+        m.wits.balked += DT;
+        if m.wits.balked > PATIENCE { (m.wits.balked, m.wits.driven_until) = (0., self.time + DRIVEN); return Some(to); }
+        let (a, s) = round?;
+        m.wits.side = s;
+        Some((m.x + (way + a * s).cos() * far.max(0.3), m.y + (way + a * s).sin() * far.max(0.3)))
+    }
+
+    /// Alight, with water near, there is nothing else on its mind.
+    pub(crate) fn quenches(&mut self, m: &mut Mob) -> bool {
+        if !m.burning() || !m.walks() || m.h > 0.4 || !matches!(m.mode, Mode::Wander | Mode::Seek | Mode::Chase | Mode::Idle | Mode::Flee) { m.wits.water = None; return false; }
+        if (self.sim.beat.wrapping_add(m.id * 7)) % 15 == 0 { m.wits.water = self.water_near(m); }
+        let Some(to) = m.wits.water else { return false };
+        self.go(m, to, BURNS_RUNS * m.legs(), 0.3);
+        true
+    }
+    fn water_near(&self, m: &Mob) -> Option<(f32, f32)> {
+        let far = |p: &(f32, f32)| (p.0 - m.x).hypot(p.1 - m.y);
+        let (x, y, n) = (m.x as i32, m.y as i32, WATER_SEEN as i32);
+        let tiles = (-n..=n).flat_map(|b| (-n..=n).map(move |a| (x + a, y + b))).filter(|t| t.0 > 0 && t.1 > 0 && t.0 < self.floor.w && t.1 < self.floor.h).map(|t| (t.0 as f32 + 0.5, t.1 as f32 + 0.5)).filter(|p| self.floor.tile(p.0, p.1) == Tile::Water);
+        let pools = self.pools.cells.iter().filter(|c| c.deep > 0.2 && crate::wet::douses(c.stuff)).map(|c| self.pools.spot(c.at));
+        let mut all: Vec<(f32, f32)> = tiles.chain(pools).filter(|p| far(p) < WATER_SEEN).collect();
+        all.sort_by(|a, b| far(a).total_cmp(&far(b)));
+        // The first it can run straight at.
+        all.into_iter().step_by(3).take(24).find(|p| crate::mobs::open_line(&self.floor, (m.x, m.y), *p, 0.3, &self.sim.walk))
+    }
+
+    // ------------------------------------------------------------ errands of its own
+    /// Towards a place that is not the player: straight if it can, or round by the doors. Says whether there is a way.
+    pub(crate) fn errand(&mut self, m: &mut Mob, to: (f32, f32), speed: f32) -> bool {
+        if crate::mobs::open_line(&self.floor, (m.x, m.y), to, 0.3, &self.sim.walk) { self.go(m, to, speed, 0.3); return true; }
+        let key = (self.floor.idx(to.0, to.1), self.sim.rev);
+        let s = &mut self.sim;
+        if s.errand_key != key { s.errand_key = key; s.to_errand.flood(to.0, to.1, &s.walk, FAR - 1); }
+        match self.sim.to_errand.step(m.x, m.y, false) { Some(p) => { self.go(m, p, speed, 0.3); true } None => false }
+    }
+
+    /// A noise reaches it. One that cannot see has nothing else to go by.
+    pub(crate) fn harks(&self, m: &mut Mob, n: &crate::sim::Noise) {
+        if !m.blind() || !crate::ether::parts(m.kind) || matches!(m.mode, Mode::Sleep | Mode::Rise | Mode::Dead) || !n.mine && (n.x - m.x).hypot(n.y - m.y) < 1.5 { return; }
+        m.wits.heard = Some((n.x, n.y));
+        m.timer = m.timer.max(6.);
+        if m.mode == Mode::Idle { m.set(Mode::Chase); }
+    }
+    /// Blind: to where it last heard something, a blow at whatever is there, and then it stands and listens.
+    pub(crate) fn gropes(&mut self, m: &mut Mob, speed: f32) {
+        let Some(at) = m.wits.heard else { m.face += (self.time * 1.7 + m.id as f32).sin() * DT * 1.8; return };
+        if (at.0 - m.x).hypot(at.1 - m.y) < m.best().reach().near * 0.9 {
+            m.wits.heard = None;
+            m.face = (at.1 - m.y).atan2(at.0 - m.x);
+            self.draws_back(m);
+        } else if !self.errand(m, at, speed) { m.wits.heard = None; }
+    }
+
+    /// Its armour is gone. The first time it runs to the others, if there are any; from then on it keeps off, and comes in when
+    /// a swing has just gone past or when it has waited long enough.
+    pub(crate) fn keeps_off(&mut self, m: &mut Mob, d: f32, dir: f32, speed: f32) -> bool {
+        if !m.shorn() { return false; }
+        if !m.wits.ran {
+            m.wits.ran = true;
+            let far = |f: &Folk| (f.x - m.x).hypot(f.y - m.y);
+            let friend = self.sim.folk.iter().filter(|f| f.id != m.id && f.kind == m.kind && (2. ..REGROUPS).contains(&far(f)) && (f.x - self.player.x).hypot(f.y - self.player.y) > far(f) * 0.8).min_by(|a, b| far(a).total_cmp(&far(b)));
+            if let Some(f) = friend { (m.tx, m.ty) = (f.x, f.y); m.set(Mode::Flee); return true; }
+            m.wits.dares_at = self.time + DARES;
+        }
+        let open = self.player.act == Act::Attack && self.time < self.player.ready_at - 0.2 && d < KEEPS_OFF + 0.8;
+        if open { m.wits.dares_at = m.wits.dares_at.min(self.time); }
+        if self.time >= m.wits.dares_at {
+            if self.time < m.wits.dares_at + DARES_FOR { return false; }
+            m.wits.dares_at = self.time + DARES;
+        }
+        if d > KEEPS_OFF + 1.2 || !self.sees_player(m, false) { return false; }
+        // Round the player, facing them, a little further off than a sword goes.
+        let side = if m.id % 2 == 0 { 0.5 } else { -0.5 };
+        let a = dir + PI + side;
+        let face = m.face;
+        let to = (self.player.x + a.cos() * KEEPS_OFF, self.player.y + a.sin() * KEEPS_OFF);
+        self.go(m, to, speed * 0.8, 0.3);
+        m.face = face + ((dir - face + PI).rem_euclid(PI * 2.) - PI) * 0.18;
+        true
+    }
+    /// On its way to the others; there, it makes enough noise to wake them.
+    pub(crate) fn regroups(&mut self, m: &mut Mob, speed: f32) {
+        let to = (m.tx, m.ty);
+        let there = (to.0 - m.x).hypot(to.1 - m.y) < 1.2;
+        if !there && m.t < REGROUPS_FOR && self.errand(m, to, speed * 1.15) { return; }
+        if there { self.noise(m.x, m.y, crate::tuning::noise::HIT, false); self.emit(Ev::Clang, m.x, m.y, 0.3); }
+        m.set(Mode::Chase);
+        (m.timer, m.wits.dares_at) = (6., self.time);
+    }
+
+    // ------------------------------------------------------------ blows
+    /// Begins the best blow it has, the way it faces.
+    pub(crate) fn draws_back(&mut self, m: &mut Mob) {
+        (m.wits.by, m.wits.landed) = (m.best(), false);
+        m.set(Mode::Windup);
+        if m.wits.by.reach().dash > 0. { self.emit(Ev::Gather, m.x, m.y, (m.wits.by == Move::Ram) as u8 as f32); }
+    }
+    /// The blow comes, or whoever deals it does.
+    pub(crate) fn lands(&mut self, m: &mut Mob, who: &'static str) {
+        let r = m.wits.by.reach();
+        let (d, dir) = self.to_player(m);
+        let clear = |w: &World, m: &Mob| clear(&w.floor, m.x, m.y, w.player.x, w.player.y, false);
+        if r.dash == 0. {
+            if d < r.near + 0.2 && crate::sim::angle_gap(dir, m.face) < 1. && clear(self, m) { self.hurt(who, m.x, m.y); }
+        } else if m.t < DASH_S {
+            let step = r.dash * DT / DASH_S;
+            (m.x, m.y, _) = nav::slide(&self.floor, m.x, m.y, m.face.cos() * step, m.face.sin() * step, 0.3, &self.sim.walk);
+            let (d, dir) = self.to_player(m);
+            if !m.wits.landed && d < DASH_TOUCH && (d < 0.3 || crate::sim::angle_gap(dir, m.face) < 1.2) && clear(self, m) { m.wits.landed = true; self.hurt(who, m.x, m.y); }
+        }
+    }
+}

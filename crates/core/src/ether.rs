@@ -88,6 +88,24 @@ impl Body {
         for &i in &gaps { self.put(p, i, of.skin[i]); }
         gaps.len()
     }
+    /// Grains of something else take the empty places of a zone, from what it hangs on outwards, stuff to its own stuff if there
+    /// is any. Gives back those there was no room for.
+    pub(crate) fn graft(&mut self, p: &Plan, zone: Zone, mut of: Vec<Skin>) -> Vec<Skin> {
+        let n = p.slots.len();
+        let here = |i: usize| p.slots[i].zone == zone;
+        let mut line: std::collections::VecDeque<usize> = (0..n).filter(|&i| here(i) && p.near[i].iter().any(|j| (*j as usize) < n && !here(*j as usize) && self.skin[*j as usize].held)).collect();
+        let (mut seen, mut from) = (vec![false; n], 0);
+        for i in &line { seen[*i] = true; }
+        while !of.is_empty() {
+            let Some(i) = line.pop_front().or_else(|| { while from < n && (seen[from] || !here(from)) { from += 1; } (from < n).then(|| { seen[from] = true; from }) }) else { break };
+            if !self.skin[i].held { let k = of.iter().rposition(|s| s.stuff == p.slots[i].stuff).unwrap_or(of.len() - 1); let s = of.remove(k); self.put(p, i, s); }
+            for j in p.near[i].iter().map(|j| *j as usize).filter(|j| *j < n && here(*j)) { if !std::mem::replace(&mut seen[j], true) { line.push_back(j); } }
+        }
+        of
+    }
+    /// Whether a loose grain may climb into this place. A body is made of anything; what is worn, and what is in the hand, only
+    /// of what it was made of, and a weapon that is gone does not grow again.
+    fn takes(&self, s: &gem_matter::Slot, i: usize, g: Stuff) -> bool { !self.skin[i].held && if s.zone == Zone::Held { s.stuff == g && self.zones[Zone::Held as usize] > 0 } else { !s.worn || s.stuff == g } }
     /// How much of a zone is still there, 0 to 1.
     pub fn share(&self, z: Zone) -> f32 { let n = self.whole[z as usize]; if self.skin.is_empty() || n == 0 { 1. } else { self.zones[z as usize] as f32 / n as f32 } }
     pub(crate) fn light(&mut self, i: usize) { self.skin[i].heat = 255; self.hot += 1; self.touch(i); }
@@ -226,7 +244,7 @@ impl Mob {
     /// Whether enough is left to go on with.
     pub fn stands_up(&self) -> bool { self.mode == Mode::Rise || self.enough() }
     pub(crate) fn enough(&self) -> bool { self.body.skin.is_empty() || self.mass() > ENOUGH && self.body.share(Zone::Heart) > 0.2 }
-    fn windup(&self) -> f32 { use crate::tuning::*; self.arms() * match self.kind { MobKind::Warden => WARDEN_WINDUP, _ => BONE_WINDUP } }
+    fn windup(&self) -> f32 { if self.kind == MobKind::Warden { self.arms() * crate::tuning::WARDEN_WINDUP } else { self.tell() } }
 
     /// Where every part of it is in the world, `ahead` of a step from its last place to this one. What it was doing before
     /// runs into what it does now.
@@ -243,7 +261,10 @@ impl Mob {
         // Whoever has lost a leg leans to that side and comes down on it; without either it lies along the floor.
         let (l, r) = if self.body.skin.is_empty() || matches!(self.mode, Mode::Dead | Mode::Sleep) || self.can(Can::Walk) == 1. { (1., 1.) } else { let g = |z| (self.body.share(z) / 0.8).min(1.); (g(Zone::LegL), g(Zone::LegR)) };
         let turn = if l + r < 2. { yaw(self.face).then(gem_matter::roll((r - l) * LIMP_LEANS)).then(gem_matter::pitch((2. - l - r) * 0.5 * CRAWL_LEANS)) } else { yaw(self.face) };
-        let sinks = (2. - l - r) * 0.5 * LEG_SINKS;
+        // Drawn back for a blow that is all of it, and thrown into one.
+        let (tips, rolls, up) = self.poise();
+        let turn = if (tips, rolls) == (0., 0.) { turn } else { turn.then(gem_matter::pitch(tips)).then(gem_matter::roll(rolls)) };
+        let sinks = (2. - l - r) * 0.5 * LEG_SINKS - up;
         let (x, y) = (self.px + (self.x - self.px) * ahead, self.py + (self.y - self.py) * ahead);
         for p in out.iter_mut() { let at = turn.go(p.at); *p = Part { at: at + V(x, y, self.h - sinks), turn: turn.then(p.turn) }; }
     }
@@ -252,7 +273,7 @@ impl Mob {
     /// How well it can still do a thing, 0 to 1. The rules ask this, and never what is missing.
     pub fn can(&self, what: Can) -> f32 { if self.body.skin.is_empty() { 1. } else { able(self.figure(), what, |z| self.body.share(z)) } }
     /// How much of its armour is still on it, 0 to 1; 0 for one that never had any.
-    pub fn armour(&self) -> f32 { if !self.clad { 0. } else if self.body.skin.is_empty() { 1. } else { self.body.worn as f32 / self.body.clad.max(1) as f32 } }
+    pub fn armour(&self) -> f32 { if self.body.skin.is_empty() { if lean(self.figure()).clad > 0 { 1. } else { 0. } } else { self.body.worn as f32 / self.body.clad.max(1) as f32 } }
     /// Without most of a head there is nothing to see with.
     pub fn blind(&self) -> bool { self.can(Can::See) < 0.33 }
     /// How fast it still goes, 0.35 to 1: on one leg it limps, and on none it drags itself along.
@@ -267,7 +288,8 @@ impl Mob {
     /// It has lost what it hits with.
     pub fn disarmed(&self) -> bool { self.can(Can::Strike) < 0.2 }
     pub fn burning(&self) -> bool { self.body.hot > 0 }
-    fn mass(&self) -> f32 { if self.body.skin.is_empty() { 1. } else { self.body.left as f32 / self.body.skin.len() as f32 } }
+    /// How much of it is left. What it has put on since it stood up is not it.
+    fn mass(&self) -> f32 { let b = &self.body; if b.skin.is_empty() { 1. } else if self.kind != MobKind::Husk { b.left as f32 / b.skin.len() as f32 } else { (b.left - b.worn) as f32 / (b.skin.len() as u32 - b.clad) as f32 } }
 }
 
 /// What a blow is to do to a body.
@@ -295,8 +317,8 @@ impl World {
         if m.body.skin.is_empty() { m.body = Body::of(m.figure(), true, m.body.rev); }
         m.stand(1., &mut self.sim.pose, &mut self.sim.spare);
         let blow = Blow { share, cut, push, at: V(m.x, m.y, m.h + 0.8), iron: m.kind == MobKind::Warden, built: false, who: Some((m.kind, m.id)) };
-        let mut hp = m.hp;
-        let done = self.carve(m.figure(), &mut m.body, &blow, |stopped| { hp -= (damage as f32 * (1. - ARMOUR_SPARES * stopped)).round() as i32; finish || hp <= 0 });
+        let (mut hp, f) = (m.hp, m.figure());
+        let done = self.carve(f, &mut m.body, &blow, |stopped| { hp -= (damage as f32 * crate::minds::harm(f, stopped)).round() as i32; finish || hp <= 0 });
         m.hp = hp;
         done
     }
@@ -354,9 +376,14 @@ impl World {
         off.clear();
         off.extend(s.order[..n].iter().map(|i| (*i as u32 as usize, true)));
         for (i, _) in &off { b.drop(&slots[*i], *i); }
-        if done { off.extend(s.order[n..].iter().map(|i| (*i as u32 as usize, false))); } else { b.loose(l, &mut s.flood, &mut s.fell); off.extend(s.fell.iter().map(|i| (*i as usize, false))); }
-        for (i, _) in &off[n..] { b.drop(&slots[*i], *i); }
-        if let (Some((_, id)), false) = (blow.who, done) { self.let_go(f, b, id, &mut off, &s.spots, blow); }
+        let mut down = n;
+        if done { off.extend(s.order[n..].iter().map(|i| (*i as u32 as usize, false))); } else {
+            crate::minds::unstrapped(f, b, &mut off);
+            for (i, _) in &off[n..] { b.drop(&slots[*i], *i); }
+            down = off.len();
+            b.loose(l, &mut s.flood, &mut s.fell); off.extend(s.fell.iter().map(|i| (*i as usize, false))); }
+        for (i, _) in &off[down..] { b.drop(&slots[*i], *i); }
+        if let Some((_, id)) = blow.who { self.let_go(f, b, id, &mut off, &s.spots, blow); }
         if off.is_empty() { s.off = off; self.sim.cut = s; return done; }
         if anatomy(f).bleeds.is_some() && !done { b.leak = (b.leak + off.iter().filter(|(i, _)| !slots[*i].worn).count() as f32 * DRIPS).min(LEAK_MAX); }
 
@@ -421,7 +448,8 @@ impl World {
         self.sim.next_id += 1;
         let rng = self.rng();
         let (v, spin) = (V(push.0 * rng.between(1.5, 2.8) + rng.between(-0.8, 0.8), push.1 * rng.between(1.5, 2.8) + rng.between(-0.8, 0.8), rng.between(1.8, 3.2)), V(rng.between(-6., 6.), rng.between(-6., 6.), rng.between(-4., 4.)));
-        self.events.push(Event { kind: Ev::Disarm, x: mid.0, y: mid.1, h: mid.2, n: 1., cells: n as u64, mob: None });
+        // The dead drop theirs: nobody struck it from them.
+        if b.left > 0 { self.events.push(Event { kind: Ev::Disarm, x: mid.0, y: mid.1, h: mid.2, n: 1., cells: n as u64, mob: None }); }
         self.lost.push(crate::lost::Lost { id, figure: f, body, parts, at: mid + shift, v, spin, rests: false, t: 0., owner });
     }
 
@@ -470,7 +498,7 @@ impl World {
     #[inline]
     fn heap_at(&self, x: f32, y: f32) -> usize { let w = self.floor.w as usize * HEAPS; ((y * HEAPS as f32) as usize).min(self.floor.h as usize * HEAPS - 1) * w + ((x * HEAPS as f32) as usize).min(w - 1) }
     /// How high the grains lie at a point.
-    pub fn heap(&self, x: f32, y: f32) -> f32 { self.sim.heaps.get(self.heap_at(x, y)).map_or(0., |n| (*n / LAYER) as f32 * GRAIN) }
+    pub fn heap(&self, x: f32, y: f32) -> f32 { self.sim.heaps.get(self.heap_at(x, y)).map_or(0., |n| ((*n).min(255) / LAYER) as f32 * GRAIN) }
     fn settle(&mut self, k: usize) { let i = self.heap_at(self.grains[k].x, self.grains[k].y); if let Some(n) = self.sim.heaps.get_mut(i) { *n = n.saturating_add(1); } }
     /// Takes a grain off its heap, if it was on one.
     fn lift(&mut self, k: usize) { if self.grains[k].mind == Mind::Lie { let i = self.heap_at(self.grains[k].x, self.grains[k].y); if let Some(n) = self.sim.heaps.get_mut(i) { *n = n.saturating_sub(1); } } }
@@ -734,8 +762,16 @@ impl World {
             // A gap beside something it can hold on to, and the heart before the rest. It looks at so many places a step: on
             // a body that is nearly whole it may take a few.
             let start = self.rng().int(0, n as i32 - 1) as usize;
-            let gap = (0..n.min(512)).map(|i| (start + i * 7919) % n).filter(|i| !m.body.skin[*i].held).take(24).max_by_key(|i| if p.slots[*i].zone == Zone::Heart { 4 } else { 0 } + p.near[*i].iter().filter(|j| (**j as usize) < n && m.body.skin[**j as usize].held).count());
-            let Some(i) = gap else { k += 1; continue };
+            // What it needs to do anything with comes before the rest; and once it can stand, iron goes on the outside.
+            let (f, up) = (m.figure(), m.enough());
+            let wants = |i: usize| { let s = &p.slots[i]; if s.zone == Zone::Heart || up && s.worn { 8 } else if anatomy(f).organs.iter().any(|o| o.of.contains(&s.zone) && m.body.share(s.zone) < o.full) { 4 } else { 0 } };
+            let gap = (0..n.min(512)).map(|i| (start + i * 7919) % n).filter(|i| m.body.takes(&p.slots[*i], *i, g.stuff)).take(24).max_by_key(|i| wants(*i) + p.near[*i].iter().filter(|j| (**j as usize) < n && m.body.skin[**j as usize].held).count());
+            let Some(i) = gap else {
+                // No place for such a one: it lies down again.
+                if !(0..n).any(|i| m.body.takes(&p.slots[i], i, g.stuff)) { let g = &mut self.grains[k]; (g.mind, g.t, g.host, g.vx, g.vy, g.vh) = (Mind::Lie, 0., 0, 0., 0., 0.); self.settle(k); }
+                k += 1;
+                continue;
+            };
             m.body.take(p, i, &g);
             m.body.knit += 1;
             m.hp = m.hp.max((m.max_hp as f32 * m.mass()).floor() as i32);
