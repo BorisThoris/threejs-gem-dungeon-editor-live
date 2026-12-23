@@ -55,6 +55,27 @@ fn stand(w: &mut World, at: (f32, f32), to: (f32, f32)) { let p = &mut w.player;
 fn facing(w: &World, to: (f32, f32)) -> Option<f32> { Some((to.1 - w.player.y).atan2(to.0 - w.player.x)) }
 
 #[test]
+fn the_hollow_behind_the_fall_is_dry_and_can_be_walked_to() {
+    let f = Floor::land(LAND);
+    let d = walked(&f, &[STATUE]);
+    let rim = f.ground_at(77., 21.5);
+    for y in 13..=14 { for x in 76..=79 {
+        let i = id(&f, (x as f32 + 0.5, y as f32 + 0.5));
+        assert!(country::behind(x, y) && f.ceil[i] < SKY && f.over[i] > f.ceil[i], "no roof at {x},{y}");
+        assert!(d[i] < u16::MAX, "no way to {x},{y}");
+        assert!((f.ground[i] - country::BEHIND_H).abs() < 0.01 && f.ground[i] > rim, "{} at {x},{y}, the rim is {rim}", f.ground[i]);
+    } }
+    // The stream's bed goes nowhere uphill.
+    let n = 200; let mut last = f32::MAX;
+    for k in 0..=n {
+        let t = k as f32 / n as f32 * 3.; let i = (t as usize).min(2); let (a, b) = (country::STREAM[i + 2], country::STREAM[i + 3]);
+        let g = f.ground[id(&f, (a.0 + (b.0 - a.0) * (t - i as f32), a.1 + (b.1 - a.1) * (t - i as f32)))];
+        if k > 40 { assert!(g <= last + 0.05, "uphill at {k}: {last} to {g}"); }
+        last = last.min(g).max(if k <= 40 { g } else { f32::MIN });
+    }
+}
+
+#[test]
 fn a_run_is_begun_in_a_few_strides() {
     let mut w = above();
     for k in 0..240 {

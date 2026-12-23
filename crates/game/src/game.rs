@@ -5,6 +5,7 @@ use crate::store::Store;
 use crate::tools::Tools;
 use gem_core::bot::Bot;
 use gem_core::house::Shown;
+use gem_core::craft::Work;
 use gem_core::map::MobKind;
 use gem_core::tape::{Between, Recorder, Start, Tape, follow};
 use gem_core::tuning::DT;
@@ -139,6 +140,8 @@ impl Game {
             view.yaw = (view.yaw + hands.look.0).rem_euclid(std::f32::consts::TAU);
             view.pitch = (view.pitch + hands.look.1).clamp(-1.2, 1.2);
         }
+        // A place with more than one thing to do asks which.
+        if playing && self.bot.is_none() && hands.input.use_ && w.bench_asks().is_some() { self.pending = Input::default(); self.paused = true; return self.ui.open_forge(); }
         // One-shot presses wait for the next step, however many frames that takes.
         let (h, p) = (&hands.input, &mut self.pending);
         if playing {
@@ -232,6 +235,7 @@ impl Game {
             (Action::Told(line), _) => if !self.lab { self.records.learnt.told.push(line); self.store.put("records", &self.records.to_text()); },
             (Action::Sound(n), _) => self.asks.push(Ask::Sound(n)),
             (Action::UseItem(i), Some(w)) => { let e = w.use_item(i); if !e.is_empty() { self.ui.say(&e); } self.events.append(&mut w.events); }
+            (Action::Work(k), Some(w)) => { if let Err(e) = w.work_bench(k) { self.ui.say(&e); } self.events.append(&mut w.events); }
             (Action::Swap(a, b), Some(w)) => w.swap(a, b),
             (Action::Equip(k), Some(w)) => { let e = w.equip(k); if !e.is_empty() { self.ui.say(&e); } }
             (Action::Guess(n), Some(w)) => { let e = w.guess(&n); self.ui.say(if e.is_empty() { "All three are right, and settle." } else { &e }); }
@@ -257,6 +261,9 @@ fn between(a: &Action) -> Option<Between> {
         Action::FaceCrown => Between::FaceCrown,
         Action::ClimbOut => Between::ClimbOut,
         Action::ContinueCycle => Between::ContinueCycle,
+        Action::Work(Work::Mend { .. }) => Between::Mend,
+        Action::Work(Work::Bind(s)) => Between::Bind(*s),
+        Action::Work(Work::Snuff) => Between::Snuff,
         Action::Start { .. } | Action::Resume | Action::Pause(_) | Action::Quit | Action::Exit | Action::ClearRecords | Action::SettingsChanged | Action::Told(_) | Action::Sound(_) => return None,
     })
 }
