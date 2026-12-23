@@ -1,11 +1,13 @@
 // The floor itself: walls, paving, ceilings and water, one instance per rectangle, built once.
 struct In {
     @location(0) pos: vec4f, @location(1) size: vec2f, // w: height of the ground the wall stands on
-    @location(2) meta_: vec4u, // kind (0 floor, 1 ceiling, 2..5 wall facing east, south, west, north, 6 water), layer, neighbours, of a ceiling: 255 broken open, or 1 to 200 how much is asked of it
+    @location(3) lift: vec4i, // how much higher each corner is than the rectangle's, in 512ths; the odd ones are of corners that may slip
+    @location(4) east: vec4f, @location(5) south: vec4f, // how steeply the ground falls that way at each corner, in one and a halves
+    @location(2) meta_: vec4u, // kind (0 floor, 1 ceiling, 2..5 wall facing east, south, west, north, 6 water), layer, neighbours, of a ceiling: 120 broken open, or 1 to 96 how much is asked of it
 }
 struct Mid {
     @builtin(position) clip: vec4f, @location(0) at: vec3f, @location(1) uv: vec2f,
-    @location(2) @interpolate(flat, either) meta_: vec4u, @location(3) @interpolate(flat, either) size: vec2f, @location(4) @interpolate(flat, either) base: f32,
+    @location(2) @interpolate(flat, either) meta_: vec4u, @location(3) @interpolate(flat, either) size: vec2f, @location(4) @interpolate(flat, either) base: f32, @location(5) lean: vec2f,
 }
 struct Surface { @location(0) color: vec4f, @location(1) shape: vec4f }
 
@@ -15,17 +17,24 @@ struct Surface { @location(0) color: vec4f, @location(1) shape: vec4f }
     let e = g.eye.xyz - at;
     // Seen from behind: nothing to draw.
     var away = false;
+    // A face with a corner that slips may be seen from a little behind where it stood.
+    let slack = select(0.0, 1.5, any((v.lift & vec4i(1)) != vec4i(0)));
     switch v.meta_.x {
-        case 0u, 6u: { away = e.z < 0.0; } case 1u: { away = e.z > 0.0; }
-        case 2u: { away = e.x < 0.0; } case 3u: { away = e.y < 0.0; }
-        case 4u: { away = e.x > 0.0; } default: { away = e.y > 0.0; }
+        case 0u, 6u: { away = e.z < 0.0 && all(v.lift / 2 == vec4i(0)); } case 1u: { away = e.z > 0.0; }
+        case 2u: { away = e.x < -slack; } case 3u: { away = e.y < -slack; }
+        case 4u: { away = e.x > slack; } default: { away = e.y > slack; }
     }
     switch v.meta_.x {
         case 2u, 4u: { at.y += c.x * v.size.x; at.z += (1.0 - c.y) * v.size.y; }
         case 3u, 5u: { at.x += c.x * v.size.x; at.z += (1.0 - c.y) * v.size.y; }
         default: { at.x += c.x * v.size.x; at.y += c.y * v.size.y; }
     }
+    let k = u32(c.x + 2.0 * c.y);
+    // Where rock ends nothing is square: a corner that is marked has slipped a little, for all who draw to it alike.
+    if ((v.lift[k] & 1) != 0) { let q = round(at.xy); at.x += (hash(q + 3.0) - 0.5) * 0.62; at.y += (hash(q + 71.0) - 0.5) * 0.62; }
+    at.z += f32(v.lift[k] >> 1u) / 256.0;
     var o: Mid;
+    o.lean = vec2f(v.east[k], v.south[k]) * 1.5;
     o.clip = place(at); o.at = at; o.uv = c; o.meta_ = v.meta_; o.size = v.size; o.base = v.pos.w;
     if (away) { o.clip = vec4f(0.0, 0.0, 0.0, 1.0); }
     return o;
@@ -48,6 +57,9 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
     }
     var at = m.at;
     let water = kind == 6u;
+    // Which way it really faces, for rock that is not square to the tiles.
+    var facing = cross(dpdx(m.at), dpdy(m.at));
+    facing = facing * sign(dot(facing, g.eye.xyz - m.at)) / max(length(facing), 1e-9);
     if (water) { at = at + vec3f(noise(at.xy * 2.0 + time * 0.4) - 0.5, noise(at.yx * 2.3 - time * 0.33) - 0.5, 0.0) * 0.2; }
     let flat_uv = vec2f(at.x, at.y) / 8.0;
     let wall_uv = vec2f(dot(at, side) / 8.0, -(at.z - m.base) * PPU / f32(textureDimensions(wall_color).y));
@@ -68,15 +80,20 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
     var t = vec3f(aux.rg * 2.0 - 1.0, 0.0);
     t.z = sqrt(max(1.0 - dot(t.xy, t.xy), 0.0));
     var n = normalize(side * t.x + top * t.y + out_ * t.z);
+    if (!wall && kind != 1u && any(m.lean != vec2f(0.0))) { n = normalize(n + vec3f(m.lean, 0.0)); }
     var glow = aux.a; var gloss = 0.06;
     if (wild) {
         gloss = 0.0;
         // A hillside takes the light as one, however it is cut.
         if (kind == 1u) { let q = floor(m.at.xy * 3.0); n = normalize(vec3f(hash(q) - 0.5, hash(q + 9.0) - 0.5, -1.2)); }
-        else if (!wall) { let b = u32(m.base); n = normalize(vec3f((f32(b / 128u) - 64.0) / 63.0, (f32(b % 128u) - 64.0) / 63.0, 1.0)); }
+        else if (!wall) { n = normalize(vec3f(m.lean, 1.0)); }
         else {
             if (m.size.y < 0.35) { n = normalize(out_ * 0.25 + vec3f(0.0, 0.0, 1.0)); }
-            else { let q = floor(vec2f(dot(m.at, side), m.at.z) * vec2f(3.0, 4.0)); n = normalize(out_ + side * (hash(q) - 0.5) * 0.7 + top * (hash(q + 9.0) - 0.4) * 0.7); }
+            else {
+                // Worn rock: big soft hollows and a grain that runs up and down, never blocks in rows.
+                let q = floor(vec2f(dot(m.at, side), m.at.z) * 16.0) / 16.0;
+                n = normalize(facing + side * ((noise(q * vec2f(1.1, 0.5) + 3.0) - 0.5) * 1.1 + (noise(q * vec2f(4.0, 1.3)) - 0.5) * 0.6) + top * ((noise(q * 0.8 + 40.0) - 0.42) * 1.0 + (noise(q * vec2f(2.0, 3.0) + 9.0) - 0.5) * 0.5));
+            }
         }
     }
 
@@ -113,7 +130,7 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
         }
     }
     // Over a hole in the roof is what the house stands under: rough, and next to black.
-    if (kind == 1u && m.meta_.w == 255u) {
+    if (kind == 1u && m.meta_.w == 120u) {
         let p = floor(m.at.xy * GRAINS);
         color *= 0.1 + 0.22 * floor(noise(p * 0.17) * 4.0) / 4.0; gloss = 0.0; glow = 0.0;
         n = normalize(n + vec3f(noise(p * 0.3) - 0.5, noise(p * 0.3 + 9.0) - 0.5, 0.0) * 1.6);
@@ -169,8 +186,8 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
         }
     }
     // The lens has it: each bay by what is asked of it, with the joints between them dark.
-    if (kind == 1u && m.meta_.w > 0u && m.meta_.w <= 200u) {
-        let k = f32(m.meta_.w) / 200.0;
+    if (kind == 1u && m.meta_.w > 0u && m.meta_.w <= 96u) {
+        let k = f32(m.meta_.w) / 96.0;
         color = to_linear(asked(k)) * select(0.35, 1.0, min(min(l, r), min(u, d)) > 0.04); marked = true; glow = 1.0;
     }
     if (kind != 1u && !water) {
