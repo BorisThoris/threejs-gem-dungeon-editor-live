@@ -1,17 +1,15 @@
-//! What stands rooted in the open: bushes, what is left of a tree and what lies beside it (trees are `tree`). A tree is one body like any
+//! What is left of a tree and what lies beside it; trees and bushes themselves are grown (`tree`). A tree is one body like any
 //! other: it hangs on its foot (`Zone::Heart`), and whatever is cut off that comes down. Their grains are coarser than anybody
 //! else's, for there is a great deal of them.
 
 use crate::Figure;
 use crate::palette::*;
-use crate::sdf::{Model, Shape::Cyl, ball};
+use crate::sdf::{Model, Shape::Cyl};
 use crate::space::*;
 use crate::{Stuff, Zone};
 use std::f32::consts::TAU;
 
 fn polar(a: f32, r: f32, z: f32) -> V { v(a.cos() * r, a.sin() * r, z) }
-
-const LEAF: Ramp = &[0x14241c, 0x1e4128, 0x2b612f, 0x428336, 0x64a03e, 0x90bb50];
 
 /// How much bigger its grains are than those of what walks.
 pub fn coarse(f: Figure) -> f32 { match f { _ if crate::tree::is(f) => 1.3, Figure::Stump | Figure::Log => 1.4, Figure::ElderBroad => 1.8, _ => 1. } }
@@ -25,15 +23,12 @@ pub fn is_tree(f: Figure) -> bool { f != Figure::Bush && crate::tree::is(f) }
 /// Where a trunk is cut: what begins below it is the stump.
 pub const CUT: f32 = 0.42;
 
-/// Leaves catch the light here and there.
-fn dapple(p: V) -> f32 { let s = (p.0 * 11.).sin() * (p.1 * 13. + 1.).sin() + (p.2 * 12. + p.0 * 5.).sin(); if s > 0.9 { 0.8 } else if s < -0.9 { -0.8 } else { 0. } }
 fn bark(p: V) -> f32 { if ((p.0 + p.1) * 40. + (p.2 * 9.).sin() * 2.).sin() > 0.4 { -0.8 } else { 0.2 } }
 
 fn foot(m: &mut Model, wood: Mat, r: f32, roots: usize) {
     m.on(Zone::Heart).limb(wood, V::default(), v(0., 0., CUT), r * 1.35, r);
     for i in 0..roots { let a = i as f32 * TAU / roots as f32 + 0.5; m.join_limb(0.05, wood, polar(a, r * 0.6, 0.16), polar(a, r * 2.6, -0.02), r * 0.5, r * 0.2); }
 }
-fn clump(m: &mut Model, leaf: Mat, at: V, r: f32) { m.on(Zone::Loose).put(leaf, ball(r, r, r * 0.74), at); }
 
 pub fn build(m: &mut Model, f: Figure) {
     let wood = mt(WOOD, -0.4).pat(bark).of(Stuff::Wood);
