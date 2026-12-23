@@ -23,6 +23,8 @@ const MOST: usize = 24 << 20;
 const SQUEEZE: u8 = 1;
 /// Nothing is as high up as this, or as quick.
 const HIGH: f32 = 1e4;
+/// How far over the edge of the floor somebody may have flown.
+const FLOWN: f32 = 24.;
 
 /// What is not a type, but has a number in a save that means something only as long as these stand as they do.
 fn shape() -> u64 {
@@ -158,7 +160,12 @@ impl World {
 
         yes(self.grains.len() <= GRAINS_MAX && s.sink < GRAINS_MAX && s.pieces.len() <= 64)?;
         yes(self.grains.iter().chain(self.mobs.iter().flat_map(|m| &m.maw)).all(|g| on(g.x, g.y) && g.h.abs() < HIGH && g.vx.abs().max(g.vy.abs()).max(g.vh.abs()) < HIGH))?;
-        yes(self.mobs.iter().all(|m| on(m.x, m.y) && on(m.px, m.py) && on(m.tx, m.ty) && room(m.room) && m.id < s.next_id && m.wits.wants.is_none_or(|t| t < things) && m.wits.want.is_none_or(|a| a.row < crate::appetite::APPETITES.len() && on(a.x, a.y)) && m.wits.water.into_iter().chain(m.wits.heard).all(|p| on(p.0, p.1)) && (m.gone || m.mode == Mode::Dead || m.maw.len() < GRAINS_MAX)))?;
+        // Bats go through walls, and out over the edge, for as long as they are seen; and are kept there when they are gone.
+        let near = |x: f32, y: f32| x > -FLOWN && y > -FLOWN && x < w as f32 + FLOWN && y < h as f32 + FLOWN;
+        yes(self.mobs.iter().all(|m| near(m.x, m.y) && near(m.px, m.py) && on(m.tx, m.ty)))?;
+        yes(self.mobs.iter().all(|m| room(m.room) && m.id < s.next_id && (m.gone || m.mode == Mode::Dead || m.maw.len() < GRAINS_MAX)))?;
+        yes(self.mobs.iter().all(|m| m.wits.wants.is_none_or(|t| t < things) && m.wits.want.is_none_or(|a| a.row < crate::appetite::APPETITES.len() && on(a.x, a.y))))?;
+        yes(self.mobs.iter().all(|m| m.wits.water.into_iter().chain(m.wits.heard).all(|p| on(p.0, p.1))))?;
         yes(self.mobs.iter().enumerate().all(|(i, m)| self.mobs[..i].iter().all(|o| o.id != m.id)))?;
         yes(self.lost.len() < 1000 && self.lost.iter().all(|l| on(l.at.0, l.at.1) && l.parts.len() == gem_matter::plan(l.figure).parts && l.body.skin.len() == gem_matter::plan(l.figure).slots.len() && l.shard.as_ref().is_none_or(|s| s.sane(l))))?;
         yes(self.fires.iter().all(|f| tile(f.x, f.y)) && s.noises.iter().all(|n| on(n.x, n.y)) && s.glows.iter().all(|g| on(g.0, g.1)))?;

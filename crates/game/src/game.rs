@@ -501,7 +501,8 @@ mod tests {
         let mut o4 = at.again();
         let w = o4.world.as_mut().unwrap();
         (w.player.lives, w.phase) = (0, Phase::Lost);
-        play(&mut o4, 5);
+        // It waits a moment first, as after every coming back.
+        play(&mut o4, 90);
         assert_eq!((o4.records.runs, o4.records.gems_ever), (2, 8));
         assert_eq!(gem_core::Records::from_text(&at.open().store.get("records")).gems_ever, 8);
     }

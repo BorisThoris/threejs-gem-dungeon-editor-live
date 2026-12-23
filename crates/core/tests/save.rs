@@ -198,13 +198,13 @@ fn nothing_is_forgotten() {
     }
     for m in made::Made::ALL { let mut w = World::lab_room(2, m); for n in 0..60 { w.step(&about(n)); } on(&format!("{m:?}"), w, &|_| true); }
     // A pillar cut through: leaning, then in pieces that fall, then lying about; and the middle of one gone at a blast.
-    let (mut w, mut fell) = (World::lab(5), 0);
+    let mut w = World::lab(5);
     w.mobs.clear();
     w.lab_pillar(8.5, 7.5);
     (w.player.x, w.player.y) = (7.3, 7.5);
     for k in 0..1800 { w.player.lives = 90; w.step(&Input { aim: Some(0.), attack: k % 60 == 0, ..Default::default() }); if shards(&w).any(|l| !l.rests && l.body.left > 300) { break; } }
     on("a pillar going over", w.clone(), &|w| shards(w).any(|l| !l.rests));
-    for _ in 0..900 { w.player.lives = 90; w.step(&Input::default()); if shards(&w).count() > 2 && shards(&w).any(|l| l.rests) && shards(&w).any(|l| !l.rests) { fell += 1; if fell == 5 { break; } } }
+    for _ in 0..900 { w.player.lives = 90; w.step(&Input::default()); if shards(&w).count() > 2 && shards(&w).any(|l| l.rests) && shards(&w).any(|l| !l.rests) { break; } }
     on("a pillar in pieces, in the air and at rest", w.clone(), &|w| shards(w).any(|l| l.rests) && shards(w).any(|l| !l.rests));
     for _ in 0..900 { w.player.lives = 90; w.step(&Input::default()); }
     on("a pillar in pieces, at rest", w, &|w| shards(w).count() > 2 && shards(w).all(|l| l.rests));
@@ -251,18 +251,29 @@ fn nothing_is_forgotten() {
         on(&format!("{power:?} at work"), w, &|w| w.player.craft.store.all().count() > 1 && w.player.gear.bound.edges.iter().any(|e| e.is_some()) && w.player.gear.bound.coats.iter().any(|e| e.is_some()));
     }
     // Those that are made of something else than flesh, with some of it gone.
+    // A slime is never that: it comes apart into two.
     for k in [MobKind::Golem, MobKind::Clockwork, MobKind::Slime] {
         let mut w = World::lab(5);
         w.mobs.clear();
         let id = w.lab_beast(k, 9.5, 5.5);
         w.step(&Input::default());
         for n in 0..12 { let Some((x, y)) = w.mobs.iter().find(|m| m.id == id && !m.gone).map(|m| (m.x, m.y)) else { break }; let a = aim(&w, x, y, 0.3 + (n % 4) as f32 * 0.3); let _ = w.lab_harm(if n % 2 == 0 { Harm::Cut } else { Harm::Blunt }, 1, 0.6, None, &a); for _ in 0..6 { w.player.lives = 90; w.step(&Input::default()); } if w.mobs.iter().any(|m| m.id == id && m.hp * 2 < m.max_hp) { break; } }
-        on(&format!("a wounded {k:?}"), w, &|w| w.mobs.iter().any(|m| m.kind == k && m.mode != Mode::Dead && !m.body.skin.is_empty()));
+        on(&format!("a wounded {k:?}"), w, &|w| w.mobs.iter().any(|m| m.kind == k && m.mode != Mode::Dead && !m.body.skin.is_empty()) || k == MobKind::Slime && w.mobs.iter().filter(|m| m.kind == MobKind::Gob && !m.gone).count() == 2);
     }
     let mut w = World::lab_crown(3, 0);
     for k in 0..120 { w.player.lives = 90; w.step(&about(k)); }
     for z in [Zone::ArmL, Zone::Torso] { w.lab_unhang(z); for k in 0..60 { w.player.lives = 90; w.step(&about(k)); } }
     on("the Crown with plates off", w, &|w| w.boss.is_some() && w.mobs.iter().any(|m| m.kind == MobKind::Crown && !m.body.skin.is_empty() && m.body.worn < m.body.clad));
+    // Bats that have flown out over the edge, and are gone there.
+    let mut w = World::lab(5);
+    w.mobs.clear();
+    let id = w.lab_beast(MobKind::Bats, 2.5, 5.5);
+    w.step(&Input::default());
+    if let Some(m) = w.mobs.iter_mut().find(|m| m.id == id) { (m.v, m.face, m.t) = (1., std::f32::consts::PI, 0.); m.mode = Mode::Flee; }
+    for _ in 0..90 { w.step(&Input::default()); }
+    on("bats over the edge", w.clone(), &|w| w.mobs.iter().any(|m| m.id == id && m.x < 0. && !m.gone));
+    for _ in 0..200 { w.step(&Input::default()); }
+    on("bats gone over the edge", w, &|w| w.mobs.iter().all(|m| m.id != id || m.gone));
     let mut w = World::above(3, Delver::ALL[0]);
     for k in 0..200 { w.step(&about(k)); }
     on("the yard", w, &|w| w.is_above() && !w.floor.soil.is_empty());
