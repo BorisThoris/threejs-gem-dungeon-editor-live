@@ -1,4 +1,4 @@
-//! What two stuffs do where they meet, changed for the lab alone. The rules know nine things that may happen; which stuffs
+//! What two stuffs do where they meet, changed for the lab alone. The rules know twelve things that may happen; which stuffs
 //! they happen to is the bank's.
 
 use super::{Done, Leaf, meets, turn};
@@ -8,8 +8,10 @@ use gem_matter::trial;
 use gem_matter::{Meet, Stuff};
 
 /// The first of them, told from its side.
-const HOW: [&str; 10] = ["nothing", "puts it out", "burns", "sets into", "eats it", "cracks", "melts", "lives on it", "floats on it", "fouls it"];
-fn how(i: usize, into: Stuff) -> Option<Meet> { [None, Some(Meet::Quench), Some(Meet::Light), Some(Meet::Set(into)), Some(Meet::Eat), Some(Meet::Temper), Some(Meet::Melt), Some(Meet::Feed), Some(Meet::Float), Some(Meet::Foul)][i] }
+const HOW: [&str; 13] = ["nothing", "puts it out", "burns", "sets into", "eats it", "cracks", "melts", "lives on it", "floats on it", "fouls it",
+    "sickens it", "closes it", "undoes it"];
+fn how(i: usize, into: Stuff) -> Option<Meet> { [None, Some(Meet::Quench), Some(Meet::Light), Some(Meet::Set(into)), Some(Meet::Eat), Some(Meet::Temper), Some(Meet::Melt), Some(Meet::Feed), Some(Meet::Float), Some(Meet::Foul),
+    Some(Meet::Sicken), Some(Meet::Mend), Some(Meet::Cure)][i] }
 
 pub(super) struct Meets { a: usize, b: usize, into: usize }
 impl Default for Meets { fn default() -> Meets { Meets { a: Stuff::Water as usize, b: Stuff::Iron as usize, into: Stuff::Stone as usize } } }

@@ -50,6 +50,7 @@ pub fn anatomy(f: Figure) -> &'static Anatomy {
         Cutpurse => const { &Anatomy { organs: &[EYES, LEGS, HAND], bleeds: Some(Stuff::Blood), straps: 0., ..PLAIN } },
         Harrier => const { &Anatomy { organs: &[EYES, organ(Can::Fly, &[Zone::ArmL, Zone::ArmR], 0.2, 0.7)], bleeds: Some(Stuff::Bile), straps: 0., ..PLAIN } },
         Rat | Stoat => const { &Anatomy { organs: &[], bleeds: Some(Stuff::Blood), straps: 0., ..PLAIN } },
+        Louse => const { &Anatomy { bleeds: Some(Stuff::Venom), ..PLAIN } },
         // Its sight is in the crown and its reach in the shoulders: see `bulky`.
         Crown => const { &Anatomy { organs: &[EYES, organ(Can::Claw, &[Zone::ArmL, Zone::ArmR], 0., 0.6)], bleeds: Some(Stuff::Slag), straps: 0.3, ..PLAIN } },
         Golem => const { &Anatomy { organs: &[EYES, LEGS, FISTS], hard: true, mends: Some(Stuff::Stone), ..PLAIN } },

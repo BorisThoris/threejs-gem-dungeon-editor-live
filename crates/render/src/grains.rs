@@ -66,7 +66,9 @@ const HELD_ROWS: u32 = 32;
 const DEAD: u32 = 1;
 const HOLES: u32 = 2;
 const HAND: u32 = 4;
-/// From here up, how wet it is, 0 to 255.
+/// From here up, how sick with poison, 0 to 15.
+const SICK: u32 = 4;
+/// And from here up, how wet it is, 0 to 255.
 const WET: u32 = 8;
 
 /// What lives on the card.
@@ -82,7 +84,8 @@ pub struct Grains {
     /// How much of a roof the next thing has on it, if it is one that stands; no lens but one asks.
     pub load: Option<f32>,
     /// How wet the next body is, 0 to 1.
-    pub wet: f32,
+    pub wet: f32, /// The same for poison: in the next body.
+    pub sick: f32,
     /// How many grains the bodies and props come to.
     pub posed: u32,
 }
@@ -147,7 +150,7 @@ impl Grains {
         let mid = self.parts.get(from as usize).map_or(V::default(), |p| p.at + V(0., 0., if gem_matter::green::sways(f) > 0. { 0.5 } else { 0. }));
         let holes = !body.skin.is_empty() && (body.left as usize) < body.skin.len();
         let skin = if body.skin.is_empty() { u32::MAX } else { self.skin(id, f, body) };
-        self.items.push(Item { f, parts: (from, self.parts.len() as u32), mid, r: plan(f).size.1.max(1.), skin, hot: 0., flash, glow, cut: 99., flags: if holes { HOLES } else { 0 } | ((std::mem::take(&mut self.wet).clamp(0., 1.) * 255.) as u32) << WET });
+        self.items.push(Item { f, parts: (from, self.parts.len() as u32), mid, r: plan(f).size.1.max(1.), skin, hot: 0., flash, glow, cut: 99., flags: if holes { HOLES } else { 0 } | ((std::mem::take(&mut self.wet).clamp(0., 1.) * 255.) as u32) << WET | ((std::mem::take(&mut self.sick).clamp(0., 1.) * 15.).ceil() as u32) << SICK });
     }
     /// The last of them is not seen above this height.
     pub fn trim(&mut self, h: f32) { if let Some(i) = self.items.last_mut() { i.cut = h; } }

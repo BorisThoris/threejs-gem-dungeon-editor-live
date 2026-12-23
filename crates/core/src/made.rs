@@ -16,7 +16,13 @@ pub enum Made { /// Sleepers lying in black water, and a dry way round them.
     Nest, /// A cauldron of tallow on the coals, and blood on the floor.
     Kitchen, /// Creeper over everything, sleepers under it, and one open fire.
     Overgrown, /// Somebody died here, and all that lives on that has come.
-    Rot, /// A gate with water behind it, over a hollow where they sleep, and a cask of oil to go on top.
+    Rot,
+    /// Where somebody made poison, and what is good against it.
+    Still,
+    /// A low place where bad air has gathered, and a flame not far off.
+    Sump,
+    /// Where the rare things are kept: a stone that draws, a jar that must not be opened.
+    Reliquary, /// A gate with water behind it, over a hollow where they sleep, and a cask of oil to go on top.
     Sluice, /// The same with slag behind it, and a tub to make a way over that.
     Slagvault,
     /// From here on they are sheets, and the first is the lab's: see `crate::plans`.
@@ -24,11 +30,19 @@ pub enum Made { /// Sleepers lying in black water, and a dry way round them.
     Washhouse,
 }
 impl Made {
-    pub const ALL: [Made; 10] = [Made::Cistern, Made::Oilstore, Made::Smithy, Made::Nest, Made::Kitchen, Made::Overgrown, Made::Rot, Made::Sluice, Made::Slagvault,
+    pub const ALL: [Made; 11] = [Made::Cistern, Made::Oilstore, Made::Smithy, Made::Nest, Made::Kitchen, Made::Overgrown, Made::Rot,
+        Made::Sluice, Made::Slagvault,
+        Made::Still,
+        // `Sump` and `Reliquary` are not built yet: whoever builds one puts it here, and in `Place::ALL`.
         Made::Washhouse,
     ];
     pub fn name(self) -> &'static str { match self { Made::Cistern => "cistern", Made::Oilstore => "oilstore", Made::Smithy => "smithy", Made::Nest => "nest", Made::Kitchen => "kitchen", Made::Overgrown => "overgrown", Made::Rot => "rot",
-        Made::Sluice => "sluice", Made::Slagvault => "slagvault", m => crate::plans::name(m).expect("whatever is not named here is a sheet") } }
+        Made::Sluice => "sluice", Made::Slagvault => "slagvault",
+        Made::Still => "still",
+        Made::Sump => "sump",
+        Made::Reliquary => "reliquary",
+        m => crate::plans::name(m).expect("whatever is not named here is a sheet"),
+    } }
     pub fn named(s: &str) -> Option<Made> { Made::ALL.into_iter().find(|m| m.name() == s) }
     /// Said once, on the way in: what it is, and a little of what that means.
     pub fn line(self) -> &'static str {
@@ -40,6 +54,9 @@ impl Made {
             Made::Kitchen => "Something is rendering in the pot. It is not food, and it would burn.",
             Made::Overgrown => "Creeper, wall to wall. It swallows your steps, and it is dry as tinder.",
             Made::Rot => "Something died in here, and everything that eats has come. Mind the red caps.",
+            Made::Still => "Jars on every side, violet and rose. One kind was made to put the other right.",
+            Made::Sump => "The air lies thick down here, and it smells of eggs. Keep fire out of it.",
+            Made::Reliquary => "Dust and nails are creeping over the floor to that stone. And something here is stoppered very tight.",
             Made::Sluice => "A gate in the wall, and it weeps. Whatever is behind it would find them where they lie.",
             Made::Slagvault => "An iron tap, too hot to touch, and a crust under it where it has run before.",
             m => crate::plans::of(m).map_or("", |p| p.line),
@@ -49,7 +66,12 @@ impl Made {
     pub fn suits(self, b: Biome) -> bool {
         use Biome::*;
         match self { Made::Cistern => matches!(b, Cistern | Moss), Made::Oilstore => matches!(b, Timber | Stone), Made::Smithy => matches!(b, Ember | Stone), Made::Nest => matches!(b, Moss | Bone), Made::Kitchen => matches!(b, Bone | Timber | Ember), Made::Overgrown => matches!(b, Moss | Timber), Made::Rot => matches!(b, Moss | Cistern | Bone),
-            Made::Sluice => matches!(b, Cistern | Moss | Stone), Made::Slagvault => matches!(b, Ember | Bone), m => crate::plans::of(m).is_some_and(|p| p.suits.contains(&b)) }
+            Made::Sluice => matches!(b, Cistern | Moss | Stone), Made::Slagvault => matches!(b, Ember | Bone),
+            Made::Still => matches!(b, Timber | Bone),
+            Made::Sump => matches!(b, Cistern | Stone),
+            Made::Reliquary => matches!(b, Stone | Ember),
+            m => crate::plans::of(m).is_some_and(|p| p.suits.contains(&b)),
+        }
     }
     /// Some need more of a room than others, and are asked for sooner.
     pub(crate) fn rare(self) -> f32 { match self { Made::Smithy => 0.6, Made::Cistern => 0.3, m => crate::plans::of(m).map_or(0., |p| p.rare) } }
@@ -97,8 +119,8 @@ impl World {
             if !turn || !self.floor.rooms[self.floor.made[k].room].visited { continue; }
             if kind == ThingKind::Forge {
                 if !t.on { continue; }
-                // Enough water against it, and it is only a heap of iron.
-                if self.lies_about(tx, ty, crate::wet::douses) > DROWNS { self.floor.things[i].on = false; self.steam(tx, ty); if self.news(tx, ty) { self.say("The forge goes out, and takes its time about it."); } continue; }
+                // Enough water against it, and it is only a heap of iron. The clinker there is what water has already spent itself on.
+                if self.lies_about(tx, ty, |s| s == Stuff::Clinker || crate::wet::douses(s)) > DROWNS { self.floor.things[i].on = false; self.steam(tx, ty); if self.news(tx, ty) { self.say("The forge goes out, and takes its time about it."); } continue; }
             }
             let short = l.much - self.lies_about(l.x, l.y, |s| s == l.stuff);
             if short > 0.5 { self.pour(l.stuff, l.x, l.y, short.min(TOPS_UP)); }

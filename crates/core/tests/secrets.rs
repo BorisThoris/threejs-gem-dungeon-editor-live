@@ -85,18 +85,23 @@ fn a_hollow_sounds_hollow_and_opens_and_what_was_in_it_can_be_had() {
         w.mobs.clear();
         for k in 0..w.secrets.hollows.len() {
             let c = before(&mut w, k);
-            // Nothing in the way of the blade, and it is not alight from the last one: a banner would have it.
-            w.player.blade_lit_until = 0.;
-            for t in w.floor.things.iter_mut().filter(|t| takes_blows(t.kind) && (t.x - c.0).hypot(t.y - c.1) < 3.) { t.gone = true; }
+            // Nothing in the way of the blade, which may be alight by now, and then a banner is in its way as well.
+            for t in w.floor.things.iter_mut().filter(|t| (takes_blows(t.kind) || t.kind == ThingKind::Banner) && (t.x - c.0).hypot(t.y - c.1) < 3.) { t.gone = true; }
             w.building.rests.clear();
             w.secrets.stowed.clear();
             let had = w.floor.things.len();
             w.events.clear();
-            hit(&mut w);
-            assert_eq!(heard(&w, Ev::Hollow), 1, "seed {} depth {} at {c:?}: {:?}", w.seed, w.depth, w.events.iter().map(|e| e.kind).collect::<Vec<_>>());
-            // Dust of what the wall is built of.
+            // The dust, of what the wall is built of, is counted while it falls: where it has rolled to afterwards is chance.
             let of = if w.floor.built_at(w.floor.idx(c.0, c.1)) == Biome::Timber { Stuff::Wood } else { Stuff::Stone };
-            assert!(w.grains.iter().filter(|g| g.stuff == of && (g.x - c.0).hypot(g.y - c.1) < 1.).count() > 3, "no dust");
+            let mut dust = 0;
+            for f in 0..48 {
+                w.player.lives = 9;
+                w.step(&Input { aim: Some(w.player.face), attack: f == 0, ..Default::default() });
+                w.audit().unwrap();
+                dust = dust.max(w.grains.iter().filter(|g| g.stuff == of && (g.x - c.0).hypot(g.y - c.1) < 1.).count());
+            }
+            assert_eq!(heard(&w, Ev::Hollow), 1, "seed {} depth {} at {c:?}: {:?}", w.seed, w.depth, w.events.iter().map(|e| e.kind).collect::<Vec<_>>());
+            assert!(dust > 3, "no dust: {dust}");
             assert!(w.building.weak_at(w.secrets.hollows[k].seam.0, w.secrets.hollows[k].seam.1).is_some());
             for _ in 0..12 { if w.secrets.hollows[k].open { break; } hit(&mut w); }
             let h = w.secrets.hollows[k].clone();
@@ -137,11 +142,12 @@ fn sound_stone_does_not_sound_hollow() {
 #[test]
 fn what_is_spilt_beside_it_drains_and_is_behind_the_wall() {
     let lies = |w: &World, s: Stuff| w.pools.cells.iter().filter(|c| c.stuff == s).map(|c| c.deep).sum::<f32>();
+    // Before the first hollow on a floor with none of it lying about already.
+    let dry = |s: Stuff| (3..).map(|n| World::lab_secret(n, "hollow")).find(|(w, _)| w.pools.cells.iter().all(|c| c.stuff != s)).unwrap();
     for s in [Stuff::Water, Stuff::Oil] {
-        let (mut w, c) = World::lab_secret(3, "hollow");
+        let (mut w, c) = dry(s);
         let out = w.secrets.hollows[0].out;
         let (px, py) = (w.player.x, w.player.y);
-        w.pools.cells.clone().iter().for_each(|c| assert!(c.stuff != s));
         w.lab_pour(s, c.0 + out.0 as f32 * 0.8, c.1 + out.1 as f32 * 0.8);
         let had = lies(&w, s);
         wait(&mut w, 8.);
@@ -151,13 +157,27 @@ fn what_is_spilt_beside_it_drains_and_is_behind_the_wall() {
         assert_eq!((w.player.x, w.player.y), (px, py));
     }
     // The same against a wall with nothing behind it stays.
-    let (mut w, c) = World::lab_secret(3, "hollow");
+    let (mut w, c) = dry(Stuff::Water);
     let out = w.secrets.hollows[0].out;
     w.secrets.hollows.clear();
     w.lab_pour(Stuff::Water, c.0 + out.0 as f32 * 0.8, c.1 + out.1 as f32 * 0.8);
     let had = lies(&w, Stuff::Water);
     wait(&mut w, 8.);
     assert!(lies(&w, Stuff::Water) > had * 0.6);
+}
+
+/// Floors fall away here and there, and a hollow stands where they do not, if there is such a place.
+#[test]
+fn most_hollows_drink_what_is_spilt_before_them() {
+    let drank = (0..160).step_by(4).filter(|n| {
+        let (mut w, c) = World::lab_secret(*n, "hollow");
+        let out = w.secrets.hollows[0].out;
+        w.lab_pour(Stuff::Water, c.0 + out.0 as f32 * 0.8, c.1 + out.1 as f32 * 0.8);
+        wait(&mut w, 8.);
+        w.secrets.hollows[0].took.iter().any(|t| t.0 == Stuff::Water && t.1 > 3.)
+    }).count();
+    println!("{drank} of 40");
+    assert!(drank >= 25, "{drank} of 40");
 }
 
 #[test]
@@ -200,6 +220,8 @@ fn what_is_in_a_thing_is_heard_and_comes_out_of_it_once() {
         let (mut w, at) = World::lab_secret(1, kind);
         let s = *w.secrets.stowed.iter().find(|s| (w.floor.things[s.thing].x, w.floor.things[s.thing].y) == at).unwrap();
         let near = [(1., 0.), (-1., 0.), (0., 1.), (0., -1.)].into_iter().map(|d| (at.0 + d.0, at.1 + d.1)).find(|p| w.floor.tile(p.0, p.1).open() && w.floor.flags[w.floor.idx(p.0, p.1)] & SOLID == 0).unwrap();
+        // A torch within reach would get the shove instead.
+        for t in w.floor.things.iter_mut().filter(|t| is_alight(t) && (t.x - at.0).hypot(t.y - at.1) < 3.) { t.gone = true; }
         put(&mut w, near.0, near.1, at);
         w.events.clear();
         press(&mut w, Input { shove: true, ..Default::default() }, 0.7);

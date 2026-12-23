@@ -322,6 +322,26 @@ fn a_reaction_tried_in_the_lab_happens_there_and_nowhere_else() {
     println!("grains of iron gone: {it} in the lab's water, {plain} in the bank's");
     assert!(it > plain + 20, "{it} {plain}");
 }
+/// What poisons is a row like any other, though the rules keep the answer ready.
+#[test]
+fn whoever_stands_in_what_sickens_in_the_lab_is_ill() {
+    let stood = |sickens: bool| {
+        let mut w = bare();
+        let mut b = Bench::on(Page::Meets);
+        if sickens { for (row, to) in [("where", "water"), ("meets", "flesh"), ("it", "sickens it")] { assert!(b.set(&mut w, Page::Meets, row, to), "{row} {to}"); } }
+        w.lab_beast(MobKind::Harrier, AT.0, AT.1);
+        pin(&mut w, 0.1);
+        for _ in 0..8 { w.lab_pour(Stuff::Water, AT.0, AT.1); }
+        let mut most = 0f32;
+        for _ in 0..60 { pin(&mut w, 0.1); most = most.max(w.mobs.iter().map(|m| m.body.ill).fold(0., f32::max)); }
+        most
+    };
+    let (it, plain) = (stood(true), stood(false));
+    println!("ill: {it} in the lab's water, {plain} in the bank's");
+    assert!(it > 0.1 && plain == 0., "{it} {plain}");
+    // What no rule asks for is not offered.
+    assert!(trial::meeting(None, Stuff::Iron, Stuff::Gold, Some(gem_matter::Meet::Draw)).is_none());
+}
 /// None of the game's own is a draft of somebody's: what is kept as a draft reads, and stands on a floor.
 #[test]
 fn what_is_kept_as_a_draft_can_be_used() {

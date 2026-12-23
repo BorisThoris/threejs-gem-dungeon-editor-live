@@ -169,6 +169,8 @@ impl Src {
         // What turns into something else and back does so with one other: that stays with the one it was made from.
         let row = trial::printed(None, of).replacen(&format!("Stuff::{of:?} =>"), &format!("Stuff::{camel} =>"), 1).replacen(&format!("name: {:?}", of.written().name), &format!("name: {said:?}"), 1);
         let row = no_turning(&row);
+        // In the air it goes by a name of its own.
+        let row = match of.written().airs { Some(a) => row.replacen(&format!("Airs {{ name: {:?}", a.name), &format!("Airs {{ name: {:?}", format!("{said} fumes")), 1), None => row };
         let t = self.file(BANK)?;
         let f = once(t, "pub const fn written(self)")?;
         let head = t[f..f + t[f..].find("match self {").ok_or("`written` matches nothing")? + "match self {".len()].to_string();
@@ -183,9 +185,9 @@ impl Src {
         // Whatever else is asked by name in the bank.
         let t = self.file(BANK)?;
         let mut also = vec![];
-        for f in ["carries", "slick", "sears"] {
-            let i = once(t, &format!("pub fn {f}(s: Stuff) -> bool {{"))?;
-            let e = i + t[i..].find('\n').unwrap_or(0);
+        for (f, what) in [("carries", "pub fn carries(s: Stuff) -> bool {"), ("slick", "pub fn slick(s: Stuff) -> bool {"), ("sears", "pub fn sears(s: Stuff) -> bool {"), ("grip", "pub const fn grip(s: Stuff) -> f32 {"), ("runs", "pub fn runs(s: Stuff) -> f32 {")] {
+            let i = once(t, what)?;
+            let e = closes(t, i + what.len() - 1).ok_or(format!("`{f}` never closes"))?;
             let list = t[i..e].to_string();
             let is = format!("Stuff::{of:?}");
             if let Some(k) = list.match_indices(&is).map(|m| m.0 + is.len()).find(|k| !list[*k..].starts_with(char::is_alphanumeric)) { t.insert_str(i + k, &format!(" | Stuff::{camel}")); also.push(f); }
