@@ -1112,6 +1112,7 @@ pub mod gas {
     pub const TELLS_FAR: f32 = 5.;
     pub const TELLS_ALL: f32 = 0.3;
     pub const TELLS_SAID: f32 = 0.05;
+    pub const READS: f32 = 3.;
     /// The room full of bad air: how much of it, in tilefuls, how much to a tile, and how far from it the flame is.
     pub const SUMP: f32 = 13.;
     pub const SUMP_EACH: f32 = 0.85;

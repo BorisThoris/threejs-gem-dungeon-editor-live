@@ -92,7 +92,7 @@ fn a_hollow_sounds_hollow_and_opens_and_what_was_in_it_can_be_had() {
             let had = w.floor.things.len();
             w.events.clear();
             hit(&mut w);
-            assert_eq!(heard(&w, Ev::Hollow), 1, "seed {} depth {} at {c:?}: {:?}", w.seed, w.depth, w.events.iter().map(|e| e.kind).collect::<Vec<_>>());
+            assert_eq!(heard(&w, Ev::Hollow), 1, "seed {} depth {} at {c:?}: {:?}; the blow met {:?}, fires {:?}, the blade is lit: {}", w.seed, w.depth, w.events.iter().map(|e| (e.kind, e.x, e.y)).collect::<Vec<_>>(), w.floor.things.iter().filter(|t| !t.gone && (t.x - c.0).hypot(t.y - c.1) < 1.6).map(|t| (t.kind, t.x, t.y)).collect::<Vec<_>>(), w.fires.iter().filter(|f| (f.x as f32 + 0.5 - c.0).hypot(f.y as f32 + 0.5 - c.1) < 3.).map(|f| (f.x, f.y)).collect::<Vec<_>>(), w.player.blade_lit_until > w.time);
             assert!(w.grains.iter().filter(|g| g.stuff == Stuff::Stone && (g.x - c.0).hypot(g.y - c.1) < 1.).count() > 3, "no dust");
             assert!(w.building.weak_at(w.secrets.hollows[k].seam.0, w.secrets.hollows[k].seam.1).is_some());
             for _ in 0..12 { if w.secrets.hollows[k].open { break; } hit(&mut w); }

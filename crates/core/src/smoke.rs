@@ -411,7 +411,8 @@ impl World {
             if much > most && crate::nav::clear(&self.floor, x, y, tx, ty, false) { most = much; }
         }
         self.smoke.tells = most.min(1.);
-        if most > TELLS_SAID && !self.smoke.told && self.phase == Phase::Play { self.smoke.told = true; self.say("The flame in your lantern stands up blue. The air ahead would burn."); }
+        // Whatever is being read is read first.
+        if most > TELLS_SAID && !self.smoke.told && self.phase == Phase::Play && self.time - self.notice_at > READS { self.smoke.told = true; self.say("The flame in your lantern stands up blue. The air ahead would burn."); }
     }
     /// Every flame there is asks the air about it.
     fn gas_meets_flames(&mut self) {
