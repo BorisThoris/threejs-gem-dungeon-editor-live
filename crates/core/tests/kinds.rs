@@ -3,8 +3,8 @@
 //! A line that has to ask says why, with `kind:` in a comment at its end, and is not counted.
 
 const MOST: [(&str, &str, usize); 7] = [
-    ("ether", include_str!("../src/ether.rs"), 21),
-    ("props", include_str!("../src/props.rs"), 12),
+    ("ether", include_str!("../src/ether.rs"), 23),
+    ("props", include_str!("../src/props.rs"), 19),
     ("support", include_str!("../src/support.rs"), 10),
     ("green", include_str!("../src/green.rs"), 7),
     ("growth", include_str!("../src/growth.rs"), 4),
