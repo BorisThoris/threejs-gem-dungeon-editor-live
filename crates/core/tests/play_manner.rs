@@ -87,7 +87,7 @@ fn whoever_shuns_company_goes_round_it() {
     let (plain, shy) = (near(&[]), near(&[Piece::Shun]));
     assert!(shy > plain, "{shy} against {plain}");
 }
-/// A guard comes through a door after somebody with planks.
+/// The Warden comes through a door after somebody with planks.
 #[test]
 fn it_bars_a_door_behind_it() {
     let mut barred = 0;
@@ -102,7 +102,7 @@ fn it_bars_a_door_behind_it() {
             (free(a) && free(b)).then_some((a.0, a.1, b.0, b.1))
         }) else { continue };
         at(&mut w, x, y);
-        w.lab_guard(gx, gy, true);
+        w.lab_beast(MobKind::Warden, gx, gy);
         w.mobs[0].set(Mode::Chase);
         plays(&mut w, &mut Bot::with(true, &[Piece::Bar]), 4., |_, _| {});
         barred += w.floor.doors.iter().any(|d| d.barred) as u32;
