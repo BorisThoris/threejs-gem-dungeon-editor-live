@@ -54,7 +54,7 @@ pub fn cut(rng: &mut Rng, biome: Biome, most: (i32, i32), eye: bool, used: &[&'s
         if short >= 13 { fit.extend([Shape::Cross, Shape::Round, Shape::Court]); }
         if short >= 15 { fit.extend([Shape::Hall, Shape::Nested, Shape::Nested]); }
         if short >= 17 && area > 300 { fit.extend([Shape::Hall, Shape::Court]); }
-        if short >= 12 { fit.push(Shape::Cave); if rock { fit.push(Shape::Cave); } }
+        if short >= 11 { fit.extend([Shape::Cave; 2]); if rock { fit.extend([Shape::Cave; 2]); } }
         if fit.is_empty() { fit.push(Shape::Gallery); }
     }
     for _ in 0..6 {

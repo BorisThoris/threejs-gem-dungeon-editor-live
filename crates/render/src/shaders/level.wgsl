@@ -23,6 +23,7 @@ struct Surface { @location(0) color: vec4f, @location(1) shape: vec4f }
         case 2u: { away = e.x < 0.0; } case 3u: { away = e.y < 0.0; }
         case 4u: { away = e.x > 0.0; } default: { away = e.y > 0.0; }
     }
+    if (any(v.north != vec4f(0.0)) || any(v.under != vec4f(0.0))) { away = false; }
     switch v.meta_.x {
         case 2u, 4u: { at.y += c.x * v.size.x; at.z += (1.0 - c.y) * v.size.y; }
         case 3u, 5u: { at.x += c.x * v.size.x; at.z += (1.0 - c.y) * v.size.y; }
@@ -30,8 +31,6 @@ struct Surface { @location(0) color: vec4f, @location(1) shape: vec4f }
     }
     let k = u32(c.x + 2.0 * c.y);
     if (any(v.north != vec4f(0.0)) || any(v.under != vec4f(0.0))) {
-        // A face that is not square may be seen from anywhere: nothing is left out for facing away.
-        away = false;
         let by = select(v.north, v.under, k > 1u);
         at += vec3f(select(by.xy, by.zw, (k & 1u) == 1u) * 0.5, 0.0);
     }
@@ -96,8 +95,7 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
     }
 
     if (cave) {
-        let along = vec2f(dot(m.at, side), m.at.z);
-        let r = rock(layer % 6, select(select(0, 1, kind == 1u), 2, wall), m.at, select(m.at.xy, along, wall), side, top, select(facet, normalize(vec3f(m.lean, 1.0)), kind == 0u));
+        let r = rock(layer % 6, m.at, select(facet, normalize(vec3f(m.lean, 1.0)), kind == 0u));
         color = r.color; n = r.n; gloss = r.gloss; glow = r.glow;
     }
 

@@ -101,6 +101,13 @@ pub fn shape(f: &mut Floor, r: usize, bounds: Bounds, salt: u32) {
         if down[i] < NEVER && level.is_some() { want[i] = want[i].min(level.unwrap_or(deep) + slope * down[i]); }
     }
     let lie = hall.eased(&want, slope);
+    // Easing takes the small things out with the great ones. Trodden by nobody, it is nowhere even: a few sixteenths, everywhere.
+    for &i in &hall.all {
+        let ((x, y), least) = (at(i), level.map_or(deep, |l| l + 1));
+        if f.tiles[i] != Tile::Water { want[i] = (lie[i].max(least + 3) - lumps(salt ^ 13, x, y, 2, 4)).clamp(-slope * gate[i], slope * gate[i]); }
+        else { want[i] = lie[i]; }
+    }
+    let lie = hall.eased(&want, slope);
 
     // The roof goes its own way: low at the walls, high where there is room for it, and hanging in between.
     let most = match hall.all.len() { 0..=130 => 60, 131..=260 => 74, _ => dome }.min(dome);
