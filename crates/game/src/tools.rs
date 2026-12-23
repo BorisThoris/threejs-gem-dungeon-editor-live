@@ -217,6 +217,36 @@ mod tests {
         assert!(g.panel().is_none() && !g.tool(Tool::Panel));
     }
 
+    /// From the glass to the lab: a finger that stays down asks once, and what it shut it can open.
+    #[test]
+    fn a_finger_works_the_tools() {
+        use crate::hands::{Finger, Hands as Fingers};
+        use gem_ui::Touch;
+        let mut g = game(Store::Nowhere);
+        let mut hands = Fingers::new();
+        (hands.device, g.settings.touch_controls) = (Device::Touch, true);
+        g.lab(5);
+        run(&mut g, 0.1);
+        g.inspect(true);
+        let show = |g: &mut Game| g.frame(0., &Hands { input: Input::default(), look: (0., 0.), press: Press::default(), device: Device::Touch, ui: (480., 270.), to_ui: &|_, _, _| (0., 0.), key_name: &|_| String::new() });
+        show(&mut g);
+        let mut hold = |g: &mut Game, t: Tool| {
+            let r = *g.ui.touch_regions().iter().find(|r| r.what == Touch::Tool(t)).unwrap_or_else(|| panic!("no {t:?}"));
+            let at = (r.x + r.w / 2., r.y + r.h / 2.);
+            hands.fingers.push(Finger { id: 1, from: at, at, on: None, fresh: true, last: at });
+            for _ in 0..10 { hands.read_fingers(&mut g.ui, (1., 1.)); for t in hands.tools.drain(..) { assert!(g.tool(t)); } show(g); }
+            hands.fingers.clear();
+        };
+        hold(&mut g, Tool::Hold);
+        assert!(g.tools.still);
+        hold(&mut g, Tool::Panel);
+        assert!(g.panel().is_none());
+        hold(&mut g, Tool::Panel);
+        assert!(g.panel().is_some());
+        hold(&mut g, Tool::Hold);
+        assert!(!g.tools.still);
+    }
+
     /// Everything the lab does, done where the eyes are, with time standing still.
     #[test]
     fn it_happens_where_you_look() {

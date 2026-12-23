@@ -109,6 +109,7 @@ pub fn scenes() -> Vec<Scene> {
         s("seed", None, false, vec![down(), ok(), up(), ok(), at(|p| p.digit = Some(4)), at(|p| p.digit = Some(0)), at(|p| p.digit = Some(4)), down()]),
         s("deeds", None, false, vec![down(), down(), ok(), down()]),
         s("handbook", None, false, vec![down(), down(), down(), ok(), down()]),
+        Scene { device: Device::Touch, ..s("handbook_touch", Some(base()), true, vec![down(), down(), down(), ok()]) },
         s("handbook_new", Some(base()), true, vec![down(), down(), down(), ok(), down(), down(), down(), down(), down(), down(), down()]),
         s("records", None, false, vec![up(), up(), up(), ok()]),
         s("options", None, false, vec![up(), up(), ok(), down()]),
@@ -234,7 +235,7 @@ pub fn scenes() -> Vec<Scene> {
     (w.phase, w.depth, w.player.gems) = (Phase::Crossroads, 3, 11);
     v.push(s("crossroads", Some(w), false, vec![right()]));
     let mut w = base();
-    (w.phase, w.depth, w.ended_by) = (Phase::Lost, 2, "a dart out of the wall");
+    (w.phase, w.depth, w.ended_by) = (Phase::Lost, 2, gem_core::blame::Spark::Slag.says());
     w.deeds = vec![Deed::Bombed];
     w.stats.kills = 9; w.stats.lives_lost = 3;
     v.push(s("lost", Some(w), false, vec![]));
