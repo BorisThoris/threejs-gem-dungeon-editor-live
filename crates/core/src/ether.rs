@@ -43,6 +43,8 @@ impl Skin {
     pub(crate) fn loose(&self, x: f32, y: f32, h: f32, v: (f32, f32, f32), iron: bool) -> Grain { Grain { iron, heat: self.heat as f32 / 255., worth: self.worth, ..Grain::new(x, y, h, v, self.rgb, self.stuff, Mind::Fly) } }
 }
 
+/// The colour of frost.
+const RIME: [f32; 3] = [206., 232., 250.];
 /// The grains a creature is holding. Nothing is stored for one that has never been touched.
 #[derive(Clone, Default, Debug)]
 pub struct Body { pub skin: Vec<Skin>, pub left: u32, /// Grains held and places there are, by zone.
@@ -143,10 +145,21 @@ impl Body {
         (self.skin[i].heat, self.skin[i].frail) = (heat, frail);
         self.warm = self.warm.max(1);
     }
+    /// White with cold, in patches, or its own colour again.
+    pub(crate) fn rime(&mut self, p: &Plan, i: usize, on: bool) {
+        if self.skin[i].stuff != p.slots[i].stuff { return; }
+        let (own, at) = (p.slots[i].rgb, p.slots[i].at);
+        // Leaves of it, a hand across, thicker here and there, and never in rows.
+        let (x, y) = (at.0 + at.1 * 0.6, at.2);
+        let leaf = (x * 8. + 2.6 * (y * 4.7 + 1.).sin()).sin() + 0.7 * (y * 11. + 2.2 * (x * 6.1).sin()).sin();
+        let thick = if on { 0.22 + 0.5 * (leaf / 1.7).max(0.) } else { 0. };
+        self.skin[i].rgb = std::array::from_fn(|k| (own[k] as f32 + (RIME[k] - own[k] as f32) * thick) as u8);
+        self.touch(i);
+    }
     /// No more fire on it.
     pub(crate) fn douse(&mut self) { for i in 0..self.skin.len() { if self.skin[i].heat > ALIGHT { self.skin[i].heat = 0; self.touch(i); } } self.hot = 0; }
     /// What no longer hangs on the heart, in `out`.
-    fn loose(&self, l: &Lean, f: &mut Flood, out: &mut Vec<u32>) {
+    pub(crate) fn loose(&self, l: &Lean, f: &mut Flood, out: &mut Vec<u32>) {
         // One bit for each place that is held and not yet reached: all of a big one fits where the processor is quickest.
         let Flood { bits, todo } = f;
         bits.clear();
@@ -164,13 +177,13 @@ fn drops(f: Figure) -> bool { f != Figure::Warden && anatomy(f).organs.iter().an
 /// One a grain may climb into: its id, where it is, whether it is the Warden, and what it has places for.
 type Host = (u32, f32, f32, f32, bool, u64);
 /// Scratch for `Body::loose`.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct Flood { bits: Vec<u64>, todo: Vec<u16> }
 
 /// A blueprint with only what a blow asks for, close together: the places by runs that share a part, where the heart is, and a
 /// body as it is before anything has happened to it.
-struct Lean { plan: &'static Plan, at: Vec<V>, runs: Vec<(u16, u32, u32)>, heart: Vec<u16>, skin: Vec<Skin>, whole: [u32; Zone::COUNT], clad: u32, laid: [u32; Zone::COUNT] }
-fn lean(f: Figure) -> &'static Lean {
+pub(crate) struct Lean { plan: &'static Plan, at: Vec<V>, runs: Vec<(u16, u32, u32)>, heart: Vec<u16>, pub(crate) skin: Vec<Skin>, whole: [u32; Zone::COUNT], clad: u32, laid: [u32; Zone::COUNT] }
+pub(crate) fn lean(f: Figure) -> &'static Lean {
     use std::sync::OnceLock;
     static ALL: [OnceLock<Lean>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
     ALL[f as usize].get_or_init(|| {
@@ -187,6 +200,8 @@ fn lean(f: Figure) -> &'static Lean {
     })
 }
 impl Lean {
+    /// Nothing in it is the middle that the rest hangs on.
+    pub(crate) fn heartless(&self) -> bool { self.heart.is_empty() }
     /// Where every place is, for a body standing so.
     fn spots(&self, pose: &[Part], out: &mut Vec<V>) {
         out.clear();
@@ -224,13 +239,15 @@ pub struct Grain {
     host: u32,
 }
 impl Grain {
+    /// Somebody's already: it is on its way onto their body.
+    pub fn claimed(&self) -> bool { self.mind == Mind::Creep && self.host != 0 }
     pub(crate) fn new(x: f32, y: f32, h: f32, v: (f32, f32, f32), rgb: [u8; 3], stuff: Stuff, mind: Mind) -> Grain { Grain { x, y, h, vx: v.0, vy: v.1, vh: v.2, rgb, stuff, mind, pinned: false, iron: false, heat: 0., t: 0., worth: 0., host: 0 } }
     pub(crate) fn worthy(self, worth: f32) -> Grain { Grain { worth, ..self } }
 }
 const _: () = assert!(size_of::<Grain>() == 48);
 
 /// Scratch for a blow, kept from one to the next.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct Cutting { spots: Vec<V>, order: Vec<u64>, off: Vec<(usize, bool)>, fell: Vec<u32>, flood: Flood }
 
 /// Something cut off, on its way to the floor: its grains keep their places in it until it touches anything.
@@ -295,7 +312,7 @@ impl Mob {
     }
     /// Whether enough is left to go on with.
     pub fn stands_up(&self) -> bool { self.mode == Mode::Rise || self.enough() }
-    pub(crate) fn enough(&self) -> bool { self.body.skin.is_empty() || self.mass() > ENOUGH && self.body.share(Zone::Heart) > 0.2 }
+    pub(crate) fn enough(&self) -> bool { self.body.skin.is_empty() || self.mass() > ENOUGH && self.body.share(Zone::Heart) > crate::tuning::able::BEATS }
     fn windup(&self) -> f32 { if self.kind == MobKind::Warden { self.arms() * crate::tuning::WARDEN_WINDUP } else { self.tell() } }
 
     /// Where every part of it is in the world, `ahead` of a step from its last place to this one. What it was doing before
@@ -331,7 +348,7 @@ impl Mob {
     /// How much of its armour is still on it, 0 to 1; 0 for one that never had any.
     pub fn armour(&self) -> f32 { if self.body.skin.is_empty() { if lean(self.figure()).clad > 0 { 1. } else { 0. } } else { self.body.worn as f32 / self.body.clad.max(1) as f32 } }
     /// Without most of a head there is nothing to see with.
-    pub fn blind(&self) -> bool { self.can(Can::See) < 0.33 }
+    pub fn blind(&self) -> bool { self.can(Can::See) < crate::tuning::able::BLIND }
     /// How fast it still goes, 0.35 to 1: on one leg it limps, and on none it drags itself along.
     pub fn legs(&self) -> f32 { 0.35 + 0.65 * self.can(Can::Walk) }
     /// How much longer a blow takes with what arms it has: 1 to 1.7.
@@ -342,7 +359,7 @@ impl Mob {
         for (i, s) in plan(self.figure()).slots.iter().enumerate() { if zones.contains(&s.zone) && self.body.skin[i].held { self.body.drop(s, i); } }
     }
     /// It has lost what it hits with.
-    pub fn disarmed(&self) -> bool { self.can(Can::Strike) < 0.2 }
+    pub fn disarmed(&self) -> bool { self.can(Can::Strike) < crate::tuning::able::UNARMED }
     pub fn burning(&self) -> bool { self.body.hot > 0 }
     /// How much of it is left. What it has put on since it stood up is not it.
     fn mass(&self) -> f32 { let b = &self.body; if b.skin.is_empty() { 1. } else if self.kind != MobKind::Husk { b.left as f32 / b.skin.len() as f32 } else { (b.left - b.worn) as f32 / (b.skin.len() as u32 - b.clad) as f32 } }
@@ -419,12 +436,13 @@ impl World {
         // their stuff does, so there the same blow gets less far.
         let mut stopped = 0.;
         let keen = self.sim.edge.map_or(1., |e| e.0);
+        let hammer = self.hammers();
         if share < 1. && (blow.built || big || b.worn > 0) {
             s.order[..n].sort_unstable();
             let (mut left, mut k) = (budget, 0);
             while k < n && left > 0. {
                 let i = s.order[k] as u32 as usize;
-                let hard = if slots[i].worn || blow.built || big { let r = skin[i].stuff.row(); if skin[i].frail > 0 { BRITTLE_COSTS } else if matches!(cut, Cut::Ball { .. }) { r.ball / keen } else { r.edge / keen } } else { 1. };
+                let hard = if slots[i].worn || blow.built || big { let r = skin[i].stuff.row(); if skin[i].frail > 0 { BRITTLE_COSTS } else if matches!(cut, Cut::Ball { .. }) { r.ball / keen } else if hammer { r.ball } else { r.edge / keen } } else { 1. };
                 left -= hard;
                 // On a big one what is brittle stops nothing: it goes, and what is under it is hit.
                 if big { if skin[i].frail == 0 && !matches!(slots[i].zone, Zone::Heart | Zone::Head) { stopped += hard; } } else if slots[i].worn { stopped += hard; }
@@ -447,7 +465,7 @@ impl World {
             crate::minds::unstrapped(f, b, &mut off);
             for (i, _) in &off[n..] { b.drop(&slots[*i], *i); }
             down = off.len();
-            b.loose(l, &mut s.flood, &mut s.fell); off.extend(s.fell.iter().map(|i| (*i as usize, false))); }
+            b.loose(l, &mut s.flood, &mut s.fell); off.extend(s.fell.iter().map(|i| (*i as usize, false))); self.why_loose(s.fell.len()); }
         for (i, _) in &off[down..] { b.drop(&slots[*i], *i); }
         if big { if let Some((_, id)) = blow.who { self.crown_sheds(f, b, id, &mut off, &s.spots, blow); } }
         else if done { self.leave_suit(f, b, &mut off, blow, share >= 1.); }
@@ -572,7 +590,7 @@ impl World {
     fn settle(&mut self, k: usize) { let i = self.heap_at(self.grains[k].x, self.grains[k].y); if let Some(n) = self.sim.heaps.get_mut(i) { *n = n.saturating_add(1); } }
     /// Takes a grain off its heap, if it was on one.
     pub(crate) fn grain_out(&mut self, k: usize) { self.lift(k); self.grains.swap_remove(k); }
-    fn lift(&mut self, k: usize) { if self.grains[k].mind == Mind::Lie { let i = self.heap_at(self.grains[k].x, self.grains[k].y); if let Some(n) = self.sim.heaps.get_mut(i) { *n = n.saturating_sub(1); } } }
+    pub(crate) fn lift(&mut self, k: usize) { if self.grains[k].mind == Mind::Lie { let i = self.heap_at(self.grains[k].x, self.grains[k].y); if let Some(n) = self.sim.heaps.get_mut(i) { *n = n.saturating_sub(1); } } }
 
     pub(crate) fn add_ether(&mut self, n: f32) {
         self.player.ether += n;
@@ -587,6 +605,37 @@ impl World {
             self.emit(Ev::Mend, self.player.x, self.player.y, 1.);
             self.say("Enough of them to make one more of you.");
         }
+    }
+    /// Every loose grain within `r` of a place that would be taken in close by sets out from there. Says how many.
+    pub(crate) fn reel_in(&mut self, at: (f32, f32), r: f32) -> usize {
+        let mut n = 0;
+        for k in 0..self.grains.len() {
+            let g = self.grains[k];
+            if g.mind == Mind::Reel || g.iron || g.heat > 0.8 || (g.x - at.0).hypot(g.y - at.1) > r || g.worth > self.room() || g.worth <= 0. && !self.salvages(g.stuff) || !self.seen(g.x, g.y) { continue; }
+            self.lift(k);
+            let g = &mut self.grains[k];
+            (g.mind, g.t, g.pinned, g.host) = (Mind::Reel, 0., false, (whim(k) < 0.5) as u32);
+            self.sim.coming += g.worth;
+            let s = g.stuff;
+            self.sim.salvaging.add(s, 1);
+            n += 1;
+        }
+        n
+    }
+    /// Nothing lies on a tile any more: what did is beside it, on the player's side.
+    pub(crate) fn clear_tile(&mut self, x: i32, y: i32) {
+        let on = |a: f32, b: f32| a.floor() as i32 == x && b.floor() as i32 == y;
+        let (px, py) = (self.player.x, self.player.y);
+        for k in 0..self.grains.len() {
+            if !on(self.grains[k].x, self.grains[k].y) { continue; }
+            self.lift(k);
+            let g = &mut self.grains[k];
+            for _ in 0..16 { if !on(g.x, g.y) { break; } let d = (px - g.x).hypot(py - g.y).max(0.01); g.x += (px - g.x) / d * 0.15; g.y += (py - g.y) / d * 0.15; }
+            if on(g.x, g.y) { (g.x, g.y) = (px, py); }
+            (g.mind, g.t, g.host) = (Mind::Fly, 0., 0);
+        }
+        self.pools.drain(x, y, f32::MAX, |_| true);
+        self.fires.retain(|f| (f.x, f.y) != (x, y));
     }
     /// What the purse can still take, counting what is on its way.
     fn room(&self) -> f32 { if self.phase != Phase::Play { 0. } else if self.player.lives < self.player.max_lives { f32::MAX } else { (ETHER_MAX - self.player.ether - self.sim.coming).max(0.) } }
@@ -603,18 +652,24 @@ impl World {
         if self.sim.heaps.len() != want { self.sim.heaps = vec![0; want]; }
         self.minds();
         self.join();
+        self.why_mark("grains");
         self.lost_step();
         self.props_step();
+        self.why_mark("furniture");
         self.made_step();
         self.bleed();
         self.wet_step();
         self.growth_step();
+        self.why_mark("pools");
         self.flames();
         self.smoulder();
+        self.why_mark("fires");
         self.heat_step();
         self.pull();
         self.mend();
         self.gear_step();
+        self.craft_step();
+        self.powers_step();
         // A dry lamp drinks.
         let p = &mut self.player;
         if p.lamp_up && p.oil < 1. && p.ether > 0. { p.oil = 1.; p.ether = (p.ether - LAMP_DRINKS * DT).max(0.); }
@@ -635,8 +690,9 @@ impl World {
         self.sim.view.clear();
         self.sim.view.resize(self.floor.tiles.len(), 0);
         self.sim.coming = 0.;
+        self.sim.salvaging.clear();
         for g in &self.grains {
-            if g.mind == Mind::Reel { self.sim.coming += g.worth; }
+            if g.mind == Mind::Reel { self.sim.coming += g.worth; self.sim.salvaging.add(g.stuff, 1); }
             if g.mind != Mind::Creep || g.host != 0 || g.iron { continue; }
             let i = self.floor.idx(g.x, g.y);
             if spot[i] == 0 { crowd.push(Crowd { x: g.x.floor() + 0.5, y: g.y.floor() + 0.5, n: 0, worth: 0., to: None }); spot[i] = crowd.len() as u16; }
@@ -682,10 +738,11 @@ impl World {
             let ahead = dx * look.0 + dy * look.1;
             // Whoever looks at them from close by has them: out of the air too, if they are long about falling.
             let ripe = match g.mind { Mind::Fly => 0.35 + 0.7 * whim(k), Mind::Lie | Mind::Creep => 0.1 + 0.4 * whim(k), _ => f32::MAX };
-            if think && g.worth > 0. && g.heat <= 0.8 && g.t > ripe && d < UNRAVEL_REACH && (d < 0.8 || ahead > d * wide) && g.worth <= self.room() && self.seen(g.x, g.y) {
+            if think && (g.worth > 0. || self.salvages(g.stuff)) && g.heat <= 0.8 && g.t > ripe && d < UNRAVEL_REACH && (d < 0.8 || ahead > d * wide) && g.worth <= self.room() && self.seen(g.x, g.y) {
                 self.lift(k);
                 (g.mind, g.t, g.pinned, g.host) = (Mind::Reel, 0., false, (whim(k) < 0.5) as u32);
                 self.sim.coming += g.worth;
+                self.sim.salvaging.add(g.stuff, 1);
                 self.grains[k] = g;
                 k += 1;
                 continue;
@@ -784,7 +841,8 @@ impl World {
                     if d < 0.55 || g.t > 1.2 {
                         got += g.worth;
                         from = (from.0 + g.x, from.1 + g.y, from.2 + g.h, from.3 + 1.);
-                        self.fly_to_glass(&g, 0.);
+                        self.salvage(g.stuff);
+                        self.fly_to_glass(&g, if g.worth > 0. { 0. } else { 3. });
                         gone = true;
                     }
                 }

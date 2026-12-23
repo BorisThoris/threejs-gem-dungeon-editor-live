@@ -89,7 +89,10 @@ const fn wet(name: &'static str, tinder: f32, gloss: u8, glow: u8, flow: Flow) -
 
 impl Stuff {
     pub const ALL: [Stuff; 20] = { use Stuff::*; [Bone, Iron, Flesh, Cloth, Wood, Stone, Gold, Gem, Ember, Ether, Ash, Water, Blood, Oil, Tallow, Slag, Bile, Ice, Creeper, Fungus] };
-    pub const fn row(self) -> &'static Row {
+    /// What the rules read: the row as it is written here, or as the lab would have it (`trial`).
+    #[inline]
+    pub fn row(self) -> &'static Row { crate::trial::row(self).unwrap_or(self.written()) }
+    pub const fn written(self) -> &'static Row {
         match self {
             Stuff::Bone => const { &dry("bone", 1.2, 1.4, 0.35, 1) },
             Stuff::Iron => const { &Row { warmth: holds(0.35, 3.), ..dry("iron", 4., 2.2, 0., 7) } },
@@ -113,6 +116,37 @@ impl Stuff {
             Stuff::Creeper => const { &Row { grows: Some(Grows { fuel: 2.6, hush: 0.6, light: 0, holds: false, rgb: [58, 92, 38] }), ..dry("creeper", 1., 1., 1., 0) } },
             Stuff::Fungus => const { &Row { grows: Some(Grows { fuel: 2., hush: 0., light: 120, holds: true, rgb: [96, 190, 168] }), ..dry("fungus", 1., 1., 0.7, 0) } },
         }
+    }
+}
+
+/// What a stuff makes of a blade it is bound to the edge of. Iron is 1 throughout.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hone {
+    /// How well it bites what is worn or built; and how much more harm it does.
+    pub bite: f32, pub cuts: i32,
+    /// Its weight: how long it takes to come back, and how far it throws.
+    pub heft: f32,
+    /// How fast it goes.
+    pub chips: f32,
+    /// It meets armour as a hammer does, and pays what a ball would.
+    pub blunt: bool,
+    /// All of it goes at once on anything as hard as iron.
+    pub shatters: bool,
+    /// In a word or two; and its colour by itself.
+    pub says: &'static str, pub rgb: [u8; 3],
+}
+impl Stuff {
+    /// None for what makes no edge. Whatever has one here can be gathered, kept and bound.
+    pub const fn hone(self) -> Option<&'static Hone> {
+        const IRON: Hone = Hone { bite: 1., cuts: 0, heft: 1., chips: 1., blunt: false, shatters: false, says: "", rgb: [172, 180, 192] };
+        Some(match self {
+            Stuff::Iron => const { &Hone { says: "as it was forged", ..IRON } },
+            Stuff::Bone => const { &Hone { bite: 0.8, heft: 0.7, chips: 2.5, says: "light, and chips", rgb: [222, 210, 178], ..IRON } },
+            Stuff::Wood => const { &Hone { bite: 0.5, heft: 0.8, chips: 1.5, says: "soft, and burns long", rgb: [134, 88, 48], ..IRON } },
+            Stuff::Stone => const { &Hone { heft: 1.35, chips: 0.8, blunt: true, says: "slow, and breaks plate", rgb: [112, 106, 102], ..IRON } },
+            Stuff::Gem => const { &Hone { bite: 2.5, cuts: 1, chips: 1.2, shatters: true, says: "very sharp, and shatters", rgb: [96, 224, 240], ..IRON } },
+            _ => return None,
+        })
     }
 }
 

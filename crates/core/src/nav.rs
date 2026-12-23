@@ -6,7 +6,7 @@ pub const FAR: u16 = u16::MAX;
 
 /// A distance field over the tile grid. One breadth-first pass answers "how far, and which way" for every body chasing
 /// the same target, so a floor full of pursuers costs one search. Buffers are reused; nothing allocates.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct Field { pub d: Vec<u16>, q: Vec<u32>, w: usize }
 
 impl Field {

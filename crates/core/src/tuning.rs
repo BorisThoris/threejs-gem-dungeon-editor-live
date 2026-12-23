@@ -572,3 +572,81 @@ pub mod appetite {
     /// Ether in what lies in the rot from the start.
     pub const ROT_WORTH: f32 = 4.;
 }
+
+
+/// Where a body stops being able to. `crate::why` says them too.
+pub mod able {
+    /// Less of its heart than this and it ends; it sees less than this and is blind; its weapon is less than this and is none.
+    pub const BEATS: f32 = 0.2;
+    pub const BLIND: f32 = 0.33;
+    pub const UNARMED: f32 = 0.2;
+}
+
+/// What a hand can do in the lab. See `crate::tries`.
+pub mod lab {
+    /// How far off paint goes into the air; grains in a dab a tile to each side, in the air and on the floor; and the most in one.
+    pub const AIR_FAR: f32 = 1.7;
+    pub const AIR_GRAINS: f32 = 1600.;
+    pub const FLOOR_GRAINS: f32 = 500.;
+    pub const DAB_MOST: usize = 1500;
+    /// Seconds a fire painted on bare stone burns, and until a bomb that is set down goes off.
+    pub const FIRE_FUEL: f32 = 4.;
+    pub const BOMB_FUSE: f32 = 2.;
+    /// Steps of the thermometer to each one of strength, and how far round the spot it goes in.
+    pub const HEAT_STEPS: u8 = 12;
+    pub const HEAT_REACH: f32 = 0.2;
+}
+
+pub mod craft {
+    /// Grains of one stuff that can be carried, how many an edge takes, and what mending something bigger does.
+    pub const STORE_HOLDS: u16 = 600;
+    pub const EDGE_TAKES: u16 = 200;
+    pub const MEND_TAKES: u16 = 200;
+    pub const VEIN_SHEDS: u16 = 240;
+    /// The share of an iron edge that a blow wholly on iron takes off, and how hard what is soft counts as.
+    pub const EDGE_WEAR: f32 = 0.05;
+    pub const SOFT: f32 = 0.12;
+    /// How much of a blow has to be on iron before what shatters does, and before iron strikes a spark.
+    pub const SHATTERS: f32 = 0.4;
+    pub const SPARKS: f32 = 0.4;
+    /// How much longer an edge that would burn by itself keeps fire, times its tinder; steps between grains it loses to it.
+    pub const EDGE_BURNS: f32 = 3.;
+    pub const EDGE_BURNS_EVERY: u32 = 6;
+    /// Blows a wet blade is good for, and the full cells it takes up. The fire oil makes under whoever it is struck into, in
+    /// seconds. The share of a body bile takes in iron at a blow, and what it takes off an iron edge.
+    pub const COAT_LASTS: u8 = 3;
+    pub const DIP_TAKES: f32 = 0.6;
+    pub const OIL_FLARES: f32 = 2.5;
+    pub const BILE_EATS: f32 = 0.05;
+    pub const BILE_DULLS: f32 = 0.05;
+
+    /// The button: seconds down before it turns to the next power, and between that and the one after.
+    pub const HELD_TURNS: f32 = 0.35;
+    pub const HELD_AGAIN: f32 = 0.6;
+    /// Ether for one use; how far off; how far it is heard.
+    pub const SET_COSTS: f32 = 14.;
+    pub const DRAW_COSTS: f32 = 8.;
+    pub const MEND_COSTS: f32 = 16.;
+    pub const POWER_REACH: f32 = 6.;
+    pub const WORK_HEARD: f32 = 6.;
+    /// Set: tiles about the place, and to either side of the way there; seconds of cold at once; how long somebody
+    /// is dazed by it and a door held.
+    pub const SET_REACH: f32 = 1.5;
+    pub const SET_PATH: f32 = 0.7;
+    pub const SET_SECS: f32 = 60.;
+    pub const SET_STUNS: f32 = 1.2;
+    pub const DOOR_ICED: f32 = 14.;
+    /// Draw: tiles about the place, for what flies and for what runs; how fast a weapon is thrown up and small things come;
+    /// how hard it pulls at a pillar; the share of a suit of brittle plates it takes; and how many grains are light.
+    pub const DRAW_REACH: f32 = 1.6;
+    pub const DRAW_POOLS: f32 = 2.6;
+    pub const DRAW_LIFTS: f32 = 4.;
+    pub const DRAW_SPEED: f32 = 8.;
+    pub const DRAW_PULLS: i32 = 4;
+    pub const DRAW_PLATES: f32 = 0.4;
+    pub const DRAW_LIGHT: usize = 900;
+    /// Mend: how much of its strength a wall has again, and the share of a suit a handful of iron makes.
+    pub const GAP_STANDS: f32 = 0.5;
+    pub const GAP_OWES: u32 = 1200;
+    pub const PLATES_REGROW: f32 = 0.35;
+}

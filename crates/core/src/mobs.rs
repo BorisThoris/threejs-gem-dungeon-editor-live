@@ -318,6 +318,7 @@ impl World {
         let (hits, barred) = (self.floor.doors[i].hits, self.floor.doors[i].barred);
         self.emit(Ev::BarHit, cx, cy, hits as f32);
         self.noise(cx, cy, noise::HIT, false);
+        if hits % 3 == 0 { self.thaw_door(i); }
         if barred && hits >= 4 { self.deed(Deed::ShutOut); }
         if barred && hits >= 8 {
             let d = &mut self.floor.doors[i];
@@ -609,7 +610,7 @@ impl World {
         let throw = (angle.cos(), angle.sin());
         let done = self.cleave(m, damage as f32 / had as f32 * CUT_SHARE, damage, cut, throw, m.kind == MobKind::Cutpurse);
         // A body with next to nothing left is not one.
-        if done || !m.stands_up() { return self.die(m); }
+        if done || !m.stands_up() { self.why_ends(m, done); return self.die(m); }
         match m.kind {
             MobKind::Warden => {
                 if damage == 0 && self.time > self.sim.warden.braced_until && !matches!(m.mode, Mode::Stagger | Mode::Flee) {

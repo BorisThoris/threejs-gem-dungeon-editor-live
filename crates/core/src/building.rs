@@ -28,7 +28,7 @@ pub struct Weak { pub x: i32, pub y: i32, pub room: i16, pub ground: f32, pub le
 #[derive(Clone, Copy, Debug)]
 pub struct Fall { pub thing: usize, pub x: f32, pub y: f32, pub at: f32 }
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct Building {
     pub marked: Vec<Marked>, pub weak: Vec<Weak>, pub falls: Vec<Fall>, /// Doors that have been hit or have been alight.
     pub leaves: Vec<crate::doors::Leaf>, /// Goes up with every mark, for whoever draws them.
@@ -145,6 +145,11 @@ impl Floor {
         self.flags[i] = 0;
         self.opened.push(i);
     }
+    /// And the one way a gap where a wall came down is a wall again. It counts as another change to whoever compares.
+    pub(crate) fn close_up(&mut self, i: usize) {
+        (self.tiles[i], self.room_at[i], self.flags[i]) = (Tile::Wall, -1, SOLID | OPAQUE);
+        self.opened.push(i);
+    }
 }
 
 impl World {
@@ -213,6 +218,7 @@ impl World {
         if self.building.weak[k].left > 0. { return; }
         let w = self.building.weak.swap_remove(k);
         self.floor.open_up(x, y, w.room, w.ground);
+        self.sim.gaps.push(w);
         self.sim.dirty = true;
         for m in self.building.marked.iter_mut().filter(|m| (m.x, m.y) == (x, y)) { m.chips.clear(); }
         self.building.rev += 1;

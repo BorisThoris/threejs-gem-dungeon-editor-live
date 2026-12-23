@@ -40,6 +40,11 @@ impl Pools {
         self.rev += 1;
         true
     }
+    /// So much of it lies in this cell, and so warm. For the lab: nothing runs, and nothing meets.
+    pub(crate) fn lay(&mut self, at: u32, stuff: Stuff, deep: f32, warm: f32) {
+        let Some(f) = stuff.row().flow else { return };
+        if deep > 0. && self.put(at, stuff, deep.min(f.stands)) && let Some(i) = self.place(at) { self.cells[i].warm = warm; }
+    }
     fn take(&mut self, i: usize) -> Cell {
         let c = self.cells.swap_remove(i);
         self.of[c.at as usize] = 0;
@@ -137,7 +142,7 @@ impl World {
         }
     }
     /// Something hot and something wet were in one place. What is left is a few hard crumbs, and steam.
-    fn set_hard(&mut self, at: u32, into: Stuff) {
+    pub(crate) fn set_hard(&mut self, at: u32, into: Stuff) {
         let (x, y) = self.pools.spot(at);
         for k in 0..3 { let a = whim(at + k) * std::f32::consts::TAU; self.free(Grain::dust(x, y, 0.05, (a.cos() * 0.6, a.sin() * 0.6, 1.4), into, [64, 58, 60])); }
         self.steam(x, y);

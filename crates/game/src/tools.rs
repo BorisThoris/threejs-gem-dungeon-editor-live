@@ -1,38 +1,58 @@
 //! What the inspector and the lab can do to a run. Asked for between frames, done at the start of the next, and only ever
 //! where the run allows it: anybody may look who started the program to look, and only the lab can be changed.
 
-use crate::game::Game;
+use crate::game::{Ask, Game};
+use gem_core::bench::{Bench, Done, Page};
 use gem_core::inspect::{Lens, Look, What};
 use gem_core::map::{SOLID, ThingKind};
 use gem_core::nav::ray;
+use gem_core::past::Past;
 use gem_core::props::holds;
+use gem_core::scene::Place;
+use gem_core::tries::Aim;
 use gem_core::tuning::EYE_H;
-use gem_core::{Phase, World};
-use gem_matter::{Stuff, V};
-use gem_ui::{Bench, Panel, Tool};
+use gem_core::{Input, Phase, World};
+use gem_matter::V;
+use gem_ui::{Panel, Tool};
 
 /// How far the inspector sees.
 const FAR: f32 = 12.;
+/// Seconds between dabs of a brush that is held down.
+const DABS: f32 = 0.08;
+/// The seed the lab has when nobody says.
+const SEED: u32 = 5;
+
+/// Milliseconds, for timing the parts of a step.
+fn clock() -> f64 {
+    static START: std::sync::OnceLock<web_time::Instant> = std::sync::OnceLock::new();
+    START.get_or_init(web_time::Instant::now).elapsed().as_secs_f64() * 1e3
+}
 
 pub struct Tools {
     /// Looking is allowed outside the lab too: `--inspect`.
     pub allowed: bool, pub(crate) shown: bool, lens: Lens, /// Milliseconds of a frame, smoothed.
     pub(crate) work: f32, asked: Vec<Tool>,
     /// The lab's clock: stopped, steps still owed to it, and how many times slower than life it runs.
-    pub(crate) still: bool, pub(crate) steps: u32, pub(crate) slow: u32, pour: Stuff,
+    pub(crate) still: bool, pub(crate) steps: u32, pub(crate) slow: u32,
+    /// The workbench, and whether it is in the player's hand; when that last did something, and whether it is held down.
+    pub bench: Bench, pub(crate) hand: bool, dabbed: f32, down: bool,
+    /// The last few seconds of the lab, and the seed and the place it was made with.
+    pub(crate) past: Past, pub(crate) seed: u32, pub(crate) place: Place,
 }
-impl Default for Tools { fn default() -> Tools { Tools { allowed: false, shown: false, lens: Lens::Off, work: 0., asked: vec![], still: false, steps: 0, slow: 1, pour: Stuff::Water } } }
+impl Default for Tools { fn default() -> Tools { Tools { allowed: false, shown: false, lens: Lens::Off, work: 0., asked: vec![], still: false, steps: 0, slow: 1, bench: Bench::default(), hand: false, dabbed: 0., down: false, past: Past::default(), seed: SEED, place: Place::Own } } }
 impl Tools {
     /// Another run: the clock goes, at its own pace.
-    pub(crate) fn rest(&mut self) { (self.still, self.steps, self.slow) = (false, 0, 1); self.asked.clear(); }
+    pub(crate) fn rest(&mut self) { (self.still, self.steps, self.slow, self.hand) = (false, 0, 1, false); self.asked.clear(); self.past.forget(); }
 }
 
 impl Game {
     pub(crate) fn may_look(&self) -> bool { (self.lab || self.tools.allowed) && self.world.as_ref().is_some_and(|w| w.phase == Phase::Play) }
     /// Opens the panel, or shuts it. Outside the lab this also allows it from then on.
-    pub fn inspect(&mut self, on: bool) { self.tools.allowed |= on && !self.lab; self.tools.shown = on; if !on { self.tools.lens = Lens::Off; } }
+    pub fn inspect(&mut self, on: bool) { self.tools.allowed |= on && !self.lab; self.tools.shown = on; if !on { self.tools.lens = Lens::Off; self.tools.hand = false; } }
     /// What the picture is to be coloured by: give it to the renderer before each frame. Off whenever the panel is shut.
     pub fn lens(&self) -> Lens { if self.tools.shown && self.may_look() { self.tools.lens } else { Lens::Off } }
+    /// Whether the lab's time stands still.
+    pub fn held(&self) -> bool { self.tools.still }
     pub fn set_lens(&mut self, l: Lens) { self.tools.lens = l; }
 
     /// A tool's key was pressed. False when it means nothing here, and the key is anybody's.
@@ -43,8 +63,6 @@ impl Game {
     }
     pub(crate) fn use_tools(&mut self) {
         for t in std::mem::take(&mut self.tools.asked) {
-            let (rests, open) = self.world.as_ref().map_or(((0., 0.), None), |w| self.under(w));
-            let Some(w) = &mut self.world else { return };
             let k = &mut self.tools;
             match t {
                 Tool::Panel => { let on = !k.shown; self.inspect(on); }
@@ -53,18 +71,59 @@ impl Game {
                 Tool::Step => { k.still = true; k.steps += 1; }
                 Tool::Slow => k.slow = match k.slow { 1 => 4, 4 => 16, _ => 1 },
                 Tool::Over => self.again(),
-                Tool::Guard | Tool::Clad => match open { Some((x, y)) => { w.lab_guard(x, y, t == Tool::Clad); } None => self.ui.say("No room to stand there") },
-                Tool::Pour => w.lab_pour(k.pour, rests.0, rests.1),
-                Tool::Stuff => k.pour = { let n = Stuff::ALL.len(); (1..=n).map(|i| Stuff::ALL[(k.pour as usize + i) % n]).find(|s| s.row().flow.is_some()).unwrap_or(k.pour) },
-                Tool::Light => w.lab_light(rests.0, rests.1),
+                Tool::Page => (k.shown, _) = (true, k.bench.next_page(1)),
+                Tool::PageBack => (k.shown, _) = (true, k.bench.next_page(-1)),
+                Tool::Row => k.bench.next_row(),
+                Tool::Hand => (k.shown, k.hand) = (true, !k.hand),
+                Tool::More | Tool::Less => if let Some(w) = &mut self.world { k.bench.turn(w, if t == Tool::More { 1 } else { -1 }) },
+                Tool::Back => if let Some(w) = &mut self.world { k.still = true; if !k.past.back(w) { self.ui.say("That is as far back as it goes"); } },
+                Tool::Do => self.work(),
             }
         }
         // What they did is heard and seen now, even if time stands still.
-        if let Some(w) = &mut self.world && self.lab { self.events.append(&mut w.events); }
+        if let Some(w) = &mut self.world && self.lab { self.events.append(&mut w.events); if w.why().is_none() { w.watch(Some(clock)); } }
+    }
+    /// Does what the page of the workbench is for.
+    fn work(&mut self) {
+        let Some(aim) = self.world.as_ref().map(|w| self.aim(w)) else { return };
+        let Some(w) = &mut self.world else { return };
+        let k = &mut self.tools;
+        k.past.keep(w);
+        match k.bench.act(w, &aim) {
+            Done::Nothing => {}
+            Done::Say(s) => self.ui.say(&s),
+            Done::Go(at) => { let seed = k.seed; self.lab_place(seed, at); }
+            Done::Keep(slot) => { let t = w.lab_text(k.seed, k.place); self.keep_scene(slot, &t); self.ui.say(&format!("Kept on shelf {}", slot + 1)); self.asks.push(Ask::Print(t)); }
+            Done::Bring(slot) => { let t = self.kept_scene(slot); let ok = self.lab_scene(&t); self.ui.say(&if ok { format!("As it was on shelf {}", slot + 1) } else { format!("Nothing to use on shelf {}", slot + 1) }); }
+            Done::Load(l) => { let seed = k.seed; self.lab_place(seed, Place::Own); if let Some(w) = &mut self.world { w.lab_do(|w| w.lab_load(l)); } }
+            Done::Print(t) => { self.ui.say("Printed, to paste into bank.rs"); self.asks.push(Ask::Print(t)); }
+        }
+    }
+    /// With the page in hand the hands belong to it. Takes what it wants out of the input, for the start of the next frame.
+    pub(crate) fn hand(&mut self, p: &mut Input) {
+        let k = &mut self.tools;
+        if !self.lab || !k.hand || !k.shown { return; }
+        let down = std::mem::take(&mut p.attack);
+        // A brush goes on for as long as it is held; anything else is done once.
+        let again = k.bench.page == Page::Paint && (self.time - k.dabbed).abs() >= DABS;
+        if down && (!k.down || again) { k.asked.push(Tool::Do); k.dabbed = self.time; }
+        k.down = down;
+        if std::mem::take(&mut p.shove) { k.asked.push(Tool::Row); }
+        if std::mem::take(&mut p.next) { k.asked.push(Tool::More); }
+        if std::mem::take(&mut p.prev) { k.asked.push(Tool::Less); }
     }
 
-    /// The lab as it was at first. Under another number, or the renderer would take it for the floor it has already drawn on.
-    pub(crate) fn again(&mut self) { let seed = self.world.as_ref().map_or(5, |w| w.seed); self.lab(seed ^ 1); }
+    /// The lab as it was at first, in the same room. The bank stays as it has been made.
+    pub(crate) fn again(&mut self) { let seed = self.tools.seed; self.lab(seed); }
+    /// The lab, somewhere else.
+    pub fn lab_place(&mut self, seed: u32, at: Place) { self.tools.place = at; self.lab(seed); }
+    /// The lab as a line of text has it. False when that is none.
+    pub fn lab_scene(&mut self, text: &str) -> bool {
+        let Some((w, seed, at)) = World::lab_read(text) else { return false };
+        (self.tools.seed, self.tools.place) = (seed, at);
+        self.lab_with(w);
+        true
+    }
 
     /// The line of sight, from the head as it is now: the rules only hear of a turn at the next step.
     fn sight(&self, w: &World) -> (V, V) {
@@ -75,7 +134,7 @@ impl Game {
     fn look(&self, w: &World) -> Option<Look> { let (eye, dir) = self.sight(w); w.look(eye, dir, FAR) }
     /// The spot on the floor the eyes rest on: under the first thing in the way, or bare floor, or the foot of the wall. And
     /// the nearest to it, coming back this way, where somebody has room to stand.
-    fn under(&self, w: &World) -> ((f32, f32), Option<(f32, f32)>) {
+    fn aim(&self, w: &World) -> Aim {
         let (eye, dir) = self.sight(w);
         let flat = dir.0.hypot(dir.1);
         let (c, s) = (dir.0 / flat, dir.1 / flat);
@@ -85,7 +144,7 @@ impl Game {
         let at = |d: f32| (eye.0 + c * d, eye.1 + s * d);
         let clear = |(x, y): (f32, f32)| [(-0.3, -0.3), (0.3, -0.3), (-0.3, 0.3), (0.3, 0.3)].iter().all(|o| { let i = w.floor.idx(x + o.0, y + o.1); w.floor.tiles[i].open() && w.floor.flags[i] & SOLID == 0 })
             && w.mobs.iter().all(|m| m.gone || (m.x - x).hypot(m.y - y) > 0.7);
-        (at(far), (0..).map(|k| far - k as f32 * 0.1).take_while(|d| *d > 0.7).map(at).find(|p| clear(*p)))
+        Aim { eye, dir, spot: at(far), room: (0..).map(|k| far - k as f32 * 0.1).take_while(|d| *d > 0.7).map(at).find(|p| clear(*p)) }
     }
 
     /// Nothing at all while it is shut.
@@ -99,7 +158,7 @@ impl Game {
             let t = &w.floor.things[i];
             matches!(t.kind, ThingKind::Barrel | ThingKind::Tub | ThingKind::Cask | ThingKind::Sac).then(|| w.prop(i).map_or_else(|| holds(t), |p| p.holds).map_or("nothing", |s| s.row().name))
         });
-        Some(Panel { look, inside, lens: k.lens, work: k.work, bench: self.lab.then(|| Bench { held: k.still, slow: k.slow, pour: k.pour.row().name }) })
+        Some(Panel { look, inside, lens: k.lens, work: k.work, bench: self.lab.then(|| gem_ui::Bench { held: k.still, slow: k.slow, hand: k.hand, back: k.past.reach(w), sheet: k.bench.sheet(w) }) })
     }
 }
 
@@ -108,7 +167,8 @@ mod tests {
     use super::*;
     use crate::game::Hands;
     use crate::store::Store;
-    use gem_core::{Delver, Input, lab};
+    use gem_core::{Delver, lab};
+    use gem_matter::Stuff;
     use gem_ui::{Device, Press};
 
     fn game(store: Store) -> Game { Game::new(&gem_art::Atlas::load(), store) }
@@ -116,6 +176,7 @@ mod tests {
     fn run(g: &mut Game, dt: f32) { frame(g, dt, Press::default()); }
     /// Steps taken: the clock of the rules, in steps.
     fn ticks(g: &Game) -> i32 { (g.world.as_ref().unwrap().time * 60.).round() as i32 }
+    fn set(g: &mut Game, page: Page, row: &str, to: &str) { let w = g.world.as_mut().unwrap(); assert!(g.tools.bench.set(w, page, row, to), "{row} {to}"); }
     fn press(g: &mut Game, t: Tool) { assert!(g.tool(t), "{t:?}"); run(g, 0.); }
 
     #[test]
@@ -258,14 +319,14 @@ mod tests {
         // Bare floor, to the left of where you stand.
         let spot = (lab::START.0 - 2., lab::START.1 - 1.);
         look(&mut g, spot.0, spot.1);
-        for _ in Stuff::ALL.iter().filter(|s| s.row().flow.is_some()) { press(&mut g, Tool::Stuff); assert!(g.tools.pour.row().flow.is_some()); }
-        assert_eq!(g.tools.pour, Stuff::Water, "round to the first again");
-        press(&mut g, Tool::Pour);
+        set(&mut g, Page::Paint, "stuff", "water");
+        press(&mut g, Tool::Do);
         assert!(matches!(g.world.as_ref().unwrap().pools.at(spot.0, spot.1), Some((Stuff::Water, _))));
         assert!(matches!(g.look(g.world.as_ref().unwrap()), Some(Look { what: What::Pool, stuff: Stuff::Water, .. })));
         let spot = (lab::START.0 + 2.5, lab::START.1 - 1.8);
         look(&mut g, spot.0, spot.1);
-        press(&mut g, Tool::Light);
+        set(&mut g, Page::Paint, "stuff", "ember");
+        press(&mut g, Tool::Do);
         assert!(g.world.as_ref().unwrap().fires.iter().any(|f| (f.x, f.y) == (spot.0 as i32, spot.1 as i32)));
         // What a barrel is of, which nobody can see from outside.
         look(&mut g, lab::WATER.0, lab::WATER.1);
@@ -276,8 +337,7 @@ mod tests {
         // Two in one place stand apart, and what is said of the one in front is true.
         look(&mut g, lab::START.0, lab::START.1 - 2.5);
         let n = g.world.as_ref().unwrap().mobs.len();
-        press(&mut g, Tool::Clad);
-        press(&mut g, Tool::Guard);
+        for who in ["Bonehand in armour", "Bonehand"] { set(&mut g, Page::SetDown, "what", who); press(&mut g, Tool::Do); }
         let w = g.world.as_ref().unwrap();
         assert_eq!(w.mobs.len(), n + 2);
         let (a, b) = (&w.mobs[n], &w.mobs[n + 1]);
@@ -285,10 +345,110 @@ mod tests {
         assert!(w.mobs[n..].iter().all(|m| w.floor.tile(m.x, m.y).open() && (m.x - w.player.x).hypot(m.y - w.player.y) > 0.6));
         // With your back to the wall there is room for nobody, and over is over.
         (g.view.yaw, g.view.pitch) = (std::f32::consts::FRAC_PI_2, -1.2);
-        press(&mut g, Tool::Guard);
+        press(&mut g, Tool::Do);
         assert_eq!(g.world.as_ref().unwrap().mobs.len(), n + 2);
         press(&mut g, Tool::Over);
         assert_eq!((g.world.as_ref().unwrap().mobs.len(), g.tools.still), (1, false));
         assert_ne!(g.world.as_ref().unwrap().floor.seed, 5, "or the renderer keeps the old floor's stains");
+    }
+
+    /// The brush is in the hand: a blow paints and strikes nothing, the wheel turns the row; let go, it is a blow again.
+    #[test]
+    fn a_page_in_hand_takes_the_hands() {
+        let mut g = game(Store::Nowhere);
+        g.lab(5);
+        run(&mut g, 0.1);
+        press(&mut g, Tool::Hold);
+        g.view.pitch = -0.6;
+        set(&mut g, Page::Paint, "stuff", "lamp oil");
+        press(&mut g, Tool::Hand);
+        let go = |g: &mut Game, input: Input| { g.frame(0.1, &Hands { input, look: (0., 0.), press: Press::default(), device: Device::Keyboard, ui: (640., 360.), to_ui: &|_, _, _| (0., 0.), key_name: &|_| String::new() }); run(g, 0.); };
+        go(&mut g, Input { attack: true, ..Input::default() });
+        let w = g.world.as_ref().unwrap();
+        assert!(w.pools.cells.iter().any(|c| c.stuff == Stuff::Oil) && w.player.act != gem_core::Act::Attack);
+        go(&mut g, Input { next: true, ..Input::default() });
+        assert_eq!(g.tools.bench.stuff(), Stuff::Tallow);
+        assert_eq!(g.world.as_ref().unwrap().player.weapon, gem_core::Weapon::Sword);
+        press(&mut g, Tool::Hand);
+        press(&mut g, Tool::Hold);
+        for _ in 0..3 { go(&mut g, Input { attack: true, ..Input::default() }); }
+        assert_eq!(g.world.as_ref().unwrap().player.act, gem_core::Act::Attack);
+    }
+
+    /// Back is where it was, on the same way it went; and what was done since is undone.
+    #[test]
+    fn time_goes_back() {
+        let mut g = game(Store::Nowhere);
+        g.lab(5);
+        for _ in 0..40 { run(&mut g, 0.05); }
+        let (t, n) = (ticks(&g), g.world.as_ref().unwrap().mobs.len());
+        press(&mut g, Tool::Hold);
+        set(&mut g, Page::SetDown, "what", "Rat");
+        press(&mut g, Tool::Do);
+        assert_eq!(g.world.as_ref().unwrap().mobs.len(), n + 1);
+        press(&mut g, Tool::Back);
+        assert_eq!(g.world.as_ref().unwrap().mobs.len(), n);
+        let first = ticks(&g);
+        assert!(t - first >= 45 && g.tools.still);
+        press(&mut g, Tool::Back);
+        assert!(ticks(&g) < first);
+        for _ in 0..12 { press(&mut g, Tool::Back); }
+        assert!(ticks(&g) < 45, "to the first there is");
+    }
+
+    /// Over is the same room again, wherever that is, and one the renderer does not take for the old one.
+    #[test]
+    fn over_is_the_same_room() {
+        for at in Place::ALL {
+            let mut g = game(Store::Nowhere);
+            g.lab_place(5, at);
+            run(&mut g, 0.1);
+            let of = |g: &Game| { let f = &g.world.as_ref().unwrap().floor; (f.tiles.clone(), f.things.len(), f.seed) };
+            let was = of(&g);
+            for _ in 0..2 {
+                let old = of(&g);
+                press(&mut g, Tool::Over);
+                let new = of(&g);
+                assert!((&new.0, new.1) == (&was.0, was.1) && new.2 != old.2, "{at:?}");
+            }
+        }
+    }
+
+    /// Kept on a shelf, it comes back in another program; and a row that was changed is a lab's row, and no run's.
+    #[test]
+    fn a_set_up_is_kept_and_a_run_knows_nothing_of_it() {
+        let dir = std::env::temp_dir().join(format!("gem-dungeon-shelf-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut g = game(Store::Folder(dir.clone()));
+        g.lab(5);
+        run(&mut g, 0.1);
+        press(&mut g, Tool::Hold);
+        set(&mut g, Page::Bank, "stuff", "iron");
+        press(&mut g, Tool::Row);
+        press(&mut g, Tool::Row);
+        press(&mut g, Tool::More);
+        press(&mut g, Tool::Do);
+        assert!(g.asks.iter().any(|a| matches!(a, Ask::Print(t) if t.contains("Iron") && t.contains("4.5"))), "{:?}", g.asks);
+        set(&mut g, Page::SetDown, "what", "Toad");
+        press(&mut g, Tool::Do);
+        set(&mut g, Page::Scene, "do", "keep it");
+        press(&mut g, Tool::Do);
+        let mobs = g.world.as_ref().unwrap().mobs.len();
+        let mut g = game(Store::Folder(dir.clone()));
+        g.lab(9);
+        run(&mut g, 0.1);
+        set(&mut g, Page::Scene, "do", "bring it back");
+        press(&mut g, Tool::Do);
+        let edge = |g: &Game| gem_matter::trial::seen(g.world.as_ref().unwrap().trial(), Stuff::Iron).edge;
+        assert_eq!((g.world.as_ref().unwrap().mobs.len(), edge(&g)), (mobs, 4.5));
+        // Over is over, but the bank is as it was made.
+        press(&mut g, Tool::Over);
+        assert_eq!((g.world.as_ref().unwrap().mobs.len(), edge(&g)), (1, 4.5));
+        g.start(Delver::ALL[0], Some(7));
+        run(&mut g, 0.1);
+        let w = g.world.as_ref().unwrap();
+        assert!(w.trial().is_none() && w.why().is_none());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

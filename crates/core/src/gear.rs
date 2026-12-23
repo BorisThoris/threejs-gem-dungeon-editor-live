@@ -18,6 +18,8 @@ pub struct Gear {
     pub plates: Option<(Figure, Body)>,
     /// The lantern's glass is cracked, and oil comes out of it. Oil on its way to the floor.
     pub cracked: bool, drip: f32,
+    /// What is bound to each weapon's edge, over the iron, and what it is wet with.
+    pub bound: crate::craft::Bound,
 }
 impl Gear {
     /// For the lab and for pictures: every edge as far gone as `dull`, a whole suit or none.
@@ -32,7 +34,7 @@ impl Gear {
     /// How many notches there are in an edge.
     pub fn nicks(&self, w: Weapon) -> u32 { (self.dull[w as usize] * NICKS as f32).ceil() as u32 }
     /// How far gone an edge is, in steps too small to see: for whoever would rather not draw it again.
-    pub fn nicked(&self, w: Weapon) -> u32 { (self.dull[w as usize] * 64.).ceil() as u32 }
+    pub fn nicked(&self, w: Weapon) -> u32 { (self.dull[w as usize] * 64.).ceil() as u32 | self.bound.look(w) << 7 }
     /// How much further the player's steps are heard.
     pub fn loud(&self) -> f32 { 1. + PLATES_LOUD * self.armour() }
     /// Ether's worth of what is worn.
@@ -91,16 +93,24 @@ pub fn hand(f: Figure, w: Option<Weapon>, g: &Gear, rev: u32) -> Body {
     let mut parts = vec![];
     pose(f, Act::Idle, 0., &mut parts);
     let at = |i: usize| parts[p.slots[i].part as usize].put(p.slots[i].at);
-    if let Some(w) = w.filter(|w| g.dull[*w as usize] > 0.) {
+    if let Some(w) = w.filter(|w| g.dull[*w as usize] > 0. || g.bound.look(*w) > 0) {
         let iron: Vec<usize> = (0..p.slots.len()).filter(|i| p.slots[*i].zone == Zone::Held && p.slots[*i].stuff == Stuff::Iron).collect();
         // An edge is where iron is thin, and does not face the way its flat does.
         let thin = |i: usize| { let o = &p.slots[i]; iron.iter().map(|k| &p.slots[*k]).filter(|s| s.part == o.part && (s.at.0 - o.at.0).hypot(s.at.2 - o.at.2) < p.grain * 2.).all(|s| s.at.1.abs() < p.grain * 1.4) };
         let mut edge: Vec<(u32, usize)> = iron.iter().copied().filter(|i| p.slots[*i].normal.1.abs() < 0.6 && thin(*i)).map(|i| (mix(i as u32, 91), i)).collect();
         edge.sort_unstable();
+        if g.bound.look(w) > 0 {
+            // Bound on, it is wider than the edge it covers; the flat is the rest of the same iron.
+            let near = |i: usize| edge.iter().any(|e| p.slots[e.1].part == p.slots[i].part && (p.slots[e.1].at - p.slots[i].at).len() < p.grain * 3.5);
+            let blade = |i: usize| edge.iter().any(|e| p.slots[e.1].part == p.slots[i].part);
+            let (mut rim, flat): (Vec<usize>, Vec<usize>) = iron.iter().copied().filter(|i| blade(*i)).partition(|i| near(*i));
+            rim.sort_unstable_by_key(|i| (mix(*i as u32, 91), *i));
+            crate::craft::dress(&mut b, &g.bound, w, &rim, &flat);
+        }
         // Notches one after another, no two in the same place, each wider as the next ones come.
         let mut nicks: Vec<V> = vec![];
         for (_, i) in edge { if nicks.len() < NICKS as usize && nicks.iter().all(|n| (*n - at(i)).len() > p.grain * 5.) { nicks.push(at(i)); } }
-        let gone = g.dull[w as usize] * NICKS as f32;
+        let gone = if g.bound.edges[w as usize].is_some() { 0. } else { g.dull[w as usize] * NICKS as f32 };
         // A small blade takes small ones.
         let size = p.grain * (iron.len() as f32 / 1200.).sqrt().min(1.);
         for (k, n) in nicks.iter().enumerate().take_while(|(k, _)| (*k as f32) < gone) {
@@ -126,15 +136,16 @@ pub fn hand(f: Figure, w: Option<Weapon>, g: &Gear, rev: u32) -> Body {
 impl World {
     // ------------------------------------------------------------ the edge
     /// A blade is about to land. Until `wear`, `carve` cuts with the edge it has and says what it met.
-    pub(crate) fn bare(&mut self) { self.sim.edge = Some((self.player.gear.keen(self.player.weapon), 0.)); }
+    pub(crate) fn bare(&mut self) { self.sim.edge = Some((self.bites(), 0.)); }
     /// It has met something that does not come apart.
     pub(crate) fn rang(&mut self, f: Figure) { if let Some(e) = &mut self.sim.edge { e.1 = e.1.max(hard(f)); } }
     /// The blow is over. `any`: it met something; if it did not, a wall may have been in the way.
     pub(crate) fn wear(&mut self, any: bool) {
         let Some((_, met)) = self.sim.edge.take() else { return };
         let (x, y, a, w) = (self.player.x, self.player.y, self.player.face, self.player.weapon);
-        if !any || met <= 0. { return; }
+        if !any { return; }
         let far = (crate::nav::ray(&self.floor, x, y, a, 1.) - 0.08).clamp(0.1, 0.9);
+        if self.edge_wears(met, far) || met <= 0. { return; }
         let had = self.player.gear.nicks(w);
         let dull = (self.player.gear.dull[w as usize] + WEAR * met).min(1.);
         self.player.gear.dull[w as usize] = dull;

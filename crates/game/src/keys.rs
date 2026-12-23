@@ -24,11 +24,11 @@ pub fn digit(k: KeyCode) -> Option<u8> {
 fn default_for(b: Bind) -> u16 {
     code(match b {
         Bind::Up => KeyW, Bind::Down => KeyS, Bind::Left => KeyA, Bind::Right => KeyD, Bind::Sprint => ShiftLeft, Bind::Use => KeyE, Bind::Attack => Space, Bind::Shove => KeyQ,
-        Bind::Lamp => KeyF, Bind::Bar => KeyB, Bind::Mark => KeyG, Bind::DropKey => KeyX, Bind::Inventory => KeyI, Bind::Slot1 => Digit1, Bind::Slot2 => Digit2, Bind::Slot3 => Digit3, Bind::Slot4 => Digit4, Bind::NextWeapon => KeyR,
+        Bind::Lamp => KeyF, Bind::Bar => KeyB, Bind::Mark => KeyG, Bind::DropKey => KeyX, Bind::Inventory => KeyI, Bind::Slot1 => Digit1, Bind::Slot2 => Digit2, Bind::Slot3 => Digit3, Bind::Slot4 => Digit4, Bind::NextWeapon => KeyR, Bind::Power => KeyC,
     }).unwrap_or(0)
 }
 /// A bind nobody has set (0) takes its default.
-pub fn fill(keys: &mut [u16; 18]) { for (k, b) in keys.iter_mut().zip(Bind::ALL) { if *k == 0 || *k as usize > KEYS.len() { *k = default_for(b); } } }
+pub fn fill(keys: &mut [u16; 19]) { for (k, b) in keys.iter_mut().zip(Bind::ALL) { if *k == 0 || *k as usize > KEYS.len() { *k = default_for(b); } } }
 
 /// The inspector's keys. None of them is in `KEYS`, so nobody can have bound one to anything else.
 pub fn tool(k: KeyCode, shift: bool) -> Option<Tool> {
@@ -49,12 +49,12 @@ mod tests {
     }
     #[test]
     fn every_default_is_a_different_key() {
-        let mut k = [0; 18];
+        let mut k = [0; 19];
         super::fill(&mut k);
         let mut s = k.to_vec();
         s.sort();
         s.dedup();
-        assert_eq!(s.len(), 18);
+        assert_eq!(s.len(), 19);
         assert!(k.iter().all(|c| super::name(*c) != "-"));
     }
 }

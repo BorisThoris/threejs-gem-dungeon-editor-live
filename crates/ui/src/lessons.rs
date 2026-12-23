@@ -5,6 +5,7 @@ use crate::draw::{ease, smooth};
 use crate::handbook::{fact, name};
 use gem_core::ether::Mind;
 use gem_core::learn::Learnt;
+use gem_core::powers::Power;
 use gem_core::{Ev, Event, World};
 use gem_matter::{Stuff, bank::{self, MEETINGS}};
 
@@ -12,7 +13,9 @@ use gem_matter::{Stuff, bank::{self, MEETINGS}};
 pub enum Lesson { Pieces, Lying, Light, Husk, /// Something was stopped by what a creature wears.
     Armour, /// What it held was struck out of its hand.
     Dropped, Legs, Eyes, Leaks, Charge, Slick, /// Two stuffs met: a row of `MEETINGS`.
-    Met(usize) }
+    Met(usize), /// A power over matter, the first time it is to hand and can be paid for.
+    Works(Power), /// There is more than one of them.
+    Turns }
 
 /// Seconds a line stands; the rest between two of them; and how long one may wait for its turn before the moment is gone.
 /// One that has waited too long is not used up: it comes round again the next time it matters.
@@ -35,6 +38,8 @@ impl Lesson {
         use Lesson::*;
         match self {
             Pieces => "pieces", Lying => "lying", Light => "light", Husk => "husk", Armour => "armour", Dropped => "dropped", Legs => "legs", Eyes => "eyes", Leaks => "leaks", Charge => "charge", Slick => "slick",
+            Works(p) => return format!("works_{}", p.name().to_lowercase()),
+            Turns => "turns",
             Met(i) => { let (a, b, _) = MEETINGS[i]; return format!("{}+{}", a.row().name, b.row().name).replace(' ', "_"); }
         }.into()
     }
@@ -47,6 +52,8 @@ impl Lesson {
             Charge => return format!("{} carry an ether shot to whoever stands there. You as well.", those(bank::carries)),
             Slick => return format!("{} are slick underfoot, theirs and yours.", those(bank::slick)),
             Met(i) => return fact(i),
+            Works(p) => return p.line().into(),
+            Turns => "Hold the same button down, and another power comes to hand.",
         }.into()
     }
 }
@@ -61,7 +68,9 @@ impl Hints {
             match e.kind {
                 Ev::Shed => self.raise(Lesson::Pieces), Ev::HuskRise => self.raise(Lesson::Husk),
                 Ev::Clang if e.mob.is_some() => self.raise(Lesson::Armour), Ev::Disarm => self.raise(Lesson::Dropped), Ev::Arc => self.raise(Lesson::Charge),
-                Ev::Pour => self.raise(Lesson::Leaks), _ => {}
+                Ev::Pour => self.raise(Lesson::Leaks),
+                Ev::Worked => self.raise(Lesson::Turns),
+                _ => {}
             }
         }
     }
@@ -71,6 +80,7 @@ impl Hints {
         if !(self.said.contains(&Lesson::Lying) && self.said.contains(&Lesson::Light)) { for g in w.grains.iter().step_by(15) { match g.mind { Mind::Lie if g.t > 3. && g.worth > 0. => self.raise(Lesson::Lying), Mind::Creep => self.raise(Lesson::Light), _ => {} } } }
         for i in 0..MEETINGS.len() { if w.met >> i & 1 == 1 { self.raise(Lesson::Met(i)); } }
         let p = &w.player;
+        if p.ether >= p.craft.power.cost() { self.raise(Lesson::Works(p.craft.power)); }
         if (p.x - p.px).hypot(p.y - p.py) > 0.005 && w.pools.at(p.x, p.y).is_some_and(|(s, _)| bank::slick(s)) { self.raise(Lesson::Slick); }
         self.due.retain(|(l, _)| !known.told(&l.id()) && (runs < NEW_HERE || !matches!(l, Lesson::Pieces | Lesson::Lying | Lesson::Light | Lesson::Husk)));
         let said = &mut self.said;
@@ -99,7 +109,7 @@ mod tests {
     use std::f32::consts::PI;
 
     fn lab() -> World { let mut w = World::lab(5); w.mobs.clear(); w }
-    fn all() -> Vec<Lesson> { use Lesson::*; [Pieces, Lying, Light, Husk, Armour, Dropped, Legs, Eyes, Leaks, Charge, Slick].into_iter().chain((0..MEETINGS.len()).map(Met)).collect() }
+    fn all() -> Vec<Lesson> { use Lesson::*; [Pieces, Lying, Light, Husk, Armour, Dropped, Legs, Eyes, Leaks, Charge, Slick].into_iter().chain((0..MEETINGS.len()).map(Met)).chain(Power::ALL.map(Works)).chain([Turns]).collect() }
 
     #[test]
     fn every_line_has_a_name_that_a_save_can_hold() {
@@ -158,6 +168,21 @@ mod tests {
         (w.player.x, w.player.y, w.player.ready_at) = (lab::OIL.0, 7.5, 0.);
         let got = raised(&mut w, 60, Input { attack: true, aim: up, pitch: -0.2, ..Default::default() });
         assert!(got.contains(&Lesson::Leaks), "{got:?}");
+
+        // A power is told of when it can be paid for, and that there are others once it has been used.
+        let mut w = lab();
+        w.lab_pour(Stuff::Water, 9.5, 6.5);
+        (w.player.x, w.player.y, w.player.ether) = (9.5, 8.5, 40.);
+        let looks = Input { aim: up, pitch: -((gem_core::tuning::EYE_H - 0.1) / 2.).atan(), ..Default::default() };
+        let got = raised(&mut w, 30, looks);
+        assert!(got.contains(&Lesson::Works(Power::Set)) && !got.contains(&Lesson::Turns), "{got:?}");
+        raised(&mut w, 1, Input { power: true, ..looks });
+        let got = raised(&mut w, 30, looks);
+        assert!(got.contains(&Lesson::Turns), "{got:?}: {}", w.notice);
+        // Held, it turns, and the next has its own line.
+        w.player.ether = 40.;
+        let got = raised(&mut w, 30, Input { power: true, ..looks });
+        assert!(got.contains(&Lesson::Works(Power::Draw)), "{got:?}");
 
         let mut w = lab();
         w.lab_pour(Stuff::Oil, 9.5, 8.5);

@@ -28,6 +28,8 @@ pub fn manner(ev: Ev) -> Manner {
         Plated => (8, 0., 0.4),
         Crack | Whet => (7, 0., 0.2),
         Nick => (4, 5., 0.),
+        Bound | EdgeGoes | Worked => (7, 0., 0.1),
+        PowerTurns => (4, 0., 0.),
         Clink => (2, 4., 0.),
         Rearm | Chip => (5, 6., 0.),
         // They go on after the blow that let them out, and must never take its voices.
@@ -711,6 +713,16 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
         DeedDone => for (i, n) in [74., 78., 81., 86., 90.].into_iter().enumerate() { let at = i as f32 * 0.07; k.chip(n, 0.03, 0.16, 0.09, at); k.hit(Crystal, midi(n), 0.5, 1.3, 0.12, at); },
         // A chip out of an edge: thin, high, and the wrong note for a blade.
         Nick => { k.hit(Iron, 3350., 0.8, 0.07, 0.3, 0.); k.grit(90., 5200., 0.02, 0.09, 0.3, 0.01); }
+        // Something rubbed into an edge until it stays there.
+        Bound => { k.grit(120., 1900., 0.05, 0.3, 0.4, 0.); k.hit(Iron, 1240., 0.6, 0.5, 0.25, 0.28); }
+        // It goes all at once, like a dropped cup.
+        EdgeGoes => { k.hit(Crystal, 2100., 0.6, 0.35, 0.4, 0.); k.grit(140., 3600., 0.02, 0.25, 0.45, 0.02); k.hit(Iron, 520., 0.5, 0.12, 0.3, 0.); }
+        // Ether going out instead of in. n: Set falls, Draw rises, Mend settles between them.
+        Worked => {
+            let (a, b) = if m.n < 0.5 { (900., 240.) } else if m.n < 1.5 { (240., 900.) } else { (420., 560.) };
+            k.whoosh(a, b, 0.35, 0.5); k.hit(Crystal, midi(74. + 4. * m.n), 0.5, 0.9, 0.2, 0.04); k.thump(110., 60., 0.25, 0.35);
+        }
+        PowerTurns => k.hit(Crystal, midi(74. + 4. * m.n), 0.3, 0.3, 0.16, 0.),
         // Over the coals, along the stone, and it sings again.
         Whet => {
             for i in 0..3 { let at = i as f32 * 0.17; k.t(Tone { src: Noise, pass: Some(Band), c: 2300., cto: 5200., ct: 0.12, q: 2.4, a: 0.03, d: 0.09, amp: 0.42, at, loose: 0.04, ..T }); }
