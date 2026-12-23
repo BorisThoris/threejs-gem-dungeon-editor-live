@@ -16,7 +16,7 @@ use std::fmt::{Debug, Write};
 /// Steps between two marks: how finely a tape can say where it parts.
 pub const EVERY: u32 = 60;
 /// Goes up when `sums` counts anything otherwise: marks made by another count say nothing about this one's.
-const COUNT: u32 = 2;
+const COUNT: u32 = 3;
 
 /// How a run began. These are not the same thing: a floor that is come back to is not quite one that was walked down to.
 #[derive(Clone, PartialEq, Debug)]
@@ -478,6 +478,8 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             h.t(&(s.plate_under, s.edge)); h.u(&s.drawn);
             for (of, n) in s.salvaging.all() { h.i(&[of as i32, n as i32]); }
             for n in &s.owing { h.n(*n as u64); }
+            // What the shopkeeper is short of says what he pays for later.
+            if let Some(c) = &s.commission { h.i(&[c.stuff as i32, c.grains as i32, c.gems]); h.b(&[c.paid]); }
         }),
     ]
 }

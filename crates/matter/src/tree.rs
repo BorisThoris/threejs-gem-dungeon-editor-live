@@ -375,9 +375,10 @@ pub fn crown(f: Figure) -> (f32, f32, f32) { use Figure::*; match f { Oak | Oak1
 const PARTS: usize = 24;
 /// The blueprint of one that is grown. A bough is a part, and its place is where it leaves the trunk: how far along it a grain is,
 /// is how far it is from there. Its parts at rest are in `rest`.
-pub(crate) fn blueprint(f: Figure) -> Option<Blueprint> {
+pub(crate) async fn blueprint(f: Figure) -> Option<Blueprint> {
     let (grow, seed) = how(f)?;
     let t = grow(seed * 977 + 31 * (f as u32 & 1));
+    crate::slow::breath().await;
     let nodes = &t.bones.nodes;
     // A pine has many boughs: those that leave the trunk after one another go together.
     let many = nodes.iter().map(|n| n.bough as usize).max().unwrap_or(0);
@@ -403,7 +404,7 @@ mod tests {
     fn each_is_the_same_every_time() {
         for f in ALL {
             let sum = |p: &Plan| { let mut h = 0xcbf2_9ce4_8422_2325u64; let mut add = |x: u32| h = (h ^ x as u64).wrapping_mul(0x100_0000_01b3); for (s, n) in p.slots.iter().zip(&p.near) { for x in [s.at.0, s.at.1, s.at.2] { add((x * 4096.).round() as i32 as u32); } add(s.part as u32); for j in n { add(*j as u32); } } h };
-            assert_eq!(sum(&blueprint(f).unwrap().plan), sum(&blueprint(f).unwrap().plan), "{f:?}");
+            assert_eq!(sum(&crate::slow::now(blueprint(f)).unwrap().plan), sum(&crate::slow::now(blueprint(f)).unwrap().plan), "{f:?}");
         }
     }
     /// One body: everything hangs together, nothing is in it twice, and there is room for it on the card.

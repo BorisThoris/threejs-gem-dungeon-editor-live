@@ -1,6 +1,7 @@
 //! The elder trees: a handful on the whole land, older than anything else on it. Each is one body like any other tree, only so big
 //! that one walks in among its roots. Its foot is put together out of shapes, its crown is grown (`grow`, `tree`). In the cracks of the bark lives what shines (`Stuff::Glimmer`).
 
+use crate::slow::breath;
 use crate::Figure;
 use crate::palette::*;
 use crate::grain::Blueprint;
@@ -77,10 +78,13 @@ const LEAVES: Leaves = Leaves { ramp: CROWN, apart: 0.56, wide: (0.45, 0.85), fl
 const PARTS: usize = 24;
 
 /// Roots and trunk are put together, for one of them is a gate; the crown is grown; and the two are one body.
-pub(crate) fn blueprint(f: Figure) -> Blueprint {
-    let foot = crate::grain::sculpted(f);
+pub(crate) async fn blueprint(f: Figure) -> Blueprint {
+    let foot = crate::grain::sculpted(f).await;
     let parts = crate::grain::at_rest(&foot, f);
-    let t = lay(977, bones(f).clone(), BARK, Some(LEAVES));
+    let bones = bones(f).clone();
+    breath().await;
+    let t = lay(977, bones, BARK, Some(LEAVES));
+    breath().await;
     let nodes = &t.bones.nodes;
     let each = nodes.iter().map(|n| n.bough as usize).max().unwrap_or(0).div_ceil(PARTS).max(1);
     // The first part is all that was put together, the second the stem, and then come the boughs.
@@ -109,6 +113,7 @@ pub(crate) fn blueprint(f: Figure) -> Blueprint {
     for &i in &hangs { for k in 0..6 { let j = near[i][k] as usize; if j < n && slots[j].stuff == Stuff::Wood { near[i][k] = NOBODY; for o in &mut near[j] { if *o as usize == i { *o = NOBODY; } } } } }
     let tops: Vec<usize> = hangs.iter().copied().filter(|i| near[*i].iter().all(|j| *j == NOBODY || all[*j as usize].2 <= all[*i].2 + 0.01)).collect();
     for i in tops { reach(&mut near, i, n..all.len(), 1.); }
+    breath().await;
     whole(&mut near, &all);
     let size = all.iter().fold((0f32, 0f32), |a, p| (a.0.max(p.0.hypot(p.1)), a.1.max(p.2)));
     Blueprint { plan: Plan { slots, parts: rest.len(), size: (size.0 * 2., size.1), grain, flame: None, near, of: vec![], sections: vec![] }, rest }

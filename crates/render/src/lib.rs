@@ -135,7 +135,17 @@ impl Renderer {
             step: 0, pace: Pace::new(STEPS.len() - 1), work: 0., gap: 0., wood: 0, under_sky: false, outside: 0., dazzled: 0.,
         };
         r.offscreen();
+        // In a browser what the title does not show is made while it is shown.
+        #[cfg(not(target_arch = "wasm32"))]
+        while r.prepare() {}
         r
+    }
+
+    /// Makes one more of the pipelines that were left for later, which may take as long as a frame. Says whether there was one.
+    pub fn prepare(&mut self) -> bool {
+        let more = self.ether.prepare();
+        if !more { std::cell::LazyCell::force(&self.gpu.pipes.hand); }
+        more
     }
 
     fn offscreen(&mut self) {
@@ -379,7 +389,7 @@ impl Renderer {
             }
             if n[0] > 0 { p.set_pipeline(&g.pipes.sprite); p.set_vertex_buffer(0, g.instances.slice(..at[0])); p.draw(0..6, 0..n[0]); draws += 1; }
             if g.blades.1 > 0 { p.set_pipeline(&g.pipes.grass); p.set_vertex_buffer(0, g.blades.0.slice(..)); p.draw(0..12, 0..g.blades.1); draws += 1; }
-            if g.slabs.1 > 0 { p.set_pipeline(&g.pipes.level); p.set_vertex_buffer(0, g.slabs.0.slice(..)); p.draw(0..6, 0..g.slabs.1); draws += 1; }
+            for k in level::Program::ALL { let own = &g.slabs.1[k as usize]; if !own.is_empty() { p.set_pipeline(g.slabs_by(k)); p.set_vertex_buffer(0, g.slabs.0.slice(..)); p.draw(0..6, own.clone()); draws += 1; } }
         }
         {
             let mut p = e.begin_render_pass(&RenderPassDescriptor { label: Some("light"), color_attachments: &[clear(&t.light, black)], ..Default::default() });
@@ -435,7 +445,7 @@ impl Renderer {
         if timed { if let Some(c) = &g.clock { c.fetch(); } }
         if self.offscreen.is_some() { let _ = g.device.poll(PollType::Poll); }
         self.draws = draws;
-        self.count = g.slabs.1 + n.iter().sum::<u32>() + self.grains.live.len() as u32 + self.grains.posed;
+        self.count = g.slabs.1.iter().map(|r| r.len() as u32).sum::<u32>() + n.iter().sum::<u32>() + self.grains.live.len() as u32 + self.grains.posed;
     }
 
     /// A pour that has begun since this was last asked, once: what kind (0 boot, 1 menu bend, 2 descend, 3 new floor, 4 sag and
@@ -564,7 +574,7 @@ mod tests {
         const LIMIT: usize = 10_000;
         // Those that were over it already, as big as they were. They may shrink, as they all did when noise asked for its four corners at once.
         // The land has 31 580 since it has a sky with stars, northern lights, lanterns and a rainbow in it, and had 23 862 before.
-        let known = |name: &str, entry: &str| match (name, entry) { ("level", "fs") => 40_000, ("ether pour", "vs") => 24_000, ("compose above", "fs") => 33_000, _ => LIMIT };
+        let known = |name: &str, entry: &str| match (name, entry) { ("level", "fs" | "fs_land") => 40_000, ("ether pour", "vs") => 24_000, ("compose above", "fs") => 33_000, _ => LIMIT };
         let sizes: Vec<_> = translated().into_iter().map(|(name, entry, text)| (name, entry, written_out(&text))).collect();
         // Seen with `-- --nocapture`.
         for (name, entry, n) in &sizes { println!("{n:6} {name}/{entry}"); }
