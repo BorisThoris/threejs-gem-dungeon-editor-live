@@ -4,7 +4,7 @@
 use crate::map::*;
 use crate::sky::Weather;
 use crate::state::*;
-use crate::tuning::sky::NO_ROOF;
+use crate::land::{SKY, Soil};
 
 pub const SIDE: i32 = 44;
 /// The middle of the pond, the lowest of the dell, the middle of the shed, and where one stands to begin with.
@@ -17,7 +17,8 @@ impl Floor {
     pub fn glade(seed: u32) -> Floor {
         let n = SIDE;
         let room = Room { id: 0, kind: RoomKind::Start, cx: 0, cy: 0, x: 2, y: 2, w: n - 4, h: n - 4, dist: 0, biome: Biome::Moss, links: vec![], name: "The Glade", visited: false, charted: false, marked: false, felt: false };
-        let mut f = blank(seed, 1, n, n, vec![room]);
+        let mut f = blank(seed, 0, n, n, vec![room]);
+        (f.over, f.soil) = (vec![0.; f.tiles.len()], vec![Soil::Meadow; f.tiles.len()]);
         (f.start, f.exit, f.toll) = (STAND, STAND, 0);
         let away = |x: i32, y: i32, p: (f32, f32)| (x as f32 + 0.5 - p.0).hypot(y as f32 + 0.5 - p.1);
         for y in 2..n - 2 { for x in 2..n - 2 {
@@ -31,7 +32,8 @@ impl Floor {
         for y in 0..n { for x in 0..n {
             let i = (y * n + x) as usize;
             let roof = (8..=12).contains(&y) && (7..=12).contains(&x);
-            f.ceil[i] = if roof { 2.6 } else { NO_ROOF };
+            f.ceil[i] = if roof { 2.6 } else if f.tiles[i].open() { SKY } else { 3. };
+            if roof { (f.over[i], f.soil[i]) = (3., Soil::Built); }
             // It rises to the edges and sinks to the dell, a step at a time.
             let h = 0.5 * ((away(x, y, DELL) - 7.) / 9.).clamp(-1., 1.) + if away(x, y, POND) < 5.5 { -0.25 } else { 0. };
             f.ground[i] = if roof { 0.25 } else { (h * 8.).round() / 8. };
@@ -42,7 +44,7 @@ impl Floor {
     /// The same with a wood round it.
     pub fn grove(seed: u32) -> Floor {
         let mut f = Floor::glade(seed);
-        f.plant(seed, 0.8, |x, y| { let d = (x - STAND.0).hypot(y - STAND.1); if d < 6. { 0. } else { Floor::woods(seed)(x, y) } });
+        f.plant(seed, 0.3, |x, y| { let d = (x - STAND.0).hypot(y - STAND.1); if d < 6. { 0. } else { Floor::woods(seed)(x, y) } });
         f
     }
 }
@@ -50,6 +52,7 @@ impl World {
     /// The glade, in whatever weather is wanted, with nobody in it.
     pub fn lab_glade(seed: u32, w: Weather) -> World {
         let mut g = World::new(seed, crate::data::Delver::ALL[0]);
+        g.depth = 0;
         g.open(Floor::glade(seed));
         g.sim.lab = true;
         g.sky.fix(Some(w));

@@ -802,8 +802,6 @@ pub mod sky {
     pub const MOONLIT: f32 = 0.12;
     /// How close gusts follow each other, in radians a tile.
     pub const GUSTS: f32 = 0.35;
-    /// A ceiling as high as this is none.
-    pub const NO_ROOF: f32 = 24.;
     /// How uneven ground is that was drawn flat; the most cells rain stands in, how many it fills in a step, and the most of a shore that freezes.
     pub const ROUGH: f32 = 0.16;
     pub const PUDDLES: usize = 900;
@@ -833,8 +831,8 @@ pub mod sky {
 /// What is rooted in the open. See `crate::green`.
 pub mod green {
     /// Trees and bushes on one floor at most.
-    pub const TREES: usize = 64;
-    pub const BUSHES: usize = 48;
+    pub const TREES: usize = 170;
+    pub const BUSHES: usize = 100;
     /// Seconds until grass is as high as it was, until a path is gone, and until burnt ground is green.
     pub const GROWS: f32 = 420.;
     pub const WORN_LASTS: f32 = 240.;

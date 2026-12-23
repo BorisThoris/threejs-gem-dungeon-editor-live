@@ -119,17 +119,12 @@ impl Sky {
 }
 fn norm(v: (f32, f32, f32)) -> (f32, f32, f32) { let l = (v.0 * v.0 + v.1 * v.1 + v.2 * v.2).sqrt(); (v.0 / l, v.1 / l, v.2 / l) }
 
-impl Floor {
-    /// Whether nothing is over it.
-    pub fn under_sky(&self, x: f32, y: f32) -> bool { self.ceil.get(self.idx(x, y)).is_some_and(|c| *c >= NO_ROOF) }
-}
-
 impl World {
     /// A floor has been opened: where it has no roof, and where on it water would stand.
     pub(crate) fn sky_lay(&mut self) {
         let f = &self.floor;
         let s = &mut self.sky;
-        s.open = (0..f.tiles.len()).map(|i| f.tiles[i].open() && f.ceil[i] >= NO_ROOF).collect();
+        s.open = (0..f.tiles.len()).map(|i| f.is_land() && f.tiles[i].open() && f.ceil[i] >= crate::land::SKY).collect();
         s.on = s.open.iter().any(|o| *o);
         (s.turn, s.flash) = (0, 0.);
         (s.hollows, s.shores) = (vec![], vec![]);

@@ -35,7 +35,7 @@ pub struct Building {
     pub rev: u32, next: usize,
 }
 impl Building {
-    pub(crate) fn of(f: &Floor, rev: u32) -> Building { Building { marked: vec![], weak: weak_spots(f), falls: vec![], leaves: vec![], rev: rev + 1, next: 0 } }
+    pub(crate) fn of(f: &Floor, rev: u32) -> Building { Building { marked: vec![], weak: if f.is_land() { f.cracked() } else { weak_spots(f) }, falls: vec![], leaves: vec![], rev: rev + 1, next: 0 } }
     pub fn weak_at(&self, x: i32, y: i32) -> Option<&Weak> { self.weak.iter().find(|w| (w.x, w.y) == (x, y)) }
 
     /// Another mark on a tile of wall. One in an old one makes that deeper; the longest untouched wall makes room for a new one.
@@ -141,7 +141,7 @@ impl Floor {
     /// has worked something out from them compares the length of `opened`.
     pub(crate) fn open_up(&mut self, x: i32, y: i32, room: i16, ground: f32) {
         let i = (y * self.w + x) as usize;
-        if !self.tiles[i].open() { (self.tiles[i], self.room_at[i], self.ground[i], self.ceil[i]) = (Tile::Floor, room, ground, ground + DOOR_H); }
+        if !self.tiles[i].open() { (self.tiles[i], self.room_at[i], self.ground[i], self.ceil[i]) = (Tile::Floor, room, ground, if self.is_land() { crate::land::SKY } else { ground + DOOR_H }); }
         self.flags[i] = 0;
         self.opened.push(i);
     }

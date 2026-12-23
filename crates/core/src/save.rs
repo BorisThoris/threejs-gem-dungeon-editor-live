@@ -30,7 +30,7 @@ impl World {
     pub fn resume(text: &str) -> Option<World> {
         let s = text.trim();
         if !s.starts_with("gem1 ") { return None; }
-        let depth: u32 = num(s, "depth").filter(|d| (1..=FLOORS + 1).contains(d))?;
+        let depth: u32 = num(s, "depth").filter(|d| (0..=FLOORS + 1).contains(d))?;
         let mut w = World::new(num(s, "lore")?, Delver::from_index(num(s, "delver")?)?);
         (w.seed, w.cycle) = (num(s, "seed")?, num(s, "cycle")?);
         let p = &mut w.player;
