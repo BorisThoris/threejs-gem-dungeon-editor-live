@@ -44,7 +44,7 @@ fn every_screen_fits() {
 }
 fn middle(_: f32, _: f32, _: f32) -> (f32, f32) { (180., 150.) }
 fn ctx(sc: &stage::Scene, w: f32, h: f32) -> Ctx<'_> {
-    Ctx { w, h, time: 3., dt: 0.001, press: Press::default(), device: sc.device, world: sc.world.as_ref(), paused: sc.paused, view: View::default(), records: &sc.records, can_resume: true, version: "2.0.0", key_name: &stage::key_name, to_screen: &middle, can_exit: true, panel: sc.panel.as_ref() }
+    Ctx { w, h, time: 3., dt: 0.001, press: Press::default(), device: sc.device, world: sc.world.as_ref(), paused: sc.paused, view: View::default(), records: &sc.records, can_resume: true, version: "2.0.0", key_name: &stage::key_name, to_screen: &middle, can_exit: true, panel: sc.panel.as_ref(), tools: sc.panel.is_some() }
 }
 
 /// Everything the game can say in the notice line and the prompt, at the narrowest width.
@@ -132,7 +132,7 @@ fn each_picture_says_what_it_is_and_what_was_chosen() {
     let mut out = UiFrame::default();
     assert_eq!(out.screen, Screen::Boot);
     let mut seen = vec![];
-    for (name, want) in [("title", Screen::Title), ("choose", Screen::Choose), ("deeds", Screen::Deeds), ("records", Screen::Records), ("options", Screen::Options), ("hud", Screen::Play), ("satchel", Screen::Satchel), ("naming", Screen::Satchel), ("map", Screen::Map), ("pause", Screen::Pause), ("abandon", Screen::Pause), ("floor", Screen::Floor), ("crossroads", Screen::Crossroads), ("won", Screen::Won), ("lost", Screen::Lost)] {
+    for (name, want) in [("title", Screen::Title), ("choose", Screen::Choose), ("deeds", Screen::Deeds), ("handbook", Screen::Deeds), ("records", Screen::Records), ("options", Screen::Options), ("hud", Screen::Play), ("satchel", Screen::Satchel), ("naming", Screen::Satchel), ("map", Screen::Map), ("pause", Screen::Pause), ("abandon", Screen::Pause), ("floor", Screen::Floor), ("crossroads", Screen::Crossroads), ("won", Screen::Won), ("lost", Screen::Lost)] {
         let mut ui = Ui::new(&atlas);
         stage::play(&mut ui, &mut scene(name), 640., 360., &mut out, |_, _| {});
         if out.screen != want { seen.push((name, out.screen)); }
@@ -324,4 +324,59 @@ fn every_tool_has_a_key_of_its_own() {
         assert!((1..10).contains(&k));
         assert!(Tool::ALL[..i].iter().all(|b| b.key() != a.key()), "{a:?}");
     }
+}
+/// Everything the tools can do is under some finger, big enough to hit, and shut there is a way back in.
+#[test]
+fn fingers_have_every_tool() {
+    let (atlas, _) = stage::atlas();
+    for (w, h) in SIZES { for (bench, want) in [(true, &Tool::ALL[..]), (false, &Tool::ALL[..2])] { for draughts in [false, true] {
+        let mut sc = scene("inspect_touch");
+        if !bench { sc.panel.as_mut().unwrap().bench = None; }
+        if draughts { let world = sc.world.as_mut().unwrap(); let p = &mut world.player; (p.swift_until, p.mire_until, p.gloom_until) = (99., 99., 99.); }
+        let (mut ui, mut out) = (Ui::new(&atlas), UiFrame::default());
+        ui.frame(&ctx(&sc, w, h), &mut sc.settings.clone(), &mut out);
+        assert!(faults("inspect_touch", w, h, &ui.log, &out).is_empty(), "{:?}", faults("inspect_touch", w, h, &ui.log, &out));
+        let tools = |ui: &Ui| ui.touch_regions().iter().copied().filter(|t| matches!(t.what, Touch::Tool(_))).collect::<Vec<_>>();
+        let got = tools(&ui);
+        for t in want {
+            let b = got.iter().find(|g| g.what == Touch::Tool(*t)).unwrap_or_else(|| panic!("no {t:?} at {w}x{h}"));
+            assert!(b.w >= 32. && b.h >= 18. && b.y >= 0. && b.y + b.h <= h - strip(w), "{b:?} at {w}x{h}");
+            for (x, y) in [(b.x + 1., b.y + 1.), (b.x + b.w - 1., b.y + b.h - 1.)] { assert_eq!(ui.touch_at(x, y), Some(b.what), "{w}x{h}"); }
+        }
+        assert_eq!(got.len(), want.len());
+        // Shut: one button, and it opens. Where there is nothing to open, none.
+        ui.frame(&Ctx { panel: None, ..ctx(&sc, w, h) }, &mut sc.settings.clone(), &mut out);
+        let [way] = tools(&ui)[..] else { panic!("no way in") };
+        assert_eq!(ui.touch_at(way.x + way.w / 2., way.y + way.h / 2.), Some(Touch::Tool(Tool::Panel)));
+        ui.frame(&Ctx { panel: None, tools: false, ..ctx(&sc, w, h) }, &mut sc.settings.clone(), &mut out);
+        assert!(tools(&ui).is_empty());
+    } } }
+}
+/// Armour, flesh and a limb are three shapes, whatever the colours; and the first two can be told to be one again.
+#[test]
+fn a_blow_reads_by_its_shape() {
+    let (atlas, _) = stage::atlas();
+    let shape = |name: &str, kind: Option<Ev>, marks: bool| {
+        let mut sc = scene(name);
+        sc.settings.marks = marks;
+        let (mut ui, mut out) = (Ui::new(&atlas), UiFrame::default());
+        ui.frame(&ctx(&sc, 640., 360.), &mut sc.settings.clone(), &mut out);
+        (sc.then)(sc.world.as_mut().unwrap());
+        let world = sc.world.as_ref().unwrap();
+        if let Some(kind) = kind { ui.events(world, &[Event { kind, n: 0.9, x: world.player.x + 1., y: world.player.y, mob: Some(map::MobKind::Bonehand), ..Default::default() }]); }
+        ui.frame(&ctx(&sc, 640., 360.), &mut sc.settings.clone(), &mut out);
+        let mut at: Vec<_> = out.quads.iter().filter(|q| q.w <= 12. && q.h <= 12. && (q.x - 320.).abs() < 24. && (q.y - 180.).abs() < 24.).map(|q| (q.x as i32, q.y as i32, q.w as i32, q.h as i32)).collect();
+        at.sort();
+        at
+    };
+    let all = [shape("mark_armour", None, true), shape("mark_armour", Some(Ev::Hit), true), shape("mark_armour", Some(Ev::Clang), true), shape("mark_loose", None, true), shape("mark_gone", None, true)];
+    for (i, a) in all.iter().enumerate() { for b in &all[..i] { assert_ne!(a, b, "{i}"); } }
+    for (name, kind) in [("mark_armour", Some(Ev::Clang)), ("mark_gone", None)] { assert_eq!(shape(name, kind, false), all[0], "switched off, {name} says nothing"); }
+}
+/// A line that is said is reported, so that it can be kept.
+#[test]
+fn a_line_is_told_once_and_reported() {
+    let (ui, acts) = drive("hint_long", vec![]);
+    assert_eq!(acts.iter().filter(|a| matches!(a, Action::Told(_))).count(), 1, "{acts:?}");
+    assert!(ui.log.lines.iter().any(|l| l.2.contains("ether shot")));
 }

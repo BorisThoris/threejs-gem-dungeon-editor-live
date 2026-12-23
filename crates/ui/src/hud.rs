@@ -10,7 +10,6 @@ use crate::ui::{Screen, Ui};
 use crate::*;
 use gem_core::map::MobKind;
 use gem_core::tuning::{self, ALARM_MAX};
-use gem_core::ether::Mind;
 use gem_core::{Charge, Ev, Event, Mode};
 
 struct Caption { ev: Ev, text: &'static str, x: f32, y: f32, t: f32 }
@@ -25,11 +24,12 @@ pub struct Hud {
     pub hurt_at: (f32, f32), pub hunter: (f32, f32),
     /// How far down the lines at the top of the screen reach, for whatever comes under them.
     pub low: f32, /// How much of a fire is close by, 0..=1.
-    pub warm: f32,
+    pub warm: f32, /// Where the inspector starts, or the way into it.
+    pub panel_y: f32,
 }
 
 impl Default for Hud {
-    fn default() -> Hud { Hud { captions: vec![], clock: 0., met: false, oil: 0., gems: 0, lives: 0, chase: 0., gems_t: 9., lives_t: 9., grin: 9., hurt: 9., hit: 9., kill: 9., hurt_at: (0., 0.), hunter: (0., 0.), low: 8., warm: 0. } }
+    fn default() -> Hud { Hud { captions: vec![], clock: 0., met: false, oil: 0., gems: 0, lives: 0, chase: 0., gems_t: 9., lives_t: 9., grin: 9., hurt: 9., hit: 9., kill: 9., hurt_at: (0., 0.), hunter: (0., 0.), low: 8., warm: 0., panel_y: 8. } }
 }
 
 /// What a sound says when captions are on, and how far off it still deserves a line.
@@ -42,27 +42,9 @@ fn caption(e: Ev) -> Option<(&'static str, f32)> {
         BoneRise => ("bones getting up", 14.), BoneSwing => ("a pick swings", 8.), KeeperSwing => ("a halberd turns", 10.), KeeperRises => ("the Keeper stands", 20.), RatSqueak => ("a rat squeals", 10.), ToadCroak => ("a toad croaks", 10.),
         WispCalls => ("a voice, calling", 24.), Draft => ("a draft, whistling", 8.), Dart => ("a dart, loosed", 12.), SpikesArm => ("spikes grinding", 6.), FlagCrack => ("the floor cracks", 6.),
         BarHit => ("planks splintering", 40.), GrateDrop => ("a grate slams", 30.), GrateLift => ("a grate lifts", 14.), BombTick => ("a fuse, hissing", 14.), Boom => ("an explosion", 99.), DoorFall => ("a door falling in", 20.), WallFall | RoofFall => ("stone coming down", 24.), PillarGives => ("stone groaning overhead", 16.), Echo => ("a clatter, far off", 99.),
-        SnareSprung => ("a wire snaps tight", 40.), BossStrike => ("the floor is struck", 99.), HeatUp => ("the whole floor shifts", 99.), HuskRise => ("something wet stands up", 16.), Knit => ("a wound closing", 8.), Ignite => ("fire taking hold", 14.), Pull => ("the Warden, breathing in", 6.), Crack => ("your lantern's glass, cracking", 3.), _ => return None,
+        SnareSprung => ("a wire snaps tight", 40.), BossStrike => ("the floor is struck", 99.), HeatUp => ("the whole floor shifts", 99.), HuskRise => ("something wet stands up", 16.), Knit => ("a wound closing", 8.), Ignite => ("fire taking hold", 14.), Pull => ("the Warden, breathing in", 6.),
+        Quench => ("steam, hissing", 12.), Arc => ("a charge, crackling through the wet", 16.), Pour => ("something running out", 8.), Clang => ("iron, stopping a blow", 10.), Disarm => ("a weapon, spinning away", 10.), Crack => ("your lantern's glass, cracking", 3.), _ => return None,
     })
-}
-
-/// Lines said once, the first time each becomes worth knowing, to people who have not been down often.
-#[derive(Default)]
-pub struct Hints { said: [bool; HINTS.len()], due: Vec<usize>, up: Option<(usize, f32)> }
-const HINTS: [&str; 4] = [
-    "Pieces of the dead come to you, if you look at them.", "Leave them lying and they find each other.", "Light holds them still.", "Fire keeps them down.",
-];
-impl Hints {
-    fn raise(&mut self, i: usize) { if !std::mem::replace(&mut self.said[i], true) { self.due.push(i); } }
-    pub fn events(&mut self, events: &[Event]) { for e in events { match e.kind { Ev::Shed => self.raise(0), Ev::HuskRise => self.raise(3), _ => {} } } }
-    /// What to say now, if anything, and how strongly. Waits its turn behind the dungeon's own words.
-    fn say(&mut self, w: &World, quiet: bool, dt: f32) -> Option<(&'static str, f32)> {
-        // There can be thousands; a few of them are enough to go by.
-        if !(self.said[1] && self.said[2]) { for g in w.grains.iter().step_by(15) { match g.mind { Mind::Lie if g.t > 3. && g.worth > 0. => self.raise(1), Mind::Creep => self.raise(2), _ => {} } } }
-        if let Some((i, t)) = &mut self.up { *t += dt; if *t < 5. { return Some((HINTS[*i], ease(*t / 0.3) * (1. - smooth((*t - 4.3) / 0.7)))); } self.up = None; }
-        if quiet && !self.due.is_empty() { self.up = Some((self.due.remove(0), 0.)); }
-        None
-    }
 }
 
 impl Hud {
@@ -182,6 +164,7 @@ impl Ui {
         h.chase += (hunter.is_some() as i32 as f32 - h.chase) * (1. - (-dt * 5.).exp());
         if let Some(at) = hunter { h.hunter = at; }
 
+        self.marks.watch(w, &mut self.hints, dt);
         self.hunted(ctx, w, s, pen);
         self.sights(ctx, w, s, pen);
 
@@ -198,6 +181,7 @@ impl Ui {
         }
         // The inspector stands under that, and what is said in the middle keeps clear of it.
         let aside = if ctx.panel.is_some() && !tall { inspect::WIDE + 12. } else { 0. };
+        self.hud.panel_y = y;
         if let Some(q) = ctx.panel { inspect::draw(ctx, w, pen, q, y, touch); }
 
         // ---------------------------------------- top right: the map, the mood of the floor
@@ -251,7 +235,9 @@ impl Ui {
             top.top(nh + 4.);
         }
         let quiet = w.notice.is_empty() || !(0. ..6.).contains(&age);
-        if let Some((line, k)) = self.hints.say(w, quiet && ctx.records.runs < 6, dt) {
+        let (line, new) = self.hints.say(w, &ctx.records.learnt, ctx.records.runs, quiet, dt);
+        if let Some(id) = new { acts.push(Action::Told(id)); }
+        if let Some((line, k)) = line {
             let nw = if tall { ctx.w - 24. } else { (ctx.w - aside.max(map_at.w + if touch { 40. } else { 12. }) * 2.).min(320.) };
             let nh = pen.height(line, nw);
             pen.alpha = k;
@@ -335,46 +321,5 @@ fn arrow(pen: &mut Pen, x: f32, y: f32, face: f32) {
             // Along the nose, and across it.
             if fx <= 3.6 + grow && fx >= -2.4 - grow && fy.abs() <= (3.6 - fx) * 0.52 + grow * 0.6 { pen.rect(r((x + i as f32).floor(), (y + j as f32).floor(), 1., 1.), col); }
         } }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use gem_core::{Input, Phase, Weapon, nav};
-    use std::f32::consts::PI;
-
-    /// A real shot at a real Bonehand, and then what is left is left alone.
-    #[test]
-    fn what_lies_about_is_remarked_on_and_then_what_creeps() {
-        let (mut w, a) = (0..300).find_map(|seed| {
-            let mut w = World::new(seed, Delver::ALL[0]);
-            w.floor.things.clear();
-            let (x, y) = (w.player.x, w.player.y);
-            let a = (0..4).map(|k| k as f32 * PI / 2.).find(|a| [-0.45, 0., 0.45].iter().all(|s| nav::ray(&w.floor, x - a.sin() * s, y + a.cos() * s, *a, 12.) > 5.5))?;
-            let m = w.mobs.iter().find(|m| m.kind == MobKind::Bonehand)?.clone();
-            w.mobs = vec![m];
-            Some((w, a))
-        }).expect("a floor that starts in the open");
-        let m = &mut w.mobs[0];
-        (m.x, m.y, m.hp) = (w.player.x + a.cos() * 4., w.player.y + a.sin() * 4., 1);
-        (m.px, m.py) = (m.x, m.y);
-        m.set(Mode::Idle);
-        w.player.weapons.push(Weapon::Pistol);
-        w.equip(Weapon::Pistol);
-        (w.player.face, w.player.ready_at) = (a, 0.);
-        (w.phase, w.phase_t) = (Phase::Play, 0.);
-        for i in 0..8 { w.step(&Input { attack: i == 0, aim: Some(a), ..Default::default() }); }
-        assert!(w.loose().0 > 50);
-        let mut h = Hints::default();
-        // Turned away, so none of it comes.
-        let mut run = |h: &mut Hints, s: u32| for _ in 0..s * 60 { w.player.lives = 3; w.step(&Input { aim: Some(a + PI), ..Default::default() }); h.say(&w, false, 1. / 60.); };
-        run(&mut h, 2);
-        assert_eq!(h.said, [false; 4], "it has only just fallen");
-        run(&mut h, 3);
-        assert_eq!(h.said, [false, true, false, false]);
-        run(&mut h, 8);
-        assert_eq!(h.said, [false, true, true, false]);
-        assert_eq!(h.due, [1, 2]);
     }
 }

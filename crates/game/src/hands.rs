@@ -25,7 +25,8 @@ pub struct Hands {
     pub press: Press, pub shot: Input, /// Turn asked for since the last frame: right and up, in radians.
     look: (f32, f32), wheel: f32,
     pub mouse: Option<(f32, f32)>, mouse_held: [bool; 2],
-    pub fingers: Vec<Finger>, pub touch: Input,
+    pub fingers: Vec<Finger>, pub touch: Input, /// The inspector's buttons that were pressed, until the shell hands them on.
+    pub tools: Vec<gem_ui::Tool>,
     pub device: Device, running: bool,
     pad: Option<Gilrs>, pad_stick: (f32, f32), pad_aim: (f32, f32), pad_run: bool, pad_repeat: f32,
 }
@@ -33,7 +34,7 @@ pub struct Hands {
 impl Hands {
     pub fn new() -> Hands {
         Hands {
-            held: vec![], press: Press::default(), shot: Input::default(), look: (0., 0.), wheel: 0., mouse: None, mouse_held: [false; 2], fingers: vec![], touch: Input::default(), device: Device::Keyboard, running: false,
+            held: vec![], press: Press::default(), shot: Input::default(), look: (0., 0.), wheel: 0., mouse: None, mouse_held: [false; 2], fingers: vec![], touch: Input::default(), tools: vec![], device: Device::Keyboard, running: false,
             pad: Gilrs::new().ok(), pad_stick: (0., 0.), pad_aim: (0., 0.), pad_run: false, pad_repeat: 0.,
         }
     }
@@ -116,7 +117,7 @@ impl Hands {
                 match f.on {
                     Some(Touch::Use) => t.use_ = true, Some(Touch::Shove) => t.shove = true, Some(Touch::Lamp) => t.lamp = true, Some(Touch::Bar) => t.bar = true, Some(Touch::Next) => t.next = true, Some(Touch::Slot(n)) => t.slot = n + 1,
                     Some(Touch::Run) => self.running = !self.running,
-                    Some(Touch::Pause) => p.pause = true, Some(Touch::Map) => p.map = true, Some(Touch::Bag) => p.inventory = true,
+                    Some(Touch::Pause) => p.pause = true, Some(Touch::Map) => p.map = true, Some(Touch::Bag) => p.inventory = true, Some(Touch::Tool(t)) => self.tools.push(t),
                     _ => {}
                 }
             }

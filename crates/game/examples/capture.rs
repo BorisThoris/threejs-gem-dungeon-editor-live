@@ -121,6 +121,7 @@ impl Reel {
 ///     door SEED Timber (on a real floor from here on, before a door of that biome) | bomb X Y | pillar X Y | weak SEED (on a real floor from here on, with nobody in it, before its first cracked wall)
 ///     roll NAME (films from here on) | rest (stops filming, for setting up; `roll` goes on with the same film)
 ///     move X Y to X Y P S (walks and turns there in S seconds, P the pitch) | panel [off] | lens Stuff|Zone|Heat|Bonds|Worn|Off | shot NAME
+///     set calm|flashes|contrast|captions|marks|touch [off]
 fn lab(s: &mut Studio, dir: &str) {
     use gem_core::Mode;
     let given = |k: &str| std::env::args().skip_while(|a| a != k).nth(1);
@@ -167,6 +168,7 @@ fn lab(s: &mut Studio, dir: &str) {
             "weak" => { *world = gem_core::World::lab_weak(n(1) as u32); s.game.view.yaw = world.player.face; }
             "panel" => s.game.inspect(w.get(1) != Some(&"off")),
             "lens" => { s.game.inspect(true); s.game.set_lens(*gem_core::inspect::Lens::ALL.iter().find(|l| format!("{l:?}") == w[1]).unwrap_or_else(|| panic!("no lens called {}", w[1]))); }
+            "set" => { let (on, k) = (w.get(2) != Some(&"off"), &mut s.game.settings); *match w[1] { "calm" => &mut k.calm, "flashes" => &mut k.flashes, "contrast" => &mut k.high_contrast, "captions" => &mut k.captions, "marks" => &mut k.marks, "touch" => &mut k.touch_controls, o => panic!("no setting called {o}") } = on; }
             "ether" => { world.player.ether = 90.; world.player.charges = 0; }
             "shot" => { s.play(1. / 60., Press::default(), input); s.save(&format!("{dir}/{}.png", w[1])); }
             _ => panic!("no such thing to do: {line:?}"),

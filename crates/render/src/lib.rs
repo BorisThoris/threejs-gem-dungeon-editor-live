@@ -181,7 +181,7 @@ impl Renderer {
         self.fx.step(dt, floor, time);
         self.pools.frame(&self.gpu, world, self.lens, dt);
         self.scene.note(events);
-        self.scene.build(&Shot { floor, world, level: &self.level, cam: &self.cam, pools: &self.pools, time, dt, alpha }, &self.gpu, &self.atlas, &mut self.fx, &mut self.grains);
+        self.scene.build(&Shot { floor, world, level: &self.level, cam: &self.cam, pools: &self.pools, time, dt, alpha, even: !settings.flashes, still: settings.calm }, &self.gpu, &self.atlas, &mut self.fx, &mut self.grains);
         if let Some(w) = world { self.hands.hold(w, events, &self.cam, &mut self.grains, (sw as f32, sh as f32), time, dt, settings.bob); } else { self.hands.grips.clear(); }
         self.grains.end(&self.gpu, &self.cam);
         self.fx.draw(&mut self.scene.marks, &self.cam);
@@ -223,7 +223,7 @@ impl Renderer {
             amb: [g.amb[0] * lift, g.amb[1] * lift, g.amb[2] * lift, 0.055 + 0.1 * (1. - self.used)], low: c3(g.low, g.sat), high: c3(g.high, 1.25),
             post: [hurt, gloom, glare, if settings.flashes { self.fx.gain } else { 0. }],
             hand_dir: self.scene.hand_dir, hand_color: self.scene.hand_color, movers: self.scene.movers,
-            wet: [(self.lens != Lens::Off) as u8 as f32, self.pools.since, 0., 0.],
+            wet: [(self.lens != Lens::Off) as u8 as f32, self.pools.since, settings.calm as u8 as f32, !settings.flashes as u8 as f32 + 2. * settings.high_contrast as u8 as f32],
         };
         self.gpu.queue.write_buffer(&self.gpu.globals, 0, bytemuck::bytes_of(&globals));
         self.title = title;

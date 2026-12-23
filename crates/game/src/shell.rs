@@ -49,6 +49,7 @@ impl App {
         #[cfg(target_arch = "wasm32")]
         { let (x, y) = crate::mouse::moved(); if self.grabbed && (x, y) != (0., 0.) { self.hands.turn(x, y); } }
         self.hands.read_fingers(&mut self.game.ui, k);
+        for t in self.hands.tools.drain(..) { self.game.tool(t); }
         let (input, mut press, look) = self.hands.take(dt, &self.game.settings);
         press.pointer = self.hands.mouse.map(|m| (m.0 * k.0, m.1 * k.1)).filter(|_| !self.grabbed);
         self.game.frame(dt, &crate::game::Hands { input, look, press, device: self.hands.device, ui, to_ui: &|x, y, h| gfx.to_ui(x, y, h), key_name: &keys::name });

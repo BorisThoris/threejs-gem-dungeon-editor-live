@@ -11,9 +11,12 @@ mod chart;
 mod draw;
 mod font_body;
 mod font_title;
+mod handbook;
 mod hud;
 mod icons;
 mod inspect;
+mod lessons;
+mod marks;
 mod matter;
 mod menus;
 mod nav;
@@ -103,10 +106,11 @@ pub struct Settings {
     pub fov: f32, pub sensitivity: f32, pub invert_y: bool, /// The view rocks with each step.
     pub bob: bool,
     /// Reduced motion: pictures fade into each other instead of pouring, and nothing on the strip comes loose.
-    pub calm: bool,
+    pub calm: bool, /// The crosshair tells armour from flesh, and a limb that gives way.
+    pub marks: bool,
 }
 impl Default for Settings {
-    fn default() -> Self { Settings { volume: 0.8, music: 0.6, shake: true, flashes: true, toggle_sprint: false, captions: false, high_contrast: false, ui_scale: 1, fullscreen: false, touch_controls: false, keys: [0; 18], fov: 90., sensitivity: 1., invert_y: false, bob: true, calm: false } }
+    fn default() -> Self { Settings { volume: 0.8, music: 0.6, shake: true, flashes: true, toggle_sprint: false, captions: false, high_contrast: false, ui_scale: 1, fullscreen: false, touch_controls: false, keys: [0; 18], fov: 90., sensitivity: 1., invert_y: false, bob: true, calm: false, marks: true } }
 }
 
 /// What the shell tells the interface each frame.
@@ -126,7 +130,8 @@ pub struct Ctx<'a> {
     /// Whether this build can close itself (the desktop one can).
     pub can_exit: bool,
     /// The inspector, while it is open.
-    pub panel: Option<&'a Panel>,
+    pub panel: Option<&'a Panel>, /// Whether there is an inspector to open here.
+    pub tools: bool,
 }
 
 /// What the player asked for.
@@ -138,7 +143,8 @@ pub enum Action {
     FaceCrown, ContinueCycle,
     /// At the crossroads: leave now with the haul, which is a win.
     ClimbOut,
-    ClearRecords, SettingsChanged,
+    ClearRecords, SettingsChanged, /// A line has been said, and need never be said again.
+    Told(String),
     /// Play a small interface sound: 0 move, 1 accept, 2 back, 3 refused.
     Sound(u8),
 }

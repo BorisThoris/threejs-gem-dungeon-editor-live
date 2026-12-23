@@ -18,7 +18,8 @@ struct Globals {
     hand_dir: array<vec4f, 2>, // light on what the player holds, in the camera's own axes: the strongest, and the rest
     hand_color: array<vec4f, 2>, // a: how strong the lantern's beam is; how much dust there is for it to show in
     movers: array<vec4f, 8>, // x, y, radius, height of bodies that throw shadows
-    wet: vec4f,    // 1 while the inspector's lens is up; seconds since a charge ran through the pools
+    wet: vec4f,    // 1 while the inspector's lens is up; seconds since a charge ran through the pools;
+                   // 1 when nothing is to stir; 1 when no light is to flicker, and 2 more for high contrast
 }
 @group(0) @binding(0) var<uniform> g: Globals;
 @group(0) @binding(1) var atlas_color: texture_2d<f32>;

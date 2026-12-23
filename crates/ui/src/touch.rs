@@ -16,6 +16,7 @@
 use crate::draw::*;
 use crate::hud;
 use crate::icons::Icon;
+use crate::inspect;
 use crate::ui::Ui;
 use crate::*;
 
@@ -23,7 +24,8 @@ use crate::*;
 pub enum Touch { Stick, Use, Attack, Shove, Lamp, Bar, Run, Pause, Map, Bag, /// A belt slot, 0..=3.
     Slot(u8), /// Drag anywhere in it to look around; report the drag, not the place.
     Look, /// The next weapon you own.
-    Next }
+    Next, /// A tool of the inspector's: tell the game, as its key would.
+    Tool(Tool) }
 /// Something a finger can land on, in interface pixels: a rectangle for the stick's zone, the map and the belt; a circle
 /// inscribed in the rectangle for the round buttons. Rectangles already include a margin for the size of a thumb.
 #[derive(Clone, Copy, Debug)]
@@ -98,6 +100,13 @@ impl Ui {
         }
         for (i, s) in crate::strip::belt(ctx).iter().enumerate() {
             self.touch.regions.push(TouchRegion { what: Touch::Slot(i as u8), x: s.x - 1., y: s.y - 6., w: s.w + 2., h: s.h + 12., round: false });
+        }
+        // The inspector's own, over the stick's zone.
+        let mut tool = |t: Tool, b: R| self.touch.regions.push(TouchRegion { what: Touch::Tool(t), x: b.x, y: b.y, w: b.w, h: b.h, round: false });
+        match ctx.panel {
+            Some(p) => for (t, b) in inspect::buttons(ctx, p, self.hud.panel_y) { tool(t, b); },
+            None if ctx.tools => { inspect::draw_way_in(pen, self.hud.panel_y); tool(Tool::Panel, inspect::way_in(self.hud.panel_y)); }
+            None => {}
         }
     }
 }

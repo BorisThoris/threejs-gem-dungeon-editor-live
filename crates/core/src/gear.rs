@@ -265,13 +265,13 @@ impl World {
         self.player.gear.cracked = true;
         let spilt = LAMP_GULP.min(self.player.oil);
         self.player.oil -= spilt;
-        let (x, y) = self.beside();
+        let (x, y) = self.close_by();
         self.emit(Ev::Crack, x, y, 0.);
         self.pour(Stuff::Oil, x, y, spilt * OIL_POURS);
         self.say("The lantern's glass is cracked. It is losing oil.");
     }
     /// Where what drips from the lantern lands: behind whoever walks, and at the left hand of whoever stands.
-    fn beside(&self) -> (f32, f32) {
+    fn close_by(&self) -> (f32, f32) {
         let p = &self.player;
         let v = p.vx.hypot(p.vy);
         let (dx, dy) = if v > 1. { (-p.vx / v, -p.vy / v) } else { (p.face.sin(), -p.face.cos()) };
@@ -286,7 +286,7 @@ impl World {
         self.player.gear.drip += n;
         if self.player.gear.drip < LAMP_DRIP { return; }
         let n = std::mem::take(&mut self.player.gear.drip);
-        let (x, y) = self.beside();
+        let (x, y) = self.close_by();
         self.pour(Stuff::Oil, x, y, n * OIL_POURS);
     }
 }

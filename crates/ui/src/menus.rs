@@ -87,11 +87,11 @@ impl Ui {
         pen.line(sub, if tall { Al::Mid } else { Al::Left }, "Pay what the door asks. Take what you can carry.", DIM, On::World);
         pen.alpha = 1.;
 
-        const ALL: [&str; 6] = ["Continue", "Descend", "Deeds", "Records", "Options", "Quit"];
+        const ALL: [&str; 7] = ["Continue", "Descend", "Deeds", "Handbook", "Records", "Options", "Quit"];
         let mut y = (ctx.h * if tall { 0.27 } else { 0.42 }).round();
-        let step = ((ctx.h - 24. - y) / 6.).min(if tall { 26. } else { 23. }).floor();
+        let step = ((ctx.h - 24. - y) / ALL.len() as f32).min(if tall { 26. } else { 23. }).floor();
         for (i, name) in ALL.iter().enumerate() {
-            if (i == 0 && !ctx.can_resume) || (i == 5 && !ctx.can_exit) { continue; }
+            if (i == 0 && !ctx.can_resume) || (i == 6 && !ctx.can_exit) { continue; }
             let k = self.come(i);
             let w = pen.measure(true, name);
             let x = if tall { ((ctx.w - w) / 2.).round() } else { left + 4. };
@@ -108,8 +108,8 @@ impl Ui {
             y += step;
             if !self.accept(hit, true) { continue; }
             match i {
-                0 => acts.push(Action::Resume), 1 => self.open(Screen::Choose), 2 => self.open(Screen::Deeds), 3 => self.open(Screen::Records),
-                4 => self.open(Screen::Options), _ => acts.push(Action::Exit),
+                0 => acts.push(Action::Resume), 1 => self.open(Screen::Choose), 2 => self.open(Screen::Deeds), 3 => self.open(Screen::Handbook), 4 => self.open(Screen::Records),
+                5 => self.open(Screen::Options), _ => acts.push(Action::Exit),
             }
         }
         pen.line(r(ctx.w - 128., ctx.h - 13., 120., 9.), Al::Right, ctx.version, FAINT, On::World);

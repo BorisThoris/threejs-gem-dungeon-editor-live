@@ -345,3 +345,12 @@ pub mod made {
     /// How near a sac is too near when it goes. A blade reaches further, just.
     pub const BURSTS: f32 = 1.4;
 }
+
+
+/// Finding things out.
+pub mod learn {
+    /// How near something has to happen to be noticed, in tiles.
+    pub const NOTICES: f32 = 7.;
+    /// Loose grains and wet cells are looked over once in so many frames.
+    pub const LOOKS: usize = 16;
+}

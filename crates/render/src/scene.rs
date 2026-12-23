@@ -34,7 +34,10 @@ struct Look { rgb: [f32; 3], show: f32, flash: f32, gloss: f32, /// Nothing abov
 const PLAINLY: Look = Look { rgb: [1.; 3], show: 1., flash: 0., gloss: 0., cut: 9., glow: 1. };
 
 /// What the picture is taken of this frame.
-pub struct Shot<'a> { pub floor: &'a Floor, pub world: Option<&'a World>, pub level: &'a Level, pub cam: &'a Camera, pub pools: &'a Pools, pub time: f32, pub dt: f32, pub alpha: f32 }
+pub struct Shot<'a> { pub floor: &'a Floor, pub world: Option<&'a World>, pub level: &'a Level, pub cam: &'a Camera, pub pools: &'a Pools, pub time: f32, pub dt: f32, pub alpha: f32, /// No light flickers or flashes; and nothing that only stirs stirs.
+    pub even: bool, pub still: bool }
+impl Shot<'_> { /// The clock flames go by.
+    fn flames(&self) -> f32 { if self.still { self.time * 0.25 } else { self.time } } }
 
 #[derive(Default)]
 pub struct Scene {
@@ -302,8 +305,8 @@ impl Scene {
                 Plate => self.plate(s, t, g, atlas),
                 Banner => out.put(Pose { t: s.time * 0.35 + x, ..still(Figure::Banner, [x, y, g], t.face) }),
                 Shopkeeper => out.put(Pose { t: s.time * 0.6, ..still(Figure::Shopkeeper, [x, y, g], t.face) }),
-                Torch => { let o = t.out(); out.flame([x + o.0 * 0.2, y + o.1 * 0.2, g + 1.5], 0.1, 0.42, if far > 7. { 36 } else { 90 }, s.time, x * 3.7 + y, s.cam.fwd); }
-                Brazier if t.on => out.flame([x, y, g + 0.76], 0.24, 0.72, if far > 7. { 80 } else { 240 }, s.time, x * 3.7 + y, s.cam.fwd),
+                Torch => { let o = t.out(); out.flame([x + o.0 * 0.2, y + o.1 * 0.2, g + 1.5], 0.1, 0.42, if far > 7. { 36 } else { 90 }, s.flames(), x * 3.7 + y, s.cam.fwd); }
+                Brazier if t.on => out.flame([x, y, g + 0.76], 0.24, 0.72, if far > 7. { 80 } else { 240 }, s.flames(), x * 3.7 + y, s.cam.fwd),
                 Vein if veins => { let o = t.out(); self.glint(s, x + o.0 * 0.2, y + o.1 * 0.2, g + 1.25, t.id, 0.55, 6., [130, 235, 255], 1.); }
                 Spikes if t.state >= 2 => out.put(Pose { act: Act::Open, t: (t.t / 0.09).min(1.), ..still(Figure::Spikes, [x, y, g], 0.) }),
                 Stand => self.goods(s, t, g, out),
@@ -429,7 +432,7 @@ impl Scene {
         (self.hand_dir, self.hand_color) = ([[0.; 4]; 2], [[0.; 4]; 2]);
         // A burning blade lights the room from the right hand.
         if s.world.is_some_and(|w| w.player.blade_lit_until > s.time) {
-            let (c, k) = (s.cam, 1. + (s.time * 17.).sin() * 0.1 + (s.time * 29.).sin() * 0.06);
+            let (c, k) = (s.cam, if s.even { 1. } else { 1. + (s.time * 17.).sin() * 0.1 + (s.time * 29.).sin() * 0.06 });
             let at = [eye[0] + c.fwd[0] * 0.3 + c.right[0] * 0.3, eye[1] + c.fwd[1] * 0.3 + c.right[1] * 0.3, eye[2] - 0.2];
             let color = [4.2 * k, 1.7 * k, 0.45 * k];
             let at = if clear(s.floor, eye[0], eye[1], at[0], at[1], false) { at } else { [eye[0], eye[1], at[2]] };
@@ -440,7 +443,8 @@ impl Scene {
             // `sees` is how far the rules let the lamp find things; its light goes on fading for a while beyond that.
             let r = l.radius * if l.kind == LightKind::Lamp { 1.5 } else { 1.15 };
             let lamp = l.kind == LightKind::Lamp;
-            let b = burn(l.kind);
+            let mut b = burn(l.kind);
+            if s.even { b.waver = 0.; }
             let seed = if lamp { 0. } else { l.x.floor() * 3.7 + l.y.floor() * 1.3 };
             let w = (s.time * 9.1 + seed).sin() * 0.5 + (s.time * 15.7 + seed * 2.).sin() * 0.3 + (s.time * 4.3 + seed * 3.).sin() * 0.4;
             let gain = 1. + w * b.waver;
@@ -472,12 +476,12 @@ impl Scene {
         if s.world.is_some_and(|w| w.player.sees <= 2.2) { let at = self.lamp_at(s); self.glow(s, at, 2.6, [0.22, 0.26, 0.36], 0.1); self.on_hands([-0.5, 0.3, 0.6], [0.05, 0.06, 0.085]); }
         // What glows on the floor lights the room from below, and breathes.
         for (x, y, rgb, much) in &s.pools.lights {
-            let k = (0.35 + 0.65 * much) * (1. + (s.time * 2.7 + x * 3.).sin() * 0.08 + (s.time * 6.1 + y * 5.).sin() * 0.05);
+            let k = (0.35 + 0.65 * much) * if s.even || s.still { 1. } else { 1. + (s.time * 2.7 + x * 3.).sin() * 0.08 + (s.time * 6.1 + y * 5.).sin() * 0.05 };
             let (at, c) = ([*x, *y, s.level.ground_at(*x, *y) + 0.22], rgb.map(|c| (c as f32 / 255.).powf(2.2) * 3.4 * k));
             self.glow(s, at, 2.2 + 2.6 * much, c, 0.3);
             self.near_hands(s, at, 2.2 + 2.6 * much, c);
         }
-        for l in &fx.flashes {
+        for l in fx.flashes.iter().filter(|_| !s.even) {
             let k = (1. - l.age / l.life).powi(2);
             let (at, c) = ([l.x, l.y, l.h], l.rgb.map(|c| c * k));
             self.glow(s, at, l.r, c, 0.12);

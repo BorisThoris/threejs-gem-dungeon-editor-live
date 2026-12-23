@@ -91,7 +91,7 @@ impl World {
             match was {
                 Some(c) if c.stuff == stuff => { let take = (flow.stands - c.deep).min(left); if take > 0. { left -= take; self.pools.put(at, stuff, c.deep + take); } }
                 Some(c) => match meet(stuff, c.stuff) {
-                    Some((Meet::Set(into), _)) => { left -= c.deep; let i = self.pools.place(at).expect("just seen"); self.pools.take(i); self.set_hard(at, into); }
+                    Some((Meet::Set(into), _)) => { left -= c.deep; let i = self.pools.place(at).expect("just seen"); self.pools.take(i); self.set_hard(at, into); let (x, y) = self.pools.spot(at); self.came(stuff, c.stuff, x, y); }
                     // They do not mix: it goes round, or over what is hardly there.
                     _ => { if c.deep < 0.1 { let take = flow.stands.min(left); left -= take; self.pools.put(at, stuff, take); } }
                 },
@@ -129,12 +129,13 @@ impl World {
             let deep = c.deep - self.pools.cells.len() as f32 / n as f32 * DT * flow.stands / flow.lasts;
             if deep <= 0. { self.pools.take(i); continue; }
             self.pools.cells[i].deep = deep;
-            if sears(c.stuff) { let (x, y) = self.pools.spot(c.at); self.ignite(x, y, 0.); }
+            if sears(c.stuff) { let (x, y) = self.pools.spot(c.at); self.ignite_by(x, y, 0., crate::blame::Spark::Slag); }
         }
         // Water puts out what burns beside it.
         for i in 0..self.fires.len() {
             let f = self.fires[i];
             if f.fuel <= 0. || self.pools.on(f.x, f.y, douses) < QUENCHES { continue; }
+            self.came_to_fire(Meet::Quench, f.x, f.y);
             self.pools.drain(f.x, f.y, QUENCHES, douses);
             (self.fires[i].fuel, self.fires[i].heat) = (0., 0.);
             self.sim.doused.push((f.x, f.y));
