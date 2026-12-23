@@ -80,11 +80,17 @@ impl World {
 
     /// The fire goes through it, or goes out.
     fn scorch(&mut self, p: &mut Prop, x: f32, y: f32, turn: u32) {
-        if !self.hot(x, y) { return p.body.douse(); }
+        let (hot, secs) = (self.hot(x, y), PROP_BURNS as f32 * DT);
+        if !hot && p.body.hot > 0 { p.body.douse(); }
+        if !hot && p.body.warm == 0 { return; }
         let Some((f, _)) = stance(&self.floor.things[p.thing]) else { return };
         let plan = gem_matter::plan(f);
         let mut parts = std::mem::take(&mut self.sim.pose);
         stand(&self.floor.things[p.thing], p.sunk, &mut parts);
+        // Its nails and hoops.
+        let by = self.fierce(x, y);
+        self.soak(f, &mut p.body, &parts, by, false, secs);
+        if !hot { self.sim.pose = parts; return; }
         if p.body.hot < 40 {
             // Wherever the feet are now: the lowest that still will burn.
             let will = |i: &usize| { let s = &p.body.skin[*i]; s.held && s.heat <= 200 && s.stuff.row().tinder > 0. };
@@ -114,7 +120,7 @@ impl World {
         for p in &mut props {
             let (x, y, turn) = { let t = &self.floor.things[p.thing]; (t.x, t.y, self.sim.beat.wrapping_add(t.id as u32 * 5)) };
             if p.sunk < p.rests { p.speed += PROP_FALLS * DT; p.sunk = (p.sunk + p.speed * DT).min(p.rests); } else { p.speed = 0.; }
-            if turn % PROP_BURNS == 0 && (p.body.hot > 0 || self.hot(x, y)) { self.scorch(p, x, y, turn); }
+            if turn % PROP_BURNS == 0 && (p.body.hot > 0 || p.body.warm > 0 || self.hot(x, y)) { self.scorch(p, x, y, turn); }
             if p.body.hot > 0 && (p.body.left as f32) < p.body.skin.len() as f32 * PROP_ASH { ash.push(p.thing); continue; }
             // Fire is not a hole, but it makes one.
             if p.hole == (0., 0.) { if p.holds.is_some() && p.body.left * 10 < p.body.skin.len() as u32 * 8 { p.hole = (x, y); } else { continue; } }

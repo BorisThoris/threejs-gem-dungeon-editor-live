@@ -4,6 +4,7 @@ pub mod bot;
 pub mod data;
 pub mod delve;
 pub mod ether;
+mod heat;
 pub mod map;
 pub mod inspect;
 pub mod lab;

@@ -16,6 +16,42 @@ pub struct Flow {
     pub rgb: [u8; 3],
 }
 
+/// What warmth does to a stuff, in degrees of the thermometer. A grain on a body counts them in steps: see `degrees`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Warmth {
+    /// How warm it is when it comes.
+    pub comes: f32,
+    /// The share of the gap to what is about it that it closes in a second. 0: it holds none, and is either cold or alight.
+    pub takes: f32,
+    /// The same for the gap to the grain beside it.
+    pub passes: f32,
+    /// Above this it is that instead, and below this that: as much of it as there was.
+    pub melts: Option<(f32, Stuff)>, pub freezes: Option<(f32, Stuff)>,
+    /// What is hotter than this goes into it with steam.
+    pub boils: Option<f32>,
+}
+/// The air down there.
+pub const AIR: f32 = 12.;
+const PLAIN: Warmth = Warmth { comes: AIR, takes: 0., passes: 0., melts: None, freezes: None, boils: None };
+const fn holds(takes: f32, passes: f32) -> Warmth { Warmth { takes, passes, ..PLAIN } }
+
+/// A grain on a body says how hot it is in steps of 4 degrees above the air. Up to `ALIGHT` that is all it is: as hot as a fire
+/// makes things that do not burn. Above it, it burns by itself, and only what has `tinder` ever does.
+pub const ALIGHT: u8 = 200;
+/// From here on it is as good as open fire to whatever it touches.
+pub const SEARING: u8 = 80;
+/// And from here on it can be seen to be hot.
+pub const SHINES: u8 = 100;
+pub fn degrees(heat: u8) -> f32 { AIR + heat as f32 * 4. }
+/// What it is to whatever it touches: anything hot enough is fire.
+pub fn acts(s: Stuff, heat: u8) -> Stuff { if heat >= SEARING { Stuff::Ember } else { s } }
+/// What a colour is when it is this hot, dull red to orange, and how much light it gives, 0 to 255. `grain.wgsl` says the same.
+pub fn shines(rgb: [u8; 3], heat: u8) -> Option<([u8; 3], u8)> {
+    let k = heat.min(ALIGHT).checked_sub(SHINES)? as f32 / (ALIGHT - SHINES) as f32;
+    let (a, b, u) = if k < 0.5 { ([96., 22., 16.], [204., 52., 18.], k * 2.) } else { ([204., 52., 18.], [255., 136., 40.], k * 2. - 1.) };
+    Some((std::array::from_fn(|i| { let (was, hot) = (rgb[i] as f32, a[i] + (b[i] - a[i]) * u); (was + (hot - was) * (0.4 + 0.6 * k)) as u8 }), (30. + 130. * k) as u8))
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Row {
     pub name: &'static str,
@@ -28,32 +64,35 @@ pub struct Row {
     /// Its light when it is a free grain, 0 to 255.
     pub glow: u8,
     pub flow: Option<Flow>,
+    pub warmth: Warmth,
 }
 
-const fn dry(name: &'static str, edge: f32, ball: f32, tinder: f32, gloss: u8) -> Row { Row { name, edge, ball, tinder, gloss, glow: 0, flow: None } }
-const fn wet(name: &'static str, tinder: f32, gloss: u8, glow: u8, flow: Flow) -> Row { Row { name, edge: 1., ball: 1., tinder, gloss, glow, flow: Some(flow) } }
+const fn dry(name: &'static str, edge: f32, ball: f32, tinder: f32, gloss: u8) -> Row { Row { name, edge, ball, tinder, gloss, glow: 0, flow: None, warmth: PLAIN } }
+const fn wet(name: &'static str, tinder: f32, gloss: u8, glow: u8, flow: Flow) -> Row { Row { name, edge: 1., ball: 1., tinder, gloss, glow, flow: Some(flow), warmth: PLAIN } }
 
 impl Stuff {
-    pub const ALL: [Stuff; 17] = { use Stuff::*; [Bone, Iron, Flesh, Cloth, Wood, Stone, Gold, Gem, Ember, Ether, Ash, Water, Blood, Oil, Tallow, Slag, Bile] };
+    pub const ALL: [Stuff; 18] = { use Stuff::*; [Bone, Iron, Flesh, Cloth, Wood, Stone, Gold, Gem, Ember, Ether, Ash, Water, Blood, Oil, Tallow, Slag, Bile, Ice] };
     pub const fn row(self) -> &'static Row {
         match self {
             Stuff::Bone => const { &dry("bone", 1.2, 1.4, 0.35, 1) },
-            Stuff::Iron => const { &dry("iron", 4., 2.2, 0., 7) },
+            Stuff::Iron => const { &Row { warmth: holds(0.35, 3.), ..dry("iron", 4., 2.2, 0., 7) } },
             Stuff::Flesh => const { &dry("flesh", 1., 1., 0.5, 0) },
             Stuff::Cloth => const { &dry("cloth", 1., 1., 1., 0) },
             Stuff::Wood => const { &dry("wood", 1.3, 1., 0.6, 0) },
-            Stuff::Stone => const { &dry("stone", 9., 6., 0., 1) },
-            Stuff::Gold => const { &dry("gold", 2.5, 2., 0., 11) },
-            Stuff::Gem => const { &dry("gemstone", 12., 8., 0., 14) },
-            Stuff::Ember => const { &Row { glow: 0, ..dry("ember", 1., 1., 0., 0) } },
+            Stuff::Stone => const { &Row { warmth: holds(0.05, 0.3), ..dry("stone", 9., 6., 0., 1) } },
+            Stuff::Gold => const { &Row { warmth: holds(0.45, 4.), ..dry("gold", 2.5, 2., 0., 11) } },
+            Stuff::Gem => const { &Row { warmth: holds(0.05, 0.6), ..dry("gemstone", 12., 8., 0., 14) } },
+            Stuff::Ember => const { &Row { glow: 0, warmth: Warmth { comes: 900., ..PLAIN }, ..dry("ember", 1., 1., 0., 0) } },
             Stuff::Ether => const { &Row { glow: 170, ..dry("ether", 1., 1., 0., 6) } },
             Stuff::Ash => const { &dry("ash", 1., 1., 0., 0) },
-            Stuff::Water => const { &wet("water", 0., 14, 0, Flow { lasts: 45., stands: 0.35, fuel: 0., rgb: [38, 62, 74] }) },
+            Stuff::Water => const { &Row { warmth: Warmth { freezes: Some((0., Stuff::Ice)), boils: Some(100.), ..holds(0.03, 0.) }, ..wet("water", 0., 14, 0, Flow { lasts: 45., stands: 0.35, fuel: 0., rgb: [38, 62, 74] }) } },
             Stuff::Blood => const { &wet("blood", 0., 10, 0, Flow { lasts: 60., stands: 0.6, fuel: 0., rgb: [92, 14, 20] }) },
             Stuff::Oil => const { &wet("lamp oil", 1., 13, 0, Flow { lasts: 180., stands: 0.4, fuel: 6., rgb: [58, 44, 18] }) },
             Stuff::Tallow => const { &wet("tallow", 0.9, 5, 0, Flow { lasts: 120., stands: 0.9, fuel: 4., rgb: [176, 160, 112] }) },
-            Stuff::Slag => const { &wet("slag", 0., 3, 235, Flow { lasts: 9., stands: 1., fuel: 0., rgb: [255, 112, 28] }) },
+            Stuff::Slag => const { &Row { warmth: Warmth { comes: 1200., ..PLAIN }, ..wet("slag", 0., 3, 235, Flow { lasts: 9., stands: 1., fuel: 0., rgb: [255, 112, 28] }) } },
             Stuff::Bile => const { &wet("bile", 0., 11, 60, Flow { lasts: 25., stands: 0.5, fuel: 0., rgb: [122, 168, 38] }) },
+            // It does not dry: it melts, and then that does. Nor does it stand deeper than the water it was.
+            Stuff::Ice => const { &Row { edge: 1.5, warmth: Warmth { comes: -30., melts: Some((0., Stuff::Water)), ..holds(0.03, 0.) }, ..wet("ice", 0., 12, 0, Flow { lasts: f32::INFINITY, stands: 0.35, fuel: 0., rgb: [138, 176, 194] }) } },
         }
     }
 }
@@ -69,9 +108,13 @@ pub enum Meet {
     Set(Stuff),
     /// The second is eaten away by the first.
     Eat,
+    /// The first, if it is hot, is cold at once, with steam, and brittle for a while.
+    Temper,
+    /// The first melts: into what, its row says.
+    Melt,
 }
 /// The whole of the chemistry. Either order may be asked for; the answer is told from the side of the row.
-pub const MEETINGS: [(Stuff, Stuff, Meet); 6] = {
+pub const MEETINGS: [(Stuff, Stuff, Meet); 9] = {
     use Stuff::*;
     [
         (Water, Ember, Meet::Quench),
@@ -80,6 +123,9 @@ pub const MEETINGS: [(Stuff, Stuff, Meet); 6] = {
         (Slag, Water, Meet::Set(Stone)),
         (Slag, Blood, Meet::Set(Stone)),
         (Bile, Iron, Meet::Eat),
+        (Iron, Water, Meet::Temper),
+        (Ice, Ember, Meet::Melt),
+        (Slag, Ice, Meet::Set(Stone)),
     ]
 };
 /// What happens where `a` and `b` touch, and whether `a` is the one the row is about.
@@ -88,7 +134,7 @@ pub fn meet(a: Stuff, b: Stuff) -> Option<(Meet, bool)> {
 }
 /// Whether a charge runs through it, and whether a foot slides on it.
 pub fn carries(s: Stuff) -> bool { matches!(s, Stuff::Water | Stuff::Blood | Stuff::Bile) }
-pub fn slick(s: Stuff) -> bool { matches!(s, Stuff::Oil | Stuff::Tallow) }
+pub fn slick(s: Stuff) -> bool { matches!(s, Stuff::Oil | Stuff::Tallow | Stuff::Ice) }
 /// Whether it sets light to what it touches.
 pub fn sears(s: Stuff) -> bool { matches!(s, Stuff::Slag | Stuff::Ember) }
 
@@ -105,6 +151,27 @@ mod tests {
             assert!(Stuff::ALL[..i].iter().all(|o| o.row().name != r.name), "two called {}", r.name);
             if let Some(f) = r.flow { assert!(f.lasts > 0. && f.stands > 0. && f.stands <= 1.); assert_eq!(f.fuel > 0., r.tinder > 0., "{s:?} burns or it does not"); }
         }
+    }
+
+    #[test]
+    fn what_melts_can_freeze_and_nothing_is_lost_by_it() {
+        for s in Stuff::ALL {
+            let (r, w) = (s.row(), s.row().warmth);
+            assert!(w.takes == 0. || r.tinder == 0., "{s:?} grows hot or it burns");
+            if let Some((at, into)) = w.melts {
+                let Some((under, back)) = into.row().warmth.freezes else { panic!("{into:?} never freezes") };
+                assert!(back == s && under <= at && w.comes < at, "{s:?}");
+                // It turns where it lies, so there has to be room for it there.
+                assert_eq!(into.row().flow.map(|f| f.stands), r.flow.map(|f| f.stands));
+                assert_eq!(meet(s, Stuff::Ember), Some((Meet::Melt, true)));
+            }
+            if let Some((_, into)) = w.freezes { assert!(into.row().warmth.melts.is_some_and(|m| m.1 == s)); }
+        }
+        for m in MEETINGS { if m.2 == Meet::Temper { assert!(m.0.row().warmth.takes > 0. && m.1.row().warmth.boils.is_some(), "{m:?}"); } }
+        assert!(shines([90; 3], SHINES - 1).is_none() && shines([90; 3], SHINES).unwrap().1 < shines([90; 3], ALIGHT).unwrap().1);
+        // The hand's own iron is told by its gloss.
+        for s in Stuff::ALL { assert_eq!(s.row().gloss == Stuff::Iron.row().gloss, s == Stuff::Iron, "{s:?}"); }
+        assert!(SEARING < SHINES && SHINES < ALIGHT);
     }
 
     #[test]

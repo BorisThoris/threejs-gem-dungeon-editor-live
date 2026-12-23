@@ -10,7 +10,8 @@ use crate::nav::clear;
 use crate::sim::angle_gap;
 use crate::state::*;
 use crate::tuning::ether::*;
-use crate::tuning::{DT, EYE_H, noise};
+use crate::tuning::{DT, EYE_H, heat::{BRITTLE_COSTS, LOOSE_COOLS}, noise};
+use gem_matter::bank::ALIGHT;
 use gem_matter::{Act, Can, Figure, GRAIN, Meet, Part, Plan, Stuff, V, Zone, able, anatomy, meet, plan, pose, span, strike, yaw};
 
 pub fn figure(kind: MobKind) -> Figure {
@@ -19,14 +20,21 @@ pub fn figure(kind: MobKind) -> Figure {
 }
 /// Whether a creature comes apart at all. The Keeper is one stone, and the Crown has rules of its own.
 pub fn parts(kind: MobKind) -> bool { matches!(kind, MobKind::Warden | MobKind::Bonehand | MobKind::Cutpurse | MobKind::Harrier | MobKind::Rat | MobKind::Husk) }
+/// What is left of its heat when it is fixed to a body: what burns goes out, and only what holds warmth keeps any.
+fn kept(s: Stuff, heat: u8) -> u8 { if heat > ALIGHT || s.row().warmth.takes <= 0. { 0 } else { heat } }
+/// Whether it can take fire. The Warden is iron, and what fire there is in it is its own.
+pub fn burnable(kind: MobKind) -> bool { parts(kind) && kind != MobKind::Warden }
 /// Ether in a whole creature. The Warden's keeps little, or it would be a well.
 fn worth(f: Figure) -> f32 { match f { Figure::Warden => 5., Figure::Rat => 2., Figure::Harrier => 16., Figure::Bonehand | Figure::Ironhand | Figure::Cutpurse => 12., _ => 0. } }
 /// What a fire may take from the player: never anything a floor needs. (A chest is wood too.)
 pub fn flammable(kind: ThingKind) -> bool { use ThingKind::*; matches!(kind, Barrel | Crate | Table | Shelf | Banner | Web) }
 /// What is in one place on a body.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Skin { pub rgb: [u8; 3], pub stuff: Stuff, pub held: bool, /// 0 cold, 255 burning.
-    pub heat: u8, pub glow: u8, pub worth: f32 }
+pub struct Skin { pub rgb: [u8; 3], pub stuff: Stuff, pub held: bool, /// How hot, in the steps of `bank::degrees`: to 200 it is only that, above it is alight.
+    pub heat: u8, pub glow: u8, /// Quenched, and brittle for so much longer.
+    pub frail: u8, pub worth: f32 }
+// There are fourteen thousand of them on the Warden.
+const _: () = assert!(size_of::<Skin>() == 12);
 impl Skin {
     /// The grain that was in this place, by itself again.
     pub(crate) fn loose(&self, x: f32, y: f32, h: f32, v: (f32, f32, f32), iron: bool) -> Grain { Grain { iron, heat: self.heat as f32 / 255., worth: self.worth, ..Grain::new(x, y, h, v, self.rgb, self.stuff, Mind::Fly) } }
@@ -38,7 +46,8 @@ pub struct Body { pub skin: Vec<Skin>, pub left: u32, /// Grains held and places
     zones: [u32; Zone::COUNT], whole: [u32; Zone::COUNT], /// Of what it wears: grains left, and grains there were.
     pub worn: u32, pub clad: u32, /// How much of what runs in it is still to come out, in drops.
     pub leak: f32, /// Grains alight.
-    pub hot: u32, /// Grains taken in since it was last said.
+    pub hot: u32, /// Grains that are hot or brittle without burning, when they were last looked at; and harm done by what it wears.
+    pub warm: u32, pub(crate) roast: f32, /// Grains taken in since it was last said.
     knit: u32, /// Goes up whenever anything in it changes, and never down: see `changed`.
     pub rev: u32, /// The `rev` at which each `BLOCK` of places last changed.
     stamps: Vec<u32> }
@@ -67,16 +76,18 @@ impl Body {
     #[inline]
     pub(crate) fn drop(&mut self, p: &gem_matter::Slot, i: usize) -> Skin {
         let s = self.skin[i];
-        if s.held { self.touch(i); self.skin[i].held = false; self.skin[i].heat = 0; self.left -= 1; self.zones[p.zone as usize] -= 1; self.worn -= p.worn as u32; if s.heat > 200 { self.hot -= 1; } }
+        if s.held { self.touch(i); self.skin[i].held = false; (self.skin[i].heat, self.skin[i].frail) = (0, 0); self.left -= 1; self.zones[p.zone as usize] -= 1; self.worn -= p.worn as u32; if s.heat > 200 { self.hot -= 1; } }
         s
     }
     fn take(&mut self, p: &Plan, i: usize, g: &Grain) {
         if self.skin[i].held { return; }
-        self.put(p, i, Skin { rgb: g.rgb, stuff: g.stuff, held: true, heat: 0, glow: if g.stuff == Stuff::Ether { 200 } else { 0 }, worth: g.worth });
+        self.put(p, i, Skin { rgb: g.rgb, stuff: g.stuff, held: true, heat: kept(g.stuff, (g.heat * 255.) as u8), frail: 0, glow: if g.stuff == Stuff::Ether { 200 } else { 0 }, worth: g.worth });
     }
     /// A place that was empty is not.
     fn put(&mut self, p: &Plan, i: usize, s: Skin) {
-        self.skin[i] = Skin { held: true, heat: 0, ..s };
+        // Warm it may be; what burns goes out.
+        self.skin[i] = Skin { held: true, heat: kept(s.stuff, s.heat), ..s };
+        self.warm += (self.skin[i].heat > 0 || s.frail > 0) as u32;
         self.left += 1;
         self.zones[p.slots[i].zone as usize] += 1;
         self.worn += p.slots[i].worn as u32;
@@ -91,7 +102,14 @@ impl Body {
     /// How much of a zone is still there, 0 to 1.
     pub fn share(&self, z: Zone) -> f32 { let n = self.whole[z as usize]; if self.skin.is_empty() || n == 0 { 1. } else { self.zones[z as usize] as f32 / n as f32 } }
     pub(crate) fn light(&mut self, i: usize) { self.skin[i].heat = 255; self.hot += 1; self.touch(i); }
-    pub(crate) fn douse(&mut self) { for i in 0..self.skin.len() { if self.skin[i].heat > 0 { self.skin[i].heat = 0; self.touch(i); } } self.hot = 0; }
+    /// A place grows warmer or cooler, or less brittle. Whoever draws it is only told of what can be seen.
+    pub(crate) fn warms(&mut self, i: usize, heat: u8, frail: u8) {
+        if self.skin[i].heat / 8 != heat / 8 { self.touch(i); }
+        (self.skin[i].heat, self.skin[i].frail) = (heat, frail);
+        self.warm = self.warm.max(1);
+    }
+    /// No more fire on it.
+    pub(crate) fn douse(&mut self) { for i in 0..self.skin.len() { if self.skin[i].heat > ALIGHT { self.skin[i].heat = 0; self.touch(i); } } self.hot = 0; }
     /// What no longer hangs on the heart, in `out`.
     fn loose(&self, l: &Lean, f: &mut Flood, out: &mut Vec<u32>) {
         // One bit for each place that is held and not yet reached: all of a big one fits where the processor is quickest.
@@ -119,7 +137,7 @@ fn lean(f: Figure) -> &'static Lean {
     ALL[f as usize].get_or_init(|| {
         let plan = plan(f);
         let each = worth(f) / plan.slots.len() as f32;
-        let mut l = Lean { plan, at: plan.slots.iter().map(|s| s.at).collect(), runs: vec![], heart: vec![], whole: [0; Zone::COUNT], clad: plan.slots.iter().filter(|s| s.worn).count() as u32, skin: plan.slots.iter().map(|s| Skin { rgb: s.rgb, stuff: s.stuff, held: true, heat: 0, glow: s.glow, worth: each }).collect() };
+        let mut l = Lean { plan, at: plan.slots.iter().map(|s| s.at).collect(), runs: vec![], heart: vec![], whole: [0; Zone::COUNT], clad: plan.slots.iter().filter(|s| s.worn).count() as u32, skin: plan.slots.iter().map(|s| Skin { rgb: s.rgb, stuff: s.stuff, held: true, heat: 0, glow: s.glow, frail: 0, worth: each }).collect() };
         for (i, s) in plan.slots.iter().enumerate() {
             match l.runs.last_mut() { Some(r) if r.0 == s.part => r.2 += 1, _ => l.runs.push((s.part, i as u32, i as u32 + 1)) }
             if s.zone == Zone::Heart { l.heart.push(i as u16); }
@@ -340,7 +358,7 @@ impl World {
             let (mut left, mut k) = (budget, 0);
             while k < n && left > 0. {
                 let i = s.order[k] as u32 as usize;
-                let hard = if slots[i].worn || blow.built { let r = skin[i].stuff.row(); if matches!(cut, Cut::Ball { .. }) { r.ball } else { r.edge } } else { 1. };
+                let hard = if slots[i].worn || blow.built { let r = skin[i].stuff.row(); if skin[i].frail > 0 { BRITTLE_COSTS } else if matches!(cut, Cut::Ball { .. }) { r.ball } else { r.edge } } else { 1. };
                 left -= hard;
                 if slots[i].worn { stopped += hard; }
                 k += 1;
@@ -510,6 +528,7 @@ impl World {
         self.wet_step();
         self.flames();
         self.smoulder();
+        self.heat_step();
         self.pull();
         self.mend();
         // A dry lamp drinks.
@@ -606,9 +625,10 @@ impl World {
                     let floor = self.heap(g.x, g.y) + GRAIN * 0.5;
                     if g.h <= floor {
                         g.h = floor;
+                        if g.heat > 0.3 { self.lands(&mut g); }
                         // What runs does not lie there as a grain: it joins what is on the floor, or starts a pool.
                         if g.stuff.row().flow.is_some() && g.worth <= 0. { self.pour(g.stuff, g.x, g.y, crate::tuning::wet::DROP); self.grains.swap_remove(k); continue; }
-                        if matches!(self.floor.tile(g.x, g.y), Tile::Water) { g.heat = 0.; if g.worth <= 0. { gone = true; } }
+                        if self.wades(g.x, g.y) { g.heat = 0.; if g.worth <= 0. { gone = true; } }
                         if g.vh < -1.8 { g.vh *= -0.22 - 0.2 * whim(k); g.vx *= 0.55; g.vy *= 0.55; }
                         else if g.vx.abs() + g.vy.abs() > 0.5 { g.vh = 0.; g.vx *= 0.8; g.vy *= 0.8; }
                         else {
@@ -622,6 +642,7 @@ impl World {
                 }
                 Mind::Lie | Mind::Creep => {
                     g.pinned = g.worth > 0. && d < beam && ahead > d * narrow && self.seen(g.x, g.y);
+                    if g.heat > 0. && g.heat <= 0.8 { g.heat = (g.heat - LOOSE_COOLS * 8. * DT).max(0.); }
                     // Alight, it lasts about a second more.
                     if g.heat > 0.8 { g.heat += 8. * DT * (0.6 + 0.6 * whim(k)); if g.heat > 1.6 { self.lift(k); gone = true; } }
                     else if g.worth <= 0. { if g.t > DUST_LASTS * (0.6 + 0.8 * whim(k)) { self.lift(k); gone = true; } }
@@ -822,7 +843,9 @@ impl World {
         for k in (beat % 4..self.grains.len()).step_by(4) {
             let g = self.grains[k];
             if g.h > 0.6 || g.x < a.0 || g.x > b.0 || g.y < a.1 || g.y > b.1 || g.mind == Mind::Reel || g.heat > 0.8 || !self.hot(g.x, g.y) { continue; }
-            self.grains[k].heat += g.stuff.row().tinder * 4. * DT * 2.;
+            let r = g.stuff.row();
+            // What does not burn only grows hot.
+            if r.tinder > 0. { self.grains[k].heat += r.tinder * 4. * DT * 2.; } else if r.warmth.takes > 0. { self.grains[k].heat += (ALIGHT as f32 / 255. - g.heat) * r.warmth.takes * 4. * DT * 2.; }
         }
     }
     /// A thing that fire has had all of.
@@ -836,7 +859,7 @@ impl World {
 
     /// Puts fire to a creature at a height, or all over its feet.
     pub(crate) fn kindle(&mut self, m: &mut Mob, h: f32) {
-        if !parts(m.kind) || m.kind == MobKind::Warden || m.mode == Mode::Dead { return; }
+        if !burnable(m.kind) || m.mode == Mode::Dead { return; }
         if m.body.skin.is_empty() { m.body = Body::of(m.figure(), true, m.body.rev); }
         let p = plan(m.figure());
         let mut pose = std::mem::take(&mut self.sim.pose);
@@ -1006,9 +1029,12 @@ impl World {
             for (s, k) in b.skin.iter().zip(&p.slots) { zones[k.zone as usize] += s.held as u32; }
             let (left, hot) = (b.skin.iter().filter(|s| s.held).count() as u32, b.skin.iter().filter(|s| s.held && s.heat > 200).count() as u32);
             if (zones, left, hot) != (b.zones, b.left, b.hot) { return Err(format!("{:?} {}: holds {left} ({hot} hot) in {zones:?}, says {} ({}) in {:?}", m.kind, m.id, b.left, b.hot, b.zones)); }
+            if let Some(s) = b.skin.iter().find(|s| if s.stuff.row().tinder > 0. { s.heat > 0 && s.heat <= ALIGHT } else { s.heat > ALIGHT }) { return Err(format!("{:?} {} has {s:?}", m.kind, m.id)); }
+            if b.warm == 0 && b.skin.iter().any(|s| s.held && (s.heat > 0 && s.heat <= ALIGHT || s.frail > 0)) { return Err(format!("{:?} {} is warm and does not know it", m.kind, m.id)); }
             if m.mode == Mode::Dead && left > 0 { return Err(format!("{:?} {} is dead and holds {left}", m.kind, m.id)); }
         }
         self.pools.audit()?;
+        if let Some(c) = self.pools.cells.iter().find(|c| { let p = self.pools.spot(c.at); self.floor.tile(p.0, p.1) == Tile::Water && c.stuff.row().warmth.melts.is_none() }) { return Err(format!("{c:?} lies in standing water")); }
         let mut heaps = vec![0u32; self.sim.heaps.len()];
         for (k, g) in self.grains.iter().enumerate() {
             if ![g.x, g.y, g.h, g.vx, g.vy, g.vh, g.heat, g.t, g.worth].iter().all(|v| v.is_finite()) { return Err(format!("grain {k}: {g:?}")); }

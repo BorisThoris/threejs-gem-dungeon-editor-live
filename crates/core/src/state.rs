@@ -178,7 +178,9 @@ pub enum Ev {
     KeeperSwing, KeeperKneels, KeeperRises, ReaperComes, ReaperStrikes,
     /// n: the new alarm.
     AlarmUp, /// n: the heat band reached, 1..=4.
-    HeatUp, Descend, FloorStart, Win, Lose, DeedDone, Notice,
+    HeatUp, Descend, FloorStart, Win, Lose, DeedDone, /// Water goes to ice. n: how many cells.
+    Freeze, /// Ice is broken. n: how many grains of it.
+    Crack, Notice,
 }
 
 /// One step's worth of intent, filled in by the shell. The booleans past `sprint` are true for one step per press.

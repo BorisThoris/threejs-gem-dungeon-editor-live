@@ -21,7 +21,7 @@ pub mod sdf;
 mod space;
 pub mod vermin;
 
-pub use anatomy::{Can, able, anatomy};
+pub use anatomy::{Can, able, anatomy, chills};
 pub use bank::{Meet, meet};
 pub use space::*;
 use std::sync::OnceLock;
@@ -39,7 +39,8 @@ pub enum Stuff { Bone, Iron, Flesh, Cloth, Wood, Stone, Gold, Gem, Ember, Ether,
     Water, Blood, Oil, /// What the dead have for blood. It burns.
     Tallow, /// The Warden's: iron that has not set.
     Slag, /// A Harrier's. It eats iron.
-    Bile }
+    Bile, /// Water that has frozen, and lies where the water lay.
+    Ice }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 #[repr(u8)]
