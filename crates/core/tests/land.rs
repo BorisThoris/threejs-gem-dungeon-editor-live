@@ -52,6 +52,27 @@ fn above() -> World { let mut w = World::above(7, Delver::ALL[0]); w.events.clea
 fn stand(w: &mut World, at: (f32, f32), to: (f32, f32)) { let p = &mut w.player; (p.x, p.y, p.px, p.py) = (at.0, at.1, at.0, at.1); p.face = (to.1 - at.1).atan2(to.0 - at.0); }
 
 #[test]
+fn the_hollow_behind_the_fall_is_dry_and_can_be_walked_to() {
+    let f = Floor::land(LAND);
+    let d = walked(&f, &[STATUE]);
+    let rim = f.ground_at(77., 21.5);
+    for y in 13..=14 { for x in 76..=79 {
+        let i = id(&f, (x as f32 + 0.5, y as f32 + 0.5));
+        assert!(country::behind(x, y) && f.ceil[i] < SKY && f.over[i] > f.ceil[i], "no roof at {x},{y}");
+        assert!(d[i] < u16::MAX, "no way to {x},{y}");
+        assert!((f.ground[i] - country::BEHIND_H).abs() < 0.01 && f.ground[i] > rim, "{} at {x},{y}, the rim is {rim}", f.ground[i]);
+    } }
+    // The stream's bed goes nowhere uphill.
+    let n = 200; let mut last = f32::MAX;
+    for k in 0..=n {
+        let t = k as f32 / n as f32 * 3.; let i = (t as usize).min(2); let (a, b) = (country::STREAM[i + 2], country::STREAM[i + 3]);
+        let g = f.ground[id(&f, (a.0 + (b.0 - a.0) * (t - i as f32), a.1 + (b.1 - a.1) * (t - i as f32)))];
+        if k > 40 { assert!(g <= last + 0.05, "uphill at {k}: {last} to {g}"); }
+        last = last.min(g).max(if k <= 40 { g } else { f32::MIN });
+    }
+}
+
+#[test]
 fn a_run_is_begun_in_a_few_strides() {
     let mut w = above();
     for k in 0..240 {
@@ -82,7 +103,7 @@ fn a_blade_opens_each_way_out() {
             let off = |w: &World| (w.player.x - beyond.0).hypot(w.player.y - beyond.1);
             // Six seconds: a stump has to be leaned on before it gives, and the slowest took 4.4.
             // Straight on, and back to the middle of the gap when something pushes them out of it, as anybody would.
-            let (c, n) = (aim.unwrap().cos(), aim.unwrap().sin());
+            let (c, n) = (w.player.face.cos(), w.player.face.sin());
             for _ in 0..360 {
                 let aside = ((at.1 - w.player.y) * c - (at.0 - w.player.x) * n).clamp(-0.5, 0.5);
                 w.step(&Input { mx: c - n * aside, my: n + c * aside, aim, ..Default::default() });
@@ -135,7 +156,7 @@ fn each_way_goes_both_ways() {
         if by > 0 {
             assert_ne!(f.rooms[f.room_of(f.start.0, f.start.1) as usize].kind, RoomKind::Start);
 let off = |m: &Mob| (m.x - f.start.0).hypot(m.y - f.start.1);
-            for m in w.mobs.iter().filter(|m| m.fightable() && off(m) < 5.) { panic!("seed {seed} way {by}: a {:?} waits {:.1} from the stair", m.kind, off(m)); }
+            if let Some(m) = w.mobs.iter().find(|m| m.fightable() && off(m) < 5.) { panic!("seed {seed} way {by}: a {:?} waits {:.1} from the stair", m.kind, off(m)); }
             near.extend(w.mobs.iter().filter(|m| m.kind == MobKind::Warden).map(|m| off(m) as i32));
         }
         let again = World::resume(w.checkpoint()).expect("loads");
