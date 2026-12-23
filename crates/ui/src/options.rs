@@ -41,7 +41,7 @@ const WORDS: [(&str, &str); 16] = [
     ("Running is a switch", "Press once to run, again to walk. Off means hold."),
     ("Touch controls", "Shows the stick and buttons even with keys or a pad to hand."),
     ("Field of view", "How much you see at once. Wider makes far things smaller."),
-    ("Head bob", "The view rocks with each step."),
+    ("Head bob", "The view rocks with each step, leans as you sidestep and widens as you run."),
     ("Look speed", "How fast the view turns, by mouse, stick or finger."),
     ("Look upside down", "Up looks down, and down looks up."),
     ("Reduced motion", "Pictures fade instead of pouring. What is spilt, and the bar below, hold still."),
