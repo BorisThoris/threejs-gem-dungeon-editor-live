@@ -495,9 +495,11 @@ mod tests {
     #[test]
     fn no_shader_takes_direct3d_long() {
         const LIMIT: usize = 10_000;
-        // Those that were over it already, as big as they were. They may shrink. `level` was let up from 55 000 to 58 000 when fall6's
-        // roofs came into it (56 909); asking noise for its four corners at once would bring it to some 38 000.
-        let known = |name: &str, entry: &str| match (name, entry) { ("level", "fs") => 58_000, ("ether pour", "vs") => 41_000, ("compose above", "fs") => 31_000, _ => LIMIT };
+        // Those that were over it already, as big as they were. They may shrink. `level` has 59 899 since the roofs, slopes and worn rock came
+        // into it, which ask `noise` more often; the land's program has 39 266 since heights are read with more room, which is written out
+        // wherever one asks, and works its light out twice, once for what water mirrors. Both come down again once `noise` asks for its
+        // four corners at once: that alone took a third off `level`.
+        let known = |name: &str, entry: &str| match (name, entry) { ("level", "fs") => 60_500, ("ether pour", "vs") => 41_000, ("compose above", "fs") => 40_000, _ => LIMIT };
         let sizes: Vec<_> = translated().into_iter().map(|(name, entry, text)| (name, entry, written_out(&text))).collect();
         // Seen with `-- --nocapture`.
         for (name, entry, n) in &sizes { println!("{n:6} {name}/{entry}"); }
