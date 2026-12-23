@@ -156,6 +156,7 @@ impl Reel {
 ///     at X Y | to X Y (look there) | pitch P | wait S | hit | strike (and no longer than the blow itself) | draw (the pistol) | shoot | shove | hold (the guards stand still from here on) | free
 ///     gear DULL [plates] [crack] (0 to 1 of every edge gone, a suit on, the glass gone) | wield Sword|Spear|Axe|..
 ///     wound Bleed|Chill|Burn|Arm|Leg|Poison HOW (0 to 1)
+///     slab [STUFF STUFF STUFF]
 ///     limb Hands|Legs|Skin|Blood STUFF HOW (0 to 1) [HEAT (to 200) [SECONDS BRITTLE]]
 ///     edge Bone|Stone|Gem|Oil|Bile|.. (bound to the blade in hand, or what it is wet with) | store Bone N (to bind) | power Set|Draw|Mend (worked; wait a moment after)
 ///     guard X Y [clad] | beast Warden X Y (any kind) | till Kneel (until one of them does that, for 20 s at most) | asleep (all of them) | rubble X Y | clear (nobody) | strip LegL,ArmR,.. | pour Water X Y | light X Y | wisp X Y (cold: what is wet under it freezes) | blade (fire on it) | pond X Y (standing water, three tiles across) | ether (no powder, a full purse)
@@ -220,6 +221,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "clear" => world.mobs.clear(),
             "gear" => world.lab_gear(n(1), w.contains(&"plates"), w.contains(&"crack")),
             "wound" => { let a = gem_core::wounds::Ail::ALL.into_iter().find(|a| format!("{a:?}") == w[1]).unwrap_or_else(|| panic!("no wound called {}", w[1])); world.lab_wound(a, n(2)); secs = 0.02; }
+            "slab" => { let (x, y) = (world.player.x + world.player.face.cos() * 1.1, world.player.y + world.player.face.sin() * 1.1); let what: Vec<_> = (1..w.len()).map(stuff).collect(); world.lab_slab(x, y, &what); secs = 0.02; }
             "limb" => { let p = gem_core::limbs::Place::ALL.into_iter().find(|p| format!("{p:?}") == w[1]).unwrap_or_else(|| panic!("no place called {}", w[1])); world.lab_limb(p, stuff(2), n(3)); world.lab_limb_is(p, w.get(4).map_or(0., |v| v.parse().expect("how hot")), w.get(5).map_or(0., |v| v.parse().expect("how brittle"))); secs = 0.02; }
             "wield" => { let a = *gem_core::Weapon::ALL.iter().find(|a| format!("{a:?}") == w[1]).expect("a weapon"); world.equip(a); secs = 0.8; }
             "strip" => { let of: Vec<_> = gem_matter::Zone::ALL.into_iter().filter(|z| w[1].split(',').any(|n| n == format!("{z:?}"))).collect(); for m in &mut world.mobs { m.strip(&of); } }

@@ -727,6 +727,8 @@ impl World {
         self.powers_step();
         self.wounds_step();
         self.limbs_step();
+        self.slab_step();
+        self.stews_step();
         // A dry lamp drinks.
         let p = &mut self.player;
         if p.lamp_up && p.oil < 1. && p.ether > 0. { p.oil = 1.; p.ether = (p.ether - LAMP_DRINKS * DT).max(0.); }

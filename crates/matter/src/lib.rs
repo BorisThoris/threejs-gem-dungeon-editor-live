@@ -156,6 +156,8 @@ figures! {
     Olm Chiton
     /// What is rooted in the open, what is left of a tree, and what lies beside that: see `green`.
     Oak Pine Birch Bush Stump Log
+    /// A slab at a rest, with three stuffs lying open on it.
+    Bench
 }
 impl Figure {
     /// The `n`th look after this one: `Figure::Bones0.look(2)`, `Figure::DoorTimber.look(biome)`.
@@ -212,7 +214,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         Vagrant | Robber | Ratcatcher | Courier | Pilgrim => delvers::build(m, f, act, t),
         DoorTimber | DoorStone | DoorMoss | DoorCistern | DoorEmber | DoorBone | DoorVault | Bars | Grate | Frame => doors::build(m, f),
         ArmLantern | ArmSword | ArmSpear | ArmAxe | ArmPistol | ArmBlunderbuss | ArmShove => { m.within(hands::place(f), R::ID, |m| hands::build(m, f, act, t)); }
-        Forge | Anvil | Tub | Cask | Cauldron | Sac => works::build(m, f, act, t),
+        Forge | Anvil | Tub | Cask | Cauldron | Sac | Bench => works::build(m, f, act, t),
         OreIron | OreGold | OreCrystal => ores::build(m, f),
         Sluice | Post | Lamp | Cleat | Boards => holds::build(m, f, act, t),
         Oak | Pine | Birch | Bush | Stump | Log => green::build(m, f),

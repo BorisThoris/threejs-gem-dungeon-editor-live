@@ -162,6 +162,8 @@ pub struct World {
     /// Grass, and what is rooted in the open.
     pub green: crate::green::Green,
     /// How this run goes between the place above and what is under it.
+    /// What lies open at a rest.
+    pub slab: crate::slab::Slab,
     pub ways: crate::ways::Ways,
     pub(crate) sim: crate::sim::Hidden,
 }

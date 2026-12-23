@@ -237,7 +237,7 @@ impl World {
 fn capital(s: &str) -> String { let mut c = s.chars(); c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect()) }
 
 /// The colour of a stuff by itself, for an edge of it and what comes off that.
-pub fn edge_rgb(s: Stuff) -> [u8; 3] { s.hone().map(|h| h.rgb).or(s.row().flow.map(|f| f.rgb)).unwrap_or([150, 156, 166]) }
+pub fn edge_rgb(s: Stuff) -> [u8; 3] { s.hone().map(|h| h.rgb).or(s.row().flow.map(|f| f.rgb)).or(s.row().grows.map(|g| g.rgb)).unwrap_or([150, 156, 166]) }
 
 /// Repaints the blade of a hand with what is bound to it. `edge`: the places along it, in an order that is the same every
 /// time; `flat`: all the rest of its iron.

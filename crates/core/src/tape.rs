@@ -341,7 +341,7 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
     let part = |name: &'static str, go: &dyn Fn(&mut Sum)| { let mut h = Sum::new(); go(&mut h); (name, h.0) };
     // Every field by name, so that a new one has to be thought of here. Those with an underscore are left out for the reasons above.
     let World { seed: _, cycle: _, delver: _, floor: f, depth: _, phase: _, phase_t: _, time: _, dwell: _, grains: _, fires: _, building: _, pools: _, props: _, lost: _, stores, met: _, fallen, growth: _, life, sky, green, player: p, mobs: _,
-        lights: _, alarm: _, heat: _, warden_says: _, toll: _, prompt: _, secrets, notice: _, notice_at: _, mapped: _, lore: _, arena: _, boss: _, memory: _, stats: _, ended_by: _, deeds: _, events: _, tread: _, traces: _, smoke: _, ways, sim: s } = w;
+        lights: _, alarm: _, heat: _, warden_says: _, toll: _, prompt: _, secrets, notice: _, notice_at: _, mapped: _, lore: _, arena: _, boss: _, memory: _, stats: _, ended_by: _, deeds: _, events: _, tread: _, traces: _, smoke: _, ways, sim: s, slab } = w;
     vec![
         part("run", &|h| {
             h.i(&[w.seed as i32, w.cycle as i32, w.depth as i32, w.delver as i32, w.phase as i32, w.toll, w.stats.taken, w.stats.spent, w.stats.lives_lost, w.stats.kills, w.stats.rooms]);
@@ -369,6 +369,7 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             h.n(p.craft.power as u64); h.f(&[p.craft.held]); h.b(&[p.craft.turned]);
             // Only what there is of it, so that a tape from before there were debts still holds.
             if p.owed > 0 { h.i(&[p.owed]); }
+            for (s, n) in slab.heaps.iter().flatten() { h.i(&[*s as i32, *n as i32]); }
             for (at, l) in p.limbs.all() { h.i(&[at as i32, l.stuff as i32, l.left as i32]); h.f(&[l.heat, l.frail]); }
         }),
         part("creatures", &|h| for m in &w.mobs {

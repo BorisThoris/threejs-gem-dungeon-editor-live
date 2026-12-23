@@ -36,6 +36,8 @@ pub struct Hidden {
     pub force: Option<gem_matter::arms::Force>,
     /// While a shove lands that does harm. See `crate::limbs`.
     pub fist: bool,
+    /// Seconds for which two stuffs in the player have been at each other. See `crate::within`.
+    pub brews: f32,
     /// Grains lying in each eighth of a tile, tiles where the wandering ones are (how many, what they come to), and scratch.
     pub heaps: Vec<u16>, pub crowd: Vec<ether::Crowd>, /// By tile: its place in `crowd` and one, and whether the player sees it (0 not asked, 1 no, 2 yes).
     pub spot: Vec<u16>, pub view: Vec<u8>, /// What the grains on their way to the purse come to.
@@ -101,7 +103,7 @@ impl World {
         let mut w = World {
             seed, cycle: 0, delver, floor, depth: 1, phase: Phase::Play, phase_t: 0., time: 0., dwell: 0.,
             player, grains: vec![], fires: vec![], building: Default::default(), pools: Default::default(), props: vec![], lost: vec![], stores: vec![], met: 0, fallen: vec![], growth: Default::default(), life: Default::default(), mobs: vec![], lights: vec![], secrets: Default::default(), alarm: 0., heat: 0., warden_says: "", toll: 0, prompt: None, notice: String::new(), notice_at: -99.,
-            mapped: false, lore: lore_for(seed), arena: None, boss: None, memory: None, stats: Stats::default(), ended_by: "", deeds: vec![], events: vec![], tread: Default::default(), traces: Default::default(), smoke: Default::default(), ways: Default::default(), sky: crate::sky::Sky::new(seed), green: Default::default(), sim: Hidden::default(),
+            slab: Default::default(), mapped: false, lore: lore_for(seed), arena: None, boss: None, memory: None, stats: Stats::default(), ended_by: "", deeds: vec![], events: vec![], tread: Default::default(), traces: Default::default(), smoke: Default::default(), ways: Default::default(), sky: crate::sky::Sky::new(seed), green: Default::default(), sim: Hidden::default(),
         };
         w.sim.lore_seed = seed;
         w.know(Item::Bomb);
@@ -156,6 +158,7 @@ impl World {
         self.sim.heaps.clear();
         self.fires.clear();
         self.props.clear();
+        self.slab = Default::default();
         self.lost.clear();
         self.pools = crate::wet::Pools::dry(&self.floor, self.pools.rev);
         self.senses_open();
@@ -593,7 +596,7 @@ impl World {
         if fire && !shove { self.light_blade(); }
         if !shove { self.swept(reach, arc.to_radians(), any); }
         self.sim.fist = false;
-        if shove { self.fist_wears(any, reach); }
+        if shove { self.fist_wears(any, reach); if !any { self.slab_thrown(); } }
     }
 
     /// One charge, `balls` straight lines. A ball stops in the first thing it meets: a body, a barrel, a wall.
@@ -698,6 +701,7 @@ impl World {
         if self.time < self.player.safe_until || self.phase != Phase::Play { return; }
         self.lose(power(self.cycle).min(self.player.lives), by, fx, fy);
         self.ails(crate::wounds::Ail::Burn, crate::tuning::wounds::FIRE_BURNS);
+        self.limbs_scorched();
     }
     fn lose(&mut self, n: i32, by: &'static str, fx: f32, fy: f32) {
         let p = &mut self.player;
@@ -776,6 +780,7 @@ impl World {
             // The anvil beside it is for edges; what goes into the fire itself is the arm, if there is as much as that takes.
             Forge if t.on => match self.offers_mould() { Some((text, true)) => (text, true), short => self.offers_edge(false).map(|e| (e, true)).or_else(|| Some((self.offers_coals()?, true))).or(short)? },
             Anvil => (self.offers_edge(false)?, true),
+            Bench => self.slab_says()?,
             Brazier => ("Light the brazier".into(), true),
             Font if !t.on => if p.lives < p.max_lives || p.wounds.any() { ("Drink from the font".into(), true) } else { ("The font is full. So are you".into(), false) },
             Lectern if !t.on && t.puzzle == Puzzle::Memory => ("Touch the lectern and watch the plates".into(), self.memory.as_ref().is_none_or(|m| !m.playing)),
@@ -911,6 +916,7 @@ impl World {
             }
             Brazier if t.on && self.player.wounds.shows(crate::wounds::Ail::Bleed) => self.treat(crate::wounds::Treatment::Sear),
             Brazier if t.on && self.offers_edge(true).is_some() => self.bind_edge(),
+            Bench => self.slab_takes(),
             Brazier if t.on && self.offers_coals().is_some() => self.hold_in_coals(),
             Forge if self.moulds().is_some_and(|m| m.3) => self.mould(),
             Forge if self.bindable().is_none() && self.offers_coals().is_some() => self.hold_in_coals(),

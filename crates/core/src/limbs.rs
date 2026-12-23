@@ -55,7 +55,13 @@ impl Limbs {
     /// What it all weighs beyond what flesh would there, in grains of stone. Below 0 for who is lighter than flesh.
     pub fn weighs(&self) -> f32 { self.all().map(|(_, l)| l.left as f32 * (l.stuff.weighs() - Stuff::Flesh.weighs())).sum() }
     /// How much further the player's steps are heard, for that.
-    pub fn loud(&self) -> f32 { 1. + CLANKS * (self.weighs() / (TAKES as f32 * (Stuff::Iron.weighs() - Stuff::Flesh.weighs()))).max(0.) }
+    pub fn loud(&self) -> f32 {
+        // What grows swallows a step on a body as it does on the floor.
+        let hush = self.all().filter_map(|(_, l)| Some(l.stuff.row().grows?.hush * l.share())).fold(0., f32::max);
+        (1. + CLANKS * (self.weighs() / (TAKES as f32 * (Stuff::Iron.weighs() - Stuff::Flesh.weighs()))).max(0.)) * (1. - hush)
+    }
+    /// What runs out of the player where they are open.
+    pub fn bleeds(&self) -> Stuff { self.of(Place::Blood).map_or(Stuff::Blood, |l| l.stuff) }
     /// Changes whenever what it looks like does.
     pub fn look(&self) -> u64 { self.0.iter().fold(0u64, |n, l| n.wrapping_mul(0x9e37_79b9_7f4a_7c15).wrapping_add(l.map_or(0, |l| 1 + l.stuff as u64 | (l.left as u64).div_ceil(8) << 8 | (l.heat as u64 / 8) << 16 | ((l.frail > 0.) as u64) << 24))) }
 
@@ -78,31 +84,34 @@ impl Limbs {
     }
 }
 
-fn whim(i: usize, k: u32) -> f32 { ((i as u32 ^ k.wrapping_mul(0x85eb_ca6b)).wrapping_mul(0x9e37_79b1) >> 16) as f32 / 65536. }
+pub(crate) fn whim(i: usize, k: u32) -> f32 { ((i as u32 ^ k.wrapping_mul(0x85eb_ca6b)).wrapping_mul(0x9e37_79b1) >> 16) as f32 / 65536. }
 /// How a stuff looks there, for a grain that was `was`: its own colour, with the light and dark of the arm still in it.
-fn tint(l: &Limb, was: [u8; 3], i: usize) -> ([u8; 3], u8) {
+pub(crate) fn tint(l: &Limb, was: [u8; 3], i: usize) -> ([u8; 3], u8) {
     let lum = was.iter().map(|c| *c as f32).sum::<f32>() / 765.;
     let k = (0.45 + 1.6 * lum).min(1.25) * (0.88 + 0.24 * whim(i, 5));
     let pale = if l.frail > 0. { 0.35 } else { 0. };
     let rgb = edge_rgb(l.stuff).map(|c| { let c = c as f32 * k; (c + (215. - c) * pale).clamp(0., 255.) as u8 });
     shines(rgb, l.heat as u8).unwrap_or((rgb, 0))
 }
-/// The places of the left arm, those that hold out longest first: it goes in flakes, as plates do.
-fn flakes(f: Figure) -> Vec<usize> {
+/// Those places, the ones that hold out longest first: it goes in flakes, as plates do.
+fn flakes(f: Figure, of: impl Fn(Zone) -> bool) -> Vec<usize> {
     let p = plan(f);
     let k = 1. / (p.grain * 4.);
     let c = |v: f32| (v * k).floor() as i32 as u32;
-    let mut all: Vec<(f32, usize)> = p.slots.iter().enumerate().filter(|(_, s)| s.zone == Zone::ArmL && !s.worn).map(|(i, s)| (whim((s.part as u32 ^ c(s.at.0).wrapping_mul(31) ^ c(s.at.1).wrapping_mul(1009) ^ c(s.at.2).wrapping_mul(9176)) as usize, 1) + 0.15 * whim(i, 7), i)).collect();
+    let mut all: Vec<(f32, usize)> = p.slots.iter().enumerate().filter(|(_, s)| of(s.zone) && !s.worn).map(|(i, s)| (whim((s.part as u32 ^ c(s.at.0).wrapping_mul(31) ^ c(s.at.1).wrapping_mul(1009) ^ c(s.at.2).wrapping_mul(9176)) as usize, 1) + 0.15 * whim(i, 7), i)).collect();
     all.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
     all.into_iter().map(|a| a.1).collect()
 }
 /// Repaints an arm with what it is made of. Where that is gone there is a person under it.
 pub fn dress(b: &mut Body, f: Figure, limbs: &Limbs) {
-    let Some(l) = limbs.of(Place::Hands) else { return };
-    let all = flakes(f);
-    for &i in &all[..(all.len() as f32 * l.share()).ceil() as usize] {
-        let s = &mut b.skin[i];
-        if s.held { ((s.rgb, s.glow), s.stuff) = (tint(l, s.rgb, i), l.stuff); }
+    // A skin lies over both arms, and in patches, for one is still in it; and an arm of something is that all through.
+    for (p, most) in [(Place::Skin, SKIN_COVERS), (Place::Hands, 1.)] {
+        let Some(l) = limbs.of(p) else { continue };
+        let all = flakes(f, |z| z == Zone::ArmL || p == Place::Skin && z == Zone::ArmR);
+        for &i in &all[..(all.len() as f32 * l.share() * most).ceil() as usize] {
+            let s = &mut b.skin[i];
+            if s.held { ((s.rgb, s.glow), s.stuff) = (tint(l, s.rgb, i), l.stuff); }
+        }
     }
 }
 
@@ -130,9 +139,9 @@ impl World {
     }
     /// A blow has landed there, having cost `n` hearts. True if what it found was not flesh: then nothing bleeds there and
     /// nothing is shaken, and what it did find pays.
-    pub(crate) fn limb_struck(&mut self, at: Zone, s: &Strike, n: i32) -> bool {
+    pub(crate) fn limb_struck(&mut self, at: Zone, s: &Strike, n: i32, fx: f32, fy: f32) -> bool {
         let p = Place::of(at);
-        let Some(l) = self.player.limbs.of(p).copied().filter(|_| p != Place::Skin) else { return false };
+        let Some(l) = self.player.limbs.of(p).copied() else { if n > 0 { self.limb_spills(n, fx, fy); } return false };
         // Plates that stopped it were in the way.
         if n == 0 { return true; }
         if meet(s.stuff, l.stuff) == Some((Meet::Eat, true)) { self.limb_eaten(p, s.stuff, SPLASHED); return true; }
@@ -144,6 +153,26 @@ impl World {
         self.limb_loses(p, lost, false);
         true
     }
+    /// Flesh was opened. What runs in it goes on the floor, and further towards whoever did it, if it is not blood: that is seen to elsewhere.
+    fn limb_spills(&mut self, n: i32, fx: f32, fy: f32) {
+        let Some(s) = self.player.limbs.of(Place::Blood).map(|l| l.stuff) else { return };
+        let (x, y) = (self.player.x, self.player.y);
+        let (dx, dy) = (fx - x, fy - y);
+        let k = SPURTS / dx.hypot(dy).max(SPURTS);
+        self.pour(s, x + dx * k, y + dy * k, SPILLS * n as f32);
+        self.limb_loses(Place::Blood, (TAKES as f32 * SPENT) as u16, true);
+    }
+    /// The player has been burnt: whatever in them burns has burnt too.
+    pub(crate) fn limbs_scorched(&mut self) {
+        for p in Place::ALL { if self.player.limbs.of(p).is_some_and(|l| l.stuff.row().tinder > 0.) { self.limb_loses(p, (TAKES as f32 * SCORCHED) as u16, true); } }
+    }
+    /// Something takes a place. What was there falls out of it.
+    pub(crate) fn limb_set(&mut self, p: Place, l: Limb) {
+        if self.player.limbs.of(p).is_some() { self.limb_loses(p, TAKES, false); }
+        self.player.limbs.0[p as usize] = Some(l);
+        self.limb_said(Ev::LimbSets, p, l.stuff, l.share());
+    }
+    pub(crate) fn limb_grows(&mut self, p: Place, n: u16) { if let Some(l) = &mut self.player.limbs.0[p as usize] { l.left = (l.left + n).min(TAKES); } }
     /// What eats it has touched it.
     fn limb_eaten(&mut self, p: Place, by: Stuff, share: f32) {
         let Some(s) = self.player.limbs.of(p).map(|l| l.stuff) else { return };
@@ -202,7 +231,7 @@ impl World {
     }
 
     // ------------------------------------------------------------ warmth
-    fn limb_quenched(&mut self, p: Place, x: f32, y: f32) {
+    pub(crate) fn limb_quenched(&mut self, p: Place, x: f32, y: f32) {
         let Some(l) = &mut self.player.limbs.0[p as usize] else { return };
         if l.heat <= 0. { return; }
         let sharp = degrees(l.heat as u8) > Stuff::Water.row().warmth.boils.unwrap_or(f32::MAX) && meet(l.stuff, Stuff::Water) == Some((Meet::Temper, true));

@@ -832,6 +832,24 @@ pub mod limbs {
     pub const SPLASHED: f32 = 0.25;
     pub const WETTED: f32 = 0.08;
     pub const STEEPED: f32 = 0.1;
+    /// How much of the player's arms is covered by a whole skin of something.
+    pub const SKIN_COVERS: f32 = 0.6;
+    /// How far apart the three on a slab lie, the grains of a handful thrown on it, and of the dust each leaves. Looking lower or
+    /// higher than this (as a pitch) chooses the legs and the skin.
+    pub const HEAPS_APART: f32 = 0.3;
+    pub const HANDFUL: u16 = 100;
+    pub const CRUMBS: u16 = 40;
+    pub const LOOKS_DOWN: f32 = -0.75;
+    pub const LOOKS_UP: f32 = 0.1;
+    /// How much is spilt of what runs in the player when a blow opens them, for each heart it takes, in the measure of `World::pour`;
+    /// how far towards whoever struck; and the share of it that is gone with that.
+    pub const SPILLS: f32 = 0.5;
+    pub const SPURTS: f32 = 0.6;
+    pub const SPENT: f32 = 0.06;
+    /// The share that fire takes off what burns, each time it burns the player.
+    pub const SCORCHED: f32 = 0.2;
+    /// Seconds of warning before two stuffs in one body do anything to it.
+    pub const WARNS: f32 = 6.;
     /// How far a charge jumps to metal, in tiles.
     pub const JUMPS: f32 = 1.;
 }

@@ -141,7 +141,7 @@ impl World {
     pub(crate) fn wounded(&mut self, s: &Strike, n: i32, fx: f32, fy: f32) {
         // Whether there is flesh there to be hurt is no matter of the setting.
         let at = self.limb_hit(s, fx, fy);
-        if self.limb_struck(at, s, n) { return; }
+        if self.limb_struck(at, s, n, fx, fy) { return; }
         let (p, f) = (&self.player, &s.force);
         let sharp = f.edge + f.point;
         // Iron that stopped the blow stopped what is sharp about it, and not all of the weight.
@@ -194,7 +194,7 @@ impl World {
         let (x, y, o) = (self.player.x, self.player.y, self.player.wounds);
         let much = o.of(Ail::Bleed);
         if !o.shows(Ail::Bleed) { return; }
-        if self.sim.beat.is_multiple_of(DRIP_EVERY) { self.pour(Stuff::Blood, x, y, DRIP * much); }
+        if self.sim.beat.is_multiple_of(DRIP_EVERY) { let s = self.player.limbs.bleeds(); self.pour(s, x, y, DRIP * much); }
         if o.bites != Bites::Full { return; }
         let w = &mut self.player.wounds;
         w.bled = (w.bled + much * DT).min(BLEEDS_OUT);

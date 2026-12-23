@@ -167,7 +167,7 @@ fn one_sees_as_much_of_it_as_there_is_and_only_on_that_arm() {
     let made = |share: f32, f: Figure| {
         let mut w = alone();
         w.lab_limb(Place::Hands, Stuff::Iron, share);
-        let mut b: Body = gear::hand(f, None, &w.player.gear, 0);
+        let mut b: Body = gem_core::gear::hand(f, None, &w.player.gear, 0);
         let before = b.skin.iter().filter(|s| s.held && s.stuff == Stuff::Iron).count();
         dress(&mut b, f, &w.player.limbs);
         (b.skin.iter().filter(|s| s.held && s.stuff == Stuff::Iron).count() - before, plan(f).slots.iter().filter(|s| s.zone == Zone::ArmL && !s.worn && s.stuff != Stuff::Iron).count())

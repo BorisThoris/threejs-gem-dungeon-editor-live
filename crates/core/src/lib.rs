@@ -55,6 +55,8 @@ pub mod tuning;
 pub mod ways;
 pub mod wet;
 pub mod limbs;
+pub mod slab;
+pub mod within;
 pub mod wounds;
 pub mod sky;
 pub mod glade;
