@@ -282,6 +282,8 @@ const GRAIN_NS: u64 = 6000;
 pub fn pose(f: Figure, act: Act, t: f32, out: &mut Vec<Part>) { grain::pose(made(f), f, act, t, out); }
 /// Whether it is the same all through, and no shell.
 pub fn solid(f: Figure) -> bool { grain::solid(f) }
+/// Whether that is so much that it closes on a blade: a root is solid, and too thin for it.
+pub fn closes(f: Figure) -> bool { solid(f) && !roots::is_run(f) }
 /// How long `act` takes from t = 0 to 1, in seconds, and whether it goes round.
 pub fn span(f: Figure, act: Act) -> (f32, bool) {
     use Act::*;

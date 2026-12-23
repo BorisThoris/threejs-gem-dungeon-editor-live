@@ -92,7 +92,7 @@ impl World {
         for _ in 0..SETTLES {
             if self.roots.awake.is_empty() { return; }
             let mut k = 0;
-            while k < self.roots.awake.len() { let i = self.roots.awake[k] as usize; if self.root_look(i) { k += 1; } else { self.roots.runs[i].awake = false; self.roots.awake.swap_remove(k); } }
+            while k < self.roots.awake.len() { let i = self.roots.awake[k] as usize; if self.root_look(i, YEARS) { k += 1; } else { self.roots.runs[i].awake = false; self.roots.awake.swap_remove(k); } }
         }
     }
 
@@ -277,7 +277,7 @@ impl World {
         while k < self.roots.awake.len() {
             let i = self.roots.awake[k] as usize;
             self.root_swings(i);
-            if (beat.wrapping_add(i as u32)).is_multiple_of(LOOKS) && !self.root_look(i) { self.roots.runs[i].awake = false; self.roots.awake.swap_remove(k); continue; }
+            if (beat.wrapping_add(i as u32)).is_multiple_of(LOOKS) && !self.root_look(i, LOOKS as f32 * DT) { self.roots.runs[i].awake = false; self.roots.awake.swap_remove(k); continue; }
             k += 1;
         }
     }
@@ -297,7 +297,9 @@ impl World {
         if r.gone { return None; }
         let b = &r.way[k];
         if b.at.2 > 0.4 { return None; }
-        [0.12, 0.35].into_iter().map(|d| (b.at.0 + b.out.0 * d, b.at.1 + b.out.1 * d)).find_map(|(x, y)| self.pools.at(x, y).map(|p| (p.0, x, y)).or((self.floor.tile(x, y) == Tile::Water).then_some((Stuff::Water, x, y)))).filter(|s| matches!(s.0, Stuff::Water | Stuff::Bile | Stuff::Venom | Stuff::Blood))
+        let drinks = |s: &(Stuff, f32, f32)| matches!(s.0, Stuff::Water | Stuff::Bile | Stuff::Venom | Stuff::Blood);
+        // Its own sap may lie between it and the water.
+        [0.12, 0.35].into_iter().map(|d| (b.at.0 + b.out.0 * d, b.at.1 + b.out.1 * d)).find_map(|(x, y)| self.pools.at(x, y).map(|p| (p.0, x, y)).or((self.floor.tile(x, y) == Tile::Water).then_some((Stuff::Water, x, y))).filter(drinks))
     }
     fn roots_unwalled(&mut self) {
         for i in 0..self.roots.runs.len() {
@@ -308,10 +310,9 @@ impl World {
         }
     }
 
-    /// A fifth of a second in the life of a run. False when nothing is going on in it any more.
-    fn root_look(&mut self, i: usize) -> bool {
+    /// `secs` in the life of a run. False when nothing is going on in it any more.
+    fn root_look(&mut self, i: usize, secs: f32) -> bool {
         if self.roots.runs[i].gone { return false; }
-        let secs = LOOKS as f32 * DT;
         // What there is to drink: at its foot, or in the run it grows out of.
         let foot = self.root_foot(i);
         let (mut wants, mut brings) = (DAMP, 0.);
@@ -357,7 +358,7 @@ impl World {
         if falls { self.root_parts(i, V::default()); }
         self.root_shows(i);
         let r = &self.roots.runs[i];
-        let moves = |a: &[f32; LENGTHS], b: &[f32; LENGTHS]| a.iter().zip(b).any(|(a, b)| (a - b).abs() > 2e-4);
+        let moves = |a: &[f32; LENGTHS], b: &[f32; LENGTHS]| a.iter().zip(b).any(|(a, b)| (a - b).abs() > RESTS * secs);
         let changed = moves(&r.sap, &was_sap) || moves(&r.bad, &was_bad) || moves(&r.cold, &was_cold);
         // What grows out of it feels that.
         if changed {

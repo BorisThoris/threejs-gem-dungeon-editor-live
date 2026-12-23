@@ -1117,10 +1117,13 @@ pub mod roots {
     pub const LOOKS: u32 = 12;
     /// Looks at the most, before anybody comes, until what stands in water is as full as it gets.
     pub const SETTLES: usize = 160;
+    /// How long each of those is, in seconds. One in which less than so much changes in a second is at rest.
+    pub const YEARS: f32 = 1.;
+    pub const RESTS: f32 = 0.005;
     /// What one that stands in a pool takes out of it for each look.
     pub const DRINKS: f32 = 0.012;
     /// The share of a run's grains that a blow is worth for each point of its harm.
-    pub const BITE: f32 = 0.075;
+    pub const BITE: f32 = 0.12;
     /// How near a line of sight has to come to one for a blade to meet it.
     pub const NEAR: f32 = 0.3;
     /// Cells of sap for the water that a cut lets out of a length.
