@@ -46,10 +46,13 @@ pub struct Wits {
     side: f32, balked: f32, driven_until: f32,
     /// Water it is running to. The furniture it means to have a piece of, and when it may look for another.
     water: Option<(f32, f32)>, pub(crate) wants: Option<usize>, pub(crate) looks_at: f32,
+    /// What it has an appetite for just now; when it looks about again, bites again and cries out again; and until when it
+    /// keeps what it has eaten. See `appetite`.
+    pub want: Option<crate::appetite::Want>, pub(crate) hungry_at: f32, pub(crate) bites_at: f32, pub(crate) squeals_at: f32, pub(crate) full_until: f32,
 }
 /// What everybody may know of everybody while they act.
 #[derive(Clone, Copy)]
-pub struct Folk { id: u32, kind: MobKind, x: f32, y: f32 }
+pub struct Folk { pub(crate) id: u32, pub(crate) kind: MobKind, pub(crate) x: f32, pub(crate) y: f32 }
 
 impl Mob {
     /// What it would do to somebody within reach, with what is left of it.

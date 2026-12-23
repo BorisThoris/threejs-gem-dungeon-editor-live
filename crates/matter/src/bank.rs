@@ -16,6 +16,20 @@ pub struct Flow {
     pub rgb: [u8; 3],
 }
 
+/// How a stuff that grows behaves where it has taken hold. What it lives on is in `MEETINGS`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Grows {
+    /// Seconds a full tile of it burns, once lit.
+    pub fuel: f32,
+    /// How much of a footstep it swallows, 0 to 1.
+    pub hush: f32,
+    /// Its light where it stands thick, 0 to 255. What is seen by it is seen by everybody.
+    pub light: u8,
+    /// Loose grains lie still in it.
+    pub holds: bool,
+    pub rgb: [u8; 3],
+}
+
 /// What warmth does to a stuff, in degrees of the thermometer. A grain on a body counts them in steps: see `degrees`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Warmth {
@@ -67,13 +81,14 @@ pub struct Row {
     pub glow: u8,
     pub flow: Option<Flow>,
     pub warmth: Warmth,
+    pub grows: Option<Grows>,
 }
 
-const fn dry(name: &'static str, edge: f32, ball: f32, tinder: f32, gloss: u8) -> Row { Row { name, edge, ball, tinder, gloss, glow: 0, flow: None, warmth: PLAIN } }
-const fn wet(name: &'static str, tinder: f32, gloss: u8, glow: u8, flow: Flow) -> Row { Row { name, edge: 1., ball: 1., tinder, gloss, glow, flow: Some(flow), warmth: PLAIN } }
+const fn dry(name: &'static str, edge: f32, ball: f32, tinder: f32, gloss: u8) -> Row { Row { name, edge, ball, tinder, gloss, glow: 0, flow: None, warmth: PLAIN, grows: None } }
+const fn wet(name: &'static str, tinder: f32, gloss: u8, glow: u8, flow: Flow) -> Row { Row { name, edge: 1., ball: 1., tinder, gloss, glow, flow: Some(flow), warmth: PLAIN, grows: None } }
 
 impl Stuff {
-    pub const ALL: [Stuff; 18] = { use Stuff::*; [Bone, Iron, Flesh, Cloth, Wood, Stone, Gold, Gem, Ember, Ether, Ash, Water, Blood, Oil, Tallow, Slag, Bile, Ice] };
+    pub const ALL: [Stuff; 20] = { use Stuff::*; [Bone, Iron, Flesh, Cloth, Wood, Stone, Gold, Gem, Ember, Ether, Ash, Water, Blood, Oil, Tallow, Slag, Bile, Ice, Creeper, Fungus] };
     pub const fn row(self) -> &'static Row {
         match self {
             Stuff::Bone => const { &dry("bone", 1.2, 1.4, 0.35, 1) },
@@ -95,6 +110,8 @@ impl Stuff {
             Stuff::Bile => const { &wet("bile", 0., 11, 60, Flow { lasts: 25., stands: 0.5, fuel: 0., rgb: [122, 168, 38] }) },
             // It does not dry: it melts, and then that does. Nor does it stand deeper than the water it was.
             Stuff::Ice => const { &Row { edge: 1.5, warmth: Warmth { comes: -30., melts: Some((0., Stuff::Water)), ..holds(0.03, 0.) }, ..wet("ice", 0., 12, 0, Flow { lasts: f32::INFINITY, stands: 0.35, fuel: 0., rgb: [138, 176, 194] }) } },
+            Stuff::Creeper => const { &Row { grows: Some(Grows { fuel: 2.6, hush: 0.6, light: 0, holds: false, rgb: [58, 92, 38] }), ..dry("creeper", 1., 1., 1., 0) } },
+            Stuff::Fungus => const { &Row { grows: Some(Grows { fuel: 2., hush: 0., light: 120, holds: true, rgb: [96, 190, 168] }), ..dry("fungus", 1., 1., 0.7, 0) } },
         }
     }
 }
@@ -114,9 +131,11 @@ pub enum Meet {
     Temper,
     /// The first melts: into what, its row says.
     Melt,
+    /// The first grows where the second is.
+    Feed,
 }
 /// The whole of the chemistry. Either order may be asked for; the answer is told from the side of the row.
-pub const MEETINGS: [(Stuff, Stuff, Meet); 9] = {
+pub const MEETINGS: [(Stuff, Stuff, Meet); 18] = {
     use Stuff::*;
     [
         (Water, Ember, Meet::Quench),
@@ -128,6 +147,15 @@ pub const MEETINGS: [(Stuff, Stuff, Meet); 9] = {
         (Iron, Water, Meet::Temper),
         (Ice, Ember, Meet::Melt),
         (Slag, Ice, Meet::Set(Stone)),
+        (Creeper, Water, Meet::Feed),
+        (Fungus, Blood, Meet::Feed),
+        (Fungus, Tallow, Meet::Feed),
+        (Fungus, Flesh, Meet::Feed),
+        (Fungus, Bone, Meet::Feed),
+        (Creeper, Ember, Meet::Light),
+        (Fungus, Ember, Meet::Light),
+        (Bile, Creeper, Meet::Eat),
+        (Bile, Fungus, Meet::Eat),
     ]
 };
 /// What happens where `a` and `b` touch, and whether `a` is the one the row is about.
@@ -183,6 +211,11 @@ mod tests {
     #[test]
     fn two_stuffs_meet_in_one_way() {
         for (i, a) in MEETINGS.iter().enumerate() { for b in &MEETINGS[..i] { assert!((a.0, a.1) != (b.0, b.1) && (a.0, a.1) != (b.1, b.0), "{a:?} and {b:?}"); } }
+        // Whatever grows lives on something, burns, and does not run; and nothing else lives on anything.
+        for s in Stuff::ALL {
+            assert_eq!(s.row().grows.is_some(), MEETINGS.iter().any(|m| m.0 == s && m.2 == Meet::Feed), "{s:?}");
+            if let Some(g) = s.row().grows { assert!(g.fuel > 0. && s.row().tinder > 0. && s.row().flow.is_none() && meet(s, Stuff::Ember) == Some((Meet::Light, true)) && (0. ..1.).contains(&g.hush), "{s:?}"); }
+        }
         // Whatever burns on the floor is lit by fire, and whatever is lit by fire burns.
         for s in Stuff::ALL { if let Some(f) = s.row().flow { assert_eq!(f.fuel > 0., meet(s, Stuff::Ember) == Some((Meet::Light, true)), "{s:?}"); } }
     }

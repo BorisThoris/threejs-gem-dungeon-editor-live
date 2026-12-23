@@ -34,6 +34,8 @@ pub fn manner(ev: Ev) -> Manner {
         Pour | Quench | Freeze => (4, 7., 0.),
         IceBreaks => (5, 7., 0.),
         Consumed => (3, 5., 0.),
+        Reap | Swell => (4, 5., 0.),
+        Burst => (5, 7., 0.),
         WardenSpots => (9, 9., 0.6),
         Shoot => (9, 12., 0.6),
         Hurt | Die => (9, 0., 0.7),
@@ -592,6 +594,10 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
             k.t(Tone { src: Noise, pass: Some(High), c: 5200., cto: 7600., ct: 0.4, a: 0.12, d: 0.35, amp: 0.12, ..T });
         }
         // A plate of it gives, and the bits skate off.
+        // Leaves and stalks, and no iron in it.
+        Reap => { k.hiss(Band, 2600., 900., 0.8, 0.004, 0.16, 0.3); k.grit(90., 3400., 0.1, 0.25, 0.2, 0.01); }
+        Swell => { k.t(Tone { f: 90., to: 210., slide: 0.6, a: 0.08, d: 0.6, amp: 0.3, ..T }); k.grit(40., 700., 0.3, 0.5, 0.2, 0.05); }
+        Burst => { k.thump(150., 60., 0.1, 0.4); k.hiss(Band, 1400., 420., 0.8, 0.01, 0.7, 0.5); }
         IceBreaks => {
             let g = 0.6 + 0.4 * (m.n / 40.).clamp(0., 1.);
             k.t(Tone { src: Noise, pass: Some(High), c: 3200., cto: 1500., ct: 0.05, d: 0.09, amp: 0.6 * g, ..T });

@@ -82,6 +82,17 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
     }
 }
 
+/// A pale bag on a short stalk, veined, and stretched thin when it is about to go.
+pub fn sporecap(m: &mut Model, act: Act, t: f32) {
+    let k = if act == Act::Open { t } else { 0. };
+    let skin = mt(RED, 0.9).spec(0.6).glow(0.25 + 0.5 * k).pat(|p| if (p.0 * 13.).sin() * (p.1 * 13. + p.2 * 7.).sin() > 0.55 { 1.6 } else { 0. }).of(Stuff::Fungus);
+    let fat = 1. + 0.28 * k;
+    m.limb(mt(BONE, -0.7), V::default(), v(0.02, 0., 0.20), 0.10, 0.075);
+    m.join(0.03, skin, ball(0.25 * fat, 0.25 * fat, 0.21 * fat), v(0.02, 0., 0.24 + 0.16 * fat));
+    m.join(0.02, mt(BONE, 0.2), ball(0.06, 0.06, 0.05), v(0.02, 0., 0.24 + 0.36 * fat));
+    for i in 0..5 { let a = i as f32 * TAU / 5. + 0.4; m.put(mt(BONE, -0.9), ball(0.05, 0.05, 0.035), polar(a, 0.20, 0.025)); m.limb(mt(BONE, -1.), polar(a, 0.07, 0.03), polar(a, 0.20, 0.02), 0.03, 0.02); }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

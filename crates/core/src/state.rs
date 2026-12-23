@@ -60,6 +60,8 @@ pub struct Mob {
     pub since: f32,
     // --- the simulation's own business ---
     pub tx: f32, pub ty: f32, pub timer: f32, pub wounds: i32, pub flag: bool, pub wits: crate::minds::Wits,
+    /// Grains it has eaten or is carrying, whose they are until it lets them fall; and 0 to 1, how much light.
+    pub maw: Vec<crate::ether::Grain>, pub fed: f32,
 }
 
 /// One burning tile. Heat 0..1 is how tall the flame stands.
@@ -104,7 +106,8 @@ pub struct Lore { /// What an unknown kind looks like, by `Item as usize`.
 pub struct Light { pub x: f32, pub y: f32, pub h: f32, pub radius: f32, pub kind: LightKind }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum LightKind { Lamp, Brazier, Torch, Wisp, Warden, Sentry, Ward, Moth, Shop, Font, Boss, Bomb, Fire, /// Bile, through the skin of what holds it.
-    Sac }
+    Sac, /// What grows and shines, or what has eaten it.
+    Glow }
 
 pub struct World {
     pub seed: u32, pub cycle: u32, pub delver: Delver,
@@ -116,7 +119,8 @@ pub struct World {
     /// Every grain nobody holds.
     pub grains: Vec<crate::ether::Grain>, pub fires: Vec<Fire>, /// What has been spilt, furniture that has been hit, and what was struck out of somebody's hand.
     pub building: crate::building::Building, pub pools: crate::wet::Pools, pub props: Vec<crate::props::Prop>, pub lost: Vec<crate::lost::Lost>, /// Rows of `gem_matter::MEETINGS` that have come about where the player could see it, a bit each.
-    pub met: u64,
+    pub met: u64, /// What grows, in cells like the pools'.
+    pub growth: crate::wet::Pools,
     pub player: Player, pub mobs: Vec<Mob>, /// Rebuilt every step.
     pub lights: Vec<Light>,
     pub alarm: f32, pub heat: f32,
@@ -197,8 +201,9 @@ pub enum Ev {
     IceBreaks, /// Something with no weapon draws itself together to throw itself at you. n: 1 with its head down, 0 from the ground.
     Gather, /// The Crown has lost a plate. n: the `Zone` it lay over.
     CrownLoses, /// The Crown sets off with its head down (n: 0), or runs into something that does not give (1).
-    CrownReels,
-    Notice,
+    CrownReels, /// Something grown is cut down. n: how many cells.
+    Reap, /// A spore cap has felt somebody, and then it goes.
+    Swell, Burst, Notice,
 }
 
 /// One step's worth of intent, filled in by the shell. The booleans past `sprint` are true for one step per press.
