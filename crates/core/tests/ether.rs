@@ -9,12 +9,14 @@ fn stage(d: f32) -> World {
     for seed in 0..300 {
         let mut w = World::new(seed, Delver::ALL[0]);
         w.floor.things.clear();
+        // Nor what `first` lays down there.
+        w.lost.clear();
         let f = &w.floor;
         let Some(mut m) = w.mobs.iter().find(|m| m.kind == MobKind::Bonehand).cloned() else { continue };
         // Three rays side by side, so that a body fits down the line as well as a look.
         let open = |x: f32, y: f32, a: f32| [-0.45, 0., 0.45].iter().all(|s| nav::ray(f, x - a.sin() * s, y + a.cos() * s, a, 12.) > d + 1.5);
         let Some((x, y, a)) = f.rooms.iter().filter(|r| matches!(r.kind, RoomKind::Start | RoomKind::Normal)).flat_map(|r| (0..r.w * r.h).map(move |k| ((r.x + k % r.w) as f32 + 0.5, (r.y + k / r.w) as f32 + 0.5)))
-            .filter(|(x, y)| f.tile(*x, *y) == Tile::Floor && f.flags[f.idx(*x, *y)] & map::SOLID == 0).flat_map(|(x, y)| (0..4).map(move |k| (x, y, k as f32 * 1.5708))).find(|(x, y, a)| open(*x, *y, *a)) else { continue };
+            .filter(|(x, y)| f.tile(*x, *y) == Tile::Floor && f.flags[f.idx(*x, *y)] & map::SOLID == 0).flat_map(|(x, y)| (0..4).map(move |k| (x, y, k as f32 * std::f32::consts::FRAC_PI_2))).find(|(x, y, a)| open(*x, *y, *a)) else { continue };
         (w.player.x, w.player.y, w.player.px, w.player.py) = (x, y, x, y);
         (m.x, m.y) = (x + a.cos() * d, y + a.sin() * d);
         (m.px, m.py) = (m.x, m.y);

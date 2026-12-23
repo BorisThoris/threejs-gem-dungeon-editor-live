@@ -50,10 +50,12 @@ impl Nav {
         if self.last.is_empty() { self.pointer = p.pointer; return; }
         if !self.last.iter().any(|n| n.id == self.focus) { self.focus = self.last[0].id; }
         let old = self.focus;
+        // One that has only just come back, after play or a finger lifted, has not moved: it lights nothing yet.
+        let moved = self.pointer.is_some() && self.pointer != p.pointer;
         // Pointer: moving over a control lights it; letting go on the one it went down on presses it.
         if let Some(at) = p.pointer {
             let over = self.last.iter().rev().find(|n| n.seen.has(at)).map(|n| n.id);
-            if (self.pointer != Some(at) || p.down_now) && let Some(id) = over && self.grab.is_none() { self.focus = id; self.pointing = true; }
+            if (moved || p.down_now) && let Some(id) = over && self.grab.is_none() { self.focus = id; self.pointing = true; }
             if p.down_now { self.grab = over; self.from = at; }
             if p.up_now && self.grab.is_some() && self.grab == over { self.go = over; }
         }
@@ -95,6 +97,11 @@ impl Nav {
         best(false).or_else(|| best(true))
     }
 
+    /// Whether a control was pressed this frame.
+    pub fn went(&self) -> bool { self.go.is_some() }
+    /// Every control: where it is, and what of it can be pointed at.
+    #[cfg(test)]
+    pub fn all(&self) -> Vec<(Id, R, R)> { self.nodes.iter().map(|n| (n.id, n.at, n.seen)).collect() }
     pub fn item(&mut self, id: Id, at: R, clip: Option<R>) -> Hit { self.add(id, at, clip, false) }
     pub fn slider(&mut self, id: Id, at: R, clip: Option<R>) -> Hit { self.add(id, at, clip, true) }
     fn add(&mut self, id: Id, at: R, clip: Option<R>, slides: bool) -> Hit {
@@ -132,6 +139,20 @@ mod tests {
         for (p, want) in [(press(|p| p.right = true), 1), (press(|p| p.down = true), 5), (press(|p| p.down = true), 9), (press(|p| p.down = true), 1), (press(|p| p.left = true), 0), (press(|p| p.left = true), 3), (press(|p| p.up = true), 11)] {
             lay(&mut n, &all, &p);
             assert_eq!(n.focus, want);
+        }
+    }
+    /// The mouse lies where "Go down" was; the run ends, and something else is there now.
+    #[test]
+    fn a_pointer_lights_nothing_until_it_moves() {
+        let all = [(1, r(0., 0., 20., 20.)), (2, r(0., 30., 20., 20.))];
+        let lies = |x, y| Press { pointer: Some((x, y)), ..Default::default() };
+        for first in [Press::default(), lies(5., 35.)] {
+            let mut n = Nav::default();
+            n.enter(1);
+            lay(&mut n, &all, &first);
+            for _ in 0..3 { lay(&mut n, &all, &lies(5., 35.)); assert_eq!(n.focus, 1); }
+            lay(&mut n, &all, &lies(6., 35.));
+            assert_eq!(n.focus, 2);
         }
     }
     #[test]

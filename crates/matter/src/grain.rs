@@ -80,8 +80,8 @@ pub fn blueprint(f: Figure) -> Blueprint {
     figure(&mut m, f, act, t);
     m.seal();
     let k = scale(f);
-    let near_eye = matches!(f, Figure::ArmLantern | Figure::ArmSword | Figure::ArmSpear | Figure::ArmAxe | Figure::ArmPistol | Figure::ArmBlunderbuss | Figure::ArmShove);
-    let grain = if near_eye { GRAIN * 0.3 } else { GRAIN };
+    let near_eye = matches!(f, Figure::ArmLantern | Figure::ArmSword | Figure::ArmSpear | Figure::ArmAxe | Figure::ArmPistol | Figure::ArmBlunderbuss | Figure::ArmShove | Figure::ArmShield);
+    let grain = if near_eye { GRAIN * 0.3 } else { GRAIN * crate::green::coarse(f) };
     let gap = grain * SPACING / k;
     let all: Vec<u16> = (0..m.groups.len() as u16).collect();
     let balls: Vec<(V, f32)> = m.spheres().collect();
@@ -128,11 +128,12 @@ pub fn blueprint(f: Figure) -> Blueprint {
                 plate.push(if p.worn { gi as u16 + 1 } else { 0 });
                 let at = if let Shape::Cloth(_) = p.shape { at } else { at - n * (-m.dist(at - n * deep, &list).0).clamp(0., deep) };
                 let (part, own) = place(p, first[i], p.r.back(at - p.t));
-                slots.push(Slot { part, at: own * k, normal: p.r.back(n), rgb, stuff: p.mat.stuff.or_else(|| stuff_of(p.mat.ramp)).unwrap_or(solid), glow: (p.mat.glow * 255.) as u8, zone: p.zone, worn: p.worn });
+                slots.push(Slot { part, at: own * k, normal: p.r.back(n), rgb, stuff: p.mat.stuff.or_else(|| stuff_of(p.mat.ramp)).unwrap_or(solid), glow: (p.mat.glow * 255.) as u8, zone: p.zone, worn: p.worn, over: p.over, core: false });
             }
         }
     }
     dots(&m, &all, k, &first, &mut slots, &mut spots, &mut plate);
+    if solid(f) { fill(&m, &all, k, gap, &first, &mut slots, &mut spots, &mut plate); }
     let rest: Vec<V> = m.prims.iter().map(|p| extent(&p.shape)).collect();
     if near_eye { in_sight(f, &rest, &mut slots, &mut spots, &mut plate); }
     if !slots.iter().any(|s| s.zone == Zone::Heart) {
@@ -150,6 +151,35 @@ pub fn blueprint(f: Figure) -> Blueprint {
     let wide = spots.iter().fold((0f32, 0f32), |a, p| (a.0.max(p.1.abs()), a.1.max(p.2)));
     let near = neighbours(&spots, &plate, gap);
     Blueprint { plan: Plan { slots, parts, size: (wide.0 * 2. * k, wide.1 * k), grain, flame, near }, rest }
+}
+
+/// The same all the way through: broken, it shows more of itself and not that it was a shell.
+pub fn solid(f: Figure) -> bool { matches!(f, Figure::Pillar | Figure::Statue | Figure::Post | Figure::Slab | Figure::Oak | Figure::Pine | Figure::Birch | Figure::Stump | Figure::Log) }
+/// How much further apart the grains inside are than those on the face: near enough to be neighbours.
+const CORE: f32 = 1.68;
+/// Grains inside what is solid, in even rows shifted by half, coloured as stone is where nobody has touched it.
+fn fill(m: &Model, all: &[u16], k: f32, gap: f32, first: &[usize], slots: &mut Vec<Slot>, spots: &mut Vec<V>, plate: &mut Vec<u16>) {
+    let (mut lo, mut hi) = (spots[0], spots[0]);
+    for p in &*spots { lo = v(lo.0.min(p.0), lo.1.min(p.1), lo.2.min(p.2)); hi = v(hi.0.max(p.0), hi.1.max(p.1), hi.2.max(p.2)); }
+    let s = gap * CORE;
+    let n = |a: f32, b: f32| ((b - a) / s) as i32 + 1;
+    for z in 0..=n(lo.2, hi.2) { for y in 0..=n(lo.1, hi.1) { for x in 0..=n(lo.0, hi.0) {
+        let off = if z % 2 == 1 { 0.5 } else { 0. };
+        let at = lo + v((x as f32 + off) * s, (y as f32 + off) * s, z as f32 * s * ROW);
+        let (d, _, id) = m.dist(at, all);
+        if d > -0.75 * gap { continue; }
+        let p = &m.prims[id as usize];
+        let stuff = p.mat.stuff.or_else(|| stuff_of(p.mat.ramp)).unwrap_or(Stuff::Stone);
+        // Leaves have air between them.
+        if stuff == Stuff::Leaf { continue; }
+        let (part, own) = place(p, first[id as usize], p.r.back(at - p.t));
+        // Paler than the face, which is dark with handling, and no two grains of it quite alike.
+        let ramp = p.mat.ramp;
+        let light = (ramp.len() as f32 * 0.62 + hash2(x + 40 * z, y, 7) * 1.6 - 0.8).clamp(0., ramp.len() as f32 - 1.) as usize;
+        slots.push(Slot { part, at: own * k, normal: V::default(), rgb: bytes(ramp[light]), stuff, glow: 0, zone: p.zone, worn: false, over: p.over, core: true });
+        spots.push(at);
+        plate.push(0);
+    } } }
 }
 
 /// Which part of a shape a point belongs to, and where it is in it.
@@ -195,7 +225,7 @@ fn dots(m: &Model, all: &[u16], k: f32, first: &[usize], slots: &mut Vec<Slot>, 
             let o = |i: i32| ((i as f32 + 0.5) / n as f32 * 2. - 1.) * half;
             let at = c + x * o(j % n) + y * o(j / n) + d.n * 0.012;
             let (part, own) = place(p, first[i], p.r.back(at - p.t));
-            slots.push(Slot { part, at: own * k, normal: p.r.back(d.n), rgb: bytes(d.rgb), stuff: if d.glow > 0.5 { if d.rgb & 255 > (d.rgb >> 16) { Stuff::Ether } else { Stuff::Ember } } else { stuff_of(p.mat.ramp).unwrap_or(Stuff::Ash) }, glow: (d.glow * 255.) as u8, zone: p.zone, worn: p.worn });
+            slots.push(Slot { part, at: own * k, normal: p.r.back(d.n), rgb: bytes(d.rgb), stuff: if d.glow > 0.5 { if d.rgb & 255 > (d.rgb >> 16) { Stuff::Ether } else { Stuff::Ember } } else { stuff_of(p.mat.ramp).unwrap_or(Stuff::Ash) }, glow: (d.glow * 255.) as u8, zone: p.zone, worn: p.worn, over: p.over, core: false });
             spots.push(at);
             plate.push(if p.worn { gi + 1 } else { 0 });
         }

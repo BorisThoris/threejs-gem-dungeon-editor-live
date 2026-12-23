@@ -10,7 +10,7 @@ use crate::state::*;
 use crate::tuning::BONE_CLAWS;
 use crate::tuning::ether::{FETCHES, PICKS_UP, STOOPS};
 use crate::tuning::minds::*;
-use gem_matter::{Can, Figure, Stuff, Zone, anatomy, plan};
+use gem_matter::{Can, Figure, Stuff, Zone, plan};
 use std::f32::consts::PI;
 
 /// The parts of a piece of furniture that would do for a club: wood, as long as an arm and thin enough to hold.
@@ -33,8 +33,8 @@ impl World {
     /// With nothing in its hand and a hand to use, it goes for its own weapon, or a dead one's, or breaks something up for one.
     /// Says whether it is about that.
     pub(crate) fn arms_itself(&mut self, m: &mut Mob, d: f32, speed: f32) -> bool {
-        let made_to = anatomy(m.figure()).organs.iter().any(|o| o.can == Can::Strike);
-        if !made_to || !m.disarmed() || m.can(Can::Grip) <= 0. || d <= BONE_CLAWS + 0.3 { return false; }
+        let made_to = gem_matter::wields(m.figure());
+        if !made_to || !m.disarmed() || m.can(Can::Grip) <= 0. || d <= BONE_CLAWS + 0.3 || self.untold(m.x, m.y) { return false; }
         let feels = if m.blind() { 1.2 } else { FETCHES };
         if let Some((i, far)) = self.mislaid(m).filter(|(_, far)| *far < feels) {
             let to = (self.lost[i].at.0, self.lost[i].at.1);
@@ -64,6 +64,8 @@ impl World {
     /// Down for it, and up again with it, unless somebody has it off the floor first.
     pub(crate) fn stoops(&mut self, m: &mut Mob) {
         if m.t <= if m.wits.wants.is_some() { WRENCHES } else { STOOPS } { return; }
+        // One who has a weapon came for a shield, and somebody may have been quicker.
+        if self.takes_shield(m) || m.wits.wants.is_none() && !m.disarmed() { m.set(Mode::Chase); m.timer = 6.; return; }
         match m.wits.wants.take() {
             Some(i) => { m.wits.looks_at = self.time + CLUB_AGAIN; self.wrench(m, i); }
             None => if let Some((i, _)) = self.mislaid(m).filter(|(_, far)| *far < PICKS_UP + 0.3) { self.rearm(m, i); },
@@ -98,7 +100,7 @@ impl World {
             self.grasp(m, club);
         }
         self.sim.pose = pose;
-        let falls = prop.fell();
+        let falls = !self.stands_up(f, &prop.body);
         self.props.push(prop);
         if falls { self.smash(i); }
     }

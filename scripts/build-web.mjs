@@ -63,6 +63,8 @@ async function build() {
     m.setFeatures(F.MutableGlobals | F.SignExt | F.NontrappingFPToInt | F.BulkMemory | F.BulkMemoryOpt | F.ReferenceTypes | F.Multivalue);
     binaryen.setOptimizeLevel(2);
     binaryen.setShrinkLevel(1);
+    // Without a limit it puts whole trees of functions into one, and then spends more than half its time on that giant.
+    binaryen.setOneCallerInlineMaxSize(300);
     m.optimize();
     fs.writeFileSync(wasm, m.emitBinary());
   } catch (e) {

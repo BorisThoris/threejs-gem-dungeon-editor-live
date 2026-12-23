@@ -57,6 +57,8 @@ impl Marks {
     }
     /// The bars stand where the ticks would, and in their place unless something got through.
     pub fn stopped(&self) -> bool { self.stop < STOP && self.how != Stop::Through }
+    /// The ring is in use.
+    pub fn busy(&self) -> bool { self.limb < LIMB }
     pub fn draw(&self, pen: &mut Pen, cx: f32, cy: f32) {
         if self.stop < STOP {
             let k = 1.4 * (1. - self.stop / STOP);

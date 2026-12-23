@@ -11,6 +11,8 @@ use crate::score::{STEP, Score};
 use crate::voice::{Bus, HERE, Place, Pool, ladder};
 use gem_core::Ev;
 
+// It goes through a ring that is there already, so its size costs nothing and it may not be on the heap.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Copy)]
 pub enum Cmd { Scene(Scene), Play { ev: Ev, n: f32, at: Place }, Ui(u8), /// The screen pours itself into another: which way, and for how many seconds.
     Pour(u8, f32) }

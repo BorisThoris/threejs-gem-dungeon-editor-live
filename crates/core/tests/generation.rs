@@ -39,6 +39,92 @@ fn the_library_is_wide() {
     }
 }
 
+#[test]
+fn a_room_is_cut_to_any_measure() {
+    use gem_core::place::Shape;
+    let mut rng = Rng::new(11);
+    let mut made: std::collections::BTreeMap<String, (u32, f32, f32)> = Default::default();
+    for k in 0..4000 {
+        let most = (rng.int(13, 34), rng.int(11, 28));
+        let b = [Biome::Timber, Biome::Stone, Biome::Moss, Biome::Cistern, Biome::Ember, Biome::Bone][k % 6];
+        let Some(g) = gem_core::delve::halls::cut(&mut rng, b, most, k % 7 == 0, &[]) else { continue };
+        assert!(g.whole() && g.w <= most.0.max(11) && g.h <= most.1.max(10), "{} is {}x{} of {most:?}", g.name, g.w, g.h);
+        assert!((0..g.w).all(|x| g.at(x, 0) == b'#' && g.at(x, g.h - 1) == b'#') && (0..g.h).all(|y| g.at(0, y) == b'#' && g.at(g.w - 1, y) == b'#'), "{} has no outer wall", g.name);
+        assert!(g.count(b'$') > 0, "nothing to come for in {}", g.name);
+        let e = made.entry(format!("{:?}", g.shape)).or_insert((0, 999., 0.));
+        let area = g.c.iter().filter(|c| **c != b'#').count() as f32;
+        *e = (e.0 + 1, e.1.min(area), e.2.max(area));
+    }
+    println!("{made:?}");
+    for s in [Shape::Chamber, Shape::Cell, Shape::Gallery, Shape::Hall, Shape::Court, Shape::Round, Shape::Cross, Shape::Ell, Shape::Nested, Shape::Cave] { assert!(made.contains_key(&format!("{s:?}")), "no {s:?} in {made:?}"); }
+}
+
+/// Open ways are walked through, seen through and never have to shut; and floors are not all of one measure.
+#[test]
+fn rooms_stand_open_to_each_other() {
+    let (mut arches, mut floors, mut shapes) = (0, 0, std::collections::BTreeSet::new());
+    let (mut least, mut most) = (usize::MAX, 0);
+    for k in 0..60 { for d in 1..=FLOORS {
+        let f = floor(seed(k), d, Options::default());
+        assert!(f.w <= gem_core::delve::halls::MOST && f.h <= gem_core::delve::halls::MOST, "the renderer has no room for {}x{}", f.w, f.h);
+        assert_eq!(f.plan.sites.len(), f.rooms.len());
+        let walk = f.steps(f.start);
+        let open: Vec<&Door> = f.doors.iter().filter(|d| d.kind == DoorKind::Arch).collect();
+        arches += open.len() / 2;
+        floors += 1;
+        for a in &open {
+            let (x, y) = a.center();
+            assert!(walk[f.idx(x, y)] < u16::MAX, "seed {k} depth {d}: nobody gets to the arch at {x},{y}");
+            let b = open.iter().find(|b| b.room == a.other && b.other == a.room).expect("an open way has two ends").center();
+            assert!(gem_core::nav::clear(&f, x, y, b.0, b.1, false), "seed {k} depth {d}: it cannot be seen through");
+        }
+        // Whoever asks the doors is told of every way there is: no floor is next to another room's, or a passage's, but in a doorway.
+        let mut door = vec![false; f.tiles.len()];
+        for (x, y) in f.doors.iter().flat_map(|d| d.tiles()) { door[(y * f.w + x) as usize] = true; }
+        assert_eq!(door.iter().filter(|d| **d).count(), f.door_at.iter().filter(|d| **d >= 0).count(), "seed {k} depth {d}");
+        let hidden = |i: usize| f.room_at[i] >= 0 && f.rooms[f.room_at[i] as usize].kind == RoomKind::Secret;
+        for i in 0..f.tiles.len() - f.w as usize { for j in [i + 1, i + f.w as usize] {
+            assert!(!f.tiles[i].open() || !f.tiles[j].open() || f.room_at[i] == f.room_at[j] || door[i] || door[j] || hidden(i) || hidden(j), "seed {k} depth {d}: {},{} is open to the side", i as i32 % f.w, i as i32 / f.w);
+        } }
+        for r in f.rooms.iter().filter(|r| r.kind == RoomKind::Normal) {
+            shapes.insert(format!("{:?}", f.site(r.id).shape));
+            let n = f.room_at.iter().filter(|x| **x == r.id as i16).count();
+            (least, most) = (least.min(n), most.max(n));
+        }
+    } }
+    println!("{arches} open ways on {floors} floors, rooms of {least} to {most} tiles, {shapes:?}");
+    assert!(arches > floors * 2 && shapes.len() >= 9 && least < 50 && most > 350, "{arches} open ways on {floors} floors, rooms of {least} to {most} tiles, {shapes:?}");
+}
+
+/// Two floors in three are somebody's house: a great room, and wings whose rooms hang together and were for something.
+#[test]
+fn houses_have_wings() {
+    use gem_core::place::{House, Purpose};
+    let (mut houses, mut kept, mut meant, mut short) = (0, 0, 0, 0);
+    let mut kinds = std::collections::BTreeSet::new();
+    for k in 0..80 { for d in 1..=FLOORS {
+        let f = floor(seed(k), d, Options::default());
+        for x in f.doors.iter().filter(|x| x.kind == DoorKind::Crack && f.rooms[x.room].kind != RoomKind::Secret && f.rooms[x.other].kind != RoomKind::Secret) {
+            short += 1;
+            // One bomb is enough: the way behind it is walked to already from the other end.
+            let (walk, (cx, cy)) = (f.steps(f.start), x.center());
+            let ends = [1., -1.].map(|k| if x.across { (cx + k, cy - 0.5) } else { (cx - 0.5, cy + k) });
+            assert!(ends.iter().all(|p| walk[f.idx(p.0, p.1)] < u16::MAX), "seed {k} depth {d}: more than one wall between {} and {}", x.room, x.other);
+        }
+        if f.plan.house == House::Delve { continue; }
+        houses += 1;
+        let rooms = f.rooms.iter().filter(|r| f.site(r.id).purpose != Purpose::Any).inspect(|r| { kinds.insert(format!("{:?}", f.site(r.id).purpose)); }).count();
+        meant += rooms;
+        kept += (rooms >= 3) as u32;
+        for w in 1..f.plan.wings.len() {
+            let of: Vec<usize> = (0..f.rooms.len()).filter(|r| f.site(*r).wing == w as u8).collect();
+            assert!(!of.is_empty() && of.iter().all(|r| of.len() == 1 || f.rooms[*r].links.iter().any(|o| of.contains(o))), "seed {k} depth {d}: a wing in pieces, {of:?}");
+        }
+    } }
+    println!("{houses} houses in 240 floors, {kept} with three rooms or more to them, {meant} rooms meant for something, {short} floors with a way through a wall: {kinds:?}");
+    assert!(houses > 150 && kept * 10 > houses * 7 && kinds.len() >= 9 && short > 20, "{houses} houses, {kept} kept, {short} ways through: {kinds:?}");
+}
+
 fn check(f: &Floor, seed: u32) -> Metrics {
     let depth = f.depth;
     if let Err(e) = f.audit() { panic!("seed {seed} depth {depth}: {e}"); }
@@ -122,5 +208,5 @@ fn the_same_seed_is_the_same_floor_everywhere() {
         for m in &f.spawns { eat(m.kind as u32); eat((m.x * 100.) as u32); eat((m.y * 100.) as u32); }
         for m in &f.made { eat(m.what as u32); eat(m.room as u32); eat(m.smith.map_or(0, |i| i as u32 + 1)); for l in &m.lies { eat(l.stuff as u32); eat((l.x * 100.) as u32); eat((l.y * 100.) as u32); eat((l.much * 100.) as u32); } }
     } }
-    assert_eq!(h, 0xa89d7e70, "{h:#010x}");
+    assert_eq!(h, 0xc979ad10, "{h:#010x}");
 }

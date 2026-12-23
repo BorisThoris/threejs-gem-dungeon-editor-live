@@ -9,19 +9,26 @@ mod art;
 mod cards;
 mod chart;
 mod draw;
+mod figures;
 mod font_body;
 mod font_title;
+mod grown;
+mod forge;
 mod handbook;
 mod hud;
 mod icons;
 mod inspect;
+mod knowhow;
 mod lessons;
 mod marks;
 mod matter;
 mod menus;
 mod nav;
 mod options;
+mod pages;
 mod portraits;
+mod power;
+mod reckoning;
 mod satchel;
 mod sheet;
 mod sights;
@@ -89,9 +96,9 @@ pub enum Device { #[default] Keyboard, Pad, Touch }
 
 /// Actions that can be bound to a key, in the order the options list them.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Bind { Up, Down, Left, Right, Sprint, Use, Attack, Shove, Lamp, Bar, Mark, DropKey, Inventory, Slot1, Slot2, Slot3, Slot4, NextWeapon }
+pub enum Bind { Up, Down, Left, Right, Sprint, Use, Attack, Shove, Lamp, Bar, Mark, DropKey, Inventory, Slot1, Slot2, Slot3, Slot4, NextWeapon, Power }
 impl Bind {
-    pub const ALL: [Bind; 18] = [Bind::Up, Bind::Down, Bind::Left, Bind::Right, Bind::Sprint, Bind::Use, Bind::Attack, Bind::Shove, Bind::Lamp, Bind::Bar, Bind::Mark, Bind::DropKey, Bind::Inventory, Bind::Slot1, Bind::Slot2, Bind::Slot3, Bind::Slot4, Bind::NextWeapon];
+    pub const ALL: [Bind; 19] = [Bind::Up, Bind::Down, Bind::Left, Bind::Right, Bind::Sprint, Bind::Use, Bind::Attack, Bind::Shove, Bind::Lamp, Bind::Bar, Bind::Mark, Bind::DropKey, Bind::Inventory, Bind::Slot1, Bind::Slot2, Bind::Slot3, Bind::Slot4, Bind::NextWeapon, Bind::Power];
 }
 
 /// Kept between sessions. The interface edits it in place; the shell saves it when `Ui::frame` says it changed.
@@ -101,16 +108,21 @@ pub struct Settings {
     /// 1 or 2: whole-pixel scales only.
     pub ui_scale: u32, pub fullscreen: bool, pub touch_controls: bool,
     /// One key code per `Bind`, as the shell numbers them.
-    pub keys: [u16; 18],
+    pub keys: [u16; 19],
     /// Horizontal field of view at 16:9, in degrees, 70 to 110; how fast the view turns, 0.2 to 3, on mouse, stick and finger alike.
     pub fov: f32, pub sensitivity: f32, pub invert_y: bool, /// The view rocks with each step.
     pub bob: bool,
     /// Reduced motion: pictures fade into each other instead of pouring, and nothing on the strip comes loose.
     pub calm: bool, /// The crosshair tells armour from flesh, and a limb that gives way.
-    pub marks: bool,
+    pub marks: bool, /// How much a blow leaves on the player besides the heart it took.
+    pub wounds: gem_core::wounds::Bites,
+    /// Which of `QUALITY` the picture is drawn at.
+    pub quality: u32,
 }
+/// How finely the scene is drawn: left to the renderer, then its steps from the best to the cheapest.
+pub const QUALITY: [&str; 4] = ["Automatic", "Full", "Lighter", "Coarse"];
 impl Default for Settings {
-    fn default() -> Self { Settings { volume: 0.8, music: 0.6, shake: true, flashes: true, toggle_sprint: false, captions: false, high_contrast: false, ui_scale: 1, fullscreen: false, touch_controls: false, keys: [0; 18], fov: 90., sensitivity: 1., invert_y: false, bob: true, calm: false, marks: true } }
+    fn default() -> Self { Settings { volume: 0.8, music: 0.6, shake: true, flashes: true, toggle_sprint: false, captions: false, high_contrast: false, ui_scale: 1, fullscreen: false, touch_controls: false, keys: [0; 19], fov: 90., sensitivity: 1., invert_y: false, bob: true, calm: false, marks: true, wounds: Default::default(), quality: 0 } }
 }
 
 /// What the shell tells the interface each frame.
@@ -138,6 +150,8 @@ pub struct Ctx<'a> {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
     Start { delver: Delver, seed: Option<u32> }, Resume, Pause(bool), Quit, Exit,
+    /// At a forge, an anvil or lit coals: one of the things `World::bench` lists.
+    Work(gem_core::craft::Work),
     UseItem(usize), Swap(usize, usize), Equip(Weapon), Guess(Vec<(Item, Item)>),
     /// At the crossroads: face the Crown Warden, or go round again at double the danger. Also offered after winning.
     FaceCrown, ContinueCycle,

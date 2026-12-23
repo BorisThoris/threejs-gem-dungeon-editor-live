@@ -8,7 +8,7 @@ fn range(d: f32) -> World {
     for seed in 0..200 {
         let mut w = World::new(seed, Delver::ALL[0]);
         let (x, y) = w.floor.start;
-        let Some(a) = (0..16).map(|k| k as f32 * 0.3927).find(|a| nav::ray(&w.floor, x, y, *a, 9.) > d + 0.8) else { continue };
+        let Some(a) = (0..16).map(|k| k as f32 * std::f32::consts::FRAC_PI_8).find(|a| nav::ray(&w.floor, x, y, *a, 9.) > d + 0.8) else { continue };
         let mut m = w.mobs.iter().find(|m| m.kind == MobKind::Bonehand).cloned().unwrap_or_else(|| panic!("seed {seed} has no Bonehand"));
         (m.x, m.y, m.px, m.py) = (x + a.cos() * d, y + a.sin() * d, x + a.cos() * d, y + a.sin() * d);
         m.set(Mode::Idle);
