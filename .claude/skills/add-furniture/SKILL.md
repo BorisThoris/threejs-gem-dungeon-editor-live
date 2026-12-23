@@ -39,7 +39,7 @@ Add it **last** to `ThingKind`; its number is in the floor fingerprint. Then go 
 | `light_up`, `sim.rs` | gives no light |
 | the offer and the use in `sim.rs` | cannot be used; both, or neither |
 | `holds_roof`, `map.rs`; `holds_up` and `rests`, `support.rs` | what stands or hangs on it stays up without it |
-| `THINGS`, `crates/core/examples/floors/plan.rs` | a loud mark with its name on the plan of a floor |
+| `THINGS`, `crates/core/examples/floors/plan.rs` | a loud mark with its name on the plan of a floor (`--test floors_plan` fails) |
 | "inside" in `crates/game/src/tools.rs` | the lab does not say what is in it |
 
 `grep -rn "Cask" crates --include=*.rs` shows every place a barrel of oil is named. Take the thing most like yours and read each
@@ -56,7 +56,7 @@ hit. `stance` and `dress` must turn it the same way, or the pieces fly off a thi
 ```
 cargo check --workspace --all-targets --release
 cargo test -p gem_matter --release --lib
-cargo test -p gem_core --release --test lab --test generation
+cargo test -p gem_core --release --test lab --test generation --test floors_plan
 ```
 `everything_can_be_set_down_and_lived_with` (in `lab`) goes through `THINGS`: it knows yours only once it is in there. No test
 sees that a thing is not drawn. So look, with `look-at-game`, in the lab. `page SetDown` picks a row of the lab's page and turns
