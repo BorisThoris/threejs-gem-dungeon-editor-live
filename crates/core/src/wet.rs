@@ -20,25 +20,30 @@ pub struct Pools { /// Cells across and down.
     pub w: i32, pub h: i32, pub cells: Vec<Cell>, /// Goes up whenever a cell comes, goes or changes stuff, for whoever draws them.
     pub rev: u32,
     /// One more than the place in `cells`; 0 where it is dry.
-    of: Vec<u16>, next: usize }
+    of: Vec<u16>, pub(crate) next: usize }
 impl Pools {
     pub(crate) fn dry(f: &Floor, rev: u32) -> Pools { let (w, h) = (f.w * CELLS, f.h * CELLS); Pools { w, h, cells: vec![], rev: rev + 1, of: vec![0; (w * h) as usize], next: 0 } }
-    fn cell(&self, x: f32, y: f32) -> u32 { let c = |v: f32, n: i32| ((v * CELLS as f32) as i32).clamp(0, n - 1); (c(y, self.h) * self.w + c(x, self.w)) as u32 }
+    pub(crate) fn cell(&self, x: f32, y: f32) -> u32 { let c = |v: f32, n: i32| ((v * CELLS as f32) as i32).clamp(0, n - 1); (c(y, self.h) * self.w + c(x, self.w)) as u32 }
     /// The middle of a cell, in the world.
     pub fn spot(&self, at: u32) -> (f32, f32) { let k = 1. / CELLS as f32; (((at as i32 % self.w) as f32 + 0.5) * k, ((at as i32 / self.w) as f32 + 0.5) * k) }
-    fn place(&self, at: u32) -> Option<usize> { (*self.of.get(at as usize)? as usize).checked_sub(1) }
+    pub(crate) fn place(&self, at: u32) -> Option<usize> { (*self.of.get(at as usize)? as usize).checked_sub(1) }
     /// What lies at a point, and how deep.
     pub fn at(&self, x: f32, y: f32) -> Option<(Stuff, f32)> { if self.cells.is_empty() { return None; } self.place(self.cell(x, y)).map(|i| (self.cells[i].stuff, self.cells[i].deep)) }
     /// How much of what `is` says lies on a tile: 1 is one cell, full.
     pub fn on(&self, tx: i32, ty: i32, is: impl Fn(Stuff) -> bool) -> f32 { self.tile(tx, ty).filter_map(|c| self.place(c)).map(|i| self.cells[i]).filter(|c| is(c.stuff)).map(|c| c.deep).sum() }
     fn tile(&self, tx: i32, ty: i32) -> impl Iterator<Item = u32> + use<> { let (w, h) = (self.w, self.h); (0..CELLS * CELLS).map(move |k| (tx * CELLS + k % CELLS, ty * CELLS + k / CELLS)).filter(move |c| c.0 >= 0 && c.1 >= 0 && c.0 < w && c.1 < h).map(move |c| (c.1 * w + c.0) as u32) }
-    fn put(&mut self, at: u32, stuff: Stuff, deep: f32) -> bool {
+    pub(crate) fn put(&mut self, at: u32, stuff: Stuff, deep: f32) -> bool {
         let warm = stuff.row().warmth.comes;
         if let Some(i) = self.place(at) { let c = &mut self.cells[i]; *c = Cell { at, stuff, deep, warm: if c.stuff == stuff { c.warm } else { warm } }; }
         else if self.cells.len() < POOLS_MAX { self.cells.push(Cell { at, stuff, deep, warm }); self.of[at as usize] = self.cells.len() as u16; }
         else { return false; }
         self.rev += 1;
         true
+    }
+    /// So much of it lies in this cell, and so warm. For the lab: nothing runs, and nothing meets.
+    pub(crate) fn lay(&mut self, at: u32, stuff: Stuff, deep: f32, warm: f32) {
+        let Some(f) = stuff.row().flow else { return };
+        if deep > 0. && self.put(at, stuff, deep.min(f.stands)) && let Some(i) = self.place(at) { self.cells[i].warm = warm; }
     }
     fn take(&mut self, i: usize) -> Cell {
         let c = self.cells.swap_remove(i);
@@ -85,7 +90,7 @@ impl Pools {
     /// Whether its own books agree with each other.
     pub(crate) fn audit(&self) -> Result<(), String> {
         for (i, c) in self.cells.iter().enumerate() {
-            let most = c.stuff.row().flow.map_or(0., |f| f.stands);
+            let most = c.stuff.row().flow.map_or(c.stuff.row().grows.is_some() as u8 as f32, |f| f.stands);
             if self.place(c.at) != Some(i) { return Err(format!("pool {i} is not where it says: {c:?}")); }
             if !(c.deep > 0. && c.deep <= most + 1e-4) { return Err(format!("pool {i} is {c:?}, and {:?} stands {most}", c.stuff)); }
         }

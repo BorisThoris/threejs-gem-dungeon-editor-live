@@ -227,8 +227,9 @@ impl Grains {
     fn paint(&mut self, f: Figure, skin: &[Skin], at: u32) {
         self.fig(f);
         let (p, to) = (plan(f), &self.figs[f as usize].as_ref().expect("made above").to);
+        let all = lens::whole(self.lens, p, skin);
         for (j, k) in to.iter().enumerate() {
-            let c = lens::grain(self.lens, p, skin, j);
+            let c = all.as_ref().map_or_else(|| lens::grain(self.lens, p, skin, j), |a| a[j]);
             let held = skin.get(j).is_none_or(|s| s.held);
             self.skins[(at + k) as usize] = c[0] as u32 | (c[1] as u32) << 8 | (c[2] as u32) << 16 | (held as u32) << 31;
         }
@@ -277,7 +278,7 @@ impl Grains {
             let at = if still { V(g.x, g.y, g.h) } else { V(g.x + g.vx * ahead, g.y + g.vy * ahead, g.h + g.vh * ahead) };
             // One that flies into the eye does not fill it.
             let near = if still { 1. } else { (far / NEAR_EYE).clamp(0.3, 1.) };
-            if let Some(rgb) = lens::loose(self.lens, g.stuff, g.heat) { self.live.push(dot(at + V(0., 0., ground(g.x, g.y)), GRAIN * near, rank, rgb, 255, n, 0, 0)); continue; }
+            if let Some(rgb) = lens::free(self.lens, g) { self.live.push(dot(at + V(0., 0., ground(g.x, g.y)), GRAIN * near, rank, rgb, 255, n, 0, 0)); continue; }
             // What does not burn can still be hot.
             let hot = if burning || g.heat <= 0. { None } else { bank::shines(g.rgb, (g.heat * 255.) as u8).filter(|_| g.stuff.row().warmth.takes > 0.) };
             if let Some((rgb, glow)) = hot { self.live.push(dot(at + V(0., 0., ground(g.x, g.y)), GRAIN * side * near, rank, rgb, glow, n, 0, gloss(g.stuff))); continue; }

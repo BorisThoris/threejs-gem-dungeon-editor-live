@@ -9,6 +9,7 @@ use crate::tuning::DT;
 use crate::tuning::wet::*;
 use gem_matter::{Act, GRAIN, Figure, Part, Stuff, V, Zone, pose, yaw};
 
+#[derive(Clone)]
 pub struct Prop { /// Its place in `floor.things`.
     pub thing: usize, pub body: Body, /// What is still in it that runs, and where the hole is.
     pub holds: Option<Stuff>, pub left: f32, pub hole: (f32, f32), /// How far it has come down since its feet went, how far it will, and how fast it is going.
@@ -29,7 +30,7 @@ impl Prop {
 
 /// What a thing that can be chipped is made to, and which way it stands: nothing carried down by hand stands quite straight.
 pub fn stance(t: &Thing) -> Option<(Figure, f32)> {
-    Some(match t.kind { ThingKind::Barrel => (Figure::Barrel, askew(t)), ThingKind::Crate => (Figure::Crate, askew(t)), ThingKind::Table => (Figure::Table, askew(t)), ThingKind::Shelf => (Figure::Shelf, t.face), ThingKind::Pillar => (Figure::Pillar, t.face), ThingKind::Tub => (Figure::Tub, askew(t)), ThingKind::Cask => (Figure::Cask, t.face), ThingKind::Sac => (Figure::Sac, askew(t)), _ => return None })
+    Some(match t.kind { ThingKind::Barrel => (Figure::Barrel, askew(t)), ThingKind::Crate => (Figure::Crate, askew(t)), ThingKind::Table => (Figure::Table, askew(t)), ThingKind::Shelf => (Figure::Shelf, t.face), ThingKind::Pillar => (Figure::Pillar, t.face), ThingKind::Tub => (Figure::Tub, askew(t)), ThingKind::Cask => (Figure::Cask, t.face), ThingKind::Sac => (Figure::Sac, askew(t)), ThingKind::Sporecap => (Figure::Sporecap, askew(t)), _ => return None })
 }
 fn height(slot: &gem_matter::Slot, parts: &[Part]) -> f32 { parts[slot.part as usize].put(slot.at).2 }
 /// Poses it where it is, `sunk` lower than it was put there.

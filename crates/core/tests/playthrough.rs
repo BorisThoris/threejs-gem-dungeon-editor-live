@@ -64,9 +64,12 @@ fn the_same_inputs_make_the_same_run() {
 
 #[test]
 fn a_checkpoint_brings_back_the_same_floor() {
-    let mut w = World::new(77, Delver::ALL[2]);
-    let mut bot = Bot::new(false);
-    while w.phase != Phase::Lost && w.depth == 1 && w.time < 900. { let i = bot.play(&w); w.step(&i); w.events.clear(); }
+    // The first of a few runs that gets down a stair.
+    let w = (77..97).find_map(|seed| {
+        let (mut w, mut bot) = (World::new(seed, Delver::ALL[2]), Bot::new(false));
+        while w.phase != Phase::Lost && w.depth == 1 && w.time < 900. { let i = bot.play(&w); w.step(&i); w.events.clear(); }
+        (w.depth == 2 && w.phase != Phase::Lost).then_some(w)
+    }).expect("somebody gets that far");
     let r = World::resume(w.checkpoint()).expect("a save it wrote itself");
     assert_eq!((r.depth, r.seed, r.toll, r.floor.tiles.clone(), &r.player.items, &r.player.relics), (w.depth, w.seed, w.toll, w.floor.tiles.clone(), &w.player.items, &w.player.relics));
     assert_eq!(r.checkpoint(), w.checkpoint());

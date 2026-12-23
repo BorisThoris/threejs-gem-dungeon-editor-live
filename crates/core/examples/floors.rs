@@ -80,7 +80,7 @@ fn main() {
                 Lectern => p.rect(x - 2, y - 3, 5, 6, [250, 230, 180]), Plate => p.rect(x - 3, y - 3, 7, 7, [180, 200, 160]), Plinth => { p.rect(x - 4, y - 4, 8, 8, [220, 220, 220]); p.disc(t.x, t.y, 2.6, [60, 255, 230]) }
                 Stand => p.rect(x - 3, y - 3, 7, 6, [220, 180, 240]), Shopkeeper => p.disc(t.x, t.y, 3.4, [240, 120, 240]),
                 Rubble => { p.rect(x - 3, y, 2, 2, [180, 175, 170]); p.rect(x, y - 2, 3, 3, [150, 145, 140]); p.rect(x + 1, y + 2, 2, 2, [170, 165, 160]) } Bones => { p.rect(x - 3, y, 6, 1, [240, 235, 210]); p.rect(x, y - 2, 1, 5, [240, 235, 210]) }
-                Web => for k in -3..=3 { p.dot(x + k, y + k, [220, 220, 230]); p.dot(x + k, y - k, [220, 220, 230]); }, Mushroom => p.disc(t.x, t.y, 1.8, [230, 120, 160]), _ => {}
+                Web => for k in -3..=3 { p.dot(x + k, y + k, [220, 220, 230]); p.dot(x + k, y - k, [220, 220, 230]); }, Mushroom => p.disc(t.x, t.y, 1.8, [230, 120, 160]), Sporecap => p.disc(t.x, t.y, 2.6, [255, 90, 60]), _ => {}
             }
         }
         for m in &f.spawns {

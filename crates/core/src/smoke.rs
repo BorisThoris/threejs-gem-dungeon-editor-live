@@ -5,7 +5,7 @@ use crate::map::*;
 use crate::state::*;
 use crate::tuning::{DT, senses::*};
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Smoke {
     /// By tile, as the floor has them: 0 clear, 1 as thick as it gets. Empty of anything when `any` is not set.
     pub thick: Vec<f32>, pub any: bool, /// Goes up whenever it moves.

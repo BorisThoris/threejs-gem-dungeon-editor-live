@@ -12,7 +12,7 @@ use gem_matter::chills;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Trace { Char, Damp, Rime }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Traces {
     pub w: i32, pub h: i32, /// Goes up when anything can be seen to be different.
     pub rev: u32, /// Cells with anything on them, in no order.

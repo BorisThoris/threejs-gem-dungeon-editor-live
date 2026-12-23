@@ -15,9 +15,13 @@ pub enum Lens { /// As it looks.
     Zone, /// By how hot it is.
     Heat, /// By how many of its neighbours are left: the red ones are about to come off.
     Bonds, /// Armour, and what is under it.
-    Worn }
+    Worn, /// By how far it is from the heart, grain by grain: what is red hangs by the longest way, and what has none is about to fall.
+    Hangs, /// What a charge runs through.
+    Carries, /// What runs, what is frozen and what is dry.
+    Wet, /// Whose it is: the body's own, what it has taken in since, the Warden's, on its way to somebody, or nobody's.
+    Owner }
 impl Lens {
-    pub const ALL: [Lens; 6] = [Lens::Off, Lens::Stuff, Lens::Zone, Lens::Heat, Lens::Bonds, Lens::Worn];
+    pub const ALL: [Lens; 10] = [Lens::Off, Lens::Stuff, Lens::Zone, Lens::Heat, Lens::Bonds, Lens::Worn, Lens::Hangs, Lens::Carries, Lens::Wet, Lens::Owner];
     pub fn next(self) -> Lens { Lens::ALL[(self as usize + 1) % Lens::ALL.len()] }
 }
 

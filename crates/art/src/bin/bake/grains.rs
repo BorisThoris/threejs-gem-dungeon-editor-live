@@ -85,7 +85,7 @@ pub fn sheet(dir: &Path, name: &str) {
         Figure::Crown => &[(Act::Cast, 0.), (Act::Stagger, 0.5), (Act::Dead, 0.4), (Act::Dead, 1.)],
         Figure::Bat => &[(Act::Idle, 0.), (Act::Fly, 0.), (Act::Fly, 0.5)],
         Figure::Vagrant | Figure::Robber | Figure::Ratcatcher | Figure::Courier | Figure::Pilgrim => &[(Act::Dead, 0.3), (Act::Dead, 1.)],
-        Figure::Rat => &[(Act::Walk, 0.), (Act::Walk, 0.5)],
+        Figure::Rat | Figure::Louse | Figure::Stoat => &[(Act::Walk, 0.), (Act::Walk, 0.5)],
         Figure::Toad => &[(Act::Under, 0.)],
         _ => &[(Act::Open, 0.5), (Act::Open, 1.)],
     };

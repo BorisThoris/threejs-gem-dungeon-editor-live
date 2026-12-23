@@ -3,7 +3,7 @@
 use bytemuck::{Pod, Zeroable};
 use crate::camera::{Camera, V3};
 use gem_core::map::Floor;
-use gem_core::{Ev, Event, Weapon};
+use gem_core::{Ev, Event, Weapon, tuning::growth::{CAP_SWELLS, SPORES}};
 use gem_matter::Stuff as Stuffs;
 use std::f32::consts::{PI, TAU};
 
@@ -57,6 +57,8 @@ const SPARK: Stuff = Stuff { rgb: [255, 214, 130], glow: true, gain: 4., size: 1
 const GEMLIT: Stuff = Stuff { rgb: [120, 240, 255], glow: true, gain: 3., size: 1., life: 0.8, fall: -0.4, drag: 2.2 };
 const GOLD: Stuff = Stuff { rgb: [255, 210, 110], glow: true, gain: 2.5, size: 1., life: 0.8, fall: -0.3, drag: 2. };
 const ICE: Stuff = Stuff { rgb: [196, 226, 238], glow: false, gain: 1.2, size: 1., life: 0.6, fall: 12., drag: 0.5 };
+const LEAF: Stuff = Stuff { rgb: [84, 120, 50], glow: false, gain: 1., size: 1.5, life: 0.9, fall: 5., drag: 2.4 };
+const SPORE: Stuff = Stuff { rgb: [235, 180, 130], glow: false, gain: 1.2, size: 1., life: 1.6, fall: 0.3, drag: 2.6 };
 const WATER: Stuff = Stuff { rgb: [150, 200, 220], glow: false, gain: 1.2, size: 1., life: 0.5, fall: 12., drag: 0.4 };
 const PANE: Stuff = Stuff { rgb: [255, 226, 170], glow: false, gain: 1.6, size: 1., life: 0.8, fall: 12., drag: 0.4 };
 const MAGIC: Stuff = Stuff { rgb: [170, 150, 255], glow: true, gain: 2.5, size: 1., life: 1.2, fall: -1., drag: 1.6 };
@@ -211,6 +213,9 @@ impl Fx {
             Ev::WardenStagger | Ev::KeeperKneels => { self.burst(SPARK, 22, x, y, 1.6, 4.4, 3.); self.shake(0.35); }
             Ev::WardenRout => { self.burst(EMBER, 60, x, y, 1.4, 4., 4.); self.flash(x, y, 1.6, 6., [2.6, 0.9, 0.3], 0.5); self.shake(0.5); }
             Ev::BoneRise => { self.burst(DUST, 14, x, y, 0.1, 1.2, 1.2); self.burst(CHIP, 6, x, y, 0.1, 1.2, 2.6); }
+            Ev::Reap => self.burst(LEAF, (4. + n * 0.6).min(30.) as usize, x, y, 0.35, 2., 2.2),
+            Ev::Swell => self.ring(x, y, 0.2, SPORES, CAP_SWELLS, [240, 130, 90], 0.7),
+            Ev::Burst => { self.burst(SPORE, 60, x, y, 0.5, 2.6, 1.); for _ in 0..12 { let (a, r) = (self.span(-PI, PI), self.span(0.1, 1.1)); self.puff(x + a.cos() * r, y + a.sin() * r, 0.4, 6., 15., 1.6, 0.6, [196, 150, 110], 0.25); } self.shake(0.08); }
             Ev::HarrierDive => self.ring(x, y, 1.1, 0.3, 0.5, [255, 90, 60], 1.2),
             Ev::BatsBurst => self.burst(DUST, 20, x, y, 1.9, 1.8, 0.),
             Ev::ToadPlop => { self.burst(WATER, 14, x, y, 0.05, 1.6, 3.4); self.ring(x, y, 0.1, 1.2, 0.9, [130, 190, 210], 0.4); }

@@ -1,7 +1,7 @@
 //! What a touch sounds like comes from the world and not from a list: the same foot on other ground, the same creature with
 //! fewer plates, the same barrel with less left of it.
 
-use gem_audio::{Audio, Cmd, Listener, Scene, touch::*, voice::HERE};
+use gem_audio::{Audio, Cmd, Listener, Scene, held::Hum, scene::{Ears, listen}, touch::*, voice::HERE};
 use gem_core::map::{MobKind, ThingKind};
 use gem_core::{Ev, Event, View, World, tuning::DT};
 use gem_matter::{Figure, Stuff};
@@ -63,4 +63,19 @@ fn a_blow_says_what_was_hit_and_how_whole_it_is() {
     assert_eq!((of(Figure::Barrel).on, of(Figure::Barrel).state), (Stuff::Wood, State::Hollow));
     assert_eq!((of(Figure::Pillar).on, of(Figure::Pillar).state), (Stuff::Stone, State::Whole));
     assert_eq!(of(Figure::Grate).on, Stuff::Iron);
+}
+
+#[test]
+fn nothing_goes_on_foot_unheard() {
+    for kind in [MobKind::Warden, MobKind::Bonehand, MobKind::Cutpurse, MobKind::Keeper, MobKind::Rat, MobKind::Louse, MobKind::Stoat] {
+        let mut w = World::lab(5);
+        w.mobs.clear();
+        w.lab_beast(kind, w.player.x + 1.5, w.player.y);
+        w.mobs[0].moving = true;
+        // Either each step is an event of its own, or how it goes is one sound that lasts: claws too quick to count, plates.
+        let mut ears = Ears::default();
+        let held = (0..13).map(|_| listen(&w, View::default(), &mut ears, DT)).last().unwrap().held;
+        let goes_on = [Hum::Claws, Hum::Keeper].iter().any(|h| held[*h as usize].gain > 0.);
+        assert!(w.mobs[0].legged() != goes_on, "{kind:?}: {goes_on}");
+    }
 }

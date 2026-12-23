@@ -1,14 +1,15 @@
 //! The inspector's colours: what every grain is, as a flat colour that can be told from the others in the dark. Worked out
 //! here when a skin is written, so it costs nothing while no lens is up.
 
-use gem_core::ether::Skin;
+use gem_core::ether::{Grain, Mind, Skin};
 use gem_core::inspect::Lens;
-use gem_matter::{NONE, Plan, Stuff, Zone, bank::sears};
+use gem_matter::{NONE, Plan, Stuff, Zone, bank::{carries, sears}};
 
 /// One for each `Stuff`, in its order.
-const STUFFS: [[u8; 3]; 18] = [
+const STUFFS: [[u8; 3]; 20] = [
     [240, 232, 200], [104, 144, 200], [240, 120, 130], [170, 90, 210], [176, 104, 40], [130, 134, 130], [255, 208, 40], [40, 240, 255], [255, 96, 0],
     [90, 255, 180], [70, 66, 76], [30, 96, 255], [200, 10, 30], [110, 96, 0], [255, 196, 140], [255, 40, 110], [140, 230, 20], [200, 255, 255],
+    [30, 130, 30], [200, 150, 255],
 ];
 /// One for each `Zone`; left and right are the light and the dark of one colour.
 const ZONES: [[u8; 3]; Zone::COUNT] = [[255, 224, 60], [255, 40, 60], [255, 140, 50], [90, 220, 120], [20, 130, 70], [80, 180, 255], [30, 80, 210], [240, 240, 245], [180, 90, 220]];
@@ -16,6 +17,16 @@ const ZONES: [[u8; 3]; Zone::COUNT] = [[255, 224, 60], [255, 40, 60], [255, 140,
 const COLD: [u8; 3] = [190, 130, 255];
 const WORN: [u8; 3] = [90, 150, 255];
 const BARE: [u8; 3] = [255, 130, 80];
+/// What the lens is not about.
+const PLAIN: [u8; 3] = [74, 74, 84];
+const CHARGED: [u8; 3] = [255, 236, 60];
+/// Whose: its own, taken in since it was made, the player's, on its way to somebody, the Warden's, the lantern's.
+const OWN: [u8; 3] = [90, 200, 110];
+const TAKEN: [u8; 3] = [255, 80, 220];
+const MINE: [u8; 3] = [80, 255, 240];
+const COMING: [u8; 3] = [255, 170, 40];
+const IRONS: [u8; 3] = [255, 60, 40];
+const PINNED: [u8; 3] = [255, 255, 180];
 
 /// 0 blue and cold, through green and yellow, 1 red.
 fn ramp(k: f32) -> [u8; 3] {
@@ -39,10 +50,36 @@ pub fn grain(lens: Lens, p: &Plan, skin: &[Skin], i: usize) -> [u8; 3] {
             ramp(1. - left as f32 / all.max(1) as f32)
         }
         Lens::Worn => if s.worn { WORN } else { BARE },
+        Lens::Hangs => hangs(p, skin)[i],
+        Lens::Carries | Lens::Wet => loose(lens, skin.get(i).map_or(s.stuff, |k| k.stuff), 0.).unwrap_or(PLAIN),
+        Lens::Owner => if skin.get(i).is_some_and(|k| (k.stuff, k.rgb) != (s.stuff, s.rgb)) { TAKEN } else { OWN },
     }
 }
+/// All of a figure at once, for a lens that cannot colour one grain without looking at the rest.
+pub fn whole(lens: Lens, p: &Plan, skin: &[Skin]) -> Option<Vec<[u8; 3]>> { (lens == Lens::Hangs).then(|| hangs(p, skin)) }
+/// How far each grain is from the heart, by way of those that are held: blue is beside it. What there is no way to is plain.
+fn hangs(p: &Plan, skin: &[Skin]) -> Vec<[u8; 3]> {
+    let held = |i: usize| skin.get(i).is_none_or(|s| s.held);
+    let mut far = vec![u32::MAX; p.slots.len()];
+    let mut line: std::collections::VecDeque<usize> = (0..far.len()).filter(|i| p.slots[*i].zone == Zone::Heart && held(*i)).collect();
+    for i in &line { far[*i] = 0; }
+    let mut most = 1;
+    while let Some(i) = line.pop_front() {
+        most = most.max(far[i]);
+        for j in p.near[i].iter().filter(|j| **j != NONE).map(|j| *j as usize) { if far[j] == u32::MAX && held(j) { far[j] = far[i] + 1; line.push_back(j); } }
+    }
+    far.iter().map(|d| if *d == u32::MAX { PLAIN } else { ramp(*d as f32 / most as f32) }).collect()
+}
 /// What belongs to nobody: it has a stuff and a heat, and none of the rest.
-pub fn loose(lens: Lens, s: Stuff, heat: f32) -> Option<[u8; 3]> { match lens { Lens::Stuff => Some(STUFFS[s as usize]), Lens::Heat => Some(if s.row().warmth.melts.is_some() { COLD } else { ramp(heat) }), _ => None } }
+pub fn loose(lens: Lens, s: Stuff, heat: f32) -> Option<[u8; 3]> { match lens { Lens::Stuff => Some(STUFFS[s as usize]), Lens::Heat => Some(if s.row().warmth.melts.is_some() { COLD } else { ramp(heat) }), 
+    Lens::Carries => Some(if carries(s) { CHARGED } else { PLAIN }),
+    Lens::Wet => Some(if s.row().flow.is_none() { PLAIN } else if s.row().warmth.melts.is_some() { COLD } else if sears(s) { ramp(1.) } else { ramp(0.) }),
+    _ => None } }
+/// A free grain. It may be somebody's all the same.
+pub fn free(lens: Lens, g: &Grain) -> Option<[u8; 3]> {
+    if lens != Lens::Owner { return loose(lens, g.stuff, g.heat); }
+    Some(if g.mind == Mind::Reel { MINE } else if g.iron { IRONS } else if g.pinned { PINNED } else if g.claimed() { COMING } else { PLAIN })
+}
 /// A pool of it.
 pub fn pool(lens: Lens, s: Stuff) -> Option<[u8; 3]> { loose(lens, s, sears(s) as u8 as f32) }
 
@@ -61,6 +98,20 @@ mod tests {
         assert_eq!(STUFFS.len(), Stuff::ALL.len());
     }
     #[test]
+    fn a_body_is_its_own_until_it_takes_something_in() {
+        let mut w = gem_core::World::lab(5);
+        w.mobs.clear();
+        w.lab_guard(9.5, 5., true);
+        // It has a skin of its own now, and nothing has gone from it.
+        w.mobs[0].strip(&[]);
+        let m = &mut w.mobs[0];
+        let p = plan(m.figure());
+        assert_eq!(m.body.skin.len(), p.slots.len());
+        assert!((0..p.slots.len()).all(|i| grain(Lens::Owner, p, &m.body.skin, i) == OWN));
+        m.body.skin[7].stuff = Stuff::Bile;
+        assert_eq!(grain(Lens::Owner, p, &m.body.skin, 7), TAKEN);
+    }
+    #[test]
     fn what_was_never_touched_has_colours_too_and_a_hole_reddens_its_edge() {
         let p = plan(Figure::Crate);
         for lens in Lens::ALL { let _ = grain(lens, p, &[], 0); }
@@ -68,5 +119,8 @@ mod tests {
         let mut skin: Vec<Skin> = p.slots.iter().map(|s| Skin { rgb: s.rgb, stuff: s.stuff, held: true, heat: 0, glow: 0, frail: 0, worth: 0. }).collect();
         for j in p.near[0].iter().filter(|j| **j != NONE) { skin[*j as usize].held = false; }
         assert_eq!(grain(Lens::Bonds, p, &skin, 0), ramp(1.));
+        // It is held, and hangs on nothing.
+        if p.slots[0].zone != Zone::Heart { assert_eq!(grain(Lens::Hangs, p, &skin, 0), PLAIN); }
+        assert_ne!(grain(Lens::Hangs, p, &[], 0), PLAIN);
     }
 }

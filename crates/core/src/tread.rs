@@ -23,7 +23,7 @@ impl Print {
 /// Somebody with feet: a creature's id and one, or 0 for the player.
 #[derive(Clone, Copy)]
 struct Walker { who: u32, gone: f32, left: bool, sole: Option<(Stuff, f32)>, wet: f32, drip: f32 }
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Treads { pub prints: VecDeque<Print>, walkers: Vec<Walker> }
 impl Treads {
     fn walker(&mut self, who: u32) -> &mut Walker {
@@ -92,6 +92,8 @@ impl World {
             Some((s, _)) if s.row().warmth.melts.is_some() => Ground { stuff: s, hollow: self.floor.tile(x, y) == Tile::Water, ..dry },
             Some((s, deep)) if deep > 0.03 => Ground { wet: Some(s), ..dry },
             _ if self.floor.tile(x, y) == Tile::Water => Ground { wet: Some(Stuff::Water), ..dry },
+            // What grows thick is what the foot comes down on.
+            _ if self.overgrown(x, y) => Ground { stuff: self.growth.at(x, y).map_or(stuff, |g| g.0), hollow: false, ..dry },
             _ => dry,
         }
     }
@@ -224,6 +226,8 @@ mod tests {
         assert_eq!(w.underfoot(9.5, 7.).wet, Some(Stuff::Oil));
         w.lab_pour(Stuff::Ice, 5.5, 7.);
         assert_eq!((w.underfoot(5.5, 7.).stuff, w.underfoot(5.5, 7.).wet), (Stuff::Ice, None));
+        w.growth_sow(Stuff::Creeper, 13.5, 7., 60.);
+        assert_eq!(w.underfoot(13.5, 7.).stuff, Stuff::Creeper);
         assert_eq!(w.mobs[0].foot(true), w.mobs[0].foot(false));
     }
 

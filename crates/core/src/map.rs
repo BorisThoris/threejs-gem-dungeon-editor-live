@@ -74,6 +74,8 @@ pub enum ThingKind {
     Charges,
     /// What stands in rooms made of something (`crate::made`). A forge is on until it is drowned, a cauldron until it is tipped.
     Forge, Anvil, Tub, Cask, Cauldron, Sac,
+    /// `state`: 1 when it has felt somebody and is about to go; then `t` is for how long.
+    Sporecap,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Goods { #[default] None, /// The nth relic the shop offers.
@@ -97,7 +99,8 @@ impl Thing {
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum MobKind { Warden, Harrier, Bonehand, Rat, Moth, Bats, Toad, Cutpurse, Sentry, Keeper, Reaper, Crown, Wisp, /// Loose pieces of other creatures that found each other.
-    Husk }
+    Husk, /// They want nothing of the player: one grazes on what grows, the other hunts what is small.
+    Louse, Stoat }
 #[derive(Clone, Copy, Debug)]
 pub struct Spawn { pub kind: MobKind, pub x: f32, pub y: f32, pub room: usize }
 
@@ -129,7 +132,7 @@ fn matters(k: ThingKind) -> bool { use ThingKind::*; matches!(k, Gem | Chest | K
 pub fn takes_blows(k: ThingKind) -> bool { is_breakable(k) || holds_roof(k) }
 /// Has the roof on it, and brings it down.
 pub fn holds_roof(k: ThingKind) -> bool { k == ThingKind::Pillar }
-pub fn is_breakable(k: ThingKind) -> bool { matches!(k, ThingKind::Barrel | ThingKind::Crate | ThingKind::Urn | ThingKind::Table | ThingKind::Shelf | ThingKind::Tub | ThingKind::Cask | ThingKind::Sac) }
+pub fn is_breakable(k: ThingKind) -> bool { matches!(k, ThingKind::Barrel | ThingKind::Crate | ThingKind::Urn | ThingKind::Table | ThingKind::Shelf | ThingKind::Tub | ThingKind::Cask | ThingKind::Sac | ThingKind::Sporecap) }
 /// Has a flame of its own to light a blade at, and to be knocked over.
 pub fn is_alight(t: &Thing) -> bool { t.kind == ThingKind::Torch || matches!(t.kind, ThingKind::Brazier | ThingKind::Cauldron) && t.on }
 

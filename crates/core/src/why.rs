@@ -1,0 +1,132 @@
+//! Why did that happen? A short log for the lab: what the last steps did, and by which rule. It is told by the events, by a
+//! few places in the rules that know something no event says, and by looking at every body before and after. It also times
+//! the parts of a step. Nothing asks it anything: with it or without it a world does the same, and a run has none.
+
+use crate::state::*;
+use crate::tuning::{able::{BEATS, BLIND, UNARMED}, ether::ENOUGH, minds::{CRAWLS, FLIES}, wet::PROP_STANDS};
+use gem_matter::{Can, Meet, Stuff, Zone, bank::MEETINGS};
+use std::collections::VecDeque;
+
+/// How many lines are kept, for how many seconds the same thing again is the same line, and how fast a time follows what it is of.
+const LINES: usize = 60;
+const SAME: f32 = 2.;
+const FOLLOWS: f32 = 0.05;
+/// Legs carry it as fast as they can; from here down that is slow enough to be seen.
+const LIMPS: f32 = 0.95;
+
+#[derive(Clone, Debug)]
+pub struct Line { /// Of the world, when it last happened.
+    pub at: f32, pub says: String, pub times: u32 }
+/// What a body could do when it was last looked at.
+#[derive(Clone)]
+struct Was { id: u32, can: [f32; 6] }
+#[derive(Clone, Default)]
+pub struct Why {
+    /// Newest last.
+    pub lines: VecDeque<Line>, /// Milliseconds of a step, by part, smoothed. Empty without a clock.
+    pub work: Vec<(&'static str, f32)>,
+    clock: Option<fn() -> f64>, last: f64, from: usize, was: Vec<Was>,
+}
+impl Why {
+    fn say(&mut self, at: f32, says: String) {
+        if let Some(l) = self.lines.iter_mut().rev().take(8).find(|l| l.says == says && at - l.at < SAME) { (l.at, l.times) = (at, l.times + 1); return; }
+        if self.lines.len() == LINES { self.lines.pop_front(); }
+        self.lines.push_back(Line { at, says, times: 1 });
+    }
+}
+
+/// A row of `MEETINGS` as something that happened, and which row it is, counted from one.
+pub fn told(i: usize) -> String {
+    let (a, b, how) = MEETINGS[i];
+    let (a, b) = (a.row().name, b.row().name);
+    let what = match how {
+        Meet::Quench => format!("{a} put out {b}"), Meet::Light => format!("{b} lit {a}"), Meet::Set(s) => format!("{a} set to {} on {b}", s.row().name),
+        Meet::Eat => format!("{a} ate {b}"), Meet::Temper => format!("{b} made hot {a} brittle"), Meet::Melt => format!("{b} melted {a}"),
+        #[allow(unreachable_patterns)]
+        how => format!("{a} met {b}: {how:?}"),
+    };
+    format!("{what}: MEETINGS row {}", i + 1)
+}
+
+impl World {
+    /// From now on it is written down. `clock` gives milliseconds; the rules have none of their own.
+    pub fn watch(&mut self, clock: Option<fn() -> f64>) { self.sim.why = Some(Box::new(Why { clock, from: self.events.len(), ..Default::default() })); }
+    pub fn forget_why(&mut self) { if let Some(y) = &mut self.sim.why { y.lines.clear(); } }
+    pub fn why(&self) -> Option<&Why> { self.sim.why.as_deref() }
+    /// Says a thing no rule and no event says.
+    pub(crate) fn because(&mut self, says: impl FnOnce() -> String) { let at = self.time; if let Some(y) = &mut self.sim.why { y.say(at, says()); } }
+
+    #[inline]
+    pub(crate) fn why_begin(&mut self) { let n = self.events.len(); if let Some(y) = &mut self.sim.why { y.from = n; if let Some(c) = y.clock { y.last = c(); } } }
+    /// Everything since the last mark was this.
+    #[inline]
+    pub(crate) fn why_mark(&mut self, of: &'static str) {
+        let Some(y) = &mut self.sim.why else { return };
+        let Some(c) = y.clock else { return };
+        let (now, k) = (c(), y.work.iter().position(|w| w.0 == of).unwrap_or_else(|| { y.work.push((of, 0.)); y.work.len() - 1 }));
+        y.work[k].1 += ((now - y.last) as f32 - y.work[k].1) * FOLLOWS;
+        y.last = now;
+    }
+    #[inline]
+    pub(crate) fn why_met(&mut self, row: usize) { self.because(|| told(row)); }
+    #[inline]
+    pub(crate) fn why_loose(&mut self, n: usize) { if n > 0 { self.because(|| format!("came loose: {n} grains had no way to the heart")); } }
+    pub(crate) fn why_ends(&mut self, m: &Mob, by_blow: bool) {
+        self.because(|| {
+            let heart = m.body.share(Zone::Heart);
+            if by_blow { format!("{:?} ends: no life left in it", m.kind) } else if heart <= BEATS { format!("{:?} ends: heart {:.0}%, needs {:.0}%", m.kind, heart * 100., BEATS * 100.) } else { format!("{:?} ends: under {:.0}% of it left", m.kind, ENOUGH * 100.) }
+        });
+    }
+
+    /// Reads what the step, or somebody in the lab, has just done.
+    pub(crate) fn why_end(&mut self) {
+        let Some(mut y) = self.sim.why.take() else { return };
+        for e in self.events.get(y.from..).unwrap_or(&[]) { if let Some(l) = self.reads(e) { y.say(self.time, l); } }
+        y.from = self.events.len();
+        let mut was = std::mem::take(&mut y.was);
+        was.retain(|w| self.mobs.iter().any(|m| m.id == w.id && m.mode != Mode::Dead));
+        for m in self.mobs.iter().filter(|m| m.mode != Mode::Dead && !m.body.skin.is_empty()) {
+            let can: [f32; 6] = std::array::from_fn(|k| Can::ALL.get(k).map_or(1., |c| m.can(*c)));
+            let i = was.iter().position(|w| w.id == m.id).unwrap_or_else(|| { was.push(Was { id: m.id, can: [1.; 6] }); was.len() - 1 });
+            let had = std::mem::replace(&mut was[i].can, can);
+            let organs = &gem_matter::anatomy(m.figure()).organs;
+            for (k, c) in Can::ALL.iter().enumerate() {
+                // Going down past one of these, and no further; coming back up is said by the one that is left.
+                let steps: &[(f32, &str)] = match c { Can::See => &[(BLIND, "is blind")], Can::Walk => &[(CRAWLS, "crawls"), (LIMPS, "limps")], Can::Strike => &[(UNARMED, "cannot strike")], Can::Fly => &[(FLIES, "cannot fly")], Can::Grip => &[(f32::MIN_POSITIVE, "cannot hold a thing")], Can::Claw => &[] };
+                let Some((_, what)) = steps.iter().find(|s| can[k] < s.0) else { if had[k] < steps.last().map_or(0., |s| s.0) { y.say(self.time, format!("{:?} is whole enough again to {}", m.kind, c.name())); } continue };
+                if steps.iter().find(|s| had[k] < s.0).is_some_and(|s| s.1 == *what) { continue; }
+                let worst = organs.iter().filter(|o| o.can == *c).flat_map(|o| o.of.iter().copied()).min_by(|a, b| m.body.share(*a).total_cmp(&m.body.share(*b)));
+                y.say(self.time, match worst { Some(z) => format!("{:?} {} {:.0}%: {what}", m.kind, crate::bench::ZONES[z as usize], m.body.share(z) * 100.), None => format!("{:?} {what}", m.kind) });
+            }
+        }
+        y.was = was;
+        self.sim.why = Some(y);
+    }
+    fn reads(&self, e: &Event) -> Option<String> {
+        let who = e.mob.map_or("somebody".into(), |k| format!("{k:?}"));
+        let figure = |n: usize| gem_matter::Figure::ALL.get(n).map_or("it".into(), |f| format!("{f:?}"));
+        Some(match e.kind {
+            Ev::Shed => format!("{who}: {} grains off", e.cells),
+            Ev::Clang => format!("{who}: armour took {:.0}% of the blow", e.n * 100.),
+            Ev::Chip => format!("{}: {} grains out", figure(e.n as usize), e.cells),
+            Ev::Smash => format!("{} broke: under {:.0}% of it left, or no middle", figure((e.cells as usize).wrapping_sub(1)), PROP_STANDS * 100.),
+            Ev::Ignite => format!("fire at {}, {}: fuel for {:.0} s", e.x as i32, e.y as i32, e.n),
+            Ev::Consumed => "burnt to nothing".into(),
+            Ev::Disarm => "a weapon left its hand".into(),
+            Ev::Rearm => "picked its weapon up again".into(),
+            Ev::Knit => "loose grains climbed back on".into(),
+            Ev::HuskRise => "loose ether stood up as a Husk".into(),
+            Ev::Pour => format!("{} runs out", Stuff::ALL.get(e.n as usize).map_or("something", |s| s.row().name)),
+            Ev::Arc => format!("a charge ran through {:.0} wet cells", e.n),
+            Ev::Freeze => format!("{:.0} cells went to ice", e.n),
+            Ev::IceBreaks => format!("ice broke: {:.0} grains", e.n),
+            Ev::PillarGives => "a pillar gives: too little left to carry the roof".into(),
+            Ev::RoofFall => "the roof it held came down".into(),
+            Ev::WallFall => "a cracked wall has had all it can take".into(),
+            Ev::DoorFall => "a door fell in: too little of it left".into(),
+            Ev::BladeLit => "your blade took fire".into(),
+            Ev::Nick => format!("your edge is {:.0}% gone", e.n * 100.),
+            _ => return None,
+        })
+    }
+}

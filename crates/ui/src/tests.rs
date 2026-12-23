@@ -297,11 +297,11 @@ fn the_inspector_fits_and_keeps_to_its_side() {
             (l.left, l.held_by, l.far) = ((8888, 8888), (12, 12), 11.9);
             [l.what, What::Prop(0), What::Lost(1), What::Grain, What::Pool].map(|what| { let mut l = l.clone(); l.what = what; if !matches!(what, What::Mob(_)) { l.able.clear(); } if matches!(what, What::Grain | What::Pool) { (l.zone, l.figure) = (None, None); } l }).to_vec()
         };
-        for look in looks { for lens in Lens::ALL { for (held, slow, pour) in [(false, 1, "lamp oil"), (true, 16, "tallow")] {
+        for look in looks { for lens in Lens::ALL { for (held, slow, back) in [(false, 1, 0.), (true, 16, 8.)] {
             let p = sc.panel.as_mut().unwrap();
             (p.look, p.lens, p.work) = (Some(look.clone()), lens, 123.45);
             p.inside = matches!(look.what, What::Prop(_)).then_some("lamp oil");
-            if let Some(b) = &mut p.bench { (b.held, b.slow, b.pour) = (held, slow, pour); }
+            if let Some(b) = &mut p.bench { (b.held, b.slow, b.back, b.hand) = (held, slow, back, held); }
             quads(&sc, &mut bad);
         } } }
         // Clear of the crosshair and all it does, and of the hands. The lowest it can be pushed is under three draughts.
@@ -324,6 +324,47 @@ fn every_tool_has_a_key_of_its_own() {
         assert!((1..10).contains(&k));
         assert!(Tool::ALL[..i].iter().all(|b| b.key() != a.key()), "{a:?}");
     }
+}
+/// Every page of the workbench with every row turned to everything it can be, at every size, by key and by finger.
+#[test]
+fn every_page_of_the_bench_fits() {
+    use gem_core::bench::{Bench, Page};
+    let (atlas, _) = stage::atlas();
+    let mut bad = vec![];
+    let mut sc = scene("bench_paint");
+    let mut world = World::lab(5);
+    world.watch(None);
+    // Every row of the bank that can come about, as the log says it.
+    let mut told: Vec<String> = (0..gem_matter::bank::MEETINGS.len()).map(why::told).collect();
+    told.push("Bonehand right arm 12%: cannot hold a thing".into());
+    for (w, h) in SIZES { for device in [Device::Keyboard, Device::Touch] {
+        sc.device = device;
+        let mut ui = Ui::new(&atlas);
+        let mut out = UiFrame::default();
+        let mut show = |sheet, ui: &mut Ui, bad: &mut Vec<String>| {
+            sc.panel.as_mut().unwrap().bench.as_mut().unwrap().sheet = sheet;
+            ui.log = Log::default();
+            ui.frame(&ctx(&sc, w, h), &mut sc.settings.clone(), &mut out);
+            bad.extend(faults("bench", w, h, &ui.log, &out));
+        };
+        for page in Page::ALL {
+            let mut b = Bench::on(page);
+            for _ in 0..b.sheet(&world).rows.len().max(1) {
+                let first = b.sheet(&world);
+                for _ in 0..80 { show(b.sheet(&world), &mut ui, &mut bad); b.turn(&mut world, 1); if b.sheet(&world) == first { break; } }
+                b.next_row();
+            }
+        }
+        for t in &told {
+            let mut b = Bench::on(Page::Why).sheet(&world);
+            b.text = vec![t.clone()];
+            show(b, &mut ui, &mut bad);
+            assert!(ui.log.lines.iter().any(|l| t.starts_with(&l.2)), "{t} is not there at {w}x{h}");
+        }
+    } }
+    bad.sort();
+    bad.dedup();
+    assert!(bad.is_empty(), "{} faults:\n{}", bad.len(), bad.join("\n"));
 }
 /// Everything the tools can do is under some finger, big enough to hit, and shut there is a way back in.
 #[test]

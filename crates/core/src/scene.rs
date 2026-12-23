@@ -1,0 +1,213 @@
+//! A lab set-up as one line of text: where it is, and everything in it that is not as it was at first. It can be kept, sent
+//! to somebody and pasted back. What is not in it: marks on walls, doors, what the player carries, and where in its thoughts
+//! anybody was.
+
+use crate::ether::{Body, lean};
+use crate::learn::{stuff, word};
+use crate::made::Made;
+use crate::map::*;
+use crate::state::*;
+use crate::tries::{MOBS, spread, tint};
+use gem_matter::bank::ALIGHT;
+use gem_matter::{Figure, plan, trial};
+use std::collections::BTreeMap;
+use std::fmt::Write;
+
+/// Where the lab is: the Assay Room, or one of the dungeon's own.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Place { Own, Made(Made), Kind(RoomKind) }
+impl Place {
+    pub const ALL: [Place; 21] = { use RoomKind::*; [Place::Own, Place::Made(Made::Cistern), Place::Made(Made::Oilstore), Place::Made(Made::Smithy), Place::Made(Made::Nest), Place::Made(Made::Kitchen), Place::Made(Made::Overgrown), Place::Made(Made::Rot),
+        Place::Kind(Start), Place::Kind(Exit), Place::Kind(Normal), Place::Kind(Treasure), Place::Kind(Shop), Place::Kind(Shrine), Place::Kind(Vault), Place::Kind(Arena), Place::Kind(Memory), Place::Kind(Ledger), Place::Kind(Trap), Place::Kind(Secret), Place::Kind(Boss)] };
+    pub fn name(self) -> String { match self { Place::Own => "assay".into(), Place::Made(m) => m.name().into(), Place::Kind(k) => format!("{k:?}").to_lowercase() } }
+    pub fn named(s: &str) -> Option<Place> { Place::ALL.into_iter().find(|p| p.name() == s) }
+}
+
+fn nums(s: &str) -> Option<Vec<f32>> { s.split(',').map(|n| n.parse::<f32>().ok().filter(|n| n.is_finite())).collect() }
+
+/// What is different about a body from one of its kind that nothing has happened to: runs of places that are empty, or of
+/// another stuff, or hot.
+fn body_text(f: Figure, b: &Body) -> String {
+    let new = &lean(f).skin;
+    let mut out: Vec<(usize, usize, String)> = vec![];
+    for (i, (s, n)) in b.skin.iter().zip(new).enumerate() {
+        let is = if !s.held { "-".into() } else { match (s.stuff != n.stuff, s.heat / 8 * 8) { (false, 0) => continue, (true, 0) => word(s.stuff), (_, h) => format!("{}*{h}", word(s.stuff)) } };
+        match out.last_mut() { Some(l) if l.0 + l.1 == i && l.2 == is => l.1 += 1, _ => out.push((i, 1, is)) }
+    }
+    if out.is_empty() { "whole".into() } else { out.iter().map(|(at, n, is)| format!("{at}+{n}:{is}")).collect::<Vec<_>>().join("/") }
+}
+fn body_from(f: Figure, t: &str) -> Option<Body> {
+    let mut b = Body::of(f, true, 0);
+    let p = plan(f);
+    for run in t.split('/').filter(|_| t != "whole") {
+        let (at, is) = run.split_once(':')?;
+        let (at, n) = at.split_once('+')?;
+        let (at, n): (usize, usize) = (at.parse().ok()?, n.parse().ok()?);
+        if at.checked_add(n)? > b.skin.len() { return None; }
+        for i in at..at + n {
+            if is == "-" { b.drop(&p.slots[i], i); continue; }
+            let (s, heat) = match is.split_once('*') { Some((s, h)) => (stuff(s)?, h.parse::<u8>().ok()?), None => (stuff(is)?, 0) };
+            if b.skin[i].stuff != s { let was = b.drop(&p.slots[i], i); b.put(p, i, crate::ether::Skin { rgb: tint(s, i), stuff: s, glow: s.row().glow, ..was }); }
+            if heat > ALIGHT && s.row().tinder > 0. { b.light(i); } else if heat > 0 && heat <= ALIGHT && s.row().warmth.takes > 0. { b.warms(i, heat, 0); }
+        }
+    }
+    Some(b)
+}
+
+impl World {
+    /// The lab, wherever it is to be.
+    pub fn lab_at(seed: u32, at: Place) -> World { match at { Place::Own => World::lab(seed), Place::Made(m) => World::lab_room(seed, m), Place::Kind(k) => World::lab_kind(seed, k) } }
+    /// A room of a kind, off a floor the dungeon would really have, with nobody on it but who belongs there. You stand as far
+    /// from its middle as the middle can be seen from.
+    pub fn lab_kind(seed: u32, kind: RoomKind) -> World {
+        let (mut w, r) = if kind == RoomKind::Boss { (World::lab_on(Floor::crown_chamber(seed)), 0) } else {
+            let (f, r) = (0..).find_map(|k: u32| { let f = Floor::generate(seed.wrapping_add(k / 3), k % 3 + 1, Options::default()); let r = f.rooms.iter().position(|r| r.kind == kind)?; Some((f, r)) }).expect("every kind is somewhere");
+            (World::lab_on(f), r)
+        };
+        w.mobs.retain(|m| m.room == r as i32 && m.kind != MobKind::Warden);
+        let f = &w.floor;
+        let mid = { let r = &f.rooms[r]; (r.x as f32 + r.w as f32 / 2., r.y as f32 + r.h as f32 / 2.) };
+        let mut tiles: Vec<(f32, f32)> = (0..f.tiles.len()).filter(|&i| f.room_at[i] == r as i16 && f.tiles[i] == Tile::Floor && f.flags[i] & SOLID == 0 && f.door_at[i] < 0).map(|i| ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5)).filter(|p| !f.things.iter().any(|t| (t.x - p.0).hypot(t.y - p.1) < 0.7)).collect();
+        let far = |p: &(f32, f32)| (p.0 - mid.0).hypot(p.1 - mid.1) - if crate::nav::clear(f, p.0, p.1, mid.0, mid.1, false) { 0. } else { 50. };
+        tiles.sort_by(|a, b| far(b).total_cmp(&far(a)));
+        let at = if kind == RoomKind::Boss { f.start } else { tiles.first().copied().unwrap_or(mid) };
+        w.floor.rooms[r].visited = true;
+        let p = &mut w.player;
+        (p.x, p.y, p.px, p.py) = (at.0, at.1, at.0, at.1);
+        (p.lives, p.max_lives, p.charges, p.face) = (9, 9, 12, (mid.1 - at.1).atan2(mid.0 - at.0));
+        p.weapons = crate::data::Weapon::ALL.to_vec();
+        w.sim.checkpoint.clear();
+        w
+    }
+
+    /// The set-up as it is now; `seed` and `at` are what it was made with.
+    pub fn lab_text(&self, seed: u32, at: Place) -> String {
+        let new = World::lab_at(seed, at);
+        let (w, p) = (self, &self.player);
+        let mut o = format!("lab1 at={} seed={seed} you={:.2},{:.2},{:.3}", at.name(), p.x, p.y, p.face);
+        for (s, n, to) in trial::changes(self.sim.trial) { let _ = write!(o, " row={},{},{to}", word(s), n.name()); }
+        for i in &w.floor.opened { let _ = write!(o, " open={i}"); }
+        for k in w.building.weak.iter().filter(|k| new.floor.tile(k.x as f32, k.y as f32).open()) { let _ = write!(o, " wall={},{},{:.2}", k.x, k.y, k.left); }
+        for (i, t) in w.floor.things.iter().enumerate() {
+            match new.floor.things.get(i) {
+                Some(_) if t.gone => { let _ = write!(o, " gone={i}"); }
+                Some(n) if (n.on, n.n, n.state) != (t.on, t.n, t.state) => { let _ = write!(o, " now={i},{},{},{}", t.on as u8, t.n, t.state); }
+                Some(_) => {}
+                // The number of whatever was set down goes with its place in the list, so those that are gone leave a gap.
+                None => { let _ = write!(o, " thing={:?},{:.2},{:.2},{:.3},{},{},{},{},{:.2}", t.kind, t.x, t.y, t.face, t.on as u8, t.n, t.state, t.gone as u8, t.t); }
+            }
+        }
+        for q in w.props.iter().filter(|q| !w.floor.things[q.thing].gone) { if let Some((f, _)) = crate::props::stance(&w.floor.things[q.thing]) { let _ = write!(o, " prop={},{:.2},{:.2},{:.2},{}", q.thing, q.left, q.hole.0, q.hole.1, body_text(f, &q.body)); } }
+        for m in w.mobs.iter().filter(|m| !m.gone && m.mode != Mode::Dead) {
+            let b = if m.body.skin.is_empty() { "whole".into() } else { body_text(m.figure(), &m.body) };
+            let _ = write!(o, " mob={:?},{:.2},{:.2},{:.2},{:.3},{},{},{},{},{b}", m.kind, m.x, m.y, m.h, m.face, m.hp, m.max_hp, m.clad as u8, (m.mode == Mode::Sleep) as u8);
+        }
+        for f in &w.fires { let _ = write!(o, " fire={},{},{:.2},{:.2}", f.x, f.y, f.heat, f.fuel); }
+        for (name, of) in [("pool", &w.pools), ("grow", &w.growth)] {
+            let mut cells = of.cells.clone();
+            cells.sort_by_key(|c| c.at);
+            let mut runs: Vec<(u32, u32, String)> = vec![];
+            for c in cells { let is = format!("{},{:.2},{:.0}", word(c.stuff), c.deep.max(0.01), c.warm); match runs.last_mut() { Some(r) if r.0 + r.1 == c.at && r.2 == is => r.1 += 1, _ => runs.push((c.at, 1, is)) } }
+            for (from, n, is) in runs { let _ = write!(o, " {name}={from},{n},{is}"); }
+        }
+        // Loose grains are counted, a quarter of a tile at a time.
+        let mut dust: BTreeMap<(usize, i32, i32), (u32, f32)> = BTreeMap::new();
+        for g in w.grains.iter().filter(|g| g.mind != crate::ether::Mind::Reel) { let d = dust.entry((g.stuff as usize, (g.y * 4.) as i32, (g.x * 4.) as i32)).or_default(); *d = (d.0 + 1, d.1 + g.worth); }
+        for ((s, y, x), (n, worth)) in dust { let _ = write!(o, " dust={},{x},{y},{n},{worth:.2}", word(gem_matter::Stuff::ALL[s])); }
+        o
+    }
+
+    /// What `lab_text` wrote, with the seed and the place it is of. None when that is not what it is, or not of this version.
+    pub fn lab_read(text: &str) -> Option<(World, u32, Place)> {
+        let mut words = text.split_whitespace();
+        if words.next()? != "lab1" { return None; }
+        let words: Vec<(&str, &str)> = words.map(|w| w.split_once('=')).collect::<Option<_>>()?;
+        let one = |k: &str| words.iter().find(|w| w.0 == k).map(|w| w.1);
+        let (seed, at) = (one("seed")?.parse().ok()?, Place::named(one("at")?)?);
+        let mut w = World::lab_at(seed, at);
+        let mut rows = None;
+        for t in words.iter().filter(|w| w.0 == "row") { let v: Vec<&str> = t.1.split(',').collect(); let [s, n, to] = v[..] else { return None }; rows = trial::with(rows, stuff(s)?, trial::Number::named(n)?, to.parse().ok()?); }
+        w.sim.trial = rows;
+        let _rows = trial::read(rows);
+        w.mobs.clear();
+        w.pools = crate::wet::Pools::dry(&w.floor, w.pools.rev);
+        w.growth = crate::wet::Pools::dry(&w.floor, w.growth.rev);
+        let all = w.floor.tiles.len();
+        let on = |w: &World, x: f32, y: f32| x >= 0. && y >= 0. && x < w.floor.w as f32 && y < w.floor.h as f32;
+        for (k, v) in &words {
+            match *k {
+                "you" => { let [x, y, face] = nums(v)?[..] else { return None }; if !on(&w, x, y) || !w.floor.tile(x, y).open() { return None; } let p = &mut w.player; (p.x, p.y, p.px, p.py, p.face) = (x, y, x, y, face); }
+                "open" => { let i: usize = v.parse().ok().filter(|i| *i < all)?; let (x, y) = (i as i32 % w.floor.w, i as i32 / w.floor.w); let k = w.building.weak.iter().position(|k| (k.x, k.y) == (x, y)); let (room, ground) = k.map_or((-1, 0.), |k| { let k = w.building.weak.swap_remove(k); (k.room, k.ground) }); if !w.floor.tiles[i].open() { w.floor.open_up(x, y, room, ground); } }
+                "wall" => {
+                    let [x, y, left] = nums(v)?[..] else { return None };
+                    if !on(&w, x, y) || !w.floor.tile(x, y).open() { return None; }
+                    let i = w.floor.idx(x, y);
+                    w.building.weak.push(crate::building::Weak { x: x as i32, y: y as i32, room: w.floor.room_at[i], ground: w.floor.ground[i], left });
+                    (w.floor.tiles[i], w.floor.flags[i], w.floor.seed) = (Tile::Wall, SOLID | OPAQUE, w.floor.seed.wrapping_add(0x1_0000));
+                }
+                "gone" => { let i: usize = v.parse().ok()?; let t = w.floor.things.get_mut(i)?; t.gone = true; let (x, y, solid) = (t.x, t.y, t.solid); if solid { w.unblock(x, y); } }
+                "now" => { let n = nums(v)?; let [i, on, k, state] = n[..] else { return None }; let t = w.floor.things.get_mut(i as usize)?; (t.on, t.n, t.state) = (on > 0., k as i32, state as u8); }
+                "thing" => {
+                    let (kind, rest) = v.split_once(',')?;
+                    let kind = crate::tries::THINGS.iter().map(|t| t.0).chain([ThingKind::Pillar, ThingKind::Gem, ThingKind::Drop, ThingKind::Rubble]).find(|k| format!("{k:?}") == kind)?;
+                    let [x, y, face, lit, n, state, gone, t] = nums(rest)?[..] else { return None };
+                    if !on(&w, x, y) { return None; }
+                    let (room, gone) = (w.floor.room_of(x, y).max(0) as usize, gone > 0.);
+                    let flags = w.floor.flags[w.floor.idx(x, y)];
+                    let to = w.floor.add_thing(kind, x, y, room);
+                    (to.face, to.on, to.n, to.state, to.gone, to.t) = (face, lit > 0., n as i32, state as u8, gone, t);
+                    if gone { let i = w.floor.idx(x, y); w.floor.flags[i] = flags; }
+                }
+                "prop" => {
+                    let v: Vec<&str> = v.splitn(5, ',').collect();
+                    let [i, left, x, y, body] = v[..] else { return None };
+                    let i: usize = i.parse().ok()?;
+                    let (f, _) = crate::props::stance(w.floor.things.get(i)?)?;
+                    let mut q = w.unprop(i);
+                    (q.body, q.left, q.hole) = (body_from(f, body)?, left.parse().ok()?, (x.parse().ok()?, y.parse().ok()?));
+                    w.props.push(q);
+                }
+                "mob" => {
+                    let v: Vec<&str> = v.splitn(10, ',').collect();
+                    let [kind, x, y, h, face, hp, max, clad, sleeps, body] = v[..] else { return None };
+                    let kind = MOBS.into_iter().find(|k| format!("{k:?}") == kind)?;
+                    let n = |s: &str| s.parse::<f32>().ok().filter(|n| n.is_finite());
+                    let (x, y) = (n(x)?, n(y)?);
+                    if !on(&w, x, y) { return None; }
+                    let m = w.spawn(kind, x, y);
+                    (m.h, m.face, m.hp, m.max_hp, m.clad) = (n(h)?, n(face)?, hp.parse().ok()?, max.parse().ok()?, clad == "1");
+                    if m.gone { m.gone = false; m.set(Mode::Seek); }
+                    if sleeps == "1" { m.set(Mode::Sleep); } else if kind == MobKind::Bonehand { m.set(Mode::Chase); m.timer = 9.; }
+                    if body != "whole" { m.body = body_from(m.figure(), body)?; }
+                }
+                "fire" => { let [x, y, heat, fuel] = nums(v)?[..] else { return None }; w.fires.push(Fire { x: x as i32, y: y as i32, heat, fuel }); }
+                "pool" | "grow" => {
+                    let v: Vec<&str> = v.split(',').collect();
+                    let [from, n, s, deep, warm] = v[..] else { return None };
+                    let (from, n, s): (u32, u32, _) = (from.parse().ok()?, n.parse().ok()?, stuff(s)?);
+                    let (deep, warm): (f32, f32) = (deep.parse().ok()?, warm.parse().ok()?);
+                    if from.checked_add(n)? > (w.pools.w * w.pools.h) as u32 { return None; }
+                    for at in from..from + n { if *k == "grow" { if s.row().grows.is_some() && deep > 0. { w.growth.put(at, s, deep.min(1.)); } } else { w.pools.lay(at, s, deep, warm); } }
+                }
+                "dust" => {
+                    let (s, rest) = v.split_once(',')?;
+                    let s = stuff(s)?;
+                    let [x, y, n, worth] = nums(rest)?[..] else { return None };
+                    if !on(&w, x / 4., y / 4.) || !(0. ..=16000.).contains(&n) { return None; }
+                    for k in 0..n as usize {
+                        let p = spread(k, n as usize);
+                        let (x, y) = ((x + 0.5 + p.0 * 0.45) / 4., (y + 0.5 + p.1 * 0.45) / 4.);
+                        if w.floor.tile(x, y).open() { let mut g = crate::ether::Grain::dust(x, y, 0.04 + (k % 8) as f32 * 0.03, (0., 0., 0.), s, tint(s, k)); g.worth = worth / n; w.free(g); }
+                    }
+                }
+                // Something a later version knows of.
+                _ => {}
+            }
+        }
+        w.sim.dirty = true;
+        w.rebuild();
+        w.light_up();
+        w.events.clear();
+        Some((w, seed, at))
+    }
+}
