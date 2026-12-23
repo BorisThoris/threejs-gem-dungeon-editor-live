@@ -20,5 +20,6 @@ fn a_sprint_always_gets_away_and_a_walk_never_catches_a_thief() {
     for pace in [1., SWIFT, MIRE] { assert!(DASH * pace >= warden_speed(ALARM_MAX) * ESCAPE_MARGIN); }
     assert!(WALK < warden_speed(ALARM_MAX) && WALK > warden_speed(ALARM_HUNTS));
     const { assert!(WALK < THIEF_SPEED && THIEF_SPEED < DASH) };
-    const { assert!(WALK < REAPER_SPEED && REAPER_SPEED < DASH) };
+    // The Reaper is outrun when it comes, and not for ever.
+    assert!(WALK < reaper_speed(0.) && reaper_speed(REAPER_CLIMBS / 2.) < DASH && reaper_speed(REAPER_CLIMBS) > DASH && reaper_speed(1e4) < DASH * 1.1);
 }

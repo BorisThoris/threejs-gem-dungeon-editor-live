@@ -13,6 +13,8 @@ crate-type = ["rlib", "cdylib"]
 [features]
 # Achievements and the overlay. Needs the Steam client running; without it the game plays the same.
 steam = ["dep:steamworks"]
+# `capture --from`: shaders and pictures from the files of a checkout. Never in what a player gets.
+look = ["gem_render/look"]
 
 [dependencies]
 gem_core = { workspace = true }

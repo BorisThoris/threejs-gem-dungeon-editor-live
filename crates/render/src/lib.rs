@@ -9,6 +9,8 @@
 
 mod camera;
 mod ether;
+#[cfg(feature = "look")]
+pub mod fresh;
 mod fx;
 mod gpu;
 mod grains;
@@ -42,6 +44,12 @@ use look::Grade;
 use pools::Pools;
 use scene::{Scene, Shot};
 use wgpu::*;
+
+/// What a shader is made from: its text as it was built in, but for the viewer (see `fresh`).
+#[cfg(not(feature = "look"))]
+fn source(_: &str, baked: &'static str) -> &'static str { baked }
+#[cfg(feature = "look")]
+use fresh::source;
 
 pub struct Renderer {
     gpu: Gpu, targets: Targets, surface: Option<(Surface<'static>, SurfaceConfiguration)>, /// Stands in for the window when there is none.
@@ -249,8 +257,8 @@ impl Renderer {
             // Whoever wants things to stand out from each other gets less of what hides them.
             air: [if self.haze.any && self.lens == Lens::Off { if settings.high_contrast { 0.45 } else { 1. } } else { 0. }, if settings.calm { 0. } else { time }, 0., 0.],
             sun: c3(day.to, up.is_some() as u8 as f32), sunlight: c3(day.light, day.cloud), fill: c3(day.fill, day.stars), zenith: c3(day.top, gem_core::land::SEA), horizon: c3(day.low, if settings.calm { 0. } else { time }), disc: c3(day.sun, 0.), moon: c3(day.moon, 0.),
-            wind, fall, soak,
             under: self.scene.under,
+            wind, fall, soak,
         };
         self.gpu.queue.write_buffer(&self.gpu.globals, 0, bytemuck::bytes_of(&globals));
         self.title = title;

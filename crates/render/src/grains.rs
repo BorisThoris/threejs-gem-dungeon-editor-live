@@ -115,7 +115,6 @@ fn stand(p: &Pose, one: &mut Vec<Part>, out: &mut Vec<Part>) {
     let turn = yaw(p.face);
     out.extend(one.iter().map(|q| Part { at: turn.go(q.at) + V(p.at[0], p.at[1], p.at[2]), turn: turn.then(q.turn) }));
 }
-fn unit(v: f32) -> u32 { (v.clamp(0., 1.) * 65535.).round() as u32 }
 fn item(p: &Pose, parts: (u32, u32)) -> Item {
     Item { f: p.f, parts, mid: V(p.at[0], p.at[1], p.at[2] + 0.5), r: plan(p.f).size.1.max(0.8), skin: u32::MAX, hot: 0., ground: p.at[2], flash: p.flash, glow: p.glow, cut: p.cut, flags: if !p.dead { 0 } else if p.f == Figure::Stump { CHAR } else { DEAD } }
 }
@@ -393,8 +392,8 @@ impl Grains {
                 [total, at, it.parts.0, it.skin],
                 [b(blow.0.0), b(blow.0.1), b(blow.0.2), b(blow.1)],
                 [b(it.flash), b(it.glow), b(it.cut), it.flags],
-                // Two in the last: how it sways, and how tall it is in sixteenths.
-                [b(side), b(it.hot), b(it.ground), unit(gem_matter::green::sways(f)) | unit(plan(f).size.1 / 16.) << 16],
+                // Only what is held needs to know how hot it is, and only what is not how tall.
+                [b(side), b(if it.flags & HAND != 0 { it.hot } else { plan(f).size.1 }), b(gem_matter::green::sways(f)), b(it.ground)],
             ]);
             total += n;
         }

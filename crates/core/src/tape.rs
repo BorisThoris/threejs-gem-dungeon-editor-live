@@ -341,7 +341,7 @@ impl Write for Sum { fn write_str(&mut self, s: &str) -> std::fmt::Result { for 
 pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
     let part = |name: &'static str, go: &dyn Fn(&mut Sum)| { let mut h = Sum::new(); go(&mut h); (name, h.0) };
     // Every field by name, so that a new one has to be thought of here. Those with an underscore are left out for the reasons above.
-    let World { seed: _, cycle: _, delver: _, floor: f, depth: _, phase: _, phase_t: _, time: _, dwell: _, grains: _, fires: _, building: _, pools: _, props: _, lost: _, stores, met: _, growth: _, life, sky, green, player: p, mobs: _,
+    let World { seed: _, cycle: _, delver: _, floor: f, depth: _, phase: _, phase_t: _, time: _, dwell: _, grains: _, fires: _, building: _, pools: _, props: _, lost: _, stores, met: _, fallen, growth: _, life, sky, green, player: p, mobs: _,
         lights: _, alarm: _, heat: _, warden_says: _, toll: _, prompt: _, secrets, notice: _, notice_at: _, mapped: _, lore: _, arena: _, boss: _, memory: _, stats: _, ended_by: _, deeds: _, events: _, tread: _, traces: _, smoke: _, ways, sim: s } = w;
     vec![
         part("run", &|h| {
@@ -368,6 +368,8 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             for (k, c) in p.gear.bound.coats.iter().enumerate() { if let Some(c) = c { h.i(&[k as i32, c.stuff as i32, c.left as i32]); } }
             for (of, n) in p.craft.store.all() { h.i(&[of as i32, n as i32]); }
             h.n(p.craft.power as u64); h.f(&[p.craft.held]); h.b(&[p.craft.turned]);
+            // Only what there is of it, so that a tape from before there were debts still holds.
+            if p.owed > 0 { h.i(&[p.owed]); }
         }),
         part("creatures", &|h| for m in &w.mobs {
             h.i(&[m.id as i32, m.kind as i32, m.mode as i32, m.hp, m.max_hp, m.room, m.wounds]);
@@ -394,7 +396,10 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             h.f(&s.door_shut_at);
             for (i, until) in &s.iced { h.n(*i as u64); h.f(&[*until]); }
         }),
-        part("things", &|h| for t in &f.things { h.i(&[t.kind as i32, t.room as i32, t.state as i32, t.n]); h.f(&[t.x, t.y, t.t, t.face]); h.b(&[t.solid, t.on, t.gone]); h.t(&t.goods); h.n(t.puzzle as u64); }),
+        part("things", &|h| {
+            for t in &f.things { h.i(&[t.kind as i32, t.room as i32, t.state as i32, t.n]); h.f(&[t.x, t.y, t.t, t.face]); h.b(&[t.solid, t.on, t.gone]); h.t(&t.goods); h.n(t.puzzle as u64); }
+            for k in fallen { h.t(k); }
+        }),
         part("walls", &|h| {
             for m in &w.building.marked { h.i(&[m.x, m.y]); for c in &m.chips { h.n(c.side as u64); h.f(&[c.along, c.h, c.r]); } }
             for k in w.building.weak.iter().chain(&s.gaps) { h.i(&[k.x, k.y, k.room as i32]); h.f(&[k.ground, k.left]); }
