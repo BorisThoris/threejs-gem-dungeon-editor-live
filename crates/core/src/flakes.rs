@@ -46,7 +46,7 @@ pub fn colour(s: Stuff) -> [u8; 3] {
     // What runs is seen through when it lies, and catches the light when it flies.
     if let Some(f) = r.flow { return f.rgb.map(|c| (c as u16 * 3 / 2 + 24).min(255) as u8); }
     if let Some(g) = r.grows { return g.rgb; }
-    match s { Stuff::Stone => [128, 118, 108], Stuff::Ash => [92, 86, 84], Stuff::Cloth => [104, 104, 78], _ => s.hone().map_or_else(|| crate::groan::crumb(s), |h| h.rgb) }
+    match s { Stuff::Wood => crate::groan::crumb(s), Stuff::Stone => [128, 118, 108], Stuff::Ash => [92, 86, 84], Stuff::Cloth => [104, 104, 78], _ => s.hone().map_or_else(|| crate::groan::crumb(s), |h| h.rgb) }
 }
 
 /// Grains that go in one blow, counted by stuff: what most of them are, and their colour between them.

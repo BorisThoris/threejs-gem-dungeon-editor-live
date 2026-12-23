@@ -168,7 +168,7 @@ impl World {
         let at = if s.0 != 0 { (m.x as f32 + 0.5 + s.0 as f32 * 0.53, m.y as f32 + m.along) } else { (m.x as f32 + m.along, m.y as f32 + 0.5 + s.1 as f32 * 0.53) };
         let ((of, rgb), way) = (self.faces(at.0, at.1), (s.1 as f32).atan2(s.0 as f32));
         self.flies_off(of, rgb, (2.1 * (r / gem_matter::GRAIN).powi(3)) as u32, (at.0, at.1, h), Some(way), 1. + 0.3 * force, 0.9);
-        self.strikes_fire(of, (at.0, at.1, h), Some(way), 0.05 * force);
+        self.strikes_fire(of, (at.0, at.1, h), Some(way), (0.05 * force).max(crate::tuning::flakes::DULL_RING));
         self.strain(m.x, m.y, (-s.0, -s.1), force);
     }
 

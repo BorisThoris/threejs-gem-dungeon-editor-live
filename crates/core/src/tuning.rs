@@ -1275,6 +1275,8 @@ pub mod flakes {
     /// As hard as this, and iron strikes fire on it (`Ring::hard`); and how many filings the hardest blow gives.
     pub const STRIKES: f32 = 0.9;
     pub const FILINGS: f32 = 70.;
+    /// How hard the least blow counts that strikes fire at all.
+    pub const DULL_RING: f32 = 0.35;
     /// Grains of a wall or a roof that comes down, beyond those that stay.
     pub const FALLS: u32 = 360;
     /// Drops of blood to a life lost.

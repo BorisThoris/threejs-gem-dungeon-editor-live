@@ -550,7 +550,7 @@ impl World {
         let at = mid[(n > 0) as usize];
         let (spot, back) = ((at.0, at.1, at.2), (push.1).atan2(push.0) + std::f32::consts::PI);
         self.off_all(&unkept, spot, (-push.0 * 1.6, -push.1 * 1.6, 1.3));
-        if let Some(s) = met.filter(|_| stopped > 0.25 || blow.built) { self.strikes_fire(s, spot, Some(back), stopped.max(0.15)); }
+        if let Some(s) = met.filter(|_| stopped > 0.25 || blow.built) { self.strikes_fire(s, spot, Some(back), stopped.max(crate::tuning::flakes::DULL_RING)); }
         if stopped > 0.25 { self.events.push(Event { kind: Ev::Clang, x: at.0, y: at.1, h: at.2, n: stopped, cells: off.len() as u64, mob: blow.who.map(|w| w.0) }); }
         match blow.who {
             Some((kind, _)) => self.events.push(Event { kind: Ev::Shed, x: at.0, y: at.1, h: at.2, n: tilt, cells: off.len() as u64, mob: Some(kind) }),
