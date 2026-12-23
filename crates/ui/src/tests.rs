@@ -405,7 +405,7 @@ fn every_page_of_the_bench_fits() {
     let mut world = World::lab(5);
     world.watch(None);
     // Every row of the bank that can come about, as the log says it.
-    let mut told: Vec<String> = (0..gem_matter::bank::MEETINGS.len()).map(why::told).collect();
+    let mut told: Vec<String> = (0..gem_matter::bank::MEETINGS.len()).map(gem_matter::bank::fact).collect();
     told.push("Bonehand right arm 12%: cannot hold a thing".into());
     for (w, h) in SIZES { for device in [Device::Keyboard, Device::Touch] {
         sc.device = device;
