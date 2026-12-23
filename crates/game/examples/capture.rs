@@ -156,10 +156,10 @@ fn lab(s: &mut Studio, dir: &str) {
             "guard" => { world.lab_guard(n(1), n(2), w.get(3) == Some(&"clad")); }
             "beast" => {
                 use gem_core::map::MobKind::*;
-                let k = [Warden, Bonehand, Rat, Harrier, Cutpurse, Husk, Louse, Stoat, Golem, Clockwork, Slime, Gob].into_iter().find(|k| format!("{k:?}") == w[1]).unwrap_or_else(|| panic!("no beast called {}", w[1]));
+                let k = [Warden, Bonehand, Rat, Harrier, Cutpurse, Husk, Louse, Stoat, Golem, Clockwork, Slime, Gob, Olm, Chiton].into_iter().find(|k| format!("{k:?}") == w[1]).unwrap_or_else(|| panic!("no beast called {}", w[1]));
                 world.lab_beast(k, n(2), n(3));
                 // What is small has its own business.
-                for m in world.mobs.iter_mut().filter(|m| !matches!(m.kind, Rat | Louse | Stoat)) { m.set(Mode::Chase); m.timer = 60.; }
+                for m in world.mobs.iter_mut().filter(|m| !matches!(m.kind, Rat | Louse | Stoat | Olm | Chiton)) { m.set(Mode::Chase); m.timer = 60.; }
             }
             "asleep" => for m in &mut world.mobs { m.set(Mode::Sleep); },
             "rubble" => { world.floor.add_thing(gem_core::map::ThingKind::Rubble, n(1), n(2), 0); world.floor.seed ^= 1; }

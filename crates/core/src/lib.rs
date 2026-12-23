@@ -19,6 +19,7 @@ pub mod gear;
 pub mod inspect;
 pub mod lab;
 pub mod learn;
+pub mod life;
 pub mod lost;
 pub mod made;
 pub mod minds;
@@ -43,6 +44,7 @@ pub mod traces;
 pub mod smoke;
 pub mod groan;
 pub mod why;
+pub mod watch;
 
 pub use data::*;
 pub use state::*;
