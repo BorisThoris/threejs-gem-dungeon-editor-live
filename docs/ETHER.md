@@ -44,6 +44,8 @@ met. A missing limb was known to the rules by its zone, creature by creature. Fu
 | The Crown | the last fight: plates, fire, what feeds it | `core/src/crown.rs` |
 | Flow | what runs, what rests on what, gates and what is behind them | `core/src/flow.rs`, `store.rs`, `support.rs`, `events.rs`, `matter/src/holds.rs` |
 | Falling apart | pieces of what stood about: how they come loose, fall, break and lie | `core/src/shards.rs`, `matter/src/breaks.rs` |
+| People | those who live above: where the hour has them, what they deal in, who hurt them | `core/src/folk.rs`, `matter/src/folk.rs` |
+| Home | what the place above remembers, as one line of text; the house that shows the records | `core/src/home.rs`, `house.rs` |
 | Inspector | what is under a line of sight, and the colours the lens shows | `core/src/inspect.rs` |
 | Assay Room | one of everything, a workbench, and why it happened | `core/src/lab.rs`, `bench.rs`, `tries.rs`, `why.rs`, `scene.rs` |
 
@@ -234,7 +236,7 @@ Three things are kept, each a line of text of its own (`game/src/store.rs`). Not
 |---|---|---|---|
 | the run (`run`) | the start of the floor you are on: the delver, what they carry, the seed | when a floor is entered | death, escape, or giving up |
 | the records (`records`) | runs, escapes, deeds, the handbook, which ways out of the yard are open | the first run | only when the player clears them |
-| the place above (`above`) | what was found there, who lives there and what they think of you, what is broken, what stands in the house | the first change made to it | with the records, and not before |
+| the place above (`above`) | which of the people there have met you, what they think of you, how the last dive went | the first change made to it | with the records, and not before |
 
 **What survives a death:** the records and the place above, whole. **What does not:** everything the delver had on them, and the floors
 below, which are drawn anew. Nothing in the first makes the second easier: whoever goes down has what they always started with.
@@ -248,6 +250,8 @@ This is today's rule, and no part of it changes until the choices below are made
 - *People are not lost either.* Whoever is hurt goes down, not dead, and is on their feet after the next dive. They do remember who
   did it. The dislike wears off, one dive at a time, and what was done for them does not. Nothing a run needs is theirs to refuse: the way
   down is open whatever they think.
+- *The house is not kept, it follows.* It stands as high as the handbook is full, and has one thing on its wall for each deed. Both are in
+  the records already, so there is nothing about it to save, to lose or to have twice.
 - *What was found stays found.* A discovery is a name in a list. It is never taken back, and never counts as a number that grows.
 - Places nobody is near are not worked out step by step. People are put where the hour says they would be.
 
