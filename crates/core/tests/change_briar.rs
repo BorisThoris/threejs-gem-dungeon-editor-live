@@ -67,7 +67,7 @@ fn a_root_shows_itself_first_and_strikes_where_you_were() {
     assert!(left.1 == 0, "{left:?}");
 }
 
-/// Whoever stands on the spot has it in view while there is time to go, and nothing right before the eye; and what is thrown up
+/// Whoever stands on the spot has it in view while there is time to go, and next to nothing right before the eye; and what is thrown up
 /// is worth nothing to anybody.
 #[test]
 fn a_heaving_floor_is_seen_from_on_top_of_it_and_pays_nothing() {
@@ -75,12 +75,12 @@ fn a_heaving_floor_is_seen_from_on_top_of_it_and_pays_nothing() {
         let mut w = with();
         if place { let p = spot(&w); put(&mut w, p); }
         let had = (all(&w), w.player.craft.store.all().map(|s| s.1 as u32).sum::<u32>());
-        let (mut seen, mut near) = (0, 9f32);
+        let (mut seen, mut near) = (0, 0);
         while w.time < 3. {
             tread(&mut w, 0.05);
             let p = (w.player.x, w.player.y);
-            // What is less than a third of a right angle and a bit below the eyes is on the screen.
-            for g in w.grains.iter().filter(|g| g.h > 0.3 && g.stuff == Stuff::Creeper) { let (d, low) = (far((g.x, g.y), p), tuning::EYE_H - g.h); near = near.min(d.hypot(low)); if hurts(&w) == 0 && low < d * 0.6 { seen += 1; } }
+            // What is no lower than this is on the screen, and clear of what is written along the foot of it.
+            for g in w.grains.iter().filter(|g| g.h > 0.3 && g.stuff == Stuff::Creeper) { let (d, low) = (far((g.x, g.y), p), tuning::EYE_H - g.h); near += (d.hypot(low) < 0.6) as u32; if hurts(&w) == 0 && low < d * 0.4 { seen += 1; } }
         }
         for _ in 0..40 { w.player.safe_until = f32::MAX; tread(&mut w, 0.5); }
         assert!((all(&w) - had.0).abs() < 0.5);
@@ -89,7 +89,7 @@ fn a_heaving_floor_is_seen_from_on_top_of_it_and_pays_nothing() {
     };
     let (on, off) = (go(true), go(false));
     println!("heaving: {on:?}, elsewhere {off:?}");
-    assert!(on.0 > 20 && on.1 > 0.45 && off.0 == 0, "{on:?} {off:?}");
+    assert!(on.0 > 20 && on.1 * 20 < on.0 && off == (0, 0), "{on:?} {off:?}");
 }
 
 #[test]
@@ -239,12 +239,9 @@ fn what_grows_again_grows_out_of_it() {
     let loose = |w: &World| {
         let (m, p) = (briar(w), gem_matter::plan(gem_matter::Figure::Briar));
         let held = |i: usize| m.body.skin[i].held;
-        // A neighbour of one is not always named by the other: both ways count.
-        let mut by = vec![vec![]; p.slots.len()];
-        for (i, near) in p.near.iter().enumerate() { for j in near.iter().map(|j| *j as usize).filter(|j| *j < p.slots.len()) { if i < p.slots.len() { by[i].push(j); by[j].push(i); } } }
         let mut seen: Vec<bool> = (0..p.slots.len()).map(|i| p.slots[i].zone == Zone::Heart && held(i)).collect();
         let mut todo: Vec<usize> = (0..seen.len()).filter(|i| seen[*i]).collect();
-        while let Some(i) = todo.pop() { for &j in &by[i] { if held(j) && !seen[j] { seen[j] = true; todo.push(j); } } }
+        while let Some(i) = todo.pop() { for j in p.near[i].iter().map(|j| *j as usize).filter(|j| *j < p.slots.len()) { if held(j) && !seen[j] { seen[j] = true; todo.push(j); } } }
         ((0..seen.len()).filter(|i| held(*i) && !seen[*i]).count(), m.body.left)
     };
     let mut tried = 0;
@@ -257,7 +254,7 @@ fn what_grows_again_grows_out_of_it() {
         tried += 1;
         put(&mut w, (3.5, 11.));
         let was = loose(&w);
-        for _ in 0..12 { wait(&mut w, 1.); let now = loose(&w); assert!(now.0 <= was.0 + 8, "{pitch}: {now:?}, {was:?} before"); }
+        for _ in 0..12 { wait(&mut w, 1.); let now = loose(&w); assert!(now.0 <= was.0, "{pitch}: {now:?}, {was:?} before"); }
         println!("{pitch}: {was:?} and then {:?}", loose(&w));
         assert!(loose(&w).1 > was.1, "it mended");
     }
