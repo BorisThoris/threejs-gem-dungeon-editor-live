@@ -50,7 +50,9 @@ mod tests {
     #[test]
     fn the_card_has_the_grain_that_lies_there() {
         let all = layers(true, |_| vec![[0; 4]; (ROUND * ROUND) as usize]);
-        for (a, k) in (0..400).map(|k| (k as f32 * 0.137 - 20., k)) { let look = [0, 1, 3, 4, 5][k as usize % 5]; for d in [0, 3, 9, 30] {
+        for (a, k) in (0..400).map(|k| (k as f32 * 0.137 - 20., k)) { let look = k as usize % LOOKS; for d in [0, 3, 9, 30] {
+            // A face that is still a picture is nobody's grain.
+            if d == 0 && !laid(look) { continue; }
             let high = (k * 7 % 90) as f32 * 0.0431 - 0.9;
             let (x, y) = texel(a, high);
             assert_eq!(all[look + LOOKS * Deep::at(d) as usize][y * ROUND as usize + x][..3], lay::wall(look, a, high, d).rgb, "{a} {high} {d}");
@@ -62,7 +64,8 @@ mod tests {
         let all = flats(true, |_| vec![[0; 4]; (ROUND * ROUND) as usize]);
         let cell = |k: f32| (k * ROUND as f32 / 8.).floor() as i32;
         for k in 0..600 {
-            let (x, y, look) = (k as f32 * 0.173 + 0.01, (k * 31 % 97) as f32 * 0.391 + 0.01, [0, 1, 3, 4, 5][k as usize % 5]);
+            let own: Vec<usize> = (0..LOOKS).filter(|l| laid(*l)).collect();
+            let (x, y, look) = (k as f32 * 0.173 + 0.01, (k * 31 % 97) as f32 * 0.391 + 0.01, own[k as usize % own.len()]);
             for (s, side) in [Side::Floor, Side::Ceiling].into_iter().enumerate() {
                 let i = cell(y).rem_euclid(ROUND) * ROUND + cell(x).rem_euclid(ROUND);
                 assert_eq!(all[s * LOOKS + look][i as usize][..3], lay::flat(side, look, x, y, 0).rgb, "{side:?} {look} {x} {y}");

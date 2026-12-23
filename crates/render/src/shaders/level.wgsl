@@ -337,12 +337,12 @@ fn broken(at: vec3f, out_: vec3f, base: f32, built: i32, gx: vec2f, gy: vec2f, c
             let d = (vec2f(along, p.y) - vec2f(c.r, c.g * 8.0 - 1.0)) / (c.b * 0.5);
             let e = 1.0 - length(d) + rough * 0.6;
             if (e > deep) { deep = e; off = d; }
-            grains = max(grains, ceil(e * c.b * 0.5 * GRAINS));
+            if (e > 0.0) { grains = max(grains, ceil(sqrt(min(e, 1.0)) * c.b * GRAINS)); }
         }
     }
     if (deep > 0.0) {
         // Hollow: it leans to its middle on every side. What lies there, so many grains in, and less light on it the further in and the nearer under its upper lip.
-        let dark = clamp(0.12 + grains * 0.14 + max(off.y, 0.0) * 0.4, 0.0, 1.0);
+        let dark = clamp(0.15 + grains * 0.09 + max(off.y, 0.0) * 0.5, 0.0, 1.0);
         o.color = inner(built, uv, gx, gy, grains) * mix(1.0, 0.22, floor(dark * 4.0 + 0.5) / 4.0);
         o.n = normalize(out_ - (across * off.x + vec3f(0.0, 0.0, off.y)) * 0.9);
         o.whole = 0.0; o.gloss = DRY; o.glow = 0.0;

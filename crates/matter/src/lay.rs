@@ -139,11 +139,12 @@ pub fn rough(u: i32, v: i32) -> f32 {
     // As finely as the card can hold it, so that both cut along one line.
     ((k + 0.5) * 255.).round() / 255. - 0.5
 }
-/// How many grains deep a round hole is at a grain of the wall; none, if it is outside. `r` in units.
+/// How many grains deep a round hole is at a grain of the wall; none, if it is outside. `r` in units. Its sides are steep, for
+/// stone breaks away and is not worn away, and its middle is as deep as the hole is wide: a good one gets at the rubble.
 pub fn sunk(u: i32, v: i32, along: f32, high: f32, r: f32) -> i32 {
     let (x, y) = (((u as f32 + 0.5) * GRAIN - along) / r, ((v as f32 + 0.5) * GRAIN + LOWEST - high) / r);
     let deep = 1. - (x * x + y * y).sqrt() + rough(u, v) * 0.6;
-    if deep > 0. { (deep * r / GRAIN).ceil() as i32 } else { 0 }
+    if deep > 0. { (deep.min(1.).sqrt() * 2. * r / GRAIN).ceil() as i32 } else { 0 }
 }
 /// All that comes out of a wall when a hole is made in it: each grain, and where it was: along, high, and how many grains in.
 pub fn out_of(look: usize, along: f32, high: f32, r: f32) -> Vec<(i32, i32, i32, &'static Laid)> {
@@ -400,6 +401,20 @@ mod tests {
             let colours: std::collections::HashSet<[u8; 3]> = p.all().iter().map(|g| g.rgb).collect();
             assert!(colours.len() <= 72, "{side:?} {look} {deep:?}: {} colours", colours.len());
         } }
+    }
+    /// The rules may ask where a stone lies, so it has to be alike on every machine. These sums are of a native build and of one
+    /// for the web, which were the same. If Stone is laid otherwise on purpose, run both again and write the new ones here.
+    #[test]
+    fn stone_lies_where_it_lay() {
+        let sum = |all: &mut dyn Iterator<Item = u32>| all.flat_map(u32::to_le_bytes).fold(0x811c_9dc5u32, |h, k| (h ^ k as u32).wrapping_mul(0x0100_0193));
+        for (side, want) in [(Side::Wall, [2970442995, 72761659, 3337721117, 2856234217, 867637102]), (Side::Floor, [2390369012, 3337721117, 3337721117, 2856234217, 1106644677]), (Side::Ceiling, [1447360569, 3337721117, 3337721117, 2856234217, 2264145161])] {
+            let mut own: Vec<u32> = Deep::ALL.iter().map(|d| sum(&mut leaf(side, 1, *d).all().iter().flat_map(|g| {
+                let ([r, gr, b], [x, y, z]) = (g.rgb.map(u32::from), g.normal.map(f32::to_bits));
+                [g.of as u32, g.stone as u32, r, gr, b, x, y, z, g.out.to_bits()]
+            }))).collect();
+            own.push(sum(&mut (0..3000).filter_map(|k| joint(side, 1, k as f32 * 0.219 - 20., (k * 13 % 71) as f32 * 0.04)).flat_map(|(d, t)| [d, t[0], t[1]].map(f32::to_bits))));
+            assert_eq!(own, want, "{side:?}");
+        }
     }
     #[test]
     fn a_joint_is_where_it_says() {
