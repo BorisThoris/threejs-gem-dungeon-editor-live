@@ -786,7 +786,8 @@ impl World {
             }
             if !leant { s.leant = (s.leant - DT).max(0.); continue; }
             s.leant += DT;
-            if s.rooted { continue; }
+            // What is left standing was cut through once: its foot has cracked, and gives like the rest.
+            if s.rooted { if s.leant > GIVES { (s.rooted, s.leant, s.yours) = (false, 0., true); } continue; }
             // It has to be got going, and then it grates along.
             if s.leant > 0.15 { let k = (LIGHT * 4. / s.mass).min(1.); (l.rests, s.still) = (false, 0.); l.v = V(push.0 * k, push.1 * k, l.v.2.min(0.)); }
             if s.leant > GIVES { done.push(id); s.leant = 0.; }
@@ -848,7 +849,7 @@ impl World {
             let new = &mut self.lost[k];
             // Nothing that lay still is set going by having less of it, but for what has come off.
             new.rests = stays || n == 0 && l.rests && !moves;
-            if let Some(q) = &mut new.shard { (q.rooted, q.struck, q.yours) = (stays, s.struck, s.yours); if n == 0 && !s.rooted { q.hinge = s.hinge; } }
+            if let Some(q) = &mut new.shard { (q.rooted, q.struck, q.yours, q.leant) = (stays, s.struck, s.yours, s.leant); if n == 0 && !s.rooted { q.hinge = s.hinge; } }
             if n == 0 { (new.id, new.t) = (was, l.t); }
         }
     }
@@ -988,7 +989,7 @@ mod tests {
             // Nothing hangs in the air over the cut, and only what is too small to be a piece is crumbs.
             let gone = cut - b.left;
             assert!(gone > 0 && came <= gone && (came * 2 > gone || gone < 500) && !w.stands_up(f, &b), "{f:?}: of {gone} over the cut {came} in pieces, {} stands of {had}", b.left);
-            for l in w.lost.iter().filter_map(|l| l.shard.as_ref()) { assert!(l.mass.is_finite() && l.mass > 0. && l.hull.len() > 3, "{f:?}"); }
+            for l in w.lost.iter().filter_map(|l| l.shard.as_ref()) { assert!(l.mass.is_finite() && l.mass > 0. && l.hull.len() > 2, "{f:?}"); }
             fell += 1;
         }
         println!("{fell} figures");

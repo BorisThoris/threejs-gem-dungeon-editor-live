@@ -69,6 +69,8 @@ pub struct Body { pub skin: Vec<Skin>, pub left: u32, /// Grains held and places
 const BLOCK: usize = 64;
 impl Body {
     /// `rev`: that of the body this one takes over from, so that nobody who watched that takes this for old.
+    /// One nobody has touched.
+    pub fn whole(f: Figure) -> Body { Body::of(f, true, 0) }
     pub(crate) fn of(f: Figure, full: bool, rev: u32) -> Body {
         let l = lean(f);
         let mut b = Body { skin: l.skin.clone(), rev: rev + 1, stamps: vec![rev + 1; l.skin.len().div_ceil(BLOCK)], whole: l.whole, clad: l.clad, laid: l.laid, ..Default::default() };

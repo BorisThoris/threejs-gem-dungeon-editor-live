@@ -145,6 +145,18 @@ impl World {
             f.still = false;
         }
     }
+    /// How many times what it was made for a thing has of the roof on it: 1 where nobody has touched anything, 0 if it holds none.
+    pub fn roof_on(&self, thing: usize) -> f32 {
+        if !self.building.rests.iter().any(|r| r.load == Load::Roof && r.on == On::Thing(thing)) { return 0.; }
+        self.building.frames.iter().find_map(|f| f.posts.iter().find(|p| p.thing == thing).map(|p| f.bears(p))).unwrap_or(1.)
+    }
+    /// How much of what it bears is asked of each bay over the room a place is in, by tile. For whoever looks: it changes nothing.
+    pub fn roof_shares(&self, x: f32, y: f32) -> Vec<(usize, f32)> {
+        let room = self.floor.room_at[self.floor.idx(x, y)];
+        if room < 0 { return vec![]; }
+        let of = |f: &Frame| f.bays.iter().filter(|b| !b.gone).map(|b| (b.tile, b.share())).collect();
+        self.building.frames.iter().find(|f| f.room == room).map_or_else(|| of(&Frame::of(&self.floor, &self.building.rests, &self.building.fallen, room)), of)
+    }
     /// It is as good as new.
     pub(crate) fn frame_mended(&mut self, thing: usize) {
         for f in &mut self.building.frames { if let Some(p) = f.posts.iter_mut().find(|p| p.thing == thing) { (p.left, p.asked, p.worn) = (1., SAFE, 0.); f.still = false; } }
