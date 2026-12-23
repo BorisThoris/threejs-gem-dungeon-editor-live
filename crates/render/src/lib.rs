@@ -86,7 +86,7 @@ impl Renderer {
 
     /// One that has drawn nothing yet, at a size of its own, on the same card: for many pictures, none of which may show what was
     /// drawn before it. Without a window only.
-    pub fn afresh(self, w: u32, h: u32) -> Renderer { Renderer::over(self.gpu, None, self.format, w.max(1), h.max(1), Atlas::load()) }
+    pub fn afresh(self, w: u32, h: u32) -> Renderer { self.gpu.wipe(); Renderer::over(self.gpu, None, self.format, w.max(1), h.max(1), Atlas::load()) }
 
     fn over(gpu: Gpu, surface: Option<(Surface<'static>, SurfaceConfiguration)>, format: TextureFormat, w: u32, h: u32, atlas: Atlas) -> Renderer {
         let scale = scale_for(w, h);

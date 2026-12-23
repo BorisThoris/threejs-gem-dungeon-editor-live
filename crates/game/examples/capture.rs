@@ -179,6 +179,8 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
                 world.lab_beast(k, n(2), n(3));
                 // What is small has its own business.
                 for m in world.mobs.iter_mut().filter(|m| !matches!(m.kind, Rat | Louse | Stoat)) { m.set(Mode::Chase); m.timer = 60.; }
+                // Some are away until something brings them.
+                if let Some(m) = world.mobs.last_mut() { m.gone = false; }
             }
             "asleep" => for m in &mut world.mobs { m.set(Mode::Sleep); },
             "rubble" => { world.floor.add_thing(gem_core::map::ThingKind::Rubble, n(1), n(2), 0); world.floor.seed ^= 1; }

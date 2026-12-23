@@ -9,7 +9,7 @@
 //   node scripts/eyes.mjs sheet creatures      a sheet of every creature (whole and hurt), or `stuffs`, or `rooms`
 //   node scripts/eyes.mjs check                whether a scene looks the same whatever was drawn before it
 //
-// --out DIR takes the pictures (else a folder of ~/.cache/gem-eyes that the next run empties). The program of a base and its pictures are kept
+// --as-built takes the program here as it was last built, instead of going through the queue for it. --out DIR takes the pictures (else a folder of ~/.cache/gem-eyes that the next run empties). The program of a base and its pictures are kept
 // there, for every checkout: the second time costs nothing. GEM_RUN="/path/to/queue" is put before cargo, as for check.mjs.
 // Ends with 0 when all is the same, 1 when something differs, 2 when it could not be done.
 import { spawnSync } from 'node:child_process';
@@ -105,15 +105,15 @@ export function read(text) {
 }
 export const write = (list) => list.map((s) => `== ${s.name} ${s.kind} ${s.words}\n${s.script}`).join('');
 
-/** A scene for each creature, stuff and room that `capture names` tells of. */
+/** A scene for each creature, stuff and room that `capture names` tells of. For three seconds a new floor is still being poured. */
 export function each(names, size = '640x360') {
   return names.split('\n').filter(Boolean).map((l) => l.split(' ')).map(([kind, name, tall, wide]) => {
     const words = `--size ${size} --steady --no-hud`, id = `${kind}-${name}`;
-    if (kind === 'room') return { name: id, kind: 'lab', words: `${words} --lab-room ${name}`, script: `wait 1; shot ${id}\n` };
-    if (kind === 'stuff') return { name: id, kind: 'lab', words, script: `clear; at 9.5 8.2; to 9.5 5; pitch -0.6; pour ${name} 9.5 6.6; wait 0.8; shot ${id}\n` };
+    if (kind === 'room') return { name: id, kind: 'lab', words: `${words} --lab-room ${name}`, script: `wait 3; shot ${id}\n` };
+    if (kind === 'stuff') return { name: id, kind: 'lab', words, script: `clear; wait 3; at 9.5 8.2; to 9.5 5; pitch -0.6; pour ${name} 9.5 6.6; wait 0.8; shot ${id}\n` };
     // From as far off as shows all of it, looking at its middle from the height of the eyes.
     const far = Math.min(4.2, Math.max(1, Number(tall) * 1.25, Number(wide) * 1.1)), up = Math.atan2(Number(tall) / 2 - 1.35, far);
-    return { name: id, kind: 'lab', words, script: `clear; at 9.5 ${(5 + far).toFixed(2)}; to 9.5 5; pitch ${up.toFixed(2)}; beast ${name} 9.5 5; stop; wait 0.1; shot ${id}; go; strip ArmL,LegR; hold; wait 0.5; shot ${id}-hurt\n` };
+    return { name: id, kind: 'lab', words, script: `clear; wait 3; at 9.5 ${(5 + far).toFixed(2)}; to 9.5 5; pitch ${up.toFixed(2)}; beast ${name} 9.5 5; stop; wait 0.1; shot ${id}; strip ArmL,LegR; wait 0.1; shot ${id}-hurt\n` };
   });
 }
 
@@ -143,7 +143,13 @@ function photograph(exe, scenes, dir) {
   say(`${scenes.length} scenes in ${seconds(t)}${failed.length ? `; could not be done: ${failed.join(', ')}` : ''}`);
 }
 
-function mine() { return build(ROOT); }
+function mine() {
+  const exe = path.join(ROOT, 'target', 'release', 'examples', PROGRAM);
+  if (!args.includes('--as-built')) return build(ROOT);
+  if (!fs.existsSync(exe)) throw new Error('--as-built, and nothing is');
+  say(`taking the program built at ${fs.statSync(exe).mtime.toTimeString().slice(0, 8)}`);
+  return exe;
+}
 function chosen(exe) {
   const own = get('--scenes');
   const all = own ? read(fs.readFileSync(own, 'utf8')) : [...read(fs.readFileSync(path.join(ROOT, 'scripts', 'scenes.txt'), 'utf8')), ...each(run(exe, ['names']).stdout)];
@@ -159,7 +165,7 @@ function folder(what) {
 }
 async function told(before, after, out) {
   const r = await compare(before, after, out);
-  console.log(r.text);
+  console.log([r.text].flat().join("\n"));
   return r.differ ? 1 : 0;
 }
 
