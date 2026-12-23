@@ -91,7 +91,7 @@ mod tests {
         let f = &w.floor;
         for y in 1..f.h - 1 { for x in 1..f.w - 6 {
             let all = (0..6).map(|k| (y * f.w + x + k) as usize);
-            if all.clone().all(|i| f.flags[i] & (OPAQUE | ROUND) == 0 && f.tiles[i].open() && f.ground[i] == f.ground[(y * f.w + x) as usize] && f.ceil[i] > f.ground[i] + 1.8) {
+            if all.clone().all(|i| f.flags[i] & (OPAQUE | ROUND) == 0 && f.tiles[i].open() && f.ground[i] == f.ground[(y * f.w + x) as usize] && f.ceil[i] > f.ground[i] + 1.8 && f.ceil[i] == f.ceil[(y * f.w + x) as usize]) {
                 let z = f.ground[(y * f.w + x) as usize] + 1.5;
                 return (V(x as f32 + 0.5, y as f32 + 0.5, z), V(x as f32 + 5.5, y as f32 + 0.5, z));
             }
@@ -115,7 +115,7 @@ mod tests {
             w.smoke.thick.fill(thick);
             w.smoke.any = true;
             let left = w.light_between(a, b)[0];
-            assert!(left < last && left >= 0., "{thick}: {left} after {last}");
+            assert!(left < last && left > 0., "{thick}: {left} after {last}");
             last = left;
         }
         assert!(last < 0.1, "five tiles of the thickest smoke let {last} through");
