@@ -2,16 +2,13 @@
 //! they lie evenly over all of its surface, so that, drawn wider, they still cover it. Every so-manieth would leave stripes.
 
 use crate::V;
-use std::cmp::Reverse;
-use std::collections::BinaryHeap;
 
 /// Coarse to fine: no two of the first few lie nearer than the first of these, in the distance from one grain to the next,
-/// then than the second... With the last about every fourth is one of them, and every other has one within that.
-const APART: [f32; 3] = [3.8, 2.7, 1.9];
-/// How far off others crowd a grain, for each step of that they are kept apart.
-const CROWDS: f32 = 1.3;
+/// then than the second... With the third about every fourth is one of them, and every other has one within that; the last
+/// takes every other one of the rest.
+const APART: [f32; 4] = [3.8, 2.7, 1.9, 1.3];
 /// How much wider a grain is drawn that stands for its neighbours too: with about a quarter of them, with half, with all.
-pub const WIDER: [f32; 3] = [2.25, 1.6, 1.];
+pub const WIDER: [f32; 3] = [2.25, 1.75, 1.];
 
 /// All grains, those that count most first; and how many of them are enough to cover it, `WIDER[0]` as wide.
 pub struct Thin { pub order: Vec<u16>, pub few: usize }
@@ -38,16 +35,16 @@ impl Grid {
     }
     fn cell(&self, p: V) -> [usize; 3] { let p = p - self.lo; [p.0, p.1, p.2].map(|v| (v / self.cell) as usize) }
     fn place(&self, c: [usize; 3]) -> usize { (c[2] * self.size[1] + c[1]) * self.size[0] + c[0] }
-    /// All others within a cell's width that this one may stand for, and how far off they are, squared.
-    fn beside(&self, g: &Grain, mut f: impl FnMut(usize, f32)) {
+    /// Takes this one, and with it all nearer than `far`, a cell at most, that it may stand for.
+    fn take(&self, g: &Grain, far: f32, taken: &mut [bool]) {
+        taken[g.i as usize] = true;
         let c = self.cell(g.at);
         let span = |k: usize| c[k].saturating_sub(1)..(c[k] + 2).min(self.size[k]);
         for z in span(2) { for y in span(1) {
             let (a, b) = (self.place([span(0).start, y, z]), self.place([span(0).end - 1, y, z]));
             for o in &self.grains[self.from[a] as usize..self.from[b + 1] as usize] {
                 let d = o.at - g.at;
-                let d = d.dot(d);
-                if d < self.cell * self.cell && o.of == g.of && o.i != g.i && o.n.dot(g.n) > ALIKE { f(o.i as usize, d); }
+                if d.dot(d) < far * far && o.of == g.of && o.n.dot(g.n) > ALIKE { taken[o.i as usize] = true; }
             }
         } }
     }
@@ -60,40 +57,43 @@ pub fn thin(at: &[V], n: &[V], of: &[Option<u16>], gap: f32) -> Thin {
     let mut order: Vec<u16> = Vec::with_capacity(at.len());
     let mut few = 0;
     let grain = |i: u32| { let k = i as usize; Grain { at: at[k], n: n[k], of: of[k].unwrap_or(0), i } };
+    let grid = |all: &[u32], cell: f32| Grid::new(all.iter().map(|i| grain(*i)), cell);
     // Those of `from`, in turn, that are far enough from all of `had` and from each other.
-    let apart = |from: &[u32], had: &[u16], far: f32| -> Vec<u32> {
-        let g = Grid::new(from.iter().map(|i| grain(*i)), far);
+    let apart = |g: &Grid, from: &[u32], had: &[u16], far: f32| -> Vec<u32> {
         let mut taken = vec![false; at.len()];
-        let take = |i: u32, taken: &mut Vec<bool>| { taken[i as usize] = true; g.beside(&grain(i), |j, _| taken[j] = true); };
-        for &i in had { take(i as u32, &mut taken); }
-        from.iter().copied().filter(|&i| { let free = !taken[i as usize]; if free { take(i, &mut taken); } free }).collect()
+        for &i in had { g.take(&grain(i as u32), far, &mut taken); }
+        from.iter().copied().filter(|&i| { let free = !taken[i as usize]; if free { g.take(&grain(i), far, &mut taken); } free }).collect()
     };
     if !shown.is_empty() {
+        let mut had = vec![false; at.len()];
+        // Within a step in no order that can be seen, so that any part of it is spread over the whole.
+        let mut add = |new: &[u32], order: &mut Vec<u16>| {
+            let from = order.len();
+            for &i in new { if !std::mem::replace(&mut had[i as usize], true) { order.push(i as u16); } }
+            order[from..].sort_unstable_by_key(|i| (*i as u32).wrapping_mul(0x9e37_79b1));
+        };
         // Who covers it is chosen first and in one go, which leaves the least open; the coarser steps are chosen from among them.
-        let cover = apart(&shown, &[], gap * APART[2]);
-        for step in 0..4 {
-            let mut had = vec![false; at.len()];
-            for &i in &order { had[i as usize] = true; }
-            let new: Vec<u32> = match step { 0 | 1 => apart(&cover, &order, gap * APART[step]), 2 => cover.clone(), _ => shown.clone() }.into_iter().filter(|i| !had[*i as usize]).collect();
-            // They come in the order of who has most room at the time, which only ever gets less.
-            let reach = gap * if step < 3 { CROWDS * APART[step] } else { 1.5 };
-            let all: Vec<u32> = order.iter().map(|i| *i as u32).chain(new.iter().copied()).collect();
-            let g = Grid::new(all.iter().map(|i| grain(*i)), reach);
-            let mut crowd = vec![0f32; at.len()];
-            let press = |i: u32, crowd: &mut Vec<f32>| g.beside(&grain(i), |j, d| { let k = 1. - d / (reach * reach); crowd[j] += k * k * k; });
-            for &i in &order { press(i as u32, &mut crowd); }
-            let key = |c: f32, i: u32| Reverse(((c * 65536.) as u32, i));
-            let mut room: BinaryHeap<_> = new.iter().map(|&i| key(crowd[i as usize], i)).collect();
-            while let Some(Reverse((c, i))) = room.pop() {
-                let now = key(crowd[i as usize], i);
-                if now.0.0 != c { room.push(now); continue; }
-                order.push(i as u16);
-                press(i, &mut crowd);
-            }
-            if step == 2 { few = order.len(); }
-        }
+        let near = grid(&shown, gap * APART[2]);
+        let cover = apart(&near, &shown, &[], gap * APART[2]);
+        let wide = grid(&cover, gap * APART[0]);
+        for far in [APART[0], APART[1]] { add(&apart(&wide, &cover, &order, gap * far), &mut order); }
+        add(&cover, &mut order);
+        few = order.len();
+        let mut covers = vec![false; at.len()];
+        for &i in &cover { covers[i as usize] = true; }
+        let rest: Vec<u32> = shown.iter().copied().filter(|i| !covers[*i as usize]).collect();
+        add(&apart(&near, &rest, &[], gap * APART[3]), &mut order);
+        add(&shown, &mut order);
     }
     order.extend((0..at.len()).filter(|i| of[*i].is_none()).map(|i| i as u16));
+    Thin { order, few }
+}
+
+/// All that shows, and then the rest: for what is only ever seen close by.
+pub fn all(of: &[Option<u16>]) -> Thin {
+    let (mut order, inside): (Vec<u16>, Vec<u16>) = (0..of.len() as u16).partition(|i| of[*i as usize].is_some());
+    let few = order.len();
+    order.extend(inside);
     Thin { order, few }
 }
 
@@ -146,7 +146,7 @@ mod tests {
             if !(far.0 < 0.03 && mid.0 < 0.04 && far.1 < 2.3 && mid.1 < 2.3) { open_still.push(f); }
             let need = |k: usize| (4..60).map(|w| w as f32 * 0.25).find(|w| open(p, &first(k), *w).0 < 0.03).unwrap_or(f32::MAX);
             println!("  wide enough: {} for a sixteenth, {} for an eighth, {} for a quarter, {} for three eighths, {} for three quarters", need(n / 16), need(n / 8), need(p.thin.few), need(n * 3 / 8), need(n * 3 / 4));
-            assert!(need(n / 8) <= 5.5, "{f:?}");
+            assert!(open(p, &first(n / 8), 4.5).0 < 0.1, "{f:?}");
             bad += (was.0 > 0.03 && half.0 > 0.03 && was.1 > 2.3) as u32;
         }
         assert!(open_still.is_empty(), "one sees through {open_still:?}");
@@ -162,6 +162,8 @@ mod tests {
             let mut seen = vec![false; p.slots.len()];
             for (k, &i) in p.thin.order.iter().enumerate() { assert!(!std::mem::replace(&mut seen[i as usize], true)); assert_eq!(p.slots[i as usize].core, k >= n, "{f:?}"); }
             assert!(seen.iter().all(|s| *s) && p.thin.few > 0 && p.thin.few <= n, "{f:?}");
+            // What is held in the hand is never seen from afar.
+            if p.thin.few == n { continue; }
             all += n;
             few += p.thin.few;
         }
