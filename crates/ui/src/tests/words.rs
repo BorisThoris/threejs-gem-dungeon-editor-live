@@ -248,3 +248,19 @@ fn nothing_is_said_of_the_floor_above_ground() {
         assert!(!ui.log.lines.is_empty() && said.is_empty() == land, "above ground: {land}, {phase:?}: {said:?}");
     } }
 }
+
+/// A thing that breaks is told by its stuff, the last one last; crumbs that patter are not worth a line.
+#[test]
+fn what_breaks_and_falls_out_of_sight_has_a_caption() {
+    use gem_matter::Stuff;
+    let w = World::lab(5);
+    let mut hud = crate::hud::Hud::default();
+    let mut heard = |kind: Ev, of: Stuff, weighs: u64| {
+        hud.events(&w, &[Event { kind, x: w.player.x + 5., y: w.player.y, n: of as usize as f32, cells: weighs, ..Default::default() }]);
+        hud.captions.iter().map(|c| c.text).collect::<Vec<_>>().join(", ")
+    };
+    assert_eq!(heard(Ev::PieceDown, Stuff::Stone, 20), "");
+    assert_eq!(heard(Ev::ComesApart, Stuff::Stone, 900), "stone breaking");
+    assert_eq!(heard(Ev::ComesApart, Stuff::Wood, 900), "wood breaking");
+    assert_eq!(heard(Ev::PieceDown, Stuff::Stone, 900), "wood breaking, something heavy coming down");
+}
