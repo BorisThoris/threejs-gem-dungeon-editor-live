@@ -173,3 +173,33 @@ fn a_piece_can_be_cut_and_kept() {
     strikes(&mut w, 0., pitch, 3, |_| false);
     assert!(held(&w) < left, "{left} before, {} after", held(&w));
 }
+
+/// What lies across over one's head is known for what it is, and is in nobody's way; lower down it is.
+#[test]
+fn one_walks_under_what_lies_high() {
+    let mut w = lab();
+    let i = w.lab_pillar(8.5, 7.5);
+    w.lab_give(i);
+    for _ in 0..600 { w.player.lives = 9; w.step(&Input::default()); }
+    let k = (0..w.lost.len()).filter(|k| w.lost[*k].shard.is_some()).max_by_key(|k| w.lost[*k].body.left).expect("a piece of it");
+    let one = w.lost[k].clone();
+    for (high, passes) in [(2.6f32, true), (0.7, false)] {
+        w.lost.clear();
+        w.building.falls.clear();
+        let (mut l, was) = (one.clone(), one.at);
+        l.at = gem_matter::V(8.5, 7.5, high);
+        for p in &mut l.parts { p.at = p.at + (l.at - was); }
+        l.rests = true;
+        w.lost.push(l);
+        let over = w.lies_over(8.5, 7.5);
+        println!("{high}: {over:?}");
+        if passes { let o = over.expect("something lies there"); assert!(o.0 > 1.5 && o.0 < high && o.1 > high && o.1 < high + 1., "{o:?}"); }
+        assert!(w.lies_over(4.5, 4.5).is_none());
+        (w.player.x, w.player.y) = (6.5, 7.5);
+        let mut n = 0;
+        // Four tiles are 51 steps of walking; whoever has to push it before them needs twice that.
+        while w.player.x < 10.5 && n < 600 { w.player.lives = 9; w.step(&Input { mx: 1., aim: Some(0.), ..Default::default() }); n += 1; }
+        println!("{n} steps");
+        assert_eq!(n < 70, passes, "at {high}: {n}");
+    }
+}
