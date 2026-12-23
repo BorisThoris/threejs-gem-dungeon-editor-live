@@ -1,20 +1,21 @@
 ---
 name: look-at-game
-description: See something in Gem Dungeon without a window - screenshots or film of a creature whole or hurt, a room, fire and water, a real floor, a menu, a phone's shape - before and after a change, and report progress in pictures. Load it whenever a change can be seen. For why something happened use why-in-lab, for the browser check-web.
+description: See something in Gem Dungeon without a window - screenshots or film of a creature whole or hurt, a room, fire and water, a real floor, a menu, a phone's shape - compare it before and after a change, and report progress in pictures. Load it whenever a change can be seen. For why something happened use why-in-lab, for the browser check-web. Not for cutting trailers.
 ---
 # Look at the game
 
 `crates/game/examples/capture.rs` runs the real game and draws it on the graphics card without a window. Its head lists the commands, and
 the comment above `fn lab` lists every word a script knows; read that before you guess one. These commands are for the Linux VM.
 
-## 1. Build it, and keep the old one
+## 1. Build it once
 ```bash
-cargo build -p gem_dungeon --example capture --release
-C=${CARGO_TARGET_DIR:-target}/release/examples/capture
-O=/mnt/d/agent-work/gem-dungeon/<date>-<task>; mkdir -p $O; cp $C $O/capture-before
+cargo build -p gem_dungeon --example capture --release --features look
+C=target/release/examples/capture
+O=/mnt/d/agent-work/gem-dungeon/<date>-<task>; mkdir -p $O
 ```
-Do this before you change anything: the copy is your "before". It knows only the words its own `capture.rs` had. If the change is already committed, `git switch --detach <base>`, build,
-copy, and `git switch -`. Two checkouts must not share a `target` folder: cargo then takes one's program for the other's.
+A change to a shader or to what is under `assets/` needs no second build: put `--from .` after the command, and it reads them from
+this checkout. `$C check --from .` says in a moment whether the shaders are right. A change to Rust needs the build.
+`$C list` has every room, biome, creature and thing there is a name for.
 
 ## 2. Draw
 ```bash
@@ -52,14 +53,17 @@ Open the file and look. That the command ended well says nothing about what is i
   must say `NVIDIA GeForce RTX 3090`. The `dzn is not a conformant` lines are noise.
 
 ## 5. Before and after
-The same script gives the same picture to the pixel, so run it with both programs, each into a folder of its own, and compare:
+The same program gives the same picture to the byte, so every difference is real:
 ```bash
-gpuq timeout 400 gpu-vulkan $O/capture-before lab $O/before --do "<the same words>"
-compare -metric AE $O/before/hurt.png $O/after/hurt.png null:
-montage $O/before/hurt.png $O/after/hurt.png -tile 2x1 -geometry +8+0 $O/hurt-before-after.png
+node scripts/eyes.mjs --only creature         # against where this branch left ether-engine; --base COMMIT for another
 ```
-`0` is no difference at all: right for a change that should not show, and a fault for one that should. An open panel
-shows the milliseconds of a step, which are never the same: `panel off` before a shot that is to be compared.
+It photographs what `scripts/scenes.txt` stages and every creature, stuff and room, now and then, and builds the program of the base
+itself, once. Without `--only` that is everything. `All N are the same` is right for a change that should not show, and a fault for one that should.
+What differs comes with its size and place, and side by side on `sheet-01.jpg` in the folder it names. Look at that sheet: something you did not mean to
+change is as likely to be on it as what you did. `eyes.mjs sheet creatures` (or `stuffs`, `rooms`) puts them all on one page.
+
+For a scene of your own, give it a file of them with `--scenes FILE`; `scenes.txt` shows how one is written. Shoot with `panel off`: an open panel
+shows the milliseconds of a step, which are never the same.
 
 ## 6. Report in pictures
 The user wants to see progress, not read of it. When something can first be seen, and again when it is done, show one to three pictures:
