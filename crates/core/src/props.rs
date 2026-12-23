@@ -70,7 +70,7 @@ impl World {
         let mut p = self.unprop(i);
         stand(&self.floor.things[i], p.sunk, &mut self.sim.pose);
         let all = p.body.skin.len() as f32;
-        let share = (damage as f32 * match kind { ThingKind::Pillar => crate::tuning::building::PILLAR_BITE, ThingKind::Statue => crate::tuning::secrets::STATUE_BITE, ThingKind::Ore => crate::tuning::secrets::SEAM_BITE[crate::secrets::Ore::of(&self.floor.things[i]) as usize], _ => PROP_BITE } * all / p.body.left.max(1) as f32).min(1.);
+        let share = (damage as f32 * match kind { k if holds_roof(k) => crate::tuning::building::PILLAR_BITE, ThingKind::Statue => crate::tuning::secrets::STATUE_BITE, ThingKind::Ore => crate::tuning::secrets::SEAM_BITE[crate::secrets::Ore::of(&self.floor.things[i]) as usize], _ => PROP_BITE } * all / p.body.left.max(1) as f32).min(1.);
         let blow = Blow { share, cut, push: (angle.cos(), angle.sin()), at: V(x, y, 0.4), iron: false, built: true, who: None };
         self.carve(f, &mut p.body, &blow, |_| false);
         p.settle(f, &self.sim.pose);
@@ -80,7 +80,7 @@ impl World {
         let ball = matches!(cut, Cut::Ball { .. });
         if kind == ThingKind::Ore { self.dug(i, &p.body, ball); } else if self.secrets.inside(i).is_some() { self.jogs(i); }
         self.props.push(p);
-        if falls { match kind { ThingKind::Pillar => self.give_way(i), ThingKind::Ore => self.torn_out(i, if ball { crate::tuning::secrets::BALL } else { crate::tuning::secrets::BLADE }), _ => self.smash(i) } }
+        if falls { match kind { k if holds_roof(k) => self.give_way(i), ThingKind::Ore => self.torn_out(i, if ball { crate::tuning::secrets::BALL } else { crate::tuning::secrets::BLADE }), _ => self.smash(i) } }
     }
 
     /// What was in a thing that is gone, all at once.

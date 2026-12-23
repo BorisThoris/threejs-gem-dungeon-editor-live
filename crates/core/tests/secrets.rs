@@ -329,7 +329,7 @@ fn rooms_tell_the_truth_however_late_somebody_comes() {
                 Tale::Disarmed => {
                     let m = w.mobs.iter().find(|m| Some(m.id) == s.who).unwrap();
                     let l = w.lost.iter().find(|l| Some(l.id) == s.lost).unwrap_or_else(|| panic!("nobody waited for it; {at}"));
-                    assert!(m.disarmed() && l.owner == m.id && l.rests && l.body.left > 0, "{at}");
+                    assert!(m.disarmed() && l.owner == m.id && l.rests && l.body.left > 0, "{} {:?} {} {} {} {at}", m.disarmed(), m.mode, l.owner == m.id, l.rests, l.body.left);
                     assert!((l.at.0 - m.x).hypot(l.at.1 - m.y) > 3., "{at}");
                 }
                 Tale::Eaten => {
@@ -377,4 +377,32 @@ fn what_is_taken_stays_taken() {
     let b = World::resume(a.checkpoint()).unwrap();
     assert_eq!(format!("{:?}", a.secrets), format!("{:?}", b.secrets));
     assert_eq!(a.player.ether, b.player.ether);
+}
+
+/// Ice holds what is in it as long as nothing warm or hard comes near, and then lets it go.
+#[test]
+fn what_is_in_the_ice_comes_out_of_it() {
+    let (mut n, mut wet) = (0, 0);
+    for mut w in worlds(30) {
+        wet += w.floor.tiles.contains(&Tile::Water) as i32;
+        let Some(z) = w.secrets.frozen.first().copied() else { continue };
+        n += 1;
+        let things = w.floor.things.len();
+        wait(&mut w, 1.);
+        if n < 8 {
+            wait(&mut w, 40.);
+            assert_eq!(w.secrets.frozen, [z], "it thawed by itself, seed {} depth {}", w.seed, w.depth);
+        }
+        // Low, from beside it.
+        let from = (0..8).map(|k| (z.at.0 + (k as f32 * 0.785).cos(), z.at.1 + (k as f32 * 0.785).sin())).find(|p| w.floor.tile(p.0, p.1).open() && w.floor.flags[w.floor.idx(p.0, p.1)] & map::SOLID == 0).unwrap();
+        w.mobs.clear();
+        // Nothing else in the way of the blade.
+        for t in w.floor.things.iter_mut().filter(|t| takes_blows(t.kind) && (t.x - z.at.0).hypot(t.y - z.at.1) < 3.) { t.gone = true; }
+        if n % 2 == 0 { put(&mut w, from.0, from.1, z.at); for k in 0..50 { w.player.lives = 9; let face = w.player.face; w.step(&Input { attack: k == 0, aim: Some(face), pitch: -0.85, ..Default::default() }); } }
+        else { w.lab_bomb(z.at.0, z.at.1); wait(&mut w, 4.); }
+        assert!(w.secrets.frozen.is_empty(), "still in it, {} after {n}, from {:?} at {:?} seed {} depth {}", w.floor.tile(from.0, from.1) as u8, from, z.at, w.seed, w.depth);
+        assert!(w.floor.things.len() > things || w.floor.things.iter().any(|t| (t.x, t.y) == z.at), "nothing came of it");
+    }
+    println!("ice on {n} of {wet} floors with water");
+    assert!(n * 3 > wet);
 }

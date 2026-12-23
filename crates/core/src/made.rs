@@ -64,7 +64,7 @@ impl World {
 
     pub(crate) fn made_step(&mut self) {
         if self.floor.made.is_empty() { return; }
-        let turn = self.sim.beat % TOPS_EVERY == 0;
+        let turn = self.sim.beat.is_multiple_of(TOPS_EVERY);
         for k in 0..self.floor.made.len() { for j in 0..self.floor.made[k].lies.len() {
             let l = self.floor.made[k].lies[j];
             let Some(i) = l.from else { continue };

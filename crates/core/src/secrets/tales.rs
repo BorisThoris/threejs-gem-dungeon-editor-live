@@ -113,7 +113,7 @@ impl World {
         let w = self.floor.w as usize;
         for (k, i) in way.iter().enumerate().skip(1) {
             // More of it the further it had to go.
-            let much = 0.35 + 0.9 * k as f32 / way.len() as f32;
+            let much = 0.8 + 1.4 * k as f32 / way.len() as f32;
             let p = ((i % w) as f32 + rng.between(0.25, 0.75), (i / w) as f32 + rng.between(0.25, 0.75));
             self.pour(Stuff::Blood, p.0, p.1, much);
         }
@@ -238,7 +238,7 @@ impl World {
             if let Some(l) = lost.and_then(|id| self.lost.iter_mut().find(|l| l.id == id)) { l.t = 0.; }
             let Some(m) = who.and_then(|id| self.mobs.iter_mut().find(|m| m.id == id)) else { continue };
             if seen { if tale == Tale::Bled { m.body.leak = 40.; } }
-            else if matches!(m.mode, Mode::Idle | Mode::Wander) { let to = if tale == Tale::Disarmed { from } else { at }; (m.x, m.y, m.px, m.py) = (to.0, to.1, to.0, to.1); }
+            else if m.mode != Mode::Dead && (matches!(m.mode, Mode::Idle | Mode::Wander) || (m.x - self.player.x).hypot(m.y - self.player.y) > STAYS) { let to = if tale == Tale::Disarmed { from } else { at }; (m.x, m.y, m.px, m.py) = (to.0, to.1, to.0, to.1); }
         }
     }
 }

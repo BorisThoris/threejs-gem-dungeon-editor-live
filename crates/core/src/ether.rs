@@ -541,9 +541,11 @@ impl World {
     }
 
     // ------------------------------------------------------------ heaps
-    #[inline]
+    #[inline(always)]
     fn heap_at(&self, x: f32, y: f32) -> usize { let w = self.floor.w as usize * HEAPS; ((y * HEAPS as f32) as usize).min(self.floor.h as usize * HEAPS - 1) * w + ((x * HEAPS as f32) as usize).min(w - 1) }
     /// How high the grains lie at a point.
+    // Asked by every grain that moves; the web build, made small, would call it.
+    #[inline(always)]
     pub fn heap(&self, x: f32, y: f32) -> f32 { self.sim.heaps.get(self.heap_at(x, y)).map_or(0., |n| ((*n).min(255) / LAYER) as f32 * GRAIN) }
     fn settle(&mut self, k: usize) { let i = self.heap_at(self.grains[k].x, self.grains[k].y); if let Some(n) = self.sim.heaps.get_mut(i) { *n = n.saturating_add(1); } }
     /// Takes a grain off its heap, if it was on one.
@@ -638,7 +640,8 @@ impl World {
         let (mut got, mut from, mut k) = (0f32, (0f32, 0f32, 0f32, 0f32), 0);
         // Who has arrived is noticed on the way past, for `join`. What leaves is replaced by one that has not had its turn, so
         // the places noted stay right.
-        let (open, mut feet) = (takers(&self.mobs), std::mem::take(&mut self.sim.feet));
+        let (mut open, mut feet) = (takers(&self.mobs), std::mem::take(&mut self.sim.feet));
+        open.retain(|o| !self.untold(o.x, o.y));
         feet.clear();
         while k < self.grains.len() {
             let think = (beat as usize + k) % 8 == 0;
@@ -826,6 +829,7 @@ impl World {
     fn join(&mut self) {
         let mut mobs = std::mem::take(&mut self.mobs);
         let mut open = takers(&mobs);
+        open.retain(|o| !self.untold(o.x, o.y));
         let feet = std::mem::take(&mut self.sim.feet);
         // So many find a place in a step; the others wait at its feet. Where one leaves, the last of all comes to stand, and may
         // want to climb too: so the same place is asked again.

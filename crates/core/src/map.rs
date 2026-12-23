@@ -132,6 +132,8 @@ fn matters(k: ThingKind) -> bool { use ThingKind::*; matches!(k, Gem | Chest | K
 pub fn takes_blows(k: ThingKind) -> bool { is_breakable(k) || in_stone(k) }
 /// Stone, or in it: a blade has to be aimed at it, and only what breaks walls breaks it at once.
 pub fn in_stone(k: ThingKind) -> bool { matches!(k, ThingKind::Pillar | ThingKind::Statue | ThingKind::Ore) }
+/// Has the roof on it, and brings it down.
+pub fn holds_roof(k: ThingKind) -> bool { k == ThingKind::Pillar }
 pub fn is_breakable(k: ThingKind) -> bool { matches!(k, ThingKind::Barrel | ThingKind::Crate | ThingKind::Urn | ThingKind::Table | ThingKind::Shelf | ThingKind::Tub | ThingKind::Cask | ThingKind::Sac) }
 /// Has a flame of its own to light a blade at, and to be knocked over.
 pub fn is_alight(t: &Thing) -> bool { t.kind == ThingKind::Torch || matches!(t.kind, ThingKind::Brazier | ThingKind::Cauldron) && t.on }

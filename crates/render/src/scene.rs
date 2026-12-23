@@ -134,19 +134,25 @@ impl Scene {
             let Some((f, _)) = stance(t).filter(|_| !t.gone && s.cam.sees([t.x, t.y, 0.6], 1.6)) else { continue };
             out.body(PROPS | p.thing as u32, f, &p.body, foot(t, s.level), 0., 0., |parts, _| { stand(t, p.sunk, parts); });
         }
+        // Half out of the ice.
+        for z in w.secrets.frozen.iter().filter(|z| s.cam.sees([z.at.0, z.at.1, 0.2], 1.)) {
+            let Some(what) = put_by(s, z.what) else { continue };
+            out.put(still(what, [z.at.0, z.at.1, s.level.ground_at(z.at.0, z.at.1) - 0.1], z.at.0 + z.at.1));
+        }
         // What is inside one, for whoever looks in through the hole.
         for k in w.secrets.stowed.iter().filter(|k| w.prop(k.thing).is_some()) {
-            use gem_core::secrets::What;
             let t = &w.floor.things[k.thing];
             if t.gone || !s.cam.sees([t.x, t.y, 0.6], 1.6) { continue; }
-            let what = match k.what { What::Gem => Figure::Gem, What::Key => Figure::Key, What::Item(n) => item(s, n as usize), What::Charges(_) => Figure::Charges, What::Slip(_) => Figure::Scroll, What::Bones => continue };
+            let Some(what) = put_by(s, k.what) else { continue };
             let h = match t.kind { ThingKind::Statue => 0.62, ThingKind::Pillar => 0.9, _ => 0.16 };
             out.put(still(what, [t.x, t.y, foot(t, s.level) + h], t.id as f32));
         }
         for l in &w.building.leaves {
             let d = &w.floor.doors[l.door];
             let (x, y) = d.center();
-            if s.cam.sees([x, y, 1.3], 2.4) { out.body(LEAVES | l.door as u32, figure(&w.floor, d), &l.body, s.level.ground_at(x, y), 0., 0., |parts, _| { hang(&w.floor, d, parts); }); }
+            let g = s.level.ground_at(x, y);
+            // Up in its slot it is as far out of sight as a whole one.
+            if s.cam.sees([x, y, 1.3], 2.4) { out.body(LEAVES | l.door as u32, figure(&w.floor, d), &l.body, g, 0., 0., |parts, _| { hang(&w.floor, d, parts); }); out.trim(g + gem_core::map::DOOR_H); }
         }
         for l in &w.lost { if s.cam.sees([l.at.0, l.at.1, l.at.2], 1.2) { out.body(LOST | l.id, l.figure, &l.body, s.level.ground_at(l.at.0, l.at.1), 0., 0., |parts, _| parts.clone_from(&l.parts)); } }
     }
@@ -574,6 +580,11 @@ impl Scene {
 fn foot(t: &Thing, level: &Level) -> f32 { if is_hung(t.kind) { let o = t.out(); level.ground_at(t.x + o.0 * 0.5, t.y + o.1 * 0.5) } else { level.ground_at(t.x, t.y) } }
 
 
+/// What something that was put away looks like.
+fn put_by(s: &Shot, what: gem_core::secrets::What) -> Option<Figure> {
+    use gem_core::secrets::What;
+    Some(match what { What::Gem => Figure::Gem, What::Key => Figure::Key, What::Item(n) => item(s, n as usize), What::Charges(_) => Figure::Charges, What::Slip(_) => Figure::Scroll, What::Bones => return None })
+}
 /// Which way a flame is drawn: see `World::draught`.
 fn drawn(s: &Shot, x: f32, y: f32) -> (f32, f32) { s.world.map_or((0., 0.), |w| w.draught(x, y)) }
 

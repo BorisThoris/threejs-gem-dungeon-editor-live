@@ -12,6 +12,7 @@ use crate::map::*;
 use crate::nav::clear;
 use crate::rng::Rng;
 use crate::state::*;
+use crate::tuning::heat::THAWS;
 use crate::tuning::secrets::*;
 use gem_matter::{Figure, Meet, Stuff, bank, meet, plan};
 
@@ -53,8 +54,15 @@ impl Ore {
     pub fn figure(self) -> Figure { [Figure::OreIron, Figure::OreCrystal, Figure::OreGold][self as usize] }
 }
 
+/// Something in old ice, half out of it, on a tile of standing water. It is no thing of the floor's until the ice is gone.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Frozen { pub at: (f32, f32), pub room: usize, pub what: What }
+
 #[derive(Clone, Default, Debug)]
-pub struct Secrets { pub hollows: Vec<Hollow>, pub stowed: Vec<Stowed>, pub seams: Vec<Seam>, pub scenes: Vec<Scene> }
+pub struct Secrets {
+    pub hollows: Vec<Hollow>, pub stowed: Vec<Stowed>, pub seams: Vec<Seam>, pub scenes: Vec<Scene>,
+    pub frozen: Vec<Frozen>,
+}
 impl Secrets {
     pub fn inside(&self, thing: usize) -> Option<What> { self.stowed.iter().find(|s| s.thing == thing).map(|s| s.what) }
     /// Nothing in a room that tells something changes until somebody has seen it.
@@ -195,6 +203,55 @@ impl World {
             self.floor.things.push(Thing { id, ..t });
         }
         self.tell_of_digging();
+        self.freeze_in();
+    }
+
+    // ------------------------------------------------------------ in the ice
+    /// Standing water with something in it that froze long ago, away from anything warm.
+    fn freeze_in(&mut self) {
+        let mut rng = Rng::named(self.floor.seed, &format!("ice{}", self.floor.depth));
+        let f = &self.floor;
+        let reach = f.reachable(false);
+        let mut wet: Vec<(f32, f32, usize)> = (0..f.tiles.len()).filter(|&i| f.tiles[i] == Tile::Water && reach[i] && f.room_at[i] >= 0).filter_map(|i| {
+            let (x, y, room) = ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5, f.room_at[i] as usize);
+            let warm = f.things.iter().any(|t| !t.gone && matches!(t.kind, ThingKind::Torch | ThingKind::Brazier | ThingKind::Cauldron | ThingKind::Forge) && (t.x - x).hypot(t.y - y) < THAWS + 1.);
+            let held = f.things.iter().any(|t| !t.gone && f.idx(t.x, t.y) == i);
+            (!warm && !held && f.rooms[room].kind == RoomKind::Normal && !self.secrets.keeps(room as i32)).then_some((x, y, room))
+        }).collect();
+        if wet.is_empty() || !rng.chance(ICED) { return; }
+        rng.shuffle(&mut wet);
+        let (x, y, room) = wet[0];
+        let gems = self.secrets.hollows.iter().map(|h| &h.holds).chain(self.secrets.stowed.iter().map(|s| &s.what)).filter(|w| **w == What::Gem).count();
+        let what = if gems < GEMS && rng.chance(0.4) { What::Gem } else if rng.chance(0.5) { What::Item(roll_item(&mut rng, self.floor.depth) as i32) } else { What::Key };
+        self.secrets.frozen.push(Frozen { at: (x, y), room, what });
+        let (k, n) = (1. / crate::tuning::wet::CELLS as f32, 8);
+        for j in -n..n { for i in -n..n {
+            let (cx, cy) = (x + (i as f32 + 0.5) * k, y + (j as f32 + 0.5) * k);
+            let ragged = ICE_R * (0.6 + 0.4 * self.pools.whim(cx, cy));
+            if (cx - x).hypot(cy - y) < ragged && self.floor.tile(cx, cy) == Tile::Water { self.pools.skin_over(cx, cy, Stuff::Ice); }
+        } }
+        self.stays_cold();
+    }
+    /// Old ice is cold right through, and no air thaws it: a flame has to. What was in it is out once none of it is left there.
+    fn stays_cold(&mut self) {
+        let ice = |s: Stuff| s.row().warmth.melts.is_some();
+        let mut k = 0;
+        while k < self.secrets.frozen.len() {
+            let f = self.secrets.frozen[k];
+            let warm = self.about(f.at.0, f.at.1) > bank::AIR;
+            let mut left = false;
+            for i in 0..self.pools.cells.len() {
+                let p = self.pools.spot(self.pools.cells[i].at);
+                let c = &mut self.pools.cells[i];
+                if !ice(c.stuff) { continue; }
+                let d = (p.0 - f.at.0).hypot(p.1 - f.at.1);
+                left |= d < ICE_HOLDS;
+                if !warm && d < ICE_R { c.warm = crate::tuning::heat::FROST; }
+            }
+            if left { k += 1; continue; }
+            self.secrets.frozen.swap_remove(k);
+            self.leave(f.what, f.at.0, f.at.1, f.room);
+        }
     }
 
     // ------------------------------------------------------------ hollow places
@@ -371,7 +428,7 @@ impl World {
 
     pub(crate) fn secrets_step(&mut self) {
         let beat = self.sim.beat;
-        if beat % SEEP_EVERY == 0 { self.seeps(); self.tales_step(); }
+        if beat % SEEP_EVERY == 0 { self.seeps(); self.tales_step(); self.stays_cold(); }
         if beat % EATS_EVERY == 0 { self.eaten(); }
         // What was in a thing that is no more lies where it stood; paper does not come through a fire.
         let mut k = 0;

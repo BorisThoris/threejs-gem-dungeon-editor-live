@@ -182,6 +182,8 @@ impl World {
         let (x, y) = self.pools.spot(c.at);
         let to = if w.melts.is_some() { self.about(x, y) } else { AIR };
         self.turns(i, to, (w.takes * secs).min(1.));
+        // By a fire, and not only because the air is warmer than ice.
+        if to > AIR + 1. && !self.pools.at(x, y).is_some_and(|p| p.0 == c.stuff) { self.came(c.stuff, Stuff::Ember, x, y); }
     }
     /// The one way anything on the floor grows warmer or colder. Says whether it has frozen.
     fn turns(&mut self, i: usize, to: f32, k: f32) -> bool {
