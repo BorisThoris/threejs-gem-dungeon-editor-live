@@ -143,6 +143,19 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
     let h3 = head(lo, 3u);
     let flags = h2.w;
     let sways = bitcast<f32>(h3.z);
+    // A leaf: thin, and it has the gloss of one, which a twig has not.
+    let blade = thin && ((s.z >> 24u) & 15u) == 1u;
+    var grown = 1.0;
+    if (blade && (flags >> 24u) != 0u) {
+        // Where its tree is in the year: each leaf comes, turns and lets go in its own time.
+        let year = f32((flags >> 24u) - 1u) / 127.0;
+        let whim = hash(vec2f(f32(j), 23.0));
+        if (year <= whim * 0.8 || year >= 1.3 + whim * 0.7) { return o; }
+        grown = clamp((year - whim * 0.8) * 5.0, 0.3, 1.0);
+        // The green goes, and what was under it shows: gold where the leaf was pale, rust where it was dark.
+        let turned = clamp((year - 1.0 - whim * 0.6) * 6.0, 0.0, 1.0);
+        rgb = mix(rgb, mix(vec3f(0.24, 0.10, 0.05), vec3f(0.90, 0.66, 0.18), smoothstep(0.1, 0.7, max(rgb.r, rgb.g))), floor(turned * 4.0) / 4.0);
+    }
     if (sways > 0.0) {
         // A tree gives with the wind, more the higher up, and its leaves do not all go at once.
         let up = max(p.z - bitcast<f32>(h3.w), 0.0);
@@ -206,9 +219,7 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
     }
     // A leaf is no piece of a surface that has to stay closed where it tilts away.
     let lean = min(1.18 / max(abs(dot(n, normalize(p - g.eye.xyz))), 0.5), 1.7);
-    let own_side = select(1.0, 1.18 / lean, thin);
-    // Twigs are thin too, but wood has no gloss.
-    let blade = thin && ((s.z >> 24u) & 15u) == 1u;
+    let own_side = select(1.0, 1.18 / lean, thin) * grown;
     var o2 = square(i, p, n, own_side * bitcast<f32>(h3.x) * select(1.0, 1.65, core) * (1.0 + 0.25 * f32(s.z >> 29u)), rgb, glow, burn, gloss, f32(j), 1e4, blade);
     // Under a lens a skin is what the lens says and nothing else.
     if (g.wet.x > 0.5 && h0.w != 0xffffffffu && (flags & 4u) == 0u) { o2.color.a = pack_marked(1.0, 0.0); }
