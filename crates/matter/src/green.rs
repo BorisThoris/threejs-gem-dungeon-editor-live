@@ -19,7 +19,7 @@ pub fn coarse(f: Figure) -> f32 { match f { _ if crate::tree::is(f) => 1.3, Figu
 pub fn sways(f: Figure) -> f32 { match f { Figure::Oak | Figure::Oak1 | Figure::Oak2 => 0.0011, Figure::Pine | Figure::Pine1 => 0.0012, Figure::Birch | Figure::Birch1 => 0.0024, Figure::Bush => 0.02,
     Figure::ElderBroad => 0.0009, _ => 0. } }
 /// From how much further off than another thing it is seen as finely.
-pub fn looms(f: Figure) -> f32 { if crate::elder::is(f) { 2.4 } else if crate::tree::is(f) { 1.8 } else { 1. } }
+pub fn looms(f: Figure) -> f32 { if crate::elder::is(f) { 2.4 } else if crate::tree::is(f) { 1.2 } else { 1. } }
 /// Whether it is a tree that stands.
 pub fn is_tree(f: Figure) -> bool { crate::tree::is(f) }
 /// Where a trunk is cut: what begins below it is the stump.

@@ -202,12 +202,15 @@ fn leaf(seed: u32, nodes: &[Node], l: &mut Laying, rings: &[std::ops::Range<usiz
             let tone = dice.off(1.);
             let begin = l.laid.len();
             let each = q.each - (dice.roll() * 0.5 * q.each as f32) as usize;
+            // Fine and many at the rim of a spray, where they are seen against the sky; few and coarse in its heart.
+            let rim = far + b.2 * b.2 > 0.3;
+            let (each, big) = if rim { (each + each / 3, 1.) } else { (each.div_ceil(2), q.big + 0.25) };
             for _ in 0..each {
                 let o = dice.ball();
                 let p = at + v(o.0, o.1, o.2 * 0.55 + q.hang * 0.6 * (o.0 * o.0 + o.1 * o.1)) * q.tuft;
                 if p.2 < 0.15 { continue; }
                 let normal = (lean + o * 0.5 + dice.ball() * 0.35).norm();
-                let j = l.put(Laid { at: p, normal, node: i as u32, rgb: [0; 3], stuff: Stuff::Leaf, big: q.big, thin: true, zone: Zone::Loose });
+                let j = l.put(Laid { at: p, normal, node: i as u32, rgb: [0; 3], stuff: Stuff::Leaf, big, thin: true, zone: Zone::Loose });
                 own.push(((p.2 - mid.2) / wide.max(0.05), tone));
                 if let Some(c) = cell(p) { thick[c] += 1.; }
                 // The first of a tuft hangs on the twig, or, if that is full, on what hangs there; the rest on those before.
@@ -233,10 +236,10 @@ fn leaf(seed: u32, nodes: &[Node], l: &mut Laying, rings: &[std::ops::Range<usiz
 const OAK_BARK: Ramp = &[0x1e1a20, 0x352c2c, 0x51433b, 0x72614f, 0x958268, 0xb9a888];
 const PINE_BARK: Ramp = &[0x1c1519, 0x33211f, 0x523329, 0x744a34, 0x986646, 0xbd8d62];
 const BIRCH_BARK: Ramp = &[0x2a262c, 0x5b5558, 0x9a9592, 0xcac5bb, 0xebe7da, 0xffffff];
-const BIRCH_TWIG: Ramp = &[0x3d2a2c, 0x59403a, 0x7a5c4c, 0x9a7a62];
-const OAK_LEAF: Ramp = &[0x142b1f, 0x20492a, 0x336b2f, 0x529137, 0x84b944, 0xc4dc62];
-const PINE_LEAF: Ramp = &[0x0d2221, 0x143a32, 0x20543f, 0x32744d, 0x57985a, 0x98c274];
-const BIRCH_LEAF: Ramp = &[0x24421f, 0x40692a, 0x679434, 0x95bb45, 0xc3d963, 0xecf09c];
+const BIRCH_TWIG: Ramp = &[0x261c1e, 0x382a28, 0x4c3a30, 0x64503e];
+const OAK_LEAF: Ramp = &[0x10241a, 0x163a1c, 0x1f5420, 0x356f22, 0x5c9826, 0x86ac3e];
+const PINE_LEAF: Ramp = &[0x0a1f1e, 0x0d3026, 0x12442c, 0x205a34, 0x347440, 0x5c8e50];
+const BIRCH_LEAF: Ramp = &[0x1e3614, 0x335618, 0x4c7c18, 0x729622, 0x98b02c, 0xb8c452];
 
 const OAK: Bark = Bark { ramp: OAK_BARK, twig: OAK_BARK, ridges: 11., deep: 0.16, birch: false, flare: 0.9, high: 1.1 };
 const PINE: Bark = Bark { ramp: PINE_BARK, twig: PINE_BARK, ridges: 9., deep: 0.12, birch: false, flare: 0.6, high: 0.7 };
