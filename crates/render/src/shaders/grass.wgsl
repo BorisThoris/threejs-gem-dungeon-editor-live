@@ -74,7 +74,7 @@ fn thick(away: f32) -> f32 { return clamp(1.12 - away * 0.075, 0.1, 1.0) * (1.0 
         // The colours of the ground it stands on (`earth` in level.wgsl), so that a meadow goes on where its blades end.
         let k = v.look.r * 0.85 + 0.15;
         let b = blight_at(foot.xy);
-        c = meadow(foot.xy, v.look.g, k, b);
+        c = meadow(foot.xy, noise(foot.xy * 0.17 + 5.0), v.look.g, k, b);
         if (sort == 1u) { c = mix(tint(WOOD_DARK, b), tint(WOOD_LIGHT, b), k).rgb; }
         if (sort == 2u) { c = mix(tint(MARSH_DARK, b), tint(MARSH_LIGHT, b), k).rgb; }
         if (sort == 5u) { c = vec3f(0.022, 0.019, 0.018); }
