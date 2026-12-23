@@ -59,8 +59,8 @@ impl Stuff {
             Stuff::Bone => const { &Soaks { rest: 0.2, holds: 0.25, drinks: 0.25, passes: 0.05, dries: 0.012, dry: 1.9, full: 1., frozen: 1.5, split: 2.4, swells: 0., fires: 0.7, lives: false, feeds: None } },
             Stuff::Cloth => const { &Soaks { rest: 0.1, holds: 2.5, drinks: 1.6, passes: 0.6, dries: 0.02, dry: 1.1, full: 0.6, frozen: 2.5, split: 4., swells: 0., fires: 0.35, lives: false, feeds: None } },
             Stuff::Flesh => const { &Soaks { rest: 0.6, holds: 0.3, drinks: 0.12, passes: 0.05, dries: 0.006, dry: 1.3, full: 1., frozen: 2., split: 2.6, swells: 0.06, fires: 0.95, lives: false, feeds: None } },
-            // It takes little and slowly, and that little is what bursts it.
-            Stuff::Stone => const { &Soaks { rest: 0.05, holds: 0.06, drinks: 0.12, passes: 0.03, dries: 0.008, dry: 1., full: 1.1, frozen: 1.2, split: 6., swells: 0., fires: 1., lives: false, feeds: None } },
+            // It takes little and slowly, and that little is what bursts it. Dry through, it crumbles.
+            Stuff::Stone => const { &Soaks { rest: 0.05, holds: 0.06, drinks: 0.12, passes: 0.03, dries: 0.008, dry: 1.3, full: 1.1, frozen: 1.2, split: 6., swells: 0., fires: 1., lives: false, feeds: None } },
             Stuff::Clinker => const { &Soaks { rest: 0., holds: 0.2, drinks: 0.5, passes: 0.1, dries: 0.012, dry: 1., full: 1.1, frozen: 1.3, split: 5., swells: 0., fires: 1., lives: false, feeds: None } },
             Stuff::Ash => const { &Soaks { rest: 0., holds: 1.5, drinks: 2., passes: 0.5, dries: 0.01, dry: 1., full: 1., frozen: 1., split: 1., swells: 0., fires: 1., lives: false, feeds: None } },
             Stuff::Iron => const { &film(1.5, 1.8) },

@@ -133,7 +133,7 @@ pub fn shown(s: Stuff, rgb: [u8; 3], is: &State, at: V, i: usize) -> ([u8; 3], u
         let much = of(is.damp.dry);
         let grey = 0.3 * c[0] + 0.5 * c[1] + 0.2 * c[2];
         c = mix(c, [grey * 1.3 + 40., grey * 1.24 + 34., grey * 1.12 + 26.], 0.72 * much);
-        if much > 0.4 && net(at) < 0.13 * much { c = mix(c, CRACK, 0.8); }
+        if much > 0.4 && net(at) < 0.075 * much { c = mix(c, CRACK, 0.6); }
         gloss *= 1. - much;
     }
     if is.damp.wet > 0 {
