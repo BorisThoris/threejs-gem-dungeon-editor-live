@@ -62,6 +62,7 @@ fn nerve(k: MobKind) -> Nerve {
 impl World {
     /// The mind of anything small: it runs from the player and from what would eat it, goes to what it wants, and else potters.
     pub(crate) fn small_life(&mut self, m: &mut Mob) {
+        if m.mode == Mode::Stagger { if m.t > m.timer { m.set(Mode::Wander); m.timer = 0.; } return; }
         let n = nerve(m.kind);
         if m.fed > 0. { m.fed = (m.fed - DT / GLOW_LASTS).max(0.); }
         if !m.maw.is_empty() && self.time > m.wits.full_until { self.appetite_drops(m); }

@@ -94,7 +94,7 @@ impl Game {
         if self.store.put("run", &self.saved) { return; }
         // The start of the floor is a line or two. If there is no room for that either, nothing is better than what was there:
         // it is from before whatever has just happened.
-        if !self.store.put("run", w.checkpoint()) { self.store.put("run", ""); }
+        if !self.store.put("run", &w.checkpoint_now()) { self.store.put("run", ""); }
         if !std::mem::replace(&mut self.no_room, true) { self.ui.say("There is no room to keep all of this run. Leave, and you begin this floor again."); }
     }
     /// Writes the run down if it is time: see `keep`.
@@ -140,7 +140,7 @@ impl Game {
             let (s, c) = view.yaw.sin_cos();
             *p = Input {
                 mx: -s * h.mx - c * h.my, my: c * h.mx - s * h.my, pitch: view.pitch, aim: Some(view.yaw + if hands.device == Device::Keyboard { 0. } else { assist(w, view.yaw) }), sprint: h.sprint, attack: p.attack | h.attack, shove: p.shove | h.shove, use_: p.use_ | h.use_, lamp: p.lamp | h.lamp,
-                bar: p.bar | h.bar, mark: p.mark | h.mark, drop_key: p.drop_key | h.drop_key, next: p.next | h.next, prev: p.prev | h.prev, slot: if h.slot > 0 { h.slot } else { p.slot },
+                bar: p.bar | h.bar, mark: p.mark | h.mark, drop_key: p.drop_key | h.drop_key, next: p.next | h.next, prev: p.prev | h.prev, slot: if h.slot > 0 { h.slot } else { p.slot }, power: p.power | h.power,
             };
         } else { *p = Input::default(); }
         if self.lab { let mut p = std::mem::take(&mut self.pending); self.hand(&mut p); self.pending = p; }
@@ -169,7 +169,7 @@ impl Game {
                 view.yaw = (view.yaw + off * (1. - (-9. * DT).exp())).rem_euclid(std::f32::consts::TAU);
                 view.pitch *= 0.95;
             }
-            *p = Input { mx: p.mx, my: p.my, aim: p.aim, pitch: p.pitch, sprint: p.sprint, ..Input::default() };
+            *p = Input { mx: p.mx, my: p.my, aim: p.aim, pitch: p.pitch, sprint: p.sprint, power: h.power && self.bot.is_none(), ..Input::default() };
             for e in &w.events {
                 self.held = self.held.max(match e.kind { Ev::Kill | Ev::Hurt => 0.07, Ev::Hit if e.n > 0. => 0.035, Ev::Boom | Ev::BossDead => 0.09, _ => 0. });
             }
@@ -430,7 +430,7 @@ mod tests {
             assert!(g.no_room);
             play(&mut g, 60);
             let kept = open().store.get("run");
-            assert_eq!(kept, if line { g.world.as_ref().unwrap().checkpoint() } else { "" });
+            assert_eq!(kept, if line { &g.world.as_ref().unwrap().checkpoint_now() } else { "" });
             let mut o = open();
             o.act(Action::Resume);
             assert_eq!(o.world.map(|w| w.time), line.then_some(0.));

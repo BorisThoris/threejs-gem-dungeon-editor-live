@@ -32,13 +32,13 @@ impl Past {
     }
 }
 
-/// The numbers whoever draws a world has seen of its pools, its growth and its walls.
-pub(crate) fn seen(w: &World) -> [u32; 3] { [w.pools.rev, w.growth.rev, w.building.rev] }
+/// The numbers whoever draws a world has seen of its pools, its growth, its walls, its smoke and its floors.
+pub(crate) fn seen(w: &World) -> [u32; 5] { [w.pools.rev, w.growth.rev, w.building.rev, w.smoke.rev, w.traces.rev] }
 /// What is done to a world, copied or read, that is put where there was another, of which `seen` was seen.
-pub(crate) fn takes_over(w: &mut World, seen: [u32; 3]) {
+pub(crate) fn takes_over(w: &mut World, seen: [u32; 5]) {
     // It has only the room it needs, and growing it later would show.
     w.grains.reserve(crate::tuning::ether::GRAINS_MAX.saturating_sub(w.grains.len()));
     // Whoever draws these goes by their number, and has seen higher ones. Bodies go with the clock: it has turned back.
-    for (rev, seen) in [&mut w.pools.rev, &mut w.growth.rev, &mut w.building.rev].into_iter().zip(seen) { *rev = seen.max(*rev) + 1; }
+    for (rev, seen) in [&mut w.pools.rev, &mut w.growth.rev, &mut w.building.rev, &mut w.smoke.rev, &mut w.traces.rev].into_iter().zip(seen) { *rev = seen.max(*rev) + 1; }
     w.events.clear();
 }

@@ -680,6 +680,30 @@ Turn "
 pp.....p.
 .p....p..
 ..pppp..."
+PowerSet "
+...l...
+.l.l.l.
+..lul..
+lluwull
+..lul..
+.l.l.l.
+...l..."
+PowerDraw "
+bb...bb
+bb...bb
+bb...bb
+bb...bb
+bbb.bbb
+.bbbbb.
+..eee.."
+PowerMend "
+ss...ss
+.ss.ss.
+..sws..
+...s...
+..sws..
+.ss.ss.
+ss...ss"
 Drop "
 ...t...
 ..ttt..

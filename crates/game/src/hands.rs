@@ -28,14 +28,14 @@ pub struct Hands {
     pub fingers: Vec<Finger>, pub touch: Input, /// The inspector's buttons that were pressed, until the shell hands them on.
     pub tools: Vec<gem_ui::Tool>,
     pub device: Device, running: bool,
-    pad: Option<Gilrs>, pad_stick: (f32, f32), pad_aim: (f32, f32), pad_run: bool, pad_repeat: f32,
+    pad: Option<Gilrs>, pad_stick: (f32, f32), pad_aim: (f32, f32), pad_run: bool, pad_power: bool, pad_repeat: f32,
 }
 
 impl Hands {
     pub fn new() -> Hands {
         Hands {
             held: vec![], press: Press::default(), shot: Input::default(), look: (0., 0.), wheel: 0., mouse: None, mouse_held: [false; 2], fingers: vec![], touch: Input::default(), tools: vec![], device: Device::Keyboard, running: false,
-            pad: Gilrs::new().ok(), pad_stick: (0., 0.), pad_aim: (0., 0.), pad_run: false, pad_repeat: 0.,
+            pad: Gilrs::new().ok(), pad_stick: (0., 0.), pad_aim: (0., 0.), pad_run: false, pad_power: false, pad_repeat: 0.,
         }
     }
 
@@ -70,6 +70,7 @@ impl Hands {
         i.mark |= is(Bind::Mark);
         i.drop_key |= is(Bind::DropKey);
         i.next |= is(Bind::NextWeapon);
+        i.power |= is(Bind::Power);
         for (n, b) in [Bind::Slot1, Bind::Slot2, Bind::Slot3, Bind::Slot4].into_iter().enumerate() { if is(b) { i.slot = n as u8 + 1; } }
         if is(Bind::Sprint) { self.running = !self.running; }
     }
@@ -135,7 +136,7 @@ impl Hands {
                     f.last = f.at;
                     if b == Touch::Attack { t.attack = true; lit.push(b); }
                 }
-                Some(b) => lit.push(b),
+                Some(b) => { t.power |= b == Touch::Power; lit.push(b); }
                 None => {}
             }
         }
@@ -146,7 +147,7 @@ impl Hands {
         self.touch = t;
     }
 
-    pub fn let_go(&mut self) { self.held.clear(); self.fingers.clear(); self.mouse_held = [false; 2]; self.press.held = false; self.pad_stick = (0., 0.); self.pad_run = false; self.running = false; }
+    pub fn let_go(&mut self) { self.held.clear(); self.fingers.clear(); self.mouse_held = [false; 2]; self.press.held = false; self.pad_stick = (0., 0.); self.pad_run = false; self.pad_power = false; self.running = false; }
 
     fn poll_pad(&mut self, dt: f32) {
         let Some(g) = &mut self.pad else { return };
@@ -161,7 +162,7 @@ impl Hands {
                 Button::North => i.next = true,
                 Button::RightTrigger2 => i.attack = true,
                 Button::LeftTrigger2 => i.shove = true,
-                Button::RightTrigger => i.mark = true,
+                Button::RightTrigger => if self.pad_run { i.mark = true } else { i.power = true },
                 Button::LeftThumb => i.drop_key = true,
                 Button::RightThumb => p.map = true,
                 Button::Select => p.inventory = true,
@@ -175,13 +176,17 @@ impl Hands {
         }
         // The pad in use is whichever is pushed hardest.
         (self.pad_stick, self.pad_aim, self.pad_run) = ((0., 0.), (0., 0.), false);
+        let mut power = false;
         for (_, pad) in g.gamepads() {
             let stick = |x, y| { let (x, y) = (pad.value(x), -pad.value(y)); let l = x.hypot(y); if l < 0.22 { (0., 0.) } else { let k = ((l - 0.22) / 0.7).min(1.) / l; (x * k, y * k) } };
             let (a, b) = (stick(Axis::LeftStickX, Axis::LeftStickY), stick(Axis::RightStickX, Axis::RightStickY));
             if a.0.hypot(a.1) > self.pad_stick.0.hypot(self.pad_stick.1) { self.pad_stick = a; }
             if b.0.hypot(b.1) > self.pad_aim.0.hypot(self.pad_aim.1) { self.pad_aim = b; }
             self.pad_run |= pad.is_pressed(Button::LeftTrigger);
+            // Whatever it began as, it is over when it comes up.
+            power |= pad.is_pressed(Button::RightTrigger);
         }
+        self.pad_power = power && (self.pad_power || i.power);
         // A held stick walks a menu at a steady pace.
         let (x, y) = self.pad_stick;
         self.pad_repeat -= dt;
@@ -204,6 +209,7 @@ impl Hands {
         if i.my == 0. { i.my = arrow(KeyCode::ArrowUp, KeyCode::ArrowDown); }
         i.sprint = if s.toggle_sprint { self.running } else { self.down(s, Bind::Sprint) };
         i.attack |= self.mouse_held[0];
+        i.power |= self.down(s, Bind::Power) || self.pad_power;
         match self.device {
             Device::Pad => {
                 (i.mx, i.my) = self.pad_stick;
@@ -216,7 +222,7 @@ impl Hands {
             }
             Device::Touch => {
                 let t = std::mem::take(&mut self.touch);
-                i = Input { attack: t.attack, shove: t.shove, use_: t.use_, lamp: t.lamp, bar: t.bar, next: t.next, slot: t.slot, mx: t.mx, my: t.my, sprint: t.sprint, ..i };
+                i = Input { attack: t.attack, shove: t.shove, use_: t.use_, lamp: t.lamp, bar: t.bar, next: t.next, slot: t.slot, mx: t.mx, my: t.my, sprint: t.sprint, power: t.power, ..i };
             }
             Device::Keyboard => {}
         }

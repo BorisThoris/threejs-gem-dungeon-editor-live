@@ -193,6 +193,11 @@ macro_rules! numbers { ($($t:ident)+) => { $(impl Pack for $t {
     fn shape(s: &mut Shape) { s.say(stringify!($t)); }
 })+ } }
 numbers!(u8 i8 u16 i16 u32 i32 u64);
+impl Pack for f64 {
+    fn put(&self, o: &mut Out) { o.0.extend(self.to_le_bytes()); }
+    fn get(i: &mut In) -> Option<f64> { i.some().map(f64::from_le_bytes).filter(|n| n.is_finite()) }
+    fn shape(s: &mut Shape) { s.say("f64"); }
+}
 /// Nothing in a world is without end, or no number at all.
 impl Pack for f32 {
     fn put(&self, o: &mut Out) { o.0.extend(self.to_le_bytes()); }
@@ -228,6 +233,16 @@ impl<T: Pack> Pack for Vec<T> {
     fn put(&self, o: &mut Out) { o.count(self.len() as u64); T::put_all(self, o); }
     fn get(i: &mut In) -> Option<Vec<T>> { let n = i.many::<T>()?; T::get_all(n, i) }
     fn shape(s: &mut Shape) { s.say("list"); T::shape(s); }
+}
+impl<T: Pack + Clone> Pack for std::collections::VecDeque<T> {
+    fn put(&self, o: &mut Out) { self.iter().cloned().collect::<Vec<T>>().put(o); }
+    fn get(i: &mut In) -> Option<Self> { Vec::get(i).map(Vec::into) }
+    fn shape(s: &mut Shape) { Vec::<T>::shape(s); }
+}
+impl<T: Pack> Pack for Box<T> {
+    fn put(&self, o: &mut Out) { T::put(self, o); }
+    fn get(i: &mut In) -> Option<Self> { T::get(i).map(Box::new) }
+    fn shape(s: &mut Shape) { T::shape(s); }
 }
 impl<T: PackOn> PackOn for Vec<T> {
     fn put_on(&self, floor: &Floor, o: &mut Out) { o.count(self.len() as u64); for t in self { t.put_on(floor, o); } }

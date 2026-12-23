@@ -103,6 +103,7 @@ fn it_plays_on_the_same() {
 }
 
 fn aim(w: &World, x: f32, y: f32, h: f32) -> Aim { let eye = V(w.player.x, w.player.y, EYE_H); Aim { eye, dir: (V(x, y, h) - eye).norm(), spot: (x, y), room: Some((x, y)) } }
+fn shards(w: &World) -> impl Iterator<Item = &lost::Lost> { w.lost.iter().filter(|l| l.shard.is_some()) }
 /// Walks about and hits what is there.
 fn about(k: u32) -> Input { Input { mx: (k as f32 / 40.).cos(), my: (k as f32 / 40.).sin(), attack: k % 50 == 10, shove: k % 170 == 90, use_: k % 90 == 60, aim: Some(k as f32 / 60.), ..Default::default() } }
 
@@ -195,6 +196,79 @@ fn nothing_is_forgotten() {
         on(&format!("a room: {k:?}"), w, &|w| k != Memory || w.memory.is_some());
     }
     for m in made::Made::ALL { let mut w = World::lab_room(2, m); for n in 0..60 { w.step(&about(n)); } on(&format!("{m:?}"), w, &|_| true); }
+    // A pillar cut through: leaning, then in pieces that fall, then lying about; and the middle of one gone at a blast.
+    let (mut w, mut fell) = (World::lab(5), 0);
+    w.mobs.clear();
+    w.lab_pillar(8.5, 7.5);
+    (w.player.x, w.player.y) = (7.3, 7.5);
+    for k in 0..1800 { w.player.lives = 90; w.step(&Input { aim: Some(0.), attack: k % 60 == 0, ..Default::default() }); if shards(&w).any(|l| !l.rests && l.body.left > 300) { break; } }
+    on("a pillar going over", w.clone(), &|w| shards(w).any(|l| !l.rests));
+    for _ in 0..900 { w.player.lives = 90; w.step(&Input::default()); if shards(&w).count() > 2 && shards(&w).any(|l| l.rests) && shards(&w).any(|l| !l.rests) { fell += 1; if fell == 5 { break; } } }
+    on("a pillar in pieces, in the air and at rest", w.clone(), &|w| shards(w).any(|l| l.rests) && shards(w).any(|l| !l.rests));
+    for _ in 0..900 { w.player.lives = 90; w.step(&Input::default()); }
+    on("a pillar in pieces, at rest", w, &|w| shards(w).count() > 2 && shards(w).all(|l| l.rests));
+    let mut w = World::lab(5);
+    for x in [7.5, 9.5, 11.5] { w.lab_pillar(x, 6.5); }
+    for x in [8.5, 10.5] { w.lab_bomb(x, 6.5); }
+    for _ in 0..24 { w.player.lives = 90; w.step(&Input::default()); }
+    on("pillars and bombs", w, &|w| shards(w).any(|l| !l.rests));
+    // Water, oil on it and slag against it, on their way down into a hole, with what floats; somebody walks through it.
+    let mut w = World::lab(5);
+    w.mobs.clear();
+    for y in 4..10 { for x in 7..13 { let i = w.floor.idx(x as f32, y as f32); let rim = (x - 7).min(12 - x).min(y - 4).min(9 - y); w.floor.ground[i] = -0.25 * (rim + 1).min(2) as f32; } }
+    w.lab_beast(MobKind::Rat, 5.5, 6.5);
+    for (s, x) in [(Stuff::Water, 5.5), (Stuff::Water, 5.8), (Stuff::Oil, 5.5), (Stuff::Water, 6.2), (Stuff::Slag, 9.5)] { w.lab_pour(s, x, 6.5); for _ in 0..12 { w.step(&about(0)); } }
+    on("a flood", w, &|w| w.pools.awake() > 10 && w.pools.cells.iter().any(|c| c.under.is_some()));
+    for m in [made::Made::Sluice, made::Made::Slagvault] {
+        let mut w = World::lab_room(2, m);
+        let gate = w.stores[0].gate;
+        w.lab_open(gate);
+        for k in 0..150 { w.player.lives = 90; w.step(&about(k)); }
+        on(&format!("{m:?}, let out"), w, &|w| w.stores.iter().any(|s| s.from.is_some()) && !w.pools.cells.is_empty());
+    }
+    // Smoke, soot, wet feet and frost.
+    let mut w = World::lab(5);
+    w.lab_light(9.5, 6.5);
+    w.lab_pour(Stuff::Ice, 12.5, 4.5);
+    w.lab_pour(Stuff::Water, w.player.x + 1., w.player.y);
+    for k in 0..400 { w.player.lives = 90; w.step(&Input { mx: if k % 160 < 80 { 1. } else { -1. }, ..Default::default() }); }
+    on("smoke, soot, frost and footprints", w, &|w| w.smoke.any && !w.tread.prints.is_empty() && [traces::Trace::Char, traces::Trace::Damp, traces::Trace::Rime].iter().all(|t| w.traces.cells.iter().any(|c| w.traces.level(*t, *c) > 0)));
+    // A store, an edge and a coat; each power at work, and the button half way down.
+    for power in powers::Power::ALL {
+        let mut w = World::lab(5);
+        for s in [Stuff::Iron, Stuff::Wood, Stuff::Stone, Stuff::Gold] { w.lab_store(s, 60); }
+        (w.player.craft.power, w.player.ether) = (power, 100.);
+        w.lab_edge(Stuff::Gold);
+        w.lab_edge(Stuff::Oil);
+        let (x, y) = (w.player.x, w.player.y);
+        w.lab_pour(Stuff::Water, x + 1.5, y);
+        for n in 0..40 { let mut g = w.grain_for_tools(Stuff::Iron); (g.x, g.y, g.h) = (x + 1.2 + n as f32 * 0.02, y, 0.4); w.grains.push(g); }
+        let a = aim(&w, x + 1.6, y, 0.4);
+        let _ = w.lab_put(Put::Thing(ThingKind::Crate, 0), false, &a);
+        let _ = w.lab_harm(Harm::Cut, 3, 0., None, &a);
+        for k in 0..46 { w.step(&Input { power: k < 30 && k % 10 < 3 || k > 43, aim: Some(0.), pitch: -0.7, ..Default::default() }); }
+        on(&format!("{power:?} at work"), w, &|w| w.player.craft.store.all().count() > 1 && w.player.gear.bound.edges.iter().any(|e| e.is_some()) && w.player.gear.bound.coats.iter().any(|e| e.is_some()));
+    }
+    // Those that are made of something else than flesh, with some of it gone.
+    for k in [MobKind::Golem, MobKind::Clockwork, MobKind::Slime] {
+        let mut w = World::lab(5);
+        w.mobs.clear();
+        let id = w.lab_beast(k, 9.5, 5.5);
+        w.step(&Input::default());
+        for n in 0..12 { let Some((x, y)) = w.mobs.iter().find(|m| m.id == id && !m.gone).map(|m| (m.x, m.y)) else { break }; let a = aim(&w, x, y, 0.3 + (n % 4) as f32 * 0.3); let _ = w.lab_harm(if n % 2 == 0 { Harm::Cut } else { Harm::Blunt }, 1, 0.6, None, &a); for _ in 0..6 { w.player.lives = 90; w.step(&Input::default()); } if w.mobs.iter().any(|m| m.id == id && m.hp * 2 < m.max_hp) { break; } }
+        on(&format!("a wounded {k:?}"), w, &|w| w.mobs.iter().any(|m| m.kind == k && m.mode != Mode::Dead && !m.body.skin.is_empty()));
+    }
+    let mut w = World::lab_crown(3, 0);
+    for k in 0..120 { w.player.lives = 90; w.step(&about(k)); }
+    for z in [Zone::ArmL, Zone::Torso] { w.lab_unhang(z); for k in 0..60 { w.player.lives = 90; w.step(&about(k)); } }
+    on("the Crown with plates off", w, &|w| w.boss.is_some() && w.mobs.iter().any(|m| m.kind == MobKind::Crown && !m.body.skin.is_empty() && m.body.worn < m.body.clad));
+    // What is hidden: a wall about to be opened, ore half dug, and rooms that tell of something.
+    for what in ["hollow", "iron", "Statue", "ice", "Bled", "Charred", "Disarmed"] {
+        let (mut w, at) = World::lab_secret(3, what);
+        let a = (at.1 - w.player.y).atan2(at.0 - w.player.x);
+        for k in 0..240 { w.player.lives = 90; w.step(&Input { mx: a.cos() * 0.5, my: a.sin() * 0.5, attack: k % 40 == 20, aim: Some(a), ..Default::default() }); }
+        on(&format!("a secret: {what}"), w, &|_| true);
+    }
     println!("{done} set-ups");
     assert!(wrong.is_empty(), "these do not stand as they say: {wrong:?}");
 }
@@ -254,6 +328,7 @@ fn an_old_save_gives_the_start_of_its_floor() {
     let w = a_run(5, 60.);
     let start = World::resume(w.checkpoint()).expect("a line of before");
     assert_eq!((start.time, start.checkpoint()), (0., w.checkpoint()));
+    let start = World::resume(&w.checkpoint_now()).expect("and what is left");
     // The same line, from a build whose world has another shape.
     let text = w.save();
     let words: Vec<&str> = text.splitn(5, ' ').collect();
@@ -265,6 +340,54 @@ fn an_old_save_gives_the_start_of_its_floor() {
     assert_eq!(World::lab(3).save(), "", "the lab is not saved");
 }
 
+/// What was used on a floor is gone when it has to be begun again, and what was found there is not got twice.
+#[test]
+fn a_floor_begun_again_gives_nothing_back() {
+    let mut w = World::new(11, Delver::ALL[0]);
+    (w.player.items, w.player.charges, w.player.lives, w.player.max_lives, w.player.oil) = (vec![Item::ALL[0], Item::ALL[1], Item::ALL[0]], 6, 3, 3, 80.);
+    w.lab_store(Stuff::Iron, 40);
+    w.lab_store(Stuff::Gold, 10);
+    w.enter(2);
+    // One drunk and another found; a life, two shots and some oil gone; iron spent and wood got; an edge worn, a glass broken.
+    (w.player.items, w.player.charges, w.player.lives, w.player.oil) = (vec![Item::ALL[2], Item::ALL[0], Item::ALL[1]], 4, 2, 31.5);
+    w.player.craft.store = Default::default();
+    w.lab_store(Stuff::Iron, 15);
+    w.lab_store(Stuff::Wood, 20);
+    w.lab_store(Stuff::Gold, 25);
+    (w.player.gear.dull[0], w.player.gear.cracked) = (0.25, true);
+    let line = w.checkpoint_now();
+    println!("{line}");
+    let r = World::resume(&line).unwrap();
+    let p = &r.player;
+    assert_eq!((r.depth, r.time, p.lives, p.charges, p.oil), (2, 0., 2, 4, 31.5));
+    assert_eq!(p.items, [Item::ALL[0], Item::ALL[1]]);
+    assert_eq!([Stuff::Iron, Stuff::Gold, Stuff::Wood].map(|s| p.craft.store.of(s)), [15, 10, 0]);
+    assert_eq!((p.gear.dull[0], p.gear.cracked), (0.25, true));
+    assert!(!r.checkpoint().contains("left_") && r.checkpoint().contains(" lives=2 "), "and it is the start of this floor from now on");
+    // More than there was at the start is no gain either.
+    w.player.lives = 3;
+    (w.player.charges, w.player.oil) = (12, 100.);
+    let r = World::resume(&w.checkpoint_now()).unwrap();
+    assert_eq!((r.player.lives, r.player.charges, r.player.oil), (3, 6, 80.));
+    for bad in ["left_lives=0", "left_lives=-4"] { assert!(World::resume(&format!("{} {bad}", w.checkpoint())).is_none(), "{bad}"); }
+    for odd in ["left_lives=x", "left_oil=NaN", "left_items=99,,7000", "left_store=Iron,Mud:3,Gold:-1", "left_dull=a,NaN,9"] { World::resume(&format!("{} {odd}", w.checkpoint())).expect(odd).audit().unwrap(); }
+}
+
+/// A run saved by the build before last, whose world had another shape and whose floors were drawn otherwise.
+#[test]
+fn a_save_of_another_build_is_entered_without_harm() {
+    let text = include_str!("saves/before-the-third-wave.txt");
+    let mut w = World::resume(text).expect("it gives the start of its floor");
+    assert_eq!((w.seed, w.depth, w.time, w.player.lives), (7, 1, 0., 3));
+    w.audit().unwrap();
+    let r = World::resume(&w.save()).expect("and is saved as this build saves");
+    assert_eq!(w.save_differs(&r), None);
+    let mut bot = Bot::new(true);
+    for k in 0..60 * 60 { let i = bot.play(&w); step(&mut w, &mut [], &i, k, "an old run"); if k % 200 == 0 { w.audit().unwrap(); } }
+    assert!(w.stats.rooms > 1, "it can be played: {} rooms", w.stats.rooms);
+    assert!(World::resume(&text.replacen("lives=3", "lives=9", 1)).is_none(), "nobody has been at it");
+}
+
 /// What it takes: the letters of it, and the time to write it and to read it.
 #[test]
 fn a_save_is_small_and_quick() {
@@ -272,6 +395,7 @@ fn a_save_is_small_and_quick() {
     wrecked.lab_load(Load::Guards);
     wrecked.lab_load(Load::BurningOil);
     wrecked.player.lives = 90;
+    for x in [6.5, 8.5, 10.5] { wrecked.lab_pillar(x, 7.5); wrecked.lab_bomb(x + 0.8, 7.5); }
     for k in 0..900 { wrecked.step(&about(k)); }
     // A whole floor of it: as many grains as there may be, no two alike, every wet place there is room for, and the Warden and
     // some guards with not a place on them as it was made.

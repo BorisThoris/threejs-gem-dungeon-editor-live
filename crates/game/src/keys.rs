@@ -24,11 +24,17 @@ pub fn digit(k: KeyCode) -> Option<u8> {
 fn default_for(b: Bind) -> u16 {
     code(match b {
         Bind::Up => KeyW, Bind::Down => KeyS, Bind::Left => KeyA, Bind::Right => KeyD, Bind::Sprint => ShiftLeft, Bind::Use => KeyE, Bind::Attack => Space, Bind::Shove => KeyQ,
-        Bind::Lamp => KeyF, Bind::Bar => KeyB, Bind::Mark => KeyG, Bind::DropKey => KeyX, Bind::Inventory => KeyI, Bind::Slot1 => Digit1, Bind::Slot2 => Digit2, Bind::Slot3 => Digit3, Bind::Slot4 => Digit4, Bind::NextWeapon => KeyR,
+        Bind::Lamp => KeyF, Bind::Bar => KeyB, Bind::Mark => KeyG, Bind::DropKey => KeyX, Bind::Inventory => KeyI, Bind::Slot1 => Digit1, Bind::Slot2 => Digit2, Bind::Slot3 => Digit3, Bind::Slot4 => Digit4, Bind::NextWeapon => KeyR, Bind::Power => KeyC,
     }).unwrap_or(0)
 }
-/// A bind nobody has set (0) takes its default.
-pub fn fill(keys: &mut [u16; 18]) { for (k, b) in keys.iter_mut().zip(Bind::ALL) { if *k == 0 || *k as usize > KEYS.len() { *k = default_for(b); } } }
+/// A bind nobody has set (0) takes its default; or, if that key does something else by now, one that does nothing.
+pub fn fill(keys: &mut [u16; 19]) {
+    for i in 0..keys.len() {
+        if keys[i] != 0 && keys[i] as usize <= KEYS.len() { continue; }
+        let own = default_for(Bind::ALL[i]);
+        keys[i] = if !keys.contains(&own) { own } else { (1..=KEYS.len() as u16).find(|k| !keys.contains(k) && Bind::ALL.iter().all(|b| default_for(*b) != *k)).unwrap_or(own) };
+    }
+}
 
 /// The inspector's keys. None of them is in `KEYS`, so nobody can have bound one to anything else.
 pub fn tool(k: KeyCode, shift: bool) -> Option<Tool> {
@@ -40,6 +46,16 @@ pub fn tool(k: KeyCode, shift: bool) -> Option<Tool> {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn a_new_bind_does_not_double_a_key_that_is_taken() {
+        use winit::keyboard::KeyCode::*;
+        let mut keys = [0; 19];
+        super::fill(&mut keys);
+        // Saved before there was a last one, by somebody who shoves with what became its key.
+        (keys[7], keys[18]) = (super::code(KeyC).unwrap(), 0);
+        super::fill(&mut keys);
+        assert!((0..19).all(|i| keys[i] != 0 && !keys[..i].contains(&keys[i])), "{keys:?}");
+    }
+    #[test]
     fn a_tools_key_is_nobody_elses() {
         use winit::keyboard::KeyCode::*;
         let all = [F1, F2, F3, F4, F5, F6, F7, F8, F9];
@@ -49,12 +65,12 @@ mod tests {
     }
     #[test]
     fn every_default_is_a_different_key() {
-        let mut k = [0; 18];
+        let mut k = [0; 19];
         super::fill(&mut k);
         let mut s = k.to_vec();
         s.sort();
         s.dedup();
-        assert_eq!(s.len(), 18);
+        assert_eq!(s.len(), 19);
         assert!(k.iter().all(|c| super::name(*c) != "-"));
     }
 }

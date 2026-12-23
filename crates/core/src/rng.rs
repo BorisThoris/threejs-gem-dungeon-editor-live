@@ -25,7 +25,7 @@ impl Rng {
     pub fn chance(&mut self, p: f32) -> bool { self.unit() < p }
     pub fn between(&mut self, lo: f32, hi: f32) -> f32 { lo + self.unit() * (hi - lo) }
     /// Inclusive at both ends.
-    pub fn int(&mut self, lo: i32, hi: i32) -> i32 { lo + (self.next() as u64 * (hi - lo + 1).max(1) as u64 >> 32) as i32 }
+    pub fn int(&mut self, lo: i32, hi: i32) -> i32 { lo + ((self.next() as u64 * (hi - lo + 1).max(1) as u64) >> 32) as i32 }
     pub fn pick<'a, T>(&mut self, list: &'a [T]) -> &'a T { &list[self.int(0, list.len() as i32 - 1) as usize] }
     pub fn shuffle<T>(&mut self, list: &mut [T]) {
         for i in (1..list.len()).rev() { list.swap(i, self.int(0, i as i32) as usize); }

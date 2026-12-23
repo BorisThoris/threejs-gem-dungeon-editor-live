@@ -20,7 +20,8 @@ WebAssembly for the browser (WebGPU, or WebGL 2 where there is none).
 | Bar a doorway | B | B |
 | Belt | 1 to 4 | d-pad |
 | Satchel, map, pause | I, Tab, Esc | Back, right stick click, Start |
-| Mark a room, drop a key | G, X | RB, left stick click |
+| Work ether: tap to use, hold for the next power | C | RB |
+| Mark a room, drop a key | G, X | LB and RB, left stick click |
 
 Every key can be changed in Options. Touch controls appear when a finger does. F11 is fullscreen.
 

@@ -19,10 +19,40 @@ impl World {
         let _ = write!(o, " weapons={} items={} known={} relics={} charge={} deeds={}", list(&p.weapons, |w| w as usize), list(&p.items, |w| w as usize), list(&p.known, |w| w as usize), list(&p.relics, |w| w as usize), list(&self.lore.charge, |w| w as usize), list(&self.deeds, |w| w as usize));
         let _ = write!(o, " taken={} spent={} lost={} kills={} rooms={} seconds={} lore={} books={} charges={} ether={} stolen={}", s.taken, s.spent, s.lives_lost, s.kills, s.rooms, s.seconds, self.sim.lore_seed, self.sim.books_used as u8, self.player.charges, self.player.ether, self.sim.stolen);
         let _ = write!(o, " {}", self.player.gear.to_text());
+        let _ = write!(o, " {} {}", self.player.gear.bound.to_text(), self.player.craft.to_text());
         self.sim.checkpoint = o;
     }
     /// The run as it stood when this floor began. Empty once the run is over: a finished run cannot be resumed.
     pub fn checkpoint(&self) -> &str { if matches!(self.phase, Phase::Won | Phase::Lost) { "" } else { &self.sim.checkpoint } }
+
+    /// The same line, and after it what there is left of what was brought to this floor and has been used on it. Whoever has to
+    /// begin the floor again gets none of that back; what he found there, or paid for, is where it was.
+    pub fn checkpoint_now(&self) -> String {
+        if self.checkpoint().is_empty() { return String::new(); }
+        let (p, start) = (&self.player, self.checkpoint());
+        let mut o = start.to_string();
+        let mut items = p.items.clone();
+        let had = ids(start, "items", Item::from_index).into_iter().filter(|i| items.iter().position(|o| o == i).map(|k| items.swap_remove(k)).is_some()).collect::<Vec<_>>();
+        let _ = write!(o, " left_lives={} left_charges={} left_oil={} left_ether={} left_items={}", p.lives, p.charges, p.oil, p.ether, list(&had, |w| w as usize));
+        for w in [p.gear.to_text(), p.craft.to_text()].iter().flat_map(|t| t.split(' ')).filter(|w| ["dull=", "cracked=", "store="].iter().any(|k| w.starts_with(k))) { let _ = write!(o, " left_{w}"); }
+        o
+    }
+    /// What `checkpoint_now` says is left. A line that does not say gives back what there was.
+    fn uses_up(p: &mut Player, s: &str) {
+        fn least<T: PartialOrd + Default + std::str::FromStr>(s: &str, key: &str, n: &mut T) { if let Some(l) = num::<T>(s, key).filter(|l| *l < *n) { *n = if l < T::default() { T::default() } else { l }; } }
+        least(s, "left_lives", &mut p.lives);
+        least(s, "left_charges", &mut p.charges);
+        least(s, "left_oil", &mut p.oil);
+        least(s, "left_ether", &mut p.ether);
+        if get(s, "left_items").is_some() { p.items = ids(s, "left_items", Item::from_index); }
+        let now = crate::gear::Gear::from_text(get(s, "left_dull"), None, get(s, "left_cracked"));
+        for (d, n) in p.gear.dull.iter_mut().zip(now.dull) { *d = d.max(n); }
+        p.gear.cracked |= now.cracked;
+        if get(s, "left_store").is_some() {
+            let now = crate::craft::Craft::from_text(get(s, "left_store"), None).store;
+            for (stuff, n) in p.craft.store.clone().all() { p.craft.store.spend(stuff, n.saturating_sub(now.of(stuff))); }
+        }
+    }
 
     /// The run as `save` left it; or, of a `checkpoint`, the same floor from its first step. None when the text is not a save
     /// this version understands.
@@ -35,7 +65,6 @@ impl World {
         (w.seed, w.cycle) = (num(s, "seed")?, num(s, "cycle")?);
         let p = &mut w.player;
         (p.lives, p.max_lives, p.gems, p.slots) = (num(s, "lives")?, num(s, "max")?, num(s, "gems")?, num(s, "slots")?);
-        if p.lives < 1 || p.slots > 16 { return None; }
         p.charges = num::<i32>(s, "charges")?.clamp(0, CHARGES_MAX);
         p.ether = num::<f32>(s, "ether").filter(|n| n.is_finite())?.clamp(0., 100.);
         p.oil = num::<f32>(s, "oil").filter(|n| n.is_finite())?.clamp(0., OIL_MAX);
@@ -45,7 +74,11 @@ impl World {
         p.weapons = ids(s, "weapons", Weapon::from_index);
         if !p.weapons.contains(&p.weapon) { return None; }
         p.gear = crate::gear::Gear::from_text(get(s, "dull"), get(s, "plates"), get(s, "cracked"));
+        p.gear.bound = crate::craft::Bound::from_text(get(s, "edges"), get(s, "coats"));
+        p.craft = crate::craft::Craft::from_text(get(s, "store"), get(s, "power"));
         p.items = ids(s, "items", Item::from_index);
+        World::uses_up(p, s);
+        if p.lives < 1 || p.slots > 16 { return None; }
         p.items.truncate(p.slots);
         p.known = ids(s, "known", Item::from_index);
         p.relics = ids(s, "relics", Relic::from_index);

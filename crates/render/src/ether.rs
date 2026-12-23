@@ -254,7 +254,20 @@ impl Ether {
             let n = self.due(f.heat * 90., dt);
             self.spray(n, [x, y, g + 0.02], 0.4, 0.3, 0.3, Kind::Flame, &FIRE, 1., (1.4, 2.6));
             let n = self.due(f.heat * 5., dt);
-            if !now.calm { self.spray(n, [x, y, g + 0.3], 0.3, 1.2, 2.4, Kind::Spark, &FIRE, 1., (1.2, 2.4)); }
+            if !now.calm { self.spray(n, [x, y, g + 0.3], 0.3, 1.2, 2.4, Kind::Spark, &FIRE, 1., (2.8, 4.6)); }
+        }
+        // What stands out of the Crown's open breast.
+        if let Some(a) = w.arena.as_ref().filter(|a| w.boss.is_some() && w.time >= a.from) {
+            for k in 0..a.arms {
+                let (s, c) = (a.angle + k as f32 * std::f32::consts::TAU / a.arms as f32).sin_cos();
+                for _ in 0..self.due((a.outer - a.inner) * 420., dt) {
+                    let r = self.span(a.inner, a.outer);
+                    let (x, y, up) = (a.x + c * r, a.y + s * r, self.unit() * self.span(0.1, 1.1));
+                    if !w.floor.tile(x, y).open() { continue; }
+                    let ember = self.unit() < 0.05 && !now.calm;
+                    self.spray(1, [x, y, now.level.ground_at(x, y) + up], 0.1, 0.25, if ember { 2. } else { 0.4 }, if ember { Kind::Spark } else { Kind::Flame }, &FIRE, 1., (0.5, 1.1));
+                }
+            }
         }
         for l in w.lights.iter().filter(|l| matches!(l.kind, LightKind::Torch | LightKind::Brazier) && near(l.x, l.y)) {
             let (rate, wide) = if l.kind == LightKind::Torch { (24., 0.035) } else { (55., 0.14) };
@@ -316,7 +329,7 @@ impl Ether {
         let ahead = |far: f32, right: f32, up: f32| -> V3 { std::array::from_fn(|i| cam.eye[i] + cam.fwd[i] * far + cam.right[i] * right + cam.up[i] * up) };
         let here = End::World([e.x, e.y, g + e.h]);
         match e.kind {
-            // One grain through the glass: 0 into the vessel, 1 into the purse, 2 out of the vessel to whoever pulls. It comes at
+            // One grain through the glass: 0 into the vessel, 1 into the purse, 2 out of the vessel to whoever pulls, 3 to the blade it may be bound to. It comes at
             // speed and goes on at speed.
             Ev::Grain => {
                 let [_, r, gr, b] = (e.cells as u32).to_be_bytes();
@@ -325,12 +338,15 @@ impl Ether {
                 match e.n as u8 {
                     0 => self.send(here, glass(a.ether), s, Bend { bend, turns: Turn::SwiftInto, ..Bend::default() }),
                     1 => self.send(here, glass(a.gems), s, Bend { bend, turns: Turn::Swift, ..Bend::default() }),
+                    3 => self.send(here, glass(a.weapon), Stuff { glow: 0., ..s }, Bend { bend, turns: Turn::Swift, ..Bend::default() }),
                     _ => self.stream(3, glass(a.ether), here, &[[255, 120, 50], [255, 170, 90], ETHER], 0.05, Stuff { life: 0.6, glow: 1., ..BIT }, Bend { pop: [18., 14., 0.], bend: bend.abs() + 0.08, turns: Turn::From }),
                 }
             }
             // What the Warden had taken comes home, when it is made to let go. Anything else came as grains.
             Ev::Unravel if e.mob == Some(MobKind::Warden) => self.stream((e.n * 5.).clamp(30., 300.) as usize, here, glass(a.ether), &[ETHER, [255, 170, 90], ETHER], 0.12, Stuff { glow: 0.8, life: 0.4, ..BIT }, Bend { pop: [0.6; 3], bend: 0.22, turns: Turn::Into }),
             Ev::EtherShot => self.stream(40, glass(a.ether), End::World(ahead(0.9, 0.14, -0.16)), &[ETHER; 3], 0.07, Stuff { life: 0.15, glow: 1., size: 2, ..BIT }, Bend { pop: [8., 6., 0.], bend: 0.15, turns: Turn::Never }),
+            // What a power costs goes to where it works, and is seen to go.
+            Ev::Worked => self.stream(70, glass(a.ether), here, &[ETHER; 3], 0.1, Stuff { life: 0.35, glow: 1., size: 2, ..BIT }, Bend { pop: [14., 10., 0.], bend: 0.2, turns: Turn::From }),
             Ev::BladeLit => self.stream(36, End::World([e.x + cam.fwd[0], e.y + cam.fwd[1], g + 1.1]), End::World(ahead(0.8, 0.32, -0.05)), &FIRE, 0.14, Stuff { life: 0.3, glow: 1., size: 2, ..BIT }, Bend { pop: [0.3; 3], bend: 0.3, turns: Turn::Never }),
             Ev::ThiefTakes => self.stream(40, glass(a.gems), End::World([e.x, e.y, g + 0.9]), &GEM, 0.14, Stuff { glow: 0.6, life: 0.45, ..BIT }, Bend { pop: [12., 12., 0.], bend: 0.25, turns: Turn::Never }),
             Ev::Buy => self.stream((24. * e.n.clamp(1., 5.)) as usize, glass(a.gems), End::World(ahead(1.1, 0., -0.35)), &GEM, 0.2, Stuff { glow: 0.6, life: 0.45, size: 2, ..BIT }, Bend { pop: [12., 12., 0.], bend: 0.25, turns: Turn::Never }),
@@ -356,9 +372,9 @@ impl Ether {
                 let (v, right, up, life, rgb) = (self.ball(2.4), self.span(-0.9, 0.9), self.span(0., 2.4), self.span(3., 6.), self.one(&STONE));
                 self.sow(Birth { at: [e.x + side.0 * right, e.y + side.1 * right, g + up], v: [v[0] - cam.fwd[0], v[1] - cam.fwd[1], v[2].abs() * 0.8], rgb, kind: Kind::Crumb, heat: 0., life });
             },
-            // A ball meets wall or furniture at height `n`.
+            // A ball meets wall or furniture at height `h`.
             Ev::Puff => {
-                let at = [e.x - cam.fwd[0] * 0.05, e.y - cam.fwd[1] * 0.05, g + e.n];
+                let at = [e.x - cam.fwd[0] * 0.05, e.y - cam.fwd[1] * 0.05, g + e.h];
                 self.spray(12, at, 0.04, 2.6, 0.5, Kind::Spark, &FIRE, 1., (0.3, 0.7));
                 self.spray(14, at, 0.06, 1.6, 0.8, Kind::Crumb, &STONE, 0., (2., 4.));
                 self.spray(10, at, 0.08, 0.3, 0.2, Kind::Smoke, &SOOT, 0., (0.8, 1.5));

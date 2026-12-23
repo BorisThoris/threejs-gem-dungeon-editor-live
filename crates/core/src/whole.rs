@@ -1,15 +1,16 @@
 //! A run as it stands, to the last bit, in one line of text:
 //!
 //! ```text
-//! gem2 <shape> <checksum> <the world, packed> <the `gem1` line of the floor's start>
+//! gem2 <shape> <checksum> <the world, packed> <the `gem1` line of the floor's start, and what of that is left>
 //! ```
 //!
 //! The shape is a number out of the names of everything in a world (see `pack`), the checksum one out of all the rest of the
 //! line. A line with anything wrong with it is no save at all. One that is right, but written by a build whose world has another
-//! shape, still gives the start of its floor.
+//! shape, still gives the start of its floor, without the lives and the oil that have gone since: see `checkpoint_now`.
 
 use crate::ether::Mind;
 use crate::map::{Floor, Tile};
+use crate::support::{Load, On};
 use crate::pack::{In, Out, Pack, Shape};
 use crate::state::*;
 use crate::tuning::{ether::*, wet::*, *};
@@ -55,7 +56,7 @@ fn bytes(s: &str) -> Option<Vec<u8>> {
 
 impl World {
     /// The run as it stands, for `resume`. Empty where there is none to go back to: once it is over, and in the lab.
-    pub fn save(&self) -> String { if self.checkpoint().is_empty() { String::new() } else { World::save_seal(&self.save_pack(), self.checkpoint()) } }
+    pub fn save(&self) -> String { if self.checkpoint().is_empty() { String::new() } else { World::save_seal(&self.save_pack(), &self.checkpoint_now()) } }
     /// The line, out of a packed world and the start of its floor.
     pub fn save_seal(packed: &[u8], start: &str) -> String {
         let (shape, all) = (format!("{:016x}", shape()), letters(&miniz_oxide::deflate::compress_to_vec(packed, SQUEEZE)));
@@ -81,7 +82,7 @@ impl World {
         let (w, other) = World::save_unpack(&packed);
         // The world has the shape of ours, but somebody's figure is drawn otherwise since.
         if other { return World::resume_floor(start); }
-        w.filter(|w| w.sim.checkpoint == start && !start.is_empty())
+        w.filter(|w| !start.is_empty() && w.checkpoint_now() == start)
     }
     /// The world out of `save_pack`, and whether it holds a body of a blueprint that this build does not have.
     pub fn save_unpack(packed: &[u8]) -> (Option<World>, bool) {
@@ -107,7 +108,7 @@ impl World {
         yes(rooms > 0 && rooms < 1000 && f.doors.len() < 1000 && things < 20_000 && self.mobs.len() < 2000)?;
         yes(f.room_at.iter().all(|r| (-2..rooms as i32).contains(&(*r as i32))) && f.door_at.iter().all(|d| (-1..f.doors.len() as i32).contains(&(*d as i32))))?;
         yes(f.rooms.iter().enumerate().all(|(i, r)| r.id == i && r.w > 0 && r.h > 0 && r.w <= w && r.h <= h && tile(r.x, r.y) && tile(r.x + r.w - 1, r.y + r.h - 1) && tile(r.cx, r.cy) | (r.cx.abs() < 1000 && r.cy.abs() < 1000) && r.links.iter().all(|l| *l < rooms)))?;
-        yes(f.doors.iter().all(|d| d.room < rooms && d.other < rooms && d.tiles().into_iter().all(|(x, y)| x > 0 && y > 0 && x < w - 1 && y < h - 1)))?;
+        yes(f.doors.iter().all(|d| d.room < rooms && d.other < rooms && (1..=16).contains(&d.wide) && d.tiles().into_iter().all(|(x, y)| x > 0 && y > 0 && x < w - 1 && y < h - 1)))?;
         yes(f.things.iter().enumerate().all(|(i, t)| t.id == i && on(t.x, t.y) && room(t.room as i32)))?;
         yes(f.spawns.iter().all(|s| on(s.x, s.y) && s.room < rooms) && f.opened.iter().all(|i| *i < n))?;
         yes(on(f.start.0, f.start.1) && on(f.exit.0, f.exit.1) && f.exit_room < rooms)?;
@@ -125,25 +126,34 @@ impl World {
         yes(self.grains.iter().chain(self.mobs.iter().flat_map(|m| &m.maw)).all(|g| on(g.x, g.y) && g.h.abs() < HIGH && g.vx.abs().max(g.vy.abs()).max(g.vh.abs()) < HIGH))?;
         yes(self.mobs.iter().all(|m| on(m.x, m.y) && on(m.px, m.py) && on(m.tx, m.ty) && room(m.room) && m.id < s.next_id && m.wits.wants.is_none_or(|t| t < things) && m.wits.want.is_none_or(|a| a.row < crate::appetite::APPETITES.len() && on(a.x, a.y)) && m.wits.water.into_iter().chain(m.wits.heard).all(|p| on(p.0, p.1)) && (m.gone || m.mode == Mode::Dead || m.maw.len() < GRAINS_MAX)))?;
         yes(self.mobs.iter().enumerate().all(|(i, m)| self.mobs[..i].iter().all(|o| o.id != m.id)))?;
-        yes(self.lost.len() < 1000 && self.lost.iter().all(|l| on(l.at.0, l.at.1) && l.parts.len() == gem_matter::plan(l.figure).parts && l.body.skin.len() == gem_matter::plan(l.figure).slots.len()))?;
+        yes(self.lost.len() < 1000 && self.lost.iter().all(|l| on(l.at.0, l.at.1) && l.parts.len() == gem_matter::plan(l.figure).parts && l.body.skin.len() == gem_matter::plan(l.figure).slots.len() && l.shard.as_ref().is_none_or(|s| s.sane(l))))?;
         yes(self.fires.iter().all(|f| tile(f.x, f.y)) && s.noises.iter().all(|n| on(n.x, n.y)) && s.glows.iter().all(|g| on(g.0, g.1)))?;
         yes(self.props.iter().all(|q| q.body.skin.len() == crate::props::stance(&f.things[q.thing]).map_or(0, |s| gem_matter::plan(s.0).slots.len())) && self.props.iter().enumerate().all(|(i, q)| self.props[..i].iter().all(|o| o.thing != q.thing)))?;
         let b = &self.building;
         yes(b.marked.len() <= crate::tuning::building::MARKED_MAX && b.marked.iter().all(|m| tile(m.x, m.y) && m.chips.len() <= crate::tuning::building::CHIPS_MAX && m.chips.iter().all(|c| c.side < 4)))?;
         yes(b.weak.iter().all(|k| k.x > 0 && k.y > 0 && k.x < w - 1 && k.y < h - 1 && room(k.room as i32)) && b.falls.iter().all(|k| k.thing < things && on(k.x, k.y)) && b.leaves.iter().all(|l| !l.body.skin.is_empty()))?;
-        yes(b.sane())?;
+        yes(b.sane() && b.rests.iter().map(|r| r.load).chain(b.falls.iter().map(|k| k.load)).all(|l| match l { Load::Roof => true, Load::Hangs(t) => t < things, Load::Boards(t) => t < n }) && b.rests.iter().all(|r| match r.on { On::Thing(t) => t < things, On::Wall(t, _) => t < n }))?;
+        let (cell, hid) = (|c: &(i32, i32)| c.0 > 0 && c.1 > 0 && c.0 < w - 1 && c.1 < h - 1, &self.secrets);
+        yes(hid.hollows.iter().all(|h| cell(&h.seam) && h.out.0.abs() + h.out.1.abs() == 1 && h.room < rooms && !h.cells.is_empty() && h.cells.iter().all(cell)))?;
+        yes(hid.stowed.iter().all(|s| s.thing < things) && hid.seams.iter().all(|s| s.thing < things) && hid.frozen.iter().all(|z| on(z.at.0, z.at.1) && z.room < rooms))?;
+        yes(hid.scenes.iter().all(|s| s.room < rooms && on(s.at.0, s.at.1) && on(s.from.0, s.from.1) && s.char.iter().all(cell) && s.stumps.iter().all(|t| on(t.0, t.1))))?;
+        yes(self.stores.iter().all(|t| t.gate < things) && self.tread.prints.iter().all(|t| on(t.x, t.y)) && self.smoke.thick.len() == n)?;
+        yes((self.traces.w, self.traces.h) == (w * CELLS, h * CELLS))?;
+        let doors = f.doors.len();
+        yes(s.rife.sane(rooms, doors) && s.felled.iter().all(|p| p.0 < things && on(p.1.0, p.1.1)) && s.gaps.iter().all(|k| cell(&(k.x, k.y)) && room(k.room as i32)) && s.iced.iter().all(|d| d.0 < doors) && s.drawn.iter().all(|t| *t < things))?;
 
         yes(s.door_shut_at.len() == f.doors.len() && s.wards.iter().all(|r| r.0 < rooms) && s.plate_under.is_none_or(|t| t < things) && s.caps.iter().all(|t| *t < things))?;
         yes(self.arena.as_ref().is_none_or(|a| room(a.room) && on(a.x, a.y) && a.arms < 100))?;
         yes(self.memory.as_ref().is_none_or(|m| m.room >= 0 && room(m.room) && m.expect < m.order.len() && m.order.len() < 100))?;
-        yes(self.boss.as_ref().is_none_or(|b| on(b.x, b.y) && b.beat >= 0))?;
+        yes(self.boss.as_ref().is_none_or(|b| on(b.x, b.y) && b.beat >= 0 && b.crown.sane(on)))?;
         yes(f.tiles[f.idx(p.x, p.y)] != Tile::Wall)
     }
     /// What a save leaves out, out of what is in it.
     fn save_again(&mut self) -> Option<()> {
         self.pools.lie_again(&self.floor)?;
         self.growth.lie_again(&self.floor)?;
-        crate::past::takes_over(self, [0; 3]);
+        crate::past::takes_over(self, [0; 5]);
+        self.smoke.next_again();
         let (f, s) = (&self.floor, &mut self.sim);
         s.ear = crate::nav::Field::new(f);
         s.to_player.again(f, &s.walk, s.player_key.1 == s.rev);
