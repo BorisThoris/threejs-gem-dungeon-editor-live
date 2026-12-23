@@ -74,7 +74,7 @@ impl Behind {
         let mut look = |x: i32, y: i32, worn: f32, thin: &dyn Fn(i32, i32) -> bool| {
             let Some(((fx, fy), way)) = beyond(f, thin, (x, y), eye) else { return };
             let Some((much, g)) = brightest(f, glows, fx, fy) else { return };
-            let (at, much) = (y as usize * MAP + x as usize, much * (0.45 + 0.55 * worn));
+            let (at, much) = (y as usize * MAP + x as usize, much * (0.2 + 0.8 * worn));
             // Flames waver: what has shown goes on showing until there is a good deal less of it.
             let had = self.was.iter().find(|s| s.at == at).map_or(0, |s| s.byte >> 6);
             let k = (1..=3u8).rev().find(|k| much > ENOUGH[*k as usize - 1] * if had >= *k { 0.6 } else { 1. }).unwrap_or(0);
