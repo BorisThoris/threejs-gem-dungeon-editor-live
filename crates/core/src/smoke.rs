@@ -402,13 +402,16 @@ impl World {
         // A draught brings a breath of it to the flame from a little way off.
         self.smoke.tells = 0.;
         if !self.player.lamp_up || self.player.oil <= 0. { return; }
-        let burns = |x: f32, y: f32| { let i = self.floor.idx(x, y); (0..KINDS).filter(|k| airs(*k).fuel > 0.).map(|k| self.smoke.of_kind(k, i)).sum::<f32>() };
-        let mut most = burns(x, y) / TELLS_ALL;
-        for k in 0..36 {
-            let (a, far) = ((k % 12) as f32 * std::f32::consts::TAU / 12., (k / 12 + 1) as f32 / 3. * TELLS_FAR);
-            let (tx, ty) = (x + a.cos() * far, y + a.sin() * far);
-            let much = burns(tx, ty) / TELLS_ALL * (1.2 - far / TELLS_FAR);
-            if much > most && crate::nav::clear(&self.floor, x, y, tx, ty, false) { most = much; }
+        let burns = |i: usize| (0..KINDS).filter(|k| airs(*k).fuel > 0.).map(|k| self.smoke.of_kind(k, i)).sum::<f32>();
+        // The way air goes: round a corner too, and not through a wall.
+        let first = self.floor.idx(x, y);
+        let (mut most, mut been, mut k) = (0f32, vec![(first, 0f32)], 0);
+        while k < been.len() {
+            let (i, far) = been[k];
+            k += 1;
+            most = most.max(burns(i) / TELLS_ALL * (1.2 - far / TELLS_FAR));
+            if far + 1. > TELLS_FAR { continue; }
+            for j in [i - 1, i + 1, i - w, i + w] { if self.airy(j) && !been.iter().any(|b| b.0 == j) { been.push((j, far + 1.)); } }
         }
         self.smoke.tells = most.min(1.);
         // Whatever is being read is read first.

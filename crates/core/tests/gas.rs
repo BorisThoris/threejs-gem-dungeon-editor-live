@@ -438,7 +438,7 @@ fn the_sump_tells_of_itself_long_before_it_can_catch() {
             let mut w = w.clone();
             let mid = |t: (i32, i32)| (t.0 as f32 + 0.5, t.1 as f32 + 0.5);
             // A cracked lantern is the first that could: any air near it that burns, at either of its heights.
-            let catches = |w: &World, (x, y): (f32, f32)| [(0., 0.), (WARNS, 0.), (-WARNS, 0.), (0., WARNS), (0., -WARNS)].iter().any(|d| [0.2, EYES - 0.1].iter().any(|h| w.air_of_at(Stuff::Damp, x + d.0, y + d.1, *h) > LIGHTS));
+            let catches = |w: &World, (x, y): (f32, f32)| [(0., 0.), (WARNS, 0.), (-WARNS, 0.), (0., WARNS), (0., -WARNS)].iter().any(|d| nav::clear(&w.floor, x, y, x + d.0, y + d.1, false) && [0.2, EYES - 0.1].iter().any(|h| w.air_of_at(Stuff::Damp, x + d.0, y + d.1, *h) > LIGHTS));
             // At the door it is heard and seen at once, and nothing can catch yet.
             stand(&mut w, mid(door).0, mid(door).1);
             w.events.clear();
