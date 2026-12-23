@@ -96,7 +96,7 @@ fn lies(rgb: vec3f, p: vec3f, up: f32) -> Lies {
         o.lean = vec2f(snow_in(at - vec2f(e, 0.0)).x - snow_in(at + vec2f(e, 0.0)).x, snow_in(at - vec2f(0.0, e)).x - snow_in(at + vec2f(0.0, e)).x) * 0.9;
         return o;
     }
-    let rime = g.soak.z * (1.0 - hearth(at)) * up * step(0.35, hash(q + 3.0) * 0.6 + 0.6 * noise(q * 0.13)) * 0.55;
+    let rime = g.soak.z * (1.0 - hearth(at)) * up * step(0.35, hash(q + 3.0) * 0.6 + 0.6 * noise(q * 0.13)) * 0.3;
     o.rgb = mix(o.rgb, vec3f(0.50, 0.58, 0.68), rime);
     return o;
 }
