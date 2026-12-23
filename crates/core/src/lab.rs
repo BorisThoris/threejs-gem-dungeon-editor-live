@@ -73,6 +73,17 @@ impl World {
         w.sim.checkpoint.clear();
         w
     }
+    /// A cave by itself, looking to where one sees most of it.
+    pub fn lab_cave(f: Floor) -> World {
+        let mut w = World::lab_on(f);
+        let (f, (x, y)) = (&w.floor, w.floor.start);
+        let sum = |a: f32| (-4..=4).map(|k| { let a = a + k as f32 * 0.16; (1..80).take_while(|d| f.tile(x + a.cos() * *d as f32 * 0.25, y + a.sin() * *d as f32 * 0.25).open()).count() }).sum::<usize>();
+        let face = (0..32).map(|k| k as f32 * std::f32::consts::TAU / 32.).max_by_key(|a| sum(*a)).unwrap();
+        (w.player.lives, w.player.max_lives, w.player.charges, w.player.face) = (9, 9, 12, face);
+        w.player.weapons = crate::data::Weapon::ALL.to_vec();
+        w.sim.checkpoint.clear();
+        w
+    }
     /// The Crown Chamber, with the fight about to begin.
     pub fn lab_crown(seed: u32, cycle: u32) -> World {
         let mut w = World::new(seed, crate::data::Delver::ALL[0]);
@@ -186,6 +197,32 @@ impl World {
         w.mobs.clear();
         (w.player.x, w.player.y) = (k.x as f32 + 0.5 + s.0 as f32 * n, k.y as f32 + 0.5 + s.1 as f32 * n);
         w.player.face = (-s.1 as f32).atan2(-s.0 as f32);
+        (w.player.lives, w.player.charges) = (9, 12);
+        w.sim.checkpoint.clear();
+        w
+    }
+    /// A real floor with nobody on it, just inside the first room of this shape or purpose, whichever of its ways in shows the most of it.
+    pub fn lab_hall(seed: u32, what: &str) -> World {
+        let (mut w, r) = (seed..seed + 80).flat_map(|s| (1..=crate::tuning::FLOORS).map(move |k| (s, k))).find_map(|(s, depth)| {
+            let f = Floor::generate(s, depth, Options::default());
+            let r = f.rooms.iter().find(|r| r.kind == RoomKind::Normal && { let at = f.site(r.id); format!("{:?}", at.purpose) == what || format!("{:?}", at.shape) == what })?.id;
+            let mut w = World::new(s, crate::data::Delver::ALL[0]);
+            if depth > 1 { w.enter(depth); }
+            Some((w, r))
+        }).expect("some floor has one");
+        let f = &w.floor;
+        let far = |x: f32, y: f32, a: f32| { let mut d = 0.; while d < 40. && f.flags[f.idx(x + a.cos() * d, y + a.sin() * d)] & SOLID == 0 { d += 0.25; } d };
+        let best = f.doors.iter().filter(|d| d.room == r && d.kind != DoorKind::Crack).filter_map(|d| {
+            let (x, y) = d.center();
+            let a = [0f32, 1., 2., 3.].into_iter().map(|k| k * std::f32::consts::FRAC_PI_2).find(|a| f.room_of(x + a.cos() * 1.2, y + a.sin() * 1.2) == r as i32)?;
+            let (x, y) = (x + a.cos() * 1.2, y + a.sin() * 1.2);
+            // Of the ways to look from here, the one that has most of the room about it.
+            let look = (-6..=6).map(|k| a + k as f32 * 0.12).max_by(|p, q| { let sum = |a: f32| (-3..=3).map(|k| far(x, y, a + k as f32 * 0.17)).sum::<f32>(); sum(*p).total_cmp(&sum(*q)) })?;
+            Some((far(x, y, look), x, y, look))
+        }).max_by(|a, b| a.0.total_cmp(&b.0)).expect("a way in");
+        w.mobs.clear();
+        (w.player.x, w.player.y, w.player.face) = (best.1, best.2, best.3);
+        (w.player.px, w.player.py) = (best.1, best.2);
         (w.player.lives, w.player.charges) = (9, 12);
         w.sim.checkpoint.clear();
         w

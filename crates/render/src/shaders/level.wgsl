@@ -1,11 +1,14 @@
 // The floor itself: walls, paving, ceilings and water, one instance per rectangle, built once.
 struct In {
     @location(0) pos: vec4f, @location(1) size: vec2f, // w: height of the ground the wall stands on
-    @location(2) meta_: vec4u, // kind (0 floor, 1 ceiling, 2..5 wall facing east, south, west, north, 6 water), layer, neighbours, spare
+    @location(3) lift: vec4i, // how much higher each corner is than the rectangle's, in 256ths
+    @location(4) east: vec4f, @location(5) south: vec4f, // how steeply the ground falls that way at each corner, in one and a halves
+    @location(6) north: vec4f, @location(7) under: vec4f, // how far each corner is moved east and south, in halves: of a wall, first its top
+    @location(2) meta_: vec4u, // kind (0 floor, 1 ceiling, 2..5 wall facing east, south, west, north, 6 water), layer, neighbours, spare: over 127 out of doors, 1 in a cave
 }
 struct Mid {
     @builtin(position) clip: vec4f, @location(0) at: vec3f, @location(1) uv: vec2f,
-    @location(2) @interpolate(flat, either) meta_: vec4u, @location(3) @interpolate(flat, either) size: vec2f, @location(4) @interpolate(flat, either) base: f32,
+    @location(2) @interpolate(flat, either) meta_: vec4u, @location(3) @interpolate(flat, either) size: vec2f, @location(4) @interpolate(flat, either) base: f32, @location(5) lean: vec2f,
 }
 struct Surface { @location(0) color: vec4f, @location(1) shape: vec4f }
 
@@ -16,7 +19,7 @@ struct Surface { @location(0) color: vec4f, @location(1) shape: vec4f }
     // Seen from behind: nothing to draw.
     var away = false;
     switch v.meta_.x {
-        case 0u, 6u: { away = e.z < 0.0; } case 1u: { away = e.z > 0.0; }
+        case 0u, 6u: { away = e.z < f32(min(min(v.lift.x, v.lift.y), min(v.lift.z, v.lift.w))) / 256.0; } case 1u: { away = e.z > 0.0; }
         case 2u: { away = e.x < 0.0; } case 3u: { away = e.y < 0.0; }
         case 4u: { away = e.x > 0.0; } default: { away = e.y > 0.0; }
     }
@@ -25,7 +28,20 @@ struct Surface { @location(0) color: vec4f, @location(1) shape: vec4f }
         case 3u, 5u: { at.x += c.x * v.size.x; at.z += (1.0 - c.y) * v.size.y; }
         default: { at.x += c.x * v.size.x; at.y += c.y * v.size.y; }
     }
+    let k = u32(c.x + 2.0 * c.y);
+    if (v.meta_.w == 1u) {
+        // Nothing in a cave is square, so nor is what is behind it.
+        switch v.meta_.x {
+            case 1u: { away = e.z > f32(max(max(v.lift.x, v.lift.y), max(v.lift.z, v.lift.w))) / 256.0; }
+            case 2u: { away = e.x < -0.5; } case 3u: { away = e.y < -0.5; }
+            case 4u: { away = e.x > 0.5; } case 5u: { away = e.y > 0.5; } default: {}
+        }
+        let by = select(v.north, v.under, k > 1u);
+        at += vec3f(select(by.xy, by.zw, (k & 1u) == 1u) * 0.5, 0.0);
+    }
+    at.z += f32(v.lift[k]) / 256.0;
     var o: Mid;
+    o.lean = vec2f(v.east[k], v.south[k]) * 1.5;
     o.clip = place(at); o.at = at; o.uv = c; o.meta_ = v.meta_; o.size = v.size; o.base = v.pos.w;
     if (away) { o.clip = vec4f(0.0, 0.0, 0.0, 1.0); }
     return o;
@@ -57,8 +73,10 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
     let s = squeeze(select(dpdx(flat_uv), dpdx(wall_uv), wall) * size, select(dpdy(flat_uv), dpdy(wall_uv), wall) * size);
     let gx = vec2f(s.fine / size.x, 0.0); let gy = vec2f(0.0, s.fine / size.y);
     var color = vec3f(0.0); var aux = vec4f(0.0);
-    let wild = m.meta_.w > 127u;
-    for (var k = 0; k < select(s.looks, 0, wild); k++) {
+    let wild = m.meta_.w > 127u; let cave = m.meta_.w == 1u && !water;
+    var facet = normalize(cross(dpdx(m.at), dpdy(m.at)));
+    if (dot(facet, g.eye.xyz - m.at) < 0.0) { facet = -facet; }
+    for (var k = 0; k < select(s.looks, 0, wild || cave); k++) {
         let q = uv + s.along / size * ((f32(k) + 0.5) / f32(s.looks) - 0.5);
         if (wall) { color += textureSampleGrad(wall_color, chunky, q, layer, gx, gy).rgb; aux += textureSampleGrad(wall_aux, chunky, q, layer, gx, gy); }
         else { color += textureSampleGrad(flat_color, chunky, q, layer, gx, gy).rgb; aux += textureSampleGrad(flat_aux, chunky, q, layer, gx, gy); }
@@ -68,21 +86,28 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
     var t = vec3f(aux.rg * 2.0 - 1.0, 0.0);
     t.z = sqrt(max(1.0 - dot(t.xy, t.xy), 0.0));
     var n = normalize(side * t.x + top * t.y + out_ * t.z);
+    if (!wall && kind != 1u && any(m.lean != vec2f(0.0))) { n = normalize(n + vec3f(m.lean, 0.0)); }
     var glow = aux.a; var gloss = 0.06;
     if (wild) {
         gloss = 0.0;
         // A hillside takes the light as one, however it is cut.
         if (kind == 1u) { let q = floor(m.at.xy * 3.0); n = normalize(vec3f(hash(q) - 0.5, hash(q + 9.0) - 0.5, -1.2)); }
-        else if (!wall) { let b = u32(m.base); n = normalize(vec3f((f32(b / 128u) - 64.0) / 63.0, (f32(b % 128u) - 64.0) / 63.0, 1.0)); }
+        else if (!wall) { n = normalize(vec3f(m.lean, 1.0)); }
         else {
             if (m.size.y < 0.35) { n = normalize(out_ * 0.25 + vec3f(0.0, 0.0, 1.0)); }
             else { let q = floor(vec2f(dot(m.at, side), m.at.z) * vec2f(3.0, 4.0)); n = normalize(out_ + side * (hash(q) - 0.5) * 0.7 + top * (hash(q + 9.0) - 0.4) * 0.7); }
         }
     }
 
+    if (cave) {
+        let along = vec2f(dot(m.at, side), m.at.z);
+        let r = rock(layer % 6, select(select(0, 1, kind == 1u), 2, wall), m.at, select(m.at.xy, along, wall), side, top, select(facet, normalize(vec3f(m.lean, 1.0)), kind == 0u));
+        color = r.color; n = r.n; gloss = r.gloss; glow = r.glow;
+    }
+
     // Big soft patches of wear, so an eight-tile pattern never reads as one.
     color *= 0.82 + 0.36 * noise(select(m.at.xy, vec2f(dot(m.at, side), m.at.z), wall) * 0.6 + 7.0);
-    let l = m.uv.x * m.size.x; let r = (1.0 - m.uv.x) * m.size.x; let u = m.uv.y * m.size.y; let d = (1.0 - m.uv.y) * m.size.y;
+    let l = m.uv.x * m.size.x; let r = (1.0 - m.uv.x) * m.size.x; let u = m.uv.y * m.size.y; let d = select((1.0 - m.uv.y) * m.size.y, m.at.z - m.base, cave && wall);
     var ao = 1.0;
     if ((by & 1u) != 0u) { ao *= nook(l, 0.5); }
     if ((by & 2u) != 0u) { ao *= nook(r, 0.5); }
@@ -95,7 +120,7 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
         if ((by & 10u) == 0u && (by & 128u) != 0u) { ao *= nook(max(r, d), 0.6); }
     } else {
         // Damp climbs from the floor.
-        if (!wild) { color *= mix(0.72, 1.0, smoothstep(0.0, 0.7, d)); }
+        if (!wild && !cave) { color *= mix(0.72, 1.0, smoothstep(0.0, 0.7, d)); }
         let k = broken(m.at, out_, color, n);
         color = k.color; n = k.n; glow *= k.whole; gloss *= k.whole;
     }

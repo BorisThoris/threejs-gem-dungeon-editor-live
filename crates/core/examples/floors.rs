@@ -1,4 +1,4 @@
-//! Draws floors to look at: `cargo run --release -p gem_core --example floors -- <folder> <first seed> <how many> [depth]`.
+//! Draws floors to look at: `cargo run --release -p gem_core --example floors -- <folder> <first seed> <how many> [depth]`. At depth 0 it is the lab's cavern.
 //! Two PNGs per floor: everything that is on it once it is opened, with a legend, lit where something burns; and (-h) how high the
 //! ceilings are, with a line at every step of the ground. What the drawing measures goes to the terminal, and `floors.txt` has a
 //! line for every floor, for a program to read. The rest is asked for behind that:
@@ -47,6 +47,7 @@ fn heights(f: &Floor) -> Page {
 /// A floor as it is when somebody first comes down to it.
 fn open(seed: u32, depth: u32) -> World {
     match depth {
+        0 => World::lab_on(Floor::cavern(seed)),
         1 => World::new(seed, Delver::ALL[0]),
         d if d > gem_core::tuning::FLOORS => World::lab_on(Floor::crown_chamber(seed)),
         // Below the first, a floor opened by itself is the lab's: the heat of a run stays at nothing there.
@@ -102,7 +103,7 @@ fn main() {
     if !(3..=4).contains(&a.len()) { stop("floors <folder> <first seed> <how many> [depth] [--world STEPS] [--find WORDS] [--sheet] [--most N] [--check]"); }
     let (dir, from, many) = (&a[0], number(a[1].clone()) as u32, number(a[2].clone()) as u32);
     let depths = a.get(3).map_or(vec![1, 2, 3], |d| vec![number(d.clone()) as u32]);
-    if depths.iter().any(|d| !(1..=gem_core::tuning::FLOORS + 1).contains(d)) { stop("there are floors 1 to 3, and 4 is the Crown Chamber"); }
+    if depths.iter().any(|d| !(0..=gem_core::tuning::FLOORS + 1).contains(d)) { stop("there are floors 1 to 3, 4 is the Crown Chamber, and 0 the lab's cavern"); }
     let known = names();
     let wants: Vec<Want> = find.iter().flat_map(|f| f.split(',')).map(|w| Want::read(w, &known)).collect();
     let one_by_one = !sheet && wants.is_empty() && !check;
@@ -122,7 +123,8 @@ fn main() {
             p.page(BIG, &[]).save(&format!("{dir}/{seed}-{depth}.png"));
             heights(f).save(&format!("{dir}/{seed}-{depth}-h.png"));
             if p.rate.is_some() { let m = measure(f); say = format!("{seed}-{depth} {}x{} score {:.1} {m:?}\n", f.w, f.h, rate(f, &m)); }
-            say += &format!("   {}", f.rooms.iter().map(|r| format!("{}:{:?}/{}", r.id, r.kind, r.name)).collect::<Vec<_>>().join(", "));
+            say += &format!("   a {:?}, its wings {:?}", f.plan.house, f.plan.wings.iter().skip(1).map(|w| w.purpose).collect::<Vec<_>>());
+            for r in &f.rooms { let s = f.site(r.id); say += &format!("\n   {:>2} {:<26} {:?} {:?} {:?} wing {} {:?} {}x{}, to {:?}", r.id, r.name, r.kind, s.shape, s.purpose, s.wing, r.biome, r.w, r.h, r.links); }
         }
         Some((k, p.line(&found), p.strangers(), say, (sheet && k < most || !wants.is_empty()).then_some(p)))
     };
