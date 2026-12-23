@@ -1,7 +1,7 @@
 // The floor itself: walls, paving, ceilings and water, one instance per rectangle, built once.
 struct In {
     @location(0) pos: vec4f, @location(1) size: vec2f, // w: height of the ground the wall stands on
-    @location(2) meta_: vec4u, // kind (0 floor, 1 ceiling, 2..5 wall facing east, south, west, north, 6 water), layer, neighbours, spare
+    @location(2) meta_: vec4u, // kind (0 floor, 1 ceiling, 2..5 wall facing east, south, west, north, 6 water), layer, neighbours, of a ceiling: 255 broken open, or 1 to 200 how much is asked of it
 }
 struct Mid {
     @builtin(position) clip: vec4f, @location(0) at: vec3f, @location(1) uv: vec2f,
@@ -63,7 +63,7 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
         if (wall) { color += textureSampleGrad(wall_color, chunky, q, layer, gx, gy).rgb; aux += textureSampleGrad(wall_aux, chunky, q, layer, gx, gy); }
         else { color += textureSampleGrad(flat_color, chunky, q, layer, gx, gy).rgb; aux += textureSampleGrad(flat_aux, chunky, q, layer, gx, gy); }
     }
-    if (wild) { aux = vec4f(0.5, 0.5, 0.0, 0.0); let k = f32(s.looks) ; color = earth(m, wall, vec2f(dot(m.at, side), m.at.z), kind == 1u) * k; aux *= k; }
+    if (wild) { aux = vec4f(0.5, 0.5, 0.0, 0.0); let k = f32(s.looks) ; color = lies(earth(m, wall, vec2f(dot(m.at, side), m.at.z), kind == 1u), m.at, select(1.0, 0.4, wall)).rgb * k; aux *= k; }
     color /= f32(s.looks); aux /= f32(s.looks);
     var t = vec3f(aux.rg * 2.0 - 1.0, 0.0);
     t.z = sqrt(max(1.0 - dot(t.xy, t.xy), 0.0));
@@ -112,6 +112,12 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
             if (k > 0.0) { color = mix(color, RIME * ao, 0.55); }
         }
     }
+    // Over a hole in the roof is what the house stands under: rough, and next to black.
+    if (kind == 1u && m.meta_.w == 255u) {
+        let p = floor(m.at.xy * GRAINS);
+        color *= 0.1 + 0.22 * floor(noise(p * 0.17) * 4.0) / 4.0; gloss = 0.0; glow = 0.0;
+        n = normalize(n + vec3f(noise(p * 0.3) - 0.5, noise(p * 0.3 + 9.0) - 0.5, 0.0) * 1.6);
+    }
     color *= ao;
     if (water) {
         let q = floor(m.at.xy * PPU) / PPU * vec2f(2.1, 2.9);
@@ -123,6 +129,18 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
         let lap = min(min(select(9.0, l, (by & 1u) != 0u), select(9.0, r, (by & 2u) != 0u)), min(select(9.0, u, (by & 4u) != 0u), select(9.0, d, (by & 8u) != 0u)));
         if (lap < 0.05 + 0.06 * noise(q * 2.0 + time * 0.5)) { color = color * 2.0 + vec3f(0.03, 0.05, 0.05); }
         gloss = 1.0; glow = 0.0;
+        // Out of doors there is no kerb: sand runs out under it, further here than there, and is dark where it is wet.
+        if (g.sun.w > 0.5) {
+            let p = floor(m.at.xy * 16.0);
+            let cut = vec4f(length(vec2f(l, u)), length(vec2f(r, u)), length(vec2f(l, d)), length(vec2f(r, d)));
+            let near = min(lap, min(min(select(9.0, cut.x, (by & 16u) != 0u), select(9.0, cut.y, (by & 32u) != 0u)), min(select(9.0, cut.z, (by & 64u) != 0u), select(9.0, cut.w, (by & 128u) != 0u))));
+            let reach = 0.1 + 0.75 * noise(p * 0.09 + 3.0) + 0.12 * (hash(p) - 0.5) + 0.03 * sin(time * 0.8);
+            if (near < reach) {
+                let dry = clamp((reach - near) * 3.0, 0.0, 1.0);
+                color = mix(vec3f(0.23, 0.17, 0.09), vec3f(0.5, 0.41, 0.25), 0.35 + 0.4 * hash(p)) * mix(0.42, 1.0, floor(dry * 4.0) / 4.0) * ao;
+                gloss = 0.3 * (1.0 - dry); n = vec3f(0.0, 0.0, 1.0);
+            }
+        }
     }
     var marked = false;
     if (!wall && kind != 1u) {
@@ -150,6 +168,11 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
             }
         }
     }
+    // The lens has it: each bay by what is asked of it, with the joints between them dark.
+    if (kind == 1u && m.meta_.w > 0u && m.meta_.w <= 200u) {
+        let k = f32(m.meta_.w) / 200.0;
+        color = to_linear(asked(k)) * select(0.35, 1.0, min(min(l, r), min(u, d)) > 0.04); marked = true; glow = 1.0;
+    }
     if (kind != 1u && !water) {
         // On the floor by where it is, up a wall by what grows at its foot, as high as that is thick.
         var v = grown(m.at.xy, m.at.xy, 0.0, color, ao);
@@ -162,6 +185,12 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
     return o;
 }
 
+/// `ramp` in lens.rs: 0 blue, through green and yellow, 1 red.
+fn asked(k: f32) -> vec3f {
+    var s = array<vec3f, 5>(vec3f(0.14, 0.27, 0.75), vec3f(0.12, 0.67, 0.75), vec3f(0.27, 0.82, 0.31), vec3f(1.0, 0.82, 0.16), vec3f(1.0, 0.16, 0.12));
+    let u = clamp(k, 0.0, 1.0) * 4.0; let i = min(i32(u), 3);
+    return mix(s[i], s[i + 1], u - f32(i));
+}
 const RIME: vec3f = vec3f(0.2, 0.28, 0.34);
 /// In four steps, like everything that lies on stone here.
 fn steps(k: f32, dots: f32) -> f32 { return clamp(floor(clamp(k * 1.6, 0.0, 1.0) * 4.0 + dots) / 4.0, 0.0, 1.0); }
@@ -399,7 +428,8 @@ fn earth(m: Mid, face: bool, up: vec2f, over: bool) -> vec3f {
     }
     // Too far to tell one pixel from the next, it goes even, or it would crawl.
     let sharp = 1.0 - smoothstep(9.0, 26.0, distance(m.at, g.eye.xyz));
-    let fine = mix(0.5, hash(p), sharp);
+    // The grain of a step goes up its face; how it is coloured is the ground's.
+    let fine = mix(0.5, hash(floor(select(at, up, face) * 16.0)), sharp);
     let blot = noise(p * 0.12); let broad = noise(at * 0.17 + 5.0);
     let tone = clamp(blot * 0.6 + fine * 0.45 - 0.02, 0.0, 1.0);
     let k = floor(tone * 5.0) / 4.0;

@@ -3,7 +3,7 @@
 
 use crate::lost::Lost;
 use crate::state::World;
-use gem_matter::{GRAIN, Part, R, V, mix};
+use gem_matter::{Part, R, V, mix, plan};
 
 /// Where everything in `lost` was before the last step. One that was not there yet has no line here, and is drawn where it is.
 #[derive(Clone, Default)]
@@ -62,7 +62,8 @@ impl World {
             at = Part { at: was.at.lerp(at.at, ahead) + V(0., 0., up * (1. - ahead)), turn: was.turn.blend(at.turn, ahead) };
         }
         // The box round it, by its three arms.
-        let half = (s.hi - s.lo) * 0.5 + V(GRAIN, GRAIN, GRAIN) * 0.5;
+        let g = plan(l.figure).grain;
+        let half = (s.hi - s.lo) * 0.5 + V(g, g, g) * 0.5;
         let arms = [at.turn.0 * half.0, at.turn.1 * half.1, at.turn.2 * half.2];
         let mid = at.put((s.lo + s.hi) * 0.5);
         let most = arms.iter().max_by(|a, b| a.0.hypot(a.1).total_cmp(&b.0.hypot(b.1)))?;

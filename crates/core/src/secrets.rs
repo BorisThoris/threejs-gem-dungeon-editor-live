@@ -24,7 +24,9 @@ pub use tales::{Scene, Tale};
 pub enum What { Gem, /// One more than the floor needs.
     Key, Item(i32), Charges(i32), /// Says where a hollow is: which of `Secrets::hollows`.
     Slip(usize), /// Only whoever was walled up there.
-    Bones }
+    Bones,
+    /// Says where there is something to see: see `wonders`.
+    Word }
 
 /// A room for nobody behind one thickness of wall. It is on no map, and nothing leads on from it.
 #[derive(Clone, Debug)]
@@ -344,23 +346,26 @@ impl World {
         let t = &self.floor.things[i];
         let (x, y) = (t.x, t.y);
         let Some((f, _)) = crate::props::stance(t) else { return };
-        let full = self.secrets.inside(i).is_some_and(|w| !matches!(w, What::Slip(_)));
+        let full = self.secrets.inside(i).is_some_and(|w| !matches!(w, What::Slip(_))) || self.coffer_full(i);
         self.events.push(Event { kind: Ev::Shift, x, y, h: 0.5, n: full as u8 as f32, cells: f as u64, mob: None });
+        self.coffer_knocked(i);
     }
     /// A shove that finds nobody tries what stands in front of the player.
     pub(crate) fn heaves(&mut self, reach: f32) {
         let (x, y, face) = (self.player.x, self.player.y, self.player.face);
         let far = |t: &Thing| (t.x - x).hypot(t.y - y);
-        let near = self.floor.things.iter().filter(|t| !t.gone && matches!(t.kind, ThingKind::Statue | ThingKind::Pillar | ThingKind::Crate | ThingKind::Barrel) && far(t) - 0.4 < reach.min(1.4) && crate::sim::angle_gap((t.y - y).atan2(t.x - x), face) < 0.7).min_by(|a, b| far(a).total_cmp(&far(b)));
+        let near = self.floor.things.iter().filter(|t| !t.gone && matches!(t.kind, ThingKind::Statue | ThingKind::Pillar | ThingKind::Crate | ThingKind::Barrel | ThingKind::Coffer) && far(t) - 0.4 < reach.min(1.4) && crate::sim::angle_gap((t.y - y).atan2(t.x - x), face) < 0.7).min_by(|a, b| far(a).total_cmp(&far(b)));
         if let Some(i) = near.map(|t| t.id) { self.jogs(i); self.noise(x, y, crate::tuning::noise::WALK, true); }
     }
-    fn leave(&mut self, what: What, x: f32, y: f32, room: usize) {
-        let (kind, n) = match what { What::Gem => (ThingKind::Gem, 0), What::Key => (ThingKind::Key, 0), What::Item(n) => (ThingKind::Drop, n), What::Charges(n) => (ThingKind::Charges, n), What::Slip(n) => (ThingKind::Slip, n as i32), What::Bones => return };
+    pub(crate) fn leave(&mut self, what: What, x: f32, y: f32, room: usize) {
+        let (kind, n) = match what { What::Gem => (ThingKind::Gem, 0), What::Key => (ThingKind::Key, 0), What::Item(n) => (ThingKind::Drop, n), What::Charges(n) => (ThingKind::Charges, n), What::Slip(n) => (ThingKind::Slip, n as i32),
+            What::Word => (ThingKind::Slip, -1), What::Bones => return };
         self.floor.add_thing(kind, x, y, room).n = n;
     }
     /// Whoever wrote it down knew where it was.
     pub(crate) fn reads_slip(&mut self, i: usize) {
         self.floor.things[i].gone = true;
+        if self.floor.things[i].n < 0 { return self.wonder_told(); }
         let (x, y) = (self.floor.things[i].x, self.floor.things[i].y);
         self.emit(Ev::Read, x, y, 0.);
         let Some(h) = self.secrets.hollows.get(self.floor.things[i].n as usize) else { return };
@@ -419,7 +424,7 @@ impl World {
             let iron = slots.iter().filter(|s| s.stuff == Stuff::Iron).count().max(1);
             let left = low.len().saturating_sub(EATS) as f32 / iron as f32;
             low.sort_by(|a, b| slots[*a].at.2.total_cmp(&slots[*b].at.2).then(a.cmp(b)));
-            for j in low.into_iter().take(EATS) { p.body.drop(&slots[j], j); }
+            for j in low.into_iter().take(EATS) { p.body.drop(&slots[j], j); p.body.gnawed(plan(Ore::Iron.figure()), j); }
             self.props.push(p);
             if let Some(s) = by { self.came(s, Stuff::Iron, x, y); }
             if left < LETS_GO { self.torn_out(i, BILE); }

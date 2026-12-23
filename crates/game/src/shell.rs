@@ -36,13 +36,15 @@ struct Auto { until: f32, ran: f32, frames: u32, worst: f32, busy: f32 }
 impl App {
     fn frame(&mut self, el: &ActiveEventLoop) {
         let now = Instant::now();
-        let dt = (now - self.last).as_secs_f32().min(0.25);
+        let gap = (now - self.last).as_secs_f32();
+        let dt = gap.min(0.25);
         self.last = now;
         let mut slot = self.gfx.borrow_mut();
         // The game stands still until there is a card to show it on again.
         #[cfg(target_arch = "wasm32")]
         if crate::card::card() != crate::card::Card::Here { *slot = None; }
         let gfx = match &mut *slot { Some(Ok(g)) => g, Some(Err(e)) => { fail(e); el.exit(); return; } None => return };
+        gfx.gap = gap;
         let Some(window) = &self.window else { return };
         let size = window.inner_size();
         if size.width == 0 || size.height == 0 { return; }
@@ -51,6 +53,7 @@ impl App {
         let k = (ui.0 / size.width as f32, ui.1 / size.height as f32);
         #[cfg(target_arch = "wasm32")]
         { let (x, y) = crate::mouse::moved(); if self.grabbed && (x, y) != (0., 0.) { self.hands.turn(x, y); } }
+        self.game.ui.finger = 40. * window.scale_factor() as f32 * k.1;
         self.hands.read_fingers(&mut self.game.ui, k);
         for t in self.hands.tools.drain(..) { self.game.tool(t); }
         let (input, mut press, look) = self.hands.take(dt, &self.game.settings);
@@ -96,7 +99,7 @@ impl App {
         if let Some((kind, seconds)) = gfx.pour() { self.sound.pour(kind, seconds); }
         // The page has one thread: figures are sampled a few at a time, from the title on.
         #[cfg(target_arch = "wasm32")]
-        gem_matter::warm(Duration::from_millis(4));
+        { gfx.work = now.elapsed().as_secs_f32(); gem_matter::warm(Duration::from_millis(4)); }
 
         if let Some(a) = &mut self.auto {
             a.ran += dt;
@@ -170,11 +173,13 @@ impl ApplicationHandler for App {
             WindowEvent::CloseRequested => el.exit(),
             WindowEvent::Resized(s) => if let Some(Ok(g)) = &mut *self.gfx.borrow_mut() { if s.width > 0 && s.height > 0 { g.resize(s.width, s.height); } },
             WindowEvent::Occluded(o) => self.hidden = o,
-            WindowEvent::Focused(on) => if { self.focused = on; !on } {
+            WindowEvent::Focused(on) => {
+                self.focused = on;
+                if on { return; }
                 self.hands.let_go();
                 // Nobody should lose a life to a chat window.
                 if self.game.world.is_some() && self.auto.is_none() { self.game.paused = true; }
-            },
+            }
             WindowEvent::KeyboardInput { event, .. } => {
                 let PhysicalKey::Code(k) = event.physical_key else { return };
                 let down = event.state == ElementState::Pressed;
@@ -255,6 +260,8 @@ pub fn run() {
     let mut game = Game::new(&atlas, if auto.is_some() { Store::Nowhere } else { Store::open() });
     // `--lab [seed]`: the room for trying things in, with the inspector open; `--lab-room NAME`: one of the dungeon's own (see `scene::Place::name`); `--lab-scene TEXT`: one that was kept, as it was printed. `--inspect`: the same panel in any run. F1 shuts it and opens it.
     if flag("inspect").is_some() { game.inspect(true); }
+    // `--yard`: runs begin above, as they will once that is switched on for everybody.
+    game.hub = flag("yard").is_some();
     let room = flag("lab-room").and_then(|s| gem_core::scene::Place::named(&s));
     if flag("lab-scene").is_some_and(|t| game.lab_scene(&t)) { game.inspect(true); }
     else if let Some(what) = room {

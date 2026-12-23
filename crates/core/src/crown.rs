@@ -84,7 +84,7 @@ impl World {
             let (sum, n) = off.iter().filter(|(i, a)| mine(*i, *a)).fold((V::default(), 0), |s, (i, _)| (s.0 + spots[*i], s.1 + 1));
             if n < WHOLE { continue; }
             let mut body = Body::of(f, false, 0);
-            off.retain(|(i, a)| { let mine = mine(*i, *a); if mine { body.put(p, *i, b.skin[*i]); } !mine });
+            off.retain(|(i, a)| { let mine = mine(*i, *a); if mine { body.put(p, *i, b.skin[*i]); body.inherits(b, *i); } !mine });
             let mid = sum * (1. / n as f32);
             let to = self.within(blow.at.0, blow.at.1);
             let at = self.home(mid.0, mid.1, mid.2, to);
@@ -328,7 +328,7 @@ impl World {
             self.noise(m.x, m.y, noise::BAR, false);
             self.emit(Ev::CrownReels, m.x, m.y, 1.);
             match post {
-                Some(i) => { self.undermined(i, Some((m.x, m.y))); self.give_way(i) }
+                Some(i) => { self.undermined(i, Some((m.x, m.y))); self.give_way(i); let t = &self.floor.things[i]; let (x, y) = (t.x, t.y); self.frame_shaken(x, y, crate::tuning::frame::BLAST_FAR, crate::tuning::frame::BLAST_SHAKES) }
                 None => if let Some(at) = crate::building::meets(&self.floor, m.x, m.y, b.crown.to, RAM_WIDE + 1.) { self.mar(at, 1.4, WALL_MARRED); self.rain(m.x + c * RAM_WIDE, m.y + s * RAM_WIDE, 0.6, 3., 60); },
             }
             return self.crown_reels(b, m, if post.is_some() { STUNNED } else { DAZED });

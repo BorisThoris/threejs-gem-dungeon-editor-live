@@ -6,6 +6,7 @@ use crate::ether::{Body, lean};
 use crate::learn::{stuff, word};
 use crate::made::Made;
 use crate::map::*;
+use crate::stain::{stain_from, stain_text};
 use crate::state::*;
 use crate::tries::{MOBS, spread, tint};
 use gem_matter::bank::ALIGHT;
@@ -28,12 +29,16 @@ impl Place {
 fn nums(s: &str) -> Option<Vec<f32>> { s.split(',').map(|n| n.parse::<f32>().ok().filter(|n| n.is_finite())).collect() }
 
 /// What is different about a body from one of its kind that nothing has happened to: runs of places that are empty, or of
-/// another stuff, or hot.
+/// another stuff, or hot, or brittle, or with something on them: `stuff*heat!frail~stains`.
 fn body_text(f: Figure, b: &Body) -> String {
     let new = &lean(f).skin;
     let mut out: Vec<(usize, usize, String)> = vec![];
     for (i, (s, n)) in b.skin.iter().zip(new).enumerate() {
-        let is = if !s.held { "-".into() } else { match (s.stuff != n.stuff, s.heat / 8 * 8) { (false, 0) => continue, (true, 0) => word(s.stuff), (_, h) => format!("{}*{h}", word(s.stuff)) } };
+        let (h, on) = (s.heat / 8 * 8, stain_text(b.stain(i)));
+        let is = if !s.held { "-".into() } else if s.stuff == n.stuff && h == 0 && s.frail == 0 && on.is_empty() { continue } else {
+            let (heat, frail) = (if h > 0 { format!("*{h}") } else { String::new() }, if s.frail > 0 { format!("!{}", s.frail) } else { String::new() });
+            format!("{}{heat}{frail}{on}", word(s.stuff))
+        };
         match out.last_mut() { Some(l) if l.0 + l.1 == i && l.2 == is => l.1 += 1, _ => out.push((i, 1, is)) }
     }
     if out.is_empty() { "whole".into() } else { out.iter().map(|(at, n, is)| format!("{at}+{n}:{is}")).collect::<Vec<_>>().join("/") }
@@ -48,9 +53,13 @@ fn body_from(f: Figure, t: &str) -> Option<Body> {
         if at.checked_add(n)? > b.skin.len() { return None; }
         for i in at..at + n {
             if is == "-" { b.drop(&p.slots[i], i); continue; }
+            let (is, on) = match is.split_once('~') { Some((is, on)) => (is, stain_from(on)?), None => (is, Default::default()) };
+            let (is, frail) = match is.split_once('!') { Some((is, n)) => (is, n.parse::<u8>().ok()?), None => (is, 0) };
             let (s, heat) = match is.split_once('*') { Some((s, h)) => (stuff(s)?, h.parse::<u8>().ok()?), None => (stuff(is)?, 0) };
             if b.skin[i].stuff != s { let was = b.drop(&p.slots[i], i); b.put(p, i, crate::ether::Skin { rgb: tint(s, i), stuff: s, glow: s.row().glow, ..was }); }
             if heat > ALIGHT && s.row().tinder > 0. { b.light(i); } else if heat > 0 && heat <= ALIGHT && s.row().warmth.takes > 0. { b.warms(i, heat, 0); }
+            if frail > 0 && heat <= ALIGHT && s.looks().snaps { b.warms(i, b.skin[i].heat, frail); }
+            b.stain_with(i, on);
         }
     }
     Some(b)
@@ -88,7 +97,8 @@ impl World {
         let (w, p) = (self, &self.player);
         let mut o = format!("lab1 at={} seed={seed} you={:.2},{:.2},{:.3}", at.name(), p.x, p.y, p.face);
         for (s, n, to) in trial::changes(self.sim.trial) { let _ = write!(o, " row={},{},{to}", word(s), n.name()); }
-        for i in &w.floor.opened { let _ = write!(o, " open={i}"); }
+        for i in w.floor.opened.iter().filter(|i| !w.building.fallen.contains(i)) { let _ = write!(o, " open={i}"); }
+        for i in &w.building.fallen { let _ = write!(o, " bay={i}"); }
         for k in w.building.weak.iter().filter(|k| new.floor.tile(k.x as f32, k.y as f32).open()) { let _ = write!(o, " wall={},{},{:.2}", k.x, k.y, k.left); }
         for (i, t) in w.floor.things.iter().enumerate() {
             match new.floor.things.get(i) {
@@ -145,6 +155,7 @@ impl World {
             match *k {
                 "you" => { let [x, y, face] = nums(v)?[..] else { return None }; if !on(&w, x, y) || !w.floor.tile(x, y).open() { return None; } let p = &mut w.player; (p.x, p.y, p.px, p.py, p.face) = (x, y, x, y, face); }
                 "open" => { let i: usize = v.parse().ok().filter(|i| *i < all)?; let (x, y) = (i as i32 % w.floor.w, i as i32 / w.floor.w); let k = w.building.weak.iter().position(|k| (k.x, k.y) == (x, y)); let (room, ground) = k.map_or((-1, 0.), |k| { let k = w.building.weak.swap_remove(k); (k.room, k.ground) }); if !w.floor.tiles[i].open() { w.floor.open_up(x, y, room, ground); } else { w.floor.opened.push(i); } }
+                "bay" => { let i = v.parse::<usize>().ok().filter(|i| *i < all && w.floor.tiles[*i].open())?; if !w.building.fallen.contains(&i) { w.building.fallen.push(i); w.floor.unroof(i); } }
                 "wall" => {
                     let [x, y, left] = nums(v)?[..] else { return None };
                     if !on(&w, x, y) || !w.floor.tile(x, y).open() { return None; }

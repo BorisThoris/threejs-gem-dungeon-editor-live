@@ -11,9 +11,12 @@
 use crate::dsp::{BLOCK, Dice, Pass::*, ease, midi};
 use crate::voice::{Body::*, Bus, HERE, Place, Pool, Src::*, T, Tone};
 
+mod above;
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Piece { Title, Floor(u8), /// Between floors, and at the crossroads: a held breath.
-    Hush, Boss, Won, Lost }
+    Hush, Boss, Won, Lost, /// Under an open sky. 0 day, 1 morning or evening, 2 night, 3 rain.
+    Above(u8) }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Cue { pub piece: Piece, pub tension: f32, pub chase: bool, /// Something smaller than the Warden wants you dead.
     pub fight: bool, /// The Crown below half: the beat quickens, as its blows do.
@@ -187,6 +190,7 @@ impl Score {
             Piece::Boss => { self.crown(); self.pos += 1; }
             Piece::Won => { self.won(); self.pos += 1; }
             Piece::Lost => { self.lost(); self.pos += 1; }
+            Piece::Above(hour) => self.above(hour),
         }
     }
 

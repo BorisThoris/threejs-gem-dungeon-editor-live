@@ -56,6 +56,7 @@ impl Stuff {
             Stuff::Slag => const { &row(2., 2., 1., 1., Gives) },
             Stuff::Water | Stuff::Blood | Stuff::Oil | Stuff::Bile => const { &row(0.4, 1., 1., 1., Gives) },
             Stuff::Tallow => const { &row(0.4, 20., 8., 0.1, Gives) },
+            Stuff::Leaf => const { &row(0.04, 6., 20., 0.2, Gives) },
         }
     }
     pub const fn breaks(self) -> Breaks { self.bears().breaks }
@@ -65,6 +66,18 @@ impl Stuff {
         let b = self.bears();
         let k = 1. - (1. - b.hot) * (heat as f32 / ALIGHT as f32).min(1.);
         (b.pressed * k, b.pulled * k * if frail > 0 { BRITTLE } else { 1. })
+    }
+    /// How much of what it bears is asked of a joint, or of any place in a thing: over 1 it goes. `area` is how many grains there
+    /// are across it and `deep` how many it is thick the way it is bent; `presses` is the weight on it, less than nothing when
+    /// it hangs, `bends` that weight times how many grains to the side of it that lies, and `slides` what would shear it off.
+    #[allow(clippy::too_many_arguments)]
+    pub fn asked(self, heat: u8, frail: u8, area: f32, deep: f32, presses: f32, bends: f32, slides: f32) -> f32 {
+        let (pressed, pulled) = self.holds(heat, frail);
+        let area = area.max(1.);
+        let (n, m) = (presses / area, bends * 6. / (area * deep.max(1.)));
+        // What presses on it also keeps it from sliding.
+        let slid = (slides / area - n.max(0.) * 0.6) / pulled;
+        ((n + m) / pressed).max((m - n) / pulled).max(slid).max(0.)
     }
     /// What may lie on the middle of a slab of it one tile wide before that cracks through: `thick`, and held up at both ends
     /// `across` tiles apart. Its own weight is not in it.
@@ -92,6 +105,9 @@ mod tests {
         // Iron spans where stone does not, and twice as thick bears four times as much.
         let slab = |s: Stuff, t: f32| s.slab(t, 1., 0, 0);
         assert!(slab(Stuff::Iron, 0.1) > slab(Stuff::Wood, 0.1) && slab(Stuff::Wood, 0.1) > slab(Stuff::Stone, 0.1) && slab(Stuff::Stone, 0.1) > slab(Stuff::Ice, 0.1));
+        // Weight on it keeps a wall from tipping; hung out to the side by itself stone goes and timber does not.
+        let asked = |s: Stuff, presses: f32, bends: f32| s.asked(0, 0, 100., 10., presses, bends, 0.);
+        assert!(asked(Stuff::Stone, 20_000., 20_000.) < 1. && asked(Stuff::Stone, 0., 20_000.) > 1. && asked(Stuff::Wood, 0., 20_000.) < 1.);
         assert!((slab(Stuff::Stone, 0.2) / slab(Stuff::Stone, 0.1) - 4.).abs() < 0.01);
     }
 }
