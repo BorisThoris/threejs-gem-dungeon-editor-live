@@ -133,19 +133,6 @@ fn a_roof_comes_down_on_whoever_is_led_under_it() {
     assert!(w.stats.lives_lost <= 1 && w.ended_by.is_empty(), "{} {}", w.stats.lives_lost, w.ended_by);
 }
 
-#[test]
-fn probe() {
-    for oil in [false, true] { for pitch in [0., -0.7] {
-        let mut w = bare();
-        stands(&mut w, 9.5, 8.5);
-        if oil { w.lab_pour(Stuff::Oil, 9.5, 6.7); }
-        w.lab_blade();
-        comes(&mut w, 9.5, 6.5);
-        w.step(&Input { aim: Some(-std::f32::consts::FRAC_PI_2), pitch, attack: true, ..Default::default() });
-        for n in 0..60 { w.step(&Input { aim: Some(-std::f32::consts::FRAC_PI_2), pitch, ..Default::default() }); if n % 6 == 0 { let m = &w.mobs[0]; println!("probe oil {oil} pitch {pitch} {n} {:?} hot {} left {} hp {} fires {}", m.mode, m.body.hot, m.body.left, m.hp, w.fires.len()); } }
-    } }
-}
-
 /// `SEED=7 STYLE=arsonist WITHOUT=burn cargo test ... one_run -- --ignored --nocapture`: the same run as the sweep's, told step by
 /// step from `FROM` seconds on, or for the last twenty before it ends.
 #[test]

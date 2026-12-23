@@ -24,6 +24,8 @@ pub struct Fires {
     heap: Vec<u16>, looked: f32, had: usize,
     /// Where the floor has teeth: nobody stops there to do anything, or steps there to get away.
     teeth: Vec<bool>,
+    /// The way out from between the flames and somebody, and until when to keep to it.
+    slip: Option<(f32, f32)>,
     /// The heaps that are alight, or that somebody who is alight stands on.
     lit: Vec<u16>,
     /// A blow on its way: where it is aimed, how high, since when, and until when.
@@ -168,10 +170,10 @@ pub fn neck(w: &World, thing: usize) -> f32 {
     let mut rows = std::collections::BTreeMap::<(u16, i32), (u32, u32)>::new();
     for (s, slot) in p.body.skin.iter().zip(&gem_matter::plan(f).slots) { let r = rows.entry((slot.part as u16, (slot.at.2 / 0.12).floor() as i32)).or_default(); r.0 += 1; r.1 += s.held as u32; }
     let most = rows.values().map(|r| r.0).max().unwrap_or(0);
-    rows.values().filter(|r| r.0 * 2 > most).map(|r| r.1 as f32 / r.0 as f32).fold(1., f32::min)
+    rows.values().filter(|r| r.0 * 8 > most).map(|r| r.1 as f32 / r.0 as f32).fold(1., f32::min)
 }
 /// Another blow or two and it goes.
-const NEARLY: f32 = 0.45;
+const NEARLY: f32 = 0.55;
 
 pub(super) fn errands(h: &mut Habits, w: &World, out: &mut Vec<Errand>) {
     let p = &w.player;
@@ -436,8 +438,18 @@ fn careful(fire: &mut Fires, w: &World, i: &mut Input) {
     if n < 0.05 { return; }
     let a = i.my.atan2(i.mx);
     let ok = |a: f32| [0.35, 0.7].iter().all(|d| { let (x, y) = (p.x + a.cos() * d, p.y + a.sin() * d); stands(&w.floor, x, y) && !fire.bad(w, x, y) && !fire.bites(w, x, y) });
+    if let Some((b, until)) = fire.slip { if w.time < until && ok(b) { (i.mx, i.my) = (b.cos() * n, b.sin() * n); return; } }
     let ahead = [0.35, 0.7].iter().any(|d| fire.bad(w, p.x + a.cos() * d, p.y + a.sin() * d));
     if !ahead { return; }
+    // Between the flames and somebody who is after the player: out from between them, not to and fro.
+    if let Some(m) = w.mobs.iter().filter(|m| hunts(m) && far(w, m.x, m.y) < 2.5).min_by(|a, b| far(w, a.x, a.y).total_cmp(&far(w, b.x, b.y))) {
+        let off = |a: f32| (p.x + a.cos() * 0.7 - m.x).hypot(p.y + a.sin() * 0.7 - m.y);
+        if let Some(b) = (0..16).map(|k| k as f32 * std::f32::consts::TAU / 16.).filter(|b| ok(*b)).max_by(|a, b| off(*a).total_cmp(&off(*b))) {
+            fire.slip = Some((b, w.time + 0.5));
+            (i.mx, i.my) = (b.cos() * n, b.sin() * n);
+            return;
+        }
+    }
     match [0.5, -0.5, 1., -1., 1.5, -1.5].into_iter().map(|k| a + k).find(|a| ok(*a)) { Some(a) => (i.mx, i.my) = (a.cos() * n, a.sin() * n), None => (i.mx, i.my) = (0., 0.) }
 }
 fn go(w: &World, i: &mut Input, t: (f32, f32)) { let a = way(w, t.0, t.1); (i.mx, i.my, i.sprint) = (a.cos(), a.sin(), true); }
