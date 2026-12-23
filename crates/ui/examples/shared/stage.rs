@@ -164,6 +164,17 @@ pub fn scenes() -> Vec<Scene> {
     w.lab_gear(1., true, true);
     (w.player.max_lives, w.player.lives, w.player.gems, w.player.oil) = (9, 6, 12, 70.);
     v.push(s("hud_gear", Some(w), false, vec![]));
+    // And at the most there is to say about its edge: bound, wet, everything there is kept for the next, and Draw to hand.
+    let crafted = || {
+        let mut w = base();
+        w.lab_edge(gem_matter::Stuff::Gem);
+        w.lab_edge(gem_matter::Stuff::Bile);
+        for (i, k) in gem_matter::Stuff::ALL.into_iter().filter(|k| k.hone().is_some()).enumerate() { w.lab_store(k, 600 - i as u16 * 110); }
+        (w.player.craft.power, w.player.ether) = (gem_core::powers::Power::Draw, 40.);
+        w
+    };
+    v.push(s("hud_edge", Some(crafted()), false, vec![]));
+    v.push(s("satchel_edge", Some(crafted()), true, { let mut k = vec![down(), ok()]; k.extend(vec![right(); 4]); k }));
 
     // The faces, and the marks a blow leaves on either side.
     for (name, who, lives, kind) in [("face_hurt", Delver::Vagrant, 2, Ev::Hurt), ("face_last", Delver::Pilgrim, 1, Ev::Hit), ("face_kill", Delver::Courier, 3, Ev::Kill), ("face_calm", Delver::Ratcatcher, 2, Ev::Step)] {

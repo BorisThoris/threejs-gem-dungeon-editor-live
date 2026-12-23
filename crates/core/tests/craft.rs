@@ -556,7 +556,3 @@ fn a_save_keeps_the_store_and_the_edge_and_an_old_one_still_loads() {
     let r = World::resume(&odd).expect("a strange one");
     assert!(r.player.craft.store.all().all(|k| k.1 <= STORE_HOLDS && k.0.hone().is_some()));
 }
-#[test]
-fn counts() {
-    for f in [Figure::Bonehand, Figure::Ironhand, Figure::Rat, Figure::Harrier, Figure::Cutpurse, Figure::Warden, Figure::Crate, Figure::Pillar, Figure::ArmSword, Figure::DoorTimber] { println!("{f:?}: {}", plan(f).slots.len()); }
-}

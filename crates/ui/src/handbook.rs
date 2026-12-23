@@ -35,7 +35,9 @@ fn traits(s: Stuff) -> String {
     if bank::slick(s) { t.push("Slick underfoot."); }
     if bank::sears(s) { t.push("Sets light to what it touches."); }
     if k.tinder >= 0.8 { t.push("Burns at a touch."); } else if k.tinder > 0. { t.push("Burns."); } else if k.flow.is_none() && !bank::sears(s) { t.push("Does not burn."); }
-    t.join(" ")
+    let mut t = t.join(" ");
+    if let Some(h) = s.hone() { t += &format!(" As an edge: {}.", h.says); }
+    t
 }
 /// The whole page, and how many of its meetings are still to be found out.
 fn page(s: Stuff, known: &Learnt) -> (String, usize) {
