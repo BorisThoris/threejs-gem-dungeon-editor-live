@@ -132,8 +132,17 @@ impl Scene {
         for p in &w.props {
             let t = &w.floor.things[p.thing];
             let Some((f, _)) = stance(t).filter(|_| !t.gone && s.cam.sees([t.x, t.y, 0.6], 1.6)) else { continue };
+            out.load = Some(w.roof_on(p.thing));
             out.body(PROPS | p.thing as u32, f, &p.body, foot(t, s.level), 0., 0., |parts, _| { stand(t, p.sunk, parts); });
+            out.load = None;
         }
+        // Nobody has touched these, and what is on them may have shifted all the same.
+        if out.looks_at_load() { for (i, t) in w.floor.things.iter().enumerate().filter(|(i, t)| bears_roof(w, *i, t) && s.cam.sees([t.x, t.y, 0.6], 1.6)) {
+            let Some((f, _)) = stance(t) else { continue };
+            out.load = Some(w.roof_on(i));
+            out.body(PROPS | i as u32, f, &Body::whole(f), foot(t, s.level), 0., 0., |parts, _| { stand(t, 0., parts); });
+            out.load = None;
+        } }
         // Half out of the ice.
         for z in w.secrets.frozen.iter().filter(|z| s.cam.sees([z.at.0, z.at.1, 0.2], 1.)) {
             let Some(what) = put_by(s, z.what) else { continue };
@@ -248,6 +257,9 @@ impl Scene {
         for t in f.things.iter().filter(|t| hid(t)) { mix(&mut self.keys[t.room], 53 + t.id as u64); }
         for t in &f.things { mix(&mut self.keys[t.room], t.gone as u64 | (t.on as u64) << 1 | (t.state.min(3) as u64) << 2 | (t.n as u64 & 255) << 4 | ((veins && t.kind == ThingKind::Vein) as u64) << 12 | (t.id as u64) << 16); }
         if let Some(w) = s.world { for p in &w.props { mix(&mut self.keys[f.things[p.thing].room], 91 + p.thing as u64); } }
+        // The lens draws some of them by themselves.
+        let load = out.looks_at_load();
+        if load { for k in &mut self.keys { mix(k, 113); } }
         for t in &self.stumps { let r = f.room_of(t.0, t.1).max(0) as usize; mix(&mut self.keys[r], 77); }
         self.look_about(s);
         let (ex, ey) = (s.cam.eye[0], s.cam.eye[1]);
@@ -258,7 +270,7 @@ impl Scene {
             let round = (r.w as f32).hypot(r.h as f32) * 0.5;
             if (mid[0] - ex).hypot(mid[1] - ey) - round > s.cam.reach() { continue; }
             out.room(i, self.keys[i], unseen[i] < 0.6, |to| {
-                for (_, t) in f.things.iter().enumerate().filter(|(k, t)| t.room == i && !hid(t) && s.world.is_none_or(|w| w.prop(*k).is_none())) { dress(t, s.level, veins, to); }
+                for (_, t) in f.things.iter().enumerate().filter(|(k, t)| t.room == i && !hid(t) && s.world.is_none_or(|w| w.prop(*k).is_none() && !(load && bears_roof(w, *k, t)))) { dress(t, s.level, veins, to); }
                 for (x, y, crate_) in stumps.iter().chain(&old) { if f.room_of(*x, *y).max(0) as usize == i { to.push(still(if *crate_ { Figure::CrateStump } else { Figure::BarrelStump }, [*x, *y, s.level.ground_at(*x, *y)], 0.)); } }
             });
         }
@@ -643,6 +655,8 @@ fn item(s: &Shot, n: usize) -> Figure {
 }
 
 /// How a thing looks while it does nothing, or nothing yet.
+/// Whole, and with a roof on it.
+fn bears_roof(w: &World, i: usize, t: &Thing) -> bool { !t.gone && gem_core::map::holds_roof(t.kind) && w.prop(i).is_none() && w.roof_on(i) > 0. }
 fn dress(t: &Thing, level: &Level, veins: bool, to: &mut Vec<Pose>) {
     use ThingKind::*;
     let at = [t.x, t.y, foot(t, level)];

@@ -10,7 +10,7 @@ use crate::gpu::Gpu;
 use wgpu::{BindGroup, Texture};
 use bytemuck::{Pod, Zeroable};
 use crate::lens;
-use gem_core::ether::{Body, Grain, Mind, Skin};
+use gem_core::ether::{Body, Grain, Mind};
 use gem_core::inspect::Lens;
 use gem_core::map::DOOR_H;
 use gem_core::{Ev, Event, tuning::DT};
@@ -54,7 +54,8 @@ struct Item { f: Figure, parts: (u32, u32), mid: V, r: f32, skin: u32, flash: f3
 struct Set { seen: bool, key: u64, items: Vec<Item>, parts: Vec<Part>, /// The parts as they go to the card.
     bones: Vec<[f32; 4]> }
 /// A touched body's row: where it is in `skins`, how long it is, the body's `rev` when sent, and when it was last drawn.
-struct Row { id: u32, at: u32, len: u32, rev: u32, used: u64 }
+struct Row { id: u32, at: u32, len: u32, rev: u32, used: u64, /// What was on it when it was last coloured.
+    load: f32 }
 
 const WIDE: u32 = 2048;
 const BONE_ROWS: u32 = 32;
@@ -78,6 +79,8 @@ pub struct Grains {
     figs: Vec<Option<Fig>>, slots: Vec<[u32; 4]>, sent: usize,
     rooms: Vec<Set>, items: Vec<Item>, parts: Vec<Part>, bones: Vec<[f32; 4]>, heads: Vec<[u32; 4]>,
     rows: Vec<Row>, skins: Vec<u32>, wanted: Vec<(Item, f32)>, dirty: Vec<u32>, card: Option<Card>, frame: u64, had_bones: Vec<u8>, had_heads: Vec<u8>,
+    /// How much of a roof the next thing has on it, if it is one that stands; no lens but one asks.
+    pub load: Option<f32>,
     /// How wet the next body is, 0 to 1.
     pub wet: f32,
     /// How many grains the bodies and props come to.
@@ -124,6 +127,7 @@ impl Grains {
         for b in &mut self.blows { b.1 += dt; }
         self.blows.retain(|b| b.1 < RIPPLE);
     }
+    pub fn looks_at_load(&self) -> bool { self.lens == Lens::Load }
     pub fn blow(&mut self, e: &Event, ground: f32) {
         if matches!(e.kind, Ev::Hit | Ev::Shed) && self.blows.len() < 8 { self.blows.push((V(e.x, e.y, ground + if e.h > 0. { e.h } else { 1. }), 0.)); }
     }
@@ -206,7 +210,7 @@ impl Grains {
                 for r in &self.rows { if r.at >= at + need { break; } at = at.max(r.at + r.len.div_ceil(WIDE) * WIDE); }
                 let own = if id & (HELD | WHOLE) == HELD { 0 } else { HELD_ROWS };
                 if at + need > (SKIN_ROWS - own) * WIDE { return None; }
-                self.rows.push(Row { id, at, len, rev: 0, used: 0 });
+                self.rows.push(Row { id, at, len, rev: 0, used: 0, load: 0. });
                 self.rows.len() - 1
             }
         };
@@ -221,15 +225,18 @@ impl Grains {
         let at = self.rows[i].at;
         if self.rows[i].rev == 0 {
             self.rows[i].rev = 1;
-            self.paint(f, &[], at);
+            // Whoever walks bears nothing but himself.
+            let stands = !p.slots.iter().any(|s| s.zone == gem_matter::Zone::Head);
+            self.paint(f, &Body::whole(f), at, stands.then_some(0.));
         }
         at
     }
     /// Every grain of a figure as the lens has it. All of them each time: what one is coloured by may be its neighbours.
-    fn paint(&mut self, f: Figure, skin: &[Skin], at: u32) {
+    fn paint(&mut self, f: Figure, body: &Body, at: u32, load: Option<f32>) {
         self.fig(f);
+        let skin = &body.skin[..];
         let (p, to) = (plan(f), &self.figs[f as usize].as_ref().expect("made above").to);
-        let all = lens::whole(self.lens, p, skin);
+        let all = if self.lens == Lens::Load { Some(load.map_or_else(|| vec![lens::PLAIN; p.slots.len()], |k| gem_core::shards::strains(f, body, k).into_iter().map(lens::ramp).collect())) } else { lens::whole(self.lens, p, skin) };
         for (j, k) in to.iter().enumerate() {
             let c = all.as_ref().map_or_else(|| lens::grain(self.lens, p, skin, j), |a| a[j]);
             let held = skin.get(j).is_none_or(|s| s.held);
@@ -242,9 +249,11 @@ impl Grains {
         let skin = &body.skin;
         let Some(i) = self.row(id, skin.len() as u32) else { return u32::MAX };
         let (at, since) = (self.rows[i].at, self.rows[i].rev);
-        if since != body.rev || since == 0 {
-            self.rows[i].rev = body.rev.max(1);
-            if self.lens != Lens::Off && id & (HELD | WHOLE) != HELD { self.paint(f, skin, at); return at; }
+        let load = self.load.filter(|_| self.lens == Lens::Load);
+        let shifts = (load.unwrap_or(0.) - self.rows[i].load).abs() > 0.03;
+        if since != body.rev || since == 0 || shifts {
+            (self.rows[i].rev, self.rows[i].load) = (body.rev.max(1), load.unwrap_or(0.));
+            if self.lens != Lens::Off && id & (HELD | WHOLE) != HELD { self.paint(f, body, at, load); return at; }
             self.fig(f);
             let fig = self.figs[f as usize].as_ref().expect("made above");
             // Only what changed since it was last sent: a blow touches a few blocks of a body, not all of it.

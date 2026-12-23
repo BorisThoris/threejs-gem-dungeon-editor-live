@@ -545,6 +545,8 @@ pub mod minds {
     /// On fire: how far off it sees water, and how fast it goes there.
     pub const WATER_SEEN: f32 = 7.;
     pub const BURNS_RUNS: f32 = 4.8;
+    /// How fast somebody at rest gets out from under a roof that cracks.
+    pub const STEPS_OUT: f32 = 2.4;
     /// Furniture: from how far it is seen to have a club in it, from how near it is broken up, how long that takes, how long it
     /// tries to get there, how long until it looks again, and how many grains it takes.
     pub const CLUB_SEEN: f32 = 6.;
@@ -625,7 +627,7 @@ pub mod frame {
     /// by its own place; and what is left of it where the roof had to be shored up.
     pub const MARGIN: f32 = 2.4;
     pub const EVEN: f32 = 0.15;
-    pub const SHORED: f32 = 0.35;
+    pub const SHORED: f32 = 0.55;
     /// The same for a pillar: what it was made for is so much of what crushes it.
     pub const SAFE: f32 = 0.25;
     /// How far past the mark each round goes, how many rounds there are in a step, and in the first reckoning at most.

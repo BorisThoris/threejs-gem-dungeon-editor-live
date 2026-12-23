@@ -232,6 +232,8 @@ fn a_slip_tells_the_truth() {
         w.mobs.clear();
         let (h, t) = (w.secrets.hollows[k].clone(), w.floor.things[s.thing].clone());
         w.floor.things[s.thing].gone = true;
+        // A roof that comes down for want of it would have the last word.
+        w.building.rests.retain(|r| r.on != gem_core::support::On::Thing(s.thing));
         put(&mut w, t.x + 0.1, t.y, (t.x, t.y));
         wait(&mut w, 0.3);
         let r = &w.floor.rooms[h.room];

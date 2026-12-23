@@ -68,16 +68,41 @@ fn it_is_the_same_every_time() {
     assert!(a.len() > 5 && a == play());
 }
 
+/// What is left of a thing that filled a gap one tile wide shuts nobody in, wherever it was cut, and whether they go on hitting
+/// it or only lean on it.
+#[test]
+fn a_stump_never_shuts_a_way() {
+    let mut longest = 0;
+    for kind in [ThingKind::Pillar, ThingKind::Statue, ThingKind::Post] { for pitch in [0.1f32, -0.2, -0.4, -0.6] { for side in [-0.2f32, 0., 0.2] { for hits in [false, true] {
+        let mut w = lab();
+        for y in 1..w.floor.h - 1 { if y != 7 { let i = w.floor.idx(8.5, y as f32 + 0.5); w.floor.tiles[i] = Tile::Wall; } }
+        for t in &mut w.floor.things { t.gone |= is_breakable(t.kind); }
+        w.floor.add_thing(kind, 8.5, 7.5, 0);
+        let i = w.floor.things.len() - 1;
+        (w.player.x, w.player.y) = (7.3, 7.5);
+        for n in 0..30 * 50 { if w.floor.things[i].gone { break; } w.player.lives = 9; w.step(&Input { aim: Some(0.), pitch, attack: n % 50 == 0, ..Default::default() }); }
+        assert!(w.floor.things[i].gone);
+        for _ in 0..240 { w.player.lives = 9; w.step(&Input { aim: Some(0.), ..Default::default() }); }
+        let mut n = 0;
+        while w.player.x < 9.5 && n < 1200 { w.player.lives = 9; w.step(&Input { mx: 1., my: (7.5 + side - w.player.y).clamp(-1., 1.) * 0.5, aim: Some(0.), pitch: -0.6, attack: hits && n % 50 == 49, ..Default::default() }); n += 1; }
+        assert!(w.player.x >= 9.5, "{kind:?} cut at {pitch}, {side} to the side, hits {hits}");
+        longest = longest.max(n);
+    } } } }
+    println!("{longest} steps at most");
+    assert!(longest < 900);
+}
+
 /// A bomb between four pillars is as much as there can be at once.
 #[test]
 fn there_are_never_too_many() {
     let mut w = lab();
     for (x, y) in [(7.5, 6.5), (9.5, 6.5), (7.5, 8.5), (9.5, 8.5)] { w.lab_pillar(x, y); }
     w.lab_bomb(8.5, 7.5);
+    let roof = w.floor.ceil_at(8.5, 7.5);
     let (mut most, mut high) = (0, 0f32);
     for _ in 0..900 { w.player.lives = 9; w.step(&Input::default()); most = most.max(shards(&w).count()); high = shards(&w).map(|l| l.at.2).fold(high, f32::max); }
-    // The stone under the roof starts out this high; nothing is thrown over that.
-    assert!(high < 2.5, "one flew {high} up");
+    // The roof itself comes down too, and that starts out as high as it was; nothing is thrown over that.
+    assert!(high < roof + 0.05, "one flew {high} up");
     println!("{most} at most, {} after, {} moving", shards(&w).count(), shards(&w).filter(|l| !l.rests).count());
     assert!(most <= MOST && shards(&w).all(|l| l.rests));
     sound(&w);
