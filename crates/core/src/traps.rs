@@ -140,9 +140,9 @@ impl World {
             n > all * FINDS
         });
         let (px, py) = (self.player.x, self.player.y);
-        if (px - x).abs() < 0.55 && (py - y).abs() < 0.55 && find(px, py) { self.hurt("the floor's own spikes", x, y); }
+        if (px - x).abs() < 0.55 && (py - y).abs() < 0.55 && self.level_with(x, y) && find(px, py) { self.hurt("the floor's own spikes", x, y); }
         let mut mobs = std::mem::take(&mut self.mobs);
-        for m in mobs.iter_mut().filter(|m| !m.gone && m.mode != Mode::Dead && (m.x - x).abs() < 0.6 && (m.y - y).abs() < 0.6 && find(m.x, m.y)) { self.trap(m, true); }
+        for m in mobs.iter_mut().filter(|m| !m.gone && m.mode != Mode::Dead && (m.x - x).abs() < 0.6 && (m.y - y).abs() < 0.6 && self.mob_treads(m, x, y) && find(m.x, m.y)) { self.trap(m, true); }
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
     }
