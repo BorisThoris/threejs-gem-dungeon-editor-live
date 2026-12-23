@@ -1,6 +1,7 @@
 //! The briar: what it feels and what it does not, that it never leaves its place or bars the way, and what ends it.
 
 use gem_core::beings::nature;
+use gem_core::ether::Mind;
 use gem_core::map::{Floor, MobKind, Options, RoomKind, SOLID};
 use gem_core::tuning::changes::briar::*;
 use gem_core::*;
@@ -249,12 +250,11 @@ fn what_grows_again_grows_out_of_it() {
         let mut w = with();
         w.equip(Weapon::Axe);
         wait(&mut w, 1.);
-        for _ in 0..2 { w.player.ready_at = 0.; for k in 0..60 { put(&mut w, (AT.0, AT.1 + 1.5)); step(&mut w, Input { aim: Some(-std::f32::consts::FRAC_PI_2), attack: k == 0, pitch, ..Default::default() }); } }
+        // Its own pieces climb back as everybody's do, into any gap. They are taken out of the air: here is only what it grows.
+        for _ in 0..2 { w.player.ready_at = 0.; for k in 0..60 { put(&mut w, (AT.0, AT.1 + 1.5)); step(&mut w, Input { aim: Some(-std::f32::consts::FRAC_PI_2), attack: k == 0, pitch, ..Default::default() }); w.grains.retain(|g| g.mind != Mind::Fly); } }
         if briar(&w).mode == Mode::Dead || briar(&w).body.skin.is_empty() { continue; }
         tried += 1;
         put(&mut w, (3.5, 11.));
-        // Its own pieces climb back as everybody's do, into any gap: here is only what it grows.
-        w.grains.clear();
         let was = loose(&w);
         for _ in 0..12 { wait(&mut w, 1.); let now = loose(&w); assert!(now.0 <= was.0, "{pitch}: {now:?}, {was:?} before"); }
         println!("{pitch}: {was:?} and then {:?}", loose(&w));
