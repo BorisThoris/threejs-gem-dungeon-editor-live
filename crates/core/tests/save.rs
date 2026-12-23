@@ -1,0 +1,308 @@
+//! A run put away and taken up again is the same run: not nearly, but to the last bit, for as long as anybody plays on.
+
+use gem_core::bot::Bot;
+use gem_core::map::*;
+use gem_core::stress::Load;
+use gem_core::tries::{Aim, Harm, Put};
+use gem_core::tuning::{DT, EYE_H, ether::GRAINS_MAX};
+use gem_core::*;
+use gem_matter::{Stuff, V, Zone};
+use std::time::Instant;
+
+fn unpacked(w: &World, what: &str) -> World {
+    let r = World::save_unpack(&w.save_pack()).0.unwrap_or_else(|| panic!("{what}: it does not read what it wrote; audit says {:?}", w.audit()));
+    if let Some(d) = w.save_differs(&r) { panic!("{what}: read back otherwise, at {d}"); }
+    r
+}
+fn told(w: &World) -> Vec<(Ev, [u32; 4], u64, Option<MobKind>)> { w.events.iter().map(|e| (e.kind, [e.x, e.y, e.n, e.h].map(f32::to_bits), e.cells, e.mob)).collect() }
+/// One step of a run and of those taken up from it.
+fn step(w: &mut World, others: &mut [World], i: &Input, k: u32, what: &str) {
+    w.events.clear();
+    w.step(i);
+    for (n, o) in others.iter_mut().enumerate() {
+        o.events.clear();
+        o.step(i);
+        assert_eq!(told(w), told(o), "{what}, the {n}th taken up, {k} steps on: something else happened. {:?}", w.save_differs(o));
+        if k.is_multiple_of(40) && let Some(d) = w.save_differs(o) { panic!("{what}, the {n}th taken up, {k} steps on: {d}"); }
+        if k.is_multiple_of(200) && let Err(e) = o.audit() { panic!("{what}, {k} steps on: {e}"); }
+    }
+}
+fn plays_on(mut w: World, seconds: f32, what: &str, mut plays: impl FnMut(&World, u32) -> Input) -> World {
+    let mut r = [unpacked(&w, what)];
+    for k in 0..(seconds / DT) as u32 { let i = plays(&w, k); step(&mut w, &mut r, &i, k, what); }
+    if let Some(d) = w.save_differs(&r[0]) { panic!("{what}, at the end: {d}"); }
+    w
+}
+
+/// What may be going on when somebody closes the window. A puzzle half done, which the bot leaves alone, is in the set-ups.
+const MOMENTS: [&str; 11] = ["a fight", "fires", "pieces in the air", "grains on their way", "a door half open", "an arena", "somebody down", "a body cut", "on the stairs", "the Crown", "another cycle"];
+fn now(w: &World) -> [bool; 11] {
+    [
+        w.mobs.iter().any(|m| matches!(m.mode, Mode::Windup | Mode::Attack)), !w.fires.is_empty(), w.lost.iter().any(|l| !l.rests), w.grains.iter().any(|g| g.mind == ether::Mind::Reel),
+        w.floor.doors.iter().any(|d| d.open > 0.1 && d.open < 0.9), w.arena.is_some(), w.mobs.iter().any(|m| m.mode == Mode::Down), w.mobs.iter().any(|m| !m.body.skin.is_empty() && m.mode != Mode::Dead),
+        w.phase == Phase::Descend, w.boss.as_ref().is_some_and(|b| b.beat > 0), w.cycle > 0,
+    ]
+}
+/// Plays a run; takes it up again at each new moment and every so often besides; and every one of those plays on beside it.
+fn along(mut w: World, greedy: bool, minutes: f32, crown: bool, seen: &mut [u32; 11]) -> (u32, f32) {
+    let what = format!("seed {} from floor {}", w.seed, w.depth);
+    let mut bot = Bot::new(greedy);
+    let (mut beside, mut ends, mut here): (Vec<World>, Vec<u32>, [bool; 11]) = (vec![], vec![], [false; 11]);
+    let (mut taken, mut next, mut played) = (0, 300, 0.);
+    for k in 0..(minutes * 60. / DT) as u32 {
+        let is = now(&w);
+        let new = (0..11).any(|m| is[m] && !here[m]);
+        if (new || k >= next) && beside.len() < 4 && w.player.lives > 0 {
+            let text = w.save();
+            let r = World::resume(&text).unwrap_or_else(|| panic!("{what}, step {k}: not a save. {:?}", w.audit()));
+            if let Some(d) = w.save_differs(&r) { panic!("{what}, step {k}: read back otherwise, at {d}"); }
+            for m in 0..11 { if is[m] { here[m] = true; seen[m] += 1; } }
+            beside.push(r);
+            // The first is played to the end, and the others for two minutes.
+            ends.push(if taken == 0 { u32::MAX } else { k + (120. / DT) as u32 });
+            taken += 1;
+            next = k + (25. / DT) as u32;
+        }
+        let i = bot.play(&w);
+        step(&mut w, &mut beside, &i, k, &what);
+        played += beside.len() as f32 * DT;
+        for n in (0..ends.len()).rev() { if ends[n] <= k { ends.remove(n); beside.remove(n); } }
+        match w.phase {
+            Phase::Crossroads => for w in beside.iter_mut().chain([&mut w]) { if crown { w.face_crown() } else { w.continue_cycle() } },
+            Phase::Won | Phase::Lost => break,
+            _ => {}
+        }
+    }
+    if matches!(w.phase, Phase::Won | Phase::Lost) { assert_eq!(w.save(), "", "{what}: there is nothing to go back to"); }
+    (taken, played)
+}
+
+#[test]
+fn it_plays_on_the_same() {
+    let threads: Vec<_> = (0..4).map(|t| std::thread::spawn(move || {
+        let (mut seen, mut taken, mut played) = ([0; 11], 0, 0.);
+        let mut run = |w: World, minutes: f32, crown: bool| { let (n, s) = along(w, true, minutes, crown, &mut seen); taken += n; played += s; };
+        for seed in (0..8).filter(|s| s % 4 == t) { run(World::new(seed * 7919 + 5, Delver::ALL[seed as usize % Delver::ALL.len()]), 6., true); }
+        // The Crown Chamber, and a second time round.
+        let mut w = World::new(t, Delver::ALL[0]);
+        (w.phase, w.player.weapon) = (Phase::Crossroads, Weapon::Axe);
+        w.player.weapons.push(Weapon::Axe);
+        let mut again = w.clone();
+        w.face_crown();
+        run(w, 3., true);
+        again.continue_cycle();
+        run(again, 3., false);
+        (seen, taken, played)
+    })).collect();
+    let (mut seen, mut taken, mut played) = ([0; 11], 0, 0.);
+    for t in threads { let (s, n, p) = t.join().unwrap(); for k in 0..11 { seen[k] += s[k]; } taken += n; played += p; }
+    println!("taken up {taken} times, and played on for {:.0} minutes together", played / 60.);
+    for (m, n) in MOMENTS.iter().zip(seen) { println!("  {n:>3} times: {m}"); }
+    let never: Vec<_> = MOMENTS.iter().zip(seen).filter(|m| m.1 == 0).map(|m| m.0).collect();
+    assert!(never.is_empty(), "never taken up in {never:?}");
+}
+
+fn aim(w: &World, x: f32, y: f32, h: f32) -> Aim { let eye = V(w.player.x, w.player.y, EYE_H); Aim { eye, dir: (V(x, y, h) - eye).norm(), spot: (x, y), room: Some((x, y)) } }
+/// Walks about and hits what is there.
+fn about(k: u32) -> Input { Input { mx: (k as f32 / 40.).cos(), my: (k as f32 / 40.).sin(), attack: k % 50 == 10, shove: k % 170 == 90, use_: k % 90 == 60, aim: Some(k as f32 / 60.), ..Default::default() } }
+
+#[test]
+fn nothing_is_forgotten() {
+    let (mut done, mut wrong) = (0, vec![]);
+    let mut on = |what: &str, w: World, is: &dyn Fn(&World) -> bool| { if !is(&w) { wrong.push(what.to_string()); } plays_on(w, 25., what, |_, k| about(k)); done += 1; };
+    // A barrel with a hole in it, which runs out; one with oil; a wall with marks; a creeper alight.
+    let mut w = World::lab(3);
+    for (x, n) in [(5.5, 1), (8.5, 2)] { let a = aim(&w, x, 5.5, 0.4); w.lab_put(Put::Thing(ThingKind::Barrel, n), false, &a).unwrap(); }
+    w.step(&Input::default());
+    for x in [5.5, 8.5] { for h in [0.3, 0.4, 0.5] { let a = aim(&w, x, 5.5, h); let _ = w.lab_harm(Harm::Pierce, 3, 0., None, &a); } }
+    for _ in 0..30 { w.step(&Input::default()); }
+    on("a barrel with a hole", w, &|w| w.props.iter().any(|p| p.holds.is_some() && p.hole != (0., 0.)));
+    let mut w = World::lab(4);
+    let a = aim(&w, 9., 0., 1.2);
+    for _ in 0..4 { let _ = w.lab_harm(Harm::Blunt, 3, 0., None, &a); }
+    for k in 0..200 { w.step(&Input { mx: 0., my: -1., attack: k % 40 == 20, aim: Some(-1.57), ..Default::default() }); }
+    on("a chipped wall", w, &|w| !w.building.marked.is_empty());
+    for burns in [false, true] {
+        let mut w = World::lab_door(3, Biome::Timber);
+        let (f, p) = (w.player.face, (w.player.x, w.player.y));
+        if burns { let d = w.floor.doors.iter().min_by(|a, b| { let far = |d: &Door| (d.center().0 - p.0).hypot(d.center().1 - p.1); far(a).total_cmp(&far(b)) }).unwrap().tiles()[0]; (w.player.x, w.player.y) = w.floor.start; w.lab_light(d.0 as f32 + 0.5, d.1 as f32 + 0.5); }
+        for k in 0..240 { w.step(&Input { attack: !burns && k == 0, aim: Some(f), ..Default::default() }); }
+        on(if burns { "a door alight" } else { "a door that has been hit" }, w, &|w| !w.building.leaves.is_empty());
+    }
+    let mut w = World::lab_weak(1);
+    for k in 0..90 { w.step(&Input { attack: k % 40 == 10, aim: Some(w.player.face), ..Default::default() }); }
+    let f = w.player.face;
+    w.lab_bomb(w.player.x + f.cos() * 0.6, w.player.y + f.sin() * 0.6);
+    on("a bomb at a cracked wall", w, &|w| w.floor.things.iter().any(|t| t.kind == ThingKind::Bomb && t.on));
+    let mut w = World::lab(5);
+    for k in [ThingKind::Snare, ThingKind::Spikes, ThingKind::Sporecap, ThingKind::Cauldron] { assert!((0..60).any(|n| { let a = aim(&w, 3.5 + (n % 12) as f32, 4.5 + (n / 12) as f32, 0.2); w.lab_put(Put::Thing(k, 0), false, &a).is_ok() }), "{k:?}"); }
+    let cap = w.lab_cap(10.5, 8.5);
+    w.lab_beast(MobKind::Rat, 6.5, 5.5);
+    w.lab_beast(MobKind::Stoat, 11.5, 5.5);
+    w.step(&Input::default());
+    on("a snare, a cap and who runs into them", w, &|w| w.floor.things[cap].kind == ThingKind::Sporecap && w.mobs.len() >= 2);
+    // Ice, a flood and fire on water.
+    for l in Load::ALL.into_iter().filter(|l| *l != Load::All && *l != Load::Dust) { let mut w = World::lab(6); w.lab_load(l); for _ in 0..40 { w.step(&Input::default()); } on(l.name(), w, &|w| !w.pools.cells.is_empty() || !w.mobs.is_empty()); }
+    let mut w = World::lab_room(2, made::Made::Overgrown);
+    let at = w.growth.cells[w.growth.cells.len() / 2].at;
+    let (x, y) = w.growth.spot(at);
+    w.lab_light(x, y);
+    for _ in 0..30 { w.step(&Input::default()); }
+    on("a creeper alight", w, &|w| !w.fires.is_empty() && !w.growth.cells.is_empty());
+    // Somebody who has lost an arm, with his sword on the floor; plates, a cracked lantern and a burning blade on you.
+    let mut w = World::lab(7);
+    w.mobs.clear();
+    // He lies in a heap until he is woken, and then he is up in a second or so.
+    let a = aim(&w, 9.5, 5., 0.);
+    let _ = w.lab_put(Put::Mob(MobKind::Bonehand, true), true, &a);
+    for _ in 0..90 { w.player.lives = 9; w.step(&Input::default()); }
+    (w.mobs[0].hp, w.mobs[0].max_hp) = (90, 90);
+    (w.player.x, w.player.y) = (w.mobs[0].x, w.mobs[0].y + 1.5);
+    w.lab_gear(0.4, true, true);
+    w.lab_blade();
+    for _ in 0..40 {
+        w.step(&Input::default());
+        if !w.lost.is_empty() { break; }
+        // He is mostly gaps: the eyes go up and down him until they meet something.
+        let (x, y) = (w.mobs[0].x, w.mobs[0].y);
+        for h in 1..16 { let a = aim(&w, x, y, h as f32 * 0.1); if w.lab_harm(Harm::Cut, 3, 1.2, Some(Zone::ArmR), &a).is_ok() { break; } }
+    }
+    on("a guard without his arm", w, &|w| !w.lost.is_empty() && w.player.gear.plates.is_some() && w.player.gear.cracked && w.mobs.iter().any(|m| !m.body.skin.is_empty()));
+    let mut w = World::lab(8);
+    w.mobs.clear();
+    let warden = w.lab_beast(MobKind::Warden, 9.5, 5.5);
+    w.step(&Input::default());
+    for _ in 0..11 { let a = aim(&w, 9.5, 5.5, 1.2); let _ = w.lab_harm(Harm::Blunt, 2, 0., None, &a); for _ in 0..8 { w.step(&Input::default()); } }
+    on("the Warden, hurt", w, &|w| w.mobs.iter().any(|m| m.id == warden && !m.body.skin.is_empty()));
+    // Everybody at once.
+    let mut w = World::lab(9);
+    w.mobs.clear();
+    for (n, k) in tries::MOBS.into_iter().enumerate() { let a = aim(&w, 3.5 + (n % 6) as f32 * 2., 3.5 + (n / 6) as f32 * 2., 1.); let _ = w.lab_put(Put::Mob(k, n % 2 == 0), true, &a); }
+    w.player.lives = 90;
+    on("everybody", w, &|w| w.mobs.len() > 10);
+    // A memory puzzle half done; an arena running; every other kind of room there is, and every made one.
+    use RoomKind::*;
+    for k in [Treasure, Shop, Shrine, Vault, Arena, Memory, Ledger, Trap, Boss] {
+        let mut w = World::lab_kind(2, k);
+        let l = w.floor.things.iter().find(|t| t.kind == ThingKind::Lectern).map(|t| (t.x, t.y));
+        if let (Memory, Some((x, y))) = (k, l) {
+            for (dx, dy) in [(0., 0.9), (0.9, 0.), (-0.9, 0.), (0., -0.9)] {
+                if w.memory.is_some() || !w.floor.tile(x + dx, y + dy).open() { continue; }
+                (w.player.x, w.player.y) = (x + dx, y + dy);
+                for n in 0..30 { w.step(&Input { use_: n == 5, aim: Some(f32::atan2(-dy, -dx)), ..Default::default() }); }
+            }
+        } else { for n in 0..240 { w.step(&about(n)); } }
+        on(&format!("a room: {k:?}"), w, &|w| k != Memory || w.memory.is_some());
+    }
+    for m in made::Made::ALL { let mut w = World::lab_room(2, m); for n in 0..60 { w.step(&about(n)); } on(&format!("{m:?}"), w, &|_| true); }
+    println!("{done} set-ups");
+    assert!(wrong.is_empty(), "these do not stand as they say: {wrong:?}");
+}
+
+fn a_run(seed: u32, seconds: f32) -> World {
+    let (mut w, mut bot) = (World::new(seed, Delver::ALL[0]), Bot::new(true));
+    while w.time < seconds { let i = bot.play(&w); w.step(&i); w.events.clear(); w.player.lives = w.player.lives.max(2); }
+    w
+}
+
+#[test]
+fn a_damaged_save_is_no_save() {
+    let w = a_run(5, 60.);
+    let text = w.save();
+    assert!(World::resume(&text).is_some());
+    let mut r = rng::Rng::new(9);
+    for k in 0..600 {
+        let n = if k < 40 { text.len() - 1 - k } else { r.int(0, text.len() as i32 - 1) as usize };
+        assert!(World::resume(&text[..n]).is_none(), "cut to {n} of {}", text.len());
+    }
+    for k in 0..1500 {
+        let at = if k < 60 { k } else { r.int(0, text.len() as i32 - 1) as usize };
+        let mut b = text.clone().into_bytes();
+        b[at] = if b[at] == b'7' { b'8' } else { b'7' };
+        assert!(World::resume(std::str::from_utf8(&b).unwrap()).is_none(), "another letter at {at}");
+    }
+    assert!(World::resume(&format!("{text}x")).is_none() && World::resume(&text.replace("gem2 ", "gem3 ")).is_none());
+}
+
+/// Whoever writes his own save, with the right sum under it, gets a world that can be played or none.
+#[test]
+fn a_forged_save_does_no_harm() {
+    let threads: Vec<_> = (0..4u32).map(|t| std::thread::spawn(move || {
+        let w = match t { 0 => a_run(5, 60.), 1 => { let mut w = World::lab(7); w.lab_guard(9.5, 5.5, true); for _ in 0..5 { w.step(&Input::default()); } w }, 2 => World::lab_kind(2, RoomKind::Memory), _ => { let mut w = World::new(3, Delver::ALL[1]); w.phase = Phase::Crossroads; w.face_crown(); for n in 0..600 { w.step(&about(n)); } w } };
+        let packed = w.save_pack();
+        assert!(World::save_unpack(&packed).0.is_some());
+        let (mut r, mut taken, mut none) = (rng::Rng::new(31 + t), 0, 0);
+        for k in 0..1200 {
+            let mut b = packed.clone();
+            for _ in 0..r.int(1, 3) {
+                // Most of it is the floor's tiles; what is worth lying about is at both ends.
+                let far = if k % 3 == 0 { b.len() } else { 6000.min(b.len()) } as i32;
+                let at = r.int(0, far - 1) as usize;
+                let at = if k % 3 == 1 { b.len() - 1 - at } else { at };
+                b[at] = [0, 1, 2, 127, 128, 255, b[at] ^ 1, b[at].wrapping_add(1)][r.int(0, 7) as usize];
+            }
+            if k % 40 == 0 { b.truncate(r.int(0, b.len() as i32 - 1) as usize); }
+            match World::save_unpack(&b).0 { None => none += 1, Some(mut w) => { taken += 1; for n in 0..90 { w.step(&about(n)); } } }
+        }
+        (taken, none)
+    })).collect();
+    for t in threads { let (taken, none) = t.join().expect("no lie makes it fall over"); println!("{taken} lies that make a world, {none} that do not"); assert!(none > 100); }
+}
+
+#[test]
+fn an_old_save_gives_the_start_of_its_floor() {
+    let w = a_run(5, 60.);
+    let start = World::resume(w.checkpoint()).expect("a line of before");
+    assert_eq!((start.time, start.checkpoint()), (0., w.checkpoint()));
+    // The same line, from a build whose world has another shape.
+    let text = w.save();
+    let words: Vec<&str> = text.splitn(5, ' ').collect();
+    let of = "0123456789abcdef";
+    let sum = [of, words[3], words[4]].iter().flat_map(|s| s.bytes()).fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3));
+    let old = World::resume(&format!("gem2 {of} {sum:016x} {} {}", words[3], words[4])).expect("it still says where the floor began");
+    assert_eq!(start.save_differs(&old), None);
+    assert!(World::resume(&format!("gem2 {of} {} {} {}", words[2], words[3], words[4])).is_none(), "its sum is wrong");
+    assert_eq!(World::lab(3).save(), "", "the lab is not saved");
+}
+
+/// What it takes: the letters of it, and the time to write it and to read it.
+#[test]
+fn a_save_is_small_and_quick() {
+    let mut wrecked = World::lab(6);
+    wrecked.lab_load(Load::Guards);
+    wrecked.lab_load(Load::BurningOil);
+    wrecked.player.lives = 90;
+    for k in 0..900 { wrecked.step(&about(k)); }
+    // A whole floor of it: as many grains as there may be, no two alike, every wet place there is room for, and the Warden and
+    // some guards with not a place on them as it was made.
+    let mut worst = a_run(5, 120.);
+    let mut r = rng::Rng::new(4);
+    let open: Vec<(f32, f32)> = (0..worst.floor.h * 2).flat_map(|y| (0..worst.floor.w * 2).map(move |x| (x as f32 / 2. + 0.2, y as f32 / 2. + 0.2))).filter(|p| worst.floor.tile(p.0, p.1) == Tile::Floor).collect();
+    for p in open.iter().step_by(9) { worst.lab_pour(Stuff::Creeper, p.0, p.1); }
+    for p in &open { if worst.pools.cells.len() < 4090 { worst.lab_pour(Stuff::Oil, p.0, p.1); } }
+    worst.lab_beast(MobKind::Warden, worst.floor.start.0, worst.floor.start.1);
+    for _ in 0..4 { worst.lab_guard(worst.floor.start.0, worst.floor.start.1, true); }
+    let n = worst.mobs.len();
+    for m in &mut worst.mobs[n - 5..] { m.strip(&[Zone::Held]); for s in &mut m.body.skin { s.rgb = [r.int(0, 255) as u8, r.int(0, 255) as u8, r.int(0, 255) as u8]; } }
+    while worst.grains.len() < GRAINS_MAX {
+        let p = open[r.int(0, open.len() as i32 - 1) as usize];
+        let mut g = worst.grain_for_tools([Stuff::Bone, Stuff::Iron, Stuff::Cloth, Stuff::Wood][r.int(0, 3) as usize]);
+        (g.x, g.y, g.h, g.worth, g.rgb) = (p.0 + r.between(0., 0.2), p.1 + r.between(0., 0.2), r.between(0.1, 1.), r.between(0., 0.1), [r.int(60, 200) as u8, r.int(60, 200) as u8, 90]);
+        worst.grains.push(g);
+    }
+    worst.player.lives = 90;
+    for k in 0..20 { worst.step(&about(k)); }
+    for (what, w, most) in [("just begun", World::new(5, Delver::ALL[0]), 60_000), ("an ordinary floor", a_run(5, 120.), 120_000), ("a wrecked one", wrecked, 400_000), ("the worst", worst, 900_000)] {
+        let start = World::new(5, Delver::ALL[0]).checkpoint().to_string();
+        let ms = |f: &mut dyn FnMut()| (0..7).map(|_| { let t = Instant::now(); f(); t.elapsed().as_secs_f32() * 1e3 }).fold(f32::MAX, f32::min);
+        let (mut packed, mut text, mut read) = (vec![], String::new(), None);
+        let a = ms(&mut || packed = w.save_pack());
+        let b = ms(&mut || text = World::save_seal(&packed, &start));
+        let c = ms(&mut || read = World::save_unpack(&packed).0);
+        let read = read.unwrap_or_else(|| panic!("{what} does not read back; audit says {:?}, lives {}", w.audit(), w.player.lives));
+        assert_eq!(w.save_differs(&read), None, "{what}");
+        println!("{what}: {} grains, {} wet, {} grown, {} mobs; {} bytes, {} letters; packed in {a:.2} ms, squeezed in {b:.2}, read in {c:.2}", w.grains.len(), w.pools.cells.len(), w.growth.cells.len(), w.mobs.len(), packed.len(), text.len());
+        assert!(text.len() < most, "{what}: {} letters", text.len());
+        assert!(w.grains.len() <= GRAINS_MAX);
+    }
+}
