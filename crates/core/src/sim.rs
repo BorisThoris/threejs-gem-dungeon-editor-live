@@ -772,14 +772,15 @@ impl World {
             // Loose things win over furniture at the same distance.
             let reach = if t.solid { USE_REACH + 0.15 } else if t.kind == ThingKind::Stairs { 1.6 } else { USE_REACH - 0.2 };
             let off = turn(t.x, t.y, d);
-            if d > reach || off > 1.1 { continue; }
+            // Many hang side by side, and only the one that is looked at is told of.
+            if d > reach || off > if t.kind == ThingKind::Keepsake { 0.45 } else { 1.1 } { continue; }
             // What has nothing to do but be looked at stands behind everything else.
             if let Some((text, ok)) = self.describe(t) { offer(d + off * 1.4 - if t.solid { 0. } else { 0.3 } + if text == BARE_BENCH { 9. } else { 0. }, Target::Thing(t.id), text, t.x, t.y, ok); }
         }
         for m in self.mobs.iter().filter(|m| crate::folk::is(m.kind)) {
             let d = (m.x - x).hypot(m.y - y);
             let off = turn(m.x, m.y, d);
-            if d > USE_REACH + 0.4 || off > 0.8 { continue; }
+            if d > folk::TALKS || off > 0.8 { continue; }
             if let Some((text, ok)) = self.folk_offers(m) { offer(d + off * 1.4 - 0.3, Target::Folk(m.id), text, m.x, m.y, ok); }
         }
         for l in &self.lost {

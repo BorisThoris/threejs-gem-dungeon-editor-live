@@ -1131,6 +1131,8 @@ pub mod folk {
     pub const THERE: f32 = 0.25;
     pub const LOOKS: f32 = 3.;
     pub const WAITS: f32 = 3.;
+    /// How far off they can be spoken to: from where a whole head is in sight, with room under it.
+    pub const TALKS: f32 = 2.4;
     /// With less than this of their legs they sit down.
     pub const SITS: f32 = 0.4;
     /// What it takes to put one down.

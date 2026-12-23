@@ -202,6 +202,12 @@ fn a_ruin_becomes_a_house() {
     (p.x, p.y, p.px, p.py, p.face) = (k.x, k.y + 0.8, k.x, k.y + 0.8, -std::f32::consts::FRAC_PI_2);
     idle(&mut w, 2);
     assert!(w.prompt.as_ref().is_some_and(|p| !p.ok && p.text.contains("Worth the Walk")), "{:?}", w.prompt);
+    // From the door, looking in, nothing beside the door is told of.
+    let mut all = up(r(12, Deed::ALL));
+    let p = &mut all.player;
+    (p.x, p.y, p.px, p.py, p.face) = (93.2, 80.2, 93.2, 80.2, -std::f32::consts::FRAC_PI_2);
+    idle(&mut all, 2);
+    assert!(all.prompt.is_none(), "{:?}", all.prompt);
     let had = (w.player.items.clone(), w.player.gems);
     dive(&mut w);
     assert_eq!((w.player.items.clone(), w.player.gems), had);

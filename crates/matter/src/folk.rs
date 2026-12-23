@@ -43,7 +43,24 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
     match f { Figure::Smith => smith(m, &b, &j, &p), Figure::Lamplighter => lamplighter(m, &b, &j, &p), _ => watcher(m, &b, &j, &p) }
 }
 
-fn eyes(m: &mut Model, fwd: f32, gap: f32) { for s in [-1., 1.] { m.dot(v(fwd, gap * s, 0.), v(1., 0.3 * s, 0.2), INK, 0.); } }
+/// A face as it is painted, from the brows down, as somebody in front of it sees it: a letter for every mark, 32 to the unit.
+/// No two halves are the same.
+fn face(m: &mut Model, skin: [u32; 3], brow: u32, iris: u32, rows: &[&str]) {
+    // On the front of the head: its middle, and how far out it is each way.
+    let (c, r) = (v(0.02, 0., -0.02), v(0.18, 0.175, 0.20));
+    for (z, row) in rows.iter().enumerate() { for (y, mark) in row.chars().enumerate() {
+        let (y, z) = ((y as f32 - 4.5) / 32., 0.075 - z as f32 / 32.);
+        let rgb = match mark {
+            'b' => brow, 'w' => 0xe6dcc8, 'g' => 0xb3a493, 's' => 0xfffbe0, 'i' => INK, 'c' => iris, 'm' => 0x7a2f30, 'n' => 0xa9524a,
+            'h' => skin[0], 'd' => skin[1], 'l' => skin[2], _ => continue,
+        };
+        let q = v(0., y / r.1, (z - c.2) / r.2);
+        let x = (1. - q.1 * q.1 - q.2 * q.2).max(0.05).sqrt();
+        m.dot(v(c.0 + x * r.0, y, z), v(x / r.0, q.1 / r.1, q.2 / r.2).norm(), rgb, 0.).wide(1);
+    } }
+}
+/// It stands out from the face, so it has a side in the light and one in the shade by itself.
+fn nose(m: &mut Model, skin: Mat, long: f32, wide: f32, aside: f32) { m.join_limb(0.015, skin, v(0.185, 0., 0.02), v(0.205 + long, aside, -0.065), 0.016, wide); }
 
 fn smith(m: &mut Model, b: &Body, j: &Joints, p: &Pose) {
     legs(m, b, j, mt(DRAB, -1.), HIDE.up(-1.), 0.082);
@@ -60,11 +77,23 @@ fn smith(m: &mut Model, b: &Body, j: &Joints, p: &Pose) {
     m.zone = zone;
     m.on(Zone::Head);
     m.within(j.head, j.look, |m| {
-        m.put(FLESH.up(-0.4), ball(0.18, 0.18, 0.18), v(0.02, 0., -0.02));
+        m.put(FLESH.up(-0.4), ball(0.18, 0.18, 0.20), v(0.02, 0., -0.02));
+        nose(m, FLESH.up(-0.2), 0.012, 0.034, 0.008);
         // A red cloth over the hair, knotted behind.
-        m.put(mt(RED, 0.), ball(0.205, 0.205, 0.15), v(-0.02, 0., 0.09)).join_limb(0.03, mt(RED, -0.4), v(-0.17, 0., 0.06), v(-0.30, 0.05, -0.06), 0.06, 0.03);
+        m.put(mt(RED, 0.), ball(0.205, 0.205, 0.13), v(-0.02, 0., 0.135)).join_limb(0.03, mt(RED, -0.4), v(-0.17, 0., 0.06), v(-0.30, 0.05, -0.06), 0.06, 0.03);
         m.join(0.02, mt(DRAB, -1.4), ball(0.08, 0.17, 0.13), v(-0.11, 0., -0.08));
-        eyes(m, 0.20, 0.075);
+        // The nose was broken once, and the cheek burnt.
+        face(m, [0xe0a878, 0x8a4f3a, 0x5f3530], 0x3b2a30, 0x5c443d, &[
+            "      bbb ",
+            " bbb  lll ",
+            " lis  wis ",
+            " gcw  gcw ",
+            "  d    ddl",
+            " h      dl",
+            "  d    d  ",
+            "   mmmm   ",
+            "    nn  d ",
+        ]);
     });
 }
 
@@ -81,10 +110,19 @@ fn lamplighter(m: &mut Model, b: &Body, j: &Joints, p: &Pose) {
     lantern(m, j.hand[0], (p.sway.0 * 1.4, p.sway.1 * 2.));
     m.on(Zone::Head);
     m.within(j.head, j.look, |m| {
-        m.put(FLESH, ball(0.17, 0.165, 0.19), v(0.02, 0., -0.02)).join(0.02, mt(LINEN, 0.6), ball(0.10, 0.13, 0.12), v(0.09, 0., -0.15));
+        m.put(FLESH, ball(0.18, 0.175, 0.20), v(0.02, 0., -0.02)).join(0.02, mt(LINEN, 0.6), ball(0.11, 0.14, 0.12), v(0.085, 0., -0.17));
+        nose(m, FLESH.up(-0.5), 0.022, 0.040, -0.004);
         // Straw, and wide enough for rain.
-        m.within(v(-0.02, 0., 0.10), pitch(0.08), |m| { m.put(mt(DRAB, 1.6), Shape::Ball(v(0.36, 0.36, 0.045)), V::default()).join(0.03, mt(DRAB, 1.4), Shape::Cone(0.18, 0.10, 0.09), v(0., 0., 0.09)).join(0., mt(BLUE, -0.6), Shape::Cyl(0.185, 0.025, 0.01), v(0., 0., 0.04)); });
-        eyes(m, 0.185, 0.07);
+        m.within(v(-0.02, 0., 0.145), pitch(0.08), |m| { m.put(mt(DRAB, 1.6), Shape::Ball(v(0.36, 0.36, 0.045)), V::default()).join(0.03, mt(DRAB, 1.4), Shape::Cone(0.18, 0.10, 0.09), v(0., 0., 0.09)).join(0., mt(BLUE, -0.6), Shape::Cyl(0.185, 0.025, 0.01), v(0., 0., 0.04)); });
+        // Up at dusk and up at dawn.
+        face(m, [0xf0bd8a, 0xa8644a, 0x7a4138], 0xe0d8c0, 0x4775a8, &[
+            " bbbb  bb ",
+            "blll  lllb",
+            " wis  lis ",
+            " gcg  gcg ",
+            " ddl  ldd ",
+            "d        d",
+        ]);
     });
 }
 
@@ -98,9 +136,21 @@ fn watcher(m: &mut Model, b: &Body, j: &Joints, p: &Pose) {
     m.zone = zone;
     m.on(Zone::Head);
     m.within(j.head, j.look, |m| {
-        m.put(FLESH.up(-1.), ball(0.175, 0.17, 0.18), v(0.02, 0., -0.02));
+        m.put(FLESH.up(-1.), ball(0.18, 0.175, 0.20), v(0.02, 0., -0.02));
+        nose(m, FLESH.up(-0.9), 0.006, 0.026, 0.);
         // Grey, and pinned up out of the way.
-        m.put(mt(LINEN, 0.8), ball(0.20, 0.20, 0.17), v(-0.045, 0., 0.06)).join(0.03, mt(LINEN, 1.), orb(0.095), v(-0.15, 0., 0.20)).join_limb(0., DARK, v(-0.15, -0.14, 0.23), v(-0.15, 0.14, 0.19), 0.018, 0.018);
-        eyes(m, 0.19, 0.07);
+        m.put(mt(LINEN, 0.8), ball(0.20, 0.20, 0.17), v(-0.05, 0., 0.075)).join(0.03, mt(LINEN, 1.), orb(0.095), v(-0.15, 0., 0.20)).join_limb(0., DARK, v(-0.15, -0.14, 0.23), v(-0.15, 0.14, 0.19), 0.018, 0.018);
+        // Lines at the eyes, and the one that goes to the glass is the narrower.
+        face(m, [0xb87650, 0x70382f, 0x4c2428], 0xb8b0a6, 0x546a37, &[
+            "  bb   bb ",
+            " b ll ll b",
+            " wis  lll ",
+            "lgcw  gisl",
+            "  dd  dd  ",
+            "l        l",
+            "  l    l  ",
+            "   nmmn   ",
+            "    dd    ",
+        ]);
     });
 }
