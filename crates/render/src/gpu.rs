@@ -19,6 +19,7 @@ pub struct Globals {
     pub amb: [f32; 4], pub low: [f32; 4], pub high: [f32; 4], pub post: [f32; 4], pub hand_dir: [[f32; 4]; 2], pub hand_color: [[f32; 4]; 2], pub movers: [[f32; 4]; 8], pub wet: [f32; 4],
     /// See `common.wgsl`.
     pub air: [f32; 4],
+    pub sun: [f32; 4], pub sunlight: [f32; 4], pub fill: [f32; 4], pub zenith: [f32; 4], pub horizon: [f32; 4], pub disc: [f32; 4], pub moon: [f32; 4],
     pub under: [[f32; 4]; 4],
 }
 #[derive(Clone, Copy, Pod, Zeroable)]
