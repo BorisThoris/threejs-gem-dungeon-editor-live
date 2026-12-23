@@ -424,7 +424,7 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             h.t(&life.climes);
             for m in &w.mobs { h.n(m.id as u64); h.t(&m.soul); }
         }),
-        part("weather", &|h| if sky.on { h.n(sky.seed as u64); h.n(sky.clock.to_bits()); h.f(&[sky.soaked, sky.lying]); h.t(&sky.fixed); }),
+        part("weather", &|h| if sky.on { h.n(sky.seed as u64); h.n(sky.clock.to_bits()); h.n(sky.ahead.to_bits()); h.n(sky.out.to_bits()); h.f(&[sky.soaked, sky.lying]); h.t(&sky.fixed); }),
         part("snow", &|h| if sky.on { h.n(w.snow.all); h.f(&[w.snow.peak]); }),
         part("green", &|h| for t in &green.tufts { h.n(t.sort as u64); h.f(&[t.high, t.full, t.worn, t.burnt]); }),
         part("trials", &|h| {

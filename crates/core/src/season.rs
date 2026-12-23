@@ -20,8 +20,8 @@ pub fn daylight(year: f32) -> f32 { (year * FRAC_PI_2).sin() }
 pub fn warmth(year: f32) -> f32 { MIDDLING + SWINGS * daylight(year) }
 
 impl Sky {
-    /// Days since the first morning, with their fraction.
-    pub fn days(&self) -> f64 { self.clock / DAY }
+    /// Days since the first morning, with their fraction: those lived through and those that dives have cost.
+    pub fn days(&self) -> f64 { (self.clock + self.ahead) / DAY }
     pub fn year(&self) -> f32 { year_at(self.days()) }
 }
 
@@ -88,7 +88,7 @@ impl World {
         leaf_at(self.sky.days(), BELOW * self.sky.hearth(t.x, t.y), own as f32 / 32768. - 1.)
     }
     /// The same place at another time of the year, for trying things in.
-    pub fn lab_year(&mut self, year: f32) { self.sky.clock = clock_of(year); self.sky.fix(self.sky.fixed); self.leaves_lay(); }
+    pub fn lab_year(&mut self, year: f32) { (self.sky.clock, self.sky.ahead) = (clock_of(year), 0.); self.sky.fix(self.sky.fixed); self.leaves_lay(); }
 }
 
 #[cfg(test)]

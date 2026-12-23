@@ -49,6 +49,7 @@ pub mod tuning;
 pub mod ways;
 pub mod wet;
 pub mod sky;
+pub mod nights;
 pub mod season;
 pub mod snow;
 pub mod glade;
