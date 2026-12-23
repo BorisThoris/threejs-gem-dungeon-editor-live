@@ -37,3 +37,16 @@ fn a_difference_is_seen() {
     assert!(check::step(&c).is_err());
     let _ = replay(&from, &[], Watch { twin: None, marks: false, soft: false });
 }
+
+/// Whatever flies goes through walls, but there is nothing past the last of them.
+#[test]
+fn what_flies_stays_over_the_floor() {
+    let mut w = World::new(5, data::Delver::ALL[0]);
+    let mut open: Vec<usize> = (0..w.floor.tiles.len()).filter(|i| w.floor.tiles[*i].open()).collect();
+    open.sort_by_key(|i| *i as i32 % w.floor.w);
+    let at = ((open[0] as i32 % w.floor.w) as f32 + 0.5, (open[0] as i32 / w.floor.w) as f32 + 0.5);
+    (w.player.x, w.player.y, w.player.lives, w.player.max_lives) = (at.0, at.1, 90, 90);
+    for _ in 0..30 { let id = w.lab_beast(map::MobKind::Bats, at.0, at.1); w.mobs.iter_mut().find(|m| m.id == id).unwrap().v = 0.99; }
+    for _ in 0..30 { w.lab_beast(map::MobKind::Harrier, at.0, at.1); }
+    for _ in 0..400 { w.step(&Input::default()); check::step(&w).unwrap(); }
+}
