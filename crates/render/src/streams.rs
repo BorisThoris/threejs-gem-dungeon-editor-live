@@ -148,7 +148,7 @@ impl Streams {
         if self.soaked > 0 { p.set_pipeline(&g.pipes.soak); p.draw(0..6, 0..self.soaked); n += 1; }
         p.set_pipeline(&g.pipes.stream);
         p.draw(0..6, self.soaked..self.soaked + self.tops);
-        if self.falls > 0 { let from = self.soaked + self.tops; p.draw(0..6 * BENDS, from..from + self.falls); n += 1; }
+        if self.falls > 0 { let from = self.soaked + self.tops; p.set_pipeline(&g.pipes.fall); p.draw(0..6 * BENDS, from..from + self.falls); n += 1; }
         n
     }
 }

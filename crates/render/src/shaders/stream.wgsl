@@ -40,7 +40,6 @@ const FINE: f32 = 24.0; // grains to a tile, as on the floor
 }
 
 @fragment fn fs(m: Mid) -> Surface {
-    if (m.kind.z > 0.5) { return falling(m); }
     let time = g.eye.w;
     let q = (floor(m.at.xy * FINE) + 0.5) / FINE;
     let p = floor(m.at.xy * FINE);
@@ -95,17 +94,18 @@ const FINE: f32 = 24.0; // grains to a tile, as on the floor
     var o: Surface;
     // What stands on it lies still: plates with cracks between them.
     if (m.lid != 0u) {
-        let cell = vec2u(clamp((u + 0.09 * (vec2f(noise(q * 7.0), noise(q * 7.0 + 9.0)) - 0.5)) * 4.0, vec2f(0.0), vec2f(3.99)));
+        let cell = vec2u(u * 3.999);
         if (((m.lid >> (cell.x + cell.y * 4u)) & 1u) != 0u) {
-            let crack = 1.0 - smoothstep(0.0, 0.07, abs(noise(q * 2.6 + 4.0) - 0.5));
-            let light_ = 0.8 + 0.3 * floor(noise(q * 6.0) * 3.0 + dots) / 3.0;
+            let grit = noise(q * 2.6 + 4.0);
+            let crack = step(abs(grit - 0.5), 0.035);
+            let light_ = 0.8 + 0.3 * floor(hash(floor(q * 8.0)) * 3.0 + dots) / 3.0;
             // Its edge stands out of the water: light where nothing lies beyond, on the side the light comes from, dark on the other.
             let to = vec2f(cell) + 0.5 - u * 4.0;
             let side = select(vec2i(0, -i32(sign(to.y))), vec2i(-i32(sign(to.x)), 0), abs(to.x) > abs(to.y));
             let on = vec2i(cell) + side;
             var rim = 1.0;
             if (max(abs(to.x), abs(to.y)) > 0.3 && all(on >= vec2i(0)) && all(on < vec2i(4)) && ((m.lid >> u32(on.x + on.y * 4)) & 1u) == 0u) { rim = select(0.55, 1.9, side.x + side.y < 0); }
-            o.color = vec4f(own * 1.35 * mix(light_, 0.5, step(0.5, crack)) * rim, pack_alpha(0.0, 0.5));
+            o.color = vec4f(own * 1.35 * mix(light_, 0.5, crack) * rim, pack_alpha(0.0, 0.5));
             o.shape = pack_shape(vec3f(0.0, 0.0, 1.0), dot(m.at - g.eye.xyz, g.fwd.xyz));
             return o;
         }
@@ -117,7 +117,7 @@ const FINE: f32 = 24.0; // grains to a tile, as on the floor
 }
 
 /// Water in the air: whole at the lip, then in strands, then in drops. What can be seen between them is not water.
-fn falling(m: Mid) -> Surface {
+@fragment fn falling(m: Mid) -> Surface {
     let time = g.eye.w;
     let side = vec2f(m.drop.y, -m.drop.x);
     let drop = m.z.x - m.z.y;
