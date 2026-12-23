@@ -230,97 +230,13 @@ fn gets_here(p: vec3f) -> f32 {
     return max(exp(-took * 0.5 * away * parted_to(away)), 1.0 - most_hid(away));
 }
 
-/// How much of a light gets past something round that stands on the way, 0 to 1. `c` is its middle and `d` the light, both from the
-/// point that is lit; `top` its height. The edge is as soft as a flame is wide, and softer the nearer it stands to the flame.
-/// What stands close to the light hides no more than `most` for each tile it is away: a lamp in the hand would lose half the room.
-fn past(c: vec2f, d: vec3f, z: f32, top: f32, most: f32) -> f32 {
-    let flat2 = max(dot(d.xy, d.xy), 1e-6);
-    let k = dot(c, d.xy) / flat2;
-    if (k <= 0.0 || k >= 1.0) { return 1.0; }
-    let soft = min(0.03 + 0.2 * k, 0.15);
-    let wide = min(0.35, most * (1.0 - k) * sqrt(flat2));
-    let side = smoothstep(wide - soft, wide + soft, length(c - d.xy * k));
-    return max(side, smoothstep(top - soft, top + soft * 0.5, z + d.z * k));
-}
-
 const TAKES: f32 = 0.75;
-/// What the air of a tile takes from light on one tile's length, `z` high: `World::air_takes` says the same.
+/// What the air of a tile takes from light on one tile's length, `under` its ceiling: `World::air_takes` says the same.
+fn takes_under(o: vec4f, under: f32) -> f32 {
+    let much = o.r * 2.2174;
+    return TAKES * much * much * (1.0 - smoothstep(0.25 + 0.9 * much, 0.7 + 1.9 * much, under));
+}
 fn takes_in(o: vec4f, t: vec2i, z: f32) -> f32 {
     if (o.r > 0.5 || o.r <= 0.0) { return 0.0; }
-    var top = o.b * 8.0;
-    if (g.disc.w > 0.5) { top = high(t, 0).y; }
-    let much = o.r * 2.2174;
-    return TAKES * much * much * (1.0 - smoothstep(0.25 + 0.9 * much, 0.7 + 1.9 * much, top - z));
+    return takes_under(o, lid(t) - z);
 }
-
-/// How much light gets from b to a: a walk over the tile grid, the one the rules use (`nav::clear`), with height added:
-/// a ray also has to pass under every lintel, under a door that is only part way up, over a rise in the ground and over low
-/// furniture. `most`: see `past`. Returns how much of it gets by, and what the air on its way took: a power of e. `light_goes` in
-/// lightway.rs is the same walk. Written out and not by `cell_at`: most of what a frame costs is spent here.
-fn passes(a: vec3f, b: vec3f, most: f32) -> vec2f {
-    let d = b - a;
-    let len = max(length(d.xy), 1e-3); let whole = length(d);
-    let wide = g.disc.w > 0.5; let airy = g.air.x > 0.0; let misty = g.fall.z > 0.0;
-    var t = vec2i(floor(a.xy));
-    let e = vec2i(floor(b.xy)); let from_t = t;
-    let own = tile_at(t);
-    let grace = select(0.0, 1.05 / len, own.r > 0.5);
-    let inv = 1.0 / max(abs(d.xy), vec2f(1e-5));
-    let st = select(vec2i(-1), vec2i(1), d.xy > vec2f(0.0));
-    let f = a.xy - vec2f(t);
-    var next = select(f, 1.0 - f, d.xy > vec2f(0.0)) * inv;
-    var left = 1.0; var took = 0.0; var last = 0.0; var here = own;
-    // Mist lies on the ground, which is asked for at both ends and not at every step.
-    var on = vec2f(0.0); if (misty) { on = vec2f(foot(t), foot(e)); }
-    // From the leaf of a shut door light goes along it, over the door's other tiles, as long as it stays on one side of its middle.
-    let side = (a.xy - vec2f(t) - 0.5) * (b.xy - vec2f(t) - 0.5);
-    var leaf = false;
-    if (own.r < 0.5) {
-        let mid = vec2f(t) + 0.5 - a.xy;
-        let by = own.g > 0.0 && length(mid) > 0.46;
-        var h = vec2f(0.0, own.b * 8.0);
-        if (wide) { h = vec2f(0.0, 99.0); if (by || !free_of(own, a.z, a.z)) { h = high(t, 0); } }
-        leaf = a.z > h.y + 0.05 && h.y < 7.9;
-        // The far side of a pillar's own tile is in its shadow too.
-        if (by && a.z < h.x + own.g * 8.0) { left = past(mid, d, a.z, h.x + own.g * 8.0, most); }
-    }
-    for (var i = 0; i < 40; i++) {
-        // The tile we are in, up to where the way leaves it.
-        let leaves = min(min(next.x, next.y), 1.0);
-        let mid_z = a.z + d.z * (last + leaves) * 0.5;
-        if (airy) { took += takes_in(here, t, mid_z) * (leaves - last) * whole; }
-        if (misty) { took += mist_at(mid_z, mix(on.x, on.y, (last + leaves) * 0.5)) * (leaves - last) * whole; }
-        last = leaves;
-        if (t.x == e.x && t.y == e.y) { return vec2f(left, took); }
-        var u = next.x;
-        if (next.x < next.y) { t.x += st.x; next.x += inv.x; } else { u = next.y; t.y += st.y; next.y += inv.y; }
-        if (u >= 1.0) { return vec2f(left, took); }
-        if (u <= grace) { if (airy) { here = tile_at(t); } continue; }
-        let o = tile_at(t);
-        here = o;
-        let z = a.z + d.z * u; let z_out = a.z + d.z * min(min(next.x, next.y), 1.0);
-        var top = o.b * 8.0 + 0.05; var stuff = o.g * 8.0;
-        if (wide) {
-            if (free_of(o, min(z, z_out), max(z, z_out))) { continue; }
-            // Of what is solid the top, of what is open the ground and the ceiling: one call, for each is written out in full.
-            let h = high(t, select(0, 1, o.r > 0.5));
-            if (o.r > 0.5) { if (g.sun.w < 0.5 || z < h.x) { return vec2f(0.0); } continue; }
-            // A rise in the ground is in the way too.
-            if (z < h.x - 0.45) { return vec2f(0.0); }
-            top = h.y + 0.05; stuff += h.x;
-        }
-        else if (o.r > 0.5) { if (g.sun.w < 0.5 || z < o.a * 8.0 - 2.0) { return vec2f(0.0); } continue; }
-        if (z > top || z_out > top) {
-            if (leaf && ((t.y == from_t.y && side.y > 0.0) || (t.x == from_t.x && side.x > 0.0))) { continue; }
-            return vec2f(0.0);
-        }
-        if (o.g > 0.0) {
-            left *= past(vec2f(t) + 0.5 - a.xy, d, a.z, stuff, most);
-            if (left < 0.01) { return vec2f(0.0); }
-        }
-    }
-    return vec2f(0.0);
-}
-/// For `past`: the lamp in the hand, which is told by the sign of its color.a, and every other.
-fn most_of(a: f32) -> f32 { return select(9.0, 0.14, a < 0.0); }
-fn reach(a: vec3f, b: vec3f, most: f32) -> f32 { return passes(a, b, most).x; }

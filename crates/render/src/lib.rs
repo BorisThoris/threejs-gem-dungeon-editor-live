@@ -366,12 +366,13 @@ impl Renderer {
             let mut p = e.begin_render_pass(&RenderPassDescriptor { label: Some("light"), color_attachments: &[clear(&t.light, black)], ..Default::default() });
             p.set_bind_group(0, &g.common, &[]);
             p.set_bind_group(1, &t.to_light, &[]);
-            p.set_pipeline(&g.pipes.light);
+            p.set_pipeline(if self.level.highs.is_empty() { &g.pipes.light } else { &g.on_heights()[0] });
             if n[1] > 0 { p.set_vertex_buffer(0, g.instances.slice(at[0]..at[1])); p.draw(0..6, 0..n[1]); draws += 1; }
         }
         // Under a lens there is no air to see.
+        let through = if self.level.highs.is_empty() { &g.pipes.air.lamp } else { &g.on_heights()[2] };
         let much = if self.lens == Lens::Off { air::much() } else { air::Much::Off };
-        if much != air::Much::Off { draws += air::gather(&mut e, g, t, g.instances.slice(at[0]..at[1]), n[1]); }
+        if much != air::Much::Off { draws += air::gather(&mut e, g, t, through, g.instances.slice(at[0]..at[1]), n[1]); }
         {
             let mut p = e.begin_render_pass(&RenderPassDescriptor {
                 label: Some("scene"), color_attachments: &[clear(&t.scene, black)],
@@ -383,7 +384,7 @@ impl Renderer {
             p.draw(0..3 * 2, 0..1);
             draws += 1;
             if much != air::Much::Off { draws += air::lay(&mut p, g, t, much); }
-            if n[2] > 0 { p.set_pipeline(&g.pipes.fx); p.set_vertex_buffer(0, g.instances.slice(at[1]..at[2])); p.draw(0..6, 0..n[2]); draws += 1; }
+            if n[2] > 0 { p.set_pipeline(if self.level.highs.is_empty() { &g.pipes.fx } else { &g.on_heights()[1] }); p.set_vertex_buffer(0, g.instances.slice(at[1]..at[2])); p.draw(0..6, 0..n[2]); draws += 1; }
             draws += self.ether.in_world(&mut p);
             if n[3] > 0 { p.set_pipeline(&g.pipes.hand); p.set_vertex_buffer(0, g.instances.slice(at[2]..at[3])); p.draw(0..6, 0..n[3]); draws += 1; }
         }
