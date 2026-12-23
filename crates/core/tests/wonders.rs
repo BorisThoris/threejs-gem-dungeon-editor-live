@@ -16,7 +16,7 @@ fn go(w: &mut World, i: Input, s: f32) {
 
 #[test]
 fn a_run_has_one_at_most_and_most_have_one() {
-    let (runs, mut have, mut by, mut words) = (90, 0, [0; 3], 0);
+    let (runs, mut have, mut by, mut words, mut odd) = (90, 0, [0; 3], 0, 0);
     for s in 0..runs {
         let mut n = 0;
         for d in 1..=tuning::FLOORS {
@@ -32,10 +32,13 @@ fn a_run_has_one_at_most_and_most_have_one() {
             words += told;
         }
         assert!(n <= 1, "seed {s}: {n}");
+        let other = World::new(seed(s), Delver::ALL[0]).odds.draw.what.is_some();
+        assert!(!other || n == 0, "seed {s} has both");
+        odd += other as usize;
         have += n;
     }
-    println!("{have} of {runs} runs have one: {by:?} (bell, giant, stars); {words} told of in a coffer");
-    assert!(have * 2 > runs && by.iter().all(|k| *k > runs as usize / 20), "{have} {by:?}");
+    println!("{have} of {runs} runs have one: {by:?} (bell, giant, stars), and {odd} an odd place; {words} told of in a coffer");
+    assert!((have + odd) * 2 > runs && by.iter().all(|k| *k > runs as usize / 20), "{have} {by:?}");
 }
 
 #[test]

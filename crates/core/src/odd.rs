@@ -146,7 +146,7 @@ pub fn draw(seed: u32, known: Option<&Known>, ready: &[Odd]) -> Draw {
 #[derive(Clone, Debug)]
 pub struct Here {
     pub what: Odd,
-    /// The rooms it has taken: nothing else is put into them.
+    /// The rooms it has taken: no coffer, scene or wonder is put into them.
     pub rooms: Vec<usize>,
     /// What to look at.
     pub at: (f32, f32),
@@ -217,7 +217,7 @@ impl World {
     pub(crate) fn odd_in(&self, room: usize) -> bool { self.odds.here.as_ref().is_some_and(|h| h.rooms.contains(&room)) }
     /// Rooms one of these could be in: plain ones, so wide at least, with nobody's trade in them, that everybody can walk past on
     /// the way to everywhere else, and that have two ways out or one that nothing shuts.
-    pub(crate) fn odd_rooms(&self, least: i32) -> Vec<usize> {
+    pub fn odd_rooms(&self, least: i32) -> Vec<usize> {
         let f = &self.floor;
         let whole = f.reachable(false);
         f.rooms.iter().filter(|r| r.kind == RoomKind::Normal && r.dist > 0 && r.w.min(r.h) >= least && f.made_of(r.id).is_none()).map(|r| r.id).filter(|&r| {
@@ -350,7 +350,7 @@ mod tests {
                 laid += 1;
                 assert_eq!(w.odds.on, Some(d));
                 let r = h.rooms[0];
-                assert!(w.odd_in(r) && !w.hoard.iter().any(|c| w.floor.things[c.thing].room == r) && !w.secrets.stowed.iter().any(|t| w.floor.things[t.thing].room == r));
+                assert!(w.odd_in(r) && !w.hoard.iter().any(|c| w.floor.things[c.thing].room == r) && !w.secrets.scenes.iter().any(|t| t.room == r));
                 // Found, and it stays found, though the save is of the first step.
                 (w.player.x, w.player.y) = h.at;
                 w.player.room = r as i32;
