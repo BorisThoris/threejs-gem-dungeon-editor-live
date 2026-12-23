@@ -63,19 +63,19 @@ impl World {
 
 impl Records {
     pub fn to_text(&self) -> String {
-        format!("rec1 runs={} escapes={} haul={} deepest={} fastest={} gems={} as={} deeds={} last={} {}", self.runs, self.escapes, self.best_haul, self.deepest, self.fastest, self.gems_ever, list(&self.escaped_as, |d| d as usize), list(&self.deeds, |d| d as usize), self.last_delver.map_or(-1, |d| d as i32), self.learnt.to_text())
+        format!("rec1 runs={} escapes={} haul={} deepest={} fastest={} gems={} as={} deeds={} last={} counted={} {}", self.runs, self.escapes, self.best_haul, self.deepest, self.fastest, self.gems_ever, list(&self.escaped_as, |d| d as usize), list(&self.deeds, |d| d as usize), self.last_delver.map_or(-1, |d| d as i32), self.counted, self.learnt.to_text())
     }
     pub fn from_text(s: &str) -> Records {
         if !s.trim().starts_with("rec1") { return Records::default(); }
         Records {
             runs: num(s, "runs").unwrap_or(0), escapes: num(s, "escapes").unwrap_or(0), best_haul: num(s, "haul").unwrap_or(0), deepest: num(s, "deepest").unwrap_or(0), fastest: num(s, "fastest").unwrap_or(0.),
-            gems_ever: num(s, "gems").unwrap_or(0), escaped_as: ids(s, "as", Delver::from_index), deeds: ids(s, "deeds", Deed::from_index), last_delver: num::<usize>(s, "last").and_then(Delver::from_index), learnt: crate::learn::Learnt::from_text(|k| get(s, k)),
+            gems_ever: num(s, "gems").unwrap_or(0), escaped_as: ids(s, "as", Delver::from_index), deeds: ids(s, "deeds", Deed::from_index), last_delver: num::<usize>(s, "last").and_then(Delver::from_index), counted: num(s, "counted").unwrap_or(0), learnt: crate::learn::Learnt::from_text(|k| get(s, k)),
         }
     }
-    /// Counts a finished run (`counted`: gems of it already in the tally), and returns the deeds nobody had done before.
-    pub fn finish(&mut self, w: &World, counted: i32) -> Vec<Deed> {
+    /// Counts a finished run (all but the gems of it that are in the tally already), and returns the deeds nobody had done before.
+    pub fn finish(&mut self, w: &World) -> Vec<Deed> {
         let won = w.phase == Phase::Won;
-        self.gems_ever += (w.stats.taken - counted).max(0) as u32;
+        self.gems_ever += (w.stats.taken - std::mem::replace(&mut self.counted, w.stats.taken)).max(0) as u32;
         self.deepest = self.deepest.max(w.depth + w.cycle * FLOORS);
         let mut new: Vec<Deed> = w.deeds.iter().copied().filter(|d| !self.deeds.contains(d)).collect();
         if won {

@@ -104,6 +104,7 @@ impl Ui {
                 pen.icon(Icon::ArrowR, x + push - 10., ty);
                 if tall { pen.icon(Icon::ArrowL, x + b + 6., ty); }
             }
+            if i == 0 && !tall { pen.line(r(x + push + b + 10., y + (step / 2.).floor() - 4., 240., 9.), Al::Left, &self.kept, DIM, On::World); }
             pen.alpha = 1.;
             y += step;
             if !self.accept(hit, true) { continue; }

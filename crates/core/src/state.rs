@@ -262,6 +262,7 @@ pub struct View { pub yaw: f32, pub pitch: f32 }
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Records {
     pub runs: u32, pub escapes: u32, pub best_haul: i32, pub deepest: u32, /// Seconds; 0 when nobody has escaped.
-    pub fastest: f32, pub gems_ever: u32, pub escaped_as: Vec<Delver>, pub deeds: Vec<Deed>, pub last_delver: Option<Delver>, /// What has been found out, for the handbook, and what need not be said again.
+    pub fastest: f32, pub gems_ever: u32, pub escaped_as: Vec<Delver>, pub deeds: Vec<Deed>, pub last_delver: Option<Delver>, /// Gems of the run in progress that are in `gems_ever` already: those of the times round before this one.
+    pub counted: i32, /// What has been found out, for the handbook, and what need not be said again.
     pub learnt: crate::learn::Learnt,
 }

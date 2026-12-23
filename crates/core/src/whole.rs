@@ -15,8 +15,9 @@ use std::sync::OnceLock;
 
 /// No world is as large as this unpacked, in bytes.
 const MOST: usize = 24 << 20;
-/// How hard it is squeezed, 1 to 10: see `tests/save.rs` for what that costs.
-const SQUEEZE: u8 = 3;
+/// How hard it is squeezed, 1 to 10. At 3 it is a quarter smaller on an ordinary floor, but on the fullest one takes three times
+/// as long, and that would be seen. See `tests/save.rs`.
+const SQUEEZE: u8 = 1;
 /// Nothing is as high up as this, or as quick.
 const HIGH: f32 = 1e4;
 
@@ -113,7 +114,7 @@ impl World {
 
         yes((1..=FLOORS + 1).contains(&self.depth) && self.depth == f.depth && s.rng.is_some() && self.cycle < 1000)?;
         yes(on(p.x, p.y) && on(p.px, p.py) && f.tile(p.x, p.y).open() && room(p.room) && p.vx.abs().max(p.vy.abs()) < HIGH)?;
-        yes(p.lives >= 1 && p.lives <= p.max_lives && p.max_lives < 100 && p.slots <= 16 && p.items.len() <= p.slots && p.weapons.contains(&p.weapon) && (0..=CHARGES_MAX).contains(&p.charges))?;
+        yes((1..100).contains(&p.lives) && (1..100).contains(&p.max_lives) && p.slots <= 16 && p.items.len() <= p.slots && p.weapons.contains(&p.weapon) && (0..=CHARGES_MAX).contains(&p.charges))?;
         yes([p.gems, p.keys, p.kits, self.toll, self.stats.taken, self.stats.spent].iter().all(|n| n.abs() < 1_000_000))?;
         let items = crate::data::Item::ALL.len();
         yes([self.lore.unknown.len(), self.lore.tint.len(), self.lore.charge.len()] == [items; 3] && s.heat_band < HEAT_BANDS.len())?;
@@ -132,7 +133,7 @@ impl World {
 
         yes(s.door_shut_at.len() == f.doors.len() && s.wards.iter().all(|r| r.0 < rooms) && s.plate_under.is_none_or(|t| t < things) && s.caps.iter().all(|t| *t < things))?;
         yes(self.arena.as_ref().is_none_or(|a| room(a.room) && on(a.x, a.y) && a.arms < 100))?;
-        yes(self.memory.as_ref().is_none_or(|m| m.room >= 0 && room(m.room) && (m.order.is_empty() || m.expect < m.order.len()) && m.order.len() < 100))?;
+        yes(self.memory.as_ref().is_none_or(|m| m.room >= 0 && room(m.room) && m.expect < m.order.len() && m.order.len() < 100))?;
         yes(self.boss.as_ref().is_none_or(|b| on(b.x, b.y) && b.beat >= 0))?;
         yes(f.tiles[f.idx(p.x, p.y)] != Tile::Wall)
     }

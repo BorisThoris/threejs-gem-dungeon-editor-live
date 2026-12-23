@@ -3,6 +3,7 @@
 
 pub mod game;
 pub mod hands;
+mod keep;
 pub mod keys;
 pub mod mouse;
 pub mod shell;

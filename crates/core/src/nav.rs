@@ -21,6 +21,7 @@ impl Field {
     pub(crate) fn again(&mut self, f: &Floor, blocked: &[bool], holds: bool) {
         let from = self.q.first().copied().unwrap_or(0) as usize;
         *self = Field::new(f);
+        self.q[0] = from as u32;
         if holds { self.flood((from % self.w) as f32 + 0.5, (from / self.w) as f32 + 0.5, blocked, FAR - 1); }
     }
 

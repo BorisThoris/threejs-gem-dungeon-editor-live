@@ -139,7 +139,7 @@ impl Renderer {
         self.ui_scale = settings.ui_scale.max(1);
 
         // --- what there is to see
-        if self.on_title != world.is_none() { self.on_title = world.is_none(); self.fx.clear(); self.cam.forget(); self.hands.forget(); }
+        if self.on_title != world.is_none() { self.on_title = world.is_none(); self.fx.clear(); self.cam.forget(); self.hands.forget(); self.level.at(f32::MIN); }
         if world.is_none() && self.title.is_none() {
             let mut f = Floor::generate(7, 3, Options::default());
             for d in &mut f.doors { if d.kind != gem_core::map::DoorKind::Crack { d.open = 1.; } }

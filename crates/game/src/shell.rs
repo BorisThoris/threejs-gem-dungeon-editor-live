@@ -156,11 +156,12 @@ impl ApplicationHandler for App {
         match e {
             WindowEvent::CloseRequested => el.exit(),
             WindowEvent::Resized(s) => if let Some(Ok(g)) = &mut *self.gfx.borrow_mut() { if s.width > 0 && s.height > 0 { g.resize(s.width, s.height); } },
-            WindowEvent::Occluded(o) => self.hidden = o,
+            WindowEvent::Occluded(o) => { self.hidden = o; if o { self.game.leave(); } }
             WindowEvent::Focused(on) => if { self.focused = on; !on } {
                 self.hands.let_go();
                 // Nobody should lose a life to a chat window.
                 if self.game.world.is_some() && self.auto.is_none() { self.game.paused = true; }
+                self.game.leave();
             },
             WindowEvent::KeyboardInput { event, .. } => {
                 let PhysicalKey::Code(k) = event.physical_key else { return };
@@ -200,6 +201,8 @@ impl ApplicationHandler for App {
         if let Some(w) = &self.window { w.request_redraw(); }
     }
 
+    /// On the web: the page is going, and nothing more may be said to it.
+    fn suspended(&mut self, _: &ActiveEventLoop) { self.game.leave(); }
     fn exiting(&mut self, _: &ActiveEventLoop) { self.game.leave(); }
 }
 impl App { fn hands_alt(&self) -> bool { self.hands.holds(KeyCode::AltLeft) || self.hands.holds(KeyCode::AltRight) } }

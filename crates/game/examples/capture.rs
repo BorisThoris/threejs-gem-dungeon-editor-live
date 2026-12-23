@@ -1,6 +1,7 @@
 //! Films the real game without a window, on the graphics card.
 //!
-//!     capture shot  <out.png> [--seed N] [--at SECONDS] [--size WxH] [--delver N] [--depth N] [--screen title|pause|play] [--no-hud]
+//!     capture shot  <out.png> [--seed N] [--at SECONDS] [--size WxH] [--delver N] [--depth N] [--screen title|pause|play|resume] [--no-hud]
+//!                       [--data <folder>]   (what is saved is kept there, and `title` and `resume` find it; without it nothing is)
 //!     capture film  <out.mp4> [--seed N] [--from S] [--seconds S] [--size WxH] [--fps N]      (needs ffmpeg; h264_nvenc)
 //!     capture bench [--seconds S] [--size WxH]
 //!     capture lab   <folder> --do "at 9.5 8; to 9.5 4.5; hold; hit; shot armour"      (or --script FILE; every word it knows: `lab` below)
@@ -43,7 +44,7 @@ impl Studio {
         let gfx = pollster::block_on(Renderer::new(&wgpu::Instance::new(d.with_env()), None, size.0, size.1, (w, h, &px))).expect("a renderer");
         // Never film on a software renderer.
         assert!(gfx.info().contains("NVIDIA") || a.has("--any-gpu"), "not the graphics card: {}", gfx.info());
-        let mut game = Game::new(&gem_art::Atlas::load(), Store::Nowhere);
+        let mut game = Game::new(&gem_art::Atlas::load(), a.get("--data").map_or(Store::Nowhere, |d| { std::fs::create_dir_all(d).unwrap(); Store::Folder(d.into()) }));
         game.settings.shake = !a.has("--steady");
         if a.0.first().is_some_and(|c| c == "lab") {
             let seed = a.num("--seed", 5.) as u32;
@@ -52,7 +53,7 @@ impl Studio {
                 None => game.lab(seed),
             }
         }
-        else if a.get("--screen") != Some("title") {
+        else if !matches!(a.get("--screen"), Some("title" | "resume")) {
             game.bot = Some(Bot::new(!a.has("--direct")));
             game.start(Delver::ALL[a.num("--delver", 0.) as usize % Delver::ALL.len()], Some(a.num("--seed", 7.) as u32));
             let depth = a.num("--depth", 1.) as u32;
@@ -256,9 +257,12 @@ fn main() {
     let mut s = Studio::new(&a);
     match a.0.first().map(|s| s.as_str()) {
         Some("shot") => {
+            // The title is up for a moment, and the first thing on it is to go on.
+            if a.get("--screen") == Some("resume") { for i in 0..60 { s.frame(1. / 60., Press { accept: i == 40, ..Default::default() }); } }
             for _ in 0..(a.num("--at", 6.) * 60.) as u32 { s.frame(1. / 60., Press::default()); }
             if a.get("--screen") == Some("pause") { s.frame(1. / 60., Press { pause: true, ..Default::default() }); for _ in 0..40 { s.frame(1. / 60., Press::default()); } }
             s.save(&a.0[1]);
+            s.game.leave();
             let w = s.game.world.as_ref();
             println!("{} | {}", s.gfx.info(), w.map_or("title".into(), |w| format!("depth {} room {} {:?} lives {} gems {}", w.depth, w.player.room, w.phase, w.player.lives, w.player.gems)));
         }

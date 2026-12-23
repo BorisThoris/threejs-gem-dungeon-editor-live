@@ -186,7 +186,7 @@ impl Body {
     }
     pub(crate) fn save_get(f: Figure, i: &mut In) -> Option<Body> {
         let (none, leak, hot, (warm, roast, knit)): (bool, f32, u32, (u32, f32, u32)) = Pack::get(i)?;
-        if none { return Some(Body { leak, hot, warm, roast, knit, ..Default::default() }); }
+        if none { return (hot == 0).then_some(Body { leak, hot, warm, roast, knit, ..Default::default() }); }
         // Somebody has drawn this figure anew since, and one place is not the other.
         if u32::get(i)? != lean(f).print { i.other = true; return None; }
         let mut b = Body { leak, hot, warm, roast, knit, zones: [0; Zone::COUNT], left: 0, worn: 0, ..Body::of(f, true, 0) };

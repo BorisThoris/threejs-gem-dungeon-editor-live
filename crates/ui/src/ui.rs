@@ -34,6 +34,8 @@ pub struct Ui {
     pub(crate) hud: Hud, pub(crate) matter: Matter, pub(crate) hints: Hints, pub(crate) marks: Marks, pub(crate) chart: Chart, pub(crate) choose: Choose, pub(crate) satchel: Satchel, pub(crate) touch: Overlay,
     /// Which binding is waiting for a key; and a line about the last one bound.
     pub(crate) listen: Option<usize>, pub(crate) swapped: String,
+    /// Where the run that is kept stands, for whoever thinks of going on with it.
+    pub kept: String,
     /// The records as they stood while this run was being played, to tell what it changed.
     pub(crate) before: Records,
     /// The first press of a button that asks twice.
@@ -51,7 +53,7 @@ impl Ui {
         Ui {
             art: Art::new(atlas), nav: Nav::default(), base: Screen::Title, stack: vec![], direct: None, t: 0., scroll: 0., scroll_to: 0., toasts: vec![], black: 0.,
             hud: Hud::default(), matter: Matter::default(), hints: Hints::default(), marks: Marks::default(), chart: Chart::default(), choose: Choose::default(), satchel: Satchel::default(), touch: Overlay::default(),
-            listen: None, swapped: String::new(), before: Records::default(), sure: false, drag: None, chosen: None, calm: false, #[cfg(test)] log: Default::default(),
+            listen: None, swapped: String::new(), kept: String::new(), before: Records::default(), sure: false, drag: None, chosen: None, calm: false, #[cfg(test)] log: Default::default(),
         }
     }
     /// The interface's texture: width, height, RGBA. Texel (0,0) is solid white. Sample with nearest; alpha is straight.
