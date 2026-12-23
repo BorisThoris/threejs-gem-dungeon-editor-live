@@ -131,7 +131,7 @@ fn gleam(p: vec2f) -> f32 {
     let q = vec2f(dot(p, to), p.y * to.x - p.x * to.y);
     let s = sin(q.x * 0.35 - g.wind.w + 1.8 * (noise(vec2f(q.x * 0.25, q.y * 0.45) + 40.0) - 0.5));
     let front = smoothstep(0.45, 0.85, s); let lull = smoothstep(0.1, 0.9, -s);
-    return 1.0 + (0.8 * front - 0.3 * lull) * smoothstep(1.0, 4.0, g.wind.z) * (1.0 - 0.7 * g.fall.w);
+    return 1.0 + (0.6 * front - 0.3 * lull) * smoothstep(1.0, 4.0, g.wind.z) * (1.0 - 0.7 * g.fall.w);
 }
 fn luma(c: vec3f) -> f32 { return dot(c, vec3f(0.2627, 0.678, 0.0593)); }
 fn to_srgb(c: vec3f) -> vec3f { let x = max(c, vec3f(0.0)); return select(1.055 * pow(x, vec3f(1.0 / 2.4)) - 0.055, x * 12.92, x <= vec3f(0.0031308)); }
