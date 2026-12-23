@@ -4,6 +4,7 @@ use super::mission::{Lane, Link, Mission, Node};
 use super::prefabs::PREFABS;
 use super::shapes::{Grid, Slot, is_wall, is_wet, rules};
 use crate::map::{Door, DoorKind, Floor, Room, RoomKind, Tile, blank};
+use crate::place::Plan;
 use crate::rng::Rng;
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
@@ -34,6 +35,7 @@ pub fn build(seed: u32, depth: u32, m: Mission, rng: &mut Rng) -> Option<Plot> {
     }).collect();
     let mut f = blank(seed, depth, w + EDGE, h + EDGE, rooms);
     f.exit_room = m.exit;
+    f.plan = Plan { house: m.house, wings: m.wings.clone(), sites: m.nodes.iter().map(|n| n.site).collect() };
     let n = f.tiles.len();
     let mut p = Plot { f, grids, nodes: m.nodes, ways: vec![], way_at: vec![-1; n], near: vec![0; n], best: vec![(0, 0); n * 4], from: vec![0; n * 4], pass: 0 };
     let mut open = vec![];
@@ -257,7 +259,7 @@ impl Plot {
             if self.f.rooms[r].kind == RoomKind::Secret { continue; } // One wall to break, and it is not on this side.
             let kind = if l.hidden { DoorKind::Crack } else if self.f.rooms[r].kind == RoomKind::Vault { DoorKind::Vault } else { DoorKind::Door };
             for (x, y) in two(s) { let i = self.at(x, y); self.f.door_at[i] = self.f.doors.len() as i16; }
-            self.f.doors.push(Door { kind, x: s.x, y: s.y, across: s.side % 2 == 0, room: r, other: o, open: 0., locked: kind == DoorKind::Vault, barred: false, grate_until: 0., jammed: false, seen: false, hits: 0, broken: false });
+            self.f.doors.push(Door { kind, x: s.x, y: s.y, across: s.side % 2 == 0, room: r, other: o, open: 0., locked: kind == DoorKind::Vault, barred: false, grate_until: 0., jammed: false, seen: false, hits: 0, broken: false, wide: 2 });
         }
         if !l.hidden { self.f.rooms[l.a].links.push(l.b); self.f.rooms[l.b].links.push(l.a); }
         self.ways.push(Way { a: l.a, b: l.b, hidden: l.hidden, core: tiles.len(), tiles, nooks: vec![] });
@@ -290,7 +292,7 @@ impl Plot {
         let tiles = self.ways[k].tiles.clone();
         if tiles.len() < 20 { return; }
         for _ in 0..12 {
-            if self.ways[k].nooks.len() >= 1 + tiles.len() / 60 { break; }
+            if self.ways[k].nooks.len() > tiles.len() / 60 { break; }
             let (x, y) = *rng.pick(&tiles);
             let (dx, dy): (i32, i32) = *rng.pick(&[(1, 0), (0, 1), (-1, 0), (0, -1)]);
             // Out from the passage's edge, two along and two deep; dug from the passage inwards.

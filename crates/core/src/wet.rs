@@ -142,7 +142,7 @@ impl World {
         }
     }
     /// Something hot and something wet were in one place. What is left is a few hard crumbs, and steam.
-    fn set_hard(&mut self, at: u32, into: Stuff) {
+    pub(crate) fn set_hard(&mut self, at: u32, into: Stuff) {
         let (x, y) = self.pools.spot(at);
         for k in 0..3 { let a = whim(at + k) * std::f32::consts::TAU; self.free(Grain::dust(x, y, 0.05, (a.cos() * 0.6, a.sin() * 0.6, 1.4), into, [64, 58, 60])); }
         self.steam(x, y);
@@ -160,7 +160,7 @@ impl World {
             self.pools.next = i + 1;
             let c = self.pools.cells[i];
             let Some(flow) = c.stuff.row().flow else { continue };
-            if !self.floor.made.is_empty() { let (x, y) = self.pools.spot(c.at); if self.kept(x, y) { continue; } }
+            if !self.floor.made.is_empty() || !self.secrets.scenes.is_empty() { let (x, y) = self.pools.spot(c.at); if self.kept(x, y) { continue; } }
             let secs = self.pools.cells.len() as f32 / n as f32 * DT;
             let deep = c.deep - secs * flow.stands / flow.lasts;
             if deep <= 0. { self.pools.take(i); continue; }
@@ -229,8 +229,9 @@ impl World {
         let me = stands(self.player.x, self.player.y);
         let mut mobs = std::mem::take(&mut self.mobs);
         for m in mobs.iter_mut().filter(|m| hit.contains(&m.id)) {
-            let iron = m.armour() > 0.2 || m.kind == MobKind::Warden;
+            let iron = m.armour() > 0.2 || m.kind == MobKind::Warden || m.wired();
             self.wound(m, if iron { ARC_IRON } else { ARC_HURTS }, (m.y - ay).atan2(m.x - ax), 0.1, crate::ether::Cut::None);
+            self.being_shorts(m);
         }
         mobs.append(&mut self.mobs);
         self.mobs = mobs;

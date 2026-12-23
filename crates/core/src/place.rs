@@ -1,0 +1,63 @@
+//! What a floor was built as, before anybody came to live in it: three things that are decided apart from one another and are
+//! kept side by side for every room. Its **shape** and how it is joined to the next (`delve`), what it is **made of** (a mix of
+//! grounds rather than one of them), and what it was **for**. A temple can stand in moss, and a prison be round.
+//!
+//! The order in which `delve` settles them, so that each can ask about what is before it: the mission (which rooms, and what
+//! leads where), the house and its wings, purposes, shapes and drawings, places on the map, what each is made of, what stands
+//! in it. Nobody overwrites what an earlier step has settled: whoever gives purposes takes rooms that are still `Any`.
+
+use crate::map::{Biome, Floor};
+
+/// The whole floor: what somebody once meant by it. `Delve` is only dug.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Hash)]
+pub enum House { #[default] Delve, Fortress, Temple, Palace, Prison, College }
+
+/// How a room is laid out, whatever size it is.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Hash)]
+pub enum Shape { /// Four walls, more or less.
+    #[default] Chamber, /// Small enough to be at both ends of at once.
+    Cell, /// Longer than it is wide, by a good deal.
+    Gallery, /// Big, and open from side to side.
+    Hall, /// A walk all round something in the middle.
+    Court, Round, /// Two halls through one another.
+    Cross, /// One arm longer than the other.
+    Ell, /// A room with another in it.
+    Nested, /// Nobody built it.
+    Cave }
+
+/// What a room was for. Wings are given theirs with the house; the rest is for whoever has a use for a room.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Hash)]
+pub enum Purpose { /// Nobody has said.
+    #[default] Any,
+    Barracks, Armoury, Refectory, Library, Chapel, Prison, Throne, Garden, Stores,
+    Shrine, Workshop, Nursery, Archive, Market, Haven, Mine }
+
+/// Of what a place is made: so much of each `Biome`, in their order. What is not said to be anything is nothing.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Blend(pub [u8; 6]);
+impl Blend {
+    pub fn of(b: Biome) -> Blend { let mut w = [0; 6]; w[b as usize] = 255; Blend(w) }
+    /// How much of all there is here is this, 0 to 1.
+    pub fn share(&self, b: Biome) -> f32 { let all: u32 = self.0.iter().map(|v| *v as u32).sum(); if all == 0 { 0. } else { self.0[b as usize] as f32 / all as f32 } }
+}
+
+/// Rooms that belong together. The first of a floor's wings is the body of the house, which the others open off.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Wing { pub purpose: Purpose }
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Site { pub shape: Shape, /// Which of `Plan::wings`.
+    pub wing: u8, pub purpose: Purpose, pub blend: Blend }
+
+/// `sites` has one for each of the floor's rooms, or none at all where nobody planned anything.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct Plan { pub house: House, pub wings: Vec<Wing>, pub sites: Vec<Site> }
+
+impl Floor {
+    /// What was meant by a room. Where nothing was, it is made of what its biome says and is for nothing.
+    pub fn site(&self, room: usize) -> Site {
+        let mut s = self.plan.sites.get(room).copied().unwrap_or_default();
+        if s.blend == Blend::default() && let Some(r) = self.rooms.get(room) { s.blend = Blend::of(r.biome); }
+        s
+    }
+}

@@ -91,6 +91,8 @@ pub struct Row {
     pub name: &'static str,
     /// What a grain of it, worn or built with, costs an edge and a ball, where bare flesh costs 1. Never less than 1.
     pub edge: f32, pub ball: f32,
+    /// A blow that would do this much harm to flesh cracks it, whatever it is dealt with, and costs a quarter. 0: it does not crack.
+    pub cracks: i32,
     /// How readily it takes fire from beside it, 0 to 1; 0 never burns.
     pub tinder: f32,
     /// How it shines, 0 to 15.
@@ -104,8 +106,8 @@ pub struct Row {
     pub airs: Option<Airs>,
 }
 
-const fn dry(name: &'static str, edge: f32, ball: f32, tinder: f32, gloss: u8) -> Row { Row { name, edge, ball, tinder, gloss, glow: 0, flow: None, warmth: PLAIN, grows: None, airs: None } }
-const fn wet(name: &'static str, tinder: f32, gloss: u8, glow: u8, flow: Flow) -> Row { Row { name, edge: 1., ball: 1., tinder, gloss, glow, flow: Some(flow), warmth: PLAIN, grows: None, airs: None } }
+const fn dry(name: &'static str, edge: f32, ball: f32, tinder: f32, gloss: u8) -> Row { Row { name, edge, ball, cracks: 0, tinder, gloss, glow: 0, flow: None, warmth: PLAIN, grows: None, airs: None } }
+const fn wet(name: &'static str, tinder: f32, gloss: u8, glow: u8, flow: Flow) -> Row { Row { name, edge: 1., ball: 1., cracks: 0, tinder, gloss, glow, flow: Some(flow), warmth: PLAIN, grows: None, airs: None } }
 
 impl Stuff {
     pub const ALL: [Stuff; 26] = { use Stuff::*; [Bone, Iron, Flesh, Cloth, Wood, Stone, Gold, Gem, Ember, Ether, Ash, Water, Blood, Oil, Tallow, Slag, Bile, Ice, Creeper, Fungus,
@@ -126,9 +128,9 @@ impl Stuff {
             Stuff::Flesh => const { &dry("flesh", 1., 1., 0.5, 0) },
             Stuff::Cloth => const { &dry("cloth", 1., 1., 1., 0) },
             Stuff::Wood => const { &dry("wood", 1.3, 1., 0.6, 0) },
-            Stuff::Stone => const { &Row { warmth: holds(0.05, 0.3), ..dry("stone", 9., 6., 0., 1) } },
+            Stuff::Stone => const { &Row { cracks: 4, warmth: holds(0.12, 0.3), ..dry("stone", 9., 6., 0., 1) } },
             Stuff::Gold => const { &Row { warmth: holds(0.45, 4.), ..dry("gold", 2.5, 2., 0., 11) } },
-            Stuff::Gem => const { &Row { warmth: holds(0.05, 0.6), ..dry("gemstone", 12., 8., 0., 14) } },
+            Stuff::Gem => const { &Row { cracks: 4, warmth: holds(0.05, 0.6), ..dry("gemstone", 12., 8., 0., 14) } },
             Stuff::Ember => const { &Row { glow: 0, warmth: Warmth { comes: 900., ..PLAIN }, ..dry("ember", 1., 1., 0., 0) } },
             Stuff::Ether => const { &Row { glow: 170, ..dry("ether", 1., 1., 0., 6) } },
             Stuff::Ash => const { &Row { airs: Some(Airs { name: "smoke", rises: 1., lasts: 9., spreads: 1.6, hides: 0.8, chokes: 0.4, scalds: 0., fuel: 0., rgb: [66, 58, 54] }), ..dry("ash", 1., 1., 0., 0) } },
@@ -149,6 +151,37 @@ impl Stuff {
             Stuff::Lode => const { &Row { glow: 30, warmth: holds(0.05, 0.3), ..dry("lodestone", 9., 6., 0., 3) } },
             Stuff::Void => const { &wet("void", 0., 0, 0, Flow { lasts: 20., stands: 1., fuel: 0., rgb: [10, 5, 18] }) },
         }
+    }
+}
+
+/// What a stuff makes of a blade it is bound to the edge of. Iron is 1 throughout.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hone {
+    /// How well it bites what is worn or built; and how much more harm it does.
+    pub bite: f32, pub cuts: i32,
+    /// Its weight: how long it takes to come back, and how far it throws.
+    pub heft: f32,
+    /// How fast it goes.
+    pub chips: f32,
+    /// It meets armour as a hammer does, and pays what a ball would.
+    pub blunt: bool,
+    /// All of it goes at once on anything as hard as iron.
+    pub shatters: bool,
+    /// In a word or two; and its colour by itself.
+    pub says: &'static str, pub rgb: [u8; 3],
+}
+impl Stuff {
+    /// None for what makes no edge. Whatever has one here can be gathered, kept and bound.
+    pub const fn hone(self) -> Option<&'static Hone> {
+        const IRON: Hone = Hone { bite: 1., cuts: 0, heft: 1., chips: 1., blunt: false, shatters: false, says: "", rgb: [172, 180, 192] };
+        Some(match self {
+            Stuff::Iron => const { &Hone { says: "as it was forged", ..IRON } },
+            Stuff::Bone => const { &Hone { bite: 0.8, heft: 0.7, chips: 2.5, says: "light, and chips", rgb: [222, 210, 178], ..IRON } },
+            Stuff::Wood => const { &Hone { bite: 0.5, heft: 0.8, chips: 1.5, says: "soft, and burns long", rgb: [134, 88, 48], ..IRON } },
+            Stuff::Stone => const { &Hone { heft: 1.35, chips: 0.8, blunt: true, says: "slow, and breaks plate", rgb: [112, 106, 102], ..IRON } },
+            Stuff::Gem => const { &Hone { bite: 2.5, cuts: 1, chips: 1.2, shatters: true, says: "very sharp, and shatters", rgb: [96, 224, 240], ..IRON } },
+            _ => return None,
+        })
     }
 }
 
@@ -183,7 +216,7 @@ pub enum Meet {
     Draw,
 }
 /// The whole of the chemistry. Either order may be asked for; the answer is told from the side of the row.
-pub const MEETINGS: [(Stuff, Stuff, Meet); 34] = {
+pub const MEETINGS: [(Stuff, Stuff, Meet); 35] = {
     use Stuff::*;
     [
         (Water, Ember, Meet::Quench),
@@ -204,6 +237,7 @@ pub const MEETINGS: [(Stuff, Stuff, Meet); 34] = {
         (Fungus, Ember, Meet::Light),
         (Bile, Creeper, Meet::Eat),
         (Bile, Fungus, Meet::Eat),
+        (Stone, Water, Meet::Temper),
         (Venom, Ember, Meet::Light),
         (Venom, Flesh, Meet::Sicken),
         (Balm, Flesh, Meet::Mend),
@@ -270,7 +304,7 @@ mod tests {
         for s in Stuff::ALL { assert_eq!(s.row().gloss == Stuff::Iron.row().gloss, s == Stuff::Iron, "{s:?}"); }
         // `grain.wgsl` knows it by this number.
         assert_eq!(Stuff::Iron.row().gloss, 7);
-        assert!(SEARING < SHINES && SHINES < ALIGHT);
+        const { assert!(SEARING < SHINES && SHINES < ALIGHT) };
     }
 
     #[test]
