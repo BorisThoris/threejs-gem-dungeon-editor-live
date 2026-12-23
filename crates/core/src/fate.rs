@@ -14,7 +14,7 @@ use crate::state::*;
 use crate::tuning::ether::ETHER_SHOT;
 use crate::tuning::fate::*;
 use crate::tuning::gear::BLOW_CHIPS;
-use crate::tuning::{SHOVE_REACH, power};
+use crate::tuning::power;
 use gem_matter::bank::{MEETINGS, carries, slick};
 use gem_matter::{Meet, Stuff};
 use std::borrow::Cow;
@@ -41,8 +41,8 @@ pub enum Help {
     Wear,
     /// It stood in this, and there was a gun and the ether for a charge.
     Charge(Stuff),
-    /// It stood in something that burns, with fire to hand; or where a flame would have landed that could be knocked over.
-    Burn(Option<Stuff>),
+    /// It stood in something that burns, with fire to hand.
+    Burn(Stuff),
     /// It came through a door that there was time to bar, and planks for it.
     Bar,
     /// Set, on whoever it was; or on the fire.
@@ -203,8 +203,8 @@ impl World {
         let settled = after.is_none_or(|o| o.mode == Mode::Dead || o.gone || o.wits.still_until > w.time);
         (settled && w.player.lives == b.had && !w.fate_pressed(|o| o.id == m.id)).then_some(s)
     }
-    /// Whether it could have been set alight where it stood: by what lay under it, or by a flame beside it.
-    fn fate_burns(&self, m: &Mob) -> Option<Option<Stuff>> {
+    /// Whether it could have been set alight where it stood by what lay under it.
+    fn fate_burns(&self, m: &Mob) -> Option<Stuff> {
         let p = &self.player;
         let tile = |x: f32, y: f32| (x.floor() as i32, y.floor() as i32);
         let (me, it) = (tile(p.x, p.y), tile(m.x, m.y));
@@ -213,10 +213,8 @@ impl World {
         let flames = || self.floor.things.iter().filter(|t| !t.gone && is_alight(t));
         let fire = self.blade_sears() || flames().any(|t| near(t.x, t.y, WALKS)) || self.fires.iter().any(|f| f.heat > 0.35 && near(f.x as f32 + 0.5, f.y as f32 + 0.5, WALKS));
         // Not where it would have come back along the floor.
-        if fire && self.fuel_on(it.0, it.1) > 0.8 && self.fuel_on(me.0, me.1) <= 0.8 { return Stuff::ALL.into_iter().find(|s| s.row().tinder > 0. && self.pools.on(it.0, it.1, |o| o == *s) > 0.).map(Some); }
-        // Where it would land, shoved from here: see `spill`.
-        let lands = |t: &Thing| if t.kind == ThingKind::Torch { let o = t.out(); tile(t.x + o.0 * 0.6, t.y + o.1 * 0.6) } else { let d = (t.x - p.x).hypot(t.y - p.y).max(0.01); tile(t.x + (t.x - p.x) / d, t.y + (t.y - p.y) / d) };
-        flames().any(|t| near(t.x, t.y, SHOVE_REACH) && lands(t) == it).then_some(None)
+        if !fire || self.fuel_on(it.0, it.1) <= 0.8 || self.fuel_on(me.0, me.1) > 0.8 { return None; }
+        Stuff::ALL.into_iter().find(|s| s.row().tinder > 0. && self.pools.on(it.0, it.1, |o| o == *s) > 0.)
     }
     /// Doors the player has gone through with somebody after them.
     fn fate_doors(&mut self) {

@@ -2,7 +2,7 @@
 
 use gem_core::bot::Bot;
 use gem_core::fate::Help;
-use gem_core::map::{Biome, DoorKind, MobKind, ThingKind};
+use gem_core::map::{Biome, DoorKind, MobKind};
 use gem_core::tuning::{DT, fate::*};
 use gem_core::*;
 use gem_matter::Stuff;
@@ -51,6 +51,7 @@ impl Death {
     /// the same death.
     #[track_caller]
     fn helps(&self, back: f32, more: f32, mut does: impl FnMut(&World, u32) -> Input, was: impl Fn(&World) -> Input) -> World {
+        assert!(self.past.len() > (back / DT) as usize, "dead after {} steps", self.past.len());
         let from = &self.past[self.past.len() - (back / DT) as usize];
         let mut same = from.clone();
         for _ in 0..(back / DT) as u32 + 2 { let i = was(&same); same.step(&i); }
@@ -131,31 +132,16 @@ fn fire_would_have_dealt_with_it() {
     let west = |_: &World| Input { aim: Some(PI), ..Default::default() };
     comes(&mut w, MobKind::Bonehand, 5.7, fy, false);
     let dry = dies(w.clone(), west);
-    assert!(!dry.end.fate.help.iter().any(|h| matches!(h, Help::Burn(Some(_)))), "{:?}", dry.end.fate.help);
+    assert!(!dry.end.fate.help.iter().any(|h| matches!(h, Help::Burn(_))), "{:?}", dry.end.fate.help);
     let at = dry.end.mobs[0].x;
     w.lab_pour(Stuff::Oil, at - 0.35, fy);
     w.lab_pour(Stuff::Oil, at - 0.35, fy);
     let d = dies(w, west);
-    d.says(Help::Burn(Some(Stuff::Oil)));
+    d.says(Help::Burn(Stuff::Oil));
     // Through the coals with the blade, and then at whoever is there.
     let it = |w: &World| w.mobs.first().map_or((5.7, fy), |m| (m.x, m.y));
-    let end = d.helps(2.6, 1., |w, k| { let m = it(w); if k < 45 { Input { aim: Some(0.), attack: k == 0, ..Default::default() } } else { Input { aim: Some(to(w, m.0, m.1)), pitch: -0.5, attack: true, ..Default::default() } } }, west);
+    let end = d.helps(2.2, 1., |w, k| { let m = it(w); if k < 45 { Input { aim: Some(0.), attack: k == 0, ..Default::default() } } else { Input { aim: Some(to(w, m.0, m.1)), pitch: -0.5, attack: true, ..Default::default() } } }, west);
     assert!(end.mobs.iter().all(|m| m.burning() || m.mode == Mode::Dead));
-}
-
-#[test]
-fn a_torch_on_the_wall_behind_it_would_have_dealt_with_it() {
-    let mut w = room();
-    (w.player.x, w.player.y) = (9.5, 3.6);
-    let id = comes(&mut w, MobKind::Bonehand, 9.5, 2.45, false);
-    let m = w.mobs.iter_mut().find(|m| m.id == id).unwrap();
-    (m.mode, m.timer) = (Mode::Stagger, 3.);
-    assert_eq!(dies(w.clone(), still).end.fate.help, []);
-    w.floor.add_thing(ThingKind::Torch, 9.5, 2.05, 0).face = FRAC_PI_2;
-    let d = dies(w, still);
-    assert_eq!(d.end.fate.help, [Help::Burn(None)]);
-    let end = d.helps(2.5, 1., |w, k| Input { shove: k == 0, ..still(w) }, still);
-    assert!(end.mobs.iter().all(|m| m.burning() || m.mode == Mode::Dead), "{:?}", end.mobs[0].mode);
 }
 
 /// Another real floor, the player on this side of a door, and somebody coming from beyond it.
