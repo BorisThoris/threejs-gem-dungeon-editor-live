@@ -934,7 +934,7 @@ impl World {
     /// Planks across the nearest doorway, or down again. Loud either way.
     fn bar(&mut self) {
         let (x, y) = (self.player.x, self.player.y);
-        let near = self.floor.doors.iter().enumerate().filter(|(_, d)| d.kind != DoorKind::Crack && !d.locked).map(|(i, d)| (i, (d.center().0 - x).hypot(d.center().1 - y))).filter(|d| d.1 < 1.9).min_by(|a, b| a.1.total_cmp(&b.1));
+        let near = self.floor.doors.iter().enumerate().filter(|(_, d)| !matches!(d.kind, DoorKind::Crack | DoorKind::Arch) && !d.locked).map(|(i, d)| (i, (d.center().0 - x).hypot(d.center().1 - y))).filter(|d| d.1 < 1.9).min_by(|a, b| a.1.total_cmp(&b.1));
         let Some((i, dist)) = near else { return self.say("There is no doorway here to bar.") };
         let (cx, cy) = self.floor.doors[i].center();
         let d = &mut self.floor.doors[i];

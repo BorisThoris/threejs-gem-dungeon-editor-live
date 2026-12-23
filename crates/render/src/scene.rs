@@ -263,7 +263,7 @@ impl Scene {
             });
         }
         // A doorway shows from both its sides, so it stands by itself.
-        for (i, d) in f.doors.iter().enumerate().filter(|(_, d)| d.kind != DoorKind::Crack) {
+        for (i, d) in f.doors.iter().enumerate().filter(|(_, d)| !matches!(d.kind, DoorKind::Crack | DoorKind::Arch)) {
             let (x, y) = d.center();
             if (x - ex).hypot(y - ey) > 26. { continue; }
             let own = s.world.is_some_and(|w| w.building.leaves.iter().any(|l| l.door == i));
