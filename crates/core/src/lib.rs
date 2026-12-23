@@ -19,6 +19,7 @@ mod heat;
 pub mod map;
 pub mod events;
 pub mod flow;
+pub mod form;
 pub mod gear;
 pub mod inspect;
 pub mod lab;

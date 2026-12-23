@@ -143,6 +143,9 @@ impl Renderer {
         }
     }
 
+    /// How crooked the building is drawn, 0 to 1 of what it is. For looking at.
+    pub fn crooked(&mut self, by: f32) { self.level.less = 1. - by; }
+
     pub fn info(&self) -> String {
         let i = &self.gpu.info;
         let gpu = self.gpu.clock.as_ref().map_or(String::new(), |c| format!(", gpu {:.3} ms", c.ms));

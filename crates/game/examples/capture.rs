@@ -278,6 +278,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "bring" => { assert!(s.game.lab_scene(&kept), "nothing was kept"); secs = 0.02; }
             "back" => { s.game.tool(gem_ui::Tool::Back); secs = 0.02; }
             "stop" | "go" => { if s.game.held() != (w[0] == "stop") { s.game.tool(gem_ui::Tool::Hold); } secs = 0.02; }
+            "form" => { s.gfx.crooked(n(1)); secs = 0.02; }
             "ether" => { world.player.ether = 90.; world.player.charges = 0; }
             // The card's clock is read only now and then, so it goes on until it has been read that often.
             "cost" => {

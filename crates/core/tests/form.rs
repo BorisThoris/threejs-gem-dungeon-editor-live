@@ -1,0 +1,91 @@
+//! Walls that are not straight: within their bounds, for a reason, and of no concern to the rules.
+use gem_core::form::{BACK, Cause, Form, OUT, SAG, UNIT};
+use gem_core::map::{Floor, holds_roof, is_hung};
+
+fn floors(seeds: u32) -> impl Iterator<Item = Floor> { (1..=seeds).flat_map(|s| (1..=gem_core::tuning::FLOORS).map(move |d| Floor::generate(s, d, Default::default()))) }
+fn open(f: &Floor, x: i32, y: i32) -> bool { x >= 0 && y >= 0 && x < f.w && y < f.h && f.tiles[(y * f.w + x) as usize].open() }
+const ROUND: [(i32, i32); 4] = [(-1, -1), (0, -1), (-1, 0), (0, 0)];
+
+/// How far a corner stands out over open ground at most, below heads and above them, and how far back.
+fn wrong(f: &Floor, form: &Form) -> Option<String> {
+    for y in 0..=f.h { for x in 0..=f.w {
+        let c = form.corner(x, y);
+        let shut = ROUND.map(|d| { let (a, b) = (x + d.0, y + d.1); !open(f, a, b) || { let i = (b * f.w + a) as usize; f.door_at[i] >= 0 && f.doors[f.door_at[i] as usize].kind == gem_core::map::DoorKind::Crack } });
+        let [low, _, high] = form.knots(x, y);
+        for (axis, rock) in [(0, shut[0] as i32 + shut[2] as i32 - shut[1] as i32 - shut[3] as i32), (1, shut[0] as i32 + shut[1] as i32 - shut[2] as i32 - shut[3] as i32)] {
+            for step in 0..=20 {
+                let z = low + (high - low) * step as f32 / 20.;
+                let v = form.offset(x, y, z)[axis] as i32;
+                if v == 0 { continue; }
+                let into = -rock.signum() * v;
+                let most = if shut.iter().filter(|s| **s).count() == 1 { (0, BACK[1]) } else { (OUT[(z >= low + 2.) as usize], BACK[0]) };
+                if rock == 0 || into < -most.0 - 1 || into > most.1 { return Some(format!("{x},{y} at {z}: {v}, {:?}", c.why)); }
+            }
+        }
+        if c.sag as i32 > SAG { return Some(format!("{x},{y} sags {}", c.sag)); }
+        for d in ROUND { if c.sag > 0 && open(f, x + d.0, y + d.1) { let i = ((y + d.1) * f.w + x + d.0) as usize; if f.ceil[i] - c.sag as f32 / UNIT - f.ground[i] < 2.499 { return Some(format!("no room for a head at {x},{y}")); } } }
+        if c.why == Cause::True && (c.sag > 0 || !c.plumb() || c.foot != [0; 2]) { return Some(format!("{x},{y} is crooked for no reason")); }
+    } }
+    None
+}
+
+#[test]
+fn no_face_comes_closer_than_it_may() {
+    for f in floors(120) { assert_eq!(wrong(&f, &Form::of(&f)), None, "seed {} depth {}", f.seed, f.depth); }
+    let f = Floor::generate(1, 2, Default::default());
+    assert!(wrong(&f, &Form::of(&f).scaled(1.4)).is_some(), "too much of it would be seen");
+}
+
+#[test]
+fn what_hangs_hangs_on_something_and_ways_through_are_straight() {
+    for f in floors(60) {
+        let form = Form::of(&f);
+        let still = |x: i32, y: i32, what: String| for (a, b) in [(0, 0), (1, 0), (0, 1), (1, 1)] { let c = form.corner(x + a, y + b); assert!(c.plumb() && c.foot == [0; 2], "{what} at {x},{y}: {c:?}"); };
+        for t in f.things.iter().filter(|t| is_hung(t.kind) || holds_roof(t.kind)) { still(t.x as i32, t.y as i32, format!("{:?}", t.kind)); }
+        for d in f.doors.iter().filter(|d| d.kind != gem_core::map::DoorKind::Crack) { for (x, y) in d.tiles() { still(x, y, format!("{:?}", d.kind)); } }
+    }
+}
+
+#[test]
+fn true_rooms_are_true_and_there_are_enough_of_them() {
+    let mut count = std::collections::BTreeMap::new();
+    let mut all = 0;
+    for f in floors(60) {
+        let form = Form::of(&f);
+        for (r, why) in form.rooms.iter().enumerate() {
+            *count.entry(format!("{why:?}")).or_insert(0) += 1;
+            all += 1;
+            if *why != Cause::True { continue; }
+            let m = &f.rooms[r];
+            for y in m.y + 1..m.y + m.h { for x in m.x + 1..m.x + m.w { if ROUND.iter().all(|d| open(&f, x + d.0, y + d.1) && f.room_at[((y + d.1) * f.w + x + d.0) as usize] == r as i16) { assert_eq!(form.corner(x, y).sag, 0); } } }
+        }
+    }
+    println!("of {all} rooms: {count:?}");
+    let good = count["True"] * 100 / all;
+    assert!((20..=32).contains(&good), "{good} in a hundred are true");
+}
+
+#[test]
+fn walls_stay_when_one_opens() {
+    for seed in 1..20 {
+        let mut f = Floor::generate(seed, 2, Default::default());
+        let before = Form::of(&f);
+        let i = (0..f.tiles.len()).filter(|&i| { let (x, y) = (i as i32 % f.w, i as i32 / f.w); !open(&f, x, y) && x > 1 && open(&f, x - 1, y) }).nth(seed as usize * 3).unwrap();
+        (f.tiles[i], f.flags[i], f.ground[i], f.ceil[i]) = (gem_core::map::Tile::Floor, 0, 0., 2.6);
+        f.opened.push(i);
+        for t in &mut f.things { if holds_roof(t.kind) { t.gone = true; } }
+        let after = Form::of(&f);
+        for y in 0..=f.h { for x in 0..=f.w { assert_eq!((before.corner(x, y), before.knots(x, y)), (after.corner(x, y), after.knots(x, y))); } }
+    }
+}
+
+/// `--nocapture` and `ROOMS=seed,depth`: what ails which room, to go and look at it.
+#[test]
+fn which_rooms() {
+    let Ok(v) = std::env::var("ROOMS") else { return };
+    for part in v.split(' ') {
+        let v: Vec<u32> = part.split(',').map(|n| n.parse().unwrap()).collect();
+        let f = Floor::generate(v[0], v[1], Default::default());
+        for (r, why) in f.rooms.iter().zip(Form::of(&f).rooms) { println!("seed {} depth {} room {} {why:?} {:?} {:?} {}x{} at {},{} middle {},{}", v[0], v[1], r.id, r.kind, r.biome, r.w, r.h, r.x, r.y, r.cx, r.cy); }
+    }
+}
