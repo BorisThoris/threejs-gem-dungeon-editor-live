@@ -429,6 +429,11 @@ impl World {
         }
         m.x += m.face.cos() * 6. * DT;
         m.y += m.face.sin() * 6. * DT;
+        // Walls do not stop them, but there is nothing past the rim: there they turn back, as light does off a mirror.
+        let (w, h) = (self.floor.w as f32 - 0.5, self.floor.h as f32 - 0.5);
+        if m.x < 0.5 && m.face.cos() < 0. || m.x > w && m.face.cos() > 0. { m.face = PI - m.face; }
+        if m.y < 0.5 && m.face.sin() < 0. || m.y > h && m.face.sin() > 0. { m.face = -m.face; }
+        (m.x, m.y) = (m.x.clamp(0.5, w), m.y.clamp(0.5, h));
         m.face += (self.time * 7.).sin() * 0.06;
         m.h += DT * 0.8;
         if m.t > 3.5 { (m.gone, m.mode) = (true, Mode::Dead); }
@@ -686,6 +691,7 @@ impl World {
         let carrying = m.kind == MobKind::Cutpurse && m.lets_go();
         self.fate_down(m);
         self.fall(m);
+        self.codex_died(m);
         self.poison_ends(m);
         m.set(Mode::Dead);
         m.hp = 0;
