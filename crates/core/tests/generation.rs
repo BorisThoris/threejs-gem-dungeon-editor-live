@@ -137,7 +137,7 @@ fn the_fire_at_the_far_end_is_seen_from_the_way_in() {
 /// hangs where there is no wall.
 #[test]
 fn nothing_is_in_the_way_of_an_arch() {
-    let (mut arches, mut lone, mut inside, mut before, mut hung) = (0, 0, vec![], vec![], vec![]);
+    let (mut arches, mut lone, mut inside, mut before, mut hung, mut mouths) = (0, 0, vec![], vec![], vec![], vec![]);
     for k in 0..20 { for d in 1..=FLOORS {
         let f = floor(seed(k), d, Options::default());
         for a in f.doors.iter().filter(|a| a.kind == DoorKind::Arch) {
@@ -149,12 +149,16 @@ fn nothing_is_in_the_way_of_an_arch() {
                 for (dx, dy) in if a.across { [(1, 0), (-1, 0)] } else { [(0, 1), (0, -1)] } { before.extend(by(dx, dy).filter(|t| t.solid).map(|t| (k, d, t.kind))); }
             }
         }
+        // The one way in without a doorway: a den's own end of its passage.
+        for t in f.things.iter().filter(|t| t.solid && f.rooms[t.room].kind == RoomKind::Secret) {
+            if [(1., 0.), (0., 1.), (-1., 0.), (0., -1.)].iter().any(|o| { let i = f.idx(t.x + o.0, t.y + o.1); f.tiles[i].open() && f.room_at[i] < 0 }) { mouths.push((k, d, t.kind)); }
+        }
         for t in f.things.iter().filter(|t| matches!(t.kind, ThingKind::Torch | ThingKind::Banner | ThingKind::Shelf | ThingKind::Vein | ThingKind::Writing | ThingKind::Sluice | ThingKind::Cleat | ThingKind::Ore)) {
             let o = t.out();
             if f.tiles[f.idx(t.x - o.0 * 0.1, t.y - o.1 * 0.1)].open() { hung.push((k, d, t.kind)); }
         }
     } }
-    println!("{arches} arches on 60 floors, {lone} known to one side only; in them {inside:?}; before them {before:?}; hung on nothing {hung:?}");
+    println!("{arches} arches on 60 floors, {lone} known to one side only; in them {inside:?}; before them {before:?}; hung on nothing {hung:?}; in the mouth of a den {mouths:?}");
     assert!(arches > 100 && lone == 0 && inside.is_empty() && before.is_empty() && hung.is_empty());
 }
 #[test]
