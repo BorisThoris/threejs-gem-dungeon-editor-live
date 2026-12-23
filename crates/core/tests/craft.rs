@@ -472,7 +472,14 @@ fn mend_stops_a_cask_and_holds_up_a_roof() {
     let holed = |w: &World| w.props.iter().any(|p| p.hole != (0., 0.));
     assert!(holed(&w));
     for s in [Stuff::Wood, Stuff::Iron] { w.lab_store(s, STORE_HOLDS); }
-    assert!(cast(&mut w, Power::Mend, UP, 0.) && !holed(&w));
+    let left = |w: &World| w.props.iter().find(|p| p.holds.is_some()).unwrap().left;
+    let had = left(&w);
+    assert!(had > 0. && cast(&mut w, Power::Mend, UP, 0.) && !holed(&w));
+    // It ran for as long as the button was down.
+    assert!(left(&w) <= had && had - left(&w) < 0.5, "what ran out of it is out: {had} then {}", left(&w));
+    let had = left(&w);
+    wait(&mut w, 1.);
+    assert!((left(&w) - had).abs() < 0.1, "and no more does");
 }
 #[test]
 fn mend_puts_plates_back_on_you_for_iron() {
@@ -499,6 +506,23 @@ fn mend_puts_plates_back_on_you_for_iron() {
 }
 
 // ---------------------------------------------------------------- no way to get rich, and saves
+/// The same for somebody who is cut, made whole and cut again: what comes of it is what was in him the first time.
+#[test]
+fn wounding_and_mending_an_enemy_fills_no_store() {
+    let mut w = empty();
+    guard(&mut w, 7.2, false);
+    let mut had = None;
+    for _ in 0..5 {
+        // Every blow throws him back a little.
+        (w.mobs[0].hp, w.mobs[0].max_hp, w.mobs[0].x, w.mobs[0].y) = (40, 40, 9.5, 7.2);
+        swing(&mut w, 0.);
+        for _ in 0..150 { w.mobs[0].set(Mode::Stagger); w.mobs[0].timer = 9.; step(&mut w, Input::default()); }
+        if let Some(h) = had { assert!(kept(&w) <= h, "{h} then {}", kept(&w)); }
+        had = Some(had.unwrap_or(0).max(kept(&w)));
+        assert!(cast(&mut w, Power::Mend, UP, 0.), "{} {:?} {}", w.notice, (w.mobs[0].x, w.mobs[0].y, w.mobs[0].hp), w.player.ether);
+    }
+    assert!(had > Some(20));
+}
 /// Over and over, with everything that comes loose taken in: there is less of it each time, in the store and in the purse.
 #[test]
 fn breaking_and_mending_never_pays() {

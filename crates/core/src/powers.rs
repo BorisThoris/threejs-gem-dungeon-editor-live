@@ -359,6 +359,8 @@ impl World {
         let p = plan(f);
         if m.body.skin.is_empty() { m.body = Body::of(f, true, m.body.rev); }
         let gaps: Vec<usize> = (0..m.body.skin.len()).filter(|i| !m.body.skin[*i].held && p.slots[*i].zone != Zone::Held).collect();
+        // Its ether was paid for; the bone and iron it is about to have were not.
+        self.owes(f, |i| gaps.binary_search(&i).is_ok());
         let each = Power::Mend.cost() / gaps.len().max(1) as f32;
         for &i in &gaps { m.body.put(p, i, fresh(&p.slots[i], each)); }
         m.body.leak = 0.;

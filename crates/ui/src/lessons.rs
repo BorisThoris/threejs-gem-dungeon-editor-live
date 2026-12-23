@@ -14,7 +14,8 @@ pub enum Lesson { Pieces, Lying, Light, Husk, /// Something was stopped by what 
     Armour, /// What it held was struck out of its hand.
     Dropped, Legs, Eyes, Leaks, Charge, Slick, /// Two stuffs met: a row of `MEETINGS`.
     Met(usize), /// A power over matter, the first time it is to hand and can be paid for.
-    Works(Power) }
+    Works(Power), /// There is more than one of them.
+    Turns }
 
 /// Seconds a line stands; the rest between two of them; and how long one may wait for its turn before the moment is gone.
 /// One that has waited too long is not used up: it comes round again the next time it matters.
@@ -38,6 +39,7 @@ impl Lesson {
         match self {
             Pieces => "pieces", Lying => "lying", Light => "light", Husk => "husk", Armour => "armour", Dropped => "dropped", Legs => "legs", Eyes => "eyes", Leaks => "leaks", Charge => "charge", Slick => "slick",
             Works(p) => return format!("works_{}", p.name().to_lowercase()),
+            Turns => "turns",
             Met(i) => { let (a, b, _) = MEETINGS[i]; return format!("{}+{}", a.row().name, b.row().name).replace(' ', "_"); }
         }.into()
     }
@@ -51,6 +53,7 @@ impl Lesson {
             Slick => return format!("{} are slick underfoot, theirs and yours.", those(bank::slick)),
             Met(i) => return fact(i),
             Works(p) => return p.line().into(),
+            Turns => "Hold the same button down, and another power comes to hand.",
         }.into()
     }
 }
@@ -65,7 +68,9 @@ impl Hints {
             match e.kind {
                 Ev::Shed => self.raise(Lesson::Pieces), Ev::HuskRise => self.raise(Lesson::Husk),
                 Ev::Clang if e.mob.is_some() => self.raise(Lesson::Armour), Ev::Disarm => self.raise(Lesson::Dropped), Ev::Arc => self.raise(Lesson::Charge),
-                Ev::Pour => self.raise(Lesson::Leaks), _ => {}
+                Ev::Pour => self.raise(Lesson::Leaks),
+                Ev::Worked => self.raise(Lesson::Turns),
+                _ => {}
             }
         }
     }
@@ -104,7 +109,7 @@ mod tests {
     use std::f32::consts::PI;
 
     fn lab() -> World { let mut w = World::lab(5); w.mobs.clear(); w }
-    fn all() -> Vec<Lesson> { use Lesson::*; [Pieces, Lying, Light, Husk, Armour, Dropped, Legs, Eyes, Leaks, Charge, Slick].into_iter().chain((0..MEETINGS.len()).map(Met)).chain(Power::ALL.map(Works)).collect() }
+    fn all() -> Vec<Lesson> { use Lesson::*; [Pieces, Lying, Light, Husk, Armour, Dropped, Legs, Eyes, Leaks, Charge, Slick].into_iter().chain((0..MEETINGS.len()).map(Met)).chain(Power::ALL.map(Works)).chain([Turns]).collect() }
 
     #[test]
     fn every_line_has_a_name_that_a_save_can_hold() {
