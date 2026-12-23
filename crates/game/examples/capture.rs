@@ -151,7 +151,7 @@ fn lab(s: &mut Studio, dir: &str) {
             "wait" => secs = n(1),
             "hit" => (secs, input.attack) = (0.9, true),
             "strike" => (secs, input.attack) = (0.3, true),
-            "use" => (secs, input.use_) = (0.016, true),
+            "use" => (secs, input.use_) = (0.017, true),
             "shove" => (secs, input.shove) = (0.6, true),
             "draw" => { world.equip(gem_core::Weapon::Pistol); secs = 0.8; }
             "shoot" => (secs, input.attack) = (1.3, true),

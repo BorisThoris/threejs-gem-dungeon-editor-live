@@ -176,11 +176,18 @@ fn a_ruin_becomes_a_house() {
         let f = &w.floor;
         assert!(f.steps(land::START)[f.idx(inside.0, inside.1)] < u16::MAX, "nobody gets in with {n} known");
         assert_eq!(!f.under_sky(inside.0, inside.1), stage == 3);
-        let (hung, was) = (f.things.iter().filter(|t| t.kind == ThingKind::Keepsake).count(), if stage > 0 { Deed::ALL.len() } else { 0 });
+        let (hung, was) = (f.things.iter().filter(|t| t.kind == ThingKind::Keepsake).count(), if stage > 1 { Deed::ALL.len() } else { 0 });
         assert_eq!(hung, was);
-        for t in f.things.iter().filter(|t| t.kind == ThingKind::Keepsake) { assert!(f.tile(t.x, t.y).open() && !f.tile(t.x, t.y - 0.3).open(), "{} hangs in the air", t.n); }
+        for t in f.things.iter().filter(|t| t.kind == ThingKind::Keepsake) { assert!(f.tile(t.x, t.y).open() && { let o = t.out(); !f.tile(t.x - o.0 * 0.3, t.y - o.1 * 0.3).open() }, "{} hangs in the air", t.n); }
     }
     assert_eq!(up(r(12, &[Deed::Haul])).floor.things.iter().filter(|t| t.kind == ThingKind::Keepsake).count(), 1);
+    // Each is another thing, small enough to have been carried, with room round it.
+    let all: Vec<_> = Deed::ALL.iter().enumerate().map(|(k, d)| (keepsake(*d), peg(k))).collect();
+    for (k, (f, p)) in all.iter().enumerate() {
+        let size = gem_matter::plan(*f).size;
+        assert!(size.0 < 0.75 && p.2 + size.1 < 2.4 && size.1 < 0.8, "{f:?} is {size:?}");
+        for (g, q) in &all[..k] { assert!(f != g, "{f:?} twice"); assert!((p.0 - q.0).hypot(p.1 - q.1).hypot(p.2 - q.2) > 0.6, "{f:?} and {g:?} are on top of each other"); }
+    }
     // Looked at, it says what it is for, and cannot be had.
     let mut w = up(r(12, &[Deed::Haul]));
     let k = w.floor.things.iter().find(|t| t.kind == ThingKind::Keepsake).unwrap().clone();

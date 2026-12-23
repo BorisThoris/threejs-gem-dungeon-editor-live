@@ -22,17 +22,25 @@ impl Shown {
     /// How far the house has come, 0 to 3.
     pub fn stage(&self) -> usize { STANDS.iter().filter(|n| self.stuffs >= **n).count() }
 }
-/// What hangs there for a deed.
+/// What hangs there for a deed: something a hand could have carried up.
 pub fn keepsake(d: Deed) -> Figure {
     use Deed::*;
     match d {
-        Escape => Figure::Key, Haul => Figure::Gem, Routed => Figure::Spikes, Wirework => Figure::Snare, NotToday => Figure::RChit, Reclaimed => Figure::Urn, ShutOut => Figure::Grate, DarkRunner => Figure::RHood,
-        Unspent => Figure::Potion1, EveryDelver => Figure::RTally, ThroughWall => Figure::Rubble1, Bombed => Figure::Bomb, LastBreath => Figure::Rattle, Spiked => Figure::DartBolt, Slipped => Figure::RCant,
-        EveryDraught => Figure::Potion3, Crowned => Figure::WAxe,
+        Escape => Figure::Key, Haul => Figure::Gem, Routed => Figure::RCut, Wirework => Figure::Snare, NotToday => Figure::RChit, Reclaimed => Figure::Charges, ShutOut => Figure::RRod, DarkRunner => Figure::RHood,
+        Unspent => Figure::Potion1, EveryDelver => Figure::RTally, ThroughWall => Figure::Scroll, Bombed => Figure::Bomb, LastBreath => Figure::Rattle, Spiked => Figure::DartBolt, Slipped => Figure::RCant,
+        EveryDraught => Figure::Potion3, Crowned => Figure::Ward,
     }
 }
-/// Where the `k`th hangs: in two rows on the wall across from the door, and how high.
-pub fn peg(k: usize) -> (f32, f32, f32) { (HOUSE.0 as f32 + 1.3 + (k % 9) as f32 * 0.425, HOUSE.1 as f32 + 1.18, if k < 9 { 1.35 } else { 0.75 }) }
+/// Where the `k`th hangs, how high, and which way it faces: in two rows, on the wall across from the door and then on either side.
+pub fn peg(k: usize) -> (f32, f32, f32, f32) {
+    use std::f32::consts::{FRAC_PI_2, PI};
+    let ((x0, y0, w, _), h) = (HOUSE, if k % 2 == 0 { 1.35 } else { 0.65 });
+    match k / 2 {
+        n @ 0..5 => (x0 as f32 + 1.4 + n as f32 * 0.8, y0 as f32 + 1.18, h, FRAC_PI_2),
+        n @ 5..7 => ((x0 + w) as f32 - 1.18, y0 as f32 + 1.8 + (n - 5) as f32 * 0.7, h, PI),
+        n => (x0 as f32 + 1.18, y0 as f32 + 1.8 + (n - 7) as f32 * 0.7, h, 0.),
+    }
+}
 
 impl Floor {
     pub(crate) fn raise_house(&mut self, s: &Shown) {
@@ -53,11 +61,11 @@ impl Floor {
             self.add_thing(ThingKind::Brazier, x0 as f32 + 1.5, y0 as f32 + 3.5, room).on = true;
             if stage > 1 { self.add_thing(ThingKind::Table, x0 as f32 + 4.5, y0 as f32 + 3.5, room); }
         }
-        // A deed is a deed, roof or none. Before there is a wall to hang them on they are not seen.
-        if stage > 0 { for (k, d) in Deed::ALL.iter().enumerate().filter(|(_, d)| s.deeds.contains(d)) {
-            let (x, y, _) = peg(k);
+        // Before there is a whole wall to hang them on they are not seen.
+        if stage > 1 { for (k, d) in Deed::ALL.iter().enumerate().filter(|(_, d)| s.deeds.contains(d)) {
+            let (x, y, _, face) = peg(k);
             let t = self.add_thing(ThingKind::Keepsake, x, y, Spot::Village as usize);
-            (t.n, t.face) = (*d as i32, std::f32::consts::FRAC_PI_2);
+            (t.n, t.face) = (*d as i32, face);
         } }
     }
 }
