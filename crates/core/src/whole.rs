@@ -55,8 +55,9 @@ fn bytes(s: &str) -> Option<Vec<u8>> {
 }
 
 impl World {
-    /// The run as it stands, for `resume`. Empty where there is none to go back to: once it is over, and in the lab.
-    pub fn save(&self) -> String { if self.checkpoint().is_empty() { String::new() } else { World::save_seal(&self.save_pack(), &self.checkpoint_now()) } }
+    /// The run as it stands, for `resume`. Empty where there is none to go back to: once it is over or the last life
+    /// is gone, and in the lab.
+    pub fn save(&self) -> String { if self.checkpoint_now().is_empty() { String::new() } else { World::save_seal(&self.save_pack(), &self.checkpoint_now()) } }
     /// The line, out of a packed world and the start of its floor.
     pub fn save_seal(packed: &[u8], start: &str) -> String {
         let (shape, all) = (format!("{:016x}", shape()), letters(&miniz_oxide::deflate::compress_to_vec(packed, SQUEEZE)));
@@ -92,12 +93,17 @@ impl World {
         (w.filter(|_| done && !other).and_then(|mut w| { w.save_sane()?; w.save_again()?; w.audit().ok()?; Some(w) }), other)
     }
     /// Whether everything in it that is a number of something is one of something there is. A save says what it likes.
+    ///
+    /// `pack!` asks for every new field, but it cannot know what a number means: a room, a thing, a door, a tile or a place that a
+    /// new field names is looked at here, by hand, or a forged save falls over on it. And what is legal has to pass: a run whose
+    /// save is refused is gone. `tests/save.rs` takes one up from every second of many runs to see to that.
     fn save_sane(&self) -> Option<()> {
         let (f, s, p) = (&self.floor, &self.sim, &self.player);
         let Floor { w, h, .. } = *f;
         let yes = |b: bool| b.then_some(());
         yes((3..=512).contains(&w) && (3..=512).contains(&h))?;
         let n = (w * h) as usize;
+        yes(f.over.len() == f.soil.len() && [0, n].contains(&f.over.len()))?;
         yes([f.tiles.len(), f.flags.len(), f.room_at.len(), f.door_at.len(), f.ceil.len(), f.ground.len(), s.walk.len(), s.thru.len(), s.shun.len(), s.deaf.len()].iter().all(|l| *l == n))?;
         // Nobody looks where he goes on the outermost ring: it is wall.
         yes((0..n).filter(|i| { let (x, y) = (*i as i32 % w, *i as i32 / w); x == 0 || y == 0 || x == w - 1 || y == h - 1 }).all(|i| !f.tiles[i].open() && s.walk[i] && s.thru[i] && s.shun[i]))?;
@@ -115,7 +121,7 @@ impl World {
         yes(f.made.iter().all(|m| m.room < rooms && m.smith.is_none_or(|t| t < things) && m.lies.iter().all(|l| on(l.x, l.y) && l.from.is_none_or(|t| t < things))))?;
         yes(f.nature.cells.is_empty() || f.nature.w > 0 && f.nature.h > 0 && f.nature.cells.len() as i64 == f.nature.w as i64 * f.nature.h as i64)?;
 
-        yes((1..=FLOORS + 1).contains(&self.depth) && self.depth == f.depth && s.rng.is_some() && self.cycle < 1000)?;
+        yes((0..=FLOORS + 1).contains(&self.depth) && self.ways.sane() && self.depth == f.depth && s.rng.is_some() && self.cycle < 1000)?;
         yes(on(p.x, p.y) && on(p.px, p.py) && f.tile(p.x, p.y).open() && room(p.room) && p.vx.abs().max(p.vy.abs()) < HIGH)?;
         yes((1..100).contains(&p.lives) && (1..100).contains(&p.max_lives) && p.slots <= 16 && p.items.len() <= p.slots && p.weapons.contains(&p.weapon) && (0..=CHARGES_MAX).contains(&p.charges))?;
         yes([p.gems, p.keys, p.kits, self.toll, self.stats.taken, self.stats.spent].iter().all(|n| n.abs() < 1_000_000))?;

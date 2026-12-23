@@ -83,7 +83,8 @@ fn it_plays_on_the_same() {
         let (mut seen, mut taken, mut played) = ([0; 11], 0, 0.);
         let mut run = |w: World, minutes: f32, crown: bool| { let (n, s) = along(w, true, minutes, crown, &mut seen); taken += n; played += s; };
         for seed in (0..8).filter(|s| s % 4 == t) { run(World::new(seed * 7919 + 5, Delver::ALL[seed as usize % Delver::ALL.len()]), 6., true); }
-        // The Crown Chamber, and a second time round.
+        // From the place above; the Crown Chamber, and a second time round.
+        run(World::above(t, Delver::ALL[1]), 2., true);
         let mut w = World::new(t, Delver::ALL[0]);
         (w.phase, w.player.weapon) = (Phase::Crossroads, Weapon::Axe);
         w.player.weapons.push(Weapon::Axe);
@@ -262,6 +263,9 @@ fn nothing_is_forgotten() {
     for k in 0..120 { w.player.lives = 90; w.step(&about(k)); }
     for z in [Zone::ArmL, Zone::Torso] { w.lab_unhang(z); for k in 0..60 { w.player.lives = 90; w.step(&about(k)); } }
     on("the Crown with plates off", w, &|w| w.boss.is_some() && w.mobs.iter().any(|m| m.kind == MobKind::Crown && !m.body.skin.is_empty() && m.body.worn < m.body.clad));
+    let mut w = World::above(3, Delver::ALL[0]);
+    for k in 0..200 { w.step(&about(k)); }
+    on("the yard", w, &|w| w.is_above() && !w.floor.soil.is_empty());
     // What is hidden: a wall about to be opened, ore half dug, and rooms that tell of something.
     for what in ["hollow", "iron", "Statue", "ice", "Bled", "Charred", "Disarmed"] {
         let (mut w, at) = World::lab_secret(3, what);
@@ -271,6 +275,44 @@ fn nothing_is_forgotten() {
     }
     println!("{done} set-ups");
     assert!(wrong.is_empty(), "these do not stand as they say: {wrong:?}");
+}
+
+/// Whatever is legal has to pass: a save that is refused is a run that is gone. Every second of many runs, on every floor, in the
+/// yard and a second time round, and every time anything begins that was not going on before.
+#[test]
+fn every_save_on_the_way_can_be_read() {
+    let threads: Vec<_> = (0..4u32).map(|t| std::thread::spawn(move || {
+        let (mut read, mut floors) = (0, [0; 5]);
+        for n in (0..48u32).filter(|n| n % 4 == t) {
+            let seed = n.wrapping_mul(0x9e37_79b1) ^ 77;
+            let who = Delver::ALL[n as usize % Delver::ALL.len()];
+            let mut w = match n % 6 {
+                4 => World::above(seed, who),
+                5 => { let mut w = World::new(seed, who); w.phase = Phase::Crossroads; if n % 12 == 5 { w.face_crown() } else { w.continue_cycle() } w }
+                d => { let w = World::new(seed, who); let at = w.checkpoint().replacen("depth=1", &format!("depth={}", d.max(1)), 1); World::resume(&at).unwrap() }
+            };
+            let (mut bot, mut was) = (Bot::new(n % 3 != 0), [false; 11]);
+            for k in 0..(150. / DT) as u32 {
+                let is = now(&w);
+                if (k % 60 == 0 || is != was && k % 7 == 0) && w.player.lives > 0 && !matches!(w.phase, Phase::Won | Phase::Lost) {
+                    let r = World::resume(&w.save()).unwrap_or_else(|| panic!("run {n}, seed {seed}, floor {}, {k} steps on, {:?}: refused. Audit says {:?}", w.depth, w.phase, w.audit()));
+                    if let Some(d) = w.save_differs(&r) { panic!("run {n}, {k} steps on: read back otherwise, at {d}"); }
+                    read += 1;
+                    floors[w.depth as usize] += 1;
+                    was = is;
+                }
+                let i = bot.play(&w);
+                w.step(&i);
+                w.events.clear();
+                match w.phase { Phase::Crossroads => if n % 2 == 0 { w.face_crown() } else { w.continue_cycle() }, Phase::Won | Phase::Lost => break, _ => {} }
+            }
+        }
+        (read, floors)
+    })).collect();
+    let (mut read, mut floors) = (0, [0; 5]);
+    for t in threads { let (r, f) = t.join().unwrap(); read += r; for d in 0..5 { floors[d] += f[d]; } }
+    println!("{read} saves read back, by floor {floors:?}");
+    assert!(floors.iter().all(|f| *f > 20), "{floors:?}");
 }
 
 fn a_run(seed: u32, seconds: f32) -> World {

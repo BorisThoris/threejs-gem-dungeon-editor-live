@@ -129,11 +129,12 @@ pack!(Light { x, y, h, radius, kind });
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum LightKind { Lamp, Brazier, Torch, Wisp, Warden, Sentry, Ward, Moth, Shop, Font, Boss, Bomb, Fire, /// Bile, through the skin of what holds it.
     Sac, /// What grows and shines, or what has eaten it.
-    Glow }
+    Glow, /// What falls down a stair from outside.
+    Day }
 pack_enum!(LightKind {
     Lamp, Brazier, Torch, Wisp, Warden, Sentry, Ward, Moth, Shop, Font, Boss, Bomb, Fire,
     Sac,
-    Glow,
+    Glow, Day,
 });
 
 #[derive(Clone)]
@@ -171,12 +172,14 @@ pub struct World {
     pub tread: crate::tread::Treads,
     pub traces: crate::traces::Traces,
     pub smoke: crate::smoke::Smoke,
+    /// How this run goes between the place above and what is under it.
+    pub ways: crate::ways::Ways,
     pub(crate) sim: crate::sim::Hidden,
 }
 // What happened is told once, and whoever was to hear it has.
 pack!(World {
     seed, cycle, delver, floor, depth, phase, phase_t, time, dwell, grains, fires, pools, lost, stores, met,
-    growth, secrets, tread, traces, smoke,
+    growth, secrets, tread, traces, smoke, ways,
     player, mobs, lights, alarm, heat, warden_says, toll, prompt, notice, notice_at, mapped, lore, arena, boss, memory, stats, ended_by, deeds, sim,
 } on floor { building, props } anew { events: vec![] });
 
@@ -306,5 +309,6 @@ pub struct Records {
     pub runs: u32, pub escapes: u32, pub best_haul: i32, pub deepest: u32, /// Seconds; 0 when nobody has escaped.
     pub fastest: f32, pub gems_ever: u32, pub escaped_as: Vec<Delver>, pub deeds: Vec<Deed>, pub last_delver: Option<Delver>, /// Gems of the run in progress that are in `gems_ever` already: those of the times round before this one.
     pub counted: i32, /// What has been found out, for the handbook, and what need not be said again.
-    pub learnt: crate::learn::Learnt,
+    pub learnt: crate::learn::Learnt, /// The ways out of the yard that were ever opened: `Ways::open`.
+    pub open: u8,
 }

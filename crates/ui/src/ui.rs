@@ -66,6 +66,8 @@ impl Ui {
         if self.toasts.len() > 3 { self.toasts.remove(0); }
         self.toasts.push((text.to_string(), 0.));
     }
+    /// Whether something with this in it is being said, for tests.
+    pub fn says(&self, part: &str) -> bool { self.toasts.iter().any(|t| t.0.contains(part)) }
     /// The options screen is waiting for a key: send the next one as `Press::raw_key`, and Escape as `back` to give up.
     pub fn listening(&self) -> bool { self.listen.is_some() }
 

@@ -11,6 +11,50 @@
 //! neither list does not compile, so nobody can add one to the world and forget the save. `pack_enum!` does the same for the
 //! names of an enum, with what they carry. `shape` is a number for all those names together: two builds with the same one can
 //! read each other's bytes, and any others cannot.
+//!
+//! # Bringing something new into the world
+//!
+//! The compiler asks: "pattern does not mention field `soul`" at a `pack!` line, or "`Pack` is not implemented for `Hoard`". Then:
+//!
+//! 1. *A field.* Put its name in the `pack!` line under the struct, in the first braces. Only what can be worked out exactly
+//!    again goes after `anew`: scratch, a map of something else that is written, the `rev` that whoever draws goes by. If it needs
+//!    the rest of the world for that, begin it empty there and fill it in `World::save_again` (`whole.rs`).
+//! 2. *A plain type.* One line under it, in its own file:
+//!    ```text
+//!    pub struct Store { pub gate: usize, pub stuff: Stuff, pub left: f32, pub from: Option<f32> }
+//!    crate::pack::pack!(Store { gate, stuff, left, from });
+//!    ```
+//! 3. *A type with private fields.* The same line, private fields and all. It has to stand in the module of the type, which is
+//!    why it does not stand here:
+//!    ```text
+//!    pub struct Rife { burns: Vec<usize>, wet: Option<Vec<usize>>, doors: Vec<usize>, lit: usize, said: f32 }
+//!    crate::pack::pack!(Rife { burns, wet, doors, lit, said });
+//!    ```
+//!    One without names for its fields gets them there: `pack_tuple!(Blend 0 a);`, or `0 a 1 b` for two.
+//! 4. *An enum.* Every name, and a letter for each thing it carries. One that carries nothing and has a list `ALL` of its names
+//!    in their order needs only `pack_all!(Power);`.
+//!    ```text
+//!    pub enum What { Gem, Key, Item(i32), Slip(usize), Bones }
+//!    crate::pack::pack_enum!(What { Gem, Key, Item(n), Slip(n), Bones });
+//!    ```
+//! 5. *A body in a new place.* Of a body only what is not as it was made is written, so whoever reads it has to know whose it is.
+//!    Say so out of the other fields, which are there as references. If that takes the floor, it is `pack_on!`, and whoever holds
+//!    it lists it after `on floor` (the world) or `with` (see `Building`). If the figure is beside it, `(Figure, Body)` will do.
+//!    ```text
+//!    crate::pack::pack!(Lost { id, figure, parts, at } body { body: Some(*figure) });
+//!    crate::pack::pack_on!(Prop on floor { thing, holds, left } body { body: stood(floor, thing) });
+//!    ```
+//! 6. *A number of something.* The compiler does not know that `gate` is one of the floor's things. If it does not have to be, a
+//!    save somebody has made up falls over on it: add its range to `World::save_sane` (`whole.rs`), with those of its kind. Lists
+//!    that have one entry for each tile, door or room have their length looked at there too. Allow all that can happen in play:
+//!    a save that is refused is a run that is gone.
+//!    ```text
+//!    yes(self.stores.iter().all(|s| s.gate < things))?;
+//!    ```
+//! 7. In `tests/save.rs`, a set-up in `nothing_is_forgotten` with the new thing in the middle of what it does.
+//!
+//! Nothing else: the shape goes by the names, so a save of the build before gives the start of its floor by itself. It does not
+//! go by meaning. If a field keeps its name and type and means something else now, change the name.
 
 use crate::map::Floor;
 
