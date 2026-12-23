@@ -629,3 +629,11 @@ pub mod beings {
     pub const EATS_EDGE: f32 = 2.5;
     pub const SPLITS_APART: f32 = 0.45;
 }
+/// Ground that gives way: see `crate::ground`.
+pub mod ground {}
+/// Traps as bodies: see `crate::traps`.
+pub mod traps {}
+/// Alcoves behind bars: see `crate::cages`.
+pub mod cages {}
+/// What keeps a floor from ever being a dead end: see `crate::passage`.
+pub mod passage {}

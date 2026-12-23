@@ -80,7 +80,7 @@ impl World {
         };
         let mut w = World {
             seed, cycle: 0, delver, floor: Floor::generate(seed, 1, Options::default()), depth: 1, phase: Phase::Play, phase_t: 0., time: 0., dwell: 0.,
-            player, grains: vec![], fires: vec![], building: Default::default(), pools: Default::default(), props: vec![], lost: vec![], met: 0, growth: Default::default(), mobs: vec![], lights: vec![], alarm: 0., heat: 0., warden_says: "", toll: 0, prompt: None, notice: String::new(), notice_at: -99.,
+            player, grains: vec![], fires: vec![], building: Default::default(), pools: Default::default(), props: vec![], lost: vec![], met: 0, fallen: vec![], growth: Default::default(), mobs: vec![], lights: vec![], alarm: 0., heat: 0., warden_says: "", toll: 0, prompt: None, notice: String::new(), notice_at: -99.,
             mapped: false, lore: lore_for(seed), arena: None, boss: None, memory: None, stats: Stats::default(), ended_by: "", deeds: vec![], events: vec![], sim: Hidden::default(),
         };
         w.sim.lore_seed = seed;
@@ -148,6 +148,8 @@ impl World {
         self.growth_lay();
         self.appetite_people();
         self.being_settle();
+        self.ground_lay();
+        self.cages_lay();
         if !self.mobs.iter().any(|m| m.kind == MobKind::Warden) { self.player.ether = (self.player.ether + std::mem::take(&mut self.sim.stolen)).min(crate::tuning::ether::ETHER_MAX); }
         if depth > FLOORS {
             let hp = BOSS_HP * power(self.cycle);
@@ -163,6 +165,7 @@ impl World {
         (self.player.vx, self.player.vy) = (0., 0.);
         self.emit(Ev::FloorStart, self.player.x, self.player.y, depth as f32);
         self.rebuild();
+        self.ground_lands();
         self.light_up();
         self.write_checkpoint();
     }
@@ -265,6 +268,7 @@ impl World {
             if d.locked { s.walk[i] = true; s.thru[i] = true; }
             if d.barred || d.grate_until > self.time { s.walk[i] = true; }
         } }
+        crate::ground::holes(f, &mut s.walk, &mut s.thru);
         for (i, _) in &s.iced { for (x, y) in f.doors[*i].tiles() { s.walk[(y * f.w + x) as usize] = true; } }
         s.shun.copy_from_slice(&s.walk);
         for (room, _) in &s.wards { for i in 0..n { if f.room_at[i] == *room as i16 { s.shun[i] = true; } } }
@@ -300,6 +304,8 @@ impl World {
         self.doors();
         self.things();
         self.building_step();
+        self.ground_step();
+        self.cages_step();
         self.doors_burn();
         self.arena();
         self.memory();

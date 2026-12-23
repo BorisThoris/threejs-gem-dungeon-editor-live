@@ -76,6 +76,11 @@ pub enum ThingKind {
     Forge, Anvil, Tub, Cask, Cauldron, Sac,
     /// `state`: 1 when it has felt somebody and is about to go; then `t` is for how long.
     Sporecap,
+    /// Thin ground, one to a tile: see `crate::ground`. `state`: 0 sound to look at, 1 cracked, 2 going, 3 a hole. `t`: what it can still take.
+    Slab,
+    /// Bars across an alcove, solid until they are out of the way, and a pan in the floor that lifts them while enough lies on
+    /// it: see `crate::cages`. `n` of a scale is the bars it lifts; `v` of bars says what they are made of.
+    Bars, Scale,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Goods { #[default] None, /// The nth relic the shop offers.
