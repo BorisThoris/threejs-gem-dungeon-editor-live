@@ -41,6 +41,7 @@ pub mod state;
 pub mod store;
 pub mod stress;
 pub mod support;
+pub mod tape;
 pub mod tries;
 pub mod tuning;
 pub mod ways;
