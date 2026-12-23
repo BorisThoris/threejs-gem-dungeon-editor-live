@@ -405,6 +405,8 @@ pub mod made {
     pub const RUN: f32 = 14.;
     pub const TRAIL: f32 = 5.;
     pub const BLOOD: f32 = 16.;
+    /// How far from a forge a tub of oil stands, in tiles.
+    pub const OIL_OFF: f32 = 2.9;
     pub const VENOM: f32 = 11.;
     /// And how far from any door whoever lies in it must be, in tiles times tiles.
     pub const VENOM_OFF: i32 = 11;

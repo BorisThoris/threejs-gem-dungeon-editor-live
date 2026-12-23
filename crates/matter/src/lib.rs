@@ -184,6 +184,8 @@ figures! {
     JarVenom JarBalm JarVoid
     /// A standing stone with iron stuck all over it.
     Lodestone
+    /// The same tub with lamp oil in it.
+    OilTub
 }
 impl Figure {
     /// The `n`th look after this one: `Figure::Bones0.look(2)`, `Figure::DoorTimber.look(biome)`.
@@ -240,7 +242,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         Vagrant | Robber | Ratcatcher | Courier | Pilgrim => delvers::build(m, f, act, t),
         DoorTimber | DoorStone | DoorMoss | DoorCistern | DoorEmber | DoorBone | DoorVault | Bars | Grate | Frame => doors::build(m, f),
         ArmLantern | ArmSword | ArmSpear | ArmAxe | ArmPistol | ArmBlunderbuss | ArmShove => { m.within(hands::place(f), R::ID, |m| hands::build(m, f, act, t)); }
-        Forge | Anvil | Tub | Cask | Cauldron | Sac => works::build(m, f, act, t),
+        Forge | Anvil | Tub | OilTub | Cask | Cauldron | Sac => works::build(m, f, act, t),
         JarVenom | JarBalm | JarVoid => works::jar(m, f),
         Lodestone => works::lodestone(m),
         OreIron | OreGold | OreCrystal => ores::build(m, f),

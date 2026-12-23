@@ -101,18 +101,21 @@ fn hard_chips_and_tough_holds_until_it_is_heated_again() {
     assert!(!temper(&w).any() && heat(&w) > ALIGHT as f32 * 0.8);
 }
 
-/// A hot blade goes into a tub by Use, and the tub is as whole as before.
+/// A hot blade goes into a tub by Use, and the tub is as whole as before. What is in the tub decides, so there are two of them.
 #[test]
 fn a_tub_is_a_bath() {
-    let mut w = empty();
-    let i = w.floor.add_thing(ThingKind::Tub, 9.5, 7.4, 0).id;
-    step(&mut w, Input::default());
-    assert!(w.prompt.is_none(), "cold, there is nothing to dip for");
-    w.lab_heat(150.);
-    step(&mut w, Input::default());
-    assert_eq!(w.prompt.as_ref().map(|p| &*p.text), Some("Dip the blade in the water"));
-    step(&mut w, Input { use_: true, ..Default::default() });
-    assert!(temper(&w).hard() && !w.floor.things[i].gone);
+    for (of, says, hard) in [(0, "Dip the blade in the water", true), (props::OILED, "Dip the blade in the lamp oil", false)] {
+        let mut w = empty();
+        let i = w.floor.add_thing(ThingKind::Tub, 9.5, 7.4, 0).id;
+        w.floor.things[i].n = of;
+        step(&mut w, Input::default());
+        assert!(w.prompt.is_none(), "cold, there is nothing to dip for");
+        w.lab_heat(150.);
+        step(&mut w, Input::default());
+        assert_eq!(w.prompt.as_ref().map(|p| &*p.text), Some(says));
+        step(&mut w, Input { use_: true, ..Default::default() });
+        assert!(temper(&w).any() && temper(&w).hard() == hard && !w.floor.things[i].gone, "{says}");
+    }
 }
 
 #[test]

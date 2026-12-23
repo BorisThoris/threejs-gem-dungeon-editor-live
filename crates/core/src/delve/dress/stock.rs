@@ -181,6 +181,9 @@ impl Dresser<'_> {
             let side = |(k, d): At| (x + dy * k + dx * d, y + dx * k + dy * d);
             s.stand_at(r, Tub, [(2, 0), (-2, 0), (2, 1), (-2, 1)].map(side).to_vec())?;
             s.stand_at(r, Anvil, [(-2, 1), (2, 1), (-2, 2), (2, 2), (-3, 1), (3, 1), (0, 3), (1, 3), (-1, 3)].map(side).to_vec())?;
+            // One of oil as well, well away from what runs out of the forge. Not every room has the place for it.
+            let far = s.spots(r, 3, |s, a, b| s.walls_by(a, b) as f32 * 2. - (apart((a, b), (x, y)) - 4.5).abs() * 2.).into_iter().filter(|a| apart(*a, (x, y)) > own::OIL_OFF).collect();
+            if let Some((i, _)) = s.stand_at(r, Tub, far) { s.p.f.things[i].n = crate::props::OILED; }
             Some((vec![slag], s.nearest_bed(r, (x, y))))
         }))
     }

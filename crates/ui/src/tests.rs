@@ -621,3 +621,32 @@ fn the_table_at_the_anvil_asks_for_what_was_chosen() {
         assert!(matches!(tap(&mut ui, 40)[..], [Action::Work(Work::Bind(_)), Action::Pause(false)]), "{w}x{h}");
     }
 }
+
+/// Over a lit brazier with a bare blade there is more than one thing to do, and the prompt says so before anybody puts the fire
+/// out by mistake. With an edge bound there is only one, and the prompt names it.
+#[test]
+fn the_prompt_says_when_there_is_a_choice() {
+    let (atlas, _) = stage::atlas();
+    let mut sc = scene("satchel_use");
+    let mut w = World::lab(5);
+    w.mobs.clear();
+    let p = &mut w.player;
+    (p.x, p.y, p.px, p.py) = (9.5, 8.5, 9.5, 8.5);
+    let i = w.floor.add_thing(map::ThingKind::Brazier, 9.5, 7.4, 0).id;
+    w.floor.things[i].on = true;
+    for (edge, says) in [(false, "Choose what to do here"), (true, "Snuff")] {
+        w.player.gear.bound.edges = Default::default();
+        if edge { w.lab_edge(gem_matter::Stuff::Bone); }
+        w.step(&Input { aim: Some(-std::f32::consts::FRAC_PI_2), ..Default::default() });
+        assert!(w.prompt.is_some());
+        sc.world = Some(w.clone());
+        for (sw, sh) in SIZES { for device in [Device::Keyboard, Device::Pad, Device::Touch] {
+            sc.device = device;
+            let (mut ui, mut out) = (Ui::new(&atlas), UiFrame::default());
+            ui.frame(&ctx(&sc, sw, sh), &mut sc.settings.clone(), &mut out);
+            assert!(ui.log.lines.iter().any(|l| l.2.contains(says)), "{sw}x{sh} {device:?} edge {edge}: {:?}", ui.log.lines.iter().map(|l| &l.2).collect::<Vec<_>>());
+            let bad = faults("the prompt", sw, sh, &ui.log, &out);
+            assert!(bad.is_empty(), "{}", bad.join("\n"));
+        } }
+    }
+}
