@@ -256,7 +256,7 @@ impl Scene {
         for (i, r) in f.rooms.iter().enumerate() {
             let mid = [r.x as f32 + r.w as f32 * 0.5, r.y as f32 + r.h as f32 * 0.5, 1.4];
             let round = (r.w as f32).hypot(r.h as f32) * 0.5;
-            if (mid[0] - ex).hypot(mid[1] - ey) - round > 26. { continue; }
+            if (mid[0] - ex).hypot(mid[1] - ey) - round > s.cam.reach() { continue; }
             out.room(i, self.keys[i], unseen[i] < 0.6, |to| {
                 for (_, t) in f.things.iter().enumerate().filter(|(k, t)| t.room == i && !hid(t) && s.world.is_none_or(|w| w.prop(*k).is_none())) { dress(t, s.level, veins, to); }
                 for (x, y, crate_) in stumps.iter().chain(&old) { if f.room_of(*x, *y).max(0) as usize == i { to.push(still(if *crate_ { Figure::CrateStump } else { Figure::BarrelStump }, [*x, *y, s.level.ground_at(*x, *y)], 0.)); } }
@@ -265,7 +265,7 @@ impl Scene {
         // A doorway shows from both its sides, so it stands by itself.
         for (i, d) in f.doors.iter().enumerate().filter(|(_, d)| !matches!(d.kind, DoorKind::Crack | DoorKind::Arch)) {
             let (x, y) = d.center();
-            if (x - ex).hypot(y - ey) > 26. { continue; }
+            if (x - ex).hypot(y - ey) > s.cam.reach() { continue; }
             let own = s.world.is_some_and(|w| w.building.leaves.iter().any(|l| l.door == i));
             let key = 1 | (own as u64) << 5 | (d.broken as u64) << 6 | ((d.open <= 0.) as u64) << 1 | ((d.open >= 1.) as u64) << 2 | (d.barred as u64) << 3 | ((d.grate_until > s.time) as u64) << 4 | (i as u64) << 8;
             let (g, face) = (s.level.ground_at(x, y), if d.across { 0. } else { FRAC_PI_2 });
@@ -328,13 +328,13 @@ impl Scene {
         let veins = s.world.is_some_and(|w| w.sees_veins());
         for t in f.things.iter().filter(|t| !t.gone) {
             let far = (t.x - eye[0]).hypot(t.y - eye[1]);
-            if far > 26. || far > 3. && !s.cam.sees([t.x, t.y, 1.4], 2.) { continue; }
+            if far > s.cam.reach() || far > 3. && !s.cam.sees([t.x, t.y, 1.4], 2.) { continue; }
             let (x, y) = (t.x, t.y);
             let g = foot(t, s.level);
             let bob = 0.16 + (s.time * 2.6 + t.id as f32).sin() * 0.05;
             let r = match t.kind {
                 Pillar => 0.62, Barrel => 0.52, Crate => 0.6, Urn => 0.42, Statue => 0.58, Table => 0.62, Lectern => 0.45, Charges => 0.25, Stand => 0.55, Plinth => 0.58, Nest => 0.6, Rattle => 0.2,
-                Rubble => 0.4, Mushroom | Bomb => 0.3, Chest => 0.55, Forge => 0.75, Anvil | Tub | Cauldron => 0.55, Cask | Sac => 0.6, Sporecap => 0.35, Brazier => 0.45, Oak | Pine | Birch => 0.5, Bush => 0.6, Stump => 0.4, Font => 0.6, Shopkeeper => 0.5, Gem | Key | Drop => 0.22, _ => 0.,
+                Rubble => 0.4, Mushroom | Bomb => 0.3, Chest => 0.55, Forge => 0.75, Anvil | Tub | Cauldron => 0.55, Cask | Sac => 0.6, Sporecap => 0.35, Brazier => 0.45, Font => 0.6, Shopkeeper => 0.5, Gem | Key | Drop => 0.22, Post => 0.3, Lamp => 0.45, Oak | Pine | Birch => 0.5, Bush => 0.6, Stump => 0.4, _ => 0.,
             };
             if r > 0. { self.shade(x, y, g, r, 0.55); }
             match t.kind {
@@ -419,7 +419,7 @@ impl Scene {
         for (i, d) in f.doors.iter().enumerate() {
             let (x, y) = d.center();
             let (dx, dy) = (s.cam.eye[0] - x, s.cam.eye[1] - y);
-            if dx.hypot(dy) > 26. || dx.hypot(dy) > 3. && !s.cam.sees([x, y, 1.3], 2.4) { continue; }
+            if dx.hypot(dy) > s.cam.reach() || dx.hypot(dy) > 3. && !s.cam.sees([x, y, 1.3], 2.4) { continue; }
             let g = s.level.ground_at(x, y);
             if d.kind != DoorKind::Crack {
                 if d.open > 0. && d.open < 1. && s.world.is_none_or(|w| w.building.leaves.iter().all(|l| l.door != i)) { out.put(lifted(figure(f, d), [x, y, g], if d.across { 0. } else { FRAC_PI_2 }, d.open)); }
@@ -582,8 +582,10 @@ impl Scene {
         }
         // A roof about to come down: where, and how soon.
         for f in &w.building.falls {
-            let k = 1. - ((f.at - s.time) / ROOF_WARNS).clamp(0., 1.);
-            self.marks.push(ground(2, f.x, f.y, at(f.x, f.y) + 0.03, ROOF_R, [0., ROOF_R, k, 0.], [255, 120, 30], 1. + k * 1.4, 1.));
+            use gem_core::{support::Load, tuning::support::{BOARDS_IN, DROPS_IN, LAMP_R}};
+            let (r, warns) = match f.load { Load::Roof => (ROOF_R, ROOF_WARNS), Load::Hangs(_) => (LAMP_R, DROPS_IN), Load::Boards(_) => (0.7, BOARDS_IN) };
+            let k = 1. - ((f.at - s.time) / warns).clamp(0., 1.);
+            self.marks.push(ground(2, f.x, f.y, at(f.x, f.y) + 0.03, r, [0., r, k, 0.], [255, 120, 30], 1. + k * 1.4, 1.));
         }
         let Some(a) = &w.arena else { return };
         let g = at(a.x, a.y);
@@ -653,6 +655,9 @@ fn dress(t: &Thing, level: &Level, veins: bool, to: &mut Vec<Pose>) {
         Torch => still(Figure::Torch, at, t.face),
         Forge => Pose { dead: !t.on, ..still(Figure::Forge, at, t.face) }, Cauldron => Pose { dead: !t.on, ..open(Figure::Cauldron, !t.on as u8 as f32) },
         Anvil => still(Figure::Anvil, at, askew), Tub => still(Figure::Tub, at, askew), Cask => still(Figure::Cask, at, t.face), Sac => still(Figure::Sac, at, askew), Sporecap if t.state == 0 => still(Figure::Sporecap, at, askew),
+        Sluice => Pose { dead: !gem_core::store::behind(t).is_some_and(gem_matter::bank::sears), ..open(Figure::Sluice, t.on as u8 as f32) },
+        Post => still(Figure::Post, at, askew), Cleat => still(Figure::Cleat, at, t.face), Boards => still(Figure::Boards, at, t.face),
+        Lamp => Pose { dead: !t.on, ..still(Figure::Lamp, [t.x, t.y, t.t - 1.15], t.face) },
         Bomb if !t.on => still(Figure::Bomb, at, t.face),
         Oak | Pine | Birch | Bush | Stump | Log => { let Some((f, face)) = stance(t) else { return }; Pose { dead: t.kind == Stump && t.n == 1, ..still(f, at, face) } }
         Ore => still(gem_core::secrets::Ore::of(t).figure(), at, t.face), Slip => still(Figure::Scroll, at, askew),

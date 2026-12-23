@@ -44,7 +44,7 @@ pub const YARD_H: f32 = 1.;
 /// Where somebody stands who begins here, looking at the way down.
 pub const START: (f32, f32) = (56., 53.5);
 /// In front of each way down, by `Thing::n` of its stair.
-pub const WAYS: [(f32, f32); 2] = [(56., 41.), (94., 23.)];
+pub const WAYS: [(f32, f32); 3] = [(56., 41.), (94., 23.), (91.5, 69.5)];
 /// The way into the cave, for tests and tools.
 pub const CAVE_MOUTH: (f32, f32) = (93.5, 33.5);
 /// The cracked stones in the yard's west wall; the crates in the gap in the south one; the statue in the east one.
@@ -86,7 +86,7 @@ impl Lie {
         let mut top: Option<f32> = None;
         // The mountain's foot to the north and the west; the sea has the other two sides.
         let rim = (9. + rough * 5. - fy).max(5. + rough * 4. - fx);
-        if rim > 0. { top = Some(3.4 + rim * 0.35); }
+        if rim > 0. { top = Some(2.2 + rim * 0.25 + 2.4 * lumps(self.seed ^ 11, x, y, 7.)); }
         // Middle, half-widths, height: each hides one part of the country from another, and can be known again.
         for (cx, cy, rx, ry, h) in [(31., 31., 10., 3.5, 3.4), (94., 22., 12., 10., 4.6), (24., 68., 8., 3.5, 3.), (77., 65., 5., 3., 2.6), (68., 27., 4., 5.5, 3.8), (45., 14., 3., 3., 5.2)] {
             let d = ((fx - cx) / rx).hypot((fy - cy) / ry) + (rough - 0.5) * 0.5;
@@ -144,6 +144,9 @@ impl Floor {
         } }
         f.build_yard();
         f.build_cave();
+        f.build_village();
+        f.build_tower();
+        f.roads();
         f.settle();
         f.furnish();
         f.plant_land(seed);
@@ -194,7 +197,63 @@ impl Floor {
                 let i = ((y + b) * W + x + a) as usize;
                 if self.tiles[i].open() && self.ceil[i] < SKY || self.tiles[i].open() && y + b > 30 { continue; }
                 self.plot(x + a, y + b, Spot::Cave, 0., 2.6 + if r > 2 { 0.75 } else { 0. });
+                self.soil[i] = Soil::Rock;
             } }
+        }
+    }
+
+    /// Stones of a house that was: its wall, higher in the corners, with what fell out of it.
+    fn ruin(&mut self, x: i32, y: i32, top: f32) {
+        let i = (y * self.w + x) as usize;
+        if !self.tiles[i].open() || self.ceil[i] < SKY { return; }
+        let g = self.ground[i];
+        self.wall(x, y, (g - 0.5).max(LOWEST), (g + top).min(HIGHEST));
+    }
+    /// Where people lived before there was a yard. One house still has its cellar, and the cellar had a floor.
+    fn build_village(&mut self) {
+        let mut rng = dice_for("village");
+        // Left, top, width, depth, and where its door was, counted along the south side.
+        for (k, (x0, y0, w, h, door)) in [(88, 67, 7, 6, 2), (79, 70, 6, 6, 3), (81, 79, 6, 5, 2), (90, 76, 6, 5, 3)].into_iter().enumerate() {
+            for y in y0..y0 + h { for x in x0..x0 + w {
+                let i = (y * self.w + x) as usize;
+                if !self.tiles[i].open() { continue; }
+                let (side, end) = (x == x0 || x == x0 + w - 1, y == y0 || y == y0 + h - 1);
+                if !side && !end { self.soil[i] = Soil::Built; self.room_at[i] = Spot::Village as i16; continue; }
+                if y == y0 + h - 1 && x - x0 == door { self.soil[i] = Soil::Path; continue; }
+                // The cellar's wall stands; of the others there is more or less.
+                let whole = k == 0 && y == y0;
+                if !whole && !(side && end) && rng.chance(0.22) { self.soil[i] = Soil::Built; continue; }
+                let top = if side && end || whole { 2.8 } else { 0.9 + 0.5 * rng.int(0, 3) as f32 };
+                self.ruin(x, y, top);
+            } }
+        }
+    }
+    /// A round tower on the high ground, that can be seen from nearly everywhere and is always north.
+    fn build_tower(&mut self) {
+        for y in 12..=22 { for x in 51..=61 {
+            let d = (x as f32 - 56.).hypot(y as f32 - 17.);
+            let i = (y * self.w + x) as usize;
+            if d >= 4.6 { continue; }
+            if !self.tiles[i].open() { self.plot(x, y, Spot::Foothills, 2., SKY); }
+            self.soil[i] = Soil::Built;
+            // Its door looks at the yard.
+            if d >= 3.6 && !(x == 56 && y > 17) { self.ruin(x, y, if x < 55 && y < 16 { 2. } else { 9. }); }
+        } }
+    }
+    /// Trodden ways from one place to the next. Nobody walks them now, and they still go where they went.
+    fn roads(&mut self) {
+        let roads: [&[(f32, f32)]; 3] = [&[(56., 22.), (55., 29.), (47., 36.), (44., 43.), (43.5, 50.), (46., 59.), (56., 64.), (66., 62.), (71., 69.), (82., 76.5), (92., 74.)], &[(66., 62.), (69., 55.), (71., 46.), (72., 38.), (80., 34.), (93.5, 35.5)], &[(43.5, 50.), (34., 51.), (24., 47.), (14., 50.)]];
+        for (a, b) in roads.iter().flat_map(|r| r.windows(2)).map(|p| (p[0], p[1])) {
+            let n = ((b.0 - a.0).hypot(b.1 - a.1) * 3.) as i32;
+            for k in 0..=n {
+                let t = k as f32 / n as f32;
+                let (x, y) = (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
+                let off = (lumps(self.seed ^ 10, x as i32, y as i32, 5.) - 0.5) * 2.4;
+                for (dx, dy) in [(0., 0.), (0.6, 0.6)] {
+                    let i = self.idx(x + off + dx, y + off * 0.6 + dy);
+                    if self.tiles[i] == Tile::Floor && self.ceil[i] >= SKY && self.soil[i] != Soil::Built { self.soil[i] = Soil::Path; }
+                }
+            }
         }
     }
 
@@ -224,7 +283,7 @@ impl Floor {
             // On the wall straight north of there.
             let mut y = y.floor();
             while self.tile(x, y - 0.5).open() { y -= 1.; }
-            self.add_thing(Stairs, x, y + 0.02, if k == 0 { gate } else { Spot::Cave as usize }).n = k as i32;
+            self.add_thing(Stairs, x, y + 0.02, [gate, Spot::Cave as usize, Spot::Village as usize][k]).n = k as i32;
         }
         for x in [52.5, 59.5] { self.add_thing(Brazier, x, 45.5, yard).on = true; }
         for x in [54.02, 57.98] { let t = self.add_thing(Torch, x, 41.5, gate); t.face = if x < 56. { 0. } else { 2. * FRAC_PI_2 }; }
@@ -256,14 +315,6 @@ impl Floor {
 }
 
 impl World {
-    /// In the yard, about to begin.
-    pub fn above(seed: u32, delver: crate::data::Delver) -> World {
-        let mut w = World::arriving(seed, delver, Floor::land(LAND));
-        w.depth = 0;
-        let f = std::mem::replace(&mut w.floor, blank(0, 0, 1, 1, vec![]));
-        w.open(f);
-        w
-    }
     /// The same for trying things in: nothing is kept, and nobody dies of it soon.
     pub fn lab_land(seed: u32) -> World {
         let mut w = World::above(seed, crate::data::Delver::ALL[0]);
@@ -282,6 +333,9 @@ impl World {
     /// In the place above, where nothing hunts, counts or hurries.
     pub fn is_above(&self) -> bool { self.depth == 0 }
 }
+
+/// What a wall up here is built like: the yard of stone, the village and the lean-to of boards.
+pub(crate) fn built(x: i32, y: i32) -> Biome { if x > 72 && y > 60 || (58..64).contains(&x) && y > 57 { Biome::Timber } else { Biome::Stone } }
 
 /// Dice of the land's own, for whoever adds to it: the same every time.
 pub fn dice_for(what: &str) -> Rng { Rng::named(LAND, &format!("land-{what}")) }

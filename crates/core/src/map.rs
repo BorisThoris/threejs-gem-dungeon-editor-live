@@ -84,6 +84,9 @@ pub enum ThingKind {
     /// In a wall, for whoever digs. `n`: which `crate::secrets::Ore`.
     Ore, /// A slip of paper, read by walking over it. `n`: which hollow it is about.
     Slip,
+    /// A gate in a wall with something held back behind it: `n` says what, see `store`. The rest is `support`: a post under a bad
+    /// roof, a lamp on a rope, the cleat the rope is made fast to, and boards over a hole.
+    Sluice, Post, Lamp, Cleat, Boards,
     /// What is rooted in the open (`crate::green`). A tree's `state` is 1 while it falls, towards `n` thousandths of a radian; a stump's `n` is 1 if fire left it.
     Oak, Pine, Birch, Bush, Stump, Log,
 }
@@ -138,11 +141,14 @@ pub struct Floor {
 
 pub fn is_solid(k: ThingKind) -> bool {
     use ThingKind::*;
-    matches!(k, Chest | Brazier | Pillar | Barrel | Crate | Urn | Statue | Table | Stand | Shopkeeper | Font | Lectern | Plinth | Forge | Anvil | Tub | Cask | Cauldron | Sac | Oak | Pine | Birch)
+    matches!(k, Chest | Brazier | Pillar | Barrel | Crate | Urn | Statue | Table | Stand | Shopkeeper | Font | Lectern | Plinth | Forge | Anvil | Tub | Cask | Cauldron | Sac
+        | Post | Oak | Pine | Birch)
 }
-pub fn is_round(k: ThingKind) -> bool { crate::green::is_tree(k) || matches!(k, ThingKind::Pillar | ThingKind::Statue | ThingKind::Barrel | ThingKind::Crate | ThingKind::Forge | ThingKind::Cask) }
+pub fn is_round(k: ThingKind) -> bool { crate::green::is_tree(k) || matches!(k, ThingKind::Pillar | ThingKind::Statue | ThingKind::Barrel | ThingKind::Crate | ThingKind::Forge | ThingKind::Cask
+    | ThingKind::Post) }
 /// Hangs on a wall: its place is on the wall's face, just inside the tile of floor in front of it.
-pub fn is_hung(k: ThingKind) -> bool { matches!(k, ThingKind::Torch | ThingKind::Banner | ThingKind::Shelf | ThingKind::Writing | ThingKind::Vein | ThingKind::Stairs | ThingKind::Ore) }
+pub fn is_hung(k: ThingKind) -> bool { matches!(k, ThingKind::Torch | ThingKind::Banner | ThingKind::Shelf | ThingKind::Writing | ThingKind::Vein | ThingKind::Stairs | ThingKind::Ore
+    | ThingKind::Sluice | ThingKind::Cleat) }
 pub fn is_trap(k: ThingKind) -> bool { matches!(k, ThingKind::Spikes | ThingKind::Dart | ThingKind::Flag) }
 /// Somebody will want to lay a hand on it, so there must be somewhere to stand.
 fn matters(k: ThingKind) -> bool { use ThingKind::*; matches!(k, Gem | Chest | Key | Stand | Shopkeeper | Font | Lectern | Plate | Plinth | Stairs | Nest | Vein | Writing) }
@@ -151,8 +157,9 @@ pub fn takes_blows(k: ThingKind) -> bool { is_breakable(k) || in_stone(k) }
 /// Stone, or in it: a blade has to be aimed at it, and only what breaks walls breaks it at once.
 pub fn in_stone(k: ThingKind) -> bool { matches!(k, ThingKind::Pillar | ThingKind::Statue | ThingKind::Ore) }
 /// Has the roof on it, and brings it down.
-pub fn holds_roof(k: ThingKind) -> bool { k == ThingKind::Pillar }
-pub fn is_breakable(k: ThingKind) -> bool { crate::green::is_wood(k) || matches!(k, ThingKind::Barrel | ThingKind::Crate | ThingKind::Urn | ThingKind::Table | ThingKind::Shelf | ThingKind::Tub | ThingKind::Cask | ThingKind::Sac | ThingKind::Sporecap) }
+pub fn holds_roof(k: ThingKind) -> bool { matches!(k, ThingKind::Pillar | ThingKind::Post) }
+pub fn is_breakable(k: ThingKind) -> bool { crate::green::is_wood(k) || matches!(k, ThingKind::Barrel | ThingKind::Crate | ThingKind::Urn | ThingKind::Table | ThingKind::Shelf | ThingKind::Tub | ThingKind::Cask | ThingKind::Sac | ThingKind::Sporecap
+    | ThingKind::Sluice | ThingKind::Cleat) }
 /// Has a flame of its own to light a blade at, and to be knocked over.
 pub fn is_alight(t: &Thing) -> bool { t.kind == ThingKind::Torch || matches!(t.kind, ThingKind::Brazier | ThingKind::Cauldron) && t.on }
 
@@ -171,6 +178,7 @@ impl Floor {
     pub fn built_at(&self, i: usize) -> Biome {
         if let Some(r) = usize::try_from(self.room_at[i]).ok().and_then(|r| self.rooms.get(r)) { return r.biome; }
         let (x, y) = (i as i32 % self.w, i as i32 / self.w);
+        if self.is_land() { return crate::land::built(x, y); }
         self.rooms.iter().min_by_key(|r| { let (dx, dy) = ((r.x - x).max(x - r.x - r.w + 1).max(0), (r.y - y).max(y - r.y - r.h + 1).max(0)); dx * dx + dy * dy }).map_or(Biome::Stone, |r| r.biome)
     }
 

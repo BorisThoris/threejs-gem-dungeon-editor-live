@@ -40,6 +40,8 @@ pub fn manner(ev: Ev) -> Manner {
         Hollow => (7, 8., 0.35),
         Shift => (6, 6., 0.),
         Seep => (4, 5., 0.),
+        Flood => (7, 9., 0.35),
+        Creak => (5, 6., 0.1),
         Consumed => (3, 5., 0.),
         Reap | Swell => (4, 5., 0.),
         Burst => (5, 7., 0.),
@@ -378,6 +380,14 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
             k.creak(46., 71., 260., 1.1, 0.5, 0.05); k.grit(60., 1500., 1.2, 0.3, 0.6, 0.05);
             for i in 0..4 { let f = 260. + 160. * k.roll(); k.hit(Stone, f, 0.8, 0.07, 0.5, [0., 0.5, 0.9, 1.2][i]); }
         }
+        // A gate in its grooves, and then the weight of what was behind it.
+        Flood => {
+            k.creak(58., 92., 420., 0.9, 0.5, 0.); k.hit(Iron, 210., 0.7, 0.4, 0.4, 0.1);
+            k.t(Tone { src: Noise, pass: Some(Low), c: 160., cto: 900., ct: 1.4, q: 1.1, a: 0.5, h: 1.2, d: 1.4, amp: 0.9, at: 0.4, ..T });
+            k.thump(80., 30., 0.6, 0.7);
+        }
+        // More on it than it was made for.
+        Creak => { k.creak(110., 190., 900., 0.4, 0.5, 0.); k.hit(Wood, 310., 0.7, 0.07, 0.4, 0.3); k.hit(Wood, 420., 0.6, 0.05, 0.3, 0.42); }
         RoofFall => {
             k.t(Tone { f: 96., to: 26., slide: 0.14, d: 1., amp: 0.9, drive: 0.5, send: 0.6, ..T });
             k.t(Tone { src: Noise, pass: Some(Low), c: 2600., cto: 160., ct: 0.6, q: 0.9, d: 1.1, amp: 0.9, drive: 0.3, ..T });

@@ -111,7 +111,8 @@ pub struct Light { pub x: f32, pub y: f32, pub h: f32, pub radius: f32, pub kind
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum LightKind { Lamp, Brazier, Torch, Wisp, Warden, Sentry, Ward, Moth, Shop, Font, Boss, Bomb, Fire, /// Bile, through the skin of what holds it.
     Sac, /// What grows and shines, or what has eaten it.
-    Glow }
+    Glow, /// What falls down a stair from outside.
+    Day }
 
 #[derive(Clone)]
 pub struct World {
@@ -123,7 +124,8 @@ pub struct World {
     /// Pieces of creatures that belong to nobody yet, and what is burning.
     /// Every grain nobody holds.
     pub grains: Vec<crate::ether::Grain>, pub fires: Vec<Fire>, /// What has been spilt, furniture that has been hit, and what was struck out of somebody's hand.
-    pub building: crate::building::Building, pub pools: crate::wet::Pools, pub props: Vec<crate::props::Prop>, pub lost: Vec<crate::lost::Lost>, /// Rows of `gem_matter::MEETINGS` that have come about where the player could see it, a bit each.
+    pub building: crate::building::Building, pub pools: crate::wet::Pools, pub props: Vec<crate::props::Prop>, pub lost: Vec<crate::lost::Lost>, /// What is held back behind gates.
+    pub stores: Vec<crate::store::Store>, /// Rows of `gem_matter::MEETINGS` that have come about where the player could see it, a bit each.
     pub met: u64, /// What grows, in cells like the pools'.
     pub growth: crate::wet::Pools,
     /// What the floor knows of its own life: see `life`.
@@ -153,6 +155,8 @@ pub struct World {
     pub sky: crate::sky::Sky,
     /// Grass, and what is rooted in the open.
     pub green: crate::green::Green,
+    /// How this run goes between the place above and what is under it.
+    pub ways: crate::ways::Ways,
     pub(crate) sim: crate::sim::Hidden,
 }
 
@@ -216,7 +220,9 @@ pub enum Ev {
     DoorFall, /// Water goes to ice. n: how many cells.
     Freeze, /// Ice is broken. n: how many grains of it.
     IceBreaks, /// Something with no weapon draws itself together to throw itself at you. n: 1 with its head down, 0 from the ground.
-    Gather, /// Something grown is cut down. n: how many cells.
+    Gather, /// A gate is open, and what was behind it is coming. n: which stuff.
+    Flood, /// Wood or rope with more on it than it holds. n: in how many seconds it goes.
+    Creak, /// Something grown is cut down. n: how many cells.
     Reap, /// A spore cap has felt somebody, and then it goes.
     Swell, Burst,
     /// Something is on the blade that was not. n: which Stuff.
@@ -289,5 +295,6 @@ pub struct View { pub yaw: f32, pub pitch: f32 }
 pub struct Records {
     pub runs: u32, pub escapes: u32, pub best_haul: i32, pub deepest: u32, /// Seconds; 0 when nobody has escaped.
     pub fastest: f32, pub gems_ever: u32, pub escaped_as: Vec<Delver>, pub deeds: Vec<Deed>, pub last_delver: Option<Delver>, /// What has been found out, for the handbook, and what need not be said again.
-    pub learnt: crate::learn::Learnt,
+    pub learnt: crate::learn::Learnt, /// The ways out of the yard that were ever opened: `Ways::open`.
+    pub open: u8,
 }

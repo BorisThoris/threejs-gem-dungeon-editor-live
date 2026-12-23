@@ -93,8 +93,77 @@ fn nothing_hurries_or_hunts_up_here() {
     assert!(w.floor.under_sky(START.0, START.1) && !w.floor.under_sky(WAYS[0].0, WAYS[0].1) && !World::new(3, Delver::ALL[0]).floor.under_sky(20., 20.));
 }
 
+/// Goes by a stair, as somebody standing at it would.
+fn take(w: &mut World, k: usize) {
+    let t = w.floor.things[k].clone();
+    let o = t.out();
+    stand(w, (t.x + o.0 * 1.2, t.y + o.1 * 1.2), (t.x, t.y));
+    let depth = w.depth;
+    for n in 0..240 { w.step(&Input { aim: Some(w.player.face), use_: n % 6 == 3, ..Default::default() }); if w.depth != depth { return; } }
+    panic!("the stair at {},{} on {depth} of {} does nothing: {:?}, {:?}", t.x, t.y, w.seed, w.prompt, w.player.act);
+}
+fn stair(w: &World, n: i32) -> usize { w.floor.things.iter().position(|t| t.kind == ThingKind::Stairs && t.n == n).unwrap_or_else(|| panic!("no stair {n} on {} of {}", w.depth, w.seed)) }
+
+/// Down each way and up it again: it comes out where it went in, and there is a way to the toll from wherever it comes in.
+#[test]
+fn each_way_goes_both_ways() {
+    use gem_core::ways::{DEEP, UP};
+    let mut near = vec![];
+    for seed in 1..=60 { for by in 0..WAYS.len() {
+        let mut w = World::above(seed, Delver::ALL[0]);
+        let k = stair(&w, by as i32);
+        take(&mut w, k);
+        assert_eq!(w.depth, DEEP[by]);
+        let f = &w.floor;
+        let steps = f.steps(w.floor.start);
+        assert!(steps[id(f, f.exit)] < u16::MAX, "seed {seed} way {by}: no way on");
+        if by > 0 {
+            assert_ne!(f.rooms[f.room_of(f.start.0, f.start.1) as usize].kind, RoomKind::Start);
+            near.push(w.mobs.iter().map(|m| ((m.x - f.start.0).hypot(m.y - f.start.1) * 10.) as i32).min().unwrap_or(999));
+        }
+        let again = World::resume(w.checkpoint()).expect("loads");
+        assert_eq!((again.floor.start, again.ways, again.floor.things.len()), (w.floor.start, w.ways, w.floor.things.len()));
+        let k = stair(&w, UP + by as i32);
+        w.player.gems = 3;
+        take(&mut w, k);
+        assert!(w.is_above() && (w.player.x - WAYS[by].0).hypot(w.player.y - WAYS[by].1) < 0.5 && w.phase == Phase::Descend);
+        // A second time is another dungeon, with what one starts with.
+        let k = stair(&w, 0);
+        for _ in 0..240 { w.step(&Input::default()); }
+        take(&mut w, k);
+        assert!(w.seed != seed && w.player.gems == Delver::ALL[0].info().gems && w.ways.dives == 2);
+    } }
+    near.sort();
+    println!("nearest creature to where one comes in, tenths of a tile: {near:?}");
+    assert!(near[0] >= 25, "somebody is waiting at the back door: {near:?}");
+}
+
+/// What was opened stays open, through a dive and through a save.
+#[test]
+fn an_opened_wall_stays_open() {
+    let mut w = above();
+    stand(&mut w, (60.5, 56.4), STACKED[0]);
+    let aim = Some(w.player.face);
+    for k in 0..240 { w.step(&Input { attack: k % 10 == 0, aim, pitch: -0.25, ..Default::default() }); }
+    let k = stair(&w, 1);
+    take(&mut w, k);
+    let mut w = World::resume(w.checkpoint()).unwrap();
+    let k = stair(&w, gem_core::ways::UP + 1);
+    take(&mut w, k);
+    let d = w.floor.steps(START);
+    assert!(d[id(&w.floor, WAYS[1])] < u16::MAX, "the crates are back: {:?}", w.ways);
+}
+
+/// A floor of a run that did not begin above is just what it was.
+#[test]
+fn no_stair_goes_up_where_there_is_no_above() {
+    let w = World::new(5, Delver::ALL[0]);
+    assert_eq!(w.floor.things.iter().filter(|t| t.kind == ThingKind::Stairs).count(), 1);
+    assert!(!w.checkpoint().contains("ways="));
+}
+
 #[test]
 fn a_picture_of_it() {
     let f = Floor::land(LAND);
-    for y in 0..f.h { println!("{}", (0..f.w).map(|x| { let i = (y * f.w + x) as usize; match f.tiles[i] { Tile::Void => ' ', Tile::Wall if f.soil[i] == Soil::Rock => '^', Tile::Wall => '#', Tile::Water => if f.flags[i] & SOLID != 0 { '=' } else { '~' }, _ if f.flags[i] & SOLID != 0 => 'o', _ if f.ceil[i] < SKY => ':', _ => ['y', 'g', '.', 'w', 'f', 'l', 'v', 'm', 'c', 's'][f.room_at[i] as usize] } }).collect::<String>()); }
+    for y in 0..f.h { println!("{}", (0..f.w).map(|x| { let i = (y * f.w + x) as usize; match f.tiles[i] { Tile::Void => ' ', Tile::Wall if f.soil[i] == Soil::Rock => '^', Tile::Wall => '#', Tile::Water => if f.flags[i] & SOLID != 0 { '=' } else { '~' }, _ if f.flags[i] & SOLID != 0 => 'o', _ if f.soil[i] == Soil::Path => ',', _ if f.ceil[i] < SKY => ':', _ => ['y', 'g', '.', 'w', 'f', 'l', 'v', 'm', 'c', 's'][f.room_at[i] as usize] } }).collect::<String>()); }
 }

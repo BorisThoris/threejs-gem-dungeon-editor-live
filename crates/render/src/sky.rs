@@ -46,10 +46,14 @@ mod tests {
     fn the_light_goes_round() {
         let sum = |v: V3| v[0] + v[1] + v[2];
         assert!(sum(day(12., 0.).light) > 8. * sum(day(0., 0.).light) && sum(day(12., 0.).fill) > 4. * sum(day(0., 0.).fill));
-        for m in 0..24 * 60 {
-            let (a, b) = (day(m as f32 / 60., 0.), day((m + 1) as f32 / 60. % 24., 0.));
-            for (x, y) in [(a.light, b.light), (a.fill, b.fill), (a.top, b.top), (a.low, b.low)] { assert!((sum(x) - sum(y)).abs() < 0.12, "a jump at minute {m}"); }
-            assert!(a.to[2] > 0. || sum(a.light) < 0.02, "light from under the ground at minute {m}");
+        // In ten seconds of the clock nothing changes by as much as a fiftieth of noon, though the light's direction does all at once.
+        let noon = sum(day(12., 0.).light);
+        for m in 0..24 * 360 {
+            let (a, b) = (day(m as f32 / 360., 0.), day((m + 1) as f32 / 360. % 24., 0.));
+            for (x, y) in [(a.light, b.light), (a.fill, b.fill), (a.top, b.top), (a.low, b.low)] { assert!((sum(x) - sum(y)).abs() < noon / 50., "a jump at {:.2}", m as f32 / 360.); }
+            let turned = a.to[0] * b.to[0] + a.to[1] * b.to[1] + a.to[2] * b.to[2] < 0.99;
+            assert!(!turned || sum(a.light).max(sum(b.light)) < 0.05, "the shadows turn round in full light at {:.2}", m as f32 / 360.);
+            assert!(a.to[2] > 0. || sum(a.light) < 0.02, "light from under the ground at {:.2}", m as f32 / 360.);
         }
     }
 }

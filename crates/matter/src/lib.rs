@@ -26,6 +26,7 @@ mod space;
 pub mod trial;
 pub mod vermin;
 pub mod green;
+mod holds;
 pub mod works;
 
 pub use anatomy::{Can, able, anatomy, chills, has, wields};
@@ -50,7 +51,8 @@ pub enum Stuff { Bone, Iron, Flesh, Cloth, Wood, Stone, Gold, Gem, Ember, Ether,
     Bile, /// Water that has frozen, and lies where the water lay.
     Ice, /// What grows, from here on: a leaf that lives on water, and what lives on the dead.
     Creeper,
-    Fungus,
+    Fungus, /// Slag that has met water: a crust that bears a foot.
+    Clinker,
     /// Of what stands rooted under the sky, and grass.
     Leaf }
 
@@ -127,6 +129,8 @@ figures! {
     Torch Banner Shelf Vein TorchStub BarrelStump CrateStump
     /// What rooms made of something are furnished with. A cauldron tips over with `Open`, the way it faces.
     Forge Anvil Tub Cask Cauldron Sac
+    /// What holds something back or up. A sluice's gate goes up with `Open`; it is lit when what is behind it is.
+    Sluice Post Lamp Cleat Boards
     /// Doors in Biome order; all of them stand across x, two units wide, their sill at 0.
     DoorTimber DoorStone DoorMoss DoorCistern DoorEmber DoorBone
     DoorVault Bars Grate
@@ -206,6 +210,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         ArmLantern | ArmSword | ArmSpear | ArmAxe | ArmPistol | ArmBlunderbuss | ArmShove => { m.within(hands::place(f), R::ID, |m| hands::build(m, f, act, t)); }
         Forge | Anvil | Tub | Cask | Cauldron | Sac => works::build(m, f, act, t),
         OreIron | OreGold | OreCrystal => ores::build(m, f),
+        Sluice | Post | Lamp | Cleat | Boards => holds::build(m, f, act, t),
         Oak | Pine | Birch | Bush | Stump | Log => green::build(m, f),
         _ => props::build(m, f, act, t),
     }
