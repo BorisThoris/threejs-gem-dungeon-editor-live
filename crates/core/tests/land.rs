@@ -82,7 +82,7 @@ fn a_blade_opens_each_way_out() {
             let off = |w: &World| (w.player.x - beyond.0).hypot(w.player.y - beyond.1);
             // Six seconds: a stump has to be leaned on before it gives, and the slowest took 4.4.
             // Straight on, and back to the middle of the gap when something pushes them out of it, as anybody would.
-            let (c, n) = (aim.unwrap().cos(), aim.unwrap().sin());
+            let (c, n) = (w.player.face.cos(), w.player.face.sin());
             for _ in 0..360 {
                 let aside = ((at.1 - w.player.y) * c - (at.0 - w.player.x) * n).clamp(-0.5, 0.5);
                 w.step(&Input { mx: c - n * aside, my: n + c * aside, aim, ..Default::default() });
@@ -135,7 +135,7 @@ fn each_way_goes_both_ways() {
         if by > 0 {
             assert_ne!(f.rooms[f.room_of(f.start.0, f.start.1) as usize].kind, RoomKind::Start);
 let off = |m: &Mob| (m.x - f.start.0).hypot(m.y - f.start.1);
-            for m in w.mobs.iter().filter(|m| m.fightable() && off(m) < 5.) { panic!("seed {seed} way {by}: a {:?} waits {:.1} from the stair", m.kind, off(m)); }
+            if let Some(m) = w.mobs.iter().find(|m| m.fightable() && off(m) < 5.) { panic!("seed {seed} way {by}: a {:?} waits {:.1} from the stair", m.kind, off(m)); }
             near.extend(w.mobs.iter().filter(|m| m.kind == MobKind::Warden).map(|m| off(m) as i32));
         }
         let again = World::resume(w.checkpoint()).expect("loads");
