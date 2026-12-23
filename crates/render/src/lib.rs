@@ -7,7 +7,6 @@
 //! 4. bloom and the grade, then the interface, still at that size: the picture,
 //! 5. a whole-number upscale to the window.
 
-mod behind;
 mod camera;
 mod ether;
 #[cfg(feature = "look")]
@@ -67,7 +66,6 @@ pub struct Renderer {
     step: usize, pace: Pace, /// Seconds the program itself worked on the last frame, where the shell can tell.
     pub work: f32, /// And how long it is since the one before it, uncut; 0 where that is what `frame` is told.
     pub gap: f32,
-    behind: behind::Behind,
     grass: grass::Grass, /// Whether this frame has a sky: then the picture is put together by the longer of the two.
     under_sky: bool,
 }
@@ -129,7 +127,6 @@ impl Renderer {
             gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, hand: 0., atlas, level: Level::default(), marks: Default::default(), broke: Default::default(), haze: Default::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), pools: Pools::default(),
             ether, hands: Hands::default(), cam: Camera::default(), grade: look::grade(Biome::Stone), time: 0., title: None, on_title: false,
             bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., lens: Default::default(), grass: Default::default(),
-            behind: Default::default(),
             step: 0, pace: Pace::new(STEPS.len() - 1), work: 0., gap: 0., under_sky: false,
         };
         r.offscreen();
@@ -260,8 +257,6 @@ impl Renderer {
         self.pools.frame(&self.gpu, world, self.lens, dt);
         self.scene.note(events);
         self.scene.build(&Shot { floor, world, level: &self.level, cam: &self.cam, pools: &self.pools, time, dt, alpha, even: !settings.flashes, still: settings.calm }, &self.gpu, &self.atlas, &mut self.fx, &mut self.grains);
-        self.behind.frame(&self.gpu, world, &self.cam, &mut self.level, &mut self.scene);
-        if let Some(w) = world { pools::wakes(w, &mut self.scene.marks); }
         if let Some(w) = world { self.hands.hold(w, events, &self.cam, &mut self.grains, (sw as f32, sh as f32), time, dt, settings.bob); } else { self.hands.grips.clear(); }
         self.grains.end(&self.gpu, &self.cam);
         self.fx.draw(&mut self.scene.marks, &self.cam);
@@ -470,7 +465,6 @@ mod tests {
         }
         assert_eq!([(1280, 720), (1920, 1080), (2560, 1440), (800, 600)].map(|s| scale_for(s.0, s.1, 0.)), [2, 3, 4, 1]);
     }
-
     /// Every entry point as WebGL2 gets it, in GLSL ES 3.00: `(shader, entry point, text)`. Whatever does not survive that ends the test.
     fn translated() -> Vec<(&'static str, String, String)> {
         use naga::back::glsl;

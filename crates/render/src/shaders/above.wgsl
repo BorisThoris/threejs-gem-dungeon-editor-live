@@ -18,10 +18,8 @@ fn daylight(p: vec3f, n: vec3f, faint: vec3f) -> Day {
 }
 /// What there is on a way where the picture has nothing: the sky, or as much of it as gets to a place.
 fn open_air(way: vec3f, bare: bool, sky: f32, dots: f32) -> vec3f { return beyond(g.eye.xyz, way, dots, bare) * select(sky * 0.8, 1.0, bare); }
-/// Standing water has the sky in it, more the flatter one looks, and the sun itself.
-fn in_water(own: vec3f, back: vec3f, light: vec4f, slant: f32, turned: bool, way: vec3f, sky: f32) -> vec3f {
-    return mix(own, back, 0.12 + 0.75 * slant * slant * slant) + g.sunlight.rgb * step(0.985, dot(way, g.sun.xyz)) * 0.8 * sky;
-}
+/// The sun itself, in water.
+fn sun_in(way: vec3f) -> vec3f { return g.sunlight.rgb * step(0.985, dot(way, g.sun.xyz)) * 0.8; }
 /// Far things go the colour of the air. Under a roof the dark takes them.
 fn far_off(c: vec3f, away: f32, sky: f32) -> vec3f {
     let haze = (1.0 - exp(-away * 0.0065)) * smoothstep(0.1, 0.5, sky);

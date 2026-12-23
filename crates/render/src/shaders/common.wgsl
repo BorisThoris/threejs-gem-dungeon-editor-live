@@ -40,8 +40,8 @@ struct Globals {
 @group(0) @binding(1) var atlas_color: texture_2d<f32>;
 @group(0) @binding(2) var atlas_aux: texture_2d<f32>;
 // What lies on the floor, cell by cell; a row of what each stuff looks like (pools.rs); then the tiles, r: solid if over a half, else smoke under the ceiling,
-// g: furniture's height / 8, b: height of the opening overhead / 8; and heights with more room, where there are slopes or levels. In a solid one b and a are
-// what `broken` in level.wgsl reads. Ask `cell_at`, or `clear_of` when all that matters is whether a point is above it all.
+// g: furniture's height / 8, b: height of the opening overhead / 8; and heights with more room, where there are slopes or levels. Ask `cell_at`,
+// or `clear_of` when all that matters is whether a point is above it all.
 @group(0) @binding(3) var ground: texture_2d<f32>;
 const CELLS: f32 = 4.0;
 const MAP: i32 = 128;
@@ -159,8 +159,7 @@ fn cell_at(t: vec2i) -> Cell { return cell_of(t, tile_at(t)); }
 fn cell_of(t: vec2i, o: vec4f) -> Cell {
     var c: Cell;
     c.solid = o.r > 0.5; c.slack = 0.02;
-    // What a solid one has in alpha is the light behind it (`behind.rs`), not a height.
-    if (g.disc.w < 0.5) { c.ground = select(o.a, 0.0, c.solid) * 8.0 - 2.0; c.over = c.ground; c.ceil = o.b * 8.0; c.stuff = o.g * 8.0; return c; }
+    if (g.disc.w < 0.5) { c.ground = o.a * 8.0 - 2.0; c.over = c.ground; c.ceil = o.b * 8.0; c.stuff = o.g * 8.0; return c; }
     let h = high(t, 0);
     c.ground = h.x; c.ceil = h.y; c.over = h.x;
     if (c.solid || c.ceil < 90.0) { c.over = high(t, 1).x; }

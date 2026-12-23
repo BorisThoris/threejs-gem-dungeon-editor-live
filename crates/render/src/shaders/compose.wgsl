@@ -25,12 +25,10 @@ fn shown(lamps: vec3f, p: vec3f, color: vec4f, n: vec3f, away: f32, to_eye: vec3
 }
 /// What of the picture is met on a way: `much` of it, 0 if there is nothing.
 struct Glance { px: vec2i, p: vec3f, n: vec3f, away: f32, much: f32 }
-/// What a wet floor shows of the room above it: a short walk along the way out, through the picture itself. In fewer and longer
-/// steps over standing water, of which there is much.
-fn glance(p: vec3f, way: vec3f, dots: f32, standing: bool) -> Glance {
+/// What a wet floor shows of the room above it: a short walk along the way out, through the picture itself.
+fn glance(p: vec3f, way: vec3f, dots: f32) -> Glance {
     var s = 0.1 + 0.08 * dots;
-    let grow = select(1.33, 1.62, standing); let slack = select(0.45, 0.7, standing); let most = select(14, 9, standing);
-    for (var k = 0; k < most; k++) {
+    for (var k = 0; k < 14; k++) {
         let q = place(p + way * s);
         if (q.w < 0.1) { break; }
         let at = vec2f(q.x / q.w * 0.5 + 0.5, 0.5 - q.y / q.w * 0.5);
@@ -40,31 +38,10 @@ fn glance(p: vec3f, way: vec3f, dots: f32, standing: bool) -> Glance {
         let shape = textureLoad(t1, px, 0);
         let far = far_of(shape);
         if (at.y < 0.0) { return Glance(px, p, normal_of(shape), far, 0.7); }
-        if (far > 0.0 && q.w > far + 0.02 && q.w < far + 0.12 + s * slack) {
-            var hit = px;
-            if (standing) {
-                // Halfway back three times, or whatever has an edge would have it twice.
-                var near = s / grow;
-                for (var j = 0; j < 3; j++) {
-                    let mid = (near + s) * 0.5; let m = place(p + way * mid);
-                    let c = vec2i(clamp(vec2f(m.x / m.w * 0.5 + 0.5, 0.5 - m.y / m.w * 0.5), vec2f(0.0), vec2f(0.999)) * g.size.xy);
-                    let z = far_of(textureLoad(t1, c, 0));
-                    if (z > 0.0 && m.w > z) { s = mid; hit = c; } else { near = mid; }
-                }
-            }
-            let met = textureLoad(t1, hit, 0);
-            return Glance(hit, p + way * s, normal_of(met), far_of(met), 1.0);
-        }
-        s *= grow;
+        if (far > 0.0 && q.w > far + 0.02 && q.w < far + 0.12 + s * 0.45) { return Glance(px, p + way * s, normal_of(shape), far, 1.0); }
+        s *= 1.33;
     }
     return Glance(vec2i(0), p, way, 0.0, 0.0);
-}
-/// How standing water lies: calm, with long slow swells and a little of the ripples in its normal. a: 0 where a swell turns over
-/// and the picture in it breaks. Those streaks lie on the water, so they are flat to the eye, and the thinner the further off.
-fn swell(p: vec3f, n: vec3f, to_eye: vec3f) -> vec4f {
-    let time = select(g.eye.w, 0.0, g.wet.z > 0.5);
-    let s = noise(p.xy * vec2f(1.1, 1.3) + time * 0.12) + 0.4 * noise(p.yx * 2.7 - time * 0.17) - 0.7 + 0.15 * (n.x + n.y);
-    return vec4f(normalize(vec3f(normalize(to_eye.xy + 1e-4) * s * 0.07 + n.xy * 0.06, 1.0)), s);
 }
 // `sky.wgsl` says why nothing long is called from two places here: each call is another copy for some compilers to chew on.
 @fragment fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
@@ -78,8 +55,8 @@ fn swell(p: vec3f, n: vec3f, to_eye: vec3f) -> vec4f {
     var p = g.eye.xyz + way * 200.0; var n = vec3f(0.0); var away = 200.0; var dots = bayer(px);
     var lit = vec3f(0.0); var slant = 0.0; var lamps = vec4f(0.0); var sky = 0.0;
     let gloss = gloss_of(color.a);
-    // By how it shines: from 4 of 15 stone that is damp, from 7 a pool (or iron), 15 standing water.
-    var damp = false; var pool = false; var water = false; var lie = vec4f(0.0); var out_way = way; var up = way;
+    // A pool shines whatever its colour. Standing water has the sky in it, more the flatter one looks.
+    var pool = false; var water = false; var out_way = way; var up = way;
     var back = vec3f(0.0); var seen = Glance(px, p, n, 0.0, 0.0);
     if (!bare) {
         n = normal_of(shape);
@@ -93,22 +70,20 @@ fn swell(p: vec3f, n: vec3f, to_eye: vec3f) -> vec4f {
         // The inspector's lens: its own colours, flat but for the way they face, and the rest of the world almost out.
         if (lens && glow_of(color.a) > 0.97) { return vec4f(color.rgb * (0.6 + 0.4 * max(dot(n, to_eye), 0.0)) / g.out_.y, 1.0); }
         slant = 1.0 - max(dot(n, to_eye), 0.0);
-        damp = !lens && n.z > 0.7 && gloss > 0.25 && gloss < 0.45;
-        pool = !lens && n.z > 0.9 && gloss >= 0.45 && gloss < 0.97;
-        water = !lens && n.z > 0.6 && gloss > 0.97;
-        if (water) { lie = swell(p, n, to_eye); }
-        out_way = reflect(-to_eye, select(n, lie.xyz, water));
+        out_way = reflect(-to_eye, n);
+        pool = !lens && n.z > 0.9 && gloss > 0.25 && gloss < 0.97;
+        water = !lens && ABOVE && gloss > 0.97 && n.z > 0.6;
         up = select(out_way, vec3f(out_way.xy, abs(out_way.z)), water);
         // First what is here, then what it mirrors.
         for (var k = 0; k < 2; k++) {
             var on = Glance(px, p, n, away, 1.0); var by = lamps.rgb; var from_ = to_eye;
             if (k == 1) {
                 if (!pool && !water) { break; }
-                seen = glance(p, up, dots, water);
+                seen = glance(p, up, dots);
                 if (seen.much <= 0.0) { break; }
                 on = seen; by = light_at(seen.px).rgb; from_ = -up;
             }
-            let got = shown(by, on.p, textureLoad(t0, on.px, 0), on.n, on.away, from_, select(dots, 0.5, water && k == 1 && !ABOVE));
+            let got = shown(by, on.p, textureLoad(t0, on.px, 0), on.n, on.away, from_, dots);
             if (k == 0) { lit = got.rgb; sky = got.a; } else { back = got.rgb * seen.much; }
         }
         if (lens) { return vec4f(vec3f(luma(lit)) * 0.16 / g.out_.y, 1.0); }
@@ -124,18 +99,9 @@ fn swell(p: vec3f, n: vec3f, to_eye: vec3f) -> vec4f {
         let glint = light.rgb / max(luma(light.rgb), 0.001) * light.a;
         lit += (floor(glint * 6.0 + dots) / 6.0) * 0.55 * gloss + back * gloss * (0.12 + 0.68 * slant * slant * slant);
     }
-    if (damp) {
-        // Damp has no picture in it, only beads that catch the light, and others as one goes by.
-        let q = floor(p.xy * 24.0);
-        let light = lamps * g.out_.y;
-        let glint = light.rgb / max(luma(light.rgb), 0.001) * light.a;
-        lit += (floor(glint * 6.0 + dots) / 6.0) * 0.55 * gloss;
-        let bead = 0.62 * noise(q * vec2f(0.37, 0.41) - way.xy * 2.0) + 0.38 * hash(q);
-        if (bead > 0.66) { lit += band(min(light.rgb, vec3f(1.5)), dots) * gloss * (0.1 + 0.55 * slant) * (1.0 - smoothstep(6.0, 9.0, away)); }
-    }
     var c = lit;
     if (!bare) {
-        if (water) { lit = in_water(lit, back, lamps * g.out_.y, slant, abs(lie.w) < 0.045, out_way, sky); }
+        if (water) { lit = mix(lit, back, 0.12 + 0.75 * slant * slant * slant) + sun_in(out_way) * sky; }
         c = far_off(lit, away, sky);
     }
     // The lantern's beam hangs in the dust: a soft cone, streaked where the dust is thicker. It is dust near the lamp that shows:
