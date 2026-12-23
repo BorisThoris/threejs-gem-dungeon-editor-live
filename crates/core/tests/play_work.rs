@@ -53,7 +53,9 @@ fn it_breaks_a_crate_for_its_wood_and_takes_that_to_the_coals() {
     let mut w = empty();
     idlers(&mut w, 9, false);
     let t = does(&mut w, Piece::Bind, 40., |w| edge(w).is_some());
-    assert!(w.floor.things.iter().any(|t| t.kind == ThingKind::Crate && t.gone || t.kind == ThingKind::Table && t.gone || t.kind == ThingKind::Barrel && t.gone), "{t}");
+    // It has what it needs before there is nothing left of the crate.
+    let cut = |i: usize| w.floor.things[i].gone || w.prop(i).is_some_and(|p| (p.body.left as usize) < p.body.skin.len());
+    assert!((0..w.floor.things.len()).any(|i| matches!(w.floor.things[i].kind, ThingKind::Crate | ThingKind::Table | ThingKind::Barrel) && cut(i)), "{t}");
 }
 #[test]
 fn it_dips_the_blade_where_oil_lies_and_only_once() {

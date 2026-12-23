@@ -33,7 +33,8 @@ impl Day {
     pub fn redden(&mut self, much: f32) {
         if much <= 0. { return; }
         let to = |v: V3, c: V3, k: f32| -> V3 { let l = (v[0] + v[1] + v[2]) / (c[0] + c[1] + c[2]); [0, 1, 2].map(|i| v[i] + (c[i] * l - v[i]) * k * much) };
-        for (k, c, by) in [(palette::MOONLIGHT, [1., 0.2, 0.12], 0.9), (palette::SHADE, [0.6, 0.18, 0.5], 0.5), (palette::SKY_LOW, [0.7, 0.14, 0.22], 0.6), (palette::SKY_MID, [0.4, 0.12, 0.42], 0.45), (palette::HAZE, [0.6, 0.16, 0.34], 0.5)] {
+        for (k, c, by) in [(palette::MOONLIGHT, [1., 0.2, 0.12], 0.9), (palette::SHADE, [0.6, 0.18, 0.5], 0.5), (palette::SKY_LOW, [0.7, 0.14, 0.22], 0.6), (palette::SKY_MID, [0.4, 0.12, 0.42], 0.45), (palette::HAZE, [0.6, 0.16, 0.34], 0.5),
+            (palette::CLOUD_LIT, [0.8, 0.26, 0.3], 0.75), (palette::CLOUD_SHADE, [0.5, 0.14, 0.32], 0.7), (palette::RIDGE_NEAR, [0.4, 0.1, 0.3], 0.6), (palette::RIDGE_FAR, [0.5, 0.13, 0.33], 0.6)] {
             let t = &mut self.tints[k];
             let v = to([t[0], t[1], t[2]], c, by);
             t[..3].copy_from_slice(&v);

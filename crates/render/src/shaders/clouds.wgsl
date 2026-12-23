@@ -28,7 +28,7 @@ fn showers(way: vec3f, under: vec3f, blight: f32, dots: f32) -> vec3f {
         much += textureLoad(ground, vec2i(256 + (c.x & 127), CLOUDS + (c.y & 127)), 0).r;
     }
     let to = atan2(way.y, way.x);
-    let streak = noise(vec2f((to + way.z * dot(lean, vec2f(-sin(to), cos(to)))) * 110.0, way.z * 7.0 + select(g.eye.w, 0.0, g.wet.z > 0.5) * 1.4));
+    let streak = noise4(vec2f((to + way.z * dot(lean, vec2f(-sin(to), cos(to)))) * 110.0, way.z * 7.0 + select(g.eye.w, 0.0, g.wet.z > 0.5) * 1.4));
     let thick = (1.0 - smoothstep(0.18, 0.4, way.z)) * (1.0 - exp(-much / 10.0 * max(end - 40.0, 0.0) * 0.012 * (0.55 + 0.9 * streak)));
     return mix(under, mix(tint(CLOUD_HEAVY, blight).rgb, tint(CLOUD_SHADE, blight).rgb, 0.3) * (1.0 - 0.3 * g.clouds.z), floor(thick * 8.0 + dots) / 8.0 * 0.85);
 }

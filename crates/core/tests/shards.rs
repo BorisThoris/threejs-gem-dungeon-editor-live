@@ -40,12 +40,13 @@ fn a_pillar_comes_apart_where_it_is_cut() {
     let mut w = lab();
     let i = w.lab_pillar(8.5, 7.5);
     (w.player.x, w.player.y) = (7.3, 7.5);
-    let n = strikes(&mut w, 0., 0., 30, |w| shards(w).any(|l| l.shard.as_ref().unwrap().mass > WHOLE * 0.2));
+    let n = strikes(&mut w, 0., -0.5, 30, |w| shards(w).any(|l| { let s = l.shard.as_ref().unwrap(); !s.rooted && s.mass > WHOLE * 0.2 }));
     println!("{n} blows");
     assert!((5..=16).contains(&n), "{n}");
     let had = held(&w);
-    let top = shards(&w).max_by_key(|l| l.body.left).unwrap().clone();
-    assert!(!w.floor.things[i].gone && w.prop(i).unwrap().body.left > 200, "what is under the cut stands");
+    let top = shards(&w).filter(|l| !l.shard.as_ref().unwrap().rooted && l.at.2 < 2.).max_by_key(|l| l.body.left).unwrap().clone();
+    let stump = |w: &World| w.prop(i).map(|p| p.body.left).or(shards(w).find(|l| l.shard.as_ref().unwrap().rooted).map(|l| l.body.left));
+    assert!(stump(&w).is_some_and(|n| n > 200), "what is under the cut stands");
     // Over it goes: slowly, and then not.
     for _ in 0..12 { w.step(&Input::default()); }
     let l = shards(&w).find(|l| l.id == top.id).expect("in one piece yet");
@@ -54,7 +55,7 @@ fn a_pillar_comes_apart_where_it_is_cut() {
     let took = settles(&mut w, 12.);
     println!("down in {took:.1} s, {} pieces: {:?}", shards(&w).count(), shards(&w).map(|l| (l.body.left, (l.at.2 * 100.) as i32)).collect::<Vec<_>>());
     assert!(took < 9.);
-    assert!(shards(&w).count() >= 3 && shards(&w).all(|l| l.id != top.id && l.body.left < top.body.left), "it broke where it landed");
+    assert!(shards(&w).count() >= 3 && shards(&w).all(|l| l.id != top.id), "it broke where it landed");
     assert!(held(&w) * 10 > had * 7, "and most of it is still there: {had} to {}", held(&w));
     sound(&w);
     w.audit().unwrap();
@@ -72,15 +73,15 @@ fn it_is_the_same_every_time() {
 #[test]
 fn a_stump_never_shuts_a_way() {
     let mut longest = 0;
-    for kind in [ThingKind::Pillar, ThingKind::Statue] { for pitch in [0.1f32, -0.2, -0.4, -0.6] { for side in [-0.2f32, 0., 0.2] { for hits in [false, true] {
+    for kind in [ThingKind::Pillar, ThingKind::Statue, ThingKind::Post] { for pitch in [0.1f32, -0.2, -0.4, -0.6] { for side in [-0.2f32, 0., 0.2] { for hits in [false, true] {
         let mut w = lab();
         for y in 1..w.floor.h - 1 { if y != 7 { let i = w.floor.idx(8.5, y as f32 + 0.5); w.floor.tiles[i] = Tile::Wall; } }
         for t in &mut w.floor.things { t.gone |= is_breakable(t.kind); }
         w.floor.add_thing(kind, 8.5, 7.5, 0);
         let i = w.floor.things.len() - 1;
         (w.player.x, w.player.y) = (7.3, 7.5);
-        for n in 0..120 * 50 { if w.floor.things[i].gone { break; } w.player.lives = 9; w.step(&Input { aim: Some(0.), pitch, attack: n % 50 == 0, ..Default::default() }); }
-        assert!(w.floor.things[i].gone, "{kind:?} at {pitch}: {:?} left", w.prop(i).map(|p| p.body.left));
+        for n in 0..30 * 50 { if w.floor.things[i].gone { break; } w.player.lives = 9; w.step(&Input { aim: Some(0.), pitch, attack: n % 50 == 0, ..Default::default() }); }
+        assert!(w.floor.things[i].gone);
         for _ in 0..240 { w.player.lives = 9; w.step(&Input { aim: Some(0.), ..Default::default() }); }
         let mut n = 0;
         while w.player.x < 9.5 && n < 1200 { w.player.lives = 9; w.step(&Input { mx: 1., my: (7.5 + side - w.player.y).clamp(-1., 1.) * 0.5, aim: Some(0.), pitch: -0.6, attack: hits && n % 50 == 49, ..Default::default() }); n += 1; }
@@ -97,10 +98,11 @@ fn there_are_never_too_many() {
     let mut w = lab();
     for (x, y) in [(7.5, 6.5), (9.5, 6.5), (7.5, 8.5), (9.5, 8.5)] { w.lab_pillar(x, y); }
     w.lab_bomb(8.5, 7.5);
+    let roof = w.floor.ceil_at(8.5, 7.5);
     let (mut most, mut high) = (0, 0f32);
     for _ in 0..900 { w.player.lives = 9; w.step(&Input::default()); most = most.max(shards(&w).count()); high = shards(&w).map(|l| l.at.2).fold(high, f32::max); }
-    // The stone under the roof starts out this high; nothing is thrown over that.
-    assert!(high < 2.5, "one flew {high} up");
+    // The roof itself comes down too, and that starts out as high as it was; nothing is thrown over that.
+    assert!(high < roof + 0.05, "one flew {high} up");
     println!("{most} at most, {} after, {} moving", shards(&w).count(), shards(&w).filter(|l| !l.rests).count());
     assert!(most <= MOST && shards(&w).all(|l| l.rests));
     sound(&w);

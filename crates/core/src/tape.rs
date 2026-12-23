@@ -5,10 +5,12 @@
 //! What it cannot promise: `sin`, `atan2` and their like come from the machine's own library, so a tape made in the browser may
 //! part from the same build on a desk, and one from Windows on Linux. Its marks say so if it does.
 
+use crate::craft::Work;
 use crate::data::*;
 use crate::ether::{Body, Grain};
 use crate::state::*;
 use crate::tuning::DT;
+use gem_matter::Stuff;
 use std::fmt::{Debug, Write};
 
 /// Steps between two marks: how finely a tape can say where it parts.
@@ -25,7 +27,8 @@ impl Start { pub fn world(&self) -> Option<World> { match self { Start::New { se
 
 /// What a menu does to the world, between two steps.
 #[derive(Clone, PartialEq, Debug)]
-pub enum Between { UseItem(usize), Swap(usize, usize), Equip(Weapon), Guess(Vec<(Item, Item)>), FaceCrown, ClimbOut, ContinueCycle }
+pub enum Between { UseItem(usize), Swap(usize, usize), Equip(Weapon), Guess(Vec<(Item, Item)>), FaceCrown, ClimbOut, ContinueCycle, /// What is done at a forge, an anvil or lit coals: `craft::Work`.
+    Mend, Bind(Stuff), Snuff }
 impl Between {
     pub fn on(&self, w: &mut World) {
         match self {
@@ -36,6 +39,9 @@ impl Between {
             Between::FaceCrown => w.face_crown(),
             Between::ClimbOut => w.climb_out(),
             Between::ContinueCycle => w.continue_cycle(),
+            Between::Mend => { let mend = w.bench().and_then(|b| b.jobs.into_iter().map(|j| j.work).find(|k| matches!(k, Work::Mend { .. }))); if let Some(k) = mend { let _ = w.work_bench(k); } }
+            Between::Bind(s) => { let _ = w.work_bench(Work::Bind(*s)); }
+            Between::Snuff => { let _ = w.work_bench(Work::Snuff); }
         }
     }
     fn write(&self, o: &mut String) {
@@ -47,6 +53,9 @@ impl Between {
             Between::FaceCrown => write!(o, "do crown"),
             Between::ClimbOut => write!(o, "do climb"),
             Between::ContinueCycle => write!(o, "do again"),
+            Between::Mend => write!(o, "do mend"),
+            Between::Bind(s) => write!(o, "do bind {s:?}"),
+            Between::Snuff => write!(o, "do snuff"),
         };
     }
     fn read(s: &str) -> Option<Between> {
@@ -60,6 +69,9 @@ impl Between {
             "crown" => Between::FaceCrown,
             "climb" => Between::ClimbOut,
             "again" => Between::ContinueCycle,
+            "mend" => Between::Mend,
+            "bind" => Between::Bind(crate::craft::named(of)?),
+            "snuff" => Between::Snuff,
             _ => return None,
         })
     }
@@ -324,6 +336,8 @@ impl Sum {
         for s in &b.skin { self.n(s.stuff as u64 | (s.held as u64) << 8 | (s.heat as u64) << 16 | (s.frail as u64) << 24 | (s.worth.to_bits() as u64) << 32); }
         self.f(&[b.leak, b.spent, b.roast]);
         self.i(&[b.left as i32, b.worn as i32, b.hot as i32, b.warm as i32]);
+        // Only what there is of it, as below.
+        if b.ill > 0. || b.sick != 0. || b.drawn { self.f(&[b.ill, b.sick]); self.b(&[b.drawn]); }
     }
     fn grain(&mut self, g: &Grain) { self.f(&[g.x, g.y, g.h, g.vx, g.vy, g.vh, g.heat, g.t, g.worth]); self.n(g.stuff as u64 | (g.mind as u64) << 8 | (g.pinned as u64) << 16 | (g.iron as u64) << 17 | (g.claimed() as u64) << 18); }
 }
@@ -335,13 +349,13 @@ impl Write for Sum { fn write_str(&mut self, s: &str) -> std::fmt::Result { for 
 /// Not in it, because nothing follows from them: words (`notice`, `prompt`, `lore.unknown`), `events`, `lights`, `tread`, `traces` and `smoke`, colours, `rev`s,
 /// what is worked out afresh from the rest (the fields that lead somewhere, `Below`) and room to work in. Not in it, because
 /// they are private to their modules: which body a grain is climbing onto, how pieces and lost weapons tumble (a piece is only counted), how
-/// fast furniture sinks, which way round a creature circles, oil about to drip, whether a door's leaf is lit, and the place at
+/// fast furniture sinks, which way round a creature circles, oil about to drip, what the player let loose a moment ago (`fate`), whether a door's leaf is lit, and the place at
 /// which pools, growth and marks go on. Those show in what is here as soon as they do anything, so at worst a parting is named a mark late.
 pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
     let part = |name: &'static str, go: &dyn Fn(&mut Sum)| { let mut h = Sum::new(); go(&mut h); (name, h.0) };
     // Every field by name, so that a new one has to be thought of here. Those with an underscore are left out for the reasons above.
     let World { seed: _, cycle: _, delver: _, floor: f, depth: _, phase: _, phase_t: _, time: _, dwell: _, grains: _, fires: _, building: _, pools: _, props: _, lost: _, stores, met: _, fallen, growth: _, life, sky, clouds, green, player: p, mobs: _,
-        lights: _, alarm: _, heat: _, warden_says: _, toll: _, prompt: _, secrets, notice: _, notice_at: _, mapped: _, lore: _, arena: _, boss: _, memory: _, stats: _, ended_by: _, deeds: _, events: _, tread: _, traces: _, smoke: _, ways, sim: s } = w;
+        lights: _, alarm: _, heat: _, warden_says: _, toll: _, prompt: _, secrets, hoard, wonder, notice: _, notice_at: _, mapped: _, lore: _, arena: _, boss: _, memory: _, stats: _, ended_by: _, fate, deeds: _, events: _, tread: _, traces: _, smoke: _, ways, sim: s } = w;
     vec![
         part("run", &|h| {
             h.i(&[w.seed as i32, w.cycle as i32, w.depth as i32, w.delver as i32, w.phase as i32, w.toll, w.stats.taken, w.stats.spent, w.stats.lives_lost, w.stats.kills, w.stats.rooms]);
@@ -351,6 +365,8 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             h.n(w.met);
             for c in &w.lore.charge { h.n(*c as u64); }
             for d in &w.deeds { h.n(*d as u64); }
+            // What has been tried is not paid for again. How lives went is only told.
+            if fate.tried != 0 { h.n(fate.tried); }
         }),
         // The next two throws of a copy stand for the dice.
         part("dice", &|h| if let Some(mut r) = s.rng.clone() { h.i(&[r.next() as i32, r.next() as i32]); }),
@@ -359,7 +375,7 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             h.b(&[p.moving, p.sprinting, p.lamp_up, p.gear.cracked]);
             h.i(&[p.act as i32, p.weapon as i32, p.lives, p.max_lives, p.gems, p.keys, p.kits, p.charges, p.slots as i32, p.room]);
             h.u(&p.weapons.iter().map(|k| *k as usize).collect::<Vec<_>>());
-            for of in [&p.items, &p.known] { h.u(&of.iter().map(|k| *k as usize).collect::<Vec<_>>()); }
+            for of in [&p.items, &p.known] { h.u(&of.iter().map(|k| *k as usize).collect::<Vec<_>>()); } h.n(p.gaps as u64);
             h.u(&p.relics.iter().map(|k| *k as usize).collect::<Vec<_>>());
             h.f(&p.gear.dull);
             if let Some((of, b)) = &p.gear.plates { h.n(*of as u64); h.body(b); }
@@ -369,6 +385,7 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             h.n(p.craft.power as u64); h.f(&[p.craft.held]); h.b(&[p.craft.turned]);
             // Only what there is of it, so that a tape from before there were debts still holds.
             if p.owed > 0 { h.i(&[p.owed]); }
+            if p.ill > 0. || p.mends > 0. { h.f(&[p.ill, p.mends]); }
         }),
         part("creatures", &|h| for m in &w.mobs {
             h.i(&[m.id as i32, m.kind as i32, m.mode as i32, m.hp, m.max_hp, m.room, m.wounds]);
@@ -377,6 +394,8 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             let k = &m.wits;
             h.t(&(k.by, k.want, k.sap));
             h.t(&(k.heard, k.wants));
+            // Only of whoever goes by it, so that a tape from before they searched still holds.
+            if m.blind() { h.t(&k.gropes); }
             h.b(&[k.landed, k.ran, k.icy, k.stiff, k.mixed]);
             h.f(&[k.wore, k.dares_at, k.still_until, k.chill, k.looks_at, k.hungry_at, k.bites_at, k.squeals_at, k.full_until]);
             h.body(&m.body);
@@ -412,6 +431,10 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             for k in &secrets.seams { h.u(&[k.thing]); h.f(&[k.left]); }
             for k in &secrets.frozen { h.f(&[k.at.0, k.at.1]); }
         }),
+        part("hoard", &|h| {
+            for c in hoard { h.u(&[c.thing, c.whose as usize]); h.t(&c.holds); h.b(&[c.known]); }
+            if let Some(m) = wonder { h.u(&[m.what as usize, m.room]); h.f(&[m.at.0, m.at.1, m.since, m.dark]); h.i(&[m.rung as i32]); h.b(&[m.seen, m.read]); }
+        }),
         part("furniture", &|h| for k in &w.props { h.n(k.thing as u64); h.n(k.holds.map_or(0, |s| s as u64 + 1)); h.f(&[k.left, k.hole.0, k.hole.1, k.sunk]); h.body(&k.body); }),
         part("lost", &|h| for l in &w.lost { h.i(&[l.id as i32, l.owner as i32, l.figure as i32]); h.b(&[l.rests, l.suit.is_some()]); h.f(&[l.at.0, l.at.1, l.at.2, l.v.0, l.v.1, l.v.2, l.spin.0, l.spin.1, l.spin.2, l.t, l.suit.unwrap_or(0.)]); for q in &l.parts { h.f(&[q.at.0, q.at.1, q.at.2]); } if let Some(k) = &l.shard { h.f(&[k.mass]); h.b(&[k.rooted]); h.n(k.of as u64); } h.body(&l.body); }),
         part("grains", &|h| { for g in &w.grains { h.grain(g); } h.n(s.pieces.len() as u64); for (i, k) in s.heaps.iter().enumerate().filter(|k| *k.1 > 0) { h.n((i as u64) << 16 | *k as u64); } }),
@@ -422,7 +445,7 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             h.u(&s.caps);
             for (at, of) in &s.rot { h.n((*at as u64) << 8 | *of as u64); }
             for g in &s.glows { h.f(&[g.0, g.1, g.2]); }
-            for (who, way) in &s.bitten { h.n(*who as u64); h.f(&[*way]); }
+            for (who, way, _) in &s.bitten { h.n(*who as u64); h.f(&[*way]); }
             h.b(&[s.wild]);
         }),
         part("life", &|h| {
