@@ -171,11 +171,13 @@ impl ApplicationHandler for App {
             WindowEvent::CloseRequested => el.exit(),
             WindowEvent::Resized(s) => if let Some(Ok(g)) = &mut *self.gfx.borrow_mut() { if s.width > 0 && s.height > 0 { g.resize(s.width, s.height); } },
             WindowEvent::Occluded(o) => self.hidden = o,
-            WindowEvent::Focused(on) => if { self.focused = on; !on } {
+            WindowEvent::Focused(on) => {
+                self.focused = on;
+                if on { return; }
                 self.hands.let_go();
                 // Nobody should lose a life to a chat window.
                 if self.game.world.is_some() && self.auto.is_none() { self.game.paused = true; }
-            },
+            }
             WindowEvent::KeyboardInput { event, .. } => {
                 let PhysicalKey::Code(k) = event.physical_key else { return };
                 let down = event.state == ElementState::Pressed;
@@ -256,6 +258,8 @@ pub fn run() {
     let mut game = Game::new(&atlas, if auto.is_some() { Store::Nowhere } else { Store::open() });
     // `--lab [seed]`: the room for trying things in, with the inspector open; `--lab-room NAME`: one of the dungeon's own (see `scene::Place::name`); `--lab-scene TEXT`: one that was kept, as it was printed. `--inspect`: the same panel in any run. F1 shuts it and opens it.
     if flag("inspect").is_some() { game.inspect(true); }
+    // `--yard`: runs begin above, as they will once that is switched on for everybody.
+    game.hub = flag("yard").is_some();
     let room = flag("lab-room").and_then(|s| gem_core::scene::Place::named(&s));
     if flag("lab-scene").is_some_and(|t| game.lab_scene(&t)) { game.inspect(true); }
     else if let Some(what) = room {
