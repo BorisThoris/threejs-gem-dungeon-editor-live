@@ -278,6 +278,8 @@ pub enum Ev {
     Clamp,
     /// Lightning. n: 1 if it came down there, 0 if it was a long way off.
     Thunder,
+    /// Grains fly off something, and are not kept. n: which way, or over 9 for every way. cells: a `flakes::Flakes`.
+    Off,
     Notice,
 }
 

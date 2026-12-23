@@ -323,6 +323,7 @@ impl World {
     pub fn step(&mut self, input: &Input) {
         let _rows = gem_matter::trial::read(self.sim.trial);
         self.why_begin();
+        let said = self.events.len();
         self.phase_t += DT;
         match self.phase {
             Phase::Play => {}
@@ -369,6 +370,7 @@ impl World {
         self.heat();
         self.light_up();
         if self.phase == Phase::Play { self.prompt = self.target().map(|t| t.1); }
+        self.flakes_step(said);
         self.why_mark("the rest");
         self.why_end();
     }
@@ -677,6 +679,7 @@ impl World {
     pub(crate) fn hurt(&mut self, by: &'static str, fx: f32, fy: f32) {
         if self.time < self.player.safe_until || self.phase != Phase::Play { return; }
         let n = self.turned_aside(power(self.cycle).min(self.player.lives), fx, fy);
+        if n > 0 { self.bleeds_out(n, fx, fy); }
         self.lose(n, by, fx, fy);
     }
     /// The same from what iron does not stop.

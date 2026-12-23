@@ -35,7 +35,7 @@ fn fire(h: f32) -> vec3f {
     if (smoke) { rgb = mix(select(vec3f(0.24, 0.21, 0.23), c.rgb, kind == 3u), vec3f(0.13, 0.12, 0.14), u * select(1.0, 0.4, kind == 3u && c.r > 0.5)); size = 1.0 + u * 1.5; show *= 0.55 * (1.0 - u); }
     else if (kind == 2u) { size = 0.55 + 0.75 * hash(vec2f(f32(slot % 251u), f32(slot % 83u))); }
     else if (kind == 0u) { rgb = fire((heat - 0.3) / 0.7); own = 1.0; }
-    else if (kind == 1u) { rgb = select(mix(vec3f(0.3, 0.27, 0.27), fire(heat * 2.0), smoothstep(0.08, 0.3, heat)), fire(heat), heat > 0.5); own = smoothstep(0.1, 0.4, heat); }
+    else if (kind == 1u) { rgb = select(mix(c.rgb, fire(heat * 2.0), smoothstep(0.08, 0.3, heat)), fire(heat), heat > 0.5); own = smoothstep(0.1, 0.4, heat); }
     let at = vec2f((q.x / q.w * 0.5 + 0.5) * g.size.x, (0.5 - q.y / q.w * 0.5) * g.size.y);
     // Specks stay specks up close: sparks 2 virtual pixels at most, flame 3, smoke 4. Crumbs are bits of a thing: some big, some small.
     let cap = select(select(select(3.0, 2.0, kind == 1u), 7.0, kind == 2u), 4.0, smoke);

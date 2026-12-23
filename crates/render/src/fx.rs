@@ -50,19 +50,11 @@ impl Default for Fx {
 #[derive(Clone, Copy)]
 struct Stuff { rgb: [u8; 3], glow: bool, gain: f32, size: f32, life: f32, fall: f32, drag: f32 }
 /// `size` is in art pixels.
-const DUST: Stuff = Stuff { rgb: [150, 132, 112], glow: false, gain: 0.5, size: 1., life: 0.6, fall: 0.6, drag: 3. };
 const CHIP: Stuff = Stuff { rgb: [190, 176, 150], glow: false, gain: 1., size: 1., life: 0.9, fall: 12., drag: 0.6 };
-const SPLINTER: Stuff = Stuff { rgb: [150, 104, 60], glow: false, gain: 1., size: 1.5, life: 1.2, fall: 13., drag: 0.5 };
-const BLOOD: Stuff = Stuff { rgb: [150, 22, 26], glow: false, gain: 1., size: 1., life: 0.8, fall: 11., drag: 0.8 };
 const EMBER: Stuff = Stuff { rgb: [255, 132, 40], glow: true, gain: 3., size: 1., life: 1.3, fall: -0.7, drag: 0.8 };
 const SPARK: Stuff = Stuff { rgb: [255, 214, 130], glow: true, gain: 4., size: 1., life: 0.32, fall: 9., drag: 1.2 };
 const GEMLIT: Stuff = Stuff { rgb: [120, 240, 255], glow: true, gain: 3., size: 1., life: 0.8, fall: -0.4, drag: 2.2 };
 const GOLD: Stuff = Stuff { rgb: [255, 210, 110], glow: true, gain: 2.5, size: 1., life: 0.8, fall: -0.3, drag: 2. };
-const ICE: Stuff = Stuff { rgb: [196, 226, 238], glow: false, gain: 1.2, size: 1., life: 0.6, fall: 12., drag: 0.5 };
-const LEAF: Stuff = Stuff { rgb: [84, 120, 50], glow: false, gain: 1., size: 1.5, life: 0.9, fall: 5., drag: 2.4 };
-const SPORE: Stuff = Stuff { rgb: [235, 180, 130], glow: false, gain: 1.2, size: 1., life: 1.6, fall: 0.3, drag: 2.6 };
-const WATER: Stuff = Stuff { rgb: [150, 200, 220], glow: false, gain: 1.2, size: 1., life: 0.5, fall: 12., drag: 0.4 };
-const PANE: Stuff = Stuff { rgb: [255, 226, 170], glow: false, gain: 1.6, size: 1., life: 0.8, fall: 12., drag: 0.4 };
 const MAGIC: Stuff = Stuff { rgb: [170, 150, 255], glow: true, gain: 2.5, size: 1., life: 1.2, fall: -1., drag: 1.6 };
 const HEAL: Stuff = Stuff { rgb: [130, 255, 170], glow: true, gain: 2., size: 1., life: 1.2, fall: -1.2, drag: 1.6 };
 
@@ -102,16 +94,14 @@ impl Fx {
         self.base = f.ground_at(x, y);
         let own = (x - cam.eye[0]).hypot(y - cam.eye[1]) < 0.6;
         if own { (x, y) = (x + cam.fwd[0] * 0.9, y + cam.fwd[1] * 0.9); }
-        self.happen(e, x, y, n, own, cam);
+        self.happen(e, x, y, n, cam);
         self.base = 0.;
     }
 
-    fn happen(&mut self, e: &Event, x: f32, y: f32, n: f32, own: bool, cam: &mut Camera) {
+    fn happen(&mut self, e: &Event, x: f32, y: f32, n: f32, cam: &mut Camera) {
         let tau = |k: usize, of: usize| k as f32 / of as f32 * TAU;
         match e.kind {
-            Ev::Step if own => {}
-            Ev::Step => { let run = n > 0.5; if run { self.burst(DUST, 4, x, y, 0.05, 1.4, 0.9); self.puff(x, y, 0.08, 2.5, 4., 0.45, 0.35, [120, 108, 96], 0.25); } else { self.burst(DUST, 1, x, y, 0.05, 0.7, 0.5); } }
-            Ev::Splash => { self.burst(WATER, 9, x, y, 0.05, 1.8, 3.); self.ring(x, y, 0.1, 0.9, 0.7, [130, 190, 210], 0.35); }
+            Ev::Splash => { self.ring(x, y, 0.1, 0.9, 0.7, [130, 190, 210], 0.35); }
             Ev::Swing => {
                 // The head goes with the arm.
                 let k = if n as usize == Weapon::Axe as usize { 1. } else { 0.5 };
@@ -135,34 +125,29 @@ impl Fx {
             Ev::Puff => {
                 let base = std::mem::take(&mut self.base);
                 let h = base + e.h;
-                self.puff(x, y, h, 2.5, 9., 0.8, 0.55, [148, 140, 130], 0.3);
                 self.flash(x, y, h, 1.6, [1.4, 1., 0.5], 0.08);
             }
             Ev::DryFire => { self.spray(SPARK, 3, x, y, 1.2, 0., PI, 1.2, 1.); cam.recoil(0.25); }
             Ev::Draw => cam.knock += 0.05,
             Ev::Charges => { self.gain = 0.8; self.burst(GOLD, 8, x, y, 0.4, 1.2, 1.8); }
-            Ev::Shove => { cam.recoil(-0.6); self.burst(DUST, 8, x, y, 0.3, 3., 0.8); }
-            // What comes off a body are its own grains. Only iron strikes sparks.
-            Ev::Hit | Ev::BarHit => { if e.kind == Ev::BarHit || e.mob == Some(gem_core::map::MobKind::Warden) { self.burst(SPARK, 4, x, y, 0.9, 5., 3.); } self.shake(0.22); cam.recoil(0.35); }
-            Ev::Kill | Ev::BoneDown | Ev::HarrierDown => { self.burst(DUST, 10, x, y, 0.3, 1.6, 1.); self.shake(0.25); }
-            Ev::Hurt => { self.burst(BLOOD, 18, x, y, 0.9, 2.8, 3.2); self.hurt = 1.; self.shake(0.55); cam.recoil(-1.2); cam.knock += if self.unit() < 0.5 { 1. } else { -1. }; }
-            Ev::Die => { self.burst(BLOOD, 30, x, y, 0.8, 2.4, 3.); self.hurt = 1.; self.shake(0.8); }
-            Ev::Gem | Ev::Vein | Ev::PuzzleWon => { self.gain = 1.; self.burst(GEMLIT, 20, x, y, 0.5, 2.4, 2.4); self.ring(x, y, 0.1, 1.3, 0.4, [110, 230, 255], 1.2); self.flash(x, y, 0.6, 3.4, [0.3, 1.3, 1.5], 0.35); if e.kind == Ev::Vein { self.burst(CHIP, 14, x, y, 1.1, 2.4, 2.); self.shake(0.15); } }
+            Ev::Shove => { cam.recoil(-0.6); }
+            Ev::Hit | Ev::BarHit => { self.shake(0.22); cam.recoil(0.35); }
+            Ev::Kill | Ev::BoneDown | Ev::HarrierDown => { self.shake(0.25); }
+            Ev::Hurt => { self.hurt = 1.; self.shake(0.55); cam.recoil(-1.2); cam.knock += if self.unit() < 0.5 { 1. } else { -1. }; }
+            Ev::Die => { self.hurt = 1.; self.shake(0.8); }
+            Ev::Gem | Ev::Vein | Ev::PuzzleWon => { self.gain = 1.; self.burst(GEMLIT, 20, x, y, 0.5, 2.4, 2.4); self.ring(x, y, 0.1, 1.3, 0.4, [110, 230, 255], 1.2); self.flash(x, y, 0.6, 3.4, [0.3, 1.3, 1.5], 0.35); if e.kind == Ev::Vein { self.shake(0.15); } }
             Ev::Key | Ev::ItemGet | Ev::Buy | Ev::Unlock | Ev::WeaponGet => { self.gain = 1.; self.burst(GOLD, 12, x, y, 0.7, 1.8, 2.2); self.flash(x, y, 0.7, 2.4, [1.2, 0.9, 0.4], 0.25); }
-            Ev::Chest => { self.burst(GOLD, 24, x, y, 0.5, 1.6, 3.4); self.burst(DUST, 8, x, y, 0.5, 1.4, 1.); self.flash(x, y, 0.8, 3.6, [1.5, 1.1, 0.45], 0.5); }
+            Ev::Chest => { self.burst(GOLD, 24, x, y, 0.5, 1.6, 3.4); self.flash(x, y, 0.8, 3.6, [1.5, 1.1, 0.45], 0.5); }
             Ev::RelicGet | Ev::Read | Ev::DeedDone => { for k in 0..20 { let a = tau(k, 20); self.spray(MAGIC, 1, x + a.cos() * 0.6, y + a.sin() * 0.6, 0.1, a + 1.6, 0.1, 1.4, 1.8); } self.ring(x, y, 0.2, 1.6, 0.6, [170, 140, 255], 1.); self.flash(x, y, 0.8, 3.6, [0.7, 0.6, 1.5], 0.5); }
             Ev::Drink => self.burst(MAGIC, 12, x, y, 1.2, 0.9, 1.2),
             Ev::Heal => { self.burst(HEAL, 26, x, y, 0.2, 1.2, 1.6); self.ring(x, y, 0.2, 1.2, 0.6, [120, 255, 170], 0.9); self.flash(x, y, 0.8, 3.2, [0.4, 1.4, 0.7], 0.5); }
             Ev::LampUp => { self.burst(EMBER, 6, x, y, 0.9, 0.7, 0.8); self.flash(x, y, 0.9, 3.5, [1.2, 0.8, 0.4], 0.3); }
             Ev::LampDown => self.puff(x, y, 0.9, 2., 3., 0.8, 0.4, [90, 88, 92], 0.6),
-            Ev::DoorOpen | Ev::DoorShut | Ev::Bar | Ev::Unbar => { self.burst(DUST, 8, x, y, 0.2, 1.4, 0.8); if e.kind != Ev::DoorOpen { self.shake(0.07); } }
-            Ev::GrateDrop | Ev::GrateBreak | Ev::DoorFall => { self.burst(SPARK, 14, x, y, 0.15, 4., 2.4); self.burst(DUST, 14, x, y, 0.1, 2.2, 1.); self.shake(0.35); }
-            Ev::GrateLift => self.burst(DUST, 8, x, y, 1.8, 0.8, 0.),
-            Ev::SpikesUp => { self.burst(SPARK, 7, x, y, 0.3, 2.4, 3.); self.burst(DUST, 6, x, y, 0.1, 1.6, 0.8); self.shake(0.1); }
-            Ev::SpikesArm | Ev::Plate => self.burst(DUST, 4, x, y, 0.05, 0.9, 0.5),
-            Ev::Dart => if self.bolts.len() < 16 { self.bolts.push(Bolt { x, y, h: self.base + 1., dir: n, left: if e.cells > 0 { e.cells as f32 / 100. } else { 14. } }); self.burst(DUST, 6, x, y, 1., 1., 0.5); },
-            Ev::FlagCrack => self.burst(DUST, 8, x, y, 0.05, 1., 0.8),
-            Ev::FlagFall => { self.burst(CHIP, 12, x, y, 0., 1.6, 2.); for _ in 0..4 { self.puff(x, y, 0.1, 5., 8., 0.8, 0.5, [110, 100, 92], 0.5); } self.shake(0.2); }
+            Ev::DoorShut | Ev::Bar | Ev::Unbar => self.shake(0.07),
+            Ev::GrateDrop | Ev::GrateBreak | Ev::DoorFall => self.shake(0.35),
+            Ev::SpikesUp => self.shake(0.1),
+            Ev::Dart => if self.bolts.len() < 16 { self.bolts.push(Bolt { x, y, h: self.base + 1., dir: n, left: if e.cells > 0 { e.cells as f32 / 100. } else { 14. } }); },
+            Ev::FlagFall => self.shake(0.2),
             Ev::BombLit | Ev::BombTick => self.burst(SPARK, 8, x, y, 0.4, 1.6, 2.),
             Ev::Boom => {
                 self.burst(SPARK, 90, x, y, 0.5, 13., 8.);
@@ -173,19 +158,14 @@ impl Fx {
                 self.flash(x, y, 1.2, n * 2.8, [7., 3.6, 1.4], 0.55);
                 self.glare = 1.; self.shake(1.);
             }
-            Ev::Smash => { self.burst(SPLINTER, 26, x, y, 0.5, 3.4, 4.6); self.burst(DUST, 14, x, y, 0.3, 1.8, 1.2); self.shake(0.14); }
-            // Iron rings: a shower of sparks and the light of them, as much as was stopped.
-            Ev::Clang => { let k = n.clamp(0.2, 1.); self.burst(SPARK, (6. + 16. * k) as usize, x, y, e.h, 2.5 + 3.5 * k, 1.5 + 2. * k); self.flash(x, y, e.h, 1.2 + 1.6 * k, [5. * k, 3.2 * k, 1.3 * k], 0.12); if n > 0.35 { self.shake(0.1 * k); } }
-            Ev::Disarm => { self.burst(SPARK, 28, x, y, e.h, 5., 4.); self.flash(x, y, e.h, 3., [6., 3.8, 1.6], 0.15); self.shake(0.2); }
-            Ev::Nick => self.burst(SPARK, 5, x, y, e.h, 2.2, 1.4),
-            // Hot iron again, and what comes off the stone.
-            Ev::Whet => { self.burst(EMBER, 10, x, y, 0.9, 0.9, 1.2); self.burst(SPARK, 14, x, y, 1., 3., 2.); self.flash(x, y, 0.9, 3., [2., 1.2, 0.5], 0.3); }
-            // Sparks where there would have been blood.
-            Ev::Plated => { self.burst(SPARK, 22, x, y, e.h, 4., 3.); self.flash(x, y, e.h, 2., [4., 2.6, 1.1], 0.12); self.shake(0.35); cam.recoil(-0.8); }
-            Ev::Crack => { self.burst(PANE, 14, x, y, 1.1, 2., 1.6); self.shake(0.12); }
-            Ev::Rearm => self.burst(DUST, 6, x, y, e.h, 0.8, 0.5),
-            Ev::Chip => for _ in 0..(e.cells / 40).clamp(2, 5) { self.puff(x, y, e.h, 2., 5., 0.55, 0.4, [150, 128, 100], 0.2); },
-            Ev::Pour if n as usize != Stuffs::Slag as usize => { self.burst(WATER, 8, x, y, e.h, 1.4, 1.6); if e.cells > 4 { self.ring(x, y, 0.1, 1., 0.5, [120, 150, 160], 0.3); } }
+            Ev::Smash => self.shake(0.14),
+            // Iron rings: the light of the sparks, as much as was stopped.
+            Ev::Clang => { let k = n.clamp(0.2, 1.); self.flash(x, y, e.h, 1.2 + 1.6 * k, [5. * k, 3.2 * k, 1.3 * k], 0.12); if n > 0.35 { self.shake(0.1 * k); } }
+            Ev::Disarm => { self.flash(x, y, e.h, 3., [6., 3.8, 1.6], 0.15); self.shake(0.2); }
+            Ev::Whet => { self.burst(EMBER, 10, x, y, 0.9, 0.9, 1.2); self.flash(x, y, 0.9, 3., [2., 1.2, 0.5], 0.3); }
+            Ev::Plated => { self.flash(x, y, e.h, 2., [4., 2.6, 1.1], 0.12); self.shake(0.35); cam.recoil(-0.8); }
+            Ev::Crack => self.shake(0.12),
+            Ev::Pour if n as usize != Stuffs::Slag as usize => if e.cells > 4 { self.ring(x, y, 0.1, 1., 0.5, [120, 150, 160], 0.3); }
             // Steam: it leaps up white, spreads under nothing and is gone.
             Ev::Quench => for k in 0..9 {
                 let (a, s) = (self.span(-PI, PI), self.span(0.7, 1.3));
@@ -194,48 +174,36 @@ impl Fx {
             },
             // The air over it falls and lies there.
             Ev::Freeze => for _ in 0..4 { let (a, r) = (self.span(-PI, PI), self.span(0.2, 0.9)); self.puff(x + a.cos() * r, y + a.sin() * r, 0.06, 3., 11., 1.3, 0.35, [186, 214, 228], 0.05); },
-            Ev::IceBreaks => { self.burst(ICE, (8. + n * 0.5).min(40.) as usize, x, y, 0.08, 2.6, 2.8); self.shake(0.06); }
+            Ev::IceBreaks => self.shake(0.06),
             Ev::Arc => { self.flash(x, y, 0.4, (3. + n * 0.03).min(8.), [0.5, 3., 2.5], 0.3); self.shake(0.12); }
             Ev::PillarGives => self.shake(0.35),
             Ev::Flood => self.shake(0.5),
-            Ev::WallOpen | Ev::WallFall | Ev::RoofFall => { for _ in 0..12 { let (a, b) = (self.span(-0.9, 0.9), self.span(-0.6, 0.6)); self.puff(x + a, y + b, 0.4, 8., 12., 1.8, 0.7, [120, 112, 104], 0.4); } self.burst(CHIP, 70, x, y, 0.9, 4., 5.); self.shake(0.7); }
-            Ev::Draft => for _ in 0..6 { let a = self.span(-0.8, 0.8); self.burst(DUST, 1, x + a, y, 0.8, 1.6, 0.2); },
-            Ev::SnareSprung => { self.burst(SPARK, 16, x, y, 0.2, 4., 3.); self.shake(0.25); }
-            Ev::SnareSet | Ev::Rattle => self.burst(DUST, 5, x, y, 0.1, 1., 0.8),
+            Ev::WallOpen | Ev::WallFall | Ev::RoofFall => self.shake(0.7),
+            Ev::SnareSprung => self.shake(0.25),
             Ev::WardSet => { for k in 0..24 { let a = tau(k, 24); self.spray(MAGIC, 1, x + a.cos() * 1.2, y + a.sin() * 1.2, 0.05, a, 0.1, 0.4, 1.6); } self.ring(x, y, 0.2, 5., 0.8, [120, 170, 255], 1.4); self.flash(x, y, 0.5, 6., [0.6, 0.9, 1.8], 0.7); }
             Ev::PlateGood => { self.burst(GEMLIT, 10, x, y, 0.1, 1., 1.6); self.ring(x, y, 0.3, 0.9, 0.4, [110, 230, 255], 1.); }
             Ev::PlateBad => { self.burst(EMBER, 14, x, y, 0.1, 1.4, 1.8); self.ring(x, y, 0.3, 1.4, 0.5, [255, 60, 40], 1.6); self.shake(0.25); }
             Ev::ArenaStart | Ev::BossBeat => { self.ring(x, y, 0.5, 5., 0.6, [255, 110, 50], 1.2); self.shake(0.4); }
-            Ev::BossStrike => { self.burst(EMBER, 60, x, y, 0.1, 8., 3.); self.burst(DUST, 40, x, y, 0.1, 7., 1.6); self.ring(x, y, 0.5, 8., 0.4, [255, 150, 70], 2.4); self.flash(x, y, 1.5, 9., [2.6, 1., 0.35], 0.35); self.shake(0.7); }
-            Ev::BossDead => { self.burst(EMBER, 200, x, y, 1.8, 7., 6.); self.burst(CHIP, 80, x, y, 2., 5., 7.); self.flash(x, y, 2., 12., [5., 2.4, 1.], 1.2); self.glare = 0.7; self.shake(1.); }
-            Ev::CrownLoses => { self.burst(SPARK, 50, x, y, 2., 5., 4.); self.burst(EMBER, 40, x, y, 1.8, 3., 4.); self.flash(x, y, 2., 8., [2.6, 1.2, 0.4], 0.4); self.shake(0.6); }
-            Ev::CrownReels => { self.burst(DUST, if n > 0.5 { 50 } else { 24 }, x, y, 0.2, 5., 1.8); self.burst(CHIP, if n > 0.5 { 40 } else { 10 }, x, y, 0.8, 4., 4.); self.shake(if n > 0.5 { 0.9 } else { 0.4 }); }
-            Ev::WardenStep => { self.burst(DUST, 6, x, y, 0.05, 1.6, 0.8); self.shake(if n > 0.5 { 0.10 } else { 0.05 }); }
+            Ev::BossStrike => { self.burst(EMBER, 60, x, y, 0.1, 8., 3.); self.ring(x, y, 0.5, 8., 0.4, [255, 150, 70], 2.4); self.flash(x, y, 1.5, 9., [2.6, 1., 0.35], 0.35); self.shake(0.7); }
+            Ev::BossDead => { self.burst(EMBER, 200, x, y, 1.8, 7., 6.); self.flash(x, y, 2., 12., [5., 2.4, 1.], 1.2); self.glare = 0.7; self.shake(1.); }
+            Ev::CrownLoses => { self.burst(EMBER, 40, x, y, 1.8, 3., 4.); self.flash(x, y, 2., 8., [2.6, 1.2, 0.4], 0.4); self.shake(0.6); }
+            Ev::CrownReels => self.shake(if n > 0.5 { 0.9 } else { 0.4 }),
+            Ev::WardenStep => { self.shake(if n > 0.5 { 0.10 } else { 0.05 }); }
             Ev::WardenSpots => { self.ring(x, y, 0.3, 2.6, 0.5, [255, 70, 30], 1.6); self.shake(0.3); }
-            // Dust from under it, before it comes.
-            Ev::Toll => { self.shake(0.2); for _ in 0..10 { self.puff(x, y, 3., 2., 7., 1.6, 0.3, [132, 124, 114], 0.2); } }
-            Ev::Hollow => for _ in 0..(3. * n) as u32 { self.puff(x, y, e.h, 2., 6., 1.1, 0.35, [132, 124, 114], 0.25); },
-            Ev::Shift => self.burst(DUST, 5, x, y, 0.1, 0.9, 0.5),
-            Ev::Gather => self.burst(DUST, 10, x, y, 0.1, 1.2, 0.5),
-            Ev::WardenSwing | Ev::KeeperSwing | Ev::BoneSwing => { self.burst(DUST, 8, x, y, 0.2, 2.4, 0.8); self.shake(0.2); }
-            Ev::WardenStagger | Ev::KeeperKneels => { self.burst(SPARK, 22, x, y, 1.6, 4.4, 3.); self.shake(0.35); }
+            Ev::Toll => self.shake(0.2),
+            Ev::WardenSwing | Ev::KeeperSwing | Ev::BoneSwing => self.shake(0.2),
+            Ev::WardenStagger | Ev::KeeperKneels => self.shake(0.35),
             Ev::WardenRout => { self.burst(EMBER, 60, x, y, 1.4, 4., 4.); self.flash(x, y, 1.6, 6., [2.6, 0.9, 0.3], 0.5); self.shake(0.5); }
-            Ev::Grind if e.n != gem_core::beings::TREADS => { self.burst(DUST, 18, x, y, 0.2, 2.2, 1.); self.burst(CHIP, 8, x, y, 0.2, 1.6, 2.2); self.shake(0.45); }
-            Ev::Grind => { self.burst(DUST, 4, x, y, 0.05, 1., 0.5); self.shake(0.08); }
-            Ev::Ratchet if e.n == gem_core::beings::OWN => self.burst(SPARK, 14, x, y, 1.2, 2.4, 1.6),
-            Ev::Slosh if e.n != gem_core::beings::TREADS => self.burst(WATER, 14, x, y, 0.3, 2.2, 2.),
-            Ev::GroundCracks => { self.burst(DUST, 6 + (n * 14.) as usize, x, y, 0.35, 1.2, 0.8); self.burst(CHIP, 3 + (n * 6.) as usize, x, y, 0.3, 1.2, 1.6); self.shake(0.05 + 0.15 * n); }
-            Ev::GroundGives => { for _ in 0..5 { let (a, b) = (self.span(-0.5, 0.5), self.span(-0.5, 0.5)); self.puff(x + a, y + b, 0.1, 8., 12., 1.6, 0.6, [120, 112, 104], 0.4); } self.burst(CHIP, 26, x, y, 0.45, 2.2, 2.4); self.shake(0.4); }
-            Ev::Lands => { self.burst(DUST, 40, x, y, 0.5, 3., 1.6); self.burst(CHIP, 24, x, y, 0.4, 3., 3.); self.shake(0.8); }
-            Ev::TrapBreaks | Ev::TrapJams | Ev::BarsGive => { self.burst(SPARK, 8, x, y, 0.3, 2.2, 2.); self.burst(DUST, 6, x, y, 0.2, 1.4, 0.8); self.shake(0.12); }
-            Ev::PanMoves => self.burst(DUST, 8, x, y, 0.05, 1.1, 0.5),
-            Ev::BoneRise => { self.burst(DUST, 14, x, y, 0.1, 1.2, 1.2); self.burst(CHIP, 6, x, y, 0.1, 1.2, 2.6); }
-            Ev::Reap => self.burst(LEAF, (4. + n * 0.6).min(30.) as usize, x, y, 0.35, 2., 2.2),
+            Ev::Grind if e.n != gem_core::beings::TREADS => { self.shake(0.45); }
+            Ev::Grind => self.shake(0.08),
+            Ev::GroundCracks => self.shake(0.05 + 0.15 * n),
+            Ev::GroundGives => self.shake(0.4),
+            Ev::Lands => self.shake(0.8),
+            Ev::TrapBreaks | Ev::TrapJams | Ev::BarsGive => self.shake(0.12),
             Ev::Swell => self.ring(x, y, 0.2, SPORES, CAP_SWELLS, [240, 130, 90], 0.7),
-            Ev::Burst => { self.burst(SPORE, 60, x, y, 0.5, 2.6, 1.); for _ in 0..12 { let (a, r) = (self.span(-PI, PI), self.span(0.1, 1.1)); self.puff(x + a.cos() * r, y + a.sin() * r, 0.4, 6., 15., 1.6, 0.6, [196, 150, 110], 0.25); } self.shake(0.08); }
+            Ev::Burst => self.shake(0.08),
             Ev::HarrierDive => self.ring(x, y, 1.1, 0.3, 0.5, [255, 90, 60], 1.2),
-            Ev::BatsBurst => self.burst(DUST, 20, x, y, 1.9, 1.8, 0.),
-            Ev::ToadPlop => { self.burst(WATER, 14, x, y, 0.05, 1.6, 3.4); self.ring(x, y, 0.1, 1.2, 0.9, [130, 190, 210], 0.4); }
+            Ev::ToadPlop => self.ring(x, y, 0.1, 1.2, 0.9, [130, 190, 210], 0.4),
             Ev::ThiefTakes => self.burst(GEMLIT, 14, x, y, 0.8, 2.6, 2.),
             Ev::SentrySees => self.ring(x, y, 0.3, 1.4, 0.35, [255, 190, 80], 1.4),
             Ev::SentryAlarm => { self.ring(x, y, 0.3, 7.5, 0.7, [255, 90, 40], 2.); self.flash(x, y, 1.7, 7., [2.4, 0.8, 0.25], 0.5); }

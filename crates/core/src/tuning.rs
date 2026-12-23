@@ -1101,3 +1101,19 @@ pub mod green {
     /// How readily grass hands on fire, against oil: the shortest, and what the highest has over that.
     pub const CATCHES: (f32, f32) = (0.08, 0.2);
 }
+
+/// What flies off what is struck: see `crate::flakes`.
+pub mod flakes {
+    /// Further from the player than this nobody says it.
+    pub const SEEN: f32 = 16.;
+    /// As hard as this, and iron strikes fire on it (`Ring::hard`); and how many filings the hardest blow gives.
+    pub const STRIKES: f32 = 0.9;
+    pub const FILINGS: f32 = 70.;
+    /// Grains of a wall or a roof that comes down, beyond those that stay.
+    pub const FALLS: u32 = 360;
+    /// Drops of blood to a life lost.
+    pub const BLEEDS: u32 = 26;
+    /// What a spore cap lets go; and the glass of a lantern, for which the bank has no row.
+    pub const SPORES: [u8; 3] = [220, 172, 126];
+    pub const PANE: [u8; 3] = [255, 226, 170];
+}
