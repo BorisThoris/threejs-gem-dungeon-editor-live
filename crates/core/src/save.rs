@@ -19,6 +19,7 @@ impl World {
         let _ = write!(o, " seed={} cycle={} depth={} delver={} lives={} max={} gems={} oil={} lamp={} slots={} weapon={}", self.seed, self.cycle, self.depth, self.delver as usize, p.lives, p.max_lives, p.gems, p.oil, p.lamp_up as u8, p.slots, p.weapon as usize);
         let _ = write!(o, " weapons={} items={} known={} relics={} charge={} deeds={}", list(&p.weapons, |w| w as usize), list(&p.items, |w| w as usize), list(&p.known, |w| w as usize), list(&p.relics, |w| w as usize), list(&self.lore.charge, |w| w as usize), list(&self.deeds, |w| w as usize));
         let _ = write!(o, " taken={} spent={} lost={} kills={} rooms={} seconds={} lore={} books={} charges={} ether={} stolen={}", s.taken, s.spent, s.lives_lost, s.kills, s.rooms, s.seconds, self.sim.lore_seed, self.sim.books_used as u8, self.player.charges, self.player.ether, self.sim.stolen);
+        if p.gaps != 0 { let _ = write!(o, " gaps={}", p.gaps); }
         let _ = write!(o, " {}", self.player.gear.to_text());
         let _ = write!(o, " {} {}", self.player.gear.bound.to_text(), self.player.craft.to_text());
         let _ = write!(o, " {}", self.fate.to_text());
@@ -56,6 +57,9 @@ impl World {
         p.craft = crate::craft::Craft::from_text(get(s, "store"), get(s, "power"));
         p.items = ids(s, "items", Item::from_index);
         p.items.truncate(p.slots);
+        p.gaps = num(s, "gaps").unwrap_or(0);
+        p.tidy_gaps();
+        if p.places() > p.slots { p.gaps = 0; }
         p.known = ids(s, "known", Item::from_index);
         p.relics = ids(s, "relics", Relic::from_index);
         let charge = ids(s, "charge", |n| [Charge::Blessed, Charge::Plain, Charge::Cursed].into_iter().find(|c| *c as usize == n));

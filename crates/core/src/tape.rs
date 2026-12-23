@@ -385,7 +385,7 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             h.b(&[p.moving, p.sprinting, p.lamp_up, p.gear.cracked]);
             h.i(&[p.act as i32, p.weapon as i32, p.lives, p.max_lives, p.gems, p.keys, p.kits, p.charges, p.slots as i32, p.room]);
             h.u(&p.weapons.iter().map(|k| *k as usize).collect::<Vec<_>>());
-            for of in [&p.items, &p.known] { h.u(&of.iter().map(|k| *k as usize).collect::<Vec<_>>()); }
+            for of in [&p.items, &p.known] { h.u(&of.iter().map(|k| *k as usize).collect::<Vec<_>>()); } h.n(p.gaps as u64);
             h.u(&p.relics.iter().map(|k| *k as usize).collect::<Vec<_>>());
             h.f(&p.gear.dull);
             if let Some((of, b)) = &p.gear.plates { h.n(*of as u64); h.body(b); }

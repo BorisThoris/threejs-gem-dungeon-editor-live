@@ -43,6 +43,8 @@ met. A missing limb was known to the rules by its zone, creature by creature. Fu
 | Coffers | what somebody shut up, in what, and how one gets at it | `core/src/hoard.rs`, `matter/src/cases.rs`, `tuning::hoard` |
 | Wonders | what there is one of in a run | `core/src/wonders.rs`, `matter/src/wonders.rs`, `tuning::wonders` |
 | Fate | why the player died, what would have helped, what is paid for trying | `core/src/fate.rs`, `ui/src/reckoning.rs`, `tuning::fate` |
+| Satchel | which place on the belt a thing has, and which are empty | `core/src/satchel.rs` |
+| Satchel | which place on the belt a thing has, and which are empty | `core/src/satchel.rs` |
 | Senses | feet, traces, smoke and what is under strain; how stuffs sound | `core/src/tread.rs`, `traces.rs`, `smoke.rs`, `groan.rs`, `audio/src/touch.rs` |
 | The Crown | the last fight: plates, fire, what feeds it | `core/src/crown.rs` |
 | Flow | what runs, what rests on what, gates and what is behind them | `core/src/flow.rs`, `store.rs`, `support.rs`, `events.rs`, `matter/src/holds.rs` |
@@ -183,6 +185,24 @@ was whole stands until it is cut. All of it is under the open sky only.
 **Texts.** A lesson is said once and kept in the records by its id, so never rename an id. Lessons live in `ui/src/lessons.rs`; a new one
 must be added to `Lesson::all()`, which is what the layout test reads. Urgent ones go first and lapse after 4 seconds; the rest wait up to
 25. Every `self.say("...")` in `core/src` is read by `ui/src/tests/words.rs` and must fit the smallest window. A thing has one name everywhere.
+
+**Grip.** How well a foot holds is one number of each stuff, `bank::grip`, 1 for dry stone. The player's feet reach the speed asked of them, and
+stop, in step with it; a guard goes over on whatever is slick, and slick only means a number under 1. The first numbers are the play there was before
+there were numbers: .16 for oil, tallow and ice, 1 for the rest. A new stuff needs an arm there, and the compiler asks for it.
+A film is enough for the player to slide on; a guard goes over only where it is deeper than .1, and never on what runs in itself.
+
+**Satchel.** A thing's place is not its number in `player.items`: `player.gaps` marks the emptied places among them, and
+`core/src/satchel.rs` turns one into the other. Text over the room is drawn `On::Strip`; a test holds it to 4.5 to 1 over
+white. In the middle of the screen one voice speaks at a time; "One voice at a time" in `ui/src/hud.rs` decides whose turn it is.
+
+**Grip.** How well a foot holds is one number of each stuff, `bank::grip`, 1 for dry stone. The player's feet reach the speed asked of them, and
+stop, in step with it; a guard goes over on whatever is slick, and slick only means a number under 1. The first numbers are the play there was before
+there were numbers: .16 for oil, tallow and ice, 1 for the rest. A new stuff needs an arm there, and the compiler asks for it.
+A film is enough for the player to slide on; a guard goes over only where it is deeper than .1, and never on what runs in itself.
+
+**Satchel.** A thing's place is not its number in `player.items`: `player.gaps` marks the emptied places among them, and
+`core/src/satchel.rs` turns one into the other. Text over the room is drawn `On::Strip`; a test holds it to 4.5 to 1 over
+white. In the middle of the screen one voice speaks at a time; "One voice at a time" in `ui/src/hud.rs` decides whose turn it is.
 
 **Traps** are bodies. Spikes, false flags and dart plates have a figure and a stuff like any furniture (`traps.rs`), and get a body only once somebody touches them. A blade reaches one when the player looks down at it; balls, bombs, falling roofs, bile and heat do what the bank says. One that has lost enough is dead and gives its iron. Enough weight on it, from rubble, ice, set slag or a suit of plates, holds it down for as long as it lies there. A dart flies along its row, stops in the first thing in its way, and takes fire with it. No run is ever a dead end (`passage.rs`): `World::way_on` says whether the stair can still be reached and paid for, a door asks no more than the floor still holds, and what it lets off is owed (`player.owed`, in the save) and added at the next.
 
