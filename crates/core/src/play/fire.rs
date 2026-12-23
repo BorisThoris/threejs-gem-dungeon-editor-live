@@ -26,6 +26,8 @@ pub struct Fires {
     teeth: Vec<bool>,
     /// The way out from between the flames and somebody, and until when to keep to it.
     slip: Option<(f32, f32)>,
+    /// Where it is running to out of the flames, and until when it does not think again.
+    refuge: Option<((i32, i32), f32)>,
     /// The heaps that are alight, or that somebody who is alight stands on.
     lit: Vec<u16>,
     /// A blow on its way: where it is aimed, how high, since when, and until when.
@@ -182,7 +184,7 @@ pub(super) fn errands(h: &mut Habits, w: &World, out: &mut Vec<Errand>) {
     if !(torch || burn || flood || breaks) { return; }
     h.fire.look(w, true);
     let near: Vec<&Mob> = w.mobs.iter().filter(|m| foe(m) && far(w, m.x, m.y) < 14.).collect();
-    if torch || burn { flames(h, w, &near, out); }
+    if (torch || burn) && p.lives > 1 { flames(h, w, &near, out); }
     if burn { spills(h, w, &near, out); perches(h, w, &near, out); }
     if flood { drowns(w, out); }
     if breaks { cracks(h, w, &near, out); pillars(h, w, &near, out); }
@@ -430,7 +432,13 @@ fn careful(fire: &mut Fires, w: &World, i: &mut Input) {
     if w.fires.is_empty() && fire.lit.is_empty() && !w.pools.cells.iter().any(|c| sears(c.stuff)) { return; }
     let burns = |x: f32, y: f32| w.fires.iter().any(|f| f.heat > 0.3 && (f.x, f.y) == tile(x, y));
     if fire.bad(w, p.x, p.y) {
-        let out = fire.nearest(w, |x, y| !burns(x, y) && !fire.bites(w, x, y), |x, y| !fire.bad(w, x, y)).or_else(|| fire.nearest(w, |_, _| true, |x, y| !fire.bad(w, x, y)));
+        // One place, and there: on the line between two tiles the nearest is now this one and now that.
+        let open = |x: f32, y: f32| !burns(x, y) && !fire.bites(w, x, y);
+        let kept = fire.refuge.filter(|r| w.time < r.1 && !fire.bad(w, mid(r.0).0, mid(r.0).1)).map(|r| r.0);
+        let found = std::cell::Cell::new(kept);
+        let good = |x: f32, y: f32| match kept { Some(k) => tile(x, y) == k, None => { let g = !fire.bad(w, x, y); if g && !fire.bites(w, x, y) { found.set(Some(tile(x, y))); } g } };
+        let out = fire.nearest(w, open, good).or_else(|| fire.nearest(w, |_, _| true, good));
+        if kept.is_none() || out.is_none() { fire.refuge = found.get().filter(|_| out.is_some()).map(|t| (t, w.time + 1.)); }
         if let Some(t) = out { go(w, i, t); fire.hold = None; }
         return;
     }
