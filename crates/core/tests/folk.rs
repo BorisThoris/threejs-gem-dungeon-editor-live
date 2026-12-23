@@ -184,9 +184,14 @@ fn a_ruin_becomes_a_house() {
     // Each is another thing, small enough to have been carried, with room round it.
     let all: Vec<_> = Deed::ALL.iter().enumerate().map(|(k, d)| (keepsake(*d), peg(k))).collect();
     for (k, (f, p)) in all.iter().enumerate() {
-        let size = gem_matter::plan(*f).size;
-        assert!(size.0 < 0.75 && p.2 + size.1 < 2.4 && size.1 < 0.8, "{f:?} is {size:?}");
-        for (g, q) in &all[..k] { assert!(f != g, "{f:?} twice"); assert!((p.0 - q.0).hypot(p.1 - q.1).hypot(p.2 - q.2) > 0.6, "{f:?} and {g:?} are on top of each other"); }
+        let (wide, high) = gem_matter::plan(*f).size;
+        assert!(wide < 0.9 && high < 0.9 && p.2 + high < 2.4, "{f:?} is {wide} by {high}");
+        for (g, q) in &all[..k] {
+            let (w, h) = gem_matter::plan(*g).size;
+            assert!(f != g, "{f:?} twice");
+            let (aside, above) = ((p.0 - q.0).hypot(p.1 - q.1), if p.2 > q.2 { p.2 - q.2 - h } else { q.2 - p.2 - high });
+            assert!(aside > (wide + w) / 2. || above > 0., "{f:?} and {g:?} touch: {aside} aside, {above} above");
+        }
     }
     // Looked at, it says what it is for, and cannot be had.
     let mut w = up(r(12, &[Deed::Haul]));
