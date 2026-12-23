@@ -95,7 +95,7 @@ impl World {
         let mut w = World {
             seed, cycle: 0, delver, floor, depth: 1, phase: Phase::Play, phase_t: 0., time: 0., dwell: 0.,
             player, grains: vec![], fires: vec![], building: Default::default(), pools: Default::default(), props: vec![], lost: vec![], stores: vec![], met: 0, growth: Default::default(), life: Default::default(), mobs: vec![], lights: vec![], secrets: Default::default(), alarm: 0., heat: 0., warden_says: "", toll: 0, prompt: None, notice: String::new(), notice_at: -99.,
-            mapped: false, lore: lore_for(seed), arena: None, boss: None, memory: None, stats: Stats::default(), ended_by: "", deeds: vec![], events: vec![], tread: Default::default(), traces: Default::default(), smoke: Default::default(), ways: Default::default(), sky: crate::sky::Sky::new(seed), green: Default::default(), sim: Hidden::default(),
+            mapped: false, lore: lore_for(seed), arena: None, boss: None, memory: None, stats: Stats::default(), ended_by: "", deeds: vec![], events: vec![], tread: Default::default(), traces: Default::default(), smoke: Default::default(), ways: Default::default(), sky: crate::sky::Sky::new(seed), green: Default::default(), flies: Default::default(), sim: Hidden::default(),
         };
         w.sim.lore_seed = seed;
         w.know(Item::Bomb);
@@ -165,6 +165,7 @@ impl World {
         self.lay_out();
         self.growth_lay();
         self.green_lay();
+        self.flies_lay();
         self.appetite_people();
         self.life_lay();
         if depth > 0 { self.being_settle(); self.hide_secrets(); self.clear_landing(); } else { self.secrets = Default::default(); }

@@ -64,8 +64,9 @@ const HELD_ROWS: u32 = 32;
 const DEAD: u32 = 1;
 const HOLES: u32 = 2;
 const HAND: u32 = 4;
-/// From here up, how wet it is, 0 to 255.
+/// From here up, how wet it is, 0 to 255; and then how wide awake what shines in it is.
 const WET: u32 = 8;
+const WAKES: u32 = 16;
 
 /// What lives on the card.
 struct Card { slots: Texture, rows: u32, bones: Texture, heads: Texture, skins: Texture, group: BindGroup }
@@ -87,6 +88,8 @@ fn whim(i: usize) -> f32 { ((i as u32).wrapping_mul(0x9e37_79b1) >> 16) as f32 /
 /// 0 is kept however far it is, 1 up to the middle distance, 2 and 3 only near. Even along any row of slots.
 fn rank(i: usize) -> u32 { (i as u32).wrapping_mul(0x9e37_79b1) >> 30 }
 fn gloss(s: Stuff) -> u8 { s.row().gloss }
+/// Over the four bits of gloss: whether its light answers whoever is near, and how much bigger than the rest it is, in quarters.
+fn shape(s: &Slot) -> u32 { (s.stuff.row().stirs > 0.) as u32 * 16 | (((s.big - 1.) * 4.).round() as u32).min(7) * 32 }
 /// The half of a doorway's stones that stands inside the passage, a tile from its middle, lies in the plane of the walls
 /// there or a hair behind it, and would show through them in broken lines. The half towards the room stays.
 fn buried(f: Figure, s: &Slot) -> bool { f == Figure::Frame && (0.96..1.09).contains(&s.at.0.abs()) && s.at.1 < 0.02 }
@@ -146,6 +149,8 @@ impl Grains {
     }
     /// The last of them is not seen above this height.
     pub fn trim(&mut self, h: f32) { if let Some(i) = self.items.last_mut() { i.cut = h; } }
+    /// How wide awake what lives in the last of them is, 0 to 1.
+    pub fn wakes(&mut self, k: f32) { if let Some(i) = self.items.last_mut() { i.flags |= ((k.clamp(0., 1.) * 255.) as u32) << WAKES; } }
     /// Anything else that moves.
     pub fn put(&mut self, p: Pose) {
         let from = self.parts.len() as u32;
@@ -188,7 +193,7 @@ impl Grains {
                 let s = &slots[i as usize];
                 to[i as usize] = j as u32;
                 let n = s.normal;
-                self.slots.push([q(s.at.0) | q(s.at.1) << 16, q(s.at.2) | (s.part as u32) << 16, byte(n.0) | byte(n.1) << 8 | byte(n.2) << 16 | (gloss(s.stuff) as u32) << 24, s.rgb[0] as u32 | (s.rgb[1] as u32) << 8 | (s.rgb[2] as u32) << 16 | (s.glow as u32) << 24]);
+                self.slots.push([q(s.at.0) | q(s.at.1) << 16, q(s.at.2) | (s.part as u32) << 16, byte(n.0) | byte(n.1) << 8 | byte(n.2) << 16 | (gloss(s.stuff) as u32 | shape(s)) << 24, s.rgb[0] as u32 | (s.rgb[1] as u32) << 8 | (s.rgb[2] as u32) << 16 | (s.glow as u32) << 24]);
             }
             let n = [0, 1, 3].map(|r| order.iter().filter(|&&i| rank(i) <= r).count() as u32);
             let all = order.iter().filter(|&&i| rank(i) <= 4).count() as u32;
@@ -370,6 +375,8 @@ impl Grains {
         if self.lens != Lens::Off { for (it, _) in wanted.iter_mut().filter(|w| w.0.skin == u32::MAX && w.0.flags & HAND == 0) { it.skin = self.whole(it.f); } }
         for &(it, far) in &wanted {
             let f = it.f;
+            // What is bigger is as far off as something small that is nearer.
+            let far = far / gem_matter::green::looms(f);
             let level = keep(far);
             let blow = self.blows.iter().find(|b| (b.0.0 - it.mid.0).hypot(b.0.1 - it.mid.1) < 1.2).copied().unwrap_or((V::default(), RIPPLE));
             let fig = self.fig(f);

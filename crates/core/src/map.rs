@@ -89,6 +89,8 @@ pub enum ThingKind {
     Sluice, Post, Lamp, Cleat, Boards,
     /// What is rooted in the open (`crate::green`). A stump's `n` is 1 if fire left it.
     Oak, Pine, Birch, Bush, Stump, Log,
+    /// A tree that covers many tiles: see `crate::elder`.
+    Elder,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Goods { #[default] None, /// The nth relic the shop offers.
@@ -142,10 +144,12 @@ pub struct Floor {
 pub fn is_solid(k: ThingKind) -> bool {
     use ThingKind::*;
     matches!(k, Chest | Brazier | Pillar | Barrel | Crate | Urn | Statue | Table | Stand | Shopkeeper | Font | Lectern | Plinth | Forge | Anvil | Tub | Cask | Cauldron | Sac
-        | Post | Oak | Pine | Birch)
+        | Post | Oak | Pine | Birch
+        | Elder)
 }
 pub fn is_round(k: ThingKind) -> bool { crate::green::is_tree(k) || matches!(k, ThingKind::Pillar | ThingKind::Statue | ThingKind::Barrel | ThingKind::Crate | ThingKind::Forge | ThingKind::Cask
-    | ThingKind::Post) }
+    | ThingKind::Post
+    | ThingKind::Elder) }
 /// Hangs on a wall: its place is on the wall's face, just inside the tile of floor in front of it.
 pub fn is_hung(k: ThingKind) -> bool { matches!(k, ThingKind::Torch | ThingKind::Banner | ThingKind::Shelf | ThingKind::Writing | ThingKind::Vein | ThingKind::Stairs | ThingKind::Ore
     | ThingKind::Sluice | ThingKind::Cleat) }
@@ -159,7 +163,8 @@ pub fn in_stone(k: ThingKind) -> bool { matches!(k, ThingKind::Pillar | ThingKin
 /// Has the roof on it, and brings it down.
 pub fn holds_roof(k: ThingKind) -> bool { matches!(k, ThingKind::Pillar | ThingKind::Post) }
 pub fn is_breakable(k: ThingKind) -> bool { crate::green::is_wood(k) || matches!(k, ThingKind::Barrel | ThingKind::Crate | ThingKind::Urn | ThingKind::Table | ThingKind::Shelf | ThingKind::Tub | ThingKind::Cask | ThingKind::Sac | ThingKind::Sporecap
-    | ThingKind::Sluice | ThingKind::Cleat) }
+    | ThingKind::Sluice | ThingKind::Cleat
+    | ThingKind::Elder) }
 /// Has a flame of its own to light a blade at, and to be knocked over.
 pub fn is_alight(t: &Thing) -> bool { t.kind == ThingKind::Torch || matches!(t.kind, ThingKind::Brazier | ThingKind::Cauldron) && t.on }
 

@@ -179,7 +179,15 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
         let k = clamp(wet * 1.6 - 0.5 * hash(vec2f(f32(j), 3.0)), 0.0, 1.0);
         rgb *= 1.0 - 0.38 * k; gloss = max(gloss, u32(9.0 * k));
     }
-    var o2 = square(i, p, n, bitcast<f32>(h3.x) * select(1.0, 1.65, core), rgb, glow, burn, gloss, f32(j), 1e4);
+    if (((s.z >> 28u) & 1u) != 0u) {
+        // What lives in old bark shines by night, faintly until somebody comes; then it wakes from where they stand outwards.
+        let awake = f32((flags >> 16u) & 255u) / 255.0;
+        let reach = awake * 13.0;
+        let there = 1.0 - smoothstep(reach - 4.0, reach + 0.01, distance(p, g.eye.xyz));
+        let breath = select(0.8 + 0.2 * sin(g.eye.w * 1.3 - p.z * 1.1 + f32(j % 7u) * 0.35), 1.0, g.wet.z > 0.5);
+        glow *= (0.25 + 0.75 * there * awake) * breath * (1.0 - 0.85 * smoothstep(0.15, 0.6, g.soak.w));
+    }
+    var o2 = square(i, p, n, bitcast<f32>(h3.x) * select(1.0, 1.65, core) * (1.0 + 0.25 * f32(s.z >> 29u)), rgb, glow, burn, gloss, f32(j), 1e4);
     // Under a lens a skin is what the lens says and nothing else.
     if (g.wet.x > 0.5 && h0.w != 0xffffffffu && (flags & 4u) == 0u) { o2.color.a = pack_marked(1.0, 0.0); }
     // What the player holds is in front of everything, walls too, but lit where it really is.

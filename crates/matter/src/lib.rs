@@ -29,6 +29,7 @@ pub mod vermin;
 pub mod green;
 pub mod grow;
 pub mod tree;
+pub mod elder;
 mod holds;
 pub mod works;
 
@@ -57,7 +58,9 @@ pub enum Stuff { Bone, Iron, Flesh, Cloth, Wood, Stone, Gold, Gem, Ember, Ether,
     Fungus, /// Slag that has met water: a crust that bears a foot.
     Clinker,
     /// Of what stands rooted under the sky, and grass.
-    Leaf }
+    Leaf,
+    /// What lives in the bark of very old trees and on what lies under them. It shines, and more when it is stirred.
+    Glimmer }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 #[repr(u8)]
@@ -167,6 +170,8 @@ figures! {
     Olm Chiton
     /// What is rooted in the open, what is left of a tree, and what lies beside that: see `green`.
     Oak Pine Birch Bush Stump Log
+    /// Older than anything else on the land: see `elder`.
+    ElderBroad
     /// More of the same, no two alike: see `tree`.
     Oak1 Oak2 Pine1 Birch1
 }
@@ -231,6 +236,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         Bush | Stump | Log => green::build(m, f),
         // Grown, and not put together: `tree::blueprint`.
         Oak | Pine | Birch | Oak1 | Oak2 | Pine1 | Birch1 => {}
+        ElderBroad => elder::build(m, f),
         _ => props::build(m, f, act, t),
     }
 }

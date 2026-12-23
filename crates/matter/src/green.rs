@@ -14,9 +14,12 @@ fn polar(a: f32, r: f32, z: f32) -> V { v(a.cos() * r, a.sin() * r, z) }
 const LEAF: Ramp = &[0x16231d, 0x22402a, 0x35602f, 0x568337, 0x86a845, 0xc4d272];
 
 /// How much bigger its grains are than those of what walks.
-pub fn coarse(f: Figure) -> f32 { match f { _ if crate::tree::is(f) => 1.3, Figure::Bush => 1.5, Figure::Stump | Figure::Log => 1.4, _ => 1. } }
+pub fn coarse(f: Figure) -> f32 { match f { _ if crate::tree::is(f) => 1.3, Figure::Bush => 1.5, Figure::Stump | Figure::Log | Figure::ElderBroad => 1.4, _ => 1. } }
 /// How far the wind takes the top of it, for each unit of height squared; 0 for what is no plant.
-pub fn sways(f: Figure) -> f32 { match f { Figure::Oak | Figure::Oak1 | Figure::Oak2 => 0.0011, Figure::Pine | Figure::Pine1 => 0.0012, Figure::Birch | Figure::Birch1 => 0.0024, Figure::Bush => 0.02, _ => 0. } }
+pub fn sways(f: Figure) -> f32 { match f { Figure::Oak | Figure::Oak1 | Figure::Oak2 => 0.0011, Figure::Pine | Figure::Pine1 => 0.0012, Figure::Birch | Figure::Birch1 => 0.0024, Figure::Bush => 0.02,
+    Figure::ElderBroad => 0.0009, _ => 0. } }
+/// From how much further off than another thing it is seen as finely.
+pub fn looms(f: Figure) -> f32 { if crate::elder::is(f) { 2.4 } else if crate::tree::is(f) { 1.8 } else { 1. } }
 /// Whether it is a tree that stands.
 pub fn is_tree(f: Figure) -> bool { crate::tree::is(f) }
 /// Where a trunk is cut: what begins below it is the stump.

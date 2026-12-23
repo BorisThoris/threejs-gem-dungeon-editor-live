@@ -57,6 +57,7 @@ impl Stuff {
             Stuff::Water | Stuff::Blood | Stuff::Oil | Stuff::Bile => const { &row(0.4, 1., 1., 1., Gives) },
             Stuff::Tallow => const { &row(0.4, 20., 8., 0.1, Gives) },
             Stuff::Leaf => const { &row(0.04, 6., 20., 0.2, Gives) },
+            Stuff::Glimmer => const { &row(0.1, 20., 20., 0.2, Gives) },
         }
     }
     pub const fn breaks(self) -> Breaks { self.bears().breaks }

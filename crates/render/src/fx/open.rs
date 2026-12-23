@@ -28,9 +28,7 @@ impl Fx {
             let h = ground(tx, ty) + self.span(1.8, 2.8);
             self.put(Bit { x: tx + a.cos() * 0.9, y: ty + a.sin() * 0.9, h, vh: -0.35, rgb, size: 1.1, wander: 1.6, life: 6.5, ..still });
         } else if s.night() {
-            if t.high < 0.3 || s.warm < 6. || s.wind > 3. || !matches!(t.sort, Sort::Reed | Sort::Fern) && what < 0.93 { return; }
-            let (vh, h) = (self.span(-0.04, 0.08), still.h + self.span(0.1, 0.9));
-            self.put(Bit { h, vh, vx: 0., vy: 0., rgb: [176, 236, 96], glow: true, gain: 1.4, size: 0.9, wander: 1.1, ..still });
+            // The lights of the night are lives of their own: see `flies`.
         } else if t.sort == Sort::Flowers && what < 0.62 && s.wind < 4. && s.warm > 8. {
             let rgb = [[244, 236, 206], [240, 176, 60], [130, 168, 232]][(seed * 3.) as usize % 3];
             let h = still.h + self.span(0.2, 0.7);

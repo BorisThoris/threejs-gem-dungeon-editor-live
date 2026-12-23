@@ -105,7 +105,7 @@ pub fn blueprint(f: Figure) -> Blueprint {
         for p in &m.prims[g.from..g.to] {
             if p.mat.void { continue; }
             // Finer where there is something to see.
-            let s = gap * if p.zone == Zone::Head { 0.85 } else if p.mat.thin { 0.9 } else { 1. };
+            let s = gap * p.mat.big * if p.zone == Zone::Head { 0.85 } else if p.mat.thin { 0.9 } else { 1. };
             skin.clear();
             walk(&p.shape, s, &mut skin);
             let melt = m.prims[g.from..g.to].iter().fold(0f32, |a, q| a.max(q.k)) * 0.3;
@@ -122,14 +122,17 @@ pub fn blueprint(f: Figure) -> Blueprint {
                 if p.mat.void { continue; }
                 let rgb = tint(&m, if p.worn { &near } else { &bare }, p, at, n);
                 // A square sticks out by half its width: it sits that much deeper, or as deep as there is.
-                let deep = 0.45 * gap;
+                let deep = 0.45 * gap * p.mat.big;
                 seen.add(at);
                 faces.push(n);
                 spots.push(at);
                 plate.push(if p.worn { gi as u16 + 1 } else { 0 });
                 let at = if let Shape::Cloth(_) = p.shape { at } else { at - n * (-m.dist(at - n * deep, &list).0).clamp(0., deep) };
+                let at = if p.mat.rough > 0. { at + n * ((hash2((at.0 * 977.) as i32, (at.1 * 977.) as i32, (at.2 * 977.) as i32 as u32) - 0.5) * p.mat.rough * s) } else { at };
                 let (part, own) = place(p, first[i], p.r.back(at - p.t));
-                slots.push(Slot { part, at: own * k, normal: p.r.back(n), rgb, stuff: p.mat.stuff.or_else(|| stuff_of(p.mat.ramp)).unwrap_or(solid), glow: (p.mat.glow * 255.) as u8, zone: p.zone, worn: p.worn, over: p.over, core: false, big: 1., thin: false });
+                let seam = p.mat.seam.filter(|s| (s.runs)(p.local(at)));
+                let (rgb, stuff, glow) = seam.map_or_else(|| (rgb, p.mat.stuff.or_else(|| stuff_of(p.mat.ramp)).unwrap_or(solid), (p.mat.glow * 255.) as u8), |s| (s.rgb, s.stuff, s.glow));
+                slots.push(Slot { part, at: own * k, normal: p.r.back(n), rgb, stuff, glow, zone: p.zone, worn: p.worn, over: p.over, core: false, big: p.mat.big, thin: false });
             }
         }
     }
@@ -150,7 +153,8 @@ pub fn blueprint(f: Figure) -> Blueprint {
     let fire = |s: &&Slot| s.stuff == Stuff::Ember && s.glow > 200;
     let flame = (0..parts as u16).map(|p| (slots.iter().filter(fire).filter(|s| s.part == p).count(), p)).max_by_key(|&(n, p)| (n, std::cmp::Reverse(p))).filter(|b| b.0 > 0).map(|(n, p)| (p, slots.iter().filter(fire).filter(|s| s.part == p).fold(V::default(), |a, s| a + s.at) * (1. / n as f32)));
     let wide = spots.iter().fold((0f32, 0f32), |a, p| (a.0.max(p.1.abs()), a.1.max(p.2)));
-    let near = neighbours(&spots, &plate, gap);
+    let bigs: Vec<f32> = slots.iter().map(|s| s.big).collect();
+    let near = neighbours(&spots, &plate, gap, &bigs);
     Blueprint { plan: Plan { slots, parts, size: (wide.0 * 2. * k, wide.1 * k), grain, flame, near, of: vec![], sections: vec![] }, rest }
 }
 
@@ -362,13 +366,16 @@ const STRAPS: usize = 12;
 /// Up to five close by, each naming the other; then whatever hangs apart is tied to the nearest thing with a slot left.
 /// The body is tied together first and by itself, so that it holds without what it wears; each plate of that (`plate`, 0
 /// for the body) hangs on it by straps of its own.
-fn neighbours(spots: &[V], plate: &[u16], gap: f32) -> Vec<[u16; 6]> {
+fn neighbours(spots: &[V], plate: &[u16], gap: f32, big: &[f32]) -> Vec<[u16; 6]> {
     let n = spots.len();
     let (mut near, mut held) = (vec![[NONE; 6]; n], vec![0usize; n]);
     let mut root: Vec<u32> = (0..n as u32).collect();
     fn top(root: &mut [u32], mut i: usize) -> usize { while root[i] as usize != i { root[i] = root[root[i] as usize]; i = root[i] as usize; } i }
     // Points sorted by cell, so that neighbours lie near each other in memory too.
-    let side = gap * 1.7;
+    let most = big.iter().fold(1f32, |a, b| a.max(*b));
+    let side = gap * 1.7 * most;
+    // Between two that are not the same size, by the bigger.
+    let wide = |i: usize, j: usize| big[i].max(big[j]);
     let cell = |p: V| [p.0, p.1, p.2].map(|x| (x / side).floor() as i32);
     let mut order: Vec<(u32, u32)> = spots.iter().enumerate().map(|(i, &p)| (Cells::bucket(cell(p)) as u32, i as u32)).collect();
     order.sort_unstable();
@@ -390,12 +397,12 @@ fn neighbours(spots: &[V], plate: &[u16], gap: f32) -> Vec<[u16; 6]> {
         let c = cell(p);
         for x in -1..=1 { for y in -1..=1 { for z in -1..=1 {
             let b = Cells::bucket([c[0] + x, c[1] + y, c[2] + z]);
-            for &(q, j) in &packed[start[b] as usize..start[b + 1] as usize] { let o = q - p; let d = o.dot(o); if j as usize > i && d < side * side && plate[i] == plate[j as usize] { close[i].push((d.sqrt(), j)); } }
+            for &(q, j) in &packed[start[b] as usize..start[b + 1] as usize] { let o = q - p; let d = o.dot(o); if j as usize > i && d < side * side && (most == 1. || d < (gap * 1.7 * wide(i, j as usize)).powi(2)) && plate[i] == plate[j as usize] { close[i].push((d.sqrt(), j)); } }
         } } }
         close[i].sort_by(|a, b| a.0.total_cmp(&b.0));
     }
     for r in [0.8, 1.15, 1.7] {
-        for (i, close) in close.iter().enumerate() { for &(d, j) in close { if d >= r * gap { break; } tie(i, j as usize, 5, &mut near, &mut root); } }
+        for (i, close) in close.iter().enumerate() { for &(d, j) in close { if d >= r * gap * most { break; } if most > 1. && d >= r * gap * wide(i, j as usize) { continue; } tie(i, j as usize, 5, &mut near, &mut root); } }
     }
     let mut dressed = plate.iter().all(|p| *p == 0);
     loop {
