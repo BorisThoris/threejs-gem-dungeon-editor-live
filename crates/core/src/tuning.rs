@@ -474,7 +474,7 @@ pub mod beings {
     pub const BURNS_IN: f32 = 0.7;
     pub const LAPS: f32 = 0.5;
     /// Drops a blow lets out of it, over and above what was in the grains.
-    pub const HOLED: f32 = 45.;
+    pub const HOLED: f32 = 70.;
     /// Seconds in the cold before it seizes, and how long it is before it goes again.
     pub const SEIZES: f32 = 1.2;
     pub const SEIZED: f32 = 1.5;

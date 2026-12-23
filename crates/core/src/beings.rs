@@ -37,7 +37,7 @@ pub fn nature(kind: MobKind) -> Option<&'static Nature> {
     use Biome::*;
     Some(match kind {
         MobKind::Golem => const { &Nature { hp: 8, speed: 2.3, slow: 1.5, reach: 1.3, flinch: 0.6, stride: 0.75, who: "a stone golem", voice: Ev::Grind, sleeps: true, splits: None, homes: &[Stone, Ember], most: [0, 1, 1] } },
-        MobKind::Clockwork => const { &Nature { hp: 6, speed: 3.9, slow: 0.9, reach: 1.35, flinch: 0.6, stride: 0.55, who: "a clockwork guard", voice: Ev::Ratchet, sleeps: false, splits: None, homes: &[Timber, Ember, Stone], most: [0, 1, 2] } },
+        MobKind::Clockwork => const { &Nature { hp: 6, speed: 3.9, slow: 0.9, reach: 1.35, flinch: 0.6, stride: 0.55, who: "a clockwork guard", voice: Ev::Ratchet, sleeps: false, splits: None, homes: &[Timber, Ember, Stone, Cistern], most: [0, 1, 2] } },
         MobKind::Slime => const { &Nature { hp: 5, speed: 2.5, slow: 1.1, reach: 1., flinch: 0.8, stride: 0.8, who: "a slime", voice: Ev::Slosh, sleeps: false, splits: Some(MobKind::Gob), homes: &[Moss, Cistern, Bone, Timber], most: [1, 1, 2] } },
         MobKind::Gob => const { &Nature { hp: 2, speed: 3.6, slow: 0.9, reach: 0.9, flinch: 1.2, stride: 0.5, who: "half a slime", voice: Ev::Slosh, sleeps: false, splits: None, homes: &[], most: [0; 3] } },
         _ => return None,
@@ -73,7 +73,9 @@ fn dyed(was: &gem_matter::Slot, into: Stuff) -> [u8; 3] {
     let Some(flow) = into.row().flow.filter(|_| was.stuff != into) else { return was.rgb };
     let light = |c: [u8; 3]| c.iter().map(|c| *c as f32).sum::<f32>() / 3.;
     // On the floor it is a skin with the dark under it; here there is light behind it.
-    let k = (light(was.rgb) / 80.).clamp(0.45, 2.2) * (95. / light(flow.rgb)).clamp(0.8, 2.);
+    let k = (light(was.rgb) / 80.).clamp(0.45, 1.5) * (95. / light(flow.rgb)).clamp(0.8, 2.);
+    // Frozen, it is white all through.
+    let k = if thaws(into).is_some() { 0.6 + 0.5 * k } else { k };
     flow.rgb.map(|c| (c as f32 * k).min(255.) as u8)
 }
 /// Changes up to `n` grains of what `from` says into another stuff, those lowest down first.
@@ -273,7 +275,7 @@ impl World {
             } }
         }
         let under = if m.h > 0.4 { None } else if self.wades(m.x, m.y) { Some(Stuff::Water) } else { self.pools.at(m.x, m.y).filter(|p| p.1 > 0.04).map(|p| p.0) };
-        let food = under.filter(|s| *s != mine && !sears(*s) && thaws(*s).is_none());
+        let food = under.filter(|s| (*s != mine || m.wits.mixed) && !sears(*s) && thaws(*s).is_none());
         let ice = mine.row().warmth.freezes.map(|f| f.1).filter(|_| cold);
         if food.is_none() && ice.is_none() && !m.wits.icy { return; }
         if m.body.skin.is_empty() { m.body = Body::of(m.figure(), true, m.body.rev); }
@@ -293,6 +295,7 @@ impl World {
         let icy: u32 = Stuff::ALL.iter().filter(|s| thaws(**s).is_some()).map(|s| count[*s as usize]).sum();
         m.wits.sap = Stuff::ALL.into_iter().filter(|s| runs(*s) && thaws(*s).is_none()).max_by_key(|s| (count[*s as usize], *s == mine)).filter(|s| count[*s as usize] > 0).or(Some(mine));
         m.wits.icy = icy > 0;
+        m.wits.mixed = m.wits.sap.is_some_and(|s| count[s as usize] < all);
         let stiff = icy as f32 > all as f32 * STIFF;
         if stiff && !m.wits.stiff { self.emit(Ev::Freeze, m.x, m.y, icy as f32); }
         m.wits.stiff = stiff;
@@ -300,7 +303,7 @@ impl World {
     }
 
     // ------------------------------------------------------------ where they are found
-    /// A few of them, after everybody else, where nobody else sleeps and it suits them: out of sight of the way in, and never
+    /// A few of them, after everybody else, where it suits them, and in the stead of a guard if one sleeps there: out of sight of the way in, and never
     /// in a doorway. Drawn from the floor by a dice of its own, so the floor is the same floor with them or without.
     pub(crate) fn being_settle(&mut self) {
         let d = self.depth;
@@ -314,8 +317,8 @@ impl World {
             for _ in 0..n.most[d as usize - 1] {
                 if !rng.chance(TURNS_UP) { continue; }
                 let f = &self.floor;
-                let busy = |r: &Room| full.contains(&r.id) || f.made_of(r.id).is_some() || f.spawns.iter().any(|s| s.room == r.id && !matches!(s.kind, MobKind::Rat | MobKind::Moth | MobKind::Toad | MobKind::Bats));
-                let rooms: Vec<&Room> = f.rooms.iter().filter(|r| r.kind == RoomKind::Normal && r.dist > 1 && n.homes.contains(&r.biome) && !busy(r)).collect();
+                let busy = |r: &Room| full.contains(&r.id) || f.spawns.iter().any(|s| s.room == r.id && (matches!(s.kind, MobKind::Warden | MobKind::Keeper | MobKind::Sentry) || s.kind == MobKind::Bonehand && f.made_of(r.id).is_some()));
+                let rooms: Vec<&Room> = f.rooms.iter().filter(|r| r.kind == RoomKind::Normal && (d > 1 || r.dist > 1) && n.homes.contains(&r.biome) && !busy(r)).collect();
                 if rooms.is_empty() { continue; }
                 let r = *rng.pick(&rooms);
                 let (id, biome) = (r.id, r.biome);
@@ -335,6 +338,7 @@ impl World {
                 } }
                 let Some((x, y, _)) = best else { continue };
                 full.push(id);
+                if let Some(k) = self.mobs.iter().position(|m| m.kind == MobKind::Bonehand && m.room == id as i32) { self.mobs.remove(k); }
                 self.spawn(kind, x, y);
                 let mut m = self.mobs.pop().expect("just made");
                 // It has been drinking whatever there is where it lives.

@@ -56,7 +56,7 @@ impl World {
         let of = |f: &Floor| f.made.iter().find(|m| m.what == what).map(|m| m.room);
         let (f, r) = (0..).find_map(|k: u32| { let f = Floor::generate(seed.wrapping_add(k / 3), k % 3 + 1, Options::default()); let r = of(&f)?; Some((f, r)) }).expect("every kind is somewhere");
         let mut w = World::lab_on(f);
-        w.mobs.retain(|m| m.room == r as i32 && m.kind != MobKind::Warden);
+        w.mobs.retain(|m| m.room == r as i32 && m.kind != MobKind::Warden && !crate::beings::made(m.kind));
         // Just inside a door, looking at what it is made of: the door from which that is in sight, and nearest.
         let f = &w.floor;
         let wet: Vec<(f32, f32)> = (0..f.tiles.len()).filter(|&i| f.room_at[i] == r as i16 && f.tiles[i] == Tile::Water).map(|i| ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5)).collect();

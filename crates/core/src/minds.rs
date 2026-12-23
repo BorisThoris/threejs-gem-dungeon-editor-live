@@ -48,7 +48,8 @@ pub struct Wits {
     water: Option<(f32, f32)>, /// Its works stand still until then; how long it has been cold. See `crate::beings`.
     pub(crate) still_until: f32, pub(crate) chill: f32,
     /// What it is made of, for one that is made of what it drinks; whether any of that is ice, and whether most is.
-    pub(crate) sap: Option<Stuff>, pub(crate) icy: bool, pub(crate) stiff: bool,
+    pub(crate) sap: Option<Stuff>, pub(crate) icy: bool, pub(crate) stiff: bool, /// Something else is in it still.
+    pub(crate) mixed: bool,
     pub(crate) wants: Option<usize>, pub(crate) looks_at: f32,
 }
 /// What everybody may know of everybody while they act.

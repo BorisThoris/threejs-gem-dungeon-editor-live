@@ -94,7 +94,7 @@ pub fn golem(m: &mut Model, act: Act, t: f32) {
 // ------------------------------------------------------------ the clockwork guard
 const WORKS: Body = Body { size: 1.42, hip: 0.46, torso: 0.38, neck: 0.31, hips: 0.12, shoulders: 0.33, arm: 0.31, stoop: 0.02 };
 /// Yellow, and iron all the same: what eats iron eats it.
-const WHEEL: Mat = mat(GOLD).up(-0.4).spec(1.).of(Stuff::Iron);
+const WHEEL: Mat = mat(GOLD).up(-1.5).spec(1.).of(Stuff::Iron);
 const ROD: Mat = STEEL.up(-0.9).thin();
 /// Black with what it runs on, and that burns.
 const GREASE: Mat = mt(BLACK, 1.3).spec(1.5).of(Stuff::Oil);
@@ -136,23 +136,24 @@ pub fn clockwork(m: &mut Model, act: Act, t: f32) {
         let (knee, foot) = joint(hip, j.foot[i], (bone, bone), v(1., 0.1 * y, 0.));
         // Two rods to the thigh and one to the shin.
         m.limb(ROD, hip + v(0., 0.045, 0.), knee + v(0., 0.045, 0.), 0.028, 0.028).join_limb(0., ROD, hip - v(0., 0.045, 0.), knee - v(0., 0.045, 0.), 0.028, 0.028);
-        m.limb(WHEEL, knee, foot, 0.05, 0.04);
+        m.limb(ROD.up(-0.4), knee, foot, 0.05, 0.04);
         m.put(GREASE, orb(0.085), knee).put(GREASE, orb(0.065), foot + v(0., 0., 0.03)).put(GREASE, orb(0.085), hip);
         m.put(DULL.up(-0.3), block(0.15, 0.085, 0.045, 0.025), foot + v(0.06, 0., -0.04));
         m.on([Zone::ArmL, Zone::ArmR][i]);
         let bone = b.arm * s;
         let (elbow, hand) = joint(j.shoulder[i], j.hand[i], (bone, bone), j.spine.go(v(-0.7, 0.8 * y, -0.4)));
-        m.limb(ROD, j.shoulder[i], elbow, 0.045, 0.040).limb(WHEEL, elbow, hand, 0.045, 0.035);
+        m.limb(ROD, j.shoulder[i], elbow, 0.045, 0.040).limb(ROD.up(-0.3), elbow, hand, 0.048, 0.038);
         m.put(GREASE, orb(0.085), j.shoulder[i]).put(GREASE, orb(0.07), elbow);
         m.put(DULL.up(-0.1), orb(0.085), hand).join(0., RIM, block(0.05, 0.075, 0.03, 0.01), hand + v(0.05, 0., 0.));
     }
-    m.on(Zone::Torso).turn(ROD, block(0.10, 0.16, 0.07, 0.03), j.hips, j.spine).join_limb(0., ROD, j.hips, j.chest, 0.055, 0.055).join_limb(0., ROD, j.shoulder[0], j.shoulder[1], 0.05, 0.05);
+    m.on(Zone::Torso).limb(ROD.up(-0.4), j.chest, j.head + j.look.go(v(0., 0., -0.08)), 0.06, 0.06).turn(ROD, block(0.10, 0.16, 0.07, 0.03), j.hips, j.spine).join_limb(0., ROD, j.hips, j.chest, 0.055, 0.055).join_limb(0., ROD, j.shoulder[0], j.shoulder[1], 0.05, 0.05);
     m.within(j.chest + j.spine.go(v(0., 0., -0.19)), j.spine, |m| {
         // The spring, the train of wheels in front of it, and the sump they run in.
         m.on(Zone::Heart).turn(WHEEL.up(-0.8), Shape::Cyl(0.16, 0.10, 0.03), v(-0.02, 0., 0.), pitch(FRAC_PI_2)).on(Zone::Torso);
-        wheel(m, WHEEL.up(0.4), 0.155, 10, v(0.17, -0.055, 0.04), run);
-        wheel(m, WHEEL.up(-0.2), 0.095, 7, v(0.205, 0.12, -0.07), -run);
-        wheel(m, RIM, 0.075, 6, v(0.205, 0.10, 0.13), -run);
+        // Dark behind them, or they are only a shine.
+        m.turn(SHADE, Shape::Cyl(0.24, 0.02, 0.), v(0.10, 0., 0.02), pitch(FRAC_PI_2));
+        wheel(m, WHEEL.up(0.5), 0.135, 8, v(0.19, -0.05, 0.05), run);
+        wheel(m, RIM.up(-0.6), 0.075, 6, v(0.215, 0.115, -0.075), -run);
         m.put(GREASE, ball(0.17, 0.20, 0.10), v(0., 0., -0.23));
     });
     m.wear(|m| {
@@ -188,7 +189,7 @@ pub fn clockwork(m: &mut Model, act: Act, t: f32) {
         });
         m.within(v(0., 0., 0.34), yaw(run * PI), |m| {
             m.limb(WHEEL, V::default() - v(0., 0., 0.10), v(0., 0., 0.10), 0.03, 0.03);
-            m.turn(WHEEL.up(0.7), Shape::Ring(0.075, 0.028), v(0., -0.095, 0.17), pitch(FRAC_PI_2)).join_turn(0.01, WHEEL.up(0.7), Shape::Ring(0.075, 0.028), v(0., 0.095, 0.17), pitch(FRAC_PI_2));
+            m.turn(WHEEL.up(0.7), Shape::Ring(0.062, 0.024), v(0., -0.080, 0.15), pitch(FRAC_PI_2)).join_turn(0.01, WHEEL.up(0.7), Shape::Ring(0.062, 0.024), v(0., 0.080, 0.15), pitch(FRAC_PI_2));
         });
     });
     m.on(Zone::Held).whole(|m| { m.within(j.hand[1], j.grip, halberd); });
@@ -201,7 +202,8 @@ fn halberd(m: &mut Model) {
 
 // ------------------------------------------------------------ the slime
 /// What it was before it had eaten anything else. The rules give it other colours, by what it is made of.
-const JELLY: Mat = mt(BLUE, 0.2).spec(1.6).of(Stuff::Water).pat(|p| if (p.0 * 19. + p.2 * 9.).sin() * (p.1 * 17. - p.2 * 7.).sin() > 0.84 { 1.2 } else { p.2 * 1.6 - 0.3 });
+/// Dark where it is deep and light where the lamp comes through the top of it.
+const JELLY: Mat = mt(TEAL, -0.5).spec(1.2).of(Stuff::Water).pat(|p| { let deep = p.2 * 3.4 - 1.3; deep + if ((p.0 * 9. + p.1 * 7.).sin() + (p.1 * 11. - p.2 * 8.).sin()) > 1.5 { -0.8 } else { 0. } });
 /// How high it stands and how wide it lies, how far forward it leans and how far up it is.
 fn wobble(act: Act, t: f32) -> (f32, f32, f32, f32) {
     let s = (t * TAU).sin();
@@ -224,7 +226,7 @@ pub fn slime(m: &mut Model, act: Act, t: f32) {
         // Lobes that go out in front and draw the rest after them.
         for (a, r) in [(0.5f32, 0.19), (-0.65, 0.17), (2.3, 0.18), (-2.5, 0.16)] { m.join(0.09, JELLY.up(-0.3), ball(r, r, 0.10), v(a.cos() * 0.58 * w + x * 0.5, a.sin() * 0.62 * w, 0.09)); }
         // Bubbles on their way up.
-        for (a, k, r) in [(1.1f32, 0.62, 0.055), (-1.0, 0.72, 0.045), (2.6, 0.50, 0.06), (0.2, 0.86, 0.04)] { let (s, c) = a.sin_cos(); m.put(JELLY.up(1.5), orb(r), v(x + c * 0.47 * w, s * 0.51 * w, k * h)); }
+        for (a, k, r) in [(1.1f32, 0.62, 0.055), (-1.0, 0.72, 0.045), (2.6, 0.50, 0.06), (0.2, 0.86, 0.04)] { let (s, c) = a.sin_cos(); m.join(0.015, JELLY.up(1.1), orb(r), v(x + c * 0.47 * w, s * 0.51 * w, k * h)); }
         // It looks out of somebody's skull. He went in head first.
         m.on(Zone::Head).within(v(x * 1.3 + 0.40 * w, -0.03, 0.50 * h + 0.03), pitch(0.10 - x * 0.8).then(roll(0.20)), |m| {
             m.put(BONES, ball(0.20, 0.175, 0.175), v(-0.01, 0., 0.03)).join(0.04, BONES.up(-0.3), block(0.075, 0.09, 0.07, 0.03), v(0.10, 0., -0.12));
@@ -234,7 +236,7 @@ pub fn slime(m: &mut Model, act: Act, t: f32) {
         m.on(Zone::Loose);
         // The rest of him, and the sword that did not help.
         for k in 0..3 { let u = k as f32; m.limb(BONES.up(-0.6).thin(), v(x + 0.12 - 0.12 * u, 0.46 * w, 0.40 * h), v(x + 0.16 - 0.13 * u, 0.60 * w, 0.56 * h + 0.03 * u), 0.028, 0.018); }
-        m.within(v(x * 1.5 - 0.22, -0.20, 0.80 * h), aim(v(-0.55, -0.35, 0.8), FWD), |m| { m.limb(STEEL.up(-0.6).thin(), v(0., 0., -0.16), v(0., 0., 0.06), 0.032, 0.032).put(mat(RUST).up(0.5), block(0.13, 0.03, 0.028, 0.012), v(0., 0., 0.08)).limb(HIDE, v(0., 0., 0.08), v(0., 0., 0.24), 0.028, 0.028).join(0., mat(RUST).up(0.8), orb(0.042), v(0., 0., 0.26)); });
+        m.within(v(x * 1.5 - 0.22, -0.20, 0.80 * h), aim(v(-0.55, -0.35, 0.8), FWD), |m| { m.limb(STEEL.up(-1.2).thin(), v(0., 0., -0.16), v(0., 0., 0.06), 0.032, 0.032).put(STEEL.up(-0.8), block(0.12, 0.028, 0.026, 0.012), v(0., 0., 0.08)).limb(HIDE.up(-1.2), v(0., 0., 0.08), v(0., 0., 0.24), 0.028, 0.028).join(0., STEEL.up(-0.6), orb(0.040), v(0., 0., 0.26)); });
     });
 }
 /// Half of one. It has two bubbles to see by and is in a hurry.
