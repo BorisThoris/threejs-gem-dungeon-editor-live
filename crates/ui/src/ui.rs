@@ -44,6 +44,8 @@ pub struct Ui {
     drag: Option<f32>,
     /// The point last chosen; None after the game itself changed the picture.
     chosen: Option<(f32, f32)>, pub(crate) calm: bool,
+    /// What a finger needs, in interface pixels: 40 of the page's own. The shell knows how large one is.
+    pub finger: f32,
     #[cfg(test)] pub(crate) log: crate::draw::Log,
 }
 
@@ -55,7 +57,7 @@ impl Ui {
             hud: Hud::default(), matter: Matter::default(), hints: Hints::default(), marks: Marks::default(),
             knowhow: Default::default(), codex: Default::default(),
             chart: Chart::default(), choose: Choose::default(), satchel: Satchel::default(), touch: Overlay::default(),
-            listen: None, swapped: String::new(), before: Records::default(), sure: false, drag: None, chosen: None, calm: false, #[cfg(test)] log: Default::default(),
+            listen: None, swapped: String::new(), before: Records::default(), sure: false, drag: None, chosen: None, calm: false, finger: 40., #[cfg(test)] log: Default::default(),
         }
     }
     /// The interface's texture: width, height, RGBA. Texel (0,0) is solid white. Sample with nearest; alpha is straight.
@@ -209,6 +211,9 @@ impl Ui {
     }
     pub(crate) fn end_window(&mut self, pen: &mut Pen) { pen.dy = 0.; pen.alpha = 1.; }
 
+    /// How tall a control stands: as drawn for a pointer, and no less than a finger needs under fingers.
+    pub(crate) fn thumb(&self, ctx: &Ctx, h: f32) -> f32 { if ctx.device == Device::Touch { h.max(self.finger.min(ctx.h / 8.).floor()) } else { h } }
+
     pub(crate) fn button(&mut self, pen: &mut Pen, id: Id, at: R, label: &str, live: bool) -> bool {
         let hit = self.nav.item(id, at, pen.clip);
         self.button_face(pen, at, hit, live);
@@ -268,10 +273,11 @@ impl Ui {
             pen.text(x, y + 3., back, DIM, On::Shade);
             x -= 4. + hint_width(pen, ctx, false);
             hint(pen, ctx, false, x, y);
-            let zone = r(x - 6., ctx.h - FOOT - 4., ctx.w - x + 6., FOOT + 4.);
+            let (zx, zh) = ((x - 6.).min(ctx.w - self.thumb(ctx, 0.)), self.thumb(ctx, FOOT + 4.));
+            let zone = r(zx, ctx.h - zh, ctx.w - zx, zh);
             if let Some(p) = ctx.press.pointer {
                 if ctx.press.down_now { self.nav.from = p; }
-                gone = ctx.press.up_now && zone.has(p) && zone.has(self.nav.from);
+                gone = ctx.press.up_now && zone.has(p) && zone.has(self.nav.from) && !self.nav.went();
             }
             x -= 12.;
         }
