@@ -150,7 +150,7 @@ impl Fx {
             Ev::LampUp => { self.burst(EMBER, 6, x, y, 0.9, 0.7, 0.8); self.flash(x, y, 0.9, 3.5, [1.2, 0.8, 0.4], 0.3); }
             Ev::LampDown => self.puff(x, y, 0.9, 2., 3., 0.8, 0.4, [90, 88, 92], 0.6),
             Ev::DoorOpen | Ev::DoorShut | Ev::Bar | Ev::Unbar => { self.burst(DUST, 8, x, y, 0.2, 1.4, 0.8); if e.kind != Ev::DoorOpen { self.shake(0.07); } }
-            Ev::GrateDrop | Ev::GrateBreak => { self.burst(SPARK, 14, x, y, 0.15, 4., 2.4); self.burst(DUST, 14, x, y, 0.1, 2.2, 1.); self.shake(0.35); }
+            Ev::GrateDrop | Ev::GrateBreak | Ev::DoorFall => { self.burst(SPARK, 14, x, y, 0.15, 4., 2.4); self.burst(DUST, 14, x, y, 0.1, 2.2, 1.); self.shake(0.35); }
             Ev::GrateLift => self.burst(DUST, 8, x, y, 1.8, 0.8, 0.),
             Ev::SpikesUp => { self.burst(SPARK, 7, x, y, 0.3, 2.4, 3.); self.burst(DUST, 6, x, y, 0.1, 1.6, 0.8); self.shake(0.1); }
             Ev::SpikesArm | Ev::Plate => self.burst(DUST, 4, x, y, 0.05, 0.9, 0.5),

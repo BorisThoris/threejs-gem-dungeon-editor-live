@@ -36,7 +36,7 @@ pub fn manner(ev: Ev) -> Manner {
         WardenSwing | WardenStagger | WardenRout | WardenLoses | WardenReturns | KeeperSwing | KeeperKneels | KeeperRises | BossStrike | BossBeat => (7, 8., 0.25),
         ReaperComes | ReaperStrikes => (8, 9., 0.4),
         SentryAlarm | HarrierCome | HarrierDive | SentrySees | BoneRise => (7, 7., 0.25),
-        GrateDrop | GrateBreak | BarHit | Smash | BatsBurst | Rattle | Echo | WallOpen | WallFall | PillarGives | RoofFall | FlagFall | ArenaStart => (6, 7., 0.2),
+        GrateDrop | GrateBreak | BarHit | Smash | BatsBurst | Rattle | Echo | WallOpen | WallFall | PillarGives | RoofFall | DoorFall | FlagFall | ArenaStart => (6, 7., 0.2),
         AlarmUp | HeatUp | FloorStart | Descend | DeedDone => (6, 0., 0.2),
         Hit | Kill | HarrierDown | BoneDown | BoneSwing | ThiefCome | ThiefTakes | ThiefCaught | ThiefAway | SnareSprung | SpikesUp | Dart | Puff => (6, 6., 0.1),
         Step => (2, 4., 0.),
@@ -342,6 +342,12 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
             k.thump(110., 36., 0.35, 0.7); k.grit(170., 1200., 0.45, 0.8, 0.8, 0.02);
             for i in 0..5 { let f = 150. + 190. * k.roll(); k.hit(Stone, f, 0.6, 0.16, 0.4, 0.03 + i as f32 * 0.09); }
         }
+        // Boards going one after another, and the straps with them.
+        DoorFall => {
+            let of = if m.n > 0.5 { Wood } else { Iron };
+            for i in 0..5 { let f = 130. + 210. * k.roll(); k.hit(of, f, 0.8, 0.16, 0.55, i as f32 * 0.06); k.hit(of, f * 3.1, 0.8, 0.05, 0.3, 0.02 + i as f32 * 0.07); }
+            k.thump(120., 44., 0.25, 0.8); k.hit(Iron, 640., 0.5, 0.35, 0.2, 0.22); k.grit(130., 1900., 0.3, 0.4, 0.6, 0.05);
+        }
         // Stone groaning under more than it can carry, and crumbs of it; long enough to be out from under by the end.
         PillarGives => {
             k.t(Tone { src: Noise, pass: Some(Low), c: 130., cto: 330., ct: 1.2, q: 2.2, a: 0.1, h: 1., d: 0.3, amp: 0.8, ..T });
@@ -517,7 +523,7 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
             let g = (0.6 + 0.4 * big) / (1. + 0.12 * m.run.min(8) as f32).sqrt();
             // What it is made of, and how hollow it is.
             let (of, low) = match gem_matter::Figure::ALL.get(f as usize) {
-                Some(F::Barrel) => (Wood, 150.), Some(F::Crate | F::Chest) => (Wood, 215.), Some(F::Table | F::Lectern) => (Wood, 290.), Some(F::Shelf) => (Wood, 255.),
+                Some(F::Barrel) => (Wood, 150.), Some(F::Crate | F::Chest) => (Wood, 215.), Some(F::Table | F::Lectern) => (Wood, 290.), Some(F::Shelf) => (Wood, 255.), Some(F::DoorTimber | F::DoorStone | F::DoorMoss) => (Wood, 170.), Some(F::DoorCistern | F::DoorEmber) => (Iron, 210.), Some(F::DoorBone) => (Stone, 250.),
                 Some(F::Pillar | F::Urn | F::Statue | F::Stand | F::Plinth | F::Font) => (Stone, 330.), Some(F::Brazier | F::Bars | F::Grate) => (Iron, 380.), _ => (Wood, 240.),
             };
             k.hit(of, low, 0.7, 0.14 + 0.05 * big, 0.7 * g, 0.); k.hit(of, low * 2.7, 0.9, 0.06, 0.45 * g, 0.);

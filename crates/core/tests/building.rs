@@ -238,3 +238,86 @@ fn every_pillar_can_go() {
         w.audit().unwrap();
     } }
 }
+
+fn door_ahead(w: &World) -> usize { let (x, y, a) = (w.player.x, w.player.y, w.player.face); w.floor.door_at[w.floor.idx(x + a.cos() * 1.8, y + a.sin() * 1.8)] as usize }
+
+#[test]
+fn a_door_falls_in_and_stays_that_way() {
+    let blows = |biome| {
+        let mut w = World::lab_door(3, biome);
+        let (i, aim, at) = (door_ahead(&w), Some(w.player.face), (w.player.x, w.player.y));
+        for n in 1..60 {
+            w.step(&Input { aim, attack: true, ..Default::default() });
+            go(&mut w, &Input { aim, ..Default::default() }, 0.8);
+            if !w.floor.doors[i].broken { assert!(w.building.leaves.iter().any(|l| l.door == i), "it shows where it was hit"); continue; }
+            assert!(saw(&w, Ev::DoorFall) && w.building.leaves.is_empty());
+            // Out of it and away: nothing shuts, and it is seen through.
+            (w.player.x, w.player.y) = w.floor.start;
+            go(&mut w, &Input::default(), 3.);
+            let c = w.floor.doors[i].center();
+            assert!(w.floor.doors[i].open == 1. && gem_core::nav::clear(&w.floor, at.0, at.1, c.0 * 1.2 - at.0 * 0.2, c.1 * 1.2 - at.1 * 0.2, false));
+            w.audit().unwrap();
+            return n;
+        }
+        panic!("{biome:?} never fell")
+    };
+    let (wood, iron) = (blows(Biome::Timber), blows(Biome::Ember));
+    println!("wood {wood}, iron {iron}");
+    assert!((3..=8).contains(&wood) && iron > wood, "wood {wood}, iron {iron}");
+}
+
+#[test]
+fn a_door_burns_through() {
+    let mut w = World::lab_door(3, Biome::Timber);
+    let i = door_ahead(&w);
+    let c = w.floor.doors[i].tiles()[0];
+    // Too far off to raise it.
+    (w.player.x, w.player.y) = w.floor.start;
+    w.lab_light(c.0 as f32 + 0.5, c.1 as f32 + 0.5);
+    go(&mut w, &Input::default(), 16.);
+    assert!(w.floor.doors[i].broken, "{:?}", w.building.leaves.iter().map(|l| (l.body.left, l.body.skin.len())).collect::<Vec<_>>());
+    // Iron does not.
+    let mut w = World::lab_door(3, Biome::Ember);
+    let i = door_ahead(&w);
+    let c = w.floor.doors[i].tiles()[0];
+    (w.player.x, w.player.y) = w.floor.start;
+    w.lab_light(c.0 as f32 + 0.5, c.1 as f32 + 0.5);
+    go(&mut w, &Input::default(), 16.);
+    assert!(!w.floor.doors[i].broken);
+}
+
+/// What shuts somebody in or out is not the leaf of a door, and does not go with it.
+#[test]
+fn a_broken_door_can_still_be_barred_and_grated() {
+    for n in 0..20 {
+        let mut w = World::new(seed(n), Delver::ALL[0]);
+        w.mobs.clear();
+        // Blows on the vault's door and on hidden walls: they are none the worse.
+        for i in 0..w.floor.doors.len() {
+            let d = w.floor.doors[i].clone();
+            if d.kind == DoorKind::Door { continue; }
+            let c = d.center();
+            for k in [-1.9, 1.9f32] {
+                let p = if d.across { (c.0 + k, c.1 - 0.5) } else { (c.0 - 0.5, c.1 + k) };
+                if !w.floor.tile(p.0, p.1).open() || w.floor.flags[w.floor.idx(p.0, p.1)] & SOLID != 0 { continue; }
+                let aim = Some(if d.across { if k > 0. { std::f32::consts::PI } else { 0. } } else { -k.signum() * std::f32::consts::FRAC_PI_2 });
+                for _ in 0..12 { (w.player.x, w.player.y) = p; w.step(&Input { aim, attack: true, ..Default::default() }); go(&mut w, &Input { aim, ..Default::default() }, 0.7); }
+            }
+            assert!(!w.floor.doors[i].broken && w.floor.doors[i].locked == d.locked && w.floor.doors[i].open == 0., "seed {n}: {:?}", w.floor.doors[i]);
+        }
+        // A plain one gone, with a grate down in it: feet stop where they did.
+        let Some(i) = w.floor.doors.iter().position(|d| d.kind == DoorKind::Door && d.across) else { continue };
+        let (x, y) = w.floor.doors[i].center();
+        let b = w.floor.add_thing(ThingKind::Bomb, x, y - 0.5, 0);
+        (b.on, b.t) = (true, 0.01);
+        w.step(&Input::default());
+        assert!(w.floor.doors[i].broken, "seed {n}");
+        w.floor.doors[i].barred = true;
+        let b = w.floor.add_thing(ThingKind::Bomb, w.player.x, w.player.y, 0);
+        (b.on, b.t) = (true, 0.01);
+        w.step(&Input::default());
+        (w.player.x, w.player.y) = (x - 1.5, y - 0.4);
+        go(&mut w, &Input { mx: 1., aim: Some(0.), ..Default::default() }, 2.);
+        assert!(w.player.x < x, "seed {n}: through the planks");
+    }
+}

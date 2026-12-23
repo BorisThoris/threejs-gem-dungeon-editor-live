@@ -12,6 +12,7 @@ use gem_art::{Atlas, Rect, Sprite};
 use gem_core::map::{Door, DoorKind, Floor, Goods, MobKind, Puzzle, Thing, ThingKind, is_hung};
 use gem_core::nav::clear;
 use gem_core::props::{askew, stance, stand};
+use gem_core::doors::{figure, hang};
 use gem_core::{Ev, Event, Item, Light, LightKind, Mob, Mode, Relic, Weapon, World, tuning::{*, building::{ROOF_R, ROOF_WARNS}}};
 use gem_matter::{Act, Figure, span};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
@@ -55,6 +56,7 @@ pub struct Scene {
 /// Bodies are told apart by number; these keep furniture and lost weapons clear of the creatures'.
 const PROPS: u32 = 1 << 30;
 const LOST: u32 = 1 << 29;
+const LEAVES: u32 = 1 << 28;
 
 /// Light on the hand that holds it, before the lamp's own strength.
 const IN_HAND: f32 = 0.085;
@@ -128,6 +130,11 @@ impl Scene {
             let t = &w.floor.things[p.thing];
             let Some((f, _)) = stance(t).filter(|_| !t.gone && s.cam.sees([t.x, t.y, 0.6], 1.6)) else { continue };
             out.body(PROPS | p.thing as u32, f, &p.body, foot(t, s.level), 0., 0., |parts, _| { stand(t, p.sunk, parts); });
+        }
+        for l in &w.building.leaves {
+            let d = &w.floor.doors[l.door];
+            let (x, y) = d.center();
+            if s.cam.sees([x, y, 1.3], 2.4) { out.body(LEAVES | l.door as u32, figure(&w.floor, d), &l.body, s.level.ground_at(x, y), 0., 0., |parts, _| { hang(&w.floor, d, parts); }); }
         }
         for l in &w.lost { if s.cam.sees([l.at.0, l.at.1, l.at.2], 1.2) { out.body(LOST | l.id, l.figure, &l.body, s.level.ground_at(l.at.0, l.at.1), 0., 0., |parts, _| parts.clone_from(&l.parts)); } }
     }
@@ -218,13 +225,14 @@ impl Scene {
         for (i, d) in f.doors.iter().enumerate().filter(|(_, d)| d.kind != DoorKind::Crack) {
             let (x, y) = d.center();
             if (x - ex).hypot(y - ey) > 26. { continue; }
-            let key = 1 | ((d.open <= 0.) as u64) << 1 | ((d.open >= 1.) as u64) << 2 | (d.barred as u64) << 3 | ((d.grate_until > s.time) as u64) << 4 | (i as u64) << 8;
+            let own = s.world.is_some_and(|w| w.building.leaves.iter().any(|l| l.door == i));
+            let key = 1 | (own as u64) << 5 | (d.broken as u64) << 6 | ((d.open <= 0.) as u64) << 1 | ((d.open >= 1.) as u64) << 2 | (d.barred as u64) << 3 | ((d.grate_until > s.time) as u64) << 4 | (i as u64) << 8;
             let (g, face) = (s.level.ground_at(x, y), if d.across { 0. } else { FRAC_PI_2 });
             let at = |k: f32| if d.across { [x + k, y, g] } else { [x, y + k, g] };
             out.room(f.rooms.len() + i, key, unseen[d.room] < 0.6 || unseen[d.other] < 0.6, |to| {
                 to.push(still(Figure::Frame, at(0.5), face));
                 to.push(still(Figure::Frame, at(-0.5), face + PI));
-                if d.open <= 0. || d.open >= 1. { to.push(lifted(leaf(d.kind, f.rooms[d.room].biome as usize), at(0.), face, d.open.clamp(0., 1.))); }
+                if (d.open <= 0. || d.open >= 1.) && !d.broken && !own { to.push(lifted(figure(f, d), at(0.), face, d.open.clamp(0., 1.))); }
                 if d.barred { to.push(still(Figure::Bars, at(0.2), face)); }
                 if d.grate_until > s.time { to.push(still(Figure::Grate, at(-0.2), face)); }
             });
@@ -368,7 +376,7 @@ impl Scene {
             if dx.hypot(dy) > 26. || dx.hypot(dy) > 3. && !s.cam.sees([x, y, 1.3], 2.4) { continue; }
             let g = s.level.ground_at(x, y);
             if d.kind != DoorKind::Crack {
-                if d.open > 0. && d.open < 1. { out.put(lifted(leaf(d.kind, f.rooms[d.room].biome as usize), [x, y, g], if d.across { 0. } else { FRAC_PI_2 }, d.open)); }
+                if d.open > 0. && d.open < 1. && s.world.is_none_or(|w| w.building.leaves.iter().all(|l| l.door != i)) { out.put(lifted(figure(f, d), [x, y, g], if d.across { 0. } else { FRAC_PI_2 }, d.open)); }
                 continue;
             }
             // The side of the wall the eye is on, and the way that side faces.
@@ -551,7 +559,6 @@ impl Scene {
 /// Where the ground is for a thing: in front of it, if it hangs.
 fn foot(t: &Thing, level: &Level) -> f32 { if is_hung(t.kind) { let o = t.out(); level.ground_at(t.x + o.0 * 0.5, t.y + o.1 * 0.5) } else { level.ground_at(t.x, t.y) } }
 
-fn leaf(kind: DoorKind, biome: usize) -> Figure { if kind == DoorKind::Vault { Figure::DoorVault } else { Figure::DoorTimber.look(biome) } }
 
 fn item(s: &Shot, n: usize) -> Figure {
     let tint = s.world.and_then(|w| w.lore.tint.get(n)).copied().unwrap_or(0) as usize;

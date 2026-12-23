@@ -180,7 +180,8 @@ pub enum Ev {
     AlarmUp, /// n: the heat band reached, 1..=4.
     HeatUp, Descend, FloorStart, Win, Lose, DeedDone, /// Cracked stone gives way, and there is a gap where it was.
     WallFall, /// A pillar has had enough: what it holds is coming down. n: in how many seconds. And then it does.
-    PillarGives, RoofFall, Notice,
+    PillarGives, RoofFall, /// A door falls in. n: 1 for wood.
+    DoorFall, Notice,
 }
 
 /// One step's worth of intent, filled in by the shell. The booleans past `sprint` are true for one step per press.

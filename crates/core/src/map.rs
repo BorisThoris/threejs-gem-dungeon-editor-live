@@ -53,7 +53,8 @@ pub struct Door {
     /// 0 shut .. 1 open.
     pub open: f32, pub locked: bool, pub barred: bool, /// A trap grate is down until this world time.
     pub grate_until: f32, pub jammed: bool, pub seen: bool,
-    pub hits: i32,
+    pub hits: i32, /// There is no leaf in it any more, and it never shuts again.
+    pub broken: bool,
 }
 impl Door {
     pub fn center(&self) -> (f32, f32) {

@@ -434,7 +434,7 @@ fn put_rows(q: &wgpu::Queue, t: &Texture, from: u32, bytes: &[u8], texel: u32) {
 }
 
 /// What a closed door shows, `open` of the way up.
-pub fn lifted(f: Figure, at: V3, face: f32, open: f32) -> Pose { Pose { at: [at[0], at[1], at[2] + open * (DOOR_H - 0.12)], cut: at[2] + DOOR_H, ..still(f, at, face) } }
+pub fn lifted(f: Figure, at: V3, face: f32, open: f32) -> Pose { Pose { at: [at[0], at[1], at[2] + open * gem_core::tuning::building::DOOR_LIFTS], cut: at[2] + DOOR_H, ..still(f, at, face) } }
 
 #[cfg(test)]
 mod tests {

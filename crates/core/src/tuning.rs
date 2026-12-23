@@ -273,4 +273,16 @@ pub mod building {
     pub const ROOF_HURTS: i32 = 6;
     pub const ROOF_HEARD: f32 = 22.;
     pub const ROOF_CRUMBS: usize = 700;
+    /// A door: what one of damage takes out of it if it were made of nothing much, what it needs to hang, and how many planks
+    /// the rest of it goes in. How near a bomb takes it all at once, how long wood feeds a fire, and how often that goes on.
+    pub const DOOR_BITE: f32 = 0.07;
+    pub const DOOR_STANDS: f32 = 0.6;
+    pub const DOOR_PLANKS: usize = 5;
+    pub const DOOR_BLAST: f32 = 2.4;
+    pub const DOOR_BURNS: f32 = 14.;
+    pub const DOOR_BURN_EVERY: u32 = 8;
+    pub const DOOR_HEARD: f32 = 12.;
+    pub const DOOR_FALLS_HEARD: f32 = 18.;
+    /// How far up a door goes when it is open.
+    pub const DOOR_LIFTS: f32 = crate::map::DOOR_H - 0.12;
 }

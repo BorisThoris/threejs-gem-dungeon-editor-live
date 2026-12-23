@@ -30,11 +30,12 @@ pub struct Fall { pub thing: usize, pub x: f32, pub y: f32, pub at: f32 }
 
 #[derive(Default)]
 pub struct Building {
-    pub marked: Vec<Marked>, pub weak: Vec<Weak>, pub falls: Vec<Fall>, /// Goes up with every mark, for whoever draws them.
+    pub marked: Vec<Marked>, pub weak: Vec<Weak>, pub falls: Vec<Fall>, /// Doors that have been hit or have been alight.
+    pub leaves: Vec<crate::doors::Leaf>, /// Goes up with every mark, for whoever draws them.
     pub rev: u32, next: usize,
 }
 impl Building {
-    pub(crate) fn of(f: &Floor, rev: u32) -> Building { Building { marked: vec![], weak: weak_spots(f), falls: vec![], rev: rev + 1, next: 0 } }
+    pub(crate) fn of(f: &Floor, rev: u32) -> Building { Building { marked: vec![], weak: weak_spots(f), falls: vec![], leaves: vec![], rev: rev + 1, next: 0 } }
     pub fn weak_at(&self, x: i32, y: i32) -> Option<&Weak> { self.weak.iter().find(|w| (w.x, w.y) == (x, y)) }
 
     /// Another mark on a tile of wall. One in an old one makes that deeper; the longest untouched wall makes room for a new one.
@@ -163,6 +164,12 @@ impl World {
         if let Some((i, _)) = self.floor.things.iter().enumerate().filter(|(_, t)| !t.gone && t.kind == ThingKind::Pillar).filter_map(|(i, t)| Some((i, along(t)?))).min_by(|a, b| a.1.total_cmp(&b.1)) {
             let cut = self.aimed(face, thrust);
             self.chip(i, damage, face, cut);
+            return true;
+        }
+        if let Some(i) = self.meets_door(x, y, face, reach) {
+            if self.player.blade_lit_until > self.time { let far = nav::ray(&self.floor, x, y, face, reach) + 0.1; self.ignite(x + face.cos() * far, y + face.sin() * far, 0.); }
+            let cut = self.aimed(face, thrust);
+            self.batter(i, damage, face, cut);
             return true;
         }
         let Some(m) = meets(&self.floor, x, y, face, reach) else { return false };
