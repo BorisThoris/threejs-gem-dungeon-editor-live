@@ -713,13 +713,13 @@ StuffIron "
 4333334
 ......."
 StuffBone "
-pp...pp
-ppp.ppp
+.pp.pp.
 .ppppp.
-..ppp..
+...p...
+...p...
+...p...
 .ppppp.
-ppp.ppp
-pp...pp"
+.pp.pp."
 StuffWood "
 .qqqqq.
 q.....q

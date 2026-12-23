@@ -145,13 +145,14 @@ fn a_cracked_wall_comes_down_and_everybody_knows() {
     assert!(seen > 20, "{seen}");
 }
 
-/// Bombs and blows anywhere at all: only what was cracked ever opens.
+/// Bombs and blows anywhere at all: only what was cracked, or has a hollow behind it, ever opens.
 #[test]
 fn nothing_else_ever_opens() {
     for n in 0..40 {
         let mut w = World::new(seed(n) ^ 77, Delver::ALL[n as usize % Delver::ALL.len()]);
         let was = w.floor.tiles.clone();
         let weak: Vec<usize> = w.building.weak.iter().map(|k| (k.y * w.floor.w + k.x) as usize).collect();
+        let hollow: Vec<usize> = w.secrets.hollows.iter().flat_map(|h| h.cells.iter().chain([&h.seam])).map(|c| (c.1 * w.floor.w + c.0) as usize).collect();
         let open: Vec<usize> = (0..was.len()).filter(|i| was[*i].open()).collect();
         for k in 0..open.len() / 3 {
             let i = open[(k * 7919 + n as usize) % open.len()];
@@ -159,7 +160,7 @@ fn nothing_else_ever_opens() {
             (b.on, b.t) = (true, 0.01);
             if k % 8 == 0 { w.player.lives = 9; w.player.gems = 0; w.step(&Input::default()); w.events.clear(); }
         }
-        for i in 0..was.len() { assert!(w.floor.tiles[i] == was[i] || weak.contains(&i), "seed {n}: {i} opened"); }
+        for i in 0..was.len() { assert!(w.floor.tiles[i] == was[i] || weak.contains(&i) || hollow.contains(&i), "seed {n}: {i} opened"); }
         assert!(weak.iter().all(|i| w.floor.tiles[*i].open()), "and every one of those can");
         w.audit().unwrap();
     }
@@ -232,7 +233,8 @@ fn every_pillar_can_go() {
         let all: Vec<(f32, f32)> = w.floor.things.iter().filter(|t| t.kind == ThingKind::Pillar).map(|t| (t.x, t.y)).collect();
         w.mobs.clear();
         for (x, y) in &all { let b = w.floor.add_thing(ThingKind::Bomb, *x, *y, 0); (b.on, b.t) = (true, 0.01); }
-        go(&mut w, &Input::default(), ROOF_WARNS + 0.5);
+        // One roof comes down in a step, and here every one of the floor is to.
+        go(&mut w, &Input::default(), ROOF_WARNS + 0.5 + all.len() as f32 / 60.);
         assert!(w.floor.things.iter().all(|t| t.kind != ThingKind::Pillar || t.gone), "seed {n}");
         assert!(free(&w) >= had, "seed {n}: rubble is in the way");
         w.audit().unwrap();

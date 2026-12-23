@@ -3,6 +3,7 @@
 //! takes warmth and what it turns into is in the bank, and what two do when they meet is in its table: here they are brought
 //! together. Nothing is asked that is not hot, cold, or beside something that is.
 
+use crate::blame::Spark;
 use crate::ether::{Body, Cut, Grain, burnable, figure, parts};
 use crate::map::*;
 use crate::nav::clear;
@@ -39,7 +40,8 @@ fn under(f: Figure) -> &'static [u16] {
 
 /// What a body stands in that heats it, and how far up.
 #[derive(Clone, Copy)]
-pub(crate) struct Fierce { up: f32 }
+pub(crate) struct Fierce { up: f32, /// How much less of it there is at the top, 0 to 1.
+    fades: f32 }
 /// What came of it.
 #[derive(Default)]
 pub(crate) struct Soaked { /// The share of a whole suit that sears what is under it, counted by how hot it is.
@@ -55,7 +57,7 @@ impl World {
     /// Standing in water, and not on the ice over it.
     pub fn wades(&self, x: f32, y: f32) -> bool { self.floor.tile(x, y) == Tile::Water && self.pools.at(x, y).is_none() }
     pub(crate) fn fierce(&self, x: f32, y: f32) -> Option<Fierce> {
-        if self.hot(x, y) { Some(Fierce { up: FLAMES }) } else if self.pools.at(x, y).is_some_and(|(s, _)| sears(s)) { Some(Fierce { up: STEEPS }) } else { None }
+        if self.hot(x, y) { Some(Fierce { up: FLAMES, fades: 0. }) } else if self.pools.at(x, y).is_some_and(|(s, _)| sears(s)) { Some(Fierce { up: STEEPS, fades: 0. }) } else { None }
     }
 
     pub(crate) fn heat_step(&mut self) {
@@ -68,15 +70,16 @@ impl World {
             if !parts(m.kind) { continue; }
             let low = m.h < 0.4;
             let by = if low { self.fierce(m.x, m.y) } else { None };
+            let by = if m.stoked() { Some(Fierce { up: crate::tuning::crown::STOKED, fades: crate::tuning::crown::FADES }) } else { by };
             if by.is_none() && m.body.warm == 0 && m.body.hot == 0 { continue; }
-            if low && self.doused_at(m.x, m.y) && self.quench(&mut m.body, m.x, m.y, m.h + 0.6) { continue; }
+            if low && (self.doused_at(m.x, m.y) || self.crown_wet(m)) && self.quench(&mut m.body, m.x, m.y, m.h + 0.6) { continue; }
             let f = m.figure();
             if m.body.skin.is_empty() { m.body = Body::of(f, true, m.body.rev); }
             let mut pose = std::mem::take(&mut self.sim.pose);
             m.stand(1., &mut pose, &mut self.sim.spare);
             let s = self.soak(f, &mut m.body, &pose, by, burnable(m.kind), EVERY as f32 * DT);
             self.sim.pose = pose;
-            if low && s.low { self.touch_off(m.x, m.y); }
+            if low && s.low { self.touch_off(m.x, m.y, Spark::Stray); }
             if !burnable(m.kind) { continue; }
             // It cooks in it.
             m.body.roast += s.roasts * ROASTS * EVERY as f32 * DT;
@@ -90,7 +93,7 @@ impl World {
             let by = if l.rests { self.fierce(x, y) } else { None };
             if by.is_none() && l.body.warm == 0 || l.rests && self.doused_at(x, y) && self.quench(&mut l.body, x, y, 0.1) { continue; }
             let s = self.soak(l.figure, &mut l.body, &l.parts, by, false, EVERY as f32 * DT);
-            if l.rests && s.low { self.touch_off(x, y); }
+            if l.rests && s.low { self.touch_off(x, y, Spark::Stray); }
         }
         lost.append(&mut self.lost);
         self.lost = lost;
@@ -117,7 +120,7 @@ impl World {
             let slot = &p.slots[i];
             let high = if by.is_some() || h >= SEARING as f32 { pose[slot.part as usize].put(slot.at).2 } else { 0. };
             match by {
-                Some(k) if high < k.up => h += (ALIGHT as f32 - h) * (w.takes * secs).min(1.),
+                Some(k) if high < k.up => h += (ALIGHT as f32 * (1. - k.fades * high / k.up) - h) * (w.takes * secs).min(1.),
                 _ => h -= (h * w.takes * COOLS * secs).max(0.5),
             }
             let heat = h.round().clamp(0., ALIGHT as f32) as u8;
@@ -167,9 +170,9 @@ impl World {
     }
 
     /// Something as good as fire touches the floor here: whatever lies there does what it does with fire.
-    fn touch_off(&mut self, x: f32, y: f32) {
+    fn touch_off(&mut self, x: f32, y: f32, by: Spark) {
         match self.pools.at(x, y).and_then(|(s, _)| meet(s, Stuff::Ember)) {
-            Some((Meet::Light, true)) => { self.ignite(x, y, 0.); }
+            Some((Meet::Light, true)) => { self.ignite_by(x, y, 0., by); }
             Some((Meet::Melt, true)) => { self.pools.warm(x, y, TOUCH_WARMS); self.came(Stuff::Ice, Stuff::Ember, x, y); }
             _ => {}
         }
@@ -178,7 +181,7 @@ impl World {
     pub(crate) fn settles_hot(&mut self, g: &mut Grain) {
         let heat = (g.heat * 255.) as u8;
         if acts(g.stuff, heat) != Stuff::Ember { return; }
-        if self.doused_at(g.x, g.y) { g.heat = 0.; let (x, y) = (g.x, g.y); self.hiss(x, y, 0.); } else { self.touch_off(g.x, g.y); }
+        if self.doused_at(g.x, g.y) { g.heat = 0.; let (x, y) = (g.x, g.y); self.hiss(x, y, 0.); } else { self.touch_off(g.x, g.y, Spark::Stray); }
     }
 
     // ------------------------------------------------------------ the blade
@@ -200,7 +203,7 @@ impl World {
         let hot = self.blade_sears();
         if self.pools.at(tx, ty).is_some_and(|(s, _)| sears(s)) { self.light_blade(); }
         else if self.doused_at(tx, ty) { if hot { self.player.blade_lit_until = 0.; self.hiss(tx, ty, 0.1); } }
-        else if hot { self.touch_off(tx, ty); }
+        else if hot { self.touch_off(tx, ty, Spark::You); }
         else { self.dip(tx, ty); }
     }
     /// Where a line from the player's eye comes down on the floor, if it does within `reach` and nothing is in the way.
@@ -249,7 +252,8 @@ impl World {
     /// How warm it is for something that lies on the floor here.
     pub(crate) fn about(&self, x: f32, y: f32) -> f32 {
         let fires = self.fires.iter().filter(|f| f.heat > 0.35).map(|f| (f.x as f32 + 0.5, f.y as f32 + 0.5, 1.));
-        let lamps = self.lights.iter().filter(|l| matches!(l.kind, LightKind::Brazier | LightKind::Torch)).map(|l| (l.x, l.y, 0.4));
+        // What hangs under the roof warms the roof.
+        let lamps = self.lights.iter().filter(|l| matches!(l.kind, LightKind::Brazier | LightKind::Torch) && l.h < 2.).map(|l| (l.x, l.y, 0.4));
         AIR + fires.chain(lamps).map(|(fx, fy, k)| ((fx - x).hypot(fy - y), k)).filter(|d| d.0 < THAWS).map(|(d, k)| HEARTH * k / (1. + 2. * d * d)).fold(0., f32::max)
     }
     /// Ice within `r` of a point comes apart. What lay on the floor flies as grains and lies there again, all of it; what was a skin

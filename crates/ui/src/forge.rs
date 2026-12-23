@@ -72,21 +72,24 @@ impl Ui {
         for (i, j) in jobs.iter().enumerate() {
             let at = r(list.x, list.y + i as f32 * step, list.w, step - 2.);
             let hit = self.nav.item(i as Id, at, None);
+            // All of it is there already: no fault, and nothing to do.
+            let on = matches!(j.work, Work::Bind(s) if w.player.gear.bound.edges[w.player.weapon as usize].is_some_and(|e| e.stuff == s && e.left >= EDGE_TAKES));
             let live = j.can.is_ok();
             pen.nine(Nine::Slot, at, if live { WHITE } else { [170, 170, 180, 255] });
             let icon = match j.work { Work::Mend { .. } => Icon::Hammer, Work::Bind(s) => sign(s), Work::Snuff => Icon::HeatOff };
             pen.icon_mid(icon, r(at.x + 4., at.y, 13., at.h), WHITE);
             // How much there is of it, against what it takes: a bar with its end marked, and the same in figures.
             let have = match j.work { Work::Bind(s) => Some((w.to_hand(s) as f32, EDGE_TAKES as f32, edge_rgb(s))), Work::Mend { takes, .. } => Some((w.player.ether, takes as f32, [116, 222, 208])), Work::Snuff => None };
-            let words = have.map(|(n, of, _)| if n < of { format!("{} of {}", n as i32, of as i32) } else { format!("takes {} of {}", of as i32, n as i32) }).unwrap_or_default();
+            let words = have.map(|(n, of, _)| if n < of { format!("{} of {}", n as i32, of as i32) } else { format!("{}, takes {}", n as i32, of as i32) }).unwrap_or_default();
+            let words = if on { "on the blade".into() } else { words };
             let ww = pen.width(&words);
-            let c = if !live { DIM } else if hit.on { PALE } else { TEXT };
+            let c = if !live && !on { DIM } else if hit.on { PALE } else { TEXT };
             // What does not fit here is said in full beside the list.
             let (wide, name) = (at.w - ww - 46., label(j));
             let name = if pen.width(&name) > wide { name.split(' ').next().unwrap_or_default() } else { &name };
             pen.line(r(at.x + 22., at.y, wide, at.h - if have.is_some() { 4. } else { 0. }), Al::Left, name, c, On::Shade);
             pen.line(r(at.right() - ww - 18., at.y, ww + 1., at.h - if have.is_some() { 4. } else { 0. }), Al::Left, &words, c, On::Shade);
-            pen.icon_mid(if live { Icon::Check } else { Icon::Cross }, r(at.right() - 15., at.y, 12., at.h), if live { WHITE } else { [170, 160, 170, 255] });
+            pen.icon_mid(if on { Icon::MiniSword } else if live { Icon::Check } else { Icon::Cross }, r(at.right() - 15., at.y, 12., at.h), if live || on { WHITE } else { [170, 160, 170, 255] });
             if let Some((n, of, rgb)) = have {
                 let long = at.w - 42.;
                 pen.rect(r(at.x + 21., at.bottom() - 6., long + 2., 3.), INK);

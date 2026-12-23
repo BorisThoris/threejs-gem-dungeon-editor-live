@@ -130,7 +130,7 @@ impl World {
     }
     fn would_set(&self, at: Spot) -> bool {
         self.mobs.iter().any(|m| self.chills_there(at, m)) || (0..self.fires.len()).any(|i| self.burns_there(at, i)) || self.hot_cells(at).next().is_some()
-            || (0..self.floor.things.len()).any(|i| self.ticks_there(at, i)) || self.door_to_ice().is_some() || self.cold_way(at).any(|(x, y, r)| self.would_freeze(x, y, r))
+            || (0..self.floor.things.len()).any(|i| self.ticks_there(at, i)) || self.door_to_ice().is_some() || self.cold_way(at).any(|(x, y, r)| self.would_freeze(x, y, r) || self.chilled(x, y, r).next().is_some())
     }
     fn set_still(&mut self, at: Spot) {
         for (x, y, r) in self.cold_way(at) { self.frost(x, y, r, SET_SECS); }
@@ -171,8 +171,8 @@ impl World {
         m.body.douse();
         m.body.leak = 0.;
         for i in 0..m.body.skin.len() { let s = m.body.skin[i]; if s.held && meet(s.stuff, Stuff::Water) == Some((Meet::Temper, true)) { m.body.warms(i, 0, BRITTLE); m.body.rime(p, i, true); } }
-        // The Warden has braced itself against worse.
-        if m.kind != MobKind::Warden && m.mode != Mode::Sleep { m.reel(SET_STUNS); }
+        // The Warden and the Crown have braced themselves against worse.
+        if !matches!(m.kind, MobKind::Warden | MobKind::Crown) && m.mode != Mode::Sleep { self.lets_go(m); m.reel(SET_STUNS); }
     }
     fn door_in_line(&self, is: impl Fn(&Door) -> bool) -> Option<usize> { self.floor.doors.iter().enumerate().filter(|(_, d)| is(d)).filter_map(|(i, d)| { let c = d.center(); Some((self.in_line(c.0, c.1, 1.)?, i)) }).min_by(|a, b| a.0.total_cmp(&b.0)).map(|d| d.1) }
     /// It can be seen from across the room.
@@ -198,7 +198,7 @@ impl World {
     }
 
     // ------------------------------------------------------------ Draw
-    fn weapon_comes(&self, at: Spot, l: &crate::lost::Lost) -> bool { l.suit.is_none() && (l.at.0 - self.player.x).hypot(l.at.1 - self.player.y) >= 1.2 && (self.in_line(l.at.0, l.at.1, 0.9).is_some() || self.about_spot(at, l.at.0, l.at.1, DRAW_REACH)) }
+    fn weapon_comes(&self, at: Spot, l: &crate::lost::Lost) -> bool { l.suit.is_none() && l.shard.is_none() && (l.at.0 - self.player.x).hypot(l.at.1 - self.player.y) >= 1.2 && (self.in_line(l.at.0, l.at.1, 0.9).is_some() || self.about_spot(at, l.at.0, l.at.1, DRAW_REACH)) }
     /// Small things that anybody may pick up.
     fn thing_comes(&self, at: Spot, i: usize) -> bool {
         let (t, px, py) = (&self.floor.things[i], self.player.x, self.player.y);
@@ -357,6 +357,7 @@ impl World {
     fn mend_door(&mut self, i: usize) {
         let f = door_figure(&self.floor, &self.floor.doors[i]);
         let was = self.building.leaves.iter().position(|l| l.door == i).map(|k| self.building.leaves.swap_remove(k));
+        if let Some(l) = &was { self.building.leaf_rev = self.building.leaf_rev.max(l.body.rev); }
         self.owes(f, |i| was.as_ref().and_then(|l| l.body.skin.get(i)).is_none_or(|s| !s.held));
         let d = &mut self.floor.doors[i];
         // It stands open, and shuts by itself like any other.
@@ -396,7 +397,7 @@ impl World {
         self.owes(f, |i| gaps.binary_search(&i).is_ok());
         let each = Power::Mend.cost() / gaps.len().max(1) as f32;
         for &i in &gaps { m.body.put(p, i, fresh(&p.slots[i], each)); }
-        m.body.leak = 0.;
+        (m.body.leak, m.body.spent) = (0., 0.);
         m.hp = m.max_hp;
         self.events.push(Event { kind: Ev::Knit, x: m.x, y: m.y, h: 0.8, n: m.id as f32, cells: gaps.len() as u64, mob: Some(m.kind) });
         self.say("It is as good as new. It does not thank you.");

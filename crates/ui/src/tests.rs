@@ -449,6 +449,10 @@ fn the_table_at_the_anvil_asks_for_what_was_chosen() {
     let mut k = vec![down(); short];
     k.push(ok());
     assert_eq!(drive("forge", k).1, vec![]);
+    // What is held and what it takes are said apart, and what is on already is no fault.
+    let words = |name: &str| drive(name, vec![]).0.log.lines.iter().map(|l| l.2.to_string()).collect::<Vec<_>>();
+    assert!(words("forge").iter().any(|l| l == "480, takes 200") && words("forge").iter().any(|l| l == "90 of 200"), "{:?}", words("forge"));
+    assert!(words("forge_coals").iter().any(|l| l == "on the blade"), "{:?}", words("forge_coals"));
     // Leaving goes straight back to the game.
     assert_eq!(drive("forge", vec![Press { back: true, ..Press::default() }]).1, vec![Action::Pause(false)]);
     assert!(matches!(drive("forge_coals", vec![ok()]).1[..], [Action::Work(Work::Mend { .. })]));

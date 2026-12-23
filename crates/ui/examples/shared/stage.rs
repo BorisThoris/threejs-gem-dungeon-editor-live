@@ -145,7 +145,7 @@ pub fn scenes() -> Vec<Scene> {
     v.push(Scene { device: Device::Pad, ..s("hud_gloom_pad", Some(w), false, vec![]) });
 
     let mut w = base();
-    w.boss = Some(Boss { hp: 15, max: 24, x: 0., y: 0., beat: 1, warning: true, progress: 0.6, outer: true, radius: 3.6 });
+    w.boss = Some(Boss { hp: 15, max: 24, x: 0., y: 0., beat: 1, warning: true, progress: 0.6, outer: true, radius: 3.6, crown: Default::default() });
     w.toll = 0; w.warden_says = "";
     w.prompt = Some(Prompt { text: "Take the gem".into(), x: w.player.x, y: w.player.y, ok: true });
     let mut c = s("hud_boss_contrast", Some(w), false, vec![]);
@@ -194,6 +194,7 @@ pub fn scenes() -> Vec<Scene> {
         let mut w = at_work(ThingKind::Brazier, &[(Bone, 412), (Stone, 60)]);
         w.lab_gear(0.8, true, true);
         w.player.ether = 90.;
+        w.lab_edge(Bone);
         v.push(Scene { device: Device::Pad, ..s("forge_coals", Some(w), true, vec![]) });
         let w = at_work(ThingKind::Anvil, &[(Wood, 20)]);
         v.push(s("forge_bare", Some(w), true, vec![down()]));
