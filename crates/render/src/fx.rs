@@ -1,5 +1,7 @@
 //! What moves for a moment: particles, rings, flashes, shaking. Fixed pools, no allocation once warm.
 
+mod open;
+
 use bytemuck::{Pod, Zeroable};
 use crate::camera::{Camera, V3};
 use gem_core::map::Floor;

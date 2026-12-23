@@ -23,7 +23,7 @@ impl Ui {
         // Four beats: which floor, its name, its warning, and what you bring to it.
         let beat = |i: usize| self.fade_in((self.t - 0.06 - i as f32 * 0.12) / 0.3);
         let count = if w.depth > FLOORS { "Below the last stair".to_string() } else { format!("Floor {} of {FLOORS}", w.depth) };
-        let count = if w.cycle > 0 { format!("{count}, descent {}", w.cycle + 1) } else { count };
+        let count = if w.cycle > 0 { format!("{count}, round {}", w.cycle + 1) } else { count };
         pen.alpha = beat(0);
         pen.line(r(0., cy - 38., ctx.w, 9.), Al::Mid, &count, DIM, On::Bare);
         pen.alpha = beat(1);
@@ -41,7 +41,7 @@ impl Ui {
         let tw: f32 = parts.iter().map(|(i, s)| pen.icon_size(*i).0 + 4. + pen.width(s)).sum::<f32>() + 14. * (parts.len() - 1) as f32;
         let mut x = (cx - tw / 2.).round();
         for (i, s) in &parts { let (iw, ih) = pen.icon_size(*i); pen.icon(*i, x, y + ((8. - ih) / 2.).round()); x += iw + 4.; x += pen.text(x, y, s, TEXT, On::Bare) + 14.; }
-        if w.toll > 0 { pen.line(r(0., y + 16., ctx.w, 9.), Al::Mid, &if p.owed > 0 { format!("The door here asks {}, and {} of that is owed from above.", w.toll, p.owed) } else { format!("The door here asks {}.", w.toll) }, ORANGE, On::Bare); }
+        if w.toll > 0 { pen.line(r(0., y + 16., ctx.w, 9.), Al::Mid, &if p.owed > 0 { format!("The door here asks {}, and {} of that is owed from above.", w.toll, p.owed) } else { format!("The door here asks {} gems.", w.toll) }, ORANGE, On::Bare); }
         pen.alpha = if w.phase_t > 0.8 { ease((w.phase_t - 0.8) / 0.3) * 0.9 } else { 0. };
         let hint = if ctx.device == Device::Touch { "Tap to go on" } else { "Go on" };
         let g = bind_glyph(pen, ctx, s, Bind::Use, 0., 0., false);
@@ -66,7 +66,7 @@ impl Ui {
         let cards: [(&str, String, String, Action); 3] = [
             ("Climb out", format!("Leave now with {gems}."), "The run ends, and it counts as an escape.".into(), Action::ClimbOut),
             ("The Crown", "Face the Crown Warden. There is no stair back.".into(), format!("Put it down and you leave with {} more gems. Fall and you leave with nothing.", gem_core::tuning::BOSS_REWARD), Action::FaceCrown),
-            ("Go round again", "Three fresh floors. You keep your lives, gems, arms, relics and satchel.".into(), format!("Everything down there doubles in strength and health, to {}× what it was at first.", 1u64 << again.min(20)), Action::ContinueCycle),
+            ("Go round again", "Three fresh floors. You keep your lives, gems, weapons, relics and satchel.".into(), format!("Everything down there doubles in strength and health, to {}× what it was at first.", 1u64 << again.min(20)), Action::ContinueCycle),
         ];
         let gap = 6.;
         let (cw, ch) = if tall { (room.w, ((room.h - gap * 2.) / 3.).floor().min(132.)) } else { (((room.w - gap * 2.) / 3.).floor().min(190.), (room.h - 4.).min(236.)) };
@@ -159,7 +159,7 @@ impl Ui {
         let s = &w.stats;
         let best = won && p.gems > b.best_haul;
         let place = if w.depth > FLOORS { "the Crown Chamber".to_string() } else { format!("{} of {FLOORS}", w.depth) };
-        let place = if w.cycle > 0 { format!("{place}, descent {}", w.cycle + 1) } else { place };
+        let place = if w.cycle > 0 { format!("{place}, round {}", w.cycle + 1) } else { place };
         let deep = w.depth > b.deepest;
         let fast = won && w.cycle == 0 && (b.fastest == 0. || s.seconds < b.fastest);
         let rows = [
