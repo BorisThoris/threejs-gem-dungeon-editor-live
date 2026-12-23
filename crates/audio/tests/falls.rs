@@ -80,7 +80,7 @@ fn a_blow_gets_through_a_fall() {
         let mut out = vec![];
         for i in 0..24 {
             a.apply(Cmd::Play { ev: Ev::PieceDown, n: of.pack(), at: HERE });
-            if hit && i == 16 { a.apply(Cmd::Play { ev: Ev::Hit, n: 1., at: HERE }); }
+            if hit && i == 16 { a.apply(Cmd::Play { ev: Ev::Hit, n: Touch { on: Stuff::Bone, by: Stuff::Iron, size: 0.4, force: 0.6, ..Touch::default() }.pack(), at: HERE }); }
             let mut b = vec![0.; 2880 * 2];
             a.render(&mut b);
             if (16..19).contains(&i) { out.extend(b); }
@@ -157,4 +157,26 @@ fn what_breaks_in_the_world_is_heard() {
     }
     assert!(broke > 0 && !played.is_empty() && played.len() <= broke, "{broke} broke, {} heard", played.len());
     assert!(played.iter().any(|t| t.on == Stuff::Stone), "{played:?}");
+}
+
+/// Blocks as big as a man are still told apart, and on a speaker that has nothing under 200 Hz each is still there.
+#[test]
+fn big_blocks_are_told_apart_on_a_small_speaker() {
+    let of = |on| {
+        let b = play(Ev::PieceDown, Touch { on, by: Stuff::Stone, size: 0.95, force: 0.6, ..Touch::default() }, 1.);
+        // Every five hertz, over the first fifth of a second, and that in sixths of an octave from 60 Hz.
+        let x: Vec<f32> = b.iter().step_by(2).take(9600).copied().collect();
+        let at = |f: f32| { let (mut re, mut im) = (0f32, 0f32); for (i, v) in x.iter().enumerate() { let (s, c) = (i as f32 * f / SR * std::f32::consts::TAU).sin_cos(); (re, im) = (re + v * c, im + v * s); } re * re + im * im };
+        let mut bands = [0f32; 36];
+        for i in 12..700 { let f = 5. * i as f32; bands[(((f / 60.).log2() * 6.) as usize).min(35)] += at(f); }
+        let sum = |v: &[f32]| v.iter().sum::<f32>();
+        (sum(&bands[11..]) / sum(&bands), bands[11..].iter().map(|e| (e / sum(&bands[11..])).sqrt()).collect::<Vec<_>>())
+    };
+    let all = [Stuff::Stone, Stuff::Wood, Stuff::Bone, Stuff::Iron].map(|s| (s, of(s)));
+    for (s, a) in &all { assert!(a.0 > 0.25, "{s:?}: {} of it above 200 Hz", a.0); }
+    for (i, (s, a)) in all.iter().enumerate() { for (r, b) in &all[i + 1..] {
+        let like: f32 = a.1.iter().zip(&b.1).map(|(p, q)| p * q).sum();
+        println!("{s:?} {r:?} {like:.2}");
+        assert!(like < 0.9, "{s:?} and {r:?} are {like} alike");
+    } }
 }

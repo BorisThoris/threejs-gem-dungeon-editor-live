@@ -3,7 +3,7 @@
 use crate::data::Weapon;
 use crate::ether::Cut;
 use crate::state::{Mob, World};
-use crate::tuning::EYE_H;
+use crate::tuning::{EYE_H, blow::*};
 use gem_matter::{Figure, Stuff, plan};
 use std::sync::OnceLock;
 
@@ -19,15 +19,13 @@ impl Met {
 }
 /// The energy of something of that weight, in grains of stone, at that speed, in tiles a second: 0 a thrown pebble, 1 an axe swung with
 /// both hands. The ear goes by how many times as much it is.
-pub fn energy(weight: f32, speed: f32) -> f32 { ((weight * speed * speed).max(1.).log2() * 0.075 - 0.2).clamp(0.05, 1.) }
+pub fn energy(weight: f32, speed: f32) -> f32 { ((weight * speed * speed).max(1.).log2() * LOUDER - FAINT).clamp(LEAST, 1.) }
 
 /// What a weapon weighs, in grains of stone, and what it strikes with, worked out from its figure.
-fn heft(w: Weapon) -> (f32, Stuff) {
+fn weighed(w: Weapon) -> (f32, Stuff) {
     static ALL: [OnceLock<(f32, Stuff)>; 5] = [const { OnceLock::new() }; 5];
     *ALL[w as usize].get_or_init(|| { let f = Figure::WSword.look(w as usize); (plan(f).slots.iter().map(|s| s.stuff.weighs()).sum(), crate::groan::mostly(f)) })
 }
-/// A ball of lead, in grains of stone, and how fast it comes.
-const BALL: (f32, f32) = (2., 60.);
 
 impl World {
     /// What a blow on `m` is, for the ear. One that nobody holds a weapon to goes by the harm it does.
@@ -39,13 +37,13 @@ impl World {
         let (by, force) = match cut {
             _ if mine && w.balls > 0 => (Stuff::Iron, energy(BALL.0, BALL.1)),
             _ if mine => {
-                let (weight, by) = heft(p.weapon);
+                let (weight, by) = weighed(p.weapon);
                 // Round as far as its arc, or straight out, in the time it takes to come.
                 let way = w.reach * (2. * w.arc.to_radians()).max(1.);
-                (by, energy(weight * self.heft(), way / (w.windup + 0.1)))
+                (by, energy(weight * self.heft(), way / (w.windup + COMES)))
             }
-            Cut::None => (Stuff::Flesh, 0.3),
-            _ => (Stuff::Iron, energy(60. * damage.clamp(1, 8) as f32, 6.)),
+            Cut::None => (Stuff::Flesh, HAND),
+            _ => (Stuff::Iron, energy(HARM.0 * damage.clamp(1, 8) as f32, HARM.1)),
         };
         Met { on, by, force }
     }

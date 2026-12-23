@@ -63,6 +63,8 @@ fn usual(ev: Ev) -> f32 {
     match ev {
         Ev::Step => of(Stuff::Stone, Stuff::Cloth, 0.45, 0.27), Ev::Splash => of(Stuff::Water, Stuff::Cloth, 0.45, 1.),
         Ev::Tread => of(Stuff::Stone, Stuff::Bone, 0.45, 0.6), Ev::WardenStep => Touch { mail: 1., ..Touch::of(of(Stuff::Stone, Stuff::Iron, 0.9, 0.6)) }.pack(),
+        Ev::DoorOpen | Ev::DoorShut => of(Stuff::Wood, Stuff::Stone, 0.7, 0.5), Ev::Hit => of(Stuff::Bone, Stuff::Iron, 0.4, 0.6), Ev::Chest => of(Stuff::Wood, Stuff::Iron, 0.5, 0.5),
+        Ev::ComesApart => of(Stuff::Stone, Stuff::Stone, 0.6, 0.7), Ev::GroundGives => Touch { state: State::Hollow, ..Touch::of(of(Stuff::Wood, Stuff::Stone, 0.9, 1.)) }.pack(),
         Ev::Chip => of(Stuff::Wood, Stuff::Iron, 0.5, 0.6), Ev::Smash => of(Stuff::Wood, Stuff::Iron, 0.5, 1.), Ev::DoorFall => of(Stuff::Wood, Stuff::Iron, 0.7, 1.),
         Ev::Groan => of(Stuff::Wood, Stuff::Stone, 0.5, 0.7), Ev::PieceDown => of(Stuff::Stone, Stuff::Stone, 0.5, 0.6), Ev::Creak => of(Stuff::Wood, Stuff::Stone, 0.5, 0.9 / gem_audio::touch::GIVES), Ev::WallFall | Ev::RoofFall => of(Stuff::Stone, Stuff::Stone, 0.8, 1.), Ev::Pour => patches::much(Stuff::Water as usize as f32, 0.6), Ev::PillarGives => of(Stuff::Stone, Stuff::Stone, 0.8, gem_core::tuning::building::ROOF_WARNS / gem_audio::touch::GIVES),
         _ => 1.,
@@ -111,6 +113,10 @@ fn main() {
         for (w, on, state) in [("barrel", Stuff::Wood, State::Hollow), ("table", Stuff::Wood, State::Whole), ("pillar", Stuff::Stone, State::Whole), ("grate", Stuff::Iron, State::Whole)] { for (q, force) in [("nick", 0.3), ("lump", 1.)] { variants.push((format!("chip_{w}_{q}"), Ev::Chip, Touch { on, by: Stuff::Iron, state, force, ..Touch::default() }.pack(), 1, 1.)); } }
         for on in [Stuff::Stone, Stuff::Wood, Stuff::Iron, Stuff::Bone, Stuff::Gem, Stuff::Cloth] { for (q, size) in [("bit", 0.15), ("lump", 0.5), ("block", 0.95)] { variants.push((format!("lands_{on:?}_{q}"), Ev::PieceDown, Touch { on, by: Stuff::Stone, size, force: 0.6, ..Touch::default() }.pack(), 1, 1.)); } }
         for by in [Stuff::Water, Stuff::Oil, Stuff::Slag, Stuff::Clinker, Stuff::Ash] { variants.push((format!("lands_on_{by:?}"), Ev::PieceDown, Touch { on: Stuff::Stone, by, size: 0.6, force: 0.6, ..Touch::default() }.pack(), 1, 1.)); }
+        for on in [Stuff::Wood, Stuff::Iron, Stuff::Stone] { for (q, size) in [("small", 0.5), ("big", 0.95)] { for (w, ev) in [("up", Ev::DoorOpen), ("down", Ev::DoorShut)] { variants.push((format!("door_{on:?}_{q}_{w}"), ev, Touch { on, by: Stuff::Stone, size, force: 0.5, ..Touch::default() }.pack(), 1, 1.)); } } }
+        for on in [Stuff::Flesh, Stuff::Bone, Stuff::Iron, Stuff::Stone, Stuff::Wood, Stuff::Ice] { for (q, by, force) in [("sword", Stuff::Iron, 0.6), ("axe", Stuff::Iron, 0.9), ("fist", Stuff::Flesh, 0.3)] { variants.push((format!("hit_{on:?}_{q}"), Ev::Hit, Touch { on, by, size: 0.4, force, ..Touch::default() }.pack(), 1, 1.)); } }
+        for on in [Stuff::Wood, Stuff::Iron, Stuff::Stone] { variants.push((format!("lid_{on:?}"), Ev::Chest, Touch { on, by: Stuff::Iron, size: 0.5, force: 0.5, ..Touch::default() }.pack(), 1, 1.)); }
+        for (on, by) in [(Stuff::Stone, Stuff::Stone), (Stuff::Stone, Stuff::Wood), (Stuff::Iron, Stuff::Stone), (Stuff::Wood, Stuff::Wood)] { variants.push((format!("drag_{by:?}_on_{on:?}"), Ev::PieceDown, Touch { on, by, state: State::Dragged, size: 0.7, force: 0.3, ..Touch::default() }.pack(), 1, 1.)); }
         for (w, ev) in [("golem", Ev::Grind), ("clockwork", Ev::Ratchet), ("slime", Ev::Slosh)] { for n in 0..5 { variants.push((format!("{w}_{n}"), ev, n as f32, 1, 1.)); } }
         for n in [5., 40., 300.] { variants.push((format!("arc_{n}"), Ev::Arc, n, 1, 1.)); }
         for i in 0..=6 { variants.push((format!("gem_alarm{i}"), Ev::Gem, 1., 1, i as f32)); }

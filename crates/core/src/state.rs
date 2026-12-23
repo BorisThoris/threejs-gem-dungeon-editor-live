@@ -170,7 +170,7 @@ pub struct World {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Event { pub kind: Ev, pub x: f32, pub y: f32, pub n: f32,
     /// For things made of grains: the height it happened at, how many it happened to (for `Grain`, its colour as 0xRRGGBB;
-    /// for `Smash`, one more than the `Figure` that broke), and whose they were.
+    /// for `Smash`, one more than the `Figure` that broke, and its n two more than what that was of), and whose they were.
     pub h: f32, pub cells: u64, pub mob: Option<MobKind> }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash, Default)]
 pub enum Ev {

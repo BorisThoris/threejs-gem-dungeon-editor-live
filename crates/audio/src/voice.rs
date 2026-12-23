@@ -76,13 +76,16 @@ pub struct Tone {
     pub at: f32, pub pan: f32, pub send: f32,
     /// Vibrato: Hz and semitones.
     pub vib: (f32, f32),
+    /// For what is struck: seconds the two are against each other, 0 for a tap that is over at once, and how many times it swings by
+    /// itself (`Ring::own`), 0 for as long as `d` says.
+    pub tap: f32, pub own: f32,
     /// How far pitch and timing may wander from one playing to the next.
     pub loose: f32,
 }
 /// The blank recipe that patches are written against.
 pub const T: Tone = Tone {
     src: Src::Sine, f: 440., to: 0., slide: 0.05, a: 0.001, h: 0., d: 0.2, amp: 0.5, pass: None, c: 1000., cto: 0., ct: 0.1, q: 0.7,
-    drive: 0., crush: 0., at: 0., pan: 0., send: 1., vib: (0., 0.), loose: 0.02,
+    drive: 0., crush: 0., at: 0., pan: 0., send: 1., vib: (0., 0.), tap: 0., own: 0., loose: 0.02,
 };
 
 /// Where and how loudly a tone is heard.
@@ -193,7 +196,11 @@ impl Voice {
             Src::Strike(body, bright) => for (i, (ratio, loud, long)) in body.parts().into_iter().enumerate() {
                 let f = t.f * ratio * (1. + dice.bi() * t.loose * 0.15);
                 let on = loud > 0. && f < sr * 0.45;
-                let fall = fall(t.d * long, 1. / sr);
+                // By itself it goes on for so many swings; what holds it takes from every partial alike.
+                let long = if t.own > 0. { 1. / (f / (t.own * 6.9) + 1. / t.d) } else { t.d * long };
+                let fall = fall(long, 1. / sr);
+                // What is quicker than the touch itself is not set going; and what is higher gets out of it better.
+                let loud = if t.tap > 0. { loud * ratio.sqrt() / (1. + (f * t.tap * 1.25).powi(2)) } else { loud };
                 let (s, c) = (f / sr * std::f32::consts::TAU).sin_cos();
                 // Starting on the zero crossing: a strike with no step in it.
                 self.re[i] = if on { loud * (0.25 + 0.75 * bright).powf(i as f32 * 0.6) * dice.jit(t.loose * 3.) } else { 0. };

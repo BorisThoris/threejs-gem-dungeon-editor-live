@@ -48,7 +48,9 @@ pub fn heard(w: &World, e: &Event) -> Option<f32> {
     let here = || { let g = w.underfoot(e.x, e.y); Touch { on: g.wet.unwrap_or(g.stuff), state: if g.cracked { State::Cracked } else if g.hollow { State::Hollow } else { State::Whole }, ..Touch::default() } };
     let thing = |f: Figure, force: f32| {
         let state = if w.worn_at(e.x, e.y) > 0.45 { State::Cracked } else if groan::hollow(f) { State::Hollow } else { State::Whole };
-        Touch { on: groan::mostly(f), by: Stuff::Iron, state, size: size(plan(f).size.1), force, mail: 0. }
+        // What stands there may have become something else.
+        let on = w.floor.things.iter().filter(|t| (t.x - e.x).hypot(t.y - e.y) < 0.7).find_map(|t| w.props.iter().find(|p| p.thing == t.id)).map_or_else(|| groan::mostly(f), |p| p.body.mostly(f));
+        Touch { on, by: Stuff::Iron, state, size: size(plan(f).size.1), force, mail: 0. }
     };
     Some(match e.kind {
         Ev::Step | Ev::Splash => Touch { size: weight(1.7), force: if e.n > 0.5 { 1. } else { 0.27 }, ..here() },
@@ -61,7 +63,7 @@ pub fn heard(w: &World, e: &Event) -> Option<f32> {
             Touch { by: m.foot(w.tread.left(m.id)), state: if e.n < 0. { State::Dragged } else { at.state }, size: weight(plan(m.figure()).size.1), force, mail: m.armour(), ..at }
         }
         Ev::Chip => thing(*Figure::ALL.get(e.n as usize)?, 0.3 + e.cells as f32 / 170.),
-        Ev::Smash => thing(*Figure::ALL.get((e.cells as usize).checked_sub(1)?)?, 1.),
+        Ev::Smash => { let t = thing(*Figure::ALL.get((e.cells as usize).checked_sub(1)?)?, 1.); Touch { on: if e.n >= 2. { *Stuff::ALL.get(e.n as usize - 2)? } else { t.on }, ..t } }
         Ev::DoorFall => { let d = w.floor.doors.iter().find(|d| { let c = d.center(); (c.0 - e.x).hypot(c.1 - e.y) < 1. })?; Touch { state: State::Whole, ..thing(gem_core::doors::figure(&w.floor, d), 1.) } }
         // A piece of something, on whatever lies there.
         Ev::PieceDown => {
@@ -112,7 +114,7 @@ pub(crate) fn body(t: Timbre) -> Body {
 fn runs(s: Stuff) -> bool { s.row().flow.is_some() && s.row().warmth.melts.is_none() && s.ring().hard < 0.5 }
 /// How thick a slab of roof is, in tiles, and how many grains fill a tile.
 const SLAB: f32 = 0.35;
-const GRAINS: f32 = 24. * 24. * 24.;
+const GRAINS: f32 = 1. / (gem_matter::GRAIN * gem_matter::GRAIN * gem_matter::GRAIN);
 /// The longest warning there is, in seconds.
 pub const GIVES: f32 = 3.75;
 /// What a stuff of this size and in this state is pitched at, and how long it lasts when `with` is against it.
@@ -180,6 +182,9 @@ pub fn scrape(k: &mut Kit, t: Touch, secs: f32) {
     k.t(Tone { src: Noise, pass: Some(Band), c: 500. + 1500. * on.hard * by.hard, cto: 420. + 900. * on.hard, ct: secs, q: 1.3, a: secs * 0.4, h: secs * 0.2, d: secs * 0.6, amp: 0.7 * g, loose: 0.1, ..T });
     k.grit(70. + 200. * on.grit, 900. + 1400. * on.hard, secs * 0.6, secs * 0.5, 0.6 * g * (0.3 + on.grit), 0.02);
     if by.hard > 0.8 { k.hit(body(by.timbre), by.pitch * 1.6, 0.3, 0.12, 0.12 * g, secs * 0.3); }
+    // Slow and dry it catches and lets go again.
+    let stick = (on.stick * by.stick).sqrt() * (1.3 - 0.9 * t.force);
+    if stick > 0.35 { crate::shower::rain(k, crate::shower::Shower { rate: 20. + 40. * t.force, end: 24. + 60. * t.force, secs: secs * 0.8, lo: by.pitch * exp2(0.8 - 1.2 * t.size), hi: by.pitch * exp2(2.2 - 1.2 * t.size), ring: 0.03, second: 0.6, beat: 0.85, ..crate::shower::S }, 0.9 * g * stick, secs * 0.1, 0.); }
     mail(k, t.mail, g, t.size);
 }
 
@@ -204,22 +209,28 @@ pub fn lands(k: &mut Kit, t: Touch, run: u32) {
     let clatter = run >= 3;
     let wet = runs(t.by);
     // Only what weighs something is felt in the floor.
-    if heavy > 0.08 { k.t(Tone { f: 170. - 70. * t.size, to: 74. - 32. * t.size, slide: 0.03 + 0.03 * heavy, d: 0.06 + 0.34 * heavy, amp: g * (0.15 + 0.95 * heavy), drive: 0.2 * heavy, send: 0.4, loose: 0.06, ..T }); }
+    if heavy > 0.08 { k.t(Tone { f: 170. - 70. * t.size, to: 74. - 32. * t.size, slide: 0.03 + 0.03 * heavy, d: 0.06 + 0.22 * heavy, amp: g * (0.12 + 0.48 * heavy), drive: 0.2 * heavy, send: 0.4, loose: 0.06, ..T }); }
     if wet { plunge(k, t, g, clatter); }
     // What is soft makes no sound of its own, only of what it falls on.
     // And what rings long would drown what only knocks.
     let ring = if on.hard < 0.2 { 0.25 } else { 0.85 } * if wet { 0.35 } else { 1. } * (0.2 / on.decay.max(0.2)).sqrt();
     let with = if wet { on } else { by };
-    let (f, d) = bend(on, with, State::Whole, t.size);
-    k.t(Tone { src: Strike(body(on.timbre), 0.3 + 0.5 * t.force * with.hard), f, d, amp: g * ring, loose: 0.07, ..T });
+    // A block is lower than a chip, but not so low that nothing of its stuff is left on a small speaker.
+    let f = on.pitch * exp2(1.1 - 1.1 * t.size);
+    let d = on.decay * (0.7 + 0.8 * t.size) * (0.35 + 0.65 * with.hard) * (1. + 2.2 * on.own / (on.own + 40.));
+    // The softer of the two has the say in how long they are against each other, and so in what is set ringing.
+    let pair = 2. / (1. / on.hard + 1. / with.hard);
+    let tap = 0.0006 * (0.12 + 1.2 * t.size) * (1. + 7. * (1. - pair).powi(2)) * (0.25 / (0.05 + t.force)).powf(0.2);
+    let own = on.own;
+    k.t(Tone { src: Strike(body(on.timbre), 1.), f, d, tap, own, amp: 1.5 * g * ring, loose: 0.07, ..T });
     if on.hard < 0.2 { k.t(Tone { src: Noise, pass: Some(Low), c: 420., cto: 180., ct: 0.05, a: 0.003, d: 0.07 + 0.08 * t.size, amp: 0.6 * g, loose: 0.1, ..T }); }
     if wet { return; }
     if t.state == State::Hollow { k.t(Tone { f: 128. - 44. * t.size, to: 84. - 30. * t.size, slide: 0.04, d: 0.1 + 0.16 * t.size, amp: 0.55 * g, send: 0.8, loose: 0.05, ..T }); }
     if !clatter { crate::shower::bends(k, t, g); }
     // It comes down on one end and then on the other. In a heap of them nobody can tell.
-    if t.size > 0.3 && !clatter { let at = 0.05 + 0.13 * t.size; k.t(Tone { src: Strike(body(on.timbre), 0.4), f: f * 1.26, d: d * 0.8, amp: 0.45 * g * ring, at, loose: 0.12, ..T }); }
+    if t.size > 0.3 && !clatter { let at = 0.05 + 0.13 * t.size; k.t(Tone { src: Strike(body(on.timbre), 1.), f: f * 1.26, d: d * 0.8, tap, own, amp: 0.8 * g * ring, at, loose: 0.12, ..T }); }
     // The flat of something big: a slap, well over what a small speaker leaves out.
-    if heavy > 0.3 { k.t(Tone { src: Noise, pass: Some(Low), c: 1100. + 900. * on.hard, cto: 240., ct: 0.06, a: 0.002, d: 0.1 + 0.12 * heavy, amp: 0.7 * g * heavy, send: 0.5, loose: 0.1, ..T }); }
+    if heavy > 0.3 { k.t(Tone { src: Noise, pass: Some(Low), c: (on.pitch * 4.5).clamp(500., 4000.), cto: on.pitch * 0.9, ct: 0.06, a: 0.002, d: 0.1 + 0.12 * heavy, amp: 0.95 * g * heavy, send: 0.5, loose: 0.1, ..T }); }
     if on.grit > 0.08 && !clatter { k.grit(80. + 240. * on.grit, 1000. + 1500. * on.hard * (1.2 - t.size), 0.02 + 0.1 * t.size, 0.08 + 0.3 * t.size, 0.6 * g * on.grit.sqrt(), 0.01); }
     // Dust, pressed out from under it.
     if heavy > 0.3 && !clatter { k.t(Tone { src: Noise, pass: Some(Low), c: 900., cto: 170., ct: 0.3, a: 0.03, d: 0.35 + 0.5 * heavy, amp: 0.4 * g * heavy, send: 0.6, ..T }); }

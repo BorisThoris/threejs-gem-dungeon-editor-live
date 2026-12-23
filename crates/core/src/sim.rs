@@ -657,9 +657,12 @@ impl World {
         let stores = matches!(t.kind, ThingKind::Barrel | ThingKind::Crate | ThingKind::Urn);
         let coffer = t.kind == ThingKind::Coffer;
         if t.solid { self.solidify(x, y, false); }
+        // As it is, not as it was drawn: a crate that has gone to ice breaks as ice.
+        let id = self.floor.things[i].id;
+        let stuff = self.props.iter().find(|p| p.thing == id).map_or_else(|| crate::groan::mostly(of), |p| p.body.mostly(of));
         self.falls_apart(i, by);
         self.spill_out(i);
-        self.events.push(Event { kind: Ev::Smash, x, y, cells: of as u64 + 1, ..Default::default() });
+        self.events.push(Event { kind: Ev::Smash, x, y, n: 2. + stuff as usize as f32, cells: of as u64 + 1, ..Default::default() });
         self.noise(x, y, noise::SMASH, true);
         if coffer { self.coffer_bursts(i, false); }
         if !stores { return; }

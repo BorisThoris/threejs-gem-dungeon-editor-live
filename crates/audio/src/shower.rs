@@ -58,7 +58,7 @@ pub(crate) fn rain(k: &mut Kit, s: Shower, amp: f32, at: f32, pan: f32) {
 pub fn apart(k: &mut Kit, t: Touch, run: u32) {
     let (r, how) = (t.on.ring(), t.on.breaks());
     let much = t.force;
-    let g = (0.3 + 0.7 * t.size) * (0.45 + 0.55 * much) / (1. + 0.12 * run.min(12) as f32).sqrt();
+    let g = (0.25 + 1.2 * t.size) * (0.45 + 0.55 * much) / (1. + 0.12 * run.min(12) as f32).sqrt();
     // In a clatter only the first crack of each is told apart.
     let clatter = run >= 3;
     let more = if clatter { 0 } else { (1.6 * much * (0.4 + 0.6 * t.size)).round() as usize };
@@ -116,9 +116,10 @@ pub fn apart(k: &mut Kit, t: Touch, run: u32) {
 }
 /// Boards that hold bend under what lands on them, and say so.
 pub(crate) fn bends(k: &mut Kit, t: Touch, g: f32) {
-    if t.by.breaks() != Breaks::Splinters || t.state != State::Hollow || t.size * t.force < 0.15 { return; }
-    let f = t.by.ring().pitch;
-    rain(k, Shower { rate: 50., end: 24., secs: 0.18 + 0.3 * t.size, lo: f * 1.1, hi: f * 3.6, ring: 0.03, second: 0.7, beat: 0.9, ..S }, 0.9 * g * t.size, 0.04, 0.);
+    let r = t.by.ring();
+    if r.stick < 0.45 || t.state != State::Hollow || t.size * t.force < 0.15 { return; }
+    let f = r.pitch;
+    rain(k, Shower { rate: 50., end: 24., secs: 0.18 + 0.3 * t.size, lo: f * 1.1, hi: f * 3.6, ring: 0.03, second: 0.7, beat: 0.9, ..S }, 1.1 * r.stick * g * t.size, 0.04, 0.);
 }
 
 #[cfg(test)]

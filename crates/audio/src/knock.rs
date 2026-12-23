@@ -13,7 +13,7 @@ use gem_matter::Stuff;
 /// Told of halfway, a tenth of a second from the end of its travel.
 pub fn door(k: &mut Kit, t: Touch, down: bool) {
     let (r, stands) = (t.on.ring(), 0.1);
-    let g = 0.35 + 0.75 * t.size;
+    let g = (0.35 + 0.75 * t.size) * if down { 1. } else { 1.5 };
     k.t(Tone { src: Noise, pass: Some(Band), c: r.pitch * (1.4 + r.hard), cto: r.pitch * if down { 0.9 } else { 2.2 }, ct: 0.16, q: 1.3, a: 0.02, h: 0.05, d: if down { 0.07 } else { 0.18 }, amp: 0.55 * g * (0.4 + 0.6 * r.hard), loose: 0.08, ..T });
     k.grit(60. + 260. * r.grit, 900. + 900. * r.hard, 0.08, 0.14, 0.5 * g * (0.3 + r.grit), 0.);
     // What it hangs by.
@@ -40,13 +40,13 @@ pub fn blow(k: &mut Kit, t: Touch, run: u32) {
     let (on, by) = (t.on.ring(), t.by.ring());
     let g = (0.3 + 0.7 * t.force) / (1. + 0.12 * run.min(8) as f32).sqrt();
     // The weight behind it.
-    k.t(Tone { f: 230. - 70. * t.force, to: 78. - 30. * t.force, slide: 0.03 + 0.03 * t.force, d: 0.08 + 0.18 * t.force, amp: 0.68 * g, loose: 0.05, ..T });
+    k.t(Tone { f: 230. - 70. * t.force, to: 78. - 30. * t.force, slide: 0.03 + 0.03 * t.force, d: 0.08 + 0.18 * t.force, amp: 0.46 * g, loose: 0.05, ..T });
     // What is soft smacks, and is wet if it holds much.
     let soft = 1. - on.hard;
-    k.t(Tone { src: Noise, pass: Some(Low), c: 1500. + 3800. * by.hard, cto: 380. + 500. * on.hard, ct: 0.05, a: 0.001, d: 0.05 + 0.09 * soft, amp: g * (0.25 + 0.5 * soft), drive: 0.4, loose: 0.1, ..T });
+    k.t(Tone { src: Noise, pass: Some(Low), c: 700. + 1100. * by.hard + 3200. * on.hard, cto: 320. + 560. * on.hard, ct: 0.05, a: 0.001, d: 0.05 + 0.09 * soft, amp: g * (0.25 + 0.5 * soft), drive: 0.4, loose: 0.1, ..T });
     if soft > 0.7 { rain(k, Shower { rate: 90., end: 20., secs: 0.08 + 0.1 * t.force, lo: 190., hi: 1100., ring: 0.03, up: 0.5, ..S }, 0.4 * g, 0.012, 0.); }
     // What is hard answers as itself.
-    if on.hard > 0.2 { touch::strike(k, Touch { size: 0.35, ..t }, 0.62 * g * on.hard.sqrt(), 0.); }
+    if on.hard > 0.2 { touch::strike(k, Touch { size: 0.35, ..t }, 1.05 * g * on.hard.sqrt(), 0.); }
     else if by.hard > 0.5 { k.t(Tone { src: Strike(body(by.timbre), 0.4), f: by.pitch * 2.1, d: 0.06, amp: 0.12 * g, loose: 0.1, ..T }); }
 }
 
@@ -54,7 +54,7 @@ pub fn blow(k: &mut Kit, t: Touch, run: u32) {
 pub fn rumble(k: &mut Kit, t: Touch, secs: f32) {
     let (r, big) = (t.on.ring(), t.size * t.size);
     let g = (0.35 + 0.65 * t.size) * (0.4 + 0.6 * t.force);
-    let c = 250. + 900. * (1. - big) + 500. * r.hard;
-    k.t(Tone { src: Noise, pass: Some(Low), c, cto: c * 0.25, ct: secs * 0.6, q: 1.1, a: 0.02, h: secs * 0.4, d: secs, amp: 0.95 * g, loose: 0.06, ..T });
+    let c = 600. + 900. * (1. - big) + 1500. * r.hard;
+    k.t(Tone { src: Noise, pass: Some(Low), c, cto: 180., ct: secs * 0.6, q: 1.1, a: 0.02, h: secs * 0.4, d: secs, amp: 0.95 * g, loose: 0.06, ..T });
     k.t(Tone { f: 128. - 34. * t.size, to: 44. - 16. * t.size, slide: 0.05 + 0.1 * big, d: 0.2 + 0.7 * big, amp: 0.85 * g, drive: 0.4 * big, send: 0.6, loose: 0.04, ..T });
 }

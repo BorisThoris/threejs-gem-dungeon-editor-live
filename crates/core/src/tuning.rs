@@ -685,6 +685,21 @@ pub mod events {
     pub const AGAIN: f32 = 12.;
 }
 
+/// How hard a blow is for the ear: see `blow`. Weights are in grains of stone, speeds in tiles a second.
+pub mod blow {
+    /// How much louder twice the energy is, and how much is taken off for what is next to nothing.
+    pub const LOUDER: f32 = 0.075;
+    pub const FAINT: f32 = 0.2;
+    /// And no blow is fainter than this.
+    pub const LEAST: f32 = 0.05;
+    /// A ball of lead: its weight and its speed.
+    pub const BALL: (f32, f32) = (2., 60.);
+    /// Seconds a blade is on its way after it was drawn back.
+    pub const COMES: f32 = 0.1;
+    /// How hard a hand strikes, and what stands for a point of harm where nobody says what did it: its weight and its speed.
+    pub const HAND: f32 = 0.3;
+    pub const HARM: (f32, f32) = (60., 6.);
+}
 /// What the world shows and tells of itself: see `tread`, `traces`, `smoke` and `groan`.
 pub mod senses {
     /// A step is this much of how tall somebody is; one onto a foot that is gone is this much of that.

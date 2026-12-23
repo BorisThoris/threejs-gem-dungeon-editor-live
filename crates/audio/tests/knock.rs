@@ -36,7 +36,7 @@ fn a_blow_goes_through_one_number_and_back() {
     assert!(energy(100., 10.) > energy(100., 5.) + 0.1 && energy(400., 5.) > energy(100., 5.) + 0.1);
 }
 
-/// Nobody says what a blow sounds like: a sword on a rat and on a skeleton are two things because the two are.
+/// Nobody says what a blow sounds like: a sword on bones, on a golem and in a slime are three things because the three are.
 #[test]
 fn a_blow_is_heard_as_what_it_meets() {
     let strikes = |kind: MobKind| {
@@ -51,8 +51,8 @@ fn a_blow_is_heard_as_what_it_meets() {
         }
         panic!("{kind:?} was not struck");
     };
-    let (bones, man) = (strikes(MobKind::Bonehand), strikes(MobKind::Cutpurse));
-    assert!(bones.by == Stuff::Iron && bones.on != man.on, "{bones:?} {man:?}");
+    let (bones, golem, slime) = (strikes(MobKind::Bonehand), strikes(MobKind::Golem), strikes(MobKind::Slime));
+    assert!(bones.by == Stuff::Iron && bones.on != golem.on && golem.on != slime.on && bones.on != slime.on, "{bones:?} {golem:?} {slime:?}");
     let of = |on, force| play(Ev::Hit, Touch { on, by: Stuff::Iron, size: 0.4, force, ..Touch::default() }, 0.8);
     assert!(high(&of(Stuff::Iron, 0.6)) > high(&of(Stuff::Flesh, 0.6)) * 2.);
     assert!(rms(&of(Stuff::Bone, 0.9)) > rms(&of(Stuff::Bone, 0.3)) * 1.3, "the harder the louder");
@@ -91,4 +91,23 @@ fn a_lid_is_heard_as_what_it_is_of() {
     let (a, b) = (of(Stuff::Wood), of(Stuff::Stone));
     let half = SR as usize * 7 / 10;
     assert!((high(&a[..half]) / high(&b[..half]) - 1.).abs() > 0.15, "wood and stone");
+}
+
+/// Nobody wrote a sound for a crate of ice. It has one, because it is ice now.
+#[test]
+fn what_has_become_something_else_breaks_as_that() {
+    let breaks = |of: Option<Stuff>| {
+        let mut w = World::lab(5);
+        w.mobs.clear();
+        w.step(&Input::default());
+        (w.player.x, w.player.y) = (5.5, 7.5);
+        let i = w.lab_rest(ThingKind::Crate, 7.5, 7.5);
+        if let Some(s) = of { w.lab_made_of(i, s); }
+        w.events.clear();
+        w.lab_break(i);
+        let smash = w.events.iter().find(|e| e.kind == Ev::Smash).copied().expect("it broke");
+        told(&w, smash).on
+    };
+    assert_eq!(breaks(None), Stuff::Wood);
+    for s in [Stuff::Ice, Stuff::Gem, Stuff::Stone, Stuff::Bone] { assert_eq!(breaks(Some(s)), s); }
 }
