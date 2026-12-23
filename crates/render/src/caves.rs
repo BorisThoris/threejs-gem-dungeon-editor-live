@@ -74,12 +74,12 @@ impl<'a> Caves<'a> {
             let (a, b) = (x + dx, y + dy);
             let ends = EDGES[k].0;
             let from = [fx + (dx > 0) as u8 as f32, fy + (dy > 0) as u8 as f32];
-            let mut face = |low: [f32; 2], high: [f32; 2], layers: (usize, usize), by: u8| {
+            let face = |low: [f32; 2], high: [f32; 2], layers: (usize, usize), by: u8| {
                 let (z0, z1) = (low[0].min(low[1]), high[0].max(high[1]));
-                if z1 < z0 + 0.005 { return; }
+                if z1 < z0 + 0.005 { return None; }
                 let (t, u) = (lifts(z1, [high[0], high[1], 0., 0.]), lifts(z0, [low[0], low[1], 0., 0.]));
                 let (over, under) = (at(layers.1), at(layers.0));
-                slabs.push(Slab { pos: [from[0], from[1], z0, f.ground[i]], size: [1., z1 - z0], meta: [WALL + k as u8, biome, by, 1], lift: [t[0], t[1], u[0], u[1]], nudge: [over[ends[0]], over[ends[1]], under[ends[0]], under[ends[1]]], ..Default::default() });
+                Some(Slab { pos: [from[0], from[1], z0, f.ground[i]], size: [1., z1 - z0], meta: [WALL + k as u8, biome, by, 1], lift: [t[0], t[1], u[0], u[1]], nudge: [over[ends[0]], over[ends[1]], under[ends[0]], under[ends[1]]], ..Default::default() })
             };
             let (low, high) = (ends.map(|c| own[c]), ends.map(|c| roof[c]));
             if solid(f, a, b) {
@@ -87,8 +87,8 @@ impl<'a> Caves<'a> {
                 let turns = solid(f, x - sx, y - sy) as u8 | (solid(f, x + sx, y + sy) as u8) << 1;
                 // Bent at a height of each corner's own.
                 let mid = [0, 1].map(|n| { let (p, q) = AT[ends[n]]; snap(low[n] + (high[n] - low[n]) * (0.36 + 0.26 * ((((x + p) * 31 + (y + q) * 17) % 11 + 11) % 11) as f32 / 10.)) });
-                face(low, mid, (0, 1), turns | 8);
-                face(mid, high, (1, 2), turns | 4);
+                slabs.extend(face(low, mid, (0, 1), turns | 8));
+                slabs.extend(face(mid, high, (1, 2), turns | 4));
             } else {
                 if let Some((z0, z1, lift)) = riser(own, lie(a, b), k) {
                     let foot = at(0);
@@ -96,7 +96,7 @@ impl<'a> Caves<'a> {
                 }
                 let next = over(a, b);
                 let hangs = EDGES[k].1.map(|c| next[c]);
-                if hangs[0] < high[0] - 0.005 || hangs[1] < high[1] - 0.005 { face([hangs[0].min(high[0]), hangs[1].min(high[1])], high, (2, 2), 4); }
+                if hangs[0] < high[0] - 0.005 || hangs[1] < high[1] - 0.005 { slabs.extend(face([hangs[0].min(high[0]), hangs[1].min(high[1])], high, (2, 2), 4)); }
             }
         }
     }

@@ -16,8 +16,9 @@ fn a_cavern_is_never_level_and_never_a_stair() {
         // Most tiles lie a little higher or lower than the next, few by a whole step of the old kind.
         let w = f.w as usize;
         let drops: Vec<f32> = all.iter().flat_map(|&i| [i + 1, i + w].map(|j| (i, j))).filter(|&(i, j)| f.tiles[j].open() && !(f.tiles[i] == Tile::Water && f.tiles[j] == Tile::Water)).map(|(i, j)| (f.ground[i] - f.ground[j]).abs()).collect();
-        let slight = drops.iter().filter(|d| **d > 0. && **d < STEP).count();
-        assert!(slight * 2 > drops.len(), "seed {}: {slight} of {} lean", f.seed, drops.len());
+        // A flight of steps is level or a whole step, and nothing between.
+        let (level, slight) = (drops.iter().filter(|d| **d == 0.).count(), drops.iter().filter(|d| **d > 0. && **d < STEP).count());
+        assert!(level * 3 < drops.len() && slight > drops.len() - level - slight, "seed {}: of {} pairs {level} are level and {slight} lean a little", f.seed, drops.len());
         assert!(drops.iter().all(|d| *d <= STEP), "seed {}: a step too high", f.seed);
     }
 }
@@ -43,7 +44,7 @@ fn what_is_poured_on_the_shelf_ends_in_the_hollow() {
     // The dry ones: standing water swallows what comes to it.
     let (mut ran, mut tried) = (0, 0);
     for seed in [0, 3, 4, 5, 6, 9, 10, 11] {
-        let mut w = World::lab_cavern(seed);
+        let mut w = World::lab_cave(Floor::cavern(seed));
         let f = &w.floor;
         let edge = open(f).into_iter().filter(|&i| f.flags[i] & SOLID == 0).max_by(|a, b| {
             // The highest place from which it is steep.
@@ -63,4 +64,25 @@ fn what_is_poured_on_the_shelf_ends_in_the_hollow() {
         ran += (much > 0. && sum / much < from - 0.5) as i32;
     }
     assert!(ran >= tried - 1, "only {ran} of {tried} ran down");
+}
+
+#[test]
+fn a_ravine_is_walked_from_end_to_end_and_has_a_place_for_its_bridge() {
+    // What may be walked from a tile to the next, up or down.
+    const CLIMB: f32 = 0.4;
+    for seed in 0..120 {
+        let (f, bridge) = Floor::ravine(seed);
+        let w = f.w as usize;
+        let all = open(&f);
+        let walk = |from: usize| { let mut seen = vec![false; f.tiles.len()]; seen[from] = true; let mut q = vec![from]; while let Some(i) = q.pop() { for j in [i + 1, i - 1, i + w, i - w] { if f.tiles[j].open() && f.flags[j] & SOLID == 0 && !seen[j] && (f.ground[i] - f.ground[j]).abs() <= CLIMB { seen[j] = true; q.push(j); } } } seen };
+        // The bridge is a short cut and nothing more: without one, every tile is come to on foot, the bottom among them, and left again.
+        let seen = walk(f.idx(f.start.0, f.start.1));
+        for &i in &all { assert!(seen[i] || f.flags[i] & SOLID != 0, "seed {seed}: {},{} at {} cannot be walked to", i % w, i / w, f.ground[i]); }
+        let [a, b] = bridge.map(|(x, y)| (y * f.w + x) as usize);
+        assert!(f.ground[a] == 0. && f.ground[b] == 0. && f.flags[a] | f.flags[b] == 0, "seed {seed}: a bearing is not level");
+        let under: Vec<f32> = (a / w + 1..b / w).map(|y| f.ground[y * w + a % w]).collect();
+        assert!((4..=8).contains(&under.len()) && under.iter().all(|g| *g <= -2.45), "seed {seed}: under the bridge {under:?}");
+        // One can look into it: from the lip it goes down at once.
+        assert!((f.ground[a] - f.ground[a + w]) > 2., "seed {seed}: no edge");
+    }
 }

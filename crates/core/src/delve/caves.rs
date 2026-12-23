@@ -13,10 +13,12 @@ use std::collections::VecDeque;
 
 /// So many to a tile's height.
 pub const FINE: i32 = 16;
-/// The most one tile may lie over the next, and the lowest and highest ground there may be.
-const SLOPE: i32 = (STEP * FINE as f32) as i32;
-const LOW: i32 = -((RELIEF * FINE as f32) as i32);
-const HIGH: i32 = -LOW;
+/// How much a cavern may do, in tiles: how far its ground may lie above or below its doorways, how far a tile over the next, and
+/// how high the roof goes.
+#[derive(Clone, Copy, Debug)]
+pub struct Bounds { pub deep: f32, pub step: f32, pub roof: f32 }
+/// What every floor may have, levels or none.
+pub const PLAIN: Bounds = Bounds { deep: RELIEF, step: STEP, roof: 5.6 };
 /// Under the lowest roof one stands upright, with a hand's breadth to spare.
 const HEAD: i32 = 44;
 /// The roof: at the walls, and how much it may differ from one tile to the next.
@@ -59,7 +61,9 @@ impl Hall {
 
 /// Gives a room of a finished floor the lie of a cavern. Its doorways stay level with one another, and what water there is
 /// lies at one height, for it is all the same water.
-pub fn shape(f: &mut Floor, r: usize, salt: u32) {
+pub fn shape(f: &mut Floor, r: usize, bounds: Bounds, salt: u32) {
+    let [high, slope, dome] = [bounds.deep, bounds.step, bounds.roof].map(|v| (v * FINE as f32) as i32);
+    let deep = -high;
     let n = f.tiles.len();
     let on: Vec<bool> = (0..n).map(|i| f.room_at[i] == r as i16 && f.tiles[i].open()).collect();
     let hall = Hall { w: f.w, all: (0..n).filter(|&i| on[i]).collect(), on };
@@ -80,23 +84,24 @@ pub fn shape(f: &mut Floor, r: usize, salt: u32) {
     let up = hall.far([nook]);
     let reach = 2 + (hall.all.len() as f32).sqrt() as i32 / 4;
 
-    let level = (!wet.is_empty()).then(|| LOW.max(-SLOPE * wet.iter().map(|&i| gate[i]).min().unwrap()).min(-SLOPE.min(2)));
+    let level = (!wet.is_empty()).then(|| deep.max(-slope * wet.iter().map(|&i| gate[i]).min().unwrap()).min(-slope.min(2)));
     let mut want = vec![0; n];
     for &i in &hall.all {
         let (x, y) = at(i);
         // Its edge wanders. Over it the ground is nearly flat; from it one goes down as steeply as feet will.
         let shelf = up[i] + lumps(salt ^ 1, x, y, 3, 4) - 2 <= reach;
         let (low, near) = ((down[i] - 2).max(0), up[i] - reach.min(up[i]));
-        let fall = LOW + (HIGH / 2 - LOW) * low / (low + near).max(1);
-        let h = if shelf && low > 0 { HIGH - lumps(salt ^ 2, x, y, 4, 3) } else { fall + lumps(salt ^ 3, x, y, 4, 9) - 4 };
-        let floor = level.unwrap_or(LOW);
-        want[i] = if f.tiles[i] == Tile::Water { floor } else { h.clamp(floor.max(-SLOPE * gate[i]), HIGH.min(SLOPE * gate[i])) };
-        if down[i] < NEVER && level.is_some() { want[i] = want[i].min(floor + SLOPE * down[i]); }
+        let fall = deep + (high / 2 - deep) * low / (low + near).max(1);
+        let h = if shelf && low > 0 { high - lumps(salt ^ 2, x, y, 4, 3) } else { fall + lumps(salt ^ 3, x, y, 4, 9) - 4 };
+        // A bank goes up from its water, and does not lie along it.
+        let floor = level.map_or(deep, |l| l + down[i].min(4) * 2);
+        want[i] = if f.tiles[i] == Tile::Water { floor } else { h.max(floor).clamp(-slope * gate[i], high.min(slope * gate[i])) };
+        if down[i] < NEVER && level.is_some() { want[i] = want[i].min(level.unwrap_or(deep) + slope * down[i]); }
     }
-    let lie = hall.eased(&want, SLOPE);
+    let lie = hall.eased(&want, slope);
 
     // The roof goes its own way: low at the walls, high where there is room for it, and hanging in between.
-    let most = match hall.all.len() { 0..=130 => 60, 131..=260 => 74, _ => 90 };
+    let most = match hall.all.len() { 0..=130 => 60, 131..=260 => 74, _ => dome }.min(dome);
     for &i in &hall.all {
         let (x, y) = at(i);
         let h = EAVES + rim[i].min(gate[i]) * 9 + lumps(salt ^ 4, x, y, 4, 16) - 8;
@@ -184,7 +189,7 @@ impl Floor {
             (f.tiles[i], f.room_at[i]) = (if c == b'~' { Tile::Water } else { Tile::Floor }, 0);
         } }
         f.wall_up();
-        shape(&mut f, 0, rng.next());
+        shape(&mut f, 0, PLAIN, rng.next());
         super::clad(&mut f);
         // A fire at the foot of the shelf's highest place and one in the hollow; whoever comes, comes in where it is level.
         let dry: Vec<usize> = (0..f.tiles.len()).filter(|&i| f.tiles[i] == Tile::Floor).collect();
