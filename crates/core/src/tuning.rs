@@ -1294,6 +1294,6 @@ pub mod form {
     pub const CORNICE: f32 = 0.27;
     pub const CORNICE_DEEP: f32 = 0.11;
     /// Where earth has come through a wall: from where to where over the ground, and how far back it is.
-    pub const TORN: [f32; 2] = [0.62, 1.3];
+    pub const TORN: [f32; 2] = [0.6, 1.4];
     pub const TORN_DEEP: f32 = 0.14;
 }

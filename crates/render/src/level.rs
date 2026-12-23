@@ -112,7 +112,7 @@ pub(crate) fn bent(form: &Form, slabs: &mut Vec<Slab>, (x, y): (i32, i32), k: us
             let mut s = Slab { pos: [at[0], at[1], from, base], size: [1., to - from], meta, lift: [t[0], t[1], u[0], u[1]], lean: [[over; 4], [under; 4]], nudge: [put(0, hi[0]), put(1, hi[1]), put(0, lo[0]), put(1, lo[1])] };
             if inside {
                 s.pos[along] += deep as f32 * into / UNIT;
-                if bite.is_some_and(|b| b.torn) { s.meta[3] = CAVE; }
+                if bite.is_some_and(|b| b.torn) { (s.meta[1], s.meta[3]) = (0, EARTH); }
                 for n in 0..2 {
                     if hi[n] <= lo[n] { continue; }
                     let (a, b) = (put(n, hi[n]), put(n, lo[n]));
@@ -191,6 +191,8 @@ pub fn solid(f: &Floor, x: i32, y: i32) -> bool {
 pub const BROKEN: u8 = 255;
 /// Ground nobody made, whatever the slab is.
 pub const CAVE: u8 = 253;
+/// Plain earth on any face, with the soil in its low bits: 0 is what lies behind a wall.
+const EARTH: u8 = 128;
 pub const MOST: u8 = 200;
 /// What is left of the beams over a hole: they stick out of whatever edge of it still holds, each broken off where it would.
 fn stubs(to: &mut Vec<Slab>, f: &Floor, x: i32, y: i32, holds: impl Fn(i32, i32) -> bool) {
@@ -489,7 +491,7 @@ mod tests {
             let sides: Vec<[i32; 3]> = rest.iter().filter(|s| s.size[0] == 0. || s.size[1] == 0.).flat_map(|s| drawn(s)).map(key).collect();
             for s in backs {
                 holes += 1;
-                torn += (s.meta[3] == CAVE) as i32;
+                torn += (s.meta[3] == EARTH) as i32;
                 for p in drawn(s).map(key) { assert!(sides.iter().any(|q| (0..3).all(|k| (q[k] - p[k]).abs() <= 1)), "seed {seed}: nothing meets the back of a hole at {:?}", p.map(|v| v as f32 / 1024.)); }
             }
         }
