@@ -722,6 +722,7 @@ impl World {
         const PARTS: usize = 2;
         let dt = DT / PARTS as f32;
         let mut touching = false;
+        let mut borne: Option<(f32, V)> = None;
         for _ in 0..PARTS {
             l.v.2 -= G * dt;
             let mut on: Vec<Touch> = vec![];
@@ -756,6 +757,7 @@ impl World {
                 let k = slip.len();
                 if k > 1e-4 { let t = slip * (1. / k); let j = t * -(k * give(t)).min(RUBS * (c.jn - was).max(c.jn * 0.125)); (l.v, l.spin) = (l.v + j, l.spin + s.yields(c.r.cross(j))); }
             } }
+            borne = on.iter().map(|c| (c.jn, l.at + c.r)).max_by(|a, b| a.0.total_cmp(&b.0));
             if l.spin.len() > 14. { l.spin = l.spin * (14. / l.spin.len()); }
             if l.v.len() > FASTEST { l.v = l.v * (FASTEST / l.v.len()); }
             l.at = l.at + l.v * dt;
@@ -770,15 +772,14 @@ impl World {
         l.at.2 += g - self.floor.ground_at(l.at.0, l.at.1);
         // The longer it has been at it, the sooner it lies.
         if touching { let tired = 1. - (l.t * 0.02).min(0.08); (l.v, l.spin) = (l.v * (0.992 * tired), l.spin * (0.975 * tired)); }
-        let slow = l.v.dot(l.v) + l.spin.dot(l.spin) * s.reach * s.reach < 0.05;
+        // A tree that stays up on its boughs, or in those of the next one, trembles there and is never quite still.
+        let hangs = l.at.2 > PROPPED && s.hard < PROPS && s.worn < PROP_WEARS && crate::limbs::has(plan(l.figure));
+        let slow = l.v.dot(l.v) + l.spin.dot(l.spin) * s.reach * s.reach < if hangs { HANGS } else { 0.05 };
         s.still = if slow && touching { s.still + DT } else { 0. };
         // A corner in a wall can keep one trembling for ever; it is given so long.
         let lies = s.still > LIES || touching && l.t > SETTLES;
-        // A tree that would stay up on the tips of its boughs: they are asked once more, for all of it lies on them.
-        if lies && s.hard < PROPS && s.worn < PROP_WEARS && l.at.2 > PROPPED && crate::limbs::has(plan(l.figure)) {
-            let low = s.hull.iter().map(|q| l.at + s.turn.go(*q)).min_by(|a, b| a.2.total_cmp(&b.2));
-            (s.due, s.hard, s.still) = (low, PROPS, 0.);
-        }
+        // What bears it is asked once more, for all of it lies on that.
+        if lies && hangs { (s.due, s.hard, s.still) = (borne.map(|b| b.1), PROPS, 0.); }
         else if lies { (l.rests, l.v, l.spin, s.struck, s.yours, l.t) = (true, V::default(), V::default(), false, false, 0.); }
         let i = self.floor.idx(l.at.0, l.at.1);
         if !self.floor.tiles[i].open() || l.at.2 < -0.5 { let to = self.within(l.at.0, l.at.1); (l.at.0, l.at.1, l.at.2) = (to.0, to.1, l.at.2.max(0.2)); l.v = V::default(); }

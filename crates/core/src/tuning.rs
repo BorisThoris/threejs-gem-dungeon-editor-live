@@ -370,6 +370,8 @@ pub mod shards {
     pub const PROPPED: f32 = 0.8;
     pub const PROPS: f32 = 6.;
     pub const PROP_WEARS: u8 = 16;
+    /// It hangs there once it moves no more than this, as its speed squared.
+    pub const HANGS: f32 = 1.;
     /// So many boughs come off by one blow at most.
     pub const LIMBS: usize = 4;
     /// How far over it is, in radians, when it lets go of what it stood on.
