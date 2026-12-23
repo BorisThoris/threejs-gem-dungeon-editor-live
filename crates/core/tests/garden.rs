@@ -26,6 +26,8 @@ fn the_kitchen_garden_is_whole_and_can_be_walked() {
     let at = |p: (f32, f32)| d[f.idx(p.0, p.1)];
     assert!(at(GATE) < u16::MAX && at((WELL.0, WELL.1 + 1.)) < u16::MAX);
     for i in 0..f.tiles.len() { if f.soil[i] == Soil::Bed && f.flags[i] & SOLID == 0 { assert!(d[i] < u16::MAX, "a bed nobody gets to at {},{}", i as i32 % f.w, i as i32 / f.w); } }
+    // The beam over it lies on something at both ends.
+    for side in [-1., 1.] { assert!(f.ceil[f.idx(GATE.0 + side, GATE.1)] >= f.over[f.idx(GATE.0, GATE.1)], "the beam hangs in the air"); }
     let mut shut = open.clone();
     let g = shut.idx(GATE.0, GATE.1);
     shut.flags[g] |= SOLID;

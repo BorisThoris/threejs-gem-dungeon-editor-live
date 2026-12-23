@@ -8,7 +8,7 @@ use crate::map::*;
 use crate::tuning::{building::WALL_STANDS, garden::*};
 use std::f32::consts::FRAC_PI_2;
 
-/// The walled garden by the village. North is up. `#` wall, `x` the same but cracked through, `A` the way in under an arch, `.` path,
+/// The walled garden by the village. North is up. `#` wall, `x` the same but cracked through, `A` the way in under a beam, `P` what the beam lies on, `.` path,
 /// `=` a bed with nothing in it now, `'` grass; the rest is `planted`.
 const KITCHEN: [&str; 9] = [
     "#############",
@@ -19,7 +19,7 @@ const KITCHEN: [&str; 9] = [
     "#.....w.....x",
     "#.b=b=.c=cc.#",
     "#.=b=b.ssss.#",
-    "######A######",
+    "#####PAP#####",
 ];
 /// Where its north-west corner is.
 pub const KITCHEN_AT: (i32, i32) = (73, 59);
@@ -88,6 +88,7 @@ impl Floor {
             match c {
                 // A course is gone here and there.
                 b'#' | b'x' => { let top = (g + WALL_H - if c == b'x' { 0.5 } else if rng.chance(0.2) { 0.25 } else { 0. }).min(HIGHEST); self.wall(x, y, g - 0.5, top); }
+                b'P' => self.wall(x, y, g - 0.5, self.ground[self.idx(GATE.0, GATE.1)] + ARCH_H + 0.5),
                 b'A' => { let room = self.room_at[i]; self.plot(x, y, spot, g, g + ARCH_H); (self.over[i], self.room_at[i]) = (g + ARCH_H + 0.5, room); }
                 b'.' | b'w' => self.soil[i] = Soil::Path,
                 _ => self.soil[i] = Soil::Bed,
