@@ -80,7 +80,7 @@ fn a_fire_counts_once_it_is_seen_to() {
 fn whatever_is_wrong_it_wavers_first() {
     type Spoil = fn(&mut World, usize);
     let ways: [(&str, Spoil); 5] = [
-        ("the fire goes out", |w, r| { let i = fire(w, r); w.floor.things[i].on = false; }),
+        ("the last fire goes out", |w, r| for t in &mut w.floor.things { if t.room == r && is_hearth(t) { t.on = false; } }),
         ("fire gets loose", |w, _| { let (x, y) = (w.player.x, w.player.y); w.lab_light(x, y); for f in &mut w.fires { f.fuel = 60.; } }),
         ("something is spilt", |w, _| { let (x, y) = (w.player.x, w.player.y); for _ in 0..6 { w.lab_pour(Stuff::Oil, x, y); } }),
         ("a door is broken", |w, r| { let d = door(w, r); w.floor.doors[d].broken = true; }),

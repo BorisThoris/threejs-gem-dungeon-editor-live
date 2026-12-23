@@ -7,16 +7,17 @@ fn main() {
     for depth in 1..=tuning::FLOORS {
         let (mut rooms, mut yes, mut by, mut one, mut with) = (0, 0, [0; 4], [0; 4], 0);
         // Everything but the fire is as it should be, and one stands there: burning, or cold.
-        let (mut trim, mut light, mut act) = (0, 0, 0);
+        let (mut trim, mut light, mut act, mut single) = (0, 0, 0, 0);
         for s in 0..n {
             let mut w = World::new(s.wrapping_mul(0x9e37_79b1), Delver::ALL[0]);
             if depth > 1 { w = World::resume(&w.checkpoint().replace("depth=1", &format!("depth={depth}"))).expect("the same run, further down"); }
-            let (mut any, mut here) = (false, false);
+            let (mut any, mut here, mut lacks) = (false, false, false);
             for r in 0..w.floor.rooms.len() {
                 let a = w.asks(r);
                 let a = [a.shut, a.lit, a.dry, a.empty];
                 rooms += 1;
                 any |= a == [true; 4];
+                lacks |= a.iter().filter(|b| !**b).count() == 1;
                 if a == [true, false, true, true] {
                     let has = |on: bool| w.floor.things.iter().any(|t| t.room == r && !t.gone && t.on == on && (on && map::is_hearth(t) || t.kind == ThingKind::Brazier));
                     if has(true) {
@@ -30,7 +31,8 @@ fn main() {
             }
             with += any as u32;
             act += here as u32;
+            single += lacks as u32;
         }
-        println!("floor {depth}: {rooms} rooms, {yes} safe as they stand, on {with} of {n} floors | shut {} lit {} dry {} empty {} | want only: a door {}, a fire {}, drying {}, a fight {} | one press away: {trim} to trim, {light} to light, on {act} floors", by[0], by[1], by[2], by[3], one[0], one[1], one[2], one[3]);
+        println!("floor {depth}: {rooms} rooms, {yes} safe as they stand, on {with} of {n} floors | shut {} lit {} dry {} empty {} | want only: a door {}, a fire {}, drying {}, a fight {} | one press away: {trim} to trim, {light} to light, on {act} floors | a room that lacks one thing on {single} floors", by[0], by[1], by[2], by[3], one[0], one[1], one[2], one[3]);
     }
 }
