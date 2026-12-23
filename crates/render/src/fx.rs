@@ -158,7 +158,7 @@ impl Fx {
             Ev::GrateLift => self.burst(DUST, 8, x, y, 1.8, 0.8, 0.),
             Ev::SpikesUp => { self.burst(SPARK, 7, x, y, 0.3, 2.4, 3.); self.burst(DUST, 6, x, y, 0.1, 1.6, 0.8); self.shake(0.1); }
             Ev::SpikesArm | Ev::Plate => self.burst(DUST, 4, x, y, 0.05, 0.9, 0.5),
-            Ev::Dart => if self.bolts.len() < 16 { self.bolts.push(Bolt { x, y, h: self.base + 1., dir: n, left: 14. }); self.burst(DUST, 6, x, y, 1., 1., 0.5); },
+            Ev::Dart => if self.bolts.len() < 16 { self.bolts.push(Bolt { x, y, h: self.base + 1., dir: n, left: if e.cells > 0 { e.cells as f32 / 100. } else { 14. } }); self.burst(DUST, 6, x, y, 1., 1., 0.5); },
             Ev::FlagCrack => self.burst(DUST, 8, x, y, 0.05, 1., 0.8),
             Ev::FlagFall => { self.burst(CHIP, 12, x, y, 0., 1.6, 2.); for _ in 0..4 { self.puff(x, y, 0.1, 5., 8., 0.8, 0.5, [110, 100, 92], 0.5); } self.shake(0.2); }
             Ev::BombLit | Ev::BombTick => self.burst(SPARK, 8, x, y, 0.4, 1.6, 2.),

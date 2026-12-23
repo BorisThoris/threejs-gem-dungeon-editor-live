@@ -31,7 +31,7 @@ pub fn live(t: &Thing) -> bool { is_trap(t.kind) && t.state != DEAD }
 pub fn spare(t: &Thing) -> bool { t.kind == ThingKind::Dart && t.n == 0 && (t.state == DEAD || t.state == 1 && t.on) }
 /// How far out it is, 0 to 1. A dead one stays as it was, and `t` says how that is.
 fn out(t: &Thing) -> f32 {
-    match (t.kind, t.state) { (ThingKind::Flag, _) => 1., (ThingKind::Dart, 0) => 0., (ThingKind::Dart, _) => 1., (_, 0) => 0., (_, 1) => if t.on { 0.12 } else { 0. }, (_, 2) => (t.t / 0.09).min(1.), _ => t.t.clamp(0., 1.) }
+    match (t.kind, t.state) { (ThingKind::Flag, _) => 1., (ThingKind::Dart, 0) => 0., (ThingKind::Dart, _) => 1., (_, 0) => 0., (_, 1) => 0.16, (_, 2) => (t.t / 0.09).min(1.), _ => t.t.clamp(0., 1.) }
 }
 /// Poses it as it is now; says how far below the floor it lies. A false flag's teeth are at the bottom of a hole.
 pub(crate) fn stand(t: &Thing, f: Figure, sunk: f32, parts: &mut Vec<Part>) -> f32 { pose(f, Act::Open, out(t), parts); sunk + if t.kind == ThingKind::Flag { 0.12 } else { 0. } }
@@ -232,7 +232,7 @@ impl World {
         let mut p = self.unprop(i);
         put_up(&self.floor.things[i], p.sunk, &mut self.sim.pose);
         let share = (damage * TRAP_BITE * p.body.skin.len() as f32 / p.body.left.max(1) as f32).min(MOST);
-        let blow = Blow { share, cut, push: (angle.cos(), angle.sin()), at: V(x, y, 0.), iron: false, built: true, weight: damage as i32, who: None };
+        let blow = Blow { share, cut, push: (angle.cos(), angle.sin()), at: V(x, y, 0.), iron: false, built: true, apart: false, weight: damage as i32, who: None };
         self.carve(f, &mut p.body, &blow, |_| false);
         self.props.push(p);
         self.noise(x, y, noise::HIT, true);
