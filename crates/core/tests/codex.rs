@@ -424,3 +424,18 @@ fn the_crown_fills_its_page_like_anybody() {
     }
     for d in [Done::Seen, Done::Struck, Done::Cut, Done::Killed] { assert!(best.did(k, d), "{d:?}: {:?}", best.beasts); }
 }
+
+/// Over the dungeon a place has its own name, and is no room of timber or moss.
+#[test]
+fn what_lies_in_the_country_was_found_there() {
+    let mut w = World::lab_land(3);
+    let mut l = Learnt::default();
+    let (x, y) = (w.player.x, w.player.y);
+    w.lab_pour(Stuff::Oil, x + 0.8, y);
+    wait(&mut w, &mut l, 1.);
+    assert!(l.found.contains(&(Stuff::Oil, Place::Above(land::Spot::Yard))), "{:?}", l.found);
+    assert!(l.found.iter().all(|f| matches!(f.1, Place::Above(_))), "{:?}", l.found);
+    // Any place at all has words of its own in the records.
+    let r = Records { learnt: Learnt::everything(), ..Default::default() };
+    assert_eq!(Records::from_text(&r.to_text()).learnt.found, r.learnt.found);
+}

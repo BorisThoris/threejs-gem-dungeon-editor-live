@@ -7,6 +7,7 @@ use crate::satchel::heading;
 use gem_core::appetite::{APPETITES, Does, Food};
 use gem_core::codex::{Done, Makeup, Place, Trait, apart, makeup};
 use gem_core::ether::figure;
+use gem_core::land::Spot;
 use gem_core::learn::Learnt;
 use gem_core::made::Made;
 use gem_core::map::{Biome, MobKind};
@@ -36,6 +37,7 @@ fn place(p: Place) -> String {
         Place::Made(m) => format!("{} {}", if matches!(m, Made::Overgrown) { "somewhere" } else if m.name().starts_with(['a', 'e', 'i', 'o', 'u']) { "in an" } else { "in a" }, m.name()),
         Place::Bent(b) => match b { Bent::Wet => "where the ground is wet", Bent::Hot => "where the ground is hot", Bent::Ore => "where there is ore", Bent::Ether => "where ether comes up" }.into(),
         Place::Biome(b) => match b { Biome::Timber => "in timbered rooms", Biome::Stone => "in bare stone", Biome::Moss => "under moss", Biome::Cistern => "in the drowned rooms", Biome::Ember => "among embers", Biome::Bone => "among bones" }.into(),
+        Place::Above(s) => match s { Spot::Yard => "in the yard", Spot::Gate => "at the gate", Spot::Meadow => "in the meadow", Spot::Wood => "in the wood", Spot::Foothills => "in the foothills", Spot::Lake => "by the lake", Spot::Village => "in the old village", Spot::Marsh => "on the shore", Spot::Cave => "in the cave", Spot::Store => "in the lean-to" }.into(),
     }
 }
 /// How many places are named before it is only everywhere.

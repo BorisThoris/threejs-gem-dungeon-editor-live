@@ -3,6 +3,7 @@
 //! seen. The world marks what it does in front of the player (`Seen`), `Learnt` keeps it, and no rule asks either of them.
 //! What is known pays in what is shown: `codex_here` says what would work on the thing under the crosshair, here and now.
 
+use crate::land::Spot;
 use crate::appetite::{APPETITES, Food};
 use crate::ether::{Body, Cut, Mind, dressed, figure, flammable};
 use crate::learn::{Learnt, word};
@@ -60,14 +61,18 @@ pub enum Done { Seen, /// In the armour it died in.
 impl Done { pub const ALL: [Done; 5] = [Done::Seen, Done::Clad, Done::Struck, Done::Cut, Done::Killed]; }
 /// A kind of place, as somebody would say where they found a thing.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Place { Made(Made), Bent(Bent), Biome(Biome) }
+pub enum Place { Made(Made), Bent(Bent), Biome(Biome), /// Out in the country over the dungeon, where a room is a place with a name.
+    Above(Spot) }
 impl Place {
     pub fn all() -> impl Iterator<Item = Place> {
         use Biome::*;
-        Made::ALL.into_iter().map(Place::Made).chain(Bent::ALL.into_iter().map(Place::Bent)).chain([Timber, Stone, Moss, Cistern, Ember, Bone].into_iter().map(Place::Biome))
+        Made::ALL.into_iter().map(Place::Made).chain(Bent::ALL.into_iter().map(Place::Bent)).chain([Timber, Stone, Moss, Cistern, Ember, Bone].into_iter().map(Place::Biome)).chain(Spot::ALL.into_iter().map(Place::Above))
     }
     /// All that can be said of a room.
-    pub fn of(f: &Floor, room: usize) -> Vec<Place> { f.made_of(room).map(Place::Made).into_iter().chain(f.room_bent(room).map(Place::Bent)).chain([Place::Biome(f.rooms[room].biome)]).collect() }
+    pub fn of(f: &Floor, room: usize) -> Vec<Place> {
+        if f.is_land() { return Spot::ALL.get(room).map(|s| Place::Above(*s)).into_iter().collect(); }
+        f.made_of(room).map(Place::Made).into_iter().chain(f.room_bent(room).map(Place::Bent)).chain([Place::Biome(f.rooms[room].biome)]).collect()
+    }
 }
 
 // Their names in the records: names stay when a list is put in another order.
@@ -76,7 +81,7 @@ pub(crate) fn beast_word(k: MobKind) -> String { low(format!("{k:?}")) }
 pub(crate) fn beast(w: &str) -> Option<MobKind> { MOBS.into_iter().find(|k| beast_word(*k) == w) }
 pub(crate) fn trait_word(t: Trait) -> String { low(format!("{t:?}")) }
 pub(crate) fn done_word(d: Done) -> String { low(format!("{d:?}")) }
-pub(crate) fn place_word(p: Place) -> String { match p { Place::Made(m) => format!("made_{}", m.name()), Place::Bent(b) => format!("bent_{}", b.name()), Place::Biome(b) => low(format!("in_{b:?}")) } }
+pub(crate) fn place_word(p: Place) -> String { match p { Place::Made(m) => format!("made_{}", m.name()), Place::Bent(b) => format!("bent_{}", b.name()), Place::Biome(b) => low(format!("in_{b:?}")), Place::Above(s) => low(format!("above_{s:?}")) } }
 pub(crate) fn food_word(f: Food) -> String { match f { Food::Lying(s) | Food::Growing(s) | Food::Pooled(s) => word(s), Food::Beast(k) => beast_word(k) } }
 
 /// What has come about in front of the player this run, by number: a stuff and what it did (`Trait`), a creature and what
