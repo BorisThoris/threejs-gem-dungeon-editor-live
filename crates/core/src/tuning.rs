@@ -952,6 +952,8 @@ pub mod mingle {
     pub const FOREIGN: u32 = 55;
     /// And how far it is from anything the ground does nothing for.
     pub const UNFIT: u32 = 30;
+    /// The same for a room that was built like it all the same.
+    pub const BUILT_SO: u32 = 8;
     /// How ragged all of that is.
     pub const RAGGED: u32 = 14;
     /// What it costs to come through a door that shuts. Through a vault's, or behind a cracked wall, nothing comes.
@@ -974,15 +976,17 @@ pub mod hems {
     /// Tiles to a floor that are wet for it, and that something grows on for it.
     pub const WET: usize = 26;
     pub const GROWS: usize = 34;
+    /// No more is sown where a floor has so many cells already, over what it begins with.
+    pub const OVER: usize = 380;
     /// Cells' worth: of water, of what lies on it, of a crust, and how many cells something takes hold in.
     pub const POOL: f32 = 2.4;
     pub const FILM: f32 = 0.5;
     pub const CRUST: f32 = 5.;
     pub const PATCH: f32 = 12.;
-    /// Every seep has its turn once in so many steps, so far from the next one's, and gives so much at most.
-    pub const SEEPS_EVERY: u32 = 600;
-    pub const SEEPS_APART: usize = 11;
-    pub const SEEPS: f32 = 0.6;
+    /// Every seep has its turn once in so many steps, so far from the next one's, and gives so much at most: what dries off a tile and a little over.
+    pub const SEEPS_EVERY: u32 = 120;
+    pub const SEEPS_APART: usize = 2;
+    pub const SEEPS: f32 = 0.25;
     /// Places that steam, how many steps from one hiss to the next, and how near one has to be.
     pub const STEAMS: usize = 8;
     pub const STEAMS_EVERY: u32 = 170;

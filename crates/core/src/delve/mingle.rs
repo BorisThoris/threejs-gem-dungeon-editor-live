@@ -49,7 +49,7 @@ fn walk(f: &Floor, b: Biome, stairs: [(Option<Biome>, usize); 3]) -> Vec<u32> {
         let own = usize::try_from(f.room_at[i]).is_ok_and(|r| f.rooms[r].biome == b);
         // Nobody asks for what is not built here at all, but at a stair.
         let mut d = if own { 0 } else if f.rooms.iter().any(|r| r.biome == b) { FOREIGN } else { u32::MAX / 2 };
-        d += ((1. - suits) * UNFIT as f32) as u32 + whim(salt, x, y) * RAGGED / 255;
+        d += ((1. - suits) * if own { BUILT_SO } else { UNFIT } as f32) as u32 + whim(salt, x, y) * RAGGED / 255;
         if stairs.iter().any(|s| *s == (Some(b), i)) { d = STAIR; }
         far[i] = d;
         if d < u32::MAX / 2 { next.push(Reverse((d, i))); }
@@ -96,6 +96,11 @@ pub(super) fn mingle(p: &mut Plot) {
     for r in 0..f.rooms.len() {
         let mut sum = [0.; 6];
         for (i, b) in f.plan.tiles.iter().enumerate() { if f.room_at[i] == r as i16 && f.tiles[i] != Tile::Void { for (s, v) in sum.iter_mut().zip(b.0) { *s += v as f32; } } }
-        if let Some(s) = f.plan.sites.get_mut(r) { s.blend = Blend::from(sum); }
+        if let Some(s) = f.plan.sites.get_mut(r) {
+            // A little room between two stairs may have less of what it was meant for than of them. It was meant for that all the same.
+            let own = f.rooms[r].biome as usize;
+            sum[own] = sum.iter().fold(0f32, |a, b| a.max(*b));
+            s.blend = Blend::from(sum);
+        }
     }
 }

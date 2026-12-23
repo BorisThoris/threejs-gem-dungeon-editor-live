@@ -56,7 +56,7 @@ impl World {
             // What is not worth walking round is worth seeing.
             let lets = |w: &mut World, s: Stuff, much: f32| if !sears(s) && s.row().flow.is_some() { w.pour(s, x, y, much); w.hems.seeps.push((i as u32, s, much)); };
             match how {
-                Meet::Feed if grown < GROWS => { grown += 1; if wet < WET && b.row().flow.is_some() { wet += 1; lets(self, b, POOL); } self.growth_sow(a, x, y, PATCH); }
+                Meet::Feed if grown < GROWS && self.growth.cells.len() < crate::tuning::growth::SOWN + OVER => { grown += 1; if wet < WET && b.row().flow.is_some() { wet += 1; lets(self, b, POOL); } self.growth_sow(a, x, y, PATCH); }
                 Meet::Set(_) if wet < WET => { wet += 1; self.pour(Stuff::Clinker, x, y, CRUST); lets(self, b, POOL); if self.hems.steams.len() < STEAMS { self.hems.steams.push((x, y)); } }
                 Meet::Float | Meet::Foul if wet < WET => { wet += 1; lets(self, b, POOL); lets(self, a, FILM); }
                 Meet::Light => self.chars(x, y, 0.8, 255.),
