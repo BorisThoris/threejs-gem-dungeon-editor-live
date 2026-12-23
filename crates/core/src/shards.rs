@@ -316,10 +316,7 @@ impl World {
     /// What is left of a thing that is no longer that thing: it stays where it is, in the way as far as it is high.
     pub(crate) fn leaves_stump(&mut self, i: usize) {
         let t = &self.floor.things[i];
-        // In a gap no wider than itself nothing of it stays rooted: whoever cut it down could never get by.
-        let wall = |dx: f32, dy: f32| !self.floor.tile(t.x + dx, t.y + dy).open();
-        let plugs = wall(1., 0.) && wall(-1., 0.) || wall(0., 1.) && wall(0., -1.);
-        let (Some((f, face)), rooted) = (crate::props::stance(t), in_stone(t.kind) && !plugs) else { return };
+        let (Some((f, face)), rooted) = (crate::props::stance(t), in_stone(t.kind)) else { return };
         if t.kind == ThingKind::Ore { return; }
         let Some(k) = self.props.iter().position(|p| p.thing == i && p.body.left > 0) else { return };
         let (mut b, sunk) = { let p = &mut self.props[k]; let rev = p.body.rev; (std::mem::replace(&mut p.body, Body::of(f, false, rev)), p.sunk) };
@@ -695,7 +692,8 @@ impl World {
             }
             if !leant { s.leant = (s.leant - DT).max(0.); continue; }
             s.leant += DT;
-            if s.rooted { continue; }
+            // It was cut through once, so its foot is cracked: leant on for long enough it comes off its root.
+            if s.rooted { if s.leant > GIVES { (s.rooted, s.leant) = (false, 0.); } continue; }
             // It has to be got going, and then it grates along.
             if s.leant > 0.15 { let k = (LIGHT * 4. / s.mass).min(1.); (l.rests, s.still) = (false, 0.); l.v = V(push.0 * k, push.1 * k, l.v.2.min(0.)); }
             if s.leant > GIVES { done.push(id); s.leant = 0.; }
@@ -749,7 +747,7 @@ impl World {
             let Some(k) = self.cast(f, &mut l.body, &parts, s.turn, &heap, v, l.spin, s.worn) else { continue };
             let new = &mut self.lost[k];
             new.rests = stays;
-            if let Some(q) = &mut new.shard { (q.rooted, q.struck) = (stays, s.struck); if n == 0 && !s.rooted { q.hinge = s.hinge; } }
+            if let Some(q) = &mut new.shard { (q.rooted, q.struck, q.leant) = (stays, s.struck, s.leant); if n == 0 && !s.rooted { q.hinge = s.hinge; } }
             if n == 0 { new.id = was; }
         }
     }
