@@ -28,11 +28,13 @@ struct Mid { @builtin(position) clip: vec4f, @location(0) @interpolate(flat, eit
     if (facing <= 0.0 && gloss < 0.1) { discard; }
     // A soft edge: a few rays to different parts of the flame.
     let from_ = p + n * vec3f(0.1, 0.1, 0.02);
-    let across = normalize(vec2f(-to.y, to.x) + vec2f(1e-4, 0.0)) * abs(m.color.a);
+    let across = normalize(vec2f(-to.y, to.x) + vec2f(1e-4, 0.0)) * abs(m.color.a) * (1.0 + 3.0 * white_of(own.rgb));
+    // Light creeps on in snow, so no shadow on it has a sharp edge.
+    let shift = (bayer3(texel_of(p, n)) - 0.5) * white_of(own.rgb);
     let rays = i32(g.size.w);
     var open = 0.0;
     for (var k = 0; k < rays; k++) {
-        let f = (f32(k) + 0.5) / f32(rays) * 2.0 - 1.0;
+        let f = (f32(k) + 0.5 + shift) / f32(rays) * 2.0 - 1.0;
         // What the air on the way keeps is seen there: air.wgsl.
         let got = passes(from_, vec3f(m.at.xy + across * f, m.at.z), most_of(m.color.a));
         open += got.x * exp(-got.y);

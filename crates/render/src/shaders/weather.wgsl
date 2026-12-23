@@ -92,7 +92,7 @@ fn lies(rgb: vec3f, p: vec3f, up: f32) -> Lies {
         let glaze = smoothstep(0.7, 0.95, s.z);
         // Loose, it is ice full of air, and throws nearly everything back. Water and feet drive the air out.
         var c = mix(vec3f(0.83, 0.87, 0.92), mix(ice, vec3f(0.42, 0.47, 0.54), 0.5), clamp(0.2 * s.y + 0.15 * s.z + 0.6 * glaze, 0.0, 1.0));
-        if (up > 0.5 && heaped(on, snow_in((on + 0.5) / 16.0), up) <= 0.07) { c *= vec3f(0.62, 0.68, 0.78); }
+        if (up > 0.5 && heaped(on, snow_in((on + 0.5) / 16.0), up) <= 0.07) { c *= vec3f(0.55, 0.66, 0.84); }
         o.rgb = c * (0.95 + 0.07 * noise(q * 0.2) - 0.07 * s.z * step(0.7, hash(q + 5.0)));
         // Loose or wet it does not shine: what gets in comes out again somewhere near. Only a crust does.
         o.gloss = 0.07 * s.y + 0.7 * glaze;
