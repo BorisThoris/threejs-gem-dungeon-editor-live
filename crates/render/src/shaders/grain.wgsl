@@ -174,6 +174,9 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
         // Iron that has been through fire: gloss 7 is iron, and nothing else is.
         if (((s.z >> 24u) & 15u) == 7u) { let h = shines(rgb, bitcast<f32>(h3.y)); rgb = h.rgb; glow = max(glow, h.glow * 0.6); }
     }
+    // Sick with poison: some of its grains show violet.
+    let sick = f32((flags >> 4u) & 15u) / 15.0;
+    if (hash(vec2f(f32(j), 7.0)) < sick * 0.7) { rgb = mix(rgb, vec3f(116.0, 52.0, 150.0) / 255.0, 0.65); }
     // Wet through: darker, and it shines; so do the last of it, low down, where it runs to.
     let wet = f32((flags >> 8u) & 255u) / 255.0;
     var gloss = (s.z >> 24u) & 15u;
