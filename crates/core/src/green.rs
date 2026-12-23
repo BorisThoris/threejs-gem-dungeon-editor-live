@@ -88,7 +88,7 @@ impl Floor {
     pub(crate) fn plant_land(&mut self, seed: u32) {
         let soil = self.soil.clone();
         let (w, woods) = (self.w, Floor::woods(seed));
-        self.plant(seed, 1., |x, y| match soil[(y as i32 * w + x as i32) as usize] { Soil::Wood => 0.35 + 0.65 * woods(x, y), Soil::Meadow if crate::garden::clear(seed, x as i32, y as i32) => 0., Soil::Meadow => 0.3 * (woods(x, y) - 0.3).max(0.02), Soil::Marsh => 0.15, Soil::Rock => 0.08, _ => 0. });
+        self.plant(seed, 1., |x, y| match soil[(y as i32 * w + x as i32) as usize] { _ if crate::garden::clear(seed, x as i32, y as i32) => 0., Soil::Wood => 0.35 + 0.65 * woods(x, y), Soil::Meadow => 0.3 * (woods(x, y) - 0.3).max(0.02), Soil::Marsh => 0.15, Soil::Rock => 0.08, _ => 0. });
     }
     /// How a wood lies over open ground, for whoever has no better idea: thick here and there, clear between.
     pub fn woods(seed: u32) -> impl Fn(f32, f32) -> f32 { move |x, y| ((lumps(seed ^ 0x51, x / 9., y / 9.) - 0.42) * 3.2).clamp(0., 1.).max(0.06) }

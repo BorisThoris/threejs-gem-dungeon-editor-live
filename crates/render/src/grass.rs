@@ -26,7 +26,7 @@ const PETALS: [[u8; 3]; 5] = [[236, 232, 214], [240, 200, 74], [214, 84, 92], [1
 
 /// The flowers of a meadow that lies in drifts (`gem_core::garden`): ox-eyes, buttercups, poppies, cornflowers; their colour and
 /// how wide they are.
-const DRIFTS: [([u8; 3], u8); gem_core::tuning::garden::DRIFTS as usize] = [([240, 236, 220], 70), ([246, 204, 60], 54), ([222, 62, 52], 86), ([92, 108, 226], 62)];
+const DRIFTS: [([u8; 3], u8); gem_core::tuning::garden::DRIFTS as usize] = [([236, 232, 214], 62), ([240, 194, 52], 50), ([204, 48, 38], 66), ([88, 102, 214], 56)];
 /// So many heads on a tile where they are thickest; and the share of the grass that is gone from afar when the last of them go.
 const HEADS: usize = 30;
 const LASTS: f32 = 0.4;
@@ -87,7 +87,7 @@ impl Grass {
                 let how = [(h >> 4) as u8, (h >> 13) as u8, (rank * 255.) as u8, wide];
                 if away < 9. { self.blades.push(Blade { at: [x, y, g, high], look: [110, 40, 0, 0], how: [how[0], how[1], how[2], 24] }); }
                 // No two of a kind are quite the same colour.
-                let c = c.map(|v: u8| (v as f32 * (0.82 + 0.18 * part(12))) as u8);
+                let c = c.map(|v: u8| (v as f32 * (0.66 + 0.34 * part(12))) as u8);
                 self.blades.push(Blade { at: [x, y, g, high * 1.03], look: [c[0], c[1], c[2], 3], how });
             }
         } }

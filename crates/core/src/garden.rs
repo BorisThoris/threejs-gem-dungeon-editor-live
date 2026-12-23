@@ -55,8 +55,8 @@ fn within_meadow(seed: u32, x: i32, y: i32) -> f32 {
     let (dx, dy) = ((x as f32 + 0.5 - MEADOW.0) / MEADOW.2, (y as f32 + 0.5 - MEADOW.1) / MEADOW.3);
     1. - dx.hypot(dy) + (lumps(seed ^ 0x3d1, x, y, 4.) - 0.5) * 0.5
 }
-/// Where no tree is wanted, so that it stays a meadow. One or two at its edge may be.
-pub(crate) fn clear(seed: u32, x: i32, y: i32) -> bool { within_meadow(seed, x, y) > 0.12 }
+/// Where no tree is wanted: on the meadow, so that it stays one (one or two at its edge may be), and before the gate, where people go.
+pub(crate) fn clear(seed: u32, x: i32, y: i32) -> bool { within_meadow(seed, x, y) > 0.12 || (x as f32 + 0.5 - GATE.0).hypot(y as f32 + 0.5 - GATE.1) < 4. }
 /// Which flowers stand here, if any do: one kind to a drift, and drifts lie along the hill with plain grass between them. 0 to 1
 /// is how thick they are.
 fn drift(seed: u32, x: i32, y: i32) -> Option<(u8, f32)> {
@@ -65,7 +65,7 @@ fn drift(seed: u32, x: i32, y: i32) -> Option<(u8, f32)> {
     // Long lumps, a little aslant.
     let (a, b) = (y + x / 2, x * 2 - y / 2);
     let mut best = (0, 0.);
-    for k in 0..DRIFTS { let v = lumps(seed ^ 0x3e0 ^ k as u32, a, b, 10.); if v > best.1 { best = (k, v); } }
+    for k in 0..DRIFTS { let v = lumps(seed ^ 0x2cd4 ^ k as u32, a, b, 10.); if v > best.1 { best = (k, v); } }
     let thick = ((best.1 - 0.5) * 4.).min(edge * 3.).clamp(0., 1.);
     (thick > 0.1).then_some((best.0, thick))
 }
