@@ -125,6 +125,7 @@ impl World {
     }
     /// Which ways out of the yard have been opened, to be open from now on.
     pub(crate) fn note_open(&mut self) {
+        if !self.ways.above { return; }
         let was = self.ways.open;
         for (k, tiles) in shut().iter().enumerate() {
             if tiles.iter().any(|&(x, y)| { let i = (y * self.floor.w + x) as usize; self.floor.tiles[i].open() && self.floor.flags[i] & SOLID == 0 }) { self.ways.open |= 1 << k; }

@@ -90,7 +90,7 @@ impl World {
         let mut w = World {
             seed, cycle: 0, delver, floor, depth: 1, phase: Phase::Play, phase_t: 0., time: 0., dwell: 0.,
             player, grains: vec![], fires: vec![], building: Default::default(), pools: Default::default(), props: vec![], lost: vec![], stores: vec![], met: 0, growth: Default::default(), mobs: vec![], lights: vec![], secrets: Default::default(), alarm: 0., heat: 0., warden_says: "", toll: 0, prompt: None, notice: String::new(), notice_at: -99.,
-            mapped: false, lore: lore_for(seed), arena: None, boss: None, memory: None, stats: Stats::default(), ended_by: "", deeds: vec![], events: vec![], tread: Default::default(), traces: Default::default(), smoke: Default::default(), ways: Default::default(), sim: Hidden::default(),
+            mapped: false, lore: lore_for(seed), arena: None, boss: None, memory: None, stats: Stats::default(), ended_by: "", deeds: vec![], events: vec![], tread: Default::default(), traces: Default::default(), smoke: Default::default(), ways: Default::default(), streams: Default::default(), sim: Hidden::default(),
         };
         w.sim.lore_seed = seed;
         w.know(Item::Bomb);
@@ -156,6 +156,7 @@ impl World {
         }
         self.growth = crate::wet::Pools::dry(&self.floor, self.growth.rev);
         self.stores_fill();
+        self.stream_opens();
         self.lay_out();
         self.growth_lay();
         self.appetite_people();
@@ -357,7 +358,7 @@ impl World {
         let busy = matches!(p.act, Act::Attack | Act::Shove);
         p.moving = len > 0.1;
         p.sprinting = p.moving && input.sprint && !busy;
-        let wet = self.floor.tile(p.x, p.y) == Tile::Water && self.pools.at(p.x, p.y).is_none();
+        let wet = (self.floor.tile(p.x, p.y) == Tile::Water || self.streams.deep(&self.floor, p.x, p.y) > 0.) && self.pools.at(p.x, p.y).is_none();
         let mired = time < p.mire_until;
         let mut speed = if p.sprinting { DASH } else { WALK };
         if time < p.swift_until { speed *= SWIFT; }

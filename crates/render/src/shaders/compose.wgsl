@@ -12,7 +12,8 @@ fn shown(px: vec2i, p: vec3f, color: vec4f, n: vec3f, away: f32, to_eye: vec3f, 
         // By day an eye sees little of a lantern.
         lamp = 1.0 - 0.8 * sky * min(luma(g.fill.rgb) * 1.6, 1.0);
         faint = mix(faint, g.fill.rgb * (0.62 + 0.38 * n.z), sky);
-        let square = dot(n, g.sun.xyz);
+        var square = dot(n, g.sun.xyz);
+        if (sheer(gloss_of(color.a), n)) { square = max(square, 0.3 + 0.5 * abs(square)); }
         if (square > 0.0 && g.sunlight.r > 0.004) {
             var falls = 1.0;
             // The shadows of clouds go over the land.

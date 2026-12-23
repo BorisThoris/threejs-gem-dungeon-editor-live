@@ -704,6 +704,7 @@ impl World {
         self.secrets_step();
         self.stores_step();
         self.bleed();
+        self.stream_step();
         self.wet_step();
         self.flow_step();
         self.growth_step();

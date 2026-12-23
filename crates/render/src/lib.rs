@@ -23,6 +23,7 @@ mod haze;
 mod pools;
 mod scene;
 mod sky;
+mod streams;
 
 use camera::{Camera, FAR, NEAR};
 use fx::Fx;
@@ -54,6 +55,7 @@ pub struct Renderer {
     title: Option<(Floor, Vec<(f32, f32)>)>, on_title: bool, bytes: Vec<u8>, /// How far the eyes have got used to lamplight.
     used: f32, map_version: Option<u32>, draws: u32, count: u32, cpu_ms: f32, /// What the inspector has bodies and pools coloured by.
     pub lens: Lens,
+    streams: streams::Streams,
 }
 
 fn scale_for(w: u32, h: u32) -> u32 { ((w as f32 / 640.).min(h as f32 / 360.)).round().max(1.) as u32 }
@@ -98,7 +100,7 @@ impl Renderer {
         let mut r = Renderer {
             gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, atlas, level: Level::default(), marks: Default::default(), haze: Default::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), pools: Pools::default(),
             ether, hands: Hands::default(), cam: Camera::default(), grade: look::grade(Biome::Stone), time: 0., title: None, on_title: false,
-            bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., lens: Default::default(),
+            bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., lens: Default::default(), streams: Default::default(),
         };
         r.offscreen();
         Ok(r)
@@ -191,6 +193,7 @@ impl Renderer {
         self.grade.toward(&look::grade(biome), if dt > 0. { 1. - (-dt * 2.).exp() } else { 1. });
         self.fx.air(biome, eye[0] - 8., eye[1] - 8., 16., 16., dt);
         self.fx.step(dt, floor, time);
+        self.streams.frame(&self.gpu, world, &mut self.fx, eye, dt);
         self.pools.frame(&self.gpu, world, self.lens, dt);
         self.scene.note(events);
         self.scene.build(&Shot { floor, world, level: &self.level, cam: &self.cam, pools: &self.pools, time, dt, alpha, even: !settings.flashes, still: settings.calm }, &self.gpu, &self.atlas, &mut self.fx, &mut self.grains);
@@ -294,6 +297,7 @@ impl Renderer {
             }
             if n[0] > 0 { p.set_pipeline(&g.pipes.sprite); p.set_vertex_buffer(0, g.instances.slice(..at[0])); p.draw(0..6, 0..n[0]); draws += 1; }
             if g.slabs.1 > 0 { p.set_pipeline(&g.pipes.level); p.set_vertex_buffer(0, g.slabs.0.slice(..)); p.draw(0..6, 0..g.slabs.1); draws += 1; }
+            draws += self.streams.draw(&mut p, g);
         }
         {
             let mut p = e.begin_render_pass(&RenderPassDescriptor { label: Some("light"), color_attachments: &[clear(&t.light, black)], ..Default::default() });

@@ -899,3 +899,29 @@ pub mod secrets {
     /// Whoever a room tells of stays in it, though they wake, while the player is further off than this and has not been in.
     pub const STAYS: f32 = 9.;
 }
+/// Water that runs without end.
+pub mod stream {
+    /// Steps between one look at whether anything is in its way and the next.
+    pub const EVERY: u32 = 20;
+    /// How deep it stands over whatever it runs on, and in a hollow over the rim of it.
+    pub const STANDS: f32 = 0.16;
+    /// Ground this much lower is downhill; less is level.
+    pub const LEVEL: f32 = 0.04;
+    /// How deep a hollow it fills, and how many tiles of one, before the ground drinks what comes. How long it may be.
+    pub const DEEPEST: f32 = 1.3;
+    pub const POOL: usize = 90;
+    pub const LONGEST: usize = 700;
+    /// From this drop on it does not run down but falls; and from this one on it hides who is behind it.
+    pub const FALLS: f32 = 0.55;
+    pub const VEILS: f32 = 1.5;
+    /// How fast it goes on the level and what a steep bed adds, in tiles a second; and in a pool.
+    pub const RUNS: f32 = 1.;
+    pub const STEEP: f32 = 7.;
+    pub const FASTEST: f32 = 3.;
+    pub const IDLES: f32 = 0.35;
+    /// How high a tile is dammed by a crust all over it, and by something solid standing there.
+    pub const CRUST: f32 = 0.35;
+    pub const STOOD: f32 = 0.9;
+    /// How far from where it lands the ground is wet.
+    pub const SPRAY: f32 = 2.2;
+}

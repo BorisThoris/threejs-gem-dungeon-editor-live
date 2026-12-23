@@ -91,7 +91,7 @@ impl World {
             // Hard enough to stand on is ground of its own.
             Some((s, _)) if s.row().warmth.melts.is_some() => Ground { stuff: s, hollow: self.floor.tile(x, y) == Tile::Water, ..dry },
             Some((s, deep)) if deep > 0.03 => Ground { wet: Some(s), ..dry },
-            _ if self.floor.tile(x, y) == Tile::Water => Ground { wet: Some(Stuff::Water), ..dry },
+            _ if self.floor.tile(x, y) == Tile::Water || self.stream_deep(x, y) > 0. => Ground { wet: Some(Stuff::Water), ..dry },
             // What grows thick is what the foot comes down on.
             _ if self.overgrown(x, y) => Ground { stuff: self.growth.at(x, y).map_or(stuff, |g| g.0), hollow: false, ..dry },
             _ => dry,

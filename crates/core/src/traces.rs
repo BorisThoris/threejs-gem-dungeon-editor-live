@@ -68,6 +68,11 @@ impl World {
         }
     }
 
+    /// Water comes down on the floor about a point, or stands in the air there.
+    pub(crate) fn damps(&mut self, x: f32, y: f32, r: f32) {
+        for (c, d, p) in round(&self.traces, x, y, r) { if self.floor.tile(p.0, p.1).open() { let to = 330. * (1. - d / r) + 60. * (whim(c) - 0.5); self.traces.grow(Trace::Damp, c, to, 60.); } }
+    }
+
     fn traces_step(&mut self) {
         let turn = self.traces.turn;
         self.traces.turn = turn.wrapping_add(1);

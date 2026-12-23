@@ -55,7 +55,7 @@ impl Player {
 
 impl World {
     /// Standing in water, and not on the ice over it.
-    pub fn wades(&self, x: f32, y: f32) -> bool { self.floor.tile(x, y) == Tile::Water && self.pools.at(x, y).is_none() }
+    pub fn wades(&self, x: f32, y: f32) -> bool { (self.floor.tile(x, y) == Tile::Water || self.stream_deep(x, y) > 0.) && self.pools.at(x, y).is_none() }
     pub(crate) fn fierce(&self, x: f32, y: f32) -> Option<Fierce> {
         if self.hot(x, y) { Some(Fierce { up: FLAMES, fades: 0. }) } else if self.pools.at(x, y).is_some_and(|(s, _)| sears(s)) { Some(Fierce { up: STEEPS, fades: 0. }) } else { None }
     }

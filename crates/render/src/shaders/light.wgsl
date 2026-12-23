@@ -21,8 +21,10 @@ struct Mid { @builtin(position) clip: vec4f, @location(0) @interpolate(flat, eit
     if (d2 > r * r) { discard; }
     let l = normalize(to);
     let wrap = 0.12;
-    let facing = max((dot(n, l) + wrap) / (1.0 + wrap), 0.0);
     let gloss = gloss_of(textureLoad(t0, px, 0).a);
+    var facing = max((dot(n, l) + wrap) / (1.0 + wrap), 0.0);
+    // Falling water: light behind it comes through.
+    if (sheer(gloss, n)) { facing = max(facing, 0.2 + 0.45 * abs(dot(n, l))); }
     if (facing <= 0.0 && gloss < 0.1) { discard; }
     // A soft edge: a few rays to different parts of the flame.
     let from_ = p + n * vec3f(0.1, 0.1, 0.02);

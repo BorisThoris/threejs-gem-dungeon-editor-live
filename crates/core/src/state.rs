@@ -149,6 +149,8 @@ pub struct World {
     pub smoke: crate::smoke::Smoke,
     /// How this run goes between the place above and what is under it.
     pub ways: crate::ways::Ways,
+    /// Water that runs without end, and where it falls.
+    pub streams: crate::stream::Streams,
     pub(crate) sim: crate::sim::Hidden,
 }
 

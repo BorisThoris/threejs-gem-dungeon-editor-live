@@ -83,6 +83,9 @@ fn pack_marked(glow: f32, gloss: f32) -> f32 { return (floor(clamp(glow, 0.0, 1.
 fn glow_of(a: f32) -> f32 { return floor(round(a * 255.0) / 16.0) / 15.0; }
 fn gloss_of(a: f32) -> f32 { let v = round(a * 255.0); return (v - floor(v / 16.0) * 16.0) / 15.0; }
 
+/// Water that hangs in the air is all shine and stands upright, and nothing else is both.
+fn sheer(gloss: f32, n: vec3f) -> bool { return gloss > 0.97 && abs(n.z) < 0.7; }
+
 /// Light is worked out once per texel of the world, not per pixel of the screen, so it sits on the art like paint.
 fn texel_of(p: vec3f, n: vec3f) -> vec3i { return vec3i(floor((p + n * 0.012) * PPU)); }
 
@@ -278,4 +281,27 @@ fn beyond(eye: vec3f, way: vec3f, dots: f32) -> vec3f {
     let glint = max(dot(reflect(way, normalize(vec3f((wave - 0.75) * 0.3, (wave - 0.6) * 0.2, 1.0))), g.sun.xyz), 0.0);
     c += g.sunlight.rgb * step(0.975, glint) * 0.55;
     return mix(c, g.horizon.rgb, 1.0 - exp(-far * 0.004));
+}
+
+/// Water has the same five tones wherever it is, dark to white: 0 to 4.
+fn water(k: f32) -> vec3f {
+    if (k < 0.5) { return vec3f(0.010, 0.040, 0.048); }
+    if (k < 1.5) { return vec3f(0.022, 0.082, 0.092); }
+    if (k < 2.5) { return vec3f(0.056, 0.150, 0.172); }
+    if (k < 3.5) { return vec3f(0.190, 0.325, 0.360); }
+    return vec3f(0.60, 0.70, 0.735);
+}
+/// What drifts on it: specks drawn out along the way it runs. Two of them take turns, so that neither is ever torn.
+fn drift(q: vec2f, v: vec2f, t: f32) -> f32 {
+    let speed = length(v);
+    let way = v / max(speed, 0.01);
+    var sum = 0.0;
+    for (var k = 0; k < 2; k++) {
+        let turn = t * 0.8 + f32(k) * 0.5;
+        let off = q - v * (fract(turn) - 0.5) * 1.25 + f32(k) * 17.3 + floor(turn) * vec2f(3.7, 1.9);
+        var n = 0.0;
+        for (var i = -2; i < 3; i++) { n += noise((off + way * f32(i) * 0.075 * min(speed, 2.0)) * vec2f(7.0, 7.0)); }
+        sum += n * 0.2 * (1.0 - abs(2.0 * fract(turn) - 1.0));
+    }
+    return sum;
 }

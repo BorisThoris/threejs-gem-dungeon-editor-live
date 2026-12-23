@@ -8,6 +8,7 @@ use crate::level::{MAP, Slab};
 use crate::grains::Dot;
 use crate::hands::Grip;
 use crate::scene::{Glow, Stamp};
+use crate::streams::Skin;
 use bytemuck::{Pod, Zeroable};
 use gem_art::{Atlas, Sprite};
 use wgpu::*;
@@ -31,14 +32,17 @@ pub const PICTURE: TextureFormat = TextureFormat::Rgba8Unorm;
 
 macro_rules! wgsl { ($($f:literal),+) => { concat!($(include_str!(concat!("shaders/", $f, ".wgsl")), "\n"),+) } }
 /// Name, source, and the entry points a pipeline uses; the tests translate the same list to GLSL.
-pub const SHADERS: [(&str, &str); 11] = [
+pub const SHADERS: [(&str, &str); 12] = [
     ("level", wgsl!("common", "level")), ("sprite", wgsl!("common", "sprite")), ("light", wgsl!("common", "light")), ("compose", wgsl!("common", "compose")),
     ("fx", wgsl!("common", "fx")), ("bloom", wgsl!("common", "bloom")), ("final", wgsl!("common", "final")), ("ui", wgsl!("common", "ui")), ("hand", wgsl!("common", "hand")), ("window", wgsl!("common", "window")), ("grain", wgsl!("common", "grain")),
+    ("stream", wgsl!("common", "stream")),
 ];
 
 pub struct Pipes {
     pub level: RenderPipeline, pub grain: RenderPipeline, pub body: RenderPipeline, pub sprite: RenderPipeline, pub light: RenderPipeline, pub compose: RenderPipeline, pub fx: RenderPipeline,
     pub pick: RenderPipeline, pub down: RenderPipeline, pub finish: RenderPipeline, pub ui: RenderPipeline, pub hand: RenderPipeline, pub window: RenderPipeline,
+    /// Running water, and what it has wetted.
+    pub stream: RenderPipeline, pub soak: RenderPipeline,
 }
 
 /// Everything sized by the window.
@@ -160,7 +164,7 @@ impl Gpu {
         let layout = d.create_pipeline_layout(&PipelineLayoutDescriptor { label: None, bind_group_layouts: &[Some(&shared), Some(&group)], immediate_size: 0 });
 
         let module = |k: usize| d.create_shader_module(ShaderModuleDescriptor { label: Some(SHADERS[k].0), source: ShaderSource::Wgsl(crate::source(SHADERS[k].0, SHADERS[k].1).into()) });
-        let m: [ShaderModule; 11] = std::array::from_fn(module);
+        let m: [ShaderModule; 12] = std::array::from_fn(module);
         let depth = |write, compare| Some(DepthStencilState { format: DEPTH, depth_write_enabled: Some(write), depth_compare: Some(compare), stencil: StencilState::default(), bias: DepthBiasState::default() });
         let pipe = |label: &str, m: &ShaderModule, entry: &str, buffers: &[Option<VertexBufferLayout>], targets: &[Option<ColorTargetState>], depth_stencil| d.create_render_pipeline(&RenderPipelineDescriptor {
             label: Some(label), layout: Some(&layout),
@@ -182,7 +186,13 @@ impl Gpu {
             fragment: Some(FragmentState { module: &m[10], entry_point: Some("fs"), compilation_options: Default::default(), targets: &gbuffer }),
             primitive: PrimitiveState::default(), depth_stencil: depth(true, CompareFunction::Less), multisample: MultisampleState::default(), multiview_mask: None, cache: None,
         });
+        // What is only made darker: both pictures take the same sum, which WebGL2 insists on, and the shape is multiplied by 1.
+        let darken = BlendComponent { src_factor: BlendFactor::Dst, dst_factor: BlendFactor::Zero, operation: BlendOperation::Add };
+        let darker = |format| Some(ColorTargetState { format, blend: Some(BlendState { color: darken, alpha: darken }), write_mask: ColorWrites::ALL });
+        const SKIN: [VertexAttribute; 7] = vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Snorm8x4, 4 => Snorm8x4, 5 => Unorm8x4, 6 => Uint8x4];
         let pipes = Pipes { body,
+            stream: pipe("stream", &m[11], "fs", &[inst(size_of::<Skin>(), &SKIN)], &gbuffer, depth(true, CompareFunction::LessEqual)),
+            soak: pipe("soak", &m[11], "soak", &[inst(size_of::<Skin>(), &SKIN)], &[darker(TextureFormat::Rgba8UnormSrgb), darker(TextureFormat::Rgba8Unorm)], depth(false, CompareFunction::LessEqual)),
             level: pipe("level", &m[0], "fs", &[inst(size_of::<Slab>(), &vertex_attr_array![0 => Float32x4, 1 => Float32x2, 2 => Uint8x4])], &gbuffer, depth(true, CompareFunction::LessEqual)),
             sprite: pipe("sprite", &m[1], "fs", &[inst(size_of::<Stamp>(), &vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Uint16x4, 3 => Sint16x2, 4 => Unorm8x4, 5 => Unorm8x4])], &gbuffer, depth(true, CompareFunction::LessEqual)),
             grain: pipe("grain", &m[10], "fs", &[inst(size_of::<Dot>(), &vertex_attr_array![0 => Uint16x4, 1 => Unorm8x4, 2 => Uint8x4])], &gbuffer, depth(true, CompareFunction::Less)),

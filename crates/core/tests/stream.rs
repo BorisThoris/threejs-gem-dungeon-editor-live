@@ -1,0 +1,88 @@
+//! Water that runs without end finds its own way, and what follows from where it is.
+use gem_core::land::SKY;
+use gem_core::map::*;
+use gem_core::stream::{Reach, course};
+use gem_core::{Input, World};
+use gem_matter::Stuff;
+
+fn wait(w: &mut World, secs: f32) { for _ in 0..(secs * 60.) as u32 { w.step(&Input::default()); } }
+fn tile(f: &Floor, r: &Reach) -> (i32, i32) { (r.at as i32 % f.w, r.at as i32 / f.w) }
+
+#[test]
+fn it_only_ever_goes_down_and_gets_out() {
+    for seed in 0..5 {
+        let w = World::lab_falls(seed);
+        let (f, s) = (&w.floor, &w.streams);
+        assert!(s.reaches.len() > 20 && s.falls.len() == 2, "{} reaches, {} falls", s.reaches.len(), s.falls.len());
+        for (k, r) in s.reaches.iter().enumerate() {
+            assert!(r.z > r.bed, "{r:?}");
+            // Whoever follows it comes to the end of it.
+            let (mut at, mut n) = (k, 0);
+            while let Some(to) = s.reaches[at].to { assert!(s.reaches[to as usize].z <= s.reaches[at].z + 1e-4, "uphill at {:?}", tile(f, &s.reaches[at])); at = to as usize; n += 1; assert!(n < 500, "it goes round"); }
+            let (x, y) = tile(f, &s.reaches[at]);
+            assert!([(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|d| f.tiles[((y + d.1) * f.w + x + d.0) as usize] == Tile::Void), "ends at {x},{y}");
+        }
+        for l in &s.falls { assert!(l.drop() > 3. && s.deep(f, l.lands().0, l.lands().1) > 0., "{l:?} lands on dry ground"); }
+    }
+}
+
+#[test]
+fn it_keeps_no_cell_awake_and_is_the_same_every_time() {
+    let mut w = World::lab_falls(1);
+    let (before, rev) = (w.streams.reaches.clone(), w.streams.rev);
+    wait(&mut w, 5.);
+    assert_eq!((w.pools.cells.len(), w.pools.awake(), w.streams.rev), (0, 0, rev));
+    assert_eq!(w.streams.reaches, before);
+    assert_eq!(World::lab_falls(1).streams.reaches, before);
+}
+
+#[test]
+fn a_dam_across_the_brook_sends_it_elsewhere_and_without_it_it_comes_back() {
+    let mut w = World::lab_falls(1);
+    let before = w.streams.reaches.clone();
+    let r = *before.iter().filter(|r| !r.pool && !r.top).nth(4).unwrap();
+    let (x, y) = tile(&w.floor, &r);
+    let i = w.floor.add_thing(ThingKind::Crate, x as f32 + 0.5, y as f32 + 0.5, 0).id;
+    wait(&mut w, 1.);
+    assert_ne!(w.streams.reaches, before);
+    assert!(w.streams.deep(&w.floor, x as f32 + 0.5, y as f32 + 0.5) == 0. || w.streams.reaches.iter().any(|r| r.pool && r.z > before.iter().filter(|r| r.pool).map(|r| r.z).fold(0., f32::max)));
+    w.floor.things[i].gone = true;
+    wait(&mut w, 1.);
+    assert_eq!(w.streams.reaches, before);
+}
+
+#[test]
+fn a_hollow_without_a_way_out_is_filled_to_no_more_than_its_rim() {
+    let mut f = World::lab(1).floor;
+    f.ground.fill(0.);
+    for (x, y) in [(8, 6), (9, 6), (8, 7), (9, 7), (10, 7)] { let i = (y * f.w + x) as usize; f.ground[i] = -0.5; }
+    let c = course(&f, &gem_core::stream::Spring { x: 8, y: 6, wide: 1 }, &vec![0.; f.tiles.len()]);
+    assert!(c.len() <= gem_core::tuning::stream::POOL && c.iter().all(|r| r.z <= gem_core::tuning::stream::STANDS + 1e-3));
+    assert!(f.ceil.iter().all(|c| *c < SKY));
+}
+
+#[test]
+fn whoever_stands_behind_the_fall_is_not_seen_from_the_bank() {
+    let w = World::lab_falls(1);
+    let inside = (12.5, 9.);
+    assert!(gem_core::nav::clear(&w.floor, inside.0, inside.1, 12.5, 16.5, false), "nothing solid is in the way");
+    assert!(w.veiled(inside.0, inside.1, 12.5, 16.5) && w.veiled(13.4, 16.5, 13.4, 9.2));
+    assert!(!w.veiled(9.5, 16.5, 11.5, 11.) && !w.veiled(12.5, 16.5, 12.5, 12.), "and in front of it one is");
+    // One gets there and back: from the bank into the hollow without a step on anything solid.
+    let steps = w.floor.steps((12.5, 18.5));
+    assert!(steps[w.floor.idx(inside.0, inside.1)] < 40);
+}
+
+#[test]
+fn it_is_water_to_whoever_steps_in() {
+    let mut w = World::lab_falls(1);
+    assert!(w.wades(12.5, 12.5) && !w.wades(12.5, 18.5));
+    assert!(w.stream_deep(12.5, 12.5) > 0.4 && w.stream_deep(12.5, 18.5) == 0.);
+    w.lab_pour(Stuff::Ice, 12.5, 12.5);
+    wait(&mut w, 0.1);
+    assert!(!w.wades(12.5, 12.5), "what lies on it bears a foot");
+}
+
+/// Nothing the dungeon draws has a spring in it yet, so none of this costs it anything.
+#[test]
+fn floors_below_have_none() { for d in 1..=3 { let f = Floor::generate(7, d, Options::default()); assert!(f.springs.is_empty()); } }
