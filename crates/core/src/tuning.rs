@@ -958,12 +958,12 @@ pub mod clouds {
     /// How much faster it blows up there than over the ground.
     pub const HIGHER: f32 = 1.3;
     /// How strongly the air has to rise for a cloud where none is wanted, and where the whole sky is to be one.
-    pub const BARE: f32 = 0.68;
-    pub const FULL: f32 = 0.36;
+    pub const BARE: f32 = 0.7;
+    pub const FULL: f32 = 0.27;
     /// How much the lobes stand out, and the curls on them; and how much harder a grain is held at the top than at the foot.
-    pub const LOBES: f32 = 0.62;
-    pub const CURLS: f32 = 0.12;
-    pub const HEAVES: f32 = 0.95;
+    pub const LOBES: f32 = 0.6;
+    pub const CURLS: f32 = 0.05;
+    pub const HEAVES: f32 = 1.35;
     /// Seconds in which where the air rises goes over into somewhere else.
     pub const STIRS: f64 = 900.;
     /// The same, over water and for every tile of a hill's height.

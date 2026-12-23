@@ -10,17 +10,18 @@ fn grains_at(c: vec3i) -> u32 {
 }
 /// What a cloud looks like, from the dark of a heavy underside, 0, to full sun, 1; `rim` for a thin edge before the sun.
 fn cloud_tint(v: f32, rim: f32, blight: f32) -> vec3f {
-    let dark = mix(tint(CLOUD_HEAVY, blight).rgb, tint(CLOUD_SHADE, blight).rgb, min(v * 3.6, 1.0));
+    // What is about to rain is darker than anything that is not.
+    let dark = mix(tint(CLOUD_HEAVY, blight).rgb * (1.0 - 0.45 * g.clouds.z), tint(CLOUD_SHADE, blight).rgb * (1.0 - 0.3 * g.clouds.z), min(v * 3.0, 1.0));
     return mix(mix(dark, tint(CLOUD_LIT, blight).rgb, clamp((v - 0.28) / 0.55, 0.0, 1.0)), tint(CLOUD_RIM, blight).rgb, rim);
 }
 /// Rain that hangs under a cloud far off: streaks, leaning the way the wind blows, thicker the more of it one looks through.
 fn showers(way: vec3f, under: vec3f, blight: f32, dots: f32) -> vec3f {
-    if (g.clouds.z <= 0.0 || way.z > 0.7) { return under; }
+    if (g.clouds.z <= 0.0 || way.z > 0.4) { return under; }
     let end = min((LOFT - g.eye.z) / max(way.z, 0.02), 260.0);
     let lean = g.wind.xy * 0.09;
     var much = 0.0;
     for (var k = 0; k < 10; k++) {
-        let far = 14.0 + (end - 14.0) * (f32(k) + dots) / 10.0;
+        let far = 40.0 + (end - 40.0) * (f32(k) + dots) / 10.0;
         let p = g.eye.xyz + way * far;
         // What is low has been falling for longer, and the wind has had it.
         let c = vec2i(floor((p.xy - lean * (LOFT - p.z) - g.clouds.xy) / PUFF));
@@ -28,8 +29,8 @@ fn showers(way: vec3f, under: vec3f, blight: f32, dots: f32) -> vec3f {
     }
     let to = atan2(way.y, way.x);
     let streak = noise(vec2f((to + way.z * dot(lean, vec2f(-sin(to), cos(to)))) * 110.0, way.z * 7.0 + select(g.eye.w, 0.0, g.wet.z > 0.5) * 1.4));
-    let thick = 1.0 - exp(-much / 10.0 * (end - 14.0) * 0.02 * (0.55 + 0.9 * streak));
-    return mix(under, mix(tint(CLOUD_HEAVY, blight).rgb, tint(CLOUD_SHADE, blight).rgb, 0.45), floor(thick * 8.0 + dots) / 8.0 * 0.85);
+    let thick = (1.0 - smoothstep(0.18, 0.4, way.z)) * (1.0 - exp(-much / 10.0 * max(end - 40.0, 0.0) * 0.012 * (0.55 + 0.9 * streak)));
+    return mix(under, mix(tint(CLOUD_HEAVY, blight).rgb, tint(CLOUD_SHADE, blight).rgb, 0.3) * (1.0 - 0.3 * g.clouds.z), floor(thick * 8.0 + dots) / 8.0 * 0.85);
 }
 /// The clouds in a direction, before what is behind them.
 fn clouded(way: vec3f, under: vec3f, blight: f32, dots: f32) -> vec3f {
@@ -54,7 +55,7 @@ fn clouded(way: vec3f, under: vec3f, blight: f32, dots: f32) -> vec3f {
             if (d > 0.0) {
                 let at = from_ + way * (k - sqrt(d)); let n = normalize(at - vec3f(cell) - 0.5);
                 // Whole tones, and between two of them a narrow belt where both lie mixed, by the grain's own texels.
-                let u = clamp(f32(tone - 1u) / 14.0 + 0.2 * dot(n, g.sun.xyz) - 0.06, 0.0, 1.0) * 6.0;
+                let u = clamp(f32(tone - 1u) / 14.0 + 0.13 * dot(n, g.sun.xyz) - 0.02, 0.0, 1.0) * 6.0;
                 let mixed = clamp((fract(u) - 0.5) * 2.6 + 0.5, 0.0, 1.0) > bayer3(vec3i(floor(at * 4.0 + n * 0.02)));
                 let far = near + t * PUFF;
                 // Against the sun the edge shines: where there is nothing more a little further on, its light comes through.

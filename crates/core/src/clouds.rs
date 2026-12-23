@@ -81,7 +81,7 @@ fn heaps() -> &'static [f32] {
         (0..ACROSS * ACROSS * LAYERS).map(|i| {
             let (z, x, y) = (i % LAYERS, i / LAYERS % ACROSS, i / LAYERS / ACROSS);
             let up = (z as f32 + 0.5) / LAYERS as f32;
-            (slab(100, 36, 0.4, x, y, z) - 0.5) * LOBES + (slab(200, 101, 0.9, x, y, z) - 0.5) * CURLS - up * HEAVES - 0.1 * (-up * 9.).exp()
+            (slab(100, 26, 0.3, x, y, z) - 0.5) * LOBES + (slab(200, 101, 0.9, x, y, z) - 0.5) * CURLS - up * HEAVES - 0.1 * (-up * 9.).exp()
         }).collect()
     })
 }
@@ -89,10 +89,10 @@ fn heaps() -> &'static [f32] {
 /// The grains that would hang in a column if it had time to gather them.
 fn wants(i: usize, clock: f64, cover: f32, lift: f32) -> u16 {
     let (x, y) = ((i % ACROSS) as f32, (i / ACROSS) as f32);
-    let rises = stirred(1, 8, x, y, clock, STIRS) * 0.72 + stirred(2, 21, x, y, clock, STIRS * 0.6) * 0.28;
+    let rises = stirred(1, 8, x, y, clock, STIRS) * 0.82 + stirred(2, 21, x, y, clock, STIRS * 0.6) * 0.18;
     let much = rises + lift - (BARE + (FULL - BARE) * cover);
     if much < -0.12 { return 0; }
-    heaps()[i * LAYERS..(i + 1) * LAYERS].iter().enumerate().fold(0, |bits, (z, h)| bits | ((much * 2.4 + h > 0.) as u16) << z)
+    heaps()[i * LAYERS..(i + 1) * LAYERS].iter().enumerate().fold(0, |bits, (z, h)| bits | ((much * 3. + h > 0.) as u16) << z)
 }
 
 /// Parts of water in the unseen air for a sky as covered as this: always enough to make those clouds of, and to load them.
