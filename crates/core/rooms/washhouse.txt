@@ -4,7 +4,7 @@ suits Cistern,Stone,Bone
 rare 0.2
 # Two at least, each a push away from somebody, and not so near each other that one shove has both.
 put Tub 2..3, near sleeper 2, apart 2.2, as tubs
-lie water 10, near sleeper 1, within 0..3 tubs, as wet
+lie water 30, near sleeper 1, within 0..3 tubs, as wet
 put Table, by wall, near tubs 2
 put Bones, near wet 1.5, maybe
 clad sleeper near tubs

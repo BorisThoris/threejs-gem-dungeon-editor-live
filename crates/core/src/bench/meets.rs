@@ -35,8 +35,8 @@ impl Leaf for Meets {
     fn turn(&mut self, w: &mut World, row: usize, by: i32) {
         let n = Stuff::ALL.len();
         match row {
-            0 => { turn(&mut self.a, by, n); if self.a == self.b { turn(&mut self.a, by, n); } }
-            1 => { turn(&mut self.b, by, n); if self.a == self.b { turn(&mut self.b, by, n); } }
+            0 => turn(&mut self.a, by, n),
+            1 => turn(&mut self.b, by, n),
             _ => {
                 let (a, b) = self.pair();
                 let now = self.now(w).map(|m| m.0);

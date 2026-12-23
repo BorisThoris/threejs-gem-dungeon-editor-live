@@ -40,7 +40,8 @@ fn under(f: Figure) -> &'static [u16] {
 
 /// What a body stands in that heats it, and how far up.
 #[derive(Clone, Copy)]
-pub(crate) struct Fierce { up: f32 }
+pub(crate) struct Fierce { up: f32, /// How much less of it there is at the top, 0 to 1.
+    fades: f32 }
 /// What came of it.
 #[derive(Default)]
 pub(crate) struct Soaked { /// The share of a whole suit that sears what is under it, counted by how hot it is.
@@ -56,7 +57,7 @@ impl World {
     /// Standing in water, and not on the ice over it.
     pub fn wades(&self, x: f32, y: f32) -> bool { self.floor.tile(x, y) == Tile::Water && self.pools.at(x, y).is_none() }
     pub(crate) fn fierce(&self, x: f32, y: f32) -> Option<Fierce> {
-        if self.hot(x, y) { Some(Fierce { up: FLAMES }) } else if self.pools.at(x, y).is_some_and(|(s, _)| sears(s)) { Some(Fierce { up: STEEPS }) } else { None }
+        if self.hot(x, y) { Some(Fierce { up: FLAMES, fades: 0. }) } else if self.pools.at(x, y).is_some_and(|(s, _)| sears(s)) { Some(Fierce { up: STEEPS, fades: 0. }) } else { None }
     }
 
     pub(crate) fn heat_step(&mut self) {
@@ -69,8 +70,9 @@ impl World {
             if !parts(m.kind) { continue; }
             let low = m.h < 0.4;
             let by = if low { self.fierce(m.x, m.y) } else { None };
+            let by = if m.stoked() { Some(Fierce { up: crate::tuning::crown::STOKED, fades: crate::tuning::crown::FADES }) } else { by };
             if by.is_none() && m.body.warm == 0 && m.body.hot == 0 { continue; }
-            if low && self.doused_at(m.x, m.y) && self.quench(&mut m.body, m.x, m.y, m.h + 0.6) { continue; }
+            if low && (self.doused_at(m.x, m.y) || self.crown_wet(m)) && self.quench(&mut m.body, m.x, m.y, m.h + 0.6) { continue; }
             let f = m.figure();
             if m.body.skin.is_empty() { m.body = Body::of(f, true, m.body.rev); }
             let mut pose = std::mem::take(&mut self.sim.pose);
@@ -118,7 +120,7 @@ impl World {
             let slot = &p.slots[i];
             let high = if by.is_some() || h >= SEARING as f32 { pose[slot.part as usize].put(slot.at).2 } else { 0. };
             match by {
-                Some(k) if high < k.up => h += (ALIGHT as f32 - h) * (w.takes * secs).min(1.),
+                Some(k) if high < k.up => h += (ALIGHT as f32 * (1. - k.fades * high / k.up) - h) * (w.takes * secs).min(1.),
                 _ => h -= (h * w.takes * COOLS * secs).max(0.5),
             }
             let heat = h.round().clamp(0., ALIGHT as f32) as u8;

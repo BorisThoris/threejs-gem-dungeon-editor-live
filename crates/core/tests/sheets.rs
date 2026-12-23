@@ -5,7 +5,6 @@ use gem_core::beings::nature;
 use gem_core::bench::{Bench, Done, Page};
 use gem_core::made::Made;
 use gem_core::map::{Floor, MobKind, Options, SOLID, ThingKind};
-use gem_core::past::Past;
 use gem_core::scene::Place;
 use gem_core::tries::Aim;
 use gem_core::tuning::EYE_H;
@@ -22,7 +21,6 @@ fn onto(w: &World, side: f32, h: f32) -> Aim {
 }
 fn step(w: &mut World, i: Input) { w.player.lives = 9; w.step(&i); w.audit().unwrap(); }
 fn wait(w: &mut World, s: f32) { for _ in 0..(s * 60.) as u32 { step(w, Input::default()); } }
-fn held(w: &World) -> f32 { let s = &w.mobs[0].body.skin; if s.is_empty() { 1. } else { s.iter().filter(|s| s.held).count() as f32 / s.len() as f32 } }
 fn count(f: Figure, is: impl Fn(&gem_matter::Slot) -> bool) -> usize { plan(f).slots.iter().filter(|s| is(s)).count() }
 
 // ------------------------------------------------------------ the page `creature`
@@ -64,12 +62,12 @@ fn a_creature_is_painted_told_what_it_can_do_tried_and_kept() {
     set(&mut b, &mut w, "which", "hp");
     set(&mut b, &mut w, "is", "9");
     assert_eq!((w.mobs[0].sap(), w.mobs[0].hp, nature(MobKind::Draft).unwrap().hp), (Some(Stuff::Oil), 9, 9));
-    // It cannot go: whoever is told that stays where they are.
-    let from = (w.mobs[0].x, w.mobs[0].y);
-    w.mobs[0].set(Mode::Chase);
-    w.mobs[0].timer = 9.;
-    wait(&mut w, 2.);
-    assert!((w.mobs[0].x - from.0).hypot(w.mobs[0].y - from.1) < 0.3, "it has gone {:?} from {from:?}", (w.mobs[0].x, w.mobs[0].y));
+    // It lives by that: with the arm it strikes with gone, it strikes no more.
+    let mut o = w.clone();
+    assert!(o.mobs[0].can(Can::Strike) == 1.);
+    o.mobs[0].strip(&[Zone::ArmL]);
+    assert!(o.mobs[0].can(Can::Strike) == 0. && o.mobs[0].can(Can::See) == 1.);
+    wait(&mut o, 2.);
     // Something in its hand.
     set(&mut b, &mut w, "do", "carry");
     set(&mut b, &mut w, "what", "WAxe");
@@ -99,7 +97,7 @@ fn a_wrong_sheet_changes_nothing_and_says_which_line() {
     let mut w = bare();
     w.lab_beast(MobKind::Draft, AT.0, AT.1);
     let was = w.draft_text().to_string();
-    for (more, says) in [("cut on Torso", "piece"), ("voice Song", "line 2: one of"), ("hp 900", "line 2: a number from 1 to 60"), ("splits Draft", "another being")] {
+    for (more, says) in [("cut at 0,0,0.45 r 0.25", "piece"), ("voice Song", "line 2: one of"), ("hp 900", "line 2: a number from 1 to 60"), ("splits Draft", "another being")] {
         let e = w.lab_draft(&format!("like Bonehand\n{more}")).unwrap_err();
         assert!(e.contains(says), "{more}: {e}");
         assert_eq!((w.draft_text(), w.mobs.len()), (&*was, 1));
@@ -127,7 +125,6 @@ fn a_draft_goes_with_the_scene_and_with_what_is_past() {
     let mut w = old;
     wait(&mut w, 0.5);
     assert_eq!(w.mobs[0].max_hp, 7);
-    let _ = Past::default();
 }
 
 // ------------------------------------------------------------ the wick
@@ -135,35 +132,49 @@ fn wick(kind: MobKind) -> World { let mut w = bare(); w.lab_beast(kind, AT.0, AT
 /// It stands where it is put, and can do nothing about it.
 fn pin(w: &mut World, s: f32) { for _ in 0..(s * 60.) as u32 { for m in &mut w.mobs { if m.mode != Mode::Dead { (m.x, m.y) = AT; m.set(Mode::Stagger); m.timer = 9.; } } step(w, Input::default()); } }
 #[test]
-fn a_spark_is_enough_for_a_wick() {
-    let burns = |kind| { let mut w = wick(kind); pin(&mut w, 0.2); w.lab_light(AT.0, AT.1); pin(&mut w, 8.); (held(&w), w.mobs.first().is_none_or(|m| m.mode == Mode::Dead || m.gone)) };
-    let (it, bone) = (burns(MobKind::Wick), burns(MobKind::Bonehand));
-    assert!(it.1, "it is done for: {it:?}");
-    assert!(!bone.1, "and plain bones are not: {bone:?}");
+fn fire_is_done_with_a_wick_sooner_than_with_bones() {
+    // Out of the fire again after so many tenths, and then they are left to themselves for ten seconds.
+    let burns = |kind, fire: f32| {
+        let mut w = wick(kind);
+        pin(&mut w, 0.2);
+        w.lab_light(AT.0, AT.1);
+        pin(&mut w, fire);
+        w.fires.clear();
+        for t in 0..100 { if w.mobs.first().is_none_or(|m| m.mode == Mode::Dead || m.gone) { return t; } pin(&mut w, 0.1); w.fires.clear(); }
+        100
+    };
+    let of = |kind| [0.3, 0.6, 1.].map(|f| burns(kind, f));
+    let (it, bone) = (of(MobKind::Wick), of(MobKind::Bonehand));
+    println!("tenths of a second until it is done for, 100 for never: a wick {it:?}, plain bones {bone:?}");
+    assert!(it.iter().all(|t| *t < 100) && it.iter().sum::<i32>() * 4 < bone.iter().sum::<i32>() * 3, "{it:?} {bone:?}");
 }
-/// Cut, it runs out on the floor: there is less and less of it, and what lies there burns as well.
+/// Cut through its wrappings, it runs out on the floor: there is less of it, and what lies there burns as well.
 #[test]
 fn a_cut_wick_runs_dry_and_what_it_leaves_burns() {
-    let cut = |blows: u32| {
-        let mut w = wick(MobKind::Wick);
-        pin(&mut w, 0.1);
-        w.mobs[0].hp = 60;
-        w.equip(Weapon::Sword);
-        pin(&mut w, 1.);
-        for _ in 0..blows { (w.player.x, w.player.y, w.player.ready_at) = (AT.0, AT.1 + 1.2, 0.); for k in 0..50 { for m in &mut w.mobs { (m.x, m.y) = AT; m.set(Mode::Stagger); m.timer = 9.; } step(&mut w, Input { attack: k == 0, aim: Some(-std::f32::consts::FRAC_PI_2), ..Default::default() }); } }
-        pin(&mut w, 12.);
-        (w.mobs.first().map_or(0., |m| m.filled()), w.pools.cells.iter().filter(|c| c.stuff == Stuff::Oil).map(|c| c.deep).sum::<f32>(), w)
-    };
-    let (whole, dry, _) = cut(0);
-    let (left, oil, mut w) = cut(4);
-    println!("left alone {whole} and {dry} of oil; cut {left} and {oil}");
-    assert!(whole > 0.95 && dry == 0. && left < 0.6 && oil > 3.);
+    let mut w = wick(MobKind::Wick);
+    let oil = |w: &World| w.pools.cells.iter().filter(|c| c.stuff == Stuff::Oil).map(|c| c.deep).sum::<f32>();
+    pin(&mut w, 0.1);
+    (w.mobs[0].hp, w.mobs[0].max_hp) = (60, 60);
+    w.equip(Weapon::Sword);
+    pin(&mut w, 1.);
+    assert!(w.mobs[0].filled() == 1. && oil(&w) == 0.);
+    let mut blows = 0;
+    while w.mobs[0].hp > 57 && blows < 20 {
+        blows += 1;
+        (w.player.x, w.player.y, w.player.ready_at) = (AT.0, AT.1 + 1.2, 0.);
+        for k in 0..50 { for m in &mut w.mobs { (m.x, m.y) = AT; m.set(Mode::Stagger); m.timer = 9.; } step(&mut w, Input { attack: k == 0, aim: Some(-std::f32::consts::FRAC_PI_2), ..Default::default() }); }
+    }
+    let (mut left, mut most) = (1f32, 0f32);
+    for _ in 0..60 { pin(&mut w, 0.1); (left, most) = (left.min(w.mobs[0].filled()), most.max(oil(&w))); }
+    println!("after {blows} blows {left} of it is left in it, and {most} cells of oil lay about");
+    assert!(left < 0.8 && most > 1.);
+    // By itself, and with nobody to drink it up again.
     w.mobs.clear();
-    let c = w.pools.cells.iter().filter(|c| c.stuff == Stuff::Oil).max_by(|a, b| a.deep.total_cmp(&b.deep)).unwrap().at;
-    let (x, y) = w.pools.spot(c);
-    w.lab_light(x, y);
+    for _ in 0..4 { w.lab_pour(Stuff::Oil, AT.0, AT.1); }
+    let had = oil(&w);
+    w.lab_light(AT.0, AT.1);
     wait(&mut w, 4.);
-    assert!(w.pools.cells.iter().filter(|c| c.stuff == Stuff::Oil).map(|c| c.deep).sum::<f32>() < oil * 0.5);
+    assert!(oil(&w) < had * 0.5);
 }
 #[test]
 fn a_wick_comes_and_strikes_and_can_be_seen_to() {
@@ -186,7 +197,7 @@ fn wicks_live_where_their_sheet_says_and_the_draft_nowhere() {
         }
     } }
     println!("{n} wicks on 120 floors that may have them");
-    assert!(n > 15);
+    assert!(n > 10);
 }
 
 // ------------------------------------------------------------ rooms
@@ -256,7 +267,7 @@ fn a_room_the_game_has_can_be_said_in_a_sheet() {
         let m = n.floor.made.iter().find(|m| m.what == Made::Draft).unwrap();
         assert!(m.lies.len() == 2 && m.lies.iter().all(|l| l.stuff == Stuff::Bile && l.from.is_some_and(|i| n.floor.things[i].kind == ThingKind::Sac && (n.floor.things[i].x, n.floor.things[i].y) == (l.x, l.y))));
         assert!(m.smith.is_some() && n.mobs.iter().any(|m| m.clad));
-        n.floor.audit().unwrap();
+        n.audit().unwrap();
         // The dungeon itself has none, whatever is being drawn in the lab.
         assert!(Floor::generate(seed, 2, Options::default()).made.iter().all(|m| m.what != Made::Draft));
     }

@@ -11,7 +11,7 @@ fn counted(t: &str, from: &str, each: &str) -> (usize, usize) {
     let i = t.find(from).unwrap() + from.len();
     let n = t[i..].chars().take_while(char::is_ascii_digit).collect::<String>().parse().unwrap();
     let a = i + t[i..].find('=').unwrap();
-    let e = a + t[a..].find("];").unwrap_or_else(|| t[a..].find("] }").unwrap());
+    let e = a + ["];", "] }", "\n}"].iter().filter_map(|c| t[a..].find(c)).min().unwrap();
     (n, t[a..e].matches(each).count())
 }
 fn whole(t: &str) -> bool { t.matches(['{', '(', '[']).count() == t.matches(['}', ')', ']']).count() }

@@ -133,7 +133,7 @@ impl World {
         let one = |k: &str| words.iter().find(|w| w.0 == k).map(|w| w.1);
         let (seed, at) = (one("seed")?.parse().ok()?, Place::named(one("at")?)?);
         // Its room is drawn as it says, so that comes before the room.
-        if let Some(t) = one("room") { crate::plans::show(Some(Box::leak(Box::new(crate::plans::read(&t.replace('~', " ").replace('|', "\n")).ok()?)))); } else if at == Place::Made(Made::Draft) { crate::plans::show(None); }
+        if let Some(t) = one("room") { crate::plans::show(Some(Box::leak(Box::new(crate::plans::read(&(t.replace('~', " ").replace('|', "\n") + "\n")).ok()?)))); } else if at == Place::Made(Made::Draft) { crate::plans::show(None); }
         let mut w = World::lab_at(seed, at);
         let mut rows = None;
         for t in words.iter().filter(|w| w.0 == "row") { let v: Vec<&str> = t.1.split(',').collect(); let [s, n, to] = v[..] else { return None }; rows = trial::with(rows, stuff(s)?, trial::Number::named(n)?, to.parse().ok()?); }
@@ -141,7 +141,7 @@ impl World {
         w.sim.trial = rows;
         w.sim.room = one("room").and_then(|_| crate::plans::of(Made::Draft));
         let _rows = trial::read(rows);
-        if let Some(t) = one("draft") { w.lab_draft(&t.replace('~', " ").replace('|', "\n")).ok()?; }
+        if let Some(t) = one("draft") { w.lab_draft(&(t.replace('~', " ").replace('|', "\n") + "\n")).ok()?; }
         w.shown();
         w.mobs.clear();
         w.pools = crate::wet::Pools::dry(&w.floor, w.pools.rev);

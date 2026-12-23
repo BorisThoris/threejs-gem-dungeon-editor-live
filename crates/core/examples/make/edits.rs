@@ -221,7 +221,9 @@ impl Src {
         if of.is_empty() && met.is_empty() { return Err("that is the bank as it is".into()); }
         for s in &of {
             let t = self.file(BANK)?;
-            let i = once(t, &format!("            Stuff::{s:?} => const {{"))? + 12;
+            let f = once(t, "pub const fn written(self)")?;
+            let is = format!("            Stuff::{s:?} => const {{");
+            let i = f + t[f..].find(&is).ok_or(format!("{BANK}: there is no row for {s:?}"))? + 12;
             let e = closes(t, i + t[i..].find('{').expect("it is what was looked for")).ok_or("it never closes")?;
             t.replace_range(i..e + 2, &trial::printed(rows, *s));
         }

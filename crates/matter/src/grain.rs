@@ -131,7 +131,7 @@ pub fn blueprint(f: Figure) -> Blueprint {
                 plate.push(if p.worn { gi as u16 + 1 } else { 0 });
                 let at = if let Shape::Cloth(_) = p.shape { at } else { at - n * (-m.dist(at - n * deep, &list).0).clamp(0., deep) };
                 let (part, own) = place(p, first[i], p.r.back(at - p.t));
-                slots.push(Slot { part, at: own * k, normal: p.r.back(n), rgb, stuff: p.mat.stuff.or_else(|| stuff_of(p.mat.ramp)).unwrap_or(solid), glow: (p.mat.glow * 255.) as u8, zone: p.zone, worn: p.worn });
+                slots.push(Slot { part, at: own * k, normal: p.r.back(n), rgb, stuff: p.mat.stuff.or_else(|| stuff_of(p.mat.ramp)).unwrap_or(solid), glow: (p.mat.glow * 255.) as u8, zone: p.zone, worn: p.worn, over: p.over });
             }
         }
     }
@@ -198,7 +198,7 @@ fn dots(m: &Model, all: &[u16], k: f32, first: &[usize], slots: &mut Vec<Slot>, 
             let o = |i: i32| ((i as f32 + 0.5) / n as f32 * 2. - 1.) * half;
             let at = c + x * o(j % n) + y * o(j / n) + d.n * 0.012;
             let (part, own) = place(p, first[i], p.r.back(at - p.t));
-            slots.push(Slot { part, at: own * k, normal: p.r.back(d.n), rgb: bytes(d.rgb), stuff: if d.glow > 0.5 { if d.rgb & 255 > (d.rgb >> 16) { Stuff::Ether } else { Stuff::Ember } } else { stuff_of(p.mat.ramp).unwrap_or(Stuff::Ash) }, glow: (d.glow * 255.) as u8, zone: p.zone, worn: p.worn });
+            slots.push(Slot { part, at: own * k, normal: p.r.back(d.n), rgb: bytes(d.rgb), stuff: if d.glow > 0.5 { if d.rgb & 255 > (d.rgb >> 16) { Stuff::Ether } else { Stuff::Ember } } else { stuff_of(p.mat.ramp).unwrap_or(Stuff::Ash) }, glow: (d.glow * 255.) as u8, zone: p.zone, worn: p.worn, over: p.over });
             spots.push(at);
             plate.push(if p.worn { gi + 1 } else { 0 });
         }
@@ -380,7 +380,8 @@ pub(crate) fn neighbours(spots: &[V], plate: &[u16], gap: f32) -> Vec<[u16; 6]> 
         if pieces.len() < 2 { if dressed { return near; } dressed = true; continue; }
         let mut pieces: Vec<Vec<usize>> = pieces.into_values().collect();
         pieces.sort_by_key(|p| (p.len(), p[0]));
-        pieces.pop();
+        // The rest reach for the body, even where what it wears is more than it.
+        if dressed && plate.iter().any(|p| *p > 0) { pieces.retain(|p| p.iter().all(|&i| plate[i] > 0)); } else { pieces.pop(); }
         for piece in pieces {
             let own = top(&mut root, piece[0]);
             let mut best = (f32::MAX, 0, 0);

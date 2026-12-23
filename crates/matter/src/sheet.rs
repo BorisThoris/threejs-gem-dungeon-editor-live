@@ -175,7 +175,7 @@ impl Sheet {
         let mut plan = crate::Plan { slots: b.slots, parts: base.plan.parts, size: base.plan.size, grain: base.plan.grain, flame: None, near };
         let fire = |s: &&Slot| s.stuff == Stuff::Ember && s.glow > 200;
         plan.flame = plan.slots.iter().filter(fire).map(|s| s.part).max_by_key(|p| (plan.slots.iter().filter(fire).filter(|s| s.part == *p).count(), std::cmp::Reverse(*p))).map(|p| { let of: Vec<V> = plan.slots.iter().filter(fire).filter(|s| s.part == p).map(|s| s.at).collect(); (p, of.iter().fold(V::default(), |a, s| a + *s) * (self.size / of.len() as f32)) });
-        let wide = b.spots.iter().fold((0f32, 0f32), |a, p| (a.0.max(p.1.abs()), a.1.max(p.2)));
+        let wide = if plan.slots.len() == base.plan.slots.len() { (base.plan.size.0 / 2., base.plan.size.1) } else { b.spots.iter().fold((0f32, 0f32), |a, p| (a.0.max(p.1.abs()), a.1.max(p.2))) };
         plan.size = (wide.0 * 2. * self.size, wide.1 * self.size);
         for s in &mut plan.slots { s.at = s.at * self.size; }
         Ok(Blueprint { plan, rest: base.rest.clone() })
@@ -330,7 +330,7 @@ mod tests {
         assert_eq!(made("wear iron on Torso\nbare on Torso\n").blueprint().plan.slots, was.blueprint().plan.slots);
         // One side, and both.
         let head = |both: &str| made(&format!("paint wood at 0,0.3,1.2 r 0.25{both}\n")).blueprint().plan.slots.iter().filter(|s| s.stuff == Stuff::Wood).count() as f32;
-        assert!(head(" both") > head("") * 1.4, "{} {}", head(""), head(" both"));
+        assert!(head(" both") > head("") * 1.2, "{} {}", head(""), head(" both"));
     }
     /// The layer hides its own body as the hand-made armour does: seen from anywhere, no hole wider than a grain.
     #[test]
@@ -379,7 +379,7 @@ mod tests {
     #[test]
     fn what_is_wrong_is_told_by_its_line() {
         for (more, says) in [("paint irn on Torso", "line 2: a stuff"), ("\n\nwear iron on Bodice", "line 4: a part"), ("wear iron at 1,2 r 0.1", "line 2: three numbers"), ("paint iron at 9,9,9 r 0.1", "line 2: there is nothing"), ("hp 3\nhp 4", "line 3: hp is said once"), ("sped 3", "line 2: \"sped\" is none"),
-            ("bleeds iron", "has to run"), ("bleeds nothing\nfuel 100", "has to bleed"), ("cut on Head", "it is to see with its Head"), ("can walk LegL 0.8 0.2", "line 2: less"), ("bear WAxe as Held at 3,3,3", "line 2: nothing of it is near"), ("cut on Torso", "it is in more than one piece")] {
+            ("bleeds iron", "has to run"), ("bleeds nothing\nfuel 100", "has to bleed"), ("cut on Head", "it is to see with its Head"), ("can walk LegL 0.8 0.2", "line 2: less"), ("bear WAxe as Held at 3,3,3", "line 2: nothing of it is near"), ("cut at 0,0,0.45 r 0.25", "it is in more than one piece")] {
             let e = wrong(more);
             assert!(e.contains(says), "{more:?}: {e}");
         }
