@@ -100,15 +100,15 @@ pub fn chunk(seed: u32, depth: u32, what: &[i32]) -> World {
     w
 }
 
-/// A creature, awake, or a thing, three steps off in the Assay Room and nobody else there.
+/// A creature, awake, four steps off, or a thing, three, in the Assay Room and nobody else there.
 pub fn show(name: &str) -> World {
     let put = puts().find(|p| p.0.eq_ignore_ascii_case(name)).unwrap_or_else(|| wrong(format!("nothing called {name}"))).1;
     let mut w = World::lab(5);
     w.mobs.clear();
-    let (x, y) = (9.5, 7.5);
+    let (x, y, far) = (9.5, 10.5, if matches!(put, Put::Mob(..)) { 4. } else { 3. });
     (w.player.x, w.player.y, w.player.px, w.player.py) = (x, y, x, y);
     let eye = V(x, y, gem_core::tuning::EYE_H);
-    let to = Aim { eye, dir: V(0., -1., 0.), spot: (x, y - 3.), room: Some((x, y - 3.)) };
+    let to = Aim { eye, dir: V(0., -1., 0.), spot: (x, y - far), room: Some((x, y - far)) };
     if let Err(e) = w.lab_do(|w| w.lab_put(put, true, &to)) { wrong(format!("{name}: {e}")); }
     w
 }
