@@ -216,6 +216,8 @@ None of these were written as such:
 A step of the rules has 16.7 ms, and on the web shares it with the picture on one thread. `cargo run -p gem_core --release
 --example cost` fills the Assay Room until nothing more fits and prints this; `--slow` names the worst steps.
 
+The world goes in steps of a sixtieth of a second, whatever the machine draws. A blow holds it for a number of those steps, not of frames, so a fight lasts as long at fifteen frames a second as at sixty. What is left of a long frame after a hold is played, to the nearest step. After a stall at most a tenth of a second is made up, and nothing is owed after that. A press that falls between two steps, or into a hold, is done at the next step, once.
+
 | scene (23 December 2026, Ryzen 9 9950X3D, native, commit 858c5c3d) | median ms | 99th | worst |
 |---|---|---|---|
 | eight guards in armour, being cut | 0.10 | 0.38 | 1.0 |
