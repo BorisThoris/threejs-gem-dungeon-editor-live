@@ -420,7 +420,7 @@ mod tests {
         use crate::gpu::Globals;
         use std::mem::offset_of;
         macro_rules! at { ($($f:ident),+) => { vec![$((stringify!($f).trim_end_matches('_'), offset_of!(Globals, $f))),+] } }
-        let ours = at!(eye, right, up, fwd, size, scr, out, amb, low, high, post, hand_dir, hand_color, movers, wet, air, sun, sunlight, fill, zenith, horizon, disc, moon, wind, fall, soak, warmth, fair, ill, omens, falls);
+        let ours = at!(eye, right, up, fwd, size, scr, out, amb, low, high, post, hand_dir, hand_color, movers, wet, air, sun, sunlight, fill, zenith, horizon, disc, moon, under, wind, fall, soak, warmth, fair, ill, omens, falls);
         let module = naga::front::wgsl::parse_str(include_str!("shaders/common.wgsl")).unwrap();
         let (members, span) = module.types.iter().find_map(|(_, t)| match &t.inner { naga::TypeInner::Struct { members, span } if t.name.as_deref() == Some("Globals") => Some((members, *span)), _ => None }).unwrap();
         let theirs: Vec<(&str, usize)> = members.iter().map(|m| (m.name.as_deref().unwrap().trim_end_matches('_'), m.offset as usize)).collect();
