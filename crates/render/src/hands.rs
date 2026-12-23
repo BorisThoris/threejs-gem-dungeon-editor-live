@@ -95,8 +95,9 @@ impl Hands {
         let lit = p.blade_lit_until > time && !gun;
         out.held(f, self.arm(f, (!gun).then_some(weapon), &p.gear, bled), act, u, V(0., (bx + sway.0) * k, -(by + breath + sway.1 + sink) * k - low - sag), cam, if lit { 0.1 } else { 0. }, if gun { 0. } else { p.blade_heat(time) });
 
-        // The lantern hangs from the other hand and swings a little behind it. A shove needs that hand.
-        self.lamp += ((if p.lamp_up && !shoving && p.act != Act::Dead { p.raise.clamp(0.12, 1.) } else { 0. }) - self.lamp).clamp(-dt * 6., dt * 6.);
+        // The lantern hangs from the other hand and swings a little behind it. A shove needs that hand, and so does loading a gun.
+        let busy = shoving || gun && act == Do::Open;
+        self.lamp += ((if p.lamp_up && !busy && p.act != Act::Dead { p.raise.clamp(0.12, 1.) } else { 0. }) - self.lamp).clamp(-dt * 6., dt * 6.);
         if self.lamp > 0. {
             let (act, u) = if self.lamp < 1. { (Do::Cast, smooth(self.lamp)) } else { (Do::Idle, (self.still / span(Figure::ArmLantern, Do::Idle).0.max(0.1)).fract()) };
             let shift = V(0., (-bx * 0.7 + sway.0 * 1.25) * k, -(-by * 0.6 + breath * 0.7 + sway.1 * 1.2 + sink) * k);
