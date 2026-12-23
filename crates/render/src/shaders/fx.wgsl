@@ -47,7 +47,7 @@ fn gap(a: f32, b: f32) -> f32 { let d = fract((a - b) / TAU + 0.5) - 0.5; return
 
 @fragment fn fs(m: Mid) -> @location(0) vec4f {
     let px = vec2i(m.clip.xy);
-    let light = textureLoad(t2, px, 0).rgb * g.out_.y;
+    let light = light_at(px).rgb * g.out_.y;
     let far = far_of(textureLoad(t1, px, 0));
     let time = g.eye.w;
     let screen_dots = bayer(px);

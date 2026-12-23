@@ -41,7 +41,7 @@ fn slab(u: i32, v: i32) -> Cut {
     let mut edge = x.min(y).min(r).min(t);
     let near = (x > r) as i32 + 2 * (y > t) as i32;
     if edge > 0 && ((x.min(r) + y.min(t)) as f32) < 2.4 + 1.8 * dice(id as i32, near, 302) { edge -= 1; }
-    Cut { stone: id as u16, edge, hair: false, out: 0., up: 0. }
+    Cut { stone: id as u16, edge, hair: false }
 }
 /// A flat stone: its own tone and tilt, worn, pitted and cracked.
 fn trodden(s: &Cut, u: i32, v: i32, of: Of) -> Bit {
@@ -57,7 +57,7 @@ fn trodden(s: &Cut, u: i32, v: i32, of: Of) -> Bit {
 fn cobbles(u: i32, v: i32, n: i32, seed: u32, of: Of) -> Bit {
     let (id, edge) = heap(u, v, n, n, seed);
     let e = if edge < 0.6 { 0 } else if edge < 1.6 { 1 } else { 2 };
-    trodden(&Cut { stone: id, edge: e, hair: false, out: 0., up: 0. }, u, v, of)
+    trodden(&Cut { stone: id, edge: e, hair: false }, u, v, of)
 }
 /// Planks that lie east to west, `wide` grains across.
 fn planks(u: i32, v: i32, wide: i32, seed: u32) -> Bit {

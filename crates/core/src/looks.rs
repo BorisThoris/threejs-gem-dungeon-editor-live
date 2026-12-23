@@ -14,7 +14,6 @@ impl Floor {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
 
     #[test]
     fn a_wall_looks_like_the_room_before_it() {

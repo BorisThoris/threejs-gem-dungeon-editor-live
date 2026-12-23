@@ -185,7 +185,7 @@ struct Bit { of: Of, stone: u16, high: f32, tone: f32 }
 
 /// The stone at a place of a wall of dressed blocks: which it is, and how far in from its edges, 0 being the joint.
 struct Cut { stone: u16, edge: i32, /// Between two blocks that look like one stone.
-    hair: bool, out: f32, up: f32 }
+    hair: bool }
 
 /// Every fourth tile a pier of blocks stands a little proud.
 fn pier(block: i32) -> bool { (block.rem_euclid(ROUND / BLOCK) & 7) >> 1 == 1 }
@@ -226,8 +226,7 @@ fn cut(u: i32, v: i32, how: i32) -> Cut {
     let corner = (l.min(r) + d.min(t)) as f32;
     let near = (l > r) as i32 + 2 * (d > t) as i32;
     if edge > 0 && corner < if how == 2 { 4.2 } else { 2.4 } + 1.8 * dice(id as i32 + part as i32, near, 5) { edge -= 1; }
-    let (out, up) = if proud { (3., 0.45) } else if how == 0 && c == PLINTH { (2., 0.1) } else { (0., 0.) };
-    Cut { stone: id + part, edge, hair: wide > BLOCK && x == BLOCK, out, up }
+    Cut { stone: id + part, edge, hair: wide > BLOCK && x == BLOCK }
 }
 
 fn bit(side: Side, look: usize, u: i32, v: i32, deep: Deep) -> Bit {

@@ -8,8 +8,6 @@ use super::*;
 const BAY: i32 = 96;
 /// Where a pier begins in its bay, how wide its short stones are, and how much further its long ones reach on either side.
 const PIER: (i32, i32, i32) = (24, 24, 5);
-/// How near an upright joint may come to one in the course below.
-pub(super) const BOND: i32 = 6;
 
 /// The stone at a place: which one, where in it from its lower left, how big it is.
 #[derive(Clone, Copy)]
@@ -225,6 +223,8 @@ pub(super) fn ceiling(u: i32, v: i32) -> Bit {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// How near an upright joint may come to one in the course below.
+    const BOND: i32 = 6;
 
     #[test]
     fn courses_are_bonded() {

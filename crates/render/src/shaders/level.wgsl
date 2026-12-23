@@ -1,7 +1,7 @@
 // The floor itself: walls, paving, ceilings and water, one instance per rectangle, built once.
 struct In {
     @location(0) pos: vec4f, @location(1) size: vec2f, // w: height of the ground the wall stands on
-    @location(2) meta_: vec4u, // kind (0 floor, 1 ceiling, 2..5 wall facing east, south, west, north, 6 water) + 16 for a wall in standing water + 32 for a layer of wood, layer, neighbours
+    @location(2) meta_: vec4u, // kind (0 floor, 1 ceiling, 2..5 wall facing east, south, west, north, 6 water) + 16 for a wall in standing water + 32 for a layer of wood, layer, neighbours, of a ceiling: 255 broken open, or 1 to 200 how much is asked of it
 }
 struct Mid {
     @builtin(position) clip: vec4f, @location(0) at: vec3f, @location(1) uv: vec2f,
@@ -132,6 +132,12 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
             if (k > 0.0) { color = mix(color, RIME * ao, 0.55); }
         }
     }
+    // Over a hole in the roof is what the house stands under: rough, and next to black.
+    if (kind == 1u && m.meta_.w == 255u) {
+        let p = floor(m.at.xy * GRAINS);
+        color *= 0.1 + 0.22 * floor(noise(p * 0.17) * 4.0) / 4.0; gloss = 0.0; glow = 0.0;
+        n = normalize(n + vec3f(noise(p * 0.3) - 0.5, noise(p * 0.3 + 9.0) - 0.5, 0.0) * 1.6);
+    }
     color *= ao;
     if (water) {
         let q = floor(m.at.xy * PPU) / PPU * vec2f(2.1, 2.9);
@@ -187,6 +193,11 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
             }
         }
     }
+    // The lens has it: each bay by what is asked of it, with the joints between them dark.
+    if (kind == 1u && m.meta_.w > 0u && m.meta_.w <= 200u) {
+        let k = f32(m.meta_.w) / 200.0;
+        color = to_linear(asked(k)) * select(0.35, 1.0, min(min(l, r), min(u, d)) > 0.04); marked = true; glow = 1.0;
+    }
     if (kind != 1u && !water) {
         // On the floor by where it is, up a wall by what grows at its foot, as high as that is thick.
         var v = grown(m.at.xy, m.at.xy, 0.0, color, ao);
@@ -214,6 +225,12 @@ fn charred(q: vec2f, much: f32) -> vec4f {
     // Each scale is a little pillow: light along two of its sides.
     let edge = i.x < 2.0 || (i.y >= 1.0 && i.y < 2.0);
     return vec4f(vec3f(0.021, 0.02, 0.025) * (0.6 + 0.8 * hash(scale)) * select(0.7, 1.9, edge), 0.2);
+}
+/// `ramp` in lens.rs: 0 blue, through green and yellow, 1 red.
+fn asked(k: f32) -> vec3f {
+    var s = array<vec3f, 5>(vec3f(0.14, 0.27, 0.75), vec3f(0.12, 0.67, 0.75), vec3f(0.27, 0.82, 0.31), vec3f(1.0, 0.82, 0.16), vec3f(1.0, 0.16, 0.12));
+    let u = clamp(k, 0.0, 1.0) * 4.0; let i = min(i32(u), 3);
+    return mix(s[i], s[i + 1], u - f32(i));
 }
 const RIME: vec3f = vec3f(0.2, 0.28, 0.34);
 /// In four steps, like everything that lies on stone here.
