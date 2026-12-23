@@ -49,7 +49,7 @@ impl World {
         let (mut wet, mut grown) = (0, 0);
         for (_, i, (x, y), (how, a, b)) in all {
             // What is not worth walking round is worth seeing.
-            let mut lets = |w: &mut World, s: Stuff, much: f32| if !sears(s) && s.row().flow.is_some() { w.pour(s, x, y, much); if w.hems.seeps.last() != Some(&(i as u32)) { w.hems.seeps.push(i as u32); } };
+            let lets = |w: &mut World, s: Stuff, much: f32| if !sears(s) && s.row().flow.is_some() { w.pour(s, x, y, much); if w.hems.seeps.last() != Some(&(i as u32)) { w.hems.seeps.push(i as u32); } };
             match how {
                 Meet::Feed if grown < GROWS => { grown += 1; if wet < WET && b.row().flow.is_some() { wet += 1; lets(self, b, POOL); } self.growth_sow(a, x, y, PATCH); }
                 Meet::Set(_) if wet < WET => { wet += 1; self.pour(Stuff::Clinker, x, y, CRUST); lets(self, b, POOL); if self.hems.steams.len() < STEAMS { self.hems.steams.push((x, y)); } }
