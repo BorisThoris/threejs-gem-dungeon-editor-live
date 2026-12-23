@@ -17,7 +17,7 @@ fn notices() -> Vec<String> {
             // Every other piece between quotes is a string; an escaped quote stays in it.
             let part = part.replace("\\\"", "\u{201d}").replace("\\u{201c}", "\u{201c}").replace("\\u{201d}", "\u{201d}");
             let end = part.find(");").unwrap_or(part.len());
-            for s in part[..end].split('"').skip(1).step_by(2).filter(|s| s.contains(' ') && s.starts_with(|c: char| c.is_uppercase() || c == '{' || c == '\u{201c}')) {
+            for s in part[..end].split('"').skip(1).step_by(2).filter(|s| s.contains(' ') && !s.ends_with("{}") && s.starts_with(|c: char| c.is_uppercase() || c == '{' || c == '\u{201c}')) {
                 let mut line = String::new();
                 for (i, bit) in s.split('{').enumerate() { line += if i == 0 { bit } else { "Rootwater Works" }; if i > 0 { line += bit.split_once('}').map_or("", |b| b.1); } }
                 said.push(line);

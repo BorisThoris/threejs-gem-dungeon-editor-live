@@ -420,5 +420,5 @@ fn a_blow_reads_by_its_shape() {
 fn a_line_is_told_once_and_reported() {
     let (ui, acts) = drive("hint_long", vec![]);
     assert_eq!(acts.iter().filter(|a| matches!(a, Action::Told(_))).count(), 1, "{acts:?}");
-    assert!(ui.log.lines.iter().any(|l| l.2.contains("ether shot")));
+    assert!(ui.log.lines.iter().any(|l| l.2.contains("charge")));
 }

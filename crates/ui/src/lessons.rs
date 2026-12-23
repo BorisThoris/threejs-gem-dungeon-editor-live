@@ -52,6 +52,7 @@ impl Lesson {
             Pieces => "pieces", Lying => "lying", Light => "light", Husk => "husk", Armour => "armour", Dropped => "dropped", Legs => "legs", Eyes => "eyes", Leaks => "leaks", Charge => "charge", Slick => "slick",
             Works(p) => return format!("works_{}", p.name().to_lowercase()),
             Turns => "turns",
+            Press(Bind::Slot1) => "press_belt",
             Press(b) => return format!("press_{b:?}").to_lowercase(),
             Sentry => "sentry", Spikes => "spikes", Harrier => "harrier", Crack => "crack",
             Hard => "hard", Runs => "runs", Drinks => "drinks",
@@ -89,7 +90,7 @@ impl Lesson {
     pub fn all() -> Vec<Lesson> {
         use Lesson::*;
         const PRESSES: [Bind; 6] = [Bind::Lamp, Bind::Sprint, Bind::Bar, Bind::Shove, Bind::Slot1, Bind::NextWeapon];
-         [Pieces, Lying, Light, Husk, Armour, Dropped, Legs, Eyes, Leaks, Charge, Slick, Hard, Runs, Drinks].into_iter().chain((0..MEETINGS.len()).map(Met)).chain(Power::ALL.map(Works)).chain([Turns]).chain(PRESSES.map(Press)).chain([Sentry, Spikes, Harrier, Crack]).collect()
+        [Pieces, Lying, Light, Husk, Armour, Dropped, Legs, Eyes, Leaks, Charge, Slick, Hard, Runs, Drinks].into_iter().chain((0..MEETINGS.len()).map(Met)).chain(Power::ALL.map(Works)).chain([Turns]).chain(PRESSES.map(Press)).chain([Sentry, Spikes, Harrier, Crack]).collect()
     }
     /// The button it speaks of, to be shown with it.
     fn button(self) -> Option<Bind> { match self { Lesson::Press(b) => Some(b), Lesson::Works(_) | Lesson::Turns => Some(Bind::Power), _ => None } }
@@ -104,7 +105,7 @@ pub struct Hints {
     pub button: Option<Bind>,
      said: Vec<Lesson>, due: Vec<(Lesson, f32)>, up: Option<(String, f32)>, rest: f32 }
 impl Hints {
-    pub fn raise(&mut self, l: Lesson) { if !self.said.contains(&l) { self.said.push(l); if l.urgent() { self.due.insert(0, (l, 0.)); } else { self.due.push((l, 0.)); } } }
+    pub fn raise(&mut self, l: Lesson) { if !self.said.contains(&l) { self.said.push(l); if l.urgent() { let k = self.due.iter().take_while(|d| d.0.urgent()).count(); self.due.insert(k, (l, 0.)); } else { self.due.push((l, 0.)); } } }
     pub fn events(&mut self, w: &World, events: &[Event]) {
         for e in events {
             if (e.x - w.player.x).hypot(e.y - w.player.y) > NEAR && !matches!(e.kind, Ev::Shed | Ev::HuskRise) { continue; }
