@@ -231,4 +231,30 @@ mod tests {
         assert!(met > 0, "it was never met by one");
         assert!(w.sim.noises.is_empty());
     }
+    /// Whoever stands still under a drip beside a sleeper is not given away by it, on any floor; and somebody awake is told.
+    #[test]
+    fn a_drop_on_the_player_wakes_no_sleeper_beside_them() {
+        let mut w = cistern();
+        let s = near(&w, false).expect("one over dry ground");
+        let put = |w: &mut World| (w.player.x, w.player.y, w.player.px, w.player.py) = (s.x, s.y, s.x, s.y);
+        put(&mut w);
+        let round: Vec<(f32, f32)> = [(1., 0.), (-1., 0.), (0., 1.), (0., -1.)].into_iter().filter(|o| w.floor.tile(s.x + o.0, s.y + o.1).open()).collect();
+        let round: Vec<u32> = round.into_iter().map(|o| w.lab_beast(MobKind::Bonehand, s.x + o.0, s.y + o.1)).collect();
+        assert!(round.len() >= 2);
+        for m in &mut w.mobs { m.mode = Mode::Sleep; }
+        w.heat = 4.;
+        let mut met = 0;
+        for _ in 0..s.every * 5 {
+            put(&mut w);
+            w.events.clear();
+            w.step(&Input::default());
+            met += w.events.iter().filter(|e| e.kind == Ev::Drip && e.h > 0.3 && (e.x - s.x).hypot(e.y - s.y) < 0.1).count();
+            assert!(w.mobs.iter().filter(|m| round.contains(&m.id)).all(|m| m.mode == Mode::Sleep), "one woke after {met} drops");
+        }
+        assert!(met > 1, "{met} drops met the player");
+        // A step does wake them, so they are not deaf.
+        w.noise(s.x, s.y, crate::tuning::noise::WALK, true);
+        w.step(&Input::default());
+        assert!(w.mobs.iter().any(|m| m.mode == Mode::Rise));
+    }
 }

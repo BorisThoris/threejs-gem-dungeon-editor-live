@@ -26,8 +26,8 @@ fn a_door_that_opens_takes_some_of_it_away() {
     for (f, r) in some(Biome::Stone) {
         // Doors are shut when a world begins, not in the plan of its floor.
         let f = World::lab_on(f).floor;
-        let Some(d) = f.doors.iter().find(|d| d.tiles().iter().any(|t| [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|o| f.room_of((t.0 + o.0) as f32 + 0.5, (t.1 + o.1) as f32 + 0.5) == r as i32)) && d.tiles().iter().all(|t| f.flags[(t.1 * f.w + t.0) as usize] & OPAQUE != 0)) else { continue };
-        let tiles: Vec<usize> = d.tiles().iter().map(|t| (t.1 * f.w + t.0) as usize).collect();
+        let Some(d) = f.doors.iter().find(|d| d.tiles().any(|t| [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|o| f.room_of((t.0 + o.0) as f32 + 0.5, (t.1 + o.1) as f32 + 0.5) == r as i32)) && d.tiles().all(|t| f.flags[(t.1 * f.w + t.0) as usize] & OPAQUE != 0)) else { continue };
+        let tiles: Vec<usize> = d.tiles().map(|t| (t.1 * f.w + t.0) as usize).collect();
         let mut open = f.clone();
         for i in tiles { open.flags[i] &= !OPAQUE; }
         let (shut, open) = (rooms(&f)[r].dies[1], rooms(&open)[r].dies[1]);

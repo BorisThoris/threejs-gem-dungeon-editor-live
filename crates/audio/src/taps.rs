@@ -33,12 +33,21 @@ impl Taps {
             if tl + tr == 0. && n.l + n.r < 1e-4 { (n.l, n.r) = (0., 0.); }
             if !far { n.late += (want - n.late) * k; }
             let (c, step) = (pole(if t.cut > 0. { t.cut } else { 4000. }, self.sr), 1. / BLOCK as f32);
+            // Whoever stands still hears it from one place, in one piece. Else it is read a shade further on at every sample.
+            let still = (n.late - was.late).abs() < 0.01;
+            if still { n.late = was.late; }
+            let mut old = [0.; BLOCK + 1];
+            let first = (self.w + LINE - was.late as usize - 1) & (LINE - 1);
+            if still && first + BLOCK < LINE { old.copy_from_slice(&self.buf[first..=first + BLOCK]); }
+            let part = was.late - was.late as usize as f32;
             for i in 0..BLOCK {
                 let u = i as f32 * step;
-                let d = was.late + (n.late - was.late) * u;
-                let (whole, part) = (d as usize, d.fract());
-                let at = self.w + i + LINE - whole;
-                let y = self.buf[at & (LINE - 1)] * (1. - part) + self.buf[(at - 1) & (LINE - 1)] * part;
+                let y = if still && first + BLOCK < LINE { old[i + 1] * (1. - part) + old[i] * part } else {
+                    let d = was.late + (n.late - was.late) * u;
+                    let whole = d as usize;
+                    let (at, part) = (self.w + i + LINE - whole, d - whole as f32);
+                    self.buf[at & (LINE - 1)] * (1. - part) + self.buf[(at - 1) & (LINE - 1)] * part
+                };
                 n.lp += (y + 1e-18 - n.lp) * c;
                 l[i] += n.lp * (was.l + (n.l - was.l) * u);
                 r[i] += n.lp * (was.r + (n.r - was.r) * u);

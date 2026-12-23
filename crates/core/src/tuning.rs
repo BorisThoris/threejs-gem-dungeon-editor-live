@@ -740,9 +740,10 @@ pub mod drips {
     pub const MEETS: f32 = 5.5;
     /// Where so much of the same lies already, a drop out of the roof runs off between the stones: a puddle stays one.
     pub const PUDDLE: f32 = 0.12;
-    /// How far off the middle of somebody a drop still meets them, and how far off that is heard: as far as a quiet step.
+    /// How far off the middle of somebody a drop still meets them, and how far off that is heard: by whoever is awake a tile away. A sleeper hears three quarters as far,
+    /// which is nobody.
     pub const WIDE: f32 = 0.28;
-    pub const HEARD: f32 = 2.2;
+    pub const HEARD: f32 = 1.3;
 }
 
 /// What the world shows and tells of itself: see `tread`, `traces`, `smoke` and `groan`.

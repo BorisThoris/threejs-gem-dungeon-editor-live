@@ -52,6 +52,8 @@ fn save(path: &std::path::Path, s: &[f32]) {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let dir = std::path::PathBuf::from(args.first().expect("a folder"));
+    // As behind the game's loading screen, so that building what stands about is not counted as sound.
+    while !gem_matter::warm(std::time::Duration::from_secs(1)) {}
     std::fs::create_dir_all(&dir).expect("a folder");
     for (name, b) in ALL.into_iter().filter(|a| args.len() < 2 || args[1..].iter().any(|n| n == a.0)) {
         let (mut w, at) = find(b);
