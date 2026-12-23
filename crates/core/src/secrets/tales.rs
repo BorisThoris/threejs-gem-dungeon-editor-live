@@ -33,7 +33,6 @@ pub struct Scene {
 crate::pack::pack!(Scene { tale, room, at, from, who, lost, char, stumps, seen });
 impl Scene { fn new(tale: Tale, room: usize, at: (f32, f32)) -> Scene { Scene { tale, room, at, from: at, who: None, lost: None, char: vec![], stumps: vec![], seen: false } } }
 
-fn whim(i: usize) -> f32 { gem_matter::sdf::hash2(i as i32, 77, 5) }
 
 impl World {
     /// Bare floor of a room, away from its doors.
@@ -212,7 +211,7 @@ impl World {
             // Holes in it, more of them lower down; and rust round the holes.
             let h = parts[s.part as usize].put(s.at).2;
             let hole = gem_matter::sdf::hash2((s.at.0 * 9.).floor() as i32 + s.part as i32 * 31, (s.at.1 * 9.).floor() as i32 * 57 + (s.at.2 * 9.).floor() as i32, 3);
-            if hole < 0.62 - 0.22 * h { m.body.drop(s, i); } else if whim(i) < 0.75 { let k = &mut m.body.skin[i].rgb; *k = [0x6b, 0x33, 0x2f].map(|c: u32| (c as f32 * (0.6 + k[1] as f32 / 160.)).min(200.) as u8); }
+            if hole < 0.62 - 0.22 * h { m.body.drop(s, i); } else { m.body.stain_with(i, gem_matter::looks::Stain { rust: crate::tuning::stain::EATEN_RUSTS, ..Default::default() }); }
         }
         let mut s = Scene::new(Tale::Eaten, room, (m.x, m.y));
         s.who = Some(m.id);

@@ -22,9 +22,13 @@ mod look;
 mod marks;
 mod haze;
 mod pools;
+mod places;
+mod cast;
+mod lit;
 mod quality;
 mod scene;
 mod sky;
+mod state;
 
 use camera::{Camera, FAR, NEAR};
 use fx::Fx;
@@ -52,7 +56,7 @@ use fresh::source;
 pub struct Renderer {
     gpu: Gpu, targets: Targets, surface: Option<(Surface<'static>, SurfaceConfiguration)>, /// Stands in for the window when there is none.
     offscreen: Option<Texture>, format: TextureFormat,
-    w: u32, h: u32, scale: u32, ui_scale: u32,
+    w: u32, h: u32, scale: u32, ui_scale: u32, hand: f32,
     atlas: Atlas, level: Level, marks: marks::Marks, haze: haze::Haze, scene: Scene, grains: Grains, fx: Fx, pools: Pools, ether: ether::Ether, hands: Hands, cam: Camera, grade: Grade, time: f32,
     title: Option<(Floor, Vec<(f32, f32)>)>, on_title: bool, bytes: Vec<u8>, /// How far the eyes have got used to lamplight.
     used: f32, map_version: Option<u32>, draws: u32, count: u32, cpu_ms: f32, /// What the inspector has bodies and pools coloured by.
@@ -63,7 +67,14 @@ pub struct Renderer {
     grass: grass::Grass,
 }
 
-fn scale_for(w: u32, h: u32) -> u32 { ((w as f32 / 640.).min(h as f32 / 360.)).round().max(1.) as u32 }
+/// Window pixels to one of the game's. `hand` is how many of them make one pixel of a page on a screen held in the hand,
+/// and nought on any other: there small text has to stay readable, so the game's pixels are no smaller than the page's as
+/// long as the interface has the room it needs.
+fn scale_for(w: u32, h: u32, hand: f32) -> u32 {
+    let (w, h) = (w as f32, h as f32);
+    let room = if w > h { (w / 480.).min(h / 270.) } else { (w / 360.).min(h / 480.) };
+    (w / 640.).min(h / 360.).round().max((hand * 1.1).ceil().min(room.floor())).max(1.) as u32
+}
 /// Scene size: the window in virtual pixels, so that the middle of one is the middle of the other.
 fn scene_size(w: u32, h: u32, s: u32) -> (u32, u32) { (w.div_ceil(s).max(8), h.div_ceil(s).max(8)) }
 
@@ -105,12 +116,12 @@ impl Renderer {
     pub fn afresh(mut self, w: u32, h: u32) -> Renderer { self.gpu.wipe(); Renderer::over(self.gpu, None, self.format, w.max(1), h.max(1), Atlas::load()) }
 
     fn over(gpu: Gpu, surface: Option<(Surface<'static>, SurfaceConfiguration)>, format: TextureFormat, w: u32, h: u32, atlas: Atlas) -> Renderer {
-        let scale = scale_for(w, h);
+        let scale = scale_for(w, h, 0.);
         let size = scene_size(w, h, scale);
         let targets = gpu.targets(size, STEPS[0].div, None);
         let ether = ether::Ether::new(&gpu);
         let mut r = Renderer {
-            gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, atlas, level: Level::default(), marks: Default::default(), haze: Default::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), pools: Pools::default(),
+            gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, hand: 0., atlas, level: Level::default(), marks: Default::default(), haze: Default::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), pools: Pools::default(),
             ether, hands: Hands::default(), cam: Camera::default(), grade: look::grade(Biome::Stone), time: 0., title: None, on_title: false,
             bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., lens: Default::default(), grass: Default::default(),
             step: 0, pace: Pace::new(STEPS.len() - 1), work: 0., gap: 0.,
@@ -130,10 +141,16 @@ impl Renderer {
     pub fn resize(&mut self, w: u32, h: u32) {
         let (w, h) = (w.max(1), h.max(1));
         if (w, h) == (self.w, self.h) { return; }
-        (self.w, self.h, self.scale) = (w, h, scale_for(w, h));
+        (self.w, self.h) = (w, h);
         if let Some((s, c)) = &mut self.surface { (c.width, c.height) = (w, h); s.configure(&self.gpu.device, c); }
         self.offscreen();
-        let size = scene_size(w, h, self.scale);
+        self.measure();
+    }
+    /// The screen is held in the hand, and one pixel of its page is this many of its own; nought when it stands on a desk.
+    pub fn hand(&mut self, page: f32) { if self.hand != page { self.hand = page; self.measure(); } }
+    fn measure(&mut self) {
+        self.scale = scale_for(self.w, self.h, self.hand);
+        let size = scene_size(self.w, self.h, self.scale);
         self.pace.rest();
         if size != self.targets.size { self.targets = self.gpu.targets(size, self.targets.div, None); }
     }
@@ -284,6 +301,7 @@ impl Renderer {
             // Whoever wants things to stand out from each other gets less of what hides them.
             air: [if self.haze.any && self.lens == Lens::Off { if settings.high_contrast { 0.45 } else { 1. } } else { 0. }, if settings.calm { 0. } else { time }, 0., 0.],
             sun: c3(day.to, up.is_some() as u8 as f32), sunlight: c3(day.light, day.cloud), fill: c3(day.fill, day.stars), zenith: c3(day.top, gem_core::land::SEA), horizon: c3(day.low, if settings.calm { 0. } else { time }), disc: c3(day.sun, 0.), moon: c3(day.moon, 0.),
+            under: self.scene.under,
             wind, fall, soak,
         };
         self.gpu.queue.write_buffer(&self.gpu.globals, 0, bytemuck::bytes_of(&globals));
@@ -423,6 +441,22 @@ impl Renderer {
 
 #[cfg(test)]
 mod tests {
+    /// Phones by what their pages are wide, high and dense, lying down and standing: a line of 11 is at least 11 of the page's
+    /// pixels, or as large as the smallest layout leaves room for. A desk keeps the scale it had.
+    #[test]
+    fn small_text_is_readable_on_a_phone() {
+        use super::scale_for;
+        for (w, h, dense) in [(390., 844., 3.), (430., 932., 3.), (412., 915., 2.625), (360., 800., 3.), (375., 667., 2.), (768., 1024., 2.)] {
+            for (w, h) in [(w, h), (h, w)] {
+                let (pw, ph) = ((w * dense) as u32, (h * dense) as u32);
+                let k = scale_for(pw, ph, dense);
+                let (uw, uh) = (pw as f32 / k as f32, ph as f32 / k as f32);
+                assert!(k as f32 / dense >= 0.99, "{w}x{h} at {dense}: {k}");
+                assert!(if uw > uh { uw >= 480. && uh >= 270. } else { uw >= 360. && uh >= 480. }, "{w}x{h}: laid out for {uw}x{uh}");
+            }
+        }
+        assert_eq!([(1280, 720), (1920, 1080), (2560, 1440), (800, 600)].map(|s| scale_for(s.0, s.1, 0.)), [2, 3, 4, 1]);
+    }
     /// WebGL2 gets these shaders as GLSL ES 3.00, so every one of them has to survive the translation.
     #[test]
     fn shaders_translate_to_webgl2() {

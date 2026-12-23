@@ -87,8 +87,11 @@ impl World {
     /// In the yard, about to begin.
     pub fn above(seed: u32, delver: Delver) -> World { World::above_with(seed, delver, 0) }
     /// The same, with these ways out of it open from another time.
-    pub fn above_with(seed: u32, delver: Delver, open: u8) -> World {
+    pub fn above_with(seed: u32, delver: Delver, open: u8) -> World { World::above_knowing(seed, delver, open, None) }
+    /// The same for somebody who has found odd places before: see `crate::odd`.
+    pub fn above_knowing(seed: u32, delver: Delver, open: u8, known: Option<crate::odd::Known>) -> World {
         let mut w = World::arriving(seed, delver, Floor::land(land::LAND));
+        w.odds = crate::odd::Odds::begun(seed, known);
         w.depth = 0;
         w.ways = Ways { above: true, open: open & 7, ..Default::default() };
         let f = std::mem::replace(&mut w.floor, blank(0, 0, 1, 1, vec![]));
@@ -144,6 +147,7 @@ impl World {
             let fresh = World::arriving(seed, self.delver, blank(0, 0, 1, 1, vec![]));
             (self.seed, self.cycle, self.stats, self.player, self.lore) = (seed, 0, fresh.stats, fresh.player, fresh.lore);
             self.sim.lore_seed = seed;
+            self.odds.again(seed);
         }
         (self.ways.by, self.ways.dives) = (by as u8, self.ways.dives + 1);
         self.emit(Ev::Descend, self.player.x, self.player.y, 0.);

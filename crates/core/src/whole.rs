@@ -191,6 +191,7 @@ impl World {
         let doors = f.doors.len();
         yes(self.hoard.iter().all(|c| c.thing < things && f.things[c.thing].kind == crate::map::ThingKind::Coffer) && s.sprung.iter().all(|t| *t < things) && self.fate.sane(doors))?;
         yes(self.wonder.as_ref().is_none_or(|m| m.room < rooms && on(m.at.0, m.at.1) && m.lights.iter().all(|l| on(l.0, l.1))))?;
+        yes(self.odds.here.as_ref().is_none_or(|h| on(h.at.0, h.at.1) && h.rooms.iter().all(|r| *r < rooms)))?;
         yes([0, n].contains(&self.green.tufts.len()) && self.sky.sane(n, n * (CELLS * CELLS) as usize))?;
         yes(s.rife.sane(rooms, doors) && s.felled.iter().all(|p| p.0 < things && on(p.1.0, p.1.1)) && s.gaps.iter().all(|k| cell(&(k.x, k.y)) && room(k.room as i32)) && s.iced.iter().all(|d| d.0 < doors) && s.drawn.iter().all(|t| *t < things))?;
 

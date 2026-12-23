@@ -129,7 +129,9 @@ impl World {
         self.soaks_sole(0, self.player.x, self.player.y);
         let mut mobs = std::mem::take(&mut self.mobs);
         for m in mobs.iter_mut().filter(|m| m.legged() && !m.gone && m.mode != Mode::Dead) {
+            let was = self.tread.wet(m.id);
             self.drips(m);
+            m.dries(was, self.tread.wet(m.id));
             let far = (m.x - m.px).hypot(m.y - m.py);
             // One that was put somewhere else did not walk there.
             if m.h > 0.2 || !(1e-4..0.5).contains(&far) { continue; }

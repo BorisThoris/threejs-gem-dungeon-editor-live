@@ -173,6 +173,8 @@ pub struct World {
     pub hoard: Vec<crate::hoard::Coffer>,
     /// What there is one of, if it is on this floor. See `crate::wonders`.
     pub wonder: Option<crate::wonders::Marvel>,
+    /// The odd place this run has, if it has one, and what is known of them. See `crate::odd`.
+    pub odds: crate::odd::Odds,
     /// The newest line of narration, and when it was said.
     pub notice: String, pub notice_at: f32,
     pub mapped: bool, pub lore: Lore,
@@ -199,7 +201,7 @@ pub struct World {
 // What happened is told once, and whoever was to hear it has.
 pack!(World {
     seed, cycle, delver, floor, depth, phase, phase_t, time, dwell, grains, fires, pools, lost, stores, met,
-    growth, secrets, tread, traces, smoke, ways, fallen, life, hoard, wonder, fate, sky, green,
+    growth, secrets, tread, traces, smoke, ways, fallen, life, hoard, wonder, odds, fate, sky, green,
     player, mobs, lights, alarm, heat, warden_says, toll, prompt, notice, notice_at, mapped, lore, arena, boss, memory, stats, ended_by, deeds, sim,
 } on floor { building, props } anew { events: vec![] });
 
@@ -365,4 +367,6 @@ pub struct Records {
     pub counted: i32, /// What has been found out, for the handbook, and what need not be said again.
     pub learnt: crate::learn::Learnt, /// The ways out of the yard that were ever opened: `Ways::open`.
     pub open: u8,
+    /// Which odd places were found, and how long ago: a new run asks, so that it does not have the same again.
+    pub odd: crate::odd::Known,
 }

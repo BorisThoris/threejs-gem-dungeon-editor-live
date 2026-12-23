@@ -86,7 +86,7 @@ impl World {
             let (sum, n) = off.iter().filter(|(i, a)| mine(*i, *a)).fold((V::default(), 0), |s, (i, _)| (s.0 + spots[*i], s.1 + 1));
             if n < WHOLE { continue; }
             let mut body = Body::of(f, false, 0);
-            off.retain(|(i, a)| { let mine = mine(*i, *a); if mine { body.put(p, *i, b.skin[*i]); } !mine });
+            off.retain(|(i, a)| { let mine = mine(*i, *a); if mine { body.put(p, *i, b.skin[*i]); body.inherits(b, *i); } !mine });
             let mid = sum * (1. / n as f32);
             let to = self.within(blow.at.0, blow.at.1);
             let at = self.home(mid.0, mid.1, mid.2, to);

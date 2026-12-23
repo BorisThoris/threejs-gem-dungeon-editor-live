@@ -373,6 +373,28 @@ fn nothing_is_forgotten() {
     on("one that has just lost its head", w.clone(), &|w| w.mobs[0].blind());
     for _ in 0..600 { w.player.lives = 9; w.step(&Input::default()); }
     on("one that feels its way", w, &|w| w.mobs[0].blind() && w.mobs[0].mode == Mode::Chase);
+    // Burnt, eaten, rusted and frosted, with some of it cut away since, and the frost half gone.
+    let mut w = World::lab(5);
+    w.mobs.clear();
+    w.lab_guard(9.5, 5.5, true);
+    let a = aim(&w, 11.5, 5.5, 0.4);
+    let _ = w.lab_put(Put::Thing(ThingKind::Crate, 0), false, &a);
+    w.step(&Input::default());
+    let _ = w.lab_harm(Harm::Cut, 3, 0., None, &a);
+    for (what, much) in [("Char", 0.6), ("Eaten", 0.5), ("Rust", 0.7), ("Frost", 0.9)] { w.lab_stain(what, much, (11.5, 5.5)); }
+    for n in 0..4 { let a = aim(&w, 9.5, 5.5, 0.5 + n as f32 * 0.3); let _ = w.lab_harm(Harm::Cut, 1, 0.6, None, &a); for _ in 0..8 { w.player.lives = 9; w.step(&Input::default()); } }
+    let has = |b: &ether::Body, k: usize| (0..b.skin.len()).any(|i| { let s = b.stain(i); [s.char, s.eaten, s.rust, s.rime][k] > 0 });
+    let marks = |w: &World| [0, 1, 2, 3].map(|k| w.mobs.iter().map(|m| &m.body).chain(w.props.iter().map(|p| &p.body)).any(|b| has(b, k)));
+    println!("char, eaten, rust, rime: {:?}", marks(&w));
+    on("burnt, eaten, rusted and frosted", w, &|w| marks(w) == [true; 4] && w.mobs.iter().any(|m| (0..4).filter(|k| has(&m.body, *k)).count() > 1));
+    // An odd place half way through whatever goes on there, and what is known of the others.
+    let mut w = World::new(3, Delver::ALL[0]);
+    let known = odd::Known { met: vec![odd::Odd::Lake, odd::Odd::Queue], last: vec![odd::Odd::Queue], dry: 2 };
+    w.odds.draw = odd::Draw { what: Some(odd::Odd::Cloud), deep: 1 };
+    let mut here = odd::Here::new(odd::Odd::Cloud, vec![1], { let r = &w.floor.rooms[1]; (r.cx as f32 + 0.5, r.cy as f32 + 0.5) });
+    here.state = [0.25, -3., 7.5, 1.];
+    (w.odds.known, w.odds.on, w.odds.here, w.odds.found) = (Some(known), Some(1), Some(here), vec![odd::Odd::Lake]);
+    on("an odd place", w, &|w| w.odds.here.as_ref().is_some_and(|h| h.state[2] == 7.5) && w.odds.known.is_some());
     // A bell that has been struck.
     let (mut w, at) = World::lab_secret(3, "Bell");
     for t in &mut w.floor.things { if t.kind != ThingKind::Wonder && (t.x - at.0).hypot(t.y - at.1) < 3. { t.gone = true; } }
@@ -548,6 +570,13 @@ fn a_floor_begun_again_gives_nothing_back() {
 }
 
 /// A run saved by the build before last, whose world had another shape and whose floors were drawn otherwise.
+/// The same line with another shape, sealed again.
+fn of_another_build(line: &str) -> String {
+    let v: Vec<&str> = line.splitn(5, ' ').collect();
+    let of = "0123456789abcdef";
+    let sum = of.bytes().chain(v[3].bytes()).chain(v[4].bytes()).fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3));
+    format!("gem2 {of} {sum:016x} {} {}", v[3], v[4])
+}
 #[test]
 fn a_save_of_another_build_is_entered_without_harm() {
     let text = include_str!("saves/before-the-third-wave.txt");
@@ -560,6 +589,17 @@ fn a_save_of_another_build_is_entered_without_harm() {
     for k in 0..60 * 60 { let i = bot.play(&w); step(&mut w, &mut [], &i, k, "an old run"); if k % 200 == 0 { w.audit().unwrap(); } }
     assert!(w.stats.rooms > 1, "it can be played: {} rooms", w.stats.rooms);
     assert!(World::resume(&text.replacen("lives=3", "lives=9", 1)).is_none(), "nobody has been at it");
+    // One of today, as a build would find it that has another world: what is known of odd places and the draw of the run stay.
+    let known = odd::Known { met: vec![odd::Odd::Lake, odd::Odd::Queue], last: vec![odd::Odd::Queue], dry: 2 };
+    let mut w = World::knowing(11, Delver::ALL[0], Some(known));
+    let (knew, line) = (w.odds.known.clone(), w.checkpoint().split(' ').filter(|p| !p.starts_with("odd=")).collect::<Vec<_>>().join(" ") + " odd=lake:2:0");
+    w = World::resume(&line).expect("a run that has a lake further down");
+    for k in 0..200 { w.step(&about(k)); }
+    (w.player.lives, w.player.charges) = (2, 1);
+    let exact = World::resume(&w.save()).unwrap();
+    let other = World::resume(&of_another_build(&w.save())).expect("it gives the start of its floor");
+    assert_eq!((exact.time, other.time), (w.time, 0.));
+    for r in [&exact, &other] { assert_eq!((r.odds.draw, r.odds.on, &r.odds.known), (odd::Draw { what: Some(odd::Odd::Lake), deep: 2 }, None, &knew)); assert_eq!((r.player.lives, r.player.charges), (2, 1)); }
 }
 
 /// What it takes: the letters of it, and the time to write it and to read it.
