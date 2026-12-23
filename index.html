@@ -37,13 +37,20 @@
       :root { color-scheme: dark; }
       html, body { margin: 0; height: 100%; background: #050608; overflow: hidden; overscroll-behavior: none; }
       #game { display: block; width: 100vw; height: 100dvh; outline: none; touch-action: none; image-rendering: pixelated; user-select: none; -webkit-user-select: none; }
-      #load { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 16px; background: #050608; color: #c9b48a; font: 16px/1.4 Georgia, serif; text-align: center; padding: 24px; transition: opacity .4s; }
-      #load.gone { opacity: 0; pointer-events: none; }
+      #load { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 16px; background: #050608; color: #c9b48a; font: 16px/1.4 Georgia, serif; text-align: center; padding: 24px; transition: opacity .4s, visibility 0s .4s; }
+      #load.gone { opacity: 0; visibility: hidden; pointer-events: none; }
       #load p { margin: 0; max-width: 40ch; }
       progress { appearance: none; width: 192px; height: 8px; border: 2px solid #4a3a22; background: #14100a; }
       progress::-webkit-progress-bar { background: #14100a; }
       progress::-webkit-progress-value { background: #e0a040; }
       progress::-moz-progress-bar { background: #e0a040; }
+      /* The bar is what has come down. This only says that something goes on; the page's own thread is busy for seconds then, so it is
+         moved without it: nothing but transform and opacity. */
+      #spark { width: 8px; height: 8px; margin: -8px 0; background: #ffd678; animation: seek 1.4s ease-in-out infinite alternate; will-change: transform; }
+      @keyframes seek { from { transform: translateX(-88px) rotate(45deg); } to { transform: translateX(88px) rotate(45deg); } }
+      @keyframes glow { from { opacity: .25; } }
+      @media (prefers-reduced-motion: reduce) { #spark { transform: rotate(45deg); animation: glow 2.4s ease-in-out infinite alternate; will-change: opacity; } }
+      #bar[hidden] + #spark, .lost #spark { display: none; }
     </style>
   </head>
   <body>
@@ -52,6 +59,7 @@
       <img src="/favicon.svg" alt="" width="96" height="96" />
       <p id="note">Lighting the lantern</p>
       <progress id="bar" max="%GAME_BYTES%" value="0" aria-label="Loading"></progress>
+      <i id="spark" aria-hidden="true"></i>
     </div>
     <noscript>Gem Dungeon needs JavaScript and WebAssembly.</noscript>
     <script type="module">

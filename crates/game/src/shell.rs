@@ -285,7 +285,7 @@ fn fail(why: &str) {
     #[cfg(target_arch = "wasm32")]
     if let Some(d) = web_sys::window().and_then(|w| w.document()) {
         let (Some(load), Some(note)) = (d.get_element_by_id("load"), d.get_element_by_id("note")) else { return };
-        load.set_class_name("");
+        load.set_class_name("lost");
         note.set_text_content(Some("This browser gave the dungeon no graphics to draw with. WebGL 2 or WebGPU is needed; hardware acceleration may be switched off."));
     }
 }
