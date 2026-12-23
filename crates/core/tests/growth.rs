@@ -182,6 +182,15 @@ fn a_cap_can_be_shot_and_takes_the_swing_out_of_a_guard() {
 }
 
 #[test]
+fn a_cap_taken_off_the_floor_is_no_cap() {
+    let mut w = lab();
+    w.lab_cap(9.5, 7.);
+    w.floor.things.clear();
+    wait(&mut w, 1.);
+    assert!(!saw(&w, Ev::Burst));
+}
+
+#[test]
 fn spores_near_a_flame_are_fire() {
     let mut w = lab();
     let cap = w.lab_cap(9.5, 7.);

@@ -221,7 +221,8 @@ impl World {
         let mut k = 0;
         while k < self.sim.caps.len() {
             let i = self.sim.caps[k];
-            let t = &self.floor.things[i];
+            // The floor owns what stands on it: one that has been taken off it is no longer here to go off.
+            let Some(t) = self.floor.things.get(i).filter(|t| t.kind == ThingKind::Sporecap) else { self.sim.caps.swap_remove(k); continue };
             let (x, y) = (t.x, t.y);
             if t.gone { self.sim.caps.swap_remove(k); self.cap_bursts(x, y); continue; }
             k += 1;
