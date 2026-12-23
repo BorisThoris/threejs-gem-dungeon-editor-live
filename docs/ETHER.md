@@ -167,9 +167,26 @@ a wall one does not move at all. A stump that is leant on for `GIVES` seconds co
 a gem is taken. When it has struck twice, or left one life, it turns away for a while. Further down, and on later laps, it does neither. What
 happens in the dungeon is told only to a player near enough to notice it (`World::news`).
 
+**Weather and green things.** `core/src/sky.rs` works out hour, cloud, rain, snow, mist, wind and warmth from one clock and the seed, so
+a saved run finds the same sky. Rain stands as real water in what lies lowest, soaks the ground and takes the fuel from fires; frost
+makes ice of puddles and of the shore; lightning comes down on what stands high, never by the player, and is nobody's doing.
+`core/src/green.rs` keeps one tuft a tile, which is grazed, mown, trodden, burnt and grows back; fire runs through it as it is high and
+dry, and further with the wind. Trees are figures of Wood and Leaf in coarser grains (`matter/src/green.rs`). They have no rule of their
+own for falling: they are cut like furniture and go over by `shards` when what is left cannot carry them, and what stood crooked when it
+was whole stands until it is cut. All of it is under the open sky only.
+
 **Texts.** A lesson is said once and kept in the records by its id, so never rename an id. Lessons live in `ui/src/lessons.rs`; a new one
 must be added to `Lesson::all()`, which is what the layout test reads. Urgent ones go first and lapse after 4 seconds; the rest wait up to
 25. Every `self.say("...")` in `core/src` is read by `ui/src/tests/words.rs` and must fit the smallest window. A thing has one name everywhere.
+
+**Traps** are bodies. Spikes, false flags and dart plates have a figure and a stuff like any furniture (`traps.rs`), and get a body only once somebody touches them. A blade reaches one when the player looks down at it; balls, bombs, falling roofs, bile and heat do what the bank says. One that has lost enough is dead and gives its iron. Enough weight on it, from rubble, ice, set slag or a suit of plates, holds it down for as long as it lies there. A dart flies along its row, stops in the first thing in its way, and takes fire with it. No run is ever a dead end (`passage.rs`): `World::way_on` says whether the stair can still be reached and paid for, a door asks no more than the floor still holds, and what it lets off is owed (`player.owed`, in the save) and added at the next.
+
+**The Reaper** comes at 6.5 tiles a second and gets faster while it is out, to 8.4 after two minutes, just past a sprint: running buys time, leaving is the answer (`reaper_speed`). **Test players** live in `play/`: a style is a list of habits (`Piece`), each a small piece of code that proposes errands or acts by reflex, and all of them play through `Input` like anybody. `cargo run --release -p gem_core --example sweep -- --styles plain --runs 400` says how runs end, what killed, and what was used; `--with` and `--without` a habit on the same seeds is how its worth is measured.
+
+**Seeing what a change did.** The same program gives the same picture to the byte, so `scripts/eyes.mjs` compares a fixed set of scenes
+with another commit's and lets nothing off. A run is a tape: how it began and what was done to it at each step (`gem_core::tape`), with
+sums every 60 steps that say where another build parts from it. It can be played, compared and filmed. `--example floors` draws a floor
+from above with all that is on it. `look <checkout> <room, biome, creature or thing>` (beside `heavy`, not in git) takes one picture in seconds: `capture --from` reads that checkout's shaders and atlas, so only a change to the Rust needs a build.
 
 **Finding out.** Rules report a meeting with `World::came`; the interface words it from the bank, once, and the handbook shows
 the same words. At the crosshair armour answers with bars and a lost limb with a broken ring.
@@ -258,7 +275,7 @@ Three things are kept, each a line of text of its own (`game/src/store.rs`). Not
 |---|---|---|---|
 | the run (`run`) | the start of the floor you are on: the delver, what they carry, the seed | when a floor is entered | death, escape, or giving up |
 | the records (`records`) | runs, escapes, deeds, the handbook, which ways out of the yard are open | the first run | only when the player clears them |
-| the place above (`above`) | which of the people there have met you, what they think of you, how the last dive went | the first change made to it | with the records, and not before |
+| the place above (`above`) | which of the people there have met you, what they think of you, how the last dive went, and what a hidden place was changed to | the first change made to it | with the records, and not before |
 
 **What survives a death:** the records and the place above, whole. **What does not:** everything the delver had on them, and the floors
 below, which are drawn anew. Nothing in the first makes the second easier: whoever goes down has what they always started with.
@@ -266,15 +283,20 @@ This is today's rule, and no part of it changes until the choices below are made
 
 **The place above**
 - It is the same country for everybody: `land.rs` draws it, and only what differs from that is written down.
-- *Ways stay open.* A wall that was broken out of the yard is open for good. No other change to where feet can go is kept.
-- *Things are put back.* What is broken, burnt or spilt stays so until the next time somebody goes below. When they come up it is
-  mended, or a new one stands there. So nothing up there can be lost, and nothing can be farmed.
+- *Ways stay open.* A wall that was broken out of the yard is open for good.
+- *What has a row stays as it was left.* What was opened, drained, healed or felled at a hidden place is a fact: a name and a number
+  from 0 to 255, where 0 is how the land is drawn and is not written down. Each fact has a row in the table of those places, and
+  what has no row there is not kept. A death takes none of them back. Dug ground and trees felled anywhere would be a list of
+  their own, with a limit; there is none yet.
+- *Everything else is put back.* What is broken, burnt or spilt stays so until the next time somebody goes below. When they come up
+  it is mended, or a new one stands there. So nothing without a row can be lost, and nothing can be farmed. A row must not give
+  something each time it is changed and changed back.
 - *People are not lost either.* Whoever is hurt goes down, not dead, and is on their feet after the next dive. They do remember who
   did it. The dislike wears off, one dive at a time, and what was done for them does not. Nothing a run needs is theirs to refuse: the way
   down is open whatever they think.
 - *The house is not kept, it follows.* It stands as high as the handbook is full, and has one thing on its wall for each deed. Both are in
   the records already, so there is nothing about it to save, to lose or to have twice.
-- *What was found stays found.* A discovery is a name in a list. It is never taken back, and never counts as a number that grows.
+- *What was found stays found.* A discovery is a name in a list, in the records. It is never taken back, and never counts as a number that grows.
 - Places nobody is near are not worked out step by step. People are put where the hour says they would be.
 
 **How it is written**

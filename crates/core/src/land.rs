@@ -149,6 +149,7 @@ impl Floor {
         f.roads();
         f.settle();
         f.furnish();
+        f.plant_land(seed);
         f.start = START;
         (f.exit, f.exit_room) = (WAYS[0], Spot::Gate as usize);
         f.measure();
@@ -327,8 +328,8 @@ impl World {
         if !self.is_above() { return crate::data::FLOOR_LINES[(self.depth as usize).clamp(1, 4) - 1]; }
         (usize::try_from(self.player.room).ok().and_then(|r| self.floor.rooms.get(r)).map_or("Outside", |r| r.name), "Daylight.")
     }
-    /// The hour of the day up here. It is always ten until the sky has a clock.
-    pub fn hour(&self) -> f32 { 10. }
+    /// The hour of the day up here.
+    pub fn hour(&self) -> f32 { self.sky.hour }
     /// In the place above, where nothing hunts, counts or hurries.
     pub fn is_above(&self) -> bool { self.depth == 0 }
 }
