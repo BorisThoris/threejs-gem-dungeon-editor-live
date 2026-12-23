@@ -194,6 +194,36 @@ fn a_bound_key_trades_places() {
     assert_eq!((s.keys[row], s.keys[9]), (other, mine));
     assert!(!ui.listening() && acts.contains(&Action::SettingsChanged));
 }
+/// Keys and pads push it one way and the other, and stop at the ends; a finger, which only presses, comes round to all of them.
+#[test]
+fn how_fine_the_picture_is_can_be_chosen_with_anything() {
+    use stage::*;
+    let (atlas, _) = stage::atlas();
+    for device in [Device::Keyboard, Device::Pad, Device::Touch] {
+        let mut sc = scene("options");
+        let (mut ui, mut out, mut s) = (Ui::new(&atlas), UiFrame::default(), sc.settings.clone());
+        // The way to this page is written for keys; for fingers the title stands two and two.
+        stage::play(&mut ui, &mut sc, 640., 360., &mut out, |_, _| {});
+        sc.device = device;
+        let mut press = |ui: &mut Ui, s: &mut Settings, press: Press| { ui.log = Log::default(); ui.frame(&Ctx { press, dt: 0.1, ..ctx(&sc, 640., 360.) }, s, &mut out) };
+        for _ in 0..40 { if s.quality == 0 { press(&mut ui, &mut s, down()); let was = s.clone(); press(&mut ui, &mut s, right()); if s.quality == 0 { s = was; } } }
+        assert_eq!(s.quality, 1, "{device:?}");
+        if device == Device::Touch {
+            for _ in 0..20 { press(&mut ui, &mut s, Press::default()); }
+            let at = ui.log.lines.iter().find(|l| l.2 == "Picture").expect("the row is in view").0;
+            let p = Press { pointer: Some((at.x + 20., at.y + at.h / 2.)), ..Press::default() };
+            for want in [2, 3, 0, 1] {
+                press(&mut ui, &mut s, Press { down_now: true, held: true, ..p });
+                press(&mut ui, &mut s, Press { up_now: true, ..p });
+                press(&mut ui, &mut s, Press::default());
+                assert_eq!(s.quality, want);
+            }
+        } else {
+            for want in [2, 3, 3] { press(&mut ui, &mut s, right()); assert_eq!(s.quality, want, "{device:?}"); }
+            for want in [2, 1, 0, 0] { press(&mut ui, &mut s, Press { left: true, ..Press::default() }); assert_eq!(s.quality, want, "{device:?}"); }
+        }
+    }
+}
 /// Whoever pours one picture into the next needs to know which two, and where from.
 #[test]
 fn each_picture_says_what_it_is_and_what_was_chosen() {
