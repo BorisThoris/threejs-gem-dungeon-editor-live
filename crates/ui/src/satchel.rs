@@ -46,7 +46,7 @@ impl Ui {
         const ALL: [&str; 6] = ["Resume", "Satchel", "Map", "Handbook", "Options", "Abandon the run"];
         let step = ((ctx.h - 125.) / ALL.len() as f32).clamp(18., 22.).floor();
         let mut room = self.window(ctx, pen, 220., ALL.len() as f32 * step + 66., "Paused");
-        let place = gem_core::FLOOR_LINES[(w.depth as usize).clamp(1, 4) - 1].0;
+        let place = w.place().0;
         pen.line(room.top(11.), Al::Mid, place, TEXT, On::Shade);
         pen.line(room.top(14.), Al::Mid, &format!("{}, seed {}", clock(w.stats.seconds), w.seed), DIM, On::Shade);
         room.top(3.);
@@ -356,7 +356,7 @@ impl Ui {
         pen.cut_to(sh.fade_h, r(e.x, e.y, 26., e.h), c);
         pen.cut_to(sh.fade_h_back, r(e.right() - 26., e.y, 26., e.h), c);
         let mut b = sheet.inset(frame);
-        let (name, _) = gem_core::FLOOR_LINES[(w.depth as usize).clamp(1, 4) - 1];
+        let (name, _) = w.place();
         // Ink on parchment wants no black edge round it.
         let head = b.top(22.);
         let tw = pen.measure(true, name);

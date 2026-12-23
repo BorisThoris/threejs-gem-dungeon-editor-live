@@ -445,3 +445,4 @@ impl World {
     /// Whether a room is as it was left: see `kept`.
     pub(crate) fn untold(&self, x: f32, y: f32) -> bool { !self.secrets.scenes.is_empty() && self.secrets.keeps(self.floor.room_of(x, y)) }
 }
+

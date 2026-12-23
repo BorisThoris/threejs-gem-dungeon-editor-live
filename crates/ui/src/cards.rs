@@ -10,13 +10,13 @@ use crate::sheet::Nine;
 use crate::ui::{FOOT, Ui};
 use crate::*;
 use gem_core::tuning::FLOORS;
-use gem_core::{FLOOR_LINES, Phase};
+use gem_core::Phase;
 
 impl Ui {
     pub(crate) fn floor_card(&mut self, ctx: &Ctx, s: &Settings, pen: &mut Pen) {
         let Some(w) = ctx.world else { return };
         pen.rect(r(0., 0., ctx.w, ctx.h), INK);
-        let (name, line) = FLOOR_LINES[(w.depth as usize).clamp(1, 4) - 1];
+        let (name, line) = w.place();
         let (cx, cy) = ((ctx.w / 2.).round(), (ctx.h * 0.44).round());
         let glow = pen.sheet.glow;
         pen.cut_to(glow, r(cx - 190., cy - 70., 380., 150.), fade([190, 90, 40, 255], 0.16 * self.come(0)));
