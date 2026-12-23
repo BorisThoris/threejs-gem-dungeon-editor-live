@@ -1,0 +1,1 @@
+rec1 runs=12 escapes=3 haul=17 deepest=4 fastest=811.5 gems=140 as=0,2 deeds=0,1 last=2
