@@ -177,6 +177,8 @@ fn solid_but(f: &Floor, c: (i32, i32), a: &Face) -> bool {
 /// Whether this is a place for such an ore: iron where it is or was hot, crystal by standing water, gold only far in, on the
 /// lower floors.
 pub fn belongs(f: &Floor, ore: Ore, x: f32, y: f32, room: usize, deepest: f32) -> bool {
+    // They knew why they dug there.
+    if f.site(room).purpose == crate::place::Purpose::Mine { return true; }
     match ore {
         Ore::Iron => f.rooms[room].biome == Biome::Ember || f.things.iter().any(|t| t.kind == ThingKind::Forge && (t.x - x).hypot(t.y - y) < BY_HEAT),
         Ore::Crystal => { let r = BY_WATER as i32; (-r..=r).any(|b| (-r..=r).any(|a| (a as f32).hypot(b as f32) < BY_WATER && x + (a as f32) > 0. && y + (b as f32) > 0. && f.tile(x + a as f32, y + b as f32) == Tile::Water)) }
@@ -209,6 +211,7 @@ impl World {
             self.floor.things.push(Thing { id, ..t });
         }
         self.tell_of_digging();
+        self.archive_knows();
         self.freeze_in();
     }
 
@@ -342,6 +345,16 @@ impl World {
             }
             if sunk > 0. && self.time - self.secrets.hollows[k].seeps > 0.6 { self.secrets.hollows[k].seeps = self.time; self.emit(Ev::Seep, c.0, c.1, sunk); }
         }
+    }
+
+    /// Whoever drew the floor knew what is not on the map, and it lies about where they drew.
+    fn archive_knows(&mut self) {
+        let Some(room) = (0..self.floor.rooms.len()).find(|r| self.floor.site(*r).purpose == crate::place::Purpose::Archive) else { return };
+        let mut rng = Rng::named(self.floor.seed, &format!("archive{}", self.floor.depth));
+        let bare = self.bare_floor(room);
+        if self.secrets.hollows.is_empty() || bare.is_empty() { return; }
+        let (k, at) = (rng.int(0, self.secrets.hollows.len() as i32 - 1) as usize, *rng.pick(&bare));
+        self.leave(What::Slip(k), at.0, at.1, room);
     }
 
     // ------------------------------------------------------------ inside things

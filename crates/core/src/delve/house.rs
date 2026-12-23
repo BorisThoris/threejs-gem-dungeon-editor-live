@@ -100,7 +100,7 @@ fn names(p: Purpose) -> &'static [&'static str] {
         Throne => &["The Seat", "The Audience Hall", "The Hall of Petitions"],
         Garden => &["The Physic Garden", "The Moss Court", "The Pale Garden", "The Still Pool"],
         Stores => &["The Dry Stores", "The Tithe Barn", "The Bonded Store", "The Granary"],
-        _ => &[],
+        _ => super::trades::names(p),
     }
 }
 
@@ -213,7 +213,9 @@ pub fn fit(rng: &mut Rng, p: Purpose, biome: Biome, most: (i32, i32), eye: bool,
             for y in (3..h - 3).step_by(4) { let mut x = 3; while x < w - 4 { let run = rng.int(1, 3); let c = *rng.pick(b"CCB"); for k in 0..run.min(w - 3 - x) { g.put(x + k, y, c); if rng.chance(0.6) && y + 1 < h - 3 { g.put(x + k, y + 1, c); } } x += run + 3; } }
             g.hang = vec![b'i', b'i', b's'];
         }
-        _ => return None,
+        // Nobody is posted where people sleep.
+        Purpose::Haven if eye => return None,
+        _ => if !super::trades::lay(rng, p, &mut g) { return None; },
     }
     if eye {
         let at = (1..g.h - 1).flat_map(|y| (1..g.w - 1).map(move |x| (x, y))).filter(|&(x, y)| g.at(x, y) == b'.').min_by_key(|&(x, y)| (2 * x + 1 - g.w).abs() + (2 * y + 1 - g.h).abs())?;
@@ -223,7 +225,8 @@ pub fn fit(rng: &mut Rng, p: Purpose, biome: Biome, most: (i32, i32), eye: bool,
     let more = (g.w + g.h) as usize / 14;
     g.hang.extend((0..more).map(|_| b'i'));
     rng.shuffle(&mut g.hang);
-    wants(rng, &mut g);
+    // Whatever a floor wants to put somewhere, it does not put it in a haven.
+    if p != Purpose::Haven { wants(rng, &mut g); }
     if g.count(b'$') == 0 || !g.whole() || g.c.iter().all(|c| !stands(*c)) && p != Purpose::Prison { return None; }
     Some(if tall { g.turned() } else { g })
 }

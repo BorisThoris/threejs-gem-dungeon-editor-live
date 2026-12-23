@@ -45,7 +45,7 @@ impl Purpose {
             Purpose::Throne => "A hall built to make whoever came in feel small.",
             Purpose::Garden => "Somebody kept a garden down here, without any sun.",
             Purpose::Stores => "Stores, stacked for a siege that must have come.",
-            _ => "",
+            _ => crate::delve::trades::line(self),
         }
     }
 }
