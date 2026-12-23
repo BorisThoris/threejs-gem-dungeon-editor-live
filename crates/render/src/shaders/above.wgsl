@@ -1,7 +1,8 @@
 // What `compose.wgsl` asks of the world on the land. The same for a floor with a roof is `roof.wgsl`.
 const ABOVE: bool = true;
-/// The light there is without a lamp; how much of a lamp's one sees by it.
-fn daylight(p: vec3f, n: vec3f, faint: vec3f) -> vec4f {
+/// The light there is without a lamp; how much of a lamp's one sees by it; how much of the sky is over the place.
+struct Day { light: vec3f, lamp: f32, sky: f32 }
+fn daylight(p: vec3f, n: vec3f, faint: vec3f) -> Day {
     let at = (vec3f(texel_of(p, n)) + 0.5) / PPU + n * 0.06;
     let sky = opened(at);
     var day = mix(faint, g.fill.rgb * (0.62 + 0.38 * n.z), sky);
@@ -13,16 +14,10 @@ fn daylight(p: vec3f, n: vec3f, faint: vec3f) -> vec4f {
         day += g.sunlight.rgb * square * falls * sunlit(at, g.sun.xyz);
     }
     // By day an eye sees little of a lantern.
-    return vec4f(day, 1.0 - 0.8 * sky * min(luma(g.fill.rgb) * 1.6, 1.0));
+    return Day(day, 1.0 - 0.8 * sky * min(luma(g.fill.rgb) * 1.6, 1.0), sky);
 }
 /// What there is on a way where the picture has nothing: the sky, or as much of it as gets to a place.
-fn open_air(p: vec3f, way: vec3f, bare: bool, dots: f32) -> vec3f {
-    let c = beyond(g.eye.xyz, way, dots, bare);
-    if (bare) { return c; }
-    return c * opened(p) * 0.8;
-}
-/// How much of the sky is over a point.
-fn overhead(p: vec3f) -> f32 { return opened(p); }
+fn open_air(way: vec3f, bare: bool, sky: f32, dots: f32) -> vec3f { return beyond(g.eye.xyz, way, dots, bare) * select(sky * 0.8, 1.0, bare); }
 /// The sun itself, in water.
 fn sun_in(way: vec3f) -> vec3f { return g.sunlight.rgb * step(0.985, dot(way, g.sun.xyz)) * 0.8; }
 /// Far things go the colour of the air. Under a roof the dark takes them.
