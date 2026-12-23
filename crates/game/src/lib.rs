@@ -1,6 +1,7 @@
 //! Gem Dungeon: the program. `game` is the whole of it without a window; `shell` puts it in one, on the desktop or on a
 //! canvas in a page.
 
+pub mod card;
 pub mod game;
 pub mod hands;
 pub mod keys;

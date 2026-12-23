@@ -1,7 +1,7 @@
 {
   "$schema": "./scripts/project.meta.schema.json",
   "schemaVersion": 1,
-  "generatedAt": "2026-12-23T16:00:29.026Z",
+  "generatedAt": "2026-12-23T17:51:02.490Z",
   "generatedBy": "scripts/generate-project-meta.mjs",
   "identity": {
     "slug": "threejs-gem-dungeon-editor",
@@ -88,7 +88,7 @@
   },
   "media": {
     "source": "repo-local",
-    "directory": "/home/vd/repos/gem-dungeon-pixel/project-media",
+    "directory": "/home/vd/repos/gem-dungeon-wt/next/project-media",
     "primary": "project-media/card.jpg",
     "images": [
       {
@@ -98,7 +98,7 @@
         "bytes": 291413,
         "width": 1600,
         "height": 900,
-        "capturedAt": "2026-12-23T00:09:04.242Z"
+        "capturedAt": "2026-12-23T17:50:50.447Z"
       },
       {
         "profile": "desktop",
@@ -107,7 +107,7 @@
         "bytes": 304143,
         "width": 1440,
         "height": 900,
-        "capturedAt": "2026-12-23T00:09:40.153Z"
+        "capturedAt": "2026-12-23T17:50:50.447Z"
       },
       {
         "profile": "full",
@@ -116,7 +116,7 @@
         "bytes": 301946,
         "width": 1440,
         "height": 900,
-        "capturedAt": "2026-12-23T00:10:47.378Z"
+        "capturedAt": "2026-12-23T17:50:50.447Z"
       },
       {
         "profile": "mobile",
@@ -125,7 +125,7 @@
         "bytes": 101614,
         "width": 430,
         "height": 932,
-        "capturedAt": "2026-12-23T00:10:12.703Z"
+        "capturedAt": "2026-12-23T17:50:50.447Z"
       },
       {
         "profile": "og",
@@ -134,7 +134,7 @@
         "bytes": 224848,
         "width": 1200,
         "height": 630,
-        "capturedAt": "2026-12-23T00:11:23.026Z"
+        "capturedAt": "2026-12-23T17:50:50.451Z"
       }
     ],
     "trailers": [
@@ -177,13 +177,13 @@
     "devDependencyCount": 2
   },
   "metrics": {
-    "sourceFiles": 23,
-    "testFiles": 4,
-    "sourceLines": 4835,
+    "sourceFiles": 26,
+    "testFiles": 5,
+    "sourceLines": 5014,
     "largestDirectories": [
       {
         "directory": "scripts",
-        "files": 22
+        "files": 25
       },
       {
         "directory": ".",
@@ -205,11 +205,11 @@
   },
   "analysisNotes": "A ground-up Rust rewrite as a Doom-style 2.5D pixel FPS: creatures and props posed from code and drawn pixel by pixel on the GPU, screens that pour into one another, generated floors, synthesised sound; native and WebAssembly from one codebase, deployed from main.",
   "git": {
-    "branch": "ether-engine",
-    "head": "e71fa73b",
-    "lastCommitDate": "2026-12-23T18:00:28+02:00",
-    "lastCommitSubject": "Merge ether/fall6: what stands about is solid, and falls apart as it is broken",
-    "commitCount": 735,
+    "branch": "HEAD",
+    "head": "d1854fbf",
+    "lastCommitDate": "2026-12-23T19:50:52+02:00",
+    "lastCommitSubject": "Merge one name for each thing, and first lessons that teach (words7)",
+    "commitCount": 784,
     "remote": "https://github.com/BorisThoris/threejs-gem-dungeon-editor-live.git"
   },
   "readme": {
