@@ -30,6 +30,8 @@ fn worth(f: Figure) -> f32 { match f { Figure::Warden => 5., Figure::Rat => 2., 
 /// What a fire may take from the player: never anything a floor needs. (A chest is wood too.)
 pub fn flammable(kind: ThingKind) -> bool { use ThingKind::*; matches!(kind, Barrel | Crate | Table | Shelf | Banner | Web | Tub | Cask | Sac
     | Sluice | Post | Cleat | Boards) }
+/// The same of one that stands there: the boards of an open gate are up in its frame, out of the way of any fire.
+pub(crate) fn takes_fire(t: &Thing) -> bool { flammable(t.kind) && !(t.kind == ThingKind::Sluice && t.on) }
 /// What is in one place on a body.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Skin { pub rgb: [u8; 3], pub stuff: Stuff, pub held: bool, /// How hot, in the steps of `bank::degrees`: to 200 it is only that, above it is alight.
@@ -881,7 +883,7 @@ impl World {
     pub(crate) fn ignite(&mut self, x: f32, y: f32, fuel: f32) -> bool {
         let (tx, ty) = (x.floor() as i32, y.floor() as i32);
         if tx < 0 || ty < 0 || tx >= self.floor.w || ty >= self.floor.h || !self.floor.tile(x, y).open() || self.floor.tile(x, y) == Tile::Water || self.fires.iter().any(|f| (f.x, f.y) == (tx, ty)) || self.fires.len() >= FIRES_MAX { return false; }
-        let wood = self.floor.things.iter().any(|t| !t.gone && flammable(t.kind) && t.x.floor() as i32 == tx && t.y.floor() as i32 == ty);
+        let wood = self.floor.things.iter().any(|t| !t.gone && takes_fire(t) && t.x.floor() as i32 == tx && t.y.floor() as i32 == ty);
         let fuel = fuel.max(if wood { WOOD_BURNS } else { 0. }).max(self.fuel_on(tx, ty)).max(self.door_fuel(x, y));
         if fuel <= 0. { return false; }
         self.fires.push(Fire { x: tx, y: ty, heat: 0.15, fuel });
@@ -923,7 +925,7 @@ impl World {
             self.pools.drain(f.x, f.y, f32::MAX, |s| meet(s, Stuff::Ember) == Some((Meet::Light, true)));
             for i in 0..self.floor.things.len() {
                 let t = &self.floor.things[i];
-                if t.gone || !flammable(t.kind) || t.x.floor() as i32 != f.x || t.y.floor() as i32 != f.y { continue; }
+                if t.gone || !takes_fire(t) || t.x.floor() as i32 != f.x || t.y.floor() as i32 != f.y { continue; }
                 self.burnt(i);
             }
             false

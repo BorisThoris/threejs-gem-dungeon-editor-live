@@ -43,7 +43,8 @@ fn a_burnt_rope_does_as_well_and_so_does_a_burnt_post() {
     let mut w = bare();
     let post = w.lab_rest(ThingKind::Post, 9.5, 7.5);
     w.lab_light(9.5, 7.5);
-    for _ in 0..20 { wait(&mut w, 1.); if saw(&w, Ev::RoofFall) { break; } if w.fires.is_empty() { w.lab_light(9.5, 7.5); } }
+    for _ in 0..20 { wait(&mut w, 1.); if saw(&w, Ev::RoofFall) { break; }
+        if w.fires.is_empty() { w.lab_light(9.5, 7.5); } }
     assert!(saw(&w, Ev::PillarGives) && saw(&w, Ev::RoofFall) && w.floor.things[post].gone);
     assert_eq!(w.floor.flags[w.floor.idx(9.5, 7.5)] & SOLID, 0, "and there is a way over it");
     let falls = w.events.iter().filter(|e| e.kind == Ev::RoofFall).count();
@@ -120,8 +121,7 @@ fn what_is_put_up_never_shuts_a_way() {
         assert_eq!(new.len(), h.things.len() - f.things.len());
         assert!(new.iter().zip(&h.things[f.things.len()..]).all(|(a, b)| (a.x, a.y, a.kind) == (b.x, b.y, b.kind)));
         // And with every one of them down.
-        for t in g.things[f.things.len()..].to_vec() { if t.kind == ThingKind::Boards { let i = g.idx(t.x, t.y); g.ground[i] -= tuning::support::HOLE; } else if t.solid { let i = g.idx(t.x, t.y); g.flags[i] &= !(SOLID | ROUND); } }
-        g.things.truncate(f.things.len());
+        for t in g.things.split_off(f.things.len()) { if t.kind == ThingKind::Boards { let i = g.idx(t.x, t.y); g.ground[i] -= tuning::support::HOLE; } else if t.solid { let i = g.idx(t.x, t.y); g.flags[i] &= !(SOLID | ROUND); } }
         g.audit().unwrap_or_else(|e| panic!("all down: {e}; {at}"));
     } }
     println!("posts, lamps, cleats, boards: {n:?} on 600 floors");

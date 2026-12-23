@@ -124,7 +124,7 @@ impl World {
         let mut ash = vec![];
         // Wood that stands in a fire burns from the feet up, and is a body from then on.
         for f in &self.fires { for (i, t) in self.floor.things.iter().enumerate() {
-            if f.heat <= 0.35 || t.gone || (t.x as i32, t.y as i32) != (f.x, f.y) || !crate::ether::flammable(t.kind) || props.iter().any(|p| p.thing == i) { continue; }
+            if f.heat <= 0.35 || t.gone || (t.x as i32, t.y as i32) != (f.x, f.y) || !crate::ether::takes_fire(t) || props.iter().any(|p| p.thing == i) { continue; }
             if let Some((f, _)) = stance(t) { props.push(Prop::new(i, f, holds(t))); }
         } }
         for p in &mut props {

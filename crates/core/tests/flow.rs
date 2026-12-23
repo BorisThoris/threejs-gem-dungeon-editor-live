@@ -30,7 +30,7 @@ fn it_runs_to_the_bottom_and_settles() {
     let (all, down) = (w.pools.all_of(Stuff::Water), low(&w, Stuff::Water));
     assert!(down > all * 0.8, "{down} of {all} got there");
     wait(&mut w, 2.);
-    assert_eq!(w.pools.awake(), w.pools.awake().min(20), "and there is hardly anything left to look at");
+    assert!(w.pools.awake() <= 20, "and there is hardly anything left to look at: {}", w.pools.awake());
     balanced(&w);
     assert_eq!(w.pools.gone(Stuff::Water, Why::Lost), 0.);
 }
@@ -95,6 +95,13 @@ fn a_crust_bears_a_foot() {
     assert!(w.pools.at(9.5, 7.5).is_some_and(|p| p.0 == Stuff::Clinker), "{:?}", w.pools.at(9.5, 7.5));
     assert!(saw(&w, Ev::Quench));
     balanced(&w);
+    // He stands on it for two seconds and is none the worse; on slag nobody has cooled he is.
+    let burns = |w: &mut World| { (w.player.x, w.player.y, w.player.lives, w.player.safe_until) = (9.5, 7.5, 9, 0.); for _ in 0..120 { (w.player.x, w.player.y) = (9.5, 7.5); w.step(&Input::default()); } 9 - w.player.lives };
+    assert_eq!(burns(&mut w), 0, "{:?}", w.pools.at(9.5, 7.5));
+    let mut hot = World::lab(5);
+    hot.mobs.clear();
+    for _ in 0..4 { hot.lab_pour(Stuff::Slag, 9.5, 7.5); }
+    assert!(burns(&mut hot) > 0);
 }
 
 /// Everything at once, on slopes, on real floors: what is there is what the books say.

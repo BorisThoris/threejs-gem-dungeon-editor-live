@@ -99,7 +99,7 @@ impl Pools {
             if self.place(c.at) != Some(i) { return Err(format!("pool {i} is not where it says: {c:?}")); }
             if !(c.deep > 0. && c.deep <= most + 1e-4) { return Err(format!("pool {i} is {c:?}, and {:?} stands {most}", c.stuff)); }
         }
-        for c in &self.cells { if let Some((s, deep)) = c.under { if !(deep > 0. && s.row().flow.is_some_and(|f| deep <= f.stands + 1e-4)) || s == c.stuff { return Err(format!("under a pool: {c:?}")); } } }
+        for c in &self.cells { if let Some((s, deep)) = c.under && (s == c.stuff || !(deep > 0. && s.row().flow.is_some_and(|f| deep <= f.stands + 1e-4))) { return Err(format!("under a pool: {c:?}")); } }
         let n = self.of.iter().filter(|n| **n > 0).count();
         if n != self.cells.len() { return Err(format!("{} pools, {n} of them on the map", self.cells.len())); }
         Ok(())

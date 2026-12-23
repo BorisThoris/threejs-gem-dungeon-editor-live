@@ -13,7 +13,7 @@ pub struct Rife { burns: Vec<usize>, /// Rooms under what has been let out. `Non
 
 impl World {
     pub(crate) fn events_step(&mut self) {
-        if self.sim.beat % LOOKS != 0 || self.sim.lab && self.fires.is_empty() && self.stores.is_empty() { return; }
+        if !self.sim.beat.is_multiple_of(LOOKS) || self.sim.lab && self.fires.is_empty() && self.stores.is_empty() { return; }
         let rooms = self.floor.rooms.len();
         let (mut fires, mut wet) = (vec![0u32; rooms], vec![0f32; rooms]);
         for f in self.fires.iter().filter(|f| f.heat > 0.35) { if let Ok(r) = usize::try_from(self.floor.room_of(f.x as f32 + 0.5, f.y as f32 + 0.5)) { fires[r] += 1; } }

@@ -112,6 +112,9 @@ fn slag_goes_hard_where_it_is_met_and_bears_a_foot() {
     let crust = w.pools.cells.iter().filter(|c| c.stuff == Stuff::Clinker).map(|c| w.pools.spot(c.at)).filter(|p| (p.0 - x).hypot(p.1 - y) < 1.).count();
     assert!(crust >= 6, "{crust} cells of crust");
     balanced(&w);
+    // The frame is stone. It is there when all of it has come and gone, whatever burnt in front of it.
+    for _ in 0..4 { wait(&mut w, 10.); let t = &w.floor.things[g]; let p = (t.x, t.y); w.lab_light(p.0, p.1); }
+    assert!(w.stores.iter().find(|s| s.gate == g).unwrap().left <= 0. && !w.floor.things[g].gone);
 }
 
 /// On every floor that has a gate, open: the way on, the shop, the key and everything else is where it could be walked to before,
@@ -180,8 +183,8 @@ fn what_is_let_out_finds_the_low_ground() {
             for c in w.pools.cells.iter().filter(|c| c.stuff == s) { let p = w.pools.spot(c.at); all += c.deep; if w.floor.ground_at(p.0, p.1) < sill - 0.01 { low += c.deep; } }
             // What has gone into standing water has gone as low as there is.
             let sunk = w.pools.gone(s, Why::Sunk);
-            let set = w.pools.gone(s, Why::Set);
-            assert!(all + sunk + set > had + 40., "{all}, {sunk} and {set} of it, {had} before; seed {n}");
+            let left = w.stores.iter().find(|s| s.gate == g).unwrap().left;
+            assert!(left < 100. && all + sunk > had + 20., "{left} never came, {all} and {sunk} of it are there, {had} before; seed {n}");
             shares.push(((low + sunk) / (all + sunk), all, sill - deepest));
         }
         println!("{what:?} {shares:.2?}");

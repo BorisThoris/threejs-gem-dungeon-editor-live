@@ -50,10 +50,10 @@ impl World {
             let beat = self.sim.beat.wrapping_add(s.gate as u32);
             let Some(from) = s.from else {
                 // It weeps, for whoever is there to see it.
-                if beat % WEEPS == 0 && !sears(s.stuff) && self.floor.rooms[room].visited && self.pools.on(x as i32, y as i32, |o| o == s.stuff) < WEPT { self.pour(s.stuff, x, y, crate::tuning::wet::DROP); }
+                if beat.is_multiple_of(WEEPS) && !sears(s.stuff) && self.floor.rooms[room].visited && self.pools.on(x as i32, y as i32, |o| o == s.stuff) < WEPT { self.pour(s.stuff, x, y, crate::tuning::wet::DROP); }
                 continue;
             };
-            if self.time < from || beat % LETS != 0 { continue; }
+            if self.time < from || !beat.is_multiple_of(LETS) { continue; }
             let much = (RUNS * LETS as f32 * DT).min(s.left);
             // What there is no room for stays where it is until there is.
             let left = self.flow_lay(s.stuff, x, y, much, f32::MAX);

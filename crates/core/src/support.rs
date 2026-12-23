@@ -94,7 +94,7 @@ pub fn rig(f: &mut Floor) {
 impl World {
     /// Looks whether anything has lost what it stood on.
     pub(crate) fn support_step(&mut self) {
-        if self.sim.beat % 4 != 0 { return; }
+        if !self.sim.beat.is_multiple_of(4) { return; }
         for k in 0..self.building.rests.len() {
             let r = self.building.rests[k];
             let holds = match r.on { On::Thing(i) => !self.floor.things.get(i).is_some_and(|t| t.gone && holds_up(t.kind)), On::Wall(i, left) => !self.floor.tiles[i].open() && left > 0. };

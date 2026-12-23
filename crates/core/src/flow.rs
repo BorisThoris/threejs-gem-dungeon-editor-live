@@ -222,7 +222,7 @@ impl World {
     pub(crate) fn flow_step(&mut self) {
         let r = &mut self.pools.run;
         r.beat = r.beat.wrapping_add(1);
-        if r.beat % EVERY != 0 || r.awake.is_empty() { return; }
+        if !r.beat.is_multiple_of(EVERY) || r.awake.is_empty() { return; }
         r.turn = r.turn.wrapping_add(1);
         r.swept.clear();
         self.flow_look();
@@ -260,7 +260,7 @@ impl World {
         let c = match self.pools.place(at) { Some(i) => self.pools.cells[i], None => return false };
         let has = |l: (Stuff, f32)| l.1 - film(l.0) > 0.004;
         if !has((c.stuff, c.deep)) && !c.under.is_some_and(has) { return more; }
-        if (self.pools.run.turn + at) % every != 0 { return true; }
+        if !(self.pools.run.turn + at).is_multiple_of(every) { return true; }
         // What is under goes first, and carries the other.
         let mut moved = false;
         for (below, l) in [(true, c.under), (false, Some((c.stuff, c.deep)))] {

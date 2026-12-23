@@ -134,9 +134,7 @@ impl World {
         let safe = |a: f32, far: f32| { let p = (m.x + a.cos() * far, m.y + a.sin() * far); !self.dreads(m, p.0, p.1) && !nav::bumps(&self.floor, p.0, p.1, r, &self.sim.walk) };
         if self.dreads(m, m.x, m.y) {
             // In it already: out by the shortest way, and of two the one that is nearer to where it was going.
-            // From under what is coming down, however far that is.
-            let rings: &[f32] = if self.overhung(m.x, m.y) { &[0.4, 0.8, 1.3, 1.9, 2.5] } else { &[0.4, 0.8, 1.3] };
-            for &far in rings { for k in [0., 1., -1., 2., -2., 3., -3., 4.] { let a = way + k * PI / 4.; if safe(a, far) { return Some((m.x + a.cos() * far, m.y + a.sin() * far)); } } }
+            for far in [0.4, 0.8, 1.3] { for k in [0., 1., -1., 2., -2., 3., -3., 4.] { let a = way + k * PI / 4.; if safe(a, far) { return Some((m.x + a.cos() * far, m.y + a.sin() * far)); } } }
             return Some(to);
         }
         let far = dx.hypot(dy).min(LOOKS_AHEAD);
