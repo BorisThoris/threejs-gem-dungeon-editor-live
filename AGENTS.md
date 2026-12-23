@@ -35,8 +35,7 @@ When fixing a bug, add the smallest check that would have caught it, and prefer 
 What is done here again and again is written down step by step, with what goes wrong, in `.claude/skills/<name>/SKILL.md`. Claude and
 Codex list them by themselves (Codex through the link `.agents/skills`); anybody else reads the one that fits before starting.
 
-- Making: `add-stuff`, `add-creature`, `add-furniture`, `add-room`; `house-style` for how code, words and commits are written.
-- Finding out: `look-at-game`, `why-in-lab`, `judge-balance`, `check-web`.
-- Joining: `merge-branch`.
+- `house-style`: how code, words, tests and commits are written.
+- `look-at-game`: seeing something without a window, before and after, and reporting in pictures.
 
 A skill says how and in what order; the rules stay here. When a step in one is wrong, mend the skill in the same commit.
