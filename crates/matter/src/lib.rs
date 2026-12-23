@@ -7,6 +7,7 @@
 pub mod anatomy;
 pub mod bank;
 pub mod breaks;
+pub mod damp;
 pub mod beings;
 pub mod deep;
 pub mod bosses;
