@@ -100,7 +100,8 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
     // Big soft patches of wear, so an eight-tile pattern never reads as one.
     color *= 0.82 + 0.36 * noise(select(m.at.xy, vec2f(dot(m.at, side), m.at.z), wall) * 0.6 + 7.0);
     if (g.sun.w > 0.5 && kind != 1u && !water) {
-        let on = lies(color, m.at, select(1.0, 0.4, wall));
+        var on: Lies;
+        if (wild) { on = lies(color, m.at, select(1.0, 0.4, wall)); } else { on = laid(color, m.at, select(1.0, 0.4, wall)); }
         color = on.rgb; gloss = max(gloss, on.gloss);
         if (!wall) { n = normalize(n + vec3f(on.lean, 0.0)); }
     }

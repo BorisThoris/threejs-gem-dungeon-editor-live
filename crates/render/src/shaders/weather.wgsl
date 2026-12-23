@@ -73,6 +73,23 @@ fn heaped(q: vec2f, s: vec3f, up: f32) -> f32 {
     let torn = (noise(q * 0.31) - 0.5) * (0.16 + 0.16 * s.y) + (hash(q) - 0.5) * (0.05 + 0.12 * s.y);
     return s.x * mix(0.35, 1.0, up) + torn * smoothstep(0.0, 0.05, s.x) * (1.0 - smoothstep(0.25, 0.6, s.x));
 }
+/// Loose, it is ice full of air, and throws nearly everything back. Water and feet drive the air out.
+fn snowy(s: vec3f) -> vec3f {
+    let ice = to_linear(textureLoad(ground, vec2i(ICE * 3, i32(CELLS) * MAP), 0).rgb);
+    return mix(vec3f(0.83, 0.87, 0.92), mix(ice, vec3f(0.42, 0.47, 0.54), 0.5), clamp(0.2 * s.y + 0.15 * s.z + 0.6 * smoothstep(0.7, 0.95, s.z), 0.0, 1.0));
+}
+/// The same as `lies` on what somebody built, in short: the dungeon is drawn by the program this is in, and has to pay for it.
+fn laid(rgb: vec3f, p: vec3f, up: f32) -> Lies {
+    let c = cell_at(vec2i(floor(p.xy)));
+    if (!c.solid && c.ceil < 90.0 && p.z < c.ceil) { return Lies(rgb, 0.0, vec2f(0.0)); }
+    let q = floor(p.xy * 16.0); let at = (q + 0.5) / 16.0;
+    // The cells under a roof are the floor's, and rock has none: on top it lies as it does on the whole.
+    var s = vec3f(g.fall.w * (1.0 - hearth(at)) * (0.4 + 1.1 * noise(q * 0.09)), 0.0, 0.2);
+    if (!c.solid && c.ceil > 90.0) { s = snow_in(at); }
+    if (heaped(q, s, up) > 0.07) { return Lies(snowy(s), 0.7 * smoothstep(0.7, 0.95, s.z), vec2f(0.0)); }
+    let damp = floor(max(g.soak.x, s.y) * up * 4.0 + 0.5) / 4.0;
+    return Lies(rgb * (1.0 - 0.45 * damp), 0.36 * damp, vec2f(0.0));
+}
 /// Leaves as they lie: `HUES` in tuning.rs.
 const LEAVES = array<vec3f, 4>(vec3f(0.202, 0.216, 0.054), vec3f(0.287, 0.093, 0.019), vec3f(0.617, 0.352, 0.034), vec3f(0.238, 0.042, 0.018));
 fn lies(rgb: vec3f, p: vec3f, up: f32) -> Lies {
@@ -80,9 +97,7 @@ fn lies(rgb: vec3f, p: vec3f, up: f32) -> Lies {
     let c = cell_at(vec2i(floor(p.xy)));
     if (!c.solid && c.ceil < 90.0 && p.z < c.ceil) { return o; }
     let q = floor(p.xy * 16.0); let at = (q + 0.5) / 16.0;
-    var s = snow_in(at);
-    // The cells under a roof are the floor's: on top it lies as it does on the whole.
-    if (!c.solid && c.ceil < 90.0) { s = vec3f(g.fall.w * (1.0 - hearth(at)) * (0.4 + 1.1 * noise(q * 0.09)), g.soak.x * step(0.01, g.fall.w), 0.2); }
+    let s = snow_in(at);
     // What holds water is dark and shines, and most where the snow has just gone.
     let damp = floor(clamp(max(g.soak.x, s.y) * up * (0.75 + 0.5 * noise(q * 0.21)), 0.0, 1.0) * 4.0 + 0.5) / 4.0;
     o.rgb = rgb * (1.0 - 0.45 * damp); o.gloss = 0.36 * damp;
@@ -96,10 +111,8 @@ fn lies(rgb: vec3f, p: vec3f, up: f32) -> Lies {
     // The next texel towards the eye: where snow ends there, one sees its side; where it begins behind bare ground, the ground is in its shade.
     let on = q + round(normalize(g.eye.xy - p.xy + vec2f(1e-4, 0.0)));
     if (deep > 0.07) {
-        let ice = to_linear(textureLoad(ground, vec2i(ICE * 3, i32(CELLS) * MAP), 0).rgb);
         let glaze = smoothstep(0.7, 0.95, s.z);
-        // Loose, it is ice full of air, and throws nearly everything back. Water and feet drive the air out.
-        var c = mix(vec3f(0.83, 0.87, 0.92), mix(ice, vec3f(0.42, 0.47, 0.54), 0.5), clamp(0.2 * s.y + 0.15 * s.z + 0.6 * glaze, 0.0, 1.0));
+        var c = snowy(s);
         if (up > 0.5 && heaped(on, snow_in((on + 0.5) / 16.0), up) <= 0.07) { c *= vec3f(0.55, 0.66, 0.84); }
         o.rgb = c * (0.95 + 0.07 * noise(q * 0.2) - 0.07 * s.z * step(0.7, hash(q + 5.0)));
         // Loose or wet it does not shine: what gets in comes out again somewhere near. Only a crust does.
