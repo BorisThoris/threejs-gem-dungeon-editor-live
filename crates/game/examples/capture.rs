@@ -126,6 +126,7 @@ impl Reel {
 ///     roll NAME (films from here on) | rest (stops filming, for setting up; `roll` goes on with the same film)
 ///     move X Y to X Y P S (walks and turns there in S seconds, P the pitch) | panel [off] | lens Stuff|Zone|Heat|Bonds|Worn|Hangs|Carries|Wet|Owner|Off | shot NAME
 ///     page Paint|SetDown|Harm|Why|Bank|Scene|Cost [ROW TO] (the workbench, and one row of it turned to this; an underscore is a space) | do (what the page does, where you look) | back | stop | go (the lab's clock) | bring (the scene last kept, out of its line of text)
+///     slow (the clock runs 4 times slower, then 16, then as in life)
 ///     set calm|flashes|contrast|captions|marks|touch [off]
 fn lab(s: &mut Studio, dir: &str) {
     use gem_core::Mode;
@@ -221,6 +222,7 @@ fn lab(s: &mut Studio, dir: &str) {
             "do" => { s.game.tool(gem_ui::Tool::Do); secs = 0.02; }
             "bring" => { assert!(s.game.lab_scene(&kept), "nothing was kept"); secs = 0.02; }
             "back" => { s.game.tool(gem_ui::Tool::Back); secs = 0.02; }
+            "slow" => { s.game.tool(gem_ui::Tool::Slow); secs = 0.02; }
             "stop" | "go" => { if s.game.held() != (w[0] == "stop") { s.game.tool(gem_ui::Tool::Hold); } secs = 0.02; }
             "ether" => { world.player.ether = 90.; world.player.charges = 0; }
             "shot" => { s.play(1. / 60., Press::default(), input); s.save(&format!("{dir}/{}.png", w[1])); }

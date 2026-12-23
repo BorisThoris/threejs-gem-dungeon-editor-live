@@ -15,6 +15,7 @@ use gem_core::props::{askew, stance, stand};
 use gem_core::doors::{figure, hang};
 use gem_core::{Ev, Event, Item, Light, LightKind, Mob, Mode, Relic, Weapon, World, tuning::{*, growth::CAP_SWELLS, building::{ROOF_R, ROOF_WARNS}}};
 use gem_core::ether::Body;
+use gem_core::shards::rubble::Patch;
 use gem_matter::{Act, Figure, bank::{ALIGHT, SHINES}, span};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
@@ -154,7 +155,21 @@ impl Scene {
             // Up in its slot it is as far out of sight as a whole one.
             if s.cam.sees([x, y, 1.3], 2.4) { out.body(LEAVES | l.door as u32, figure(&w.floor, d), &l.body, g, 0., 0., |parts, _| { hang(&w.floor, d, parts); }); out.trim(g + gem_core::map::DOOR_H); }
         }
-        for l in &w.lost { if s.cam.sees([l.at.0, l.at.1, l.at.2], 1.2) { out.body(LOST | l.id, l.figure, &l.body, s.level.ground_at(l.at.0, l.at.1), 0., 0., |parts, _| parts.clone_from(&l.parts)); } }
+        for l in &w.lost {
+            let g = s.level.ground_at(l.at.0, l.at.1);
+            if let Some(p) = w.lost_patch(l, s.alpha) { self.under_piece(s, &p, g); }
+            if s.cam.sees([l.at.0, l.at.1, l.at.2], 1.2) { out.body(LOST | l.id, l.figure, &l.body, g, 0., 0., |parts, _| w.lost_parts(l, s.alpha, parts)); }
+        }
+    }
+
+    /// The dark under a piece, the fainter and wider the higher it is; and what is big enough throws a shadow from every light.
+    fn under_piece(&mut self, s: &Shot, p: &Patch, g: f32) {
+        let far = (p.x - s.cam.eye[0]).hypot(p.y - s.cam.eye[1]);
+        let (near, up) = (1. - p.low.max(0.) / 1.8, 1.2 + p.low.max(0.) * 0.35);
+        if near <= 0. || far > s.cam.reach() { return; }
+        if p.top - p.low.max(0.) > 0.25 && p.low < 0.6 && far < 13. { self.caster(p.x, p.y, p.wide.max(p.long * 0.5) * (1. - p.low.max(0.) / 0.6), g + p.top); }
+        let (long, wide) = (p.long * up, p.wide * up);
+        if far < 3. || s.cam.sees([p.x, p.y, g], long) { self.marks.push(ground(12, p.x, p.y, g + 0.02, long.max(wide), [p.face, long, wide, 0.], [0, 0, 0], 0., 0.62 * near)); }
     }
 
     fn creature(&mut self, m: &Mob, x: f32, y: f32, g: f32, s: &Shot, fx: &mut Fx, far: f32, out: &mut Grains) {

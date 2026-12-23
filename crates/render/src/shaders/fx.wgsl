@@ -12,7 +12,7 @@ struct Mid {
     @location(4) @interpolate(flat, either) meta_: vec4u, @location(5) z: f32,
 }
 /// Kinds that lie on a level plane; the rest face the eye.
-fn level(kind: u32) -> bool { return kind == 1u || kind == 2u || kind == 4u || kind == 5u || kind == 9u || kind == 10u; }
+fn level(kind: u32) -> bool { return kind == 1u || kind == 2u || kind == 4u || kind == 5u || kind == 9u || kind == 10u || kind == 12u; }
 
 @vertex fn vs(@builtin(vertex_index) i: u32, v: In) -> Mid {
     var o: Mid;
@@ -133,6 +133,13 @@ fn gap(a: f32, b: f32) -> f32 { let d = fract((a - b) / TAU + 0.5) - 0.5; return
             let u = dot(q, dir) / p.y; let v = dot(q, vec2f(-dir.y, dir.x)) / p.y;
             let ball = length(vec2f((u - 0.35) / 0.62, v / 0.44)); let heel = length(vec2f((u + 0.68) / 0.3, v / 0.32));
             a = select(0.0, 1.0, min(ball, heel) + 0.35 * hash(floor(spot * PPU)) < 1.05); add = 0.0;
+        }
+        case 12u: {                                                            // shadow under something long: p way it points, half its length, half its width
+            let dir = vec2f(cos(p.x), sin(p.x));
+            let e = vec2f(dot(q, dir) / p.y, dot(q, vec2f(-dir.y, dir.x)) / p.z); let e2 = e * e;
+            // Nearer to a box than to an egg.
+            a = clamp(1.25 - sqrt(sqrt(dot(e2, e2))) * 1.25, 0.0, 1.0);
+            a = floor(a * 4.0 + dots) / 4.0; add = 0.0;
         }
         default: {                                                             // 9: a thin ring: p radius, width, fraction drawn
             let turn = fract((atan2(q.y, q.x) + TAU * 0.25) / TAU);

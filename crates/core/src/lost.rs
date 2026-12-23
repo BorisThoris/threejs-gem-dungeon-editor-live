@@ -39,6 +39,7 @@ fn topples(l: &Lost) -> Option<V> {
 
 impl World {
     pub(crate) fn lost_step(&mut self) {
+        self.lay_trail();
         let mut lost = std::mem::take(&mut self.lost);
         self.shards_step(&mut lost);
         for l in lost.iter_mut().filter(|l| l.shard.is_none()) {
