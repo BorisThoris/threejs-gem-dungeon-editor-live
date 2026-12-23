@@ -184,6 +184,7 @@ impl Ui {
         for (icon, name, until, full, c) in [(Icon::Swift, "Swift", p.swift_until, tuning::SWIFT_S, GOLD), (Icon::Mire, "Mired", p.mire_until, tuning::MIRE_S, [150, 200, 110, 255]), (Icon::Gloom, "Gloom", p.gloom_until, tuning::GLOOM_S, VIOLET)] {
             let left = until - w.time;
             if left <= 0. { continue; }
+            pen.rect(r(x - 4., y - 3., 76., 17.), fade(INK, 0.9));
             pen.icon(icon, x, y + 1.);
             pen.text(x + 12., y, name, c, On::World);
             pen.text(x + 44., y, &format!("{}s", left.ceil() as i32), TEXT, On::World);
@@ -198,70 +199,67 @@ impl Ui {
         // ---------------------------------------- top right: the map, the mood of the floor
         let map_at = corner(ctx);
         self.corner_map(ctx, w, s, pen, map, map_at);
-        let band = tuning::heat_band(w.heat);
         let mut y = map_at.bottom() + 5.;
-        // Dark enough behind them that they read over any room, a white one too.
-        let mood = crate::satchel::heading(w.heat_name());
-        let wide = pen.width(&mood).max(pen.width(w.warden_says)).max(42.);
-        pen.rect(r(map_at.right() - wide - 4., y - 2., wide + 7., if w.warden_says.is_empty() { 23. } else { 23. + LINE }), fade(INK, 0.9));
-        // Six teeth for the alarm, filled from the left, and the same thing in words.
-        let teeth = (w.alarm.round() as i32).clamp(0, ALARM_MAX as i32);
-        for i in 0..ALARM_MAX as i32 { pen.icon(if i < teeth { Icon::HeatOn } else { Icon::HeatOff }, map_at.right() - 42. + i as f32 * 7., y); }
-        y += 11.;
-        let c = [DIM, TEXT, ORANGE, [250, 126, 84, 255], RED][band];
-        pen.line(r(ctx.w - 176., y, 170., 8.), Al::Right, &mood, c, On::World);
-        y += LINE;
-        if !w.warden_says.is_empty() { pen.line(r(ctx.w - 176., y, 170., 8.), Al::Right, w.warden_says, if hunter.is_some() { RED } else { DIM }, On::World); }
-        y += LINE + 3.;
+        // Above ground there is no floor to rouse.
+        if !w.floor.is_land() {
+            let band = tuning::heat_band(w.heat);
+            // Dark enough behind them that they read over any room, a white one too.
+            let mood = crate::satchel::heading(w.heat_name());
+            let wide = pen.width(&mood).max(pen.width(w.warden_says)).max(42.);
+            pen.rect(r(map_at.right() - wide - 4., y - 2., wide + 7., if w.warden_says.is_empty() { 23. } else { 23. + LINE }), fade(INK, 0.9));
+            // Six teeth for the alarm, filled from the left, and the same thing in words.
+            let teeth = (w.alarm.round() as i32).clamp(0, ALARM_MAX as i32);
+            for i in 0..ALARM_MAX as i32 { pen.icon(if i < teeth { Icon::HeatOn } else { Icon::HeatOff }, map_at.right() - 42. + i as f32 * 7., y); }
+            y += 11.;
+            let c = [DIM, TEXT, ORANGE, [250, 126, 84, 255], RED][band];
+            pen.line(r(ctx.w - 176., y, 170., 8.), Al::Right, &mood, c, On::World);
+            y += LINE;
+            if !w.warden_says.is_empty() { pen.line(r(ctx.w - 176., y, 170., 8.), Al::Right, w.warden_says, if hunter.is_some() { RED } else { DIM }, On::World); }
+            y += LINE + 3.;
+        }
 
         // ---------------------------------------- top middle: which way, then whatever is trying to kill you by the clock
         self.compass(ctx, w, pen, r((ctx.w / 2.).round() - 66., 6., 132., 13.));
         let bw = if tall { ctx.w - 16. } else { (ctx.w - 330.).clamp(130., 240.) };
         let mut top = r(((ctx.w - bw) / 2.).round(), if tall { 118. } else { 29. }, bw, 30.);
         if let Some(b) = &w.boss {
-            pen.line(top.top(10.), Al::Mid, "The Crown Warden", PALE, On::World);
+            pen.line(top.top(10.), Al::Mid, "The Crown Warden", PALE, On::Strip);
             bar(pen, top.top(8.), b.hp as f32 / b.max.max(1) as f32, [196, 44, 48, 255]);
             top.top(3.);
             if b.warning {
-                pen.line(top.top(10.), Al::Mid, match b.crown.by { gem_core::minds::Move::Ram => "Step aside", _ if b.outer => "Get in close", _ => "Get back" }, ORANGE, On::World);
+                pen.line(top.top(10.), Al::Mid, match b.crown.by { gem_core::minds::Move::Ram => "Step aside", _ if b.outer => "Get in close", _ => "Get back" }, ORANGE, On::Strip);
                 bar(pen, top.top(4.).pad((bw / 4.).round(), 0.), b.progress, ORANGE);
-            } else if w.mobs.iter().any(|m| m.kind == gem_core::map::MobKind::Crown && m.mode != gem_core::Mode::Dead && m.blind()) { pen.line(top.top(10.), Al::Mid, "It is listening", DIM, On::World); }
+            } else if w.mobs.iter().any(|m| m.kind == gem_core::map::MobKind::Crown && m.mode != gem_core::Mode::Dead && m.blind()) { pen.line(top.top(10.), Al::Mid, "It is listening", DIM, On::Strip); }
             top.top(4.);
         }
         if let Some(a) = &w.arena {
             let armed = w.time >= a.from;
             // What lasts for as long as its fire does has no end to show.
             let lasts = a.until == f32::MAX;
-            pen.line(top.top(10.), Al::Mid, if armed { "Walk with the gap" } else if lasts { "Fire is coming out of it" } else { "It begins to turn" }, PALE, On::World);
+            pen.line(top.top(10.), Al::Mid, if armed { "Walk with the gap" } else if lasts { "Fire is coming out of it" } else { "It begins to turn" }, PALE, On::Strip);
             if !lasts { bar(pen, top.top(6.), if armed { (a.until - w.time) / (a.until - a.from).max(0.1) } else { 1. }, ORANGE); }
             top.top(4.);
         }
         if let Some(m) = &w.memory && m.room == p.room && !m.order.is_empty() {
             let line = if m.playing { "Watch the plates".to_string() } else { format!("Plate {} of {}", (m.expect + 1).min(m.order.len()), m.order.len()) };
-            pen.line(top.top(13.), Al::Mid, &line, VIOLET, On::World);
+            pen.line(top.top(13.), Al::Mid, &line, VIOLET, On::Strip);
         }
-        // The newest line of narration, up here where no hand can cover it.
+        // One voice at a time: what is happening now, then the newest line of narration, then what there is to learn. A
+        // clock over the player's head has the place to itself, and a lesson waits for it.
         let age = w.time - w.notice_at;
-        if !w.notice.is_empty() && (0. ..6.).contains(&age) {
-            let side = aside.max(map_at.w + if touch { 40. } else { 12. });
-            let nw = if tall { ctx.w - 24. } else { (ctx.w - side * 2.).min(320.) };
-            let nh = pen.height(&w.notice, nw);
-            pen.alpha = ease(age / 0.25) * (1. - smooth((age - 5.2) / 0.8));
-            pen.para(r(((ctx.w - nw) / 2.).round(), top.y, nw, nh), Al::Mid, &w.notice, TEXT, On::World);
-            pen.alpha = 1.;
-            top.top(nh + 4.);
-        }
         let quiet = w.notice.is_empty() || !(0. ..6.).contains(&age);
+        self.hints.hold = w.boss.is_some() || w.arena.is_some() || w.memory.as_ref().is_some_and(|m| m.room == p.room && !m.order.is_empty());
         let (line, new) = self.hints.say(w, &ctx.records.learnt, ctx.records.runs, quiet, dt);
         let line = line.map(|(l, k)| (l.to_string(), k));
         let button = self.hints.button;
         if let Some(id) = new { acts.push(Action::Told(id)); }
+        // Up here, where no hand can cover it.
+        let nw = if tall { ctx.w - 24. } else { (ctx.w - aside.max(map_at.w + if touch { 40. } else { 12. }) * 2.).min(320.) };
+        let said = r(((ctx.w - nw) / 2.).round(), top.y, nw, 0.);
         if let Some((line, k)) = &line {
-            let k = *k;
-            let nw = if tall { ctx.w - 24. } else { (ctx.w - aside.max(map_at.w + if touch { 40. } else { 12. }) * 2.).min(320.) };
             let nh = pen.height(line, nw);
-            pen.alpha = k;
-            pen.para(r(((ctx.w - nw) / 2.).round(), top.y, nw, nh), Al::Mid, line, crate::matter::ETHER, On::World);
+            pen.alpha = *k;
+            pen.para(R { h: nh, ..said }, Al::Mid, line, crate::matter::ETHER, On::Strip);
             top.top(nh + 4.);
             // The button it speaks of, under it.
             if let Some(b) = button {
@@ -269,6 +267,12 @@ impl Ui {
                 if gw > 0. { bind_glyph(pen, ctx, s, b, ((ctx.w - gw) / 2.).round(), top.y, true); top.top(17.); }
             }
             pen.alpha = 1.;
+        } else if !quiet {
+            let nh = pen.height(&w.notice, nw);
+            pen.alpha = ease(age / 0.25) * (1. - smooth((age - 5.2) / 0.8));
+            pen.para(R { h: nh, ..said }, Al::Mid, &w.notice, TEXT, On::Strip);
+            pen.alpha = 1.;
+            top.top(nh + 4.);
         }
         self.hud.low = top.y;
         if s.captions { self.captions(ctx, w, pen, if tall { y.max(top.y) } else { y }, dt); }
@@ -312,6 +316,8 @@ impl Ui {
         let n = pen.wrap(&q.text, most, |l| tw = tw.max(pen.width(l)));
         let (bw, bh) = (tw + lead + 12., (n as f32 * LINE + 6.).max(17.));
         let b = r(((ctx.w - bw) / 2.).round(), (ctx.h / 2.).round() + 19., bw, bh);
+        // What is refused is said in a dim colour, and the tag alone lets too much through for that.
+        pen.rect(b.inset(1.), fade(INK, 0.6));
         pen.nine(Nine::Tag, b, WHITE);
         let ty = b.y + ((bh - n as f32 * LINE) / 2.).floor() + 1.;
         if q.ok { bind_glyph(pen, ctx, s, Bind::Use, b.x + 6., b.y + ((bh - 13.) / 2.).floor(), true); } else { pen.icon(Icon::Cross, b.x + 6., b.y + (bh / 2.).floor() - 3.); }

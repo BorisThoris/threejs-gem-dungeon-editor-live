@@ -1,8 +1,22 @@
 // Colour x light, and what is only dark. t0: colour, t1: shape, t2: light
 @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f { return full(i); }
-/// What a pixel of the scene shows, with `dots` to dither its light by.
-fn shown(px: vec2i, p: vec3f, color: vec4f, n: vec3f, away: f32, to_eye: vec3f, dots: f32) -> vec3f {
-    let light = rolled(textureLoad(t2, px, 0).rgb * g.out_.y, 2.8, 2.8);
+/// The light on a pixel. Where light is coarser than the scene: that of the first of the places round it that is on the same
+/// surface and faces the same way, so that nothing shines through an edge.
+fn light_on(px: vec2i, far: f32, n: vec3f) -> vec4f {
+    let k = i32(g.fine.w);
+    let own = px / k; let off = px - own * k;
+    if (off.x + off.y == 0) { return textureLoad(t2, own, 0); }
+    for (var i = 0; i < 4; i++) {
+        let to = vec2i(i & 1, i >> 1u) * off;
+        if (i > 0 && to.x + to.y == 0) { continue; }
+        let s = textureLoad(t1, (own + to) * k, 0);
+        if (abs(far_of(s) - far) < 0.03 + far * 0.03 && dot(normal_of(s), n) > 0.85) { return textureLoad(t2, own + to, 0); }
+    }
+    return textureLoad(t2, own, 0);
+}
+/// What a pixel of the scene shows by the light on it, with `dots` to dither its light by.
+fn shown(lamps: vec3f, p: vec3f, color: vec4f, n: vec3f, away: f32, to_eye: vec3f, dots: f32) -> vec3f {
+    let light = rolled(lamps * g.out_.y, 2.8, 2.8);
     // Beyond the lamp: only enough to doubt what you see.
     var faint = g.amb.rgb * (0.6 + 0.4 * n.z + 0.35 * max(dot(n, to_eye), 0.0)) * exp(-away * g.amb.a);
     var lamp = 1.0;
@@ -69,13 +83,13 @@ fn mirrored(p: vec3f, way: vec3f, dots: f32) -> vec3f {
         let px = vec2i(vec2f(at.x, max(at.y, 0.004)) * g.size.xy);
         if (at.y < 0.0) {
             let above = textureLoad(t1, px, 0);
-            return shown(px, p, textureLoad(t0, px, 0), normal_of(above), far_of(above), -way, dots) * 0.7;
+            return shown(light_at(px).rgb, p, textureLoad(t0, px, 0), normal_of(above), far_of(above), -way, dots) * 0.7;
         }
         let shape = textureLoad(t1, px, 0);
         let far = far_of(shape);
         if (far > 0.0 && q.w > far + 0.02 && q.w < far + 0.12 + s * 0.45) {
             let n = normal_of(shape);
-            return shown(px, p + way * s, textureLoad(t0, px, 0), n, far, -way, dots);
+            return shown(light_at(px).rgb, p + way * s, textureLoad(t0, px, 0), n, far, -way, dots);
         }
         s *= 1.33;
     }
@@ -100,7 +114,8 @@ fn mirrored(p: vec3f, way: vec3f, dots: f32) -> vec3f {
     // The dither belongs to the texels. Where those are smaller than pixels it would only crawl, so it stops.
     let dots = mix(bayer3(texel_of(p, n)), 0.5, smoothstep(7.0, 10.0, away));
     let to_eye = normalize(g.eye.xyz - p);
-    var lit = shown(px, p, color, n, away, to_eye, dots);
+    let lamps = light_on(px, far, n);
+    var lit = shown(lamps.rgb, p, color, n, away, to_eye, dots);
     if (g.wet.x > 0.5) {
         // The inspector's lens: its own colours, flat but for the way they face, and the rest of the world almost out.
         if (glow_of(color.a) > 0.97) { return vec4f(color.rgb * (0.6 + 0.4 * max(dot(n, to_eye), 0.0)) / g.out_.y, 1.0); }
@@ -109,7 +124,7 @@ fn mirrored(p: vec3f, way: vec3f, dots: f32) -> vec3f {
     let gloss = gloss_of(color.a);
     if (n.z > 0.9 && gloss > 0.25 && gloss < 0.97) {
         // A pool shines whatever its colour: with the flames that glance off it, and at a slant with the room.
-        let light = textureLoad(t2, px, 0) * g.out_.y;
+        let light = lamps * g.out_.y;
         let slant = 1.0 - max(dot(n, to_eye), 0.0);
         let glint = light.rgb / max(luma(light.rgb), 0.001) * light.a;
         lit += (floor(glint * 6.0 + dots) / 6.0) * 0.55 * gloss + mirrored(p, reflect(-to_eye, n), dots) * gloss * (0.12 + 0.68 * slant * slant * slant);
@@ -158,7 +173,7 @@ fn mirrored(p: vec3f, way: vec3f, dots: f32) -> vec3f {
         let much = 1.0 - exp(-thick * end / 6.0 * 0.75 * g.air.x);
         let veil = floor(much * 10.0 + bayer(px)) / 10.0;
         // It is seen by whatever light there is behind it and round it.
-        let light = min(textureLoad(t2, px, 0).rgb * g.out_.y, vec3f(1.2));
+        let light = min(light_at(px).rgb * g.out_.y, vec3f(1.2));
         c = mix(c, g.amb.rgb * 0.25 + vec3f(0.007, 0.005, 0.004) + light * vec3f(0.066, 0.05, 0.038), min(veil, 0.88));
         veiled = veil;
     }
