@@ -132,6 +132,17 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
     let h2 = head(lo, 2u);
     let h3 = head(lo, 3u);
     let flags = h2.w;
+    let sways = bitcast<f32>(h3.z);
+    if (sways > 0.0) {
+        // A tree gives with the wind, more the higher up, and its leaves do not all go at once.
+        let up = max(p.z - bitcast<f32>(h3.w), 0.0);
+        let b = blows_at(p.xy);
+        let own = hash(vec2f(f32(j), 7.0));
+        p += vec3f(b * (sways * up * up + 0.004 * sin(g.eye.w * (4.0 + 3.0 * own) + own * 40.0) * min(up, 1.0)), 0.0);
+        if (n.z > 0.3 && own < g.fall.w * 1.2) { rgb = vec3f(0.86, 0.89, 0.95); }
+        rgb *= 1.0 - 0.2 * g.soak.x;
+    }
+    if ((flags & 8u) != 0u) { rgb *= 0.2; }
     if (p.z > bitcast<f32>(h2.z)) { return o; }
     if (core) { n = normalize(n + 1.2 * normalize(g.eye.xyz - p)); }
     if (dot(n, g.eye.xyz - p) <= 0.0) {
@@ -161,6 +172,9 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
         // Iron that has been through fire: gloss 7 is iron, and nothing else is.
         if (((s.z >> 24u) & 15u) == 7u) { let h = shines(rgb, bitcast<f32>(h3.y)); rgb = h.rgb; glow = max(glow, h.glow * 0.6); }
     }
+    // Sick with poison: some of its grains show violet.
+    let sick = f32((flags >> 4u) & 15u) / 15.0;
+    if (hash(vec2f(f32(j), 7.0)) < sick * 0.7) { rgb = mix(rgb, vec3f(116.0, 52.0, 150.0) / 255.0, 0.65); }
     // Wet through: darker, and it shines; so do the last of it, low down, where it runs to.
     let wet = f32((flags >> 8u) & 255u) / 255.0;
     var gloss = (s.z >> 24u) & 15u;

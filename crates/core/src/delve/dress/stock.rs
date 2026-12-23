@@ -1,6 +1,10 @@
 //! Rooms made of something (`crate::made`): which of the plain rooms with sleepers in them get to be one, and what is put
 //! there. The sleepers are the ones the floor had, so nobody is added. A room that will not take it is left as it was.
 
+mod still;
+mod sump;
+mod reliquary;
+
 use super::*;
 use crate::made::{Lie, Made, Making};
 use crate::tuning::made as own;
@@ -39,6 +43,7 @@ impl Dresser<'_> {
         }
         // Slag stays one; water that was none is none again.
         for i in 0..trap.len() { if self.p.f.tiles[i] == Tile::Water { self.trap[i] = trap[i]; } }
+        self.odd_jars();
         self.rng = after;
     }
     /// Does it, or leaves everything as it was.
@@ -105,7 +110,11 @@ impl Dresser<'_> {
 
     fn fill(&mut self, r: usize, what: Made) -> Filled {
         match what { Made::Cistern => self.cistern(r), Made::Oilstore => self.oilstore(r), Made::Smithy => self.smithy(r), Made::Nest => self.nest(r), Made::Kitchen => self.kitchen(r), Made::Overgrown => self.overgrown(r), Made::Rot => self.rot(r),
-            Made::Sluice => self.gated(r, Stuff::Water, Cask), Made::Slagvault => self.gated(r, Stuff::Slag, Tub) }
+            Made::Sluice => self.gated(r, Stuff::Water, Cask), Made::Slagvault => self.gated(r, Stuff::Slag, Tub),
+            Made::Still => self.still(r),
+            Made::Sump => self.sump(r),
+            Made::Reliquary => self.reliquary(r),
+        }
     }
 
     /// Water under the sleepers and about them, as much as leaves a dry way to everything else.

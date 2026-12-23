@@ -76,11 +76,11 @@ impl World {
             for k in [0.6, -0.6] { let (x, y) = (x + a * k * 1.6, y + b * k * 1.6); if self.nature_damp(x, y) { for o in [-0.5, 0.5] { self.growth_sow(Stuff::Creeper, x + b * o, y + a * o, 26.); } } }
         }
         let start = self.floor.start;
-        let mut caps = vec![];
+        // Those that somebody drew count first.
+        let mut caps: Vec<usize> = (0..self.floor.things.len()).filter(|&i| self.floor.things[i].kind == ThingKind::Sporecap).collect();
         for i in 0..self.floor.things.len() {
             let t = &self.floor.things[i];
             let (x, y, r) = (t.x, t.y, t.room);
-            if t.kind == ThingKind::Sporecap { caps.push(i); }
             if t.gone || t.kind != ThingKind::Mushroom || self.growth.cells.len() > SOWN { continue; }
             let roll = dice(i as u32, self.seed);
             if roll.is_multiple_of(3) { self.growth_sow(Stuff::Fungus, x, y, 9.); }
@@ -180,14 +180,17 @@ impl World {
 
     /// Something cold is by: `secs` of it.
     pub(crate) fn growth_chill(&mut self, x: f32, y: f32, r: f32, secs: f32) {
-        if self.growth.cells.is_empty() { return; }
+        let all: Vec<u32> = self.chilled(x, y, r).collect();
+        for cell in all { let p = self.growth.spot(cell); if self.growth.at(p.0, p.1).is_some() { self.growth.lift(cell, FROST_KILLS * secs); } }
+    }
+    /// What grows where something that cold gets at it.
+    pub(crate) fn chilled(&self, x: f32, y: f32, r: f32) -> impl Iterator<Item = u32> + '_ {
         let k = CELLS as f32;
-        let n = (r * k).ceil() as i32;
-        for j in -n..=n { for i in -n..=n {
+        let n = if self.growth.cells.is_empty() { -1 } else { (r * k).ceil() as i32 };
+        (-n..=n).flat_map(move |j| (-n..=n).map(move |i| (i, j))).filter_map(move |(i, j)| {
             let (cx, cy) = (x + i as f32 / k, y + j as f32 / k);
-            if (i as f32).hypot(j as f32) > r * k || self.growth.at(cx, cy).is_none() || !clear(&self.floor, x, y, cx, cy, false) { continue; }
-            self.growth.lift(self.growth.cell(cx, cy), FROST_KILLS * secs);
-        } }
+            ((i as f32).hypot(j as f32) <= r * k && self.growth.at(cx, cy).is_some() && clear(&self.floor, x, y, cx, cy, false)).then(|| self.growth.cell(cx, cy))
+        })
     }
     /// A blade goes through it. What was behind it can be seen.
     pub(crate) fn growth_cut(&mut self, reach: f32, arc: f32) -> usize {

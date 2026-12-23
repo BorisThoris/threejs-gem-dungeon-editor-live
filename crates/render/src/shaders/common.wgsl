@@ -11,6 +11,7 @@ struct Globals {
     size: vec4f,   // scene size in pixels; near plane; shadow rays per light
     scr: vec4f,    // window size; whole-number upscale; picture pixels per interface pixel
     out_: vec4f,   // 1 if the window encodes sRGB itself; HDR range of the buffers; floor size in tiles
+    fine: vec4f,   // picture size in pixels; picture pixels to one of the scene's, each way; scene pixels to one of the light's
     amb: vec4f,    // what little can be seen without a light; a: how fast the dark closes in with distance
     low: vec4f,    // grade: tint of the shadows; a: saturation
     high: vec4f,   // grade: tint of the lights; a: exposure
@@ -29,6 +30,10 @@ struct Globals {
     horizon: vec4f,  // and all round; the time clouds go by
     disc: vec4f,     // which way the sun is
     moon: vec4f,     // and the moon
+    // The weather over the land (grass.rs): all nothing under a roof's floor and under a lens.
+    wind: vec4f,     // which way it blows and how fast; how fast; how far its gusts have come
+    fall: vec4f,     // rain, snow and mist, 0 to 1 each; how deep snow lies
+    soak: vec4f,     // how wet the ground is; lightning; -; how much of the day it is
 }
 @group(0) @binding(0) var<uniform> g: Globals;
 @group(0) @binding(1) var atlas_color: texture_2d<f32>;
@@ -83,6 +88,9 @@ fn pack_marked(glow: f32, gloss: f32) -> f32 { return (floor(clamp(glow, 0.0, 1.
 fn glow_of(a: f32) -> f32 { return floor(round(a * 255.0) / 16.0) / 15.0; }
 fn gloss_of(a: f32) -> f32 { let v = round(a * 255.0); return (v - floor(v / 16.0) * 16.0) / 15.0; }
 
+/// The light on a pixel of the scene. t2: light
+fn light_at(px: vec2i) -> vec4f { return textureLoad(t2, px / i32(g.fine.w), 0); }
+
 /// Light is worked out once per texel of the world, not per pixel of the screen, so it sits on the art like paint.
 fn texel_of(p: vec3f, n: vec3f) -> vec3i { return vec3i(floor((p + n * 0.012) * PPU)); }
 
@@ -101,6 +109,13 @@ fn hash(p: vec2f) -> f32 { var q = fract(vec3f(p.xyx) * 0.1031); q += dot(q, q.y
 fn noise(p: vec2f) -> f32 {
     let i = floor(p); let f = fract(p); let u = f * f * (3.0 - 2.0 * f);
     return mix(mix(hash(i), hash(i + vec2f(1.0, 0.0)), u.x), mix(hash(i + vec2f(0.0, 1.0)), hash(i + vec2f(1.0, 1.0)), u.x), u.y);
+}
+/// The wind at a place: gusts, going the way it blows. `Sky::gust` says the same.
+fn blows_at(p: vec2f) -> vec2f {
+    if (g.wind.z < 0.01) { return vec2f(0.0); }
+    let to = g.wind.xy / g.wind.z;
+    let s = dot(p, to) * 0.35 - g.wind.w;
+    return g.wind.xy * (0.75 + 0.4 * sin(s) + 0.25 * sin(s * 2.3 + (p.y * to.x - p.x * to.y) * 0.2));
 }
 fn luma(c: vec3f) -> f32 { return dot(c, vec3f(0.2627, 0.678, 0.0593)); }
 fn to_srgb(c: vec3f) -> vec3f { let x = max(c, vec3f(0.0)); return select(1.055 * pow(x, vec3f(1.0 / 2.4)) - 0.055, x * 12.92, x <= vec3f(0.0031308)); }

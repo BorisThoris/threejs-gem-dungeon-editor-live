@@ -32,7 +32,7 @@ pub struct Dresser<'a> {
 pub fn furnish(p: &mut Plot, opts: Options, rng: Rng) -> Option<()> {
     let n = p.f.tiles.len();
     let mut doors = vec![vec![]; p.f.rooms.len()];
-    for d in &p.f.doors { doors[d.room].extend(if d.across { [(d.x, d.y), (d.x, d.y + 1)] } else { [(d.x, d.y), (d.x + 1, d.y)] }); }
+    for d in &p.f.doors { doors[d.room].extend((0..d.wide).map(|k| if d.across { (d.x, d.y + k) } else { (d.x + k, d.y) })); }
     let depth = p.f.depth;
     Dresser { p, rng, depth, taken: vec![false; n], kept: vec![false; n], trap: vec![false; n], marks: vec![], doors, seen: vec![0; n], pass: 0, pools: vec![], caps: vec![] }.run(opts)
 }
@@ -334,7 +334,7 @@ impl Dresser<'_> {
             let want = match self.p.nodes[r].lane { Lane::Short | Lane::Hub => 0.55, Lane::Ear => 0.4, _ => 0.3 } * match self.depth { 1 => 1.15, 2 => 0.9, _ => 0.65 };
             let cold = bright + 0.15 > want;
             if cold && !self.rng.chance([0., 0.2, 0.45][self.depth.min(3) as usize - 1]) { continue; }
-            for _ in 0..if cold { 1 } else { 1 + all.len() / 200 } {
+            for _ in 0..if cold { 1 } else { 1 + all.len() / 110 } {
                 if !cold && self.rng.chance(0.4) { let want = self.rng.unit(); if self.hang_along(r, Torch, None, want).is_some() { continue; } }
                 let fires: Vec<(f32, f32)> = self.p.f.things.iter().filter(|t| t.room == r && matches!(t.kind, Torch | Brazier)).map(|t| (t.x, t.y)).collect();
                 let Some((x, y)) = self.spot(r, 8, |s, x, y| fires.iter().map(|f| (f.0 - x as f32).abs() + (f.1 - y as f32).abs()).fold(12., f32::min) - (s.walls_by(x, y) as f32 - 1.).abs() * 2.) else { break };
