@@ -59,8 +59,8 @@ impl Dresser<'_> {
         all.sort_by(|a, b| b.0.total_cmp(&a.0));
         all.into_iter().map(|a| a.1).take(40).collect()
     }
-    /// Puts a thing down and says which it is.
-    fn stand(&mut self, r: usize, kind: ThingKind, (x, y): At) -> Option<usize> { self.try_put(r, kind, x, y).then(|| self.p.f.things.len() - 1) }
+    /// Puts a thing down and says which it is. All of it leaves room to run past.
+    fn stand(&mut self, r: usize, kind: ThingKind, (x, y): At) -> Option<usize> { (self.roomy(x, y) && self.try_put(r, kind, x, y)).then(|| self.p.f.things.len() - 1) }
     /// The first of `at` where it can stand.
     fn stand_at(&mut self, r: usize, kind: ThingKind, at: Vec<At>) -> Option<(usize, At)> { at.into_iter().find_map(|a| self.stand(r, kind, a).map(|i| (i, a))) }
 
@@ -128,7 +128,7 @@ impl Dresser<'_> {
 
     /// Casks together by a wall near the sleepers, one of them weeping towards an open fire, and a tub for second thoughts.
     fn oilstore(&mut self, r: usize) -> Filled {
-        let walls = self.spots(r, 4, |s, x, y| if s.walls_by(x, y) == 1 { 4. } else { -20. } - (s.abed(r, x, y) - 2.5).abs());
+        let walls = self.spots(r, 4, |s, x, y| if s.walls_by(x, y) == 1 { 4. } else { -20. } - s.off_wall(x, y).map_or(9., |d| (s.abed(r, x + d.0, y + d.1) - 2.).abs()) * 3.);
         walls.into_iter().find_map(|(x, y)| self.attempt(|s| {
             let (dx, dy) = s.off_wall(x, y)?;
             let first = s.stand(r, Cask, (x, y))?;
@@ -138,18 +138,23 @@ impl Dresser<'_> {
             if n < 2 { return None; }
             let from = (x + dx, y + dy);
             let leak = s.lie(r, Stuff::Oil, own::LEAK, from, None)?;
-            // A fire near enough to matter, and not so near as to need no help.
-            let near = |t: At| (2.9..6.).contains(&apart(t, from));
-            let old = s.p.f.things.iter().map(|t| (t.id, (t.x as i32, t.y as i32))).find(|t| s.p.f.things[t.0].room == r && s.p.f.things[t.0].kind == Brazier && near(t.1));
+            // The floor falls towards whoever lies nearest.
+            let bed = s.beds(r).into_iter().map(|b| b.1).min_by(|a, b| apart(*a, from).total_cmp(&apart(*b, from)))?;
+            let k = 1.8 / apart(bed, from).max(1.8);
+            let run = s.lie(r, Stuff::Oil, own::RUN, (from.0 + ((bed.0 - from.0) as f32 * k).round() as i32, from.1 + ((bed.1 - from.1) as f32 * k).round() as i32), None);
+            let to = run.map_or(from, |l| (l.x as i32, l.y as i32));
+            // A fire a push away from that, and not so near as to need no push.
+            let near = |t: At| (2. ..4.5).contains(&apart(t, to)) && apart(t, from) > 2.;
+            let old = s.p.f.things.iter().filter(|t| t.room == r && t.kind == Brazier).map(|t| (t.id, (t.x as i32, t.y as i32))).find(|t| near(t.1));
             let (fire, at) = match old {
                 Some(f) => f,
-                None => { let mut at = s.spots(r, 3, |_, x, y| -(apart((x, y), from) - 3.6).abs() * 3.); at.retain(|a| near(*a)); s.stand_at(r, Brazier, at)? }
+                None => { let mut at = s.spots(r, 3, |_, x, y| -(apart((x, y), to) - 2.6).abs() * 3.); at.retain(|a| near(*a)); s.stand_at(r, Brazier, at)? }
             };
             s.p.f.things[fire].on = true;
-            let trail = s.lie(r, Stuff::Oil, own::TRAIL, ((from.0 + at.0).div_euclid(2), (from.1 + at.1).div_euclid(2)), None);
+            let trail = s.lie(r, Stuff::Oil, own::TRAIL, ((to.0 + at.0).div_euclid(2), (to.1 + at.1).div_euclid(2)), None);
             let at = s.spots(r, 3, |s, x, y| s.walls_by(x, y) as f32 * 2. + apart((x, y), from).min(6.) - s.door2(r, x, y) as f32 * 0.03);
             s.stand_at(r, Tub, at)?;
-            Some((std::iter::once(leak).chain(trail).collect(), None))
+            Some((std::iter::once(leak).chain(run).chain(trail).collect(), None))
         }))
     }
 
@@ -162,9 +167,9 @@ impl Dresser<'_> {
             s.p.f.things[forge].on = true;
             s.turn(forge, (dx, dy));
             let slag = s.lie(r, Stuff::Slag, own::SLAG, (x + dx, y + dy), Some(forge))?;
-            // Beside it, not in what runs out of it.
+            // Beside it, not in what runs out of it, and no further than its water runs.
             let side = |(k, d): At| (x + dy * k + dx * d, y + dx * k + dy * d);
-            s.stand_at(r, Tub, [(2, 0), (-2, 0), (2, 1), (-2, 1), (3, 0), (-3, 0)].map(side).to_vec())?;
+            s.stand_at(r, Tub, [(2, 0), (-2, 0), (2, 1), (-2, 1)].map(side).to_vec())?;
             s.stand_at(r, Anvil, [(-2, 1), (2, 1), (-2, 2), (2, 2), (-3, 1), (3, 1), (0, 3), (1, 3), (-1, 3)].map(side).to_vec())?;
             Some((vec![slag], s.nearest_bed(r, (x, y))))
         }))
@@ -183,9 +188,9 @@ impl Dresser<'_> {
         Some((lies, smith))
     }
 
-    /// The pot within a push of the sleepers, blood where the work was done, and tables by the walls.
+    /// The pot as near a sleeper as what is in it will run, blood where the work was done, and tables by the walls.
     fn kitchen(&mut self, r: usize) -> Filled {
-        let spots = self.spots(r, 4, |s, x, y| -(s.abed(r, x, y) - 2.2).abs() * 3. - s.walls_by(x, y) as f32);
+        let spots = self.spots(r, 4, |s, x, y| -(s.abed(r, x, y) - 1.7).abs() * 5. - s.walls_by(x, y) as f32);
         spots.into_iter().find_map(|pot| self.attempt(|s| {
             let i = s.stand(r, Cauldron, pot)?;
             s.p.f.things[i].on = true;
