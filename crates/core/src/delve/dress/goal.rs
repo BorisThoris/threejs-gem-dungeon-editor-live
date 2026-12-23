@@ -6,12 +6,15 @@ use crate::map::Floor;
 use crate::tuning::LIGHTS;
 
 /// Tiles from which on a room is too large for a lantern to find the end of it.
-pub const GREAT: usize = 320;
+const GREAT: usize = 320;
 /// How far to the side of straight ahead still catches the eye, and how much of the way across is the far end.
 const AHEAD: f32 = 0.6;
 const FAR: f32 = 0.6;
 /// A fire further off than that would burn unseen, so less a step back from the way in; in a longer room it stands this side of the end.
 const SEEN: (f32, f32) = (LIGHTS.0 - 1., LIGHTS.1 - 1.);
+
+/// Is it one of those, and nothing but a room?
+pub fn great(f: &Floor, r: usize) -> bool { f.rooms[r].kind == Normal && f.made_of(r).is_none() && f.room_at.iter().filter(|x| **x == r as i16).count() >= GREAT }
 
 /// Just inside a way into a room: where one stands, which way one faces, and how far it is to the other side.
 #[derive(Clone, Copy, Debug)]
@@ -38,22 +41,30 @@ pub fn ways(f: &Floor, r: usize) -> Vec<Way> {
     }).collect()
 }
 
-impl Dresser<'_> {
-    /// With dice of its own, so that the rest of the floor is what it was without.
-    pub(super) fn goals(&mut self) {
-        let dice = std::mem::replace(&mut self.rng, Rng::named(self.p.f.seed ^ self.depth, "goal"));
-        for r in 0..self.p.f.rooms.len() {
-            if self.kind(r) != Normal || self.floor(r).len() < GREAT { continue; }
-            for way in ways(&self.p.f, r) {
-                if way.lit(&self.p.f, r) { continue; }
-                // One that went out is lit again before another is put there.
-                let old = self.p.f.things.iter().position(|t| t.room == r && t.kind == Brazier && way.far(&self.p.f, t.x, t.y).is_some());
-                if let Some(i) = old { self.p.f.things[i].on = true; continue; }
-                let mut at: Vec<(f32, (i32, i32))> = self.floor(r).into_iter().filter_map(|p| Some((way.far(&self.p.f, p.0 as f32 + 0.5, p.1 as f32 + 0.5)?, p))).collect();
-                at.sort_by(|a, b| b.0.total_cmp(&a.0));
-                for (_, (x, y)) in at { if self.try_put(r, Brazier, x, y) { if let Some(t) = self.p.f.things.last_mut() { t.on = true; } break; } }
-            }
+/// Room for a brazier: bare ground with nothing about it, so that one gets round it on every side, off the doorstep, and no company
+/// that burns.
+fn fits(f: &Floor, x: i32, y: i32, r: usize) -> bool {
+    let bare = |dx: i32, dy: i32| { let i = f.idx((x + dx) as f32, (y + dy) as f32); f.room_at[i] == r as i16 && f.tiles[i] == Tile::Floor && f.flags[i] & SOLID == 0 };
+    let near = |ox: f32, oy: f32, d: f32| (ox - x as f32 - 0.5).hypot(oy - y as f32 - 0.5) < d;
+    (-1..=1).all(|dy| (-1..=1).all(|dx| bare(dx, dy))) && DIRS.iter().all(|d| bare(d.0 * 2, d.1 * 2))
+        && !f.things.iter().any(|t| near(t.x, t.y, if t.solid { 2.3 } else { 1.2 })) && !f.spawns.iter().any(|s| near(s.x, s.y, 1.2))
+        && !f.doors.iter().any(|d| d.tiles().any(|p| near(p.0 as f32 + 0.5, p.1 as f32 + 0.5, 2.5)))
+}
+
+/// Lights them on a floor that is done and chosen, so that everything else on it is what it was without. A room made of something has
+/// fires enough, or must have none.
+pub fn light(f: &mut Floor) {
+    for r in 0..f.rooms.len() {
+        if !great(f, r) { continue; }
+        for way in ways(f, r) {
+            if way.lit(f, r) { continue; }
+            // One that went out is lit again before another is put there.
+            let old = f.things.iter().position(|t| t.room == r && t.kind == Brazier && way.far(f, t.x, t.y).is_some());
+            if let Some(i) = old { f.things[i].on = true; continue; }
+            let m = &f.rooms[r];
+            let at = (m.y..m.y + m.h).flat_map(|y| (m.x..m.x + m.w).map(move |x| (x, y))).filter(|p| fits(f, p.0, p.1, r))
+                .filter_map(|p| Some((way.far(f, p.0 as f32 + 0.5, p.1 as f32 + 0.5)?, p))).max_by(|a, b| a.0.total_cmp(&b.0));
+            if let Some((_, (x, y))) = at { f.add_thing(Brazier, x as f32 + 0.5, y as f32 + 0.5, r).on = true; }
         }
-        self.rng = dice;
     }
 }

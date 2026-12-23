@@ -34,7 +34,7 @@ pub fn floor(seed: u32, depth: u32, opts: Options) -> Floor {
         }
         made.sort_by(|a, b| b.0.total_cmp(&a.0));
         // Nearly always the first. An unlucky seed draws again; it never settles for a floor that breaks a promise.
-        if let Some((_, f)) = made.into_iter().find(|(_, f)| f.audit().is_ok()) { return f; }
+        if let Some((_, f)) = made.into_iter().map(|(n, mut f)| { goal::light(&mut f); (n, f) }).find(|(_, f)| f.audit().is_ok()) { return f; }
     }
 }
 

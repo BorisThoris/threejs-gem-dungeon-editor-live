@@ -100,11 +100,11 @@ fn rooms_stand_open_to_each_other() {
 /// A lantern does not find the end of a great room, so something burns there, whichever way one comes in.
 #[test]
 fn a_great_room_has_a_fire_to_walk_towards() {
-    use gem_core::delve::goal::{GREAT, ways};
+    use gem_core::delve::goal::{great, ways};
     let (mut looks, mut lit) = ([0; 3], [0; 3]);
     for k in 0..80 { for d in 1..=FLOORS {
         let f = floor(seed(k), d, Options::default());
-        for r in f.rooms.iter().filter(|r| r.kind == RoomKind::Normal && f.room_at.iter().filter(|x| **x == r.id as i16).count() >= GREAT) { for w in ways(&f, r.id) {
+        for r in f.rooms.iter().filter(|r| great(&f, r.id)) { for w in ways(&f, r.id) {
             looks[d as usize - 1] += 1;
             lit[d as usize - 1] += w.lit(&f, r.id) as u32;
         } }
@@ -115,13 +115,12 @@ fn a_great_room_has_a_fire_to_walk_towards() {
 /// And it shows from there: the lights of the world itself are asked, standing in the way in.
 #[test]
 fn the_fire_at_the_far_end_is_seen_from_the_way_in() {
-    use gem_core::{Input, LightKind, World, data::Delver, delve::goal::{GREAT, ways}};
+    use gem_core::{Input, LightKind, World, data::Delver, delve::goal::{great, ways}};
     let (mut looks, mut seen) = (0, 0);
     for k in 0..36 {
         let mut w = World::new(seed(k), Delver::ALL[0]);
         w.mobs.clear();
-        let great: Vec<usize> = w.floor.rooms.iter().filter(|r| r.kind == RoomKind::Normal && w.floor.room_at.iter().filter(|x| **x == r.id as i16).count() >= GREAT).map(|r| r.id).collect();
-        for r in great { for way in ways(&w.floor, r) {
+        for r in (0..w.floor.rooms.len()).filter(|r| great(&w.floor, *r)).collect::<Vec<_>>() { for way in ways(&w.floor, r) {
             let ((x, y), (fx, fy)) = (way.at, way.face);
             let p = &mut w.player;
             (p.x, p.y, p.px, p.py, p.face, p.lives) = (x, y, x, y, fy.atan2(fx), 9);

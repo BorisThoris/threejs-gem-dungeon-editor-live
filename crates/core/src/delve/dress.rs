@@ -40,7 +40,6 @@ impl Dresser<'_> {
         let rooms = self.p.f.rooms.len();
         for r in 0..rooms { self.draw(r, opts)?; }
         self.kindle();
-        self.goals();
         for r in 0..rooms { self.wear(r); }
         self.riches(opts)?;
         self.people()?;
