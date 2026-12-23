@@ -445,7 +445,7 @@ fn the_sump_tells_of_itself_long_before_it_can_catch() {
             for _ in 0..90 { w.player.lives = 9; w.step(&Input::default()); }
             assert!(saw(&w, Ev::Bubble) >= 2, "{k}: nothing is heard at the door {door:?}, the air is at {x} {y}");
             assert!(!catches(&w, mid(door)), "{k}: it could catch in the door {door:?}, the air is at {x} {y}");
-            let (mut at, mut gone, mut told) = (door, 0., None);
+            let (mut at, mut gone, mut told) = (door, 0., (w.air_tells() > TELLS_SAID).then_some(0.));
             while at != first {
                 at = back[&at];
                 gone += 1.;

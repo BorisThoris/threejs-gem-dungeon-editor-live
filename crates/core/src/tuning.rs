@@ -1109,7 +1109,7 @@ pub mod gas {
     pub const BUBBLES: f32 = 0.55;
     pub const BUBBLES_FROM: f32 = 0.2;
     pub const BUBBLES_FAR: f32 = 15.;
-    pub const TELLS_FAR: f32 = 3.6;
+    pub const TELLS_FAR: f32 = 5.;
     pub const TELLS_ALL: f32 = 0.3;
     pub const TELLS_SAID: f32 = 0.05;
     /// The room full of bad air: how much of it, in tilefuls, how much to a tile, and how far from it the flame is.

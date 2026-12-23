@@ -92,13 +92,14 @@ fn goes(k: usize, a: f32, b: f32, down: f32, secs: f32) -> f32 {
     if b == 0. && goes < LEAST * 1.5 { 0. } else { goes }
 }
 /// The most of a stuff that is ever over `to`, if so much of it is let out at `from` and left alone in its room: for whoever
-/// builds one and wants to know. Nothing of it gets lost here, so it is never less than what comes to be.
-pub(crate) fn comes_to(f: &Floor, stuff: Stuff, from: (i32, i32), much: f32, each: f32, to: (i32, i32)) -> f32 {
+/// builds one and wants to know, before the `ground` is shaped. Nothing of it gets lost here, so it is never less than what comes to be.
+pub(crate) fn comes_to(f: &Floor, stuff: Stuff, from: (i32, i32), much: f32, each: f32, to: (i32, i32), ground: impl Fn(i32, i32) -> f32) -> f32 {
     let (Some(k), w) = (kind_of(stuff), f.w as usize) else { return 0. };
     let at = |t: (i32, i32)| (t.1 * f.w + t.0) as usize;
     let r = f.room_at[at(from)];
     let there: Vec<usize> = (0..f.tiles.len()).filter(|&i| f.room_at[i] == r && f.tiles[i].open() && f.flags[i] & OPAQUE == 0).collect();
     let beside: Vec<[Option<usize>; 4]> = there.iter().map(|i| [i - 1, i + 1, i - w, i + w].map(|j| there.binary_search(&j).ok())).collect();
+    let lies: Vec<f32> = there.iter().map(|i| ground((i % w) as i32, (i / w) as i32)).collect();
     let mut has = vec![0f32; there.len()];
     let far = |i: usize| ((i % w) as i32 - from.0).pow(2) + ((i / w) as i32 - from.1).pow(2);
     let (mut left, mut edge, mut been) = (much, vec![], vec![false; there.len()]);
@@ -114,7 +115,7 @@ pub(crate) fn comes_to(f: &Floor, stuff: Stuff, from: (i32, i32), much: f32, eac
     for _ in 0..(TRIED_FOR / TRIED_STEP) as usize {
         let was = has.clone();
         for (i, near) in beside.iter().enumerate().filter(|(i, _)| was[*i] > 0.) {
-            for &j in near.iter().flatten() { let n = goes(k, was[i], was[j], f.ground[there[i]] - f.ground[there[j]], TRIED_STEP); has[i] -= n; has[j] += n; }
+            for &j in near.iter().flatten() { let n = goes(k, was[i], was[j], lies[i] - lies[j], TRIED_STEP); has[i] -= n; has[j] += n; }
         }
         most = most.max(has[to]);
     }
