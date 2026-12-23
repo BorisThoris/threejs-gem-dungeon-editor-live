@@ -263,8 +263,7 @@ pub mod wet {
     /// What a charge that runs through a pool does to whoever stands in it, and to whoever does so in iron.
     pub const ARC_HURTS: i32 = 1;
     pub const ARC_IRON: i32 = 3;
-    /// How much of its footing a foot has on something slick, and how likely in a second a skeleton is to go over on it.
-    pub const SLIDES: f32 = 0.16;
+    /// How likely in a second a skeleton is to go over on something slick: see `bank::grip`.
     pub const SLIPS: f32 = 0.7;
     /// Fire goes one grain further in so many steps, and leaves nothing worth the name of what is down to this share.
     pub const PROP_BURNS: u32 = 14;
@@ -346,8 +345,8 @@ pub mod lying {
     pub const KICKS_MOST: f32 = 6.;
     pub const KICKS_ASIDE: f32 = 4.;
     pub const KICKS_UP: f32 = 0.5;
-    /// How loud it is for its speed.
-    pub const RINGS: f32 = 30.;
+    /// It is heard when it comes down faster than this.
+    pub const HEARD: f32 = 0.6;
     /// What comes down hard makes it hop: so far off, so much for how hard, and not for less than this.
     pub const JOLT_FAR: f32 = 1.6;
     pub const JOLTS: f32 = 0.3;

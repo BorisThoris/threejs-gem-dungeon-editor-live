@@ -140,7 +140,9 @@ impl World {
     fn goods_ring(&mut self, i: usize, speed: f32) {
         let t = &self.floor.things[i];
         let Some(f) = figure(t, &self.lore.tint) else { return };
-        self.events.push(Event { kind: Ev::Chip, x: t.x, y: t.y, h: 0.1, n: f as usize as f32, cells: (speed * RINGS) as u64, mob: None });
+        let mass: f32 = plan(f).slots.iter().map(|s| s.stuff.weighs()).sum();
+        let of = Body::of(f, true, 0).mostly(f);
+        self.events.push(Event { kind: Ev::PieceDown, x: t.x, y: t.y, h: 0.1, n: of as usize as f32 + (speed * 0.1).min(0.99), cells: mass as u64, mob: None });
     }
     /// A blast at that place throws all that lies within `r` and is not behind something.
     pub(crate) fn goods_blown(&mut self, x: f32, y: f32, r: f32) {
