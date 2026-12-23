@@ -13,7 +13,10 @@ pub const LONG: f32 = 0.16;
 /// How high over its own floor a run is built, so that there is a back to it.
 const UP: f32 = 0.5;
 
-pub const BARK: Ramp = &[0x1f1720, 0x35272a, 0x574034, 0x7d5e44, 0xa8875a, 0xd4b67e];
+/// Its grains are finer than those of furniture: the thinnest root is no wider than one of those.
+pub const FINE: f32 = 0.62;
+
+pub const BARK: Ramp = &[0x140d14, 0x25191f, 0x3b2829, 0x553b31, 0x74533c, 0x99744f];
 const LEAF: Ramp = &[0x16231d, 0x22402a, 0x35602f, 0x568337, 0x86a845, 0xc4d272];
 
 /// A point on the way of something long, and how thick it is there.
@@ -37,9 +40,9 @@ fn furrows(p: V) -> f32 {
     let a = p.1.atan2(p.0);
     let f = (a * 5. + (p.2 * 23.).sin() * 0.9).sin();
     let across = (p.2 * 61. + a * 2.).sin();
-    if across > 0.93 { -1.3 } else if f < -0.45 { -1.1 } else if f > 0.6 { 0.75 } else { 0. }
+    if across > 0.97 { -0.9 } else if f < -0.45 { -1. } else if f > 0.6 { 0.7 } else { 0. }
 }
-pub fn bark() -> Mat { mt(BARK, 0.35).pat(furrows).of(Stuff::Bark) }
+pub fn bark() -> Mat { mt(BARK, 0.1).pat(furrows).of(Stuff::Bark) }
 
 /// Something that grows along `way`, thick where that says so: one limb from each knot to the next, grown into each other.
 pub fn limbs(m: &mut Model, mat: Mat, way: &[Knot]) {

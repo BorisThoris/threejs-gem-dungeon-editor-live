@@ -86,8 +86,9 @@ fn creep(f: &Floor, room: i16, g: f32, r: f32, t: Tip, turn: f32) -> Option<Tip>
 impl Roots {
     /// One root and all that branches off it: `r` thick at its foot, so many runs long.
     fn sprout(&mut self, f: &Floor, d: &mut Rng, room: i16, g: f32, from: Tip, r: f32, runs: usize, up: Option<(u32, u8)>) {
+        // Where it is bound for: it strays from that, and comes back to it.
         let whole = runs * LENGTHS;
-        let (mut tip, mut up, mut wander) = (from, up, 0f32);
+        let (mut tip, mut up, mut wander, mut bound) = (from, up, 0f32, from.to);
         for n in 0..runs {
             if self.runs.len() >= RUNS_MAX { return; }
             let thick = |k: usize| r * (1. - 0.72 * ((n * LENGTHS + k) as f32 / whole as f32).powf(1.3));
@@ -96,14 +97,17 @@ impl Roots {
             let mut way = [bead(&tip, 0); LENGTHS + 1];
             let mut k = 1;
             while k <= LENGTHS {
-                wander = (wander * 0.72 + d.between(-WANDERS, WANDERS)).clamp(-0.5, 0.5);
+                wander = (wander * 0.6 + d.between(-WANDERS, WANDERS)).clamp(-0.5, 0.5);
+                let home = tip.out.cross(tip.to).dot(bound).clamp(-1., 1.) * HOMES;
                 // A joint draws it on, along itself and not across.
                 let (far, to) = seam_at(tip.at, tip.out);
                 let across = tip.out.cross(tip.to).dot(to);
                 let pull = if far > 0.02 { across * SEAMS * (1. - far * 4.).max(0.) } else { 0. };
                 // Up the wall it goes, or down it; not round and round.
-                let next = [0., 0.45, -0.45, 0.9, -0.9].into_iter().find_map(|by| creep(f, room, g, thick(k), tip, wander + pull + by));
+                let next = [0., 0.45, -0.45, 0.9, -0.9].into_iter().find_map(|by| creep(f, room, g, thick(k), tip, wander + home + pull + by));
                 let Some(t) = next else { break };
+                // Over an edge or round a corner it is bound for wherever that took it.
+                if t.out.dot(tip.out) < 0.9 { bound = t.to; }
                 tip = t;
                 way[k] = bead(&tip, k);
                 k += 1;

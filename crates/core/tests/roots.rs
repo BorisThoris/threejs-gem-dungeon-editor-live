@@ -1,6 +1,5 @@
 //! Roots are wood that is alive: water goes up them, and what becomes of them follows from that.
 
-use gem_core::map::*;
 use gem_core::roots::Run;
 use gem_core::{Input, World};
 use gem_matter::roots::LENGTHS;

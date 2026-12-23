@@ -915,8 +915,10 @@ pub mod roots {
     /// How far its middle is from the stone, of its own thickness.
     pub const SITS: f32 = 0.45;
     /// How much its way changes with each length, and how a joint between blocks draws it.
-    pub const WANDERS: f32 = 0.3;
-    pub const SEAMS: f32 = 0.45;
+    pub const WANDERS: f32 = 0.24;
+    pub const SEAMS: f32 = 0.4;
+    /// How strongly it comes back to the way it was bound for.
+    pub const HOMES: f32 = 0.34;
     /// Nothing thinner has side roots.
     pub const THINNEST: f32 = 0.034;
     /// How often a run under the roof has a vine on it, and how high over the floor that ends.
