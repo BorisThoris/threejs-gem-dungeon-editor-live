@@ -64,13 +64,20 @@ impl World {
             }
         }
     }
+    /// How much of a stuff stands on a tile, whatever lies on it: 1 is one cell, full.
+    pub fn hems_on(&self, tile: u32, s: Stuff) -> f32 {
+        const K: i32 = crate::tuning::wet::CELLS;
+        let (tx, ty) = ((tile as i32 % self.floor.w) as f32, (tile as i32 / self.floor.w) as f32);
+        (0..K * K).filter_map(|k| self.pools.place(self.pools.cell(tx + ((k % K) as f32 + 0.5) / K as f32, ty + ((k / K) as f32 + 0.5) / K as f32)))
+            .map(|i| { let c = &self.pools.cells[i]; if c.stuff == s { c.deep } else { c.under.filter(|u| u.0 == s).map_or(0., |u| u.1) } }).sum()
+    }
     /// Each of them comes up again as it dries or is drunk, slowly, and no higher than it stood; nothing else that lies there does.
     fn hems_seep(&mut self) {
         let turn = (self.sim.beat % SEEPS_EVERY) as usize;
         if !turn.is_multiple_of(SEEPS_APART) { return; }
         let Some(&(i, s, much)) = self.hems.seeps.get(turn / SEEPS_APART) else { return };
         let (tx, ty) = (i as i32 % self.floor.w, i as i32 / self.floor.w);
-        let lack = much - self.pools.on(tx, ty, |o| o == s);
+        let lack = much - self.hems_on(i, s);
         // Not up through ice.
         let shut = self.pools.on(tx, ty, |o| o.row().warmth.melts.is_some()) > 0.;
         if lack > 0.05 && !shut { self.pour(s, tx as f32 + 0.5, ty as f32 + 0.5, lack.min(SEEPS)); }

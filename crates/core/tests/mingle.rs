@@ -135,7 +135,7 @@ fn borders_have_a_life_of_their_own_and_keep_it_to_themselves() {
             let (p, q) = b.pair();
             assert!(comes_of(p, q).is_some() && b.share(p).min(b.share(q)) > 0.25);
         }
-        let water = |w: &World| w.pools.cells.iter().filter(|c| c.stuff == Stuff::Water && { let p = w.pools.spot(c.at); w.hems.seeps.iter().any(|s| s.0 as usize == w.floor.idx(p.0, p.1)) }).map(|c| c.deep).sum::<f32>();
+        let water = |w: &World| w.hems.seeps.iter().filter(|s| s.1 == Stuff::Water).map(|s| w.hems_on(s.0, s.1)).sum::<f32>();
         let (had, grown) = (water(&w), w.growth.cells.len());
         // Two minutes on, with nobody about but who lives there.
         w.player.lives = 99;
@@ -155,11 +155,14 @@ fn a_seep_makes_up_for_nothing_but_its_own() {
     let (i, s, _) = *w.hems.seeps.first().expect("that border seeps");
     assert_eq!(s, Stuff::Water);
     let (tx, ty) = (i as i32 % w.floor.w, i as i32 / w.floor.w);
-    let on = |w: &World, s: Stuff| w.pools.on(tx, ty, |o| o == s);
+    let on = |w: &World, s: Stuff| w.hems_on(i, s);
+    let all = |w: &World| w.pools.cells.iter().map(|c| c.deep * (c.stuff == Stuff::Water) as u8 as f32 + c.under.map_or(0., |u| u.1 * (u.0 == Stuff::Water) as u8 as f32)).sum::<f32>();
+    let water = all(&w);
     w.lab_pour(Stuff::Oil, tx as f32 + 0.5, ty as f32 + 0.5);
     assert!(on(&w, Stuff::Oil) > 0.);
     let had = on(&w, Stuff::Oil);
     for _ in 0..60 * 60 * 8 { w.step(&Default::default()); w.player.lives = 99; }
     assert!(on(&w, Stuff::Oil) < had * 0.25, "{had} to {}", on(&w, Stuff::Oil));
     assert!(on(&w, Stuff::Water) > 0.1, "and the water is still there");
+    assert!(all(&w) < water * 1.5 + 2., "and no more of it than there was, whatever lay on it: {water} and {}", all(&w));
 }
