@@ -1,5 +1,5 @@
-//! How damp bodies are, and what comes of it while nobody touches them. It is kept by patches: some sixteen grains of one stuff
-//! that lie together have one `Damp`, and a grain has that of its patch. What a stuff makes of it is in `gem_matter::damp`.
+//! How damp bodies are, and what comes of it while nobody touches them. It is kept by patches: some eight to forty grains of one
+//! stuff that lie together have one `Damp`, and a grain has that of its patch. What a stuff makes of it is in `gem_matter::damp`.
 //! Nothing is kept for a body that nothing has wetted, dried or frozen; and what is as it will stay is not looked at.
 
 use crate::ether::{Body, Grain, whim};
@@ -210,9 +210,9 @@ pub(crate) fn patch_of(f: Figure, i: usize) -> usize { patches(f).of[i] as usize
 #[cfg(test)]
 mod tests {
     use super::*;
-    /// A patch is a handful, so that it is a byte or so a grain; and nothing lies in none.
+    /// A patch is a handful, so that it is two bytes a grain at the most; and nothing lies in none.
     #[test]
-    fn a_patch_is_some_sixteen_grains_of_one_stuff() {
+    fn a_patch_is_a_handful_of_grains_of_one_stuff() {
         for f in Figure::ALL {
             let (p, q) = (patches(*f), plan(*f));
             assert_eq!(p.places.iter().map(Vec::len).sum::<usize>(), q.slots.len());
@@ -220,6 +220,6 @@ mod tests {
             assert!(p.stuff.len() < u16::MAX as usize);
         }
         let each = |f| plan(f).slots.len() as f32 / patches(f).stuff.len() as f32;
-        for f in [Figure::Barrel, Figure::Warden, Figure::DoorTimber, Figure::Statue] { assert!((8. ..40.).contains(&each(f)), "{f:?} {}", each(f)); }
+        for f in [Figure::Barrel, Figure::Warden, Figure::DoorTimber, Figure::Statue] { assert!(size_of::<Damp>() as f32 / each(f) < 2.1 && each(f) < 40., "{f:?} {}", each(f)); }
     }
 }

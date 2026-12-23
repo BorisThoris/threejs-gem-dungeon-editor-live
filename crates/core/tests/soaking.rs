@@ -38,7 +38,9 @@ fn a_wet_barrel_does_not_take_fire_and_one_full_of_oil_does() {
         let mut w = room(ThingKind::Crate);
         does(&mut w, deeds);
         w.lab_light(AT.0, AT.1);
-        (0..200).find(|_| { go(&mut w, 0.1); w.props.first().is_none_or(|p| p.body.left * 2 < p.body.skin.len() as u32) }).map_or(20., |n| n as f32 * 0.1)
+        let i = w.floor.things.len() - 1;
+        // Nothing is kept for one that nobody has touched: it is whole until it burns.
+        (0..200).find(|_| { go(&mut w, 0.1); w.floor.things[i].gone || w.props.iter().any(|p| p.thing == i && p.body.left * 2 < p.body.skin.len() as u32) }).map_or(20., |n| n as f32 * 0.1)
     };
     let (dry, plain, wet, oil) = (half(&[Deed::Dry]), half(&[]), half(&[Deed::Soak(Stuff::Water)]), half(&[Deed::Soak(Stuff::Oil)]));
     println!("burnt away by half after: dry {dry:.1} s, plain {plain:.1} s, wet {wet:.1} s, oil {oil:.1} s");
