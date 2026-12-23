@@ -56,6 +56,10 @@ pub static PEOPLE: [Person; 3] = [
     },
 ];
 
+/// What one of them says to a stranger, and what they say when there is nothing to say. `who` counts along `PEOPLE`.
+pub(crate) fn folk_hello(_: &World, who: usize) -> String { PEOPLE[who].hello.into() }
+pub(crate) fn folk_idle(w: &World, who: usize) -> String { let i = PEOPLE[who].idle; i[(w.time as usize / 7 + w.ways.dives as usize) % i.len()].into() }
+
 pub fn person(kind: MobKind) -> Option<&'static Person> { which(kind).map(|i| &PEOPLE[i]) }
 /// Whether it is one of these.
 pub fn is(kind: MobKind) -> bool { which(kind).is_some() }
@@ -196,7 +200,7 @@ impl World {
         let Some(m) = self.mobs.iter().find(|m| m.id == id) else { return };
         let Some(who) = which(m.kind) else { return };
         let (p, r) = (&PEOPLE[who], self.home.folk[who]);
-        if !r.met { self.home.folk[who].met = true; return self.say(p.hello); }
+        if !r.met { self.home.folk[who].met = true; let line = folk_hello(self, who); return self.say(line); }
         match self.folk_deal(p) {
             Some((_, n, true)) => {
                 p.pay(&mut self.player, n);
@@ -212,7 +216,7 @@ impl World {
             }
             Some((what, n, false)) if r.told || self.home.last.is_none() => self.say(format!("\u{201c}I could {what}. It takes {n} grains of {}.\u{201d}", p.word)),
             _ if !r.told && self.home.last.is_some() => { self.home.folk[who].told = true; let line = self.folk_news(r.dealt); self.say(line); }
-            _ => { let k = (self.time as usize / 7 + self.ways.dives as usize) % p.idle.len(); self.say(p.idle[k]); }
+            _ => { let line = folk_idle(self, who); self.say(line); }
         }
     }
     /// What there is to say of the last dive. To whoever they have dealt with they say a little more.
