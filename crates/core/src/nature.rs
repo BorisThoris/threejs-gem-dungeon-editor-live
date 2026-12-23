@@ -33,22 +33,26 @@ fn weigh(has: [f32; 4], wants: Wants) -> f32 { has[0] * wants[0] + has[1] * want
 // ------------------------------------------------------------ why it is as it is
 type At = (f32, f32);
 fn apart(a: At, b: At) -> f32 { let (x, y) = (a.0 - b.0, a.1 - b.1); (x * x + y * y).sqrt() }
-/// How far a point is from a line of them, and how far down that line the nearest of it is, 0 to 1.
-fn beside(p: At, line: &[At]) -> (f32, f32) {
+/// A line of points as its stretches: where each begins, how far it goes, and one over the square of its length.
+type Line = Vec<[f32; 5]>;
+fn line(p: &[At]) -> Line { p.windows(2).map(|s| { let (dx, dy) = (s[1].0 - s[0].0, s[1].1 - s[0].1); [s[0].0, s[0].1, dx, dy, 1. / (dx * dx + dy * dy).max(1e-6)] }).collect() }
+/// How far a point is from a line, and how far down that line the nearest of it is, 0 to 1.
+fn beside(p: At, line: &Line) -> (f32, f32) {
     let mut best = (f32::MAX, 0.);
-    for (k, s) in line.windows(2).enumerate() {
-        let (dx, dy) = (s[1].0 - s[0].0, s[1].1 - s[0].1);
-        let t = (((p.0 - s[0].0) * dx + (p.1 - s[0].1) * dy) / (dx * dx + dy * dy).max(1e-6)).clamp(0., 1.);
-        let d = apart(p, (s[0].0 + dx * t, s[0].1 + dy * t));
-        if d < best.0 { best = (d, (k as f32 + t) / (line.len() - 1) as f32); }
+    for (k, s) in line.iter().enumerate() {
+        let (x, y) = (p.0 - s[0], p.1 - s[1]);
+        let t = ((x * s[2] + y * s[3]) * s[4]).clamp(0., 1.);
+        let (x, y) = (x - s[2] * t, y - s[3] * t);
+        let d = x * x + y * y;
+        if d < best.0 { best = (d, k as f32 + t); }
     }
-    best
+    (best.0.sqrt(), best.1 / line.len() as f32)
 }
 /// All of it near by, half of it at `r`, and soon nothing.
 fn fades(d: f32, r: f32) -> f32 { let t = d / r; 1. / (1. + t * t * t * t) }
 
 pub struct Ground { nth: usize, /// From where the water gathers to where it goes through the floor.
-    run: Vec<At>, hearth: At, lodes: Vec<Vec<At>>, wells: Vec<At> }
+    run: Line, hearth: At, lodes: Vec<Line>, wells: Vec<At> }
 impl Ground {
     pub fn of(seed: u32, depth: u32) -> Ground {
         // In shares of the floor, for they do not all have as many rooms across.
@@ -69,7 +73,7 @@ impl Ground {
         // Nothing down here goes straight.
         let bent = |r: &mut Rng, a: At, b: At, by: f32| {
             let side = (a.1 - b.1, b.0 - a.0);
-            (0..5).map(|k| { let (t, s) = (k as f32 / 4., if k % 4 == 0 { 0. } else { r.between(-by, by) }); cell((a.0 + (b.0 - a.0) * t + side.0 * s, a.1 + (b.1 - a.1) * t + side.1 * s)) }).collect::<Vec<At>>()
+            line(&(0..5).map(|k| { let (t, s) = (k as f32 / 4., if k % 4 == 0 { 0. } else { r.between(-by, by) }); cell((a.0 + (b.0 - a.0) * t + side.0 * s, a.1 + (b.1 - a.1) * t + side.1 * s)) }).collect::<Vec<At>>())
         };
         let run = bent(&mut rng, spring, drain, 0.25);
         let nth = depth.clamp(1, FLOORS) as usize - 1;
@@ -86,7 +90,7 @@ impl Ground {
     pub fn at(&self, p: At) -> [f32; 4] {
         let (d, down) = beside(p, &self.run);
         // The further it has run the less there is of it.
-        let wet = fades(apart(p, self.run[0]), POND[self.nth]).max(fades(d, RUN[self.nth]) * (0.95 - 0.25 * down));
+        let wet = fades(apart(p, (self.run[0][0], self.run[0][1])), POND[self.nth]).max(fades(d, RUN[self.nth]) * (0.95 - 0.25 * down));
         let hot = fades(apart(p, self.hearth), HEARTH[self.nth]);
         let (wet, hot) = (wet * (1. - SHUTS * hot * hot), hot * (1. - SHUTS * wet * wet));
         let ore = self.lodes.iter().map(|l| fades(beside(p, l).0, LODE)).fold(0., f32::max);
@@ -108,20 +112,27 @@ impl Ground {
         };
         let (px, py) = (pitch(&|r| (r.cx, mid(r).0)), pitch(&|r| (r.cy, mid(r).1)));
         let marks: Vec<[f32; 4]> = rooms.iter().map(|r| { let m = mid(r); [m.0, m.1, r.cx as f32 + 0.5 - m.0 / px, r.cy as f32 + 0.5 - m.1 / py] }).collect();
-        Nature::laid(w, h, |x, y| {
-            let (mut u, mut v, mut all) = (0., 0., 0.);
-            for m in &marks {
-                let (dx, dy) = (x - m[0], y - m[1]);
-                let k = 1. / (dx * dx + dy * dy + 1.);
-                let k = k * k;
-                u += k * m[2]; v += k * m[3]; all += k;
+        let mut row: Vec<[f32; 3]> = vec![];
+        Nature::laid(w, h, |x, y, i| {
+            // A whole row at once, a room at a time: that is many times quicker, and this is done for every floor there might have been.
+            if i == 0 {
+                row.clear();
+                row.resize(((w + ACROSS - 1) / ACROSS) as usize, [0.; 3]);
+                for m in &marks { for (c, r) in row.iter_mut().enumerate() {
+                    let (dx, dy) = (mid_of(c as i32) - m[0], y - m[1]);
+                    let k = 1. / (dx * dx + dy * dy + 1.);
+                    let k = k * k;
+                    r[0] += k * m[2]; r[1] += k * m[3]; r[2] += k;
+                } }
             }
-            self.at((x / px + u / all, y / py + v / all))
+            let r = row[i];
+            self.at((x / px + r[0] / r[2], y / py + r[1] / r[2]))
         })
     }
 }
 
 // ------------------------------------------------------------ the map of it
+fn mid_of(square: i32) -> f32 { (square * ACROSS) as f32 + ACROSS as f32 / 2. }
 /// Four numbers from 0 to 255 for every square of `ACROSS` tiles, in the order of `Bent`.
 #[derive(Clone, Default, PartialEq, Debug)]
 pub struct Nature { pub w: i32, pub h: i32, pub cells: Vec<[u8; 4]> }
@@ -129,12 +140,12 @@ impl Nature {
     /// For a place so many tiles across and down that has no rooms to go by. A floor that has is laid by `Ground::lay`.
     pub fn draw(seed: u32, depth: u32, w: i32, h: i32) -> Nature {
         let (g, (cols, rows)) = (Ground::of(seed, depth), crate::delve::grid(depth));
-        Nature::laid(w, h, |x, y| g.at((x / w as f32 * cols as f32, y / h as f32 * rows as f32)))
+        Nature::laid(w, h, |x, y, _| g.at((x / w as f32 * cols as f32, y / h as f32 * rows as f32)))
     }
-    fn laid(w: i32, h: i32, at: impl Fn(f32, f32) -> [f32; 4]) -> Nature {
+    /// `at`: what there is at a point, which is the middle of the so-manyeth square of its row. They are asked for in order.
+    fn laid(w: i32, h: i32, mut at: impl FnMut(f32, f32, usize) -> [f32; 4]) -> Nature {
         let (cw, ch) = ((w + ACROSS - 1) / ACROSS, (h + ACROSS - 1) / ACROSS);
-        let mid = |c: i32| (c * ACROSS) as f32 + ACROSS as f32 / 2.;
-        Nature { w: cw, h: ch, cells: (0..cw * ch).map(|i| at(mid(i % cw), mid(i / cw)).map(|v| (v * 255.) as u8)).collect() }
+        Nature { w: cw, h: ch, cells: (0..cw * ch).map(|i| at(mid_of(i % cw), mid_of(i / cw), (i % cw) as usize).map(|v| (v * 255.) as u8)).collect() }
     }
     fn cell(&self, x: f32, y: f32) -> [u8; 4] {
         let (cx, cy) = ((x as i32 / ACROSS).clamp(0, (self.w - 1).max(0)), (y as i32 / ACROSS).clamp(0, (self.h - 1).max(0)));

@@ -382,6 +382,13 @@ impl Ui {
             pen.line(r(c.x + 13., c.y, c.w - 13., 9.), Al::Left, name, BROWN, On::Bare);
             n += 1;
         }
+        for b in gem_core::nature::Bent::ALL.into_iter().filter(|b| self.chart.ground[*b as usize]) {
+            if !fits(n) { break; }
+            let c = cell(n);
+            for i in 0..90i32 { if chart::hatch(b, 1., i % 10, i / 10) { let k = chart::hatched(b); pen.rect(r(c.x + (i % 10) as f32, c.y + (i / 10) as f32, 1., 1.), [k[0], k[1], k[2], 255]); } }
+            pen.line(r(c.x + 13., c.y, c.w - 13., 9.), Al::Left, chart::ground_name(b), BROWN, On::Bare);
+            n += 1;
+        }
         pen.dy = 0.;
         pen.alpha = 1.;
         // A reminder that rooms can be marked, where there is room to say so.

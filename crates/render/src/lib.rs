@@ -178,6 +178,7 @@ impl Renderer {
         let biome = BIOMES[self.level.biomes[at] as usize % 6];
         self.grade.toward(&look::grade(biome), if dt > 0. { 1. - (-dt * 2.).exp() } else { 1. });
         self.fx.air(biome, eye[0] - 8., eye[1] - 8., 16., 16., dt);
+        self.fx.ground(floor, [eye[0], eye[1]], dt);
         self.fx.step(dt, floor, time);
         self.pools.frame(&self.gpu, world, self.lens, dt);
         self.scene.note(events);

@@ -1,6 +1,7 @@
 //! Draws floors to look at: `cargo run --release -p gem_core --example floors -- <folder> <first seed> <how many> [depth]`.
-//! Two PNGs per floor, eight pixels to a tile: what is where, lit where something burns, and (-h) how high the ceilings are,
-//! with a line at every step of the ground; the rooms' names go to the terminal.
+//! Three PNGs per floor, eight pixels to a tile: what is where, lit where something burns; (-h) how high the ceilings are,
+//! with a line at every step of the ground; and (-g) what the ground is like (`gem_core::nature`): blue where it is wet, red where
+//! it is hot, yellow for ore and green for ether, faint through the rock. The rooms' names go to the terminal, and what each is most of.
 use gem_core::delve::{lit, measure, rate};
 use gem_core::map::*;
 
@@ -37,6 +38,20 @@ fn heights(f: &Floor) -> Page {
         if f.ground[i + 1] != g && f.tiles[i + 1].open() { p.rect(x * S + S - 1, y * S, 1, S, [255, 60, 60]); }
         if f.ground[i + f.w as usize] != g && f.tiles[i + f.w as usize].open() { p.rect(x * S, y * S + S - 1, S, 1, [255, 60, 60]); }
     } }
+    p
+}
+
+fn ground(f: &Floor) -> Page {
+    let mut p = Page { w: f.w * S, h: f.h * S, px: vec![0; (f.w * f.h * S * S * 3) as usize] };
+    for y in 0..f.h { for x in 0..f.w {
+        let (i, n) = ((y * f.w + x) as usize, f.nature.has(x as f32, y as f32));
+        let lit = if f.tiles[i].open() { 1. } else { 0.4 };
+        let c = std::array::from_fn(|k| ((40. + [[20., 90., 255.], [255., 50., 20.], [190., 170., 0.], [0., 210., 90.]].iter().zip(n).map(|(c, n)| c[k] * n * n).sum::<f32>()) * lit).min(255.) as u8);
+        p.rect(x * S, y * S, S, S, c);
+        if f.tiles[i] == Tile::Water { p.rect(x * S + 2, y * S + 2, 4, 4, [230, 240, 255]); }
+    } }
+    for t in f.things.iter().filter(|t| t.kind == ThingKind::Vein) { p.disc(t.x, t.y, 5., [0, 0, 0]); p.disc(t.x, t.y, 4., [60, 255, 230]); }
+    for r in &f.rooms { p.number(r.x * S - 6, r.y * S - 24, r.id); }
     p
 }
 
@@ -93,8 +108,10 @@ fn main() {
         for r in &f.rooms { p.number(r.x * S - 6, r.y * S - 24, r.id); }
         p.save(format!("{dir}/{seed}-{depth}.png"));
         heights(&f).save(format!("{dir}/{seed}-{depth}-h.png"));
+        ground(&f).save(format!("{dir}/{seed}-{depth}-g.png"));
         let m = measure(&f);
         println!("{seed}-{depth} {}x{} score {:.1} {m:?}", f.w, f.h, rate(&f, &m));
         println!("   {}", f.rooms.iter().map(|r| format!("{}:{:?}/{}", r.id, r.kind, r.name)).collect::<Vec<_>>().join(", "));
+        println!("   {}", f.rooms.iter().map(|r| format!("{} {:?} {} at {},{}", r.id, r.biome, f.room_bent(r.id).map_or("-", |b| b.name()), r.x + r.w / 2, r.y + r.h / 2)).chain(f.made.iter().map(|m| format!("{} is a {}", m.room, m.what.name()))).collect::<Vec<_>>().join(", "));
     } }
 }

@@ -164,16 +164,19 @@ fn whoever_goes_where_it_is_wetter_finds_the_water() {
 #[test]
 fn there_is_as_much_of_everything_as_there_was() {
     const WERE: [(&str, [f64; 3], f64); 8] = [
-        ("made", [0.548, 1.333, 1.950], 0.06), ("mobs", [15.09, 27.59, 27.65], 0.04), ("mob Bonehand", [5., 8., 11.], 0.01), ("thing Vein", [2., 3., 4.], 0.01),
+        ("made", [0.548, 1.333, 1.950], 0.12), ("mobs", [15.09, 27.59, 27.65], 0.04), ("mob Bonehand", [5., 8., 11.], 0.01), ("thing Vein", [2., 3., 4.], 0.01),
         ("mob Rat", [3.10, 4.72, 5.55], 0.08), ("mob Louse", [1.86, 3.21, 1.11], 0.25), ("thing Gem", [8.95, 11.04, 12.97], 0.03), ("thing Barrel", [19.2, 21.5, 24.6], 0.08),
     ];
-    let by: Vec<_> = each(300, |s, d| tally(&opened(s, d))).iter().map(|a| mean(a)).collect();
+    let by: Vec<_> = each(400, |s, d| tally(&opened(s, d))).iter().map(|a| mean(a)).collect();
     for (k, were, within) in WERE { for d in 0..3 {
         let is = by[d].get(k).copied().unwrap_or(0.);
         println!("{k:14} depth {}: {is:.3}, and was {:.3}", d + 1, were[d]);
         assert!((is / were[d] - 1.).abs() < within, "{k} at depth {}: {is:.3}, and was {}", d + 1, were[d]);
     } }
-    // As many of each in the barrels, to the barrel.
+    // Over all three there are enough of them to be stricter.
+    let made: f64 = by.iter().map(|b| b["made"]).sum();
+    assert!((made / 3.831 - 1.).abs() < 0.04, "{made:.3} rooms made of something to a run, and there were 3.831");
+    // As many of each in the barrels.
     for d in 0..3 { let of = |s: &str| by[d][&format!("barrel {s}")]; assert!((of("water") / of("empty") - 1.).abs() < 0.08 && (of("lamp oil") / of("empty") - 1.).abs() < 0.08); }
 }
 
