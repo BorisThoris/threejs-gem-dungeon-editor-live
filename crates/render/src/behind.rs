@@ -14,11 +14,14 @@ const SHAFTS: usize = 4;
 const LONG: f32 = 3.5;
 const LIGHTS: usize = 48;
 
-/// A light and how much of it there is, 0 to 3, in a byte: two bits of that, and two of each colour's root, the strongest being all of it.
-fn packed(rgb: [f32; 3], much: u8) -> u8 {
-    let top = rgb.iter().fold(1e-4f32, |a, b| a.max(*b));
-    rgb.iter().fold(much.min(3), |a, c| a << 2 | ((c / top).max(0.).sqrt() * 3.).round() as u8)
+/// A colour with some of the grey taken out and its strongest all there is, so that in four steps a flame stays orange and is not pink.
+fn hue(rgb: [f32; 3]) -> [f32; 3] {
+    let grey = 0.4 * rgb.iter().fold(f32::MAX, |a, b| a.min(*b)).max(0.);
+    let top = rgb.iter().fold(1e-4f32, |a, b| a.max(b - grey));
+    rgb.map(|c| ((c - grey) / top).max(0.))
 }
+/// A light and how much of it there is, 0 to 3, in a byte: two bits of that, and two of each colour's root.
+fn packed(rgb: [f32; 3], much: u8) -> u8 { hue(rgb).iter().fold(much.min(3), |a, c| a << 2 | (c.sqrt() * 3.).round() as u8) }
 /// The other way, as the shader has it.
 fn colour(b: u8) -> [f32; 3] { [4, 2, 0].map(|k| ((b >> k & 3) as f32 / 3.).powi(2)) }
 
@@ -145,12 +148,16 @@ mod tests {
     #[test]
     fn a_byte_says_how_much_and_what_colour() {
         for much in 1..=3 { for c in [[5., 2.1, 0.55], [1.1, 4.25, 4.75], [1.4, 4.5, 3.6], [1., 1., 1.], [0., 0., 2.]] {
-            let (b, top) = (packed(c, much), c.iter().fold(0f32, |a, b| a.max(*b)));
+            let b = packed(c, much);
             assert_eq!(b >> 6, much);
             // The root is right to half a step of three.
-            for (had, was) in colour(b).iter().zip(c) { assert!((had.sqrt() - (was / top).sqrt()).abs() < 0.17, "{c:?} {:?}", colour(b)); }
+            for (had, was) in colour(b).iter().zip(hue(c)) { assert!((had.sqrt() - was.sqrt()).abs() < 0.17, "{c:?} {:?}", colour(b)); }
         } }
         assert_eq!(packed([0.; 3], 0), 0);
+        assert_eq!(colour(packed([1.; 3], 3)), [1.; 3]);
+        // Firelight with something pale in it.
+        let c = colour(packed([1., 0.52, 0.27], 2));
+        assert!(c[1] > c[2] + 0.2, "{c:?}");
     }
 
     #[test]

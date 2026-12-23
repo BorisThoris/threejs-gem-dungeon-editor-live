@@ -187,7 +187,7 @@ fn charred(q: vec2f, much: f32) -> vec4f {
     }
     // Each scale is a little pillow: light along two of its sides.
     let edge = i.x < 2.0 || (i.y >= 1.0 && i.y < 2.0);
-    return vec4f(vec3f(0.03, 0.029, 0.036) * (0.6 + 0.8 * hash(scale)) * select(0.7, 1.9, edge), 0.2);
+    return vec4f(vec3f(0.021, 0.02, 0.025) * (0.6 + 0.8 * hash(scale)) * select(0.7, 1.9, edge), 0.2);
 }
 const RIME: vec3f = vec3f(0.2, 0.28, 0.34);
 /// In four steps, like everything that lies on stone here.
@@ -311,7 +311,7 @@ fn broken(at: vec3f, out_: vec3f, base: f32, built: i32, color: vec3f, n: vec3f)
         let wide = select(0.0, 0.028 + 0.03 * worn, cracked);
         if (line < wide) { o.color = fresh.rgb * 0.09; o.whole = 0.0; }
         else if (cracked && line < wide + 0.012) { o.color = mix(color * 1.2, fresh.rgb, 0.4); o.whole = 0.5; }
-        if (much > 0.0 && line < 0.008 + 0.012 * worn + 0.002 * much) { o.color = beyond; o.glow = shine; o.whole = 0.0; }
+        if (much > 0.0 && line < 0.007 + 0.006 * worn + 0.002 * much) { o.color = beyond; o.glow = shine; o.whole = 0.0; }
         // And stones gone from it, to be counted.
         let lost = i32(floor(worn * 5.0 + 0.95));
         for (var i = 0; i < lost; i++) {
