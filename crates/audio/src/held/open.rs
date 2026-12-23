@@ -49,7 +49,8 @@ pub(super) fn small(s: &mut State, b: &mut Buf, sr: f32, pool: &mut Pool) -> f32
     if s.due(0.17, sr) {
         // One of four songs, somewhere round about.
         let (song, f) = ((s.dice.unit() * 4.) as u32, 2300. + 1500. * s.dice.unit());
-        let place = Place { pan: s.dice.bi() * 0.9, ..s.place(0.05 + 0.09 * s.dice.unit(), 0.3) };
+        let (pan, loud) = (s.dice.bi() * 0.9, 0.05 + 0.09 * s.dice.unit());
+        let place = Place { pan, ..s.place(loud, 0.3) };
         let note = |f: f32, to: f32, d: f32, at: f32| Tone { src: Src::Sine, f, to, slide: d * 0.7, a: 0.006, h: d * 0.5, d: d * 0.6, amp: 1., at, ..T };
         for again in 0..1 + (s.dice.unit() * 3.) as u32 {
             let t = again as f32 * 0.75;

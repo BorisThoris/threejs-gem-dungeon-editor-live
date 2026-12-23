@@ -152,7 +152,7 @@ impl World {
         if t.sort != Sort::Bare && t.high > 0. { (t.high, t.burnt) = (0., 1.); self.green.rev += 1; }
     }
     /// Somebody bites it off. Says how much there was.
-    pub(crate) fn green_graze(&mut self, x: f32, y: f32, by: f32) -> f32 {
+    pub fn green_graze(&mut self, x: f32, y: f32, by: f32) -> f32 {
         if self.green.tufts.is_empty() { return 0.; }
         let i = self.floor.idx(x, y);
         let t = &mut self.green.tufts[i];
