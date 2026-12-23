@@ -8,16 +8,27 @@ use gem_matter::{GRAIN, Part, R, V, mix};
 /// Where everything in `lost` was before the last step. One that was not there yet has no line here, and is drawn where it is.
 #[derive(Clone, Default)]
 pub struct Trail { who: Vec<Was>, parts: Vec<Part> }
-/// `mid`: its middle and how it was turned. `g`: how high the ground was that all of it is measured from.
+/// `g`: how high the ground was that all of it is measured from.
 #[derive(Clone, Copy)]
-struct Was { id: u32, g: f32, mid: Part, from: usize, to: usize }
+struct Was { id: u32, g: f32, from: usize, to: usize }
 
 /// The patch of ground under a piece: its middle, which way it is longest and half of that, half as wide; and how high over
 /// that ground the lowest and the highest of the piece are.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Patch { pub x: f32, pub y: f32, pub face: f32, pub long: f32, pub wide: f32, pub low: f32, pub top: f32 }
 
-fn turn(l: &Lost) -> R { l.shard.as_ref().map_or(R::ID, |s| s.turn) }
+impl Trail {
+    /// What broke in the middle of a step left pieces, `first` and up to `end`, that were all where it was.
+    pub(crate) fn heirs(&mut self, of: u32, first: u32, end: u32) {
+        let Some(w) = self.who.iter().find(|w| w.id == of).copied() else { return };
+        self.who.extend((first..end).map(|id| Was { id, ..w }));
+    }
+}
+/// Where `at` was when what is at `now` was at `before`.
+fn back(before: &Part, now: &Part, at: &Part) -> Part {
+    let was = |v: V| before.turn.go(now.turn.back(v));
+    Part { at: before.at + was(at.at - now.at), turn: R(was(at.turn.0), was(at.turn.1), was(at.turn.2)) }
+}
 
 impl World {
     /// Remembers where they all are, before they move.
@@ -28,7 +39,7 @@ impl World {
         for l in &self.lost {
             let from = t.parts.len();
             t.parts.extend_from_slice(&l.parts);
-            t.who.push(Was { id: l.id, g: self.floor.ground_at(l.at.0, l.at.1), mid: Part { at: l.at, turn: turn(l) }, from, to: t.parts.len() });
+            t.who.push(Was { id: l.id, g: self.floor.ground_at(l.at.0, l.at.1), from, to: t.parts.len() });
         }
     }
     /// Where it was, and how much higher its ground was than what it is over now. None if it has not moved.
@@ -46,7 +57,10 @@ impl World {
     pub fn lost_patch(&self, l: &Lost, ahead: f32) -> Option<Patch> {
         let s = l.shard.as_ref()?;
         let mut at = Part { at: l.at, turn: s.turn };
-        if let Some((w, up)) = self.trailed(l) { at = Part { at: w.mid.at.lerp(at.at, ahead) + V(0., 0., up * (1. - ahead)), turn: w.mid.turn.blend(at.turn, ahead) }; }
+        if let Some((w, up)) = self.trailed(l) {
+            let was = back(&self.sim.trail.parts[w.from], &l.parts[0], &at);
+            at = Part { at: was.at.lerp(at.at, ahead) + V(0., 0., up * (1. - ahead)), turn: was.turn.blend(at.turn, ahead) };
+        }
         // The box round it, by its three arms.
         let half = (s.hi - s.lo) * 0.5 + V(GRAIN, GRAIN, GRAIN) * 0.5;
         let arms = [at.turn.0 * half.0, at.turn.1 * half.1, at.turn.2 * half.2];

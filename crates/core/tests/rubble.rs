@@ -28,12 +28,18 @@ fn falls() -> World {
 fn a_piece_never_jumps_between_steps() {
     let mut w = falls();
     let mut was: HashMap<u32, (Vec<Part>, f32)> = HashMap::new();
-    let (mut moved, mut far, mut edges) = (0, 0f32, 0);
+    let (mut moved, mut far, mut edges, mut broken) = (0, 0f32, 0, 0);
     for _ in 0..500 {
         (w.player.lives, w.player.x, w.player.y) = (9, 3.5, 10.5);
         w.step(&Input::default());
         for l in &w.lost {
-            let Some((before, g)) = was.get(&l.id) else { continue };
+            let Some((before, g)) = was.get(&l.id) else {
+                // One that broke off another on the way starts from where that one was.
+                let now = drawn(&w, l, 1.);
+                let of = was.iter().filter(|(id, (p, _))| p.len() == now.len() && w.lost.iter().all(|l| l.id != **id)).map(|(_, (p, _))| p).min_by(|a, b| apart(a, &now).total_cmp(&apart(b, &now)));
+                if let Some(p) = of && apart(p, &now) < 0.3 { assert!(apart(p, &drawn(&w, l, 0.)) < 1e-4, "{} of a broken one jumps", l.id); broken += 1; }
+                continue;
+            };
             let (from, half, to) = (drawn(&w, l, 0.), drawn(&w, l, 0.5), drawn(&w, l, 1.));
             assert!(apart(before, &from) < 1e-4, "{} jumps {}", l.id, apart(before, &from));
             let step = apart(&from, &to);
@@ -43,8 +49,8 @@ fn a_piece_never_jumps_between_steps() {
         }
         was = w.lost.iter().map(|l| (l.id, (drawn(&w, l, 1.), w.floor.ground_at(l.at.0, l.at.1)))).collect();
     }
-    println!("{moved} moves, {far:.3} the furthest in one step, {edges} over an edge");
-    assert!(moved > 100 && far > 0.05 && edges > 0);
+    println!("{moved} moves, {far:.3} the furthest in one step, {edges} over an edge, {broken} off one that broke");
+    assert!(broken > 0 && moved > 100 && far > 0.05 && edges > 0);
     // What lies is drawn exactly where it lies.
     let mut out = vec![];
     for l in w.lost.iter().filter(|l| l.rests) { w.lost_parts(l, 0.3, &mut out); assert!(out == l.parts); }

@@ -618,10 +618,11 @@ impl World {
     }
     fn shard_breaks(&mut self, mut l: Lost, at: V) {
         let Some(s) = l.shard.take() else { return };
-        let f = l.figure;
+        let (f, first) = (l.figure, self.sim.next_id);
         let all: Vec<usize> = held(&l.body).collect();
         let v = V(l.v.0 * 0.7, l.v.1 * 0.7, l.v.2.max(0.) + 0.2);
         self.shatters(f, &mut l.body, &l.parts, s.turn, &all, at, v, l.spin * 0.5, s.worn);
+        self.sim.trail.heirs(l.id, first, self.sim.next_id);
     }
 
     /// Whoever is under it as it comes down.
@@ -704,8 +705,9 @@ impl World {
             let mut l = lost.swap_remove(k);
             let Some(s) = l.shard.take() else { continue };
             let all: Vec<usize> = held(&l.body).collect();
-            let (f, at) = (l.figure, l.at);
+            let (f, at, first) = (l.figure, l.at, self.sim.next_id);
             if s.worn > WEARS || s.of.breaks() == Breaks::Rings { l.shard = Some(s); self.shard_crumbles(l); } else { self.shatters(f, &mut l.body, &l.parts, s.turn, &all, at, V::default(), V::default(), s.worn); }
+            self.sim.trail.heirs(id, first, self.sim.next_id);
         }
     }
 
