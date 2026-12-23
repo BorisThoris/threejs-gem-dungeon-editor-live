@@ -164,6 +164,8 @@ pub struct World {
     pub sky: crate::sky::Sky,
     /// Grass, and what is rooted in the open.
     pub green: crate::green::Green,
+    /// Who shines there at dusk.
+    pub flies: crate::flies::Flies,
     /// How this run goes between the place above and what is under it.
     pub ways: crate::ways::Ways,
     pub(crate) sim: crate::sim::Hidden,

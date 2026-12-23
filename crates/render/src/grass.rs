@@ -59,7 +59,7 @@ impl Grass {
                 let (sort, wide) = match t.sort { _ if black => (5, 30), Sort::Fern => (1, 130), Sort::Reed => (2, 48), _ => (0, 34) };
                 let rank = (k as f32 / most as f32 * 255.) as u8;
                 let how = [(h >> 4) as u8, (h >> 13) as u8, rank, wide];
-                self.blades.push(Blade { at: [x, y, g, high], look: [(h >> 21) as u8, (h >> 11) as u8, 0, sort], how });
+                self.blades.push(Blade { at: [x, y, g, high], look: [(h >> 21) as u8, (h >> 11) as u8, (t.damp * 255.) as u8, sort], how });
                 if black { continue; }
                 // Flowers of a kind stand together.
                 if t.sort == Sort::Flowers && k % 4 == 1 { let c = PETALS[(hash(tx.div_euclid(3), ty.div_euclid(3), 77) as usize + (h >> 28) as usize / 13) % PETALS.len()]; self.blades.push(Blade { at: [x, y, g, high * 1.04], look: [c[0], c[1], c[2], 3], how: [how[0], how[1], rank, 74] }); }

@@ -1130,4 +1130,21 @@ pub mod green {
     pub const SPARKS: f32 = 0.35;
     /// How readily grass hands on fire, against oil: the shortest, and what the highest has over that.
     pub const CATCHES: (f32, f32) = (0.08, 0.2);
+    /// How damp a tile is for each unit it lies below what is round it.
+    pub const HOLLOWS: f32 = 1.4;
+}
+/// Fireflies: `crate::flies`.
+pub mod flies {
+    /// Swarms on one floor at most, and how far from each other.
+    pub const SWARMS: usize = 26;
+    pub const APART: f32 = 5.;
+    /// Round an elder tree: how far they go from it, how high, and how many.
+    pub const ELDER_R: f32 = 7.5;
+    pub const ELDER_HIGH: f32 = 4.2;
+    pub const ELDER_MANY: u16 = 320;
+    /// Seconds until all of a swarm is out, or gone in; and until a fright has passed, and how quickly one comes.
+    pub const COMES: f32 = 45.;
+    pub const GOES: f32 = 6.;
+    pub const CALMS: f32 = 14.;
+    pub const STARTLES: f32 = 2.5;
 }

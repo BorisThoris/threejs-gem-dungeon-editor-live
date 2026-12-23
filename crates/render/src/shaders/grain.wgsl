@@ -18,7 +18,7 @@ fn texel(i: u32) -> vec2i { return vec2i(i32(i & 2047u), i32(i >> 11u)); }
 fn head(b: u32, k: u32) -> vec4u { return textureLoad(heads, texel(b * 4u + k), 0); }
 
 // The square for a grain at p facing n, `side` across in the world when seen square on, at most `most` pixels. `seed` picks its flicker when it burns.
-fn square(i: u32, p: vec3f, n: vec3f, side: f32, rgb: vec3f, glow_in: f32, burn: u32, gloss: u32, seed: f32, most: f32) -> Mid {
+fn square(i: u32, p: vec3f, n: vec3f, side: f32, rgb: vec3f, glow_in: f32, burn: u32, gloss: u32, seed: f32, most: f32, leaf: bool) -> Mid {
     var o: Mid;
     o.clip = vec4f(0.0, 0.0, 0.0, 1.0);
     let d = p - g.eye.xyz;
@@ -28,7 +28,7 @@ fn square(i: u32, p: vec3f, n: vec3f, side: f32, rgb: vec3f, glow_in: f32, burn:
     let zoom = g.size.x * 0.5 / g.right.w / z;
     // Where a surface tilts away its rows spread out in depth; squares there grow until they meet, or the picture has holes
     // in it. Very near, the rows are many pixels apart and must only just meet, or the shape goes to mush.
-    let tilt = min(1.18 / max(-dot(n, d) / away, 0.5), 1.7);
+    let tilt = min(1.18 / max(abs(dot(n, d)) / away, 0.5), 1.7);
     // Away from the middle of a wide view things are drawn out sideways, and nearer than arm's length that opens gaps
     // between planks: there a grain is as wide as its own square of the surface comes out.
     let out_x = g.right.xyz - g.fwd.xyz * (dot(d, g.right.xyz) / z);
@@ -37,7 +37,16 @@ fn square(i: u32, p: vec3f, n: vec3f, side: f32, rgb: vec3f, glow_in: f32, burn:
     let full = max(tilt / 1.22, mix(0.84, 1.0, smoothstep(0.8, 1.6, z)));
     let s = clamp(ceil(side * mix(max(full, drawn), full, smoothstep(1.4, 2.2, z)) * zoom), 1.0, most);
     let mid = (vec2f(dot(d, g.right.xyz) / g.right.w, -dot(d, g.up.xyz) / g.up.w) / z * 0.5 + 0.5) * g.size.xy;
-    let px = floor(mid - s * 0.5 + 0.5) + corner(i) * s;
+    var px = floor(mid - s * 0.5 + 0.5) + corner(i) * s;
+    if (leaf && s >= 4.0) {
+        // Near enough to have a shape: a blade with a point, most of them hanging, about as much of it as there was of the square.
+        let turn = hash(vec2f(seed, 11.0)) * 6.2832;
+        let tip = normalize(vec2f(cos(turn), abs(sin(turn)) + 0.25 * sin(turn * 3.0) + 0.2));
+        let side_ = vec2f(-tip.y, tip.x);
+        let c = corner(i);
+        let at = select(select(side_ * -0.55, side_ * 0.55, c.x > 0.5), select(tip * -0.6, tip * 1.05, c.x < 0.5), abs(c.x - c.y) < 0.5);
+        px = floor(mid + at * s + 0.5);
+    }
     o.clip = vec4f(px / g.size.xy * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), depth_of(z), 1.0);
     var c = to_linear(rgb) * 0.85;
     var glow = glow_in;
@@ -79,11 +88,11 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
     if (dot(n, d) > 0.02 * away || (far == 1u && rank > 1u) || (far == 2u && rank > 0u)) { return o; }
     let side = f32(v.at.w & 16383u) / 4096.0 * select(select(1.0, 1.42, far == 1u), 2.0, far == 2u);
     if (g.wet.x > 0.5 && v.rgb.a > 0.99) {
-        o = square(i, p, n, side * 1.22, v.rgb.rgb, 1.0, 0u, 0u, 0.0, 1e4);
+        o = square(i, p, n, side * 1.22, v.rgb.rgb, 1.0, 0u, 0u, 0.0, 1e4, false);
         o.color.a = pack_marked(1.0, 0.0);
         return o;
     }
-    return square(i, p, n, side * 1.22, v.rgb.rgb, v.rgb.a, v.face.w >> 4u, v.face.w & 15u, f32(v.at.x & 1023u) + f32(v.at.z & 1023u) * 0.37, select(select(1e4, 8.0, (v.face.w >> 4u) > 0u), 2.0, v.rgb.a > 0.5));
+    return square(i, p, n, side * 1.22, v.rgb.rgb, v.rgb.a, v.face.w >> 4u, v.face.w & 15u, f32(v.at.x & 1023u) + f32(v.at.z & 1023u) * 0.37, select(select(1e4, 8.0, (v.face.w >> 4u) > 0u), 2.0, v.rgb.a > 0.5), false);
 }
 
 @vertex fn vs_body(@builtin(vertex_index) i: u32, @builtin(instance_index) k: u32) -> Mid {
@@ -114,7 +123,8 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
     }
     let local = vec3f(f32(s.x & 65535u), f32(s.x >> 16u), f32(s.y & 65535u)) / 4096.0 - 8.0;
     let normal = (vec3f(f32(s.z & 255u), f32((s.z >> 8u) & 255u), f32((s.z >> 16u) & 255u)) - 127.0) / 127.0;
-    let b = (h0.z + (s.y >> 16u)) * 3u;
+    let b = (h0.z + ((s.y >> 16u) & 0x7fffu)) * 3u;
+    let thin = (s.y >> 31u) != 0u;
     let r0 = textureLoad(bones, texel(b), 0);
     let r1 = textureLoad(bones, texel(b + 1u), 0);
     let r2 = textureLoad(bones, texel(b + 2u), 0);
@@ -133,6 +143,19 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
     let h3 = head(lo, 3u);
     let flags = h2.w;
     let sways = bitcast<f32>(h3.z);
+    // A leaf: thin, and it has the gloss of one, which a twig has not.
+    let blade = thin && ((s.z >> 24u) & 15u) == 1u;
+    var grown = 1.0;
+    if (blade && (flags >> 24u) != 0u) {
+        // Where its tree is in the year: each leaf comes, turns and lets go in its own time.
+        let year = f32((flags >> 24u) - 1u) / 127.0;
+        let whim = hash(vec2f(f32(j), 23.0));
+        if (year <= whim * 0.8 || year >= 1.3 + whim * 0.7) { return o; }
+        grown = clamp((year - whim * 0.8) * 5.0, 0.3, 1.0);
+        // The green goes, and what was under it shows: gold where the leaf was pale, rust where it was dark.
+        let turned = clamp((year - 1.0 - whim * 0.6) * 6.0, 0.0, 1.0);
+        rgb = mix(rgb, mix(vec3f(0.24, 0.10, 0.05), vec3f(0.90, 0.66, 0.18), smoothstep(0.1, 0.7, max(rgb.r, rgb.g))), floor(turned * 4.0) / 4.0);
+    }
     if (sways > 0.0) {
         // A tree gives with the wind, more the higher up, and its leaves do not all go at once.
         let up = max(p.z - bitcast<f32>(h3.w), 0.0);
@@ -145,7 +168,10 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
     if ((flags & 8u) != 0u) { rgb *= 0.2; }
     if (p.z > bitcast<f32>(h2.z)) { return o; }
     if (core) { n = normalize(n + 1.2 * normalize(g.eye.xyz - p)); }
-    if (dot(n, g.eye.xyz - p) <= 0.0) {
+    if (thin) {
+        // A leaf has no back. What falls on its far side comes through it, yellower and less of it.
+        if (dot(n, g.sun.xyz) < 0.0) { n = -n; rgb *= vec3f(1.05, 0.95, 0.5); }
+    } else if (dot(n, g.eye.xyz - p) <= 0.0) {
         // Through a hole the far side shows from inside, in the dark.
         if ((flags & 2u) == 0u) { return o; }
         n = -n;
@@ -179,7 +205,22 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
         let k = clamp(wet * 1.6 - 0.5 * hash(vec2f(f32(j), 3.0)), 0.0, 1.0);
         rgb *= 1.0 - 0.38 * k; gloss = max(gloss, u32(9.0 * k));
     }
-    var o2 = square(i, p, n, bitcast<f32>(h3.x) * select(1.0, 1.65, core), rgb, glow, burn, gloss, f32(j), 1e4);
+    if (((s.z >> 28u) & 1u) != 0u) {
+        // What lives in old bark shines by night, faintly until somebody comes; then it wakes from where they stand outwards.
+        let awake = f32((flags >> 16u) & 255u) / 255.0;
+        let reach = awake * 13.0;
+        let there = 1.0 - smoothstep(reach - 4.0, reach + 0.01, distance(p, g.eye.xyz));
+        let breath = select(0.8 + 0.2 * sin(g.eye.w * 1.3 - p.z * 1.1 + f32(j % 7u) * 0.35), 1.0, g.wet.z > 0.5);
+        // No two of them are as bright, and by day it is a green stain in the bark and no more.
+        let own = 0.35 + 0.65 * hash(vec2f(f32(j), 13.0));
+        let lit = (0.25 + 0.75 * there * awake) * breath * own * (1.0 - smoothstep(0.15, 0.55, g.soak.w));
+        rgb *= 0.3 + 0.7 * lit;
+        glow *= lit;
+    }
+    // A leaf is no piece of a surface that has to stay closed where it tilts away.
+    let lean = min(1.18 / max(abs(dot(n, normalize(p - g.eye.xyz))), 0.5), 1.7);
+    let own_side = select(1.0, 1.18 / lean, thin) * grown;
+    var o2 = square(i, p, n, own_side * bitcast<f32>(h3.x) * select(1.0, 1.65, core) * (1.0 + 0.25 * f32(s.z >> 29u)), rgb, glow, burn, gloss, f32(j), 1e4, blade);
     // Under a lens a skin is what the lens says and nothing else.
     if (g.wet.x > 0.5 && h0.w != 0xffffffffu && (flags & 4u) == 0u) { o2.color.a = pack_marked(1.0, 0.0); }
     // What the player holds is in front of everything, walls too, but lit where it really is.
