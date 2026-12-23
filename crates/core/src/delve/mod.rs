@@ -5,6 +5,7 @@
 //! every machine.
 
 mod dress;
+pub mod halls;
 mod layout;
 mod mission;
 pub mod prefabs;

@@ -2,12 +2,13 @@
 
 use super::prefabs::Prefab;
 use crate::map::Biome;
+use crate::place::Shape;
 use crate::rng::Rng;
 
 /// Letters as in `prefabs`, outer wall included.
 #[derive(Clone, Debug)]
 pub struct Grid { pub name: &'static str, pub w: i32, pub h: i32, pub c: Vec<u8>, /// Things to hang wherever a wall turns out to have room.
-    pub hang: Vec<u8> }
+    pub hang: Vec<u8>, pub shape: Shape }
 
 /// Somewhere a doorway fits: its north-west tile, which side of the room (0 east, 1 south, 2 west, 3 north), and how poor a choice it is.
 #[derive(Clone, Copy, Debug)]
@@ -20,13 +21,37 @@ pub fn stands(c: u8) -> bool { matches!(c, b'P' | b'Y' | b'B' | b'C' | b'U' | b'
 
 impl Grid {
     fn new(name: &'static str, w: i32, h: i32, fill: u8) -> Grid {
-        let mut g = Grid { name, w, h, c: vec![b'#'; (w * h) as usize], hang: vec![] };
+        let mut g = Grid { name, w, h, c: vec![b'#'; (w * h) as usize], hang: vec![], shape: Shape::Chamber };
         for y in 1..h - 1 { for x in 1..w - 1 { g.put(x, y, fill); } }
         g
     }
+    /// All rock, to be dug out.
+    pub fn solid(name: &'static str, shape: Shape, w: i32, h: i32) -> Grid { Grid { name, w, h, c: vec![b'#'; (w * h) as usize], hang: vec![], shape } }
+    /// Fills a rectangle: its corner, and how much each way. The outer wall stays whatever is asked.
+    pub fn fill(&mut self, (x0, y0, w, h): (i32, i32, i32, i32), c: u8) { for y in y0.max(1)..(y0 + h).min(self.h - 1) { for x in x0.max(1)..(x0 + w).min(self.w - 1) { self.put(x, y, c); } } }
+    pub fn dig(&mut self, r: (i32, i32, i32, i32)) { self.fill(r, b'.'); }
+    /// Of ground in several pieces, only the biggest is kept.
+    pub fn keep_largest(&mut self) {
+        let mut piece = vec![0usize; self.c.len()];
+        let mut sizes = vec![0];
+        for i in 0..self.c.len() {
+            if is_wall(self.c[i]) || piece[i] > 0 { continue; }
+            let id = sizes.len();
+            let mut q = vec![i];
+            piece[i] = id;
+            let mut n = 0;
+            while let Some(i) = q.pop() { n += 1; for d in [1, -1, self.w, -self.w] { let j = (i as i32 + d) as usize; if !is_wall(self.c[j]) && piece[j] == 0 { piece[j] = id; q.push(j); } } }
+            sizes.push(n);
+        }
+        let best = (1..sizes.len()).max_by_key(|&k| sizes[k]).unwrap_or(0);
+        for i in 0..self.c.len() { if piece[i] != best { self.c[i] = b'#'; } }
+    }
     pub fn read(p: &Prefab) -> Grid {
         let rows: Vec<&str> = p.art.trim_start_matches('\n').lines().collect();
-        Grid { name: p.name, w: rows[0].len() as i32, h: rows.len() as i32, c: rows.concat().into_bytes(), hang: vec![] }
+        let (w, h) = (rows[0].len() as i32, rows.len() as i32);
+        // Nobody wrote down what the drawings are, so it is told from their measure.
+        let shape = if w.max(h) >= w.min(h) * 2 { Shape::Gallery } else if w * h > 340 { Shape::Hall } else if w * h < 80 { Shape::Cell } else { Shape::Chamber };
+        Grid { name: p.name, w, h, c: rows.concat().into_bytes(), hang: vec![], shape }
     }
     pub fn at(&self, x: i32, y: i32) -> u8 { if x < 0 || y < 0 || x >= self.w || y >= self.h { b'#' } else { self.c[(y * self.w + x) as usize] } }
     pub fn put(&mut self, x: i32, y: i32, c: u8) { let i = (y * self.w + x) as usize; self.c[i] = c; }
@@ -34,7 +59,7 @@ impl Grid {
 
     pub fn mirrored(mut self) -> Grid { for row in self.c.chunks_mut(self.w as usize) { row.reverse(); } self }
     fn flipped(mut self) -> Grid { self.c = self.c.chunks(self.w as usize).rev().flatten().copied().collect(); self }
-    fn turned(mut self) -> Grid {
+    pub fn turned(mut self) -> Grid {
         self.c = (0..self.w).flat_map(|y| (0..self.h).map(move |x| (y, x))).map(|(y, x)| self.at(y, x)).collect();
         (self.w, self.h) = (self.h, self.w);
         self
@@ -233,11 +258,12 @@ fn kilns(rng: &mut Rng) -> Grid {
 
 impl Grid {
     /// Cut down to what is open, with one ring of wall.
-    fn trimmed(self) -> Grid {
+    pub fn trimmed(self) -> Grid {
         let open: Vec<(i32, i32)> = (0..self.h).flat_map(|y| (0..self.w).map(move |x| (x, y))).filter(|&(x, y)| !is_wall(self.at(x, y))).collect();
         let (x0, x1) = (open.iter().map(|p| p.0).min().unwrap_or(1), open.iter().map(|p| p.0).max().unwrap_or(1));
         let (y0, y1) = (open.iter().map(|p| p.1).min().unwrap_or(1), open.iter().map(|p| p.1).max().unwrap_or(1));
         let mut g = Grid::new(self.name, x1 - x0 + 3, y1 - y0 + 3, b'.');
+        g.shape = self.shape;
         for y in 1..g.h - 1 { for x in 1..g.w - 1 { g.put(x, y, self.at(x0 + x - 1, y0 + y - 1)); } }
         g
     }

@@ -39,6 +39,55 @@ fn the_library_is_wide() {
     }
 }
 
+#[test]
+fn a_room_is_cut_to_any_measure() {
+    use gem_core::place::Shape;
+    let mut rng = Rng::new(11);
+    let mut made: std::collections::BTreeMap<String, (u32, f32, f32)> = Default::default();
+    for k in 0..4000 {
+        let most = (rng.int(13, 34), rng.int(11, 28));
+        let b = [Biome::Timber, Biome::Stone, Biome::Moss, Biome::Cistern, Biome::Ember, Biome::Bone][k % 6];
+        let Some(g) = gem_core::delve::halls::cut(&mut rng, b, most, k % 7 == 0, &[]) else { continue };
+        assert!(g.whole() && g.w <= most.0.max(11) && g.h <= most.1.max(10), "{} is {}x{} of {most:?}", g.name, g.w, g.h);
+        assert!((0..g.w).all(|x| g.at(x, 0) == b'#' && g.at(x, g.h - 1) == b'#') && (0..g.h).all(|y| g.at(0, y) == b'#' && g.at(g.w - 1, y) == b'#'), "{} has no outer wall", g.name);
+        assert!(g.count(b'$') > 0, "nothing to come for in {}", g.name);
+        let e = made.entry(format!("{:?}", g.shape)).or_insert((0, 999., 0.));
+        let area = g.c.iter().filter(|c| **c != b'#').count() as f32;
+        *e = (e.0 + 1, e.1.min(area), e.2.max(area));
+    }
+    println!("{made:?}");
+    for s in [Shape::Chamber, Shape::Cell, Shape::Gallery, Shape::Hall, Shape::Court, Shape::Round, Shape::Cross, Shape::Ell, Shape::Nested, Shape::Cave] { assert!(made.contains_key(&format!("{s:?}")), "no {s:?} in {made:?}"); }
+}
+
+/// Open ways are walked through, seen through and never have to shut; and floors are not all of one measure.
+#[test]
+fn rooms_stand_open_to_each_other() {
+    let (mut arches, mut floors, mut shapes) = (0, 0, std::collections::BTreeSet::new());
+    let (mut least, mut most) = (usize::MAX, 0);
+    for k in 0..60 { for d in 1..=FLOORS {
+        let f = floor(seed(k), d, Options::default());
+        assert!(f.w <= gem_core::delve::halls::MOST && f.h <= gem_core::delve::halls::MOST, "the renderer has no room for {}x{}", f.w, f.h);
+        assert_eq!(f.plan.sites.len(), f.rooms.len());
+        let walk = f.steps(f.start);
+        let open: Vec<&Door> = f.doors.iter().filter(|d| d.kind == DoorKind::Arch).collect();
+        arches += open.len() / 2;
+        floors += 1;
+        for a in &open {
+            let (x, y) = a.center();
+            assert!(walk[f.idx(x, y)] < u16::MAX, "seed {k} depth {d}: nobody gets to the arch at {x},{y}");
+            let b = open.iter().find(|b| b.room == a.other && b.other == a.room).expect("an open way has two ends").center();
+            assert!(gem_core::nav::clear(&f, x, y, b.0, b.1, false), "seed {k} depth {d}: it cannot be seen through");
+        }
+        for r in f.rooms.iter().filter(|r| r.kind == RoomKind::Normal) {
+            shapes.insert(format!("{:?}", f.site(r.id).shape));
+            let n = f.room_at.iter().filter(|x| **x == r.id as i16).count();
+            (least, most) = (least.min(n), most.max(n));
+        }
+    } }
+    println!("{arches} open ways on {floors} floors, rooms of {least} to {most} tiles, {shapes:?}");
+    assert!(arches > floors * 2 && shapes.len() >= 9 && least < 50 && most > 350, "{arches} open ways on {floors} floors, rooms of {least} to {most} tiles, {shapes:?}");
+}
+
 fn check(f: &Floor, seed: u32) -> Metrics {
     let depth = f.depth;
     if let Err(e) = f.audit() { panic!("seed {seed} depth {depth}: {e}"); }
