@@ -36,6 +36,8 @@ pub fn manner(ev: Ev) -> Manner {
         Consumed => (3, 5., 0.),
         Reap | Swell => (4, 5., 0.),
         Burst => (5, 7., 0.),
+        Wound | Eased => (6, 0., 0.1),
+        Blocked | Splits | Snaps => (7, 6., 0.2),
         WardenSpots => (9, 9., 0.6),
         Shoot => (9, 12., 0.6),
         Hurt | Die => (9, 0., 0.7),
@@ -729,6 +731,14 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
             for (i, f) in [2350., 3100., 4200.].into_iter().enumerate() { let f = f * (0.95 + 0.1 * k.roll()); k.hit(Glass, f, 0.9, 0.16, 0.34, i as f32 * 0.018); }
             k.hiss(High, 4200., 0., 0.7, 0.001, 0.05, 0.4); k.grit(60., 3900., 0.08, 0.2, 0.25, 0.05); k.hiss(Band, 700., 380., 1.4, 0.08, 0.3, 0.2);
         }
+        // Under the breath: something low and wet, and lower the worse it is. And let go again.
+        Wound => { let bad = m.n.clamp(0., 1.); k.thump(120. - 40. * bad, 50., 0.18, 0.3 + 0.2 * bad); k.hiss(Low, 500., 200., 0.8, 0.03, 0.3, 0.16); }
+        Eased => k.hiss(Band, 420., 900., 0.8, 0.12, 0.5, 0.14),
+        // Boards with a rim round them, and duller the less there is of it.
+        Blocked => { let left = m.n.clamp(0., 1.); k.hit(Wood, 150. + 90. * left, 0.6, 0.2, 0.7, 0.); k.hit(Iron, 620., 0.6, 0.18, 0.24, 0.004); k.thump(140., 60., 0.12, 0.5); }
+        Splits => { for i in 0..4 { let f = 210. + 130. * k.roll(); k.hit(Wood, f, 0.7, 0.14, 0.42, 0.03 * i as f32); } k.grit(50., 1500., 0.05, 0.25, 0.4, 0.); }
+        // The ring of it stops short, and the rest rings on the floor.
+        Snaps => { k.hit(Iron, 1900., 0.9, 0.09, 0.6, 0.); k.hit(Iron, 1240., 0.8, 0.7, 0.3, 0.18); iron_rain(k, 4, 0.06, 0.2, 0.18); }
         Notice => k.t(Tone { src: Noise, pass: Some(Band), c: 3200., q: 1.2, a: 0.006, d: 0.035, amp: 0.1, ..T }),
     }
 }

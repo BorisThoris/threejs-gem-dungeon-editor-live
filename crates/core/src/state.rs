@@ -32,6 +32,8 @@ pub struct Player {
     pub sees: f32,
     /// What is wearing out: edges, plates, the lantern's glass.
     pub gear: crate::gear::Gear,
+    /// What is the matter with them, besides the hearts that are gone.
+    pub wounds: crate::wounds::Wounds,
     /// The satchel. The first four are the belt.
     pub items: Vec<Item>, pub slots: usize, pub known: Vec<Item>, pub relics: Vec<Relic>,
     pub swift_until: f32, pub mire_until: f32, pub gloom_until: f32,
@@ -201,7 +203,13 @@ pub enum Ev {
     IceBreaks, /// Something with no weapon draws itself together to throw itself at you. n: 1 with its head down, 0 from the ground.
     Gather, /// Something grown is cut down. n: how many cells.
     Reap, /// A spore cap has felt somebody, and then it goes.
-    Swell, Burst, Notice,
+    Swell, Burst, /// Something is the matter with the player. n: how bad it is by now, 0 to 1. cells: which `Ail`.
+    Wound, /// And no longer. cells: as `Wound`.
+    Eased, /// A shield stops a blow. n: how much of it is left.
+    Blocked, /// And comes apart.
+    Splits, /// A blade breaks. n: how much of it is left.
+    Snaps,
+    Notice,
 }
 
 /// One step's worth of intent, filled in by the shell. The booleans past `sprint` are true for one step per press.

@@ -602,6 +602,7 @@ impl World {
         self.pull();
         self.mend();
         self.gear_step();
+        self.wounds_step();
         // A dry lamp drinks.
         let p = &mut self.player;
         if p.lamp_up && p.oil < 1. && p.ether > 0. { p.oil = 1.; p.ether = (p.ether - LAMP_DRINKS * DT).max(0.); }
@@ -1149,6 +1150,7 @@ impl World {
         self.pools.audit()?;
         self.growth.audit()?;
         self.player.gear.audit()?;
+        self.player.wounds.audit()?;
         if let Some(c) = self.pools.cells.iter().find(|c| { let p = self.pools.spot(c.at); self.floor.tile(p.0, p.1) == Tile::Water && c.stuff.row().warmth.melts.is_none() }) { return Err(format!("{c:?} lies in standing water")); }
         let mut heaps = vec![0u32; self.sim.heaps.len()];
         for (k, g) in self.grains.iter().enumerate() {

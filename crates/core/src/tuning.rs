@@ -517,6 +517,14 @@ pub mod appetite {
 }
 
 
+/// What is the matter with the player. See `crate::wounds`.
+pub mod wounds {
+    /// How much of everything the light setting lets through.
+    pub const LIGHT: f32 = 0.5;
+    /// Seconds the worst of each lasts if nobody does anything about it, in the order of `Ail`.
+    pub const LASTS: [f32; 6] = [30., 12., 20., 14., 20., 40.];
+}
+
 /// Where a body stops being able to. `crate::why` says them too.
 pub mod able {
     /// Less of its heart than this and it ends; it sees less than this and is blind; its weapon is less than this and is none.

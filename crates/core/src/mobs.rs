@@ -229,7 +229,7 @@ impl World {
                 m.set(Mode::Attack);
                 self.emit(Ev::WardenSwing, m.x, m.y, 0.);
                 self.noise(m.x, m.y, noise::SWING, false);
-                if d < reach + 0.25 && angle_gap(dir, m.face) < 1.1 && self.sees_player(m, false) { self.hurt("the Warden", m.x, m.y); }
+                if d < reach + 0.25 && angle_gap(dir, m.face) < 1.1 && self.sees_player(m, false) { self.struck("the Warden", m.x, m.y, m.strikes()); }
             } return; }
             Mode::Attack => { if m.t > 0.9 { m.set(Mode::Chase); } return; }
             Mode::Stagger => { if m.t > m.timer { self.sim.warden.braced_until = time + 6.; self.send_warden(m, self.player.x, self.player.y); } return; }
@@ -484,7 +484,7 @@ impl World {
                 m.y += (m.ty - m.y) * 0.25;
                 if u >= 1. {
                     m.h = 0.;
-                    if d < HARRIER_TOUCH { self.hurt("the Harrier", m.x, m.y); }
+                    if d < HARRIER_TOUCH { self.struck("the Harrier", m.x, m.y, m.strikes()); }
                     self.noise(m.x, m.y, noise::HIT, false);
                     m.set(Mode::Down);
                     m.timer = 1.6;
@@ -600,6 +600,7 @@ impl World {
         if m.mode == Mode::Dead { return; }
         self.emit(Ev::Hit, m.x, m.y, damage as f32);
         if m.kind == MobKind::Keeper { return; }
+        let Some((damage, cut)) = self.fended(m, damage, angle, cut) else { return };
         m.hurt_until = self.time + 0.14;
         (m.x, m.y, _) = nav::slide(&self.floor, m.x, m.y, angle.cos() * push, angle.sin() * push, 0.3, &self.sim.walk);
         // Something asleep takes it badly.

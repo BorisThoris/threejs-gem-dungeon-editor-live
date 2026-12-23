@@ -32,6 +32,8 @@ pub struct Hidden {
     /// Where the player's blow is aimed, and the slant of this swing. Ether the Warden holds, and not yet told of.
     pub pitch: f32, pub swing_tilt: f32, pub stolen: f32, pub pulled: f32, pub told_husk: bool, /// While a blade lands: how well it bites, and how much of what it met was as hard as it is.
     pub edge: Option<(f32, f32)>, pub told_dull: bool,
+    /// What kind of blow is landing, while one of the player's is. See `crate::blows`.
+    pub force: Option<gem_matter::arms::Force>,
     /// Grains lying in each eighth of a tile, tiles where the wandering ones are (how many, what they come to), and scratch.
     pub heaps: Vec<u16>, pub crowd: Vec<ether::Crowd>, /// By tile: its place in `crowd` and one, and whether the player sees it (0 not asked, 1 no, 2 yes).
     pub spot: Vec<u16>, pub view: Vec<u8>, /// What the grains on their way to the purse come to.
@@ -604,15 +606,20 @@ impl World {
 
     /// Takes lives, unless something hit you a moment ago.
     /// (fx, fy) is where it came from.
-    pub(crate) fn hurt(&mut self, by: &'static str, fx: f32, fy: f32) {
+    pub(crate) fn hurt(&mut self, by: &'static str, fx: f32, fy: f32) { self.struck(by, fx, fy, crate::wounds::Strike::default()); }
+    /// The same, and what it was that hit: past what is held in front, then past the plates, and what is left is a wound.
+    pub(crate) fn struck(&mut self, by: &'static str, fx: f32, fy: f32, s: crate::wounds::Strike) {
         if self.time < self.player.safe_until || self.phase != Phase::Play { return; }
+        if self.shielded(&s, fx, fy) { return; }
         let n = self.turned_aside(power(self.cycle).min(self.player.lives), fx, fy);
         self.lose(n, by, fx, fy);
+        self.wounded(&s, n, fx, fy);
     }
     /// The same from what iron does not stop.
     pub(crate) fn sear(&mut self, by: &'static str, fx: f32, fy: f32) {
         if self.time < self.player.safe_until || self.phase != Phase::Play { return; }
         self.lose(power(self.cycle).min(self.player.lives), by, fx, fy);
+        self.ails(crate::wounds::Ail::Burn, 1.);
     }
     fn lose(&mut self, n: i32, by: &'static str, fx: f32, fy: f32) {
         let p = &mut self.player;
@@ -1188,7 +1195,7 @@ impl World {
 
     /// Spikes and falling floors bite anything with feet.
     pub(crate) fn bite(&mut self, x: f32, y: f32) {
-        if (self.player.x - x).abs() < 0.55 && (self.player.y - y).abs() < 0.55 { self.hurt("the floor's own spikes", x, y); }
+        if (self.player.x - x).abs() < 0.55 && (self.player.y - y).abs() < 0.55 { self.struck("the floor's own spikes", x, y, crate::wounds::Strike::of(gem_matter::arms::Force::POINT, gem_matter::Stuff::Iron, 0.1)); }
         let mut mobs = std::mem::take(&mut self.mobs);
         for m in mobs.iter_mut().filter(|m| !m.gone && m.mode != Mode::Dead && (m.x - x).abs() < 0.6 && (m.y - y).abs() < 0.6) { self.trap(m, true); }
         mobs.append(&mut self.mobs);
@@ -1203,7 +1210,7 @@ impl World {
         let east = x - l > r - x;
         self.emit(Ev::Dart, if east { l } else { r }, y, if east { 0. } else { std::f32::consts::PI });
         self.noise(x, y, noise::DART, false);
-        if (self.player.y - y).abs() < 0.5 && self.player.x > l - 0.5 && self.player.x < r + 0.5 { self.hurt("a dart out of the wall", x, y); }
+        if (self.player.y - y).abs() < 0.5 && self.player.x > l - 0.5 && self.player.x < r + 0.5 { self.struck("a dart out of the wall", x, y, crate::wounds::Strike::of(gem_matter::arms::Force::POINT, gem_matter::Stuff::Iron, 1.)); }
         let mut mobs = std::mem::take(&mut self.mobs);
         for m in mobs.iter_mut().filter(|m| m.grounded() && (m.y - y).abs() < 0.55 && m.x > l - 0.5 && m.x < r + 0.5) { self.trap(m, false); }
         mobs.append(&mut self.mobs);
