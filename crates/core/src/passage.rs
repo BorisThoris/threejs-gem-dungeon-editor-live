@@ -150,7 +150,7 @@ impl World {
         }, p.ready())
     }
     pub(crate) fn powder_sold(&mut self) {
-        if self.player.items.len() >= self.player.slots { self.say("Your satchel is full."); return; }
+        if self.satchel_full() { return; }
         let pays = BOMB_PRICE.min(self.player.gems);
         let owes = BOMB_PRICE - pays;
         if let Some(i) = self.bomb_stand() { self.floor.things[i].on = true; }

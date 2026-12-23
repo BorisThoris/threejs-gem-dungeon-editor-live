@@ -769,6 +769,13 @@ impl World {
         })
     }
 
+    /// Says so, if there is no room for one more thing.
+    pub(crate) fn satchel_full(&mut self) -> bool {
+        let full = self.player.items.len() >= self.player.slots;
+        if full { self.say("Your satchel is full."); }
+        full
+    }
+
     fn can_trade_key(&self, price: i32) -> bool { self.player.gems < price && self.player.keys > 0 && !self.sim.books_used && Pair::BooksBalance.held(&self.player.relics) }
 
     /// What a stand holds and what it costs, or None once it is bare. The interface and the renderer ask too.
@@ -924,7 +931,7 @@ impl World {
     fn buy(&mut self, i: usize) {
         let t = self.floor.things[i].clone();
         let Some((_, price)) = self.goods(&t) else { return };
-        if matches!(t.goods, Goods::Bomb) && self.player.items.len() >= self.player.slots { self.say("Your satchel is full."); return; }
+        if matches!(t.goods, Goods::Bomb) && self.satchel_full() { return; }
         if self.can_trade_key(price) { self.player.keys -= 1; self.sim.books_used = true; self.emit(Ev::Buy, t.x, t.y, 0.); } else { self.spend(price); }
         let (relic, weapon) = (self.relic_on(&t), self.weapon_on(&t));
         self.floor.things[i].on = t.goods != Goods::Oil;
