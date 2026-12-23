@@ -56,13 +56,13 @@ impl Tally {
 }
 
 /// Plays one run to its end, or for so many minutes of the game's own time. A run ends at the crossroads.
-pub fn run(seed: u32, delver: Delver, mut bot: Bot, minutes: f32, mut each: impl FnMut(&World) -> Result<(), String>) -> Result<Tally, String> {
+pub fn run(seed: u32, delver: Delver, mut bot: Bot, minutes: f32, mut each: impl FnMut(&World, &Bot) -> Result<(), String>) -> Result<Tally, String> {
     let mut w = World::new(seed, delver);
     let mut t = Tally { seed, delver, ..Default::default() };
     for n in 0..(minutes * 60. / DT) as u32 {
         let i = bot.play(&w);
         w.step(&i);
-        each(&w).map_err(|e| format!("seed {seed} {delver:?} floor {} at {:.2}: {e}", w.depth, w.time))?;
+        each(&w, &bot).map_err(|e| format!("seed {seed} {delver:?} floor {} at {:.2}: {e}", w.depth, w.time))?;
         t.floors[w.depth as usize - 1] += DT;
         t.hears(&w);
         w.events.clear();

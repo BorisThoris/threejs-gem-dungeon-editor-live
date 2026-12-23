@@ -3,7 +3,7 @@
 //! `cargo run -p gem_core --release --example sweep -- --runs 200 --styles plain,tinkerer --minutes 25 --threads 6 --out runs.tsv`
 //!
 //! `--without bind,set` takes pieces from every style and `--with torch` gives them: the same seeds with and without one are
-//! what says how much it is worth. It prints a table; the file has a line for every run.
+//! what says how much it is worth. `--tell` says every five seconds what goes on. It prints a table; the file has a line for every run.
 
 use gem_core::data::Delver;
 use gem_core::play::{Piece, Style, check, tally};
@@ -22,6 +22,7 @@ fn main() {
     let (runs, first, minutes) = (num("--runs", 60.) as u32, num("--from", 0.) as u32, num("--minutes", 25.));
     let threads = (num("--threads", 6.) as usize).clamp(1, 6);
     let (without, with) = (pieces("--without"), pieces("--with"));
+    let tell = a.iter().any(|x| x == "--tell");
     // The machine is shared.
     if let Ok(l) = std::fs::read_to_string("/proc/loadavg") { let l: f32 = l.split(' ').next().and_then(|l| l.parse().ok()).unwrap_or(0.); if l >= 40. && !a.iter().any(|x| x == "--anyway") { eprintln!("the load is {l}: not now"); std::process::exit(3); } }
     let jobs: Vec<(Style, u32)> = (first..first + runs).flat_map(|s| styles.iter().map(move |k| (*k, s))).collect();
@@ -32,7 +33,7 @@ fn main() {
         let Some(&(style, seed)) = jobs.get(k) else { break };
         let d = Delver::ALL[seed as usize % Delver::ALL.len()];
         let mut n = 0u32;
-        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| tally::run(seed.wrapping_mul(7919).wrapping_add(5), d, tally::player(style, &without, &with), minutes, |w| { n += 1; if n % 40 == 0 { check::all(w) } else { check::step(w) } })));
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| tally::run(seed.wrapping_mul(7919).wrapping_add(5), d, tally::player(style, &without, &with), minutes, |w, b| { n += 1; if tell && n % 300 == 1 { println!("f{} {:.0} s at {:.1},{:.1} room {} lives {} gems {}/{} keys {} {:?} | {} | {} | {:?}", w.depth, w.time, w.player.x, w.player.y, w.player.room, w.player.lives, w.player.gems, w.toll, w.player.keys, w.player.items, b.goal_text(w), w.prompt.as_ref().map_or("", |p| &p.text), w.mobs.iter().filter(|m| !m.gone && (m.x - w.player.x).hypot(m.y - w.player.y) < 5.).map(|m| (m.kind, m.mode, m.hp)).collect::<Vec<_>>()); } if n % 40 == 0 { check::all(w) } else { check::step(w) } })));
         match r { Ok(Ok(t)) => done.lock().unwrap().push((k, style, seed, t)), Ok(Err(e)) => bad.lock().unwrap().push(format!("{style:?} {e}")), Err(_) => bad.lock().unwrap().push(format!("{style:?} seed {seed} panicked")) }
     }); });
     let mut done = done.into_inner().unwrap();
