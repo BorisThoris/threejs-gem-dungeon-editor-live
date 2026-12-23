@@ -186,9 +186,9 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
         let there = 1.0 - smoothstep(reach - 4.0, reach + 0.01, distance(p, g.eye.xyz));
         let breath = select(0.8 + 0.2 * sin(g.eye.w * 1.3 - p.z * 1.1 + f32(j % 7u) * 0.35), 1.0, g.wet.z > 0.5);
         // No two of them are as bright, and by day it is a green stain in the bark and no more.
-        let own = 0.35 + 0.65 * hash(vec2f(f32(j), 13.0));
-        let lit = (0.25 + 0.75 * there * awake) * breath * own * (1.0 - smoothstep(0.15, 0.55, g.soak.w));
-        rgb *= 0.3 + 0.7 * lit;
+        let own = 0.6 + 0.4 * hash(vec2f(f32(j), 13.0));
+        let lit = (0.3 + 0.7 * there * awake) * breath * own * (1.0 - smoothstep(0.15, 0.55, g.soak.w));
+        rgb *= 0.3 + 0.7 * sqrt(lit);
         glow *= lit;
     }
     var o2 = square(i, p, n, bitcast<f32>(h3.x) * select(1.0, 1.65, core) * (1.0 + 0.25 * f32(s.z >> 29u)), rgb, glow, burn, gloss, f32(j), 1e4);
