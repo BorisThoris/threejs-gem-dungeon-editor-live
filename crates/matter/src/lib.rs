@@ -17,6 +17,7 @@ pub mod husk;
 pub mod palette;
 pub mod props;
 pub mod rig;
+pub mod ring;
 pub mod sdf;
 mod space;
 pub mod vermin;

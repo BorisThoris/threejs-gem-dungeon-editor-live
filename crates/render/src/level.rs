@@ -24,7 +24,7 @@ pub const CEILINGS: u8 = 6;
 #[derive(Default)]
 pub struct Level {
     key: (u32, u32, i32, usize), pub slabs: Vec<Slab>,
-    /// r: solid, g: height of round furniture / 8, b: height of the opening overhead / 8, a: (the ground + 2) / 8, rounded up,
+    /// r: solid, or up to 115 how thick smoke hangs there, g: height of round furniture / 8, b: height of the opening overhead / 8, a: (the ground + 2) / 8, rounded up,
     /// since sunken floors go below 0.
     pub texels: Vec<[u8; 4]>,
     pub biomes: Vec<u8>, pub ground: Vec<f32>, pub w: i32, pub h: i32,

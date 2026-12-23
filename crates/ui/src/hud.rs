@@ -43,6 +43,8 @@ fn caption(e: Ev) -> Option<(&'static str, f32)> {
         WispCalls => ("a voice, calling", 24.), Draft => ("a draft, whistling", 8.), Dart => ("a dart, loosed", 12.), SpikesArm => ("spikes grinding", 6.), FlagCrack => ("the floor cracks", 6.),
         BarHit => ("planks splintering", 40.), GrateDrop => ("a grate slams", 30.), GrateLift => ("a grate lifts", 14.), BombTick => ("a fuse, hissing", 14.), Boom => ("an explosion", 99.), DoorFall => ("a door falling in", 20.), WallFall | RoofFall => ("stone coming down", 24.), PillarGives => ("stone groaning overhead", 16.), Echo => ("a clatter, far off", 99.),
         SnareSprung => ("a wire snaps tight", 40.), BossStrike => ("the floor is struck", 99.), HeatUp => ("the whole floor shifts", 99.), HuskRise => ("something wet stands up", 16.), Knit => ("a wound closing", 8.), Ignite => ("fire taking hold", 14.), Freeze => ("water, creaking", 8.), IceBreaks => ("ice breaking", 12.), Pull => ("the Warden, breathing in", 6.),
+        Groan => ("something creaks, giving way", 8.),
+        Tread => ("footsteps, after you", 9.),
         Quench => ("steam, hissing", 12.), Arc => ("a charge, crackling through the wet", 16.), Pour => ("something running out", 8.), Clang => ("iron, stopping a blow", 10.), Disarm => ("a weapon, spinning away", 10.), Crack => ("your lantern's glass, cracking", 3.), _ => return None,
     })
 }
@@ -53,6 +55,8 @@ impl Hud {
             match e.kind { Ev::Hurt => (self.hurt, self.hurt_at) = (0., (e.x, e.y)), Ev::Hit => self.hit = 0., Ev::Kill => self.kill = 0., _ => {} }
             let Some((text, far)) = caption(e.kind) else { continue };
             if (e.x - w.player.x).hypot(e.y - w.player.y) > far { continue; }
+            // Whoever minds its own business may walk about.
+            if e.kind == Ev::Tread && !w.mobs.iter().any(|m| m.id as u64 == e.cells && m.mode == gem_core::Mode::Chase) { continue; }
             // The same sound again only moves its line.
             if let Some(c) = self.captions.iter_mut().find(|c| c.ev == e.kind) { (c.x, c.y, c.t) = (e.x, e.y, c.t.min(0.3)); continue; }
             if self.captions.len() >= 4 { self.captions.remove(0); }

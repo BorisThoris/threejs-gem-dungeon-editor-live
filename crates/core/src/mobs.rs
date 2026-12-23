@@ -235,7 +235,6 @@ impl World {
             Mode::Flee => {
                 self.aim_field(m);
                 if !self.follow(m, Way::ToTarget, 6.2, WARDEN_R) || m.t > 14. || (m.tx - m.x).hypot(m.ty - m.y) < 1.5 { self.warden_forgets(m); }
-                self.stomp(m);
                 return;
             }
             _ => {}
@@ -275,7 +274,7 @@ impl World {
         }
         self.aim_field(m);
         self.sim.warden.kept_out = false;
-        if m.mode == Mode::Chase && open_line(&self.floor, (m.x, m.y), (m.tx, m.ty), WARDEN_R, &self.sim.shun) { self.go(m, (m.tx, m.ty), speed, WARDEN_R); self.stomp(m); return; }
+        if m.mode == Mode::Chase && open_line(&self.floor, (m.x, m.y), (m.tx, m.ty), WARDEN_R, &self.sim.shun) { self.go(m, (m.tx, m.ty), speed, WARDEN_R); return; }
         let Some(p) = self.next(m, Way::ToTarget, WARDEN_R) else {
             // Nowhere to go: the way is warded, or the errand was nonsense.
             (m.tx, m.ty) = (m.x, m.y);
@@ -287,7 +286,6 @@ impl World {
         let step = self.sim.to_target.step(m.x, m.y, false).unwrap_or(p);
         if self.sim.walk[self.floor.idx(step.0, step.1)] { self.beat(m, step); return; }
         self.go(m, p, speed, WARDEN_R);
-        self.stomp(m);
     }
 
     /// Points the shared field at the Warden's errand. Bars and spikes are in the way unless there is no other.
@@ -296,11 +294,6 @@ impl World {
         let s = &mut self.sim;
         if s.target_key.0 != tile || s.target_key.1 != rev { s.to_target.flood(m.tx, m.ty, &s.shun, FAR - 1); s.target_key = (tile, rev, false); }
         if !s.target_key.2 && s.to_target.at(m.x, m.y) == FAR { s.to_target.flood(m.tx, m.ty, &s.thru, FAR - 1); s.target_key.2 = true; }
-    }
-
-    fn stomp(&mut self, m: &mut Mob) {
-        m.v += (m.x - m.px).hypot(m.y - m.py);
-        if m.v > 1.15 { m.v = 0.; self.emit(Ev::WardenStep, m.x, m.y, (m.mode == Mode::Chase) as u8 as f32); }
     }
 
     fn beat(&mut self, m: &mut Mob, at: (f32, f32)) {

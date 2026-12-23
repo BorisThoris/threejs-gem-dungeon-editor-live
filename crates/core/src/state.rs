@@ -131,6 +131,10 @@ pub struct World {
     pub deeds: Vec<Deed>,
     /// Drained by the shell every frame.
     pub events: Vec<Event>,
+    /// What feet and fire and water have left behind them, and the smoke under the ceiling: for eyes and ears only.
+    pub tread: crate::tread::Treads,
+    pub traces: crate::traces::Traces,
+    pub smoke: crate::smoke::Smoke,
     pub(crate) sim: crate::sim::Hidden,
 }
 
@@ -194,7 +198,12 @@ pub enum Ev {
     DoorFall, /// Water goes to ice. n: how many cells.
     Freeze, /// Ice is broken. n: how many grains of it.
     IceBreaks, /// Something with no weapon draws itself together to throw itself at you. n: 1 with its head down, 0 from the ground.
-    Gather, Notice,
+    Gather,
+    /// A creature's foot comes down. n: how much of that foot there is, 0 to 1, or -1 for one that drags itself. cells: its id.
+    Tread,
+    /// Something that has not long to stand says so. n: its Stuff, and after the point how far gone it is.
+    Groan,
+    Notice,
 }
 
 /// One step's worth of intent, filled in by the shell. The booleans past `sprint` are true for one step per press.

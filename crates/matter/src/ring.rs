@@ -1,0 +1,62 @@
+//! How a stuff sounds when something touches it: one row each, beside the bank's. A thing has no sound of its own; what it is
+//! made of has one, and size and wear bend it (`gem_audio::touch`).
+
+use crate::Stuff;
+
+/// What sort of thing rings.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Timbre { Bell, Crystal, Glass, Wood, Stone, Iron, Bone, Skin }
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ring {
+    pub timbre: Timbre,
+    /// Hz, for a piece an arm long. Bigger is lower.
+    pub pitch: f32,
+    /// Seconds a piece like that goes on.
+    pub decay: f32,
+    /// How much of it is crumbs and rustling, 0 to 1.
+    pub grit: f32,
+    /// How hard a face it gives whatever meets it, 0 to 1: on cloth nothing rings.
+    pub hard: f32,
+}
+const fn ring(timbre: Timbre, pitch: f32, decay: f32, grit: f32, hard: f32) -> Ring { Ring { timbre, pitch, decay, grit, hard } }
+
+impl Stuff {
+    pub fn ring(self) -> Ring {
+        use Stuff::*;
+        match self {
+            Bone => ring(Timbre::Bone, 640., 0.07, 0.3, 0.6),
+            Iron => ring(Timbre::Iron, 620., 0.34, 0.05, 1.),
+            Flesh => ring(Timbre::Skin, 120., 0.07, 0.1, 0.15),
+            Cloth => ring(Timbre::Skin, 95., 0.05, 0.55, 0.05),
+            Wood => ring(Timbre::Wood, 215., 0.13, 0.2, 0.5),
+            Stone => ring(Timbre::Stone, 300., 0.09, 0.5, 0.9),
+            Gold => ring(Timbre::Bell, 1250., 0.6, 0., 0.7),
+            Gem => ring(Timbre::Crystal, 1480., 0.9, 0., 1.),
+            Ember => ring(Timbre::Stone, 420., 0.05, 0.9, 0.3),
+            Ether => ring(Timbre::Glass, 1760., 0.3, 0.3, 0.4),
+            Ash => ring(Timbre::Skin, 110., 0.04, 1., 0.1),
+            Ice => ring(Timbre::Crystal, 1150., 0.12, 0.35, 0.8),
+            // What runs gives way; its splash is not a ring.
+            _ if self.row().flow.is_some() => ring(Timbre::Skin, 150., 0.05, 0., 0.1),
+            // Anything new goes by how it takes an edge until it has a row here.
+            _ => { let k = ((self.row().edge - 1.) / 6.).clamp(0., 1.); ring(Timbre::Stone, 260. + 300. * k, 0.08, 0.4, 0.2 + 0.7 * k) }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_stuff_has_a_sound_and_iron_is_not_stone() {
+        for s in Stuff::ALL {
+            let r = s.ring();
+            assert!((60. ..3000.).contains(&r.pitch) && (0.02..=2.).contains(&r.decay) && (0. ..=1.).contains(&r.grit) && (0. ..=1.).contains(&r.hard), "{s:?} {r:?}");
+            // Hard ones ring for longer than what gives.
+            for o in Stuff::ALL { let q = o.ring(); if r.hard >= 0.9 && q.hard <= 0.15 { assert!(r.decay > q.decay, "{s:?} and {o:?}"); } }
+        }
+        assert!(Stuff::Iron.ring().decay > Stuff::Stone.ring().decay * 2.);
+    }
+}

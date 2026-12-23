@@ -1,12 +1,13 @@
 //! What runs and lies on the floor, as the card sees it: a picture with a texel for every cell there could be, which the
 //! floor's own shader (`level.wgsl`) reads and gives its ragged edge. Under the cells is one row that says what each stuff
-//! looks like, straight from the bank. A frame sends only the corner of it that has changed, and mostly nothing has.
+//! looks like, straight from the bank. What the cells have in alpha is what has been left on the floor there: char, frost, damp. A frame sends only the corner of it that has changed, and mostly nothing has.
 
 use crate::gpu::Gpu;
 use crate::level::{MAP, solid};
 use crate::lens;
 use gem_core::World;
 use gem_core::inspect::Lens;
+use gem_core::traces::Trace;
 use gem_core::map::Tile;
 use gem_core::tuning::wet::CELLS;
 use gem_matter::{Meet, Stuff, bank::{MEETINGS, carries, sears, slick}};
@@ -29,7 +30,7 @@ type Patch = (usize, usize, usize, usize);
 
 #[derive(Default)]
 pub struct Pools {
-    /// What the card has, and what it should have. r: one more than the stuff, g: how deep, b: a charge runs through it.
+    /// What the card has, and what it should have. r: one more than the stuff, g: how deep, b: a charge runs through it, a: `left_here`.
     card: Vec<[u8; 4]>, now: Vec<[u8; 4]>, wet: Vec<u32>, was: Vec<u32>,
     rev: u32, floor: (u32, u32), wait: f32, lens: Option<Lens>,
     /// Cells a charge is in, where they are, and for how long it has been.
@@ -52,7 +53,7 @@ impl Pools {
         let over = !self.struck.is_empty() && self.since > ARC;
         if over { self.struck.clear(); self.sparks.clear(); }
         let same = (rev, floor) == (self.rev, self.floor);
-        if same && !over && (self.wait > 0. || self.wet.is_empty()) { return None; }
+        if same && !over && (self.wait > 0. || self.wet.is_empty() && world.is_none_or(|w| w.traces.cells.is_empty())) { return None; }
         (self.rev, self.floor, self.wait) = (rev, floor, LOOK);
         self.write(world)
     }
@@ -68,8 +69,20 @@ impl Pools {
             let place = |x: i32, y: i32| (x >= 0 && y >= 0 && x < WIDE as i32 && y < WIDE as i32).then_some(y as usize * WIDE + x as usize);
             let texel = |c: &gem_core::wet::Cell| {
                 let stands = c.stuff.row().flow.map_or(1., |f| f.stands);
-                [c.stuff as u8 + 1, ((c.deep / stands * DEPTHS).ceil().clamp(1., DEPTHS) * 255. / DEPTHS) as u8, 0, 255]
+                [c.stuff as u8 + 1, ((c.deep / stands * DEPTHS).ceil().clamp(1., DEPTHS) * 255. / DEPTHS) as u8, 0, left_here(w, c.at)]
             };
+            // First what has been left there, so that whatever lies on it goes over it.
+            for c in &w.traces.cells {
+                let (x, y, left) = (*c as i32 % across, *c as i32 / across, left_here(w, *c));
+                if left == 0 { continue; }
+                if let Some(i) = place(x, y) { self.now[i][3] = left; self.wet.push(i as u32); }
+                let edge = |v: i32| match v.rem_euclid(CELLS) { 0 => -1, k if k == CELLS - 1 => 1, _ => 0 };
+                for (dx, dy) in [(edge(x), 0), (0, edge(y)), (edge(x), edge(y))] {
+                    let (x, y) = (x + dx, y + dy);
+                    if (dx, dy) == (0, 0) || !solid(&w.floor, x.div_euclid(CELLS), y.div_euclid(CELLS)) { continue; }
+                    if let Some(i) = place(x, y) { self.now[i][3] = self.now[i][3].max(left); self.wet.push(i as u32); }
+                }
+            }
             // It lies right up to a wall, so the wall has it too: or the edge would be drawn where the wall begins.
             for c in &w.pools.cells {
                 let (x, y) = (c.at as i32 % across, c.at as i32 / across);
@@ -140,6 +153,10 @@ impl Pools {
         self.rev = w.pools.rev.wrapping_sub(1);
     }
 }
+
+/// What fire, cold and water have left in a cell, as `left` in the shader takes it apart: three bits of char, two of frost and
+/// three of damp.
+fn left_here(w: &World, cell: u32) -> u8 { let k = |t| w.traces.level(t, cell); k(Trace::Char) >> 5 | k(Trace::Rime) >> 6 << 3 | k(Trace::Damp) >> 5 << 5 }
 
 /// The pattern a stuff goes by where colour is not enough, as `weave` in the shader numbers them. The bank says which.
 fn weave(s: Stuff) -> u8 {

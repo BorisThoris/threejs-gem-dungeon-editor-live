@@ -26,6 +26,10 @@ pub mod sim;
 pub mod state;
 pub mod tuning;
 pub mod wet;
+pub mod tread;
+pub mod traces;
+pub mod smoke;
+pub mod groan;
 
 pub use data::*;
 pub use state::*;
