@@ -151,6 +151,8 @@ pub struct World {
     pub mapped: bool, pub lore: Lore,
     pub arena: Option<Arena>, pub boss: Option<Boss>, pub memory: Option<Memory>,
     pub stats: Stats, pub ended_by: &'static str,
+    /// Lives lost, what might have been done, and what has been tried.
+    pub fate: crate::fate::Fate,
     /// Deeds earned this run, newest last.
     pub deeds: Vec<Deed>,
     /// Drained by the shell every frame.
@@ -246,6 +248,8 @@ pub enum Ev {
     Ratchet,
     /// A slime.
     Slosh,
+    /// Two stuffs have been brought together for the first time in this run. n: which of `MEETINGS`.
+    Tried,
     /// Thin ground cracks. n: how much of it is gone, 0 to 1. And then it goes; and somebody who went with it lands.
     GroundCracks,
     GroundGives,
