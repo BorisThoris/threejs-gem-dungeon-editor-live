@@ -494,7 +494,7 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
             let to = k.at;
             for i in 0..4 {
                 let u = i as f32 / 3.;
-                k.at = Place { gain: trim(ev) * (0.75 - 0.35 * u), pan: to.pan * u, cut: 20000. + (to.cut - 20000.) * u, wet: 0.2 + (to.wet - 0.2) * u };
+                k.at = Place { gain: trim(ev) * (0.75 - 0.35 * u), pan: to.pan * u, cut: 20000. + (to.cut - 20000.) * u, wet: 0.2 + (to.wet - 0.2) * u, late: to.late * u };
                 let foot = 3. + 8. * m.ether - 2.5 * u;
                 k.t(Tone { src: Dust(Cloud { warp: 0.3 * u, ..cloud(foot, foot - 2.5, 70., 25.) }), a: 0.03, h: 0.05, d: 0.2, amp: 0.55, at: 0.1 * i as f32, ..T });
                 k.t(Tone { src: Noise, pass: Some(Band), c: 1500. - 300. * i as f32, cto: 700., ct: 0.1, q: 3., a: 0.07, d: 0.08, amp: 0.3, at: 0.1 * i as f32, ..T });

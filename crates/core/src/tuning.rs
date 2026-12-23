@@ -1259,6 +1259,8 @@ pub mod green {
 pub mod soundway {
     /// Specks a noise sends out, and how often each is thrown back.
     pub const SPECKS: u32 = 64;
+    /// Tiles past which a noise gets half of them.
+    pub const LONG: f32 = 20.;
     pub const BOUNCES: u32 = 6;
     /// How far off its straight way back a rough face throws a speck, as a share of a right angle's length either way.
     pub const ROUGH: f32 = 0.35;
@@ -1270,8 +1272,8 @@ pub mod soundway {
     /// What goes up into the open sky on a tile's length, and how low a roof counts at the least, in tiles.
     pub const SKY: f32 = 0.25;
     pub const LOW: f32 = 1.;
-    /// Tiles a second.
-    pub const FAST: f32 = 343.;
+    /// Tiles a second, a tile being 1.2 metres.
+    pub const FAST: f32 = 286.;
     /// How thick the leaf of a door is, and what stands in a cracked wall's place, in tiles.
     pub const LEAF: f32 = 0.1;
     pub const CRACKED: f32 = 0.35;

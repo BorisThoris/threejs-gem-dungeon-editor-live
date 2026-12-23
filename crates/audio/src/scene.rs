@@ -7,8 +7,8 @@ use crate::score::{Cue, Piece};
 use crate::voice::Place;
 use gem_core::map::{Floor, MobKind, ThingKind, Tile};
 use gem_core::nav;
-use gem_core::soundway::Soundway;
-use gem_core::tuning::soundway::{EARSHOT, FAST, SPECKS};
+use gem_core::soundway::{Soundway, fan};
+use gem_core::tuning::soundway::{EARSHOT, FAST};
 use gem_core::tuning::{ALARM_MAX, ether::ETHER_MAX, BOMB_FUSE, SENTRY_PATIENCE, heat_band};
 use gem_core::ether::Mind;
 use gem_matter::Stuff;
@@ -81,7 +81,7 @@ impl Ears {
         self.floor = key;
         self.stale = 0.1;
         // What would get from here to there gets from there to here: one noise at the ears answers for all others.
-        self.way.sends(w, x, y, EARSHOT, SPECKS);
+        self.way.sends(w, x, y, EARSHOT, fan(EARSHOT));
     }
 
     /// How something at (x, y) reaches the player: straight, thrown back and round corners, or through what is shut.
@@ -89,10 +89,15 @@ impl Ears {
     pub fn hear(&self, f: &Floor, x: f32, y: f32, reach: f32) -> Place {
         let (dx, dy) = (x - self.at.0, y - self.at.1);
         let d = dx.hypot(dy);
-        let h = self.way.heard(f, x, y);
+        // What is in a wall or a post is heard from beside it, and a place on an edge from both of its sides.
+        let near = [(0., 0.), (0.6, 0.), (-0.6, 0.), (0., 0.6), (0., -0.6)].map(|o| self.way.heard(f, x + o.0, y + o.1));
+        let h = *near.iter().min_by(|a, b| a.far.total_cmp(&b.far)).unwrap_or(&near[0]);
+        // Where it seems to come from is the middle of all the ways there. The less they agree, the less it has a side.
+        let (mut bx, mut by, mut all) = (0., 0., 1e-6);
+        for n in near.iter().filter(|n| n.far.is_finite()) { let k = 1. / (1. + n.far - h.far); bx += n.by.cos() * k; by += n.by.sin() * k; all += k; }
         let straight = d < 0.8 || nav::clear(f, self.at.0, self.at.1, x, y, false);
         // It is where it is if nothing is between; else it comes from the doorway, or from whatever threw it here.
-        let (ex, ey) = if straight || h.far.is_infinite() { (dx, dy) } else { (h.by.cos() * d, h.by.sin() * d) };
+        let (ex, ey) = if straight || h.far.is_infinite() { (dx, dy) } else { (bx / all * d, by / all * d) };
         // Which ear, and how far behind. Close enough to touch, a sound is all round you.
         let (sin, cos) = self.yaw.sin_cos();
         let near = d + 0.5;
@@ -112,7 +117,7 @@ impl Ears {
         let gain = keep / (1. + q * q) * (1. - (q / 5.).min(1.).powi(4));
         // Ears face forward: what is behind is duller and a little quieter. Through a wall there is less top to lose.
         let (gain, cut) = (gain * (1. - 0.28 * behind), cut * (1. - if keep == 1. { 0.78 } else { 0.4 } * behind));
-        Place { gain, pan, cut, wet: (0.16 + 0.035 * far + if keep < 1. { 0.12 } else { 0. }).min(0.8) }
+        Place { gain, pan, cut, wet: (0.16 + 0.035 * far + if keep < 1. { 0.12 } else { 0. }).min(0.8), late: if h.far.is_infinite() { far / FAST } else { h.late.min(far / FAST) } }
     }
 
     /// There may be sixteen thousand loose grains, so they are sorted by the tile in twelve slices, one a frame, and heard

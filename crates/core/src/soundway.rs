@@ -88,6 +88,9 @@ fn left(lost: &Bands) -> Bands { lost.map(|l| (-l).exp()) }
 fn loud(left: &Bands) -> f32 { left.iter().zip(COUNTS).map(|(l, c)| l * c).sum() }
 fn plus(a: &Bands, b: &Bands) -> Bands { [a[0] + b[0], a[1] + b[1], a[2] + b[2]] }
 
+/// The specks sent for a noise that carries so far. What goes a long way is met by so many faces that half as many tell as much.
+pub fn fan(reach: f32) -> u32 { if reach > LONG { SPECKS / 2 } else { SPECKS } }
+
 impl Soundway {
     /// Looks at what the floor is made of, if that has changed since.
     pub fn looks(&mut self, w: &World) {

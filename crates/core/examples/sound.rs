@@ -7,7 +7,7 @@
 use gem_core::map::*;
 use gem_core::nav::{FAR, Field};
 use gem_core::soundway::{Heard, Soundway};
-use gem_core::tuning::soundway::SPECKS;
+use gem_core::tuning::soundway::{EARSHOT, SPECKS};
 use gem_core::{Delver, World};
 use gem_matter::Stuff;
 
@@ -86,15 +86,29 @@ fn table(cases: &[Case]) {
     }
     println!("\nas far as (tiles, {MOST} specks): ears, missed by {SPECKS}, more than 5 tiles farther off for them");
     for (k, b) in by.iter().enumerate() { println!("{:>3} to {:<3} {:>7} {:>6} {:>6}", k * 5, k * 5 + 5, b[0], b[1], b[2]); }
-    // The same for noises of every reach: nobody within half of it may be left out.
-    for reach in [7., 10., 14., 22., REACH as f32] {
-        let (mut near, mut miss) = (0, 0);
-        for ((c, e), t) in cases.iter().zip(&ears).zip(&truth) { for (p, t) in c.from.iter().zip(t) {
-            s2.sends(&c.w, p.0, p.1, reach, SPECKS);
-            for (q, t) in e.iter().zip(t).filter(|p| p.1.far <= reach * 0.5) { near += 1; miss += (s2.heard(&c.w.floor, q.0, q.1).far > reach) as i32; }
-        } }
-        println!("a noise of {reach}: {miss} of {near} ears within half of that miss it");
-    }
+    // For noises of every reach, up to how far the player's ears ask: nobody within half of it may be left out. Half by the most
+    // specks, and half by today's walk with every shut door in the way of it.
+    println!("\nwho misses a noise within half of its reach: by {MOST} specks, and by the walk through open ways only; and the share of all open places not reached");
+    for reach in [7., 10., 14., 22., REACH as f32, EARSHOT] { for n in [SPECKS / 2, SPECKS] {
+        let (mut near, mut miss, mut none, mut every) = ([0, 0], [0, 0], 0, 0);
+        for ((c, e), t) in cases.iter().zip(&ears).zip(&truth) {
+            let shut: Vec<bool> = c.w.floor.flags.iter().map(|g| g & OPAQUE != 0).collect();
+            let mut walk = Field::new(&c.w.floor);
+            for (p, t) in c.from.iter().zip(t) {
+                s2.sends(&c.w, p.0, p.1, reach, n);
+                walk.flood(p.0, p.1, &shut, reach as u16);
+                for (q, t) in e.iter().zip(t) {
+                    let far = s2.heard(&c.w.floor, q.0, q.1).far;
+                    every += 1;
+                    none += far.is_infinite() as i32;
+                    let d = walk.at(q.0, q.1);
+                    for (k, is) in [t.far <= reach * 0.5, d != FAR && d as f32 <= reach * 0.5].into_iter().enumerate() { if is { near[k] += 1; miss[k] += (far > reach) as i32; } }
+                }
+            }
+        }
+        let ms = cases.iter().map(|c| { let p = c.from[3]; least(|| s2.sends(&c.w, p.0, p.1, reach, n)) }).fold(0., f64::max);
+        println!("reach {reach:>4}, {n} specks: {} of {}, {} of {}; {:.1} % not reached; one takes {ms:.3} ms on the worst floor", miss[0], near[0], miss[1], near[1], none as f32 * 100. / every as f32);
+    } }
     let flood = cases.iter().map(|c| { let mut walk = Field::new(&c.w.floor); least(|| for p in &c.from { walk.flood(p.0, p.1, &c.deaf, REACH); }) }).sum::<f64>() / cases.len() as f64;
     let new = cases.iter().map(|c| least(|| Soundway::default().looks(&c.w))).fold(0., f64::max);
     let again = cases.iter().map(|c| { let mut w = World::lab_on(c.w.floor.clone()); let mut s = Soundway::default(); s.looks(&w); let mut k = 0; for p in c.from.iter().cycle().take(400) { k += 1; w.lab_pour(Stuff::Water, p.0 + (k % 7) as f32 * 0.25, p.1 + (k % 5) as f32 * 0.25); } least(|| { w.pools.rev += 1; s.looks(&w); }) }).fold(0., f64::max);
