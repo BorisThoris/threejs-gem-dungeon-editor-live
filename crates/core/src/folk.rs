@@ -169,7 +169,7 @@ impl World {
         let g = &self.player.gear;
         let (what, n) = match p.trade {
             Trade::Edge if g.dull.iter().any(|d| *d >= MENDS_AT) => ("put the iron back", (g.dull.iter().sum::<f32>() * EDGE_IRON).ceil() as u16),
-            Trade::Oil if self.player.oil < OIL_MAX - OIL_MEASURE * 0.5 => ("fill the lamp", OIL_WOOD),
+            Trade::Oil if self.player.oil < OIL_MAX - OIL_MEASURE * 0.5 => ("fill your lantern", OIL_WOOD),
             Trade::Glass if g.cracked => ("grind a new glass", GLASS_TAKES),
             _ => return None,
         };
