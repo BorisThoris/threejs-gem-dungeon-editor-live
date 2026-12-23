@@ -171,6 +171,14 @@ and strikes at that, touches what is within reach of its body, and every 2.5 s s
 grows by a quarter tile a second, up to nine, round corners and through doorways, and none in water. Finding nothing, it goes along the walls with a
 hand on them and crosses over after each round. The Crown does the same at its own pace and width.
 
+**Poison and balm.** Poison is a stuff that runs, burns and carries a charge. It gets into whatever has blood or flesh, and more of it through a
+wound; bones, iron, oil and slime take no harm. Whoever has it shows violet, stops to retch, walks slower and loses health until it wears off or
+kills them. It is counted in full cells and never made: what is in a body came off a floor, a blade or a louse. It comes out again with the blood,
+goes on into whoever eats there, and fouls water and blood. A blade drawn through it is good for three cuts; water washes it off, a spark burns it.
+Balm closes flesh and is used up by it, and balm and poison are spent on each other; it is a little slick underfoot. A jar of balm is worth one
+heart, and nothing to whoever is whole. You are warned before poison costs a heart, and it never takes the last one. The Still is a room of
+sleepers, sealed jars, a leak and a flame.
+
 **Three steps of drawing** (`render/src/quality.rs`): full; lighter, with light at half the size; coarse, with the whole scene in pixels twice as
 large. The interface stays sharp at all of them. Unless the player has chosen one, the time between frames decides: a step down that buys nothing
 is taken back, and a finer one is tried again ever more seldom. On the RT7 tablet a frame of the boss room takes 56 ms at full, 33 at lighter and
