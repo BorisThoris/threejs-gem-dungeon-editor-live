@@ -73,7 +73,7 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
     let s = squeeze(select(dpdx(flat_uv), dpdx(wall_uv), wall) * size, select(dpdy(flat_uv), dpdy(wall_uv), wall) * size);
     let gx = vec2f(s.fine / size.x, 0.0); let gy = vec2f(0.0, s.fine / size.y);
     var color = vec3f(0.0); var aux = vec4f(0.0);
-    let cave = m.meta_.w == 253u && !water; let wild = m.meta_.w > 127u && m.meta_.w < 253u;
+    let cave = m.meta_.w == 253u && !water; let wild = m.meta_.w > 127u && m.meta_.w != 253u && m.meta_.w != 254u;
     var facet = normalize(cross(dpdx(m.at), dpdy(m.at)));
     if (dot(facet, g.eye.xyz - m.at) < 0.0) { facet = -facet; }
     for (var k = 0; k < select(s.looks, 0, wild || cave); k++) {
