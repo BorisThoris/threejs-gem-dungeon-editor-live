@@ -172,14 +172,17 @@ fn without_its_crown_it_goes_by_what_it_hears() {
         assert!(crown(&w).blind());
         wait(&mut w, 3., |_| {});
         let mut n = 0;
-        for _ in 0..20 {
+        for k in 0..20 {
+            // Whoever is quiet does not stay where they were last known to be.
+            if !loud { let (x, y) = if crown(&w).x > 13.5 { (7.5, 9.5 + (k % 2) as f32 * 8.) } else { (19.5, 9.5 + (k % 2) as f32 * 8.) }; stand(&mut w, x, y); }
             if loud { let i = Input { attack: true, aim: Some(1.6), ..Default::default() }; w.player.lives = 3; w.step(&i); }
             wait(&mut w, 1., |w| n += w.events.iter().filter(|e| e.kind == Ev::BossStrike).count());
         }
         n
     };
-    assert_eq!(struck(false), 0, "nobody makes a sound, and it waits");
-    assert!(struck(true) > 1);
+    // One at where it last knew somebody to be, and then it has to find them.
+    let (quiet, loud) = (struck(false), struck(true));
+    assert!(quiet <= 1 && loud > quiet + 1, "{quiet} quiet, {loud} loud");
 }
 
 /// Behind a pillar, and it comes.

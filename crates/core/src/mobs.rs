@@ -28,6 +28,7 @@ impl World {
     pub(crate) fn mobs_step(&mut self) {
         let mut mobs = std::mem::take(&mut self.mobs);
         self.muster(&mobs);
+        self.scent_step();
         for m in &mut mobs {
             (m.px, m.py) = (m.x, m.y);
             if m.mode != Mode::Dead && self.being_held(m) { continue; }
@@ -42,7 +43,7 @@ impl World {
                     MobKind::Bonehand | MobKind::Husk => self.bonehand(m),
                     MobKind::Golem | MobKind::Clockwork | MobKind::Slime | MobKind::Gob => self.bonehand(m),
                     MobKind::Cinder | MobKind::Prism | MobKind::Briar | MobKind::Mimic => self.bonehand(m),
-                    MobKind::Rat | MobKind::Louse | MobKind::Stoat => self.small_life(m),
+                    MobKind::Rat | MobKind::Louse | MobKind::Stoat | MobKind::Olm | MobKind::Chiton => self.small_life(m),
                     MobKind::Moth => self.moth(m),
                     MobKind::Bats => self.bats(m),
                     MobKind::Toad => self.toad(m),
@@ -112,7 +113,7 @@ impl World {
     }
 
     pub(crate) fn to_player(&self, m: &Mob) -> (f32, f32) { let (dx, dy) = (self.player.x - m.x, self.player.y - m.y); (dx.hypot(dy), dy.atan2(dx)) }
-    pub(crate) fn sees_player(&self, m: &Mob, props: bool) -> bool { (!m.blind() || (m.x - self.player.x).hypot(m.y - self.player.y) < crate::tuning::minds::FEELS) && clear(&self.floor, m.x, m.y, self.player.x, self.player.y, props) }
+    pub(crate) fn sees_player(&self, m: &Mob, props: bool) -> bool { !self.green_veils(m.x, m.y) && (!m.blind() || (m.x - self.player.x).hypot(m.y - self.player.y) < crate::tuning::minds::FEELS) && clear(&self.floor, m.x, m.y, self.player.x, self.player.y, props) }
 
     pub(crate) fn amble(&mut self, m: &mut Mob, speed: f32, r: f32) {
         m.timer -= DT;
@@ -362,7 +363,7 @@ impl World {
             Mode::Rise if husk && !m.enough() => if m.t > HUSK_GIVES_UP { self.fall(m); m.set(Mode::Dead); m.hp = 0; self.emit(Ev::BoneDown, m.x, m.y, 0.); },
             Mode::Rise => if m.t > 0.9 { m.set(Mode::Chase); m.timer = 6.; },
             Mode::Chase => {
-                if self.sees_player(m, true) { m.timer = 6.; } else { m.timer -= DT; }
+                if self.sees_player(m, true) { m.timer = 6.; if !m.blind() { m.wits.gropes.knew = Some((self.player.x, self.player.y)); } } else { m.timer -= DT; }
                 if m.timer < 0. { m.set(Mode::Idle); return; }
                 // Bones on oil.
                 if m.legs() > 0.5 && !crate::beings::legless(m.figure()) && self.pools.at(m.x, m.y).is_some_and(|(s, d)| gem_matter::bank::slick(s) && d > 0.1 && m.sap() != Some(s)) && self.rng().chance(crate::tuning::wet::SLIPS * DT) { m.set(Mode::Stagger); m.timer = 0.7; return; }
@@ -546,6 +547,8 @@ impl World {
                 if d < 0.95 && self.sim.still > 0.7 && self.player.gems > 0 {
                     self.player.gems -= 1;
                     m.set(Mode::Carry);
+                    // Its fist stays shut, whatever happens to the rest of it.
+                    m.flag = true;
                     self.emit(Ev::ThiefTakes, m.x, m.y, 0.);
                     self.say("The Cutpurse has one of your gems. Run it down!");
                     return;
@@ -561,6 +564,7 @@ impl World {
                 let on = self.follow(m, Way::ToNest, THIEF_SPEED * legs, 0.25);
                 if (x - m.x).hypot(y - m.y) < 0.8 || !on && m.t > 20. {
                     self.floor.things[n].n += 1;
+                    m.flag = false;
                     m.gone = true;
                     m.set(Mode::Away);
                     m.timer = 45.;
@@ -568,12 +572,12 @@ impl World {
                     self.say("The Cutpurse has reached its nest with your gem. You can take it back there.");
                 }
             }
-            Mode::Stagger => if m.t > m.timer { m.set(Mode::Seek); },
-            _ => m.set(Mode::Seek),
+            Mode::Stagger => if m.t > m.timer { m.set(if m.flag { Mode::Carry } else { Mode::Seek }); },
+            _ => m.set(if m.flag { Mode::Carry } else { Mode::Seek }),
         }
     }
     /// A thief that is shaken lets go of what it took.
-    pub(crate) fn lets_go(&mut self, m: &Mob) { if m.mode == Mode::Carry { let room = self.floor.room_of(m.x, m.y).max(0) as usize; self.floor.add_thing(ThingKind::Gem, m.x, m.y, room); } }
+    pub(crate) fn lets_go(&mut self, m: &mut Mob) { if m.kind == MobKind::Cutpurse && m.lets_go() { let room = self.floor.room_of(m.x, m.y).max(0) as usize; self.floor.add_thing(ThingKind::Gem, m.x, m.y, room); } }
 
     fn sentry(&mut self, m: &mut Mob) {
         m.v = (m.v + SENTRY_SPIN * DT).rem_euclid(PI * 2.);
@@ -600,14 +604,16 @@ impl World {
     }
 
     /// No walls, no doors, no patience. Slower than a sprint and nothing stops it.
+    /// `v` is how long it has been out, and that does not start again when it has struck.
     fn reaper(&mut self, m: &mut Mob) {
+        m.v += DT;
         let (d, dir) = self.to_player(m);
         m.h = 0.3 + (self.time * 2.).sin() * 0.1;
         if m.mode == Mode::Idle { if m.t > 2. { m.set(Mode::Chase); } return; }
         let back = m.mode == Mode::Away;
         if back && m.t > 3. { m.set(Mode::Chase); }
         if !back { m.face = dir; }
-        let s = if back { -1.5 } else { REAPER_SPEED };
+        let s = if back { -1.5 } else { reaper_speed(m.v) };
         m.x = (m.x + dir.cos() * s * DT).clamp(0.5, self.floor.w as f32 - 0.5);
         m.y = (m.y + dir.sin() * s * DT).clamp(0.5, self.floor.h as f32 - 0.5);
         if !back && d < REAPER_TOUCH { self.emit(Ev::ReaperStrikes, m.x, m.y, 0.); self.hurt("the thing that comes when you stay", m.x, m.y); m.set(Mode::Away); }
@@ -666,7 +672,7 @@ impl World {
     }
 
     pub(crate) fn die(&mut self, m: &mut Mob) {
-        let carrying = m.mode == Mode::Carry;
+        let carrying = m.kind == MobKind::Cutpurse && m.lets_go();
         self.fall(m);
         m.set(Mode::Dead);
         m.hp = 0;

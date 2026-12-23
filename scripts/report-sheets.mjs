@@ -23,7 +23,7 @@ const shown = existsSync(ledger) ? JSON.parse(readFileSync(ledger, 'utf8')) : {}
 
 const WIDE = 1080, EDGE = 32, PAPER = '#15131a';
 const im = (list) => {
-    const r = spawnSync('convert', list, { encoding: 'utf8' });
+    const r = spawnSync('convert', list, { encoding: 'utf8', env: { MAGICK_THREAD_LIMIT: '2', ...process.env } });
     if (r.error) throw new Error(`ImageMagick is needed: ${r.error.message}`);
     if (r.status !== 0) throw new Error(r.stderr.trim());
 };

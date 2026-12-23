@@ -260,11 +260,13 @@ impl World {
         self.sim.beat_t += DT;
         let t = self.sim.beat_t;
         if m.mode == Mode::Attack && m.t > RECOVERS { m.set(Mode::Idle); }
-        // Whoever cannot see goes by the last thing it heard, and if it hears nothing it waits.
+        // Whoever cannot see goes by the last thing it heard, and if it hears nothing it leaves its hearth and searches.
+        if !m.blind() { m.wits.gropes.knew = Some((self.player.x, self.player.y)); }
+        else if m.mode == Mode::Idle && !b.warning && m.wits.heard.is_none() { self.searches(m, DRAGS, RAM_WIDE); }
         let at = if m.blind() { m.wits.heard } else { Some((self.player.x, self.player.y)) };
         let turns = |m: &mut Mob, k: f32| if let Some(at) = at { let gap = ((at.1 - m.y).atan2(at.0 - m.x) - m.face + PI).rem_euclid(TAU) - PI; m.face += gap * k; };
         if !b.warning {
-            if m.mode == Mode::Idle { turns(m, 0.15); self.crown_goes_home(b, m); }
+            if m.mode == Mode::Idle { turns(m, 0.15); if !m.blind() { self.crown_goes_home(b, m); } }
             let period = SLOWEST + (QUICKEST - SLOWEST) * b.crown.fed;
             let Some(at) = at.filter(|_| t > period - BOSS_WARNING) else { return };
             self.crown_chooses(b, m, at, even);
@@ -295,7 +297,8 @@ impl World {
         } else { d > RAM_FROM || seldom };
         b.crown.by = match (far, armed) { (false, _) => Move::Blow, (_, true) => Move::Rake, _ => Move::Ram };
         (b.warning, b.progress, b.outer, b.crown.to) = (true, 0., b.crown.by == Move::Rake, m.face);
-        (m.wits.by, m.wits.heard, self.sim.beat_t) = (b.crown.by, None, 0.);
+        self.gropes_anew(m);
+        (m.wits.by, self.sim.beat_t) = (b.crown.by, 0.);
         m.set(Mode::Windup);
         if m.blind() { let a = (at.1 - m.y).atan2(at.0 - m.x); (m.face, b.crown.to) = (a, a); }
         if b.crown.by == Move::Ram { self.emit(Ev::Gather, m.x, m.y, 1.); }
