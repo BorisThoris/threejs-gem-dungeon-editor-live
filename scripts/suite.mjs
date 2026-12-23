@@ -3,6 +3,8 @@
 //
 //   node scripts/suite.mjs                     every crate, --release
 //   node scripts/suite.mjs -p gem_core ...     what else `cargo test` takes to choose what is built
+//   node scripts/suite.mjs --bots <folder>     after a run: writes how its sixty bots fared to <folder>/base-<commit>-playthrough.txt,
+//                                              to compare a change with. Builds and runs nothing.
 //
 // The longest of the last time go first. Shows what a program said only if it failed, and the slowest at the end.
 // CARGO_BUILD_JOBS (12 if not given) is how many threads it may use, for building and for testing.
@@ -11,6 +13,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+/** The one whose words are kept: what it counts is compared, not only whether it passes. */
+const BOTS = 'core/playthrough';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 /** The test programs in what `cargo test --no-run --message-format=json` says: { name, file, dir }. */
@@ -39,25 +43,48 @@ export async function runAll(list, wide, before, start) {
   return done;
 }
 
+/** The baseline of a commit from what the last run kept: { name, text }, or { why } there is none. `head` and `changed` are the tree as it is now. */
+export function baseline(kept, head, changed) {
+  if (!kept) return { why: 'no run has kept its bots here: run the suite first' };
+  if (kept.changed || changed) return { why: 'the tree is not as committed, or was not when the tests ran' };
+  if (kept.commit !== head) return { why: `the last run was on ${kept.commit.slice(0, 8)}, and this is ${head.slice(0, 8)}: run the suite first` };
+  if (!kept.ok || !/^escaped \d+\/\d+/m.test(kept.said)) return { why: 'the bots did not get through the last run' };
+  return { name: `base-${head.slice(0, 8)}-playthrough.txt`, text: `# the bots of tests/playthrough.rs on ${head}, --release\n${kept.said}` };
+}
+
+const git = (...a) => spawnSync('git', a, { cwd: root, encoding: 'utf8' }).stdout.trim();
+/** The commit, and whether anything here differs from it. */
+const tree = () => ({ commit: git('rev-parse', 'HEAD'), changed: git('status', '--porcelain') !== '' });
+const folder = () => JSON.parse(spawnSync('cargo', ['metadata', '--format-version', '1', '--no-deps', '--offline'], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28 }).stdout).target_directory;
+const read = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
+
+function bots(to) {
+  const { commit, changed } = tree(), { why, name, text } = baseline(read(path.join(folder(), 'suite-bots.json')), commit, changed);
+  if (why) { console.error(`[suite] ${why}`); return 1; }
+  fs.writeFileSync(path.join(to, name), text);
+  console.log(`[suite] ${path.join(to, name)}: ${/^escaped .*/m.exec(text)[0]}`);
+  return 0;
+}
+
 async function main(args) {
+  if (args[0] === '--bots') { if (args.length !== 2) { console.error('usage: node scripts/suite.mjs --bots <folder>'); return 2; } return bots(args[1]); }
   if (args.includes('--')) { console.error('[suite] nothing goes to the tests themselves: for that, cargo test ... -- ...'); return 2; }
-  const threads = Number(process.env.CARGO_BUILD_JOBS) || 12, began = Date.now();
+  const threads = Number(process.env.CARGO_BUILD_JOBS) || 12, began = Date.now(), at = tree();
   const built = spawnSync('cargo', ['test', ...(args.length ? args : ['--workspace']), '--release', '-j', String(threads), '--no-run', '--message-format=json-render-diagnostics'], { cwd: root, stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8', maxBuffer: 1 << 30 });
   if (built.status !== 0) { console.error(`[suite] not built${built.error ? `: ${built.error.message}` : ''}`); return 1; }
   const list = programs(built.stdout), compiled = Date.now();
   if (!list.length) { console.error('[suite] there is no test program'); return 1; }
-  const target = JSON.parse(spawnSync('cargo', ['metadata', '--format-version', '1', '--no-deps', '--offline'], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28 }).stdout).target_directory;
-  const kept = path.join(target, 'suite-times.json');
-  let before = {};
-  try { before = JSON.parse(fs.readFileSync(kept, 'utf8')); } catch { /* the first time */ }
+  const target = folder(), kept = path.join(target, 'suite-times.json'), before = read(kept) ?? {};
   const each = Math.min(4, threads);
   const done = await runAll(list, Math.max(1, Math.floor(threads / each)), before, (p) => new Promise((end) => {
-    const said = [], child = spawn(p.file, [], { cwd: p.dir, env: { ...process.env, CARGO_MANIFEST_DIR: p.dir, RUST_TEST_THREADS: String(each) }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    const said = [], child = spawn(p.file, p.name === BOTS ? ['--show-output'] : [], { cwd: p.dir, env: { ...process.env, CARGO_MANIFEST_DIR: p.dir, RUST_TEST_THREADS: String(each) }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     child.stdout.on('data', (d) => said.push(d)); child.stderr.on('data', (d) => said.push(d));
     child.on('error', (e) => end({ code: -1, said: e.message }));
     child.on('close', (code) => end({ code, said: Buffer.concat(said).toString() }));
   }));
   fs.writeFileSync(kept, JSON.stringify({ ...before, ...Object.fromEntries(done.map((d) => [d.name, d.seconds])) }));
+  const played = done.find((d) => d.name === BOTS), now = tree();
+  if (played) fs.writeFileSync(path.join(target, 'suite-bots.json'), JSON.stringify({ commit: at.commit, changed: at.changed || now.changed || now.commit !== at.commit, ok: played.ok, said: played.said }));
   const bad = done.filter((d) => !d.ok), sum = (k) => done.reduce((n, d) => n + (d.count?.[k] ?? 0), 0);
   for (const d of bad) console.log(`\n[suite] FAILED ${d.name}${d.count ? '' : ', which never got to the end'}\n${d.said}`);
   console.log(`[suite] slowest: ${[...done].sort((a, b) => b.seconds - a.seconds).slice(0, 5).map((d) => `${d.name} ${d.seconds.toFixed(0)} s`).join(', ')}`);

@@ -1,7 +1,7 @@
 // node --test scripts/suite.test.mjs
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { counted, programs, runAll } from './suite.mjs';
+import { baseline, counted, programs, runAll } from './suite.mjs';
 
 const fine = (n) => `running ${n} tests\ntest result: ok. ${n} passed; 0 failed; 1 ignored; 0 measured; 0 filtered out\n`;
 
@@ -26,4 +26,11 @@ test('the unknown and the longest go first, and no more at once than allowed', a
     order.push(p.name); most = Math.max(most, ++now); await new Promise((r) => setTimeout(r, 5)); now -= 1; return { code: 0, said: fine(1) };
   });
   assert.deepEqual([order, most], [['new', 'long', 'middle', 'short'], 2]);
+});
+
+test('a baseline is only written of the commit the bots played', () => {
+  const kept = { commit: 'a'.repeat(40), changed: false, ok: true, said: 'escaped 42/60, past the first floor 58/60\n' }, why = (k, head = kept.commit, changed = false) => baseline(k, head, changed).why;
+  assert.equal(baseline(kept, kept.commit, false).name, 'base-aaaaaaaa-playthrough.txt');
+  assert.match(baseline(kept, kept.commit, false).text, /^# .*a{40}.*\nescaped 42/);
+  for (const w of [why(null), why(kept, 'b'.repeat(40)), why(kept, kept.commit, true), why({ ...kept, changed: true }), why({ ...kept, ok: false }), why({ ...kept, said: 'ok' })]) assert.ok(w);
 });
