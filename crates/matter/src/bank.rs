@@ -90,9 +90,8 @@ const fn dry(name: &'static str, edge: f32, ball: f32, tinder: f32, gloss: u8) -
 const fn wet(name: &'static str, tinder: f32, gloss: u8, glow: u8, flow: Flow) -> Row { Row { name, edge: 1., ball: 1., cracks: 0, tinder, gloss, glow, flow: Some(flow), warmth: PLAIN, grows: None } }
 
 impl Stuff {
-    pub const ALL: [Stuff; 23] = { use Stuff::*; [Bone, Iron, Flesh, Cloth, Wood, Stone, Gold, Gem, Ember, Ether, Ash, Water, Blood, Oil, Tallow, Slag, Bile, Ice, Creeper, Fungus,
-        Clinker,
-        Bark, Sap] };
+    pub const ALL: [Stuff; 24] = { use Stuff::*; [Bone, Iron, Flesh, Cloth, Wood, Stone, Gold, Gem, Ember, Ether, Ash, Water, Blood, Oil, Tallow, Slag, Bile, Ice, Creeper, Fungus,
+        Clinker, Leaf, Bark, Sap] };
     /// What the rules read: the row as it is written here, or as the lab would have it (`trial`).
     #[inline]
     pub fn row(self) -> &'static Row { crate::trial::row(self).unwrap_or(self.written()) }
@@ -121,6 +120,7 @@ impl Stuff {
             Stuff::Fungus => const { &Row { grows: Some(Grows { fuel: 2., hush: 0., light: 120, holds: true, rgb: [96, 190, 168] }), ..dry("fungus", 1., 1., 0.7, 0) } },
             // Slag that has gone hard. It bears a foot, and nothing runs over it.
             Stuff::Clinker => const { &Row { edge: 9., ball: 6., ..wet("clinker", 0., 1, 0, Flow { lasts: 900., stands: 1., fuel: 0., rgb: [62, 54, 56] }) } },
+            Stuff::Leaf => const { &dry("leaf", 1., 1., 0.9, 1) },
             Stuff::Bark => const { &dry("bark", 1.6, 1.2, 0.4, 0) },
             // It creeps, and is long in drying.
             Stuff::Sap => const { &wet("sap", 0.6, 13, 0, Flow { lasts: 150., stands: 0.8, fuel: 3., rgb: [168, 104, 30] }) },

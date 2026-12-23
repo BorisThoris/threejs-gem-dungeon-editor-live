@@ -58,6 +58,7 @@ impl Stuff {
             Stuff::Bark => const { &row(0.3, 300., 120., 0.35, Splinters) },
             Stuff::Sap => const { &row(0.4, 1., 1., 1., Gives) },
             Stuff::Tallow => const { &row(0.4, 20., 8., 0.1, Gives) },
+            Stuff::Leaf => const { &row(0.04, 6., 20., 0.2, Gives) },
         }
     }
     pub const fn breaks(self) -> Breaks { self.bears().breaks }

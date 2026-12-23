@@ -8,6 +8,7 @@ pub mod anatomy;
 pub mod bank;
 pub mod breaks;
 pub mod beings;
+pub mod deep;
 pub mod bosses;
 pub mod delvers;
 pub mod doors;
@@ -25,8 +26,11 @@ pub mod ores;
 mod space;
 pub mod trial;
 pub mod vermin;
+pub mod green;
 mod holds;
 pub mod roots;
+mod cases;
+mod wonders;
 pub mod works;
 
 pub use anatomy::{Can, able, anatomy, chills, has, wields};
@@ -52,7 +56,10 @@ pub enum Stuff { Bone, Iron, Flesh, Cloth, Wood, Stone, Gold, Gem, Ember, Ether,
     Ice, /// What grows, from here on: a leaf that lives on water, and what lives on the dead.
     Creeper,
     Fungus, /// Slag that has met water: a crust that bears a foot.
-    Clinker, /// The skin of a root, and what runs under it.
+    Clinker,
+    /// Of what stands rooted under the sky, and grass.
+    Leaf,
+    /// The skin of a root, and what runs under it.
     Bark,
     Sap }
 
@@ -150,7 +157,14 @@ figures! {
 
     /// What grows in the walls: see `gem_core::secrets`.
     OreIron OreGold OreCrystal
-
+    /// What somebody shut something up in, of oak, iron and stone. The lid is up with `Open`.
+    Coffer Strongbox Tomb
+    /// What there is one of: see `gem_core::wonders`. A bell swings with `Open`; the roof is lit when nothing else is.
+    Bell Skull Rib Stars
+    /// Who was here first: see `deep`.
+    Olm Chiton
+    /// What is rooted in the open, what is left of a tree, and what lies beside that: see `green`.
+    Oak Pine Birch Bush Stump Log
     /// Runs of root by how thick they are, and what hangs down: see `roots`.
     RootGreat Root Rootlet Vine
 }
@@ -178,6 +192,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         Warden | Bonehand | Ironhand | Cutpurse | Harrier | Keeper | Reaper | Crown | Husk | Rat | Louse | Stoat | Toad | Moth | Bat | Wisp | Shopkeeper | Vagrant | Robber | Ratcatcher | Courier | Pilgrim | DartBolt | ArenaArm | ArmLantern | ArmSword | ArmSpear | ArmAxe | ArmPistol | ArmBlunderbuss | ArmShove => R::ID,
         Golem | Clockwork | Slime | Gob => R::ID,
         RootGreat | Root | Rootlet | Vine => R::ID,
+        Olm | Chiton => R::ID,
         // Built facing y.
         _ => yaw(-std::f32::consts::FRAC_PI_2),
     });
@@ -195,6 +210,8 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         Clockwork => beings::clockwork(m, act, t),
         Slime => beings::slime(m, act, t),
         Gob => beings::gob(m, act, t),
+        Olm => deep::olm(m, act, t),
+        Chiton => deep::chiton(m, act, t),
         Harrier => vermin::harrier(m, act, t),
         Rat => vermin::rat(m, act, t),
         Louse => vermin::louse(m, act, t),
@@ -211,6 +228,9 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         OreIron | OreGold | OreCrystal => ores::build(m, f),
         RootGreat | Root | Rootlet | Vine => roots::build(m, f),
         Sluice | Post | Lamp | Cleat | Boards => holds::build(m, f, act, t),
+        Coffer | Strongbox | Tomb => cases::build(m, f, act, t),
+        Bell | Skull | Rib | Stars => wonders::build(m, f, act, t),
+        Oak | Pine | Birch | Bush | Stump | Log => green::build(m, f),
         _ => props::build(m, f, act, t),
     }
 }

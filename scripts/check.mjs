@@ -72,7 +72,7 @@ function testsOf(changed, scripts) {
   return Object.keys(scripts).filter((f) => f.endsWith('.test.mjs') && seen.has(f));
 }
 
-const WORDS = (f) => f.endsWith('.md') || f.startsWith('docs/');
+const WORDS = (f) => f.endsWith('.md') || f.startsWith('docs/') || f === '.agents/skills';
 const PAGE = (f) => /^(index\.html|package(-lock)?\.json|project\.meta\.json|\.githooks\/.*|(public|project-media|scripts)\/.*)$/.test(f);
 const UNCHECKED = (f) => /^(\.gitignore|(\.github|steam)\/.*)$/.test(f);
 /** The card check asks the same three scripts as this test, but only warns of old trailers, as the hook does: they are old after every change to the game. */
