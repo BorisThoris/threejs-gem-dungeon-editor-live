@@ -33,6 +33,7 @@ pub mod scene;
 pub mod sim;
 pub mod state;
 pub mod stress;
+pub mod tape;
 pub mod tries;
 pub mod tuning;
 pub mod wet;
