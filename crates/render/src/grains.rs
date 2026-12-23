@@ -283,7 +283,7 @@ impl Grains {
     }
 
     /// Fire that burns where it was lit and never spreads: torches and braziers. `w` across, `h` tall.
-    pub fn flame(&mut self, at: V3, w: f32, h: f32, count: usize, time: f32, seed: f32, fwd: V3) {
+    pub fn flame(&mut self, at: V3, w: f32, h: f32, count: usize, time: f32, seed: f32, fwd: V3, lean: (f32, f32)) {
         const HEAT: [[u8; 3]; 5] = [[0x7f, 0x24, 0x31], [0xc9, 0x36, 0x1f], [0xf0, 0x70, 0x1f], [0xff, 0xae, 0x3b], [0xff, 0xe3, 0x8a]];
         let n = V(-fwd[0], -fwd[1], 0.3).norm();
         let sway = (time * 2.3 + seed).sin() * 0.3 + (time * 5.1 + seed * 2.).sin() * 0.2;
@@ -296,6 +296,8 @@ impl Grains {
             let t = a * 91. + age * 1.2;
             let up = age * h * (0.55 + 0.6 * b * (1. - a * 0.5));
             let p = V(at[0] + t.cos() * r + sway * age * w * 0.8, at[1] + t.sin() * r + sway * age * w * 0.5, at[2] + up);
+            // What draws it draws the tips of it furthest.
+            let p = p + V(lean.0, lean.1, -0.35 * lean.0.hypot(lean.1)) * (age.powf(1.3) * h * 0.95);
             self.live.push(dot(p, GRAIN * (1.15 - 0.45 * age), if i % 2 == 0 { 0 } else { 1 }, HEAT[((heat * 5.) as usize).min(4)], 240, n, 0, 0));
         }
     }

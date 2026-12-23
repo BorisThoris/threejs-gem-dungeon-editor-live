@@ -30,6 +30,7 @@ pub mod props;
 pub mod salvage;
 mod save;
 pub mod scene;
+pub mod secrets;
 pub mod sim;
 pub mod state;
 pub mod stress;

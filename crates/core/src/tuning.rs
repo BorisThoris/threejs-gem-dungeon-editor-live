@@ -629,3 +629,58 @@ pub mod beings {
     pub const EATS_EDGE: f32 = 2.5;
     pub const SPLITS_APART: f32 = 0.45;
 }
+
+
+/// What is there to be found by whoever looks. See `crate::secrets`.
+pub mod secrets {
+    /// By depth - 1: hollow places, things inside things, seams in the walls, rooms that tell what happened.
+    pub const HOLLOWS: [usize; 3] = [1, 2, 2];
+    pub const STOWS: [usize; 3] = [2, 3, 3];
+    pub const SEAMS: [usize; 3] = [2, 3, 4];
+    pub const TALES: [usize; 3] = [1, 2, 2];
+    /// Gems hidden on one floor, at most. The way down never counts on them.
+    pub const GEMS: usize = 2;
+    /// Tiles between two hollows, and how far beyond one there is somewhere else that is on the map.
+    pub const APART: i32 = 8;
+    pub const FLANKED: i32 = 8;
+    /// What the thin wall of a hollow still takes once it has been struck, as `building::WALL_STANDS`.
+    pub const THIN: f32 = 8.;
+    /// A knock beside the place, against one on it.
+    pub const BESIDE: f32 = 0.45;
+    pub const TRICKLE: usize = 16;
+    /// How far off the air that goes into a crack still bends a flame.
+    pub const DRAWS: f32 = 3.2;
+    /// What lies within so far of a crack runs to it; how much a cell gives each time, looked at once in so many steps; and what goes in.
+    pub const RUNS_FROM: f32 = 1.8;
+    pub const RUNS: f32 = 0.05;
+    pub const SINKS: f32 = 0.10;
+    pub const SEEP_EVERY: u32 = 6;
+    pub const TAKES: f32 = 40.;
+    /// Oil behind a wall that fire brings down.
+    pub const BURSTS: f32 = 3.;
+    /// Ether in a seam of iron, of crystal and of gold, and how much of it each way of digging gets out.
+    pub const WORTH: [f32; 3] = [3., 4., 6.];
+    pub const BLADE: f32 = 1.;
+    pub const BALL: f32 = 0.6;
+    pub const BILE: f32 = 0.5;
+    pub const BOMB: f32 = 0.35;
+    /// As `wet::PROP_BITE`, for iron, crystal and gold in the rock: crystal is hard and there is little of it. And for a statue.
+    pub const SEAM_BITE: [f32; 3] = [0.07, 0.2, 0.08];
+    pub const STATUE_BITE: f32 = 0.13;
+    /// Iron lies near heat and crystal near standing water, within so many tiles. Gold lies this far along the way down, 0 to 1.
+    pub const BY_HEAT: f32 = 7.;
+    pub const BY_WATER: f32 = 4.;
+    pub const FAR_IN: f32 = 0.6;
+    pub const SEAMS_APART: i32 = 6;
+    /// Bile at the foot of a seam: enough to be at work, places it eats each time, how often, and the iron that holds the gold.
+    pub const EATS_AT: f32 = 0.3;
+    pub const EATS: usize = 14;
+    pub const EATS_EVERY: u32 = 12;
+    pub const LETS_GO: f32 = 0.35;
+    /// How often a floor with standing water has something frozen into it; how wide the ice is, and how near to the thing some must be left.
+    pub const ICED: f32 = 0.7;
+    pub const ICE_R: f32 = 1.3;
+    pub const ICE_HOLDS: f32 = 0.3;
+    /// Whoever a room tells of stays in it, though they wake, while the player is further off than this and has not been in.
+    pub const STAYS: f32 = 9.;
+}

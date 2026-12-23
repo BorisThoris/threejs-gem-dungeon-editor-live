@@ -657,6 +657,7 @@ impl World {
         self.props_step();
         self.why_mark("furniture");
         self.made_step();
+        self.secrets_step();
         self.bleed();
         self.wet_step();
         self.growth_step();
@@ -720,7 +721,8 @@ impl World {
         let (mut got, mut from, mut k) = (0f32, (0f32, 0f32, 0f32, 0f32), 0);
         // Who has arrived is noticed on the way past, for `join`. What leaves is replaced by one that has not had its turn, so
         // the places noted stay right.
-        let (open, mut feet) = (takers(&self.mobs), std::mem::take(&mut self.sim.feet));
+        let (mut open, mut feet) = (takers(&self.mobs), std::mem::take(&mut self.sim.feet));
+        open.retain(|o| !self.untold(o.x, o.y));
         feet.clear();
         while k < self.grains.len() {
             let think = (beat as usize + k) % 8 == 0;
@@ -910,6 +912,7 @@ impl World {
     fn join(&mut self) {
         let mut mobs = std::mem::take(&mut self.mobs);
         let mut open = takers(&mobs);
+        open.retain(|o| !self.untold(o.x, o.y));
         let feet = std::mem::take(&mut self.sim.feet);
         // So many find a place in a step; the others wait at its feet. Where one leaves, the last of all comes to stand, and may
         // want to climb too: so the same place is asked again.
@@ -1126,7 +1129,7 @@ impl World {
         let mut mobs = std::mem::take(&mut self.mobs);
         for m in mobs.iter_mut().filter(|m| !m.gone && m.mode != Mode::Dead && parts(m.kind)) {
             let turn = beat.wrapping_add(m.id * 5);
-            let corrodes = turn % 12 == 0 && m.h < 0.4 && self.pools.at(m.x, m.y).is_some_and(|(s, _)| meet(s, Stuff::Iron) == Some((Meet::Eat, true)));
+            let corrodes = turn % 12 == 0 && m.h < 0.4 && !self.untold(m.x, m.y) && self.pools.at(m.x, m.y).is_some_and(|(s, _)| meet(s, Stuff::Iron) == Some((Meet::Eat, true)));
             let drips = turn % DRIP_EVERY == 0 && m.body.leak >= 1.;
             if !corrodes && !drips { continue; }
             if m.body.skin.is_empty() { m.body = Body::of(m.figure(), true, m.body.rev); }
