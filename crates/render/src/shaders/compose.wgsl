@@ -21,7 +21,7 @@ fn shown(lamps: vec3f, p: vec3f, color: vec4f, n: vec3f, away: f32, to_eye: vec3
     // Beyond the lamp: only enough to doubt what you see.
     let faint = g.amb.rgb * (0.6 + 0.4 * n.z + 0.35 * max(dot(n, to_eye), 0.0)) * exp(-away * g.amb.a);
     let day = daylight(p, n, faint);
-    return vec4f(color.rgb * (band(light * day.lamp, dots) + day.light) + color.rgb * glow_of(color.a) * 2.6, day.sky);
+    return vec4f(color.rgb * (band(lamplight(light, day.sky) * day.lamp, dots) + day.light) + color.rgb * glow_of(color.a) * 2.6, day.sky);
 }
 /// The least there is to see by, whatever has gone out. Every grain holds a little ether, and that glimmers in the grain's own
 /// colour, too faintly for any but an eye that has no other light. No rule counts it, and nobody is found by it.
@@ -54,7 +54,10 @@ fn glance(p: vec3f, way: vec3f, dots: f32) -> Glance {
         let px = vec2i(vec2f(at.x, max(at.y, 0.004)) * g.size.xy);
         let shape = textureLoad(t1, px, 0);
         let far = far_of(shape);
-        if (at.y < 0.0) { return Glance(px, p, normal_of(shape), far, 0.7); }
+        if (at.y < 0.0) {
+            if (ABOVE && far <= 0.0) { break; }
+            return Glance(px, p, normal_of(shape), far, 0.7);
+        }
         if (far > 0.0 && q.w > far + 0.02 && q.w < far + 0.12 + s * 0.45) { return Glance(px, p + way * s, normal_of(shape), far, 1.0); }
         s *= 1.33;
     }
@@ -119,11 +122,11 @@ fn glance(p: vec3f, way: vec3f, dots: f32) -> Glance {
     var c = lit;
     if (!bare) {
         if (water) { lit = mix(lit, back, 0.12 + 0.75 * slant * slant * slant) + sun_in(out_way) * sky; }
-        c = far_off(lit, away, sky);
+        c = far_off(lit, p, away, sky);
     }
     // The lantern's beam hangs in the dust: a soft cone, streaked where the dust is thicker. It is dust near the lamp that shows:
     // in a great room, with no wall to cut the beam short, all of it would stand there as a lit block, so the deeper the view the less of it.
-    let cone = select(beam(way) * beam(way), 0.0, bare) * g.hand_color[0].a;
+    let cone = select(beam(way) * beam(way) * dust(sky), 0.0, bare) * g.hand_color[0].a;
     if (cone > 0.01) {
         let end = min(away, 11.0);
         var dust = 0.0;

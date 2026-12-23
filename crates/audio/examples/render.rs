@@ -64,7 +64,7 @@ fn usual(ev: Ev) -> f32 {
         Ev::Step => of(Stuff::Stone, Stuff::Cloth, 0.45, 0.27), Ev::Splash => of(Stuff::Water, Stuff::Cloth, 0.45, 1.),
         Ev::Tread => of(Stuff::Stone, Stuff::Bone, 0.45, 0.6), Ev::WardenStep => Touch { mail: 1., ..Touch::of(of(Stuff::Stone, Stuff::Iron, 0.9, 0.6)) }.pack(),
         Ev::Chip => of(Stuff::Wood, Stuff::Iron, 0.5, 0.6), Ev::Smash => of(Stuff::Wood, Stuff::Iron, 0.5, 1.), Ev::DoorFall => of(Stuff::Wood, Stuff::Iron, 0.7, 1.),
-        Ev::Groan => of(Stuff::Wood, Stuff::Stone, 0.5, 0.7), Ev::PieceDown => of(Stuff::Stone, Stuff::Stone, 0.5, 0.6), Ev::Creak => of(Stuff::Wood, Stuff::Stone, 0.5, 0.9 / gem_audio::touch::GIVES), Ev::WallFall | Ev::RoofFall => of(Stuff::Stone, Stuff::Stone, 0.8, 1.), Ev::Pour => patches::much(Stuff::Water as usize as f32, 0.6), Ev::PillarGives => of(Stuff::Stone, Stuff::Stone, 0.8, gem_core::tuning::building::ROOF_WARNS / gem_audio::touch::GIVES),
+        Ev::Holds => of(Stuff::Stone, Stuff::Stone, 0.9, 0.5), Ev::Groan => of(Stuff::Wood, Stuff::Stone, 0.5, 0.7), Ev::PieceDown => of(Stuff::Stone, Stuff::Stone, 0.5, 0.6), Ev::Creak => of(Stuff::Wood, Stuff::Stone, 0.5, 0.9 / gem_audio::touch::GIVES), Ev::WallFall | Ev::RoofFall => of(Stuff::Stone, Stuff::Stone, 0.8, 1.), Ev::Pour => patches::much(Stuff::Water as usize as f32, 0.6), Ev::PillarGives => of(Stuff::Stone, Stuff::Stone, 0.8, gem_core::tuning::building::ROOF_WARNS / gem_audio::touch::GIVES),
         _ => 1.,
     }
 }
