@@ -193,15 +193,14 @@ pub(super) fn ceiling(u: i32, v: i32) -> Bit {
     let rib = |stone: u16, high: f32, tone: f32| Bit { of: Of::Stone, stone, high, tone: tone + wear * 0.7 };
     let knob = long(a, b);
     if knob < 7.6 {
-        // A flower: a bud, and eight petals parted at the rim.
-        let part = knob > 3.6 && (a.abs() < 0.6 || b.abs() < 0.6 || (a.abs() - b.abs()).abs() < 0.6);
-        return if knob < 2.2 { rib(3940, 12., 1.1) } else if knob < 3.2 { rib(3940, 9.4, 0.) } else if part { rib(3940, 9., -0.6) } else { rib(3940, 10.6 - (knob - 5.).max(0.) * 0.4, 0.9) };
+        // A bud in a broad ring: few shapes, so that it can be read from below.
+        return if knob < 2.3 { rib(3940, 11., 1.) } else if knob < 4. { rib(3941, 9.6, -1.) } else { rib(3942, 10.6, 0.8) };
     }
     let (d, far) = if a.abs() < b.abs() { (a.abs(), b.abs()) } else { (b.abs(), a.abs()) };
     if d < 6. {
         // It fits to the boss with a joint on either side.
         if (9.5..10.5).contains(&far) { return Bit { of: Of::Mortar, stone: 0, high: 5.6, tone: 0. }; }
-        let (high, tone) = if d < 2. { (8., 0.7) } else if d < 3. { (6.8, 0.) } else if d < 5. { (7.4, 0.4) } else { (6.2, 0.) };
+        let (high, tone) = if d < 3. { (8., 0.6) } else if d < 4. { (6.6, -0.1) } else { (7., 0.2) };
         return rib(3950, high, tone);
     }
     if d < 8. { return rib(3945, 3.6, -0.1); }

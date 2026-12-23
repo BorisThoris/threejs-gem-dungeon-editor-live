@@ -407,7 +407,7 @@ mod tests {
     #[test]
     fn stone_lies_where_it_lay() {
         let sum = |all: &mut dyn Iterator<Item = u32>| all.flat_map(u32::to_le_bytes).fold(0x811c_9dc5u32, |h, k| (h ^ k as u32).wrapping_mul(0x0100_0193));
-        for (side, want) in [(Side::Wall, [3648480649, 3952044073, 3337721117, 2856234217, 867637102]), (Side::Floor, [2390369012, 3337721117, 3337721117, 2856234217, 1106644677]), (Side::Ceiling, [3387777643, 3337721117, 3337721117, 2856234217, 3404246296])] {
+        for (side, want) in [(Side::Wall, [3648480649, 3952044073, 3337721117, 2856234217, 867637102]), (Side::Floor, [2390369012, 3337721117, 3337721117, 2856234217, 1106644677]), (Side::Ceiling, [1849628582, 3337721117, 3337721117, 2856234217, 3404246296])] {
             let mut own: Vec<u32> = Deep::ALL.iter().map(|d| sum(&mut leaf(side, 1, *d).all().iter().flat_map(|g| {
                 let ([r, gr, b], [x, y, z]) = (g.rgb.map(u32::from), g.normal.map(f32::to_bits));
                 [g.of as u32, g.stone as u32, r, gr, b, x, y, z, g.out.to_bits()]
