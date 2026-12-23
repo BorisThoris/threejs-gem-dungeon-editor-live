@@ -33,7 +33,8 @@ fn the_wheel_floods_the_hollow_and_it_drains() {
     let (mut low, mut all) = (0., 0.);
     for c in w.pools.cells.iter().filter(|c| c.stuff == Stuff::Water) { let p = w.pools.spot(c.at); all += c.deep; if w.floor.ground_at(p.0, p.1) < -0.2 { low += c.deep; } let _ = room; }
     assert!(all > 80. && low > all * 0.4, "{low} of {all} lies low");
-    assert!(w.stores[0].left < 1., "{} still behind it", w.stores[0].left);
+    let left = w.stores.iter().find(|s| s.gate == g).unwrap().left;
+    assert!(left < 1., "{left} still behind it");
     balanced(&w);
     wait(&mut w, 70.);
     assert!(w.pools.all_of(Stuff::Water) < all * 0.2, "{} of {all} is left", w.pools.all_of(Stuff::Water));
@@ -42,7 +43,7 @@ fn the_wheel_floods_the_hollow_and_it_drains() {
     at_wheel(&mut w, g);
     w.step(&Input { aim: Some(face), use_: true, ..Default::default() });
     wait(&mut w, 4.);
-    assert!(w.stores[0].left < 1.);
+    assert!(w.stores.iter().find(|s| s.gate == g).unwrap().left < 1.);
 }
 
 /// What lay in other rooms before is no news, and does not talk over the warning.
@@ -130,6 +131,7 @@ fn the_way_on_is_never_shut_and_no_lock_is_passed() {
         w.mobs.clear();
         let at = format!("seed {} depth {depth} {:?}", seed(n), m.what);
         let was = w.floor.reachable(false);
+        let floor: Vec<bool> = w.floor.tiles.iter().map(|t| t.open()).collect();
         let solid: Vec<bool> = w.floor.flags.iter().map(|f| f & SOLID != 0).collect();
         let gems = w.floor.things.iter().filter(|t| t.kind == ThingKind::Gem && !t.gone).count();
         let doors: Vec<(bool, bool)> = w.floor.doors.iter().map(|d| (d.locked, d.kind != DoorKind::Door && d.open > 0.)).collect();
@@ -142,7 +144,8 @@ fn the_way_on_is_never_shut_and_no_lock_is_passed() {
             assert!((0..was.len()).all(|i| !was[i] || now[i]), "less can be walked to; {at}");
             // Furniture burns, and then there is floor where it stood, and no more than that.
             assert!((0..was.len()).all(|i| was[i] || !now[i] || solid[i]), "more can be; {at}");
-            assert!(w.floor.opened.is_empty() && doors == w.floor.doors.iter().map(|d| (d.locked, d.kind != DoorKind::Door && d.open > 0.)).collect::<Vec<_>>(), "{at}");
+            // Boards burn and there is a hole; no wall has come down.
+            assert!(w.floor.opened.iter().all(|i| floor[*i]) && doors == w.floor.doors.iter().map(|d| (d.locked, d.kind != DoorKind::Door && d.open > 0.)).collect::<Vec<_>>(), "{at}");
             for d in w.floor.doors.iter().filter(|d| d.kind != DoorKind::Door && d.open == 0.) { for (x, y) in d.tiles() { assert_eq!(w.pools.on(x, y, |_| true), 0., "through a {:?}; {at}", d.kind); } }
             // With what sears for a wall.
             let sears: Vec<bool> = (0..was.len() as i32).map(|i| { let (x, y) = (i % w.floor.w, i / w.floor.w); w.pools.on(x, y, gem_matter::bank::sears) > 0.35 || w.fires.iter().any(|f| (f.x, f.y) == (x, y)) }).collect();
@@ -185,9 +188,12 @@ fn what_is_let_out_finds_the_low_ground() {
             let sunk = w.pools.gone(s, Why::Sunk);
             let left = w.stores.iter().find(|s| s.gate == g).unwrap().left;
             assert!(left < 100. && all + sunk > had + 20., "{left} never came, {all} and {sunk} of it are there, {had} before; seed {n}");
+            // It sets fire to barrels and tubs, and what was in them stops it where they stood.
+            if w.pools.gone(s, Why::Set) > 1. { continue; }
             shares.push(((low + sunk) / (all + sunk), all, sill - deepest));
         }
         println!("{what:?} {shares:.2?}");
+        assert!(shares.len() >= 14, "{what:?}: only {} that met no water", shares.len());
         assert!(shares.iter().all(|s| s.2 > 0.2), "{what:?}: {shares:.2?}");
         let most = if what == Made::Sluice { 0.5 } else { 0.25 };
         assert!(shares.iter().filter(|s| s.0 > most).count() * 10 >= shares.len() * 8, "{what:?}: {shares:.2?}");

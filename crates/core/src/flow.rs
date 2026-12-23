@@ -241,7 +241,7 @@ impl World {
         let c = self.pools.cells[i];
         if hard(c.stuff) { return false; }
         let (x, y) = self.pools.spot(at);
-        if !self.floor.made.is_empty() && self.kept(x, y) { return false; }
+        if (!self.floor.made.is_empty() || !self.secrets.scenes.is_empty()) && self.kept(x, y) { return false; }
         let mut more = false;
         // It spreads over what it lies on, and over that of its neighbours, until it is thin.
         for d in 0..4 {

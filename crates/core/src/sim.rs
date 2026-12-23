@@ -153,6 +153,7 @@ impl World {
         self.appetite_people();
         self.being_settle();
         self.hide_secrets();
+        self.support_settles();
         self.flow_stills();
         if !self.mobs.iter().any(|m| m.kind == MobKind::Warden) { self.player.ether = (self.player.ether + std::mem::take(&mut self.sim.stolen)).min(crate::tuning::ether::ETHER_MAX); }
         if depth > FLOORS {

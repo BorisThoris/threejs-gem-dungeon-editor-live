@@ -103,6 +103,16 @@ impl World {
         }
         self.building.rests.retain(|r| match r.load { Load::Hangs(i) => self.floor.things.get(i).is_some_and(|t| !t.gone), _ => true });
     }
+    /// What had lost its hold before anybody came is down already, and long out.
+    pub(crate) fn support_settles(&mut self) {
+        let f = &mut self.floor;
+        self.building.rests.retain(|r| {
+            let On::Thing(on) = r.on else { return true };
+            if !f.things[on].gone { return true; }
+            match r.load { Load::Roof => {} Load::Hangs(i) => f.things[i].gone = true, Load::Boards(i) => f.ground[i] -= HOLE }
+            false
+        });
+    }
     /// It has nothing to stand on. It says so before it goes.
     pub(crate) fn support_gives(&mut self, r: Rest) {
         let (thing, (x, y)) = match (r.load, r.on) {
