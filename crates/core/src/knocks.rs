@@ -129,4 +129,27 @@ mod tests {
         }
         assert!(heard >= 12, "{heard}");
     }
+
+    /// Two runs by the same hands, and in one of them it keeps still: nothing else is ever different.
+    #[test]
+    fn it_changes_nothing_but_what_is_heard() {
+        let mut heard = 0;
+        for seed in [3, 8, 21] {
+            let start = || (World::new(seed, crate::data::Delver::ALL[0]), crate::bot::Bot::new(true));
+            let ((mut a, mut one), (mut b, mut two)) = (start(), start());
+            for step in 0..60 * 150 {
+                let (i, j) = (one.play(&a), two.play(&b));
+                a.step(&i);
+                b.sim.warden.knocks = Knocks { told: b.player.gems, rests: f32::MAX, ..Knocks::default() };
+                b.step(&j);
+                let n = a.events.iter().filter(|e| e.kind == Ev::Knock).count();
+                heard += n;
+                assert_eq!(a.events.len(), b.events.len() + n, "{seed} at {step}");
+                if step % 60 == 0 { assert_eq!(crate::tape::sums(&a), crate::tape::sums(&b), "{seed} at {step}"); }
+                (a.events.clear(), b.events.clear());
+                if a.phase != Phase::Play && a.phase != Phase::Descend { break; }
+            }
+        }
+        assert!(heard > 20, "{heard}");
+    }
 }
