@@ -197,12 +197,16 @@ impl Ui {
         self.corner_map(ctx, w, s, pen, map, map_at);
         let band = tuning::heat_band(w.heat);
         let mut y = map_at.bottom() + 5.;
+        // Dark enough behind them that they read over any room, a white one too.
+        let mood = crate::satchel::heading(w.heat_name());
+        let wide = pen.width(&mood).max(pen.width(w.warden_says)).max(42.);
+        pen.rect(r(map_at.right() - wide - 4., y - 2., wide + 7., if w.warden_says.is_empty() { 23. } else { 23. + LINE }), fade(INK, 0.9));
         // Six teeth for the alarm, filled from the left, and the same thing in words.
         let teeth = (w.alarm.round() as i32).clamp(0, ALARM_MAX as i32);
         for i in 0..ALARM_MAX as i32 { pen.icon(if i < teeth { Icon::HeatOn } else { Icon::HeatOff }, map_at.right() - 42. + i as f32 * 7., y); }
         y += 11.;
         let c = [DIM, TEXT, ORANGE, [250, 126, 84, 255], RED][band];
-        pen.line(r(ctx.w - 176., y, 170., 8.), Al::Right, &crate::satchel::heading(w.heat_name()), c, On::World);
+        pen.line(r(ctx.w - 176., y, 170., 8.), Al::Right, &mood, c, On::World);
         y += LINE;
         if !w.warden_says.is_empty() { pen.line(r(ctx.w - 176., y, 170., 8.), Al::Right, w.warden_says, if hunter.is_some() { RED } else { DIM }, On::World); }
         y += LINE + 3.;
