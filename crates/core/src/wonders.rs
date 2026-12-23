@@ -66,6 +66,11 @@ impl World {
         for i in &own { with.flags[*i] |= SOLID; }
         own.iter().all(|i| whole[*i]) && with.reachable(false).iter().enumerate().all(|(k, r)| *r || !whole[k] || own.contains(&k))
     }
+    /// The rooms next to one in which something may stand that has nothing to do with what they are for.
+    fn wonder_beside(&self, r: usize) -> Vec<usize> {
+        use RoomKind::*;
+        self.floor.rooms[r].links.iter().copied().filter(|o| !matches!(self.floor.rooms[*o].kind, Secret | Vault | Arena | Trap | Shop | Ledger | Memory)).collect()
+    }
     /// The roof goes up over a room.
     fn vaults(&mut self, r: usize) { for i in 0..self.floor.tiles.len() { if self.floor.room_at[i] == r as i16 && self.floor.tiles[i].open() && self.floor.door_at[i] < 0 { self.floor.ceil[i] = self.floor.ceil[i].max(HIGH); } } }
 
@@ -109,12 +114,14 @@ impl World {
         if !self.spares(&own) { return None; }
         // One of them has gone through the wall, for whoever is next door to wonder at.
         let mut stray = vec![];
-        for &o in self.floor.rooms[r].links.iter().filter(|o| self.floor.rooms[**o].kind == RoomKind::Normal) {
+        for o in self.wonder_beside(r) {
             stray.extend(self.bare_floor(o).into_iter().filter_map(|p| {
                 let (dx, dy) = (p.0 - mid.0, p.1 - mid.1);
-                let d = if dx.abs() > dy.abs() { (dx.signum(), 0.) } else { (0., dy.signum()) };
-                let behind = !self.floor.tile(p.0 - d.0, p.1 - d.1).open() && self.floor.tile(p.0 + d.0, p.1 + d.1).open() && self.floor.tile(p.0 + d.0 * 2., p.1 + d.1 * 2.).open();
-                (behind && !self.mobs.iter().any(|m| (m.x - p.0).hypot(m.y - p.1) < 1.2)).then_some((p, d, dx.hypot(dy), o))
+                if self.mobs.iter().any(|m| (m.x - p.0).hypot(m.y - p.1) < 1.2) { return None; }
+                // Out of a wall on the giant's side of the room, and room to lean over.
+                let d = [(1., 0.), (-1., 0.), (0., 1.), (0., -1.)].into_iter().filter(|d| d.0 * dx + d.1 * dy > 0.)
+                    .find(|d| !self.floor.tile(p.0 - d.0, p.1 - d.1).open() && self.floor.tile(p.0 + d.0, p.1 + d.1).open() && self.floor.tile(p.0 + d.0 * 2., p.1 + d.1 * 2.).open())?;
+                Some((p, d, dx.hypot(dy), o))
             }));
         }
         stray.sort_by(|a, b| a.2.total_cmp(&b.2));
@@ -144,11 +151,11 @@ impl World {
         if lights.is_empty() { return None; }
         // The crack it grew in runs on over the next rooms: a light in each, as near to this one as there is roof for it.
         let mid = self.mid_of(r);
-        for &o in self.floor.rooms[r].links.iter().filter(|o| self.floor.rooms[**o].kind == RoomKind::Normal) {
+        for o in self.wonder_beside(r) {
             let b = &self.floor.rooms[o];
             let far = |p: &(f32, f32)| (p.0 - mid.0).hypot(p.1 - mid.1);
             let near = (b.y..b.y + b.h).flat_map(|y| (b.x..b.x + b.w).map(move |x| (x as f32 + 0.5, y as f32 + 0.5)))
-                .filter(|p| (-1..=1).all(|i| (-1..=1).all(|j| self.floor.room_of(p.0 + i as f32 * 1.7, p.1 + j as f32 * 1.7) == o as i32))).min_by(|a, b| far(a).total_cmp(&far(b)));
+                .filter(|p| (-1..=1).all(|i| (-1..=1).all(|j| self.floor.room_of(p.0 + i as f32 * 1.2, p.1 + j as f32 * 1.2) == o as i32))).min_by(|a, b| far(a).total_cmp(&far(b)));
             lights.extend(near);
         }
         Some((mid, lights))
@@ -209,7 +216,7 @@ impl World {
         // One more than there are rooms with a way in: that is behind the wall of its neighbour.
         let shut = self.floor.rooms.iter().find(|r| r.kind == RoomKind::Secret && !r.visited).and_then(|r| r.links.first().copied());
         if let Some(o) = shut { self.floor.rooms[o].marked = true; }
-        self.say(if shut.is_some() { "Lights, one for each room of this floor. One of them hangs beside a room you know, and has no way to it. You mark the wall." } else { "Lights, one for each room, and the ways between them. It is this floor. You draw it as it stands." });
+        self.say(if shut.is_some() { "Lights, one for each room of this floor. One of them hangs beside a room you know, and has no way to it. You mark the room." } else { "Lights, one for each room, and the ways between them. It is this floor. You draw it as it stands." });
     }
     /// Whether the roof shines there: only while there is nobody under it with a lantern that outshines it.
     pub fn wonder_shines(&self, at: (f32, f32)) -> bool { !(self.player.lamp_up && self.floor.room_of(at.0, at.1) == self.player.room) }
