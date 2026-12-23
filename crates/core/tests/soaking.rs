@@ -33,10 +33,16 @@ fn wet_wood_takes_a_blow_better_and_dry_wood_worse_and_frozen_stone_splits() {
 }
 #[test]
 fn a_wet_barrel_does_not_take_fire_and_one_full_of_oil_does() {
-    let burnt = |deeds: &[Deed]| { let mut w = room(ThingKind::Crate); does(&mut w, deeds); w.lab_light(AT.0, AT.1); go(&mut w, 6.); w.props.first().map_or(1., |p| 1. - p.body.left as f32 / p.body.skin.len() as f32) };
-    let (dry, plain, wet, oil) = (burnt(&[Deed::Dry]), burnt(&[]), burnt(&[Deed::Soak(Stuff::Water)]), burnt(&[Deed::Soak(Stuff::Oil)]));
-    println!("burnt away in 6 s: dry {dry:.2} plain {plain:.2} wet {wet:.2} oil {oil:.2}");
-    assert!(wet < plain * 0.7 && dry >= plain && oil > plain, "dry {dry} plain {plain} wet {wet} oil {oil}");
+    // The seconds until half of it is gone, 20 at the most.
+    let half = |deeds: &[Deed]| {
+        let mut w = room(ThingKind::Crate);
+        does(&mut w, deeds);
+        w.lab_light(AT.0, AT.1);
+        (0..200).find(|_| { go(&mut w, 0.1); w.props.first().is_none_or(|p| p.body.left * 2 < p.body.skin.len() as u32) }).map_or(20., |n| n as f32 * 0.1)
+    };
+    let (dry, plain, wet, oil) = (half(&[Deed::Dry]), half(&[]), half(&[Deed::Soak(Stuff::Water)]), half(&[Deed::Soak(Stuff::Oil)]));
+    println!("burnt away by half after: dry {dry:.1} s, plain {plain:.1} s, wet {wet:.1} s, oil {oil:.1} s");
+    assert!(wet > plain * 2. && dry < plain && oil < plain, "dry {dry} plain {plain} wet {wet} oil {oil}");
 }
 #[test]
 fn it_dries_from_where_it_is_wet_and_then_nothing_is_kept() {
