@@ -1,0 +1,123 @@
+//! Roots are wood that is alive: water goes up them, and what becomes of them follows from that.
+
+use gem_core::map::*;
+use gem_core::roots::Run;
+use gem_core::{Input, World};
+use gem_matter::roots::LENGTHS;
+use gem_matter::{Figure, Stuff};
+
+fn room() -> World { World::lab_roots(5) }
+fn wait(w: &mut World, secs: f32) { for _ in 0..(secs * 60.) as usize { w.player.lives = 9; w.step(&Input::default()); } }
+/// One with its foot in the floor and something growing on from it.
+fn rooted(w: &World) -> usize {
+    (0..w.roots.runs.len()).find(|i| { let r = &w.roots.runs[*i]; r.up.is_none() && r.way[0].at.2 < 0.2 && r.f != Figure::Rootlet && w.roots.runs.iter().any(|c| c.up == Some((*i as u32, LENGTHS as u8 - 1))) }).expect("a root out of the floor")
+}
+fn next(w: &World, i: usize) -> usize { w.roots.runs.iter().position(|c| c.up == Some((i as u32, LENGTHS as u8 - 1))).expect("it goes on") }
+fn whole(r: &Run) -> bool { r.body.skin.is_empty() || r.body.left as usize == r.body.skin.len() }
+/// Cuts it through a little over its foot.
+fn cut(w: &mut World, i: usize) { for _ in 0..12 { if w.roots.runs[i].body.skin.is_empty() || w.lab_root_share(i, 1) > 0. { w.lab_root_cut(i, 1); } } }
+
+#[test]
+fn roots_lie_on_stone_and_keep_out_of_the_way() {
+    for seed in 1..20 {
+        let w = World::lab_roots(seed);
+        assert!(w.roots.runs.len() > 20, "seed {seed}: only {}", w.roots.runs.len());
+        for (i, r) in w.roots.runs.iter().enumerate() {
+            for b in &r.way {
+                assert!([b.at.0, b.at.1, b.at.2].iter().all(|v| v.is_finite()) && b.at.2 < 3.1 && b.at.2 > -0.3, "seed {seed} run {i}: {b:?}");
+                // Never out in the room at the height of a head, but close to a wall or up under the roof.
+                let wall = [(0.35, 0.), (-0.35, 0.), (0., 0.35), (0., -0.35)].iter().any(|o| !w.floor.tile(b.at.0 + o.0, b.at.1 + o.1).open());
+                assert!(wall || b.at.2 > 1.7, "seed {seed} run {i} stands in the way: {b:?}");
+            }
+            for l in r.way.windows(2) { let d = (l[1].at - l[0].at).len(); assert!((0.02..0.3).contains(&d), "seed {seed} run {i}: a length of {d}"); }
+            if let Some((u, k)) = r.up { let p = w.roots.runs[u as usize].way[k as usize + (k as usize == LENGTHS - 1) as usize].at; assert!((p - r.way[0].at).len() < 0.35, "seed {seed} run {i} hangs on nothing"); }
+        }
+    }
+}
+
+#[test]
+fn the_same_seed_has_the_same_roots_and_at_rest_they_cost_nothing() {
+    let (a, mut b) = (room(), room());
+    let ways = |w: &World| format!("{:?}", w.roots.runs.iter().map(|r| (r.f, r.way)).collect::<Vec<_>>());
+    assert_eq!(ways(&a), ways(&b));
+    wait(&mut b, 3.);
+    assert!(b.roots.busy() == 0 && b.roots.runs.iter().all(|r| r.body.skin.is_empty()), "{} are awake", b.roots.busy());
+}
+
+#[test]
+fn cut_at_its_foot_it_bleeds_withers_and_comes_down() {
+    let mut w = room();
+    let i = rooted(&w);
+    let n = next(&w, i);
+    cut(&mut w, i);
+    assert!(w.pools.cells.iter().any(|c| c.stuff == Stuff::Sap), "nothing ran out of it");
+    assert!(!w.roots.runs[n].gone && whole(&w.roots.runs[n]), "what is over the cut is still on the wall");
+    let was = w.roots.runs[n].sap[0];
+    wait(&mut w, 12.);
+    assert!(w.roots.runs[n].sap[0] < was - 0.2, "it still drinks: {}", w.roots.runs[n].sap[0]);
+    let mut fell = 0;
+    for _ in 0..90 { wait(&mut w, 1.); fell = fell.max(w.lost.len()); if w.roots.runs[n].gone { break; } }
+    assert!(w.roots.runs[n].gone && fell > 0, "{} of it is left, {fell} pieces came down", w.roots.runs[n].body.left);
+}
+
+#[test]
+fn only_water_makes_it_swell_and_heal() {
+    let grown = |wet: bool| {
+        let mut w = room();
+        let i = rooted(&w);
+        w.lab_root_cut(i, 3);
+        let had = w.roots.runs[i].body.left;
+        assert!((had as usize) < w.roots.runs[i].body.skin.len());
+        let (at, out) = (w.roots.runs[i].way[0].at, w.roots.runs[i].way[0].out);
+        for _ in 0..30 { if wet { w.lab_pour(Stuff::Water, at.0 + out.0 * 0.2, at.1 + out.1 * 0.2); } wait(&mut w, 1.); }
+        (w.roots.runs[i].sap[0], w.roots.runs[i].body.left as i32 - had as i32)
+    };
+    let (dry, wet) = (grown(false), grown(true));
+    assert!(wet.0 > 0.9 && wet.1 > 0, "watered: {wet:?}");
+    assert!(dry.0 < 0.8 && dry.1 <= 0, "not watered: {dry:?}");
+}
+
+#[test]
+fn a_dry_one_burns_along_its_length_and_a_wet_one_hardly() {
+    let burnt = |sap: f32| {
+        let mut w = room();
+        let i = rooted(&w);
+        for r in &mut w.roots.runs { r.sap = [sap; LENGTHS]; }
+        w.lab_root_light(i, 1);
+        let mut far = 0;
+        for _ in 0..24 { wait(&mut w, 0.5); let r = &w.roots.runs[i]; for k in 0..LENGTHS { if w.lab_root_share(i, k) < 0.9 && !r.body.skin.is_empty() { far = far.max(k); } } }
+        far
+    };
+    let (dry, wet) = (burnt(0.2), burnt(0.7));
+    assert!(dry >= LENGTHS - 2, "it went out at length {dry}");
+    assert!(wet < dry, "wet {wet}, dry {dry}");
+}
+
+#[test]
+fn frozen_it_snaps_at_one_blow() {
+    let left = |cold: f32| { let mut w = room(); let i = rooted(&w); w.roots.runs[i].cold = [cold; LENGTHS]; w.lab_root_cut(i, 4); w.lab_root_share(i, 4) };
+    assert!(left(1.) < 0.1 && left(0.) > left(1.) + 0.15, "{} frozen, {} not", left(1.), left(0.));
+}
+
+#[test]
+fn poison_goes_up_it_and_kills_it() {
+    let mut w = room();
+    let i = rooted(&w);
+    let n = next(&w, i);
+    let (at, out) = (w.roots.runs[i].way[0].at, w.roots.runs[i].way[0].out);
+    for _ in 0..25 { w.lab_pour(Stuff::Bile, at.0 + out.0 * 0.2, at.1 + out.1 * 0.2); wait(&mut w, 1.); }
+    assert!(w.roots.runs[i].bad[7] > 0.3, "{:?}", w.roots.runs[i].bad);
+    assert!(w.roots.runs[n].bad[0] > 0.1, "it goes on into the next");
+    wait(&mut w, 30.);
+    assert!(w.roots.runs[i].sap[6] < 0.4, "{:?}", w.roots.runs[i].sap);
+}
+
+#[test]
+fn a_vine_falls_with_what_it_hung_on() {
+    let mut w = (1..40).map(World::lab_roots).find(|w| w.roots.runs.iter().any(|r| r.f == Figure::Vine)).expect("a vine somewhere");
+    let v = w.roots.runs.iter().position(|r| r.f == Figure::Vine).unwrap();
+    let (up, k) = w.roots.runs[v].up.unwrap();
+    for _ in 0..14 { w.lab_root_cut(up as usize, k as usize); }
+    wait(&mut w, 2.);
+    assert!(w.roots.runs[v].gone, "it hangs in the air");
+}

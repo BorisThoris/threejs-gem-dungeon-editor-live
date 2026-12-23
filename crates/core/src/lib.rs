@@ -32,6 +32,7 @@ pub mod rng;
 pub mod past;
 pub mod place;
 pub mod props;
+pub mod roots;
 pub mod salvage;
 mod save;
 pub mod scene;

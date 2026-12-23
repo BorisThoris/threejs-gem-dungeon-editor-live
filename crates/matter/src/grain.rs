@@ -154,7 +154,7 @@ pub fn blueprint(f: Figure) -> Blueprint {
 }
 
 /// Stone all the way through: broken, it shows more of itself and not that it was a shell.
-pub fn solid(f: Figure) -> bool { matches!(f, Figure::Pillar | Figure::Statue) }
+pub fn solid(f: Figure) -> bool { matches!(f, Figure::Pillar | Figure::Statue) || crate::roots::is_run(f) }
 /// How much further apart the grains inside are than those on the face: near enough to be neighbours.
 const CORE: f32 = 1.68;
 /// Grains inside what is solid, in even rows shifted by half, coloured as stone is where nobody has touched it.
@@ -171,7 +171,7 @@ fn fill(m: &Model, all: &[u16], k: f32, gap: f32, first: &[usize], slots: &mut V
         let p = &m.prims[id as usize];
         let (part, own) = place(p, first[id as usize], p.r.back(at - p.t));
         // Paler than the face, which is dark with handling, and no two grains of it quite alike.
-        let ramp = p.mat.ramp;
+        let ramp = if p.mat.stuff == Some(Stuff::Bark) { WOOD } else { p.mat.ramp };
         let light = (ramp.len() as f32 * 0.62 + hash2(x + 40 * z, y, 7) * 1.6 - 0.8).clamp(0., ramp.len() as f32 - 1.) as usize;
         slots.push(Slot { part, at: own * k, normal: V::default(), rgb: bytes(ramp[light]), stuff: stuff_of(ramp).unwrap_or(Stuff::Stone), glow: 0, zone: p.zone, worn: false, over: p.over, core: true });
         spots.push(at);

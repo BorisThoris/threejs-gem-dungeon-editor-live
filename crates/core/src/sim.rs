@@ -92,7 +92,7 @@ impl World {
         };
         let mut w = World {
             seed, cycle: 0, delver, floor, depth: 1, phase: Phase::Play, phase_t: 0., time: 0., dwell: 0.,
-            player, grains: vec![], fires: vec![], building: Default::default(), pools: Default::default(), props: vec![], lost: vec![], stores: vec![], met: 0, growth: Default::default(), mobs: vec![], lights: vec![], secrets: Default::default(), alarm: 0., heat: 0., warden_says: "", toll: 0, prompt: None, notice: String::new(), notice_at: -99.,
+            player, grains: vec![], fires: vec![], building: Default::default(), pools: Default::default(), props: vec![], lost: vec![], stores: vec![], met: 0, growth: Default::default(), roots: Default::default(), mobs: vec![], lights: vec![], secrets: Default::default(), alarm: 0., heat: 0., warden_says: "", toll: 0, prompt: None, notice: String::new(), notice_at: -99.,
             mapped: false, lore: lore_for(seed), arena: None, boss: None, memory: None, stats: Stats::default(), ended_by: "", deeds: vec![], events: vec![], tread: Default::default(), traces: Default::default(), smoke: Default::default(), ways: Default::default(), sim: Hidden::default(),
         };
         w.sim.lore_seed = seed;
@@ -158,6 +158,7 @@ impl World {
             self.spawn(kind, s.x, s.y).clad = clad;
         }
         self.growth = crate::wet::Pools::dry(&self.floor, self.growth.rev);
+        self.roots = Default::default();
         self.stores_fill();
         self.lay_out();
         self.growth_lay();
@@ -556,6 +557,8 @@ impl World {
         if shove && !any && !self.shard_shoved(reach.min(1.4)) { self.heaves(reach); }
         // What lies there is cut where it is looked at.
         if !shove && !any { if let Some((k, _)) = self.shard_ahead(face, reach.min(crate::tuning::building::WALL_REACH)) { let cut = self.aimed(face, thrust); self.shard_cut(k, damage, face, cut); (any, stopped) = (true, true); } }
+        // What grows over a wall is met before the wall is.
+        if !shove && !stopped { if let Some((i, k, _)) = self.root_ahead(face, reach.min(crate::tuning::building::WALL_REACH), crate::tuning::roots::NEAR) { let cut = self.aimed(face, thrust); self.root_struck(i, k, damage, face, cut, lit); (any, stopped) = (true, true); } }
         if !stopped && !shove { any |= self.hew(damage, reach.min(WALL_REACH), thrust); }
         if !shove { self.growth_cut(reach, arc.to_radians()); }
         if any { self.noise(x, y, noise::HIT, true); }
@@ -594,6 +597,7 @@ impl World {
             }
             let shard = if mob.is_none() && thing.is_none() { self.shard_ahead(a, far) } else { None };
             if let Some((k, d)) = shard { let h = (EYE_H - 0.1 + self.sim.pitch.tan() * d).clamp(0.05, 2.5); self.events.push(Event { kind: Ev::Puff, x: x + dx * d, y: y + dy * d, n: 1., h, ..Default::default() }); let cut = self.aimed(a, true); self.shard_cut(k, w.damage, a, cut); continue; }
+            if mob.is_none() && thing.is_none() && let Some((i, k, d)) = self.root_ahead(a, far + 0.15, 0.04) { let h = (EYE_H - 0.1 + self.sim.pitch.tan() * d).clamp(0.05, 2.9); self.events.push(Event { kind: Ev::Puff, x: x + dx * d, y: y + dy * d, n: 1., h, ..Default::default() }); let cut = self.aimed(a, true); self.root_struck(i, k, w.damage, a, cut, false); continue; }
             if mob.is_none() && thing.is_none() { if let Some((fx, fy)) = self.floor_ahead(w.reach) { self.shatter(fx, fy, crate::tuning::heat::BALL_CRACKS); } }
             if let Some(i) = mob { let cut = self.aimed(a, true); self.wound(&mut mobs[i], w.damage, a, if w.balls > 1 { 0.14 } else { 0.4 }, cut); }
             else if let Some(i) = thing { if takes_blows(self.floor.things[i].kind) { let cut = self.aimed(a, true); self.chip(i, w.damage, a, cut); } else { self.spill(i, a); } }
@@ -1286,6 +1290,7 @@ impl World {
         self.mobs = mobs;
         self.crown_blasted(x, y);
         self.shards_blown(x, y, BOMB_RADIUS);
+        self.root_blown(x, y, BOMB_RADIUS);
         for i in 0..self.floor.things.len() {
             let t = &self.floor.things[i];
             let d = (t.x - x).hypot(t.y - y);
@@ -1418,6 +1423,7 @@ impl World {
             out.push(Light { x: m.x, y: m.y, h, radius, kind });
         }
         self.growth_lights(&mut out);
+        self.root_lights(&mut out);
         // How lit the delver is: their own lamp, and whatever else reaches them.
         let lamp = if self.player.lamp_up && time >= self.player.gloom_until { 0.35 + 0.5 * (self.player.sees / BANDS[0].sees) } else { 0.1 };
         let around = out.iter().filter(|l| !matches!(l.kind, LightKind::Lamp | LightKind::Warden | LightKind::Moth)).map(|l| (l, (l.x - px).hypot(l.y - py))).filter(|(l, d)| *d < l.radius && clear(&self.floor, l.x, l.y, px, py, true)).map(|(l, d)| 1. - d / l.radius).fold(0., f32::max);

@@ -55,6 +55,8 @@ impl Stuff {
             Stuff::Ash | Stuff::Ember => const { &row(0.15, 4., 1., 1., Gives) },
             Stuff::Slag => const { &row(2., 2., 1., 1., Gives) },
             Stuff::Water | Stuff::Blood | Stuff::Oil | Stuff::Bile => const { &row(0.4, 1., 1., 1., Gives) },
+            Stuff::Bark => const { &row(0.3, 300., 120., 0.35, Splinters) },
+            Stuff::Sap => const { &row(0.4, 1., 1., 1., Gives) },
             Stuff::Tallow => const { &row(0.4, 20., 8., 0.1, Gives) },
         }
     }

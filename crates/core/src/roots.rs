@@ -1,0 +1,440 @@
+//! Roots. Each is runs of wood in bark (`gem_matter::roots`), one following the other, grown fast to the stone they lie on. Water
+//! goes up them from the foot, a length at a time, and everything else about them follows from that: what gets none dries,
+//! shrinks, grows brittle, lets go of the wall and comes down; what has plenty swells, hardly burns and heals. Poison goes
+//! the same way as water does. A run nobody has touched has no body, and one in which nothing is going on is not looked at.
+
+mod lay;
+
+use crate::blame::Spark;
+use crate::ether::{Blow, Body, Cut, Grain, lean};
+use crate::map::*;
+use crate::rng::Rng;
+use crate::state::*;
+use crate::tuning::roots::*;
+use crate::tuning::{DT, EYE_H, noise};
+use gem_matter::bank::ALIGHT;
+use gem_matter::roots::{Bead, LENGTHS, girth, lay, lengths};
+use gem_matter::{Figure, NONE, Part, Stuff, V, plan};
+
+#[derive(Clone, Debug)]
+pub struct Run {
+    pub f: Figure, /// Its path, heights over `ground`.
+    pub way: [Bead; LENGTHS + 1], pub ground: f32, pub room: i16,
+    /// The run it grows out of, and from which length of that. None: its foot is in the earth.
+    pub up: Option<(u32, u8)>, /// The lengths that are grown to the stone, a bit each.
+    pub grips: u8, pub body: Body,
+    /// How full of water each length is, how bad that is, and how frozen: 0 to 1.
+    pub sap: [f32; LENGTHS], pub bad: [f32; LENGTHS], pub cold: [f32; LENGTHS],
+    /// The lengths that hang together with its foot; what the skin of each was last coloured for.
+    joined: u8, shown: [u8; LENGTHS],
+    pub gone: bool, awake: bool, /// How it swings, if it hangs: how far to each side, and how fast.
+    pub sway: (f32, f32), pull: (f32, f32),
+}
+impl Run {
+    fn new(f: Figure, way: [Bead; LENGTHS + 1], up: Option<(u32, u8)>, room: i16, ground: f32, grips: u8) -> Run {
+        Run { f, way, ground, room, up, grips, body: Body::default(), sap: [DAMP; LENGTHS], bad: [0.; LENGTHS], cold: [0.; LENGTHS], joined: 0xff, shown: [0; LENGTHS], gone: false, awake: false, sway: (0., 0.), pull: (0., 0.) }
+    }
+    pub fn mid(&self) -> V { self.way[LENGTHS / 2].at }
+    /// It is held only at its foot.
+    fn hangs(&self) -> bool { self.grips == 0 && self.f == Figure::Vine }
+    /// Where every part of it is, heights over its ground: swollen or shrunk as it is, and swung as it swings.
+    pub fn pose(&self, parts: &mut Vec<Part>) {
+        let mut way = self.way;
+        for (k, b) in way.iter_mut().enumerate() {
+            // The mean of the lengths on either side.
+            let s = (self.sap[k.min(LENGTHS - 1)] + self.sap[k.saturating_sub(1)]) * 0.5;
+            b.thick *= if s < DAMP { 1. - SHRINKS * (1. - s / DAMP) } else { 1. + SWELLS * (s - DAMP) / (FULL - DAMP) };
+            let u = k as f32 / LENGTHS as f32;
+            (b.at.0, b.at.1) = (b.at.0 + self.sway.0 * u * u, b.at.1 + self.sway.1 * u * u);
+        }
+        lay(self.f, &way, parts);
+    }
+    fn alight(&self) -> bool { self.body.hot > 0 }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Roots { pub runs: Vec<Run>, /// How many tiles had been opened when the walls behind them were last looked at.
+    opened: usize, /// Which of them are not at rest.
+    awake: Vec<u32> }
+impl Roots {
+    fn add(&mut self, r: Run) -> u32 { self.runs.push(r); self.runs.len() as u32 - 1 }
+    fn wake(&mut self, i: usize) { if !self.runs[i].awake && !self.runs[i].gone { self.runs[i].awake = true; self.awake.push(i as u32); } }
+    /// How many are being looked at: none, where nobody has done anything.
+    pub fn busy(&self) -> usize { self.awake.len() }
+}
+
+/// What a length looks like: fresh, going dry, poisoned, frozen. Only a few steps of each, so that it is seldom painted.
+fn looks(sap: f32, bad: f32, cold: f32) -> u8 { let q = |v: f32| (v.clamp(0., 1.) * 3.99) as u8; q(1. - sap / DAMP) | q(bad) << 2 | q(cold) << 4 }
+fn coloured(own: [u8; 3], look: u8) -> [u8; 3] {
+    let k = |s: u8| (look >> s & 3) as f32 / 3.;
+    let mut c = own.map(|c| c as f32);
+    let grey = c[0] * 0.35 + c[1] * 0.45 + c[2] * 0.2;
+    let mut to = |by: f32, want: [f32; 3]| for i in 0..3 { c[i] += (want[i] - c[i]) * by; };
+    to(k(0) * 0.7, [grey * 1.22 + 16., grey * 1.14 + 12., grey + 10.]);
+    to(k(2) * 0.6, [grey * 0.75 + 10., grey * 1.25 + 26., grey * 0.4]);
+    to(k(4) * 0.62, [grey * 0.5 + 100., grey * 0.5 + 124., grey * 0.5 + 142.]);
+    c.map(|c| c.clamp(0., 255.) as u8)
+}
+
+impl World {
+    /// The lab's: roots over every wall there is.
+    pub fn roots_lab(&mut self) { let mut r = Roots::default(); let mut d = Rng::named(self.seed, "roots"); r.overrun(&self.floor, &mut d, 0, 1.); r.opened = self.floor.opened.len(); self.roots = r; }
+
+    /// The nearest point of a living root to a place by the floor.
+    pub fn root_near(&self, x: f32, y: f32, within: f32) -> Option<(f32, f32, f32)> {
+        self.roots.runs.iter().filter(|r| !r.gone).flat_map(|r| r.way.iter().zip(r.sap.iter().chain([&r.sap[LENGTHS - 1]])).filter(|b| *b.1 > DRY).map(|b| b.0.at))
+            .filter(|p| p.2 < 0.6).map(|p| ((p.0 - x).hypot(p.1 - y), p)).filter(|p| p.0 < within).min_by(|a, b| a.0.total_cmp(&b.0)).map(|p| (p.1.0, p.1.1, p.1.2))
+    }
+    fn root_body(&mut self, i: usize) { let r = &mut self.roots.runs[i]; if r.body.skin.is_empty() { r.body = Body::of(r.f, true, r.body.rev); } }
+
+    // ------------------------------------------------------------ blows
+    /// The run that a line from the eye comes nearest to within `reach`, which of its lengths, and how far off that is.
+    pub(crate) fn root_ahead(&self, angle: f32, reach: f32, near: f32) -> Option<(usize, usize, f32)> {
+        let (up, flat) = self.sim.pitch.sin_cos();
+        let (eye, dir) = (V(self.player.x, self.player.y, EYE_H - 0.1), V(angle.cos() * flat, angle.sin() * flat, up));
+        let mut best: Option<(f32, usize, usize, f32)> = None;
+        for (i, r) in self.roots.runs.iter().enumerate().filter(|(_, r)| !r.gone) {
+            let m = r.mid();
+            if (m.0 - eye.0).hypot(m.1 - eye.1) > reach + 1. { continue; }
+            for k in 0..LENGTHS {
+                if self.root_lost(i, k) { continue; }
+                let d = (r.way[k].at + r.way[k + 1].at) * 0.5 - eye;
+                let along = d.dot(dir);
+                if along < 0. || along > reach { continue; }
+                let off = (d - dir * along).len() - girth(r.f) * r.way[k].thick;
+                // The nearer to where one looks, and then the nearer.
+                let v = off.max(0.) * 3. + along * 0.2;
+                if off < near && best.is_none_or(|b| v < b.0) { best = Some((v, i, k, along)); }
+            }
+        }
+        best.map(|b| (b.1, b.2, b.3))
+    }
+    /// Next to nothing is left of one of its lengths.
+    fn root_lost(&self, i: usize, k: usize) -> bool { let r = &self.roots.runs[i]; r.gone || !r.body.skin.is_empty() && share(r, k) < GAP }
+
+    /// A blow lands on length `k` of a run.
+    pub(crate) fn root_struck(&mut self, i: usize, k: usize, damage: i32, angle: f32, cut: Cut, lit: bool) {
+        self.root_body(i);
+        self.roots.wake(i);
+        let mut b = std::mem::take(&mut self.roots.runs[i].body);
+        let r = &self.roots.runs[i];
+        let (f, at, sap, bad, cold) = (r.f, r.way[k].at, r.sap[k], r.bad[k], r.cold[k]);
+        let brittle = if cold > FROZEN { FROZEN_BITE } else if sap < DRY { DRY_BITE } else { 1. };
+        r.pose(&mut self.sim.pose);
+        // What gets the blow is where it was aimed: the cut goes through the middle of that length.
+        let mid = (r.way[k].at + r.way[k + 1].at) * 0.5;
+        let cut = match cut { Cut::Blade { eye, normal } => { let d = (mid - eye).norm(); Cut::Blade { eye: mid - d * 0.3, normal: (normal - d * d.dot(normal)).norm() } } Cut::Ball { eye, .. } => Cut::Ball { eye, dir: (mid - eye).norm() }, c => c };
+        let share = (damage as f32 * BITE * brittle * b.skin.len() as f32 / b.left.max(1) as f32).min(1.);
+        let push = (angle.cos(), angle.sin());
+        self.carve(f, &mut b, &Blow { share, cut, push, at, iron: false, built: true, apart: true, weight: damage, who: None }, |_| false);
+        if lit && sap < BURNS { let of = lengths(f); for (j, s) in plan(f).slots.iter().enumerate() { if of[s.part as usize] as usize == k && b.skin[j].held && b.skin[j].heat <= ALIGHT && j % 3 == 0 { b.light(j); } } }
+        self.roots.runs[i].body = b;
+        self.root_bleeds(i, k, at, sap, bad, cold);
+        let r = &mut self.roots.runs[i];
+        if r.hangs() { r.pull = (r.pull.0 + push.0 * 1.6, r.pull.1 + push.1 * 1.6); }
+        self.root_parts(i, V(push.0, push.1, 0.));
+        self.noise(at.0, at.1, noise::HIT, true);
+    }
+    /// Water comes out where it is cut, and what was in it.
+    fn root_bleeds(&mut self, i: usize, k: usize, at: V, sap: f32, bad: f32, cold: f32) {
+        if sap < DRY || cold > FROZEN { return; }
+        let r = &mut self.roots.runs[i];
+        // A wide root holds more.
+        let much = BLEEDS * sap * (girth(r.f) * r.way[k].thick / 0.12).min(1.);
+        r.sap[k] = (sap - BLEEDS * sap).max(0.);
+        let stuff = if bad > KILLS { Stuff::Bile } else { Stuff::Sap };
+        let to = self.within(at.0 + r_out(&self.roots.runs[i], k).0 * 0.15, at.1 + r_out(&self.roots.runs[i], k).1 * 0.15);
+        self.pour(stuff, to.0, to.1, much * DROPS);
+        let rgb = stuff.row().flow.map_or([200, 140, 50], |f| f.rgb);
+        for j in 0..(much * 24.) as u32 { let a = j as f32 * 2.4; self.free(Grain::dust(to.0, to.1, at.2.max(0.05), (a.cos() * 0.5, a.sin() * 0.5, 0.4 + 0.1 * (j % 5) as f32), stuff, rgb)); }
+    }
+
+    /// What is held by nothing comes down: neither by its foot nor by stone it has grown to. And what still hangs together
+    /// with the foot is worked out again, for the water.
+    fn root_parts(&mut self, i: usize, push: V) {
+        if self.roots.runs[i].body.skin.is_empty() { self.root_body(i); }
+        let mut b = std::mem::take(&mut self.roots.runs[i].body);
+        let r = &self.roots.runs[i];
+        let (f, grips, foot) = (r.f, r.grips, self.root_foot(i));
+        let (of, p) = (lengths(f), plan(f));
+        let on = |j: usize| of[p.slots[j].part as usize] as usize;
+        r.pose(&mut self.sim.pose);
+        let frame = self.sim.pose[0].turn;
+        let frame = gem_matter::R(frame.0.norm(), frame.1.norm(), frame.2.norm());
+        let had = b.left;
+        self.comes_off(f, &mut b, frame, push, |j| grips >> on(j) & 1 == 1 || foot && on(j) == 0);
+        // What of it the water still reaches.
+        let mut seen = vec![false; b.skin.len()];
+        let mut todo: Vec<usize> = (0..b.skin.len()).filter(|j| b.skin[*j].held && on(*j) == 0).collect();
+        for j in &todo { seen[*j] = true; }
+        let mut n = [0u32; LENGTHS];
+        while let Some(j) = todo.pop() { n[on(j)] += 1; for q in p.near[j] { if q != NONE && b.skin[q as usize].held && !std::mem::replace(&mut seen[q as usize], true) { todo.push(q as usize); } } }
+        let mut all = [0u32; LENGTHS];
+        for j in 0..p.slots.len() { all[on(j)] += 1; }
+        let joined = (0..LENGTHS).fold(0u8, |m, k| m | ((n[k] as f32 > all[k] as f32 * GAP) as u8) << k);
+        let gone = b.left < (b.skin.len() / 24) as u32;
+        let r = &mut self.roots.runs[i];
+        r.body = b;
+        r.joined = joined;
+        r.gone = gone;
+        if gone || had != r.body.left { for c in 0..self.roots.runs.len() { if self.roots.runs[c].up.is_some_and(|u| u.0 == i as u32) { self.roots.wake(c); } } }
+    }
+    /// Whether its foot still has something to stand in: earth, or the run it grew out of.
+    fn root_foot(&self, i: usize) -> bool { self.roots.runs[i].up.is_none_or(|(u, k)| !self.root_lost(u as usize, k as usize)) }
+
+    // ------------------------------------------------------------ what comes to them
+    /// `secs` of cold at a point.
+    pub(crate) fn root_chill(&mut self, x: f32, y: f32, r: f32, secs: f32) {
+        for i in 0..self.roots.runs.len() {
+            let q = &mut self.roots.runs[i];
+            if q.gone { continue; }
+            let mut any = false;
+            for k in 0..LENGTHS { let p = q.way[k].at; if p.2 < 1.8 && (p.0 - x).hypot(p.1 - y) < r { q.cold[k] = (q.cold[k] + CHILLS * secs).min(1.); any = true; } }
+            if any { self.roots.wake(i); }
+        }
+    }
+    /// A blast tears at whatever is near it.
+    pub(crate) fn root_blown(&mut self, x: f32, y: f32, radius: f32) {
+        for i in 0..self.roots.runs.len() {
+            if self.roots.runs[i].gone { continue; }
+            let near = (0..LENGTHS).map(|k| { let p = self.roots.runs[i].way[k].at; ((p.0 - x).hypot(p.1 - y).hypot(p.2 - 0.3), k) }).min_by(|a, b| a.0.total_cmp(&b.0));
+            let Some((d, k)) = near.filter(|n| n.0 < radius) else { continue };
+            let p = self.roots.runs[i].way[k].at;
+            let eye = V(x, y, 0.3);
+            self.root_struck(i, k, ((1. - d / radius) * 9.).ceil() as i32, (p.1 - y).atan2(p.0 - x), Cut::Ball { eye, dir: (p - eye).norm() }, false);
+        }
+    }
+    /// Someone takes a bite: what of, if there is anything within `reach`.
+    pub fn root_bitten(&mut self, x: f32, y: f32, h: f32, reach: f32) -> Option<Stuff> {
+        let near = |r: &Run| (0..LENGTHS).map(|k| ((r.way[k].at - V(x, y, h)).len(), k)).min_by(|a, b| a.0.total_cmp(&b.0)).expect("it has lengths");
+        let (_, i, k) = (0..self.roots.runs.len()).filter(|i| !self.roots.runs[*i].gone).map(|i| { let n = near(&self.roots.runs[i]); (n.0, i, n.1) }).filter(|n| n.0 < reach && !self.root_lost(n.1, n.2)).min_by(|a, b| a.0.total_cmp(&b.0))?;
+        self.root_body(i);
+        self.roots.wake(i);
+        let r = &mut self.roots.runs[i];
+        let (of, p) = (lengths(r.f), plan(r.f));
+        let bits: Vec<usize> = (0..p.slots.len()).filter(|j| r.body.skin[*j].held && of[p.slots[*j].part as usize] as usize == k).take(4).collect();
+        let what = bits.first().map(|j| r.body.skin[*j].stuff);
+        for j in bits { r.body.drop(&p.slots[j], j); }
+        self.root_parts(i, V::default());
+        what
+    }
+
+    // ------------------------------------------------------------ living
+    pub(crate) fn roots_step(&mut self) {
+        if self.roots.runs.is_empty() { return; }
+        let beat = self.sim.beat;
+        // Walls that are not there any more hold nothing.
+        if self.roots.opened != self.floor.opened.len() { self.roots.opened = self.floor.opened.len(); self.roots_unwalled(); }
+        // What is at their feet, or beside them, now and then.
+        if beat.is_multiple_of(LOOKS) {
+            for f in 0..self.fires.len() {
+                let (x, y, heat) = { let f = &self.fires[f]; (f.x as f32 + 0.5, f.y as f32 + 0.5, f.heat) };
+                if heat > 0.35 { for i in 0..self.roots.runs.len() { if self.roots.runs[i].way.iter().any(|b| by_fire(b.at, x, y)) { self.roots.wake(i); } } }
+            }
+        }
+        if beat.is_multiple_of(LOOKS * 4) && !self.pools.cells.is_empty() { for i in 0..self.roots.runs.len() { if self.roots.runs[i].up.is_none() && !self.roots.runs[i].awake && self.root_stands_in(i).is_some() { self.roots.wake(i); } } }
+        let mut k = 0;
+        while k < self.roots.awake.len() {
+            let i = self.roots.awake[k] as usize;
+            self.root_swings(i);
+            if (beat.wrapping_add(i as u32)).is_multiple_of(LOOKS) && !self.root_look(i) { self.roots.runs[i].awake = false; self.roots.awake.swap_remove(k); continue; }
+            k += 1;
+        }
+    }
+    fn root_swings(&mut self, i: usize) {
+        let r = &mut self.roots.runs[i];
+        if !r.hangs() || (r.sway, r.pull) == ((0., 0.), (0., 0.)) { return; }
+        let go = |at: &mut f32, v: &mut f32| { *v += (-*at * 11. - *v * 0.9) * DT; *at = (*at + *v * DT).clamp(-0.6, 0.6); };
+        go(&mut r.sway.0, &mut r.pull.0);
+        go(&mut r.sway.1, &mut r.pull.1);
+        if r.sway.0.abs() + r.sway.1.abs() + r.pull.0.abs() + r.pull.1.abs() < 0.004 { (r.sway, r.pull) = ((0., 0.), (0., 0.)); }
+    }
+    /// What runs at its foot.
+    fn root_stands_in(&self, i: usize) -> Option<(Stuff, f32, f32)> {
+        let r = &self.roots.runs[i];
+        let b = &r.way[0];
+        if b.at.2 > 0.4 { return None; }
+        [0.12, 0.35].into_iter().map(|d| (b.at.0 + b.out.0 * d, b.at.1 + b.out.1 * d)).find_map(|(x, y)| self.pools.at(x, y).map(|p| (p.0, x, y)).or((self.floor.tile(x, y) == Tile::Water).then_some((Stuff::Water, x, y)))).filter(|s| matches!(s.0, Stuff::Water | Stuff::Bile | Stuff::Blood))
+    }
+    fn roots_unwalled(&mut self) {
+        for i in 0..self.roots.runs.len() {
+            let r = &self.roots.runs[i];
+            if r.gone || r.grips == 0 { continue; }
+            let holds = (0..LENGTHS).fold(0u8, |m, k| { let b = &r.way[k]; let stone = b.out.2.abs() > 0.5 || !self.floor.tile(b.at.0 - b.out.0 * 0.3, b.at.1 - b.out.1 * 0.3).open(); m | (stone as u8) << k });
+            if r.grips & holds != r.grips { self.roots.runs[i].grips &= holds; self.roots.wake(i); self.root_parts(i, V::default()); }
+        }
+    }
+
+    /// A fifth of a second in the life of a run. False when nothing is going on in it any more.
+    fn root_look(&mut self, i: usize) -> bool {
+        if self.roots.runs[i].gone { return false; }
+        let secs = LOOKS as f32 * DT;
+        // What there is to drink: at its foot, or in the run it grows out of.
+        let foot = self.root_foot(i);
+        let (mut wants, mut brings) = (DAMP, 0.);
+        if let Some((u, k)) = self.roots.runs[i].up { if foot { let u = &self.roots.runs[u as usize]; let on = u.joined >> k & 1 == 1; (wants, brings) = (if on { u.sap[k as usize] } else { 0. }, u.bad[k as usize]); } else { wants = 0.; } }
+        else if let Some((s, x, y)) = self.root_stands_in(i) {
+            wants = FULL;
+            if s == Stuff::Bile { brings = 1.; }
+            if self.roots.runs[i].sap[0] < 0.97 || s == Stuff::Bile { let c = self.pools.cell(x, y); self.pools.lift(c, DRINKS); }
+        }
+        let r = &mut self.roots.runs[i];
+        let (was_sap, was_bad, was_cold) = (r.sap, r.bad, r.cold);
+        for k in 0..LENGTHS {
+            let joined = r.joined >> k & 1 == 1 && (k > 0 || foot);
+            let (from, bad) = if k == 0 { (wants, brings) } else { (was_sap[k - 1], was_bad[k - 1]) };
+            // Poisoned right through, it draws nothing more. Frozen, nothing runs.
+            let to = if !joined || was_bad[k] > KILLS { 0. } else { from };
+            let by = if r.cold[k] > FROZEN { 0. } else if to > r.sap[k] { RISES } else if joined && was_bad[k] <= KILLS { RISES * 0.5 } else { DRIES * (1.6 - r.sap[k]) };
+            // What dries does so at an even pace, or it would never be done.
+            r.sap[k] = if by == DRIES * (1.6 - r.sap[k]) { (r.sap[k] - DRIES * secs).max(to) } else { r.sap[k] + (to - r.sap[k]) * (by * secs).min(1.) };
+            if joined && bad > r.bad[k] && r.cold[k] <= FROZEN { r.bad[k] += (bad - r.bad[k]) * (RISES * 0.6 * secs).min(1.); } else if bad < 0.05 && r.bad[k] <= KILLS { r.bad[k] = (r.bad[k] - MENDS * secs).max(0.); }
+            r.cold[k] = (r.cold[k] - THAWS * secs).max(0.);
+        }
+        self.root_burns(i, secs);
+        self.root_heals(i);
+        // What has dried right out lets go, a length at a time, and not all of them at once.
+        let r = &self.roots.runs[i];
+        let mut grips = r.grips;
+        for k in 0..LENGTHS { if r.sap[k] < LETS_GO * (0.4 + 0.6 * ((i * 7 + k * 3) % 5) as f32 / 4.) { grips &= !(1 << k); } }
+        let falls = grips != r.grips || self.root_foot(i) != foot || !foot && r.grips == 0;
+        self.roots.runs[i].grips = grips;
+        if falls { self.root_parts(i, V::default()); }
+        self.root_shows(i);
+        let r = &self.roots.runs[i];
+        let moves = |a: &[f32; LENGTHS], b: &[f32; LENGTHS]| a.iter().zip(b).any(|(a, b)| (a - b).abs() > 2e-4);
+        let changed = moves(&r.sap, &was_sap) || moves(&r.bad, &was_bad) || moves(&r.cold, &was_cold);
+        // What grows out of it feels that.
+        if changed { for c in 0..self.roots.runs.len() { if self.roots.runs[c].up.is_some_and(|u| u.0 == i as u32) { self.roots.wake(c); } } }
+        let r = &self.roots.runs[i];
+        let heals = !r.body.skin.is_empty() && (r.body.left as usize) < r.body.skin.len() && r.sap[0] > 0.9;
+        !r.gone && (changed || r.alight() || heals || r.sway != (0., 0.) || self.root_by_fire(i))
+    }
+    fn root_by_fire(&self, i: usize) -> bool { self.fires.iter().filter(|f| f.heat > 0.35).any(|f| self.roots.runs[i].way.iter().any(|b| by_fire(b.at, f.x as f32 + 0.5, f.y as f32 + 0.5))) }
+
+    /// Fire beside it, or on it: first the water goes out of a length, and then it takes.
+    fn root_burns(&mut self, i: usize, secs: f32) {
+        let fires: Vec<(f32, f32)> = self.fires.iter().filter(|f| f.heat > 0.35).map(|f| (f.x as f32 + 0.5, f.y as f32 + 0.5)).collect();
+        // It goes from a run to what grows out of it, and back.
+        let kin = |w: &World, k: usize| -> bool {
+            let r = &w.roots.runs[i];
+            k == 0 && r.up.is_some_and(|(u, at)| burning(&w.roots.runs[u as usize], at as usize))
+                || w.roots.awake.iter().any(|c| { let c = &w.roots.runs[*c as usize]; c.up == Some((i as u32, k as u8)) && burning(c, 0) })
+        };
+        let by: [bool; LENGTHS] = std::array::from_fn(|k| fires.iter().any(|f| by_fire(self.roots.runs[i].way[k].at, f.0, f.1)) || kin(self, k));
+        if !self.roots.runs[i].alight() && !by.contains(&true) { return; }
+        self.root_body(i);
+        let mut b = std::mem::take(&mut self.roots.runs[i].body);
+        let r = &self.roots.runs[i];
+        let (f, wet) = (r.f, r.sap);
+        let (p, of) = (plan(f), lengths(f));
+        let on = |j: usize| of[p.slots[j].part as usize] as usize;
+        // How much of each length is alight.
+        let (mut hot, mut held) = ([0u32; LENGTHS], [0u32; LENGTHS]);
+        for (j, s) in b.skin.iter().enumerate().filter(|s| s.1.held) { held[on(j)] += 1; hot[on(j)] += (s.heat > ALIGHT) as u32; }
+        let had = b.left;
+        let share: [f32; LENGTHS] = std::array::from_fn(|k| hot[k] as f32 / held[k].max(1) as f32);
+        for j in 0..b.skin.len() {
+            let s = b.skin[j];
+            if !s.held { continue; }
+            let k = on(j);
+            if s.heat <= ALIGHT { if by[k] && wet[k] < BURNS && self.rng().chance(0.05) { b.light(j); } continue; }
+            for q in p.near[j] {
+                let Some(o) = b.skin.get(q as usize).filter(|o| o.held && o.heat <= ALIGHT) else { continue };
+                if wet[on(q as usize)] < BURNS && self.rng().chance(SPREADS * o.stuff.row().tinder.max(0.3)) { b.light(q as usize); }
+            }
+            // The bark goes first, and the wood under it glows for a good while.
+            if self.rng().chance(if s.stuff == Stuff::Wood { WOOD_GOES } else { BARK_GOES }) { b.drop(&p.slots[j], j); for q in p.near[j] { b.singe(q as usize, 0.4); } }
+        }
+        let r = &mut self.roots.runs[i];
+        let mut hiss = None;
+        for k in 0..LENGTHS {
+            let near = share[k].max(share[k.saturating_sub(1)]).max(share[(k + 1).min(LENGTHS - 1)]);
+            let heat = if by[k] { 1f32 } else { 0. }.max((near * 2.).min(1.));
+            if heat > 0. { if r.sap[k] > BURNS { hiss = Some(r.way[k].at); } r.sap[k] = (r.sap[k] - STEAMS * heat * secs).max(0.); r.cold[k] = 0.; }
+        }
+        let burns = (0..LENGTHS).find(|k| share[*k] > 0.2).map(|k| r.way[k].at);
+        let fell = b.left != had;
+        r.body = b;
+        if let Some(h) = hiss && self.sim.beat % 60 < LOOKS { self.steam(h.0, h.1); }
+        // Down by the floor it is a fire like any other.
+        if let Some(q) = burns.filter(|q| q.2 < 0.35) && self.rng().chance(0.08) { let to = self.within(q.0, q.1); self.ignite_by(to.0, to.1, 0., Spark::Stray); }
+        if fell { self.root_parts(i, V::default()); }
+    }
+    /// One with all the water it can hold grows again what it has lost, from what is left outwards.
+    fn root_heals(&mut self, i: usize) {
+        let r = &self.roots.runs[i];
+        if r.body.skin.is_empty() || r.sap[0] < 0.9 || r.bad[0] > 0.05 || r.alight() || !self.root_foot(i) || r.body.left as usize == r.body.skin.len() { return; }
+        let (f, p) = (r.f, plan(r.f));
+        let of = lengths(f);
+        let on = |j: usize| of[p.slots[j].part as usize] as usize;
+        let mut gaps: Vec<usize> = (0..p.slots.len()).filter(|j| !r.body.skin[*j].held && p.near[*j].iter().any(|q| *q != NONE && r.body.skin[*q as usize].held && r.joined >> on(*q as usize) & 1 == 1)).collect();
+        gaps.sort_by_key(|j| (on(*j), *j));
+        gaps.truncate(GROWS);
+        let r = &mut self.roots.runs[i];
+        for j in &gaps { r.body.put(p, *j, lean(f).skin[*j]); if f != Figure::Vine { r.grips |= 1 << on(*j); } }
+        r.shown = [0; LENGTHS];
+        if !gaps.is_empty() { let (at, s) = (on(gaps[0]), r.sap[0]); r.sap[at] = r.sap[at].max(s * 0.8); self.root_parts(i, V::default()); }
+    }
+    /// Its skin says how it is.
+    fn root_shows(&mut self, i: usize) {
+        let r = &self.roots.runs[i];
+        let now: [u8; LENGTHS] = std::array::from_fn(|k| looks(r.sap[k], r.bad[k], r.cold[k]));
+        if now == r.shown || r.gone { return; }
+        self.root_body(i);
+        let r = &mut self.roots.runs[i];
+        let (p, of) = (plan(r.f), lengths(r.f));
+        for (j, s) in p.slots.iter().enumerate() {
+            let k = of[s.part as usize] as usize;
+            let was = r.body.skin[j];
+            // What is charred stays black.
+            if now[k] == r.shown[k] || !was.held || was.heat > 0 || was.rgb != coloured(s.rgb, r.shown[k]) { continue; }
+            r.body.becomes(j, s.stuff, coloured(s.rgb, now[k]));
+        }
+        r.shown = now;
+    }
+    /// Those that burn, as lights: the nearest few.
+    pub(crate) fn root_lights(&self, out: &mut Vec<Light>) {
+        let (px, py) = (self.player.x, self.player.y);
+        let mut near: Vec<(f32, Light)> = self.roots.awake.iter().map(|i| &self.roots.runs[*i as usize]).filter(|r| r.body.hot > 8 && !r.gone).map(|r| {
+            let k = (0..LENGTHS).find(|k| burning(r, *k)).unwrap_or(LENGTHS / 2);
+            let (p, o) = (r.way[k].at, r.way[k].out);
+            ((p.0 - px).hypot(p.1 - py), Light { x: p.0 + o.0 * 0.25, y: p.1 + o.1 * 0.25, h: p.2.clamp(0.2, 2.4), radius: 1.6 + (r.body.hot as f32 / 60.).min(1.6), kind: LightKind::Fire })
+        }).collect();
+        near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        out.extend(near.into_iter().take(LIGHTS).map(|n| n.1));
+    }
+}
+fn r_out(r: &Run, k: usize) -> V { r.way[k].out }
+fn by_fire(p: V, x: f32, y: f32) -> bool { p.2 < FIRE_H && (p.0 - x).hypot(p.1 - y) < FIRE_R }
+/// How much of one of its lengths is left.
+fn share(r: &Run, k: usize) -> f32 {
+    let (p, of) = (plan(r.f), lengths(r.f));
+    let (n, all) = p.slots.iter().zip(&r.body.skin).filter(|(s, _)| of[s.part as usize] as usize == k).fold((0, 0), |a, (_, s)| (a.0 + s.held as u32, a.1 + 1));
+    n as f32 / all.max(1) as f32
+}
+fn burning(r: &Run, k: usize) -> bool {
+    if r.body.hot == 0 { return false; }
+    let (p, of) = (plan(r.f), lengths(r.f));
+    p.slots.iter().zip(&r.body.skin).filter(|(s, k_)| of[s.part as usize] as usize == k && k_.heat > ALIGHT && k_.held).count() > 5
+}
+
+/// For the lab and its tests.
+impl World {
+    /// A blow on length `k` of a run, square across it.
+    pub fn lab_root_cut(&mut self, i: usize, k: usize) {
+        let r = &self.roots.runs[i];
+        let (a, b, o) = (r.way[k].at, r.way[k + 1].at, r.way[k].out);
+        let eye = (a + b) * 0.5 + o;
+        self.root_struck(i, k, 2, (-o.1).atan2(-o.0), Cut::Blade { eye, normal: (b - a).norm() }, false);
+    }
+    pub fn lab_root_share(&self, i: usize, k: usize) -> f32 { if self.roots.runs[i].body.skin.is_empty() { 1. } else { share(&self.roots.runs[i], k) } }
+    /// Sets light to a length of it.
+    pub fn lab_root_light(&mut self, i: usize, k: usize) {
+        self.root_body(i);
+        self.roots.wake(i);
+        let r = &mut self.roots.runs[i];
+        let (p, of) = (plan(r.f), lengths(r.f));
+        for (j, s) in p.slots.iter().enumerate() { if of[s.part as usize] as usize == k && r.body.skin[j].held && r.body.skin[j].heat <= ALIGHT { r.body.light(j); } }
+    }
+}

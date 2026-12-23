@@ -125,7 +125,8 @@ pub struct World {
     pub building: crate::building::Building, pub pools: crate::wet::Pools, pub props: Vec<crate::props::Prop>, pub lost: Vec<crate::lost::Lost>, /// What is held back behind gates.
     pub stores: Vec<crate::store::Store>, /// Rows of `gem_matter::MEETINGS` that have come about where the player could see it, a bit each.
     pub met: u64, /// What grows, in cells like the pools'.
-    pub growth: crate::wet::Pools,
+    pub growth: crate::wet::Pools, /// What creeps over the walls.
+    pub roots: crate::roots::Roots,
     pub player: Player, pub mobs: Vec<Mob>, /// Rebuilt every step.
     pub lights: Vec<Light>,
     pub alarm: f32, pub heat: f32,

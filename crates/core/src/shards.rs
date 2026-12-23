@@ -259,6 +259,14 @@ impl World {
         self.sim.pose = parts;
         fell as f32 > had as f32 * 0.25
     }
+    /// What is joined to nothing for which `held_by` is true comes away as pieces. `sim.pose` has it as it lies.
+    /// For now: fall6 has this in hand, and theirs takes the place of it.
+    pub(crate) fn comes_off(&mut self, f: Figure, b: &mut Body, frame: R, push: V, held_by: impl Fn(usize) -> bool) {
+        let parts = std::mem::take(&mut self.sim.pose);
+        let all: Vec<usize> = held(b).collect();
+        for heap in heaps(plan(f), &all) { if !heap.iter().any(|i| held_by(*i)) { self.sent(f, b, &parts, frame, &heap, push, 0); } }
+        self.sim.pose = parts;
+    }
     /// Whether what rests on a thing still has something under it: any of its top that is joined to its foot. What was not
     /// joined any more has gone already.
     pub(crate) fn bears(&self, f: Figure, b: &Body) -> bool { let (p, top) = (plan(f), plan(f).size.1 - GRAIN * 3.); held(b).any(|i| spot(p, &self.sim.pose, i).2 > top) }

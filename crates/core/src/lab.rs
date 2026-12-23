@@ -48,6 +48,22 @@ impl World {
         w.sim.checkpoint.clear();
         w
     }
+    /// The same room built as the Moss is, with nothing in it but two braziers, and roots over its walls and roof.
+    pub fn lab_roots(seed: u32) -> World {
+        let mut f = Floor::lab(seed);
+        f.rooms[0].biome = Biome::Moss;
+        f.rooms[0].name = "The Root Room";
+        f.things.retain(|t| t.kind == ThingKind::Brazier);
+        for (i, t) in f.things.iter_mut().enumerate() { t.id = i; }
+        f.spawns.clear();
+        let mut w = World::lab_on(f);
+        w.roots_lab();
+        (w.player.lives, w.player.max_lives, w.player.charges) = (9, 9, 12);
+        w.player.weapons = crate::data::Weapon::ALL.to_vec();
+        w.player.face = -std::f32::consts::FRAC_PI_2;
+        w.sim.checkpoint.clear();
+        w
+    }
     /// A floor as it is when somebody first comes down to it.
     pub fn lab_on(f: Floor) -> World { let mut w = World::new(f.seed, crate::data::Delver::ALL[0]); w.depth = f.depth; w.open(f); w.sim.lab = true; w }
     /// A room made of something, off a floor the dungeon would really have, with nobody on it but who belongs there. Seeds are

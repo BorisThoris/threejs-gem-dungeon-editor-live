@@ -141,6 +141,8 @@ impl Grains {
     }
     /// The last of them is not seen above this height.
     pub fn trim(&mut self, h: f32) { if let Some(i) = self.items.last_mut() { i.cut = h; } }
+    /// The last of them reaches so far round its own middle, which is not where its first part is.
+    pub fn spans(&mut self, mid: V, r: f32) { if let Some(i) = self.items.last_mut() { (i.mid, i.r) = (mid, r); } }
     /// Anything else that moves.
     pub fn put(&mut self, p: Pose) {
         let from = self.parts.len() as u32;

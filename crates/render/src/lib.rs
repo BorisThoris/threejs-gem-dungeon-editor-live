@@ -19,6 +19,7 @@ mod look;
 mod marks;
 mod haze;
 mod pools;
+mod roots;
 mod scene;
 mod sky;
 
