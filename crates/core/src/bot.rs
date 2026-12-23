@@ -33,7 +33,7 @@ impl Bot {
         self.soft.clone_from(&self.walk);
         for t in f.things.iter().filter(|t| !t.gone) {
             let i = f.idx(t.x, t.y);
-            if matches!(t.kind, ThingKind::Spikes | ThingKind::Flag | ThingKind::Dart) || t.kind == ThingKind::Plate && t.puzzle == Puzzle::Memory { self.soft[i] = true; }
+            if crate::traps::live(t) || t.kind == ThingKind::Plate && t.puzzle == Puzzle::Memory { self.soft[i] = true; }
         }
         for t in &w.fires { self.soft[(t.y * f.w + t.x) as usize] = true; }
         for c in w.pools.cells.iter().filter(|c| gem_matter::bank::sears(c.stuff)) { let (x, y) = w.pools.spot(c.at); self.soft[f.idx(x, y)] = true; }
@@ -90,7 +90,7 @@ impl Bot {
     }
 
     fn leave(&mut self, w: &World) -> Option<Goal> {
-        let stairs = w.floor.things.iter().find(|t| t.kind == ThingKind::Stairs)?;
+        let stairs = w.floor.things.iter().find(|t| t.kind == ThingKind::Stairs && t.n < crate::ways::UP)?;
         let kept = w.mobs.iter().find(|m| m.kind == MobKind::Keeper && m.mode != Mode::Kneel);
         let Some(k) = kept else { return Some(Goal { what: What::Thing(stairs.id), x: stairs.x, y: stairs.y, near: 1.3 }) };
         if w.time < self.bombed { return Some(Goal { what: What::Wait, x: self.last.0, y: self.last.1, near: 99. }); }
