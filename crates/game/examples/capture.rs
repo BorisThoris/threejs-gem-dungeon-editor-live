@@ -274,7 +274,6 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "edge" => world.lab_edge(stuff(1)),
             "store" => world.lab_store(stuff(1), n(2) as u16),
             "device" => { s.device = *[Device::Keyboard, Device::Pad, Device::Touch].iter().find(|d| format!("{d:?}") == w[1]).expect("a device"); secs = 0.05; }
-            "use" => (secs, input.use_) = (0.3, true),
             "press" => {
                 let mut p = Press::default();
                 *match w[1] { "up" => &mut p.up, "down" => &mut p.down, "left" => &mut p.left, "right" => &mut p.right, "accept" => &mut p.accept, "back" => &mut p.back, "bag" => &mut p.inventory, o => panic!("no press called {o}") } = true;
