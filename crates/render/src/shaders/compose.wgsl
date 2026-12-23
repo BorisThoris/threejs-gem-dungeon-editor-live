@@ -4,15 +4,18 @@
 fn shown(px: vec2i, p: vec3f, color: vec4f, n: vec3f, away: f32, to_eye: vec3f, dots: f32) -> vec3f {
     var light = rolled(textureLoad(t2, px, 0).rgb * g.out_.y, 2.8, 2.8);
     // An eye takes for white what throws everything back, and sees only a tint of the lamp on it.
-    let white = white_of(color.rgb);
-    light = mix(light, vec3f(max(light.r, max(light.g, light.b))) * vec3f(1.0, 0.92, 0.80), 0.65 * white);
+    var white = 0.0;
+    if (ABOVE) {
+        white = white_of(color.rgb);
+        if (white > 0.0) { light = mix(light, vec3f(max(light.r, max(light.g, light.b))) * vec3f(1.0, 0.92, 0.80), 0.65 * white); }
+    }
     // Beyond the lamp: only enough to doubt what you see.
     let faint = g.amb.rgb * (0.6 + 0.4 * n.z + 0.35 * max(dot(n, to_eye), 0.0)) * exp(-away * g.amb.a);
     let day = daylight(p, n, faint);
+    var lamp = band(light * day.a, dots); var sky = day.rgb;
     // What is that bright is held back early, or all its hollows would drown in white.
-    var lamp = band(light * day.a, dots);
-    lamp = mix(lamp, rolled(lamp, 0.3, 0.6), white);
-    return color.rgb * (lamp + mix(day.rgb, rolled(day.rgb, 0.8, 0.5), white)) + color.rgb * glow_of(color.a) * 2.6;
+    if (white > 0.0) { lamp = mix(lamp, rolled(lamp, 0.3, 0.6), white); sky = mix(sky, rolled(sky, 0.8, 0.5), white); }
+    return color.rgb * (lamp + sky) + color.rgb * glow_of(color.a) * 2.6;
 }
 struct Glance { px: vec2i, p: vec3f, n: vec3f, away: f32, much: f32, }
 /// What a wet floor shows of the room above it: a short walk along the way out, through the picture itself. `much` is 0 if it

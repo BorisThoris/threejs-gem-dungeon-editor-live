@@ -23,14 +23,16 @@ struct Mid { @builtin(position) clip: vec4f, @location(0) @interpolate(flat, eit
     let wrap = 0.12;
     let own = textureLoad(t0, px, 0);
     // Into snow light goes some way and comes out on every side: how it stands to the lamp hardly matters.
-    let facing = mix(max((dot(n, l) + wrap) / (1.0 + wrap), 0.0), max((dot(n, l) + 0.4) / 1.4, 0.0), white_of(own.rgb));
+    let white = white_of(own.rgb);
+    var facing = max((dot(n, l) + wrap) / (1.0 + wrap), 0.0);
+    if (white > 0.0) { facing = mix(facing, max((dot(n, l) + 0.4) / 1.4, 0.0), white); }
     let gloss = gloss_of(own.a);
     if (facing <= 0.0 && gloss < 0.1) { discard; }
     // A soft edge: a few rays to different parts of the flame.
     let from_ = p + n * vec3f(0.1, 0.1, 0.02);
-    let across = normalize(vec2f(-to.y, to.x) + vec2f(1e-4, 0.0)) * abs(m.color.a) * (1.0 + 3.0 * white_of(own.rgb));
+    let across = normalize(vec2f(-to.y, to.x) + vec2f(1e-4, 0.0)) * abs(m.color.a) * (1.0 + 3.0 * white);
     // Light creeps on in snow, so no shadow on it has a sharp edge.
-    let shift = (bayer3(texel_of(p, n)) - 0.5) * white_of(own.rgb);
+    let shift = (bayer3(texel_of(p, n)) - 0.5) * white;
     let rays = i32(g.size.w);
     var open = 0.0;
     for (var k = 0; k < rays; k++) {
