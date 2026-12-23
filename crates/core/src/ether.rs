@@ -189,6 +189,16 @@ pub(crate) fn turned(spin: V) -> gem_matter::R {
 #[derive(Clone, Copy)]
 pub struct Crowd { x: f32, y: f32, n: u32, worth: f32, to: Option<(f32, f32)> }
 
+/// Somebody loose grains can climb onto now: its id and one, where it stands, and its place among the creatures.
+struct Taker { host: u32, x: f32, y: f32, i: usize }
+fn takers(mobs: &[Mob]) -> Vec<Taker> { mobs.iter().enumerate().filter(|(_, m)| m.h < 1.2 && !m.gone && m.mode != Mode::Dead && !m.whole() && !m.burning()).map(|(i, m)| Taker { host: m.id + 1, x: m.x, y: m.y, i }).collect() }
+impl Taker {
+    /// Whether a grain that is on its way here has arrived. The square says no to nearly all of them, with room to spare; the
+    /// rest are measured.
+    #[inline]
+    fn has(&self, g: &Grain) -> bool { let (dx, dy) = (self.x - g.x, self.y - g.y); self.host == g.host && dx * dx + dy * dy < 0.31 && dx.hypot(dy) < 0.55 }
+}
+
 /// How a blow meets a body, in the world: x east, y south, z up.
 #[derive(Clone, Copy, Debug)]
 pub enum Cut {
@@ -558,10 +568,20 @@ impl World {
             Part { at: p.at - turn.go(was), turn }
         }).collect();
         let (mut got, mut from, mut k) = (0f32, (0f32, 0f32, 0f32, 0f32), 0);
+        // Who has arrived is noticed on the way past, for `join`. What leaves is replaced by one that has not had its turn, so
+        // the places noted stay right.
+        let (open, mut feet) = (takers(&self.mobs), std::mem::take(&mut self.sim.feet));
+        feet.clear();
         while k < self.grains.len() {
             let think = (beat as usize + k) % 8 == 0;
             // Most of them lie there or creep, most of the time, and that must cost next to nothing.
-            if !think && matches!(self.grains[k].mind, Mind::Lie | Mind::Creep) { self.crawl(k, time); k += 1; continue; }
+            if !think && matches!(self.grains[k].mind, Mind::Lie | Mind::Creep) {
+                self.crawl(k, time);
+                let g = &self.grains[k];
+                if g.mind == Mind::Creep && open.iter().any(|o| o.has(g)) { feet.push(k as u32); }
+                k += 1;
+                continue;
+            }
             let mut g = self.grains[k];
             g.t += DT;
             let (dx, dy) = (g.x - px, g.y - py);
@@ -678,10 +698,11 @@ impl World {
                 let lies = g.mind == Mind::Lie && self.grains[k].mind != Mind::Lie;
                 self.grains[k] = g;
                 if lies { self.settle(k); }
+                if g.mind == Mind::Creep && open.iter().any(|o| o.has(&g)) { feet.push(k as u32); }
                 k += 1;
             }
         }
-        (self.sim.crowd, self.sim.spot) = (crowd, spot);
+        (self.sim.crowd, self.sim.spot, self.sim.feet) = (crowd, spot, feet);
         if pieces.iter().all(|p| p.done) { pieces.clear(); }
         self.sim.pieces = pieces;
         if got > 0. {
@@ -734,17 +755,16 @@ impl World {
     /// Grains that have reached a body find a place on it. Enough of them with nobody to go to make one.
     fn join(&mut self) {
         let mut mobs = std::mem::take(&mut self.mobs);
-        // Whoever can take any at all, asked once: most grains are on their way to one that is still far off.
-        let mut open: Vec<(u32, f32, f32, usize)> = mobs.iter().enumerate().filter(|(_, m)| m.h < 1.2 && !m.gone && m.mode != Mode::Dead && !m.whole() && !m.burning()).map(|(i, m)| (m.id + 1, m.x, m.y, i)).collect();
-        // So many find a place in a step; the others wait at its feet.
-        let (mut k, mut turns) = (0, JOIN_AT_ONCE);
-        while k < self.grains.len() && turns > 0 && !open.is_empty() {
-            let g = &self.grains[k];
-            if g.mind != Mind::Creep || g.host == 0 || g.pinned { k += 1; continue; }
-            // The square says no to nearly all of them, with room to spare; the rest are measured.
-            let at_its_feet = |o: &(u32, f32, f32, usize)| { let (dx, dy) = (o.1 - g.x, o.2 - g.y); o.0 == g.host && dx * dx + dy * dy < 0.31 && dx.hypot(dy) < 0.55 };
-            let Some(o) = open.iter().position(at_its_feet) else { k += 1; continue };
-            let (g, m) = (*g, &mut mobs[open[o].3]);
+        let mut open = takers(&mobs);
+        let feet = std::mem::take(&mut self.sim.feet);
+        // So many find a place in a step; the others wait at its feet. Where one leaves, the last of all comes to stand, and may
+        // want to climb too: so the same place is asked again.
+        let (mut next, mut turns) = (0, JOIN_AT_ONCE);
+        while turns > 0 && let Some(k) = feet.get(next).map(|k| *k as usize).filter(|k| *k < self.grains.len()) {
+            let g = self.grains[k];
+            let o = open.iter().position(|o| o.has(&g)).filter(|_| g.mind == Mind::Creep && g.host != 0 && !g.pinned);
+            let Some(o) = o else { next += 1; continue };
+            let m = &mut mobs[open[o].i];
             turns -= 1;
             let p = plan(m.figure());
             let n = p.slots.len();
@@ -752,7 +772,7 @@ impl World {
             // a body that is nearly whole it may take a few.
             let start = self.rng().int(0, n as i32 - 1) as usize;
             let gap = (0..n.min(512)).map(|i| (start + i * 7919) % n).filter(|i| !m.body.skin[*i].held).take(24).max_by_key(|i| if p.slots[*i].zone == Zone::Heart { 4 } else { 0 } + p.near[*i].iter().filter(|j| (**j as usize) < n && m.body.skin[**j as usize].held).count());
-            let Some(i) = gap else { k += 1; continue };
+            let Some(i) = gap else { next += 1; continue };
             m.body.take(p, i, &g);
             m.body.knit += 1;
             m.hp = m.hp.max((m.max_hp as f32 * m.mass()).floor() as i32);
@@ -760,6 +780,7 @@ impl World {
             if m.whole() { open.swap_remove(o); }
             self.grains.swap_remove(k);
         }
+        self.sim.feet = feet;
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
 

@@ -33,7 +33,8 @@ pub struct Hidden {
     pub heaps: Vec<u8>, pub crowd: Vec<ether::Crowd>, /// By tile: its place in `crowd` and one, and whether the player sees it (0 not asked, 1 no, 2 yes).
     pub spot: Vec<u16>, pub view: Vec<u8>, /// What the grains on their way to the purse come to.
     pub coming: f32, /// Cut off and still in the air.
-    pub pieces: Vec<ether::Piece>, /// Fires put out in this step, and when steam may hiss again.
+    pub pieces: Vec<ether::Piece>, /// Grains that `minds` has just seen at the feet of whoever they are going to.
+    pub feet: Vec<u32>, /// Fires put out in this step, and when steam may hiss again.
     pub doused: Vec<(i32, i32)>, pub hiss_at: f32, /// The floor below, being drawn, and what it is drawn from.
     pub below: Option<((u32, u32, Options), std::thread::JoinHandle<Floor>)>, pub beat: u32, pub sink: usize, pub pose: Vec<gem_matter::Part>, pub spare: [Vec<gem_matter::Part>; 2], pub cut: ether::Cutting,
 }
