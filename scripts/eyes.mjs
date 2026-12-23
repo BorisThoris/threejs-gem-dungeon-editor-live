@@ -26,6 +26,8 @@ const KEEP = process.env.GEM_EYES || path.join(os.homedir(), '.cache', 'gem-eyes
 const BASES = 6;
 const PROGRAM = `capture${process.platform === 'win32' ? '.exe' : ''}`;
 const BUILD = ['build', '-p', 'gem_dungeon', '--release', '--example', 'capture'];
+// A sheet must not keep everybody's builds waiting.
+process.env.MAGICK_THREAD_LIMIT ??= '2';
 const say = (s) => console.log(`[eyes] ${s}`);
 
 const args = process.argv.slice(2);
@@ -165,7 +167,7 @@ function folder(what) {
 }
 async function told(before, after, out) {
   const r = await compare(before, after, out);
-  console.log([r.text].flat().join("\n"));
+  console.log([r.text].flat().join('\n'));
   return r.differ ? 1 : 0;
 }
 
