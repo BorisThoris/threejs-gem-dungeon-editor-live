@@ -93,7 +93,7 @@ pub fn heard(w: &World, e: &Event) -> Option<f32> {
             let d = w.floor.doors.iter().find(|d| { let c = d.center(); (c.0 - e.x).hypot(c.1 - e.y) < 0.1 })?;
             let f = gem_core::doors::figure(&w.floor, d);
             let i = w.floor.idx(e.x, e.y);
-            let mass = plan(f).slots.iter().map(|s| s.stuff.weighs()).sum::<f32>() * d.tiles().len() as f32;
+            let mass = plan(f).slots.iter().map(|s| s.stuff.weighs()).sum::<f32>() * d.tiles().count() as f32;
             Touch { on: groan::mostly(f), by: gem_core::tread::faced(w.floor.built_at(i)), size: crate::heap::weighs(mass), force: 0.5, ..Touch::default() }
         }
         Ev::Hit => { let m = gem_core::blow::Met::of(e.cells)?; Touch { on: m.on, by: m.by, size: 0.4, force: m.force, ..Touch::default() } }
