@@ -108,6 +108,7 @@ impl World {
             let solid = if d.kind == DoorKind::Crack { SOLID } else { 0 };
             for (x, y) in d.tiles() { self.floor.flags[(y * self.floor.w + x) as usize] |= OPAQUE | solid; }
         } }
+        for k in 0..self.grains.len() { if self.grains[k].mind == ether::Mind::Reel { self.salvage(self.grains[k].stuff); } }
         let old = std::mem::take(&mut self.sim);
         // What was on its way arrives; what the Warden holds it goes on holding, for it goes down with you.
         let coming: f32 = self.grains.iter().filter(|g| g.mind == ether::Mind::Reel).map(|g| g.worth).sum();
@@ -455,12 +456,11 @@ impl World {
                     .min_by(|a, b| a.0.total_cmp(&b.0));
                 if let Some((_, a)) = near { self.player.face = a; }
             }
-            let heft = self.heft();
             let p = &mut self.player;
             p.act_t = 0.;
             self.sim.struck = false;
             if shove { p.act = Act::Shove; p.shove_at = time + SHOVE_WINDUP + SHOVE_RECOVERY; }
-            else { p.act = Act::Attack; p.ready_at = time + p.weapon.info().windup + p.weapon.info().recovery * heft; }
+            else { p.act = Act::Attack; p.ready_at = time + p.gear.bound.takes(p.weapon); }
         }
         let p = &self.player;
         let due = match p.act { Act::Attack => p.act_t >= p.weapon.info().windup, Act::Shove => p.act_t >= SHOVE_WINDUP, _ => false };
@@ -522,6 +522,7 @@ impl World {
         for i in 0..self.floor.things.len() {
             let t = &self.floor.things[i];
             let flame = is_alight(t);
+            let (tx, ty, hangs) = (t.x, t.y, !is_breakable(t.kind));
             if t.gone || !(flame || !shove && (is_breakable(t.kind) || lit && ether::flammable(t.kind))) { continue; }
             let (dx, dy) = (t.x - x, t.y - y);
             let a = dy.atan2(dx);
@@ -530,7 +531,8 @@ impl World {
             stopped |= !flame;
             if flame && shove { self.spill(i, a); }
             else if flame { fire = true; }
-            else if lit { let (tx, ty) = (t.x, t.y); self.ignite_by(tx, ty, 0., crate::blame::Spark::You); }
+            else if lit && (self.ignite_by(tx, ty, 0., crate::blame::Spark::You) || hangs) {}
+            // What does not take fire is struck like anything else.
             else { let cut = self.aimed(a, thrust); self.chip(i, damage, a, cut); }
         }
         if shove && !any { self.heaves(reach); }
@@ -1142,7 +1144,7 @@ impl World {
                     else if (was * 2.).floor() != (t.t * 2.).floor() { let n = t.t; self.emit(Ev::BombTick, x, y, n); }
                 }
                 Snare => {
-                    let caught = self.mobs.iter().position(|m| m.grounded() && m.kind != MobKind::Rat && (m.x - x).hypot(m.y - y) < 0.7);
+                    let caught = self.mobs.iter().position(|m| m.grounded() && !crate::appetite::small(m.kind) && (m.x - x).hypot(m.y - y) < 0.7);
                     if let Some(k) = caught {
                         self.floor.things[i].gone = true;
                         self.emit(Ev::SnareSprung, x, y, 0.);

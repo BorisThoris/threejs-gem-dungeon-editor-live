@@ -4,7 +4,7 @@
 
 use crate::ether::Grain;
 use crate::state::*;
-use crate::tuning::{building::WALL_STANDS, senses::*, wet::PROP_STANDS};
+use crate::tuning::{building::{DOOR_STANDS, WALL_STANDS}, senses::*, wet::PROP_STANDS};
 use gem_matter::{Act, Figure, Stuff, V, plan, pose};
 use std::sync::OnceLock;
 
@@ -66,7 +66,7 @@ impl World {
         for l in &self.building.leaves {
             let d = &self.floor.doors[l.door];
             let (x, y) = d.center();
-            if d.open == 0. { out.push(Strain { who: 0x2000 + l.door as u32, x, y, h: 1.8, stuff: mostly(crate::doors::figure(&self.floor, d)), gone: gone(l.body.left, l.body.skin.len(), PROP_STANDS) }); }
+            if d.open == 0. { out.push(Strain { who: 0x2000 + l.door as u32, x, y, h: 1.8, stuff: mostly(crate::doors::figure(&self.floor, d)), gone: gone(l.body.left, l.body.skin.len(), DOOR_STANDS) }); }
         }
         // What stands and is not alive in the way of a beast, a machine or a thing of crystal, runs out of true.
         for m in self.mobs.iter().filter(|m| !m.gone && m.mode != Mode::Dead && !m.legged() && !m.body.skin.is_empty()) {

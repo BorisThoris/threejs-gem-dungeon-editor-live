@@ -262,7 +262,7 @@ fn a_cauldron_goes_the_way_it_is_pushed_and_burns_there() {
     let (mut w, _) = room(Made::Kitchen);
     let pot = thing(&w, ThingKind::Cauldron);
     let t = at(&w, pot);
-    let a = (0..8).map(|k| k as f32 * 0.7854).find(|a| { let (x, y) = (t.0 + a.cos() * 1.5, t.1 + a.sin() * 1.5); w.floor.flags[w.floor.idx(x, y)] & SOLID == 0 && push(&mut w, pot, (x, y)) }).unwrap();
+    let a = (0..8).map(|k| k as f32 * std::f32::consts::FRAC_PI_4).find(|a| { let (x, y) = (t.0 + a.cos() * 1.5, t.1 + a.sin() * 1.5); w.floor.flags[w.floor.idx(x, y)] & SOLID == 0 && push(&mut w, pot, (x, y)) }).unwrap();
     assert!(!w.floor.things[pot].on && deep(&w, Stuff::Tallow) > 20., "{}", deep(&w, Stuff::Tallow));
     wait(&mut w, 1.);
     assert!(w.fires.iter().any(|f| f.heat > 0.2 && (f.x as f32 + 0.5 - t.0) * a.cos() + (f.y as f32 + 0.5 - t.1) * a.sin() > 0.));

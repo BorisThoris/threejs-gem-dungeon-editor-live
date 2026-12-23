@@ -19,6 +19,7 @@ use crate::nav;
 use crate::sim::angle_gap;
 use crate::state::*;
 use crate::tuning::{crown::*, wet::CELLS, *};
+use crate::tuning::flow::CRUST;
 use gem_matter::{Can, Figure, Part, Stuff, V, Zone, anatomy, bank::{ALIGHT, sears}, plan};
 use std::f32::consts::{PI, TAU};
 
@@ -143,7 +144,8 @@ impl World {
         c.runs = (c.runs + 1).min(c.dam.unwrap_or(n));
         for k in 0..c.runs {
             let (x, y) = at(k);
-            if wet(self, (x, y)) {
+            // Water that is all spent on it leaves the crust, and that is as good a dam.
+            if wet(self, (x, y)) || self.pools.at(x, y).is_some_and(|(s, d)| s == CRUST && d > 0.1) {
                 (c.dam, c.runs) = (Some(k), k);
                 self.steam(x, y);
                 self.floor.add_thing(ThingKind::Rubble, x, y, 0);

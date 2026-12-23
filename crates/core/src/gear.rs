@@ -223,7 +223,7 @@ impl World {
         }
         self.events.push(Event { kind: Ev::Rearm, x, y, h: 1., n: 1., cells: n as u64, mob: None });
         self.noise(x, y, crate::tuning::noise::HIT, true);
-        self.say("It will turn a blow or two. Everything will hear you coming.");
+        self.say("It will turn a blow or two. Everything will hear you coming. What drops a key takes it off.");
     }
     /// Out of them again. They lie where they are put.
     pub(crate) fn lay_down(&mut self) {

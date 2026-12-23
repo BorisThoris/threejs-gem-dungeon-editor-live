@@ -19,6 +19,6 @@ fn a_seed_is_a_dungeon() {
 fn a_sprint_always_gets_away_and_a_walk_never_catches_a_thief() {
     for pace in [1., SWIFT, MIRE] { assert!(DASH * pace >= warden_speed(ALARM_MAX) * ESCAPE_MARGIN); }
     assert!(WALK < warden_speed(ALARM_MAX) && WALK > warden_speed(ALARM_HUNTS));
-    assert!(WALK < THIEF_SPEED && THIEF_SPEED < DASH);
-    assert!(WALK < REAPER_SPEED && REAPER_SPEED < DASH);
+    const { assert!(WALK < THIEF_SPEED && THIEF_SPEED < DASH) };
+    const { assert!(WALK < REAPER_SPEED && REAPER_SPEED < DASH) };
 }
