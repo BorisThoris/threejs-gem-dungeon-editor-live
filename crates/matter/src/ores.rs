@@ -22,6 +22,14 @@ pub fn build(m: &mut Model, f: Figure) {
                 m.put(mt(GOLD, 0.).spec(1.8).pat(pitted), Shape::Rock(v(r * 0.95, r * 0.6, r * 0.62), i as u32 + 1), v(x + 0.03, 0.035, z + 0.02));
             }
         }
+        // One stone the size of a head, held by iron to the face of the wall: a ring, and four claws bent over it.
+        Figure::Glim => {
+            m.put(mt(STONE, -0.6).pat(pitted), Shape::Block(v(0.27, 0.05, 0.27), 0.03), v(0., -0.01, 1.62));
+            m.turn(mt(IRON, 0.2), Shape::Ring(0.215, 0.032), v(0., 0.06, 1.62), roll(std::f32::consts::FRAC_PI_2).then(pitch(0.)));
+            let cut = mat(GEM).up(0.4).glow(0.85).flat(0.6);
+            m.put(cut, Shape::Crystal(0.15, 0.10, 0.19, 6.), v(0., 0.09, 1.62));
+            for (x, z) in [(1., 1.), (-1., 1.), (1., -1.), (-1., -1.)] { m.limb(mt(IRON, 0.4), v(x * 0.17, 0.06, 1.62 + z * 0.17), v(x * 0.085, 0.17, 1.62 + z * 0.10), 0.028, 0.016); }
+        }
         // It grew where water stood: a crust, and small points out of it.
         _ => {
             m.put(mt(STONE, -1.1).pat(pitted), Shape::Rock(v(0.36, 0.09, 0.26), 7), v(0., 0., 0.92));

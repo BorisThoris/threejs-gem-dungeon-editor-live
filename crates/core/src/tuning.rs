@@ -997,14 +997,17 @@ pub mod secrets {
     pub const TAKES: f32 = 40.;
     /// Oil behind a wall that fire brings down.
     pub const BURSTS: f32 = 3.;
-    /// Ether in a seam of iron, of crystal and of gold, and how much of it each way of digging gets out.
-    pub const WORTH: [f32; 3] = [3., 4., 6.];
+    /// Ether in a seam of iron, of crystal and of gold, and behind a light in a wall, and how much of it each way of digging gets out.
+    pub const WORTH: [f32; 4] = [3., 4., 6., 3.];
+    /// How far such a light shines, in tiles, and how many rooms on the way down may be without one between two that have.
+    pub const GLIM_SHINES: f32 = 5.4;
+    pub const GLIMS_APART: usize = 1;
     pub const BLADE: f32 = 1.;
     pub const BALL: f32 = 0.6;
     pub const BILE: f32 = 0.5;
     pub const BOMB: f32 = 0.35;
     /// The share of iron, crystal and gold in the rock that one of damage takes out: crystal is hard and there is little of it.
-    pub const SEAM_BITE: [f32; 3] = [0.07, 0.2, 0.08];
+    pub const SEAM_BITE: [f32; 4] = [0.07, 0.2, 0.08, 0.2];
     /// Iron lies near heat and crystal near standing water, within so many tiles. Gold lies this far along the way down, 0 to 1.
     pub const BY_HEAT: f32 = 7.;
     pub const BY_WATER: f32 = 4.;

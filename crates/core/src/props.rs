@@ -23,7 +23,7 @@ impl Prop {
     /// It rests on the lowest of what is left of it, as `parts` has it stand now. A splinter or two will not carry it.
     pub(crate) fn settle(&mut self, f: Figure, parts: &[Part]) {
         // What is in a wall does not come down with what was under it.
-        if matches!(f, Figure::OreIron | Figure::OreCrystal | Figure::OreGold) { return; }
+        if matches!(f, Figure::OreIron | Figure::OreCrystal | Figure::OreGold | Figure::Glim) { return; }
         if self.laid { return; }
         let (mut at, mut n) = ([0u16; 64], 0);
         for (s, slot) in self.body.skin.iter().zip(&gem_matter::plan(f).slots) { if s.held { at[(((height(slot, parts) + self.sunk).max(0.) / GRAIN) as usize).min(63)] += 1; } }

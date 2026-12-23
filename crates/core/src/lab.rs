@@ -160,7 +160,7 @@ impl World {
     pub fn lab_light_only(&mut self, x: f32, y: f32) { self.ignite(x, y, 0.); }
     /// Puts out every light there is, the lantern too, and takes away what grows and shines.
     pub fn lab_dark(&mut self) {
-        for t in &mut self.floor.things { match t.kind { ThingKind::Torch | ThingKind::Ward | ThingKind::Sac => t.gone = true, ThingKind::Brazier | ThingKind::Forge | ThingKind::Cauldron | ThingKind::Lamp => t.on = false, ThingKind::Font => t.on = true, _ => {} } }
+        for t in &mut self.floor.things { match t.kind { ThingKind::Torch | ThingKind::Ward | ThingKind::Sac => t.gone = true, ThingKind::Ore if crate::secrets::Ore::of(t) == crate::secrets::Ore::Glim => t.gone = true, ThingKind::Brazier | ThingKind::Forge | ThingKind::Cauldron | ThingKind::Lamp => t.on = false, ThingKind::Font => t.on = true, _ => {} } }
         self.fires.clear();
         for y in 0..self.floor.h { for x in 0..self.floor.w {
             self.pools.drain(x, y, f32::MAX, |s| s.row().glow > 0);
@@ -232,7 +232,7 @@ impl World {
                 "flame" => thing(f.things.iter().find(|t| t.kind == ThingKind::Torch && w.draught(t.x, t.y).0.hypot(w.draught(t.x, t.y).1) > 0.5)?.id),
                 "Slip" => thing(w.secrets.stowed.iter().find(|s| matches!(s.what, crate::secrets::What::Slip(_)) && matches!(f.things[s.thing].kind, ThingKind::Crate | ThingKind::Barrel))?.thing),
                 "ice" => { let z = w.secrets.frozen.first()?; (z.at, z.room) }
-                "iron" | "crystal" | "gold" => thing(w.secrets.seams.iter().find(|s| format!("{:?}", crate::secrets::Ore::of(&f.things[s.thing])).to_lowercase() == what)?.thing),
+                "iron" | "crystal" | "gold" | "glim" => thing(w.secrets.seams.iter().find(|s| format!("{:?}", crate::secrets::Ore::of(&f.things[s.thing])).to_lowercase() == what)?.thing),
                 "Statue" | "Pillar" | "Crate" | "Barrel" => thing(w.secrets.stowed.iter().find(|s| format!("{:?}", f.things[s.thing].kind) == what && !matches!(s.what, crate::secrets::What::Slip(_)))?.thing),
                 _ if w.wonder.as_ref().is_some_and(|m| format!("{:?}", m.what) == what) => { let m = w.wonder.as_ref()?; (m.at, m.room) }
                 _ => match w.hoard.iter().find(|c| format!("{:?}", c.whose) == what) {

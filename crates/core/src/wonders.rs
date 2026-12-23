@@ -116,7 +116,7 @@ impl World {
     }
     fn wonder_stars(&mut self, r: usize, rng: &mut Rng) -> Option<((f32, f32), Vec<(f32, f32)>)> {
         // Whatever burns there for a reason goes on burning, and then it is not dark enough.
-        if self.floor.things.iter().any(|t| !t.gone && t.room == r && matches!(t.kind, ThingKind::Forge | ThingKind::Cauldron | ThingKind::Lamp | ThingKind::Sac | ThingKind::Font)) { return None; }
+        if self.floor.things.iter().any(|t| !t.gone && t.room == r && matches!(t.kind, ThingKind::Forge | ThingKind::Cauldron | ThingKind::Lamp | ThingKind::Sac | ThingKind::Font) || !t.gone && t.room == r && self.glim_light(t).is_some()) { return None; }
         for t in self.floor.things.iter_mut().filter(|t| t.room == r) { match t.kind { ThingKind::Torch => t.gone = true, ThingKind::Brazier => t.on = false, _ => {} } }
         self.vaults(r);
         let q = &self.floor.rooms[r];

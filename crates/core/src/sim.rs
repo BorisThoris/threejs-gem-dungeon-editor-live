@@ -1410,11 +1410,12 @@ impl World {
                 ThingKind::Shopkeeper => (1.4, 6., LightKind::Shop),
                 ThingKind::Font if !t.on => (0.8, 3.6, LightKind::Font),
                 ThingKind::Ward => (0.4, 5., LightKind::Ward),
+                ThingKind::Ore => { let Some(r) = self.glim_light(t) else { continue }; (1.6, r, LightKind::Glim) }
                 ThingKind::Bomb if t.on => (0.3, 2.4, LightKind::Bomb),
                 _ => continue,
             };
             // Torches hang on a wall face; their light starts just in front of it.
-            let off = if matches!(t.kind, ThingKind::Torch | ThingKind::Stairs) { let o = t.out(); (o.0 * 0.25, o.1 * 0.25) } else { (0., 0.) };
+            let off = if matches!(t.kind, ThingKind::Torch | ThingKind::Stairs | ThingKind::Ore) { let o = t.out(); (o.0 * 0.25, o.1 * 0.25) } else { (0., 0.) };
             out.push(Light { x: t.x + off.0, y: t.y + off.1, h, radius, kind });
         }
         // The nearest few flames speak for the rest.

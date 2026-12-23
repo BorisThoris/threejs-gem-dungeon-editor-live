@@ -49,11 +49,15 @@ pub struct Stowed { pub thing: usize, pub what: What }
 pub struct Seam { pub thing: usize, pub left: f32 }
 /// What a seam is of, by a thing's `n`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Ore { Iron, Crystal, Gold }
+pub enum Ore { Iron, Crystal, Gold,
+    /// Crystal over a vein, cut and set by those who built the place. It shines for as long as there is ether behind it.
+    Glim }
 impl Ore {
-    pub const ALL: [Ore; 3] = [Ore::Iron, Ore::Crystal, Ore::Gold];
-    pub fn of(t: &Thing) -> Ore { Ore::ALL[t.n.clamp(0, 2) as usize] }
-    pub fn figure(self) -> Figure { [Figure::OreIron, Figure::OreCrystal, Figure::OreGold][self as usize] }
+    pub const ALL: [Ore; 4] = [Ore::Iron, Ore::Crystal, Ore::Gold, Ore::Glim];
+    /// What nobody has laid a hand on.
+    const RAW: [Ore; 3] = [Ore::Iron, Ore::Crystal, Ore::Gold];
+    pub fn of(t: &Thing) -> Ore { Ore::ALL[t.n.clamp(0, 3) as usize] }
+    pub fn figure(self) -> Figure { [Figure::OreIron, Figure::OreCrystal, Figure::OreGold, Figure::Glim][self as usize] }
 }
 
 /// Something in old ice, half out of it, on a tile of standing water. It is no thing of the floor's until the ice is gone.
@@ -74,7 +78,7 @@ impl Secrets {
 /// The side of a wall that somebody can stand in front of.
 #[derive(Clone, Copy, Debug)]
 struct Face { wall: (i32, i32), out: (i32, i32), front: (i32, i32), room: usize }
-fn faces(f: &Floor, weak: &[Weak]) -> Vec<Face> {
+fn faces(f: &Floor, weak: &[Weak], of: impl Fn(RoomKind) -> bool) -> Vec<Face> {
     let id = |x: i32, y: i32| (y * f.w + x) as usize;
     let reach = f.reachable(false);
     let mut held = vec![false; f.tiles.len()];
@@ -90,7 +94,7 @@ fn faces(f: &Floor, weak: &[Weak]) -> Vec<Face> {
             let i = id(x + s.0, y + s.1);
             if f.tiles[i] != Tile::Floor || f.flags[i] & SOLID != 0 || !reach[i] || held[i] || f.room_at[i] < 0 { continue; }
             let room = f.room_at[i] as usize;
-            if matches!(f.rooms[room].kind, RoomKind::Normal | RoomKind::Treasure) { out.push(Face { wall: (x, y), out: s, front: (x + s.0, y + s.1), room }); }
+            if of(f.rooms[room].kind) { out.push(Face { wall: (x, y), out: s, front: (x + s.0, y + s.1), room }); }
         }
     } }
     out
@@ -102,7 +106,7 @@ pub fn hide(f: &Floor, weak: &[Weak], busy: &[usize]) -> (Vec<Hollow>, Vec<Stowe
     let mut rng = Rng::named(f.seed, &format!("secret{}", f.depth));
     let d = f.depth.clamp(1, 3) as usize - 1;
     let id = |x: i32, y: i32| (y * f.w + x) as usize;
-    let mut all = faces(f, weak);
+    let mut all = faces(f, weak, |k| matches!(k, RoomKind::Normal | RoomKind::Treasure));
     rng.shuffle(&mut all);
 
     // Solid all round, so that nothing leads on from it and no room is let into another; and with a place that is on the map
@@ -154,7 +158,7 @@ pub fn hide(f: &Floor, weak: &[Weak], busy: &[usize]) -> (Vec<Hollow>, Vec<Stowe
     let turn = rng.int(0, 2) as usize;
     for k in 0..SEAMS[d] * 3 {
         if lodes.len() >= SEAMS[d] { break; }
-        let ore = Ore::ALL[(k + turn) % 3];
+        let ore = Ore::RAW[(k + turn) % 3];
         let there = |a: &&Face| {
             let (x, y) = (a.wall.0 as f32 + 0.5, a.wall.1 as f32 + 0.5);
             !busy.contains(&a.room) && belongs(f, ore, x, y, a.room, deepest)
@@ -178,7 +182,44 @@ pub fn belongs(f: &Floor, ore: Ore, x: f32, y: f32, room: usize, deepest: f32) -
         Ore::Iron => f.rooms[room].biome == Biome::Ember || f.things.iter().any(|t| t.kind == ThingKind::Forge && (t.x - x).hypot(t.y - y) < BY_HEAT),
         Ore::Crystal => { let r = BY_WATER as i32; (-r..=r).any(|b| (-r..=r).any(|a| (a as f32).hypot(b as f32) < BY_WATER && x + (a as f32) > 0. && y + (b as f32) > 0. && f.tile(x + a as f32, y + b as f32) == Tile::Water)) }
         Ore::Gold => f.depth > 1 && f.rooms[room].dist as f32 >= deepest * FAR_IN,
+        Ore::Glim => true,
     }
+}
+/// Where those who built the place set their lights: where one comes in, where one goes down, and in every other room between.
+/// With dice of their own, and away from whatever else is in a wall.
+fn glims(f: &Floor, weak: &[Weak], hollows: &[Hollow], lodes: &[Thing], busy: &[usize]) -> Vec<Thing> {
+    let mut rng = Rng::named(f.seed, &format!("glim{}", f.depth));
+    let mut all = faces(f, weak, |k| !matches!(k, RoomKind::Secret | RoomKind::Vault | RoomKind::Shop));
+    all.retain(|a| hollows.iter().all(|h| (h.seam.0 - a.wall.0).abs().max((h.seam.1 - a.wall.1).abs()) > 2)
+        && lodes.iter().chain(f.things.iter().filter(|t| !t.gone && is_hung(t.kind))).all(|t| (t.x - a.wall.0 as f32 - 0.5).abs().max((t.y - a.wall.1 as f32 - 0.5).abs()) > 1.6));
+    rng.shuffle(&mut all);
+    let way = way_down(f);
+    let mut out: Vec<Thing> = vec![];
+    let mut dark = GLIMS_APART;
+    for (k, r) in way.iter().enumerate() {
+        let ends = k == 0 || k + 1 == way.len();
+        if !ends && (dark < GLIMS_APART || busy.contains(r)) { dark += 1; continue; }
+        // Near the middle of a wall, where it shows from most of the room.
+        let q = &f.rooms[*r];
+        let off = |a: &&Face| ((a.front.0 - q.x - q.w / 2).abs().min((a.front.1 - q.y - q.h / 2).abs()), a.wall.0 + a.wall.1 * f.w);
+        let Some(a) = all.iter().filter(|a| a.room == *r).min_by_key(off) else { dark += 1; continue };
+        dark = 0;
+        let (dx, dy) = (a.out.0 as f32, a.out.1 as f32);
+        out.push(Thing { id: 0, kind: ThingKind::Ore, x: a.wall.0 as f32 + 0.5 + dx * 0.52, y: a.wall.1 as f32 + 0.5 + dy * 0.52, room: *r, solid: false, on: false, state: 0, t: 0., n: Ore::Glim as i32, v: 0, goods: Goods::None, puzzle: Puzzle::None, gone: false, face: dy.atan2(dx) });
+    }
+    out
+}
+/// The rooms from the way in to the stairs, by the fewest doors.
+pub fn way_down(f: &Floor) -> Vec<usize> {
+    let (Ok(from), Ok(to)) = (usize::try_from(f.room_of(f.start.0, f.start.1)), usize::try_from(f.room_of(f.exit.0, f.exit.1))) else { return vec![] };
+    let mut by = vec![usize::MAX; f.rooms.len()];
+    let mut next = std::collections::VecDeque::from([to]);
+    by[to] = to;
+    while let Some(r) = next.pop_front() { for &o in &f.rooms[r].links { if by[o] == usize::MAX && f.rooms[o].kind != RoomKind::Secret { by[o] = r; next.push_back(o); } } }
+    if by[from] == usize::MAX { return vec![from, to]; }
+    let mut way = vec![from];
+    while *way.last().unwrap() != to { way.push(by[*way.last().unwrap()]); }
+    way
 }
 /// What there is to be had out of a seam.
 fn rich(s: Stuff) -> bool { matches!(s, Stuff::Gold | Stuff::Gem) }
@@ -199,7 +240,8 @@ impl World {
             if self.floor.tiles[i] == Tile::Void { self.floor.tiles[i] = Tile::Wall; }
         } } }
         (self.secrets.hollows, self.secrets.stowed) = (hollows, stowed);
-        for t in lodes {
+        let set = glims(&self.floor, &self.building.weak, &self.secrets.hollows, &lodes, &busy);
+        for t in lodes.into_iter().chain(set) {
             let id = self.floor.things.len();
             self.secrets.seams.push(Seam { thing: id, left: WORTH[t.n as usize] });
             self.floor.things.push(Thing { id, ..t });
@@ -405,7 +447,17 @@ impl World {
         self.yields(i, left, if ball { BALL } else { BLADE });
     }
     /// All of it comes out at once.
-    pub(crate) fn torn_out(&mut self, i: usize, share: f32) { self.yields(i, 0., share); self.smash(i); }
+    pub(crate) fn torn_out(&mut self, i: usize, share: f32) {
+        self.yields(i, 0., share);
+        if Ore::of(&self.floor.things[i]) == Ore::Glim { self.say("The light in the wall goes out. It has burned since the place was built."); }
+        self.smash(i);
+    }
+    /// How far a light in a wall shines: by the ether still behind it. None for what is no light.
+    pub(crate) fn glim_light(&self, t: &Thing) -> Option<f32> {
+        if t.kind != ThingKind::Ore || Ore::of(t) != Ore::Glim { return None; }
+        let left = self.secrets.seams.iter().find(|s| s.thing == t.id)?.left / WORTH[Ore::Glim as usize];
+        (left > 0.05).then(|| GLIM_SHINES * left.min(1.).sqrt())
+    }
     /// Bile at the foot of a wall climbs into the iron in it, and says nothing.
     fn eaten(&mut self) {
         for k in 0..self.secrets.seams.len() {

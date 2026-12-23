@@ -1,0 +1,51 @@
+//! The lights in the walls that never burn out: every floor has them where they are needed, and breaking one is for good.
+
+use gem_core::map::ThingKind;
+use gem_core::secrets::{Ore, way_down};
+use gem_core::tuning::{FLOORS, secrets as t};
+use gem_core::{Delver, LightKind, World};
+
+fn glims(w: &World) -> Vec<usize> { w.floor.things.iter().filter(|t| !t.gone && t.kind == ThingKind::Ore && Ore::of(t) == Ore::Glim).map(|t| t.id).collect() }
+
+/// Where one comes in or in the next room, where one goes down or in the room before, and never three dark rooms in a row between.
+#[test]
+fn no_floor_is_without_them() {
+    let (mut floors, mut lit, mut rooms, mut near, mut ends) = (0, 0, 0, 0, 0);
+    for seed in 1..=60 { for depth in 1..=FLOORS {
+        let mut w = World::new(seed, Delver::ALL[0]);
+        if depth > 1 { w.enter(depth); }
+        let all = glims(&w);
+        assert!(!all.is_empty(), "seed {seed} floor {depth} has none");
+        let way = way_down(&w.floor);
+        let has: Vec<bool> = way.iter().map(|r| all.iter().any(|&i| w.floor.things[i].room == *r)).collect();
+        floors += 1; lit += all.len(); rooms += way.len();
+        near += has.iter().take(2).any(|h| *h) as u32;
+        ends += has.iter().rev().take(2).any(|h| *h) as u32;
+        // It hangs on a wall, and somebody can stand before it.
+        for &i in &all { let q = &w.floor.things[i]; let o = q.out(); assert!(!w.floor.tile(q.x - o.0 * 0.1, q.y - o.1 * 0.1).open() && w.floor.tile(q.x + o.0 * 0.6, q.y + o.1 * 0.6).open(), "seed {seed} floor {depth}"); }
+    } }
+    println!("{floors} floors, {lit} lights, {rooms} rooms on the way down; near the start on {near}, near the stairs on {ends}");
+    assert!(near >= floors * 95 / 100 && ends >= floors * 90 / 100, "{near} and {ends} of {floors}");
+}
+
+/// Ten minutes on, it shines as it did. Broken, it is dark, stays so, and what fed it is anybody's.
+#[test]
+fn one_burns_until_it_is_broken() {
+    let mut w = World::new(3, Delver::ALL[0]);
+    w.mobs.clear();
+    let i = glims(&w)[0];
+    let (x, y, o) = { let q = &w.floor.things[i]; (q.x, q.y, q.out()) };
+    let p = &mut w.player; (p.x, p.y) = (x + o.0 * 1.5, y + o.1 * 1.5); (p.px, p.py) = (p.x, p.y);
+    let shines = |w: &World| w.lights.iter().find(|l| l.kind == LightKind::Glim && (l.x - x).hypot(l.y - y) < 1.).map(|l| l.radius);
+    let still = gem_core::Input::default();
+    w.step(&still, 1. / 60.);
+    let before = shines(&w).expect("it shines");
+    assert!((before - t::GLIM_SHINES).abs() < 0.01);
+    for _ in 0..60 * 60 { w.mobs.clear(); w.step(&still, 1. / 60.); }
+    assert_eq!(shines(&w), Some(before));
+    let had = w.loose().1;
+    w.lab_break_glim(i);
+    w.step(&still, 1. / 60.);
+    assert_eq!(shines(&w), None);
+    assert!(w.loose().1 > had, "nothing came out of it");
+}
