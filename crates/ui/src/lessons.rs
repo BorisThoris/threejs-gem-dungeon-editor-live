@@ -293,6 +293,17 @@ mod tests {
         assert_eq!(h.waiting(), []);
     }
 
+    /// A stranger was told of pieces of the dead before there were any: something had been hurt far off.
+    #[test]
+    fn what_falls_apart_far_off_is_not_spoken_of() {
+        let w = lab();
+        for (d, said) in [(NEAR + 1., false), (2., true)] {
+            let mut h = Hints::default();
+            h.events(&w, &[Event { kind: Ev::Shed, x: w.player.x + d, y: w.player.y, ..Default::default() }]);
+            assert_eq!(h.waiting().contains(&Lesson::Pieces), said, "{d}");
+        }
+    }
+
     /// The bank says which stuffs these are; if it changes its mind, so do they.
     #[test]
     fn what_is_said_of_stuffs_names_the_ones_the_bank_means() {

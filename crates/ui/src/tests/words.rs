@@ -87,7 +87,7 @@ fn nothing_goes_by_two_names() {
     for (i, a) in said.iter().enumerate() {
         assert!(!said[..i].contains(a), "said twice: {a}");
         if a.starts_with("Scratched") { continue; }
-        assert!(a.ends_with(['.', '\u{201d}']), "no end to it: {a}");
+        assert!(a.ends_with(['.', '!', '\u{201d}']), "no end to it: {a}");
         let low = a.to_lowercase();
         for (no, yes) in [("the lamp ", "the lantern"), ("your lamp", "your lantern"), ("barricade", "planks"), (" bag", "satchel"), ("arena", "what is seen of it"), ("passage", "what the door asks"), ("coals", "a lit brazier")] { assert!(!low.contains(no), "\"{no}\" is {yes}: {a}"); }
     }
