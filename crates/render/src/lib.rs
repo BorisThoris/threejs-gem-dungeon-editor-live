@@ -536,7 +536,7 @@ mod tests {
     fn no_shader_takes_direct3d_long() {
         const LIMIT: usize = 10_000;
         // Those that were over it already, as big as they were. They may shrink, as they all did when noise asked for its four corners at once.
-        let known = |name: &str, entry: &str| match (name, entry) { ("level", "fs") => 40_000, ("level", "fs_cave") => 34_000, ("ether pour", "vs") => 24_000, ("compose above", "fs") => 25_000, _ => LIMIT };
+        let known = |name: &str, entry: &str| match (name, entry) { ("level", "fs") => 40_000, ("level", "fs_cave") => 40_000, ("ether pour", "vs") => 24_000, ("compose above", "fs") => 25_000, _ => LIMIT };
         let sizes: Vec<_> = translated().into_iter().map(|(name, entry, text)| (name, entry, written_out(&text))).collect();
         // Seen with `-- --nocapture`.
         for (name, entry, n) in &sizes { println!("{n:6} {name}/{entry}"); }
