@@ -77,6 +77,11 @@ pub const WARDEN_WINDUP: f32 = 0.5;
 pub const WARDEN_SIGHT: f32 = 8.5;
 pub const WARDEN_STAGGER: f32 = 3.5;
 pub const WARDEN_RETURNS: f32 = 60.;
+/// On the first floor it keeps to its own room so long, unless whoever came down rouses it or is heard.
+pub const WARDEN_KEEPS: f32 = 120.;
+/// There, too, it turns away when it has struck twice within `WARDEN_HUNT`, or when one life is left, and minds nothing for `WARDEN_TURNS`.
+pub const WARDEN_HUNT: f32 = 30.;
+pub const WARDEN_TURNS: f32 = 25.;
 pub const HARRIER_HP: i32 = 6;
 pub const HARRIER_SPEED: f32 = 7.;
 pub const HARRIER_TOUCH: f32 = 0.8;
@@ -626,7 +631,7 @@ pub mod events {
     pub const FLOODED: f32 = 20.;
     /// How far fire that has just got into a room wakes whoever sleeps there.
     pub const WAKES: f32 = 5.;
-    /// Tiles at which a burning door is the player's business.
+    /// Tiles at which what happens in the next room is the player's business.
     pub const HEARS: f32 = 14.;
     /// Seconds before the next such line.
     pub const AGAIN: f32 = 12.;
