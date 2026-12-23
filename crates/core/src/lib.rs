@@ -15,6 +15,7 @@ pub mod doors;
 pub mod ether;
 pub mod ground;
 pub mod growth;
+pub mod haven;
 mod heat;
 pub mod map;
 pub mod events;

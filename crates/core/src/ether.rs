@@ -999,6 +999,8 @@ impl World {
 
         if self.mobs.iter().filter(|m| m.kind == MobKind::Husk && m.mode != Mode::Dead).count() >= HUSKS_MAX { return; }
         let Some((x, y)) = self.sim.crowd.iter().find(|c| c.worth >= HUSK_WORTH).map(|c| (c.x, c.y)) else { return };
+        // They lie still where it is quiet.
+        if self.in_haven(x, y) { return; }
         self.sim.crowd.clear();
         let (px, py) = (self.player.x, self.player.y);
         let m = self.spawn(MobKind::Husk, x, y);

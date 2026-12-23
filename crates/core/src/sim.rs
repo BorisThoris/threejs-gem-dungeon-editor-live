@@ -97,7 +97,7 @@ impl World {
         let mut w = World {
             seed, cycle: 0, delver, floor, depth: 1, phase: Phase::Play, phase_t: 0., time: 0., dwell: 0.,
             player, grains: vec![], fires: vec![], building: Default::default(), pools: Default::default(), props: vec![], lost: vec![], stores: vec![], met: 0, fallen: vec![], growth: Default::default(), life: Default::default(), mobs: vec![], lights: vec![], secrets: Default::default(), alarm: 0., heat: 0., warden_says: "", toll: 0, prompt: None, notice: String::new(), notice_at: -99.,
-            mapped: false, lore: lore_for(seed), arena: None, boss: None, memory: None, stats: Stats::default(), ended_by: "", deeds: vec![], events: vec![], tread: Default::default(), traces: Default::default(), smoke: Default::default(), ways: Default::default(), sky: crate::sky::Sky::new(seed), green: Default::default(), sim: Hidden::default(),
+            mapped: false, lore: lore_for(seed), arena: None, boss: None, memory: None, stats: Stats::default(), ended_by: "", deeds: vec![], events: vec![], tread: Default::default(), traces: Default::default(), smoke: Default::default(), haven: Default::default(), ways: Default::default(), sky: crate::sky::Sky::new(seed), green: Default::default(), sim: Hidden::default(),
         };
         w.sim.lore_seed = seed;
         w.know(Item::Bomb);
@@ -142,6 +142,7 @@ impl World {
         self.alarm = if depth > FLOORS || depth == 0 { 0. } else { (depth - 1) as f32 * 0.5 + self.delver.info().alarm };
         self.slate_follows();
         self.dwell = 0.;
+        self.haven = Default::default();
         self.mapped = false;
         (self.arena, self.memory, self.boss, self.prompt) = (None, None, None, None);
         self.stats.floor_lamp = false;
@@ -232,8 +233,14 @@ impl World {
     pub(crate) fn deed(&mut self, d: Deed) {
         if !self.deeds.contains(&d) { self.deeds.push(d); self.emit(Ev::DeedDone, self.player.x, self.player.y, d as usize as f32); }
     }
-    pub(crate) fn noise(&mut self, x: f32, y: f32, r: f32, mine: bool) { let r = r * self.sky_hushes(x, y); self.sim.noises.push(Noise { x, y, r, mine }); }
+    pub(crate) fn noise(&mut self, x: f32, y: f32, r: f32, mine: bool) { let r = r * self.sky_hushes(x, y) * self.haven_hushes(x, y); self.sim.noises.push(Noise { x, y, r, mine }); }
     pub(crate) fn rouse(&mut self, by: f32) {
+        // Nothing that is done in a haven is heard of.
+        if by > 0. && self.in_haven(self.player.x, self.player.y) { return; }
+        self.stirs(by);
+    }
+    /// The same wherever one is: a gem out of its place is missed through any door.
+    pub(crate) fn stirs(&mut self, by: f32) {
         let was = self.alarm;
         self.alarm = (self.alarm + by).clamp(0., ALARM_MAX);
         if self.alarm > was { self.emit(Ev::AlarmUp, self.player.x, self.player.y, self.alarm); }
@@ -301,7 +308,7 @@ impl World {
         crate::ground::holes(f, &mut s.walk, &mut s.thru);
         for (i, _) in &s.iced { for (x, y) in f.doors[*i].tiles() { s.walk[(y * f.w + x) as usize] = true; } }
         s.shun.copy_from_slice(&s.walk);
-        for (room, _) in &s.wards { for i in 0..n { if f.room_at[i] == *room as i16 { s.shun[i] = true; } } }
+        for room in s.wards.iter().map(|w| w.0).chain(self.haven.holds.then_some(self.haven.room as usize)) { for i in 0..n { if f.room_at[i] == room as i16 { s.shun[i] = true; } } }
         if s.warden.learned { for t in &f.things { if crate::traps::live(t) { s.shun[f.idx(t.x, t.y)] = true; } } }
     }
 
@@ -342,6 +349,7 @@ impl World {
         self.doors_burn();
         self.arena();
         self.memory();
+        self.haven_step();
         if self.sim.dirty { self.rebuild(); }
         let key = (self.floor.idx(self.player.x, self.player.y), self.sim.rev);
         if key != self.sim.player_key {
@@ -743,8 +751,9 @@ impl World {
             Key => ("Take the iron key".into(), true),
             Drop => (format!("Take {}", self.name_of(Item::from_index(t.n as usize)?)), !full),
             Chest if !t.on => ("Open the chest".into(), true),
-            Brazier if t.on => match self.forge() { Some((what, n)) => (format!("Mend {what} at the brazier ({n} ether)"), true), None => (self.offers_edge(true).unwrap_or_else(|| "Snuff the brazier".into()), true) },
-            Forge if t.on => (self.offers_edge(false)?, true),
+            Brazier if t.on => match self.forge() { Some((what, n)) => (format!("Mend {what} at the brazier ({n} ether)"), true), None => (self.offers_edge(true).unwrap_or_else(|| if is_kept_fire(t) { "Snuff the brazier" } else { "Trim the fire" }.into()), true) },
+            Forge if t.on => (match self.offers_edge(false) { Some(s) => s, None if !is_kept_fire(t) => "Trim the fire".into(), None => return None }, true),
+            Cauldron if t.on && !is_kept_fire(t) => ("Trim the fire".into(), true),
             Anvil => (self.offers_edge(false)?, true),
             Brazier => ("Light the brazier".into(), true),
             Font if !t.on => if p.lives < p.max_lives { ("Drink from the font".into(), true) } else { ("The font is full. So are you".into(), false) },
@@ -832,7 +841,7 @@ impl World {
         self.taken(gem_matter::Figure::Gem, x, y);
         self.emit(Ev::Gem, x, y, n as f32);
         self.noise(x, y, noise::GEM, true);
-        self.rouse(self.delver.info().gem_alarm);
+        self.stirs(self.delver.info().gem_alarm);
     }
     pub(crate) fn give(&mut self, item: Item) {
         let (x, y) = (self.player.x, self.player.y);
@@ -877,14 +886,18 @@ impl World {
                 let (_, n) = self.forge().expect("just asked");
                 self.player.ether -= n as f32;
                 self.mend_gear();
+                self.floor.things[i].state = TENDED;
                 self.say("The ether runs into it and sets. As good as new.");
             }
-            Brazier if t.on && self.offers_edge(true).is_some() => self.bind_edge(),
+            Brazier if t.on && self.offers_edge(true).is_some() => { self.bind_edge(); self.floor.things[i].state = TENDED; }
+            Forge if t.on && self.offers_edge(false).is_some() => { self.bind_edge(); self.floor.things[i].state = TENDED; }
+            // Trimmed: it stands up, and is the player's own.
+            Brazier | Forge | Cauldron if is_hearth(&t) && !is_kept_fire(&t) => { self.floor.things[i].state = TENDED; self.emit(Ev::LampUp, x, y, 1.); }
             Forge | Anvil => self.bind_edge(),
             Dart => if self.unwire(i) { self.give(Item::Snare); self.say("The wire that drew it, and the spring. It will make a snare."); }
             Brazier => {
                 let lit = !t.on;
-                self.floor.things[i].on = lit;
+                (self.floor.things[i].on, self.floor.things[i].state) = (lit, if lit { TENDED } else { 0 });
                 self.emit(if lit { Ev::LampUp } else { Ev::LampDown }, x, y, 1.);
             }
             Font => {
@@ -1128,7 +1141,7 @@ impl World {
             }
             if d.locked || d.broken { continue; }
             let mine = (cx - px).hypot(cy - py) < 1.3;
-            let want = !d.barred && !self.iced(i) && (mine || self.mobs.iter().any(|m| m.walks() && !m.gone && !crate::appetite::small(m.kind) && m.mode != Mode::Sleep && m.mode != Mode::Dead && (m.x - cx).hypot(m.y - cy) < 1.2));
+            let want = !d.barred && !self.iced(i) && (mine || !(self.haven.holds && d.room as i32 == self.haven.room) && self.mobs.iter().any(|m| m.walks() && !m.gone && !crate::appetite::small(m.kind) && m.mode != Mode::Sleep && m.mode != Mode::Dead && (m.x - cx).hypot(m.y - cy) < 1.2));
             if want { self.sim.door_shut_at[i] = time + 0.6; }
             let goal = if want || !self.floor.doors[i].barred && time < self.sim.door_shut_at[i] { 1. } else { 0. };
             let d = &mut self.floor.doors[i];

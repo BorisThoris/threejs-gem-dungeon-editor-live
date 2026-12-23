@@ -78,6 +78,7 @@ impl World {
             let push = (0.7 - d) * 0.12 / d;
             for (k, s) in [(i, -1.), (j, 1.)] { let m = &mut mobs[k]; (m.x, m.y, _) = nav::slide(&self.floor, m.x, m.y, dx * push * s, dy * push * s, 0.3, &self.sim.walk); }
         } }
+        self.haven_turns(&mut mobs);
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
     }
@@ -264,7 +265,7 @@ impl World {
             self.sim.warden.scent_at = time + 6.;
             if d < reach { m.face = dir; m.set(Mode::Windup); return; }
         } else if m.mode == Mode::Chase { self.emit(Ev::WardenLoses, m.x, m.y, 0.); let (x, y) = (m.tx, m.ty); self.send_warden(m, x, y); }
-        else if !lured && !away && self.alarm >= ALARM_HUNTS && time > self.sim.warden.scent_at {
+        else if !lured && !away && !self.haven.holds && self.alarm >= ALARM_HUNTS && time > self.sim.warden.scent_at {
             self.sim.warden.scent_at = time + 6.;
             let (x, y) = (self.player.x, self.player.y);
             self.send_warden(m, x, y);
@@ -284,7 +285,7 @@ impl World {
                 m.timer -= DT;
                 if m.timer < 0. {
                     let lair = self.floor.spawns.iter().find(|s| s.kind == MobKind::Warden).map(|s| s.room).filter(|_| self.warden_keeps());
-                    let near: Vec<usize> = if let Some(r) = lair { vec![r] } else { self.floor.rooms.iter().filter(|r| !matches!(r.kind, RoomKind::Secret | RoomKind::Vault | RoomKind::Shop | RoomKind::Start)).map(|r| r.id).collect() };
+                    let near: Vec<usize> = if let Some(r) = lair { vec![r] } else { self.floor.rooms.iter().filter(|r| !matches!(r.kind, RoomKind::Secret | RoomKind::Vault | RoomKind::Shop | RoomKind::Start) && !self.keeps_out(r.id as i32)).map(|r| r.id).collect() };
                     if !near.is_empty() { let k = near[self.rng().int(0, near.len() as i32 - 1) as usize]; (m.tx, m.ty) = self.spot_in(k); }
                     m.timer = self.rng().between(1.5, 4.);
                 }
@@ -300,8 +301,13 @@ impl World {
             (m.tx, m.ty) = (m.x, m.y);
             return;
         };
-        let warded = |w: &World, q: (f32, f32)| { let r = w.floor.room_of(q.0, q.1); r >= 0 && r != m.room && w.sim.wards.iter().any(|w| w.0 as i32 == r) };
-        if warded(self, p) { m.face = (p.1 - m.y).atan2(p.0 - m.x); return; }
+        let warded = |w: &World, q: (f32, f32)| { let r = w.floor.room_of(q.0, q.1); r != m.room && w.keeps_out(r) || !w.in_haven(m.x, m.y) && w.in_haven(q.0, q.1) };
+        if warded(self, p) {
+            m.face = (p.1 - m.y).atan2(p.0 - m.x);
+            // It listens for a little, and goes by.
+            if m.mode == Mode::Seek { self.sim.warden.search -= DT; if self.sim.warden.search < 0. { self.warden_forgets(m); } }
+            return;
+        }
         // A barred door is a door it has not finished with.
         let step = self.sim.to_target.step(m.x, m.y, false).unwrap_or(p);
         if self.sim.walk[self.floor.idx(step.0, step.1)] { self.beat(m, step); return; }
@@ -469,7 +475,7 @@ impl World {
         match m.mode {
             Mode::Away => {
                 m.timer -= DT;
-                if m.timer < 0. {
+                if m.timer < 0. && !self.haven.holds {
                     let a = self.rng().between(-PI, PI);
                     (m.gone, m.x, m.y, m.h) = (false, px + a.cos() * 7., py + a.sin() * 7., 4.);
                     (m.px, m.py) = (m.x, m.y);
@@ -477,6 +483,8 @@ impl World {
                     self.emit(Ev::HarrierCome, m.x, m.y, 0.);
                 }
             }
+            // There is a roof on it, and nobody to be seen.
+            Mode::Seek if self.haven.holds => m.set(Mode::Flee),
             Mode::Seek => {
                 let k = (HARRIER_SPEED * DT / d.max(0.01)).min(1.);
                 m.x += (px - m.x) * k;

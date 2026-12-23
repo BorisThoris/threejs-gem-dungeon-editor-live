@@ -157,6 +157,8 @@ pub struct World {
     pub sky: crate::sky::Sky,
     /// Grass, and what is rooted in the open.
     pub green: crate::green::Green,
+    /// How safe it is where the player is: see `crate::haven`.
+    pub haven: crate::haven::Haven,
     /// How this run goes between the place above and what is under it.
     pub ways: crate::ways::Ways,
     pub(crate) sim: crate::sim::Hidden,
@@ -272,6 +274,10 @@ pub enum Ev {
     Clamp,
     /// Lightning. n: 1 if it came down there, 0 if it was a long way off.
     Thunder,
+    /// A room has become safe; is about to be so no longer; and is not.
+    HavenHolds,
+    HavenWavers,
+    HavenGoes,
     Notice,
 }
 
