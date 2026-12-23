@@ -597,7 +597,7 @@ impl World {
     }
 
     /// It has come down on something at that speed: it says so, and breaks if that is more than its stuff bears.
-    fn shard_lands(&mut self, lost: &mut Vec<Lost>, k: usize, at: V, speed: f32) {
+    fn shard_lands(&mut self, lost: &mut [Lost], k: usize, at: V, speed: f32) {
         let l = &lost[k];
         let Some(s) = &l.shard else { return };
         let (how, mass, x, y, f) = (s.of.breaks(), s.mass, l.at.0, l.at.1, l.figure);
@@ -700,7 +700,7 @@ impl World {
             let Some(s) = l.shard.take() else { continue };
             let all: Vec<usize> = held(&l.body).collect();
             let (f, at) = (l.figure, l.at);
-            if s.worn >= WEARS + 1 || s.of.breaks() == Breaks::Rings { l.shard = Some(s); self.shard_crumbles(l); } else { self.shatters(f, &mut l.body, &l.parts, s.turn, &all, at, V::default(), V::default(), s.worn); }
+            if s.worn > WEARS || s.of.breaks() == Breaks::Rings { l.shard = Some(s); self.shard_crumbles(l); } else { self.shatters(f, &mut l.body, &l.parts, s.turn, &all, at, V::default(), V::default(), s.worn); }
         }
     }
 
