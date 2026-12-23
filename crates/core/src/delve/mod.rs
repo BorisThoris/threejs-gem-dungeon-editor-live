@@ -16,7 +16,7 @@ pub mod shapes;
 
 use crate::map::{Floor, Options};
 use crate::rng::Rng;
-pub use dress::lit;
+pub use dress::{goal, lit};
 pub(crate) use relief::clad;
 pub use score::{Metrics, measure, rate};
 

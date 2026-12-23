@@ -1,6 +1,7 @@
 //! What stands where, and who waits there. The drawings say what a place could hold; this decides what it does, with the
 //! whole floor's economy, light and pressure in view.
 
+pub mod goal;
 mod stock;
 
 use super::layout::Plot;
@@ -39,6 +40,7 @@ impl Dresser<'_> {
         let rooms = self.p.f.rooms.len();
         for r in 0..rooms { self.draw(r, opts)?; }
         self.kindle();
+        self.goals();
         for r in 0..rooms { self.wear(r); }
         self.riches(opts)?;
         self.people()?;
