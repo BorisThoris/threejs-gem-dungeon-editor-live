@@ -9,7 +9,7 @@ use crate::map::*;
 use crate::nav::clear;
 use crate::props::holds;
 use crate::state::*;
-use crate::tuning::building::{ROOF_R, WALL_REACH};
+use crate::tuning::{building::{ROOF_WARNS, WALL_REACH}, frame::BAY_R};
 use crate::tuning::ether::ETHER_SHOT;
 use crate::tuning::heat::BLADE_SEARS;
 use crate::tuning::*;
@@ -299,7 +299,7 @@ pub(super) fn arrived(h: &mut Habits, w: &World, e: &Errand, i: &mut Input) {
         let t = thing.expect("it is one");
         // The last blow is kept until somebody is under it: `topple`.
         h.fire.bitten = Some(t.id);
-        if neck(w, t.id) < NEARLY && !w.mobs.iter().any(|m| foe(m) && sleeps(m) && (m.x - t.x).hypot(m.y - t.y) < ROOF_R) { i.aim = Some(aim); return; }
+        if neck(w, t.id) < NEARLY && !w.mobs.iter().any(|m| foe(m) && sleeps(m) && (m.x - t.x).hypot(m.y - t.y) < UNDER) { i.aim = Some(aim); return; }
     }
     if thing.is_some_and(|t| !seen(w, t.x, t.y)) { return h.tire(e.piece, e.id, w, 20.); }
     if w.player.weapon.info().balls > 0 { (i.next, i.attack) = (true, false); return; }
@@ -397,17 +397,35 @@ fn topple(fire: &mut Fires, w: &World, i: &mut Input) -> bool {
     let p = &w.player;
     for f in &w.building.falls {
         let left = f.at - w.time;
-        if left < 0.15 || left > 1.2 || !ready(w, true) { continue; }
+        if left < 0.1 || left > 1.2 || !ready(w, true) { continue; }
+        // Whoever stands under it is left there.
+        if w.mobs.iter().any(|m| foe(m) && (m.x - f.x).hypot(m.y - f.y) < BAY_R && far(w, m.x, m.y) < SHOVE_REACH + 0.6) { (i.attack, i.shove) = (false, false); return true; }
         // A push towards it, and they are off their feet until it lands.
-        let to = |m: &Mob| { let a = way(w, m.x, m.y); (m.x + a.cos() - f.x).hypot(m.y + a.sin() - f.y) };
-        if let Some(m) = w.mobs.iter().find(|m| foe(m) && far(w, m.x, m.y) < SHOVE_REACH && seen(w, m.x, m.y) && to(m) < ROOF_R - 0.2) { let a = way(w, m.x, m.y); fire.strikes(w, i, a, 0., true); return true; }
+        let to = |m: &Mob| { let a = way(w, m.x, m.y); (m.x + a.cos() * SHOVED - f.x).hypot(m.y + a.sin() * SHOVED - f.y) };
+        if let Some(m) = w.mobs.iter().find(|m| foe(m) && far(w, m.x, m.y) < SHOVE_REACH && seen(w, m.x, m.y) && to(m) < BAY_R) { let a = way(w, m.x, m.y); fire.strikes(w, i, a, 0., true); return true; }
+    }
+    // While there is more to come down beside them the blade waits: it is the roof that is to have them. They are led to
+    // where a push sends them under it.
+    let next = w.building.falls.iter().filter(|f| f.at - w.time > 0.1 && f.at - w.time < ROOF_WARNS && far(w, f.x, f.y) < 5. && seen(w, f.x, f.y)).min_by(|a, b| a.at.total_cmp(&b.at));
+    if let (Some(f), Some(m)) = (next, w.mobs.iter().filter(|m| foe(m) && seen(w, m.x, m.y)).min_by(|a, b| far(w, a.x, a.y).total_cmp(&far(w, b.x, b.y)))) && far(w, m.x, m.y) < 3. && p.lives > 1 {
+        i.attack = false;
+        // Out of the way of a blow first, as ever, or they are pushed out of it.
+        if matches!(m.mode, Mode::Windup | Mode::Attack) {
+            if far(w, m.x, m.y) < SHOVE_REACH && ready(w, true) { fire.strikes(w, i, way(w, m.x, m.y), 0., true); }
+            return true;
+        }
+        // Across from that, with them between.
+        let a = (p.y - f.y).atan2(p.x - f.x);
+        let side = (m.y - p.y) * a.cos() - (m.x - p.x) * a.sin();
+        if side.abs() > 0.2 { let b = a + side.signum() * 1.2; let to = (f.x + b.cos() * 2.4, f.y + b.sin() * 2.4); if stands(&w.floor, p.x + (to.0 - p.x).signum() * 0.3, p.y + (to.1 - p.y).signum() * 0.3) { go(w, i, to); } }
+        return true;
     }
     if !ready(w, false) { return false; }
     let Some(thing) = fire.bitten else { return false };
     let t = &w.floor.things[thing];
     let d = far(w, t.x, t.y);
-    if t.gone || d < ROOF_R || w.building.falls.iter().any(|f| f.thing == thing) || neck(w, thing) >= NEARLY { return false; }
-    if !w.mobs.iter().any(|m| foe(m) && heavy(w, m) && (m.x - t.x).hypot(m.y - t.y) < ROOF_R - 0.3 && clear(&w.floor, t.x, t.y, m.x, m.y, false)) { return false; }
+    if t.gone || d < UNDER || w.building.falls.iter().any(|f| f.thing == thing) || neck(w, thing) >= NEARLY { return false; }
+    if !w.mobs.iter().any(|m| foe(m) && heavy(w, m) && (m.x - t.x).hypot(m.y - t.y) < UNDER - 0.3 && clear(&w.floor, t.x, t.y, m.x, m.y, false)) { return false; }
     let (a, g) = (way(w, t.x, t.y), p.weapon.info());
     // Nobody in the way of it.
     if g.balls == 0 && d < g.reach.min(WALL_REACH) + 0.38 && !w.mobs.iter().any(|m| m.fightable() && far(w, m.x, m.y) - 0.35 <= g.reach && crate::sim::angle_gap(way(w, m.x, m.y), a) <= g.arc.to_radians()) { fire.strikes(w, i, a, 0., false); return true; }
@@ -462,14 +480,20 @@ fn careful(fire: &mut Fires, w: &World, i: &mut Input) {
 }
 fn go(w: &World, i: &mut Input, t: (f32, f32)) { let a = way(w, t.0, t.1); (i.mx, i.my, i.sprint) = (a.cos(), a.sin(), true); }
 
+/// How far round a pillar what it holds up comes down, near enough.
+const UNDER: f32 = 1.8;
+/// And how far a shove sends whoever walks, in tiles.
+const SHOVED: f32 = 2.;
 /// Out from under what is coming down.
 fn from_under(w: &World, i: &mut Input) {
     let p = &w.player;
-    let safe = ROOF_R + 0.25;
-    let Some(f) = w.building.falls.iter().find(|f| far(w, f.x, f.y) < safe + 0.3) else { return };
-    let d = far(w, f.x, f.y);
-    if d >= safe { let (x, y) = (p.x + i.mx * 0.3 - f.x, p.y + i.my * 0.3 - f.y); if x.hypot(y) < d { (i.mx, i.my) = (0., 0.); } return; }
-    let run = |a: f32| { let mut n = 0.; while n < 2.5 && stands(&w.floor, p.x + a.cos() * (n + 0.3), p.y + a.sin() * (n + 0.3)) { n += 0.3; } let (x, y) = (p.x + a.cos() * n - f.x, p.y + a.sin() * n - f.y); x.hypot(y).min(safe + 0.5) - n * 0.05 };
+    let safe = BAY_R + 0.35;
+    // Every bay of it comes down by itself, and out from under one is no use under the next.
+    let clear_of = |x: f32, y: f32| w.building.falls.iter().map(|f| (x - f.x).hypot(y - f.y)).fold(f32::MAX, f32::min);
+    let d = clear_of(p.x, p.y);
+    if d >= safe + 0.3 { return; }
+    if d >= safe { if clear_of(p.x + i.mx * 0.3, p.y + i.my * 0.3) < d { (i.mx, i.my) = (0., 0.); } return; }
+    let run = |a: f32| { let mut n = 0.; let at = |n: f32| (p.x + a.cos() * n, p.y + a.sin() * n); while n < 6. && clear_of(at(n).0, at(n).1) < safe + 0.2 && stands(&w.floor, at(n + 0.3).0, at(n + 0.3).1) { n += 0.3; } clear_of(at(n).0, at(n).1).min(safe + 0.2) * 4. - n };
     let a = (0..16).map(|k| k as f32 * TAU / 16.).max_by(|a, b| run(*a).total_cmp(&run(*b))).unwrap_or(0.);
     (i.mx, i.my, i.sprint) = (a.cos(), a.sin(), true);
 }

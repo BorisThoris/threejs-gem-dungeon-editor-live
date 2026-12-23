@@ -63,7 +63,7 @@ impl Stuff {
             Stuff::Stone => const { &Soaks { rest: 0.05, holds: 0.06, drinks: 0.12, passes: 0.03, dries: 0.008, dry: 1.3, full: 1.1, frozen: 1.2, split: 6., swells: 0., fires: 1., lives: false, feeds: None } },
             Stuff::Clinker => const { &Soaks { rest: 0., holds: 0.2, drinks: 0.5, passes: 0.1, dries: 0.012, dry: 1., full: 1.1, frozen: 1.3, split: 5., swells: 0., fires: 1., lives: false, feeds: None } },
             Stuff::Ash => const { &Soaks { rest: 0., holds: 1.5, drinks: 2., passes: 0.5, dries: 0.01, dry: 1., full: 1., frozen: 1., split: 1., swells: 0., fires: 1., lives: false, feeds: None } },
-            Stuff::Iron => const { &film(1.5, 1.8) },
+            Stuff::Iron | Stuff::Wilful | Stuff::Lode => const { &film(1.5, 1.8) },
             Stuff::Gold => const { &film(1., 1.) },
             Stuff::Gem => const { &film(1.5, 2.) },
             Stuff::Ice => const { &film(1., 1.) },
@@ -72,8 +72,8 @@ impl Stuff {
             Stuff::Leaf => const { &Soaks { rest: 0.7, holds: 0.6, drinks: 0.6, passes: 0.5, dries: 0.03, dry: 2., full: 0.9, frozen: 4., split: 4.5, swells: 0.12, fires: 0.95, lives: true, feeds: Some(Stuff::Water) } },
             // It lives on the dead and not on water.
             Stuff::Fungus => const { &Soaks { rest: 0.6, holds: 1., drinks: 0.8, passes: 0.4, dries: 0.02, dry: 1.8, full: 0.9, frozen: 3., split: 3.5, swells: 0.2, fires: 0.9, lives: true, feeds: Some(Stuff::Blood) } },
-            // What runs is wet already.
-            Stuff::Water | Stuff::Blood | Stuff::Oil | Stuff::Tallow | Stuff::Slag | Stuff::Bile => const { &film(1., 1.) },
+            // What runs is wet already, and foul air is no grain.
+            Stuff::Water | Stuff::Blood | Stuff::Oil | Stuff::Tallow | Stuff::Slag | Stuff::Bile | Stuff::Venom | Stuff::Balm | Stuff::Void | Stuff::Damp => const { &film(1., 1.) },
         }
     }
 }
@@ -92,10 +92,10 @@ pub struct Damp {
 
 /// Whether two that run keep apart.
 fn apart(a: Stuff, b: Stuff) -> bool { a != b && !matches!(meet(a, b), Some((Meet::Foul, _))) }
-/// Whether `what` in its water harms a stuff that lives on that: what eats it does.
-pub fn sickens(what: Stuff, s: Stuff) -> bool { matches!(meet(what, s), Some((Meet::Eat, true))) }
+/// Whether `what` in its water harms a stuff that lives on that: what eats it does, and what gets into it.
+pub fn sickens(what: Stuff, s: Stuff) -> bool { matches!(meet(what, s), Some((Meet::Eat | Meet::Sicken, true))) }
 /// Whether it is worse than what is only there. Where two are in the water, that is the one to keep count of.
-fn harms(what: Stuff) -> bool { crate::bank::MEETINGS.iter().any(|m| m.0 == what && m.2 == Meet::Eat) }
+fn harms(what: Stuff) -> bool { crate::bank::MEETINGS.iter().any(|m| m.0 == what && matches!(m.2, Meet::Eat | Meet::Sicken)) }
 /// Whether anything can be wet with it.
 pub fn wets(s: Stuff) -> bool { s.row().flow.is_some() && s.row().warmth.melts.is_none() && !crate::bank::sears(s) }
 

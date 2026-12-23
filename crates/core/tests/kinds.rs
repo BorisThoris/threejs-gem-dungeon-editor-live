@@ -4,8 +4,8 @@
 
 const MOST: [(&str, &str, usize); 7] = [
     ("ether", include_str!("../src/ether.rs"), 23),
-    ("props", include_str!("../src/props.rs"), 19),
-    ("support", include_str!("../src/support.rs"), 10),
+    ("props", include_str!("../src/props.rs"), 20),
+    ("support", include_str!("../src/support.rs"), 13),
     ("green", include_str!("../src/green.rs"), 7),
     ("growth", include_str!("../src/growth.rs"), 4),
     ("shards", include_str!("../src/shards.rs"), 4),

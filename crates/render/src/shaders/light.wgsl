@@ -9,12 +9,13 @@ struct Mid { @builtin(position) clip: vec4f, @location(0) @interpolate(flat, eit
     return o;
 }
 @fragment fn fs(m: Mid) -> @location(0) vec4f {
-    let px = vec2i(m.clip.xy);
+    // One pixel of the scene stands for as many as the light is coarser by.
+    let px = vec2i(m.clip.xy) * i32(g.fine.w);
     let shape = textureLoad(t1, px, 0);
     let far = far_of(shape);
     if (far <= 0.0) { discard; } // nothing was drawn here
     let n = normal_of(shape);
-    let p = (vec3f(texel_of(g.eye.xyz + ray(m.clip.xy) * far, n)) + 0.5) / PPU;
+    let p = (vec3f(texel_of(g.eye.xyz + ray(vec2f(px) + 0.5) * far, n)) + 0.5) / PPU;
     let to = m.at.xyz - p;
     let r = m.at.w;
     let d2 = dot(to, to);
