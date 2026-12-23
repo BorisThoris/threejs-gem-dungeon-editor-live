@@ -31,6 +31,10 @@ pub const SKY_TOP: usize = 0;
 pub const SKY_MID: usize = 1;
 pub const SKY_LOW: usize = 2;
 pub const HAZE: usize = 3;
+pub const CLOUD_LIT: usize = 5;
+pub const CLOUD_SHADE: usize = 6;
+pub const RIDGE_NEAR: usize = 9;
+pub const RIDGE_FAR: usize = 10;
 pub const SUN: usize = 14;
 pub const MOONLIGHT: usize = 15;
 pub const SHADE: usize = 16;
@@ -145,7 +149,7 @@ mod tests {
         let wgsl = include_str!("shaders/common.wgsl");
         for (k, (name, _)) in NAMES.iter().enumerate() { let line = format!("const {}: i32 = {k};", name.to_uppercase()); assert!(wgsl.contains(&line), "common.wgsl has no `{line}`"); }
         assert!(NAMES.len() <= ROOM && wgsl.contains(&format!("array<vec4f, {ROOM}>")));
-        for (k, name) in [(SKY_TOP, "sky_top"), (SKY_LOW, "sky_low"), (SUN, "sun"), (MOONLIGHT, "moonlight"), (SHADE, "shade")] { assert_eq!(NAMES[k].0, name); }
+        for (k, name) in [(SKY_TOP, "sky_top"), (SKY_LOW, "sky_low"), (SKY_MID, "sky_mid"), (HAZE, "haze"), (CLOUD_LIT, "cloud_lit"), (CLOUD_SHADE, "cloud_shade"), (RIDGE_NEAR, "ridge_near"), (RIDGE_FAR, "ridge_far"), (SUN, "sun"), (MOONLIGHT, "moonlight"), (SHADE, "shade")] { assert_eq!(NAMES[k].0, name); }
     }
     #[test]
     fn a_colour_stands_on_the_screen_as_it_is_written() {

@@ -1,30 +1,35 @@
 // What is over and beyond the land: stars, sun, moon, clouds, far mountains, the sea, and what is only there now and then.
 // Its colours are palette.txt's.
 
+/// 0 to 1, up and down without ever quite repeating.
+fn sway(x: f32, t: f32) -> f32 { return 0.5 + 0.28 * sin(x + t) + 0.22 * sin(x * 2.3 - t * 1.7 + 1.3); }
 /// Lights in the north: curtains with a hard hem that wanders, green below and violet above, in rays.
 fn curtains(way: vec3f, dots: f32) -> vec3f {
     let r = atan2(way.x, -way.y); let t = g.horizon.w;
     var c = vec3f(0.0);
     for (var k = 0; k < 2; k++) {
         let f = f32(k);
-        let hem = 0.20 + 0.16 * f + 0.22 * (noise(vec2f(r * 1.9 + f * 7.0 + 20.0, t * 0.02 + f)) - 0.4) + 0.03 * noise(vec2f(r * 9.0 + 40.0, t * 0.09));
+        let hem = 0.14 + 0.15 * f + 0.2 * sway(r * 2.7 + f * 4.0, t * 0.05) + 0.012 * sin(r * 17.0 + t * 0.3);
         let h = (way.z - hem) * (2.6 + f);
         if (h <= 0.0) { continue; }
-        let rays = 0.3 + 0.7 * noise(vec2f(r * 22.0 + 60.0 + 4.0 * noise(vec2f(r * 3.0 + 30.0, t * 0.04)), t * 0.1 + f * 9.0));
-        let there = smoothstep(1.7, 0.7, abs(r)) * smoothstep(0.25, 0.55, noise(vec2f(r * 1.3 + 50.0 - t * 0.012, f * 5.0)));
+        let rays = 0.25 + 0.75 * sway(r * 29.0 + 4.0 * sin(r * 6.0 + t * 0.07), t * 0.3 + f);
+        let there = smoothstep(1.7, 0.7, abs(r)) * smoothstep(0.2, 0.6, sway(r * 2.1 + 2.0 + 3.0 * f, t * 0.03));
         let much = stepped(exp(-h * 2.6) * smoothstep(0.0, 0.05, h) * rays * there, 7.0, dots);
         c += mix(vec3f(0.10, 0.85, 0.42), vec3f(0.42, 0.16, 0.85), stepped(clamp(h * 1.5, 0.0, 1.0), 4.0, dots)) * much * (1.0 - 0.4 * f);
     }
     return c;
 }
-/// Paper lanterns that go up one after the other over the village, and drift off with the wind until they are stars.
+/// Paper lanterns that go up one after the other from the open ground between the houses of the village, and drift off with the wind until they are stars.
 fn lanterns(eye: vec3f, way: vec3f) -> vec3f {
     var c = vec3f(0.0);
     for (var k = 0; k < 30; k++) {
         let a = vec2f(f32(k), 3.0);
         let age = fract(hash(a) + g.horizon.w * 0.007);
-        let up = age * 46.0;
-        let at = vec3f(84.0 + 9.0 * (hash(a + 5.0) - 0.5) + g.wind.x * up * 0.2 + sin(up * 0.4 + f32(k)), 73.0 + 9.0 * (hash(a + 9.0) - 0.5) + g.wind.y * up * 0.2, 2.0 + up);
+        let up = age * 34.0;
+        // From five places in the open round the houses, by turns.
+        let j = k % 5;
+        let from_ = select(select(select(select(vec2f(86.5, 75.5), vec2f(76.5, 69.5), j == 1), vec2f(90.0, 83.5), j == 2), vec2f(97.5, 71.0), j == 3), vec2f(76.5, 78.5), j == 4);
+        let at = vec3f(from_ + 1.6 * (vec2f(hash(a + 5.0), hash(a + 9.0)) - 0.5), 1.0 + up) + vec3f(g.wind.xy * (0.35 + 0.012 * up) + 0.3 * (vec2f(hash(a + 13.0), hash(a + 17.0)) - 0.5), 0.0) * up;
         let to = at - eye; let far = length(to);
         let off = way * far - to;
         let size = max(0.34, far * 0.0035);
