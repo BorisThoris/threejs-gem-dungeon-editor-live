@@ -40,6 +40,7 @@ pub fn all(a: &Args) {
         let done = catch_unwind(AssertUnwindSafe(|| opened(words))).and_then(|game| {
             let (w, h) = words.size();
             let mut s = Studio { gfx: gfx.take().expect("put back below").afresh(w, h), game, hud: !words.has("--no-hud"), sums: true };
+            s.game.tools.timed = false;
             let done = catch_unwind(AssertUnwindSafe(|| match words.0[0].as_str() {
                 "lab" => lab(&mut s, dir, script),
                 "shot" => { s.wait(words); s.save(&format!("{dir}/{name}.png")); }
@@ -75,5 +76,6 @@ pub fn tape(s: &mut Studio, a: &Args) {
     }
     if let Some(r) = reel { r.cut(); }
     println!("steps {from} to {} of {} | {}", run.at(), tape.steps(), s.gfx.info());
+    if !run.tells() { println!("its marks were made by another count: whether it is still the same run cannot be said"); }
     if let Some(p) = run.parted() { println!("NOT THE SAME RUN: it parts from the tape between step {} and step {}", p.from, p.to); }
 }

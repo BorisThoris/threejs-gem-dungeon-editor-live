@@ -131,7 +131,7 @@ function photograph(exe, scenes, dir) {
     if (failed.length) say(`could not be done: ${failed.join(', ')}\n${r.stderr.split('\n').filter((l) => l && !/dzn|Escape/.test(l)).slice(0, 12).join('\n')}`);
     return;
   }
-  if (r.stdout.trim() !== 'capture shot|film|bench ...' && r.status !== 0 && !/out\.png|index out of bounds|\bNone\b/.test(r.stderr)) throw new Error(`the pictures stopped short\n${r.stdout}\n${r.stderr}`);
+  if (!r.stdout.includes('capture shot|film|bench')) throw new Error(`the pictures stopped short\n${r.stdout}\n${r.stderr}`);
   // A program from before there were sets of scenes: one start for each.
   say('that program is from before `capture scenes`: one start for each scene, without sums');
   const failed = [];

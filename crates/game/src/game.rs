@@ -114,7 +114,7 @@ impl Game {
         self.events.clear();
         self.asks.clear();
         self.use_tools();
-        let since = (self.tools.shown && self.may_look()).then(web_time::Instant::now);
+        let since = (self.tools.shown && self.tools.timed && self.may_look()).then(web_time::Instant::now);
         self.step(dt.min(0.1), hands);
         if let Some(w) = &mut self.world { self.ui.events(w, &self.events); }
         let panel = self.panel();
