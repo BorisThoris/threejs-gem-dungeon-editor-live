@@ -168,6 +168,8 @@ impl World {
     pub fn lab_land_again(&mut self) { self.sky_lay(); self.stars_lay(); }
     /// A star comes down there, under whatever sky there is.
     pub fn lab_star(&mut self, x: f32, y: f32) { self.star_comes(x, y); }
+    /// What a whole figure weighs, in grains of stone.
+    pub fn lab_weighs(f: gem_matter::Figure) -> f32 { crate::shards::weight(f, &crate::ether::Body::of(f, true, 0)) }
     /// How much of what they bear lies on the chains there are.
     pub fn chains_asked(&self) -> Vec<f32> { self.lost.iter().filter_map(|l| Some(l.shard.as_ref()?.tie?.asked)).collect() }
     /// The chain of that number comes off its bolt and what it held.

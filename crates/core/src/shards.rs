@@ -573,14 +573,25 @@ impl World {
             let (id, at) = (lost[k].id, lost[k].at);
             let g = self.floor.ground_at(at.0, at.1);
             let under = lost[k].shard.as_ref().map(|s| s.block(id, at, lost[k].v, g)).expect("it is one");
-            let on: Vec<(u32, f32, V)> = lost.iter().filter_map(|l| {
-                let s = l.shard.as_ref().filter(|s| l.id != id && s.tie.is_none() && s.hinge.is_none() && s.falls > 0. && l.at.2 > at.2 && (l.at - at).len() < s.reach + under.reach)?;
-                let up = self.floor.ground_at(l.at.0, l.at.1) - g;
-                // A finger under its lowest points: is that inside what is below?
-                let feet: Vec<V> = s.hull.iter().map(|h| l.at + s.turn.go(*h) + V(0., 0., up - GRAIN * 1.5)).filter(|p| under.holds(*p).is_some()).collect();
-                let n = feet.len() as f32;
-                (n > 0.).then(|| (l.id, s.mass * s.falls, feet.iter().fold(V::default(), |a, b| a + *b) * (1. / n) - at))
-            }).collect();
+            // What lies on it, and what lies on that.
+            let mut under = vec![under];
+            let mut on: Vec<(u32, f32, V)> = vec![];
+            let mut n = 0;
+            while n < under.len() {
+                let b = under[n];
+                n += 1;
+                for l in lost.iter().filter(|l| l.id != id && l.at.2 > at.2 && !on.iter().any(|o| o.0 == l.id)).collect::<Vec<_>>() {
+                    let Some(s) = l.shard.as_ref().filter(|s| s.tie.is_none() && s.hinge.is_none() && s.falls > 0. && (l.at - b.at).len() < s.reach + b.reach) else { continue };
+                    let gl = self.floor.ground_at(l.at.0, l.at.1);
+                    // A finger under its lowest points: is that inside what is below?
+                    let feet: Vec<V> = s.hull.iter().map(|h| l.at + s.turn.go(*h) + V(0., 0., gl - b.g - GRAIN * 1.5)).filter(|p| b.holds(*p).is_some()).collect();
+                    if feet.is_empty() { continue; }
+                    let mid = feet.iter().fold(V::default(), |a, p| a + *p) * (1. / feet.len() as f32) + V(0., 0., b.g - g) - at;
+                    on.push((l.id, s.mass * s.falls, mid));
+                    under.push(s.block(l.id, l.at, l.v, gl));
+                }
+            }
+            on.sort_by_key(|o| o.0);
             let s = lost[k].shard.as_mut().expect("it is one");
             if on.len() == s.laden.len() && on.iter().zip(&s.laden).all(|(a, b)| a.0 == b.0) { s.laden = on; }
             else { s.laden = on; s.wakes(); (lost[k].rests, lost[k].t) = (false, 0.); }

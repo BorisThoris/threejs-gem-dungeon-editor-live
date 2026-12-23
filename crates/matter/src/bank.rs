@@ -125,7 +125,7 @@ impl Stuff {
             Stuff::Clinker => const { &Row { edge: 9., ball: 6., ..wet("clinker", 0., 1, 0, Flow { lasts: 900., stands: 1., fuel: 0., rgb: [62, 54, 56] }) } },
             Stuff::Leaf => const { &dry("leaf", 1., 1., 0.9, 1) },
             // Which way it falls is in what it bears: see `breaks`. For the rest it is a stone, and a soft one.
-            Stuff::Lightstone => const { &Row { cracks: 4, glow: 34, warmth: holds(0.12, 0.3), ..dry("light stone", 6., 4., 0., 3) } },
+            Stuff::Lightstone => const { &Row { cracks: 4, glow: 12, warmth: holds(0.12, 0.3), ..dry("light stone", 6., 4., 0., 3) } },
         }
     }
 }
@@ -156,7 +156,7 @@ impl Stuff {
             Stuff::Wood => const { &Hone { bite: 0.5, heft: 0.8, chips: 1.5, says: "soft, and burns long", rgb: [134, 88, 48], ..IRON } },
             Stuff::Stone => const { &Hone { heft: 1.35, chips: 0.8, blunt: true, says: "slow, and breaks plate", rgb: [112, 106, 102], ..IRON } },
             Stuff::Gem => const { &Hone { bite: 2.5, cuts: 1, chips: 1.2, shatters: true, says: "very sharp, and shatters", rgb: [96, 224, 240], ..IRON } },
-            Stuff::Lightstone => const { &Hone { bite: 0.7, heft: 0.45, chips: 1.6, says: "weighs less than nothing", rgb: [214, 178, 200], ..IRON } },
+            Stuff::Lightstone => const { &Hone { bite: 0.7, heft: 0.45, chips: 1.6, says: "weighs less than nothing", rgb: [150, 190, 212], ..IRON } },
             _ => return None,
         })
     }

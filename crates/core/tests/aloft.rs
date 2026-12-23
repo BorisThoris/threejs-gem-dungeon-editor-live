@@ -14,6 +14,8 @@ fn chains(w: &World) -> usize { w.lost.iter().filter(|l| l.figure == Figure::Cha
 fn loose_grains_of_it_lie_under_the_roof() {
     let mut w = lab();
     let (x, y) = (8.5, 7.5);
+    // Too far off to be gathered in.
+    (w.player.x, w.player.y) = (3.5, 3.5);
     let roof = w.floor.ceil_at(x, y) - w.floor.ground_at(x, y);
     for k in 0..40 { w.lab_mote(Stuff::Lightstone, x + (k % 8) as f32 * 0.05, y, 0.4); w.lab_mote(Stuff::Stone, x, y + (k % 8) as f32 * 0.05, 0.4); }
     wait(&mut w, 3.);
@@ -24,6 +26,14 @@ fn loose_grains_of_it_lie_under_the_roof() {
     assert!(down.iter().all(|h| *h < 0.4), "{down:?}");
     // And they make no heap on the floor.
     w.audit().unwrap();
+}
+
+#[test]
+fn whoever_stands_by_gathers_it_like_anything_else() {
+    let mut w = lab();
+    for k in 0..40 { w.lab_mote(Stuff::Lightstone, 8.5 + (k % 8) as f32 * 0.05, 7.5, 0.4); }
+    wait(&mut w, 4.);
+    assert!(w.player.craft.store.of(Stuff::Lightstone) > 20, "{}", w.player.craft.store.of(Stuff::Lightstone));
 }
 
 #[test]
@@ -118,4 +128,35 @@ fn chains_are_kept_with_the_scene() {
     wait(&mut w, 3.);
     let l = w.lost.iter().find(|l| l.figure == Figure::Boulder).unwrap();
     assert!((l.at - at).len() < 0.2 && w.chains_asked().len() == 2, "{at:?} {:?}", l.at);
+}
+
+#[test]
+fn enough_on_it_takes_it_down() {
+    let mut w = lab();
+    let id = w.moor(8.5, 7.5, 0.);
+    wait(&mut w, 8.);
+    let (high, lift) = { let l = piece(&w, id).unwrap(); let s = l.shard.as_ref().unwrap(); (l.at.2, -s.falls * s.mass) };
+    // The lightest thing in the game that is heavier than it pulls, and low enough to lie on it.
+    let mut all: Vec<(f32, Figure)> = Figure::ALL.into_iter().filter(|f| { let p = gem_matter::plan(*f); !p.slots.is_empty() && p.size.1 < 1.1 && p.size.0 < 1.6 && !matches!(f, Figure::Boulder) })
+        .map(|f| (World::lab_weighs(f), f)).filter(|f| f.0 > lift * 1.3).collect();
+    all.sort_by(|a, b| a.0.total_cmp(&b.0));
+    println!("it pulls {lift:.0}; heavier: {:?}", &all[..all.len().min(8)]);
+    let (_, f) = all[0];
+    let load = w.lab_piece(f, 8.5, 7.5, high + 0.52);
+    let mut low = high;
+    for _ in 0..60 * 6 { w.player.lives = 9; w.step(&Input::default()); if let Some(l) = piece(&w, id) { low = low.min(l.at.2); } }
+    println!("{f:?}: {high} to {low}, now {:?}, the load at {:?}", piece(&w, id).map(|l| l.at.2), piece(&w, load).map(|l| l.at));
+    assert!(low < high - 0.25);
+}
+
+#[test]
+fn a_chain_in_the_fire_gives() {
+    let mut w = lab();
+    let id = w.moor(8.5, 7.5, 0.);
+    wait(&mut w, 6.);
+    let foot = w.lost.iter().find(|l| l.figure == Figure::Chain).unwrap().at;
+    let cold = w.chains_asked()[0];
+    for _ in 0..12 { w.lab_light(foot.0, foot.1); wait(&mut w, 3.); }
+    println!("asked {cold} cold and {:?} hot, {} chains, the boulder at {:?}", w.chains_asked(), chains(&w), piece(&w, id).map(|l| l.at));
+    assert!(w.chains_asked().iter().any(|a| *a > cold * 1.5) || w.chains_asked().len() < 2, "hot iron bears less");
 }

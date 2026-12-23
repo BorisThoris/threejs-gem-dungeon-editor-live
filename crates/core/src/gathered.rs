@@ -4,6 +4,7 @@
 //! anything: the spot first, then smoke, then a flame. Under a roof there is no sun, and nothing is asked.
 
 use crate::blame::Spark;
+use crate::lightway::Meets;
 use crate::state::*;
 use crate::tuning::{DT, gathered::*};
 use gem_matter::{Figure, Part, V, plan, pose};
@@ -26,19 +27,6 @@ fn can(f: Figure) -> bool {
 }
 
 impl World {
-    /// Where a line first meets the land, no further off than `far`: the place, and whether that is the ground.
-    fn meets_land(&self, from: V, way: V, far: f32) -> Option<(V, bool)> {
-        const STEP: f32 = 0.08;
-        let f = &self.floor;
-        (1..(far / STEP) as i32).map(|k| from + way * (k as f32 * STEP)).find_map(|p| {
-            if p.0 < 0. || p.1 < 0. || p.0 >= f.w as f32 || p.1 >= f.h as f32 { return None; }
-            let i = f.idx(p.0, p.1);
-            // A wall is as high as its ceiling says; and under a roof the sun does not come.
-            if !f.tiles[i].open() { return (p.2 < f.ceil[i]).then_some((p, false)); }
-            if p.2 <= f.ground[i] { return Some((V(p.0, p.1, f.ground[i]), true)); }
-            (f.ceil[i] < crate::land::SKY && p.2 >= f.ceil[i]).then_some((p, false))
-        })
-    }
     /// What a body does with the light that comes `down` on it, and where. `g`: how high its ground is.
     fn gathers_light(&self, f: Figure, b: &crate::ether::Body, parts: &[Part], g: f32, sun: V, much: f32) -> Option<Beam> {
         let (mut n, mut mid, mut face) = ([0f32; 2], [V::default(); 2], V::default());
@@ -57,13 +45,18 @@ impl World {
         let (n, mid) = if through { (n[0], mid[0]) } else { (n[1], mid[1]) };
         if n < FEW as f32 { return None; }
         let from = mid * (1. / n) + V(0., 0., g);
-        if self.meets_land(from, sun, SHADED).is_some() { return None; }
+        let came = self.light_goes(from, sun, SHADED);
+        if came.meets != Meets::Nothing { return None; }
         // Straight on, or as from a mirror that lies as all of its faces do together. Faces every way are no mirror.
         let (way, true_) = if through { (-sun, 1.) } else { let e = face.norm(); (e * (2. * e.dot(sun)) - sun, (face.len() / n * 1.2 - 0.4).clamp(0., 1.)) };
-        let (to, down) = self.meets_land(from, way, REACH)?;
+        let goes = self.light_goes(from, way, REACH);
+        if goes.meets == Meets::Nothing { return None; }
+        let (to, down) = (goes.end, goes.meets == Meets::Ground);
+        // What hangs in the air on both ways has had its share.
+        let left = came.left.iter().zip(goes.left).map(|(a, b)| a * b).sum::<f32>() / 3.;
         // It comes together at some way off, and before and after that it is spread out.
         let off = ((to - from).len() - FOCUS) / DEEP;
-        let much = much * (n / ENOUGH).min(1.) * true_ / (1. + off * off);
+        let much = much * left * (n / ENOUGH).min(1.) * true_ / (1. + off * off);
         (much > FAINT).then_some(Beam { from, to, much, down })
     }
 

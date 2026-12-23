@@ -1004,7 +1004,7 @@ pub mod aloft {
     /// and how much of what it is asked is a jerk, against what lies in it steadily.
     pub const TAUT: f32 = 0.4;
     pub const SWAYS: f32 = 0.25;
-    pub const SOON: f32 = 0.05;
+    pub const SOON: f32 = 0.25;
     /// Tiles a second that a chain takes out of what jerks at it in one step, at the most.
     pub const JERK: f32 = 2.;
     /// How far off another grain may be that a chain still finds hold on when its own is gone.

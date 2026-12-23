@@ -65,3 +65,42 @@ fn it_melts_ice() {
     assert_ne!(is(b.0, b.1), Some(Stuff::Ice), "in the spot it has gone");
     assert_eq!(is(b.0 + 1.5, b.1 + 1.5), Some(Stuff::Ice), "and beside it it lies");
 }
+
+/// The walk over the land, held against one that goes a hair at a time: under the open sky, over steps in the ground, over the
+/// tops of walls and off the edge of the map.
+#[test]
+fn light_goes_over_the_land_as_a_slow_walk_does() {
+    use gem_core::lightway::Meets;
+    use gem_core::map::OPAQUE;
+    use gem_matter::V;
+    const HAIR: f32 = 0.004;
+    let w = World::lab_land(5);
+    let f = &w.floor;
+    let mut r = gem_core::rng::Rng::new(12);
+    let (mut met, mut odd) = ([0; 4], vec![]);
+    for _ in 0..4000 {
+        let (x, y) = (r.between(0.5, f.w as f32 - 0.5), r.between(0.5, f.h as f32 - 0.5));
+        let i = f.idx(x, y);
+        if f.flags[i] & OPAQUE != 0 { continue; }
+        let from = V(x, y, f.ground[i] + r.between(0.2, 1.5));
+        if from.2 > f.ceil[i] { continue; }
+        let way = V(r.between(-1., 1.), r.between(-1., 1.), r.between(-0.7, 0.7)).norm();
+        let slow = (1..(16. / HAIR) as i32).map(|k| from + way * (k as f32 * HAIR)).find_map(|p| {
+            if p.0 < 0. || p.1 < 0. || p.0 >= f.w as f32 || p.1 >= f.h as f32 { return Some((p, Meets::Nothing)); }
+            let i = f.idx(p.0, p.1);
+            if f.flags[i] & OPAQUE != 0 { return (p.2 < f.ceil[i]).then_some((p, Meets::Wall)); }
+            if p.2 < f.ground[i] { return Some((p, Meets::Ground)); }
+            (f.ceil[i] < gem_core::land::SKY && p.2 > f.ceil[i]).then_some((p, Meets::Roof))
+        }).unwrap_or((from + way * 16., Meets::Nothing));
+        let l = w.light_goes(from, way, 16.);
+        met[l.meets as usize] += 1;
+        // The side of a step counts as a wall there and as ground here.
+        let same = l.meets == slow.1 || l.meets == Meets::Wall && slow.1 == Meets::Ground;
+        if !same || (l.end - slow.0).len() > 0.06 { odd.push((from, way, l, slow)); }
+    }
+    println!("nothing, ground, wall, roof: {met:?}; {} odd ones", odd.len());
+    for o in odd.iter().take(6) { println!("{o:?}"); }
+    assert!(met[0] > 50 && met[1] > 50 && met[2] > 50);
+    // One that only just grazes a corner may go either way.
+    assert!(odd.len() < 12, "{}", odd.len());
+}
