@@ -202,7 +202,9 @@ pub fn scenes() -> Vec<Scene> {
     (w.player.ether, w.player.charges, w.player.weapon) = (62., 0, Weapon::Pistol);
     let mut c = s("ether", Some(w), false, vec![]);
     c.records.runs = 1;
-    c.events = vec![Event { kind: Ev::Shed, ..Default::default() }];
+    let (x, y) = c.world.as_ref().map(|w| (w.player.x, w.player.y)).unwrap();
+    c.records.learnt.told.push("aim".into());
+    c.events = vec![Event { kind: Ev::Shed, x, y, ..Default::default() }];
     v.push(c);
     let mut w = base();
     (w.player.ether, w.player.gems, w.player.lives, w.warden_says, w.alarm) = (55., 16, 1, "The Warden has you", 6.);

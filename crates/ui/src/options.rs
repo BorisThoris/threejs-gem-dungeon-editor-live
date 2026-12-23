@@ -48,6 +48,9 @@ const WORDS: [(&str, &str); 16] = [
     ("Blow marks", "The crosshair tells armour from flesh, and shows a limb giving way."),
 ];
 
+/// Where a key ends, from the right: they stand in a column, but clear of the button beside them.
+fn beside(p: crate::hud::PadButton) -> f32 { (pad_width(p) + 5.).max(24.) }
+
 impl Ui {
     pub(crate) fn options(&mut self, ctx: &Ctx, s: &mut Settings, pen: &mut Pen, acts: &mut Vec<Action>) {
         if ctx.world.is_some() { self.scrim(ctx, pen, 0.6); } else { pen.rect(r(0., 0., ctx.w, ctx.h), crate::menus::NIGHT); }
@@ -130,11 +133,11 @@ impl Ui {
                     let p = pad_button(b);
                     let px = right.right() - pad_width(p);
                     pad_glyph(pen, px, at.y + 3., p);
-                    if waiting { if ctx.time % 0.8 < 0.55 { pen.line(r(right.x, at.y, right.w - 24., at.h), Al::Right, "press a key", ORANGE, On::Shade); } continue; }
+                    if waiting { if ctx.time % 0.8 < 0.55 { pen.line(r(right.x, at.y, right.w - beside(p), at.h), Al::Right, "press a key", ORANGE, On::Shade); } continue; }
                     let name = (ctx.key_name)(s.keys[i]);
                     let name = if name.is_empty() { "none" } else { &name };
                     let w = (pen.width(name) + 8.).max(13.);
-                    keycap(pen, right.right() - 24. - w, at.y + 2., name);
+                    keycap(pen, right.right() - beside(p) - w, at.y + 2., name);
                 }
                 Row::Reset => {
                     let b = r((at.x + (at.w - 150.) / 2.).round(), at.y + 6., 150., 17.);
@@ -167,3 +170,7 @@ impl Ui {
         } else if ctx.press.back { self.listen = None; self.nav.sounds.push(2); }
     }
 }
+
+#[cfg(test)]
+#[test]
+fn a_key_stands_clear_of_the_button_beside_it() { for b in Bind::ALL { assert!(beside(pad_button(b)) >= pad_width(pad_button(b)) + 5., "{b:?}"); } }
