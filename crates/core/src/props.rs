@@ -74,15 +74,16 @@ impl World {
         stand(&self.floor.things[i], p.sunk, &mut self.sim.pose);
         let all = p.body.skin.len() as f32;
         let share = (damage as f32 * match kind { k if holds_roof(k) => crate::tuning::building::PILLAR_BITE, ThingKind::Statue => crate::tuning::secrets::STATUE_BITE, ThingKind::Ore => crate::tuning::secrets::SEAM_BITE[crate::secrets::Ore::of(&self.floor.things[i]) as usize], _ => PROP_BITE } * all / p.body.left.max(1) as f32).min(1.);
-        let blow = Blow { share, cut, push: (angle.cos(), angle.sin()), at: V(x, y, 0.4), iron: false, built: true, weight: 0, who: None };
+        let blow = Blow { share, cut, push: (angle.cos(), angle.sin()), at: V(x, y, 0.4), iron: false, built: true, apart: kind != ThingKind::Ore, weight: 0, who: None };
         self.carve(f, &mut p.body, &blow, |_| false);
-        p.settle(f, &self.sim.pose);
+        let fell = kind != ThingKind::Ore && { let face = yaw(stance(&self.floor.things[i]).expect("furniture").1); self.comes_apart(f, &mut p.body, face, V(angle.cos(), angle.sin(), 0.)) };
         (p.hole.0, p.hole.1) = (x - angle.cos() * 0.45, y - angle.sin() * 0.45);
         self.noise(x, y, crate::tuning::noise::HIT, true);
-        let falls = p.fell();
+        let falls = p.fell() || fell && holds_roof(kind);
         let ball = matches!(cut, Cut::Ball { .. });
         if kind == ThingKind::Ore { self.dug(i, &p.body, ball); } else if self.secrets.inside(i).is_some() { self.jogs(i); }
         self.props.push(p);
+        if falls && !holds_roof(kind) { self.leaves_stump(i); }
         if falls { match kind { k if holds_roof(k) => self.give_way(i), ThingKind::Ore => self.torn_out(i, if ball { crate::tuning::secrets::BALL } else { crate::tuning::secrets::BLADE }), _ => self.smash(i) } }
     }
 

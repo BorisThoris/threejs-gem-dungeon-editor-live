@@ -169,7 +169,7 @@ impl World {
                 let p = plan(f);
                 let spots: Vec<V> = p.slots.iter().map(|s| pose[s.part as usize].put(s.at)).collect();
                 go(self, p, &mut q.body, &spots);
-                q.settle(f, &pose);
+                if kind != ThingKind::Ore { self.sim.pose = pose; let face = gem_matter::yaw(crate::props::stance(&self.floor.things[i]).map_or(0., |s| s.1)); self.comes_apart(f, &mut q.body, face, V(0., 0., 0.)); }
                 if q.body.left as usize * 10 < q.body.skin.len() * 9 && q.hole == (0., 0.) { q.hole = (x, y); }
                 let falls = q.fell();
                 self.props.push(q);

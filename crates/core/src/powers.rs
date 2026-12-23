@@ -196,7 +196,7 @@ impl World {
         // Weapons with nobody's hand on them, wherever along the line they lie. They come end over end.
         for k in 0..self.lost.len() {
             let (l, near) = (&self.lost[k], self.in_line(self.lost[k].at.0, self.lost[k].at.1, 0.9));
-            if l.suit.is_some() || near.is_none() && !self.about_spot(at, l.at.0, l.at.1, DRAW_REACH) { continue; }
+            if l.suit.is_some() || l.shard.is_some() || near.is_none() && !self.about_spot(at, l.at.0, l.at.1, DRAW_REACH) { continue; }
             let l = &mut self.lost[k];
             let (dx, dy) = (px - l.at.0, py - l.at.1);
             let d = dx.hypot(dy).max(0.1);

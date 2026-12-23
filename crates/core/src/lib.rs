@@ -43,6 +43,7 @@ pub mod traces;
 pub mod smoke;
 pub mod groan;
 pub mod why;
+pub mod shards;
 
 pub use data::*;
 pub use state::*;

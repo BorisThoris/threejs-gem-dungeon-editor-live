@@ -255,6 +255,7 @@ impl World {
     }
     fn roof(&mut self, f: Fall) {
         let (x, y) = (f.x, f.y);
+        self.leaves_stump(f.thing);
         self.floor.things[f.thing].gone = true;
         self.unblock(x, y);
         self.emit(Ev::RoofFall, x, y, ROOF_R);
