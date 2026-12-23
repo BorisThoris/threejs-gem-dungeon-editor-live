@@ -1108,8 +1108,11 @@ pub mod gas {
     pub const SUMP: f32 = 13.;
     pub const SUMP_EACH: f32 = 0.85;
     pub const SUMP_FLAME: (f32, f32) = (4.6, 7.5);
-    /// How much wider than round it may lie, in tiles.
-    pub const SUMP_ROUND: f32 = 0.4;
+    /// How long, and in what steps, it is followed in the head before the flame is stood there, in seconds; and so many times as
+    /// much as comes there still has to be too little.
+    pub const TRIED_FOR: f32 = 60.;
+    pub const TRIED_STEP: f32 = 0.4;
+    pub const SUMP_SAFE: f32 = 1.15;
     /// Floor there has to be for it to thin out over before it is at the flame, in tiles.
     pub const SUMP_ROOM: usize = 64;
 }

@@ -82,6 +82,46 @@ impl Smoke {
 }
 /// How much of what there is of a kind over a tile is at a height, 0 the floor and 1 the ceiling: a little keeps to its own.
 fn at(k: usize, much: f32, high: f32) -> f32 { if much <= 0. { 0. } else { much * ((DEEP.0 + DEEP.1 * much - (high - airs(k).rises).abs()) / EDGE).clamp(0., 1.) } }
+/// How much of it goes from a tile with `a` to the next with `b`, which lies `down` lower, in so many seconds.
+fn goes(k: usize, a: f32, b: f32, down: f32, secs: f32) -> f32 {
+    let more = a - b + down * RUNS_DOWN * (1. - airs(k).rises * 2.).max(0.);
+    if more <= 0. { return 0.; }
+    let goes = (more * (airs(k).spreads * secs).min(SHARE_MOST)).min(a * SHARE_MOST).min((1. - b).max(0.) * SHARE_MOST);
+    // Too thin a breath of it to stay there does not set out: else the edge would eat all of it.
+    if b == 0. && goes < LEAST * 1.5 { 0. } else { goes }
+}
+/// The most of a stuff that is ever over `to`, if so much of it is let out at `from` and left alone in its room: for whoever
+/// builds one and wants to know. Nothing of it gets lost here, so it is never less than what comes to be.
+pub(crate) fn comes_to(f: &Floor, stuff: Stuff, from: (i32, i32), much: f32, each: f32, to: (i32, i32)) -> f32 {
+    let (Some(k), w) = (kind_of(stuff), f.w as usize) else { return 0. };
+    let at = |t: (i32, i32)| (t.1 * f.w + t.0) as usize;
+    let r = f.room_at[at(from)];
+    let there: Vec<usize> = (0..f.tiles.len()).filter(|&i| f.room_at[i] == r && f.tiles[i].open() && f.flags[i] & OPAQUE == 0).collect();
+    let beside: Vec<[Option<usize>; 4]> = there.iter().map(|i| [i - 1, i + 1, i - w, i + w].map(|j| there.binary_search(&j).ok())).collect();
+    let mut has = vec![0f32; there.len()];
+    let far = |i: usize| ((i % w) as i32 - from.0).pow(2) + ((i / w) as i32 - from.1).pow(2);
+    let (mut left, mut edge, mut been) = (much, vec![], vec![false; there.len()]);
+    if let Ok(i) = there.binary_search(&at(from)) { edge.push(i); been[i] = true; }
+    while left > 0. && let Some(n) = (0..edge.len()).min_by_key(|n| (far(there[edge[*n]]), there[edge[*n]])) {
+        let i = edge.swap_remove(n);
+        has[i] = left.min(each);
+        left -= has[i];
+        for j in beside[i].into_iter().flatten() { if !std::mem::replace(&mut been[j], true) { edge.push(j); } }
+    }
+    let Ok(to) = there.binary_search(&at(to)) else { return 0. };
+    let mut most = has[to];
+    for _ in 0..(TRIED_FOR / TRIED_STEP) as usize {
+        let was = has.clone();
+        for (i, near) in beside.iter().enumerate().filter(|(i, _)| was[*i] > 0.) {
+            for &j in near.iter().flatten() { let n = goes(k, was[i], was[j], f.ground[there[i]] - f.ground[there[j]], TRIED_STEP); has[i] -= n; has[j] += n; }
+        }
+        most = most.max(has[to]);
+    }
+    most
+}
+/// Whether a flame that stands on the floor would set off so much of a stuff.
+pub(crate) fn flame_lights(stuff: Stuff, much: f32) -> bool { kind_of(stuff).is_some_and(|k| airs(k).fuel > 0. && at(k, much, FLAME) > LIGHTS) }
+
 /// Whether what somebody is made of has to breathe: blood runs in it, or a good part of it is flesh.
 pub fn breathes(f: Figure) -> bool {
     static ALL: [OnceLock<bool>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
@@ -225,13 +265,10 @@ impl World {
                 if !self.airy(j) || self.gas_kept(j) { continue; }
                 let down = self.floor.ground[i] - self.floor.ground[j];
                 for k in (0..KINDS).filter(|k| there[*k]) {
-                    let (a, b, how) = (s.thick[k * n + i], s.thick[k * n + j], airs(k));
+                    let (a, b) = (s.thick[k * n + i], s.thick[k * n + j]);
                     if a <= 0. { continue; }
-                    let more = a - b + down * RUNS_DOWN * (1. - how.rises * 2.).max(0.);
-                    if more <= 0. { continue; }
-                    let goes = (more * (how.spreads * secs).min(SHARE_MOST)).min(a * SHARE_MOST).min((1. - b).max(0.) * SHARE_MOST);
-                    // Too thin a breath of it to stay there does not set out: else the edge would eat all of it.
-                    if b == 0. && goes < LEAST * 1.5 { continue; }
+                    let goes = goes(k, a, b, down, secs);
+                    if goes <= 0. { continue; }
                     s.moves[k * n + i] -= goes;
                     s.moves[k * n + j] += goes;
                     if !std::mem::replace(&mut s.listed[j], true) { s.on.push(j as u32); }

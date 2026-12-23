@@ -122,8 +122,6 @@ impl World {
         let n = (m.poison_drawn() / DROP).round() as usize;
         for k in 0..n { let a = k as f32 * 2.4; self.free(Grain::dust(m.x, m.y, m.h + 0.15, (a.cos() * 0.5, a.sin() * 0.5, 0.6), Stuff::Venom, violet())); }
     }
-    /// A pool of it is about to be gone with the fire on that tile, `much` of it. What goes up is for `smoke` to say.
-    pub(crate) fn poison_fumes(&mut self, _tx: i32, _ty: i32, _much: f32) {}
 
     /// What illness and wounds make a creature do before anything else: stop and retch, and go to balm if it sees any. Says
     /// whether that is what it is doing.

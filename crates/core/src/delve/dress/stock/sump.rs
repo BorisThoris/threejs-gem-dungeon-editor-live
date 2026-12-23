@@ -1,7 +1,8 @@
 //! A low place full of bad air.
 
 use super::*;
-use crate::map::is_alight;
+use crate::map::{is_alight, is_hung};
+use crate::smoke::{comes_to, flame_lights};
 use crate::tuning::gas as air;
 
 impl Dresser<'_> {
@@ -13,10 +14,7 @@ impl Dresser<'_> {
         let wide = (air::SUMP / air::SUMP_EACH / PI).sqrt() + 0.7;
         let high = self.floor(r).into_iter().map(|(x, y)| self.p.f.ground[self.at(x, y)]).fold(f32::MIN, f32::max);
         let ground = |s: &Self, x: i32, y: i32| s.p.f.ground[s.at(x, y)];
-        let mut spots = self.spots(r, wide as i32 + 1, |s, x, y| -s.abed(r, x, y) * 1.5 - ground(s, x, y) * 8.);
-        // Between walls it would lie in a long bed, and reach the flame: there has to be floor all round.
-        let (all, tiles) = (self.floor(r), (air::SUMP / air::SUMP_EACH).ceil() as usize);
-        spots.retain(|at| all.iter().filter(|t| apart(*at, **t) <= wide + air::SUMP_ROUND).count() >= tiles);
+        let spots = self.spots(r, wide as i32 + 1, |s, x, y| -s.abed(r, x, y) * 1.5 - ground(s, x, y) * 8.);
         spots.into_iter().find_map(|at| self.attempt(|s| {
             // It runs down, so the flame stands as high as the room goes. No other of the room's own may stand in it, and one may not be far.
             let flames: Vec<(usize, f32, bool)> = s.p.f.things.iter().filter(|t| is_alight(t) || t.room == r && t.kind == Brazier).map(|t| (t.id, apart(at, (t.x as i32, t.y as i32)), t.kind == Brazier && t.room == r)).collect();
@@ -32,6 +30,9 @@ impl Dresser<'_> {
                 None => { let mut to = s.spots(r, 2, |_, x, y| -(apart((x, y), at) - air::SUMP_FLAME.0 - 0.6).abs() * 3.); to.retain(|t| near(apart(*t, at)) && ground(s, t.0, t.1) >= high); s.stand_at(r, Brazier, to)?.0 }
             };
             s.p.f.things[fire].on = true;
+            // Whatever the shape of the room, too little of it ever comes to the flame.
+            let low: Vec<At> = s.p.f.things.iter().filter(|t| t.room == r && is_alight(t) && !is_hung(t.kind)).map(|t| (t.x as i32, t.y as i32)).collect();
+            if low.into_iter().any(|to| flame_lights(Stuff::Damp, comes_to(&s.p.f, Stuff::Damp, at, air::SUMP, air::SUMP_EACH, to) * air::SUMP_SAFE)) { return None; }
             let loot = s.spots(r, 3, |s, x, y| -apart((x, y), at) * 2. - ground(s, x, y) * 4.);
             let (i, _) = s.stand_at(r, Charges, loot)?;
             s.p.f.things[i].n = 3;

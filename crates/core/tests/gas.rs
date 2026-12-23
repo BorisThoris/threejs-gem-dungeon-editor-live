@@ -349,6 +349,30 @@ fn burning_poison_gives_its_fumes_and_what_does_not_hang_gives_none() {
     assert!(all(&w, Stuff::Venom) == 0. && all(&w, Stuff::Ash) > 0.3);
 }
 
+/// As ill as there is venom in that air, whoever has flesh, and nobody else.
+#[test]
+fn fumes_make_ill_by_how_much_there_is_of_them() {
+    let ill = |much: f32| {
+        let mut w = room();
+        dark(&mut w);
+        w.lab_beast(MobKind::Rat, 5.5, 6.5);
+        w.lab_beast(MobKind::Bonehand, 13.5, 6.5);
+        for _ in 0..30 {
+            // Held where they are, in air that is kept as it was: this is about lungs and not about legs.
+            for (m, x) in w.mobs.iter_mut().zip([5.5, 13.5]) { (m.x, m.y, m.hp) = (x, 6.5, m.max_hp); }
+            stand(&mut w, 9.5, 9.5);
+            for (x, y) in [(5.5, 6.5), (13.5, 6.5), (9.5, 9.5)] { let is = w.air_of(Stuff::Venom, x, y); w.air_take(Stuff::Venom, x, y, is); w.lab_gas(Stuff::Venom, x, y, much, much); }
+            wait(&mut w, 0.1);
+        }
+        (w.player.ill, w.mobs[0].body.ill, w.mobs[1].body.ill)
+    };
+    let (none, thin, thick) = (ill(0.), ill(0.5), ill(1.));
+    println!("GAS ill: {none:?} {thin:?} {thick:?}");
+    assert_eq!(none, (0., 0., 0.));
+    assert!(thin.0 > 0. && thin.1 > 0. && thick.0 > thin.0 * 1.3 && thick.1 > thin.1 * 1.3, "{thin:?} {thick:?}");
+    assert!(thick.2 == 0., "bones breathe nothing");
+}
+
 // ---------------------------------------------------------------- the room
 fn sumps() -> Vec<World> { (0..24).map(|s| World::lab_room(s * 100, Made::Sump)).collect() }
 fn lie(w: &World) -> (f32, f32, usize) { let m = w.floor.made.iter().find(|m| m.what == Made::Sump).unwrap(); (m.lies[0].x, m.lies[0].y, m.room) }
@@ -373,6 +397,21 @@ fn the_sump_does_not_go_off_by_itself() {
         assert!(w.fires.is_empty());
     }
 }
+/// Many of them, gone into and left alone: `--ignored` for whoever changes the room or the air.
+#[test]
+#[ignore]
+fn many_sumps_left_alone() {
+    let mut off = vec![];
+    for n in 0..220u32 {
+        let mut w = World::lab_room(n * 37 + 5, Made::Sump);
+        let (_, _, r) = lie(&w);
+        w.floor.rooms[r].visited = true;
+        for _ in 0..30 * 60 { w.player.lives = 9; w.step(&Input::default()); }
+        if let Some(e) = w.events.iter().find(|e| e.kind == Ev::Flash) { off.push((n * 37 + 5, e.x, e.y, w.floor.things.iter().filter(|t| is_alight(t) && (t.x - e.x).hypot(t.y - e.y) < 1.5).map(|t| t.kind).collect::<Vec<_>>())); }
+    }
+    println!("GAS of 220 sumps left alone for 30 s {} went off: {off:?}", off.len());
+    assert!(off.is_empty());
+}
 /// Whoever sleeps in it wakes and comes for the player, who stands at the door: nothing they do of themselves sets it off at once.
 #[test]
 fn coming_in_does_not_set_the_sump_off() {
@@ -389,7 +428,7 @@ fn there_is_time_to_go_through_the_sump_and_to_take_what_lies_there() {
         let own = |x: f32, y: f32| w.floor.room_of(x, y) == r as i32;
         let mut tiles: Vec<(f32, f32)> = (0..w.floor.tiles.len()).filter(|&i| w.floor.room_at[i] == r as i16 && w.floor.flags[i] & SOLID == 0 && w.floor.tiles[i] == Tile::Floor).map(|i| ((i as i32 % w.floor.w) as f32 + 0.5, (i as i32 / w.floor.w) as f32 + 0.5)).step_by(9).collect();
         tiles.extend(w.floor.things.iter().filter(|t| t.kind == ThingKind::Charges && own(t.x, t.y)).map(|t| (t.x, t.y)));
-        // Slabs that give way under a foot and spikes that come out of the floor are another matter.
+        // Slabs that give way under a foot and spikes, which anybody walks round, are another matter than the air.
         tiles.retain(|p| !w.floor.things.iter().any(|t| matches!(t.kind, ThingKind::Flag | ThingKind::Spikes) && (t.x - p.0).hypot(t.y - p.1) < 1.6));
         wait(&mut w, 1.6);
         for p in tiles {
