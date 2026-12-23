@@ -76,8 +76,12 @@ impl World {
                 let c = (x.floor() as i32 + d.0, y.floor() as i32 + d.1);
                 if self.floor.tile(c.0 as f32 + 0.5, c.1 as f32 + 0.5) == Tile::Floor && self.floor.room_of(c.0 as f32 + 0.5, c.1 as f32 + 0.5) == room as i32 && !s.char.contains(&c) { s.char.push(c); }
             }
-            s.at = (x, y);
         }
+        // The middle of it.
+        let n = s.char.len().max(1) as f32;
+        let mid = s.char.iter().fold((0., 0.), |a, c| (a.0 + (c.0 as f32 + 0.5) / n, a.1 + (c.1 as f32 + 0.5) / n));
+        let off = |c: &(i32, i32)| (c.0 as f32 + 0.5 - mid.0).hypot(c.1 as f32 + 0.5 - mid.1);
+        if let Some(c) = s.char.iter().min_by(|a, b| off(a).total_cmp(&off(b))) { s.at = (c.0 as f32 + 0.5, c.1 as f32 + 0.5); }
         // Somebody was in it.
         let bare = self.bare_floor(room);
         let by: Vec<_> = bare.into_iter().filter(|b| s.char.contains(&(b.0 as i32, b.1 as i32))).collect();
