@@ -76,7 +76,7 @@ fn a_blade_opens_each_way_out() {
             let mut w = World::above(seed, Delver::ALL[0]);
             w.events.clear();
             stand(&mut w, from, at);
-            let aim = Some(w.player.face);
+            let way = w.player.face;
             let i = w.floor.idx(at.0, at.1);
             let mut k = 0;
             while w.floor.flags[i] & SOLID != 0 && k < 60 * 60 { let aim = facing(&w, at); w.step(&Input { attack: k % 10 == 0, aim, pitch: -0.25, ..Default::default() }); w.events.clear(); k += 1; }
@@ -85,10 +85,10 @@ fn a_blade_opens_each_way_out() {
             let off = |w: &World| (w.player.x - beyond.0).hypot(w.player.y - beyond.1);
             // Six seconds: a stump has to be leaned on before it gives, and the slowest took 4.4.
             // Straight on, and back to the middle of the gap when something pushes them out of it, as anybody would.
-            let (c, n) = (aim.unwrap().cos(), aim.unwrap().sin());
+            let (c, n) = (way.cos(), way.sin());
             for _ in 0..360 {
                 let aside = ((at.1 - w.player.y) * c - (at.0 - w.player.x) * n).clamp(-0.5, 0.5);
-                w.step(&Input { mx: c - n * aside, my: n + c * aside, aim, ..Default::default() });
+                w.step(&Input { mx: c - n * aside, my: n + c * aside, aim: Some(way), ..Default::default() });
                 w.events.clear();
                 if off(&w) < 0.8 { break; }
             }
