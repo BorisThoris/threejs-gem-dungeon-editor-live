@@ -1,5 +1,5 @@
 //! Earth against the yard. Three hundred years of rain have brought the hill down on it: behind the gatehouse the hill
-//! goes on nearly to its roof, along the walls lies a bank, lowest over the lake, where it washed down, and stones and turf where a length of its wall has slumped. It is ground like any other: it is laid
+//! goes on nearly to its roof, along the south and the west lies a bank; over the lake it has washed down, and stones and turf where a length of its wall has slumped. It is ground like any other: it is laid
 //! before `settle` and before anything grows, and feet, sight and grass know no difference.
 
 use crate::land::{YARD, lumps, smooth};

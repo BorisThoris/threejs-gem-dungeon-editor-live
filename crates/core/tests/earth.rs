@@ -13,8 +13,8 @@ fn a_bank_can_be_walked_up() {
     let mut d = f.clone();
     for c in CRACKED { let i = (c.1 * f.w + c.0) as usize; (d.tiles[i], d.flags[i]) = (Tile::Floor, 0); }
     let d = d.steps(START);
-    // The foot of the wall: covered on every side, most to the north, least where the lake is near, and to be got to on foot.
-    for (x, y, least) in [(51, 58, 0.9), (53, 58, 0.4), (46, 45, 0.4), (46, 55, 0.4), (65, 45, 0.2), (62, 42, 1.2), (56, 36, 2.)] {
+    // The foot of the wall: covered on every side, most to the north. In the north-east there is nothing to speak of: the lake is nine tiles off, and no slope one can walk goes higher in that, and to be got to on foot.
+    for (x, y, least) in [(51, 58, 0.9), (53, 58, 0.4), (46, 45, 0.4), (46, 55, 0.4), (65, 56, 0.4), (62, 42, 1.2), (56, 36, 2.)] {
         assert!(ground(&f, x, y) - YARD_H >= least, "only {} at {x},{y}", ground(&f, x, y) - YARD_H);
         assert!(d[(y * f.w + x) as usize] < u16::MAX, "nobody gets to {x},{y}");
     }
