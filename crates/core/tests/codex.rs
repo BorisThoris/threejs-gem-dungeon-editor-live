@@ -56,6 +56,22 @@ fn show(w: &mut World, l: &mut Learnt, s: Stuff, t: Trait) {
                 Stuff::Iron | Stuff::Bone => { dummy(w, 9.5, 6.5, s == Stuff::Iron); (w.player.x, w.player.y) = (9.5, 6.5 + far); }
                 Stuff::Wood => { let i = w.floor.things.iter().position(|t| t.kind == ThingKind::Table).unwrap(); let (x, y) = (w.floor.things[i].x, w.floor.things[i].y); (w.player.x, w.player.y) = (x, y + far); }
                 Stuff::Stone => { w.lab_pillar(9.5, 6.5); (w.player.x, w.player.y) = (9.5, 6.5 + far); }
+                // Whoever has any of it about them, from all sides and from head to foot.
+                _ if s.row().flow.is_none() && s.row().grows.is_none() => {
+                    let has = |k: &MobKind| gem_matter::plan(ether::figure(*k)).slots.iter().any(|p| p.stuff == s);
+                    for who in MOBS.into_iter().filter(|k| ether::parts(*k) && has(k)) { for side in 0..4 { for k in 0..30 {
+                        if l.knows(s, t) { return; }
+                        if k % 10 == 0 {
+                            w.mobs.clear();
+                            w.lab_beast(who, 9.5, 6.5);
+                            let m = w.mobs.last_mut().unwrap();
+                            m.set(Mode::Stagger);
+                            (m.timer, m.hp, m.max_hp, m.face) = (999., 900, 900, side as f32 * std::f32::consts::FRAC_PI_2);
+                        }
+                        (w.player.ready_at, w.player.charges, w.player.x, w.player.y) = (0., 9, 9.3 + (k / 10) as f32 * 0.2, 6.5 + far);
+                        play(w, l, 0.7, Input { attack: true, pitch: 0.15 - (k % 10) as f32 * 0.08, ..still });
+                    } } }
+                }
                 _ => (w.player.x, w.player.y) = (9.5, 6.5 + far),
             }
             // What it holds may be in the way of the first of them.
@@ -67,19 +83,22 @@ fn show(w: &mut World, l: &mut Learnt, s: Stuff, t: Trait) {
 /// Every property that anything down there has is found out by having it happen, and by nothing less.
 #[test]
 fn a_property_is_known_once_it_has_been_seen_and_not_before() {
-    // Nobody is made of these where a blade could tell, so nobody can find that out yet: a page owns up to not knowing.
-    let never = [Stuff::Gold, Stuff::Gem];
+    let mut never = vec![];
     for s in Stuff::ALL { for t in Trait::ALL {
-        if !t.of(s) || never.contains(&s) && matches!(t, Trait::Blade | Trait::Ball) { continue; }
+        if !t.of(s) { continue; }
+        if !t.shows(s) { never.push((s, t)); continue; }
         let (mut w, mut l) = (room(), Learnt::default());
         if s.row().flow.is_some() || s.row().grows.is_some() { w.lab_pour(s, 9.5, 6.5); }
         // Light is seen as soon as it is.
         if t != Trait::Shines { wait(&mut w, &mut l, 0.4); }
         assert!(!l.knows(s, t), "{s:?} {t:?}, and nothing has happened");
         show(&mut w, &mut l, s, t);
-        assert!(l.knows(s, t), "{s:?} {t:?}: {:?}", l.did);
+        let where_ = || MOBS.into_iter().filter(|k| ether::parts(*k)).map(|k| { let mut z: Vec<_> = gem_matter::plan(ether::figure(k)).slots.iter().filter(|p| p.stuff == s).map(|p| (p.zone, p.worn)).collect(); let n = z.len(); z.dedup(); (k, n, z) }).filter(|w| w.1 > 0).collect::<Vec<_>>();
+        assert!(l.knows(s, t), "{s:?} {t:?}: {:?}, and it is on {:?}", l.did, where_());
         for (s, t) in &l.did { assert!(t.of(*s), "{s:?} does not {t:?}"); }
     } }
+    println!("on nothing that comes apart: {never:?}");
+    assert!(never.iter().all(|n| n.0 == Stuff::Gem), "{never:?}");
 }
 
 #[test]
@@ -358,4 +377,20 @@ fn looking_is_cheap() {
     let here = ms(&mut || { std::hint::black_box(w.codex_here()); });
     println!("{} grains, {} cells: watching {new:.3} ms with nothing known, {old:.3} ms with everything, the crosshair {here:.3} ms", w.grains.len(), w.pools.cells.len());
     assert!(new < 2. && old < 2. && here < 4.);
+}
+
+/// Nobody is spoken of who is too far off or too well hidden to have been noticed, wherever the wet runs.
+#[test]
+fn it_does_not_tell_who_is_out_of_sight() {
+    let far = tuning::learn::NOTICES;
+    for (back, said) in [(far - 1., true), (far + 1., false)] {
+        let mut w = room();
+        w.player.y = 11.5;
+        w.equip(Weapon::Pistol);
+        (w.player.charges, w.player.ether) = (0, 90.);
+        dummy(&mut w, 9.5, 11.5 - back, true);
+        for k in -2..3 { w.lab_pour(Stuff::Water, 9.5 + k as f32 * 0.3, 11.5 - back); }
+        looks(&mut w, -0.02);
+        assert_eq!(w.codex_here().iter().any(|h| matches!(h, Would::Runs { hits: 1.., .. })), said, "{back}: {:?}", w.codex_here());
+    }
 }

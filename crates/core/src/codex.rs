@@ -4,7 +4,7 @@
 //! What is known pays in what is shown: `codex_here` says what would work on the thing under the crosshair, here and now.
 
 use crate::appetite::{APPETITES, Food};
-use crate::ether::{Body, Cut, Mind, figure, flammable, parts};
+use crate::ether::{Body, Cut, Mind, dressed, figure, flammable, parts};
 use crate::learn::{Learnt, word};
 use crate::inspect::What;
 use crate::made::Made;
@@ -36,7 +36,21 @@ impl Trait {
             Trait::Hushes => k.grows.is_some_and(|g| g.hush > 0.), Trait::Shines => k.grows.is_some_and(|g| g.light > 0), Trait::Stills => k.grows.is_some_and(|g| g.holds),
         }
     }
+    /// Whether anybody could ever find it out. What an edge does to a stuff shows only on what comes apart: a page does not hold
+    /// out for the rest.
+    pub fn shows(self, s: Stuff) -> bool {
+        static CUT: std::sync::OnceLock<Vec<bool>> = std::sync::OnceLock::new();
+        let cut = || {
+            let bodies = MOBS.into_iter().filter(|k| parts(*k)).flat_map(|k| [figure(k), dressed(k, true)]).chain(FURNITURE);
+            let mut v: Vec<bool> = Stuff::ALL.into_iter().map(|s| s.row().flow.is_some()).collect();
+            for f in bodies { for p in &plan(f).slots { v[p.stuff as usize] = true; } }
+            v
+        };
+        self.of(s) && (!matches!(self, Trait::Blade | Trait::Ball) || CUT.get_or_init(cut)[s as usize])
+    }
 }
+/// What takes a blow and is no creature: the blueprints of `map::takes_blows`.
+const FURNITURE: [Figure; 8] = [Figure::Barrel, Figure::Crate, Figure::Table, Figure::Shelf, Figure::Tub, Figure::Cask, Figure::Sac, Figure::Pillar];
 /// What somebody may have to do with a creature.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Done { Seen, /// In the armour it died in.
@@ -82,7 +96,7 @@ pub fn makeup(k: MobKind, clad: bool) -> Makeup {
     let mut n = [0u32; Stuff::ALL.len()];
     let add = |v: &mut Vec<Stuff>, s: Stuff| if !v.contains(&s) { v.push(s); };
     for s in &plan(f).slots { if s.worn { add(&mut m.wears, s.stuff); } else if s.zone == gem_matter::Zone::Held { add(&mut m.holds, s.stuff); } else { n[s.stuff as usize] += 1; } }
-    if clad { for s in plan(Figure::Ironhand).slots.iter().filter(|s| s.worn) { add(&mut m.wears, s.stuff); } }
+    if clad { for s in plan(dressed(k, true)).slots.iter().filter(|s| s.worn) { add(&mut m.wears, s.stuff); } }
     let all = n.iter().sum::<u32>().max(1) as f32;
     m.of = Stuff::ALL.into_iter().map(|s| (s, n[s as usize] as f32 / all)).filter(|s| s.1 > 0.).collect();
     m.of.sort_by(|a, b| b.1.total_cmp(&a.1));
@@ -95,11 +109,11 @@ impl Learnt {
         let by_fire = |how: Meet| self.met.iter().any(|m| *m == (s, Stuff::Ember) && meet(m.0, m.1) == Some((how, true)));
         self.did.contains(&(s, t)) || match t { Trait::Fire => by_fire(Meet::Light), Trait::Melts => by_fire(Meet::Melt), _ => false }
     }
-    /// All there is to know, for tools and tests. Only the guards go in armour that is not a part of them, as `open` has it.
+    /// All there is to know, for tools and tests. In armour that is no part of them go those whom it fits: who are built as it is.
     pub fn everything() -> Learnt {
         let mut l = Learnt { stuffs: Stuff::ALL.to_vec(), met: bank::MEETINGS.iter().map(|m| (m.0, m.1)).collect(), ate: APPETITES.iter().map(|a| (a.who, a.food)).collect(), ..Default::default() };
         for s in Stuff::ALL { l.did.extend(Trait::ALL.into_iter().filter(|t| t.of(s)).map(|t| (s, t))); l.found.extend(Place::all().map(|p| (s, p))); }
-        for k in MOBS { l.beasts.extend(Done::ALL.into_iter().filter(|d| *d != Done::Clad || k == MobKind::Bonehand).map(|d| (k, d))); l.lost.extend(anatomy(figure(k)).organs.iter().map(|o| (k, o.can))); }
+        for k in MOBS { l.beasts.extend(Done::ALL.into_iter().filter(|d| *d != Done::Clad || std::ptr::eq(anatomy(dressed(k, true)), anatomy(figure(k)))).map(|d| (k, d))); l.lost.extend(anatomy(figure(k)).organs.iter().map(|o| (k, o.can))); }
         l
     }
     pub fn did(&self, k: MobKind, d: Done) -> bool { self.beasts.contains(&(k, d)) }
@@ -228,7 +242,7 @@ impl World {
             let (x, y) = self.comes_down(p.x, p.y, p.face);
             if let Some((first, lit)) = self.charged(x, y) {
                 let stands = |x: f32, y: f32| lit.contains(&self.pools.cell(x, y));
-                let (hits, you) = (self.mobs.iter().filter(|m| m.h < 0.4 && !m.gone && m.fightable() && stands(m.x, m.y)).count(), stands(p.x, p.y));
+                let (hits, you) = (self.mobs.iter().filter(|m| m.h < 0.4 && !m.gone && m.fightable() && stands(m.x, m.y) && self.beside(m.x, m.y)).count(), stands(p.x, p.y));
                 if hits > 0 || you { out.push(Would::Runs { through: self.codex_lies(first), hits, you }); }
             }
         }
@@ -236,7 +250,7 @@ impl World {
         let hot = self.blade_sears();
         // A blow asks less of an eye than a look does: who stands in its way is meant, though the line may go by an elbow.
         let far = l.as_ref().map_or(f32::MAX, |l| l.far);
-        let on = l.as_ref().and_then(|l| if let What::Mob(id) = l.what { self.mobs.iter().find(|m| m.id == id) } else { None }).or_else(|| self.codex_aimed(far));
+        let on = l.as_ref().and_then(|l| if let What::Mob(id) = l.what { self.mobs.iter().find(|m| m.id == id && self.beside(m.x, m.y)) } else { None }).or_else(|| self.codex_aimed(far));
         if let Some(m) = on.filter(|m| m.mode != Mode::Dead && parts(m.kind)) {
             let (slots, held) = (&plan(m.figure()).slots, |i: usize| m.body.skin.is_empty() || m.body.skin[i].held);
             let some = |is: &dyn Fn(&gem_matter::Slot) -> bool| slots.iter().enumerate().find(|(i, s)| is(s) && held(*i)).map(|(_, s)| s.stuff);
@@ -266,7 +280,7 @@ impl World {
         let (p, (s, c)) = (&self.player, self.player.face.sin_cos());
         let most = most.min(crate::nav::ray(&self.floor, p.x, p.y, p.face, 12.));
         let along = |m: &Mob| { let (x, y) = (m.x - p.x, m.y - p.y); let d = x * c + y * s; (d > 0. && d < most && (x * s - y * c).abs() < WIDE).then_some(d) };
-        self.mobs.iter().filter(|m| m.fightable()).filter_map(|m| Some((along(m)?, m))).min_by(|a, b| a.0.total_cmp(&b.0)).map(|m| m.1)
+        self.mobs.iter().filter(|m| m.fightable() && self.beside(m.x, m.y)).filter_map(|m| Some((along(m)?, m))).min_by(|a, b| a.0.total_cmp(&b.0)).map(|m| m.1)
     }
     /// What there is near a point that eats a stuff: on the floor, or in something that stands there.
     fn codex_eats(&self, what: Stuff, x: f32, y: f32) -> Option<Stuff> {

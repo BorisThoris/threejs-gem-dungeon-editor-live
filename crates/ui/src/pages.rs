@@ -51,7 +51,7 @@ fn stuff(s: Stuff, l: &Learnt) -> Page {
     let whose = [if on.is_empty() { on } else { format!("Seen on {on}.") }, if runs.is_empty() { runs } else { format!("It runs in {runs}.") }];
 
     let mut does: Vec<String> = says(s).into_iter().filter(|t| l.knows(s, t.0)).map(|t| t.1).collect();
-    let mut more = Trait::ALL.into_iter().any(|t| t.of(s) && !l.knows(s, t));
+    let mut more = Trait::ALL.into_iter().any(|t| t.shows(s) && !l.knows(s, t));
     for (i, (a, b, _)) in MEETINGS.iter().enumerate().filter(|(_, m)| m.0 == s || m.1 == s) { if l.met.contains(&(*a, *b)) { does.push(fact(i)); } else { more = true; } }
     let wants = |how: Does| list(&APPETITES.iter().filter(|a| a.does == how && of(a.food) == Some(s) && l.ate.contains(&(a.who, a.food))).map(|a| format!("the {}", beast(a.who))).fold(vec![], |mut v, w| { if !v.contains(&w) { v.push(w); } v }));
     let eaten = [(Does::Eats, "is after it"), (Does::Carries, "carries it off")].map(|(how, what)| { let w = wants(how); if w.is_empty() { w } else { heading_the(&format!("{w} {}.", if w.contains(" and ") { what.replace("is ", "are ").replace("carries", "carry") } else { what.into() })) } });

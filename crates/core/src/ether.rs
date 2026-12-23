@@ -19,6 +19,8 @@ pub fn figure(kind: MobKind) -> Figure {
     use MobKind::*;
     match kind { Warden => Figure::Warden, Bonehand => Figure::Bonehand, Cutpurse => Figure::Cutpurse, Harrier => Figure::Harrier, Keeper => Figure::Keeper, Reaper => Figure::Reaper, Crown => Figure::Crown, Husk => Figure::Husk, Rat => Figure::Rat, Toad => Figure::Toad, Moth => Figure::Moth, Bats => Figure::Bat, Wisp => Figure::Wisp, Sentry => Figure::Sentry, Louse => Figure::Louse, Stoat => Figure::Stoat }
 }
+/// The same in the armour it died in, if it has that on.
+pub fn dressed(kind: MobKind, clad: bool) -> Figure { if clad { Figure::Ironhand } else { figure(kind) } }
 /// Whether a creature comes apart at all. The Keeper is one stone, and the Crown has rules of its own.
 pub fn parts(kind: MobKind) -> bool { matches!(kind, MobKind::Warden | MobKind::Bonehand | MobKind::Cutpurse | MobKind::Harrier | MobKind::Rat | MobKind::Husk | MobKind::Louse | MobKind::Stoat) }
 /// What is left of its heat when it is fixed to a body: what burns goes out, and only what holds warmth keeps any.
@@ -272,7 +274,7 @@ fn whim(i: usize) -> f32 { ((i as u32).wrapping_mul(0x9e37_79b1) >> 16) as f32 /
 
 impl Mob {
     /// Its blueprint.
-    pub fn figure(&self) -> Figure { if self.clad { Figure::Ironhand } else { figure(self.kind) } }
+    pub fn figure(&self) -> Figure { dressed(self.kind, self.clad) }
     /// What it is doing, and how far through, for the blueprint.
     pub fn act(&self) -> (Act, f32) {
         use Mode::*;
