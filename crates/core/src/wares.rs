@@ -8,7 +8,7 @@ use crate::map::*;
 use crate::rng::Rng;
 use crate::state::*;
 use crate::tuning::{craft::*, wares::*, FLOORS};
-use gem_matter::{Stuff, plan};
+use gem_matter::{Stuff, breaks::Breaks, plan};
 
 /// What the shopkeeper would pay for on this floor. Which it is follows from the floor; only whether he has it is remembered.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -89,15 +89,23 @@ impl World {
         let stuff = *Rng::named(self.seed, &format!("wants{}:{}", self.depth, self.cycle)).pick(&all);
         self.sim.commission = Some(Commission { stuff, grains: ASKS, gems: PAYS, paid: false });
     }
-    /// About how many grains of each stuff could be had here by breaking things, killing things and prising things out.
+    /// About how many grains of each stuff could be had here by breaking things, killing things and prising things out, wherever
+    /// one can walk to without a key or a bomb.
     pub(crate) fn there_is(&self) -> [f32; Stuff::ALL.len()] {
         let mut n = [0.; Stuff::ALL.len()];
-        let mut add = |f: gem_matter::Figure, share: f32| for s in &plan(f).slots { n[s.stuff as usize] += share; };
+        let walk = self.passage_reach();
+        // Most of a thing goes to blocks, planks and plates, and only what crumbles is gathered: least of what is heaviest.
+        let mut add = |f: gem_matter::Figure, body: bool| {
+            let mut of = [0.; Stuff::ALL.len()];
+            for s in &plan(f).slots { of[s.stuff as usize] += match s.stuff.breaks() { Breaks::Rings => RINGS, _ if body => BODIES, Breaks::Blocks => BLOCKS, _ => SPLINTERS }; }
+            // No more of one thing than a bag takes.
+            for (n, k) in n.iter_mut().zip(of) { *n += k.min(STORE_HOLDS as f32); }
+        };
         // What there is one of in a whole run is worth more whole: he does not send anybody to break it.
-        for t in self.floor.things.iter().filter(|t| !t.gone && is_breakable(t.kind) && t.kind != ThingKind::Wonder) { if let Some((f, _)) = crate::props::stance(t) { add(f, crate::tuning::ether::CRUMBS); } }
+        for t in self.floor.things.iter().filter(|t| !t.gone && is_breakable(t.kind) && t.kind != ThingKind::Wonder && self.passage_near(&walk, t)) { if let Some((f, _)) = crate::props::stance(t) { add(f, false); } }
         // Nobody can be told to go and kill the Warden.
-        for m in self.mobs.iter().filter(|m| m.fightable() && parts(m.kind) && !matches!(m.kind, MobKind::Warden | MobKind::Keeper | MobKind::Crown)) { add(m.figure(), BODIES); }
-        n[Stuff::Gem as usize] += self.floor.things.iter().filter(|t| t.kind == ThingKind::Vein && !t.gone).count() as f32 * VEIN_SHEDS as f32;
+        for m in self.mobs.iter().filter(|m| m.fightable() && parts(m.kind) && !matches!(m.kind, MobKind::Warden | MobKind::Keeper | MobKind::Crown) && walk[self.floor.idx(m.x, m.y)]) { add(m.figure(), true); }
+        n[Stuff::Gem as usize] += self.floor.things.iter().filter(|t| t.kind == ThingKind::Vein && !t.gone && self.passage_near(&walk, t)).count() as f32 * VEIN_SHEDS as f32;
         n
     }
     /// What he still wants, if he wants anything.

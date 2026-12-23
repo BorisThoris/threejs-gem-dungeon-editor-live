@@ -978,13 +978,18 @@ pub mod wares {
     /// How far off a blow with the pommel puts its spark, and how far about it what is brittle splits.
     pub const FLINT_REACH: f32 = 1.1;
     pub const SPLIT_REACH: f32 = 1.1;
-    /// A commission: grains of one stuff, the gems for it, and how many times that much has to be on the floor before he asks. The
-    /// share of a body that comes to hand when it is dead. How far down one looks to hand it over, when he could do something else.
+    /// A commission: grains of one stuff, the gems for it, and how many times that much has to be on the floor before he asks. How
+    /// far down one looks to hand it over, when he could do something else.
     pub const ASKS: u16 = 150;
     pub const PAYS: i32 = 2;
-    pub const PLENTY: f32 = 3.;
-    pub const BODIES: f32 = 0.5;
+    pub const PLENTY: f32 = 2.;
     pub const LOOKS_DOWN: f32 = -0.45;
+    /// The share of a thing that comes to hand when it is broken, by how its stuff breaks (measured on thirty runs, and the low
+    /// side of it); and of a body, but for its plate.
+    pub const BLOCKS: f32 = 0.04;
+    pub const RINGS: f32 = 0.07;
+    pub const SPLINTERS: f32 = 0.2;
+    pub const BODIES: f32 = 0.33;
 }
 
 /// Ground that gives way: see `crate::ground`.

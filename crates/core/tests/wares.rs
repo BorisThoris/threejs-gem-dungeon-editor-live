@@ -354,46 +354,55 @@ fn a_commission_never_hides_what_else_he_does() {
     ask(&mut w, 0., true);
     assert_eq!(w.player.gems, PAYS);
 }
-/// It is there to be had: everything he may ask for was found by breaking and killing what was on that floor, in good time.
+/// It is there to be had: whatever he asks for, on every floor of a hundred runs, was walked to and broken or killed for, and
+/// there was enough of it.
 #[test]
 fn he_asks_only_for_what_the_floor_holds_and_a_store_takes() {
-    let (mut asked, mut floors, mut kinds) = (0, 0, std::collections::BTreeMap::new());
-    for seed in 0..60u32 {
+    let (next, sum) = (std::sync::atomic::AtomicU32::new(0), std::sync::Mutex::new((0, 0, std::collections::BTreeMap::new(), vec![])));
+    std::thread::scope(|t| for _ in 0..3 { t.spawn(|| loop {
+        let seed = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if seed >= 100 { break; }
         let mut w = World::new(seed * 7919 + 5, Delver::Vagrant);
         for depth in 1..=FLOORS {
             if depth > 1 { let text = w.checkpoint().replace(&format!("depth={}", w.depth), &format!("depth={depth}")); w = World::resume(&text).unwrap(); }
-            floors += w.floor.things.iter().any(|t| t.kind == ThingKind::Shopkeeper) as u32;
+            sum.lock().unwrap().1 += w.floor.things.iter().any(|t| t.kind == ThingKind::Shopkeeper) as u32;
             let Some(c) = w.wanted() else { continue };
-            asked += 1;
-            *kinds.entry(c.stuff.row().name).or_insert(0) += 1;
-            assert!(c.stuff.hone().is_some() && c.grains <= STORE_HOLDS && c.gems == PAYS);
             // The same dice, the same man.
-            assert_eq!(World::resume(w.checkpoint()).unwrap().wanted(), Some(c));
-            if seed % 20 == 0 { let got = gather(w.clone(), c.stuff); assert!(got >= c.grains, "seed {seed} floor {depth}: {got} grains of {}", c.stuff.row().name); }
+            let again = World::resume(w.checkpoint()).unwrap().wanted();
+            let got = gather(w.clone(), c.stuff);
+            let mut n = sum.lock().unwrap();
+            n.0 += 1;
+            *n.2.entry(c.stuff.row().name).or_insert(0) += 1;
+            if c.stuff.hone().is_none() || c.grains > STORE_HOLDS || c.gems != PAYS || again != Some(c) || got < c.grains { n.3.push(format!("seed {seed} floor {depth}: {got} grains of {}, {c:?}, {again:?}", c.stuff.row().name)); }
         }
-    }
+    }); });
+    let (asked, floors, kinds, wrong) = sum.into_inner().unwrap();
     println!("{asked} of {floors} shops asked: {kinds:?}");
+    assert!(wrong.is_empty(), "{} of {asked}: {wrong:#?}", wrong.len());
     assert!(asked * 10 >= floors * 9 && kinds.len() >= 3, "{asked} of {floors}: {kinds:?}");
 }
-/// Goes about the floor breaking whatever has any of it, until there is enough.
+/// Walks about the floor breaking whatever has any of it, most first, until there is enough.
 fn gather(mut w: World, s: Stuff) -> u16 {
     w.player.weapons.push(Weapon::Axe);
     w.equip(Weapon::Axe);
     w.mobs.retain(|m| m.kind != MobKind::Warden);
-    let places: Vec<(f32, f32, bool)> = w.mobs.iter().filter(|m| m.fightable()).map(|m| (m.x, m.y, false))
-        .chain(w.floor.things.iter().filter(|t| map::is_breakable(t.kind)).map(|t| (t.x, t.y, false)))
-        .chain(w.floor.things.iter().filter(|t| t.kind == ThingKind::Vein && s == Stuff::Gem).map(|t| (t.x, t.y, true))).collect();
-    for (x, y, vein) in places {
-        let Some(a) = (0..16).map(|k| k as f32 * std::f32::consts::TAU / 16.).find(|a| { let (px, py) = (x + a.cos() * 0.9, y + a.sin() * 0.9); w.floor.tile(px, py) == Tile::Floor && nav::clear(&w.floor, px, py, x + a.cos() * 0.5, y + a.sin() * 0.5, false) }) else { continue };
+    let walk = w.floor.reachable(false);
+    let has = |f: gem_matter::Figure| gem_matter::plan(f).slots.iter().filter(|q| q.stuff == s).count();
+    let mut places: Vec<(usize, f32, f32, bool)> = w.mobs.iter().filter(|m| m.fightable()).map(|m| (has(m.figure()), m.x, m.y, false))
+        .chain(w.floor.things.iter().filter(|t| map::is_breakable(t.kind)).map(|t| (props::stance(t).map_or(0, |f| has(f.0)), t.x, t.y, false)))
+        .chain(w.floor.things.iter().filter(|t| t.kind == ThingKind::Vein && s == Stuff::Gem).map(|t| (9999, t.x, t.y, true))).filter(|p| p.0 > 0).collect();
+    places.sort_by_key(|p| std::cmp::Reverse(p.0));
+    for (_, x, y, vein) in places {
+        let Some(a) = (0..16).map(|k| k as f32 * std::f32::consts::TAU / 16.).find(|a| { let (px, py) = (x + a.cos() * 0.9, y + a.sin() * 0.9); walk[w.floor.idx(px, py)] && nav::clear(&w.floor, px, py, x + a.cos() * 0.5, y + a.sin() * 0.5, false) }) else { continue };
         if vein { (w.player.lamp_up, w.player.raise) = (false, 0.); }
         for k in 0..240 {
             at(&mut w, x + a.cos() * 0.9, y + a.sin() * 0.9);
             w.player.safe_until = w.time + 1.;
             w.phase = Phase::Play;
             step(&mut w, Input { attack: !vein && k < 180 && k % 6 == 0, use_: vein && k == 3, aim: Some(a + std::f32::consts::PI), pitch: -0.3, ..Default::default() });
+            if w.player.craft.store.of(s) >= ASKS { return w.player.craft.store.of(s); }
         }
         w.events.clear();
-        if w.player.craft.store.of(s) >= ASKS { break; }
     }
     w.player.craft.store.of(s)
 }

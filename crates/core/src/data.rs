@@ -113,7 +113,7 @@ impl Relic {
     pub fn info(self) -> &'static RelicInfo {
         const T: [RelicInfo; 6] = [
             RelicInfo { name: "Assayer's Chit", price: 2, blurb: "Every chest gives up a second thing." },
-            RelicInfo { name: "Gleaner's Hook", price: 2, blurb: "What you bind, dip or mend with goes twice as far." },
+            RelicInfo { name: "Gleaner's Hook", price: 2, blurb: "An edge or a dip lasts twice as long, and a mend takes half." },
             RelicInfo { name: "Drowned Man's Glove", price: 3, blurb: "Your shove is cold: it douses fire, freezes water, turns iron brittle." },
             RelicInfo { name: "Flint Pommel", price: 3, blurb: "Striking iron, or harder, throws a spark. Mind your own feet." },
             RelicInfo { name: "Cutter's Cant", price: 4, blurb: "The shop shows you the third thing it was hiding." },
