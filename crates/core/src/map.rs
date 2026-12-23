@@ -1,5 +1,6 @@
 //! One floor of the dungeon: a tile grid, the rooms on it, the doors between them and what stands inside.
 
+use crate::pack::{pack, pack_enum};
 use crate::tuning::{FLOORS, SPARE_GEMS, toll_for};
 use std::collections::VecDeque;
 
@@ -7,6 +8,7 @@ use std::collections::VecDeque;
 #[repr(u8)]
 pub enum Tile { #[default] Void, Wall, Floor, Water }
 impl Tile { #[inline] pub fn open(self) -> bool { self as u8 >= Tile::Floor as u8 } }
+pack_enum!(Tile { Void, Wall, Floor, Water });
 
 /// Cell flags: stops bodies...
 pub const SOLID: u8 = 1;
@@ -25,9 +27,11 @@ pub const DOOR_H: f32 = 2.6;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum RoomKind { Start, Exit, Normal, Treasure, Shop, Shrine, Vault, Arena, Memory, Ledger, Trap, Secret, Boss }
+pack_enum!(RoomKind { Start, Exit, Normal, Treasure, Shop, Shrine, Vault, Arena, Memory, Ledger, Trap, Secret, Boss });
 /// In the same order as the art's floor_*, wall_* and top_* surfaces.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Biome { Timber, Stone, Moss, Cistern, Ember, Bone }
+pack_enum!(Biome { Timber, Stone, Moss, Cistern, Ember, Bone });
 
 #[derive(Clone, Debug)]
 pub struct Room {
@@ -40,9 +44,11 @@ pub struct Room {
     /// Walked into; on the map without having been; marked by the player; a draft from a cracked wall was felt here.
     pub visited: bool, pub charted: bool, pub marked: bool, pub felt: bool,
 }
+pack!(Room { id, kind, cx, cy, x, y, w, h, dist, biome, links, name, visited, charted, marked, felt });
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum DoorKind { Door, Vault, /// A wall until something breaks it.
     Crack }
+pack_enum!(DoorKind { Door, Vault, Crack });
 #[derive(Clone, Debug)]
 pub struct Door {
     pub kind: DoorKind,
@@ -56,6 +62,7 @@ pub struct Door {
     pub hits: i32, /// There is no leaf in it any more, and it never shuts again.
     pub broken: bool,
 }
+pack!(Door { kind, x, y, across, room, other, open, locked, barred, grate_until, jammed, seen, hits, broken });
 impl Door {
     pub fn center(&self) -> (f32, f32) {
         if self.across { (self.x as f32 + 0.5, self.y as f32 + 1.) } else { (self.x as f32 + 1., self.y as f32 + 0.5) }
@@ -77,11 +84,19 @@ pub enum ThingKind {
     /// `state`: 1 when it has felt somebody and is about to go; then `t` is for how long.
     Sporecap,
 }
+pack_enum!(ThingKind {
+    Gem, Chest, Key, Brazier, Torch, Pillar, Barrel, Crate, Urn, Statue, Table, Shelf, Bones, Rubble, Web, Mushroom, Banner, Spikes, Dart, Flag,
+    Stand, Shopkeeper, Font, Lectern, Plate, Plinth, Stairs, Nest, Vein, Writing, Snare, Bomb, Rattle, Ward, Drop, Charges,
+    Forge, Anvil, Tub, Cask, Cauldron, Sac,
+    Sporecap,
+});
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Goods { #[default] None, /// The nth relic the shop offers.
     Relic(u8), Bomb, Oil, Weapon }
+pack_enum!(Goods { None, Relic(n), Bomb, Oil, Weapon });
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Puzzle { #[default] None, Memory, Ledger }
+pack_enum!(Puzzle { None, Memory, Ledger });
 #[derive(Clone, Debug)]
 pub struct Thing {
     pub id: usize, pub kind: ThingKind, pub x: f32, pub y: f32, pub room: usize, pub solid: bool,
@@ -93,6 +108,7 @@ pub struct Thing {
     /// The way a wall-hung thing faces, out of its wall: 0 east, PI/2 south.
     pub face: f32,
 }
+pack!(Thing { id, kind, x, y, room, solid, on, state, t, n, v, goods, puzzle, gone, face });
 impl Thing {
     /// One step out of the wall it hangs on.
     pub fn out(&self) -> (f32, f32) { match (self.face / std::f32::consts::FRAC_PI_2).round() as i32 & 3 { 0 => (1., 0.), 1 => (0., 1.), 2 => (-1., 0.), _ => (0., -1.) } }
@@ -101,8 +117,13 @@ impl Thing {
 pub enum MobKind { Warden, Harrier, Bonehand, Rat, Moth, Bats, Toad, Cutpurse, Sentry, Keeper, Reaper, Crown, Wisp, /// Loose pieces of other creatures that found each other.
     Husk, /// They want nothing of the player: one grazes on what grows, the other hunts what is small.
     Louse, Stoat }
+pack_enum!(MobKind {
+    Warden, Harrier, Bonehand, Rat, Moth, Bats, Toad, Cutpurse, Sentry, Keeper, Reaper, Crown, Wisp, Husk,
+    Louse, Stoat,
+});
 #[derive(Clone, Copy, Debug)]
 pub struct Spawn { pub kind: MobKind, pub x: f32, pub y: f32, pub room: usize }
+pack!(Spawn { kind, x, y, room });
 
 #[derive(Clone, Debug)]
 pub struct Floor {
@@ -119,6 +140,12 @@ pub struct Floor {
     /// What the ground is like: see `crate::nature`.
     pub nature: crate::nature::Nature,
 }
+// Whole, and not as what a seed draws: a build that draws floors otherwise spoils no save.
+pack!(Floor {
+    seed, depth, w, h, tiles, flags, room_at, door_at, ceil, ground, rooms, doors, things, spawns, opened, start, exit, exit_room, toll, free_gems,
+    made,
+    nature,
+});
 
 pub fn is_solid(k: ThingKind) -> bool {
     use ThingKind::*;

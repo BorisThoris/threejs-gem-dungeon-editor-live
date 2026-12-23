@@ -20,6 +20,7 @@ pub struct Lost {
     pub owner: u32, /// Plates with nobody in them: which way he fell. See `gear`.
     pub suit: Option<f32>,
 }
+crate::pack::pack!(Lost { id, figure, parts, at, v, spin, rests, t, owner, suit } body { body: Some(*figure) });
 /// How far its lowest grain is above the floor.
 fn lowest(l: &Lost) -> f32 { let p = plan(l.figure); l.body.skin.iter().zip(&p.slots).filter(|(s, _)| s.held).map(|(_, s)| l.parts[s.part as usize].put(s.at).2).fold(f32::MAX, f32::min) }
 

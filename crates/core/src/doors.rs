@@ -12,6 +12,8 @@ use gem_matter::{Act, Figure, Part, V, pose, yaw};
 /// A door that something has happened to: its place in `floor.doors`.
 #[derive(Clone)]
 pub struct Leaf { pub door: usize, pub body: Body, lit: bool }
+crate::pack::pack_on!(Leaf on floor { door, lit } body { body: hung(floor, door) });
+fn hung(f: &Floor, door: &usize) -> Option<Figure> { f.doors.get(*door).filter(|d| d.room < f.rooms.len()).map(|d| figure(f, d)) }
 
 /// What fills this doorway.
 pub fn figure(f: &Floor, d: &Door) -> Figure { if d.kind == DoorKind::Vault { Figure::DoorVault } else { Figure::DoorTimber.look(f.rooms[d.room].biome as usize) } }

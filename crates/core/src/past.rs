@@ -25,13 +25,20 @@ impl Past {
     pub fn back(&mut self, w: &mut World) -> bool {
         while self.kept.len() > 1 && self.kept.back().is_some_and(|k| k.time > w.time - BACK) { self.kept.pop_back(); }
         let Some(k) = self.kept.back().filter(|k| k.time < w.time) else { return false };
-        let (pools, building) = (w.pools.rev, w.building.rev);
+        let seen = seen(w);
         *w = k.clone();
-        // A copy has only the room it needs, and growing it later would show.
-        w.grains.reserve(crate::tuning::ether::GRAINS_MAX - w.grains.len());
-        // Whoever draws these goes by their number, and has seen higher ones. Bodies go with the clock: it has turned back.
-        (w.pools.rev, w.building.rev) = (pools.max(w.pools.rev) + 1, building.max(w.building.rev) + 1);
-        w.events.clear();
+        takes_over(w, seen);
         true
     }
+}
+
+/// The numbers whoever draws a world has seen of its pools, its growth and its walls.
+pub(crate) fn seen(w: &World) -> [u32; 3] { [w.pools.rev, w.growth.rev, w.building.rev] }
+/// What is done to a world, copied or read, that is put where there was another, of which `seen` was seen.
+pub(crate) fn takes_over(w: &mut World, seen: [u32; 3]) {
+    // It has only the room it needs, and growing it later would show.
+    w.grains.reserve(crate::tuning::ether::GRAINS_MAX.saturating_sub(w.grains.len()));
+    // Whoever draws these goes by their number, and has seen higher ones. Bodies go with the clock: it has turned back.
+    for (rev, seen) in [&mut w.pools.rev, &mut w.growth.rev, &mut w.building.rev].into_iter().zip(seen) { *rev = seen.max(*rev) + 1; }
+    w.events.clear();
 }

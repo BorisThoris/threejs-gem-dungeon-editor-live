@@ -12,6 +12,7 @@ macro_rules! ids {
             pub const ALL: &'static [$name] = &[$($name::$v),+];
             pub fn from_index(i: usize) -> Option<$name> { Self::ALL.get(i).copied() }
         }
+        crate::pack::pack_all!($name);
     };
 }
 
@@ -65,6 +66,7 @@ impl Item {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Charge { Blessed, #[default] Plain, Cursed }
+crate::pack::pack_enum!(Charge { Blessed, Plain, Cursed });
 impl Charge {
     pub fn word(self) -> &'static str { match self { Charge::Blessed => "blessed", Charge::Plain => "", Charge::Cursed => "cursed" } }
     pub fn lifted(self) -> Charge { if self == Charge::Cursed { Charge::Plain } else { Charge::Blessed } }

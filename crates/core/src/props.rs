@@ -14,6 +14,8 @@ pub struct Prop { /// Its place in `floor.things`.
     pub thing: usize, pub body: Body, /// What is still in it that runs, and where the hole is.
     pub holds: Option<Stuff>, pub left: f32, pub hole: (f32, f32), /// How far it has come down since its feet went, how far it will, and how fast it is going.
     pub sunk: f32, rests: f32, speed: f32 }
+crate::pack::pack_on!(Prop on floor { thing, holds, left, hole, sunk, rests, speed } body { body: stood(floor, thing) });
+fn stood(f: &Floor, thing: &usize) -> Option<Figure> { f.things.get(*thing).and_then(stance).map(|s| s.0) }
 impl Prop {
     fn new(thing: usize, f: Figure, holds: Option<Stuff>) -> Prop { Prop { thing, body: Body::of(f, true, 0), holds, left: if holds.is_some() { BARREL_HOLDS } else { 0. }, hole: (0., 0.), sunk: 0., rests: 0., speed: 0. } }
     /// Too little is left of it to stand.

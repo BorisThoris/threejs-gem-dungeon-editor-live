@@ -8,6 +8,7 @@
 use crate::blame::Spark;
 use crate::map::*;
 use crate::nav::clear;
+use crate::pack::{In, Out, Pack, Shape, column, columns};
 use crate::sim::angle_gap;
 use crate::state::*;
 use crate::tuning::ether::*;
@@ -153,6 +154,73 @@ impl Body {
         for (w, b) in bits.iter().enumerate() { let mut b = *b; while b != 0 { out.push((w * 64) as u32 + b.trailing_zeros()); b &= b - 1; } }
     }
 }
+// A body in a save: where it is not as one of its figure is at first, in runs of places of which the same is different.
+impl Body {
+    /// The places that are not as they were made: which, what is there, and what was.
+    pub(crate) fn odd(&self, f: Figure) -> impl Iterator<Item = (usize, &Skin, &'static Skin)> { self.skin.iter().zip(&lean(f).skin).enumerate().filter(|(_, (s, n))| s != n).map(|(i, (s, n))| (i, s, n)) }
+    pub(crate) fn save_put(&self, f: Figure, o: &mut Out) {
+        // `zones`, `left` and `worn` are counted out of the skin, `whole` and `clad` out of the blueprint. The rest is for whoever
+        // draws it, and what it has room for is asked again whenever `rev` is another.
+        let Body { skin, left: _, zones: _, whole: _, worn: _, clad: _, leak, hot, warm, roast, knit, rev: _, stamps: _, room: _ } = self;
+        (skin.is_empty(), *leak, *hot, (*warm, *roast, *knit)).put(o);
+        if skin.is_empty() { return; }
+        let (mut runs, mut all): (Vec<(usize, usize, u8)>, Vec<(u8, &Skin)>) = (vec![], vec![]);
+        let mut end = 0;
+        for (i, s, n) in self.odd(f) {
+            let Skin { rgb, stuff, held, heat, glow, frail, worth } = s;
+            let is = [rgb != &n.rgb, stuff != &n.stuff, heat != &n.heat, glow != &n.glow, frail != &n.frail, worth != &n.worth, held != &n.held].into_iter().enumerate().fold(0, |b, (k, d)| b | (d as u8) << k);
+            // Each says how far it is from the end of the one before.
+            match runs.last_mut() { Some(r) if i == end && r.2 == is => r.1 += 1, _ => runs.push((i - end, 1, is)) }
+            end = i + 1;
+            all.push((is, s));
+        }
+        lean(f).print.put(o);
+        runs.put(o);
+        let of = |k: u8| all.iter().filter(move |s| s.0 >> k & 1 == 1).map(|s| s.1);
+        column(of(0).map(|s| &s.rgb), o);
+        column(of(1).map(|s| &s.stuff), o);
+        column(of(2).map(|s| &s.heat), o);
+        column(of(3).map(|s| &s.glow), o);
+        column(of(4).map(|s| &s.frail), o);
+        column(of(5).map(|s| &s.worth), o);
+    }
+    pub(crate) fn save_get(f: Figure, i: &mut In) -> Option<Body> {
+        let (none, leak, hot, (warm, roast, knit)): (bool, f32, u32, (u32, f32, u32)) = Pack::get(i)?;
+        if none { return Some(Body { leak, hot, warm, roast, knit, ..Default::default() }); }
+        // Somebody has drawn this figure anew since, and one place is not the other.
+        if u32::get(i)? != lean(f).print { i.other = true; return None; }
+        let mut b = Body { leak, hot, warm, roast, knit, zones: [0; Zone::COUNT], left: 0, worn: 0, ..Body::of(f, true, 0) };
+        let (mut all, mut at): (Vec<(usize, u8)>, usize) = (vec![], 0);
+        for (gap, n, is) in Vec::<(usize, usize, u8)>::get(i)? {
+            at = at.checked_add(gap)?;
+            let to = at.checked_add(n).filter(|to| *to <= b.skin.len())?;
+            all.extend((at..to).map(|k| (k, is)));
+            at = to;
+        }
+        fn each<T: Pack>(b: &mut Body, all: &[(usize, u8)], k: u8, i: &mut In, set: impl Fn(&mut Skin, T)) -> Option<()> {
+            let of = || all.iter().filter(|a| a.1 >> k & 1 == 1).map(|a| a.0);
+            for (at, v) in of().zip(columns::<T>(of().count(), i)?) { set(&mut b.skin[at], v); }
+            Some(())
+        }
+        each(&mut b, &all, 0, i, |s, v| s.rgb = v)?;
+        each(&mut b, &all, 1, i, |s, v| s.stuff = v)?;
+        each(&mut b, &all, 2, i, |s, v| s.heat = v)?;
+        each(&mut b, &all, 3, i, |s, v| s.glow = v)?;
+        each(&mut b, &all, 4, i, |s, v| s.frail = v)?;
+        each(&mut b, &all, 5, i, |s, v| s.worth = v)?;
+        for (at, _) in all.iter().filter(|a| a.1 >> 6 & 1 == 1) { b.skin[*at].held ^= true; }
+        let mut alight = 0;
+        for (s, p) in b.skin.iter().zip(&plan(f).slots).filter(|(s, _)| s.held) { b.left += 1; b.zones[p.zone as usize] += 1; b.worn += p.worn as u32; alight += (s.heat > 200) as u32; }
+        (hot >= alight).then_some(b)
+    }
+    pub(crate) fn save_shape(s: &mut Shape) { s.say("body: leak hot warm roast knit, print, runs, rgb stuff heat glow frail worth held"); }
+}
+/// A suit, off whoever it was made for.
+impl Pack for (Figure, Body) {
+    fn put(&self, o: &mut Out) { self.0.put(o); self.1.save_put(self.0, o); }
+    fn get(i: &mut In) -> Option<Self> { let f = Figure::get(i)?; Some((f, Body::save_get(f, i)?)) }
+    fn shape(s: &mut Shape) { Figure::shape(s); Body::save_shape(s); }
+}
 /// Whether what it has in its hand can be struck out of it, and lie there.
 fn drops(f: Figure) -> bool { f != Figure::Warden && anatomy(f).organs.iter().any(|o| o.can == Can::Strike) }
 /// One a grain may climb into: its id, where it is, whether it is the Warden, and what it has places for.
@@ -163,19 +231,20 @@ pub struct Flood { bits: Vec<u64>, todo: Vec<u16> }
 
 /// A blueprint with only what a blow asks for, close together: the places by runs that share a part, where the heart is, and a
 /// body as it is before anything has happened to it.
-pub(crate) struct Lean { plan: &'static Plan, at: Vec<V>, runs: Vec<(u16, u32, u32)>, heart: Vec<u16>, pub(crate) skin: Vec<Skin>, whole: [u32; Zone::COUNT], clad: u32 }
+pub(crate) struct Lean { plan: &'static Plan, at: Vec<V>, runs: Vec<(u16, u32, u32)>, heart: Vec<u16>, pub(crate) skin: Vec<Skin>, whole: [u32; Zone::COUNT], clad: u32, print: u32 }
 pub(crate) fn lean(f: Figure) -> &'static Lean {
     use std::sync::OnceLock;
     static ALL: [OnceLock<Lean>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
     ALL[f as usize].get_or_init(|| {
         let plan = plan(f);
         let each = worth(f) / plan.slots.len() as f32;
-        let mut l = Lean { plan, at: plan.slots.iter().map(|s| s.at).collect(), runs: vec![], heart: vec![], whole: [0; Zone::COUNT], clad: plan.slots.iter().filter(|s| s.worn).count() as u32, skin: plan.slots.iter().map(|s| Skin { rgb: s.rgb, stuff: s.stuff, held: true, heat: 0, glow: s.glow, frail: 0, worth: each }).collect() };
+        let mut l = Lean { print: 0, plan, at: plan.slots.iter().map(|s| s.at).collect(), runs: vec![], heart: vec![], whole: [0; Zone::COUNT], clad: plan.slots.iter().filter(|s| s.worn).count() as u32, skin: plan.slots.iter().map(|s| Skin { rgb: s.rgb, stuff: s.stuff, held: true, heat: 0, glow: s.glow, frail: 0, worth: each }).collect() };
         for (i, s) in plan.slots.iter().enumerate() {
             match l.runs.last_mut() { Some(r) if r.0 == s.part => r.2 += 1, _ => l.runs.push((s.part, i as u32, i as u32 + 1)) }
             if s.zone == Zone::Heart { l.heart.push(i as u16); }
             l.whole[s.zone as usize] += 1;
         }
+        l.print = plan.slots.iter().zip(&l.skin).fold(0x811c_9dc5, |h, (p, s)| [p.part as u32, p.zone as u32 | (p.worn as u32) << 8, u32::from_be_bytes([s.stuff as u8, s.rgb[0], s.rgb[1], s.rgb[2]]), s.glow as u32, s.worth.to_bits()].into_iter().fold(h, |h, n| (h ^ n).wrapping_mul(0x0100_0193).rotate_left(5)));
         l
     })
 }
@@ -205,6 +274,7 @@ fn rank(d: f32, i: usize) -> u64 { let b = d.to_bits() as i32; let b = b ^ ((b >
 pub enum Mind { #[default] Fly, Lie, /// On its way: to a body, or to the others.
     Creep, /// Coming to the player.
     Reel }
+crate::pack::pack_enum!(Mind { Fly, Lie, Creep, Reel });
 
 /// Laid out as it can be handed to a graphics card: 48 bytes, in this order.
 #[derive(Clone, Copy, Debug)]
@@ -225,6 +295,7 @@ impl Grain {
     pub(crate) fn worthy(self, worth: f32) -> Grain { Grain { worth, ..self } }
 }
 const _: () = assert!(size_of::<Grain>() == 48);
+crate::pack::pack!(Grain { x, y, h, vx, vy, vh, rgb, stuff, mind, pinned, iron, heat, t, worth, host });
 
 /// Scratch for a blow, kept from one to the next.
 #[derive(Default, Clone)]
@@ -233,6 +304,7 @@ pub struct Cutting { spots: Vec<V>, order: Vec<u64>, off: Vec<(usize, bool)>, fe
 /// Something cut off, on its way to the floor: its grains keep their places in it until it touches anything.
 #[derive(Clone, Copy)]
 pub struct Piece { at: V, v: V, spin: V, t: f32, broken: bool, done: bool }
+crate::pack::pack!(Piece { at, v, spin, t, broken, done });
 /// The turn of a body in one step: `spin` is about which axis, in radians a second.
 pub(crate) fn turned(spin: V) -> gem_matter::R {
     let a = spin.len() * DT;
@@ -547,7 +619,7 @@ impl World {
 
     // ------------------------------------------------------------ heaps
     #[inline(always)]
-    fn heap_at(&self, x: f32, y: f32) -> usize { let w = self.floor.w as usize * HEAPS; ((y * HEAPS as f32) as usize).min(self.floor.h as usize * HEAPS - 1) * w + ((x * HEAPS as f32) as usize).min(w - 1) }
+    pub(crate) fn heap_at(&self, x: f32, y: f32) -> usize { let w = self.floor.w as usize * HEAPS; ((y * HEAPS as f32) as usize).min(self.floor.h as usize * HEAPS - 1) * w + ((x * HEAPS as f32) as usize).min(w - 1) }
     /// How high the grains lie at a point.
     // Asked by every grain that moves; the web build, made small, would call it.
     #[inline(always)]

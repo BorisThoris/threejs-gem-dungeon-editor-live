@@ -17,6 +17,7 @@ pub enum Move { /// With what is in its hand.
     Rake, /// Head down, with all of it.
     Ram, /// From the ground, at the ankles.
     Lunge }
+crate::pack::pack_enum!(Move { Blow, Rake, Ram, Lunge });
 /// How near it begins, how long it is drawn back for, how far it carries whoever does it, and how long they are open after.
 #[derive(Clone, Copy, Debug)]
 pub struct Reach { pub near: f32, pub tell: f32, pub dash: f32, pub spent: f32 }
@@ -45,11 +46,15 @@ pub struct Wits {
     /// Which way round it goes, how long it has been kept from where it wants to be, and until when it does not care.
     side: f32, balked: f32, driven_until: f32,
     /// Water it is running to. The furniture it means to have a piece of, and when it may look for another.
-    water: Option<(f32, f32)>, pub(crate) wants: Option<usize>, pub(crate) looks_at: f32,
+    pub(crate) water: Option<(f32, f32)>, pub(crate) wants: Option<usize>, pub(crate) looks_at: f32,
     /// What it has an appetite for just now; when it looks about again, bites again and cries out again; and until when it
     /// keeps what it has eaten. See `appetite`.
     pub want: Option<crate::appetite::Want>, pub(crate) hungry_at: f32, pub(crate) bites_at: f32, pub(crate) squeals_at: f32, pub(crate) full_until: f32,
 }
+crate::pack::pack!(Wits {
+    by, landed, heard, wore, ran, dares_at, side, balked, driven_until, water, wants, looks_at,
+    want, hungry_at, bites_at, squeals_at, full_until,
+});
 /// What everybody may know of everybody while they act.
 #[derive(Clone, Copy)]
 pub struct Folk { pub(crate) id: u32, pub(crate) kind: MobKind, pub(crate) x: f32, pub(crate) y: f32 }

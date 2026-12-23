@@ -35,6 +35,7 @@ pub mod stress;
 pub mod tries;
 pub mod tuning;
 pub mod wet;
+mod whole;
 pub mod why;
 
 pub use data::*;

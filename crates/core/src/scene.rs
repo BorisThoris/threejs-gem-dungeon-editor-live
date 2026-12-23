@@ -2,7 +2,7 @@
 //! to somebody and pasted back. What is not in it: marks on walls, doors, what the player carries, and where in its thoughts
 //! anybody was.
 
-use crate::ether::{Body, lean};
+use crate::ether::Body;
 use crate::learn::{stuff, word};
 use crate::made::Made;
 use crate::map::*;
@@ -28,9 +28,8 @@ fn nums(s: &str) -> Option<Vec<f32>> { s.split(',').map(|n| n.parse::<f32>().ok(
 /// What is different about a body from one of its kind that nothing has happened to: runs of places that are empty, or of
 /// another stuff, or hot.
 fn body_text(f: Figure, b: &Body) -> String {
-    let new = &lean(f).skin;
     let mut out: Vec<(usize, usize, String)> = vec![];
-    for (i, (s, n)) in b.skin.iter().zip(new).enumerate() {
+    for (i, s, n) in b.odd(f) {
         let is = if !s.held { "-".into() } else { match (s.stuff != n.stuff, s.heat / 8 * 8) { (false, 0) => continue, (true, 0) => word(s.stuff), (_, h) => format!("{}*{h}", word(s.stuff)) } };
         match out.last_mut() { Some(l) if l.0 + l.1 == i && l.2 == is => l.1 += 1, _ => out.push((i, 1, is)) }
     }

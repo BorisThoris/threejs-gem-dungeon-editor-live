@@ -19,6 +19,7 @@ pub struct Gear {
     /// The lantern's glass is cracked, and oil comes out of it. Oil on its way to the floor.
     pub cracked: bool, drip: f32,
 }
+crate::pack::pack!(Gear { dull, plates, cracked, drip });
 impl Gear {
     /// For the lab and for pictures: every edge as far gone as `dull`, a whole suit or none.
     pub(crate) fn worn_to(dull: f32, plates: bool, cracked: bool) -> Gear {

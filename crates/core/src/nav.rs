@@ -8,9 +8,21 @@ pub const FAR: u16 = u16::MAX;
 /// the same target, so a floor full of pursuers costs one search. Buffers are reused; nothing allocates.
 #[derive(Default, Clone)]
 pub struct Field { pub d: Vec<u16>, q: Vec<u32>, w: usize }
+/// Only the tile it was last filled from. All the rest follows from that and the walls: see `again`.
+impl crate::pack::Pack for Field {
+    fn put(&self, o: &mut crate::pack::Out) { let Field { d: _, q, w: _ } = self; q.first().copied().unwrap_or(0).put(o); }
+    fn get(i: &mut crate::pack::In) -> Option<Field> { Some(Field { q: vec![u32::get(i)?], ..Default::default() }) }
+    fn shape(s: &mut crate::pack::Shape) { s.say("field"); }
+}
 
 impl Field {
     pub fn new(f: &Floor) -> Self { let n = (f.w * f.h) as usize; Field { d: vec![FAR; n], q: vec![0; n], w: f.w as usize } }
+    /// One that has just been read is filled as it was, if what it says still `holds`. If not, whoever wants it fills it first.
+    pub(crate) fn again(&mut self, f: &Floor, blocked: &[bool], holds: bool) {
+        let from = self.q.first().copied().unwrap_or(0) as usize;
+        *self = Field::new(f);
+        if holds { self.flood((from % self.w) as f32 + 0.5, (from / self.w) as f32 + 0.5, blocked, FAR - 1); }
+    }
 
     /// The source tile is always allowed. A floor's outer ring is always solid, so neighbours stay in range.
     pub fn flood(&mut self, x: f32, y: f32, blocked: &[bool], limit: u16) {

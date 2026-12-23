@@ -16,6 +16,7 @@ impl Bent {
 /// Four numbers from 0 to 255 for every square of `ACROSS` tiles, in the order of `Bent`.
 #[derive(Clone, Default, PartialEq, Debug)]
 pub struct Nature { pub w: i32, pub h: i32, pub cells: Vec<[u8; 4]> }
+crate::pack::pack!(Nature { w, h, cells });
 impl Nature {
     /// For a floor so many tiles across and down.
     pub fn draw(seed: u32, depth: u32, w: i32, h: i32) -> Nature {

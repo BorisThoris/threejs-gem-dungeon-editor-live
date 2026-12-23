@@ -16,17 +16,21 @@ pub const SIDES: [(i32, i32); 4] = [(1, 0), (0, 1), (-1, 0), (0, -1)];
 /// Something is out of a wall: which of the `SIDES`, how far along it (east or south, 0..1), how high in the world, how wide.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Chip { pub side: u8, pub along: f32, pub h: f32, pub r: f32 }
+crate::pack::pack!(Chip { side, along, h, r });
 /// One tile of wall with marks on it.
 #[derive(Clone, Debug, Default)]
 pub struct Marked { pub x: i32, pub y: i32, pub chips: Vec<Chip> }
+crate::pack::pack!(Marked { x, y, chips });
 /// A tile of wall that will not last. `left` of `WALL_STANDS` is what it can still take; `room` whose ground it will be, or
 /// -1, and `ground` how high that lies.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Weak { pub x: i32, pub y: i32, pub room: i16, pub ground: f32, pub left: f32 }
+crate::pack::pack!(Weak { x, y, room, ground, left });
 
 /// What a pillar held up, on its way: which thing it is, and the world time when it lands.
 #[derive(Clone, Copy, Debug)]
 pub struct Fall { pub thing: usize, pub x: f32, pub y: f32, pub at: f32 }
+crate::pack::pack!(Fall { thing, x, y, at });
 
 #[derive(Default, Clone)]
 pub struct Building {
@@ -34,8 +38,11 @@ pub struct Building {
     pub leaves: Vec<crate::doors::Leaf>, /// Goes up with every mark, for whoever draws them.
     pub rev: u32, next: usize,
 }
+// `rev` is for whoever draws them, and begins again.
+crate::pack::pack_on!(Building on floor { marked, weak, falls, next } with { leaves } anew { rev: 0 });
 impl Building {
     pub(crate) fn of(f: &Floor, rev: u32) -> Building { Building { marked: vec![], weak: weak_spots(f), falls: vec![], leaves: vec![], rev: rev + 1, next: 0 } }
+    pub(crate) fn sane(&self) -> bool { self.next < MARKED_MAX }
     pub fn weak_at(&self, x: i32, y: i32) -> Option<&Weak> { self.weak.iter().find(|w| (w.x, w.y) == (x, y)) }
 
     /// Another mark on a tile of wall. One in an old one makes that deeper; the longest untouched wall makes room for a new one.

@@ -2,6 +2,7 @@
 
 #[derive(Clone, Debug)]
 pub struct Rng(u32);
+crate::pack::pack_tuple!(Rng 0 a);
 
 pub fn hash(text: &str) -> u32 {
     text.bytes().fold(2166136261, |h, b| (h ^ b as u32).wrapping_mul(16777619))

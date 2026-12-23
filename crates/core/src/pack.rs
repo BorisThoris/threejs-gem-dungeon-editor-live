@@ -2,31 +2,75 @@
 //! next to where it is declared:
 //!
 //!     pack!(Fire { x, y, heat, fuel });
-//!     pack!(Pools { w, h, cells, rev, next } anew { of: vec![] });
+//!     pack!(Pools { w, h, cells, next } anew { rev: 0, of: vec![] });
+//!     pack!(Lost { id, figure, parts } body { body: Some(*figure) });
 //!
 //! What follows `anew` is not written, and is made again: say there how, and in a comment why that loses nothing. A field in
 //! neither list does not compile, so nobody can add one to the world and forget the save. `pack_enum!` does the same for the
 //! names of an enum, with what they carry. `shape` is a number for all those names together: two builds with the same one can
 //! read each other's bytes, and any others cannot.
 
-pub(crate) struct Out(pub Vec<u8>);
+use crate::map::Floor;
+
+/// What is written; and, for whoever looks for what differs between two of them, where each field began.
+#[derive(Default)]
+pub(crate) struct Out(pub Vec<u8>, pub Option<Vec<(usize, &'static str)>>);
 impl Out {
+    pub fn mark(&mut self, field: &'static str) { if let Some(m) = &mut self.1 { m.push((self.0.len(), field)); } }
     pub fn byte(&mut self, b: u8) { self.0.push(b); }
     /// Seven bits at a time, the low ones first.
     pub fn count(&mut self, mut n: u64) { while n > 127 { self.byte(n as u8 | 128); n >>= 7; } self.byte(n as u8); }
 }
-/// What is still to be read.
-pub(crate) struct In<'a>(pub &'a [u8]);
+/// What is still to be read; how many bytes of memory it may yet ask for; and whether it is of a blueprint this build does
+/// not have.
+pub(crate) struct In<'a> { pub left: &'a [u8], room: usize, pub other: bool }
+impl<'a> In<'a> {
+    /// A world takes a few of these sixty-four million bytes. What asks for more is not one.
+    pub fn new(left: &'a [u8]) -> In<'a> { In { left, room: 64 << 20, other: false } }
+    fn spend(&mut self, n: usize) -> Option<()> { self.room = self.room.checked_sub(n)?; Some(()) }
+}
 impl In<'_> {
-    pub fn some<const N: usize>(&mut self) -> Option<[u8; N]> { let (a, rest) = self.0.split_first_chunk::<N>()?; self.0 = rest; Some(*a) }
+    pub fn some<const N: usize>(&mut self) -> Option<[u8; N]> { let (a, rest) = self.left.split_first_chunk::<N>()?; self.left = rest; Some(*a) }
     pub fn byte(&mut self) -> Option<u8> { self.some::<1>().map(|b| b[0]) }
     pub fn count(&mut self) -> Option<u64> {
         let mut n = 0;
         for k in 0..10 { let b = self.byte()?; n |= ((b & 127) as u64) << (k * 7); if b < 128 { return Some(n); } }
         None
     }
-    /// How many of something follow. Nothing takes less than a byte unless it takes none, so more than that is a lie.
-    pub fn many(&mut self) -> Option<usize> { self.count().map(|n| n as usize).filter(|n| *n <= self.0.len()) }
+    /// How many of something follow.
+    pub fn many<T>(&mut self) -> Option<usize> { let n = usize::try_from(self.count()?).ok()?; self.spend(n.checked_mul(size_of::<T>().max(1))?)?; Some(n) }
+}
+
+/// So few are written one after another.
+const FEW: usize = 8;
+/// The same field of many things, one after another. If each takes as many bytes, all their first bytes come first, then all
+/// their second, and where those are all the same it is said once: that is what makes a floor of grains small.
+pub(crate) fn column<'a, T: Pack + 'a>(all: impl Iterator<Item = &'a T>, o: &mut Out) {
+    let (mut t, mut n, mut wide, mut even) = (Out::default(), 0, 0, true);
+    for a in all { let from = t.0.len(); a.put(&mut t); let w = t.0.len() - from; if n == 0 { wide = w; } even &= w == wide; n += 1; }
+    if n < FEW { return o.0.extend(t.0); }
+    if !even || wide == 0 || wide > 255 { o.byte(0); return o.0.extend(t.0); }
+    o.byte(wide as u8);
+    for k in 0..wide {
+        let same = t.0.iter().skip(k).step_by(wide).all(|b| *b == t.0[k]);
+        o.byte(same as u8);
+        if same { o.byte(t.0[k]); } else { o.0.extend(t.0.iter().skip(k).step_by(wide)); }
+    }
+}
+/// `n` of them back.
+pub(crate) fn columns<T: Pack>(n: usize, i: &mut In) -> Option<Vec<T>> {
+    let wide = if n < FEW { 0 } else { i.byte()? as usize };
+    if wide == 0 { return (0..n).map(|_| T::get(i)).collect(); }
+    i.spend(n.checked_mul(wide)?)?;
+    let mut t = vec![0; n * wide];
+    for k in 0..wide {
+        if bool::get(i)? { let b = i.byte()?; t.iter_mut().skip(k).step_by(wide).for_each(|a| *a = b); }
+        else { let (a, rest) = i.left.split_at_checked(n)?; i.left = rest; t.iter_mut().skip(k).step_by(wide).zip(a).for_each(|(t, a)| *t = *a); }
+    }
+    let mut each = In { left: &t, room: i.room, other: false };
+    let all = (0..n).map(|_| T::get(&mut each)).collect::<Option<Vec<T>>>()?;
+    i.room = each.room;
+    each.left.is_empty().then_some(all)
 }
 
 /// The names of everything that has been written, in the order it is.
@@ -38,6 +82,9 @@ impl Shape {
     pub fn named(&mut self, name: &'static str, inside: impl FnOnce(&mut Shape)) { self.say(name); if !self.seen.contains(&name) { self.seen.push(name); inside(self); } }
     /// The shape of a field, found by looking at it.
     pub fn field<T, F: Pack>(&mut self, _: impl Fn(&T) -> &F) { F::shape(self); }
+    /// The same of what an enum carries, found by making one.
+    pub fn carries<A: Pack, T>(&mut self, _: impl Fn(A) -> T) { A::shape(self); }
+    pub fn field_on<T, F: PackOn>(&mut self, _: impl Fn(&T) -> &F) { F::shape_on(self); }
 }
 
 pub(crate) trait Pack: Sized {
@@ -45,19 +92,75 @@ pub(crate) trait Pack: Sized {
     /// None when the bytes are not what `put` wrote.
     fn get(i: &mut In) -> Option<Self>;
     fn shape(s: &mut Shape);
+    /// Many of them, whose number is known; and back.
+    fn put_all(all: &[Self], o: &mut Out) { column(all.iter(), o); }
+    fn get_all(n: usize, i: &mut In) -> Option<Vec<Self>> { columns(n, i) }
+}
+/// The same for what cannot be read without the floor it is on.
+pub(crate) trait PackOn: Sized {
+    fn put_on(&self, floor: &Floor, o: &mut Out);
+    fn get_on(floor: &Floor, i: &mut In) -> Option<Self>;
+    fn shape_on(s: &mut Shape);
 }
 
 /// A struct, field by field. See the top of this file.
 macro_rules! pack {
     ($t:ident { $($f:ident),* $(,)? } $(anew { $($g:ident: $e:expr),* $(,)? })?) => {
         impl $crate::pack::Pack for $t {
-            #[allow(unused_variables)]
-            fn put(&self, o: &mut $crate::pack::Out) { let $t { $($f,)* $($($g: _,)*)? } = self; $($crate::pack::Pack::put($f, o);)* }
-            #[allow(unused_variables)]
+            fn put(&self, o: &mut $crate::pack::Out) { let $t { $($f,)* $($($g: _,)*)? } = self; $(o.mark(stringify!($t.$f)); $crate::pack::Pack::put($f, o);)* }
             fn get(i: &mut $crate::pack::In) -> Option<$t> { Some($t { $($f: $crate::pack::Pack::get(i)?,)* $($($g: $e,)*)? }) }
-            fn shape(s: &mut $crate::pack::Shape) { s.named(concat!(module_path!(), "::", stringify!($t $($f)*)), |_s| { $(_s.field(|t: &$t| &t.$f);)* }); }
+            fn shape(s: &mut $crate::pack::Shape) { s.named(concat!(module_path!(), "::", stringify!($t $($f)*)), |s| { $(s.field(|t: &$t| &t.$f);)* }); }
+            // Each field of all of them, and then the next field.
+            fn put_all(all: &[$t], o: &mut $crate::pack::Out) { $(o.mark(stringify!($t.$f)); $crate::pack::column(all.iter().map(|t| &t.$f), o);)* }
+            fn get_all(n: usize, i: &mut $crate::pack::In) -> Option<Vec<$t>> {
+                $(let mut $f = $crate::pack::columns(n, i)?.into_iter();)*
+                (0..n).map(|_| Some($t { $($f: $f.next()?,)* $($($g: $e,)*)? })).collect()
+            }
         }
     };
+    // With a body in it, and what says whose: an Option, for what was read may be nonsense. It sees the fields as references.
+    ($t:ident { $($f:ident),* $(,)? } body { $b:ident: $of:expr } $(anew { $($g:ident: $e:expr),* $(,)? })?) => {
+        impl $crate::pack::Pack for $t {
+            fn put(&self, o: &mut $crate::pack::Out) { let $t { $($f,)* $b, $($($g: _,)*)? } = self; $(o.mark(stringify!($t.$f)); $crate::pack::Pack::put($f, o);)* o.mark(stringify!($t.$b)); $b.save_put($of.expect("a body is somebody's"), o); }
+            #[allow(unused_variables)]
+            fn get(i: &mut $crate::pack::In) -> Option<$t> { $(let $f = $crate::pack::Pack::get(i)?;)* let $b = { $(let $f = &$f;)* $crate::ether::Body::save_get($of?, i)? }; Some($t { $($f,)* $b, $($($g: $e,)*)? }) }
+            fn shape(s: &mut $crate::pack::Shape) { s.named(concat!(module_path!(), "::", stringify!($t $($f)* $b)), |s| { $(s.field(|t: &$t| &t.$f);)* $crate::ether::Body::save_shape(s); }); }
+        }
+    };
+    // With a floor in it that `h` cannot be read without.
+    ($t:ident { $($f:ident),* $(,)? } on $floor:ident { $($h:ident),* $(,)? } $(anew { $($g:ident: $e:expr),* $(,)? })?) => {
+        impl $crate::pack::Pack for $t {
+            fn put(&self, o: &mut $crate::pack::Out) { let $t { $($f,)* $($h,)* $($($g: _,)*)? } = self; $(o.mark(stringify!($t.$f)); $crate::pack::Pack::put($f, o);)* $(o.mark(stringify!($t.$h)); $crate::pack::PackOn::put_on($h, $floor, o);)* }
+            fn get(i: &mut $crate::pack::In) -> Option<$t> { $(let $f = $crate::pack::Pack::get(i)?;)* $(let $h = $crate::pack::PackOn::get_on(&$floor, i)?;)* Some($t { $($f,)* $($h,)* $($($g: $e,)*)? }) }
+            fn shape(s: &mut $crate::pack::Shape) { s.named(concat!(module_path!(), "::", stringify!($t $($f)* $($h)*)), |s| { $(s.field(|t: &$t| &t.$f);)* $(s.field_on(|t: &$t| &t.$h);)* }); }
+        }
+    };
+}
+/// A struct that is on a floor, and needs it to be read: `h` in it does, or its body, which may be asked of the floor.
+macro_rules! pack_on {
+    ($t:ident on $floor:ident { $($f:ident),* $(,)? } body { $b:ident: $of:expr }) => {
+        impl $crate::pack::PackOn for $t {
+            fn put_on(&self, $floor: &$crate::map::Floor, o: &mut $crate::pack::Out) { let $t { $($f,)* $b } = self; $(o.mark(stringify!($t.$f)); $crate::pack::Pack::put($f, o);)* o.mark(stringify!($t.$b)); $b.save_put($of.expect("a body is somebody's"), o); }
+            #[allow(unused_variables)]
+            fn get_on($floor: &$crate::map::Floor, i: &mut $crate::pack::In) -> Option<$t> { $(let $f = $crate::pack::Pack::get(i)?;)* let $b = { $(let $f = &$f;)* $crate::ether::Body::save_get($of?, i)? }; Some($t { $($f,)* $b }) }
+            fn shape_on(s: &mut $crate::pack::Shape) { s.named(concat!(module_path!(), "::", stringify!($t $($f)* $b)), |s| { $(s.field(|t: &$t| &t.$f);)* $crate::ether::Body::save_shape(s); }); }
+        }
+    };
+    ($t:ident on $floor:ident { $($f:ident),* $(,)? } with { $($h:ident),* $(,)? } anew { $($g:ident: $e:expr),* $(,)? }) => {
+        impl $crate::pack::PackOn for $t {
+            fn put_on(&self, $floor: &$crate::map::Floor, o: &mut $crate::pack::Out) { let $t { $($f,)* $($h,)* $($g: _,)* } = self; $(o.mark(stringify!($t.$f)); $crate::pack::Pack::put($f, o);)* $(o.mark(stringify!($t.$h)); $crate::pack::PackOn::put_on($h, $floor, o);)* }
+            fn get_on($floor: &$crate::map::Floor, i: &mut $crate::pack::In) -> Option<$t> { Some($t { $($f: $crate::pack::Pack::get(i)?,)* $($h: $crate::pack::PackOn::get_on($floor, i)?,)* $($g: $e,)* }) }
+            fn shape_on(s: &mut $crate::pack::Shape) { s.named(concat!(module_path!(), "::", stringify!($t $($f)* $($h)*)), |s| { $(s.field(|t: &$t| &t.$f);)* $(s.field_on(|t: &$t| &t.$h);)* }); }
+        }
+    };
+}
+/// A struct whose fields have numbers for names, with a letter for each: `pack_tuple!(Rng 0 a);`
+macro_rules! pack_tuple {
+    ($t:ident $($n:tt $a:ident)+) => { impl $crate::pack::Pack for $t {
+        fn put(&self, o: &mut $crate::pack::Out) { let $t($($a),+) = self; $($crate::pack::Pack::put($a, o);)+ }
+        fn get(i: &mut $crate::pack::In) -> Option<$t> { $(let $a = $crate::pack::Pack::get(i)?;)+ Some($t($($a),+)) }
+        fn shape(s: &mut $crate::pack::Shape) { s.named(concat!(module_path!(), "::", stringify!($t $($a)+)), |s| { $(s.field(|t: &$t| &t.$n);)+ }); }
+    } };
 }
 /// An enum, name by name. What a name carries is given any names of its own: `pack_enum!(What { Gem, Slip(n) });`
 macro_rules! pack_enum {
@@ -67,7 +170,7 @@ macro_rules! pack_enum {
             impl $crate::pack::Pack for $t {
                 fn put(&self, o: &mut $crate::pack::Out) { match self { $($t::$v $(($($a),+))? => { o.byte(Nth::$v as u8); $($($crate::pack::Pack::put($a, o);)+)? })+ } }
                 fn get(i: &mut $crate::pack::In) -> Option<$t> { let n = i.byte()?; $(if n == Nth::$v as u8 { return Some($t::$v $(($({ let $a = $crate::pack::Pack::get(i)?; $a }),+))?); })+ None }
-                fn shape(s: &mut $crate::pack::Shape) { s.named(concat!(module_path!(), "::", stringify!($t $($v $(($($a)+))?)+)), |_| {}); }
+                fn shape(s: &mut $crate::pack::Shape) { s.named(concat!(module_path!(), "::", stringify!($t $($v $(($($a)+))?)+)), |_s| { $($(_s.carries(|($($a,)+)| $t::$v($($a),+));)?)+ }); }
             }
         };
     };
@@ -80,15 +183,20 @@ macro_rules! pack_all {
         fn shape(s: &mut $crate::pack::Shape) { s.named(concat!(module_path!(), "::", stringify!($t)), |s| for v in $t::ALL.iter() { s.say(&format!("{v:?}")); }); }
     })+ };
 }
-#[allow(unused_imports)]
-pub(crate) use {pack, pack_all, pack_enum};
+pub(crate) use {pack, pack_all, pack_enum, pack_on, pack_tuple};
 
 macro_rules! numbers { ($($t:ident)+) => { $(impl Pack for $t {
     fn put(&self, o: &mut Out) { o.0.extend(self.to_le_bytes()); }
     fn get(i: &mut In) -> Option<$t> { i.some().map($t::from_le_bytes) }
     fn shape(s: &mut Shape) { s.say(stringify!($t)); }
 })+ } }
-numbers!(u8 i8 u16 i16 u32 i32 u64 f32);
+numbers!(u8 i8 u16 i16 u32 i32 u64);
+/// Nothing in a world is without end, or no number at all.
+impl Pack for f32 {
+    fn put(&self, o: &mut Out) { o.0.extend(self.to_le_bytes()); }
+    fn get(i: &mut In) -> Option<f32> { i.some().map(f32::from_le_bytes).filter(|n| n.is_finite()) }
+    fn shape(s: &mut Shape) { s.say("f32"); }
+}
 impl Pack for usize {
     fn put(&self, o: &mut Out) { o.count(*self as u64); }
     fn get(i: &mut In) -> Option<usize> { i.count()?.try_into().ok() }
@@ -101,7 +209,7 @@ impl Pack for bool {
 }
 impl Pack for String {
     fn put(&self, o: &mut Out) { o.count(self.len() as u64); o.0.extend(self.as_bytes()); }
-    fn get(i: &mut In) -> Option<String> { let n = i.many()?; let (a, rest) = i.0.split_at(n); i.0 = rest; String::from_utf8(a.to_vec()).ok() }
+    fn get(i: &mut In) -> Option<String> { let n = i.many::<u8>()?; let (a, rest) = i.left.split_at_checked(n)?; i.left = rest; String::from_utf8(a.to_vec()).ok() }
     fn shape(s: &mut Shape) { s.say("text"); }
 }
 /// Words of the program's own, and there are only so many of them: each is made to last once.
@@ -115,9 +223,14 @@ impl Pack for &'static str {
     fn shape(s: &mut Shape) { s.say("word"); }
 }
 impl<T: Pack> Pack for Vec<T> {
-    fn put(&self, o: &mut Out) { o.count(self.len() as u64); for t in self { t.put(o); } }
-    fn get(i: &mut In) -> Option<Vec<T>> { (0..i.many()?).map(|_| T::get(i)).collect() }
+    fn put(&self, o: &mut Out) { o.count(self.len() as u64); T::put_all(self, o); }
+    fn get(i: &mut In) -> Option<Vec<T>> { let n = i.many::<T>()?; T::get_all(n, i) }
     fn shape(s: &mut Shape) { s.say("list"); T::shape(s); }
+}
+impl<T: PackOn> PackOn for Vec<T> {
+    fn put_on(&self, floor: &Floor, o: &mut Out) { o.count(self.len() as u64); for t in self { t.put_on(floor, o); } }
+    fn get_on(floor: &Floor, i: &mut In) -> Option<Vec<T>> { (0..i.many::<T>()?).map(|_| T::get_on(floor, i)).collect() }
+    fn shape_on(s: &mut Shape) { s.say("list"); T::shape_on(s); }
 }
 impl<T: Pack> Pack for Option<T> {
     fn put(&self, o: &mut Out) { self.is_some().put(o); if let Some(t) = self { t.put(o); } }
@@ -134,9 +247,18 @@ macro_rules! several { ($($t:ident $n:tt),+) => { impl<$($t: Pack),+> Pack for (
     fn get(i: &mut In) -> Option<Self> { Some(($($t::get(i)?,)+)) }
     fn shape(s: &mut Shape) { s.say("("); $($t::shape(s);)+ s.say(")"); }
 } } }
+several!(A 0);
 several!(A 0, B 1);
 several!(A 0, B 1, C 2);
 several!(A 0, B 1, C 2, D 3);
+
+// What figures are made of is another crate's, which knows nothing of saves.
+use gem_matter::{Act, Figure, Part, R, Stuff, V};
+pack_tuple!(V 0 a 1 b 2 c);
+pack_tuple!(R 0 a 1 b 2 c);
+pack!(Part { at, turn });
+pack_all!(Stuff Figure);
+pack_enum!(Act { Idle, Walk, Attack, Stagger, Dead, Sleep, Rise, Carry, Kneel, Cast, Dive, Down, Under, Stir, Fly, Open });
 
 #[cfg(test)]
 mod tests {
@@ -161,20 +283,22 @@ mod tests {
     }
     #[test]
     fn what_goes_in_comes_out_and_half_of_it_does_not() {
-        let mut o = Out(vec![]);
+        let mut o = Out::default();
         tree().put(&mut o);
-        let mut i = In(&o.0);
+        let mut i = In::new(&o.0);
         let back = Tree::get(&mut i).unwrap();
-        assert!(i.0.is_empty());
+        assert!(i.left.is_empty());
         assert_eq!(back, tree());
         assert!(back.leaves[0].at.0.is_sign_negative());
-        for n in 0..o.0.len() { assert!(Tree::get(&mut In(&o.0[..n])).is_none(), "cut at {n}"); }
+        for n in 0..o.0.len() { assert!(Tree::get(&mut In::new(&o.0[..n])).is_none(), "cut at {n}"); }
     }
     /// Lengths nobody wrote must not ask for all the memory there is.
     #[test]
     fn noise_is_refused_quietly() {
-        for k in 0..2000u32 { let mut r = crate::rng::Rng::new(k); let b: Vec<u8> = (0..64).map(|_| r.next() as u8).collect(); let _ = Tree::get(&mut In(&b)); }
-        assert!(Vec::<u8>::get(&mut In(&[255, 255, 255, 255, 255, 255, 255, 255, 255, 1])).is_none());
+        for k in 0..2000u32 { let mut r = crate::rng::Rng::new(k); let b: Vec<u8> = (0..64).map(|_| r.next() as u8).collect(); let _ = Tree::get(&mut In::new(&b)); }
+        assert!(Vec::<u8>::get(&mut In::new(&[255, 255, 255, 255, 255, 255, 255, 255, 255, 1])).is_none());
+        // A lie about ten million things that are all the same takes no room to tell.
+        assert!(Vec::<Tree>::get(&mut In::new(&[128, 218, 196, 9, 1, 1, 0])).is_none());
     }
     #[test]
     fn a_shape_goes_by_what_is_inside_and_where_it_is_from() {

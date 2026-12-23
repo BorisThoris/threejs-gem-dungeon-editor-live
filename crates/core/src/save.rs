@@ -24,8 +24,10 @@ impl World {
     /// The run as it stood when this floor began. Empty once the run is over: a finished run cannot be resumed.
     pub fn checkpoint(&self) -> &str { if matches!(self.phase, Phase::Won | Phase::Lost) { "" } else { &self.sim.checkpoint } }
 
-    /// The same floor, from its first step. None when the text is not a save this version understands.
-    pub fn resume(text: &str) -> Option<World> {
+    /// The run as `save` left it; or, of a `checkpoint`, the same floor from its first step. None when the text is not a save
+    /// this version understands.
+    pub fn resume(text: &str) -> Option<World> { if text.starts_with("gem2 ") { World::save_read(text) } else { World::resume_floor(text) } }
+    pub(crate) fn resume_floor(text: &str) -> Option<World> {
         let s = text.trim();
         if !s.starts_with("gem1 ") { return None; }
         let depth: u32 = num(s, "depth").filter(|d| (1..=FLOORS + 1).contains(d))?;
