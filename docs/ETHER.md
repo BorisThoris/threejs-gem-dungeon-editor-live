@@ -50,6 +50,8 @@ met. A missing limb was known to the rules by its zone, creature by creature. Fu
 | Flow | what runs, what rests on what, gates and what is behind them | `core/src/flow.rs`, `store.rs`, `support.rs`, `events.rs`, `matter/src/holds.rs` |
 | Roofs | what a roof stands on, and how much of what it can bear is asked of it | `core/src/frame.rs`, `tuning::frame` |
 | Falling apart | pieces of what stood about: how they come loose, fall, break and lie | `core/src/shards.rs`, `matter/src/breaks.rs` |
+| People | those who live above: where the hour has them, what they deal in, who hurt them | `core/src/folk.rs`, `matter/src/folk.rs` |
+| Home | what the place above remembers, as one line of text; the house that shows the records | `core/src/home.rs`, `house.rs` |
 | The place above | the country, its ways down and up, what a dive takes along | `core/src/land.rs`, `core/src/ways.rs` |
 | Inspector | what is under a line of sight, and the colours the lens shows | `core/src/inspect.rs` |
 | Assay Room | one of everything, a workbench, and why it happened | `core/src/lab.rs`, `bench.rs`, `tries.rs`, `why.rs`, `scene.rs` |
@@ -354,3 +356,52 @@ the same harm as before, to the grain, and the older tests were not changed to p
   is written only in the lab. The Bank page changes a row for the lab alone (`matter/src/trial.rs`) and prints it to paste. A set-up
   is one line of text (`scene.rs`): keep it on a shelf, or start with `--lab-scene "lab1 .."`. A new stuff is on every page by itself;
   a new creature needs a place in `tries::MOBS`, and the compiler asks for it. `capture lab` draws all of it.
+
+## 9. What lasts, what resets, what is saved
+
+Three things are kept, each a line of text of its own (`game/src/store.rs`). Nothing else outlives a step.
+
+| kept | what is in it | begins | ends |
+|---|---|---|---|
+| the run (`run`) | the start of the floor you are on: the delver, what they carry, the seed | when a floor is entered | death, escape, or giving up |
+| the records (`records`) | runs, escapes, deeds, the handbook, which ways out of the yard are open | the first run | only when the player clears them |
+| the place above (`above`) | which of the people there have met you, what they think of you, how the last dive went, and what a hidden place was changed to | the first change made to it | with the records, and not before |
+
+**What survives a death:** the records and the place above, whole. **What does not:** everything the delver had on them, and the floors
+below, which are drawn anew. Nothing in the first makes the second easier: whoever goes down has what they always started with.
+This is today's rule, and no part of it changes until the choices below are made.
+
+**The place above**
+- It is the same country for everybody: `land.rs` draws it, and only what differs from that is written down.
+- *Ways stay open.* A wall that was broken out of the yard is open for good.
+- *What has a row stays as it was left.* What was opened, drained, healed or felled at a hidden place is a fact: a name and a number
+  from 0 to 255, where 0 is how the land is drawn and is not written down. Each fact has a row in the table of those places, and
+  what has no row there is not kept. A death takes none of them back. Dug ground and trees felled anywhere would be a list of
+  their own, with a limit; there is none yet.
+- *Everything else is put back.* What is broken, burnt or spilt stays so until the next time somebody goes below. When they come up
+  it is mended, or a new one stands there. So nothing without a row can be lost, and nothing can be farmed. A row must not give
+  something each time it is changed and changed back.
+- *People are not lost either.* Whoever is hurt goes down, not dead, and is on their feet after the next dive. They do remember who
+  did it. The dislike wears off, one dive at a time, and what was done for them does not. Nothing a run needs is theirs to refuse: the way
+  down is open whatever they think.
+- *The house is not kept, it follows.* It stands as high as the handbook is full, and has one thing on its wall for each deed. Both are in
+  the records already, so there is nothing about it to save, to lose or to have twice.
+- *What was found stays found.* A discovery is a name in a list, in the records. It is never taken back, and never counts as a number that grows.
+- Places nobody is near are not worked out step by step. People are put where the hour says they would be.
+
+**How it is written**
+- Only differences, by name: `folk=smith:3:1` and never "the fourth one". A name is never used again for something else.
+- A line begins with its version (`above1`). A key nobody knows is passed over, one that is missing is as it was at the beginning, and
+  a number out of bounds is brought back inside them. A save from before there was an above is a save where nothing happened yet.
+- There is an end to it: every list is a list of things that exist, each at most once, so the line cannot grow without limit.
+- What moves from the delver to the house, or back, is written on both sides in the same step, so that nothing can be had twice by
+  closing the window.
+
+**Choices that would change how one gets on.** None is made here. Until it is, the game does what the second column says.
+
+| choice | today | recommended | where it is decided |
+|---|---|---|---|
+| taking something down from above | nothing: the starting gear | one thing from the house for each dive, gone if you die | `World::carried` in `ways.rs` |
+| coming up in the middle of a dive | the dive is over, and what was carried is gone at the next one | the same, but one thing may be left in the house | `World::go_up` in `ways.rs` |
+| gems brought up | they are not money above | the same: people trade in stuffs, and gems stay the game below | `Person::has` and `pay` in `folk.rs` |
+| after an escape | the summary, then the title | the summary, then the yard, with something of it in the house | the buttons of `ending` in `ui/src/cards.rs` |

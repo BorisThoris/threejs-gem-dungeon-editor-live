@@ -32,6 +32,8 @@ fn built(s: Stuff) -> bool {
     static OF: std::sync::OnceLock<Vec<bool>> = std::sync::OnceLock::new();
     OF.get_or_init(|| { let mut v = vec![false; Stuff::ALL.len()]; for &f in gem_matter::Figure::ALL { for p in &plan(f).slots { v[p.stuff as usize] = true; } } v })[s as usize]
 }
+/// Whether a creature has a page. People have none: nobody takes notes on whom they talk to.
+pub fn has_page(k: MobKind) -> bool { !crate::folk::is(k) }
 /// Whether there is any of it to be found. The bank may have a row before anything is made of it, and that has no page yet.
 pub fn there(s: Stuff) -> bool { built(s) || s.row().flow.is_some() || s.row().grows.is_some() || bank::MEETINGS.iter().any(|m| concerns(s, m)) }
 /// The rows of `MEETINGS` a page has something to say about: what the stuff is in, and what leaves it behind.
@@ -128,7 +130,7 @@ impl Learnt {
     pub fn everything() -> Learnt {
         let mut l = Learnt { stuffs: Stuff::ALL.to_vec(), met: bank::MEETINGS.iter().map(|m| (m.0, m.1)).collect(), ate: APPETITES.iter().map(|a| (a.who, a.food)).collect(), ..Default::default() };
         for s in Stuff::ALL { l.did.extend(Trait::ALL.into_iter().filter(|t| t.of(s)).map(|t| (s, t))); l.found.extend(Place::all().map(|p| (s, p))); }
-        for k in MOBS { l.beasts.extend(Done::ALL.into_iter().filter(|d| *d != Done::Clad || std::ptr::eq(anatomy(dressed(k, true)), anatomy(figure(k)))).map(|d| (k, d))); l.lost.extend(anatomy(figure(k)).organs.iter().map(|o| (k, o.can))); }
+        for k in MOBS.into_iter().filter(|k| has_page(*k)) { l.beasts.extend(Done::ALL.into_iter().filter(|d| *d != Done::Clad || std::ptr::eq(anatomy(dressed(k, true)), anatomy(figure(k)))).map(|d| (k, d))); l.lost.extend(anatomy(figure(k)).organs.iter().map(|o| (k, o.can))); }
         l
     }
     pub fn did(&self, k: MobKind, d: Done) -> bool { self.beasts.contains(&(k, d)) }
@@ -138,7 +140,7 @@ impl Learnt {
         for (s, t) in &w.codex.did { let d = (Stuff::ALL[*s as usize], Trait::ALL[*t as usize]); if !self.did.contains(&d) { self.did.push(d); } }
         for (k, d) in &w.codex.deeds { self.codex_done(MOBS[*k as usize], Done::ALL[*d as usize]); }
         for i in &w.codex.ate { let a = (APPETITES[*i as usize].who, APPETITES[*i as usize].food); if !self.ate.contains(&a) { self.ate.push(a); } }
-        for m in w.mobs.iter().filter(|m| !m.gone && m.mode != Mode::Away) {
+        for m in w.mobs.iter().filter(|m| !m.gone && m.mode != Mode::Away && has_page(m.kind)) {
             let new = !self.did(m.kind, Done::Seen) || m.clad && !self.did(m.kind, Done::Clad);
             let hurt = m.mode != Mode::Dead && !m.whole();
             if !new && !hurt { continue; }
@@ -150,7 +152,7 @@ impl Learnt {
         }
         self.codex_stuffs(w);
     }
-    fn codex_done(&mut self, k: MobKind, d: Done) { if !self.did(k, d) { self.beasts.push((k, d)); } }
+    fn codex_done(&mut self, k: MobKind, d: Done) { if has_page(k) && !self.did(k, d) { self.beasts.push((k, d)); } }
 
     /// What can be told by looking at how things are, and not only at what happens to them.
     fn codex_stuffs(&mut self, w: &World) {

@@ -1145,6 +1145,33 @@ pub mod secrets {
     /// Whoever a room tells of stays in it, though they wake, while the player is further off than this and has not been in.
     pub const STAYS: f32 = 9.;
 }
+/// The few who live above: see `crate::folk`.
+pub mod folk {
+    /// Tiles in a second, going about their day and running; for how long they run, and how far off is enough.
+    pub const PACE: f32 = 1.5;
+    pub const RUNS: f32 = 3.;
+    pub const RUNS_FOR: f32 = 6.;
+    pub const RUNS_TO: f32 = 12.;
+    /// So near is there; so near they notice being looked at; and how long they wait for somebody in their way.
+    pub const THERE: f32 = 0.25;
+    pub const LOOKS: f32 = 3.;
+    pub const WAITS: f32 = 3.;
+    /// How far off they can be spoken to: from where a whole head is in sight, with room under it.
+    pub const TALKS: f32 = 2.4;
+    /// With less than this of their legs they sit down.
+    pub const SITS: f32 = 0.4;
+    /// What it takes to put one down.
+    pub const HP: i32 = 5;
+    /// Dives before a blow is forgotten, and from how far it is seen.
+    pub const SORE_MOST: u8 = 3;
+    pub const SEES_IT: f32 = 14.;
+    /// How far through its swing the hammer meets the anvil.
+    pub const STRIKES: f32 = 0.7;
+    /// Grains: of iron for a whole edge, of what burns for a measure of oil, and for a lantern's glass.
+    pub const EDGE_IRON: f32 = 120.;
+    pub const OIL_WOOD: u16 = 80;
+    pub const GLASS_TAKES: u16 = 40;
+}
 /// Poison and balm in the blood: see `poison`.
 pub mod poison {
     /// Everything here is counted in full cells of it. The most that goes into one body, and how much of it can be seen on them.
