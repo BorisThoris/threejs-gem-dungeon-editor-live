@@ -183,9 +183,11 @@ impl Ui {
             let k = a.info();
             pen.nine(Nine::Slot, at, WHITE);
             pen.sprite_in(self.art.weapon(a), r(at.x + 2., at.y + 1., 34., at.h - 2.), if held { WHITE } else { [170, 162, 174, 255] });
-            pen.line(r(at.x + 38., at.y, at.w - 87., at.h), Al::Left, k.name, if held { PALE } else { TEXT }, On::Shade);
-            if held { pen.icon(Icon::Check, at.right() - 47., at.y + ((at.h - 7.) / 2.).floor()); }
-            pen.line(r(at.right() - 50., at.y, 45., at.h), Al::Right, if held { "in hand" } else { "" }, DIM, On::Shade);
+            // A long name in a narrow rack leaves room for the tick, and not for the words after it.
+            let wide = pen.width(k.name) <= at.w - 87.;
+            pen.line(r(at.x + 38., at.y, at.w - if wide { 87. } else { 52. }, at.h), Al::Left, k.name, if held { PALE } else { TEXT }, On::Shade);
+            if held { pen.icon(Icon::Check, at.right() - if wide { 47. } else { 11. }, at.y + ((at.h - 7.) / 2.).floor()); }
+            pen.line(r(at.right() - 50., at.y, 45., at.h), Al::Right, if held && wide { "in hand" } else { "" }, DIM, On::Shade);
             if hit.on { shown = Some(a); seen = Some((k.name, format!("{}{}", stats(w, a), bound(w, a)), k.blurb.into(), if held { PALE } else { TEXT })); }
             if hit.go { if held { self.nav.sounds.push(3); } else { self.nav.sounds.push(1); acts.push(Action::Equip(a)); } }
         }

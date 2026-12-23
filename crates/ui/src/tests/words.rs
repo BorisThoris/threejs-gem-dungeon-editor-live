@@ -93,18 +93,55 @@ fn nothing_goes_by_two_names() {
     }
 }
 
-/// How well a line reads with the whitest wall there is behind the interface, as so much to 1.
-fn contrast(at: R, out: &UiFrame) -> f32 {
+const WHITE_WALL: [f32; 3] = [255.; 3];
+/// How well a line reads over this, as so much to 1. What stands behind it is a plain strip or the middle of a tag.
+fn contrast(at: crate::draw::R, out: &UiFrame, behind: [f32; 3]) -> f32 {
     fn light(c: [f32; 3]) -> f32 { let l = c.map(|v| { let v = v / 255.; if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) } }); 0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2] }
-    let (mut wall, mut worst) = ([255f32; 3], f32::MAX);
+    let sheet = crate::sheet::Sheet::get();
+    let [tx, ty, tw, th] = sheet.nine(crate::sheet::Nine::Tag).0.src();
+    let tag = r(tx, ty, tw, th);
+    let (mut wall, mut worst) = (behind, f32::MAX);
     for q in &out.quads {
         let to = r(q.x, q.y, q.w, q.h);
         let c = [q.color[0] as f32, q.color[1] as f32, q.color[2] as f32];
-        if q.src == [1., 1., 1., 1.] && to.and(at) == at { let a = q.color[3] as f32 / 255.; for i in 0..3 { wall[i] = wall[i] * (1. - a) + c[i] * a; } }
+        let from = (q.src[0] + q.src[2] / 2., q.src[1] + q.src[3] / 2.);
+        let (plain, tagged) = (q.src == [1., 1., 1., 1.], q.tex == crate::Tex::Sheet && tag.has(from));
+        if (plain || tagged) && to.and(at) == at {
+            let k = (from.1 as usize * sheet.w as usize + from.0 as usize) * 4;
+            let px = if plain { [255; 4] } else { [0, 1, 2, 3].map(|i| sheet.px[k + i]) };
+            let a = q.color[3] as f32 / 255. * px[3] as f32 / 255.;
+            for i in 0..3 { wall[i] = wall[i] * (1. - a) + c[i] * px[i] as f32 / 255. * a; }
+            // What was under it is no letter of this line.
+            worst = f32::MAX;
+        }
         // A letter, and not its dark edge.
-        else if at.has(to.mid()) && q.color[..3] != crate::draw::INK[..3] { let (a, b) = (light(c), light(wall)); worst = worst.min((a.max(b) + 0.05) / (a.min(b) + 0.05)); }
+        else if !plain && !tagged && at.has(to.mid()) && q.color[..3] != crate::draw::INK[..3] { let (a, b) = (light(c), light(wall)); worst = worst.min((a.max(b) + 0.05) / (a.min(b) + 0.05)); }
     }
     worst
+}
+
+/// Out of doors there is a sky behind it all: compass, clocks of what was drunk, captions, prompts. All but what stands on
+/// the strip along the foot and on the map, and the names of keys, which are on the keys.
+#[test]
+fn every_line_over_the_room_reads_over_the_sky() {
+    let (atlas, _) = stage::atlas();
+    let mut bad = vec![];
+    for (w, h) in SIZES { for name in ["hud", "hud_chased", "hud_gloom_pad", "hud_touch"] { for high in [false, true] { for sky in [WHITE_WALL, [63., 141., 240.]] {
+        let mut sc = scene(name);
+        sc.settings.high_contrast = high;
+        let mut ui = Ui::new(&atlas);
+        let mut out = UiFrame::default();
+        stage::play(&mut ui, &mut sc, w, h, &mut out, |_, _| {});
+        ui.log = Log::default();
+        ui.frame(&ctx(&sc, w, h), &mut sc.settings.clone(), &mut out);
+        let keys: Vec<String> = sc.settings.keys.iter().map(|k| stage::key_name(*k)).collect();
+        let map = crate::hud::corner(&ctx(&sc, w, h));
+        for (at, _, s) in ui.log.lines.iter().filter(|l| l.0.bottom() < h - crate::strip(w) - 12. && !map.has(l.0.mid()) && !keys.contains(&l.2)) {
+            let k = contrast(*at, &out, sky);
+            if !(4.5..99.).contains(&k) { bad.push(format!("{name} {w}x{h}, high contrast {high}, over {sky:?}: \"{s}\" {k:.2} to 1")); }
+        }
+    } } } }
+    assert!(bad.is_empty(), "{} faults:\n{}", bad.len(), bad.join("\n"));
 }
 
 /// What stands at the top right, 4.5 to 1 at the least.
@@ -123,7 +160,7 @@ fn the_mood_of_the_floor_reads_over_a_white_wall() {
         ui.frame(&ctx(&sc, w, h), &mut sc.settings.clone(), &mut out);
         for s in says {
             let at = ui.log.lines.iter().find(|l| l.2 == s).unwrap_or_else(|| panic!("no line \"{s}\" at {w}x{h}")).0;
-            let k = contrast(at, &out);
+            let k = contrast(at, &out, WHITE_WALL);
             assert!((4.5..99.).contains(&k), "\"{s}\" at {w}x{h}, high contrast {high}: {k:.2} to 1");
         }
     } } } }
@@ -151,14 +188,29 @@ fn what_is_said_in_the_middle_reads_over_a_white_wall_and_one_at_a_time() {
         let mut out = UiFrame::default();
         if let Some(l) = lesson { ui.hints.raise(l); }
         for _ in 0..2 { ui.log = Log::default(); ui.frame(&Ctx { dt: 0.5, ..ctx(&sc, w, h) }, &mut sc.settings.clone(), &mut out); }
-        // The compass is above all this, and the strip along the foot below.
-        let mid: Vec<_> = ui.log.lines.iter().filter(|l| l.0.y > 21. && l.0.y < h / 2. && (l.0.mid().0 - w / 2.).abs() < 3.).collect();
+        // The compass is above all this, and the strip along the foot below. The key's name is on the key.
+        let mid: Vec<_> = ui.log.lines.iter().filter(|l| l.2 != "Left Shift" && l.0.y > 21. && l.0.y < h / 2. && (l.0.mid().0 - w / 2.).abs() < 3.).collect();
         let text = mid.iter().map(|l| l.2.as_str()).collect::<Vec<_>>().join(" ");
         assert_eq!([text.contains("Narration"), text.contains("Run: the"), text.contains("Armour can")], [what == "notice", what == "urgent", what == "lesson"], "{what} {w}x{h}: {text}");
         assert!(!text.is_empty(), "{what} {w}x{h}");
         for (at, _, s) in mid {
-            let k = contrast(*at, &out);
+            let k = contrast(*at, &out, WHITE_WALL);
             assert!((4.5..99.).contains(&k), "\"{s}\" at {w}x{h}, high contrast {high}: {k:.2} to 1");
         }
     } } }
+}
+
+/// Under the sky the box below the map said "The floor is quiet", with six lamps for an alarm that is not there.
+#[test]
+fn nothing_is_said_of_the_floor_above_ground() {
+    let (atlas, _) = stage::atlas();
+    for (land, said) in [(true, false), (false, true)] {
+        let mut sc = scene("hud");
+        if land { sc.world = Some(World::above(7, Delver::ALL[0])); }
+        let world = sc.world.as_mut().unwrap();
+        (world.phase, world.phase_t) = (gem_core::Phase::Play, 0.);
+        let mut ui = Ui::new(&atlas);
+        ui.frame(&ctx(&sc, 640., 360.), &mut sc.settings.clone(), &mut UiFrame::default());
+        assert_eq!(ui.log.lines.iter().any(|l| l.2.starts_with("The floor")), said, "above ground: {land}");
+    }
 }

@@ -28,11 +28,13 @@ fn every_screen_fits() {
     let mut bad = vec![];
     for (w, h) in SIZES { for mut sc in stage::scenes() { for pass in 0..3 {
         // As set up, then in high contrast on a pad, then under fingers.
-        match pass { 0 => {} 1 => { sc.settings.high_contrast = true; sc.settings.captions = true; sc.device = Device::Pad; } _ => sc.device = Device::Touch }
+        match pass { 0 => {} 1 => { sc.settings.high_contrast = true; sc.settings.captions = true; sc.device = Device::Pad; } _ => {} }
         let mut ui = Ui::new(&atlas);
         ui.finger = finger(h);
         let mut out = UiFrame::default();
         stage::play(&mut ui, &mut sc, w, h, &mut out, |_, _| {});
+        // The script knows the menus as keys find them; a finger comes to the screen it ends on.
+        if pass == 2 { sc.device = Device::Touch; ui.frame(&ctx(&sc, w, h), &mut sc.settings.clone(), &mut out); }
         // Only the last frame counts.
         ui.log = Log::default();
         let ctx_free = Settings { ..sc.settings.clone() };
@@ -53,17 +55,18 @@ fn every_button_is_tall_enough_for_a_finger() {
     let (atlas, _) = stage::atlas();
     for (w, h) in SIZES.into_iter().chain([(844., 393.), (540., 1170.)]) { for name in ["title", "choose", "seed", "options", "records", "pause", "abandon", "satchel", "naming", "crossroads", "won", "lost"] {
         let mut sc = scene(name);
-        sc.device = Device::Touch;
         let mut ui = Ui::new(&atlas);
         ui.finger = finger(h);
         let mut out = UiFrame::default();
         stage::play(&mut ui, &mut sc, w, h, &mut out, |_, _| {});
+        sc.device = Device::Touch;
+        ui.frame(&ctx(&sc, w, h), &mut sc.settings.clone(), &mut out);
         let all = ui.nav.all();
         assert!(!all.is_empty(), "{name}");
-        for (i, (id, at)) in all.iter().enumerate() {
+        for (i, (id, at, seen)) in all.iter().enumerate() {
             let rack = name == "satchel" && (30..60).contains(id);
             assert!(rack || at.h >= finger(h).min((h / 8.).floor()), "{name} {w}x{h}: {id} is {} high", at.h);
-            for (other, b) in &all[..i] { let o = at.and(*b); assert!(o.w <= 0. || o.h <= 0., "{name} {w}x{h}: {id} lies on {other}"); }
+            for (other, _, b) in &all[..i] { let o = seen.and(*b); assert!(o.w <= 0. || o.h <= 0., "{name} {w}x{h}: {id} lies on {other}"); }
         }
     } }
 }

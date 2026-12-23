@@ -101,7 +101,9 @@ impl Lesson {
     }
     /// The button it speaks of, to be shown with it.
     fn button(self) -> Option<Bind> { match self { Lesson::Press(b) => Some(b), Lesson::Works(_) | Lesson::Turns => Some(Bind::Power), _ => None } }
-    fn urgent(self) -> bool { matches!(self, Lesson::Aim(_) | Lesson::Press(Bind::Sprint | Bind::Bar | Bind::Shove) | Lesson::Sentry | Lesson::Bomb) }
+    /// 2 for what saves a life if it is read now, 1 for what comes before narration, 0 for what can wait.
+    fn haste(self) -> u8 { match self { Lesson::Press(Bind::Sprint | Bind::Bar | Bind::Shove) | Lesson::Sentry | Lesson::Bomb => 2, Lesson::Aim(_) => 1, _ => 0 } }
+    fn urgent(self) -> bool { self.haste() > 0 }
     /// For people who have not been down often.
     fn basic(self) -> bool { matches!(self, Lesson::Aim(_) | Lesson::Pieces | Lesson::Lying | Lesson::Light | Lesson::Husk | Lesson::Press(_) | Lesson::Sentry | Lesson::Spikes | Lesson::Harrier | Lesson::Crack) }
 }
@@ -112,11 +114,11 @@ pub struct Hints {
     pub button: Option<Bind>,
     /// Something with a clock has the place: nothing new is said, and what was being said stops where it was.
     pub hold: bool,
-    /// What is up is said of something happening now, and goes before the narration.
-    pressing: bool,
+    /// The haste of what is up, or was last.
+    haste: u8,
      said: Vec<Lesson>, due: Vec<(Lesson, f32)>, up: Option<(String, f32)>, rest: f32 }
 impl Hints {
-    pub fn raise(&mut self, l: Lesson) { if !self.said.contains(&l) { self.said.push(l); if l.urgent() { let k = self.due.iter().take_while(|d| d.0.urgent()).count(); self.due.insert(k, (l, 0.)); } else { self.due.push((l, 0.)); } } }
+    pub fn raise(&mut self, l: Lesson) { if !self.said.contains(&l) { self.said.push(l); let k = self.due.iter().take_while(|d| d.0.haste() >= l.haste()).count(); self.due.insert(k, (l, 0.)); } }
     pub fn events(&mut self, w: &World, events: &[Event]) {
         for e in events {
             if (e.x - w.player.x).hypot(e.y - w.player.y) > NEAR { continue; }
@@ -155,18 +157,17 @@ impl Hints {
         self.due.retain_mut(|(l, t)| { *t += dt; let keeps = if l.urgent() { NOW } else { KEEPS }; if *t > keeps { said.retain(|s| s != l); } *t <= keeps });
 
         if self.hold { return (None, None); }
-        if !quiet && !self.pressing && self.up.is_some() {
-            // The narration goes on top of it; what is urgent takes its place.
-            if !self.due.first().is_some_and(|d| d.0.urgent()) { return (None, None); }
-            (self.up, self.rest) = (None, 0.);
-        }
+        // What is more pressing waits neither for the line that is up nor for the rest after it.
+        if self.due.first().is_some_and(|d| d.0.haste() > self.haste) { (self.up, self.rest) = (None, 0.); }
+        // Narration goes before what can wait, which then goes on where it was.
+        if !quiet && self.haste == 0 && self.up.is_some() { return (None, None); }
         if self.up.as_ref().is_some_and(|u| u.1 + dt >= STANDS) { self.up = None; self.rest = RESTS; }
         let mut new = None;
         match &mut self.up {
             Some(u) => u.1 += dt,
             None => {
                 self.rest -= dt;
-                if self.rest <= 0. && self.due.first().is_some_and(|d| quiet || d.0.urgent()) { let l = self.due.remove(0).0; (self.button, self.pressing) = (l.button(), l.urgent()); new = Some(l.id()); self.up = Some((l.line(), 0.)); }
+                if self.rest <= 0. && self.due.first().is_some_and(|d| quiet || d.0.urgent()) { let l = self.due.remove(0).0; (self.button, self.haste) = (l.button(), l.haste()); new = Some(l.id()); self.up = Some((l.line(), 0.)); }
             }
         }
         (self.up.as_ref().map(|(s, t)| (s.as_str(), ease(*t / 0.3) * (1. - smooth((*t - STANDS + 0.7) / 0.7)))), new)
@@ -295,6 +296,21 @@ mod tests {
         h.raise(Lesson::Sentry);
         for _ in 0..50 { assert_eq!(h.say(&w, &known, 0, true, 0.1), (None, None)); }
         assert_eq!(h.waiting(), []);
+    }
+
+    /// The Warden is heard, and is there three seconds later: "Run" waited eleven for what was said first.
+    #[test]
+    fn what_saves_a_life_does_not_wait_its_turn() {
+        for first in [Lesson::Press(Bind::Lamp), Lesson::Aim(3)] { for after in [0.5, 5.5] {
+            let (w, known, mut h) = (lab(), Learnt::default(), Hints::default());
+            h.raise(first);
+            for _ in 0..(after * 60.) as u32 { h.say(&w, &known, 0, true, 1. / 60.); }
+            h.raise(Lesson::Press(Bind::Sprint));
+            assert_eq!(h.say(&w, &known, 0, true, 1. / 60.).1.as_deref(), Some("press_sprint"), "{first:?}, {after} s on");
+            // Its fellows do wait, so that it can be read.
+            h.raise(Lesson::Press(Bind::Bar));
+            for _ in 0..60 { assert_eq!(h.say(&w, &known, 0, true, 1. / 60.).1, None); }
+        } }
     }
 
     /// "Set takes 14 ether" said nothing to a stranger, and nobody had said that a bomb does not know whose it is.
