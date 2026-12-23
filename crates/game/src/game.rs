@@ -362,7 +362,8 @@ mod tests {
         assert_eq!(g.world.as_ref().unwrap().depth, 2, "it is to get down a stair");
         let t = same(&mut g);
         println!("{} steps, {} bytes", t.steps(), t.to_text().len());
-        assert_eq!(t.entries.iter().filter(|e| matches!(e, Entry::Between(_))).count(), 3);
+        // The three from the satchel, and before them how much of a wound is felt.
+        assert_eq!(t.entries.iter().filter(|e| matches!(e, Entry::Between(_))).count(), 4);
         g.act(Action::Resume);
         for _ in 0..200 { g.frame(1. / 60., &hands(Input::default(), (0., 0.))); }
         assert!(matches!(same(&mut g).start, Start::From(_)));

@@ -68,7 +68,7 @@ fn how_much_wounds_bite_is_on_the_tape() {
     let (w, p) = play(&off);
     assert_eq!((w.player.wounds.bites, p.parted()), (Bites::Off, None));
     // Whoever comes back hurt is hurt on the tape as well.
-    let hurt = RUN.world().unwrap().checkpoint().to_string() + " wounds=0.8,0,0,0,0.5,0,0";
+    let hurt = RUN.world().unwrap().checkpoint().replace("wounds=0,0,0,0,0,0,0", "wounds=0.8,0,0,0,0.5,0,0");
     let (t, w) = record(Start::From(hurt), 300);
     assert!(w.player.wounds.of(Ail::Leg) > 0., "{:?}", w.player.wounds);
     let (again, p) = play(&t);
