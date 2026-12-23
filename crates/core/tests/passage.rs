@@ -542,8 +542,7 @@ fn corners_behind_flags() {
 #[test]
 fn no_run_that_is_played_is_ever_a_dead_end() {
     std::thread::scope(|s| { for seed in [141u32, 8, 77, 203] { s.spawn(move || {
-        let who = Delver::ALL.into_iter().find(|d| *d == Delver::Robber).unwrap();
-        let (mut w, mut bot) = (World::new(seed * 7919 + 5, who), Bot::new(true));
+        let (mut w, mut bot) = (World::new(seed * 7919 + 5, Delver::Robber), Bot::new(true));
         for n in 0..60 * 60 * 8u32 {
             w.step(&bot.play(&w));
             w.events.clear();
