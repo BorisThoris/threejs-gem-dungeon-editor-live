@@ -89,17 +89,26 @@ impl World {
         let bare = self.bare_floor(r);
         let free = |p: &(f32, f32)| bare.contains(p) && !self.mobs.iter().any(|m| (m.x - p.0).hypot(m.y - p.1) < 1.2);
         let n = long / 2 - 2;
-        let spot = |k: i32, s: f32| (c.0 + along.0 * k as f32 + across.0 * s, c.1 + along.1 * k as f32 + across.1 * s);
-        // The head at one end or the other, and as many ribs as there is room for behind it.
-        let (head, way) = [(-n, 1), (n, -1)].into_iter().find(|h| free(&spot(h.0, 0.)))?;
-        let mut ribs = vec![];
-        for j in 1..=PAIRS { let k = head + way * (1 + 2 * j); if k.abs() > n { break; } for s in [-2., 2.] { let p = spot(k, s); if free(&p) { ribs.push((p, s)); } } }
+        // `o`: so far off the middle line, if that is where the floor is clear. The head at one end or the other, as many ribs as
+        // there is room for behind it, and nothing on the floor between them: who comes in looks it in the face.
+        let spot = |o: i32, k: i32, s: f32| (c.0 + along.0 * k as f32 + across.0 * (s + o as f32), c.1 + along.1 * k as f32 + across.1 * (s + o as f32));
+        let laid = |o: i32, head: i32, way: i32| {
+            let mut ribs = vec![];
+            for j in 1..=PAIRS {
+                let k = head + way * (1 + 2 * j);
+                if k.abs() > n || !(0..=1 + 2 * j).all(|i| bare.contains(&spot(o, head + way * i, 0.))) { break; }
+                for s in [-2., 2.] { let p = spot(o, k, s); if free(&p) { ribs.push((p, s)); } }
+            }
+            ribs
+        };
+        let (o, head, way) = [0, 1, -1, 2, -2].into_iter().flat_map(|o| [(o, -n, 1), (o, n, -1)]).filter(|h| free(&spot(h.0, h.1, 0.))).rev().max_by_key(|h| laid(h.0, h.1, h.2).len())?;
+        let ribs = laid(o, head, way);
         if ribs.len() < RIBS { return None; }
-        let own: Vec<(f32, f32)> = ribs.iter().map(|b| b.0).chain([spot(head, 0.)]).collect();
+        let own: Vec<(f32, f32)> = ribs.iter().map(|b| b.0).chain([spot(o, head, 0.)]).collect();
         if !self.spares(&own) { return None; }
         for (p, s) in ribs { let t = self.floor.add_thing(ThingKind::Wonder, p.0, p.1, r); (t.n, t.face) = (2, (-across.1 * s).atan2(-across.0 * s)); }
         // It has come loose, and looks back along its own bones at whoever walks up between them.
-        let at = spot(head, 0.);
+        let at = spot(o, head, 0.);
         let t = self.floor.add_thing(ThingKind::Wonder, at.0, at.1, r);
         (t.n, t.face) = (1, (along.1 * way as f32).atan2(along.0 * way as f32));
         self.vaults(r);

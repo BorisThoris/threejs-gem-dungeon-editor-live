@@ -22,7 +22,7 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
             m.within(v(0., 0., 2.75), roll(swing), |m| {
                 // From the crown down: a shoulder, a waist that hardly widens, and a lip that does.
                 m.put(green, ball(0.42, 0.42, 0.20), v(0., 0., -1.12)).join(0.06, green, Shape::Cone(0.50, 0.42, 0.34), v(0., 0., -1.44)).join(0.08, green, Shape::Cone(0.64, 0.50, 0.24), v(0., 0., -2.00)).join(0.05, green, Shape::Cone(0.88, 0.64, 0.17), v(0., 0., -2.38));
-                m.cut(SHADE, Shape::Cone(0.76, 0.36, 0.70), v(0., 0., -1.98));
+                m.cut(SHADE, Shape::Cone(0.72, 0.30, 0.70), v(0., 0., -2.03));
                 for (r, z) in [(0.87, -2.53), (0.66, -2.20), (0.45, -1.16)] { m.put(bright, Shape::Ring(r, 0.026), v(0., 0., z)); }
                 // Cannons, and the bar they hang on.
                 for k in [-0.13, 0.13] { m.limb(green.up(0.5), v(k, 0., -0.98), v(k * 0.6, 0., -0.68), 0.05, 0.04); }
