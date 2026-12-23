@@ -98,6 +98,10 @@ pub enum ThingKind {
     /// Bars across an alcove, solid until they are out of the way, and a pan in the floor that lifts them while enough lies on
     /// it: see `crate::cages`. `n` of a scale is the bars it lifts; `v` of bars says what they are made of.
     Bars, Scale,
+    /// Sealed, and good for one blow: `n` is the `Stuff` in it.
+    Jar,
+    /// It draws what is loose: see `lode`.
+    Lodestone,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Goods { #[default] None, /// The nth relic the shop offers.
@@ -151,6 +155,7 @@ pub struct Floor {
 pub fn is_solid(k: ThingKind) -> bool {
     use ThingKind::*;
     matches!(k, Chest | Brazier | Pillar | Barrel | Crate | Urn | Statue | Table | Stand | Shopkeeper | Font | Lectern | Plinth | Forge | Anvil | Tub | Cask | Cauldron | Sac
+        | Jar | Lodestone
         | Post
         | Coffer
         | Wonder | Oak | Pine | Birch)
@@ -171,6 +176,7 @@ pub fn in_stone(k: ThingKind) -> bool { matches!(k, ThingKind::Pillar | ThingKin
 /// Has the roof on it, and brings it down.
 pub fn holds_roof(k: ThingKind) -> bool { matches!(k, ThingKind::Pillar | ThingKind::Post) }
 pub fn is_breakable(k: ThingKind) -> bool { crate::green::is_wood(k) || matches!(k, ThingKind::Barrel | ThingKind::Crate | ThingKind::Urn | ThingKind::Table | ThingKind::Shelf | ThingKind::Tub | ThingKind::Cask | ThingKind::Sac | ThingKind::Sporecap
+    | ThingKind::Jar | ThingKind::Lodestone
     | ThingKind::Sluice | ThingKind::Cleat
     | ThingKind::Coffer
     | ThingKind::Wonder) }
@@ -197,7 +203,10 @@ impl Floor {
     }
 
     pub fn ceil_at(&self, x: f32, y: f32) -> f32 { self.ceil[self.idx(x, y)] }
-    pub fn ground_at(&self, x: f32, y: f32) -> f32 { self.ground[self.idx(x, y)] }
+    pub fn ground_at(&self, x: f32, y: f32) -> f32 {
+        let i = self.idx(x, y);
+        if self.slopes(i) { crate::land::rise(self.corners(x.floor() as i32, y.floor() as i32), x - x.floor(), y - y.floor()) } else { self.ground[i] }
+    }
 
     /// The best of several layouts, every one of which passes its own audit. See `delve`.
     pub fn generate(seed: u32, depth: u32, opts: Options) -> Floor { crate::delve::floor(seed, depth, opts) }
