@@ -2,7 +2,6 @@
 //! For the eye only. Doorways are always level with one another; everything between them may step a quarter at a time.
 
 use super::layout::Plot;
-use crate::made::Made;
 use crate::map::{Biome, DOOR_H, Floor, RoomKind, STEP, Tile, ThingKind};
 use crate::rng::Rng;
 use RoomKind::*;
@@ -65,10 +64,10 @@ pub fn sculpt(p: &mut Plot, rng: &mut Rng) {
         // One that goes round something is too narrow for a well with a brim that wide, and what is let into it needs one.
         let brim = if f.made_of(r).is_some_and(|m| m.sinks()) && all.iter().all(|&i| rim[i] < 3) { 1 } else { 2 };
         // What lies low has to have somewhere low to lie, and what must not come to it stands on the level.
-        let bed = f.made.iter().find(|m| m.room == r && m.what == Made::Sump).and_then(|m| m.lies.first()).map(|l| (l.x as i32, l.y as i32));
+        let bed = f.made.iter().find(|m| m.room == r && m.what.hollows()).and_then(|m| Some((m.what, m.lies.first()?))).map(|(m, l)| (m, l.x as i32, l.y as i32));
         for &i in &all {
             let (rim, deep) = (rim[i], deep[i]);
-            if let Some(b) = bed { q[i] = -Made::Sump.hollow(i as i32 % wide - b.0, i as i32 / wide - b.1); continue; }
+            if let Some(b) = bed { q[i] = -b.0.hollow(i as i32 % wide - b.1, i as i32 / wide - b.2); continue; }
             q[i] = match kind {
                 Normal | Treasure => match lie {
                     Lie::Level => 0,

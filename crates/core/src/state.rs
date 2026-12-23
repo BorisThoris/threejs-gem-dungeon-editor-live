@@ -280,8 +280,6 @@ pub enum Ev {
     Cough,
     /// Gas goes off, all of it at once. n: how many tiles of it.
     Flash,
-    /// A bubble of what lies low comes up through it and bursts. n: how thick it lies there, 0 to 1.
-    Bubble,
     /// Wilful iron finds its shape again. n: how many grains.
     Wake,
     /// The void has eaten. n: which Stuff. cells: hundredths of a cell of it.
@@ -302,6 +300,8 @@ pub enum Ev {
     Clamp,
     /// Lightning. n: 1 if it came down there, 0 if it was a long way off.
     Thunder,
+    /// A bubble of what lies low comes up through it and bursts. n: how thick it lies there, 0 to 1.
+    Bubble,
     Notice,
 }
 

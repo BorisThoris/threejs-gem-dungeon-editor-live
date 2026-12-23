@@ -68,8 +68,10 @@ impl Made {
     }
     /// Some need more of a room than others, and are asked for sooner.
     pub(crate) fn rare(self) -> f32 { match self { Made::Smithy => 0.6, Made::Cistern => 0.3, _ => 0. } }
-    /// How many steps down the floor of a sump lies, so far from where its air is: a hollow, and level all round that.
-    pub fn hollow(self, dx: i32, dy: i32) -> i32 { if self == Made::Sump { (4 - dx.abs().max(dy.abs())).clamp(0, 2) } else { 0 } }
+    /// Whether the floor goes down round the first thing that lies in it, wherever that is, and is level everywhere else.
+    pub fn hollows(self) -> bool { matches!(self, Made::Sump) }
+    /// How many steps down that is, so far from there.
+    pub fn hollow(self, dx: i32, dy: i32) -> i32 { if self.hollows() { (4 - dx.abs().max(dy.abs())).clamp(0, 2) } else { 0 } }
     /// Its floor goes down in the middle, for what is let into it.
     pub fn sinks(self) -> bool { matches!(self, Made::Sluice | Made::Slagvault) }
 }

@@ -85,6 +85,8 @@ fn a_hollow_sounds_hollow_and_opens_and_what_was_in_it_can_be_had() {
         w.mobs.clear();
         for k in 0..w.secrets.hollows.len() {
             let c = before(&mut w, k);
+            // Each is a case of its own: what the blade took from a torch at the one before is out, or the stroke stops at whatever hangs near and burns.
+            w.player.blade_lit_until = 0.;
             // Nothing in the way of the blade.
             for t in w.floor.things.iter_mut().filter(|t| takes_blows(t.kind) && (t.x - c.0).hypot(t.y - c.1) < 3.) { t.gone = true; }
             w.building.rests.clear();

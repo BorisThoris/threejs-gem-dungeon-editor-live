@@ -24,6 +24,11 @@ pub fn kind_of(s: Stuff) -> Option<usize> { HANGS.iter().position(|h| *h == s) }
 pub struct Lungs { /// Seconds of the worst air since the last cough, and world times: before which there is no other, and until which it slows.
     air: f32, next: f32, pub slow_until: f32, /// 0 to 1: how near steam is to having scalded them.
     scald: f32 }
+impl Lungs {
+    /// Whether anything has ever been the matter with them.
+    pub(crate) fn has(&self) -> bool { self.air > 0. || self.next > 0. || self.slow_until > 0. || self.scald > 0. }
+    pub(crate) fn decides(&self, n: &mut impl FnMut(u64)) { for v in [self.air, self.next, self.slow_until, self.scald] { n(v.to_bits() as u64); } }
+}
 /// A tile that is about to go up.
 #[derive(Clone, Copy, Debug)]
 struct Front { at: usize, due: f32, fuel: f32, by: Spark, from: (f32, f32) }
@@ -64,6 +69,18 @@ impl Smoke {
         let gone = much.min(self.thick[at]);
         self.thick[at] -= gone;
         self.lost[k] += gone as f64;
+    }
+    /// All of it that decides how the world goes on, for the tape: nothing if there is none. What tells of it (`tells`, `told`,
+    /// `bubbles`) is words, light and sound, and nothing follows from those.
+    pub(crate) fn decides(&self, mut n: impl FnMut(u64)) {
+        let bits = |v: f32| v.to_bits() as u64;
+        let mut on = self.on.clone();
+        on.sort_unstable();
+        for i in &on { for k in 0..KINDS { let v = self.of_kind(k, *i as usize); if v > 0. { n((*i as u64) << 8 | k as u64); n(bits(v)); } } }
+        for f in &self.front { n(f.at as u64); n(f.by as u64); for v in [f.due, f.fuel, f.from.0, f.from.1] { n(bits(v)); } }
+        for i in &self.struck { n(*i as u64); }
+        if self.me.has() { self.me.decides(&mut n); }
+        if self.any || !self.front.is_empty() { n(self.turn as u64); n(bits(self.warned)); }
     }
     /// Whether the books agree.
     pub(crate) fn audit(&self, f: &Floor) -> Result<(), String> {
@@ -232,7 +249,11 @@ impl World {
         for f in self.fires.iter().filter(|f| f.heat > 0.) {
             let i = (f.y * self.floor.w + f.x) as usize;
             s.put(0, i, f.heat * SMOKES * secs);
-            for k in 1..KINDS { if HANGS[k].row().flow.is_some_and(|f| f.fuel > 0.) && self.pools.on(f.x, f.y, |s| s == HANGS[k]) > 0. { s.put(k, i, f.heat * FUMES * secs); } }
+            for k in (1..KINDS).filter(|k| HANGS[*k].row().flow.is_some_and(|f| f.fuel > 0.)) {
+                // As much as goes up is gone from the floor, and no more goes up than there is room for.
+                let room = (f.heat * FUMES * secs).min(1. - s.of_kind(k, i));
+                if room > 0. { let up = self.pools.drain(f.x, f.y, room * HOLDS, |s| s == HANGS[k]).min(room * HOLDS); s.put(k, i, up / HOLDS); }
+            }
         }
         for m in self.mobs.iter().filter(|m| !m.gone && m.burning()) { s.put(0, self.floor.idx(m.x, m.y), (m.body.hot as f32 / 300.).min(1.) * SMOKES * secs); }
         for p in self.props.iter().filter(|p| p.body.hot > 0) { let t = &self.floor.things[p.thing]; s.put(0, self.floor.idx(t.x, t.y), (p.body.hot as f32 / 400.).min(0.7) * SMOKES * secs); }
@@ -331,7 +352,7 @@ impl World {
     pub(crate) fn gas_slows(&self, m: &Mob) -> f32 { if self.time < m.lungs.slow_until { SLOWED } else { 1. } }
 
     /// One breath of it. True when it is a cough.
-    fn gas_breath(&self, l: &mut Lungs, x: f32, y: f32, high: f32, plates: f32, secs: f32) -> (bool, f32, bool) {
+    fn gas_breath(&self, l: &mut Lungs, x: f32, y: f32, high: f32, plates: f32, secs: f32) -> (bool, bool) {
         let bad = self.gas_at(x, y, high, |k| airs(k).chokes);
         l.air = if bad > BAD { l.air + bad * secs } else { (l.air - secs * 0.3).max(0.) };
         let coughs = l.air >= GASPS && self.time >= l.next;
@@ -340,14 +361,32 @@ impl World {
         l.scald = if hot > SCALDS_FROM { l.scald + (hot - SCALDS_FROM) / (0.5 - SCALDS_FROM) * (1. - PLATES_KEEP * plates) * secs / SCALDS_IN } else { (l.scald - secs).max(0.) };
         let scalds = l.scald >= 1.;
         if scalds { l.scald = 0.; }
-        (coughs, self.gas_at(x, y, high, |k| sickens(k) as u8 as f32) * SICKENS * secs, scalds)
+        (coughs, scalds)
+    }
+    /// What stays in whoever has just breathed there, which is then not in the air any more: of what makes ill all that was in the
+    /// breath, as long as they can take more of it, and of the rest by how much it chokes. Says how much poison that was, in cells.
+    fn gas_drawn(&mut self, x: f32, y: f32, high: f32, ill: f32, secs: f32) -> f32 {
+        if !self.smoke.any { return 0.; }
+        let (i, mut poison) = (self.floor.idx(x, y), 0.);
+        for k in 0..KINDS {
+            let there = self.smoke.of_kind(k, i);
+            let breath = (at(k, there, high) * BREATHES * secs).min(there);
+            if breath <= 0. { continue; }
+            if sickens(k) {
+                let much = breath.min((crate::tuning::poison::MOST - ill - poison).max(0.) / HOLDS);
+                self.smoke.lose(k, i, much);
+                poison += much * HOLDS;
+            } else if !self.gas_kept(i) { self.smoke.lose(k, i, breath * airs(k).chokes); }
+        }
+        poison
     }
     fn gas_breathed(&mut self) {
         let (beat, secs) = (self.sim.beat, BREATH as f32 * DT);
         if beat.is_multiple_of(BREATH) && self.phase == Phase::Play {
             let (x, y, mut l) = (self.player.x, self.player.y, self.smoke.me);
             let was = l.scald;
-            let (coughs, ill, scalds) = self.gas_breath(&mut l, x, y, EYES, self.player.gear.armour(), secs);
+            let (coughs, scalds) = self.gas_breath(&mut l, x, y, EYES, self.player.gear.armour(), secs);
+            let ill = self.gas_drawn(x, y, EYES, self.player.ill, secs);
             self.smoke.me = l;
             if coughs {
                 // Slowed, and heard. What they are doing they go on doing.
@@ -364,7 +403,9 @@ impl World {
         let mut mobs = std::mem::take(&mut self.mobs);
         for m in mobs.iter_mut().filter(|m| beat.wrapping_add(m.id * 3).is_multiple_of(BREATH) && !m.gone && m.mode != Mode::Dead && breathes(m.figure())) {
             let mut l = m.lungs;
-            let (coughs, ill, scalds) = self.gas_breath(&mut l, m.x, m.y, head(m), m.armour(), secs);
+            let (coughs, scalds) = self.gas_breath(&mut l, m.x, m.y, head(m), m.armour(), secs);
+            // Whoever cannot be made ill takes none of that in.
+            let ill = self.gas_drawn(m.x, m.y, head(m), if m.quick() { m.body.ill } else { f32::MAX }, secs);
             m.lungs = l;
             if coughs {
                 self.events.push(Event { kind: Ev::Cough, x: m.x, y: m.y, h: m.h + 0.8, n: 0., cells: 0, mob: Some(m.kind) });
@@ -403,6 +444,8 @@ impl World {
         self.smoke.tells = 0.;
         if !self.player.lamp_up || self.player.oil <= 0. { return; }
         let burns = |i: usize| (0..KINDS).filter(|k| airs(*k).fuel > 0.).map(|k| self.smoke.of_kind(k, i)).sum::<f32>();
+        // Nearly always there is none of it about, and the list of tiles that have any says so.
+        if !self.smoke.on.iter().any(|i| { let i = *i as usize; ((i % w) as f32 + 0.5 - x).abs() + ((i / w) as f32 + 0.5 - y).abs() < TELLS_FAR + 1. && burns(i) > 0. }) { return; }
         // The way air goes: round a corner too, and not through a wall.
         let first = self.floor.idx(x, y);
         let (mut most, mut been, mut k) = (0f32, vec![(first, 0f32)], 0);

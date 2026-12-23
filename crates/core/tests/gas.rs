@@ -373,6 +373,84 @@ fn fumes_make_ill_by_how_much_there_is_of_them() {
     assert!(thick.2 == 0., "bones breathe nothing");
 }
 
+/// All the poison there is, in cells: on the floor, on its way there, in the air and in bodies.
+fn poison(w: &World) -> f32 {
+    let floor: f32 = w.pools.cells.iter().map(|c| if c.stuff == Stuff::Venom { c.deep } else { 0. } + c.under.filter(|u| u.0 == Stuff::Venom).map_or(0., |u| u.1)).sum();
+    let drops = w.grains.iter().filter(|g| g.stuff == Stuff::Venom).count() as f32 * tuning::ether::DROP;
+    floor + drops + all(w, Stuff::Venom) * HOLDS + w.mobs.iter().map(|m| m.body.ill).sum::<f32>() + w.player.ill
+}
+/// Poison is never made: what goes up is gone from the floor, and what is breathed in is gone from the air.
+#[test]
+fn fumes_are_no_more_than_what_burnt_and_a_breath_takes_them_out() {
+    let mut w = room();
+    dark(&mut w);
+    for (x, y) in [(9.5, 6.5), (8.5, 6.5), (10.5, 6.5), (9.5, 5.5)] { for _ in 0..3 { w.lab_pour(Stuff::Venom, x, y); } }
+    let poured = poison(&w);
+    assert!(poured > 3., "{poured}");
+    // Rats: nothing that carries any of its own.
+    for k in 0..12 { w.lab_beast(MobKind::Rat, 6.5 + (k % 6) as f32 * 1.2, if k < 6 { 4.5 } else { 8.5 }); }
+    w.lab_light(9.5, 6.5);
+    let (mut air, mut bodies, mut was) = (0f32, 0f32, poured);
+    for k in 0..60 * 30 {
+        for m in &mut w.mobs { m.hp = m.max_hp; }
+        w.player.lives = 9;
+        w.step(&Input::default());
+        w.audit().unwrap();
+        let now = poison(&w);
+        assert!(now <= was + 2e-3, "step {k}: {was} and then {now}");
+        (was, air, bodies) = (now, air.max(all(&w, Stuff::Venom)), bodies.max(w.mobs.iter().map(|m| m.body.ill).sum::<f32>()));
+    }
+    println!("GAS {poured} cells of poison burnt among twelve: at the most {air} tilefuls in the air and {bodies} cells in them, {was} left after 30 s");
+    assert!(air > 0.5 && bodies > 0.5, "a cloud matters: {air} {bodies}");
+}
+/// One pair of lungs in a small shut room: seconds until half of what was in the air is gone.
+#[test]
+fn one_who_breathes_clears_a_small_room_in_minutes() {
+    let half = |s: Stuff, breathes: bool| {
+        let mut w = room();
+        dark(&mut w);
+        // Five tiles by five, and stone all round.
+        for y in 3..=9 { for x in 6..=12 { if x == 6 || x == 12 || y == 3 || y == 9 { let i = w.floor.idx(x as f32 + 0.5, y as f32 + 0.5); w.floor.tiles[i] = Tile::Wall; } } }
+        stand(&mut w, 15.5, 10.5);
+        if breathes { w.lab_beast(MobKind::Rat, 9.5, 6.5); }
+        for y in 4..9 { for x in 7..12 { put(&mut w, s, x as f32 + 0.5, y as f32 + 0.5, 0.6, 0.6); } }
+        let had = all(&w, s);
+        assert!((had - 15.).abs() < 0.1, "{had}");
+        for k in 1..60 * 400 {
+            for m in &mut w.mobs { (m.x, m.y, m.hp) = (9.5, 6.5, m.max_hp); }
+            w.player.lives = 9;
+            w.step(&Input::default());
+            if all(&w, s) <= had / 2. { return k as f32 / 60.; }
+        }
+        panic!("{s:?} never gets less");
+    };
+    for s in [Stuff::Venom, Stuff::Damp] {
+        let (without, with) = (half(s, false), half(s, true));
+        // What the breath alone would take, if there were no cracks.
+        let alone = 1. / (1. / with - 1. / without);
+        println!("GAS {s:?}: half of it is gone in {without} s, with one who breathes in {with} s; by the breath alone in {alone} s");
+        assert!(with < without && (60. ..1800.).contains(&alone), "{s:?}: {without} {with} {alone}");
+    }
+}
+/// What hangs in the air decides how a run goes on, so the tape has it: where it is, and not in what order it came there.
+#[test]
+fn the_tape_knows_what_is_in_the_air() {
+    let sums = |w: &World| gem_core::tape::sums(w);
+    let (a, mut b, mut c) = (room(), room(), room());
+    assert!(sums(&a) == sums(&b));
+    put(&mut b, Stuff::Damp, 9.5, 6.5, 0.4, 1.);
+    let other: Vec<_> = sums(&a).into_iter().zip(sums(&b)).filter(|(a, b)| a != b).map(|(a, _)| a.0).collect();
+    assert_eq!(other, ["air"]);
+    put(&mut c, Stuff::Damp, 9.5, 6.5, 0.4, 1.);
+    for w in [&mut b, &mut c] { put(w, Stuff::Venom, 5.5, 6.5, 2., 0.8); wait(w, 3.); }
+    assert!(sums(&b) == sums(&c));
+    // The order in which tiles got it is nothing to anybody.
+    let (mut d, mut e) = (room(), room());
+    for x in [5.5, 9.5] { put(&mut d, Stuff::Damp, x, 6.5, 0.4, 1.); }
+    for x in [9.5, 5.5] { put(&mut e, Stuff::Damp, x, 6.5, 0.4, 1.); }
+    assert!(sums(&d) == sums(&e));
+}
+
 // ---------------------------------------------------------------- the room
 fn sumps() -> Vec<World> { (0..24).map(|s| World::lab_room(s * 100, Made::Sump)).collect() }
 fn lie(w: &World) -> (f32, f32, usize) { let m = w.floor.made.iter().find(|m| m.what == Made::Sump).unwrap(); (m.lies[0].x, m.lies[0].y, m.room) }
@@ -397,20 +475,94 @@ fn the_sump_does_not_go_off_by_itself() {
         assert!(w.fires.is_empty());
     }
 }
-/// Many of them, gone into and left alone: `--ignored` for whoever changes the room or the air.
+/// Many of them: gone into and left alone, and then with somebody who brings a light, or shoots. `--ignored`, for whoever changes
+/// the room or the air.
 #[test]
 #[ignore]
-fn many_sumps_left_alone() {
-    let mut off = vec![];
-    for n in 0..220u32 {
-        let mut w = World::lab_room(n * 37 + 5, Made::Sump);
-        let (_, _, r) = lie(&w);
+fn many_sumps_left_alone_and_not() {
+    let (mut alone, mut lit, mut shot, mut shots, mut n) = (vec![], 0, 0, 0, 0);
+    for k in 0..220u32 {
+        let seed = k * 37 + 5;
+        let mut w = World::lab_room(seed, Made::Sump);
+        let (x, y, r) = lie(&w);
+        n += 1;
+        a_hollow_to_walk_out_of(&w, seed);
         w.floor.rooms[r].visited = true;
+        w.mobs.clear();
         for _ in 0..30 * 60 { w.player.lives = 9; w.step(&Input::default()); }
-        if let Some(e) = w.events.iter().find(|e| e.kind == Ev::Flash) { off.push((n * 37 + 5, e.x, e.y, w.floor.things.iter().filter(|t| is_alight(t) && (t.x - e.x).hypot(t.y - e.y) < 1.5).map(|t| t.kind).collect::<Vec<_>>())); }
+        if let Some(e) = w.events.iter().find(|e| e.kind == Ev::Flash) { alone.push((seed, e.x, e.y)); continue; }
+        // The same room, and somebody does something.
+        let mut a = w.clone();
+        a.lab_light(x, y);
+        for _ in 0..60 { a.step(&Input::default()); }
+        lit += (saw(&a, Ev::Flash) > 0) as i32;
+        let Some(p) = [5.4, 5., 4.6, 4.2].into_iter().find_map(|d| before(&w, d)) else { continue };
+        shots += 1;
+        stand(&mut w, p.0, p.1);
+        w.equip(Weapon::Pistol);
+        w.player.ready_at = 0.;
+        let aim = Some((y - p.1).atan2(x - p.0));
+        for k in 0..90 { w.player.lives = 9; w.step(&Input { aim, attack: k == 0, ..Default::default() }); }
+        shot += (saw(&w, Ev::Flash) > 0) as i32;
     }
-    println!("GAS of 220 sumps left alone for 30 s {} went off: {off:?}", off.len());
-    assert!(off.is_empty());
+    println!("GAS of {n} sumps left alone for 30 s {} went off: {alone:?}; of the same rooms {lit} of {} by a light in the air, {shot} of {shots} by a shot from before it", alone.len(), n - alone.len());
+    assert!(alone.is_empty() && lit == n as i32 && shot * 10 >= shots * 8);
+}
+/// The hollow is stairs all round, every tile of it can be left, and nothing the floor needs lies in it.
+fn a_hollow_to_walk_out_of(w: &World, seed: u32) {
+    let ((x, y, r), wide) = (lie(w), w.floor.w);
+    let (cx, cy, out) = (x as i32, y as i32, w.floor.reachable(false));
+    let mut low = 0;
+    for ty in cy - 3..=cy + 3 { for tx in cx - 3..=cx + 3 {
+        let i = (ty * wide + tx) as usize;
+        if w.floor.room_at[i] != r as i16 || !w.floor.tiles[i].open() { continue; }
+        low += (w.floor.ground[i] < 0.) as i32;
+        assert!(w.floor.flags[i] & SOLID != 0 || out[i], "{seed}: no way out of {tx} {ty}");
+        for j in [i - 1, i + 1, i - wide as usize, i + wide as usize] { if w.floor.tiles[j].open() { assert!((w.floor.ground[i] - w.floor.ground[j]).abs() <= STEP + 1e-4, "{seed}: too high a step at {tx} {ty}"); } }
+    } }
+    assert!(low >= 9, "{seed}: a hollow of {low} tiles");
+    let needs = |t: &&Thing| !t.gone && matches!(t.kind, ThingKind::Gem | ThingKind::Key | ThingKind::Chest | ThingKind::Vein | ThingKind::Stairs | ThingKind::Plinth | ThingKind::Nest);
+    if let Some(t) = w.floor.things.iter().filter(needs).find(|t| (t.x as i32 - cx).abs().max((t.y as i32 - cy).abs()) <= 3 && t.room == r) { panic!("{seed}: a {:?} lies in it", t.kind); }
+}
+/// Whoever is down there walks out of the door on their own feet, and so does a guard after them.
+#[test]
+fn the_hollow_is_walked_out_of() {
+    for (k, mut w) in sumps().into_iter().enumerate() {
+        a_hollow_to_walk_out_of(&w, k as u32 * 100);
+        let (x, y, r) = lie(&w);
+        dark(&mut w);
+        w.mobs.clear();
+        // The way there, from the nearest door back.
+        let at = |t: (i32, i32)| (t.1 * w.floor.w + t.0) as usize;
+        let first = (x as i32, y as i32);
+        let (mut back, mut next, mut door) = (std::collections::HashMap::from([(first, first)]), std::collections::VecDeque::from([first]), None);
+        while let Some(t) = next.pop_front() {
+            if w.floor.room_at[at(t)] != r as i16 { door = Some(t); break; }
+            for d in [(1, 0), (-1, 0), (0, 1), (0, -1)] { let to = (t.0 + d.0, t.1 + d.1); if !back.contains_key(&to) && w.floor.tiles[at(to)].open() && w.floor.flags[at(to)] & SOLID == 0 || w.floor.door_at[at(to)] >= 0 && !back.contains_key(&to) { back.insert(to, t); next.push_back(to); } }
+        }
+        let door = door.unwrap_or_else(|| panic!("{k}: no way to a door"));
+        let mut way = vec![door];
+        while let Some(&b) = back.get(way.last().unwrap()).filter(|b| *b != way.last().unwrap()) { way.push(b); }
+        way.reverse();
+        stand(&mut w, x, y);
+        w.lab_guard(x + 0.6, y, false);
+        let id = w.mobs[0].id;
+        let (from, mut came) = ((x, y), 0f32);
+        for t in &way {
+            let to = (t.0 as f32 + 0.5, t.1 as f32 + 0.5);
+            for _ in 0..120 {
+                let (dx, dy) = (to.0 - w.player.x, to.1 - w.player.y);
+                let far = dx.hypot(dy);
+                if far < 0.3 { break; }
+                w.player.lives = 9;
+                w.step(&Input { mx: dx / far, my: dy / far, ..Default::default() });
+                if let Some(m) = w.mobs.iter().find(|m| m.id == id) { came = came.max((m.x - from.0).hypot(m.y - from.1)); }
+            }
+            assert!((w.player.x - to.0).hypot(w.player.y - to.1) < 1.2, "{k}: stuck at {} {} on the way to {to:?}", w.player.x, w.player.y);
+        }
+        for _ in 0..180 { w.player.lives = 9; w.step(&Input::default()); if let Some(m) = w.mobs.iter().find(|m| m.id == id) { came = came.max((m.x - from.0).hypot(m.y - from.1)); } }
+        assert!(came > 3.5, "{k}: the guard got {came} tiles out of it");
+    }
 }
 /// From its door the room says what it is, and the lantern says it again before the air there could catch, on the straight way in.
 #[test]

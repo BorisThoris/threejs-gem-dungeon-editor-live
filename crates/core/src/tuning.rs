@@ -1120,8 +1120,10 @@ pub mod gas {
     pub const COUGH_SLOWS: f32 = 1.;
     pub const SLOWED: f32 = 0.6;
     pub const COUGH_HEARD: f32 = 5.;
-    /// How much of what there is in a breath gets into the blood in a second.
-    pub const SICKENS: f32 = 0.12;
+    /// How much air goes through a pair of lungs in a second, in tilefuls.
+    pub const BREATHES: f32 = 0.12;
+    /// Cells' worth of poison in a tileful of its fumes, both ways: off the floor into the air, and out of the air into a body.
+    pub const HOLDS: f32 = 1.;
     /// Steam that scalds, counted as the bank does, and seconds in the thickest of it until it has.
     pub const SCALDS_FROM: f32 = 0.3;
     pub const SCALDS_IN: f32 = 1.2;

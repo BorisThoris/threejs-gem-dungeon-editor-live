@@ -120,7 +120,8 @@ fn every_part_of_the_world_is_counted() {
     let base = || { let mut w = World::new(4242, Delver::ALL[0]); for _ in 0..30 { w.step(&Input::default()); } w };
     let seen = |w: &World| Recorder::new(RUN, w).unwrap().tape().clone();
     let was = seen(&base());
-    let changes: [(&str, fn(&mut World)); 9] = [
+    let changes: [(&str, fn(&mut World)); 10] = [
+        ("air", |w| { let (x, y) = (w.player.x, w.player.y); w.air_add(gem_matter::Stuff::Venom, x, y, 0.3); }),
         ("run", |w| w.alarm += 0.01), ("player", |w| w.player.gems += 1), ("creatures", |w| w.mobs[0].x += 1e-4), ("floor", |w| { let i = w.floor.tiles.iter().position(|t| *t == Tile::Floor).unwrap(); w.floor.tiles[i] = Tile::Water; }), ("doors", |w| w.floor.doors[0].hits += 1), ("things", |w| w.floor.things[3].gone ^= true),
         ("fires", |w| w.fires.push(Default::default())), ("walls", |w| w.building.marked.push(Default::default())), ("trials", |w| w.memory = Some(Memory { room: 1, show: 0, playing: true, expect: 0, order: vec![1], t: 0. })),
     ];
