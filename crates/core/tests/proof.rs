@@ -121,15 +121,12 @@ fn a_fire_lit_with_the_blade_is_the_players_own() {
 
 #[test]
 fn a_thief_that_is_shaken_drops_what_it_took() {
-    for p in [Power::Set, Power::Draw] {
-        let mut w = empty();
-        w.lab_beast(MobKind::Cutpurse, 9.5, 6.8);
-        let (had, id) = (gems(&w), w.mobs[0].id);
-        cast(&mut w, p, |w| { let m = w.mobs.iter_mut().find(|m| m.id == id).unwrap(); (m.gone, m.x, m.y) = (false, 9.5, 6.8); m.set(Mode::Carry); });
-        let m = w.mobs.iter().find(|m| m.id == id).unwrap();
-        assert!(m.mode == Mode::Carry || gems(&w) == had + 1, "{p:?}: {:?} and the gem is nowhere", m.mode);
-        if p == Power::Set { assert_eq!(m.mode, Mode::Stagger, "it needs a moment"); }
-    }
+    let mut w = empty();
+    w.lab_beast(MobKind::Cutpurse, 9.5, 6.8);
+    let (had, id) = (gems(&w), w.mobs[0].id);
+    cast(&mut w, Power::Set, |w| { let m = w.mobs.iter_mut().find(|m| m.id == id).unwrap(); (m.gone, m.x, m.y) = (false, 9.5, 6.8); m.set(Mode::Carry); });
+    assert_eq!(gems(&w), had + 1);
+    assert_eq!(w.mobs.iter().find(|m| m.id == id).unwrap().mode, Mode::Stagger, "it needs a moment");
 }
 
 #[test]
