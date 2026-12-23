@@ -27,7 +27,7 @@ impl Prop {
 
 /// What a thing that can be chipped is made to, and which way it stands: nothing carried down by hand stands quite straight.
 pub fn stance(t: &Thing) -> Option<(Figure, f32)> {
-    Some(match t.kind { ThingKind::Barrel => (Figure::Barrel, askew(t)), ThingKind::Crate => (Figure::Crate, askew(t)), ThingKind::Table => (Figure::Table, askew(t)), ThingKind::Shelf => (Figure::Shelf, t.face), _ => return None })
+    Some(match t.kind { ThingKind::Barrel => (Figure::Barrel, askew(t)), ThingKind::Crate => (Figure::Crate, askew(t)), ThingKind::Table => (Figure::Table, askew(t)), ThingKind::Shelf => (Figure::Shelf, t.face), ThingKind::Pillar => (Figure::Pillar, t.face), _ => return None })
 }
 fn height(slot: &gem_matter::Slot, parts: &[Part]) -> f32 { parts[slot.part as usize].put(slot.at).2 }
 /// Poses it where it is, `sunk` lower than it was put there.
@@ -54,12 +54,12 @@ impl World {
         let t = &self.floor.things[i];
         let (x, y, held) = (t.x, t.y, holds(t));
         let Some((f, _)) = stance(t) else { return self.smash(i) };
-        if t.gone { return; }
+        if t.gone || self.building.falls.iter().any(|f| f.thing == i) { return; }
         let k = self.props.iter().position(|p| p.thing == i).unwrap_or_else(|| { self.props.push(Prop::new(i, f, held)); self.props.len() - 1 });
         let mut p = self.props.swap_remove(k);
         stand(&self.floor.things[i], p.sunk, &mut self.sim.pose);
         let all = p.body.skin.len() as f32;
-        let share = (damage as f32 * PROP_BITE * all / p.body.left.max(1) as f32).min(1.);
+        let share = (damage as f32 * if t.kind == ThingKind::Pillar { crate::tuning::building::PILLAR_BITE } else { PROP_BITE } * all / p.body.left.max(1) as f32).min(1.);
         let blow = Blow { share, cut, push: (angle.cos(), angle.sin()), at: V(x, y, 0.4), iron: false, built: true, who: None };
         self.carve(f, &mut p.body, &blow, |_| false);
         p.settle(f, &self.sim.pose);
@@ -67,7 +67,7 @@ impl World {
         self.noise(x, y, crate::tuning::noise::HIT, true);
         let falls = p.body.left as f32 / all < PROP_STANDS || p.body.share(Zone::Heart) < 0.2;
         self.props.push(p);
-        if falls { self.smash(i); }
+        if falls { if self.floor.things[i].kind == ThingKind::Pillar { self.give_way(i) } else { self.smash(i) } }
     }
 
     /// What was in a thing that is gone, all at once.

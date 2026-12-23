@@ -164,3 +164,77 @@ fn nothing_else_ever_opens() {
         w.audit().unwrap();
     }
 }
+
+fn pillar(x: f32, y: f32) -> (World, usize) { let mut w = World::lab(5); w.mobs.clear(); let i = w.lab_pillar(x, y); w.step(&Input::default()); w.events.clear(); (w, i) }
+/// Strikes east until the pillar in front has had enough; how many blows that was.
+fn fell(w: &mut World) -> usize {
+    for n in 1..40 {
+        w.step(&Input { aim: Some(0.), attack: true, ..Default::default() });
+        if saw(w, Ev::PillarGives) { return n; }
+        go_with(w, &Input { aim: Some(0.), ..Default::default() }, 1.);
+        if saw(w, Ev::PillarGives) { return n; }
+    }
+    panic!("it never gave");
+}
+/// As `go`, with whoever is there left there; stops when a pillar gives.
+fn go_with(w: &mut World, i: &Input, s: f32) { for _ in 0..(s * 60.) as u32 { w.step(i); if saw(w, Ev::PillarGives) { return; } } }
+
+#[test]
+fn a_pillar_warns_and_then_brings_the_roof_down() {
+    // Whoever walks away when it warns is not under it.
+    for stay in [true, false] {
+        let (mut w, i) = pillar(8.5, 7.5);
+        (w.player.x, w.player.y) = (7.3, 7.5);
+        let blows = fell(&mut w);
+        assert!((6..=16).contains(&blows), "{blows} blows with a sword");
+        let (lives, had) = (w.player.lives, w.time);
+        assert!(!w.floor.things[i].gone, "it stands while it warns");
+        while !saw(&w, Ev::RoofFall) { w.step(&Input { aim: Some(std::f32::consts::PI), mx: if stay { 0. } else { -1. }, ..Default::default() }); }
+        assert!((w.time - had - ROOF_WARNS).abs() < 0.1);
+        assert_eq!(w.player.lives, lives - stay as i32, "stay: {stay}");
+        assert!(w.floor.things[i].gone && w.floor.flags[w.floor.idx(8.5, 7.5)] & SOLID == 0 && w.building.falls.is_empty());
+        w.step(&Input::default());
+        w.audit().unwrap();
+    }
+}
+
+#[test]
+fn a_roof_falls_on_whoever_is_under_it() {
+    let (mut w, _) = pillar(8.5, 7.5);
+    w.lab_guard(9.6, 7.5, false);
+    w.lab_guard(13.5, 7.5, false);
+    w.floor.add_thing(ThingKind::Urn, 8.5, 6.5, 0);
+    let urn = w.floor.things.len() - 1;
+    let hp: Vec<i32> = w.mobs.iter().map(|m| m.hp).collect();
+    (w.player.x, w.player.y) = (3.5, 10.5);
+    // A bomb by it does in one what a blade does in ten; the guards are out of its sight until then.
+    w.floor.things[urn].solid = true;
+    for m in &mut w.mobs { m.set(Mode::Sleep); }
+    let b = w.floor.add_thing(ThingKind::Bomb, 7.5, 7.5, 0);
+    (b.on, b.t) = (true, 0.01);
+    w.mobs[0].x = 12.;
+    w.step(&Input::default());
+    assert!(saw(&w, Ev::PillarGives));
+    w.mobs[0].x = 9.6;
+    while !saw(&w, Ev::RoofFall) { w.step(&Input::default()); for m in &mut w.mobs { m.set(Mode::Sleep); } }
+    assert!(w.mobs[0].hp < hp[0] || w.mobs[0].mode == Mode::Dead, "{:?}", w.mobs[0]);
+    assert_eq!(w.mobs[1].hp, hp[1], "and nobody else");
+}
+
+/// A pillar's fall only ever makes more room: whatever could be walked to can be still.
+#[test]
+fn every_pillar_can_go() {
+    for n in 0..12 { for depth in 1..=FLOORS {
+        let mut w = World::new(seed(n), Delver::ALL[0]);
+        while w.depth < depth { let text = w.checkpoint().replace(&format!("depth={}", w.depth), &format!("depth={}", w.depth + 1)); w = World::resume(&text).unwrap(); }
+        let free = |w: &World| w.floor.reachable(true).iter().filter(|r| **r).count();
+        let had = free(&w);
+        let all: Vec<(f32, f32)> = w.floor.things.iter().filter(|t| t.kind == ThingKind::Pillar).map(|t| (t.x, t.y)).collect();
+        w.mobs.clear();
+        for (x, y) in &all { let b = w.floor.add_thing(ThingKind::Bomb, *x, *y, 0); (b.on, b.t) = (true, 0.01); }
+        go(&mut w, &Input::default(), ROOF_WARNS + 0.5);
+        assert!(w.floor.things.iter().all(|t| t.kind != ThingKind::Pillar || t.gone), "seed {n}");
+        assert!(free(&w) >= had, "seed {n}: rubble is in the way");
+        w.audit().unwrap();
+    } }
+}

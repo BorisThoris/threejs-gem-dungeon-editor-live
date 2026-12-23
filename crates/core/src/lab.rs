@@ -55,6 +55,8 @@ impl World {
     pub fn lab_light(&mut self, x: f32, y: f32) { self.ignite(x, y, 4.); }
     /// Lays a bomb that is about to go off.
     pub fn lab_bomb(&mut self, x: f32, y: f32) { let t = self.floor.add_thing(ThingKind::Bomb, x, y, 0); (t.on, t.t) = (true, 0.3); }
+    /// Stands a pillar somewhere.
+    pub fn lab_pillar(&mut self, x: f32, y: f32) -> usize { self.sim.dirty = true; self.floor.add_thing(ThingKind::Pillar, x, y, 0).id }
     /// A real floor with nobody on it, two steps in front of its first cracked wall (seeds that have none are passed over).
     pub fn lab_weak(seed: u32) -> World {
         let (mut w, k) = (seed..).find_map(|s| { let w = World::new(s, crate::data::Delver::ALL[0]); let k = *w.building.weak.first()?; Some((w, k)) }).expect("some floor has one");

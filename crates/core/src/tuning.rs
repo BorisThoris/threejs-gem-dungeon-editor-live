@@ -262,4 +262,15 @@ pub mod building {
     pub const WALL_REACH: f32 = 1.6;
     pub const WALL_CRUMBS: usize = 220;
     pub const FALL_HEARD: f32 = 16.;
+    /// A pillar, across, for a blade; and how near a bomb has to be to take the legs from under what it holds.
+    /// As `wet::PROP_BITE`, for one that is a good deal thicker than furniture.
+    pub const PILLAR_BITE: f32 = 0.055;
+    pub const PILLAR_R: f32 = 0.42;
+    pub const PILLAR_BLAST: f32 = 2.2;
+    /// The roof over a pillar: how long it warns, how wide it falls, what it does to whoever is there, and how far it is heard.
+    pub const ROOF_WARNS: f32 = 1.5;
+    pub const ROOF_R: f32 = 1.8;
+    pub const ROOF_HURTS: i32 = 6;
+    pub const ROOF_HEARD: f32 = 22.;
+    pub const ROOF_CRUMBS: usize = 700;
 }

@@ -7,7 +7,8 @@ use crate::nav;
 use crate::rng::Rng;
 use crate::state::*;
 use crate::tuning::{EYE_H, building::*};
-use gem_matter::{Figure, Stuff};
+use crate::ether::Cut;
+use gem_matter::{Figure, Stuff, V};
 
 /// The four faces of a wall, by the way they look out: east, south, west, north.
 pub const SIDES: [(i32, i32); 4] = [(1, 0), (0, 1), (-1, 0), (0, -1)];
@@ -23,13 +24,17 @@ pub struct Marked { pub x: i32, pub y: i32, pub chips: Vec<Chip> }
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Weak { pub x: i32, pub y: i32, pub room: i16, pub ground: f32, pub left: f32 }
 
+/// What a pillar held up, on its way: which thing it is, and the world time when it lands.
+#[derive(Clone, Copy, Debug)]
+pub struct Fall { pub thing: usize, pub x: f32, pub y: f32, pub at: f32 }
+
 #[derive(Default)]
 pub struct Building {
-    pub marked: Vec<Marked>, pub weak: Vec<Weak>, /// Goes up with every mark, for whoever draws them.
+    pub marked: Vec<Marked>, pub weak: Vec<Weak>, pub falls: Vec<Fall>, /// Goes up with every mark, for whoever draws them.
     pub rev: u32, next: usize,
 }
 impl Building {
-    pub(crate) fn of(f: &Floor, rev: u32) -> Building { Building { marked: vec![], weak: weak_spots(f), rev: rev + 1, next: 0 } }
+    pub(crate) fn of(f: &Floor, rev: u32) -> Building { Building { marked: vec![], weak: weak_spots(f), falls: vec![], rev: rev + 1, next: 0 } }
     pub fn weak_at(&self, x: i32, y: i32) -> Option<&Weak> { self.weak.iter().find(|w| (w.x, w.y) == (x, y)) }
 
     /// Another mark on a tile of wall. One in an old one makes that deeper; the longest untouched wall makes room for a new one.
@@ -150,9 +155,16 @@ impl World {
         self.strain(m.x, m.y, (-s.0, -s.1), force);
     }
 
-    /// A blade that found nobody finds the wall.
-    pub(crate) fn hew(&mut self, damage: i32, reach: f32) -> bool {
+    /// A blade that found nobody finds the building: a pillar in front of it, or the wall.
+    pub(crate) fn hew(&mut self, damage: i32, reach: f32, thrust: bool) -> bool {
         let (x, y, face) = (self.player.x, self.player.y, self.player.face);
+        let far = nav::ray(&self.floor, x, y, face, reach + PILLAR_R);
+        let along = |t: &Thing| { let (dx, dy) = (t.x - x, t.y - y); let k = dx * face.cos() + dy * face.sin(); (k > 0. && k < far && (dx * face.sin() - dy * face.cos()).abs() < PILLAR_R).then_some(k) };
+        if let Some((i, _)) = self.floor.things.iter().enumerate().filter(|(_, t)| !t.gone && t.kind == ThingKind::Pillar).filter_map(|(i, t)| Some((i, along(t)?))).min_by(|a, b| a.1.total_cmp(&b.1)) {
+            let cut = self.aimed(face, thrust);
+            self.chip(i, damage, face, cut);
+            return true;
+        }
         let Some(m) = meets(&self.floor, x, y, face, reach) else { return false };
         let h = (EYE_H - 0.1 + self.sim.pitch.tan() * m.far).clamp(0.1, 2.4);
         let (hx, hy) = (x + face.cos() * (m.far - 0.05), y + face.sin() * (m.far - 0.05));
@@ -202,6 +214,51 @@ impl World {
         let room = if w.room >= 0 { w.room as usize } else { self.floor.nearest_room(x, y) };
         self.floor.add_thing(ThingKind::Rubble, cx, cy, room);
         if w.left < 0. { self.strain(x + on.0, y + on.1, on, -w.left); }
+    }
+
+    /// A pillar has too little left to stand on. It says so before it goes.
+    pub(crate) fn give_way(&mut self, i: usize) {
+        let t = &self.floor.things[i];
+        if t.gone || self.building.falls.iter().any(|f| f.thing == i) { return; }
+        let (x, y) = (t.x, t.y);
+        self.building.falls.push(Fall { thing: i, x, y, at: self.time + ROOF_WARNS });
+        self.emit(Ev::PillarGives, x, y, ROOF_WARNS);
+        self.noise(x, y, crate::tuning::noise::HIT, true);
+        self.say("The roof shifts. Get out from under it.");
+    }
+
+    /// What is on its way down trickles first, and then is there.
+    pub(crate) fn building_step(&mut self) {
+        if self.building.falls.is_empty() { return; }
+        for f in std::mem::take(&mut self.building.falls) {
+            if self.time < f.at { self.building.falls.push(f); self.rain(f.x, f.y, ROOF_R * 0.8, self.floor.ceil_at(f.x, f.y), 2); } else { self.roof(f); }
+        }
+    }
+    fn roof(&mut self, f: Fall) {
+        let (x, y) = (f.x, f.y);
+        self.floor.things[f.thing].gone = true;
+        self.unblock(x, y);
+        self.emit(Ev::RoofFall, x, y, ROOF_R);
+        self.noise(x, y, ROOF_HEARD, true);
+        let under = |w: &World, bx: f32, by: f32| (bx - x).hypot(by - y) < ROOF_R && nav::clear(&w.floor, x, y, bx, by, false);
+        if under(self, self.player.x, self.player.y) { self.hurt("a roof you brought down", x, y); }
+        let mut mobs = std::mem::take(&mut self.mobs);
+        for m in mobs.iter_mut().filter(|m| !m.gone && m.mode != Mode::Dead) {
+            if !under(self, m.x, m.y) { continue; }
+            // On the head, from above.
+            let cut = Cut::Ball { eye: V(m.x, m.y, 2.5), dir: V(0., 0., -1.) };
+            if m.kind == MobKind::Warden { self.trap(m, false); } else if m.fightable() || m.kind == MobKind::Rat { self.wound(m, ROOF_HURTS, (m.y - y).atan2(m.x - x), 0.2, cut); }
+        }
+        mobs.append(&mut self.mobs);
+        self.mobs = mobs;
+        for i in 0..self.floor.things.len() { let t = &self.floor.things[i]; if !t.gone && is_breakable(t.kind) && under(self, t.x, t.y) { self.smash(i); } }
+        self.rain(x, y, ROOF_R * 0.9, self.floor.ceil_at(x, y), ROOF_CRUMBS);
+        // It lies where it fell, and can be walked over.
+        let room = self.floor.things[f.thing].room;
+        for (dx, dy) in [(0., 0.), (1., 0.), (0., 1.), (-1., 0.), (0., -1.)] {
+            let i = self.floor.idx(x + dx, y + dy);
+            if self.floor.tiles[i] == Tile::Floor && self.floor.flags[i] & SOLID == 0 && !self.floor.things.iter().any(|t| !t.gone && self.floor.idx(t.x, t.y) == i) { self.floor.add_thing(ThingKind::Rubble, x + dx, y + dy, room); }
+        }
     }
 
     /// Stone that was up to `top` high comes down over `r` about a place, as loose grains worth nothing.

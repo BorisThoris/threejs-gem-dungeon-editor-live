@@ -120,6 +120,8 @@ pub fn is_hung(k: ThingKind) -> bool { matches!(k, ThingKind::Torch | ThingKind:
 pub fn is_trap(k: ThingKind) -> bool { matches!(k, ThingKind::Spikes | ThingKind::Dart | ThingKind::Flag) }
 /// Somebody will want to lay a hand on it, so there must be somewhere to stand.
 fn matters(k: ThingKind) -> bool { use ThingKind::*; matches!(k, Gem | Chest | Key | Stand | Shopkeeper | Font | Lectern | Plate | Plinth | Stairs | Nest | Vein | Writing) }
+/// Comes apart under a blade or a ball, a little at a time.
+pub fn takes_blows(k: ThingKind) -> bool { is_breakable(k) || k == ThingKind::Pillar }
 pub fn is_breakable(k: ThingKind) -> bool { matches!(k, ThingKind::Barrel | ThingKind::Crate | ThingKind::Urn | ThingKind::Table | ThingKind::Shelf) }
 
 #[derive(Clone, Copy, Default, PartialEq)]

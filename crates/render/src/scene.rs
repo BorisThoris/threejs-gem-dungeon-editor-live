@@ -12,7 +12,7 @@ use gem_art::{Atlas, Rect, Sprite};
 use gem_core::map::{Door, DoorKind, Floor, Goods, MobKind, Puzzle, Thing, ThingKind, is_hung};
 use gem_core::nav::clear;
 use gem_core::props::{askew, stance, stand};
-use gem_core::{Ev, Event, Item, Light, LightKind, Mob, Mode, Relic, Weapon, World, tuning::*};
+use gem_core::{Ev, Event, Item, Light, LightKind, Mob, Mode, Relic, Weapon, World, tuning::{*, building::{ROOF_R, ROOF_WARNS}}};
 use gem_matter::{Act, Figure, span};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
@@ -520,6 +520,11 @@ impl Scene {
         if let Some(b) = w.boss.as_ref().filter(|b| b.warning) {
             let p = if b.outer { [b.radius, 13., b.progress, 0.] } else { [0., b.radius, b.progress, 0.] };
             self.marks.push(ground(2, b.x, b.y, at(b.x, b.y) + 0.03, p[1], p, [255, 40, 18], 1.4 + b.progress * 1.6, 1.));
+        }
+        // A roof about to come down: where, and how soon.
+        for f in &w.building.falls {
+            let k = 1. - ((f.at - s.time) / ROOF_WARNS).clamp(0., 1.);
+            self.marks.push(ground(2, f.x, f.y, at(f.x, f.y) + 0.03, ROOF_R, [0., ROOF_R, k, 0.], [255, 120, 30], 1. + k * 1.4, 1.));
         }
         let Some(a) = &w.arena else { return };
         let g = at(a.x, a.y);
