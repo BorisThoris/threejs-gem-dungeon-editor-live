@@ -1,6 +1,6 @@
 //! What a second reading found wrong: one check for each, the smallest that would have caught it.
 
-use gem_core::map::{Biome, DoorKind, MobKind, SOLID, ThingKind};
+use gem_core::map::{Biome, DoorKind, MobKind, Room, RoomKind, SOLID, ThingKind};
 use gem_core::powers::Power;
 use gem_core::*;
 use gem_matter::Stuff;
@@ -253,7 +253,10 @@ fn told(w: &mut World, s: f32) -> Vec<String> {
 fn hears_of(w: &mut World, near: bool, (x, y): (f32, f32)) {
     w.mobs.clear();
     let f = &w.floor;
-    let r = f.rooms.iter().find(|r| { let mid = (r.x as f32 + r.w as f32 / 2., r.y as f32 + r.h as f32 / 2.); r.kind == gem_core::map::RoomKind::Normal && (mid.0 - x).hypot(mid.1 - y) > 25. }).expect("a room far off").id;
+    let far = |r: &Room| (r.x as f32 + r.w as f32 / 2. - x).hypot(r.y as f32 + r.h as f32 / 2. - y);
+    let r = f.rooms.iter().filter(|r| !matches!(r.kind, RoomKind::Secret | RoomKind::Vault | RoomKind::Arena | RoomKind::Trap)).max_by(|a, b| far(a).total_cmp(&far(b))).unwrap();
+    assert!(far(r) > 18., "nothing on this floor is far off");
+    let r = r.id;
     let i = (0..f.tiles.len()).find(|i| f.room_at[*i] == r as i16 && f.tiles[*i].open() && f.flags[*i] & SOLID == 0).unwrap() as i32;
     let to = if near { (x, y) } else { ((i % f.w) as f32 + 0.5, (i / f.w) as f32 + 0.5) };
     at(w, to.0, to.1, 0.);
