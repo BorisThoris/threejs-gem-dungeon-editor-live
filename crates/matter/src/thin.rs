@@ -10,7 +10,8 @@ const APART: [f32; 4] = [3.8, 2.7, 1.9, 1.3];
 /// How much wider a grain is drawn that stands for its neighbours too: with about a quarter of them, with half, with all.
 pub const WIDER: [f32; 3] = [2.25, 1.75, 1.];
 
-/// All grains, those that count most first; and how many of them are enough to cover it, `WIDER[0]` as wide.
+/// All grains, those that count most first; and how many of them are enough to cover it, `WIDER[0]` as wide. Down to half of
+/// those they still lie evenly, if drawn 1.3 times as much wider as the root of what is missing says; with fewer it has holes.
 pub struct Thin { pub order: Vec<u16>, pub few: usize }
 
 /// How alike two must face for one to stand for the other: a rounded edge does not cover the face beside it.
@@ -144,9 +145,12 @@ mod tests {
             let (was, half) = (open(p, &|i| stripes(i) == 0, 2.), open(p, &|i| stripes(i) <= 1, 1.42));
             println!("{f:?}: open {:.3} and {:.3}, were {:.3} and {:.3}; gaps {:.2} and {:.2}, were {:.2} and {:.2}", far.0, mid.0, was.0, half.0, far.1, mid.1, was.1, half.1);
             if !(far.0 < 0.03 && mid.0 < 0.04 && far.1 < 2.3 && mid.1 < 2.3) { open_still.push(f); }
-            let need = |k: usize| (4..60).map(|w| w as f32 * 0.25).find(|w| open(p, &first(k), *w).0 < 0.03).unwrap_or(f32::MAX);
+            let need = |k: usize| (4..60).map(|w| w as f32 * 0.25).find(|w| open(p, &first(k), *w).0 < 0.03).unwrap_or(99.);
             println!("  wide enough: {} for a sixteenth, {} for an eighth, {} for a quarter, {} for three eighths, {} for three quarters", need(n / 16), need(n / 8), need(p.thin.few), need(n * 3 / 8), need(n * 3 / 4));
-            assert!(open(p, &first(n / 8), 4.5).0 < 0.1, "{f:?}");
+            for part in [0.75, 0.6, 0.5f32] {
+                let bare = open(p, &first((p.thin.few as f32 * part) as usize), 1.3 * WIDER[0] / part.sqrt()).0;
+                assert!(bare < 0.04, "{f:?}: {bare:.3} open with {part} of those that cover it");
+            }
             bad += (was.0 > 0.03 && half.0 > 0.03 && was.1 > 2.3) as u32;
         }
         assert!(open_still.is_empty(), "one sees through {open_still:?}");
