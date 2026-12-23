@@ -53,7 +53,7 @@ fn tone(g: &[u16], (x, y, z): (i32, i32, i32), to: V3) -> f32 {
     let deep = (1..7).filter(|k| at(*k as f32 * STRIDE / PUFF, to)).count() as f32;
     let over = (1..5).filter(|k| at(*k as f32 * STRIDE / PUFF, [0., 0., 1.])).count() as f32;
     let faces = (out[0] * to[0] + out[1] * to[1] + out[2] * to[2]) / l;
-    (0.62 + 0.4 * faces + 0.08 * out[2] / l - 0.075 * deep - 0.05 * over).clamp(0., 1.)
+    (0.68 + 0.4 * faces + 0.08 * out[2] / l - 0.06 * deep - 0.07 * over).clamp(0., 1.)
 }
 
 #[cfg(test)]

@@ -29,6 +29,10 @@ struct Globals {
     horizon: vec4f,  // and all round; the time clouds go by
     disc: vec4f,     // which way the sun is
     moon: vec4f,     // and the moon
+    // The weather over the land (grass.rs): all nothing under a roof's floor and under a lens.
+    wind: vec4f,     // which way it blows and how fast; how fast; how far its gusts have come
+    fall: vec4f,     // rain, snow and mist, 0 to 1 each; how deep snow lies
+    soak: vec4f,     // how wet the ground is; lightning; -; how much of the day it is
 }
 @group(0) @binding(0) var<uniform> g: Globals;
 @group(0) @binding(1) var atlas_color: texture_2d<f32>;
@@ -101,6 +105,13 @@ fn hash(p: vec2f) -> f32 { var q = fract(vec3f(p.xyx) * 0.1031); q += dot(q, q.y
 fn noise(p: vec2f) -> f32 {
     let i = floor(p); let f = fract(p); let u = f * f * (3.0 - 2.0 * f);
     return mix(mix(hash(i), hash(i + vec2f(1.0, 0.0)), u.x), mix(hash(i + vec2f(0.0, 1.0)), hash(i + vec2f(1.0, 1.0)), u.x), u.y);
+}
+/// The wind at a place: gusts, going the way it blows. `Sky::gust` says the same.
+fn blows_at(p: vec2f) -> vec2f {
+    if (g.wind.z < 0.01) { return vec2f(0.0); }
+    let to = g.wind.xy / g.wind.z;
+    let s = dot(p, to) * 0.35 - g.wind.w;
+    return g.wind.xy * (0.75 + 0.4 * sin(s) + 0.25 * sin(s * 2.3 + (p.y * to.x - p.x * to.y) * 0.2));
 }
 fn luma(c: vec3f) -> f32 { return dot(c, vec3f(0.2627, 0.678, 0.0593)); }
 fn to_srgb(c: vec3f) -> vec3f { let x = max(c, vec3f(0.0)); return select(1.055 * pow(x, vec3f(1.0 / 2.4)) - 0.055, x * 12.92, x <= vec3f(0.0031308)); }
@@ -235,7 +246,7 @@ fn grains_at(c: vec3i) -> u32 {
 fn cloud_tint(v: f32) -> vec3f {
     let day = clamp(luma(g.fill.rgb) * 1.7, 0.05, 1.0);
     let sun = mix(vec3f(1.0, 0.98, 0.94), g.sunlight.rgb / max(luma(g.sunlight.rgb), 0.01), 0.35) * 1.12;
-    return mix(mix(vec3f(0.25, 0.32, 0.54), vec3f(0.42, 0.52, 0.78), min(v * 2.5, 1.0)), sun, max(v - 0.4, 0.0) / 0.6) * day;
+    return mix(mix(vec3f(0.25, 0.32, 0.54), vec3f(0.42, 0.52, 0.78), min(v * 3.6, 1.0)), sun, clamp((v - 0.28) / 0.55, 0.0, 1.0)) * day;
 }
 /// The clouds in a direction, before what is behind them.
 fn clouded(way: vec3f, under: vec3f, dots: f32) -> vec3f {

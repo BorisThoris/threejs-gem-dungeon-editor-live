@@ -1,6 +1,6 @@
 //! Clouds over the place above. They are grains of water like any other, only few and large: far things need no more. They hang
 //! in a grid of their own that goes with the wind and joins up at its edges, so what drifts off on one side comes in on the other.
-//! A cloud grows and goes a grain at a time, where the air rises; nothing here reads a clock or rolls the run's dice.
+//! A cloud grows and goes a grain at a time, where the air rises; nothing here rolls the run's dice.
 //! Below ground there is no sky, and none of this is there.
 
 use crate::state::*;
@@ -21,8 +21,8 @@ pub struct Clouds {
     pub grains: Vec<u16>,
     /// How far the wind has carried all of it, in tiles.
     pub drift: (f32, f32),
-    /// Seconds they have been changing for, and the column looked at next.
-    age: f64, turn: usize,
+    /// The column looked at next.
+    turn: usize,
 }
 
 fn dice(a: u32, b: u32, c: u32) -> f32 {
@@ -59,36 +59,32 @@ fn heaps() -> &'static [f32] {
         (0..ACROSS * ACROSS * LAYERS).map(|i| {
             let (z, x, y) = (i % LAYERS, i / LAYERS % ACROSS, i / LAYERS / ACROSS);
             let up = (z as f32 + 0.5) / LAYERS as f32;
-            (slab(100, 46, 0.45, x, y, z) - 0.5) * LOBES + (slab(200, 101, 0.9, x, y, z) - 0.5) * CURLS - up * HEAVES - 0.1 * (-up * 9.).exp()
+            (slab(100, 36, 0.4, x, y, z) - 0.5) * LOBES + (slab(200, 101, 0.9, x, y, z) - 0.5) * CURLS - up * HEAVES - 0.1 * (-up * 9.).exp()
         }).collect()
     })
 }
 
+/// The grains that would hang in a column if it had time to gather them.
+fn wants(i: usize, clock: f64, cover: f32) -> u16 {
+    let (x, y) = ((i % ACROSS) as f32, (i / ACROSS) as f32);
+    let rises = stirred(1, 8, x, y, clock, STIRS) * 0.72 + stirred(2, 21, x, y, clock, STIRS * 0.6) * 0.28;
+    let much = rises - (BARE + (FULL - BARE) * cover);
+    if much < -0.12 { return 0; }
+    heaps()[i * LAYERS..(i + 1) * LAYERS].iter().enumerate().fold(0, |bits, (z, h)| bits | ((much * 2.4 + h > 0.) as u16) << z)
+}
+
 impl Clouds {
-    /// A sky as it is after so many seconds, with this much of it covered, 0 to 1.
-    pub fn new(age: f64, cover: f32) -> Clouds {
-        let mut c = Clouds { grains: vec![0; ACROSS * ACROSS], age, ..Default::default() };
-        for i in 0..c.grains.len() { c.grains[i] = c.wants(i, cover); }
-        c
-    }
-    /// The grains that would hang in a column if it had time to gather them.
-    fn wants(&self, i: usize, cover: f32) -> u16 {
-        let (x, y) = ((i % ACROSS) as f32, (i / ACROSS) as f32);
-        let rises = stirred(1, 8, x, y, self.age, STIRS) * 0.72 + stirred(2, 21, x, y, self.age, STIRS * 0.6) * 0.28;
-        let much = rises - (BARE + (FULL - BARE) * cover);
-        if much < -0.12 { return 0; }
-        heaps()[i * LAYERS..(i + 1) * LAYERS].iter().enumerate().fold(0, |bits, (z, h)| bits | ((much * 2.4 + h > 0.) as u16) << z)
-    }
+    /// The sky as it is at a time, in seconds, with this much of it covered, 0 to 1.
+    pub fn new(clock: f64, cover: f32) -> Clouds { Clouds { grains: (0..ACROSS * ACROSS).map(|i| wants(i, clock, cover)).collect(), ..Default::default() } }
     /// The next few columns: each takes in or lets go of one grain at most, from below and from the top.
-    pub fn step(&mut self, wind: (f32, f32), cover: f32) {
+    pub fn step(&mut self, clock: f64, wind: (f32, f32), cover: f32) {
         if self.grains.is_empty() { return; }
-        self.age += DT as f64;
         self.drift = ((self.drift.0 + wind.0 * DT).rem_euclid(ROUND), (self.drift.1 + wind.1 * DT).rem_euclid(ROUND));
         for _ in 0..LOOKS {
             // All over the sky, and not along a line that could be seen.
             self.turn = (self.turn + 1) % self.grains.len();
             let i = self.turn * 6151 % self.grains.len();
-            let (has, wants) = (self.grains[i], self.wants(i, cover));
+            let (has, wants) = (self.grains[i], wants(i, clock, cover));
             let (more, less) = (wants & !has, has & !wants);
             if less != 0 { self.grains[i] ^= 1 << less.ilog2(); } else if more != 0 { self.grains[i] ^= 1 << more.trailing_zeros(); }
         }
@@ -102,13 +98,17 @@ impl Clouds {
 
 impl World {
     /// A floor has been opened: over the land there are clouds, and below there are none.
-    pub(crate) fn clouds_lay(&mut self) { self.clouds = if self.is_above() { Clouds::new(0., COVER) } else { Clouds::default() }; }
-    pub(crate) fn clouds_step(&mut self) { self.clouds.step(WIND, COVER); }
+    pub(crate) fn clouds_lay(&mut self) { self.clouds = if self.sky.on { Clouds::new(self.sky.clock, self.sky.cloud) } else { Clouds::default() }; }
+    pub(crate) fn clouds_step(&mut self) {
+        let k = self.sky.wind * HIGHER;
+        self.clouds.step(self.sky.clock, (self.sky.blows.0 * k, self.sky.blows.1 * k), self.sky.cloud);
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    const COVER: f32 = 0.25;
     fn many(c: &Clouds) -> u32 { c.grains.iter().map(|g| g.count_ones()).sum() }
 
     #[test]
@@ -133,9 +133,9 @@ mod tests {
     fn they_go_with_the_wind_and_change_a_grain_at_a_time() {
         let mut c = Clouds::new(0., COVER);
         let (at, first) = (c.over(50., 50.), c.grains.clone());
-        for _ in 0..60 * 120 {
+        for k in 0..60 * 120 {
             let was = c.grains.clone();
-            c.step((2., 0.), COVER);
+            c.step(k as f64 / 60., (2., 0.), COVER);
             assert!(was.iter().zip(&c.grains).all(|(a, b)| (a ^ b).count_ones() < 2));
         }
         assert_eq!(c.over(50. + 240., 50.), at);
@@ -146,7 +146,7 @@ mod tests {
     fn the_same_sky_twice_and_none_below() {
         let go = || { let mut w = World::lab_land(3); for _ in 0..600 { w.step(&Input::default()); } w.clouds };
         let (a, b) = (go(), go());
-        assert!(a.grains == b.grains && a.drift == b.drift && a.drift.0 > 0. && !a.grains.is_empty());
+        assert!(a.grains == b.grains && a.drift == b.drift && a.drift != (0., 0.) && !a.grains.is_empty());
         let mut w = World::new(7, crate::data::Delver::ALL[0]);
         w.step(&Input::default());
         assert!(w.clouds.grains.is_empty());

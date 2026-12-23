@@ -57,7 +57,6 @@ impl World {
         self.traces = Traces::of(&self.floor, self.traces.rev);
         self.tread = Default::default();
         self.smoke = crate::smoke::Smoke::of(&self.floor, self.smoke.rev);
-        self.clouds_lay();
     }
     pub(crate) fn senses_step(&mut self) { self.tread_step(); self.traces_step(); self.smoke_step(); self.groan_step(); }
 
