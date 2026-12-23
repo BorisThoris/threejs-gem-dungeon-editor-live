@@ -126,7 +126,9 @@ impl World {
         self.soaks_sole(0, self.player.x, self.player.y);
         let mut mobs = std::mem::take(&mut self.mobs);
         for m in mobs.iter_mut().filter(|m| m.legged() && !m.gone && m.mode != Mode::Dead) {
+            let was = self.tread.wet(m.id);
             self.drips(m);
+            m.dries(was, self.tread.wet(m.id));
             let far = (m.x - m.px).hypot(m.y - m.py);
             // One that was put somewhere else did not walk there.
             if m.h > 0.2 || !(1e-4..0.5).contains(&far) { continue; }
@@ -153,14 +155,12 @@ impl World {
         while self.tread.prints.front().is_some_and(|p| p.shows(time) <= 0.) { self.tread.prints.pop_front(); }
     }
     /// What has stood in water is wet, and drips until it is not; fire dries it at once.
-    fn drips(&mut self, m: &mut Mob) {
+    fn drips(&mut self, m: &Mob) {
         let soaks = m.h < 0.4 && self.doused_at(m.x, m.y);
         if !soaks && !self.tread.walkers.iter().any(|w| w.who == m.id + 1 && w.wet > 0.) { return; }
         let w = self.tread.walker(m.id + 1);
         if soaks { (w.wet, w.drip) = (1., 0.); return; }
-        let was = w.wet;
         w.wet = if m.burning() { 0. } else { (w.wet - DT / SOAKED).max(0.) };
-        if (was * 3.).ceil() != (w.wet * 3.).ceil() { m.dries(); }
         w.drip += DT * w.wet;
         if w.drip < DRIPS_EVERY { return; }
         w.drip = 0.;

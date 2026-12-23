@@ -88,8 +88,9 @@ impl Body {
 }
 
 impl Mob {
-    /// Another third of the water on it has dried.
-    pub(crate) fn dries(&mut self) {
+    /// It was so wet, and now is so wet: iron rusts with each third of the water that dries.
+    pub(crate) fn dries(&mut self, was: f32, is: f32) {
+        if (is * 3.).ceil() >= (was * 3.).ceil() { return; }
         let f = self.figure();
         if !parts(self.kind) || !plan(f).slots.iter().any(|s| s.stuff.looks().rusts) { return; }
         if self.body.skin.is_empty() { self.body = Body::of(f, true, self.body.rev); }

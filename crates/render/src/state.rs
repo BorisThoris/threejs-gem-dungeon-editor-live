@@ -13,6 +13,8 @@ const OPEN: [u8; 7] = [0, 130, 190, 235, 255, 255, 255];
 fn open(p: &Plan, skin: &[Skin], i: usize) -> u8 {
     let (s, k) = (&p.slots[i], &skin[i]);
     if !k.held || (k.stuff, k.rgb) != (s.stuff, s.rgb) { return 0; }
+    // What is within is inside through and through, and is only seen where it was broken open.
+    if s.core { return 255; }
     let gone = |j: &&u16| **j != NONE && skin.get(**j as usize).is_some_and(|o| !o.held) && (p.slots[**j as usize].zone == Zone::Held) == (s.zone == Zone::Held);
     OPEN[p.near[i].iter().filter(gone).count()]
 }
@@ -43,7 +45,7 @@ mod tests {
         let w = guard();
         let (p, b) = (plan(w.mobs[0].figure()), &w.mobs[0].body);
         assert!(!b.stained());
-        for (i, s) in p.slots.iter().enumerate() {
+        for (i, s) in p.slots.iter().enumerate().filter(|s| !s.1.core) {
             let t = texel(p, b, i);
             assert_eq!(t[0], s.rgb[0] as u32 | (s.rgb[1] as u32) << 8 | (s.rgb[2] as u32) << 16 | 1 << 31);
             assert_eq!((t[1] & 15, t[1] >> 4 & 255), (s.stuff.row().gloss as u32, s.glow as u32));
@@ -63,5 +65,18 @@ mod tests {
         let raw: Vec<usize> = (0..p.slots.len()).filter(|i| b.skin[*i].held && rgb(texel(p, b, *i)) != own(*i)).collect();
         assert!(!raw.is_empty() && raw.len() < p.slots.len() / 20, "{}", raw.len());
         assert!(raw.iter().all(|i| p.near[*i].iter().any(|j| *j != NONE && !b.skin[*j as usize].held)));
+    }
+    /// What breaks off a crate or a statue is as fresh where it broke as what it broke off, and so is what was within.
+    #[test]
+    fn both_sides_of_a_break_are_fresh() {
+        for f in [gem_matter::Figure::Crate, gem_matter::Figure::Statue] {
+            let p = plan(f);
+            let half = |of: bool| { let mut b = Body::of(f, true, 0); for (s, k) in p.slots.iter().zip(&mut b.skin) { k.held = (s.at.0 > 0.) != of; } b };
+            for b in [half(true), half(false)] {
+                let fresh = |core: bool| (0..p.slots.len()).filter(|i| b.skin[*i].held && p.slots[*i].core == core && { let (c, t) = (p.slots[*i].rgb, texel(p, &b, *i)[0]); t & 0xff_ffff != c[0] as u32 | (c[1] as u32) << 8 | (c[2] as u32) << 16 }).count();
+                assert!(fresh(false) > 20, "{f:?}: {}", fresh(false));
+                assert!(!p.slots.iter().any(|s| s.core) || fresh(true) > 20, "{f:?}: {} within", fresh(true));
+            }
+        }
     }
 }
