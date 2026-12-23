@@ -10,6 +10,8 @@
 mod camera;
 mod caves;
 mod ether;
+#[cfg(feature = "look")]
+pub mod fresh;
 mod fx;
 mod gpu;
 mod grains;
@@ -39,6 +41,12 @@ use look::Grade;
 use pools::Pools;
 use scene::{Scene, Shot};
 use wgpu::*;
+
+/// What a shader is made from: its text as it was built in, but for the viewer (see `fresh`).
+#[cfg(not(feature = "look"))]
+fn source(_: &str, baked: &'static str) -> &'static str { baked }
+#[cfg(feature = "look")]
+use fresh::source;
 
 pub struct Renderer {
     gpu: Gpu, targets: Targets, surface: Option<(Surface<'static>, SurfaceConfiguration)>, /// Stands in for the window when there is none.
