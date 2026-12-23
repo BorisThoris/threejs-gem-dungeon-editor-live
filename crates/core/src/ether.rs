@@ -475,6 +475,8 @@ impl World {
                     let cracks = if r.cracks > 0 && blow.weight >= r.cracks { CRACKED } else { 1. };
                     if skin[i].frail > 0 { BRITTLE_COSTS } else if matches!(cut, Cut::Ball { .. }) { (r.ball * cracks / keen).max(1.) } else if hammer { (r.ball * cracks).max(1.) } else { (r.edge * cracks / keen).max(1.) }
                 } else { 1. };
+                // One inside stands for more than itself, and a blade binds in solid timber.
+                let hard = if blow.built && slots[i].core { hard * crate::tuning::shards::CORE_WEIGHS * if skin[i].stuff.breaks() == gem_matter::breaks::Breaks::Splinters { crate::tuning::shards::BINDS } else { 1. } } else { hard };
                 left -= hard;
                 // Of what is hard all through, only what it costs beyond flesh was stopped.
                 // On a big one what is brittle stops nothing: it goes, and what is under it is hit.

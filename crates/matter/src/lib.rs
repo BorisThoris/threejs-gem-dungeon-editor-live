@@ -130,6 +130,8 @@ figures! {
     Forge Anvil Tub Cask Cauldron Sac
     /// What holds something back or up. A sluice's gate goes up with `Open`; it is lit when what is behind it is.
     Sluice Post Lamp Cleat Boards
+    /// A bay of a roof, its underside at 0: what comes down when that has too much to bear.
+    Slab
     /// Doors in Biome order; all of them stand across x, two units wide, their sill at 0.
     DoorTimber DoorStone DoorMoss DoorCistern DoorEmber DoorBone
     DoorVault Bars Grate
@@ -205,7 +207,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         Forge | Anvil | Tub | Cask | Cauldron | Sac => works::build(m, f, act, t),
         OreIron | OreGold | OreCrystal => ores::build(m, f),
         Block => holds::stones(m),
-        Sluice | Post | Lamp | Cleat | Boards => holds::build(m, f, act, t),
+        Sluice | Post | Lamp | Cleat | Boards | Slab => holds::build(m, f, act, t),
         _ => props::build(m, f, act, t),
     }
 }

@@ -64,6 +64,12 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
             m.turn(rope(0.1), Shape::Ring(0.12, 0.028), v(0., 0.12, 0.86), roll(FRAC_PI_2));
             m.limb(rope(0.2), v(0.06, 0.12, 1.20), v(0.02, 0.05, 2.95), 0.024, 0.024);
         }
+        // Dressed below, as whoever stood under it knew it, and rough where nobody ever saw it.
+        Slab => {
+            let stone = mt(STONE, -0.2);
+            m.put(stone.pat(|p| if (p.0 * 2. + 0.5).fract().abs() < 0.06 || (p.1 * 2. + 0.5).fract().abs() < 0.06 { -1.2 } else { 0. }), block(0.47, 0.46, 0.07, 0.03), v(0., 0., 0.08));
+            for (x, y, r) in [(-0.2, 0.15, 0.2), (0.22, -0.2, 0.17), (0.15, 0.25, 0.14), (-0.25, -0.25, 0.15)] { m.put(stone.up(-0.6), ball(r, r, 0.09), v(x, y, 0.15)); }
+        }
         // Four planks on two joists, laid flush, and no two of one age.
         Boards => {
             for y in [-0.32, 0.32] { m.put(mt(WOOD, -1.2), block(0.495, 0.05, 0.03, 0.), v(0., y, 0.0)); }

@@ -189,10 +189,18 @@ fn a_pillar_warns_and_then_brings_the_roof_down() {
         let blows = fell(&mut w);
         assert!((6..=16).contains(&blows), "{blows} blows with a sword");
         let (lives, had) = (w.player.lives, w.time);
-        assert!(!w.floor.things[i].gone, "it stands while it warns");
+        assert!(w.floor.things[i].gone, "it is down, and the roof has that much more to bear");
+        // It takes a moment until all of the roof has felt that.
+        while w.building.falls.is_empty() { w.step(&Input::default()); }
+        let had = had.max(w.time);
+        let f = *w.building.falls.iter().find(|f| matches!(f.load, gem_core::support::Load::Bay(_))).unwrap();
+        if stay { (w.player.x, w.player.y) = (f.x, f.y); }
         while !saw(&w, Ev::RoofFall) { w.step(&Input { aim: Some(std::f32::consts::PI), mx: if stay { 0. } else { -1. }, ..Default::default() }); }
-        assert!((w.time - had - ROOF_WARNS).abs() < 0.1);
+        let warned = w.time - had;
+        assert!((ROOF_WARNS - 0.05..=ROOF_WARNS + 2.6).contains(&warned), "{warned} s");
         assert_eq!(w.player.lives, lives - stay as i32, "stay: {stay}");
+        assert!(f.at - w.time < 2.6 && w.floor.ceil_at(f.x, f.y) > w.floor.ceil_at(3.5, 10.5) + 0.5, "there is a hole over it");
+        go(&mut w, &Input::default(), 6.);
         assert!(w.floor.things[i].gone && w.floor.flags[w.floor.idx(8.5, 7.5)] & SOLID == 0 && w.building.falls.is_empty());
         w.step(&Input::default());
         w.audit().unwrap();
@@ -214,9 +222,10 @@ fn a_roof_falls_on_whoever_is_under_it() {
     let b = w.floor.add_thing(ThingKind::Bomb, 7.5, 7.5, 0);
     (b.on, b.t) = (true, 0.01);
     w.mobs[0].x = 12.;
-    w.step(&Input::default());
+    for _ in 0..3 { w.step(&Input::default()); }
     assert!(saw(&w, Ev::PillarGives));
-    w.mobs[0].x = 9.6;
+    while w.building.falls.is_empty() { w.step(&Input::default()); for m in &mut w.mobs { m.set(Mode::Sleep); } }
+    (w.mobs[0].x, w.mobs[0].y) = (w.building.falls[0].x, w.building.falls[0].y);
     while !saw(&w, Ev::RoofFall) { w.step(&Input::default()); for m in &mut w.mobs { m.set(Mode::Sleep); } }
     assert!(w.mobs[0].hp < hp[0] || w.mobs[0].mode == Mode::Dead, "{:?}", w.mobs[0]);
     assert_eq!(w.mobs[1].hp, hp[1], "and nobody else");

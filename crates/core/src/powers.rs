@@ -318,6 +318,7 @@ impl World {
         self.owes(f, |i| p.body.skin.get(i).is_some_and(|s| !s.held));
         p.make_whole(f);
         self.props.push(p);
+        self.frame_mended(i);
         self.building.falls.retain(|f| f.thing != i);
         Ok(())
     }

@@ -7,7 +7,7 @@ use crate::map::*;
 use crate::nav::{self, Field, clear};
 use crate::rng::Rng;
 use crate::state::*;
-use crate::tuning::{*, building::{DOOR_BLAST, PILLAR_BLAST, WALL_REACH}};
+use crate::tuning::{*, building::{DOOR_BLAST, WALL_REACH}};
 
 /// The simulation's private business.
 #[derive(Default, Clone)]
@@ -42,7 +42,8 @@ pub struct Hidden {
     pub frost_at: f32, /// The floor below, being drawn, and what it is drawn from.
     pub below: Below, pub beat: u32, pub sink: usize, pub pose: Vec<gem_matter::Part>, pub spare: [Vec<gem_matter::Part>; 2], pub cut: ether::Cutting,
     /// Pillars a blast has taken the foot from, and where it was: they go over one a step.
-    pub felled: Vec<(usize, (f32, f32))>, /// The shape of what is left of things that were cut into, and how much that was.
+    pub felled: Vec<(usize, (f32, f32))>, /// Until when what lies on the Crown is still what struck it.
+    pub buried: f32, /// The shape of what is left of things that were cut into, and how much that was.
     pub(crate) stumps: Vec<(usize, u32, crate::shards::Slices)>,
     /// Who is alive, for those who act. The way to somewhere only one of them wants to go, and where that is.
     pub folk: Vec<crate::minds::Folk>, pub to_errand: Field, pub errand_key: (usize, u32),
@@ -311,6 +312,7 @@ impl World {
         self.doors();
         self.things();
         self.support_step();
+        self.frame_step();
         self.building_step();
         self.walls_step();
         self.events_step();
@@ -610,7 +612,9 @@ impl World {
         if got > 0 { self.player.charges += got; self.emit(Ev::Charges, self.player.x, self.player.y, got as f32); }
     }
 
-    pub(crate) fn smash(&mut self, i: usize) {
+    pub(crate) fn smash(&mut self, i: usize) { self.smashed(i, None); }
+    /// The same, away from `by`.
+    pub(crate) fn smashed(&mut self, i: usize, by: Option<(f32, f32)>) {
         if self.floor.things[i].kind == ThingKind::Sluice { return self.store_opens(i, true); }
         let t = &mut self.floor.things[i];
         if t.gone { return; }
@@ -619,7 +623,7 @@ impl World {
         let of = match t.kind { ThingKind::Barrel => gem_matter::Figure::Barrel, ThingKind::Crate => gem_matter::Figure::Crate, ThingKind::Table => gem_matter::Figure::Table, ThingKind::Shelf => gem_matter::Figure::Shelf, ThingKind::Tub => gem_matter::Figure::Tub, ThingKind::Cask => gem_matter::Figure::Cask, ThingKind::Sac => gem_matter::Figure::Sac, ThingKind::Sporecap => gem_matter::Figure::Sporecap, ThingKind::Lamp => gem_matter::Figure::Lamp, _ => crate::props::stance(t).map_or(gem_matter::Figure::Urn, |s| s.0) };
         let stores = matches!(t.kind, ThingKind::Barrel | ThingKind::Crate | ThingKind::Urn);
         if t.solid { self.solidify(x, y, false); }
-        self.falls_apart(i, None);
+        self.falls_apart(i, by);
         self.spill_out(i);
         self.events.push(Event { kind: Ev::Smash, x, y, cells: of as u64 + 1, ..Default::default() });
         self.noise(x, y, noise::SMASH, true);
@@ -1273,18 +1277,19 @@ impl World {
         self.mobs = mobs;
         self.crown_blasted(x, y);
         self.shards_blown(x, y, BOMB_RADIUS);
+        self.frame_shaken(x, y, frame::BLAST_FAR, frame::BLAST_SHAKES);
         for i in 0..self.floor.things.len() {
             let t = &self.floor.things[i];
             let d = (t.x - x).hypot(t.y - y);
             if t.gone || d > BOMB_RADIUS { continue; }
-            if is_breakable(t.kind) || t.kind == ThingKind::Boards { self.falls_apart(i, Some((x, y))); self.smash(i); }
+            if is_breakable(t.kind) || t.kind == ThingKind::Boards { self.smashed(i, Some((x, y))); }
             else if holds_roof(t.kind) || in_stone(t.kind) {
-                if d >= PILLAR_BLAST || !clear(&self.floor, x, y, t.x, t.y, false) { continue; }
+                if !clear(&self.floor, x, y, t.x, t.y, false) { continue; }
                 if t.kind == ThingKind::Ore { self.torn_out(i, crate::tuning::secrets::BOMB); continue; }
                 let roof = holds_roof(t.kind);
-                self.blasted(i, (x, y));
+                if !self.blasted(i, (x, y)) { continue; }
                 // What nothing rests on is no longer that thing at once, and gives up what was in it.
-                if roof { self.give_way(i); } else { if self.sim.felled.last().is_some_and(|f| f.0 == i) { self.sim.felled.pop(); self.undermined(i, Some((x, y))); } self.leaves_stump(i); self.smash(i); }
+                if roof { if !self.sim.felled.iter().any(|f| f.0 == i) { self.give_way(i); } } else { if self.sim.felled.last().is_some_and(|f| f.0 == i) { self.sim.felled.pop(); self.undermined(i, Some((x, y))); } self.leaves_stump(i); self.smash(i); }
             }
             else if t.kind == ThingKind::Flag && t.state < 2 { let t = &mut self.floor.things[i]; (t.state, t.t, t.on) = (2, 0., true); }
             else if t.kind == ThingKind::Bomb && t.on && t.t > 0.12 { self.floor.things[i].t = 0.12; }

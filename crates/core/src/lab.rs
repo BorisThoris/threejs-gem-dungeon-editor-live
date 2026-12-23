@@ -112,6 +112,8 @@ impl World {
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
     }
+    /// What holds up a roof is cut through at the foot.
+    pub fn lab_give(&mut self, i: usize) { self.undermined(i, None); self.give_way(i); }
     pub fn lab_break(&mut self, i: usize) { self.smash(i); }
     /// Sets another one down, awake or not, for as often as somebody wants to try.
     pub fn lab_guard(&mut self, x: f32, y: f32, clad: bool) -> u32 { let m = self.spawn(MobKind::Bonehand, x, y); m.clad = clad; m.id }
@@ -120,7 +122,7 @@ impl World {
     /// A gate opened from here.
     pub fn lab_open(&mut self, gate: usize) { self.store_opens(gate, false); }
     /// Something that holds something up. Says which thing it is.
-    pub fn lab_rest(&mut self, kind: ThingKind, x: f32, y: f32) -> usize { self.sim.dirty = true; let i = self.floor.add_thing(kind, x, y, 0).id; self.building.rests = crate::support::rests(&self.floor); i }
+    pub fn lab_rest(&mut self, kind: ThingKind, x: f32, y: f32) -> usize { self.sim.dirty = true; let i = self.floor.add_thing(kind, x, y, 0).id; self.building.rests = crate::support::rests(&self.floor); self.building.frames.clear(); i }
     /// A lamp over a place, and the cleat on a wall that its rope is made fast to, facing south.
     pub fn lab_lamp(&mut self, at: (f32, f32), wall: (f32, f32)) -> (usize, usize) {
         let roof = self.floor.ceil_at(at.0, at.1);
@@ -159,7 +161,7 @@ impl World {
     /// What is across a doorway: planks, a grate for so long, or neither.
     pub fn lab_bar(&mut self, door: usize, planks: bool, grate: f32) { let until = if grate > 0. { self.time + grate } else { 0. }; let d = &mut self.floor.doors[door]; (d.barred, d.grate_until) = (planks, until); self.sim.dirty = true; }
     /// Stands a pillar somewhere.
-    pub fn lab_pillar(&mut self, x: f32, y: f32) -> usize { self.sim.dirty = true; self.floor.add_thing(ThingKind::Pillar, x, y, 0).id }
+    pub fn lab_pillar(&mut self, x: f32, y: f32) -> usize { self.lab_rest(ThingKind::Pillar, x, y) }
     /// A real floor with nobody on it, two steps in front of a door of this biome (seeds without one are passed over).
     pub fn lab_door(seed: u32, biome: Biome) -> World {
         let (mut w, x, y, d) = (seed..seed + 40).flat_map(|s| (1..=crate::tuning::FLOORS).map(move |k| (s, k))).find_map(|(s, depth)| {
