@@ -42,6 +42,8 @@ impl App {
         let gap = (now - self.last).as_secs_f32();
         let dt = gap.min(0.25);
         self.last = now;
+        #[cfg(target_arch = "wasm32")]
+        help::listened(dt);
         let mut slot = self.gfx.borrow_mut();
         // The game stands still until there is a card to show it on again.
         #[cfg(target_arch = "wasm32")]
@@ -266,21 +268,23 @@ fn uncover() { if let Some(e) = web_sys::window().and_then(|w| w.document()).and
 mod help {
     use std::cell::Cell;
     use wasm_bindgen::prelude::wasm_bindgen;
-    use web_time::Instant;
-    /// How long a helper may be silent before it is given up.
-    const PATIENCE: f32 = 4.;
-    thread_local! { static HEARD: Cell<Option<Instant>> = const { Cell::new(None) }; }
+    /// How long the helpers may be silent before they are given up. What still comes from them is welcome.
+    const PATIENCE: f32 = 1.5;
+    // Seconds since the last word of theirs, while there are any.
+    thread_local! { static SILENT: Cell<Option<f32>> = const { Cell::new(None) }; }
     /// Whether figures are still being built elsewhere.
-    pub fn coming() -> bool { HEARD.get().is_some_and(|t| t.elapsed().as_secs_f32() < PATIENCE) }
+    pub fn coming() -> bool { SILENT.get().is_some_and(|t| t < PATIENCE) }
+    /// Every frame: the page has listened for another `dt`. A frame that took long counts for little, as it kept the page from hearing them.
+    pub fn listened(dt: f32) { SILENT.set(SILENT.get().map(|t| t + dt)); }
     /// The page has helpers at work, or no longer has.
     #[wasm_bindgen]
-    pub fn helped(yes: bool) { HEARD.set(yes.then(Instant::now)); }
+    pub fn helped(yes: bool) { SILENT.set(yes.then_some(0.)); }
     /// In a helper: the figure that is wanted `n`th. None when there are no more.
     #[wasm_bindgen]
     pub fn figure(n: usize) -> Option<Vec<u8>> { gem_matter::in_order().nth(n).map(gem_matter::parcel::pack) }
     /// In the page: one has come.
     #[wasm_bindgen]
-    pub fn figure_made(bytes: &[u8]) { if gem_matter::parcel::unpack(bytes).is_some() && HEARD.get().is_some() { helped(true); } }
+    pub fn figure_made(bytes: &[u8]) { if gem_matter::parcel::unpack(bytes).is_some() && SILENT.get().is_some() { helped(true); } }
 }
 
 /// The one failure a player can meet: no graphics device good enough.
