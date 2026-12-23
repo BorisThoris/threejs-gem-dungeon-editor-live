@@ -346,7 +346,7 @@ impl Grains {
             let mut base = None;
             for it in &set.items {
                 let far = (it.mid.0 - eye.0).hypot(it.mid.1 - eye.1) - 1.;
-                if far > 26. || !cam.sees([it.mid.0, it.mid.1, it.mid.2], it.r) { continue; }
+                if far > cam.reach() || !cam.sees([it.mid.0, it.mid.1, it.mid.2], it.r) { continue; }
                 let at = *base.get_or_insert_with(|| {
                     let at = self.bones.len();
                     if at + set.bones.len() <= room_cap { self.bones.extend_from_slice(&set.bones); }
@@ -358,7 +358,7 @@ impl Grains {
         }
         for it in &items {
             let far = if it.flags & HAND != 0 { 0. } else { (it.mid.0 - eye.0).hypot(it.mid.1 - eye.1) - 1. };
-            if far > 26. || it.flags & HAND == 0 && !cam.sees([it.mid.0, it.mid.1, it.mid.2], it.r) { continue; }
+            if far > cam.reach() || it.flags & HAND == 0 && !cam.sees([it.mid.0, it.mid.1, it.mid.2], it.r) { continue; }
             if self.bones.len() + 3 * (it.parts.1 - it.parts.0) as usize > room_cap { break; }
             let first = (self.bones.len() / 3) as u32;
             for p in &self.parts[it.parts.0 as usize..it.parts.1 as usize] { self.bones.extend(bone(p)); }
