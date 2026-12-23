@@ -300,6 +300,8 @@ pub enum Ev {
     Clamp,
     /// Lightning. n: 1 if it came down there, 0 if it was a long way off.
     Thunder,
+    /// A roof that had cracked has found its rest, and holds. n: its Stuff.
+    Holds,
     Notice,
 }
 

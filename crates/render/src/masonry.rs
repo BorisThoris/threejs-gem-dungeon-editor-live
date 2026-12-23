@@ -17,7 +17,7 @@ pub fn blocks(f: &Floor, w: &Wall, biome: u8, slabs: &mut Vec<Slab>) {
     for j in 0..4usize {
         let (x, y) = (w.x as f32 + (j & 1) as f32 * BLOCK, w.y as f32 + (j >> 1) as f32 * BLOCK);
         let has = |c: usize| w.has(c * 4 + j);
-        let mut lies = |kind: u8, layer: u8, z: f32, raw: u8| slabs.push(Slab { pos: [x, y, z, z], size: [BLOCK; 2], meta: [kind, layer, 0, raw] });
+        let mut lies = |kind: u8, layer: u8, z: f32, raw: u8| slabs.push(Slab { pos: [x, y, z, z], size: [BLOCK; 2], meta: [kind, layer, 0, raw], ..Default::default() });
         for c in first..=last {
             let (low, high) = w.span(c);
             if has(c) {
@@ -35,7 +35,7 @@ pub fn blocks(f: &Floor, w: &Wall, biome: u8, slabs: &mut Vec<Slab>) {
             // The plane between it and what is beside it, and the way along that.
             let at = [x + (s.0 > 0) as u8 as f32 * BLOCK, y + (s.1 > 0) as u8 as f32 * BLOCK];
             let mut face = |kind: usize, from: f32, to: f32, base: f32, ends: u8, raw: u8| if to > from + 0.005 {
-                slabs.push(Slab { pos: [at[0], at[1], from, base], size: [BLOCK, to - from], meta: [WALL + kind as u8, biome, ends, raw] });
+                slabs.push(Slab { pos: [at[0], at[1], from, base], size: [BLOCK, to - from], meta: [WALL + kind as u8, biome, ends, raw], ..Default::default() });
             };
             let beside = if out { f.walls.at(a, b) } else { Some(w) };
             if let Some(o) = beside {
@@ -90,5 +90,16 @@ mod tests {
         assert!(l.slabs.len() > whole + 8, "{} faces, {whole} before", l.slabs.len());
         let t = l.texels[8 * crate::level::MAP + 7];
         assert!(t[0] == 0 && t[2] > 0 && t[1] > 0, "one can look through it, over a sill: {t:?}");
+        // And where heights are written wide, because there is a hall on the floor: the sill for ground, the edge above for ceiling.
+        let far = w.floor.idx(3.5, 3.5);
+        w.floor.ceil[far] = 9.;
+        let (from, to) = w.floor.walls.at(7, 8).unwrap().hole().unwrap();
+        let mut l = Level::default();
+        l.build(&w.floor);
+        l.update(&w.floor);
+        let (t, h) = (l.texels[8 * crate::level::MAP + 7], l.highs[8 * 2 * crate::level::MAP + 7]);
+        let read = |a: u8, b: u8| u16::from_be_bytes([a, b]) as f32 / 256. - 64.;
+        assert!((read(h[0], h[1]) - from).abs() < 0.01 && (read(h[2], h[3]) - to).abs() < 0.01, "{h:?} for {from} to {to}");
+        assert!(t[0] == 0 && t[3] as f32 / 8. - 2. >= from && t[2] & 64 == 0, "{t:?}");
     }
 }

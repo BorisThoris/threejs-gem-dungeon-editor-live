@@ -427,6 +427,7 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             for m in &w.building.marked { h.i(&[m.x, m.y]); for c in &m.chips { h.n(c.side as u64); h.f(&[c.along, c.h, c.r]); } }
             for k in w.building.weak.iter().chain(&s.gaps) { h.i(&[k.x, k.y, k.room as i32]); h.f(&[k.ground, k.left]); }
             for k in &w.building.falls { h.n(k.thing as u64); h.f(&[k.x, k.y, k.at]); }
+            for i in &w.building.held { h.n(*i as u64); }
             h.n(w.building.rests.len() as u64);
             for k in &f.walls.of { h.i(&[k.x, k.y]); k.told(|n| h.n(n)); }
             h.f(&[s.fell_on]);
