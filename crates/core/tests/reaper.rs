@@ -58,3 +58,40 @@ fn whoever_heads_for_the_stair_at_once_gets_there() {
     }
     println!("{met} of 24 met it on the way");
 }
+
+/// Nor does it help to turn back whenever it is ahead.
+#[test]
+fn whoever_runs_in_a_ring_is_fetched_as_well() {
+    // An empty piece of floor, five tiles across.
+    let (mut w, at) = (0..200).find_map(|n| {
+        let w = World::new(n * 7919 + 5, Delver::ALL[0]);
+        let f = &w.floor;
+        let free = |x: i32, y: i32| { let k = (y * f.w + x) as usize; f.tiles[k] == Tile::Floor && f.flags[k] & SOLID == 0 && !f.things.iter().any(|t| !t.gone && (t.x as i32, t.y as i32) == (x, y)) };
+        let at = (4..f.h - 4).flat_map(|y| (4..f.w - 4).map(move |x| (x, y))).find(|(x, y)| (-3..=3).all(|j| (-3..=3).all(|i| free(x + i, y + j))))?;
+        Some((w, (at.0 as f32 + 0.5, at.1 as f32 + 0.5)))
+    }).expect("there is such a place");
+    w.player.gems = 0;
+    (w.player.x, w.player.y) = (at.0 + 2.6, at.1);
+    let mut way = 1.;
+    w.player.safe_until = 0.;
+    let (mut came, mut struck) = (None, 0);
+    for n in 0..60 * 60 * 30 {
+        if w.phase != Phase::Play { break; }
+        // Nobody else is asked: what is fast or walks can be fought, and this cannot.
+        w.mobs.retain(|m| m.kind == MobKind::Reaper);
+        if came.is_none() && !w.mobs.is_empty() { came = Some(n / 60); }
+        let (dx, dy) = (w.player.x - at.0, w.player.y - at.1);
+        let a = dy.atan2(dx);
+        // Whichever way round leads away from it.
+        if let Some(m) = w.mobs.first() { let (ax, ay) = (w.player.x - m.x, w.player.y - m.y); if ax.hypot(ay) < 4. { let along = -a.sin() * ax + a.cos() * ay; if along * way < -0.3 { way = -way; } } }
+        let a = a + 0.4 * way;
+        let (tx, ty) = (at.0 + a.cos() * 2.6 - w.player.x, at.1 + a.sin() * 2.6 - w.player.y);
+        let d = tx.hypot(ty);
+        w.step(&Input { mx: tx / d, my: ty / d, sprint: true, ..Default::default() });
+        struck += w.events.iter().filter(|e| e.kind == Ev::ReaperStrikes).count();
+        w.events.clear();
+    }
+    println!("the Reaper came after {came:?} s, struck {struck} times; lives {}, {:?}", w.player.lives, w.phase);
+    assert!(came.is_some());
+    assert_eq!(w.phase, Phase::Lost, "half an hour in a ring; the Reaper came after {came:?} s and struck {struck} times");
+}
