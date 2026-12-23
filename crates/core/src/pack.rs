@@ -14,7 +14,9 @@
 //!
 //! # Bringing something new into the world
 //!
-//! The compiler asks: "pattern does not mention field `soul`" at a `pack!` line, or "`Pack` is not implemented for `Hoard`". Then:
+//! The compiler asks: "pattern does not mention field `soul`" at a `pack!` line, or "`Pack` is not implemented for `Hoard`". It may
+//! only say "pattern requires `..` due to inaccessible fields", at a list of names under a struct: one is missing from that
+//! list. Never put the `..` there that it proposes, or the field is lost with every save. Then:
 //!
 //! 1. *A field.* Put its name in the `pack!` line under the struct, in the first braces. Only what can be worked out exactly
 //!    again goes after `anew`: scratch, a map of something else that is written, the `rev` that whoever draws goes by. If it needs

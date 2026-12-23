@@ -202,7 +202,8 @@ impl Body {
     }
 }
 /// What of a body is written as it is, and what is not. Reading, writing and `shape` all go by the first list, so that a field that
-/// is added has to be in one of the two, and in the first gives every save another shape.
+/// is added has to be in one of the two, and in the first gives every save another shape. Where one is missing the compiler asks
+/// for `..`: put the name in instead.
 macro_rules! plainly { ($($f:ident)+; not $($g:ident)+) => { impl Body {
     fn plain_put(&self, o: &mut Out) { let Body { $($f,)+ $($g: _,)+ } = self; $($f.put(o);)+ }
     fn plain_get(&mut self, i: &mut In) -> Option<()> { $(self.$f = Pack::get(i)?;)+ Some(()) }
