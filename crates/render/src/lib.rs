@@ -10,9 +10,12 @@
 mod behind;
 mod camera;
 mod ether;
+#[cfg(feature = "look")]
+pub mod fresh;
 mod fx;
 mod gpu;
 mod grains;
+mod grass;
 mod hands;
 mod lens;
 mod level;
@@ -20,8 +23,12 @@ mod look;
 mod marks;
 mod haze;
 mod pools;
+mod places;
+mod cast;
+mod lit;
 mod scene;
 mod sky;
+mod state;
 
 use camera::{Camera, FAR, NEAR};
 use fx::Fx;
@@ -39,6 +46,12 @@ use pools::Pools;
 use scene::{Scene, Shot};
 use wgpu::*;
 
+/// What a shader is made from: its text as it was built in, but for the viewer (see `fresh`).
+#[cfg(not(feature = "look"))]
+fn source(_: &str, baked: &'static str) -> &'static str { baked }
+#[cfg(feature = "look")]
+use fresh::source;
+
 pub struct Renderer {
     gpu: Gpu, targets: Targets, surface: Option<(Surface<'static>, SurfaceConfiguration)>, /// Stands in for the window when there is none.
     offscreen: Option<Texture>, format: TextureFormat,
@@ -48,6 +61,7 @@ pub struct Renderer {
     used: f32, map_version: Option<u32>, draws: u32, count: u32, cpu_ms: f32, /// What the inspector has bodies and pools coloured by.
     pub lens: Lens,
     behind: behind::Behind,
+    grass: grass::Grass,
 }
 
 fn scale_for(w: u32, h: u32) -> u32 { ((w as f32 / 640.).min(h as f32 / 360.)).round().max(1.) as u32 }
@@ -84,7 +98,14 @@ impl Renderer {
             }
         };
         let format = surface.as_ref().map_or(TextureFormat::Rgba8Unorm, |s| s.1.format);
-        let gpu = Gpu::new(&adapter, device, queue, format, sheet, &atlas);
+        Ok(Renderer::over(Gpu::new(&adapter, device, queue, format, sheet, &atlas), surface, format, w, h, atlas))
+    }
+
+    /// One that has drawn nothing yet, at a size of its own, on the same card: for many pictures, none of which may show what was
+    /// drawn before it. Without a window only.
+    pub fn afresh(self, w: u32, h: u32) -> Renderer { self.gpu.wipe(); Renderer::over(self.gpu, None, self.format, w.max(1), h.max(1), Atlas::load()) }
+
+    fn over(gpu: Gpu, surface: Option<(Surface<'static>, SurfaceConfiguration)>, format: TextureFormat, w: u32, h: u32, atlas: Atlas) -> Renderer {
         let scale = scale_for(w, h);
         let size = scene_size(w, h, scale);
         let targets = gpu.targets(size.0, size.1);
@@ -92,11 +113,11 @@ impl Renderer {
         let mut r = Renderer {
             gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, atlas, level: Level::default(), marks: Default::default(), haze: Default::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), pools: Pools::default(),
             ether, hands: Hands::default(), cam: Camera::default(), grade: look::grade(Biome::Stone), time: 0., title: None, on_title: false,
-            bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., lens: Default::default(),
+            bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., lens: Default::default(), grass: Default::default(),
             behind: Default::default(),
         };
         r.offscreen();
-        Ok(r)
+        r
     }
 
     fn offscreen(&mut self) {
@@ -156,7 +177,7 @@ impl Renderer {
         if let Some(w) = world { self.level.at(w.time); }
         let (new, changed) = self.level.build(floor);
         if changed { self.gpu.send_slabs(&self.level.slabs); }
-        if new { self.scene.forget(); self.grains.forget(); self.fx.clear(); self.cam.forget(); }
+        if new { self.scene.forget(); self.grains.forget(); self.fx.clear(); self.cam.forget(); self.grass.forget(); }
         let fresh = self.level.update(floor);
         let hazy = self.haze.follow(world, &mut self.level, fresh);
         self.marks.frame(&self.gpu, world.map(|w| &w.building), &mut self.level, fresh, hazy);
@@ -184,7 +205,9 @@ impl Renderer {
         const BIOMES: [Biome; 6] = [Biome::Timber, Biome::Stone, Biome::Moss, Biome::Cistern, Biome::Ember, Biome::Bone];
         let biome = BIOMES[self.level.biomes[at] as usize % 6];
         self.grade.toward(&look::grade(biome), if dt > 0. { 1. - (-dt * 2.).exp() } else { 1. });
-        self.fx.air(biome, eye[0] - 8., eye[1] - 8., 16., 16., dt);
+        if self.grass.frame(world, &self.level, eye, dt) { self.gpu.send_blades(&self.grass.blades); }
+        if let Some(w) = world.filter(|w| w.floor.under_sky(eye[0], eye[1])) { let l = &self.level; self.fx.open_air(w, eye, dt, |x, y| l.ground_at(x, y)); }
+        else { self.fx.air(biome, eye[0] - 8., eye[1] - 8., 16., 16., dt); }
         self.fx.step(dt, floor, time);
         self.pools.frame(&self.gpu, world, self.lens, dt);
         self.scene.note(events);
@@ -215,7 +238,8 @@ impl Renderer {
         if self.map_version != Some(ui.map.version) { self.map_version = Some(ui.map.version); self.gpu.send_map(ui.map.w, ui.map.h, &ui.map.rgba); }
 
         let g = &self.grade;
-        let up = floor.is_land().then(|| sky::day(world.map_or(10., |w| w.hour()), 0.25));
+        let [wind, fall, soak] = grass::weather(world, self.lens, settings.calm, settings.flashes);
+        let up = floor.is_land().then(|| sky::day(world.map_or(10., |w| w.hour()), world.map_or(0.25, |w| w.sky.cloud)));
         let day = up.unwrap_or_default();
         let gloom = world.map_or(0., |w| ((w.player.gloom_until - w.time) * 0.5).clamp(0., 1.));
         let last = world.map_or(0., |w| if w.player.lives == 1 { 0.32 + 0.16 * (time * 4.2).sin() } else { 0. });
@@ -238,6 +262,8 @@ impl Renderer {
             // Whoever wants things to stand out from each other gets less of what hides them.
             air: [if self.haze.any && self.lens == Lens::Off { if settings.high_contrast { 0.45 } else { 1. } } else { 0. }, if settings.calm { 0. } else { time }, 0., 0.],
             sun: c3(day.to, up.is_some() as u8 as f32), sunlight: c3(day.light, day.cloud), fill: c3(day.fill, day.stars), zenith: c3(day.top, gem_core::land::SEA), horizon: c3(day.low, if settings.calm { 0. } else { time }), disc: c3(day.sun, 0.), moon: c3(day.moon, 0.),
+            under: self.scene.under,
+            wind, fall, soak,
         };
         self.gpu.queue.write_buffer(&self.gpu.globals, 0, bytemuck::bytes_of(&globals));
         self.title = title;
@@ -290,6 +316,7 @@ impl Renderer {
                 p.set_pipeline(&g.pipes.grain);
             }
             if n[0] > 0 { p.set_pipeline(&g.pipes.sprite); p.set_vertex_buffer(0, g.instances.slice(..at[0])); p.draw(0..6, 0..n[0]); draws += 1; }
+            if g.blades.1 > 0 { p.set_pipeline(&g.pipes.grass); p.set_vertex_buffer(0, g.blades.0.slice(..)); p.draw(0..12, 0..g.blades.1); draws += 1; }
             if g.slabs.1 > 0 { p.set_pipeline(&g.pipes.level); p.set_vertex_buffer(0, g.slabs.0.slice(..)); p.draw(0..6, 0..g.slabs.1); draws += 1; }
         }
         {

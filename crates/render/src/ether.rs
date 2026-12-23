@@ -174,7 +174,7 @@ impl Ether {
         let (shared, group) = (gpu.pipes.window.get_bind_group_layout(0), gpu.pipes.window.get_bind_group_layout(1));
         let layout = |groups: &[Option<&BindGroupLayout>]| d.create_pipeline_layout(&PipelineLayoutDescriptor { label: None, bind_group_layouts: groups, immediate_size: 0 });
         let (pours, airs, copies) = (layout(&[Some(&shared), Some(&group), Some(&pour_group)]), layout(&[Some(&shared), Some(&group), Some(&air_group)]), layout(&[Some(&shared), Some(&group)]));
-        let m: [ShaderModule; 5] = std::array::from_fn(|k| d.create_shader_module(ShaderModuleDescriptor { label: Some(SHADERS[k].0), source: ShaderSource::Wgsl(SHADERS[k].1.into()) }));
+        let m: [ShaderModule; 5] = std::array::from_fn(|k| d.create_shader_module(ShaderModuleDescriptor { label: Some(SHADERS[k].0), source: ShaderSource::Wgsl(crate::source(SHADERS[k].0, SHADERS[k].1).into()) }));
         let attributes = vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Unorm8x4, 4 => Uint8x4];
         let mote = [Some(VertexBufferLayout { array_stride: size_of::<Mote>() as u64, step_mode: VertexStepMode::Instance, attributes: &attributes })];
         // Quads as strips of four; a whole picture as two triangles, like everywhere else. Only what is in the scene has depth.
@@ -460,7 +460,9 @@ impl Ether {
         let ([x, y, z], [u, v, t]) = (self.ball.from, self.ball.way);
         let shot = ([x, y, z, self.clock - self.ball.at], [u, v, t, self.ball.far]);
         if let Some(s) = &mut self.swarm { s.frame(gpu, now.cam.eye, now.dt, self.clock, shot); }
-        gpu.queue.write_buffer(&self.air_data, 0, bytemuck::bytes_of(&AirData { now: [self.clock, now.ui_scale, self.lamp, self.clock - self.ball.at], shot: [x, y, z, 0.], way: [u, v, t, self.ball.far] }));
+        let (w, h) = (targets.size.0 as f32, targets.size.1 as f32);
+        let rim = h - gem_ui::strip(w / now.ui_scale) * now.ui_scale;
+        gpu.queue.write_buffer(&self.air_data, 0, bytemuck::bytes_of(&AirData { now: [self.clock, now.ui_scale, self.lamp, self.clock - self.ball.at], shot: [x, y, z, rim], way: [u, v, t, self.ball.far] }));
     }
 
     fn begin(&mut self, how: Manner, (w, h): (u32, u32), now: &Now) {
