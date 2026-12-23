@@ -491,4 +491,44 @@ mod tests {
         g.begin(0.1, Lens::Off);
         assert!(g.rows.is_empty());
     }
+    /// "Same seed" on the card of a lost run goes straight into the same floor again. The renderer must not go on with the last run's.
+    #[test]
+    fn the_same_seed_again_is_not_the_same_run() {
+        use gem_core::{Delver, Input, World, map::{SOLID, ThingKind}};
+        // A barrel on the first floor, struck once at this height.
+        let play = |pitch: f32| {
+            let mut w = World::new(7, Delver::ALL[0]);
+            w.mobs.clear();
+            let i = w.floor.things.iter().position(|t| matches!(t.kind, ThingKind::Barrel | ThingKind::Crate)).unwrap();
+            let (x, y) = (w.floor.things[i].x, w.floor.things[i].y);
+            let side = [(0f32, 1.1f32), (1.1, 0.), (0., -1.1), (-1.1, 0.)].into_iter().find(|o| { let j = w.floor.idx(x + o.0, y + o.1); w.floor.tiles[j].open() && w.floor.flags[j] & SOLID == 0 }).unwrap();
+            for _ in 0..300 {
+                if w.prop(i).is_some() { break; }
+                (w.player.x, w.player.y) = (x + side.0, y + side.1);
+                w.step(&Input { aim: Some((-side.1).atan2(-side.0)), pitch, attack: true, ..Default::default() });
+            }
+            w.prop(i)?;
+            Some((w, i))
+        };
+        let (mut level, mut g) = (crate::level::Level::default(), Grains::default());
+        let mut wrong = |w: &World, i: usize| {
+            // Drawn from its first frame, as every run is.
+            level.at(0.);
+            if level.build(&w.floor).0 { g.forget(); }
+            level.at(w.time);
+            g.begin(0.016, Lens::Off);
+            let p = w.prop(i).unwrap();
+            let f = gem_core::props::stance(&w.floor.things[i]).unwrap().0;
+            let at = g.skin(1 << 30 | i as u32, f, &p.body);
+            let to = &g.figs[f as usize].as_ref().unwrap().to;
+            let n = p.body.skin.iter().enumerate().filter(|(j, s)| (g.skins[(at + to[*j]) as usize] >> 31 == 1) != s.held).count();
+            n
+        };
+        let mut runs = [-0.5, -0.8, -0.3, -1., -0.1].into_iter().filter_map(play);
+        let (a, i) = runs.next().expect("one of them lands");
+        assert_eq!(wrong(&a, i), 0);
+        let held = |w: &World| w.prop(i).unwrap().body.skin.iter().map(|s| s.held).collect::<Vec<_>>();
+        let (b, _) = runs.find(|(w, _)| held(w) != held(&a)).expect("another lands elsewhere");
+        assert_eq!(wrong(&b, i), 0, "grains of the last run's barrel in this one's");
+    }
 }

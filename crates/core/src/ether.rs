@@ -82,10 +82,10 @@ impl Body {
         self.worn += p.slots[i].worn as u32;
         self.touch(i);
     }
-    /// Gets back what another holds of the same blueprint, where it has room. Says how many.
-    pub(crate) fn regain(&mut self, p: &Plan, of: &Body) -> usize {
+    /// Takes back what another holds of the same blueprint, where it has room; the rest stays with the other. Says how many.
+    pub(crate) fn regain(&mut self, p: &Plan, of: &mut Body) -> usize {
         let gaps: Vec<usize> = (0..self.skin.len()).filter(|i| of.skin[*i].held && !self.skin[*i].held).collect();
-        for &i in &gaps { self.put(p, i, of.skin[i]); }
+        for &i in &gaps { let s = of.drop(&p.slots[i], i); self.put(p, i, s); }
         gaps.len()
     }
     /// How much of a zone is still there, 0 to 1.

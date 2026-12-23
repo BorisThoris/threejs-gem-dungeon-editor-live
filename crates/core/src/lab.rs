@@ -40,6 +40,7 @@ impl World {
     pub fn lab(seed: u32) -> World {
         let mut w = World::new(seed, crate::data::Delver::ALL[0]);
         w.open(Floor::lab(seed));
+        w.sim.lab = true;
         for m in &mut w.mobs { m.clad = true; m.face = std::f32::consts::FRAC_PI_2; }
         (w.player.lives, w.player.max_lives, w.player.charges) = (9, 9, 12);
         w.player.weapons = crate::data::Weapon::ALL.to_vec();

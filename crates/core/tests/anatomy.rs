@@ -149,3 +149,24 @@ fn the_inspector_tells_what_is_there() {
     assert!(l.what == inspect::What::Pool && l.stuff == Stuff::Oil, "{l:?}");
     assert!(w.look(V(9.5, 8., 0.7), V(1., 0., 0.), 2.).is_none());
 }
+
+/// Twelve minutes of standing still in the lab.
+#[test]
+fn nothing_hunts_in_the_lab() {
+    let mut w = World::lab(5);
+    w.mobs.clear();
+    for k in 0..60 * 60 * 12 {
+        w.step(&Input::default());
+        assert!(!w.events.iter().any(|e| e.kind == Ev::ReaperComes), "the Reaper came after {} s", k / 60);
+        w.events.clear();
+    }
+}
+
+/// Only a build with overflow checks, `cargo test` without --release, would mind.
+#[test]
+fn any_seed_will_do() {
+    let mut w = World::new(u32::MAX, Delver::ALL[0]);
+    w.phase = Phase::Crossroads;
+    let t = w.checkpoint().replace("depth=1", "depth=2");
+    assert!(World::resume(&t).is_some());
+}

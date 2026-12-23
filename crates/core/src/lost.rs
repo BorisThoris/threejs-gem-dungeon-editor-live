@@ -75,10 +75,32 @@ impl World {
     pub(crate) fn mislaid(&self, m: &Mob) -> Option<(usize, f32)> {
         self.lost.iter().enumerate().filter(|(_, l)| l.owner == m.id && l.rests).map(|(i, l)| (i, (l.at.0 - m.x).hypot(l.at.1 - m.y))).filter(|(_, d)| *d < FETCHES).min_by(|a, b| a.1.total_cmp(&b.1))
     }
-    /// It takes back what it lost, grain for grain.
+    /// It takes back what it lost, grain for grain. What has grown again meanwhile it has no room for, and that falls.
     pub(crate) fn rearm(&mut self, m: &mut Mob, i: usize) {
-        let l = self.lost.swap_remove(i);
-        let n = m.body.regain(plan(l.figure), &l.body);
+        let mut l = self.lost.swap_remove(i);
+        let n = m.body.regain(plan(l.figure), &mut l.body);
+        self.crumble(&l);
         self.events.push(Event { kind: Ev::Rearm, x: m.x, y: m.y, h: m.h + 0.8, n: 1., cells: n as u64, mob: Some(m.kind) });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// All of it has grown again by the time it finds what it lost.
+    #[test]
+    fn what_it_has_no_room_for_falls() {
+        let mut w = World::lab(5);
+        let mut m = w.mobs.remove(0);
+        let (figure, at) = (m.figure(), V(m.x, m.y, 0.5));
+        m.body = Body::of(figure, true, 0);
+        let parts = plan(figure).slots.iter().map(|s| s.part as usize + 1).max().unwrap_or(0);
+        w.lost.push(Lost { id: 99, figure, body: m.body.clone(), parts: vec![Part { at, turn: gem_matter::R::ID }; parts], at, v: V(0., 0., 0.), spin: V(0., 0., 0.), rests: true, t: 0., owner: m.id });
+        let worth = |b: &Body| b.skin.iter().filter(|s| s.held).map(|s| s.worth).sum::<f32>();
+        let had = 2. * worth(&m.body);
+        w.rearm(&mut m, 0);
+        let has = worth(&m.body) + w.loose().1;
+        assert!(had > 0. && (had - has).abs() < 0.01 * had, "{had} before, {has} now");
     }
 }

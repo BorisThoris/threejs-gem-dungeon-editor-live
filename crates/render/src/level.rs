@@ -28,7 +28,8 @@ pub struct Level {
     /// since sunken floors go below 0.
     pub texels: Vec<[u8; 4]>,
     pub biomes: Vec<u8>, pub ground: Vec<f32>, pub w: i32, pub h: i32,
-    flags: Vec<u8>, open: u32,
+    flags: Vec<u8>, open: u32, /// How far on the run was when last seen.
+    time: f32,
 }
 
 /// A cracked wall nobody has broken is a wall in every way that can be seen.
@@ -54,6 +55,12 @@ pub fn struck(f: &Floor, x: f32, y: f32) -> Option<((f32, f32), (f32, f32))> {
 }
 
 impl Level {
+    /// "Same seed" goes from one run into the next on the very same floor. Its clock starts again, and only that tells them
+    /// apart: whatever was drawn on the floor or on what stands there was the last run's. Before `build`.
+    pub fn at(&mut self, time: f32) {
+        if time < self.time { self.key = Default::default(); }
+        self.time = time;
+    }
     /// Rebuilds when the floor under us is another one (first), or a wall has come down (second).
     pub fn build(&mut self, f: &Floor) -> (bool, bool) {
         let broken = f.doors.iter().filter(|d| d.kind == DoorKind::Crack && d.open > 0.).count();

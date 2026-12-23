@@ -1,5 +1,6 @@
 //! What comes of one stuff meeting another. The table is `gem_matter::bank`; these are the rules around it.
 
+use gem_core::map::{DoorKind, Tile};
 use gem_core::*;
 use gem_matter::Stuff;
 
@@ -150,4 +151,25 @@ fn a_crate_burns_from_the_feet_up() {
     assert!(left > 0.3 && left < 0.98, "{left} of it left");
     wait(&mut w, 8.);
     assert!(w.floor.things[i].gone && w.prop(i).is_none());
+}
+
+/// What is poured outside a wall nobody has broken, or a vault nobody has opened, stays outside.
+#[test]
+fn nothing_runs_through_what_is_shut() {
+    let mut through = vec![];
+    for seed in 0..60 {
+        let mut w = World::new(seed, Delver::ALL[0]);
+        for d in w.floor.doors.clone().into_iter().filter(|d| d.kind != DoorKind::Door && d.open == 0.) {
+            let t = d.tiles();
+            let beside = t.iter().flat_map(|(x, y)| [(1, 0), (-1, 0), (0, 1), (0, -1)].map(|(a, b)| (x + a, y + b))).find(|&(x, y)| {
+                let i = (y * w.floor.w + x) as usize;
+                w.floor.tiles[i] == Tile::Floor && w.floor.room_at[i] as i32 != d.room as i32 && !t.contains(&(x, y))
+            });
+            let Some((x, y)) = beside else { continue };
+            for _ in 0..6 { w.lab_pour(Stuff::Oil, x as f32 + 0.5, y as f32 + 0.5); }
+            let beyond = w.pools.cells.iter().filter(|c| { let p = w.pools.spot(c.at); w.floor.room_of(p.0, p.1) == d.room as i32 }).count();
+            if beyond > 0 { through.push((seed, d.kind, d.x, d.y, beyond)); }
+        }
+    }
+    assert!(through.is_empty(), "{} let it through, such as {:?}", through.len(), &through[..3]);
 }

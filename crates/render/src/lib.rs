@@ -147,6 +147,7 @@ impl Renderer {
         }
         let title = self.title.take();
         let floor = world.map_or_else(|| &title.as_ref().expect("made above").0, |w| &w.floor);
+        if let Some(w) = world { self.level.at(w.time); }
         let (new, changed) = self.level.build(floor);
         if changed { self.gpu.send_slabs(&self.level.slabs); }
         if new { self.scene.forget(); self.grains.forget(); self.fx.clear(); self.cam.forget(); }

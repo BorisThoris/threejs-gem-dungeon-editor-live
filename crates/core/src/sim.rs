@@ -24,6 +24,8 @@ pub struct Hidden {
     pub wards: Vec<(usize, f32)>,
     pub warden: WardenMind,
     pub bought: [bool; 4], pub heat_band: usize,
+    /// It is the room for trying things in, where nobody is hunted.
+    pub lab: bool,
     pub books_used: bool, pub draft_at: f32, pub next_id: u32,
     pub plate_under: Option<usize>, pub door_shut_at: Vec<f32>, pub beat_t: f32, pub same_side: u32,
     pub lure_key: (usize, u32), pub nest_rev: u32, pub lore_seed: u32, pub checkpoint: String,
@@ -115,7 +117,7 @@ impl World {
         self.pools = crate::wet::Pools::dry(&self.floor, self.pools.rev);
         for s in self.floor.spawns.clone() {
             // Further down more of them were gaoler's men.
-            let clad = s.kind == MobKind::Bonehand && depth > 1 && (s.x as u32 * 7 + s.y as u32 * 13 + self.seed) % 6 < depth;
+            let clad = s.kind == MobKind::Bonehand && depth > 1 && (s.x as u32 * 7 + s.y as u32 * 13).wrapping_add(self.seed) % 6 < depth;
             self.spawn(s.kind, s.x, s.y).clad = clad;
         }
         if !self.mobs.iter().any(|m| m.kind == MobKind::Warden) { self.player.ether = (self.player.ether + std::mem::take(&mut self.sim.stolen)).min(crate::tuning::ether::ETHER_MAX); }
@@ -1207,7 +1209,7 @@ impl World {
     }
 
     fn heat(&mut self) {
-        if self.depth > FLOORS { self.heat = 0.; return; }
+        if self.depth > FLOORS || self.sim.lab { self.heat = 0.; return; }
         self.heat = heat_for(self.dwell, self.alarm, self.depth);
         let band = heat_band(self.heat);
         if band > self.sim.heat_band { self.sim.heat_band = band; self.emit(Ev::HeatUp, self.player.x, self.player.y, band as f32); }

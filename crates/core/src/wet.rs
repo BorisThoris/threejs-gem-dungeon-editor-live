@@ -79,6 +79,9 @@ impl World {
         if w == 0 || !self.floor.tile(x, y).open() || self.floor.tile(x, y) == Tile::Water { return; }
         let from = self.pools.cell(x, y);
         let far = |c: u32| { let (dx, dy) = ((c as i32 % w - from as i32 % w) as f32, (c as i32 / w - from as i32 / w) as f32); dx.hypot(dy) + 1.6 * whim(c) };
+        // A wall nobody has broken and a vault nobody has opened are walls.
+        let shut: Vec<(i32, i32)> = self.floor.doors.iter().filter(|d| d.kind != DoorKind::Door && d.open == 0.).flat_map(|d| d.tiles()).collect();
+        if shut.contains(&(x.floor() as i32, y.floor() as i32)) { return; }
         let (mut left, mut edge, mut been) = (much, vec![(0f32, from)], vec![from]);
         // Nearest first, so it spreads round; walls turn it, doors do not.
         while left > 0. && been.len() < REACHES {
@@ -99,7 +102,7 @@ impl World {
                 let (nx, ny) = (cx + dx, cy + dy);
                 if nx < 0 || ny < 0 || nx >= w || ny >= h { continue; }
                 let (n, tile) = ((ny * w + nx) as u32, self.floor.tiles[(ny / CELLS * self.floor.w + nx / CELLS) as usize]);
-                if tile.open() && tile != Tile::Water && !been.contains(&n) { been.push(n); edge.push((far(n), n)); }
+                if tile.open() && tile != Tile::Water && !been.contains(&n) && !shut.contains(&(nx / CELLS, ny / CELLS)) { been.push(n); edge.push((far(n), n)); }
             }
         }
     }
