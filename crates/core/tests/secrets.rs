@@ -443,9 +443,9 @@ fn ice_by_a_wall_can_be_struck() {
     let at = (wall + 1., 9.5);
     for t in w.floor.things.iter_mut().filter(|t| (t.x - at.0).hypot(t.y - at.1) < 3.) { t.gone = true; }
     for _ in 0..3 { w.lab_pour(gem_matter::Stuff::Ice, at.0, at.1); }
-    let ice = |w: &World| w.pools.cells.iter().filter(|c| c.stuff == gem_matter::Stuff::Ice).map(|c| c.deep).sum::<f32>();
-    let had = ice(&w);
+    wait(&mut w, 0.5);
     put(&mut w, at.0 + 1., at.1, at);
+    w.events.clear();
     for k in 0..50 { let face = w.player.face; w.step(&Input { attack: k == 0, aim: Some(face), pitch: -0.85, ..Default::default() }); }
-    assert!(had > 0. && ice(&w) < had * 0.7, "{had} {}", ice(&w));
+    assert!(w.events.iter().any(|e| e.kind == Ev::IceBreaks) && !w.events.iter().any(|e| e.kind == Ev::Chip));
 }
