@@ -5,7 +5,7 @@
 //! on hot iron) is asked of the bank here. A pan asks everything that lies or stands on it what it is made of, and how much.
 
 use crate::building::SIDES;
-use crate::ether::{Body, flammable};
+use crate::ether::{Body, Mind, flammable};
 use crate::map::*;
 use crate::nav::clear;
 use crate::props::{stance, stand};
@@ -13,7 +13,7 @@ use crate::rng::Rng;
 use crate::state::*;
 use crate::tuning::cages::*;
 use crate::tuning::heat::{HEARTH, THAWS};
-use crate::tuning::{DT, wet::CELLS};
+use crate::tuning::{DT, building::CORE_WEIGHS, wet::CELLS};
 use crate::wet::douses;
 use gem_matter::bank::AIR;
 use gem_matter::{Figure, GRAIN, Meet, Stuff, meet, plan};
@@ -45,16 +45,11 @@ pub(crate) fn bite(t: &Thing, b: &Body, damage: i32) -> f32 {
     (damage as f32 * BITE * if crate::gear::turns(stuff(t)) && !brittle { HARD } else { 1. } * b.skin.len() as f32 / b.left.max(1) as f32).min(1.)
 }
 
-/// What a grain of a stuff weighs, or a cell of it against one of water. Bone is 1.
-fn heavy(s: Stuff) -> f32 {
-    match s {
-        Stuff::Gold => 5., Stuff::Iron | Stuff::Slag => 3., Stuff::Stone | Stuff::Gem => 2., Stuff::Bone | Stuff::Flesh | Stuff::Water | Stuff::Blood | Stuff::Bile => 1.,
-        Stuff::Oil | Stuff::Tallow | Stuff::Ice => 0.9, Stuff::Wood => 0.6, Stuff::Cloth => 0.3, Stuff::Creeper | Stuff::Fungus | Stuff::Ember | Stuff::Ash => 0.2, Stuff::Ether => 0.,
-    }
-}
 /// What is left of a body, or all of what it was made as if nothing has touched it.
-fn weighs(f: Figure, b: &Body) -> f32 { if b.skin.is_empty() { whole(f) } else { b.skin.iter().filter(|s| s.held).map(|s| heavy(s.stuff)).sum() } }
-fn whole(f: Figure) -> f32 { plan(f).slots.iter().map(|s| heavy(s.stuff)).sum() }
+fn weighs(f: Figure, b: &Body) -> f32 {
+    plan(f).slots.iter().enumerate().filter(|(i, _)| b.skin.is_empty() || b.skin[*i].held).map(|(i, s)| b.skin.get(i).map_or(s.stuff, |k| k.stuff).weighs() * if s.core { CORE_WEIGHS } else { 1. }).sum()
+}
+fn whole(f: Figure) -> f32 { weighs(f, &Body::default()) }
 
 fn mid(p: (i32, i32)) -> (f32, f32) { (p.0 as f32 + 0.5, p.1 as f32 + 0.5) }
 /// Where an alcove goes: the tile in front of it, the way out of it, and the tile the pan is in.
@@ -267,27 +262,30 @@ impl World {
         let far = |b: &Thing| (b.x - t.x).hypot(b.y - t.y);
         all.iter().filter(|b| b.kind == ThingKind::Bars && !b.gone && b.room == t.room).min_by(|a, b| far(a).total_cmp(&far(b))).map(|b| b.id)
     }
-    /// What lies and stands on a tile, in grains of bone. It is asked what it is made of, not what it is.
+    /// What lies and stands on a tile, in grains of stone (`Stuff::weighs`). It is asked what it is made of, not what it is.
     pub fn weight_on(&self, tx: i32, ty: i32) -> f32 {
         let on = |x: f32, y: f32| (x.floor() as i32, y.floor() as i32) == (tx, ty);
-        let mut sum = 0.;
         let p = &self.player;
-        if on(p.x, p.y) { sum += YOU + p.gear.plates.as_ref().map_or(0., |(f, b)| weighs(*f, b)); }
-        for m in self.mobs.iter().filter(|m| !m.gone && m.h < 0.3 && on(m.x, m.y)) { sum += weighs(m.figure(), &m.body); }
-        for l in self.lost.iter().filter(|l| l.rests && on(l.at.0, l.at.1)) { sum += weighs(l.figure, &l.body); }
-        for (i, t) in self.floor.things.iter().enumerate().filter(|(_, t)| !t.gone && t.kind != ThingKind::Bars && !is_hung(t.kind) && on(t.x, t.y)) {
-            sum += match (stance(t), t.kind) {
-                (Some((f, _)), _) => self.prop(i).map_or_else(|| whole(f), |q| weighs(f, &q.body)),
-                (None, ThingKind::Rubble) => whole(Figure::Rubble0.look(t.v as usize % 4)) * HEAP,
-                (None, ThingKind::Bones) => whole(Figure::Bones0.look(t.v as usize % 4)),
-                _ => 0.,
-            };
-        }
-        for k in 0..CELLS * CELLS {
-            let at = |k: i32| (k as f32 + 0.5) / CELLS as f32;
-            if let Some((s, deep)) = self.pools.at(tx as f32 + at(k % CELLS), ty as f32 + at(k / CELLS)) { sum += heavy(s) * deep * CELL; }
-        }
-        sum + self.grains.iter().filter(|g| g.h < 0.3 && on(g.x, g.y)).map(|g| heavy(g.stuff)).sum::<f32>()
+        let me = if on(p.x, p.y) { YOU + p.gear.plates.as_ref().map_or(0., |(f, b)| weighs(*f, b)) } else { 0. };
+        me + self.mobs.iter().filter(|m| !m.gone && m.mode != Mode::Dead && m.h < 0.3 && on(m.x, m.y)).map(|m| weighs(m.figure(), &m.body)).sum::<f32>() + self.weight_lying(tx, ty, 0., false)
+    }
+    /// The same without anybody who is alive. Any one thing counts from so much on, and so does what is in the pools; `still`
+    /// leaves out what flows and what is about to get up again: grains that some creature wants back.
+    pub fn weight_lying(&self, tx: i32, ty: i32, from: f32, still: bool) -> f32 {
+        let on = |x: f32, y: f32| (x.floor() as i32, y.floor() as i32) == (tx, ty);
+        let dead = self.mobs.iter().filter(|m| !m.gone && m.mode == Mode::Dead && m.h < 0.3 && on(m.x, m.y)).map(|m| weighs(m.figure(), &m.body));
+        let lost = self.lost.iter().filter(|l| l.rests && on(l.at.0, l.at.1)).map(|l| weighs(l.figure, &l.body));
+        // What is part of the floor or hangs over it does not lie there.
+        let things = self.floor.things.iter().enumerate().filter(|(_, t)| !t.gone && t.kind != ThingKind::Bars && !is_hung(t.kind) && !is_trap(t.kind) && on(t.x, t.y)).map(|(i, t)| match (stance(t), t.kind) {
+            (Some((f, _)), _) => self.prop(i).map_or_else(|| whole(f), |q| weighs(f, &q.body)),
+            (None, ThingKind::Rubble) => whole(Figure::Rubble0.look(t.v as usize % 4)) * HEAP,
+            (None, ThingKind::Bones) => whole(Figure::Bones0.look(t.v as usize % 4)),
+            _ => 0.,
+        });
+        let at = |k: i32| (k as f32 + 0.5) / CELLS as f32;
+        let pools: f32 = (0..CELLS * CELLS).filter_map(|k| self.pools.at(tx as f32 + at(k % CELLS), ty as f32 + at(k / CELLS))).filter(|(s, _)| !still || s.row().warmth.melts.is_some()).map(|(s, deep)| s.weighs() * deep * CELL).sum();
+        let one: f32 = dead.chain(lost).chain(things).chain([pools]).filter(|w| *w >= from).sum();
+        one + self.grains.iter().filter(|g| g.h < 0.3 && on(g.x, g.y) && (!still || g.mind == Mind::Lie && g.worth <= 0. && !g.iron)).map(|g| g.stuff.weighs()).sum::<f32>()
     }
     fn cage_weigh(&mut self, i: usize) {
         let t = &self.floor.things[i];

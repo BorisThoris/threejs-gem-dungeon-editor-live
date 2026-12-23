@@ -858,11 +858,10 @@ pub mod traps {
     /// How far about a foot teeth count, and the share of them that must still be there to find it.
     pub const FOOT: f32 = 0.28;
     pub const FINDS: f32 = 0.4;
-    /// What must lie on it to hold it: grains, each as much as an edge pays for its stuff. One thing in one piece counts from
-    /// so much, for a dropped sword holds nothing down. And how deep the ice is, summed over its cells.
-    pub const WEIGHT: f32 = 220.;
-    pub const HEAVY: f32 = 2400.;
-    pub const ICE: f32 = 2.;
+    /// What must lie on it to hold it, in grains of stone. Any one thing counts from so much, for a dropped sword holds nothing
+    /// down, and neither does a skin of ice.
+    pub const WEIGHT: f32 = 45.;
+    pub const HEAVY: f32 = 1150.;
     /// Seconds from the step to what comes of it: spikes, a false flag, a dart. How long spikes stay up, a flag's take between
     /// two bites, and a dart plate until it is set again.
     pub const SPIKES_ARM: f32 = 0.35;
@@ -910,13 +909,14 @@ pub mod cages {
     pub const DROPS: f32 = 2.;
     pub const CLEARS: f32 = 0.8;
     pub const STIRS: f32 = 0.03;
-    /// Weights are in grains of bone. What lifts the bars, the share of it that keeps them up, and the least a pan feels.
-    pub const LIFTS: f32 = 2100.;
+    /// Weights are in grains of stone, by `Stuff::weighs`. What lifts the bars, the share of it that keeps them up, and the least
+    /// a pan feels.
+    pub const LIFTS: f32 = 1200.;
     pub const KEEPS: f32 = 0.9;
-    pub const FEELS: f32 = 60.;
-    /// The player, with nothing on; a full cell of water; and how much more there is in a heap than its skin of grains.
-    pub const YOU: f32 = 1600.;
-    pub const CELL: f32 = 1000.;
+    pub const FEELS: f32 = 35.;
+    /// The player, with nothing on; a full cell of what weighs as much as stone; and how much more there is in a heap than its skin of grains.
+    pub const YOU: f32 = 950.;
+    pub const CELL: f32 = 1430.;
     pub const HEAP: f32 = 5.;
     pub const HEARD: f32 = 7.;
 }

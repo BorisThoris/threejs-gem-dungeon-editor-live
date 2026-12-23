@@ -251,6 +251,23 @@ fn the_rubble_of_a_pillar_holds_them_up() {
     assert!(!shut(&w));
 }
 
+#[test]
+fn what_is_enough_and_what_is_not() {
+    use gem_core::map::MobKind::*;
+    let of = |lay: &dyn Fn(&mut World)| { let (mut w, ..) = cage(Stuff::Iron); lay(&mut w); w.weight_on(7, 5) };
+    for (kind, enough) in [(Rat, false), (Bonehand, true), (Slime, true), (Golem, true)] {
+        let n = of(&|w| { w.lab_beast(kind, PAN.0, PAN.1); });
+        println!("{kind:?} {n} of {LIFTS}");
+        assert_eq!(n >= LIFTS, enough, "{kind:?}");
+    }
+    for (kind, enough) in [(ThingKind::Crate, false), (ThingKind::Barrel, true), (ThingKind::Rubble, true), (ThingKind::Bones, false)] {
+        let n = of(&|w| { w.floor.add_thing(kind, PAN.0, PAN.1, 0); });
+        println!("{kind:?} {n} of {LIFTS}");
+        assert_eq!(n >= LIFTS, enough, "{kind:?}");
+    }
+    assert!(YOU < LIFTS * KEEPS, "nor does the player keep them up alone");
+}
+
 // ------------------------------------------------------------ nobody is caught
 #[test]
 fn they_never_come_down_on_anybody() {
