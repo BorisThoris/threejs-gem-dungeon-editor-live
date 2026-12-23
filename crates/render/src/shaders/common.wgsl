@@ -30,6 +30,10 @@ struct Globals {
     horizon: vec4f,  // and all round; the time clouds go by
     disc: vec4f,     // which way the sun is
     moon: vec4f,     // and the moon
+    // The weather over the land (grass.rs): all nothing under a roof's floor and under a lens.
+    wind: vec4f,     // which way it blows and how fast; how fast; how far its gusts have come
+    fall: vec4f,     // rain, snow and mist, 0 to 1 each; how deep snow lies
+    soak: vec4f,     // how wet the ground is; lightning; -; how much of the day it is
 }
 @group(0) @binding(0) var<uniform> g: Globals;
 @group(0) @binding(1) var atlas_color: texture_2d<f32>;
@@ -105,6 +109,13 @@ fn hash(p: vec2f) -> f32 { var q = fract(vec3f(p.xyx) * 0.1031); q += dot(q, q.y
 fn noise(p: vec2f) -> f32 {
     let i = floor(p); let f = fract(p); let u = f * f * (3.0 - 2.0 * f);
     return mix(mix(hash(i), hash(i + vec2f(1.0, 0.0)), u.x), mix(hash(i + vec2f(0.0, 1.0)), hash(i + vec2f(1.0, 1.0)), u.x), u.y);
+}
+/// The wind at a place: gusts, going the way it blows. `Sky::gust` says the same.
+fn blows_at(p: vec2f) -> vec2f {
+    if (g.wind.z < 0.01) { return vec2f(0.0); }
+    let to = g.wind.xy / g.wind.z;
+    let s = dot(p, to) * 0.35 - g.wind.w;
+    return g.wind.xy * (0.75 + 0.4 * sin(s) + 0.25 * sin(s * 2.3 + (p.y * to.x - p.x * to.y) * 0.2));
 }
 fn luma(c: vec3f) -> f32 { return dot(c, vec3f(0.2627, 0.678, 0.0593)); }
 fn to_srgb(c: vec3f) -> vec3f { let x = max(c, vec3f(0.0)); return select(1.055 * pow(x, vec3f(1.0 / 2.4)) - 0.055, x * 12.92, x <= vec3f(0.0031308)); }
@@ -259,7 +270,10 @@ fn heavens(way: vec3f, dots: f32) -> vec3f {
         let r = round * (9.0 - 3.0 * f) + f * 40.0 + 100.0;
         let high = (noise(vec2f(r, f)) * 0.66 + noise(vec2f(r * 2.7, f + 9.0)) * 0.26 + noise(vec2f(r * 9.0, f + 3.0)) * 0.08) * mix(0.03, 0.46 - 0.2 * f, land) - mix(0.022, 0.05, land);
         if (flat_ < high && flat_ > -0.02) {
-            let snow = step(0.2, flat_ - 0.02 * noise(vec2f(r * 13.0, 1.0))) * step(0.5, f + 0.9);
+            // Snow lies from a line that wanders, further down in the gullies, and thins out towards it.
+            let gully = noise(vec2f(r * 6.0 + flat_ * 9.0, f + 21.0));
+            let line = 0.15 + 0.1 * noise(vec2f(r * 1.3, f + 15.0)) + 0.1 * gully;
+            let snow = floor(clamp((flat_ - line) * 14.0, 0.0, 1.0) * 3.0 + dots) / 3.0 * (0.55 + 0.35 * gully);
             let rock = mix(g.fill.rgb * vec3f(0.2, 0.25, 0.32) + g.sunlight.rgb * 0.035, g.fill.rgb * 0.8 + g.sunlight.rgb * 0.16, snow);
             c = mix(rock, g.horizon.rgb, 0.5 - 0.22 * f + 0.3 * clamp(1.0 - flat_ * 6.0, 0.0, 1.0));
         }

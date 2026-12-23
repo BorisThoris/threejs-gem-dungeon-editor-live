@@ -2,6 +2,7 @@
 
 #[path = "../examples/shared/stage.rs"]
 mod stage;
+mod words;
 use crate as ui_api;
 use crate::draw::{Log, r};
 use crate::*;
@@ -93,6 +94,25 @@ fn a_run_can_be_started_by_keys_with_a_seed() {
     let (_, acts) = drive("title", vec![down(), ok(), right(), digit(4), digit(2), ok()]);
     // The last delver was the Robber; one to the right is the Ratcatcher.
     assert_eq!(acts, vec![Action::Start { delver: Delver::Ratcatcher, seed: Some(42) }]);
+}
+/// Typed, Enter is Done and not the lit digit; Backspace takes one away and leaves the panel where it is.
+#[test]
+fn a_seed_can_be_typed_and_mended() {
+    use stage::*;
+    let digit = |d| Press { digit: Some(d), ..Press::default() };
+    let erase = || Press { digit: Some(10), back: true, ..Press::default() };
+    let open = || vec![down(), ok(), up(), ok()];
+    let mut k = open();
+    k.extend([digit(4), digit(2), digit(9), erase(), ok()]);
+    let (ui, acts) = drive("title", k.clone());
+    assert_eq!((ui.choose.seed.as_str(), ui.choose.pad, acts), ("42", false, vec![]));
+    // And the next press goes down with it.
+    k.push(ok());
+    assert!(matches!(drive("title", k).1[..], [Action::Start { seed: Some(42), .. }]));
+    let mut k = open();
+    k.extend([digit(4), erase(), erase()]);
+    let (ui, _) = drive("title", k);
+    assert!(ui.choose.pad && ui.choose.seed.is_empty());
 }
 #[test]
 fn using_and_moving_from_the_satchel() {
@@ -452,5 +472,5 @@ fn a_blow_reads_by_its_shape() {
 fn a_line_is_told_once_and_reported() {
     let (ui, acts) = drive("hint_long", vec![]);
     assert_eq!(acts.iter().filter(|a| matches!(a, Action::Told(_))).count(), 1, "{acts:?}");
-    assert!(ui.log.lines.iter().any(|l| l.2.contains("ether shot")));
+    assert!(ui.log.lines.iter().any(|l| l.2.contains("charge")));
 }
