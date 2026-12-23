@@ -242,6 +242,9 @@ impl Gpu {
 
     pub fn send_tiles(&self, texels: &[[u8; 4]]) { if texels.len() >= MAP * MAP { self.send_ground(0, TILES, bytemuck::cast_slice(texels), MAP, (MAP, MAP)); } }
 
+    /// What is out of the walls: beside the tiles.
+    pub fn send_marks(&self, texels: &[[u8; 4]]) { use crate::marks::{TALL, WIDE}; self.send_ground(MAP, TILES, bytemuck::cast_slice(texels), WIDE, (WIDE, TALL)); }
+
     /// Part of the picture of what lies on the floor: `texels` starts at its first and goes on for whole rows of `row`.
     pub fn send_ground(&self, x: usize, y: usize, texels: &[u8], row: usize, (w, h): (usize, usize)) {
         let into = TexelCopyTextureInfo { texture: &self.ground, mip_level: 0, origin: Origin3d { x: x as u32, y: y as u32, z: 0 }, aspect: TextureAspect::All };

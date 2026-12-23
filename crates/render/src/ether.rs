@@ -352,7 +352,7 @@ impl Ether {
                 let to = if e.kind == Ev::Key { a.gems } else { a.belt[slot] };
                 self.stream(26, End::World([e.x, e.y, g + 0.6]), glass(to), &BRASS, 0.12, Stuff { life: 0.5, glow: 0.8, ..BIT }, Bend { pop: [0.35; 3], bend: 0.2, turns: Turn::Never });
             }
-            Ev::WallOpen => for _ in 0..400 {
+            Ev::WallOpen | Ev::WallFall | Ev::RoofFall => for _ in 0..400 {
                 let (v, right, up, life, rgb) = (self.ball(2.4), self.span(-0.9, 0.9), self.span(0., 2.4), self.span(3., 6.), self.one(&STONE));
                 self.sow(Birth { at: [e.x + side.0 * right, e.y + side.1 * right, g + up], v: [v[0] - cam.fwd[0], v[1] - cam.fwd[1], v[2].abs() * 0.8], rgb, kind: Kind::Crumb, heat: 0., life });
             },

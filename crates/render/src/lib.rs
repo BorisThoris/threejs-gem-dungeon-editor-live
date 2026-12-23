@@ -16,6 +16,7 @@ mod hands;
 mod lens;
 mod level;
 mod look;
+mod marks;
 mod pools;
 mod scene;
 
@@ -39,7 +40,7 @@ pub struct Renderer {
     gpu: Gpu, targets: Targets, surface: Option<(Surface<'static>, SurfaceConfiguration)>, /// Stands in for the window when there is none.
     offscreen: Option<Texture>, format: TextureFormat,
     w: u32, h: u32, scale: u32, ui_scale: u32,
-    atlas: Atlas, level: Level, scene: Scene, grains: Grains, fx: Fx, pools: Pools, ether: ether::Ether, hands: Hands, cam: Camera, grade: Grade, time: f32,
+    atlas: Atlas, level: Level, marks: marks::Marks, scene: Scene, grains: Grains, fx: Fx, pools: Pools, ether: ether::Ether, hands: Hands, cam: Camera, grade: Grade, time: f32,
     title: Option<(Floor, Vec<(f32, f32)>)>, on_title: bool, bytes: Vec<u8>, /// How far the eyes have got used to lamplight.
     used: f32, map_version: Option<u32>, draws: u32, count: u32, cpu_ms: f32, /// What the inspector has bodies and pools coloured by.
     pub lens: Lens,
@@ -85,7 +86,7 @@ impl Renderer {
         let targets = gpu.targets(size.0, size.1);
         let ether = ether::Ether::new(&gpu);
         let mut r = Renderer {
-            gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, atlas, level: Level::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), pools: Pools::default(),
+            gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, atlas, level: Level::default(), marks: Default::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), pools: Pools::default(),
             ether, hands: Hands::default(), cam: Camera::default(), grade: look::grade(Biome::Stone), time: 0., title: None, on_title: false,
             bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., lens: Default::default(),
         };
@@ -151,7 +152,8 @@ impl Renderer {
         let (new, changed) = self.level.build(floor);
         if changed { self.gpu.send_slabs(&self.level.slabs); }
         if new { self.scene.forget(); self.grains.forget(); self.fx.clear(); self.cam.forget(); }
-        if self.level.update(floor) { self.gpu.send_tiles(&self.level.texels); }
+        let fresh = self.level.update(floor);
+        self.marks.frame(&self.gpu, world.map(|w| &w.building), &mut self.level, fresh);
 
         self.grains.begin(dt, self.lens);
         for e in events {
@@ -159,7 +161,6 @@ impl Renderer {
             let ground = self.level.ground_at(e.x, e.y);
             self.grains.blow(e, ground);
             if let (gem_core::Ev::Arc, Some(w)) = (e.kind, world) { self.pools.strike(w, e.x, e.y); }
-            if e.kind == gem_core::Ev::Puff { if let Some((at, n)) = level::struck(floor, e.x, e.y) { self.grains.pit(&self.gpu, [at.0, at.1, ground + e.h], [n.0, n.1, 0.]); } }
         }
         match (world, &title) {
             (Some(w), _) => self.cam.follow(w, view, alpha, dt, settings.bob),
@@ -274,10 +275,6 @@ impl Renderer {
                 draws += 1;
                 p.set_pipeline(&g.pipes.grain);
             }
-            if let Some(b) = self.grains.standing() {
-                // By offset and not by first instance, which WebGL2 does not have.
-                for &(from, to) in &self.grains.shown { p.set_vertex_buffer(0, b.slice(from as u64 * 16..to as u64 * 16)); p.draw(0..6, 0..to - from); draws += 1; }
-            }
             if n[0] > 0 { p.set_pipeline(&g.pipes.sprite); p.set_vertex_buffer(0, g.instances.slice(..at[0])); p.draw(0..6, 0..n[0]); draws += 1; }
             if g.slabs.1 > 0 { p.set_pipeline(&g.pipes.level); p.set_vertex_buffer(0, g.slabs.0.slice(..)); p.draw(0..6, 0..g.slabs.1); draws += 1; }
         }
@@ -335,7 +332,7 @@ impl Renderer {
         if timed { if let Some(c) = &g.clock { c.fetch(); } }
         if self.offscreen.is_some() { let _ = g.device.poll(PollType::Poll); }
         self.draws = draws;
-        self.count = g.slabs.1 + n.iter().sum::<u32>() + self.grains.live.len() as u32 + self.grains.posed + self.grains.shown.iter().map(|r| r.1 - r.0).sum::<u32>();
+        self.count = g.slabs.1 + n.iter().sum::<u32>() + self.grains.live.len() as u32 + self.grains.posed;
     }
 
     /// A pour that has begun since this was last asked, once: what kind (0 boot, 1 menu bend, 2 descend, 3 new floor, 4 sag and

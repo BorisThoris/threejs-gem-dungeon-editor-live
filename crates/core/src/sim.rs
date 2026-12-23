@@ -7,7 +7,7 @@ use crate::map::*;
 use crate::nav::{self, Field, clear};
 use crate::rng::Rng;
 use crate::state::*;
-use crate::tuning::*;
+use crate::tuning::{*, building::{DOOR_BLAST, PILLAR_BLAST, WALL_REACH}};
 
 /// The simulation's private business.
 #[derive(Default)]
@@ -61,7 +61,7 @@ impl World {
         };
         let mut w = World {
             seed, cycle: 0, delver, floor: Floor::generate(seed, 1, Options::default()), depth: 1, phase: Phase::Play, phase_t: 0., time: 0., dwell: 0.,
-            player, grains: vec![], fires: vec![], pools: Default::default(), props: vec![], lost: vec![], mobs: vec![], lights: vec![], alarm: 0., heat: 0., warden_says: "", toll: 0, prompt: None, notice: String::new(), notice_at: -99.,
+            player, grains: vec![], fires: vec![], building: Default::default(), pools: Default::default(), props: vec![], lost: vec![], mobs: vec![], lights: vec![], alarm: 0., heat: 0., warden_says: "", toll: 0, prompt: None, notice: String::new(), notice_at: -99.,
             mapped: false, lore: lore_for(seed), arena: None, boss: None, memory: None, stats: Stats::default(), ended_by: "", deeds: vec![], events: vec![], sim: Hidden::default(),
         };
         w.sim.lore_seed = seed;
@@ -83,6 +83,7 @@ impl World {
     pub(crate) fn open(&mut self, floor: Floor) {
         let depth = self.depth;
         self.floor = floor;
+        self.building = crate::building::Building::of(&self.floor, self.building.rev);
         for d in &self.floor.doors { if d.kind == DoorKind::Crack || d.kind == DoorKind::Vault || d.kind == DoorKind::Door {
             let solid = if d.kind == DoorKind::Crack { SOLID } else { 0 };
             for (x, y) in d.tiles() { self.floor.flags[(y * self.floor.w + x) as usize] |= OPAQUE | solid; }
@@ -266,6 +267,8 @@ impl World {
         if self.phase != Phase::Play { return; }
         self.doors();
         self.things();
+        self.building_step();
+        self.doors_burn();
         self.arena();
         self.memory();
         if self.sim.dirty { self.rebuild(); }
@@ -460,7 +463,8 @@ impl World {
             let (dx, dy) = (b.x - x, b.y - y);
             if dx.hypot(dy) - 0.9 < reach && angle_gap(dy.atan2(dx), face) < arc.to_radians() + 0.3 { any = true; self.hit_boss(damage); }
         } }
-        // Furniture breaks, and what is in it falls out.
+        // Furniture breaks, and what is in it falls out. A flame does not stop a blade.
+        let mut stopped = any;
         for i in 0..self.floor.things.len() {
             let t = &self.floor.things[i];
             let flame = t.kind == ThingKind::Torch || t.kind == ThingKind::Brazier && t.on;
@@ -469,11 +473,13 @@ impl World {
             let a = dy.atan2(dx);
             if dx.hypot(dy) - 0.3 >= reach.min(2.) || angle_gap(a, face) >= arc.to_radians() { continue; }
             any = true;
+            stopped |= !flame;
             if flame && shove { self.spill(i, a); }
             else if flame { if !lit { self.player.blade_lit_until = self.time + crate::tuning::ether::BLADE_BURNS; self.emit(Ev::BladeLit, x, y, 0.); } }
             else if lit { let (tx, ty) = (t.x, t.y); self.ignite(tx, ty, 0.); }
             else { let cut = self.aimed(a, thrust); self.chip(i, damage, a, cut); }
         }
+        if !stopped && !shove { any |= self.hew(damage, reach.min(WALL_REACH), thrust); }
         if any { self.noise(x, y, noise::HIT, true); }
     }
 
@@ -499,15 +505,15 @@ impl World {
                 let r = match m.kind { MobKind::Warden | MobKind::Keeper => 0.6, MobKind::Rat => 0.3, _ => 0.42 };
                 if let Some(d) = meet(m.x, m.y, r).filter(|d| *d < far) { (far, mob) = (d, Some(i)); }
             }
-            for (i, t) in self.floor.things.iter().enumerate().filter(|(_, t)| !t.gone && (is_breakable(t.kind) || t.kind == ThingKind::Torch || t.kind == ThingKind::Brazier && t.on)) {
+            for (i, t) in self.floor.things.iter().enumerate().filter(|(_, t)| !t.gone && (takes_blows(t.kind) || t.kind == ThingKind::Torch || t.kind == ThingKind::Brazier && t.on)) {
                 // A torch hangs on the very wall that stops the ball.
                 if let Some(d) = meet(t.x, t.y, 0.38).filter(|d| *d < far + if t.kind == ThingKind::Torch && mob.is_none() { 0.2 } else { 0. }) { (far, mob, thing) = (d, None, Some(i)); }
             }
             if let Some(d) = self.boss.as_ref().and_then(|b| meet(b.x, b.y, 1.)).filter(|d| *d < far) { (far, mob, thing, boss) = (d, None, None, true); }
             if boss { self.hit_boss(w.damage); }
             else if let Some(i) = mob { let cut = self.aimed(a, true); self.wound(&mut mobs[i], w.damage, a, if w.balls > 1 { 0.14 } else { 0.4 }, cut); }
-            else if let Some(i) = thing { if is_breakable(self.floor.things[i].kind) { let cut = self.aimed(a, true); self.chip(i, w.damage, a, cut); } else { self.spill(i, a); } }
-            else if far < w.reach { let n = 1. + self.rng().unit() * 0.7; let (hx, hy, h) = (x + dx * (far - 0.06), y + dy * (far - 0.06), (EYE_H - 0.1 + self.sim.pitch.tan() * far).clamp(0.05, 2.5)); self.events.push(Event { kind: Ev::Puff, x: hx, y: hy, n, h, ..Default::default() }); }
+            else if let Some(i) = thing { if takes_blows(self.floor.things[i].kind) { let cut = self.aimed(a, true); self.chip(i, w.damage, a, cut); } else { self.spill(i, a); } }
+            else if far < w.reach { if let Some(m) = crate::building::meets(&self.floor, x, y, a, w.reach) { self.mar(m, (EYE_H - 0.1 + self.sim.pitch.tan() * far).clamp(0.05, 2.5), w.damage as f32); } else if let Some(i) = self.meets_door(x, y, a, w.reach) { let cut = self.aimed(a, true); self.batter(i, w.damage, a, cut); } let n = 1. + self.rng().unit() * 0.7; let (hx, hy, h) = (x + dx * (far - 0.06), y + dy * (far - 0.06), (EYE_H - 0.1 + self.sim.pitch.tan() * far).clamp(0.05, 2.5)); self.events.push(Event { kind: Ev::Puff, x: hx, y: hy, n, h, ..Default::default() }); }
         }
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
@@ -972,7 +978,7 @@ impl World {
                 }
                 continue;
             }
-            if d.locked { continue; }
+            if d.locked || d.broken { continue; }
             let mine = (cx - px).hypot(cy - py) < 1.3;
             let want = !d.barred && (mine || self.mobs.iter().any(|m| m.walks() && !m.gone && m.kind != MobKind::Rat && m.mode != Mode::Sleep && m.mode != Mode::Dead && (m.x - cx).hypot(m.y - cy) < 1.2));
             if want { self.sim.door_shut_at[i] = time + 0.6; }
@@ -1160,6 +1166,7 @@ impl World {
             let d = (t.x - x).hypot(t.y - y);
             if t.gone || d > BOMB_RADIUS { continue; }
             if is_breakable(t.kind) { self.smash(i); }
+            else if t.kind == ThingKind::Pillar { if d < PILLAR_BLAST && clear(&self.floor, x, y, t.x, t.y, false) { self.give_way(i); } }
             else if t.kind == ThingKind::Flag && t.state < 2 { let t = &mut self.floor.things[i]; (t.state, t.t, t.on) = (2, 0., true); }
             else if t.kind == ThingKind::Bomb && t.on && t.t > 0.12 { self.floor.things[i].t = 0.12; }
         }
@@ -1169,7 +1176,7 @@ impl World {
             if (cx - x).hypot(cy - y) > BOMB_RADIUS + 0.6 { continue; }
             if d.kind == DoorKind::Crack && d.open == 0. {
                 (d.open, d.seen) = (1., true);
-                for (tx, ty) in self.floor.doors[i].tiles() { let k = (ty * self.floor.w + tx) as usize; self.floor.flags[k] = 0; }
+                for (tx, ty) in self.floor.doors[i].tiles() { self.floor.open_up(tx, ty, -1, 0.); }
                 self.emit(Ev::WallOpen, cx, cy, 0.);
                 self.say("The wall comes down. There was a room behind it.");
             }
@@ -1177,7 +1184,9 @@ impl World {
             if d.locked { d.locked = false; self.emit(Ev::Unlock, cx, cy, 0.); }
             self.floor.doors[i].grate_until = 0.;
             self.floor.doors[i].barred = false;
+            if (cx - x).hypot(cy - y) < DOOR_BLAST { self.burst(i, (cy - y).atan2(cx - x)); }
         }
+        self.blast(x, y, BOMB_RADIUS);
         self.sim.dirty = true;
     }
 

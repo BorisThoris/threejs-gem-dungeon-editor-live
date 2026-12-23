@@ -53,7 +53,8 @@ pub struct Door {
     /// 0 shut .. 1 open.
     pub open: f32, pub locked: bool, pub barred: bool, /// A trap grate is down until this world time.
     pub grate_until: f32, pub jammed: bool, pub seen: bool,
-    pub hits: i32,
+    pub hits: i32, /// There is no leaf in it any more, and it never shuts again.
+    pub broken: bool,
 }
 impl Door {
     pub fn center(&self) -> (f32, f32) {
@@ -106,7 +107,8 @@ pub struct Floor {
     pub door_at: Vec<i16>, /// World height of the ceiling and of the ground, per tile. For the eye only: bodies and sight ignore them.
     pub ceil: Vec<f32>, pub ground: Vec<f32>,
     pub rooms: Vec<Room>, pub doors: Vec<Door>, pub things: Vec<Thing>, pub spawns: Vec<Spawn>,
-    pub start: (f32, f32), pub exit: (f32, f32), pub exit_room: usize, pub toll: i32, pub free_gems: i32,
+    /// Tiles that were wall when this was drawn and are not now, in the order they were opened.
+    pub opened: Vec<usize>, pub start: (f32, f32), pub exit: (f32, f32), pub exit_room: usize, pub toll: i32, pub free_gems: i32,
 }
 
 pub fn is_solid(k: ThingKind) -> bool {
@@ -119,6 +121,8 @@ pub fn is_hung(k: ThingKind) -> bool { matches!(k, ThingKind::Torch | ThingKind:
 pub fn is_trap(k: ThingKind) -> bool { matches!(k, ThingKind::Spikes | ThingKind::Dart | ThingKind::Flag) }
 /// Somebody will want to lay a hand on it, so there must be somewhere to stand.
 fn matters(k: ThingKind) -> bool { use ThingKind::*; matches!(k, Gem | Chest | Key | Stand | Shopkeeper | Font | Lectern | Plate | Plinth | Stairs | Nest | Vein | Writing) }
+/// Comes apart under a blade or a ball, a little at a time.
+pub fn takes_blows(k: ThingKind) -> bool { is_breakable(k) || k == ThingKind::Pillar }
 pub fn is_breakable(k: ThingKind) -> bool { matches!(k, ThingKind::Barrel | ThingKind::Crate | ThingKind::Urn | ThingKind::Table | ThingKind::Shelf) }
 
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -305,6 +309,6 @@ pub(crate) fn blank(seed: u32, depth: u32, w: i32, h: i32, rooms: Vec<Room>) -> 
     let n = (w * h) as usize;
     Floor {
         seed, depth, w, h, tiles: vec![Tile::Void; n], flags: vec![0; n], room_at: vec![-1; n], door_at: vec![-1; n], ceil: vec![3.; n], ground: vec![0.; n], rooms, doors: vec![], things: vec![],
-        spawns: vec![], start: (0., 0.), exit: (0., 0.), exit_room: 0, toll: toll_for(depth), free_gems: 0,
+        spawns: vec![], opened: vec![], start: (0., 0.), exit: (0., 0.), exit_room: 0, toll: toll_for(depth), free_gems: 0,
     }
 }

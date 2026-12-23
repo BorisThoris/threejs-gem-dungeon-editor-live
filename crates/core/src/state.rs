@@ -111,7 +111,7 @@ pub struct World {
     /// Pieces of creatures that belong to nobody yet, and what is burning.
     /// Every grain nobody holds.
     pub grains: Vec<crate::ether::Grain>, pub fires: Vec<Fire>, /// What has been spilt, furniture that has been hit, and what was struck out of somebody's hand.
-    pub pools: crate::wet::Pools, pub props: Vec<crate::props::Prop>, pub lost: Vec<crate::lost::Lost>,
+    pub building: crate::building::Building, pub pools: crate::wet::Pools, pub props: Vec<crate::props::Prop>, pub lost: Vec<crate::lost::Lost>,
     pub player: Player, pub mobs: Vec<Mob>, /// Rebuilt every step.
     pub lights: Vec<Light>,
     pub alarm: f32, pub heat: f32,
@@ -178,7 +178,10 @@ pub enum Ev {
     KeeperSwing, KeeperKneels, KeeperRises, ReaperComes, ReaperStrikes,
     /// n: the new alarm.
     AlarmUp, /// n: the heat band reached, 1..=4.
-    HeatUp, Descend, FloorStart, Win, Lose, DeedDone, Notice,
+    HeatUp, Descend, FloorStart, Win, Lose, DeedDone, /// Cracked stone gives way, and there is a gap where it was.
+    WallFall, /// A pillar has had enough: what it holds is coming down. n: in how many seconds. And then it does.
+    PillarGives, RoofFall, /// A door falls in. n: 1 for wood.
+    DoorFall, Notice,
 }
 
 /// One step's worth of intent, filled in by the shell. The booleans past `sprint` are true for one step per press.

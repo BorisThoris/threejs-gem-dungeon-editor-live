@@ -239,3 +239,50 @@ pub mod wet {
     pub const PROP_FOOT: u16 = 24;
     pub const PROP_FALLS: f32 = 6.;
 }
+
+/// What the building takes, and what it does when it has had enough. See `crate::building`.
+pub mod building {
+    /// Tiles of wall that keep their marks, and how many each. More, and the oldest wall is whole again.
+    pub const MARKED_MAX: usize = 240;
+    pub const CHIPS_MAX: usize = 16;
+    /// How wide a hole one of damage makes; it goes with the cube root. And the widest there is.
+    pub const CHIP: f32 = 0.08;
+    pub const CHIP_MOST: f32 = 0.42;
+    /// A bomb against a wall, in the same measure as a blade, and the bites it takes out of each face.
+    pub const BLAST: f32 = 48.;
+    pub const BLAST_CHIPS: usize = 4;
+    /// What a cracked tile of wall takes in all: a bomb is enough for two, a sword wants six good blows for one.
+    pub const WALL_STANDS: f32 = 12.;
+    /// How many places on a floor are cracked through, how thick, how far from each other, and how many steps one has to save.
+    pub const WEAK_PLACES: usize = 3;
+    pub const WALL_THICK: i32 = 2;
+    pub const WEAK_APART: i32 = 8;
+    pub const WEAK_SAVES: i32 = 5;
+    /// No blade is long enough to bite stone from further off than this.
+    pub const WALL_REACH: f32 = 1.6;
+    pub const WALL_CRUMBS: usize = 220;
+    pub const FALL_HEARD: f32 = 16.;
+    /// A pillar, across, for a blade; and how near a bomb has to be to take the legs from under what it holds.
+    /// As `wet::PROP_BITE`, for one that is a good deal thicker than furniture.
+    pub const PILLAR_BITE: f32 = 0.055;
+    pub const PILLAR_R: f32 = 0.42;
+    pub const PILLAR_BLAST: f32 = 2.2;
+    /// The roof over a pillar: how long it warns, how wide it falls, what it does to whoever is there, and how far it is heard.
+    pub const ROOF_WARNS: f32 = 1.5;
+    pub const ROOF_R: f32 = 1.8;
+    pub const ROOF_HURTS: i32 = 6;
+    pub const ROOF_HEARD: f32 = 22.;
+    pub const ROOF_CRUMBS: usize = 700;
+    /// A door: what one of damage takes out of it if it were made of nothing much, what it needs to hang, and how many planks
+    /// the rest of it goes in. How near a bomb takes it all at once, how long wood feeds a fire, and how often that goes on.
+    pub const DOOR_BITE: f32 = 0.07;
+    pub const DOOR_STANDS: f32 = 0.6;
+    pub const DOOR_PLANKS: usize = 5;
+    pub const DOOR_BLAST: f32 = 2.4;
+    pub const DOOR_BURNS: f32 = 14.;
+    pub const DOOR_BURN_EVERY: u32 = 8;
+    pub const DOOR_HEARD: f32 = 12.;
+    pub const DOOR_FALLS_HEARD: f32 = 18.;
+    /// How far up a door goes when it is open.
+    pub const DOOR_LIFTS: f32 = crate::map::DOOR_H - 0.12;
+}

@@ -84,6 +84,8 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
     } else {
         // Damp climbs from the floor.
         color *= mix(0.72, 1.0, smoothstep(0.0, 0.7, d));
+        let k = broken(m.at, out_, color, n);
+        color = k.color; n = k.n; glow *= k.whole; gloss *= k.whole;
     }
     if (kind == 1u) { color *= 0.8; }
     color *= ao;
@@ -108,6 +110,54 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
     var o: Surface;
     o.color = vec4f(color, select(pack_alpha(glow, gloss), pack_marked(1.0, 0.0), marked));
     o.shape = pack_shape(n, dot(m.at - g.eye.xyz, g.fwd.xyz));
+    return o;
+}
+
+/// What has been done to the wall here. `marks.rs` writes it: a solid tile's red says how cracked it is, its blue which of
+/// the rows of holes beside the tile map is its own.
+struct Broken { color: vec3f, n: vec3f, whole: f32 }
+fn broken(at: vec3f, out_: vec3f, color: vec3f, n: vec3f) -> Broken {
+    var o: Broken;
+    o.color = color; o.n = n; o.whole = 1.0;
+    let t = vec2i(floor(at.xy - out_.xy * 0.5));
+    let tile = tile_at(t);
+    if (tile.r < 0.5) { return o; }
+    let across = vec3f(abs(out_.y), abs(out_.x), 0.0);
+    let q = floor(vec2f(dot(at, across), at.z) * GRAINS);
+    let p = (q + 0.5) / GRAINS;
+    if (tile.r < 0.95) {
+        // Cracked through: a web of dark lines that widens with every blow, and stones gone from it.
+        let worn = clamp((tile.r * 255.0 - 140.0) / 90.0, 0.0, 1.0);
+        let bend = vec2f(noise(p * 3.1), noise(p.yx * 3.7 + 9.0)) * 0.5;
+        let line = min(abs(noise(p * vec2f(2.3, 1.7) + bend + 3.0) - 0.5), abs(noise(p * vec2f(1.5, 2.6) - bend + 17.0) - 0.5) + 0.012);
+        let wide = 0.03 + 0.05 * worn;
+        let gone = noise(q * 0.23 + 31.0) - (0.84 - 0.3 * worn);
+        if (line < wide || gone > 0.0) { o.color = color * 0.14; o.whole = 0.0; }
+        else if (line < wide + 0.035 || gone > -0.05) { o.color = color * 1.45 + vec3f(0.006); }
+    }
+    let row = i32(round(tile.b * 255.0)) - 1;
+    if (row < 0) { return o; }
+    let own = vec2i(MAP + (row % 24) * 16, i32(CELLS) * MAP + 1 + row / 24);
+    let side = select(select(1, 3, out_.y < 0.0), select(0, 2, out_.x < 0.0), abs(out_.x) > 0.5);
+    let along = p.x - select(f32(t.x), f32(t.y), abs(out_.x) > 0.5);
+    let rough = (noise(q * 0.45) - 0.5) * 0.7 + (hash(q) - 0.5) * 0.2;
+    // The deepest of the holes it is in.
+    var deep = -1.0; var off = vec2f(0.0);
+    for (var i = 0; i < 16; i++) {
+        let c = textureLoad(ground, own + vec2i(i, 0), 0);
+        if (c.b == 0.0) { break; }
+        if (i32(c.a * 255.0 + 0.5) / 64 != side) { continue; }
+        let d = (vec2f(along, p.y) - vec2f(c.r, c.g * 8.0 - 1.0)) / (c.b * 0.5);
+        let e = 1.0 - length(d) + rough * 0.6;
+        if (e > deep) { deep = e; off = d; }
+    }
+    if (deep > 0.0) {
+        // Hollow: it leans to its middle on every side, and is darker the further in and the nearer under its upper lip.
+        let dark = clamp(deep * 1.5 + max(off.y, 0.0) * 0.8 + 0.25, 0.0, 1.0);
+        o.color = color * mix(0.7, 0.09, floor(dark * 4.0 + 0.5) / 4.0) * (0.75 + 0.5 * hash(q + 5.0));
+        o.n = normalize(out_ - (across * off.x + vec3f(0.0, 0.0, off.y)) * 0.9);
+        o.whole = 0.0;
+    } else if (deep > -0.2) { o.color = color * 1.35 + vec3f(0.006); o.whole = 0.4; }
     return o;
 }
 

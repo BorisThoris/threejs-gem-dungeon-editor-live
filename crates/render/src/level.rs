@@ -39,21 +39,6 @@ pub fn solid(f: &Floor, x: i32, y: i32) -> bool {
     !f.tiles[i].open() || f.door_at[i] >= 0 && { let d = &f.doors[f.door_at[i] as usize]; d.kind == DoorKind::Crack && d.open == 0. }
 }
 
-/// Where on a wall something hit it, and which way that wall faces; None if it was something else.
-pub fn struck(f: &Floor, x: f32, y: f32) -> Option<((f32, f32), (f32, f32))> {
-    let at = |x: f32, y: f32| solid(f, x.floor() as i32, y.floor() as i32);
-    if at(x, y) {
-        // Just inside it: out by the nearest side that is open.
-        let (u, v) = (x.rem_euclid(1.), y.rem_euclid(1.));
-        return [(u, (-1., 0.)), (1. - u, (1., 0.)), (v, (0., -1.)), (1. - v, (0., 1.))].into_iter()
-            .filter(|(_, n)| !at(x + n.0, y + n.1)).min_by(|a, b| a.0.total_cmp(&b.0)).map(|(d, n)| ((x + n.0 * d, y + n.1 * d), n));
-    }
-    [(-1., 0.), (1., 0.), (0., -1.), (0., 1.)].into_iter().find(|n| at(x - n.0 * 0.3, y - n.1 * 0.3)).map(|n: (f32, f32)| {
-        let flat = |p: f32, n: f32| if n > 0. { p.floor() } else if n < 0. { p.ceil() } else { p };
-        ((flat(x, n.0), flat(y, n.1)), n)
-    })
-}
-
 impl Level {
     /// "Same seed" goes from one run into the next on the very same floor. Its clock starts again, and only that tells them
     /// apart: whatever was drawn on the floor or on what stands there was the last run's. Before `build`.
@@ -63,8 +48,7 @@ impl Level {
     }
     /// Rebuilds when the floor under us is another one (first), or a wall has come down (second).
     pub fn build(&mut self, f: &Floor) -> (bool, bool) {
-        let broken = f.doors.iter().filter(|d| d.kind == DoorKind::Crack && d.open > 0.).count();
-        let key = (f.seed, f.depth, f.w * 1000 + f.h, broken);
+        let key = (f.seed, f.depth, f.w * 1000 + f.h, f.opened.len());
         if key == self.key { return (false, false); }
         let new = (key.0, key.1, key.2) != (self.key.0, self.key.1, self.key.2);
         self.key = key;
