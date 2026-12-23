@@ -608,8 +608,8 @@ pub mod poison {
     /// What goes down with a mouthful that lay in it, and what one has in it whose blood it is.
     pub const SUPS: f32 = 0.3;
     pub const CARRIES: f32 = 0.35;
-    /// Of so many drops out of somebody ill one is poison.
-    pub const DRIPS_ONE_IN: i32 = 12;
+    /// Of a dozen drops so many are poison, out of whoever is as ill as can be; the less there is in them the fewer.
+    pub const OF_A_DOZEN: f32 = 3.;
     /// How near a jar is too near when it bursts, and what that puts on a creature and on you. A blade reaches further, just.
     pub const SPLASHES: f32 = 0.95;
     pub const SPLASH: f32 = 0.6;

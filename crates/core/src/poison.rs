@@ -35,9 +35,9 @@ impl Mob {
     }
 }
 impl Body {
-    /// One drop in so many out of somebody ill is poison, and so much less of it is in them.
+    /// Some of the drops out of somebody ill are poison, the more the worse they are, and so much less of it is in them.
     pub(crate) fn drips(&mut self, blood: (Stuff, [u8; 3])) -> (Stuff, [u8; 3]) {
-        if self.ill < DROP || self.leak as i32 % DRIPS_ONE_IN != 0 { return blood; }
+        if self.ill < DROP || (self.leak as i32 % 12) as f32 >= self.ill * OF_A_DOZEN { return blood; }
         self.ill -= DROP;
         (Stuff::Venom, violet())
     }

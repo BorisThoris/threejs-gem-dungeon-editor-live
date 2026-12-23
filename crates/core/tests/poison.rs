@@ -122,7 +122,7 @@ fn it_goes_from_a_wound_to_the_floor_and_into_the_next() {
     let mut on = 0f32;
     for _ in 0..12 { keep(&mut w, id, (9.5, 6.5), 0.25); on = on.max(deep(&w, Stuff::Venom)); }
     assert!(on > 0.3, "{on} on the floor");
-    assert!(mob(&w, id).body.ill < 1. - 3. * tuning::poison::WEARS - 0.2, "bleeding cleans: {}", mob(&w, id).body.ill);
+    assert!(mob(&w, id).body.ill < 1. - 3. * tuning::poison::WEARS - 0.3, "bleeding cleans: {}", mob(&w, id).body.ill);
     w.mobs.retain(|m| m.id != id);
     let c = w.pools.cells.iter().filter(|c| c.stuff == Stuff::Venom).max_by(|a, b| a.deep.total_cmp(&b.deep)).unwrap().at;
     let at = w.pools.spot(c);
@@ -384,6 +384,21 @@ fn the_still_has_both_kinds() {
         let r = w.floor.made.iter().find(|m| m.what == made::Made::Still).unwrap().room;
         let n = |s: Stuff| w.floor.things.iter().filter(|t| t.room == r && t.kind == ThingKind::Jar && t.n == s as i32).count();
         assert!((2..=3).contains(&n(Stuff::Venom)) && (1..=2).contains(&n(Stuff::Balm)));
+    }
+}
+
+/// It can be stood in for a minute and is no worse for it, and it can be written down and read again.
+#[test]
+fn the_still_keeps() {
+    use made::Made::Still;
+    for s in 0..6 {
+        let mut w = World::lab_room(s * 100, Still);
+        w.mobs.clear();
+        let had = w.pools.cells.len();
+        for _ in 0..60 * 60 { w.player.lives = 9; w.step(&Input::default()); }
+        assert!(w.fires.is_empty() && w.pools.cells.len() <= had + had / 2 + 40, "{s}: {had} cells, then {}", w.pools.cells.len());
+        w.audit().unwrap();
+        assert!(World::lab_read(&w.lab_text(s * 100, scene::Place::Made(Still))).is_some());
     }
 }
 
