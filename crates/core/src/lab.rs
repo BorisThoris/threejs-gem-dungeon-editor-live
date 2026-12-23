@@ -272,16 +272,33 @@ impl World {
         }).expect("some floor has one");
         let who: Vec<u32> = w.secrets.scenes.iter().filter(|s| s.room == room).filter_map(|s| s.who).collect();
         w.mobs.retain(|m| who.contains(&m.id));
+        w.lab_faces(at, room, 2.6);
+        (w, at)
+    }
+    /// Puts the player into a room, as near to `off` tiles from a point as there is a clear view of it, looking at that.
+    fn lab_faces(&mut self, at: (f32, f32), room: usize, off: f32) {
         // As far off as there is a clear view of it, up to a few steps.
-        let f = &w.floor;
+        let f = &self.floor;
         let good = |x: f32, y: f32| { let i = f.idx(x, y); f.tiles[i] == Tile::Floor && f.flags[i] & SOLID == 0 && f.door_at[i] < 0 };
         let spot = (0..f.tiles.len()).map(|i| ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5)).filter(|p| good(p.0, p.1) && f.room_of(p.0, p.1) == room as i32 && crate::nav::clear(f, p.0, p.1, at.0, at.1, true))
-            .min_by(|a, b| { let k = |p: &(f32, f32)| ((p.0 - at.0).hypot(p.1 - at.1) - 2.6).abs(); k(a).total_cmp(&k(b)) }).unwrap_or(f.start);
-        (w.player.x, w.player.y, w.player.px, w.player.py) = (spot.0, spot.1, spot.0, spot.1);
-        w.player.face = (at.1 - spot.1).atan2(at.0 - spot.0);
-        (w.player.lives, w.player.charges) = (9, 12);
-        w.sim.checkpoint.clear();
-        (w, at)
+            .min_by(|a, b| { let k = |p: &(f32, f32)| ((p.0 - at.0).hypot(p.1 - at.1) - off).abs(); k(a).total_cmp(&k(b)) }).unwrap_or(f.start);
+        (self.player.x, self.player.y, self.player.px, self.player.py) = (spot.0, spot.1, spot.0, spot.1);
+        self.player.face = (at.1 - spot.1).atan2(at.0 - spot.0);
+        (self.player.lives, self.player.charges) = (9, 12);
+        self.sim.checkpoint.clear();
+    }
+    /// A real floor with an odd place on it, finished or not, and nobody about but who belongs to it. Says where to look, or why
+    /// there is none.
+    pub fn lab_odd(seed: u32, what: crate::odd::Odd) -> Result<(World, (f32, f32)), String> {
+        let row = what.row();
+        let from = row.by.map_or(row, |o| o.row());
+        if from.lay.is_none() { return Err(format!("nothing lays the {} yet", from.name)); }
+        let floors = (seed..seed + 40).flat_map(|s| (from.floors.0..=from.floors.1).map(move |d| (s, d)));
+        let (mut w, here) = floors.into_iter().find_map(|(s, d)| { let w = World::odd_forced(s, d, what); let h = w.odds.here.clone()?; Some((w, h)) }).ok_or_else(|| format!("no floor of forty seeds has room for the {}", from.name))?;
+        w.mobs.retain(|m| here.rooms.iter().any(|r| *r as i32 == m.room));
+        w.lab_faces(here.at, here.rooms[0], 4.5);
+        w.sim.lab = true;
+        Ok((w, here.at))
     }
     /// One grain of a stuff, in the air, to put wherever it is wanted.
     pub fn grain_for_tools(&self, stuff: gem_matter::Stuff) -> crate::ether::Grain { crate::ether::Grain::dust(0., 0., 1., (0., 0., 0.), stuff, [200, 190, 170]) }
