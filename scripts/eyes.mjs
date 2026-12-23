@@ -110,7 +110,7 @@ export function each(names, size = '640x360') {
   return names.split('\n').filter(Boolean).map((l) => l.split(' ')).map(([kind, name, tall, wide]) => {
     const words = `--size ${size} --steady --no-hud`, id = `${kind}-${name}`;
     if (kind === 'room') return { name: id, kind: 'lab', words: `${words} --lab-room ${name}`, script: `wait 3; shot ${id}\n` };
-    if (kind === 'stuff') return { name: id, kind: 'lab', words, script: `clear; wait 3; at 9.5 8.2; to 9.5 5; pitch -0.6; pour ${name} 9.5 6.6; wait 0.8; shot ${id}\n` };
+    if (kind === 'stuff') return { name: id, kind: 'lab', words, script: `clear; wait 3; at 9.5 8.2; to 9.5 5; pitch -0.6; page Paint stuff ${tall}; do; panel off; wait 0.5; shot ${id}\n` };
     // From as far off as shows all of it, looking at its middle from the height of the eyes.
     const far = Math.min(4.2, Math.max(1, Number(tall) * 1.25, Number(wide) * 1.1)), up = Math.atan2(Number(tall) / 2 - 1.35, far);
     return { name: id, kind: 'lab', words, script: `clear; wait 3; at 9.5 ${(5 + far).toFixed(2)}; to 9.5 5; pitch ${up.toFixed(2)}; beast ${name} 9.5 5; stop; wait 0.1; shot ${id}; strip ArmL,LegR; wait 0.1; shot ${id}-hurt\n` };

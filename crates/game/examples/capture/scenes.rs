@@ -9,10 +9,10 @@
 use super::*;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-/// One of each there is, `kind name` to a line; for a creature also how tall and how wide it is, to stand back from it.
+/// One of each there is, `kind name` to a line; for a creature also how tall and how wide it is, to stand back from it, and for a stuff its name in the lab.
 pub fn names() {
     for k in gem_core::tries::MOBS { let (wide, tall) = gem_matter::plan(gem_core::ether::figure(k)).size; println!("creature {k:?} {tall:.2} {wide:.2}"); }
-    for k in gem_matter::Stuff::ALL { println!("stuff {k:?}"); }
+    for k in gem_matter::Stuff::ALL { println!("stuff {k:?} {}", k.row().name.replace(' ', "_")); }
     for k in gem_core::scene::Place::ALL { println!("room {}", k.name()); }
 }
 

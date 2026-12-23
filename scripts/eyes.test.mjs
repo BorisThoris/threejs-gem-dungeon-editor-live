@@ -10,7 +10,7 @@ test('a list of scenes is the same after it is written and read', () => {
 });
 
 test('no picture is written over by another scene', () => {
-  const list = read(fs.readFileSync(new URL('./scenes.txt', import.meta.url), 'utf8')).concat(each('creature Rat 0.4 0.3\nstuff Oil\nroom nest\n'));
+  const list = read(fs.readFileSync(new URL('./scenes.txt', import.meta.url), 'utf8')).concat(each('creature Rat 0.4 0.3\nstuff Oil lamp_oil\nroom nest\n'));
   const pictures = list.flatMap((s) => (s.kind === 'shot' ? [s.name] : [...s.script.matchAll(/\bshot (\S+?)(?=;|\s)/g)].map((m) => m[1])));
   assert.equal(new Set(pictures).size, pictures.length);
   for (const s of list) assert.ok(s.kind === 'shot' || s.script.includes('shot '), `${s.name} makes no picture`);
