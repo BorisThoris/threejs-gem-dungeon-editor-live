@@ -84,6 +84,8 @@ pub struct Grains {
     rows: Vec<Row>, skins: Vec<u32>, wanted: Vec<(Item, f32)>, dirty: Vec<u32>, card: Option<Card>, frame: u64, had_bones: Vec<u8>, had_heads: Vec<u8>,
     /// How wet the next body is, 0 to 1.
     pub wet: f32,
+    /// How many grains all trees and bushes in sight may come to, those hard by aside; 0 is what is right for a good card, or for the web.
+    pub wood: u32,
     /// How many grains the bodies and props come to.
     pub posed: u32,
 }
@@ -112,6 +114,21 @@ const CHAR: u32 = 8;
 /// What is as big as a tree is seen from this far, and from here on by a sixteenth of its grains.
 const BIG_FAR: f32 = 90.;
 const BIG_FEW: f32 = if cfg!(target_arch = "wasm32") { 17. } else { 26. };
+/// What is grown is drawn with so many of its grains that a leaf is about as big on the screen however far off it is: all of them up
+/// to here, and then fewer by the square of the distance, each that much wider.
+const LEAFY: f32 = if cfg!(target_arch = "wasm32") { 3.5 } else { 5. };
+/// What all of it may come to unless `Grains::wood` says otherwise, and the smallest share of one that still has its shape.
+const WOOD: u32 = if cfg!(target_arch = "wasm32") { 30_000 } else { 90_000 };
+const LEAST: f32 = 0.02;
+fn share(far: f32) -> f32 { (LEAFY / far.max(LEAFY)).powi(2).max(LEAST) }
+/// How much wider each is when only this share of them is drawn; a little more than it takes, for they do not lie quite evenly.
+fn wider(share: f32) -> f32 { (1. + 0.24 * (1. - share).min(0.5)) / share.sqrt() }
+/// How much of their share those further off may have, so that all in sight stay under `most`: `all` is how far each is and its grains.
+fn spare(all: impl Iterator<Item = (f32, usize)>, most: f32) -> f32 {
+    let (mut near, mut rest) = (0., 0.);
+    for (far, n) in all { if far <= LEAFY { near += n as f32; } else { rest += n as f32 * share(far); } }
+    if near + rest <= most { 1. } else { ((most - near).max(most * 0.35) / rest.max(1.)).min(1.) }
+}
 /// How many of a thing's grains are drawn at this distance: 0 a quarter, 1 half, 3 all. The web, and WebGL2 most of all,
 /// has less to spend.
 fn keep(far: f32) -> u32 { let (half, quarter) = if cfg!(target_arch = "wasm32") { (3., 6.) } else { (4.5, 9.) }; if far > quarter { 0 } else if far > half { 1 } else { 3 } }
@@ -194,7 +211,9 @@ impl Grains {
             // Past the last of them is what is never drawn.
             let rank = |i: u32| if buried(f, &slots[i as usize]) { 5 } else if slots[i as usize].core { 4 } else { rank(i as usize) };
             // Of the first of them, the first sixteenth again stands for all.
-            order.sort_by_key(|&i| (rank(i) as u32) << 2 | (whim(i as usize) * 4096.) as u32 & 3);
+            // What is grown is drawn by any number of them.
+            if gem_matter::tree::is(f) { order.sort_by_key(|&i| (i.wrapping_mul(0x9e37_79b1), i)); }
+            else { order.sort_by_key(|&i| (rank(i) as u32) << 2 | (whim(i as usize) * 4096.) as u32 & 3); }
             let at = self.slots.len() as u32;
             let mut to = vec![0; slots.len()];
             for (j, &i) in order.iter().enumerate() {
@@ -381,8 +400,12 @@ impl Grains {
         }
         wanted.truncate((HEAD_ROWS * WIDE / 4) as usize - 1);
         if self.lens != Lens::Off { for (it, _) in wanted.iter_mut().filter(|w| w.0.skin == u32::MAX && w.0.flags & HAND == 0) { it.skin = self.whole(it.f); } }
+        let grown = |f: Figure| gem_matter::tree::is(f);
+        let most = if self.wood == 0 { WOOD } else { self.wood } as f32;
+        let spare = spare(wanted.iter().filter(|w| grown(w.0.f)).map(|w| (w.1, plan(w.0.f).slots.len())), most);
         for &(it, far) in &wanted {
             let f = it.f;
+            let true_far = far;
             // What is bigger is as far off as something small that is nearer.
             let far = far / gem_matter::green::looms(f);
             let level = keep(far);
@@ -393,7 +416,13 @@ impl Grains {
             let few = far > BIG_FEW;
             let level = if open && !few { 3 } else { level };
             let (at, n) = (fig.at, if few { fig.n[0] / 4 } else if open { fig.all } else { fig.n[level.min(2) as usize] });
-            let side = plan(f).grain * gem_matter::COVER * match level { _ if few => 3.7, 0 => 2., 1 => 1.42, _ => 1. };
+            let mut wide = match level { _ if few => 3.7, 0 => 2., 1 => 1.42, _ => 1. };
+            let mut n = n;
+            if grown(f) {
+                let part = if true_far <= LEAFY { 1. } else { (share(true_far) * spare).max(LEAST) };
+                (n, wide) = ((fig.all as f32 * part) as u32, wider(part));
+            }
+            let side = plan(f).grain * gem_matter::COVER * wide;
             let b = |v: f32| v.to_bits();
             self.heads.extend([
                 [total, at, it.parts.0, it.skin],
@@ -499,6 +528,22 @@ mod tests {
         let gone = slots.iter().filter(|s| buried(Figure::Frame, s)).count();
         assert!(gone > 50 && gone < slots.len() / 12, "{gone} of {}", slots.len());
         assert!(plan(Figure::Crate).slots.iter().all(|s| !buried(Figure::Crate, s)));
+    }
+/// However many trees there are, and however one walks, they stay under what they may come to and none of them jumps.
+    #[test]
+    fn a_wood_stays_within_its_means() {
+        let n = plan(Figure::Oak).slots.len();
+        for many in [1, 10, 30, 170] {
+            let all: Vec<(f32, usize)> = (0..many).map(|i| (6. + (i as f32 * 7.3) % 60., n)).collect();
+            let k = spare(all.iter().copied(), 90_000.);
+            let sum: f32 = all.iter().map(|a| a.1 as f32 * share(a.0) * k).sum();
+            println!("{many} trees: {sum} grains, {k} of their share");
+            assert!(sum <= 90_001. && k > 0.);
+        }
+        let (mut was, mut far) = (share(1.), 1.);
+        while far < 90. { far += 0.1; let now = share(far); assert!(now <= was && now > was * 0.94, "at {far}: {was} to {now}"); was = now; }
+        // As much of the crown is covered from afar as near by.
+        for k in [1., 0.5, 0.25, 0.05] { let c = k * wider(k) * wider(k); assert!((0.99..1.3).contains(&c), "{k}: {c}"); }
     }
     #[test]
     fn a_lens_has_a_row_for_what_was_never_hit() {
