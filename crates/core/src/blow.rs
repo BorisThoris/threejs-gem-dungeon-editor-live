@@ -11,7 +11,7 @@ use std::sync::OnceLock;
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Met { pub on: Stuff, pub by: Stuff, pub force: f32 }
 impl Met {
-    pub fn pack(self) -> u64 { 1 + self.on as u64 | (self.by as u64) << 8 | ((self.force.clamp(0., 1.) * 255.) as u64) << 16 }
+    pub fn pack(self) -> u64 { (1 + self.on as u64) | (self.by as u64) << 8 | ((self.force.clamp(0., 1.) * 255.) as u64) << 16 }
     pub fn of(cells: u64) -> Option<Met> {
         let of = |n: u64| Stuff::ALL.get(n as usize & 255).copied();
         Some(Met { on: of(cells.checked_sub(1)?)?, by: of(cells >> 8)?, force: (cells >> 16 & 255) as f32 / 255. })
