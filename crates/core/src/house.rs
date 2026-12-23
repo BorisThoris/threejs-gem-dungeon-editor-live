@@ -29,16 +29,22 @@ pub fn keepsake(d: Deed) -> Figure {
         Escape => Figure::Key, Haul => Figure::Gem, Routed => Figure::RCut, Wirework => Figure::Snare, NotToday => Figure::RChit, Reclaimed => Figure::Charges, ShutOut => Figure::RRod, DarkRunner => Figure::RHood,
         Unspent => Figure::Potion1, EveryDelver => Figure::RTally, ThroughWall => Figure::Scroll, Bombed => Figure::Bomb, LastBreath => Figure::Rattle, Spiked => Figure::DartBolt, Slipped => Figure::RCant,
         EveryDraught => Figure::Potion3, Crowned => Figure::Ward,
+        Unscathed => Figure::Bones0, ThreeWays => Figure::Potion2, Conductor => Figure::WPistol, Doused => Figure::TorchStub, Assayer => Figure::Potion0,
     }
 }
-/// Where the `k`th hangs, how high, and which way it faces: in two rows, on the wall across from the door and then on either side.
+/// Where the `k`th hangs, how high, and which way it faces: in two rows, on the wall across from the door, then on either side,
+/// and the last of them by the door and over the table.
 pub fn peg(k: usize) -> (f32, f32, f32, f32) {
     use std::f32::consts::{FRAC_PI_2, PI};
-    let ((x0, y0, w, _), h) = (HOUSE, if k % 2 == 0 { 1.35 } else { 0.65 });
+    let ((x0, y0, w, deep), h) = (HOUSE, if k % 2 == 0 { 1.35 } else { 0.65 });
     match k / 2 {
         n @ 0..5 => (x0 as f32 + 1.4 + n as f32 * 0.8, y0 as f32 + 1.18, h, FRAC_PI_2),
         n @ 5..7 => ((x0 + w) as f32 - 1.18, y0 as f32 + 1.8 + (n - 5) as f32 * 0.7, h, PI),
-        n => (x0 as f32 + 1.18, y0 as f32 + 1.8 + (n - 7) as f32 * 0.7, h, 0.),
+        n @ 7..9 => (x0 as f32 + 1.18, y0 as f32 + 1.8 + (n - 7) as f32 * 0.7, h, 0.),
+        9 => (x0 as f32 + 2.4, (y0 + deep) as f32 - 1.18, h, -FRAC_PI_2),
+        // Nothing hangs lower here: the table is in the way.
+        _ if k == 20 => ((x0 + w) as f32 - 1.18, y0 as f32 + 3.2, 1.35, PI),
+        _ => (x0 as f32 + 4.35, (y0 + deep) as f32 - 1.18, 1.35, -FRAC_PI_2),
     }
 }
 
