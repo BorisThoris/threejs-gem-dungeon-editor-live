@@ -93,7 +93,9 @@ fn a_hollow_sounds_hollow_and_opens_and_what_was_in_it_can_be_had() {
             w.events.clear();
             hit(&mut w);
             assert_eq!(heard(&w, Ev::Hollow), 1, "seed {} depth {} at {c:?}: {:?}", w.seed, w.depth, w.events.iter().map(|e| e.kind).collect::<Vec<_>>());
-            assert!(w.grains.iter().filter(|g| g.stuff == Stuff::Stone && (g.x - c.0).hypot(g.y - c.1) < 1.).count() > 3, "no dust");
+            // Dust of what the wall is built of.
+            let of = if w.floor.built_at(w.floor.idx(c.0, c.1)) == Biome::Timber { Stuff::Wood } else { Stuff::Stone };
+            assert!(w.grains.iter().filter(|g| g.stuff == of && (g.x - c.0).hypot(g.y - c.1) < 1.).count() > 3, "no dust");
             assert!(w.building.weak_at(w.secrets.hollows[k].seam.0, w.secrets.hollows[k].seam.1).is_some());
             for _ in 0..12 { if w.secrets.hollows[k].open { break; } hit(&mut w); }
             let h = w.secrets.hollows[k].clone();
@@ -232,6 +234,8 @@ fn a_slip_tells_the_truth() {
         w.mobs.clear();
         let (h, t) = (w.secrets.hollows[k].clone(), w.floor.things[s.thing].clone());
         w.floor.things[s.thing].gone = true;
+        // A roof that comes down for want of it would have the last word.
+        w.building.rests.retain(|r| r.on != gem_core::support::On::Thing(s.thing));
         put(&mut w, t.x + 0.1, t.y, (t.x, t.y));
         wait(&mut w, 0.3);
         let r = &w.floor.rooms[h.room];
@@ -279,11 +283,15 @@ fn ore_gives_what_it_holds_once_and_by_how_it_was_dug() {
                 _ => { if how == "ball" { w.equip(Weapon::Pistol); wait(&mut w, 1.); } while !w.floor.things[i].gone && n < 90 { w.player.charges = 5; press(&mut w, Input { attack: true, ..Default::default() }, 1.1); n += 1; } }
             }
             assert!(w.floor.things[i].gone, "{what} by {how}: {n} blows and still there");
-            let e = ether(&w) - lay;
-            println!("{what} by {how}: {n} blows, {e:.2} of {}", t::WORTH[k]);
+            // What is paid for a first try (`fate.rs`) did not come out of the ore.
+            let dug = |w: &World| ether(w) - lay - w.fate.tries() as f32 * tuning::fate::PAYS;
+            let tried = |w: &World| gem_matter::bank::MEETINGS.iter().enumerate().filter(|(i, _)| w.fate.tried >> i & 1 != 0).map(|(_, m)| (m.0, m.1)).collect::<Vec<_>>();
+            let e = dug(&w);
+            println!("{what} by {how}: {n} blows, {e:.2} of {}, tried {:?}", t::WORTH[k], tried(&w));
             got.push(e);
             for _ in 0..5 { hit(&mut w); }
-            assert!(ether(&w) - lay <= e + 0.01, "it gives twice");
+            println!("    and after five more, {:.2}, tried {:?}", dug(&w), tried(&w));
+            assert!(dug(&w) <= e + 0.01, "it gives twice");
         }
         for (g, y) in got.iter().zip([t::BLADE, t::BALL, t::BOMB]) { assert!((g - t::WORTH[k] * y).abs() < 0.35, "{what}: {got:?}"); }
     }
