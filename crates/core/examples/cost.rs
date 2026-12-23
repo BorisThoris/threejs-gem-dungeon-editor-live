@@ -23,12 +23,13 @@ fn worked() -> f64 {
 
 fn main() {
     println!("{:<34}{:>9}{:>9}{:>9}   grains pools fires bodies", "one step, ms", "median", "99th", "worst");
-    let scenes: [(&str, fn(&mut World)); 6] = [
+    let scenes: [(&str, fn(&mut World)); 7] = [
         ("an empty room", |w| w.mobs.clear()),
         ("eight guards in armour, cut", guards),
         ("a flooded floor", flood),
         ("a floor of burning oil", |w| { oil(w); w.lab_light(9.5, 6.5); }),
         ("sixteen thousand grains", dust),
+        ("four pillars and their roof", |w| { w.mobs.clear(); for (x, y) in [(6.5, 5.5), (12.5, 5.5), (6.5, 9.5), (12.5, 9.5)] { w.lab_pillar(x, y); w.lab_bomb(x + 1., y); } }),
         ("all of it", |w| { guards(w); oil(w); dust(w); w.lab_light(9.5, 6.5); }),
     ];
     // The game does this behind its title.

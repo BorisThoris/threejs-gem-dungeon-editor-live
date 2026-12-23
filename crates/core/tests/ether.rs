@@ -123,7 +123,11 @@ fn a_shoved_brazier_burns_what_is_beside_it() {
     w.player.lives = 9;
     still(&mut w, 14.);
     assert!(w.floor.things[c].gone, "the crate is ash");
-    assert!(w.fires.is_empty(), "and the fire is over: stone does not burn");
+    // It may have found a door by then, and nothing else: stone does not burn.
+    let door = |w: &World, f: &Fire| w.floor.door_at[(f.y * w.floor.w + f.x) as usize] >= 0;
+    assert!(w.fires.iter().all(|f| door(&w, f)), "{:?}", w.fires);
+    still(&mut w, 16.);
+    assert!(w.fires.is_empty(), "and the fire is over");
 }
 
 #[test]
