@@ -276,7 +276,7 @@ fn nobody_is_told_of_what_happens_far_off() {
         let all = told(&mut w, 20.);
         assert!(w.stores.iter().any(|s| s.gate == g.id && s.left < 100.), "it ran");
         assert_eq!(all.iter().any(|l| l.starts_with("The wall shudders")), near, "{all:?}");
-        assert!(near || !all.iter().any(|l| l.starts_with("It has got as far")), "{all:?}");
+        assert!(near || !all.iter().any(|l| l.contains("has got as far as")), "{all:?}");
 
         let mut w = World::lab_room(5, Made::Smithy);
         let t = w.floor.things.iter().find(|t| t.kind == ThingKind::Forge && t.on).unwrap().clone();

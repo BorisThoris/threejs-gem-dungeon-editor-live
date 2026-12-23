@@ -35,7 +35,8 @@ impl World {
         if let Some(r) = spread.filter(|_| self.time > self.sim.rife.said) { self.sim.rife.said = self.time + AGAIN; let room = &self.floor.rooms[r]; let line = format!("The fire is through to {}.", room.name.replacen("The ", "the ", 1)); self.say(line); }
         if alight && self.time > self.sim.rife.said && let Some(d) = self.sim.rife.doors.last().map(|d| self.floor.doors[*d].center()) && self.news(d.0, d.1) { self.sim.rife.said = self.time + AGAIN; self.say("The door is alight. It will not hold the fire for long."); }
         if let Some(r) = floods.iter().find(|r| self.sim.rife.wet.as_ref().is_some_and(|w| !w.contains(r)) && self.stores.iter().all(|s| self.floor.things.get(s.gate).is_none_or(|t| t.room != **r))
-            && self.pools.cells.iter().any(|c| { let at = self.pools.spot(c.at); self.floor.room_of(at.0, at.1) == **r as i32 && self.news(at.0, at.1) && self.stores.iter().any(|s| s.from.is_some() && s.stuff == c.stuff) })).filter(|_| self.time > self.sim.rife.said) { self.sim.rife.said = self.time + AGAIN; let line = format!("It has got as far as {}.", self.floor.rooms[*r].name.replacen("The ", "the ", 1)); self.say(line); }
+            && self.pools.cells.iter().any(|c| { let at = self.pools.spot(c.at); self.floor.room_of(at.0, at.1) == **r as i32 && self.news(at.0, at.1) && self.stores.iter().any(|s| s.from.is_some() && s.stuff == c.stuff) })).filter(|_| self.time > self.sim.rife.said) { self.sim.rife.said = self.time + AGAIN; let what = self.pools.cells.iter().find(|c| { let at = self.pools.spot(c.at); self.floor.room_of(at.0, at.1) == *r as i32 && self.stores.iter().any(|s| s.from.is_some() && s.stuff == c.stuff) }).map_or("water", |c| c.stuff.row().name);
+            let line = format!("The {what} has got as far as {}.", self.floor.rooms[*r].name.replacen("The ", "the ", 1)); self.say(line); }
         (self.sim.rife.burns, self.sim.rife.wet) = (burns, out.then_some(floods));
     }
 }
