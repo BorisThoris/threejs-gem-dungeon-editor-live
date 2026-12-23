@@ -16,28 +16,39 @@ pub const WIDER: [f32; 3] = [2., 1.6, 1.];
 /// All grains, those that count most first; and how many of them are enough to cover it, `WIDER[0]` as wide.
 pub struct Thin { pub order: Vec<u16>, pub few: usize }
 
-/// Of some grains, which are near which.
-struct Grid { lo: V, cell: f32, size: [usize; 3], from: Vec<u32>, of: Vec<u32> }
+/// How alike two must face for one to stand for the other: a rounded edge does not cover the face beside it.
+const ALIKE: f32 = 0.8;
+
+#[derive(Clone, Copy, Default)]
+struct Grain { at: V, n: V, of: u16, i: u32 }
+/// Some grains, those that are near each other side by side.
+struct Grid { lo: V, cell: f32, size: [usize; 3], from: Vec<u32>, grains: Vec<Grain> }
 impl Grid {
-    fn new(at: &[V], all: &[u32], cell: f32) -> Grid {
-        let (lo, hi) = all.iter().fold((at[all[0] as usize], at[all[0] as usize]), |(a, b), &i| { let p = at[i as usize]; (V(a.0.min(p.0), a.1.min(p.1), a.2.min(p.2)), V(b.0.max(p.0), b.1.max(p.1), b.2.max(p.2))) });
-        let mut g = Grid { lo, cell, size: [hi.0 - lo.0, hi.1 - lo.1, hi.2 - lo.2].map(|v| (v / cell) as usize + 1), from: vec![], of: vec![0; all.len()] };
+    fn new(all: impl Iterator<Item = Grain> + Clone, cell: f32) -> Grid {
+        let (lo, hi) = all.clone().fold((V(f32::MAX, f32::MAX, f32::MAX), V(f32::MIN, f32::MIN, f32::MIN)), |(a, b), g| { let p = g.at; (V(a.0.min(p.0), a.1.min(p.1), a.2.min(p.2)), V(b.0.max(p.0), b.1.max(p.1), b.2.max(p.2))) });
+        let mut g = Grid { lo, cell, size: [hi.0 - lo.0, hi.1 - lo.1, hi.2 - lo.2].map(|v| (v / cell) as usize + 1), from: vec![], grains: vec![] };
         g.from = vec![0; g.size[0] * g.size[1] * g.size[2] + 1];
-        for &i in all { let c = g.place(g.cell(at[i as usize])); g.from[c + 1] += 1; }
+        let mut many = 0;
+        for q in all.clone() { let c = g.place(g.cell(q.at)); g.from[c + 1] += 1; many += 1; }
         for c in 1..g.from.len() { g.from[c] += g.from[c - 1]; }
+        g.grains = vec![Grain::default(); many];
         let mut next = g.from.clone();
-        for &i in all { let c = g.place(g.cell(at[i as usize])); g.of[next[c] as usize] = i; next[c] += 1; }
+        for q in all { let c = g.place(g.cell(q.at)); g.grains[next[c] as usize] = q; next[c] += 1; }
         g
     }
     fn cell(&self, p: V) -> [usize; 3] { let p = p - self.lo; [p.0, p.1, p.2].map(|v| (v / self.cell) as usize) }
     fn place(&self, c: [usize; 3]) -> usize { (c[2] * self.size[1] + c[1]) * self.size[0] + c[0] }
-    /// All that may be within a cell's width of there.
-    fn about(&self, p: V, mut f: impl FnMut(usize)) {
-        let c = self.cell(p);
+    /// All others within a cell's width that this one may stand for, and how far off they are, squared.
+    fn beside(&self, g: &Grain, mut f: impl FnMut(usize, f32)) {
+        let c = self.cell(g.at);
         let span = |k: usize| c[k].saturating_sub(1)..(c[k] + 2).min(self.size[k]);
         for z in span(2) { for y in span(1) {
             let (a, b) = (self.place([span(0).start, y, z]), self.place([span(0).end - 1, y, z]));
-            for &j in &self.of[self.from[a] as usize..self.from[b + 1] as usize] { f(j as usize); }
+            for o in &self.grains[self.from[a] as usize..self.from[b + 1] as usize] {
+                let d = o.at - g.at;
+                let d = d.dot(d);
+                if d < self.cell * self.cell && o.of == g.of && o.i != g.i && o.n.dot(g.n) > ALIKE { f(o.i as usize, d); }
+            }
         } }
     }
 }
@@ -48,14 +59,14 @@ pub fn thin(at: &[V], n: &[V], of: &[Option<u16>], gap: f32) -> Thin {
     let shown: Vec<u32> = (0..at.len() as u32).filter(|i| of[*i as usize].is_some()).collect();
     let mut order: Vec<u16> = Vec::with_capacity(at.len());
     let mut few = 0;
-    let beside = |i: usize, j: usize| i != j && of[i] == of[j] && n[i].dot(n[j]) > 0.5;
+    let grain = |i: u32| { let k = i as usize; Grain { at: at[k], n: n[k], of: of[k].unwrap_or(0), i } };
     // Those of `from`, in turn, that are far enough from all of `had` and from each other.
     let apart = |from: &[u32], had: &[u16], far: f32| -> Vec<u32> {
-        let g = Grid::new(at, from, far);
+        let g = Grid::new(from.iter().map(|i| grain(*i)), far);
         let mut taken = vec![false; at.len()];
-        let take = |i: usize, taken: &mut Vec<bool>| { taken[i] = true; g.about(at[i], |j| if !taken[j] && beside(i, j) && (at[j] - at[i]).len() < far { taken[j] = true; }); };
-        for &i in had { take(i as usize, &mut taken); }
-        from.iter().copied().filter(|&i| { let free = !taken[i as usize]; if free { take(i as usize, &mut taken); } free }).collect()
+        let take = |i: u32, taken: &mut Vec<bool>| { taken[i as usize] = true; g.beside(&grain(i), |j, _| taken[j] = true); };
+        for &i in had { take(i as u32, &mut taken); }
+        from.iter().copied().filter(|&i| { let free = !taken[i as usize]; if free { take(i, &mut taken); } free }).collect()
     };
     if !shown.is_empty() {
         // Who covers it is chosen first and in one go, which leaves the least open; the coarser steps are chosen from among them.
@@ -67,17 +78,17 @@ pub fn thin(at: &[V], n: &[V], of: &[Option<u16>], gap: f32) -> Thin {
             // They come in the order of who has most room at the time, which only ever gets less.
             let reach = gap * CROWDS * APART[step.min(2)];
             let all: Vec<u32> = order.iter().map(|i| *i as u32).chain(new.iter().copied()).collect();
-            let g = Grid::new(at, &all, reach);
+            let g = Grid::new(all.iter().map(|i| grain(*i)), reach);
             let mut crowd = vec![0f32; at.len()];
-            let press = |i: usize, crowd: &mut Vec<f32>| g.about(at[i], |j| if beside(i, j) { let k = 1. - (at[j] - at[i]).dot(at[j] - at[i]) / (reach * reach); if k > 0. { crowd[j] += k * k * k; } });
-            for &i in &order { press(i as usize, &mut crowd); }
+            let press = |i: u32, crowd: &mut Vec<f32>| g.beside(&grain(i), |j, d| { let k = 1. - d / (reach * reach); crowd[j] += k * k * k; });
+            for &i in &order { press(i as u32, &mut crowd); }
             let key = |c: f32, i: u32| Reverse(((c * 65536.) as u32, i));
             let mut room: BinaryHeap<_> = new.iter().map(|&i| key(crowd[i as usize], i)).collect();
             while let Some(Reverse((c, i))) = room.pop() {
                 let now = key(crowd[i as usize], i);
                 if now.0.0 != c { room.push(now); continue; }
                 order.push(i as u16);
-                press(i as usize, &mut crowd);
+                press(i, &mut crowd);
             }
             if step == 2 { few = order.len(); }
         }
@@ -122,7 +133,7 @@ mod tests {
     #[test]
     fn a_door_has_no_stripes_from_afar() {
         let stripes = |i: usize| ((i as u32).wrapping_mul(0x9e37_79b1) >> 30) as u8;
-        let mut bad = 0;
+        let (mut bad, mut open_still) = (0, vec![]);
         for f in [Figure::DoorTimber, Figure::DoorStone, Figure::DoorMoss, Figure::DoorCistern, Figure::DoorEmber, Figure::DoorVault] {
             let p = plan(f);
             let n = p.slots.iter().filter(|s| !s.core).count();
@@ -132,12 +143,13 @@ mod tests {
             let (far, mid) = (open(p, &first(p.thin.few), WIDER[0]), open(p, &first((n / 2).max(p.thin.few)), WIDER[1]));
             let (was, half) = (open(p, &|i| stripes(i) == 0, 2.), open(p, &|i| stripes(i) <= 1, 1.42));
             println!("{f:?}: open {:.3} and {:.3}, were {:.3} and {:.3}; gaps {:.2} and {:.2}, were {:.2} and {:.2}", far.0, mid.0, was.0, half.0, far.1, mid.1, was.1, half.1);
-            assert!(far.0 < 0.01 && mid.0 < 0.03 && far.1 < 2.3 && mid.1 < 2.3, "{f:?}");
+            if !(far.0 < 0.01 && mid.0 < 0.03 && far.1 < 2.3 && mid.1 < 2.3) { open_still.push(f); }
             let need = |k: usize| (4..40).map(|w| w as f32 * 0.25).find(|w| open(p, &first(k), *w).0 < 0.01).unwrap_or(f32::MAX);
             println!("  wide enough: {} for a sixteenth, {} for an eighth, {} for a quarter, {} for three eighths, {} for three quarters", need(n / 16), need(n / 8), need(p.thin.few), need(n * 3 / 8), need(n * 3 / 4));
             assert!(need(n / 16) < 7.5, "{f:?}");
             bad += (was.0 > 0.03 && half.0 > 0.03 && was.1 > 2.3) as u32;
         }
+        assert!(open_still.is_empty(), "one sees through {open_still:?}");
         assert!(bad >= 4, "what was there before does not pass: {bad}");
     }
     /// From afar about a quarter are drawn: no more work than there was. And all of them have their turn, once.
@@ -176,6 +188,9 @@ mod tests {
             sum += t;
             if t > most.0 { most = (t, at.len(), f); }
         }
+        let t = std::time::Instant::now();
+        for &f in Figure::ALL { std::hint::black_box(crate::grain::blueprint(f)); }
+        println!("all blueprints, this and the rest: {:.0} ms", t.elapsed().as_secs_f32() * 1000.);
         println!("all {} figures: {sum:.1} ms; the longest {:?} of {} grains: {:.1} ms", Figure::ALL.len(), most.2, most.1, most.0);
     }
 }
