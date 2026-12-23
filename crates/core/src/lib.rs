@@ -1,5 +1,6 @@
 //! The rules of Gem Dungeon, with no idea that a screen exists.
 
+pub mod beings;
 pub mod blame;
 pub mod bot;
 pub mod building;

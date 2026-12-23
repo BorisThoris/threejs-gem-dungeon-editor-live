@@ -97,7 +97,8 @@ impl Thing {
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum MobKind { Warden, Harrier, Bonehand, Rat, Moth, Bats, Toad, Cutpurse, Sentry, Keeper, Reaper, Crown, Wisp, /// Loose pieces of other creatures that found each other.
-    Husk }
+    Husk, /// These four are rows in `crate::beings`.
+    Golem, Clockwork, Slime, Gob }
 #[derive(Clone, Copy, Debug)]
 pub struct Spawn { pub kind: MobKind, pub x: f32, pub y: f32, pub room: usize }
 

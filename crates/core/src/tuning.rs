@@ -451,3 +451,38 @@ pub mod minds {
     /// What the Warden's fist reaches.
     pub const WARDEN_FIST: f32 = 1.15;
 }
+
+/// Those that are only rows. What each of them is like is in `crate::beings::nature` and in its anatomy; this is what the
+/// rules they share go by.
+pub mod beings {
+    /// Steps between one look at what is in them and what they stand in, and the next.
+    pub const EVERY: u32 = 6;
+    /// How much of its usual cost a stuff that cracks has under a blow heavy enough for it.
+    pub const CRACKED: f32 = 0.25;
+    /// How far one that is awake sees somebody in front of it.
+    pub const WATCHES: f32 = 9.;
+    /// How often one of those a floor has room for is really there.
+    pub const TURNS_UP: f32 = 0.7;
+    /// A limb with less than this left is worth going for a new one; a heap is seen from so far, used from so near, and takes so long.
+    pub const MISSES: f32 = 0.5;
+    pub const HEAP_SEEN: f32 = 8.;
+    pub const HEAP_REACH: f32 = 1.1;
+    pub const REBUILDS: f32 = 1.6;
+    /// How lively a dry one is. Drops that burn off in a second, and how much harm that does it; cells it laps up in one.
+    pub const RUN_DOWN: f32 = 0.25;
+    pub const BURNS_OFF: f32 = 30.;
+    pub const BURNS_IN: f32 = 0.7;
+    pub const LAPS: f32 = 0.5;
+    /// Drops a blow lets out of it, over and above what was in the grains.
+    pub const HOLED: f32 = 45.;
+    /// Seconds in the cold before it seizes, and how long it is before it goes again.
+    pub const SEIZES: f32 = 1.2;
+    pub const SEIZED: f32 = 1.5;
+    /// The share of itself that turns into what it stands in at a look, and the cells that takes; from what share of ice on it does not bend.
+    pub const STEEPS: f32 = 0.07;
+    pub const DRINKS: f32 = 0.1;
+    pub const STIFF: f32 = 0.55;
+    /// How much of a blade all that eats iron has, where plain iron has 1; and how far apart two halves go.
+    pub const EATS_EDGE: f32 = 2.5;
+    pub const SPLITS_APART: f32 = 0.45;
+}

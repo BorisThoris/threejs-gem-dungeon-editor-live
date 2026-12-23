@@ -11,7 +11,8 @@ use gem_matter::{Stuff, bank::{self, MEETINGS}};
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Lesson { Pieces, Lying, Light, Husk, /// Something was stopped by what a creature wears.
     Armour, /// What it held was struck out of its hand.
-    Dropped, Legs, Eyes, Leaks, Charge, Slick, /// Two stuffs met: a row of `MEETINGS`.
+    Dropped, Legs, Eyes, Leaks, Charge, Slick, /// Something is hard all through; something runs on what is in it; something is made of what it crosses.
+    Hard, Runs, Drinks, /// Two stuffs met: a row of `MEETINGS`.
     Met(usize) }
 
 /// Seconds a line stands; the rest between two of them; and how long one may wait for its turn before the moment is gone.
@@ -35,6 +36,7 @@ impl Lesson {
         use Lesson::*;
         match self {
             Pieces => "pieces", Lying => "lying", Light => "light", Husk => "husk", Armour => "armour", Dropped => "dropped", Legs => "legs", Eyes => "eyes", Leaks => "leaks", Charge => "charge", Slick => "slick",
+            Hard => "hard", Runs => "runs", Drinks => "drinks",
             Met(i) => { let (a, b, _) = MEETINGS[i]; return format!("{}+{}", a.row().name, b.row().name).replace(' ', "_"); }
         }.into()
     }
@@ -44,6 +46,7 @@ impl Lesson {
             Pieces => "Pieces of the dead come to you, if you look at them.", Lying => "Leave them lying and they find each other.", Light => "Light holds them still.", Husk => "Fire keeps them down.",
             Armour => "Armour can be cut off. Strike where you struck before.", Dropped => "Struck out of its hand, it is only a thing on the floor. Until it comes back for it.",
             Legs => "Aim low, and it has to do without its legs.", Eyes => "Aim high, and it has nothing left to see you with.", Leaks => "What a barrel holds runs out where it is holed.",
+            Hard => "It is stone all through, and turns an edge. A ball cracks it, or an axe. It mends itself with rubble.", Runs => "It runs on oil. Hole it and it runs down; a charge or the cold stops it.", Drinks => "It is made of whatever it crossed last. Give it something worse to cross.",
             Charge => return format!("{} carry an ether shot to whoever stands there. You as well.", those(bank::carries)),
             Slick => return format!("{} are slick underfoot, theirs and yours.", those(bank::slick)),
             Met(i) => return fact(i),
@@ -58,9 +61,12 @@ impl Hints {
     pub fn events(&mut self, w: &World, events: &[Event]) {
         for e in events {
             if (e.x - w.player.x).hypot(e.y - w.player.y) > NEAR && !matches!(e.kind, Ev::Shed | Ev::HuskRise) { continue; }
+            // One of those that are only rows says what kind of thing it is with its first sound.
+            let like = e.mob.filter(|k| gem_core::beings::made(*k)).map(|k| gem_matter::anatomy(gem_core::ether::figure(k)));
+            if let Some(a) = like { if a.hard { self.raise(Lesson::Hard); } if a.runs_on > 0. { self.raise(Lesson::Runs); } if a.drinks { self.raise(Lesson::Drinks); } }
             match e.kind {
                 Ev::Shed => self.raise(Lesson::Pieces), Ev::HuskRise => self.raise(Lesson::Husk),
-                Ev::Clang if e.mob.is_some() => self.raise(Lesson::Armour), Ev::Disarm => self.raise(Lesson::Dropped), Ev::Arc => self.raise(Lesson::Charge),
+                Ev::Clang if e.mob.is_some() && !like.is_some_and(|a| a.hard) => self.raise(Lesson::Armour), Ev::Disarm => self.raise(Lesson::Dropped), Ev::Arc => self.raise(Lesson::Charge),
                 Ev::Pour => self.raise(Lesson::Leaks), _ => {}
             }
         }
@@ -99,7 +105,7 @@ mod tests {
     use std::f32::consts::PI;
 
     fn lab() -> World { let mut w = World::lab(5); w.mobs.clear(); w }
-    fn all() -> Vec<Lesson> { use Lesson::*; [Pieces, Lying, Light, Husk, Armour, Dropped, Legs, Eyes, Leaks, Charge, Slick].into_iter().chain((0..MEETINGS.len()).map(Met)).collect() }
+    fn all() -> Vec<Lesson> { use Lesson::*; [Pieces, Lying, Light, Husk, Armour, Dropped, Legs, Eyes, Leaks, Charge, Slick, Hard, Runs, Drinks].into_iter().chain((0..MEETINGS.len()).map(Met)).collect() }
 
     #[test]
     fn every_line_has_a_name_that_a_save_can_hold() {

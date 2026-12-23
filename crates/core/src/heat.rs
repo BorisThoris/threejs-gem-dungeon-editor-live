@@ -143,17 +143,18 @@ impl World {
     pub(crate) fn quench(&mut self, b: &mut Body, x: f32, y: f32, h: f32) -> bool {
         if b.warm == 0 { return false; }
         let boils = Stuff::Water.row().warmth.boils.unwrap_or(f32::MAX);
-        let mut n = 0;
+        let (mut n, mut what) = (0, None);
         for i in 0..b.skin.len() {
             let s = b.skin[i];
             if !s.held || s.heat == 0 || s.heat > ALIGHT { continue; }
             let sharp = degrees(s.heat) > boils && meet(s.stuff, Stuff::Water) == Some((Meet::Temper, true));
             b.warms(i, 0, if sharp { BRITTLE } else { s.frail });
             n += sharp as u32;
+            if sharp { what = Some(s.stuff); }
         }
-        if n == 0 { return false; }
+        let Some(what) = what else { return false };
         self.pools.drain(x as i32, y as i32, n as f32 / 1000. * STEAMS, crate::wet::douses);
-        self.came(Stuff::Iron, Stuff::Water, x, y);
+        self.came(what, Stuff::Water, x, y);
         self.hiss(x, y, h);
         true
     }

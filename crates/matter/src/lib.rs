@@ -123,7 +123,7 @@ figures! {
     /// The player's own hands, as their eyes see them: the eye is at the origin. Finer than the rest, see `Plan::grain`.
     /// Blades swing with `Attack`, guns kick with it and are loaded with `Open`, the lantern goes up with `Cast`.
     ArmLantern ArmSword ArmSpear ArmAxe ArmPistol ArmBlunderbuss ArmShove
-    /// Stone about an ether core; plates over clockwork; what has eaten everything in reach, and half of that: see `beings`.
+    // Stone about an ether core; plates over clockwork; what has eaten everything in reach, and half of that: see `beings`.
     Golem Clockwork Slime Gob
 }
 impl Figure {

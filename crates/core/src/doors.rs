@@ -44,7 +44,7 @@ impl World {
         let (x, y) = self.floor.doors[i].center();
         let all = l.body.skin.len() as f32;
         let share = (damage as f32 * DOOR_BITE * all / l.body.left.max(1) as f32).min(1.);
-        self.carve(f, &mut l.body, &Blow { share, cut, push: (angle.cos(), angle.sin()), at: V(x, y, 0.8), iron: false, built: true, who: None }, |_| false);
+        self.carve(f, &mut l.body, &Blow { share, cut, push: (angle.cos(), angle.sin()), at: V(x, y, 0.8), iron: false, built: true, weight: 0, who: None }, |_| false);
         self.noise(x, y, DOOR_HEARD, true);
         if (l.body.left as f32) < all * DOOR_STANDS { self.fall_in(l, angle); } else { self.building.leaves.push(l); }
     }
@@ -66,7 +66,7 @@ impl World {
             if l.body.left == 0 { break; }
             let at = V(x, y, 1.3) + side * ((k as f32 + 0.5) / DOOR_PLANKS as f32 * 2. - 1.);
             let share = 1. / (DOOR_PLANKS - k) as f32;
-            self.carve(f, &mut l.body, &Blow { share, cut: Cut::Blade { eye: at, normal: side }, push: (angle.cos(), angle.sin()), at: V(x, y, 0.8), iron: false, built: true, who: None }, |_| false);
+            self.carve(f, &mut l.body, &Blow { share, cut: Cut::Blade { eye: at, normal: side }, push: (angle.cos(), angle.sin()), at: V(x, y, 0.8), iron: false, built: true, weight: 0, who: None }, |_| false);
         }
         self.emit(Ev::DoorFall, x, y, burns(f) as u8 as f32);
         self.noise(x, y, DOOR_FALLS_HEARD, true);

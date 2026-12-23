@@ -194,7 +194,11 @@ pub enum Ev {
     DoorFall, /// Water goes to ice. n: how many cells.
     Freeze, /// Ice is broken. n: how many grains of it.
     IceBreaks, /// Something with no weapon draws itself together to throw itself at you. n: 1 with its head down, 0 from the ground.
-    Gather, Notice,
+    Gather, /// A golem: stone going over stone. For this and the next two, n is as `beings::WAKES` and what follows it.
+    Grind, /// A clockwork guard.
+    Ratchet, /// A slime.
+    Slosh,
+    Notice,
 }
 
 /// One step's worth of intent, filled in by the shell. The booleans past `sprint` are true for one step per press.
