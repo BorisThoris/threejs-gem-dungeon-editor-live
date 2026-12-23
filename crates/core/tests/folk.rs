@@ -183,16 +183,18 @@ fn a_ruin_becomes_a_house() {
     assert_eq!(up(r(12, &[Deed::Haul])).floor.things.iter().filter(|t| t.kind == ThingKind::Keepsake).count(), 1);
     // Each is another thing, small enough to have been carried, with room round it.
     let all: Vec<_> = Deed::ALL.iter().enumerate().map(|(k, d)| (keepsake(*d), peg(k))).collect();
+    let mut wrong = vec![];
     for (k, (f, p)) in all.iter().enumerate() {
         let (wide, high) = gem_matter::plan(*f).size;
-        assert!(wide < 0.9 && high < 0.9 && p.2 + high < 2.4, "{f:?} is {wide} by {high}");
+        if !(wide < 0.9 && high < 0.9 && p.2 + high < 2.4) { wrong.push(format!("{f:?} is {wide} by {high}")); }
         for (g, q) in &all[..k] {
             let (w, h) = gem_matter::plan(*g).size;
             assert!(f != g, "{f:?} twice");
             let (aside, above) = ((p.0 - q.0).hypot(p.1 - q.1), if p.2 > q.2 { p.2 - q.2 - h } else { q.2 - p.2 - high });
-            assert!(aside > (wide + w) / 2. || above > 0., "{f:?} and {g:?} touch: {aside} aside, {above} above");
+            if !(aside > (wide + w) / 2. || above > 0.) { wrong.push(format!("{f:?} and {g:?} touch: {aside} aside, {above} above")); }
         }
     }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     // Looked at, it says what it is for, and cannot be had.
     let mut w = up(r(12, &[Deed::Haul]));
     let k = w.floor.things.iter().find(|t| t.kind == ThingKind::Keepsake).unwrap().clone();

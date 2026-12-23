@@ -29,7 +29,7 @@ pub fn keepsake(d: Deed) -> Figure {
         Escape => Figure::Key, Haul => Figure::Gem, Routed => Figure::RCut, Wirework => Figure::Snare, NotToday => Figure::RChit, Reclaimed => Figure::Charges, ShutOut => Figure::RRod, DarkRunner => Figure::RHood,
         Unspent => Figure::Potion1, EveryDelver => Figure::RTally, ThroughWall => Figure::Scroll, Bombed => Figure::Bomb, LastBreath => Figure::Rattle, Spiked => Figure::DartBolt, Slipped => Figure::RCant,
         EveryDraught => Figure::Potion3, Crowned => Figure::Ward,
-        Unscathed => Figure::Bones0, ThreeWays => Figure::Potion2, Conductor => Figure::Bones2, Doused => Figure::TorchStub, Assayer => Figure::Potion0,
+        Unscathed => Figure::Bones0, ThreeWays => Figure::Potion2, Conductor => Figure::Oil, Doused => Figure::TorchStub, Assayer => Figure::Potion0,
     }
 }
 /// Where the `k`th hangs, how high, and which way it faces: in two rows, on the wall across from the door, then on either side,
@@ -43,7 +43,7 @@ pub fn peg(k: usize) -> (f32, f32, f32, f32) {
         n @ 7..9 => (x0 as f32 + 1.18, y0 as f32 + 1.8 + (n - 7) as f32 * 0.7, h, 0.),
         9 => (x0 as f32 + 2.4, (y0 + deep) as f32 - 1.18, h, -FRAC_PI_2),
         // Nothing hangs lower here: the table is in the way.
-        _ if k == 20 => ((x0 + w) as f32 - 1.18, y0 as f32 + 3.2, 1.35, PI),
+        _ if k == 20 => ((x0 + w) as f32 - 1.18, y0 as f32 + 3.3, 1.35, PI),
         _ => (x0 as f32 + 4.35, (y0 + deep) as f32 - 1.18, 1.35, -FRAC_PI_2),
     }
 }
