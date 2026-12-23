@@ -5,7 +5,7 @@
 use crate::palette::*;
 use crate::sdf::{Model, orb};
 use crate::space::*;
-use crate::{Act, Figure, Part, Stuff, Zone, pose};
+use crate::{Act, Figure, Part, Stuff, Zone, plan, pose};
 
 /// A run is so many lengths, each so long.
 pub const LENGTHS: usize = 8;
@@ -24,6 +24,8 @@ pub struct Knot { pub at: V, pub r: f32 }
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Bead { pub at: V, pub out: V, pub thick: f32 }
 
+/// What a run is made of on the outside.
+pub fn skin(f: Figure) -> Stuff { let p = plan(f); p.slots.iter().find(|s| !s.core).map_or(Stuff::Bark, |s| s.stuff) }
 /// How thick a run is made, to the middle of its outermost strand.
 pub fn girth(f: Figure) -> f32 { match f { Figure::RootGreat => 0.12, Figure::Root => 0.075, Figure::Rootlet => 0.04, _ => 0.02 } }
 /// The run that is made nearest to so thick.
@@ -115,7 +117,7 @@ pub fn lay(f: Figure, way: &[Bead; LENGTHS + 1], parts: &mut Vec<Part>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{GRAIN, plan};
+    use crate::GRAIN;
 
     const RUNS: [Figure; 4] = [Figure::RootGreat, Figure::Root, Figure::Rootlet, Figure::Vine];
 
@@ -138,7 +140,7 @@ mod tests {
     fn it_is_bark_without_and_wood_within() {
         for f in [Figure::RootGreat, Figure::Root] {
             let p = plan(f);
-            let (skin, core): (Vec<_>, Vec<_>) = p.slots.iter().partition(|s| !s.core);
+            let (skin, core): (Vec<&crate::Slot>, Vec<&crate::Slot>) = p.slots.iter().partition(|s| !s.core);
             assert!(core.len() > 12, "{f:?} is hollow: {}", core.len());
             assert!(skin.iter().all(|s| s.stuff == Stuff::Bark) && core.iter().all(|s| s.stuff == Stuff::Wood), "{f:?}");
         }

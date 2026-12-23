@@ -10,6 +10,8 @@ use crate::ether::{Blow, Body, Cut, Grain, lean};
 use crate::map::*;
 use crate::rng::Rng;
 use crate::state::*;
+use crate::damp::Damp;
+use crate::tuning::damp::{DAMP, DRY, FULL};
 use crate::tuning::roots::*;
 use crate::tuning::{DT, EYE_H, noise};
 use gem_matter::bank::ALIGHT;
@@ -43,13 +45,17 @@ impl Run {
         for (k, b) in way.iter_mut().enumerate() {
             // The mean of the lengths on either side.
             let s = (self.sap[k.min(LENGTHS - 1)] + self.sap[k.saturating_sub(1)]) * 0.5;
-            b.thick *= if s < DAMP { 1. - SHRINKS * (1. - s / DAMP) } else { 1. + SWELLS * (s - DAMP) / (FULL - DAMP) };
+            b.thick *= Damp { wet: s, ..Damp::default() }.thick(self.stuff());
             let u = k as f32 / LENGTHS as f32;
             (b.at.0, b.at.1) = (b.at.0 + self.sway.0 * u * u, b.at.1 + self.sway.1 * u * u);
         }
         lay(self.f, &way, parts);
     }
     fn alight(&self) -> bool { self.body.hot > 0 }
+    /// What it is made of on the outside, and how length `k` of it is: all that the law of stuffs asks for.
+    fn stuff(&self) -> Stuff { gem_matter::roots::skin(self.f) }
+    pub fn damp(&self, k: usize) -> Damp { Damp { wet: self.sap[k], bad: self.bad[k], cold: self.cold[k] } }
+    fn set(&mut self, k: usize, d: Damp) { (self.sap[k], self.bad[k], self.cold[k]) = (d.wet, d.bad, d.cold); }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -118,8 +124,8 @@ impl World {
         self.roots.wake(i);
         let mut b = std::mem::take(&mut self.roots.runs[i].body);
         let r = &self.roots.runs[i];
-        let (f, at, sap, bad, cold) = (r.f, r.way[k].at, r.sap[k], r.bad[k], r.cold[k]);
-        let brittle = if cold > FROZEN { FROZEN_BITE } else if sap < DRY { DRY_BITE } else { 1. };
+        let (f, at, stuff, damp) = (r.f, r.way[k].at, r.stuff(), r.damp(k));
+        let brittle = damp.brittle(stuff);
         r.pose(&mut self.sim.pose);
         // What gets the blow is where it was aimed: the cut goes through the middle of that length.
         let mid = (r.way[k].at + r.way[k + 1].at) * 0.5;
@@ -127,22 +133,21 @@ impl World {
         let share = (damage as f32 * BITE * brittle * b.skin.len() as f32 / b.left.max(1) as f32).min(1.);
         let push = (angle.cos(), angle.sin());
         self.carve(f, &mut b, &Blow { share, cut, push, at, iron: false, built: true, apart: true, weight: damage, who: None }, |_| false);
-        if lit && sap < BURNS { let of = lengths(f); for (j, s) in plan(f).slots.iter().enumerate() { if of[s.part as usize] as usize == k && b.skin[j].held && b.skin[j].heat <= ALIGHT && j % 3 == 0 { b.light(j); } } }
+        if lit && damp.takes_fire(stuff) { let of = lengths(f); for (j, s) in plan(f).slots.iter().enumerate() { if of[s.part as usize] as usize == k && b.skin[j].held && b.skin[j].heat <= ALIGHT && j % 3 == 0 { b.light(j); } } }
         self.roots.runs[i].body = b;
-        self.root_bleeds(i, k, at, sap, bad, cold);
+        self.root_bleeds(i, k, at);
         let r = &mut self.roots.runs[i];
         if r.hangs() { r.pull = (r.pull.0 + push.0 * 1.6, r.pull.1 + push.1 * 1.6); }
         self.root_parts(i, V(push.0, push.1, 0.));
         self.noise(at.0, at.1, noise::HIT, true);
     }
     /// Water comes out where it is cut, and what was in it.
-    fn root_bleeds(&mut self, i: usize, k: usize, at: V, sap: f32, bad: f32, cold: f32) {
-        if sap < DRY || cold > FROZEN { return; }
+    fn root_bleeds(&mut self, i: usize, k: usize, at: V) {
         let r = &mut self.roots.runs[i];
+        let Some((stuff, out)) = r.damp(k).bleeds(r.stuff()) else { return };
         // A wide root holds more.
-        let much = BLEEDS * sap * (girth(r.f) * r.way[k].thick / 0.12).min(1.);
-        r.sap[k] = (sap - BLEEDS * sap).max(0.);
-        let stuff = if bad > KILLS { Stuff::Bile } else { Stuff::Sap };
+        let much = out * (girth(r.f) * r.way[k].thick / 0.12).min(1.);
+        r.sap[k] -= out;
         let to = self.within(at.0 + r_out(&self.roots.runs[i], k).0 * 0.15, at.1 + r_out(&self.roots.runs[i], k).1 * 0.15);
         self.pour(stuff, to.0, to.1, much * DROPS);
         let rgb = stuff.row().flow.map_or([200, 140, 50], |f| f.rgb);
@@ -189,7 +194,7 @@ impl World {
             let q = &mut self.roots.runs[i];
             if q.gone { continue; }
             let mut any = false;
-            for k in 0..LENGTHS { let p = q.way[k].at; if p.2 < 1.8 && (p.0 - x).hypot(p.1 - y) < r { q.cold[k] = (q.cold[k] + CHILLS * secs).min(1.); any = true; } }
+            for k in 0..LENGTHS { let p = q.way[k].at; if p.2 < 1.8 && (p.0 - x).hypot(p.1 - y) < r { let mut d = q.damp(k); d.chilled(secs); q.set(k, d); any = true; } }
             if any { self.roots.wake(i); }
         }
     }
@@ -282,21 +287,16 @@ impl World {
         let (was_sap, was_bad, was_cold) = (r.sap, r.bad, r.cold);
         for k in 0..LENGTHS {
             let joined = r.joined >> k & 1 == 1 && (k > 0 || foot);
-            let (from, bad) = if k == 0 { (wants, brings) } else { (was_sap[k - 1], was_bad[k - 1]) };
-            // Poisoned right through, it draws nothing more. Frozen, nothing runs.
-            let to = if !joined || was_bad[k] > KILLS { 0. } else { from };
-            let by = if r.cold[k] > FROZEN { 0. } else if to > r.sap[k] { RISES } else if joined && was_bad[k] <= KILLS { RISES * 0.5 } else { DRIES * (1.6 - r.sap[k]) };
-            // What dries does so at an even pace, or it would never be done.
-            r.sap[k] = if by == DRIES * (1.6 - r.sap[k]) { (r.sap[k] - DRIES * secs).max(to) } else { r.sap[k] + (to - r.sap[k]) * (by * secs).min(1.) };
-            if joined && bad > r.bad[k] && r.cold[k] <= FROZEN { r.bad[k] += (bad - r.bad[k]) * (RISES * 0.6 * secs).min(1.); } else if bad < 0.05 && r.bad[k] <= KILLS { r.bad[k] = (r.bad[k] - MENDS * secs).max(0.); }
-            r.cold[k] = (r.cold[k] - THAWS * secs).max(0.);
+            let from = if k == 0 { Damp { wet: wants, bad: brings, cold: 0. } } else { Damp { wet: was_sap[k - 1], bad: was_bad[k - 1], cold: 0. } };
+            let d = r.damp(k).passes(r.stuff(), joined.then_some(from), secs);
+            r.set(k, d);
         }
         self.root_burns(i, secs);
         self.root_heals(i);
         // What has dried right out lets go, a length at a time, and not all of them at once.
         let r = &self.roots.runs[i];
         let mut grips = r.grips;
-        for k in 0..LENGTHS { if r.sap[k] < LETS_GO * (0.4 + 0.6 * ((i * 7 + k * 3) % 5) as f32 / 4.) { grips &= !(1 << k); } }
+        for k in 0..LENGTHS { if !r.damp(k).holds(r.stuff(), ((i * 7 + k * 3) % 5) as f32 / 4.) { grips &= !(1 << k); } }
         let falls = grips != r.grips || self.root_foot(i) != foot || !foot && r.grips == 0;
         self.roots.runs[i].grips = grips;
         if falls { self.root_parts(i, V::default()); }
@@ -307,7 +307,7 @@ impl World {
         // What grows out of it feels that.
         if changed { for c in 0..self.roots.runs.len() { if self.roots.runs[c].up.is_some_and(|u| u.0 == i as u32) { self.roots.wake(c); } } }
         let r = &self.roots.runs[i];
-        let heals = !r.body.skin.is_empty() && (r.body.left as usize) < r.body.skin.len() && r.sap[0] > 0.9;
+        let heals = !r.body.skin.is_empty() && (r.body.left as usize) < r.body.skin.len() && r.damp(0).heals(r.stuff());
         !r.gone && (changed || r.alight() || heals || r.sway != (0., 0.) || self.root_by_fire(i))
     }
     fn root_by_fire(&self, i: usize) -> bool { self.fires.iter().filter(|f| f.heat > 0.35).any(|f| self.roots.runs[i].way.iter().any(|b| by_fire(b.at, f.x as f32 + 0.5, f.y as f32 + 0.5))) }
@@ -326,7 +326,8 @@ impl World {
         self.root_body(i);
         let mut b = std::mem::take(&mut self.roots.runs[i].body);
         let r = &self.roots.runs[i];
-        let (f, wet) = (r.f, r.sap);
+        let f = r.f;
+        let takes: [bool; LENGTHS] = std::array::from_fn(|k| r.damp(k).takes_fire(r.stuff()));
         let (p, of) = (plan(f), lengths(f));
         let on = |j: usize| of[p.slots[j].part as usize] as usize;
         // How much of each length is alight.
@@ -338,10 +339,10 @@ impl World {
             let s = b.skin[j];
             if !s.held { continue; }
             let k = on(j);
-            if s.heat <= ALIGHT { if by[k] && wet[k] < BURNS && self.rng().chance(0.05) { b.light(j); } continue; }
+            if s.heat <= ALIGHT { if by[k] && takes[k] && self.rng().chance(0.05) { b.light(j); } continue; }
             for q in p.near[j] {
                 let Some(o) = b.skin.get(q as usize).filter(|o| o.held && o.heat <= ALIGHT) else { continue };
-                if wet[on(q as usize)] < BURNS && self.rng().chance(SPREADS * o.stuff.row().tinder.max(0.3)) { b.light(q as usize); }
+                if takes[on(q as usize)] && self.rng().chance(SPREADS * o.stuff.row().tinder.max(0.3)) { b.light(q as usize); }
             }
             // The bark goes first, and the wood under it glows for a good while.
             if self.rng().chance(if s.stuff == Stuff::Wood { WOOD_GOES } else { BARK_GOES }) { b.drop(&p.slots[j], j); for q in p.near[j] { b.singe(q as usize, 0.4); } }
@@ -351,7 +352,7 @@ impl World {
         for k in 0..LENGTHS {
             let near = share[k].max(share[k.saturating_sub(1)]).max(share[(k + 1).min(LENGTHS - 1)]);
             let heat = if by[k] { 1f32 } else { 0. }.max((near * 2.).min(1.));
-            if heat > 0. { if r.sap[k] > BURNS { hiss = Some(r.way[k].at); } r.sap[k] = (r.sap[k] - STEAMS * heat * secs).max(0.); r.cold[k] = 0.; }
+            if heat > 0. { let mut d = r.damp(k); if d.heated(heat, secs) { hiss = Some(r.way[k].at); } r.set(k, d); }
         }
         let burns = (0..LENGTHS).find(|k| share[*k] > 0.2).map(|k| r.way[k].at);
         let fell = b.left != had;
@@ -364,7 +365,7 @@ impl World {
     /// One with all the water it can hold grows again what it has lost, from what is left outwards.
     fn root_heals(&mut self, i: usize) {
         let r = &self.roots.runs[i];
-        if r.body.skin.is_empty() || r.sap[0] < 0.9 || r.bad[0] > 0.05 || r.alight() || !self.root_foot(i) || r.body.left as usize == r.body.skin.len() { return; }
+        if r.body.skin.is_empty() || !r.damp(0).heals(r.stuff()) || r.alight() || !self.root_foot(i) || r.body.left as usize == r.body.skin.len() { return; }
         let (f, p) = (r.f, plan(r.f));
         let of = lengths(f);
         let on = |j: usize| of[p.slots[j].part as usize] as usize;

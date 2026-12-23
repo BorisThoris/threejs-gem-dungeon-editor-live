@@ -924,32 +924,14 @@ pub mod roots {
     pub const CLEARS: f32 = 1.75;
     /// A root is looked at once in so many steps, and only while something is going on in it.
     pub const LOOKS: u32 = 12;
-    /// How full of water one stands in damp earth, and in a pool; what it takes out of that for each look.
-    pub const DAMP: f32 = 0.7;
-    pub const FULL: f32 = 1.;
+    /// What one that stands in a pool takes out of it for each look.
     pub const DRINKS: f32 = 0.012;
-    /// The share of the gap that is closed in a second: of water on its way up, and of water that is lost where none comes.
-    pub const RISES: f32 = 0.5;
-    pub const DRIES: f32 = 0.028;
-    /// Below this it is dry and brittle; below that it lets go of the stone.
-    pub const DRY: f32 = 0.28;
-    pub const LETS_GO: f32 = 0.06;
-    /// How much thinner one is without water, and thicker with all it can hold.
-    pub const SHRINKS: f32 = 0.24;
-    pub const SWELLS: f32 = 0.25;
-    /// The share of a run's grains that a blow is worth for each point of its harm; how much more it is on what is dry, and
-    /// on what is frozen.
+    /// The share of a run's grains that a blow is worth for each point of its harm.
     pub const BITE: f32 = 0.075;
-    pub const DRY_BITE: f32 = 1.5;
-    pub const FROZEN_BITE: f32 = 4.;
     /// How near a line of sight has to come to one for a blade to meet it.
     pub const NEAR: f32 = 0.3;
-    /// Water that a cut lets out of a length, and cells of sap for that.
-    pub const BLEEDS: f32 = 0.35;
+    /// Cells of sap for the water that a cut lets out of a length.
     pub const DROPS: f32 = 3.;
-    /// Water that a fire beside it drives out in a second, and how dry a length has to be to burn.
-    pub const STEAMS: f32 = 0.16;
-    pub const BURNS: f32 = 0.34;
     /// How far from the middle of a burning tile, and how high, fire reaches one.
     pub const FIRE_R: f32 = 0.85;
     pub const FIRE_H: f32 = 1.3;
@@ -957,17 +939,40 @@ pub mod roots {
     pub const BARK_GOES: f32 = 0.07;
     pub const WOOD_GOES: f32 = 0.018;
     pub const SPREADS: f32 = 0.3;
-    /// Frost it takes in for each second of cold, and how fast that leaves it.
-    pub const CHILLS: f32 = 0.7;
-    pub const THAWS: f32 = 0.03;
-    pub const FROZEN: f32 = 0.5;
-    /// How bad what it drank has to be to kill it, and how much of that is gone in a second.
-    pub const KILLS: f32 = 0.45;
-    pub const MENDS: f32 = 0.01;
     /// Grains that grow again for each look on one that has all the water it can hold.
     pub const GROWS: usize = 2;
     /// A length with less of itself than this is a gap.
     pub const GAP: f32 = 0.3;
     /// Burning runs that light a place, at most.
     pub const LIGHTS: usize = 5;
+}
+/// What water does to a stuff that takes it in (see `damp`).
+pub mod damp {
+    /// How full it is in damp earth, and in a pool.
+    pub const DAMP: f32 = 0.7;
+    pub const FULL: f32 = 1.;
+    /// The share of the gap that is closed in a second where water comes; what is lost in a second where none does.
+    pub const RISES: f32 = 0.5;
+    pub const DRIES: f32 = 0.028;
+    /// Below this it is dry and brittle; below that it lets go of what it grew to.
+    pub const DRY: f32 = 0.28;
+    pub const LETS_GO: f32 = 0.06;
+    /// How much thinner it is without water, and thicker with all it can hold.
+    pub const SHRINKS: f32 = 0.24;
+    pub const SWELLS: f32 = 0.25;
+    /// How much more a blow breaks of what is dry, and of what is frozen.
+    pub const DRY_BITE: f32 = 1.5;
+    pub const FROZEN_BITE: f32 = 4.;
+    /// The share of its water that a cut lets out.
+    pub const BLEEDS: f32 = 0.35;
+    /// Water that fire drives out in a second, and how dry it has to be to burn.
+    pub const STEAMS: f32 = 0.16;
+    pub const BURNS: f32 = 0.34;
+    /// Frost it takes in for each second of cold, how fast that leaves it, and from where on it is frozen.
+    pub const CHILLS: f32 = 0.7;
+    pub const THAWS: f32 = 0.03;
+    pub const FROZEN: f32 = 0.5;
+    /// How bad what it drank has to be to kill it, and how much of that is gone in a second.
+    pub const KILLS: f32 = 0.45;
+    pub const MENDS: f32 = 0.01;
 }
