@@ -162,6 +162,12 @@ pub const THINGS: &[(ThingKind, Look)] = { use ThingKind::*; &[
     (Lamp, big("...x...|...x...|..xxx..|.x+++x.|.x+++x.|..xxx..|.......", FIRE[4])),
     (Cleat, small(".......|x..x..x|.xxxxx.|...x...|..xxx..|.......|.......", IRON[4])),
     (Boards, small("xxxxxxx|.......|xxxxxxx|.......|xxxxxxx|.......|xxxxxxx", WOOD[4])),
+    (Oak, small("..xxx..|.xxxxx.|xxxxxxx|xxxoxxx|.xxoxx.|...o...|..ooo..", MOSS[4])),
+    (Pine, small("...x...|..xxx..|.xxxxx.|..xxx..|.xxxxx.|xxxxxxx|...o...", MOSS[3])),
+    (Birch, small("...x...|..xxx..|..xxx..|..xxx..|...o...|...o...|...o...", MOSS[5])),
+    (Bush, small(".......|.......|..xxx..|.xxxxx.|xxxxxxx|xxxxxxx|.xxxxx.", MOSS[4])),
+    (Stump, small(".......|.......|.......|..ooo..|.oxxxo.|.ooooo.|.ooooo.", WOOD[4])),
+    (Log, small(".......|.......|xxxxxx.|xxxxxoo|xxxxxoo|xxxxxx.|.......", WOOD[4])),
 ] };
 const fn mob(k: MobKind, l: char, c: u32) -> (MobKind, Look) { (k, Look { letter: Some(l), ..big(ROUND_ART, c) }) }
 /// Every kind of creature, each with a letter of its own.
@@ -186,6 +192,8 @@ pub const MOBS: &[(MobKind, Look)] = { use MobKind::*; &[
     mob(Clockwork, 'F', GOLD[3]),
     mob(Slime, 'E', TEAL[5]),
     mob(Gob, 'O', TEAL[5]),
+    mob(Olm, 'A', LINEN[5]),
+    mob(Chiton, 'J', STONE[5]),
 ] };
 const DOORS: &[(DoorKind, Rgb)] = &[(DoorKind::Door, [190, 124, 56]), (DoorKind::Vault, [240, 210, 60]), (DoorKind::Crack, [170, 110, 255]), (DoorKind::Arch, [150, 146, 160])];
 const WEAK: Rgb = [255, 120, 30];

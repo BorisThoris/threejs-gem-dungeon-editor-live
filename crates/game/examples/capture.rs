@@ -157,7 +157,9 @@ impl Reel {
 ///     open (the nearest gate, in a room that has one) | hollow X Y R (the floor goes down there) | lamp X Y WX WY (and the cleat on a wall that holds it) | post X Y | boards X Y
 ///     roll NAME (films from here on) | rest (stops filming, for setting up; `roll` goes on with the same film)
 ///     move X Y to X Y P S (walks and turns there in S seconds, P the pitch) | panel [off] | lens Stuff|Zone|Heat|Bonds|Worn|Hangs|Carries|Wet|Owner|Off | shot NAME
+///     cost N (what a picture from here costs the card, over N readings)
 ///     page Paint|SetDown|Harm|Why|Bank|Scene|Cost [ROW TO] (the workbench, and one row of it turned to this; an underscore is a space) | do (what the page does, where you look) | back | stop | go (the lab's clock) | bring (the scene last kept, out of its line of text)
+///     glade|grove|above SEED (a clearing, the same with trees, the whole land) | sky HOUR CLOUD RAIN SNOW MIST WIND WARM (from here on) | lies SOAKED SNOW | bolt X Y | fell X Y A (the tree nearest to there, that way)
 ///     set calm|flashes|contrast|captions|marks|touch [off]
 fn lab(s: &mut Studio, dir: &str, text: &str) {
     use gem_core::Mode;
@@ -190,7 +192,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
                 let k = gem_core::tries::MOBS.into_iter().find(|k| format!("{k:?}") == w[1]).unwrap_or_else(|| panic!("no beast called {}", w[1]));
                 world.lab_beast(k, n(2), n(3));
                 // What is small has its own business.
-                for m in world.mobs.iter_mut().filter(|m| !matches!(m.kind, Rat | Louse | Stoat)) { m.set(Mode::Chase); m.timer = 60.; }
+                for m in world.mobs.iter_mut().filter(|m| !matches!(m.kind, Rat | Louse | Stoat | Olm | Chiton)) { m.set(Mode::Chase); m.timer = 60.; }
                 // Some are away until something brings them.
                 if let Some(m) = world.mobs.last_mut() { m.gone = false; }
             }
@@ -227,6 +229,15 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "wisp" => { world.lab_wisp(n(1), n(2)); }
             "crown" => { *world = gem_core::World::lab_crown(n(1) as u32, 0); s.game.view.yaw = world.player.face; }
             "unhang" => for z in gem_matter::Zone::ALL.into_iter().filter(|z| w[1].split(',').any(|n| n == format!("{z:?}"))) { world.lab_unhang(z); },
+            "glade" | "grove" | "above" => {
+                *world = match w[0] { "glade" => gem_core::World::lab_glade(n(1) as u32, Default::default()), "grove" => gem_core::World::lab_grove(n(1) as u32, Default::default()), _ => gem_core::World::lab_land(n(1) as u32) };
+                s.game.view.yaw = world.player.face;
+                println!("{} things, begins at {:?}", world.floor.things.len(), world.floor.start);
+            }
+            "sky" => world.sky.fix(Some(gem_core::sky::Weather { hour: n(1), cloud: n(2), rain: n(3), snow: n(4), mist: n(5), wind: n(6), warm: n(7) })),
+            "lies" => (world.sky.soaked, world.sky.lying) = (n(1), n(2)),
+            "bolt" => world.lab_bolt(n(1), n(2)),
+            "fell" => { let p = (n(1), n(2)); let i = (0..world.floor.things.len()).filter(|i| gem_core::green::is_tree(world.floor.things[*i].kind)).min_by(|a, b| { let d = |i: usize| { let t = &world.floor.things[i]; (t.x - p.0).hypot(t.y - p.1) }; d(*a).total_cmp(&d(*b)) }).expect("a tree"); world.lab_fell(i, n(3)); }
             "blade" => world.lab_blade(),
             // An edge, or what a blade is wet with; so much of something to bind; and a power, worked.
             "edge" => world.lab_edge(stuff(1)),
@@ -255,6 +266,20 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "back" => { s.game.tool(gem_ui::Tool::Back); secs = 0.02; }
             "stop" | "go" => { if s.game.held() != (w[0] == "stop") { s.game.tool(gem_ui::Tool::Hold); } secs = 0.02; }
             "ether" => { world.player.ether = 90.; world.player.charges = 0; }
+            // The card's clock is read only now and then, so it goes on until it has been read that often.
+            "cost" => {
+                let ms = |s: &Studio| s.gfx.info().split(", gpu ").nth(1).and_then(|t| t.split(' ').next()?.parse::<f32>().ok()).expect("a card that tells the time");
+                let (mut all, mut last) = (vec![], ms(s));
+                for _ in 0..n(1) as usize * 60 {
+                    s.play(1. / 60., Press::default(), Input::default());
+                    s.gfx.read_pixels();
+                    if ms(s) != last { last = ms(s); all.push(last); }
+                    if all.len() >= n(1) as usize { break; }
+                }
+                all.sort_by(f32::total_cmp);
+                assert!(!all.is_empty(), "the card told no time");
+                println!("cost: gpu median {:.3} ms, slowest tenth from {:.3} ms, of {} frames", all[all.len() / 2], all[all.len() * 9 / 10], all.len());
+            }
             "shot" => { s.play(1. / 60., Press::default(), input); s.save(&format!("{dir}/{}.png", w[1])); }
             _ => panic!("no such thing to do: {line:?}"),
         }
