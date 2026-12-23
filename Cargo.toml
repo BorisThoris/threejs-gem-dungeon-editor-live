@@ -40,6 +40,9 @@ opt-level = 3
 opt-level = 3
 codegen-units = 16
 incremental = true
+# Changed most, and in smaller pieces less of it is made again. Not for players, who get one piece: `ship` says so again below.
+[profile.release.package.gem_core]
+codegen-units = 256
 
 # What players get.
 [profile.ship]
@@ -49,6 +52,8 @@ codegen-units = 1
 incremental = false
 panic = "abort"
 strip = true
+[profile.ship.package.gem_core]
+codegen-units = 1
 
 # The web build: small first, still fast.
 [profile.web]

@@ -6,6 +6,8 @@ publish.workspace = true
 default-run = "gem_dungeon"
 
 [lib]
+# No tests in comments: looking for them costs a pass over every crate.
+doctest = false
 crate-type = ["rlib", "cdylib"]
 
 [features]
