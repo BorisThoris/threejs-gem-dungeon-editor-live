@@ -37,8 +37,11 @@ pub fn lies(seed: u32, x: i32, y: i32) -> f32 {
     (free + (h - free) * k - soft * k * (1. - k)).max(0.)
 }
 
+/// How far south of there somebody walks who will not go over the bank. The roads were there before it, and have moved.
+pub fn round(seed: u32, x: i32, y: i32) -> i32 { if y < YARD.1 + YARD.3 { return 0; } (0..6).find(|k| lies(seed, x, y + k) < 0.5).unwrap_or(0) }
+
 /// Lengths of the yard's wall that are down by so much, over so many tiles: undermined, struck, and let go by the frost.
-const WORN: [((f32, f32), f32, f32); 4] = [(SLUMP, 3.4, 1.2), ((64.5, 46.), 2.6, 0.6), ((47.5, 54.), 2.2, 0.5), ((49.5, 43.5), 1.8, 0.4)];
+const WORN: [((f32, f32), f32, f32); 4] = [(SLUMP, 2.4, 1.2), ((64.5, 46.), 2.6, 0.6), ((47.5, 54.), 2.2, 0.5), ((49.5, 43.5), 1.8, 0.4)];
 /// How much of the yard's wall is gone there, from its top down. What leans, leans more there.
 pub fn gone(x: i32, y: i32) -> f32 {
     let at = (x as f32 + 0.5, y as f32 + 0.5);

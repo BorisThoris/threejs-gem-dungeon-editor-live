@@ -323,7 +323,8 @@ impl Floor {
                 let (x, y) = (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
                 let off = (lumps(self.seed ^ 10, x as i32, y as i32, 5.) - 0.5) * 2.4;
                 for (dx, dy) in [(0., 0.), (0.6, 0.6)] {
-                    let i = self.idx(x + off + dx, y + off * 0.6 + dy);
+                    let (x, y) = (x + off + dx, y + off * 0.6 + dy);
+                    let i = self.idx(x, y + crate::earth::round(self.seed, x.floor() as i32, y.floor() as i32) as f32);
                     if self.tiles[i] == Tile::Floor && self.ceil[i] >= SKY && self.soil[i] != Soil::Built { self.soil[i] = Soil::Path; }
                 }
             }
