@@ -216,49 +216,43 @@ impl Ui {
         let bw = if tall { ctx.w - 16. } else { (ctx.w - 330.).clamp(130., 240.) };
         let mut top = r(((ctx.w - bw) / 2.).round(), if tall { 118. } else { 29. }, bw, 30.);
         if let Some(b) = &w.boss {
-            pen.line(top.top(10.), Al::Mid, "The Crown Warden", PALE, On::World);
+            pen.line(top.top(10.), Al::Mid, "The Crown Warden", PALE, On::Strip);
             bar(pen, top.top(8.), b.hp as f32 / b.max.max(1) as f32, [196, 44, 48, 255]);
             top.top(3.);
             if b.warning {
-                pen.line(top.top(10.), Al::Mid, match b.crown.by { gem_core::minds::Move::Ram => "Step aside", _ if b.outer => "Get in close", _ => "Get back" }, ORANGE, On::World);
+                pen.line(top.top(10.), Al::Mid, match b.crown.by { gem_core::minds::Move::Ram => "Step aside", _ if b.outer => "Get in close", _ => "Get back" }, ORANGE, On::Strip);
                 bar(pen, top.top(4.).pad((bw / 4.).round(), 0.), b.progress, ORANGE);
-            } else if w.mobs.iter().any(|m| m.kind == gem_core::map::MobKind::Crown && m.mode != gem_core::Mode::Dead && m.blind()) { pen.line(top.top(10.), Al::Mid, "It is listening", DIM, On::World); }
+            } else if w.mobs.iter().any(|m| m.kind == gem_core::map::MobKind::Crown && m.mode != gem_core::Mode::Dead && m.blind()) { pen.line(top.top(10.), Al::Mid, "It is listening", DIM, On::Strip); }
             top.top(4.);
         }
         if let Some(a) = &w.arena {
             let armed = w.time >= a.from;
             // What lasts for as long as its fire does has no end to show.
             let lasts = a.until == f32::MAX;
-            pen.line(top.top(10.), Al::Mid, if armed { "Walk with the gap" } else if lasts { "Fire is coming out of it" } else { "It begins to turn" }, PALE, On::World);
+            pen.line(top.top(10.), Al::Mid, if armed { "Walk with the gap" } else if lasts { "Fire is coming out of it" } else { "It begins to turn" }, PALE, On::Strip);
             if !lasts { bar(pen, top.top(6.), if armed { (a.until - w.time) / (a.until - a.from).max(0.1) } else { 1. }, ORANGE); }
             top.top(4.);
         }
         if let Some(m) = &w.memory && m.room == p.room && !m.order.is_empty() {
             let line = if m.playing { "Watch the plates".to_string() } else { format!("Plate {} of {}", (m.expect + 1).min(m.order.len()), m.order.len()) };
-            pen.line(top.top(13.), Al::Mid, &line, VIOLET, On::World);
+            pen.line(top.top(13.), Al::Mid, &line, VIOLET, On::Strip);
         }
-        // The newest line of narration, up here where no hand can cover it.
+        // One voice at a time: what is happening now, then the newest line of narration, then what there is to learn. A
+        // clock over the player's head has the place to itself, and a lesson waits for it.
         let age = w.time - w.notice_at;
-        if !w.notice.is_empty() && (0. ..6.).contains(&age) {
-            let side = aside.max(map_at.w + if touch { 40. } else { 12. });
-            let nw = if tall { ctx.w - 24. } else { (ctx.w - side * 2.).min(320.) };
-            let nh = pen.height(&w.notice, nw);
-            pen.alpha = ease(age / 0.25) * (1. - smooth((age - 5.2) / 0.8));
-            pen.para(r(((ctx.w - nw) / 2.).round(), top.y, nw, nh), Al::Mid, &w.notice, TEXT, On::World);
-            pen.alpha = 1.;
-            top.top(nh + 4.);
-        }
         let quiet = w.notice.is_empty() || !(0. ..6.).contains(&age);
+        self.hints.hold = w.boss.is_some() || w.arena.is_some() || w.memory.as_ref().is_some_and(|m| m.room == p.room && !m.order.is_empty());
         let (line, new) = self.hints.say(w, &ctx.records.learnt, ctx.records.runs, quiet, dt);
         let line = line.map(|(l, k)| (l.to_string(), k));
         let button = self.hints.button;
         if let Some(id) = new { acts.push(Action::Told(id)); }
+        // Up here, where no hand can cover it.
+        let nw = if tall { ctx.w - 24. } else { (ctx.w - aside.max(map_at.w + if touch { 40. } else { 12. }) * 2.).min(320.) };
+        let said = r(((ctx.w - nw) / 2.).round(), top.y, nw, 0.);
         if let Some((line, k)) = &line {
-            let k = *k;
-            let nw = if tall { ctx.w - 24. } else { (ctx.w - aside.max(map_at.w + if touch { 40. } else { 12. }) * 2.).min(320.) };
             let nh = pen.height(line, nw);
-            pen.alpha = k;
-            pen.para(r(((ctx.w - nw) / 2.).round(), top.y, nw, nh), Al::Mid, line, crate::matter::ETHER, On::World);
+            pen.alpha = *k;
+            pen.para(R { h: nh, ..said }, Al::Mid, line, crate::matter::ETHER, On::Strip);
             top.top(nh + 4.);
             // The button it speaks of, under it.
             if let Some(b) = button {
@@ -266,6 +260,12 @@ impl Ui {
                 if gw > 0. { bind_glyph(pen, ctx, s, b, ((ctx.w - gw) / 2.).round(), top.y, true); top.top(17.); }
             }
             pen.alpha = 1.;
+        } else if !quiet {
+            let nh = pen.height(&w.notice, nw);
+            pen.alpha = ease(age / 0.25) * (1. - smooth((age - 5.2) / 0.8));
+            pen.para(R { h: nh, ..said }, Al::Mid, &w.notice, TEXT, On::Strip);
+            pen.alpha = 1.;
+            top.top(nh + 4.);
         }
         self.hud.low = top.y;
         if s.captions { self.captions(ctx, w, pen, if tall { y.max(top.y) } else { y }, dt); }

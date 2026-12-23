@@ -144,7 +144,7 @@ impl Bot {
                 else if d < 1.4 && w.time >= p.shove_at && m.mode == Mode::Windup { i.shove = true; i.aim = Some(a); }
             } }
         }
-        if p.lives < p.max_lives && p.lives <= 2 { if let Some(k) = p.items.iter().position(|i| *i == Item::Healing && w.knows(*i)) { i.slot = k as u8 + 1; } }
+        if p.lives < p.max_lives && p.lives <= 2 { if let Some(k) = p.find(Item::Healing).filter(|_| w.knows(Item::Healing)) { i.slot = k as u8 + 1; } }
 
         // --- decide, a few times a second
         self.think += 1;
@@ -168,7 +168,7 @@ impl Bot {
         if there { match g.what {
             What::Thing(id) => { if w.prompt.as_ref().is_some_and(|q| q.ok && (q.x - g.x).abs() < 0.1 && (q.y - g.y).abs() < 0.1) { i.use_ = self.think % 6 == 0; } else if w.floor.things[id].kind != ThingKind::Stairs || d > 0.5 { to = Some((g.x, g.y)); } }
             What::Suit(_) => { if w.prompt.as_ref().is_some_and(|q| q.ok && (q.x - g.x).abs() < 0.1 && (q.y - g.y).abs() < 0.1) { i.use_ = self.think % 6 == 0; } else { to = Some((g.x, g.y)); } }
-            What::Bomb => if let Some(k) = p.items.iter().position(|i| *i == Item::Bomb) { if w.time > self.bombed && k < 9 { i.slot = k as u8 + 1; self.bombed = w.time + 4.; self.last = (p.x, p.y); } },
+            What::Bomb => if let Some(k) = p.find(Item::Bomb) { if w.time > self.bombed && k < 9 { i.slot = k as u8 + 1; self.bombed = w.time + 4.; self.last = (p.x, p.y); } },
             _ => {}
         } }
 

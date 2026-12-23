@@ -48,6 +48,7 @@ impl App {
         let k = (ui.0 / size.width as f32, ui.1 / size.height as f32);
         #[cfg(target_arch = "wasm32")]
         { let (x, y) = crate::mouse::moved(); if self.grabbed && (x, y) != (0., 0.) { self.hands.turn(x, y); } }
+        self.game.ui.finger = 40. * window.scale_factor() as f32 * k.1;
         self.hands.read_fingers(&mut self.game.ui, k);
         for t in self.hands.tools.drain(..) { self.game.tool(t); }
         let (input, mut press, look) = self.hands.take(dt, &self.game.settings);

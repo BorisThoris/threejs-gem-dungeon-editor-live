@@ -364,7 +364,7 @@ impl Ether {
                 self.send(End::World(at), glass(a.lives), Stuff { rgb, glow: 0.8, life, wait, size: 2 }, Bend { pop: [0., 0., 0.3], bend, turns: Turn::Never });
             },
             Ev::ItemGet | Ev::Key => {
-                let slot = now.world.map_or(0, |w| w.player.items.len().clamp(1, 4) - 1);
+                let slot = now.world.map_or(0, |w| { let p = &w.player; p.items.iter().rposition(|i| *i as usize == e.n as usize).map_or(0, |k| p.place(k).min(3)) });
                 let to = if e.kind == Ev::Key { a.gems } else { a.belt[slot] };
                 self.stream(26, End::World([e.x, e.y, g + 0.6]), glass(to), &BRASS, 0.12, Stuff { life: 0.5, glow: 0.8, ..BIT }, Bend { pop: [0.35; 3], bend: 0.2, turns: Turn::Never });
             }

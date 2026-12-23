@@ -30,6 +30,7 @@ fn every_screen_fits() {
         // As set up, then in high contrast on a pad, then under fingers.
         match pass { 0 => {} 1 => { sc.settings.high_contrast = true; sc.settings.captions = true; sc.device = Device::Pad; } _ => sc.device = Device::Touch }
         let mut ui = Ui::new(&atlas);
+        ui.finger = finger(h);
         let mut out = UiFrame::default();
         stage::play(&mut ui, &mut sc, w, h, &mut out, |_, _| {});
         // Only the last frame counts.
@@ -42,6 +43,29 @@ fn every_screen_fits() {
     bad.sort();
     bad.dedup();
     assert!(bad.is_empty(), "{} faults:\n{}", bad.len(), bad.join("\n"));
+}
+/// Forty of the page's own pixels, on the screens that come out at this height.
+fn finger(h: f32) -> f32 { if h < 300. { 30. } else { 40. } }
+
+/// On a phone the menus stood 15 high. What only shows something, and the racks beside the satchel, may be lower.
+#[test]
+fn every_button_is_tall_enough_for_a_finger() {
+    let (atlas, _) = stage::atlas();
+    for (w, h) in SIZES.into_iter().chain([(844., 393.), (540., 1170.)]) { for name in ["title", "choose", "seed", "options", "records", "pause", "abandon", "satchel", "naming", "crossroads", "won", "lost"] {
+        let mut sc = scene(name);
+        sc.device = Device::Touch;
+        let mut ui = Ui::new(&atlas);
+        ui.finger = finger(h);
+        let mut out = UiFrame::default();
+        stage::play(&mut ui, &mut sc, w, h, &mut out, |_, _| {});
+        let all = ui.nav.all();
+        assert!(!all.is_empty(), "{name}");
+        for (i, (id, at)) in all.iter().enumerate() {
+            let rack = name == "satchel" && (30..60).contains(id);
+            assert!(rack || at.h >= finger(h).min((h / 8.).floor()), "{name} {w}x{h}: {id} is {} high", at.h);
+            for (other, b) in &all[..i] { let o = at.and(*b); assert!(o.w <= 0. || o.h <= 0., "{name} {w}x{h}: {id} lies on {other}"); }
+        }
+    } }
 }
 fn middle(_: f32, _: f32, _: f32) -> (f32, f32) { (180., 150.) }
 fn ctx(sc: &stage::Scene, w: f32, h: f32) -> Ctx<'_> {

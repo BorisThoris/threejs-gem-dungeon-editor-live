@@ -93,14 +93,27 @@ fn nothing_goes_by_two_names() {
     }
 }
 
-/// What stands at the top right is read over any room: 4.5 to 1 at the least, with the whitest wall there is behind it.
+/// How well a line reads with the whitest wall there is behind the interface, as so much to 1.
+fn contrast(at: R, out: &UiFrame) -> f32 {
+    fn light(c: [f32; 3]) -> f32 { let l = c.map(|v| { let v = v / 255.; if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) } }); 0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2] }
+    let (mut wall, mut worst) = ([255f32; 3], f32::MAX);
+    for q in &out.quads {
+        let to = r(q.x, q.y, q.w, q.h);
+        let c = [q.color[0] as f32, q.color[1] as f32, q.color[2] as f32];
+        if q.src == [1., 1., 1., 1.] && to.and(at) == at { let a = q.color[3] as f32 / 255.; for i in 0..3 { wall[i] = wall[i] * (1. - a) + c[i] * a; } }
+        // A letter, and not its dark edge.
+        else if at.has(to.mid()) && q.color[..3] != crate::draw::INK[..3] { let (a, b) = (light(c), light(wall)); worst = worst.min((a.max(b) + 0.05) / (a.min(b) + 0.05)); }
+    }
+    worst
+}
+
+/// What stands at the top right, 4.5 to 1 at the least.
 #[test]
 fn the_mood_of_the_floor_reads_over_a_white_wall() {
-    fn light(c: [f32; 3]) -> f32 { let l = c.map(|v| { let v = v / 255.; if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) } }); 0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2] }
     let (atlas, _) = stage::atlas();
-    for (w, h) in SIZES { for name in ["hud", "hud_chased"] { for contrast in [false, true] { for heat in [0., 2., 4., 6., 8.] {
+    for (w, h) in SIZES { for name in ["hud", "hud_chased"] { for high in [false, true] { for heat in [0., 2., 4., 6., 8.] {
         let mut sc = scene(name);
-        sc.settings.high_contrast = contrast;
+        sc.settings.high_contrast = high;
         sc.settings.captions = false;
         let world = sc.world.as_mut().unwrap();
         world.heat = heat;
@@ -110,15 +123,42 @@ fn the_mood_of_the_floor_reads_over_a_white_wall() {
         ui.frame(&ctx(&sc, w, h), &mut sc.settings.clone(), &mut out);
         for s in says {
             let at = ui.log.lines.iter().find(|l| l.2 == s).unwrap_or_else(|| panic!("no line \"{s}\" at {w}x{h}")).0;
-            let (mut wall, mut worst) = ([255f32; 3], f32::MAX);
-            for q in &out.quads {
-                let to = r(q.x, q.y, q.w, q.h);
-                let c = [q.color[0] as f32, q.color[1] as f32, q.color[2] as f32];
-                if q.src == [1., 1., 1., 1.] && to.and(at) == at { let a = q.color[3] as f32 / 255.; for i in 0..3 { wall[i] = wall[i] * (1. - a) + c[i] * a; } }
-                // A letter, and not its dark edge.
-                else if at.has(to.mid()) && q.color[..3] != crate::draw::INK[..3] { let (a, b) = (light(c), light(wall)); worst = worst.min((a.max(b) + 0.05) / (a.min(b) + 0.05)); }
-            }
-            assert!((4.5..99.).contains(&worst), "\"{s}\" at {w}x{h}, high contrast {contrast}: {worst:.2} to 1");
+            let k = contrast(at, &out);
+            assert!((4.5..99.).contains(&k), "\"{s}\" at {w}x{h}, high contrast {high}: {k:.2} to 1");
         }
     } } } }
+}
+
+/// The same for whatever is said in the middle: narration, a lesson, a boss's warning, a clock. And a clock is alone there.
+#[test]
+fn what_is_said_in_the_middle_reads_over_a_white_wall_and_one_at_a_time() {
+    let (atlas, _) = stage::atlas();
+    let run = Lesson::Press(crate::Bind::Sprint);
+    for (w, h) in SIZES { for high in [false, true] { for (what, lesson) in [("notice", None), ("lesson", Some(Lesson::Armour)), ("urgent", Some(run)), ("arena", Some(run)), ("boss", Some(run))] {
+        let mut sc = scene("hud");
+        sc.settings.high_contrast = high;
+        sc.settings.captions = false;
+        sc.records.learnt = gem_core::learn::Learnt { told: vec!["aim".into()], ..Default::default() };
+        sc.records.runs = 0;
+        let world = sc.world.as_mut().unwrap();
+        world.prompt = None;
+        (world.notice, world.notice_at) = (if matches!(what, "notice" | "urgent") { "Narration goes here." } else { "" }.into(), world.time - 1.);
+        for other in stage::scenes().into_iter().filter_map(|s| s.world) {
+            if what == "arena" && let Some(a) = &other.arena { world.arena = Some(a.clone()); }
+            if what == "boss" && let Some(b) = &other.boss { world.boss = Some(b.clone()); }
+        }
+        let mut ui = Ui::new(&atlas);
+        let mut out = UiFrame::default();
+        if let Some(l) = lesson { ui.hints.raise(l); }
+        for _ in 0..2 { ui.log = Log::default(); ui.frame(&Ctx { dt: 0.5, ..ctx(&sc, w, h) }, &mut sc.settings.clone(), &mut out); }
+        // The compass is above all this, and the strip along the foot below.
+        let mid: Vec<_> = ui.log.lines.iter().filter(|l| l.0.y > 21. && l.0.y < h / 2. && (l.0.mid().0 - w / 2.).abs() < 3.).collect();
+        let text = mid.iter().map(|l| l.2.as_str()).collect::<Vec<_>>().join(" ");
+        assert_eq!([text.contains("Narration"), text.contains("Run: the"), text.contains("Armour can")], [what == "notice", what == "urgent", what == "lesson"], "{what} {w}x{h}: {text}");
+        assert!(!text.is_empty(), "{what} {w}x{h}");
+        for (at, _, s) in mid {
+            let k = contrast(*at, &out);
+            assert!((4.5..99.).contains(&k), "\"{s}\" at {w}x{h}, high contrast {high}: {k:.2} to 1");
+        }
+    } } }
 }
