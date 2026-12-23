@@ -1086,7 +1086,7 @@ impl World {
             for n in p.near[i] {
                 let cold = |n: u16| b.skin.get(n as usize).filter(|o| o.held && o.heat <= 200).map(|o| o.stuff.row().tinder);
                 // Iron does not burn, but it does not keep the fire from what is on the other side of it.
-                let n = match cold(n) { Some(t) if t == 0. => p.near[n as usize][self.sim.beat as usize / 6 % 6], _ => n };
+                let n = match cold(n) { Some(0.) => p.near[n as usize][self.sim.beat as usize / 6 % 6], _ => n };
                 let Some(t) = cold(n) else { continue };
                 if self.rng().chance(t * CATCHES) { b.light(n as usize); }
             }

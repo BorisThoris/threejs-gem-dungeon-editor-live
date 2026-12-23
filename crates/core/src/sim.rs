@@ -520,6 +520,7 @@ impl World {
         for i in 0..self.floor.things.len() {
             let t = &self.floor.things[i];
             let flame = is_alight(t);
+            let (tx, ty, hangs) = (t.x, t.y, !is_breakable(t.kind));
             if t.gone || !(flame || !shove && (is_breakable(t.kind) || lit && ether::flammable(t.kind))) { continue; }
             let (dx, dy) = (t.x - x, t.y - y);
             let a = dy.atan2(dx);
@@ -528,7 +529,7 @@ impl World {
             stopped |= !flame;
             if flame && shove { self.spill(i, a); }
             else if flame { fire = true; }
-            else if { let (tx, ty, hangs) = (t.x, t.y, !is_breakable(t.kind)); lit && (self.ignite_by(tx, ty, 0., crate::blame::Spark::You) || hangs) } {}
+            else if lit && (self.ignite_by(tx, ty, 0., crate::blame::Spark::You) || hangs) {}
             // What does not take fire is struck like anything else.
             else { let cut = self.aimed(a, thrust); self.chip(i, damage, a, cut); }
         }

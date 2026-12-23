@@ -70,4 +70,3 @@ fn grown(w: &mut World) {
     use gem_core::map::MobKind::*;
     for k in 0..12 { w.lab_beast([Rat, Rat, Louse, Stoat][k % 4], 3.5 + k as f32, 4.5); }
 }
-fn oil(w: &mut World) { for y in 0..10 { for x in 0..15 { for _ in 0..2 { w.lab_pour(Stuff::Oil, 2.5 + x as f32, 2.5 + y as f32); } } } }

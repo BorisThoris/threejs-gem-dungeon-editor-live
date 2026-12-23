@@ -19,7 +19,7 @@ pub struct Bot {
 #[derive(Clone, Copy, PartialEq, Debug)]
 struct Goal { what: What, x: f32, y: f32, near: f32 }
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum What { Thing(usize), Bomb, Wait, Plate, /// By id, in `lost`.
+enum What { Thing(usize), Bomb, Wait, /// By id, in `lost`.
     Suit(u32) }
 
 impl Bot {

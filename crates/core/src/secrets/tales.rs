@@ -70,7 +70,7 @@ impl World {
         let mut s = Scene::new(Tale::Charred, room, (0., 0.));
         for i in burnt {
             let (x, y, kind) = { let t = &mut self.floor.things[i]; t.gone = true; (t.x, t.y, t.kind) };
-            self.unblock(x, y);
+            if self.floor.things[i].solid { self.unblock(x, y); }
             if matches!(kind, ThingKind::Barrel | ThingKind::Crate) { s.stumps.push((x, y, kind == ThingKind::Crate)); }
             for d in SIDES.into_iter().chain([(0, 0)]) {
                 let c = (x.floor() as i32 + d.0, y.floor() as i32 + d.1);

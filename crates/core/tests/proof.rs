@@ -220,3 +220,12 @@ fn set_stops_a_rat_for_a_moment() {
     wait(&mut w, 5.);
     assert_ne!(w.mobs[0].mode, Mode::Stagger);
 }
+
+/// Whatever has been done to a floor before anybody comes down to it.
+#[test]
+fn what_is_solid_stands_in_the_way_on_every_floor() {
+    for s in 0..60u32 { for d in 1..=3 {
+        let w = World::lab_on(map::Floor::generate(s.wrapping_mul(0x9e37_79b1), d, map::Options::default()));
+        for t in w.floor.things.iter().filter(|t| t.solid && !t.gone) { assert!(w.floor.flags[w.floor.idx(t.x, t.y)] & SOLID != 0, "seed {s} floor {d}: {:?} at {} {}", t.kind, t.x, t.y); }
+    } }
+}
