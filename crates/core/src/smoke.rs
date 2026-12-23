@@ -166,6 +166,9 @@ impl World {
     pub fn air_of(&self, stuff: Stuff, x: f32, y: f32) -> f32 { kind_of(stuff).map_or(0., |k| self.smoke.of_kind(k, self.floor.idx(x, y))) }
     pub fn air_of_at(&self, stuff: Stuff, x: f32, y: f32, high: f32) -> f32 { kind_of(stuff).map_or(0., |k| at(k, self.air_of(stuff, x, y), high)) }
 
+    /// How much of the air over a tile does not feed a flame, 0 to 1: what hangs there and does not burn itself.
+    pub fn air_spent(&self, x: f32, y: f32) -> f32 { let i = self.floor.idx(x, y); (0..KINDS).filter(|k| airs(*k).fuel <= 0.).map(|k| self.smoke.of_kind(k, i)).sum::<f32>().min(1.) }
+
     /// So much water, in cells, went up in steam.
     pub(crate) fn gas_steam(&mut self, x: f32, y: f32, water: f32) { self.gas_pour(Stuff::Water, x, y, water * STEAM, 1.); }
 

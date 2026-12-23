@@ -58,8 +58,11 @@ fn a_scene_keeps_its_air_and_a_rubbed_out_place_has_none() {
 fn what_others_put_in_and_take_out_is_in_the_books() {
     let mut w = room();
     assert!((w.air_add(Stuff::Water, 9.5, 6.5, 2.5) - 2.5).abs() < 1e-4 && w.air_add(Stuff::Iron, 9.5, 6.5, 1.) == 0.);
-    assert!(w.air_of(Stuff::Water, 9.5, 6.5) == 1. && w.air_of_at(Stuff::Water, 9.5, 6.5, 0.7) == 1. && w.air_of_at(Stuff::Water, 9.5, 6.5, 0.) < 1.);
-    assert!((w.air_take(Stuff::Water, 9.5, 6.5, 0.4) - 0.4).abs() < 1e-5 && (w.air_take(Stuff::Water, 9.5, 6.5, 5.) - 0.6).abs() < 1e-5 && w.air_take(Stuff::Water, 9.5, 6.5, 5.) == 0.);
+    assert!(w.air_of(Stuff::Water, 9.5, 6.5) == 1. && w.air_of_at(Stuff::Water, 9.5, 6.5, 0.7) == 1.);
+    assert!((w.air_take(Stuff::Water, 9.5, 6.5, 0.4) - 0.4).abs() < 1e-5);
+    // There is less of it now, and what is left keeps off the floor.
+    assert!(w.air_of_at(Stuff::Water, 9.5, 6.5, 0.) < 0.1 && w.air_spent(9.5, 6.5) > 0.5);
+    assert!((w.air_take(Stuff::Water, 9.5, 6.5, 5.) - 0.6).abs() < 1e-5 && w.air_take(Stuff::Water, 9.5, 6.5, 5.) == 0.);
     assert!((all(&w, Stuff::Water) - 1.5).abs() < 1e-4);
     w.audit().unwrap();
 }
@@ -386,8 +389,8 @@ fn there_is_time_to_go_through_the_sump_and_to_take_what_lies_there() {
         let own = |x: f32, y: f32| w.floor.room_of(x, y) == r as i32;
         let mut tiles: Vec<(f32, f32)> = (0..w.floor.tiles.len()).filter(|&i| w.floor.room_at[i] == r as i16 && w.floor.flags[i] & SOLID == 0 && w.floor.tiles[i] == Tile::Floor).map(|i| ((i as i32 % w.floor.w) as f32 + 0.5, (i as i32 / w.floor.w) as f32 + 0.5)).step_by(9).collect();
         tiles.extend(w.floor.things.iter().filter(|t| t.kind == ThingKind::Charges && own(t.x, t.y)).map(|t| (t.x, t.y)));
-        // Slabs that give way under a foot are another matter.
-        tiles.retain(|p| !w.floor.things.iter().any(|t| t.kind == ThingKind::Flag && (t.x - p.0).hypot(t.y - p.1) < 1.6));
+        // Slabs that give way under a foot and spikes that come out of the floor are another matter.
+        tiles.retain(|p| !w.floor.things.iter().any(|t| matches!(t.kind, ThingKind::Flag | ThingKind::Spikes) && (t.x - p.0).hypot(t.y - p.1) < 1.6));
         wait(&mut w, 1.6);
         for p in tiles {
             let mut w = w.clone();
