@@ -19,7 +19,7 @@ impl Prop {
     /// As it was made, but for what has run out of it.
     pub(crate) fn make_whole(&mut self, f: Figure) { (self.body, self.hole, self.sunk, self.rests, self.speed) = (Body::of(f, true, self.body.rev), (0., 0.), 0., 0., 0.); }
     /// Too little is left of it to stand.
-    pub(crate) fn fell(&self) -> bool { self.body.left as f32 / (self.body.skin.len() as f32) < PROP_STANDS || self.body.share(Zone::Heart) < 0.2 }
+    pub(crate) fn fell(&self) -> bool { (self.body.left as f32) < self.body.skin.len() as f32 * PROP_STANDS }
     /// It rests on the lowest of what is left of it, as `parts` has it stand now. A splinter or two will not carry it.
     pub(crate) fn settle(&mut self, f: Figure, parts: &[Part]) {
         // What is in a wall does not come down with what was under it.
@@ -81,15 +81,16 @@ impl World {
         let share = (damage as f32 * match kind { ThingKind::Pillar => crate::tuning::building::PILLAR_BITE, ThingKind::Statue => crate::tuning::secrets::STATUE_BITE, ThingKind::Ore => crate::tuning::secrets::SEAM_BITE[crate::secrets::Ore::of(&self.floor.things[i]) as usize],
             ThingKind::Coffer => crate::tuning::hoard::BITE[crate::hoard::Case::of(&self.floor.things[i]) as usize],
             ThingKind::Wonder => crate::tuning::wonders::BITE, _ => PROP_BITE } * all / p.body.left.max(1) as f32).min(1.);
-        let blow = Blow { share, cut, push: (angle.cos(), angle.sin()), at: V(x, y, 0.4), iron: false, built: true, weight: 0, who: None };
+        let blow = Blow { share, cut, push: (angle.cos(), angle.sin()), at: V(x, y, 0.4), iron: false, built: true, apart: kind != ThingKind::Ore, weight: 0, who: None };
         self.carve(f, &mut p.body, &blow, |_| false);
-        p.settle(f, &self.sim.pose);
+        let fell = kind != ThingKind::Ore && { let face = yaw(stance(&self.floor.things[i]).expect("furniture").1); self.comes_apart(f, &mut p.body, face, V(angle.cos(), angle.sin(), 0.)) };
         (p.hole.0, p.hole.1) = (x - angle.cos() * 0.45, y - angle.sin() * 0.45);
         self.noise(x, y, crate::tuning::noise::HIT, true);
-        let falls = p.fell();
+        let falls = p.fell() || if kind == ThingKind::Ore { p.body.share(Zone::Heart) < 0.2 } else { fell && !self.bears(f, &p.body) && self.building.rests.iter().any(|r| r.on == crate::support::On::Thing(i)) };
         let ball = matches!(cut, Cut::Ball { .. });
         if kind == ThingKind::Ore { self.dug(i, &p.body, ball); } else if self.secrets.inside(i).is_some() || self.coffer_full(i) { self.jogs(i); }
         self.props.push(p);
+        if falls && !holds_roof(kind) { self.leaves_stump(i); }
         if falls { match kind { k if holds_roof(k) => self.give_way(i), ThingKind::Ore => self.torn_out(i, if ball { crate::tuning::secrets::BALL } else { crate::tuning::secrets::BLADE }), _ => self.smash(i) } }
     }
 

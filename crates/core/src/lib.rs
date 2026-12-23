@@ -50,6 +50,7 @@ pub mod groan;
 pub mod hoard;
 pub mod wonders;
 pub mod why;
+pub mod shards;
 
 pub use data::*;
 pub use state::*;
