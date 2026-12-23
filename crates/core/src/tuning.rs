@@ -280,7 +280,7 @@ pub mod building {
     pub const DOOR_PLANKS: usize = 5;
     pub const DOOR_BLAST: f32 = 2.4;
     pub const DOOR_BURNS: f32 = 14.;
-    pub const DOOR_BURN_EVERY: u32 = 8;
+    pub const DOOR_BURN_EVERY: u32 = 30;
     pub const DOOR_HEARD: f32 = 12.;
     pub const DOOR_FALLS_HEARD: f32 = 18.;
     /// How far up a door goes when it is open.
