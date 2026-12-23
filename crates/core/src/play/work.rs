@@ -133,19 +133,19 @@ pub(super) fn errands(h: &mut Habits, w: &World, out: &mut Vec<Errand>) {
     if h.has(Piece::Dip) && p.weapon.info().balls == 0 && p.gear.bound.coats[p.weapon as usize].is_none() && p.blade_lit_until <= w.time && calm(w, 10.) {
         // The deepest cell of each tile that has enough of it.
         let mut best: Vec<(u32, f32, f32, f32)> = vec![];
-        for c in w.pools.cells.iter().filter(|c| coats(c.stuff) && dips(w, c.stuff)) {
+        for c in w.pools.cells.iter().filter(|c| coats(c.stuff) && dips(w, c.stuff, h.has(Piece::Torch))) {
             let (x, y) = w.pools.spot(c.at);
             if far(w, x, y) > 8. { continue; }
             let id = w.floor.idx(x, y) as u32;
             match best.iter_mut().find(|b| b.0 == id) { Some(b) if b.3 >= c.deep => {} Some(b) => *b = (id, x, y, c.deep), None => best.push((id, x, y, c.deep)) }
         }
-        best.retain(|b| { let s = w.pools.at(b.1, b.2).map(|p| p.0); w.pools.on(b.1 as i32, b.2 as i32, |o| Some(o) == s) >= DIP_TAKES && !w.fires.iter().any(|f| (f.x as f32 + 0.5 - b.1).hypot(f.y as f32 + 0.5 - b.2) < 2.5) });
+        best.retain(|b| { let s = w.pools.at(b.1, b.2).map(|p| p.0); w.pools.on(b.1 as i32, b.2 as i32, |o| Some(o) == s) >= DIP_TAKES * 1.5 && !w.fires.iter().any(|f| (f.x as f32 + 0.5 - b.1).hypot(f.y as f32 + 0.5 - b.2) < 2.5) });
         best.sort_by(|a, b| far(w, a.1, a.2).total_cmp(&far(w, b.1, b.2)).then(a.0.cmp(&b.0)));
         for b in best.into_iter().take(4) { out.push(Errand { piece: Piece::Dip, id: b.0, x: b.1, y: b.2, near: 1.5, far: 7, worth: 2 }); }
     }
 }
-/// Whether a blade wet with it would do more good than harm: what eats iron is for those who wear it.
-fn dips(w: &World, s: Stuff) -> bool { meet(s, Stuff::Iron) != Some((Meet::Eat, true)) || w.mobs.iter().any(|m| lives(m) && m.armour() > 0.3 && far(w, m.x, m.y) < 14.) }
+/// Whether a blade wet with it would do any good: what eats iron is for those who wear it, and what burns wants a spark, off iron or from a player who carries fire about.
+fn dips(w: &World, s: Stuff, torch: bool) -> bool { w.mobs.iter().any(|m| lives(m) && m.armour() > 0.3 && far(w, m.x, m.y) < 16.) || torch && meet(s, Stuff::Ember) == Some((Meet::Light, true)) }
 
 fn bind_errands(h: &mut Habits, w: &World, out: &mut Vec<Errand>) {
     let p = &w.player;

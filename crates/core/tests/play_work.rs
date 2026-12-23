@@ -60,6 +60,10 @@ fn it_dips_the_blade_where_oil_lies_and_only_once() {
     let mut w = empty();
     w.lab_pour(Stuff::Oil, 9.5, 6.5);
     let mut b = Bot::with(true, &[Piece::Dip]);
+    for _ in 0..300 { let i = b.play(&w); w.step(&i); }
+    assert_eq!(w.player.gear.bound.coats[0], None, "nobody there has iron to strike a spark on");
+    idlers(&mut w, 1, true);
+    let mut b = Bot::with(true, &[Piece::Dip]);
     plays(&mut w, &mut b, 6., "dip", |w| w.player.gear.bound.coats[0].is_some_and(|c| c.stuff == Stuff::Oil));
     w.events.clear();
     for _ in 0..600 { let i = b.play(&w); w.step(&i); }
