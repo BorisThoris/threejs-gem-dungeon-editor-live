@@ -23,7 +23,8 @@ pub enum Lesson { Pieces, Lying, Light, Husk, /// Something was stopped by what 
     /// A button, the first time it is worth pressing.
     Press(Bind),
     /// A danger, where it is met.
-    Sentry, Spikes, Harrier, Crack, /// There is more than one of them.
+    Sentry, Spikes, Harrier, Crack, Bomb, /// What a power is paid with, when there is not enough of it.
+    Ether, /// There is more than one of them.
     Turns }
 
 /// Seconds a line stands; the rest between two of them; and how long one may wait for its turn before the moment is gone.
@@ -57,7 +58,7 @@ impl Lesson {
             Aim(_) => "aim",
             Press(Bind::Slot1) => "press_belt",
             Press(b) => return format!("press_{b:?}").to_lowercase(),
-            Sentry => "sentry", Spikes => "spikes", Harrier => "harrier", Crack => "crack",
+            Sentry => "sentry", Spikes => "spikes", Harrier => "harrier", Crack => "crack", Bomb => "bomb", Ether => "ether",
             Hard => "hard", Runs => "runs", Drinks => "drinks",
             Met(i) => { let (a, b, _) = MEETINGS[i]; return format!("{}+{}", a.row().name, b.row().name).replace(' ', "_"); }
         }.into()
@@ -88,17 +89,21 @@ impl Lesson {
             Spikes => "Spikes come up after that sound, into whoever stands there.",
             Harrier => "That is the Harrier. When its shadow settles on you, step aside.",
             Crack => "Where there is a draft, a wall is cracked. A bomb opens it.",
+            Bomb => "A lit bomb hurts you as well. Get well away, or put a wall between.",
+            Ether => "Powers are paid for in ether, and there is some in every piece of the dead.",
         }.into()
     }
     #[cfg(test)]
     pub fn all() -> Vec<Lesson> {
         use Lesson::*;
         const PRESSES: [Bind; 6] = [Bind::Lamp, Bind::Sprint, Bind::Bar, Bind::Shove, Bind::Slot1, Bind::NextWeapon];
-        [Pieces, Lying, Light, Husk, Armour, Dropped, Legs, Eyes, Leaks, Charge, Slick, Hard, Runs, Drinks].into_iter().chain((0..MEETINGS.len()).map(Met)).chain(Power::ALL.map(Works)).chain([Turns]).chain(PRESSES.map(Press)).chain([Aim(3), Sentry, Spikes, Harrier, Crack]).collect()
+        [Pieces, Lying, Light, Husk, Armour, Dropped, Legs, Eyes, Leaks, Charge, Slick, Hard, Runs, Drinks].into_iter().chain((0..MEETINGS.len()).map(Met)).chain(Power::ALL.map(Works)).chain([Turns]).chain(PRESSES.map(Press)).chain([Aim(3), Sentry, Spikes, Harrier, Crack, Bomb, Ether]).collect()
     }
     /// The button it speaks of, to be shown with it.
     fn button(self) -> Option<Bind> { match self { Lesson::Press(b) => Some(b), Lesson::Works(_) | Lesson::Turns => Some(Bind::Power), _ => None } }
-    fn urgent(self) -> bool { matches!(self, Lesson::Aim(_) | Lesson::Press(Bind::Sprint | Bind::Bar | Bind::Shove) | Lesson::Sentry) }
+    /// 2 for what saves a life if it is read now, 1 for what comes before narration, 0 for what can wait.
+    fn haste(self) -> u8 { match self { Lesson::Press(Bind::Sprint | Bind::Bar | Bind::Shove) | Lesson::Sentry | Lesson::Bomb => 2, Lesson::Aim(_) => 1, _ => 0 } }
+    fn urgent(self) -> bool { self.haste() > 0 }
     /// For people who have not been down often.
     fn basic(self) -> bool { matches!(self, Lesson::Aim(_) | Lesson::Pieces | Lesson::Lying | Lesson::Light | Lesson::Husk | Lesson::Press(_) | Lesson::Sentry | Lesson::Spikes | Lesson::Harrier | Lesson::Crack) }
 }
@@ -107,9 +112,13 @@ impl Lesson {
 pub struct Hints {
     /// The button that goes with the line that is up.
     pub button: Option<Bind>,
+    /// Something with a clock has the place: nothing new is said, and what was being said stops where it was.
+    pub hold: bool,
+    /// The haste of what is up, or was last.
+    haste: u8,
      said: Vec<Lesson>, due: Vec<(Lesson, f32)>, up: Option<(String, f32)>, rest: f32 }
 impl Hints {
-    pub fn raise(&mut self, l: Lesson) { if !self.said.contains(&l) { self.said.push(l); if l.urgent() { let k = self.due.iter().take_while(|d| d.0.urgent()).count(); self.due.insert(k, (l, 0.)); } else { self.due.push((l, 0.)); } } }
+    pub fn raise(&mut self, l: Lesson) { if !self.said.contains(&l) { self.said.push(l); let k = self.due.iter().take_while(|d| d.0.haste() >= l.haste()).count(); self.due.insert(k, (l, 0.)); } }
     pub fn events(&mut self, w: &World, events: &[Event]) {
         for e in events {
             if (e.x - w.player.x).hypot(e.y - w.player.y) > NEAR { continue; }
@@ -127,6 +136,9 @@ impl Hints {
                 Ev::SpikesArm if e.n == 0. => self.raise(Lesson::Spikes),
                 Ev::HarrierCome => self.raise(Lesson::Harrier),
                 Ev::Draft => self.raise(Lesson::Crack),
+                Ev::BombLit => self.raise(Lesson::Bomb),
+                // Refused for want of ether: with what it is paid, and then what it would have done.
+                Ev::Deny if e.n > 0. => { self.raise(Lesson::Ether); self.raise(Lesson::Works(w.player.craft.power)); }
                 _ => {}
             }
         }
@@ -144,13 +156,18 @@ impl Hints {
         let said = &mut self.said;
         self.due.retain_mut(|(l, t)| { *t += dt; let keeps = if l.urgent() { NOW } else { KEEPS }; if *t > keeps { said.retain(|s| s != l); } *t <= keeps });
 
+        if self.hold { return (None, None); }
+        // What is more pressing waits neither for the line that is up nor for the rest after it.
+        if self.due.first().is_some_and(|d| d.0.haste() > self.haste) { (self.up, self.rest) = (None, 0.); }
+        // Narration goes before what can wait, which then goes on where it was.
+        if !quiet && self.haste == 0 && self.up.is_some() { return (None, None); }
         if self.up.as_ref().is_some_and(|u| u.1 + dt >= STANDS) { self.up = None; self.rest = RESTS; }
         let mut new = None;
         match &mut self.up {
             Some(u) => u.1 += dt,
             None => {
                 self.rest -= dt;
-                if self.rest <= 0. && self.due.first().is_some_and(|d| quiet || d.0.urgent()) { let l = self.due.remove(0).0; self.button = l.button(); new = Some(l.id()); self.up = Some((l.line(), 0.)); }
+                if self.rest <= 0. && self.due.first().is_some_and(|d| quiet || d.0.urgent()) { let l = self.due.remove(0).0; (self.button, self.haste) = (l.button(), l.haste()); new = Some(l.id()); self.up = Some((l.line(), 0.)); }
             }
         }
         (self.up.as_ref().map(|(s, t)| (s.as_str(), ease(*t / 0.3) * (1. - smooth((*t - STANDS + 0.7) / 0.7)))), new)
@@ -260,6 +277,59 @@ mod tests {
         (w.player.x, w.player.y) = (9.5, 9.0);
         let got = raised(&mut w, 30, Input { my: -1., aim: up, ..Default::default() });
         assert!(got.contains(&Lesson::Slick), "{got:?}");
+    }
+
+    /// "Run" stood under the bar of a turning blade, and both were in the way of the other.
+    #[test]
+    fn one_voice_at_a_time() {
+        let (w, known, mut h) = (lab(), Learnt::default(), Hints::default());
+        h.raise(Lesson::Armour);
+        assert!(h.say(&w, &known, 0, true, 0.1).0.is_some());
+        // Narration comes over it, and then it goes on.
+        assert_eq!(h.say(&w, &known, 0, false, 0.1), (None, None));
+        assert!(h.say(&w, &known, 0, true, 0.1).0.is_some());
+        // What is urgent takes the place of either, but not of a clock; there it lapses.
+        h.raise(Lesson::Sentry);
+        assert_eq!(h.say(&w, &known, 0, false, 0.1).1.as_deref(), Some("sentry"));
+        assert!(h.say(&w, &known, 0, false, 0.1).0.is_some());
+        let mut h = Hints { hold: true, ..Default::default() };
+        h.raise(Lesson::Sentry);
+        for _ in 0..50 { assert_eq!(h.say(&w, &known, 0, true, 0.1), (None, None)); }
+        assert_eq!(h.waiting(), []);
+    }
+
+    /// The Warden is heard, and is there three seconds later: "Run" waited eleven for what was said first.
+    #[test]
+    fn what_saves_a_life_does_not_wait_its_turn() {
+        for first in [Lesson::Press(Bind::Lamp), Lesson::Aim(3)] { for after in [0.5, 5.5] {
+            let (w, known, mut h) = (lab(), Learnt::default(), Hints::default());
+            h.raise(first);
+            for _ in 0..(after * 60.) as u32 { h.say(&w, &known, 0, true, 1. / 60.); }
+            h.raise(Lesson::Press(Bind::Sprint));
+            assert_eq!(h.say(&w, &known, 0, true, 1. / 60.).1.as_deref(), Some("press_sprint"), "{first:?}, {after} s on");
+            // Its fellows do wait, so that it can be read.
+            h.raise(Lesson::Press(Bind::Bar));
+            for _ in 0..60 { assert_eq!(h.say(&w, &known, 0, true, 1. / 60.).1, None); }
+        } }
+    }
+
+    /// "Set takes 14 ether" said nothing to a stranger, and nobody had said that a bomb does not know whose it is.
+    #[test]
+    fn a_power_refused_and_a_bomb_lit_are_explained_once() {
+        let mut w = lab();
+        w.player.ether = 0.;
+        let (mut h, mut known) = (Hints::default(), Learnt::default());
+        for i in 0..4 { w.step(&Input { power: i == 0, ..Default::default() }); h.events(&w, &w.events); w.events.clear(); }
+        assert!(w.notice.contains("takes"), "{}", w.notice);
+        assert_eq!(h.waiting(), [Lesson::Ether, Lesson::Works(Power::Set)]);
+        assert_eq!(h.say(&w, &known, 9, false, 1. / 60.), (None, None), "not over what was just said");
+        assert_eq!(h.say(&w, &known, 9, true, 1. / 60.).1.as_deref(), Some("ether"));
+        w.player.items = vec![gem_core::data::Item::Bomb];
+        let mut h = Hints::default();
+        known.told.push("ether".into());
+        w.step(&Input { slot: 1, ..Default::default() });
+        h.events(&w, &w.events);
+        assert_eq!(h.waiting(), [Lesson::Bomb]);
     }
 
     /// A button is spoken of when it would help, and what was urgent is not said late.

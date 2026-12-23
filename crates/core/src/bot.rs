@@ -164,7 +164,7 @@ impl Bot {
                 else if d < 1.4 && w.time >= p.shove_at && m.mode == Mode::Windup { i.shove = true; i.aim = Some(a); }
             } }
         }
-        if p.lives < p.max_lives && p.lives <= 2 { if let Some(k) = p.items.iter().position(|i| *i == Item::Healing && w.knows(*i)) { i.slot = k as u8 + 1; } }
+        if p.lives < p.max_lives && p.lives <= 2 { if let Some(k) = p.find(Item::Healing).filter(|_| w.knows(Item::Healing)) { i.slot = k as u8 + 1; } }
 
         // --- decide, a few times a second
         self.think += 1;
@@ -188,7 +188,7 @@ impl Bot {
         if there { match g.what {
             What::Thing(id) => { if w.prompt.as_ref().is_some_and(|q| q.ok && (q.x - g.x).abs() < 0.1 && (q.y - g.y).abs() < 0.1) { i.use_ = self.think % 6 == 0; } else if w.floor.things[id].kind != ThingKind::Stairs || d > 0.5 { to = Some((g.x, g.y)); } }
             What::Suit(_) => { if w.prompt.as_ref().is_some_and(|q| q.ok && (q.x - g.x).abs() < 0.1 && (q.y - g.y).abs() < 0.1) { i.use_ = self.think % 6 == 0; } else { to = Some((g.x, g.y)); } }
-            What::Bomb => if let Some(k) = p.items.iter().position(|i| *i == Item::Bomb) { if w.time > self.bombed { i.slot = k as u8 + 1; self.bombed = w.time + 4.; self.last = (p.x, p.y); } },
+            What::Bomb => if let Some(k) = p.find(Item::Bomb) { if w.time > self.bombed { i.slot = k as u8 + 1; self.bombed = w.time + 4.; self.last = (p.x, p.y); } },
             What::Errand(e) => self.habits.arrived(w, &e, &mut i),
             _ => {}
         } }
@@ -276,7 +276,7 @@ impl Bot {
         if ram { let side = crate::sim::angle_gap(a, b.crown.to - 0.5) < crate::sim::angle_gap(a, b.crown.to + 0.5); a = b.crown.to + if side { -1.7 } else { 1.7 }; }
         // The nearest place to there that is not burning, not under a pillar on its way down, and not inside anything.
         let spot = |a: f32| (b.x + a.cos() * want, b.y + a.sin() * want);
-        let safe = |p: (f32, f32)| [(0., 0.), (0.2, 0.), (-0.2, 0.), (0., 0.2), (0., -0.2)].iter().all(|o| !w.burns(p.0 + o.0, p.1 + o.1)) && !crate::nav::bumps(&w.floor, p.0, p.1, PLAYER_R, &w.sim.walk) && w.building.falls.iter().all(|f| (f.x - p.0).hypot(f.y - p.1) > crate::tuning::building::ROOF_R + 0.3);
+        let safe = |p: (f32, f32)| [(0., 0.), (0.2, 0.), (-0.2, 0.), (0., 0.2), (0., -0.2)].iter().all(|o| !w.burns(p.0 + o.0, p.1 + o.1)) && !crate::nav::bumps(&w.floor, p.0, p.1, PLAYER_R, &w.sim.walk) && w.building.falls.iter().all(|f| (f.x - p.0).hypot(f.y - p.1) > crate::tuning::frame::BAY_R + 0.55);
         a = (0..24).map(|k| a + (k + 1) as f32 / 2. * 0.13 * if k % 2 == 0 { 0.8 } else { -1. }).find(|a| safe(spot(*a))).unwrap_or(a);
         let (tx, ty) = spot(a);
         let (mx, my) = (tx - p.x, ty - p.y);

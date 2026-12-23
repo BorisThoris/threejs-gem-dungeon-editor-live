@@ -162,3 +162,22 @@ fn one_run() {
     for l in said { println!("{l}"); }
     println!("{:?} by {:?} on floor {} after {:.0} s", w.phase, w.ended_by, w.depth, w.stats.seconds);
 }
+/// What comes down at the other end of the floor is no reason to lower the blade.
+#[test]
+fn a_roof_far_off_stays_nobodys_hand() {
+    let mut w = bare();
+    stands(&mut w, 4.5, 10.5);
+    comes(&mut w, 5.5, 10.5);
+    w.lab_pillar(12.5, 5.5);
+    w.lab_give(w.floor.things.iter().rposition(|t| t.kind == ThingKind::Pillar && !t.gone).expect("a pillar"));
+    let mut bot = Bot::with(true, &[Piece::Break]);
+    let (mut all, mut due) = (vec![], false);
+    for _ in 0..90 {
+        let i = bot.play(&w);
+        w.step(&i);
+        due |= !w.building.falls.is_empty();
+        all.append(&mut w.events);
+    }
+    assert!(due && !saw(&all, Ev::RoofFall), "something is on its way down, and has not come");
+    assert!(saw(&all, Ev::Swing), "and there is somebody to strike");
+}
