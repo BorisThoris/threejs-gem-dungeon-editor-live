@@ -81,7 +81,7 @@ fn laid(b: Biome) -> (Stuff, bool) {
 }
 
 /// What the walls of a biome are faced with.
-pub(crate) fn faced(b: Biome) -> Stuff { if b == Biome::Timber { Stuff::Wood } else { Stuff::Stone } }
+pub fn faced(b: Biome) -> Stuff { if b == Biome::Timber { Stuff::Wood } else { Stuff::Stone } }
 
 impl World {
     /// What is underfoot at a point.

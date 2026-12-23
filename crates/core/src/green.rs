@@ -10,7 +10,7 @@ use crate::nav::clear;
 use crate::sim::angle_gap;
 use crate::state::*;
 use crate::tuning::{DT, green::*};
-use gem_matter::{Figure, Stuff};
+use gem_matter::Stuff;
 use std::f32::consts::TAU;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Hash)]
@@ -43,13 +43,6 @@ fn lumps(seed: u32, x: f32, y: f32) -> f32 {
 pub fn is_tree(k: ThingKind) -> bool { matches!(k, ThingKind::Oak | ThingKind::Pine | ThingKind::Birch) }
 /// Everything that is a thing and grew.
 pub fn is_wood(k: ThingKind) -> bool { is_tree(k) || matches!(k, ThingKind::Bush | ThingKind::Stump | ThingKind::Log) }
-/// How much of a thing a blow takes. It is so much stuff and no more, whatever is struck: of something whose grains are bigger,
-/// or that has more of them than any furniture, that is a smaller share.
-pub(crate) fn bite(f: Figure, all: f32) -> f32 {
-    let c = gem_matter::green::coarse(f);
-    if c <= 1. { return crate::tuning::wet::PROP_BITE; }
-    crate::tuning::wet::PROP_BITE * (GROWN * BARREL / (all * c * c * c)).min(1.)
-}
 
 impl Floor {
     /// Trees, bushes and stumps where there is room for them, by dice of their own: `much` 0 to 1. `shy` says how much of a wood it is
@@ -142,7 +135,7 @@ impl World {
         wood.max(if t.high > 0.12 { GRASS_BURNS * t.high * self.dry() } else { 0. })
     }
     /// Grass does not hand on fire as readily as oil: green grass hardly at all, dry grass well enough.
-    pub(crate) fn green_slows(&self, tx: i32, ty: i32) -> f32 { if self.green.tufts.is_empty() { return 1.; } let t = self.tuft(tx as f32 + 0.5, ty as f32 + 0.5); if t.sort == Sort::Bare { 1. } else { (CATCHES.0 + CATCHES.1 * t.high) } }
+    pub(crate) fn green_slows(&self, tx: i32, ty: i32) -> f32 { if self.green.tufts.is_empty() { return 1.; } let t = self.tuft(tx as f32 + 0.5, ty as f32 + 0.5); if t.sort == Sort::Bare { 1. } else { CATCHES.0 + CATCHES.1 * t.high } }
     fn trees_on(&self, tx: i32, ty: i32) -> impl Iterator<Item = usize> + '_ { self.floor.things.iter().filter(move |t| !t.gone && is_tree(t.kind) && t.x.floor() as i32 == tx && t.y.floor() as i32 == ty).map(|t| t.id) }
     pub(crate) fn green_burnt(&mut self, tx: i32, ty: i32) {
         if self.green.tufts.is_empty() { return; }

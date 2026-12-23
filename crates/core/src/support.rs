@@ -16,7 +16,8 @@ use gem_matter::V;
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Load { Roof, /// One of the floor's things.
     Hangs(usize), /// The floor itself, on this tile.
-    Boards(usize) }
+    Boards(usize), /// The roof over this tile: it rests on nothing in the list, but on all of its `frame`.
+    Bay(usize) }
 crate::pack::pack_enum!(Load { Roof, Hangs(n), Boards(n) });
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum On { Thing(usize), /// A tile of wall, and what it has still to take before it lets go.
@@ -98,10 +99,9 @@ impl World {
     /// Looks whether anything has lost what it stood on.
     pub(crate) fn support_step(&mut self) {
         if !self.sim.beat.is_multiple_of(4) { return; }
-        for k in 0..self.building.rests.len() {
-            let r = self.building.rests[k];
+        for r in self.building.rests.clone() {
             let holds = match r.on { On::Thing(i) => !self.floor.things.get(i).is_some_and(|t| t.gone && holds_up(t.kind)), On::Wall(i, left) => !self.floor.tiles[i].open() && left > 0. };
-            if holds || self.building.falls.iter().any(|f| f.load == r.load && (r.load != Load::Roof || r.on == On::Thing(f.thing))) { continue; }
+            if holds || self.building.falls.iter().any(|f| f.load == r.load) { continue; }
             self.support_gives(r);
         }
         self.building.rests.retain(|r| match r.load { Load::Hangs(i) => self.floor.things.get(i).is_some_and(|t| !t.gone), _ => true });
@@ -112,20 +112,29 @@ impl World {
         self.building.rests.retain(|r| {
             let On::Thing(on) = r.on else { return true };
             if !f.things[on].gone { return true; }
-            match r.load { Load::Roof => {} Load::Hangs(i) => f.things[i].gone = true, Load::Boards(i) => f.ground[i] -= HOLE }
+            match r.load { Load::Roof => {} Load::Hangs(i) => f.things[i].gone = true, Load::Boards(i) => f.ground[i] -= HOLE, Load::Bay(_) => {} }
             false
         });
     }
     /// It has nothing to stand on. It says so before it goes.
     pub(crate) fn support_gives(&mut self, r: Rest) {
+        if let (Load::Roof, On::Thing(i)) = (r.load, r.on) {
+            let (x, y) = { let t = &self.floor.things[i]; (t.x, t.y) };
+            self.frame_at(self.floor.idx(x, y));
+            self.building.rests.retain(|q| *q != r);
+            self.frame_loses(i);
+            self.emit(Ev::PillarGives, x, y, ROOF_WARNS);
+            self.noise(x, y, crate::tuning::noise::HIT, true);
+            return;
+        }
         let (thing, (x, y)) = match (r.load, r.on) {
             (Load::Hangs(i), _) => (i, { let t = &self.floor.things[i]; (t.x, t.y) }),
             (_, On::Thing(i)) => (i, { let t = &self.floor.things[i]; (t.x, t.y) }),
             _ => return,
         };
-        let (warns, say) = match r.load { Load::Roof => (ROOF_WARNS, "The roof shifts. Get out from under it."), Load::Hangs(_) => (DROPS_IN, ""), Load::Boards(_) => (BOARDS_IN, "The boards are going.") };
-        self.building.falls.push(Fall { thing, x, y, at: self.time + warns, load: r.load });
-        self.emit(if r.load == Load::Roof { Ev::PillarGives } else { Ev::Creak }, x, y, warns);
+        let (warns, say) = match r.load { Load::Roof | Load::Bay(_) => return, Load::Hangs(_) => (DROPS_IN, ""), Load::Boards(_) => (BOARDS_IN, "The boards are going.") };
+        self.building.falls.push(Fall { thing, x, y, at: self.time + warns, load: r.load, loose: false });
+        self.emit(Ev::Creak, x, y, warns);
         self.noise(x, y, crate::tuning::noise::HIT, true);
         if !say.is_empty() && self.beside(x, y) { self.say(say); }
     }
@@ -134,13 +143,13 @@ impl World {
 
     /// And there it goes.
     pub(crate) fn support_lands(&mut self, f: Fall) {
-        self.building.rests.retain(|r| r.load != f.load || r.load == Load::Roof);
+        self.building.rests.retain(|r| r.load != f.load);
         match f.load {
-            Load::Roof => {}
+            Load::Roof | Load::Bay(_) => {}
             Load::Hangs(i) => {
                 if self.floor.things[i].gone { return; }
                 let lit = self.floor.things[i].kind == ThingKind::Lamp && self.floor.things[i].on;
-                self.support_crushes(f.x, f.y, LAMP_R, LAMP_HURTS, "what hung over you");
+                self.crushes(f.x, f.y, LAMP_R, LAMP_HURTS, "what hung over you");
                 self.smash(i);
                 self.rouse_about(f.x, f.y);
                 if lit { self.pour(gem_matter::Stuff::Oil, f.x, f.y, LAMP_OIL); self.ignite(f.x, f.y, 0.); }
@@ -159,17 +168,20 @@ impl World {
     }
     fn rouse_about(&mut self, x: f32, y: f32) { self.noise(x, y, crate::tuning::noise::SMASH, true); }
     /// It comes down on whoever is under it, from above.
-    fn support_crushes(&mut self, x: f32, y: f32, r: f32, damage: i32, says: &'static str) {
+    pub(crate) fn crushes(&mut self, x: f32, y: f32, r: f32, damage: i32, says: &'static str) {
         if (self.player.x - x).hypot(self.player.y - y) < r { self.hurt(says, x, y); }
         let mut mobs = std::mem::take(&mut self.mobs);
-        for m in mobs.iter_mut().filter(|m| !m.gone && m.mode != Mode::Dead && m.kind != MobKind::Warden && (m.fightable() || m.kind == MobKind::Rat) && (m.x - x).hypot(m.y - y) < r) {
-            self.wound(m, damage, (m.y - y).atan2(m.x - x), 0.2, Cut::Ball { eye: V(m.x, m.y, 2.5), dir: V(0., 0., -1.) });
+        for m in mobs.iter_mut().filter(|m| !m.gone && m.mode != Mode::Dead && (m.x - x).hypot(m.y - y) < r + if m.kind == MobKind::Crown { 1.2 } else { 0. }) {
+            let roof = damage >= crate::tuning::building::ROOF_HURTS;
+            if m.kind == MobKind::Warden { if roof { self.trap(m, false); } }
+            else if m.kind == MobKind::Crown { if roof && self.time > self.sim.buried { self.sim.buried = self.time + 2.; self.crown_buried(m); } }
+            else if m.fightable() || m.kind == MobKind::Rat { self.wound(m, damage, (m.y - y).atan2(m.x - x), 0.2, Cut::Ball { eye: V(m.x, m.y, 2.5), dir: V(0., 0., -1.) }); }
         }
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
     }
     /// Somewhere something is about to come down on.
-    pub(crate) fn overhung(&self, x: f32, y: f32) -> bool { self.building.falls.iter().any(|f| (f.x - x).hypot(f.y - y) < match f.load { Load::Roof => crate::tuning::building::ROOF_R, _ => LAMP_R }) }
+    pub(crate) fn overhung(&self, x: f32, y: f32) -> bool { self.building.falls.iter().any(|f| (f.x - x).hypot(f.y - y) < match f.load { Load::Bay(_) => 1., _ => LAMP_R }) }
 }
 impl Floor {
     /// The ground on a tile gives way by so much. Whoever has a picture of the floor is told as they are of a wall that falls.
