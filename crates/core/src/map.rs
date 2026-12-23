@@ -90,7 +90,7 @@ pub enum ThingKind {
     /// What is rooted in the open (`crate::green`). A stump's `n` is 1 if fire left it.
     Oak, Pine, Birch, Bush, Stump, Log,
     /// What people planted, and what they built to grow it by (`crate::garden`).
-    Apple, Hedge, Cabbage, Herbs, Sunflower, Beans, Trellis, Well,
+    Apple, Hedge, Cabbage, Herbs, Sunflower, Beans, Trellis, Well, Rose, Fountain, Wicket,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Goods { #[default] None, /// The nth relic the shop offers.
@@ -145,10 +145,10 @@ pub fn is_solid(k: ThingKind) -> bool {
     use ThingKind::*;
     matches!(k, Chest | Brazier | Pillar | Barrel | Crate | Urn | Statue | Table | Stand | Shopkeeper | Font | Lectern | Plinth | Forge | Anvil | Tub | Cask | Cauldron | Sac
         | Post | Oak | Pine | Birch
-        | Apple | Hedge | Well)
+        | Apple | Hedge | Well | Fountain)
 }
 pub fn is_round(k: ThingKind) -> bool { crate::green::is_tree(k) || matches!(k, ThingKind::Pillar | ThingKind::Statue | ThingKind::Barrel | ThingKind::Crate | ThingKind::Forge | ThingKind::Cask
-    | ThingKind::Post | ThingKind::Well) }
+    | ThingKind::Post | ThingKind::Well | ThingKind::Fountain) }
 /// Hangs on a wall: its place is on the wall's face, just inside the tile of floor in front of it.
 pub fn is_hung(k: ThingKind) -> bool { matches!(k, ThingKind::Torch | ThingKind::Banner | ThingKind::Shelf | ThingKind::Writing | ThingKind::Vein | ThingKind::Stairs | ThingKind::Ore
     | ThingKind::Sluice | ThingKind::Cleat) }

@@ -38,7 +38,7 @@ fn worth(f: Figure) -> f32 { match f { Figure::Warden => 5., Figure::Rat | Figur
 pub fn flammable(kind: ThingKind) -> bool { use ThingKind::*; matches!(kind, Barrel | Crate | Table | Shelf | Banner | Web | Tub | Cask | Sac | Sporecap
     | Sluice | Post | Cleat | Boards
     | Oak | Pine | Birch | Bush | Log
-    | Apple | Hedge | Cabbage | Herbs | Sunflower | Beans | Trellis) }
+    | Apple | Hedge | Cabbage | Herbs | Sunflower | Beans | Trellis | Rose | Wicket) }
 /// The same of one that stands there: the boards of an open gate are up in its frame, out of the way of any fire.
 pub(crate) fn takes_fire(t: &Thing) -> bool { flammable(t.kind) && !(t.kind == ThingKind::Sluice && t.on) }
 /// What is in one place on a body.
@@ -186,8 +186,6 @@ impl Body {
     fn singe(&mut self, i: usize, by: f32) { if let Some(s) = self.skin.get_mut(i) { s.rgb = std::array::from_fn(|c| (s.rgb[c] as f32 + ([22., 18., 17.][c] - s.rgb[c] as f32) * by) as u8); self.touch(i); } }
     /// How many grains no longer hang on the heart.
     pub(crate) fn adrift(&self, f: Figure) -> usize { let (mut a, mut b) = (Flood::default(), vec![]); self.loose(lean(f), &mut a, &mut b); b.len() }
-    /// The same, for whoever tries a new figure.
-    pub fn adrift_of(&self, f: Figure) -> usize { self.adrift(f) }
     /// What no longer hangs on the heart, in `out`.
     pub(crate) fn loose(&self, l: &Lean, f: &mut Flood, out: &mut Vec<u32>) {
         // One bit for each place that is held and not yet reached: all of a big one fits where the processor is quickest.

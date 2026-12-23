@@ -16,9 +16,9 @@ const LILAC: Ramp = &[0x2a2246, 0x46376c, 0x6b5596, 0x9779bd, 0xc3a5da, 0xecd8f0
 const ROSE: Ramp = &[0x4a1a2b, 0x8a2443, 0xc73d5c, 0xe8728a, 0xf6abb0, 0xffe0d8];
 
 /// How much bigger its grains are than those of what walks. A hedge is seen by the dozen.
-pub fn coarse(f: Figure) -> f32 { match f { Figure::Apple => 1.7, Figure::Hedge => 2., Figure::Beans | Figure::Trellis => 1.25, Figure::Well => 1.4, _ => 1.2 } }
+pub fn coarse(f: Figure) -> f32 { match f { Figure::Apple => 1.7, Figure::Hedge => 2., Figure::Beans | Figure::Trellis => 1.25, Figure::Well | Figure::Fountain => 1.4, _ => 1.2 } }
 /// See `green::sways`. What is tied to a pole hardly does.
-pub fn sways(f: Figure) -> f32 { match f { Figure::Apple => 0.006, Figure::Sunflower => 0.03, Figure::Herbs => 0.05, Figure::Beans => 0.008, _ => 0. } }
+pub fn sways(f: Figure) -> f32 { match f { Figure::Apple => 0.006, Figure::Sunflower => 0.03, Figure::Herbs => 0.05, Figure::Beans => 0.008, Figure::Rose => 0.02, _ => 0. } }
 
 fn speck(p: V) -> f32 { let s = (p.0 * 19.).sin() * (p.1 * 23. + 1.).sin() + (p.2 * 21. + p.0 * 9.).sin(); if s > 0.85 { 0.9 } else if s < -0.85 { -0.9 } else { 0. } }
 fn bark(p: V) -> f32 { if ((p.0 + p.1) * 34. + (p.2 * 14.).sin() * 2.).sin() > 0.5 { -0.8 } else { 0.2 } }
@@ -124,6 +124,30 @@ pub fn build(m: &mut Model, f: Figure) {
                 m.on(Zone::Loose).put(leafy(APPLE, -0.3 + hash2(i, 4, 4)), ball(r * 1.2, 0.09, r), v(x, 0.07, z));
                 if i % 4 != 3 { let up = 0.6 + 0.9 * hash2(i, 5, 4); m.put(plain(ROSE, up, Stuff::Leaf), orb(0.07), v(x + 0.05, 0.16, z + 0.03)).put(plain(ROSE, up + 0.9, Stuff::Leaf), orb(0.035), v(x + 0.05, 0.215, z + 0.04)); }
             }
+        }
+        Figure::Rose => {
+            m.on(Zone::Heart).limb(wood, V::default(), v(0., 0., 0.25), 0.05, 0.04);
+            for i in 0..5 {
+                let to = polar(i as f32 * TAU / 5. + 0.4, 0.24, 0.44 + 0.08 * (i % 3) as f32);
+                m.on(Zone::Torso).limb(wood, v(0., 0., 0.18), to, 0.03, 0.02);
+                m.on(Zone::Loose).put(leafy(YEW, 0.7), ball(0.2, 0.2, 0.17), to);
+                for k in 0..3 { let p = to + polar(i as f32 * 1.26 + k as f32 * 2.1, 0.13, 0.13); let up = 0.2 + 0.5 * k as f32; m.put(plain(ROSE, up, Stuff::Leaf), orb(0.07), p).put(plain(ROSE, up + 1., Stuff::Leaf), orb(0.036), p + v(0., 0., 0.05)); }
+            }
+        }
+        // Two bowls on a stalk, the upper one chipped, and moss where the water ran.
+        Figure::Fountain => {
+            let stone = plain(STONE, 0.9, Stuff::Stone).pat(|p| if (p.0 * 9.).sin() * (p.1 * 8. + 2.).sin() + (p.2 * 7.).sin() > 1.1 { -1.3 } else { 0. });
+            m.on(Zone::Heart).put(stone, Cyl(0.34, 0.12, 0.03), v(0., 0., 0.12)).join(0.05, stone, Cyl(0.15, 0.4, 0.02), v(0., 0., 0.55));
+            m.on(Zone::Torso).put(stone, Cone(0.16, 0.62, 0.13), v(0., 0., 1.0)).join(0., stone.up(0.5), Cyl(0.63, 0.04, 0.02), v(0., 0., 1.14)).cut(plain(MOSS, -0.4, Stuff::Stone), Cyl(0.53, 0.09, 0.01), v(0., 0., 1.2));
+            m.put(stone, Cyl(0.1, 0.32, 0.02), v(0., 0., 1.36));
+            m.put(stone, Cone(0.09, 0.32, 0.08), v(0., 0., 1.7)).join(0., stone.up(0.5), Cyl(0.33, 0.03, 0.015), v(0., 0., 1.79)).cut(stone.up(-1.), ball(0.16, 0.16, 0.14), v(0.3, 0.14, 1.8));
+            m.put(stone.up(0.3), ball(0.09, 0.09, 0.14), v(0., 0., 1.92));
+        }
+        // It has stood open so long that it is grown fast.
+        Figure::Wicket => {
+            let pale = plain(DRAB, 0.2, Stuff::Wood).pat(bark);
+            for i in 0..5 { let y = 0.1 + 0.17 * i as f32; m.on(if i == 0 { Zone::Heart } else { Zone::Torso }).put(pale, block(0.025, 0.055, 0.5 + 0.05 * (i as f32 * PI / 4.).sin(), 0.01), v(-0.43, y, 0.52)); }
+            for z in [0.25, 0.78] { m.on(Zone::Torso).put(pale.up(-0.5), block(0.025, 0.4, 0.04, 0.), v(-0.4, 0.44, z)); }
         }
         // A ring of stone, two posts, a roof over the rope, and water a long way down for a well: a hand under its rim.
         _ => {

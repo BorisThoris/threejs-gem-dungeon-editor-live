@@ -52,9 +52,9 @@ fn the_meadow_lies_in_drifts() {
 #[test]
 fn what_is_planted_holds_together() {
     use gem_matter::Figure::*;
-    for f in [Apple, Hedge, Cabbage, Herbs, Sunflower, Beans, Trellis, Well] {
+    for f in [Apple, Hedge, Cabbage, Herbs, Sunflower, Beans, Trellis, Well, Rose, Fountain, Wicket] {
         let p = gem_matter::plan(f);
-        let loose = Body::of(f, false, 0).adrift_of(f);
+        let loose = adrift(f);
         println!("{f:?}: {} grains, {loose} loose, {:?}", p.slots.len(), p.size);
         assert!(loose * 50 <= p.slots.len(), "{f:?}: {loose} of {} hang on nothing", p.slots.len());
         assert!(p.slots.len() < 9000, "{f:?}");
