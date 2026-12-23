@@ -342,10 +342,12 @@ impl World {
         if on(self.player.x, self.player.y) || self.mobs.iter().any(|m| !m.gone && on(m.x, m.y)) { return Err("Not with somebody standing in it.".into()); }
         let k = (y * self.floor.w + x) as usize;
         let here = |t: &Thing| !t.gone && t.x.floor() as i32 == x && t.y.floor() as i32 == y;
-        if self.floor.things.iter().any(|t| here(t) && t.kind != ThingKind::Rubble) || self.lost.iter().any(|l| on(l.at.0, l.at.1)) { return Err("Something lies in the way of it.".into()); }
+        if self.floor.things.iter().any(|t| here(t) && t.kind != ThingKind::Rubble) || self.lost.iter().any(|l| l.figure != gem_matter::Figure::Block && on(l.at.0, l.at.1)) { return Err("Something lies in the way of it.".into()); }
         self.pays(Some(Stuff::Stone), MEND_TAKES)?;
         self.sim.owing[Stuff::Stone as usize] += GAP_OWES;
         for t in &mut self.floor.things { if here(t) { t.gone = true; } }
+        // Its own stones go back into it.
+        self.lost.retain(|l| l.figure != gem_matter::Figure::Block || !on(l.at.0, l.at.1));
         let mut w = self.sim.gaps.swap_remove(i);
         w.left = WALL_STANDS * GAP_STANDS;
         self.building.weak.push(w);

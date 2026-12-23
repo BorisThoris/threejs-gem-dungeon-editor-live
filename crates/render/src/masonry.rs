@@ -7,7 +7,7 @@ use gem_core::map::Floor;
 use gem_core::masonry::{BLOCK, Wall};
 
 /// Marks a face that was inside until somebody broke it.
-const RAW: u8 = 1;
+const RAW: u8 = 254;
 
 /// `biome`: whose look it has.
 pub fn blocks(f: &Floor, w: &Wall, biome: u8, slabs: &mut Vec<Slab>) {

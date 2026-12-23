@@ -66,7 +66,7 @@ fn a_hole_is_cut_by_hand() {
         let pitch = [0f32, -0.35, -0.7, -0.95][blows % 7 % 4];
         w.step(&Input { aim, attack: true, pitch, ..Default::default() });
         go(&mut w, &Input { aim, pitch, ..Default::default() }, 0.6);
-        println!("blow {blows}: {:x?} open {} flags {} sees {}", w.floor.walls.at(7, 8).map(|b| b.held), open(&w, 7, 8), w.floor.flags[(8 * w.floor.w + 7) as usize], sees(&w));
+        if blows % 5 == 0 { println!("blow {blows}: {:x?} open {} flags {} sees {}", w.floor.walls.at(7, 8).map(|b| b.held), open(&w, 7, 8), w.floor.flags[(8 * w.floor.w + 7) as usize], sees(&w)); }
         if looked.is_none() && sees(&w) { looked = Some(blows); assert!(!open(&w, 7, 8), "seen through before it can be walked through"); }
     }
     println!("seen through after {looked:?} blows, walked through after {blows}");
@@ -179,4 +179,23 @@ fn what_it_costs() {
         (all[300], all[594], all[599], rest)
     };
     for (what, bombs, walled) in [("nothing", 0, true), ("one bomb and no wall", 1, false), ("one bomb by a wall", 1, true), ("eight and no wall", 8, false), ("eight along a wall", 8, true)] { println!("ms a step (middle, 99 in 100, worst, once it lies): {what} {:.3?}", took(bombs, walled)); }
+}
+
+#[test]
+fn zz_why_not() {
+    let mut n = [0usize; 8];
+    for s in 0..40 { for depth in 1..=FLOORS {
+        let f = Floor::generate(seed(s), depth, Options { tally: false, hoard: false });
+        let may = may_open(&f);
+        let r = f.reachable(false);
+        for y in 2..f.h - 2 { for x in 2..f.w - 2 {
+            let id = |a: i32, b: i32| ((y + b) * f.w + x + a) as usize;
+            if f.tiles[id(0, 0)] != Tile::Wall || !SIDES.iter().any(|s| f.tiles[id(s.0, s.1)].open()) { continue; }
+            let all = |g: &dyn Fn(usize) -> bool| (-1..=1).any(|b| (-1..=1).any(|a| g(id(a, b))));
+            let shut = |i: usize| f.room_at[i] >= 0 && matches!(f.rooms[f.room_at[i] as usize].kind, RoomKind::Vault | RoomKind::Secret | RoomKind::Arena | RoomKind::Trap | RoomKind::Boss);
+            n[if !may[id(0, 0)].is_nan() { 0 } else if SIDES.iter().any(|s| f.tiles[id(s.0, s.1)] == Tile::Void) { 1 } else if all(&|i| f.tiles[i] == Tile::Void) { 2 } else if all(&shut) { 3 } else if all(&|i| f.door_at[i] >= 0) { 4 } else if all(&|i| f.tiles[i].open() && !r[i] && f.flags[i] & SOLID == 0) { 5 } else { 6 }] += 1;
+        } }
+        n[7] += 1;
+    } }
+    println!("faces a floor: may {:.1}, void beside {:.1}, void at a corner {:.1}, shut room {:.1}, door {:.1}, unreached {:.1}, else {:.1}", n[0] as f32 / n[7] as f32, n[1] as f32 / n[7] as f32, n[2] as f32 / n[7] as f32, n[3] as f32 / n[7] as f32, n[4] as f32 / n[7] as f32, n[5] as f32 / n[7] as f32, n[6] as f32 / n[7] as f32);
 }

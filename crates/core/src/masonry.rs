@@ -253,8 +253,11 @@ impl World {
         let ground = self.floor.ground[i];
         let w = &mut self.floor.walls.of[n];
         for k in 0..ALL { if w.has(k) && in_the_way(w.span(k / 4), ground) { (w.sound[k], w.shove[k]) = (0., (on.0 as f32 * 2.5, on.1 as f32 * 2.5)); } }
+        // It was cracked all through: every other course of it is dust already.
+        for c in (0..COURSES).step_by(2) { if in_the_way(w.span(c), ground) { w.held &= !(15 << (c * 4)); } }
         w.busy = true;
         self.floor.walls.loose = true;
+        self.floor.walls.rev += 1;
         self.wall_roofs(n);
     }
 

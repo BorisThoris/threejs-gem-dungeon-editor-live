@@ -1,7 +1,7 @@
 // The floor itself: walls, paving, ceilings and water, one instance per rectangle, built once.
 struct In {
     @location(0) pos: vec4f, @location(1) size: vec2f, // w: height of the ground the wall stands on
-    @location(2) meta_: vec4u, // kind (0 floor, 1 ceiling, 2..5 wall facing east, south, west, north, 6 water), layer, neighbours, spare
+    @location(2) meta_: vec4u, // kind (0 floor, 1 ceiling, 2..5 wall facing east, south, west, north, 6 water), layer, neighbours, of a ceiling: 255 broken open, or 1 to 200 how much is asked of it
 }
 struct Mid {
     @builtin(position) clip: vec4f, @location(0) at: vec3f, @location(1) uv: vec2f,
@@ -48,6 +48,8 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
     }
     var at = m.at;
     let water = kind == 6u;
+    // It was inside a wall until somebody broke that: see `masonry.rs`.
+    let raw = m.meta_.w == 254u;
     if (water) { at = at + vec3f(noise(at.xy * 2.0 + time * 0.4) - 0.5, noise(at.yx * 2.3 - time * 0.33) - 0.5, 0.0) * 0.2; }
     let flat_uv = vec2f(at.x, at.y) / 8.0;
     let wall_uv = vec2f(dot(at, side) / 8.0, -(at.z - m.base) * PPU / f32(textureDimensions(wall_color).y));
@@ -84,9 +86,9 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
     } else {
         // Damp climbs from the floor.
         color *= mix(0.72, 1.0, smoothstep(0.0, 0.7, d));
-        if (m.meta_.w == 0u) { let k = broken(m.at, out_, color, n); color = k.color; n = k.n; glow *= k.whole; gloss *= k.whole; }
+        if (!raw) { let k = broken(m.at, out_, color, n); color = k.color; n = k.n; glow *= k.whole; gloss *= k.whole; }
     }
-    if (m.meta_.w != 0u) {
+    if (raw) {
         // Inside a wall: no face was ever dressed there. Pale and rough, and darker towards the edges of each stone.
         let q = floor(select(m.at.xy, vec2f(dot(m.at, side), m.at.z), wall) * GRAINS);
         let rough = noise(q * 0.37) * 0.6 + hash(q) * 0.4;
@@ -109,6 +111,12 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
             if (k > 0.0) { color = mix(color, RIME * ao, 0.55); }
         }
     }
+    // Over a hole in the roof is what the house stands under: rough, and next to black.
+    if (kind == 1u && m.meta_.w == 255u) {
+        let p = floor(m.at.xy * GRAINS);
+        color *= 0.1 + 0.22 * floor(noise(p * 0.17) * 4.0) / 4.0; gloss = 0.0; glow = 0.0;
+        n = normalize(n + vec3f(noise(p * 0.3) - 0.5, noise(p * 0.3 + 9.0) - 0.5, 0.0) * 1.6);
+    }
     color *= ao;
     if (water) {
         let q = floor(m.at.xy * PPU) / PPU * vec2f(2.1, 2.9);
@@ -122,7 +130,7 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
         gloss = 1.0; glow = 0.0;
     }
     var marked = false;
-    if (!wall && kind != 1u && m.meta_.w == 0u) {
+    if (!wall && kind != 1u && !raw) {
         let l = lying(m.at.xy, water, color, ao);
         if (l.is) {
             color = l.color; glow = l.glow; gloss = max(l.gloss, 0.06); n = normalize(mix(n, l.n, l.over)); marked = l.marked;
@@ -147,7 +155,12 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
             }
         }
     }
-    if (kind != 1u && !water && m.meta_.w == 0u) {
+    // The lens has it: each bay by what is asked of it, with the joints between them dark.
+    if (kind == 1u && m.meta_.w > 0u && m.meta_.w <= 200u) {
+        let k = f32(m.meta_.w) / 200.0;
+        color = to_linear(asked(k)) * select(0.35, 1.0, min(min(l, r), min(u, d)) > 0.04); marked = true; glow = 1.0;
+    }
+    if (kind != 1u && !water && !raw) {
         // On the floor by where it is, up a wall by what grows at its foot, as high as that is thick.
         var v = grown(m.at.xy, m.at.xy, 0.0, color, ao);
         if (wall) { v = grown(m.at.xy + out_.xy * 0.13, vec2f(dot(m.at, side), m.at.z), 0.1 + 0.36 * max(m.at.z - m.base, 0.0), color, ao); }
@@ -159,6 +172,12 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
     return o;
 }
 
+/// `ramp` in lens.rs: 0 blue, through green and yellow, 1 red.
+fn asked(k: f32) -> vec3f {
+    var s = array<vec3f, 5>(vec3f(0.14, 0.27, 0.75), vec3f(0.12, 0.67, 0.75), vec3f(0.27, 0.82, 0.31), vec3f(1.0, 0.82, 0.16), vec3f(1.0, 0.16, 0.12));
+    let u = clamp(k, 0.0, 1.0) * 4.0; let i = min(i32(u), 3);
+    return mix(s[i], s[i + 1], u - f32(i));
+}
 const RIME: vec3f = vec3f(0.2, 0.28, 0.34);
 /// In four steps, like everything that lies on stone here.
 fn steps(k: f32, dots: f32) -> f32 { return clamp(floor(clamp(k * 1.6, 0.0, 1.0) * 4.0 + dots) / 4.0, 0.0, 1.0); }

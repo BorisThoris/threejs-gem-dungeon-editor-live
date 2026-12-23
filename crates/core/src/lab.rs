@@ -112,6 +112,10 @@ impl World {
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
     }
+    /// Has the frame of the roof it holds worked out, and does nothing to it.
+    pub fn lab_frame(&mut self, i: usize) { self.frame_on(i); }
+    /// The very same thing, made of something else.
+    pub fn lab_made_of(&mut self, i: usize, s: gem_matter::Stuff) { let mut p = self.unprop(i); for k in &mut p.body.skin { k.stuff = s; } self.props.push(p); }
     /// What holds up a roof is cut through at the foot.
     pub fn lab_give(&mut self, i: usize) { self.undermined(i, None); self.give_way(i); }
     pub fn lab_break(&mut self, i: usize) { self.smash(i); }
