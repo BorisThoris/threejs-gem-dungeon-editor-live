@@ -64,3 +64,14 @@ fn numbers_no_hand_makes_do_nothing() {
         }
     }
 }
+
+/// A save that somebody has been at is refused, or is somebody who could be.
+#[test]
+fn a_save_makes_nobody_who_could_not_be() {
+    let t = World::new(5, data::Delver::ALL[0]).checkpoint().to_string();
+    for (key, to) in [("gems", "-3"), ("lives", "900"), ("max", "0"), ("seconds", "inf"), ("seconds", "NaN"), ("cycle", "4294967295"), ("weapons", "0,0,0,0,0,0,0,0,0,0,0,0,1,2,3,4,5,6"), ("relics", "1,1,1,1,1,1,1,1,1"), ("known", "2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2"), ("deeds", "0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0")] {
+        let bad = fuzz::put(&t, key, to);
+        assert_ne!(t, bad, "{key}");
+        if let Some(w) = World::resume(&bad) { check::all(&w).and(check::room(&w)).unwrap_or_else(|e| panic!("{key}={to}: {e}")); assert!(w.cycle < 100_000, "{key}={to}"); }
+    }
+}
