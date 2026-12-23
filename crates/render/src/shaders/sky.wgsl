@@ -81,7 +81,7 @@ fn opened(at: vec3f) -> f32 {
     }
     much /= 9.0;
     // Out of the light an eye still makes out that there is something in there.
-    if (roofed) { return 0.03 + 0.8 * much; }
+    if (roofed) { return 0.14 + 0.8 * much; }
     return 0.45 + 0.55 * much;
 }
 /// The sky in a direction, and what is so far off that it is only a shape against it.
