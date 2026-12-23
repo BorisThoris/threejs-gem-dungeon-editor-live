@@ -67,7 +67,7 @@ impl Hands {
         let shoving = p.act == Act::Shove;
         let low = (1. - smooth(self.up)) * 0.45 + if shoving { smooth(p.act_t / SHOVE_WINDUP) * 0.05 } else { 0. };
         let lit = p.blade_lit_until > time && !gun;
-        out.held(f, act, u, V(0., (bx + sway.0) * k, -(by + breath + sway.1 + sink) * k - low), cam, if lit { 0.3 } else { 0. }, if gun { 0. } else { p.blade_heat(time) });
+        out.held(f, act, u, V(0., (bx + sway.0) * k, -(by + breath + sway.1 + sink) * k - low), cam, if lit { 0.1 } else { 0. }, if gun { 0. } else { p.blade_heat(time) });
 
         // The lantern hangs from the other hand and swings a little behind it. A shove needs that hand.
         self.lamp += ((if p.lamp_up && !shoving && p.act != Act::Dead { p.raise.clamp(0.12, 1.) } else { 0. }) - self.lamp).clamp(-dt * 6., dt * 6.);

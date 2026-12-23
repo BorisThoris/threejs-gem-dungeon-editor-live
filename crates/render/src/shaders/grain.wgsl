@@ -61,7 +61,9 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
     let k = (heat - 100.0) / 100.0;
     let low = vec3f(204.0, 52.0, 18.0) / 255.0;
     let hot = select(mix(low, vec3f(255.0, 136.0, 40.0) / 255.0, k * 2.0 - 1.0), mix(vec3f(96.0, 22.0, 16.0) / 255.0, low, k * 2.0), k < 0.5);
-    return Hot(mix(rgb, hot, 0.4 + 0.6 * k), (30.0 + 130.0 * k) / 255.0);
+    // Its own light and dark still show in it.
+    let lit = min(0.3 + 1.4 * (rgb.r + rgb.g + rgb.b) / 3.0, 1.1);
+    return Hot(min(mix(rgb, hot * lit, 0.4 + 0.6 * k), vec3f(1.0)), (20.0 + 80.0 * k) / 255.0);
 }
 
 @vertex fn vs(@builtin(vertex_index) i: u32, v: In) -> Mid {

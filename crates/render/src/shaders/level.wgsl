@@ -183,9 +183,9 @@ fn lying(at: vec2f, water: bool, floor_: vec3f, ao: f32) -> Lying {
                 // Ice: level, still, clouded in patches, and cracked in long lines.
                 o.n = normalize(vec3f(noise(q * 0.09) - 0.5, noise(q * 0.09 + 31.0) - 0.5, 9.0));
                 let cloud = floor((0.35 + 0.5 * noise(q * 0.12 + 5.0) + 0.1 * dots) * 5.0) / 5.0;
-                o.color = mix(floor_ * vec3f(0.5, 0.62, 0.7), ink * ao, cloud * o.over);
+                o.color = mix(floor_ * vec3f(0.5, 0.62, 0.7), ink * ao * 0.6, cloud * o.over);
                 let bent = q + 9.0 * vec2f(noise(q * 0.07), noise(q * 0.07 + 17.0));
-                if (abs(noise(bent * 0.11 + 3.0) - 0.5) < 0.013) { o.color = mix(o.color, ink * 1.25 * ao, 0.7); }
+                if (abs(noise(bent * 0.11 + 3.0) - 0.5) < 0.02) { o.color = mix(o.color, ink * 1.1 * ao, 0.7); }
             }
             // It stands a little proud of the stone: a lip that catches the light, and a dark line under it.
             if (inside < 0.05) { o.color *= 0.62; } else if (inside < 0.11) { o.color = o.color * 1.5 + vec3f(0.012); }

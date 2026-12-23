@@ -49,7 +49,9 @@ pub fn acts(s: Stuff, heat: u8) -> Stuff { if heat >= SEARING { Stuff::Ember } e
 pub fn shines(rgb: [u8; 3], heat: u8) -> Option<([u8; 3], u8)> {
     let k = heat.min(ALIGHT).checked_sub(SHINES)? as f32 / (ALIGHT - SHINES) as f32;
     let (a, b, u) = if k < 0.5 { ([96., 22., 16.], [204., 52., 18.], k * 2.) } else { ([204., 52., 18.], [255., 136., 40.], k * 2. - 1.) };
-    Some((std::array::from_fn(|i| { let (was, hot) = (rgb[i] as f32, a[i] + (b[i] - a[i]) * u); (was + (hot - was) * (0.4 + 0.6 * k)) as u8 }), (30. + 130. * k) as u8))
+    // Its own light and dark still show in it.
+    let lit = (0.3 + 1.4 * rgb.iter().map(|c| *c as f32).sum::<f32>() / 765.).min(1.1);
+    Some((std::array::from_fn(|i| { let (was, hot) = (rgb[i] as f32, (a[i] + (b[i] - a[i]) * u) * lit); (was + (hot - was) * (0.4 + 0.6 * k)) as u8 }), (20. + 80. * k) as u8))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
