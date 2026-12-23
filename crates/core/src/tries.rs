@@ -30,13 +30,15 @@ pub const MOBS: [MobKind; 20] = { use MobKind::*; [Bonehand, Warden, Harrier, Ra
 /// put it at the end up there. The lab then has it.
 pub const fn listed(k: MobKind) -> usize { use MobKind::*; match k { Bonehand => 0, Warden => 1, Harrier => 2, Rat => 3, Moth => 4, Bats => 5, Toad => 6, Cutpurse => 7, Sentry => 8, Keeper => 9, Reaper => 10, Crown => 11, Wisp => 12, Husk => 13, Louse => 14, Stoat => 15, Golem => 16, Clockwork => 17, Slime => 18, Gob => 19 } }
 /// Furniture and traps that stand by themselves. Whatever belongs to a puzzle, a shop or a stair does not.
-pub const THINGS: [(ThingKind, i32); 29] = { use ThingKind::*; [
+pub const THINGS: [(ThingKind, i32); 33] = { use ThingKind::*; [
     (Barrel, 1), (Barrel, 2), (Barrel, 3), (Crate, 0), (Urn, 0), (Table, 0), (Shelf, 0), (Tub, 0), (Cask, 0), (Cauldron, 0), (Sac, 0), (Forge, 0), (Anvil, 0), (Brazier, 0),
     (Torch, 0), (Statue, 0), (Chest, 0), (Font, 0), (Bones, 0), (Rubble, 0), (Web, 0), (Mushroom, 0), (Banner, 0), (Spikes, 0), (Flag, 0), (Snare, 0), (Bomb, 0), (Charges, 6), (Sporecap, 0),
+    (Bars, 0), (Bars, 1), (Bars, 2), (Scale, 0),
 ] };
 impl Put {
     pub fn name(self) -> String {
         match self {
+            Put::Thing(ThingKind::Bars, n) => ["Bars, iron", "Bars, wood", "Bars, ice"][n.rem_euclid(3) as usize].into(),
             Put::Mob(k, clad) => format!("{k:?}{}", if clad { " in armour" } else { "" }), Put::Weak => "cracked wall".into(),
             Put::Thing(ThingKind::Barrel, n) => ["Barrel, water", "Barrel, oil", "Barrel, empty"][(n - 1).clamp(0, 2) as usize].into(), Put::Thing(k, _) => format!("{k:?}"),
         }

@@ -36,7 +36,7 @@ fn worth(f: Figure) -> f32 { match f { Figure::Warden => 5., Figure::Rat | Figur
 pub fn flammable(kind: ThingKind) -> bool { use ThingKind::*; matches!(kind, Barrel | Crate | Table | Shelf | Banner | Web | Tub | Cask | Sac | Sporecap
     | Sluice | Post | Cleat | Boards) }
 /// The same of one that stands there: the boards of an open gate are up in its frame, out of the way of any fire.
-pub(crate) fn takes_fire(t: &Thing) -> bool { flammable(t.kind) && !(t.kind == ThingKind::Sluice && t.on) }
+pub(crate) fn takes_fire(t: &Thing) -> bool { crate::cages::burns(t) && !(t.kind == ThingKind::Sluice && t.on) }
 /// What is in one place on a body.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Skin { pub rgb: [u8; 3], pub stuff: Stuff, pub held: bool, /// How hot, in the steps of `bank::degrees`: to 200 it is only that, above it is alight.

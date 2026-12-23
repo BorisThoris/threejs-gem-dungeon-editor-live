@@ -283,7 +283,7 @@ impl World {
         let room = self.floor.things[f.thing].room;
         for (dx, dy) in [(0., 0.), (1., 0.), (0., 1.), (-1., 0.), (0., -1.)] {
             let i = self.floor.idx(x + dx, y + dy);
-            if self.floor.tiles[i] == Tile::Floor && self.floor.flags[i] & SOLID == 0 && !self.floor.things.iter().any(|t| !t.gone && self.floor.idx(t.x, t.y) == i) { self.floor.add_thing(ThingKind::Rubble, x + dx, y + dy, room); }
+            if self.floor.tiles[i] == Tile::Floor && self.floor.flags[i] & SOLID == 0 && !self.floor.things.iter().any(|t| !t.gone && t.kind != ThingKind::Scale && self.floor.idx(t.x, t.y) == i) { self.floor.add_thing(ThingKind::Rubble, x + dx, y + dy, room); }
         }
     }
 

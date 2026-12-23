@@ -7,6 +7,7 @@
 pub mod anatomy;
 pub mod bank;
 pub mod breaks;
+pub mod bars;
 pub mod beings;
 pub mod bosses;
 pub mod delvers;
@@ -147,6 +148,8 @@ figures! {
 
     /// What grows in the walls: see `gem_core::secrets`.
     OreIron OreGold OreCrystal
+    /// What an alcove is shut with; a pan that goes down with `Open`; and one unit of the chain from it, away along its face.
+    CageIron CageWood CageIce Pan Chain
 }
 impl Figure {
     /// The `n`th look after this one: `Figure::Bones0.look(2)`, `Figure::DoorTimber.look(biome)`.
@@ -203,6 +206,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         Forge | Anvil | Tub | Cask | Cauldron | Sac => works::build(m, f, act, t),
         OreIron | OreGold | OreCrystal => ores::build(m, f),
         Sluice | Post | Lamp | Cleat | Boards => holds::build(m, f, act, t),
+        CageIron | CageWood | CageIce | Pan | Chain => bars::build(m, f, act, t),
         _ => props::build(m, f, act, t),
     }
 }

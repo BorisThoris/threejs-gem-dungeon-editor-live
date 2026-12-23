@@ -623,6 +623,7 @@ impl World {
         t.gone = true;
         let (x, y, room) = (t.x, t.y, t.room);
         let of = match t.kind { ThingKind::Barrel => gem_matter::Figure::Barrel, ThingKind::Crate => gem_matter::Figure::Crate, ThingKind::Table => gem_matter::Figure::Table, ThingKind::Shelf => gem_matter::Figure::Shelf, ThingKind::Tub => gem_matter::Figure::Tub, ThingKind::Cask => gem_matter::Figure::Cask, ThingKind::Sac => gem_matter::Figure::Sac, ThingKind::Sporecap => gem_matter::Figure::Sporecap, ThingKind::Lamp => gem_matter::Figure::Lamp, _ => crate::props::stance(t).map_or(gem_matter::Figure::Urn, |s| s.0) };
+        let of = if t.kind == ThingKind::Bars { crate::cages::made(t) } else { of };
         let stores = matches!(t.kind, ThingKind::Barrel | ThingKind::Crate | ThingKind::Urn);
         if t.solid { self.solidify(x, y, false); }
         self.falls_apart(i, None);
@@ -723,6 +724,7 @@ impl World {
             Key => ("Take the iron key".into(), true),
             Drop => (format!("Take {}", self.name_of(Item::from_index(t.n as usize)?)), !full),
             Chest if !t.on => ("Open the chest".into(), true),
+            Bars if crate::cages::behind(t, p.x, p.y) => ("Heave the bars up".into(), true),
             Brazier if t.on => match self.forge() { Some((what, n)) => (format!("Mend {what} in the coals ({n} ether)"), true), None => (self.offers_edge(true).unwrap_or_else(|| "Snuff the brazier".into()), true) },
             Forge if t.on => (self.offers_edge(false)?, true),
             Anvil => (self.offers_edge(false)?, true),
@@ -888,6 +890,7 @@ impl World {
                 self.say("Yours again. It kept them very clean.");
             }
             Rattle => { self.floor.things[i].gone = true; self.give(Item::Rattle); }
+            Bars => self.cage_heave(i),
             Stairs => self.descend(),
             Stand => self.buy(i),
             Shopkeeper => match self.service() {
