@@ -28,6 +28,8 @@ fn notices() -> Vec<String> {
     for i in Item::ALL { said.push(format!("It was a {}. {}", i.info().name, i.info().blurb)); }
     for r in Relic::ALL { said.push(format!("{}. {}", r.info().name, r.info().blurb)); }
     for p in Pair::ALL { for r in p.of() { said.push(format!("{} makes a pair: {}. {}", r.info().name, p.name(), p.blurb())); } }
+    // A chest with as much to name as there can be.
+    said.push("Inside: a blessed Scroll of Banishment, a cursed Potion of Swiftness, some powder, and gemstone enough for an edge.".into());
     for l in WRITINGS { said.push(format!("Scratched in the wall: \u{201c}{l}\u{201d}")); }
     said
 }

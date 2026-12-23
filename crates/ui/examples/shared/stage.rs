@@ -185,6 +185,8 @@ pub fn scenes() -> Vec<Scene> {
     let at_work = |kind: ThingKind, kept: &[(gem_matter::Stuff, u16)]| {
         let mut w = base();
         (w.player.weapon, w.player.ether) = (Weapon::Sword, 31.);
+        // Nothing but what is laid out here: whoever it is may have brought an edge, and stuff for another.
+        (w.player.craft.store, w.player.gear.bound) = Default::default();
         let (x, y) = (w.player.x + w.player.face.cos(), w.player.y + w.player.face.sin());
         for t in &mut w.floor.things { if (t.x - x).hypot(t.y - y) < 2. { t.gone = true; } }
         w.floor.add_thing(kind, x, y, 0).on = true;

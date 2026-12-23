@@ -865,10 +865,11 @@ impl World {
                 if self.player.relics.contains(&Relic::Chit) || self.band() == 2 && rng.chance(0.25) { found.push(roll_item(&mut rng, depth)); }
                 let names: Vec<String> = found.iter().map(|&i| self.name_of(i)).collect();
                 for item in found { self.give(item); }
-                let least = self.full_count().map_or(String::new(), |s| format!(" And {}, enough for an edge.", s.row().name));
+                let least = self.full_count().map(|s| s.row().name);
                 let powder = rng.int(2, 4);
                 self.add_charges(powder);
-                self.say(format!("Inside: {}, and some powder.{least}", names.join(", ")));
+                let names = names.join(", ");
+                self.say(match least { Some(s) => format!("Inside: {names}, some powder, and {s} enough for an edge."), None => format!("Inside: {names}, and some powder.") });
             }
             Brazier if t.on && self.forge().is_some() => { let (_, n) = self.forge().expect("just asked"); self.mend_at(n); }
             Brazier if t.on && self.offers_edge(true).is_some() => self.bind_edge(),
