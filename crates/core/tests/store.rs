@@ -1,0 +1,147 @@
+//! What is held back, what it does when it is let go, and that nobody is ever shut in by it.
+
+use gem_core::flow::Why;
+use gem_core::made::Made;
+use gem_core::map::*;
+use gem_core::*;
+use gem_matter::Stuff;
+
+fn seed(n: u32) -> u32 { n.wrapping_mul(0x9e37_79b1) }
+fn saw(w: &World, e: Ev) -> bool { w.events.iter().any(|x| x.kind == e) }
+fn wait(w: &mut World, s: f32) { for _ in 0..(s * 60.) as u32 { (w.player.lives, w.player.safe_until) = (9, f32::MAX); w.step(&Input { aim: Some(0.), ..Default::default() }); } w.audit().unwrap(); }
+fn gate(w: &World) -> usize { w.floor.things.iter().position(|t| t.kind == ThingKind::Sluice).expect("a gate") }
+fn quiet(what: Made) -> (World, usize) { let mut w = World::lab_room(5, what); w.mobs.clear(); let g = gate(&w); (w, g) }
+/// In front of the wheel, looking at it.
+fn at_wheel(w: &mut World, g: usize) { let t = w.floor.things[g].clone(); let o = t.out(); (w.player.x, w.player.y, w.player.face) = (t.x + o.0 * 0.8, t.y + o.1 * 0.8, (-o.1).atan2(-o.0)); (w.player.px, w.player.py) = (w.player.x, w.player.y); }
+fn balanced(w: &World) { for s in Stuff::ALL { let (is, owed) = (w.pools.all_of(s), w.pools.owed(s)); assert!((is - owed).abs() < 0.05 + owed.abs() * 0.002, "{s:?}: {is} there, {owed} in the books"); } }
+
+#[test]
+fn the_wheel_floods_the_hollow_and_it_drains() {
+    let (mut w, g) = quiet(Made::Sluice);
+    at_wheel(&mut w, g);
+    let face = w.player.face;
+    w.step(&Input { aim: Some(face), ..Default::default() });
+    assert!(w.prompt.as_ref().is_some_and(|p| p.text.contains("wheel")), "{:?}", w.prompt.as_ref().map(|p| p.text.clone()));
+    w.step(&Input { aim: Some(face), use_: true, ..Default::default() });
+    assert!(saw(&w, Ev::Flood) && w.floor.things[g].on);
+    let before = w.pools.all_of(Stuff::Water);
+    wait(&mut w, 1.);
+    assert!(w.pools.all_of(Stuff::Water) <= before + 0.1, "it says so first");
+    wait(&mut w, 24.);
+    let room = w.floor.things[g].room as i32;
+    let (mut low, mut all) = (0., 0.);
+    for c in w.pools.cells.iter().filter(|c| c.stuff == Stuff::Water) { let p = w.pools.spot(c.at); all += c.deep; if w.floor.ground_at(p.0, p.1) < -0.2 { low += c.deep; } let _ = room; }
+    assert!(all > 80. && low > all * 0.4, "{low} of {all} lies low");
+    assert!(w.stores[0].left < 1., "{} still behind it", w.stores[0].left);
+    balanced(&w);
+    wait(&mut w, 70.);
+    assert!(w.pools.all_of(Stuff::Water) < all * 0.2, "{} of {all} is left", w.pools.all_of(Stuff::Water));
+    assert_eq!(w.pools.gone(Stuff::Water, Why::Lost), 0.);
+    // Once is all there is.
+    at_wheel(&mut w, g);
+    w.step(&Input { aim: Some(face), use_: true, ..Default::default() });
+    wait(&mut w, 4.);
+    assert!(w.stores[0].left < 1.);
+}
+
+#[test]
+fn it_opens_to_a_blade_a_bomb_and_a_fire() {
+    let (mut w, g) = quiet(Made::Sluice);
+    at_wheel(&mut w, g);
+    let face = w.player.face;
+    w.equip(Weapon::Axe);
+    for k in 0..900 { w.player.lives = 9; w.player.gear = Default::default(); w.step(&Input { aim: Some(face), attack: k % 30 == 0, ..Default::default() }); if saw(&w, Ev::Flood) { break; } }
+    assert!(w.floor.things[g].on, "a blade");
+    let (mut w, g) = quiet(Made::Sluice);
+    let (x, y) = (w.floor.things[g].x, w.floor.things[g].y);
+    w.lab_bomb(x, y);
+    wait(&mut w, 5.);
+    assert!(w.floor.things[g].on, "a bomb");
+    let (mut w, g) = quiet(Made::Sluice);
+    let (x, y) = (w.floor.things[g].x, w.floor.things[g].y);
+    w.pools.cells.clear();
+    let (mut w2, _) = quiet(Made::Sluice);
+    std::mem::swap(&mut w.pools, &mut w2.pools);
+    for _ in 0..40 { w.lab_light(x, y); wait(&mut w, 1.); if w.floor.things[g].on { break; } }
+    assert!(w.floor.things[g].on, "a fire");
+}
+
+#[test]
+fn a_flood_puts_out_what_burns_in_the_hollow() {
+    let (mut w, g) = quiet(Made::Sluice);
+    let low: Vec<(f32, f32)> = (0..w.floor.tiles.len()).filter(|&i| w.floor.room_at[i] == w.floor.things[g].room as i16 && w.floor.tiles[i] == Tile::Floor && w.floor.ground[i] < -0.4 && w.floor.flags[i] & SOLID == 0).map(|i| ((i as i32 % w.floor.w) as f32 + 0.5, (i as i32 / w.floor.w) as f32 + 0.5)).collect();
+    assert!(!low.is_empty(), "there is a hollow");
+    at_wheel(&mut w, g);
+    let face = w.player.face;
+    w.step(&Input { aim: Some(face), use_: true, ..Default::default() });
+    // Tallow burns long enough for the water to have to do it.
+    let dry = { let mut d = World::lab(5); d.mobs.clear(); d.lab_pour(Stuff::Tallow, 9.5, 7.5); d.lab_light(9.5, 7.5); wait(&mut d, 1.); d.fires.len() };
+    assert!(dry > 0);
+    let (x, y) = low[low.len() / 2];
+    for _ in 0..3 { w.lab_pour(Stuff::Tallow, x, y); }
+    w.lab_light(x, y);
+    wait(&mut w, 14.);
+    assert!(saw(&w, Ev::Quench) || w.fires.is_empty(), "{} still burn", w.fires.len());
+}
+
+#[test]
+fn slag_goes_hard_where_it_is_met_and_bears_a_foot() {
+    let (mut w, g) = quiet(Made::Slagvault);
+    let tub = w.floor.things.iter().find(|t| t.kind == ThingKind::Tub && t.room == w.floor.things[g].room).cloned().expect("a tub");
+    let _ = tub;
+    w.lab_open(g);
+    wait(&mut w, 7.);
+    let hot: Vec<(f32, f32)> = w.pools.cells.iter().filter(|c| c.stuff == Stuff::Slag && c.deep > 0.4).map(|c| w.pools.spot(c.at)).collect();
+    assert!(hot.len() > 10, "{} cells of slag", hot.len());
+    let (x, y) = hot[hot.len() / 2];
+    for _ in 0..6 { w.lab_pour(Stuff::Water, x, y); }
+    let crust = w.pools.cells.iter().filter(|c| c.stuff == Stuff::Clinker).map(|c| w.pools.spot(c.at)).filter(|p| (p.0 - x).hypot(p.1 - y) < 1.).count();
+    assert!(crust >= 6, "{crust} cells of crust");
+    balanced(&w);
+}
+
+/// On every floor that has a gate, open: the way on, the shop, the key and everything else is where it could be walked to before,
+/// through nothing that sears, within a minute; no lock has been passed; and no gem has come or gone.
+#[test]
+fn the_way_on_is_never_shut_and_no_lock_is_passed() {
+    let (mut floors, mut longest, mut spilt) = (0, 0f32, 0f32);
+    for n in 0..160 { for depth in 1..=tuning::FLOORS {
+        let f = Floor::generate(seed(n), depth, Options::default());
+        let Some(m) = f.made.iter().find(|m| m.what.sinks()).cloned() else { continue };
+        floors += 1;
+        let mut w = World::lab_on(f);
+        w.mobs.clear();
+        let at = format!("seed {} depth {depth} {:?}", seed(n), m.what);
+        let was = w.floor.reachable(false);
+        let solid: Vec<bool> = w.floor.flags.iter().map(|f| f & SOLID != 0).collect();
+        let gems = w.floor.things.iter().filter(|t| t.kind == ThingKind::Gem && !t.gone).count();
+        let doors: Vec<(bool, bool)> = w.floor.doors.iter().map(|d| (d.locked, d.kind != DoorKind::Door && d.open > 0.)).collect();
+        w.floor.rooms[m.room].visited = true;
+        let g = gate(&w);
+        w.lab_open(g);
+        let mut shut_for = 0.;
+        for s in 0..60 {
+            wait(&mut w, 1.);
+            let now = w.floor.reachable(false);
+            assert!((0..was.len()).all(|i| !was[i] || now[i]), "less can be walked to; {at}");
+            // Furniture burns, and then there is floor where it stood, and no more than that.
+            assert!((0..was.len()).all(|i| was[i] || !now[i] || solid[i]), "more can be; {at}");
+            assert!(w.floor.opened.is_empty() && doors == w.floor.doors.iter().map(|d| (d.locked, d.kind != DoorKind::Door && d.open > 0.)).collect::<Vec<_>>(), "{at}");
+            for d in w.floor.doors.iter().filter(|d| d.kind != DoorKind::Door && d.open == 0.) { for (x, y) in d.tiles() { assert_eq!(w.pools.on(x, y, |_| true), 0., "through a {:?}; {at}", d.kind); } }
+            // With what sears for a wall.
+            let sears: Vec<bool> = (0..was.len() as i32).map(|i| { let (x, y) = (i % w.floor.w, i / w.floor.w); w.pools.on(x, y, gem_matter::bank::sears) > 0.35 || w.fires.iter().any(|f| (f.x, f.y) == (x, y)) }).collect();
+            let mut seen = vec![false; was.len()];
+            let mut q = vec![w.floor.idx(w.floor.start.0, w.floor.start.1)];
+            seen[q[0]] = true;
+            while let Some(i) = q.pop() { for d in [1, -1, w.floor.w, -w.floor.w] { let j = (i as i32 + d) as usize; if !seen[j] && was[j] && !sears[j] { seen[j] = true; q.push(j); } } }
+            if !seen[w.floor.idx(w.floor.exit.0, w.floor.exit.1)] { shut_for = s as f32 + 1.; }
+        }
+        assert!(shut_for < 45., "the stair is behind it for {shut_for} s; {at}");
+        longest = longest.max(shut_for);
+        spilt = spilt.max(w.pools.gone(if m.what == Made::Sluice { Stuff::Water } else { Stuff::Slag }, Why::Lost));
+        assert_eq!(gems, w.floor.things.iter().filter(|t| t.kind == ThingKind::Gem && !t.gone).count(), "{at}");
+        balanced(&w);
+    } }
+    println!("{floors} floors; the stair was behind something hot for {longest} s at the most");
+    assert!(floors > 20 && spilt < 1., "{floors} floors, {spilt} lost");
+}

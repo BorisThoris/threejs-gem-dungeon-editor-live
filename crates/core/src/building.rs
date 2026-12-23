@@ -8,6 +8,7 @@ use crate::rng::Rng;
 use crate::state::*;
 use crate::tuning::{EYE_H, building::*};
 use crate::ether::Cut;
+use crate::support::{Load, On, Rest, rests};
 use gem_matter::{Figure, Stuff, V};
 
 /// The four faces of a wall, by the way they look out: east, south, west, north.
@@ -24,18 +25,19 @@ pub struct Marked { pub x: i32, pub y: i32, pub chips: Vec<Chip> }
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Weak { pub x: i32, pub y: i32, pub room: i16, pub ground: f32, pub left: f32 }
 
-/// What a pillar held up, on its way: which thing it is, and the world time when it lands.
+/// What has lost its hold, on its way: which thing that has to do with, and the world time when it lands.
 #[derive(Clone, Copy, Debug)]
-pub struct Fall { pub thing: usize, pub x: f32, pub y: f32, pub at: f32 }
+pub struct Fall { pub thing: usize, pub x: f32, pub y: f32, pub at: f32, pub load: Load }
 
 #[derive(Default)]
 pub struct Building {
     pub marked: Vec<Marked>, pub weak: Vec<Weak>, pub falls: Vec<Fall>, /// Doors that have been hit or have been alight.
     pub leaves: Vec<crate::doors::Leaf>, /// Goes up with every mark, for whoever draws them.
-    pub rev: u32, next: usize,
+    pub rev: u32, next: usize, /// What rests on what: see `support`.
+    pub rests: Vec<Rest>,
 }
 impl Building {
-    pub(crate) fn of(f: &Floor, rev: u32) -> Building { Building { marked: vec![], weak: weak_spots(f), falls: vec![], leaves: vec![], rev: rev + 1, next: 0 } }
+    pub(crate) fn of(f: &Floor, rev: u32) -> Building { Building { marked: vec![], weak: weak_spots(f), falls: vec![], leaves: vec![], rev: rev + 1, next: 0, rests: rests(f) } }
     pub fn weak_at(&self, x: i32, y: i32) -> Option<&Weak> { self.weak.iter().find(|w| (w.x, w.y) == (x, y)) }
 
     /// Another mark on a tile of wall. One in an old one makes that deeper; the longest untouched wall makes room for a new one.
@@ -161,7 +163,7 @@ impl World {
         let (x, y, face) = (self.player.x, self.player.y, self.player.face);
         let far = nav::ray(&self.floor, x, y, face, reach + PILLAR_R);
         let along = |t: &Thing| { let (dx, dy) = (t.x - x, t.y - y); let k = dx * face.cos() + dy * face.sin(); (k > 0. && k < far && (dx * face.sin() - dy * face.cos()).abs() < PILLAR_R).then_some(k) };
-        if let Some((i, _)) = self.floor.things.iter().enumerate().filter(|(_, t)| !t.gone && t.kind == ThingKind::Pillar).filter_map(|(i, t)| Some((i, along(t)?))).min_by(|a, b| a.1.total_cmp(&b.1)) {
+        if let Some((i, _)) = self.floor.things.iter().enumerate().filter(|(_, t)| !t.gone && crate::support::bears(t.kind)).filter_map(|(i, t)| Some((i, along(t)?))).min_by(|a, b| a.1.total_cmp(&b.1)) {
             let cut = self.aimed(face, thrust);
             self.chip(i, damage, face, cut);
             return true;
@@ -206,6 +208,7 @@ impl World {
     /// A wall that is cracked through takes harm, and comes down when it has had enough; what is over goes `on` into the
     /// next. Sound stone does not care.
     fn strain(&mut self, x: i32, y: i32, on: (i32, i32), force: f32) {
+        self.support_shaken((y * self.floor.w + x) as usize, force);
         let Some(k) = self.building.weak.iter().position(|w| (w.x, w.y) == (x, y)) else { return };
         self.building.weak[k].left -= force;
         if self.building.weak[k].left > 0. { return; }
@@ -227,22 +230,21 @@ impl World {
     pub(crate) fn give_way(&mut self, i: usize) {
         let t = &self.floor.things[i];
         if t.gone || self.building.falls.iter().any(|f| f.thing == i) { return; }
-        let (x, y) = (t.x, t.y);
-        self.building.falls.push(Fall { thing: i, x, y, at: self.time + ROOF_WARNS });
-        self.emit(Ev::PillarGives, x, y, ROOF_WARNS);
-        self.noise(x, y, crate::tuning::noise::HIT, true);
-        self.say("The roof shifts. Get out from under it.");
+        self.support_gives(Rest { load: Load::Roof, on: On::Thing(i) });
     }
 
     /// What is on its way down trickles first, and then is there.
     pub(crate) fn building_step(&mut self) {
         if self.building.falls.is_empty() { return; }
         for f in std::mem::take(&mut self.building.falls) {
+            if self.time >= f.at && f.load != Load::Roof { self.support_lands(f); continue; }
+            if self.time < f.at && f.load != Load::Roof { self.building.falls.push(f); continue; }
             if self.time < f.at { self.building.falls.push(f); self.rain(f.x, f.y, ROOF_R * 0.8, self.floor.ceil_at(f.x, f.y), 2); } else { self.roof(f); }
         }
     }
     fn roof(&mut self, f: Fall) {
         let (x, y) = (f.x, f.y);
+        self.building.rests.retain(|r| r.on != On::Thing(f.thing));
         self.floor.things[f.thing].gone = true;
         self.unblock(x, y);
         self.emit(Ev::RoofFall, x, y, ROOF_R);

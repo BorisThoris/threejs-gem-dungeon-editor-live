@@ -60,6 +60,7 @@ pub fn sculpt(p: &mut Plot, rng: &mut Rng) {
         // Rings about whatever the room is for.
         let ring = |i: usize| heart.map_or(99, |c| (i as i32 % f.w - c.0).abs().max((i as i32 / f.w - c.1).abs()));
         let lie = if hall { *rng.pick(&[Lie::Well, Lie::Well, Lie::Well, Lie::Mound]) } else { *rng.pick(&[Lie::Level, Lie::Well, Lie::Mound, Lie::Stage, Lie::Stage, Lie::Drop]) };
+        let lie = if f.made_of(r).is_some_and(|m| m.sinks()) { Lie::Well } else { lie };
         for &i in &all {
             let (rim, deep) = (rim[i], deep[i]);
             q[i] = match kind {

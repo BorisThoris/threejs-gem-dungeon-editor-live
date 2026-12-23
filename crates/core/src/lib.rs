@@ -9,6 +9,7 @@ pub mod doors;
 pub mod ether;
 mod heat;
 pub mod map;
+pub mod events;
 pub mod flow;
 pub mod gear;
 pub mod inspect;
@@ -25,6 +26,8 @@ pub mod salvage;
 mod save;
 pub mod sim;
 pub mod state;
+pub mod store;
+pub mod support;
 pub mod tuning;
 pub mod wet;
 

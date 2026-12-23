@@ -114,7 +114,8 @@ pub struct World {
     /// Pieces of creatures that belong to nobody yet, and what is burning.
     /// Every grain nobody holds.
     pub grains: Vec<crate::ether::Grain>, pub fires: Vec<Fire>, /// What has been spilt, furniture that has been hit, and what was struck out of somebody's hand.
-    pub building: crate::building::Building, pub pools: crate::wet::Pools, pub props: Vec<crate::props::Prop>, pub lost: Vec<crate::lost::Lost>, /// Rows of `gem_matter::MEETINGS` that have come about where the player could see it, a bit each.
+    pub building: crate::building::Building, pub pools: crate::wet::Pools, pub props: Vec<crate::props::Prop>, pub lost: Vec<crate::lost::Lost>, /// What is held back behind gates.
+    pub stores: Vec<crate::store::Store>, /// Rows of `gem_matter::MEETINGS` that have come about where the player could see it, a bit each.
     pub met: u64,
     pub player: Player, pub mobs: Vec<Mob>, /// Rebuilt every step.
     pub lights: Vec<Light>,
@@ -194,7 +195,10 @@ pub enum Ev {
     DoorFall, /// Water goes to ice. n: how many cells.
     Freeze, /// Ice is broken. n: how many grains of it.
     IceBreaks, /// Something with no weapon draws itself together to throw itself at you. n: 1 with its head down, 0 from the ground.
-    Gather, Notice,
+    Gather, /// A gate is open, and what was behind it is coming. n: which stuff.
+    Flood, /// Wood or rope with more on it than it holds. n: in how many seconds it goes.
+    Creak,
+    Notice,
 }
 
 /// One step's worth of intent, filled in by the shell. The booleans past `sprint` are true for one step per press.

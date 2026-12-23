@@ -21,7 +21,7 @@ fn costs(w: &mut World, x: f32, y: f32, s: f32) -> i32 { stand(w, x, y); let had
 
 #[test]
 fn every_kind_turns_up_and_never_too_many() {
-    let mut n = [0; 5];
+    let mut n = [0; Made::ALL.len()];
     for f in floors() {
         assert!(f.made.len() <= tuning::made::MOST[f.depth as usize - 1]);
         for m in &f.made {
@@ -194,10 +194,11 @@ fn slag_burns_whoever_stands_in_it_and_water_ends_the_forge() {
 fn kept_in(what: Made, s: f32) -> (World, u32, i32, f32) {
     let mut w = World::lab_room(5, what);
     let l = w.floor.made.iter().find(|m| m.what == what).unwrap().lies[0];
+    let beside = if w.floor.tile(l.x + 0.55, l.y).open() { 0.55 } else { -0.55 };
     let id = w.mobs.iter().find(|m| m.clad).expect("somebody in iron").id;
     w.mobs.retain(|m| m.id == id);
     let (hp, iron) = (w.mobs[0].hp, w.mobs[0].armour());
-    for _ in 0..(s * 60.) as u32 { w.player.lives = 9; let Some(m) = w.mobs.iter_mut().find(|m| m.id == id) else { break }; if !m.fightable() { break; } m.set(Mode::Stagger); (m.x, m.y) = (l.x + 0.55, l.y); w.step(&Input::default()); }
+    for _ in 0..(s * 60.) as u32 { w.player.lives = 9; let Some(m) = w.mobs.iter_mut().find(|m| m.id == id) else { break }; if !m.fightable() { break; } m.set(Mode::Stagger); (m.x, m.y) = (l.x + beside, l.y); w.step(&Input::default()); }
     (w, id, hp, iron)
 }
 #[test]

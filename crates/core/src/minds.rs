@@ -115,6 +115,7 @@ impl World {
     /// Whether this one would rather not stand here, by what the bank says of what lies there and of what it is made of.
     pub fn dreads(&self, m: &Mob, x: f32, y: f32) -> bool {
         let burns = crate::ether::parts(m.kind) && m.kind != MobKind::Warden;
+        if self.overhung(x, y) { return true; }
         if burns && self.hot(x, y) { return true; }
         let shock = self.shows_ether() && (self.player.x - x).hypot(self.player.y - y) < SHOCK_FEARED;
         if shock && self.floor.tile(x, y) == Tile::Water { return true; }

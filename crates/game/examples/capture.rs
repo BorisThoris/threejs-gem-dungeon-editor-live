@@ -4,7 +4,7 @@
 //!     capture film  <out.mp4> [--seed N] [--from S] [--seconds S] [--size WxH] [--fps N]      (needs ffmpeg; h264_nvenc)
 //!     capture bench [--seconds S] [--size WxH]
 //!     capture lab   <folder> --do "at 9.5 8; to 9.5 4.5; hold; hit; shot armour"      (or --script FILE; every word it knows: `lab` below)
-//!                       [--lab-room cistern|oilstore|smithy|nest|kitchen]                 (one of the dungeon's own rooms; says where everything in it is)
+//!                       [--lab-room cistern|oilstore|smithy|nest|kitchen|sluice|slagvault]               (one of the dungeon's own rooms; says where everything in it is)
 //!
 //! The bot plays, so a seed and a time always give the same picture.
 
@@ -119,6 +119,7 @@ impl Reel {
 ///     gear DULL [plates] [crack] (0 to 1 of every edge gone, a suit on, the glass gone) | wield Sword|Spear|Axe|..
 ///     guard X Y [clad] | beast Warden X Y (any kind) | till Kneel (until one of them does that, for 20 s at most) | clear (nobody) | strip LegL,ArmR,.. | pour Water X Y | light X Y | wisp X Y (cold: what is wet under it freezes) | blade (fire on it) | pond X Y (standing water, three tiles across) | ether (no powder, a full purse)
 ///     door SEED Timber (on a real floor from here on, before a door of that biome) | bomb X Y | pillar X Y | weak SEED (on a real floor from here on, with nobody in it, before its first cracked wall)
+///     open (the gate, in a room that has one) | hollow X Y R (the floor goes down there) | lamp X Y WX WY (and the cleat on a wall that holds it) | post X Y | boards X Y
 ///     roll NAME (films from here on) | rest (stops filming, for setting up; `roll` goes on with the same film)
 ///     move X Y to X Y P S (walks and turns there in S seconds, P the pitch) | panel [off] | lens Stuff|Zone|Heat|Bonds|Worn|Off | shot NAME
 ///     set calm|flashes|contrast|captions|marks|touch [off]
@@ -171,6 +172,11 @@ fn lab(s: &mut Studio, dir: &str) {
             "light" => world.lab_light(n(1), n(2)),
             "bomb" => world.lab_bomb(n(1), n(2)),
             "pillar" => { world.lab_pillar(n(1), n(2)); }
+            "open" => { let i = world.floor.things.iter().position(|t| t.kind == gem_core::map::ThingKind::Sluice).expect("a gate"); world.lab_open(i); }
+            "hollow" => world.lab_hollow(n(1), n(2), n(3) as i32),
+            "lamp" => { world.lab_lamp((n(1), n(2)), (n(3), n(4))); }
+            "post" => { world.lab_rest(gem_core::map::ThingKind::Post, n(1), n(2)); }
+            "boards" => { world.lab_rest(gem_core::map::ThingKind::Boards, n(1), n(2)); }
             "door" => { let b = [gem_core::map::Biome::Timber, gem_core::map::Biome::Stone, gem_core::map::Biome::Moss, gem_core::map::Biome::Cistern, gem_core::map::Biome::Ember, gem_core::map::Biome::Bone]; *world = gem_core::World::lab_door(n(1) as u32, *b.iter().find(|b| format!("{b:?}") == w[2]).expect("a biome")); s.game.view.yaw = world.player.face; }
             "weak" => { *world = gem_core::World::lab_weak(n(1) as u32); s.game.view.yaw = world.player.face; }
             "wisp" => { world.lab_wisp(n(1), n(2)); }

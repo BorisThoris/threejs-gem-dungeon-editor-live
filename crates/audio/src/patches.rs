@@ -33,6 +33,8 @@ pub fn manner(ev: Ev) -> Manner {
         // They go on after the blow that let them out, and must never take its voices.
         Pour | Quench | Freeze => (4, 7., 0.),
         IceBreaks => (5, 7., 0.),
+        Flood => (7, 9., 0.35),
+        Creak => (5, 6., 0.1),
         Consumed => (3, 5., 0.),
         WardenSpots => (9, 9., 0.6),
         Shoot => (9, 12., 0.6),
@@ -360,6 +362,14 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
             k.creak(46., 71., 260., 1.1, 0.5, 0.05); k.grit(60., 1500., 1.2, 0.3, 0.6, 0.05);
             for i in 0..4 { let f = 260. + 160. * k.roll(); k.hit(Stone, f, 0.8, 0.07, 0.5, [0., 0.5, 0.9, 1.2][i]); }
         }
+        // A gate in its grooves, and then the weight of what was behind it.
+        Flood => {
+            k.creak(58., 92., 420., 0.9, 0.5, 0.); k.hit(Iron, 210., 0.7, 0.4, 0.4, 0.1);
+            k.t(Tone { src: Noise, pass: Some(Low), c: 160., cto: 900., ct: 1.4, q: 1.1, a: 0.5, h: 1.2, d: 1.4, amp: 0.9, at: 0.4, ..T });
+            k.thump(80., 30., 0.6, 0.7);
+        }
+        // More on it than it was made for.
+        Creak => { k.creak(110., 190., 900., 0.4, 0.5, 0.); k.hit(Wood, 310., 0.7, 0.07, 0.4, 0.3); k.hit(Wood, 420., 0.6, 0.05, 0.3, 0.42); }
         RoofFall => {
             k.t(Tone { f: 96., to: 26., slide: 0.14, d: 1., amp: 0.9, drive: 0.5, send: 0.6, ..T });
             k.t(Tone { src: Noise, pass: Some(Low), c: 2600., cto: 160., ct: 0.6, q: 0.9, d: 1.1, amp: 0.9, drive: 0.3, ..T });
@@ -529,7 +539,7 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
             let g = (0.6 + 0.4 * big) / (1. + 0.12 * m.run.min(8) as f32).sqrt();
             // What it is made of, and how hollow it is.
             let (of, low) = match gem_matter::Figure::ALL.get(f as usize) {
-                Some(F::Barrel | F::Cask) => (Wood, 150.), Some(F::Tub) => (Wood, 185.), Some(F::Sac) => (Bone, 120.), Some(F::Crate | F::Chest) => (Wood, 215.), Some(F::Table | F::Lectern) => (Wood, 290.), Some(F::Shelf) => (Wood, 255.), Some(F::DoorTimber | F::DoorStone | F::DoorMoss) => (Wood, 170.), Some(F::DoorCistern | F::DoorEmber) => (Iron, 210.), Some(F::DoorBone) => (Stone, 250.),
+                Some(F::Barrel | F::Cask) => (Wood, 150.), Some(F::Sluice | F::Post | F::Boards) => (Wood, 135.), Some(F::Cleat) => (Wood, 300.), Some(F::Lamp) => (Iron, 420.), Some(F::Tub) => (Wood, 185.), Some(F::Sac) => (Bone, 120.), Some(F::Crate | F::Chest) => (Wood, 215.), Some(F::Table | F::Lectern) => (Wood, 290.), Some(F::Shelf) => (Wood, 255.), Some(F::DoorTimber | F::DoorStone | F::DoorMoss) => (Wood, 170.), Some(F::DoorCistern | F::DoorEmber) => (Iron, 210.), Some(F::DoorBone) => (Stone, 250.),
                 Some(F::Pillar | F::Urn | F::Statue | F::Stand | F::Plinth | F::Font) => (Stone, 330.), Some(F::Brazier | F::Bars | F::Grate) => (Iron, 380.), _ => (Wood, 240.),
             };
             k.hit(of, low, 0.7, 0.14 + 0.05 * big, 0.7 * g, 0.); k.hit(of, low * 2.7, 0.9, 0.06, 0.45 * g, 0.);

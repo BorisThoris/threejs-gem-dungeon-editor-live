@@ -321,6 +321,8 @@ pub mod building {
 
 /// Rooms made of something. See `crate::made`.
 pub mod made {
+    /// What lies under a gate from the start, in full cells.
+    pub const WEPT: f32 = 3.;
     /// How many there may be on each floor, by depth - 1, and how far from the way in the first may be, in rooms.
     pub const MOST: [usize; 3] = [1, 2, 2];
     pub const FROM: i32 = 2;
@@ -466,4 +468,54 @@ pub mod flow {
     /// What slag is once it has met water, and how much of it makes a crust.
     pub const CRUST: Stuff = Stuff::Clinker;
     pub const CRUSTS: f32 = 0.05;
+}
+/// What is held back behind a gate.
+pub mod store {
+    /// In full cells: of water, and of slag. How many come in a second; slag half that.
+    pub const HOLDS: f32 = 210.;
+    pub const HOLDS_SLAG: f32 = 90.;
+    pub const RUNS: f32 = 14.;
+    /// Steps from one gush to the next.
+    pub const LETS: u32 = 4;
+    /// Seconds from the wheel to the water, and how far that is heard.
+    pub const COMES: f32 = 1.2;
+    pub const HEARD: f32 = 10.;
+    /// Steps between drips while it is shut, and how much of a puddle they keep up.
+    pub const WEEPS: u32 = 90;
+    pub const WEPT: f32 = 1.5;
+}
+/// What rests on what.
+pub mod support {
+    /// How many of each a floor gets, how far apart, and how much room a lamp wants under the roof.
+    pub const LAMPS: usize = 2;
+    pub const POSTS: usize = 1;
+    pub const BOARDS: usize = 1;
+    pub const APART: i32 = 6;
+    pub const LAMP_ROOM: f32 = 3.25;
+    /// Tiles from a lamp to the wall its rope is made fast to.
+    pub const ROPE: i32 = 5;
+    /// What a wall can take before it shakes off what hangs on it: a blade does 1 to 3, a bomb close by about 9.
+    pub const SHAKES: f32 = 4.;
+    /// Seconds from when it gives to when it is down.
+    pub const DROPS_IN: f32 = 0.5;
+    pub const BOARDS_IN: f32 = 0.9;
+    pub const LAMP_R: f32 = 0.9;
+    pub const LAMP_HURTS: i32 = 3;
+    /// Full cells of oil in a lamp.
+    pub const LAMP_OIL: f32 = 7.;
+    /// How deep the hole is under boards.
+    pub const HOLE: f32 = 0.25;
+}
+/// What gets out of hand.
+pub mod events {
+    /// Steps between looks, burning tiles that make a room burn, and full cells that put one under water.
+    pub const LOOKS: u32 = 20;
+    pub const BLAZE: u32 = 3;
+    pub const FLOODED: f32 = 20.;
+    /// How far fire that has just got into a room wakes whoever sleeps there.
+    pub const WAKES: f32 = 5.;
+    /// Tiles at which a burning door is the player's business.
+    pub const HEARS: f32 = 14.;
+    /// Seconds before the next such line.
+    pub const AGAIN: f32 = 12.;
 }
