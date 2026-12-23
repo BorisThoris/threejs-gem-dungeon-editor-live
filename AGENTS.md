@@ -20,7 +20,7 @@ Working with it:
   `crates/core/tests/playthrough.rs` have a bot finish whole runs through the same inputs a person has: if a rule change
   makes the dungeon impossible, that is where it shows.
 - To look at a change, never open a window. `cargo run -p gem_dungeon --release --example capture -- shot out.png --seed 7
-  --at 12` draws the real game headless; `film` and `bench` are beside it. It refuses to run on a software renderer.
+  --at 20` draws the real game headless; `film` and `bench` are beside it. It refuses to run on a software renderer.
 - `cargo run -p gem_core --release --example trace SEED` prints what happens in a run and the floor it happened on.
 - The native window, if it must be tested, goes through `D:\gha-runners\headless-tools\Start-IsolatedProcess.ps1` with
   `--autoplay SECONDS`, which plays by itself, reports its timings and closes. Browser checks go the same way and use
