@@ -102,7 +102,8 @@ fn lay(seed: u32, bones: Skeleton, bark: Bark, leaves: Option<Leaves>) -> Tree {
     // The grains of each node, which are one ring after the other, and the last ring of it.
     let mut rows: Vec<(std::ops::Range<usize>, std::ops::Range<usize>, V)> = Vec::with_capacity(nodes.len());
     rows.push((0..0, 0..0, v(1., 0., 0.)));
-    let mut hearts = vec![0..0];
+    let mut hearts: Vec<std::ops::Range<usize>> = Vec::with_capacity(nodes.len());
+    hearts.push(0..0);
     for (i, n) in nodes.iter().enumerate().skip(1) {
         let f = nodes[n.from as usize];
         let along = n.at - f.at;

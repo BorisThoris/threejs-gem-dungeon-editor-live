@@ -10,6 +10,7 @@ use crate::gpu::Gpu;
 use wgpu::{BindGroup, Texture};
 use bytemuck::{Pod, Zeroable};
 use crate::lens;
+use crate::state;
 use gem_core::ether::{Body, Grain, Mind};
 use gem_core::inspect::Lens;
 use gem_core::map::DOOR_H;
@@ -49,7 +50,8 @@ struct Fig { at: u32, /// Of something grown, how many show while it is whole, a
 /// A thing to draw this frame, if it is in sight.
 #[derive(Clone, Copy)]
 struct Item { f: Figure, parts: (u32, u32), mid: V, r: f32, skin: u32, flash: f32, glow: f32, cut: f32, flags: u32, /// How hot the iron in the player's hand is, in the bank's steps.
-    hot: f32 }
+    hot: f32, /// The floor it stands on.
+    ground: f32 }
 /// What a room shows standing, posed when it last changed. Its parts are where they stand.
 #[derive(Default)]
 struct Set { seen: bool, key: u64, items: Vec<Item>, parts: Vec<Part>, /// The parts as they go to the card.
@@ -67,7 +69,9 @@ const HELD_ROWS: u32 = 32;
 const DEAD: u32 = 1;
 const HOLES: u32 = 2;
 const HAND: u32 = 4;
-/// From here up, how wet it is, 0 to 255; and then how wide awake what shines in it is.
+/// From here up, how sick with poison, 0 to 15.
+const SICK: u32 = 4;
+/// And from here up, how wet it is, 0 to 255; and then how wide awake what shines in it is.
 const WET: u32 = 8;
 const WAKES: u32 = 16;
 /// How much less wide than the rest the grains of a trunk are, in thirtieths: four bits, as the last has. The four under `WET` are the poison's.
@@ -85,11 +89,13 @@ pub struct Grains {
     one: Vec<Part>, pub spare: [Vec<Part>; 2], blows: Vec<(V, f32)>,
     figs: Vec<Option<Fig>>, slots: Vec<[u32; 4]>, sent: usize,
     rooms: Vec<Set>, items: Vec<Item>, parts: Vec<Part>, bones: Vec<[f32; 4]>, heads: Vec<[u32; 4]>,
-    rows: Vec<Row>, skins: Vec<u32>, wanted: Vec<(Item, f32)>, dirty: Vec<u32>, card: Option<Card>, frame: u64, had_bones: Vec<u8>, had_heads: Vec<u8>,
+    rows: Vec<Row>, /// What `state::texel` says of every place.
+    skins: Vec<[u32; 2]>, wanted: Vec<(Item, f32)>, dirty: Vec<u32>, card: Option<Card>, frame: u64, had_bones: Vec<u8>, had_heads: Vec<u8>,
     /// How much of a roof the next thing has on it, if it is one that stands; no lens but one asks.
     pub load: Option<f32>,
     /// How wet the next body is, 0 to 1.
-    pub wet: f32,
+    pub wet: f32, /// The same for poison: in the next body.
+    pub sick: f32,
     /// How many grains all trees and bushes in sight may come to, those hard by aside; 0 is what is right for a good card, or for the web.
     pub wood: u32,
     /// How many grains the bodies and props come to.
@@ -104,7 +110,7 @@ fn gloss(s: Stuff) -> u8 { s.row().gloss }
 /// Over the four bits of gloss: whether its light answers whoever is near, and how much bigger than the rest it is, in quarters.
 /// The top bit of a slot's second number, over the number of its part: a leaf or a twig, seen from both sides.
 const THIN: u32 = 1 << 31;
-fn shape(s: &Slot) -> u32 { (s.stuff.row().stirs > 0.) as u32 * 16 | (((s.big - 1.) * 4.).round() as u32).min(7) * 32 }
+fn shape(s: &Slot) -> u32 { ((s.stuff.row().stirs > 0.) as u32) << 4 | (((s.big - 1.) * 4.).round() as u32).min(7) << 5 }
 /// The half of a doorway's stones that stands inside the passage, a tile from its middle, lies in the plane of the walls
 /// there or a hair behind it, and would show through them in broken lines. The half towards the room stays.
 fn buried(f: Figure, s: &Slot) -> bool { f == Figure::Frame && (0.96..1.09).contains(&s.at.0.abs()) && s.at.1 < 0.02 }
@@ -158,7 +164,7 @@ fn stand(p: &Pose, one: &mut Vec<Part>, out: &mut Vec<Part>) {
     out.extend(one.iter().map(|q| Part { at: turn.go(q.at) + V(p.at[0], p.at[1], p.at[2]), turn: turn.then(q.turn) }));
 }
 fn item(p: &Pose, parts: (u32, u32)) -> Item {
-    Item { f: p.f, parts, mid: V(p.at[0], p.at[1], p.at[2] + 0.5), r: plan(p.f).size.1.max(0.8), skin: u32::MAX, hot: 0., flash: p.flash, glow: p.glow, cut: p.cut, flags: (if !p.dead { 0 } else if p.f == Figure::Stump { CHAR } else { DEAD }) | leafy(p.leaf) }
+    Item { f: p.f, parts, mid: V(p.at[0], p.at[1], p.at[2] + 0.5), r: plan(p.f).size.1.max(0.8), skin: u32::MAX, hot: 0., ground: p.at[2], flash: p.flash, glow: p.glow, cut: p.cut, flags: (if !p.dead { 0 } else if p.f == Figure::Stump { CHAR } else { DEAD }) | leafy(p.leaf) }
 }
 
 impl Grains {
@@ -188,7 +194,7 @@ impl Grains {
         let mid = self.parts.get(from as usize).map_or(V::default(), |p| p.at + V(0., 0., if gem_matter::green::sways(f) > 0. { 0.5 } else { 0. }));
         let holes = !body.skin.is_empty() && (body.left as usize) < body.skin.len();
         let skin = if body.skin.is_empty() { u32::MAX } else { self.skin(id, f, body) };
-        self.items.push(Item { f, parts: (from, self.parts.len() as u32), mid, r: plan(f).size.1.max(1.), skin, hot: 0., flash, glow, cut: 99., flags: if holes { HOLES } else { 0 } | ((std::mem::take(&mut self.wet).clamp(0., 1.) * 255.) as u32) << WET });
+        self.items.push(Item { f, parts: (from, self.parts.len() as u32), mid, r: plan(f).size.1.max(1.), skin, hot: 0., ground, flash, glow, cut: 99., flags: if holes { HOLES } else { 0 } | ((std::mem::take(&mut self.wet).clamp(0., 1.) * 255.) as u32) << WET | ((std::mem::take(&mut self.sick).clamp(0., 1.) * 15.).ceil() as u32) << SICK });
     }
     /// The last of them is not seen above this height.
     pub fn trim(&mut self, h: f32) { if let Some(i) = self.items.last_mut() { i.cut = h; } }
@@ -217,7 +223,7 @@ impl Grains {
         let fire = plan(f).flame.and_then(|(k, v)| one.get(k as usize).map(|p| p.put(v) + shift));
         self.one = one;
         let skin = self.skin(HELD | f as u32, f, body);
-        self.items.push(Item { f, parts: (from, self.parts.len() as u32), mid: e, r: 9., skin, hot: hot * bank::ALIGHT as f32, flash: 0., glow, cut: 99., flags: HAND });
+        self.items.push(Item { f, parts: (from, self.parts.len() as u32), mid: e, r: 9., skin, hot: hot * bank::ALIGHT as f32, ground: 0., flash: 0., glow, cut: 99., flags: HAND });
         fire
     }
 
@@ -233,7 +239,7 @@ impl Grains {
             // What is grown is drawn by any number of them, of its trunk by more.
             if gem_matter::tree::is(f) { order.sort_by_key(|&i| (slots[i as usize].core, (i.wrapping_mul(0x9e37_79b1) as f32 / if is_stem(&slots[i as usize]) { STEM } else { 1. }) as u32, i)); }
             // Of the first of them, the first sixteenth again stands for all.
-            else { order.sort_by_key(|&i| (rank(i) as u32) << 2 | (whim(i as usize) * 4096.) as u32 & 3); }
+            else { order.sort_by_key(|&i| rank(i) << 2 | (whim(i as usize) * 4096.) as u32 & 3); }
             let at = self.slots.len() as u32;
             let mut to = vec![0; slots.len()];
             for (j, &i) in order.iter().enumerate() {
@@ -270,7 +276,7 @@ impl Grains {
             }
         };
         self.rows[i].used = self.frame;
-        if self.skins.len() < (SKIN_ROWS * WIDE) as usize { self.skins.resize((SKIN_ROWS * WIDE) as usize, 0); }
+        if self.skins.len() < (SKIN_ROWS * WIDE) as usize { self.skins.resize((SKIN_ROWS * WIDE) as usize, [0; 2]); }
         Some(i)
     }
     /// The colours of a figure nobody has touched, for the lens that is up.
@@ -295,7 +301,7 @@ impl Grains {
         for (j, k) in to.iter().enumerate() {
             let c = all.as_ref().map_or_else(|| lens::grain(self.lens, p, skin, j), |a| a[j]);
             let held = skin.get(j).is_none_or(|s| s.held);
-            self.skins[(at + k) as usize] = c[0] as u32 | (c[1] as u32) << 8 | (c[2] as u32) << 16 | (held as u32) << 31;
+            self.skins[(at + k) as usize] = [c[0] as u32 | (c[1] as u32) << 8 | (c[2] as u32) << 16 | (held as u32) << 31, 0];
         }
         for r in at / WIDE..(at + to.len() as u32).div_ceil(WIDE) { if !self.dirty.contains(&r) { self.dirty.push(r); } }
     }
@@ -313,12 +319,17 @@ impl Grains {
             let fig = self.figs[f as usize].as_ref().expect("made above");
             // Only what changed since it was last sent: a blow touches a few blocks of a body, not all of it.
             let all = (since == 0).then_some(0..skin.len());
+            let (p, n, skins, dirty) = (plan(f), skin.len().min(fig.to.len()), &mut self.skins, &mut self.dirty);
+            let mut put = |j: usize| {
+                let w = at + fig.to[j];
+                let had = std::mem::replace(&mut skins[w as usize], state::texel(p, body, j))[0] >> 31 == 1;
+                if dirty.last() != Some(&(w / WIDE)) && !dirty.contains(&(w / WIDE)) { dirty.push(w / WIDE); }
+                had
+            };
             for range in all.into_iter().chain(body.changed(since).filter(|_| since != 0)) {
-                for j in range.start..range.end.min(skin.len()).min(fig.to.len()) {
-                    let s = &skin[j];
-                    let w = at + fig.to[j];
-                    self.skins[w as usize] = s.rgb[0] as u32 | (s.rgb[1] as u32) << 8 | (s.rgb[2] as u32) << 16 | ((s.heat >> 1) as u32) << 24 | (s.held as u32) << 31;
-                    if self.dirty.last() != Some(&(w / WIDE)) && !self.dirty.contains(&(w / WIDE)) { self.dirty.push(w / WIDE); }
+                for j in range.start..range.end.min(n) {
+                    // Where one has gone or come, those beside it look otherwise too, and they may be in a block that has not changed.
+                    if put(j) != skin[j].held && since != 0 { for k in p.near[j] { if (k as usize) < n { put(k as usize); } } }
                 }
             }
         }
@@ -348,7 +359,7 @@ impl Grains {
             // What does not burn can still be hot.
             let hot = if burning || g.heat <= 0. { None } else { bank::shines(g.rgb, (g.heat * 255.) as u8).filter(|_| g.stuff.row().warmth.takes > 0.) };
             if let Some((rgb, glow)) = hot { self.live.push(dot(at + V(0., 0., ground(g.x, g.y)), GRAIN * side * near, rank, rgb, glow, n, 0, gloss(g.stuff))); continue; }
-            self.live.push(dot(at + V(0., 0., ground(g.x, g.y)), GRAIN * side * near, rank, if glow > 200 { g.rgb } else { g.rgb.map(|c| (c as u16 * 7 / 8) as u8) }, glow, n, if burning { 12 } else { 0 }, gloss(g.stuff)));
+            self.live.push(dot(at + V(0., 0., ground(g.x, g.y)), GRAIN * side * near, rank, if glow > 200 { g.rgb } else { let k = if g.mind == Mind::Fly { 1. - 0.25 * g.t.clamp(0., 0.5) } else { 0.875 }; g.rgb.map(|c| (c as f32 * k) as u8) }, glow, n, if burning { 12 } else { 0 }, gloss(g.stuff)));
         }
     }
 
@@ -461,7 +472,8 @@ impl Grains {
                 [total, at, it.parts.0, it.skin],
                 [b(blow.0.0), b(blow.0.1), b(blow.0.2), b(blow.1)],
                 [b(it.flash), b(it.glow), b(it.cut), flags],
-                [b(side), b(it.hot), b(gem_matter::green::sways(f)), b(it.mid.2 - 0.5)],
+                // Only what is held needs to know how hot it is, and only what is not how tall.
+                [b(side), b(if it.flags & HAND != 0 { it.hot } else { plan(f).size.1 }), b(gem_matter::green::sways(f)), b(it.ground)],
             ]);
             total += n;
         }
@@ -481,8 +493,8 @@ impl Grains {
                 Some(c) => (t("slots", rows, Rgba32Uint), c.bones, c.heads, c.skins),
                 None => {
                     self.dirty = (0..SKIN_ROWS).collect();
-                    self.skins.resize((SKIN_ROWS * WIDE) as usize, 0);
-                    (t("slots", rows, Rgba32Uint), t("bones", BONE_ROWS, Rgba32Float), t("heads", HEAD_ROWS, Rgba32Uint), t("skins", SKIN_ROWS, R32Uint))
+                    self.skins.resize((SKIN_ROWS * WIDE) as usize, [0; 2]);
+                    (t("slots", rows, Rgba32Uint), t("bones", BONE_ROWS, Rgba32Float), t("heads", HEAD_ROWS, Rgba32Uint), t("skins", SKIN_ROWS, Rg32Uint))
                 }
             };
             let v = |t: &Texture| t.create_view(&Default::default());
@@ -519,7 +531,7 @@ impl Grains {
         while let Some(from) = self.dirty.iter().copied().filter(|r| *r >= to).min() {
             to = from + 1;
             while self.dirty.contains(&to) { to += 1; }
-            put_rows(q, &c.skins, from, bytemuck::cast_slice(&self.skins[(from * WIDE) as usize..(to * WIDE) as usize]), 4);
+            put_rows(q, &c.skins, from, bytemuck::cast_slice(&self.skins[(from * WIDE) as usize..(to * WIDE) as usize]), 8);
         }
         self.dirty.clear();
     }
@@ -584,7 +596,7 @@ mod tests {
         g.begin(0.1, Lens::Stuff);
         let at = g.whole(Figure::Barrel);
         let n = plan(Figure::Barrel).slots.len();
-        assert!(g.skins[at as usize..at as usize + n].iter().all(|t| t >> 31 == 1 && t & 0xff_ffff != 0));
+        assert!(g.skins[at as usize..at as usize + n].iter().all(|t| t[0] >> 31 == 1 && t[0] & 0xff_ffff != 0));
         assert_eq!(g.whole(Figure::Barrel), at);
         assert_ne!(g.whole(Figure::Crate), at);
         g.begin(0.1, Lens::Off);
@@ -620,7 +632,7 @@ mod tests {
             let f = gem_core::props::stance(&w.floor.things[i]).unwrap().0;
             let at = g.skin(1 << 30 | i as u32, f, &p.body);
             let to = &g.figs[f as usize].as_ref().unwrap().to;
-            p.body.skin.iter().enumerate().filter(|(j, s)| (g.skins[(at + to[*j]) as usize] >> 31 == 1) != s.held).count()
+            p.body.skin.iter().enumerate().filter(|(j, s)| (g.skins[(at + to[*j]) as usize][0] >> 31 == 1) != s.held).count()
         };
         let mut runs = [-0.5, -0.8, -0.3, -1., -0.1].into_iter().filter_map(play);
         let (a, i) = runs.next().expect("one of them lands");

@@ -9,6 +9,8 @@ fn stage(d: f32) -> World {
     for seed in 0..300 {
         let mut w = World::new(seed, Delver::ALL[0]);
         w.floor.things.clear();
+        // Nor what `first` lays down there.
+        w.lost.clear();
         let f = &w.floor;
         let Some(mut m) = w.mobs.iter().find(|m| m.kind == MobKind::Bonehand).cloned() else { continue };
         // Three rays side by side, so that a body fits down the line as well as a look.

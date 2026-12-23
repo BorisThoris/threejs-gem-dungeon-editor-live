@@ -1,7 +1,7 @@
 {
   "$schema": "./scripts/project.meta.schema.json",
   "schemaVersion": 1,
-  "generatedAt": "2026-12-23T18:55:42.014Z",
+  "generatedAt": "2026-12-23T21:07:32.817Z",
   "generatedBy": "scripts/generate-project-meta.mjs",
   "identity": {
     "slug": "threejs-gem-dungeon-editor",
@@ -179,7 +179,7 @@
   "metrics": {
     "sourceFiles": 30,
     "testFiles": 7,
-    "sourceLines": 5820,
+    "sourceLines": 5825,
     "largestDirectories": [
       {
         "directory": "scripts",
@@ -206,10 +206,10 @@
   "analysisNotes": "A ground-up Rust rewrite as a Doom-style 2.5D pixel FPS: creatures and props posed from code and drawn pixel by pixel on the GPU, screens that pour into one another, generated floors, synthesised sound; native and WebAssembly from one codebase, deployed from main.",
   "git": {
     "branch": "ether-engine",
-    "head": "4c10d831",
-    "lastCommitDate": "2026-12-23T21:55:10+02:00",
-    "lastCommitSubject": "Write up grip and the satchel, count empty places in the tape sum",
-    "commitCount": 986,
+    "head": "31702242",
+    "lastCommitDate": "2026-12-23T23:36:03+02:00",
+    "lastCommitSubject": "Write up why the picture is put together by two programs",
+    "commitCount": 1208,
     "remote": "https://github.com/BorisThoris/threejs-gem-dungeon-editor-live.git"
   },
   "readme": {

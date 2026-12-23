@@ -63,6 +63,63 @@ fn a_run_that_was_come_back_to_plays_back() {
     assert!(Player::new(&{ let mut t = t; t.start = Start::From("rubbish".into()); t }).is_none());
 }
 
+/// Somebody walks to the nearest brazier, lights it if it is out, mends, binds and puts it out: that is on the tape as well.
+#[test]
+fn what_is_done_at_the_coals_plays_back() {
+    use gem_core::map::{SOLID, ThingKind};
+    use gem_core::nav::Field;
+    use gem_matter::Stuff;
+    let mut done = 0;
+    for seed in 0..40 {
+        let w = World::new(seed, Delver::ALL[0]);
+        // A blunt blade, ether to mend it with, and stone for an edge and more.
+        let dull: Vec<&str> = (0..Weapon::ALL.len()).map(|k| if k == w.player.weapon as usize { "0.5" } else { "0" }).collect();
+        let text: Vec<String> = w.checkpoint().split(' ').map(|f| match f.split_once('=') { Some(("dull", _)) => format!("dull={}", dull.join(",")), Some(("ether", _)) => "ether=90".into(), Some(("store", _)) => "store=Stone:400".into(), _ => f.into() }).collect();
+        let start = Start::From(text.join(" "));
+        let mut w = start.world().unwrap();
+        assert!(w.mending().is_some_and(|m| m.1 <= 90) && w.player.craft.store.of(Stuff::Stone) == 400);
+        let mut r = Recorder::new(start, &w).unwrap();
+        let walk = w.floor.steps(w.floor.start);
+        let near = |t: &map::Thing| [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().map(|d| walk[w.floor.idx(t.x + d.0 as f32, t.y + d.1 as f32)]).min().unwrap();
+        let Some(at) = w.floor.things.iter().filter(|t| t.kind == ThingKind::Brazier).min_by_key(|t| near(t)).map(|t| (t.x, t.y)) else { continue };
+        let (mut to, solid) = (Field::new(&w.floor), w.floor.flags.iter().map(|f| f & SOLID != 0).collect::<Vec<_>>());
+        to.flood(at.0, at.1, &solid, u16::MAX - 1);
+        let mut left = vec![Between::Snuff, Between::Bind(Stuff::Stone), Between::Mend];
+        for n in 0..60 * 40 {
+            if w.bench().is_some_and(|b| b.coals) && let Some(b) = left.pop() {
+                let was = (w.player.ether, w.player.gear.bound.clone(), w.floor.things.iter().filter(|t| t.on).count());
+                b.on(&mut w);
+                assert!(was != (w.player.ether, w.player.gear.bound.clone(), w.floor.things.iter().filter(|t| t.on).count()), "seed {seed}: {b:?} did nothing");
+                r.between(b, &w);
+            }
+            let p = &w.player;
+            let mut i = Input { aim: Some((at.1 - p.y).atan2(at.0 - p.x)), ..Input::default() };
+            if left.is_empty() { if n % 60 == 59 { break; } }
+            else if (at.0 - p.x).hypot(at.1 - p.y) < 1.2 { i.use_ = n % 10 == 0 && w.prompt.as_ref().is_some_and(|q| q.text.starts_with("Light")); }
+            else if let Some(s) = to.step(p.x, p.y, false) { let d = (s.0 - p.x).hypot(s.1 - p.y).max(0.01); (i.mx, i.my) = ((s.0 - p.x) / d, (s.1 - p.y) / d); }
+            w.step(&i);
+            w.events.clear();
+            r.step(&i, None, &w);
+            if w.phase != Phase::Play { break; }
+        }
+        if !left.is_empty() { continue; }
+        r.close(&w);
+        let t = Tape::from_text(&r.tape().to_text()).expect("its own text");
+        assert!(t == *r.tape());
+        let (again, p) = play(&t);
+        assert_eq!((p.parted(), state(&again)), (None, state(&w)), "seed {seed}");
+        // Left off the tape, any one of them makes it another run.
+        for gone in [Between::Mend, Between::Bind(Stuff::Stone), Between::Snuff] {
+            let mut t = t.clone();
+            t.entries.retain(|e| *e != Entry::Between(gone.clone()));
+            assert!(play(&t).1.parted().is_some(), "seed {seed}: nobody misses {gone:?}");
+        }
+        done += 1;
+        if done == 3 { return; }
+    }
+    panic!("only {done} runs worked at the coals");
+}
+
 #[test]
 fn a_run_begun_in_the_yard_plays_back() {
     let (t, w) = record(Start::Above { seed: 7, delver: Delver::ALL[0], open: 5 }, 600);
@@ -133,3 +190,19 @@ fn every_part_of_the_world_is_counted() {
 
 #[test]
 fn the_lab_is_not_recorded() { assert!(Recorder::new(RUN, &World::lab(5)).is_none()); }
+
+#[test]
+fn a_run_of_somebody_who_has_found_odd_places_plays_back() {
+    let known = gem_core::odd::Known::from_text("queue+lake/lake/2").unwrap();
+    for open in [None, Some(4)] {
+        let start = Start::Knowing { seed: 77, delver: Delver::ALL[0], open, known: known.clone() };
+        // It begins in the yard or on the first floor; the bot may be down the stair by the end.
+        assert_eq!(start.world().unwrap().depth, open.is_none() as u32);
+        let (t, w) = record(start, 300);
+        assert_eq!(Tape::from_text(&t.to_text()), Some(t.clone()));
+        assert_eq!(w.odds.known.as_ref().unwrap().met.len(), 2);
+        let (mut again, mut p) = Player::new(&t).expect("it begins");
+        while p.step(&mut again) { again.events.clear(); }
+        assert_eq!((p.parted(), &again.odds.known), (None, &w.odds.known));
+    }
+}
