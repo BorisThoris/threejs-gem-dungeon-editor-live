@@ -53,7 +53,9 @@ struct Mid { @builtin(position) clip: vec4f, @location(0) @interpolate(flat, eit
             let two = g.under[k / 2];
             let own = select(two.xy, two.zw, k % 2 == 1);
             let soft = 0.04 + abs(m.color.a) * u;
-            if (h > own.x) { open *= 1.0 - own.y * (1.0 - smoothstep(b.z - soft, b.z + soft, length(c - to.xy * u))); }
+            // As with what stands (`past`): close to the lamp in the hand a body hides no more than that allows.
+            let wide = min(b.z, most_of(m.color.a) * (1.0 - u) * sqrt(flat2));
+            if (h > own.x) { open *= 1.0 - own.y * (1.0 - smoothstep(wide - soft, wide + soft, length(c - to.xy * u))); }
         }
     }
     let k = d2 / (r * r);
