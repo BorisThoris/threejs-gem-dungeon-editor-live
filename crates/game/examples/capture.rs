@@ -158,6 +158,7 @@ impl Reel {
 ///     edge Bone|Stone|Gem|Oil|Bile|.. (bound to the blade in hand, or what it is wet with) | store Bone N (to bind) | power Set|Draw|Mend (worked; wait a moment after)
 ///     guard X Y [clad] | beast Warden X Y (any kind) | till Kneel (until one of them does that, for 20 s at most) | asleep (all of them) | rubble X Y | clear (nobody) | strip LegL,ArmR,.. | pour Water X Y | light X Y | wisp X Y (cold: what is wet under it freezes) | blade (fire on it) | pond X Y (standing water, three tiles across) | ether (no powder, a full purse)
 ///     known (every room is on the map) | door SEED Timber (on a real floor from here on, before a door of that biome) | bomb X Y | pillar X Y | cap X Y (full of spores) | weak SEED (on a real floor from here on, with nobody in it, before its first cracked wall)
+///     stain Brittle|Frost|Char|Rust|Eaten 0.8 (everybody, and furniture nearer than three tiles, as if that had been done to them) | thing Crate|Barrel|Table X Y
 ///     secret SEED hollow|flame|Slip|ice|iron|crystal|gold|Statue|Pillar|Crate|Barrel|Charred|Bled|Disarmed|Eaten|Dug (on a real floor from here on, before the first of those) | stand F S (F forward and S to the right of where one stands)
 ///     crown SEED (the Crown Chamber from here on) | unhang Heart,ArmL,.. (what the Crown wears over that is shot off)
 ///     open (the nearest gate, in a room that has one) | hollow X Y R (the floor goes down there) | lamp X Y WX WY (and the cleat on a wall that holds it) | post X Y | boards X Y
@@ -206,6 +207,8 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             }
             "asleep" => for m in &mut world.mobs { m.set(Mode::Sleep); },
             "rubble" => { world.floor.add_thing(gem_core::map::ThingKind::Rubble, n(1), n(2), 0); world.floor.seed ^= 1; }
+            "stain" => { let at = (world.player.x, world.player.y); assert!(world.lab_stain(w[1], n(2), at), "no stain called {}", w[1]); }
+            "thing" => { use gem_core::map::ThingKind::*; let k = [Crate, Barrel, Table].into_iter().find(|k| format!("{k:?}") == w[1]).expect("a thing"); world.floor.add_thing(k, n(2), n(3), 0); }
             "till" => { mode = Some(w[1].to_string()); secs = 20.; }
             "roll" => { rolling = true; if reel.is_none() { reel = Some(Reel::new(s, &format!("{dir}/{}.mp4", w[1]), 60.)); } }
             "rest" => rolling = false,

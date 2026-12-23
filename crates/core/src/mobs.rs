@@ -545,6 +545,8 @@ impl World {
                 if d < 0.95 && self.sim.still > 0.7 && self.player.gems > 0 {
                     self.player.gems -= 1;
                     m.set(Mode::Carry);
+                    // Its fist stays shut, whatever happens to the rest of it.
+                    m.flag = true;
                     self.emit(Ev::ThiefTakes, m.x, m.y, 0.);
                     self.say("The Cutpurse has one of your gems. Run it down!");
                     return;
@@ -560,6 +562,7 @@ impl World {
                 let on = self.follow(m, Way::ToNest, THIEF_SPEED * legs, 0.25);
                 if (x - m.x).hypot(y - m.y) < 0.8 || !on && m.t > 20. {
                     self.floor.things[n].n += 1;
+                    m.flag = false;
                     m.gone = true;
                     m.set(Mode::Away);
                     m.timer = 45.;
@@ -567,12 +570,12 @@ impl World {
                     self.say("The Cutpurse has reached its nest with your gem. You can take it back there.");
                 }
             }
-            Mode::Stagger => if m.t > m.timer { m.set(Mode::Seek); },
-            _ => m.set(Mode::Seek),
+            Mode::Stagger => if m.t > m.timer { m.set(if m.flag { Mode::Carry } else { Mode::Seek }); },
+            _ => m.set(if m.flag { Mode::Carry } else { Mode::Seek }),
         }
     }
     /// A thief that is shaken lets go of what it took.
-    pub(crate) fn lets_go(&mut self, m: &Mob) { if m.mode == Mode::Carry { let room = self.floor.room_of(m.x, m.y).max(0) as usize; self.floor.add_thing(ThingKind::Gem, m.x, m.y, room); } }
+    pub(crate) fn lets_go(&mut self, m: &mut Mob) { if m.kind == MobKind::Cutpurse && m.lets_go() { let room = self.floor.room_of(m.x, m.y).max(0) as usize; self.floor.add_thing(ThingKind::Gem, m.x, m.y, room); } }
 
     fn sentry(&mut self, m: &mut Mob) {
         m.v = (m.v + SENTRY_SPIN * DT).rem_euclid(PI * 2.);
@@ -599,14 +602,16 @@ impl World {
     }
 
     /// No walls, no doors, no patience. Slower than a sprint and nothing stops it.
+    /// `v` is how long it has been out, and that does not start again when it has struck.
     fn reaper(&mut self, m: &mut Mob) {
+        m.v += DT;
         let (d, dir) = self.to_player(m);
         m.h = 0.3 + (self.time * 2.).sin() * 0.1;
         if m.mode == Mode::Idle { if m.t > 2. { m.set(Mode::Chase); } return; }
         let back = m.mode == Mode::Away;
         if back && m.t > 3. { m.set(Mode::Chase); }
         if !back { m.face = dir; }
-        let s = if back { -1.5 } else { REAPER_SPEED };
+        let s = if back { -1.5 } else { reaper_speed(m.v) };
         m.x = (m.x + dir.cos() * s * DT).clamp(0.5, self.floor.w as f32 - 0.5);
         m.y = (m.y + dir.sin() * s * DT).clamp(0.5, self.floor.h as f32 - 0.5);
         if !back && d < REAPER_TOUCH { self.emit(Ev::ReaperStrikes, m.x, m.y, 0.); self.hurt("the thing that comes when you stay", m.x, m.y); m.set(Mode::Away); }
@@ -665,7 +670,7 @@ impl World {
     }
 
     pub(crate) fn die(&mut self, m: &mut Mob) {
-        let carrying = m.mode == Mode::Carry;
+        let carrying = m.kind == MobKind::Cutpurse && m.lets_go();
         self.fall(m);
         m.set(Mode::Dead);
         m.hp = 0;

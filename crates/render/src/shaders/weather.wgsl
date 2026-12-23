@@ -13,18 +13,6 @@ fn weather(c_in: vec3f, px: vec2i, p: vec3f, n: vec3f, way: vec3f, away: f32) ->
     var c = c_in;
     let light = g.fill.rgb + g.sunlight.rgb * 0.12 + vec3f(g.soak.y * 0.8);
     let still = g.wet.z > 0.5;
-    if (g.fall.z > 0.01) {
-        // Mist lies low and drifts: thick over water and hollows, thin on the hills.
-        var thick = 0.0;
-        let end = min(away, 42.0);
-        for (var k = 0; k < 5; k++) {
-            let q = g.eye.xyz + way * end * (f32(k) + bayer(px)) / 5.0;
-            let low = exp(-max(q.z - 0.2, 0.0) * 0.7);
-            thick += low * (0.25 + 1.5 * noise(q.xy * 0.22 - g.wind.xy * 0.02 * g.wind.w));
-        }
-        let much = 1.0 - exp(-thick / 5.0 * end * 0.085 * g.fall.z);
-        c = mix(c, mix(g.horizon.rgb, g.fill.rgb, 0.5) * 0.9, floor(much * 14.0 + bayer(px)) / 14.0 * 0.92);
-    }
     if (g.fall.x > 0.01) {
         // Rain: straight lines on four sheets, slanted by the wind, each drop its own length.
         c = mix(c, g.fill.rgb * 0.42, (1.0 - exp(-away * 0.022 * g.fall.x)) * 0.8);

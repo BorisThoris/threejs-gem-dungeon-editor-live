@@ -1,0 +1,139 @@
+//! The way light goes, and what is left of it: from tile to tile, till something solid is in the way. In each tile it loses a
+//! share to what hangs in the air there, by that stuff's own row. There is one such walk for everybody who asks about light
+//! in the rules; `passes` in `common.wgsl` is the same one for the eye. Furniture and bodies are not in the way here: who
+//! cares about those asks `nav::clear` as well.
+
+use crate::land::SKY;
+use crate::map::*;
+use crate::state::World;
+use gem_matter::V;
+
+/// What stopped it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Meets { /// It got as far as was asked, or left the map.
+    Nothing, Ground, Wall, Roof }
+#[derive(Clone, Copy, Debug)]
+pub struct Lightway { pub end: V, pub meets: Meets, /// The share of its red, green and blue that gets there.
+    pub left: [f32; 3] }
+
+/// What a tile full of smoke takes on one tile's length, as a power of e.
+pub const TAKES: f32 = 0.75;
+
+fn smooth(a: f32, b: f32, x: f32) -> f32 { let t = ((x - a) / (b - a)).clamp(0., 1.); t * t * (3. - 2. * t) }
+
+impl World {
+    /// What the air of a tile takes from light on one tile's length, `z` high in the world: a power of e for each colour.
+    pub fn air_takes(&self, i: usize, z: f32) -> [f32; 3] {
+        if !self.smoke.any { return [0.; 3]; }
+        let thick = self.smoke.thick.get(i).copied().unwrap_or(0.);
+        if thick <= 0. { return [0.; 3]; }
+        // It hangs under the ceiling and comes lower the more of it there is.
+        let much = thick.sqrt();
+        [TAKES * thick * (1. - smooth(0.25 + 0.9 * much, 0.7 + 1.9 * much, self.floor.ceil[i] - z)); 3]
+    }
+
+    /// From a point, as high as the land is high, along a way one long, no further than `far`.
+    pub fn light_goes(&self, from: V, way: V, far: f32) -> Lightway {
+        let f = &self.floor;
+        let land = f.is_land();
+        let (mut x, mut y) = (from.0.floor() as i32, from.1.floor() as i32);
+        let step = |d: f32| if d > 0. { 1 } else { -1 };
+        let each = |d: f32| if d.abs() > 1e-6 { 1. / d.abs() } else { f32::INFINITY };
+        let first = |p: f32, d: f32| if d.abs() <= 1e-6 { f32::INFINITY } else { (if d > 0. { p.floor() + 1. - p } else { p - p.floor() }) / d.abs() };
+        let (mut nx, mut ny, ix, iy) = (first(from.0, way.0), first(from.1, way.1), each(way.0), each(way.1));
+        let mut took = [0f32; 3];
+        let end = |t: f32, meets, took: [f32; 3]| Lightway { end: from + way * t, meets, left: took.map(|v| (-v).exp()) };
+        let mut t = 0.;
+        loop {
+            if x < 0 || y < 0 || x >= f.w || y >= f.h { return end(t, Meets::Nothing, took); }
+            let i = (y * f.w + x) as usize;
+            let out = nx.min(ny).min(far);
+            let z = from.2 + way.2 * t;
+            if f.flags[i] & OPAQUE != 0 {
+                // A wall of the land has a top; one below goes up to the roof.
+                if !land || z < f.ceil[i] { return end(t, Meets::Wall, took); }
+                let down = if way.2 < 0. { t + (f.ceil[i] - z) / way.2 } else { f32::INFINITY };
+                if down < out { return end(down, Meets::Wall, took); }
+            } else {
+                // The side of a step in the ground is a wall to whoever comes at it from below.
+                if t > 0. && z < f.ground[i] - 1e-3 { return end(t, Meets::Wall, took); }
+                let down = if way.2 < 0. { t + (f.ground[i] - z).min(0.) / way.2 } else { f32::INFINITY };
+                let roofed = f.ceil[i] < SKY;
+                if roofed && t > 0. && z > f.ceil[i] + 1e-3 { return end(t, Meets::Roof, took); }
+                let up = if roofed && way.2 > 0. { t + (f.ceil[i] - z).max(0.) / way.2 } else { f32::INFINITY };
+                let stop = out.min(down).min(up);
+                let takes = self.air_takes(i, z + way.2 * (stop - t) * 0.5);
+                for (a, b) in took.iter_mut().zip(takes) { *a += b * (stop - t); }
+                if down < out && down <= up { return end(down, Meets::Ground, took); }
+                if up < out { return end(up, Meets::Roof, took); }
+            }
+            if out >= far { return end(far, Meets::Nothing, took); }
+            t = out;
+            if nx < ny { nx += ix; x += step(way.0); } else { ny += iy; y += step(way.1); }
+        }
+    }
+
+    /// The same between two points: what share of each colour gets there, and nothing if something solid is between them.
+    pub fn light_between(&self, a: V, b: V) -> [f32; 3] {
+        let far = (b - a).len();
+        if far < 1e-4 { return [1.; 3]; }
+        let l = self.light_goes(a, (b - a) * (1. / far), far);
+        if l.meets == Meets::Nothing && (l.end - b).len() < 1e-2 { l.left } else { [0.; 3] }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Two open tiles of the lab with nothing but air between them, and their height.
+    fn row(w: &World) -> (V, V) {
+        let f = &w.floor;
+        for y in 1..f.h - 1 { for x in 1..f.w - 6 {
+            let all = (0..6).map(|k| (y * f.w + x + k) as usize);
+            if all.clone().all(|i| f.flags[i] & (OPAQUE | ROUND) == 0 && f.tiles[i].open() && f.ground[i] == f.ground[(y * f.w + x) as usize] && f.ceil[i] > f.ground[i] + 1.8 && f.ceil[i] == f.ceil[(y * f.w + x) as usize]) {
+                let z = f.ground[(y * f.w + x) as usize] + 1.5;
+                return (V(x as f32 + 0.5, y as f32 + 0.5, z), V(x as f32 + 5.5, y as f32 + 0.5, z));
+            }
+        } }
+        panic!("the lab has no such row")
+    }
+
+    #[test]
+    fn clean_air_takes_nothing_and_smoke_takes_its_share() {
+        let mut w = World::lab(5);
+        let (a, b) = row(&w);
+        assert_eq!(w.light_between(a, b), [1.; 3]);
+        // It hangs under the roof: a little of it is over the head of a light that goes low, and in the way of one that goes high.
+        let up = V(0., 0., w.floor.ceil[w.floor.idx(a.0, a.1)] - 0.2 - a.2);
+        w.smoke.thick.fill(0.02);
+        w.smoke.any = true;
+        assert_eq!(w.light_between(a - V(0., 0., 1.), b - V(0., 0., 1.)), [1.; 3]);
+        let (a, b) = (a + up, b + up);
+        let mut last = 1.;
+        for thick in [0.1, 0.4, 1.] {
+            w.smoke.thick.fill(thick);
+            w.smoke.any = true;
+            let left = w.light_between(a, b)[0];
+            assert!(left < last && left > 0., "{thick}: {left} after {last}");
+            last = left;
+        }
+        assert!(last < 0.1, "five tiles of the thickest smoke let {last} through");
+        // The same both ways, and nothing more on half the way.
+        assert!((w.light_between(a, b)[0] - w.light_between(b, a)[0]).abs() < 1e-3);
+        assert!(w.light_between(a, a.lerp(b, 0.5))[0] > last);
+    }
+    #[test]
+    fn it_ends_at_what_is_solid() {
+        let w = World::lab(5);
+        let (a, _) = row(&w);
+        let g = w.floor.ground[w.floor.idx(a.0, a.1)];
+        let down = w.light_goes(a, V(0., 0., -1.), 9.);
+        assert!(down.meets == Meets::Ground && (down.end.2 - g).abs() < 1e-3, "{down:?}");
+        assert_eq!(w.light_goes(a, V(0., 0., 1.), 9.).meets, Meets::Roof);
+        let side = w.light_goes(a, V(-1., 0., 0.), 200.);
+        assert_eq!(side.meets, Meets::Wall, "{side:?}");
+        assert_eq!(w.light_between(a, V(side.end.0 - 0.5, side.end.1, side.end.2)), [0.; 3]);
+        assert!((w.light_goes(a, V(1., 0., 0.), 2.).end - V(a.0 + 2., a.1, a.2)).len() < 1e-3);
+    }
+}

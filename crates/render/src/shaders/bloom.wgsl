@@ -10,8 +10,9 @@ fn box4(at: vec4f, scale: f32) -> vec3f {
     let c = box4(at, 4.0);
     let m = max(c.r, max(c.g, c.b)) * g.out_.y;
     // By day nothing bleeds but the sun and what glints: a bright sky would lay a veil over everything.
-    if (g.sun.w > 0.5) { return vec4f(c * max(m - 0.6 - 3.0 * min(luma(g.fill.rgb) * 2.0, 1.0), 0.0) / (m + 0.35), 1.0); }
-    return vec4f(c * max(m - 0.6, 0.0) / (m + 0.35), 1.0);
+    // Nor is lamplit stone hot: if it bled, a whole wall would lie as haze over whoever stands before it.
+    let least = select(1.5, 1.5 + 2.1 * min(luma(g.fill.rgb) * 2.0, 1.0), g.sun.w > 0.5);
+    return vec4f(c * max(m - least, 0.0) / (m + 0.35), 1.0);
 }
 @fragment fn down(@builtin(position) at: vec4f) -> @location(0) vec4f {
     let px = 1.0 / vec2f(textureDimensions(t0));
