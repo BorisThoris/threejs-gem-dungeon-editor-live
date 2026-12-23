@@ -157,11 +157,13 @@ impl ApplicationHandler for App {
             WindowEvent::CloseRequested => el.exit(),
             WindowEvent::Resized(s) => if let Some(Ok(g)) = &mut *self.gfx.borrow_mut() { if s.width > 0 && s.height > 0 { g.resize(s.width, s.height); } },
             WindowEvent::Occluded(o) => self.hidden = o,
-            WindowEvent::Focused(on) => if { self.focused = on; !on } {
+            WindowEvent::Focused(on) => {
+                self.focused = on;
+                if on { return; }
                 self.hands.let_go();
                 // Nobody should lose a life to a chat window.
                 if self.game.world.is_some() && self.auto.is_none() { self.game.paused = true; }
-            },
+            }
             WindowEvent::KeyboardInput { event, .. } => {
                 let PhysicalKey::Code(k) = event.physical_key else { return };
                 let down = event.state == ElementState::Pressed;
