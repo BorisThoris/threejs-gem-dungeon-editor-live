@@ -10,8 +10,8 @@ use crate::tuning::hems::*;
 use gem_matter::{Meet, Stuff, bank::sears, meet};
 
 #[derive(Clone, Default, Debug)]
-pub struct Hems { /// Tiles where water comes up as fast as it dries, in their order.
-    pub seeps: Vec<u32>, /// Where what has gone hard is still hot underneath.
+pub struct Hems { /// Where something comes up out of the ground: the tile, what, and how much of it stands there.
+    pub seeps: Vec<(u32, Stuff, f32)>, /// Where what has gone hard is still hot underneath.
     pub steams: Vec<(f32, f32)> }
 
 /// What there is loose in a place that is built like this, what there is most of first.
@@ -49,7 +49,7 @@ impl World {
         let (mut wet, mut grown) = (0, 0);
         for (_, i, (x, y), (how, a, b)) in all {
             // What is not worth walking round is worth seeing.
-            let lets = |w: &mut World, s: Stuff, much: f32| if !sears(s) && s.row().flow.is_some() { w.pour(s, x, y, much); if w.hems.seeps.last() != Some(&(i as u32)) { w.hems.seeps.push(i as u32); } };
+            let lets = |w: &mut World, s: Stuff, much: f32| if !sears(s) && s.row().flow.is_some() { w.pour(s, x, y, much); w.hems.seeps.push((i as u32, s, much)); };
             match how {
                 Meet::Feed if grown < GROWS => { grown += 1; if wet < WET && b.row().flow.is_some() { wet += 1; lets(self, b, POOL); } self.growth_sow(a, x, y, PATCH); }
                 Meet::Set(_) if wet < WET => { wet += 1; self.pour(Stuff::Clinker, x, y, CRUST); lets(self, b, POOL); if self.hems.steams.len() < STEAMS { self.hems.steams.push((x, y)); } }
@@ -58,13 +58,21 @@ impl World {
                 _ => {}
             }
         }
-        self.hems.seeps.sort_unstable();
-        self.hems.seeps.dedup();
     }
-    /// Whether what lies here is made up for as it dries.
-    pub(crate) fn hems_feed(&self, x: f32, y: f32) -> bool { !self.hems.seeps.is_empty() && self.hems.seeps.binary_search(&(self.floor.idx(x, y) as u32)).is_ok() }
+    /// Each of them comes up again as it dries or is drunk, slowly, and no higher than it stood; nothing else that lies there does.
+    fn hems_seep(&mut self) {
+        let turn = (self.sim.beat % SEEPS_EVERY) as usize;
+        if !turn.is_multiple_of(SEEPS_APART) { return; }
+        let Some(&(i, s, much)) = self.hems.seeps.get(turn / SEEPS_APART) else { return };
+        let (tx, ty) = (i as i32 % self.floor.w, i as i32 / self.floor.w);
+        let lack = much - self.pools.on(tx, ty, |o| o == s);
+        // Not up through ice.
+        let shut = self.pools.on(tx, ty, |o| o.row().warmth.melts.is_some()) > 0.;
+        if lack > 0.05 && !shut { self.pour(s, tx as f32 + 0.5, ty as f32 + 0.5, lack.min(SEEPS)); }
+    }
     /// It hisses now and then, near enough to be heard, and nobody comes for that.
     pub(crate) fn hems_step(&mut self) {
+        self.hems_seep();
         if self.hems.steams.is_empty() || !self.sim.beat.is_multiple_of(STEAMS_EVERY) { return; }
         let (px, py) = (self.player.x, self.player.y);
         let near: Vec<(f32, f32)> = self.hems.steams.iter().copied().filter(|s| (s.0 - px).hypot(s.1 - py) < HEARD).collect();

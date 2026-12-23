@@ -950,11 +950,11 @@ pub mod mingle {
     /// How ragged all of that is.
     pub const RAGGED: u32 = 14;
     /// What it costs to come through a door that shuts. Through a vault's, or behind a cracked wall, nothing comes.
-    pub const SILL: u32 = 8;
-    /// At the foot of a stair, what the floor beyond it is made of; and how far what is here keeps off from it.
-    pub const STAIR: u32 = 4;
+    pub const SILL: u32 = 4;
+    /// At the foot of a stair, how far it is from being like the floor beyond.
+    pub const STAIR: u32 = 0;
     /// How broad a border is: so many steps further off than what is nearest, and there is a quarter as much of it.
-    pub const SOFT: f32 = 12.;
+    pub const SOFT: f32 = 18.;
     /// The most of a floor's rooms that may be built alike, and how far one that has more is pushed back each time, in rooms.
     pub const MOST: f32 = 0.5;
     pub const YIELDS: f32 = 0.35;
@@ -974,6 +974,10 @@ pub mod hems {
     pub const FILM: f32 = 0.5;
     pub const CRUST: f32 = 5.;
     pub const PATCH: f32 = 12.;
+    /// Every seep has its turn once in so many steps, so far from the next one's, and gives so much at most.
+    pub const SEEPS_EVERY: u32 = 600;
+    pub const SEEPS_APART: usize = 11;
+    pub const SEEPS: f32 = 0.6;
     /// Places that steam, how many steps from one hiss to the next, and how near one has to be.
     pub const STEAMS: usize = 8;
     pub const STEAMS_EVERY: u32 = 170;

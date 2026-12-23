@@ -68,8 +68,8 @@ pub(crate) fn noise(x: f32, y: f32) -> f32 {
     let mix = |a: f32, b: f32, k: f32| a + (b - a) * k;
     mix(mix(hash(i, j), hash(i + 1., j), u), mix(hash(i, j + 1.), hash(i + 1., j + 1.), u), v)
 }
-/// How ragged a border is in one of those squares: past this much of the second of two, it is the second. `level.wgsl` has the same.
-pub fn ragged(x: f32, y: f32) -> f32 { 0.5 * noise(x * 0.045, y * 0.045) + 0.33 * noise(x * 0.17, y * 0.17) + 0.17 * hash(x, y) }
+/// How ragged a border is in one of those squares, 0.1 to 0.9: past this much of the second of two, it is the second. `level.wgsl` has the same.
+pub fn ragged(x: f32, y: f32) -> f32 { 0.1 + 0.4 * noise(x * 0.045, y * 0.045) + 0.26 * noise(x * 0.17, y * 0.17) + 0.14 * hash(x, y) }
 
 /// Rooms that belong together. The first of a floor's wings is the body of the house, which the others open off.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]

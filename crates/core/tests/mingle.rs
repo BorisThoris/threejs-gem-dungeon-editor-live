@@ -105,18 +105,36 @@ fn borders_have_a_life_of_their_own_and_keep_it_to_themselves() {
         floors += 1;
         with += (!w.hems.seeps.is_empty() || !w.hems.steams.is_empty()) as u32;
         let f = &w.floor;
-        for i in &w.hems.seeps {
+        for (i, ..) in &w.hems.seeps {
             let b = f.mix_at(*i as usize);
             let (p, q) = b.pair();
             assert!(comes_of(p, q).is_some() && b.share(p).min(b.share(q)) > 0.25);
         }
-        let water = |w: &World| w.pools.cells.iter().filter(|c| w.hems.seeps.binary_search(&(w.floor.idx(w.pools.spot(c.at).0, w.pools.spot(c.at).1) as u32)).is_ok() && c.stuff == Stuff::Water).map(|c| c.deep).sum::<f32>();
+        let water = |w: &World| w.pools.cells.iter().filter(|c| c.stuff == Stuff::Water && { let p = w.pools.spot(c.at); w.hems.seeps.iter().any(|s| s.0 as usize == w.floor.idx(p.0, p.1)) }).map(|c| c.deep).sum::<f32>();
         let (had, grown) = (water(&w), w.growth.cells.len());
         // Two minutes on, with nobody about but who lives there.
         w.player.lives = 99;
         for _ in 0..7200 { w.step(&Default::default()); w.player.lives = 99; }
         if had > 3. { assert!(water(&w) > had * 0.3, "seed {k} depth {d}: {had} dried to {}", water(&w)); }
-        assert!(w.growth.cells.len() <= grown + 500 && water(&w) <= had * 1.6 + 4., "seed {k} depth {d}: it spreads: {grown} to {}, {had} to {}", w.growth.cells.len(), water(&w));
+        assert!(w.growth.cells.len() <= grown + 500 && water(&w) <= had * 2. + 6., "seed {k} depth {d}: it spreads: {grown} to {}, {had} to {}", w.growth.cells.len(), water(&w));
     } }
     println!("{with} of {floors} floors have a border that seeps");
+}
+
+/// Only what comes up there comes up again: blood that was spilt on a seep dries as it does anywhere.
+#[test]
+fn a_seep_makes_up_for_nothing_but_its_own() {
+    use gem_core::World;
+    use gem_matter::Stuff;
+    let mut w = World::lab_hem(1, 2, Biome::Moss, Biome::Cistern);
+    let (i, s, _) = *w.hems.seeps.first().expect("that border seeps");
+    assert_eq!(s, Stuff::Water);
+    let (tx, ty) = (i as i32 % w.floor.w, i as i32 / w.floor.w);
+    let on = |w: &World, s: Stuff| w.pools.on(tx, ty, |o| o == s);
+    w.lab_pour(Stuff::Oil, tx as f32 + 0.5, ty as f32 + 0.5);
+    assert!(on(&w, Stuff::Oil) > 0.);
+    let had = on(&w, Stuff::Oil);
+    for _ in 0..60 * 60 * 8 { w.step(&Default::default()); w.player.lives = 99; }
+    assert!(on(&w, Stuff::Oil) < had * 0.25, "{had} to {}", on(&w, Stuff::Oil));
+    assert!(on(&w, Stuff::Water) > 0.1, "and the water is still there");
 }
