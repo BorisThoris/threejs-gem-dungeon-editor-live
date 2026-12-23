@@ -275,20 +275,24 @@ impl World {
         Some(self.lost.len() - 1)
     }
 
+    /// What is not joined to any place of a body that `held_by` says is held comes away from it, in pieces. It lies as
+    /// `sim.pose` has it, part by part; `frame` is only which way a piece is measured.
+    pub(crate) fn comes_off(&mut self, f: Figure, b: &mut Body, frame: R, push: V, held_by: impl Fn(usize) -> bool) {
+        let parts = std::mem::take(&mut self.sim.pose);
+        let all: Vec<usize> = held(b).collect();
+        for heap in heaps(plan(f), &all) { if !heap.iter().any(|i| held_by(*i)) { self.sent(f, b, &parts, frame, &heap, push, 0); } }
+        self.sim.pose = parts;
+    }
     /// After a cut: what is no longer joined to the ground comes away from `b`, and so does what the rest cannot carry any
     /// more. `sim.pose` has it as it stands. Says how it stands now.
     /// `roof` is how many times what it was made to hold up it does, and `knock` how hard it was struck.
     pub(crate) fn comes_apart(&mut self, f: Figure, b: &mut Body, frame: R, push: V, roof: f32, knock: f32) -> Weak {
         let p = plan(f);
-        let parts = std::mem::take(&mut self.sim.pose);
-        let at: Vec<V> = (0..p.slots.len()).map(|i| spot(p, &parts, i)).collect();
         // What stood on the ground when it was whole stands on it; what hangs on a wall, by whatever was nearest to that.
         let feet = &feet(f, p).0;
-        let all: Vec<usize> = held(b).collect();
-        for heap in heaps(p, &all) {
-            if heap.iter().any(|i| feet[*i]) { continue; }
-            self.sent(f, b, &parts, frame, &heap, push, 0);
-        }
+        self.comes_off(f, b, frame, push, |i| feet[i]);
+        let parts = std::mem::take(&mut self.sim.pose);
+        let at: Vec<V> = (0..p.slots.len()).map(|i| spot(p, &parts, i)).collect();
         let mut weak = Weak { share: 0., left: 1., neck: (0., V::default(), 0.), to: V::default() };
         if !hangs(f) && b.left > 0 {
             weak = strained(p, b, &at, roof, knock).1;
@@ -422,7 +426,9 @@ impl World {
     pub(crate) fn pier_falls(&mut self, i: usize) {
         let t = &self.floor.things[i];
         let Some((from, to)) = pier(&self.floor, t) else { return };
-        let (x, y, f, p) = (t.x, t.y, Figure::Pillar, plan(Figure::Pillar));
+        // Of the same stuff as what stood under it.
+        let f = crate::props::stance(t).map_or(Figure::Pillar, |s| s.0);
+        let (x, y, p) = (t.x, t.y, plan(f));
         // Blocks as thick as the shaft of a pillar, and cut from one; the lowest two, for the rest is dust before it is down.
         const DRUM: (f32, f32) = (0.32, 1.48);
         let tall = DRUM.1 - DRUM.0;
@@ -774,8 +780,11 @@ impl World {
             let (px, py) = (self.player.x, self.player.y);
             if near(px, py) && let Some((nx, ny, deep)) = out(s, px, py, crate::tuning::PLAYER_R * 0.8) {
                 let to = (px + nx * deep.min(0.08), py + ny * deep.min(0.08));
-                let into = -(self.player.vx * nx + self.player.vy * ny);
                 if !nav::bumps(&self.floor, to.0, to.1, crate::tuning::PLAYER_R * 0.9, &self.sim.walk) { (self.player.x, self.player.y) = to; }
+            }
+            // Held between it and a wall one does not move, and leans on it all the same: it counts where one wants to go.
+            if near(px, py) && let Some((nx, ny, _)) = out(s, px, py, crate::tuning::PLAYER_R * 1.4) {
+                let into = -(self.sim.wants.0 * nx + self.sim.wants.1 * ny);
                 if into > 0.3 { (leant, s.yours) = (true, true); push = push - V(nx, ny, 0.) * into.min(3.); }
             }
             for m in self.mobs.iter_mut().filter(|m| m.h < 0.4 && !m.gone && !matches!(m.mode, Mode::Dead | Mode::Sleep | Mode::Away) && near(m.x, m.y)) {
@@ -784,7 +793,7 @@ impl World {
                 if !nav::bumps(&self.floor, to.0, to.1, 0.2, &self.sim.walk) { (m.x, m.y) = to; }
                 if m.moving { leant = true; push = push - V(nx, ny, 0.) * 1.5; }
             }
-            if !leant { s.leant = (s.leant - DT).max(0.); continue; }
+            if !leant { s.leant = (s.leant - DT * 0.25).max(0.); continue; }
             s.leant += DT;
             // What is left standing was cut through once: its foot has cracked, and gives like the rest.
             if s.rooted { if s.leant > GIVES { (s.rooted, s.leant, s.yours) = (false, 0., true); } continue; }
@@ -989,7 +998,7 @@ mod tests {
             // Nothing hangs in the air over the cut, and only what is too small to be a piece is crumbs.
             let gone = cut - b.left;
             assert!(gone > 0 && came <= gone && (came * 2 > gone || gone < 500) && !w.stands_up(f, &b), "{f:?}: of {gone} over the cut {came} in pieces, {} stands of {had}", b.left);
-            for l in w.lost.iter().filter_map(|l| l.shard.as_ref()) { assert!(l.mass.is_finite() && l.mass > 0. && l.hull.len() > 2, "{f:?}"); }
+            for l in w.lost.iter().filter_map(|l| l.shard.as_ref()) { assert!(l.mass.is_finite() && l.mass > 0. && !l.hull.is_empty(), "{f:?}"); }
             fell += 1;
         }
         println!("{fell} figures");

@@ -255,7 +255,10 @@ fn heavens(way: vec3f, dots: f32) -> vec3f {
         let r = round * (9.0 - 3.0 * f) + f * 40.0 + 100.0;
         let high = (noise(vec2f(r, f)) * 0.66 + noise(vec2f(r * 2.7, f + 9.0)) * 0.26 + noise(vec2f(r * 9.0, f + 3.0)) * 0.08) * mix(0.03, 0.46 - 0.2 * f, land) - mix(0.022, 0.05, land);
         if (flat_ < high && flat_ > -0.02) {
-            let snow = step(0.2, flat_ - 0.02 * noise(vec2f(r * 13.0, 1.0))) * step(0.5, f + 0.9);
+            // Snow lies from a line that wanders, further down in the gullies, and thins out towards it.
+            let gully = noise(vec2f(r * 6.0 + flat_ * 9.0, f + 21.0));
+            let line = 0.15 + 0.1 * noise(vec2f(r * 1.3, f + 15.0)) + 0.1 * gully;
+            let snow = floor(clamp((flat_ - line) * 14.0, 0.0, 1.0) * 3.0 + dots) / 3.0 * (0.55 + 0.35 * gully);
             let rock = mix(g.fill.rgb * vec3f(0.2, 0.25, 0.32) + g.sunlight.rgb * 0.035, g.fill.rgb * 0.8 + g.sunlight.rgb * 0.16, snow);
             c = mix(rock, g.horizon.rgb, 0.5 - 0.22 * f + 0.3 * clamp(1.0 - flat_ * 6.0, 0.0, 1.0));
         }

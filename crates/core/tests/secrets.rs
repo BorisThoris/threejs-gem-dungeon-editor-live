@@ -93,7 +93,9 @@ fn a_hollow_sounds_hollow_and_opens_and_what_was_in_it_can_be_had() {
             w.events.clear();
             hit(&mut w);
             assert_eq!(heard(&w, Ev::Hollow), 1, "seed {} depth {} at {c:?}: {:?}", w.seed, w.depth, w.events.iter().map(|e| e.kind).collect::<Vec<_>>());
-            assert!(w.grains.iter().filter(|g| g.stuff == Stuff::Stone && (g.x - c.0).hypot(g.y - c.1) < 1.).count() > 3, "no dust");
+            // Dust of what the wall is built of.
+            let of = if w.floor.built_at(w.floor.idx(c.0, c.1)) == Biome::Timber { Stuff::Wood } else { Stuff::Stone };
+            assert!(w.grains.iter().filter(|g| g.stuff == of && (g.x - c.0).hypot(g.y - c.1) < 1.).count() > 3, "no dust");
             assert!(w.building.weak_at(w.secrets.hollows[k].seam.0, w.secrets.hollows[k].seam.1).is_some());
             for _ in 0..12 { if w.secrets.hollows[k].open { break; } hit(&mut w); }
             let h = w.secrets.hollows[k].clone();

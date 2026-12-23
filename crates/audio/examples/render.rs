@@ -356,7 +356,7 @@ fn main() {
             println!("{name:<28} {:>6.0} x real time, {:.2}% of a core", 60. / s, s / 60. * 100.);
         };
         let mut all = [OFF; HUMS];
-        for h in &mut all { *h = Level { gain: 0.5, x: 0.7, ..OFF }; }
+        all.fill(Level { gain: 0.5, x: 0.7, ..OFF });
         let mut few = all;
         for (h, l) in few.iter_mut().enumerate() { if ![0, 1, 2, 3, 14, 15].contains(&h) { *l = OFF; } }
         let c = |piece, tension, chase| Cue { piece, tension, chase, fight: false, rage: false };
