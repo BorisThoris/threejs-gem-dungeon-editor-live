@@ -257,6 +257,8 @@ impl World {
     }
     pub(crate) fn noise(&mut self, x: f32, y: f32, r: f32, mine: bool) { let r = r * self.sky_hushes(x, y); self.sim.noises.push(Noise { x, y, r, mine }); self.wonder_hums(r); }
     pub(crate) fn rouse(&mut self, by: f32) {
+        // Under the sky there is nobody to rouse.
+        if self.is_above() { return; }
         let was = self.alarm;
         self.alarm = (self.alarm + by).clamp(0., ALARM_MAX);
         if self.alarm > was { self.emit(Ev::AlarmUp, self.player.x, self.player.y, self.alarm); }
@@ -283,7 +285,11 @@ impl World {
         let look = &self.lore.unknown[i as usize];
         look.strip_prefix("an ").or_else(|| look.strip_prefix("a ")).unwrap_or(look)
     }
-    pub fn heat_name(&self) -> &'static str { HEAT_BANDS[heat_band(self.heat)].1 }
+    /// What the floor makes of the time spent on it and of the noise. Noise shows at once in the alarm, so it is not quiet then.
+    pub fn heat_name(&self) -> &'static str {
+        let band = heat_band(self.heat);
+        if band == 0 && self.alarm.round() >= 1. { "the floor is stirring" } else { HEAT_BANDS[band].1 }
+    }
     pub(crate) fn free_near(&self, x: f32, y: f32) -> (f32, f32) {
         let (cx, cy) = (x.floor(), y.floor());
         for r in 0..5 { for dy in -r..=r { for dx in -r..=r {
