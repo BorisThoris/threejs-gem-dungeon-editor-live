@@ -229,3 +229,19 @@ fn what_was_not_paid_is_owed_below_and_can_be_paid() {
     } }
     println!("{capped} were let off some of it");
 }
+
+/// What it carries is asked of the stone, and what stands on it of what that is made of.
+#[test]
+fn it_carries_a_rat_for_good_and_nobody_on_two_legs() {
+    let bears = gem_matter::Stuff::Stone.slab(gem_core::tuning::ground::THICK, 1., 0, 0);
+    let mut w = thin(1);
+    let (_, x, y) = slabs(&w)[0];
+    let (tx, ty) = (x as i32, y as i32);
+    let bare = w.weight_on(tx, ty);
+    let mut of = |lay: &dyn Fn(&mut World)| { let was = w.clone(); lay(&mut w); let n = w.weight_on(tx, ty) - bare; w = was; n };
+    let you = of(&|w| put(w, x, y));
+    let all: Vec<(MobKind, f32)> = [MobKind::Rat, MobKind::Bonehand, MobKind::Golem, MobKind::Warden].into_iter().map(|k| (k, of(&|w| { w.lab_beast(k, x, y); }))).collect();
+    println!("a slab bears {bears:.0}; you {you:.0}, {all:.0?}");
+    assert!(all[0].1 > 0. && all[0].1 < bears, "a rat");
+    assert!(you > bears && all[1..].iter().all(|(_, n)| *n > bears), "the rest");
+}
