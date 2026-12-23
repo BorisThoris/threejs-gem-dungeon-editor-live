@@ -158,3 +158,29 @@ fn what_you_push_does_not_hurt_you() {
     println!("{hurt} of {tried}");
     assert!(tried > 200 && hurt == 0, "{hurt} of {tried}");
 }
+
+/// Whatever has warned comes down or says that it holds: nobody is left to wonder. And what holds is kept with the set-up.
+#[test]
+fn what_warns_falls_or_is_seen_to_hold() {
+    let (mut held, mut fell) = (0, 0);
+    for gone in [&[0][..], &[1], &[0, 1], &[0, 3], &[0, 1, 2, 3]] {
+        let (mut w, v) = hall();
+        for i in gone { w.lab_give(v[*i]); }
+        let (mut warned, mut said) = (std::collections::BTreeSet::new(), 0);
+        for _ in 0..900 {
+            w.player.lives = 9;
+            w.step(&Input::default());
+            warned.extend(w.building.falls.iter().filter_map(|f| if let Load::Bay(i) = f.load { Some(i) } else { None }));
+            said += w.events.iter().filter(|e| e.kind == Ev::Holds).count();
+            w.events.clear();
+        }
+        assert!(!warned.is_empty() && w.building.falls.is_empty(), "{gone:?}");
+        for i in &warned { assert!(w.building.fallen.contains(i) || w.building.held.contains(i), "{gone:?}: nobody knows about {i}"); }
+        assert_eq!(said > 0, !w.building.held.is_empty(), "{gone:?}");
+        let text = w.lab_text(5, gem_core::scene::Place::Own);
+        for i in &w.building.held { assert!(text.contains(&format!(" scar={i}")), "{text}"); }
+        println!("{gone:?}: {} warned, {} down, held {:?}, said {said}", warned.len(), w.building.fallen.len(), w.building.held);
+        (held, fell) = (held + w.building.held.len(), fell + w.building.fallen.len());
+    }
+    assert!(held > 0 && fell > 0, "both happen: {held} and {fell}");
+}

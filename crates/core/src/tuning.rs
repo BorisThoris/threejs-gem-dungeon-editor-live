@@ -667,6 +667,8 @@ pub mod frame {
     pub const BAY_R: f32 = 0.75;
     pub const BAY_CRUMBS: usize = 60;
     pub const CRASH_EVERY: f32 = 0.35;
+    /// What trickles out of the crack of one that holds after all.
+    pub const HOLDS_CRUMBS: usize = 14;
     /// How far up the hole goes.
     pub const HOLE: (f32, f32) = (0.7, 1.3);
 }

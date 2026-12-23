@@ -122,6 +122,7 @@ impl World {
             Ev::IceBreaks => format!("ice broke: {:.0} grains", e.n),
             Ev::PieceDown => format!("{} came down: {} grains' weight at {:.1} a second", Stuff::ALL.get(e.n as usize).map_or("something", |s| s.row().name), e.cells, e.n.fract() * 10.),
             Ev::PillarGives => "a pillar gives: more is asked of what is left than that bears".into(),
+            Ev::Holds => "a cracked roof holds: what fell beside it hangs on it no more".into(),
             Ev::RoofFall => "the roof came down where it hung lowest".into(),
             Ev::WallFall => "a cracked wall has had all it can take".into(),
             Ev::DoorFall => "a door fell in: too little of it left".into(),
