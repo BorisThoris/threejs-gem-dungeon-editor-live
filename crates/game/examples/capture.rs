@@ -119,6 +119,7 @@ impl Reel {
 ///     gear DULL [plates] [crack] (0 to 1 of every edge gone, a suit on, the glass gone) | wield Sword|Spear|Axe|..
 ///     guard X Y [clad] | beast Warden X Y (any kind) | till Kneel (until one of them does that, for 20 s at most) | clear (nobody) | strip LegL,ArmR,.. | pour Water X Y | light X Y | wisp X Y (cold: what is wet under it freezes) | blade (fire on it) | pond X Y (standing water, three tiles across) | ether (no powder, a full purse)
 ///     door SEED Timber (on a real floor from here on, before a door of that biome) | bomb X Y | pillar X Y | weak SEED (on a real floor from here on, with nobody in it, before its first cracked wall)
+///     secret SEED hollow|iron|crystal|gold|Statue|Pillar|Crate|Barrel|Charred|Bled|Disarmed|Eaten|Dug (on a real floor from here on, before the first of those) | stand F S (F forward and S to the right of where one stands)
 ///     roll NAME (films from here on) | rest (stops filming, for setting up; `roll` goes on with the same film)
 ///     move X Y to X Y P S (walks and turns there in S seconds, P the pitch) | panel [off] | lens Stuff|Zone|Heat|Bonds|Worn|Off | shot NAME
 ///     set calm|flashes|contrast|captions|marks|touch [off]
@@ -173,6 +174,8 @@ fn lab(s: &mut Studio, dir: &str) {
             "pillar" => { world.lab_pillar(n(1), n(2)); }
             "door" => { let b = [gem_core::map::Biome::Timber, gem_core::map::Biome::Stone, gem_core::map::Biome::Moss, gem_core::map::Biome::Cistern, gem_core::map::Biome::Ember, gem_core::map::Biome::Bone]; *world = gem_core::World::lab_door(n(1) as u32, *b.iter().find(|b| format!("{b:?}") == w[2]).expect("a biome")); s.game.view.yaw = world.player.face; }
             "weak" => { *world = gem_core::World::lab_weak(n(1) as u32); s.game.view.yaw = world.player.face; }
+            "secret" => { let (w, at) = gem_core::World::lab_secret(n(1) as u32, w[2]); s.game.view.yaw = w.player.face; println!("{:?} seed {} depth {} in room {}", at, w.seed, w.depth, w.floor.room_of(w.player.x, w.player.y)); *world = w; }
+            "stand" => { let (d, side) = (n(1), n(2)); let p = &mut world.player; let (s, c) = p.face.sin_cos(); (p.x, p.y) = (p.x + c * d - s * side, p.y + s * d + c * side); (p.px, p.py) = (p.x, p.y); }
             "wisp" => { world.lab_wisp(n(1), n(2)); }
             "blade" => world.lab_blade(),
             // Another seed, or the walls and the floor would not be looked at again.

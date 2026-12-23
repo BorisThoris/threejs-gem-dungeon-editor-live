@@ -65,7 +65,7 @@ impl World {
         };
         let mut w = World {
             seed, cycle: 0, delver, floor: Floor::generate(seed, 1, Options::default()), depth: 1, phase: Phase::Play, phase_t: 0., time: 0., dwell: 0.,
-            player, grains: vec![], fires: vec![], building: Default::default(), pools: Default::default(), props: vec![], lost: vec![], met: 0, mobs: vec![], lights: vec![], alarm: 0., heat: 0., warden_says: "", toll: 0, prompt: None, notice: String::new(), notice_at: -99.,
+            player, grains: vec![], fires: vec![], building: Default::default(), pools: Default::default(), props: vec![], lost: vec![], met: 0, mobs: vec![], lights: vec![], secrets: Default::default(), alarm: 0., heat: 0., warden_says: "", toll: 0, prompt: None, notice: String::new(), notice_at: -99.,
             mapped: false, lore: lore_for(seed), arena: None, boss: None, memory: None, stats: Stats::default(), ended_by: "", deeds: vec![], events: vec![], sim: Hidden::default(),
         };
         w.sim.lore_seed = seed;
@@ -129,6 +129,7 @@ impl World {
             self.spawn(kind, s.x, s.y).clad = clad;
         }
         self.lay_out();
+        self.hide_secrets();
         if !self.mobs.iter().any(|m| m.kind == MobKind::Warden) { self.player.ether = (self.player.ether + std::mem::take(&mut self.sim.stolen)).min(crate::tuning::ether::ETHER_MAX); }
         if depth > FLOORS {
             let hp = BOSS_HP * power(self.cycle);
@@ -494,6 +495,7 @@ impl World {
             else if lit { let (tx, ty) = (t.x, t.y); self.ignite_by(tx, ty, 0., crate::blame::Spark::You); }
             else { let cut = self.aimed(a, thrust); self.chip(i, damage, a, cut); }
         }
+        if shove && !any { self.heaves(reach); }
         if !stopped && !shove { any |= self.hew(damage, reach.min(WALL_REACH), thrust); }
         if any { self.noise(x, y, noise::HIT, true); }
         self.wear(any);
@@ -561,7 +563,7 @@ impl World {
         if t.gone { return; }
         t.gone = true;
         let (x, y, room) = (t.x, t.y, t.room);
-        let of = match t.kind { ThingKind::Barrel => gem_matter::Figure::Barrel, ThingKind::Crate => gem_matter::Figure::Crate, ThingKind::Table => gem_matter::Figure::Table, ThingKind::Shelf => gem_matter::Figure::Shelf, ThingKind::Tub => gem_matter::Figure::Tub, ThingKind::Cask => gem_matter::Figure::Cask, ThingKind::Sac => gem_matter::Figure::Sac, _ => gem_matter::Figure::Urn };
+        let of = match t.kind { ThingKind::Barrel => gem_matter::Figure::Barrel, ThingKind::Crate => gem_matter::Figure::Crate, ThingKind::Table => gem_matter::Figure::Table, ThingKind::Shelf => gem_matter::Figure::Shelf, ThingKind::Tub => gem_matter::Figure::Tub, ThingKind::Cask => gem_matter::Figure::Cask, ThingKind::Sac => gem_matter::Figure::Sac, _ => crate::props::stance(t).map_or(gem_matter::Figure::Urn, |s| s.0) };
         let stores = matches!(t.kind, ThingKind::Barrel | ThingKind::Crate | ThingKind::Urn);
         if t.solid { self.solidify(x, y, false); }
         self.spill_out(i);
@@ -1066,6 +1068,7 @@ impl World {
             let (x, y, state) = (t.x, t.y, t.state);
             match t.kind {
                 Charges => if self.player.charges < CHARGES_MAX && (self.player.x - x).hypot(self.player.y - y) < 0.75 { let n = t.n; self.floor.things[i].gone = true; self.add_charges(n); }
+                Slip => if (self.player.x - x).hypot(self.player.y - y) < 0.75 { self.reads_slip(i); }
                 Spikes | Flag | Dart => {
                     let on = |bx: f32, by: f32| (bx - x).abs() < 0.55 && (by - y).abs() < 0.55;
                     let me = on(self.player.x, self.player.y);
@@ -1212,6 +1215,7 @@ impl World {
             if t.gone || d > BOMB_RADIUS { continue; }
             if is_breakable(t.kind) { self.smash(i); }
             else if t.kind == ThingKind::Pillar { if d < PILLAR_BLAST && clear(&self.floor, x, y, t.x, t.y, false) { self.give_way(i); } }
+            else if in_stone(t.kind) { if d < PILLAR_BLAST && clear(&self.floor, x, y, t.x, t.y, false) { if t.kind == ThingKind::Ore { self.torn_out(i, crate::tuning::secrets::BOMB); } else { self.smash(i); } } }
             else if t.kind == ThingKind::Flag && t.state < 2 { let t = &mut self.floor.things[i]; (t.state, t.t, t.on) = (2, 0., true); }
             else if t.kind == ThingKind::Bomb && t.on && t.t > 0.12 { self.floor.things[i].t = 0.12; }
         }

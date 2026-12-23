@@ -134,6 +134,15 @@ impl Scene {
             let Some((f, _)) = stance(t).filter(|_| !t.gone && s.cam.sees([t.x, t.y, 0.6], 1.6)) else { continue };
             out.body(PROPS | p.thing as u32, f, &p.body, foot(t, s.level), 0., 0., |parts, _| { stand(t, p.sunk, parts); });
         }
+        // What is inside one, for whoever looks in through the hole.
+        for k in w.secrets.stowed.iter().filter(|k| w.prop(k.thing).is_some()) {
+            use gem_core::secrets::What;
+            let t = &w.floor.things[k.thing];
+            if t.gone || !s.cam.sees([t.x, t.y, 0.6], 1.6) { continue; }
+            let what = match k.what { What::Gem => Figure::Gem, What::Key => Figure::Key, What::Item(n) => item(s, n as usize), What::Charges(_) => Figure::Charges, What::Slip(_) => Figure::Scroll, What::Bones => continue };
+            let h = match t.kind { ThingKind::Statue => 0.62, ThingKind::Pillar => 0.9, _ => 0.16 };
+            out.put(still(what, [t.x, t.y, foot(t, s.level) + h], t.id as f32));
+        }
         for l in &w.building.leaves {
             let d = &w.floor.doors[l.door];
             let (x, y) = d.center();
@@ -180,8 +189,8 @@ impl Scene {
     /// The floor remembers where it burnt.
     fn scorches(&mut self, s: &Shot, w: &World, atlas: &Atlas) {
         for f in &w.fires { if f.heat > 0.3 && !self.scorched.contains(&(f.x, f.y)) { self.scorched.push((f.x, f.y)); } }
-        for i in 0..self.scorched.len() {
-            let (tx, ty) = self.scorched[i];
+        let told = w.secrets.scenes.iter().flat_map(|s| &s.char);
+        for (tx, ty) in self.scorched.clone().into_iter().chain(told.copied()) {
             let (x, y) = (tx as f32 + 0.5, ty as f32 + 0.5);
             let g = s.level.ground_at(x, y);
             if s.cam.sees([x, y, g], 1.) { self.lay(atlas.rect(Sprite::Scorch, (tx * 3 + ty * 5).rem_euclid(4) as usize, 0, 0), x, y, g, PLAINLY); }
@@ -215,13 +224,14 @@ impl Scene {
         self.look_about(s);
         let (ex, ey) = (s.cam.eye[0], s.cam.eye[1]);
         let (stumps, unseen) = (&self.stumps, &self.unseen);
+        let old: Vec<_> = s.world.iter().flat_map(|w| &w.secrets.scenes).flat_map(|s| &s.stumps).copied().collect();
         for (i, r) in f.rooms.iter().enumerate() {
             let mid = [r.x as f32 + r.w as f32 * 0.5, r.y as f32 + r.h as f32 * 0.5, 1.4];
             let round = (r.w as f32).hypot(r.h as f32) * 0.5;
             if (mid[0] - ex).hypot(mid[1] - ey) - round > 26. { continue; }
             out.room(i, self.keys[i], unseen[i] < 0.6, |to| {
                 for (_, t) in f.things.iter().enumerate().filter(|(k, t)| t.room == i && s.world.is_none_or(|w| w.prop(*k).is_none())) { dress(t, s.level, veins, to); }
-                for (x, y, crate_) in stumps { if f.room_of(*x, *y).max(0) as usize == i { to.push(still(if *crate_ { Figure::CrateStump } else { Figure::BarrelStump }, [*x, *y, s.level.ground_at(*x, *y)], 0.)); } }
+                for (x, y, crate_) in stumps.iter().chain(&old) { if f.room_of(*x, *y).max(0) as usize == i { to.push(still(if *crate_ { Figure::CrateStump } else { Figure::BarrelStump }, [*x, *y, s.level.ground_at(*x, *y)], 0.)); } }
             });
         }
         // A doorway shows from both its sides, so it stands by itself.
@@ -305,8 +315,8 @@ impl Scene {
                 Plate => self.plate(s, t, g, atlas),
                 Banner => out.put(Pose { t: s.time * 0.35 + x, ..still(Figure::Banner, [x, y, g], t.face) }),
                 Shopkeeper => out.put(Pose { t: s.time * 0.6, ..still(Figure::Shopkeeper, [x, y, g], t.face) }),
-                Torch => { let o = t.out(); out.flame([x + o.0 * 0.2, y + o.1 * 0.2, g + 1.5], 0.1, 0.42, if far > 7. { 36 } else { 90 }, s.flames(), x * 3.7 + y, s.cam.fwd); }
-                Brazier if t.on => out.flame([x, y, g + 0.76], 0.24, 0.72, if far > 7. { 80 } else { 240 }, s.flames(), x * 3.7 + y, s.cam.fwd),
+                Torch => { let o = t.out(); out.flame([x + o.0 * 0.2, y + o.1 * 0.2, g + 1.5], 0.1, 0.42, if far > 7. { 36 } else { 90 }, s.flames(), x * 3.7 + y, s.cam.fwd, drawn(s, x, y)); }
+                Brazier if t.on => out.flame([x, y, g + 0.76], 0.24, 0.72, if far > 7. { 80 } else { 240 }, s.flames(), x * 3.7 + y, s.cam.fwd, drawn(s, x, y)),
                 Vein if veins => { let o = t.out(); self.glint(s, x + o.0 * 0.2, y + o.1 * 0.2, g + 1.25, t.id, 0.55, 6., [130, 235, 255], 1.); }
                 Spikes if t.state >= 2 => out.put(Pose { act: Act::Open, t: (t.t / 0.09).min(1.), ..still(Figure::Spikes, [x, y, g], 0.) }),
                 Stand => self.goods(s, t, g, out),
@@ -564,6 +574,9 @@ impl Scene {
 fn foot(t: &Thing, level: &Level) -> f32 { if is_hung(t.kind) { let o = t.out(); level.ground_at(t.x + o.0 * 0.5, t.y + o.1 * 0.5) } else { level.ground_at(t.x, t.y) } }
 
 
+/// Which way a flame is drawn: see `World::draught`.
+fn drawn(s: &Shot, x: f32, y: f32) -> (f32, f32) { s.world.map_or((0., 0.), |w| w.draught(x, y)) }
+
 fn item(s: &Shot, n: usize) -> Figure {
     let tint = s.world.and_then(|w| w.lore.tint.get(n)).copied().unwrap_or(0) as usize;
     match Item::from_index(n) {
@@ -597,6 +610,7 @@ fn dress(t: &Thing, level: &Level, veins: bool, to: &mut Vec<Pose>) {
         Forge => Pose { dead: !t.on, ..still(Figure::Forge, at, t.face) }, Cauldron => Pose { dead: !t.on, ..open(Figure::Cauldron, !t.on as u8 as f32) },
         Anvil => still(Figure::Anvil, at, askew), Tub => still(Figure::Tub, at, askew), Cask => still(Figure::Cask, at, t.face), Sac => still(Figure::Sac, at, askew),
         Bomb if !t.on => still(Figure::Bomb, at, t.face),
+        Ore => still(gem_core::secrets::Ore::of(t).figure(), at, t.face), Slip => still(Figure::Scroll, at, askew),
         Nest => {
             for k in 0..t.n.clamp(0, 5) { let (a, d) = (k as f32 * 2.4, 0.09 * k as f32); to.push(still(Figure::Gem, [at[0] + a.cos() * d, at[1] + a.sin() * d, at[2] + 0.2], a)); }
             still(Figure::Nest, at, askew)

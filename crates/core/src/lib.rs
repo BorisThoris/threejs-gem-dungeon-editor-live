@@ -22,6 +22,7 @@ pub mod rng;
 pub mod props;
 pub mod salvage;
 mod save;
+pub mod secrets;
 pub mod sim;
 pub mod state;
 pub mod tuning;

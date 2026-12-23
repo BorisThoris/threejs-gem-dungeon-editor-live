@@ -122,6 +122,8 @@ pub struct World {
     /// What the Warden is doing, in words; empty when there is none.
     pub warden_says: &'static str,
     pub toll: i32, pub prompt: Option<Prompt>,
+    /// What is there to be found. See `crate::secrets`.
+    pub secrets: crate::secrets::Secrets,
     /// The newest line of narration, and when it was said.
     pub notice: String, pub notice_at: f32,
     pub mapped: bool, pub lore: Lore,
@@ -194,7 +196,11 @@ pub enum Ev {
     DoorFall, /// Water goes to ice. n: how many cells.
     Freeze, /// Ice is broken. n: how many grains of it.
     IceBreaks, /// Something with no weapon draws itself together to throw itself at you. n: 1 with its head down, 0 from the ground.
-    Gather, Notice,
+    Gather, /// A wall is struck and there is nothing behind it. n: 1 on the place, less beside it.
+    Hollow, /// Furniture or stone is jogged. n: 1 if something in it moves. cells: its Figure.
+    Shift, /// What is spilt runs away into a crack.
+    Seep,
+    Notice,
 }
 
 /// One step's worth of intent, filled in by the shell. The booleans past `sprint` are true for one step per press.

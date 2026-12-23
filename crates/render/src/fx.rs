@@ -206,6 +206,8 @@ impl Fx {
             Ev::WardenStep => { self.burst(DUST, 6, x, y, 0.05, 1.6, 0.8); self.shake(if n > 0.5 { 0.10 } else { 0.05 }); }
             Ev::WardenSpots => { self.ring(x, y, 0.3, 2.6, 0.5, [255, 70, 30], 1.6); self.shake(0.3); }
             // Dust from under it, before it comes.
+            Ev::Hollow => for _ in 0..(3. * n) as u32 { self.puff(x, y, e.h, 2., 6., 1.1, 0.35, [132, 124, 114], 0.25); },
+            Ev::Shift => self.burst(DUST, 5, x, y, 0.1, 0.9, 0.5),
             Ev::Gather => self.burst(DUST, 10, x, y, 0.1, 1.2, 0.5),
             Ev::WardenSwing | Ev::KeeperSwing | Ev::BoneSwing => { self.burst(DUST, 8, x, y, 0.2, 2.4, 0.8); self.shake(0.2); }
             Ev::WardenStagger | Ev::KeeperKneels => { self.burst(SPARK, 22, x, y, 1.6, 4.4, 3.); self.shake(0.35); }

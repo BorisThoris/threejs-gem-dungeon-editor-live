@@ -581,6 +581,7 @@ impl World {
         self.lost_step();
         self.props_step();
         self.made_step();
+        self.secrets_step();
         self.bleed();
         self.wet_step();
         self.flames();

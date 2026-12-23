@@ -87,6 +87,8 @@ impl World {
     pub fn lab_blade(&mut self) { self.light_blade(); }
     /// Sets fire to a tile.
     pub fn lab_light(&mut self, x: f32, y: f32) { self.ignite(x, y, 4.); }
+    /// Holds a flame to a tile: it burns only if there is something there to burn.
+    pub fn lab_light_only(&mut self, x: f32, y: f32) { self.ignite(x, y, 0.); }
     /// Lays a bomb that is about to go off.
     pub fn lab_bomb(&mut self, x: f32, y: f32) { let t = self.floor.add_thing(ThingKind::Bomb, x, y, 0); (t.on, t.t) = (true, 0.3); }
     /// Stands a pillar somewhere.
@@ -120,6 +122,36 @@ impl World {
         (w.player.lives, w.player.charges) = (9, 12);
         w.sim.checkpoint.clear();
         w
+    }
+    /// A real floor with nobody on it but who is wanted, in front of one of its secrets: `hollow`, `iron`, `crystal`, `gold`,
+    /// `Statue`, `Pillar`, `Crate` or `Barrel` with something in it, or a room that tells `Charred`, `Bled`, ... Says where to look.
+    pub fn lab_secret(seed: u32, what: &str) -> (World, (f32, f32)) {
+        let floors = (seed..seed + 400).flat_map(|s| (1..=crate::tuning::FLOORS).map(move |d| (s.wrapping_mul(0x9e37_79b1), d)));
+        let (mut w, at, room) = floors.into_iter().find_map(|(s, d)| {
+            let mut w = World::new(s, crate::data::Delver::ALL[0]);
+            if d > 1 { w.enter(d); }
+            let f = &w.floor;
+            let thing = |i: usize| ((f.things[i].x, f.things[i].y), f.things[i].room);
+            let (at, room) = match what {
+                "hollow" => { let h = w.secrets.hollows.first()?; (h.crack(), h.room) }
+                "iron" | "crystal" | "gold" => thing(w.secrets.seams.iter().find(|s| format!("{:?}", crate::secrets::Ore::of(&f.things[s.thing])).to_lowercase() == what)?.thing),
+                "Statue" | "Pillar" | "Crate" | "Barrel" => thing(w.secrets.stowed.iter().find(|s| format!("{:?}", f.things[s.thing].kind) == what && !matches!(s.what, crate::secrets::What::Slip(_)))?.thing),
+                _ => { let s = w.secrets.scenes.iter().find(|s| format!("{:?}", s.tale) == what)?; (s.at, s.room) }
+            };
+            Some((w, at, room))
+        }).expect("some floor has one");
+        let who: Vec<u32> = w.secrets.scenes.iter().filter(|s| s.room == room).filter_map(|s| s.who).collect();
+        w.mobs.retain(|m| who.contains(&m.id));
+        // As far off as there is a clear view of it, up to a few steps.
+        let f = &w.floor;
+        let good = |x: f32, y: f32| { let i = f.idx(x, y); f.tiles[i] == Tile::Floor && f.flags[i] & SOLID == 0 && f.door_at[i] < 0 };
+        let spot = (0..f.tiles.len()).map(|i| ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5)).filter(|p| good(p.0, p.1) && f.room_of(p.0, p.1) == room as i32 && crate::nav::clear(f, p.0, p.1, at.0, at.1, true))
+            .min_by(|a, b| { let k = |p: &(f32, f32)| ((p.0 - at.0).hypot(p.1 - at.1) - 2.6).abs(); k(a).total_cmp(&k(b)) }).unwrap_or(f.start);
+        (w.player.x, w.player.y, w.player.px, w.player.py) = (spot.0, spot.1, spot.0, spot.1);
+        w.player.face = (at.1 - spot.1).atan2(at.0 - spot.0);
+        (w.player.lives, w.player.charges) = (9, 12);
+        w.sim.checkpoint.clear();
+        (w, at)
     }
     /// One grain of a stuff, in the air, to put wherever it is wanted.
     pub fn grain_for_tools(&self, stuff: gem_matter::Stuff) -> crate::ether::Grain { crate::ether::Grain::dust(0., 0., 1., (0., 0., 0.), stuff, [200, 190, 170]) }

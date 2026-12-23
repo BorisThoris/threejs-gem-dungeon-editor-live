@@ -1,0 +1,232 @@
+//! Rooms where something has happened. What is seen there is so: nothing in the burnt room will burn, the blood runs to
+//! whoever lost it, and the guard with empty hands goes for the weapon that lies where the thief got to.
+
+use crate::building::{Chip, SIDES};
+use crate::ether::Body;
+use crate::lost::Lost;
+use crate::made::Made;
+use crate::map::*;
+use crate::rng::Rng;
+use crate::state::*;
+use crate::tuning::secrets::*;
+use gem_matter::{Act, Figure, GRAIN, Part, Stuff, V, Zone, anatomy, plan, pose, pitch, yaw};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Tale { /// A fire has been through it, and had everything.
+    Charred, /// Blood on the floor, and whose it is at the end of it.
+    Bled, /// A guard with nothing in its hands, and across the room what is left of whoever took it.
+    Disarmed, /// Iron that has stood too near what eats it.
+    Eaten, /// Somebody knew about the wall, and did not get through.
+    Dug }
+
+#[derive(Clone, Debug)]
+pub struct Scene {
+    pub tale: Tale, pub room: usize, /// Where it ends, and where it comes from.
+    pub at: (f32, f32), pub from: (f32, f32), /// Whom it is about, and what they lost.
+    pub who: Option<u32>, pub lost: Option<u32>,
+    /// Tiles that are burnt, and what stood there: a crate, or a barrel.
+    pub char: Vec<(i32, i32)>, pub stumps: Vec<(f32, f32, bool)>,
+    /// Somebody has been in. Until then it stays as it was left.
+    pub seen: bool,
+}
+impl Scene { fn new(tale: Tale, room: usize, at: (f32, f32)) -> Scene { Scene { tale, room, at, from: at, who: None, lost: None, char: vec![], stumps: vec![], seen: false } } }
+
+fn whim(i: usize) -> f32 { gem_matter::sdf::hash2(i as i32, 77, 5) }
+
+impl World {
+    /// Bare floor of a room, away from its doors.
+    fn bare_floor(&self, room: usize) -> Vec<(f32, f32)> {
+        let f = &self.floor;
+        let r = &f.rooms[room];
+        let mut out = vec![];
+        for y in r.y..r.y + r.h { for x in r.x..r.x + r.w {
+            let (cx, cy) = (x as f32 + 0.5, y as f32 + 0.5);
+            let i = f.idx(cx, cy);
+            if f.room_at[i] != room as i16 || f.tiles[i] != Tile::Floor || f.flags[i] & SOLID != 0 || f.doors.iter().any(|d| { let c = d.center(); (c.0 - cx).hypot(c.1 - cy) < 1.8 }) { continue; }
+            if !f.things.iter().any(|t| !t.gone && f.idx(t.x, t.y) == i) { out.push((cx, cy)); }
+        } }
+        out
+    }
+    pub(super) fn tell_tales(&mut self) {
+        let mut rng = Rng::named(self.floor.seed, &format!("tale{}", self.floor.depth));
+        // One that comes with the room it is in.
+        if let Some(m) = self.floor.made.iter().find(|m| m.what == Made::Nest) { let r = m.room; self.tell_eaten(r); }
+        let mut rooms: Vec<usize> = self.floor.rooms.iter().filter(|r| r.kind == RoomKind::Normal && r.dist > 0 && self.floor.made_of(r.id).is_none()).map(|r| r.id).collect();
+        rng.shuffle(&mut rooms);
+        let mut kinds = [Tale::Charred, Tale::Bled, Tale::Disarmed];
+        rng.shuffle(&mut kinds);
+        let most = TALES[self.floor.depth.clamp(1, 3) as usize - 1];
+        let mut told = 0;
+        for k in kinds {
+            if told >= most { break; }
+            let at = rooms.iter().position(|&r| match k { Tale::Charred => self.tell_charred(r, &mut rng), Tale::Bled => self.tell_bled(r, &mut rng), _ => self.tell_disarmed(r, &mut rng) });
+            if let Some(i) = at { rooms.remove(i); told += 1; }
+        }
+    }
+
+    fn tell_charred(&mut self, room: usize, rng: &mut Rng) -> bool {
+        let burnt: Vec<usize> = self.floor.things.iter().filter(|t| !t.gone && t.room == room && crate::ether::flammable(t.kind)).map(|t| t.id).collect();
+        if burnt.iter().filter(|i| self.floor.things[**i].solid).count() < 3 { return false; }
+        let mut s = Scene::new(Tale::Charred, room, (0., 0.));
+        for i in burnt {
+            let (x, y, kind) = { let t = &mut self.floor.things[i]; t.gone = true; (t.x, t.y, t.kind) };
+            self.unblock(x, y);
+            if matches!(kind, ThingKind::Barrel | ThingKind::Crate) { s.stumps.push((x, y, kind == ThingKind::Crate)); }
+            for d in SIDES.into_iter().chain([(0, 0)]) {
+                let c = (x.floor() as i32 + d.0, y.floor() as i32 + d.1);
+                if self.floor.tile(c.0 as f32 + 0.5, c.1 as f32 + 0.5) == Tile::Floor && self.floor.room_of(c.0 as f32 + 0.5, c.1 as f32 + 0.5) == room as i32 && !s.char.contains(&c) { s.char.push(c); }
+            }
+            s.at = (x, y);
+        }
+        // Somebody was in it.
+        let bare = self.bare_floor(room);
+        let by: Vec<_> = bare.into_iter().filter(|b| s.char.contains(&(b.0 as i32, b.1 as i32))).collect();
+        if !by.is_empty() { let b = *rng.pick(&by); self.floor.add_thing(ThingKind::Bones, b.0, b.1, room).v = rng.int(0, 3) as u8; }
+        self.secrets.scenes.push(s);
+        true
+    }
+
+    fn tell_bled(&mut self, room: usize, rng: &mut Rng) -> bool {
+        // Whoever is in there and has blood to lose; or nobody any more.
+        let who = self.mobs.iter().position(|m| m.room == room as i32 && crate::ether::parts(m.kind) && anatomy(m.figure()).bleeds == Some(Stuff::Blood));
+        let bare = self.bare_floor(room);
+        if bare.is_empty() { return false; }
+        let at = who.map_or_else(|| *rng.pick(&bare), |i| (self.mobs[i].x, self.mobs[i].y));
+        let steps = self.floor.steps(at);
+        let doors: Vec<(f32, f32)> = self.floor.doors.iter().filter(|d| d.kind == DoorKind::Door && (d.room == room || d.other == room)).filter_map(|d| {
+            let c = d.center();
+            SIDES.iter().map(|s| (c.0 + s.0 as f32 * 1.01, c.1 + s.1 as f32 * 1.01)).find(|p| self.floor.room_of(p.0, p.1) == room as i32 && self.floor.door_at[self.floor.idx(p.0, p.1)] < 0)
+        }).collect();
+        let far = |p: &(f32, f32)| steps[self.floor.idx(p.0, p.1)];
+        let Some(from) = doors.into_iter().filter(|p| (5..24).contains(&far(p))).max_by_key(|p| far(p)) else { return false };
+        // The way it came, tile by tile.
+        let (mut i, mut way) = (self.floor.idx(from.0, from.1), vec![]);
+        while steps[i] > 0 {
+            way.push(i);
+            let w = self.floor.w as usize;
+            let Some(n) = [i + 1, i - 1, i + w, i - w].into_iter().find(|n| steps[*n] < steps[i]) else { break };
+            i = n;
+        }
+        if way.iter().any(|i| self.floor.room_at[*i] != room as i16 || self.floor.tiles[*i] != Tile::Floor) { return false; }
+        let mut s = Scene::new(Tale::Bled, room, at);
+        s.from = from;
+        let w = self.floor.w as usize;
+        for (k, i) in way.iter().enumerate().skip(1) {
+            // More of it the further it had to go.
+            let much = 0.35 + 0.9 * k as f32 / way.len() as f32;
+            let p = ((i % w) as f32 + rng.between(0.25, 0.75), (i / w) as f32 + rng.between(0.25, 0.75));
+            self.pour(Stuff::Blood, p.0, p.1, much);
+        }
+        self.pour(Stuff::Blood, at.0, at.1, 3.);
+        match who {
+            Some(i) => {
+                let m = &mut self.mobs[i];
+                let f = m.figure();
+                let part = [Zone::ArmL, Zone::LegL, Zone::ArmR, Zone::LegR].into_iter().find(|z| plan(f).slots.iter().any(|s| s.zone == *z));
+                if let Some(z) = part { m.strip(&[z]); }
+                m.hp = (m.hp + 1) / 2;
+                s.who = Some(m.id);
+            }
+            None => { self.floor.add_thing(ThingKind::Bones, at.0, at.1, room).v = rng.int(0, 3) as u8; }
+        }
+        self.secrets.scenes.push(s);
+        true
+    }
+
+    fn tell_disarmed(&mut self, room: usize, rng: &mut Rng) -> bool {
+        let Some(i) = self.mobs.iter().position(|m| m.room == room as i32 && m.kind == MobKind::Bonehand) else { return false };
+        let from = (self.mobs[i].x, self.mobs[i].y);
+        let mut bare: Vec<_> = self.bare_floor(room).into_iter().filter(|b| (4. ..8.5).contains(&(b.0 - from.0).hypot(b.1 - from.1))).collect();
+        if bare.is_empty() { return false; }
+        rng.shuffle(&mut bare);
+        let at = bare[0];
+        self.mobs[i].strip(&[Zone::Held]);
+        let mut s = Scene::new(Tale::Disarmed, room, at);
+        (s.from, s.who) = (from, Some(self.mobs[i].id));
+        self.floor.add_thing(ThingKind::Bones, at.0, at.1, room).v = rng.int(0, 3) as u8;
+        s.lost = Some(self.lies(self.mobs[i].figure(), at, rng.between(0., 3.1), 1., Some(self.mobs[i].id)));
+        self.secrets.scenes.push(s);
+        true
+    }
+
+    /// A weapon lies flat on the floor, or the first `share` of it. What nobody alive owns is worth nothing.
+    fn lies(&mut self, f: Figure, at: (f32, f32), turn: f32, share: f32, owner: Option<u32>) -> u32 {
+        let slots = &plan(f).slots;
+        let mut parts = vec![];
+        pose(f, Act::Idle, 0., &mut parts);
+        let place = |parts: &[Part], i: usize| parts[slots[i].part as usize].put(slots[i].at);
+        let held: Vec<usize> = (0..slots.len()).filter(|i| slots[*i].zone == Zone::Held).collect();
+        let mid = held.iter().fold(V::default(), |a, i| a + place(&parts, *i)) * (1. / held.len().max(1) as f32);
+        // Its length is the way to whatever of it is furthest from its middle.
+        let tip = held.iter().map(|i| place(&parts, *i) - mid).max_by(|a, b| a.len().total_cmp(&b.len())).unwrap_or(V(1., 0., 0.));
+        let down = |a: f32| yaw(turn).then(pitch(a)).then(yaw(-tip.1.atan2(tip.0)));
+        let e = tip.2.atan2(tip.0.hypot(tip.1));
+        let lay = if down(e).go(tip).2.abs() < down(-e).go(tip).2.abs() { down(e) } else { down(-e) };
+        for p in &mut parts { *p = Part { at: lay.go(p.at - mid), turn: lay.then(p.turn) }; }
+        let far = |i: usize| place(&parts, i);
+        let reach = tip.len();
+        let along = lay.go(tip).norm();
+        let mut body = Body::of(f, false, 0);
+        let whole = Body::of(f, true, 0);
+        for &i in &held { if (far(i).dot(along) / reach + 1.) * 0.5 <= share { let s = whole.skin[i]; body.put(plan(f), i, crate::ether::Skin { worth: if owner.is_some() { s.worth } else { 0. }, ..s }); } }
+        let low = held.iter().map(|i| far(*i).2).fold(f32::MAX, f32::min);
+        let mid = V(at.0, at.1, GRAIN * 0.5 - low);
+        for p in &mut parts { p.at = p.at + mid; }
+        let id = self.sim.next_id;
+        self.sim.next_id += 1;
+        self.lost.push(Lost { id, figure: f, body, parts, at: mid, v: V::default(), spin: V::default(), rests: true, t: 0., owner: owner.unwrap_or(u32::MAX), suit: None });
+        id
+    }
+
+    /// Whoever stands among the sacs has done so for a while.
+    fn tell_eaten(&mut self, room: usize) {
+        let Some(m) = self.mobs.iter_mut().find(|m| m.room == room as i32 && m.clad) else { return };
+        let f = m.figure();
+        if m.body.skin.is_empty() { m.body = Body::of(f, true, m.body.rev); }
+        let mut parts = vec![];
+        pose(f, Act::Idle, 0., &mut parts);
+        for (i, s) in plan(f).slots.iter().enumerate() {
+            if !s.worn || s.stuff != Stuff::Iron { continue; }
+            // Holes in it, more of them lower down; and rust round the holes.
+            let h = parts[s.part as usize].put(s.at).2;
+            let hole = gem_matter::sdf::hash2((s.at.0 * 9.).floor() as i32 + s.part as i32 * 31, (s.at.1 * 9.).floor() as i32 * 57 + (s.at.2 * 9.).floor() as i32, 3);
+            if hole < 0.62 - 0.22 * h { m.body.drop(s, i); } else if whim(i) < 0.75 { let k = &mut m.body.skin[i].rgb; *k = [0x6b, 0x33, 0x2f].map(|c: u32| (c as f32 * (0.6 + k[1] as f32 / 160.)).min(200.) as u8); }
+        }
+        let mut s = Scene::new(Tale::Eaten, room, (m.x, m.y));
+        s.who = Some(m.id);
+        self.secrets.scenes.push(s);
+    }
+
+    /// Some hollow has been tried before: a few bites out of the wall, a blade that did not last, and nobody.
+    pub(super) fn tell_of_digging(&mut self) {
+        let mut rng = Rng::named(self.floor.seed, &format!("dug{}", self.floor.depth));
+        if self.secrets.hollows.is_empty() || !rng.chance(0.45) { return; }
+        let h = self.secrets.hollows[rng.int(0, self.secrets.hollows.len() as i32 - 1) as usize].clone();
+        let side = SIDES.iter().position(|s| *s == h.out).unwrap_or(0) as u8;
+        let c = h.crack();
+        let g = self.floor.ground_at(c.0, c.1);
+        for k in 0..5 { self.building.mark(h.seam.0, h.seam.1, Chip { side, along: rng.between(0.25, 0.75), h: g + 0.7 + 0.16 * k as f32, r: rng.between(0.08, 0.15) }); }
+        let front = (h.seam.0 as f32 + 0.5 + h.out.0 as f32, h.seam.1 as f32 + 0.5 + h.out.1 as f32);
+        self.floor.add_thing(ThingKind::Bones, front.0, front.1, h.room).v = rng.int(0, 3) as u8;
+        let mut s = Scene::new(Tale::Dug, h.room, c);
+        s.from = front;
+        let by = (front.0 + h.out.1 as f32 * 0.3, front.1 + h.out.0 as f32 * 0.3);
+        s.lost = Some(self.lies(Figure::Bonehand, by, rng.between(0., 3.1), 0.55, None));
+        self.secrets.scenes.push(s);
+    }
+
+    /// It is all as it was left until somebody comes in.
+    pub(super) fn tales_step(&mut self) {
+        for k in 0..self.secrets.scenes.len() {
+            let s = &self.secrets.scenes[k];
+            if s.seen { continue; }
+            let (tale, room, at, from, who, lost) = (s.tale, s.room, s.at, s.from, s.who, s.lost);
+            let seen = self.floor.rooms[room].visited;
+            self.secrets.scenes[k].seen = seen;
+            if let Some(l) = lost.and_then(|id| self.lost.iter_mut().find(|l| l.id == id)) { l.t = 0.; }
+            let Some(m) = who.and_then(|id| self.mobs.iter_mut().find(|m| m.id == id)) else { continue };
+            if seen { if tale == Tale::Bled { m.body.leak = 40.; } }
+            else if matches!(m.mode, Mode::Idle | Mode::Wander) { let to = if tale == Tale::Disarmed { from } else { at }; (m.x, m.y, m.px, m.py) = (to.0, to.1, to.0, to.1); }
+        }
+    }
+}
