@@ -2,6 +2,7 @@
 //! are read from.
 
 use bytemuck::{Pod, Zeroable};
+use gem_core::heights::{RISER, Steps};
 use gem_core::land::{SKY, Soil};
 use gem_core::map::{DOOR_H, DoorKind, Floor, ROUND, ThingKind, Tile};
 
@@ -28,7 +29,7 @@ pub struct Level {
     /// r: solid, or up to 115 how thick smoke hangs there, g: height of round furniture / 8, b: height of the opening overhead / 8, a: (the ground + 2) / 8, rounded up,
     /// since sunken floors go below 0.
     pub texels: Vec<[u8; 4]>,
-    pub biomes: Vec<u8>, pub ground: Vec<f32>, pub w: i32, pub h: i32,
+    pub biomes: Vec<u8>, pub ground: Vec<f32>, treads: Vec<u8>, pub w: i32, pub h: i32,
     flags: Vec<u8>, open: u32, /// How far on the run was when last seen.
     time: f32,
 }
@@ -58,6 +59,7 @@ impl Level {
         self.texels.clear();
         self.texels.resize(MAP * MAP, [255, 0, 0, 0]);
         self.ground.clone_from(&f.ground);
+        self.treads.clone_from(&f.treads);
         self.biomes.clear();
         self.biomes.extend((0..f.tiles.len()).map(|i| f.built_at(i) as u8));
 
@@ -74,7 +76,9 @@ impl Level {
             let mask = |hit: &dyn Fn(i32, i32) -> bool| ROUND_US.iter().enumerate().fold(0u8, |m, (k, d)| m | (hit(x + d.0, y + d.1) as u8) << k);
             let wet = f.tiles[id(x, y)] == Tile::Water;
             let low = mask(&|a, b| solid(f, a, b) || ground(a, b) > g + 0.01);
-            self.slabs.push(Slab { pos: [fx, fy, g, g], size: [1., 1.], meta: [if wet { WATER } else { FLOOR }, biome, low, 0] });
+            let steps = f.steps_in(id(x, y));
+            if let Some(s) = steps { self.flight(s, (fx, fy), g, biome); }
+            else { self.slabs.push(Slab { pos: [fx, fy, g, g], size: [1., 1.], meta: [if wet { WATER } else { FLOOR }, biome, low, 0] }); }
             self.slabs.push(Slab { pos: [fx, fy, c, c], size: [1., 1.], meta: [CEILING, CEILINGS + biome, mask(&|a, b| solid(f, a, b) || ceil(a, b) < c - 0.01), 0] });
             // The faces of whatever stands around, seen from here: whole walls, risers, and the drop of a lower ceiling.
             for (k, (dx, dy)) in [(-1, 0), (0, -1), (1, 0), (0, 1)].into_iter().enumerate() {
@@ -83,6 +87,24 @@ impl Level {
                 let mut face = |from: f32, to: f32, ends: u8| if to > from + 0.005 {
                     self.slabs.push(Slab { pos: [at[0], at[1], from, f.ground[id(x, y)]], size: [1., to - from], meta: [WALL + k as u8, biome, ends, 0] });
                 };
+                let beside = if solid(f, a, b) { None } else { f.steps_in(id(a, b)) };
+                if steps.is_some() || beside.is_some() {
+                    // Along a flight the ground is as high as each step is, and so is the wall beside it.
+                    let n = steps.map_or(0, |s| s.n).max(beside.map_or(0, |s| s.n));
+                    for k2 in 0..n {
+                        let along = (k2 as f32 + 0.5) / n as f32;
+                        let rim = |out: bool| { let e = if (dx + dy > 0) != out { 0.999 } else { 0. }; if dx != 0 { (e, along) } else { (along, e) } };
+                        let (u, v) = rim(false);
+                        let from = gem_core::heights::rises(g, steps, u, v);
+                        let to = if solid(f, a, b) { c } else { let (u, v) = rim(true); gem_core::heights::rises(ground(a, b), beside, u, v).min(c) };
+                        if to <= from + 0.005 { continue; }
+                        let (sx, sy) = (dy.abs() as f32, dx.abs() as f32);
+                        let off = k2 as f32 / n as f32;
+                        self.slabs.push(Slab { pos: [fx + (dx > 0) as u8 as f32 + sx * off, fy + (dy > 0) as u8 as f32 + sy * off, from, from], size: [1. / n as f32, to - from], meta: [WALL + k as u8, biome, if solid(f, a, b) { 12 } else { 8 }, 0] });
+                    }
+                    if !solid(f, a, b) && ceil(a, b) < c { self.slabs.push(Slab { pos: [fx + (dx > 0) as u8 as f32, fy + (dy > 0) as u8 as f32, ceil(a, b).max(g), g], size: [1., c - ceil(a, b).max(g)], meta: [WALL + k as u8, biome, 4, 0] }); }
+                    continue;
+                }
                 if solid(f, a, b) {
                     // Along the wall: are the next tiles over walls that turn a corner here?
                     let (sx, sy) = (dy.abs(), dx.abs());
@@ -102,6 +124,27 @@ impl Level {
             }
         } }
         (new, true)
+    }
+
+    /// The steps of a flight that lie in one tile: the top of each, and the riser up to it from the one before.
+    fn flight(&mut self, s: Steps, (x, y): (f32, f32), middle: f32, biome: u8) {
+        let deep = 1. / s.n as f32;
+        let along = s.up < 2;
+        for k in 0..s.n {
+            let h = middle + (k as f32 + 1. - s.n as f32 * 0.5) * RISER;
+            // Which strip of the tile, counted from its west or north side.
+            let j = if s.up % 2 == 0 { k } else { s.n - 1 - k } as f32;
+            let (at, size) = if along { ([x + j * deep, y], [deep, 1.]) } else { ([x, y + j * deep], [1., deep]) };
+            // Its back lies in the corner of the next.
+            let back = [2u8, 1, 8, 4][s.up as usize];
+            self.slabs.push(Slab { pos: [at[0], at[1], h, h], size, meta: [FLOOR, biome, back, 0] });
+            if k == 0 { continue; }
+            // Seen from below, looking the way the flight climbs: the same faces walls have.
+            let face = [2u8, 0, 3, 1][s.up as usize];
+            let edge = if s.up % 2 == 0 { j * deep } else { (j + 1.) * deep };
+            let from = if along { [x + edge, y] } else { [x, y + edge] };
+            self.slabs.push(Slab { pos: [from[0], from[1], h - RISER, h - RISER], size: [1., RISER], meta: [WALL + face, biome, 8, 0] });
+        }
     }
 
     /// A land with a sky. Every tile is a pile of what is solid and what is air, and wherever the air of one stands beside the
@@ -193,7 +236,10 @@ impl Level {
     }
 
     pub fn ground_at(&self, x: f32, y: f32) -> f32 {
+        let at = (x - x.floor(), y - y.floor());
         let (x, y) = (x.floor() as i32, y.floor() as i32);
-        if x < 0 || y < 0 || x >= self.w || y >= self.h { 0. } else { self.ground[(y * self.w + x) as usize] }
+        if x < 0 || y < 0 || x >= self.w || y >= self.h { return 0.; }
+        let i = (y * self.w + x) as usize;
+        match self.treads.get(i) { Some(&b) => gem_core::heights::rises(self.ground[i], Steps::read(b), at.0, at.1), None => self.ground[i] }
     }
 }

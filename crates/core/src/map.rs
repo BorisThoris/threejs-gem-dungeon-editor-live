@@ -133,6 +133,8 @@ pub struct Floor {
     pub over: Vec<f32>, pub soil: Vec<crate::land::Soil>,
     /// What it was built as, room by room: see `crate::place`.
     pub plan: crate::place::Plan,
+    /// It has edges, flights or decks, so heights count for feet, sight and shots. Built steps, a byte a tile, or empty. See `crate::heights`.
+    pub tall: bool, pub treads: Vec<u8>,
 }
 
 pub fn is_solid(k: ThingKind) -> bool {
@@ -179,7 +181,7 @@ impl Floor {
     }
 
     pub fn ceil_at(&self, x: f32, y: f32) -> f32 { self.ceil[self.idx(x, y)] }
-    pub fn ground_at(&self, x: f32, y: f32) -> f32 { self.ground[self.idx(x, y)] }
+    pub fn ground_at(&self, x: f32, y: f32) -> f32 { let i = self.idx(x, y); if self.treads.is_empty() { self.ground[i] } else { self.ground_in(i, x - x.floor(), y - y.floor()) } }
 
     /// The best of several layouts, every one of which passes its own audit. See `delve`.
     pub fn generate(seed: u32, depth: u32, opts: Options) -> Floor { crate::delve::floor(seed, depth, opts) }
@@ -223,6 +225,7 @@ impl Floor {
             for d in [1, -1, self.w, -self.w] {
                 let n = (i as i32 + d) as usize;
                 if out[n] != u16::MAX || self.flags[n] & SOLID != 0 { continue; }
+                if self.tall && self.feet(i, n) != crate::heights::Go::Walk { continue; }
                 let door = self.door_at[n];
                 if door >= 0 && !force && self.doors[door as usize].kind != DoorKind::Door && self.doors[door as usize].kind != DoorKind::Arch { continue; }
                 out[n] = out[i] + 1;
@@ -296,8 +299,8 @@ impl Floor {
         for i in (0..self.tiles.len()).filter(|&i| self.tiles[i].open()) {
             let (g, c) = (self.ground[i], self.ceil[i]);
             let bad = if self.door_at[i] >= 0 && (g != 0. || c != DOOR_H && (c < DOOR_H || self.doors[self.door_at[i] as usize].kind != DoorKind::Arch)) { "uneven doorway" }
-                else if g.abs() > RELIEF || c - g < 2.5 || c > 6. { "floor or ceiling out of bounds" }
-                else if [i + 1, i + w].iter().any(|&j| self.tiles[j].open() && (self.ground[j] - g).abs() > STEP) { "step too high" }
+                else if !self.tall && g.abs() > RELIEF || c - g < 2.2 || !self.tall && c - g < 2.5 || c > if self.tall { 7.9 } else { 6. } { "floor or ceiling out of bounds" }
+                else if !self.tall && [i + 1, i + w].iter().any(|&j| self.tiles[j].open() && (self.ground[j] - g).abs() > STEP) { "step too high" }
                 else if [i + 1, i + w].iter().any(|&j| self.tiles[i] == Tile::Water && self.tiles[j] == Tile::Water && self.ground[j] != g) { "sloping water" }
                 else { continue };
             return no(format!("{bad} at {},{}", i % w, i / w));
@@ -358,5 +361,6 @@ pub(crate) fn blank(seed: u32, depth: u32, w: i32, h: i32, rooms: Vec<Room>) -> 
         seed, depth, w, h, tiles: vec![Tile::Void; n], flags: vec![0; n], room_at: vec![-1; n], door_at: vec![-1; n], ceil: vec![3.; n], ground: vec![0.; n], rooms, doors: vec![], things: vec![],
         spawns: vec![], opened: vec![], start: (0., 0.), exit: (0., 0.), exit_room: 0, toll: toll_for(depth), free_gems: 0, made: vec![], over: vec![], soil: vec![],
         plan: Default::default(),
+        tall: false, treads: vec![],
     }
 }

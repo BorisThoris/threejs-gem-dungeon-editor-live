@@ -167,6 +167,8 @@ fn reach(a: vec3f, b: vec3f) -> f32 {
         let out_u = min(min(next.x, next.y), 1.0);
         let top = o.b * 8.0 + 0.05;
         if (a.z + d.z * u > top || a.z + d.z * out_u > top) { return 0.0; }
+        // A ledge is a wall to what comes from below it. What the ground does on a floor without any never is.
+        if (min(a.z + d.z * u, a.z + d.z * out_u) < o.a * 8.0 - 2.35) { return 0.0; }
         if (o.g > 0.0) {
             let c = vec2f(t) + 0.5 - a.xy;
             let k = dot(c, d.xy) / (len * len);

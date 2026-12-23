@@ -1,0 +1,134 @@
+//! Floors with more than one level: feet, sight, shots and falls.
+
+use gem_core::falls::blow_of_fall;
+use gem_core::heights::*;
+use gem_core::levels::SUNK;
+use gem_core::map::*;
+use gem_core::nav;
+use gem_core::state::*;
+use gem_core::tuning::*;
+use gem_core::World;
+use std::f32::consts::{FRAC_PI_2, PI};
+
+/// A place in the trial hall, from the inside corner of its walls.
+fn at(x: f32, y: f32) -> (f32, f32) { (x + 2., y + 2.) }
+fn hall() -> World { let mut w = World::lab_levels(7); w.player.safe_until = 0.; w }
+fn stand(w: &mut World, p: (f32, f32)) { w.lab_stand(p.0, p.1); }
+/// Walks one way for so long.
+fn walk(w: &mut World, angle: f32, secs: f32) { let i = Input { mx: angle.cos(), my: angle.sin(), aim: Some(angle), ..Default::default() }; for _ in 0..(secs / DT) as i32 { w.step(&i); } }
+fn wait(w: &mut World, secs: f32) { for _ in 0..(secs / DT) as i32 { w.step(&Input::default()); } }
+
+#[test]
+fn a_flight_is_climbed_and_a_ledge_is_not() {
+    let mut w = hall();
+    stand(&mut w, at(1., 16.5));
+    let mut most = 0f32;
+    for _ in 0..180 { let was = w.player.z; walk(&mut w, -FRAC_PI_2, DT * 1.5); most = most.max((w.player.z - was).abs()); }
+    assert!((w.player.z - STOREY).abs() < 1e-3, "up on the gallery, not at {}", w.player.z);
+    assert!(most <= RISER + 1e-3, "a step at a time, not {most}");
+    stand(&mut w, at(10.5, 5.));
+    walk(&mut w, -FRAC_PI_2, 2.);
+    assert!(w.player.z == 0. && w.player.y > at(0., 3.).1 + PLAYER_R - 0.01, "the gallery's side is a wall from below: {} {}", w.player.y, w.player.z);
+}
+
+#[test]
+fn off_the_gallery_is_a_fall_and_costs_what_it_should() {
+    let (stagger, hearts) = blow_of_fall((2. * falls::FALLS * STOREY).sqrt());
+    assert!(stagger > 0.3 && hearts < 0.5, "a storey staggers: {stagger} {hearts}");
+    let two = blow_of_fall((4. * falls::FALLS * STOREY).sqrt()).1;
+    assert!((1. ..2.).contains(&two), "two storeys take a heart: {two}");
+    assert!(blow_of_fall((6. * falls::FALLS * STOREY).sqrt()).1 >= 3., "three kill");
+    let (s, h) = blow_of_fall((2. * falls::FALLS * RISER).sqrt());
+    assert!(s == 0. && h == 0., "a step costs nothing");
+    let mut w = hall();
+    stand(&mut w, at(10.5, 1.5));
+    let lives = w.player.lives;
+    walk(&mut w, FRAC_PI_2, 0.35);
+    assert!(w.player.vz < 0. && w.player.z > 0.5, "in the air: {} {}", w.player.z, w.player.vz);
+    wait(&mut w, 1.);
+    assert_eq!((w.player.z, w.player.vz, w.player.lives), (0., 0., lives));
+}
+
+#[test]
+fn nobody_hangs_on_an_edge() {
+    for k in 0..80 {
+        let mut w = hall();
+        stand(&mut w, at(3.4 + (k % 10) as f32 * 0.37, 2.7));
+        walk(&mut w, FRAC_PI_2 + (k as f32 / 80. - 0.5) * 2.8, 0.1 + k as f32 * 0.004);
+        wait(&mut w, 1.5);
+        let ground = w.floor.ground_at(w.player.x, w.player.y);
+        assert!(w.player.vz == 0. && w.player.z == ground, "{k}: at {} over {ground}", w.player.z);
+        let from = (w.player.x, w.player.y);
+        let moved = (0..4).map(|d| { let mut v = w.clone(); walk(&mut v, d as f32 * FRAC_PI_2, 0.5); (v.player.x - from.0).hypot(v.player.y - from.1) }).fold(0., f32::max);
+        assert!(moved > 0.8, "{k}: stuck at {from:?}");
+    }
+}
+
+#[test]
+fn an_edge_hides_who_is_under_it() {
+    let w = hall();
+    let f = &w.floor;
+    let eye = |p: (f32, f32), up: f32| (p.0, p.1, f.ground_at(p.0, p.1) + up);
+    let (deep, under, open) = (at(1.5, 0.5), at(10.5, 3.5), at(10.5, 5.5));
+    assert!(!nav::sees(f, eye(at(10.5, 0.5), 1.2), eye(under, 1.2), false), "from the back of the gallery the foot of its wall is out of sight");
+    assert!(nav::sees(f, eye(at(10.5, 2.8), 1.2), eye(open, 1.2), false), "from its edge the floor is not");
+    assert!(nav::sees(f, eye(open, 1.2), eye(at(10.5, 2.8), 1.2), false), "and the other way round alike");
+    assert!(nav::sees(f, eye(deep, 1.2), eye(at(1.5, 9.5), 1.2), false), "along the gallery it is as on any floor");
+    assert!(nav::flight(f, eye(at(10.5, 5.5), 1.2), -FRAC_PI_2, 0., 12.) < 2.6, "a level shot from below ends in the gallery's side");
+    assert!(nav::flight(f, eye(at(10.5, 5.5), 1.2), -FRAC_PI_2, 0.9, 12.) > 5., "one aimed up goes over it");
+}
+
+#[test]
+fn a_shot_down_from_the_gallery_finds_whom_it_is_aimed_at() {
+    let shoot = |pitch: f32| {
+        let mut w = hall();
+        stand(&mut w, at(10.5, 2.5));
+        let (x, y) = at(10.5, 5.);
+        let id = w.lab_guard(x, y, false);
+        w.player.weapon = gem_core::data::Weapon::Pistol;
+        let hp = w.mobs.iter().find(|m| m.id == id).unwrap().hp;
+        w.step(&Input { aim: Some(FRAC_PI_2), pitch, attack: true, ..Default::default() });
+        for _ in 0..60 { w.step(&Input { aim: Some(FRAC_PI_2), pitch, ..Default::default() }); }
+        w.mobs.iter().find(|m| m.id == id).is_none_or(|m| m.hp < hp || m.mode == Mode::Dead)
+    };
+    assert!(shoot(-0.85), "aimed at");
+    assert!(!shoot(0.), "over its head");
+}
+
+#[test]
+fn creatures_come_round_by_the_stairs_and_are_shoved_off() {
+    let mut w = hall();
+    stand(&mut w, at(6.5, 1.));
+    let (x, y) = at(10.5, 5.);
+    let id = w.lab_guard(x, y, false);
+    let mut worst = 0f32;
+    let mut came = false;
+    for _ in 0..60 * 25 {
+        w.player.lives = 9;
+        let m = w.mobs.iter_mut().find(|m| m.id == id).unwrap();
+        if matches!(m.mode, Mode::Sleep | Mode::Idle | Mode::Wander) { m.set(Mode::Chase); }
+        w.step(&Input::default());
+        let m = w.mobs.iter().find(|m| m.id == id).unwrap();
+        worst = worst.max(m.z - m.pz);
+        if m.z == STOREY && (m.x - w.player.x).hypot(m.y - w.player.y) < 2. { came = true; break; }
+    }
+    assert!(came, "it finds the way up");
+    assert!(worst <= RISER + 1e-3, "and never climbs more than a step: {worst}");
+    // Off the edge it goes, and is staggered at the bottom.
+    let mut w = hall();
+    stand(&mut w, at(10.5, 1.2));
+    let (x, y) = at(10.5, 2.6);
+    let id = w.lab_guard(x, y, false);
+    let mut low = false;
+    w.step(&Input { aim: Some(FRAC_PI_2), shove: true, ..Default::default() });
+    for _ in 0..70 { w.step(&Input { aim: Some(FRAC_PI_2), ..Default::default() }); let m = w.mobs.iter().find(|m| m.id == id).unwrap(); low |= m.z == 0. && m.mode == Mode::Stagger; }
+    assert!(low, "shoved off");
+}
+
+#[test]
+fn everything_in_the_hall_can_be_walked_to_and_back() {
+    let f = Floor::lab_levels(7);
+    let d = f.reachable(false);
+    for i in 0..f.tiles.len() { if f.tiles[i].open() && f.flags[i] & SOLID == 0 { assert!(d[i], "{} {}", i as i32 % f.w, i as i32 / f.w); } }
+    let _ = (SUNK, PI);
+}
