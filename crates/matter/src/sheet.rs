@@ -68,7 +68,7 @@ pub struct Sheet {
     pub chills: Option<f32>,
     /// Lines that are the rules' business: which line, the word, and what is said.
     pub rules: Vec<(usize, String, String)>,
-    made: OnceLock<Blueprint>, store: [OnceLock<Box<dyn Any + Send + Sync>>; 3],
+    made: OnceLock<Blueprint>, store: [OnceLock<Box<dyn Any + Send + Sync>>; 7],
 }
 /// Words that `gem_core` reads.
 pub const RULES: [&str; 16] = ["name", "who", "hp", "speed", "slow", "reach", "flinch", "stride", "voice", "sleeps", "splits", "homes", "most", "worth", "wide", "tall"];
@@ -101,7 +101,7 @@ impl Sheet {
         let base = like.1.get(1).and_then(|w| figure(w)).filter(|f| !KEPT.iter().any(|k| k.0 == *f)).ok_or(format!("line {}: a figure that is drawn, as `like Bonehand`", like.0))?;
         let was = anatomy(base);
         let mut organs: Vec<Organ> = was.organs.to_vec();
-        let mut s = Sheet { text: text.into(), like: base, size: 1., strokes: vec![], anatomy: Anatomy { organs: &[], ..*was }, chills: None, rules: vec![], made: OnceLock::new(), store: [const { OnceLock::new() }; 3] };
+        let mut s = Sheet { text: text.into(), like: base, size: 1., strokes: vec![], anatomy: Anatomy { organs: &[], ..*was }, chills: None, rules: vec![], made: OnceLock::new(), store: [const { OnceLock::new() }; 7] };
         for (i, w) in lines() {
             let mut one = || -> Result<(), String> {
                 let of = |w: Option<&&str>| w.and_then(|w| stuff(w)).ok_or("a stuff of the bank".to_string());

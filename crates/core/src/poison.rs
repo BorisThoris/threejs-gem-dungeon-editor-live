@@ -35,10 +35,12 @@ impl Mob {
     pub fn quick(&self) -> bool {
         static ALL: [OnceLock<bool>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
         let f = self.figure();
-        parts(self.kind) && *ALL[f as usize].get_or_init(|| match anatomy(f).bleeds {
+        // Kept for good, so it is the bank's own answer, whatever the lab is trying.
+        let make = || { let _bank = trial::read(None); match anatomy(f).bleeds {
             Some(s) => !sickens(s) && meet(s, Stuff::Water) == Some((Meet::Foul, true)),
             None => { let own = plan(f).slots.iter().filter(|s| !s.worn); let (n, flesh) = own.fold((0, 0), |a, s| (a.0 + 1, a.1 + (s.stuff == Stuff::Flesh) as usize)); flesh * 4 > n }
-        })
+        } };
+        parts(self.kind) && match gem_matter::sheet::of(f) { Some(s) => *s.keep(5, make), None => *ALL[f as usize].get_or_init(make) }
     }
     /// How much of its speed is left to it.
     pub(crate) fn pace(&self) -> f32 { 1. - SLOWS * self.body.ill.min(MOST) }
