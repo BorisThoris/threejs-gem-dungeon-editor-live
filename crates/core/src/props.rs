@@ -39,6 +39,7 @@ pub fn stance(t: &Thing) -> Option<(Figure, f32)> {
     if is_trap(t.kind) { return crate::traps::figure(t).map(|f| (f, 0.)); }
     Some(match t.kind { ThingKind::Barrel => (Figure::Barrel, askew(t)), ThingKind::Crate => (Figure::Crate, askew(t)), ThingKind::Table => (Figure::Table, askew(t)), ThingKind::Shelf => (Figure::Shelf, t.face), ThingKind::Pillar => (Figure::Pillar, t.face), ThingKind::Tub => (Figure::Tub, askew(t)), ThingKind::Cask => (Figure::Cask, t.face), ThingKind::Sac => (Figure::Sac, askew(t)),
         ThingKind::Sluice => (Figure::Sluice, t.face), ThingKind::Post => (Figure::Post, askew(t)), ThingKind::Cleat => (Figure::Cleat, t.face), ThingKind::Boards => (Figure::Boards, t.face),
+        ThingKind::Oak => (Figure::Oak, t.face), ThingKind::Pine => (Figure::Pine, t.face), ThingKind::Birch => (Figure::Birch, t.face), ThingKind::Bush => (Figure::Bush, t.face), ThingKind::Stump => (Figure::Stump, t.face), ThingKind::Log => (Figure::Log, t.face),
         ThingKind::Statue => (Figure::Statue, t.face), ThingKind::Ore => (crate::secrets::Ore::of(t).figure(), t.face), ThingKind::Sporecap => (Figure::Sporecap, askew(t)), _ => return None })
 }
 fn height(slot: &gem_matter::Slot, parts: &[Part]) -> f32 { parts[slot.part as usize].put(slot.at).2 }
@@ -48,7 +49,7 @@ pub fn stand(t: &Thing, sunk: f32, parts: &mut Vec<Part>) -> Option<Figure> {
     let turn = yaw(face);
     pose(f, Act::Idle, 0., parts);
     let sunk = if is_trap(t.kind) { crate::traps::stand(t, f, sunk, parts) } else { sunk };
-    for q in parts { *q = Part { at: turn.go(q.at) + V(t.x, t.y, -sunk), turn: turn.then(q.turn) }; }
+    for q in parts.iter_mut() { *q = Part { at: turn.go(q.at) + V(t.x, t.y, -sunk), turn: turn.then(q.turn) }; }
     Some(f)
 }
 pub fn askew(t: &Thing) -> f32 { t.face + ((t.id * 37 % 11) as f32 - 5.) * 0.05 }
@@ -79,7 +80,7 @@ impl World {
         let mut p = self.unprop(i);
         stand(&self.floor.things[i], p.sunk, &mut self.sim.pose);
         let all = p.body.skin.len() as f32;
-        let share = (damage as f32 * match kind { ThingKind::Pillar => crate::tuning::building::PILLAR_BITE, ThingKind::Statue => crate::tuning::secrets::STATUE_BITE, ThingKind::Ore => crate::tuning::secrets::SEAM_BITE[crate::secrets::Ore::of(&self.floor.things[i]) as usize], _ => PROP_BITE } * all / p.body.left.max(1) as f32).min(1.);
+        let share = (damage as f32 * match kind { ThingKind::Pillar => crate::tuning::building::PILLAR_BITE, ThingKind::Statue => crate::tuning::secrets::STATUE_BITE, ThingKind::Ore => crate::tuning::secrets::SEAM_BITE[crate::secrets::Ore::of(&self.floor.things[i]) as usize], _ => crate::green::bite(f, all) } * all / p.body.left.max(1) as f32).min(1.);
         let blow = Blow { share, cut, push: (angle.cos(), angle.sin()), at: V(x, y, 0.4), iron: false, built: true, apart: kind != ThingKind::Ore, weight: 0, who: None };
         self.carve(f, &mut p.body, &blow, |_| false);
         let fell = kind != ThingKind::Ore && { let face = yaw(stance(&self.floor.things[i]).expect("furniture").1); self.comes_apart(f, &mut p.body, face, V(angle.cos(), angle.sin(), 0.)) };
@@ -125,6 +126,9 @@ impl World {
         p.settle(f, &parts);
         if turn % (PROP_BURNS * 3) == 0 {
             let to = self.within(x, y);
+            let away = p.thing as f32 * 2.4;
+            // What is as big as a tree goes over when it is burnt through; a chair falls to crumbs.
+            if gem_matter::green::coarse(f) > 1. { self.sim.pose = parts; self.comes_apart(f, &mut p.body, yaw(stance(&self.floor.things[p.thing]).map_or(0., |s| s.1)), V(away.cos(), away.sin(), 0.) * 0.2); return; }
             self.come_down(f, &mut p.body, &parts, to);
         }
         self.sim.pose = parts;

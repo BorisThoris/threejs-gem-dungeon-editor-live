@@ -339,6 +339,8 @@ pub mod shards {
     pub const LEANS_OUT: f32 = 1.75;
     /// Less than this share of the whole asks nothing of what is under it.
     pub const TRIFLE: f32 = 0.08;
+    /// How much further than it was made to it may lean.
+    pub const LEANS_ON: f32 = 1.3;
     /// How far over it is, in radians, when it lets go of what it stood on.
     pub const LETS_GO: f32 = 0.9;
     /// Nothing falls faster than this in here.
@@ -946,4 +948,80 @@ pub mod secrets {
     pub const ICE_HOLDS: f32 = 0.3;
     /// Whoever a room tells of stays in it, though they wake, while the player is further off than this and has not been in.
     pub const STAYS: f32 = 9.;
+}
+
+/// The open sky and its weather. See `crate::sky`.
+pub mod sky {
+    /// Seconds in a day, the hour the first one begins at, and for how long it stays fair.
+    pub const DAY: f64 = 1200.;
+    pub const FIRST_HOUR: f32 = 10.;
+    pub const FAIR: f32 = 700.;
+    /// Seconds from one weather to the next.
+    pub const FRONT: f64 = 420.;
+    /// Degrees: over a whole day, between noon and midnight each way, and between a warm week and a cold one.
+    pub const MILD: f32 = 12.;
+    pub const SWING: f32 = 5.;
+    pub const SPELLS: f32 = 30.;
+    /// What there is to see by at night with no moon, and with one.
+    pub const NIGHT: f32 = 0.05;
+    pub const MOONLIT: f32 = 0.12;
+    /// How close gusts follow each other, in radians a tile.
+    pub const GUSTS: f32 = 0.35;
+    /// How uneven ground is that was drawn flat; the most cells rain stands in, how many it fills in a step, and the most of a shore that freezes.
+    pub const ROUGH: f32 = 0.16;
+    pub const PUDDLES: usize = 900;
+    pub const FILLS: usize = 6;
+    pub const SHORES: usize = 480;
+    /// Seconds of the hardest rain until the ground is full, and until it is dry again; the same for snow; what a warm degree melts in a second.
+    pub const SOAKS: f32 = 70.;
+    pub const DRIES: f32 = 260.;
+    pub const COVERS: f32 = 90.;
+    pub const MELTS: f32 = 0.0012;
+    /// Seconds of fuel that the hardest rain takes from a fire each second, and how often it looks at who burns.
+    pub const RAIN_TAKES: f32 = 1.6;
+    pub const RAIN_LOOKS: u32 = 15;
+    /// How much less far a noise carries.
+    pub const RAIN_HUSH: f32 = 0.4;
+    pub const SNOW_HUSH: f32 = 0.35;
+    /// How much more readily fire goes a tile, for each tile a second the wind blows that way.
+    pub const FANS: f32 = 0.3;
+    pub const FREEZES: f32 = -1.5;
+    /// Rain as hard as this has lightning in it; seconds between two looks at that; how far from the player it stays; how long what it hits burns.
+    pub const STORM: f32 = 0.7;
+    pub const BOLTS: f64 = 9.;
+    pub const SPARED: f32 = 7.;
+    pub const BOLT_BURNS: f32 = 6.;
+}
+
+/// What is rooted in the open. See `crate::green`.
+pub mod green {
+    /// Trees and bushes on one floor at most.
+    pub const TREES: usize = 170;
+    pub const BUSHES: usize = 100;
+    /// Seconds until grass is as high as it was, until a path is gone, and until burnt ground is green.
+    pub const GROWS: f32 = 420.;
+    pub const WORN_LASTS: f32 = 240.;
+    pub const BURNT_LASTS: f32 = 500.;
+    pub const GROWN_AT_ONCE: usize = 8;
+    /// How much one foot treads down.
+    pub const TREADS: f32 = 0.05;
+    /// Seconds of keeping still until one is part of it, and from how far off one is seen in none of it.
+    pub const STILL: f32 = 0.8;
+    pub const SEEN: f32 = 18.;
+    /// How much of a step the highest swallows; what a blade leaves, and how far it mows.
+    pub const HUSH: f32 = 0.45;
+    pub const STUBBLE: f32 = 0.12;
+    pub const MOWS: f32 = 2.;
+    /// Seconds: the highest and driest grass, and a tree.
+    pub const GRASS_BURNS: f32 = 3.2;
+    pub const TREE_BURNS: f32 = 16.;
+    /// How often a burning crown throws a spark, in steps, and how often that takes.
+    pub const SPARKS_EVERY: u32 = 40;
+    pub const SPARKS: f32 = 0.35;
+    /// How many grains a barrel is made of, which `wet::PROP_BITE` was set by; and how much less a blow takes of wood that has
+    /// grown in one than of boards that were nailed together.
+    pub const BARREL: f32 = 1400.;
+    pub const GROWN: f32 = 0.15;
+    /// How readily grass hands on fire, against oil: the shortest, and what the highest has over that.
+    pub const CATCHES: (f32, f32) = (0.08, 0.2);
 }
