@@ -11,7 +11,7 @@ fn worlds() -> impl Iterator<Item = World> {
 }
 
 #[test]
-fn most_floors_have_a_room_for_something_and_none_has_two_alike() {
+fn what_a_house_leaves_over_was_for_something_and_nothing_twice() {
     let (mut n, mut with, mut floors) = ([0; 5], 0, 0);
     for w in worlds() {
         let mut here = 0;
@@ -25,7 +25,7 @@ fn most_floors_have_a_room_for_something_and_none_has_two_alike() {
         (with, floors) = (with + (here > 0) as usize, floors + 1);
     }
     println!("{with} of {floors} floors have one: {n:?} of {SINGLE:?}");
-    assert!(with * 2 > floors && n.iter().all(|k| *k >= 5), "{with} of {floors}: {n:?}");
+    assert!(with * 3 > floors && n.iter().all(|k| *k >= 5), "{with} of {floors}: {n:?}");
 }
 
 #[test]

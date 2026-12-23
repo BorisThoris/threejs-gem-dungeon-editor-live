@@ -24,7 +24,8 @@ fn it_keeps_what_has_the_quality_and_gives_back_the_rest() {
     for likes in Likes::ALL { for s in [Stuff::Wood, Stuff::Cloth, Stuff::Iron, Stuff::Stone, Stuff::Gem, Stuff::Bone] {
         let mut w = one(likes);
         w.grains.clear();
-        let mut w = w.clone();
+        // Whoever has all they can carry gathers nothing from under its nose.
+        w.lab_store(s, u16::MAX);
         give(&mut w, s, 60);
         let had = lying(&w, s);
         let purse = w.secrets.mouth.unwrap().purse;
