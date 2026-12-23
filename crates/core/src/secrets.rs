@@ -405,7 +405,7 @@ impl World {
     fn eaten(&mut self) {
         for k in 0..self.secrets.seams.len() {
             let i = self.secrets.seams[k].thing;
-            let t = &self.floor.things[i];
+            let Some(t) = self.floor.things.get(i) else { continue };
             if t.gone || Ore::of(t) != Ore::Iron { continue; }
             let (tx, ty, x, y) = (t.x.floor() as i32, t.y.floor() as i32, t.x, t.y);
             let eats = |s: Stuff| meet(s, Stuff::Iron) == Some((Meet::Eat, true));
@@ -434,7 +434,8 @@ impl World {
         let mut k = 0;
         while k < self.secrets.stowed.len() {
             let s = self.secrets.stowed[k];
-            let t = &self.floor.things[s.thing];
+            // Whoever clears a floor by hand clears these with it.
+            let Some(t) = self.floor.things.get(s.thing) else { self.secrets.stowed.swap_remove(k); continue };
             if !t.gone { k += 1; continue; }
             let (x, y, room) = (t.x, t.y, t.room);
             self.secrets.stowed.swap_remove(k);
