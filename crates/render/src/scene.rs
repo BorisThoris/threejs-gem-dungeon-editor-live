@@ -165,11 +165,12 @@ impl Scene {
     /// The dark under a piece, the fainter and wider the higher it is; and what is big enough throws a shadow from every light.
     fn under_piece(&mut self, s: &Shot, p: &Patch, g: f32) {
         let far = (p.x - s.cam.eye[0]).hypot(p.y - s.cam.eye[1]);
-        let (near, up) = (1. - p.low.max(0.) / 1.8, 1.2 + p.low.max(0.) * 0.35);
+        // It shows round the edge of what lies on it, about a hand wide whatever the size.
+        let (near, rim) = (1. - p.low.max(0.) / 1.8, 0.2 + p.low.max(0.) * 0.25);
         if near <= 0. || far > s.cam.reach() { return; }
         if p.top - p.low.max(0.) > 0.25 && p.low < 0.6 && far < 13. { self.caster(p.x, p.y, p.wide.max(p.long * 0.5) * (1. - p.low.max(0.) / 0.6), g + p.top); }
-        let (long, wide) = (p.long * up, p.wide * up);
-        if far < 3. || s.cam.sees([p.x, p.y, g], long) { self.marks.push(ground(12, p.x, p.y, g + 0.02, long.max(wide), [p.face, long, wide, 0.], [0, 0, 0], 0., 0.62 * near)); }
+        let (long, wide) = (p.long + rim, p.wide + rim);
+        if far < 3. || s.cam.sees([p.x, p.y, g], long) { self.marks.push(ground(12, p.x, p.y, g + 0.02, long.max(wide), [p.face, long, wide, 0.], [0, 0, 0], 0., 0.8 * near)); }
     }
 
     fn creature(&mut self, m: &Mob, x: f32, y: f32, g: f32, s: &Shot, fx: &mut Fx, far: f32, out: &mut Grains) {
