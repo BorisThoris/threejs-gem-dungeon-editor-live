@@ -459,6 +459,8 @@ impl World {
         }
         let room = SIDES.into_iter().map(|s| self.floor.room_at[((y + s.1) * self.floor.w + x + s.0) as usize]).find(|r| *r >= 0).unwrap_or(-1);
         self.wall_let_go(x, y);
+        // The roof about it was made while this was wall.
+        for s in SIDES { let j = ((y + s.1) * self.floor.w + x + s.0) as usize; if self.floor.tiles[j].open() { self.frame_at(j); } }
         walled_about(&mut self.floor, x, y);
         self.floor.open_up(x, y, room, ground);
         self.wall_roofs(n);

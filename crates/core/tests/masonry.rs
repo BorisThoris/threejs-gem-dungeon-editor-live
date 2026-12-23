@@ -28,7 +28,7 @@ fn no_wall_that_opens_is_a_way_past_anything() {
         let (was, may) = (f.clone(), may_open(&f));
         for i in (0..may.len()).filter(|i| !may[*i].is_nan()) {
             assert_eq!(was.tiles[i], Tile::Wall, "{at}");
-            gem_core::masonry::walled_about(&mut f, i as i32 % f.w, i as i32 / f.w);
+            gem_core::masonry::walled_about(&mut f, i as i32 % was.w, i as i32 / was.w);
             (f.tiles[i], f.ground[i], f.ceil[i], f.flags[i]) = (Tile::Floor, may[i], may[i] + DOOR_H, 0);
             some += 1;
         }
@@ -181,4 +181,36 @@ fn what_it_costs() {
         (all[300], all[594], all[599], rest)
     };
     for (what, bombs, walled) in [("nothing", 0, true), ("one bomb and no wall", 1, false), ("one bomb by a wall", 1, true), ("eight and no wall", 8, false), ("eight along a wall", 8, true)] { println!("ms a step (middle, 99 in 100, worst, once it lies): {what} {:.3?}", took(bombs, walled)); }
+}
+
+/// The roof lies on the walls too: where some are gone it hangs further, and what is left of them has more to bear.
+#[test]
+fn a_roof_feels_it_when_the_wall_under_it_goes() {
+    // Of the bay beside (7, 8): with some wall gone far from it, and with that beside it gone.
+    let share = |gone: std::ops::RangeInclusive<i32>| {
+        let mut w = World::lab_walls(5, Biome::Stone, 1);
+        for y in gone.clone() { w.lab_blocks_out(7, y, -1., 9.); }
+        go(&mut w, &Input::default(), 6.);
+        for y in gone { assert!(open(&w, 7, y) && held(&w, 7, y) == 0); }
+        let i = (8 * w.floor.w + 6) as usize;
+        let b = w.building.frames.iter().flat_map(|f| &f.bays).find(|b| b.tile == i).expect("the roof has been told");
+        if b.gone { 9. } else { b.share() }
+    };
+    let (was, is) = (share(2..=2), share(7..=9));
+    println!("asked of the bay beside the wall {was:.2}, and beside the gap {is:.2}");
+    assert!(is > was * 1.1);
+}
+
+/// Aimed at the floor in front of a wall a blow goes to the floor, and at the foot of the wall to that.
+#[test]
+fn a_blow_goes_where_it_is_aimed() {
+    let marks = |pitch: f32, x: f32| {
+        let mut w = World::lab_walls(5, Biome::Stone, 1);
+        (w.player.x, w.player.y) = (x, 8.5);
+        w.step(&Input { aim: Some(0.), pitch, attack: true, ..Default::default() });
+        go(&mut w, &Input { aim: Some(0.), pitch, ..Default::default() }, 0.6);
+        w.floor.walls.at(7, 8).is_some()
+    };
+    assert!(marks(0., 6.) && marks(-0.7, 6.2), "the wall, and its foot");
+    assert!(!marks(-1.1, 5.6), "the floor lies nearer");
 }

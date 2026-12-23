@@ -161,7 +161,7 @@ fn nothing_else_ever_opens() {
             (b.on, b.t) = (true, 0.01);
             if k % 8 == 0 { w.player.lives = 9; w.player.gems = 0; w.step(&Input::default()); w.events.clear(); }
         }
-        for i in 0..was.len() { assert!(w.floor.tiles[i] == was[i] || weak.contains(&i) || hollow.contains(&i) || !may[i].is_nan(), "seed {n}: {i} opened"); }
+        for i in 0..was.len() { assert!(w.floor.tiles[i] == was[i] || !w.floor.tiles[i].open() && !was[i].open() || weak.contains(&i) || hollow.contains(&i) || !may[i].is_nan(), "seed {n}: {i} opened"); }
         assert!(weak.iter().all(|i| w.floor.tiles[*i].open()), "and every one of those can");
         w.audit().unwrap();
     }

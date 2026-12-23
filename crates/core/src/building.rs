@@ -174,13 +174,16 @@ impl World {
             self.chip(i, damage, face, cut);
             return true;
         }
+        // Who looks down strikes the floor, if that comes before the wall or the door.
+        let hole = crate::masonry::ahead(&self.floor, x, y, face, reach);
+        if let Some((tx, ty)) = self.floor_ahead(reach) && hole.is_none_or(|m| (tx - x).hypot(ty - y) < m.far) { return false; }
         if let Some(i) = self.meets_door(x, y, face, reach) {
             if self.player.blade_lit_until > self.time { let far = nav::ray(&self.floor, x, y, face, reach) + 0.1; self.ignite_by(x + face.cos() * far, y + face.sin() * far, 0., crate::blame::Spark::You); }
             let cut = self.aimed(face, thrust);
             self.batter(i, damage, face, cut);
             return true;
         }
-        let Some(m) = crate::masonry::ahead(&self.floor, x, y, face, reach).or_else(|| meets(&self.floor, x, y, face, reach)) else { return false };
+        let Some(m) = hole.or_else(|| meets(&self.floor, x, y, face, reach)) else { return false };
         let h = (EYE_H - 0.1 + self.sim.pitch.tan() * m.far).clamp(0.1, 2.4);
         let (hx, hy) = (x + face.cos() * (m.far - 0.05), y + face.sin() * (m.far - 0.05));
         self.mar(m, h, damage as f32);

@@ -945,7 +945,7 @@ pub mod masonry {
     pub const TOUGH: f32 = 1. / 60.;
     pub const ALONE: f32 = 0.3;
     /// A bomb, in the same measure, right beside it.
-    pub const BLAST: f32 = 36.;
+    pub const BLAST: f32 = 24.;
     /// What is left of a stuff's strength where two of its blocks meet.
     pub const MORTAR: f32 = 0.9;
     /// What the roof puts on each block at the top, in grains of stone, as it was built: a good bay's worth over the four.
