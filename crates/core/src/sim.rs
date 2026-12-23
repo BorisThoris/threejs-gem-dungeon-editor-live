@@ -393,8 +393,8 @@ impl World {
         if busy { speed *= 0.5; }
         if wet { speed *= 0.85; }
         self.sim.wants = (mx * speed, my * speed);
-        let slides = self.pools.at(p.x, p.y).is_some_and(|(s, _)| gem_matter::bank::slick(s));
-        let grip = (FOOTING * DT * if slides { crate::tuning::wet::SLIDES } else { 1. }).min(1.);
+        let holds = self.pools.at(p.x, p.y).map_or(1., |(s, _)| gem_matter::bank::grip(s));
+        let grip = (FOOTING * DT * holds).min(1.);
         p.vx += (mx * speed - p.vx) * grip;
         p.vy += (my * speed - p.vy) * grip;
         (mx, my) = (p.vx * DT, p.vy * DT);

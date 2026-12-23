@@ -236,9 +236,19 @@ pub const MEETINGS: [(Stuff, Stuff, Meet); 24] = {
 pub fn meet(a: Stuff, b: Stuff) -> Option<(Meet, bool)> {
     MEETINGS.iter().find_map(|&(p, q, m)| if (p, q) == (a, b) { Some((m, true)) } else if (p, q) == (b, a) { Some((m, false)) } else { None })
 }
-/// Whether a charge runs through it, and whether a foot slides on it.
+/// Whether a charge runs through it.
 pub fn carries(s: Stuff) -> bool { matches!(s, Stuff::Water | Stuff::Blood | Stuff::Bile) }
-pub fn slick(s: Stuff) -> bool { matches!(s, Stuff::Oil | Stuff::Tallow | Stuff::Ice) }
+/// How much of its footing a foot has on it, whoever's foot it is: how soon it is as fast as it would be, and how soon it stands. 1 is dry stone.
+pub const fn grip(s: Stuff) -> f32 {
+    match s {
+        Stuff::Oil | Stuff::Tallow | Stuff::Ice => 0.16,
+        Stuff::Stone | Stuff::Clinker | Stuff::Wood | Stuff::Bone | Stuff::Iron | Stuff::Gold | Stuff::Gem => 1.,
+        Stuff::Cloth | Stuff::Flesh | Stuff::Ash | Stuff::Ember | Stuff::Creeper | Stuff::Fungus | Stuff::Leaf => 1.,
+        Stuff::Water | Stuff::Blood | Stuff::Bile | Stuff::Slag | Stuff::Ether => 1.,
+    }
+}
+/// Whether a foot slides on it.
+pub fn slick(s: Stuff) -> bool { grip(s) < 1. }
 /// Whether the first comes to lie on the second when both run.
 pub fn rides(a: Stuff, b: Stuff) -> bool { matches!(meet(a, b), Some((Meet::Float | Meet::Foul, true))) }
 /// How many cells of floor (a quarter of a tile) it runs in a second where the floor falls away. 0: it lies where it is.
@@ -252,6 +262,8 @@ mod tests {
 
     #[test]
     fn every_stuff_has_a_row_of_its_own() {
+        // A foot with no hold at all could never leave.
+        for s in Stuff::ALL { assert!(grip(s) > 0., "{s:?}"); }
         // The rules keep sets of stuffs, and of meetings, in 64 bits.
         assert!(Stuff::ALL.len() <= 64 && MEETINGS.len() <= 64);
         for (i, s) in Stuff::ALL.iter().enumerate() {
