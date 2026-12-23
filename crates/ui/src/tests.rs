@@ -201,9 +201,10 @@ fn how_fine_the_picture_is_can_be_chosen_with_anything() {
     let (atlas, _) = stage::atlas();
     for device in [Device::Keyboard, Device::Pad, Device::Touch] {
         let mut sc = scene("options");
-        sc.device = device;
         let (mut ui, mut out, mut s) = (Ui::new(&atlas), UiFrame::default(), sc.settings.clone());
+        // The way to this page is written for keys; for fingers the title stands two and two.
         stage::play(&mut ui, &mut sc, 640., 360., &mut out, |_, _| {});
+        sc.device = device;
         let mut press = |ui: &mut Ui, s: &mut Settings, press: Press| { ui.log = Log::default(); ui.frame(&Ctx { press, dt: 0.1, ..ctx(&sc, 640., 360.) }, s, &mut out) };
         for _ in 0..40 { if s.quality == 0 { press(&mut ui, &mut s, down()); let was = s.clone(); press(&mut ui, &mut s, right()); if s.quality == 0 { s = was; } } }
         assert_eq!(s.quality, 1, "{device:?}");
