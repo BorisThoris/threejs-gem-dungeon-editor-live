@@ -25,11 +25,19 @@ pub enum Trait { /// What it does to an edge, and whether a ball does better.
     Fire, Sears, Carries, Slick, /// It turns into something else, one way and the other.
     Melts, Freezes, /// What it does where it grows: to a step, to the dark, and to what lies in it.
     Hushes, Shines, Stills, /// It gives way at once to a blow that is heavy enough, and makes an edge of its own.
-    Cracks, Hones }
+    Cracks, Hones, /// It lies in pools, and that is all there is to say of it.
+    Runs }
+/// Whether anything there is has some of it in its blueprint.
+fn built(s: Stuff) -> bool {
+    static OF: std::sync::OnceLock<Vec<bool>> = std::sync::OnceLock::new();
+    OF.get_or_init(|| { let mut v = vec![false; Stuff::ALL.len()]; for &f in gem_matter::Figure::ALL { for p in &plan(f).slots { v[p.stuff as usize] = true; } } v })[s as usize]
+}
+/// Whether there is any of it to be found. The bank may have a row before anything is made of it, and that has no page yet.
+pub fn there(s: Stuff) -> bool { built(s) || s.row().flow.is_some() || s.row().grows.is_some() || bank::MEETINGS.iter().any(|m| concerns(s, m)) }
 /// The rows of `MEETINGS` a page has something to say about: what the stuff is in, and what leaves it behind.
 pub fn concerns(s: Stuff, row: &(Stuff, Stuff, Meet)) -> bool { row.0 == s || row.1 == s || matches!(row.2, Meet::Set(_)) && s == crate::tuning::flow::CRUST }
 impl Trait {
-    pub const ALL: [Trait; 13] = { use Trait::*; [Blade, Ball, Fire, Sears, Carries, Slick, Melts, Freezes, Hushes, Shines, Stills, Cracks, Hones] };
+    pub const ALL: [Trait; 14] = { use Trait::*; [Blade, Ball, Fire, Sears, Carries, Slick, Melts, Freezes, Hushes, Shines, Stills, Cracks, Hones, Runs] };
     /// Whether there is anything of the kind to say of a stuff.
     pub fn of(self, s: Stuff) -> bool {
         let k = s.row();
@@ -39,6 +47,7 @@ impl Trait {
             Trait::Melts => k.warmth.melts.is_some(), Trait::Freezes => k.warmth.freezes.is_some(),
             Trait::Hushes => k.grows.is_some_and(|g| g.hush > 0.), Trait::Shines => k.grows.is_some_and(|g| g.light > 0), Trait::Stills => k.grows.is_some_and(|g| g.holds),
             Trait::Cracks => k.cracks > 0, Trait::Hones => s.hone().is_some(),
+            Trait::Runs => k.flow.is_some() && !Trait::ALL.into_iter().any(|t| t != Trait::Runs && t.of(s)),
         }
     }
     /// Whether anybody could ever find it out. Only a body cracks, and none is made of some that would; and what runs cannot be
@@ -48,7 +57,7 @@ impl Trait {
         let made = || { let mut v = vec![false; Stuff::ALL.len()]; for k in MOBS.into_iter().filter(|k| parts(*k)) { for p in &plan(figure(k)).slots { v[p.stuff as usize] = true; } } v };
         self.of(s) && match self {
             Trait::Cracks => BODIES.get_or_init(made)[s as usize],
-            Trait::Blade | Trait::Ball => s.row().flow.is_none() || s.row().warmth.melts.is_some(),
+            Trait::Blade | Trait::Ball => s.row().flow.is_none() && built(s) || s.row().warmth.melts.is_some(),
             _ => true,
         }
     }
@@ -170,6 +179,7 @@ impl Learnt {
                 if c.stuff.row().tinder > 0. && unseen(c.stuff, Trait::Fire) && burns(x, y) { mark(c.stuff, Trait::Fire, x, y); }
                 if unseen(c.stuff, Trait::Sears) && burns(x, y) { mark(c.stuff, Trait::Sears, x, y); }
                 if !wet && c.deep > 0.4 { mark(c.stuff, Trait::Shines, x, y); }
+                if wet { mark(c.stuff, Trait::Runs, x, y); }
             }
             for f in &w.fires { mark(Stuff::Ember, Trait::Sears, f.x as f32 + 0.5, f.y as f32 + 0.5); }
             if turn == 0 {

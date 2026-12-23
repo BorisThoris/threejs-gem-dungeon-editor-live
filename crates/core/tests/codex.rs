@@ -48,7 +48,7 @@ fn show(w: &mut World, l: &mut Learnt, s: Stuff, t: Trait) {
         (Trait::Melts, _) => { w.lab_light(9.5, 5.5); wait(w, l, 15.); }
         // Something it does not grow on, or it would be gone before it had lain.
         (Trait::Stills, _) => { w.lab_store(Stuff::Stone, 9999); for k in 0..60 { lay(w, Stuff::Stone, 9.4 + k as f32 * 0.003, 6.5, 0.); } wait(w, l, 4.); }
-        (Trait::Shines, _) => wait(w, l, 1.),
+        (Trait::Shines | Trait::Runs, _) => wait(w, l, 1.),
         (Trait::Cracks, _) => {
             let who = MOBS.into_iter().filter(|k| ether::parts(*k)).max_by_key(|k| gem_matter::plan(ether::figure(*k)).slots.iter().filter(|p| p.stuff == s).count()).unwrap();
             w.lab_beast(who, 9.5, 6.5);
@@ -78,7 +78,7 @@ fn show(w: &mut World, l: &mut Learnt, s: Stuff, t: Trait) {
                 // What is in a wall is hewn out of it, and what grows on a bush is cut: whatever stands there with this in it.
                 _ if s.row().flow.is_none() && s.row().grows.is_none() => {
                     let has = |kind: ThingKind, n: i32| { let o = map::Thing { kind, n, face: -1.6, ..w.floor.things[0].clone() }; props::stance(&o).is_some_and(|f| gem_matter::plan(f.0).slots.iter().any(|p| p.stuff == s)) };
-                    let (kind, n) = [(ThingKind::Ore, 0), (ThingKind::Ore, 1), (ThingKind::Ore, 2), (ThingKind::Bush, 0)].into_iter().find(|o| has(o.0, o.1)).unwrap_or_else(|| panic!("nothing stands there with {s:?} in it"));
+                    let (kind, n) = [(ThingKind::Ore, 0), (ThingKind::Ore, 1), (ThingKind::Ore, 2), (ThingKind::Bush, 0), (ThingKind::Lodestone, 0)].into_iter().find(|o| has(o.0, o.1)).unwrap_or_else(|| panic!("nothing stands there with {s:?} in it"));
                     let i = w.floor.add_thing(kind, 9.5, 6.5, 0).id;
                     (w.floor.things[i].n, w.player.x, w.player.y) = (n, 9.5, 6.5 + far);
                     for k in 0..40 { if l.knows(s, t) { break; } (w.player.ready_at, w.player.charges) = (0., 9); play(w, l, 0.7, Input { attack: true, pitch: 0.1 - (k % 20) as f32 * 0.04, ..still }); }
@@ -100,8 +100,8 @@ fn a_property_is_known_once_it_has_been_seen_and_not_before() {
         if !t.shows(s) { never.push((s, t)); continue; }
         let (mut w, mut l) = (room(), Learnt::default());
         if s.row().flow.is_some() || s.row().grows.is_some() { w.lab_pour(s, 9.5, 6.5); }
-        // Light is seen as soon as it is.
-        if t != Trait::Shines { wait(&mut w, &mut l, 0.4); }
+        // Light is seen as soon as it is, and so is a pool.
+        if !matches!(t, Trait::Shines | Trait::Runs) { wait(&mut w, &mut l, 0.4); }
         assert!(!l.knows(s, t), "{s:?} {t:?}, and nothing has happened");
         show(&mut w, &mut l, s, t);
         assert!(l.knows(s, t), "{s:?} {t:?}: {:?}", l.did);
@@ -109,7 +109,7 @@ fn a_property_is_known_once_it_has_been_seen_and_not_before() {
     } }
     println!("nobody can see: {never:?}");
     // Nothing but what runs, and what cracks where no body has it.
-    assert!(never.iter().all(|n| n.1 == Trait::Cracks || n.0.row().flow.is_some()), "{never:?}");
+    assert!(never.iter().all(|n| n.1 == Trait::Cracks || n.0.row().flow.is_some() || !codex::there(n.0)), "{never:?}");
 }
 
 #[test]
@@ -419,8 +419,10 @@ fn everybody_and_everything_there_is_has_a_page() {
         assert!(ether::parts(k) || a.organs.is_empty() && a.bleeds.is_none() && !a.hard, "{k:?} is missing from `parts`");
         for o in a.organs { assert!(all.lost.contains(&(k, o.can)), "{k:?} {:?}", o.can); }
     }
-    for s in all!(Stuff: Bone Iron Flesh Cloth Wood Stone Gold Gem Ember Ether Ash Water Blood Oil Tallow Slag Bile Ice Creeper Fungus Clinker Leaf) {
+    for s in all!(Stuff: Bone Iron Flesh Cloth Wood Stone Gold Gem Ember Ether Ash Water Blood Oil Tallow Slag Bile Ice Creeper Fungus Clinker Leaf Venom Balm Damp Wilful Lode Void) {
         assert!(all.stuffs.contains(&s), "{s:?}");
+        // A row of the bank that nothing is made of yet.
+        if !codex::there(s) { println!("no page yet: {s:?}"); continue; }
         assert!(Trait::ALL.into_iter().any(|t| t.shows(s)) || gem_matter::bank::MEETINGS.iter().any(|m| codex::concerns(s, m)), "{s:?} does nothing that can be seen");
     }
 }

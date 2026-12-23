@@ -26,6 +26,12 @@ pub fn fact(i: usize) -> String {
         Meet::Temper => format!("{a}, hot, goes cold and brittle in {b}."),
         Meet::Melt => format!("{a} melts by {b}."),
         Meet::Feed => format!("{a} grows on {b}."),
+        Meet::Sicken => format!("{a} gets into {b}, and goes on harming it."),
+        Meet::Mend => format!("{a} closes {b}."),
+        Meet::Cure => format!("{a} is spent on {b}, and undoes it."),
+        Meet::Flash => format!("{a} goes off at {b}, all at once."),
+        Meet::Wake => format!("{a} goes back to its shape by {b}."),
+        Meet::Draw => format!("{a} draws {b} to it."),
         Meet::Float => format!("{a} floats on {b}, and what burns still burns there."),
         Meet::Foul => format!("{a} spreads through {b} and fouls all of it."),
     }
@@ -46,6 +52,7 @@ pub fn says(s: Stuff) -> Vec<(Trait, String)> {
         if g.light > 0 { t.push((Trait::Shines, "Shines, on you as well.")); }
         if g.holds { t.push((Trait::Stills, "What lies in it lies still.")); }
     }
+    if Trait::Runs.of(s) { t.push((Trait::Runs, "Runs, and lies in pools.")); }
     let mut t: Vec<(Trait, String)> = t.into_iter().map(|(k, w)| (k, w.into())).collect();
     if let Some((_, into)) = k.warmth.melts { t.push((Trait::Melts, format!("Warm, it is {}.", name(into)))); }
     if let Some((_, into)) = k.warmth.freezes { t.push((Trait::Freezes, format!("Cold enough, it is {}.", name(into)))); }
@@ -59,7 +66,7 @@ const TABS: Id = 900;
 pub struct Codex { beasts: bool, sel: [usize; 2], /// The page that is up, and for whom and how much knowledge it was written.
     page: Option<((Topic, [usize; 7]), Page)>, /// Looked at since this began, for where the records are not kept.
     read: Vec<String> }
-fn topics(beasts: bool) -> Vec<Topic> { if beasts { MOBS.map(Topic::Beast).to_vec() } else { Stuff::ALL.map(Topic::Stuff).to_vec() } }
+fn topics(beasts: bool) -> Vec<Topic> { if beasts { MOBS.map(Topic::Beast).to_vec() } else { Stuff::ALL.into_iter().filter(|s| gem_core::codex::there(*s)).map(Topic::Stuff).collect() } }
 const ROW: f32 = 17.;
 const GAP: f32 = 4.;
 

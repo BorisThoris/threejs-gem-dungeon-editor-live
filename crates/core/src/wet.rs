@@ -32,6 +32,8 @@ impl Pools {
     pub(crate) fn place(&self, at: u32) -> Option<usize> { (*self.of.get(at as usize)? as usize).checked_sub(1) }
     /// What lies at a point, and how deep.
     pub fn at(&self, x: f32, y: f32) -> Option<(Stuff, f32)> { if self.cells.is_empty() { return None; } self.place(self.cell(x, y)).map(|i| (self.cells[i].stuff, self.cells[i].deep)) }
+    /// How deep what `is` says yes to lies at a point, if nothing keeps the air from it.
+    pub(crate) fn bare_at(&self, x: f32, y: f32, is: impl Fn(Stuff) -> bool) -> f32 { if self.cells.is_empty() { return 0.; } self.place(self.cell(x, y)).and_then(|i| self.cells[i].bare(&is)).map_or(0., |b| b.1) }
     /// How much of what `is` says lies on a tile: 1 is one cell, full.
     pub fn on(&self, tx: i32, ty: i32, is: impl Fn(Stuff) -> bool) -> f32 { self.tile(tx, ty).filter_map(|c| self.place(c)).filter_map(|i| self.cells[i].bare(&is)).map(|b| b.1).sum() }
     fn tile(&self, tx: i32, ty: i32) -> impl Iterator<Item = u32> + use<> { let (w, h) = (self.w, self.h); (0..CELLS * CELLS).map(move |k| (tx * CELLS + k % CELLS, ty * CELLS + k / CELLS)).filter(move |c| c.0 >= 0 && c.1 >= 0 && c.0 < w && c.1 < h).map(move |c| (c.1 * w + c.0) as u32) }
