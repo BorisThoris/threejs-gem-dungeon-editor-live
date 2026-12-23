@@ -105,7 +105,7 @@ pub fn chunk(seed: u32, depth: u32, what: &[i32]) -> World {
 pub fn show(name: &str) -> (World, f32) {
     let put = puts().find(|p| p.0.eq_ignore_ascii_case(name)).unwrap_or_else(|| wrong(format!("nothing called {name}"))).1;
     let (mut w, far, pitch) = match put {
-        Put::Thing(k, _) if green::is_wood(k) => (World::lab_glade(5, Default::default()), if green::is_tree(k) { 8. } else { 4. }, if green::is_tree(k) { 0.2 } else { -0.2 }),
+        Put::Thing(k, _) if green::is_wood(k) => (World::lab_glade(5, gem_core::sky::Weather { hour: 11., cloud: 0.2, wind: 1., warm: 14., ..Default::default() }), if green::is_tree(k) { 6.5 } else { 3.5 }, if green::is_tree(k) { 0.2 } else { -0.2 }),
         Put::Mob(..) => (World::lab(5), 4., 0.),
         _ => (World::lab(5), 3., -0.2),
     };
