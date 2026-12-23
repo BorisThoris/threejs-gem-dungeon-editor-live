@@ -19,14 +19,19 @@ impl Dresser<'_> {
         let lair = self.p.f.spawns.iter().find(|m| m.kind == MobKind::Warden).map(|m| m.room);
         let mut rooms: Vec<usize> = (0..self.p.f.rooms.len()).filter(|&r| self.kind(r) == Normal && self.p.nodes[r].dist >= own::FROM && Some(r) != lair && self.floor(r).len() >= own::ROOMY && self.beds(r).len() > 1).collect();
         self.rng.shuffle(&mut rooms);
+        // Water that is there already is as much in the way of dry feet as anything put down now.
+        let trap = self.trap.clone();
+        for i in 0..self.trap.len() { self.trap[i] |= self.p.f.tiles[i] == Tile::Water; }
         for r in rooms {
             if self.p.f.made.len() >= own::MOST[self.depth.clamp(1, 3) as usize - 1] { break; }
             let biome = self.p.f.rooms[r].biome;
             let mut order: Vec<(f32, Made)> = vec![];
             for m in Made::ALL { if self.p.f.made.iter().all(|o| o.what != m) { order.push((self.rng.unit() + if m.suits(biome) { 0.45 } else { 0. } + m.rare(), m)); } }
             order.sort_by(|a, b| b.0.total_cmp(&a.0));
-            for (_, what) in order { if let Some((lies, smith)) = self.attempt(|s| s.fill(r, what)) { self.p.f.made.push(Making { what, room: r, lies, smith }); break; } }
+            for (_, what) in order { if let Some((lies, smith)) = self.attempt(|s| s.fill(r, what).filter(|_| s.served(r))) { self.p.f.made.push(Making { what, room: r, lies, smith }); break; } }
         }
+        // Slag stays one; water that was none is none again.
+        for i in 0..trap.len() { if self.p.f.tiles[i] == Tile::Water { self.trap[i] = trap[i]; } }
         self.rng = after;
     }
     /// Does it, or leaves everything as it was.
@@ -82,6 +87,15 @@ impl Dresser<'_> {
         Some(Lie { stuff, x: x as f32 + 0.5, y: y as f32 + 0.5, much, from })
     }
 
+    /// Can everything worth having be got at with dry feet?
+    fn served(&self, r: usize) -> bool {
+        self.p.f.things.iter().filter(|t| t.room == r && matches!(t.kind, Gem | Key | Chest)).all(|t| {
+            let clear = |x: i32, y: i32| { let i = self.at(x, y); self.p.f.room_at[i] == r as i16 && !self.solid(i) && !self.trap[i] && self.p.f.tiles[i] != Tile::Water };
+            let (x, y) = (t.x as i32, t.y as i32);
+            clear(x, y) || DIRS.iter().any(|d| clear(x + d.0, y + d.1))
+        })
+    }
+
     fn fill(&mut self, r: usize, what: Made) -> Filled {
         match what { Made::Cistern => self.cistern(r), Made::Oilstore => self.oilstore(r), Made::Smithy => self.smithy(r), Made::Nest => self.nest(r), Made::Kitchen => self.kitchen(r) }
     }
@@ -92,7 +106,8 @@ impl Dresser<'_> {
         for wide in [3.6f32, 3., 2.4, 1.8] {
             let mut wet = vec![];
             for &(x, y) in &all {
-                // What somebody will want is kept dry.
+                // What somebody will want is kept dry. Water it had is part of it.
+                if self.p.f.tiles[self.at(x, y)] == Tile::Water { wet.push(self.at(x, y)); continue; }
                 if !beds.iter().any(|b| b.1 == (x, y)) && !self.free(r, x, y) || self.trap[self.at(x, y)] || self.door2(r, x, y) < 5 || self.abed(r, x, y) > wide { continue; }
                 wet.push(self.at(x, y));
             }
@@ -100,9 +115,10 @@ impl Dresser<'_> {
             let Some(&first) = beds.iter().map(|b| self.at(b.1.0, b.1.1)).find(|i| wet.contains(i)).as_ref() else { continue };
             let (mut pool, mut k) = (vec![first], 0);
             while k < pool.len() { for d in [1, -1, self.p.f.w, -self.p.f.w] { let n = (pool[k] as i32 + d) as usize; if wet.contains(&n) && !pool.contains(&n) { pool.push(n); } } k += 1; }
-            for &i in &pool { self.trap[i] = true; }
+            let new: Vec<usize> = pool.iter().copied().filter(|&i| !self.trap[i]).collect();
+            for &i in &new { self.trap[i] = true; }
             let dry = self.whole(r, true);
-            for &i in &pool { self.trap[i] = false; }
+            for &i in &new { self.trap[i] = false; }
             if !dry || pool.len() < 12 || pool.len() * 5 > all.len() * 3 || beds.iter().filter(|b| pool.contains(&self.at(b.1.0, b.1.1))).count() < 2 { continue; }
             for i in pool { self.p.f.tiles[i] = Tile::Water; self.taken[i] = true; }
             return Some((vec![], None));

@@ -485,6 +485,8 @@ impl World {
         if p.charges > 0 { p.charges -= 1; } else { p.ether -= crate::tuning::ether::ETHER_SHOT; self.emit(Ev::EtherShot, x, y, crate::tuning::ether::ETHER_SHOT); }
         self.emit(Ev::Shoot, x, y, self.player.weapon as usize as f32);
         self.noise(x, y, w.noise, true);
+        // Where the charge comes down is settled before the ball has killed whoever stands there.
+        let charge = ether.then(|| self.comes_down(x, y, face));
         let mut mobs = std::mem::take(&mut self.mobs);
         for _ in 0..w.balls {
             let a = face + (self.rng().unit() - self.rng().unit()) * w.arc.to_radians();
@@ -509,17 +511,17 @@ impl World {
         }
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
-        if ether { self.discharge(x, y, face); }
+        if let Some((x, y)) = charge { self.arc(x, y); }
     }
     /// Ether out of a gun is a charge: where it comes down in something wet, it is everywhere that is wet.
-    fn discharge(&mut self, x: f32, y: f32, face: f32) {
+    fn comes_down(&self, x: f32, y: f32, face: f32) -> (f32, f32) {
         // What it meets first: somebody, the floor, or a wall.
         let ((dy, dx), down) = (face.sin_cos(), -self.sim.pitch.tan());
         let reach = nav::ray(&self.floor, x, y, face, 16.) - 0.05;
         let floor = if down > 0.02 { (EYE_H - 0.1) / down } else { f32::MAX };
         let body = self.mobs.iter().filter(|m| m.mode != Mode::Dead && !m.gone && m.h < 0.4).map(|m| ((m.x - x) * dx + (m.y - y) * dy, (m.x - x) * dy - (m.y - y) * dx)).filter(|(d, off)| *d > 0. && off.abs() < 0.5).map(|m| m.0).fold(f32::MAX, f32::min);
         let far = reach.min(floor).min(body);
-        self.arc(x + dx * far, y + dy * far);
+        (x + dx * far, y + dy * far)
     }
 
     pub(crate) fn add_charges(&mut self, n: i32) {
