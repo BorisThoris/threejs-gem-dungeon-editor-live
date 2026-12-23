@@ -815,6 +815,8 @@ impl World {
         self.noise(x, y, noise::GEM, true);
         self.rouse(self.delver.info().gem_alarm);
     }
+    /// Into the satchel, and said.
+    pub(crate) fn takes(&mut self, item: Item) { self.give(item); let n = self.name_of(item); self.say(format!("You take {n}.")); }
     pub(crate) fn give(&mut self, item: Item) {
         let (x, y) = (self.player.x, self.player.y);
         if self.player.items.len() < self.player.slots { self.player.items.push(item); self.emit(Ev::ItemGet, x, y, item as usize as f32); }
@@ -840,7 +842,7 @@ impl World {
             }
             Vein => { self.floor.things[i].gone = true; self.shed_shards(x, y); self.emit(Ev::Vein, x, y, 0.); self.noise(x, y, noise::HIT, true); self.take_gems(1, x, y); }
             Key => { self.floor.things[i].gone = true; self.player.keys += 1; self.emit(Ev::Key, x, y, 0.); self.say("An iron key. It opens a vault, somewhere on this floor."); }
-            Drop => { self.floor.things[i].gone = true; if let Some(item) = Item::from_index(t.n as usize) { self.give(item); let n = self.name_of(item); self.say(format!("You take {n}.")); } }
+            Drop => { self.floor.things[i].gone = true; if let Some(item) = Item::from_index(t.n as usize) { self.takes(item); } }
             Chest => {
                 self.floor.things[i].on = true;
                 self.emit(Ev::Chest, x, y, 0.);

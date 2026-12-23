@@ -22,7 +22,7 @@ impl Wonder {
         }
     }
     /// What is written about it by somebody who has been there.
-    fn word(self) -> &'static str { match self { Wonder::Bell => "It is still hung. Strike it once and listen", Wonder::Giant => "I lay down in its hand and slept", Wonder::Stars => "Put the lamp down, and wait, and look up" } }
+    fn word(self) -> &'static str { match self { Wonder::Bell => "It is still hung. Strike it once and listen", Wonder::Giant => "I lay down in its hand and slept", Wonder::Stars => "Put the lantern down, and wait, and look up" } }
 }
 /// What a thing of the kind `Wonder` is, by its `n`.
 pub fn part(t: &Thing) -> Figure { [Figure::Bell, Figure::Skull, Figure::Rib][t.n.clamp(0, 2) as usize] }

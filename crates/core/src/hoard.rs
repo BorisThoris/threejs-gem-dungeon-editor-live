@@ -254,7 +254,7 @@ impl World {
         match what {
             What::Gem => self.take_gems(1, x, y),
             What::Key => { self.player.keys += 1; self.emit(Ev::Key, x, y, 0.); }
-            What::Item(n) => if let Some(item) = Item::from_index(n as usize) { self.give(item); let name = self.name_of(item); self.say(format!("You take {name}.")); },
+            What::Item(n) => if let Some(item) = Item::from_index(n as usize) { self.takes(item); },
             // What there is no room for stays.
             What::Charges(n) => { let had = self.player.charges; self.add_charges(n); let left = n - (self.player.charges - had); if left > 0 { self.floor.add_thing(ThingKind::Charges, self.player.x, self.player.y, self.player.room.max(0) as usize).n = left; } }
             What::Word => self.wonder_told(),

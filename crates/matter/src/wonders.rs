@@ -9,6 +9,11 @@ use std::f32::consts::{FRAC_PI_2, TAU};
 /// Old iron, gone over by hand, and streaked where the wet runs down it.
 fn cast(p: V) -> f32 { let a = p.1.atan2(p.0); hash2((a * 9.).floor() as i32, 0, 41) * 0.9 - 0.5 + if (p.2 * 5.).fract() < 0.1 { 0.5 } else { 0. } }
 fn dry(p: V) -> f32 { let q = p * 7.; hash2((q.0 + q.1 * 3.).floor() as i32, (q.2 * 0.6).floor() as i32, 43) * 1.1 - 0.7 }
+/// As `dry`, with the seams that a skull has: one over the top from front to back, and one across it.
+fn sewn(p: V) -> f32 {
+    let zig = |k: f32| ((k * 9.).fract() - 0.5).abs() * 0.11 - 0.03;
+    if p.2 > -0.1 && ((p.0 + zig(p.1 + 2.)).abs() < 0.02 && p.1 < 0.25 || (p.1 + 0.12 + zig(p.0 + 2.)).abs() < 0.022) { -2.2 } else { dry(p) }
+}
 
 pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
     use Figure::*;
@@ -34,9 +39,11 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
         // Somebody's, lying on the jaw. The eyes are as high as a man's.
         Skull => {
             let bone = mat(BONE).up(-0.9).pat(dry);
-            m.put(bone, ball(0.62, 0.74, 0.60), v(0., -0.12, 1.02)).join(0.12, bone, block(0.40, 0.34, 0.36, 0.10), v(0., 0.40, 0.56));
+            m.put(bone.pat(sewn), ball(0.62, 0.74, 0.60), v(0., -0.12, 1.02)).join(0.12, bone, block(0.40, 0.34, 0.36, 0.10), v(0., 0.40, 0.56));
             for x in [-0.27, 0.27] { m.cut(SHADE, ball(0.17, 0.24, 0.16), v(x, 0.58, 1.00)); m.put(bone.up(0.5), Shape::Rock(v(0.16, 0.10, 0.09), 3), v(x * 1.5, 0.44, 0.76)); }
             m.cut(SHADE, ball(0.09, 0.2, 0.13), v(0., 0.74, 0.70));
+            // What it died of, from behind.
+            m.cut(SHADE, Shape::Rock(v(0.17, 0.22, 0.15), 9), v(0.26, -0.72, 1.24));
             for i in 0..7 { m.put(bone.up(0.9), block(0.045, 0.05, 0.085, 0.015), v(-0.33 + 0.11 * i as f32, 0.72, 0.30)); }
             m.put(bone.up(-0.3), block(0.38, 0.36, 0.11, 0.05), v(0., 0.34, 0.12));
         }
