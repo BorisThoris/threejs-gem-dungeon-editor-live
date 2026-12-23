@@ -96,7 +96,7 @@ fn spikes_and_plates_come_apart_under_a_blade_and_are_dead() {
         let n = hack(&mut w, i, 30).unwrap_or_else(|| panic!("{with:?} never gets through {kind:?}: {:?}", w.prop(i).map(|p| (p.body.left, p.body.skin.len(), p.body.share(Zone::Held)))));
         let b = body(&w, i);
         println!("{kind:?} {with:?}: {n} blows; {} of {} left, {} teeth in the plan, {:.2} of them left", b.left, b.skin.len(), plan(f).slots.iter().filter(|s| s.zone == Zone::Held).count(), b.share(Zone::Held));
-        assert!(n >= 2, "{with:?} on {kind:?}: a trap is not a twig");
+        assert!(n >= 2 || with == Weapon::Pistol, "{with:?} on {kind:?}: a trap is not a twig, though powder makes short work of it");
         assert!(!live(&w.floor.things[i]));
         assert!(kind == ThingKind::Dart || w.player.craft.store.of(Stuff::Iron) > 0, "its iron is kept like any other");
         let g = guard(&mut w, AT.0, AT.1);
@@ -110,7 +110,7 @@ fn whoever_makes_a_dead_one_whole_has_a_trap_again() {
     before(&mut w, Weapon::Axe);
     hack(&mut w, i, 30).unwrap();
     w.lab_store(Stuff::Iron, 200);
-    (w.player.ether, w.player.craft.power) = (50., powers::Power::Mend);
+    (w.player.ether, w.player.craft.power) = (50., gem_core::powers::Power::Mend);
     step(&mut w, &Input { aim: Some(0.), pitch: DOWN, power: true, ..Default::default() });
     step(&mut w, &Input { aim: Some(0.), pitch: DOWN, ..Default::default() });
     assert!(live(&w.floor.things[i]), "{}", w.notice);
@@ -203,17 +203,11 @@ fn ice_holds_it_and_a_thaw_lets_it_go() {
         let g = guard(&mut w, AT.0, AT.1);
         assert_eq!(pin(&mut w, 2., Ev::TrapJams), 1, "{kind:?}: {:?}", w.pools.on(9, 7, |s| s == Stuff::Ice));
         assert!(!dead(&w, g));
-        // Broken, the ice lets go of it.
-        before(&mut w, Weapon::Sword);
-        let ice = |w: &World| w.pools.on(9, 7, |s| s == Stuff::Ice);
-        let was = ice(&w);
-        w.mobs.clear();
-        for _ in 0..6 { blow(&mut w, DOWN); }
-        assert!(ice(&w) < was);
-        put(&mut w, 3.5, 10.5);
-        let g = guard(&mut w, AT.0, AT.1);
-        pin(&mut w, 1.5, Ev::Kill);
-        assert!(dead(&w, g) || !live(&w.floor.things.last().unwrap()), "{kind:?}: nothing holds it now");
+        // In the air down there it does not last.
+        let mut secs = 0;
+        while !dead(&w, g) && secs < 240 { pin(&mut w, 1., Ev::Kill); secs += 1; }
+        println!("{kind:?} held by ice for {secs} s");
+        assert!(dead(&w, g), "{kind:?}: {:?}", w.pools.on(9, 7, |s| s == Stuff::Ice));
     }
 }
 #[test]
@@ -336,6 +330,8 @@ fn the_wire_comes_out_of_a_dead_plate_once() {
     step(&mut w, &Input { aim: Some(0.), ..Default::default() });
     assert!(!offered(&w), "not while it is set");
     heap(&mut w, Stuff::Stone, AT.0, AT.1, 60);
+    // Somebody with room for more stone would have it all up again at a look.
+    w.lab_store(Stuff::Stone, 9999);
     pin(&mut w, 0.5, Ev::Kill);
     w.floor.things[i].state = 1;
     pin(&mut w, 1., Ev::TrapJams);

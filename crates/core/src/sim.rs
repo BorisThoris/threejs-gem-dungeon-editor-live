@@ -1114,7 +1114,7 @@ impl World {
         for i in 0..self.floor.things.len() {
             let t = &self.floor.things[i];
             if t.gone { continue; }
-            let (x, y, state) = (t.x, t.y, t.state);
+            let (x, y) = (t.x, t.y);
             match t.kind {
                 Charges => if self.player.charges < CHARGES_MAX && (self.player.x - x).hypot(self.player.y - y) < 0.75 { let n = t.n; self.floor.things[i].gone = true; self.add_charges(n); }
                 Spikes | Flag | Dart => self.trap_step(i),

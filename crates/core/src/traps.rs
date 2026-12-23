@@ -15,7 +15,7 @@ use crate::sim::angle_gap;
 use crate::state::*;
 use crate::tuning::traps::*;
 use crate::tuning::{DT, building::{ROOF_HURTS, ROOF_R}, ether::CRUMBS, noise, wet::PROP_BURNS};
-use gem_matter::{Act, Figure, MEETINGS, Meet, Part, Stuff, V, Zone, meet, plan, pose};
+use gem_matter::{Act, Figure, Meet, Part, Stuff, V, Zone, bank::MEETINGS, meet, plan, pose};
 use std::f32::consts::PI;
 
 /// Too little is left of it to do anything. It lies there.
@@ -147,18 +147,19 @@ impl World {
     }
 
     /// Where a dart for the plate at (x, y) starts, and which way it goes: out of the wall that is further, of those with nothing
-    /// standing between.
+    /// standing between. With something on either side it comes from beside that, so no plate is harmless as it was laid.
     fn dart_from(&self, x: f32, y: f32) -> (f32, f32) {
         let look = |d: f32| {
-            let (mut far, mut free) = (0., true);
+            let (mut far, mut open, mut free) = (0., 0., true);
             while far < ROW && x + d * (far + 1.) > 1. && x + d * (far + 1.) < self.floor.w as f32 - 1. && self.floor.tile(x + d * (far + 1.), y).open() {
                 far += 1.;
                 free &= self.floor.flags[self.floor.idx(x + d * far, y)] & (SOLID | OPAQUE) == 0;
+                if free { open = far; }
             }
-            (free, far)
+            (free, open)
         };
         let (l, r) = (look(-1.), look(1.));
-        if l.0 > r.0 || l.0 == r.0 && l.1 > r.1 { (x - l.1, 0.) } else { (x + r.1, PI) }
+        if l.0 && !r.0 || l.0 == r.0 && l.1 > r.1 { (x - l.1, 0.) } else { (x + r.1, PI) }
     }
     /// It crosses the plate's row and stops in the first thing that is in its way: somebody, a shut door, furniture, the far wall.
     /// Through a fire, it takes that along.
