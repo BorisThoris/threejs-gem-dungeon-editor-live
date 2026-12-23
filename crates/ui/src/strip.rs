@@ -121,7 +121,6 @@ impl Ui {
         if w.toll > 0 {
             let paid = p.gems >= w.toll;
             tx += pen.text(tx, y + 24., &format!("of {}", w.toll), if paid { TEAL } else { ORANGE }, On::Shade) + 4.;
-            if p.owed > 0 { tx += pen.text(tx, y + 24., &format!("({} owed)", p.owed), if paid { TEAL } else { ORANGE }, On::Shade) + 4.; }
             if paid { pen.icon(Icon::Check, tx, y + 25.); }
         }
         for (icon, n, dy) in [(Icon::Key, p.keys, 7.), (Icon::Kit, p.kits, 22.)] {
