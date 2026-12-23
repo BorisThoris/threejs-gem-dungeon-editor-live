@@ -77,7 +77,7 @@ impl World {
         self.noise(x, y, crate::tuning::noise::HIT, true);
         let falls = p.fell();
         self.props.push(p);
-        if falls { if crate::support::bears(kind) { self.give_way(i) } else { self.smash(i) } }
+        if falls { if holds_roof(kind) { self.give_way(i) } else { self.smash(i) } }
     }
 
     /// What was in a thing that is gone, all at once.

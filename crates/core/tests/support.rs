@@ -1,7 +1,7 @@
 //! What stands on something comes down when that goes, and leaves a way.
 
 use gem_core::map::*;
-use gem_core::support::{Load, On, bears};
+use gem_core::support::{Load, On};
 use gem_core::*;
 use gem_matter::Stuff;
 
@@ -106,7 +106,7 @@ fn what_is_put_up_never_shuts_a_way() {
         for i in 0..a.len() { assert!(a[i] == b[i] || g.flags[i] & SOLID != 0 && f.flags[i] & SOLID == 0, "{at}"); }
         let new = &g.things[f.things.len()..];
         for t in new { n[match t.kind { ThingKind::Post => 0, ThingKind::Lamp => 1, ThingKind::Cleat => 2, ThingKind::Boards => 3, _ => panic!("{:?}", t.kind) }] += 1; }
-        assert!(new.iter().filter(|t| t.solid).all(|t| bears(t.kind)));
+        assert!(new.iter().filter(|t| t.solid).all(|t| holds_roof(t.kind)));
         // The same every time.
         let mut h = f.clone();
         support::rig(&mut h);

@@ -23,15 +23,13 @@ pub enum On { Thing(usize), /// A tile of wall, and what it has still to take be
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Rest { pub load: Load, pub on: On }
 
-/// Holds up a roof.
-pub fn bears(k: ThingKind) -> bool { matches!(k, ThingKind::Pillar | ThingKind::Post) }
 /// Holds up anything at all.
-fn holds_up(k: ThingKind) -> bool { bears(k) || matches!(k, ThingKind::Cleat | ThingKind::Boards) }
+fn holds_up(k: ThingKind) -> bool { holds_roof(k) || matches!(k, ThingKind::Cleat | ThingKind::Boards) }
 
 /// What rests on what, on a floor as it is drawn.
 pub fn rests(f: &Floor) -> Vec<Rest> {
     f.things.iter().filter(|t| !t.gone).filter_map(|t| Some(match t.kind {
-        k if bears(k) => Rest { load: Load::Roof, on: On::Thing(t.id) },
+        k if holds_roof(k) => Rest { load: Load::Roof, on: On::Thing(t.id) },
         ThingKind::Cleat => Rest { load: Load::Hangs(t.n as usize), on: On::Thing(t.id) },
         ThingKind::Boards => Rest { load: Load::Boards(f.idx(t.x, t.y)), on: On::Thing(t.id) },
         ThingKind::Shelf => { let o = t.out(); Rest { load: Load::Hangs(t.id), on: On::Wall(f.idx(t.x - o.0 * 0.5, t.y - o.1 * 0.5), SHAKES) } }
