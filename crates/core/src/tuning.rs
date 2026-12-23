@@ -1092,3 +1092,35 @@ pub mod green {
     /// How readily grass hands on fire, against oil: the shortest, and what the highest has over that.
     pub const CATCHES: (f32, f32) = (0.08, 0.2);
 }
+
+/// How sound goes from tile to tile. See `crate::soundway`.
+pub mod soundway {
+    /// Specks a noise sends out, and how often each is thrown back.
+    pub const SPECKS: u32 = 64;
+    pub const BOUNCES: u32 = 6;
+    /// How far off its straight way back a rough face throws a speck, as a share of a right angle's length either way.
+    pub const ROUGH: f32 = 0.35;
+    /// Specks go level and real sound goes every way: the share of the faces they meet that such a one would.
+    pub const LEVEL: f32 = 0.785;
+    /// What clean air takes on a tile's length, as a power of e, and what the thickest smoke adds.
+    pub const AIR: [f32; 3] = [0.0002, 0.001, 0.008];
+    pub const SMOKE: [f32; 3] = [0.01, 0.06, 0.25];
+    /// What goes up into the open sky on a tile's length, and how low a roof counts at the least, in tiles.
+    pub const SKY: f32 = 0.25;
+    pub const LOW: f32 = 1.;
+    /// Tiles a second.
+    pub const FAST: f32 = 343.;
+    /// How thick the leaf of a door is, and what stands in a cracked wall's place, in tiles.
+    pub const LEAF: f32 = 0.1;
+    pub const CRACKED: f32 = 0.35;
+    /// How deep something has to lie to be the face that is met.
+    pub const LIES: f32 = 0.03;
+    /// What each band counts for in how loud something is to whoever listens.
+    pub const COUNTS: [f32; 3] = [0.25, 0.5, 0.25];
+    /// What is a third as loud seems so many tiles farther off.
+    pub const TILES: f32 = 5.;
+    /// How far the way there and back is followed for what a place answers.
+    pub const ANSWERS: f32 = 60.;
+    /// What is lost on each tile round an edge that no speck went by, as a power of e.
+    pub const BENDS: [f32; 3] = [0.05, 0.12, 0.3];
+}
