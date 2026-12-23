@@ -116,7 +116,7 @@ pub fn strike(k: &mut Kit, t: Touch, g: f32, at: f32) {
 /// What runs, trodden on or fallen into: thick stuff is duller and slower.
 fn splash(k: &mut Kit, s: Stuff, g: f32, at: f32) {
     // Oil and what is thicker holds together.
-    let thick = s.row().flow.map_or(0., |f| ((f.stands - 0.35) * 2.).clamp(0., 1.));
+    let thick = s.row().flow.map_or(0., |f| ((f.stands - 0.35) / 0.65).clamp(0., 1.).sqrt());
     let up = 1. - 0.45 * thick;
     k.t(Tone { src: Noise, pass: Some(Band), c: 1250. * up, cto: 420. * up, ct: 0.14, q: 0.9, a: 0.006, d: 0.22, amp: 0.6 * g, at, ..T });
     for i in 0..3 { let f = (500. + 900. * k.roll()) * up; k.t(Tone { f, to: f * 1.9, slide: 0.03, d: 0.07, amp: 0.16 * g, at: at + 0.05 + i as f32 * 0.05, loose: 0.2, ..T }); }
@@ -177,13 +177,16 @@ pub fn lands(k: &mut Kit, t: Touch, run: u32) {
     if t.state == State::Dragged { return scrape(k, t, 0.34); }
     let (on, by) = (t.on.ring(), t.by.ring());
     let heavy = t.size * t.size;
-    let g = (0.25 + 0.75 * t.force) * (0.4 + 0.6 * t.size) / (1. + 0.09 * run.min(12) as f32).sqrt();
+    let g = hard(t) * (0.45 + 0.85 * t.size) / (1. + 0.09 * run.min(12) as f32).sqrt();
+    // Once it is a clatter nobody hears each one's dust and crumbs, and they would take every voice there is.
+    let clatter = run >= 3;
     let wet = runs(t.by);
     // Only what weighs something is felt in the floor.
-    if heavy > 0.08 { k.t(Tone { f: 150. - 80. * t.size, to: 62. - 32. * t.size, slide: 0.03 + 0.03 * heavy, d: 0.06 + 0.34 * heavy, amp: g * (0.15 + 0.95 * heavy), drive: 0.2 * heavy, send: 0.4, loose: 0.06, ..T }); }
+    if heavy > 0.08 { k.t(Tone { f: 170. - 70. * t.size, to: 74. - 32. * t.size, slide: 0.03 + 0.03 * heavy, d: 0.06 + 0.34 * heavy, amp: g * (0.15 + 0.95 * heavy), drive: 0.2 * heavy, send: 0.4, loose: 0.06, ..T }); }
     if wet { plunge(k, t, g); }
     // What is soft makes no sound of its own, only of what it falls on.
-    let ring = if on.hard < 0.2 { 0.25 } else { 0.8 } * if wet { 0.35 } else { 1. };
+    // And what rings long would drown what only knocks.
+    let ring = if on.hard < 0.2 { 0.25 } else { 0.85 } * if wet { 0.35 } else { 1. } * (0.2 / on.decay.max(0.2)).sqrt();
     let with = if wet { on } else { by };
     let (f, d) = bend(on, with, State::Whole, t.size);
     k.t(Tone { src: Strike(body(on.timbre), 0.3 + 0.5 * t.force * with.hard), f, d, amp: g * ring, loose: 0.07, ..T });
@@ -191,16 +194,20 @@ pub fn lands(k: &mut Kit, t: Touch, run: u32) {
     if wet { return; }
     if t.state == State::Hollow { k.t(Tone { f: 128. - 44. * t.size, to: 84. - 30. * t.size, slide: 0.04, d: 0.1 + 0.16 * t.size, amp: 0.55 * g, send: 0.8, loose: 0.05, ..T }); }
     // It comes down on one end and then on the other. In a heap of them nobody can tell.
-    if t.size > 0.3 && run < 3 { let at = 0.05 + 0.13 * t.size; k.t(Tone { src: Strike(body(on.timbre), 0.4), f: f * 1.26, d: d * 0.8, amp: 0.45 * g * ring, at, loose: 0.12, ..T }); }
-    if on.grit > 0.08 { k.grit(80. + 240. * on.grit, 1000. + 1500. * on.hard * (1.2 - t.size), 0.02 + 0.1 * t.size, 0.08 + 0.3 * t.size, 0.6 * g * on.grit.sqrt(), 0.01); }
+    if t.size > 0.3 && !clatter { let at = 0.05 + 0.13 * t.size; k.t(Tone { src: Strike(body(on.timbre), 0.4), f: f * 1.26, d: d * 0.8, amp: 0.45 * g * ring, at, loose: 0.12, ..T }); }
+    // The flat of something big: a slap, well over what a small speaker leaves out.
+    if heavy > 0.3 { k.t(Tone { src: Noise, pass: Some(Low), c: 1100. + 900. * on.hard, cto: 240., ct: 0.06, a: 0.002, d: 0.1 + 0.12 * heavy, amp: 0.7 * g * heavy, send: 0.5, loose: 0.1, ..T }); }
+    if on.grit > 0.08 && !clatter { k.grit(80. + 240. * on.grit, 1000. + 1500. * on.hard * (1.2 - t.size), 0.02 + 0.1 * t.size, 0.08 + 0.3 * t.size, 0.6 * g * on.grit.sqrt(), 0.01); }
     // Dust, pressed out from under it.
-    if heavy > 0.3 { k.t(Tone { src: Noise, pass: Some(Low), c: 900., cto: 170., ct: 0.3, a: 0.03, d: 0.35 + 0.5 * heavy, amp: 0.4 * g * heavy, send: 0.6, ..T }); }
+    if heavy > 0.3 && !clatter { k.t(Tone { src: Noise, pass: Some(Low), c: 900., cto: 170., ct: 0.3, a: 0.03, d: 0.35 + 0.5 * heavy, amp: 0.4 * g * heavy, send: 0.6, ..T }); }
     // And all the others, as one.
     if t.mail > 0.2 {
         k.t(Tone { src: Noise, pass: Some(Band), c: on.pitch * 1.6, cto: on.pitch * 0.8, ct: 0.15, q: 1.1, a: 0.01, d: 0.16, amp: 0.4 * g * t.mail, at: 0.02, loose: 0.15, ..T });
         k.grit(70. + 160. * t.mail, on.pitch * 3.2, 0.05, 0.14, 0.7 * g * t.mail * (0.3 + 0.7 * on.hard), 0.02);
     }
 }
+/// How loud what comes down that hard is. What only rocks where it lies is far under what has fallen.
+pub fn hard(t: Touch) -> f32 { 0.08 + 0.92 * t.force }
 /// Into something that runs: it opens, and closes over it. On what is hot enough it is mostly hiss.
 fn plunge(k: &mut Kit, t: Touch, g: f32) {
     splash(k, t.by, g * (0.6 + 0.9 * t.size), 0.);
@@ -224,7 +231,7 @@ pub fn groan(k: &mut Kit, t: Touch) {
     match r.timbre {
         Timbre::Wood | Timbre::Iron => {
             let f = r.pitch * 0.24 * low;
-            k.creak(f, f * (1.2 + 0.5 * gone), r.pitch * 2.6 * low, 0.18 + 0.36 * gone, 0.75 * g, 0.);
+            k.creak(f, f * (1.2 + 0.5 * gone), r.pitch * 2.6 * low, 0.18 + 0.36 * gone, if r.timbre == Timbre::Wood { 1.2 } else { 0.75 } * g, 0.);
             for i in 0..1 + (2.4 * gone) as i32 { let up = 1.2 + 0.5 * k.roll(); k.hit(body(r.timbre), r.pitch * up * low, 0.4 + 0.4 * gone, r.decay, 0.42 * g, 0.18 + 0.13 * i as f32 + 0.1 * gone); }
         }
         Timbre::Crystal | Timbre::Glass | Timbre::Bell => {
@@ -248,14 +255,14 @@ pub fn gives(k: &mut Kit, t: Touch) {
         let f = r.pitch * 0.3 * low;
         for (from, to, h, amp, at) in [(1., 1.35, 0.5, 0.4, 0.), (0.8, 1.9, 0.42, 0.62, 0.5)] { k.creak(f * from, f * to, r.pitch * 2.8 * low, long * h, amp, long * at); }
     } else {
-        k.t(Tone { src: Noise, pass: Some(Low), c: 130., cto: 360., ct: long * 0.8, q: 2.2, a: 0.25 * long, h: 0.62 * long, d: 0.25, amp: 0.85, ..T });
+        k.t(Tone { src: Noise, pass: Some(Low), c: 130., cto: 360., ct: long * 0.8, q: 2.2, a: 0.25 * long, h: 0.62 * long, d: 0.25, amp: 0.5, ..T });
         k.creak(46., 74., 270., 0.8 * long, 0.4, 0.05);
     }
     let n = 3 + (3. * long) as i32;
     for i in 0..n {
         let u = (i as f32 + 0.35) / n as f32;
         let up = (1.5 - 0.6 * u) * (0.85 + 0.3 * k.roll());
-        k.t(Tone { src: Strike(body(r.timbre), 0.5 + 0.35 * u), f: r.pitch * up * low, d: r.decay * (0.7 + 0.5 * u), amp: 0.25 + 0.45 * u, at: long * u.sqrt(), loose: 0.03, ..T });
+        k.t(Tone { src: Strike(body(r.timbre), 0.5 + 0.35 * u), f: r.pitch * up * low, d: r.decay * (0.7 + 0.5 * u), amp: 0.35 + 0.6 * u, at: long * u.sqrt(), loose: 0.03, ..T });
     }
     if r.grit > 0.1 { k.t(Tone { src: Grit(60. + 150. * r.grit), pass: Some(Band), c: 1500., q: 1.6, a: 0.6 * long, h: 0.35 * long, d: 0.3, amp: 0.9 * r.grit, loose: 0.1, ..T }); }
 }

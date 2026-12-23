@@ -103,7 +103,7 @@ fn main() {
 
     if on("fx") {
         let mut variants: Vec<(String, Ev, f32, u8, f32)> = patches::every().map(|e| (format!("fx_{e:?}"), e, usual(e), 1, 1.)).collect();
-        for (i, b) in ["timber", "stone", "moss", "tile", "ember", "bone"].iter().enumerate() { for (r, w) in ["walk", "run"].iter().enumerate() { variants.push((format!("step_{b}_{w}"), Ev::Step, r as f32, i as u8, 1.)); } }
+        for on in [Stuff::Wood, Stuff::Stone, Stuff::Flesh, Stuff::Water, Stuff::Ember, Stuff::Bone, Stuff::Ice, Stuff::Clinker] { for (w, force) in [("walk", 0.35), ("run", 0.7)] { variants.push((format!("step_{on:?}_{w}"), Ev::Step, Touch { on, by: Stuff::Cloth, size: 0.4, force, ..Touch::default() }.pack(), 1, 1.)); } }
         for (i, w) in ["sword", "spear", "axe"].iter().enumerate() { variants.push((format!("swing_{w}"), Ev::Swing, i as f32, 1, 1.)); }
         for (i, w) in ["sword", "spear", "axe", "pistol", "blunderbuss"].iter().enumerate() { variants.push((format!("draw_{w}"), Ev::Draw, i as f32, 1, 1.)); if i > 2 { variants.push((format!("shoot_{w}"), Ev::Shoot, i as f32, 1, 1.)); } }
         for (w, n) in [("tick", 0.3), ("half", 0.6), ("full", 1.)] { variants.push((format!("clang_{w}"), Ev::Clang, n, 1, 1.)); }

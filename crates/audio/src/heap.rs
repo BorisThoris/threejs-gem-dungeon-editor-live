@@ -8,9 +8,9 @@ use gem_matter::{breaks::Breaks, ring::Timbre};
 
 /// Seconds between two that are told apart, and how much softer than what has just been heard the softest of them may be.
 const APART: f32 = 0.055;
-const UNDER: f32 = 0.12;
+const UNDER: f32 = 0.2;
 /// Seconds in which that is down to a third again.
-const FADES: f32 = 0.16;
+const FADES: f32 = 0.3;
 /// The same between two scrapes, and how fast a piece slides that is heard to.
 const SCRAPES: f32 = 0.24;
 const SLIDES: f32 = 0.35;
@@ -57,7 +57,7 @@ impl Heap {
     }
 }
 fn timbre(t: Touch) -> Timbre { t.on.ring().timbre }
-fn loud(t: Touch) -> f32 { (0.15 + 0.85 * t.force) * (0.2 + 0.8 * t.size) }
+fn loud(t: Touch) -> f32 { crate::touch::hard(t) * (0.2 + 0.8 * t.size) }
 /// How big something of that weight is for the ear, in grains of stone: a splinter next to nothing, a whole pillar all there is.
 pub fn weighs(mass: f32) -> f32 { ((mass.max(1.) / 10.).ln() / 6.4).clamp(0.03, 1.) }
 
