@@ -53,9 +53,9 @@ fn nothing_the_way_on_needs_is_hidden() {
         let need = |f: &Floor| f.things.iter().filter(|t| !t.gone && matches!(t.kind, ThingKind::Gem | ThingKind::Key | ThingKind::Chest | ThingKind::Vein | ThingKind::Stairs | ThingKind::Plinth | ThingKind::Nest)).map(|t| (t.kind, t.x as i32, t.y as i32)).collect::<Vec<_>>();
         assert_eq!(need(&w.floor), need(&g), "seed {} depth {}", w.seed, w.depth);
         assert_eq!((w.floor.toll, w.floor.free_gems), (g.toll, g.free_gems));
-        // Whoever could walk somewhere still can, but where a post stands by itself, and nobody can walk into a hollow.
+        // Whoever could walk somewhere still can, but where a post, a coffer or a wonder stands by itself, and nobody can walk into a hollow.
         let (a, b) = (w.floor.reachable(false), g.reachable(false));
-        let post = |i: usize| w.floor.things.iter().any(|t| t.kind == ThingKind::Post && w.floor.idx(t.x, t.y) == i);
+        let post = |i: usize| w.floor.things.iter().any(|t| matches!(t.kind, ThingKind::Post | ThingKind::Coffer | ThingKind::Wonder) && w.floor.idx(t.x, t.y) == i);
         for i in 0..a.len() { assert!(a[i] || !b[i] || post(i), "seed {} depth {}: shut in", w.seed, w.depth); }
         for h in &w.secrets.hollows { for c in &h.cells { assert!(!w.floor.tile(c.0 as f32 + 0.5, c.1 as f32 + 0.5).open()); } }
     }
@@ -163,6 +163,20 @@ fn what_is_spilt_beside_it_drains_and_is_behind_the_wall() {
     let had = lies(&w, Stuff::Water);
     wait(&mut w, 8.);
     assert!(lies(&w, Stuff::Water) > had * 0.6);
+}
+
+/// Floors fall away here and there, and a hollow stands where they do not, if there is such a place.
+#[test]
+fn most_hollows_drink_what_is_spilt_before_them() {
+    let drank = (0..160).step_by(4).filter(|n| {
+        let (mut w, c) = World::lab_secret(*n, "hollow");
+        let out = w.secrets.hollows[0].out;
+        w.lab_pour(Stuff::Water, c.0 + out.0 as f32 * 0.8, c.1 + out.1 as f32 * 0.8);
+        wait(&mut w, 8.);
+        w.secrets.hollows[0].took.iter().any(|t| t.0 == Stuff::Water && t.1 > 3.)
+    }).count();
+    println!("{drank} of 40");
+    assert!(drank >= 25, "{drank} of 40");
 }
 
 #[test]
