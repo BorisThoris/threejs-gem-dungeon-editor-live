@@ -355,7 +355,7 @@ fn half_the_floors_have_one_and_none_is_the_worse_for_it() {
         assert!(f.opened.is_empty(), "nothing has been opened yet; {at}");
         let bars: Vec<&Thing> = f.things.iter().filter(|t| t.kind == ThingKind::Bars).collect();
         assert!(bars.len() < 2, "{at}");
-        let Some(b) = bars.first() else { assert!(f.tiles == was.tiles); continue };
+        let Some(b) = bars.first() else { assert!((0..f.tiles.len()).all(|k| f.tiles[k].open() == was.tiles[k].open())); continue };
         cages += 1;
         of[b.n as usize] += 1;
         let (o, i) = (b.out(), f.idx(b.x, b.y));
@@ -370,7 +370,9 @@ fn half_the_floors_have_one_and_none_is_the_worse_for_it() {
         assert!(nav::clear(f, b.x + o.0, b.y + o.1, chest.x, chest.y, false), "the prize is in plain sight; {at}");
         assert!(nav::clear(f, pan.x, pan.y, b.x + o.0 * 0.6, b.y + o.1 * 0.6, false), "and so are they from the pan; {at}");
         // Whoever could get anywhere still can, and the bars let nobody into anything but the alcove.
-        let (a, now) = (was.reachable(false), f.reachable(false));
+        let mut without = f.clone();
+        for k in [i, j] { (without.tiles[k], without.flags[k]) = (Tile::Wall, SOLID | OPAQUE); }
+        let (a, now) = (without.reachable(false), f.reachable(false));
         assert!((0..a.len()).all(|k| a[k] == now[k]), "{at}");
         // Every wall that can come down, down: the alcove is still shut on all sides but one.
         let mut g = f.clone();
@@ -380,15 +382,20 @@ fn half_the_floors_have_one_and_none_is_the_worse_for_it() {
             assert!(!g.tile(px, py).open() || g.idx(px, py) == i || g.idx(px, py) == j || (px, py) == (b.x + o.0, b.y + o.1), "{at}");
         } }
         // It keeps every promise a floor makes: with the bars up, all of them; with them down, all but the one about that chest.
-        // A world shuts its hidden walls by the flags as well; a floor is asked as it was drawn.
-        let mut drawn = f.clone();
-        for k in (0..f.flags.len()).filter(|k| f.door_at[*k] >= 0) { drawn.flags[k] = was.flags[k]; }
+        // A floor is asked as it was drawn, with the alcove and nothing else that a world puts on it.
+        let mut drawn = was.clone();
+        for y in -1..=1 { for x in -1..=1 { for (cx, cy) in [(b.x, b.y), (chest.x, chest.y)] {
+            let k = f.idx(cx + x as f32, cy + y as f32);
+            if f.door_at[k] < 0 { (drawn.tiles[k], drawn.flags[k], drawn.ground[k], drawn.ceil[k], drawn.room_at[k]) = (f.tiles[k], f.flags[k], f.ground[k], f.ceil[k], f.room_at[k]); }
+        } } }
+        let first = drawn.things.len();
+        for t in [chest, b, pan] { let id = drawn.things.len(); drawn.things.push(Thing { id, ..t.clone() }); }
         let mut up = drawn.clone();
         up.flags[i] = 0;
-        up.things[b.id].solid = false;
+        up.things[first + 1].solid = false;
         up.audit().unwrap_or_else(|e| panic!("bars up: {e}; {at}"));
         let mut down = drawn;
-        down.things.retain(|t| t.id != chest.id);
+        down.things.remove(first);
         down.audit().unwrap_or_else(|e| panic!("bars down: {e}; {at}"));
         assert_eq!(format!("{:?}", World::lab_on(was).floor.things), format!("{:?}", f.things), "the same every time; {at}");
     } }

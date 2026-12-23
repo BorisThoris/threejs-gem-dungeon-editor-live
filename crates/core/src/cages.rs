@@ -105,6 +105,7 @@ impl World {
         let (cx, cy) = mid(a);
         f.doors.iter().all(|d| { let c = d.center(); (c.0 - cx).hypot(c.1 - cy) > 2.8 })
             && self.building.weak.iter().all(|w| !near(w.x, w.y, 2))
+            && self.secrets.hollows.iter().all(|h| !near(h.seam.0, h.seam.1, 2) && h.cells.iter().all(|c| !near(c.0, c.1, 2))) && !self.secrets.keeps(r as i32)
             && f.things.iter().filter(|t| is_hung(t.kind)).all(|t| { let o = t.out(); !near((t.x - o.0 * 0.5).floor() as i32, (t.y - o.1 * 0.5).floor() as i32, if t.kind == ThingKind::Stairs { 4 } else { 1 }) })
     }
     /// Nothing stands, lies or sleeps there.

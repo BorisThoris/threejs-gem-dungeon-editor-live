@@ -895,7 +895,7 @@ pub mod traps {
     pub const FINDS: f32 = 0.4;
     /// What must lie on it to hold it, in grains of stone. Any one thing counts from so much, for a dropped sword holds nothing
     /// down, and neither does a skin of ice.
-    pub const WEIGHT: f32 = 45.;
+    pub const WEIGHT: f32 = 30.;
     pub const HEAVY: f32 = 1150.;
     /// Seconds from the step to what comes of it: spikes, a false flag, a dart. How long spikes stay up, a flag's take between
     /// two bites, and a dart plate until it is set again.
@@ -925,7 +925,7 @@ pub mod cages {
     pub const SUITS: f32 = 0.7;
     /// The share of whole bars that one of damage takes out, if they were made of nothing much; and how much less where the
     /// stuff is as hard as a blade, until so much of it is brittle.
-    pub const BITE: f32 = 0.03;
+    pub const BITE: f32 = 0.02;
     pub const HARD: f32 = 0.1;
     pub const BRITTLE_SHARE: f32 = 0.05;
     /// What lies about them is looked at once in so many steps, and the pan is weighed as often.
