@@ -16,7 +16,7 @@ use std::fmt::{Debug, Write};
 /// Steps between two marks: how finely a tape can say where it parts.
 pub const EVERY: u32 = 60;
 /// Goes up when `sums` counts anything otherwise: marks made by another count say nothing about this one's.
-const COUNT: u32 = 2;
+const COUNT: u32 = 3;
 
 /// How a run began. These are not the same thing: a floor that is come back to is not quite one that was walked down to.
 #[derive(Clone, PartialEq, Debug)]
@@ -460,7 +460,7 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             h.t(&life.climes);
             for m in &w.mobs { h.n(m.id as u64); h.t(&m.soul); }
         }),
-        part("weather", &|h| if sky.on { h.n(sky.seed as u64); h.n(sky.clock.to_bits()); h.f(&[sky.soaked, sky.lying]); h.t(&sky.fixed); }),
+        part("weather", &|h| if sky.on { h.n(sky.seed as u64); h.n(sky.clock.to_bits()); h.n(sky.ahead.to_bits()); h.n(sky.out.to_bits()); h.f(&[sky.soaked, sky.lying]); h.t(&sky.fixed); }),
         part("green", &|h| for t in &green.tufts { h.n(t.sort as u64); h.f(&[t.high, t.full, t.worn, t.burnt]); }),
         part("trials", &|h| {
             if let Some(a) = &w.arena { h.f(&[a.x, a.y, a.from, a.until, a.angle, a.inner, a.outer]); h.i(&[a.arms as i32, a.room]); }
@@ -478,6 +478,8 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             h.t(&(s.plate_under, s.edge));
             for (of, n) in s.salvaging.all() { h.i(&[of as i32, n as i32]); }
             for n in &s.owing { h.n(*n as u64); }
+            // What the shopkeeper is short of says what he pays for later.
+            if let Some(c) = &s.commission { h.i(&[c.stuff as i32, c.grains as i32, c.gems]); h.b(&[c.paid]); }
         }),
     ]
 }

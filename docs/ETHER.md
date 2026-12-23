@@ -194,10 +194,6 @@ the Warden's room.
 **Getting up again has its price.** A husk pays 0.3 of the ether in the free pieces under it each time it rises (`HUSK_RISES_FOR`), so nothing gets
 up for ever. None rises on a live trap or a hot tile. What has come apart leaves the list of creatures ten seconds after it died; its pieces stay.
 
-**Seeing what a change did.** The same program gives the same picture to the byte, so `scripts/eyes.mjs` compares a fixed set of scenes with another
-commit's and lets nothing off. A run is a tape: how it began and what was done to it at each step (`gem_core::tape`), with sums every 60 steps that
-say where another build parts from it. It can be played, compared and filmed. `--example floors` draws a floor from above with all that is on it.
-
 **Three steps of drawing** (`render/src/quality.rs`): full; lighter, with light at half the size; coarse, with the whole scene in pixels twice as
 large. The interface stays sharp at all of them. Unless the player has chosen one, the time between frames decides: a step down that buys nothing
 is taken back, and a finer one is tried again ever more seldom. On the RT7 tablet a frame of the boss room takes 56 ms at full, 33 at lighter and
@@ -240,6 +236,8 @@ A film is enough for the player to slide on; a guard goes over only where it is 
 `core/src/satchel.rs` turns one into the other. Text over the room is drawn `On::Strip`; a test holds it to 4.5 to 1 over
 white. In the middle of the screen one voice speaks at a time; "One voice at a time" in `ui/src/hud.rs` decides whose turn it is.
 
+**Wares.** Relics, delvers and the shop work on matter: what a relic does to a thing is asked of the bank or of an anatomy (`core/src/wares.rs`). Only the Warden, the Keeper and the Crown are named, where the shopkeeper leaves them out of his count and where a Warden's plates come loose. Gleaner's Hook: an edge or a dip lasts twice as long and a mend takes half; of poison it only holds more, for what gets into somebody is never more than was on the floor. Drowned Man's Glove: a shove is cold, so it freezes water, puts fire out and makes hot iron brittle. Flint Pommel: a blow on what is hard throws a spark. Glove and pommel together: the spark splits what the cold has hold of. Chit and hook together: a chest also holds an edge of what you have least of. Once a floor the shopkeeper asks for 150 grains of one stuff and pays 2 gems. He asks only for what an edge can be made of and what twice as much of can be had there on foot, without a key or a bomb. What comes loose is a share by how the stuff breaks (`breaks()`): stone goes to blocks and leaves one grain in twenty-five.
+
 **Traps** are bodies. Spikes, false flags and dart plates have a figure and a stuff like any furniture (`traps.rs`), and get a body only once somebody touches them. A blade reaches one when the player looks down at it; balls, bombs, falling roofs, bile and heat do what the bank says. One that has lost enough is dead and gives its iron. Enough weight on it, from rubble, ice, set slag or a suit of plates, holds it down for as long as it lies there. A dart flies along its row, stops in the first thing in its way, and takes fire with it. No run is ever a dead end (`passage.rs`): `World::way_on` says whether the stair can still be reached and paid for, a door asks no more than the floor still holds, and what it lets off is owed (`player.owed`, in the save) and added at the next.
 
 **The Reaper** comes at 6.5 tiles a second and gets faster while it is out, to 8.4 after two minutes, just past a sprint: running buys time, leaving is the answer (`reaper_speed`). **Test players** live in `play/`: a style is a list of habits (`Piece`), each a small piece of code that proposes errands or acts by reflex, and all of them play through `Input` like anybody. `cargo run --release -p gem_core --example sweep -- --styles plain --runs 400` says how runs end, what killed, and what was used; `--with` and `--without` a habit on the same seeds is how its worth is measured.
@@ -253,6 +251,11 @@ from above with all that is on it. `look <checkout> <room, biome, creature or th
 the same words. At the crosshair armour answers with bars and a lost limb with a broken ring.
 
 **Light comes from matter.** How much a body gives is counted from the grains it still holds: those that glow, are hot enough to shine, or burn (`shine.rs`). Cut them out or douse them and the room is darker by as much. A Warden's light is only for the eye; by the Crown's and a sac's the player is seen, and less so as they lose it. The renderer adds up to twelve small lights for whatever else shines, which no rule goes by (`lit.rs`). Eight bodies throw shadows, as tall and as wide as what is left of them (`cast.rs`).
+
+**The least light.** Every grain holds a little ether, and that glimmers in the grain's own colour, too faintly for any but an eye
+that has no other light. It is in the picture alone: no rule counts it, and nobody is found by it.
+
+**The flames under the map are the alarm.** The words beside them are heat: time on the floor plus half the alarm. They give way while something is after the player, unless the floor is awake. Above ground there is neither, and `rouse` does nothing.
 
 **What was done to a body stays on it.** Burnt, eaten, rusted and frosted are kept beside its grains and are not their colour, so one can go without taking another with it; a body nothing has happened to keeps nothing. They change only how it looks. How each looks comes from the stuff (`gem_matter::looks`), and the renderer adds the inside wherever a neighbour is gone.
 
