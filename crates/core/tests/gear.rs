@@ -309,7 +309,7 @@ fn every_blade_shows_its_notches() {
 #[test]
 fn it_says_whether_anothers_plates_patch_or_replace() {
     let mut said = vec![];
-    for f in Figure::ALL {
+    for f in Figure::ALL.iter().copied() {
         let mut w = World::lab(5);
         w.mobs.clear();
         w.lab_gear(0., true, false);

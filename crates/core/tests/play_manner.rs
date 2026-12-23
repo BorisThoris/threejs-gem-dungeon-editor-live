@@ -32,7 +32,7 @@ fn a_bomb_is_used_from_the_bottom_of_a_full_bag() {
 #[test]
 fn it_does_not_change_plates_for_ever() {
     let worn = { let mut w = empty(); w.lab_gear(0., true, false); w.player.gear.plates.as_ref().unwrap().0 };
-    let other = Figure::ALL.into_iter().find(|f| *f != worn && empty().lab_suit(*f, 0.4, 9.5, 7.5)).expect("somebody else wears plates");
+    let other = Figure::ALL.iter().copied().find(|f| *f != worn && empty().lab_suit(*f, 0.4, 9.5, 7.5)).expect("somebody else wears plates");
     let mut w = empty();
     assert!(w.lab_suit(worn, 0.4, 6.5, 7.5) && w.lab_suit(other, 0.4, 12.5, 7.5));
     let (mut had, mut changes) = (None, 0);
