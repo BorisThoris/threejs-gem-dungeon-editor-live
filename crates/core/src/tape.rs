@@ -439,7 +439,7 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
         }),
         part("hoard", &|h| {
             for c in hoard { h.u(&[c.thing, c.whose as usize]); h.t(&c.holds); h.b(&[c.known]); }
-            if let Some(m) = wonder { h.u(&[m.what as usize, m.room]); h.f(&[m.at.0, m.at.1, m.since, m.dark]); h.i(&[m.rung as i32]); h.b(&[m.seen, m.read]); }
+            if let Some(m) = wonder { h.u(&[m.what as usize, m.room]); h.f(&[m.at.0, m.at.1, m.since, m.dark, m.hums]); h.i(&[m.rung as i32]); h.b(&[m.seen, m.read]); }
             if odds.draw.what.is_some() || odds.known.is_some() { h.t(odds); }
         }),
         part("furniture", &|h| for k in &w.props { h.n(k.thing as u64); h.n(k.holds.map_or(0, |s| s as u64 + 1)); h.f(&[k.left, k.hole.0, k.hole.1, k.sunk]); h.body(&k.body); }),

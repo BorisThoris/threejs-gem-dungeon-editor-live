@@ -1211,6 +1211,11 @@ pub mod wonders {
     pub const RIBS: usize = 4;
     /// Seconds in the dark until somebody sees what they are looking at.
     pub const LOOKS_UP: f32 = 3.;
+    /// How loud something must be to make a bell hum anywhere on its floor (as in `noise`), and seconds until it does so again.
+    pub const HUMS_AT: f32 = 14.;
+    pub const HUMS_EVERY: f32 = 20.;
+    /// So many places next door are tried for the rib that has gone through the wall.
+    pub const STRAYS: usize = 6;
 }
 
 /// The open sky and its weather. See `crate::sky`.
