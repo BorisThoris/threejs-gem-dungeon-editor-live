@@ -337,7 +337,9 @@ pub mod made {
     pub const RUN: f32 = 14.;
     pub const TRAIL: f32 = 5.;
     pub const BLOOD: f32 = 16.;
-    pub const VENOM: f32 = 9.;
+    pub const VENOM: f32 = 11.;
+    /// And how far from any door whoever lies in it must be, in tiles times tiles.
+    pub const VENOM_OFF: i32 = 11;
     /// Of so many urns one is a jar of balm and three are poison, if they stand this far from a door, in tiles times tiles.
     pub const JARS_ONE_IN: u32 = 24;
     pub const JARS_OFF: i32 = 9;
@@ -606,6 +608,12 @@ pub mod poison {
     /// What goes down with a mouthful that lay in it, and what one has in it whose blood it is.
     pub const SUPS: f32 = 0.3;
     pub const CARRIES: f32 = 0.35;
+    /// Of so many drops out of somebody ill one is poison.
+    pub const DRIPS_ONE_IN: i32 = 12;
+    /// How near a jar is too near when it bursts, and what that puts on a creature and on you. A blade reaches further, just.
+    pub const SPLASHES: f32 = 0.95;
+    pub const SPLASH: f32 = 0.6;
+    pub const SPLASH_ME: f32 = 0.2;
     /// Deeper than this it is seen for what it is, and gone round.
     pub const SEEN: f32 = 0.2;
     /// What a blade holds, and what it leaves in whoever it cuts.

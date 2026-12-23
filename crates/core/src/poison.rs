@@ -35,9 +35,9 @@ impl Mob {
     }
 }
 impl Body {
-    /// Every other drop out of somebody ill is poison, and so much less of it is in them.
+    /// One drop in so many out of somebody ill is poison, and so much less of it is in them.
     pub(crate) fn drips(&mut self, blood: (Stuff, [u8; 3])) -> (Stuff, [u8; 3]) {
-        if self.ill < DROP || self.leak as i32 % 2 != 0 { return blood; }
+        if self.ill < DROP || self.leak as i32 % DRIPS_ONE_IN != 0 { return blood; }
         self.ill -= DROP;
         (Stuff::Venom, violet())
     }
@@ -65,6 +65,15 @@ impl World {
     /// It has eaten here, and whatever poison lies about there goes down with it.
     pub(crate) fn poison_meal(&mut self, m: &mut Mob, x: f32, y: f32) {
         if self.poison_at(x, y, true) > 0. && m.quick() { let n = self.sips(x, y, Stuff::Venom, SUPS.min(MOST - m.body.ill)); self.poison_mob(m, n); }
+    }
+    /// A jar of it has burst here: whoever is nearest has it all over them before it has run out.
+    fn poison_splash(&mut self, x: f32, y: f32) {
+        let near = |a: f32, b: f32| (a - x).hypot(b - y) < SPLASHES;
+        let mut mobs = std::mem::take(&mut self.mobs);
+        for m in mobs.iter_mut().filter(|m| !m.gone && m.h < 1. && near(m.x, m.y) && m.quick()) { let n = self.sips(x, y, Stuff::Venom, SPLASH.min(MOST - m.body.ill)); self.poison_mob(m, n); }
+        mobs.append(&mut self.mobs);
+        self.mobs = mobs;
+        if near(self.player.x, self.player.y) { let n = self.sips(x, y, Stuff::Venom, SPLASH_ME.min(MOST - self.player.ill)); self.poison_me(n, "a jar of poison, from too near"); }
     }
     /// One has died with it inside: it runs out where they lie.
     pub(crate) fn poison_ends(&mut self, m: &mut Mob) {
@@ -99,6 +108,7 @@ impl World {
     }
 
     pub(crate) fn poison_step(&mut self) {
+        for (x, y) in std::mem::take(&mut self.sim.bursts) { self.poison_splash(x, y); }
         let beat = self.sim.beat;
         let mut mobs = std::mem::take(&mut self.mobs);
         for m in mobs.iter_mut().filter(|m| !m.gone && m.mode != Mode::Dead && parts(m.kind)) {
@@ -132,9 +142,17 @@ impl World {
         if !m.ails() { return; }
         let (f, p) = (m.figure(), plan(m.figure()));
         // From the edges of a wound inwards. What it wore or carried is iron and cloth, and lies somewhere.
-        let mut gaps: Vec<usize> = vec![];
-        if !m.whole() { let b = &m.body.skin; gaps.extend((0..b.len()).filter(|&i| !b[i].held && !p.slots[i].worn && p.slots[i].zone != Zone::Held && p.near[i].iter().any(|j| b.get(*j as usize).is_some_and(|s| s.held)))); }
         let each = BODY / p.slots.len() as f32;
+        let mut gaps: Vec<usize> = vec![];
+        if !m.whole() {
+            let b = &m.body.skin;
+            let gap = |i: usize| !b[i].held && !p.slots[i].worn && p.slots[i].zone != Zone::Held;
+            gaps.extend((0..b.len()).filter(|&i| gap(i) && p.near[i].iter().any(|j| b.get(*j as usize).is_some_and(|s| s.held))));
+            let mut seen = vec![false; b.len()];
+            for i in &gaps { seen[*i] = true; }
+            let mut k = 0;
+            while k < gaps.len() && gaps.len() < (most / each) as usize { for j in p.near[gaps[k]].iter().map(|j| *j as usize).filter(|j| *j < b.len()) { if !seen[j] && gap(j) { seen[j] = true; gaps.push(j); } } k += 1; }
+        }
         let wants = if gaps.is_empty() { if m.body.leak >= 1. { DROP } else { (m.max_hp - m.hp).min(1) as f32 * HEALS } } else { gaps.len() as f32 * each };
         let n = self.sips(m.x, m.y, Stuff::Balm, wants.min(most));
         if n <= 0. { return; }
@@ -150,16 +168,15 @@ impl World {
     fn poison_player(&mut self) {
         let (x, y) = (self.player.x, self.player.y);
         if self.player.blade_ill > 0. && self.player.blade_lit_until > self.time { self.player.blade_ill = 0.; }
-        let under = self.pools.at(x, y).map(|p| p.0);
         let thick = (self.poison_at(x, y, false) / SEEN).min(1.);
         if thick > 0. { let n = self.sips(x, y, Stuff::Venom, (STEEPS * thick * DT).min(MOST - self.player.ill)); if n > 0. { self.poison_me(n, "poison, a little at a time"); } }
         else if self.player.ill > 0. { let p = &mut self.player; p.ill = (p.ill - WEARS * DT).max(0.); if self.doused_at(x, y) { self.player.ill = (self.player.ill - WASHES * DT).max(0.); } }
-        if under == Some(Stuff::Balm) {
-            // No more than there is a use for. Whoever is whole and well uses up none.
+        if self.pools.on(x as i32, y as i32, |s| s == Stuff::Balm) > 0. {
+            // From round about first, so that they go on standing in it. No more than there is a use for. Whoever is whole and well uses up none.
             let p = &self.player;
             let wants = (p.ill + if p.lives < p.max_lives { HEART - p.mends } else { 0. }).min(DRINKS * DT);
             let mut n = 0.;
-            for k in 0..9 { let (a, b) = (x + [0, 1, -1][k % 3] as f32, y + [0, 1, -1][k / 3] as f32); n += self.sips(a, b, Stuff::Balm, wants - n); }
+            for k in (0..9).rev() { let (a, b) = (x + [0, 1, -1][k % 3] as f32, y + [0, 1, -1][k / 3] as f32); n += self.sips(a, b, Stuff::Balm, wants - n); }
             if n > 0. { self.soothe_me(n); }
         }
     }

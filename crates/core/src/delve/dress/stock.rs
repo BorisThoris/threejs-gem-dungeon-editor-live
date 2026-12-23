@@ -44,7 +44,7 @@ impl Dresser<'_> {
         let seed = self.p.f.seed.wrapping_mul(0x9e37_79b1);
         for i in 0..self.p.f.things.len() {
             let t = &self.p.f.things[i];
-            if t.kind != Urn || t.gone || self.kind(t.room) != Normal || self.door2(t.room, t.x as i32, t.y as i32) < own::JARS_OFF { continue; }
+            if t.kind != Urn || t.gone || self.p.f.made_of(t.room).is_some() || self.kind(t.room) != Normal || self.door2(t.room, t.x as i32, t.y as i32) < own::JARS_OFF { continue; }
             let roll = ((t.y as u32 * self.p.f.w as u32 + t.x as u32).wrapping_mul(0x85eb_ca6b) ^ seed).wrapping_mul(0xc2b2_ae35) >> 16;
             let of = match roll % own::JARS_ONE_IN { 0 => Stuff::Balm, 1..=3 => Stuff::Venom, _ => continue };
             let t = &mut self.p.f.things[i];

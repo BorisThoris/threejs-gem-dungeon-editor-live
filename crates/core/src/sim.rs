@@ -51,7 +51,8 @@ pub struct Hidden {
     /// Rows of the bank as the lab would have them. None in a run.
     pub trial: Option<gem_matter::trial::Rows>,
     /// When it may be said again that balm is at work.
-    pub soothes_at: f32,
+    pub soothes_at: f32, /// Where a jar of poison has burst in this step.
+    pub bursts: Vec<(f32, f32)>,
 }
 /// A floor that is being drawn. A copy of the world draws its own.
 #[derive(Default)]

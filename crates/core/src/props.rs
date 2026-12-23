@@ -92,7 +92,7 @@ impl World {
         let t = &self.floor.things[i];
         let (x, y) = (t.x, t.y);
         let (stuff, much) = match self.props.iter().position(|p| p.thing == i) { Some(k) => { let p = self.props.swap_remove(k); (p.holds, p.left) } None => (holds(t), full(t)) };
-        if let Some(s) = stuff.filter(|_| much > 0.) { self.events.push(Event { kind: Ev::Pour, x, y, h: 0.2, n: s as usize as f32, cells: much as u64, mob: None }); self.pour(s, x, y, much); }
+        if let Some(s) = stuff.filter(|_| much > 0.) { self.events.push(Event { kind: Ev::Pour, x, y, h: 0.2, n: s as usize as f32, cells: much as u64, mob: None }); self.pour(s, x, y, much); if s == Stuff::Venom { self.sim.bursts.push((x, y)); } }
     }
 
     /// The fire goes through it, or goes out.

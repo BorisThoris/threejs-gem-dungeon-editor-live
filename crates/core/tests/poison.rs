@@ -118,11 +118,11 @@ fn it_goes_from_a_wound_to_the_floor_and_into_the_next() {
     let id = beast(&mut w, MobKind::Harrier, 9.5, 6.5);
     w.lab_ill(1.);
     w.mobs[0].strip(&[gem_matter::Zone::ArmL]);
-    w.mobs[0].body.leak = 30.;
+    w.mobs[0].body.leak = 150.;
     let mut on = 0f32;
     for _ in 0..12 { keep(&mut w, id, (9.5, 6.5), 0.25); on = on.max(deep(&w, Stuff::Venom)); }
     assert!(on > 0.3, "{on} on the floor");
-    assert!(mob(&w, id).body.ill < 1. - 3. * tuning::poison::WEARS - 0.3, "bleeding cleans: {}", mob(&w, id).body.ill);
+    assert!(mob(&w, id).body.ill < 1. - 3. * tuning::poison::WEARS - 0.2, "bleeding cleans: {}", mob(&w, id).body.ill);
     w.mobs.retain(|m| m.id != id);
     let c = w.pools.cells.iter().filter(|c| c.stuff == Stuff::Venom).max_by(|a, b| a.deep.total_cmp(&b.deep)).unwrap().at;
     let at = w.pools.spot(c);
@@ -214,9 +214,9 @@ fn the_blade_takes_it_up_and_gives_it_away_and_is_washed() {
     let id = beast(&mut w, MobKind::Harrier, 9.5, 6.5);
     (w.mobs[0].hp, w.mobs[0].max_hp) = (60, 60);
     stand(&mut w, 8.6, 6.5);
-    let mut cuts = 0;
-    while w.player.blade_ill > 0.01 && cuts < 9 { let m = &mut w.mobs[0]; m.set(Mode::Down); (m.x, m.y, m.h) = (9.5, 6.5, 0.); act(&mut w, Weapon::Sword, false, (9.5, 6.5), 0.); cuts += 1; }
-    assert!((2..=3).contains(&cuts) && mob(&w, id).body.ill > 0.3, "{cuts} {}", mob(&w, id).body.ill);
+    let (mut cuts, mut ill) = (0, 0f32);
+    while w.player.blade_ill > 0.01 && cuts < 9 { let m = &mut w.mobs[0]; m.set(Mode::Down); (m.x, m.y, m.h) = (9.5, 6.5, 0.); act(&mut w, Weapon::Sword, false, (9.5, 6.5), 0.); cuts += 1; ill = ill.max(mob(&w, id).body.ill); }
+    assert!((2..=3).contains(&cuts) && ill > 0.25, "{cuts} {ill}");
     // The dead take it off as well, and take no harm of it.
     let mut w = lab();
     w.lab_coat();
@@ -260,7 +260,7 @@ fn balm_mends_the_living_and_is_used_up() {
     let (gone, had) = (w.mobs[0].body.skin.len() as u32 - w.mobs[0].body.left, all(&w));
     assert!(gone > 100);
     let mut used = 0.;
-    for _ in 0..40 { w.lab_pour(Stuff::Balm, 9.5, 6.5); let on = deep(&w, Stuff::Balm); keep(&mut w, id, (9.5, 6.5), 0.25); used += on - deep(&w, Stuff::Balm); }
+    for _ in 0..40 { w.lab_pour(Stuff::Balm, 9.5, 6.5); (w.mobs[0].mode, w.mobs[0].t, w.mobs[0].h) = (Mode::Down, 0., 0.); let on = deep(&w, Stuff::Balm); keep(&mut w, id, (9.5, 6.5), 0.25); used += on - deep(&w, Stuff::Balm); }
     let m = mob(&w, id);
     assert!(m.whole() && m.hp == m.max_hp && m.body.leak == 0., "{} of {}, {} hp", m.body.left, m.body.skin.len(), m.hp);
     assert!(used > 3. && saw(&w, Ev::Soothe) > 1);

@@ -6,15 +6,14 @@ impl Dresser<'_> {
     /// Poison from a jar that has cracked, run in under the sleepers, with a fire a push away; more of it standing by them in
     /// jars that a ball or a blow lets out; and by the wall, out of the way of all that, the balm.
     pub(super) fn still(&mut self, r: usize) -> Filled {
-        let near = self.spots(r, 4, |s, x, y| -(s.abed(r, x, y) - 1.2).abs() * 4. - s.walls_by(x, y) as f32);
-        near.into_iter().find_map(|from| self.attempt(|s| {
-            let pool = s.lie(r, Stuff::Venom, own::VENOM, from, None)?;
-            // On to whoever else lies near.
-            let other = s.beds(r).into_iter().map(|b| b.1).filter(|b| apart(*b, from) > 1.8).min_by(|a, b| apart(*a, from).total_cmp(&apart(*b, from)));
-            let run = other.and_then(|b| [1., 0.7, 0.5].into_iter().find_map(|k| { let far = 2.4 / apart(b, from).max(2.4) * k; s.lie(r, Stuff::Venom, own::VENOM * 0.7, (from.0 + ((b.0 - from.0) as f32 * far).round() as i32, from.1 + ((b.1 - from.1) as f32 * far).round() as i32), None) }));
-            let close = |t: At| (2. ..4.5).contains(&apart(t, from));
+        let mut beds: Vec<At> = self.beds(r).into_iter().map(|b| b.1).filter(|b| self.door2(r, b.0, b.1) >= own::VENOM_OFF).collect();
+        beds.sort_by_key(|b| std::cmp::Reverse(self.door2(r, b.0, b.1)));
+        beds.clone().into_iter().find_map(|from| self.attempt(|s| {
+            let under = |b: At, much: f32| Lie { stuff: Stuff::Venom, x: b.0 as f32 + 0.5, y: b.1 as f32 + 0.5, much, from: None };
+            let other = beds.iter().copied().filter(|b| apart(*b, from) > 1.).min_by(|a, b| apart(*a, from).total_cmp(&apart(*b, from))).map(|b| under(b, own::VENOM * 0.8));
+            let close = |t: At| (1.9..4.).contains(&apart(t, from));
             let old = s.p.f.things.iter().find(|t| t.room == r && t.kind == Brazier && close((t.x as i32, t.y as i32))).map(|t| t.id);
-            let fire = match old { Some(f) => f, None => { let mut at = s.spots(r, 3, |_, x, y| -(apart((x, y), from) - 2.4).abs() * 3.); at.retain(|a| close(*a)); s.stand_at(r, Brazier, at)?.0 } };
+            let fire = match old { Some(f) => f, None => { let mut at = s.spots(r, 3, |_, x, y| -(apart((x, y), from) - 2.3).abs() * 3.); at.retain(|a| close(*a)); s.stand_at(r, Brazier, at)?.0 } };
             s.p.f.things[fire].on = true;
             // Not two in one another's way, and none so near the fire that it is lost with it.
             let hot = (s.p.f.things[fire].x as i32, s.p.f.things[fire].y as i32);
@@ -28,7 +27,9 @@ impl Dresser<'_> {
                 if balm < 2 && apart(t, hot) > 1.5 && jars.iter().all(|j| apart(*j, t) > 1.4) && let Some(i) = s.stand(r, Jar, t) { s.p.f.things[i].n = Stuff::Balm as i32; jars.push(t); balm += 1; }
             }
             if balm == 0 { return None; }
-            Some((std::iter::once(pool).chain(run).collect(), None))
+            // It has run a little way towards the fire.
+            let trail = s.lie(r, Stuff::Venom, own::TRAIL, ((from.0 + hot.0).div_euclid(2), (from.1 + hot.1).div_euclid(2)), None);
+            Some((std::iter::once(under(from, own::VENOM)).chain(other).chain(trail).collect(), None))
         }))
     }
 }
