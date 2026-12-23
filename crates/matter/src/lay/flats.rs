@@ -4,7 +4,7 @@ use super::looks::{beam, bricks, cell, g, girder, rivet, round, skull, wear, wit
 use super::*;
 
 /// Signed distance from the nearest of the lines `every` grains apart, the first at `at`; and which that is.
-fn rung(k: i32, every: i32, at: i32) -> (f32, i32) { let n = (k - at + every / 2).div_euclid(every); ((k - at - n * every) as f32 + 0.5, n.rem_euclid(ROUND / every)) }
+pub(super) fn rung(k: i32, every: i32, at: i32) -> (f32, i32) { let n = (k - at + every / 2).div_euclid(every); ((k - at - n * every) as f32 + 0.5, n.rem_euclid(ROUND / every)) }
 
 /// Paving of mixed sizes on a grid of cells, laid greedily, so that no joint runs on for long: whose each cell is, and each
 /// stone's west and south edge and size.
@@ -149,17 +149,7 @@ pub fn ceiling(look: usize, u: i32, v: i32) -> Bit {
             b.tone -= 0.5 + (1. - (d.abs() - 7.5) / 6.).clamp(0., 1.) * 0.8;
             b
         }
-        1 => {
-            // Coffers between ribs, a boss where the ribs cross.
-            let (a, b) = (rung(u, 48, 0).0, rung(v, 48, 0).0);
-            let knob = long(a, b);
-            if knob < 7. { let petal = knob > 2.6 && (a.abs() < 0.8 || b.abs() < 0.8 || (a.abs() - b.abs()).abs() < 0.9); return g(Of::Stone, 3940, 9. + round(knob, 7.) * 0.5 - if petal { 1.3 } else { 0. }, 0.7 - if petal { 1. } else { 0. }); }
-            let d = a.abs().min(b.abs());
-            if d < 5. { let along = if a.abs() < b.abs() { v } else { u }; let j = along.rem_euclid(BLOCK) == 0; return g(Of::Stone, 3950 + along.rem_euclid(48) / 12, 6. + (5. - d).min(1.4) - if d < 1. { 1. } else { 0. } - if j { 1. } else { 0. }, 0.2 + wear(u, v, 372) * 1.1 - if j { 0.9 } else { 0. }); }
-            if d < 8.5 { return g(Of::Stone, 3945, 3.4 - if d > 7. { 0.8 } else { 0. }, -0.1); }
-            let b = cobbles(u, v, 11, 373, Of::Stone);
-            Bit { tone: b.tone - 0.6, ..b }
-        }
+        1 => super::stone::ceiling(u, v),
         2 => { let b = cobbles(u, v, 10, 381, Of::Stone); Bit { tone: b.tone - 0.4, ..b } }
         3 => {
             let (a, b) = (rung(u, 96, 0).0, rung(v, 48, 0).0);

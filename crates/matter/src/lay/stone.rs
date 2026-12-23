@@ -135,23 +135,23 @@ pub(super) fn face(u: i32, v: i32) -> Bit {
     let (stands, own) = b.stands(c);
     let rnd = |k: i32| dice(b.stone as i32, k, 307) - 0.5;
     // Its edge is worn round, and chips are off it here and there.
-    let chip = noise(u, v, 44, 44, 308);
-    let worn = match edge { 1 if chip > 0.66 => 2.1, 1 => 1., 2 if chip > 0.76 => 1.5, 2 => 0.15, _ => 0. };
+    let chip = noise(u, v, 30, 30, 308);
+    let worn = match edge { 1 if chip > 0.72 => 2.1, 1 => 1., 2 if chip > 0.8 => 1.5, 2 => 0.15, _ => 0. };
     // Dressed with a pick, so in broad hollows; and tilted a little.
-    let hollow = (noise(u, v, 26, 30, 309) * 4.).floor() * 0.33;
+    let hollow = (noise(u, v, 16, 22, 309) * 3.).floor() * 0.4;
     let tilt = ((b.x as f32 / b.wide as f32 - 0.5) * rnd(1) + (b.y as f32 / b.tall as f32 - 0.5) * rnd(2)) * 1.6;
-    let crack = (noise(u, v, 13, 17, 21) + 0.35 * noise(u, v, 40, 46, 22) - 0.67).abs() < 0.016 && noise(u, v, 7, 9, 23) < 0.36;
-    let down = if crack { 1.6 } else if noise(u, v, 60, 60, 24) > 0.86 { 1. } else { 0. };
+    let crack = (noise(u, v, 13, 17, 21) + 0.35 * noise(u, v, 40, 46, 22) - 0.67).abs() < 0.016 && noise(u, v, 7, 9, 23) < 0.2;
+    let down = if crack { 1.2 } else if noise(u, v, 48, 48, 24) > 0.92 { 1. } else { 0. };
     // Dirt climbs the foot.
     let foot = if c == PLINTH { (v.rem_euclid(BLOCK) as f32 * 0.12 - 0.9).min(0.2) } else { 0. };
     let wear = noise(u, v, 14, 14, 9) - 0.5;
     Bit { of: Of::Stone, stone: b.stone, high: stands + tilt + hollow - worn - down, tone: own + wear * 0.8 + (hollow - 0.5) * 0.7 + foot - down * 0.4 }
 }
 
-/// Behind its face each is broken along facets.
+/// Behind its face each is broken along facets, and the mortar between them is as rough and pale as they are.
 pub(super) fn body(u: i32, v: i32) -> Bit {
     let b = block(u, v);
-    if b.edge() <= 0 { return Bit { of: Of::Mortar, stone: 0, high: -0.6, tone: noise(u, v, 60, 60, 31) - 0.7 }; }
+    if b.edge() <= 0 { return Bit { of: Of::Mortar, stone: 0, high: 0.9, tone: noise(u, v, 60, 60, 31) * 1.2 - 0.3 }; }
     let facet = (noise(u, v, 38, 44, 32) * 5.).floor() / 5.;
     Bit { of: Of::Stone, stone: b.stone, high: facet * 2.6, tone: (dice(b.stone as i32, 0, 43) - 0.5) * 0.7 + (facet - 0.4) * 1.4 }
 }
@@ -175,8 +175,51 @@ fn carved(u: i32, v: i32, b: &Block) -> Option<Bit> {
     // From over the foot to under the teeth, as one cut.
     let across = (u.rem_euclid(ROUND)).rem_euclid(BAY) - PIER.0;
     let (from, to) = ((PLINTH + 1) * BLOCK + 5, BAND * BLOCK - 5);
-    if (8..=16).contains(&across) && (from..to).contains(&v) { return cut(0.2, -0.9 + wear * 1.2); }
+    if (8..=16).contains(&across) && (from..to).contains(&v) {
+        // Hacked out with a pick, slantwise, and sooted from whatever once burnt in it: the most under its head.
+        let row = v + across / 2;
+        let hit = dice(row.div_euclid(5) + ROUND * (u.rem_euclid(ROUND) / BAY), across / 5, 75) > 0.45;
+        let mark = if !hit { 0. } else { match row.rem_euclid(5) { 0 => -0.8, 1 => 0.5, _ => 0. } };
+        let soot = ((v - from) as f32 / (to - from) as f32 * 1.5 - 0.6).clamp(0., 1.) * (0.6 + noise(u, v, 40, 24, 76));
+        return cut(if mark < 0. { 0. } else { 0.6 }, -0.7 + wear * 0.8 + mark - soot);
+    }
     None
+}
+
+/// Coffers between moulded ribs, a boss where the ribs cross. A rib is one long stone from boss to boss; a coffer is closed by
+/// one slab, and some of them have broken, each in its own way.
+pub(super) fn ceiling(u: i32, v: i32) -> Bit {
+    use super::flats::rung;
+    let ((a, _), (b, _)) = (rung(u, 48, 0), rung(v, 48, 0));
+    let wear = noise(u, v, 20, 20, 372) - 0.5;
+    let rib = |stone: u16, high: f32, tone: f32| Bit { of: Of::Stone, stone, high, tone: tone + wear * 0.7 };
+    let knob = long(a, b);
+    if knob < 7.6 {
+        // A flower: a bud, and eight petals parted at the rim.
+        let part = knob > 3.6 && (a.abs() < 0.6 || b.abs() < 0.6 || (a.abs() - b.abs()).abs() < 0.6);
+        return if knob < 2.2 { rib(3940, 12., 1.1) } else if knob < 3.2 { rib(3940, 9.4, 0.) } else if part { rib(3940, 9., -0.6) } else { rib(3940, 10.6 - (knob - 5.).max(0.) * 0.4, 0.9) };
+    }
+    let (d, far) = if a.abs() < b.abs() { (a.abs(), b.abs()) } else { (b.abs(), a.abs()) };
+    if d < 6. {
+        // It fits to the boss with a joint on either side.
+        if (9.5..10.5).contains(&far) { return Bit { of: Of::Mortar, stone: 0, high: 5.6, tone: 0. }; }
+        let (high, tone) = if d < 2. { (8., 0.7) } else if d < 3. { (6.8, 0.) } else if d < 5. { (7.4, 0.4) } else { (6.2, 0.) };
+        return rib(3950, high, tone);
+    }
+    if d < 8. { return rib(3945, 3.6, -0.1); }
+    if d < 9. { return rib(3945, 2.4, -0.4); }
+    let ((x, i), (y, j)) = (rung(u, 48, 24), rung(v, 48, 24));
+    let own = |k: i32| dice(i * 4 + j, k, 373);
+    let turn = [(1., 0.35), (0.3, 1.), (0.8, -0.6), (0.6, 0.8), (-0.35, 1.), (1., -0.2)][(own(0) * 6.) as usize];
+    let stray = (noise(u, v, 24, 24, 374) - 0.5) * 5.;
+    let (s, t) = (x * turn.0 + y * turn.1 + (own(1) - 0.5) * 12. + stray, y * turn.0 - x * turn.1 + (own(2) - 0.5) * 8. + stray);
+    let (once, twice) = (own(3) < 0.62, own(3) < 0.3);
+    if once && (s.abs() < 0.55 || twice && s > 0. && t.abs() < 0.55) { return Bit { of: Of::Stone, stone: 0, high: 0.6, tone: -0.8 }; }
+    // Its pieces have sunk a little, each by itself.
+    let piece = if !once || s < 0. { 0 } else if twice && t > 0. { 2 } else { 1 };
+    let broad = (noise(u, v, 18, 18, 375) * 3.).floor() * 0.3;
+    let pit = noise(u, v, 48, 48, 376) > 0.9;
+    Bit { of: Of::Stone, stone: 3000 + (i * 4 + j) as u16 * 3 + piece as u16, high: 1.6 + own(5 + piece) * 0.8 + broad - if pit { 0.8 } else { 0. }, tone: -0.75 + (own(8 + piece) - 0.5) * 0.7 + broad * 0.6 + wear * 0.5 - if pit { 0.4 } else { 0. } }
 }
 
 #[cfg(test)]
