@@ -60,7 +60,7 @@ fn newcomer(seed: u32, delver: Delver, walks: bool, seconds: f32) -> Told {
         }
         w.events.clear();
     }
-    told.rooms = w.stats.rooms as i32;
+    told.rooms = w.stats.rooms;
     if w.phase == Phase::Lost && w.ended_by == "the Warden" { told.dead = Some(w.time); }
     told
 }

@@ -102,6 +102,10 @@ pub enum ThingKind {
     Jar,
     /// It draws what is loose: see `lode`.
     Lodestone,
+    /// Hung up at home for something that was done. `n`: which `Deed`.
+    Keepsake,
+    /// A bare board on a wall, and what somebody sleeps on: see `house`.
+    Ledge, Bed,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Goods { #[default] None, /// The nth relic the shop offers.
@@ -131,6 +135,8 @@ pub enum MobKind { Warden, Harrier, Bonehand, Rat, Moth, Bats, Toad, Cutpurse, S
     Golem, Clockwork, Slime, Gob,
     /// They were here first. One hunts by what it hears and feels, the other grazes on what the walls are made of.
     Olm, Chiton,
+    /// The few who live above: see `crate::folk`.
+    Smith, Lamplighter, Watcher,
     /// See `crate::changes`.
     Cinder, Prism, Briar, Mimic }
 #[derive(Clone, Copy, Debug)]
@@ -148,6 +154,8 @@ pub struct Floor {
     pub opened: Vec<usize>, pub start: (f32, f32), pub exit: (f32, f32), pub exit_room: usize, pub toll: i32, pub free_gems: i32,
     /// Rooms made of something: see `crate::made`.
     pub made: Vec<crate::made::Making>,
+    /// What the ground is like: see `crate::nature`.
+    pub nature: crate::nature::Nature,
     /// Only where there is a sky, empty below: the top of what is over a roofed tile, and what the ground is. See `crate::land`.
     pub over: Vec<f32>, pub soil: Vec<crate::land::Soil>,
     /// What it was built as, room by room: see `crate::place`.
@@ -167,7 +175,8 @@ pub fn is_round(k: ThingKind) -> bool { crate::green::is_tree(k) || matches!(k, 
     | ThingKind::Wonder) }
 /// Hangs on a wall: its place is on the wall's face, just inside the tile of floor in front of it.
 pub fn is_hung(k: ThingKind) -> bool { matches!(k, ThingKind::Torch | ThingKind::Banner | ThingKind::Shelf | ThingKind::Writing | ThingKind::Vein | ThingKind::Stairs | ThingKind::Ore
-    | ThingKind::Sluice | ThingKind::Cleat) }
+    | ThingKind::Sluice | ThingKind::Cleat
+    | ThingKind::Ledge) }
 pub fn is_trap(k: ThingKind) -> bool { matches!(k, ThingKind::Spikes | ThingKind::Dart | ThingKind::Flag) }
 /// Somebody will want to lay a hand on it, so there must be somewhere to stand.
 fn matters(k: ThingKind) -> bool { use ThingKind::*; matches!(k, Gem | Chest | Key | Stand | Shopkeeper | Font | Lectern | Plate | Plinth | Stairs | Nest | Vein | Writing) }
@@ -181,13 +190,15 @@ pub fn is_breakable(k: ThingKind) -> bool { crate::green::is_wood(k) || matches!
     | ThingKind::Jar | ThingKind::Lodestone
     | ThingKind::Sluice | ThingKind::Cleat
     | ThingKind::Coffer
-    | ThingKind::Wonder) }
+    | ThingKind::Wonder
+    | ThingKind::Ledge | ThingKind::Bed) }
 /// Has a flame of its own to light a blade at, and to be knocked over.
 pub fn is_alight(t: &Thing) -> bool { t.kind == ThingKind::Torch || matches!(t.kind, ThingKind::Brazier | ThingKind::Cauldron) && t.on }
 
+/// Nothing in play sets these since the relics that did are gone; the type goes too once every branch that passes it is in.
 #[derive(Clone, Copy, Default, PartialEq)]
-pub struct Options { /// Foreman's Tally: more paying rooms.
-    pub tally: bool, /// The Full Count: the vault is a hoard.
+pub struct Options { /// More paying rooms.
+    pub tally: bool, /// The vault is a hoard.
     pub hoard: bool }
 
 impl Floor {
@@ -385,7 +396,8 @@ pub(crate) fn blank(seed: u32, depth: u32, w: i32, h: i32, rooms: Vec<Room>) -> 
     let n = (w * h) as usize;
     Floor {
         seed, depth, w, h, tiles: vec![Tile::Void; n], flags: vec![0; n], room_at: vec![-1; n], door_at: vec![-1; n], ceil: vec![3.; n], ground: vec![0.; n], rooms, doors: vec![], things: vec![],
-        spawns: vec![], opened: vec![], start: (0., 0.), exit: (0., 0.), exit_room: 0, toll: toll_for(depth), free_gems: 0, made: vec![], over: vec![], soil: vec![],
+        spawns: vec![], opened: vec![], start: (0., 0.), exit: (0., 0.), exit_room: 0, toll: toll_for(depth), free_gems: 0, made: vec![],
+        nature: crate::nature::Nature::draw(seed, depth, w, h), over: vec![], soil: vec![],
         plan: Default::default(),
     }
 }

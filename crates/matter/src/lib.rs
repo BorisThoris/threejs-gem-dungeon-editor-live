@@ -13,6 +13,7 @@ mod changers;
 pub mod bosses;
 pub mod delvers;
 pub mod doors;
+pub mod folk;
 pub mod foes;
 mod grain;
 pub mod guns;
@@ -20,10 +21,12 @@ pub mod hands;
 pub mod husk;
 pub mod looks;
 pub mod palette;
+pub mod parcel;
 pub mod props;
 pub mod rig;
 pub mod ring;
 pub mod sdf;
+pub mod slow;
 pub mod ores;
 mod space;
 pub mod trial;
@@ -38,7 +41,7 @@ pub use anatomy::{Can, able, anatomy, chills, has, wields};
 pub use anatomy::bulky;
 pub use bank::{Meet, meet};
 pub use space::*;
-use std::sync::OnceLock;
+use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::time::Duration;
 
@@ -144,7 +147,7 @@ figures! {
     /// Cloudy, amber, inky, green.
     Potion0 Potion1 Potion2 Potion3
     Spikes DartPlate Plate Web Snare Rattle Bomb Ward Gem Key Oil Charges Scroll
-    WSword WSpear WAxe WPistol WBlunderbuss RChit RTally RRod RHood RCant RCut
+    WSword WSpear WAxe WPistol WBlunderbuss RChit RHook RGlove RFlint RCant RCut
     DartBolt ArenaArm
     Torch Banner Shelf Vein TorchStub BarrelStump CrateStump
     /// What rooms made of something are furnished with. A cauldron tips over with `Open`, the way it faces.
@@ -170,6 +173,7 @@ figures! {
 
     /// What grows in the walls: see `gem_core::secrets`.
     OreIron OreGold OreCrystal
+
     /// What somebody shut something up in, of oak, iron and stone. The lid is up with `Open`.
     Coffer Strongbox Tomb
     /// What there is one of: see `gem_core::wonders`. A bell swings with `Open`; the roof is lit when nothing else is.
@@ -182,6 +186,10 @@ figures! {
     JarVenom JarBalm JarVoid
     /// A standing stone with iron stuck all over it.
     Lodestone
+    /// The few who live above: see `folk`.
+    Smith Lamplighter Watcher
+    /// What is in their houses.
+    Ledge Bed
     // Last, for saves know a figure by its number. Whose bodies change: slag that sets, crystal that grows, what has roots, and what is not a crate. See `changers`.
     Cinder Prism Briar Mimic
 }
@@ -208,6 +216,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
     m.clear(match f {
         Warden | Bonehand | Ironhand | Cutpurse | Harrier | Keeper | Reaper | Crown | Husk | Rat | Louse | Stoat | Toad | Moth | Bat | Wisp | Shopkeeper | Vagrant | Robber | Ratcatcher | Courier | Pilgrim | DartBolt | ArenaArm | ArmLantern | ArmSword | ArmSpear | ArmAxe | ArmPistol | ArmBlunderbuss | ArmShove => R::ID,
         Golem | Clockwork | Slime | Gob => R::ID,
+        Smith | Lamplighter | Watcher => R::ID,
         Olm | Chiton => R::ID,
         Cinder | Prism | Briar | Mimic => R::ID,
         // Built facing y.
@@ -249,6 +258,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         JarVenom | JarBalm | JarVoid => works::jar(m, f),
         Lodestone => works::lodestone(m),
         OreIron | OreGold | OreCrystal => ores::build(m, f),
+        Smith | Lamplighter | Watcher => folk::build(m, f, act, t),
         Sluice | Post | Lamp | Cleat | Boards | Slab => holds::build(m, f, act, t),
         Coffer | Strongbox | Tomb => cases::build(m, f, act, t),
         Bell | Skull | Rib | Stars => wonders::build(m, f, act, t),
@@ -259,25 +269,57 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
 /// The models were drawn to one scale and are worn at another.
 pub fn scale(f: Figure) -> f32 { match f { Figure::Warden => 1.19, Figure::Keeper => 1.16, Figure::Crown => 1.28, Figure::Reaper => 1.36, Figure::Cutpurse => 1.44, Figure::Bonehand | Figure::Ironhand => 1.06, Figure::Husk => 1.16, Figure::Harrier => 1.3, _ => 1. } }
 
+static PLANS: [OnceLock<grain::Blueprint>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
+/// The one that `warm_while` has put down half made. Whoever needs it first makes the rest of it.
+static BEGUN: Mutex<Option<(Figure, slow::Slow<grain::Blueprint>)>> = Mutex::new(None);
+fn begun() -> MutexGuard<'static, Option<(Figure, slow::Slow<grain::Blueprint>)>> { BEGUN.lock().unwrap_or_else(|e| e.into_inner()) }
+
 fn made(f: Figure) -> &'static grain::Blueprint {
-    static PLANS: [OnceLock<grain::Blueprint>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
-    PLANS[f as usize].get_or_init(|| grain::blueprint(f))
+    PLANS[f as usize].get_or_init(|| {
+        let half = begun().take_if(|b| b.0 == f);
+        half.map_or_else(|| slow::now(grain::blueprint(f)), |b| b.1.finish())
+    })
 }
 /// The blueprint, built the first time it is asked for.
 pub fn plan(f: Figure) -> &'static Plan { &made(f).plan }
-/// Builds what is not built yet, for about as long as `budget`: once a frame behind a loading screen, until it says true.
+/// Whether it is built, for whoever would rather wait than build it.
+pub fn is_made(f: Figure) -> bool { PLANS[f as usize].get().is_some() }
+
+/// What the title shows, and what every run needs in its first moments: these are built before the rest.
+pub const FIRST: &[Figure] = { use Figure::*; &[
+    ArmLantern, ArmSword, Warden, DoorTimber, DoorMoss, DoorStone, DoorBone, Banner, Barrel, Crate, Torch, Shelf, Table, Web, Urn, Brazier, Chest, Spikes, Plate, Pillar, Lectern, Statue, Plinth, Frame, Sac,
+    Rubble0, Rubble1, Rubble2, Rubble3, Bones0, Bones1, Bones2, Bones3, Mushroom0, Mushroom1, Mushroom2, Mushroom3, Gem, Bonehand, Rat, Moth, Bat, Louse, Stoat,
+] };
+/// Every figure once, in the order they are wanted.
+pub fn in_order() -> impl Iterator<Item = Figure> { FIRST.iter().copied().chain(Figure::ALL.iter().copied().filter(|f| !FIRST.contains(f))) }
+
+/// Builds what is not built yet, a few tenths of a millisecond at a time, for as long as `go` says so: every frame, until it
+/// says true.
+pub fn warm_while(mut go: impl FnMut() -> bool) -> bool {
+    loop {
+        let half = begun().take().filter(|b| !is_made(b.0));
+        let Some((f, mut work)) = half.or_else(|| in_order().find(|f| !is_made(*f)).map(|f| (f, slow::Slow::new(grain::blueprint(f))))) else { return true };
+        loop {
+            if let Some(b) = work.step() { let _ = PLANS[f as usize].set(b); break; }
+            if !go() { *begun() = Some((f, work)); return false; }
+        }
+        if !go() { return false; }
+    }
+}
+/// The same for about as long as `budget`, by reckoning: the web's standard library has no clock. With all the time in the
+/// world, any number of threads share the work.
 pub fn warm(budget: Duration) -> bool {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let mut spent = Duration::ZERO;
-    // No clock: the web's standard library has none. A grain takes about as long as another.
-    while let Some(&f) = Figure::ALL.get(NEXT.load(Relaxed)) {
-        if spent >= budget { return false; }
-        spent += Duration::from_nanos(plan(f).slots.len() as u64 * GRAIN_NS);
-        NEXT.fetch_add(1, Relaxed);
+    if budget == Duration::MAX {
+        while let Some(f) = in_order().nth(NEXT.fetch_add(1, Relaxed)) { made(f); }
+        // Those that others are still at.
+        for &f in Figure::ALL { made(f); }
+        return true;
     }
-    true
+    let mut spent = Duration::ZERO;
+    warm_while(|| { spent += BREATH; spent < budget })
 }
-const GRAIN_NS: u64 = 6000;
+const BREATH: Duration = Duration::from_micros(100);
 /// Any moment: `t` runs 0..1 through what happens once and stays at the end, and wraps in what goes round.
 pub fn pose(f: Figure, act: Act, t: f32, out: &mut Vec<Part>) { grain::pose(made(f), f, act, t, out); }
 /// Whether it is the same all through, and no shell.
@@ -293,6 +335,10 @@ pub fn span(f: Figure, act: Act) -> (f32, bool) {
         (Idle, Clockwork) => (4., true),
         (Idle, Golem) => (2.4, true),
         (Idle, Slime) => (1.6, true),
+        (Idle | Down | Sleep, Smith | Lamplighter | Watcher) => (3.2, true),
+        (Walk, Smith | Lamplighter | Watcher) => (0.95, true),
+        (Kneel, Smith) => (1.3, true),
+        (Kneel, Lamplighter | Watcher) => (3., true),
         (Sleep, Mimic) => (5., true),
         (Rise, Mimic) => (0.9, false),
         (Attack, ArmPistol | ArmBlunderbuss) => (0.35, false),
@@ -371,8 +417,28 @@ mod tests {
     #[test]
     fn the_same_every_time() {
         for f in [Figure::Bonehand, Figure::Barrel, Figure::Rat, Figure::Rubble2] {
-            let (a, b) = (grain::blueprint(f).plan, grain::blueprint(f).plan);
+            let (a, b) = (slow::now(grain::blueprint(f)).plan, slow::now(grain::blueprint(f)).plan);
             assert_eq!((format!("{:?}", a.slots), a.near), (format!("{:?}", b.slots), b.near));
+        }
+    }
+
+    /// However often the work is put down, and whoever takes it up again, the figure is the one that is made in one go.
+    #[test]
+    fn made_in_pieces_it_is_the_same_figure() {
+        let told = |b: &grain::Blueprint| (format!("{:?}", b.plan.slots), b.plan.near.clone(), format!("{:?} {:?} {:?} {:?}", b.plan.parts, b.plan.size, b.plan.flame, b.rest));
+        // Enough goes at it to put down every one of them, and now and then somebody cannot wait.
+        let mut goes = 0;
+        loop {
+            let mut left = 40 + goes % 7 * 30;
+            goes += 1;
+            if warm_while(|| { left -= 1; left > 0 }) { break; }
+            // Named first, so that nobody holds the lock while it is built.
+            let half = begun().as_ref().map(|b| b.0);
+            if goes % 50 == 0 && let Some(f) = half { plan(f); }
+        }
+        for &f in Figure::ALL {
+            assert!(is_made(f));
+            assert!(told(&slow::now(grain::blueprint(f))) == told(made(f)), "{f:?} came out different");
         }
     }
 
@@ -489,7 +555,7 @@ mod tests {
         let (mut all, mut time, mut out) = (0, 0., vec![]);
         for &f in Figure::ALL {
             let p = plan(f);
-            let made = (0..5).map(|_| work(|| { std::hint::black_box(grain::blueprint(f)); })).fold(f32::MAX, f32::min);
+            let made = (0..5).map(|_| work(|| { std::hint::black_box(slow::now(grain::blueprint(f))); })).fold(f32::MAX, f32::min);
             let act = |i: usize| [Act::Walk, Act::Attack, Act::Idle, Act::Dead][i % 4];
             let posed = (0..20).map(|_| work(|| for i in 0..50 { pose(f, act(i), i as f32 / 50., &mut out); }) * 20.).fold(f32::MAX, f32::min);
             println!("{:12} {:6} grains {:3} parts {:4.2} x {:4.2} plan {made:6.2} ms pose {posed:5.2} us", format!("{f:?}"), p.slots.len(), p.parts, p.size.0, p.size.1);

@@ -26,7 +26,7 @@ pub enum Powder { Sells, /// Nothing on the slate while there is one lying on th
 impl World {
     /// Everywhere feet can go from where the player is, through whatever opens by hand or gives to a blow: doors, planks, ice,
     /// furniture; and grates, which lift by themselves. A lock opens for whoever has what opens it on them; a wall is a wall.
-    fn passage_reach(&self) -> Vec<bool> {
+    pub(crate) fn passage_reach(&self) -> Vec<bool> {
         let f = &self.floor;
         let mut shut: Vec<bool> = f.flags.iter().zip(&f.tiles).map(|(g, t)| g & SOLID != 0 || !t.open()).collect();
         for t in f.things.iter().filter(|t| !t.gone && t.solid && takes_blows(t.kind)) { shut[f.idx(t.x, t.y)] = false; }
@@ -46,7 +46,7 @@ impl World {
         been
     }
     /// A hand can be laid on it from somewhere in there.
-    fn passage_near(&self, reach: &[bool], t: &Thing) -> bool { [(0., 0.), (1., 0.), (-1., 0.), (0., 1.), (0., -1.)].iter().any(|d| reach[self.floor.idx(t.x + d.0, t.y + d.1)]) }
+    pub(crate) fn passage_near(&self, reach: &[bool], t: &Thing) -> bool { [(0., 0.), (1., 0.), (-1., 0.), (0., 1.), (0., -1.)].iter().any(|d| reach[self.floor.idx(t.x + d.0, t.y + d.1)]) }
 
     /// Gems that can still be had on this floor without a bomb or a key that is not there: lying about, in walls, in a nest or
     /// a thief's fist, on a plinth, for a puzzle. What furniture and chests may hold is luck, and not counted.
