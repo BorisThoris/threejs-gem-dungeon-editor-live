@@ -4,7 +4,10 @@
 
 use crate::map::{Biome, Options, RoomKind};
 use crate::place::{House, Site, Wing};
+use crate::nature::{Ground, biome_wants};
 use crate::rng::Rng;
+use crate::tuning::mingle::{MOST, YIELDS};
+use crate::tuning::nature::{BOARDED, BUILT};
 
 /// Which side of the floor's central choice a room is on.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -39,9 +42,12 @@ pub fn distances(links: &[Vec<usize>], from: usize) -> Vec<i32> {
     d
 }
 
+/// Cells across and down, a room to each at most.
+pub fn grid(depth: u32) -> (i32, i32) { match depth { 1 => (4, 4), 2 => (5, 4), _ => (5, 5) } }
+
 impl Mission {
-    pub fn draft(depth: u32, opts: Options, rng: &mut Rng) -> Option<Mission> {
-        let (cols, rows) = match depth { 1 => (4, 4), 2 => (5, 4), _ => (5, 5) };
+    pub fn draft(seed: u32, depth: u32, opts: Options, ground: &Ground, rng: &mut Rng) -> Option<Mission> {
+        let (cols, rows) = grid(depth);
         let mut m = Mission { nodes: vec![], links: vec![], exit: 0, house: House::Delve, wings: vec![], cols, rows };
         let plan = rng.int(0, 9);
         match plan {
@@ -107,7 +113,7 @@ impl Mission {
         if m.nodes[exit].dist < 2 + depth.min(2) as i32 { return None; }
         m.cast(depth, opts, rng)?;
         m.measure();
-        m.settle(depth, rng);
+        m.settle(seed, depth, ground, rng);
         Some(m)
     }
 
@@ -236,7 +242,7 @@ impl Mission {
     }
 
     /// Pressure and stone: how hard each room leans on you, and what it is built of.
-    fn settle(&mut self, depth: u32, rng: &mut Rng) {
+    fn settle(&mut self, seed: u32, depth: u32, ground: &Ground, rng: &mut Rng) {
         use RoomKind::*;
         if let Some(l) = self.links.iter().find(|l| l.hidden).copied() { self.nodes[l.b].dist = self.nodes[l.a].dist + 1; }
         let far = self.nodes.iter().map(|n| n.dist).max().unwrap_or(1).max(1) as f32;
@@ -246,16 +252,37 @@ impl Mission {
                 _ => (n.dist as f32 / far * 0.7 + match n.lane { Lane::Short => 0.3, Lane::Spur => 0.2, _ => 0. } - if n.dist < 2 { 0.3 } else { 0. }).clamp(0.05, 1.),
             };
         }
-        // Biomes spread through the doors from three rooms as far apart as they go, so each is one neighbourhood.
-        let mut palette = match depth { 1 => [Biome::Timber, Biome::Stone, Biome::Moss], 2 => [Biome::Moss, Biome::Cistern, Biome::Stone], _ => [Biome::Ember, Biome::Bone, Biome::Stone] };
+        // Biomes spread through the doors from three rooms, so each is one neighbourhood.
+        let mut palette = super::palette(depth);
         let mut links: Vec<Vec<usize>> = self.nodes.iter().map(|n| n.links.clone()).collect();
         for l in self.links.iter().filter(|l| l.hidden) { links[l.a].push(l.b); links[l.b].push(l.a); }
         if depth == 1 { let i = rng.int(1, 2) as usize; palette.swap(1, i); } else { rng.shuffle(&mut palette); }
-        let mut near = distances(&links, 0);
-        for n in &mut self.nodes { n.biome = palette[0]; }
-        for &b in &palette[1..] {
-            let far = (0..near.len()).max_by_key(|&i| near[i]).unwrap_or(0);
-            for (i, d) in distances(&links, far).into_iter().enumerate() { if d < near[i] { near[i] = d; self.nodes[i].biome = b; } }
+        // Each starts where the ground is best for it, well away from the others, and where two come as near the ground decides too.
+        // On the first floor somebody has boarded up the way in, and a good way beyond.
+        let mut suits: Vec<[f32; 3]> = self.nodes.iter().map(|n| { let has = ground.cell(n.cx, n.cy); palette.map(|b| biome_wants(b).iter().zip(has).map(|(w, h)| w * h).sum::<f32>() * BUILT) }).collect();
+        for k in 0..palette.len() {
+            let mean = suits.iter().map(|s| s[k]).sum::<f32>() / suits.len() as f32 - if depth == 1 && k == 0 { BOARDED } else { 0. };
+            for s in &mut suits { s[k] -= mean; }
         }
+        // Whoever comes down a stair is where they saw it went. On the first floor that is boards.
+        if let Some(k) = palette.iter().position(|b| Some(*b) == super::beyond(seed, depth - 1, depth)) { palette.swap(0, k); for s in &mut suits { s.swap(0, k); } }
+        // No floor is one thing: what has more than its share gives way at its edges until it has not.
+        let mut yields = [0f32; 3];
+        let mut near;
+        let mut tries = 0;
+        loop {
+            near = vec![(3., 0); self.nodes.len()];
+            for k in 0..palette.len() {
+                let good = |i: usize| suits[i][k] + near[i].0;
+                let seat = if k == 0 { 0 } else { (1..near.len()).fold(0, |b, i| if good(i) > good(b) { i } else { b }) };
+                for (i, d) in distances(&links, seat).into_iter().enumerate() { let d = d as f32 - suits[i][k] + yields[k]; if d < near[i].0 || k == 0 { near[i] = (d, k); } }
+            }
+            let of = |k: usize| near.iter().filter(|n| n.1 == k).count();
+            let most = (0..palette.len()).fold(0, |b, k| if of(k) > of(b) { k } else { b });
+            tries += 1;
+            if of(most) as f32 <= near.len() as f32 * MOST || tries > 12 { break; }
+            yields[most] += YIELDS;
+        }
+        for (n, near) in self.nodes.iter_mut().zip(near) { n.biome = palette[near.1]; }
     }
 }

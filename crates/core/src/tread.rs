@@ -83,7 +83,7 @@ pub(crate) fn faced(b: Biome) -> Stuff { if b == Biome::Timber { Stuff::Wood } e
 impl World {
     /// What is underfoot at a point.
     pub fn underfoot(&self, x: f32, y: f32) -> Ground {
-        let (stuff, hollow) = laid(self.floor.built_at(self.floor.idx(x, y)));
+        let (stuff, hollow) = laid(self.floor.laid_at(x, y));
         let on = |t: &&Thing| !t.gone && t.kind == ThingKind::Flag && t.state == 1 && (t.x - x).abs() < 0.5 && (t.y - y).abs() < 0.5;
         let cracked = self.floor.things.iter().find(on).is_some();
         let dry = Ground { stuff, hollow, cracked, wet: None };

@@ -323,10 +323,10 @@ impl World {
                 if !rng.chance(TURNS_UP) { continue; }
                 let f = &self.floor;
                 let busy = |r: &Room| full.contains(&r.id) || f.spawns.iter().any(|s| s.room == r.id && (matches!(s.kind, MobKind::Warden | MobKind::Keeper | MobKind::Sentry) || s.kind == MobKind::Bonehand && f.made_of(r.id).is_some()));
-                let rooms: Vec<&Room> = f.rooms.iter().filter(|r| r.kind == RoomKind::Normal && (d > 1 || r.dist > 1) && n.homes.contains(&r.biome) && !busy(r)).collect();
+                let rooms: Vec<&Room> = f.rooms.iter().filter(|r| r.kind == RoomKind::Normal && (d > 1 || r.dist > 1) && n.homes.iter().map(|b| f.site(r.id).blend.share(*b)).sum::<f32>() > AT_HOME && !busy(r)).collect();
                 if rooms.is_empty() { continue; }
                 let r = *rng.pick(&rooms);
-                let (id, biome) = (r.id, r.biome);
+                let id = r.id;
                 let doors: Vec<(f32, f32)> = f.doors.iter().map(|d| d.center()).collect();
                 let wants = anatomy(crate::ether::figure(kind)).mends;
                 let mut best: Option<(f32, f32, f32)> = None;
@@ -348,7 +348,7 @@ impl World {
                 self.spawn(kind, x, y);
                 let mut m = self.mobs.pop().expect("just made");
                 // It has been drinking whatever there is where it lives.
-                if anatomy(m.figure()).drinks { self.being_steeped(&mut m, match biome { Biome::Timber | Biome::Ember => Stuff::Oil, Biome::Moss | Biome::Bone => Stuff::Bile, _ => Stuff::Water }); }
+                if anatomy(m.figure()).drinks { self.being_steeped(&mut m, match self.floor.laid_at(x, y) { Biome::Timber | Biome::Ember => Stuff::Oil, Biome::Moss | Biome::Bone => Stuff::Bile, _ => Stuff::Water }); }
                 match stead { Some(k) => self.mobs[k] = m, None => self.mobs.push(m) }
             }
         }

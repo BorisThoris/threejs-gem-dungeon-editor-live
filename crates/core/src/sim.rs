@@ -142,11 +142,12 @@ impl World {
         self.lost.clear();
         self.pools = crate::wet::Pools::dry(&self.floor, self.pools.rev);
         self.senses_open();
-        for s in self.floor.spawns.clone() {
+        let wisps = self.floor.nature_wisps();
+        for (i, s) in self.floor.spawns.clone().into_iter().enumerate() {
             // Further down more of them were gaoler's men.
             let clad = s.kind == MobKind::Bonehand && depth > 1 && (s.x as u32 * 7 + s.y as u32 * 13).wrapping_add(self.seed) % 6 < depth;
             // Some pools have a light over them, and those are cold.
-            let kind = if s.kind == MobKind::Toad && (s.x as u32 * 5 + s.y as u32 * 11).wrapping_add(self.seed) % 3 == 0 { MobKind::Wisp } else { s.kind };
+            let kind = if wisps.contains(&i) { MobKind::Wisp } else { s.kind };
             self.spawn(kind, s.x, s.y).clad = clad;
         }
         self.growth = crate::wet::Pools::dry(&self.floor, self.growth.rev);

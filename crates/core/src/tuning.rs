@@ -821,6 +821,8 @@ pub mod beings {
     pub const WATCHES: f32 = 9.;
     /// How often one of those a floor has room for is really there.
     pub const TURNS_UP: f32 = 0.7;
+    /// How much of a room has to be like what one of them is at home in.
+    pub const AT_HOME: f32 = 0.35;
     /// A limb with less than this left is worth going for a new one; a heap is seen from so far, used from so near, and takes so long.
     pub const MISSES: f32 = 0.5;
     pub const HEAP_SEEN: f32 = 8.;
@@ -898,4 +900,62 @@ pub mod secrets {
     pub const ICE_HOLDS: f32 = 0.3;
     /// Whoever a room tells of stays in it, though they wake, while the player is further off than this and has not been in.
     pub const STAYS: f32 = 9.;
+}
+
+/// What the ground is like: see `crate::nature`. Lengths are in cells of the mission's grid, a room to each.
+pub mod nature {
+    /// Tiles to a square of the map.
+    pub const ACROSS: i32 = 4;
+    /// From how much of something on a place is said to be that.
+    pub const MARKED: f32 = 0.6;
+    /// By depth: how wide the water stands where it gathers, and how wide it is on its way down.
+    pub const POND: [f32; 3] = [0.85, 1.05, 0.75];
+    pub const RUN: [f32; 3] = [0.45, 0.6, 0.4];
+    /// How far the heat of the one source reaches. It comes from below.
+    pub const HEARTH: [f32; 3] = [0.9, 1., 1.45];
+    /// Seams of ore that cross a floor, and how wide the rock is good on either side.
+    pub const LODES: [usize; 3] = [2, 2, 3];
+    pub const LODE: f32 = 0.34;
+    /// Places where ether comes up, and how far about them it is in everything.
+    pub const WELLS: [usize; 3] = [1, 2, 2];
+    pub const WELL: f32 = 0.75;
+    /// How much of the one is left where the other is all there is.
+    pub const SHUTS: f32 = 0.85;
+    /// As much of both as this, and they are at each other.
+    pub const MEETS: f32 = 0.3;
+    /// What the ground weighs beside a roll of 0 to 1: for a room made of something, and for whoever built the rest.
+    pub const FILLS: f32 = 1.3;
+    pub const BUILT: f32 = 2.2;
+    /// The same for which rooms are made into something first.
+    pub const PLAIN: f32 = 0.6;
+    /// How many rooms further than the ground would have it the first floor's boards go.
+    pub const BOARDED: f32 = 1.2;
+    /// The same for what is in a barrel, and for where a vein runs, in tenths of a room's light.
+    pub const SEEPS: f32 = 1.5;
+    pub const RUNS: f32 = 22.;
+    /// By depth: from how wet a place is it built round water, if it can be.
+    pub const BASINS: [f32; 3] = [0.8, 0.54, 0.7];
+    /// How damp it is where creeper gets into the walls, how many cells a patch of it is at most, and cells to a floor.
+    pub const DAMP: f32 = 0.5;
+    pub const CREEPS: f32 = 13.;
+    pub const CREPT: usize = 150;
+}
+
+/// How what a floor is made of runs into what is next to it: see `crate::delve::mingle`. All but the last three are steps, five to a tile.
+pub mod mingle {
+    /// How far a place is from being built like something whose rooms are elsewhere, however well the ground would do for it.
+    pub const FOREIGN: u32 = 55;
+    /// And how far it is from anything the ground does nothing for.
+    pub const UNFIT: u32 = 30;
+    /// How ragged all of that is.
+    pub const RAGGED: u32 = 14;
+    /// What it costs to come through a door that shuts. Through a vault's, or behind a cracked wall, nothing comes.
+    pub const SILL: u32 = 8;
+    /// At the foot of a stair, what the floor beyond it is made of; and how far what is here keeps off from it.
+    pub const STAIR: u32 = 4;
+    /// How broad a border is: so many steps further off than what is nearest, and there is a quarter as much of it.
+    pub const SOFT: f32 = 12.;
+    /// The most of a floor's rooms that may be built alike, and how far one that has more is pushed back each time, in rooms.
+    pub const MOST: f32 = 0.5;
+    pub const YIELDS: f32 = 0.35;
 }

@@ -1,11 +1,13 @@
 // The floor itself: walls, paving, ceilings and water, one instance per rectangle, built once.
 struct In {
     @location(0) pos: vec4f, @location(1) size: vec2f, // w: height of the ground the wall stands on
-    @location(2) meta_: vec4u, // kind (0 floor, 1 ceiling, 2..5 wall facing east, south, west, north, 6 water), layer, neighbours, spare
+    @location(2) meta_: vec4u, // kind (0 floor, 1 ceiling, 2..5 wall facing east, south, west, north, 6 water), layer, neighbours, the layer it turns into
+    @location(3) ends: vec4f, // how far it has, at each corner
 }
 struct Mid {
     @builtin(position) clip: vec4f, @location(0) at: vec3f, @location(1) uv: vec2f,
     @location(2) @interpolate(flat, either) meta_: vec4u, @location(3) @interpolate(flat, either) size: vec2f, @location(4) @interpolate(flat, either) base: f32,
+    @location(5) @interpolate(flat, either) ends: vec4f,
 }
 struct Surface { @location(0) color: vec4f, @location(1) shape: vec4f }
 
@@ -26,17 +28,18 @@ struct Surface { @location(0) color: vec4f, @location(1) shape: vec4f }
         default: { at.x += c.x * v.size.x; at.y += c.y * v.size.y; }
     }
     var o: Mid;
-    o.clip = place(at); o.at = at; o.uv = c; o.meta_ = v.meta_; o.size = v.size; o.base = v.pos.w;
+    o.clip = place(at); o.at = at; o.uv = c; o.meta_ = v.meta_; o.size = v.size; o.base = v.pos.w; o.ends = v.ends;
     if (away) { o.clip = vec4f(0.0, 0.0, 0.0, 1.0); }
     return o;
 }
+/// How ragged a border is: `place::ragged` says the same.
+fn ragged(p: vec2f) -> f32 { return 0.5 * noise(p * 0.045) + 0.33 * noise(p * 0.17) + 0.17 * hash(p); }
 /// Dark gathers where surfaces meet.
 fn nook(d: f32, depth: f32) -> f32 { return mix(depth, 1.0, smoothstep(0.0, 0.6, d)); }
 fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) + noise(p * 1.9 - vec2f(t * 0.5, t * 0.6)) * 0.5; }
 
 @fragment fn fs(m: Mid) -> Surface {
     let kind = m.meta_.x; let by = m.meta_.z; let time = g.eye.w;
-    let layer = i32(m.meta_.y);
     let wall = kind >= 2u && kind <= 5u;
     // Outwards, and to the right as someone facing the surface sees it.
     var out_ = vec3f(0.0, 0.0, 1.0); var side = vec3f(1.0, 0.0, 0.0); var top = vec3f(0.0, -1.0, 0.0);
@@ -56,13 +59,23 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
     // Derivatives of both, whatever the kind: they must not depend on a branch.
     let s = squeeze(select(dpdx(flat_uv), dpdx(wall_uv), wall) * size, select(dpdy(flat_uv), dpdy(wall_uv), wall) * size);
     let gx = vec2f(s.fine / size.x, 0.0); let gy = vec2f(0.0, s.fine / size.y);
+    // Which of the two that meet here, square by square, and a dark line where they do. `Floor::laid_at` goes by the same.
+    var layer = i32(m.meta_.y); var seam = 1.0;
+    if (any(m.ends > vec4f(0.0))) {
+        let p = floor(select(m.at.xy, vec2f(dot(m.at, side), m.at.z), wall) * PPU);
+        let c = select(vec2f(m.uv.x, m.uv.y), vec2f(m.uv.x, 0.0), wall);
+        let on = select((p + 0.5) / PPU - floor(m.at.xy), c, wall || water);
+        let more = mix(mix(m.ends.x, m.ends.y, on.x), mix(m.ends.z, m.ends.w, on.x), on.y) - ragged(p);
+        if (more > 0.0) { layer = i32(m.meta_.w); }
+        if (abs(more) < 0.02) { seam = 0.62; }
+    }
     var color = vec3f(0.0); var aux = vec4f(0.0);
     for (var k = 0; k < s.looks; k++) {
         let q = uv + s.along / size * ((f32(k) + 0.5) / f32(s.looks) - 0.5);
         if (wall) { color += textureSampleGrad(wall_color, chunky, q, layer, gx, gy).rgb; aux += textureSampleGrad(wall_aux, chunky, q, layer, gx, gy); }
         else { color += textureSampleGrad(flat_color, chunky, q, layer, gx, gy).rgb; aux += textureSampleGrad(flat_aux, chunky, q, layer, gx, gy); }
     }
-    color /= f32(s.looks); aux /= f32(s.looks);
+    color *= seam / f32(s.looks); aux /= f32(s.looks);
     var t = vec3f(aux.rg * 2.0 - 1.0, 0.0);
     t.z = sqrt(max(1.0 - dot(t.xy, t.xy), 0.0));
     var n = normalize(side * t.x + top * t.y + out_ * t.z);

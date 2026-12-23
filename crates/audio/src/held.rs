@@ -8,7 +8,8 @@ use crate::voice::{Body, Bus, Past, Place, Pool, Src, T, Tone, rung};
 #[repr(usize)]
 pub enum Hum {
     /// The room itself. x: biome.
-    Air,
+    Air, /// The same for what begins next to it, where there is any of that.
+    Air2,
     /// Braziers and torches.
     Fire, Water,
     /// x: 0 about its business .. 1 coming for you.
@@ -31,8 +32,8 @@ pub enum Hum {
     Crawl, Crawl2, Crawl3, Husk, /// Grains coming to rest. x: how thickly.
     Settle,
 }
-pub const HUMS: usize = 27;
-pub const ALL: [Hum; HUMS] = [Hum::Air, Hum::Fire, Hum::Water, Hum::Warden, Hum::Wisp, Hum::Sentry, Hum::Reaper, Hum::Heart, Hum::Fuse, Hum::Bats, Hum::Moth, Hum::Arena, Hum::Crown, Hum::Ward,
+pub const HUMS: usize = 28;
+pub const ALL: [Hum; HUMS] = [Hum::Air, Hum::Air2, Hum::Fire, Hum::Water, Hum::Warden, Hum::Wisp, Hum::Sentry, Hum::Reaper, Hum::Heart, Hum::Fuse, Hum::Bats, Hum::Moth, Hum::Arena, Hum::Crown, Hum::Ward,
     Hum::Bones, Hum::Bones2, Hum::Bones3, Hum::Wings, Hum::Purse, Hum::Claws, Hum::Keeper, Hum::Blaze, Hum::Crawl, Hum::Crawl2, Hum::Crawl3, Hum::Husk, Hum::Settle];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -121,7 +122,7 @@ fn voice(h: Hum, s: &mut State, b: &mut Buf, sr: f32, pool: &mut Pool, chord: &[
     let x = s.now.x;
     let hz = |m: f32| midi(m) / sr;
     match h {
-        Hum::Air => {
+        Hum::Air | Hum::Air2 => {
             let a = &AIR[(x + 0.5).clamp(0., 5.) as usize];
             let (u, v) = (s.sway(0, 0.071, sr), s.sway(1, 0.113, sr));
             s.f[0].set(a[0] * (0.8 + 0.4 * u), a[1], sr);

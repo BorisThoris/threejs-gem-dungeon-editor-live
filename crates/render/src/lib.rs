@@ -176,10 +176,10 @@ impl Renderer {
         let time = world.map_or(self.time, |w| w.time + alpha * gem_core::tuning::DT);
         let eye = self.cam.eye;
         let at = floor.idx(eye[0], eye[1]);
-        const BIOMES: [Biome; 6] = [Biome::Timber, Biome::Stone, Biome::Moss, Biome::Cistern, Biome::Ember, Biome::Bone];
-        let biome = BIOMES[self.level.biomes[at] as usize % 6];
-        self.grade.toward(&look::grade(biome), if dt > 0. { 1. - (-dt * 2.).exp() } else { 1. });
-        self.fx.air(biome, eye[0] - 8., eye[1] - 8., 16., 16., dt);
+        let mix = floor.mix_at(at);
+        self.grade.toward(&look::mixed(&mix), if dt > 0. { 1. - (-dt * 2.).exp() } else { 1. });
+        self.fx.air(&mix, eye[0] - 8., eye[1] - 8., 16., 16., dt);
+        self.fx.ground(floor, [eye[0], eye[1]], dt);
         self.fx.step(dt, floor, time);
         self.pools.frame(&self.gpu, world, self.lens, dt);
         self.scene.note(events);

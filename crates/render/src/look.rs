@@ -42,6 +42,14 @@ pub fn grade(b: Biome) -> Grade {
         Biome::Bone => Grade { amb: [0.110, 0.101, 0.146], low: [0.96, 0.92, 1.14], high: [1.05, 1.02, 0.9], sat: 0.98 },
     }
 }
+/// Where several meet, so much of each.
+pub fn mixed(m: &gem_core::place::Blend) -> Grade {
+    let mut all = Biome::ALL.into_iter().filter(|b| m.share(*b) > 0.);
+    let first = all.next().unwrap_or(Biome::Stone);
+    let (mut g, mut sum) = (grade(first), m.share(first));
+    for b in all { sum += m.share(b); g.toward(&grade(b), m.share(b) / sum); }
+    g
+}
 impl Grade {
     pub fn toward(&mut self, o: &Grade, k: f32) {
         for i in 0..3 {

@@ -1,5 +1,7 @@
 //! What moves for a moment: particles, rings, flashes, shaking. Fixed pools, no allocation once warm.
 
+mod ground;
+
 use bytemuck::{Pod, Zeroable};
 use crate::camera::{Camera, V3};
 use gem_core::map::Floor;
@@ -251,8 +253,10 @@ impl Fx {
     pub fn fuse(&mut self, x: f32, y: f32, h: f32, dt: f32) { if self.unit() < 40. * dt { self.burst(SPARK, 1, x, y, h, 1.2, 2.2); } }
 
     /// What hangs in the air of a place, kept topped up around the view.
-    pub fn air(&mut self, biome: gem_core::map::Biome, x0: f32, y0: f32, w: f32, h: f32, dt: f32) {
+    pub fn air(&mut self, mix: &gem_core::place::Blend, x0: f32, y0: f32, w: f32, h: f32, dt: f32) {
         use gem_core::map::Biome::*;
+        let mut left = self.unit();
+        let biome = gem_core::map::Biome::ALL.into_iter().find(|b| { left -= mix.share(*b); left < 0. }).unwrap_or(Stone);
         let (rate, rgb, glow, gain, rise, wander) = match biome {
             Timber | Stone => (26., [200, 184, 160], false, 0.9, 0.02, 0.5),
             Moss => (24., [150, 230, 120], true, 0.35, 0.06, 0.8),

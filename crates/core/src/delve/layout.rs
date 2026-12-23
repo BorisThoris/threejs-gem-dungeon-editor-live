@@ -25,8 +25,8 @@ pub struct Plot {
     best: Vec<(u16, u16)>, from: Vec<u8>, pass: u16,
 }
 
-pub fn build(seed: u32, depth: u32, m: Mission, rng: &mut Rng) -> Option<Plot> {
-    let grids = choose(depth, &m, rng)?;
+pub fn build(seed: u32, depth: u32, m: Mission, ground: &crate::nature::Ground, rng: &mut Rng) -> Option<Plot> {
+    let grids = choose(depth, &m, ground, rng)?;
     let spots = arrange(&m, &grids, rng);
     let (w, h) = (0..grids.len()).fold((0, 0), |(w, h), i| (w.max(spots[i].0 + grids[i].w), h.max(spots[i].1 + grids[i].h)));
     let rooms = (0..grids.len()).map(|id| {
@@ -35,7 +35,8 @@ pub fn build(seed: u32, depth: u32, m: Mission, rng: &mut Rng) -> Option<Plot> {
     }).collect();
     let mut f = blank(seed, depth, w + EDGE, h + EDGE, rooms);
     f.exit_room = m.exit;
-    f.plan = Plan { house: m.house, wings: m.wings.clone(), sites: m.nodes.iter().map(|n| n.site).collect() };
+    f.plan = Plan { house: m.house, wings: m.wings.clone(), sites: m.nodes.iter().map(|n| n.site).collect(), tiles: vec![] };
+    f.nature = ground.lay(f.w, f.h, &f.rooms);
     let n = f.tiles.len();
     let mut p = Plot { f, grids, nodes: m.nodes, ways: vec![], way_at: vec![-1; n], near: vec![0; n], best: vec![(0, 0); n * 4], from: vec![0; n * 4], pass: 0 };
     let mut open = vec![];
@@ -70,7 +71,7 @@ const BIG: usize = 340;
 const EDGE: i32 = 8;
 
 /// A drawing for every room, none twice, each with wall enough on the sides its neighbours are on.
-fn choose(depth: u32, m: &Mission, rng: &mut Rng) -> Option<Vec<Grid>> {
+fn choose(depth: u32, m: &Mission, ground: &crate::nature::Ground, rng: &mut Rng) -> Option<Vec<Grid>> {
     let mut out: Vec<Option<Grid>> = vec![None; m.nodes.len()];
     let mut used: Vec<&'static str> = vec![];
     let mut order: Vec<usize> = (0..m.nodes.len()).collect();
@@ -96,7 +97,10 @@ fn choose(depth: u32, m: &Mission, rng: &mut Rng) -> Option<Vec<Grid>> {
         }
         let mut deck: Vec<_> = PREFABS.iter().filter(|p| p.kind == n.kind && p.depth <= depth && !used.contains(&p.name)).collect();
         rng.shuffle(&mut deck);
-        deck.sort_by_key(|p| { let eye = p.art.contains('E'); (p.biomes & 1 << n.biome as u8 == 0) as i32 * 4 + if eye != watched { if eye { 19 } else { 3 } } else { 0 } + if (p.art.len() > BIG) != hall { 9 } else { 0 } });
+        let rank = |p: &super::prefabs::Prefab| { let eye = p.art.contains('E'); (p.biomes & 1 << n.biome as u8 == 0) as i32 * 4 + if eye != watched { if eye { 19 } else { 3 } } else { 0 } + if (p.art.len() > BIG) != hall { 9 } else { 0 } };
+        // Nobody dug a basin where it would not fill, or kept their feet dry where they could not. Of what is as good otherwise, that is.
+        let wet = ground.cell(n.cx, n.cy)[0];
+        deck.sort_by_cached_key(|p| (rank(p) * 2) + (p.art.contains('~') != (wet > crate::tuning::nature::BASINS[depth.clamp(1, 3) as usize - 1])) as i32);
         let g = deck.into_iter().find_map(|p| { let g = Grid::read(p).varied(rng); fits(&g).then_some(g) })?;
         halls -= (hall && g.c.len() > BIG - 20) as usize;
         eyes = eyes.saturating_sub(g.count(b'E'));

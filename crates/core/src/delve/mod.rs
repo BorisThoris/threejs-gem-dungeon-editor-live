@@ -6,6 +6,7 @@
 
 mod dress;
 mod layout;
+mod mingle;
 mod mission;
 pub mod prefabs;
 mod relief;
@@ -15,6 +16,8 @@ pub mod shapes;
 use crate::map::{Floor, Options};
 use crate::rng::Rng;
 pub use dress::lit;
+pub use mingle::{beyond, palette};
+pub use mission::grid;
 pub(crate) use relief::clad;
 pub use score::{Metrics, measure, rate};
 
@@ -39,8 +42,9 @@ pub fn floor(seed: u32, depth: u32, opts: Options) -> Floor {
 /// One candidate, or nothing if the pieces would not fit. Public so that tests can see how often they do.
 pub fn attempt(seed: u32, depth: u32, opts: Options, n: u32) -> Option<Floor> {
     let mut rng = Rng::named(seed, &format!("floor{depth}:{n}"));
-    let m = (0..200).find_map(|_| mission::Mission::draft(depth, opts, &mut rng))?;
-    let mut p = layout::build(seed, depth, m, &mut rng)?;
+    let ground = crate::nature::Ground::of(seed, depth);
+    let m = (0..200).find_map(|_| mission::Mission::draft(seed, depth, opts, &ground, &mut rng))?;
+    let mut p = layout::build(seed, depth, m, &ground, &mut rng)?;
     dress::furnish(&mut p, opts, rng)?;
     relief::sculpt(&mut p, &mut Rng::named(seed, &format!("relief{depth}:{n}")));
     Some(p.f)

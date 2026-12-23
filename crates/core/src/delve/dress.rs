@@ -12,6 +12,7 @@ use crate::map::{is_hung as on_wall, Biome, DoorKind, Goods, MobKind, Options, P
 use crate::nav::clear;
 use crate::rng::Rng;
 use crate::tuning::{FLOORS, SPARE_GEMS};
+use crate::tuning::nature::RUNS;
 use RoomKind::*;
 use ThingKind::*;
 use std::f32::consts::{FRAC_PI_2, PI};
@@ -24,6 +25,8 @@ pub struct Dresser<'a> {
     kept: Vec<bool>, trap: Vec<bool>, /// The drawings' chances: room, letter, place.
     marks: Vec<(usize, u8, i32, i32)>,
     doors: Vec<Vec<(i32, i32)>>, seen: Vec<u32>, pass: u32,
+    /// Rooms with standing water in them, and with mushrooms.
+    pools: Vec<bool>, caps: Vec<bool>,
 }
 
 pub fn furnish(p: &mut Plot, opts: Options, rng: Rng) -> Option<()> {
@@ -31,19 +34,22 @@ pub fn furnish(p: &mut Plot, opts: Options, rng: Rng) -> Option<()> {
     let mut doors = vec![vec![]; p.f.rooms.len()];
     for d in &p.f.doors { doors[d.room].extend(if d.across { [(d.x, d.y), (d.x, d.y + 1)] } else { [(d.x, d.y), (d.x + 1, d.y)] }); }
     let depth = p.f.depth;
-    Dresser { p, rng, depth, taken: vec![false; n], kept: vec![false; n], trap: vec![false; n], marks: vec![], doors, seen: vec![0; n], pass: 0 }.run(opts)
+    Dresser { p, rng, depth, taken: vec![false; n], kept: vec![false; n], trap: vec![false; n], marks: vec![], doors, seen: vec![0; n], pass: 0, pools: vec![], caps: vec![] }.run(opts)
 }
 
 impl Dresser<'_> {
     fn run(&mut self, opts: Options) -> Option<()> {
         let rooms = self.p.f.rooms.len();
         for r in 0..rooms { self.draw(r, opts)?; }
+        super::mingle::mingle(&mut self.p);
         self.kindle();
+        self.damp();
         for r in 0..rooms { self.wear(r); }
         self.riches(opts)?;
         self.people()?;
         self.stock();
         for k in 0..self.p.ways.len() { self.passage(k); }
+        self.p.f.nature_barrels();
         Some(())
     }
 
@@ -339,14 +345,25 @@ impl Dresser<'_> {
     }
 
     // ------------------------------------------------------------ what time did to it
+    /// Water stands and mushrooms come up in as many rooms as somebody had built for the damp, but in the wettest there are.
+    fn damp(&mut self) {
+        let mut rng = self.rng.clone();
+        let worn: Vec<usize> = (0..self.p.f.rooms.len()).filter(|&r| !matches!(self.kind(r), Memory | Ledger | Arena)).collect();
+        let still: Vec<usize> = worn.iter().copied().filter(|&r| matches!(self.kind(r), Normal | Treasure | Start)).collect();
+        let is = |r: usize, b: Biome| self.p.f.rooms[r].biome == b;
+        let pools = still.iter().filter(|&&r| is(r, Biome::Moss) || is(r, Biome::Cistern)).count();
+        let caps = worn.iter().filter(|&&r| is(r, Biome::Moss) || is(r, Biome::Cistern) && rng.chance(0.35)).count();
+        (self.pools, self.caps) = (self.p.f.nature_wettest(still, pools), self.p.f.nature_wettest(worn, caps));
+    }
     fn wear(&mut self, r: usize) {
         let (biome, kind) = (self.p.f.rooms[r].biome, self.kind(r));
         if matches!(kind, Memory | Ledger | Arena) { return; }
         let plain = matches!(kind, Normal | Treasure | Start | Exit);
-        if plain && kind != Exit && matches!(biome, Biome::Moss | Biome::Cistern) && self.floor(r).iter().all(|&(x, y)| self.p.f.tiles[self.at(x, y)] != Tile::Water) { self.pool(r); }
+        if self.pools[r] && self.floor(r).iter().all(|&(x, y)| self.p.f.tiles[self.at(x, y)] != Tile::Water) { self.pool(r); }
         // Corners: webs where nobody goes, stacks where somebody works.
         let corners: Vec<(i32, i32)> = self.floor(r).into_iter().filter(|&(x, y)| self.free(r, x, y) && self.walls_by(x, y) == 2 && self.wall(x + 1, y) != self.wall(x - 1, y)).collect();
         for (x, y) in corners {
+            let biome = self.p.f.built_at(self.at(x, y));
             let worked = matches!(biome, Biome::Timber | Biome::Stone | Biome::Cistern) && plain;
             if self.rng.chance(if worked { 0.3 } else { 0.08 }) {
                 let kinds = if self.rng.chance(0.5) { [Barrel, Barrel, Crate] } else { [Crate, Crate, Barrel] };
@@ -356,7 +373,7 @@ impl Dresser<'_> {
         }
         // Rubble lies against the wall it came out of.
         if self.rng.chance(match biome { Biome::Stone | Biome::Ember => 0.5, Biome::Bone | Biome::Moss => 0.35, _ => 0.15 }) { let n = self.rng.int(2, 4); self.heap(r, Rubble, n, |s, x, y| if s.walls_by(x, y) > 0 { 6. } else { 0. }); }
-        if biome == Biome::Moss || biome == Biome::Cistern && self.rng.chance(0.35) {
+        if self.caps[r] {
             for _ in 0..self.rng.int(1, 2) { let n = self.rng.int(2, 4); self.heap(r, Mushroom, n, |s, x, y| s.walls_by(x, y) as f32 * 2. + if DIRS.iter().any(|d| s.p.f.tiles[s.at(x + d.0, y + d.1)] == Tile::Water) { 4. } else { 0. }); }
         }
         // A bite in the floor, between two things you would rather walk between. The Warden does not look down either.
@@ -456,10 +473,10 @@ impl Dresser<'_> {
         })?;
         self.put(r, Key, x, y);
 
-        // Veins show only in the dark, so that is where they run. Whatever was written was written near them.
+        // Veins run where the ore does, and show only in the dark. Whatever was written was written near them.
         let mut dark: Vec<usize> = (0..rooms).filter(|&r| matches!(self.kind(r), Normal | Treasure | Memory | Ledger)).collect();
         self.rng.shuffle(&mut dark);
-        dark.sort_by_key(|&r| (self.glow(r) * 10.) as i32 - if self.marks_in(r, b'!').is_empty() { 0 } else { 20 });
+        dark.sort_by_key(|&r| (self.glow(r) * 10. - self.p.f.nature_suits(r, [0., 0., RUNS, RUNS * 0.2])) as i32 - if self.marks_in(r, b'!').is_empty() { 0 } else { 6 });
         let mut veins = 1 + self.depth;
         for &r in &dark {
             if veins == 0 { break; }
@@ -603,12 +620,12 @@ impl Dresser<'_> {
         let mut ends: Vec<_> = faces.into_iter().filter(|f| f.4 - f.3 > 4.).collect();
         self.rng.shuffle(&mut ends);
         for (x, y, s, ..) in ends { if self.bare(x, y, s) && self.rng.chance(0.5) { let kind = if self.rng.chance(0.75) { Banner } else { Shelf }; self.hang(a, kind, x, y, s); } }
-        let litter = match self.p.f.rooms[a].biome { Biome::Moss | Biome::Cistern => Mushroom, Biome::Bone => Bones, Biome::Timber => Web, _ => Rubble };
+        let litter = |b: Biome| match b { Biome::Moss | Biome::Cistern => Mushroom, Biome::Bone => Bones, Biome::Timber => Web, _ => Rubble };
         for _ in 0..tiles.len() / 14 {
             let (x, y) = *self.rng.pick(&tiles);
             let i = self.at(x, y);
             if self.taken[i] || self.p.f.door_at[i] >= 0 || self.walls_by(x, y) == 0 || away(x, y) < 2. { continue; }
-            let kind = if self.rng.chance(0.6) { litter } else if self.walls_by(x, y) > 1 { Web } else { Bones };
+            let kind = if self.rng.chance(0.6) { self.p.f.nature_litter(x, y).unwrap_or(litter(self.p.f.built_at(i))) } else if self.walls_by(x, y) > 1 { Web } else { Bones };
             self.put(a, kind, x, y);
         }
     }

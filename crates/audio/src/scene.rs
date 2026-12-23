@@ -5,8 +5,9 @@
 use crate::held::{HUMS, Hum, Level, OFF};
 use crate::score::{Cue, Piece};
 use crate::voice::Place;
-use gem_core::map::{Floor, MobKind, OPAQUE, ThingKind, Tile};
+use gem_core::map::{Biome, Floor, MobKind, OPAQUE, ThingKind, Tile};
 use gem_core::nav::{self, FAR, Field};
+use gem_core::place::Blend;
 use gem_core::tuning::{ALARM_MAX, ether::ETHER_MAX, BOMB_FUSE, SENTRY_PATIENCE, heat_band};
 use gem_core::ether::Mind;
 use gem_matter::Stuff;
@@ -164,9 +165,10 @@ pub fn listen(w: &World, view: View, ears: &mut Ears, dt: f32) -> Scene {
     ears.attend(f, p.x, p.y, view.yaw, dt);
 
     let here = usize::try_from(p.room).ok().and_then(|i| f.rooms.get(i));
-    let (biome, area) = here.map_or((1, 14.), |r| (r.biome as u8, (r.w * r.h) as f32));
-    s.biome = biome;
-    s.room = room(biome, area);
+    let area = here.map_or(14., |r| (r.w * r.h) as f32);
+    let mix = f.mix_at(f.idx(p.x, p.y));
+    s.biome = mix.main() as u8;
+    s.room = mixed(&mix, area);
     s.alarm = w.alarm;
     s.ether = (p.ether / ETHER_MAX).clamp(0., 1.);
     s.live = playing;
@@ -178,7 +180,9 @@ pub fn listen(w: &World, view: View, ears: &mut Ears, dt: f32) -> Scene {
 
     let held = &mut s.held;
     let mut put = |h: Hum, l: Level| join(&mut held[h as usize], l);
-    put(Hum::Air, Level { gain: 0.42, pan: 0., cut: 20000., x: biome as f32 });
+    // As loud together as one of them alone.
+    let (one, other) = mix.pair();
+    for (h, b) in [(Hum::Air, one), (Hum::Air2, other)] { put(h, Level { gain: 0.42 * mix.share(b).sqrt(), pan: 0., cut: 20000., x: b as u8 as f32 }); }
     for l in &w.lights {
         if (l.x - p.x).abs().max((l.y - p.y).abs()) > 12. { continue; }
         match l.kind {
@@ -281,6 +285,12 @@ pub fn listen(w: &World, view: View, ears: &mut Ears, dt: f32) -> Scene {
     s
 }
 
+/// The same where several meet: so much of each.
+fn mixed(mix: &Blend, area: f32) -> Room {
+    let mut sum = Room { t60: 0., damp: 0., wet: 0. };
+    for b in Biome::ALL { let (r, k) = (room(b as u8, area), mix.share(b)); sum = Room { t60: sum.t60 + r.t60 * k, damp: sum.damp + r.damp * k, wet: sum.wet + r.wet * k }; }
+    sum
+}
 /// Size and stuff of a room, as reverberation.
 pub fn room(biome: u8, area: f32) -> Room {
     let size = (area.max(4.).sqrt() / 14.).clamp(0.2, 1.4);
