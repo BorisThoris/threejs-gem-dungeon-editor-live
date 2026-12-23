@@ -168,13 +168,14 @@ fn whoever_goes_where_it_is_wetter_finds_the_water() {
     }
 }
 
-/// Where things are has changed, and how many there are has not. The numbers are from before anybody asked the ground anything: the
-/// mean of a thousand floors at each depth.
+/// Where things are has changed, and how many there are has not. The numbers are those of `ether-engine` at
+/// 4ce96151, which has no map of the ground: the mean of a thousand floors at each depth, by the census above run in a copy of that commit.
+/// Whoever changes them counts again without the ground, never with it.
 #[test]
 fn there_is_as_much_of_everything_as_there_was() {
     const WERE: [(&str, [f64; 3], f64); 9] = [
-        ("made", [0.548, 1.330, 1.954], 0.12), ("mobs", [15.13, 27.97, 28.24], 0.04), ("mob Bonehand", [4.98, 7.95, 10.68], 0.02), ("thing Vein", [2., 3., 4.], 0.01), ("thing Ore", [0.575, 2.456, 3.470], 0.15),
-        ("mob Rat", [3.08, 4.55, 5.36], 0.08), ("mob Louse", [1.85, 3.12, 0.92], 0.3), ("thing Gem", [8.96, 11.05, 12.99], 0.03), ("thing Barrel", [17.5, 18.8, 22.1], 0.08),
+        ("made", [0.548, 1.330, 1.954], 0.12), ("mobs", [15.13, 27.97, 28.24], 0.04), ("mob Bonehand", [4.98, 7.95, 10.68], 0.01), ("thing Vein", [2., 3., 4.], 0.01), ("thing Ore", [0.575, 2.456, 3.470], 0.15),
+        ("mob Rat", [3.08, 4.55, 5.36], 0.08), ("mob Louse", [1.85, 3.12, 0.92], 0.25), ("thing Gem", [8.96, 11.05, 12.99], 0.03), ("thing Barrel", [17.5, 18.8, 22.1], 0.08),
     ];
     let by: Vec<_> = each(400, |s, d| tally(&opened(s, d))).iter().map(|a| mean(a)).collect();
     for (k, were, within) in WERE { for (d, was) in were.into_iter().enumerate() {
