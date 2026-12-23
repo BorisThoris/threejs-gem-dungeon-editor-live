@@ -41,6 +41,7 @@ impl World {
                     MobKind::Warden => self.warden(m),
                     MobKind::Bonehand | MobKind::Husk => self.bonehand(m),
                     MobKind::Golem | MobKind::Clockwork | MobKind::Slime | MobKind::Gob => self.bonehand(m),
+                    MobKind::Cinder | MobKind::Prism | MobKind::Briar | MobKind::Mimic => self.bonehand(m),
                     MobKind::Rat | MobKind::Louse | MobKind::Stoat => self.small_life(m),
                     MobKind::Moth => self.moth(m),
                     MobKind::Bats => self.bats(m),

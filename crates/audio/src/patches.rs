@@ -45,6 +45,7 @@ pub fn manner(ev: Ev) -> Manner {
         WardenStep => (7, 5.5, 0.),
         WardenSwing | WardenStagger | WardenRout | WardenLoses | WardenReturns | KeeperSwing | KeeperKneels | KeeperRises | BossStrike | BossBeat => (7, 8., 0.25),
         Grind | Ratchet | Slosh => (5, 7., 0.1),
+        Seethe | Shiver | Rustle | Clatter => (5, 7., 0.1),
         ReaperComes | ReaperStrikes => (8, 9., 0.4),
         SentryAlarm | HarrierCome | HarrierDive | SentrySees | BoneRise => (7, 7., 0.25),
         GrateDrop | GrateBreak | BarHit | Smash | BatsBurst | Rattle | Echo | WallOpen | WallFall | PillarGives | RoofFall | DoorFall | FlagFall | ArenaStart => (6, 7., 0.2),
@@ -676,6 +677,11 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
             k.t(Tone { f: 210. * low, to: 90. * low, slide: 0.12, a: 0.01, d: 0.2 * long, amp: 0.45 * g, ..T });
             for i in 0..(5. * long) as i32 + 1 { let f = (260. + 420. * k.roll()) * low; k.t(Tone { f, to: f * 1.8, slide: 0.04, a: 0.004, d: 0.09, amp: 0.24 * g, at: 0.05 + 0.08 * i as f32, loose: 0.002, ..T }); }
         }
+        // --- those that change: each a line of its own ---
+        Seethe => { k.hiss(Band, 700., 300., 1.2, 0.05, 0.4, 0.4); k.thump(90., 40., 0.3, 0.5); }
+        Shiver => { k.hit(Crystal, midi(79.), 0.5, 0.6, 0.2, 0.); }
+        Rustle => { k.grit(70., 1900., 0.2, 0.3, 0.4, 0.); }
+        Clatter => { for i in 0..3 { k.hit(Bone, 300. + 60. * i as f32, 0.5, 0.08, 0.3, 0.05 * i as f32); } }
         // --- everything else that lives down here ---
         BoneRise => { for i in 0..7 { let f = 420. + 95. * i as f32; k.hit(Bone, f, 0.6, 0.08, 0.3, i as f32 * 0.07); } k.grit(80., 1300., 0.3, 0.3, 0.6, 0.); k.creak(38., 66., 900., 0.4, 0.2, 0.1); }
         // Bone dragged back over stone, and a breath held.

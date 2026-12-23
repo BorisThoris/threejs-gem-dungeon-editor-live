@@ -629,3 +629,12 @@ pub mod beings {
     pub const EATS_EDGE: f32 = 2.5;
     pub const SPLITS_APART: f32 = 0.45;
 }
+/// Bodies that change: see `crate::changes`.
+pub mod changes {
+    /// How many of them there may be on the first, second and third floor, all kinds together.
+    pub const MOST: [usize; 3] = [1, 2, 2];
+    pub mod cinder {}
+    pub mod prism {}
+    pub mod briar {}
+    pub mod mimic {}
+}

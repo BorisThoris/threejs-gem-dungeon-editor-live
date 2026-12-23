@@ -6,6 +6,7 @@ pub mod beings;
 pub mod blame;
 pub mod bot;
 pub mod building;
+pub mod changes;
 pub mod craft;
 pub mod data;
 pub mod delve;

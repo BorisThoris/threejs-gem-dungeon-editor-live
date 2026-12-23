@@ -40,6 +40,10 @@ pub fn nature(kind: MobKind) -> Option<&'static Nature> {
         MobKind::Clockwork => const { &Nature { hp: 6, speed: 3.9, slow: 0.9, reach: 1.35, flinch: 0.6, stride: 0.55, who: "a clockwork guard", voice: Ev::Ratchet, sleeps: false, splits: None, homes: &[Timber, Ember, Stone, Cistern], most: [0, 1, 2] } },
         MobKind::Slime => const { &Nature { hp: 5, speed: 2.5, slow: 1.1, reach: 1., flinch: 0.8, stride: 0.8, who: "a slime", voice: Ev::Slosh, sleeps: false, splits: Some(MobKind::Gob), homes: &[Moss, Cistern, Bone, Timber], most: [1, 1, 2] } },
         MobKind::Gob => const { &Nature { hp: 2, speed: 3.6, slow: 0.9, reach: 0.9, flinch: 1.2, stride: 0.5, who: "half a slime", voice: Ev::Slosh, sleeps: false, splits: None, homes: &[], most: [0; 3] } },
+        MobKind::Cinder => const { &Nature { hp: 6, speed: 2.4, slow: 1.3, reach: 1., flinch: 0.7, stride: 0.6, who: "a cinder", voice: Ev::Seethe, sleeps: false, splits: None, homes: &[Ember, Stone], most: [0, 1, 1] } },
+        MobKind::Prism => const { &Nature { hp: 5, speed: 3., slow: 1.1, reach: 1.1, flinch: 0.8, stride: 0.55, who: "a prism", voice: Ev::Shiver, sleeps: false, splits: None, homes: &[Cistern, Stone, Bone], most: [0, 1, 1] } },
+        MobKind::Briar => const { &Nature { hp: 7, speed: 0., slow: 1.4, reach: 1.6, flinch: 0.4, stride: 0.6, who: "a briar", voice: Ev::Rustle, sleeps: false, splits: None, homes: &[Moss, Timber, Cistern], most: [1, 1, 1] } },
+        MobKind::Mimic => const { &Nature { hp: 5, speed: 3.3, slow: 1., reach: 1., flinch: 0.9, stride: 0.5, who: "what was not a crate", voice: Ev::Clatter, sleeps: true, splits: None, homes: &[Timber, Stone, Bone, Ember], most: [1, 1, 1] } },
         _ => return None,
     })
 }
@@ -99,6 +103,7 @@ impl World {
     pub(crate) fn being_acts(&mut self, m: &mut Mob, d: f32, dir: f32, speed: f32) -> bool {
         let Some(n) = nature(m.kind) else { return false };
         if m.mode == Mode::Chase { m.v += (m.x - m.px).hypot(m.y - m.py).max(if m.moving { speed * DT } else { 0. }); if m.v > n.stride { m.v = 0.; self.being_says(m, TREADS); } }
+        if let Some(did) = self.change_acts(m, d, dir, speed) { return did; }
         match m.mode {
             // Awake and at its post, it sees what is in front of it.
             Mode::Idle if !n.sleeps => { if d < WATCHES && (d < 1.6 || angle_gap(dir, m.face) < 1.3) && self.sees_player(m, true) { self.being_says(m, WAKES); m.set(Mode::Chase); m.timer = 6.; } true }
@@ -110,6 +115,7 @@ impl World {
     /// A noise reaches it. One that sleeps gets up; one that stands goes to see.
     pub(crate) fn being_hears(&mut self, m: &mut Mob, n: &crate::sim::Noise, d: f32) {
         let Some(k) = nature(m.kind) else { return };
+        if self.change_hears(m, n, d) { return; }
         if m.mode == Mode::Sleep && d <= n.r * 0.75 { m.set(Mode::Rise); self.being_says(m, WAKES); }
         else if m.mode == Mode::Idle && !k.sleeps && n.mine && d <= n.r * 0.6 { m.set(Mode::Chase); m.timer = 4.; self.being_says(m, WAKES); }
     }
@@ -159,7 +165,8 @@ impl World {
     // ------------------------------------------------------------ blows
     /// Before one lands: what is made of something that eats iron has some of the blade. Says whether what is struck is frozen
     /// through, and so is about to be a great many pieces.
-    pub(crate) fn being_struck(&mut self, m: &Mob, damage: i32, cut: &Cut) -> bool {
+    pub(crate) fn being_struck(&mut self, m: &mut Mob, damage: i32, cut: &Cut) -> bool {
+        if self.change_struck(m, damage, cut) { return true; }
         if damage <= 0 || !anatomy(m.figure()).drinks { return false; }
         if m.stiff() { self.emit(Ev::IceBreaks, m.x, m.y, m.body.left as f32); return true; }
         if let (Cut::Blade { .. }, Some(s)) = (cut, m.sap()) && meet(s, Stuff::Iron) == Some((Meet::Eat, true)) {
@@ -241,6 +248,7 @@ impl World {
             let cold = m.h < 0.4 && !m.burning() && (cold.iter().any(|c| (c.0 - m.x).hypot(c.1 - m.y) < c.2) || self.pools.at(m.x, m.y).is_some_and(|(s, _)| thaws(s).is_some()));
             if a.runs_on > 0. { self.being_runs(m, cold); }
             if a.drinks && m.mode != Mode::Dead { self.being_drinks(m, cold); }
+            if m.mode != Mode::Dead { self.change_step(m, cold); }
         }
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
@@ -311,45 +319,49 @@ impl World {
         let mut rng = Rng::named(self.seed, &format!("beings{d}:{}", self.cycle));
         // Whoever is put down draws the way they face from the run's own dice, and those must fall as if nobody had.
         let dice = self.sim.rng.clone();
-        let (start, walk) = (self.floor.start, self.floor.steps(self.floor.start));
-        let solid: Vec<bool> = self.floor.flags.iter().map(|f| f & SOLID != 0).collect();
+        let walk = self.floor.steps(self.floor.start);
         let mut full: Vec<usize> = vec![];
         for kind in [MobKind::Golem, MobKind::Clockwork, MobKind::Slime] {
-            let n = nature(kind).expect("they all have one");
-            for _ in 0..n.most[d as usize - 1] {
-                if !rng.chance(TURNS_UP) { continue; }
-                let f = &self.floor;
-                let busy = |r: &Room| full.contains(&r.id) || f.spawns.iter().any(|s| s.room == r.id && (matches!(s.kind, MobKind::Warden | MobKind::Keeper | MobKind::Sentry) || s.kind == MobKind::Bonehand && f.made_of(r.id).is_some()));
-                let rooms: Vec<&Room> = f.rooms.iter().filter(|r| r.kind == RoomKind::Normal && (d > 1 || r.dist > 1) && n.homes.contains(&r.biome) && !busy(r)).collect();
-                if rooms.is_empty() { continue; }
-                let r = *rng.pick(&rooms);
-                let (id, biome) = (r.id, r.biome);
-                let doors: Vec<(f32, f32)> = f.doors.iter().map(|d| d.center()).collect();
-                let wants = anatomy(crate::ether::figure(kind)).mends;
-                let mut best: Option<(f32, f32, f32)> = None;
-                for y in r.y..r.y + r.h { for x in r.x..r.x + r.w {
-                    let (cx, cy) = (x as f32 + 0.5, y as f32 + 0.5);
-                    let i = f.idx(cx, cy);
-                    let far = |p: &(f32, f32)| (p.0 - cx).hypot(p.1 - cy);
-                    if f.room_at[i] != id as i16 || f.tiles[i] != Tile::Floor || f.flags[i] & SOLID != 0 || walk[i] == u16::MAX || far(&start) < 6. || doors.iter().any(|d| far(d) < 2.4) || clear(f, start.0, start.1, cx, cy, false) || nav::bumps(f, cx, cy, 0.45, &solid) { continue; }
-                    if f.things.iter().any(|t| !t.gone && f.idx(t.x, t.y) == i) || f.spawns.iter().any(|s| far(&(s.x, s.y)) < 1.) { continue; }
-                    // One that mends likes to lie by what it mends with.
-                    let near = f.things.iter().filter(|t| wants.is_some() && heap_of(t.kind) == wants).map(|t| far(&(t.x, t.y))).fold(9., f32::min);
-                    let score = rng.unit() * 3. - if wants.is_some() { near } else { 0. };
-                    if best.is_none_or(|b| score > b.2) { best = Some((cx, cy, score)); }
-                } }
-                let Some((x, y, _)) = best else { continue };
-                full.push(id);
-                // In its very place in the list, too: others are known by theirs.
-                let stead = self.mobs.iter().position(|m| m.kind == MobKind::Bonehand && m.room == id as i32);
-                self.spawn(kind, x, y);
-                let mut m = self.mobs.pop().expect("just made");
-                // It has been drinking whatever there is where it lives.
-                if anatomy(m.figure()).drinks { self.being_steeped(&mut m, match biome { Biome::Timber | Biome::Ember => Stuff::Oil, Biome::Moss | Biome::Bone => Stuff::Bile, _ => Stuff::Water }); }
-                match stead { Some(k) => self.mobs[k] = m, None => self.mobs.push(m) }
-            }
+            for _ in 0..nature(kind).map_or(0, |n| n.most[d as usize - 1]) { if rng.chance(TURNS_UP) { self.being_put_down(kind, &walk, &mut rng, &mut full); } }
         }
+        self.change_settle(&walk, &mut full);
         self.sim.rng = dice;
+    }
+    /// One of a kind, in a room that suits it and is not in `full`, and then is. Says whether there was one.
+    pub(crate) fn being_put_down(&mut self, kind: MobKind, walk: &[u16], rng: &mut Rng, full: &mut Vec<usize>) -> bool {
+        let Some(n) = nature(kind) else { return false };
+        let (d, start) = (self.depth, self.floor.start);
+        let solid: Vec<bool> = self.floor.flags.iter().map(|f| f & SOLID != 0).collect();
+        let f = &self.floor;
+        let busy = |r: &Room| full.contains(&r.id) || f.spawns.iter().any(|s| s.room == r.id && (matches!(s.kind, MobKind::Warden | MobKind::Keeper | MobKind::Sentry) || s.kind == MobKind::Bonehand && f.made_of(r.id).is_some()));
+        let rooms: Vec<&Room> = f.rooms.iter().filter(|r| r.kind == RoomKind::Normal && (d > 1 || r.dist > 1) && n.homes.contains(&r.biome) && !busy(r)).collect();
+        if rooms.is_empty() { return false; }
+        let r = *rng.pick(&rooms);
+        let (id, biome) = (r.id, r.biome);
+        let doors: Vec<(f32, f32)> = f.doors.iter().map(|d| d.center()).collect();
+        let wants = anatomy(crate::ether::figure(kind)).mends;
+        let mut best: Option<(f32, f32, f32)> = None;
+        for y in r.y..r.y + r.h { for x in r.x..r.x + r.w {
+            let (cx, cy) = (x as f32 + 0.5, y as f32 + 0.5);
+            let i = f.idx(cx, cy);
+            let far = |p: &(f32, f32)| (p.0 - cx).hypot(p.1 - cy);
+            if f.room_at[i] != id as i16 || f.tiles[i] != Tile::Floor || f.flags[i] & SOLID != 0 || walk[i] == u16::MAX || far(&start) < 6. || doors.iter().any(|d| far(d) < 2.4) || clear(f, start.0, start.1, cx, cy, false) || nav::bumps(f, cx, cy, 0.45, &solid) { continue; }
+            if f.things.iter().any(|t| !t.gone && f.idx(t.x, t.y) == i) || f.spawns.iter().any(|s| far(&(s.x, s.y)) < 1.) { continue; }
+            // One that mends likes to lie by what it mends with.
+            let near = f.things.iter().filter(|t| wants.is_some() && heap_of(t.kind) == wants).map(|t| far(&(t.x, t.y))).fold(9., f32::min);
+            let score = rng.unit() * 3. - if wants.is_some() { near } else { 0. };
+            if best.is_none_or(|b| score > b.2) { best = Some((cx, cy, score)); }
+        } }
+        let Some((x, y, _)) = best else { return false };
+        full.push(id);
+        // In its very place in the list, too: others are known by theirs.
+        let stead = self.mobs.iter().position(|m| m.kind == MobKind::Bonehand && m.room == id as i32);
+        self.spawn(kind, x, y);
+        let mut m = self.mobs.pop().expect("just made");
+        // It has been drinking whatever there is where it lives.
+        if anatomy(m.figure()).drinks { self.being_steeped(&mut m, match biome { Biome::Timber | Biome::Ember => Stuff::Oil, Biome::Moss | Biome::Bone => Stuff::Bile, _ => Stuff::Water }); }
+        match stead { Some(k) => self.mobs[k] = m, None => self.mobs.push(m) }
+        true
     }
     /// All of it is this, from the start.
     pub(crate) fn being_steeped(&self, m: &mut Mob, stuff: Stuff) {

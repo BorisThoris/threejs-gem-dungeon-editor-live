@@ -217,6 +217,14 @@ pub enum Ev {
     Ratchet,
     /// A slime.
     Slosh,
+    /// Slag that walks. This and the next three as the three before.
+    Seethe,
+    /// Crystal that walks.
+    Shiver,
+    /// What has roots.
+    Rustle,
+    /// What was a crate.
+    Clatter,
     Notice,
 }
 

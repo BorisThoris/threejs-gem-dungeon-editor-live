@@ -28,9 +28,17 @@ pub struct Anatomy { pub organs: &'static [Organ], /// What runs out of it where
     /// Seconds a charge stops its works for.
     pub shorts: f32,
     /// It is made of whatever it has last crossed: what runs in it is what it is.
-    pub drinks: bool }
+    pub drinks: bool,
+    /// What runs in it is what it is made of, and goes hard wherever `MEETINGS` says so: it is stiff there until it is hot again.
+    pub sets: bool,
+    /// It grows plates, of what its plates are made of, out of loose ether.
+    pub plates: bool,
+    /// It stands where it stands. This grows out from it, and it feels and holds whoever is in that.
+    pub roots: Option<Stuff>,
+    /// Asleep, it is one of these to look at.
+    pub shams: Option<Figure> }
 /// Nothing out of the ordinary.
-const PLAIN: Anatomy = Anatomy { organs: &[], bleeds: None, straps: 0., hard: false, mends: None, runs_on: 0., shorts: 0., drinks: false };
+const PLAIN: Anatomy = Anatomy { organs: &[], bleeds: None, straps: 0., hard: false, mends: None, runs_on: 0., shorts: 0., drinks: false, sets: false, plates: false, roots: None, shams: None };
 
 const fn organ(can: Can, of: &'static [Zone], none: f32, full: f32) -> Organ { Organ { can, of, none, full } }
 const EYES: Organ = organ(Can::See, &[Zone::Head], 0.25, 0.7);
@@ -53,6 +61,10 @@ pub fn anatomy(f: Figure) -> &'static Anatomy {
         Clockwork => const { &Anatomy { organs: &[EYES, LEGS, HAND, TOOL, ARMS], bleeds: Some(Stuff::Oil), runs_on: 220., shorts: 3.5, ..PLAIN } },
         Slime => const { &Anatomy { organs: &[EYES], bleeds: Some(Stuff::Water), drinks: true, ..PLAIN } },
         Gob => const { &Anatomy { organs: &[], bleeds: Some(Stuff::Water), drinks: true, ..PLAIN } },
+        Cinder => const { &Anatomy { organs: &[EYES, LEGS, FISTS], bleeds: Some(Stuff::Slag), sets: true, ..PLAIN } },
+        Prism => const { &Anatomy { organs: &[EYES, LEGS, FISTS], plates: true, ..PLAIN } },
+        Briar => const { &Anatomy { organs: &[EYES, FISTS], roots: Some(Stuff::Creeper), ..PLAIN } },
+        Mimic => const { &Anatomy { organs: &[EYES, LEGS], bleeds: Some(Stuff::Blood), mends: Some(Stuff::Wood), shams: Some(Figure::Crate), ..PLAIN } },
         _ => const { &PLAIN },
     }
 }
