@@ -221,7 +221,7 @@ fn a_wasted_bomb_is_not_the_end() {
     let (x, y) = w.floor.exit;
     put(&mut w, x, y);
     step(&mut w, Input::default());
-    let slot = w.player.items.iter().position(|i| *i == Item::Bomb).unwrap() as u8 + 1;
+    let slot = w.player.find(Item::Bomb).unwrap() as u8 + 1;
     step(&mut w, Input { slot, ..Default::default() });
     assert_eq!(w.powder(), None, "it is lit");
     wait(&mut w, BOMB_FUSE + 0.1);
@@ -414,7 +414,7 @@ fn leaves(w: &mut World, toll_first: bool) -> Result<(), String> {
         // The toll first: nobody stays on one knee for as long as it takes to find it.
         let short = matches!(w.door_terms(), Terms::Short { .. });
         let did = if short && (toll_first || !w.stair_kept()) { gem(w).is_some_and(|i| works(w, i)) } else if w.stair_kept() {
-            if let Some(k) = w.player.items.iter().position(|i| *i == Item::Bomb) {
+            if let Some(k) = w.player.find(Item::Bomb) {
                 let m = w.mobs.iter().find(|m| m.kind == MobKind::Keeper).map(|m| (m.x, m.y)).unwrap();
                 let there = walk_to(w, m, 2.);
                 step(w, Input { slot: k as u8 + 1, ..Default::default() });
@@ -508,7 +508,7 @@ fn the_bot_gets_out_of_wrecked_floors_too() {
             if w.phase != Phase::Play || w.depth != depth { break; }
             w.mobs.retain(|m| m.kind == MobKind::Keeper);
             // It only knows the first nine places in a satchel; a person can turn theirs out.
-            if let Some(k) = w.player.items.iter().position(|i| *i == Item::Bomb) { w.swap(k, 0); }
+            if let Some(k) = w.player.find(Item::Bomb) { w.swap(k, 0); }
             let i = bot.play(&w);
             step(&mut w, i);
             w.events.clear();

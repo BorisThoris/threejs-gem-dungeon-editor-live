@@ -44,7 +44,7 @@ fn no_wall_that_falls_is_a_way_past_anything() {
         if let Err(e) = f.audit() { panic!("{at}: {e}"); }
         // Whatever is behind a lock or a hidden wall is behind it still...
         let tiles = |d: &Door| d.tiles().map(|(x, y)| (y * f.w + x) as usize);
-        let gates: Vec<usize> = f.doors.iter().filter(|d| d.kind != DoorKind::Door).flat_map(tiles).collect();
+        let gates: Vec<usize> = f.doors.iter().filter(|d| !matches!(d.kind, DoorKind::Door | DoorKind::Arch)).flat_map(tiles).collect();
         let (a, b) = (walk(&was, f.start, |i| gates.contains(&i)), walk(&f, f.start, |i| gates.contains(&i)));
         for i in 0..a.len() { assert!(a[i] == b[i] || was.tiles[i] == Tile::Wall, "{},{} is behind something, and a wall lets you round it; {at}", i as i32 % f.w, i as i32 / f.w); }
         // ...and a room whose doors can drop is as shut as it was when they do.
@@ -161,6 +161,15 @@ fn nothing_else_ever_opens() {
             if k % 8 == 0 { w.player.lives = 9; w.player.gems = 0; w.step(&Input::default()); w.events.clear(); }
         }
         for i in 0..was.len() { assert!(w.floor.tiles[i] == was[i] || weak.contains(&i) || hollow.contains(&i), "seed {n}: {i} opened"); }
+        // Those that had too little of it get theirs from right beside them.
+        for _ in 0..4 { for i in weak.iter().map(|i| *i as i32) { for j in [i - 1, i + 1, i - w.floor.w, i + w.floor.w] {
+            if w.floor.tiles[i as usize].open() || !w.floor.tiles[j as usize].open() { continue; }
+            let b = w.floor.add_thing(ThingKind::Bomb, (j % w.floor.w) as f32 + 0.5, (j / w.floor.w) as f32 + 0.5, 0);
+            (b.on, b.t) = (true, 0.01);
+            w.player.lives = 9;
+            w.step(&Input::default());
+        } } }
+        for i in 0..was.len() { assert!(w.floor.tiles[i] == was[i] || weak.contains(&i) || hollow.contains(&i), "seed {n}: {i} opened"); }
         assert!(weak.iter().all(|i| w.floor.tiles[*i].open()), "and every one of those can");
         w.audit().unwrap();
     }
@@ -180,6 +189,9 @@ fn fell(w: &mut World) -> usize {
 /// As `go`, with whoever is there left there; stops when a pillar gives.
 fn go_with(w: &mut World, i: &Input, s: f32) { for _ in 0..(s * 60.) as u32 { w.step(i); if saw(w, Ev::PillarGives) { return; } } }
 
+/// Whichever comes down before all the others.
+fn first(w: &World) -> gem_core::building::Fall { *w.building.falls.iter().min_by(|a, b| a.at.total_cmp(&b.at)).unwrap() }
+
 #[test]
 fn a_pillar_warns_and_then_brings_the_roof_down() {
     // Whoever walks away when it warns is not under it.
@@ -189,10 +201,18 @@ fn a_pillar_warns_and_then_brings_the_roof_down() {
         let blows = fell(&mut w);
         assert!((6..=16).contains(&blows), "{blows} blows with a sword");
         let (lives, had) = (w.player.lives, w.time);
-        assert!(!w.floor.things[i].gone, "it stands while it warns");
+        assert!(w.floor.things[i].gone, "it is down, and the roof has that much more to bear");
+        // It takes a moment until all of the roof has felt that.
+        while w.building.falls.is_empty() { w.step(&Input::default()); }
+        let had = had.max(w.time);
+        let f = first(&w);
+        if stay { (w.player.x, w.player.y) = (f.x, f.y); }
         while !saw(&w, Ev::RoofFall) { w.step(&Input { aim: Some(std::f32::consts::PI), mx: if stay { 0. } else { -1. }, ..Default::default() }); }
-        assert!((w.time - had - ROOF_WARNS).abs() < 0.1);
+        let warned = w.time - had;
+        assert!((ROOF_WARNS - 0.05..=ROOF_WARNS + 2.6).contains(&warned), "{warned} s");
         assert_eq!(w.player.lives, lives - stay as i32, "stay: {stay}");
+        assert!(f.at - w.time < 2.6 && w.floor.ceil_at(f.x, f.y) > w.floor.ceil_at(3.5, 10.5) + 0.5, "there is a hole over it");
+        go(&mut w, &Input::default(), 6.);
         assert!(w.floor.things[i].gone && w.floor.flags[w.floor.idx(8.5, 7.5)] & SOLID == 0 && w.building.falls.is_empty());
         w.step(&Input::default());
         w.audit().unwrap();
@@ -214,10 +234,11 @@ fn a_roof_falls_on_whoever_is_under_it() {
     let b = w.floor.add_thing(ThingKind::Bomb, 7.5, 7.5, 0);
     (b.on, b.t) = (true, 0.01);
     w.mobs[0].x = 12.;
-    w.step(&Input::default());
+    for _ in 0..3 { w.step(&Input::default()); }
     assert!(saw(&w, Ev::PillarGives));
-    w.mobs[0].x = 9.6;
-    while !saw(&w, Ev::RoofFall) { w.step(&Input::default()); for m in &mut w.mobs { m.set(Mode::Sleep); } }
+    while w.building.falls.is_empty() { w.step(&Input::default()); for m in &mut w.mobs { m.set(Mode::Sleep); } }
+    // Under whichever is the next to come.
+    while !saw(&w, Ev::RoofFall) { if !w.building.falls.is_empty() { let f = first(&w); (w.mobs[0].x, w.mobs[0].y) = (f.x, f.y); } w.step(&Input::default()); for m in &mut w.mobs { m.set(Mode::Sleep); } }
     assert!(w.mobs[0].hp < hp[0] || w.mobs[0].mode == Mode::Dead, "{:?}", w.mobs[0]);
     assert_eq!(w.mobs[1].hp, hp[1], "and nobody else");
 }
@@ -272,7 +293,7 @@ fn a_door_falls_in_and_stays_that_way() {
 fn a_door_burns_through() {
     let mut w = World::lab_door(3, Biome::Timber);
     let i = door_ahead(&w);
-    let c = w.floor.doors[i].tiles()[0];
+    let c = w.floor.doors[i].tiles().next().unwrap();
     // Too far off to raise it.
     (w.player.x, w.player.y) = w.floor.start;
     w.lab_light(c.0 as f32 + 0.5, c.1 as f32 + 0.5);
@@ -283,7 +304,7 @@ fn a_door_burns_through() {
     // Iron does not.
     let mut w = World::lab_door(3, Biome::Ember);
     let i = door_ahead(&w);
-    let c = w.floor.doors[i].tiles()[0];
+    let c = w.floor.doors[i].tiles().next().unwrap();
     (w.player.x, w.player.y) = w.floor.start;
     w.lab_light(c.0 as f32 + 0.5, c.1 as f32 + 0.5);
     go(&mut w, &Input::default(), 16.);
@@ -299,7 +320,7 @@ fn a_broken_door_can_still_be_barred_and_grated() {
         // Blows on the vault's door and on hidden walls: they are none the worse.
         for i in 0..w.floor.doors.len() {
             let d = w.floor.doors[i].clone();
-            if d.kind == DoorKind::Door { continue; }
+            if matches!(d.kind, DoorKind::Door | DoorKind::Arch) { continue; }
             let c = d.center();
             for k in [-1.9, 1.9f32] {
                 let p = if d.across { (c.0 + k, c.1 - 0.5) } else { (c.0 - 0.5, c.1 + k) };
