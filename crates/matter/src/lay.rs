@@ -4,6 +4,7 @@
 //!
 //! A wall is laid in blocks of `BLOCK` grains each way, in the world's own height, and a joint lies on every border of a block:
 //! smaller stones divide a block, and two that lie side by side may be one stone to look at, with a hairline where they meet.
+//! Dressed stone (`stone.rs`) has a joint on every border of a course, but none that shows where a block ends along it.
 
 use crate::palette::*;
 use crate::{GRAIN, Stuff};
@@ -11,6 +12,7 @@ use std::sync::OnceLock;
 
 mod flats;
 mod looks;
+mod stone;
 
 /// Grains along the side of a block.
 pub const BLOCK: i32 = 12;
@@ -187,7 +189,6 @@ fn pier(block: i32) -> bool { (block.rem_euclid(ROUND / BLOCK) & 7) >> 1 == 1 }
 const BAND: i32 = 7;
 const PLINTH: i32 = 2;
 
-fn ashlar(u: i32, v: i32) -> Cut { cut(u, v, 0) }
 /// `how`: 0 with piers, a string and a plinth; 1 without; 2 of rounded stones that were never cut.
 fn cut(u: i32, v: i32, how: i32) -> Cut {
     let (b, c) = (u.div_euclid(BLOCK), v.div_euclid(BLOCK));
@@ -225,32 +226,6 @@ fn cut(u: i32, v: i32, how: i32) -> Cut {
     Cut { stone: id + part, edge, hair: wide > BLOCK && x == BLOCK, out, up }
 }
 
-/// What a mason did to the face beyond dressing it: a string course on teeth, and slots down the piers. It is as deep as the
-/// face, and the stones it is cut in are those behind it.
-fn carved(u: i32, v: i32) -> Option<Bit> {
-    let (c, y, x) = (v.div_euclid(BLOCK), v.rem_euclid(BLOCK), u.rem_euclid(BLOCK));
-    let stone = ashlar(u, v).stone;
-    let own = |k: i32| dice(u.rem_euclid(ROUND) / 6, k, 71) - 0.5;
-    let wear = noise(u, v, 30, 60, 72) - 0.5;
-    if y == 0 { return None; }
-    let cut = |high: f32, tone: f32| Some(Bit { of: Of::Stone, stone, high, tone });
-    if c == BAND {
-        if x == 0 { return None; }
-        let out = if pier(u.div_euclid(BLOCK)) { 3. } else { 0. };
-        // Teeth two to a block, a grain shorter than the gap under the string is high.
-        let t = x % 6;
-        return match y { 11 => cut(out + 7.4, 1.3 + wear * 0.6), 9..=10 => cut(out + 7., 0.5 + wear * 0.6), 8 => cut(out + 3., -1.),
-            2..=7 if (1..=4).contains(&t) && dice(u.rem_euclid(ROUND) / 6, 0, 73) > 0.05 => cut(out + if t == 1 || t == 4 { 4.4 } else { 5. }, own(1) * 0.8 + 0.2), 2..=7 => cut(out + 0.6, -1.5), _ => cut(out + 0.4, -0.7 + wear) };
-    }
-    // From over the foot to under the teeth.
-    if pier(u.div_euclid(BLOCK)) && (PLINTH + 1..BAND).contains(&c) {
-        let across = u.rem_euclid(2 * BLOCK);
-        let (from, to) = ((PLINTH + 1) * BLOCK + 4, BAND * BLOCK - 5);
-        if (7..=17).contains(&across) && (from..to).contains(&v) { return cut(0.6, -0.9 + wear * 1.2 - if across == BLOCK { 0.5 } else { 0. }); }
-    }
-    None
-}
-
 fn bit(side: Side, look: usize, u: i32, v: i32, deep: Deep) -> Bit {
     match side {
         Side::Wall => {}
@@ -260,29 +235,8 @@ fn bit(side: Side, look: usize, u: i32, v: i32, deep: Deep) -> Bit {
     }
     if look != 1 { return if deep == Deep::Face { looks::face(look, u, v) } else { looks::behind(look, u, v, deep) }; }
     match deep {
-        Deep::Face => {
-            if let Some(b) = carved(u, v) { return b; }
-            let s = ashlar(u, v);
-            let rnd = |k: u32| dice(s.stone as i32, 0, 40 + k);
-            let wear = noise(u, v, 14, 14, 9) - 0.5;
-            if s.edge <= 0 { return Bit { of: Of::Mortar, stone: 0, high: s.out - 0.4 * dice(u.rem_euclid(ROUND), v.rem_euclid(ROUND), 8), tone: wear * 0.6 - 0.5 }; }
-            // Thin cracks, on some of the wall; and pits.
-            let crack = (noise(u, v, 13, 17, 21) + 0.35 * noise(u, v, 40, 46, 22) - 0.67).abs() < 0.016 && noise(u, v, 7, 9, 23) < 0.34;
-            let pit = noise(u, v, 64, 64, 24) > 0.87;
-            let lean = ((u.rem_euclid(BLOCK) - 6) as f32 * (rnd(1) - 0.5) + (v.rem_euclid(BLOCK) - 6) as f32 * (rnd(2) - 0.5)) * 0.07;
-            let speck = match dice(u.rem_euclid(ROUND), v.rem_euclid(ROUND), 25) { k if k > 0.985 => -0.9, k if k < 0.012 => 0.8, _ => 0. };
-            // Dirt climbs the foot, and its upper edge is worn light.
-            let under = if v.div_euclid(BLOCK) == PLINTH { v.rem_euclid(BLOCK) as f32 * 0.12 - 1. } else { 0. };
-            let down = if crack { 1.3 } else if pit { 0.8 } else { 0. };
-            Bit { of: Of::Stone, stone: s.stone, high: s.out + if s.edge == 1 { 1.3 } else { 2.2 } + lean - down, tone: s.up + (rnd(3) - 0.5) * 1.2 + wear * 1.1 + speck + under - down * 0.7 - if s.hair { 0.8 } else { 0. } }
-        }
-        Deep::Body => {
-            let s = ashlar(u, v);
-            if s.edge <= 0 { return Bit { of: Of::Mortar, stone: 0, high: -0.6, tone: noise(u, v, 60, 60, 31) - 0.7 }; }
-            // Broken along facets.
-            let facet = (noise(u, v, 38, 44, 32) * 5.).floor() / 5.;
-            Bit { of: Of::Stone, stone: s.stone, high: facet * 2.6, tone: (dice(s.stone as i32, 0, 43) - 0.5) * 0.7 + (facet - 0.4) * 1.4 }
-        }
+        Deep::Face => stone::face(u, v),
+        Deep::Body => stone::body(u, v),
         _ => fill(u, v, deep),
     }
 }
@@ -327,6 +281,7 @@ fn heap(u: i32, v: i32, nx: i32, ny: i32, seed: u32) -> (u16, f32) {
 /// Works a page out: first what lies where, then the light and dark that come of what stands next to what.
 fn make(side: Side, look: usize, deep: Deep) -> Page {
     let n = ROUND as usize;
+    let cast = (side, look, deep) == (Side::Wall, 1, Deep::Face);
     let bits: Vec<Bit> = (0..n * n).map(|i| bit(side, look, (i % n) as i32, (i / n) as i32, deep)).collect();
     let at = |u: i32, v: i32| &bits[(v.rem_euclid(ROUND) * ROUND + u.rem_euclid(ROUND)) as usize];
     let mut steps: Vec<i32> = Vec::with_capacity(n * n);
@@ -341,8 +296,10 @@ fn make(side: Side, look: usize, deep: Deep) -> Page {
         let lean = [x / long, y / long, 1. / long];
         // What lies deeper than all about it is dark. More counts from above, where the light is.
         let sunk: f32 = [(-1, 0), (1, 0), (0, -1), (0, 1), (-3, -3), (3, -3), (-3, 3), (3, 3), (0, 5)].iter().map(|&(a, c)| (at(u + a, v + c).high - b.high).clamp(-1., 6.)).sum::<f32>() / 9.;
+        // Light comes from above and the left, so what stands out throws its shade below and to the right.
+        let shade = if cast { (at(u - 1, v).high.max(at(u, v + 1).high).max(at(u - 1, v + 1).high) - b.high - 0.9).clamp(0., 2.) } else { 0. };
         let lip = lean[0] * -0.45 + lean[1] * 0.75;
-        let light = b.tone + b.of.mat(deep).bias + 1.5 + lip * 1.35 - sunk * 0.45 + b.high.min(10.) * 0.02;
+        let light = b.tone + b.of.mat(deep).bias + 1.5 + lip * 1.35 - sunk * 0.45 - shade * 0.5 + b.high.min(10.) * 0.02;
         steps.push(((light * 2.).round() as i32).clamp(0, top(b)));
         leans.push(lean);
     }
@@ -376,19 +333,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_joint_lies_on_every_border_of_a_block() {
-        // Whatever comes out of a wall as a block has to be one to look at, all round, as deep as its stones go.
+    fn a_joint_lies_on_every_border_of_a_course() {
         for deep in [Deep::Face, Deep::Body] { for v in 0..ROUND { for u in 0..ROUND {
             let g = page(1, deep).at(u, v);
-            if v % BLOCK == 0 { assert_eq!(g.of, Of::Mortar, "{deep:?} {u} {v}"); }
-            if u % BLOCK == 0 && g.of != Of::Mortar { assert!(ashlar(u, v).hair, "{deep:?} {u} {v}"); }
+            // The stones of a pier are two courses high.
+            if v % BLOCK == 0 && !stone::block(u, v).pier { assert_eq!(g.of, Of::Mortar, "{deep:?} {u} {v}"); }
         } } }
     }
     #[test]
-    fn no_stone_is_in_two_courses() {
+    fn no_stone_but_a_piers_is_in_two_courses() {
         let mut seen = std::collections::HashMap::new();
-        for v in 0..ROUND { for u in 0..ROUND { let g = page(1, Deep::Face).at(u, v); if g.stone > 0 { assert_eq!(*seen.entry(g.stone).or_insert(v / BLOCK), v / BLOCK); } } }
-        assert!(seen.len() > 128, "{} stones", seen.len());
+        for v in 0..ROUND { for u in 0..ROUND { let g = page(1, Deep::Face).at(u, v); if g.stone > 0 && !stone::block(u, v).pier { assert_eq!(*seen.entry(g.stone).or_insert(v / BLOCK), v / BLOCK); } } }
+        // More than if every one were as long as they come: sixteen courses of two stretches of 62 to 72 grains, at 36 a stone.
+        assert!(seen.len() > 64, "{} stones", seen.len());
     }
     #[test]
     fn behind_the_face_are_its_stones_then_rubble_then_earth() {
