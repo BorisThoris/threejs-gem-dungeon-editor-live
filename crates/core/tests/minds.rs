@@ -56,9 +56,9 @@ fn warden(weapon: Weapon, pitch: f32) -> (u32, i32) {
 fn a_husk_as_it_rises() {
     for clad in [false, true] { for seed in 0..3 {
         let mut w = risen(clad, seed);
-        for t in 0..6 {
-            let Some(m) = w.mobs.iter().find(|m| m.kind == MobKind::Husk) else { println!("none"); break };
-                for _ in 0..60 { w.player.lives = 9; w.step(&Input { aim: Some(UP), ..Default::default() }); }
+        for _ in 0..6 {
+            if !w.mobs.iter().any(|m| m.kind == MobKind::Husk) { println!("none"); break }
+            for _ in 0..60 { w.player.lives = 9; w.step(&Input { aim: Some(UP), ..Default::default() }); }
         }
     } }
 }

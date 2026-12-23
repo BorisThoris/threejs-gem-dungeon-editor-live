@@ -125,6 +125,7 @@ impl Reel {
 ///     open (the nearest gate, in a room that has one) | hollow X Y R (the floor goes down there) | lamp X Y WX WY (and the cleat on a wall that holds it) | post X Y | boards X Y
 ///     roll NAME (films from here on) | rest (stops filming, for setting up; `roll` goes on with the same film)
 ///     move X Y to X Y P S (walks and turns there in S seconds, P the pitch) | panel [off] | lens Stuff|Zone|Heat|Bonds|Worn|Hangs|Carries|Wet|Owner|Off | shot NAME
+///     cost N (what a picture from here costs the card, over N readings)
 ///     page Paint|SetDown|Harm|Why|Bank|Scene|Cost [ROW TO] (the workbench, and one row of it turned to this; an underscore is a space) | do (what the page does, where you look) | back | stop | go (the lab's clock) | bring (the scene last kept, out of its line of text)
 ///     first SEED (the first floor of a first descent, before the plates that lie there)
 ///     device Keyboard|Pad|Touch (what the prompts speak of, and what is drawn for fingers) | use | press up|down|left|right|accept|back|bag (in a menu)
@@ -244,6 +245,20 @@ fn lab(s: &mut Studio, dir: &str) {
             "back" => { s.game.tool(gem_ui::Tool::Back); secs = 0.02; }
             "stop" | "go" => { if s.game.held() != (w[0] == "stop") { s.game.tool(gem_ui::Tool::Hold); } secs = 0.02; }
             "ether" => { world.player.ether = 90.; world.player.charges = 0; }
+            // The card's clock is read only now and then, so it goes on until it has been read that often.
+            "cost" => {
+                let ms = |s: &Studio| s.gfx.info().split(", gpu ").nth(1).and_then(|t| t.split(' ').next()?.parse::<f32>().ok()).expect("a card that tells the time");
+                let (mut all, mut last) = (vec![], ms(s));
+                for _ in 0..n(1) as usize * 60 {
+                    s.play(1. / 60., Press::default(), Input::default());
+                    s.gfx.read_pixels();
+                    if ms(s) != last { last = ms(s); all.push(last); }
+                    if all.len() >= n(1) as usize { break; }
+                }
+                all.sort_by(f32::total_cmp);
+                assert!(!all.is_empty(), "the card told no time");
+                println!("cost: gpu median {:.3} ms, slowest tenth from {:.3} ms, of {} frames", all[all.len() / 2], all[all.len() * 9 / 10], all.len());
+            }
             "shot" => { s.play(1. / 60., Press::default(), input); s.save(&format!("{dir}/{}.png", w[1])); }
             _ => panic!("no such thing to do: {line:?}"),
         }
