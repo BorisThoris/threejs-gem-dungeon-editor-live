@@ -1,6 +1,8 @@
 //! A run as it stands, to the last bit, in one line of text:
 //!
-//!     gem2 <shape> <checksum> <the world, packed> <the `gem1` line of the floor's start>
+//! ```text
+//! gem2 <shape> <checksum> <the world, packed> <the `gem1` line of the floor's start>
+//! ```
 //!
 //! The shape is a number out of the names of everything in a world (see `pack`), the checksum one out of all the rest of the
 //! line. A line with anything wrong with it is no save at all. One that is right, but written by a build whose world has another

@@ -1,9 +1,11 @@
 //! Whatever is in a World as bytes, and back: to the last bit, or not at all. A type is written by naming every field it has,
 //! next to where it is declared:
 //!
-//!     pack!(Fire { x, y, heat, fuel });
-//!     pack!(Pools { w, h, cells, next } anew { rev: 0, of: vec![] });
-//!     pack!(Lost { id, figure, parts } body { body: Some(*figure) });
+//! ```text
+//! pack!(Fire { x, y, heat, fuel });
+//! pack!(Pools { w, h, cells, next } anew { rev: 0, of: vec![] });
+//! pack!(Lost { id, figure, parts } body { body: Some(*figure) });
+//! ```
 //!
 //! What follows `anew` is not written, and is made again: say there how, and in a comment why that loses nothing. A field in
 //! neither list does not compile, so nobody can add one to the world and forget the save. `pack_enum!` does the same for the
