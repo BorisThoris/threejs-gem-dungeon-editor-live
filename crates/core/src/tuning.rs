@@ -725,6 +725,11 @@ pub mod senses {
     pub const GROAN_HEARD: f32 = 8.;
     pub const GROANS_FROM: f32 = 0.3;
     pub const GROAN_APART: (f32, f32) = (7., 1.4);
+    /// Seconds until what stands is used to its load and still; how much more has to be asked of it to wake it; and of how many
+    /// that is known.
+    pub const QUIETS: f32 = 6.;
+    pub const STIRS: f32 = 0.05;
+    pub const USED_MOST: usize = 64;
 }
 
 /// What grows. Depths are 0 to 1, times in seconds, distances in tiles. See `growth`.
@@ -1052,6 +1057,11 @@ pub mod masonry {
     pub const GROWS: f32 = 0.06;
     /// So much of what it bears is asked of a wall before it creaks. One with a hole in it that stands is asked less.
     pub const GROANS: f32 = 0.6;
+    /// How far gone one sounds that stands, at the most.
+    pub const MURMURS: f32 = 0.7;
+    /// Walls so near each other, in tiles, groan with one voice, and so many seconds apart at the least.
+    pub const TOGETHER: f32 = 2.5;
+    pub const SAYS: f32 = 1.5;
     /// What cuts a block through, in what a grain of its stuff costs an edge: wood is sooner cut than broken, stone never.
     pub const CUTS: f32 = 1.55;
     /// How high over the ground flames eat a wall; how much of a block of what burns best goes in a second; every so many steps.

@@ -132,8 +132,10 @@ fn a_bomb_blows_a_hole_and_the_pieces_lie_there() {
     assert!(open(&w, 7, 8) && w.events.iter().any(|e| e.kind == Ev::WallFall), "{} blocks left", held(&w, 7, 8));
     let far = w.lost.iter().filter(|l| l.figure == gem_matter::Figure::Block && l.at.0 > 7.6).count();
     assert!(far >= 2, "away from the blast: {:?}", w.lost.iter().map(|l| l.at).collect::<Vec<_>>());
-    go(&mut w, &Input::default(), 8.);
-    assert!(w.lost.iter().all(|l| l.rests), "and it all comes to rest");
+    let mut still = None;
+    for n in 0..60 * 30 { w.step(&Input::default()); if w.floor.walls.quiet() && w.lost.iter().all(|l| l.rests) { still.get_or_insert(n as f32 / 60.); } else { still = None; } }
+    println!("all of it at rest after {still:?} s");
+    assert!(still.is_some_and(|s| s < 15.), "and it all comes to rest: {still:?}, {:?}", w.lost.iter().filter(|l| !l.rests).map(|l| (l.figure, l.at, l.v)).collect::<Vec<_>>());
     assert!(w.floor.reachable(true)[w.floor.idx(7.5, 8.5)]);
     w.audit().unwrap();
 }
@@ -419,6 +421,9 @@ fn fire_goes_through_timber() {
 fn a_wall_says_so_before_it_drops_on_anybody() {
     let mut w = World::lab_walls(5, Biome::Stone, 1);
     for y in 8..=10 { w.lab_blocks_out(7, y, -1., 1.9); }
+    // On a heap it would go to dust, which hurts nobody.
+    w.step(&Input::default());
+    for _ in 0..20 { w.step(&Input::default()); w.lost.clear(); }
     let (mut told, mut hit, mut signs) = (None, None, 0);
     for _ in 0..60 * 12 {
         // Right under it, and in no hurry.
@@ -433,7 +438,7 @@ fn a_wall_says_so_before_it_drops_on_anybody() {
     println!("told at {told:?}, hit at {hit:?}, {signs} groans, lives {}", w.player.lives);
     let (told, hit) = (told.unwrap(), hit.expect("it did come down"));
     assert!(hit - told >= 0.8, "{} s", hit - told);
-    assert!(signs >= 2, "it goes on saying so");
+    assert!((2..=12).contains(&signs), "it goes on saying so, and does not babble: {signs}");
     assert_eq!(w.player.lives, 8, "one fall, one heart");
 }
 
@@ -450,4 +455,23 @@ fn what_you_knock_out_yourself_does_not_hurt() {
         if open(&w, 7, 8) { return; }
     }
     panic!("not through");
+}
+
+/// A wall with a hole in it that will stand complains, less and less, and is still; until something more is asked of it.
+#[test]
+fn a_wall_that_stands_falls_quiet() {
+    let mut w = World::lab_walls(5, Biome::Stone, 1);
+    let said = |w: &mut World, s: f32| { let mut at = vec![]; for _ in 0..(s * 60.) as u32 { w.events.clear(); w.player.lives = 9; w.step(&Input::default()); at.extend(w.events.iter().filter(|e| e.kind == Ev::Groan).map(|_| w.time)); } at };
+    w.lab_blocks_out(7, 8, -1., 1.9);
+    let first = said(&mut w, 15.);
+    let then = said(&mut w, 30.);
+    println!("one tile: {first:?}, then {then:?}; {:?}", w.floor.walls.at(7, 8).map(|b| b.hangs()));
+    assert!(held(&w, 7, 8) > 0, "it stands");
+    assert!(first.len() <= 5 && then.is_empty());
+    w.lab_blocks_out(7, 9, -1., 1.9);
+    w.lab_blocks_out(7, 10, -1., 1.9);
+    let more = said(&mut w, 15.);
+    let end = said(&mut w, 30.);
+    println!("three tiles: {more:?}, then {end:?}; left {} {} {}", held(&w, 7, 8), held(&w, 7, 9), held(&w, 7, 10));
+    assert!(!more.is_empty() && more.len() <= 12 && end.is_empty());
 }
