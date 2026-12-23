@@ -25,6 +25,8 @@ pub const LINEN: Ramp = &[0x302d3a, 0x565266, 0x86808c, 0xb8b0a6, 0xe0d8c0, 0xf8
 pub const SKIN: Ramp = &[0x3a232b, 0x7a4138, 0xb06d4c, 0xdca06f, 0xf5cf9a];
 pub const FIRE: Ramp = &[0x7f2431, 0xc9361f, 0xf0701f, 0xffae3b, 0xffe38a, 0xfffbe0];
 pub const GEM: Ramp = &[0x183744, 0x127d92, 0x2cc3cc, 0x86efe0, 0xeafff2];
+/// Stone that falls upwards: the sky before sunrise.
+pub const DAWN: Ramp = &[0x432d5e, 0x65467c, 0x92699a, 0xcf9db4, 0xf8f0d2];
 /// The substance itself. Its light is nobody else's but the gems'.
 pub const ETHER: Ramp = &[0x183744, 0x127d92, 0x2cc3cc, 0x78f0dc, 0xeafff2];
 pub const BLACK: Ramp = &[0x0f0c16, 0x0f0c16, 0x15121b, 0x1a1922];
@@ -76,6 +78,6 @@ pub fn stuff_of(r: Ramp) -> Option<Stuff> {
     use Stuff::*;
     let is = |of: &[Ramp]| of.contains(&r);
     if is(&[BONE]) { Some(Bone) } else if is(&[IRON, DARK_IRON, RUST]) { Some(Iron) } else if is(&[STONE]) { Some(Stone) } else if is(&[WOOD]) { Some(Wood) }
-    else if is(&[SKIN, MOSS]) { Some(Flesh) } else if is(&[GOLD]) { Some(Gold) } else if is(&[GEM]) { Some(Gem) } else if is(&[ETHER]) { Some(Ether) } else if is(&[FIRE]) { Some(Ember) }
+    else if is(&[SKIN, MOSS]) { Some(Flesh) } else if is(&[GOLD]) { Some(Gold) } else if is(&[GEM]) { Some(Gem) } else if is(&[ETHER]) { Some(Ether) } else if is(&[DAWN]) { Some(Lightstone) } else if is(&[FIRE]) { Some(Ember) }
     else if is(&[BLACK]) { None } else { Some(Cloth) }
 }

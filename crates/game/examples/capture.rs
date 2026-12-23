@@ -215,6 +215,10 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "light" => world.lab_light(n(1), n(2)),
             "bomb" => world.lab_bomb(n(1), n(2)),
             "pillar" => { world.lab_pillar(n(1), n(2)); }
+            "moor" => { world.moor(n(1), n(2), n(3)); }
+            "unchain" => world.lab_unchain(n(1) as usize),
+            "piece" => { let f = *gem_matter::Figure::ALL.iter().find(|f| format!("{f:?}") == w[1]).unwrap_or_else(|| panic!("no figure called {}", w[1])); world.lab_piece(f, n(2), n(3), n(4)); }
+            "seam" => { let k = world.floor.add_thing(gem_core::map::ThingKind::Ore, n(1), n(2), n(3) as i32).id; world.floor.things[k].face = n(4); }
             "cap" => { world.lab_cap(n(1), n(2)); }
             "open" => { let (x, y) = (world.player.x, world.player.y); let i = world.floor.things.iter().filter(|t| t.kind == gem_core::map::ThingKind::Sluice).min_by(|a, b| (a.x - x).hypot(a.y - y).total_cmp(&(b.x - x).hypot(b.y - y))).expect("a gate").id; world.lab_open(i); }
             "hollow" => world.lab_hollow(n(1), n(2), n(3) as i32),

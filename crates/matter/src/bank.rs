@@ -90,8 +90,8 @@ const fn dry(name: &'static str, edge: f32, ball: f32, tinder: f32, gloss: u8) -
 const fn wet(name: &'static str, tinder: f32, gloss: u8, glow: u8, flow: Flow) -> Row { Row { name, edge: 1., ball: 1., cracks: 0, tinder, gloss, glow, flow: Some(flow), warmth: PLAIN, grows: None } }
 
 impl Stuff {
-    pub const ALL: [Stuff; 22] = { use Stuff::*; [Bone, Iron, Flesh, Cloth, Wood, Stone, Gold, Gem, Ember, Ether, Ash, Water, Blood, Oil, Tallow, Slag, Bile, Ice, Creeper, Fungus,
-        Clinker, Leaf] };
+    pub const ALL: [Stuff; 23] = { use Stuff::*; [Bone, Iron, Flesh, Cloth, Wood, Stone, Gold, Gem, Ember, Ether, Ash, Water, Blood, Oil, Tallow, Slag, Bile, Ice, Creeper, Fungus,
+        Clinker, Leaf, Lightstone] };
     /// What the rules read: the row as it is written here, or as the lab would have it (`trial`).
     #[inline]
     pub fn row(self) -> &'static Row { crate::trial::row(self).unwrap_or(self.written()) }
@@ -121,6 +121,8 @@ impl Stuff {
             // Slag that has gone hard. It bears a foot, and nothing runs over it.
             Stuff::Clinker => const { &Row { edge: 9., ball: 6., ..wet("clinker", 0., 1, 0, Flow { lasts: 900., stands: 1., fuel: 0., rgb: [62, 54, 56] }) } },
             Stuff::Leaf => const { &dry("leaf", 1., 1., 0.9, 1) },
+            // Which way it falls is in what it bears: see `breaks`. For the rest it is a stone, and a soft one.
+            Stuff::Lightstone => const { &Row { cracks: 4, glow: 34, warmth: holds(0.12, 0.3), ..dry("light stone", 6., 4., 0., 3) } },
         }
     }
 }
@@ -151,6 +153,7 @@ impl Stuff {
             Stuff::Wood => const { &Hone { bite: 0.5, heft: 0.8, chips: 1.5, says: "soft, and burns long", rgb: [134, 88, 48], ..IRON } },
             Stuff::Stone => const { &Hone { heft: 1.35, chips: 0.8, blunt: true, says: "slow, and breaks plate", rgb: [112, 106, 102], ..IRON } },
             Stuff::Gem => const { &Hone { bite: 2.5, cuts: 1, chips: 1.2, shatters: true, says: "very sharp, and shatters", rgb: [96, 224, 240], ..IRON } },
+            Stuff::Lightstone => const { &Hone { bite: 0.7, heft: 0.45, chips: 1.6, says: "weighs less than nothing", rgb: [214, 178, 200], ..IRON } },
             _ => return None,
         })
     }
@@ -179,7 +182,7 @@ pub enum Meet {
     Foul,
 }
 /// The whole of the chemistry. Either order may be asked for; the answer is told from the side of the row.
-pub const MEETINGS: [(Stuff, Stuff, Meet); 24] = {
+pub const MEETINGS: [(Stuff, Stuff, Meet); 25] = {
     use Stuff::*;
     [
         (Water, Ember, Meet::Quench),
@@ -206,6 +209,7 @@ pub const MEETINGS: [(Stuff, Stuff, Meet); 24] = {
         (Oil, Blood, Meet::Float),
         (Bile, Water, Meet::Foul),
         (Blood, Water, Meet::Foul),
+        (Lightstone, Water, Meet::Temper),
     ]
 };
 /// What happens where `a` and `b` touch, and whether `a` is the one the row is about.

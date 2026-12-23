@@ -401,7 +401,9 @@ impl World {
         self.sim.stride += gone;
         let (x, y, run) = (p.x, p.y, p.sprinting);
         let hush = if mired { 0.2 } else { 1. };
-        if self.sim.stride > if run { 1.25 } else { 0.9 } {
+        // Who weighs little steps further, and hardly to be heard.
+        let step = self.step_weighs();
+        if self.sim.stride > (if run { 1.25 } else { 0.9 }) / step.sqrt() {
             self.sim.stride = 0.;
             self.emit(if wet { Ev::Splash } else { Ev::Step }, x, y, run as u8 as f32);
             self.tread_mine();
@@ -410,7 +412,7 @@ impl World {
             let gear = &self.player.gear;
             let (loud, plates) = (gear.loud(), (gear.armour() * 100.) as u64);
             if plates > 0 { self.events.push(Event { kind: Ev::Clink, x, y, n: run as u8 as f32, cells: plates, ..Default::default() }); }
-            self.noise(x, y, r * hush * loud * soft, true);
+            self.noise(x, y, r * hush * loud * soft * step, true);
         }
 
         // The lamp.

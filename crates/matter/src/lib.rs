@@ -4,6 +4,7 @@
 //! A slot belongs to one part and keeps its place in it, so a grain is at `parts[slot.part].put(slot.at)`.
 //! Nothing here depends on anything, needs a thread, or gives two answers to one question.
 
+pub mod aloft;
 pub mod anatomy;
 pub mod bank;
 pub mod breaks;
@@ -55,7 +56,9 @@ pub enum Stuff { Bone, Iron, Flesh, Cloth, Wood, Stone, Gold, Gem, Ember, Ether,
     Fungus, /// Slag that has met water: a crust that bears a foot.
     Clinker,
     /// Of what stands rooted under the sky, and grass.
-    Leaf }
+    Leaf,
+    /// Stone that falls upwards.
+    Lightstone }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 #[repr(u8)]
@@ -155,6 +158,8 @@ figures! {
     Olm Chiton
     /// What is rooted in the open, what is left of a tree, and what lies beside that: see `green`.
     Oak Pine Birch Bush Stump Log
+    /// What falls upwards, what holds it down, and how it lies in a wall: see `aloft`.
+    Boulder Chain OreLight
 }
 impl Figure {
     /// The `n`th look after this one: `Figure::Bones0.look(2)`, `Figure::DoorTimber.look(biome)`.
@@ -215,6 +220,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         OreIron | OreGold | OreCrystal => ores::build(m, f),
         Sluice | Post | Lamp | Cleat | Boards => holds::build(m, f, act, t),
         Oak | Pine | Birch | Bush | Stump | Log => green::build(m, f),
+        Boulder | Chain | OreLight => aloft::build(m, f),
         _ => props::build(m, f, act, t),
     }
 }

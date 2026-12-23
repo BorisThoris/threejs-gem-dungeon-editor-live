@@ -57,6 +57,7 @@ pub mod groan;
 pub mod why;
 pub mod watch;
 pub mod shards;
+pub mod aloft;
 
 pub use data::*;
 pub use state::*;

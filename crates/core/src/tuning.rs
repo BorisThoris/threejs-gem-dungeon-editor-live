@@ -364,6 +364,10 @@ pub mod shards {
     /// How high somebody steps without thinking of it; and seconds of leaning on it until it goes.
     pub const STEPS: f32 = 0.38;
     pub const GIVES: f32 = 1.6;
+    /// What hangs this high over the floor is over everybody's head.
+    pub const HEAD: f32 = 1.75;
+    /// A piece that weighs so little against how much there is of it stays where it is in the air.
+    pub const HANGS: f32 = 0.04;
     /// How fast a blast sends what lies next to it.
     pub const BLOWN: f32 = 5.;
     /// What weighs this much is not blown to pieces where it stands.
@@ -881,13 +885,13 @@ pub mod secrets {
     /// Oil behind a wall that fire brings down.
     pub const BURSTS: f32 = 3.;
     /// Ether in a seam of iron, of crystal and of gold, and how much of it each way of digging gets out.
-    pub const WORTH: [f32; 3] = [3., 4., 6.];
+    pub const WORTH: [f32; 4] = [3., 4., 6., 4.];
     pub const BLADE: f32 = 1.;
     pub const BALL: f32 = 0.6;
     pub const BILE: f32 = 0.5;
     pub const BOMB: f32 = 0.35;
     /// As `wet::PROP_BITE`, for iron, crystal and gold in the rock: crystal is hard and there is little of it. And for a statue.
-    pub const SEAM_BITE: [f32; 3] = [0.07, 0.2, 0.08];
+    pub const SEAM_BITE: [f32; 4] = [0.07, 0.2, 0.08, 0.1];
     pub const STATUE_BITE: f32 = 0.13;
     /// Iron lies near heat and crystal near standing water, within so many tiles. Gold lies this far along the way down, 0 to 1.
     pub const BY_HEAT: f32 = 7.;
@@ -981,4 +985,28 @@ pub mod green {
     pub const GROWN: f32 = 0.15;
     /// How readily grass hands on fire, against oil: the shortest, and what the highest has over that.
     pub const CATCHES: (f32, f32) = (0.08, 0.2);
+}
+
+pub mod aloft {
+    /// Whether any of what falls upwards is laid out in the world by itself. The rule holds either way, wherever there is any.
+    pub const LAID: bool = false;
+    /// What a person weighs with nothing in the bag, in grains of stone.
+    pub const PERSON: f32 = 1800.;
+    /// However much of it is in the bag, so much of a step is left.
+    pub const LEAST_STEP: f32 = 0.3;
+    /// How high over the ground whatever has nothing over it is out of sight and gone.
+    pub const GONE: f32 = 40.;
+    /// Tiles a second that a loose grain goes up at the most: the air holds it.
+    pub const GRAIN_RISES: f32 = 5.;
+    /// How the air holds what hardly weighs anything, for each second, where all of it falls upwards.
+    pub const AIR_HOLDS: f32 = 4.5;
+    /// How a chain pulls straight: the share of what is too long that is gone in a step; how much speed is left across it after a second;
+    /// and how much of what it is asked is a jerk, against what lies in it steadily.
+    pub const TAUT: f32 = 0.4;
+    pub const SWAYS: f32 = 0.25;
+    pub const SOON: f32 = 0.05;
+    /// Tiles a second that a chain takes out of what jerks at it in one step, at the most.
+    pub const JERK: f32 = 2.;
+    /// How far off another grain may be that a chain still finds hold on when its own is gone.
+    pub const HOLDS_ON: f32 = 0.12;
 }

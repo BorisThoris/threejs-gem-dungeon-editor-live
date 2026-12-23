@@ -37,6 +37,7 @@ impl Stuff {
             Ether => ring(Timbre::Glass, 1760., 0.3, 0.3, 0.4),
             Ash => ring(Timbre::Skin, 110., 0.04, 1., 0.1),
             Clinker => ring(Timbre::Stone, 380., 0.06, 0.8, 0.8),
+            Lightstone => ring(Timbre::Stone, 880., 0.22, 0.25, 0.8),
             Leaf => ring(Timbre::Skin, 130., 0.04, 0.9, 0.04),
             Ice => ring(Timbre::Crystal, 1150., 0.12, 0.35, 0.8),
             // What runs gives way; its splash is not a ring.

@@ -47,11 +47,11 @@ pub struct Stowed { pub thing: usize, pub what: What }
 pub struct Seam { pub thing: usize, pub left: f32 }
 /// What a seam is of, by a thing's `n`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Ore { Iron, Crystal, Gold }
+pub enum Ore { Iron, Crystal, Gold, Light }
 impl Ore {
-    pub const ALL: [Ore; 3] = [Ore::Iron, Ore::Crystal, Ore::Gold];
-    pub fn of(t: &Thing) -> Ore { Ore::ALL[t.n.clamp(0, 2) as usize] }
-    pub fn figure(self) -> Figure { [Figure::OreIron, Figure::OreCrystal, Figure::OreGold][self as usize] }
+    pub const ALL: [Ore; 4] = [Ore::Iron, Ore::Crystal, Ore::Gold, Ore::Light];
+    pub fn of(t: &Thing) -> Ore { Ore::ALL[t.n.clamp(0, 3) as usize] }
+    pub fn figure(self) -> Figure { [Figure::OreIron, Figure::OreCrystal, Figure::OreGold, Figure::OreLight][self as usize] }
 }
 
 /// Something in old ice, half out of it, on a tile of standing water. It is no thing of the floor's until the ice is gone.
@@ -152,6 +152,7 @@ pub fn hide(f: &Floor, weak: &[Weak], busy: &[usize]) -> (Vec<Hollow>, Vec<Stowe
     let turn = rng.int(0, 2) as usize;
     for k in 0..SEAMS[d] * 3 {
         if lodes.len() >= SEAMS[d] { break; }
+        // The three that every floor has. The fourth is laid nowhere yet.
         let ore = Ore::ALL[(k + turn) % 3];
         let there = |a: &&Face| {
             let (x, y) = (a.wall.0 as f32 + 0.5, a.wall.1 as f32 + 0.5);
@@ -176,6 +177,8 @@ pub fn belongs(f: &Floor, ore: Ore, x: f32, y: f32, room: usize, deepest: f32) -
         Ore::Iron => f.rooms[room].biome == Biome::Ember || f.things.iter().any(|t| t.kind == ThingKind::Forge && (t.x - x).hypot(t.y - y) < BY_HEAT),
         Ore::Crystal => { let r = BY_WATER as i32; (-r..=r).any(|b| (-r..=r).any(|a| (a as f32).hypot(b as f32) < BY_WATER && x + (a as f32) > 0. && y + (b as f32) > 0. && f.tile(x + a as f32, y + b as f32) == Tile::Water)) }
         Ore::Gold => f.depth > 1 && f.rooms[room].dist as f32 >= deepest * FAR_IN,
+        // Not in the ground here: see `tuning::aloft::LAID`.
+        Ore::Light => false,
     }
 }
 /// What there is to be had out of a seam.
