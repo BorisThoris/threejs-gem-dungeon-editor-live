@@ -174,9 +174,9 @@ impl World {
         let mut mobs = std::mem::take(&mut self.mobs);
         if let Some(m) = mobs.iter_mut().find(|m| m.kind == MobKind::Crown && m.mode != Mode::Dead) {
             let beat = self.sim.beat;
-            if beat % RUNS_EVERY == 0 { self.crown_channel(&mut b.crown); }
+            if beat.is_multiple_of(RUNS_EVERY) { self.crown_channel(&mut b.crown); }
             self.crown_draws(&mut b.crown, m);
-            if m.stoked() && beat % MENDS_EVERY == 0 && !m.body.skin.is_empty() { self.crown_mends(m); }
+            if m.stoked() && beat.is_multiple_of(MENDS_EVERY) && !m.body.skin.is_empty() { self.crown_mends(m); }
             self.crown_misses(&mut b, m);
             self.crown_blazes(m);
             self.crown_spills(&mut b.crown, m);

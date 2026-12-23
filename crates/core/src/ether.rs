@@ -322,7 +322,11 @@ impl Mob {
 
     pub fn whole(&self) -> bool { self.body.skin.is_empty() || self.body.left as usize == self.body.skin.len() }
     /// How well it can still do a thing, 0 to 1. The rules ask this, and never what is missing.
-    pub fn can(&self, what: Can) -> f32 { if self.body.skin.is_empty() { 1. } else { { let f = self.figure(); able(f, what, |z| if gem_matter::bulky(f) { self.body.share(z).min(self.body.cover(z)) } else { self.body.share(z) }) } } }
+    pub fn can(&self, what: Can) -> f32 {
+        if self.body.skin.is_empty() { return 1.; }
+        let (f, b) = (self.figure(), &self.body);
+        able(f, what, |z| if gem_matter::bulky(f) { b.share(z).min(b.cover(z)) } else { b.share(z) })
+    }
     /// How much of its armour is still on it, 0 to 1; 0 for one that never had any.
     pub fn armour(&self) -> f32 { if self.body.skin.is_empty() { if lean(self.figure()).clad > 0 { 1. } else { 0. } } else { self.body.worn as f32 / self.body.clad.max(1) as f32 } }
     /// Without most of a head there is nothing to see with.
@@ -421,7 +425,8 @@ impl World {
                 let i = s.order[k] as u32 as usize;
                 let hard = if slots[i].worn || blow.built || big { let r = skin[i].stuff.row(); if skin[i].frail > 0 { BRITTLE_COSTS } else if matches!(cut, Cut::Ball { .. }) { r.ball / keen } else { r.edge / keen } } else { 1. };
                 left -= hard;
-                if slots[i].worn || big && !matches!(slots[i].zone, Zone::Heart | Zone::Head) { stopped += hard; }
+                // On a big one what is brittle stops nothing: it goes, and what is under it is hit.
+                if big { if skin[i].frail == 0 && !matches!(slots[i].zone, Zone::Heart | Zone::Head) { stopped += hard; } } else if slots[i].worn { stopped += hard; }
                 k += 1;
             }
             n = k;
