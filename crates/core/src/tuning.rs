@@ -639,7 +639,7 @@ pub mod traps {
     /// It is dead with fewer of its teeth than this, or less of its frame; and one that has no teeth, with less of its plate.
     pub const TEETH: f32 = 0.35;
     pub const FRAME: f32 = 0.4;
-    pub const PLATE: f32 = 0.75;
+    pub const PLATE: f32 = 0.68;
     /// How far about a foot teeth count, and the share of them that must still be there to find it.
     pub const FOOT: f32 = 0.28;
     pub const FINDS: f32 = 0.4;

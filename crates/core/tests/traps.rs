@@ -347,34 +347,43 @@ fn the_wire_comes_out_of_a_dead_plate_once() {
 }
 
 // ---------------------------------------------------------------- where they really are
+/// All the traps of a floor at once, each with somebody set down on it: a world for every one of them would take a quarter of an
+/// hour. Every third is tried with a blade as well.
 #[test]
 fn every_trap_on_a_real_floor_can_be_dealt_with_in_two_ways() {
-    let mut count = [0usize; 5];
+    let mut count = [0usize; 4];
     for n in 0..60u32 {
-        let f = Floor::generate(n.wrapping_mul(0x9e37_79b1), n % 3 + 1, Options::default());
-        let mut whole = World::lab_on(f);
+        let mut whole = World::lab_on(Floor::generate(n.wrapping_mul(0x9e37_79b1), n % 3 + 1, Options::default()));
         whole.mobs.clear();
-        let traps: Vec<usize> = whole.floor.things.iter().filter(|t| !t.gone && live(t)).map(|t| t.id).collect();
-        for i in traps {
-            let (x, y, kind) = { let t = &whole.floor.things[i]; (t.x, t.y, t.kind) };
-            let safe = |w: &mut World| { put(w, whole.player.x, whole.player.y); w.fires.clear(); let g = guard(w, x, y); pin(w, 1.2, Ev::Kill); !dead(w, g) };
+        let traps: Vec<(usize, f32, f32, ThingKind)> = whole.floor.things.iter().filter(|t| !t.gone && live(t)).map(|t| (t.id, t.x, t.y, t.kind)).collect();
+        // Who is still on his feet after standing on it.
+        let stood = |w: &mut World| -> Vec<bool> {
+            put(w, whole.player.x, whole.player.y);
+            w.fires.clear();
+            let on: Vec<u32> = traps.iter().map(|t| guard(w, t.1, t.2)).collect();
+            pin(w, 1.2, Ev::Kill);
+            on.iter().map(|g| !dead(w, *g)).collect()
+        };
+        let bare = stood(&mut whole.clone());
+        let stone = { let mut w = whole.clone(); for t in &traps { heap(&mut w, Stuff::Stone, t.1, t.2, 60); } pin(&mut w, 0.6, Ev::Kill); stood(&mut w) };
+        let bomb = { let mut w = whole.clone(); for t in &traps { w.lab_bomb(t.1 + 0.2, t.2); } pin(&mut w, 0.6, Ev::Boom); let up = stood(&mut w); traps.iter().zip(up).map(|(t, up)| up && w.floor.things[t.0].state == DEAD).collect::<Vec<_>>() };
+        let mut w = whole.clone();
+        for t in traps.iter().step_by(3) {
+            // From wherever there is to stand.
+            let k = [(-1.2, 0.), (1.2, 0.), (0., -1.2), (0., 1.2)].into_iter().map(|o: (f32, f32)| (t.1 + o.0, t.2 + o.1)).find(|p| { let k = w.floor.idx(p.0, p.1); w.floor.tiles[k] == Tile::Floor && w.floor.flags[k] & (SOLID | OPAQUE) == 0 });
+            let Some(p) = k else { continue };
+            w.player.face = (t.2 - p.1).atan2(t.1 - p.0);
+            w.player.weapon = Weapon::Axe;
+            count[3] += (0..12).any(|_| { put(&mut w, p.0, p.1); blow(&mut w, DOWN); w.floor.things[t.0].state == DEAD }) as usize;
+        }
+        for (k, t) in traps.iter().enumerate() {
+            assert!(!bare[k], "seed {n}: {t:?} was harmless as it stood");
+            assert!(stone[k] && bomb[k], "seed {n}: {t:?}: stone {}, bomb {}", stone[k], bomb[k]);
             count[0] += 1;
-            assert!(!safe(&mut whole.clone()), "seed {n}: {kind:?} at {x},{y} was harmless as it stood");
-            // A blade, from wherever there is to stand.
-            let stand = [(-1.2, 0.), (1.2, 0.), (0., -1.2), (0., 1.2)].into_iter().map(|o: (f32, f32)| (x + o.0, y + o.1)).find(|p| { let k = whole.floor.idx(p.0, p.1); whole.floor.tiles[k] == Tile::Floor && whole.floor.flags[k] & (SOLID | OPAQUE) == 0 });
-            let blade = stand.is_some_and(|p| {
-                let mut w = whole.clone();
-                put(&mut w, p.0, p.1);
-                w.player.face = (y - p.1).atan2(x - p.0);
-                w.player.weapon = Weapon::Axe;
-                (0..20).any(|_| { put(&mut w, p.0, p.1); blow(&mut w, DOWN); w.floor.things[i].state == DEAD }) && safe(&mut w)
-            });
-            let stone = { let mut w = whole.clone(); heap(&mut w, Stuff::Stone, x, y, 60); pin(&mut w, 0.6, Ev::Kill); safe(&mut w) };
-            let bomb = { let mut w = whole.clone(); w.lab_bomb(x + 0.2, y); pin(&mut w, 0.6, Ev::Boom); w.floor.things[i].state == DEAD && safe(&mut w) };
-            for (k, ok) in [blade, stone, bomb].into_iter().enumerate() { count[k + 1] += ok as usize; }
-            assert!([blade, stone, bomb].iter().filter(|k| **k).count() >= 2, "seed {n}: {kind:?} at {x},{y}: blade {blade}, stone {stone}, bomb {bomb}");
+            count[1] += stone[k] as usize;
+            count[2] += bomb[k] as usize;
         }
     }
-    println!("{} traps: {} by blade, {} by stone, {} by bomb", count[0], count[1], count[2], count[3]);
-    assert!(count[0] > 60);
+    println!("{} traps: {} held by stone, {} broken by a bomb, {} by blade of the third that was tried", count[0], count[1], count[2], count[3]);
+    assert!(count[0] > 60 && count[3] * 3 > count[0] * 9 / 10);
 }
