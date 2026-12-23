@@ -54,7 +54,34 @@ fn bytes(s: &str) -> Option<Vec<u8>> {
     Some(o)
 }
 
+/// The line of `save_sane` that said no last, for `save_why_not`.
+static NO: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+#[track_caller]
+fn yes(b: bool) -> Option<()> { if !b { NO.store(std::panic::Location::caller().line(), std::sync::atomic::Ordering::Relaxed); } b.then_some(()) }
+
 impl World {
+    /// Why a world does not read back, for whoever has made one that does not: the field the reading stopped at, or the line
+    /// below that would not have it.
+    pub fn save_why_not(&self) -> String {
+        let mut o = Out(vec![], Some(vec![]));
+        self.put(&mut o);
+        let mut i = In::new(&o.0);
+        let w = World::get(&mut i);
+        let at = o.0.len() - i.left.len();
+        let Some(mut w) = w else { return format!("it reads as far as {} (byte {at} of {})", o.1.iter().flatten().take_while(|m| m.0 <= at).last().map_or("nothing", |m| m.1), o.0.len()) };
+        if w.save_sane().is_none() { return format!("whole.rs:{} says no", NO.load(std::sync::atomic::Ordering::Relaxed)); }
+        if w.save_again().is_none() { return "what it leaves out cannot be made again: pools, growth or what runs".into(); }
+        format!("audit says {:?}", w.audit())
+    }
+    /// How many bytes each field of the world takes, the largest first.
+    pub fn save_sizes(&self) -> Vec<(&'static str, usize)> {
+        let mut o = Out(vec![], Some(vec![]));
+        self.put(&mut o);
+        let of: Vec<_> = o.1.unwrap_or_default().into_iter().filter(|m| m.1.starts_with("World.") || m.1.starts_with("Hidden.")).collect();
+        let mut all: Vec<_> = of.iter().zip(of.iter().skip(1).map(|m| m.0).chain([o.0.len()])).map(|(m, to)| (m.1, to - m.0)).collect();
+        all.sort_by_key(|a| std::cmp::Reverse(a.1));
+        all
+    }
     /// The run as it stands, for `resume`. Empty where there is none to go back to: once it is over or the last life
     /// is gone, and in the lab.
     pub fn save(&self) -> String { if self.checkpoint_now().is_empty() { String::new() } else { World::save_seal(&self.save_pack(), &self.checkpoint_now()) } }
@@ -100,7 +127,6 @@ impl World {
     fn save_sane(&self) -> Option<()> {
         let (f, s, p) = (&self.floor, &self.sim, &self.player);
         let Floor { w, h, .. } = *f;
-        let yes = |b: bool| b.then_some(());
         yes((3..=512).contains(&w) && (3..=512).contains(&h))?;
         let n = (w * h) as usize;
         yes(f.over.len() == f.soil.len() && [0, n].contains(&f.over.len()))?;

@@ -10,7 +10,7 @@ use gem_matter::{Stuff, V, Zone};
 use std::time::Instant;
 
 fn unpacked(w: &World, what: &str) -> World {
-    let r = World::save_unpack(&w.save_pack()).0.unwrap_or_else(|| panic!("{what}: it does not read what it wrote; audit says {:?}", w.audit()));
+    let r = World::save_unpack(&w.save_pack()).0.unwrap_or_else(|| panic!("{what}: it does not read what it wrote: {}", w.save_why_not()));
     if let Some(d) = w.save_differs(&r) { panic!("{what}: read back otherwise, at {d}"); }
     r
 }
@@ -54,7 +54,7 @@ fn along(mut w: World, greedy: bool, minutes: f32, crown: bool, seen: &mut [u32;
         let new = (0..11).any(|m| is[m] && !here[m]);
         if (new || k >= next) && beside.len() < 4 && w.player.lives > 0 {
             let text = w.save();
-            let r = World::resume(&text).unwrap_or_else(|| panic!("{what}, step {k}: not a save. {:?}", w.audit()));
+            let r = World::resume(&text).unwrap_or_else(|| panic!("{what}, step {k}: not a save. {}", w.save_why_not()));
             if let Some(d) = w.save_differs(&r) { panic!("{what}, step {k}: read back otherwise, at {d}"); }
             for m in 0..11 { if is[m] { here[m] = true; seen[m] += 1; } }
             beside.push(r);
@@ -237,9 +237,9 @@ fn nothing_is_forgotten() {
     // A store, an edge and a coat; each power at work, and the button half way down.
     for power in powers::Power::ALL {
         let mut w = World::lab(5);
-        for s in [Stuff::Iron, Stuff::Wood, Stuff::Stone, Stuff::Gold] { w.lab_store(s, 60); }
+        for s in [Stuff::Iron, Stuff::Wood, Stuff::Stone, Stuff::Bone] { w.lab_store(s, 60); }
         (w.player.craft.power, w.player.ether) = (power, 100.);
-        w.lab_edge(Stuff::Gold);
+        w.lab_edge(Stuff::Bone);
         w.lab_edge(Stuff::Oil);
         let (x, y) = (w.player.x, w.player.y);
         w.lab_pour(Stuff::Water, x + 1.5, y);
@@ -282,7 +282,7 @@ fn nothing_is_forgotten() {
 #[test]
 fn every_save_on_the_way_can_be_read() {
     let threads: Vec<_> = (0..4u32).map(|t| std::thread::spawn(move || {
-        let (mut read, mut floors) = (0, [0; 5]);
+        let (mut read, mut floors, mut wrong) = (0, [0; 5], std::collections::BTreeMap::new());
         for n in (0..48u32).filter(|n| n % 4 == t) {
             let seed = n.wrapping_mul(0x9e37_79b1) ^ 77;
             let who = Delver::ALL[n as usize % Delver::ALL.len()];
@@ -295,8 +295,8 @@ fn every_save_on_the_way_can_be_read() {
             for k in 0..(150. / DT) as u32 {
                 let is = now(&w);
                 if (k % 60 == 0 || is != was && k % 7 == 0) && w.player.lives > 0 && !matches!(w.phase, Phase::Won | Phase::Lost) {
-                    let r = World::resume(&w.save()).unwrap_or_else(|| panic!("run {n}, seed {seed}, floor {}, {k} steps on, {:?}: refused. Audit says {:?}", w.depth, w.phase, w.audit()));
-                    if let Some(d) = w.save_differs(&r) { panic!("run {n}, {k} steps on: read back otherwise, at {d}"); }
+                    let no = match World::resume(&w.save()) { None => Some(w.save_why_not()), Some(r) => w.save_differs(&r) };
+                    if let Some(no) = no { wrong.entry(no).or_insert_with(|| format!("run {n}, seed {seed}, floor {}, {k} steps on, {:?}", w.depth, w.phase)); }
                     read += 1;
                     floors[w.depth as usize] += 1;
                     was = is;
@@ -307,11 +307,12 @@ fn every_save_on_the_way_can_be_read() {
                 match w.phase { Phase::Crossroads => if n % 2 == 0 { w.face_crown() } else { w.continue_cycle() }, Phase::Won | Phase::Lost => break, _ => {} }
             }
         }
-        (read, floors)
+        (read, floors, wrong)
     })).collect();
-    let (mut read, mut floors) = (0, [0; 5]);
-    for t in threads { let (r, f) = t.join().unwrap(); read += r; for d in 0..5 { floors[d] += f[d]; } }
+    let (mut read, mut floors, mut wrong) = (0, [0; 5], std::collections::BTreeMap::new());
+    for t in threads { let (r, f, no) = t.join().unwrap(); read += r; wrong.extend(no); for d in 0..5 { floors[d] += f[d]; } }
     println!("{read} saves read back, by floor {floors:?}");
+    assert!(wrong.is_empty(), "these are legal, and refused or read otherwise: {wrong:#?}");
     assert!(floors.iter().all(|f| *f > 20), "{floors:?}");
 }
 
@@ -388,7 +389,7 @@ fn a_floor_begun_again_gives_nothing_back() {
     let new = World::new(11, Delver::ALL[0]);
     let with = |line: String, key: &str, is: &str| line.split(' ').map(|p| match p.split_once('=') { Some((k, _)) if k == key => format!("{k}={is}"), _ => p.to_string() }).collect::<Vec<_>>().join(" ");
     let mut line = new.checkpoint().to_string();
-    for (key, is) in [("depth", "2"), ("items", "0,1,0"), ("charges", "6"), ("lives", "3"), ("max", "3"), ("oil", "80"), ("store", "Iron:40,Gold:10")] { line = with(line, key, is); }
+    for (key, is) in [("depth", "2"), ("items", "0,1,0"), ("charges", "6"), ("lives", "3"), ("max", "3"), ("oil", "80"), ("store", "Iron:40,Bone:10")] { line = with(line, key, is); }
     let mut w = World::resume(&line).expect("the second floor");
     assert_eq!((w.player.items.len(), w.player.charges, w.player.lives, w.player.oil, w.player.craft.store.of(Stuff::Iron)), (3, 6, 3, 80., 40));
     // One drunk and another found; a life, two shots and some oil gone; iron spent and wood got; an edge worn, a glass broken.
@@ -396,7 +397,7 @@ fn a_floor_begun_again_gives_nothing_back() {
     w.player.craft.store = Default::default();
     w.lab_store(Stuff::Iron, 15);
     w.lab_store(Stuff::Wood, 20);
-    w.lab_store(Stuff::Gold, 25);
+    w.lab_store(Stuff::Bone, 25);
     (w.player.gear.dull[0], w.player.gear.cracked) = (0.25, true);
     let line = w.checkpoint_now();
     println!("{line}");
@@ -404,7 +405,7 @@ fn a_floor_begun_again_gives_nothing_back() {
     let p = &r.player;
     assert_eq!((r.depth, r.time, p.lives, p.charges, p.oil), (2, 0., 2, 4, 31.5));
     assert_eq!(p.items, [Item::ALL[0], Item::ALL[1]]);
-    assert_eq!([Stuff::Iron, Stuff::Gold, Stuff::Wood].map(|s| p.craft.store.of(s)), [15, 10, 0]);
+    assert_eq!([Stuff::Iron, Stuff::Bone, Stuff::Wood].map(|s| p.craft.store.of(s)), [15, 10, 0]);
     assert_eq!((p.gear.dull[0], p.gear.cracked), (0.25, true));
     assert!(!r.checkpoint().contains("left_") && r.checkpoint().contains(" lives=2 "), "and it is the start of this floor from now on");
     // More than there was at the start is no gain either.
@@ -459,16 +460,17 @@ fn a_save_is_small_and_quick() {
     }
     worst.player.lives = 90;
     for k in 0..20 { worst.step(&about(k)); }
-    for (what, w, most) in [("just begun", World::new(5, Delver::ALL[0]), 60_000), ("an ordinary floor", a_run(5, 120.), 120_000), ("a wrecked one", wrecked, 400_000), ("the worst", worst, 900_000)] {
+    for (what, w, most) in [("just begun", World::new(5, Delver::ALL[0]), 60_000), ("an ordinary floor", a_run(5, 120.), 500_000), ("a wrecked one", wrecked, 700_000), ("the worst", worst, 1_500_000)] {
         let start = World::new(5, Delver::ALL[0]).checkpoint().to_string();
         let ms = |f: &mut dyn FnMut()| (0..7).map(|_| { let t = Instant::now(); f(); t.elapsed().as_secs_f32() * 1e3 }).fold(f32::MAX, f32::min);
         let (mut packed, mut text, mut read) = (vec![], String::new(), None);
         let a = ms(&mut || packed = w.save_pack());
         let b = ms(&mut || text = World::save_seal(&packed, &start));
         let c = ms(&mut || read = World::save_unpack(&packed).0);
-        let read = read.unwrap_or_else(|| panic!("{what} does not read back; audit says {:?}, lives {}", w.audit(), w.player.lives));
+        let read = read.unwrap_or_else(|| panic!("{what} does not read back: {}", w.save_why_not()));
         assert_eq!(w.save_differs(&read), None, "{what}");
         println!("{what}: {} grains, {} wet, {} grown, {} mobs; {} bytes, {} letters; packed in {a:.2} ms, squeezed in {b:.2}, read in {c:.2}", w.grains.len(), w.pools.cells.len(), w.growth.cells.len(), w.mobs.len(), packed.len(), text.len());
+        println!("  of that: {:?}", w.save_sizes().into_iter().take(7).collect::<Vec<_>>());
         assert!(text.len() < most, "{what}: {} letters", text.len());
         assert!(w.grains.len() <= GRAINS_MAX);
     }

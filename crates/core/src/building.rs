@@ -43,7 +43,8 @@ pub struct Building {
     pub rests: Vec<Rest>,
 }
 // `rev` is for whoever draws them, and begins again.
-crate::pack::pack_on!(Building on floor { marked, weak, falls, next, leaf_rev, rests } with { leaves } anew { rev: 0 });
+// Both are for whoever draws them, and begin again, as the `rev` of every body does.
+crate::pack::pack_on!(Building on floor { marked, weak, falls, next, rests } with { leaves } anew { rev: 0, leaf_rev: 0 });
 impl Building {
     pub(crate) fn of(f: &Floor, rev: u32) -> Building { Building { marked: vec![], weak: if f.is_land() { f.cracked() } else { weak_spots(f) }, falls: vec![], leaves: vec![], rev: rev + 1, next: 0, leaf_rev: 0, rests: rests(f) } }
     pub(crate) fn sane(&self) -> bool { self.next < MARKED_MAX }
