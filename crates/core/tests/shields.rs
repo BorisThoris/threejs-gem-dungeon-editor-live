@@ -1,0 +1,439 @@
+//! What is held in front, and what breaks in the hand.
+
+use gem_core::breaks::{Blade, Broke};
+use gem_core::map::{MobKind, ThingKind};
+use gem_core::*;
+use gem_matter::{Figure, Stuff, Zone, plan};
+
+const UP: f32 = -std::f32::consts::FRAC_PI_2;
+const DOWN: f32 = -UP;
+
+/// Open floor, and one guard on it who looks at the player from `d` away, with his shield up if he has one.
+fn meet(clad: bool, shield: bool, d: f32) -> World {
+    let mut w = World::lab(5);
+    w.floor.things.clear();
+    w.mobs.clear();
+    place(&mut w, 9.5, 6. + d);
+    let id = w.lab_guard(9.5, 6., clad);
+    w.player.safe_until = 0.;
+    w.mobs[0].face = DOWN;
+    (w.mobs[0].hp, w.mobs[0].max_hp) = (40, 40);
+    if shield { w.lab_shield(Some(id)); }
+    still(&mut w, 0.7);
+    w.events.clear();
+    w
+}
+fn place(w: &mut World, x: f32, y: f32) { (w.player.x, w.player.y, w.player.px, w.player.py) = (x, y, x, y); }
+fn step(w: &mut World, i: Input) { w.step(&Input { aim: Some(i.aim.unwrap_or(UP)), ..i }); w.audit().unwrap(); }
+/// Time goes by and the first of them stays where he is, awake and doing nothing.
+fn hold(w: &mut World, i: Input) {
+    if let Some(m) = w.mobs.first_mut().filter(|m| m.mode != Mode::Dead) { (m.x, m.y) = (9.5, 6.); if m.mode != Mode::Idle || m.t > 2. { m.set(Mode::Idle); } }
+    step(w, i);
+}
+fn still(w: &mut World, s: f32) { for _ in 0..(s * 60.) as u32 { hold(w, Input::default()); } }
+fn wait(w: &mut World, s: f32) { for _ in 0..(s * 60.) as u32 { step(w, Input::default()); } }
+/// One blow from where the player is.
+fn blow(w: &mut World) { let a = (6. - w.player.y).atan2(9.5 - w.player.x); for k in 0..90 { hold(w, Input { aim: Some(a), attack: k == 0, ..Default::default() }); } }
+fn saw(w: &World, e: Ev) -> bool { w.events.iter().any(|x| x.kind == e) }
+fn all(w: &World) -> f32 { w.mobs.iter().map(ether::weight).sum::<f32>() + w.loose().1 + w.player.ether + w.player.gear.worth() }
+fn boards(w: &World) -> u32 { w.mobs[0].shield.as_ref().map_or(0, |h| h.body.left) }
+fn mine(w: &World) -> u32 { w.player.gear.shield.as_ref().map_or(0, |b| b.left) }
+fn whole() -> u32 { plan(Figure::Shield).slots.len() as u32 }
+fn on_floor(w: &World) -> Option<&lost::Lost> { w.lost.iter().find(|l| l.figure == Figure::Shield) }
+/// He strikes the player once, from `a` round from where they look. Says whether it hurt.
+fn struck(w: &mut World, a: f32) -> bool {
+    w.mobs.clear();
+    w.events.clear();
+    (w.player.safe_until, w.player.lives) = (0., 9);
+    let (x, y) = (w.player.x + (UP + a).cos(), w.player.y + (UP + a).sin());
+    let id = w.lab_guard(x, y, false);
+    let m = w.mobs.iter_mut().find(|m| m.id == id).unwrap();
+    m.face = (w.player.y - y).atan2(w.player.x - x);
+    m.set(Mode::Windup);
+    for _ in 0..50 { step(w, Input::default()); }
+    w.mobs.clear();
+    saw(w, Ev::Hurt)
+}
+
+#[test]
+fn it_stops_a_blow_from_the_front_and_none_from_behind() {
+    for arm in [Weapon::Sword, Weapon::Spear, Weapon::Axe] {
+        let mut w = meet(false, true, 1.2);
+        w.player.weapon = arm;
+        blow(&mut w);
+        assert!(saw(&w, Ev::Blocked) && w.mobs[0].hp == 40, "{arm:?}: {}", w.mobs[0].hp);
+        assert!(boards(&w) < whole(), "{arm:?} leaves its mark");
+        // Round behind him, and from the side.
+        for (x, y) in [(9.5, 4.8), (10.7, 6.)] {
+            let mut w = meet(false, true, 1.2);
+            w.player.weapon = arm;
+            place(&mut w, x, y);
+            blow(&mut w);
+            assert!(w.mobs[0].hp < 40 && boards(&w) == whole(), "{arm:?} from {x} {y}: {}", w.mobs[0].hp);
+        }
+    }
+}
+
+#[test]
+fn over_it_there_is_nothing() {
+    for pitch in [0.35, 0.42] {
+        let mut w = meet(false, true, 1.2);
+        for k in 0..60 { hold(&mut w, Input { attack: k == 0, pitch, ..Default::default() }); }
+        assert!(w.mobs[0].hp < 40 && boards(&w) == whole(), "{pitch}: {} {} of {}", w.mobs[0].hp, boards(&w), whole());
+    }
+}
+
+#[test]
+fn it_is_chopped_through_and_then_does_nothing() {
+    for (arm, most) in [(Weapon::Sword, 7), (Weapon::Axe, 4), (Weapon::Pistol, 5)] {
+        let mut w = meet(false, true, 1.2);
+        w.equip(arm);
+        w.player.charges = 24;
+        still(&mut w, 1.);
+        let mut n = 0;
+        while w.mobs[0].hp == 40 { n += 1; assert!(n < 20, "{arm:?} never gets through"); blow(&mut w); if arm == Weapon::Pistol { still(&mut w, 1.); } }
+        println!("{arm:?}: through at blow {n}, {} of {} left", boards(&w), whole());
+        assert!((2..=most).contains(&n), "{arm:?} took {n}");
+    }
+}
+
+#[test]
+fn a_shove_drives_it_aside() {
+    let mut w = meet(false, true, 1.2);
+    for k in 0..36 { hold(&mut w, Input { shove: k == 0, ..Default::default() }); }
+    assert!(!w.mobs[0].guards());
+    w.player.ready_at = 0.;
+    blow(&mut w);
+    assert!(w.mobs[0].hp < 40 && boards(&w) == whole());
+    still(&mut w, 1.5);
+    assert!(w.mobs[0].guards(), "and he has it up again");
+}
+
+#[test]
+fn it_burns() {
+    let mut w = meet(false, true, 1.2);
+    w.lab_blade();
+    blow(&mut w);
+    assert!(w.mobs[0].shield.as_ref().unwrap().body.hot > 0 && !w.mobs[0].burning(), "it is what stopped the blade that burns");
+    place(&mut w, 9.5, 11.);
+    for _ in 0..40 * 60 { hold(&mut w, Input::default()); if boards(&w) == 0 { break; } }
+    assert_eq!(boards(&w), 0, "to the end");
+    assert!(saw(&w, Ev::Splits));
+}
+
+#[test]
+fn it_falls_with_the_arm_and_goes_from_hand_to_hand() {
+    let mut w = meet(false, true, 1.2);
+    blow(&mut w);
+    let (had, worth) = (boards(&w), all(&w));
+    w.mobs[0].strip(&[Zone::ArmL]);
+    let lost = worth - all(&w);
+    still(&mut w, 1.);
+    assert!(w.mobs[0].shield.is_none());
+    let l = on_floor(&w).expect("it lies there");
+    assert!(l.rests && l.body.left == had, "as it was");
+    // Somebody else has a hand for it.
+    let at = (l.at.0, l.at.1);
+    w.player.ether = tuning::ether::ETHER_MAX;
+    w.mobs.clear();
+    place(&mut w, 9.5, 11.);
+    let id = w.lab_guard(at.0 + 1., at.1 - 2., false);
+    w.mobs[0].set(Mode::Chase);
+    w.mobs[0].timer = 30.;
+    let mut n = 0;
+    while w.mobs[0].shield.is_none() { step(&mut w, Input::default()); n += 1; assert!(n < 600, "{:?}", w.mobs[0].mode); }
+    assert_eq!((boards(&w), w.mobs[0].id, on_floor(&w).is_none()), (had, id, true));
+    println!("struck off, {lost} went with the arm");
+}
+
+/// The player over a shield on the floor.
+fn found() -> World {
+    let mut w = meet(false, true, 1.2);
+    w.mobs[0].strip(&[Zone::ArmL]);
+    still(&mut w, 1.);
+    w.mobs.clear();
+    let at = on_floor(&w).map(|l| (l.at.0, l.at.1)).unwrap();
+    place(&mut w, at.0, at.1 + 0.7);
+    step(&mut w, Input::default());
+    w
+}
+
+#[test]
+fn the_player_takes_it_up_and_it_is_in_front_while_the_lantern_is_down() {
+    let mut w = found();
+    let worth = all(&w);
+    assert_eq!(w.prompt.as_ref().map(|p| p.text.as_str()), Some("Take up the shield"));
+    step(&mut w, Input { use_: true, ..Default::default() });
+    assert_eq!((mine(&w), on_floor(&w).is_none()), (whole(), true));
+    assert!(w.player.lamp_up);
+    wait(&mut w, 1.);
+    assert!(struck(&mut w, 0.), "it hangs at the back");
+    assert_eq!(mine(&w), whole());
+    step(&mut w, Input { lamp: true, ..Default::default() });
+    wait(&mut w, 0.5);
+    assert!(!struck(&mut w, 0.) && saw(&w, Ev::Blocked), "and now it does not");
+    let had = mine(&w);
+    assert!(had < whole());
+    for a in [1.7, -1.7, 3.1] { assert!(struck(&mut w, a), "from {a}"); }
+    assert_eq!(mine(&w), had);
+    // It does not last for ever.
+    let mut n = 1;
+    while !struck(&mut w, 0.) { n += 1; assert!(n < 30); }
+    println!("a creature is through at blow {}", n + 1);
+    assert!((3..12).contains(&n), "{n}");
+    // Put down as the plates are, with its holes.
+    let had = mine(&w);
+    if had > 0 {
+        step(&mut w, Input { drop_key: true, ..Default::default() });
+        wait(&mut w, 1.);
+        assert_eq!((mine(&w), on_floor(&w).map(|l| l.body.left)), (0, Some(had)));
+    }
+    assert!((all(&w) - worth).abs() < 0.05, "{worth} {}", all(&w));
+}
+
+#[test]
+fn a_shove_with_it_up_is_a_harder_one() {
+    let far = |up: bool| {
+        let mut w = meet(false, false, 1.2);
+        if up { w.lab_shield(None); }
+        for k in 0..20 { step(&mut w, Input { shove: k == 0, ..Default::default() }); }
+        w.player.y - w.mobs[0].y
+    };
+    assert!(far(true) > far(false) + 0.5, "{} {}", far(true), far(false));
+}
+
+/// Blows at a guard in iron until the blade goes, or not.
+fn knocks(w: &mut World, n: usize) -> bool { for _ in 0..n { (w.mobs[0].hp, w.player.ready_at) = (40, 0.); blow(w); if saw(w, Ev::Snaps) { return true; } } false }
+
+#[test]
+fn a_worn_blade_snaps_on_iron_and_not_on_bone() {
+    let mut bone = meet(false, false, 1.2);
+    bone.mobs[0].strip(&[Zone::Held, Zone::Head]);
+    bone.lab_worn_out();
+    assert!(!knocks(&mut bone, 3), "bone is softer");
+    // A good one does not, however hard the iron.
+    let mut good = meet(true, false, 1.2);
+    assert!(!knocks(&mut good, 2));
+
+    // Nor does a head on a haft: that is thick, and has another way to go.
+    for arm in [Weapon::Spear, Weapon::Axe] {
+        let mut w = meet(true, false, 1.2);
+        w.equip(arm);
+        still(&mut w, 1.);
+        w.lab_worn_out();
+        assert!(!knocks(&mut w, 4), "{arm:?}");
+    }
+
+    let mut w = meet(true, false, 1.2);
+    let (reach, force) = (Weapon::Sword.info().reach, w.wields());
+    w.lab_worn_out();
+    let worth = all(&w);
+    assert!(knocks(&mut w, 6), "and iron is not");
+    assert_eq!(w.player.gear.blades[0].broke, Broke::Snapped);
+    assert!(w.wields().weight < force.weight * 0.8 && w.wields().edge < force.edge, "{:?} {force:?}", w.wields());
+    // Its piece lies there whole, and is worth nothing to the purse.
+    still(&mut w, 3.);
+    let piece = w.lost.iter().find(|l| l.figure == Figure::WSword).expect("the rest of it");
+    assert!(piece.rests && piece.body.left > 20);
+    assert!((all(&w) - worth).abs() < 0.05, "{worth} {}", all(&w));
+    // Somebody with an empty hand has a use for the point of it.
+    let mut other = w.clone();
+    let at = (piece.at.0, piece.at.1);
+    other.mobs.clear();
+    place(&mut other, 9.5, 12.);
+    other.lab_guard(at.0 + 0.8, at.1 - 1.5, false);
+    step(&mut other, Input::default());
+    other.mobs[0].strip(&[Zone::Held]);
+    other.lost.retain(|l| l.figure == Figure::WSword);
+    other.mobs[0].set(Mode::Chase);
+    let mut n = 0;
+    while other.lost.iter().any(|l| l.figure == Figure::WSword) { step(&mut other, Input::default()); n += 1; assert!(n < 600, "{:?}", other.mobs[0].mode); }
+    assert!(!other.mobs[0].disarmed() && other.mobs[0].strikes().force.weight > 0.);
+    // In the hand it is as short as it is.
+    let sword = |w: &World| gear::hand(Figure::ArmSword, Some(Weapon::Sword), &w.player.gear, 0).left;
+    let stump = sword(&w);
+    // It reaches less far.
+    let mut away = w.clone();
+    place(&mut away, 9.5, 6. + 0.35 + reach - 0.1);
+    away.events.clear();
+    blow(&mut away);
+    assert!(!saw(&away, Ev::Hit));
+    // And still ends a fight.
+    let mut n = 0;
+    w.mobs[0].hp = 4;
+    while w.mobs[0].mode != Mode::Dead { blow(&mut w); n += 1; assert!(n < 25); }
+    println!("a stump kills in {n}");
+    // Made whole over coals, for more than an edge costs.
+    let cost = w.mending().unwrap().1;
+    assert!(cost as f32 > tuning::gear::EDGE_ETHER + 5. && w.mend_price() > tuning::gear::MEND_PRICE, "{cost}");
+    w.player.ether = 90.;
+    let (x, y) = (w.player.x, w.player.y);
+    let i = w.floor.add_thing(ThingKind::Brazier, x, y - 0.9, 0).id;
+    w.floor.things[i].on = true;
+    w.mobs.clear();
+    w.lost.clear();
+    wait(&mut w, 0.1);
+    let text = w.prompt.clone().unwrap().text;
+    assert!(text.starts_with("Mend your blade"), "{text}");
+    step(&mut w, Input { use_: true, ..Default::default() });
+    assert_eq!(w.player.gear.blades, [Blade::default(); 5]);
+    assert!(sword(&w) > stump + 200, "{} {stump}", sword(&w));
+}
+
+#[test]
+fn iron_that_went_into_water_hot_snaps_until_it_has_been_hot_again() {
+    let quenched = || {
+        let mut w = meet(true, false, 1.2);
+        for _ in 0..3 { w.lab_pour(Stuff::Water, 9.5, 8.6); }
+        w.lab_blade();
+        for k in 0..60 { hold(&mut w, Input { aim: Some(DOWN), pitch: -0.75, attack: k == 0, ..Default::default() }); }
+        assert!(w.player.gear.blades[0].brittle, "it went in hot");
+        w
+    };
+    assert!(knocks(&mut quenched(), 2));
+    let mut w = quenched();
+    w.lab_blade();
+    assert!(!w.player.gear.blades[0].brittle);
+}
+
+#[test]
+fn a_creature_goes_on_with_a_stump() {
+    let mut w = World::lab(5);
+    w.floor.things.clear();
+    w.mobs.clear();
+    w.lab_shield(None);
+    wait(&mut w, 1.6);
+    let worth = |w: &World| w.mobs.iter().map(ether::weight).sum::<f32>() + w.loose().1;
+    let id = w.lab_guard(9.5, 8.5, true);
+    w.lab_brittle(id);
+    let had = worth(&w);
+    // Iron has to meet iron: the boss, for one.
+    for _ in 0..8 {
+        if saw(&w, Ev::Snaps) { break; }
+        w.lab_shield(None);
+        w.player.safe_until = 0.;
+        w.lab_brittle(id);
+        let m = &mut w.mobs[0];
+        (m.x, m.y, m.face) = (9.5, 8.5, DOWN);
+        m.set(Mode::Windup);
+        for _ in 0..70 { step(&mut w, Input::default()); }
+    }
+    assert!(saw(&w, Ev::Snaps));
+    let m = &w.mobs[0];
+    assert!(!m.disarmed() && m.strikes().force.weight > 0., "he still has something to hit with");
+    assert!((worth(&w) - had).abs() < 0.05, "{had} {}", worth(&w));
+    assert!(w.lost.iter().any(|l| l.figure == Figure::Ironhand && l.suit.is_none()), "and the rest of it lies there");
+}
+
+#[test]
+fn a_haft_burns_through_and_a_sword_does_not() {
+    for (arm, burns) in [(Weapon::Sword, false), (Weapon::Spear, true), (Weapon::Axe, true)] {
+        let mut w = meet(false, false, 4.);
+        w.mobs.clear();
+        w.equip(arm);
+        wait(&mut w, 0.5);
+        let mut told = false;
+        for _ in 0..26 * 60 { if w.player.blade_lit_until <= w.time + 1. { w.lab_blade(); } step(&mut w, Input::default()); told |= w.notice.contains("charring"); if saw(&w, Ev::Snaps) { break; } }
+        let b = w.player.gear.blades[arm as usize];
+        assert_eq!((b.broke == Broke::Headless, told), (burns, burns), "{arm:?} {b:?}");
+        if !burns { assert_eq!(b.char, 0.); continue; }
+        wait(&mut w, 2.);
+        assert!(w.lost.iter().any(|l| l.rests && l.body.skin.iter().any(|s| s.held && s.stuff == Stuff::Iron)), "the head is on the floor");
+        // A stick is a poor thing, and it is something.
+        let id = w.lab_guard(9.5, 6., false);
+        let mut n = 0;
+        place(&mut w, 9.5, 7.1);
+        while w.mobs.iter().any(|m| m.id == id && m.mode != Mode::Dead) { n += 1; assert!(n < 25); blow(&mut w); }
+    }
+    // Put out in time it is only black.
+    let mut w = meet(false, false, 4.);
+    w.equip(Weapon::Axe);
+    w.lab_blade();
+    wait(&mut w, 15.);
+    let b = w.player.gear.blades[Weapon::Axe as usize];
+    assert!(b.broke == Broke::No && (0.2..0.8).contains(&b.char), "{b:?}");
+}
+
+#[test]
+fn a_charge_goes_up_iron_and_not_up_wood() {
+    let mut hurt = vec![];
+    for arm in [Weapon::Sword, Weapon::Spear, Weapon::Axe] {
+        let mut w = meet(false, false, 1.6);
+        for _ in 0..3 { w.lab_pour(Stuff::Water, 9.5, 5.6); }
+        w.equip(arm);
+        still(&mut w, 1.);
+        assert!(!w.live(9.5, 6.));
+        w.lab_arc(9.5, 6.);
+        assert!(w.live(9.5, 6.) && !w.live(w.player.x, w.player.y));
+        w.player.safe_until = 0.;
+        let lives = w.player.lives;
+        blow(&mut w);
+        hurt.push(w.player.lives < lives);
+        still(&mut w, 2.);
+        assert!(!w.live(9.5, 6.), "it is gone in a moment");
+    }
+    assert_eq!(hurt, [true, false, false]);
+    // The other way about: a sword of the gaoler's is iron, and a miner's pick is not to the hand.
+    let one = |clad: bool| { let mut w = meet(clad, false, 3.); w.mobs[0].hand_leads() && { w.mobs[0].strip(&[Zone::Held]); !w.mobs[0].hand_leads() } };
+    assert_eq!((one(true), one(false)), (true, false));
+}
+
+#[test]
+fn a_save_brings_all_of_it_back() {
+    let mut w = World::new(11, Delver::ALL[0]);
+    let mut other = found();
+    step(&mut other, Input { use_: true, ..Default::default() });
+    step(&mut other, Input { lamp: true, ..Default::default() });
+    wait(&mut other, 0.5);
+    struck(&mut other, 0.);
+    w.player.gear = other.player.gear.clone();
+    assert!(mine(&w) > 0 && mine(&w) < whole());
+    w.player.gear.blades = [Blade { broke: Broke::Snapped, ..Default::default() }, Blade { char: 0.4, ..Default::default() }, Blade { broke: Broke::Headless, ..Default::default() }, Default::default(), Default::default()];
+    w.player.gems = 99;
+    let stairs = w.floor.things.iter().find(|t| t.kind == ThingKind::Stairs).map(|t| (t.x, t.y)).unwrap();
+    w.mobs.clear();
+    place(&mut w, stairs.0, stairs.1 + 0.4);
+    for _ in 0..5 { let a = (stairs.1 - w.player.y).atan2(stairs.0 - w.player.x); w.step(&Input { aim: Some(a), use_: w.prompt.as_ref().is_some_and(|p| p.text.starts_with("Pay")), ..Default::default() }); }
+    assert_eq!(w.depth, 2);
+    let text = w.checkpoint().to_string();
+    let back = World::resume(&text).unwrap();
+    back.audit().unwrap();
+    let holes = |w: &World| w.player.gear.shield.as_ref().unwrap().skin.iter().map(|s| s.held).collect::<Vec<_>>();
+    assert_eq!(holes(&back), holes(&w), "the same holes");
+    assert_eq!(back.player.gear.blades, w.player.gear.blades);
+    assert_eq!(back.checkpoint(), text);
+    let old: String = text.split(' ').filter(|p| !["shield=", "blades="].iter().any(|k| p.starts_with(k))).collect::<Vec<_>>().join(" ");
+    let old = World::resume(&old).expect("a save from before there was any of this");
+    assert!(old.player.gear.shield.is_none() && old.player.gear.blades == [Blade::default(); 5]);
+    for (from, to) in [("shield=", "shield=zz"), ("blades=1:0:0", "blades=9:NaN:x"), ("blades=1", "blades=2")] { assert!(text.contains(from)); World::resume(&text.replace(from, to)).unwrap().audit().unwrap(); }
+}
+
+#[test]
+fn a_few_of_those_in_armour_have_one() {
+    let (mut guards, mut clad, mut held) = (0, 0, 0);
+    for seed in 0..60 {
+        let mut w = World::new(seed, Delver::ALL[0]);
+        for depth in 1..=tuning::FLOORS {
+            if depth > 1 { let text = w.checkpoint().replace(&format!("depth={}", depth - 1), &format!("depth={depth}")); w = World::resume(&text).unwrap(); }
+            for m in w.mobs.iter().filter(|m| m.kind == MobKind::Bonehand) { guards += 1; clad += m.clad as u32; held += m.shield.is_some() as u32; assert!(m.clad || m.shield.is_none()); }
+        }
+    }
+    println!("{held} shields among {clad} in armour and {guards} guards");
+    assert!(held > 10 && held * 3 < clad, "{held} of {clad}");
+}
+
+#[test]
+fn whoever_comes_too_late_for_one_gets_up_again() {
+    let mut w = found();
+    let at = on_floor(&w).map(|l| (l.at.0, l.at.1)).unwrap();
+    place(&mut w, 9.5, 12.);
+    let id = w.lab_guard(at.0, at.1 - 0.4, false);
+    w.mobs[0].set(Mode::Kneel);
+    // A sword somebody has lost, which he has no use for.
+    let mut other = w.mobs[0].clone();
+    other.strip(&[Zone::Loose]);
+    let l = w.lost.iter_mut().find(|l| l.figure == Figure::Shield).unwrap();
+    (l.figure, l.body, l.suit) = (Figure::Bonehand, other.body, None);
+    for _ in 0..180 { step(&mut w, Input::default()); }
+    assert!(w.mobs[0].id == id && w.mobs[0].mode != Mode::Kneel && w.lost.len() == 1);
+}

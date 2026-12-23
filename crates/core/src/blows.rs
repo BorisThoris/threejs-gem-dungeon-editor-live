@@ -17,7 +17,7 @@ impl World {
         let (w, g) = (self.player.weapon, &self.player.gear);
         if w.info().balls > 0 { return Force::POINT; }
         let p = plan(arm(w));
-        force(p, |i| (p.slots[i].zone == Zone::Held).then(|| p.slots[i].stuff), w.info().arc < THRUST).unwrap_or(Force::BLUNT).dulled(g.keen(w))
+        force(p, |i| (p.slots[i].zone == Zone::Held && g.there(w, i)).then(|| p.slots[i].stuff), w.info().arc < THRUST).unwrap_or(Force::BLUNT).dulled(g.keen(w))
     }
 }
 impl Mob {

@@ -58,6 +58,8 @@ impl World {
             let mine = self.mobs.iter().any(|m| m.id == lost[k].owner && m.mode != Mode::Dead && !m.gone);
             // A dead one's is the player's as its grains are, for a look; or it lies there for whoever wants a weapon.
             let l = &lost[k];
+            // There is nothing in it for the purse: it is left as it is, for whoever has a use for it.
+            if l.t < crate::tuning::gear::SUIT_LASTS && crate::ether::worth(l.figure) == 0. { k += 1; continue; }
             if l.t < if l.suit.is_some() { if l.rests && self.husk_wants(l) { 0. } else { crate::tuning::gear::SUIT_LASTS } } else if mine { LOST_LASTS } else if l.t > 1.5 && self.gathers(l.at.0, l.at.1) { 0. } else { crate::tuning::minds::LOOT_LASTS } { k += 1; continue; }
             let l = lost.swap_remove(k);
             self.crumble(&l);

@@ -64,6 +64,8 @@ pub struct Mob {
     pub tx: f32, pub ty: f32, pub timer: f32, pub wounds: i32, pub flag: bool, pub wits: crate::minds::Wits,
     /// Grains it has eaten or is carrying, whose they are until it lets them fall; and 0 to 1, how much light.
     pub maw: Vec<crate::ether::Grain>, pub fed: f32,
+    /// What it holds in front of itself.
+    pub shield: Option<crate::shields::Held>,
 }
 
 /// One burning tile. Heat 0..1 is how tall the flame stands.

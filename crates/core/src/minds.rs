@@ -248,7 +248,12 @@ impl World {
         let (d, dir) = self.to_player(m);
         let clear = |w: &World, m: &Mob| clear(&w.floor, m.x, m.y, w.player.x, w.player.y, false);
         if r.dash == 0. {
-            if d < r.near + 0.2 && crate::sim::angle_gap(dir, m.face) < 1. && clear(self, m) { self.struck(who, m.x, m.y, m.strikes()); }
+            if d < r.near + 0.2 && crate::sim::angle_gap(dir, m.face) < 1. && clear(self, m) {
+                self.sim.rung = 0.;
+                self.struck(who, m.x, m.y, m.strikes());
+                self.weapon_gives(m);
+                self.charge_climbs_to(m);
+            }
         } else if m.t < DASH_S {
             let step = r.dash * DT / DASH_S;
             (m.x, m.y, _) = nav::slide(&self.floor, m.x, m.y, m.face.cos() * step, m.face.sin() * step, 0.3, &self.sim.walk);

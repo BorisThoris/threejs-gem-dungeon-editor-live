@@ -21,9 +21,11 @@ pub struct Hands {
     up: f32, lamp: f32, still: f32, /// The lantern's flame, in scene pixels, while it is up.
     pub flame: Option<(f32, f32)>, /// The arms as worn as they are, and what there was to go by when they were last made.
     arms: Vec<(Figure, Worn, Body)>, revs: u32,
+    /// How far up the shield is, and how hard it has just been struck.
+    shield: f32, jolt: f32,
 }
-type Worn = (u32, u32, bool);
-impl Default for Hands { fn default() -> Self { Hands { grips: Vec::with_capacity(4), held: None, since: -99., up: 0., lamp: 0., still: 0., flame: None, arms: vec![], revs: 0 } } }
+type Worn = (u32, u32, bool, (u32, u32));
+impl Default for Hands { fn default() -> Self { Hands { grips: Vec::with_capacity(4), held: None, since: -99., up: 0., lamp: 0., still: 0., flame: None, arms: vec![], revs: 0, shield: 0., jolt: 0. } } }
 
 fn smooth(k: f32) -> f32 { let k = k.clamp(0., 1.); k * k * (3. - 2. * k) }
 /// Scene pixels at one unit ahead, for each unit across, as the arms were framed.
@@ -34,9 +36,9 @@ impl Hands {
 
     /// The body of an arm, made again when what it holds or has on has changed.
     fn arm(&mut self, f: Figure, w: Option<Weapon>, g: &Gear) -> &Body {
-        let now = (w.map_or(0, |w| g.nicked(w)), g.plates.as_ref().map_or(0, |p| p.1.worn), g.cracked && f == Figure::ArmLantern);
-        let k = self.arms.iter().position(|a| a.0 == f).unwrap_or_else(|| { self.arms.push((f, (u32::MAX, 0, false), Body::default())); self.arms.len() - 1 });
-        if self.arms[k].1 != now { let b = gear::hand(f, w, g, self.revs); self.revs = b.rev; self.arms[k] = (f, now, b); }
+        let now = (w.map_or(0, |w| g.nicked(w)), g.plates.as_ref().map_or(0, |p| p.1.worn), g.cracked && f == Figure::ArmLantern, (w.map_or(0, |w| g.look_of(w)), g.shield.as_ref().filter(|_| f == Figure::ArmShield).map_or(0, |b| b.rev)));
+        let k = self.arms.iter().position(|a| a.0 == f).unwrap_or_else(|| { self.arms.push((f, (u32::MAX, 0, false, (0, 0)), Body::default())); self.arms.len() - 1 });
+        if self.arms[k].1 != now { let b = if f == Figure::ArmShield { gem_core::shields::hand(g, self.revs) } else { gear::hand(f, w, g, self.revs) }; self.revs = b.rev; self.arms[k] = (f, now, b); }
         &self.arms[k].2
     }
 
@@ -91,7 +93,17 @@ impl Hands {
                 if at.0 > 0.05 { self.flame = Some((size.0 * 0.5 + at.1 / at.0 * LENS * size.0 / 640., size.1 * 0.5 - at.2 / at.0 * LENS * size.1 / 360.)); }
             }
         }
-        if shoving { out.held(Figure::ArmShove, self.arm(Figure::ArmShove, None, &p.gear), Do::Attack, (p.act_t / span(Figure::ArmShove, Do::Attack).0.max(0.1)).min(1.), V::default(), cam, 0., 0.); }
+        // The shield comes up where the lantern was, and is out of the way of the player's own blow.
+        self.jolt = (self.jolt - dt * 5.).max(0.);
+        if events.iter().any(|e| e.kind == Ev::Blocked && e.mob.is_none()) { self.jolt = 1.; }
+        let to = if p.gear.shield.is_none() || p.lamp_up || p.act == Act::Dead { 0. } else if p.act == Act::Attack { 0.6 } else { 1. };
+        self.shield += (to - self.shield).clamp(-dt * 5., dt * 5.);
+        if p.gear.shield.is_none() { self.shield = 0.; }
+        if self.shield > 0. {
+            let (act, u) = if shoving { (Do::Attack, (p.act_t / span(Figure::ArmShield, Do::Attack).0.max(0.1)).min(1.)) } else if self.shield < 1. { (Do::Cast, self.shield) } else { (Do::Idle, 0.) };
+            let shift = V(-0.12 * self.jolt * self.jolt, (-bx * 0.7 + sway.0 * 1.1) * k, -(-by * 0.6 + breath * 0.7 + sway.1 * 1.1 + sink) * k - 0.03 * self.jolt);
+            out.held(Figure::ArmShield, self.arm(Figure::ArmShield, None, &p.gear), act, u, shift, cam, 0., 0.);
+        } else if shoving { out.held(Figure::ArmShove, self.arm(Figure::ArmShove, None, &p.gear), Do::Attack, (p.act_t / span(Figure::ArmShove, Do::Attack).0.max(0.1)).min(1.), V::default(), cam, 0., 0.); }
     }
 }
 

@@ -351,6 +351,7 @@ impl World {
                 // Bones on oil.
                 if m.legs() > 0.5 && self.pools.at(m.x, m.y).is_some_and(|(s, d)| gem_matter::bank::slick(s) && d > 0.1) && self.rng().chance(crate::tuning::wet::SLIPS * DT) { m.set(Mode::Stagger); m.timer = 0.7; return; }
                 if self.arms_itself(m, d, speed) { return; }
+                if self.shield_errand(m, d, speed) { return; }
                 if m.blind() && !self.sees_player(m, false) { return self.gropes(m, speed); }
                 if d < reach && self.sees_player(m, false) { m.face = dir; self.draws_back(m); return; }
                 if self.keeps_off(m, d, dir, speed) { return; }

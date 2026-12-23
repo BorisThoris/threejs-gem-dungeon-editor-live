@@ -21,7 +21,7 @@ pub const NEAR: f32 = 1.3;
 pub(crate) fn boards(m: &mut Model, k: f32) {
     let r = RADIUS * k;
     m.put(mat(WOOD).up(0.5).pat(if k == 1. { planks } else { planks_near }), Shape::Cyl(r, 0.024 * k, 0.004), v(0., 0., 0.));
-    m.put(RIM.up(-0.5), Shape::Ring(r, 0.032 * k), v(0., 0., 0.));
+    m.put(RIM.up(-0.5), Shape::Ring(r, if k == 1. { 0.048 } else { 0.032 * k }), v(0., 0., 0.));
     // The boss, and the bar behind it that the hand closes on.
     m.put(DULL.up(0.5), ball(0.115 * k, 0.115 * k, 0.085 * k), v(0., 0., 0.022 * k)).join(0., RIM, Shape::Ring(0.118 * k, 0.018 * k), v(0., 0., 0.026 * k));
     // Two bands across the boards, riveted.

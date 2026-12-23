@@ -115,8 +115,9 @@ impl Reel {
 
 /// Does what a line of words says in the lab, and takes pictures of it.
 ///
-///     at X Y | to X Y (look there) | pitch P | wait S | hit | draw (the pistol) | shoot | shove | hold (the guards stand still from here on) | free
+///     at X Y | to X Y (look there) | pitch P | wait S | hit | draw (the pistol) | shoot | shove | hold [awake] (the guards stand still from here on; awake, with what they hold up) | free
 ///     gear DULL [plates] [crack] (0 to 1 of every edge gone, a suit on, the glass gone) | wield Sword|Spear|Axe|..
+///     shield [guards] (up, in the player's left hand and the lantern down; or in every guard's) | snap (the blade in hand is notched from end to end, and goes at the next knock on iron)
 ///     guard X Y [clad] | beast Warden X Y (any kind) | till Kneel (until one of them does that, for 20 s at most) | clear (nobody) | strip LegL,ArmR,.. | pour Water X Y | light X Y | wisp X Y (cold: what is wet under it freezes) | blade (fire on it) | pond X Y (standing water, three tiles across) | ether (no powder, a full purse)
 ///     known (every room is on the map) | door SEED Timber (on a real floor from here on, before a door of that biome) | bomb X Y | pillar X Y | cap X Y (full of spores) | weak SEED (on a real floor from here on, with nobody in it, before its first cracked wall)
 ///     roll NAME (films from here on) | rest (stops filming, for setting up; `roll` goes on with the same film)
@@ -129,6 +130,7 @@ fn lab(s: &mut Studio, dir: &str) {
     let text = given("--script").map(|f| std::fs::read_to_string(f).unwrap()).or(given("--do")).unwrap_or("wait 1; shot lab".into());
     std::fs::create_dir_all(dir).unwrap();
     let mut held = false;
+    let mut awake = false;
     let mut kept = String::new();
     let (mut reel, mut rolling): (Option<Reel>, bool) = (None, false);
     for line in text.lines().filter(|l| !l.starts_with('#')).flat_map(|l| l.split(';')) {
@@ -147,7 +149,7 @@ fn lab(s: &mut Studio, dir: &str) {
             "shove" => (secs, input.shove) = (0.6, true),
             "draw" => { world.equip(gem_core::Weapon::Pistol); secs = 0.8; }
             "shoot" => (secs, input.attack) = (1.3, true),
-            "hold" => held = true,
+            "hold" => (held, awake) = (true, w.get(1) == Some(&"awake")),
             "free" => held = false,
             "guard" => { world.lab_guard(n(1), n(2), w.get(3) == Some(&"clad")); }
             "beast" => {
@@ -169,6 +171,9 @@ fn lab(s: &mut Studio, dir: &str) {
             "clear" => world.mobs.clear(),
             "gear" => world.lab_gear(n(1), w.contains(&"plates"), w.contains(&"crack")),
             "wield" => { let a = *gem_core::Weapon::ALL.iter().find(|a| format!("{a:?}") == w[1]).expect("a weapon"); world.equip(a); secs = 0.8; }
+            // In the player's hand, or `shield guards`: in everybody's.
+            "shield" => if w.get(1) == Some(&"guards") { let of: Vec<u32> = world.mobs.iter().map(|m| m.id).collect(); for id in of { world.lab_shield(Some(id)); } } else { world.lab_shield(None) },
+            "snap" => world.lab_worn_out(),
             "strip" => { let of: Vec<_> = gem_matter::Zone::ALL.into_iter().filter(|z| w[1].split(',').any(|n| n == format!("{z:?}"))).collect(); for m in &mut world.mobs { m.strip(&of); } }
             "pour" => world.lab_pour(stuff(1), n(2), n(3)),
             "light" => world.lab_light(n(1), n(2)),
@@ -204,7 +209,8 @@ fn lab(s: &mut Studio, dir: &str) {
             let world = s.game.world.as_mut().unwrap();
             world.player.lives = 9;
             if mode.as_ref().is_some_and(|q| world.mobs.iter().any(|m| format!("{:?}", m.mode) == *q)) { break; }
-            if held { for m in world.mobs.iter_mut().filter(|m| !matches!(m.mode, Mode::Dead | Mode::Stagger)) { m.set(Mode::Stagger); m.timer = 0.4; } }
+            if held && awake { let (x, y) = (world.player.x, world.player.y); for m in world.mobs.iter_mut().filter(|m| m.mode != Mode::Dead) { m.set(Mode::Idle); m.face = (y - m.y).atan2(x - m.x); } }
+            else if held { for m in world.mobs.iter_mut().filter(|m| !matches!(m.mode, Mode::Dead | Mode::Stagger)) { m.set(Mode::Stagger); m.timer = 0.4; } }
             if let Some((from, to, view, turn, tilt)) = going {
                 let u = (k + 1) as f32 / (secs * 60.).floor();
                 let u = u * u * (3. - 2. * u);

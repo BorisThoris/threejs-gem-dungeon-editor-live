@@ -26,7 +26,7 @@ fn kept(s: Stuff, heat: u8) -> u8 { if heat > ALIGHT || s.row().warmth.takes <= 
 /// Whether it can take fire. The Warden is iron, and what fire there is in it is its own.
 pub fn burnable(kind: MobKind) -> bool { parts(kind) && kind != MobKind::Warden }
 /// Ether in a whole creature. The Warden's keeps little, or it would be a well.
-fn worth(f: Figure) -> f32 { match f { Figure::Warden => 5., Figure::Rat | Figure::Louse => 2., Figure::Stoat => 4., Figure::Harrier => 16., Figure::Bonehand | Figure::Ironhand | Figure::Cutpurse => 12., _ => 0. } }
+pub(crate) fn worth(f: Figure) -> f32 { match f { Figure::Warden => 5., Figure::Rat | Figure::Louse => 2., Figure::Stoat => 4., Figure::Harrier => 16., Figure::Bonehand | Figure::Ironhand | Figure::Cutpurse => 12., _ => 0. } }
 /// What a fire may take from the player: never anything a floor needs. (A chest is wood too.)
 pub fn flammable(kind: ThingKind) -> bool { use ThingKind::*; matches!(kind, Barrel | Crate | Table | Shelf | Banner | Web | Tub | Cask | Sac | Sporecap) }
 /// What is in one place on a body.
@@ -306,6 +306,7 @@ impl Mob {
             pose(f, act, t, b);
             gem_matter::mix(a, b, self.since / 0.12, out);
         } else { pose(f, act, t, out); }
+        if let Some(h) = &self.shield { crate::shields::lift(f, h.up, out); }
         // Whoever has lost a leg leans to that side and comes down on it; without either it lies along the floor.
         let (l, r) = if self.body.skin.is_empty() || matches!(self.mode, Mode::Dead | Mode::Sleep) || self.can(Can::Walk) == 1. { (1., 1.) } else { let g = |z| (self.body.share(z) / 0.8).min(1.); (g(Zone::LegL), g(Zone::LegR)) };
         let turn = if l + r < 2. { yaw(self.face).then(gem_matter::roll((r - l) * LIMP_LEANS)).then(gem_matter::pitch((2. - l - r) * 0.5 * CRAWL_LEANS)) } else { yaw(self.face) };
@@ -599,6 +600,8 @@ impl World {
         self.smoulder();
         self.why_mark("fires");
         self.heat_step();
+        self.shields_step();
+        self.hafts_step();
         self.pull();
         self.mend();
         self.gear_step();
@@ -971,6 +974,7 @@ impl World {
 
     /// Puts fire to a creature at a height, or all over its feet.
     pub(crate) fn kindle(&mut self, m: &mut Mob, h: f32) {
+        if self.shield_catches(m) { return; }
         if !burnable(m.kind) || m.mode == Mode::Dead { return; }
         if m.body.skin.is_empty() { m.body = Body::of(m.figure(), true, m.body.rev); }
         let p = plan(m.figure());
@@ -1150,6 +1154,7 @@ impl World {
         self.pools.audit()?;
         self.growth.audit()?;
         self.player.gear.audit()?;
+        self.audit_shields()?;
         self.player.wounds.audit()?;
         if let Some(c) = self.pools.cells.iter().find(|c| { let p = self.pools.spot(c.at); self.floor.tile(p.0, p.1) == Tile::Water && c.stuff.row().warmth.melts.is_none() }) { return Err(format!("{c:?} lies in standing water")); }
         let mut heaps = vec![0u32; self.sim.heaps.len()];

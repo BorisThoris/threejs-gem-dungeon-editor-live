@@ -81,7 +81,7 @@ impl Bot {
             if best.is_none_or(|b| d < b.0) { best = Some((d, Goal { what: What::Thing(t.id), x: t.x, y: t.y, near })); }
         }
         // Iron off the dead is worth a few steps, not a journey.
-        if p.gear.armour() < 0.5 { for l in w.lost.iter().filter(|l| l.suit.is_some() && l.rests) {
+        if p.gear.armour() < 0.5 { for l in w.lost.iter().filter(|l| l.suit.is_some() && l.rests && l.body.worn > 0) {
             let d = self.route(w, l.at.0, l.at.1);
             if d < 9 && best.is_none_or(|b| d < b.0) { best = Some((d, Goal { what: What::Suit(l.id), x: l.at.0, y: l.at.1, near: 0.9 })); }
         } }

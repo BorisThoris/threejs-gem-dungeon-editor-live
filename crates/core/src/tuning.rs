@@ -547,3 +547,52 @@ pub mod lab {
     pub const HEAT_STEPS: u8 = 12;
     pub const HEAT_REACH: f32 = 0.2;
 }
+
+/// What is held in front. See `crate::shields`.
+pub mod shields {
+    /// One in so many of those in armour has one.
+    pub const DEALT: u32 = 4;
+    /// How far up it has to be to stop anything, 0 to 1, and the seconds it takes to bring one up.
+    pub const UP: f32 = 0.6;
+    pub const RAISES: f32 = 0.25;
+    /// How far round a shove may come from and still find it, in radians; for how long that drives it aside, and a heavy blow.
+    pub const FRONT: f32 = 1.1;
+    pub const ASIDE: f32 = 1.8;
+    pub const REELS: f32 = 0.7;
+    pub const HEAVY: i32 = 4;
+    /// How thick the line of a blow is; so few places near it are a miss; and with fewer than this share filled it is a hole.
+    pub const LINE: f32 = 0.12;
+    pub const LEAST: u32 = 12;
+    pub const HOLE: f32 = 0.5;
+    /// What one of a blow's harm chops out of a whole one, before what it is made of is asked; what a creature's blow counts for;
+    /// and how much of one has to be left for it to hold together.
+    pub const BITE: f32 = 0.02;
+    pub const YOURS: f32 = 1.;
+    pub const STANDS: f32 = 0.35;
+    /// How much of an arm holds one up.
+    pub const HOLDS: f32 = 0.4;
+    /// How much further a shove goes behind one, in tiles, and how much longer it is felt. Seconds after a blow is stopped.
+    pub const SHOVES: f32 = 0.9;
+    pub const SHOVES_FOR: f32 = 0.6;
+    pub const SPARES: f32 = 0.3;
+    /// How far it turns to the side when it is down.
+    pub const SIDE_TURN: f32 = 1.2;
+}
+
+/// What breaks in the hand, and what goes up it. See `crate::breaks`.
+pub mod breaks {
+    /// So much of what a blade meets has to be as hard as itself; so much of a creature's has to be brittle.
+    pub const HARD: f32 = 0.5;
+    pub const FRAIL: f32 = 0.4;
+    /// How much of the iron is left on it, and how much of a weapon's reach is its length.
+    pub const STUMP: f32 = 0.3;
+    pub const SHORTER: f32 = 0.55;
+    /// Seconds under fire until a haft is through.
+    pub const HAFT_BURNS: f32 = 22.;
+    /// Ether to make one whole again, and to put a new haft on; how far gone a haft is before anybody would.
+    pub const WHOLE_ETHER: f32 = 18.;
+    pub const CHAR_ETHER: f32 = 8.;
+    pub const CHAR_MENDS: f32 = 0.25;
+    /// Seconds a charge is felt in what it ran through.
+    pub const LIVE: f32 = 2.5;
+}

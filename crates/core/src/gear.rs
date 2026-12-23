@@ -18,6 +18,10 @@ pub struct Gear {
     pub plates: Option<(Figure, Body)>,
     /// The lantern's glass is cracked, and oil comes out of it. Oil on its way to the floor.
     pub cracked: bool, drip: f32,
+    /// What has become of each weapon besides its edge: see `breaks`.
+    pub blades: [crate::breaks::Blade; Weapon::ALL.len()],
+    /// What is on the left arm, and how far it has been brought up since the lantern went down. See `shields`.
+    pub shield: Option<Body>, pub raise: f32,
 }
 impl Gear {
     /// For the lab and for pictures: every edge as far gone as `dull`, a whole suit or none.
@@ -108,6 +112,7 @@ pub fn hand(f: Figure, w: Option<Weapon>, g: &Gear, rev: u32) -> Body {
             for &i in &iron { if (at(i) - *n).len() < r { b.drop(&p.slots[i], i); } }
         }
     }
+    if let Some(w) = w { crate::breaks::mar(&mut b, f, w, g); }
     if g.cracked && let Some((flame, _)) = p.flame {
         // Three cracks from where it was struck, and a chip out of the glass there.
         let glass: Vec<usize> = (0..p.slots.len()).filter(|i| p.slots[*i].part == flame && p.slots[*i].stuff == Stuff::Ember).collect();
@@ -139,6 +144,7 @@ impl World {
         let had = self.player.gear.nicks(w);
         let dull = (self.player.gear.dull[w as usize] + WEAR * met).min(1.);
         self.player.gear.dull[w as usize] = dull;
+        if self.blade_gives(w, had, met, far) { return; }
         let now = self.player.gear.nicks(w);
         if now == had { return; }
         // What came out of it is iron like any other, and worth nothing.
@@ -152,16 +158,20 @@ impl World {
     /// What there is to mend, and the ether it takes over lit coals.
     pub fn mending(&self) -> Option<(&'static str, i32)> {
         let g = &self.player.gear;
-        let edge = g.dull.iter().any(|d| *d >= MENDS_AT);
+        let broken = g.breaks_cost();
+        let edge = g.dull.iter().any(|d| *d >= MENDS_AT) || broken > 0.;
         let what = match (edge, g.cracked) { (true, true) => "your blade and the lantern", (true, false) => "your blade", (false, true) => "the lantern's glass", _ => return None };
-        Some((what, (g.dull.iter().sum::<f32>() * EDGE_ETHER + if g.cracked { GLASS_ETHER } else { 0. }).ceil() as i32))
+        Some((what, (g.dull.iter().sum::<f32>() * EDGE_ETHER + broken + if g.cracked { GLASS_ETHER } else { 0. }).ceil() as i32))
     }
+    /// What the man with the counter asks for it: more if there is a blade to be drawn out again.
+    pub fn mend_price(&self) -> i32 { MEND_PRICE + self.player.gear.blades.iter().any(|b| b.broke != crate::breaks::Broke::No) as i32 }
     /// The same, if the purse holds that much.
     pub(crate) fn forge(&self) -> Option<(&'static str, i32)> { self.mending().filter(|m| self.player.ether >= m.1 as f32) }
     pub(crate) fn mend_gear(&mut self) {
         let g = &mut self.player.gear;
         g.dull = Default::default();
         g.cracked = false;
+        g.blades = Default::default();
         self.emit(Ev::Whet, self.player.x, self.player.y, 0.);
     }
 
@@ -178,7 +188,7 @@ impl World {
         self.lay_suit(f, body, (blow.at.0, blow.at.1), face, 0.);
     }
     /// Plates on the floor, or `t` seconds into coming down on it.
-    fn lay_suit(&mut self, figure: Figure, body: Body, at: (f32, f32), face: f32, t: f32) {
+    pub(crate) fn lay_suit(&mut self, figure: Figure, body: Body, at: (f32, f32), face: f32, t: f32) {
         let id = self.sim.next_id;
         self.sim.next_id += 1;
         let mut l = crate::lost::Lost { id, figure, body, parts: vec![], at: V(at.0, at.1, 0.2), v: V::default(), spin: V::default(), rests: false, t, owner: u32::MAX, suit: Some(face) };
@@ -192,10 +202,12 @@ impl World {
     }
     /// What Use says of plates on the floor, if they are any use.
     pub(crate) fn offers_suit(&self, l: &crate::lost::Lost) -> Option<&'static str> {
+        if l.figure == Figure::Shield { return self.offers_shield(l); }
         if l.suit.is_none() || !l.rests || self.player.gear.armour() > SUIT_FULL { return None; }
         Some(if self.player.gear.plates.is_some() { "Patch your plates with his" } else { "Put on the dead man's plates" })
     }
     pub(crate) fn put_on(&mut self, id: u32) {
+        if self.lost.iter().any(|l| l.id == id && l.figure == Figure::Shield) { return self.take_shield(id); }
         let Some(k) = self.lost.iter().position(|l| l.id == id) else { return };
         if self.player.gear.plates.as_ref().is_some_and(|p| p.0 != self.lost[k].figure) { self.lay_down(); }
         let mut l = self.lost.swap_remove(k);
@@ -245,6 +257,7 @@ impl World {
             self.spill_grain(&s, at, (dx * 1.4 - dy * u * 4. + w, dy * 1.4 + dx * u * 4. - w, 1. + 2.5 * k), (x, y));
         }
         let left = if b.worn > 0 { self.player.gear.plates = Some((f, b)); self.player.gear.armour() } else { self.say("The last of the plates comes off you."); 0. };
+        if stops > 0 { self.sim.rung = 1.; }
         self.events.push(Event { kind: Ev::Plated, x: fx, y: fy, h: 1., n: left, cells: lose as u64, mob: None });
         n - stops
     }

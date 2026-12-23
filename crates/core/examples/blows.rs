@@ -70,5 +70,27 @@ fn main() {
     print!("\n\nfighting back: blows / hearts lost / seconds\n{:<13}", "");
     for w in &WHO[..3] { print!("{:>22}", w.0); }
     for &arm in Weapon::ALL { print!("\n{:<13}", format!("{arm:?}")); for who in &WHO[..3] { let f = |k: usize| mean(|s| fight(s, *who, arm)[k]); print!("{:>22}", format!("{:.2} / {:.2} / {:.1}", f(0), f(1), f(2))); } }
-    println!();
+    println!("\n\nin plate with a shield up, awake: blows until the first one is through / until he is dead");
+    for &arm in Weapon::ALL { println!("{:<13}{:>6.2} / {:.2}", format!("{arm:?}"), mean(|s| behind(s, arm).0), mean(|s| behind(s, arm).1)); }
+}
+/// He stands behind his shield and is struck from the front, and nobody is clever about it.
+fn behind(seed: u32, arm: Weapon) -> (f32, f32) {
+    let mut w = set(seed, WHO[1], arm, 1.2);
+    let id = w.mobs[0].id;
+    w.lab_shield(Some(id));
+    let mut through = 0.;
+    for n in 0..60 {
+        for k in 0..130 {
+            let Some(i) = up(&w) else { let n = n as f32 + (k > 0) as u8 as f32; return (if through > 0. { through } else { n }, n) };
+            let m = &mut w.mobs[i];
+            (m.x, m.y, m.h) = (9.5, 6.8, 0.);
+            if m.mode != Mode::Idle || m.t > 2. { m.set(Mode::Idle); }
+            let had = m.hp;
+            w.step(&Input { aim: Some(-FRAC_PI_2), attack: k == 0, pitch: [0., -0.35, 0.05, -0.15][(n + seed as usize) % 4], ..Default::default() });
+            w.events.clear();
+            if through == 0. && w.mobs[i].hp < had { through = n as f32 + 1.; }
+            if w.time >= w.player.ready_at && k > 20 { break; }
+        }
+    }
+    (60., 60.)
 }
