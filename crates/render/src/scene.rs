@@ -385,7 +385,7 @@ impl Scene {
         if let Some((w, m)) = s.world.and_then(|w| w.wonder.as_ref().map(|m| (w, m))) {
             for (k, p) in m.lights.iter().enumerate().filter(|(_, p)| s.cam.sees([p.0, p.1, 4.], 2.4)) {
                 let roof = f.ceil_at(p.0, p.1);
-                out.put(Pose { dead: !w.wonder_shines(), ..still(Figure::Stars, [p.0, p.1, roof], k as f32 * 1.7) });
+                out.put(Pose { dead: !w.wonder_shines(*p), ..still(Figure::Stars, [p.0, p.1, roof], k as f32 * 1.7) });
             }
         }
         let none = Body::default();
@@ -742,7 +742,7 @@ fn foot(t: &Thing, level: &Level) -> f32 { if is_hung(t.kind) { let o = t.out();
 /// Those that lie so near each other light as one, in tiles; how far over them that light stands; how far off a glint is seen,
 /// and from how near to the mirror's way it begins.
 const GLEAMS_AS_ONE: f32 = 1.5;
-const GLEAMS_OVER: f32 = 0.2;
+const GLEAMS_OVER: f32 = 0.55;
 const GLINTS_FAR: f32 = 9.;
 const GLINTS_FROM: f32 = 0.985;
 /// What shines at least so much, by its row in the bank, has faces that throw light back.
