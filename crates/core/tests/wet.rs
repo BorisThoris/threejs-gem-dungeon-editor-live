@@ -171,5 +171,5 @@ fn nothing_runs_through_what_is_shut() {
             if beyond > 0 { through.push((seed, d.kind, d.x, d.y, beyond)); }
         }
     }
-    assert!(through.is_empty(), "{} let it through, such as {:?}", through.len(), &through[..3]);
+    assert!(through.is_empty(), "{} let it through, such as {:?}", through.len(), &through[..through.len().min(3)]);
 }

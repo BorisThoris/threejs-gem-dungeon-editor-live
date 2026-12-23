@@ -274,8 +274,10 @@ fn a_door_burns_through() {
     // Too far off to raise it.
     (w.player.x, w.player.y) = w.floor.start;
     w.lab_light(c.0 as f32 + 0.5, c.1 as f32 + 0.5);
-    go(&mut w, &Input::default(), 16.);
-    assert!(w.floor.doors[i].broken, "{:?}", w.building.leaves.iter().map(|l| (l.body.left, l.body.skin.len())).collect::<Vec<_>>());
+    let mut s = 0.;
+    while !w.floor.doors[i].broken { go(&mut w, &Input::default(), 0.25); s += 0.25; assert!(s < 16., "{:?}", w.building.leaves.iter().map(|l| (l.body.left, l.body.skin.len())).collect::<Vec<_>>()); }
+    println!("burnt through in {s}");
+    assert!(s > 6., "a door is stouter than that: {s}");
     // Iron does not.
     let mut w = World::lab_door(3, Biome::Ember);
     let i = door_ahead(&w);

@@ -171,8 +171,8 @@ fn lab(s: &mut Studio, dir: &str) {
             "light" => world.lab_light(n(1), n(2)),
             "bomb" => world.lab_bomb(n(1), n(2)),
             "pillar" => { world.lab_pillar(n(1), n(2)); }
-            "door" => { let b = [gem_core::map::Biome::Timber, gem_core::map::Biome::Stone, gem_core::map::Biome::Moss, gem_core::map::Biome::Cistern, gem_core::map::Biome::Ember, gem_core::map::Biome::Bone]; *world = gem_core::World::lab_door(n(1) as u32, *b.iter().find(|b| format!("{b:?}") == w[2]).expect("a biome")); s.game.view.yaw = world.player.face; }
-            "weak" => { *world = gem_core::World::lab_weak(n(1) as u32); s.game.view.yaw = world.player.face; }
+            "door" => { let b = [gem_core::map::Biome::Timber, gem_core::map::Biome::Stone, gem_core::map::Biome::Moss, gem_core::map::Biome::Cistern, gem_core::map::Biome::Ember, gem_core::map::Biome::Bone]; *world = gem_core::World::lab_door(n(1) as u32, *b.iter().find(|b| format!("{b:?}") == w[2]).expect("a biome")); println!("at {} {}", world.player.x, world.player.y); s.game.view.yaw = world.player.face; }
+            "weak" => { *world = gem_core::World::lab_weak(n(1) as u32); println!("at {} {}", world.player.x, world.player.y); s.game.view.yaw = world.player.face; }
             "wisp" => { world.lab_wisp(n(1), n(2)); }
             "blade" => world.lab_blade(),
             // Another seed, or the walls and the floor would not be looked at again.

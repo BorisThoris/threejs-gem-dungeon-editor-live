@@ -132,17 +132,10 @@ impl World {
     pub(crate) fn rang(&mut self, f: Figure) { if let Some(e) = &mut self.sim.edge { e.1 = e.1.max(hard(f)); } }
     /// The blow is over. `any`: it met something; if it did not, a wall may have been in the way.
     pub(crate) fn wear(&mut self, any: bool) {
-        let Some((_, mut met)) = self.sim.edge.take() else { return };
+        let Some((_, met)) = self.sim.edge.take() else { return };
         let (x, y, a, w) = (self.player.x, self.player.y, self.player.face, self.player.weapon);
-        let mut far = 0.9;
-        if !any {
-            let wall = crate::nav::ray(&self.floor, x, y, a, w.info().reach.min(WALL_REACH));
-            if wall >= w.info().reach.min(WALL_REACH) { return; }
-            (met, far) = (1., (wall - 0.08).max(0.1));
-            self.events.push(Event { kind: Ev::Clang, x: x + a.cos() * far, y: y + a.sin() * far, h: 1.1, n: 0.4, ..Default::default() });
-            self.noise(x, y, crate::tuning::noise::HIT, true);
-        }
-        if met <= 0. { return; }
+        if !any || met <= 0. { return; }
+        let far = (crate::nav::ray(&self.floor, x, y, a, 1.) - 0.08).clamp(0.1, 0.9);
         let had = self.player.gear.nicks(w);
         let dull = (self.player.gear.dull[w as usize] + WEAR * met).min(1.);
         self.player.gear.dull[w as usize] = dull;
