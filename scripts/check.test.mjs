@@ -109,6 +109,8 @@ test('clippy counts for changed lines, and a real error everywhere', () => {
   const say = (file_name, line_start, line_end, level = 'warning') => JSON.stringify({ reason: 'compiler-message', message: { level, rendered: `${level} ${file_name}:${line_start}`, spans: [{ file_name, line_start, line_end, is_primary: true }] } });
   const out = ['   not json', '{"reason":"build-finished"}', say('x.rs', 4, 4), say('x.rs', 4, 4), say('x.rs', 5, 9), say('x.rs', 1, 20), say('y.rs', 3, 3), say('y.rs', 8, 8, 'error')].join('\n');
   assert.deepEqual(fresh(out, changed), { mine: ['warning x.rs:4', 'warning x.rs:1', 'error y.rs:8'], old: 2 });
+  const bare = (level) => JSON.stringify({ reason: 'compiler-message', message: { level, rendered: level, spans: [] } });
+  assert.deepEqual(fresh(`${bare('error')}\n${bare('warning')}`, changed), { mine: ['error'], old: 0 }, 'an error without a place');
   assert.equal(fresh(out, undefined).old, 0, 'nobody knows what changed: all of it');
 });
 

@@ -99,7 +99,7 @@ export function fresh(output, changed) {
   for (const l of output.split('\n')) {
     if (!l.startsWith('{')) continue;
     const { reason, message: m } = JSON.parse(l);
-    if (reason !== 'compiler-message' || !m.spans.length) continue;
+    if (reason !== 'compiler-message' || (!m.spans.length && m.level !== 'error')) continue; // "3 warnings emitted"
     const hit = !changed || m.level === 'error' || m.spans.some((s) => s.is_primary && changed[slashes(s.file_name)]?.some(([a, b]) => s.line_start <= b && s.line_end >= a));
     (hit ? mine : old).add(m.rendered);
   }
@@ -228,7 +228,7 @@ function main(args) {
   const { files = [], changed, since, why, dirty } = changes(asked);
   const { all, steps, left } = choose(files, world(), args.includes('--all') ? 'asked for' : why);
   const shown = (s) => started(s.cmd, process.env.GEM_RUN).map((w, i) => (i === 0 && w === process.execPath ? 'node' : /\s/.test(w) ? `"${w}"` : w)).join(' ');
-  if (since) say(`${files.length} files differ from ${since}${dirty ? ', some of it not committed' : ''}`);
+  if (since) say(`${files.length} changed file${files.length === 1 ? '' : 's'} since ${since}${dirty ? ', some of it not committed' : ''}`);
   if (all) say(`everything: ${all}`);
   const leave = () => { for (const l of left) say(`left out  ${l}`); };
   if (args.includes('--dry')) {
