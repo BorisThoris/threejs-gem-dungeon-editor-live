@@ -2,12 +2,14 @@
 //! nobody is told a thing twice. What the bank decides is worded from the bank.
 
 use crate::draw::{ease, smooth};
+use crate::Bind;
 use crate::handbook::{fact, name};
 use gem_core::ether::Mind;
 use gem_core::learn::Learnt;
 use gem_core::map::ThingKind;
+use gem_core::map::{DoorKind, MobKind};
 use gem_core::powers::Power;
-use gem_core::{Ev, Event, World};
+use gem_core::{Ev, Event, Mode, World};
 use gem_matter::{Stuff, bank::{self, MEETINGS}};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -16,7 +18,13 @@ pub enum Lesson { Pieces, Lying, Light, Husk, /// Something was stopped by what 
     Dropped, Legs, Eyes, Leaks, Charge, Slick, /// Something is hard all through; something runs on what is in it; something is made of what it crosses.
     Hard, Runs, Drinks, /// Two stuffs met: a row of `MEETINGS`.
     Met(usize), /// A power over matter, the first time it is to hand and can be paid for.
-    Works(Power), /// There is more than one of them.
+    Works(Power),
+    /// What this is all for, first of anything: so many gems.
+    Aim(i32),
+    /// A button, the first time it is worth pressing.
+    Press(Bind),
+    /// A danger, where it is met.
+    Sentry, Spikes, Harrier, Crack, /// There is more than one of them.
     Turns, /// There is enough of something for an edge, and somewhere to bind it.
     Edge, /// Plates lie there, with nobody in them.
     Plates }
@@ -26,6 +34,11 @@ pub enum Lesson { Pieces, Lying, Light, Husk, /// Something was stopped by what 
 const STANDS: f32 = 5.;
 const RESTS: f32 = 6.;
 const KEEPS: f32 = 25.;
+/// What is said of something that is happening now goes first, and is not worth saying a little later.
+const NOW: f32 = 4.;
+/// How near the Warden, and how near whoever else, for a button to be worth a word, in tiles.
+const HUNTED: f32 = 12.;
+const CLOSE: f32 = 2.2;
 /// How near a thing has to happen to be worth a word, in tiles.
 const NEAR: f32 = 9.;
 /// The same for a place to forge at; and seconds between askings of what is not cheap to ask.
@@ -50,6 +63,10 @@ impl Lesson {
             Turns => "turns",
             Edge => "edge",
             Plates => "plates",
+            Aim(_) => "aim",
+            Press(Bind::Slot1) => "press_belt",
+            Press(b) => return format!("press_{b:?}").to_lowercase(),
+            Sentry => "sentry", Spikes => "spikes", Harrier => "harrier", Crack => "crack",
             Hard => "hard", Runs => "runs", Drinks => "drinks",
             Met(i) => { let (a, b, _) = MEETINGS[i]; return format!("{}+{}", a.row().name, b.row().name).replace(' ', "_"); }
         }.into()
@@ -57,29 +74,58 @@ impl Lesson {
     pub fn line(self) -> String {
         use Lesson::*;
         match self {
-            Pieces => "Pieces of the dead come to you, if you look at them.", Lying => "Leave them lying and they find each other.", Light => "Light holds them still.", Husk => "Fire keeps them down.",
+            Pieces => "Pieces of the dead come to you, if you look at them.", Lying => "Pieces left lying find each other, and get up.", Light => "Light holds loose pieces still.", Husk => "That is a Husk. Fire keeps it down.",
             Armour => "Armour can be cut off. Strike where you struck before.", Dropped => "Struck out of its hand, it is only a thing on the floor. Until it comes back for it.",
             Legs => "Aim low, and it has to do without its legs.", Eyes => "Aim high, and it has nothing left to see you with.", Leaks => "What a barrel holds runs out where it is holed.",
             Hard => "It is stone all through, and turns an edge. A ball cracks it, or an axe. It mends itself with rubble.", Runs => "It runs on oil. Hole it and it runs down; a charge or the cold stops it.", Drinks => "It is made of whatever it crossed last. Give it something worse to cross.",
-            Charge => return format!("{} carry an ether shot to whoever stands there. You as well.", those(bank::carries)),
+            Charge => return format!("{} carry a charge. An ether shot sends one to whoever stands there, you as well.", those(bank::carries)),
             Slick => return format!("{} are slick underfoot, theirs and yours.", those(bank::slick)),
             Met(i) => return fact(i),
             Works(p) => return p.line().into(),
             Edge => "What breaks loose is kept. A forge, an anvil or a lit brazier will bind it to your blade.",
             Plates => "Plates with nobody in them. Worn, they turn a blow, until they are off you too.",
             Turns => "Hold the same button down, and another power comes to hand.",
+            Aim(n) => return format!("Find {n} gems on this floor. The door down opens for them."),
+            Press(b) => match b {
+                Bind::Lamp => "Something heavy is near. With the lantern lowered you are harder to see.",
+                Bind::Sprint => "Run: the Warden is slower. Then hide with the lantern lowered, or bar a door behind you.",
+                Bind::Bar => "Go through a door and bar it. Planks hold the Warden for a while.",
+                Bind::Shove => "Shove, and win yourself room to swing.",
+                Bind::Slot1 => "The first four things in your satchel hang on your belt, each with a button of its own.",
+                Bind::NextWeapon => "You carry more than one weapon, and can change when you like.",
+                _ => "",
+            },
+            Sentry => "A sentry has its eye on you. Get out of its sight before it tells the floor.",
+            Spikes => "Spikes come up after that sound, into whoever stands there.",
+            Harrier => "That is the Harrier. When its shadow settles on you, step aside.",
+            Crack => "Where there is a draft, a wall is cracked. A bomb opens it.",
         }.into()
     }
+    #[cfg(test)]
+    pub fn all() -> Vec<Lesson> {
+        use Lesson::*;
+        const PRESSES: [Bind; 6] = [Bind::Lamp, Bind::Sprint, Bind::Bar, Bind::Shove, Bind::Slot1, Bind::NextWeapon];
+        [Pieces, Lying, Light, Husk, Armour, Dropped, Legs, Eyes, Leaks, Charge, Slick, Hard, Runs, Drinks].into_iter().chain((0..MEETINGS.len()).map(Met)).chain(Power::ALL.map(Works)).chain([Turns]).chain(PRESSES.map(Press)).chain([Aim(3), Sentry, Spikes, Harrier, Crack])
+            .chain([Edge, Plates]).collect()
+    }
+    /// The button it speaks of, to be shown with it.
+    fn button(self) -> Option<Bind> { match self { Lesson::Press(b) => Some(b), Lesson::Works(_) | Lesson::Turns => Some(Bind::Power), _ => None } }
+    fn urgent(self) -> bool { matches!(self, Lesson::Aim(_) | Lesson::Press(Bind::Sprint | Bind::Bar | Bind::Shove) | Lesson::Sentry) }
+    /// For people who have not been down often.
+    fn basic(self) -> bool { matches!(self, Lesson::Aim(_) | Lesson::Pieces | Lesson::Lying | Lesson::Light | Lesson::Husk | Lesson::Press(_) | Lesson::Sentry | Lesson::Spikes | Lesson::Harrier | Lesson::Crack) }
 }
 
 #[derive(Default)]
-pub struct Hints { said: Vec<Lesson>, due: Vec<(Lesson, f32)>, up: Option<(String, f32)>, rest: f32, /// Until what costs something to ask is asked again.
+pub struct Hints {
+    /// The button that goes with the line that is up.
+    pub button: Option<Bind>,
+     said: Vec<Lesson>, due: Vec<(Lesson, f32)>, up: Option<(String, f32)>, rest: f32, /// Until what costs something to ask is asked again.
     ask: f32 }
 impl Hints {
-    pub fn raise(&mut self, l: Lesson) { if !self.said.contains(&l) { self.said.push(l); self.due.push((l, 0.)); } }
+    pub fn raise(&mut self, l: Lesson) { if !self.said.contains(&l) { self.said.push(l); if l.urgent() { let k = self.due.iter().take_while(|d| d.0.urgent()).count(); self.due.insert(k, (l, 0.)); } else { self.due.push((l, 0.)); } } }
     pub fn events(&mut self, w: &World, events: &[Event]) {
         for e in events {
-            if (e.x - w.player.x).hypot(e.y - w.player.y) > NEAR && !matches!(e.kind, Ev::Shed | Ev::HuskRise) { continue; }
+            if (e.x - w.player.x).hypot(e.y - w.player.y) > NEAR { continue; }
             // One of those that are only rows says what kind of thing it is with its first sound.
             let like = e.mob.filter(|k| gem_core::beings::made(*k)).map(|k| gem_matter::anatomy(gem_core::ether::figure(k)));
             if let Some(a) = like { for (is, l) in [(a.hard, Lesson::Hard), (a.runs_on > 0., Lesson::Runs), (a.drinks, Lesson::Drinks)] { if is { self.raise(l); } } }
@@ -88,6 +134,12 @@ impl Hints {
                 Ev::Clang if e.mob.is_some() && !like.is_some_and(|a| a.hard) => self.raise(Lesson::Armour), Ev::Disarm => self.raise(Lesson::Dropped), Ev::Arc => self.raise(Lesson::Charge),
                 Ev::Pour => self.raise(Lesson::Leaks),
                 Ev::Worked => self.raise(Lesson::Turns),
+                Ev::WardenStep if w.player.lamp_up => self.raise(Lesson::Press(Bind::Lamp)),
+                Ev::Hit if w.player.weapons.len() > 1 => self.raise(Lesson::Press(Bind::NextWeapon)),
+                Ev::SentrySees => self.raise(Lesson::Sentry),
+                Ev::SpikesArm if e.n == 0. => self.raise(Lesson::Spikes),
+                Ev::HarrierCome => self.raise(Lesson::Harrier),
+                Ev::Draft => self.raise(Lesson::Crack),
                 _ => {}
             }
         }
@@ -95,9 +147,10 @@ impl Hints {
     /// What to say now, if anything, and how strongly; and the name of a line that has just begun, to be remembered.
     pub fn say(&mut self, w: &World, known: &Learnt, runs: u32, quiet: bool, dt: f32) -> (Option<(&str, f32)>, Option<String>) {
         // There can be thousands; a few of them are enough to go by.
-        if !(self.said.contains(&Lesson::Lying) && self.said.contains(&Lesson::Light)) { for g in w.grains.iter().step_by(15) { match g.mind { Mind::Lie if g.t > 3. && g.worth > 0. => self.raise(Lesson::Lying), Mind::Creep => self.raise(Lesson::Light), _ => {} } } }
+        if !(self.said.contains(&Lesson::Lying) && self.said.contains(&Lesson::Light)) { for g in w.grains.iter().step_by(15).filter(|g| (g.x - w.player.x).hypot(g.y - w.player.y) < NEAR) { match g.mind { Mind::Lie if g.t > 3. && g.worth > 0. => self.raise(Lesson::Lying), Mind::Creep => self.raise(Lesson::Light), _ => {} } } }
         for i in 0..MEETINGS.len() { if w.met >> i & 1 == 1 { self.raise(Lesson::Met(i)); } }
         let p = &w.player;
+        self.buttons(w);
         self.ask -= dt;
         if self.ask <= 0. {
             self.ask = ASKS;
@@ -108,9 +161,9 @@ impl Hints {
             if p.gear.plates.is_none() && w.lost.iter().any(|l| l.suit.is_some() && l.rests && (l.at.0 - p.x).hypot(l.at.1 - p.y) < PLATES_NEAR) { self.raise(Lesson::Plates); }
         }
         if (p.x - p.px).hypot(p.y - p.py) > 0.005 && w.pools.at(p.x, p.y).is_some_and(|(s, _)| bank::slick(s)) { self.raise(Lesson::Slick); }
-        self.due.retain(|(l, _)| !known.told(&l.id()) && (runs < NEW_HERE || !matches!(l, Lesson::Pieces | Lesson::Lying | Lesson::Light | Lesson::Husk)));
+        self.due.retain(|(l, _)| !known.told(&l.id()) && (runs < NEW_HERE || !l.basic()));
         let said = &mut self.said;
-        self.due.retain_mut(|(l, t)| { *t += dt; if *t > KEEPS { said.retain(|s| s != l); } *t <= KEEPS });
+        self.due.retain_mut(|(l, t)| { *t += dt; let keeps = if l.urgent() { NOW } else { KEEPS }; if *t > keeps { said.retain(|s| s != l); } *t <= keeps });
 
         if self.up.as_ref().is_some_and(|u| u.1 + dt >= STANDS) { self.up = None; self.rest = RESTS; }
         let mut new = None;
@@ -118,10 +171,24 @@ impl Hints {
             Some(u) => u.1 += dt,
             None => {
                 self.rest -= dt;
-                if quiet && self.rest <= 0. && !self.due.is_empty() { let l = self.due.remove(0).0; new = Some(l.id()); self.up = Some((l.line(), 0.)); }
+                if self.rest <= 0. && self.due.first().is_some_and(|d| quiet || d.0.urgent()) { let l = self.due.remove(0).0; self.button = l.button(); new = Some(l.id()); self.up = Some((l.line(), 0.)); }
             }
         }
         (self.up.as_ref().map(|(s, t)| (s.as_str(), ease(*t / 0.3) * (1. - smooth((*t - STANDS + 0.7) / 0.7)))), new)
+    }
+    /// Which buttons would help just now.
+    fn buttons(&mut self, w: &World) {
+        let p = &w.player;
+        let near = |x: f32, y: f32| (x - p.x).hypot(y - p.y);
+        if w.depth == 1 && w.toll > 0 && p.gems < w.toll { self.raise(Lesson::Aim(w.toll)); }
+        if !p.items.is_empty() { self.raise(Lesson::Press(Bind::Slot1)); }
+        for m in w.mobs.iter().filter(|m| !m.gone && m.mode == Mode::Chase) {
+            if m.kind == MobKind::Warden {
+                if near(m.x, m.y) > HUNTED { continue; }
+                self.raise(Lesson::Press(Bind::Sprint));
+                if p.kits > 0 && w.floor.doors.iter().any(|d| d.kind == DoorKind::Door && !d.locked && !d.barred && !d.broken && near(d.center().0, d.center().1) < 3.) { self.raise(Lesson::Press(Bind::Bar)); }
+            } else if m.fightable() && near(m.x, m.y) < CLOSE { self.raise(Lesson::Press(Bind::Shove)); }
+        }
     }
     #[cfg(test)]
     pub fn waiting(&self) -> Vec<Lesson> { self.due.iter().map(|d| d.0).collect() }
@@ -130,12 +197,11 @@ impl Hints {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gem_core::map::MobKind;
-    use gem_core::{Delver, Input, Mode, Phase, Weapon, lab, nav};
+    use gem_core::{Delver, Input, Phase, Weapon, lab, nav};
     use std::f32::consts::PI;
 
     fn lab() -> World { let mut w = World::lab(5); w.mobs.clear(); w }
-    fn all() -> Vec<Lesson> { use Lesson::*; [Pieces, Lying, Light, Husk, Armour, Dropped, Legs, Eyes, Leaks, Charge, Slick, Hard, Runs, Drinks].into_iter().chain((0..MEETINGS.len()).map(Met)).chain(Power::ALL.map(Works)).chain([Turns, Edge, Plates]).collect() }
+    fn all() -> Vec<Lesson> { Lesson::all() }
 
     #[test]
     fn every_line_has_a_name_that_a_save_can_hold() {
@@ -234,6 +300,48 @@ mod tests {
         (w.player.x, w.player.y) = (at.0 + 1., at.1);
         h.say(&w, &known, 9, false, 0.3);
         assert!(h.waiting().contains(&Lesson::Plates));
+    }
+
+    /// A button is spoken of when it would help, and what was urgent is not said late.
+    #[test]
+    fn a_button_is_spoken_of_when_it_would_help() {
+        let known = Learnt::default();
+        let mut w = (0..40).map(|s| World::new(s, Delver::ALL[0])).find(|w| w.player.kits > 0 && w.floor.doors.iter().any(|d| d.kind == DoorKind::Door && !d.locked)).expect("a door");
+        let door = w.floor.doors.iter().find(|d| d.kind == DoorKind::Door && !d.locked).unwrap().center();
+        (w.player.x, w.player.y) = (door.0 + 1., door.1);
+        let mut h = Hints::default();
+        // Before anything else, what it is all for; and that only once.
+        assert!(h.say(&w, &known, 0, true, 1. / 60.).0.is_some_and(|l| l.0.contains(&format!("{} gems", w.toll))));
+        assert_eq!(h.waiting(), [], "nobody is after you");
+        let known = Learnt { told: vec!["aim".into()], ..Default::default() };
+        let mut h = Hints::default();
+        let m = w.mobs.iter_mut().find(|m| m.kind == MobKind::Warden).expect("a Warden");
+        (m.x, m.y) = (door.0 + 5., door.1);
+        m.set(Mode::Chase);
+        // At once, whatever else is being said, and with its button.
+        let new = h.say(&w, &known, 0, false, 1. / 60.).1;
+        assert_eq!((new.as_deref(), h.button), (Some("press_sprint"), Some(Bind::Sprint)));
+        assert_eq!(h.waiting(), [Lesson::Press(Bind::Bar)]);
+        // It has given up; what was not said by then is not said at all.
+        w.mobs.clear();
+        for _ in 0..60 * 5 { h.say(&w, &known, 0, false, 1. / 60.); }
+        assert_eq!(h.waiting(), []);
+        // Nobody who has been down often is told which button runs.
+        let mut h = Hints::default();
+        h.raise(Lesson::Press(Bind::Sprint));
+        h.say(&w, &known, 99, false, 1. / 60.);
+        assert_eq!(h.waiting(), []);
+    }
+
+    /// A stranger was told of pieces of the dead before there were any: something had been hurt far off.
+    #[test]
+    fn what_falls_apart_far_off_is_not_spoken_of() {
+        let w = lab();
+        for (d, said) in [(NEAR + 1., false), (2., true)] {
+            let mut h = Hints::default();
+            h.events(&w, &[Event { kind: Ev::Shed, x: w.player.x + d, y: w.player.y, ..Default::default() }]);
+            assert_eq!(h.waiting().contains(&Lesson::Pieces), said, "{d}");
+        }
     }
 
     /// The bank says which stuffs these are; if it changes its mind, so do they.
