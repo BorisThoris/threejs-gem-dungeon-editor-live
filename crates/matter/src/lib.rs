@@ -6,6 +6,7 @@
 
 pub mod anatomy;
 pub mod bank;
+pub mod breaks;
 pub mod beings;
 pub mod bosses;
 pub mod delvers;
@@ -24,6 +25,7 @@ pub mod ores;
 mod space;
 pub mod trial;
 pub mod vermin;
+mod holds;
 pub mod works;
 
 pub use anatomy::{Can, able, anatomy, chills, has, wields};
@@ -48,7 +50,8 @@ pub enum Stuff { Bone, Iron, Flesh, Cloth, Wood, Stone, Gold, Gem, Ember, Ether,
     Bile, /// Water that has frozen, and lies where the water lay.
     Ice, /// What grows, from here on: a leaf that lives on water, and what lives on the dead.
     Creeper,
-    Fungus,
+    Fungus, /// Slag that has met water: a crust that bears a foot.
+    Clinker,
     /// It gets into the blood of whatever has any. It burns, and what goes up from it is as bad.
     Venom,
     /// It closes flesh, and spends itself on poison.
@@ -82,6 +85,8 @@ pub struct Slot {
     pub worn: bool,
     /// What it is worn over, or else its own zone.
     pub over: Zone,
+    /// Inside what is solid all through: it has no face (`normal` is nothing) and is seen only where it has been broken open.
+    pub core: bool,
 }
 pub struct Plan {
     pub slots: Vec<Slot>, pub parts: usize,
@@ -91,7 +96,7 @@ pub struct Plan {
     pub grain: f32,
     /// Where its fire is, if it has one: a part, and a place in it.
     pub flame: Option<(u16, V)>,
-    /// Neighbours on the surface, for heat and for holding together: both name each other, `NONE` fills up the rest.
+    /// Neighbours on the surface and under it, for heat and for holding together: both name each other, `NONE` fills up the rest.
     /// Following them gets from any slot to any other.
     pub near: Vec<[u16; 6]>,
 }
@@ -135,6 +140,8 @@ figures! {
     Torch Banner Shelf Vein TorchStub BarrelStump CrateStump
     /// What rooms made of something are furnished with. A cauldron tips over with `Open`, the way it faces.
     Forge Anvil Tub Cask Cauldron Sac
+    /// What holds something back or up. A sluice's gate goes up with `Open`; it is lit when what is behind it is.
+    Sluice Post Lamp Cleat Boards
     /// Doors in Biome order; all of them stand across x, two units wide, their sill at 0.
     DoorTimber DoorStone DoorMoss DoorCistern DoorEmber DoorBone
     DoorVault Bars Grate
@@ -213,6 +220,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         OreIron | OreGold | OreCrystal => ores::build(m, f),
         JarVenom | JarBalm | JarVoid => works::jar(m, f),
         Lodestone => works::lodestone(m),
+        Sluice | Post | Lamp | Cleat | Boards => holds::build(m, f, act, t),
         _ => props::build(m, f, act, t),
     }
 }

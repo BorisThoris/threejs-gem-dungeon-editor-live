@@ -49,7 +49,9 @@ fn caption(e: Ev) -> Option<(&'static str, f32)> {
         Grind => ("stone, going over stone", 14.), Ratchet => ("clockwork, ticking", 12.), Slosh => ("something wet, dragging itself", 9.),
         Sicken => ("somebody retching", 8.), Soothe => ("a wound closing", 8.), Cough => ("coughing", 10.), Flash => ("the air going off", 40.),
         Wake => ("iron straightening itself", 12.), Devour => ("something being swallowed", 8.),
-        Quench => ("steam, hissing", 12.), Arc => ("a charge, crackling through the wet", 16.), Pour => ("something running out", 8.), Clang => ("iron, stopping a blow", 10.), Disarm => ("a weapon, spinning away", 10.), Crack => ("your lantern's glass, cracking", 3.), _ => return None,
+        Quench => ("steam, hissing", 12.), Arc => ("a charge, crackling through the wet", 16.), Pour => ("something running out", 8.), Clang => ("iron, stopping a blow", 10.), Disarm => ("a weapon, spinning away", 10.), Crack => ("your lantern's glass, cracking", 3.),
+        Flood => ("a gate gives, and something is coming", 30.), Creak => ("wood, straining", 12.),
+        _ => return None,
     })
 }
 

@@ -27,9 +27,9 @@ fn gases(under: vec3f, px: vec2i, way: vec3f, away: f32) -> vec3f {
         let far = 0.9 + f32(k) * 0.9;
         if (far > away) { break; }
         let q = g.eye.xyz + way * far + vec3f(t * 0.05, -t * 0.03, -t * 0.06);
-        let s = floor(q * 22.0 / far);
+        let s = floor(q * 130.0 / far);
         let here = gas_at(g.eye.xyz + way * far).y;
-        if (here > 0.02 && hash(s.xy + vec2f(s.z * 13.7, s.z * 5.1)) > 1.0 - 0.09 * sqrt(here)) { specks = 1.0; }
+        if (here > 0.02 && hash(s.xy + vec2f(s.z * 13.7, s.z * 5.1)) > 1.0 - 0.03 * sqrt(here)) { specks = 1.0; }
     }
     sum *= end / 8.0 * g.air.x;
     let all = sum.x + sum.y + sum.z + sum.w;

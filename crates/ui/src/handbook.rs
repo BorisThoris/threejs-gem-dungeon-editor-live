@@ -30,6 +30,8 @@ pub fn fact(i: usize) -> String {
         Meet::Flash => format!("{a} goes off at {b}, all at once."),
         Meet::Wake => format!("{a} goes back to its shape by {b}."),
         Meet::Draw => format!("{a} draws {b} to it."),
+        Meet::Float => format!("{a} floats on {b}, and what burns still burns there."),
+        Meet::Foul => format!("{a} spreads through {b} and fouls all of it."),
     }
 }
 /// What its row says of it.

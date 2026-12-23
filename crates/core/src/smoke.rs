@@ -105,8 +105,21 @@ impl World {
     /// Where nobody has been it hangs as it was left.
     fn gas_kept(&self, i: usize) -> bool { !self.floor.made.is_empty() && { let r = self.floor.room_at[i]; r >= 0 && !self.floor.rooms[r as usize].visited && self.floor.made_of(r as usize).is_some() } }
 
-    /// A door that stands open, or a gap where a wall was.
-    fn gas_draws(&self, i: usize) -> bool { self.floor.door_at[i] >= 0 || self.floor.opened.contains(&i) }
+    /// By room, how many doors of it stand open and walls of it are down: fresh air comes in that way.
+    fn gas_aired(&self) -> Vec<f32> {
+        let (f, w) = (&self.floor, self.floor.w as usize);
+        let mut ways = vec![0.; f.rooms.len()];
+        let mut way = |tiles: &[usize]| {
+            let mut to: Vec<i16> = tiles.iter().flat_map(|&i| [i, i - 1, i + 1, i - w, i + w]).filter(|j| f.tiles[*j].open()).map(|j| f.room_at[j]).collect();
+            to.sort_unstable();
+            to.dedup();
+            // Floor that has only sunk has the same room all round it.
+            if to.len() > 1 { for r in to.into_iter().filter(|r| *r >= 0) { ways[r as usize] += 1.; } }
+        };
+        for d in f.doors.iter().filter(|d| d.kind != DoorKind::Arch && d.open > 0.5) { way(&d.tiles().iter().map(|t| (t.1 * f.w + t.0) as usize).collect::<Vec<_>>()); }
+        for (n, i) in f.opened.iter().enumerate() { if f.door_at[*i] < 0 && self.airy(*i) && !f.opened[..n].contains(i) { way(&[*i]); } }
+        ways
+    }
 
     /// Lets so many tilefuls of a stuff out into the air, `each` to a tile at the most; what is over goes on into the nearest
     /// others. What finds no room never came.
@@ -169,29 +182,31 @@ impl World {
         let there: [bool; KINDS] = std::array::from_fn(|k| s.on.iter().any(|i| s.thick[k * n + *i as usize] > 0.));
         for l in 0..had {
             let i = s.on[l] as usize;
-            let round = [i - 1, i + 1, i - w, i + w];
             if !self.airy(i) {
                 // A door came down on it: it is pushed out to the sides, and what finds no room there is gone.
                 for k in 0..KINDS {
                     let all = s.thick[k * n + i];
                     if all <= 0. { continue; }
                     s.lose(k, i, all);
-                    let to: Vec<usize> = round.into_iter().filter(|j| self.airy(*j) && !self.gas_kept(*j)).collect();
+                    let to: Vec<usize> = [i - 1, i + 1, i - w, i + w].into_iter().filter(|j| self.airy(*j) && !self.gas_kept(*j)).collect();
                     for j in &to { let got = s.put(k, *j, all / to.len() as f32) as f64; s.came[k] -= got; s.lost[k] -= got; }
                 }
-                continue;
             }
+        }
+        for l in 0..s.on.len() {
+            let i = s.on[l] as usize;
+            let round = [i - 1, i + 1, i - w, i + w];
+            if !self.airy(i) { continue; }
             if self.gas_kept(i) { continue; }
             for j in round {
                 if !self.airy(j) || self.gas_kept(j) { continue; }
-                let draught = if self.gas_draws(i) || self.gas_draws(j) { DRAUGHT } else { 1. };
                 let down = self.floor.ground[i] - self.floor.ground[j];
                 for k in (0..KINDS).filter(|k| there[*k]) {
                     let (a, b, how) = (s.thick[k * n + i], s.thick[k * n + j], airs(k));
                     if a <= 0. { continue; }
                     let more = a - b + down * RUNS_DOWN * (1. - how.rises * 2.).max(0.);
                     if more <= 0. { continue; }
-                    let goes = (more * (how.spreads * draught * secs).min(SHARE_MOST)).min(a * SHARE_MOST).min((1. - b).max(0.) * SHARE_MOST);
+                    let goes = (more * (how.spreads * secs).min(SHARE_MOST)).min(a * SHARE_MOST).min((1. - b).max(0.) * SHARE_MOST);
                     // Too thin a breath of it to stay there does not set out: else the edge would eat all of it.
                     if b == 0. && goes < LEAST * 1.5 { continue; }
                     s.moves[k * n + i] -= goes;
@@ -201,14 +216,15 @@ impl World {
             }
         }
         let keeps: [f32; KINDS] = std::array::from_fn(|k| 0.5f32.powf(secs / airs(k).lasts));
+        let aired = self.gas_aired();
         for l in 0..s.on.len() {
             let i = s.on[l] as usize;
-            let (kept, drawn) = (self.gas_kept(i), if self.gas_draws(i) { 0.5f32.powf(secs / DRAWS_OFF) } else { 1. });
+            let (kept, ways) = (self.gas_kept(i), aired.get(self.floor.room_at[i] as usize).copied().unwrap_or(0f32).min(AIRED_MOST));
             for k in (0..KINDS).filter(|k| there[*k]) {
                 let at = k * n + i;
                 s.thick[at] += std::mem::take(&mut s.moves[at]);
                 let now = s.thick[at];
-                if now != 0. && !kept { s.lose(k, i, if now * keeps[k] * drawn > LEAST { now * (1. - keeps[k] * drawn) } else { now }); }
+                if now != 0. && !kept { let left = now * keeps[k].powf(1. + AIRS_OUT * ways); s.lose(k, i, if left > LEAST { now - left } else { now }); }
             }
         }
         let all = |s: &Smoke, i: u32| (0..KINDS).map(|k| s.thick[k * n + i as usize]).sum::<f32>();

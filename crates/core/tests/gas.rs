@@ -359,15 +359,29 @@ fn the_sump_does_not_go_off_by_itself() {
         assert!(w.fires.is_empty());
     }
 }
+/// Whoever sleeps in it wakes and comes for the player, who stands at the door: nothing they do of themselves sets it off at once.
+#[test]
+fn coming_in_does_not_set_the_sump_off() {
+    for (n, mut w) in sumps().into_iter().enumerate() {
+        for _ in 0..4 { wait(&mut w, 1.); if let Some(e) = w.events.iter().find(|e| e.kind == Ev::Flash) { panic!("{n}, {} seconds in, at {} {}, fires {:?}, alight {:?}, flames {:?}", w.time, e.x, e.y, w.fires.len(), w.mobs.iter().filter(|m| m.burning()).map(|m| (m.kind, m.x, m.y)).collect::<Vec<_>>(), w.floor.things.iter().filter(|t| is_alight(t) && (t.x - e.x).hypot(t.y - e.y) < 3.).map(|t| (t.kind, t.x, t.y)).collect::<Vec<_>>()); } }
+    }
+}
 #[test]
 fn there_is_time_to_go_through_the_sump_and_to_take_what_lies_there() {
     for (n, mut w) in sumps().into_iter().enumerate() {
         w.mobs.clear();
         let (_, _, r) = lie(&w);
-        // Every tile of it for two seconds, which is longer than it takes to take a thing: no life is lost by the air.
-        let tiles: Vec<(f32, f32)> = (0..w.floor.tiles.len()).filter(|&i| w.floor.room_at[i] == r as i16 && w.floor.flags[i] & SOLID == 0 && w.floor.tiles[i] == Tile::Floor).map(|i| ((i as i32 % w.floor.w) as f32 + 0.5, (i as i32 / w.floor.w) as f32 + 0.5)).collect();
-        for p in tiles.iter().step_by(5) { stand(&mut w, p.0, p.1); wait(&mut w, 0.4); }
-        assert!(saw(&w, Ev::Flash) == 0, "{n}");
+        // Two seconds on a tile, which is longer than it takes to take a thing: every fifth tile, and the one with what is worth having.
+        let own = |x: f32, y: f32| w.floor.room_of(x, y) == r as i32;
+        let mut tiles: Vec<(f32, f32)> = (0..w.floor.tiles.len()).filter(|&i| w.floor.room_at[i] == r as i16 && w.floor.flags[i] & SOLID == 0 && w.floor.tiles[i] == Tile::Floor).map(|i| ((i as i32 % w.floor.w) as f32 + 0.5, (i as i32 / w.floor.w) as f32 + 0.5)).step_by(5).collect();
+        tiles.extend(w.floor.things.iter().filter(|t| t.kind == ThingKind::Charges && own(t.x, t.y)).map(|t| (t.x, t.y)));
+        wait(&mut w, 1.6);
+        for p in tiles {
+            let mut w = w.clone();
+            stand(&mut w, p.0, p.1);
+            wait(&mut w, 2.);
+            assert!(saw(&w, Ev::Flash) == 0 && w.stats.lives_lost == 0, "{n}, at {p:?}: {} lives", w.stats.lives_lost);
+        }
         assert!(w.floor.things.iter().any(|t| t.room == r && t.kind == ThingKind::Charges), "something worth having");
     }
 }
@@ -392,7 +406,7 @@ fn the_sump_is_beaten_more_than_one_way() {
         assert!(w.stats.lives_lost <= mine + 1, "whoever sets it off from there may be singed, and no more");
         // Every door of the room is off its hinges.
         air.mobs.clear();
-        for d in 0..air.floor.doors.len() { let t = air.floor.doors[d].tiles(); if air.floor.doors[d].kind == DoorKind::Door && t.iter().any(|t| [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|o| air.floor.room_at[((t.1 + o.1) * air.floor.w + t.0 + o.0) as usize] == r as i16)) { air.lab_open(d); } }
+        for d in 0..air.floor.doors.len() { let t = air.floor.doors[d].tiles(); if air.floor.doors[d].kind == DoorKind::Door && t.iter().any(|t| [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|o| air.floor.room_at[((t.1 + o.1) * air.floor.w + t.0 + o.0) as usize] == r as i16)) { air.lab_off_hinges(d); } }
         let was = all(&air, Stuff::Damp);
         for _ in 0..8 { wait(&mut air, 5.); }
         let there: f32 = (0..air.floor.tiles.len()).filter(|i| air.floor.room_at[*i] == r as i16).map(|i| air.smoke.of_kind(4, i)).sum();

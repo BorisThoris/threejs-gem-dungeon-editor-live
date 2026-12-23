@@ -102,6 +102,7 @@ impl Dresser<'_> {
 
     fn fill(&mut self, r: usize, what: Made) -> Filled {
         match what { Made::Cistern => self.cistern(r), Made::Oilstore => self.oilstore(r), Made::Smithy => self.smithy(r), Made::Nest => self.nest(r), Made::Kitchen => self.kitchen(r), Made::Overgrown => self.overgrown(r), Made::Rot => self.rot(r),
+            Made::Sluice => self.gated(r, Stuff::Water, Cask), Made::Slagvault => self.gated(r, Stuff::Slag, Tub),
             Made::Still => self.still(r),
             Made::Sump => self.sump(r),
             Made::Reliquary => self.reliquary(r),
@@ -209,6 +210,24 @@ impl Dresser<'_> {
             let from = (blood.x as i32, blood.y as i32);
             for t in s.spots(r, 2, |_, x, y| -(apart((x, y), from) - 1.5).abs()).into_iter().take(2) { s.put(r, Bones, t.0, t.1); }
             Some((vec![blood], None))
+        }))
+    }
+
+    /// A gate in a wall near the sleepers, with `stuff` behind it and a little of what has come of that before under it, and by
+    /// another wall something else to go with it.
+    fn gated(&mut self, r: usize, stuff: Stuff, with: ThingKind) -> Filled {
+        let walls = self.spots(r, 5, |s, x, y| if s.walls_by(x, y) == 1 { 6. } else { -20. } - (s.abed(r, x, y) - 3.).abs());
+        walls.into_iter().find_map(|(x, y)| self.attempt(|s| {
+            let (dx, dy) = s.off_wall(x, y)?;
+            let side = DIRS.iter().position(|d| *d == (dx, dy))?;
+            if !s.bare(x - dx, y - dy, side) { return None; }
+            let i = { let t = s.hang(r, Sluice, x - dx, y - dy, side); t.n = stuff as i32; t.id };
+            let under = s.lie(r, if gem_matter::bank::sears(stuff) { Stuff::Clinker } else { stuff }, own::WEPT, (x, y), None)?;
+            debug_assert_eq!(s.p.f.things[i].kind, Sluice);
+            let at = s.spots(r, 3, |s, a, b| s.walls_by(a, b) as f32 * 2. - (apart((a, b), (x, y)) - 3.5).abs());
+            let (i, (a, b)) = s.stand_at(r, with, at)?;
+            if let Some(d) = s.off_wall(a, b) { s.turn(i, d); }
+            Some((vec![under], None))
         }))
     }
 

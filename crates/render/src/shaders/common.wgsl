@@ -131,6 +131,11 @@ fn smoke_at(p: vec3f) -> f32 {
     return thick * (1.0 - smoothstep(0.25 + 0.9 * much, 0.7 + 1.9 * much, under));
 }
 
+// The rows and `tuning::gas` own these; a test in haze.rs holds them to it.
+const GAS_RISES: vec4f = vec4f(0.7, 0.4, 0.4, 0.0);
+const GAS_DEEP: vec2f = vec2f(0.22, 0.75);
+const GAS_EDGE: f32 = 0.25;
+const GAS_ROOM: f32 = 2.6;
 /// How thick the others are at a point: steam, spores, poison fumes, foul air. Each keeps to its own height and reaches further
 /// up and down from there the more of it there is, as the rules have it (`smoke::at`).
 fn gas_at(p: vec3f) -> vec4f {
@@ -144,8 +149,8 @@ fn gas_at(p: vec3f) -> vec4f {
         much += v * v * near; all += near;
     }
     much /= max(all, 0.05);
-    let high = (p.z - tile_at(vec2i(floor(p.xy))).a * 8.0 + 2.0) / 2.6;
-    return much * clamp((vec4f(0.35) + 0.75 * much - abs(vec4f(high) - vec4f(0.7, 0.4, 0.4, 0.0))) * 4.0, vec4f(0.0), vec4f(1.0));
+    let high = (p.z - tile_at(vec2i(floor(p.xy))).a * 8.0 + 2.0) / GAS_ROOM;
+    return much * clamp((vec4f(GAS_DEEP.x) + GAS_DEEP.y * much - abs(vec4f(high) - GAS_RISES)) / GAS_EDGE, vec4f(0.0), vec4f(1.0));
 }
 
 /// How much light gets from b to a: a walk over the tile grid, the one the rules use (`nav::clear`), with height added:

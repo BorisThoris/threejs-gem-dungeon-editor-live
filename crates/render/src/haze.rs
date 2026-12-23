@@ -69,6 +69,14 @@ mod tests {
     }
 
     #[test]
+    fn the_picture_hangs_it_where_the_rules_do() {
+        use gem_core::{smoke::airs, tuning::gas::{DEEP, EDGE, ROOM}};
+        let text = include_str!("shaders/common.wgsl");
+        let r: Vec<String> = (1..5).map(|k| format!("{:?}", airs(k).rises)).collect();
+        for says in [format!("GAS_RISES: vec4f = vec4f({});", r.join(", ")), format!("GAS_DEEP: vec2f = vec2f({:?}, {:?});", DEEP.0, DEEP.1), format!("GAS_EDGE: f32 = {EDGE:?};"), format!("GAS_ROOM: f32 = {ROOM:?};")] { assert!(text.contains(&says), "{says}"); }
+    }
+
+    #[test]
     fn what_else_hangs_there_is_sent_when_it_moves_and_wiped_when_it_is_gone() {
         const { assert!(gem_core::smoke::KINDS == 5) };
         let (mut w, mut l, mut h) = (World::lab(5), Level::default(), Haze::default());
