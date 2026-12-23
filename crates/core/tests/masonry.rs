@@ -140,7 +140,8 @@ fn a_bomb_blows_a_hole_and_the_pieces_lie_there() {
     w.audit().unwrap();
 }
 
-/// One block out of a wall never brings any more down, whatever wall that is; and nothing is kept of the others.
+/// One block out of a wall never brings any more down, whatever wall that is; nor does a whole course out of a tile that has
+/// wall on both sides. Two such tiles side by side, or the end of a wall, are another matter: that is a foot gone.
 #[test]
 fn a_wall_that_has_lost_one_block_stands() {
     for n in 0..12 {
@@ -148,10 +149,22 @@ fn a_wall_that_has_lost_one_block_stands() {
         w.mobs.clear();
         assert!(w.floor.walls.of.is_empty());
         let may: Vec<(i32, i32)> = (0..w.floor.tiles.len()).map(|i| (i as i32 % w.floor.w, i as i32 / w.floor.w)).filter(|p| w.wall_gives(p.0, p.1) && w.building.weak_at(p.0, p.1).is_none() && SIDES.iter().any(|s| open(&w, p.0 + s.0, p.1 + s.1))).step_by(5).collect();
-        for p in &may { w.lab_blocks_out(p.0, p.1, 1.1, 1.4); }
-        let courses: Vec<u32> = may.iter().map(|p| held(&w, p.0, p.1)).collect();
+        let mut one = w.clone();
+        // The one that lies at a man's chest, on whichever side.
+        for (i, p) in may.iter().enumerate() { one.lab_block_out(p.0, p.1, 4 * 4 + i % 4); }
+        let whole: Vec<u32> = may.iter().map(|p| held(&one, p.0, p.1)).collect();
+        go(&mut one, &Input::default(), 6.);
+        for (p, had) in may.iter().zip(whole) { assert_eq!(held(&one, p.0, p.1) + 1, had, "one block, seed {n}, {p:?}"); }
+        let mut apart: Vec<(i32, i32)> = vec![];
+        for p in &may {
+            let between = [(1, 0), (0, 1)].iter().any(|s| !open(&w, p.0 + s.0, p.1 + s.1) && !open(&w, p.0 - s.0, p.1 - s.1));
+            if between && apart.iter().all(|q| (q.0 - p.0).abs().max((q.1 - p.1).abs()) > 3) { apart.push(*p); }
+        }
+        assert!(apart.len() > 15, "{} of {}", apart.len(), may.len());
+        for p in &apart { w.lab_blocks_out(p.0, p.1, 1.1, 1.4); }
+        let courses: Vec<u32> = apart.iter().map(|p| held(&w, p.0, p.1)).collect();
         go(&mut w, &Input::default(), 6.);
-        for (p, had) in may.iter().zip(courses) { assert_eq!(held(&w, p.0, p.1) + 4, had, "seed {n}, {p:?}"); }
+        for (p, had) in apart.iter().zip(courses) { assert_eq!(held(&w, p.0, p.1) + 4, had, "a course, seed {n}, {p:?}"); }
         w.audit().unwrap();
     }
 }
@@ -385,15 +398,15 @@ fn every_kind_of_wall_has_its_price() {
         }
         let of = w.floor.walls.at(7, 8).map(|k| k.of);
         println!("{biome:?}, {of:?}, {with:?}: {blows} blows, {:.0} s", w.time - from);
-        blows
+        (blows, w.time - from)
     };
-    let all: Vec<(Biome, usize)> = [Biome::Timber, Biome::Stone, Biome::Moss, Biome::Cistern, Biome::Ember, Biome::Bone].into_iter().map(|b| (b, price(b, Weapon::Sword))).collect();
+    let all: Vec<(Biome, (usize, f32))> = [Biome::Timber, Biome::Stone, Biome::Moss, Biome::Cistern, Biome::Ember, Biome::Bone].into_iter().map(|b| (b, price(b, Weapon::Sword))).collect();
     let of = |b: Biome| all.iter().find(|a| a.0 == b).unwrap().1;
-    assert!(all.iter().all(|a| a.1 >= 8), "a door is quicker: {all:?}");
-    assert!((18..=32).contains(&of(Biome::Timber)) && of(Biome::Timber) < of(Biome::Stone), "wood is cut through before stone breaks: {all:?}");
+    assert!(all.iter().all(|a| a.1.0 >= 8), "a door is quicker: {all:?}");
+    assert!((18..=32).contains(&of(Biome::Timber).0) && of(Biome::Timber).0 < of(Biome::Stone).0, "wood is cut through before stone breaks: {all:?}");
     for b in [Biome::Stone, Biome::Timber] {
         let axe = price(b, Weapon::Axe);
-        assert!(axe as f32 * Weapon::Axe.info().recovery < of(b) as f32 * Weapon::Sword.info().recovery, "{b:?}: {axe} by axe");
+        assert!(axe.1 < of(b).1, "{b:?}: {axe:?} by axe, {:?} by sword", of(b));
     }
 }
 
@@ -421,23 +434,21 @@ fn fire_goes_through_timber() {
 fn a_wall_says_so_before_it_drops_on_anybody() {
     let mut w = World::lab_walls(5, Biome::Stone, 1);
     for y in 8..=10 { w.lab_blocks_out(7, y, -1., 1.9); }
-    // On a heap it would go to dust, which hurts nobody.
-    w.step(&Input::default());
-    for _ in 0..20 { w.step(&Input::default()); w.lost.clear(); }
-    let (mut told, mut hit, mut signs) = (None, None, 0);
-    for _ in 0..60 * 12 {
-        // Right under it, and in no hurry.
+    let (mut told, mut hit, mut signs) = (vec![], None, 0);
+    for n in 0..60 * 12 {
+        // Right under it, and in no hurry. On a heap it would go to dust, which hurts nobody.
         (w.player.x, w.player.y) = (7.5, 9.5);
         w.events.clear();
         w.step(&Input::default());
+        if n < 20 { w.lost.clear(); }
         let said = w.events.iter().filter(|e| e.kind == Ev::Groan && (e.x - 7.5).hypot(e.y - 9.5) < 1.6).count();
         signs += said;
-        if said > 0 && told.is_none() { told = Some(w.time); }
+        if said > 0 { told.push(w.time); }
         if w.player.lives < 9 && hit.is_none() { hit = Some(w.time); }
     }
     println!("told at {told:?}, hit at {hit:?}, {signs} groans, lives {}", w.player.lives);
-    let (told, hit) = (told.unwrap(), hit.expect("it did come down"));
-    assert!(hit - told >= 0.8, "{} s", hit - told);
+    let hit = hit.expect("it did come down");
+    assert!(told.iter().any(|t| (0.8..2.).contains(&(hit - t))), "not long before, and long enough: {told:?}, {hit}");
     assert!((2..=12).contains(&signs), "it goes on saying so, and does not babble: {signs}");
     assert_eq!(w.player.lives, 8, "one fall, one heart");
 }

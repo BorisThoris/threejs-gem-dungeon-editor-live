@@ -1103,6 +1103,8 @@ pub mod masonry {
     /// Walls so near each other, in tiles, groan with one voice, and so many seconds apart at the least.
     pub const TOGETHER: f32 = 2.5;
     pub const SAYS: f32 = 1.5;
+    /// The same for what hangs and is about to fall: that is always said, once for all that goes together.
+    pub const SAYS_AGAIN: f32 = 0.4;
     /// What cuts a block through, in what a grain of its stuff costs an edge: wood is sooner cut than broken, stone never.
     pub const CUTS: f32 = 1.55;
     /// How high over the ground flames eat a wall; how much of a block of what burns best goes in a second; every so many steps.
