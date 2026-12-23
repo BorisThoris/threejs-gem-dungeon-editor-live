@@ -412,3 +412,26 @@ fn it_goes_round_slag_and_in_iron_round_bile() {
     assert!(n <= 2 && iron > 0.99, "it eats iron: {n} steps, {iron} left");
     assert!(crossed(Stuff::Bile, false).0 > 5, "and nothing else");
 }
+
+#[test]
+fn bats_turn_back_at_the_rim() {
+    // Woken against each wall in turn: they go through it, and nothing is past it.
+    let f = World::lab(5).floor;
+    let (w, h) = (f.w as f32, f.h as f32);
+    let mut near = 0;
+    for seed in 0..12 { for (x, y) in [(2.5, h / 2.), (w - 2.5, h / 2.), (w / 2., 2.5), (w / 2., h - 2.5)] {
+        let mut lab = World::lab(seed);
+        lab.mobs.clear();
+        (lab.player.x, lab.player.y) = (w / 2., h / 2.);
+        let id = lab.lab_beast(MobKind::Bats, x, y);
+        lab.mobs[0].v = 0.99;
+        for _ in 0..60 * 5 {
+            lab.step(&Input::default());
+            let Some(m) = lab.mobs.iter().find(|m| m.id == id) else { break };
+            assert!(m.x > 0. && m.y > 0. && m.x < w && m.y < h, "seed {seed}: at {} {} of {w} {h}", m.x, m.y);
+            near += (m.x < 1. || m.y < 1. || m.x > w - 1. || m.y > h - 1.) as u32;
+        }
+        assert!(lab.mobs.iter().all(|m| m.id != id || m.gone), "seed {seed}: they go, as before");
+    } }
+    assert!(near > 0, "none of them ever got to the rim");
+}
