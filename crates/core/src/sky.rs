@@ -86,6 +86,8 @@ impl Sky {
         let early = over(1., 4., self.hour) * (1. - over(8., 10., self.hour));
         early * (1. - over(0.5, 4., self.warm)) * (1. - 0.6 * self.cloud) * (1. - over(2.5, 5., self.wind)) * (1. - self.rain.max(self.snow))
     }
+    /// How warm the ground is from below at a point, 0 to 1, by all the warm places there are.
+    pub fn hearth(&self, x: f32, y: f32) -> f32 { self.hearths.iter().map(|h| 1. - over(0.7, 1., (h.0 - x).hypot(h.1 - y) / h.2.max(0.01))).fold(0., f32::max) }
     /// From here on it is like this, or like itself again.
     pub fn fix(&mut self, w: Option<Weather>) { self.fixed = w; self.read(); }
     /// 0 in the dead of night to 1 at noon under a clear sky: what there is to see by.
@@ -163,12 +165,6 @@ impl World {
     }
     /// The ground here is warm from below, `r` tiles round. For whoever lays a floor out; to be said again each time it is opened.
     pub fn sky_warms(&mut self, x: f32, y: f32, r: f32) { self.sky.hearths.push((x, y, r)); }
-    /// Rain runs away through the ground here and never stands, `r` tiles round. To be said again each time the floor is opened.
-    pub fn sky_drinks(&mut self, x: f32, y: f32, r: f32) {
-        let wide = self.floor.w * CELLS;
-        self.sky.hollows.retain(|c| { let p = ((*c as i32 % wide) as f32 / CELLS as f32, (*c as i32 / wide) as f32 / CELLS as f32); (p.0 - x).hypot(p.1 - y) > r });
-        self.sky.turn = 0;
-    }
     /// The wind at a point, in tiles a second. Under a roof there is none.
     pub fn wind_at(&self, x: f32, y: f32) -> (f32, f32) {
         if !self.sky.over(self.floor.idx(x, y)) { return (0., 0.); }
