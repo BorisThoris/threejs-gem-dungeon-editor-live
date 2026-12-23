@@ -57,7 +57,7 @@ opt-level = "s"
 # wasm-bindgen reads a section that a full strip throws away; wasm-opt drops the rest afterwards.
 strip = "debuginfo"
 
-# The rules run on the page's own thread there, beside the picture: a step takes a quarter less time than at "s", for 25 KB
+# The rules run on the page's own thread there, beside the picture: a step takes a quarter less time than at "s", for 36 KB
 # more to download. Level 3 is no quicker than 2 and bigger again.
 [profile.web.package.gem_core]
 opt-level = 2
