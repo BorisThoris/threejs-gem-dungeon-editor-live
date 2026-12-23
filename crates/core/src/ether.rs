@@ -628,8 +628,15 @@ impl World {
                     else if g.mind == Mind::Lie { if g.t > STIR_AFTER + 3. * whim(k) && !g.pinned { self.lift(k); (g.mind, g.t) = (Mind::Creep, 0.); } }
                     else {
                         // Back to what it was cut from; else to anything with a gap; else to the others.
-                        let near = |h: &(u32, f32, f32, f32, bool)| (h.1 - g.x).hypot(h.2 - g.y);
-                        let host = hosts.iter().filter(|h| h.4 == g.iron && (g.iron || near(h) < CREEP_SEES)).min_by(|a, b| near(a).total_cmp(&near(b)));
+                        let mut host = None;
+                        let mut most = if g.iron { f32::MAX } else { CREEP_SEES };
+                        for h in hosts.iter().filter(|h| h.4 == g.iron) {
+                            // Measured only if the square, which costs less, does not already say it is further.
+                            let (dx, dy) = (h.1 - g.x, h.2 - g.y);
+                            if dx * dx + dy * dy > most * most * 1.0001 { continue; }
+                            let d = dx.hypot(dy);
+                            if d < most { (host, most) = (Some(h), d); }
+                        }
                         let to = host.map(|h| (h.1, h.2)).or_else(|| {
                             let c = (spot[self.floor.idx(g.x, g.y)] as usize).checked_sub(1).filter(|_| !g.iron)?;
                             Some(match crowd[c].to { Some(to) => to, None => { let to = self.best(&crowd, c); crowd[c].to = Some(to); to } })
