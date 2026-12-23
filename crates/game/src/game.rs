@@ -17,8 +17,9 @@ pub struct Hands<'a> {
     pub ui: (f32, f32), pub to_ui: &'a dyn Fn(f32, f32, f32) -> (f32, f32), pub key_name: &'a dyn Fn(u16) -> String,
 }
 /// What only the shell can do.
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Ask { Exit, Settings, Sound(u8), Deed(Deed) }
+#[derive(Clone, PartialEq, Debug)]
+pub enum Ask { Exit, Settings, Sound(u8), Deed(Deed), /// Something for whoever is at the keyboard to copy.
+    Print(String) }
 
 pub struct Game {
     pub world: Option<World>, pub ui: Ui, pub out: UiFrame, pub settings: Settings, pub records: Records, pub paused: bool,
@@ -26,8 +27,7 @@ pub struct Game {
     pub events: Vec<Event>, pub asks: Vec<Ask>, /// How far between the last two steps this frame falls.
     pub alpha: f32, pub view: View, /// Plays by itself when set.
     pub bot: Option<Bot>,
-    store: Store, saved: String, time: f32, owed: f32, held: f32, pending: Input, counted: i32, over: bool, pub(crate) lab: bool, /// Which room of the dungeon the lab is, if it is not its own.
-    pub(crate) lab_of: Option<gem_core::made::Made>, /// The inspector, and the lab's own clock.
+    store: Store, saved: String, pub(crate) time: f32, owed: f32, held: f32, pending: Input, counted: i32, over: bool, pub(crate) lab: bool, /// The inspector, and everything of the lab's.
     pub tools: Tools,
 }
 
@@ -43,7 +43,7 @@ impl Game {
         let saved = if World::resume(&saved).is_some() { saved } else { String::new() };
         Game {
             world: None, ui: Ui::new(atlas), out: UiFrame::default(), settings, records: Records::from_text(&store.get("records")), paused: false, events: vec![], asks: vec![], alpha: 1., view: View::default(), bot: None,
-            store, saved, time: 0., owed: 0., held: 0., pending: Input::default(), counted: 0, over: false, lab: false, lab_of: None, tools: Tools::default(),
+            store, saved, time: 0., owed: 0., held: 0., pending: Input::default(), counted: 0, over: false, lab: false, tools: Tools::default(),
         }
     }
 
@@ -67,11 +67,21 @@ impl Game {
     }
     /// The room for trying things in. It leaves no trace: no run is counted, and the one that is saved stays saved.
     pub fn lab(&mut self, seed: u32) {
-        self.lab = true;
-        self.enter(match self.lab_of { Some(what) => World::lab_room(seed, what), None => World::lab(seed) });
+        let mut w = World::lab_at(seed, self.tools.place);
+        // What somebody has made of the bank they keep.
+        if self.lab { w.lab_rows(self.world.as_ref().and_then(|w| w.trial())); }
+        self.tools.seed = seed;
+        self.lab_with(w);
     }
-    /// The same, in one of the dungeon's rooms made of something.
-    pub fn lab_room(&mut self, seed: u32, what: gem_core::made::Made) { self.lab_of = Some(what); self.lab(seed); }
+    pub(crate) fn lab_with(&mut self, mut w: World) {
+        // The same floor again goes under another number, or the renderer would take it for the one it has already drawn on.
+        if self.world.as_ref().is_some_and(|o| o.floor.seed == w.floor.seed) { w.floor.seed ^= 0x100_0000; }
+        self.lab = true;
+        self.enter(w);
+    }
+    /// Shelves for set-ups of the lab: none of them is a run, and no run is touched by them.
+    pub(crate) fn keep_scene(&self, slot: usize, text: &str) { self.store.put(&format!("lab{}", slot + 1), text); }
+    pub(crate) fn kept_scene(&self, slot: usize) -> String { self.store.get(&format!("lab{}", slot + 1)) }
     fn save(&mut self) {
         if self.lab { return; }
         // At the title there is nothing to save, and what is saved stays: only `Quit` and the end of a run clear it.
@@ -114,9 +124,11 @@ impl Game {
             let (s, c) = view.yaw.sin_cos();
             *p = Input {
                 mx: -s * h.mx - c * h.my, my: c * h.mx - s * h.my, pitch: view.pitch, aim: Some(view.yaw + if hands.device == Device::Keyboard { 0. } else { assist(w, view.yaw) }), sprint: h.sprint, attack: p.attack | h.attack, shove: p.shove | h.shove, use_: p.use_ | h.use_, lamp: p.lamp | h.lamp,
-                bar: p.bar | h.bar, mark: p.mark | h.mark, drop_key: p.drop_key | h.drop_key, next: p.next | h.next, prev: p.prev | h.prev, slot: if h.slot > 0 { h.slot } else { p.slot },
+                bar: p.bar | h.bar, mark: p.mark | h.mark, drop_key: p.drop_key | h.drop_key, next: p.next | h.next, prev: p.prev | h.prev, slot: if h.slot > 0 { h.slot } else { p.slot }, power: p.power | h.power,
             };
         } else { *p = Input::default(); }
+        if self.lab { let mut p = std::mem::take(&mut self.pending); self.hand(&mut p); self.pending = p; }
+        let (Some(w), p, view) = (&mut self.world, &mut self.pending, &mut self.view) else { return };
         // A blow that lands holds the world still for a moment.
         let clock = &mut self.tools;
         if clock.still {
@@ -130,6 +142,7 @@ impl Game {
             self.owed -= DT;
             if let Some(b) = &mut self.bot { *p = b.play(w); }
             let floor = (w.depth, w.cycle);
+            if self.lab { self.tools.past.keep(w); }
             w.step(p);
             // A new floor starts looking where its first room opens.
             if floor != (w.depth, w.cycle) { *view = View { yaw: w.player.face, pitch: 0. }; }
@@ -139,7 +152,7 @@ impl Game {
                 view.yaw = (view.yaw + off * (1. - (-9. * DT).exp())).rem_euclid(std::f32::consts::TAU);
                 view.pitch *= 0.95;
             }
-            *p = Input { mx: p.mx, my: p.my, aim: p.aim, pitch: p.pitch, sprint: p.sprint, ..Input::default() };
+            *p = Input { mx: p.mx, my: p.my, aim: p.aim, pitch: p.pitch, sprint: p.sprint, power: h.power && self.bot.is_none(), ..Input::default() };
             for e in &w.events {
                 self.held = self.held.max(match e.kind { Ev::Kill | Ev::Hurt => 0.07, Ev::Hit if e.n > 0. => 0.035, Ev::Boom | Ev::BossDead => 0.09, _ => 0. });
             }

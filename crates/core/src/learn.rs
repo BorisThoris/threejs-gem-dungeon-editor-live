@@ -15,8 +15,8 @@ pub struct Learnt { pub stuffs: Vec<Stuff>, /// The two sides of a row of `MEETI
     pub told: Vec<String> }
 
 /// The name of a stuff as one word, for a save: rows may be put in another order, names stay.
-fn word(s: Stuff) -> String { s.row().name.replace(' ', "_") }
-fn stuff(w: &str) -> Option<Stuff> { Stuff::ALL.into_iter().find(|s| word(*s) == w) }
+pub(crate) fn word(s: Stuff) -> String { s.row().name.replace(' ', "_") }
+pub(crate) fn stuff(w: &str) -> Option<Stuff> { Stuff::ALL.into_iter().find(|s| word(*s) == w) }
 
 impl Learnt {
     /// Looks about once, after the steps of a frame. True when there was something new.
@@ -32,6 +32,7 @@ impl Learnt {
             let at = |s: Stuff, x: f32, y: f32| (!self.stuffs.contains(&s) && w.beside(x, y)).then_some(s);
             let mut new: Vec<Stuff> = w.grains.iter().skip(turn).step_by(LOOKS).filter(|g| g.mind != Mind::Reel).filter_map(|g| at(g.stuff, g.x, g.y)).collect();
             new.extend(w.pools.cells.iter().skip(turn).step_by(LOOKS).filter_map(|c| { let (x, y) = w.pools.spot(c.at); at(c.stuff, x, y) }));
+            new.extend(w.growth.cells.iter().skip(turn).step_by(LOOKS).filter_map(|c| { let (x, y) = w.growth.spot(c.at); at(c.stuff, x, y) }));
             new.extend(w.fires.iter().filter_map(|f| at(Stuff::Ember, f.x as f32 + 0.5, f.y as f32 + 0.5)));
             if w.player.gems > 0 { new.push(Stuff::Gem); }
             if w.player.ether > 0. { new.push(Stuff::Ether); }
@@ -63,10 +64,11 @@ impl World {
     /// Two stuffs have done to each other what the bank says they do, here. Whoever makes that happen says so.
     pub(crate) fn came(&mut self, a: Stuff, b: Stuff, x: f32, y: f32) {
         let Some(i) = MEETINGS.iter().position(|m| (m.0, m.1) == (a, b) || (m.1, m.0) == (a, b)) else { return };
+        self.why_met(i);
         if self.met >> i & 1 == 0 && self.beside(x, y) { self.met |= 1 << i; }
     }
     /// The same for fire and whatever lies on a tile that does `how` with it.
     pub(crate) fn came_to_fire(&mut self, how: Meet, tx: i32, ty: i32) {
-        for (a, b, m) in MEETINGS { if m == how && b == Stuff::Ember && (self.pools.on(tx, ty, |s| s == a) > 0. || a == Stuff::Water && self.floor.tile(tx as f32, ty as f32) == Tile::Water) { self.came(a, b, tx as f32 + 0.5, ty as f32 + 0.5); } }
+        for (a, b, m) in MEETINGS { if m == how && b == Stuff::Ember && (self.pools.on(tx, ty, |s| s == a) > 0. || self.growth.on(tx, ty, |s| s == a) > 0. || a == Stuff::Water && self.floor.tile(tx as f32, ty as f32) == Tile::Water) { self.came(a, b, tx as f32 + 0.5, ty as f32 + 0.5); } }
     }
 }

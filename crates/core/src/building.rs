@@ -29,7 +29,7 @@ pub struct Weak { pub x: i32, pub y: i32, pub room: i16, pub ground: f32, pub le
 #[derive(Clone, Copy, Debug)]
 pub struct Fall { pub thing: usize, pub x: f32, pub y: f32, pub at: f32, pub load: Load }
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct Building {
     pub marked: Vec<Marked>, pub weak: Vec<Weak>, pub falls: Vec<Fall>, /// Doors that have been hit or have been alight.
     pub leaves: Vec<crate::doors::Leaf>, /// Goes up with every mark, for whoever draws them.
@@ -41,7 +41,7 @@ impl Building {
     pub fn weak_at(&self, x: i32, y: i32) -> Option<&Weak> { self.weak.iter().find(|w| (w.x, w.y) == (x, y)) }
 
     /// Another mark on a tile of wall. One in an old one makes that deeper; the longest untouched wall makes room for a new one.
-    fn mark(&mut self, x: i32, y: i32, c: Chip) {
+    pub(crate) fn mark(&mut self, x: i32, y: i32, c: Chip) {
         self.rev += 1;
         let k = self.marked.iter().position(|m| (m.x, m.y) == (x, y)).unwrap_or_else(|| {
             if self.marked.len() < MARKED_MAX { self.marked.push(Marked::default()); self.marked.len() - 1 } else { self.next = (self.next + 1) % MARKED_MAX; self.next }
@@ -147,6 +147,11 @@ impl Floor {
         self.flags[i] = 0;
         self.opened.push(i);
     }
+    /// And the one way a gap where a wall came down is a wall again. It counts as another change to whoever compares.
+    pub(crate) fn close_up(&mut self, i: usize) {
+        (self.tiles[i], self.room_at[i], self.flags[i]) = (Tile::Wall, -1, SOLID | OPAQUE);
+        self.opened.push(i);
+    }
 }
 
 impl World {
@@ -162,8 +167,8 @@ impl World {
     pub(crate) fn hew(&mut self, damage: i32, reach: f32, thrust: bool) -> bool {
         let (x, y, face) = (self.player.x, self.player.y, self.player.face);
         let far = nav::ray(&self.floor, x, y, face, reach + PILLAR_R);
-        let along = |t: &Thing| { let (dx, dy) = (t.x - x, t.y - y); let k = dx * face.cos() + dy * face.sin(); (k > 0. && k < far && (dx * face.sin() - dy * face.cos()).abs() < PILLAR_R).then_some(k) };
-        if let Some((i, _)) = self.floor.things.iter().enumerate().filter(|(_, t)| !t.gone && holds_roof(t.kind)).filter_map(|(i, t)| Some((i, along(t)?))).min_by(|a, b| a.1.total_cmp(&b.1)) {
+        let along = |t: &Thing| { let (dx, dy) = (t.x - x, t.y - y); let k = dx * face.cos() + dy * face.sin(); (k > 0. && k < far + if t.kind == ThingKind::Ore { 0.1 } else { 0. } && (dx * face.sin() - dy * face.cos()).abs() < PILLAR_R).then_some(k) };
+        if let Some((i, _)) = self.floor.things.iter().enumerate().filter(|(_, t)| !t.gone && in_stone(t.kind)).filter_map(|(i, t)| Some((i, along(t)?))).min_by(|a, b| a.1.total_cmp(&b.1)) {
             let cut = self.aimed(face, thrust);
             self.chip(i, damage, face, cut);
             return true;
@@ -209,13 +214,15 @@ impl World {
 
     /// A wall that is cracked through takes harm, and comes down when it has had enough; what is over goes `on` into the
     /// next. Sound stone does not care.
-    fn strain(&mut self, x: i32, y: i32, on: (i32, i32), force: f32) {
+    pub(crate) fn strain(&mut self, x: i32, y: i32, on: (i32, i32), force: f32) {
+        self.raps(x, y);
         self.support_shaken((y * self.floor.w + x) as usize, force);
         let Some(k) = self.building.weak.iter().position(|w| (w.x, w.y) == (x, y)) else { return };
         self.building.weak[k].left -= force;
         if self.building.weak[k].left > 0. { return; }
         let w = self.building.weak.swap_remove(k);
         self.floor.open_up(x, y, w.room, w.ground);
+        self.sim.gaps.push(w);
         self.sim.dirty = true;
         for m in self.building.marked.iter_mut().filter(|m| (m.x, m.y) == (x, y)) { m.chips.clear(); }
         self.building.rev += 1;
@@ -225,6 +232,7 @@ impl World {
         self.rain(cx, cy, 0.45, w.ground + DOOR_H, WALL_CRUMBS);
         let room = if w.room >= 0 { w.room as usize } else { self.floor.nearest_room(x, y) };
         self.floor.add_thing(ThingKind::Rubble, cx, cy, room);
+        self.hollow_opens(x, y);
         if w.left < 0. { self.strain(x + on.0, y + on.1, on, -w.left); }
     }
 
@@ -253,13 +261,12 @@ impl World {
         self.noise(x, y, ROOF_HEARD, true);
         let under = |w: &World, bx: f32, by: f32| (bx - x).hypot(by - y) < ROOF_R && nav::clear(&w.floor, x, y, bx, by, false);
         if under(self, self.player.x, self.player.y) { self.hurt("a roof you brought down", x, y); }
-        if self.boss.as_ref().is_some_and(|b| under(self, b.x, b.y)) { self.hit_boss(ROOF_HURTS); }
         let mut mobs = std::mem::take(&mut self.mobs);
         for m in mobs.iter_mut().filter(|m| !m.gone && m.mode != Mode::Dead) {
             if !under(self, m.x, m.y) { continue; }
             // On the head, from above.
             let cut = Cut::Ball { eye: V(m.x, m.y, 2.5), dir: V(0., 0., -1.) };
-            if m.kind == MobKind::Warden { self.trap(m, false); } else if m.fightable() || m.kind == MobKind::Rat { self.wound(m, ROOF_HURTS, (m.y - y).atan2(m.x - x), 0.2, cut); }
+            if m.kind == MobKind::Warden { self.trap(m, false); } else if m.kind == MobKind::Crown { self.crown_buried(m); } else if m.fightable() || m.kind == MobKind::Rat { self.wound(m, ROOF_HURTS, (m.y - y).atan2(m.x - x), 0.2, cut); }
         }
         mobs.append(&mut self.mobs);
         self.mobs = mobs;

@@ -39,7 +39,8 @@ fn under(f: Figure) -> &'static [u16] {
 
 /// What a body stands in that heats it, and how far up.
 #[derive(Clone, Copy)]
-pub(crate) struct Fierce { up: f32 }
+pub(crate) struct Fierce { up: f32, /// How much less of it there is at the top, 0 to 1.
+    fades: f32 }
 /// What came of it.
 #[derive(Default)]
 pub(crate) struct Soaked { /// The share of a whole suit that sears what is under it, counted by how hot it is.
@@ -55,7 +56,7 @@ impl World {
     /// Standing in water, and not on the ice over it.
     pub fn wades(&self, x: f32, y: f32) -> bool { self.floor.tile(x, y) == Tile::Water && self.pools.at(x, y).is_none() }
     pub(crate) fn fierce(&self, x: f32, y: f32) -> Option<Fierce> {
-        if self.hot(x, y) { Some(Fierce { up: FLAMES }) } else if self.pools.at(x, y).is_some_and(|(s, _)| sears(s)) { Some(Fierce { up: STEEPS }) } else { None }
+        if self.hot(x, y) { Some(Fierce { up: FLAMES, fades: 0. }) } else if self.pools.at(x, y).is_some_and(|(s, _)| sears(s)) { Some(Fierce { up: STEEPS, fades: 0. }) } else { None }
     }
 
     pub(crate) fn heat_step(&mut self) {
@@ -68,8 +69,9 @@ impl World {
             if !parts(m.kind) { continue; }
             let low = m.h < 0.4;
             let by = if low { self.fierce(m.x, m.y) } else { None };
+            let by = if m.stoked() { Some(Fierce { up: crate::tuning::crown::STOKED, fades: crate::tuning::crown::FADES }) } else { by };
             if by.is_none() && m.body.warm == 0 && m.body.hot == 0 { continue; }
-            if low && self.doused_at(m.x, m.y) && self.quench(&mut m.body, m.x, m.y, m.h + 0.6) { continue; }
+            if low && (self.doused_at(m.x, m.y) || self.crown_wet(m)) && self.quench(&mut m.body, m.x, m.y, m.h + 0.6) { continue; }
             let f = m.figure();
             if m.body.skin.is_empty() { m.body = Body::of(f, true, m.body.rev); }
             let mut pose = std::mem::take(&mut self.sim.pose);
@@ -117,12 +119,13 @@ impl World {
             let slot = &p.slots[i];
             let high = if by.is_some() || h >= SEARING as f32 { pose[slot.part as usize].put(slot.at).2 } else { 0. };
             match by {
-                Some(k) if high < k.up => h += (ALIGHT as f32 - h) * (w.takes * secs).min(1.),
+                Some(k) if high < k.up => h += (ALIGHT as f32 * (1. - k.fades * high / k.up) - h) * (w.takes * secs).min(1.),
                 _ => h -= (h * w.takes * COOLS * secs).max(0.5),
             }
             let heat = h.round().clamp(0., ALIGHT as f32) as u8;
             let frail = s.frail.saturating_sub(1);
             if heat != s.heat || frail != s.frail { b.warms(i, heat, frail); }
+            if frail == 0 && s.frail > 0 { b.rime(p, i, false); }
             if heat > 0 || frail > 0 { warm += 1; }
             if heat < SEARING { continue; }
             out.low |= high < 0.15;
@@ -143,17 +146,18 @@ impl World {
     pub(crate) fn quench(&mut self, b: &mut Body, x: f32, y: f32, h: f32) -> bool {
         if b.warm == 0 { return false; }
         let boils = Stuff::Water.row().warmth.boils.unwrap_or(f32::MAX);
-        let mut n = 0;
+        let (mut n, mut what) = (0, None);
         for i in 0..b.skin.len() {
             let s = b.skin[i];
             if !s.held || s.heat == 0 || s.heat > ALIGHT { continue; }
             let sharp = degrees(s.heat) > boils && meet(s.stuff, Stuff::Water) == Some((Meet::Temper, true));
             b.warms(i, 0, if sharp { BRITTLE } else { s.frail });
             n += sharp as u32;
+            if sharp { what = Some(s.stuff); }
         }
-        if n == 0 { return false; }
+        let Some(what) = what else { return false };
         self.pools.drain(x as i32, y as i32, n as f32 / 1000. * STEAMS, crate::wet::douses);
-        self.came(Stuff::Iron, Stuff::Water, x, y);
+        self.came(what, Stuff::Water, x, y);
         self.hiss(x, y, h);
         true
     }
@@ -184,7 +188,7 @@ impl World {
     pub(crate) fn light_blade(&mut self) {
         let (x, y) = (self.player.x, self.player.y);
         if self.player.blade_lit_until <= self.time { self.emit(Ev::BladeLit, x, y, 0.); }
-        self.player.blade_lit_until = self.time + crate::tuning::ether::BLADE_BURNS;
+        self.player.blade_lit_until = self.time + crate::tuning::ether::BLADE_BURNS * self.burns_on();
     }
     /// Whether the blade lights what it cuts.
     pub(crate) fn blade_sears(&self) -> bool { self.player.blade_heat(self.time) >= BLADE_SEARS }
@@ -199,6 +203,7 @@ impl World {
         if self.pools.at(tx, ty).is_some_and(|(s, _)| sears(s)) { self.light_blade(); }
         else if self.doused_at(tx, ty) { if hot { self.player.blade_lit_until = 0.; self.hiss(tx, ty, 0.1); } }
         else if hot { self.touch_off(tx, ty); }
+        else { self.dip(tx, ty); }
     }
     /// Where a line from the player's eye comes down on the floor, if it does within `reach` and nothing is in the way.
     pub(crate) fn floor_ahead(&self, reach: f32) -> Option<(f32, f32)> {
@@ -228,6 +233,7 @@ impl World {
             if bare { let (_, ice) = w.freezes.expect("asked above"); froze += self.pools.skin_over(cx, cy, ice) as u32; continue; }
             froze += self.chill(cx, cy, FROST, (FREEZES * secs).min(1.)) as u32;
         } }
+        self.growth_chill(x, y, r, secs);
         if froze > 0 && self.time >= self.sim.frost_at { self.sim.frost_at = self.time + 0.5; self.emit(Ev::Freeze, x, y, froze as f32); }
     }
     /// How warm it is for something that lies on the floor here.

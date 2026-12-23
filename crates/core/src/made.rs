@@ -14,13 +14,15 @@ pub enum Made { /// Sleepers lying in black water, and a dry way round them.
     Oilstore, /// A forge that runs slag, a tub to quench in, and somebody in what was made there.
     Smithy, /// Sacs of what eats iron, and somebody in iron among them.
     Nest, /// A cauldron of tallow on the coals, and blood on the floor.
-    Kitchen, /// A gate with water behind it, over a hollow where they sleep, and a cask of oil to go on top.
+    Kitchen, /// Creeper over everything, sleepers under it, and one open fire.
+    Overgrown, /// Somebody died here, and all that lives on that has come.
+    Rot, /// A gate with water behind it, over a hollow where they sleep, and a cask of oil to go on top.
     Sluice, /// The same with slag behind it, and a tub to make a way over that.
     Slagvault }
 impl Made {
-    pub const ALL: [Made; 7] = [Made::Cistern, Made::Oilstore, Made::Smithy, Made::Nest, Made::Kitchen,
+    pub const ALL: [Made; 9] = [Made::Cistern, Made::Oilstore, Made::Smithy, Made::Nest, Made::Kitchen, Made::Overgrown, Made::Rot,
         Made::Sluice, Made::Slagvault];
-    pub fn name(self) -> &'static str { match self { Made::Cistern => "cistern", Made::Oilstore => "oilstore", Made::Smithy => "smithy", Made::Nest => "nest", Made::Kitchen => "kitchen",
+    pub fn name(self) -> &'static str { match self { Made::Cistern => "cistern", Made::Oilstore => "oilstore", Made::Smithy => "smithy", Made::Nest => "nest", Made::Kitchen => "kitchen", Made::Overgrown => "overgrown", Made::Rot => "rot",
         Made::Sluice => "sluice", Made::Slagvault => "slagvault" } }
     pub fn named(s: &str) -> Option<Made> { Made::ALL.into_iter().find(|m| m.name() == s) }
     /// Said once, on the way in: what it is, and a little of what that means.
@@ -31,6 +33,8 @@ impl Made {
             Made::Smithy => "The forge is lit, and what runs out of it is not cooling.",
             Made::Nest => "Green light. Whatever is in those sacs has been at the ironwork.",
             Made::Kitchen => "Something is rendering in the pot. It is not food, and it would burn.",
+            Made::Overgrown => "Creeper, wall to wall. It swallows your steps, and it is dry as tinder.",
+            Made::Rot => "Something died in here, and everything that eats has come. Mind the red caps.",
             Made::Sluice => "A gate in the wall, and it weeps. Whatever is behind it would find them where they lie.",
             Made::Slagvault => "An iron tap, too hot to touch, and a crust under it where it has run before.",
         }
@@ -38,7 +42,7 @@ impl Made {
     /// Where it is most at home. Elsewhere it turns up less often.
     pub fn suits(self, b: Biome) -> bool {
         use Biome::*;
-        match self { Made::Cistern => matches!(b, Cistern | Moss), Made::Oilstore => matches!(b, Timber | Stone), Made::Smithy => matches!(b, Ember | Stone), Made::Nest => matches!(b, Moss | Bone), Made::Kitchen => matches!(b, Bone | Timber | Ember),
+        match self { Made::Cistern => matches!(b, Cistern | Moss), Made::Oilstore => matches!(b, Timber | Stone), Made::Smithy => matches!(b, Ember | Stone), Made::Nest => matches!(b, Moss | Bone), Made::Kitchen => matches!(b, Bone | Timber | Ember), Made::Overgrown => matches!(b, Moss | Timber), Made::Rot => matches!(b, Moss | Cistern | Bone),
             Made::Sluice => matches!(b, Cistern | Moss | Stone), Made::Slagvault => matches!(b, Ember | Bone) }
     }
     /// Some need more of a room than others, and are asked for sooner.
@@ -67,10 +71,9 @@ impl World {
             for l in &m.lies { self.pour(l.stuff, l.x, l.y, l.much); }
             if let Some(m) = m.smith.and_then(|i| self.mobs.get_mut(i)) { m.clad = true; }
         }
-        self.flow_stills();
     }
     /// Nothing dries where nobody has been: it is as it was left until somebody sees it.
-    pub(crate) fn kept(&self, x: f32, y: f32) -> bool { let r = self.floor.room_of(x, y); r >= 0 && !self.floor.rooms[r as usize].visited && self.floor.made_of(r as usize).is_some() }
+    pub(crate) fn kept(&self, x: f32, y: f32) -> bool { let r = self.floor.room_of(x, y); r >= 0 && !self.floor.rooms[r as usize].visited && self.floor.made_of(r as usize).is_some() || self.untold(x, y) }
 
     pub(crate) fn made_step(&mut self) {
         if self.floor.made.is_empty() { return; }

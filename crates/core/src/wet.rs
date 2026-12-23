@@ -22,7 +22,7 @@ pub struct Pools { /// Cells across and down.
     pub w: i32, pub h: i32, pub cells: Vec<Cell>, /// Goes up whenever a cell comes, goes or changes stuff, for whoever draws them.
     pub rev: u32,
     /// One more than the place in `cells`; 0 where it is dry.
-    of: Vec<u16>, next: usize, /// Which way it runs, and what of it is on its way.
+    of: Vec<u16>, pub(crate) next: usize, /// Which way it runs, and what of it is on its way.
     pub(crate) run: crate::flow::Run }
 impl Pools {
     pub(crate) fn dry(f: &Floor, rev: u32) -> Pools { let (w, h) = (f.w * CELLS, f.h * CELLS); Pools { w, h, cells: vec![], rev: rev + 1, of: vec![0; (w * h) as usize], next: 0, run: Default::default() } }
@@ -43,6 +43,23 @@ impl Pools {
         self.rev += 1;
         self.wake(at);
         true
+    }
+    /// So much of it lies in this cell, and so warm. For the lab: nothing runs, and nothing meets.
+    pub(crate) fn lay(&mut self, at: u32, stuff: Stuff, deep: f32, warm: f32) {
+        let Some(f) = stuff.row().flow else { return };
+        let was = self.place(at).map(|i| (self.cells[i].stuff, self.cells[i].deep));
+        if deep > 0. && self.put(at, stuff, deep.min(f.stands)) && let Some(i) = self.place(at) {
+            self.cells[i].warm = warm;
+            self.run.came(stuff, deep.min(f.stands));
+            if let Some((s, d)) = was { self.run.went(s, d, Why::Broken); }
+        }
+    }
+    /// The same under what lies there. For the lab.
+    pub(crate) fn lay_under(&mut self, at: u32, stuff: Stuff, deep: f32) {
+        let Some(f) = stuff.row().flow else { return };
+        let Some(c) = self.place(at).map(|i| &mut self.cells[i]).filter(|c| c.under.is_none() && c.stuff != stuff && deep > 0.) else { return };
+        c.under = Some((stuff, deep.min(f.stands)));
+        self.run.came(stuff, deep.min(f.stands));
     }
     /// What is on top there is gone, and what it lay on is there instead.
     pub(crate) fn take(&mut self, i: usize) -> Cell {
@@ -95,7 +112,7 @@ impl Pools {
     /// Whether its own books agree with each other.
     pub(crate) fn audit(&self) -> Result<(), String> {
         for (i, c) in self.cells.iter().enumerate() {
-            let most = c.stuff.row().flow.map_or(0., |f| f.stands);
+            let most = c.stuff.row().flow.map_or(c.stuff.row().grows.is_some() as u8 as f32, |f| f.stands);
             if self.place(c.at) != Some(i) { return Err(format!("pool {i} is not where it says: {c:?}")); }
             if !(c.deep > 0. && c.deep <= most + 1e-4) { return Err(format!("pool {i} is {c:?}, and {:?} stands {most}", c.stuff)); }
         }
@@ -139,7 +156,7 @@ impl World {
             self.pools.next = i + 1;
             let c = self.pools.cells[i];
             let Some(flow) = c.stuff.row().flow else { continue };
-            if !self.floor.made.is_empty() { let (x, y) = self.pools.spot(c.at); if self.kept(x, y) { continue; } }
+            if !self.floor.made.is_empty() || !self.secrets.scenes.is_empty() { let (x, y) = self.pools.spot(c.at); if self.kept(x, y) { continue; } }
             let secs = self.pools.cells.len() as f32 / n as f32 * DT;
             // What lies on something else dries as what is left of it: a film on water lasts.
             let deep = if c.under.is_none() { c.deep - secs * flow.stands / flow.lasts } else { let d = c.deep * (1. - (secs / flow.lasts).min(1.)); if d < 0.005 { 0. } else { d } };
@@ -210,8 +227,9 @@ impl World {
         let me = stands(self.player.x, self.player.y);
         let mut mobs = std::mem::take(&mut self.mobs);
         for m in mobs.iter_mut().filter(|m| hit.contains(&m.id)) {
-            let iron = m.armour() > 0.2 || m.kind == MobKind::Warden;
+            let iron = m.armour() > 0.2 || m.kind == MobKind::Warden || m.wired();
             self.wound(m, if iron { ARC_IRON } else { ARC_HURTS }, (m.y - ay).atan2(m.x - ax), 0.1, crate::ether::Cut::None);
+            self.being_shorts(m);
         }
         mobs.append(&mut self.mobs);
         self.mobs = mobs;

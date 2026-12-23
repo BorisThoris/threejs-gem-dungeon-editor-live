@@ -23,6 +23,7 @@ pub fn fact(i: usize) -> String {
         Meet::Eat => format!("{a} eats {b}."),
         Meet::Temper => format!("{a}, hot, goes cold and brittle in {b}."),
         Meet::Melt => format!("{a} melts by {b}."),
+        Meet::Feed => format!("{a} grows on {b}."),
         Meet::Float => format!("{a} floats on {b}, and what burns still burns there."),
         Meet::Foul => format!("{a} spreads through {b} and fouls all of it."),
     }
@@ -33,11 +34,19 @@ fn traits(s: Stuff) -> String {
     let mut t: Vec<&str> = vec![];
     if k.edge >= 8. { t.push("A blade is wasted on it."); } else if k.edge >= 3. { t.push("Turns a blade."); } else if k.edge >= 2. { t.push("Hard to cut."); } else if k.edge > 1. { t.push("A little tougher than flesh."); }
     if k.edge >= 2. && k.ball < k.edge * 0.75 { t.push("A ball does better."); }
+    if k.cracks > 0 { t.push("Cracks under a heavy blow."); }
     if bank::carries(s) { t.push("Carries a charge."); }
     if bank::slick(s) { t.push("Slick underfoot."); }
     if bank::sears(s) { t.push("Sets light to what it touches."); }
     if k.tinder >= 0.8 { t.push("Burns at a touch."); } else if k.tinder > 0. { t.push("Burns."); } else if k.flow.is_none() && !bank::sears(s) { t.push("Does not burn."); }
-    t.join(" ")
+    if let Some(g) = k.grows {
+        if g.hush > 0. { t.push("Swallows footsteps."); }
+        if g.light > 0 { t.push("Shines, on you as well."); }
+        if g.holds { t.push("What lies in it lies still."); }
+    }
+    let mut t = t.join(" ");
+    if let Some(h) = s.hone() { t += &format!(" As an edge: {}.", h.says); }
+    t
 }
 /// The whole page, and how many of its meetings are still to be found out.
 fn page(s: Stuff, known: &Learnt) -> (String, usize) {
@@ -76,7 +85,7 @@ impl Ui {
             match p {
                 Some((text, left)) => {
                     // Its colour on the floor, for what can lie there.
-                    if let Some(f) = s.row().flow { let b = r(at.x + 8., at.y + 5., 10., 8.); pen.rect(b, INK); pen.rect(b.inset(1.), [f.rgb[0], f.rgb[1], f.rgb[2], 255]); } else { pen.icon(Icon::Dot, at.x + 9., at.y + 6.); }
+                    if let Some(rgb) = s.row().flow.map(|f| f.rgb).or(s.row().grows.map(|g| g.rgb)) { let b = r(at.x + 8., at.y + 5., 10., 8.); pen.rect(b, INK); pen.rect(b.inset(1.), [rgb[0], rgb[1], rgb[2], 255]); } else { pen.icon(Icon::Dot, at.x + 9., at.y + 6.); }
                     pen.line(t.top(11.), Al::Left, &crate::satchel::heading(s.row().name), GOLD, On::Shade);
                     let h = pen.height(text, tw);
                     pen.para(t.top(h), Al::Left, text, TEXT, On::Shade);

@@ -156,7 +156,14 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
         // Iron that has been through fire: gloss 7 is iron, and nothing else is.
         if (((s.z >> 24u) & 15u) == 7u) { let h = shines(rgb, bitcast<f32>(h3.y)); rgb = h.rgb; glow = max(glow, h.glow * 0.6); }
     }
-    var o2 = square(i, p, n, bitcast<f32>(h3.x), rgb, glow, burn, (s.z >> 24u) & 15u, f32(j), 1e4);
+    // Wet through: darker, and it shines; so do the last of it, low down, where it runs to.
+    let wet = f32((flags >> 8u) & 255u) / 255.0;
+    var gloss = (s.z >> 24u) & 15u;
+    if (wet > 0.0 && burn == 0u) {
+        let k = clamp(wet * 1.6 - 0.5 * hash(vec2f(f32(j), 3.0)), 0.0, 1.0);
+        rgb *= 1.0 - 0.38 * k; gloss = max(gloss, u32(9.0 * k));
+    }
+    var o2 = square(i, p, n, bitcast<f32>(h3.x), rgb, glow, burn, gloss, f32(j), 1e4);
     // Under a lens a skin is what the lens says and nothing else.
     if (g.wet.x > 0.5 && h0.w != 0xffffffffu && (flags & 4u) == 0u) { o2.color.a = pack_marked(1.0, 0.0); }
     // What the player holds is in front of everything, walls too, but lit where it really is.

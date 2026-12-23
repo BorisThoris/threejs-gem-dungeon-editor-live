@@ -49,6 +49,9 @@ fn the_way_on_is_always_open_and_the_door_is_fair() {
         for c in &w.pools.cells {
             let (x, y) = w.pools.spot(c.at);
             let r = f.room_of(x, y);
+            // Blood that tells of something is not theirs, nor is old ice.
+            if w.secrets.frozen.iter().any(|z| z.room as i32 == r) && c.stuff == Stuff::Ice { continue; }
+            if w.secrets.scenes.iter().any(|s| s.room as i32 == r) && f.made_of(r as usize).is_none() { continue; }
             assert!(r >= 0 && f.made_of(r as usize).is_some(), "it ran out of the room; {at}");
             let i = f.idx(x, y);
             for d in &f.doors { let (a, b) = d.center(); assert!((a - x).hypot(b - y) > 1.5, "{:?} on the doorstep; {at}", c.stuff); }
@@ -223,7 +226,9 @@ fn kept_in(what: Made, s: f32) -> (World, u32, i32, f32) {
     // As near the middle of it as there is somewhere to stand.
     let on = w.pools.cells.iter().filter(|c| c.stuff == l.stuff).map(|c| w.pools.spot(c.at)).filter(|p| w.floor.flags[w.floor.idx(p.0, p.1)] & SOLID == 0).min_by(|a, b| (a.0 - l.x).hypot(a.1 - l.y).total_cmp(&(b.0 - l.x).hypot(b.1 - l.y))).expect("somewhere to stand in it");
     let (hp, iron) = (w.mobs[0].hp, w.mobs[0].armour());
-    for _ in 0..(s * 60.) as u32 { w.player.lives = 9; let Some(m) = w.mobs.iter_mut().find(|m| m.id == id) else { break }; if !m.fightable() { break; } m.set(Mode::Stagger); (m.x, m.y) = on; w.step(&Input::default()); }
+    // Beside what stands in the middle of it, on whichever side it runs to.
+    let l = [(0.55, 0.), (-0.55, 0.), (0., 0.55), (0., -0.55)].map(|o| (l.x + o.0, l.y + o.1)).into_iter().find(|p| w.pools.at(p.0, p.1).is_some_and(|q| q.0 == l.stuff)).expect("it lies about there");
+    for _ in 0..(s * 60.) as u32 { w.player.lives = 9; let Some(m) = w.mobs.iter_mut().find(|m| m.id == id) else { break }; if !m.fightable() { break; } m.set(Mode::Stagger); (m.x, m.y) = l; w.step(&Input::default()); }
     (w, id, hp, iron)
 }
 #[test]
@@ -308,5 +313,5 @@ fn one_push_in_the_kitchen_or_the_oil_store_reaches_who_sleeps_there() {
         push(w, i, (l.last().unwrap().x, l.last().unwrap().y))
     })).collect();
     println!("kitchen {kitchen:?}\nstore {store:?}");
-    for of in [kitchen, store] { assert!(of.len() >= 8 && of.iter().filter(|h| h.1 > 0).count() * 2 > of.len(), "{of:?}"); }
+    for of in [kitchen, store] { assert!(of.len() >= 27 && of.iter().filter(|h| h.1 > 0).count() * 2 > of.len(), "{of:?}"); }
 }

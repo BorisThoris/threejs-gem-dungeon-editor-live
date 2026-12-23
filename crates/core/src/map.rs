@@ -74,6 +74,11 @@ pub enum ThingKind {
     Charges,
     /// What stands in rooms made of something (`crate::made`). A forge is on until it is drowned, a cauldron until it is tipped.
     Forge, Anvil, Tub, Cask, Cauldron, Sac,
+    /// `state`: 1 when it has felt somebody and is about to go; then `t` is for how long.
+    Sporecap,
+    /// In a wall, for whoever digs. `n`: which `crate::secrets::Ore`.
+    Ore, /// A slip of paper, read by walking over it. `n`: which hollow it is about.
+    Slip,
     /// A gate in a wall with something held back behind it: `n` says what, see `store`. The rest is `support`: a post under a bad
     /// roof, a lamp on a rope, the cleat the rope is made fast to, and boards over a hole.
     Sluice, Post, Lamp, Cleat, Boards,
@@ -100,7 +105,10 @@ impl Thing {
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum MobKind { Warden, Harrier, Bonehand, Rat, Moth, Bats, Toad, Cutpurse, Sentry, Keeper, Reaper, Crown, Wisp, /// Loose pieces of other creatures that found each other.
-    Husk }
+    Husk, /// They want nothing of the player: one grazes on what grows, the other hunts what is small.
+    Louse, Stoat,
+    /// These four are rows in `crate::beings`.
+    Golem, Clockwork, Slime, Gob }
 #[derive(Clone, Copy, Debug)]
 pub struct Spawn { pub kind: MobKind, pub x: f32, pub y: f32, pub room: usize }
 
@@ -126,16 +134,18 @@ pub fn is_solid(k: ThingKind) -> bool {
 pub fn is_round(k: ThingKind) -> bool { matches!(k, ThingKind::Pillar | ThingKind::Statue | ThingKind::Barrel | ThingKind::Crate | ThingKind::Forge | ThingKind::Cask
     | ThingKind::Post) }
 /// Hangs on a wall: its place is on the wall's face, just inside the tile of floor in front of it.
-pub fn is_hung(k: ThingKind) -> bool { matches!(k, ThingKind::Torch | ThingKind::Banner | ThingKind::Shelf | ThingKind::Writing | ThingKind::Vein | ThingKind::Stairs
+pub fn is_hung(k: ThingKind) -> bool { matches!(k, ThingKind::Torch | ThingKind::Banner | ThingKind::Shelf | ThingKind::Writing | ThingKind::Vein | ThingKind::Stairs | ThingKind::Ore
     | ThingKind::Sluice | ThingKind::Cleat) }
 pub fn is_trap(k: ThingKind) -> bool { matches!(k, ThingKind::Spikes | ThingKind::Dart | ThingKind::Flag) }
 /// Somebody will want to lay a hand on it, so there must be somewhere to stand.
 fn matters(k: ThingKind) -> bool { use ThingKind::*; matches!(k, Gem | Chest | Key | Stand | Shopkeeper | Font | Lectern | Plate | Plinth | Stairs | Nest | Vein | Writing) }
 /// Comes apart under a blade or a ball, a little at a time.
-pub fn takes_blows(k: ThingKind) -> bool { is_breakable(k) || holds_roof(k) }
+pub fn takes_blows(k: ThingKind) -> bool { is_breakable(k) || in_stone(k) }
+/// Stone, or in it: a blade has to be aimed at it, and only what breaks walls breaks it at once.
+pub fn in_stone(k: ThingKind) -> bool { matches!(k, ThingKind::Pillar | ThingKind::Statue | ThingKind::Ore) }
 /// Has the roof on it, and brings it down.
 pub fn holds_roof(k: ThingKind) -> bool { matches!(k, ThingKind::Pillar | ThingKind::Post) }
-pub fn is_breakable(k: ThingKind) -> bool { matches!(k, ThingKind::Barrel | ThingKind::Crate | ThingKind::Urn | ThingKind::Table | ThingKind::Shelf | ThingKind::Tub | ThingKind::Cask | ThingKind::Sac
+pub fn is_breakable(k: ThingKind) -> bool { matches!(k, ThingKind::Barrel | ThingKind::Crate | ThingKind::Urn | ThingKind::Table | ThingKind::Shelf | ThingKind::Tub | ThingKind::Cask | ThingKind::Sac | ThingKind::Sporecap
     | ThingKind::Sluice | ThingKind::Cleat) }
 /// Has a flame of its own to light a blade at, and to be knocked over.
 pub fn is_alight(t: &Thing) -> bool { t.kind == ThingKind::Torch || matches!(t.kind, ThingKind::Brazier | ThingKind::Cauldron) && t.on }
@@ -151,6 +161,12 @@ impl Floor {
     #[inline]
     pub fn tile(&self, x: f32, y: f32) -> Tile { self.tiles[self.idx(x, y)] }
     pub fn room_of(&self, x: f32, y: f32) -> i32 { self.room_at[self.idx(x, y)] as i32 }
+    /// What a tile is built like. Passages, and the walls between, belong to whichever room is nearest.
+    pub fn built_at(&self, i: usize) -> Biome {
+        if let Some(r) = usize::try_from(self.room_at[i]).ok().and_then(|r| self.rooms.get(r)) { return r.biome; }
+        let (x, y) = (i as i32 % self.w, i as i32 / self.w);
+        self.rooms.iter().min_by_key(|r| { let (dx, dy) = ((r.x - x).max(x - r.x - r.w + 1).max(0), (r.y - y).max(y - r.y - r.h + 1).max(0)); dx * dx + dy * dy }).map_or(Biome::Stone, |r| r.biome)
+    }
 
     pub fn ceil_at(&self, x: f32, y: f32) -> f32 { self.ceil[self.idx(x, y)] }
     pub fn ground_at(&self, x: f32, y: f32) -> f32 { self.ground[self.idx(x, y)] }
@@ -316,6 +332,10 @@ impl Floor {
         crate::delve::clad(&mut f);
         for (x, y) in [(8., 9.), (18., 9.), (8., 16.), (18., 16.)] { f.add_thing(ThingKind::Brazier, x + 0.5, y + 0.5, 0).on = true; }
         for x in [10., 13., 16.] { f.add_thing(ThingKind::Banner, x + 0.5, 6.02, 0); }
+        // What it lives on, what would quench it, and what holds up the roof: see `crown`.
+        f.add_thing(ThingKind::Forge, 13.5, 7.5, 0).on = true;
+        for (x, y) in [(14.6, 9.5), (10.9, 13.4), (16.1, 13.4)] { f.add_thing(ThingKind::Tub, x, y, 0); }
+        for (x, y) in [(10.5, 8.5), (16.5, 8.5), (10.5, 16.5), (16.5, 16.5)] { f.add_thing(ThingKind::Pillar, x, y, 0); }
         f
     }
 }

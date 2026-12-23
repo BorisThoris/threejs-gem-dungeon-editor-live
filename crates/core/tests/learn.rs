@@ -13,8 +13,8 @@ fn every_meeting_is_noticed_when_it_comes_about() {
     for (a, b, how) in MEETINGS {
         let (mut w, mut l) = (room(), Learnt::default());
         if how == Meet::Temper {
-            // Iron is not poured: somebody wears it, and stands in a fire, and then in water.
-            w.lab_guard(9.5, 6.5, true);
+            // Neither is poured: somebody wears iron or is made of stone, and stands in a fire, and then in water.
+            if a == Stuff::Stone { w.lab_beast(map::MobKind::Golem, 9.5, 6.5); } else { w.lab_guard(9.5, 6.5, true); }
             let hold = |w: &mut World| for m in &mut w.mobs { m.set(Mode::Stagger); (m.timer, m.hp, m.max_hp, m.x, m.y) = (9., 900, 900, 9.5, 6.5); };
             w.lab_light(9.5, 6.5);
             for _ in 0..12 { hold(&mut w); wait(&mut w, &mut l, 0.25); }
