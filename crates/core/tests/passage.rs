@@ -536,3 +536,19 @@ fn corners_behind_flags() {
     } }
     println!("{floors} of 1200 floors, {tiles} tiles");
 }
+
+/// Runs as they are played, asked every ten seconds whether one could still get out. The first is the one of four hundred that
+/// never ended: seventeen gems, a bomb, and the bot could not reach that far into its bag.
+#[test]
+fn no_run_that_is_played_is_ever_a_dead_end() {
+    std::thread::scope(|s| { for seed in [141u32, 8, 77, 203] { s.spawn(move || {
+        let who = Delver::ALL.into_iter().find(|d| *d == Delver::Robber).unwrap();
+        let (mut w, mut bot) = (World::new(seed * 7919 + 5, who), Bot::new(true));
+        for n in 0..60 * 60 * 8u32 {
+            w.step(&bot.play(&w));
+            w.events.clear();
+            if matches!(w.phase, Phase::Won | Phase::Lost | Phase::Crossroads) { break; }
+            if n % 600 == 0 { w.way_on().unwrap_or_else(|e| panic!("after {} s: {e}", n / 60)); }
+        }
+    }); } });
+}
