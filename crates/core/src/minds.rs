@@ -119,6 +119,7 @@ impl World {
     pub fn dreads(&self, m: &Mob, x: f32, y: f32) -> bool {
         let burns = crate::ether::parts(m.kind) && m.kind != MobKind::Warden;
         if burns && self.hot(x, y) { return true; }
+        if self.gas_dreads(m, x, y) { return true; }
         let shock = self.shows_ether() && (self.player.x - x).hypot(self.player.y - y) < SHOCK_FEARED;
         if shock && self.floor.tile(x, y) == Tile::Water { return true; }
         let Some((s, deep)) = self.pools.at(x, y) else { return false };

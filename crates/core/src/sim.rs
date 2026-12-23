@@ -183,7 +183,7 @@ impl World {
             id, kind, x, y, px: x, py: y, h: 0., face: if matches!(kind, MobKind::Keeper | MobKind::Crown) { 1.57 } else { face }, mode, t: 0., hp, max_hp: hp,
             moving: false, hurt_until: 0., since: 1., room: self.floor.room_of(x, y), gone: matches!(kind, MobKind::Harrier | MobKind::Cutpurse), v: if kind == MobKind::Sentry { face } else { 0. },
             clad: false, body: ether::Body::default(), was: Default::default(), tx: x, ty: y, timer: 0., wounds: 0, flag: false, wits: Default::default(),
-            maw: vec![], fed: 0.,
+            maw: vec![], fed: 0., lungs: Default::default(),
         });
         self.mobs.last_mut().unwrap()
     }
@@ -543,6 +543,7 @@ impl World {
         if p.charges > 0 { p.charges -= 1; } else { p.ether -= crate::tuning::ether::ETHER_SHOT; self.emit(Ev::EtherShot, x, y, crate::tuning::ether::ETHER_SHOT); }
         self.emit(Ev::Shoot, x, y, self.player.weapon as usize as f32);
         self.noise(x, y, w.noise, true);
+        self.gas_muzzle();
         // Where the charge comes down is settled before the ball has killed whoever stands there.
         let charge = ether.then(|| self.comes_down(x, y, face));
         let mut mobs = std::mem::take(&mut self.mobs);

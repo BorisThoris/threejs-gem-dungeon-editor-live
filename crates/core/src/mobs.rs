@@ -86,7 +86,7 @@ impl World {
         let (dx, dy) = (to.0 - m.x, to.1 - m.y);
         let d = dx.hypot(dy);
         if d < 0.05 { return false; }
-        let step = (speed * DT).min(d);
+        let step = (speed * self.gas_slows(m) * DT).min(d);
         let hit;
         (m.x, m.y, hit) = nav::slide(&self.floor, m.x, m.y, dx / d * step, dy / d * step, r, &self.sim.walk);
         // Turn, rather than snap.
@@ -109,7 +109,7 @@ impl World {
     }
 
     pub(crate) fn to_player(&self, m: &Mob) -> (f32, f32) { let (dx, dy) = (self.player.x - m.x, self.player.y - m.y); (dx.hypot(dy), dy.atan2(dx)) }
-    pub(crate) fn sees_player(&self, m: &Mob, props: bool) -> bool { (!m.blind() || (m.x - self.player.x).hypot(m.y - self.player.y) < crate::tuning::minds::FEELS) && clear(&self.floor, m.x, m.y, self.player.x, self.player.y, props) }
+    pub(crate) fn sees_player(&self, m: &Mob, props: bool) -> bool { (!m.blind() || (m.x - self.player.x).hypot(m.y - self.player.y) < crate::tuning::minds::FEELS) && clear(&self.floor, m.x, m.y, self.player.x, self.player.y, props) && !self.gas_hides(m.x, m.y, self.player.x, self.player.y) }
 
     pub(crate) fn amble(&mut self, m: &mut Mob, speed: f32, r: f32) {
         m.timer -= DT;

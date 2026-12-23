@@ -1156,6 +1156,7 @@ impl World {
         }
         self.pools.audit()?;
         self.growth.audit()?;
+        self.smoke.audit(&self.floor)?;
         self.player.gear.audit()?;
         if let Some(c) = self.pools.cells.iter().find(|c| { let p = self.pools.spot(c.at); self.floor.tile(p.0, p.1) == Tile::Water && c.stuff.row().warmth.melts.is_none() }) { return Err(format!("{c:?} lies in standing water")); }
         let mut heaps = vec![0u32; self.sim.heaps.len()];

@@ -82,6 +82,7 @@ impl World {
     /// Pours something out where the inspector points.
     pub fn lab_pour(&mut self, stuff: gem_matter::Stuff, x: f32, y: f32) {
         if stuff.row().grows.is_some() { self.growth_sow(stuff, x, y, 14.); }
+        else if stuff.row().flow.is_none() && stuff.row().airs.is_some() { self.gas_pour(stuff, x, y, 6., 0.9); }
         else if stuff.row().flow.is_none() { for k in 0..12 { let a = k as f32 * 2.4; self.free(crate::ether::Grain::new(x + a.cos() * 0.15, y + a.sin() * 0.15, 0.1, (0., 0., 0.), [187, 166, 127], stuff, crate::ether::Mind::Fly).worthy(0.01)); } }
         else { self.pour(stuff, x, y, 6.); }
     }

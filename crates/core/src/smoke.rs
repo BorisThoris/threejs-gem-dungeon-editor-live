@@ -1,48 +1,391 @@
-//! Smoke: how thick it hangs under the ceiling, tile by tile. Whatever burns makes it; it goes to where there is less, through
-//! any way that is open, and out through the cracks by and by. Nobody's rules go by it: it dims what light there is for the eye.
+//! What hangs in the air, tile by tile: smoke under the ceiling, steam, spores, fumes, and the foul air of low places. All of
+//! it is one field. Each kind goes to where there is less of it, through any way that is open, and out through the cracks by
+//! and by; what each is and does is `Row::airs` in the bank. It dims what light there is, hides who stands behind it, gets
+//! into throats, and some of it goes off at a flame.
 
+use crate::blame::Spark;
 use crate::map::*;
 use crate::state::*;
-use crate::tuning::{DT, senses::*};
+use crate::tuning::{DT, gas::*, senses::*};
+use gem_matter::{Act, Can, Figure, Meet, Stuff, anatomy, bank::{Airs, meet, sears}, plan, pose};
+use std::sync::OnceLock;
+
+/// Every stuff that has a way of hanging in the air. Smoke is first.
+pub const HANGS: [Stuff; 5] = [Stuff::Ash, Stuff::Water, Stuff::Fungus, Stuff::Venom, Stuff::Damp];
+pub const KINDS: usize = HANGS.len();
+/// How a kind behaves, by its place in `HANGS`.
+pub fn airs(k: usize) -> &'static Airs { HANGS[k].row().airs.as_ref().expect("all of these do") }
+pub fn kind_of(s: Stuff) -> Option<usize> { HANGS.iter().position(|h| *h == s) }
+
+/// What bad air has done to somebody so far.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Lungs { /// Seconds of the worst air since the last cough, and world times: before which there is no other, and until which it slows.
+    air: f32, next: f32, pub slow_until: f32, /// 0 to 1: how near steam is to having scalded them.
+    scald: f32 }
+/// A tile that is about to go up.
+#[derive(Clone, Copy, Debug)]
+struct Front { at: usize, due: f32, fuel: f32, by: Spark, from: (f32, f32) }
 
 #[derive(Clone, Default)]
 pub struct Smoke {
-    /// By tile, as the floor has them: 0 clear, 1 as thick as it gets. Empty of anything when `any` is not set.
-    pub thick: Vec<f32>, pub any: bool, /// Goes up whenever it moves.
-    pub rev: u32, next: Vec<f32>, turn: u32,
+    /// All of one kind by tile, as the floor has them, and then the next kind, in the order of `HANGS`: 0 clear, 1 as thick as it
+    /// gets. Empty of anything when `any` is not set.
+    pub thick: Vec<f32>, pub any: bool, /// There is something besides smoke.
+    pub others: bool, /// Goes up whenever it moves.
+    pub rev: u32, /// Of each kind, in tilefuls: all that ever came, and all that is gone again.
+    pub came: [f64; KINDS], pub lost: [f64; KINDS],
+    on: Vec<u32>, listed: Vec<bool>, moves: Vec<f32>, turn: u32, burns: bool,
+    front: Vec<Front>, struck: Vec<u32>, me: Lungs, warned: f32,
 }
 impl Smoke {
-    pub(crate) fn of(f: &Floor, rev: u32) -> Smoke { let n = f.tiles.len(); Smoke { thick: vec![0.; n], next: vec![0.; n], any: false, rev: rev + 1, turn: 0 } }
+    pub(crate) fn of(f: &Floor, rev: u32) -> Smoke { let n = f.tiles.len(); Smoke { thick: vec![0.; n * KINDS], moves: vec![0.; n * KINDS], listed: vec![false; n], rev: rev + 1, warned: f32::MAX, ..Default::default() } }
+    fn n(&self) -> usize { self.listed.len() }
+    /// How much of a kind hangs over a tile.
+    pub fn of_kind(&self, k: usize, i: usize) -> f32 { self.thick.get(k * self.n() + i).copied().unwrap_or(0.) }
+    /// The tiles that have any.
+    pub fn tiles(&self) -> &[u32] { &self.on }
+    /// The one way in. Says how much of it there was room for.
+    fn put(&mut self, k: usize, i: usize, much: f32) -> f32 {
+        let at = k * self.n() + i;
+        let got = much.min(1. - self.thick[at]).max(0.);
+        if got <= 0. { return 0.; }
+        self.thick[at] += got;
+        self.came[k] += got as f64;
+        if !std::mem::replace(&mut self.listed[i], true) { self.on.push(i as u32); }
+        (self.any, self.others, self.burns) = (true, self.others || k > 0, self.burns || airs(k).fuel > 0.);
+        got
+    }
+    /// The one way out.
+    fn lose(&mut self, k: usize, i: usize, much: f32) {
+        let at = k * self.n() + i;
+        let gone = much.min(self.thick[at]);
+        self.thick[at] -= gone;
+        self.lost[k] += gone as f64;
+    }
+    /// Whether the books agree.
+    pub(crate) fn audit(&self, f: &Floor) -> Result<(), String> {
+        if self.on.len() > TILES_MAX + POURS_OVER { return Err(format!("{} tiles of gas", self.on.len())); }
+        for k in 0..KINDS {
+            let mut there = 0.;
+            for i in 0..self.n() {
+                let v = self.of_kind(k, i);
+                if v == 0. { continue; }
+                if !(0. ..=1.001).contains(&v) || !f.tiles[i].open() || !self.listed[i] { return Err(format!("{v} of {} on tile {i}, {:?}", airs(k).name, f.tiles[i])); }
+                there += v as f64;
+            }
+            if (self.came[k] - self.lost[k] - there).abs() > 1e-3 * (1. + self.came[k]) { return Err(format!("{}: {} came, {} went, and there is {there}", airs(k).name, self.came[k], self.lost[k])); }
+        }
+        Ok(())
+    }
 }
+/// How much of what there is of a kind over a tile is at a height, 0 the floor and 1 the ceiling: a little keeps to its own.
+fn at(k: usize, much: f32, high: f32) -> f32 { if much <= 0. { 0. } else { much * ((DEEP.0 + DEEP.1 * much - (high - airs(k).rises).abs()) / EDGE).clamp(0., 1.) } }
+/// Whether what somebody is made of has to breathe.
+pub fn breathes(f: Figure) -> bool {
+    static ALL: [OnceLock<bool>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
+    *ALL[f as usize].get_or_init(|| { let own = plan(f).slots.iter().filter(|s| !s.worn); let (all, flesh) = own.fold((0, 0), |n, s| (n.0 + 1, n.1 + matches!(s.stuff, Stuff::Flesh | Stuff::Blood) as usize)); flesh * 5 > all })
+}
+/// How high a head is carried, in rooms.
+fn head(m: &Mob) -> f32 {
+    static ALL: [OnceLock<f32>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
+    if m.mode == Mode::Sleep { return 0.12; }
+    let f = m.figure();
+    let tall = *ALL[f as usize].get_or_init(|| { let mut parts = vec![]; pose(f, Act::Idle, 0., &mut parts); plan(f).slots.iter().map(|s| parts[s.part as usize].put(s.at).2).fold(0., f32::max) });
+    ((m.h + tall * 0.9) / ROOM).clamp(0., 1.)
+}
+/// How much harm a breath of each kind is, or how much fire is in it.
+fn sickens(k: usize) -> bool { matches!(meet(HANGS[k], Stuff::Flesh), Some((Meet::Sicken, _))) }
+fn damps(k: usize) -> bool { crate::wet::douses(HANGS[k]) }
 
 impl World {
+    /// Whether air goes through a tile now.
+    fn airy(&self, i: usize) -> bool { self.floor.tiles[i].open() && self.floor.flags[i] & OPAQUE == 0 }
+    /// Where nobody has been it hangs as it was left.
+    fn gas_kept(&self, i: usize) -> bool { !self.floor.made.is_empty() && { let r = self.floor.room_at[i]; r >= 0 && !self.floor.rooms[r as usize].visited && self.floor.made_of(r as usize).is_some() } }
+
+    /// Lets so many tilefuls of a stuff out into the air, `each` to a tile at the most; what is over goes on into the nearest
+    /// others. What finds no room never came.
+    pub(crate) fn gas_pour(&mut self, stuff: Stuff, x: f32, y: f32, much: f32, each: f32) {
+        let Some(k) = kind_of(stuff) else { return };
+        let (first, w) = (self.floor.idx(x, y), self.floor.w as usize);
+        if much <= 0. || first >= self.smoke.n() || !self.airy(first) { return; }
+        let far = |i: usize| ((i % w) as f32 + 0.5 - x).powi(2) + ((i / w) as f32 + 0.5 - y).powi(2);
+        let (mut left, mut edge, mut been) = (much, vec![first], vec![first]);
+        while left > 1e-4 && been.len() < POURS_OVER && !edge.is_empty() {
+            let next = (0..edge.len()).min_by(|a, b| far(edge[*a]).total_cmp(&far(edge[*b])).then(edge[*a].cmp(&edge[*b]))).expect("not empty");
+            let i = edge.swap_remove(next);
+            let room = (each - self.smoke.of_kind(k, i)).max(0.);
+            left -= self.smoke.put(k, i, left.min(room));
+            for j in [i - 1, i + 1, i - w, i + w] { if !been.contains(&j) && self.airy(j) { been.push(j); edge.push(j); } }
+        }
+        self.smoke.rev += 1;
+    }
+    /// So much water, in cells, went up in steam.
+    pub(crate) fn gas_steam(&mut self, x: f32, y: f32, water: f32) { self.gas_pour(Stuff::Water, x, y, water * STEAM, 1.); }
+
     pub(crate) fn smoke_step(&mut self) {
         self.smoke.turn += 1;
-        if self.smoke.turn < SMOKE_EVERY { return; }
-        self.smoke.turn = 0;
+        if self.smoke.turn >= SMOKE_EVERY { self.smoke.turn = 0; self.gas_comes(); if self.smoke.any { self.gas_moves(); } }
+        if !self.smoke.front.is_empty() { self.gas_burns(); }
+        if !self.smoke.any { return; }
+        if self.smoke.burns { self.gas_meets_flames(); }
+        self.gas_breathed();
+    }
+
+    /// Whatever burns gives smoke; and if it is something that hangs in the air itself, that too.
+    fn gas_comes(&mut self) {
+        if self.fires.is_empty() && self.mobs.iter().all(|m| !m.burning()) && self.props.iter().all(|p| p.body.hot == 0) { return; }
         let secs = SMOKE_EVERY as f32 * DT;
         let mut s = std::mem::take(&mut self.smoke);
-        let mut gives = |x: f32, y: f32, much: f32| { let i = self.floor.idx(x, y); if let Some(t) = s.thick.get_mut(i) { *t = (*t + much * SMOKES * secs).min(1.); s.any = true; } };
-        for f in self.fires.iter().filter(|f| f.heat > 0.) { gives(f.x as f32 + 0.5, f.y as f32 + 0.5, f.heat); }
-        for m in self.mobs.iter().filter(|m| !m.gone && m.burning()) { gives(m.x, m.y, (m.body.hot as f32 / 300.).min(1.)); }
-        for p in self.props.iter().filter(|p| p.body.hot > 0) { let t = &self.floor.things[p.thing]; gives(t.x, t.y, (p.body.hot as f32 / 400.).min(0.7)); }
-        if s.any {
-            let (w, f) = (self.floor.w as usize, &self.floor);
-            let open = |i: usize| f.tiles[i].open() && f.flags[i] & OPAQUE == 0;
-            let keep = 0.5f32.powf(secs / SMOKE_HALF);
-            s.any = false;
-            for i in w..s.thick.len() - w {
-                let was = s.thick[i];
-                s.next[i] = 0.;
-                if !open(i) { continue; }
-                let flows: f32 = [i - 1, i + 1, i - w, i + w].into_iter().filter(|j| open(*j)).map(|j| s.thick[j] - was).sum();
-                let now = (was + flows * SMOKE_SPREADS) * keep;
-                if now > 0.004 { s.next[i] = now; s.any = true; }
-            }
-            std::mem::swap(&mut s.thick, &mut s.next);
-            s.rev += 1;
+        for f in self.fires.iter().filter(|f| f.heat > 0.) {
+            let i = (f.y * self.floor.w + f.x) as usize;
+            s.put(0, i, f.heat * SMOKES * secs);
+            for k in 1..KINDS { if HANGS[k].row().flow.is_some_and(|f| f.fuel > 0.) && self.pools.on(f.x, f.y, |s| s == HANGS[k]) > 0. { s.put(k, i, f.heat * FUMES * secs); } }
         }
+        for m in self.mobs.iter().filter(|m| !m.gone && m.burning()) { s.put(0, self.floor.idx(m.x, m.y), (m.body.hot as f32 / 300.).min(1.) * SMOKES * secs); }
+        for p in self.props.iter().filter(|p| p.body.hot > 0) { let t = &self.floor.things[p.thing]; s.put(0, self.floor.idx(t.x, t.y), (p.body.hot as f32 / 400.).min(0.7) * SMOKES * secs); }
         self.smoke = s;
+    }
+
+    /// Once every so many steps: to where there is less, down if it does not rise, and out through the cracks.
+    fn gas_moves(&mut self) {
+        let secs = SMOKE_EVERY as f32 * DT;
+        let (mut s, w) = (std::mem::take(&mut self.smoke), self.floor.w as usize);
+        let n = s.n();
+        let had = s.on.len();
+        let there: [bool; KINDS] = std::array::from_fn(|k| s.on.iter().any(|i| s.thick[k * n + *i as usize] > 0.));
+        for l in 0..had {
+            let i = s.on[l] as usize;
+            let round = [i - 1, i + 1, i - w, i + w];
+            if !self.airy(i) {
+                // A door came down on it: it is pushed out to the sides, and what finds no room there is gone.
+                for k in 0..KINDS {
+                    let all = s.thick[k * n + i];
+                    if all <= 0. { continue; }
+                    s.lose(k, i, all);
+                    let to: Vec<usize> = round.into_iter().filter(|j| self.airy(*j) && !self.gas_kept(*j)).collect();
+                    for j in &to { let got = s.put(k, *j, all / to.len() as f32) as f64; s.came[k] -= got; s.lost[k] -= got; }
+                }
+                continue;
+            }
+            if self.gas_kept(i) { continue; }
+            for j in round {
+                if !self.airy(j) || self.gas_kept(j) { continue; }
+                let down = self.floor.ground[i] - self.floor.ground[j];
+                for k in (0..KINDS).filter(|k| there[*k]) {
+                    let (a, b, how) = (s.thick[k * n + i], s.thick[k * n + j], airs(k));
+                    if a <= 0. { continue; }
+                    let more = a - b + down * RUNS_DOWN * (1. - how.rises * 2.).max(0.);
+                    if more <= 0. { continue; }
+                    let goes = (more * (how.spreads * secs).min(SHARE_MOST)).min(a * SHARE_MOST).min((1. - b).max(0.) * SHARE_MOST);
+                    s.moves[k * n + i] -= goes;
+                    s.moves[k * n + j] += goes;
+                    if !std::mem::replace(&mut s.listed[j], true) { s.on.push(j as u32); }
+                }
+            }
+        }
+        let keeps: [f32; KINDS] = std::array::from_fn(|k| 0.5f32.powf(secs / airs(k).lasts));
+        for l in 0..s.on.len() {
+            let i = s.on[l] as usize;
+            let kept = self.gas_kept(i);
+            for k in (0..KINDS).filter(|k| there[*k]) {
+                let at = k * n + i;
+                s.thick[at] += std::mem::take(&mut s.moves[at]);
+                let now = s.thick[at];
+                if now != 0. && !kept { s.lose(k, i, if now * keeps[k] > LEAST { now * (1. - keeps[k]) } else { now }); }
+            }
+        }
+        let all = |s: &Smoke, i: u32| (0..KINDS).map(|k| s.thick[k * n + i as usize]).sum::<f32>();
+        let mut on = std::mem::take(&mut s.on);
+        on.retain(|i| { let is = all(&s, *i) > 0.; s.listed[*i as usize] = is; is });
+        if on.len() > TILES_MAX {
+            on.sort_by(|a, b| all(&s, *b).total_cmp(&all(&s, *a)).then(a.cmp(b)));
+            for i in on.split_off(TILES_MAX) { for k in 0..KINDS { s.lose(k, i as usize, 2.); } s.listed[i as usize] = false; }
+        }
+        s.on = on;
+        let is = |k: usize| s.on.iter().any(|i| s.thick[k * n + *i as usize] > 0.);
+        (s.any, s.others, s.burns) = (!s.on.is_empty(), (1..KINDS).any(is), (0..KINDS).any(|k| airs(k).fuel > 0. && is(k)));
+        s.rev += 1;
+        self.smoke = s;
+    }
+
+    /// How much there is of what `of` counts, at a height over a place.
+    fn gas_at(&self, x: f32, y: f32, high: f32, of: impl Fn(usize) -> f32) -> f32 {
+        if !self.smoke.any { return 0.; }
+        let i = self.floor.idx(x, y);
+        (0..KINDS).map(|k| { let v = of(k); if v == 0. { 0. } else { v * at(k, self.smoke.of_kind(k, i), high) } }).sum()
+    }
+    /// Whether so much hangs between two places that neither is seen from the other.
+    pub fn gas_hides(&self, ax: f32, ay: f32, bx: f32, by: f32) -> bool {
+        if !self.smoke.any { return false; }
+        let far = (bx - ax).hypot(by - ay);
+        if far < VEIL_NEAR { return false; }
+        let n = (far * 2.).ceil();
+        let each = far / n;
+        let mut veil = 0.;
+        for k in 0..n as i32 { let u = (k as f32 + 0.5) / n; veil += each * self.gas_at(ax + (bx - ax) * u, ay + (by - ay) * u, EYES, |k| airs(k).hides); if veil >= VEIL { return true; } }
+        false
+    }
+    /// Whether somebody who has to breathe, and has skin, would rather not stand there.
+    pub(crate) fn gas_dreads(&self, m: &Mob, x: f32, y: f32) -> bool {
+        if !self.smoke.any || !breathes(m.figure()) { return false; }
+        let high = head(m);
+        self.gas_at(x, y, high, |k| airs(k).chokes + sickens(k) as u8 as f32) > BAD || self.gas_at(x, y, high, |k| airs(k).scalds) > SCALDS_FROM
+    }
+    /// How fast somebody goes who has just coughed.
+    pub(crate) fn gas_slows(&self, m: &Mob) -> f32 { if self.time < m.lungs.slow_until { SLOWED } else { 1. } }
+
+    /// One breath of it. True when it is a cough.
+    fn gas_breath(&self, l: &mut Lungs, x: f32, y: f32, high: f32, plates: f32, secs: f32) -> (bool, f32, bool) {
+        let bad = self.gas_at(x, y, high, |k| airs(k).chokes);
+        l.air = if bad > BAD { l.air + bad * secs } else { (l.air - secs * 0.3).max(0.) };
+        let coughs = l.air >= GASPS && self.time >= l.next;
+        if coughs { (l.air, l.next, l.slow_until) = (0., self.time + COUGH_APART, self.time + COUGH_SLOWS); }
+        let hot = self.gas_at(x, y, high, |k| airs(k).scalds);
+        l.scald = if hot > SCALDS_FROM { l.scald + (hot - SCALDS_FROM) / (0.5 - SCALDS_FROM) * (1. - PLATES_KEEP * plates) * secs / SCALDS_IN } else { (l.scald - secs).max(0.) };
+        let scalds = l.scald >= 1.;
+        if scalds { l.scald = 0.; }
+        (coughs, self.gas_at(x, y, high, |k| sickens(k) as u8 as f32) * SICKENS * secs, scalds)
+    }
+    fn gas_breathed(&mut self) {
+        let (beat, secs) = (self.sim.beat, BREATH as f32 * DT);
+        if beat.is_multiple_of(BREATH) && self.phase == Phase::Play {
+            let (x, y, mut l) = (self.player.x, self.player.y, self.smoke.me);
+            let was = l.scald;
+            let (coughs, ill, scalds) = self.gas_breath(&mut l, x, y, EYES, self.player.gear.armour(), secs);
+            self.smoke.me = l;
+            if coughs {
+                // Slowed, and heard. What they are doing they go on doing.
+                self.player.mire_until = self.player.mire_until.max(self.time + COUGH_SLOWS);
+                self.emit(Ev::Cough, x, y, 1.);
+                self.noise(x, y, COUGH_HEARD, true);
+                self.say("You cannot breathe this. Get out of it, or let some air in.");
+            }
+            if ill > 0. { self.poison_me(ill, "fumes"); }
+            if was < 0.35 && l.scald >= 0.35 { self.say("The steam is scalding. Out of it."); }
+            if scalds { self.sear("steam", x, y); }
+        }
+        if !self.mobs.iter().any(|m| beat.wrapping_add(m.id * 3).is_multiple_of(BREATH) && !m.gone && breathes(m.figure())) { return; }
+        let mut mobs = std::mem::take(&mut self.mobs);
+        for m in mobs.iter_mut().filter(|m| beat.wrapping_add(m.id * 3).is_multiple_of(BREATH) && !m.gone && m.mode != Mode::Dead && breathes(m.figure())) {
+            let mut l = m.lungs;
+            let (coughs, ill, scalds) = self.gas_breath(&mut l, m.x, m.y, head(m), m.armour(), secs);
+            m.lungs = l;
+            if coughs {
+                self.events.push(Event { kind: Ev::Cough, x: m.x, y: m.y, h: m.h + 0.8, n: 0., cells: 0, mob: Some(m.kind) });
+                self.noise(m.x, m.y, COUGH_HEARD, false);
+                // The next one is seconds off, so there is always time for a blow between two of them.
+                if matches!(m.mode, Mode::Windup | Mode::Attack) && m.fightable() { m.reel(COUGH_REELS); }
+            }
+            if ill > 0. { self.poison_mob(m, ill); }
+            if scalds && m.fightable() { let a = m.face; self.wound(m, 1, a, 0., crate::ether::Cut::None); }
+        }
+        mobs.append(&mut self.mobs);
+        self.mobs = mobs;
+    }
+
+    // ------------------------------------------------------------ what goes off
+    /// How much there is over a tile, at a height, that would take fire now.
+    fn gas_fuel(&self, x: f32, y: f32, high: f32) -> f32 { self.gas_at(x, y, high, |k| (airs(k).fuel > 0.) as u8 as f32) - self.gas_at(x, y, high, |k| damps(k) as u8 as f32) }
+    /// Every flame there is asks the air about it.
+    fn gas_meets_flames(&mut self) {
+        let mut at: Vec<(f32, f32, f32, Spark)> = self.fires.iter().filter(|f| f.heat > 0.1).map(|f| (f.x as f32 + 0.5, f.y as f32 + 0.5, FLAME, self.lit_by(f.x, f.y))).collect();
+        at.extend(self.floor.things.iter().filter(|t| !t.gone && is_alight(t)).map(|t| (t.x, t.y, if is_hung(t.kind) { TORCH } else { FLAME }, Spark::Stray)));
+        at.extend(self.mobs.iter().filter(|m| !m.gone && m.burning()).map(|m| (m.x, m.y, FLAME, Spark::Stray)));
+        let (x, y) = (self.player.x, self.player.y);
+        if self.time < self.player.blade_lit_until { at.push((x, y, EYES - 0.1, Spark::You)); }
+        if self.smoke.turn == 0 { at.extend(self.pools.cells.iter().filter(|c| sears(c.stuff)).step_by(3).map(|c| { let p = self.pools.spot(c.at); (p.0, p.1, 0.1, Spark::Slag) })); }
+        if self.player.gear.cracked && self.player.lamp_up && self.player.oil > 0. {
+            let near = [(0., 0.), (WARNS, 0.), (-WARNS, 0.), (0., WARNS), (0., -WARNS)].iter().any(|d| crate::nav::clear(&self.floor, x, y, x + d.0, y + d.1, false) && self.gas_fuel(x + d.0, y + d.1, EYES - 0.1).max(self.gas_fuel(x + d.0, y + d.1, 0.2)) > LIGHTS);
+            if !near { self.smoke.warned = f32::MAX; } else if self.smoke.warned == f32::MAX { self.smoke.warned = self.time; self.say("This air would burn, and your lantern's glass is cracked. Lower it, or keep out."); }
+            if near && self.time - self.smoke.warned > WARNED { at.push((x, y, EYES - 0.1, Spark::You)); }
+        }
+        for (x, y, high, by) in at { if self.smoke.burns { self.gas_spark(x, y, high, by); } }
+    }
+    /// A flame at a height. If the air there burns, all of it goes that hangs together.
+    pub(crate) fn gas_spark(&mut self, x: f32, y: f32, high: f32, by: Spark) -> bool {
+        if !self.smoke.burns || self.gas_fuel(x, y, high) < LIGHTS { return false; }
+        let (first, w) = (self.floor.idx(x, y), self.floor.w as usize);
+        let mut s = std::mem::take(&mut self.smoke);
+        let mut been = vec![(first, 0u32)];
+        let mut k = 0;
+        let mut kinds = [false; KINDS];
+        while k < been.len() {
+            let (i, round) = been[k];
+            // It is all spent now, and burns as the wave comes to it. What is past counting only goes.
+            let mut fuel = 0.;
+            for g in (0..KINDS).filter(|g| airs(*g).fuel > 0.) { let much = s.of_kind(g, i); if much > 0. { fuel += much * airs(g).fuel; kinds[g] = true; s.lose(g, i, much); } }
+            if k < FLASH_MOST { s.front.push(Front { at: i, due: self.time + round.saturating_sub(FLASH_FIRST) as f32 / FLASH_RUNS, fuel, by, from: (x, y) }); }
+            for j in [i - 1, i + 1, i - w, i + w] {
+                let much: f32 = (0..KINDS).filter(|g| airs(*g).fuel > 0.).map(|g| s.of_kind(g, j)).sum();
+                if much > 0. && self.airy(j) && !been.iter().any(|b| b.0 == j) { been.push((j, round + 1)); }
+            }
+            k += 1;
+        }
+        (s.rev, s.burns) = (s.rev + 1, false);
+        // There may be more of it elsewhere, that this did not hang together with.
+        let n = s.n();
+        s.burns = s.on.iter().any(|i| (0..KINDS).any(|k| airs(k).fuel > 0. && s.thick[k * n + *i as usize] > 0.));
+        self.smoke = s;
+        for g in (0..KINDS).filter(|g| kinds[*g]) { self.came(HANGS[g], Stuff::Ember, x, y); }
+        self.emit(Ev::Flash, x, y, been.len() as f32);
+        self.noise(x, y, 8. + (been.len() as f32).sqrt(), true);
+        self.gas_burns();
+        true
+    }
+    /// The wave goes on by as much as it is time for.
+    fn gas_burns(&mut self) {
+        let (now, later): (Vec<Front>, Vec<Front>) = std::mem::take(&mut self.smoke.front).into_iter().partition(|f| f.due <= self.time);
+        self.smoke.front = later;
+        let w = self.floor.w as usize;
+        for f in now {
+            let (x, y) = ((f.at % w) as f32 + 0.5, (f.at / w) as f32 + 0.5);
+            // Half of all the fires there may be are left to those who have something to burn.
+            let own = if self.fires.len() * 2 < crate::tuning::ether::FIRES_MAX { f.fuel.max(0.4) } else { 0. };
+            self.ignite_by(x, y, own, f.by);
+            let in_it = |a: f32, b: f32| (a.floor(), b.floor()) == (x - 0.5, y - 0.5);
+            let away = |a: f32, b: f32| if (a, b) == f.from { 0. } else { (b - f.from.1).atan2(a - f.from.0) };
+            if in_it(self.player.x, self.player.y) && self.phase == Phase::Play && self.time >= self.player.safe_until {
+                let (px, py) = (self.player.x, self.player.y);
+                let a = away(px, py);
+                self.sear(match f.by { Spark::You => "the air, that you set off", _ => "the air, going off" }, px - a.cos(), py - a.sin());
+                (self.player.x, self.player.y, _) = crate::nav::slide(&self.floor, px, py, a.cos() * FLASH_THROWS, a.sin() * FLASH_THROWS, 0.3, &self.sim.walk);
+            }
+            if !self.mobs.iter().any(|m| in_it(m.x, m.y)) { continue; }
+            let mut mobs = std::mem::take(&mut self.mobs);
+            for m in mobs.iter_mut().filter(|m| !m.gone && m.mode != Mode::Dead && in_it(m.x, m.y)) {
+                if self.smoke.struck.contains(&m.id) { continue; }
+                self.smoke.struck.push(m.id);
+                self.kindle(m, 0.7);
+                if m.fightable() { let a = away(m.x, m.y); self.wound(m, FLASH_HURTS, a, FLASH_THROWS, crate::ether::Cut::None); }
+            }
+            mobs.append(&mut self.mobs);
+            self.mobs = mobs;
+        }
+        if self.smoke.front.is_empty() { self.smoke.struck.clear(); }
+    }
+    /// A shot leaves the muzzle, and what comes after the ball is still burning.
+    pub(crate) fn gas_muzzle(&mut self) {
+        if !self.smoke.burns { return; }
+        let (x, y, a) = (self.player.x, self.player.y, self.player.face);
+        let far = crate::nav::ray(&self.floor, x, y, a, MUZZLE);
+        for k in 0..=(far * 2.) as i32 { let d = k as f32 * 0.5; if self.gas_spark(x + a.cos() * d, y + a.sin() * d, EYES - 0.1 - 0.12 * d, Spark::You) { return; } }
+    }
+
+    // ------------------------------------------------------------ caps
+    /// A cap lets go: into the air, which carries it from there, and into the faces of those who stand in it already. True for
+    /// the player.
+    pub(crate) fn gas_cap(&mut self, x: f32, y: f32) -> bool {
+        self.gas_pour(Stuff::Fungus, x, y, CAP_HOLDS, CAP_EACH);
+        let k = kind_of(Stuff::Fungus).expect("it does");
+        let in_it = |w: &World, a: f32, b: f32| w.smoke.of_kind(k, w.floor.idx(a, b)) >= PUFF;
+        for i in 0..self.mobs.len() {
+            let m = &self.mobs[i];
+            // Whoever has arms to swing loses its swing: that is the puff, and not the breath.
+            let swings = crate::ether::burnable(m.kind) && anatomy(m.figure()).organs.iter().any(|o| o.can == Can::Claw);
+            if swings && m.fightable() && !matches!(m.mode, Mode::Sleep | Mode::Rise) && m.h < 1. && in_it(self, m.x, m.y) { self.mobs[i].reel(crate::tuning::growth::CHOKES * 0.6); }
+        }
+        in_it(self, self.player.x, self.player.y)
     }
 }
 

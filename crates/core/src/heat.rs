@@ -152,7 +152,8 @@ impl World {
             n += sharp as u32;
         }
         if n == 0 { return false; }
-        self.pools.drain(x as i32, y as i32, n as f32 / 1000. * STEAMS, crate::wet::douses);
+        let went = self.pools.drain(x as i32, y as i32, n as f32 / 1000. * STEAMS, crate::wet::douses);
+        self.gas_steam(x, y, went);
         self.came(Stuff::Iron, Stuff::Water, x, y);
         self.hiss(x, y, h);
         true

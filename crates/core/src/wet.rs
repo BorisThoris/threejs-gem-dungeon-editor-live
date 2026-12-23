@@ -126,7 +126,7 @@ impl World {
             match was {
                 Some(c) if c.stuff == stuff => { let take = (flow.stands - c.deep).min(left); if take > 0. { left -= take; self.pools.put(at, stuff, c.deep + take); } }
                 Some(c) => match meet(stuff, c.stuff) {
-                    Some((Meet::Set(into), _)) => { left -= c.deep; let i = self.pools.place(at).expect("just seen"); self.pools.take(i); self.set_hard(at, into); let (x, y) = self.pools.spot(at); self.came(stuff, c.stuff, x, y); }
+                    Some((Meet::Set(into), _)) => { left -= c.deep; let i = self.pools.place(at).expect("just seen"); self.pools.take(i); self.set_hard(at, into); let (x, y) = self.pools.spot(at); self.gas_steam(x, y, c.deep); self.came(stuff, c.stuff, x, y); }
                     // They do not mix: it goes round, or over what is hardly there.
                     _ => { if c.deep < 0.1 && !kin(stuff, c.stuff) { let take = flow.stands.min(left); left -= take; self.pools.put(at, stuff, take); } }
                 },
@@ -173,7 +173,8 @@ impl World {
             let f = self.fires[i];
             if f.fuel <= 0. || self.pools.on(f.x, f.y, douses) < QUENCHES { continue; }
             self.came_to_fire(Meet::Quench, f.x, f.y);
-            self.pools.drain(f.x, f.y, QUENCHES, douses);
+            let went = self.pools.drain(f.x, f.y, QUENCHES, douses);
+            self.gas_steam(f.x as f32 + 0.5, f.y as f32 + 0.5, went);
             (self.fires[i].fuel, self.fires[i].heat) = (0., 0.);
             self.sim.doused.push((f.x, f.y));
             self.steam(f.x as f32 + 0.5, f.y as f32 + 0.5);
