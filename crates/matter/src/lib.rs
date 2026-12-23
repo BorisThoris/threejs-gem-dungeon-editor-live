@@ -6,6 +6,7 @@
 
 pub mod anatomy;
 pub mod bank;
+pub mod bars;
 pub mod beings;
 pub mod bosses;
 pub mod delvers;
@@ -132,6 +133,8 @@ figures! {
     Sporecap
     // Stone about an ether core; plates over clockwork; what has eaten everything in reach, and half of that: see `beings`.
     Golem Clockwork Slime Gob
+    /// What an alcove is shut with; a pan that goes down with `Open`; and one unit of the chain from it, away along its face.
+    CageIron CageWood CageIce Pan Chain
 }
 impl Figure {
     /// The `n`th look after this one: `Figure::Bones0.look(2)`, `Figure::DoorTimber.look(biome)`.
@@ -186,6 +189,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         DoorTimber | DoorStone | DoorMoss | DoorCistern | DoorEmber | DoorBone | DoorVault | Bars | Grate | Frame => doors::build(m, f),
         ArmLantern | ArmSword | ArmSpear | ArmAxe | ArmPistol | ArmBlunderbuss | ArmShove => { m.within(hands::place(f), R::ID, |m| hands::build(m, f, act, t)); }
         Forge | Anvil | Tub | Cask | Cauldron | Sac => works::build(m, f, act, t),
+        CageIron | CageWood | CageIce | Pan | Chain => bars::build(m, f, act, t),
         _ => props::build(m, f, act, t),
     }
 }

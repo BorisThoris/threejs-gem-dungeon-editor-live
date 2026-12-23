@@ -22,6 +22,7 @@ impl Prop {
     pub(crate) fn fell(&self) -> bool { self.body.left as f32 / (self.body.skin.len() as f32) < PROP_STANDS || self.body.share(Zone::Heart) < 0.2 }
     /// It rests on the lowest of what is left of it, as `parts` has it stand now. A splinter or two will not carry it.
     pub(crate) fn settle(&mut self, f: Figure, parts: &[Part]) {
+        if crate::cages::hangs(f) { return; }
         let (mut at, mut n) = ([0u16; 64], 0);
         for (s, slot) in self.body.skin.iter().zip(&gem_matter::plan(f).slots) { if s.held { at[(((height(slot, parts) + self.sunk).max(0.) / GRAIN) as usize).min(63)] += 1; } }
         let low = at.iter().position(|k| { n += k; n > PROP_FOOT }).unwrap_or(0);
@@ -32,6 +33,7 @@ impl Prop {
 
 /// What a thing that can be chipped is made to, and which way it stands: nothing carried down by hand stands quite straight.
 pub fn stance(t: &Thing) -> Option<(Figure, f32)> {
+    if t.kind == ThingKind::Bars { return Some((crate::cages::made(t), t.face)); }
     Some(match t.kind { ThingKind::Barrel => (Figure::Barrel, askew(t)), ThingKind::Crate => (Figure::Crate, askew(t)), ThingKind::Table => (Figure::Table, askew(t)), ThingKind::Shelf => (Figure::Shelf, t.face), ThingKind::Pillar => (Figure::Pillar, t.face), ThingKind::Tub => (Figure::Tub, askew(t)), ThingKind::Cask => (Figure::Cask, t.face), ThingKind::Sac => (Figure::Sac, askew(t)), ThingKind::Sporecap => (Figure::Sporecap, askew(t)), _ => return None })
 }
 fn height(slot: &gem_matter::Slot, parts: &[Part]) -> f32 { parts[slot.part as usize].put(slot.at).2 }
@@ -40,7 +42,7 @@ pub fn stand(t: &Thing, sunk: f32, parts: &mut Vec<Part>) -> Option<Figure> {
     let (f, face) = stance(t)?;
     let turn = yaw(face);
     pose(f, Act::Idle, 0., parts);
-    for q in parts { *q = Part { at: turn.go(q.at) + V(t.x, t.y, -sunk), turn: turn.then(q.turn) }; }
+    for q in parts { *q = Part { at: turn.go(q.at) + V(t.x, t.y, crate::cages::lift(t) - sunk), turn: turn.then(q.turn) }; }
     Some(f)
 }
 pub fn askew(t: &Thing) -> f32 { t.face + ((t.id * 37 % 11) as f32 - 5.) * 0.05 }
@@ -71,6 +73,7 @@ impl World {
         stand(&self.floor.things[i], p.sunk, &mut self.sim.pose);
         let all = p.body.skin.len() as f32;
         let share = (damage as f32 * if holds_roof(kind) { crate::tuning::building::PILLAR_BITE } else { PROP_BITE } * all / p.body.left.max(1) as f32).min(1.);
+        let share = if kind == ThingKind::Bars { crate::cages::bite(&self.floor.things[i], &p.body, damage) } else { share };
         let blow = Blow { share, cut, push: (angle.cos(), angle.sin()), at: V(x, y, 0.4), iron: false, built: true, weight: 0, who: None };
         self.carve(f, &mut p.body, &blow, |_| false);
         p.settle(f, &self.sim.pose);
@@ -125,7 +128,7 @@ impl World {
         let mut ash = vec![];
         // Wood that stands in a fire burns from the feet up, and is a body from then on.
         for f in &self.fires { for (i, t) in self.floor.things.iter().enumerate() {
-            if f.heat <= 0.35 || t.gone || (t.x as i32, t.y as i32) != (f.x, f.y) || !crate::ether::flammable(t.kind) || props.iter().any(|p| p.thing == i) { continue; }
+            if f.heat <= 0.35 || t.gone || (t.x as i32, t.y as i32) != (f.x, f.y) || !crate::cages::burns(t) || props.iter().any(|p| p.thing == i) { continue; }
             if let Some((f, _)) = stance(t) { props.push(Prop::new(i, f, holds(t))); }
         } }
         for p in &mut props {

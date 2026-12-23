@@ -634,6 +634,43 @@ pub mod ground {}
 /// Traps as bodies: see `crate::traps`.
 pub mod traps {}
 /// Alcoves behind bars: see `crate::cages`.
-pub mod cages {}
+pub mod cages {
+    /// How many floors have one; how far off the pan may be; and how many places are tried.
+    pub const CHANCE: f32 = 0.5;
+    pub const PAN_REACH: i32 = 3;
+    pub const TRIES: usize = 60;
+    /// How often it is the stuff that goes with the room.
+    pub const SUITS: f32 = 0.7;
+    /// The share of whole bars that one of damage takes out, if they were made of nothing much; and how much less where the
+    /// stuff is as hard as a blade, until so much of it is brittle.
+    pub const BITE: f32 = 0.08;
+    pub const HARD: f32 = 0.1;
+    pub const BRITTLE_SHARE: f32 = 0.2;
+    /// What lies about them is looked at once in so many steps, and the pan is weighed as often.
+    pub const EVERY: u32 = 12;
+    pub const WEIGHS: u32 = 6;
+    /// Cells' worth of something on their tile that is enough to work on them; grains it eats each time, and how far up.
+    pub const LEAST: f32 = 0.5;
+    pub const GNAWS: usize = 24;
+    pub const GNAWS_TO: f32 = 1.3;
+    /// Cells' worth of water in bars of ice.
+    pub const MELTWATER: f32 = 1.5;
+    /// How high they go; the share of that a second, up and down; where they are out of the way; and how far they stir at each
+    /// notch of a pan that has not enough on it.
+    pub const HIGH: f32 = 2.25;
+    pub const RISES: f32 = 1.4;
+    pub const DROPS: f32 = 2.;
+    pub const CLEARS: f32 = 0.8;
+    pub const STIRS: f32 = 0.03;
+    /// Weights are in grains of bone. What lifts the bars, the share of it that keeps them up, and the least a pan feels.
+    pub const LIFTS: f32 = 3500.;
+    pub const KEEPS: f32 = 0.9;
+    pub const FEELS: f32 = 60.;
+    /// The player, with nothing on; a full cell of water; and how much more there is in a heap than its skin of grains.
+    pub const YOU: f32 = 2000.;
+    pub const CELL: f32 = 1000.;
+    pub const HEAP: f32 = 5.;
+    pub const HEARD: f32 = 7.;
+}
 /// What keeps a floor from ever being a dead end: see `crate::passage`.
 pub mod passage {}
