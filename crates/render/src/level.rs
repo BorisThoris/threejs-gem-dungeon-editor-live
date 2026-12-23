@@ -110,7 +110,7 @@ impl Level {
             let wet = f.tiles[id(x, y)] == Tile::Water;
             let low = mask(&|a, b| solid(f, a, b) || ground(a, b) > g + 0.01);
             let steps = f.steps_in(id(x, y));
-            if let Some(s) = steps { self.flight(s, (fx, fy), g, biome); }
+            if let Some(s) = steps { Self::flight(&mut self.slabs, s, (fx, fy), g, biome); }
             else { self.slabs.push(Slab { pos: [fx, fy, g, g], size: [1., 1.], meta: [if wet { WATER } else { FLOOR }, biome, low, 0] }); }
             self.slabs.push(Slab { pos: [fx, fy, c, c], size: [1., 1.], meta: [CEILING, CEILINGS + biome, mask(&|a, b| solid(f, a, b) || ceil(a, b) < c - 0.01), over(x, y)] });
             if over(x, y) == BROKEN { stubs(&mut self.slabs, f, x, y, |a, b| solid(f, a, b) || over(a, b) != BROKEN); }
@@ -161,7 +161,7 @@ impl Level {
     }
 
     /// The steps of a flight that lie in one tile: the top of each, and the riser up to it from the one before.
-    fn flight(&mut self, s: Steps, (x, y): (f32, f32), middle: f32, biome: u8) {
+    fn flight(to: &mut Vec<Slab>, s: Steps, (x, y): (f32, f32), middle: f32, biome: u8) {
         let deep = 1. / s.n as f32;
         let along = s.up < 2;
         for k in 0..s.n {
@@ -171,13 +171,13 @@ impl Level {
             let (at, size) = if along { ([x + j * deep, y], [deep, 1.]) } else { ([x, y + j * deep], [1., deep]) };
             // Its back lies in the corner of the next.
             let back = [2u8, 1, 8, 4][s.up as usize];
-            self.slabs.push(Slab { pos: [at[0], at[1], h, h], size, meta: [FLOOR, biome, back, 0] });
+            to.push(Slab { pos: [at[0], at[1], h, h], size, meta: [FLOOR, biome, back, 0] });
             if k == 0 { continue; }
             // Seen from below, looking the way the flight climbs: the same faces walls have.
             let face = [2u8, 0, 3, 1][s.up as usize];
             let edge = if s.up % 2 == 0 { j * deep } else { (j + 1.) * deep };
             let from = if along { [x + edge, y] } else { [x, y + edge] };
-            self.slabs.push(Slab { pos: [from[0], from[1], h - RISER, h - RISER], size: [1., RISER], meta: [WALL + face, biome, 8, 0] });
+            to.push(Slab { pos: [from[0], from[1], h - RISER, h - RISER], size: [1., RISER], meta: [WALL + face, biome, 8, 0] });
         }
     }
 
