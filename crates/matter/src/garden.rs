@@ -108,10 +108,10 @@ pub fn build(m: &mut Model, f: Figure) {
             for i in 0..5 { let y = 0.1 + 0.17 * i as f32; m.on(if i == 0 { Zone::Heart } else { Zone::Torso }).put(pale, block(0.025, 0.055, 0.5 + 0.05 * (i as f32 * PI / 4.).sin(), 0.01), v(-0.43, y, 0.52)); }
             for z in [0.25, 0.78] { m.on(Zone::Torso).put(pale.up(-0.5), block(0.025, 0.4, 0.04, 0.), v(-0.4, 0.44, z)); }
         }
-        // A ring of stone, two posts, a roof over the rope, and water a long way down for a well: a hand under its rim.
+        // A ring of stone that goes on into the ground, two posts, a roof over the rope, and water a long way down for a well: a hand under its rim.
         _ => {
             let stone = plain(STONE, 0.5, Stuff::Stone).pat(stones);
-            m.on(Zone::Heart).put(stone, Cyl(0.48, 0.34, 0.02), v(0., 0., 0.34)).cut(plain(STONE, -1.4, Stuff::Stone), Cyl(0.35, 0.3, 0.), v(0., 0., 0.62));
+            m.on(Zone::Heart).put(stone, Cyl(0.48, 0.4, 0.02), v(0., 0., 0.28)).cut(plain(STONE, -1.4, Stuff::Stone), Cyl(0.35, 0.3, 0.), v(0., 0., 0.62));
             m.put(plain(STONE, 1.3, Stuff::Stone), Ring(0.42, 0.065), v(0., 0., 0.7));
             m.put(plain(BLUE, -0.4, Stuff::Water).spec(2.), Cyl(0.35, 0.02, 0.), v(0., 0., 0.44));
             let post = plain(WOOD, 0.2, Stuff::Wood).pat(bark);
