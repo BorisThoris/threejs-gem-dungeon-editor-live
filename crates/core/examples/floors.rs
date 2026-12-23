@@ -1,4 +1,4 @@
-//! Draws floors to look at: `cargo run --release -p gem_core --example floors -- <folder> <first seed> <how many> [depth]`.
+//! Draws floors to look at: `cargo run --release -p gem_core --example floors -- <folder> <first seed> <how many> [depth]`. At depth 0 it is the lab's cavern.
 //! Two PNGs per floor, eight pixels to a tile: what is where, lit where something burns, and (-h) how high the ceilings are,
 //! with a line at every step of the ground; the rooms' names go to the terminal.
 use gem_core::delve::{lit, measure, rate};
@@ -45,7 +45,7 @@ fn main() {
     let (dir, from, many) = (&a[1], a[2].parse::<u32>().unwrap(), a[3].parse::<u32>().unwrap());
     let depths = a.get(4).map_or(vec![1, 2, 3], |d| vec![d.parse().unwrap()]);
     for seed in from..from + many { for &depth in &depths {
-        let f = Floor::generate(seed, depth, Options::default());
+        let f = if depth == 0 { Floor::cavern(seed) } else { Floor::generate(seed, depth, Options::default()) };
         let light = lit(&f);
         let mut p = Page { w: f.w * S, h: f.h * S, px: vec![0; (f.w * f.h * S * S * 3) as usize] };
         for y in 0..f.h { for x in 0..f.w {
@@ -93,6 +93,7 @@ fn main() {
         for r in &f.rooms { p.number(r.x * S - 6, r.y * S - 24, r.id); }
         p.save(format!("{dir}/{seed}-{depth}.png"));
         heights(&f).save(format!("{dir}/{seed}-{depth}-h.png"));
+        if depth == 0 { continue; }
         let m = measure(&f);
         println!("{seed}-{depth} {}x{} score {:.1} {m:?}", f.w, f.h, rate(&f, &m));
         println!("   a {:?}, its wings {:?}", f.plan.house, f.plan.wings.iter().skip(1).map(|w| w.purpose).collect::<Vec<_>>());
