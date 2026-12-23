@@ -397,10 +397,23 @@ fn topple(fire: &mut Fires, w: &World, i: &mut Input) -> bool {
     let p = &w.player;
     for f in &w.building.falls {
         let left = f.at - w.time;
-        if left < 0.15 || left > 1.2 || !ready(w, true) { continue; }
+        if left < 0.1 || left > 1.2 || !ready(w, true) { continue; }
+        // Whoever stands under it is left there.
+        if w.mobs.iter().any(|m| foe(m) && (m.x - f.x).hypot(m.y - f.y) < BAY_R && far(w, m.x, m.y) < SHOVE_REACH + 0.6) { (i.attack, i.shove) = (false, false); return true; }
         // A push towards it, and they are off their feet until it lands.
-        let to = |m: &Mob| { let a = way(w, m.x, m.y); (m.x + a.cos() - f.x).hypot(m.y + a.sin() - f.y) };
+        let to = |m: &Mob| { let a = way(w, m.x, m.y); (m.x + a.cos() * SHOVED - f.x).hypot(m.y + a.sin() * SHOVED - f.y) };
         if let Some(m) = w.mobs.iter().find(|m| foe(m) && far(w, m.x, m.y) < SHOVE_REACH && seen(w, m.x, m.y) && to(m) < BAY_R) { let a = way(w, m.x, m.y); fire.strikes(w, i, a, 0., true); return true; }
+    }
+    // While there is more to come down beside them the blade waits: it is the roof that is to have them. They are led to
+    // where a push sends them under it.
+    let next = w.building.falls.iter().filter(|f| f.at - w.time > 0.1 && f.at - w.time < 3.).min_by(|a, b| a.at.total_cmp(&b.at));
+    if let (Some(f), Some(m)) = (next, w.mobs.iter().filter(|m| foe(m) && seen(w, m.x, m.y)).min_by(|a, b| far(w, a.x, a.y).total_cmp(&far(w, b.x, b.y)))) && far(w, m.x, m.y) < 3. && p.lives > 1 {
+        i.attack = false;
+        // Across from that, with them between.
+        let a = (p.y - f.y).atan2(p.x - f.x);
+        let side = (m.y - p.y) * a.cos() - (m.x - p.x) * a.sin();
+        if side.abs() > 0.2 { let b = a + side.signum() * 1.2; let to = (f.x + b.cos() * 2.4, f.y + b.sin() * 2.4); if stands(&w.floor, p.x + (to.0 - p.x).signum() * 0.3, p.y + (to.1 - p.y).signum() * 0.3) { go(w, i, to); } }
+        return true;
     }
     if !ready(w, false) { return false; }
     let Some(thing) = fire.bitten else { return false };
@@ -464,6 +477,8 @@ fn go(w: &World, i: &mut Input, t: (f32, f32)) { let a = way(w, t.0, t.1); (i.mx
 
 /// How far round a pillar what it holds up comes down, near enough.
 const UNDER: f32 = 1.8;
+/// And how far a shove sends whoever walks, in tiles.
+const SHOVED: f32 = 2.;
 /// Out from under what is coming down.
 fn from_under(w: &World, i: &mut Input) {
     let p = &w.player;
