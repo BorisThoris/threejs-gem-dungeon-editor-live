@@ -23,7 +23,7 @@ pub const HOLE: u8 = 3;
 #[derive(Clone, Debug)]
 pub struct Fallen { pub depth: u32, pub x: f32, pub y: f32, pub what: What }
 #[derive(Clone)]
-pub enum What { You, Mob { kind: MobKind, hp: i32, clad: bool, body: Body }, Thing(ThingKind, i32), /// A piece of somebody or something. It is not saved.
+pub enum What { You, Mob { kind: MobKind, hp: i32, clad: bool, body: Box<Body> }, Thing(ThingKind, i32), /// A piece of somebody or something. It is not saved.
     Piece(Box<Lost>) }
 impl std::fmt::Debug for What {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
@@ -197,7 +197,7 @@ impl World {
             m.set(Mode::Dead);
             // What a thief had in its fist it still has, and lets go of below.
             if m.flag && m.kind == MobKind::Cutpurse { down.push(Fallen { depth: depth + 1, x: m.x, y: m.y, what: What::Thing(ThingKind::Gem, 0) }); }
-            down.push(Fallen { depth: depth + 1, x: m.x, y: m.y, what: What::Mob { kind: m.kind, hp: (m.hp - HURTS).max(1), clad: m.clad, body: std::mem::take(&mut m.body) } });
+            down.push(Fallen { depth: depth + 1, x: m.x, y: m.y, what: What::Mob { kind: m.kind, hp: (m.hp - HURTS).max(1), clad: m.clad, body: Box::new(std::mem::take(&mut m.body)) } });
         }
         for t in self.floor.things.iter_mut().filter(|t| !t.gone && t.kind != ThingKind::Slab && !is_hung(t.kind)) {
             if (t.x - x).abs() >= 0.5 || (t.y - y).abs() >= 0.5 { continue; }
@@ -293,7 +293,7 @@ impl World {
                     let Some((x, y)) = self.ground_under(&reach, x, y, &used, clear) else { continue };
                     used.push((x, y));
                     let m = self.spawn(kind, x, y);
-                    (m.hp, m.clad, m.body, m.gone) = (hp.min(m.max_hp), clad, body, false);
+                    (m.hp, m.clad, m.body, m.gone) = (hp.min(m.max_hp), clad, *body, false);
                     // It has the wind knocked out of it, as you have.
                     m.set(Mode::Stagger);
                     m.timer = STUNS;
@@ -375,7 +375,7 @@ pub(crate) fn from_text(s: &str, depth: u32) -> Vec<Fallen> {
             "mob" => {
                 let (kind, clad) = (*FALLS.get(n(3)? as usize)?, n(5)? > 0.);
                 let body = p.get(6).filter(|b| **b != "whole").and_then(|b| crate::scene::body_from(figure(kind, clad), b)).unwrap_or_default();
-                What::Mob { kind, hp: (n(4)? as i32).max(1), clad, body }
+                What::Mob { kind, hp: (n(4)? as i32).max(1), clad, body: body.into() }
             }
             "thing" => What::Thing(*KEPT.get(n(3)? as usize)?, n(4)? as i32),
             _ => return None,
