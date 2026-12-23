@@ -41,7 +41,7 @@ const LIP: f32 = 0.4;
 /// The belly is so far over the ground.
 const BELLY: f32 = 1.;
 /// So many tiles from a corner that has to stay where it is, a wall is as crooked as it gets.
-const EASE: i32 = 3;
+const EASE: i32 = 2;
 /// How many plain rooms in a hundred are true, besides those somebody was proud of.
 const TRUE: f32 = 0.06;
 
@@ -295,7 +295,7 @@ fn lip(g: [f32; 4], dice: &mut Rng) -> [i8; 2] {
     if hi - lo <= LIP { return [0; 2]; }
     let up = g.map(|h| h > (lo + hi) / 2.);
     let n = up.iter().filter(|u| **u).count();
-    let far = if n == 2 { dice.int(-56, 56) } else { dice.int(41, 76) };
+    let far = if n == 2 { dice.int(-56, 56) } else { dice.int(66, 76) };
     let to = (0..4).filter(|&k| up[k] == (n != 3)).fold([0, 0], |t, k| [t[0] + (k as i32 & 1) * 2 - 1, t[1] + (k as i32 >> 1) * 2 - 1]);
     to.map(|t| (t.signum() * far) as i8)
 }
