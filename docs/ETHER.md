@@ -40,6 +40,7 @@ met. A missing limb was known to the rules by its zone, creature by creature. Fu
 | Craft, Powers | what the player has salvaged, what is bound to an edge; Set, Draw and Mend | `core/src/craft.rs`, `powers.rs` |
 | Beings | creatures that are only a blueprint, an anatomy and a row | `core/src/beings.rs`, `matter/src/beings.rs` |
 | Secrets | what is hidden on a floor, seams of ore, and rooms where something happened | `core/src/secrets.rs`, `matter/src/ores.rs` |
+| Senses | feet, traces, smoke and what is under strain; how stuffs sound | `core/src/tread.rs`, `traces.rs`, `smoke.rs`, `groan.rs`, `audio/src/touch.rs` |
 | Inspector | what is under a line of sight, and the colours the lens shows | `core/src/inspect.rs` |
 | Assay Room | one of everything, a workbench, and why it happened | `core/src/lab.rs`, `bench.rs`, `tries.rs`, `why.rs`, `scene.rs` |
 
@@ -113,6 +114,14 @@ holds a purse of ether that each way of digging empties at its own rate, so it c
 happened, and it is true in the simulation: until somebody comes in, `World::untold` keeps it as it was left. Starting a floor again
 puts all of it back.
 
+**What the world tells of itself.** Every stuff has a ring (`Stuff::ring`: timbre, pitch, decay, grit, hardness), and a sound is two
+rings, a size and a state (whole, cracked, hollow, dragged), packed into the event's one number by `audio/touch.rs`. Feet are events
+(`tread.rs`): the stride goes by height, a missing foot makes a limp, and soles carry what they stood in. `traces.rs` keeps char, damp
+and frost in the pools' cells; char stays as long as the floor does, and a room that burnt long ago has it from the start. `smoke.rs`
+holds smoke by tile and changes no rule. `groan.rs` lists whatever is under strain; anything new that can wear out belongs in
+`strains()`. The renderer only reads: traces share the blue byte of the ground picture with the charge, growth has alpha, and smoke is
+the red of open tiles.
+
 **Finding out.** Rules report a meeting with `World::came`; the interface words it from the bank, once, and the handbook shows
 the same words. At the crosshair armour answers with bars and a lost limb with a broken ring.
 
@@ -165,14 +174,13 @@ Budget: all of it at once stays under 2 ms in the middle and 8 ms at the 99th, n
 Each is playable by itself. The first is this branch.
 
 Done: the slice, the building, heat, the player as matter, rooms made of something, creatures that rebuild, finding out,
-living things, the playground, working matter, beings of stone, clockwork and slime, secrets.
+living things, the playground, working matter, beings of stone, clockwork and slime, secrets, senses.
 
 Being built, each on its own branch from there:
 
 1. **Circuits.** Charge through whatever conducts, crystal that keeps it, machinery that wants it.
 2. **The Crown** as a structure with a fire in it, not a bar with phases.
-3. **Senses.** Sound and surfaces out of the bank's rows.
-4. **Flow.** Water that runs, floods, and one rule for what stands on what.
+3. **Flow.** Water that runs, floods, and one rule for what stands on what.
 
 ## 7. How the old was moved
 

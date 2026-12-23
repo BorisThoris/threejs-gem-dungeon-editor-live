@@ -80,7 +80,7 @@ impl World {
         // What grew there went with it, and no spore cap is left to burst.
         let f = &self.floor;
         self.sim.caps.retain(|c| !f.things[*c].gone);
-        for c in &s.char { self.growth_burnt(c.0, c.1); }
+        for c in &s.char { self.growth_burnt(c.0, c.1); self.chars(c.0 as f32 + 0.5, c.1 as f32 + 0.5, crate::tuning::senses::CHARS, 255.); }
         // The middle of it.
         let n = s.char.len().max(1) as f32;
         let mid = s.char.iter().fold((0., 0.), |a, c| (a.0 + (c.0 as f32 + 0.5) / n, a.1 + (c.1 as f32 + 0.5) / n));

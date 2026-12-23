@@ -31,9 +31,10 @@ impl Marks {
         }
         true
     }
-    pub fn frame(&mut self, gpu: &Gpu, b: Option<&Building>, level: &mut Level, fresh: bool) {
+    /// `hazy`: the smoke has moved.
+    pub fn frame(&mut self, gpu: &Gpu, b: Option<&Building>, level: &mut Level, fresh: bool, hazy: bool) {
         let marked = b.is_some_and(|b| self.follow(b, level, fresh));
-        if marked || fresh { gpu.send_tiles(&level.texels); }
+        if marked || fresh || hazy { gpu.send_tiles(&level.texels); }
         if marked { gpu.send_marks(&self.card); }
     }
 }

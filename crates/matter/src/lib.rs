@@ -18,6 +18,7 @@ pub mod husk;
 pub mod palette;
 pub mod props;
 pub mod rig;
+pub mod ring;
 pub mod sdf;
 pub mod ores;
 mod space;
