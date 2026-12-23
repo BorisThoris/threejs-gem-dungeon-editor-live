@@ -85,10 +85,11 @@ fn top(f: Figure) -> f32 {
         plan(f).slots.iter().map(|s| parts[s.part as usize].put(s.at)).filter(|p| p.0.hypot(p.1) < SET_WITHIN).fold(0., |a, p| p.2.max(a)) + GRAIN * 0.5
     })
 }
-/// How the `k`th of so many lies on what it was set down on: where its middle is from the middle of that, and its turn.
+/// How the `k`th of so many lies on what it was set down on: where its middle is from the middle of that, and its turn. What
+/// is alone there was put there to be looked at, as near to upright as it stays.
 pub fn set_on(under: Figure, f: Figure, k: usize, many: usize, face: f32) -> (V, R) {
     let all = sides(f);
-    let s = if many > 1 { all[(k * 3 + 1) % all.len()] } else { all[0] };
+    let s = if many > 1 { all[(k * 3 + 1) % all.len()] } else { *all.iter().max_by(|a, b| a.turn.go(V(0., 0., 1.)).2.total_cmp(&b.turn.go(V(0., 0., 1.)).2)).unwrap() };
     let (y, x) = (face + k as f32 * std::f32::consts::TAU / many.max(1) as f32).sin_cos();
     let out = if many > 1 { SET_APART } else { 0. };
     (V(x * out, y * out, top(under) + s.h), yaw(face + k as f32 * 2.399_963).then(s.turn))
