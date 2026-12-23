@@ -126,6 +126,8 @@ try {
   const late = new Promise((_, no) => setTimeout(() => no(new Error('the game never reported')), 300_000 + seconds * 1000).unref());
   const line = await Promise.race([reported, broken, late]);
   if (!line.includes('(webgpu)')) throw new Error(`it did not play on WebGPU: ${line}`);
+  // The bot plays on. It never looks into the satchel, so that is opened and shut for it.
+  for (let i = 0; i < 2; i++) { await page.keyboard.press('KeyI', { delay: 120 }); await Promise.race([broken, page.waitForTimeout(1500)]); }
   const calls = JSON.parse(await page.evaluate(() => JSON.stringify(window.calls)));
   await browser.close();
   const { said, frames, draws, pipes, idle } = await again(calls, adapter);
