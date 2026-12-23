@@ -79,13 +79,27 @@ fn walls_stay_when_one_opens() {
     }
 }
 
-/// `--nocapture` and `ROOMS=seed,depth`: what ails which room, to go and look at it.
+/// `--nocapture` and `ROOMS=seed,depth ..`: where each room is most crooked, and from where one sees it, as words for the lab.
 #[test]
 fn which_rooms() {
     let Ok(v) = std::env::var("ROOMS") else { return };
     for part in v.split(' ') {
         let v: Vec<u32> = part.split(',').map(|n| n.parse().unwrap()).collect();
         let f = Floor::generate(v[0], v[1], Default::default());
-        for (r, why) in f.rooms.iter().zip(Form::of(&f).rooms) { println!("seed {} depth {} room {} {why:?} {:?} {:?} {}x{} at {},{} middle {},{}", v[0], v[1], r.id, r.kind, r.biome, r.w, r.h, r.x, r.y, r.cx, r.cy); }
+        let form = Form::of(&f);
+        for (r, why) in f.rooms.iter().zip(&form.rooms) {
+            let mine = |x: i32, y: i32| open(&f, x, y) && f.room_at[(y * f.w + x) as usize] == r.id as i16;
+            let free = |x: i32, y: i32| mine(x, y) && f.flags[(y * f.w + x) as usize] == 0;
+            // How far from plumb, or from the line, a wall is along seven tiles; and one stands a tile and a half before it.
+            let mut best = (0, String::new());
+            for y in r.y..r.y + r.h { for x in r.x..r.x + r.w { for (along, wall) in [((1, 0), (0, -1)), ((1, 0), (0, 1)), ((-1, 0), (0, -1)), ((-1, 0), (0, 1)), ((0, 1), (-1, 0)), ((0, 1), (1, 0)), ((0, -1), (-1, 0)), ((0, -1), (1, 0))] {
+                if !free(x - wall.0, y - wall.1) || !(0..8).all(|k| { let (a, b) = (x + along.0 * k, y + along.1 * k); mine(a, b) && !open(&f, a + wall.0, b + wall.1) }) || !(1..6).all(|k| free(x - wall.0 + along.0 * k, y - wall.1 + along.1 * k)) { continue; }
+                let axis = (wall.1 != 0) as usize;
+                let bend = |k: i32| { let c = form.corner(x + along.0 * k + (wall.0 == 1 || along.0 < 0) as i32, y + along.1 * k + (wall.1 == 1 || along.1 < 0) as i32); let (a, b, d) = (c.foot[axis] as i32, c.belly[axis] as i32, c.head[axis] as i32); (a - b).abs() + (b - d).abs() + a.abs() / 2 };
+                let much: i32 = (2..8).map(bend).sum();
+                if much > best.0 { best = (much, format!("at {} {}; to {} {}", x as f32 + 0.5 - wall.0 as f32, y as f32 + 0.5 - wall.1 as f32, x as f32 + 0.5 + along.0 as f32 * 7., y as f32 + 0.5 + along.1 as f32 * 7.)); }
+            } } }
+            println!("seed {} depth {} room {} {why:?} {:?} {:?} {}x{} | {} | {}", v[0], v[1], r.id, r.kind, r.biome, r.w, r.h, best.0, best.1);
+        }
     }
 }
