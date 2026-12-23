@@ -10,6 +10,7 @@ use crate::tuning::building::*;
 use gem_matter::{Act, Figure, Part, V, pose, yaw};
 
 /// A door that something has happened to: its place in `floor.doors`.
+#[derive(Clone)]
 pub struct Leaf { pub door: usize, pub body: Body, lit: bool }
 
 /// What fills this doorway.

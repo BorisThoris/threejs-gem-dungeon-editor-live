@@ -38,7 +38,7 @@ met. A missing limb was known to the rules by its zone, creature by creature. Fu
 | Finding out | what the player has seen, and whose fire it was | `core/src/learn.rs`, `blame.rs`; the words in `ui/src/lessons.rs`, `handbook.rs` |
 | Growth, Appetite | what spreads and lives on what; what small creatures go for | `core/src/growth.rs`, `appetite.rs` |
 | Inspector | what is under a line of sight, and the colours the lens shows | `core/src/inspect.rs` |
-| Assay Room | one of everything, to try it on | `core/src/lab.rs` |
+| Assay Room | one of everything, a workbench, and why it happened | `core/src/lab.rs`, `bench.rs`, `tries.rs`, `why.rs`, `scene.rs` |
 
 **A stuff** is one byte on a grain and one row in the bank. What can change about a grain is kept apart from what it is:
 whether it is held, its heat, its worth. Who it belongs to is a third thing, and is only ever its place in a blueprint.
@@ -138,7 +138,8 @@ Budget: all of it at once stays under 2 ms in the middle and 8 ms at the 99th, n
 
 Each is playable by itself. The first is this branch.
 
-Done: the slice, the building, heat, the player as matter, rooms made of something, creatures that rebuild, finding out, living things.
+Done: the slice, the building, heat, the player as matter, rooms made of something, creatures that rebuild, finding out, living things, the
+playground.
 
 Being built, each on its own branch from there:
 
@@ -149,7 +150,6 @@ Being built, each on its own branch from there:
 5. **Working matter.** Salvage, edges put on by hand, and powers paid for in ether.
 6. **Senses.** Sound and surfaces out of the bank's rows.
 7. **Flow.** Water that runs, floods, and one rule for what stands on what.
-8. **The playground.** Paint, pause, step, and ask why.
 
 ## 7. How the old was moved
 
@@ -162,4 +162,8 @@ the same harm as before, to the grain, and the older tests were not changed to p
 - *A stuff:* a name in `Stuff`, a row in `bank.rs`, and a line in `MEETINGS` for each thing it does. The tests there check it.
 - *A creature:* a figure, and a line in `anatomy.rs`. It can then be disarmed, lamed, blinded, burnt and bled.
 - *Armour:* `Model::wear(|m| ..)` round the parts that are put on.
-- *Looking at it:* start the game with `--lab`, or draw it with `capture lab` (see `examples/capture.rs`).
+- *Looking at it:* start the game with `--lab`. The Assay Room has a workbench (`core/src/bench.rs`): paint any stuff, set anything
+  down, strike or heat or charge a part of it, hold time, step it and go back. The Why page says which rule did what (`why.rs`); it
+  is written only in the lab. The Bank page changes a row for the lab alone (`matter/src/trial.rs`) and prints it to paste. A set-up
+  is one line of text (`scene.rs`): keep it on a shelf, or start with `--lab-scene "lab1 .."`. A new stuff is on every page by itself;
+  a new creature needs a place in `tries::MOBS`, and the compiler asks for it. `capture lab` draws all of it.

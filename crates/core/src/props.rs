@@ -9,6 +9,7 @@ use crate::tuning::DT;
 use crate::tuning::wet::*;
 use gem_matter::{Act, GRAIN, Figure, Part, Stuff, V, Zone, pose, yaw};
 
+#[derive(Clone)]
 pub struct Prop { /// Its place in `floor.things`.
     pub thing: usize, pub body: Body, /// What is still in it that runs, and where the hole is.
     pub holds: Option<Stuff>, pub left: f32, pub hole: (f32, f32), /// How far it has come down since its feet went, how far it will, and how fast it is going.

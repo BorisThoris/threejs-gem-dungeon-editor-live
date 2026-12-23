@@ -10,7 +10,7 @@ use crate::state::*;
 use crate::tuning::{*, building::{DOOR_BLAST, PILLAR_BLAST, WALL_REACH}};
 
 /// The simulation's private business.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct Hidden {
     pub rng: Option<Rng>,
     /// Where bodies may not stand; the same with bars and grates ignored; where the Warden will not go; where sound stops.
@@ -40,13 +40,21 @@ pub struct Hidden {
     pub feet: Vec<u32>, /// Fires put out in this step, and when steam may hiss again.
     pub doused: Vec<(i32, i32)>, pub sparks: Vec<((i32, i32), crate::blame::Spark)>, pub hiss_at: f32, /// The same for the creak of ice.
     pub frost_at: f32, /// The floor below, being drawn, and what it is drawn from.
-    pub below: Option<((u32, u32, Options), std::thread::JoinHandle<Floor>)>, pub beat: u32, pub sink: usize, pub pose: Vec<gem_matter::Part>, pub spare: [Vec<gem_matter::Part>; 2], pub cut: ether::Cutting,
+    pub below: Below, pub beat: u32, pub sink: usize, pub pose: Vec<gem_matter::Part>, pub spare: [Vec<gem_matter::Part>; 2], pub cut: ether::Cutting,
     /// Who is alive, for those who act. The way to somewhere only one of them wants to go, and where that is.
     pub folk: Vec<crate::minds::Folk>, pub to_errand: Field, pub errand_key: (usize, u32),
     /// Spore caps that have not gone off, by thing. Cells with something of the dead in them, and what. Where what grows is
     /// light enough to see by: a place, and how much. Who has just been bitten, and which way; and whether that is going on.
     pub caps: Vec<usize>, pub rot: Vec<(u32, gem_matter::Stuff)>, pub glows: Vec<(f32, f32, f32)>, pub bitten: Vec<(u32, f32)>, pub wild: bool,
+    /// What is written down for whoever asks why. Nothing in a run: see `crate::why`.
+    pub why: Option<Box<crate::why::Why>>,
+    /// Rows of the bank as the lab would have them. None in a run.
+    pub trial: Option<gem_matter::trial::Rows>,
 }
+/// A floor that is being drawn. A copy of the world draws its own.
+#[derive(Default)]
+pub struct Below(pub Option<((u32, u32, Options), std::thread::JoinHandle<Floor>)>);
+impl Clone for Below { fn clone(&self) -> Below { Below(None) } }
 #[derive(Clone, Copy)]
 pub struct Noise { pub x: f32, pub y: f32, pub r: f32, pub mine: bool }
 #[derive(Clone, Default)]
@@ -82,7 +90,7 @@ impl World {
         self.depth = depth;
         let opts = self.options(depth);
         let floor = if depth > FLOORS { Floor::crown_chamber(self.seed) } else {
-            match self.sim.below.take() { Some((of, made)) if of == (self.seed, depth, opts) => made.join().ok(), _ => None }.unwrap_or_else(|| Floor::generate(self.seed, depth, opts))
+            match self.sim.below.0.take() { Some((of, made)) if of == (self.seed, depth, opts) => made.join().ok(), _ => None }.unwrap_or_else(|| Floor::generate(self.seed, depth, opts))
         };
         self.open(floor);
     }
@@ -103,7 +111,7 @@ impl World {
         self.sim = Hidden {
             rng: Some(Rng::named(self.seed, &format!("play{depth}:{}", self.cycle))), dirty: true, books_used: old.books_used, lore_seed: old.lore_seed, stolen: old.stolen,
             to_player: f(), to_target: f(), to_lure: f(), to_nest: f(), ear: f(), to_errand: f(), errand_key: (usize::MAX, 0), next_id: 1, door_shut_at: vec![0.; self.floor.doors.len()],
-            player_key: (usize::MAX, 0), target_key: (usize::MAX, 0, false), ..Default::default()
+            player_key: (usize::MAX, 0), target_key: (usize::MAX, 0, false), why: old.why, trial: old.trial, ..Default::default()
         };
         let p = &mut self.player;
         (p.x, p.y) = self.floor.start;
@@ -159,9 +167,9 @@ impl World {
     /// A floor is its seed and options and nothing else: whether this is done, or when it is ready, changes nothing.
     fn look_below(&mut self) {
         // The web has one thread; there it is drawn on the way down.
-        if cfg!(target_arch = "wasm32") || self.depth >= FLOORS || self.sim.below.is_some() || self.player.room != self.floor.exit_room as i32 { return; }
+        if cfg!(target_arch = "wasm32") || self.depth >= FLOORS || self.sim.below.0.is_some() || self.player.room != self.floor.exit_room as i32 { return; }
         let of = (self.seed, self.depth + 1, self.options(self.depth + 1));
-        self.sim.below = std::thread::Builder::new().spawn(move || Floor::generate(of.0, of.1, of.2)).ok().map(|t| (of, t));
+        self.sim.below.0 = std::thread::Builder::new().spawn(move || Floor::generate(of.0, of.1, of.2)).ok().map(|t| (of, t));
     }
 
     pub(crate) fn spawn(&mut self, kind: MobKind, x: f32, y: f32) -> &mut Mob {
@@ -266,6 +274,8 @@ impl World {
 
     // ------------------------------------------------------------ the step
     pub fn step(&mut self, input: &Input) {
+        let _rows = gem_matter::trial::read(self.sim.trial);
+        self.why_begin();
         self.phase_t += DT;
         match self.phase {
             Phase::Play => {}
@@ -278,6 +288,7 @@ impl World {
         self.move_player(input);
         self.look_below();
         self.actions(input);
+        self.why_mark("you");
         if self.phase != Phase::Play { return; }
         self.doors();
         self.things();
@@ -292,13 +303,18 @@ impl World {
             let s = &mut self.sim;
             s.to_player.flood(self.player.x, self.player.y, &s.walk, nav::FAR - 1);
         }
+        self.why_mark("building");
         self.mobs_step();
+        self.why_mark("creatures");
         self.ether_step();
+        self.why_mark("body heat");
         self.boss();
         self.hear();
         self.heat();
         self.light_up();
         if self.phase == Phase::Play { self.prompt = self.target().map(|t| t.1); }
+        self.why_mark("the rest");
+        self.why_end();
     }
 
     fn move_player(&mut self, input: &Input) {
@@ -1302,7 +1318,7 @@ impl World {
     }
 
     /// The lights the rules and the renderer share.
-    fn light_up(&mut self) {
+    pub(crate) fn light_up(&mut self) {
         let (px, py, time) = (self.player.x, self.player.y, self.time);
         let mut out = std::mem::take(&mut self.lights);
         out.clear();

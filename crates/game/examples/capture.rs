@@ -4,7 +4,7 @@
 //!     capture film  <out.mp4> [--seed N] [--from S] [--seconds S] [--size WxH] [--fps N]      (needs ffmpeg; h264_nvenc)
 //!     capture bench [--seconds S] [--size WxH]
 //!     capture lab   <folder> --do "at 9.5 8; to 9.5 4.5; hold; hit; shot armour"      (or --script FILE; every word it knows: `lab` below)
-//!                       [--lab-room cistern|oilstore|smithy|nest|kitchen|overgrown|rot]                 (one of the dungeon's own rooms; says where everything in it is)
+//!                       [--lab-room cistern|oilstore|smithy|nest|kitchen|overgrown|rot|vault|boss|..]   (one of the dungeon's own rooms, see `scene::Place`; says where everything in it is)
 //!
 //! The bot plays, so a seed and a time always give the same picture.
 
@@ -48,7 +48,7 @@ impl Studio {
         if a.0.first().is_some_and(|c| c == "lab") {
             let seed = a.num("--seed", 5.) as u32;
             match a.get("--lab-room") {
-                Some(name) => { game.lab_room(seed, gem_core::made::Made::named(name).unwrap_or_else(|| panic!("no room called {name}"))); told(game.world.as_ref().unwrap()); }
+                Some(name) => { game.lab_place(seed, gem_core::scene::Place::named(name).unwrap_or_else(|| panic!("no room called {name}"))); told(game.world.as_ref().unwrap()); }
                 None => game.lab(seed),
             }
         }
@@ -120,7 +120,8 @@ impl Reel {
 ///     guard X Y [clad] | beast Warden X Y (any kind) | till Kneel (until one of them does that, for 20 s at most) | clear (nobody) | strip LegL,ArmR,.. | pour Water X Y | light X Y | wisp X Y (cold: what is wet under it freezes) | blade (fire on it) | pond X Y (standing water, three tiles across) | ether (no powder, a full purse)
 ///     known (every room is on the map) | door SEED Timber (on a real floor from here on, before a door of that biome) | bomb X Y | pillar X Y | cap X Y (full of spores) | weak SEED (on a real floor from here on, with nobody in it, before its first cracked wall)
 ///     roll NAME (films from here on) | rest (stops filming, for setting up; `roll` goes on with the same film)
-///     move X Y to X Y P S (walks and turns there in S seconds, P the pitch) | panel [off] | lens Stuff|Zone|Heat|Bonds|Worn|Off | shot NAME
+///     move X Y to X Y P S (walks and turns there in S seconds, P the pitch) | panel [off] | lens Stuff|Zone|Heat|Bonds|Worn|Hangs|Carries|Wet|Owner|Off | shot NAME
+///     page Paint|SetDown|Harm|Why|Bank|Scene|Cost [ROW TO] (the workbench, and one row of it turned to this; an underscore is a space) | do (what the page does, where you look) | back | stop | go (the lab's clock) | bring (the scene last kept, out of its line of text)
 ///     set calm|flashes|contrast|captions|marks|touch [off]
 fn lab(s: &mut Studio, dir: &str) {
     use gem_core::Mode;
@@ -128,6 +129,7 @@ fn lab(s: &mut Studio, dir: &str) {
     let text = given("--script").map(|f| std::fs::read_to_string(f).unwrap()).or(given("--do")).unwrap_or("wait 1; shot lab".into());
     std::fs::create_dir_all(dir).unwrap();
     let mut held = false;
+    let mut kept = String::new();
     let (mut reel, mut rolling): (Option<Reel>, bool) = (None, false);
     for line in text.lines().filter(|l| !l.starts_with('#')).flat_map(|l| l.split(';')) {
         let w: Vec<&str> = line.split_whitespace().collect();
@@ -183,6 +185,17 @@ fn lab(s: &mut Studio, dir: &str) {
             "panel" => s.game.inspect(w.get(1) != Some(&"off")),
             "lens" => { s.game.inspect(true); s.game.set_lens(*gem_core::inspect::Lens::ALL.iter().find(|l| format!("{l:?}") == w[1]).unwrap_or_else(|| panic!("no lens called {}", w[1]))); }
             "set" => { let (on, k) = (w.get(2) != Some(&"off"), &mut s.game.settings); *match w[1] { "calm" => &mut k.calm, "flashes" => &mut k.flashes, "contrast" => &mut k.high_contrast, "captions" => &mut k.captions, "marks" => &mut k.marks, "touch" => &mut k.touch_controls, o => panic!("no setting called {o}") } = on; }
+            "page" => {
+                use gem_core::bench::Page;
+                s.game.inspect(true);
+                let page = Page::ALL.into_iter().find(|p| format!("{p:?}") == w[1]).unwrap_or_else(|| panic!("no page called {}", w[1]));
+                s.game.tools.bench.page = page;
+                if w.len() > 3 { assert!(s.game.tools.bench.set(s.game.world.as_mut().unwrap(), page, &w[2].replace('_', " "), &w[3].replace('_', " ")), "no such row: {line:?}"); }
+            }
+            "do" => { s.game.tool(gem_ui::Tool::Do); secs = 0.02; }
+            "bring" => { assert!(s.game.lab_scene(&kept), "nothing was kept"); secs = 0.02; }
+            "back" => { s.game.tool(gem_ui::Tool::Back); secs = 0.02; }
+            "stop" | "go" => { if s.game.held() != (w[0] == "stop") { s.game.tool(gem_ui::Tool::Hold); } secs = 0.02; }
             "ether" => { world.player.ether = 90.; world.player.charges = 0; }
             "shot" => { s.play(1. / 60., Press::default(), input); s.save(&format!("{dir}/{}.png", w[1])); }
             _ => panic!("no such thing to do: {line:?}"),
@@ -200,6 +213,7 @@ fn lab(s: &mut Studio, dir: &str) {
             }
             s.play(1. / 60., Press::default(), if k == 0 { std::mem::take(&mut input) } else { Input::default() });
             if rolling { if let Some(r) = &mut reel { r.take(s); } }
+            for a in &s.game.asks { if let gem_dungeon::game::Ask::Print(t) = a { println!("{t}"); if t.starts_with("lab1 ") { kept.clone_from(t); } } }
         }
     }
     if let Some(r) = reel { r.cut(); }

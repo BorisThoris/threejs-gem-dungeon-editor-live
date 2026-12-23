@@ -108,6 +108,7 @@ pub enum LightKind { Lamp, Brazier, Torch, Wisp, Warden, Sentry, Ward, Moth, Sho
     Sac, /// What grows and shines, or what has eaten it.
     Glow }
 
+#[derive(Clone)]
 pub struct World {
     pub seed: u32, pub cycle: u32, pub delver: Delver,
     pub floor: Floor, /// 1..=3, or 4 in the Crown Chamber.

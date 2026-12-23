@@ -140,7 +140,7 @@ impl Body {
     /// No more fire on it.
     pub(crate) fn douse(&mut self) { for i in 0..self.skin.len() { if self.skin[i].heat > ALIGHT { self.skin[i].heat = 0; self.touch(i); } } self.hot = 0; }
     /// What no longer hangs on the heart, in `out`.
-    fn loose(&self, l: &Lean, f: &mut Flood, out: &mut Vec<u32>) {
+    pub(crate) fn loose(&self, l: &Lean, f: &mut Flood, out: &mut Vec<u32>) {
         // One bit for each place that is held and not yet reached: all of a big one fits where the processor is quickest.
         let Flood { bits, todo } = f;
         bits.clear();
@@ -158,13 +158,13 @@ fn drops(f: Figure) -> bool { f != Figure::Warden && anatomy(f).organs.iter().an
 /// One a grain may climb into: its id, where it is, whether it is the Warden, and what it has places for.
 type Host = (u32, f32, f32, f32, bool, u64);
 /// Scratch for `Body::loose`.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct Flood { bits: Vec<u64>, todo: Vec<u16> }
 
 /// A blueprint with only what a blow asks for, close together: the places by runs that share a part, where the heart is, and a
 /// body as it is before anything has happened to it.
-struct Lean { plan: &'static Plan, at: Vec<V>, runs: Vec<(u16, u32, u32)>, heart: Vec<u16>, skin: Vec<Skin>, whole: [u32; Zone::COUNT], clad: u32 }
-fn lean(f: Figure) -> &'static Lean {
+pub(crate) struct Lean { plan: &'static Plan, at: Vec<V>, runs: Vec<(u16, u32, u32)>, heart: Vec<u16>, pub(crate) skin: Vec<Skin>, whole: [u32; Zone::COUNT], clad: u32 }
+pub(crate) fn lean(f: Figure) -> &'static Lean {
     use std::sync::OnceLock;
     static ALL: [OnceLock<Lean>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
     ALL[f as usize].get_or_init(|| {
@@ -180,6 +180,8 @@ fn lean(f: Figure) -> &'static Lean {
     })
 }
 impl Lean {
+    /// Nothing in it is the middle that the rest hangs on.
+    pub(crate) fn heartless(&self) -> bool { self.heart.is_empty() }
     /// Where every place is, for a body standing so.
     fn spots(&self, pose: &[Part], out: &mut Vec<V>) {
         out.clear();
@@ -217,13 +219,15 @@ pub struct Grain {
     host: u32,
 }
 impl Grain {
+    /// Somebody's already: it is on its way onto their body.
+    pub fn claimed(&self) -> bool { self.mind == Mind::Creep && self.host != 0 }
     pub(crate) fn new(x: f32, y: f32, h: f32, v: (f32, f32, f32), rgb: [u8; 3], stuff: Stuff, mind: Mind) -> Grain { Grain { x, y, h, vx: v.0, vy: v.1, vh: v.2, rgb, stuff, mind, pinned: false, iron: false, heat: 0., t: 0., worth: 0., host: 0 } }
     pub(crate) fn worthy(self, worth: f32) -> Grain { Grain { worth, ..self } }
 }
 const _: () = assert!(size_of::<Grain>() == 48);
 
 /// Scratch for a blow, kept from one to the next.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct Cutting { spots: Vec<V>, order: Vec<u64>, off: Vec<(usize, bool)>, fell: Vec<u32>, flood: Flood }
 
 /// Something cut off, on its way to the floor: its grains keep their places in it until it touches anything.
@@ -287,7 +291,7 @@ impl Mob {
     }
     /// Whether enough is left to go on with.
     pub fn stands_up(&self) -> bool { self.mode == Mode::Rise || self.enough() }
-    pub(crate) fn enough(&self) -> bool { self.body.skin.is_empty() || self.mass() > ENOUGH && self.body.share(Zone::Heart) > 0.2 }
+    pub(crate) fn enough(&self) -> bool { self.body.skin.is_empty() || self.mass() > ENOUGH && self.body.share(Zone::Heart) > crate::tuning::able::BEATS }
     fn windup(&self) -> f32 { if self.kind == MobKind::Warden { self.arms() * crate::tuning::WARDEN_WINDUP } else { self.tell() } }
 
     /// Where every part of it is in the world, `ahead` of a step from its last place to this one. What it was doing before
@@ -319,7 +323,7 @@ impl Mob {
     /// How much of its armour is still on it, 0 to 1; 0 for one that never had any.
     pub fn armour(&self) -> f32 { if self.body.skin.is_empty() { if lean(self.figure()).clad > 0 { 1. } else { 0. } } else { self.body.worn as f32 / self.body.clad.max(1) as f32 } }
     /// Without most of a head there is nothing to see with.
-    pub fn blind(&self) -> bool { self.can(Can::See) < 0.33 }
+    pub fn blind(&self) -> bool { self.can(Can::See) < crate::tuning::able::BLIND }
     /// How fast it still goes, 0.35 to 1: on one leg it limps, and on none it drags itself along.
     pub fn legs(&self) -> f32 { 0.35 + 0.65 * self.can(Can::Walk) }
     /// How much longer a blow takes with what arms it has: 1 to 1.7.
@@ -330,7 +334,7 @@ impl Mob {
         for (i, s) in plan(self.figure()).slots.iter().enumerate() { if zones.contains(&s.zone) && self.body.skin[i].held { self.body.drop(s, i); } }
     }
     /// It has lost what it hits with.
-    pub fn disarmed(&self) -> bool { self.can(Can::Strike) < 0.2 }
+    pub fn disarmed(&self) -> bool { self.can(Can::Strike) < crate::tuning::able::UNARMED }
     pub fn burning(&self) -> bool { self.body.hot > 0 }
     /// How much of it is left. What it has put on since it stood up is not it.
     fn mass(&self) -> f32 { let b = &self.body; if b.skin.is_empty() { 1. } else if self.kind != MobKind::Husk { b.left as f32 / b.skin.len() as f32 } else { (b.left - b.worn) as f32 / (b.skin.len() as u32 - b.clad) as f32 } }
@@ -427,7 +431,7 @@ impl World {
             crate::minds::unstrapped(f, b, &mut off);
             for (i, _) in &off[n..] { b.drop(&slots[*i], *i); }
             down = off.len();
-            b.loose(l, &mut s.flood, &mut s.fell); off.extend(s.fell.iter().map(|i| (*i as usize, false))); }
+            b.loose(l, &mut s.flood, &mut s.fell); off.extend(s.fell.iter().map(|i| (*i as usize, false))); self.why_loose(s.fell.len()); }
         for (i, _) in &off[down..] { b.drop(&slots[*i], *i); }
         if done { self.leave_suit(f, b, &mut off, blow, share >= 1.); }
         if let Some((_, id)) = blow.who { self.let_go(f, b, id, &mut off, &s.spots, blow); }
@@ -551,7 +555,7 @@ impl World {
     fn settle(&mut self, k: usize) { let i = self.heap_at(self.grains[k].x, self.grains[k].y); if let Some(n) = self.sim.heaps.get_mut(i) { *n = n.saturating_add(1); } }
     /// Takes a grain off its heap, if it was on one.
     pub(crate) fn grain_out(&mut self, k: usize) { self.lift(k); self.grains.swap_remove(k); }
-    fn lift(&mut self, k: usize) { if self.grains[k].mind == Mind::Lie { let i = self.heap_at(self.grains[k].x, self.grains[k].y); if let Some(n) = self.sim.heaps.get_mut(i) { *n = n.saturating_sub(1); } } }
+    pub(crate) fn lift(&mut self, k: usize) { if self.grains[k].mind == Mind::Lie { let i = self.heap_at(self.grains[k].x, self.grains[k].y); if let Some(n) = self.sim.heaps.get_mut(i) { *n = n.saturating_sub(1); } } }
 
     pub(crate) fn add_ether(&mut self, n: f32) {
         self.player.ether += n;
@@ -582,14 +586,18 @@ impl World {
         if self.sim.heaps.len() != want { self.sim.heaps = vec![0; want]; }
         self.minds();
         self.join();
+        self.why_mark("grains");
         self.lost_step();
         self.props_step();
+        self.why_mark("furniture");
         self.made_step();
         self.bleed();
         self.wet_step();
         self.growth_step();
+        self.why_mark("pools");
         self.flames();
         self.smoulder();
+        self.why_mark("fires");
         self.heat_step();
         self.pull();
         self.mend();

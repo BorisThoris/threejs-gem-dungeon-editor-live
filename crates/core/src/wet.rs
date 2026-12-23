@@ -40,6 +40,11 @@ impl Pools {
         self.rev += 1;
         true
     }
+    /// So much of it lies in this cell, and so warm. For the lab: nothing runs, and nothing meets.
+    pub(crate) fn lay(&mut self, at: u32, stuff: Stuff, deep: f32, warm: f32) {
+        let Some(f) = stuff.row().flow else { return };
+        if deep > 0. && self.put(at, stuff, deep.min(f.stands)) && let Some(i) = self.place(at) { self.cells[i].warm = warm; }
+    }
     fn take(&mut self, i: usize) -> Cell {
         let c = self.cells.swap_remove(i);
         self.of[c.at as usize] = 0;

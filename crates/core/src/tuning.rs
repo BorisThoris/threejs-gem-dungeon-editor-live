@@ -515,3 +515,27 @@ pub mod appetite {
     /// Ether in what lies in the rot from the start.
     pub const ROT_WORTH: f32 = 4.;
 }
+
+
+/// Where a body stops being able to. `crate::why` says them too.
+pub mod able {
+    /// Less of its heart than this and it ends; it sees less than this and is blind; its weapon is less than this and is none.
+    pub const BEATS: f32 = 0.2;
+    pub const BLIND: f32 = 0.33;
+    pub const UNARMED: f32 = 0.2;
+}
+
+/// What a hand can do in the lab. See `crate::tries`.
+pub mod lab {
+    /// How far off paint goes into the air; grains in a dab a tile to each side, in the air and on the floor; and the most in one.
+    pub const AIR_FAR: f32 = 1.7;
+    pub const AIR_GRAINS: f32 = 1600.;
+    pub const FLOOR_GRAINS: f32 = 500.;
+    pub const DAB_MOST: usize = 1500;
+    /// Seconds a fire painted on bare stone burns, and until a bomb that is set down goes off.
+    pub const FIRE_FUEL: f32 = 4.;
+    pub const BOMB_FUSE: f32 = 2.;
+    /// Steps of the thermometer to each one of strength, and how far round the spot it goes in.
+    pub const HEAT_STEPS: u8 = 12;
+    pub const HEAT_REACH: f32 = 0.2;
+}

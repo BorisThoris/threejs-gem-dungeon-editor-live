@@ -28,7 +28,7 @@ pub struct Weak { pub x: i32, pub y: i32, pub room: i16, pub ground: f32, pub le
 #[derive(Clone, Copy, Debug)]
 pub struct Fall { pub thing: usize, pub x: f32, pub y: f32, pub at: f32 }
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct Building {
     pub marked: Vec<Marked>, pub weak: Vec<Weak>, pub falls: Vec<Fall>, /// Doors that have been hit or have been alight.
     pub leaves: Vec<crate::doors::Leaf>, /// Goes up with every mark, for whoever draws them.
