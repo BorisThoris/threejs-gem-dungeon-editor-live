@@ -55,6 +55,12 @@ fn show(w: &mut World, l: &mut Learnt, s: Stuff, t: Trait) {
             let m = w.mobs.last_mut().unwrap();
             m.set(Mode::Stagger);
             (m.timer, m.hp, m.max_hp) = (99., 900, 900);
+            // A light blow goes into it and cracks nothing.
+            assert!(Weapon::Sword.info().damage < s.row().cracks && Weapon::Pistol.info().damage >= s.row().cracks);
+            w.equip(Weapon::Sword);
+            (w.player.x, w.player.y, w.player.ready_at) = (9.5, 7.7, 0.);
+            play(w, l, 0.8, Input { attack: true, pitch: -0.1, ..still });
+            assert!(l.knows(s, Trait::Blade) && !l.knows(s, t), "{:?}", l.did);
             w.equip(Weapon::Pistol);
             (w.player.x, w.player.y, w.player.charges, w.player.ready_at) = (9.5, 9., 9, 0.);
             play(w, l, 0.8, Input { attack: true, pitch: -0.1, ..still });
@@ -407,7 +413,10 @@ fn everybody_and_everything_there_is_has_a_page() {
     let all = Learnt::everything();
     for k in all!(MobKind: Warden Harrier Bonehand Rat Moth Bats Toad Cutpurse Sentry Keeper Reaper Crown Wisp Husk Louse Stoat Golem Clockwork Slime Gob) {
         assert!(MOBS.contains(&k) && all.did(k, Done::Seen) && !makeup(k, false).of.is_empty(), "{k:?}");
-        for o in gem_matter::anatomy(ether::figure(k)).organs { assert!(all.lost.contains(&(k, o.can)), "{k:?} {:?}", o.can); }
+        // Whoever can lose something or bleed comes apart, or their page would keep quiet about it.
+        let a = gem_matter::anatomy(ether::figure(k));
+        assert!(ether::parts(k) || a.organs.is_empty() && a.bleeds.is_none() && !a.hard, "{k:?} is missing from `parts`");
+        for o in a.organs { assert!(all.lost.contains(&(k, o.can)), "{k:?} {:?}", o.can); }
     }
     for s in all!(Stuff: Bone Iron Flesh Cloth Wood Stone Gold Gem Ember Ether Ash Water Blood Oil Tallow Slag Bile Ice Creeper Fungus Clinker) {
         assert!(all.stuffs.contains(&s), "{s:?}");

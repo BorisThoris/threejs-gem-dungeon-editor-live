@@ -42,12 +42,14 @@ fn place(p: Place) -> String {
 }
 /// How many places are named before it is only everywhere.
 const PLACES: usize = 4;
+/// The share of a creature up to which something is a few grains on it, and not what it is made of.
+const FEW: f32 = 0.02;
 
 fn stuff(s: Stuff, l: &Learnt) -> Page {
     // The places that say the most about it come first.
     let at: Vec<String> = Place::all().filter(|p| l.found.contains(&(s, *p))).map(place).collect();
     let found = if at.is_empty() { String::new() } else if at.len() > PLACES { format!("Found {}, and elsewhere.", at[..PLACES].join(", ")) } else { format!("Found {}.", list(&at)) };
-    let has = |k: MobKind| { let m = made(k, l); (m.of.iter().any(|o| o.0 == s) || m.wears.contains(&s) || m.holds.contains(&s), l.did(k, Done::Struck) && anatomy(figure(k)).bleeds == Some(s)) };
+    let has = |k: MobKind| { let m = made(k, l); (m.of.iter().any(|o| o.0 == s && o.1 > FEW) || m.wears.contains(&s) || m.holds.contains(&s), l.did(k, Done::Struck) && anatomy(figure(k)).bleeds == Some(s)) };
     let who = |of: &dyn Fn((bool, bool)) -> bool| list(&l.beasts.iter().filter(|b| b.1 == Done::Seen && of(has(b.0))).map(|b| format!("the {}", beast(b.0))).collect::<Vec<_>>());
     let (on, runs) = (who(&|h| h.0), who(&|h| h.1));
     let whose = [if on.is_empty() { on } else { format!("Seen on {on}.") }, if runs.is_empty() { runs } else { format!("It runs in {runs}.") }];
@@ -84,8 +86,7 @@ fn limbs(of: &[Zone], can: Can) -> &'static str {
 
 fn creature(k: MobKind, l: &Learnt) -> Page {
     let (m, a) = (made(k, l), anatomy(figure(k)));
-    // A few grains of something are not what it is made of.
-    let of: Vec<Stuff> = m.of.iter().filter(|o| o.1 > 0.02).map(|o| o.0).collect();
+    let of: Vec<Stuff> = m.of.iter().filter(|o| o.1 > FEW).map(|o| o.0).collect();
     let mut looks = vec![format!("Made of {}.", stuffs(&of))];
     if l.did(k, Done::Clad) { looks.push(format!("Some still wear {}.", stuffs(&m.wears))); } else if !m.wears.is_empty() { looks.push(format!("It wears {}.", stuffs(&m.wears))); }
     if !m.holds.is_empty() { looks.push(format!("What it holds is {}.", stuffs(&m.holds))); }
@@ -141,6 +142,7 @@ mod tests {
                 l.met.push((*a, *b));
                 assert!(text(t, &l).contains(&fact(i)), "{s:?}");
             }
+            println!("{s:?}: {}", text(t, &l));
             assert!(!t.page(&l).more && !text(t, &l).is_empty(), "{s:?}: {}", text(t, &l));
         }
     }
@@ -156,6 +158,7 @@ mod tests {
             assert!(t.known(&l) && first.starts_with("Made of ") && !first.contains("Without") && !first.contains("ether in it"), "{k:?}: {first}");
             let all = Learnt::everything();
             let (page, last) = (t.page(&all), text(t, &all));
+            println!("{k:?}: {last}");
             assert!(!page.more && last.len() >= first.len(), "{k:?}: {last}");
             assert_eq!(last.matches("Without").count(), anatomy(figure(k)).organs.len());
             for r in APPETITES.iter().filter(|r| r.who == k) { assert!(last.contains(&match r.food { Food::Beast(b) => beast(b), f => of_food(f) }), "{r:?}: {last}"); }
