@@ -115,6 +115,27 @@ fn a_foot_slides_on_oil() {
 }
 
 #[test]
+fn a_table_comes_down_when_its_legs_have_burnt() {
+    let mut w = room();
+    let i = w.floor.things.iter().position(|t| t.kind == map::ThingKind::Table).unwrap();
+    w.lab_light(lab::TABLE.0, lab::TABLE.1);
+    let slots = &gem_matter::plan(gem_matter::Figure::Table).slots;
+    let mut parts = vec![];
+    let mut most = 0f32;
+    while w.time < 30. {
+        wait(&mut w, 0.5);
+        let Some(p) = w.prop(i) else { break };
+        most = most.max(p.sunk);
+        props::stand(&w.floor.things[i], p.sunk, &mut parts);
+        // How far the underside of all but a splinter or two is off the floor.
+        let mut at: Vec<f32> = p.body.skin.iter().zip(slots).filter(|(s, _)| s.held).map(|(_, s)| parts[s.part as usize].put(s.at).2).collect();
+        at.sort_unstable_by(f32::total_cmp);
+        assert!(at[30.min(at.len() - 1)] < 0.3, "it hangs {:.2} up", at[30.min(at.len() - 1)]);
+    }
+    assert!(most > 0.2 && w.floor.things[i].gone, "it came down by {most}");
+}
+
+#[test]
 fn a_crate_burns_from_the_feet_up() {
     let mut w = room();
     let (x, y) = lab::CRATE;

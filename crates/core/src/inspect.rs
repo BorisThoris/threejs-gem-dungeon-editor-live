@@ -1,9 +1,9 @@
 //! What is this made of? Follows a line of sight to the first grain, puddle or flame on it and says everything the rules
 //! know about it. For tools: nothing in the game asks.
 
-use crate::props::stance;
+use crate::props::stand;
 use crate::state::*;
-use gem_matter::{Act, Can, Figure, Part, Stuff, V, Zone, plan, pose, yaw};
+use gem_matter::{Can, Figure, Part, Stuff, V, Zone, plan};
 
 /// What the picture is coloured by while the inspector is up.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -64,10 +64,7 @@ impl World {
         for m in self.mobs.iter().filter(|m| !m.gone && near(m.x, m.y, 1.6)) { m.stand(1., &mut parts, &mut spare); body(What::Mob(m.id), m.figure(), &m.body, &parts, &mut most); }
         let whole = crate::ether::Body::default();
         for (i, t) in self.floor.things.iter().enumerate().filter(|(_, t)| !t.gone && near(t.x, t.y, 1.2)) {
-            let Some((f, face)) = stance(t) else { continue };
-            pose(f, Act::Idle, 0., &mut parts);
-            let turn = yaw(face);
-            for q in &mut parts { *q = Part { at: turn.go(q.at) + V(t.x, t.y, 0.), turn: turn.then(q.turn) }; }
+            let Some(f) = stand(t, self.prop(i).map_or(0., |p| p.sunk), &mut parts) else { continue };
             body(What::Prop(i), f, self.prop(i).map_or(&whole, |p| &p.body), &parts, &mut most);
         }
         for l in &self.lost { body(What::Lost(l.id), l.figure, &l.body, &l.parts, &mut most); }

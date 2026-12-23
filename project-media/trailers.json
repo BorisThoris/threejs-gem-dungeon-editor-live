@@ -3,29 +3,39 @@
   "items": [
     {
       "id": "run",
-      "title": "Gem Dungeon: the first gallery",
-      "kind": "capture",
-      "inputsHash": "4c0e7b1ec2607fd7164b849555b201f87babd08760085f60618c8fa9b8ad7e1e",
-      "builtAt": "2026-09-27T12:45:33.797Z",
-      "source": "project-media/.captures/run.webm",
+      "title": "Gem Dungeon: a run",
+      "kind": "trailer",
+      "inputsHash": "c6712c152d94ed03424b83d389c80c1177cf3dd0d40e91d010d279732655b603",
+      "builtAt": "2026-12-22T23:47:04.084Z",
+      "source": "project-media/.captures/run.mp4",
       "file": "public/trailers/run.mp4",
       "poster": "public/trailers/run.jpg",
       "urlPath": "/trailers/run.mp4",
       "posterUrlPath": "/trailers/run.jpg",
-      "bytes": 3537149,
+      "bytes": 14126426,
       "width": 1280,
       "height": 720,
-      "duration": 24,
-      "fps": 30,
-      "orientation": "landscape",
-      "music": "project-media/music/run.m4a",
-      "stats": {
-        "mean": 66,
-        "std": 25,
-        "dark": 0,
-        "light": 0,
-        "colours": 21
-      }
+      "duration": 32,
+      "fps": 60,
+      "orientation": "landscape"
+    },
+    {
+      "id": "ether",
+      "title": "Gem Dungeon: what everything is made of",
+      "kind": "trailer",
+      "inputsHash": "57bb167799760bc3c1d81e90891ab0d1d6037ed53ddd0a5bc6c8260316d58047",
+      "builtAt": "2026-12-22T23:48:36.886Z",
+      "source": "project-media/.captures/ether.mp4",
+      "file": "public/trailers/ether.mp4",
+      "poster": "public/trailers/ether.jpg",
+      "urlPath": "/trailers/ether.mp4",
+      "posterUrlPath": "/trailers/ether.jpg",
+      "bytes": 13756205,
+      "width": 1280,
+      "height": 720,
+      "duration": 28.42,
+      "fps": 60,
+      "orientation": "landscape"
     }
   ]
 }

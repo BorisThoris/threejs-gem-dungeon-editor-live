@@ -3,7 +3,7 @@
 //!     capture shot  <out.png> [--seed N] [--at SECONDS] [--size WxH] [--delver N] [--depth N] [--screen title|pause|play] [--no-hud]
 //!     capture film  <out.mp4> [--seed N] [--from S] [--seconds S] [--size WxH] [--fps N]      (needs ffmpeg; h264_nvenc)
 //!     capture bench [--seconds S] [--size WxH]
-//!     capture lab   <folder> --do "at 9.5 8; to 9.5 4.5; hold; hit; shot armour"      (every word it knows: `lab` below)
+//!     capture lab   <folder> --do "at 9.5 8; to 9.5 4.5; hold; hit; shot armour"      (or --script FILE; every word it knows: `lab` below)
 //!
 //! The bot plays, so a seed and a time always give the same picture.
 
@@ -68,21 +68,54 @@ impl Studio {
     }
 }
 
+/// A film in the making: the picture goes to ffmpeg, and the sound of the same frames is put under it at the end. Nothing is
+/// played.
+struct Reel { out: std::path::PathBuf, ff: std::process::Child, mic: gem_audio::Recorder, heard: Vec<f32>, fps: f32 }
+impl Reel {
+    fn new(s: &mut Studio, out: &str, fps: f32) -> Reel {
+        let (w, h, _) = s.gfx.read_pixels();
+        let out = std::path::PathBuf::from(out);
+        if let Some(d) = out.parent() { std::fs::create_dir_all(d).unwrap(); }
+        let ff = std::process::Command::new("ffmpeg").args(["-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", &format!("{w}x{h}"), "-r", &fps.to_string(), "-i", "-", "-c:v", "h264_nvenc", "-preset", "p6", "-cq", "19", "-pix_fmt", "yuv420p"])
+            .arg(out.with_extension("silent.mp4")).stdin(std::process::Stdio::piped()).spawn().expect("ffmpeg");
+        Reel { out, ff, mic: gem_audio::Recorder::new(48000, 1), heard: vec![], fps }
+    }
+    fn take(&mut self, s: &mut Studio) {
+        if let Some((k, t)) = s.gfx.pour() { self.mic.pour(k, t); }
+        let g = &s.game;
+        self.mic.frame(g.world.as_ref(), g.view, &g.events, g.paused, 0.8, 0.6, 1. / self.fps, &mut self.heard);
+        self.ff.stdin.as_mut().unwrap().write_all(&s.gfx.read_pixels().2).unwrap();
+    }
+    fn cut(mut self) {
+        let (silent, sound) = (self.out.with_extension("silent.mp4"), self.out.with_extension("f32"));
+        drop(self.ff.stdin.take());
+        assert!(self.ff.wait().unwrap().success());
+        std::fs::write(&sound, self.heard.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>()).unwrap();
+        let mut ff = std::process::Command::new("ffmpeg").args(["-y", "-v", "error", "-i"]).arg(&silent).args(["-f", "f32le", "-ar", "48000", "-ac", "2", "-i"]).arg(&sound)
+            .args(["-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart"]).arg(&self.out).spawn().expect("ffmpeg");
+        assert!(ff.wait().unwrap().success());
+        for f in [silent, sound] { let _ = std::fs::remove_file(f); }
+    }
+}
+
 /// Does what a line of words says in the lab, and takes pictures of it.
 ///
-///     at X Y | to X Y (look there) | pitch P | wait S | hit | shoot | shove | hold (the guards stand still from here on) | free
+///     at X Y | to X Y (look there) | pitch P | wait S | hit | draw (the pistol) | shoot | shove | hold (the guards stand still from here on) | free
 ///     guard X Y [clad] | clear (nobody) | strip LegL,ArmR,.. | pour Water X Y | light X Y | ether (no powder, a full purse)
-///     panel [off] | lens Stuff|Zone|Heat|Bonds|Worn|Off | shot NAME
+///     roll NAME (films from here on) | rest (stops filming, for setting up; `roll` goes on with the same film)
+///     move X Y to X Y P S (walks and turns there in S seconds, P the pitch) | panel [off] | lens Stuff|Zone|Heat|Bonds|Worn|Off | shot NAME
 fn lab(s: &mut Studio, dir: &str) {
     use gem_core::Mode;
-    let text = std::env::args().skip_while(|a| a != "--do").nth(1).unwrap_or("wait 1; shot lab".into());
+    let given = |k: &str| std::env::args().skip_while(|a| a != k).nth(1);
+    let text = given("--script").map(|f| std::fs::read_to_string(f).unwrap()).or(given("--do")).unwrap_or("wait 1; shot lab".into());
     std::fs::create_dir_all(dir).unwrap();
     let mut held = false;
-    for line in text.split(';') {
+    let (mut reel, mut rolling): (Option<Reel>, bool) = (None, false);
+    for line in text.lines().filter(|l| !l.starts_with('#')).flat_map(|l| l.split(';')) {
         let w: Vec<&str> = line.split_whitespace().collect();
         let n = |i: usize| w.get(i).and_then(|v| v.parse::<f32>().ok()).unwrap_or_else(|| panic!("a number, in {line:?}"));
         let stuff = |i: usize| *gem_matter::Stuff::ALL.iter().find(|s| format!("{s:?}") == w[i]).unwrap_or_else(|| panic!("no stuff called {}", w[i]));
-        let (mut secs, mut input) = (0., Input::default());
+        let (mut secs, mut input, mut going) = (0., Input::default(), None);
         let world = s.game.world.as_mut().unwrap();
         match *w.first().unwrap_or(&"") {
             "" => {}
@@ -92,10 +125,19 @@ fn lab(s: &mut Studio, dir: &str) {
             "wait" => secs = n(1),
             "hit" => (secs, input.attack) = (0.9, true),
             "shove" => (secs, input.shove) = (0.6, true),
-            "shoot" => { world.equip(gem_core::Weapon::Pistol); (secs, input.attack) = (1.3, true); }
+            "draw" => { world.equip(gem_core::Weapon::Pistol); secs = 0.8; }
+            "shoot" => (secs, input.attack) = (1.3, true),
             "hold" => held = true,
             "free" => held = false,
             "guard" => { world.lab_guard(n(1), n(2), w.get(3) == Some(&"clad")); }
+            "roll" => { rolling = true; if reel.is_none() { reel = Some(Reel::new(s, &format!("{dir}/{}.mp4", w[1]), 60.)); } }
+            "rest" => rolling = false,
+            "move" => {
+                let (from, view) = ((world.player.x, world.player.y), s.game.view);
+                let yaw = (n(5) - n(2)).atan2(n(4) - n(1));
+                secs = n(7);
+                going = Some((from, (n(1), n(2)), view, (yaw - view.yaw + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI, n(6) - view.pitch));
+            }
             "clear" => world.mobs.clear(),
             "strip" => { let of: Vec<_> = gem_matter::Zone::ALL.into_iter().filter(|z| w[1].split(',').any(|n| n == format!("{z:?}"))).collect(); for m in &mut world.mobs { m.strip(&of); } }
             "pour" => world.lab_pour(stuff(1), n(2), n(3)),
@@ -110,9 +152,17 @@ fn lab(s: &mut Studio, dir: &str) {
             let world = s.game.world.as_mut().unwrap();
             world.player.lives = 9;
             if held { for m in world.mobs.iter_mut().filter(|m| !matches!(m.mode, Mode::Dead | Mode::Stagger)) { m.set(Mode::Stagger); m.timer = 0.4; } }
+            if let Some((from, to, view, turn, tilt)) = going {
+                let u = (k + 1) as f32 / (secs * 60.).floor();
+                let u = u * u * (3. - 2. * u);
+                (world.player.x, world.player.y) = (from.0 + (to.0 - from.0) * u, from.1 + (to.1 - from.1) * u);
+                (s.game.view.yaw, s.game.view.pitch) = (view.yaw + turn * u, view.pitch + tilt * u);
+            }
             s.play(1. / 60., Press::default(), if k == 0 { std::mem::take(&mut input) } else { Input::default() });
+            if rolling { if let Some(r) = &mut reel { r.take(s); } }
         }
     }
+    if let Some(r) = reel { r.cut(); }
     println!("{}", s.gfx.info());
 }
 
@@ -161,31 +211,9 @@ fn main() {
         Some("film") => {
             let (from, secs, fps) = (a.num("--from", 0.), a.num("--seconds", 20.), a.num("--fps", 60.));
             for _ in 0..(from * 60.) as u32 { s.frame(1. / 60., Press::default()); }
-            let (w, h, _) = s.gfx.read_pixels();
-            let out = std::path::Path::new(&a.0[1]);
-            if let Some(d) = out.parent() { std::fs::create_dir_all(d).unwrap(); }
-            let sound = out.with_extension("f32");
-            // The picture first, then the sound of the same frames under it. Nothing is played.
-            let silent = out.with_extension("silent.mp4");
-            let mut ff = std::process::Command::new("ffmpeg").args(["-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", &format!("{w}x{h}"), "-r", &fps.to_string(), "-i", "-", "-c:v", "h264_nvenc", "-preset", "p6", "-cq", "19", "-pix_fmt", "yuv420p"])
-                .arg(&silent).stdin(std::process::Stdio::piped()).spawn().expect("ffmpeg");
-            let (mut heard, mut mic) = (vec![], gem_audio::Recorder::new(48000, 1));
-            {
-                let mut to = ff.stdin.take().unwrap();
-                for _ in 0..(secs * fps) as u32 {
-                    s.frame(1. / fps, Press::default());
-                    let g = &s.game;
-                    if let Some((k, t)) = s.gfx.pour() { mic.pour(k, t); }
-                    mic.frame(g.world.as_ref(), g.view, &g.events, g.paused, 0.8, 0.6, 1. / fps, &mut heard);
-                    to.write_all(&s.gfx.read_pixels().2).unwrap();
-                }
-            }
-            assert!(ff.wait().unwrap().success());
-            std::fs::write(&sound, heard.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>()).unwrap();
-            let mut ff = std::process::Command::new("ffmpeg").args(["-y", "-v", "error", "-i"]).arg(&silent).args(["-f", "f32le", "-ar", "48000", "-ac", "2", "-i"]).arg(&sound)
-                .args(["-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart"]).arg(out).spawn().expect("ffmpeg");
-            assert!(ff.wait().unwrap().success());
-            for f in [silent, sound] { let _ = std::fs::remove_file(f); }
+            let mut reel = Reel::new(&mut s, &a.0[1], fps);
+            for _ in 0..(secs * fps) as u32 { s.frame(1. / fps, Press::default()); reel.take(&mut s); }
+            reel.cut();
         }
         Some("lab") => lab(&mut s, &a.0[1]),
         Some("bench") => {

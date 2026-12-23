@@ -11,9 +11,9 @@ use crate::grains::{Grains, Pose, lifted, still};
 use gem_art::{Atlas, Rect, Sprite};
 use gem_core::map::{Door, DoorKind, Floor, Goods, MobKind, Puzzle, Thing, ThingKind, is_hung};
 use gem_core::nav::clear;
-use gem_core::props::{askew, stance};
+use gem_core::props::{askew, stance, stand};
 use gem_core::{Ev, Event, Item, Light, LightKind, Mob, Mode, Relic, Weapon, World, tuning::*};
-use gem_matter::{Act, Figure, Part, V, pose, span, yaw};
+use gem_matter::{Act, Figure, span};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -126,12 +126,8 @@ impl Scene {
     fn broken(&mut self, s: &Shot, w: &World, out: &mut Grains) {
         for p in &w.props {
             let t = &w.floor.things[p.thing];
-            let Some((f, face)) = stance(t).filter(|_| !t.gone && s.cam.sees([t.x, t.y, 0.6], 1.6)) else { continue };
-            out.body(PROPS | p.thing as u32, f, &p.body, foot(t, s.level), 0., 0., |parts, _| {
-                let turn = yaw(face);
-                pose(f, Act::Idle, 0., parts);
-                for q in parts { *q = Part { at: turn.go(q.at) + V(t.x, t.y, 0.), turn: turn.then(q.turn) }; }
-            });
+            let Some((f, _)) = stance(t).filter(|_| !t.gone && s.cam.sees([t.x, t.y, 0.6], 1.6)) else { continue };
+            out.body(PROPS | p.thing as u32, f, &p.body, foot(t, s.level), 0., 0., |parts, _| { stand(t, p.sunk, parts); });
         }
         for l in &w.lost { if s.cam.sees([l.at.0, l.at.1, l.at.2], 1.2) { out.body(LOST | l.id, l.figure, &l.body, s.level.ground_at(l.at.0, l.at.1), 0., 0., |parts, _| parts.clone_from(&l.parts)); } }
     }

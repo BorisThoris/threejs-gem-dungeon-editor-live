@@ -7,15 +7,36 @@ use crate::map::*;
 use crate::state::*;
 use crate::tuning::DT;
 use crate::tuning::wet::*;
-use gem_matter::{Act, Figure, Part, Stuff, V, Zone, pose, yaw};
+use gem_matter::{Act, GRAIN, Figure, Part, Stuff, V, Zone, pose, yaw};
 
 pub struct Prop { /// Its place in `floor.things`.
     pub thing: usize, pub body: Body, /// What is still in it that runs, and where the hole is.
-    pub holds: Option<Stuff>, pub left: f32, pub hole: (f32, f32) }
+    pub holds: Option<Stuff>, pub left: f32, pub hole: (f32, f32), /// How far it has come down since its feet went, how far it will, and how fast it is going.
+    pub sunk: f32, rests: f32, speed: f32 }
+impl Prop {
+    fn new(thing: usize, f: Figure, holds: Option<Stuff>) -> Prop { Prop { thing, body: Body::of(f, true, 0), holds, left: if holds.is_some() { BARREL_HOLDS } else { 0. }, hole: (0., 0.), sunk: 0., rests: 0., speed: 0. } }
+    /// It rests on the lowest of what is left of it, as `parts` has it stand now. A splinter or two will not carry it.
+    fn settle(&mut self, f: Figure, parts: &[Part]) {
+        let (mut at, mut n) = ([0u16; 64], 0);
+        for (s, slot) in self.body.skin.iter().zip(&gem_matter::plan(f).slots) { if s.held { at[(((height(slot, parts) + self.sunk).max(0.) / GRAIN) as usize).min(63)] += 1; } }
+        let low = at.iter().position(|k| { n += k; n > PROP_FOOT }).unwrap_or(0);
+        // The first few rows are how it was made.
+        self.rests = self.rests.max(if low > 2 { low as f32 * GRAIN } else { 0. });
+    }
+}
 
 /// What a thing that can be chipped is made to, and which way it stands: nothing carried down by hand stands quite straight.
 pub fn stance(t: &Thing) -> Option<(Figure, f32)> {
     Some(match t.kind { ThingKind::Barrel => (Figure::Barrel, askew(t)), ThingKind::Crate => (Figure::Crate, askew(t)), ThingKind::Table => (Figure::Table, askew(t)), ThingKind::Shelf => (Figure::Shelf, t.face), _ => return None })
+}
+fn height(slot: &gem_matter::Slot, parts: &[Part]) -> f32 { parts[slot.part as usize].put(slot.at).2 }
+/// Poses it where it is, `sunk` lower than it was put there.
+pub fn stand(t: &Thing, sunk: f32, parts: &mut Vec<Part>) -> Option<Figure> {
+    let (f, face) = stance(t)?;
+    let turn = yaw(face);
+    pose(f, Act::Idle, 0., parts);
+    for q in parts { *q = Part { at: turn.go(q.at) + V(t.x, t.y, -sunk), turn: turn.then(q.turn) }; }
+    Some(f)
 }
 pub fn askew(t: &Thing) -> f32 { t.face + ((t.id * 37 % 11) as f32 - 5.) * 0.05 }
 /// What is in a barrel: `n` says (1 water, 2 lamp oil, 3 nothing), or else a third of them are each. It cannot be seen.
@@ -32,17 +53,16 @@ impl World {
     pub(crate) fn chip(&mut self, i: usize, damage: i32, angle: f32, cut: Cut) {
         let t = &self.floor.things[i];
         let (x, y, held) = (t.x, t.y, holds(t));
-        let Some((f, face)) = stance(t) else { return self.smash(i) };
+        let Some((f, _)) = stance(t) else { return self.smash(i) };
         if t.gone { return; }
-        let k = self.props.iter().position(|p| p.thing == i).unwrap_or_else(|| { self.props.push(Prop { thing: i, body: Body::of(f, true, 0), holds: held, left: if held.is_some() { BARREL_HOLDS } else { 0. }, hole: (0., 0.) }); self.props.len() - 1 });
+        let k = self.props.iter().position(|p| p.thing == i).unwrap_or_else(|| { self.props.push(Prop::new(i, f, held)); self.props.len() - 1 });
         let mut p = self.props.swap_remove(k);
-        let turn = yaw(face);
-        pose(f, Act::Idle, 0., &mut self.sim.pose);
-        for q in &mut self.sim.pose { *q = Part { at: turn.go(q.at) + V(x, y, 0.), turn: turn.then(q.turn) }; }
+        stand(&self.floor.things[i], p.sunk, &mut self.sim.pose);
         let all = p.body.skin.len() as f32;
         let share = (damage as f32 * PROP_BITE * all / p.body.left.max(1) as f32).min(1.);
         let blow = Blow { share, cut, push: (angle.cos(), angle.sin()), at: V(x, y, 0.4), iron: false, built: true, who: None };
         self.carve(f, &mut p.body, &blow, |_| false);
+        p.settle(f, &self.sim.pose);
         (p.hole.0, p.hole.1) = (x - angle.cos() * 0.45, y - angle.sin() * 0.45);
         self.noise(x, y, crate::tuning::noise::HIT, true);
         let falls = p.body.left as f32 / all < PROP_STANDS || p.body.share(Zone::Heart) < 0.2;
@@ -61,25 +81,24 @@ impl World {
     /// The fire goes through it, or goes out.
     fn scorch(&mut self, p: &mut Prop, x: f32, y: f32, turn: u32) {
         if !self.hot(x, y) { return p.body.douse(); }
-        let Some((f, face)) = stance(&self.floor.things[p.thing]) else { return };
+        let Some((f, _)) = stance(&self.floor.things[p.thing]) else { return };
         let plan = gem_matter::plan(f);
+        let mut parts = std::mem::take(&mut self.sim.pose);
+        stand(&self.floor.things[p.thing], p.sunk, &mut parts);
         if p.body.hot < 40 {
             // Wherever the feet are now: the lowest that still will burn.
             let will = |i: &usize| { let s = &p.body.skin[*i]; s.held && s.heat <= 200 && s.stuff.row().tinder > 0. };
-            let low = (0..plan.slots.len()).filter(will).map(|i| plan.slots[i].at.2).fold(f32::MAX, f32::min);
-            let lit: Vec<usize> = (0..plan.slots.len()).filter(will).filter(|i| plan.slots[*i].at.2 < low + 0.09).step_by(3).take(40).collect();
+            let low = (0..plan.slots.len()).filter(will).map(|i| height(&plan.slots[i], &parts)).fold(f32::MAX, f32::min);
+            let lit: Vec<usize> = (0..plan.slots.len()).filter(will).filter(|i| height(&plan.slots[*i], &parts) < low + 0.09).step_by(3).take(40).collect();
             for i in lit { p.body.light(i); }
         }
         self.catch(plan, &mut p.body);
+        p.settle(f, &parts);
         if turn % (PROP_BURNS * 3) == 0 {
-            let mut parts = std::mem::take(&mut self.sim.pose);
-            pose(f, Act::Idle, 0., &mut parts);
-            let turn = yaw(face);
-            for q in &mut parts { *q = Part { at: turn.go(q.at) + V(x, y, 0.), turn: turn.then(q.turn) }; }
             let to = self.within(x, y);
             self.come_down(f, &mut p.body, &parts, to);
-            self.sim.pose = parts;
         }
+        self.sim.pose = parts;
     }
 
     /// Barrels with holes in them run out, and what stands in a fire burns where the fire is.
@@ -90,10 +109,11 @@ impl World {
         // Wood that stands in a fire burns from the feet up, and is a body from then on.
         for f in &self.fires { for (i, t) in self.floor.things.iter().enumerate() {
             if f.heat <= 0.35 || t.gone || (t.x as i32, t.y as i32) != (f.x, f.y) || !crate::ether::flammable(t.kind) || props.iter().any(|p| p.thing == i) { continue; }
-            if let Some((f, _)) = stance(t) { let held = holds(t); props.push(Prop { thing: i, body: Body::of(f, true, 0), holds: held, left: if held.is_some() { BARREL_HOLDS } else { 0. }, hole: (0., 0.) }); }
+            if let Some((f, _)) = stance(t) { props.push(Prop::new(i, f, holds(t))); }
         } }
         for p in &mut props {
             let (x, y, turn) = { let t = &self.floor.things[p.thing]; (t.x, t.y, self.sim.beat.wrapping_add(t.id as u32 * 5)) };
+            if p.sunk < p.rests { p.speed += PROP_FALLS * DT; p.sunk = (p.sunk + p.speed * DT).min(p.rests); } else { p.speed = 0.; }
             if turn % PROP_BURNS == 0 && (p.body.hot > 0 || self.hot(x, y)) { self.scorch(p, x, y, turn); }
             if p.body.hot > 0 && (p.body.left as f32) < p.body.skin.len() as f32 * PROP_ASH { ash.push(p.thing); continue; }
             // Fire is not a hole, but it makes one.

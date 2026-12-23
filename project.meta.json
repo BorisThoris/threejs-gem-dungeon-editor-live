@@ -1,21 +1,23 @@
 {
   "$schema": "./scripts/project.meta.schema.json",
   "schemaVersion": 1,
-  "generatedAt": "2026-09-27T12:52:26.383Z",
+  "generatedAt": "2026-12-23T00:13:05.009Z",
   "generatedBy": "scripts/generate-project-meta.mjs",
   "identity": {
     "slug": "threejs-gem-dungeon-editor",
     "repoName": "threejs-gem-dungeon-editor-live",
     "packageName": "threejs-gem-dungeon-editor",
-    "version": "1.0.0",
+    "version": "2.0.0",
     "title": "Gem Dungeon",
     "subtitle": "Three floors down, and every door out has a price",
-    "description": "A first-person gem heist: each floor is a fresh dungeon, the exit charges a toll of three, five, then seven gems, and every gem you pocket wakes the Warden that walks the halls. Shove, sprint, and climb out with what you can carry. React Three Fiber, Rapier and Zustand, with an Electron shell for the Steam demo.",
+    "description": "A first-person 2.5D pixel-art gem heist where everything is made of live pixels. Cut a creature and the pixels past your blade let go, pour through the glass into your purse, crawl home, or stand up as something new. Pay the door in gems, and mind the Warden. Written in Rust on wgpu: one codebase for the desktop and for WebAssembly in the browser.",
     "tags": [
       "Game",
-      "First Person",
-      "React Three Fiber",
-      "Rapier",
+      "FPS",
+      "Pixel Art",
+      "Rust",
+      "wgpu",
+      "WebAssembly",
       "Steam"
     ],
     "accent": "#a78bfa",
@@ -26,86 +28,31 @@
   "links": {
     "deploymentUrl": "https://threejs-gem-dungeon-editor-git.pages.dev/",
     "localUrl": "http://127.0.0.1:4116/",
-    "homepage": "./",
     "repository": "https://github.com/BorisThoris/threejs-gem-dungeon-editor-live"
   },
   "runtime": {
-    "packageManager": "yarn",
-    "buildCommand": "yarn build",
+    "packageManager": "npm",
+    "buildCommand": "npm run build",
     "buildOutput": "dist",
-    "runCommand": "yarn dev --host 127.0.0.1 --port 4116",
+    "runCommand": "npm start",
     "devPort": 4116,
     "scripts": [
+      "build",
       "start",
       "dev",
-      "build",
-      "typecheck",
-      "lint",
-      "verify",
-      "verify:full",
-      "verify:systems",
-      "preview",
-      "electron",
-      "electron-dev",
-      "electron-pack",
-      "electron-dist",
-      "generate-icon",
-      "test:smoke",
-      "test:lighting",
-      "test:lighting-browser",
-      "test:layout",
-      "test:nest-placement",
-      "test:verification",
-      "test:walk-navigation",
-      "test:prop-overlap",
-      "test:world",
-      "test:terrain",
-      "test:architecture",
-      "test:exploration",
-      "test:watercourse",
-      "test:ecology",
-      "test:rats",
-      "test:sentry-projection",
-      "test:service-trail",
-      "test:secret-clue",
-      "test:secret-history",
-      "test:bellcaps",
-      "test:apses",
-      "test:beetles",
-      "test:perf",
-      "test:prod",
-      "test:desktop",
-      "test:pad",
-      "test:touch",
-      "test:audio",
-      "test:room-acoustics",
-      "test:builder-world",
-      "test:rows",
-      "test:run",
-      "test:walk",
-      "test:gameplay",
-      "test:pursuit",
-      "test:barricades",
-      "test:water-sound",
-      "test:overlay",
-      "tour",
+      "art",
+      "film",
+      "film:ether",
+      "test",
+      "check:web",
       "meta",
       "meta:check",
+      "meta:refresh",
       "shots",
-      "review:rooms",
       "social",
       "social:check",
       "icons",
       "icons:check",
-      "meta:refresh",
-      "test:creatures",
-      "test:bat-flight",
-      "test:authored-rooms",
-      "test:handbuilt",
-      "test:strata",
-      "test:threshold-echo",
-      "test:channel-frames",
-      "test:audio-threshold",
       "trailers",
       "trailers:check",
       "test:media",
@@ -113,190 +60,140 @@
     ]
   },
   "capture": {
-    "route": "/",
+    "route": "/?autoplay=600&seed=7",
     "actions": [
-      {
-        "type": "click",
-        "target": {
-          "role": "button",
-          "name": "Start as the Vagrant"
-        },
-        "label": "start a run"
-      },
       {
         "type": "waitFor",
         "target": {
-          "selector": "canvas"
+          "selector": "#load.gone"
         },
-        "state": "visible",
+        "state": "attached",
         "timeoutMs": 60000,
-        "label": "wait for the dungeon to render"
+        "label": "wait for the dungeon to load"
       },
       {
         "type": "wait",
-        "ms": 2500,
-        "label": "let the first gallery settle"
-      },
-      {
-        "type": "click",
-        "target": {
-          "selector": "canvas"
-        },
-        "label": "take the pointer",
-        "optional": true
-      },
-      {
-        "type": "key",
-        "key": "KeyW",
-        "holdMs": 1200,
-        "label": "step off the start"
+        "ms": 34000,
+        "label": "until the Warden has found the bot"
       }
     ],
-    "waitAfterReadyMs": 1200,
+    "waitAfterReadyMs": 400,
+    "browserChannel": "chrome",
+    "browserArgs": [
+      "--use-gl=angle",
+      "--use-angle=gl-egl",
+      "--ozone-platform=headless",
+      "--ignore-gpu-blocklist",
+      "--enable-gpu",
+      "--no-sandbox"
+    ],
     "quality": {
-      "minStd": 12,
+      "minStd": 8,
       "minColours": 12
     }
   },
   "media": {
     "source": "repo-local",
-    "directory": "C:/Users/Gaming PC/Desktop/Repos/threejs-gem-dungeon-editor-live/project-media",
+    "directory": "/home/vd/repos/gem-dungeon-pixel/project-media",
     "primary": "project-media/card.jpg",
     "images": [
       {
         "profile": "card",
         "file": "card.jpg",
         "path": "project-media/card.jpg",
-        "bytes": 172175,
+        "bytes": 291413,
         "width": 1600,
         "height": 900,
-        "capturedAt": "2026-09-27T12:51:31.128Z"
+        "capturedAt": "2026-12-23T00:09:04.242Z"
       },
       {
         "profile": "desktop",
         "file": "desktop.jpg",
         "path": "project-media/desktop.jpg",
-        "bytes": 217242,
+        "bytes": 304143,
         "width": 1440,
         "height": 900,
-        "capturedAt": "2026-09-27T12:51:42.361Z"
+        "capturedAt": "2026-12-23T00:09:40.153Z"
       },
       {
         "profile": "full",
         "file": "full.jpg",
         "path": "project-media/full.jpg",
-        "bytes": 136606,
+        "bytes": 301946,
         "width": 1440,
         "height": 900,
-        "capturedAt": "2026-09-27T12:52:13.355Z"
+        "capturedAt": "2026-12-23T00:10:47.378Z"
       },
       {
         "profile": "mobile",
         "file": "mobile.jpg",
         "path": "project-media/mobile.jpg",
-        "bytes": 47574,
+        "bytes": 101614,
         "width": 430,
         "height": 932,
-        "capturedAt": "2026-09-27T12:52:04.529Z"
+        "capturedAt": "2026-12-23T00:10:12.703Z"
       },
       {
         "profile": "og",
         "file": "og.jpg",
         "path": "project-media/og.jpg",
-        "bytes": 122360,
+        "bytes": 224848,
         "width": 1200,
         "height": 630,
-        "capturedAt": "2026-09-27T12:52:21.657Z"
+        "capturedAt": "2026-12-23T00:11:23.026Z"
       }
     ],
     "trailers": [
       {
         "id": "run",
-        "title": "Gem Dungeon: the first gallery",
+        "title": "Gem Dungeon: a run",
         "url": "https://threejs-gem-dungeon-editor-git.pages.dev/trailers/run.mp4",
         "poster": "https://threejs-gem-dungeon-editor-git.pages.dev/trailers/run.jpg",
         "file": "public/trailers/run.mp4",
-        "bytes": 3537149,
+        "bytes": 14126426,
         "width": 1280,
         "height": 720,
-        "duration": 24,
+        "duration": 32,
         "orientation": "landscape",
-        "builtAt": "2026-09-27T12:45:33.797Z"
+        "builtAt": "2026-12-22T23:47:04.084Z"
+      },
+      {
+        "id": "ether",
+        "title": "Gem Dungeon: what everything is made of",
+        "url": "https://threejs-gem-dungeon-editor-git.pages.dev/trailers/ether.mp4",
+        "poster": "https://threejs-gem-dungeon-editor-git.pages.dev/trailers/ether.jpg",
+        "file": "public/trailers/ether.mp4",
+        "bytes": 13756205,
+        "width": 1280,
+        "height": 720,
+        "duration": 28.42,
+        "orientation": "landscape",
+        "builtAt": "2026-12-22T23:48:36.886Z"
       }
     ]
   },
   "stack": {
-    "framework": "React Three Fiber",
-    "language": "TypeScript",
+    "framework": "wgpu",
+    "language": "Rust",
     "runtimeTargets": [
       "web",
-      "desktop-electron"
+      "desktop"
     ],
-    "libraries": [
-      {
-        "name": "react",
-        "version": "^19.1.1"
-      },
-      {
-        "name": "react-dom",
-        "version": "^19.1.1"
-      },
-      {
-        "name": "zustand",
-        "version": "^5.0.8"
-      },
-      {
-        "name": "three",
-        "version": "^0.180.0"
-      },
-      {
-        "name": "@react-three/fiber",
-        "version": "^9.3.0"
-      },
-      {
-        "name": "@react-three/drei",
-        "version": "^10.7.6"
-      },
-      {
-        "name": "vite",
-        "version": "^5.4.20"
-      },
-      {
-        "name": "electron",
-        "version": "^38.1.2"
-      },
-      {
-        "name": "typescript",
-        "version": "~5.8.3"
-      }
-    ],
-    "dependencyCount": 7,
-    "devDependencyCount": 20
+    "dependencyCount": 0,
+    "devDependencyCount": 2
   },
   "metrics": {
-    "sourceFiles": 869,
-    "testFiles": 5,
-    "sourceLines": 167515,
+    "sourceFiles": 15,
+    "testFiles": 2,
+    "sourceLines": 3372,
     "largestDirectories": [
       {
-        "directory": "output",
-        "files": 464
-      },
-      {
-        "directory": "src",
-        "files": 295
-      },
-      {
         "directory": "scripts",
-        "files": 105
+        "files": 14
       },
       {
         "directory": ".",
-        "files": 3
-      },
-      {
-        "directory": "electron",
-        "files": 2
+        "files": 1
       }
     ],
     "hasReadme": true,
@@ -312,13 +209,13 @@
     "uniquenessScore": 86,
     "maintenanceScore": 74
   },
-  "analysisNotes": "The Steam-demo gem run: title screen, seeded runs, pursuers and counterplay, controller and touch input; deployed from main.",
+  "analysisNotes": "A ground-up Rust rewrite as a Doom-style 2.5D pixel FPS: creatures and props posed from code and drawn pixel by pixel on the GPU, screens that pour into one another, generated floors, synthesised sound; native and WebAssembly from one codebase, deployed from main.",
   "git": {
-    "branch": "main",
-    "head": "047fb48",
-    "lastCommitDate": "2026-09-27T15:52:27+03:00",
-    "lastCommitSubject": "Screenshots show a run, a recorded trailer, and a media contract that gates both",
-    "commitCount": 494,
+    "branch": "ether-engine",
+    "head": "4b8939c",
+    "lastCommitDate": "2026-12-23T01:26:13+02:00",
+    "lastCommitSubject": "Keep the tiles and the pools in one picture, so WebGL 2 has room for them",
+    "commitCount": 544,
     "remote": "https://github.com/BorisThoris/threejs-gem-dungeon-editor-live.git"
   },
   "readme": {

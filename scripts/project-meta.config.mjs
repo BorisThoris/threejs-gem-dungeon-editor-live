@@ -55,9 +55,12 @@ export default {
     "route": "/?autoplay=600&seed=7",
     "actions": [
       { "type": "waitFor", "target": { "selector": "#load.gone" }, "state": "attached", "timeoutMs": 60000, "label": "wait for the dungeon to load" },
-      { "type": "wait", "ms": 6000, "label": "let the run get going" }
+      { "type": "wait", "ms": 34000, "label": "until the Warden has found the bot" }
     ],
     "waitAfterReadyMs": 400,
+    // In the Linux VM the browser finds the graphics card only with the flags gpu-chromium-flags prints.
+    "browserChannel": "chrome",
+    "browserArgs": (process.env.CHROMIUM_FLAGS ?? "").split(" ").filter(Boolean),
     "quality": { "minStd": 8, "minColours": 12 }
   },
 
@@ -95,6 +98,7 @@ export default {
   trailers: {
     "dir": "public/trailers",
     "urlPathPrefix": "/trailers",
+    "maxBytes": 14680064,
     "items": [
       {
         "id": "run",
@@ -104,7 +108,19 @@ export default {
         "build": "npm run film",
         "output": "project-media/.captures/run.mp4",
         "requires": ["cargo", "ffmpeg"],
-        "posterAt": 0.5
+        "posterAt": 0.9656,
+        "maxHeight": 720
+      },
+      {
+        "id": "ether",
+        "title": "Gem Dungeon: what everything is made of",
+        "kind": "trailer",
+        "inputs": ["crates", "assets", "project-media/ether.lab"],
+        "build": "npm run film:ether",
+        "output": "project-media/.captures/ether.mp4",
+        "requires": ["cargo", "ffmpeg"],
+        "posterAt": 0.1303,
+        "maxHeight": 720
       }
     ]
   },

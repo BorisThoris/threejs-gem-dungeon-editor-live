@@ -546,11 +546,11 @@ function publishArtwork(item) {
 function encode(source, target, options) {
   const rate = options.kbps
     ? ['-b:v', options.kbps + 'k', '-maxrate', options.kbps + 'k', '-bufsize', options.kbps * 2 + 'k']
-    : ['-crf', String(options.crf)];
+    : ['-rc', 'vbr', '-cq', String(options.crf + 4), '-b:v', '0'];
   ffmpeg([
     '-y', '-loglevel', 'error', '-i', source,
     '-vf', "scale='min(iw,1920)':'min(ih," + options.maxHeight + ")':force_original_aspect_ratio=decrease:force_divisible_by=2",
-    '-c:v', 'libx264', '-preset', 'slow', '-profile:v', 'high', '-pix_fmt', 'yuv420p', ...rate,
+    '-c:v', 'h264_nvenc', '-preset', 'p7', '-profile:v', 'high', '-pix_fmt', 'yuv420p', ...rate,
     '-c:a', 'aac', '-b:a', '128k', '-ac', '2',
     '-movflags', '+faststart', target
   ]);

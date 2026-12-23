@@ -283,7 +283,7 @@ impl Ether {
                 let Some(i) = (0..12).map(|_| (self.unit() * slots.len() as f32) as usize % slots.len()).find(|i| p.body.skin.get(*i).is_some_and(|s| s.held && s.heat > 200)) else { continue };
                 let at = turn.go(parts[slots[i].part as usize].put(slots[i].at));
                 let ember = self.unit() < 0.08;
-                self.spray(1, [t.x + at.0, t.y + at.1, g + at.2], 0.03, if ember { 0.8 } else { 0.25 }, if ember { 1.6 } else { 0.35 }, if ember { Kind::Spark } else { Kind::Flame }, &FIRE, 1., (0.7, 1.5));
+                self.spray(1, [t.x + at.0, t.y + at.1, g + at.2 - p.sunk], 0.03, if ember { 0.8 } else { 0.25 }, if ember { 1.6 } else { 0.35 }, if ember { Kind::Spark } else { Kind::Flame }, &FIRE, 1., (0.7, 1.5));
             }
             self.parts = parts;
         }

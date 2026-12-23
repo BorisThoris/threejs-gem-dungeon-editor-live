@@ -1,51 +1,38 @@
 {
   "slug": "threejs-gem-dungeon-editor",
-  "capturedAt": "2026-11-11T21:20:23.992Z",
-  "source": "deployment",
-  "url": "https://threejs-gem-dungeon-editor-git.pages.dev/",
+  "capturedAt": "2026-12-23T00:11:23.337Z",
+  "source": "explicit",
+  "url": "http://127.0.0.1:4118/?autoplay=600&seed=7",
   "recipe": {
-    "route": "/",
+    "route": "/?autoplay=600&seed=7",
     "actions": [
-      {
-        "type": "click",
-        "target": {
-          "role": "button",
-          "name": "Start as the Vagrant"
-        },
-        "label": "start a run"
-      },
       {
         "type": "waitFor",
         "target": {
-          "selector": "canvas"
+          "selector": "#load.gone"
         },
-        "state": "visible",
+        "state": "attached",
         "timeoutMs": 60000,
-        "label": "wait for the dungeon to render"
+        "label": "wait for the dungeon to load"
       },
       {
         "type": "wait",
-        "ms": 2500,
-        "label": "let the first gallery settle"
-      },
-      {
-        "type": "click",
-        "target": {
-          "selector": "canvas"
-        },
-        "label": "take the pointer",
-        "optional": true
-      },
-      {
-        "type": "key",
-        "key": "KeyW",
-        "holdMs": 1200,
-        "label": "step off the start"
+        "ms": 34000,
+        "label": "until the Warden has found the bot"
       }
     ],
-    "waitAfterReadyMs": 1200,
+    "waitAfterReadyMs": 400,
+    "browserChannel": "chrome",
+    "browserArgs": [
+      "--use-gl=angle",
+      "--use-angle=gl-egl",
+      "--ozone-platform=headless",
+      "--ignore-gpu-blocklist",
+      "--enable-gpu",
+      "--no-sandbox"
+    ],
     "quality": {
-      "minStd": 12,
+      "minStd": 8,
       "minColours": 12
     }
   },
@@ -55,14 +42,14 @@
       "file": "card.jpg",
       "width": 1600,
       "height": 900,
-      "bytes": 220015,
+      "bytes": 291413,
       "status": "captured",
       "stats": {
-        "mean": 58,
-        "std": 39,
-        "dark": 0.1,
+        "mean": 88,
+        "std": 35,
+        "dark": 0.002,
         "light": 0,
-        "colours": 53
+        "colours": 66
       }
     },
     {
@@ -70,14 +57,14 @@
       "file": "desktop.jpg",
       "width": 1440,
       "height": 900,
-      "bytes": 73404,
+      "bytes": 304143,
       "status": "captured",
       "stats": {
-        "mean": 13,
-        "std": 23,
-        "dark": 0.854,
+        "mean": 108,
+        "std": 32,
+        "dark": 0,
         "light": 0,
-        "colours": 32
+        "colours": 59
       }
     },
     {
@@ -85,32 +72,29 @@
       "file": "mobile.jpg",
       "width": 430,
       "height": 932,
-      "bytes": 56221,
+      "bytes": 101614,
       "status": "captured",
       "stats": {
-        "mean": 67,
-        "std": 61,
-        "dark": 0.324,
+        "mean": 115,
+        "std": 39,
+        "dark": 0.003,
         "light": 0,
-        "colours": 58
-      },
-      "skipped": [
-        "optional step skipped (take the pointer): locator.click: Timeout 15000ms exceeded."
-      ]
+        "colours": 88
+      }
     },
     {
       "profile": "full",
       "file": "full.jpg",
       "width": 1440,
       "height": 900,
-      "bytes": 141505,
+      "bytes": 301946,
       "status": "captured",
       "stats": {
-        "mean": 53,
-        "std": 27,
-        "dark": 0.008,
+        "mean": 92,
+        "std": 39,
+        "dark": 0.002,
         "light": 0,
-        "colours": 32
+        "colours": 62
       }
     },
     {
@@ -118,14 +102,14 @@
       "file": "og.jpg",
       "width": 1200,
       "height": 630,
-      "bytes": 116518,
+      "bytes": 224848,
       "status": "captured",
       "stats": {
-        "mean": 49,
-        "std": 39,
-        "dark": 0.175,
+        "mean": 102,
+        "std": 33,
+        "dark": 0,
         "light": 0,
-        "colours": 27
+        "colours": 51
       }
     }
   ]

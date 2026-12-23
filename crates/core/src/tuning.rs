@@ -235,4 +235,7 @@ pub mod wet {
     /// Fire goes one grain further in so many steps, and leaves nothing worth the name of what is down to this share.
     pub const PROP_BURNS: u32 = 14;
     pub const PROP_ASH: f32 = 0.2;
+    /// So many grains will not carry a piece of furniture; and how it comes down when its feet are gone, tiles a second each second.
+    pub const PROP_FOOT: u16 = 24;
+    pub const PROP_FALLS: f32 = 6.;
 }
