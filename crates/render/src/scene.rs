@@ -13,7 +13,7 @@ use gem_core::map::{Door, DoorKind, Floor, Goods, MobKind, Puzzle, Thing, ThingK
 use gem_core::nav::clear;
 use gem_core::props::{askew, stance, stand};
 use gem_core::doors::{figure, hang};
-use gem_core::{Ev, Event, Item, Light, LightKind, Mob, Mode, Relic, Weapon, World, tuning::{*, growth::CAP_SWELLS, building::{ROOF_R, ROOF_WARNS}}};
+use gem_core::{Ev, Event, Item, Light, LightKind, Mob, Mode, Relic, Weapon, World, tuning::{*, growth::CAP_SWELLS, building::ROOF_WARNS}};
 use gem_core::ether::Body;
 use gem_matter::{Act, Figure, bank::{ALIGHT, SHINES}, span};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
@@ -583,7 +583,17 @@ impl Scene {
         // A roof about to come down: where, and how soon.
         for f in &w.building.falls {
             use gem_core::{support::Load, tuning::support::{BOARDS_IN, DROPS_IN, LAMP_R}};
-            let (r, warns) = match f.load { Load::Roof => (ROOF_R, ROOF_WARNS), Load::Hangs(_) => (LAMP_R, DROPS_IN), Load::Boards(_) => (0.7, BOARDS_IN) };
+            // One line round all of it, however many bays that is.
+            if let Load::Bay(tile) = f.load {
+                let k = 1. - ((f.at - s.time) / ROOF_WARNS).clamp(0., 1.);
+                let wide = w.floor.w as usize;
+                for (to, x, y, a) in [(tile + 1, 0.5, -0.5, TAU / 4.), (tile - 1, -0.5, -0.5, TAU / 4.), (tile + wide, -0.5, 0.5, 0.), (tile - wide, -0.5, -0.5, 0.)] {
+                    if w.building.falls.iter().any(|q| q.load == Load::Bay(to)) { continue; }
+                    self.marks.push(ground(5, f.x + x, f.y + y, at(f.x, f.y) + 0.03, 1.1, [a, 0., 1., 0.06], [255, 120, 30], 0.8 + k * 1.4, 0.9));
+                }
+                continue;
+            }
+            let (r, warns) = match f.load { Load::Roof | Load::Bay(_) => continue, Load::Hangs(_) => (LAMP_R, DROPS_IN), Load::Boards(_) => (0.7, BOARDS_IN) };
             let k = 1. - ((f.at - s.time) / warns).clamp(0., 1.);
             self.marks.push(ground(2, f.x, f.y, at(f.x, f.y) + 0.03, r, [0., r, k, 0.], [255, 120, 30], 1. + k * 1.4, 1.));
         }

@@ -4,7 +4,7 @@
 
 use crate::ether::Grain;
 use crate::state::*;
-use crate::tuning::{building::{DOOR_STANDS, WALL_STANDS}, senses::*, wet::PROP_STANDS};
+use crate::tuning::{building::{DOOR_STANDS, WALL_STANDS}, senses::*};
 use gem_matter::{Act, Figure, Stuff, V, plan, pose};
 use std::sync::OnceLock;
 
@@ -61,7 +61,17 @@ impl World {
         for p in &self.props {
             let t = &self.floor.things[p.thing];
             let Some((f, _)) = crate::props::stance(t).filter(|_| !t.gone) else { continue };
-            out.push(Strain { who: 0x1000 + p.thing as u32, x: t.x, y: t.y, h: (plan(f).size.1 * 0.8 - p.sunk).max(0.1), stuff: mostly(f), gone: gone(p.body.left, p.body.skin.len(), PROP_STANDS) });
+            out.push(Strain { who: 0x1000 + p.thing as u32, x: t.x, y: t.y, h: (plan(f).size.1 * 0.8 - p.sunk).max(0.1), stuff: mostly(f), gone: p.strain.clamp(0., 1.) });
+        }
+        // A roof that has more to bear than it was built for, where that is most; and whatever else it has come to rest on.
+        for f in self.building.frames.iter().filter(|f| !f.bays.is_empty()) {
+            for p in &f.posts {
+                let t = &self.floor.things[p.thing];
+                if let Some((fig, _)) = crate::props::stance(t) { out.push(Strain { who: 0x1000 + p.thing as u32, x: t.x, y: t.y, h: plan(fig).size.1 * 0.8, stuff: mostly(fig), gone: f.asked(p).clamp(0., 1.) }); }
+            }
+            let Some(b) = f.bays.iter().max_by(|a, b| a.share().total_cmp(&b.share())) else { continue };
+            let (x, y) = ((b.tile % self.floor.w as usize) as f32 + 0.5, (b.tile / self.floor.w as usize) as f32 + 0.5);
+            out.push(Strain { who: 0x5000 + f.room as u32, x, y, h: self.floor.ceil[b.tile] - 0.1, stuff: crate::tread::faced(self.floor.built_at(b.tile)), gone: b.share().clamp(0., 1.) });
         }
         for l in &self.building.leaves {
             let d = &self.floor.doors[l.door];
@@ -151,7 +161,7 @@ mod tests {
         w.props.push(crate::props::Prop::new(i, Figure::Barrel, None));
         assert!(groans(&mut w, 10.).is_empty() && w.worn_at(x, y) < 0.05);
         let p = w.props.iter_mut().find(|p| p.thing == i).unwrap();
-        p.body.left = (p.body.skin.len() as f32 * (PROP_STANDS + 0.05)) as u32;
+        p.strain = 0.9;
         assert!(w.worn_at(x, y) > 0.8);
         let (n, said) = (w.grains.len(), groans(&mut w, 10.));
         assert!(said.len() > 2 && said.iter().all(|e| e.n as usize == Stuff::Wood as usize) && w.grains.len() > n);
