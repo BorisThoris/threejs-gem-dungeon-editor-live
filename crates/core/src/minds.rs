@@ -171,6 +171,16 @@ impl World {
         self.go(m, to, BURNS_RUNS * m.legs(), 0.3);
         true
     }
+    /// Nothing else has its mind, and the roof over it is cracking: out from under it, to the nearest place where it is not.
+    pub(crate) fn steps_out(&mut self, m: &mut Mob) -> bool {
+        if self.building.falls.is_empty() || !m.walks() || m.blind() || m.h > 0.4 || !m.fightable() || !matches!(m.mode, Mode::Idle | Mode::Wander) || !self.overhung(m.x, m.y) { return false; }
+        let (x, y, first) = (m.x, m.y, m.id % 8);
+        let to = (1..=8).flat_map(|k| (0..8).map(move |a| (k as f32 * 0.5, (a + first) as f32 * PI / 4.))).map(|(d, a)| (x + a.cos() * d, y + a.sin() * d))
+            .find(|p| !self.dreads(m, p.0, p.1) && nav::clear(&self.floor, m.x, m.y, p.0, p.1, true) && !nav::bumps(&self.floor, p.0, p.1, 0.3, &self.sim.walk));
+        let Some(to) = to else { return false };
+        self.go(m, to, STEPS_OUT * m.legs(), 0.2);
+        true
+    }
     fn water_near(&self, m: &Mob) -> Option<(f32, f32)> {
         let far = |p: &(f32, f32)| (p.0 - m.x).hypot(p.1 - m.y);
         let (x, y, n) = (m.x as i32, m.y as i32, WATER_SEEN as i32);

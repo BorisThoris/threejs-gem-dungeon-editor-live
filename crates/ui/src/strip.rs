@@ -161,7 +161,7 @@ impl Ui {
         for (i, at) in belt(ctx).iter().enumerate() {
             pen.nine(Nine::Belt, *at, WHITE);
             if pen.contrast { pen.rect(at.inset(3.), INK); }
-            let Some(&item) = p.items.get(i) else { continue };
+            let Some(item) = p.at(i) else { continue };
             pen.sprite_mid(self.art.item(item, &w.lore), *at, WHITE);
             mark(pen, w.lore.charge[item as usize], at.right() - 9., at.bottom() - 9.);
         }
