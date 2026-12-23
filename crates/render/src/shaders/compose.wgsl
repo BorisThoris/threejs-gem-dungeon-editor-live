@@ -22,10 +22,12 @@ fn shown(px: vec2i, p: vec3f, color: vec4f, n: vec3f, away: f32, to_eye: vec3f, 
     }
     return color.rgb * (band(light * lamp, dots) + faint) + color.rgb * glow_of(color.a) * 2.6;
 }
-/// What a wet floor shows of the room above it: a short walk along the way out, through the picture itself.
-fn mirrored(p: vec3f, way: vec3f, dots: f32) -> vec3f {
+/// What a wet floor shows of the room above it: a short walk along the way out, through the picture itself. In fewer and longer
+/// steps over standing water, of which there is much.
+fn mirrored(p: vec3f, way: vec3f, dots: f32, standing: bool) -> vec3f {
     var s = 0.1 + 0.08 * dots;
-    for (var k = 0; k < 14; k++) {
+    let grow = select(1.33, 1.62, standing); let slack = select(0.45, 0.7, standing); let most = select(14, 9, standing);
+    for (var k = 0; k < most; k++) {
         let q = place(p + way * s);
         if (q.w < 0.1) { break; }
         let at = vec2f(q.x / q.w * 0.5 + 0.5, 0.5 - q.y / q.w * 0.5);
@@ -38,11 +40,11 @@ fn mirrored(p: vec3f, way: vec3f, dots: f32) -> vec3f {
         }
         let shape = textureLoad(t1, px, 0);
         let far = far_of(shape);
-        if (far > 0.0 && q.w > far + 0.02 && q.w < far + 0.12 + s * 0.45) {
+        if (far > 0.0 && q.w > far + 0.02 && q.w < far + 0.12 + s * slack) {
             let n = normal_of(shape);
             return shown(px, p + way * s, textureLoad(t0, px, 0), n, far, -way, dots);
         }
-        s *= 1.33;
+        s *= grow;
     }
     if (g.sun.w > 0.5) { return heavens(way, dots) * opened(p) * 0.8; }
     return g.amb.rgb * 0.12;
@@ -67,12 +69,28 @@ fn mirrored(p: vec3f, way: vec3f, dots: f32) -> vec3f {
         return vec4f(vec3f(luma(lit)) * 0.16 / g.out_.y, 1.0);
     }
     let gloss = gloss_of(color.a);
-    if (n.z > 0.9 && gloss > 0.25 && gloss < 0.97) {
+    // By how it shines: from 4 of 15 stone that is damp, from 7 a pool (or iron), 15 standing water.
+    let standing = gloss > 0.97;
+    if (gloss > 0.25 && n.z > select(0.9, 0.7, standing || gloss < 0.45)) {
         // A pool shines whatever its colour: with the flames that glance off it, and at a slant with the room.
         let light = textureLoad(t2, px, 0) * g.out_.y;
         let slant = 1.0 - max(dot(n, to_eye), 0.0);
         let glint = light.rgb / max(luma(light.rgb), 0.001) * light.a;
-        lit += (floor(glint * 6.0 + dots) / 6.0) * 0.55 * gloss + mirrored(p, reflect(-to_eye, n), dots) * gloss * (0.12 + 0.68 * slant * slant * slant);
+        // Standing water is broken where its ripples lean, whole between them.
+        let whole = !standing || fract((n.x + 0.6 * n.y) * 7.0 + 0.35) > 0.3;
+        if (whole) { lit += (floor(select(glint, min(glint, vec3f(1.0)) * 0.6, standing) * 6.0 + dots) / 6.0) * 0.55 * gloss; }
+        if (gloss < 0.45) {
+            // Damp has no picture in it, only beads that catch the light, and others as one goes by.
+            let q = floor(p.xy * 24.0);
+            let bead = 0.62 * noise(q * vec2f(0.37, 0.41) + to_eye.xy * 2.0) + 0.38 * hash(q);
+            if (bead > 0.66) { lit += band(min(light.rgb, vec3f(1.5)), dots) * gloss * (0.1 + 0.55 * slant) * (1.0 - smoothstep(6.0, 9.0, away)); }
+        } else if (!standing) {
+            lit += mirrored(p, reflect(-to_eye, n), dots, false) * gloss * (0.12 + 0.68 * slant * slant * slant);
+        } else if (whole && g.sun.w < 0.5) {
+            // Under a sky it has that in it, below. Nothing here is dithered: over so much of the picture it would be grit.
+            let level = normalize(vec3f(n.xy * 0.22, 1.0));
+            lit += band(mirrored(p, reflect(-to_eye, level), 0.5, true), 0.5) * (0.14 + 0.8 * slant * slant * slant);
+        }
     }
     if (g.sun.w > 0.5) {
         let way = -to_eye; let sky = opened(p + vec3f(0.0, 0.0, 0.1));
@@ -80,7 +98,7 @@ fn mirrored(p: vec3f, way: vec3f, dots: f32) -> vec3f {
             // Standing water has the sky in it, more the flatter one looks.
             let slant = 1.0 - max(dot(n, to_eye), 0.0);
             let up = reflect(way, n);
-            let back = mirrored(p, vec3f(up.xy, abs(up.z)), dots);
+            let back = mirrored(p, vec3f(up.xy, abs(up.z)), dots, true);
             lit = mix(lit, back, 0.12 + 0.75 * slant * slant * slant) + g.sunlight.rgb * step(0.985, dot(up, g.sun.xyz)) * 0.8 * sky;
         }
         // Far things go the colour of the air. Under a roof the dark takes them, as below.

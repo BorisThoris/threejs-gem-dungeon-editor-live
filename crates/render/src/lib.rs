@@ -7,6 +7,7 @@
 //! 4. bloom and the grade, then the interface, still at that size: the picture,
 //! 5. a whole-number upscale to the window.
 
+mod behind;
 mod camera;
 mod ether;
 #[cfg(feature = "look")]
@@ -56,6 +57,7 @@ pub struct Renderer {
     title: Option<(Floor, Vec<(f32, f32)>)>, on_title: bool, bytes: Vec<u8>, /// How far the eyes have got used to lamplight.
     used: f32, map_version: Option<u32>, draws: u32, count: u32, cpu_ms: f32, /// What the inspector has bodies and pools coloured by.
     pub lens: Lens,
+    behind: behind::Behind,
 }
 
 fn scale_for(w: u32, h: u32) -> u32 { ((w as f32 / 640.).min(h as f32 / 360.)).round().max(1.) as u32 }
@@ -101,6 +103,7 @@ impl Renderer {
             gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, atlas, level: Level::default(), marks: Default::default(), broke: Default::default(), haze: Default::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), pools: Pools::default(),
             ether, hands: Hands::default(), cam: Camera::default(), grade: look::grade(Biome::Stone), time: 0., title: None, on_title: false,
             bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., lens: Default::default(),
+            behind: Default::default(),
         };
         r.offscreen();
         Ok(r)
@@ -197,6 +200,7 @@ impl Renderer {
         self.pools.frame(&self.gpu, world, self.lens, dt);
         self.scene.note(events);
         self.scene.build(&Shot { floor, world, level: &self.level, cam: &self.cam, pools: &self.pools, time, dt, alpha, even: !settings.flashes, still: settings.calm }, &self.gpu, &self.atlas, &mut self.fx, &mut self.grains);
+        self.behind.frame(&self.gpu, world, &self.cam, &mut self.level, &mut self.scene);
         if let Some(w) = world { self.hands.hold(w, events, &self.cam, &mut self.grains, (sw as f32, sh as f32), time, dt, settings.bob); } else { self.hands.grips.clear(); }
         self.grains.end(&self.gpu, &self.cam);
         self.fx.draw(&mut self.scene.marks, &self.cam);

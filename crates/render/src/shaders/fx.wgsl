@@ -32,11 +32,16 @@ fn level(kind: u32) -> bool { return kind == 1u || kind == 2u || kind == 4u || k
     o.clip = place(at);
     if ((v.meta_.y & 2u) != 0u) { o.clip = vec4f(c.x, -c.y, 0.0, 1.0); }
     // Soft things and beams find their own depth.
-    if (kind == 3u || kind == 6u || kind == 8u) { o.clip.z = 0.0; }
-    if (kind == 3u && distance(g.eye.xyz, v.pos) < ext.x * 1.6) { o.clip = vec4f(c.x, -c.y, 0.0, 1.0); }
+    if (kind == 3u || kind == 6u || kind == 8u || kind == 11u) { o.clip.z = 0.0; }
+    if ((kind == 3u || kind == 11u) && distance(g.eye.xyz, v.pos) < ext.x * 1.6) { o.clip = vec4f(c.x, -c.y, 0.0, 1.0); }
     o.z = dot(at - g.eye.xyz, g.fwd.xyz);
     o.pos = v.pos; o.p = v.p; o.color = v.color; o.meta_ = v.meta_;
     return o;
+}
+/// What is left of a stretch of a ray where a + b s is not above 0.
+fn within(s: vec2f, a: f32, b: f32) -> vec2f {
+    if (abs(b) < 1e-5) { return select(s, vec2f(1.0, 0.0), a > 0.0); }
+    return select(vec2f(max(s.x, -a / b), s.y), vec2f(s.x, min(s.y, -a / b)), b > 0.0);
 }
 fn gap(a: f32, b: f32) -> f32 { let d = fract((a - b) / TAU + 0.5) - 0.5; return abs(d) * TAU; }
 
@@ -133,6 +138,29 @@ fn gap(a: f32, b: f32) -> f32 { let d = fract((a - b) / TAU + 0.5) - 0.5; return
             let u = dot(q, dir) / p.y; let v = dot(q, vec2f(-dir.y, dir.x)) / p.y;
             let ball = length(vec2f((u - 0.35) / 0.62, v / 0.44)); let heel = length(vec2f((u + 0.68) / 0.3, v / 0.32));
             a = select(0.0, 1.0, min(ball, heel) + 0.35 * hash(floor(spot * PPU)) < 1.05); add = 0.0;
+        }
+        case 11u: {                                                            // light through a hole, in dusty air: p angle, from the light to the hole, how far beyond, half as wide as the hole
+            let v = ray(m.clip.xy); let dir = vec2f(cos(p.x), sin(p.x)); let across = vec2f(-dir.y, dir.x);
+            let o = g.eye.xyz - (m.pos - vec3f(dir * (p.y + 0.5 + p.z * 0.5), 0.0));
+            let u = vec2f(dot(o.xy, dir), dot(v.xy, dir)); let w = vec2f(dot(o.xy, across), dot(v.xy, across));
+            // It is a wedge with its edge at the light, cut off by the hole's sides and its lintel; so is the stretch of this ray in it.
+            let over = tile_at(vec2i(floor(g.eye.xy - o.xy + dir * p.y))).b * 8.0 - m.pos.z;
+            let up = over / (p.y + select(0.5, -0.4, over < 0.0)); let k = p.w / p.y;
+            var s = within(vec2f(0.05, far), p.y + 0.45 - u.x, -u.y);
+            s = within(s, u.x - p.y - 0.5 - p.z, u.y);
+            s = within(s, w.x - k * u.x, w.y - k * u.y);
+            s = within(s, -w.x - k * u.x, -w.y - k * u.y);
+            s = within(s, o.z - up * u.x, v.z - up * u.y);
+            if (s.y > s.x) {
+                let drift = select(time, 0.0, g.wet.z > 0.5);
+                for (var i = 0; i < 4; i++) {
+                    let t = mix(s.x, s.y, (f32(i) + screen_dots) * 0.25);
+                    let at = g.eye.xyz + v * t;
+                    let thin = clamp(1.0 - (u.x + u.y * t - p.y - 0.5) / p.z, 0.0, 1.0);
+                    a += thin * (0.35 + 1.1 * noise(at.xy * 2.3 + vec2f(drift * 0.13, at.z * 2.0 - drift * 0.09)));
+                }
+                a = floor(a * 0.25 * min((s.y - s.x) * length(v), 2.0) * 0.5 * 12.0 + screen_dots) / 12.0 * select(1.0, 0.5, g.wet.w >= 1.5);
+            }
         }
         default: {                                                             // 9: a thin ring: p radius, width, fraction drawn
             let turn = fract((atan2(q.y, q.x) + TAU * 0.25) / TAU);

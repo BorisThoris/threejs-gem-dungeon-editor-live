@@ -34,7 +34,7 @@ struct Globals {
 @group(0) @binding(1) var atlas_color: texture_2d<f32>;
 @group(0) @binding(2) var atlas_aux: texture_2d<f32>;
 // What lies on the floor, cell by cell; a row of what each stuff looks like (pools.rs); then the tiles, r: solid if over a half, else smoke under the ceiling,
-// g: furniture's height / 8, b: height of the opening overhead / 8.
+// g: furniture's height / 8, b: height of the opening overhead / 8. In a solid one b and a are what `broken` in level.wgsl reads.
 @group(0) @binding(3) var ground: texture_2d<f32>;
 const CELLS: f32 = 4.0;
 const MAP: i32 = 128;
