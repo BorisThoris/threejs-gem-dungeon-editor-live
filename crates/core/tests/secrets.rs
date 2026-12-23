@@ -21,7 +21,7 @@ fn ether(w: &World) -> f32 { w.player.ether + w.loose().1 }
 
 #[test]
 fn there_is_something_to_find_on_most_floors_and_never_too_much() {
-    let (mut hollow, mut inside, mut ore, mut tales, mut gems, mut n) = (0, 0, [0; 3], [0; 5], 0, 0);
+    let (mut hollow, mut inside, mut ore, mut tales, mut gems, mut n) = (0, 0, [0; 4], [0; 5], 0, 0);
     let (mut worth, mut held, mut open) = (0., 0., 0);
     for w in worlds(SEEDS) {
         // What there is without any of it: ether in creatures, and gems in plain sight.
@@ -29,7 +29,8 @@ fn there_is_something_to_find_on_most_floors_and_never_too_much() {
         open += w.floor.free_gems;
         let (s, d) = (&w.secrets, w.depth as usize - 1);
         use tuning::secrets as t;
-        assert!(s.hollows.len() <= t::HOLLOWS[d] && s.stowed.len() <= t::STOWS[d] && s.seams.len() <= t::SEAMS[d]);
+        assert!(s.hollows.len() <= t::HOLLOWS[d] && s.stowed.len() <= t::STOWS[d]);
+        assert!(s.seams.iter().filter(|s| Ore::of(&w.floor.things[s.thing]) != Ore::Glim).count() <= t::SEAMS[d]);
         let g = s.hollows.iter().map(|h| h.holds).chain(s.stowed.iter().map(|s| s.what)).chain(s.frozen.iter().map(|z| z.what)).filter(|w| *w == What::Gem).count();
         assert!(g <= t::GEMS);
         (hollow, inside, gems, n) = (hollow + !s.hollows.is_empty() as usize, inside + !s.stowed.is_empty() as usize, gems + g, n + 1);

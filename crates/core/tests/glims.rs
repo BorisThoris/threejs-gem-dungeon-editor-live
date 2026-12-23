@@ -3,7 +3,7 @@
 use gem_core::map::ThingKind;
 use gem_core::secrets::{Ore, way_down};
 use gem_core::tuning::{FLOORS, secrets as t};
-use gem_core::{Delver, LightKind, World};
+use gem_core::{Delver, Input, LightKind, World};
 
 fn glims(w: &World) -> Vec<usize> { w.floor.things.iter().filter(|t| !t.gone && t.kind == ThingKind::Ore && Ore::of(t) == Ore::Glim).map(|t| t.id).collect() }
 
@@ -12,8 +12,7 @@ fn glims(w: &World) -> Vec<usize> { w.floor.things.iter().filter(|t| !t.gone && 
 fn no_floor_is_without_them() {
     let (mut floors, mut lit, mut rooms, mut near, mut ends) = (0, 0, 0, 0, 0);
     for seed in 1..=60 { for depth in 1..=FLOORS {
-        let mut w = World::new(seed, Delver::ALL[0]);
-        if depth > 1 { w.enter(depth); }
+        let w = World::lab_on(gem_core::map::Floor::generate(seed * 0x9e37, depth, Default::default()));
         let all = glims(&w);
         assert!(!all.is_empty(), "seed {seed} floor {depth} has none");
         let way = way_down(&w.floor);
@@ -37,15 +36,16 @@ fn one_burns_until_it_is_broken() {
     let (x, y, o) = { let q = &w.floor.things[i]; (q.x, q.y, q.out()) };
     let p = &mut w.player; (p.x, p.y) = (x + o.0 * 1.5, y + o.1 * 1.5); (p.px, p.py) = (p.x, p.y);
     let shines = |w: &World| w.lights.iter().find(|l| l.kind == LightKind::Glim && (l.x - x).hypot(l.y - y) < 1.).map(|l| l.radius);
-    let still = gem_core::Input::default();
-    w.step(&still, 1. / 60.);
+    let still = Input::default();
+    w.step(&still);
     let before = shines(&w).expect("it shines");
     assert!((before - t::GLIM_SHINES).abs() < 0.01);
-    for _ in 0..60 * 60 { w.mobs.clear(); w.step(&still, 1. / 60.); }
+    for _ in 0..10 * 60 * 60 { w.mobs.clear(); w.player.lives = 9; w.step(&still); }
     assert_eq!(shines(&w), Some(before));
     let had = w.loose().1;
-    w.lab_break_glim(i);
-    w.step(&still, 1. / 60.);
+    w.lab_bomb(x + o.0 * 0.4, y + o.1 * 0.4);
+    for _ in 0..120 { w.player.lives = 9; w.step(&still); }
+    assert!(w.floor.things[i].gone, "a bomb leaves it whole");
     assert_eq!(shines(&w), None);
     assert!(w.loose().1 > had, "nothing came out of it");
 }

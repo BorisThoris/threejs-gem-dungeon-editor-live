@@ -998,7 +998,7 @@ pub mod secrets {
     /// Oil behind a wall that fire brings down.
     pub const BURSTS: f32 = 3.;
     /// Ether in a seam of iron, of crystal and of gold, and behind a light in a wall, and how much of it each way of digging gets out.
-    pub const WORTH: [f32; 4] = [3., 4., 6., 3.];
+    pub const WORTH: [f32; 4] = [3., 4., 6., 1.];
     /// How far such a light shines, in tiles, and how many rooms on the way down may be without one between two that have.
     pub const GLIM_SHINES: f32 = 5.4;
     pub const GLIMS_APART: usize = 1;
