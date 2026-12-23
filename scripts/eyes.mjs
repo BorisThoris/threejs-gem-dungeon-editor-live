@@ -83,7 +83,8 @@ function programOf(sha) {
     const made = build(src, look ? ['--features', 'look'] : []);
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, 'SAFE_TO_DELETE'), `${new Date().toISOString().slice(0, 10)} gem-dungeon eyes.mjs: the capture built from ${sha.slice(0, 8)}, made again when it is needed keep-until=none\n`);
-    fs.writeFileSync(path.join(dir, 'stands-for'), `${sha}\n`);
+    // `look` takes any folder with this file for a program it can use.
+    if (look) fs.writeFileSync(path.join(dir, 'stands-for'), `${sha}\n`);
     // Last, so that nobody finds half of it.
     fs.copyFileSync(made, `${exe}.${process.pid}`);
     fs.renameSync(`${exe}.${process.pid}`, exe);
