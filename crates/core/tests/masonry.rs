@@ -259,10 +259,17 @@ fn a_niche_is_not_free_cover() {
     assert!(took > 15. && w.player.gear.dull[Weapon::Sword as usize] > 0.3);
     // And somebody asleep in the room does not sleep through it.
     let mut w = World::lab_walls(5, Biome::Stone, 1);
-    w.lab_guard(3.5, 10.5, false);
+    w.lab_guard(2.5, 4.5, false);
     w.mobs[0].set(Mode::Sleep);
-    for _ in 0..20 { (w.player.x, w.player.y) = (6.3, 4.4); w.step(&Input { aim: Some(0.), attack: true, ..Default::default() }); go(&mut w, &Input { aim: Some(0.), ..Default::default() }, 0.6); if w.mobs[0].mode != Mode::Sleep { return; } }
-    panic!("slept through twenty blows");
+    let mut blow = |x: f32, y: f32| {
+        (w.player.x, w.player.y) = (x, y);
+        w.step(&Input { aim: Some(0.), attack: true, ..Default::default() });
+        go(&mut w, &Input { aim: Some(0.), ..Default::default() }, 0.6);
+        w.mobs[0].mode != Mode::Sleep
+    };
+    // Four tiles off both times, but here it meets nothing.
+    assert!(!(0..3).any(|_| blow(2.5, 8.5)), "a swing alone woke him");
+    assert!((0..3).any(|_| blow(6.3, 4.5)), "slept through it");
 }
 
 /// A hundred tiles open on one floor: what is kept of them, and what a step costs once they lie still.
@@ -281,7 +288,8 @@ fn a_hundred_open_walls_are_cheap_to_keep() {
     let (bytes, tiles) = w.floor.walls.weighs();
     println!("{tiles} tiles in {bytes} bytes; {idle:.3} ms a step before, {after:.3} after; the save is {save} bytes, and {} now", w.checkpoint().len());
     assert!(bytes < 400_000 && w.checkpoint().len() == save);
-    assert!(w.lost.len() <= 40, "{}", w.lost.len());
+    let lie = w.lost.iter().filter(|l| l.shard.is_some()).count();
+    assert!(lie <= gem_core::tuning::shards::MOST, "{lie}");
 }
 
 /// Nobody wrote this: a torch on a wall comes down with the wall, and what is spilled at its foot burns.
@@ -303,4 +311,58 @@ fn a_wall_that_goes_can_set_a_room_on_fire() {
     let (dry, oil) = (burns(false), burns(true));
     println!("fires at most: {dry} on bare stone, {oil} with oil at its foot");
     assert!(oil > dry + 1);
+}
+
+/// Now that nearly every wall opens, one that hides something is still told from the rest: it does not open, and it sounds hollow.
+#[test]
+fn what_refuses_because_of_a_hollow_sounds_hollow() {
+    let (mut hollow, mut sound) = (0, 0);
+    for n in 0..12u32 {
+        let whole = World::lab_on(Floor::generate(seed(n), n % 3 + 1, Options::default()));
+        let f = &whole.floor;
+        let near = |x: i32, y: i32| whole.secrets.hollows.iter().any(|h| (h.seam.0 - x).abs().max((h.seam.1 - y).abs()) <= 3);
+        for i in 0..f.tiles.len() {
+            let (x, y) = (i as i32 % f.w, i as i32 / f.w);
+            if f.walls.may[i].is_nan() || !near(x, y) || whole.building.weak_at(x, y).is_some() { continue; }
+            let Some(s) = SIDES.iter().find(|s| { let k = f.idx((x + s.0) as f32 + 0.5, (y + s.1) as f32 + 0.5); f.tiles[k] == Tile::Floor && f.flags[k] & (SOLID | OPAQUE) == 0 && f.things.iter().all(|t| t.gone || (t.x - (x + s.0) as f32 - 0.5).hypot(t.y - (y + s.1) as f32 - 0.5) > 1.5) }) else { continue };
+            let mut w = whole.clone();
+            w.mobs.clear();
+            let (px, py) = (x as f32 + 0.5 + s.0 as f32 * 1.1, y as f32 + 0.5 + s.1 as f32 * 1.1);
+            let p = &mut w.player;
+            (p.x, p.y, p.px, p.py, p.face) = (px, py, px, py, (-s.1 as f32).atan2(-s.0 as f32));
+            let face = p.face;
+            let mut rings = 0;
+            w.step(&Input { aim: Some(face), attack: true, ..Default::default() });
+            for _ in 0..40 { rings += w.events.iter().filter(|e| e.kind == Ev::Hollow).count(); w.step(&Input { aim: Some(face), ..Default::default() }); }
+            assert_eq!(rings > 0, !w.wall_gives(x, y), "seed {n}: ({x}, {y}) from ({px}, {py})");
+            if rings > 0 { hollow += 1 } else { sound += 1 }
+        }
+    }
+    println!("struck near hollows: {hollow} sounded hollow and give nothing, {sound} sound and give");
+    assert!(hollow > 5 && sound > 5);
+}
+
+/// One bomb beside a wall on a real floor: how much of the roof comes down with walls that open, and how much without.
+#[test]
+fn a_bomb_by_a_wall_is_no_landslide() {
+    let mut fell = [vec![], vec![]];
+    for n in 0..60u32 {
+        let whole = World::lab_on(Floor::generate(seed(n), n % 3 + 1, Options::default()));
+        let f = &whole.floor;
+        let all: Vec<(f32, f32)> = (0..f.tiles.len()).filter(|i| !f.walls.may[*i].is_nan()).flat_map(|i| { let (x, y) = (i as i32 % f.w, i as i32 / f.w); SIDES.iter().map(move |s| ((x + s.0) as f32 + 0.5, (y + s.1) as f32 + 0.5)) }).filter(|p| { let k = f.idx(p.0, p.1); f.tiles[k] == Tile::Floor && f.flags[k] & (SOLID | OPAQUE) == 0 }).collect();
+        for k in 0..2 {
+            let at = all[(n as usize * 7919 + k * 104_729) % all.len()];
+            for (open, fell) in fell.iter_mut().enumerate() {
+                let mut w = whole.clone();
+                w.mobs.clear();
+                if open == 0 { w.floor.walls.may.fill(f32::NAN); }
+                w.lab_bomb(at.0, at.1);
+                go(&mut w, &Input::default(), 20.);
+                fell.push(w.building.fallen.len());
+            }
+        }
+    }
+    let said = fell.map(|mut f| { f.sort(); let n = f.len(); (f.iter().sum::<usize>() as f32 / n as f32, f[n / 2], f[n * 9 / 10], f[n - 1]) });
+    println!("bays of roof a bomb by a wall brings down (mean, middle, nine in ten, worst): {:?} with walls that stand, {:?} with walls that open", said[0], said[1]);
+    assert!(said[1].0 < 0.6 && said[1].1 == 0 && said[1].2 <= 2, "{said:?}");
 }

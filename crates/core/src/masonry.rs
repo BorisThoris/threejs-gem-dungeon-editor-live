@@ -230,11 +230,11 @@ impl World {
         walls.rev += 1;
         walls.stir(x, y);
     }
-    /// Whether anything can be got out of it. What hides something behind it says so for itself.
+    /// Whether anything can be got out of it. What hides something behind it does not, and sounds hollow.
     pub fn wall_gives(&self, x: i32, y: i32) -> bool {
         let i = (y * self.floor.w + x) as usize;
         self.floor.walls.may.get(i).is_some_and(|g| !g.is_nan()) && !self.floor.tiles[i].open()
-            && !self.secrets.hollows.iter().any(|h| !h.open && h.cells.iter().chain([&h.seam]).any(|c| (c.0 - x).abs().max((c.1 - y).abs()) <= 1))
+            && !self.secrets.hollows.iter().any(|h| !h.open && h.beside(x, y))
     }
 
     /// Something strikes the face of a tile that looks out to `side`, `along` it and `h` high in the world. The first block it
