@@ -431,7 +431,7 @@ fn a_landing_is_heard() {
     let (x, y) = thin(&w).unwrap();
     w.mobs.clear();
     (w.player.x, w.player.y, w.player.px, w.player.py) = (x, y, x, y);
-    let (mut ears, mut heard) = (Ears::default(), vec![]);
+    let (mut ears, mut heard) = (Recorder::default(), vec![]);
     for _ in 0..60 * 20 {
         w.step(&Default::default());
         let events = std::mem::take(&mut w.events);
