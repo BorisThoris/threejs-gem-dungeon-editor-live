@@ -821,6 +821,33 @@ pub mod craft {
 }
 
 
+/// The end of a run, and what is paid for trying things: see `crate::fate`.
+pub mod fate {
+    /// Lives lost that are remembered, and pieces of advice at the end.
+    pub const LOSSES: usize = 8;
+    pub const HELPS: usize = 2;
+    /// How far from where a blow came from whoever dealt it is, at most. Past what angle something is behind the player.
+    pub const SAME_SPOT: f32 = 0.15;
+    pub const BEHIND: f32 = 1.9;
+    /// Near enough to have been got to; and near enough to strike.
+    pub const WALKS: f32 = 3.5;
+    pub const THROAT: f32 = 3.;
+    /// Seconds for which plates have lain there; and between going through a door and being struck by who came after.
+    pub const LAIN: f32 = 3.;
+    pub const LET_IN: f32 = 8.;
+    /// Ether for the first time two stuffs are brought together in a run.
+    pub const PAYS: f32 = 4.;
+    /// How long, and how far about, what comes of something let loose is still the doing of whoever let it; and how many
+    /// such places are kept.
+    pub const WAKE_S: f32 = 8.;
+    pub const WAKE_R: f32 = 2.5;
+    pub const WAKES: usize = 16;
+    /// Seconds that count as one fight, and different things tried that are many.
+    pub const ONE_FIGHT: f32 = 20.;
+    pub const MANY: u32 = 6;
+}
+
+
 /// Those that are only rows. What each of them is like is in `crate::beings::nature` and in its anatomy; this is what the
 /// rules they share go by.
 pub mod beings {
@@ -977,6 +1004,42 @@ pub mod folk {
     pub const EDGE_IRON: f32 = 120.;
     pub const OIL_WOOD: u16 = 80;
     pub const GLASS_TAKES: u16 = 40;
+}
+pub mod hoard {
+    /// By depth - 1: coffers on a floor at most; and how often one that would fit is there.
+    pub const MOST: [usize; 3] = [1, 2, 2];
+    pub const CHANCE: f32 = 0.7;
+    /// Gems in all of them on one floor, at most. The way down never counts on them.
+    pub const GEMS: usize = 1;
+    /// Places in a room that are tried; and grains to a tile that somebody lost on the way.
+    pub const TRIES: usize = 6;
+    pub const TRAIL: usize = 3;
+    /// As `wet::PROP_BITE`, for oak, iron and stone.
+    pub const BITE: [f32; 3] = [0.07, 0.04, 0.1];
+    /// What must be left of a lock for it to hold.
+    pub const LOCK_HOLDS: f32 = 0.45;
+    /// Bile beside one: enough to be at work, how much of it goes each time, the places it eats, and how often.
+    pub const EATS_AT: f32 = 0.3;
+    pub const EATS_USES: f32 = 0.03;
+    pub const EATS: usize = 6;
+    pub const EATS_EVERY: u32 = 12;
+}
+
+pub mod wonders {
+    /// How wide a room must be to have something in it that is told of, and how high its roof goes.
+    pub const LEAST: i32 = 8;
+    pub const HIGH: f32 = 5.5;
+    /// How far from the middle of a room a bell may hang, and seconds in which another blow is the same stroke.
+    pub const OFF_MID: f32 = 2.;
+    pub const STILL_RINGS: f32 = 1.5;
+    /// Alarm for ringing it again.
+    pub const AGAIN: f32 = 1.;
+    /// Pairs of ribs behind a skull at most, and ribs at least. Bone that old is nearly stone: as `wet::PROP_BITE`.
+    pub const PAIRS: i32 = 5;
+    pub const RIBS: usize = 4;
+    pub const BITE: f32 = 0.03;
+    /// Seconds in the dark until somebody sees what they are looking at.
+    pub const LOOKS_UP: f32 = 3.;
 }
 
 /// The open sky and its weather. See `crate::sky`.

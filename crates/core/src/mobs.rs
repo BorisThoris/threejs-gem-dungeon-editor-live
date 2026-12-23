@@ -623,6 +623,7 @@ impl World {
     pub(crate) fn wound(&mut self, m: &mut Mob, damage: i32, angle: f32, push: f32, cut: Cut) {
         if m.mode == Mode::Dead || m.mode == Mode::Down && crate::folk::is(m.kind) { return; }
         self.emit(Ev::Hit, m.x, m.y, damage as f32);
+        if damage > 0 { self.fate_cut(m, cut); }
         if m.kind == MobKind::Keeper { return; }
         m.hurt_until = self.time + 0.14;
         let push = if m.kind == MobKind::Crown { 0. } else { push };
@@ -676,6 +677,7 @@ impl World {
     pub(crate) fn die(&mut self, m: &mut Mob) {
         if crate::folk::is(m.kind) { return self.folk_falls(m); }
         let carrying = m.kind == MobKind::Cutpurse && m.lets_go();
+        self.fate_down(m);
         self.fall(m);
         m.set(Mode::Dead);
         m.hp = 0;

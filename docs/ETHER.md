@@ -40,6 +40,9 @@ met. A missing limb was known to the rules by its zone, creature by creature. Fu
 | Craft, Powers | what the player has salvaged, what is bound to an edge; Set, Draw and Mend | `core/src/craft.rs`, `powers.rs` |
 | Beings | creatures that are only a blueprint, an anatomy and a row | `core/src/beings.rs`, `matter/src/beings.rs` |
 | Secrets | what is hidden on a floor, seams of ore, and rooms where something happened | `core/src/secrets.rs`, `matter/src/ores.rs` |
+| Coffers | what somebody shut up, in what, and how one gets at it | `core/src/hoard.rs`, `matter/src/cases.rs`, `tuning::hoard` |
+| Wonders | what there is one of in a run | `core/src/wonders.rs`, `matter/src/wonders.rs`, `tuning::wonders` |
+| Fate | why the player died, what would have helped, what is paid for trying | `core/src/fate.rs`, `ui/src/reckoning.rs`, `tuning::fate` |
 | Senses | feet, traces, smoke and what is under strain; how stuffs sound | `core/src/tread.rs`, `traces.rs`, `smoke.rs`, `groan.rs`, `audio/src/touch.rs` |
 | The Crown | the last fight: plates, fire, what feeds it | `core/src/crown.rs` |
 | Flow | what runs, what rests on what, gates and what is behind them | `core/src/flow.rs`, `store.rs`, `support.rs`, `events.rs`, `matter/src/holds.rs` |
@@ -119,6 +122,8 @@ walls. Things are stowed in statues, pillars, crates, barrels and old ice, and a
 holds a purse of ether that each way of digging empties at its own rate, so it cannot be farmed. A scene is a room where something
 happened, and it is true in the simulation: until somebody comes in, `World::untold` keeps it as it was left. Starting a floor again
 puts all of it back.
+
+**A coffer has an owner, and a way in for everyone.** Up to two on a floor, each in a room its owner would have chosen. A key or a wire opens it without harm. Whatever takes its lock off (`Zone::Held`) or its case apart opens it as well, and then glass breaks, and in fire paper and powder are lost. The first knock says what shifts inside. No gem that a floor asks for is ever counted on from one. **A wonder** is laid before secrets and coffers, by dice of its own, one to a run at most: a bell that makes every hollow and coffer answer, once; the bones of a giant; and a roof that is a map of the floor for whoever puts the lantern down. None holds anything to take.
 
 **What the world tells of itself.** Every stuff has a ring (`Stuff::ring`: timbre, pitch, decay, grit, hardness), and a sound is two
 rings, a size and a state (whole, cracked, hollow, dragged), packed into the event's one number by `audio/touch.rs`. Feet are events
@@ -213,6 +218,10 @@ None of these were written as such:
 
 A step of the rules has 16.7 ms, and on the web shares it with the picture on one thread. `cargo run -p gem_core --release
 --example cost` fills the Assay Room until nothing more fits and prints this; `--slow` names the worst steps.
+
+Every blow that takes a life is written down with what mattered about it: iron, from behind, past the plates, what the player stood in. At the last one the world is looked at as it stands, and at most two things are named that were within reach and would have helped. That is asked of the bank, the anatomy and the rules, so whatever comes to kill people later is judged like the rest, and where nothing can be said nothing is. The first time in a run that two stuffs meet by the player's doing pays 4 ether; what comes of something let loose is still the doing of whoever let it for 8 seconds.
+
+The world goes in steps of a sixtieth of a second, whatever the machine draws. A blow holds it for a number of those steps, not of frames, so a fight lasts as long at fifteen frames a second as at sixty. What is left of a long frame after a hold is played, to the nearest step. After a stall at most a tenth of a second is made up, and nothing is owed after that. A press that falls between two steps, or into a hold, is done at the next step, once.
 
 | scene (23 December 2026, Ryzen 9 9950X3D, native, commit 858c5c3d) | median ms | 99th | worst |
 |---|---|---|---|

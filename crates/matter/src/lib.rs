@@ -29,6 +29,8 @@ pub mod trial;
 pub mod vermin;
 pub mod green;
 mod holds;
+mod cases;
+mod wonders;
 pub mod works;
 
 pub use anatomy::{Can, able, anatomy, chills, has, wields};
@@ -153,12 +155,16 @@ figures! {
     /// What grows in the walls: see `gem_core::secrets`.
     OreIron OreGold OreCrystal
 
-    /// The few who live above: see `folk`.
-    Smith Lamplighter Watcher
+    /// What somebody shut something up in, of oak, iron and stone. The lid is up with `Open`.
+    Coffer Strongbox Tomb
+    /// What there is one of: see `gem_core::wonders`. A bell swings with `Open`; the roof is lit when nothing else is.
+    Bell Skull Rib Stars
     /// Who was here first: see `deep`.
     Olm Chiton
     /// What is rooted in the open, what is left of a tree, and what lies beside that: see `green`.
     Oak Pine Birch Bush Stump Log
+    /// The few who live above: see `folk`.
+    Smith Lamplighter Watcher
 }
 impl Figure {
     /// The `n`th look after this one: `Figure::Bones0.look(2)`, `Figure::DoorTimber.look(biome)`.
@@ -220,6 +226,8 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         OreIron | OreGold | OreCrystal => ores::build(m, f),
         Smith | Lamplighter | Watcher => folk::build(m, f, act, t),
         Sluice | Post | Lamp | Cleat | Boards => holds::build(m, f, act, t),
+        Coffer | Strongbox | Tomb => cases::build(m, f, act, t),
+        Bell | Skull | Rib | Stars => wonders::build(m, f, act, t),
         Oak | Pine | Birch | Bush | Stump | Log => green::build(m, f),
         _ => props::build(m, f, act, t),
     }

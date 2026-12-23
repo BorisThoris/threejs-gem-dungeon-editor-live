@@ -159,7 +159,14 @@ impl Game {
             if clock.steps == 0 { if !self.lab { self.events.append(&mut w.events); } return; }
             clock.steps -= 1;
             self.owed = DT;
-        } else if self.held > 0. { self.held -= dt; return; } else { self.owed += dt / clock.slow as f32; }
+        } else if self.held > 0. {
+            // It holds for as many steps as it would at sixty frames a second. What is left of a long frame after it is played, to the nearest
+            // step: with a part of one the picture would go back to before the blow.
+            let mut left = dt;
+            while self.held > 0. && left > 0. { let k = left.min(DT); (self.held, left) = (self.held - k, left - k); }
+            if left < DT * 0.5 { return; }
+            self.owed += left.max(DT) / clock.slow as f32;
+        } else { self.owed += dt / clock.slow as f32; }
         while self.owed >= DT {
             self.owed -= DT;
             if let Some(b) = &mut self.bot { *p = b.play(w); }
@@ -177,6 +184,7 @@ impl Game {
                 self.held = self.held.max(match e.kind { Ev::Kill | Ev::Hurt => 0.07, Ev::Hit if e.n > 0. => 0.035, Ev::Boom | Ev::BossDead => 0.09, _ => 0. });
             }
             self.events.append(&mut w.events);
+            while self.held > 0. && self.owed >= DT { (self.held, self.owed) = (self.held - DT, self.owed - DT); }
             if self.held > 0. { self.owed = 0.; break; }
         }
         self.alpha = (self.owed / DT).clamp(0., 1.);
@@ -411,5 +419,72 @@ mod tests {
         g.start(Delver::ALL[0], Some(8));
         let f = &g.world.as_ref().unwrap().floor;
         assert_eq!(f.flags[f.idx(64.5, 52.5)] & gem_core::map::SOLID, 0, "it is back in its niche");
+    }
+
+    /// The lab with nobody in it, so nothing but the test holds the clock.
+    fn alone() -> Game {
+        let mut g = Game::new(&gem_art::Atlas::load(), Store::Nowhere);
+        g.lab(5);
+        g.world.as_mut().unwrap().mobs.clear();
+        g
+    }
+    /// Steps taken in a frame of `dt`.
+    fn steps(g: &mut Game, dt: f32, input: Input) -> i32 {
+        let was = g.world.as_ref().unwrap().time;
+        g.frame(dt, &hands(input, (0., 0.)));
+        ((g.world.as_ref().unwrap().time - was) / DT).round() as i32
+    }
+    /// How long a blow holds the world is part of how it feels, so at sixty frames a second it is pinned here; and it is as long
+    /// on a machine that draws fewer.
+    #[test]
+    fn a_blow_holds_the_world_as_long_at_any_rate() {
+        for (held, frames) in [(0.035, 3), (0.07, 5), (0.09, 6)] {
+            let mut g = alone();
+            g.held = held;
+            let still = (0..).take_while(|_| steps(&mut g, DT, Input::default()) == 0).count();
+            assert_eq!(still, frames, "held for {held}");
+            for rate in [30, 20, 15, 12, 10] {
+                let mut g = alone();
+                g.held = held;
+                let n: i32 = (0..rate * 2).map(|_| steps(&mut g, 1. / rate as f32, Input::default())).sum();
+                assert!((n - (120 - frames as i32)).abs() <= 1, "held for {held} at {rate} a second: {n} steps in two seconds");
+            }
+        }
+    }
+    /// The same fight takes as long at fifteen frames a second as at sixty, blows and all.
+    #[test]
+    fn a_fight_is_no_slower_on_a_slow_machine() {
+        let run = |rate: i32| {
+            let mut g = Game::new(&gem_art::Atlas::load(), Store::Nowhere);
+            g.bot = Some(Bot::new(true));
+            g.start(Delver::ALL[0], Some(7));
+            (0..rate * 60).map(|_| steps(&mut g, 1. / rate as f32, Input::default())).sum::<i32>()
+        };
+        let (full, slow) = (run(60), run(15));
+        println!("steps in a minute: {full} at 60 frames a second, {slow} at 15");
+        assert!(full < 3600 && (full - slow).abs() <= 6, "{full} at 60, {slow} at 15");
+    }
+    /// After a stall the world goes on from where it was: a tenth of a second at once at the most, and nothing owed after it.
+    #[test]
+    fn a_stall_is_not_made_up_for() {
+        let mut g = alone();
+        for _ in 0..10 { steps(&mut g, DT, Input::default()); }
+        for stall in [0.25, 9.] {
+            assert!((5..=7).contains(&steps(&mut g, stall, Input::default())));
+            assert!((0..30).all(|_| steps(&mut g, DT, Input::default()) <= 2));
+        }
+    }
+    /// A press that falls in a frame without a step, or while a blow holds the world, is done at the next one, and done once.
+    #[test]
+    fn no_press_is_lost_between_steps() {
+        for held in [0., 0.09] {
+            let mut g = alone();
+            for _ in 0..30 { steps(&mut g, DT, Input::default()); }
+            (g.owed, g.held) = (0., held);
+            assert_eq!(steps(&mut g, 1. / 240., Input { attack: true, ..Input::default() }), 0);
+            assert!(g.pending.attack);
+            while steps(&mut g, 1. / 240., Input::default()) == 0 {}
+            assert!(!g.pending.attack && g.world.as_ref().unwrap().player.act == Act::Attack);
+        }
     }
 }
