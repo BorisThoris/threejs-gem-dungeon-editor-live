@@ -96,7 +96,7 @@ impl App {
         if let Some((kind, seconds)) = gfx.pour() { self.sound.pour(kind, seconds); }
         // The page has one thread: figures are sampled a few at a time, from the title on.
         #[cfg(target_arch = "wasm32")]
-        gem_matter::warm(Duration::from_millis(4));
+        { gfx.work = now.elapsed().as_secs_f32(); gem_matter::warm(Duration::from_millis(4)); }
 
         if let Some(a) = &mut self.auto {
             a.ran += dt;
