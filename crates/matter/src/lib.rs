@@ -30,6 +30,8 @@ pub mod trial;
 pub mod vermin;
 pub mod green;
 mod holds;
+mod cases;
+mod wonders;
 pub mod works;
 
 pub use anatomy::{Can, able, anatomy, chills, has, wields};
@@ -153,6 +155,10 @@ figures! {
 
     /// What grows in the walls: see `gem_core::secrets`.
     OreIron OreGold OreCrystal
+    /// What somebody shut something up in, of oak, iron and stone. The lid is up with `Open`.
+    Coffer Strongbox Tomb
+    /// What there is one of: see `gem_core::wonders`. A bell swings with `Open`; the roof is lit when nothing else is.
+    Bell Skull Rib Stars
     /// Who was here first: see `deep`.
     Olm Chiton
     /// What is rooted in the open, what is left of a tree, and what lies beside that: see `green`.
@@ -216,6 +222,8 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         Forge | Anvil | Tub | Cask | Cauldron | Sac => works::build(m, f, act, t),
         OreIron | OreGold | OreCrystal => ores::build(m, f),
         Sluice | Post | Lamp | Cleat | Boards => holds::build(m, f, act, t),
+        Coffer | Strongbox | Tomb => cases::build(m, f, act, t),
+        Bell | Skull | Rib | Stars => wonders::build(m, f, act, t),
         Oak | Pine | Birch | Bush | Stump | Log => green::build(m, f),
         _ => props::build(m, f, act, t),
     }

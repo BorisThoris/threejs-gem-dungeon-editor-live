@@ -35,7 +35,8 @@ pub struct Player {
     /// What has been gathered to work with, and the power to hand.
     pub craft: crate::craft::Craft,
     /// The satchel. The first four are the belt.
-    pub items: Vec<Item>, pub slots: usize, pub known: Vec<Item>, pub relics: Vec<Relic>,
+    pub items: Vec<Item>, /// Places among them that were emptied, a bit each. See `satchel`.
+    pub gaps: u32, pub slots: usize, pub known: Vec<Item>, pub relics: Vec<Relic>,
     pub swift_until: f32, pub mire_until: f32, pub gloom_until: f32,
     /// Room index, or -1 in a passage.
     pub room: i32, /// 0..1: how lit the player is, and so how quickly they are seen.
@@ -140,11 +141,17 @@ pub struct World {
     pub toll: i32, pub prompt: Option<Prompt>,
     /// What is there to be found. See `crate::secrets`.
     pub secrets: crate::secrets::Secrets,
+    /// What stands about shut. See `crate::hoard`.
+    pub hoard: Vec<crate::hoard::Coffer>,
+    /// What there is one of, if it is on this floor. See `crate::wonders`.
+    pub wonder: Option<crate::wonders::Marvel>,
     /// The newest line of narration, and when it was said.
     pub notice: String, pub notice_at: f32,
     pub mapped: bool, pub lore: Lore,
     pub arena: Option<Arena>, pub boss: Option<Boss>, pub memory: Option<Memory>,
     pub stats: Stats, pub ended_by: &'static str,
+    /// Lives lost, what might have been done, and what has been tried.
+    pub fate: crate::fate::Fate,
     /// Deeds earned this run, newest last.
     pub deeds: Vec<Deed>,
     /// Drained by the shell every frame.
@@ -240,6 +247,8 @@ pub enum Ev {
     Ratchet,
     /// A slime.
     Slosh,
+    /// Two stuffs have been brought together for the first time in this run. n: which of `MEETINGS`.
+    Tried,
     /// Thin ground cracks. n: how much of it is gone, 0 to 1. And then it goes; and somebody who went with it lands.
     GroundCracks,
     GroundGives,
@@ -264,6 +273,8 @@ pub enum Ev {
     CrownLoses,
     /// The Crown sets off with its head down (n: 0), or runs into something that does not give (1).
     CrownReels,
+    /// A great bell is struck. n: how often it has been.
+    Toll,
     /// Somebody cries out to its own. n: which `life::herd::Word`.
     Cry,
     /// Something with no eyes clicks, and listens. n: 0 to itself, 1 it has heard something, 2 as it strikes.

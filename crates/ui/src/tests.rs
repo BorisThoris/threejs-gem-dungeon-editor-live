@@ -28,10 +28,13 @@ fn every_screen_fits() {
     let mut bad = vec![];
     for (w, h) in SIZES { for mut sc in stage::scenes() { for pass in 0..3 {
         // As set up, then in high contrast on a pad, then under fingers.
-        match pass { 0 => {} 1 => { sc.settings.high_contrast = true; sc.settings.captions = true; sc.device = Device::Pad; } _ => sc.device = Device::Touch }
+        match pass { 0 => {} 1 => { sc.settings.high_contrast = true; sc.settings.captions = true; sc.device = Device::Pad; } _ => {} }
         let mut ui = Ui::new(&atlas);
+        ui.finger = finger(h);
         let mut out = UiFrame::default();
         stage::play(&mut ui, &mut sc, w, h, &mut out, |_, _| {});
+        // The script knows the menus as keys find them; a finger comes to the screen it ends on.
+        if pass == 2 { sc.device = Device::Touch; ui.frame(&ctx(&sc, w, h), &mut sc.settings.clone(), &mut out); }
         // Only the last frame counts.
         ui.log = Log::default();
         let ctx_free = Settings { ..sc.settings.clone() };
@@ -43,9 +46,52 @@ fn every_screen_fits() {
     bad.dedup();
     assert!(bad.is_empty(), "{} faults:\n{}", bad.len(), bad.join("\n"));
 }
+/// Forty of the page's own pixels, on the screens that come out at this height.
+fn finger(h: f32) -> f32 { if h < 300. { 30. } else { 40. } }
+
+/// On a phone the menus stood 15 high. What only shows something, and the racks beside the satchel, may be lower.
+#[test]
+fn every_button_is_tall_enough_for_a_finger() {
+    let (atlas, _) = stage::atlas();
+    for (w, h) in SIZES.into_iter().chain([(844., 393.), (540., 1170.)]) { for name in ["title", "choose", "seed", "options", "records", "pause", "abandon", "satchel", "naming", "crossroads", "won", "lost"] {
+        let mut sc = scene(name);
+        let mut ui = Ui::new(&atlas);
+        ui.finger = finger(h);
+        let mut out = UiFrame::default();
+        stage::play(&mut ui, &mut sc, w, h, &mut out, |_, _| {});
+        sc.device = Device::Touch;
+        ui.frame(&ctx(&sc, w, h), &mut sc.settings.clone(), &mut out);
+        let all = ui.nav.all();
+        assert!(!all.is_empty(), "{name}");
+        for (i, (id, at, seen)) in all.iter().enumerate() {
+            let rack = name == "satchel" && (30..60).contains(id);
+            assert!(rack || at.h >= finger(h).min((h / 8.).floor()), "{name} {w}x{h}: {id} is {} high", at.h);
+            for (other, _, b) in &all[..i] { let o = seen.and(*b); assert!(o.w <= 0. || o.h <= 0., "{name} {w}x{h}: {id} lies on {other}"); }
+        }
+    } }
+}
 fn middle(_: f32, _: f32, _: f32) -> (f32, f32) { (180., 150.) }
 fn ctx(sc: &stage::Scene, w: f32, h: f32) -> Ctx<'_> {
     Ctx { w, h, time: 3., dt: 0.001, press: Press::default(), device: sc.device, world: sc.world.as_ref(), paused: sc.paused, view: View::default(), records: &sc.records, can_resume: true, version: "2.0.0", key_name: &stage::key_name, to_screen: &middle, can_exit: true, panel: sc.panel.as_ref(), tools: sc.panel.is_some() }
+}
+
+/// A deed done with the last blow is said as the ending comes up. What ended the run, and what might have been done, are read all the same.
+#[test]
+fn nothing_covers_what_ended_the_run() {
+    let (atlas, _) = stage::atlas();
+    let sc = scene("lost_told");
+    for (w, h) in SIZES {
+        let mut ui = Ui::new(&atlas);
+        let mut out = UiFrame::default();
+        ui.frame(&ctx(&sc, w, h), &mut sc.settings.clone(), &mut out);
+        for d in [Deed::ThreeWays, Deed::Assayer, Deed::Doused] { ui.say(&format!("Deed done: {}", d.info().0)); }
+        for _ in 0..3 { ui.log = Log::default(); ui.frame(&Ctx { dt: 0.5, ..ctx(&sc, w, h) }, &mut sc.settings.clone(), &mut out); }
+        let told: Vec<_> = ["Ended by", "plates lay near", "ether for a shot"].iter().map(|s| ui.log.lines.iter().find(|l| l.2.contains(s)).unwrap_or_else(|| panic!("no \"{s}\" at {w}x{h}"))).collect();
+        for t in told { for l in &ui.log.lines {
+            let o = l.0.and(t.0);
+            assert!(l.2 == t.2 || o.w <= 1. || o.h <= 1., "{w}x{h}: \"{}\" lies over \"{}\"", l.2, t.2);
+        } }
+    }
 }
 
 /// Everything the game can say in the notice line and the prompt, at the narrowest width.
