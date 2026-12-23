@@ -22,6 +22,7 @@ pub mod inspect;
 pub mod lab;
 pub mod country;
 pub mod land;
+pub mod earth;
 pub mod learn;
 pub mod life;
 pub mod lost;
