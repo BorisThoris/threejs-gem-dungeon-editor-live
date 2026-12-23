@@ -353,8 +353,8 @@ pub mod shards {
     pub const AHEAD: f32 = 0.4;
     /// A limb that comes to a stop bears so many times what hangs on it, for each tile a second; it snaps in so many places at
     /// once, and nothing less than this share of the whole counts.
-    pub const LANDS: f32 = 1.;
-    pub const SNAPS: usize = 3;
+    pub const LANDS: f32 = 0.5;
+    pub const SNAPS: usize = 2;
     pub const SNAPS_OFF: f32 = 0.01;
     /// From what speed it is asked, and how often a piece may have snapped.
     pub const LIMB_BEARS: f32 = 1.2;

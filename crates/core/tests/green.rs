@@ -208,3 +208,34 @@ fn a_bough_comes_off_by_itself() {
     }
     assert!(came >= 2, "{came} of three");
 }
+/// Whatever grows, once it is cut through it lies on the ground, not on the tips of its boughs, and most of its trunk is one
+/// piece.
+#[test]
+fn every_tree_comes_down() {
+    use gem_core::map::ThingKind::{Birch, Oak, Pine};
+    let mut fine = true;
+    for kind in [Birch, Oak, Pine] {
+        let mut w = World::lab_glade(1, FAIR);
+        let i = w.floor.add_thing(kind, 22.5, 26.5, 0).id;
+        w.floor.things[i].solid = true;
+        (w.player.x, w.player.y) = (30.5, 30.5);
+        w.step(&Input::default());
+        w.lab_fell(i, -std::f32::consts::FRAC_PI_2);
+        // How much of the trunk proper is in one piece, boughs and leaves left out.
+        let log = |w: &World| w.lost.iter().filter(|l| gem_matter::green::is_tree(l.figure)).map(|l| { let p = gem_matter::plan(l.figure); (l.body.skin.iter().zip(&p.slots).filter(|(k, s)| k.held && s.part == 0 && !s.thin).count(), l.at) }).max_by_key(|l| l.0);
+        let whole = log(&w).map_or(0, |t| t.0);
+        let (mut worst, mut when) = (0f64, 0);
+        for k in 0..480 {
+            let from = std::time::Instant::now();
+            w.step(&Input::default());
+            let ms = from.elapsed().as_secs_f64() * 1000.;
+            if ms > worst { (worst, when) = (ms, k); }
+        }
+        let (left, at) = log(&w).expect("it lies there");
+        let n = w.lost.iter().filter(|l| gem_matter::green::is_tree(l.figure)).count();
+        let high = at.2 - w.floor.ground_at(at.0, at.1);
+        println!("{kind:?}: {whole} of trunk go over, {left} lie in one piece among {n}, at {:.1} {:.1}, {high:.2} high; worst step {worst:.2} ms, the {when}th", at.0 - 22.5, at.1 - 26.5);
+        fine &= high < 1. && left * 2 > whole;
+    }
+    assert!(fine, "see above");
+}

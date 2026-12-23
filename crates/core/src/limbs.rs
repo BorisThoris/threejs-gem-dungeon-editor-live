@@ -100,29 +100,55 @@ pub(crate) fn asked(p: &Plan, b: &Body, parts: &[Part], at: &[V], slice: f32, kn
     }
     (shares, worst)
 }
-/// Where a body snaps that comes down with `speed` on the place `hit`: everything but that place would go on, and hangs by
-/// the limbs that lead there. The worst first, and a few at most.
-pub(crate) fn lands(p: &Plan, b: &Body, parts: &[Part], at: &[V], slice: f32, hit: V, speed: f32) -> Vec<usize> {
-    let n = p.sections.len();
-    let (_, is, wide) = measured(p, b, parts, at, slice);
-    let Some(on) = (0..at.len()).filter(|i| b.skin[*i].held).min_by(|a, b| (at[*a] - hit).len().total_cmp(&(at[*b] - hit).len())) else { return vec![] };
+/// Where a body snaps that comes down with `speed` on the place `hit`, its grains `held` lying at `at`: everything but that
+/// place would go on, and hangs by the limbs that lead there. The worst first, and a few at most.
+pub(crate) fn lands(p: &Plan, b: &Body, parts: &[Part], held: &[usize], at: &[V], slice: f32, hit: V, speed: f32) -> Vec<usize> {
+    let (n, big) = (p.sections.len(), (p.grain / GRAIN).max(1.));
+    let flat = |v: V| V(v.0, v.1, 0.);
+    let mut is = vec![Cut::default(); n];
+    let (mut on, mut near) = (0, f32::MAX);
+    for (&i, q) in held.iter().zip(at) {
+        let (slot, stuff, c) = (&p.slots[i], b.skin[i].stuff, &mut is[p.of[i] as usize]);
+        let k = if slot.core { CORE_WEIGHS } else { 1. };
+        let w = stuff.weighs() * big.powi(3) * k;
+        (c.weighs, c.over) = (c.weighs + w, c.over + *q * w);
+        let d = (*q - hit).dot(*q - hit);
+        if d < near { (on, near) = (p.of[i] as usize, d); }
+        if slot.thin { continue; }
+        (c.pulled, c.n, c.mid) = (c.pulled + stuff.holds(b.skin[i].heat, b.skin[i].frail).1 * k * big * big, c.n + k, c.mid + *q * k);
+    }
+    let mut wide = vec![0f32; n];
+    for (&i, q) in held.iter().zip(at).filter(|h| !p.slots[*h.0].thin) {
+        let k = p.of[i] as usize;
+        let (r, a) = (*q - is[k].mid * (1. / is[k].n), parts[p.sections[k].part as usize].face(p.sections[k].axis));
+        let r = r - a * r.dot(a);
+        wide[k] += r.dot(r) / is[k].n * if p.slots[i].core { CORE_WEIGHS } else { 1. };
+    }
     let (mut weighs, mut over, mut has) = (vec![0f32; n], vec![V::default(); n], vec![false; n]);
-    has[p.of[on] as usize] = true;
+    has[on] = true;
     for k in (0..n).rev() {
         (weighs[k], over[k]) = (weighs[k] + is[k].weighs, over[k] + is[k].over);
         let to = p.sections[k].towards;
         if to != NONE { let to = to as usize; (weighs[to], over[to], has[to]) = (weighs[to] + weighs[k], over[to] + over[k], has[to] || has[k]); }
     }
-    let all = (0..n).filter(|k| p.sections[*k].towards == NONE).fold((0., V::default()), |a, k| (a.0 + weighs[k], a.1 + over[k]));
-    let mut out: Vec<(f32, usize)> = (0..n).filter(|k| p.sections[*k].towards != NONE && is[*k].n > 0. && is[*k].pulled > 0.).filter_map(|k| {
+    let all = is.iter().fold((0., V::default()), |a, c| (a.0 + c.weighs, a.1 + c.over));
+    // Nothing holds the far end: what is struck at one end turns about its middle, and the rest of it hardly feels that.
+    let mid = flat(all.1) * (1. / all.0.max(1e-3));
+    let round = is.iter().filter(|c| c.weighs > 0.).map(|c| { let r = flat(c.over) * (1. / c.weighs) - mid; r.dot(r) * c.weighs }).sum::<f32>() / all.0.max(1e-3) + GRAIN * GRAIN;
+    let struck = flat(hit) - mid;
+    let mut out: Vec<(f32, usize)> = (0..n).filter(|k| p.sections[*k].towards != NONE && is[*k].pulled > 0.).filter_map(|k| {
         // The side that did not hit goes on.
         let (w, o) = if has[k] { (all.0 - weighs[k], all.1 - over[k]) } else { (weighs[k], over[k]) };
         // A twig is no matter, on either side.
         if weighs[k].min(all.0 - weighs[k]) < SNAPS_OFF * all.0 { return None; }
-        let (a, mid) = (parts[p.sections[k].part as usize].face(p.sections[k].axis), is[k].mid * (1. / is[k].n));
-        let turn = (o - mid * w).cross(V(0., 0., -1.));
+        let (s, here) = (&p.sections[k], is[k].mid * (1. / is[k].n));
+        let a = parts[s.part as usize].face(s.axis);
+        let turn = (o - here * w).cross(V(0., 0., -1.));
         let turn = turn - a * turn.dot(a);
-        let share = turn.len() / (wide[k] * 0.5).sqrt().max(GRAIN * 0.5) * (1. + speed * LANDS) / is[k].pulled;
+        let next = &is[s.towards as usize];
+        let long = if next.n > 0. { (here - next.mid * (1. / next.n)).len().clamp(GRAIN * 0.5, slice * 2.) } else { slice };
+        let gets = (1. + struck.dot(flat(o) * (1. / w.max(1e-3)) - mid) / round).abs() / (1. + struck.dot(struck) / round);
+        let share = gets * turn.len() / (wide[k] * 0.5).sqrt().max(GRAIN * 0.5) * (1. + speed * LANDS) / (is[k].pulled * slice / long);
         (share > 1.).then_some((share, k))
     }).collect();
     out.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));

@@ -577,7 +577,8 @@ impl World {
         // A bite out of the side of it that was struck, right across.
         let bite: Vec<usize> = held(&p.body).filter(|k| { let q = spot(pl, &parts, *k) - V(x, y, 0.42); let k = q.0 * to.0 + q.1 * to.1; q.2.abs() < 0.1 + 0.25 * (-k).max(0.) }).collect();
         self.crumbs(&mut p.body, pl, &parts, &bite, V(-to.0, -to.1, 0.3), CRUMBS);
-        self.topple(f, &mut p.body, &parts, yaw(face), (0.42, V(x, y, 0.), 0.2), to, 0.5);
+        // It hesitates: whoever hears it has as long to get out from under it as under a roof.
+        self.topple(f, &mut p.body, &parts, yaw(face), (0.42, V(x, y, 0.), 0.2), to, 0.1);
         self.props.push(p);
     }
 
@@ -825,25 +826,34 @@ impl World {
         let Some(s) = &mut l.shard else { return };
         let speed = s.due.take().map_or(0., |_| s.hard);
         let (turn, yours, worn) = (s.turn, s.yours, s.worn);
-        let at: Vec<V> = (0..p.slots.len()).map(|i| spot(p, &l.parts, i)).collect();
-        let cuts = crate::limbs::lands(p, &l.body, &l.parts, &at, row_of(p), hit, speed);
+        let all: Vec<usize> = held(&l.body).collect();
+        let at: Vec<V> = all.iter().map(|i| spot(p, &l.parts, *i)).collect();
+        let cuts = crate::limbs::lands(p, &l.body, &l.parts, &all, &at, row_of(p), hit, speed);
         if cuts.is_empty() { self.lost.push(l); return; }
         // Which of the pieces each section is in: that of the nearest cut on its way to the ground.
         let mut of = vec![0usize; p.sections.len()];
         for k in 0..of.len() { of[k] = if cuts.contains(&k) { k + 1 } else { let on = p.sections[k].towards as usize; if on < k { of[on] } else { 0 } }; }
-        let all: Vec<usize> = held(&l.body).collect();
-        let mut kinds: Vec<usize> = all.iter().map(|i| of[p.of[*i] as usize]).collect();
-        kinds.sort_unstable();
-        kinds.dedup();
-        let (first, mid, kin) = (self.lost.len(), l.at, self.sim.next_id);
-        for kind in kinds {
+        let mut heaped: Vec<Vec<usize>> = vec![];
+        for kind in std::iter::once(0).chain(cuts.iter().map(|k| k + 1)) {
             let own: Vec<usize> = all.iter().copied().filter(|i| of[p.of[*i] as usize] == kind).collect();
-            for heap in heaps(p, &own) {
-                let arm = heap.iter().fold(V::default(), |a, i| a + at[*i]) * (1. / heap.len() as f32) - mid;
-                let n = self.cast(f, &mut l.body, &l.parts, turn, &heap, V::default(), V::default(), worn + 1);
-                // It goes on as it went: it is the same fall.
-                if let Some(q) = n.map(|n| &mut self.lost[n]) { (q.v, q.spin) = (l.v + l.spin.cross(arm), l.spin * 0.8); if let Some(s) = &mut q.shard { s.kin = kin; } }
-            }
+            heaped.extend(heaps(p, &own));
+        }
+        heaped.sort_by_key(|h| (std::cmp::Reverse(h.len()), h[0]));
+        let (first, mid, kin) = (self.lost.len(), l.at, self.sim.next_id);
+        // It goes on as it went: it is the same fall. The biggest is what it was, less the rest.
+        let (v, spin) = (l.v, l.spin);
+        let on = |q: &mut Lost, arm: V| { (q.v, q.spin) = (v + spin.cross(arm), spin * 0.8); if let Some(s) = &mut q.shard { s.kin = kin; } };
+        for heap in &heaped[1..] {
+            let arm = heap.iter().fold(V::default(), |a, i| a + spot(p, &l.parts, *i)) * (1. / heap.len() as f32) - mid;
+            if let Some(n) = self.cast(f, &mut l.body, &l.parts, turn, heap, V::default(), V::default(), worn + 1) { on(&mut self.lost[n], arm); }
+        }
+        if let Some((mut s, at)) = Shard::of(f, &l.body, &heaped[0], &l.parts, turn) {
+            s.worn = worn + 1;
+            let arm = at - mid;
+            (l.v, l.at, l.shard) = (l.v + l.spin.cross(arm), at, Some(Box::new(s)));
+            l.spin = l.spin * 0.8;
+            if let Some(s) = &mut l.shard { s.kin = kin; }
+            self.lost.push(l);
         }
         self.still_yours(first, yours);
     }
