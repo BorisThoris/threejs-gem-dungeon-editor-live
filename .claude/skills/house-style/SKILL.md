@@ -7,6 +7,12 @@ description: How rules, comments, names, tests, docs and commit messages are wri
 
 `AGENTS.md` owns the rules. Read the file you are changing and one test file beside it: they are the style guide; this names what goes wrong.
 
+## Is it there already?
+
+Look before you write, and before you polish what somebody left: `git grep -niE 'slip|slick|grip' -- crates` for the **subject**, not for
+the name you would give it, and the same in `tuning.rs` and `bank.rs`. Many rules exist, and a second one makes everything happen twice. Then
+the right change is to extend the old one, or to delete the new one.
+
 ## Rules
 
 **The material system does it.** What a thing does follows from its grains, their stuffs, how they are joined and what they carry, never
@@ -14,18 +20,13 @@ from which kind of thing it is. Before you write `if kind == ..`, or a threshold
 or the anatomy (`gem_matter::anatomy`) that should say it, or add one.
 
 ```rust
-// before
-fn gloss(s: Stuff) -> u8 { match s { Stuff::Iron => 7, Stuff::Gold => 11, Stuff::Gem | Stuff::Water => 14, .. } }
-// after
-fn gloss(s: Stuff) -> u8 { s.row().gloss }
-```
-```rust
 // before: a golem would have burnt
 pub fn burnable(kind: MobKind) -> bool { parts(kind) && kind != MobKind::Warden }
 // after: not `kind != MobKind::Golem`, but what is true of it and of the next one like it
 pub fn burnable(kind: MobKind) -> bool { parts(kind) && kind != MobKind::Warden && !anatomy(figure(kind)).hard }
 ```
-Old lists of names are still about; do not make them longer.
+Questions asked of a stuff beside its row (`carries`, `slick`, `sears` in `bank.rs`) are the bank as well: ask those. Other lists of names
+are still about; do not make them longer.
 
 - A number goes in `tuning.rs`, in the module of its subject, with its unit in the comment.
 - Chance comes from the seeded `Rng`. What is new and draws lots uses dice of its own (`Rng::named`), or every seed plays differently.
@@ -51,7 +52,9 @@ Old lists of names are still about; do not make them longer.
 ## Tests
 
 - The name is a sentence that is true of the game: `a_holed_barrel_runs_out_where_the_hole_is`.
-- Set up in the lab (`World::lab`), act through `Input`, and look at what came of it, not at which function ran.
+- It goes in the file in `tests/` that has the subject already; the helpers at the top of that file set the lab up.
+- What the player does goes through `Input`; a creature may be put where it matters (`World::lab_beast`, its `mode`). Look at what came
+  of it in the game, not at which function ran.
 - Say what was measured when it fails, and hold on to the thing that could go wrong, not only to the one that went right:
 
 ```rust
@@ -66,19 +69,21 @@ assert!(left(&w) <= had && had - left(&w) < 0.5, "what ran out of it is out: {ha
 ## Commits and docs
 
 - The subject is a sentence about the game, in at most about 90 letters, with a capital, no prefix and no full stop:
-  `A door that has thawed looks it`, `Keep the power's tab clear of the face`. A body only for what the diff does not show.
+  `A door that has thawed looks it`, `Keep the power's tab clear of the face`. A body only for what the diff does not show, or why something was taken out.
 - `docs/ETHER.md` says what is there and why, in the present tense, each thing in one place. A finished phase moves from the list to
   the text. Measured numbers say when and on what.
 
 ## Look at it once more
 
-Before the commit, read the whole diff, and then this. The second line shows what asks for a name: each must be a row, or a list
-that has to have it. The third should print nothing. In the fourth, only files you meant to change, and no more lines taken out than
-you know of. The first is there because a new file is in no diff until git has heard of it.
+Before the commit, read the whole diff, and then this. The first line lets git see new files (`git reset -q` takes it back). The second
+shows, outside tests, what asks for a name: each must be a row, or a list that has to have it. The third should print nothing. The fourth
+shows bare numbers, which belong in `tuning.rs`, and throws of the run's own dice. In the last, only files you meant to change, and no
+more lines taken out than you know of. No grep finds a comment that tells history: read them.
 
 ```bash
 git add -N crates
-git diff HEAD -- crates | grep -nE '^\+.*(MobKind|Stuff|Figure)::[A-Z]'
-git diff HEAD -- crates | grep -nE '^\+.*(TODO|FIXME|HashMap|SystemTime|Instant::now|thread_rng|—)'
+git diff HEAD -- 'crates/*/src/*' | grep -nE '^\+.*(MobKind|ThingKind|Stuff|Figure)::[A-Z]'
+git diff HEAD -- crates docs | grep -nE '^\+.*(TODO|FIXME|HashMap|SystemTime|Instant::now|thread_rng|—)'
+git diff HEAD -- 'crates/core/src' ':!*/tuning.rs' | grep -nE '^\+.*([^.0-9][0-9]*\.[0-9]*[1-9][0-9]*|self\.rng\(\))'
 git diff HEAD --stat
 ```

@@ -27,9 +27,9 @@ for. Say so if yours is a tenth more. `not shrunk further` means binaryen was no
 ## 3. WebGL 2, in the Linux VM
 ```bash
 unset DISPLAY WAYLAND_DISPLAY PULSE_SERVER
-gpuq node scripts/check-web.mjs --flags "$(gpu-chromium-flags)" --gpu "RTX 3090" --webgl --port 4183 --shot /tmp/web.png
+gpuq node scripts/check-web.mjs --flags "$(gpu-chromium-flags)" --gpu "RTX 3090" --webgl --shot /tmp/web.png
 ```
-Half a minute. The bot plays seed 7 for 12 seconds; `--phone` gives it a phone's screen, `--mouse` also starts a run by hand. When it is right:
+Half a minute. The bot plays seed 7 for 12 seconds; `--phone` plays on a phone's screen, sees that it is sharp and starts a run by touch; `--mouse` starts one by hand. When it is right:
 ```
 [web 6s] WebGL 2 asked for. This browser's WebGL 2: ANGLE (Microsoft Corporation, D3D12 (NVIDIA GeForce RTX 3090), ..
 [web 11s] loaded, 9.6 s after the page was asked for: game-59aaa29228.wasm
@@ -39,7 +39,7 @@ Half a minute. The bot plays seed 7 for 12 seconds; `--phone` gives it a phone's
 
 ## 4. WebGPU
 ```bash
-npm run check:webgpu -- --port 4183
+npm run check:webgpu
 ```
 Half a minute, on the same `dist/`. Chrome in the VM has no WebGPU on the card, so here the game plays to a stand-in that writes every call down, and
 Chrome's WebGPU, without a card, then checks them all: shaders, pipelines, bindings, draws. Right is `Dawn objects to nothing`, with hundreds of frames and
@@ -48,7 +48,7 @@ made but not tried in a draw. **It draws no picture.** Only when WebGPU's own pi
 ```bash
 W=/mnt/d/agent-work/gem-dungeon/<date>-<task>/web
 mkdir -p $W/node_modules && cp -r dist scripts package.json $W/ && cp -rL node_modules/playwright-core $W/node_modules/
-/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -Command "& 'D:\gha-runners\headless-tools\Start-IsolatedProcess.ps1' -FilePath 'C:\Windows\System32\cmd.exe' -ArgumentString '/c node scripts\check-web.mjs --both --mouse --port 4183 --shot win.png > check.log 2>&1' -WorkingDirectory '$(wslpath -w $W)'; exit \$LASTEXITCODE"
+/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -Command "& 'D:\gha-runners\headless-tools\Start-IsolatedProcess.ps1' -FilePath 'C:\Windows\System32\cmd.exe' -ArgumentString '/c node scripts\check-web.mjs --both --mouse --shot win.png > check.log 2>&1' -WorkingDirectory '$(wslpath -w $W)'; exit \$LASTEXITCODE"
 echo "exit $?"; cat $W/check.log
 ```
 It must say `RTX 3090`, `WebGPU: nvidia`, an `autoplay:` line with `(webgpu)`, one with `(gl)`, and `passed`. `gpuq` does not reach Windows: if a
@@ -63,7 +63,7 @@ game or another long job has the card, wait. Never start this Chrome outside the
 | `no graphics card`, `not on RTX 3090`, `draws on the processor` | not the game: the flags, or `GALLIUM_DRIVER` is not `d3d12`. Nothing was measured |
 | `the mouse was refused once` | noise, if `mouse: taken` follows |
 | `No available adapters`, `powerPreference .. ignored`, `GPU stall due to ReadPixels` | noise |
-| `listen EADDRINUSE` | **a false pass:** somebody else's build is on that port, and that is what was played. Take another `--port`. `check:webgpu` falls for it too and says nothing: `curl -s localhost:4183` must find nobody there |
+| `listen EADDRINUSE` | only with `--port`: somebody else's build is on that port, and **that is what was played**, whatever it says at the end. Leave `--port` out and it finds a free one |
 
 **It works when** it says `passed`, the `.wasm` in the `loaded` line is the one in `ls dist/*.wasm`, and you have looked at the picture. For a
 change to the renderer, `check:webgpu` objects to nothing as well. `dist/` and the link are ignored by git.
