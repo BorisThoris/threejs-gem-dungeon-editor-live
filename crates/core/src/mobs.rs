@@ -59,7 +59,7 @@ impl World {
                 self.warden_whole(m);
                 self.warden_forgets(m);
                 self.emit(Ev::WardenReturns, m.x, m.y, 0.);
-                self.say("Somewhere far off, something heavy stands up again.");
+                self.say("Somewhere far off, the Warden stands up again.");
             }
             m.moving = (m.x - m.px).hypot(m.y - m.py) > 0.002;
             // Setting off and stopping are changes too, though its mind is the same.
@@ -547,7 +547,7 @@ impl World {
                     m.set(Mode::Away);
                     m.timer = 45.;
                     self.emit(Ev::ThiefAway, x, y, 0.);
-                    self.say("It has gone to ground somewhere with your gem.");
+                    self.say("The Cutpurse has reached its nest with your gem. You can take it back there.");
                 }
             }
             Mode::Stagger => if m.t > m.timer { m.set(Mode::Seek); },
