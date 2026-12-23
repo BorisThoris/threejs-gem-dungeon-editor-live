@@ -59,6 +59,7 @@ pub mod tread;
 pub mod traces;
 pub mod smoke;
 pub mod groan;
+pub mod drips;
 pub mod hoard;
 pub mod wonders;
 pub mod why;

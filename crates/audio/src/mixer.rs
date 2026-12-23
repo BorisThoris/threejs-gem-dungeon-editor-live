@@ -7,6 +7,7 @@ use crate::held::Held;
 use crate::patches::{self, Kit, Moment};
 use crate::rate::{Down, Up};
 use crate::scene::Scene;
+use crate::taps::Taps;
 use crate::score::{STEP, Score};
 use crate::voice::{Bus, HERE, Place, Pool, ladder};
 use gem_core::Ev;
@@ -28,7 +29,7 @@ pub const CEILING: f32 = 0.95;
 pub struct Audio {
     sr: f32, scene: Scene, awake: bool,
     fx: Pool, ui: Pool, held: Held, score: Score,
-    room: Hall, hall: Hall, echo: Echo, /// Where a pour rings, and for how much longer: it costs nothing between them.
+    room: Hall, taps: Taps, hall: Hall, echo: Echo, /// Where a pour rings, and for how much longer: it costs nothing between them.
     veil: Hall, veiled: f32,
     world: Bus, front: Bus, music: Bus,
     /// The room and the music run at half the rate, a block of theirs for every two of ours: `odd` is the second of
@@ -42,7 +43,7 @@ pub struct Audio {
     /// The world's power, smoothed, and the gain it asked for last block.
     crowd: f32, glue: f32,
     /// Smoothed: master volume, music volume, world level, ducking, how far the music is behind the door.
-    vol: f32, mus: f32, live: f32, duck: f32, door: f32, wet: f32, t60: f32, damp: f32,
+    vol: f32, mus: f32, live: f32, duck: f32, door: f32, wet: f32, t60: f32, damp: f32, low60: f32,
     muffle: [Svf; 2], dc: [(f32, f32); 2],
     /// The limiter looks one block ahead: this is the block it is holding back.
     next: [Buf; 2], peak: f32, gain: f32,
@@ -59,9 +60,9 @@ impl Audio {
         let scene = Scene { volume: 0., music: 0., ..Scene::empty() };
         Audio {
             sr, scene, awake: false, fx: Pool::new(28, 14, sr, seed ^ 0xf0).halving(), ui: Pool::new(16, 8, sr, seed ^ 0x01), held: Held::new(hsr, seed ^ 0x4e1d), score: Score::new(hsr, seed),
-            room: Hall::new(hsr, 1.), hall, echo: Echo::new(hsr, STEP * 6.), veil, veiled: 0., world: Bus::world(sr), front: Bus::new(0.), music: Bus::new(0.),
+            room: Hall::new(hsr, 1.), taps: Taps::new(hsr), hall, echo: Echo::new(hsr, STEP * 6.), veil, veiled: 0., world: Bus::world(sr), front: Bus::new(0.), music: Bus::new(0.),
             odd: false, half: Bus::new(0.), low: Bus::world(hsr), wait: [[0.; LAG]; 2], into_room: [0.; 2 * BLOCK], down: Down::default(), up: [Up::default(); 4], from_room: [[0.; 2 * BLOCK]; 2], from_band: [[0.; 2 * BLOCK]; 2], loudest: 0., pressed: 0, clock: 0., runs: [(-9., 0); KINDS], crowd: 0., glue: 1.,
-            vol: 0., mus: 0., live: 0., duck: 0., door: 0., wet: 0.5, t60: 1., damp: 4000., muffle: Default::default(), dc: [(0., 0.); 2],
+            vol: 0., mus: 0., live: 0., duck: 0., door: 0., wet: 0.5, t60: 1., damp: 4000., low60: 1., muffle: Default::default(), dc: [(0., 0.); 2],
             next: [[0.; BLOCK]; 2], peak: 0., gain: 1., out: [0.; BLOCK * 2], read: BLOCK * 2,
         }
     }
@@ -143,7 +144,8 @@ impl Audio {
             ease(&mut self.t60, s.room.t60, slow);
             ease(&mut self.damp, s.room.damp, slow);
             ease(&mut self.wet, s.room.wet, slow);
-            self.room.tune(self.t60, self.damp);
+            ease(&mut self.low60, s.room.low, slow);
+            self.room.tune_low(self.t60, self.damp, self.low60);
             let o = self.odd as usize * BLOCK;
             if self.odd { self.low.clear(); }
             self.fx.run_both(&mut self.world, if self.odd { Some(&mut self.low) } else { None });
@@ -165,6 +167,7 @@ impl Audio {
                 self.down.run(&self.into_room, &mut send);
                 let w = &mut self.low;
                 for i in 0..BLOCK { send[i] += w.s[i]; }
+                self.taps.run(&send, &s.taps, &mut w.l, &mut w.r, FIRST);
                 self.room.run(&send, &mut w.l, &mut w.r, self.wet);
                 self.up[0].run(&w.l, &mut self.from_room[0]);
                 self.up[1].run(&w.r, &mut self.from_room[1]);
@@ -266,6 +269,8 @@ pub mod prof {
 /// Gain staging: effects lead, music sits about 8 dB under them, and a run's loud moments stand about 3 dB under the
 /// ceiling.
 const FX: f32 = 0.6;
+/// The first echoes, against what they are echoes of as it goes to the room.
+const FIRST: f32 = 1.6;
 const MUSIC: f32 = 0.45;
 /// Root-mean-square of the world above which a crowd is ridden down, at 2.5 to 1: about -15 dB.
 const GLUE: f32 = 0.18;

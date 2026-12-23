@@ -68,11 +68,12 @@ pub fn heard(w: &World, e: &Event) -> Option<f32> {
             let by = w.lost.iter().find(|l| (l.at.0 - e.x).hypot(l.at.1 - e.y) < 0.3).map_or(Stuff::Iron, |l| l.body.mostly(l.figure));
             Touch { by, size: 0.35, force: 0.5, ..here() }
         }
+        Ev::Drip => return Some(crate::drop::heard(e)),
         _ => return None,
     }.pack())
 }
 
-fn body(t: Timbre) -> Body {
+pub(crate) fn body(t: Timbre) -> Body {
     match t { Timbre::Bell => Body::Bell, Timbre::Crystal => Body::Crystal, Timbre::Glass => Body::Glass, Timbre::Wood => Body::Wood, Timbre::Stone => Body::Stone, Timbre::Iron => Body::Iron, Timbre::Bone => Body::Bone, Timbre::Skin => Body::Skin }
 }
 fn runs(s: Stuff) -> bool { s.row().flow.is_some() && s.row().warmth.melts.is_none() }

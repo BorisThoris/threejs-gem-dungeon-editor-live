@@ -235,6 +235,8 @@ impl Fx {
             Ev::Burst => { self.burst(SPORE, 60, x, y, 0.5, 2.6, 1.); for _ in 0..12 { let (a, r) = (self.span(-PI, PI), self.span(0.1, 1.1)); self.puff(x + a.cos() * r, y + a.sin() * r, 0.4, 6., 15., 1.6, 0.6, [196, 150, 110], 0.25); } self.shake(0.08); }
             Ev::HarrierDive => self.ring(x, y, 1.1, 0.3, 0.5, [255, 90, 60], 1.2),
             Ev::BatsBurst => self.burst(DUST, 20, x, y, 1.9, 1.8, 0.),
+            // A drop out of the roof: a small ring where it went in, a few specks where it was stopped.
+            Ev::Drip => if e.n as usize == gem_matter::Stuff::Water as usize { self.ring(x, y, 0.04, 0.5, 0.8, [130, 190, 210], 0.3); } else { self.burst(WATER, 3, x, y, e.h.max(0.04), 0.5, 1.2); },
             Ev::ToadPlop => { self.burst(WATER, 14, x, y, 0.05, 1.6, 3.4); self.ring(x, y, 0.1, 1.2, 0.9, [130, 190, 210], 0.4); }
             Ev::ThiefTakes => self.burst(GEMLIT, 14, x, y, 0.8, 2.6, 2.),
             Ev::SentrySees => self.ring(x, y, 0.3, 1.4, 0.35, [255, 190, 80], 1.4),

@@ -73,12 +73,12 @@ impl Mob {
 }
 
 /// What the floors of a biome are laid with, and whether that is over nothing.
-fn laid(b: Biome) -> (Stuff, bool) {
+pub fn laid(b: Biome) -> (Stuff, bool) {
     match b { Biome::Timber => (Stuff::Wood, true), Biome::Moss => (Stuff::Cloth, false), Biome::Ember => (Stuff::Ash, false), Biome::Bone => (Stuff::Bone, false), Biome::Stone | Biome::Cistern => (Stuff::Stone, false) }
 }
 
 /// What the walls of a biome are faced with.
-pub(crate) fn faced(b: Biome) -> Stuff { if b == Biome::Timber { Stuff::Wood } else { Stuff::Stone } }
+pub fn faced(b: Biome) -> Stuff { if b == Biome::Timber { Stuff::Wood } else { Stuff::Stone } }
 
 impl World {
     /// What is underfoot at a point.

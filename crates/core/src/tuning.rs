@@ -641,6 +641,28 @@ pub mod events {
     pub const AGAIN: f32 = 12.;
 }
 
+/// What hangs from a damp roof and falls: see `drips`.
+pub mod drips {
+    /// How far off open water still dampens a roof, in tiles, and how much of it, near, makes one as damp as it gets.
+    pub const REACH: i32 = 3;
+    pub const FULL: f32 = 4.;
+    /// The share of a roof as damp as that which drips; seconds between two drops of one place; the share of those it may be late.
+    pub const OFTEN: f32 = 0.06;
+    pub const EVERY: (f32, f32) = (2.6, 8.);
+    pub const WANDERS: f32 = 0.07;
+    /// How near the player it has to be, in tiles.
+    pub const NEAR: f32 = 14.;
+    /// Falling faster than this, whatever runs is heard as it lands: it has come from over anybody's head.
+    pub const LOUD: f32 = 6.8;
+    /// The same for whom it meets on its way: they are nearer to the roof.
+    pub const MEETS: f32 = 5.5;
+    /// Where so much of the same lies already, a drop out of the roof runs off between the stones: a puddle stays one.
+    pub const PUDDLE: f32 = 0.12;
+    /// How far off the middle of somebody a drop still meets them, and how far off that is heard: as far as a quiet step.
+    pub const WIDE: f32 = 0.28;
+    pub const HEARD: f32 = 2.2;
+}
+
 /// What the world shows and tells of itself: see `tread`, `traces`, `smoke` and `groan`.
 pub mod senses {
     /// A step is this much of how tall somebody is; one onto a foot that is gone is this much of that.

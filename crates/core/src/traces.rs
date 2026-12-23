@@ -58,7 +58,7 @@ impl World {
         self.tread = Default::default();
         self.smoke = crate::smoke::Smoke::of(&self.floor, self.smoke.rev);
     }
-    pub(crate) fn senses_step(&mut self) { self.tread_step(); self.traces_step(); self.smoke_step(); self.groan_step(); }
+    pub(crate) fn senses_step(&mut self) { self.tread_step(); self.traces_step(); self.smoke_step(); self.groan_step(); self.drips_step(); }
 
     /// Something as hot as fire has been at the floor about a point.
     pub(crate) fn chars(&mut self, x: f32, y: f32, r: f32, by: f32) {

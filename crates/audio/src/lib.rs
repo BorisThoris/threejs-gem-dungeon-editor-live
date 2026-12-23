@@ -4,6 +4,8 @@
 //! end of a lock-free queue, and renders just as well into a file. In between, `scene` turns a world into what can be
 //! heard of it from where the player stands.
 
+pub mod answers;
+mod drop;
 pub mod dsp;
 mod hall;
 pub mod held;
@@ -12,6 +14,7 @@ mod output;
 pub mod patches;
 mod queue;
 mod rate;
+pub mod taps;
 pub mod touch;
 pub mod scene;
 pub mod score;
@@ -55,7 +58,7 @@ impl Listener {
             if self.last.len() <= i { self.last.resize(i + 1, -1.); }
             let since = self.clock - self.last[i];
             // Steam comes off a whole pool at once, and barrels go over in rows.
-            let gap = match e.kind { Ev::Quench => 0.2, Ev::Pour => 0.1, Ev::ToadCroak | Ev::RatSqueak | Ev::BoneRise | Ev::Tread | Ev::Groan => 0., _ => 0.02 };
+            let gap = match e.kind { Ev::Quench => 0.2, Ev::Pour => 0.1, Ev::ToadCroak | Ev::RatSqueak | Ev::BoneRise | Ev::Tread | Ev::Groan | Ev::Drip => 0., _ => 0.02 };
             if since < gap { continue; }
             self.last[i] = self.clock;
             // A nick is not a limb.
