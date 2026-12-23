@@ -22,7 +22,7 @@ mod look;
 mod marks;
 mod broke;
 mod haze;
-mod laid;
+pub mod laid;
 mod pools;
 mod scene;
 mod sky;

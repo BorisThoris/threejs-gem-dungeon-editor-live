@@ -31,10 +31,8 @@ impl Broke {
 /// The grains of one tile of wall that are gone now and were not before.
 fn out_of(m: &Marked, old: &[Chip], f: &Floor, bits: &mut Vec<Bit>) {
     for (k, s) in SIDES.iter().enumerate() {
-        // Which way of building it shows is up to the ground in front of it.
         let (ox, oy) = (m.x + s.0, m.y + s.1);
         if ox < 0 || oy < 0 || ox >= f.w || oy >= f.h || m.chips.iter().all(|c| c.side as usize != k) { continue; }
-        let look = f.built_at((oy * f.w + ox) as usize) as usize;
         // Where on its page: the grain at `n` along the tile and `v` up.
         let n = (1. / GRAIN).round() as i32;
         let first = lay::along(*s, m.x as f32 + 0.5, m.y as f32 + 0.5).floor() as i32 * n;
@@ -48,12 +46,17 @@ fn out_of(m: &Marked, old: &[Chip], f: &Floor, bits: &mut Vec<Bit>) {
         let row = |h: f32| ((h - lay::LOWEST) / GRAIN).floor() as i32;
         for v in row(low)..=row(high) { for u in first..first + n {
             let (now, was) = (deep(&m.chips, u, v), deep(old, u, v));
+            if now <= was { continue; }
+            // Where on the face it is, and which way of building shows there.
+            let a = (u - first) as f32 * GRAIN + GRAIN / 2.;
+            let a = if back { 1. - a } else { a };
+            let on = |o: i32, k: i32| if o == 0 { k as f32 + a } else { k as f32 + 0.5 + o as f32 * 0.5 };
+            let high = lay::LOWEST + (v as f32 + 0.5) * GRAIN;
+            let look = f.look_of(on(s.0, m.x), on(s.1, m.y), high, *s);
             for d in was..now {
-                let a = (u - first) as f32 * GRAIN + GRAIN / 2.;
-                let a = if back { 1. - a } else { a };
                 // The face of the wall is on the side it looks to; it goes in from there.
                 let face = |o: i32, k: i32| if o == 0 { k as f32 + a } else { k as f32 + 0.5 + o as f32 * (0.5 - (d as f32 + 0.5) * GRAIN) };
-                bits.push(Bit { at: [face(s.0, m.x), face(s.1, m.y), lay::LOWEST + (v as f32 + 0.5) * GRAIN], out: [s.0 as f32, s.1 as f32], rgb: lay::page(look, lay::Deep::at(d)).at(u, v).rgb });
+                bits.push(Bit { at: [face(s.0, m.x), face(s.1, m.y), high], out: [s.0 as f32, s.1 as f32], rgb: lay::page(look, lay::Deep::at(d)).at(u, v).rgb });
             }
         } }
     }
@@ -70,7 +73,7 @@ mod tests {
         let w = World::lab(5);
         for (k, s) in SIDES.iter().enumerate() {
             let (x, y) = (6, 6);
-            let look = w.floor.built_at(((y + s.1) * w.floor.w + x + s.0) as usize) as usize;
+            let look = w.floor.look_of(x as f32 + 0.5 + s.0 as f32 * 0.5, y as f32 + 0.5 + s.1 as f32 * 0.5, 1.2, *s);
             let c = Chip { side: k as u8, along: 0.4, h: 1.2, r: 0.2 };
             let mut all = vec![];
             out_of(&Marked { x, y, chips: vec![c] }, &[], &w.floor, &mut all);

@@ -22,6 +22,7 @@ pub mod inspect;
 pub mod lab;
 pub mod land;
 pub mod learn;
+pub mod looks;
 pub mod lost;
 pub mod made;
 pub mod minds;

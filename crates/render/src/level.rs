@@ -7,6 +7,18 @@ use gem_core::map::{DOOR_H, DoorKind, Floor, ROUND, ThingKind, Tile};
 use gem_core::tread::{faced, laid};
 
 /// One rectangle for `level.wgsl`. `pos[3]` is the height of the ground its wall stands on.
+///
+/// Who has which bits, so that no two mean different things by one. Ask team skin11 before you take a new one.
+/// * `meta[0]`: the kind in `& 15`; 16 its foot stands in water; 32 its layer is of wood; 64 so is its second layer. 128 is free.
+/// * `meta[1]`, wild slabs apart: the layer in `& 15`: 0..=5 the looks, and `CEILINGS` more for ceilings. In `>> 4` the layer it runs into at a border (biome6, not in yet), to be looked at only where `ends` is not nought.
+/// * `meta[2]`: which neighbours stand higher.
+/// * `meta[3]`: 0 for most. Of ceilings, 1..=200 how much is asked of the roof, for the lens, and 255 where it is broken (fall6). 253 rock of
+///   a cave (caves8, not in yet), 254 a raw face, where a block is out (walls7). 128..=238 is wild ground, and `meta[1]` and the rest of
+///   this byte say which soils meet there: there are 7, so it gets no higher. 239..=252 are free.
+/// * Locations of an instance: 0 `pos`, 1 `size`, 2 `meta`, 3 `lift`, 4 and 5 `lean`, 6 and 7 `nudge`, 8 `ends`. Between the stages: 0 `at`,
+///   1 `uv`, 2 `meta`, 3 `size`, 4 `base`, 5 `lean`, 6 `real`, 7 `ends`.
+/// * `lean` of a built wall, which has no slope: how far a band's top lies below the wall's top (east), and its foot above the wall's foot
+///   (south), for the dark in the corners (shape18, not in yet).
 #[derive(Clone, Copy, Pod, Zeroable)]
 #[repr(C)]
 pub struct Slab { pos: [f32; 4], size: [f32; 2], meta: [u8; 4] }

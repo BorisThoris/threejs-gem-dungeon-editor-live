@@ -296,7 +296,7 @@ impl World {
             let to = (x + a.cos() * d, y + a.sin() * d);
             if !self.floor.tile(to.0, to.1).open() { continue; }
             // What was seen there, or lay behind it; `k` is how much of the light it takes.
-            let look = self.floor.built_at(self.floor.idx(to.0, to.1)) as usize;
+            let look = self.floor.look_at(lay::Side::Ceiling, to.0, to.1);
             let was = if roof { lay::flat(lay::Side::Ceiling, look, to.0, to.1, 0) } else { lay::page(look, lay::Deep::Core).at((to.0 / GRAIN) as i32, (h * top / GRAIN) as i32) };
             let rgb = was.rgb.map(|c| (c as f32 * k) as u8);
             self.free(crate::ether::Grain::dust(to.0, to.1, (h * top).max(0.05), (a.cos() * out, a.sin() * out, 0.), Stuff::Stone, rgb));

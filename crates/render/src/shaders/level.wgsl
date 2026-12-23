@@ -51,9 +51,9 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
     var at = m.at;
     let water = kind == 6u;
     if (water) { at = at + vec3f(noise(at.xy * 2.0 + time * 0.4) - 0.5, noise(at.yx * 2.3 - time * 0.33) - 0.5, 0.0) * 0.2; }
-    let flat_uv = vec2f(at.x, at.y) / 8.0;
+    let flat_uv = on_flat(at);
     // Laid walls go by the height of the world, as their blocks do; pictures stand on the ground before them.
-    let wall_uv = vec2f(dot(at, side), select(m.base, LOWEST, laid(layer)) - at.z) / 8.0;
+    let wall_uv = on_wall(at, out_, select(m.base, LOWEST, laid(layer)));
     let size = select(vec2f(textureDimensions(flat_color)), vec2f(textureDimensions(wall_color)), wall);
     let uv = select(flat_uv, wall_uv, wall);
     // Derivatives of both, whatever the kind: they must not depend on a branch.
@@ -271,6 +271,9 @@ fn grown(at: vec2f, up: vec2f, lack: f32, under: vec3f, ao: f32) -> Lying {
 fn laid(layer: i32) -> bool { return layer != 2; }
 const LOWEST: f32 = -1.0;
 fn band_of(grains: f32) -> i32 { return select(select(select(0, 1, grains >= 1.0), 2, grains >= 6.0), 3, grains >= 18.0); }
+/// Where on its page a place is: on a wall that faces `out_` and whose lowest row is at `foot`, and on paving or a ceiling.
+fn on_wall(at: vec3f, out_: vec3f, foot: f32) -> vec2f { return vec2f(dot(at.xy, vec2f(out_.y, -out_.x)), foot - at.z) / 8.0; }
+fn on_flat(at: vec3f) -> vec2f { return at.xy / 8.0; }
 /// What a wall is of so many grains behind its face, by what the place is built of (the layers are the biomes in order).
 fn inner(built: i32, uv: vec2f, gx: vec2f, gy: vec2f, grains: f32) -> vec3f { return textureSampleGrad(wall_color, chunky, uv, built + 6 * band_of(max(grains, 1.0)), gx, gy).rgb; }
 /// Where the stones are that a cracked wall loses, one with each good blow: along, up, and half their size.
@@ -298,7 +301,7 @@ fn broken(at: vec3f, out_: vec3f, base: f32, built: i32, gx: vec2f, gy: vec2f, c
     let p = (q + 0.5) / GRAINS;
     let along = p.x - select(f32(t.x), f32(t.y), abs(out_.x) > 0.5);
     // It breaks along the line that `lay::rough` has for it, which stands in every layer behind a face.
-    let uv = vec2f(dot(at.xy, vec2f(out_.y, -out_.x)), LOWEST - at.z) / 8.0;
+    let uv = on_wall(at, out_, LOWEST);
     let rough = textureSampleLevel(wall_aux, chunky, uv, built + 6, 0.0).b - 0.5;
     let fresh = inner(built, uv, gx, gy, 1.0); const DRY: f32 = 0.07;
     let much = f32(behind >> 6u); let root = vec3f(f32((behind >> 4u) & 3u), f32((behind >> 2u) & 3u), f32(behind & 3u)) / 3.0;
