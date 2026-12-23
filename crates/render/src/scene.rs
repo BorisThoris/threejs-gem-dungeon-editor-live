@@ -370,6 +370,7 @@ impl Scene {
                 // Taut, and shaking a little.
                 Sporecap if t.state == 1 && s.world.is_none_or(|w| w.prop(t.id).is_none()) => { let k = (t.t / CAP_SWELLS).min(1.); out.put(Pose { act: Act::Open, t: k, glow: 0.15 * k, ..still(Figure::Sporecap, [x + if s.even { 0. } else { (s.time * 60.).sin() * 0.012 * k }, y, g], askew(t)) }); }
                 Drop if s.world.is_some_and(|w| w.overgrown(x, y)) => {}
+                Keepsake => if let Some(d) = gem_core::Deed::from_index(t.n as usize) { out.put(still(gem_core::house::keepsake(d), [x, y, g + gem_core::house::peg(t.n as usize).2], t.face)); },
                 Gem | Key | Drop => {
                     let (what, rgb) = match t.kind { Gem => (Figure::Gem, [70, 220, 255]), Key => (Figure::Key, [255, 200, 90]), _ => (item(s, t.n as usize), [200, 180, 150]) };
                     out.put(still(what, [x, y, g + bob], s.time * 1.6 + t.id as f32));

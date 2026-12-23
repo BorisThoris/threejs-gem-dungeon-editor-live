@@ -27,7 +27,9 @@ impl World {
     pub fn checkpoint(&self) -> &str { if matches!(self.phase, Phase::Won | Phase::Lost) { "" } else { &self.sim.checkpoint } }
 
     /// The same floor, from its first step. None when the text is not a save this version understands.
-    pub fn resume(text: &str) -> Option<World> {
+    pub fn resume(text: &str) -> Option<World> { World::resume_as(text, Default::default(), Default::default()) }
+    /// The same, in a place above that has seen something already.
+    pub fn resume_as(text: &str, home: crate::home::Home, shown: crate::house::Shown) -> Option<World> {
         let s = text.trim();
         if !s.starts_with("gem1 ") { return None; }
         let depth: u32 = num(s, "depth").filter(|d| (0..=FLOORS + 1).contains(d))?;
@@ -59,6 +61,7 @@ impl World {
         w.sim.stolen = num::<f32>(s, "stolen").filter(|n| n.is_finite()).unwrap_or(0.).clamp(0., 100.);
         w.ways = crate::ways::Ways::from_text(get(s, "ways"));
         w.ways.above |= depth == 0;
+        (w.home, w.shown) = (home, shown);
         w.events.clear();
         w.enter(depth);
         Some(w)

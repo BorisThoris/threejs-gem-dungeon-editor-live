@@ -85,7 +85,7 @@ fn whoever_is_struck_is_hurt_and_never_lost() {
     assert!(m.mode == Mode::Down && !m.gone && w.stats.kills == 0, "{:?}", m.mode);
     assert_eq!(w.home.folk[0].sore, tuning::folk::SORE_MOST);
     assert_eq!(w.home.folk[2].sore, 0, "seen through a wall");
-    let mut w = World::above_as(8, Delver::ALL[0], 0, Home::from_text(&w.home.to_text()));
+    let mut w = World::above_as(8, Delver::ALL[0], 0, Home::from_text(&w.home.to_text()), Default::default());
     assert_eq!(of(&w, MobKind::Smith).body.left, 0, "a new body has not been touched");
     w.home.folk[0].met = true;
     before(&mut w, MobKind::Smith);
@@ -163,4 +163,34 @@ fn old_saves_and_strange_ones_load() {
     assert_eq!(w.checkpoint(), run.trim(), "and is written as it was");
     let old = Records::from_text(include_str!("saves/records-before-above.txt"));
     assert_eq!((old.runs, old.escapes, old.open), (12, 3, 0));
+}
+
+/// The house stands up as more is known, can be gone into at every stage, and nothing in it is worth anything below.
+#[test]
+fn a_ruin_becomes_a_house() {
+    use gem_core::house::*;
+    let r = |n: usize, deeds: &[Deed]| { let mut r = Records::default(); r.learnt.stuffs = Stuff::ALL[..n].to_vec(); r.deeds = deeds.to_vec(); Shown::of(&r) };
+    let up = |s: Shown| World::above_as(7, Delver::ALL[0], 7, Home::default(), s);
+    let inside = (HOUSE.0 as f32 + 2.5, HOUSE.1 as f32 + 2.5);
+    for (n, stage) in [(0, 0), (4, 1), (8, 2), (12, 3), (Stuff::ALL.len(), 3)] {
+        let w = up(r(n, Deed::ALL));
+        assert_eq!(w.shown.stage(), stage);
+        let f = &w.floor;
+        assert!(f.steps(land::START)[f.idx(inside.0, inside.1)] < u16::MAX, "nobody gets in with {n} known");
+        assert_eq!(!f.under_sky(inside.0, inside.1), stage == 3);
+        let (hung, was) = (f.things.iter().filter(|t| t.kind == ThingKind::Keepsake).count(), if stage > 0 { Deed::ALL.len() } else { 0 });
+        assert_eq!(hung, was);
+        for t in f.things.iter().filter(|t| t.kind == ThingKind::Keepsake) { assert!(f.tile(t.x, t.y).open() && !f.tile(t.x, t.y - 0.3).open(), "{} hangs in the air", t.n); }
+    }
+    assert_eq!(up(r(12, &[Deed::Haul])).floor.things.iter().filter(|t| t.kind == ThingKind::Keepsake).count(), 1);
+    // Looked at, it says what it is for, and cannot be had.
+    let mut w = up(r(12, &[Deed::Haul]));
+    let k = w.floor.things.iter().find(|t| t.kind == ThingKind::Keepsake).unwrap().clone();
+    let p = &mut w.player;
+    (p.x, p.y, p.px, p.py, p.face) = (k.x, k.y + 0.8, k.x, k.y + 0.8, -std::f32::consts::FRAC_PI_2);
+    idle(&mut w, 2);
+    assert!(w.prompt.as_ref().is_some_and(|p| !p.ok && p.text.contains("Worth the Walk")), "{:?}", w.prompt);
+    let had = (w.player.items.clone(), w.player.gems);
+    dive(&mut w);
+    assert_eq!((w.player.items.clone(), w.player.gems), had);
 }

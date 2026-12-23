@@ -4,6 +4,7 @@
 use crate::store::Store;
 use crate::tools::Tools;
 use gem_core::bot::Bot;
+use gem_core::house::Shown;
 use gem_core::map::MobKind;
 use gem_core::tuning::DT;
 use gem_core::*;
@@ -58,7 +59,7 @@ impl Game {
         if !self.hub { self.records.runs += 1; }
         self.records.last_delver = Some(delver);
         self.store.put("records", &self.records.to_text());
-        self.enter(if self.hub { World::above_as(seed, delver, self.records.open, self.home.clone()) } else { World::new(seed, delver) });
+        self.enter(if self.hub { World::above_as(seed, delver, self.records.open, self.home.clone(), Shown::of(&self.records)) } else { World::new(seed, delver) });
     }
     fn enter(&mut self, w: World) {
         self.tools.rest();
@@ -164,7 +165,7 @@ impl Game {
         self.alpha = (self.owed / DT).clamp(0., 1.);
         if self.held > 0. || self.tools.still { self.alpha = 1.; }
 
-        if !self.lab && self.records.learnt.watch(w) { self.store.put("records", &self.records.to_text()); }
+        if !self.lab && self.records.learnt.watch(w) { w.shown = Shown::of(&self.records); self.store.put("records", &self.records.to_text()); }
         if !self.lab && w.ways.above && (w.ways.dives != self.dives || w.ways.open & !self.records.open != 0) {
             if w.ways.dives != self.dives { (self.dives, self.counted) = (w.ways.dives, w.stats.taken); self.records.runs += 1; }
             self.records.open |= w.ways.open;
@@ -186,7 +187,7 @@ impl Game {
             // The lab only ever leads back to itself, or out.
             (Action::Start { .. }, Some(_)) if self.lab => self.again(),
             (Action::Start { delver, seed }, _) => self.start(delver, seed),
-            (Action::Resume, _) => if let Some(mut w) = World::resume(&self.saved) { self.lab = false; w.home = self.home.clone(); self.enter(w); },
+            (Action::Resume, _) => if let Some(w) = World::resume_as(&self.saved, self.home.clone(), Shown::of(&self.records)) { self.lab = false; self.enter(w); },
             (Action::Pause(on), _) => self.paused = on,
             (Action::Quit, _) => {
                 // Walking away from a run in progress ends it; the summary screen has already done so.

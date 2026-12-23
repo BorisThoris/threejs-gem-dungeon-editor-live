@@ -69,8 +69,6 @@ impl Home {
 }
 
 impl World {
-    /// In the yard, in a place that has seen something already.
-    pub fn above_as(seed: u32, delver: Delver, open: u8, home: Home) -> World { let mut w = World::above_with(seed, delver, open); w.home = home; w }
     /// A dive is over. Where there is an above, it is noticed there.
     pub(crate) fn home_hears(&mut self, fate: Fate) {
         if !self.ways.above { return; }
