@@ -57,6 +57,8 @@ pub struct Hidden {
     /// What is on its way to the store; walls that came down here; doors frozen shut, and until when; and what Draw has called.
     pub salvaging: crate::craft::Store, /// And what Mend has made that nobody has paid for, on this floor.
     pub owing: [u32; gem_matter::Stuff::ALL.len()], pub gaps: Vec<crate::building::Weak>, pub iced: Vec<(usize, f32)>, pub drawn: Vec<usize>,
+    /// Dart plates that somebody other than the player has trodden on.
+    pub sprung: Vec<usize>,
 }
 /// A floor that is being drawn. A copy of the world draws its own.
 #[derive(Default)]
@@ -283,7 +285,7 @@ impl World {
         for (i, _) in &s.iced { for (x, y) in f.doors[*i].tiles() { s.walk[(y * f.w + x) as usize] = true; } }
         s.shun.copy_from_slice(&s.walk);
         for (room, _) in &s.wards { for i in 0..n { if f.room_at[i] == *room as i16 { s.shun[i] = true; } } }
-        if s.warden.learned { for t in &f.things { if matches!(t.kind, ThingKind::Spikes | ThingKind::Flag | ThingKind::Dart) { s.shun[f.idx(t.x, t.y)] = true; } } }
+        if s.warden.learned { for t in &f.things { if crate::traps::live(t) { s.shun[f.idx(t.x, t.y)] = true; } } }
     }
 
     pub(crate) fn unblock(&mut self, x: f32, y: f32) { self.solidify(x, y, false); }
@@ -549,6 +551,7 @@ impl World {
         if shove && !any && !self.shard_shoved(reach.min(1.4)) { self.heaves(reach); }
         // What lies there is cut where it is looked at.
         if !shove && !any { if let Some((k, _)) = self.shard_ahead(face, reach.min(crate::tuning::building::WALL_REACH)) { let cut = self.aimed(face, thrust); self.shard_cut(k, damage, face, cut); (any, stopped) = (true, true); } }
+        if !stopped && !shove && self.trap_struck(damage, reach, arc.to_radians(), thrust) { (any, stopped) = (true, true); }
         if !stopped && !shove { any |= self.hew(damage, reach.min(WALL_REACH), thrust); }
         if !shove { self.growth_cut(reach, arc.to_radians()); }
         if any { self.noise(x, y, noise::HIT, true); }
@@ -587,6 +590,7 @@ impl World {
             }
             let shard = if mob.is_none() && thing.is_none() { self.shard_ahead(a, far) } else { None };
             if let Some((k, d)) = shard { let h = (EYE_H - 0.1 + self.sim.pitch.tan() * d).clamp(0.05, 2.5); self.events.push(Event { kind: Ev::Puff, x: x + dx * d, y: y + dy * d, n: 1., h, ..Default::default() }); let cut = self.aimed(a, true); self.shard_cut(k, w.damage, a, cut); continue; }
+            if mob.is_none() && thing.is_none() { self.trap_shot(w.damage, a, w.reach); }
             if mob.is_none() && thing.is_none() { if let Some((fx, fy)) = self.floor_ahead(w.reach) { self.shatter(fx, fy, crate::tuning::heat::BALL_CRACKS); } }
             if let Some(i) = mob { let cut = self.aimed(a, true); self.wound(&mut mobs[i], w.damage, a, if w.balls > 1 { 0.14 } else { 0.4 }, cut); }
             else if let Some(i) = thing { if takes_blows(self.floor.things[i].kind) { let cut = self.aimed(a, true); self.chip(i, w.damage, a, cut); } else { self.spill(i, a); } }
@@ -734,6 +738,7 @@ impl World {
             Sluice => return self.store_line(t),
             Nest => if t.n > 0 { (format!("Take back {} stolen gem{}", t.n, if t.n > 1 { "s" } else { "" }), true) } else { return None },
             Rattle => ("Pick up the loose iron".into(), !full),
+            Dart if crate::traps::spare(t) => ("Take the wire out of it".into(), !full),
             Stairs => self.door_says(),
             Stand => {
                 let (name, price) = self.goods(t)?;
@@ -847,6 +852,7 @@ impl World {
             }
             Brazier if t.on && self.offers_edge(true).is_some() => self.bind_edge(),
             Forge | Anvil => self.bind_edge(),
+            Dart => if self.unwire(i) { self.give(Item::Snare); self.say("The wire that drew it, and the spring. It will make a snare."); }
             Brazier => {
                 let lit = !t.on;
                 self.floor.things[i].on = lit;
@@ -1130,30 +1136,11 @@ impl World {
         for i in 0..self.floor.things.len() {
             let t = &self.floor.things[i];
             if t.gone { continue; }
-            let (x, y, state) = (t.x, t.y, t.state);
+            let (x, y) = (t.x, t.y);
             match t.kind {
                 Charges => if self.player.charges < CHARGES_MAX && (self.player.x - x).hypot(self.player.y - y) < 0.75 { let n = t.n; self.floor.things[i].gone = true; self.add_charges(n); }
                 Slip => if (self.player.x - x).hypot(self.player.y - y) < 0.75 { self.reads_slip(i); }
-                Spikes | Flag | Dart => {
-                    let on = |bx: f32, by: f32| (bx - x).abs() < 0.55 && (by - y).abs() < 0.55;
-                    let me = on(self.player.x, self.player.y);
-                    let trod = me || self.mobs.iter().any(|m| m.grounded() && on(m.x, m.y));
-                    let t = &mut self.floor.things[i];
-                    t.t += DT;
-                    match (t.kind, state) {
-                        (Dart, 0) if trod => { (t.state, t.t) = (1, 0.); self.emit(Ev::SpikesArm, x, y, 1.); }
-                        (Dart, 1) if t.t > 0.45 => { t.state = 2; self.loose_dart(x, y); }
-                        (Dart, 2) if t.t > 4. => { t.state = 0; }
-                        (Flag, 0) if trod => { (t.state, t.t) = (1, 0.); self.emit(Ev::FlagCrack, x, y, 0.); }
-                        (Flag, 1) if t.t > 0.5 => { (t.state, t.t, t.on) = (2, 0., true); self.emit(Ev::FlagFall, x, y, 0.); self.noise(x, y, noise::DART, false); self.bite(x, y); }
-                        (Flag, 2) if trod && t.t > 1. => { t.t = 0.; self.bite(x, y); }
-                        (Spikes, 0) if trod => { (t.state, t.t) = (1, 0.); self.emit(Ev::SpikesArm, x, y, 0.); }
-                        (Spikes, 1) if t.t > 0.35 => { (t.state, t.t) = (2, 0.); self.emit(Ev::SpikesUp, x, y, 0.); self.noise(x, y, noise::DART, false); self.bite(x, y); }
-                        (Spikes, 2) if t.t > 1. => { (t.state, t.t) = (0, 0.); }
-                        (Spikes, 2) => self.bite(x, y),
-                        _ => {}
-                    }
-                }
+                Spikes | Flag | Dart => self.trap_step(i),
                 Bomb if t.on => {
                     let t = &mut self.floor.things[i];
                     let was = t.t;
@@ -1229,30 +1216,6 @@ impl World {
         }
     }
 
-    /// Spikes and falling floors bite anything with feet.
-    pub(crate) fn bite(&mut self, x: f32, y: f32) {
-        if (self.player.x - x).abs() < 0.55 && (self.player.y - y).abs() < 0.55 { self.hurt("the floor's own spikes", x, y); }
-        let mut mobs = std::mem::take(&mut self.mobs);
-        for m in mobs.iter_mut().filter(|m| !m.gone && m.mode != Mode::Dead && (m.x - x).abs() < 0.6 && (m.y - y).abs() < 0.6) { self.trap(m, true); }
-        mobs.append(&mut self.mobs);
-        self.mobs = mobs;
-    }
-
-    /// A dart crosses the plate's row, from whichever wall is further.
-    fn loose_dart(&mut self, x: f32, y: f32) {
-        let (mut l, mut r) = (x, x);
-        while l > 1. && self.floor.flags[self.floor.idx(l - 1., y)] & SOLID == 0 && x - l < 12. { l -= 1.; }
-        while r < self.floor.w as f32 - 2. && self.floor.flags[self.floor.idx(r + 1., y)] & SOLID == 0 && r - x < 12. { r += 1.; }
-        let east = x - l > r - x;
-        self.emit(Ev::Dart, if east { l } else { r }, y, if east { 0. } else { std::f32::consts::PI });
-        self.noise(x, y, noise::DART, false);
-        if (self.player.y - y).abs() < 0.5 && self.player.x > l - 0.5 && self.player.x < r + 0.5 { self.hurt("a dart out of the wall", x, y); }
-        let mut mobs = std::mem::take(&mut self.mobs);
-        for m in mobs.iter_mut().filter(|m| m.grounded() && (m.y - y).abs() < 0.55 && m.x > l - 0.5 && m.x < r + 0.5) { self.trap(m, false); }
-        mobs.append(&mut self.mobs);
-        self.mobs = mobs;
-    }
-
     pub(crate) fn boom(&mut self, x: f32, y: f32) {
         self.emit(Ev::Boom, x, y, BOMB_RADIUS);
         self.shatter(x, y, BOMB_RADIUS);
@@ -1310,6 +1273,7 @@ impl World {
             if (cx - x).hypot(cy - y) < DOOR_BLAST { self.burst(i, (cy - y).atan2(cx - x)); }
         }
         self.blast(x, y, BOMB_RADIUS);
+        self.traps_blown(x, y, BOMB_RADIUS);
         self.sim.dirty = true;
     }
 
