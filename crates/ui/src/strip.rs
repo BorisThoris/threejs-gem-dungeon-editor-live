@@ -48,6 +48,8 @@ pub fn anchors(ctx: &Ctx, w: &World) -> Anchors {
         ether: (l.ether.mid().0.round(), l.ether.y + 3.), charges: arms(60., 12.), weapon: arms(20., 19.), lamp: (l.lamp.0 + 5., l.lamp.1 + 25.), face: l.face.mid(), belt: belt(ctx).map(R::mid),
     }
 }
+/// Where the keys are counted, as wide as a finger.
+pub(crate) fn keys(ctx: &Ctx) -> R { let l = lay(ctx); r(l.bag.0 - 6., l.bag.1 - 4., 40., 26.) }
 /// The four belt slots.
 pub fn belt(ctx: &Ctx) -> [R; 4] { let (x, y) = lay(ctx).belt; std::array::from_fn(|i| r(x + i as f32 * 26., y + 8., 24., 24.)) }
 
@@ -143,13 +145,17 @@ impl Ui {
             let c = edge_rgb(e.stuff);
             pen.rect(r(well.x + 3., well.bottom() - 6., 34., 4.), INK);
             pen.rect(r(well.x + 4., well.bottom() - 5., long, 2.), [c[0], c[1], c[2], 255]);
+            pen.icon(crate::forge::sign(e.stuff), well.right() - 10., well.y + 3.);
         } else if !live && dull > 0. {
             pen.rect(r(well.x + 3., well.bottom() - 5., 34., 3.), INK);
             pen.rect(r(well.x + 4., well.bottom() - 4., 32., 1.), [110, 40, 40, 255]);
             pen.rect(r(well.x + 4., well.bottom() - 4., (32. * (1. - dull)).round(), 1.), if dull >= MENDS_AT { ORANGE } else { PALE });
         }
-        // One drop for each blow it is still wet for.
-        if let (Some(k), false) = (bound.1, live) { let c = edge_rgb(k.stuff); for i in 0..k.left { let at = r(well.x + 4. + i as f32 * 4., well.y + 4., 3., 3.); pen.rect(at.inset(-1.), INK); pen.rect(at, [c[0], c[1], c[2], 255]); } }
+        // What it is wet with, and a notch for each blow that is good for.
+        if let (Some(k), false) = (bound.1, live) {
+            pen.icon(crate::forge::sign(k.stuff), well.x + 3., well.y + 3.);
+            for i in 0..k.left { let at = r(well.x + 13. + i as f32 * 3., well.y + 4., 1., 5.); pen.rect(at.inset(-1.), INK); pen.rect(at, PALE); }
+        }
         if live || p.weapons.iter().any(|a| a.info().balls > 0) {
             // Out of powder it fires ether: what is left in the vessel, counted in shots.
             let ether = p.charges <= 0 && p.ether >= ETHER_SHOT;
@@ -189,14 +195,8 @@ impl Ui {
         pen.cut_to(pen.sheet.fade_v_back, r(jar.x, jar.y + 6., jar.w, jar.h - 6.), [4, 30, 40, 150]);
         pen.rect(r(l.ether.x + 2., l.ether.y + 3., 1., l.ether.h - 8.), [255, 255, 255, 60]);
 
-        // What it can be spent on, on a tab of its own; dark while there is too little in it.
-        if !touch {
-            let gw = bind_glyph(pen, ctx, s, Bind::Power, 0., 0., false);
-            // A long name for a key grows away from the face.
-            let tab = r((l.ether.mid().0 - (gw + 13.) / 2.).min(l.ether.right() - gw - 13.).max(2.).round(), l.y - 14., gw + 13., 13.);
-            bind_glyph(pen, ctx, s, Bind::Power, tab.x, tab.y, true);
-            pen.icon_tint(power_icon(w), tab.x + gw + 4., tab.y + 3., if p.ether >= p.craft.power.cost() { WHITE } else { [110, 102, 116, 255] });
-        }
+        // What it can be spent on, on a tab of its own.
+        if !touch { self.power_tab(ctx, w, s, pen, l.ether.right(), l.y - 14.); }
 
         self.lantern(w, pen, l.lamp.0, l.lamp.1 + 33.);
         self.face(ctx, w, s, pen, l.face, l.zoom);

@@ -219,26 +219,38 @@ impl World {
 
     // ------------------------------------------------------------ ice
     /// `secs` of something cold at a point: whatever can freeze within `r` of it is on its way to, and standing water has a skin
-    /// of ice at once.
-    pub(crate) fn frost(&mut self, x: f32, y: f32, r: f32, secs: f32) {
-        let k = CELLS as f32;
-        let n = (r * k).ceil() as i32;
+    /// of ice at once. Says whether anything froze.
+    pub(crate) fn frost(&mut self, x: f32, y: f32, r: f32, secs: f32) -> bool {
+        let n = (r * CELLS as f32).ceil() as i32;
         let mut froze = 0;
         for j in -n..=n { for i in -n..=n {
-            let (cx, cy) = (x + i as f32 / k, y + j as f32 / k);
-            if cx < 0. || cy < 0. || cx >= self.floor.w as f32 || cy >= self.floor.h as f32 { continue; }
-            let there = self.pools.at(cx, cy);
-            let bare = there.is_none() && self.floor.tile(cx, cy) == Tile::Water;
-            let Some(stuff) = there.map(|p| p.0).or(bare.then_some(Stuff::Water)) else { continue };
-            let w = stuff.row().warmth;
-            if w.freezes.is_none() && w.melts.is_none() { continue; }
-            // Ragged at the edge, and not through a wall.
-            if (i as f32).hypot(j as f32) / k > r * (0.72 + 0.28 * self.pools.whim(cx, cy)) || !clear(&self.floor, x, y, cx, cy, false) { continue; }
-            if bare { let (_, ice) = w.freezes.expect("asked above"); froze += self.pools.skin_over(cx, cy, ice) as u32; continue; }
+            let Some((cx, cy, stuff, bare)) = self.frosts(x, y, r, i, j) else { continue };
+            if bare { let (_, ice) = stuff.row().warmth.freezes.expect("it runs"); froze += self.pools.skin_over(cx, cy, ice) as u32; continue; }
             froze += self.chill(cx, cy, FROST, (FREEZES * secs).min(1.)) as u32;
         } }
         self.growth_chill(x, y, r, secs);
         if froze > 0 && self.time >= self.sim.frost_at { self.sim.frost_at = self.time + 0.5; self.emit(Ev::Freeze, x, y, froze as f32); }
+        froze > 0
+    }
+    /// What the cold gets at, `i` and `j` cells from its middle: where that is, what lies there, and whether it is standing
+    /// water with nothing on it.
+    fn frosts(&self, x: f32, y: f32, r: f32, i: i32, j: i32) -> Option<(f32, f32, Stuff, bool)> {
+        let k = CELLS as f32;
+        let (cx, cy) = (x + i as f32 / k, y + j as f32 / k);
+        if cx < 0. || cy < 0. || cx >= self.floor.w as f32 || cy >= self.floor.h as f32 { return None; }
+        let there = self.pools.at(cx, cy);
+        let bare = there.is_none() && self.floor.tile(cx, cy) == Tile::Water;
+        let stuff = there.map(|p| p.0).or(bare.then_some(Stuff::Water))?;
+        let w = stuff.row().warmth;
+        if w.freezes.is_none() && w.melts.is_none() { return None; }
+        // Ragged at the edge, and not through a wall.
+        ((i as f32).hypot(j as f32) / k <= r * (0.72 + 0.28 * self.pools.whim(cx, cy)) && clear(&self.floor, x, y, cx, cy, false)).then_some((cx, cy, stuff, bare))
+    }
+    /// Whether enough cold there to freeze anything at once would freeze something.
+    pub(crate) fn would_freeze(&self, x: f32, y: f32, r: f32) -> bool {
+        let n = (r * CELLS as f32).ceil() as i32;
+        let room = self.pools.cells.len() < POOLS_MAX;
+        (-n..=n).any(|j| (-n..=n).any(|i| self.frosts(x, y, r, i, j).is_some_and(|c| c.2.row().warmth.freezes.is_some() && (room || !c.3))))
     }
     /// How warm it is for something that lies on the floor here.
     pub(crate) fn about(&self, x: f32, y: f32) -> f32 {

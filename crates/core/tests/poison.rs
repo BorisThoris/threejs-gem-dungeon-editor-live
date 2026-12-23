@@ -56,6 +56,8 @@ fn wait(w: &mut World, s: f32) { for _ in 0..(s * 60.) as u32 { step(w); } }
 /// The same with one of them kept where it is put.
 fn keep(w: &mut World, id: u32, (x, y): (f32, f32), s: f32) { for _ in 0..(s * 60.) as u32 { if let Some(m) = w.mobs.iter_mut().find(|m| m.id == id && m.mode != Mode::Dead) { (m.x, m.y) = (x, y); } step(w); } }
 fn mob(w: &World, id: u32) -> &Mob { w.mobs.iter().find(|m| m.id == id).unwrap() }
+/// The dead leave the list after a while, and nobody else does.
+fn dead(w: &World, id: u32) -> bool { w.mobs.iter().find(|m| m.id == id).is_none_or(|m| m.mode == Mode::Dead) }
 fn deep(w: &World, s: Stuff) -> f32 { w.pools.all_of(s) }
 fn saw(w: &World, e: Ev) -> usize { w.events.iter().filter(|x| x.kind == e).count() }
 fn all(w: &World) -> f32 { w.mobs.iter().map(ether::weight).sum::<f32>() + w.loose().1 + w.player.ether }
@@ -94,8 +96,8 @@ fn a_little_wears_off_and_a_lot_kills_and_neither_is_your_deed() {
         w.lab_ill(much);
         let had = all(&w);
         let mut slow = f32::MAX;
-        for _ in 0..60 * 40 { step(&mut w); slow = slow.min(mob(&w, id).body.ill); }
-        assert_eq!(mob(&w, id).mode == Mode::Dead, dies, "{much}");
+        for _ in 0..60 * 40 { step(&mut w); if let Some(m) = w.mobs.iter().find(|m| m.id == id) { slow = slow.min(m.body.ill); } }
+        assert_eq!(dead(&w, id), dies, "{much}");
         assert_eq!((slow, w.stats.kills), (0., 0));
         assert!((all(&w) - had).abs() < 0.01);
         assert!(saw(&w, Ev::Sicken) > 1, "it is seen to be ill");
@@ -151,9 +153,9 @@ fn a_poisoned_rat_is_the_end_of_the_stoat_that_eats_it() {
         let stoat = beast(&mut w, MobKind::Stoat, 10.6, 6.5);
         let had = all(&w);
         let mut ate = false;
-        for _ in 0..60 * 40 { step(&mut w); ate |= mob(&w, rat).mode == Mode::Dead; }
+        for _ in 0..60 * 40 { step(&mut w); ate |= dead(&w, rat); }
         assert!(ate);
-        assert_eq!(mob(&w, stoat).mode == Mode::Dead, much > 0., "{much}: {}", mob(&w, stoat).body.ill);
+        assert_eq!(dead(&w, stoat), much > 0., "{much}");
         assert!((all(&w) - had).abs() < 0.01 && w.stats.kills == 0);
     }
 }
@@ -327,7 +329,7 @@ fn a_jar_broken_over_vermin_is_the_end_of_them() {
     act(&mut w, Weapon::Pistol, false, (9.5, 6.5), -0.15);
     assert!(w.floor.things[i].gone);
     wait(&mut w, 30.);
-    assert!(rats.iter().filter(|r| mob(&w, **r).mode == Mode::Dead).count() >= 2);
+    assert!(rats.iter().filter(|r| dead(&w, **r)).count() >= 2);
 }
 
 // ------------------------------------------------------------ balm

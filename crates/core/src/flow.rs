@@ -113,16 +113,23 @@ fn falls(f: &Floor, shut: &[bool], still: &[usize]) -> Vec<u8> {
     to
 }
 
+/// Doorways that keep in what runs: a wall nobody has broken and a vault nobody has opened are walls.
+fn shuts(d: &Door) -> bool { d.kind != DoorKind::Door && d.open == 0. }
+fn closed(f: &Floor) -> Vec<bool> {
+    let mut on = vec![false; f.tiles.len()];
+    for (x, y) in f.doors.iter().filter(|d| shuts(d)).flat_map(|d| d.tiles()) { on[(y * f.w + x) as usize] = true; }
+    on
+}
+/// For every tile, whether what is spilt there stays there, with nothing lower near by for it to run to.
+pub(crate) fn lies(f: &Floor) -> Vec<bool> { falls(f, &closed(f), &[]).into_iter().map(|to| to == LIES).collect() }
+
 impl World {
     /// Works out which way things run, if anything has changed that has to do with it.
     pub(crate) fn flow_look(&mut self) {
-        let shut = |d: &&Door| d.kind != DoorKind::Door && d.open == 0.;
-        let key = (self.floor.opened.len(), self.floor.doors.iter().filter(shut).count(), self.pools.run.still.len());
+        let key = (self.floor.opened.len(), self.floor.doors.iter().filter(|d| shuts(d)).count(), self.pools.run.still.len());
         if self.pools.run.key == Some(key) { return; }
         let f = &self.floor;
-        // A wall nobody has broken and a vault nobody has opened are walls.
-        let mut closed = vec![false; f.tiles.len()];
-        for (x, y) in f.doors.iter().filter(shut).flat_map(|d| d.tiles()) { closed[(y * f.w + x) as usize] = true; }
+        let closed = closed(f);
         let r = &mut self.pools.run;
         (r.to, r.shut, r.key) = (falls(f, &closed, &r.still), closed, Some(key));
         // Whatever lay against what is gone.

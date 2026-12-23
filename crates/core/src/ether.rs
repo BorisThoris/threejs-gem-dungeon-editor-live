@@ -633,9 +633,10 @@ impl World {
     /// Whether the player could see this tile, asked once a step for each.
     fn seen(&mut self, x: f32, y: f32) -> bool {
         let i = self.floor.idx(x, y);
-        if self.sim.view[i] == 0 { self.sim.view[i] = 1 + clear(&self.floor, self.player.x, self.player.y, x.floor() + 0.5, y.floor() + 0.5, false) as u8; }
+        if self.sim.view[i] == 0 { self.sim.view[i] = 1 + self.sees_tile(x, y) as u8; }
         self.sim.view[i] == 2
     }
+    fn sees_tile(&self, x: f32, y: f32) -> bool { clear(&self.floor, self.player.x, self.player.y, x.floor() + 0.5, y.floor() + 0.5, false) }
 
     // ------------------------------------------------------------ heaps
     #[inline(always)]
@@ -663,12 +664,19 @@ impl World {
             self.say("Your ether is full, and becomes a life.");
         }
     }
+    /// Whether a grain would be taken in, if it can be seen.
+    fn reels(&self, g: &Grain, at: (f32, f32), r: f32) -> bool { !(g.mind == Mind::Reel || g.iron || g.heat > 0.8 || (g.x - at.0).hypot(g.y - at.1) > r || g.worth > self.room() || g.worth <= 0. && !self.salvages(g.stuff)) }
+    /// Whether `reel_in` would find any.
+    pub(crate) fn would_reel(&self, at: (f32, f32), r: f32) -> bool {
+        let seen = |x: f32, y: f32| match self.sim.view.get(self.floor.idx(x, y)) { Some(1) => false, Some(2) => true, _ => self.sees_tile(x, y) };
+        self.grains.iter().any(|g| self.reels(g, at, r) && seen(g.x, g.y))
+    }
     /// Every loose grain within `r` of a place that would be taken in close by sets out from there. Says how many.
     pub(crate) fn reel_in(&mut self, at: (f32, f32), r: f32) -> usize {
         let mut n = 0;
         for k in 0..self.grains.len() {
-            let g = self.grains[k];
-            if g.mind == Mind::Reel || g.iron || g.heat > 0.8 || (g.x - at.0).hypot(g.y - at.1) > r || g.worth > self.room() || g.worth <= 0. && !self.salvages(g.stuff) || !self.seen(g.x, g.y) { continue; }
+            let (gx, gy) = (self.grains[k].x, self.grains[k].y);
+            if !self.reels(&self.grains[k], at, r) || !self.seen(gx, gy) { continue; }
             self.lift(k);
             let g = &mut self.grains[k];
             (g.mind, g.t, g.pinned, g.host) = (Mind::Reel, 0., false, (whim(k) < 0.5) as u32);
@@ -1008,8 +1016,11 @@ impl World {
         self.mobs = mobs;
 
         if self.mobs.iter().filter(|m| m.kind == MobKind::Husk && m.mode != Mode::Dead).count() >= HUSKS_MAX { return; }
-        let Some((x, y)) = self.sim.crowd.iter().find(|c| c.worth >= HUSK_WORTH).map(|c| (c.x, c.y)) else { return };
+        let Some((x, y)) = self.sim.crowd.iter().find(|c| c.worth >= HUSK_WORTH && !self.ends_who_rises(c.x, c.y)).map(|c| (c.x, c.y)) else { return };
         self.sim.crowd.clear();
+        // It is paid for by those who get up, whatever becomes of it, or the same ones could do it for ever.
+        let mut cost = 0.;
+        for g in self.grains.iter_mut().filter(|g| g.mind == Mind::Creep && g.host == 0 && !g.iron && (g.x.floor(), g.y.floor()) == (x.floor(), y.floor())) { cost += g.worth * HUSK_RISES_FOR; g.worth *= 1. - HUSK_RISES_FOR; }
         let (px, py) = (self.player.x, self.player.y);
         let m = self.spawn(MobKind::Husk, x, y);
         // It starts as a blueprint with nobody in it. They climb in.
@@ -1017,10 +1028,13 @@ impl World {
         m.hp = 1;
         m.face = (py - y).atan2(px - x);
         m.set(Mode::Rise);
-        self.events.push(Event { kind: Ev::HuskRise, x, y, h: 0.8, n: 0., cells: 0, mob: Some(MobKind::Husk) });
+        self.events.push(Event { kind: Ev::HuskRise, x, y, h: 0.8, n: cost, cells: 0, mob: Some(MobKind::Husk) });
         self.noise(x, y, noise::HIT, false);
         if !self.sim.told_husk && self.news(x, y) { self.sim.told_husk = true; self.say("You left the pieces. They have found each other."); }
     }
+
+    /// Whether getting up here is the end of whoever does it: on a trap, or in a fire. The pieces lie as they lay, and would try again.
+    fn ends_who_rises(&self, x: f32, y: f32) -> bool { self.hot(x, y) || self.floor.things.iter().any(|t| !t.gone && crate::traps::live(t) && (t.x - x).abs() < 0.6 && (t.y - y).abs() < 0.6) }
 
     // ------------------------------------------------------------ fire
     /// Sets a tile alight, if there is anything there to burn or `fuel` of its own.

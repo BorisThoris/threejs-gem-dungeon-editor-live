@@ -5,16 +5,18 @@
 //! What it cannot promise: `sin`, `atan2` and their like come from the machine's own library, so a tape made in the browser may
 //! part from the same build on a desk, and one from Windows on Linux. Its marks say so if it does.
 
+use crate::craft::Work;
 use crate::data::*;
 use crate::ether::{Body, Grain};
 use crate::state::*;
 use crate::tuning::DT;
+use gem_matter::Stuff;
 use std::fmt::{Debug, Write};
 
 /// Steps between two marks: how finely a tape can say where it parts.
 pub const EVERY: u32 = 60;
 /// Goes up when `sums` counts anything otherwise: marks made by another count say nothing about this one's.
-const COUNT: u32 = 2;
+const COUNT: u32 = 3;
 
 /// How a run began. These are not the same thing: a floor that is come back to is not quite one that was walked down to.
 #[derive(Clone, PartialEq, Debug)]
@@ -25,7 +27,8 @@ impl Start { pub fn world(&self) -> Option<World> { match self { Start::New { se
 
 /// What a menu does to the world, between two steps.
 #[derive(Clone, PartialEq, Debug)]
-pub enum Between { UseItem(usize), Swap(usize, usize), Equip(Weapon), Guess(Vec<(Item, Item)>), FaceCrown, ClimbOut, ContinueCycle }
+pub enum Between { UseItem(usize), Swap(usize, usize), Equip(Weapon), Guess(Vec<(Item, Item)>), FaceCrown, ClimbOut, ContinueCycle, /// What is done at a forge, an anvil or lit coals: `craft::Work`.
+    Mend, Bind(Stuff), Snuff }
 impl Between {
     pub fn on(&self, w: &mut World) {
         match self {
@@ -36,6 +39,9 @@ impl Between {
             Between::FaceCrown => w.face_crown(),
             Between::ClimbOut => w.climb_out(),
             Between::ContinueCycle => w.continue_cycle(),
+            Between::Mend => { let mend = w.bench().and_then(|b| b.jobs.into_iter().map(|j| j.work).find(|k| matches!(k, Work::Mend { .. }))); if let Some(k) = mend { let _ = w.work_bench(k); } }
+            Between::Bind(s) => { let _ = w.work_bench(Work::Bind(*s)); }
+            Between::Snuff => { let _ = w.work_bench(Work::Snuff); }
         }
     }
     fn write(&self, o: &mut String) {
@@ -47,6 +53,9 @@ impl Between {
             Between::FaceCrown => write!(o, "do crown"),
             Between::ClimbOut => write!(o, "do climb"),
             Between::ContinueCycle => write!(o, "do again"),
+            Between::Mend => write!(o, "do mend"),
+            Between::Bind(s) => write!(o, "do bind {s:?}"),
+            Between::Snuff => write!(o, "do snuff"),
         };
     }
     fn read(s: &str) -> Option<Between> {
@@ -60,6 +69,9 @@ impl Between {
             "crown" => Between::FaceCrown,
             "climb" => Between::ClimbOut,
             "again" => Between::ContinueCycle,
+            "mend" => Between::Mend,
+            "bind" => Between::Bind(crate::craft::named(of)?),
+            "snuff" => Between::Snuff,
             _ => return None,
         })
     }
@@ -382,6 +394,8 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             let k = &m.wits;
             h.t(&(k.by, k.want, k.sap));
             h.t(&(k.heard, k.wants));
+            // Only of whoever goes by it, so that a tape from before they searched still holds.
+            if m.blind() { h.t(&k.gropes); }
             h.b(&[k.landed, k.ran, k.icy, k.stiff, k.mixed]);
             h.f(&[k.wore, k.dares_at, k.still_until, k.chill, k.looks_at, k.hungry_at, k.bites_at, k.squeals_at, k.full_until]);
             h.body(&m.body);

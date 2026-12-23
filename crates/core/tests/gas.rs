@@ -376,7 +376,7 @@ fn fumes_make_ill_by_how_much_there_is_of_them() {
 /// All the poison there is, in cells: on the floor, on its way there, in the air and in bodies.
 fn poison(w: &World) -> f32 {
     let floor: f32 = w.pools.cells.iter().map(|c| if c.stuff == Stuff::Venom { c.deep } else { 0. } + c.under.filter(|u| u.0 == Stuff::Venom).map_or(0., |u| u.1)).sum();
-    let drops = w.grains.iter().filter(|g| g.stuff == Stuff::Venom).count() as f32 * tuning::ether::DROP;
+    let drops = w.grains.iter().filter(|g| g.stuff == Stuff::Venom).count() as f32 * tuning::wet::DROP;
     floor + drops + all(w, Stuff::Venom) * HOLDS + w.mobs.iter().map(|m| m.body.ill).sum::<f32>() + w.player.ill
 }
 /// Poison is never made: what goes up is gone from the floor, and what is breathed in is gone from the air.

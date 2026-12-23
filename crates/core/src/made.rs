@@ -116,8 +116,8 @@ impl World {
             if !turn || !self.floor.rooms[self.floor.made[k].room].visited { continue; }
             if kind == ThingKind::Forge {
                 if !t.on { continue; }
-                // Enough water against it, and it is only a heap of iron.
-                if self.lies_about(tx, ty, crate::wet::douses) > DROWNS { self.floor.things[i].on = false; self.steam(tx, ty); if self.news(tx, ty) { self.say("The forge goes out, and takes its time about it."); } continue; }
+                // Enough water against it, and it is only a heap of iron. The clinker there is what water has already spent itself on.
+                if self.lies_about(tx, ty, |s| s == Stuff::Clinker || crate::wet::douses(s)) > DROWNS { self.floor.things[i].on = false; self.steam(tx, ty); if self.news(tx, ty) { self.say("The forge goes out, and takes its time about it."); } continue; }
             }
             let short = l.much - self.lies_about(l.x, l.y, |s| s == l.stuff);
             if short > 0.5 { self.pour(l.stuff, l.x, l.y, short.min(TOPS_UP)); }

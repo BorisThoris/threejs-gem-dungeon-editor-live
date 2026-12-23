@@ -174,6 +174,10 @@ pub mod ether {
     pub const HUSK_WORTH: f32 = 6.;
     pub const HUSKS_MAX: usize = 3;
     pub const HUSK_HP: i32 = 5;
+    /// The share of their ether that getting up costs the pieces that do it: they do it a few times, and then lie.
+    pub const HUSK_RISES_FOR: f32 = 0.3;
+    /// Seconds until one that lies in pieces is no more than its pieces.
+    pub const DEAD_LEAVE: f32 = 10.;
     /// Seconds a rising Husk waits for enough of them to climb in.
     pub const HUSK_GIVES_UP: f32 = 6.;
     /// The share of a body it cannot do without.
@@ -550,6 +554,18 @@ pub mod minds {
     pub const ONE_ARM_SPENT: f32 = 1.05;
     /// How near a blind one must be to know by itself that you are there.
     pub const FEELS: f32 = 0.9;
+    /// What it feels about it while it searches, beyond its own girth; for how long it does that, and how fast, as a share of how
+    /// fast it goes; and how long it pushes at what is in its way.
+    pub const FEELS_ROUND: f32 = 0.6;
+    pub const SEARCHES: f32 = 20.;
+    pub const GROPES: f32 = 0.6;
+    pub const BALKED: f32 = 0.7;
+    /// Whoever keeps within so many tiles can be smelt a little further off with every second, up to so far. How often one that
+    /// cannot see tries the air.
+    pub const SCENT_STAYS: f32 = 1.2;
+    pub const SCENT_GROWS: f32 = 0.25;
+    pub const SCENT_FAR: f32 = 9.;
+    pub const SNIFFS: f32 = 2.5;
     /// Less armour than this is none. How far off one without keeps, how long until it dares, and for how long it does.
     pub const SHORN: f32 = 0.3;
     pub const KEEPS_OFF: f32 = 2.7;
@@ -814,6 +830,21 @@ pub mod lab {
     pub const HEAT_REACH: f32 = 0.2;
 }
 
+/// What is put near the way in of the first floor: see `crate::first`.
+pub mod first {
+    /// Rooms away from the way in; how much of the dead man's suit is left; how far out of the way it may lie, in steps.
+    pub const DOORS: i32 = 2;
+    pub const LEFT_OF_IT: f32 = 0.3;
+    pub const STREWN: f32 = 8.;
+    /// Seconds it lies there once its room has been entered, before the time any plates have begins.
+    pub const WAITS: f32 = 240.;
+}
+/// What is written on the walls: see `crate::scrawl`.
+pub mod scrawl {
+    /// The share of a thing a stuff has to be before anybody would write about it; and more letters than any line has.
+    pub const MATTERS: f32 = 0.12;
+    pub const LONGEST: usize = 110;
+}
 pub mod craft {
     /// Grains of one stuff that can be carried, how many an edge takes, and what mending something bigger does.
     pub const STORE_HOLDS: u16 = 600;
