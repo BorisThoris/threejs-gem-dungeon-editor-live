@@ -34,8 +34,6 @@ pub fn hangs(f: Figure) -> bool { OF.iter().any(|o| o.1 == f) }
 pub fn lift(t: &Thing) -> f32 { if t.kind == ThingKind::Bars { t.t * HIGH } else { 0. } }
 /// Whether fire takes to a thing. Of most it is enough to know what they are.
 pub fn burns(t: &Thing) -> bool { flammable(t.kind) || t.kind == ThingKind::Bars && stuff(t).row().tinder > 0. }
-/// Bars that a flame on a blade does nothing to: the blade itself still might.
-pub(crate) fn fireproof(t: &Thing) -> bool { t.kind == ThingKind::Bars && !burns(t) }
 /// Where a point is from bars: how far out in front of them, and how far to the side.
 fn from(t: &Thing, x: f32, y: f32) -> (f32, f32) { let (o, dx, dy) = (t.out(), x - t.x, y - t.y); (dx * o.0 + dy * o.1, dx * o.1 - dy * o.0) }
 /// Shut in: bars are down, and this is on the wrong side of them.

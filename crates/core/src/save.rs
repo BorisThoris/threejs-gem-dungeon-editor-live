@@ -20,6 +20,7 @@ impl World {
         let _ = write!(o, " taken={} spent={} lost={} kills={} rooms={} seconds={} lore={} books={} charges={} ether={} stolen={}", s.taken, s.spent, s.lives_lost, s.kills, s.rooms, s.seconds, self.sim.lore_seed, self.sim.books_used as u8, self.player.charges, self.player.ether, self.sim.stolen);
         let _ = write!(o, " {}", self.player.gear.to_text());
         let _ = write!(o, " {} {}", self.player.gear.bound.to_text(), self.player.craft.to_text());
+        let _ = write!(o, " owed={}", self.player.owed);
         self.sim.checkpoint = o;
     }
     /// The run as it stood when this floor began. Empty once the run is over: a finished run cannot be resumed.
@@ -35,6 +36,7 @@ impl World {
         let p = &mut w.player;
         (p.lives, p.max_lives, p.gems, p.slots) = (num(s, "lives")?, num(s, "max")?, num(s, "gems")?, num(s, "slots")?);
         if p.lives < 1 || p.slots > 16 { return None; }
+        p.owed = num::<i32>(s, "owed").unwrap_or(0).clamp(0, 9999);
         p.charges = num::<i32>(s, "charges")?.clamp(0, CHARGES_MAX);
         p.ether = num::<f32>(s, "ether").filter(|n| n.is_finite())?.clamp(0., 100.);
         p.oil = num::<f32>(s, "oil").filter(|n| n.is_finite())?.clamp(0., OIL_MAX);
