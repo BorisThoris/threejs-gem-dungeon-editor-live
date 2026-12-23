@@ -37,7 +37,8 @@ pub struct Wits {
     /// The blow it is in the middle of, and whether that has landed.
     pub by: Move, pub(crate) landed: bool,
     /// Where it last heard something, for one that cannot see.
-    pub heard: Option<(f32, f32)>,
+    pub heard: Option<(f32, f32)>, /// And what else it does about that: see `blind`.
+    pub gropes: crate::blind::Gropes,
     /// The most armour it ever had on, 0 to 1.
     pub(crate) wore: f32,
     /// It has run to the others once, and to where; from when it dares to come in again.
@@ -208,11 +209,11 @@ impl World {
         // Elsewhere the timer says how long it reels.
         if matches!(m.mode, Mode::Idle | Mode::Chase) { m.timer = m.timer.max(6.); if m.mode == Mode::Idle { m.set(Mode::Chase); } }
     }
-    /// Blind: to where it last heard something, a blow at whatever is there, and then it stands and listens.
+    /// Blind: to where it last heard something, and a blow at whatever is there. If it hears nothing, it searches.
     pub(crate) fn gropes(&mut self, m: &mut Mob, speed: f32) {
-        let Some(at) = m.wits.heard else { m.face += (self.time * 1.7 + m.id as f32).sin() * DT * 1.8; return };
+        let Some(at) = m.wits.heard else { return self.searches(m, speed * GROPES, 0.3) };
         if (at.0 - m.x).hypot(at.1 - m.y) < m.reaches(m.best()).near * 0.9 {
-            m.wits.heard = None;
+            self.gropes_anew(m);
             m.face = (at.1 - m.y).atan2(at.0 - m.x);
             self.draws_back(m);
         } else if !self.errand(m, at, speed) { m.wits.heard = None; }

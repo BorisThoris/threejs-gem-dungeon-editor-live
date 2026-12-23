@@ -14,6 +14,8 @@ use crate::tuning::{*, building::{DOOR_BLAST, WALL_REACH}};
 pub struct Hidden {
     pub rng: Option<Rng>,
     /// Where bodies may not stand; the same with bars and grates ignored; where the Warden will not go; where sound stops.
+    /// What hangs in the air about the player: see `blind`.
+    pub scent: crate::blind::Scent,
     pub walk: Vec<bool>, pub thru: Vec<bool>, pub shun: Vec<bool>, pub deaf: Vec<bool>,
     pub dirty: bool, pub rev: u32,
     /// To the player; the Warden's own errand; the last loud thing that was not the player; the nest; and a spare for sound.
