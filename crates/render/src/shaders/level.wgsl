@@ -3,7 +3,7 @@ struct In {
     @location(0) pos: vec4f, @location(1) size: vec2f, // w: height of the ground the wall stands on
     @location(3) lift: vec4i, // how much higher each corner is than the rectangle's, in 512ths; the odd ones are of corners that may slip
     @location(4) east: vec4f, @location(5) south: vec4f, // how steeply the ground falls that way at each corner, in one and a halves
-    @location(2) meta_: vec4u, // kind (0 floor, 1 ceiling, 2..5 wall facing east, south, west, north, 6 water), layer, neighbours, spare
+    @location(2) meta_: vec4u, // kind (0 floor, 1 ceiling, 2..5 wall facing east, south, west, north, 6 water), layer, neighbours, of a ceiling: 120 broken open, or 1 to 96 how much is asked of it
 }
 struct Mid {
     @builtin(position) clip: vec4f, @location(0) at: vec3f, @location(1) uv: vec2f,
@@ -92,7 +92,7 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
             else {
                 // Worn rock: big soft hollows and a grain that runs up and down, never blocks in rows.
                 let q = floor(vec2f(dot(m.at, side), m.at.z) * 16.0) / 16.0;
-                n = normalize(facing + side * ((noise(q * vec2f(1.1, 0.5) + 3.0) - 0.5) * 1.1 + (noise(q * vec2f(4.0, 1.3)) - 0.5) * 0.6) + top * ((noise(q * 0.8 + 40.0) - 0.42) * 1.0 + (noise(q * vec2f(2.0, 3.0) + 9.0) - 0.5) * 0.5));
+                n = normalize(facing + side * ((noise4(q * vec2f(1.1, 0.5) + 3.0) - 0.5) * 1.1 + (noise4(q * vec2f(4.0, 1.3)) - 0.5) * 0.6) + top * ((noise4(q * 0.8 + 40.0) - 0.42) * 1.0 + (noise4(q * vec2f(2.0, 3.0) + 9.0) - 0.5) * 0.5));
             }
         }
     }
@@ -129,6 +129,12 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
             if (k > 0.0) { color = mix(color, RIME * ao, 0.55); }
         }
     }
+    // Over a hole in the roof is what the house stands under: rough, and next to black.
+    if (kind == 1u && m.meta_.w == 120u) {
+        let p = floor(m.at.xy * GRAINS);
+        color *= 0.1 + 0.22 * floor(noise(p * 0.17) * 4.0) / 4.0; gloss = 0.0; glow = 0.0;
+        n = normalize(n + vec3f(noise(p * 0.3) - 0.5, noise(p * 0.3 + 9.0) - 0.5, 0.0) * 1.6);
+    }
     color *= ao;
     if (water) {
         let q = floor(m.at.xy * PPU) / PPU * vec2f(2.1, 2.9);
@@ -146,7 +152,7 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
             let p = floor(m.at.xy * 16.0);
             let cut = vec4f(length(vec2f(l, u)), length(vec2f(r, u)), length(vec2f(l, d)), length(vec2f(r, d)));
             let near = min(lap, min(min(select(9.0, cut.x, (by & 16u) != 0u), select(9.0, cut.y, (by & 32u) != 0u)), min(select(9.0, cut.z, (by & 64u) != 0u), select(9.0, cut.w, (by & 128u) != 0u))));
-            let reach = 0.1 + 0.75 * noise(p * 0.09 + 3.0) + 0.12 * (hash(p) - 0.5) + 0.03 * sin(time * 0.8);
+            let reach = 0.1 + 0.75 * noise4(p * 0.09 + 3.0) + 0.12 * (hash(p) - 0.5) + 0.03 * sin(time * 0.8);
             if (near < reach) {
                 let dry = clamp((reach - near) * 3.0, 0.0, 1.0);
                 color = mix(tint(SAND_DARK, blight_at(p / 16.0)).rgb, tint(SAND_LIGHT, blight_at(p / 16.0)).rgb, 0.35 + 0.4 * hash(p)) * mix(0.42, 1.0, floor(dry * 4.0) / 4.0) * ao;
@@ -180,6 +186,11 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
             }
         }
     }
+    // The lens has it: each bay by what is asked of it, with the joints between them dark.
+    if (kind == 1u && m.meta_.w > 0u && m.meta_.w <= 96u) {
+        let k = f32(m.meta_.w) / 96.0;
+        color = to_linear(asked(k)) * select(0.35, 1.0, min(min(l, r), min(u, d)) > 0.04); marked = true; glow = 1.0;
+    }
     if (kind != 1u && !water) {
         // On the floor by where it is, up a wall by what grows at its foot, as high as that is thick.
         var v = grown(m.at.xy, m.at.xy, 0.0, color, ao);
@@ -192,6 +203,12 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
     return o;
 }
 
+/// `ramp` in lens.rs: 0 blue, through green and yellow, 1 red.
+fn asked(k: f32) -> vec3f {
+    var s = array<vec3f, 5>(vec3f(0.14, 0.27, 0.75), vec3f(0.12, 0.67, 0.75), vec3f(0.27, 0.82, 0.31), vec3f(1.0, 0.82, 0.16), vec3f(1.0, 0.16, 0.12));
+    let u = clamp(k, 0.0, 1.0) * 4.0; let i = min(i32(u), 3);
+    return mix(s[i], s[i + 1], u - f32(i));
+}
 const RIME: vec3f = vec3f(0.2, 0.28, 0.34);
 /// In four steps, like everything that lies on stone here.
 fn steps(k: f32, dots: f32) -> f32 { return clamp(floor(clamp(k * 1.6, 0.0, 1.0) * 4.0 + dots) / 4.0, 0.0, 1.0); }
@@ -313,13 +330,15 @@ const GRAINS: f32 = 24.0; // to a tile
 fn pool(c: vec2i) -> vec4f { return textureLoad(ground, clamp(c, vec2i(0), vec2i(i32(CELLS) * MAP - 1)), 0) * vec4f(255.0, 1.0, 1.0, 1.0); }
 fn name_of(stuff: f32, k: i32) -> vec4f { return textureLoad(ground, vec2i(i32(stuff - 0.5) * 3 + k, i32(CELLS) * MAP), 0); }
 
-/// Stripes for what is slick, dots for what carries a charge, a mesh for what sets fire, squares for what eats and bars for what bears a foot.
+/// Stripes for what is slick, broken ones if it carries a charge as well, dots for what carries a charge, a mesh for what sets fire, squares for what eats and bars for what bears a foot.
 fn weave(q: vec2f, how: f32) -> bool {
-    let k = i32(how * 5.0 + 0.5); let p = vec2i(q);
+    let k = i32(how * 255.0 / 36.0 + 0.5); let p = vec2i(q);
     if (k == 1) { return (p.x + p.y) % 6 < 2; }
     if (k == 2) { return p.x % 6 < 2 && (p.y + (p.x / 6 % 2) * 3) % 6 < 2; }
     if (k == 3) { return p.x % 7 < 2 || p.y % 7 < 2; }
     if (k == 5) { return p.y % 6 < 2; }
+    if (k == 6) { return (p.x * p.x + p.y * p.y) % 9 < 3; }
+    if (k == 7) { return (p.x + p.y) % 6 < 2 && p.x % 6 < 4; }
     return k == 4 && (p.x / 4 + p.y / 4) % 2 == 0;
 }
 
@@ -421,7 +440,7 @@ fn earth(m: Mid, face: bool, up: vec2f, over: bool) -> vec3f {
     var kind = own;
     if (!face && !over) {
         // Whose ground a point has is asked a little way off, and never twice the same way: so the border wanders.
-        let off = vec2f(noise(p * 0.11), noise(p * 0.11 + 40.0)) - 0.5 + 0.35 * (vec2f(noise(p * 0.35 + 9.0), noise(p * 0.35 + 70.0)) - 0.5) + 0.2 * (vec2f(hash(p), hash(p + 50.0)) - 0.5);
+        let off = vec2f(noise4(p * 0.11), noise4(p * 0.11 + 40.0)) - 0.5 + 0.35 * (vec2f(noise4(p * 0.35 + 9.0), noise4(p * 0.35 + 70.0)) - 0.5) + 0.2 * (vec2f(hash(p), hash(p + 50.0)) - 0.5);
         let q = (floor(m.uv * 16.0) + 0.5) / 16.0 + off * 1.1;
         let d = vec4f(-q.x, q.x - 1.0, -q.y, q.y - 1.0);
         let most = max(max(d.x, d.y), max(d.z, d.w));
@@ -431,7 +450,7 @@ fn earth(m: Mid, face: bool, up: vec2f, over: bool) -> vec3f {
     let sharp = 1.0 - smoothstep(9.0, 26.0, distance(m.at, g.eye.xyz));
     // The grain of a step goes up its face; how it is coloured is the ground's.
     let fine = mix(0.5, hash(floor(select(at, up, face) * 16.0)), sharp);
-    let blot = noise(p * 0.12); let broad = noise(at * 0.17 + 5.0);
+    let blot = noise4(p * 0.12); let broad = noise4(at * 0.17 + 5.0);
     let tone = clamp(blot * 0.6 + fine * 0.45 - 0.02, 0.0, 1.0);
     let k = floor(tone * 5.0) / 4.0;
     let b = blight_at(m.at.xy);
@@ -441,11 +460,11 @@ fn earth(m: Mid, face: bool, up: vec2f, over: bool) -> vec3f {
         case 3u: { return mix(tint(SAND_DARK, b), tint(SAND_LIGHT, b), 0.35 + 0.65 * k * (0.7 + 0.3 * broad)).rgb; }
         case 4u: {
             // Rock lies in beds that were bent long ago, each as thick as it likes and no two crags alike; cracks run long, and mostly down.
-            let bent = at.y + 4.5 * noise(at * vec2f(0.13, 0.1) + 3.0) + 0.9 * noise(at * 0.55 + 17.0);
-            let lies = bent * 0.9 + 1.3 * noise(vec2f(bent * 0.8, 7.0));
+            let bent = at.y + 4.5 * noise4(at * vec2f(0.13, 0.1) + 3.0) + 0.9 * noise4(at * 0.55 + 17.0);
+            let lies = bent * 0.9 + 1.3 * noise4(vec2f(bent * 0.8, 7.0));
             let bed = select(blot, 0.65 * hash(vec2f(floor(lies), 5.0)) + 0.35 * fract(lies), wall);
-            let runs = vec2f(p.x + 9.0 * noise(p * 0.045 + 60.0), p.y * 0.16);
-            let crack = step(abs(noise(runs * 0.13 + 21.0) - 0.5), 0.028 * sharp);
+            let runs = vec2f(p.x + 9.0 * noise4(p * 0.045 + 60.0), p.y * 0.16);
+            let crack = step(abs(noise4(runs * 0.13 + 21.0) - 0.5), 0.028 * sharp);
             let c = mix(tint(ROCK_DARK, b), tint(ROCK_LIGHT, b), floor((bed * 0.55 + tone * 0.5) * 5.0) / 5.0).rgb * mix(1.0, 0.45, crack);
             return select(mix(c, mix(tint(MEADOW_DARK, b), tint(MEADOW_LIGHT, b), k).rgb, step(0.62, broad * 0.75 + fine * 0.3)), c, wall);
         }

@@ -108,7 +108,7 @@ them is the easy one, and all of them are there from the first run.
   round at double the danger for anyone who does
 - Thirteen items whose names are hidden and whose blessings are not
 - Five delvers, all available from the first run
-- Seventeen deeds, and a seed on every run so you can walk the same dungeon again
+- Twenty-two deeds, and a seed on every run so you can walk the same dungeon again
 - Full gamepad support, key rebinding, captions, and high-contrast marks
 - Verified on a 1280x800 screen for Steam Deck
 
