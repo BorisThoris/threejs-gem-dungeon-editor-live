@@ -69,8 +69,8 @@ fn whoever_stays_put_is_smelt() {
         let mut w = blinded(MobKind::Bonehand, (15.5, 10.5));
         if how == "water" { let i = w.floor.idx(15.5, 10.5); w.floor.tiles[i] = Tile::Water; }
         for n in 0..60 * 25 {
-            // Held where it is, so that it can only be the air that tells it.
-            (w.mobs[0].x, w.mobs[0].y) = (12.5, 9.5);
+            // Held where it is, so that it can only be the air that tells it. (Not where the lab's table was: nothing gets about there.)
+            (w.mobs[0].x, w.mobs[0].y) = (13.5, 9.5);
             if how == "moves" && n % 90 == 0 { put(&mut w, 15.5, if n % 180 == 0 { 10.5 } else { 7.5 }); }
             w.mobs[0].wits.gropes.knew = None;
             if w.mobs[0].mode != Mode::Chase { w.mobs[0].set(Mode::Chase); }
