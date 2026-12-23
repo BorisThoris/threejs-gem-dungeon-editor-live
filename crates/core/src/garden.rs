@@ -1,0 +1,97 @@
+//! What people grew, up in the land: drawn by hand like the rest of it (`land.rs`), a tile to a letter, and laid on whatever ground
+//! there is. Walls follow the lie of it, beds are earth somebody has turned, and what grows in them is a thing like any other:
+//! it is cut, it burns, it falls (`gem_matter::garden`). Flowers of the open are no things but grass (`green`), in drifts.
+
+use crate::building::Weak;
+use crate::land::{HIGHEST, SKY, Soil, dice_for, lumps};
+use crate::map::*;
+use crate::tuning::{building::WALL_STANDS, garden::*};
+use std::f32::consts::FRAC_PI_2;
+
+/// The walled garden by the village. North is up. `#` wall, `x` the same but cracked through, `A` the way in under an arch, `.` path,
+/// `=` a bed with nothing in it now, `'` grass; the rest is `planted`.
+const KITCHEN: [&str; 10] = [
+    "#############",
+    "#t=t=sss=t=t#",
+    "#...........#",
+    "#.cccc.hhhh.#",
+    "#.ccc=.hhhh.#",
+    "#.....w.....x",
+    "#.b=b=.c=cc.#",
+    "#.=b=b.ssss.#",
+    "#'..........#",
+    "######A######",
+];
+/// Where its north-west corner is.
+pub const KITCHEN_AT: (i32, i32) = (74, 60);
+/// The middle of the well, which everybody comes to, and of the way in.
+pub const WELL: (f32, f32) = (KITCHEN_AT.0 as f32 + 6.5, KITCHEN_AT.1 as f32 + 5.5);
+pub const GATE: (f32, f32) = (KITCHEN_AT.0 as f32 + 6.5, KITCHEN_AT.1 as f32 + 9.5);
+
+/// The meadow: its middle and how far it goes each way.
+pub const MEADOW: (f32, f32, f32, f32) = (52., 68., 11., 7.);
+
+/// What a letter stands for, and which way it looks.
+fn planted(c: u8) -> Option<(ThingKind, f32)> {
+    use ThingKind::*;
+    Some(match c { b'c' => (Cabbage, 0.), b'h' => (Herbs, 0.), b's' => (Sunflower, FRAC_PI_2), b'b' => (Beans, 0.), b't' => (Trellis, FRAC_PI_2), b'w' => (Well, FRAC_PI_2), _ => return None })
+}
+/// What people planted or built to grow something by.
+pub fn is_garden(k: ThingKind) -> bool { use ThingKind::*; matches!(k, Apple | Hedge | Cabbage | Herbs | Sunflower | Beans | Trellis | Well) }
+/// Whether one can walk through it.
+pub fn is_low(k: ThingKind) -> bool { use ThingKind::*; matches!(k, Cabbage | Herbs | Sunflower | Beans | Trellis) }
+
+fn tiles() -> impl Iterator<Item = (i32, i32, u8)> { KITCHEN.iter().enumerate().flat_map(|(y, row)| row.bytes().enumerate().map(move |(x, c)| (KITCHEN_AT.0 + x as i32, KITCHEN_AT.1 + y as i32, c))) }
+/// Whether what stands there is a garden's wall, which is of stone wherever it is.
+pub(crate) fn walled(x: i32, y: i32) -> bool { let (a, b) = (x - KITCHEN_AT.0, y - KITCHEN_AT.1); (0..13).contains(&a) && (0..10).contains(&b) }
+
+/// Which flowers stand here, if any do: one kind to a drift, and drifts lie along the hill with plain grass between them. 0 to 1
+/// is how thick they are.
+pub fn drift(seed: u32, x: i32, y: i32) -> Option<(u8, f32)> {
+    let (dx, dy) = ((x as f32 + 0.5 - MEADOW.0) / MEADOW.2, (y as f32 + 0.5 - MEADOW.1) / MEADOW.3);
+    let edge = 1. - dx.hypot(dy) + (lumps(seed ^ 0x3d1, x, y, 4.) - 0.5) * 0.5;
+    if edge <= 0. { return None; }
+    // Long lumps, a little aslant.
+    let (a, b) = (x + y / 2, y * 2 - x / 2);
+    let mut best = (0, 0.);
+    for k in 0..DRIFTS { let v = lumps(seed ^ 0x3e0 ^ k as u32, a, b, 7.); if v > best.1 { best = (k, v); } }
+    let thick = ((best.1 - 0.5) * 4.).min(edge * 3.).clamp(0., 1.);
+    (thick > 0.1).then_some((best.0, thick))
+}
+
+impl Floor {
+    /// Walls, paths and beds, before the ground settles.
+    pub(crate) fn lay_gardens(&mut self) {
+        let mut rng = dice_for("garden");
+        for (x, y, c) in tiles() {
+            let i = (y * self.w + x) as usize;
+            if !self.tiles[i].open() || self.ceil[i] < SKY { continue; }
+            let g = self.ground[i];
+            match c {
+                // A course is gone here and there.
+                b'#' | b'x' => { let top = (g + WALL_H - if c == b'x' { 0.5 } else if rng.chance(0.2) { 0.25 } else { 0. }).min(HIGHEST); self.wall(x, y, g - 0.5, top); }
+                b'A' => { let room = self.room_at[i]; self.plot(x, y, crate::land::Spot::Village, g, g + ARCH_H); (self.over[i], self.room_at[i]) = (g + ARCH_H + 0.5, room); }
+                b'.' | b'w' => self.soil[i] = Soil::Path,
+                b'\'' => self.soil[i] = Soil::Meadow,
+                _ => self.soil[i] = Soil::Bed,
+            }
+        }
+    }
+    /// What grows in them, before anything grows wild.
+    pub(crate) fn plant_gardens(&mut self) {
+        let mut rng = dice_for("beds");
+        for (x, y, c) in tiles() {
+            let Some((kind, face)) = planted(c) else { continue };
+            let i = (y * self.w + x) as usize;
+            if self.tiles[i] != Tile::Floor || self.flags[i] & SOLID != 0 { continue; }
+            // What leans on a wall stands right at it.
+            let (off, turn) = match kind { ThingKind::Trellis => (-0.38, 0.), ThingKind::Well => (0., 0.), ThingKind::Sunflower => (0., rng.unit() - 0.5), _ => (0., rng.unit() * std::f32::consts::TAU) };
+            let room = self.room_at[i].max(0) as usize;
+            self.add_thing(kind, x as f32 + 0.5, y as f32 + 0.5 + off, room).face = face + turn;
+        }
+    }
+    /// Where a garden's wall will not last.
+    pub(crate) fn garden_cracked(&self) -> impl Iterator<Item = Weak> + '_ {
+        tiles().filter(|t| t.2 == b'x').map(|(x, y, _)| { let i = (y * self.w + x) as usize; Weak { x, y, room: self.room_at[i - 1], ground: self.ground[i - 1], left: WALL_STANDS } })
+    }
+}
