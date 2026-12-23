@@ -281,6 +281,9 @@ fn every_kind_of_room_can_be_the_lab() {
 #[test]
 fn every_page_can_be_turned_and_done() {
     let mut w = bare();
+    let mut b = Bench::on(Page::Paint);
+    for to in ["2 tile", "0.06 tile", "0.25 tile"] { assert!(b.set(&mut w, Page::Paint, "brush", to), "{to}"); }
+    assert!(!b.set(&mut w, Page::Paint, "brush", "9 tile") && !b.set(&mut w, Page::Paint, "colour", "red"));
     for page in Page::ALL {
         let mut b = Bench::on(page);
         for row in 0..b.sheet(&w).rows.len() {

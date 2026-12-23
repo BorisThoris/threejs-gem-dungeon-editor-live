@@ -180,7 +180,7 @@ impl Ui {
             y += 17.;
         }
         // The inspector stands under that, and what is said in the middle keeps clear of it.
-        let aside = if ctx.panel.is_some() && !tall { inspect::WIDE + 12. } else { 0. };
+        let aside = ctx.panel.as_ref().filter(|_| !tall).map_or(0., |p| inspect::wide(ctx, p, touch) + 12.);
         self.hud.panel_y = y;
         if let Some(q) = ctx.panel { inspect::draw(ctx, w, pen, q, y, touch); }
 

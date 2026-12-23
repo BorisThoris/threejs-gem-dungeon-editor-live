@@ -67,7 +67,8 @@ impl Bench {
         self.page = page;
         let Some(i) = self.rows().iter().position(|r| *r == row) else { return false };
         self.at[page as usize] = i;
-        (0..400).any(|_| { if self.sheet(w).rows[i].1 == to { return true; } self.turn(w, 1); false })
+        // Some rows go round and some have ends: up first, and then down.
+        [1, -1].into_iter().any(|by| (0..400).any(|_| { if self.sheet(w).rows[i].1 == to { return true; } self.turn(w, by); false }))
     }
 
     fn rows(&self) -> &'static [&'static str] {
@@ -87,6 +88,7 @@ impl Bench {
             Page::Scene => vec![DEEDS[self.deed].into(), Place::ALL[self.place].name(), Load::ALL[self.load].name().into(), (self.slot + 1).to_string()],
         };
         let text = match self.page {
+            Page::Why if w.why().is_none_or(|y| y.lines.is_empty()) => vec!["nothing has happened yet".into()],
             Page::Why => w.why().map_or(vec![], |y| y.lines.iter().rev().skip(self.back).take(ROWS).map(|l| if l.times > 1 { format!("{} (x{})", l.says, l.times) } else { l.says.clone() }).collect()),
             Page::Bank => meets(Stuff::ALL[self.row]),
             Page::Cost => cost(w),

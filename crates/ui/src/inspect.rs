@@ -41,13 +41,16 @@ pub struct Bench { pub held: bool, /// It goes at one part in this many of full 
     pub sheet: Sheet }
 
 const ROW: f32 = 10.;
-pub const WIDE: f32 = 144.;
+const WIDE: f32 = 144.;
 /// By `Lens`.
 const LENSES: [&str; 10] = ["off", "stuff", "part", "heat", "bonds", "worn", "hangs", "charge", "wet", "whose"];
 
-/// A button for a finger, and how many of them stand side by side.
+/// A button for a finger.
 const BUTTON: (f32, f32) = (33., 18.);
-const ACROSS: usize = 4;
+/// How many of them stand side by side: on a low screen as many as keep the panel off the stick, on a narrow one as few as
+/// keep it off the crosshair.
+fn across(ctx: &Ctx, p: &Panel) -> usize { if p.bench.is_some() && ctx.w >= 460. { 5 } else { 4 } }
+pub(crate) fn wide(ctx: &Ctx, p: &Panel, touch: bool) -> f32 { if touch { 12. + across(ctx, p) as f32 * BUTTON.0 } else { WIDE } }
 
 /// A low screen has the lantern close under the panel, and fingers need the room: there the counts of the world only show
 /// while there is nothing else to look at.
@@ -57,18 +60,18 @@ fn tools(p: &Panel) -> &'static [Tool] { if p.bench.is_some() { &Tool::ALL } els
 
 /// Where it goes: down the left side under `y`, or, on a tall screen, in the corner over the strip.
 pub(crate) fn place(ctx: &Ctx, p: &Panel, y: f32, touch: bool) -> R {
-    let foot = if touch { tools(p).len().div_ceil(ACROSS) as f32 * BUTTON.1 } else if p.bench.is_some() { 7. * ROW } else { ROW };
+    let foot = if touch { tools(p).len().div_ceil(across(ctx, p)) as f32 * BUTTON.1 } else if p.bench.is_some() { 7. * ROW } else { ROW };
     let h = 7. * ROW + 15. + foot + if short(ctx, touch) { 0. } else { 2. * ROW + 5. };
     let y = if ctx.w < 460. { ctx.h - strip(ctx.w) - h - if touch { 88. } else { 4. } } else { y };
-    r(6., y, WIDE, h)
+    r(6., y, wide(ctx, p, touch), h)
 }
 /// Where each button is. The last, which does it, takes the room that is left.
 pub(crate) fn buttons(ctx: &Ctx, p: &Panel, y: f32) -> impl Iterator<Item = (Tool, R)> {
-    let b = place(ctx, p, y, true);
+    let (b, n) = (place(ctx, p, y, true), across(ctx, p));
     let all = tools(p);
-    let top = b.bottom() - 5. - all.len().div_ceil(ACROSS) as f32 * BUTTON.1;
+    let top = b.bottom() - 5. - all.len().div_ceil(n) as f32 * BUTTON.1;
     all.iter().enumerate().map(move |(i, t)| {
-        let (x, y) = (b.x + 6. + (i % ACROSS) as f32 * BUTTON.0, top + (i / ACROSS) as f32 * BUTTON.1);
+        let (x, y) = (b.x + 6. + (i % n) as f32 * BUTTON.0, top + (i / n) as f32 * BUTTON.1);
         (*t, r(x, y, if *t == Tool::Do { b.right() - 6. - x } else { BUTTON.0 }, BUTTON.1))
     })
 }
