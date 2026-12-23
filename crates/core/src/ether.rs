@@ -1250,3 +1250,25 @@ impl World {
 
 /// What a creature's grains come to, and those it has eaten.
 pub fn weight(m: &Mob) -> f32 { m.maw.iter().map(|g| g.worth).sum::<f32>() + if m.body.skin.is_empty() { worth(m.figure()) } else { m.body.skin.iter().filter(|s| s.held).map(|s| s.worth).sum() } }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// The colour a place is seen in, whatever else is on it.
+    fn seen(b: &Body, _: &Plan, i: usize) -> [u8; 3] { b.skin[i].rgb }
+    /// Frost was painted over whatever was there, and the blueprint's own colour put back after it: burnt wood came out of the
+    /// cold as good as new, and a bound edge as iron.
+    #[test]
+    fn frost_that_goes_leaves_char_and_tints_alone() {
+        let f = Figure::Ironhand;
+        let (p, mut b) = (plan(f), Body::of(f, true, 0));
+        b.singe(3, 0.8);
+        b.skin[4].rgb = [222, 210, 178];
+        let was: Vec<_> = (0..9).map(|i| seen(&b, p, i)).collect();
+        assert_ne!(was[3], p.slots[3].rgb);
+        for i in 0..9 { b.rime(p, i, true); }
+        assert!((0..9).any(|i| seen(&b, p, i) != was[i]));
+        for i in 0..9 { b.rime(p, i, false); }
+        assert_eq!((0..9).map(|i| seen(&b, p, i)).collect::<Vec<_>>(), was);
+    }
+}
