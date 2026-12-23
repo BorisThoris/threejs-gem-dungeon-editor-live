@@ -17,7 +17,8 @@ fn pin(w: &mut World, s: f32) {
 }
 fn saw(w: &World, e: Ev) -> bool { w.events.iter().any(|x| x.kind == e) }
 fn deep(w: &World, s: Stuff) -> f32 { w.pools.cells.iter().filter(|c| c.stuff == s).map(|c| c.deep).sum() }
-fn iron(w: &World) -> u8 { w.mobs[0].body.skin.iter().filter(|s| s.held && s.stuff == Stuff::Iron).map(|s| s.heat).max().unwrap_or(0) }
+/// Nothing, once he has come apart.
+fn iron(w: &World) -> u8 { w.mobs.iter().take(1).flat_map(|m| &m.body.skin).filter(|s| s.held && s.stuff == Stuff::Iron).map(|s| s.heat).max().unwrap_or(0) }
 fn brittle(w: &World) -> usize { w.mobs[0].body.skin.iter().filter(|s| s.held && s.frail > 0).count() }
 /// A guard who cannot die of it, and has stood in a fire so long.
 fn roasted(secs: f32) -> World {
