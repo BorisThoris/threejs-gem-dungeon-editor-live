@@ -582,14 +582,16 @@ impl World {
     }
 
     /// No walls, no doors, no patience. Slower than a sprint and nothing stops it.
+    /// `v` is how long it has been out, and that does not start again when it has struck.
     fn reaper(&mut self, m: &mut Mob) {
+        m.v += DT;
         let (d, dir) = self.to_player(m);
         m.h = 0.3 + (self.time * 2.).sin() * 0.1;
         if m.mode == Mode::Idle { if m.t > 2. { m.set(Mode::Chase); } return; }
         let back = m.mode == Mode::Away;
         if back && m.t > 3. { m.set(Mode::Chase); }
         if !back { m.face = dir; }
-        let s = if back { -1.5 } else { REAPER_SPEED };
+        let s = if back { -1.5 } else { reaper_speed(m.v) };
         m.x = (m.x + dir.cos() * s * DT).clamp(0.5, self.floor.w as f32 - 0.5);
         m.y = (m.y + dir.sin() * s * DT).clamp(0.5, self.floor.h as f32 - 0.5);
         if !back && d < REAPER_TOUCH { self.emit(Ev::ReaperStrikes, m.x, m.y, 0.); self.hurt("the thing that comes when you stay", m.x, m.y); m.set(Mode::Away); }
