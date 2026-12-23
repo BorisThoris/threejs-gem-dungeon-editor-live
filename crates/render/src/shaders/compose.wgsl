@@ -78,9 +78,8 @@ fn mirrored(p: vec3f, way: vec3f, dots: f32) -> vec3f {
     // The lantern's beam hangs in the dust: a soft cone, streaked where the dust is thicker.
     let way = normalize(ray(at.xy));
     let cone = beam(way) * g.hand_color[0].a;
-    let end = min(away, 11.0);
-    // Too faint for the first of the steps it is drawn in: nothing.
-    if (cone > 0.01 && end * 0.1 * cone * g.hand_color[1].a * 64.0 + bayer(px) >= 1.0) {
+    if (cone > 0.01) {
+        let end = min(away, 11.0);
         var dust = 0.0;
         for (var k = 0; k < 5; k++) {
             let s = (f32(k) + bayer(px)) / 5.0;

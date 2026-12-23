@@ -13,7 +13,6 @@ mod fx;
 mod gpu;
 mod grains;
 mod hands;
-mod lamps;
 mod lens;
 mod level;
 mod look;
@@ -47,7 +46,7 @@ pub struct Renderer {
     title: Option<(Floor, Vec<(f32, f32)>)>, on_title: bool, bytes: Vec<u8>, /// How far the eyes have got used to lamplight.
     used: f32, map_version: Option<u32>, draws: u32, count: u32, cpu_ms: f32, /// What the inspector has bodies and pools coloured by.
     pub lens: Lens, /// Which of `STEPS` the scene is drawn at, and who chooses while the player does not.
-    step: usize, pace: Pace, lamps: lamps::Lamps, /// Seconds the program itself worked on the last frame, where the shell can tell.
+    step: usize, pace: Pace, /// Seconds the program itself worked on the last frame, where the shell can tell.
     pub work: f32,
 }
 
@@ -94,7 +93,7 @@ impl Renderer {
             gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, atlas, level: Level::default(), marks: Default::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), pools: Pools::default(),
             ether, hands: Hands::default(), cam: Camera::default(), grade: look::grade(Biome::Stone), time: 0., title: None, on_title: false,
             bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., lens: Default::default(),
-            step: 0, lamps: Default::default(), pace: Pace::new(STEPS.len() - 1), work: 0.,
+            step: 0, pace: Pace::new(STEPS.len() - 1), work: 0.,
         };
         r.offscreen();
         Ok(r)
@@ -206,7 +205,6 @@ impl Renderer {
         self.pools.frame(&self.gpu, world, self.lens, dt);
         self.scene.note(events);
         self.scene.build(&Shot { floor, world, level: &self.level, cam: &self.cam, pools: &self.pools, time, dt, alpha, even: !settings.flashes, still: settings.calm }, &self.gpu, &self.atlas, &mut self.fx, &mut self.grains);
-        self.lamps.trim(&mut self.scene.glows, &self.level, &self.cam, world);
         if let Some(w) = world { self.hands.hold(w, events, &self.cam, &mut self.grains, (sw as f32, sh as f32), time, dt, settings.bob); } else { self.hands.grips.clear(); }
         self.grains.end(&self.gpu, &self.cam);
         self.fx.draw(&mut self.scene.marks, &self.cam);
