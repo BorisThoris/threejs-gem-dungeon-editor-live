@@ -5,8 +5,8 @@
 use crate::handbook::{fact, name, says};
 use crate::satchel::heading;
 use gem_core::appetite::{APPETITES, Does, Food};
-use gem_core::codex::{Done, Makeup, Place, Trait, apart, makeup};
-use gem_core::ether::figure;
+use gem_core::codex::{Done, Makeup, Place, Trait, concerns, makeup};
+use gem_core::ether::{figure, parts};
 use gem_core::land::Spot;
 use gem_core::learn::Learnt;
 use gem_core::made::Made;
@@ -54,7 +54,7 @@ fn stuff(s: Stuff, l: &Learnt) -> Page {
 
     let mut does: Vec<String> = says(s).into_iter().filter(|t| l.knows(s, t.0)).map(|t| t.1).collect();
     let mut more = Trait::ALL.into_iter().any(|t| t.shows(s) && !l.knows(s, t));
-    for (i, (a, b, _)) in MEETINGS.iter().enumerate().filter(|(_, m)| m.0 == s || m.1 == s) { if l.met.contains(&(*a, *b)) { does.push(fact(i)); } else { more = true; } }
+    for (i, (a, b, _)) in MEETINGS.iter().enumerate().filter(|(_, m)| concerns(s, m)) { if !l.met.contains(&(*a, *b)) { more = true; } else if s == *a || s == *b { does.push(fact(i)); } else { does.push(heading(&format!("{} leaves it on {}.", name(*a), name(*b)))); } }
     let wants = |how: Does| list(&APPETITES.iter().filter(|a| a.does == how && of(a.food) == Some(s) && l.ate.contains(&(a.who, a.food))).map(|a| format!("the {}", beast(a.who))).fold(vec![], |mut v, w| { if !v.contains(&w) { v.push(w); } v }));
     let eaten = [(Does::Eats, "is after it"), (Does::Carries, "carries it off")].map(|(how, what)| { let w = wants(how); if w.is_empty() { w } else { heading_the(&format!("{w} {}.", if w.contains(" and ") { what.replace("is ", "are ").replace("carries", "carry") } else { what.into() })) } });
     Page { says: vec![found, together(&whose), does.join(" "), together(&eaten)], more }
@@ -90,7 +90,7 @@ fn creature(k: MobKind, l: &Learnt) -> Page {
     if l.did(k, Done::Clad) { looks.push(format!("Some still wear {}.", stuffs(&m.wears))); } else if !m.wears.is_empty() { looks.push(format!("It wears {}.", stuffs(&m.wears))); }
     if !m.holds.is_empty() { looks.push(format!("What it holds is {}.", stuffs(&m.holds))); }
     let mut inside = vec![];
-    if l.did(k, Done::Struck) && apart(k) { inside.push(match a.bleeds { _ if a.drinks => "It is made of whatever it crossed last, and that runs in it.".into(), Some(s) => format!("What runs in it is {}.", name(s)), None => "Nothing runs in it.".into() }); }
+    if l.did(k, Done::Struck) && parts(k) { inside.push(match a.bleeds { _ if a.drinks => "It is made of whatever it crossed last, and that runs in it.".into(), Some(s) => format!("What runs in it is {}.", name(s)), None => "Nothing runs in it.".into() }); }
     if l.did(k, Done::Struck) && a.hard { inside.push("It is as hard inside as out.".into()); }
     if l.did(k, Done::Cut) {
         if let Some(s) = a.mends { inside.push(format!("It mends itself with loose {}.", name(s))); }
@@ -110,7 +110,7 @@ fn creature(k: MobKind, l: &Learnt) -> Page {
         if !on.is_empty() { eats.push(format!("{what} {}.", list(&on))); }
     }
     for r in APPETITES.iter().filter(|r| r.food == Food::Beast(k) && l.ate.contains(&(r.who, r.food))) { eats.push(format!("The {} hunts it.", beast(r.who))); }
-    let more = apart(k) && (!l.did(k, Done::Struck) || !l.did(k, Done::Killed) || a.organs.iter().any(|o| !lost(o.can))) || APPETITES.iter().any(|r| (r.who == k || r.food == Food::Beast(k)) && !l.ate.contains(&(r.who, r.food)));
+    let more = parts(k) && (!l.did(k, Done::Struck) || !l.did(k, Done::Killed) || a.organs.iter().any(|o| !lost(o.can))) || APPETITES.iter().any(|r| (r.who == k || r.food == Food::Beast(k)) && !l.ate.contains(&(r.who, r.food)));
     Page { says: vec![looks.join(" "), inside.join(" "), can.join(" "), eats.join(" ")], more }
 }
 fn of_food(f: Food) -> String { of(f).map_or(String::new(), |s| name(s).into()) }
@@ -135,7 +135,8 @@ mod tests {
                 if k.of(s) { l.did.push((s, k)); }
                 for (_, w) in all.iter().filter(|a| a.0 == k) { assert!(text(t, &l).contains(w.as_str()), "{s:?}: {w}"); }
             }
-            for (i, (a, b, _)) in MEETINGS.iter().enumerate().filter(|(_, m)| m.0 == s || m.1 == s) {
+            for (i, (a, b, _)) in MEETINGS.iter().enumerate().filter(|(_, m)| concerns(s, m)) {
+                let fact = |i| if s == *a || s == *b { fact(i) } else { format!("leaves it on {}.", name(*b)) };
                 assert!(t.page(&l).more && !text(t, &l).contains(&fact(i)), "{s:?} gives it away");
                 l.met.push((*a, *b));
                 assert!(text(t, &l).contains(&fact(i)), "{s:?}");

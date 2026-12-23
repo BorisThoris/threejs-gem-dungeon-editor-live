@@ -5,7 +5,7 @@
 
 use crate::land::Spot;
 use crate::appetite::{APPETITES, Food};
-use crate::ether::{Body, Cut, Mind, dressed, figure, flammable};
+use crate::ether::{Body, Cut, Mind, dressed, figure, parts, takes_fire};
 use crate::learn::{Learnt, word};
 use crate::inspect::What;
 use crate::made::Made;
@@ -26,8 +26,8 @@ pub enum Trait { /// What it does to an edge, and whether a ball does better.
     Melts, Freezes, /// What it does where it grows: to a step, to the dark, and to what lies in it.
     Hushes, Shines, Stills, /// It gives way at once to a blow that is heavy enough, and makes an edge of its own.
     Cracks, Hones }
-/// Whether there is more to a creature than its outside: it can lose something by it, or something runs in it. Its anatomy says so.
-pub fn apart(k: MobKind) -> bool { let a = anatomy(figure(k)); !a.organs.is_empty() || a.bleeds.is_some() || a.hard }
+/// The rows of `MEETINGS` a page has something to say about: what the stuff is in, and what leaves it behind.
+pub fn concerns(s: Stuff, row: &(Stuff, Stuff, Meet)) -> bool { row.0 == s || row.1 == s || matches!(row.2, Meet::Set(_)) && s == crate::tuning::flow::CRUST }
 impl Trait {
     pub const ALL: [Trait; 13] = { use Trait::*; [Blade, Ball, Fire, Sears, Carries, Slick, Melts, Freezes, Hushes, Shines, Stills, Cracks, Hones] };
     /// Whether there is anything of the kind to say of a stuff.
@@ -45,7 +45,7 @@ impl Trait {
     /// struck, unless it is what shatters. A page does not hold out for what nobody can see.
     pub fn shows(self, s: Stuff) -> bool {
         static BODIES: std::sync::OnceLock<Vec<bool>> = std::sync::OnceLock::new();
-        let made = || { let mut v = vec![false; Stuff::ALL.len()]; for k in MOBS.into_iter().filter(|k| apart(*k)) { for p in &plan(figure(k)).slots { v[p.stuff as usize] = true; } } v };
+        let made = || { let mut v = vec![false; Stuff::ALL.len()]; for k in MOBS.into_iter().filter(|k| parts(*k)) { for p in &plan(figure(k)).slots { v[p.stuff as usize] = true; } } v };
         self.of(s) && match self {
             Trait::Cracks => BODIES.get_or_init(made)[s as usize],
             Trait::Blade | Trait::Ball => s.row().flow.is_none() || s.row().warmth.melts.is_some(),
@@ -258,9 +258,9 @@ impl World {
         // A blow asks less of an eye than a look does: who stands in its way is meant, though the line may go by an elbow.
         let far = l.as_ref().map_or(f32::MAX, |l| l.far);
         let on = l.as_ref().and_then(|l| if let What::Mob(id) = l.what { self.mobs.iter().find(|m| m.id == id && self.beside(m.x, m.y)) } else { None }).or_else(|| self.codex_aimed(far));
-        if let Some(m) = on.filter(|m| m.mode != Mode::Dead && apart(m.kind)) {
+        if let Some(m) = on.filter(|m| m.mode != Mode::Dead && parts(m.kind)) {
             let (slots, held) = (&plan(m.figure()).slots, |i: usize| m.body.skin.is_empty() || m.body.skin[i].held);
-// What it is made of now, which need not be what it was made of.
+            // What it is made of now, which need not be what it was made of.
             let some = |is: &dyn Fn(&gem_matter::Slot, Stuff) -> bool| slots.iter().enumerate().map(|(i, s)| (i, s, m.body.skin.get(i).map_or(s.stuff, |k| k.stuff))).find(|(i, s, of)| is(s, *of) && held(*i)).map(|k| k.2);
             let eats = Stuff::ALL.into_iter().filter(|what| bank::MEETINGS.iter().any(|m| m.1 == *what && m.2 == Meet::Eat)).find_map(|what| { some(&|s, of| s.worn && of == what)?; Some(Would::Eats { by: self.codex_eats(what, m.x, m.y)?, what }) });
             out.extend(eats);
@@ -273,7 +273,7 @@ impl World {
         match l.what {
             What::Prop(i) => {
                 let t = &self.floor.things[i];
-                if lit && l.stuff.row().tinder > 0. && flammable(t.kind) && !self.doused_at(t.x, t.y) { out.push(Would::Takes(l.stuff)); }
+                if lit && l.stuff.row().tinder > 0. && takes_fire(t) && !self.doused_at(t.x, t.y) { out.push(Would::Takes(l.stuff)); }
                 // What keeps its secret keeps it until something runs out of it.
                 if (plain(t) || self.prop(i).is_some_and(|p| p.hole != (0., 0.))) && l.deep > 0. && let Some(s) = crate::props::holds(t) { out.push(Would::Holds(s)); }
             }

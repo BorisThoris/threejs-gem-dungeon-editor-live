@@ -27,6 +27,8 @@ fn show(w: &mut World, l: &mut Learnt, s: Stuff, t: Trait) {
         (Trait::Fire, Stuff::Creeper | Stuff::Fungus) => { w.lab_light(9.5, 6.5); wait(w, l, 1.5); }
         // Whatever it is, as loose grains in a fire.
         (Trait::Fire, _) => {
+            // There is no room for any in the bag, or it would go there.
+            w.lab_store(s, 9999);
             for k in 0..40 { lay(w, s, 9.3 + k as f32 * 0.01, 6.5, 0.); }
             wait(w, l, 1.);
             assert!(!l.knows(s, t), "{s:?} has not been near a fire");
@@ -45,10 +47,10 @@ fn show(w: &mut World, l: &mut Learnt, s: Stuff, t: Trait) {
         (Trait::Freezes, _) => { w.lab_wisp(9.5, 6.5); wait(w, l, 6.); }
         (Trait::Melts, _) => { w.lab_light(9.5, 5.5); wait(w, l, 15.); }
         // Something it does not grow on, or it would be gone before it had lain.
-        (Trait::Stills, _) => { for k in 0..60 { lay(w, Stuff::Stone, 9.4 + k as f32 * 0.003, 6.5, 0.); } wait(w, l, 4.); }
+        (Trait::Stills, _) => { w.lab_store(Stuff::Stone, 9999); for k in 0..60 { lay(w, Stuff::Stone, 9.4 + k as f32 * 0.003, 6.5, 0.); } wait(w, l, 4.); }
         (Trait::Shines, _) => wait(w, l, 1.),
         (Trait::Cracks, _) => {
-            let who = MOBS.into_iter().filter(|k| codex::apart(*k)).max_by_key(|k| gem_matter::plan(ether::figure(*k)).slots.iter().filter(|p| p.stuff == s).count()).unwrap();
+            let who = MOBS.into_iter().filter(|k| ether::parts(*k)).max_by_key(|k| gem_matter::plan(ether::figure(*k)).slots.iter().filter(|p| p.stuff == s).count()).unwrap();
             w.lab_beast(who, 9.5, 6.5);
             let m = w.mobs.last_mut().unwrap();
             m.set(Mode::Stagger);
@@ -397,18 +399,20 @@ fn it_does_not_tell_who_is_out_of_sight() {
     }
 }
 
-/// Whoever is new to the dungeon is in the book by being there: nobody has to be entered. The rules and the book agree on who
-/// comes apart, everybody has a page to fill, and nobody is made of nothing.
+/// Names every variant there is: a new one does not compile until it stands here, and then has to have a page.
+macro_rules! all { ($of:ident: $($k:ident)*) => { { let _asks = |k: $of| match k { $($of::$k => (),)* }; [$($of::$k),*] } } }
+/// Whoever is new to the dungeon is in the book by being there.
 #[test]
-fn everybody_there_is_has_a_page() {
+fn everybody_and_everything_there_is_has_a_page() {
     let all = Learnt::everything();
-    for k in MOBS {
-        assert_eq!(codex::apart(k), ether::parts(k), "{k:?}: its anatomy says one thing, and the rules another");
-        assert!(all.did(k, Done::Seen) && !makeup(k, false).of.is_empty(), "{k:?}");
+    for k in all!(MobKind: Warden Harrier Bonehand Rat Moth Bats Toad Cutpurse Sentry Keeper Reaper Crown Wisp Husk Louse Stoat Golem Clockwork Slime Gob) {
+        assert!(MOBS.contains(&k) && all.did(k, Done::Seen) && !makeup(k, false).of.is_empty(), "{k:?}");
         for o in gem_matter::anatomy(ether::figure(k)).organs { assert!(all.lost.contains(&(k, o.can)), "{k:?} {:?}", o.can); }
     }
-    // Every blow on anything that has a blueprint goes the one way, so what it is made of is seen whoever put it there.
-    for s in Stuff::ALL { assert!(all.stuffs.contains(&s) && Trait::ALL.into_iter().any(|t| t.shows(s)), "{s:?} does nothing that can be seen"); }
+    for s in all!(Stuff: Bone Iron Flesh Cloth Wood Stone Gold Gem Ember Ether Ash Water Blood Oil Tallow Slag Bile Ice Creeper Fungus Clinker) {
+        assert!(all.stuffs.contains(&s), "{s:?}");
+        assert!(Trait::ALL.into_iter().any(|t| t.shows(s)) || gem_matter::bank::MEETINGS.iter().any(|m| codex::concerns(s, m)), "{s:?} does nothing that can be seen");
+    }
 }
 
 /// The last of them is one of them: what is found out in a real fight with it goes on its page by the same marks.
