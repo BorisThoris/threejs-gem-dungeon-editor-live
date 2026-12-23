@@ -15,17 +15,16 @@ macro_rules! kept {
     ($($(#[$m:meta])* $f:ident $file:literal)+) => {
         /// Every figure that is a sheet, and the name of its file. The first is the lab's.
         pub const KEPT: &[(Figure, &str)] = &[$((Figure::$f, $file)),+];
-        /// The sheet of a figure that has one.
-        pub fn of(f: Figure) -> Option<&'static Sheet> {
+        /// The sheet of a figure that has one, as its file has it.
+        #[inline]
+        pub(crate) fn file(f: Figure) -> Option<&'static Sheet> {
             match f {
-                Figure::Draft => Some(draft()),
-                $(Figure::$f => { static IT: OnceLock<Sheet> = OnceLock::new(); Some(IT.get_or_init(|| written($file, include_str!(concat!("../sheets/", $file, ".txt"))))) })+
+                $(Figure::$f => { static IT: OnceLock<Sheet> = OnceLock::new(); Some(IT.get_or_init(|| filed(f, $file, include_str!(concat!("../sheets/", $file, ".txt"))))) })+
                 _ => None,
             }
         }
     };
 }
-#[allow(unreachable_patterns)]
 mod list {
     use super::*;
     // Whatever is new goes at the end, on a line of its own.
@@ -34,15 +33,20 @@ mod list {
         Wick "wick"
     }
 }
-pub use list::{KEPT, of};
-fn written(file: &str, text: &str) -> Sheet { Sheet::read(text).unwrap_or_else(|e| panic!("sheets/{file}.txt, {e}")) }
+pub use list::KEPT;
+pub(crate) use list::file;
+/// The sheet of a figure that has one.
+#[inline]
+pub fn of(f: Figure) -> Option<&'static Sheet> { shown().filter(|_| f == Figure::Draft).or_else(|| file(f)) }
+/// Its body is not built with it: that is done with everybody else's, a breath at a time.
+fn filed(f: Figure, file: &str, text: &str) -> Sheet { Sheet { file: Some(f), ..Sheet::parse(text).unwrap_or_else(|e| panic!("sheets/{file}.txt, {e}")) } }
 /// What the draft is before anybody has changed it.
 pub const DRAFT: &str = include_str!("../sheets/draft.txt");
 
 thread_local! { static NOW: Cell<Option<&'static Sheet>> = const { Cell::new(None) }; }
 /// The draft of whichever world is being run or drawn: it says so itself, each time.
 pub fn show(s: Option<&'static Sheet>) { NOW.set(s); }
-fn draft() -> &'static Sheet { static FIRST: OnceLock<Sheet> = OnceLock::new(); NOW.get().unwrap_or_else(|| FIRST.get_or_init(|| written("draft", DRAFT))) }
+pub(crate) fn shown() -> Option<&'static Sheet> { NOW.get() }
 /// Whose shape and moves a figure has: its own, for all that are not sheets.
 #[inline]
 pub fn like(f: Figure) -> Figure { of(f).map_or(f, |s| s.like) }
@@ -68,7 +72,8 @@ pub struct Sheet {
     pub chills: Option<f32>,
     /// Lines that are the rules' business: which line, the word, and what is said.
     pub rules: Vec<(usize, String, String)>,
-    made: OnceLock<Blueprint>, store: [OnceLock<Box<dyn Any + Send + Sync>>; 9],
+    /// Whose file it is out of, if it is out of one. Any other has its body with it.
+    file: Option<Figure>, made: OnceLock<Blueprint>, store: [OnceLock<Box<dyn Any + Send + Sync>>; 9],
 }
 /// Words that `gem_core` reads.
 pub const RULES: [&str; 15] = ["name", "who", "hp", "speed", "slow", "reach", "flinch", "stride", "voice", "sleeps", "splits", "homes", "most", "worth", "wide"];
@@ -96,12 +101,18 @@ fn usual(c: Can) -> (f32, f32) { match c { Can::See | Can::Strike => (0.25, 0.7)
 impl Sheet {
     /// What a text says, or which line of it cannot be and what was wanted there.
     pub fn read(text: &str) -> Result<Sheet, String> {
+        let s = Sheet::parse(text)?;
+        let b = crate::slow::now(s.build())?;
+        Ok(Sheet { made: OnceLock::from(b), ..s })
+    }
+    /// Everything but the body.
+    fn parse(text: &str) -> Result<Sheet, String> {
         let lines = || text.lines().enumerate().map(|(i, l)| (i + 1, l.split('#').next().unwrap_or("").split_whitespace().collect::<Vec<_>>())).filter(|l| !l.1.is_empty());
         let like = lines().find(|l| l.1[0] == "like").ok_or("line 1: it has to be `like` some figure")?;
         let base = like.1.get(1).and_then(|w| figure(w)).filter(|f| !KEPT.iter().any(|k| k.0 == *f)).ok_or(format!("line {}: a figure that is drawn, as `like Bonehand`", like.0))?;
         let was = anatomy(base);
         let mut organs: Vec<Organ> = was.organs.to_vec();
-        let mut s = Sheet { text: text.into(), like: base, size: 1., strokes: vec![], anatomy: Anatomy { organs: &[], ..*was }, chills: None, rules: vec![], made: OnceLock::new(), store: [const { OnceLock::new() }; 9] };
+        let mut s = Sheet { text: text.into(), like: base, size: 1., strokes: vec![], anatomy: Anatomy { organs: &[], ..*was }, chills: None, rules: vec![], file: None, made: OnceLock::new(), store: [const { OnceLock::new() }; 9] };
         for (i, w) in lines() {
             let mut one = || -> Result<(), String> {
                 let of = |w: Option<&&str>| w.and_then(|w| stuff(w)).ok_or("a stuff of the bank".to_string());
@@ -151,26 +162,25 @@ impl Sheet {
         if s.anatomy.bleeds.is_some_and(|b| b.written().flow.is_none()) { return Err("what it bleeds has to run".into()); }
         if s.anatomy.runs_on > 0. && s.anatomy.bleeds.is_none() { return Err("it has `fuel`, so it has to bleed something".into()); }
         s.anatomy.organs = organs.leak();
-        s.made = OnceLock::from(s.build()?);
         Ok(s)
     }
-    pub(crate) fn blueprint(&self) -> &Blueprint { self.made.get().expect("built when it was read") }
+    pub(crate) fn blueprint(&self) -> &Blueprint { match self.file { Some(f) => crate::kept(f), None => self.made.get().expect("built when it was read") } }
     /// What some other crate has worked out from this sheet, once: `n` is a drawer of its own for each kind of thing.
     pub fn keep<T: Any + Send + Sync>(&'static self, n: usize, make: impl FnOnce() -> T) -> &'static T { self.store[n].get_or_init(|| Box::new(make())).downcast_ref().expect("a drawer for each") }
     /// Where each of its grains is while it stands still: the places that lines name.
     pub fn spots(&self) -> Vec<V> { let mut p = vec![]; grain::at_rest(crate::made(self.like), self.like, &mut p); self.blueprint().plan.slots.iter().map(|s| p[s.part as usize].put(s.at * (1. / self.size))).collect() }
 
-    fn build(&self) -> Result<Blueprint, String> {
+    pub(crate) async fn build(&self) -> Result<Blueprint, String> {
         let base = crate::made(self.like);
         let mut parts: Vec<Part> = vec![];
         grain::at_rest(base, self.like, &mut parts);
         let gap = base.plan.grain * grain::SPACING;
         let mut b = Clay { slots: base.plan.slots.clone(), spots: vec![], plate: plates(&base.plan), gap, near: Some(base.plan.near.clone()) };
         b.spots = b.slots.iter().map(|s| parts[s.part as usize].put(s.at)).collect();
-        for (i, k) in &self.strokes { b.stroke(k, &parts).map_err(|e| format!("line {i}: {e}"))?; if b.slots.len() > MOST { return Err(format!("line {i}: that is {} grains, and {MOST} is the most", b.slots.len())); } }
+        for (i, k) in &self.strokes { crate::slow::breath().await; b.stroke(k, &parts).map_err(|e| format!("line {i}: {e}"))?; if b.slots.len() > MOST { return Err(format!("line {i}: that is {} grains, and {MOST} is the most", b.slots.len())); } }
         if !b.slots.iter().any(|s| s.zone == Zone::Heart) { return Err("it has no heart left".into()); }
         for o in self.anatomy.organs { for z in o.of { if !b.slots.iter().any(|s| s.zone == *z) { return Err(format!("it is to {} with its {z:?}, and has none", o.can.name())); } } }
-        let near = match b.near.take() { Some(n) => n, None => { let n = grain::neighbours(&b.spots, &b.plate, gap); one_piece(&b.spots, &n)?; n } };
+        let near = match b.near.take() { Some(n) => n, None => { let n = grain::neighbours(&b.spots, &b.plate, gap).await; one_piece(&b.spots, &n)?; n } };
         let mut plan = crate::Plan { slots: b.slots, parts: base.plan.parts, size: base.plan.size, grain: base.plan.grain, flame: None, near };
         let fire = |s: &&Slot| s.stuff == Stuff::Ember && s.glow > 200;
         plan.flame = plan.slots.iter().filter(fire).map(|s| s.part).max_by_key(|p| (plan.slots.iter().filter(fire).filter(|s| s.part == *p).count(), std::cmp::Reverse(*p))).map(|p| { let of: Vec<V> = plan.slots.iter().filter(fire).filter(|s| s.part == p).map(|s| s.at).collect(); (p, of.iter().fold(V::default(), |a, s| a + *s) * (self.size / of.len() as f32)) });
@@ -307,6 +317,19 @@ mod tests {
         assert_eq!(files, names, "a file without a name in `kept!`, or the other way round");
         for (f, _) in KEPT { assert!(of(*f).is_some() && plan(*f).slots.len() > 100); }
     }
+    /// It is put on the shelf with all the others, in as small steps as they are.
+    #[test]
+    fn a_kept_one_is_made_a_breath_at_a_time() {
+        for (f, _) in KEPT {
+            let _ = plan(like(*f));
+            let mut work = crate::slow::Slow::new(grain::blueprint(*f));
+            let (mut n, mut most) = (1, 0f32);
+            let b = loop { let from = std::time::Instant::now(); let b = work.step(); most = most.max(from.elapsed().as_secs_f32() * 1000.); if let Some(b) = b { break b; } n += 1; };
+            println!("{f:?}: {n} breaths, the longest {most:.2} ms");
+            assert!(n > 3, "{f:?} in {n}");
+            assert!(b.plan.slots == plan(*f).slots && b.plan.near == plan(*f).near);
+        }
+    }
     #[test]
     fn a_sheet_that_says_nothing_is_the_figure_it_is_like() {
         let (s, was) = (made(""), plan(Figure::Bonehand));
@@ -383,9 +406,9 @@ mod tests {
         for k in 0..n { let said = done.recv_timeout(std::time::Duration::from_secs(60)).unwrap_or_else(|_| panic!("number {k} is still being read")); println!("{k}: {said:?}"); }
         // As many in one place as there are seats, and not one left to hang the rest by.
         let spots: Vec<V> = (0..7).map(|_| V::default()).chain([V(9., 0., 0.)]).collect();
-        let near = grain::neighbours(&spots, &[0, 0, 0, 0, 0, 0, 0, 1], 0.05);
+        let near = crate::slow::now(grain::neighbours(&spots, &[0, 0, 0, 0, 0, 0, 0, 1], 0.05));
         assert_eq!(near.len(), 8);
-        let near = grain::neighbours(&spots, &[1; 8], 0.05);
+        let near = crate::slow::now(grain::neighbours(&spots, &[1; 8], 0.05));
         assert!(one_piece(&spots, &near).is_err());
     }
     #[test]
