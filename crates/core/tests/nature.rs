@@ -168,10 +168,10 @@ fn there_is_as_much_of_everything_as_there_was() {
         ("mob Rat", [3.10, 4.72, 5.55], 0.08), ("mob Louse", [1.86, 3.21, 1.11], 0.25), ("thing Gem", [8.95, 11.04, 12.97], 0.03), ("thing Barrel", [19.2, 21.5, 24.6], 0.08),
     ];
     let by: Vec<_> = each(400, |s, d| tally(&opened(s, d))).iter().map(|a| mean(a)).collect();
-    for (k, were, within) in WERE { for d in 0..3 {
+    for (k, were, within) in WERE { for (d, was) in were.into_iter().enumerate() {
         let is = by[d].get(k).copied().unwrap_or(0.);
-        println!("{k:14} depth {}: {is:.3}, and was {:.3}", d + 1, were[d]);
-        assert!((is / were[d] - 1.).abs() < within, "{k} at depth {}: {is:.3}, and was {}", d + 1, were[d]);
+        println!("{k:14} depth {}: {is:.3}, and was {was:.3}", d + 1);
+        assert!((is / was - 1.).abs() < within, "{k} at depth {}: {is:.3}, and was {was}", d + 1);
     } }
     // Over all three there are enough of them to be stricter.
     let made: f64 = by.iter().map(|b| b["made"]).sum();
