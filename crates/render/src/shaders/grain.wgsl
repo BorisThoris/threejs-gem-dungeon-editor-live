@@ -221,6 +221,12 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
     let lean = min(1.18 / max(abs(dot(n, normalize(p - g.eye.xyz))), 0.5), 1.7);
     // From afar a trunk keeps more of its grains than its leaves do, and each is less wide.
     let stem = select(1.0, 1.0 - f32((flags >> 4u) & 15u) / 30.0, !thin && ((s.y >> 16u) & 0x7fffu) == 0u);
+    // A leaf or a twig that hangs before the eye does not fill it: it dwindles as it comes near, and one looks past it.
+    if (thin && (flags & 4u) == 0u) {
+        let near = smoothstep(0.4, 1.0, distance(p, g.eye.xyz));
+        if (near <= 0.0) { return o; }
+        grown *= near;
+    }
     let own_side = select(1.0, 1.18 / lean, thin) * grown * stem;
     var o2 = square(i, p, n, own_side * bitcast<f32>(h3.x) * select(1.0, 1.65, core) * (1.0 + 0.25 * f32(s.z >> 29u)), rgb, glow, burn, gloss, f32(j), 1e4, blade);
     // Under a lens a skin is what the lens says and nothing else.
