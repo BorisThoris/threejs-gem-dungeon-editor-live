@@ -1,0 +1,156 @@
+//! The ways between the place above and what is under it. Each comes out somewhere of its own, so which one somebody takes is a
+//! choice of how to begin; and a stair one came down by is there to be gone up again.
+//!
+//! Only a run that began above has an above to go back to (`Ways::above`): in any other there are no stairs up, and every floor is
+//! what its seed always made of it.
+
+use crate::land::{self, START, Spot, WAYS};
+use crate::map::*;
+use crate::state::*;
+use crate::data::Delver;
+
+/// Added to `Thing::n` of a stair that goes up; the rest of it is which of `land::WAYS` it comes out at.
+pub const UP: i32 = 8;
+/// How deep each way down leads: through the gate, by the cave, and down the shaft under the old cellar.
+pub const DEEP: [u32; 3] = [1, 1, 2];
+/// Tiles round the foot of a back stair where nothing that fights begins.
+const LANDING: f32 = 5.;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Ways {
+    /// There is an above.
+    pub above: bool,
+    /// The way last gone by, up or down; and how often somebody went down.
+    pub by: u8, pub dives: u32,
+    /// By bits: the cracked wall, the crates and the statue are out of the way, and stay out of it.
+    pub open: u8,
+}
+impl Ways {
+    pub(crate) fn to_text(self) -> String { if self.above { format!(" ways={},{},{}", self.by, self.dives, self.open) } else { String::new() } }
+    pub(crate) fn from_text(s: Option<&str>) -> Ways {
+        let v: Vec<u32> = s.unwrap_or("").split(',').filter_map(|n| n.parse().ok()).collect();
+        match v[..] { [by, dives, open] if (by as usize) < WAYS.len() => Ways { above: true, by: by as u8, dives, open: open as u8 & 7 }, _ => Ways::default() }
+    }
+}
+
+/// The tiles that shut each way out of the yard.
+fn shut() -> [[(i32, i32); 2]; 3] { let t = |p: (f32, f32)| (p.0 as i32, p.1 as i32); [land::CRACKED, land::STACKED.map(t), [t(land::STATUE); 2]] }
+
+/// The foot of a stair: where it is in its wall, which way it lets out, and into which room.
+#[derive(Clone, Copy)]
+struct Foot { x: f32, y: f32, out: (f32, f32), room: usize }
+
+impl Floor {
+    /// A bare stretch of a room's wall for a stair to come out of, as far from the start as the room allows if `far`, else as near.
+    /// Where there is no such stretch, a narrow one with things beside it will do.
+    fn bare_wall(&self, room: usize, far: bool) -> Option<Foot> {
+        let from = self.steps(self.start);
+        let clear = |x: i32, y: i32| { let i = (y * self.w + x) as usize; self.room_at[i] == room as i16 && self.tiles[i] == Tile::Floor && self.flags[i] & SOLID == 0 };
+        let r = &self.rooms[room];
+        [true, false].into_iter().find_map(|wide| {
+            let mut best: Option<(i32, Foot)> = None;
+            for y in r.y.max(2)..(r.y + r.h).min(self.h - 2) { for x in r.x.max(2)..(r.x + r.w).min(self.w - 2) {
+                let d = from[(y * self.w + x) as usize];
+                if d == u16::MAX || !clear(x, y) { continue; }
+                let d = if far { -(d as i32) } else { d as i32 };
+                if best.is_some_and(|b| d >= b.0) { continue; }
+                let (cx, cy) = (x as f32 + 0.5, y as f32 + 0.5);
+                let (things, doors) = if wide { (1.7, 2.6) } else { (1., 1.6) };
+                if self.things.iter().any(|t| !t.gone && (t.x - cx).hypot(t.y - cy) < things) || self.doors.iter().any(|d| d.tiles().iter().any(|t| (t.0 as f32 + 0.5 - cx).hypot(t.1 as f32 + 0.5 - cy) < doors)) { continue; }
+                // Out of a wall in the north first: that is the one it is looked at from everywhere.
+                let side = [(0, 1), (1, 0), (-1, 0), (0, -1)].into_iter().find(|&(ox, oy)| clear(x + ox, y + oy)
+                    && (-1..=1).all(|k| !wide && k != 0 || self.tiles[((y - oy + k * ox) * self.w + x - ox + k * oy) as usize] == Tile::Wall && clear(x + k * oy, y + k * ox)));
+                if let Some((ox, oy)) = side { best = Some((d, Foot { x: cx - ox as f32 * 0.48, y: cy - oy as f32 * 0.48, out: (ox as f32, oy as f32), room })); }
+            } }
+            best.map(|b| b.1)
+        })
+    }
+    /// The room somebody comes into who did not come by the front: an ordinary one, well away from the start and from whatever
+    /// waits on this floor, with a wall to come out of.
+    fn back_room(&self) -> Option<Foot> {
+        let from = self.steps(self.start);
+        let off = |s: &Spawn, f: &Foot| (s.x - f.x).hypot(s.y - f.y);
+        self.rooms.iter().filter(|r| r.kind == RoomKind::Normal).filter_map(|r| {
+            let f = self.bare_wall(r.id, true)?;
+            // Rather a room that nobody is in.
+            let held = self.spawns.iter().any(|s| s.room == r.id && s.kind != MobKind::Moth);
+            let warden = self.spawns.iter().filter(|s| s.kind == MobKind::Warden).map(|s| off(s, &f)).fold(20., f32::min);
+            let score = from[self.idx(f.x + f.out.0 * 0.5, f.y + f.out.1 * 0.5)].min(60) as f32 + 2. * warden - 40. * held as u8 as f32 - 200. * (warden < 15.) as u8 as f32;
+            Some((score, f))
+        }).max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.room.cmp(&a.1.room))).map(|b| b.1)
+    }
+}
+
+impl World {
+    /// In the yard, about to begin.
+    pub fn above(seed: u32, delver: Delver) -> World { World::above_with(seed, delver, 0) }
+    /// The same, with these ways out of it open from another time.
+    pub fn above_with(seed: u32, delver: Delver, open: u8) -> World {
+        let mut w = World::arriving(seed, delver, Floor::land(land::LAND));
+        w.depth = 0;
+        w.ways = Ways { above: true, open: open & 7, ..Default::default() };
+        let f = std::mem::replace(&mut w.floor, blank(0, 0, 1, 1, vec![]));
+        w.open(f);
+        w
+    }
+    /// A floor as it is for somebody who comes by the way they came.
+    pub(crate) fn cut_ways(&self, mut f: Floor) -> Floor {
+        let Ways { above, by, open, dives } = self.ways;
+        if !above { return f; }
+        let by = by as usize;
+        if self.depth == 0 {
+            for (k, tiles) in shut().iter().enumerate().filter(|(k, _)| open >> k & 1 == 1) { for &(x, y) in tiles {
+                let i = (y * f.w + x) as usize;
+                f.things.iter_mut().filter(|t| (t.x as i32, t.y as i32) == (x, y)).for_each(|t| t.gone = true);
+                f.flags[i] = 0;
+                if k == 0 { (f.tiles[i], f.room_at[i], f.ceil[i], f.ground[i]) = (Tile::Floor, Spot::Yard as i16, land::SKY, land::YARD_H); }
+            } }
+            f.start = if dives == 0 { START } else { WAYS[by] };
+            return f;
+        }
+        if DEEP[by] != self.depth { return f; }
+        let foot = if by == 0 { usize::try_from(f.room_of(f.start.0, f.start.1)).ok().and_then(|r| f.bare_wall(r, false)) } else { f.back_room() };
+        if let Some(Foot { x, y, out, room }) = foot {
+            let t = f.add_thing(ThingKind::Stairs, x, y, room);
+            (t.n, t.face) = (UP + by as i32, out.1.atan2(out.0));
+            if by > 0 { f.start = (x + out.0 * 1.48, y + out.1 * 1.48); }
+        }
+        f
+    }
+    /// Whoever comes in by a back way finds nobody standing at the foot of the stair.
+    pub(crate) fn clear_landing(&mut self) {
+        if !self.ways.above || self.ways.by == 0 || self.depth == 0 || DEEP[self.ways.by as usize] != self.depth { return; }
+        let (x, y) = self.floor.start;
+        self.mobs.retain(|m| m.kind == MobKind::Warden || !m.fightable() || (m.x - x).hypot(m.y - y) > LANDING);
+    }
+    /// Which ways out of the yard have been opened, to be open from now on.
+    pub(crate) fn note_open(&mut self) {
+        let was = self.ways.open;
+        for (k, tiles) in shut().iter().enumerate() {
+            if tiles.iter().any(|&(x, y)| { let i = (y * self.floor.w + x) as usize; self.floor.tiles[i].open() && self.floor.flags[i] & SOLID == 0 }) { self.ways.open |= 1 << k; }
+        }
+        if self.ways.open != was { self.write_checkpoint(); }
+    }
+    /// Down from above. The first time it is the run that was begun; after that, another one, from the beginning.
+    pub(crate) fn go_under(&mut self, by: usize) {
+        self.note_open();
+        let by = by.min(WAYS.len() - 1);
+        if self.ways.dives > 0 {
+            let seed = self.seed.wrapping_mul(1664525).wrapping_add(1013904223 + self.ways.dives);
+            let fresh = World::arriving(seed, self.delver, blank(0, 0, 1, 1, vec![]));
+            (self.seed, self.cycle, self.stats, self.player, self.lore) = (seed, 0, fresh.stats, fresh.player, fresh.lore);
+            self.sim.lore_seed = seed;
+        }
+        (self.ways.by, self.ways.dives) = (by as u8, self.ways.dives + 1);
+        self.emit(Ev::Descend, self.player.x, self.player.y, 0.);
+        self.enter(DEEP[by]);
+        (self.phase, self.phase_t) = (Phase::Descend, 0.);
+    }
+    /// Up into the open, by the stair with this number.
+    pub(crate) fn go_up(&mut self, n: i32) {
+        self.ways.by = (n - UP).clamp(0, WAYS.len() as i32 - 1) as u8;
+        self.emit(Ev::Descend, self.player.x, self.player.y, self.depth as f32);
+        self.enter(0);
+        (self.phase, self.phase_t) = (Phase::Descend, 0.);
+    }
+}
