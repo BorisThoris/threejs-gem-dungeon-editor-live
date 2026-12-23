@@ -1441,7 +1441,8 @@ enum Service { Name(Item), Lift(Item), Mend(&'static str),
     Powder(crate::passage::Powder) }
 
 impl Door {
-    pub fn tiles(&self) -> [(i32, i32); 2] { [(self.x, self.y), if self.across { (self.x, self.y + 1) } else { (self.x + 1, self.y) }] }
+    /// All of the doorway, however broad.
+    pub fn tiles(&self) -> impl Iterator<Item = (i32, i32)> + Clone + use<> { let (x, y, across) = (self.x, self.y, self.across); (0..self.wide).map(move |k| if across { (x, y + k) } else { (x + k, y) }) }
 }
 
 impl Mob {
