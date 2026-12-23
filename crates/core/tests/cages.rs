@@ -332,11 +332,14 @@ fn half_the_floors_have_one_and_none_is_the_worse_for_it() {
             assert!(!g.tile(px, py).open() || g.idx(px, py) == i || g.idx(px, py) == j || (px, py) == (b.x + o.0, b.y + o.1), "{at}");
         } }
         // It keeps every promise a floor makes: with the bars up, all of them; with them down, all but the one about that chest.
-        let mut up = f.clone();
+        // A world shuts its hidden walls by the flags as well; a floor is asked as it was drawn.
+        let mut drawn = f.clone();
+        for k in (0..f.flags.len()).filter(|k| f.door_at[*k] >= 0) { drawn.flags[k] = was.flags[k]; }
+        let mut up = drawn.clone();
         up.flags[i] = 0;
         up.things[b.id].solid = false;
         up.audit().unwrap_or_else(|e| panic!("bars up: {e}; {at}"));
-        let mut down = f.clone();
+        let mut down = drawn;
         down.things.retain(|t| t.id != chest.id);
         down.audit().unwrap_or_else(|e| panic!("bars down: {e}; {at}"));
         assert_eq!(format!("{:?}", World::lab_on(was).floor.things), format!("{:?}", f.things), "the same every time; {at}");

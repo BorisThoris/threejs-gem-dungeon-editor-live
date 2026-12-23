@@ -139,6 +139,8 @@ impl Renderer {
         self.ui_scale = settings.ui_scale.max(1);
 
         // --- what there is to see
+        // The title's floor is one of the dungeon's, but nobody has cut an alcove into it.
+        if self.on_title != world.is_none() { self.level.at(f32::NEG_INFINITY); }
         if self.on_title != world.is_none() { self.on_title = world.is_none(); self.fx.clear(); self.cam.forget(); self.hands.forget(); }
         if world.is_none() && self.title.is_none() {
             let mut f = Floor::generate(7, 3, Options::default());
