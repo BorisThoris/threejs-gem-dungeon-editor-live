@@ -85,7 +85,7 @@ fn only_the_living_sicken() {
         if most > 0. { ill.push(k); assert!(saw(&w, Ev::Sicken) > 0, "{k:?}"); }
     }
     use MobKind::*;
-    assert_eq!(ill, [Harrier, Rat, Cutpurse, Stoat, Olm]);
+    assert_eq!(ill, [Harrier, Rat, Cutpurse, Stoat, Olm, Mimic]);
 }
 
 #[test]
