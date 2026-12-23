@@ -81,7 +81,7 @@ pub fn blueprint(f: Figure) -> Blueprint {
     m.seal();
     let k = scale(f);
     let near_eye = matches!(f, Figure::ArmLantern | Figure::ArmSword | Figure::ArmSpear | Figure::ArmAxe | Figure::ArmPistol | Figure::ArmBlunderbuss | Figure::ArmShove);
-    let grain = if near_eye { GRAIN * 0.3 } else { GRAIN };
+    let grain = if near_eye { GRAIN * 0.3 } else { GRAIN * crate::green::coarse(f) };
     let gap = grain * SPACING / k;
     let all: Vec<u16> = (0..m.groups.len() as u16).collect();
     let balls: Vec<(V, f32)> = m.spheres().collect();

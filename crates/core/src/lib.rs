@@ -39,6 +39,8 @@ pub mod stress;
 pub mod tries;
 pub mod tuning;
 pub mod wet;
+pub mod sky;
+pub mod glade;
 pub mod tread;
 pub mod traces;
 pub mod smoke;

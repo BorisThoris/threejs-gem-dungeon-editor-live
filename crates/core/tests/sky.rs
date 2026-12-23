@@ -1,0 +1,82 @@
+//! What weather does to what lies, burns, stands and listens out of doors, and that it does nothing indoors.
+use gem_core::sky::Weather;
+use gem_core::state::*;
+use gem_core::{World, glade};
+use gem_matter::Stuff;
+
+const FAIR: Weather = Weather { hour: 12., cloud: 0.1, rain: 0., snow: 0., mist: 0., wind: 1., warm: 14. };
+const RAIN: Weather = Weather { cloud: 1., rain: 0.65, ..FAIR };
+fn run(w: &mut World, secs: f32) { for _ in 0..(secs * 60.) as u32 { w.step(&Input::default()); w.audit().unwrap(); } }
+fn wet(w: &World) -> usize { w.pools.cells.iter().filter(|c| c.stuff == Stuff::Water).count() }
+
+#[test]
+fn rain_stands_in_the_hollows_and_dries_again() {
+    let mut w = World::lab_glade(3, RAIN);
+    run(&mut w, 90.);
+    let full = wet(&w);
+    assert!((300..=gem_core::tuning::sky::PUDDLES).contains(&full), "{full}");
+    // Lower than the rest, and none under the roof.
+    let lies = w.pools.cells.iter().map(|c| { let p = w.pools.spot(c.at); assert!(w.floor.under_sky(p.0, p.1), "{p:?}"); (p.0 - glade::DELL.0).hypot(p.1 - glade::DELL.1) }).filter(|d| *d < 9.).count();
+    assert!(lies as f32 > full as f32 * 0.3, "{lies} of {full} in the dell");
+    w.sky.fix(Some(FAIR));
+    run(&mut w, 330.);
+    assert!(wet(&w) < full / 10, "{} left of {full}", wet(&w));
+}
+#[test]
+fn rain_puts_out_what_burns_in_the_open_and_not_under_a_roof() {
+    let burns = |weather, at: (f32, f32)| { let mut w = World::lab_glade(3, weather); w.player.x = 38.; w.player.y = 38.; for k in 0..3 { w.lab_light(at.0 + k as f32, at.1); } let mut t = 0.; while !w.fires.is_empty() { run(&mut w, 0.25); t += 0.25; } t };
+    let (dry, rain) = (burns(FAIR, (20.5, 20.5)), burns(RAIN, (20.5, 20.5)));
+    assert!(rain < dry * 0.7, "{rain} against {dry}");
+    assert_eq!(burns(RAIN, (8.5, 10.5)), burns(FAIR, (8.5, 10.5)));
+}
+#[test]
+fn frost_makes_ice_of_puddles_and_of_the_shore_and_the_thaw_takes_it_back() {
+    let mut w = World::lab_glade(3, RAIN);
+    run(&mut w, 40.);
+    w.sky.fix(Some(Weather { rain: 0., snow: 1., warm: -8., ..RAIN }));
+    run(&mut w, 100.);
+    let ice = |w: &World| w.pools.cells.iter().filter(|c| c.stuff == Stuff::Ice).count();
+    let skin = w.pools.cells.iter().filter(|c| { let p = w.pools.spot(c.at); w.floor.tile(p.0, p.1) == gem_core::map::Tile::Water }).count();
+    assert!(ice(&w) > 200 && skin > 60 && w.sky.lying > 0.9, "{} ice, {skin} of it on the pond, snow {}", ice(&w), w.sky.lying);
+    w.sky.fix(Some(FAIR));
+    run(&mut w, 240.);
+    assert!(ice(&w) == 0 && w.sky.lying < 0.1, "{} ice left, snow {}", ice(&w), w.sky.lying);
+}
+#[test]
+fn fire_goes_with_the_wind() {
+    let mut down = 0;
+    for seed in 0..24 {
+        let mut w = World::lab_glade(seed, Weather { wind: 6., ..FAIR });
+        (w.player.x, w.player.y) = (38., 38.);
+        for y in 0..5 { for x in 0..5 { w.lab_pour(Stuff::Oil, 18.5 + x as f32, 23.5 + y as f32); } }
+        w.lab_light(20.5, 25.5);
+        run(&mut w, 2.2);
+        let b = w.sky.blows;
+        down += w.fires.iter().map(|f| { let d = (f.x as f32 + 0.5 - 20.5) * b.0 + (f.y as f32 + 0.5 - 25.5) * b.1; if d > 0.4 { 1 } else if d < -0.4 { -1 } else { 0 } }).sum::<i32>();
+    }
+    assert!(down > 10, "{down}");
+}
+#[test]
+fn lightning_sets_light_to_where_it_falls_and_says_what_it_was() {
+    let mut w = World::lab_glade(3, RAIN);
+    run(&mut w, 60.);
+    let at = w.pools.cells.iter().find(|c| c.stuff == Stuff::Water).map(|c| w.pools.spot(c.at)).unwrap();
+    (w.player.x, w.player.y, w.player.lives) = (at.0, at.1, 1);
+    w.lab_bolt(at.0, at.1);
+    assert_eq!((w.phase, w.ended_by), (Phase::Lost, "lightning, through the wet"));
+    assert!(w.events.iter().any(|e| e.kind == Ev::Thunder) && w.sky.flash == 1.);
+}
+#[test]
+fn below_there_is_no_weather_and_the_clock_goes_on() {
+    let mut w = World::new(7, gem_core::data::Delver::ALL[0]);
+    assert!(!w.sky.on);
+    w.sky.fix(Some(RAIN));
+    let lies = w.pools.cells.len();
+    run(&mut w, 5.);
+    assert!(w.pools.cells.len() <= lies && w.wind_at(w.player.x, w.player.y) == (0., 0.) && w.sky.clock > 4.9);
+}
+#[test]
+fn the_same_weather_twice() {
+    let go = || { let mut w = World::lab_glade(5, RAIN); w.sky.fix(None); w.sky.clock = 5000.; run(&mut w, 30.); (w.sky.to_owned().hour, w.pools.cells.clone(), w.sky.soaked) };
+    assert_eq!(go(), go());
+}

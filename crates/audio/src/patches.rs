@@ -52,6 +52,7 @@ pub fn manner(ev: Ev) -> Manner {
         Grind | Ratchet | Slosh => (5, 7., 0.1),
         CrownLoses | CrownReels => (8, 9., 0.4),
         Cry | Click | Clamp => (4, 6., 0.),
+        Thunder => (6, 30., 0.2),
         ReaperComes | ReaperStrikes => (8, 9., 0.4),
         SentryAlarm | HarrierCome | HarrierDive | SentrySees | BoneRise => (7, 7., 0.25),
         GrateDrop | GrateBreak | BarHit | Smash | BatsBurst | Rattle | Echo | WallOpen | WallFall | PillarGives | RoofFall | DoorFall | FlagFall | ArenaStart => (6, 7., 0.2),
@@ -782,6 +783,12 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
         Crack => {
             for (i, f) in [2350., 3100., 4200.].into_iter().enumerate() { let f = f * (0.95 + 0.1 * k.roll()); k.hit(Glass, f, 0.9, 0.16, 0.34, i as f32 * 0.018); }
             k.hiss(High, 4200., 0., 0.7, 0.001, 0.05, 0.4); k.grit(60., 3900., 0.08, 0.2, 0.25, 0.05); k.hiss(Band, 700., 380., 1.4, 0.08, 0.3, 0.2);
+        }
+        // Overhead it cracks and then rolls; a long way off it only rolls, and later.
+        Thunder => {
+            let (near, at) = if m.n > 0.5 { (1., 0.) } else { (0.45, 1.6) };
+            if near > 0.9 { k.hiss(High, 2400., 900., 0.7, 0.001, 0.12, 0.6); k.thump(120., 30., 0.5, 1.); }
+            for i in 0..4 { let w = 0.35 * i as f32 + 0.2 * k.roll(); k.t(Tone { src: Noise, pass: Some(Low), c: 260. * near + 90., cto: 60., ct: 1.6, q: 0.8, a: 0.05 + 0.1 * i as f32, h: 0.3, d: 1.5, amp: near * (0.9 - 0.18 * i as f32), at: at + w, ..T }); }
         }
         Notice => k.t(Tone { src: Noise, pass: Some(Band), c: 3200., q: 1.2, a: 0.006, d: 0.035, amp: 0.1, ..T }),
     }

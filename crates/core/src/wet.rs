@@ -183,12 +183,14 @@ impl World {
     fn thaw(&mut self, i: usize, secs: f32) {
         let c = self.pools.cells[i];
         let w = c.stuff.row().warmth;
-        if w.melts.is_none() && (w.freezes.is_none() || c.warm >= AIR - 0.5) { return; }
+        if w.melts.is_none() && w.freezes.is_none() { return; }
         let (x, y) = self.pools.spot(c.at);
-        let to = if w.melts.is_some() { self.about(x, y) } else { AIR };
+        let air = self.sky_air(x, y);
+        if w.melts.is_none() && c.warm >= AIR - 0.5 && air >= AIR - 0.5 { return; }
+        let to = if w.melts.is_some() { self.about(x, y) } else { air };
         self.turns(i, to, (w.takes * secs).min(1.));
         // By a fire, and not only because the air is warmer than ice.
-        if to > AIR + 1. && !self.pools.at(x, y).is_some_and(|p| p.0 == c.stuff) { self.came(c.stuff, Stuff::Ember, x, y); }
+        if to > air + 1. && !self.pools.at(x, y).is_some_and(|p| p.0 == c.stuff) { self.came(c.stuff, Stuff::Ember, x, y); }
     }
     /// The one way anything on the floor grows warmer or colder. Says whether it has frozen.
     fn turns(&mut self, i: usize, to: f32, k: f32) -> bool {
@@ -202,7 +204,8 @@ impl World {
     pub(crate) fn chill(&mut self, x: f32, y: f32, to: f32, k: f32) -> bool { self.pools.place(self.pools.cell(x, y)).is_some_and(|i| self.turns(i, to, k)) }
     /// A charge comes down here. It runs through every pool that touches this one and will carry it, and through whoever is in
     /// them, whoever that is.
-    pub(crate) fn arc(&mut self, x: f32, y: f32) {
+    pub(crate) fn arc(&mut self, x: f32, y: f32) { self.arc_by(x, y, "your own shot, through the wet"); }
+    pub(crate) fn arc_by(&mut self, x: f32, y: f32, says: &'static str) {
         if self.pools.w == 0 { return; }
         let (w, h) = (self.pools.w, self.pools.h);
         let wet = |c: u32| match self.pools.place(c) { Some(i) => carries(self.pools.cells[i].stuff), None => { let p = self.pools.spot(c); self.floor.tile(p.0, p.1) == Tile::Water } };
@@ -234,7 +237,7 @@ impl World {
         }
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
-        if me { self.sear("your own shot, through the wet", ax, ay); }
+        if me { self.sear(says, ax, ay); }
     }
     /// How long what lies on a tile would burn, in seconds.
     pub(crate) fn fuel_on(&self, tx: i32, ty: i32) -> f32 {

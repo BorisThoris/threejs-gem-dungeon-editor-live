@@ -149,6 +149,8 @@ pub struct World {
     pub tread: crate::tread::Treads,
     pub traces: crate::traces::Traces,
     pub smoke: crate::smoke::Smoke,
+    /// The hour and the weather: see `crate::sky`.
+    pub sky: crate::sky::Sky,
     pub(crate) sim: crate::sim::Hidden,
 }
 
@@ -248,6 +250,8 @@ pub enum Ev {
     Click,
     /// Something in a shell shuts it, or lets it go again. n: 1 for shut.
     Clamp,
+    /// Lightning. n: 1 if it came down there, 0 if it was a long way off.
+    Thunder,
     Notice,
 }
 
