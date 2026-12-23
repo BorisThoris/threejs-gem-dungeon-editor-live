@@ -20,6 +20,7 @@ mod marks;
 mod haze;
 mod pools;
 mod scene;
+mod sky;
 
 use camera::{Camera, FAR, NEAR};
 use fx::Fx;
@@ -181,6 +182,7 @@ impl Renderer {
         }
         let (sw, sh) = self.targets.size;
         self.cam.lens(settings.fov, sw, sh);
+        self.cam.far = if floor.is_land() { sky::FAR_ABOVE } else { FAR };
         if settings.shake { self.cam.shake(self.fx.trauma * self.fx.trauma, self.time); }
 
         let time = world.map_or(self.time, |w| w.time + alpha * gem_core::tuning::DT);
@@ -218,6 +220,8 @@ impl Renderer {
         if self.map_version != Some(ui.map.version) { self.map_version = Some(ui.map.version); self.gpu.send_map(ui.map.w, ui.map.h, &ui.map.rgba); }
 
         let g = &self.grade;
+        let up = floor.is_land().then(|| sky::day(world.map_or(10., |w| w.hour()), 0.25));
+        let day = up.unwrap_or_default();
         let gloom = world.map_or(0., |w| ((w.player.gloom_until - w.time) * 0.5).clamp(0., 1.));
         let last = world.map_or(0., |w| if w.player.lives == 1 { 0.32 + 0.16 * (time * 4.2).sin() } else { 0. });
         let hurt = self.fx.hurt.max(last);
@@ -228,7 +232,7 @@ impl Renderer {
         let lift = (0.3 + 0.7 * self.used) * if settings.high_contrast { 2.4 } else { 1. };
         let (c3, cam) = (|v: [f32; 3], w: f32| [v[0], v[1], v[2], w], &self.cam);
         let globals = Globals {
-            eye: c3(eye, time), right: c3(cam.right, cam.tan.0), up: c3(cam.up, cam.tan.1), fwd: c3(cam.fwd, FAR),
+            eye: c3(eye, time), right: c3(cam.right, cam.tan.0), up: c3(cam.up, cam.tan.1), fwd: c3(cam.fwd, cam.far),
             size: [sw as f32, sh as f32, NEAR, if cfg!(target_arch = "wasm32") { 2. } else { 4. }],
             scr: [self.w as f32, self.h as f32, self.scale as f32, self.ui_scale as f32],
             out: [matches!(self.format, TextureFormat::Bgra8UnormSrgb | TextureFormat::Rgba8UnormSrgb) as u8 as f32, self.gpu.range, floor.w as f32, floor.h as f32],
@@ -238,6 +242,7 @@ impl Renderer {
             wet: [(self.lens != Lens::Off) as u8 as f32, self.pools.since, settings.calm as u8 as f32, !settings.flashes as u8 as f32 + 2. * settings.high_contrast as u8 as f32],
             // Whoever wants things to stand out from each other gets less of what hides them.
             air: [if self.haze.any && self.lens == Lens::Off { if settings.high_contrast { 0.45 } else { 1. } } else { 0. }, if settings.calm { 0. } else { time }, 0., 0.],
+            sun: c3(day.to, up.is_some() as u8 as f32), sunlight: c3(day.light, day.cloud), fill: c3(day.fill, day.stars), zenith: c3(day.top, gem_core::land::SEA), horizon: c3(day.low, if settings.calm { 0. } else { time }), disc: c3(day.sun, 0.), moon: c3(day.moon, 0.),
         };
         self.gpu.queue.write_buffer(&self.gpu.globals, 0, bytemuck::bytes_of(&globals));
         self.title = title;
