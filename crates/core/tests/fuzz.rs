@@ -83,3 +83,11 @@ fn a_coat_out_of_a_save_has_something_left() {
     let w = World::resume(&fuzz::put(&t, "coats", "0:Oil:256")).expect("it can be read");
     assert!(w.checkpoint().contains("0:Oil:3"), "{}", w.checkpoint());
 }
+
+/// Nothing is poured into a wall.
+#[test]
+fn what_is_poured_by_a_wall_lies_in_front_of_it() {
+    let mut w = World::lab(5);
+    for s in gem_matter::Stuff::ALL { w.lab_do(|w| w.lab_pour(s, 2.05, 2.05)); }
+    check::all(&w).unwrap();
+}
