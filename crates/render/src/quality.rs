@@ -7,13 +7,15 @@
 /// One way of drawing the scene. The interface is never drawn coarser, and nothing that warns is ever left out.
 pub struct Step { /// Pixels of the picture to one of the scene's, and of those to one of the light's, each way.
     pub div: (u32, u32), /// Rays to a flame, for the soft edge of a shadow.
-    pub rays: f32 }
+    pub rays: f32, /// Grains that all trees and bushes in sight may come to, those hard by aside.
+    pub wood: u32 }
+const WEB: bool = cfg!(target_arch = "wasm32");
 /// From the best to the cheapest: as many as the player can choose from.
 pub const STEPS: [Step; gem_ui::QUALITY.len() - 1] = [
-    Step { div: (1, 1), rays: if cfg!(target_arch = "wasm32") { 2. } else { 4. } },
+    Step { div: (1, 1), rays: if WEB { 2. } else { 4. }, wood: if WEB { 60_000 } else { 220_000 } },
     // Light is by far the dearest: every flame walks the floor plan again from each pixel it can reach.
-    Step { div: (1, 2), rays: 2. },
-    Step { div: (2, 1), rays: 2. },
+    Step { div: (1, 2), rays: 2., wood: if WEB { 30_000 } else { 220_000 } },
+    Step { div: (2, 1), rays: 2., wood: if WEB { 30_000 } else { 90_000 } },
 ];
 
 /// Seconds of play that are judged together, and the fewest frames.

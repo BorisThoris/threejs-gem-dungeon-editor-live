@@ -244,7 +244,7 @@ impl Renderer {
         let hazy = self.haze.follow(world, &mut self.level, fresh);
         self.marks.frame(&self.gpu, world.map(|w| &w.building), &mut self.level, fresh, hazy);
 
-        self.grains.wood = self.wood;
+        self.grains.wood = if self.wood == 0 { STEPS[self.step].wood } else { self.wood };
         self.grains.begin(dt, self.lens);
         for e in events {
             self.fx.event(e, floor, &mut self.cam);
