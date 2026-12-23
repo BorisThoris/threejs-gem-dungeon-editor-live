@@ -30,7 +30,6 @@ pub mod nature;
 pub mod nav;
 pub mod powers;
 pub mod rng;
-pub(crate) mod pack;
 pub mod past;
 pub mod place;
 pub mod props;
