@@ -427,8 +427,8 @@ impl World {
             n = k;
             stopped = (stopped / budget.max(1.)).min(1.);
         }
-        // Nobody cuts a piece out of a fire. It takes the blow, and burns on.
-        if big { let mut k = 0; for j in 0..n { if slots[s.order[j] as u32 as usize].zone != Zone::Heart { s.order.swap(k, j); k += 1; } } if share < 1. { n = k; } }
+        // Nobody cuts a piece out of a fire, or out of the cage it is in. They take the blow, and it is felt.
+        if big { let mut k = 0; for j in 0..n { if !matches!(slots[s.order[j] as u32 as usize].zone, Zone::Heart | Zone::Torso) { s.order.swap(k, j); k += 1; } } if share < 1. { n = k; } }
         if let Some(e) = &mut self.sim.edge { e.1 = e.1.max(s.order[..n].iter().filter(|i| crate::gear::turns(skin[**i as u32 as usize].stuff)).count() as f32 / n.max(1) as f32); }
         let done = end(stopped);
         // Which places, and whether they were struck off or only came down with the rest.

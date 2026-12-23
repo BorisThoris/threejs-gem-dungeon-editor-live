@@ -8,6 +8,20 @@ use gem_matter::{Stuff, Zone};
 
 fn crown(w: &World) -> &Mob { w.mobs.iter().find(|m| m.kind == MobKind::Crown).unwrap() }
 
+/// What the room is worth to somebody who then only hacks away: the middle one of twelve fights.
+#[test]
+#[ignore = "a measurement"]
+fn what_the_room_is_worth() {
+    let tub = |w: &mut World, north: bool| { if (w.time - 7.).abs() < 0.01 && let Some(i) = w.floor.things.iter().position(|t| t.kind == ThingKind::Tub && !t.gone && (t.y < 10.) == north) { w.lab_break(i); } };
+    let snuff = |w: &mut World| for t in w.floor.things.iter_mut().filter(|t| t.kind == ThingKind::Brazier) { t.on = false; };
+    let ways: [(&str, &dyn Fn(&mut World)); 4] = [("nothing", &|_| {}), ("a dam", &|w| tub(w, true)), ("a dam and no braziers", &|w| { tub(w, true); snuff(w); }), ("water on its feet", &|w| tub(w, false))];
+    for (name, what) in ways {
+        let mut all: Vec<_> = (0..12).map(|seed| fight(seed, 0, Weapon::Sword, &[], what)).collect();
+        all.sort_by(|a, b| a.took.total_cmp(&b.took));
+        println!("room, {name}: {:.0}s ({:.0} to {:.0}), blows {:.1}, won {}, lives lost {}", all[6].took, all[0].took, all[11].took, all.iter().map(|g| g.blows + g.rams).sum::<u32>() as f32 / 12., all.iter().filter(|g| g.won).count(), all.iter().map(|g| 3 - g.lives).sum::<i32>());
+    }
+}
+
 /// How a fight goes, as the bot has it.
 #[test]
 #[ignore = "a measurement"]
@@ -300,5 +314,16 @@ fn a_blow_lands_where_one_looks() {
             let all: usize = Zone::ALL.into_iter().map(off).sum();
             assert!(off(z) > 60 && off(z) * 3 > all * 2, "{z:?} from {back}: {} of {all}", off(z));
         }
+    }
+}
+
+/// Nothing it wears is what keeps it up.
+#[test]
+fn bare_it_still_stands() {
+    let mut w = World::lab_crown(3, 0);
+    for z in [Zone::Head, Zone::ArmL, Zone::ArmR, Zone::Heart, Zone::Torso] {
+        w.lab_unhang(z);
+        let m = w.mobs.iter().find(|m| m.kind == MobKind::Crown).unwrap();
+        assert!(m.mode != Mode::Dead, "it fell with {z:?}");
     }
 }
