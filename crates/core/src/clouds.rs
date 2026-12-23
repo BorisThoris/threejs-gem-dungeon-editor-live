@@ -31,6 +31,8 @@ pub struct Clouds {
     pub charge: Vec<u8>,
     /// Water in the air that nobody sees, in the same parts; and what has come in with the wind, gone out with it, and fallen.
     pub air: i64, pub came: i64, pub went: i64, pub fell: i64,
+    /// Less than a part, come up from below.
+    waits: f32,
     /// How much more readily the air rises over each place of the land: over water and over hills.
     lifts: Vec<f32>, wide: usize,
     /// How hard it comes down on the land, all of it taken together, 0 to 1.
@@ -105,9 +107,11 @@ impl Clouds {
         self.drift = match v[..] { [x, y] if x.is_finite() && y.is_finite() => (x.rem_euclid(ROUND), y.rem_euclid(ROUND)), _ => (0., 0.) };
     }
     /// The sky over a land as this weather has it once it has settled.
-    pub fn new(asks: Asks, lifts: Vec<f32>, wide: usize) -> Clouds {
+    pub fn new(asks: Asks, lifts: Vec<f32>, wide: usize) -> Clouds { Clouds::carried(asks, lifts, wide, (0., 0.)) }
+    /// The same, after the wind has carried it so far.
+    fn carried(asks: Asks, lifts: Vec<f32>, wide: usize, drift: (f32, f32)) -> Clouds {
         let n = ACROSS * ACROSS;
-        let mut c = Clouds { grains: vec![0; n], load: vec![0; n], pours: vec![false; n], charge: vec![0; n], air: damp(asks.cover), lifts, wide, ..Default::default() };
+        let mut c = Clouds { grains: vec![0; n], load: vec![0; n], pours: vec![false; n], charge: vec![0; n], air: damp(asks.cover), lifts, wide, drift, ..Default::default() };
         for i in 0..n {
             c.grains[i] = wants(i, asks.clock, asks.cover, c.lift(i));
             if asks.falls > 0. && c.bears(i) { (c.load[i], c.pours[i]) = (BRIMS - 1, true); if c.grains[i].count_ones() >= TOWERS { c.charge[i] = SPARKS; } }
@@ -160,7 +164,20 @@ impl Clouds {
             self.charge[i] = if rubs { self.charge[i].saturating_add(CHARGES) } else { self.charge[i].saturating_sub(LEAKS) };
         }
     }
+    /// So many parts of water from below. What does not make a whole part yet waits for more.
+    fn takes(&mut self, x: f32, y: f32, parts: f32) {
+        if self.grains.is_empty() || !(parts > 0. && parts.is_finite()) { return; }
+        self.waits += parts;
+        let whole = self.waits.floor() as i64;
+        self.waits -= whole as f32;
+        let i = self.over(x, y);
+        let holds = if self.grains[i] == 0 { 0 } else { whole.min(255 - self.load[i] as i64) };
+        self.load[i] += holds as u8;
+        self.air += whole - holds;
+        self.came += whole;
+    }
     pub fn charge_at(&self, x: f32, y: f32) -> u8 { self.charge.get(self.over(x, y)).copied().unwrap_or(0) }
+    pub(crate) fn waits(&self) -> f32 { self.waits }
     /// Whether any of them has enough for a stroke.
     pub fn charged(&self) -> bool { self.charge.iter().any(|c| *c >= SPARKS) }
     /// A stroke takes the charge of the whole cloud round there.
@@ -206,9 +223,8 @@ impl World {
             sum / f32::max(n, 1.)
         }).collect();
         // The wind may have carried them a long way since the run began.
-        let drift = self.clouds.drift;
-        self.clouds = Clouds::new(self.clouds_asked(), lifts, wide as usize);
-        (self.clouds.drift, self.clouds.asked) = (drift, self.sky.fixed);
+        self.clouds = Clouds::carried(self.clouds_asked(), lifts, wide as usize, self.clouds.drift);
+        self.clouds.asked = self.sky.fixed;
         self.clouds.shed = self.clouds.over_land();
     }
     pub(crate) fn clouds_step(&mut self) {
@@ -225,6 +241,8 @@ impl World {
         if s.rain < 0.004 { s.rain = 0.; }
         if s.snow < 0.004 { s.snow = 0.; }
     }
+    /// Steam that has risen out of the open, in cells of water: into the cloud over it, or into the air if there is none.
+    pub fn cloud_takes(&mut self, x: f32, y: f32, cells: f32) { if self.sky.over(self.floor.idx(x, y)) { self.clouds.takes(x, y, cells * PARTS_A_CELL); } }
     /// How hard it rains or snows on a spot of the land, 0 to 1: out of the cloud over it, and out of nothing else.
     pub fn falls_on(&self, x: f32, y: f32) -> f32 { if self.sky.over(self.floor.idx(x, y)) { self.clouds.falls_at(x, y) } else { 0. } }
 }
@@ -286,6 +304,19 @@ mod tests {
         let fell = c.fell;
         run(&mut c, FINE, 30);
         assert!(c.fell == fell && c.load.iter().all(|l| *l == 0) && many(&c) < 2 * many(&sky(FINE)));
+    }
+    #[test]
+    fn steam_from_below_comes_down_again() {
+        let mut c = sky(FINE);
+        run(&mut c, FINE, 30);
+        let i = (0..c.grains.len()).find(|i| c.grains[*i].count_ones() >= HEAVY).unwrap();
+        let (x, y) = c.stands(i);
+        let was = c.held();
+        for _ in 0..1000 { c.takes(x, y, 0.2); }
+        assert!((199..=200).contains(&(c.held() - was)), "{}", c.held() - was);
+        c.audit().unwrap();
+        run(&mut c, FINE, 10);
+        assert!(c.fell > 0, "a full cloud holds it all");
     }
     /// A sky without a cloud over it leaves a spot dry, however hard it rains elsewhere.
     #[test]

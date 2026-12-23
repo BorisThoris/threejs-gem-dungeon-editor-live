@@ -989,6 +989,8 @@ pub mod clouds {
     pub const LEAKS: u8 = 6;
     pub const SPARKS: u8 = 120;
     pub const SPENDS: i32 = 6;
+    /// Parts of water in the sky that one cell of water on the ground makes.
+    pub const PARTS_A_CELL: f32 = 0.5;
     /// Steps between two sums of what falls on the land, and how fast a shower begins round somebody, a second.
     pub const SUMS: u32 = 30;
     pub const EASES: f32 = 1.2;
