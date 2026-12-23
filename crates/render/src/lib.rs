@@ -7,6 +7,7 @@
 //! 4. bloom and the grade, then the interface, still at that size: the picture,
 //! 5. a whole-number upscale to the window.
 
+mod air;
 mod camera;
 mod ether;
 #[cfg(feature = "look")]
@@ -321,6 +322,9 @@ impl Renderer {
             p.set_pipeline(&g.pipes.light);
             if n[1] > 0 { p.set_vertex_buffer(0, g.instances.slice(at[0]..at[1])); p.draw(0..6, 0..n[1]); draws += 1; }
         }
+        // Under a lens there is no air to see.
+        let much = if self.lens == Lens::Off { air::much() } else { air::Much::Off };
+        if much != air::Much::Off { draws += air::gather(&mut e, g, t, g.instances.slice(at[0]..at[1]), n[1]); }
         {
             let mut p = e.begin_render_pass(&RenderPassDescriptor {
                 label: Some("scene"), color_attachments: &[clear(&t.scene, black)],
@@ -331,6 +335,7 @@ impl Renderer {
             p.set_pipeline(&g.pipes.compose);
             p.draw(0..3 * 2, 0..1);
             draws += 1;
+            if much != air::Much::Off { draws += air::lay(&mut p, g, t, much); }
             if n[2] > 0 { p.set_pipeline(&g.pipes.fx); p.set_vertex_buffer(0, g.instances.slice(at[1]..at[2])); p.draw(0..6, 0..n[2]); draws += 1; }
             draws += self.ether.in_world(&mut p);
             if n[3] > 0 { p.set_pipeline(&g.pipes.hand); p.set_vertex_buffer(0, g.instances.slice(at[2]..at[3])); p.draw(0..6, 0..n[3]); draws += 1; }
@@ -411,6 +416,8 @@ mod tests {
                 let mut w = glsl::Writer::new(&mut out, &module, &info, &options, &pipeline, naga::proc::BoundsCheckPolicies::default()).unwrap_or_else(|e| panic!("{name}/{}: {e}", entry.name));
                 w.write().unwrap_or_else(|e| panic!("{name}/{}: {e}", entry.name));
                 assert!(out.starts_with("#version 300 es"));
+                // GEM_GLSL=folder keeps them, for whoever wants to time a compiler on one.
+                if let Ok(dir) = std::env::var("GEM_GLSL") { std::fs::write(format!("{dir}/{name}.{}.glsl", entry.name), &out).unwrap(); }
             }
         }
     }

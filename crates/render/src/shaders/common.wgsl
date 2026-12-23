@@ -149,13 +149,22 @@ fn smoke_at(p: vec3f) -> f32 {
     return thick * (1.0 - smoothstep(0.25 + 0.9 * much, 0.7 + 1.9 * much, under));
 }
 
+/// What the air of a tile takes from light on one tile's length, `z` high: `World::air_takes` says the same.
+fn takes_in(t: vec4f, z: f32) -> f32 {
+    if (t.r > 0.5 || t.r <= 0.0) { return 0.0; }
+    let much = t.r * 2.2174;
+    return 0.75 * much * much * (1.0 - smoothstep(0.25 + 0.9 * much, 0.7 + 1.9 * much, t.b * 8.0 - z));
+}
+
 /// How much light gets from b to a: a walk over the tile grid, the one the rules use (`nav::clear`), with height added:
 /// a ray also has to pass under every lintel, under a door that is only part way up, and over low furniture.
-fn reach(a: vec3f, b: vec3f) -> f32 {
+/// Returns whether it gets there, and what the air on its way took: a power of e. `light_goes` in lightway.rs is the same walk.
+fn passes(a: vec3f, b: vec3f) -> vec2f {
     let d = b - a;
     let len = max(length(d.xy), 1e-3);
     var t = vec2i(floor(a.xy));
     let e = vec2i(floor(b.xy));
+    var took = 0.0; var last = 0.0; let whole = length(d);
     let grace = select(0.0, 1.05 / len, tile_at(t).r > 0.5);
     let inv = 1.0 / max(abs(d.xy), vec2f(1e-5));
     let st = select(vec2i(-1), vec2i(1), d.xy > vec2f(0.0));
@@ -163,30 +172,38 @@ fn reach(a: vec3f, b: vec3f) -> f32 {
     var next = select(f, 1.0 - f, d.xy > vec2f(0.0)) * inv;
     // The far side of a pillar's own tile is in its shadow too.
     let own = tile_at(t);
+    var here = own;
     let mid = vec2f(t) + 0.5 - a.xy;
     if (own.g > 0.0 && length(mid) > 0.46 && a.z < own.g * 8.0) {
         let k = dot(mid, d.xy) / (len * len);
-        if (k > 0.0 && k < 1.0 && length(mid - d.xy * k) < 0.35) { return 0.0; }
+        if (k > 0.0 && k < 1.0 && length(mid - d.xy * k) < 0.35) { return vec2f(0.0); }
     }
     for (var i = 0; i < 40; i++) {
-        if (t.x == e.x && t.y == e.y) { return 1.0; }
+        // The tile we are in, up to where the way leaves it.
+        let leaves = min(min(next.x, next.y), 1.0);
+        if (g.air.x > 0.0) { took += takes_in(here, a.z + d.z * (last + leaves) * 0.5) * (leaves - last) * whole; }
+        last = leaves;
+        if (t.x == e.x && t.y == e.y) { return vec2f(1.0, took); }
         var u = next.x;
         if (next.x < next.y) { t.x += st.x; next.x += inv.x; } else { u = next.y; t.y += st.y; next.y += inv.y; }
-        if (u >= 1.0) { return 1.0; }
+        if (u >= 1.0) { return vec2f(1.0, took); }
         let o = tile_at(t);
+        here = o;
         if (u <= grace) { continue; }
-        if (o.r > 0.5) { if (g.sun.w < 0.5 || a.z + d.z * u < o.a * 8.0 - 2.0) { return 0.0; } continue; }
+        if (o.r > 0.5) { if (g.sun.w < 0.5 || a.z + d.z * u < o.a * 8.0 - 2.0) { return vec2f(0.0); } continue; }
         let out_u = min(min(next.x, next.y), 1.0);
         let top = o.b * 8.0 + 0.05;
-        if (a.z + d.z * u > top || a.z + d.z * out_u > top) { return 0.0; }
+        if (a.z + d.z * u > top || a.z + d.z * out_u > top) { return vec2f(0.0); }
         if (o.g > 0.0) {
             let c = vec2f(t) + 0.5 - a.xy;
             let k = dot(c, d.xy) / (len * len);
-            if (k > 0.0 && k < 1.0 && length(c - d.xy * k) < 0.35 && a.z + d.z * k < o.g * 8.0) { return 0.0; }
+            if (k > 0.0 && k < 1.0 && length(c - d.xy * k) < 0.35 && a.z + d.z * k < o.g * 8.0) { return vec2f(0.0); }
         }
     }
-    return 0.0;
+    return vec2f(0.0);
 }
+
+fn reach(a: vec3f, b: vec3f) -> f32 { return passes(a, b).x; }
 
 // --- under a sky
 /// Whether the sun gets to a point: over the tops of what is solid, and not through a roof.

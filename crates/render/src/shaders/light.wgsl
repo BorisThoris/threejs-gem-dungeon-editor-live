@@ -31,12 +31,12 @@ struct Mid { @builtin(position) clip: vec4f, @location(0) @interpolate(flat, eit
     var open = 0.0;
     for (var k = 0; k < rays; k++) {
         let f = (f32(k) + 0.5) / f32(rays) * 2.0 - 1.0;
-        open += reach(from_, vec3f(m.at.xy + across * f, m.at.z));
+        // What the air on the way keeps is seen there: air.wgsl.
+        let got = passes(from_, vec3f(m.at.xy + across * f, m.at.z));
+        open += got.x * exp(-got.y);
     }
     open /= f32(rays);
     if (open <= 0.0) { discard; }
-    // Smoke round what is lit, and round the flame, keeps some of it.
-    if (g.air.x > 0.0) { open *= 1.0 - 0.6 * g.air.x * clamp(max(smoke_at(p), 0.6 * smoke_at(m.at.xyz)), 0.0, 1.0); }
     let flat2 = max(dot(to.xy, to.xy), 1e-4);
     for (var k = 0; k < 8; k++) {
         let b = g.movers[k];
