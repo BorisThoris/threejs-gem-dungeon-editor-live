@@ -159,9 +159,11 @@ fn takes_in(t: vec4f, z: f32) -> f32 {
     return 0.75 * much * much * (1.0 - smoothstep(0.25 + 0.9 * much, 0.7 + 1.9 * much, t.b * 8.0 - z));
 }
 
-/// Dark, never blind: however thick the air is, it hides no more than half of what stands within a few steps, and further off no more
-/// than nine tenths.
-fn most_hid(away: f32) -> f32 { return mix(0.5, 0.92, smoothstep(4.0, 11.0, away)); }
+/// What nobody is ever without: the eye's own least light, `LEAST` in compose.wgsl.
+const LEAST_SEEN: f32 = 0.030;
+/// Dark, never blind: however thick the air is, it hides nothing within reach of a blade (`VEIL_NEAR`, as for the guards), no more than
+/// a third of what stands within a few steps, and further off no more than four fifths.
+fn most_hid(away: f32) -> f32 { return mix(0.32 * smoothstep(0.8, 3.0, away), 0.8, smoothstep(4.0, 12.0, away)); }
 /// What of something at `p` gets to the eye through the air, by two looks on the way: for what is drawn after the air is.
 fn gets_here(p: vec3f) -> f32 {
     if (g.air.x <= 0.0 && g.fall.z <= 0.0) { return 1.0; }

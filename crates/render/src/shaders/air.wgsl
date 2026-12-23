@@ -46,7 +46,8 @@ fn sees(px: vec2i) -> vec4f {
         sum += a.thick; hue += a.rgb * a.thick;
     }
     let gone = 1.0 - exp(-sum * end / 6.0);
-    let light = g.amb.rgb * 0.5 + mix(g.horizon.rgb, g.fill.rgb, 0.5) * g.sun.w;
+    // Below there is no such light but the eye's own least: the air makes none.
+    let light = vec3f(LEAST_SEEN * 0.5) + mix(g.horizon.rgb, g.fill.rgb, 0.5) * g.sun.w;
     return vec4f(hue / sum * light * gone / g.out_.y, gone);
 }
 
@@ -75,6 +76,7 @@ fn sees(px: vec2i) -> vec4f {
     let s = near + off * tan(mix(a0, a1, bayer(half_)));
     let p = g.eye.xyz + see.xyz * s;
     let d2 = dot(m.at.xyz - p, m.at.xyz - p);
+    // The nearest few steps of air show little, more with every step: so nothing near is drowned, and no edge comes of it.
     let k = min(d2 / r2, 1.0);
     let air = air_at(p);
     let got = passes(p, m.at.xyz, most_of(m.color.a));
@@ -82,21 +84,31 @@ fn sees(px: vec2i) -> vec4f {
     // Ends at nothing where the lamp's light does: there is no edge.
     let fades = (1.0 - k) * (1.0 - k) / (1.0 + 2.5 * k);
     // The lamp in the hand throws its light ahead.
-    let thrown = select(1.0, 0.07 + 0.35 * g.hand_color[0].a * smoothstep(0.55, 1.0, dot(see.xyz, g.fwd.xyz)), m.color.a < 0.0);
+    let thrown = select(1.0, 0.2 + 0.7 * g.hand_color[0].a * smoothstep(0.3, 1.0, dot(see.xyz, g.fwd.xyz)), m.color.a < 0.0);
     var back = exp(-got.y - air.thick * s * 0.5);
     // By day an eye sees little of a lamp: compose.wgsl.
     if (g.sun.w > 0.5) { back *= 1.0 - 0.9 * min(luma(g.fill.rgb) * 1.6, 1.0); }
-    let much = air.thick * (a1 - a0) / off * fades * thrown * back * got.x * 0.28;
+    let much = air.thick * (a1 - a0) / off * fades * thrown * back * got.x * 0.45 * smoothstep(0.2, 3.6, s);
     return vec4f(m.color.rgb * air.rgb * much / g.out_.y, 0.0);
 }
 
+/// Whether a pixel of the small picture looks about as far as that.
+fn alike(q: vec2i, own: f32) -> bool {
+    let f = far_of(textureLoad(t1, clamp(q, vec2i(0), vec2i(textureDimensions(t0)) - 1) * COARSE + 1, 0));
+    return abs(select(f, g.fwd.w, f <= 0.0) - own) < 0.3 + own * 0.12;
+}
 /// Over the scene, one pixel to a pixel: what the sixteen next to it saw that look as far as it does, in steps.
 @fragment fn lay(@builtin(position) at: vec4f) -> @location(0) vec4f {
     let px = vec2i(at.xy);
     let most = vec2i(textureDimensions(t0)) - 1;
     let far = far_of(textureLoad(t1, px, 0));
     let own = select(far, g.fwd.w, far <= 0.0);
-    let first = (px - 1) / COARSE - 1;
+    // Any four by four next to each other look at all sixteen depths. By an edge the four slide over to this pixel's own side, or
+    // some depths would be missing there and a dark line stand beside every pillar.
+    var first = (px - 1) / COARSE - 1;
+    let side = vec4<bool>(alike(first + vec2i(0, 1), own), alike(first + vec2i(3, 1), own), alike(first + vec2i(1, 0), own), alike(first + vec2i(1, 3), own));
+    if (side.x != side.y) { first.x += select(2, -2, side.x); }
+    if (side.z != side.w) { first.y += select(2, -2, side.z); }
     var sum = vec4f(0.0); var all = 0.0;
     for (var k = 0; k < 16; k++) {
         let q = clamp(first + vec2i(k & 3, k >> 2u), vec2i(0), most);
@@ -106,7 +118,13 @@ fn sees(px: vec2i) -> vec4f {
         sum += textureLoad(t0, q, 0) * w; all += w;
     }
     var c = sum / all;
-    let m = max(c.r, max(c.g, c.b)) * g.out_.y;
+    // What is in the hands is this side of it all.
+    c = vec4f(c.rgb * smoothstep(0.5, 1.4, own), min(c.a, 1.0));
+    // Nor does light in the air drown what stands behind it, however bright the lamp.
+    let up_to = 0.3;
+    let full_ = max(c.r, max(c.g, c.b)) * g.out_.y;
+    c = vec4f(c.rgb * up_to / (up_to + full_), c.a);
+    let m = full_ * up_to / (up_to + full_);
     if (m > 0.00005) {
         // Steps as on the screen: even to the eye, so finer where it is dark.
         let v = pow(m, 0.45) * 26.0;
@@ -140,8 +158,10 @@ struct Speck { @builtin(position) clip: vec4f, @location(0) @interpolate(flat, e
     let px = vec2i(m.clip.xy);
     let far = far_of(textureLoad(t1, px, 0));
     if (far > 0.0 && m.z > far) { discard; }
-    let thick = air_at(m.p).thick;
-    if (m.one > thick * 2.5) { discard; }
+    // A few, and only where there is light in the air for them.
     let c = textureLoad(t0, min(px / COARSE, vec2i(textureDimensions(t0)) - 1), 0).rgb;
-    return vec4f(c * (0.7 + 1.1 * hash(vec2f(m.one, 3.1))), 0.0);
+    let lit = smoothstep(0.03, 0.3, luma(c) * g.out_.y);
+    if (m.one > 0.09 * lit * min(air_at(m.p).thick * 4.0, 1.0)) { discard; }
+    let own = 0.5 + 1.1 * hash(vec2f(m.one, 3.1));
+    return vec4f(c * own, 0.0);
 }
