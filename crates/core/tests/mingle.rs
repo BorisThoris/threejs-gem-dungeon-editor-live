@@ -59,7 +59,7 @@ fn a_stair_is_like_both_its_ends() {
         let (up, down) = (Floor::generate(seed(k), d, Options::default()), Floor::generate(seed(k), d + 1, Options::default()));
         let foot = |f: &Floor, at: (f32, f32)| f.mix_at(f.idx(at.0, at.1));
         assert!(foot(&up, up.exit).share(b) > 0.3, "{k}: {b:?} does not show at the stair down from {d}: {:?}", foot(&up, up.exit));
-        assert_eq!(down.rooms[0].biome, b, "{k}: and is where it goes");
+        assert!(foot(&down, down.start).share(b) > 0.3, "{k}: {b:?} was seen from above and is not there: {:?}", foot(&down, down.start));
         let was = beyond(seed(k), d + 1, d).unwrap();
         assert!(up.rooms.iter().any(|r| r.biome == was), "{k}: left behind on {}, and never was on {d}", d + 1);
         assert!(foot(&down, down.start).share(was) > 0.3, "{k}: nothing of {was:?} came down");

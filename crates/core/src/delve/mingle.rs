@@ -35,7 +35,7 @@ fn whim(salt: u32, x: i32, y: i32) -> u32 {
 }
 
 /// How many steps every open tile is from being like `b`.
-fn walk(f: &Floor, b: Biome, stairs: [(Option<Biome>, usize); 2]) -> Vec<u32> {
+fn walk(f: &Floor, b: Biome, stairs: [(Option<Biome>, usize); 3]) -> Vec<u32> {
     let (w, wants, salt) = (f.w, biome_wants(b), f.seed ^ hash("mingle").wrapping_add(f.depth * 8 + b as u32));
     let mut far = vec![u32::MAX; f.tiles.len()];
     let mut next = BinaryHeap::new();
@@ -73,7 +73,9 @@ fn walk(f: &Floor, b: Biome, stairs: [(Option<Biome>, usize); 2]) -> Vec<u32> {
 pub(super) fn mingle(p: &mut Plot) {
     let f = &mut p.f;
     let foot = |at: (f32, f32)| f.idx(at.0, at.1);
-    let stairs = [(beyond(f.seed, f.depth, f.depth + 1), foot(f.exit)), (beyond(f.seed, f.depth, f.depth - 1), foot(f.start))];
+    let stairs = [(beyond(f.seed, f.depth, f.depth + 1), foot(f.exit)), (beyond(f.seed, f.depth, f.depth - 1), foot(f.start)),
+        // And what was seen of this floor from above is where whoever saw it comes out.
+        (f.depth.checked_sub(1).and_then(|up| beyond(f.seed, up, f.depth)), foot(f.start))];
     let fars: Vec<Option<Vec<u32>>> = Biome::ALL.map(|b| (f.rooms.iter().any(|r| r.biome == b) || stairs.iter().any(|s| s.0 == Some(b))).then(|| walk(f, b, stairs))).into();
     let mut tiles: Vec<Blend> = (0..f.tiles.len()).map(|i| {
         if !f.tiles[i].open() { return Blend::default(); }
