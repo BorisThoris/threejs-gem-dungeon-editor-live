@@ -8,10 +8,10 @@ use gem_matter::Stuff;
 
 /// Everything that happened in so many seconds, and the world after it. It stops as soon as `done` says.
 fn plays(mut w: World, has: &[Piece], secs: f32, done: impl Fn(&World, &[Event]) -> bool) -> (World, Vec<Event>, bool) {
-    let (mut bot, mut all) = (Bot::with(true, has), vec![]);
+    let (mut bot, mut all): (_, Vec<Event>) = (Bot::with(true, has), vec![]);
     for n in 0..(secs * 60.) as u32 {
         let i = bot.play(&w);
-        if std::env::var_os("TELL").is_some() && n % 30 == 0 { println!("{:5.1} at {:.1},{:.1} {:?} lit {:.1} oil {} fires {:?} foes {:?} wants {}", w.time, w.player.x, w.player.y, w.player.weapon, w.player.blade_heat(w.time), w.pools.cells.len(), w.fires.iter().map(|f| (f.x, f.y)).collect::<Vec<_>>(), w.mobs.iter().map(|m| (m.mode, m.x, m.y, m.hp, m.burning())).collect::<Vec<_>>(), bot.goal_text(&w)); }
+        if std::env::var_os("TELL").is_some() && n % 30 == 0 { println!("{:5.1} at {:.1},{:.1} {:?} lit {:.1} oil {} fires {:?} foes {:?} wants {}", w.time, w.player.x, w.player.y, w.player.weapon, w.player.blade_heat(w.time), w.pools.cells.len(), w.fires.iter().map(|f| (f.x, f.y)).collect::<Vec<_>>(), w.mobs.iter().map(|m| (m.mode, m.x, m.y, m.hp, m.burning())).collect::<Vec<_>>(), bot.goal_text(&w)); println!("      {:?}", all.iter().rev().take_while(|e: &&Event| e.h != -7.).map(|e| e.kind).filter(|k| !matches!(k, Ev::Step | Ev::Grain | Ev::Unravel | Ev::Shed)).take(12).collect::<Vec<_>>()); if let Some(e) = all.last_mut() { e.h = -7.; } }
         w.step(&i);
         let r = if n % 40 == 0 { check::all(&w) } else { check::step(&w) };
         if let Err(e) = r { panic!("at {:.2}: {e}", w.time); }
@@ -93,12 +93,12 @@ fn nobody_lights_what_they_stand_in() {
 #[test]
 fn a_tub_is_broken_over_a_fire() {
     let stage = || { let mut w = bare(); stands(&mut w, 9.5, 10.5); let t = thing(&mut w, ThingKind::Tub, 9.5, 7.5); w.floor.things[t].on = false; for x in 0..2 { w.lab_pour(Stuff::Oil, 9.5 + x as f32, 5.8); } w.lab_light(9.5, 5.5); w };
-    proves("tub", stage, &[Piece::Flood], 6., |_, e| saw(e, Ev::Quench));
+    proves("tub", stage, &[Piece::Flood], 4.5, |_, e| saw(e, Ev::Quench));
 }
 
 #[test]
 fn a_charge_goes_into_the_wet_they_stand_in() {
-    let stage = || { let mut w = bare(); stands(&mut w, 9.5, 10.5); w.player.ether = 40.; w.lab_pour(Stuff::Water, 9.5, 5.5); w.lab_pour(Stuff::Water, 9.5, 5.); comes(&mut w, 9.5, 4.5); w };
+    let stage = || { let mut w = bare(); stands(&mut w, 9.5, 10.5); w.player.ether = 40.; for y in 0..4 { w.lab_pour(Stuff::Water, 9., 4.5 + y as f32); w.lab_pour(Stuff::Water, 10., 4.5 + y as f32); } comes(&mut w, 9.5, 4.5); w };
     proves("charge", stage, &[Piece::Flood], 4., |_, e| saw(e, Ev::Arc) && saw(e, Ev::Hit));
 }
 

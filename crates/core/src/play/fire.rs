@@ -24,10 +24,10 @@ pub struct Fires {
     heap: Vec<u16>, looked: f32, had: usize,
     /// The heaps that are alight, or that somebody who is alight stands on.
     lit: Vec<u16>,
-    /// A blow on its way: where it is aimed, how high, and until when.
-    hold: Option<(f32, f32, f32)>,
-    /// When something was last set alight.
-    done: f32,
+    /// A blow on its way: where it is aimed, how high, since when, and until when.
+    hold: Option<(f32, f32, f32, f32)>,
+    /// Until when nothing more is set alight, and the gun is kept to hand for a charge.
+    done: f32, keeps: f32,
     /// A pillar, the share of it that stands, and what the last blow took.
     bitten: Option<(usize, f32, f32)>,
 }
@@ -141,7 +141,7 @@ impl Fires {
     /// Lets a blow go and sees it through.
     fn strikes(&mut self, w: &World, i: &mut Input, aim: f32, pitch: f32, shove: bool) {
         let wait = if shove { SHOVE_WINDUP } else { w.player.weapon.info().windup };
-        self.hold = Some((aim, pitch, w.time + wait + 3. * DT));
+        self.hold = Some((aim, pitch, w.time, w.time + wait + 3. * DT));
         (i.aim, i.pitch, i.attack, i.shove, i.next, i.prev, i.mx, i.my) = (Some(aim), pitch, !shove, shove, false, false, 0., 0.);
     }
     /// A shot, if the gun is to hand; otherwise it is on its way there.
@@ -297,8 +297,9 @@ pub(super) fn reflex(h: &mut Habits, w: &World, i: &mut Input) {
     if !(torch || burn || flood || breaks) || w.boss.is_some() { return; }
     let fire = &mut h.fire;
     if torch || burn || flood { fire.look(w, false); }
-    if let Some((aim, pitch, until)) = fire.hold {
-        if w.time < until && w.player.act != Act::Hurt { (i.aim, i.pitch, i.attack, i.shove, i.next, i.prev, i.mx, i.my) = (Some(aim), pitch, false, false, false, false, 0., 0.); } else { fire.hold = None; }
+    if let Some((aim, pitch, from, until)) = fire.hold {
+        // It has only now been let go.
+        if w.time == from {} else if w.time < until && w.player.act != Act::Hurt { (i.aim, i.pitch, i.attack, i.shove, i.next, i.prev, i.mx, i.my) = (Some(aim), pitch, false, false, false, false, 0., 0.); } else { fire.hold = None; }
     }
     if fire.hold.is_none() && w.arena.is_none() {
         let _ = burn && light(fire, w, i) || flood && charge(fire, w, i) || breaks && topple(fire, w, i);
@@ -310,7 +311,7 @@ pub(super) fn reflex(h: &mut Habits, w: &World, i: &mut Input) {
 /// Puts fire to whatever somebody stands in, by whatever is to hand: a flame that can be shoved or shot over, or the blade.
 fn light(fire: &mut Fires, w: &World, i: &mut Input) -> bool {
     let p = &w.player;
-    if w.time < fire.done + 1. || p.lives < 2 { return false; }
+    if w.time < fire.done || p.lives < 2 { return false; }
     let near: Vec<&Mob> = w.mobs.iter().filter(|m| foe(m) && burnable(m.kind) && !m.burning() && far(w, m.x, m.y) < 10. && seen(w, m.x, m.y)).collect();
     if near.is_empty() { return false; }
     let any = |fire: &Fires, at: (i32, i32)| near.iter().any(|m| fire.catches(w, at, m)) && fire.way_out(w, at);
@@ -321,7 +322,7 @@ fn light(fire: &mut Fires, w: &World, i: &mut Input) -> bool {
         if d - 0.3 >= SHOVE_REACH.min(2.) - 0.05 || t.kind == ThingKind::Cauldron && d < 1.3 || !seen(w, t.x, t.y) || !any(fire, lands(w, t, a)) { continue; }
         fire.look(w, true);
         if !any(fire, lands(w, t, a)) { continue; }
-        fire.done = w.time;
+        fire.done = w.time + 1.;
         fire.strikes(w, i, a, 0., true);
         return true;
     } }
@@ -338,7 +339,7 @@ fn light(fire: &mut Fires, w: &World, i: &mut Input) -> bool {
         let Some((a, pitch, at)) = aim else { continue };
         fire.look(w, true);
         if !fire.catches(w, at, m) || !fire.way_out(w, at) { continue; }
-        fire.done = w.time;
+        fire.done = w.time + 1.;
         fire.strikes(w, i, a, pitch, false);
         return true;
     } }
@@ -347,7 +348,7 @@ fn light(fire: &mut Fires, w: &World, i: &mut Input) -> bool {
         let (d, a) = (far(w, t.x, t.y), way(w, t.x, t.y));
         if d < 1.5 || !any(fire, lands(w, t, a)) || !shot_at(w, t) { continue; }
         fire.look(w, true);
-        if any(fire, lands(w, t, a)) { if fire.shoots(w, i, a) { fire.done = w.time; } return true; }
+        if any(fire, lands(w, t, a)) { if fire.shoots(w, i, a) { fire.done = w.time + 1.; } return true; }
     } }
     false
 }
@@ -357,15 +358,22 @@ fn charge(fire: &mut Fires, w: &World, i: &mut Input) -> bool {
     let p = &w.player;
     let wet = |x: f32, y: f32| w.pools.at(x, y).is_some_and(|c| carries(c.0)) || w.wades(x, y);
     if p.charges > 0 || p.ether < ETHER_SHOT || !has_gun(w) || wet(p.x, p.y) || wet(p.x + p.vx * 0.1, p.y + p.vy * 0.1) { return false; }
-    for m in w.mobs.iter().filter(|m| foe(m) && far(w, m.x, m.y) < 10. && wet(m.x, m.y) && seen(w, m.x, m.y)) {
+    let near = |m: &&Mob| foe(m) && far(w, m.x, m.y) < 10. && seen(w, m.x, m.y);
+    // It takes a moment to draw: whoever is about to wade is reason enough.
+    let will = |m: &Mob| { let a = way(w, m.x, m.y); hunts(m) && (1..=4).any(|k| { let d = k as f32 * 0.5; wet(m.x - a.cos() * d, m.y - a.sin() * d) }) };
+    if w.mobs.iter().filter(near).any(|m| far(w, m.x, m.y) > 2.6 && (wet(m.x, m.y) || will(m))) { fire.keeps = w.time + 0.6; }
+    if w.time > fire.keeps || w.mobs.iter().any(|m| foe(m) && hunts(m) && far(w, m.x, m.y) < 2.) { return false; }
+    if p.weapon.info().balls == 0 { i.next = true; return true; }
+    i.next = false;
+    for m in w.mobs.iter().filter(near).filter(|m| wet(m.x, m.y)) {
         let (d, a) = (far(w, m.x, m.y), way(w, m.x, m.y));
         // It comes down at the first who is in the way.
         let before = |o: &Mob| { let (x, y) = (o.x - p.x, o.y - p.y); let k = x * a.cos() + y * a.sin(); o.id != m.id && k > 0. && k < d && (x * a.sin() - y * a.cos()).abs() < 0.6 };
         if w.mobs.iter().any(|o| !o.gone && o.mode != Mode::Dead && o.h < 0.4 && before(o)) { continue; }
         fire.shoots(w, i, a);
-        return true;
+        break;
     }
-    false
+    true
 }
 
 /// The last blow to a pillar, when somebody is under what it holds and the player is not; and then keeps them there.
