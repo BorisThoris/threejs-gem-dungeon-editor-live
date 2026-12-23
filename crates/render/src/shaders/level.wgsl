@@ -33,7 +33,7 @@ struct Surface { @location(0) color: vec4f, @location(1) shape: vec4f }
     return o;
 }
 /// How ragged a border is: `place::ragged` says the same.
-fn ragged(p: vec2f) -> f32 { return 0.1 + 0.4 * noise(p * 0.045) + 0.26 * noise(p * 0.17) + 0.14 * hash(p); }
+fn ragged(p: vec2f) -> f32 { return 0.1 + 0.4 * noise(p * 0.045) + 0.35 * noise(p * 0.17) + 0.05 * hash(p); }
 /// Dark gathers where surfaces meet.
 fn nook(d: f32, depth: f32) -> f32 { return mix(depth, 1.0, smoothstep(0.0, 0.6, d)); }
 fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) + noise(p * 1.9 - vec2f(t * 0.5, t * 0.6)) * 0.5; }
