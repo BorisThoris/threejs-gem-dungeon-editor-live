@@ -80,7 +80,7 @@ pub fn blueprint(f: Figure) -> Blueprint {
     figure(&mut m, f, act, t);
     m.seal();
     let k = scale(f);
-    let near_eye = matches!(f, Figure::ArmLantern | Figure::ArmSword | Figure::ArmSpear | Figure::ArmAxe | Figure::ArmPistol | Figure::ArmBlunderbuss | Figure::ArmShove);
+    let near_eye = matches!(f, Figure::ArmLantern | Figure::ArmSword | Figure::ArmSpear | Figure::ArmAxe | Figure::ArmPistol | Figure::ArmBlunderbuss | Figure::ArmShove | Figure::ArmShield);
     let grain = if near_eye { GRAIN * 0.3 } else { GRAIN };
     let gap = grain * SPACING / k;
     let all: Vec<u16> = (0..m.groups.len() as u16).collect();

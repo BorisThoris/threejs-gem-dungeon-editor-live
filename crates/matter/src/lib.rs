@@ -19,6 +19,7 @@ pub mod palette;
 pub mod props;
 pub mod rig;
 pub mod sdf;
+pub mod shields;
 mod space;
 pub mod trial;
 pub mod vermin;
@@ -130,6 +131,10 @@ figures! {
     Louse Stoat
     /// A bag of spores on a stalk. It swells with `Open`.
     Sporecap
+    /// Boards with an iron rim, for a left hand. With `Dead` it falls out of one.
+    Shield
+    /// The player's own, on the left arm: up with `Cast`, thrust out with `Attack`.
+    ArmShield
 }
 impl Figure {
     /// The `n`th look after this one: `Figure::Bones0.look(2)`, `Figure::DoorTimber.look(biome)`.
@@ -153,6 +158,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
     let t = if span(f, act).1 { t.rem_euclid(1.) } else { t.clamp(0., 1.) };
     m.clear(match f {
         Warden | Bonehand | Ironhand | Cutpurse | Harrier | Keeper | Reaper | Crown | Husk | Rat | Louse | Stoat | Toad | Moth | Bat | Wisp | Shopkeeper | Vagrant | Robber | Ratcatcher | Courier | Pilgrim | DartBolt | ArenaArm | ArmLantern | ArmSword | ArmSpear | ArmAxe | ArmPistol | ArmBlunderbuss | ArmShove => R::ID,
+        Shield | ArmShield => R::ID,
         // Built facing y.
         _ => yaw(-std::f32::consts::FRAC_PI_2),
     });
@@ -178,6 +184,8 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         Vagrant | Robber | Ratcatcher | Courier | Pilgrim => delvers::build(m, f, act, t),
         DoorTimber | DoorStone | DoorMoss | DoorCistern | DoorEmber | DoorBone | DoorVault | Bars | Grate | Frame => doors::build(m, f),
         ArmLantern | ArmSword | ArmSpear | ArmAxe | ArmPistol | ArmBlunderbuss | ArmShove => { m.within(hands::place(f), R::ID, |m| hands::build(m, f, act, t)); }
+        Shield => shields::build(m, act, t),
+        ArmShield => { m.within(hands::place(f), R::ID, |m| hands::shield(m, act, t)); }
         Forge | Anvil | Tub | Cask | Cauldron | Sac => works::build(m, f, act, t),
         _ => props::build(m, f, act, t),
     }
@@ -215,6 +223,7 @@ pub fn span(f: Figure, act: Act) -> (f32, bool) {
         (Attack, ArmPistol | ArmBlunderbuss) => (0.35, false),
         (Open, ArmPistol | ArmBlunderbuss) => (1.2, false),
         (Cast, ArmLantern) => (0.3, false),
+        (Cast, ArmShield) => (0.3, false),
         (Attack, _) => (if matches!(f, Bonehand | Ironhand | Husk) { 0.6 } else { 0.5 }, false),
         (Rise | Open, _) => (if act == Rise { 0.5 } else { 0.25 }, false),
         (Dead, Warden) => (0.75, false),
