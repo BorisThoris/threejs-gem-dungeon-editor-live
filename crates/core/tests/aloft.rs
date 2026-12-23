@@ -137,7 +137,7 @@ fn enough_on_it_takes_it_down() {
     wait(&mut w, 8.);
     let (high, lift) = { let l = piece(&w, id).unwrap(); let s = l.shard.as_ref().unwrap(); (l.at.2, -s.falls * s.mass) };
     // The lightest thing in the game that is heavier than it pulls, and low enough to lie on it.
-    let mut all: Vec<(f32, Figure)> = Figure::ALL.into_iter().filter(|f| { let p = gem_matter::plan(*f); !p.slots.is_empty() && p.size.1 < 1.1 && p.size.0 < 1.6 && !matches!(f, Figure::Boulder) })
+    let mut all: Vec<(f32, Figure)> = Figure::ALL.iter().copied().filter(|f| { let p = gem_matter::plan(*f); !p.slots.is_empty() && p.size.1 < 1.1 && p.size.0 < 1.6 && !matches!(f, Figure::Boulder) })
         .map(|f| (World::lab_weighs(f), f)).filter(|f| f.0 > lift * 1.3).collect();
     all.sort_by(|a, b| a.0.total_cmp(&b.0));
     println!("it pulls {lift:.0}; heavier: {:?}", &all[..all.len().min(8)]);
