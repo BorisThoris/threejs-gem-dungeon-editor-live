@@ -32,8 +32,13 @@ pub fn advice(h: Help) -> String {
 pub fn before(w: &World) -> String {
     let all = &w.fate.losses;
     let last = if w.phase == gem_core::Phase::Lost { 1 } else { 0 };
-    let cost = |l: &Loss| format!("{} (floor {})", l.by, l.depth);
-    let told: Vec<String> = all[..all.len().saturating_sub(last)].iter().rev().take(3).rev().map(cost).collect();
+    // The same thing on the same floor is said once.
+    let mut told: Vec<(&Loss, usize)> = vec![];
+    for l in &all[..all.len().saturating_sub(last)] {
+        match told.last_mut() { Some((was, n)) if (&was.by, was.depth, was.cycle) == (&l.by, l.depth, l.cycle) => *n += 1, _ => told.push((l, 1)) }
+    }
+    let cost = |(l, n): &(&Loss, usize)| format!("{}{} (floor {})", l.by, match n { 1 => String::new(), 2 => ", twice".into(), n => format!(", {n} times") }, l.depth);
+    let told: Vec<String> = told[told.len().saturating_sub(3)..].iter().map(cost).collect();
     if told.is_empty() { String::new() } else { format!("Lives went to {}.", told.join("; ")) }
 }
 /// How much of what there is to try has been.
