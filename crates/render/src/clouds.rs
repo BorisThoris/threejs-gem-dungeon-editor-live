@@ -1,6 +1,6 @@
 //! The clouds as the card sees them: for every grain of the sky a tone, from the dark of an underside to full sun. The rules say
 //! which grains there are (`gem_core::clouds`); how the light gets to each is worked out here, a few rows a frame, because it
-//! hardly changes and the card should not have to ask it for every pixel. `clouded` in `common.wgsl` walks through it.
+//! hardly changes and the card should not have to ask it for every pixel. `clouded` in `clouds.wgsl` walks through it.
 
 use crate::{camera::V3, gpu::Gpu};
 use gem_core::clouds::{ACROSS, Clouds, LAYERS, PUFF};
