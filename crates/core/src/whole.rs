@@ -146,7 +146,7 @@ impl World {
         yes(rooms > 0 && rooms < 1000 && f.doors.len() < 1000 && things < 20_000 && self.mobs.len() < 2000)?;
         yes(f.room_at.iter().all(|r| (-2..rooms as i32).contains(&(*r as i32))) && f.door_at.iter().all(|d| (-1..f.doors.len() as i32).contains(&(*d as i32))))?;
         yes(f.rooms.iter().enumerate().all(|(i, r)| r.id == i && r.w > 0 && r.h > 0 && r.w <= w && r.h <= h && tile(r.x, r.y) && tile(r.x + r.w - 1, r.y + r.h - 1) && tile(r.cx, r.cy) | (r.cx.abs() < 1000 && r.cy.abs() < 1000) && r.links.iter().all(|l| *l < rooms)))?;
-        yes(f.doors.iter().all(|d| d.room < rooms && d.other < rooms && (1..=16).contains(&d.wide) && d.tiles().into_iter().all(|(x, y)| x > 0 && y > 0 && x < w - 1 && y < h - 1)))?;
+        yes(f.doors.iter().all(|d| d.room < rooms && d.other < rooms && (1..=512).contains(&d.wide) && d.tiles().into_iter().all(|(x, y)| x > 0 && y > 0 && x < w - 1 && y < h - 1)))?;
         yes(f.things.iter().enumerate().all(|(i, t)| t.id == i && on(t.x, t.y) && room(t.room as i32)))?;
         yes(f.spawns.iter().all(|s| on(s.x, s.y) && s.room < rooms) && f.opened.iter().all(|i| *i < n))?;
         yes(on(f.start.0, f.start.1) && on(f.exit.0, f.exit.1) && f.exit_room < rooms)?;
@@ -168,8 +168,10 @@ impl World {
         yes(self.mobs.iter().all(|m| near(m.x, m.y) && near(m.px, m.py) && on(m.tx, m.ty)))?;
         yes(self.mobs.iter().all(|m| room(m.room) && m.id < s.next_id && (m.gone || m.mode == Mode::Dead || m.maw.len() < GRAINS_MAX)))?;
         yes(self.mobs.iter().all(|m| m.wits.wants.is_none_or(|t| t < things) && m.wits.want.is_none_or(|a| a.row < crate::appetite::APPETITES.len() && on(a.x, a.y))))?;
-        yes(self.mobs.iter().all(|m| m.wits.water.into_iter().chain(m.wits.heard).all(|p| on(p.0, p.1))))?;
+        yes(self.mobs.iter().all(|m| m.wits.water.into_iter().chain(m.wits.balm).chain(m.wits.heard).all(|p| on(p.0, p.1))))?;
         yes(self.mobs.iter().all(|m| m.soul.home.into_iter().chain(m.soul.mark.map(|k| (k.x, k.y))).all(|p| near(p.0, p.1))))?;
+        yes(self.mobs.iter().all(|m| m.wits.gropes.sane(near)) && s.bursts.iter().all(|b| on(b.0, b.1)))?;
+        yes(self.mobs.iter().map(|m| m.body.ill).chain([p.ill]).all(|n| (0. ..=crate::tuning::poison::MOST).contains(&n)) && (0. ..=crate::tuning::poison::HEART).contains(&p.mends))?;
         yes([0, rooms].contains(&self.life.climes.len()) && self.life.cries.iter().all(|c| near(c.x, c.y) && c.about.is_none_or(|a| near(a.0, a.1))))?;
         yes(self.mobs.iter().enumerate().all(|(i, m)| self.mobs[..i].iter().all(|o| o.id != m.id)))?;
         yes(self.lost.len() < 1000 && self.lost.iter().all(|l| l.id < s.next_id && l.shard.as_ref().is_none_or(|q| q.kin() < s.next_id) && on(l.at.0, l.at.1) && l.parts.len() == gem_matter::plan(l.figure).parts && l.body.skin.len() == gem_matter::plan(l.figure).slots.len() && l.shard.as_ref().is_none_or(|s| s.sane(l))))?;

@@ -38,15 +38,16 @@ pub struct Wits {
     /// The blow it is in the middle of, and whether that has landed.
     pub by: Move, pub(crate) landed: bool,
     /// Where it last heard something, for one that cannot see.
-    pub heard: Option<(f32, f32)>,
+    pub heard: Option<(f32, f32)>, /// And what else it does about that: see `blind`.
+    pub gropes: crate::blind::Gropes,
     /// The most armour it ever had on, 0 to 1.
     pub(crate) wore: f32,
     /// It has run to the others once, and to where; from when it dares to come in again.
     pub(crate) ran: bool, pub(crate) dares_at: f32,
     /// Which way round it goes, how long it has been kept from where it wants to be, and until when it does not care.
     side: f32, balked: f32, driven_until: f32,
-    /// Water it is running to. The furniture it means to have a piece of, and when it may look for another.
-    pub(crate) water: Option<(f32, f32)>, /// Its works stand still until then; how long it has been cold. See `crate::beings`.
+    /// Water it is running to, and balm. The furniture it means to have a piece of, and when it may look for another.
+    pub(crate) water: Option<(f32, f32)>, pub(crate) balm: Option<(f32, f32)>, /// Its works stand still until then; how long it has been cold. See `crate::beings`.
     pub(crate) still_until: f32, pub(crate) chill: f32,
     /// What it is made of, for one that is made of what it drinks; whether any of that is ice, and whether most is.
     pub(crate) sap: Option<Stuff>, pub(crate) icy: bool, pub(crate) stiff: bool, /// Something else is in it still.
@@ -57,7 +58,7 @@ pub struct Wits {
     pub want: Option<crate::appetite::Want>, pub(crate) hungry_at: f32, pub(crate) bites_at: f32, pub(crate) squeals_at: f32, pub(crate) full_until: f32,
 }
 crate::pack::pack!(Wits {
-    by, landed, heard, wore, ran, dares_at, side, balked, driven_until, water, still_until, chill, sap, icy, stiff, mixed, wants, looks_at,
+    by, landed, heard, gropes, wore, ran, dares_at, side, balked, driven_until, water, balm, still_until, chill, sap, icy, stiff, mixed, wants, looks_at,
     want, hungry_at, bites_at, squeals_at, full_until,
 });
 /// What everybody may know of everybody while they act.
@@ -134,6 +135,7 @@ impl World {
         if burns && self.hot(x, y) { return true; }
         let shock = self.shows_ether() && (self.player.x - x).hypot(self.player.y - y) < SHOCK_FEARED;
         if shock && self.floor.tile(x, y) == Tile::Water { return true; }
+        if self.poison_at(x, y, false) > crate::tuning::poison::SEEN && m.quick() { return true; }
         let Some((s, deep)) = self.pools.at(x, y) else { return false };
         // What runs in it does it no harm.
         if deep < 0.1 || m.sap() == Some(s) { return false; }
@@ -213,11 +215,11 @@ impl World {
         // Elsewhere the timer says how long it reels.
         if matches!(m.mode, Mode::Idle | Mode::Chase) { m.timer = m.timer.max(6.); if m.mode == Mode::Idle { m.set(Mode::Chase); } }
     }
-    /// Blind: to where it last heard something, a blow at whatever is there, and then it stands and listens.
+    /// Blind: to where it last heard something, and a blow at whatever is there. If it hears nothing, it searches.
     pub(crate) fn gropes(&mut self, m: &mut Mob, speed: f32) {
-        let Some(at) = m.wits.heard else { m.face += (self.time * 1.7 + m.id as f32).sin() * DT * 1.8; return };
+        let Some(at) = m.wits.heard else { return self.searches(m, speed * GROPES, 0.3) };
         if (at.0 - m.x).hypot(at.1 - m.y) < m.reaches(m.best()).near * 0.9 {
-            m.wits.heard = None;
+            self.gropes_anew(m);
             m.face = (at.1 - m.y).atan2(at.0 - m.x);
             self.draws_back(m);
         } else if !self.errand(m, at, speed) { m.wits.heard = None; }

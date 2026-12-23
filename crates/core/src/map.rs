@@ -105,6 +105,10 @@ pub enum ThingKind {
     /// Bars across an alcove, solid until they are out of the way, and a pan in the floor that lifts them while enough lies on
     /// it: see `crate::cages`. `n` of a scale is the bars it lifts; `v` of bars says what they are made of.
     Bars, Scale,
+    /// Sealed, and good for one blow: `n` is the `Stuff` in it.
+    Jar,
+    /// It draws what is loose: see `lode`.
+    Lodestone,
 }
 pack_enum!(ThingKind {
     Gem, Chest, Key, Brazier, Torch, Pillar, Barrel, Crate, Urn, Statue, Table, Shelf, Bones, Rubble, Web, Mushroom, Banner, Spikes, Dart, Flag,
@@ -112,7 +116,7 @@ pack_enum!(ThingKind {
     Forge, Anvil, Tub, Cask, Cauldron, Sac,
     Sporecap,
     Ore, Slip, Sluice, Post, Lamp, Cleat, Boards,
-    Coffer, Wonder, Oak, Pine, Birch, Bush, Stump, Log, Slab, Bars, Scale,
+    Coffer, Wonder, Oak, Pine, Birch, Bush, Stump, Log, Slab, Bars, Scale, Jar, Lodestone,
 });
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Goods { #[default] None, /// The nth relic the shop offers.
@@ -183,6 +187,7 @@ pack!(Floor {
 pub fn is_solid(k: ThingKind) -> bool {
     use ThingKind::*;
     matches!(k, Chest | Brazier | Pillar | Barrel | Crate | Urn | Statue | Table | Stand | Shopkeeper | Font | Lectern | Plinth | Forge | Anvil | Tub | Cask | Cauldron | Sac
+        | Jar | Lodestone
         | Post
         | Coffer
         | Wonder | Oak | Pine | Birch)
@@ -203,6 +208,7 @@ pub fn in_stone(k: ThingKind) -> bool { matches!(k, ThingKind::Pillar | ThingKin
 /// Has the roof on it, and brings it down.
 pub fn holds_roof(k: ThingKind) -> bool { matches!(k, ThingKind::Pillar | ThingKind::Post) }
 pub fn is_breakable(k: ThingKind) -> bool { crate::green::is_wood(k) || matches!(k, ThingKind::Barrel | ThingKind::Crate | ThingKind::Urn | ThingKind::Table | ThingKind::Shelf | ThingKind::Tub | ThingKind::Cask | ThingKind::Sac | ThingKind::Sporecap
+    | ThingKind::Jar | ThingKind::Lodestone
     | ThingKind::Sluice | ThingKind::Cleat
     | ThingKind::Coffer
     | ThingKind::Wonder) }

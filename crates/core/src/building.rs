@@ -189,6 +189,8 @@ impl World {
             self.batter(i, damage, face, cut);
             return true;
         }
+        // It has come down on the floor before it got there.
+        if self.floor_ahead(reach).is_some() { return false; }
         let Some(m) = meets(&self.floor, x, y, face, reach) else { return false };
         let h = (EYE_H - 0.1 + self.sim.pitch.tan() * m.far).clamp(0.1, 2.4);
         let (hx, hy) = (x + face.cos() * (m.far - 0.05), y + face.sin() * (m.far - 0.05));

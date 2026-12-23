@@ -100,7 +100,7 @@ impl World {
         for mut l in std::mem::take(&mut self.building.leaves) {
             if !l.lit { self.building.leaves.push(l); continue; }
             let (tiles, (x, y)) = { let d = &self.floor.doors[l.door]; (d.tiles(), d.center()) };
-            if !tiles.iter().any(|t| self.hot(t.0 as f32 + 0.5, t.1 as f32 + 0.5)) { l.body.douse(); l.lit = false; self.building.leaves.push(l); continue; }
+            if !tiles.clone().any(|t| self.hot(t.0 as f32 + 0.5, t.1 as f32 + 0.5)) { l.body.douse(); l.lit = false; self.building.leaves.push(l); continue; }
             let mut parts = std::mem::take(&mut self.sim.pose);
             let f = hang(&self.floor, &self.floor.doors[l.door], &mut parts);
             let plan = gem_matter::plan(f);

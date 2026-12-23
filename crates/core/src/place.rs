@@ -35,6 +35,24 @@ pub enum Purpose { /// Nobody has said.
     Shrine, Workshop, Nursery, Archive, Market, Haven, Mine }
 crate::pack::pack_enum!(Purpose { Any, Barracks, Armoury, Refectory, Library, Chapel, Prison, Throne, Garden, Stores, Shrine, Workshop, Nursery, Archive, Market, Haven, Mine });
 
+impl Purpose {
+    /// Said on the way into the first such room of a floor.
+    pub fn line(self) -> &'static str {
+        match self {
+            Purpose::Barracks => "Bunks, made up in rows. Nobody has been relieved in a long while.",
+            Purpose::Armoury => "Racks along the walls. Somebody took stock, and then took the rest.",
+            Purpose::Refectory => "Long tables. The places are still laid.",
+            Purpose::Library => "Books to the ceiling, and quiet between them.",
+            Purpose::Chapel => "Pews, all facing the same stone face.",
+            Purpose::Prison => "Cells. All of them are open.",
+            Purpose::Throne => "A hall built to make whoever came in feel small.",
+            Purpose::Garden => "Somebody kept a garden down here, without any sun.",
+            Purpose::Stores => "Stores, stacked for a siege that must have come.",
+            _ => "",
+        }
+    }
+}
+
 /// Of what a place is made: so much of each `Biome`, in their order. What is not said to be anything is nothing.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct Blend(pub [u8; 6]);

@@ -127,7 +127,7 @@ fn nothing_is_forgotten() {
     for burns in [false, true] {
         let mut w = World::lab_door(3, Biome::Timber);
         let (f, p) = (w.player.face, (w.player.x, w.player.y));
-        if burns { let d = w.floor.doors.iter().min_by(|a, b| { let far = |d: &Door| (d.center().0 - p.0).hypot(d.center().1 - p.1); far(a).total_cmp(&far(b)) }).unwrap().tiles()[0]; (w.player.x, w.player.y) = w.floor.start; w.lab_light(d.0 as f32 + 0.5, d.1 as f32 + 0.5); }
+        if burns { let d = w.floor.doors.iter().min_by(|a, b| { let far = |d: &Door| (d.center().0 - p.0).hypot(d.center().1 - p.1); far(a).total_cmp(&far(b)) }).unwrap().tiles().next().unwrap(); (w.player.x, w.player.y) = w.floor.start; w.lab_light(d.0 as f32 + 0.5, d.1 as f32 + 0.5); }
         for k in 0..240 { w.step(&Input { attack: !burns && k == 0, aim: Some(f), ..Default::default() }); }
         on(if burns { "a door alight" } else { "a door that has been hit" }, w, &|w| !w.building.leaves.is_empty());
     }
@@ -342,6 +342,37 @@ fn nothing_is_forgotten() {
         if met.iter().all(|m| *m) { break; }
     }
     let never: Vec<&str> = moments.iter().zip(met).filter(|m| !m.1).map(|m| m.0.0).collect();
+    // Poison: in a guard who bleeds it, in a rat, in you and on your blade; a jar of it just broken, and balm beside.
+    let mut w = World::lab(5);
+    w.mobs.clear();
+    w.lab_guard(9.5, 5.5, true);
+    w.lab_beast(MobKind::Rat, 7.5, 5.5);
+    let jar = w.lab_jar(Stuff::Venom, 6.5, 6.5);
+    w.lab_pour(Stuff::Balm, 11.5, 7.5);
+    w.lab_coat();
+    w.step(&Input::default());
+    w.lab_ill(0.6);
+    w.lab_ill_me(0.5);
+    (w.player.mends, w.player.lives) = (3., 9);
+    w.lab_break(jar);
+    on("poison just let loose", w.clone(), &|w| w.player.ill > 0.4 && w.player.mends > 0. && w.mobs.iter().filter(|m| m.body.ill > 0.).count() == 2);
+    for k in 0..90 { w.player.lives = 9; w.step(&about(k)); }
+    on("poison at work", w, &|w| w.player.ill > 0. && w.pools.cells.iter().any(|c| c.stuff == Stuff::Venom));
+    // One that has lost its head, and feels its way about.
+    let mut w = World::lab(5);
+    w.floor.things.clear();
+    w.mobs.clear();
+    w.lab_beast(MobKind::Bonehand, 9.5, 5.);
+    let m = &mut w.mobs[0];
+    (m.face, m.hp, m.max_hp, m.timer) = (std::f32::consts::FRAC_PI_2, 9, 9, 6.);
+    m.set(Mode::Chase);
+    (w.player.x, w.player.y) = (9.5, 9.5);
+    for _ in 0..10 { w.player.lives = 9; w.step(&Input::default()); }
+    w.mobs[0].strip(&[Zone::Head]);
+    (w.player.x, w.player.y) = (15.5, 5.5);
+    on("one that has just lost its head", w.clone(), &|w| w.mobs[0].blind());
+    for _ in 0..600 { w.player.lives = 9; w.step(&Input::default()); }
+    on("one that feels its way", w, &|w| w.mobs[0].blind() && w.mobs[0].mode == Mode::Chase);
     // A bell that has been struck.
     let (mut w, at) = World::lab_secret(3, "Bell");
     for t in &mut w.floor.things { if t.kind != ThingKind::Wonder && (t.x - at.0).hypot(t.y - at.1) < 3. { t.gone = true; } }
