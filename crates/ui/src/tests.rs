@@ -75,6 +75,25 @@ fn ctx(sc: &stage::Scene, w: f32, h: f32) -> Ctx<'_> {
     Ctx { w, h, time: 3., dt: 0.001, press: Press::default(), device: sc.device, world: sc.world.as_ref(), paused: sc.paused, view: View::default(), records: &sc.records, can_resume: true, version: "2.0.0", key_name: &stage::key_name, to_screen: &middle, can_exit: true, panel: sc.panel.as_ref(), tools: sc.panel.is_some() }
 }
 
+/// A deed done with the last blow is said as the ending comes up. What ended the run, and what might have been done, are read all the same.
+#[test]
+fn nothing_covers_what_ended_the_run() {
+    let (atlas, _) = stage::atlas();
+    let sc = scene("lost_told");
+    for (w, h) in SIZES {
+        let mut ui = Ui::new(&atlas);
+        let mut out = UiFrame::default();
+        ui.frame(&ctx(&sc, w, h), &mut sc.settings.clone(), &mut out);
+        for d in [Deed::ThreeWays, Deed::Assayer, Deed::Doused] { ui.say(&format!("Deed done: {}", d.info().0)); }
+        for _ in 0..3 { ui.log = Log::default(); ui.frame(&Ctx { dt: 0.5, ..ctx(&sc, w, h) }, &mut sc.settings.clone(), &mut out); }
+        let told: Vec<_> = ["Ended by", "plates lay near", "ether for a shot"].iter().map(|s| ui.log.lines.iter().find(|l| l.2.contains(s)).unwrap_or_else(|| panic!("no \"{s}\" at {w}x{h}"))).collect();
+        for t in told { for l in &ui.log.lines {
+            let o = l.0.and(t.0);
+            assert!(l.2 == t.2 || o.w <= 1. || o.h <= 1., "{w}x{h}: \"{}\" lies over \"{}\"", l.2, t.2);
+        } }
+    }
+}
+
 /// Everything the game can say in the notice line and the prompt, at the narrowest width.
 #[test]
 fn every_item_and_writing_fits() {

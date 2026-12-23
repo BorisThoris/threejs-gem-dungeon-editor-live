@@ -112,6 +112,8 @@ impl Ui {
 
     pub(crate) fn ending(&mut self, ctx: &Ctx, pen: &mut Pen, acts: &mut Vec<Action>) {
         let Some(w) = ctx.world else { return };
+        // The deeds are listed below, and nothing may hide what ended the run.
+        self.toasts.clear();
         let won = w.phase == Phase::Won;
         let p = &w.player;
         pen.rect(r(0., 0., ctx.w, ctx.h), fade(NIGHT, self.fade_in(self.t / 0.5)));
@@ -124,8 +126,17 @@ impl Ui {
         pen.rule((ctx.w / 2. - 110.).round(), room.y + 1., 220.);
         room.top(9.);
         let how = if won { if p.gems == 0 { "With nothing to show for it but the air.".to_string() } else { format!("You climb into the light with {}.", plural(p.gems, "gem", "gems")) } }
-            else if w.ended_by.is_empty() { "The dark did the rest.".into() } else { format!("Ended by {}.", w.ended_by) };
-        pen.para(room.top(24.), Al::Mid, &how, TEXT, On::Shade);
+            else { reckoning::cause(w) };
+        let wide = room.w.min(470.);
+        let at = room.top(pen.height(&how, wide).max(LINE) + 4.);
+        pen.para(at.center(wide, at.h), Al::Mid, &how, TEXT, On::Shade);
+        // What might have saved you, where it cannot be missed.
+        if !won { for h in &w.fate.help {
+            let s = reckoning::advice(*h);
+            let at = room.top(pen.height(&s, wide) + 2.);
+            pen.para(at.center(wide, at.h), Al::Mid, &s, TEAL, On::Shade);
+        } }
+        room.top(6.);
 
         // Buttons first in the reckoning, so the rest gets what is left.
         let mut labels: Vec<(&str, Action)> = vec![];
@@ -165,10 +176,16 @@ impl Ui {
         let fast = won && w.cycle == 0 && (b.fastest == 0. || s.seconds < b.fastest);
         let rows = [
             ("Haul", if won { plural(p.gems, "gem", "gems") } else { format!("{}, left behind", plural(p.gems, "gem", "gems")) }, best), ("Floor", place, deep), ("Time", clock(s.seconds), fast),
-            ("Put down", plural(s.kills, "thing", "things"), false), ("Lives lost", s.lives_lost.to_string(), false), ("Seed", w.seed.to_string(), false),
+            ("Put down", plural(s.kills, "thing", "things"), false), ("Lives lost", s.lives_lost.to_string(), false), ("Tried", reckoning::tried(w), false), ("Seed", w.seed.to_string(), false),
         ];
         let news = w.deeds.iter().filter(|d| !b.deeds.contains(d)).count();
-        let step = ((list.h - if news > 0 { 30. } else { 4. }) / rows.len() as f32).clamp(11., 15.).floor();
+        let two = list.w > 250.;
+        let named = if news > 0 { 18. + news.div_ceil(if two { 2 } else { 1 }) as f32 * 13. } else { 0. };
+        // The lives before this one are told where there is room for that beside the rest.
+        let tale = reckoning::before(w);
+        let tale_h = pen.height(&tale, list.w) + 6.;
+        let told = !tale.is_empty() && list.h >= rows.len() as f32 * 12. + named + tale_h;
+        let step = ((list.h - if told { named + tale_h } else if news > 0 { 30. } else { 4. }) / rows.len() as f32).clamp(11., 15.).floor();
         for (i, (a, v, new)) in rows.iter().enumerate() {
             let at = list.top(step);
             pen.alpha = beat(i + 2);
@@ -178,12 +195,16 @@ impl Ui {
             pen.line(r(end.x, end.y, 66., end.h), Al::Left, a, DIM, On::Shade);
             pen.line(r(end.x + 66., end.y, end.w - 66., end.h), Al::Right, v, TEXT, On::Shade);
         }
+        if told {
+            let at = list.top(tale_h);
+            pen.alpha = beat(8);
+            pen.para(at.pad(6., 4.), Al::Left, &tale, DIM, On::Shade);
+        }
         if news > 0 {
             list.top(6.);
             pen.alpha = beat(8);
             pen.line(list.top(12.), Al::Left, if news == 1 { "A new deed" } else { "New deeds" }, GOLD, On::Shade);
             // As many as fit by name, and a count of the rest.
-            let two = list.w > 250.;
             let (cols, cw) = if two { (2, (list.w / 2.).floor()) } else { (1, list.w) };
             let room = ((list.h / 13.).floor() as usize).max(1) * cols;
             let show = if news > room { room - 1 } else { news };
