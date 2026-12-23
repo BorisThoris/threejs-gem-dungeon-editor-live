@@ -28,6 +28,16 @@ fn clock() -> f64 {
     START.get_or_init(web_time::Instant::now).elapsed().as_secs_f64() * 1e3
 }
 
+/// Puts a file of the game's own source where it belongs, when the program was started somewhere inside of it.
+#[cfg(not(target_arch = "wasm32"))]
+fn write_source(at: &str, text: &str) -> Option<()> {
+    let here = std::env::current_dir().ok()?;
+    let root = here.ancestors().find(|d| d.join("crates/matter/src/bank.rs").is_file())?;
+    std::fs::write(root.join(at), text).ok()
+}
+#[cfg(target_arch = "wasm32")]
+fn write_source(_at: &str, _text: &str) -> Option<()> { None }
+
 pub struct Tools {
     /// Looking is allowed outside the lab too: `--inspect`.
     pub allowed: bool, pub(crate) shown: bool, lens: Lens, /// Milliseconds of a frame, smoothed.
@@ -73,7 +83,7 @@ impl Game {
                 Tool::Over => self.again(),
                 Tool::Page => (k.shown, _) = (true, k.bench.next_page(1)),
                 Tool::PageBack => (k.shown, _) = (true, k.bench.next_page(-1)),
-                Tool::Row => k.bench.next_row(),
+                Tool::Row => if let Some(w) = &self.world { k.bench.next_row(w) },
                 Tool::Hand => (k.shown, k.hand) = (true, !k.hand),
                 Tool::More | Tool::Less => if let Some(w) = &mut self.world { k.bench.turn(w, if t == Tool::More { 1 } else { -1 }) },
                 Tool::Back => if let Some(w) = &mut self.world { k.still = true; if !k.past.back(w) { self.ui.say("That is as far back as it goes"); } },
@@ -97,6 +107,7 @@ impl Game {
             Done::Bring(slot) => { let t = self.kept_scene(slot); let ok = self.lab_scene(&t); self.ui.say(&if ok { format!("As it was on shelf {}", slot + 1) } else { format!("Nothing to use on shelf {}", slot + 1) }); }
             Done::Load(l) => { let seed = k.seed; self.lab_place(seed, Place::Own); if let Some(w) = &mut self.world { w.lab_do(|w| w.lab_load(l)); } }
             Done::Print(t) => { self.ui.say("Printed, to paste into bank.rs"); self.asks.push(Ask::Print(t)); }
+            Done::Write(at, t) => { self.ui.say(&match write_source(&at, &t) { Some(()) => format!("Kept in {at}"), None => "Printed: there is no source here to keep it in".into() }); self.asks.push(Ask::Print(t)); }
         }
     }
     /// With the page in hand the hands belong to it. Takes what it wants out of the input, for the start of the next frame.
