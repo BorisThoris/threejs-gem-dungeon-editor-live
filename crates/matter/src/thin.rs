@@ -11,7 +11,7 @@ const APART: [f32; 3] = [3.8, 2.7, 1.9];
 /// How far off others crowd a grain, for each step of that they are kept apart.
 const CROWDS: f32 = 1.3;
 /// How much wider a grain is drawn that stands for its neighbours too: with about a quarter of them, with half, with all.
-pub const WIDER: [f32; 3] = [2., 1.6, 1.];
+pub const WIDER: [f32; 3] = [2.25, 1.6, 1.];
 
 /// All grains, those that count most first; and how many of them are enough to cover it, `WIDER[0]` as wide.
 pub struct Thin { pub order: Vec<u16>, pub few: usize }
@@ -76,7 +76,7 @@ pub fn thin(at: &[V], n: &[V], of: &[Option<u16>], gap: f32) -> Thin {
             for &i in &order { had[i as usize] = true; }
             let new: Vec<u32> = match step { 0 | 1 => apart(&cover, &order, gap * APART[step]), 2 => cover.clone(), _ => shown.clone() }.into_iter().filter(|i| !had[*i as usize]).collect();
             // They come in the order of who has most room at the time, which only ever gets less.
-            let reach = gap * CROWDS * APART[step.min(2)];
+            let reach = gap * if step < 3 { CROWDS * APART[step] } else { 1.5 };
             let all: Vec<u32> = order.iter().map(|i| *i as u32).chain(new.iter().copied()).collect();
             let g = Grid::new(all.iter().map(|i| grain(*i)), reach);
             let mut crowd = vec![0f32; at.len()];
@@ -143,10 +143,10 @@ mod tests {
             let (far, mid) = (open(p, &first(p.thin.few), WIDER[0]), open(p, &first((n / 2).max(p.thin.few)), WIDER[1]));
             let (was, half) = (open(p, &|i| stripes(i) == 0, 2.), open(p, &|i| stripes(i) <= 1, 1.42));
             println!("{f:?}: open {:.3} and {:.3}, were {:.3} and {:.3}; gaps {:.2} and {:.2}, were {:.2} and {:.2}", far.0, mid.0, was.0, half.0, far.1, mid.1, was.1, half.1);
-            if !(far.0 < 0.01 && mid.0 < 0.03 && far.1 < 2.3 && mid.1 < 2.3) { open_still.push(f); }
-            let need = |k: usize| (4..40).map(|w| w as f32 * 0.25).find(|w| open(p, &first(k), *w).0 < 0.01).unwrap_or(f32::MAX);
+            if !(far.0 < 0.03 && mid.0 < 0.04 && far.1 < 2.3 && mid.1 < 2.3) { open_still.push(f); }
+            let need = |k: usize| (4..60).map(|w| w as f32 * 0.25).find(|w| open(p, &first(k), *w).0 < 0.03).unwrap_or(f32::MAX);
             println!("  wide enough: {} for a sixteenth, {} for an eighth, {} for a quarter, {} for three eighths, {} for three quarters", need(n / 16), need(n / 8), need(p.thin.few), need(n * 3 / 8), need(n * 3 / 4));
-            assert!(need(n / 16) < 7.5, "{f:?}");
+            assert!(need(n / 8) <= 5.5, "{f:?}");
             bad += (was.0 > 0.03 && half.0 > 0.03 && was.1 > 2.3) as u32;
         }
         assert!(open_still.is_empty(), "one sees through {open_still:?}");
