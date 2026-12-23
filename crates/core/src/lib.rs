@@ -58,6 +58,8 @@ pub mod why;
 pub mod watch;
 pub mod shards;
 pub mod aloft;
+pub mod stars;
+pub mod gathered;
 
 pub use data::*;
 pub use state::*;

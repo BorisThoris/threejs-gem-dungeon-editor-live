@@ -39,6 +39,14 @@ pub fn build(m: &mut Model, f: Figure) {
             }
             m.put(PLATE, Shape::Cyl(0.10, GRAIN, 0.005), v(0., 0., GRAIN));
         }
+        // What was a star: a burnt crust of stone with iron all through it, and a bright thing or two inside.
+        Figure::Fallen => {
+            m.put(mat(STONE).up(-1.6).pat(rough), Shape::Rock(v(0.23, 0.20, 0.17), 5), v(0., 0., 0.17));
+            for (i, (a, r, z, s)) in [(0.4, 0.15, 0.12, 0.10), (2.2, 0.16, 0.14, 0.11), (3.6, 0.13, 0.25, 0.09), (5.2, 0.17, 0.10, 0.09)].into_iter().enumerate() {
+                m.put(PLATE.up(-1.).pat(rough), Shape::Rock(v(s, s, s * 0.8), i as u32 + 40), v(f32::cos(a) * r, f32::sin(a) * r, z));
+            }
+            for (x, y, z) in [(0.10, -0.12, 0.27), (-0.13, 0.10, 0.25), (0.02, 0.17, 0.20)] { m.within(v(x, y, z), roll(x * 5.), |m| crate::props::gem_stone(m, 0.05)); }
+        }
         // Pale lumps in the rock, and under the roof above it what has come loose already.
         _ => {
             const RUN: [(f32, f32, f32); 6] = [(-0.34, 1.52, 0.10), (-0.20, 1.36, 0.14), (0.00, 1.24, 0.17), (0.17, 1.06, 0.14), (0.28, 0.90, 0.11), (0.38, 0.76, 0.07)];

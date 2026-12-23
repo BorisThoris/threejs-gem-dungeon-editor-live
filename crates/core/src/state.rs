@@ -153,6 +153,10 @@ pub struct World {
     pub smoke: crate::smoke::Smoke,
     /// The hour and the weather: see `crate::sky`.
     pub sky: crate::sky::Sky,
+    /// What falls out of it on some nights.
+    pub stars: crate::stars::Stars,
+    /// Where something draws the sun together.
+    pub gathered: crate::gathered::Gathered,
     /// Grass, and what is rooted in the open.
     pub green: crate::green::Green,
     /// How this run goes between the place above and what is under it.

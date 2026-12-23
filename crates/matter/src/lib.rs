@@ -159,7 +159,7 @@ figures! {
     /// What is rooted in the open, what is left of a tree, and what lies beside that: see `green`.
     Oak Pine Birch Bush Stump Log
     /// What falls upwards, what holds it down, and how it lies in a wall: see `aloft`.
-    Boulder Chain OreLight
+    Boulder Chain OreLight Fallen
 }
 impl Figure {
     /// The `n`th look after this one: `Figure::Bones0.look(2)`, `Figure::DoorTimber.look(biome)`.
@@ -220,7 +220,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         OreIron | OreGold | OreCrystal => ores::build(m, f),
         Sluice | Post | Lamp | Cleat | Boards => holds::build(m, f, act, t),
         Oak | Pine | Birch | Bush | Stump | Log => green::build(m, f),
-        Boulder | Chain | OreLight => aloft::build(m, f),
+        Boulder | Chain | OreLight | Fallen => aloft::build(m, f),
         _ => props::build(m, f, act, t),
     }
 }

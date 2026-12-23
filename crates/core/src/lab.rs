@@ -159,16 +159,22 @@ impl World {
     /// What is across a doorway: planks, a grate for so long, or neither.
     pub fn lab_bar(&mut self, door: usize, planks: bool, grate: f32) { let until = if grate > 0. { self.time + grate } else { 0. }; let d = &mut self.floor.doors[door]; (d.barred, d.grate_until) = (planks, until); self.sim.dirty = true; }
     /// One loose grain, let go of at that height.
-    pub fn lab_grain(&mut self, stuff: gem_matter::Stuff, x: f32, y: f32, h: f32) { self.free(crate::ether::Grain::new(x, y, h, (0., 0., 0.), [207, 157, 180], stuff, crate::ether::Mind::Fly)); }
+    pub fn lab_mote(&mut self, stuff: gem_matter::Stuff, x: f32, y: f32, h: f32) { self.free(crate::ether::Grain::new(x, y, h, (0., 0., 0.), [207, 157, 180], stuff, crate::ether::Mind::Fly).worthy(0.01)); }
     /// A whole figure as a piece, with its foot at that height.
     pub fn lab_piece(&mut self, f: gem_matter::Figure, x: f32, y: f32, h: f32) -> u32 { self.lay_piece(f, gem_matter::V(x, y, h), gem_matter::yaw(0.)) }
+    /// From here on this is the lab, wherever it is: with the laws that are only tried there.
+    pub fn lab_laws(&mut self) { self.sim.lab = true; }
+    /// The land as one finds it who comes up now.
+    pub fn lab_land_again(&mut self) { self.sky_lay(); self.stars_lay(); }
+    /// A star comes down there, under whatever sky there is.
+    pub fn lab_star(&mut self, x: f32, y: f32) { self.star_comes(x, y); }
     /// How much of what they bear lies on the chains there are.
     pub fn chains_asked(&self) -> Vec<f32> { self.lost.iter().filter_map(|l| Some(l.shard.as_ref()?.tie?.asked)).collect() }
     /// The chain of that number comes off its bolt and what it held.
     pub fn lab_unchain(&mut self, n: usize) {
         let Some(k) = self.lost.iter().enumerate().filter(|(_, l)| l.shard.as_ref().is_some_and(|s| s.tie.is_some())).map(|(k, _)| k).nth(n) else { return };
         let on = self.lost.swap_remove(k).shard.and_then(|s| s.tie).expect("it had one").on;
-        self.let_go(on);
+        self.unmoored(on);
     }
     /// Stands a pillar somewhere.
     pub fn lab_pillar(&mut self, x: f32, y: f32) -> usize { self.sim.dirty = true; self.floor.add_thing(ThingKind::Pillar, x, y, 0).id }

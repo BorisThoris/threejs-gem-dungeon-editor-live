@@ -160,6 +160,7 @@ impl Reel {
 ///     cost N (what a picture from here costs the card, over N readings)
 ///     page Paint|SetDown|Harm|Why|Bank|Scene|Cost [ROW TO] (the workbench, and one row of it turned to this; an underscore is a space) | do (what the page does, where you look) | back | stop | go (the lab's clock) | bring (the scene last kept, out of its line of text)
 ///     glade|grove|above SEED (a clearing, the same with trees, the whole land) | sky HOUR CLOUD RAIN SNOW MIST WIND WARM (from here on) | lies SOAKED SNOW | bolt X Y | fell X Y A (the tree nearest to there, that way)
+///     moor X Y A (a boulder that falls upwards, on two chains) | unchain N | piece Boulder X Y H (any figure, as a piece let go of there) | seam X Y N A (an ore, by its number) | star X Y (one comes down there)
 ///     set calm|flashes|contrast|captions|marks|touch [off]
 fn lab(s: &mut Studio, dir: &str, text: &str) {
     use gem_core::Mode;
@@ -216,6 +217,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "bomb" => world.lab_bomb(n(1), n(2)),
             "pillar" => { world.lab_pillar(n(1), n(2)); }
             "moor" => { world.moor(n(1), n(2), n(3)); }
+            "star" => world.lab_star(n(1), n(2)),
             "unchain" => world.lab_unchain(n(1) as usize),
             "piece" => { let f = *gem_matter::Figure::ALL.iter().find(|f| format!("{f:?}") == w[1]).unwrap_or_else(|| panic!("no figure called {}", w[1])); world.lab_piece(f, n(2), n(3), n(4)); }
             "seam" => { let k = world.floor.add_thing(gem_core::map::ThingKind::Ore, n(1), n(2), n(3) as i32).id; world.floor.things[k].face = n(4); }

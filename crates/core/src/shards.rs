@@ -167,7 +167,7 @@ impl Block {
 impl Lost {
     /// A chain from one place to another: straight if it is as far as it is long, and else as slack as it must be. Each link by itself.
     pub(crate) fn links(&mut self, at: V, to: V) {
-        use gem_matter::{aloft::*, space::aim};
+        use gem_matter::{aim, aloft::{CHAIN, LINKS, LINK_PARTS}};
         let Some(s) = &mut self.shard else { return };
         let (far, edge) = (to - at, V(1., 0., 0.));
         (s.turn, self.at) = (aim(far, edge), at + far * 0.5);
@@ -271,7 +271,7 @@ impl World {
     }
     /// These places of a body are a piece by themselves from now on. None if there is too little of it to be one.
     #[allow(clippy::too_many_arguments)]
-    fn cast(&mut self, f: Figure, b: &mut Body, parts: &[Part], frame: R, of: &[usize], v: V, spin: V, worn: u8) -> Option<usize> {
+    pub(crate) fn cast(&mut self, f: Figure, b: &mut Body, parts: &[Part], frame: R, of: &[usize], v: V, spin: V, worn: u8) -> Option<usize> {
         let p = plan(f);
         if of.len() < LEAST { self.crumbs(b, p, parts, of, v, 1.); return None; }
         let mut body = Body::of(f, false, 0);
@@ -848,7 +848,7 @@ impl World {
             if let Some(q) = &mut new.shard { (q.rooted, q.struck, q.leant, q.tie) = (stays && tie.is_none(), s.struck, s.leant, tie); if n == 0 && !s.rooted { q.hinge = s.hinge; } }
             if n == 0 { new.id = was; }
         }
-        if let Some(t) = s.tie.filter(|_| !holds) { self.let_go(t.on); }
+        if let Some(t) = s.tie.filter(|_| !holds) { self.unmoored(t.on); }
     }
     /// A blast throws what lies about, and breaks what is near.
     pub(crate) fn shards_blown(&mut self, x: f32, y: f32, r: f32) {

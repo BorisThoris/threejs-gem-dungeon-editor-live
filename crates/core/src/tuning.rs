@@ -1010,3 +1010,54 @@ pub mod aloft {
     /// How far off another grain may be that a chain still finds hold on when its own is gone.
     pub const HOLDS_ON: f32 = 0.12;
 }
+
+pub mod stars {
+    /// Lights that fall in a night: at least so many, and so many more at the most.
+    pub const FEW: u32 = 14;
+    pub const MORE: u32 = 16;
+    /// Seconds one is seen for, at the least and how much longer at the most.
+    pub const SEEN: (f32, f32) = (0.5, 0.8);
+    /// No more of them at a time.
+    pub const AT_ONCE: usize = 4;
+    /// One night in so many it comes down, and never on the first.
+    pub const ONE_IN: f32 = 3.;
+    /// How long that is on its way, how far off sideways it begins, and how high: all of it under the clouds.
+    pub const COMES: f32 = 2.6;
+    pub const FROM: (f32, f32) = (46., 42.);
+    /// It comes down no nearer to anybody than this, and so far from whatever stands there.
+    pub const OFF: f32 = 5.;
+    pub const ROOM: f32 = 1.6;
+    /// How far round it the ground is black, and how far off it is heard.
+    pub const BURNS: f32 = 1.3;
+    pub const HEARD: f32 = 20.;
+    /// Where in the sky they all go out: which way and how high, and how wide the empty place there is, as an angle. All other
+    /// stars turn about it, and from the yard it is over the watch hill.
+    pub const EMPTY: (f32, f32, f32, f32) = (0., -0.743, 0.669, 0.075);
+}
+
+pub mod gathered {
+    /// Whether light is gathered outside the lab as well. The owner has not decided it: off, everything is as it was.
+    pub const LAW: bool = false;
+    /// Asked every so many steps, of no more than so many things, so far from the player.
+    pub const EVERY: u32 = 8;
+    pub const MOST: usize = 8;
+    pub const NEAR: f32 = 12.;
+    /// So many grains of it are something, and so many as much as there can be.
+    pub const FEW: usize = 40;
+    pub const ENOUGH: f32 = 420.;
+    /// Less than this is nothing to see and nothing to feel.
+    pub const FAINT: f32 = 0.06;
+    /// How far a beam goes, and how far off something still keeps the sun away.
+    pub const REACH: f32 = 9.;
+    pub const SHADED: f32 = 16.;
+    /// It comes together so far off, give or take so much.
+    pub const FOCUS: f32 = 0.9;
+    pub const DEEP: f32 = 1.1;
+    /// How wide the spot is, and how many degrees there are in it.
+    pub const WIDE: f32 = 0.28;
+    pub const WARMS: f32 = 70.;
+    /// Seconds of all there can be until it smokes, and until there is a flame; how much of that is lost in a second without.
+    pub const SMOULDERS: f32 = 3.;
+    pub const LIGHTS: f32 = 7.;
+    pub const COOLS: f32 = 2.;
+}

@@ -112,7 +112,7 @@ impl World {
         self.lost[k].id
     }
     /// What held it holds it no longer.
-    pub(crate) fn let_go(&mut self, id: u32) { for l in self.lost.iter_mut().filter(|l| l.id == id) { sets_off(l); } }
+    pub(crate) fn unmoored(&mut self, id: u32) { for l in self.lost.iter_mut().filter(|l| l.id == id) { sets_off(l); } }
 
     /// Every chain pulls at what it holds, and gives if that is more than it bears.
     pub(crate) fn chains_step(&mut self, lost: &mut Vec<Lost>) {

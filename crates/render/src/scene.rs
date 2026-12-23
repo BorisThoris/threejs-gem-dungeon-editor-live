@@ -134,6 +134,8 @@ impl Scene {
             let Some((f, _)) = stance(t).filter(|_| !t.gone && s.cam.sees([t.x, t.y, 0.6], if gem_core::green::is_tree(t.kind) { 4.2 } else { 1.6 })) else { continue };
             out.body(PROPS | p.thing as u32, f, &p.body, foot(t, s.level), 0., 0., |parts, _| { stand(t, p.sunk, parts); });
         }
+        // A star on its way down: for as long as it is far off there is only its light.
+        if let Some((x, y, h, t)) = w.star_at() { out.put(Pose { glow: 1., ..still(Figure::Fallen, [x, y, s.level.ground_at(x, y) + h], t * 9.) }); }
         // Half out of the ice.
         for z in w.secrets.frozen.iter().filter(|z| s.cam.sees([z.at.0, z.at.1, 0.2], 1.)) {
             let Some(what) = put_by(s, z.what) else { continue };
@@ -154,7 +156,7 @@ impl Scene {
             // Up in its slot it is as far out of sight as a whole one.
             if s.cam.sees([x, y, 1.3], 2.4) { out.body(LEAVES | l.door as u32, figure(&w.floor, d), &l.body, g, 0., 0., |parts, _| { hang(&w.floor, d, parts); }); out.trim(g + gem_core::map::DOOR_H); }
         }
-        for l in &w.lost { if s.cam.sees([l.at.0, l.at.1, l.at.2], if gem_matter::green::coarse(l.figure) > 1. { 2.6 } else { 1.2 }) { out.body(LOST | l.id, l.figure, &l.body, s.level.ground_at(l.at.0, l.at.1), 0., 0., |parts, _| parts.clone_from(&l.parts)); } }
+        for l in &w.lost { if s.cam.sees([l.at.0, l.at.1, l.at.2 + s.level.ground_at(l.at.0, l.at.1)], if gem_matter::green::coarse(l.figure) > 1. { 2.6 } else { 1.2 }) { out.body(LOST | l.id, l.figure, &l.body, s.level.ground_at(l.at.0, l.at.1), 0., 0., |parts, _| parts.clone_from(&l.parts)); } }
     }
 
     fn creature(&mut self, m: &Mob, x: f32, y: f32, g: f32, s: &Shot, fx: &mut Fx, far: f32, out: &mut Grains) {
@@ -217,6 +219,9 @@ impl Scene {
         for m in w.mobs.iter().filter(|m| !m.gone) { add(&m.body, m.x, m.y, m.h + gem_matter::plan(m.figure()).size.1 * if m.mode == Mode::Dead { 0.15 } else { 0.55 }); }
         for p in &w.props { let t = &w.floor.things[p.thing]; if !t.gone { add(&p.body, t.x, t.y, 0.6); } }
         for l in &w.lost { add(&l.body, l.at.0, l.at.1, l.at.2 + 0.12); }
+        // Where the sun is drawn together it is brighter than day.
+        for b in &w.gathered.beams { self.glow(s, [b.to.0, b.to.1, b.to.2 + 0.12], 0.9, [2.6 * b.much, 2.3 * b.much, 1.5 * b.much], 0.12); }
+        if let Some((x, y, h, _)) = w.star_at() { self.glow(s, [x, y, h + s.level.ground_at(x, y)], 14., [3., 2.2, 1.4], 0.6); }
         for (at, k) in at { self.glow(s, at, 1.4 + 1.6 * k, [1.5 * k, 0.42 * k, 0.1 * k], 0.15); }
         let k = w.player.blade_heat(w.time);
         if k > 0.1 && w.player.blade_lit_until <= w.time { self.on_hands([0.2, 0.7, 0.4], [0.3 * k, 0.08 * k, 0.02 * k]); }
@@ -455,6 +460,7 @@ impl Scene {
     }
 
     fn burning(&mut self, s: &Shot, fx: &mut Fx) {
+        if let Some(w) = s.world { for (x, y, k) in w.gathered_smokes() { fx.smoulders(x, y, s.level.ground_at(x, y) + 0.05, k, s.dt); } }
         let mut lights = std::mem::take(&mut self.lights);
         lights.clear();
         if let Some(w) = s.world { lights.extend_from_slice(&w.lights); } else {
