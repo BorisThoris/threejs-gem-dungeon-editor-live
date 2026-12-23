@@ -179,7 +179,7 @@ fn weave(s: Stuff) -> u8 {
 /// The row under the cells, for one lens.
 fn names(lens: Lens) -> Vec<[u8; 4]> {
     let mut row = vec![[0; 4]; WIDE];
-    for (s, to) in Stuff::ALL.iter().zip(row.chunks_exact_mut(ROW)) {
+    for (s, to) in Stuff::ALL.iter().zip(row.as_chunks_mut::<ROW>().0) {
         let r = s.row();
         if let Some(g) = r.grows {
             to[0] = [g.rgb[0], g.rgb[1], g.rgb[2], g.light];
