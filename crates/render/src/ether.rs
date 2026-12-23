@@ -409,6 +409,14 @@ impl Ether {
                     self.sow(Birth { at: [e.x + b[0], e.y + b[1], g + e.h + b[2]], v: [v[0] - cam.fwd[0] * 1.1, v[1] - cam.fwd[1] * 1.1, v[2].abs() + 0.9], rgb, kind: Kind::Crumb, heat: 0., life });
                 }
             },
+            // And off what lands: every way, and in its own colour.
+            Ev::Lands => if let Some(s) = Stuffs::ALL.get(e.n as usize) {
+                let dust = gem_core::groan::crumb(*s);
+                for _ in 0..(e.cells as usize / 8).clamp(6, 60) {
+                    let (b, v, life, k) = (self.ball(0.1), self.ball(1.7), self.span(2.5, 5.), self.span(0.8, 1.25));
+                    self.sow(Birth { at: [e.x + b[0], e.y + b[1], g + e.h + b[2].abs()], v: [v[0], v[1], v[2].abs() + 0.6], rgb: dust.map(|c| (c as f32 * k) as u8), kind: Kind::Crumb, heat: 0., life });
+                }
+            },
             // Something that runs gets out. Drops of it: they are pool by the time they have landed.
             Ev::Pour => if let Some((s, f)) = Stuffs::ALL.get(e.n as usize).and_then(|s| Some((*s, s.row().flow?))) {
                 let n = (e.cells as usize * 5).clamp(26, 150);
