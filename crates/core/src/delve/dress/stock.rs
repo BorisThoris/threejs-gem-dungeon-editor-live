@@ -41,7 +41,7 @@ impl Dresser<'_> {
         self.rng = after;
     }
     /// A room out of a sheet brings its own die, so that one more of them is no other floor for any seed that does not get it.
-    fn own_die(&self, r: usize, m: Made) -> f32 { crate::rng::Rng::named(self.p.f.seed ^ (r as u32) << 16 ^ self.depth as u32, m.name()).unit() }
+    fn own_die(&self, r: usize, m: Made) -> f32 { crate::rng::Rng::named(self.p.f.seed ^ (r as u32) << 16 ^ self.depth, m.name()).unit() }
     /// Does it, or leaves everything as it was.
     fn attempt<T>(&mut self, f: impl FnOnce(&mut Self) -> Option<T>) -> Option<T> {
         let fires = |s: &Self| s.p.f.things.iter().filter(|t| t.kind == Brazier && t.on).map(|t| t.id).collect();
