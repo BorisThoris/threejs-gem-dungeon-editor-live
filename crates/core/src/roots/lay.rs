@@ -91,9 +91,9 @@ impl Roots {
         let (mut tip, mut up, mut wander, mut bound) = (from, up, 0f32, from.to);
         for n in 0..runs {
             if self.runs.len() >= RUNS_MAX { return; }
-            let thick = |k: usize| r * (1. - 0.72 * ((n * LENGTHS + k) as f32 / whole as f32).powf(1.3));
+            let thick = |k: usize| r * (1. - 0.9 * ((n * LENGTHS + k) as f32 / whole as f32).powf(1.3));
             let fig = run_of(thick(0));
-            let bead = |t: &Tip, k: usize| Bead { at: t.at, out: t.out, thick: (thick(k) / girth(fig)).max(0.3) };
+            let bead = |t: &Tip, k: usize| Bead { at: t.at, out: t.out, thick: (thick(k) / girth(fig)).max(0.14) };
             let mut way = [bead(&tip, 0); LENGTHS + 1];
             let mut k = 1;
             while k <= LENGTHS {
@@ -124,7 +124,7 @@ impl Roots {
                     let at = d.int(1, LENGTHS as i32 - 2) as usize;
                     let w = way[at];
                     let to = (way[at + 1].at - w.at).norm();
-                    let side = about(to, w.out, d.between(0.6, 1.15) * if d.chance(0.5) { 1. } else { -1. });
+                    let side = about(to, w.out, d.between(0.75, 1.4) * if d.chance(0.5) { 1. } else { -1. });
                     let q = thick(at) * d.between(0.42, 0.68);
                     if !ends || at + 1 < k { self.sprout(f, d, room, g, Tip { at: w.at - w.out * (thick(at) - q).max(0.) * 0.6, out: w.out, to: side }, q, (runs - n).div_ceil(2), Some((id, at as u8))); }
                 }
@@ -165,8 +165,8 @@ impl Roots {
             if taken.iter().any(|t| (t.0 - foot.0).hypot(t.1 - foot.1) < APART) { continue; }
             let i = (y * f.w + x) as usize;
             let (g, top) = (f.ground[i], f.ceil[i] - f.ground[i]);
-            // Most come up out of the earth at the foot of the wall; the rest down through the joint under the roof.
-            let down = k % 5 >= 3;
+            // Most come down through the joint under the roof, from what grows above; the rest up out of the earth at the foot of the wall.
+            let down = k % 5 >= 2;
             let at = V(foot.0, foot.1, if down { top - r } else { 0. });
             let lean = d.between(-0.5, 0.5);
             let to = V(-out.1 * lean, out.0 * lean, if down { -1. } else { 1. }).norm();

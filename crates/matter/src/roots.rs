@@ -16,7 +16,7 @@ const UP: f32 = 0.5;
 /// Its grains are finer than those of furniture: the thinnest root is no wider than one of those.
 pub const FINE: f32 = 0.62;
 
-pub const BARK: Ramp = &[0x140d14, 0x25191f, 0x3b2829, 0x553b31, 0x74533c, 0x99744f];
+pub const BARK: Ramp = &[0x120e15, 0x211b22, 0x352b2d, 0x4b3e3a, 0x665649, 0x877460];
 const LEAF: Ramp = &[0x16231d, 0x22402a, 0x35602f, 0x568337, 0x86a845, 0xc4d272];
 
 /// A point on the way of something long, and how thick it is there.
@@ -90,15 +90,19 @@ pub fn build(m: &mut Model, f: Figure) {
 
 /// Which length of its run a part is on, by where it is when the run is straight.
 pub fn length_of(p: &Part) -> usize { ((p.at.0 / LONG + 0.01).max(0.) as usize).min(LENGTHS - 1) }
-/// The same for every part of a run.
-pub fn lengths(f: Figure) -> &'static [u8] {
-    static ALL: [std::sync::OnceLock<Vec<u8>>; 4] = [const { std::sync::OnceLock::new() }; 4];
-    ALL[f as usize - Figure::RootGreat as usize].get_or_init(|| { let mut p = vec![]; pose(f, Act::Idle, 0., &mut p); p.iter().map(|p| length_of(p) as u8).collect() })
+/// Every part of a run where it is when that is straight, and the length each is on. Worked out once: there are many runs, and
+/// they are laid anew in every picture.
+fn straight(f: Figure) -> &'static (Vec<Part>, Vec<u8>) {
+    static ALL: [std::sync::OnceLock<(Vec<Part>, Vec<u8>)>; 4] = [const { std::sync::OnceLock::new() }; 4];
+    ALL[f as usize - Figure::RootGreat as usize].get_or_init(|| { let mut p = vec![]; pose(f, Act::Idle, 0., &mut p); let l = p.iter().map(|p| length_of(p) as u8).collect(); (p, l) })
 }
+/// The length that each part of a run is on.
+pub fn lengths(f: Figure) -> &'static [u8] { &straight(f).1 }
 
 /// Lays a run along `way`: one bead at each end of each length.
 pub fn lay(f: Figure, way: &[Bead; LENGTHS + 1], parts: &mut Vec<Part>) {
-    pose(f, Act::Idle, 0., parts);
+    let (rest, on) = straight(f);
+    parts.clear();
     let frames: [R; LENGTHS] = std::array::from_fn(|k| {
         let (a, b) = (way[k], way[k + 1]);
         let d = b.at - a.at;
@@ -110,11 +114,11 @@ pub fn lay(f: Figure, way: &[Bead; LENGTHS + 1], parts: &mut Vec<Part>) {
         let t = (a.thick + b.thick) * 0.5;
         R(d * (1. / LONG), z.cross(x) * t, z * t)
     });
-    for p in parts.iter_mut() {
-        let k = length_of(p);
+    parts.extend(rest.iter().zip(on).map(|(p, k)| {
+        let k = *k as usize;
         let own = v(p.at.0 - k as f32 * LONG, p.at.1, p.at.2 - UP);
-        *p = Part { at: way[k].at + frames[k].go(own), turn: frames[k].then(p.turn) };
-    }
+        Part { at: way[k].at + frames[k].go(own), turn: frames[k].then(p.turn) }
+    }));
 }
 
 #[cfg(test)]
