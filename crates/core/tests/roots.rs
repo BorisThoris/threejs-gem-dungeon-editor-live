@@ -136,3 +136,23 @@ fn a_root_across_a_way_says_how_low_it_is_until_it_is_cut() {
     for k in 1..7 { for _ in 0..12 { if w.lab_root_share(i, k) > 0. { w.lab_root_cut(i, k); } } }
     assert!(w.root_over(9.6, 7., 0.1).is_none_or(|h| h > 1.7), "what is cut away is still in the way");
 }
+
+/// The player's own sword, and not the lab's: it cuts what is looked at, and only from near by.
+#[test]
+fn a_sword_cuts_the_root_one_looks_at() {
+    let left = |off: f32| {
+        let mut w = room();
+        let (i, k) = (0..w.roots.runs.len()).flat_map(|i| (1..7).map(move |k| (i, k))).find(|(i, k)| { let r = &w.roots.runs[*i]; let b = r.way[*k]; r.f != Figure::Rootlet && r.f != Figure::Vine && b.out.2.abs() < 0.5 && (0.8..1.5).contains(&b.at.2) }).expect("one at the height of a chest");
+        let b = w.roots.runs[i].way[k];
+        let mid = (b.at + w.roots.runs[i].way[k + 1].at) * 0.5;
+        (w.player.x, w.player.y) = (mid.0 + b.out.0 * off, mid.1 + b.out.1 * off);
+        let aim = Some((-b.out.1).atan2(-b.out.0));
+        let pitch = ((mid.2 - (gem_core::tuning::EYE_H - 0.1)) / off).atan();
+        for n in 0..240 { w.player.lives = 9; w.step(&Input { aim, pitch, attack: n % 60 < 2, ..Default::default() }); }
+        // Whichever of those that cross there it met.
+        w.roots.runs.iter().map(|r| if r.body.skin.is_empty() { 0 } else { r.body.skin.len() - r.body.left as usize }).sum::<usize>()
+    };
+    let (near, far) = (left(0.8), left(3.));
+    assert!(near > 10, "the sword took {near} grains");
+    assert_eq!(far, 0, "it cuts from across the room");
+}
