@@ -102,7 +102,7 @@ impl World {
             for (n, k) in n.iter_mut().zip(of) { *n += k.min(STORE_HOLDS as f32); }
         };
         // What there is one of in a whole run is worth more whole: he does not send anybody to break it.
-        for t in self.floor.things.iter().filter(|t| !t.gone && is_breakable(t.kind) && t.kind != ThingKind::Wonder && self.passage_near(&walk, t)) { if let Some((f, _)) = crate::props::stance(t) { add(f, false); } }
+        for t in self.floor.things.iter().filter(|t| !t.gone && is_breakable(t.kind) && !self.wondrous(t.room) && self.passage_near(&walk, t)) { if let Some((f, _)) = crate::props::stance(t) { add(f, false); } }
         // Nobody can be told to go and kill the Warden.
         for m in self.mobs.iter().filter(|m| m.fightable() && parts(m.kind) && !matches!(m.kind, MobKind::Warden | MobKind::Keeper | MobKind::Crown) && walk[self.floor.idx(m.x, m.y)]) { add(m.figure(), true); }
         n[Stuff::Gem as usize] += self.floor.things.iter().filter(|t| t.kind == ThingKind::Vein && !t.gone && self.passage_near(&walk, t)).count() as f32 * VEIN_SHEDS as f32;
