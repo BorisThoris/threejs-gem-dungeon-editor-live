@@ -7,7 +7,7 @@ const BED: [f32; 5] = [4., 3.8, 3.5, 3.3, 3.];
 /// From here on south its sides come down to its floor by themselves.
 const MOUTH: i32 = 33;
 /// Level ground on both sides, where a bridge can rest: left, top, right, bottom, and how high.
-pub const HEADS: ((f32, f32, f32, f32), f32) = ((59., 23.5, 66., 25.5), 6.3);
+pub const HEADS: ((f32, f32, f32, f32), f32) = ((59., 23.5, 66., 25.5), 6.1);
 
 /// How high its floor is there, if it is part of it.
 pub fn floor(x: i32, y: i32) -> Option<f32> {

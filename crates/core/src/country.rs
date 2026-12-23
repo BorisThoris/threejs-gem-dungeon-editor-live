@@ -79,7 +79,7 @@ pub fn height(seed: u32, x: i32, y: i32, lake: f32, inland: f32) -> f32 {
     let i = (k as usize).min(2);
     let bed = BED[i + 2] + (BED[i + 3] - BED[i + 2]) * (k - i as f32);
     let basin = far(STREAM[2]);
-    h = under(h, bed + 0.3 + (SLOPE - 0.08) * (off - 1.8).max(0.) + 0.3 * roll(14, 4.), 0.5);
+    h = under(h, bed + 0.3 + (SLOPE - 0.05) * (off - 1.8).max(0.) + 0.3 * roll(14, 4.), 0.5);
     if off < 1.05 { h = bed; }
     // Water lands in front of the hollow, and beside that one gets in with dry feet.
     if basin < 3.6 && at.1 < 17. && at.0 > 76. { return if at.0 > 78. { BEHIND_H - 0.3 * (at.1 - 15.5) } else { BEHIND_H - 0.35 }; }
