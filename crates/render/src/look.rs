@@ -51,6 +51,8 @@ pub fn mixed(m: &gem_core::place::Blend) -> Grade {
     for b in all { sum += m.share(b); g.toward(&grade(b), m.share(b) / sum); }
     g
 }
+/// Above ground nothing is graded: what palette.txt says is what one sees. Under a roof the dark stays the biome's own.
+pub fn above(b: Biome) -> Grade { Grade { low: [1.; 3], high: [1.; 3], sat: 1., ..grade(b) } }
 impl Grade {
     pub fn toward(&mut self, o: &Grade, k: f32) {
         for i in 0..3 {

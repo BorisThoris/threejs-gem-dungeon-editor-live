@@ -3,7 +3,7 @@
 use crate::MapImage;
 use gem_core::map::{Door, DoorKind, RoomKind, ThingKind, Tile};
 use gem_core::nature::{Bent, Nature};
-use gem_core::{Relic, World};
+use gem_core::World;
 
 /// Light on dark for the corner, ink on parchment for the full sheet.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -165,7 +165,7 @@ pub fn signs(w: &World, mut each: impl FnMut(Sign)) {
             if let Some(icon) = icon && !under { each(Sign { icon, x, y, n: 0, faint: used || v == 1 }); }
         }
         if r.marked { each(Sign { icon: MMark, x: r.x as f32 + 1.5, y: r.y as f32 + 1.5, n: 0, faint: false }); }
-        if r.felt && w.player.relics.contains(&Relic::Rod) && let Some(d) = w.floor.doors.iter().find(|d| d.kind == DoorKind::Crack && d.room == r.id && d.open <= 0.) {
+        if r.felt && let Some(d) = w.floor.doors.iter().find(|d| d.kind == DoorKind::Crack && d.room == r.id && d.open <= 0.) {
             let c = d.center();
             each(Sign { icon: MDraft, x: c.0, y: c.1, n: 0, faint: false });
         }

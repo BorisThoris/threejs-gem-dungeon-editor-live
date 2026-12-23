@@ -1,5 +1,6 @@
 //! The rules of Gem Dungeon, with no idea that a screen exists.
 
+pub mod answers;
 pub mod appetite;
 pub mod bench;
 pub mod beings;
@@ -7,6 +8,7 @@ pub mod blind;
 pub mod blame;
 pub mod bot;
 pub mod building;
+pub mod codex;
 pub mod cages;
 pub mod craft;
 pub mod crown;
@@ -61,9 +63,11 @@ pub mod support;
 pub mod tape;
 pub mod tries;
 pub mod tuning;
+pub mod wares;
 pub mod ways;
 pub mod wet;
 pub mod sky;
+pub mod nights;
 pub mod glade;
 pub mod green;
 pub mod tread;
