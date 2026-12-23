@@ -334,7 +334,7 @@ impl Scene {
             let bob = 0.16 + (s.time * 2.6 + t.id as f32).sin() * 0.05;
             let r = match t.kind {
                 Pillar => 0.62, Barrel => 0.52, Crate => 0.6, Urn => 0.42, Statue => 0.58, Table => 0.62, Lectern => 0.45, Charges => 0.25, Stand => 0.55, Plinth => 0.58, Nest => 0.6, Rattle => 0.2,
-                Rubble => 0.4, Mushroom | Bomb => 0.3, Chest => 0.55, Forge => 0.75, Anvil | Tub | Cauldron => 0.55, Cask | Sac => 0.6, Sporecap => 0.35, Brazier => 0.45, Font => 0.6, Shopkeeper => 0.5, Gem | Key | Drop => 0.22, _ => 0.,
+                Rubble => 0.4, Mushroom | Bomb => 0.3, Chest => 0.55, Forge => 0.75, Anvil | Tub | Cauldron => 0.55, Cask | Sac => 0.6, Sporecap => 0.35, Brazier => 0.45, Font => 0.6, Shopkeeper => 0.5, Gem | Key | Drop => 0.22, Post => 0.3, Lamp => 0.45, _ => 0.,
             };
             if r > 0. { self.shade(x, y, g, r, 0.55); }
             match t.kind {
@@ -582,8 +582,10 @@ impl Scene {
         }
         // A roof about to come down: where, and how soon.
         for f in &w.building.falls {
-            let k = 1. - ((f.at - s.time) / ROOF_WARNS).clamp(0., 1.);
-            self.marks.push(ground(2, f.x, f.y, at(f.x, f.y) + 0.03, ROOF_R, [0., ROOF_R, k, 0.], [255, 120, 30], 1. + k * 1.4, 1.));
+            use gem_core::{support::Load, tuning::support::{BOARDS_IN, DROPS_IN, LAMP_R}};
+            let (r, warns) = match f.load { Load::Roof => (ROOF_R, ROOF_WARNS), Load::Hangs(_) => (LAMP_R, DROPS_IN), Load::Boards(_) => (0.7, BOARDS_IN) };
+            let k = 1. - ((f.at - s.time) / warns).clamp(0., 1.);
+            self.marks.push(ground(2, f.x, f.y, at(f.x, f.y) + 0.03, r, [0., r, k, 0.], [255, 120, 30], 1. + k * 1.4, 1.));
         }
         let Some(a) = &w.arena else { return };
         let g = at(a.x, a.y);
@@ -653,6 +655,9 @@ fn dress(t: &Thing, level: &Level, veins: bool, to: &mut Vec<Pose>) {
         Torch => still(Figure::Torch, at, t.face),
         Forge => Pose { dead: !t.on, ..still(Figure::Forge, at, t.face) }, Cauldron => Pose { dead: !t.on, ..open(Figure::Cauldron, !t.on as u8 as f32) },
         Anvil => still(Figure::Anvil, at, askew), Tub => still(Figure::Tub, at, askew), Cask => still(Figure::Cask, at, t.face), Sac => still(Figure::Sac, at, askew), Sporecap if t.state == 0 => still(Figure::Sporecap, at, askew),
+        Sluice => Pose { dead: !gem_core::store::behind(t).is_some_and(gem_matter::bank::sears), ..open(Figure::Sluice, t.on as u8 as f32) },
+        Post => still(Figure::Post, at, askew), Cleat => still(Figure::Cleat, at, t.face), Boards => still(Figure::Boards, at, t.face),
+        Lamp => Pose { dead: !t.on, ..still(Figure::Lamp, [t.x, t.y, t.t - 1.15], t.face) },
         Bomb if !t.on => still(Figure::Bomb, at, t.face),
         Ore => still(gem_core::secrets::Ore::of(t).figure(), at, t.face), Slip => still(Figure::Scroll, at, askew),
         Nest => {

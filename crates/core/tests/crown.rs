@@ -186,7 +186,8 @@ fn without_its_crown_it_goes_by_what_it_hears() {
 fn rammed(pillar: bool) -> (i32, bool, bool) {
     let mut w = World::lab_crown(3, 0);
     for z in [Zone::ArmL, Zone::ArmR] { w.lab_unhang(z); }
-    if !pillar { for t in w.floor.things.iter_mut().filter(|t| t.kind == ThingKind::Pillar) { t.gone = true; } }
+    // Nor any roof that rested on them.
+    if !pillar { for t in w.floor.things.iter_mut().filter(|t| t.kind == ThingKind::Pillar) { t.gone = true; } w.building.rests.clear(); }
     // The pillar at 16.5, 16.5 is between them.
     let hp = crown(&w).hp;
     let (mut fell, mut hit) = (false, false);
@@ -234,6 +235,31 @@ fn what_feeds_it_can_be_cut_off() {
     assert!(now < 0.45 && w.boss.as_ref().unwrap().crown.dam.is_some(), "the channel has set: {now}");
     wait(&mut w, 20., |_| {});
     assert!(w.boss.as_ref().unwrap().crown.fed < 0.45, "and stays so");
+}
+/// It keeps to its channel for as long as the fight may last, and a little water thrown on it is a dam and not a delta.
+#[test]
+fn the_channel_keeps_its_course() {
+    let slag = |w: &World| w.pools.all_of(Stuff::Slag);
+    let wide = |w: &World| {
+        let (f, c) = (w.floor.things.iter().find(|t| t.kind == ThingKind::Forge).unwrap(), crown(w));
+        let (dx, dy) = (c.x - f.x, c.y - f.y);
+        w.pools.cells.iter().filter(|c| c.stuff == Stuff::Slag).map(|c| { let p = w.pools.spot(c.at); ((p.0 - f.x) * dy - (p.1 - f.y) * dx).abs() / dx.hypot(dy) }).fold(0., f32::max)
+    };
+    let (_, now, mut w) = fed(|_| {});
+    let (had, was) = (slag(&w), wide(&w));
+    assert!(now > 0.95 && had > 4. && was < 1.2, "{now} {had} {was}");
+    w.mobs.retain(|m| m.kind == MobKind::Crown);
+    wait(&mut w, 40., |_| {});
+    println!("slag {had} then {}, {was} wide then {}", slag(&w), wide(&w));
+    assert!(slag(&w) < had * 1.5 + 4.);
+    let (x, y) = { let (f, b) = (w.floor.things.iter().find(|t| t.kind == ThingKind::Forge).unwrap(), w.boss.as_ref().unwrap()); (f.x + (b.x - f.x) * 0.5, f.y + (b.y - f.y) * 0.5) };
+    let before = slag(&w);
+    w.lab_pour(Stuff::Water, x, y);
+    wait(&mut w, 1., |_| {});
+    assert!(w.boss.as_ref().unwrap().crown.dam.is_some(), "a dam");
+    wait(&mut w, 15., |_| {});
+    assert!(slag(&w) <= before + 1., "{before} then {}", slag(&w));
+    w.audit().unwrap();
 }
 #[test]
 fn a_brazier_put_out_feeds_it_no_more() {

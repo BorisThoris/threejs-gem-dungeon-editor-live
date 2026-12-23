@@ -210,6 +210,7 @@ pub fn listen(w: &World, view: View, ears: &mut Ears, dt: f32) -> Scene {
         match t.kind {
             ThingKind::Cauldron if t.on => { let l = ears.level(f, t.x, t.y, 2.8, 0.34, 0.); put(Hum::Water, Level { cut: l.cut.min(520.), ..l }); put(Hum::Fire, ears.level(f, t.x, t.y, 2., 0.3, 0.)); }
             ThingKind::Sac => { let l = ears.level(f, t.x, t.y, 2.4, 0.26, 0.); put(Hum::Water, Level { cut: l.cut.min(900.), ..l }); }
+            ThingKind::Sluice if w.stores.iter().any(|s| s.gate == t.id && s.left > 0. && s.from.is_some_and(|at| w.time >= at)) => put(Hum::Water, ears.level(f, t.x, t.y, 5., 0.7, 0.)),
             ThingKind::Forge if t.on => put(Hum::Blaze, ears.level(f, t.x, t.y, 3., 0.3, 0.)),
             _ => {}
         }

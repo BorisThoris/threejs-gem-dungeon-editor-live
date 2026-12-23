@@ -53,9 +53,10 @@ fn nothing_the_way_on_needs_is_hidden() {
         let need = |f: &Floor| f.things.iter().filter(|t| !t.gone && matches!(t.kind, ThingKind::Gem | ThingKind::Key | ThingKind::Chest | ThingKind::Vein | ThingKind::Stairs | ThingKind::Plinth | ThingKind::Nest)).map(|t| (t.kind, t.x as i32, t.y as i32)).collect::<Vec<_>>();
         assert_eq!(need(&w.floor), need(&g), "seed {} depth {}", w.seed, w.depth);
         assert_eq!((w.floor.toll, w.floor.free_gems), (g.toll, g.free_gems));
-        // Whoever could walk somewhere still can, and nobody can walk into a hollow.
+        // Whoever could walk somewhere still can, but where a post stands by itself, and nobody can walk into a hollow.
         let (a, b) = (w.floor.reachable(false), g.reachable(false));
-        for i in 0..a.len() { assert!(a[i] || !b[i], "seed {} depth {}: shut in", w.seed, w.depth); }
+        let post = |i: usize| w.floor.things.iter().any(|t| t.kind == ThingKind::Post && w.floor.idx(t.x, t.y) == i);
+        for i in 0..a.len() { assert!(a[i] || !b[i] || post(i), "seed {} depth {}: shut in", w.seed, w.depth); }
         for h in &w.secrets.hollows { for c in &h.cells { assert!(!w.floor.tile(c.0 as f32 + 0.5, c.1 as f32 + 0.5).open()); } }
     }
 }
@@ -86,6 +87,7 @@ fn a_hollow_sounds_hollow_and_opens_and_what_was_in_it_can_be_had() {
             let c = before(&mut w, k);
             // Nothing in the way of the blade.
             for t in w.floor.things.iter_mut().filter(|t| takes_blows(t.kind) && (t.x - c.0).hypot(t.y - c.1) < 3.) { t.gone = true; }
+            w.building.rests.clear();
             w.secrets.stowed.clear();
             let had = w.floor.things.len();
             w.events.clear();
