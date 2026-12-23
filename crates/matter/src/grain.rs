@@ -152,8 +152,8 @@ pub fn blueprint(f: Figure) -> Blueprint {
     let near = neighbours(&spots, &plate, gap);
     let turned: Vec<crate::R> = m.prims.iter().flat_map(|p| std::iter::repeat_n(p.r, parts_of(&p.shape))).collect();
     let faces: Vec<V> = slots.iter().map(|s| turned[s.part as usize].go(s.normal)).collect();
-    let layer: Vec<Option<u16>> = slots.iter().zip(&plate).map(|(s, w)| (!s.core).then_some(*w)).collect();
-    let thin = crate::thin::thin(&spots, &faces, &layer, gap);
+    let of: Vec<Option<u16>> = slots.iter().map(|s| (!s.core).then_some(s.part)).collect();
+    let thin = crate::thin::thin(&spots, &faces, &of, gap);
     Blueprint { plan: Plan { slots, parts, size: (wide.0 * 2. * k, wide.1 * k), grain, flame, near, thin }, rest }
 }
 

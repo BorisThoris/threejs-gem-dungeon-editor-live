@@ -42,13 +42,13 @@ impl Grid {
     }
 }
 
-/// `at` and `n`: where each grain is and which way it faces with the figure at rest; `layer`: what is worn may be gone, and
-/// covers nothing for what is under it; none for what is no surface, which comes last.
-pub fn thin(at: &[V], n: &[V], layer: &[Option<u16>], gap: f32) -> Thin {
-    let mut left: Vec<u32> = (0..at.len() as u32).filter(|i| layer[*i as usize].is_some()).collect();
+/// `at` and `n`: where each grain is and which way it faces with the figure at rest; `of`: the part it is of, for one covers
+/// nothing for another: a band lies on a plank, an arm moves and a plate comes off. None for what is no surface, which comes last.
+pub fn thin(at: &[V], n: &[V], of: &[Option<u16>], gap: f32) -> Thin {
+    let mut left: Vec<u32> = (0..at.len() as u32).filter(|i| of[*i as usize].is_some()).collect();
     let mut order: Vec<u16> = Vec::with_capacity(at.len());
     let mut few = 0;
-    let beside = |i: usize, j: usize| i != j && layer[i] == layer[j] && n[i].dot(n[j]) > 0.5;
+    let beside = |i: usize, j: usize| i != j && of[i] == of[j] && n[i].dot(n[j]) > 0.5;
     for apart in APART.into_iter().map(Some).chain([None]) {
         if left.is_empty() { break; }
         let reach = gap * CROWDS * apart.unwrap_or(APART[2]);
@@ -83,7 +83,7 @@ pub fn thin(at: &[V], n: &[V], layer: &[Option<u16>], gap: f32) -> Thin {
             left.retain(|i| !done[*i as usize]);
         }
     }
-    order.extend((0..at.len()).filter(|i| layer[*i].is_none()).map(|i| i as u16));
+    order.extend((0..at.len()).filter(|i| of[*i].is_none()).map(|i| i as u16));
     Thin { order, few }
 }
 
@@ -161,7 +161,7 @@ mod tests {
     #[test]
     #[ignore]
     fn what_the_order_costs() {
-        let time = |at: &[V], n: &[V], layer: &[Option<u16>], gap: f32| (0..5).map(|_| { let t = std::time::Instant::now(); std::hint::black_box(thin(at, n, layer, gap)); t.elapsed().as_secs_f32() * 1000. }).fold(f32::MAX, f32::min);
+        let time = |at: &[V], n: &[V], of: &[Option<u16>], gap: f32| (0..5).map(|_| { let t = std::time::Instant::now(); std::hint::black_box(thin(at, n, of, gap)); t.elapsed().as_secs_f32() * 1000. }).fold(f32::MAX, f32::min);
         // A tree trunk of 20,000.
         let (mut at, mut n) = (vec![], vec![]);
         for z in 0..200 { for a in 0..100 { let t = (a as f32 + 0.5 * (z % 2) as f32) * std::f32::consts::TAU / 100.; n.push(V(t.cos(), t.sin(), 0.)); at.push(V(t.cos() * 100. / std::f32::consts::TAU, t.sin() * 100. / std::f32::consts::TAU, z as f32 * 0.87)); } }
@@ -172,8 +172,8 @@ mod tests {
             let p = plan(f);
             let at: Vec<V> = p.slots.iter().map(|s| s.at + V(0., 0., s.part as f32 * 0.3)).collect();
             let n: Vec<V> = p.slots.iter().map(|s| s.normal).collect();
-            let layer: Vec<Option<u16>> = p.slots.iter().map(|s| (!s.core).then_some(s.worn as u16)).collect();
-            let t = time(&at, &n, &layer, p.grain);
+            let of: Vec<Option<u16>> = p.slots.iter().map(|s| (!s.core).then_some(s.part)).collect();
+            let t = time(&at, &n, &of, p.grain);
             sum += t;
             if t > most.0 { most = (t, at.len(), f); }
         }
