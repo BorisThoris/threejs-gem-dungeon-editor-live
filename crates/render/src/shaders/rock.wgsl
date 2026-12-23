@@ -3,8 +3,8 @@
 
 struct Rock { color: vec3f, n: vec3f, gloss: f32, glow: f32 }
 
-/// Which block a place is in, and how far it is from the crack to the next: its number twice over, the way to its middle, the crack.
-struct Block { id: vec2f, off: vec2f, crack: f32 }
+/// Which block a place is in, the way to its middle, how far it is from its edge, and which way the next one lies over that.
+struct Block { id: vec2f, off: vec2f, crack: f32, next: vec2f }
 fn block(p: vec2f) -> Block {
     let c = floor(p); let f = p - c;
     var o: Block;
@@ -14,8 +14,9 @@ fn block(p: vec2f) -> Block {
         let id = c + d;
         let to = d + 0.15 + 0.7 * vec2f(hash(id), hash(id + 37.0)) - f;
         let far = dot(to, to);
-        if (far < first) { second = first; first = far; o.id = id; o.off = to; } else if (far < second) { second = far; }
+        if (far < first) { second = first; o.next = o.off; first = far; o.id = id; o.off = to; } else if (far < second) { second = far; o.next = to; }
     }
+    o.next = normalize(o.next - o.off + vec2f(0.0001, 0.0));
     o.crack = sqrt(second) - sqrt(first);
     return o;
 }
@@ -34,30 +35,32 @@ fn rock(biome: i32, how: i32, at: vec3f, up: vec2f, side: vec3f, top: vec3f, out
     // Too far off to tell one pixel from the next it goes even, or it would crawl.
     let sharp = 1.0 - smoothstep(8.0, 22.0, distance(at, g.eye.xyz));
     let p = (floor(up * PPU) + 0.5) / PPU;
-    let bend = vec2f(noise(p * 1.3 + 3.0), noise(p * 1.3 + 71.0)) - 0.5;
-    // On a wall the beds lie, wider than they are high and a little out of level; underfoot and overhead there are only lumps.
-    var q = p * vec2f(1.15, 1.15) + bend * 0.9;
-    if (how == 2) { q = vec2f(p.x * 0.75 + bend.x * 0.7, p.y * 1.7 + p.x * 0.11 + bend.y * 1.1); }
-    if (how == 0) { q = p * 0.9 + bend; }
+    let bend = vec2f(noise(p * 0.55 + 3.0), noise(p * 0.55 + 71.0)) - 0.5;
+    // On a wall the beds lie, wider than they are high and out of level; underfoot and overhead there are only lumps. Rock breaks
+    // straight: what bends is where it lies, not its edges.
+    var q = p * 0.75 + bend * 1.2;
+    if (how == 2) { q = vec2f(p.x * 0.55 + bend.x, p.y * 1.35 + p.x * 0.16 + bend.y * 1.4); }
+    if (how == 0) { q = p * 0.6 + bend * 1.3; }
     let big = block(q);
-    let small = block(q * 2.6 + big.id * 5.3);
+    let small = block(q * 2.3 + big.id * 5.3);
     let fine = mix(0.5, hash(floor(up * PPU)), sharp);
     let blot = noise(p * 1.9 + 11.0);
     let own = hash(big.id + 3.0); let bit = hash(small.id + 9.0);
     // Every block has its own tilt, and every flake of it a little of its own.
-    let much = select(0.62, 0.3, how == 0);
-    let tilt = (vec2f(hash(big.id + 13.0), hash(big.id + 29.0)) - 0.5) * 1.3 * much + (vec2f(hash(small.id + 5.0), hash(small.id + 19.0)) - 0.5) * much * sharp - big.off * 0.35 * much;
+    let much = select(0.8, 0.34, how == 0);
+    let tilt = (vec2f(hash(big.id + 13.0), hash(big.id + 29.0)) - 0.5) * 1.3 * much + (vec2f(hash(small.id + 5.0), hash(small.id + 19.0)) - 0.5) * 0.8 * much * sharp;
     var o: Rock;
     o.n = normalize(out_ + side * tilt.x + top * tilt.y);
     let tone = clamp(0.12 + 0.34 * own + 0.2 * bit + 0.3 * blot + 0.16 * (fine - 0.5), 0.0, 1.0);
     o.color = mix(dark, pale, floor(tone * 6.0 + 0.5) / 6.0);
-    // Cracks: wide between blocks, hairs within one. The upper lip of a block catches the light.
-    let wide = select(0.075, 0.05, how == 0);
-    let gap = big.crack < wide * (0.6 + 0.8 * blot);
-    let hair = small.crack < 0.055 && bit > 0.45 && sharp > 0.3;
-    if (gap) { o.color = mix(o.color, dark * 0.45, 0.9); }
-    else if (hair) { o.color *= 0.62; }
-    else if (big.crack < wide * 2.4 && ((big.off.y < 0.0) == (how == 2))) { o.color *= 1.28; }
+    // A block stands out over the one below it: its lower edge is in its own shadow and its upper one in the light. To either side
+    // there is no line, only another face. A crack runs for a way and is lost again.
+    let runs = noise(q * 0.9 + 40.0) > 0.56;
+    let edge = big.crack < 0.05 + 0.06 * blot;
+    let gap = edge && (runs || how == 2 && big.next.y < -0.55);
+    if (gap) { o.color = mix(o.color, dark * 0.6, 0.8); }
+    else if (how == 2 && big.crack < 0.13 && big.next.y > 0.45) { o.color *= 1.25; }
+    else if (small.crack < 0.07 && small.next.y < -0.6 && bit > 0.5 && sharp > 0.3) { o.color *= 0.72; }
     o.gloss = 0.05 + wet * step(0.5, blot + 0.2 * own); o.glow = 0.0;
     switch biome {
         case 0: { // Roots, thick as an arm, running down out of the roof.

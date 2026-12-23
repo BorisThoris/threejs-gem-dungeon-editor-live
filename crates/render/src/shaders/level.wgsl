@@ -30,12 +30,8 @@ struct Surface { @location(0) color: vec4f, @location(1) shape: vec4f }
     }
     let k = u32(c.x + 2.0 * c.y);
     if (any(v.north != vec4f(0.0)) || any(v.under != vec4f(0.0))) {
-        // Nothing in a cave is square, so nor is what is behind it.
-        switch v.meta_.x {
-            case 1u: { away = e.z > f32(max(max(v.lift.x, v.lift.y), max(v.lift.z, v.lift.w))) / 256.0; }
-            case 2u: { away = e.x < -0.5; } case 3u: { away = e.y < -0.5; }
-            case 4u: { away = e.x > 0.5; } case 5u: { away = e.y > 0.5; } default: {}
-        }
+        // A face that is not square may be seen from anywhere: nothing is left out for facing away.
+        away = false;
         let by = select(v.north, v.under, k > 1u);
         at += vec3f(select(by.xy, by.zw, (k & 1u) == 1u) * 0.5, 0.0);
     }
