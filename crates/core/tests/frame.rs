@@ -204,3 +204,37 @@ fn a_noise_fells_only_what_is_cut() {
     shout(&mut w, by);
     assert!(w.floor.things[v[0]].gone && v[1..].iter().all(|i| !w.floor.things[*i].gone), "that one and no other");
 }
+
+/// A great hall loses one holder after another. It is a roof like any other, only more of it, and comes to rest like
+/// one. What a step takes is printed, not judged: other jobs run beside this.
+#[test]
+fn a_great_hall_comes_down() {
+    // The room with the most of them there is on a few hundred floors. Not the last floor: with nobody on it, that one is won.
+    let holds = |f: &Floor, r: usize| -> Vec<usize> { f.things.iter().enumerate().filter(|(_, t)| !t.gone && holds_roof(t.kind) && f.room_at[f.idx(t.x, t.y)] == r as i16).map(|t| t.0).collect() };
+    let (n, seed, depth, room) = (0..60u32).flat_map(|s| (1..gem_core::tuning::FLOORS).map(move |d| (s, d))).flat_map(|(s, d)| { let f = Floor::generate(s, d, Options::default()); (0..f.rooms.len()).map(|r| (holds(&f, r).len(), s, d, r)).collect::<Vec<_>>() }).max_by_key(|k| (k.0, std::cmp::Reverse((k.1, k.2)))).unwrap();
+    let f = Floor::generate(seed, depth, Options::default());
+    let (bays, site) = (f.room_at.iter().enumerate().filter(|(i, r)| **r == room as i16 && f.tiles[*i].open()).count(), f.site(room));
+    println!("{n} in room {room} of floor {depth}, seed {seed}: {bays} tiles, {:?} {:?}", site.shape, site.purpose);
+    let holders = holds(&f, room);
+    let mut w = World::lab_on(f);
+    w.mobs.clear();
+    let (mut worst, mut most) = (0f64, 0);
+    let mut all = vec![];
+    for i in &holders {
+        w.lab_give(*i);
+        for _ in 0..240 {
+            w.player.lives = 9;
+            let from = std::time::Instant::now();
+            w.step(&Input::default());
+            let ms = from.elapsed().as_secs_f64() * 1000.;
+            (worst, most) = (worst.max(ms), most.max(w.lost.iter().filter(|l| l.shard.is_some()).count()));
+            all.push(ms);
+        }
+    }
+    all.sort_by(f64::total_cmp);
+    println!("{} holders, {} bays down, {} held; a step: median {:.2}, 99th {:.2}, worst {worst:.2} ms; {most} pieces at most", holders.len(), w.building.fallen.len(), w.building.held.len(), all[all.len() / 2], all[all.len() * 99 / 100]);
+    assert!(holders.len() >= 4 && w.building.fallen.len() > holders.len());
+    wait(&mut w, 8.);
+    assert!(w.building.falls.is_empty(), "it comes to rest");
+    w.audit().unwrap();
+}
