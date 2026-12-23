@@ -132,14 +132,18 @@ fn what_comes_off_it_lies_there_whole_and_flat() {
         let mut w = World::lab_crown(k, 0);
         wait(&mut w, k as f32 * 0.7, |_| {});
         let all = [Zone::ArmL, Zone::ArmR, Zone::Heart, Zone::Head];
-        for z in all { w.lab_unhang(z); if k > 0 { wait(&mut w, 0.4, |_| {}); } }
-        // One that is moving may get an arm in the way of a ball.
-        assert!(w.lost.len() >= if k == 0 { 4 } else { 3 }, "{}", w.lost.len());
-        wait(&mut w, 5., |_| {});
-        for l in &w.lost { assert!(l.rests); up.push(l.at.2); }
+        for z in all {
+            if k > 0 { wait(&mut w, 0.4, |_| {}); }
+            w.lab_unhang(z);
+        }
+        assert!(w.lost.len() >= 4, "{}", w.lost.len());
+        let mut long = 0;
+        while w.lost.iter().any(|l| !l.rests) && long < 600 { wait(&mut w, 1. / 30., |_| {}); long += 2; }
+        assert!(long < 420, "{:?}", w.lost.iter().map(|l| (l.rests, l.at, l.t)).collect::<Vec<_>>());
+        for l in &w.lost { up.push(l.at.2); }
     }
     up.sort_by(f32::total_cmp);
-    println!("middles: up: {:.2} to {:.2}, {} over 0.7 of {}: {:.2?}", up[0], up[up.len() - 1], up.iter().filter(|u| **u > 0.7).count(), up.len(), &up[up.len() - 12..]);
+    println!("middles: {:.2} to {:.2}, {} over 0.7 of {}: {:.2?}", up[0], up[up.len() - 1], up.iter().filter(|u| **u > 0.7).count(), up.len(), &up[up.len() - 12..]);
     assert!(up[up.len() - 1] < 0.7);
 }
 
@@ -336,4 +340,23 @@ fn bare_it_still_stands() {
         let m = w.mobs.iter().find(|m| m.kind == MobKind::Crown).unwrap();
         assert!(m.mode != Mode::Dead, "it fell with {z:?}");
     }
+}
+
+/// Its end is there to be looked at, and nothing that is still burning takes it back.
+#[test]
+fn it_is_seen_to_fall() {
+    let mut w = World::lab_crown(3, 0);
+    wait(&mut w, 4., |_| {});
+    w.player.lives = 1;
+    let at = (w.boss.as_ref().unwrap().x, w.boss.as_ref().unwrap().y);
+    stand(&mut w, at.0, at.1 + 2.);
+    for _ in 0..8 { w.lab_bomb(at.0, at.1 - 1.); }
+    for m in &mut w.mobs { m.hp = 1; }
+    let mut down = 0;
+    for _ in 0..600 {
+        w.step(&Input::default());
+        if w.mobs.iter().all(|m| m.kind != MobKind::Crown || m.mode == Mode::Dead) && w.phase == Phase::Play { down += 1; w.lab_light(w.player.x, w.player.y); }
+        if matches!(w.phase, Phase::Won | Phase::Lost) { break; }
+    }
+    assert!(w.phase == Phase::Won && w.player.lives > 0 && w.boss.is_none() && down > 90, "{:?} after {down}", w.phase);
 }

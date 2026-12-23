@@ -202,9 +202,7 @@ pub enum Ev {
     DoorFall, /// Water goes to ice. n: how many cells.
     Freeze, /// Ice is broken. n: how many grains of it.
     IceBreaks, /// Something with no weapon draws itself together to throw itself at you. n: 1 with its head down, 0 from the ground.
-    Gather, /// The Crown has lost a plate. n: the `Zone` it lay over.
-    CrownLoses, /// The Crown sets off with its head down (n: 0), or runs into something that does not give (1).
-    CrownReels, /// Something grown is cut down. n: how many cells.
+    Gather, /// Something grown is cut down. n: how many cells.
     Reap, /// A spore cap has felt somebody, and then it goes.
     Swell, Burst,
     /// Something is on the blade that was not. n: which Stuff.
@@ -214,6 +212,10 @@ pub enum Ev {
     /// A power has done something there; and another one comes to hand. n: which.
     Worked,
     PowerTurns,
+    /// The Crown has lost a plate. n: the `Zone` it lay over.
+    CrownLoses,
+    /// The Crown sets off with its head down (n: 0), or runs into something that does not give (1).
+    CrownReels,
     Notice,
 }
 

@@ -35,6 +35,8 @@ pub struct Crown {
     home: (f32, f32), went: Option<f32>, met: bool, spills: f32,
     /// The plates it is known to have lost.
     lost: [bool; Zone::COUNT],
+    /// For how long it has been dead.
+    down: f32,
 }
 impl Crown {
     pub(crate) fn at(x: f32, y: f32) -> Crown { Crown { home: (x, y), ..Default::default() } }
@@ -114,12 +116,13 @@ impl World {
     }
     /// It is down, and that was the last of them.
     pub(crate) fn crown_falls(&mut self, x: f32, y: f32) {
-        (self.boss, self.arena) = (None, None);
+        self.arena = None;
+        // Nothing takes back what has been won while it comes down.
+        self.player.safe_until = self.player.safe_until.max(self.time + FALLS + 1.);
         self.emit(Ev::BossDead, x, y, 0.);
         self.player.gems += BOSS_REWARD;
         self.stats.taken += BOSS_REWARD;
         self.deed(Deed::Crowned);
-        self.win();
     }
 
     // ------------------------------------------------------------ what it lives on
@@ -195,10 +198,13 @@ impl World {
                 if b.crown.running() { let (s, c) = b.crown.to.sin_cos(); let side = if dy * c - dx * s < 0. { -1. } else { 1. }; (px, py) = (-s * side * THROWN * DT, c * side * THROWN * DT); }
                 (self.player.x, self.player.y, _) = nav::slide(&self.floor, self.player.x, self.player.y, px, py, PLAYER_R, &self.sim.walk);
             }
+        } else {
+            // It comes down, and that is seen, and then it is won.
+            (b.hp, b.warning, b.crown.down) = (0, false, b.crown.down + DT);
         }
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
-        self.boss = Some(b);
+        if b.crown.down > FALLS { self.win(); } else { self.boss = Some(b); }
     }
 
     /// A plate has gone since it was last looked at. It feels that, and so does the player.

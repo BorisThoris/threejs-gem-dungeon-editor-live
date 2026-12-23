@@ -397,6 +397,8 @@ pub mod crown {
     pub const DAZED: f32 = 1.4;
     pub const STUNNED: f32 = 2.8;
     pub const WALL_MARRED: f32 = 9.;
+    /// How long there is to see it come down.
+    pub const FALLS: f32 = 2.6;
     /// What a bomb and a roof do to it.
     pub const BLASTED: i32 = 6;
     pub const BURIED: i32 = 10;

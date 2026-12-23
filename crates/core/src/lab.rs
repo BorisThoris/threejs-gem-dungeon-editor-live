@@ -80,13 +80,16 @@ impl World {
         w.face_crown();
         w
     }
-    /// The middle of what is left of what the Crown wears over a zone.
+    /// What is left of what the Crown wears over a zone, as near its middle as there is any.
     pub fn lab_plate(&self, m: &Mob, z: gem_matter::Zone) -> gem_matter::V {
         let (mut pose, mut spare) = (vec![], Default::default());
         m.stand(1., &mut pose, &mut spare);
         let on = gem_matter::plan(m.figure()).slots.iter().enumerate().filter(|(i, s)| s.worn && s.over == z && m.body.skin.get(*i).is_none_or(|k| k.held)).map(|(_, s)| pose[s.part as usize].put(s.at));
-        let (sum, n) = on.fold((gem_matter::V::default(), 0.), |a, v| (a.0 + v, a.1 + 1.));
-        sum * (1. / f32::max(n, 1.))
+        let on: Vec<_> = on.collect();
+        let mid = on.iter().fold(gem_matter::V::default(), |a, v| a + *v) * (1. / f32::max(on.len() as f32, 1.));
+        // There may be a hole there by now: what is left of it that is nearest.
+        let far = |v: &gem_matter::V| (*v - mid).len();
+        on.iter().copied().min_by(|a, b| far(a).total_cmp(&far(b))).unwrap_or(mid)
     }
     /// Shoots at one of the Crown's plates until it comes off, by the same way as any ball. What that did to its health is made good.
     pub fn lab_unhang(&mut self, z: gem_matter::Zone) { self.lab_shoot_crown(z, 80); }

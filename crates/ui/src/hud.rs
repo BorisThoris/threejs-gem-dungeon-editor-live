@@ -212,7 +212,7 @@ impl Ui {
             if b.warning {
                 pen.line(top.top(10.), Al::Mid, match b.crown.by { gem_core::minds::Move::Ram => "Step aside", _ if b.outer => "Get in close", _ => "Get back" }, ORANGE, On::World);
                 bar(pen, top.top(4.).pad((bw / 4.).round(), 0.), b.progress, ORANGE);
-            } else if w.mobs.iter().any(|m| m.kind == gem_core::map::MobKind::Crown && m.blind()) { pen.line(top.top(10.), Al::Mid, "It is listening", DIM, On::World); }
+            } else if w.mobs.iter().any(|m| m.kind == gem_core::map::MobKind::Crown && m.mode != gem_core::Mode::Dead && m.blind()) { pen.line(top.top(10.), Al::Mid, "It is listening", DIM, On::World); }
             top.top(4.);
         }
         if let Some(a) = &w.arena {
