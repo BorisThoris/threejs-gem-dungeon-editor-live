@@ -378,23 +378,27 @@ fn walk_to(w: &mut World, to: (f32, f32), near: f32) -> bool {
 }
 fn works(w: &mut World, i: usize) -> bool {
     let (x, y) = (w.floor.things[i].x, w.floor.things[i].y);
-    if !walk_to(w, (x, y), if w.floor.things[i].solid { 1.2 } else { 0.9 }) { return false; }
+    let from = (w.player.x, w.player.y);
+    if !walk_to(w, (x, y), if w.floor.things[i].solid { 1.2 } else { 0.9 }) { println!("{}: no walk from {from:?} to {:?} at {x},{y} in {:?}: at {:.2},{:.2}; way {:?}, doors {:?}", at(w), w.floor.things[i].kind, w.floor.rooms[w.floor.things[i].room].kind, w.player.x, w.player.y, w.way_on(), w.floor.doors.iter().filter(|d| (d.center().0 - w.player.x).hypot(d.center().1 - w.player.y) < 3.).collect::<Vec<_>>()); return false; }
     let was = (w.player.gems, w.player.items.len(), w.phase, w.depth);
     for n in 0..240 {
         let aim = Some((y - w.player.y).atan2(x - w.player.x));
         step(w, Input { use_: n % 6 == 5, aim, ..Default::default() });
         if was != (w.player.gems, w.player.items.len(), w.phase, w.depth) { return true; }
     }
+    println!("{}: {:?} at {x},{y} does not answer at {:.2},{:.2}: {:?}", at(w), w.floor.things[i].kind, w.player.x, w.player.y, w.prompt);
     false
 }
 /// Off the floor on foot, by nothing but `Input`: powder from the shopkeeper if it takes some, and the stair.
-fn leaves(w: &mut World) -> Result<(), String> {
+fn leaves(w: &mut World, toll_first: bool) -> Result<(), String> {
     let depth = w.depth;
-    for _ in 0..40 {
+    for _ in 0..80 {
         w.mobs.retain(|m| m.kind == MobKind::Keeper);
         if w.phase != Phase::Play || w.depth != depth { return Ok(()); }
         let gem = |w: &World| w.floor.things.iter().filter(|t| !t.gone && t.kind == ThingKind::Gem && !matches!(w.floor.rooms[t.room].kind, RoomKind::Vault | RoomKind::Secret)).map(|t| t.id).next();
-        let did = if w.stair_kept() {
+        // The toll first: nobody stays on one knee for as long as it takes to find it.
+        let short = matches!(w.door_terms(), Terms::Short { .. });
+        let did = if short && (toll_first || !w.stair_kept()) { gem(w).is_some_and(|i| works(w, i)) } else if w.stair_kept() {
             if let Some(k) = w.player.items.iter().position(|i| *i == Item::Bomb) {
                 let m = w.mobs.iter().find(|m| m.kind == MobKind::Keeper).map(|m| (m.x, m.y)).unwrap();
                 let there = walk_to(w, m, 2.);
@@ -406,7 +410,7 @@ fn leaves(w: &mut World) -> Result<(), String> {
                 _ if w.player.gems >= BOMB_PRICE => { let i = stand(w, Goods::Bomb); works(w, i) }
                 _ => gem(w).is_some_and(|i| works(w, i)),
             } }
-        } else if matches!(w.door_terms(), Terms::Short { .. }) { gem(w).is_some_and(|i| works(w, i)) } else { let i = find(w, ThingKind::Stairs); works(w, i) };
+        } else { let i = find(w, ThingKind::Stairs); works(w, i) };
         if !did { return Err(format!("{}: stuck at {:.1},{:.1}, {:?}, {:?}, {:?}", at(w), w.player.x, w.player.y, w.door_terms(), w.powder(), w.prompt)); }
     }
     Err(format!("{}: still here", at(w)))
@@ -421,7 +425,7 @@ fn whoever_is_left_with_nothing_walks_out_of_a_wrecked_floor() {
         spent(&mut w);
         wasted(&mut w);
         let owes = w.toll + if depth == FLOORS { BOMB_PRICE } else { 0 };
-        if let Err(e) = leaves(&mut w) { panic!("{e}"); }
+        if let Err(e) = leaves(&mut w, true) { panic!("{e}"); }
         assert_eq!((w.player.gems, w.player.owed), (0, owes), "{}", at(&w));
     });
 }
@@ -432,8 +436,18 @@ fn whoever_finds_enough_in_the_ruins_owes_nothing() {
     each(4, |n, depth| {
         let mut w = on(seed(n + 700), n % 2, depth);
         for (name, wreck) in WRECKS { if !["spent", "wasted"].iter().any(|k| name.contains(k)) { wreck(&mut w); wait(&mut w, 1.); } }
-        if let Err(e) = leaves(&mut w) { panic!("{e}"); }
+        if let Err(e) = leaves(&mut w, true) { panic!("{e}"); }
         assert_eq!(w.player.owed, 0, "{}", at(&w));
+    });
+}
+
+/// The Keeper first and the gems after is the wrong way round, and dear, but it is a way.
+#[test]
+fn whoever_does_it_the_wrong_way_round_gets_out_as_well() {
+    each(4, |n, _| {
+        let mut w = on(seed(n + 700), n % 2, FLOORS);
+        for (name, wreck) in WRECKS { if !["spent", "wasted"].iter().any(|k| name.contains(k)) { wreck(&mut w); wait(&mut w, 1.); } }
+        if let Err(e) = leaves(&mut w, false) { panic!("{e}"); }
     });
 }
 
