@@ -1,125 +1,177 @@
-//! The handbook: a page for every stuff in the bank, which fills in as the player meets it. Every word on it about what a
-//! stuff does is read off its row and off the table of meetings, so it can never say anything that is not so.
+//! The handbook: every stuff and every creature by name on one side, and the page of the one that is lit on the other. What
+//! is on a page is `pages`' business; this has the words for what a row of the bank says.
 
 use crate::draw::*;
 use crate::icons::Icon;
-use crate::lessons::{Lesson, wound};
 use crate::nav::Id;
 use crate::sheet::Nine;
+use crate::pages::{Page, Topic};
 use crate::ui::Ui;
 use crate::*;
-use gem_core::learn::Learnt;
+use gem_core::codex::Trait;
+use gem_core::tries::MOBS;
 use gem_core::wounds::Ail;
-use gem_matter::{Stuff, bank::{self, MEETINGS}};
+use gem_matter::{Stuff, bank};
 
 pub use gem_matter::bank::{fact, name};
-/// What its row says of it.
-fn traits(s: Stuff) -> String {
+/// What its row says of it, each sentence with what has to have been seen before it is said.
+pub fn says(s: Stuff) -> Vec<(Trait, String)> {
     let k = s.row();
-    let mut t: Vec<&str> = vec![];
-    if k.edge >= 8. { t.push("A blade is wasted on it."); } else if k.edge >= 3. { t.push("Turns a blade."); } else if k.edge >= 2. { t.push("Hard to cut."); } else if k.edge > 1. { t.push("A little tougher than flesh."); }
-    if k.edge >= 2. && k.ball < k.edge * 0.75 { t.push("A ball does better."); }
-    if k.cracks > 0 { t.push("Cracks under a heavy blow."); }
-    if bank::carries(s) { t.push("Carries a charge."); }
-    if bank::slick(s) { t.push("Slick underfoot."); }
-    if bank::sears(s) { t.push("Sets light to what it touches."); }
-    if k.tinder >= 0.8 { t.push("Burns at a touch."); } else if k.tinder > 0. { t.push("Burns."); } else if k.flow.is_none() && !bank::sears(s) { t.push("Does not burn."); }
+    let mut t: Vec<(Trait, &str)> = vec![];
+    if k.warmth.melts.is_some() { t.push((Trait::Blade, "Breaks under a blow.")); } else if k.edge >= 8. { t.push((Trait::Blade, "A blade is wasted on it.")); } else if k.edge >= 3. { t.push((Trait::Blade, "Turns a blade.")); } else if k.edge >= 2. { t.push((Trait::Blade, "Hard to cut.")); } else if k.edge > 1. { t.push((Trait::Blade, "A little tougher than flesh.")); }
+    if k.edge >= 2. && k.ball < k.edge * 0.75 { t.push((Trait::Ball, "A ball does better.")); }
+    if k.cracks > 0 { t.push((Trait::Cracks, "Cracks under a heavy blow.")); }
+    if bank::carries(s) { t.push((Trait::Carries, "Carries a charge.")); }
+    if bank::slick(s) { t.push((Trait::Slick, "Slick underfoot.")); }
+    if bank::sears(s) { t.push((Trait::Sears, "Sets light to what it touches.")); }
+    if k.tinder >= 0.8 { t.push((Trait::Fire, "Burns at a touch.")); } else if k.tinder > 0. { t.push((Trait::Fire, "Burns.")); } else if k.flow.is_none() && !bank::sears(s) { t.push((Trait::Fire, "Does not burn.")); }
     if let Some(g) = k.grows {
-        if g.hush > 0. { t.push("Swallows footsteps."); }
-        if g.light > 0 { t.push("Shines, on you as well."); }
-        if g.holds { t.push("What lies in it lies still."); }
+        if g.hush > 0. { t.push((Trait::Hushes, "Swallows footsteps.")); }
+        if g.light > 0 { t.push((Trait::Shines, "Shines, on you as well.")); }
+        if g.holds { t.push((Trait::Stills, "What lies in it lies still.")); }
     }
-    if t.is_empty() && k.flow.is_some() { t.push("Runs, and lies in pools."); }
-    let mut t = t.join(" ");
-    if let Some(h) = s.hone() { t += &format!(" As an edge: {}.", h.says); }
+    if Trait::Runs.of(s) { t.push((Trait::Runs, "Runs, and lies in pools.")); }
+    let mut t: Vec<(Trait, String)> = t.into_iter().map(|(k, w)| (k, w.into())).collect();
+    if let Some((_, into)) = k.warmth.melts { t.push((Trait::Melts, format!("Warm, it is {}.", name(into)))); }
+    if let Some((_, into)) = k.warmth.freezes { t.push((Trait::Freezes, format!("Cold enough, it is {}.", name(into)))); }
+    if let Some(h) = s.hone() { t.push((Trait::Hones, format!("As an edge: {}.", h.says))); }
     t
 }
-/// The whole page, and how many of its meetings are still to be found out.
-fn page(s: Stuff, known: &Learnt) -> (String, usize) {
-    let mut text = traits(s);
-    let mut left = 0;
-    for (i, (a, b, _)) in MEETINGS.iter().enumerate().filter(|(_, m)| m.0 == s || m.1 == s) {
-        if known.met.contains(&(*a, *b)) { text.push(' '); text.push_str(&fact(i)); } else { left += 1; }
-    }
-    (text, left)
+
+/// The three parts of it: stuffs, creatures, and what a blow leaves on whoever takes it.
+const TABS: Id = 900;
+const PARTS: [&str; 3] = ["Stuffs", "Creatures", "Wounds"];
+#[derive(Default)]
+pub struct Codex { part: usize, sel: [usize; 3], /// The page that is up, and for whom and how much knowledge it was written.
+    page: Option<((Topic, [usize; 8]), Page)>, /// Looked at since this began, for where the records are not kept.
+    read: Vec<String> }
+fn topics(part: usize) -> Vec<Topic> {
+    match part { 0 => Stuff::ALL.into_iter().filter(|s| gem_core::codex::there(*s)).map(Topic::Stuff).collect(), 1 => MOBS.map(Topic::Beast).to_vec(), _ => Ail::ALL.map(Topic::Ail).to_vec() }
 }
+const ROW: f32 = 17.;
+const GAP: f32 = 4.;
 
 impl Ui {
-    pub(crate) fn handbook(&mut self, ctx: &Ctx, pen: &mut Pen) {
+    pub(crate) fn handbook(&mut self, ctx: &Ctx, pen: &mut Pen, acts: &mut Vec<Action>) {
         if ctx.world.is_some() { self.scrim(ctx, pen, 0.6); } else { pen.rect(r(0., 0., ctx.w, ctx.h), crate::menus::NIGHT); }
         let known = &ctx.records.learnt;
         let mut room = self.window(ctx, pen, 580., 400., "Handbook");
-        let count = format!("{} of {} stuffs seen, {} of {} ways they meet.", known.stuffs.len(), Stuff::ALL.len(), known.met.len(), MEETINGS.len());
-        pen.line(room.top(11.), Al::Mid, &count, DIM, On::Shade);
-        room.top(3.);
-        let view = r(room.x, room.y, room.w - 6., room.h);
-        let cols = if view.w > 420. { 2 } else { 1 };
-        let cw = ((view.w - (cols - 1) as f32 * 8.) / cols as f32).floor();
-        let tw = cw - 32.;
-        let pages: Vec<Option<(String, usize)>> = Stuff::ALL.iter().map(|s| known.stuffs.contains(s).then(|| page(*s, known))).collect();
-        // Those side by side are as tall as the wordier.
-        let tall: Vec<f32> = pages.chunks(cols).map(|two| two.iter().map(|p| p.as_ref().map_or(0., |(t, left)| pen.height(t, tw) + if *left > 0 { LINE } else { 0. })).fold(0., f32::max) + 21.).collect();
-        // Under the stuffs, what can be the matter with whoever goes down there.
-        let stuffs = tall.iter().sum::<f32>();
-        let ails: Vec<Option<&str>> = Ail::ALL.iter().map(|a| known.told(&Lesson::Hurt(*a).id()).then(|| wound(*a))).collect();
-        let deep: Vec<f32> = ails.chunks(cols).map(|two| two.iter().map(|t| t.map_or(0., |t| pen.height(t, tw))).fold(0., f32::max) + 21.).collect();
-        let full = stuffs + 16. + deep.iter().sum::<f32>();
+        let wide = room.w > 420.;
+        let new = |c: &Codex, t: Topic| t.known(known) && !known.told(&t.id()) && !c.read.contains(&t.id());
+
+        let tabs = room.top(19.);
+        room.top(GAP);
+        let third = ((tabs.w - 12.) / 3.).floor();
+        for (i, what) in PARTS.into_iter().enumerate() {
+            let at = r(tabs.x + i as f32 * (third + 6.), tabs.y, third, 18.);
+            let hit = self.nav.item(TABS + i as Id, at, None);
+            let mine = self.codex.part == i;
+            let all = topics(i);
+            pen.nine(if mine { Nine::ButtonOn } else { Nine::Button }, at, WHITE);
+            if pen.contrast { pen.rect(at.inset(2.), if mine { [70, 46, 0, 255] } else { INK }); }
+            if hit.on { self.brackets(pen, at); }
+            // Where there is no room for the count there is for the name.
+            let count = format!("{what}, {} of {}", all.iter().filter(|t| t.known(known)).count(), all.len());
+            pen.line(at.pad(8., 5.), Al::Mid, if pen.width(&count) > at.w - 34. { what } else { &count }, if mine { PALE } else { DIM }, On::Shade);
+            if all.iter().any(|t| new(&self.codex, *t)) { pen.icon(Icon::Star, at.right() - 16., at.y + 5.); }
+            // Keys turn to it by lighting it; a pointer has to press.
+            if (hit.go || hit.on && !self.nav.pointing) && !mine { self.codex.part = i; self.nav.sounds.push(1); (self.scroll, self.scroll_to) = (0., 0.); }
+        }
+
+        let part = self.codex.part;
+        let all = topics(part);
+        let side = if wide { room.left(150.) } else { room.top((room.h * 0.36).round()) };
+        if wide { room.left(8.); } else { room.top(6.); }
+        let view = r(side.x, side.y, side.w - 6., side.h);
+        let cols = if wide { 1 } else { 2 };
+        let cw = ((view.w - (cols - 1) as f32 * 4.) / cols as f32).floor();
+        let full = all.len().div_ceil(cols) as f32 * ROW;
         let off = self.scrolled(ctx, view, full);
         pen.clip = Some(view.moved(0., pen.dy));
-        for (i, (s, p)) in Stuff::ALL.iter().zip(&pages).enumerate() {
-            let y = tall[..i / cols].iter().sum::<f32>();
-            let at = r(view.x + (i % cols) as f32 * (cw + 8.), view.y + y - off, cw, tall[i / cols] - 3.);
+        for (i, t) in all.iter().enumerate() {
+            let at = r(view.x + (i % cols) as f32 * (cw + 4.), view.y + (i / cols) as f32 * ROW - off, cw, ROW - 2.);
             let hit = self.nav.item(i as Id, at, Some(view));
-            pen.nine(Nine::Slot, at, if p.is_some() { WHITE } else { [170, 170, 180, 255] });
-            let mut t = r(at.x + 26., at.y + 4., tw, at.h - 4.);
-            match p {
-                Some((text, left)) => {
-                    // Its colour on the floor, for what can lie there.
-                    if let Some(rgb) = s.row().flow.map(|f| f.rgb).or(s.row().grows.map(|g| g.rgb)) { let b = r(at.x + 8., at.y + 5., 10., 8.); pen.rect(b, INK); pen.rect(b.inset(1.), [rgb[0], rgb[1], rgb[2], 255]); } else if s.hone().is_some() { pen.icon(crate::forge::sign(*s), at.x + 9., at.y + 6.); } else { pen.icon(Icon::Dot, at.x + 9., at.y + 6.); }
-                    pen.line(t.top(11.), Al::Left, &crate::satchel::heading(s.row().name), GOLD, On::Shade);
-                    let h = pen.height(text, tw);
-                    pen.para(t.top(h), Al::Left, text, TEXT, On::Shade);
-                    if *left > 0 { pen.line(t.top(LINE), Al::Left, if *left == 1 { "It does something else as well." } else { "It does other things as well." }, DIM, On::Shade); }
-                }
-                None => { pen.icon(Icon::Question, at.x + 10., at.y + 6.); pen.line(t.top(11.), Al::Left, "Not met yet", DIM, On::Shade); }
-            }
-            if hit.on { pen.nine(Nine::Focus, at, WHITE); }
-        }
-        let head = r(view.x, view.y + stuffs - off + 2., view.w, 11.);
-        if head.bottom() > view.y && head.y < view.bottom() { pen.line(head, Al::Mid, "What a blow leaves on you", DIM, On::Shade); }
-        for (i, (a, t)) in Ail::ALL.iter().zip(&ails).enumerate() {
-            let y = stuffs + 16. + deep[..i / cols].iter().sum::<f32>();
-            let at = r(view.x + (i % cols) as f32 * (cw + 8.), view.y + y - off, cw, deep[i / cols] - 3.);
-            let hit = self.nav.item((Stuff::ALL.len() + i) as Id, at, Some(view));
-            pen.nine(Nine::Slot, at, if t.is_some() { WHITE } else { [170, 170, 180, 255] });
-            let mut l = r(at.x + 26., at.y + 4., tw, at.h - 4.);
-            match t {
-                Some(t) => { pen.icon(crate::strip::ail_look(*a).0, at.x + 10., at.y + 6.); pen.line(l.top(11.), Al::Left, a.name(), GOLD, On::Shade); pen.para(l, Al::Left, t, TEXT, On::Shade); }
-                None => { pen.icon(Icon::Question, at.x + 10., at.y + 6.); pen.line(l.top(11.), Al::Left, "Not had yet", DIM, On::Shade); }
-            }
-            if hit.on { pen.nine(Nine::Focus, at, WHITE); }
+            if hit.on && (!self.nav.pointing || ctx.press.pointer.is_none() || hit.go || hit.held) { self.codex.sel[part] = i; }
+            if hit.go { self.nav.sounds.push(1); }
+            let known = t.known(known);
+            let up = self.codex.sel[part] == i;
+            pen.nine(Nine::Slot, at, if known { WHITE } else { [170, 170, 180, 255] });
+            if let (true, Topic::Stuff(s)) = (known, t) { dab(pen, at.x + 5., at.y + 4., *s); } else if let (true, Topic::Ail(a)) = (known, t) { pen.icon(crate::strip::ail_look(*a).0, at.x + 6., at.y + 4.); } else { pen.icon(if known { Icon::Dot } else { Icon::Question }, at.x + 6., at.y + 4.); }
+            pen.line(r(at.x + 19., at.y + 4., at.w - 32., 9.), Al::Left, &if known { t.name() } else { t.unknown().into() }, if !known { FAINT } else if up { GOLD } else { TEXT }, On::Shade);
+            if new(&self.codex, *t) { pen.icon(Icon::Star, at.right() - 12., at.y + 3.); }
+            if up { pen.nine(Nine::Focus, at, WHITE); }
         }
         pen.clip = None;
         self.scrollbar(pen, view, full);
+
+        let t = all[self.codex.sel[part].min(all.len() - 1)];
+        // Seen with the page open is looked at.
+        if new(&self.codex, t) { self.codex.read.push(t.id()); acts.push(Action::Told(t.id())); }
+        pen.nine(Nine::Slot, room, WHITE);
+        self.codex_page(ctx, pen, room.pad(8., 7.), t);
         self.end_window(pen);
         if self.footer(ctx, pen, "", "Back") { self.close(); }
     }
+
+    fn codex_page(&mut self, ctx: &Ctx, pen: &mut Pen, mut room: R, t: Topic) {
+        let known = &ctx.records.learnt;
+        if !t.known(known) {
+            pen.line(room.top(LINE), Al::Left, t.unknown(), DIM, On::Shade);
+            room.top(GAP);
+            let what = match t {
+                Topic::Stuff(_) => "Whatever you see lying, running or growing down there has a page here. What it does goes on the page once you have seen it do it.",
+                Topic::Beast(_) => "Whoever you come across has a page here. What they are made of, and what they cannot do without, you find out as you deal with them.",
+                Topic::Ail(_) => "Whatever a blow, a fire or the cold can leave on you has a page here, once it has: what it does to you, and what helps.",
+            };
+            pen.para(room, Al::Left, what, FAINT, On::Shade);
+            return;
+        }
+        let key = (t, known.size());
+        if self.codex.page.as_ref().is_none_or(|p| p.0 != key) { self.codex.page = Some((key, t.page(known))); }
+        let Some((_, page)) = &self.codex.page else { return };
+        if let Topic::Beast(k) = t {
+            let b = room.left(figures::W as f32);
+            pen.rect(r(b.x, b.y, b.w, figures::H as f32), fade(INK, 0.55));
+            for (x, y, n, c) in figures::portrait(k) { pen.rect(r(b.x + *x as f32, b.y + *y as f32, *n as f32, 1.), [c[0], c[1], c[2], 255]); }
+            room.left(8.);
+        }
+        let mut head = room.top(13.);
+        if let Topic::Stuff(s) = t { dab(pen, head.x, head.y, s); head.left(14.); }
+        if let Topic::Ail(a) = t { pen.icon(crate::strip::ail_look(a).0, head.x, head.y); head.left(12.); }
+        pen.line(head, Al::Left, &t.name(), GOLD, On::Shade);
+        room.top(2.);
+        for (i, p) in page.says.iter().enumerate() {
+            let h = pen.height(p, room.w);
+            pen.para(room.top(h), Al::Left, p, if i == 0 && matches!(t, Topic::Stuff(_)) && p.starts_with("Found") { DIM } else { TEXT }, On::Shade);
+            room.top(GAP);
+        }
+        if page.more { pen.line(room.top(LINE), Al::Left, if page.says.is_empty() { "You have seen it, and not yet seen it do anything." } else if matches!(t, Topic::Stuff(_)) { "It does other things as well." } else { "There is more to find out about it." }, DIM, On::Shade); }
+    }
 }
+/// Its colour, in ink.
+fn dab(pen: &mut Pen, x: f32, y: f32, s: Stuff) { let c = figures::colour(s); let b = r(x, y, 10., 8.); pen.rect(b, FAINT); pen.rect(b.inset(1.), [c[0], c[1], c[2], 255]); }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// With everything there is to know on it, the longest page still ends inside its frame, wherever it is drawn.
     #[test]
-    fn a_page_says_what_was_found_out_and_owns_up_to_the_rest() {
-        let mut known = Learnt::default();
-        let rows = |s: Stuff| MEETINGS.iter().filter(|m| m.0 == s || m.1 == s).count();
-        for s in Stuff::ALL { assert_eq!(page(s, &known).1, rows(s)); assert!(!traits(s).is_empty(), "nothing to say about {s:?}"); }
-        for (i, (a, b, _)) in MEETINGS.iter().enumerate() {
-            for s in [*a, *b] { assert!(!page(s, &known).0.contains(&fact(i)), "{s:?} gives it away"); }
-            known.met.push((*a, *b));
-            for s in [*a, *b] { assert!(page(s, &known).0.contains(&fact(i)), "{s:?}"); }
+    fn a_full_page_fits() {
+        let mut all = gem_core::learn::Learnt::everything();
+        for a in Stuff::ALL { for b in Stuff::ALL { all.still.push((a, b)); } }
+        for (w, h) in crate::tests::SIZES {
+            // As `handbook` cuts it up.
+            let (iw, ih) = ((w - 8.).min(580.) - 24., (h - crate::ui::FOOT - 6.).min(400.) - 18. - 27. - 19. - GAP);
+            let (pw, ph) = if iw > 420. { (iw - 158., ih) } else { (iw, ih - (ih * 0.36).round() - 6.) };
+            let mut quads = vec![];
+            let pen = Pen::new(&mut quads, false);
+            for t in (0..PARTS.len()).flat_map(topics) {
+                let tw = pw - 16. - if matches!(t, Topic::Beast(_)) { figures::W as f32 + 8. } else { 0. };
+                let p = t.page(&all);
+                let tall = 15. + p.says.iter().map(|s| pen.height(s, tw) + GAP).sum::<f32>() + LINE;
+                assert!(tall <= ph - 14., "{t:?} at {w}x{h}: {tall} in {}: {:?}", ph - 14., p.says);
+            }
         }
-        for s in Stuff::ALL { assert_eq!(page(s, &known).1, 0); }
     }
 }

@@ -142,7 +142,9 @@ pub struct Hints {
     pub hold: bool,
     /// The haste of what is up, or was last.
     haste: u8,
-     said: Vec<Lesson>, due: Vec<(Lesson, f32)>, up: Option<(String, f32)>, rest: f32, /// Until what costs something to ask is asked again.
+     said: Vec<Lesson>, due: Vec<(Lesson, f32)>, up: Option<(String, f32)>, rest: f32,
+    /// Pages of the handbook, for when there is nothing else to say.
+    grown: crate::grown::Grown, /// Until what costs something to ask is asked again.
     ask: f32 }
 impl Hints {
     pub fn raise(&mut self, l: Lesson) { if !self.said.contains(&l) { self.said.push(l); let k = self.due.iter().take_while(|d| d.0.haste() >= l.haste()).count(); self.due.insert(k, (l, 0.)); } }
@@ -198,12 +200,14 @@ impl Hints {
         // Narration goes before what can wait, which then goes on where it was.
         if !quiet && self.haste == 0 && self.up.is_some() { return (None, None); }
         if self.up.as_ref().is_some_and(|u| u.1 + dt >= STANDS) { self.up = None; self.rest = RESTS; }
+        self.grown.watch(known, dt);
         let mut new = None;
         match &mut self.up {
             Some(u) => u.1 += dt,
             None => {
                 self.rest -= dt;
                 if self.rest <= 0. && self.due.first().is_some_and(|d| quiet || d.0.urgent()) { let l = self.due.remove(0).0; (self.button, self.haste) = (l.button(), l.haste()); new = Some(l.id()); self.up = Some((l.line(), 0.)); }
+                else if quiet && self.rest <= 0. && let Some(l) = self.grown.line() { self.up = Some((l, 0.)); }
             }
         }
         (self.up.as_ref().map(|(s, t)| (s.as_str(), ease(*t / 0.3) * (1. - smooth((*t - STANDS + 0.7) / 0.7)))), new)
