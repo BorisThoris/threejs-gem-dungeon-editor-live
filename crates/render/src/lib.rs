@@ -191,6 +191,12 @@ impl Renderer {
         let title = self.title.take();
         let floor = world.map_or_else(|| &title.as_ref().expect("made above").0, |w| &w.floor);
         if let Some(w) = world { self.level.at(w.time); }
+        self.level.over.clear();
+        if let Some(w) = world.filter(|w| !w.building.fallen.is_empty() || self.lens == gem_core::inspect::Lens::Load) {
+            self.level.over.resize(floor.tiles.len(), 0);
+            if self.lens == gem_core::inspect::Lens::Load { for (i, k) in w.roof_shares(w.player.x, w.player.y) { self.level.over[i] = 1 + (k.clamp(0., 1.) * (level::MOST - 1) as f32) as u8 / 8 * 8; } }
+            for i in &w.building.fallen { self.level.over[*i] = level::BROKEN; }
+        }
         let (new, changed) = self.level.build(floor);
         if changed { self.gpu.send_slabs(&self.level.slabs); }
         if new { self.pace.rest(); self.scene.forget(); self.grains.forget(); self.fx.clear(); self.cam.forget(); self.grass.forget(); }
