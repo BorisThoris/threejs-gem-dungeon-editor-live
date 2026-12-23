@@ -174,6 +174,10 @@ pub mod ether {
     pub const HUSK_WORTH: f32 = 6.;
     pub const HUSKS_MAX: usize = 3;
     pub const HUSK_HP: i32 = 5;
+    /// The share of their ether that getting up costs the pieces that do it: they do it a few times, and then lie.
+    pub const HUSK_RISES_FOR: f32 = 0.3;
+    /// Seconds until one that lies in pieces is no more than its pieces.
+    pub const DEAD_LEAVE: f32 = 10.;
     /// Seconds a rising Husk waits for enough of them to climb in.
     pub const HUSK_GIVES_UP: f32 = 6.;
     /// The share of a body it cannot do without.
