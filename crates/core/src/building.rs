@@ -276,8 +276,9 @@ impl World {
             let (a, d, h, out, k) = { let g = self.rng(); (g.between(-std::f32::consts::PI, std::f32::consts::PI), g.unit().sqrt() * r, g.unit(), g.between(0.2, 1.6), g.between(0.55, 1.1)) };
             let to = (x + a.cos() * d, y + a.sin() * d);
             if !self.floor.tile(to.0, to.1).open() { continue; }
-            let rgb = [118., 108., 100.].map(|c: f32| (c * k) as u8);
-            self.free(crate::ether::Grain::dust(to.0, to.1, (h * top).max(0.05), (a.cos() * out, a.sin() * out, 0.), Stuff::Stone, rgb));
+            let stuff = crate::tread::faced(self.floor.built_at(self.floor.idx(to.0, to.1)));
+            let rgb = stuff.hone().filter(|_| stuff != Stuff::Stone).map_or([118., 108., 100.], |h| h.rgb.map(|c| c as f32)).map(|c: f32| (c * k) as u8);
+            self.free(crate::ether::Grain::dust(to.0, to.1, (h * top).max(0.05), (a.cos() * out, a.sin() * out, 0.), stuff, rgb));
         }
     }
 }

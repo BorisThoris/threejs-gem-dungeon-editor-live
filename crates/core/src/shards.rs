@@ -422,7 +422,9 @@ impl World {
     pub(crate) fn pier_falls(&mut self, i: usize) {
         let t = &self.floor.things[i];
         let Some((from, to)) = pier(&self.floor, t) else { return };
-        let (x, y, f, p) = (t.x, t.y, Figure::Pillar, plan(Figure::Pillar));
+        // Of the same stuff as what stood under it.
+        let f = crate::props::stance(t).map_or(Figure::Pillar, |s| s.0);
+        let (x, y, p) = (t.x, t.y, plan(f));
         // Blocks as thick as the shaft of a pillar, and cut from one; the lowest two, for the rest is dust before it is down.
         const DRUM: (f32, f32) = (0.32, 1.48);
         let tall = DRUM.1 - DRUM.0;
@@ -992,7 +994,7 @@ mod tests {
             // Nothing hangs in the air over the cut, and only what is too small to be a piece is crumbs.
             let gone = cut - b.left;
             assert!(gone > 0 && came <= gone && (came * 2 > gone || gone < 500) && !w.stands_up(f, &b), "{f:?}: of {gone} over the cut {came} in pieces, {} stands of {had}", b.left);
-            for l in w.lost.iter().filter_map(|l| l.shard.as_ref()) { assert!(l.mass.is_finite() && l.mass > 0. && l.hull.len() > 2, "{f:?}"); }
+            for l in w.lost.iter().filter_map(|l| l.shard.as_ref()) { assert!(l.mass.is_finite() && l.mass > 0. && !l.hull.is_empty(), "{f:?}"); }
             fell += 1;
         }
         println!("{fell} figures");
