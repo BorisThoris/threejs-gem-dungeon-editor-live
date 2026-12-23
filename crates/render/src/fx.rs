@@ -1,6 +1,7 @@
 //! What moves for a moment: particles, rings, flashes, shaking. Fixed pools, no allocation once warm.
 
 mod ground;
+
 mod open;
 
 use bytemuck::{Pod, Zeroable};

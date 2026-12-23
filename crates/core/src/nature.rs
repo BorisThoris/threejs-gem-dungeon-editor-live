@@ -273,6 +273,9 @@ pub fn made_of(m: Made) -> &'static [Stuff] {
         Made::Overgrown => &[Stuff::Creeper],
         Made::Rot => &[Stuff::Blood, Stuff::Fungus],
         Made::Slagvault => &[Stuff::Slag],
+        Made::Still => &[Stuff::Venom, Stuff::Balm],
+        Made::Sump => &[Stuff::Damp],
+        Made::Reliquary => &[Stuff::Lode],
     }
 }
 pub fn made_wants(m: Made) -> Wants { most(made_of(m).iter().map(|s| stuff_wants(*s)).collect()) }

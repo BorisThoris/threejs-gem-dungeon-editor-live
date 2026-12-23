@@ -133,9 +133,10 @@ mod tests {
         assert_eq!(w.traces.at(Trace::Char, 9.4, 6.4), black);
         // On the next floor there is only what that floor began with.
         w.enter(2);
+        // None of it comes along. Somebody may have had a fire on the next floor long ago (see `secrets::tales`): that is there for whoever comes.
         let mut fresh = World::lab(5);
         fresh.enter(2);
-        assert_eq!(w.traces.cells, fresh.traces.cells);
+        assert!(w.traces.cells == fresh.traces.cells && w.traces.much == fresh.traces.much);
     }
 
     #[test]
