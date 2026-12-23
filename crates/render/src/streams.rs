@@ -25,7 +25,7 @@ const FAST: f32 = 4.;
 pub const BENDS: u32 = 10;
 
 #[derive(Default)]
-pub struct Streams { key: (u32, u32, u32), all: Option<Buffer>, /// How many of each kind there are, in this order.
+pub struct Streams { key: (u32, u32, u32, u64), all: Option<Buffer>, /// How many of each kind there are, in this order.
     pub soaked: u32, pub tops: u32, pub falls: u32 }
 
 const ROUND_US: [(i32, i32); 8] = [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)];
@@ -33,7 +33,7 @@ const ROUND_US: [(i32, i32); 8] = [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (
 fn place(f: &Floor, r: &Reach) -> (i32, i32) { (r.at as i32 % f.w, r.at as i32 / f.w) }
 
 /// The top of the water on one tile.
-fn top(f: &Floor, near: &dyn Fn(i32, i32, f32) -> Option<Reach>, falls: &[Fall], r: &Reach) -> Skin {
+fn top(f: &Floor, near: &dyn Fn(i32, i32, f32) -> Option<Reach>, falls: &[Fall], r: &Reach, adrift: ([u8; 3], f32)) -> Skin {
     let (x, y) = place(f, r);
     let (mut z, mut flow, mut foam) = ([r.z; 4], [[0i8; 2]; 4], [0u8; 4]);
     for (k, (cx, cy)) in [(0, 0), (1, 0), (0, 1), (1, 1)].into_iter().enumerate() {
@@ -72,7 +72,7 @@ fn top(f: &Floor, near: &dyn Fn(i32, i32, f32) -> Option<Reach>, falls: &[Fall],
         let mid = mates.iter().fold((0., 0.), |a, m| (a.0 + m.0 / n, a.1 + m.1 / n));
         [mid.0, mid.1, if l.dir.0 == 0. { n * 0.5 } else { -n * 0.5 }, l.drop()]
     });
-    Skin { at: [x as f32, y as f32, TOP, 0.], z, drop, flow, foam, meta: [dry, ((r.z - r.bed) * 200.).clamp(0., 255.) as u8, r.pool as u8, r.top as u8] }
+    Skin { at: [x as f32, y as f32, TOP, u32::from_be_bytes([0, adrift.0[0], adrift.0[1], adrift.0[2]]) as f32], z, drop, flow, foam, meta: [dry, ((r.z - r.bed) * 200.).clamp(0., 255.) as u8, r.pool as u8, (adrift.1 * 255.).clamp(0., 255.) as u8] }
 }
 
 fn build(w: &World) -> [Vec<Skin>; 3] {
@@ -80,7 +80,9 @@ fn build(w: &World) -> [Vec<Skin>; 3] {
     let mut by: std::collections::HashMap<u32, Vec<usize>> = Default::default();
     for (k, r) in s.reaches.iter().enumerate() { by.entry(r.at).or_default().push(k); }
     let near = |x: i32, y: i32, z: f32| by.get(&((y * f.w + x) as u32))?.iter().map(|k| s.reaches[*k]).find(|o| (o.z - z).abs() < FALLS);
-    let tops = s.reaches.iter().map(|r| top(f, &near, &s.falls, r)).collect();
+    // What most of what is adrift there looks like, and how thick it lies.
+    let adrift = |k: usize| s.adrift.iter().filter(|a| a.on as usize == k).max_by(|a, b| a.much.total_cmp(&b.much)).and_then(|a| Some((a.stuff.row().flow?.rgb, a.much / 3.))).unwrap_or_default();
+    let tops = s.reaches.iter().enumerate().map(|(k, r)| top(f, &near, &s.falls, r, adrift(k))).collect();
     let (mut falls, mut soaked) = (vec![], vec![]);
     for l in &s.falls {
         let beside = |k: f32| s.falls.iter().any(|o| (o.x - l.x - l.dir.1 * k).hypot(o.y - l.y + l.dir.0 * k) < 0.1 && (o.lip - l.lip).abs() < 0.3) as u8;
@@ -107,7 +109,7 @@ fn build(w: &World) -> [Vec<Skin>; 3] {
 impl Streams {
     pub fn frame(&mut self, gpu: &Gpu, world: Option<&World>, fx: &mut Fx, eye: [f32; 3], dt: f32) {
         let Some(w) = world.filter(|w| !w.streams.reaches.is_empty()) else { (self.soaked, self.tops, self.falls, self.key) = (0, 0, 0, Default::default()); return };
-        let key = (w.floor.seed, w.depth + 1, w.streams.rev);
+        let key = (w.floor.seed, w.depth + 1, w.streams.rev, w.streams.adrift.iter().fold(0, |n, a| (n ^ (a.on as u64) << 8 ^ a.stuff as u64 ^ ((a.much * 8.) as u64) << 40).wrapping_mul(0x100_0000_01b3)));
         if self.key != key {
             self.key = key;
             let [a, b, c] = build(w);

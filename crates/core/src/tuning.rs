@@ -922,6 +922,19 @@ pub mod stream {
     /// How high a tile is dammed by a crust all over it, and by something solid standing there.
     pub const CRUST: f32 = 0.35;
     pub const STOOD: f32 = 0.9;
+    /// Steps between one look at what is in the water and the next.
+    pub const BEAT: u32 = 6;
+    /// What weighs so many grains of stone goes as fast as the water; twice that, half as fast. And how much of its speed the
+    /// player has to put up with.
+    pub const CARRIES: f32 = 260.;
+    pub const TUGS: f32 = 0.3;
+    /// How many stuffs may be adrift in how many places. How much is left of one after a tile, if it floats and if it mixes.
+    pub const ADRIFT: usize = 64;
+    pub const KEEPS: f32 = 0.98;
+    pub const MIXES: f32 = 0.8;
+    /// How long a slick burns on one tile before it has gone by, and how much of it that takes in a second.
+    pub const SLICK_BURNS: f32 = 1.6;
+    pub const SLICK_USES: f32 = 0.5;
     /// How far from where it lands the ground is wet.
     pub const SPRAY: f32 = 2.2;
 }

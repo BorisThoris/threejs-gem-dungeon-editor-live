@@ -8,7 +8,6 @@ use crate::lens;
 use gem_core::World;
 use gem_core::inspect::Lens;
 use gem_core::traces::Trace;
-use gem_core::map::Tile;
 use gem_core::tuning::wet::CELLS;
 use gem_matter::{Meet, Stuff, bank::{MEETINGS, carries, sears, slick}};
 
@@ -137,7 +136,7 @@ impl Pools {
         // Not through the ice on it, though.
         let mut runs = vec![None; (wide * high) as usize];
         for c in &w.pools.cells { runs[c.at as usize] = Some(carries(c.stuff) || c.under.is_some_and(|u| carries(u.0))); }
-        let wet = |c: i32| runs[c as usize].unwrap_or_else(|| w.floor.tiles[(c / wide / CELLS * w.floor.w + c % wide / CELLS) as usize] == Tile::Water);
+        let wet = |c: i32| runs[c as usize].unwrap_or_else(|| w.watery((c % wide) as f32 / CELLS as f32 + 0.1, (c / wide) as f32 / CELLS as f32 + 0.1));
         let (cx, cy) = ((x * CELLS as f32) as i32, (y * CELLS as f32) as i32);
         let near = (-1..=1).flat_map(|b| (-1..=1).map(move |a| (cx + a, cy + b))).filter(|c| c.0 >= 0 && c.1 >= 0 && c.0 < wide && c.1 < high).map(|c| c.1 * wide + c.0).find(|c| wet(*c));
         let Some(first) = near else { return };

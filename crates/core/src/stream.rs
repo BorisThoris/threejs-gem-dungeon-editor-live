@@ -45,12 +45,16 @@ impl Fall {
 pub struct Streams { /// Goes up when the water has found another way.
     pub rev: u32, /// Downstream, one spring after the other.
     pub reaches: Vec<Reach>, pub falls: Vec<Fall>,
+    /// What has been poured in and goes along.
+    pub adrift: Vec<crate::torrent::Adrift>,
     /// By tile: one more than the place in `reaches` of what runs on its ground. Empty where nothing runs.
     on: Vec<u16>, beat: u32,
 }
 impl Streams {
     /// What runs on the ground there.
     pub fn at(&self, f: &Floor, x: f32, y: f32) -> Option<&Reach> { if self.on.is_empty() { return None; } self.on[f.idx(x, y)].checked_sub(1).map(|i| &self.reaches[i as usize]) }
+    pub(crate) fn place(&self, f: &Floor, x: f32, y: f32) -> Option<u32> { if self.on.is_empty() { None } else { self.on[f.idx(x, y)].checked_sub(1).map(u32::from) } }
+    pub(crate) fn beat(&self) -> u32 { self.beat }
     /// How much of it comes to standing water: tiles of water a second, a tile wide and a tile deep.
     pub fn arrives(&self, f: &Floor) -> f32 {
         let ends = |r: &&Reach| r.to.is_none() && r.dir != (0., 0.) && f.tiles[(r.at as i32 + r.dir.0 as i32 + r.dir.1 as i32 * f.w) as usize] == Tile::Water;
@@ -244,6 +248,10 @@ impl World {
         }
         if reaches == self.streams.reaches { return; }
         let st = &mut self.streams;
+        // What was adrift stays in the water if there still is any where it was.
+        let now = beside(&reaches);
+        let was = std::mem::take(&mut st.adrift);
+        st.adrift = was.into_iter().filter_map(|a| { let r = &st.reaches[a.on as usize]; now.get(&(r.at, r.top)).map(|k| crate::torrent::Adrift { on: *k as u32, ..a }) }).collect();
         st.falls = falls(f, &reaches);
         st.on = vec![0; f.tiles.len()];
         for (k, r) in reaches.iter().enumerate().filter(|(_, r)| !r.top) { st.on[r.at as usize] = k as u16 + 1; }

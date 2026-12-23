@@ -128,7 +128,7 @@ impl World {
         if self.overhung(x, y) { return true; }
         if burns && self.hot(x, y) { return true; }
         let shock = self.shows_ether() && (self.player.x - x).hypot(self.player.y - y) < SHOCK_FEARED;
-        if shock && self.floor.tile(x, y) == Tile::Water { return true; }
+        if shock && self.watery(x, y) { return true; }
         let Some((s, deep)) = self.pools.at(x, y) else { return false };
         // What runs in it does it no harm.
         if deep < 0.1 || m.sap() == Some(s) { return false; }
@@ -171,7 +171,7 @@ impl World {
     fn water_near(&self, m: &Mob) -> Option<(f32, f32)> {
         let far = |p: &(f32, f32)| (p.0 - m.x).hypot(p.1 - m.y);
         let (x, y, n) = (m.x as i32, m.y as i32, WATER_SEEN as i32);
-        let tiles = (-n..=n).flat_map(|b| (-n..=n).map(move |a| (x + a, y + b))).filter(|t| t.0 > 0 && t.1 > 0 && t.0 < self.floor.w && t.1 < self.floor.h).map(|t| (t.0 as f32 + 0.5, t.1 as f32 + 0.5)).filter(|p| self.floor.tile(p.0, p.1) == Tile::Water);
+        let tiles = (-n..=n).flat_map(|b| (-n..=n).map(move |a| (x + a, y + b))).filter(|t| t.0 > 0 && t.1 > 0 && t.0 < self.floor.w && t.1 < self.floor.h).map(|t| (t.0 as f32 + 0.5, t.1 as f32 + 0.5)).filter(|p| self.watery(p.0, p.1));
         let pools = self.pools.cells.iter().filter(|c| c.deep > 0.2 && crate::wet::douses(c.stuff)).map(|c| self.pools.spot(c.at));
         let mut all: Vec<(f32, f32)> = tiles.chain(pools).filter(|p| far(p) < WATER_SEEN).collect();
         all.sort_by(|a, b| far(a).total_cmp(&far(b)));

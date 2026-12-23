@@ -1,11 +1,11 @@
 // Running water. Three kinds of piece: 0 the top of it on one tile, 1 one tile's width of it falling, 2 rock it has wetted.
 struct In {
-    @location(0) at: vec4f,   // x, y, kind; of a fall: which layer
+    @location(0) at: vec4f,   // x, y, kind; of a fall: which layer; of a top: the colour of what is adrift, as one number
     @location(1) z: vec4f,    // 0: height at the corners, north-west first. 1: lip, foot, how far out it lands, half its width. 2: top, bottom, and the fall's
     @location(2) drop: vec4f, // 0: where water comes down in this pool, half as wide as that is (below 0: from north to south), from how high. 1, 2: which way it faces; seconds it falls, or how far to the side
     @location(3) flow_a: vec4f, @location(4) flow_b: vec4f, // which way it runs at the corners, in quarters of 16 tiles a second
     @location(5) foam: vec4f, // how white it is there
-    @location(6) meta_: vec4u, // 0: which neighbours are dry; depth * 200; 1 in a pool; 1 on rock. 1: bit 0 and 1, goes on to that side
+    @location(6) meta_: vec4u, // 0: which neighbours are dry; depth * 200; 1 in a pool; how thick what is adrift there lies, of 255. 1: bit 0 and 1, goes on to that side
 }
 struct Mid {
     @builtin(position) clip: vec4f, @location(0) at: vec3f, @location(1) uv: vec2f,
@@ -76,6 +76,14 @@ const FINE: f32 = 24.0; // grains to a tile, as on the floor
     var color = water(tone);
     // Near the bank its bed shows.
     if (tone < 1.5) { let bed = vec3f(0.075, 0.062, 0.036) * (0.5 + 0.9 * hash(floor(q * 12.0))); color = mix(color, bed * vec3f(0.55, 0.85, 0.8), floor(clamp(shallow * 0.75, 0.0, 0.7) * 3.0 + dots) / 3.0 * 0.75); }
+    // Something else in it: in patches, drawn out as the water goes.
+    var slick = 0.0;
+    if (m.meta_.w > 0u) {
+        slick = step(1.0 - 0.75 * f32(m.meta_.w) / 255.0, run + 0.22 * noise(q * 4.0 - v * time * 0.5));
+        let c = u32(m.kind.w);
+        let own = pow(vec3f(f32(c >> 16u), f32((c >> 8u) & 255u), f32(c & 255u)) / 255.0, vec3f(2.2));
+        color = mix(color, own * (0.75 + 0.5 * step(2.5, tone)), slick * 0.85);
+    }
     let e = 0.09;
     let h = noise(q * 5.0 - v * time * 0.4) ;
     let slope = vec2f(noise((q + vec2f(e, 0.0)) * 5.0 - v * time * 0.4) - h, noise((q + vec2f(0.0, e)) * 5.0 - v * time * 0.4) - h);

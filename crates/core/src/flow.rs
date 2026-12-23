@@ -142,6 +142,7 @@ impl World {
     pub(crate) fn flow_lay(&mut self, stuff: Stuff, x: f32, y: f32, much: f32, top: f32) -> f32 {
         let (w, h) = (self.pools.w, self.pools.h);
         if stuff.row().flow.is_none() || w == 0 || !self.floor.tile(x, y).open() || self.floor.tile(x, y) == Tile::Water { return much; }
+        if !hard(stuff) && self.stream_deep(x, y) > 0. { return self.stream_drinks(stuff, x, y, much); }
         self.flow_look();
         let from = self.pools.cell(x, y);
         if self.pools.run.shut[self.pools.tile_of(from)] { return much; }
@@ -275,6 +276,13 @@ impl World {
                 let u = self.pools.tile_of(n);
                 if !self.floor.tiles[u].open() || self.pools.run.shut[u] || self.floor.ground[u] > self.floor.ground[t] + 0.01 { continue; }
                 let mut give = gives - gave;
+                let (nx, ny) = self.pools.spot(n);
+                if self.stream_deep(nx, ny) > 0. && self.pools.place(n).is_none_or(|j| !hard(self.pools.cells[j].stuff)) {
+                    let got = give - self.stream_drinks(s, nx, ny, give);
+                    if got > 0. { self.pools.draw(at, below, got); gave += got; }
+                    if self.pools.place(at).is_none() { return false; }
+                    continue;
+                }
                 if self.floor.tiles[u] == Tile::Water {
                     let got = self.flow_sinks(at, s, give);
                     if got > 0. { self.pools.draw(at, below, got); gave += got; }

@@ -1,7 +1,7 @@
 //! The map. One image serves both the corner and the full sheet; it is redrawn only when what it shows changes.
 
 use crate::MapImage;
-use gem_core::map::{Door, DoorKind, RoomKind, ThingKind, Tile};
+use gem_core::map::{Door, DoorKind, RoomKind, ThingKind};
 use gem_core::{Relic, World};
 
 /// Light on dark for the corner, ink on parchment for the full sheet.
@@ -31,6 +31,7 @@ impl Chart {
         for r in &w.floor.rooms { eat(r.visited as u64 | (r.charted as u64) << 1); }
         for d in &w.floor.doors { eat(look(w, d) as u64 | ((d.open > 0. && d.kind == DoorKind::Crack) as u64) << 3); }
         eat(w.floor.opened.len() as u64);
+        eat(w.streams.rev as u64);
         eat(w.floor.seed as u64);
         if h == self.key && out.w > 0 { return; }
         (self.key, self.k) = (h, k);
@@ -85,7 +86,7 @@ impl Chart {
             let v = self.known[i];
             if v == 0 { continue; }
             if !walls {
-                let c = if f.tiles[i] == Tile::Water && v > 1 { water } else { fill[v as usize - 1] };
+                let c = if w.watery(x as f32 + 0.5, y as f32 + 0.5) && v > 1 { water } else { fill[v as usize - 1] };
                 for a in 0..k { for b in 0..k { px(x * k + a, y * k + b, c); } }
                 continue;
             }
