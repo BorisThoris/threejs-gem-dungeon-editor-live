@@ -23,7 +23,7 @@ fn alone(b: Bites) -> World {
 }
 fn step(w: &mut World, i: Input) { w.step(&Input { aim: Some(i.aim.unwrap_or(UP)), ..i }); if let Err(e) = w.audit() { panic!("{e}"); } }
 /// Moving on, so that nothing is rested. Back and forth, and never far.
-fn pace(w: &mut World, secs: f32) { for k in 0..(secs / DT) as u32 { step(w, Input { mx: if k / 30 % 2 == 0 { 0.6 } else { -0.6 }, ..Default::default() }); } }
+fn pace(w: &mut World, secs: f32) { for _ in 0..(secs / DT) as u32 { step(w, Input { mx: if (w.time * 2.) as u32 % 2 == 0 { 0.6 } else { -0.6 }, ..Default::default() }); } }
 fn stand(w: &mut World, secs: f32) { for _ in 0..(secs / DT) as u32 { step(w, Input::default()); } }
 fn of(w: &World, a: Ail) -> f32 { w.player.wounds.of(a) }
 fn all(w: &World) -> [f32; 6] { Ail::ALL.map(|a| of(w, a)) }

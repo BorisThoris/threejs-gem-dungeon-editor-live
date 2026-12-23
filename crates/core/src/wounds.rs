@@ -102,7 +102,11 @@ impl World {
         let (w, k) = (&mut self.player.wounds, a as usize);
         let (now, was) = (much.clamp(0., 1.), w.much[k]);
         w.much[k] = now;
-        if now == 0. { w.told[k] = 0; if a == Ail::Bleed { w.bled = 0.; } if was > 0. { self.wound_said(Ev::Eased, a, 0.); } return; }
+        if now == 0. {
+            w.told[k] = 0; if a == Ail::Bleed { w.bled = 0.; }
+            if was > 0. { self.wound_said(Ev::Eased, a, 0.); }
+            return;
+        }
         // Said when it begins and each time it is a good deal worse, not all the while something lasts, and not twice for a
         // wound that is a little better and a little worse again.
         let q = quarter(now);
@@ -113,7 +117,7 @@ impl World {
     /// nothing wears off while it is still being added to.
     pub(crate) fn ails(&mut self, a: Ail, much: f32) {
         let k = self.bitten();
-        if k == 0. || self.phase != Phase::Play || !(much > 0.) { return; }
+        if k == 0. || self.phase != Phase::Play || much.is_nan() || much <= 0. { return; }
         let had = self.player.wounds.of(a);
         let worse = if a == Ail::Burn && had > 0. { TENDER } else { 1. };
         self.player.wounds.fresh[a as usize] = true;
@@ -189,7 +193,7 @@ impl World {
         let (x, y, o) = (self.player.x, self.player.y, self.player.wounds);
         let much = o.of(Ail::Bleed);
         if !o.shows(Ail::Bleed) { return; }
-        if self.sim.beat % DRIP_EVERY == 0 { self.pour(Stuff::Blood, x, y, DRIP * much); }
+        if self.sim.beat.is_multiple_of(DRIP_EVERY) { self.pour(Stuff::Blood, x, y, DRIP * much); }
         if o.bites != Bites::Full { return; }
         let w = &mut self.player.wounds;
         w.bled = (w.bled + much * DT).min(BLEEDS_OUT);

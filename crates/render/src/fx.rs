@@ -98,7 +98,7 @@ impl Fx {
         self.breathes -= dt;
         if self.breathes > 0. { return; }
         self.breathes = 2.6;
-        for k in 0..3 { let d = 0.45 + 0.1 * k as f32; self.puff(eye[0] + fwd[0] * d, eye[1] + fwd[1] * d, eye[2] - 0.17 - self.base, 0.08, 0.2, 1.6, 0.2 + 0.25 * cold, [196, 214, 226], 0.12); }
+        for k in 0..3 { let d = 0.6 + 0.12 * k as f32; self.puff(eye[0] + fwd[0] * d, eye[1] + fwd[1] * d, eye[2] - 0.17 - self.base, 1.5, 3.5, 1.6, 0.2 + 0.25 * cold, [196, 214, 226], 0.12); }
     }
     fn ring(&mut self, x: f32, y: f32, from: f32, to: f32, life: f32, rgb: [u8; 3], gain: f32) { if self.rings.len() < 64 { self.rings.push(Ring { x, y, h: self.base + 0.03, from, to, age: 0., life, rgb, gain }); } }
     fn flash(&mut self, x: f32, y: f32, h: f32, r: f32, rgb: [f32; 3], life: f32) { if self.flashes.len() < 16 { self.flashes.push(Flash { x, y, h: h + self.base, r, rgb, age: 0., life }); } }
