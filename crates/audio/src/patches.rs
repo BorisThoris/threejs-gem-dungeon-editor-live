@@ -54,6 +54,8 @@ pub fn manner(ev: Ev) -> Manner {
         WardenStep => (7, 5.5, 0.),
         WardenSwing | WardenStagger | WardenRout | WardenLoses | WardenReturns | KeeperSwing | KeeperKneels | KeeperRises | BossStrike | BossBeat => (7, 8., 0.25),
         Grind | Ratchet | Slosh => (5, 7., 0.1),
+        GroundGives | Lands => (7, 7., 0.25),
+        GroundCracks | TrapBreaks | TrapJams | BarsGive | PanMoves => (6, 6., 0.1),
         CrownLoses | CrownReels => (8, 9., 0.4),
         Cry | Click | Clamp => (4, 6., 0.),
         Thunder => (6, 30., 0.2),
@@ -699,6 +701,24 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
             k.t(Tone { f: 210. * low, to: 90. * low, slide: 0.12, a: 0.01, d: 0.2 * long, amp: 0.45 * g, ..T });
             for i in 0..(5. * long) as i32 + 1 { let f = (260. + 420. * k.roll()) * low; k.t(Tone { f, to: f * 1.8, slide: 0.04, a: 0.004, d: 0.09, amp: 0.24 * g, at: 0.05 + 0.08 * i as f32, loose: 0.002, ..T }); }
         }
+        // Stone parting under a weight: the further gone, the lower and the longer.
+        GroundCracks => {
+            let g = m.n.clamp(0., 1.);
+            for i in 0..2 + (3. * g) as i32 { let f = 620. - 300. * g + 120. * k.roll(); k.hit(Stone, f, 0.8, 0.05, 0.45, i as f32 * 0.06); }
+            k.creak(70. - 25. * g, 48., 340., 0.25 + 0.5 * g, 0.4, 0.05); k.grit(60., 1500., 0.25 + 0.4 * g, 0.25, 0.5, 0.08);
+        }
+        // It goes, and what went is a good while on the way down.
+        GroundGives => {
+            k.thump(120., 34., 0.4, 0.8); k.grit(170., 1100., 0.5, 0.8, 0.8, 0.);
+            for i in 0..5 { let f = 160. + 200. * k.roll(); k.hit(Stone, f, 0.6, 0.14, 0.4, 0.02 + i as f32 * 0.06); }
+            for i in 0..4 { let f = 130. + 90. * k.roll(); k.hit(Stone, f, 0.4, 0.3, 0.16, 0.75 + i as f32 * 0.1); }
+        }
+        Lands => { k.thump(150., 38., 0.35, 0.9); k.grit(150., 1300., 0.4, 0.6, 0.7, 0.02); for i in 0..4 { let f = 180. + 220. * k.roll(); k.hit(Stone, f, 0.6, 0.12, 0.35, 0.06 + i as f32 * 0.08); } }
+        TrapBreaks => { k.hit(Iron, 520., 0.8, 0.25, 0.4, 0.); iron_rain(k, 5, 0.06, 0.2, 0.5); k.creak(190., 70., 1500., 0.2, 0.25, 0.04); }
+        // The spring pulls, and something holds it.
+        TrapJams => { k.hit(Iron, 760., 0.7, 0.07, 0.35, 0.); k.creak(130., 95., 1100., 0.35, 0.35, 0.03); k.hit(Iron, 300., 0.8, 0.12, 0.35, 0.3); }
+        BarsGive => { for i in 0..4 { let f = 480. + 210. * k.roll(); k.hit(Iron, f, 0.7, 0.2, 0.3, i as f32 * 0.07); } k.thump(120., 50., 0.2, 0.5); }
+        PanMoves => { k.creak(if m.n > 0.5 { 90. } else { 60. }, if m.n > 0.5 { 60. } else { 90. }, 500., 0.3, 0.35, 0.); k.hit(Stone, 240., 0.8, 0.08, 0.45, 0.28); }
         Cry => { let p = match m.n as i32 { 0 => 1.25, 1 => 1., 2 => 0.8, 3 => 0.9, _ => 1.1 }; squeak(k, 1900. * p, 0.14, 0.); squeak(k, 2300. * p, 0.1, 0.12); }
         Click => { let (n, f) = match m.n as i32 { 0 => (3, 1700.), 1 => (6, 2300.), _ => (2, 700.) }; for i in 0..n { k.hit(Bone, f + 60. * i as f32, 0.4, 0.03, 0.3, 0.055 * i as f32); } }
         Clamp => { k.hit(Stone, if m.n > 0.5 { 380. } else { 560. }, 0.6, 0.07, 0.4, 0.); k.grit(70., 1100., 0.2, 0.18, 0.3, 0.); }
