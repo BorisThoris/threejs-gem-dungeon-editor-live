@@ -1,7 +1,7 @@
 // The floor itself: walls, paving, ceilings and water, one instance per rectangle, built once.
 struct In {
     @location(0) pos: vec4f, @location(1) size: vec2f, // w: height of the ground the wall stands on
-    @location(2) meta_: vec4u, // kind (0 floor, 1 ceiling, 2..5 wall facing east, south, west, north, 6 water), layer, neighbours, 1 for a wall in standing water
+    @location(2) meta_: vec4u, // kind (0 floor, 1 ceiling, 2..5 wall facing east, south, west, north, 6 water) + 16 for a wall in standing water + 32 for a layer of wood, layer, neighbours
 }
 struct Mid {
     @builtin(position) clip: vec4f, @location(0) at: vec3f, @location(1) uv: vec2f,
@@ -15,12 +15,12 @@ struct Surface { @location(0) color: vec4f, @location(1) shape: vec4f }
     let e = g.eye.xyz - at;
     // Seen from behind: nothing to draw.
     var away = false;
-    switch v.meta_.x {
+    switch v.meta_.x & 15u {
         case 0u, 6u: { away = e.z < 0.0; } case 1u: { away = e.z > 0.0; }
         case 2u: { away = e.x < 0.0; } case 3u: { away = e.y < 0.0; }
         case 4u: { away = e.x > 0.0; } default: { away = e.y > 0.0; }
     }
-    switch v.meta_.x {
+    switch v.meta_.x & 15u {
         case 2u, 4u: { at.y += c.x * v.size.x; at.z += (1.0 - c.y) * v.size.y; }
         case 3u, 5u: { at.x += c.x * v.size.x; at.z += (1.0 - c.y) * v.size.y; }
         default: { at.x += c.x * v.size.x; at.y += c.y * v.size.y; }
@@ -30,14 +30,16 @@ struct Surface { @location(0) color: vec4f, @location(1) shape: vec4f }
     if (away) { o.clip = vec4f(0.0, 0.0, 0.0, 1.0); }
     return o;
 }
+/// Whether its layer is of wood, and so how it burns.
+fn of_wood(kind: u32) -> bool { return (kind & 32u) != 0u; }
 /// Dark gathers where surfaces meet.
 fn nook(d: f32, depth: f32) -> f32 { return mix(depth, 1.0, smoothstep(0.0, 0.6, d)); }
 fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) + noise(p * 1.9 - vec2f(t * 0.5, t * 0.6)) * 0.5; }
 
 @fragment fn fs(m: Mid) -> Surface {
-    let kind = m.meta_.x; let by = m.meta_.z; let time = select(g.eye.w, 0.0, g.wet.z > 0.5);
+    let kind = m.meta_.x & 15u; let by = m.meta_.z; let time = select(g.eye.w, 0.0, g.wet.z > 0.5);
     let layer = i32(m.meta_.y);
-    let wall = kind >= 2u && kind <= 5u;
+    let wall = kind >= 2u && kind <= 5u; let wooden = of_wood(m.meta_.x);
     // Outwards, and to the right as someone facing the surface sees it.
     var out_ = vec3f(0.0, 0.0, 1.0); var side = vec3f(1.0, 0.0, 0.0); var top = vec3f(0.0, -1.0, 0.0);
     if (kind == 1u) { out_ = vec3f(0.0, 0.0, -1.0); }
@@ -92,21 +94,27 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
         // Soot climbs the wall over whatever burnt at its foot, and spreads on the ceiling above.
         let p = floor(select(m.at.xy, vec2f(dot(m.at, side), m.at.z), wall) * GRAINS);
         let left = left_at(m.at.xy + out_.xy * 0.12);
-        let high = select(0.72, 1.25 - 0.62 * d, wall);
+        // How far up from the ground: what stands on a pillar has its own foot high over it.
+        let up = m.at.z - m.base;
+        let high = select(0.72, 1.25 - 0.62 * up, wall);
         let soot = steps(left.x * high - 0.12 - 0.5 * (noise(p * vec2f(0.19, select(0.19, 0.07, wall))) - 0.3), bayer(vec2i(p)));
         color *= mix(vec3f(1.0), vec3f(0.16, 0.13, 0.15), soot); gloss *= 1.0 - soot; glow *= 1.0 - soot;
-        if (wall && d < 0.8) {
+        if (wall && wooden && up < 1.4 && left.x > 0.0) {
+            let char_ = steps(left.x * 1.5 - 0.75 * up - 0.5 * noise(p * 0.21), bayer(vec2i(p)));
+            let k = charred(p.yx, left.x); color = mix(color, k.rgb, char_); gloss = max(gloss, k.a * char_);
+        }
+        if (wall && up < 0.8) {
             // Whatever is wet at its foot draws up into it: dark, ragged, and it shines.
-            var foot = max(left.z, f32(m.meta_.w));
+            var foot = max(left.z, f32((m.meta_.x >> 4u) & 1u));
             let lies = pool(vec2i(floor((m.at.xy + out_.xy * 0.12) * CELLS))).r;
             if (lies > 0.5) { let how = name_of(lies, 1); if (how.r > 0.6 && how.b < 0.5) { foot = 1.0; } }
             if (foot > 0.0) {
-                let damp = steps(foot * (1.0 - d / 0.62) + 0.12 - 0.5 * noise(vec2f(p.x * 0.23, p.y * 0.11)), bayer(vec2i(p)));
+                let damp = steps(foot * (1.0 - up / 0.62) + 0.12 - 0.5 * noise(vec2f(p.x * 0.23, p.y * 0.11)), bayer(vec2i(p)));
                 color *= 1.0 - 0.45 * damp; gloss = max(gloss, 0.42 * damp);
             }
         }
         if (wall && left.y > 0.0) {
-            let k = left.y * (1.0 - smoothstep(0.1, 0.55, d)) - 0.55 * noise(p * 0.4) - 0.12;
+            let k = left.y * (1.0 - smoothstep(0.1, 0.55, up)) - 0.55 * noise(p * 0.4) - 0.12;
             if (k > 0.0) { color = mix(color, RIME * ao, 0.55); }
         }
     }
@@ -138,7 +146,12 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
                 // Burnt: black in the middle, ragged at the edge, with the grey of ash in the cracks of it.
                 let char_ = steps(l.left.x * 1.9 - 0.85 * noise(p * 0.21) - 0.15 * hash(p), dots);
                 let ash = select(0.0, 0.022, hash(p + 3.0) > 0.93) * ao;
-                color = mix(color, color * vec3f(0.11, 0.09, 0.115) + ash, char_); gloss *= 1.0 - char_; glow *= 1.0 - char_;
+                if (wooden) {
+                    // Wood browns first, a good way round.
+                    color *= mix(vec3f(1.0), vec3f(0.5, 0.36, 0.27), steps(l.left.x * 3.2 - 0.9 * noise(p * 0.21) - 0.1, dots));
+                    let k = charred(p, l.left.x); color = mix(color, k.rgb * ao, char_); gloss = mix(gloss, k.a, char_);
+                } else { color = mix(color, color * vec3f(0.11, 0.09, 0.115) + ash, char_); gloss *= 1.0 - char_; }
+                glow *= 1.0 - char_;
                 // Frost: needles that run out from the cold, thinner the further they get.
                 if (l.left.y > 0.0) {
                     let bent = p + 7.0 * vec2f(noise(p * 0.13), noise(p * 0.13 + 11.0));
@@ -160,6 +173,22 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
     return o;
 }
 
+/// Wood that has burnt: it shrinks into black scales with a sheen, and the ash stays white in the cracks between them, the
+/// more of it the longer it burnt. `q`: which grain, x along the wood.
+fn charred(q: vec2f, much: f32) -> vec4f {
+    let bent = q + floor(3.0 * vec2f(noise(q * 0.09 + 4.0), noise(q * 0.09 + 23.0)));
+    let row = floor(bent.y / 4.0); let x = bent.x + floor(6.0 * hash(vec2f(row, 2.0)));
+    let scale = vec2f(floor(x / 6.0), row); let i = vec2f(x, bent.y) - scale * vec2f(6.0, 4.0);
+    // It cracks across the grain most of all, and that is where the ash stays.
+    let cross_ = i.x < 1.0 && hash(scale + 30.0) > 0.25;
+    if (cross_ || (i.y < 1.0 && hash(vec2f(floor(scale.x / 2.0), row) + 50.0) > 0.35)) {
+        let ash = hash(scale + 9.0) * 0.65 + hash(q) * 0.35 < much * select(0.42, 0.72, cross_) - 0.08;
+        return vec4f(select(vec3f(0.005), vec3f(0.25, 0.235, 0.22) * (0.55 + 0.55 * hash(q + 3.0)), ash), 0.0);
+    }
+    // Each scale is a little pillow: light along two of its sides.
+    let edge = i.x < 2.0 || (i.y >= 1.0 && i.y < 2.0);
+    return vec4f(vec3f(0.03, 0.029, 0.036) * (0.6 + 0.8 * hash(scale)) * select(0.7, 1.9, edge), 0.2);
+}
 const RIME: vec3f = vec3f(0.2, 0.28, 0.34);
 /// In four steps, like everything that lies on stone here.
 fn steps(k: f32, dots: f32) -> f32 { return clamp(floor(clamp(k * 1.6, 0.0, 1.0) * 4.0 + dots) / 4.0, 0.0, 1.0); }

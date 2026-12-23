@@ -3,6 +3,7 @@
 
 use bytemuck::{Pod, Zeroable};
 use gem_core::map::{DOOR_H, DoorKind, Floor, ROUND, ThingKind, Tile};
+use gem_core::tread::{faced, laid};
 
 /// One rectangle for `level.wgsl`. `pos[3]` is the height of the ground its wall stands on.
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -18,6 +19,10 @@ const FLOOR: u8 = 0;
 const CEILING: u8 = 1;
 const WALL: u8 = 2; // + 0 facing east, 1 south, 2 west, 3 north
 const WATER: u8 = 6;
+/// With the kind in `meta[0]`: its foot stands in water, and its layer is of wood, which chars. 64 is kept for a second layer of wood.
+const STANDS: u8 = 16;
+const WOODEN: u8 = 32;
+fn wooden(s: gem_matter::Stuff) -> u8 { if s == gem_matter::Stuff::Wood { WOODEN } else { 0 } }
 /// The array layer ceilings start at.
 pub const CEILINGS: u8 = 6;
 
@@ -72,14 +77,14 @@ impl Level {
             let mask = |hit: &dyn Fn(i32, i32) -> bool| ROUND_US.iter().enumerate().fold(0u8, |m, (k, d)| m | (hit(x + d.0, y + d.1) as u8) << k);
             let wet = f.tiles[id(x, y)] == Tile::Water;
             let low = mask(&|a, b| solid(f, a, b) || ground(a, b) > g + 0.01);
-            self.slabs.push(Slab { pos: [fx, fy, g, g], size: [1., 1.], meta: [if wet { WATER } else { FLOOR }, biome, low, 0] });
+            self.slabs.push(Slab { pos: [fx, fy, g, g], size: [1., 1.], meta: [if wet { WATER } else { FLOOR } | wooden(laid(f.built_at(id(x, y))).0), biome, low, 0] });
             self.slabs.push(Slab { pos: [fx, fy, c, c], size: [1., 1.], meta: [CEILING, CEILINGS + biome, mask(&|a, b| solid(f, a, b) || ceil(a, b) < c - 0.01), 0] });
             // The faces of whatever stands around, seen from here: whole walls, risers, and the drop of a lower ceiling.
             for (k, (dx, dy)) in [(-1, 0), (0, -1), (1, 0), (0, 1)].into_iter().enumerate() {
                 let (a, b) = (x + dx, y + dy);
                 let at = [fx + (dx > 0) as u8 as f32, fy + (dy > 0) as u8 as f32];
                 let mut face = |from: f32, to: f32, ends: u8| if to > from + 0.005 {
-                    self.slabs.push(Slab { pos: [at[0], at[1], from, f.ground[id(x, y)]], size: [1., to - from], meta: [WALL + k as u8, biome, ends, wet as u8] });
+                    self.slabs.push(Slab { pos: [at[0], at[1], from, f.ground[id(x, y)]], size: [1., to - from], meta: [WALL + k as u8 | wet as u8 * STANDS | wooden(faced(f.built_at(id(x, y)))), biome, ends, 0] });
                 };
                 if solid(f, a, b) {
                     // Along the wall: are the next tiles over walls that turn a corner here?
@@ -96,7 +101,7 @@ impl Level {
             const HALF: f32 = 0.25;
             let (g, biome) = (f.ground_at(t.x, t.y), self.biomes[f.idx(t.x, t.y)]);
             for (k, (dx, dy)) in [(HALF, -HALF), (-HALF, HALF), (-HALF, -HALF), (-HALF, -HALF)].into_iter().enumerate() {
-                self.slabs.push(Slab { pos: [t.x + dx, t.y + dy, g + from, g], size: [HALF * 2., to - from], meta: [WALL + k as u8, biome, 4, 0] });
+                self.slabs.push(Slab { pos: [t.x + dx, t.y + dy, g + from, g], size: [HALF * 2., to - from], meta: [WALL + k as u8 | wooden(faced(f.built_at(f.idx(t.x, t.y)))), biome, 4, 0] });
             }
         } }
         (new, true)
@@ -129,5 +134,32 @@ impl Level {
     pub fn ground_at(&self, x: f32, y: f32) -> f32 {
         let (x, y) = (x.floor() as i32, y.floor() as i32);
         if x < 0 || y < 0 || x >= self.w || y >= self.h { 0. } else { self.ground[(y * self.w + x) as usize] }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gem_core::map::Biome;
+
+    #[test]
+    fn a_kind_and_what_goes_with_it_share_a_byte() {
+        const { assert!(WATER < STANDS && STANDS & WOODEN == 0 && (STANDS | WOODEN) & 64 == 0); }
+        let (mut wood, mut stands) = (0, 0);
+        for (seed, depth) in (1..4).flat_map(|s| (1..=gem_core::tuning::FLOORS).map(move |d| (s, d))) {
+            let mut w = gem_core::World::new(seed, gem_core::data::Delver::ALL[0]);
+            if depth > 1 { w.enter(depth); }
+            let mut l = Level::default();
+            l.build(&w.floor);
+            for s in &l.slabs {
+                let (kind, first) = (s.meta[0] & 15, s.meta[0] & WOODEN != 0);
+                assert!(kind <= WATER && s.meta[0] & 0xc0 == 0 && s.meta[3] == 0, "{:?}", s.meta);
+                assert_eq!(first, kind != CEILING && s.meta[1] == Biome::Timber as u8);
+                assert!(s.meta[0] & STANDS == 0 || (WALL..WATER).contains(&kind));
+                wood += first as u32;
+                stands += (s.meta[0] & STANDS != 0) as u32;
+            }
+        }
+        assert!(wood > 0 && stands > 0, "{wood} {stands}");
     }
 }
