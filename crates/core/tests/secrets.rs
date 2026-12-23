@@ -279,11 +279,14 @@ fn ore_gives_what_it_holds_once_and_by_how_it_was_dug() {
                 _ => { if how == "ball" { w.equip(Weapon::Pistol); wait(&mut w, 1.); } while !w.floor.things[i].gone && n < 90 { w.player.charges = 5; press(&mut w, Input { attack: true, ..Default::default() }, 1.1); n += 1; } }
             }
             assert!(w.floor.things[i].gone, "{what} by {how}: {n} blows and still there");
-            let e = ether(&w) - lay;
-            println!("{what} by {how}: {n} blows, {e:.2} of {}", t::WORTH[k]);
+            // What is paid for a first try (`fate.rs`) did not come out of the ore.
+            let dug = |w: &World| ether(w) - lay - w.fate.tries() as f32 * tuning::fate::PAYS;
+            let e = dug(&w);
+            println!("{what} by {how}: {n} blows, {e:.2} of {}, {} tried", t::WORTH[k], w.fate.tries());
             got.push(e);
             for _ in 0..5 { hit(&mut w); }
-            assert!(ether(&w) - lay <= e + 0.01, "it gives twice");
+            println!("    and after five more, {:.2}, {} tried", dug(&w), w.fate.tries());
+            assert!(dug(&w) <= e + 0.01, "it gives twice");
         }
         for (g, y) in got.iter().zip([t::BLADE, t::BALL, t::BOMB]) { assert!((g - t::WORTH[k] * y).abs() < 0.35, "{what}: {got:?}"); }
     }
