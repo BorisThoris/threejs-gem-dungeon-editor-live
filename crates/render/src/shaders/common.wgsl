@@ -126,8 +126,12 @@ fn blows_at(p: vec2f) -> vec2f {
 /// seen to cross a hillside.
 fn gleam(p: vec2f) -> f32 {
     if (g.wind.z < 0.01) { return 1.0; }
-    let gust = length(blows_at(p)) / g.wind.z - 0.75;
-    return 1.0 + (0.5 * max(gust, 0.0) + 0.15 * min(gust, 0.0)) * smoothstep(0.6, 3.0, g.wind.z) * (1.0 - 0.7 * g.fall.w);
+    // The same front as in `blows_at`, narrower and with a ragged edge, and a lull behind it.
+    let to = g.wind.xy / g.wind.z;
+    let q = vec2f(dot(p, to), p.y * to.x - p.x * to.y);
+    let s = sin(q.x * 0.35 - g.wind.w + 1.8 * (noise(vec2f(q.x * 0.25, q.y * 0.45) + 40.0) - 0.5));
+    let front = smoothstep(0.45, 0.85, s); let lull = smoothstep(0.1, 0.9, -s);
+    return 1.0 + (0.8 * front - 0.3 * lull) * smoothstep(1.0, 4.0, g.wind.z) * (1.0 - 0.7 * g.fall.w);
 }
 fn luma(c: vec3f) -> f32 { return dot(c, vec3f(0.2627, 0.678, 0.0593)); }
 fn to_srgb(c: vec3f) -> vec3f { let x = max(c, vec3f(0.0)); return select(1.055 * pow(x, vec3f(1.0 / 2.4)) - 0.055, x * 12.92, x <= vec3f(0.0031308)); }
