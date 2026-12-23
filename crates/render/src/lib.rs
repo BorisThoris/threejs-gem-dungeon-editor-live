@@ -131,7 +131,17 @@ impl Renderer {
             step: 0, pace: Pace::new(STEPS.len() - 1), work: 0., gap: 0., under_sky: false, outside: 0., dazzled: 0.,
         };
         r.offscreen();
+        // In a browser what the title does not show is made while it is shown.
+        #[cfg(not(target_arch = "wasm32"))]
+        while r.prepare() {}
         r
+    }
+
+    /// Makes one more of the pipelines that were left for later, which may take as long as a frame. Says whether there was one.
+    pub fn prepare(&mut self) -> bool {
+        let more = self.ether.prepare();
+        if !more { std::cell::LazyCell::force(&self.gpu.pipes.hand); }
+        more
     }
 
     fn offscreen(&mut self) {
