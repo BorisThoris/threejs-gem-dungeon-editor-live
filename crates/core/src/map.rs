@@ -185,9 +185,10 @@ pub fn is_breakable(k: ThingKind) -> bool { crate::green::is_wood(k) || matches!
 /// Has a flame of its own to light a blade at, and to be knocked over.
 pub fn is_alight(t: &Thing) -> bool { t.kind == ThingKind::Torch || matches!(t.kind, ThingKind::Brazier | ThingKind::Cauldron) && t.on }
 
+/// Nothing in play sets these since the relics that did are gone; the type goes too once every branch that passes it is in.
 #[derive(Clone, Copy, Default, PartialEq)]
-pub struct Options { /// Foreman's Tally: more paying rooms.
-    pub tally: bool, /// The Full Count: the vault is a hoard.
+pub struct Options { /// More paying rooms.
+    pub tally: bool, /// The vault is a hoard.
     pub hoard: bool }
 
 impl Floor {
