@@ -133,6 +133,30 @@ fn the_fire_at_the_far_end_is_seen_from_the_way_in() {
     println!("{seen} of {looks} ways into great rooms show a fire");
     assert!(looks > 60 && seen * 100 >= looks * 95, "{seen} of {looks}");
 }
+/// An arch is a way in for the room on either side of it: both know of it, nothing stands in it or right before it, and nothing
+/// hangs where there is no wall.
+#[test]
+fn nothing_is_in_the_way_of_an_arch() {
+    let (mut arches, mut lone, mut inside, mut before, mut hung) = (0, 0, vec![], vec![], vec![]);
+    for k in 0..20 { for d in 1..=FLOORS {
+        let f = floor(seed(k), d, Options::default());
+        for a in f.doors.iter().filter(|a| a.kind == DoorKind::Arch) {
+            arches += 1;
+            lone += !f.doors.iter().any(|b| b.kind == DoorKind::Arch && (b.room, b.other) == (a.other, a.room)) as u32;
+            for (x, y) in a.tiles() {
+                let by = |dx: i32, dy: i32| f.things.iter().filter(move |t| (t.x.floor() as i32, t.y.floor() as i32) == (x + dx, y + dy));
+                inside.extend(by(0, 0).map(|t| (k, d, t.kind)));
+                for (dx, dy) in if a.across { [(1, 0), (-1, 0)] } else { [(0, 1), (0, -1)] } { before.extend(by(dx, dy).filter(|t| t.solid).map(|t| (k, d, t.kind))); }
+            }
+        }
+        for t in f.things.iter().filter(|t| matches!(t.kind, ThingKind::Torch | ThingKind::Banner | ThingKind::Shelf | ThingKind::Vein | ThingKind::Writing | ThingKind::Sluice | ThingKind::Cleat | ThingKind::Ore)) {
+            let o = t.out();
+            if f.tiles[f.idx(t.x - o.0 * 0.1, t.y - o.1 * 0.1)].open() { hung.push((k, d, t.kind)); }
+        }
+    } }
+    println!("{arches} arches on 60 floors, {lone} known to one side only; in them {inside:?}; before them {before:?}; hung on nothing {hung:?}");
+    assert!(arches > 100 && lone == 0 && inside.is_empty() && before.is_empty() && hung.is_empty());
+}
 #[test]
 fn houses_have_wings() {
     use gem_core::place::{House, Purpose};
