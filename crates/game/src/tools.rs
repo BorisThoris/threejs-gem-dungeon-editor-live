@@ -97,7 +97,7 @@ impl Game {
         let inside = look.as_ref().and_then(|l| {
             let What::Prop(i) = l.what else { return None };
             let t = &w.floor.things[i];
-            (t.kind == ThingKind::Barrel).then(|| w.prop(i).map_or_else(|| holds(t), |p| p.holds).map_or("nothing", |s| s.row().name))
+            matches!(t.kind, ThingKind::Barrel | ThingKind::Tub | ThingKind::Cask | ThingKind::Sac).then(|| w.prop(i).map_or_else(|| holds(t), |p| p.holds).map_or("nothing", |s| s.row().name))
         });
         Some(Panel { look, inside, lens: k.lens, work: k.work, bench: self.lab.then(|| Bench { held: k.still, slow: k.slow, pour: k.pour.row().name }) })
     }

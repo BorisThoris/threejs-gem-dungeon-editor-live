@@ -286,3 +286,31 @@ pub mod building {
     /// How far up a door goes when it is open.
     pub const DOOR_LIFTS: f32 = crate::map::DOOR_H - 0.12;
 }
+
+
+/// Rooms made of something. See `crate::made`.
+pub mod made {
+    /// How many there may be on each floor, by depth - 1, and how far from the way in the first may be, in rooms.
+    pub const MOST: [usize; 3] = [1, 2, 2];
+    pub const FROM: i32 = 2;
+    /// Floor a room must have before it is worth filling, in tiles.
+    pub const ROOMY: usize = 45;
+    /// Dry floor kept between a doorway and the edge of anything that lies there, in tiles.
+    pub const DOORSTEP: f32 = 1.5;
+    /// What each of them starts with, in full cells.
+    pub const SLAG: f32 = 24.;
+    pub const BILE: f32 = 10.;
+    pub const LEAK: f32 = 14.;
+    pub const TRAIL: f32 = 5.;
+    pub const BLOOD: f32 = 16.;
+    pub const CAULDRON_HOLDS: f32 = 40.;
+    /// A source looks this often, in steps, whether its pool has shrunk, and then gives this much at most.
+    pub const TOPS_EVERY: u32 = 30;
+    pub const TOPS_UP: f32 = 3.;
+    /// Cells' worth of something wet about a forge that puts it out.
+    pub const DROWNS: f32 = 2.5;
+    /// Slag this deep burns a foot. A few drops of it do not.
+    pub const SEARS: f32 = 0.35;
+    /// How near a sac is too near when it goes. A blade reaches further, just.
+    pub const BURSTS: f32 = 1.4;
+}

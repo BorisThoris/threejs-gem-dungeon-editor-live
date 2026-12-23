@@ -4,6 +4,7 @@
 //!     capture film  <out.mp4> [--seed N] [--from S] [--seconds S] [--size WxH] [--fps N]      (needs ffmpeg; h264_nvenc)
 //!     capture bench [--seconds S] [--size WxH]
 //!     capture lab   <folder> --do "at 9.5 8; to 9.5 4.5; hold; hit; shot armour"      (or --script FILE; every word it knows: `lab` below)
+//!                       [--lab-room cistern|oilstore|smithy|nest|kitchen]                 (one of the dungeon's own rooms; says where everything in it is)
 //!
 //! The bot plays, so a seed and a time always give the same picture.
 
@@ -22,6 +23,14 @@ impl Args {
     fn has(&self, k: &str) -> bool { self.0.iter().any(|a| a == k) }
 }
 
+/// Where everything is in the room the player stands in, for writing scripts by.
+fn told(w: &World) {
+    let r = w.floor.room_of(w.player.x, w.player.y);
+    println!("seed {} depth {} at {} {} looking {:.2}", w.floor.seed, w.floor.depth, w.player.x, w.player.y, w.player.face);
+    for t in w.floor.things.iter().filter(|t| t.room as i32 == r) { println!("{:?} {} {}{}", t.kind, t.x, t.y, if t.on { " on" } else { "" }); }
+    for m in &w.mobs { println!("{:?} {} {}{}", m.kind, m.x, m.y, if m.clad { " clad" } else { "" }); }
+}
+
 struct Studio { gfx: Renderer, game: Game, hud: bool }
 impl Studio {
     fn new(a: &Args) -> Studio {
@@ -36,7 +45,13 @@ impl Studio {
         assert!(gfx.info().contains("NVIDIA") || a.has("--any-gpu"), "not the graphics card: {}", gfx.info());
         let mut game = Game::new(&gem_art::Atlas::load(), Store::Nowhere);
         game.settings.shake = !a.has("--steady");
-        if a.0.first().is_some_and(|c| c == "lab") { game.lab(a.num("--seed", 5.) as u32); }
+        if a.0.first().is_some_and(|c| c == "lab") {
+            let seed = a.num("--seed", 5.) as u32;
+            match a.get("--lab-room") {
+                Some(name) => { game.lab_room(seed, gem_core::made::Made::named(name).unwrap_or_else(|| panic!("no room called {name}"))); told(game.world.as_ref().unwrap()); }
+                None => game.lab(seed),
+            }
+        }
         else if a.get("--screen") != Some("title") {
             game.bot = Some(Bot::new(!a.has("--direct")));
             game.start(Delver::ALL[a.num("--delver", 0.) as usize % Delver::ALL.len()], Some(a.num("--seed", 7.) as u32));

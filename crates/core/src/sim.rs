@@ -122,6 +122,7 @@ impl World {
             let clad = s.kind == MobKind::Bonehand && depth > 1 && (s.x as u32 * 7 + s.y as u32 * 13).wrapping_add(self.seed) % 6 < depth;
             self.spawn(s.kind, s.x, s.y).clad = clad;
         }
+        self.lay_out();
         if !self.mobs.iter().any(|m| m.kind == MobKind::Warden) { self.player.ether = (self.player.ether + std::mem::take(&mut self.sim.stolen)).min(crate::tuning::ether::ETHER_MAX); }
         if depth > FLOORS {
             let hp = BOSS_HP * power(self.cycle);
@@ -377,7 +378,7 @@ impl World {
             RoomKind::Exit => self.say(format!("The way down. The door asks {}.", self.toll)),
             RoomKind::Vault => self.say("Nobody has been in here for a long time."),
             RoomKind::Secret => { self.deed(Deed::ThroughWall); self.say("The map does not show this room."); }
-            _ => {}
+            _ => if let Some(m) = self.floor.made_of(id) { self.say(m.line()); }
         } }
     }
 
@@ -467,7 +468,7 @@ impl World {
         let mut stopped = any;
         for i in 0..self.floor.things.len() {
             let t = &self.floor.things[i];
-            let flame = t.kind == ThingKind::Torch || t.kind == ThingKind::Brazier && t.on;
+            let flame = is_alight(t);
             if t.gone || !(flame || !shove && (is_breakable(t.kind) || lit && ether::flammable(t.kind))) { continue; }
             let (dx, dy) = (t.x - x, t.y - y);
             let a = dy.atan2(dx);
@@ -493,6 +494,8 @@ impl World {
         if p.charges > 0 { p.charges -= 1; } else { p.ether -= crate::tuning::ether::ETHER_SHOT; self.emit(Ev::EtherShot, x, y, crate::tuning::ether::ETHER_SHOT); }
         self.emit(Ev::Shoot, x, y, self.player.weapon as usize as f32);
         self.noise(x, y, w.noise, true);
+        // Where the charge comes down is settled before the ball has killed whoever stands there.
+        let charge = ether.then(|| self.comes_down(x, y, face));
         let mut mobs = std::mem::take(&mut self.mobs);
         for _ in 0..w.balls {
             let a = face + (self.rng().unit() - self.rng().unit()) * w.arc.to_radians();
@@ -505,7 +508,7 @@ impl World {
                 let r = match m.kind { MobKind::Warden | MobKind::Keeper => 0.6, MobKind::Rat => 0.3, _ => 0.42 };
                 if let Some(d) = meet(m.x, m.y, r).filter(|d| *d < far) { (far, mob) = (d, Some(i)); }
             }
-            for (i, t) in self.floor.things.iter().enumerate().filter(|(_, t)| !t.gone && (takes_blows(t.kind) || t.kind == ThingKind::Torch || t.kind == ThingKind::Brazier && t.on)) {
+            for (i, t) in self.floor.things.iter().enumerate().filter(|(_, t)| !t.gone && (takes_blows(t.kind) || is_alight(t))) {
                 // A torch hangs on the very wall that stops the ball.
                 if let Some(d) = meet(t.x, t.y, 0.38).filter(|d| *d < far + if t.kind == ThingKind::Torch && mob.is_none() { 0.2 } else { 0. }) { (far, mob, thing) = (d, None, Some(i)); }
             }
@@ -517,17 +520,17 @@ impl World {
         }
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
-        if ether { self.discharge(x, y, face); }
+        if let Some((x, y)) = charge { self.arc(x, y); }
     }
     /// Ether out of a gun is a charge: where it comes down in something wet, it is everywhere that is wet.
-    fn discharge(&mut self, x: f32, y: f32, face: f32) {
+    fn comes_down(&self, x: f32, y: f32, face: f32) -> (f32, f32) {
         // What it meets first: somebody, the floor, or a wall.
         let ((dy, dx), down) = (face.sin_cos(), -self.sim.pitch.tan());
         let reach = nav::ray(&self.floor, x, y, face, 16.) - 0.05;
         let floor = if down > 0.02 { (EYE_H - 0.1) / down } else { f32::MAX };
         let body = self.mobs.iter().filter(|m| m.mode != Mode::Dead && !m.gone && m.h < 0.4).map(|m| ((m.x - x) * dx + (m.y - y) * dy, (m.x - x) * dy - (m.y - y) * dx)).filter(|(d, off)| *d > 0. && off.abs() < 0.5).map(|m| m.0).fold(f32::MAX, f32::min);
         let far = reach.min(floor).min(body);
-        self.arc(x + dx * far, y + dy * far);
+        (x + dx * far, y + dy * far)
     }
 
     pub(crate) fn add_charges(&mut self, n: i32) {
@@ -540,7 +543,7 @@ impl World {
         if t.gone { return; }
         t.gone = true;
         let (x, y, room) = (t.x, t.y, t.room);
-        let of = match t.kind { ThingKind::Barrel => gem_matter::Figure::Barrel, ThingKind::Crate => gem_matter::Figure::Crate, ThingKind::Table => gem_matter::Figure::Table, ThingKind::Shelf => gem_matter::Figure::Shelf, _ => gem_matter::Figure::Urn };
+        let of = match t.kind { ThingKind::Barrel => gem_matter::Figure::Barrel, ThingKind::Crate => gem_matter::Figure::Crate, ThingKind::Table => gem_matter::Figure::Table, ThingKind::Shelf => gem_matter::Figure::Shelf, ThingKind::Tub => gem_matter::Figure::Tub, ThingKind::Cask => gem_matter::Figure::Cask, ThingKind::Sac => gem_matter::Figure::Sac, _ => gem_matter::Figure::Urn };
         let stores = matches!(t.kind, ThingKind::Barrel | ThingKind::Crate | ThingKind::Urn);
         if t.solid { self.solidify(x, y, false); }
         self.spill_out(i);
@@ -1257,7 +1260,9 @@ impl World {
         for t in &self.floor.things {
             if t.gone || !near(t.x, t.y) { continue; }
             let (h, radius, kind) = match t.kind {
-                ThingKind::Brazier if t.on => (0.9, 6.5, LightKind::Brazier),
+                ThingKind::Brazier | ThingKind::Forge if t.on => (0.9, 6.5, LightKind::Brazier),
+                ThingKind::Cauldron if t.on => (0.4, 5., LightKind::Fire),
+                ThingKind::Sac => (0.6, 4., LightKind::Sac),
                 ThingKind::Torch => (1.5, 5.2, LightKind::Torch),
                 ThingKind::Shopkeeper => (1.4, 6., LightKind::Shop),
                 ThingKind::Font if !t.on => (0.8, 3.6, LightKind::Font),

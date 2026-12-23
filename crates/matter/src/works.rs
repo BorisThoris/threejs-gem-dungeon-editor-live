@@ -1,0 +1,83 @@
+//! What stands in rooms that are made of something. As in `props`: x is right, y towards the viewer, z up.
+
+use crate::foes::SHADE;
+use crate::palette::*;
+use crate::sdf::*;
+use crate::{Act, Figure, Stuff};
+use std::f32::consts::{FRAC_PI_2, TAU};
+
+/// Dressed blocks: a dark line between courses, and between stones in a course.
+fn courses(p: V) -> f32 { let row = (p.2 * 5.).floor(); if (p.2 * 5.).fract() < 0.14 || ((p.0 + p.1) * 3. + row * 0.5).rem_euclid(1.) < 0.10 { -1.6 } else { hash2(row as i32, ((p.0 + p.1) * 3. + row * 0.5).floor() as i32, 8) * 1.1 - 0.5 } }
+fn staves(p: V) -> f32 { let a = p.1.atan2(p.0) * 14. / TAU; if (a - a.round()).abs() > 0.40 { -1.1 } else { hash2(a.round() as i32, 0, 9) * 0.6 - 0.3 } }
+fn polar(a: f32, r: f32, z: f32) -> V { v(a.cos() * r, a.sin() * r, z) }
+
+pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
+    use Figure::*;
+    let open = if act == Act::Open { smooth(0., 1., t) } else { 0. };
+    match f {
+        // Its back to a wall: a hearth of blocks under a hood, and a lip the slag runs out over.
+        Forge => {
+            let stone = mat(STONE).up(-0.6).pat(courses);
+            let hot = if m.lit { mat(FIRE).up(-0.2).glow(1.) } else { mt(BLACK, 1.5) };
+            m.put(stone, block(0.48, 0.40, 0.34, 0.02), v(0., -0.06, 0.34)).join(0., stone.up(0.8), block(0.50, 0.42, 0.045, 0.02), v(0., -0.06, 0.70)).cut(SHADE, block(0.32, 0.26, 0.12, 0.02), v(0., 0., 0.72));
+            for i in 0..11u32 { let a = i as f32 * 2.4; m.put(if i % 4 == 3 { mt(BLACK, 1.6) } else { hot }, Shape::Rock(v(0.10, 0.09, 0.07), i), v(a.cos() * 0.022 * i as f32, a.sin() * 0.018 * i as f32, 0.68)); }
+            for x in [-0.42, 0.42] { m.put(stone.up(-0.2), block(0.07, 0.10, 0.42, 0.01), v(x, -0.36, 1.12)); }
+            m.put(PLATE.up(-0.2), Shape::Cone(0.52, 0.20, 0.26), v(0., -0.22, 1.72)).join(0., PLATE.up(-0.7), Shape::Cyl(0.19, 0.34, 0.01), v(0., -0.22, 2.24)).join(0., PLATE.up(0.8), Shape::Ring(0.52, 0.030), v(0., -0.22, 1.46));
+            m.put(PLATE.up(0.4), block(0.13, 0.12, 0.05, 0.01), v(0., 0.42, 0.60)).cut(hot, block(0.075, 0.2, 0.06, 0.), v(0., 0.42, 0.66));
+            m.limb(hot, v(0., 0.52, 0.61), v(0., 0.55, 0.02), 0.052, 0.085);
+        }
+        // Iron on a stump, and the hammer nobody has put away.
+        Anvil => {
+            m.put(mat(WOOD).pat(staves), Shape::Cone(0.30, 0.27, 0.20), v(0., 0., 0.20)).join(0., PLATE, Shape::Cyl(0.295, 0.03, 0.), v(0., 0., 0.30));
+            let iron = mat(IRON).up(-0.3).spec(1.8);
+            m.put(iron, block(0.20, 0.14, 0.05, 0.02), v(0., 0., 0.44)).join(0.05, iron, block(0.10, 0.08, 0.09, 0.02), v(0., 0., 0.55)).join(0.05, iron.up(0.4), block(0.26, 0.12, 0.07, 0.015), v(-0.04, 0., 0.69)).join_limb(0.03, iron.up(0.2), v(0.20, 0., 0.70), v(0.46, 0., 0.73), 0.075, 0.015);
+            m.limb(mt(WOOD, 0.7), v(-0.10, 0.10, 0.79), v(0.20, -0.09, 0.80), 0.028, 0.028).join(0., PLATE.up(0.8), block(0.055, 0.10, 0.055, 0.01), v(-0.14, 0.12, 0.81));
+        }
+        // Half a tun, hooped, full to the brim: what is in it can be seen from across the room.
+        Tub => {
+            m.put(mat(WOOD).up(0.2).pat(staves), Shape::Cone(0.36, 0.43, 0.25), v(0., 0., 0.25)).cut(mat(WOOD).up(-1.4), Shape::Cyl(0.37, 0.08, 0.), v(0., 0., 0.49));
+            for (z, r) in [(0.12, 0.385), (0.38, 0.425)] { m.put(PLATE.up(0.5), Shape::Cyl(r, 0.032, 0.01), v(0., 0., z)); }
+            let wet = |up: f32| mt(BLUE, up).spec(3.).glow(0.12).of(Stuff::Water);
+            m.put(wet(0.6), Shape::Cyl(0.375, 0.02, 0.), v(0., 0., 0.435)).put(wet(2.), Shape::Ring(0.14, 0.012), v(0.05, 0.03, 0.455)).put(wet(1.5), Shape::Ring(0.27, 0.012), v(0.02, 0., 0.455));
+            m.limb(PLATE.up(0.9), v(0.30, 0.10, 0.40), v(0.46, 0.24, 1.02), 0.022, 0.022).join_limb(0., PLATE.up(0.9), v(0.46, 0.24, 1.02), v(0.52, 0.16, 1.02), 0.022, 0.022);
+        }
+        // On its side in a cradle, a tap at the front, and what has run from the tap down the wood for years.
+        Cask => {
+            for y in [-0.22, 0.20] { m.put(mt(WOOD, -0.8), block(0.34, 0.05, 0.10, 0.01), v(0., y, 0.10)); }
+            let wood = mat(WOOD).up(0.6).pat(staves);
+            m.within(v(0., 0., 0.48), roll(-FRAC_PI_2), |m| {
+                m.put(wood, Shape::Cone(0.29, 0.36, 0.20), v(0., 0., -0.20)).join(0.05, wood, Shape::Cone(0.36, 0.29, 0.20), v(0., 0., 0.20));
+                for (z, r) in [(-0.27, 0.335), (-0.06, 0.365), (0.12, 0.365), (0.30, 0.325)] { m.put(mt(GOLD, -1.2).spec(1.), Shape::Cyl(r, 0.028, 0.01), v(0., 0., z)); }
+                m.put(mt(WOOD, -0.4).pat(|p| if (p.0 * 7.).fract().abs() < 0.2 { -1.4 } else { 0. }), Shape::Cyl(0.25, 0.02, 0.), v(0., 0., 0.40));
+            });
+            m.limb(BRASS.up(0.5), v(0., 0.40, 0.30), v(0., 0.52, 0.29), 0.038, 0.032).join_limb(0., BRASS.up(0.5), v(0., 0.49, 0.29), v(0., 0.49, 0.40), 0.018, 0.026);
+            let run = mt(GOLD, -1.7).spec(3.5).of(Stuff::Oil);
+            m.limb(run, v(0., 0.51, 0.25), v(0.01, 0.50, 0.03), 0.018, 0.034).put(run, Shape::Cyl(0.14, 0.018, 0.01), v(0., 0.50, 0.02));
+            // A flame, painted on, for whoever cannot read.
+            for (x, z) in [(0., 0.62), (0., 0.57), (-0.05, 0.57), (0.05, 0.53), (0., 0.52), (-0.05, 0.52), (0., 0.47), (0.05, 0.48)] { m.dot(v(x, 0.43, z), v(0., 1., 0.), 0xe07148, 0.25); }
+        }
+        // Black iron on three legs over its own coals.
+        Cauldron => {
+            for i in 0..8u32 { let a = i as f32 * 2.4; m.put(if m.lit && i % 3 != 1 { mat(FIRE).up(-0.5).glow(1.) } else { mt(BLACK, 1.6) }, Shape::Rock(v(0.10, 0.09, 0.065), i + 3), polar(a, 0.035 * i as f32, 0.05)); }
+            for i in 0..3 { let a = i as f32 * TAU / 3. + 0.5; m.limb(PLATE.up(-0.2), polar(a, 0.30, 0.30), polar(a, 0.40, 0.02), 0.04, 0.03); }
+            // The rim goes down and forward, over the front legs.
+            m.within(v(0., 0.24 * open, 0.32 + 0.04 * open), roll(-1.5 * open), |m| {
+                let pot = mt(DARK_IRON, -0.5).spec(1.6);
+                m.put(pot, ball(0.40, 0.40, 0.34), v(0., 0., 0.22)).cut(SHADE, ball(0.34, 0.34, 0.29), v(0., 0., 0.25)).cut(pot, block(0.6, 0.6, 0.2, 0.), v(0., 0., 0.62)).join(0., pot.up(1.1), Shape::Ring(0.365, 0.040), v(0., 0., 0.40));
+                for k in [-1., 1.] { m.turn(PLATE.up(0.9), Shape::Ring(0.075, 0.02), v(0.42 * k, 0., 0.32), roll(FRAC_PI_2)); }
+                let fat = |up: f32| mt(BONE, up).spec(1.5).glow(0.12).of(Stuff::Tallow);
+                let low = 0.24 * open;
+                m.put(fat(-0.3), Shape::Cyl(0.335 - 0.10 * open, 0.02, 0.), v(0., 0., 0.35 - low));
+                for (i, (x, y)) in [(0.10, 0.08), (-0.14, 0.02), (0.02, -0.16), (-0.06, 0.18)].into_iter().enumerate() { m.put(fat(0.9), ball(0.05, 0.05, 0.03), v(x, y, 0.37 - low)); if i == 1 { m.put(mt(BONE, 0.4), Shape::Rock(v(0.05, 0.12, 0.04), 2), v(x + 0.08, y + 0.02, 0.38 - low)); } }
+            });
+        }
+        // Three bags of it, grown together, lit from inside.
+        Sac => {
+            let skin = |up: f32, glow: f32| mt(MOSS, up).spec(1.).glow(glow).pat(|p| if ((p.0 * 9.).sin() + (p.1 * 11. + p.2 * 5.).sin() + (p.2 * 8.).cos()).abs() < 0.22 { -1.5 } else { 0. });
+            m.put(skin(0.4, 0.5), ball(0.30, 0.28, 0.36), v(-0.05, 0., 0.36)).join(0.06, skin(0.7, 0.6), ball(0.21, 0.20, 0.24), v(0.24, 0.10, 0.24)).join(0.06, skin(0.1, 0.45), ball(0.19, 0.18, 0.20), v(-0.20, 0.22, 0.20)).join(0.04, skin(-0.4, 0.3), Shape::Cyl(0.36, 0.03, 0.02), v(0., 0.04, 0.03));
+            for i in 0..7 { let a = i as f32 * TAU / 7. + 0.3; m.limb(mt(MOSS, -1.), polar(a, 0.24, 0.08), polar(a + 0.15, 0.47, 0.015), 0.04, 0.012); }
+            for (x, y, z) in [(-0.05, 0.27, 0.46), (0.06, 0.26, 0.38), (-0.15, 0.22, 0.52), (0.29, 0.29, 0.28), (0.20, 0.29, 0.20), (-0.22, 0.39, 0.23)] { m.dot(v(x, y, z), v(0., 1., 0.3), 0xc2ee50, 1.).wide(2); }
+        }
+        other => unreachable!("no model for {other:?}"),
+    }
+}

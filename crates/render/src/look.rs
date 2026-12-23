@@ -22,6 +22,7 @@ pub fn burn(k: LightKind) -> Burn {
         LightKind::Ward => b(0.4, 0.62, 1.0, 4.5, 0.2, 0.08, 0.35),
         LightKind::Moth => b(0.7, 0.78, 1.0, 2.0, 0.05, 0.3, 0.2),
         LightKind::Font => b(0.25, 0.75, 0.95, 4.0, 0.2, 0.1, 0.25),
+        LightKind::Sac => b(0.42, 0.95, 0.16, 3.4, 0.25, 0.22, 0.4),
         LightKind::Boss => b(1.0, 0.3, 0.1, 3.0, 0.3, 0.12, 0.2),
         LightKind::Bomb => b(1.0, 0.45, 0.12, 5.5, 0.05, 0.5, 0.4),
     }

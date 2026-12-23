@@ -26,7 +26,8 @@ pub struct Game {
     pub events: Vec<Event>, pub asks: Vec<Ask>, /// How far between the last two steps this frame falls.
     pub alpha: f32, pub view: View, /// Plays by itself when set.
     pub bot: Option<Bot>,
-    store: Store, saved: String, time: f32, owed: f32, held: f32, pending: Input, counted: i32, over: bool, pub(crate) lab: bool, /// The inspector, and the lab's own clock.
+    store: Store, saved: String, time: f32, owed: f32, held: f32, pending: Input, counted: i32, over: bool, pub(crate) lab: bool, /// Which room of the dungeon the lab is, if it is not its own.
+    pub(crate) lab_of: Option<gem_core::made::Made>, /// The inspector, and the lab's own clock.
     pub tools: Tools,
 }
 
@@ -42,7 +43,7 @@ impl Game {
         let saved = if World::resume(&saved).is_some() { saved } else { String::new() };
         Game {
             world: None, ui: Ui::new(atlas), out: UiFrame::default(), settings, records: Records::from_text(&store.get("records")), paused: false, events: vec![], asks: vec![], alpha: 1., view: View::default(), bot: None,
-            store, saved, time: 0., owed: 0., held: 0., pending: Input::default(), counted: 0, over: false, lab: false, tools: Tools::default(),
+            store, saved, time: 0., owed: 0., held: 0., pending: Input::default(), counted: 0, over: false, lab: false, lab_of: None, tools: Tools::default(),
         }
     }
 
@@ -67,8 +68,10 @@ impl Game {
     /// The room for trying things in. It leaves no trace: no run is counted, and the one that is saved stays saved.
     pub fn lab(&mut self, seed: u32) {
         self.lab = true;
-        self.enter(World::lab(seed));
+        self.enter(match self.lab_of { Some(what) => World::lab_room(seed, what), None => World::lab(seed) });
     }
+    /// The same, in one of the dungeon's rooms made of something.
+    pub fn lab_room(&mut self, seed: u32, what: gem_core::made::Made) { self.lab_of = Some(what); self.lab(seed); }
     fn save(&mut self) {
         if self.lab { return; }
         // At the title there is nothing to save, and what is saved stays: only `Quit` and the end of a run clear it.

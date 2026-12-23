@@ -35,6 +35,7 @@ impl Bot {
             if matches!(t.kind, ThingKind::Spikes | ThingKind::Flag | ThingKind::Dart) || t.kind == ThingKind::Plate && t.puzzle == Puzzle::Memory { self.soft[i] = true; }
         }
         for t in &w.fires { self.soft[(t.y * f.w + t.x) as usize] = true; }
+        for c in w.pools.cells.iter().filter(|c| gem_matter::bank::sears(c.stuff)) { let (x, y) = w.pools.spot(c.at); self.soft[f.idx(x, y)] = true; }
         for m in w.mobs.iter().filter(|m| m.kind == MobKind::Keeper && m.mode != Mode::Kneel) {
             for y in -2..=2 { for x in -2..=2 { let i = f.idx(m.x + x as f32, m.y + y as f32); self.soft[i] = true; } }
         }

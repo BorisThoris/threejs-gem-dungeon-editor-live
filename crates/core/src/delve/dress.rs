@@ -1,6 +1,8 @@
 //! What stands where, and who waits there. The drawings say what a place could hold; this decides what it does, with the
 //! whole floor's economy, light and pressure in view.
 
+mod stock;
+
 use super::layout::Plot;
 use super::relief::HALL;
 use super::mission::{Lane, distances};
@@ -40,6 +42,7 @@ impl Dresser<'_> {
         for r in 0..rooms { self.wear(r); }
         self.riches(opts)?;
         self.people()?;
+        self.stock();
         for k in 0..self.p.ways.len() { self.passage(k); }
         Some(())
     }
@@ -110,7 +113,7 @@ impl Dresser<'_> {
             let ok = !self.parts(r, x, y, careful) || self.whole(r, careful);
             self.p.f.flags[i] = flags;
             self.trap[i] = false;
-            if !ok || matches!(kind, Barrel | Crate | Brazier) && !self.roomy(x, y) { return false; }
+            if !ok || is_solid(kind) && kind != Chest && !self.roomy(x, y) { return false; }
         }
         self.put(r, kind, x, y);
         true

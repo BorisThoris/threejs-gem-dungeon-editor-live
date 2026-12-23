@@ -10,6 +10,7 @@ pub mod map;
 pub mod inspect;
 pub mod lab;
 pub mod lost;
+pub mod made;
 mod mobs;
 pub mod nav;
 pub mod rng;

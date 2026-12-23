@@ -1,0 +1,206 @@
+//! Rooms made of something (`crate::made`): which of the plain rooms with sleepers in them get to be one, and what is put
+//! there. The sleepers are the ones the floor had, so nobody is added. A room that will not take it is left as it was.
+
+use super::*;
+use crate::made::{Lie, Made, Making};
+use crate::tuning::made as own;
+use gem_matter::Stuff;
+
+type At = (i32, i32);
+/// What lies there, and which of the floor's spawns wears its armour.
+type Filled = Option<(Vec<Lie>, Option<usize>)>;
+/// Everything a try may change.
+struct Was { flags: Vec<u8>, tiles: Vec<Tile>, taken: Vec<bool>, trap: Vec<bool>, things: usize, lit: Vec<usize> }
+
+impl Dresser<'_> {
+    pub(super) fn stock(&mut self) {
+        // What comes after this rolls as if it had never been.
+        let after = self.rng.clone();
+        let lair = self.p.f.spawns.iter().find(|m| m.kind == MobKind::Warden).map(|m| m.room);
+        let mut rooms: Vec<usize> = (0..self.p.f.rooms.len()).filter(|&r| self.kind(r) == Normal && self.p.nodes[r].dist >= own::FROM && Some(r) != lair && self.floor(r).len() >= own::ROOMY && self.beds(r).len() > 1).collect();
+        self.rng.shuffle(&mut rooms);
+        // Water that is there already is as much in the way of dry feet as anything put down now.
+        let trap = self.trap.clone();
+        for i in 0..self.trap.len() { self.trap[i] |= self.p.f.tiles[i] == Tile::Water; }
+        for r in rooms {
+            if self.p.f.made.len() >= own::MOST[self.depth.clamp(1, 3) as usize - 1] { break; }
+            let biome = self.p.f.rooms[r].biome;
+            let mut order: Vec<(f32, Made)> = vec![];
+            for m in Made::ALL { if self.p.f.made.iter().all(|o| o.what != m) { order.push((self.rng.unit() + if m.suits(biome) { 0.45 } else { 0. } + m.rare(), m)); } }
+            order.sort_by(|a, b| b.0.total_cmp(&a.0));
+            for (_, what) in order { if let Some((lies, smith)) = self.attempt(|s| s.fill(r, what).filter(|_| s.served(r))) { self.p.f.made.push(Making { what, room: r, lies, smith }); break; } }
+        }
+        // Slag stays one; water that was none is none again.
+        for i in 0..trap.len() { if self.p.f.tiles[i] == Tile::Water { self.trap[i] = trap[i]; } }
+        self.rng = after;
+    }
+    /// Does it, or leaves everything as it was.
+    fn attempt<T>(&mut self, f: impl FnOnce(&mut Self) -> Option<T>) -> Option<T> {
+        let fires = |s: &Self| s.p.f.things.iter().filter(|t| t.kind == Brazier && t.on).map(|t| t.id).collect();
+        let was = Was { flags: self.p.f.flags.clone(), tiles: self.p.f.tiles.clone(), taken: self.taken.clone(), trap: self.trap.clone(), things: self.p.f.things.len(), lit: fires(self) };
+        let done = f(self);
+        if done.is_none() {
+            self.p.f.things.truncate(was.things);
+            for t in self.p.f.things.iter_mut().filter(|t| t.kind == Brazier) { t.on = was.lit.contains(&t.id); }
+            (self.p.f.flags, self.p.f.tiles, self.taken, self.trap) = (was.flags, was.tiles, was.taken, was.trap);
+        }
+        done
+    }
+
+    /// Sleepers: which spawn each is, and where it lies.
+    fn beds(&self, r: usize) -> Vec<(usize, At)> { self.p.f.spawns.iter().enumerate().filter(|(_, m)| m.room == r && m.kind == MobKind::Bonehand).map(|(i, m)| (i, (m.x as i32, m.y as i32))).collect() }
+    /// How far a tile is from the nearest sleeper.
+    fn abed(&self, r: usize, x: i32, y: i32) -> f32 { self.beds(r).iter().map(|b| apart(b.1, (x, y))).fold(99., f32::min) }
+    fn nearest_bed(&self, r: usize, at: At) -> Option<usize> { self.beds(r).into_iter().min_by(|a, b| apart(a.1, at).total_cmp(&apart(b.1, at))).map(|b| b.0) }
+    /// Free floor at least `door` tiles from any door, best first.
+    fn spots(&mut self, r: usize, door: i32, score: impl Fn(&Self, i32, i32) -> f32) -> Vec<At> {
+        let mut all: Vec<(f32, At)> = vec![];
+        for (x, y) in self.floor(r) { if self.free(r, x, y) && self.door2(r, x, y) >= door * door { let s = score(self, x, y) + self.rng.unit(); all.push((s, (x, y))); } }
+        all.sort_by(|a, b| b.0.total_cmp(&a.0));
+        all.into_iter().map(|a| a.1).take(40).collect()
+    }
+    /// Puts a thing down and says which it is.
+    fn stand(&mut self, r: usize, kind: ThingKind, (x, y): At) -> Option<usize> { self.try_put(r, kind, x, y).then(|| self.p.f.things.len() - 1) }
+    /// The first of `at` where it can stand.
+    fn stand_at(&mut self, r: usize, kind: ThingKind, at: Vec<At>) -> Option<(usize, At)> { at.into_iter().find_map(|a| self.stand(r, kind, a).map(|i| (i, a))) }
+
+    /// Lets something lie here, if that is far enough from the doors. What sears touches nothing that anybody needs, lies
+    /// under nobody, lights nothing by itself, and can be walked round.
+    fn lie(&mut self, r: usize, stuff: Stuff, much: f32, (x, y): At, from: Option<usize>) -> Option<Lie> {
+        let flow = stuff.row().flow?;
+        // In tiles: a round of so many cells, and the raggedness of its edge.
+        let wide = ((much / flow.stands / PI).sqrt() + 1.6) / crate::tuning::wet::CELLS as f32;
+        if (self.door2(r, x, y) as f32).sqrt() < wide + own::DOORSTEP + 0.5 || from.is_none() && !self.free(r, x, y) { return None; }
+        if gem_matter::bank::sears(stuff) {
+            let n = (wide + 0.5) as i32;
+            for ty in y - n..=y + n { for tx in x - n..=x + n {
+                if apart((x, y), (tx, ty)) > wide + 0.4 || !self.inside(r, tx, ty) { continue; }
+                let i = self.at(tx, ty);
+                let bars = |t: &Thing| (t.x as i32, t.y as i32) == (tx, ty) && Some(t.id) != from && !matches!(t.kind, Rubble | Bones | Mushroom);
+                if self.p.f.things.iter().any(bars) || self.p.f.spawns.iter().any(|m| (m.x as i32, m.y as i32) == (tx, ty)) || self.p.f.tiles[i] == Tile::Water { return None; }
+                (self.trap[i], self.taken[i]) = (true, true);
+            } }
+            if !self.whole(r, true) { return None; }
+        }
+        let i = self.at(x, y);
+        self.taken[i] = true;
+        Some(Lie { stuff, x: x as f32 + 0.5, y: y as f32 + 0.5, much, from })
+    }
+
+    /// Can everything worth having be got at with dry feet?
+    fn served(&self, r: usize) -> bool {
+        self.p.f.things.iter().filter(|t| t.room == r && matches!(t.kind, Gem | Key | Chest)).all(|t| {
+            let clear = |x: i32, y: i32| { let i = self.at(x, y); self.p.f.room_at[i] == r as i16 && !self.solid(i) && !self.trap[i] && self.p.f.tiles[i] != Tile::Water };
+            let (x, y) = (t.x as i32, t.y as i32);
+            clear(x, y) || DIRS.iter().any(|d| clear(x + d.0, y + d.1))
+        })
+    }
+
+    fn fill(&mut self, r: usize, what: Made) -> Filled {
+        match what { Made::Cistern => self.cistern(r), Made::Oilstore => self.oilstore(r), Made::Smithy => self.smithy(r), Made::Nest => self.nest(r), Made::Kitchen => self.kitchen(r) }
+    }
+
+    /// Water under the sleepers and about them, as much as leaves a dry way to everything else.
+    fn cistern(&mut self, r: usize) -> Filled {
+        let (beds, all) = (self.beds(r), self.floor(r));
+        for wide in [3.6f32, 3., 2.4, 1.8] {
+            let mut wet = vec![];
+            for &(x, y) in &all {
+                // What somebody will want is kept dry. Water it had is part of it.
+                if self.p.f.tiles[self.at(x, y)] == Tile::Water { wet.push(self.at(x, y)); continue; }
+                if !beds.iter().any(|b| b.1 == (x, y)) && !self.free(r, x, y) || self.trap[self.at(x, y)] || self.door2(r, x, y) < 5 || self.abed(r, x, y) > wide { continue; }
+                wet.push(self.at(x, y));
+            }
+            // All in one water, or a charge would not find them.
+            let Some(&first) = beds.iter().map(|b| self.at(b.1.0, b.1.1)).find(|i| wet.contains(i)).as_ref() else { continue };
+            let (mut pool, mut k) = (vec![first], 0);
+            while k < pool.len() { for d in [1, -1, self.p.f.w, -self.p.f.w] { let n = (pool[k] as i32 + d) as usize; if wet.contains(&n) && !pool.contains(&n) { pool.push(n); } } k += 1; }
+            let new: Vec<usize> = pool.iter().copied().filter(|&i| !self.trap[i]).collect();
+            for &i in &new { self.trap[i] = true; }
+            let dry = self.whole(r, true);
+            for &i in &new { self.trap[i] = false; }
+            if !dry || pool.len() < 12 || pool.len() * 5 > all.len() * 3 || beds.iter().filter(|b| pool.contains(&self.at(b.1.0, b.1.1))).count() < 2 { continue; }
+            for i in pool { self.p.f.tiles[i] = Tile::Water; self.taken[i] = true; }
+            return Some((vec![], None));
+        }
+        None
+    }
+
+    /// Casks together by a wall near the sleepers, one of them weeping towards an open fire, and a tub for second thoughts.
+    fn oilstore(&mut self, r: usize) -> Filled {
+        let walls = self.spots(r, 4, |s, x, y| if s.walls_by(x, y) == 1 { 4. } else { -20. } - (s.abed(r, x, y) - 2.5).abs());
+        walls.into_iter().find_map(|(x, y)| self.attempt(|s| {
+            let (dx, dy) = s.off_wall(x, y)?;
+            let first = s.stand(r, Cask, (x, y))?;
+            s.turn(first, (dx, dy));
+            let mut n = 1;
+            for k in [1, -1, 2, -2] { if n < 4 && let Some(i) = s.stand(r, Cask, (x + dy * k, y + dx * k)) { s.turn(i, (dx, dy)); n += 1; } }
+            if n < 2 { return None; }
+            let from = (x + dx, y + dy);
+            let leak = s.lie(r, Stuff::Oil, own::LEAK, from, None)?;
+            // A fire near enough to matter, and not so near as to need no help.
+            let near = |t: At| (2.9..6.).contains(&apart(t, from));
+            let old = s.p.f.things.iter().map(|t| (t.id, (t.x as i32, t.y as i32))).find(|t| s.p.f.things[t.0].room == r && s.p.f.things[t.0].kind == Brazier && near(t.1));
+            let (fire, at) = match old {
+                Some(f) => f,
+                None => { let mut at = s.spots(r, 3, |_, x, y| -(apart((x, y), from) - 3.6).abs() * 3.); at.retain(|a| near(*a)); s.stand_at(r, Brazier, at)? }
+            };
+            s.p.f.things[fire].on = true;
+            let trail = s.lie(r, Stuff::Oil, own::TRAIL, ((from.0 + at.0).div_euclid(2), (from.1 + at.1).div_euclid(2)), None);
+            let at = s.spots(r, 3, |s, x, y| s.walls_by(x, y) as f32 * 2. + apart((x, y), from).min(6.) - s.door2(r, x, y) as f32 * 0.03);
+            s.stand_at(r, Tub, at)?;
+            Some((std::iter::once(leak).chain(trail).collect(), None))
+        }))
+    }
+
+    /// The forge has a wall behind it and its slag before it; the tub is near enough to drown it.
+    fn smithy(&mut self, r: usize) -> Filled {
+        let walls = self.spots(r, 4, |s, x, y| if s.walls_by(x, y) == 1 { 6. } else { -20. } - (s.abed(r, x, y) - 3.5).abs());
+        walls.into_iter().find_map(|(x, y)| self.attempt(|s| {
+            let (dx, dy) = s.off_wall(x, y)?;
+            let forge = s.stand(r, Forge, (x, y))?;
+            s.p.f.things[forge].on = true;
+            s.turn(forge, (dx, dy));
+            let slag = s.lie(r, Stuff::Slag, own::SLAG, (x + dx, y + dy), Some(forge))?;
+            // Beside it, not in what runs out of it.
+            let side = |(k, d): At| (x + dy * k + dx * d, y + dx * k + dy * d);
+            s.stand_at(r, Tub, [(2, 0), (-2, 0), (2, 1), (-2, 1), (3, 0), (-3, 0)].map(side).to_vec())?;
+            s.stand_at(r, Anvil, [(-2, 1), (2, 1), (-2, 2), (2, 2), (-3, 1), (3, 1), (0, 3), (1, 3), (-1, 3)].map(side).to_vec())?;
+            Some((vec![slag], s.nearest_bed(r, (x, y))))
+        }))
+    }
+
+    /// Sacs about the sleepers, but not on top of them.
+    fn nest(&mut self, r: usize) -> Filled {
+        let mut lies: Vec<Lie> = vec![];
+        for at in self.spots(r, 4, |s, x, y| s.walls_by(x, y) as f32 - (s.abed(r, x, y) - 2.4).abs() * 2.) {
+            // Far enough apart that one going off is not all of them.
+            if lies.len() == 3 || self.abed(r, at.0, at.1) < 1.9 || lies.iter().any(|l| apart(at, (l.x as i32, l.y as i32)) < 2.5) { continue; }
+            lies.extend(self.attempt(|s| { let sac = s.stand(r, Sac, at)?; s.lie(r, Stuff::Bile, own::BILE, at, Some(sac)) }));
+        }
+        if lies.len() < 2 { return None; }
+        let smith = self.nearest_bed(r, (lies[0].x as i32, lies[0].y as i32));
+        Some((lies, smith))
+    }
+
+    /// The pot within a push of the sleepers, blood where the work was done, and tables by the walls.
+    fn kitchen(&mut self, r: usize) -> Filled {
+        let spots = self.spots(r, 4, |s, x, y| -(s.abed(r, x, y) - 2.2).abs() * 3. - s.walls_by(x, y) as f32);
+        spots.into_iter().find_map(|pot| self.attempt(|s| {
+            let i = s.stand(r, Cauldron, pot)?;
+            s.p.f.things[i].on = true;
+            let blood = s.spots(r, 4, |s, x, y| -s.abed(r, x, y) * 1.5).into_iter().filter(|t| apart(*t, pot) > 1.8).find_map(|t| s.lie(r, Stuff::Blood, own::BLOOD, t, None))?;
+            let mut n = 0;
+            for t in s.spots(r, 3, |s, x, y| s.walls_by(x, y) as f32 * 3. - apart((x, y), pot) * 0.3) { if n < 2 && apart(t, pot) > 1.8 && s.stand(r, Table, t).is_some() { n += 1; } }
+            if n == 0 { return None; }
+            let from = (blood.x as i32, blood.y as i32);
+            for t in s.spots(r, 2, |_, x, y| -(apart((x, y), from) - 1.5).abs()).into_iter().take(2) { s.put(r, Bones, t.0, t.1); }
+            Some((vec![blood], None))
+        }))
+    }
+
+    /// Away from the one wall that is beside it.
+    fn off_wall(&self, x: i32, y: i32) -> Option<At> { DIRS.into_iter().find(|d| self.wall(x - d.0, y - d.1) && !self.wall(x + d.0, y + d.1)) }
+    fn turn(&mut self, i: usize, d: At) { self.p.f.things[i].face = (d.1 as f32).atan2(d.0 as f32); }
+}
+fn apart(a: At, b: At) -> f32 { ((a.0 - b.0) as f32).hypot((a.1 - b.1) as f32) }

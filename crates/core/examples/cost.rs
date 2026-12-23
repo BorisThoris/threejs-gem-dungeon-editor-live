@@ -33,12 +33,13 @@ fn main() {
     ];
     // The game does this behind its title.
     while !gem_matter::warm(std::time::Duration::MAX) {}
-    for (name, set) in scenes {
+    let rooms = gem_core::made::Made::ALL.map(|m| (m.name(), (|_| {}) as fn(&mut World), Some(m)));
+    for (name, set, made) in scenes.into_iter().map(|(n, s)| (n, s, None)).chain(rooms) {
         // The same world does the same work every time, so the least of a few goes is the work, and the rest is the machine.
         let mut slow: Vec<(f64, usize, String)> = vec![];
         let mut end = String::new();
         for go in 0..4 {
-            let mut w = World::lab(5);
+            let mut w = made.map_or_else(|| World::lab(5), |m| World::lab_room(5, m));
             set(&mut w);
             for k in 0..600 {
                 w.player.lives = 9;
