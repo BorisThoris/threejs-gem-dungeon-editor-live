@@ -9,7 +9,8 @@ fn box4(at: vec4f, scale: f32) -> vec3f {
 @fragment fn pick(@builtin(position) at: vec4f) -> @location(0) vec4f {
     let c = box4(at, 4.0);
     let m = max(c.r, max(c.g, c.b)) * g.out_.y;
-    return vec4f(c * max(m - 0.6, 0.0) / (m + 0.35), 1.0);
+    // Lamplit stone is not hot: if it bled, a whole wall would lie as haze over whoever stands before it.
+    return vec4f(c * max(m - 1.5, 0.0) / (m + 0.35), 1.0);
 }
 @fragment fn down(@builtin(position) at: vec4f) -> @location(0) vec4f {
     let px = 1.0 / vec2f(textureDimensions(t0));
