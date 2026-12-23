@@ -27,12 +27,13 @@ impl Shine {
     pub fn add(&mut self, o: &Shine) { self.glow += o.glow; self.heat += o.heat; self.fire += o.fire; for i in 0..3 { self.rgb[i] += o.rgb[i]; } }
     pub fn all(&self) -> f32 { self.glow + self.heat + self.fire }
     pub fn glowing(much: f32, rgb: [u8; 3]) -> Shine { Shine { glow: much, rgb: linear(rgb).map(|c| c * much), ..Shine::default() } }
-    /// Of a grain nobody holds; `heat` as it has it, 0 to 1.
-    pub fn loose(stuff: Stuff, rgb: [u8; 3], warm: f32) -> Shine {
+    /// Of a grain nobody holds; `warm` as it has it, 0 to 1, and `t` its seconds.
+    pub fn loose(stuff: Stuff, rgb: [u8; 3], warm: f32, t: f32) -> Shine {
         if warm > 0.8 { return Shine { fire: 1., ..Shine::default() }; }
         let r = stuff.row();
         let hot = if warm > 0. && r.warmth.takes > 0. { heat((warm * 255.) as u8) } else { 0. };
-        if r.glow > 0 { Shine { heat: hot, ..Shine::glowing(light(r.glow), rgb) } } else { Shine { heat: hot, ..Shine::default() } }
+        let glow = r.gleam(t);
+        if glow > 0 { Shine { heat: hot, ..Shine::glowing(light(glow), rgb) } } else { Shine { heat: hot, ..Shine::default() } }
     }
 }
 
@@ -235,8 +236,11 @@ mod tests {
         b.douse();
         assert_eq!(stood(f, Act::Idle, &Rest::of(f, &b)).shine.fire, 0.);
         // Of whatever stuff: loose, only the bank says so.
-        for s in Stuff::ALL { assert_eq!(Shine::loose(s, [90; 3], 0.).glow > 0., s.row().glow > 0, "{s:?}"); }
-        assert!(Shine::loose(Stuff::Wood, [90; 3], 1.).fire == 1. && Shine::loose(Stuff::Iron, [90; 3], 0.7).heat > 0.5);
+        for s in Stuff::ALL { assert_eq!(Shine::loose(s, [90; 3], 0., 60.).glow > 0., s.row().glow > 0, "{s:?}"); }
+        // A splinter of a gem still has some light in it, and less every second.
+        let gem = |t| Shine::loose(Stuff::Gem, [90; 3], 0., t).glow;
+        assert!(gem(0.) > gem(6.) && gem(6.) > 0. && gem(20.) == 0.);
+        assert!(Shine::loose(Stuff::Wood, [90; 3], 1., 0.).fire == 1. && Shine::loose(Stuff::Iron, [90; 3], 0.7, 0.).heat > 0.5);
     }
 
     /// How well the delver can be seen beside one, with what is said cut out of it. Theirs is the only light but the lamp.

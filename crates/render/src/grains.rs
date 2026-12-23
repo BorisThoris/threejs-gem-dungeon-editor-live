@@ -299,7 +299,7 @@ impl Grains {
             let burning = g.heat > 0.8;
             let (side, glow) = match g.mind {
                 Mind::Reel => (1., 130), Mind::Creep => (1., 26),
-                _ => (1., if g.pinned { 90 } else { g.stuff.row().glow }),
+                _ => (1., if g.pinned { 90 } else { g.stuff.row().gleam(g.t) }),
             };
             let still = g.pinned || matches!(g.mind, Mind::Lie | Mind::Reel);
             let at = if still { V(g.x, g.y, g.h) } else { V(g.x + g.vx * ahead, g.y + g.vy * ahead, g.h + g.vh * ahead) };

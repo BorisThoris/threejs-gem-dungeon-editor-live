@@ -99,6 +99,8 @@ pub struct Row {
     pub gloss: u8,
     /// Its light when it is a free grain, 0 to 255.
     pub glow: u8,
+    /// Seconds a splinter of it goes on shining after it broke off: what light was in it runs out. 0: there was none.
+    pub gleams: f32,
     pub flow: Option<Flow>,
     pub warmth: Warmth,
     pub grows: Option<Grows>,
@@ -106,8 +108,15 @@ pub struct Row {
     pub airs: Option<Airs>,
 }
 
-const fn dry(name: &'static str, edge: f32, ball: f32, tinder: f32, gloss: u8) -> Row { Row { name, edge, ball, cracks: 0, tinder, gloss, glow: 0, flow: None, warmth: PLAIN, grows: None, airs: None } }
-const fn wet(name: &'static str, tinder: f32, gloss: u8, glow: u8, flow: Flow) -> Row { Row { name, edge: 1., ball: 1., cracks: 0, tinder, gloss, glow, flow: Some(flow), warmth: PLAIN, grows: None, airs: None } }
+impl Row {
+    /// The light of a free grain of it, 0 to 255, `t` seconds after it came to rest or, in the air, after it broke off.
+    pub fn gleam(&self, t: f32) -> u8 { if self.gleams > 0. { self.glow.max((GLEAM * (1. - t / self.gleams).clamp(0., 1.)) as u8) } else { self.glow } }
+}
+/// How brightly a splinter gleams at first, 0 to 255: less than ether does.
+const GLEAM: f32 = 150.;
+
+const fn dry(name: &'static str, edge: f32, ball: f32, tinder: f32, gloss: u8) -> Row { Row { name, edge, ball, cracks: 0, tinder, gloss, glow: 0, gleams: 0., flow: None, warmth: PLAIN, grows: None, airs: None } }
+const fn wet(name: &'static str, tinder: f32, gloss: u8, glow: u8, flow: Flow) -> Row { Row { name, edge: 1., ball: 1., cracks: 0, tinder, gloss, glow, gleams: 0., flow: Some(flow), warmth: PLAIN, grows: None, airs: None } }
 
 impl Stuff {
     pub const ALL: [Stuff; 28] = { use Stuff::*; [Bone, Iron, Flesh, Cloth, Wood, Stone, Gold, Gem, Ember, Ether, Ash, Water, Blood, Oil, Tallow, Slag, Bile, Ice, Creeper, Fungus,
@@ -131,7 +140,7 @@ impl Stuff {
             Stuff::Wood => const { &dry("wood", 1.3, 1., 0.6, 0) },
             Stuff::Stone => const { &Row { cracks: 4, warmth: holds(0.12, 0.3), ..dry("stone", 9., 6., 0., 1) } },
             Stuff::Gold => const { &Row { warmth: holds(0.45, 4.), ..dry("gold", 2.5, 2., 0., 11) } },
-            Stuff::Gem => const { &Row { cracks: 4, warmth: holds(0.05, 0.6), ..dry("gemstone", 12., 8., 0., 14) } },
+            Stuff::Gem => const { &Row { cracks: 4, gleams: 14., warmth: holds(0.05, 0.6), ..dry("gemstone", 12., 8., 0., 14) } },
             Stuff::Ember => const { &Row { glow: 0, warmth: Warmth { comes: 900., ..PLAIN }, ..dry("ember", 1., 1., 0., 0) } },
             Stuff::Ether => const { &Row { glow: 170, ..dry("ether", 1., 1., 0., 6) } },
             Stuff::Ash => const { &Row { airs: Some(Airs { name: "smoke", rises: 1., lasts: 9., spreads: 1.6, hides: 0.8, chokes: 0.4, scalds: 0., fuel: 0., rgb: [66, 58, 54] }), ..dry("ash", 1., 1., 0., 0) } },
