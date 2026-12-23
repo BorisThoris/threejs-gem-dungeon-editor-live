@@ -71,7 +71,7 @@ fn drift(seed: u32, x: i32, y: i32) -> Option<(u8, f32)> {
 }
 
 /// How many grains of a whole figure hang on nothing: for whoever draws a new one.
-pub fn adrift(f: gem_matter::Figure) -> usize { crate::ether::Body::of(f, false, 0).adrift(f) }
+pub fn adrift(f: gem_matter::Figure) -> usize { let mut out = vec![]; crate::ether::Body::of(f, false, 0).loose(crate::ether::lean(f), &mut Default::default(), &mut out); out.len() }
 
 impl Floor {
     /// See `drift`. Other open places have no meadow.
