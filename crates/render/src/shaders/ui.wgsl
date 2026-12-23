@@ -3,7 +3,7 @@ struct In { @location(0) at: vec4f, @location(1) src: vec4f, @location(2) color:
 struct Mid { @builtin(position) clip: vec4f, @location(0) uv: vec2f, @location(1) @interpolate(flat, either) color: vec4f, @location(2) @interpolate(flat, either) tex: u32 }
 @vertex fn vs(@builtin(vertex_index) i: u32, v: In) -> Mid {
     let c = corner(i);
-    let p = (v.at.xy + c * v.at.zw) * g.scr.w / g.size.xy;
+    let p = (v.at.xy + c * v.at.zw) * g.scr.w / g.fine.xy;
     var o: Mid;
     o.clip = vec4f(p.x * 2.0 - 1.0, 1.0 - p.y * 2.0, 0.0, 1.0);
     o.uv = v.src.xy + c * v.src.zw; o.color = v.color; o.tex = v.tex.x;

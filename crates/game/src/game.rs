@@ -4,6 +4,7 @@
 use crate::store::Store;
 use crate::tools::Tools;
 use gem_core::bot::Bot;
+use gem_core::craft::Work;
 use gem_core::map::MobKind;
 use gem_core::tape::{Between, Recorder, Start, Tape, follow};
 use gem_core::tuning::DT;
@@ -53,6 +54,8 @@ impl Game {
     }
 
     pub fn start(&mut self, delver: Delver, seed: Option<u32>) {
+        // A seed that was typed in is the same run for everybody, whatever they have found before.
+        let typed = seed.is_some();
         let seed = seed.unwrap_or_else(|| {
             let t = web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64);
             ((t ^ t >> 29).wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 40) as u32 % 1_000_000
@@ -62,7 +65,7 @@ impl Game {
         if !self.hub { self.records.runs += 1; }
         self.records.last_delver = Some(delver);
         self.store.put("records", &self.records.to_text());
-        let start = if self.hub { Start::Above { seed, delver, open: self.records.open } } else { Start::New { seed, delver } };
+        let start = if !typed { Start::Knowing { seed, delver, open: self.hub.then_some(self.records.open), known: self.records.odd.clone() } } else if self.hub { Start::Above { seed, delver, open: self.records.open } } else { Start::New { seed, delver } };
         self.enter(start.world().expect("a run that is begun has nothing to misread"));
         self.roll(start);
     }
@@ -138,6 +141,8 @@ impl Game {
             view.yaw = (view.yaw + hands.look.0).rem_euclid(std::f32::consts::TAU);
             view.pitch = (view.pitch + hands.look.1).clamp(-1.2, 1.2);
         }
+        // A place with more than one thing to do asks which.
+        if playing && self.bot.is_none() && hands.input.use_ && w.bench_asks().is_some() { self.pending = Input::default(); self.paused = true; return self.ui.open_forge(); }
         // One-shot presses wait for the next step, however many frames that takes.
         let (h, p) = (&hands.input, &mut self.pending);
         if playing {
@@ -158,7 +163,14 @@ impl Game {
             if clock.steps == 0 { if !self.lab { self.events.append(&mut w.events); } return; }
             clock.steps -= 1;
             self.owed = DT;
-        } else if self.held > 0. { self.held -= dt; return; } else { self.owed += dt / clock.slow as f32; }
+        } else if self.held > 0. {
+            // It holds for as many steps as it would at sixty frames a second. What is left of a long frame after it is played, to the nearest
+            // step: with a part of one the picture would go back to before the blow.
+            let mut left = dt;
+            while self.held > 0. && left > 0. { let k = left.min(DT); (self.held, left) = (self.held - k, left - k); }
+            if left < DT * 0.5 { return; }
+            self.owed += left.max(DT) / clock.slow as f32;
+        } else { self.owed += dt / clock.slow as f32; }
         while self.owed >= DT {
             self.owed -= DT;
             if let Some(b) = &mut self.bot { *p = b.play(w); }
@@ -176,12 +188,13 @@ impl Game {
                 self.held = self.held.max(match e.kind { Ev::Kill | Ev::Hurt => 0.07, Ev::Hit if e.n > 0. => 0.035, Ev::Boom | Ev::BossDead => 0.09, _ => 0. });
             }
             self.events.append(&mut w.events);
+            while self.held > 0. && self.owed >= DT { (self.held, self.owed) = (self.held - DT, self.owed - DT); }
             if self.held > 0. { self.owed = 0.; break; }
         }
         self.alpha = (self.owed / DT).clamp(0., 1.);
         if self.held > 0. || self.tools.still { self.alpha = 1.; }
 
-        if !self.lab && self.records.learnt.watch(w) { self.store.put("records", &self.records.to_text()); }
+        if !self.lab && (self.records.learnt.watch(w) | self.records.odd.watch(w)) { self.store.put("records", &self.records.to_text()); }
         if !self.lab && w.ways.above && (w.ways.dives != self.dives || w.ways.open & !self.records.open != 0) {
             if w.ways.dives != self.dives { (self.dives, self.counted) = (w.ways.dives, w.stats.taken); self.records.runs += 1; }
             self.records.open |= w.ways.open;
@@ -222,6 +235,7 @@ impl Game {
             (Action::Told(line), _) => if !self.lab { self.records.learnt.told.push(line); self.store.put("records", &self.records.to_text()); },
             (Action::Sound(n), _) => self.asks.push(Ask::Sound(n)),
             (Action::UseItem(i), Some(w)) => { let e = w.use_item(i); if !e.is_empty() { self.ui.say(&e); } self.events.append(&mut w.events); }
+            (Action::Work(k), Some(w)) => { if let Err(e) = w.work_bench(k) { self.ui.say(&e); } self.events.append(&mut w.events); }
             (Action::Swap(a, b), Some(w)) => w.swap(a, b),
             (Action::Equip(k), Some(w)) => { let e = w.equip(k); if !e.is_empty() { self.ui.say(&e); } }
             (Action::Guess(n), Some(w)) => { let e = w.guess(&n); self.ui.say(if e.is_empty() { "All three are right, and settle." } else { &e }); }
@@ -247,6 +261,9 @@ fn between(a: &Action) -> Option<Between> {
         Action::FaceCrown => Between::FaceCrown,
         Action::ClimbOut => Between::ClimbOut,
         Action::ContinueCycle => Between::ContinueCycle,
+        Action::Work(Work::Mend { .. }) => Between::Mend,
+        Action::Work(Work::Bind(s)) => Between::Bind(*s),
+        Action::Work(Work::Snuff) => Between::Snuff,
         Action::Start { .. } | Action::Resume | Action::Pause(_) | Action::Quit | Action::Exit | Action::ClearRecords | Action::SettingsChanged | Action::Told(_) | Action::Sound(_) => return None,
     })
 }
@@ -260,7 +277,7 @@ fn assist(w: &World, yaw: f32) -> f32 {
 
 fn settings_text(s: &Settings) -> String {
     let b = |v: bool| v as u8;
-    format!("set1 volume={} music={} shake={} flashes={} toggle_sprint={} captions={} contrast={} scale={} fullscreen={} touch={} fov={} turn={} invert={} bob={} calm={} marks={} keys={}", s.volume, s.music, b(s.shake), b(s.flashes), b(s.toggle_sprint), b(s.captions), b(s.high_contrast), s.ui_scale, b(s.fullscreen), b(s.touch_controls), s.fov, s.sensitivity, b(s.invert_y), b(s.bob), b(s.calm), b(s.marks),
+    format!("set1 volume={} music={} shake={} flashes={} toggle_sprint={} captions={} contrast={} scale={} fullscreen={} touch={} fov={} turn={} invert={} bob={} calm={} marks={} quality={} keys={}", s.volume, s.music, b(s.shake), b(s.flashes), b(s.toggle_sprint), b(s.captions), b(s.high_contrast), s.ui_scale, b(s.fullscreen), b(s.touch_controls), s.fov, s.sensitivity, b(s.invert_y), b(s.bob), b(s.calm), b(s.marks), s.quality,
         s.keys.map(|k| k.to_string()).join(","))
 }
 fn settings_from(t: &str) -> Settings {
@@ -272,6 +289,7 @@ fn settings_from(t: &str) -> Settings {
             "shake" => s.shake = on, "flashes" => s.flashes = on, "toggle_sprint" => s.toggle_sprint = on, "captions" => s.captions = on, "contrast" => s.high_contrast = on,
             "scale" => s.ui_scale = n.unwrap_or(1.).clamp(1., 2.) as u32, "fullscreen" => s.fullscreen = on, "touch" => s.touch_controls = on,
             "fov" => s.fov = n.unwrap_or(s.fov).clamp(70., 110.), "turn" => s.sensitivity = n.unwrap_or(s.sensitivity).clamp(0.2, 3.), "invert" => s.invert_y = on, "bob" => s.bob = on, "calm" => s.calm = on, "marks" => s.marks = on,
+            "quality" => s.quality = n.unwrap_or(0.).clamp(0., (gem_ui::QUALITY.len() - 1) as f32) as u32,
             "keys" => for (to, k) in s.keys.iter_mut().zip(v.split(',')) { *to = k.parse().unwrap_or(0); },
             _ => {}
         }
@@ -284,9 +302,10 @@ mod tests {
     use super::*;
     #[test]
     fn settings_survive_the_trip() {
-        let s = Settings { volume: 0.25, shake: false, ui_scale: 2, captions: true, fov: 101., sensitivity: 0.4, invert_y: true, bob: false, calm: true, marks: false, keys: std::array::from_fn(|i| i as u16 + 3), ..Settings::default() };
+        let s = Settings { volume: 0.25, shake: false, ui_scale: 2, captions: true, fov: 101., sensitivity: 0.4, invert_y: true, bob: false, calm: true, marks: false, quality: 2, keys: std::array::from_fn(|i| i as u16 + 3), ..Settings::default() };
         assert_eq!(settings_from(&settings_text(&s)), s);
-        assert_eq!(settings_from("rubbish volume=NaN scale=900 keys=x"), Settings { ui_scale: 2, ..Settings::default() });
+        assert_eq!(settings_from("rubbish volume=NaN scale=900 quality=77 keys=x"), Settings { ui_scale: 2, quality: gem_ui::QUALITY.len() as u32 - 1, ..Settings::default() });
+        assert_eq!(settings_from("set1 volume=0.8").quality, 0, "what was kept before there was a choice is left to the renderer");
     }
 
     fn hands<'a>(input: Input, look: (f32, f32)) -> Hands<'a> { Hands { input, look, press: Press::default(), device: Device::Keyboard, ui: (640., 360.), to_ui: &|_, _, _| (0., 0.), key_name: &|_| String::new() } }
@@ -409,5 +428,72 @@ mod tests {
         g.start(Delver::ALL[0], Some(8));
         let f = &g.world.as_ref().unwrap().floor;
         assert_eq!(f.flags[f.idx(64.5, 52.5)] & gem_core::map::SOLID, 0, "it is back in its niche");
+    }
+
+    /// The lab with nobody in it, so nothing but the test holds the clock.
+    fn alone() -> Game {
+        let mut g = Game::new(&gem_art::Atlas::load(), Store::Nowhere);
+        g.lab(5);
+        g.world.as_mut().unwrap().mobs.clear();
+        g
+    }
+    /// Steps taken in a frame of `dt`.
+    fn steps(g: &mut Game, dt: f32, input: Input) -> i32 {
+        let was = g.world.as_ref().unwrap().time;
+        g.frame(dt, &hands(input, (0., 0.)));
+        ((g.world.as_ref().unwrap().time - was) / DT).round() as i32
+    }
+    /// How long a blow holds the world is part of how it feels, so at sixty frames a second it is pinned here; and it is as long
+    /// on a machine that draws fewer.
+    #[test]
+    fn a_blow_holds_the_world_as_long_at_any_rate() {
+        for (held, frames) in [(0.035, 3), (0.07, 5), (0.09, 6)] {
+            let mut g = alone();
+            g.held = held;
+            let still = (0..).take_while(|_| steps(&mut g, DT, Input::default()) == 0).count();
+            assert_eq!(still, frames, "held for {held}");
+            for rate in [30, 20, 15, 12, 10] {
+                let mut g = alone();
+                g.held = held;
+                let n: i32 = (0..rate * 2).map(|_| steps(&mut g, 1. / rate as f32, Input::default())).sum();
+                assert!((n - (120 - frames as i32)).abs() <= 1, "held for {held} at {rate} a second: {n} steps in two seconds");
+            }
+        }
+    }
+    /// The same fight takes as long at fifteen frames a second as at sixty, blows and all.
+    #[test]
+    fn a_fight_is_no_slower_on_a_slow_machine() {
+        let run = |rate: i32| {
+            let mut g = Game::new(&gem_art::Atlas::load(), Store::Nowhere);
+            g.bot = Some(Bot::new(true));
+            g.start(Delver::ALL[0], Some(7));
+            (0..rate * 60).map(|_| steps(&mut g, 1. / rate as f32, Input::default())).sum::<i32>()
+        };
+        let (full, slow) = (run(60), run(15));
+        println!("steps in a minute: {full} at 60 frames a second, {slow} at 15");
+        assert!(full < 3600 && (full - slow).abs() <= 6, "{full} at 60, {slow} at 15");
+    }
+    /// After a stall the world goes on from where it was: a tenth of a second at once at the most, and nothing owed after it.
+    #[test]
+    fn a_stall_is_not_made_up_for() {
+        let mut g = alone();
+        for _ in 0..10 { steps(&mut g, DT, Input::default()); }
+        for stall in [0.25, 9.] {
+            assert!((5..=7).contains(&steps(&mut g, stall, Input::default())));
+            assert!((0..30).all(|_| steps(&mut g, DT, Input::default()) <= 2));
+        }
+    }
+    /// A press that falls in a frame without a step, or while a blow holds the world, is done at the next one, and done once.
+    #[test]
+    fn no_press_is_lost_between_steps() {
+        for held in [0., 0.09] {
+            let mut g = alone();
+            for _ in 0..30 { steps(&mut g, DT, Input::default()); }
+            (g.owed, g.held) = (0., held);
+            assert_eq!(steps(&mut g, 1. / 240., Input { attack: true, ..Input::default() }), 0);
+            assert!(g.pending.attack);
+            while steps(&mut g, 1. / 240., Input::default()) == 0 {}
+            assert!(!g.pending.attack && g.world.as_ref().unwrap().player.act == Act::Attack);
+        }
     }
 }

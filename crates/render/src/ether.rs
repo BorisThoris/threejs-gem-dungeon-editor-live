@@ -148,7 +148,7 @@ struct AirData { now: [f32; 4], shot: [f32; 4], way: [f32; 4] }
 struct Pour { how: Manner, t: f32, seed: f32, sink: [f32; 4], block: u32, /// Whether what was on the screen has been put by yet.
     kept: bool }
 /// The picture before, and the one being poured.
-struct Vats { size: (u32, u32), old: TextureView, poured: TextureView, mixing: BindGroup, back: BindGroup }
+struct Vats { size: (u32, u32), div: (u32, u32), old: TextureView, poured: TextureView, mixing: BindGroup, back: BindGroup }
 /// The last ball fired: when, from where, which way, how far.
 struct Ball { at: f32, from: V3, way: V3, far: f32 }
 
@@ -174,7 +174,7 @@ impl Ether {
         let (shared, group) = (gpu.pipes.window.get_bind_group_layout(0), gpu.pipes.window.get_bind_group_layout(1));
         let layout = |groups: &[Option<&BindGroupLayout>]| d.create_pipeline_layout(&PipelineLayoutDescriptor { label: None, bind_group_layouts: groups, immediate_size: 0 });
         let (pours, airs, copies) = (layout(&[Some(&shared), Some(&group), Some(&pour_group)]), layout(&[Some(&shared), Some(&group), Some(&air_group)]), layout(&[Some(&shared), Some(&group)]));
-        let m: [ShaderModule; 5] = std::array::from_fn(|k| d.create_shader_module(ShaderModuleDescriptor { label: Some(SHADERS[k].0), source: ShaderSource::Wgsl(SHADERS[k].1.into()) }));
+        let m: [ShaderModule; 5] = std::array::from_fn(|k| d.create_shader_module(ShaderModuleDescriptor { label: Some(SHADERS[k].0), source: ShaderSource::Wgsl(crate::source(SHADERS[k].0, SHADERS[k].1).into()) }));
         let attributes = vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Unorm8x4, 4 => Uint8x4];
         let mote = [Some(VertexBufferLayout { array_stride: size_of::<Mote>() as u64, step_mode: VertexStepMode::Instance, attributes: &attributes })];
         // Quads as strips of four; a whole picture as two triangles, like everywhere else. Only what is in the scene has depth.
@@ -364,7 +364,7 @@ impl Ether {
                 self.send(End::World(at), glass(a.lives), Stuff { rgb, glow: 0.8, life, wait, size: 2 }, Bend { pop: [0., 0., 0.3], bend, turns: Turn::Never });
             },
             Ev::ItemGet | Ev::Key => {
-                let slot = now.world.map_or(0, |w| w.player.items.len().clamp(1, 4) - 1);
+                let slot = now.world.map_or(0, |w| { let p = &w.player; p.items.iter().rposition(|i| *i as usize == e.n as usize).map_or(0, |k| p.place(k).min(3)) });
                 let to = if e.kind == Ev::Key { a.gems } else { a.belt[slot] };
                 self.stream(26, End::World([e.x, e.y, g + 0.6]), glass(to), &BRASS, 0.12, Stuff { life: 0.5, glow: 0.8, ..BIT }, Bend { pop: [0.35; 3], bend: 0.2, turns: Turn::Never });
             }
@@ -409,6 +409,14 @@ impl Ether {
                     self.sow(Birth { at: [e.x + b[0], e.y + b[1], g + e.h + b[2]], v: [v[0] - cam.fwd[0] * 1.1, v[1] - cam.fwd[1] * 1.1, v[2].abs() + 0.9], rgb, kind: Kind::Crumb, heat: 0., life });
                 }
             },
+            // And off what lands: every way, and in its own colour.
+            Ev::PieceDown => if let Some(s) = Stuffs::ALL.get(e.n as usize) {
+                let dust = gem_core::groan::crumb(*s);
+                for _ in 0..(e.cells as usize / 8).clamp(6, 60) {
+                    let (b, v, life, k) = (self.ball(0.1), self.ball(1.7), self.span(2.5, 5.), self.span(0.8, 1.25));
+                    self.sow(Birth { at: [e.x + b[0], e.y + b[1], g + e.h + b[2].abs()], v: [v[0], v[1], v[2].abs() + 0.6], rgb: dust.map(|c| (c as f32 * k) as u8), kind: Kind::Crumb, heat: 0., life });
+                }
+            },
             // Something that runs gets out. Drops of it: they are pool by the time they have landed.
             Ev::Pour => if let Some((s, f)) = Stuffs::ALL.get(e.n as usize).and_then(|s| Some((*s, s.row().flow?))) {
                 let n = (e.cells as usize * 5).clamp(26, 150);
@@ -434,13 +442,16 @@ impl Ether {
         }
     }
 
+    /// Whether one picture is on its way into another.
+    pub fn pouring(&self) -> bool { self.pour.is_some() }
+
     // -------------------------------------------------------------- once a frame
     /// Everything that is not drawing. Call after the scene has been put together.
     pub fn frame(&mut self, gpu: &Gpu, targets: &Targets, now: &Now, events: &[Event]) {
         self.clock += now.dt;
         // Long before a clock in 32 bits grows coarse.
         if self.clock > 9000. { self.clock = 0.; self.ball.at = -9.; self.world.clear(); self.glass.clear(); }
-        if self.vats.as_ref().is_none_or(|v| v.size != targets.size) { self.vats = Some(self.vats(gpu, targets)); self.pour = None; }
+        if self.vats.as_ref().is_none_or(|v| (v.size, v.div) != (targets.size, targets.div)) { self.vats = Some(self.vats(gpu, targets)); self.pour = None; }
 
         let shown = Shown { screen: now.ui.screen, floor: now.world.map(|w| (w.seed, w.cycle, w.depth)) };
         if shown.floor != self.was.floor { self.world.clear(); self.glass.clear(); }
@@ -460,7 +471,9 @@ impl Ether {
         let ([x, y, z], [u, v, t]) = (self.ball.from, self.ball.way);
         let shot = ([x, y, z, self.clock - self.ball.at], [u, v, t, self.ball.far]);
         if let Some(s) = &mut self.swarm { s.frame(gpu, now.cam.eye, now.dt, self.clock, shot); }
-        gpu.queue.write_buffer(&self.air_data, 0, bytemuck::bytes_of(&AirData { now: [self.clock, now.ui_scale, self.lamp, self.clock - self.ball.at], shot: [x, y, z, 0.], way: [u, v, t, self.ball.far] }));
+        let (w, h) = (targets.size.0 as f32, targets.size.1 as f32);
+        let rim = h - gem_ui::strip(w / now.ui_scale) * now.ui_scale;
+        gpu.queue.write_buffer(&self.air_data, 0, bytemuck::bytes_of(&AirData { now: [self.clock, now.ui_scale, self.lamp, self.clock - self.ball.at], shot: [x, y, z, rim], way: [u, v, t, self.ball.far] }));
     }
 
     fn begin(&mut self, how: Manner, (w, h): (u32, u32), now: &Now) {
@@ -492,7 +505,7 @@ impl Ether {
         let v = |binding, v| BindGroupEntry { binding, resource: BindingResource::TextureView(v) };
         let mixing = d.create_bind_group(&BindGroupDescriptor { label: Some("pour"), layout: &self.pour_group, entries: &[BindGroupEntry { binding: 0, resource: self.pour_data.as_entire_binding() }, v(1, &old), v(2, &t.picture)] });
         let back = d.create_bind_group(&BindGroupDescriptor { label: Some("poured"), layout: &gpu.pipes.window.get_bind_group_layout(1), entries: &[v(0, &poured), v(1, &t.shape), v(2, &t.shape)] });
-        Vats { size: t.size, old, poured, mixing, back }
+        Vats { size: t.size, div: t.div, old, poured, mixing, back }
     }
 
     // -------------------------------------------------------------- drawing
