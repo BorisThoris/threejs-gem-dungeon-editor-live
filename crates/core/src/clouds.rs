@@ -29,6 +29,8 @@ pub struct Clouds {
     pub load: Vec<u8>, pub pours: Vec<bool>,
     /// What has gathered in a column by its rubbing, 0 to 255: only one that stands high and pours gets any.
     pub charge: Vec<u8>,
+    /// How warm the air is that comes up into a column from fires below. Warm air keeps its water unseen.
+    pub warm: Vec<u8>,
     /// Water in the air that nobody sees, in the same parts; and what has come in with the wind, gone out with it, and fallen.
     pub air: i64, pub came: i64, pub went: i64, pub fell: i64,
     /// Less than a part, come up from below.
@@ -111,7 +113,7 @@ impl Clouds {
     /// The same, after the wind has carried it so far.
     fn carried(asks: Asks, lifts: Vec<f32>, wide: usize, drift: (f32, f32)) -> Clouds {
         let n = ACROSS * ACROSS;
-        let mut c = Clouds { grains: vec![0; n], load: vec![0; n], pours: vec![false; n], charge: vec![0; n], air: damp(asks.cover), lifts, wide, drift, ..Default::default() };
+        let mut c = Clouds { grains: vec![0; n], load: vec![0; n], pours: vec![false; n], charge: vec![0; n], warm: vec![0; n], air: damp(asks.cover), lifts, wide, drift, ..Default::default() };
         for i in 0..n {
             c.grains[i] = wants(i, asks.clock, asks.cover, c.lift(i));
             if asks.falls > 0. && c.bears(i) { (c.load[i], c.pours[i]) = ((BRIMS as f32 * asks.falls).max(SPENT as f32 + 1.) as u8, true); if c.grains[i].count_ones() >= TOWERS { c.charge[i] = SPARKS; } }
@@ -147,7 +149,9 @@ impl Clouds {
             // All over the sky, and not along a line that could be seen.
             self.turn = (self.turn + 1) % self.grains.len();
             let i = self.turn * 6151 % self.grains.len();
-            let (has, wants) = (self.grains[i], wants(i, asks.clock, asks.cover, self.lift(i)));
+            let has = self.grains[i];
+            let wants = if self.warm[i] >= PARTS { 0 } else { wants(i, asks.clock, asks.cover, self.lift(i)) };
+            self.warm[i] = self.warm[i].saturating_sub(COOLS);
             let (more, less) = (wants & !has, has & !wants);
             if less != 0 { self.grains[i] ^= 1 << less.ilog2(); self.air += WHOLE; }
             else if more != 0 && self.air >= WHOLE { self.grains[i] ^= 1 << more.trailing_zeros(); self.air -= WHOLE; }
@@ -175,6 +179,14 @@ impl Clouds {
         self.load[i] += holds as u8;
         self.air += whole - holds;
         self.came += whole;
+    }
+    /// Warm air from a fire as hot as this, 1 for a tile of burning wood. It widens on its way up.
+    fn heats(&mut self, x: f32, y: f32, hot: f32) {
+        if self.grains.is_empty() || !(hot > 0. && hot.is_finite()) { return; }
+        for k in 0..9 {
+            let i = self.over(x + (k % 3 - 1) as f32 * PUFF, y + (k / 3 - 1) as f32 * PUFF);
+            self.warm[i] = self.warm[i].saturating_add((hot * WARMS) as u8);
+        }
     }
     pub fn charge_at(&self, x: f32, y: f32) -> u8 { self.charge.get(self.over(x, y)).copied().unwrap_or(0) }
     pub(crate) fn waits(&self) -> f32 { self.waits }
@@ -239,7 +251,10 @@ impl World {
         if self.sky.on && self.clouds.asked != self.sky.fixed { self.clouds_lay(); }
         self.clouds.step(self.clouds_asked());
         if !self.sky.on { return; }
-        if self.sim.beat.is_multiple_of(SUMS) { self.clouds.shed = self.clouds.over_land(); }
+        if self.sim.beat.is_multiple_of(SUMS) {
+            self.clouds.shed = self.clouds.over_land();
+            for f in self.fires.iter().filter(|f| self.sky.over((f.y * self.floor.w + f.x) as usize)) { self.clouds.heats(f.x as f32 + 0.5, f.y as f32 + 0.5, f.heat); }
+        }
         // Walking out of a shower takes a moment.
         let (rain, snow) = self.showers();
         let s = &mut self.sky;
@@ -323,6 +338,21 @@ mod tests {
         c.audit().unwrap();
         run(&mut c, FINE, 10);
         assert!(c.fell > 0, "a full cloud holds it all");
+    }
+    #[test]
+    fn a_great_fire_parts_the_cloud_over_it_and_a_small_one_does_not() {
+        // The wind carries them over it, so what it parted lies to the lee.
+        let grains = |tiles: usize| {
+            let mut c = sky(Asks { cover: 1., ..FINE });
+            for k in 0..60 * 40 {
+                if k % SUMS == 0 { for t in 0..tiles { c.heats(30.5 + (t % 3) as f32, 50.5 + (t / 3) as f32, 1.); } }
+                c.step(Asks { cover: 1., ..FINE });
+            }
+            c.audit().unwrap();
+            (4..12).map(|k| c.grains[c.over(30.5 + k as f32 * PUFF, 50.5)].count_ones()).sum::<u32>()
+        };
+        let (none, small, great) = (grains(0), grains(1), grains(9));
+        assert!(none > 20 && small == none && great * 3 < none, "{none} without a fire, {small} over a small one, {great} over a great one");
     }
     /// A sky without a cloud over it leaves a spot dry, however hard it rains elsewhere.
     #[test]

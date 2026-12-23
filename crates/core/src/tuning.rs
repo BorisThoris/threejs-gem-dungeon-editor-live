@@ -1229,6 +1229,11 @@ pub mod clouds {
     /// Steps between two sums of what falls on the land, and how fast a shower begins round somebody, a second.
     pub const SUMS: u32 = 30;
     pub const EASES: f32 = 1.2;
+    /// What a tile that burns adds to the warmth of the air over it at each of those sums; how warm a column has to be for its cloud to
+    /// go, a grain at a look; and what it loses at a look.
+    pub const WARMS: f32 = 6.;
+    pub const PARTS: u8 = 60;
+    pub const COOLS: u8 = 6;
     /// Less than this is none.
     pub const DROP: f32 = 0.004;
     /// Columns looked at in a step. All of them take four seconds.
