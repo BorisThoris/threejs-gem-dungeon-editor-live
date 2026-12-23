@@ -55,7 +55,8 @@ pub struct Renderer {
     title: Option<(Floor, Vec<(f32, f32)>)>, on_title: bool, bytes: Vec<u8>, /// How far the eyes have got used to lamplight.
     used: f32, map_version: Option<u32>, draws: u32, count: u32, cpu_ms: f32, /// What the inspector has bodies and pools coloured by.
     pub lens: Lens,
-    grass: grass::Grass,
+    grass: grass::Grass, /// Whether this frame has a sky: then the picture is put together by the longer of the two.
+    under_sky: bool,
 }
 
 fn scale_for(w: u32, h: u32) -> u32 { ((w as f32 / 640.).min(h as f32 / 360.)).round().max(1.) as u32 }
@@ -107,7 +108,7 @@ impl Renderer {
         let mut r = Renderer {
             gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, atlas, level: Level::default(), marks: Default::default(), haze: Default::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), pools: Pools::default(),
             ether, hands: Hands::default(), cam: Camera::default(), grade: look::grade(Biome::Stone), time: 0., title: None, on_title: false,
-            bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., lens: Default::default(), grass: Default::default(),
+            bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., lens: Default::default(), grass: Default::default(), under_sky: false,
         };
         r.offscreen();
         r
@@ -231,6 +232,7 @@ impl Renderer {
         let g = &self.grade;
         let [wind, fall, soak] = grass::weather(world, self.lens, settings.calm, settings.flashes);
         let up = floor.is_land().then(|| sky::day(world.map_or(10., |w| w.hour()), world.map_or(0.25, |w| w.sky.cloud)));
+        self.under_sky = up.is_some();
         let day = up.unwrap_or_default();
         let gloom = world.map_or(0., |w| ((w.player.gloom_until - w.time) * 0.5).clamp(0., 1.));
         let last = world.map_or(0., |w| if w.player.lives == 1 { 0.32 + 0.16 * (time * 4.2).sin() } else { 0. });
@@ -323,7 +325,7 @@ impl Renderer {
             });
             p.set_bind_group(0, &g.common, &[]);
             p.set_bind_group(1, &t.to_compose, &[]);
-            p.set_pipeline(&g.pipes.compose);
+            p.set_pipeline(if self.under_sky { g.compose_above() } else { &g.pipes.compose });
             p.draw(0..3 * 2, 0..1);
             draws += 1;
             if n[2] > 0 { p.set_pipeline(&g.pipes.fx); p.set_vertex_buffer(0, g.instances.slice(at[1]..at[2])); p.draw(0..6, 0..n[2]); draws += 1; }
@@ -392,10 +394,12 @@ impl Renderer {
 
 #[cfg(test)]
 mod tests {
-    /// WebGL2 gets these shaders as GLSL ES 3.00, so every one of them has to survive the translation.
-    #[test]
-    fn shaders_translate_to_webgl2() {
+    use std::collections::HashMap;
+
+    /// Every entry point as WebGL2 gets it, in GLSL ES 3.00: `(shader, entry point, text)`. Whatever does not survive that ends the test.
+    fn translated() -> Vec<(&'static str, String, String)> {
         use naga::back::glsl;
+        let mut all = vec![];
         for (name, source) in crate::gpu::SHADERS.into_iter().chain(crate::ether::SHADERS) {
             let module = naga::front::wgsl::parse_str(source).unwrap_or_else(|e| panic!("{name}: {}", e.emit_to_string(source)));
             let info = naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty()).validate(&module).unwrap_or_else(|e| panic!("{name}: {e:?}"));
@@ -405,8 +409,63 @@ mod tests {
                 let mut out = String::new();
                 let mut w = glsl::Writer::new(&mut out, &module, &info, &options, &pipeline, naga::proc::BoundsCheckPolicies::default()).unwrap_or_else(|e| panic!("{name}/{}: {e}", entry.name));
                 w.write().unwrap_or_else(|e| panic!("{name}/{}: {e}", entry.name));
-                assert!(out.starts_with("#version 300 es"));
+                all.push((name, entry.name.clone(), out));
             }
         }
+        all
+    }
+
+    /// How many words and signs a program has once each function is written out wherever it is called, which is what Direct3D's compiler does.
+    fn written_out(glsl: &str) -> usize {
+        let mut functions: HashMap<&str, Vec<&str>> = HashMap::new();
+        let mut open = None;
+        for line in glsl.lines() {
+            match open {
+                None if line.ends_with(") {") => open = line.split('(').next().and_then(|l| l.split_whitespace().last()),
+                Some(_) if line == "}" => open = None,
+                Some(f) => words(line, functions.entry(f).or_default()),
+                None => {}
+            }
+        }
+        fn size<'a>(f: &'a str, all: &HashMap<&'a str, Vec<&'a str>>, known: &mut HashMap<&'a str, usize>) -> usize {
+            if let Some(n) = known.get(f) { return *n; }
+            let own = &all[f];
+            let n = own.len() + own.windows(2).filter(|w| w[1] == "(" && all.contains_key(w[0])).map(|w| size(w[0], all, known)).sum::<usize>();
+            known.insert(f, n);
+            n
+        }
+        size("main", &functions, &mut HashMap::new())
+    }
+    fn words<'a>(line: &'a str, to: &mut Vec<&'a str>) {
+        let mut rest = line.trim_start();
+        while let Some(c) = rest.chars().next() {
+            let n = if c.is_alphanumeric() || c == '_' { rest.find(|c: char| !c.is_alphanumeric() && c != '_').unwrap_or(rest.len()) } else { c.len_utf8() };
+            to.push(&rest[..n]);
+            rest = rest[n..].trim_start();
+        }
+    }
+
+    /// WebGL2 gets these shaders as GLSL ES 3.00, so every one of them has to survive the translation.
+    #[test]
+    fn shaders_translate_to_webgl2() { for (_, _, text) in translated() { assert!(text.starts_with("#version 300 es")); } }
+
+    #[test]
+    fn a_function_counts_wherever_it_is_called() {
+        let once = "float f(float x) {\n    return x * 2.0;\n}\nvoid main() {\n    a = f(1.0);\n}\n";
+        let twice = "float f(float x) {\n    return x * 2.0;\n}\nvoid main() {\n    a = f(1.0);\n    a = f(1.0);\n}\n";
+        assert_eq!((written_out(once), written_out(twice)), (16, 32));
+    }
+
+    /// In the browser on Windows a program takes Direct3D the longer to make the more there is of it written out; how long its text is
+    /// says little. Measured on 23 December 2026 on a 9950X3D with WebGL2: under 8 000 no more than 0.4 s, 30 000 about 2.5 s, 48 000 some 4 to 10 s
+    /// and 61 000 up to 18 s, and nobody sees a picture before that. Whoever comes over the limit calls what is long from one
+    /// place instead of two, or gives it a shader of its own that is made when it is first wanted (`Gpu::compose_above`).
+    #[test]
+    fn no_shader_takes_direct3d_long() {
+        const LIMIT: usize = 10_000;
+        // Those that were over it already, as big as they were. They may shrink.
+        let known = |name: &str, entry: &str| match (name, entry) { ("level", "fs") => 55_000, ("ether pour", "vs") => 41_000, ("compose above", "fs") => 31_000, _ => LIMIT };
+        let over: Vec<String> = translated().iter().map(|(name, entry, text)| (name, entry, written_out(text))).filter(|(name, entry, n)| *n > known(name, entry)).map(|(name, entry, n)| format!("{name}/{entry}: {n}, no more than {} allowed", known(name, entry))).collect();
+        assert!(over.is_empty(), "Too much for Direct3D, see above this test:\n{}", over.join("\n"));
     }
 }
