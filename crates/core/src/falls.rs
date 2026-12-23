@@ -68,6 +68,9 @@ impl World {
     /// Whether something on the ground there is within the player's reach up and down.
     pub(crate) fn level_with(&self, x: f32, y: f32) -> bool { !self.floor.tall || (self.floor.ground_at(x, y) - self.player.z).abs() < REACH_UP }
 
+    /// Whether a creature stands on the very ground there.
+    pub(crate) fn mob_treads(&self, m: &Mob, x: f32, y: f32) -> bool { !self.floor.tall || (m.z - self.floor.ground_at(x, y)).abs() < 0.3 }
+
     /// By how many tiles less one seems to have fallen, for what one lands on.
     pub(crate) fn soft_at(&self, x: f32, y: f32) -> f32 {
         let wet = if self.wades(x, y) { WATER_TAKES } else { self.pools.at(x, y).map_or(0., |(_, deep)| deep.min(1.) * POOL_TAKES) };
