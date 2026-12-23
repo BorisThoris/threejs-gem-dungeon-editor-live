@@ -110,9 +110,9 @@ impl World {
         let of = if owed > 0 { format!(" ({owed} of it owed)") } else { String::new() };
         match self.door_terms() {
             Terms::Pays => (format!("Pay {toll}{of} and go down"), true),
-            Terms::Short { by, left } => (format!("The door asks {toll}{of}. You are {by} short, with {left} left on this floor"), false),
+            Terms::Short { by, left } => (format!("The door asks {toll} gems{of}. You are {by} short, with {left} left on this floor"), false),
             Terms::Owes(by) => {
-                let gives = if gems > 0 { format!("Give the {gems} you have and go down owing {by}") } else { format!("Go down owing {by}") };
+                let gives = if gems > 0 { format!("Give the {gems} you have, go down and owe {by}") } else { format!("Go down and owe {by}") };
                 (format!("{gives}. {}", if self.depth < FLOORS { "The next door will ask for it, and the floor there will know" } else { "It comes off what you carry out" }), true)
             }
         }
@@ -130,7 +130,7 @@ impl World {
         if owed == 0 || self.floor.toll == 0 { return; }
         self.toll += owed;
         self.alarm = (self.alarm + owed as f32 * OWED_ROUSES).min(crate::tuning::ALARM_MAX);
-        self.say(format!("What you owe came down ahead of you. The door here asks {}.", self.toll));
+        self.say(format!("What you owe came down ahead of you. The door here asks {} gems.", self.toll));
     }
     /// Out in the light, it is paid.
     pub(crate) fn slate_settles(&mut self) {
@@ -143,10 +143,10 @@ impl World {
         let gems = self.player.gems;
         (match p {
             Powder::Sells => format!("Another bomb, from under the counter ({BOMB_PRICE} gems)"),
-            Powder::Lies => "He gives nothing on the slate while there is a bomb lying loose on this floor".into(),
+            Powder::Lies => "He lets nobody owe him while there is a bomb lying loose on this floor".into(),
             Powder::Waits(by) => format!("He has another bomb, for {BOMB_PRICE} gems. You are {by} short, and there are more on this floor"),
-            Powder::Trusts(by) if gems > 0 => format!("A bomb for the Keeper: the {gems} you have, and {by} on the slate. The floor will hear of it"),
-            Powder::Trusts(by) => format!("A bomb for the Keeper, {by} on the slate. The floor will hear of it"),
+            Powder::Trusts(by) if gems > 0 => format!("A bomb for the Keeper: the {gems} you have, and you owe {by}. The floor will hear of it"),
+            Powder::Trusts(by) => format!("A bomb for the Keeper, and you owe {by}. The floor will hear of it"),
         }, p.ready())
     }
     pub(crate) fn powder_sold(&mut self) {
