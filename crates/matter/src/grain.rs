@@ -150,7 +150,11 @@ pub fn blueprint(f: Figure) -> Blueprint {
     let flame = (0..parts as u16).map(|p| (slots.iter().filter(fire).filter(|s| s.part == p).count(), p)).max_by_key(|&(n, p)| (n, std::cmp::Reverse(p))).filter(|b| b.0 > 0).map(|(n, p)| (p, slots.iter().filter(fire).filter(|s| s.part == p).fold(V::default(), |a, s| a + s.at) * (1. / n as f32)));
     let wide = spots.iter().fold((0f32, 0f32), |a, p| (a.0.max(p.1.abs()), a.1.max(p.2)));
     let near = neighbours(&spots, &plate, gap);
-    Blueprint { plan: Plan { slots, parts, size: (wide.0 * 2. * k, wide.1 * k), grain, flame, near }, rest }
+    let turned: Vec<crate::R> = m.prims.iter().flat_map(|p| std::iter::repeat_n(p.r, parts_of(&p.shape))).collect();
+    let faces: Vec<V> = slots.iter().map(|s| turned[s.part as usize].go(s.normal)).collect();
+    let layer: Vec<Option<u16>> = slots.iter().zip(&plate).map(|(s, w)| (!s.core).then_some(*w)).collect();
+    let thin = crate::thin::thin(&spots, &faces, &layer, gap);
+    Blueprint { plan: Plan { slots, parts, size: (wide.0 * 2. * k, wide.1 * k), grain, flame, near, thin }, rest }
 }
 
 /// Stone all the way through: broken, it shows more of itself and not that it was a shell.

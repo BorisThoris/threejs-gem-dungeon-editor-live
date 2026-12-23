@@ -17,6 +17,7 @@ pub mod guns;
 pub mod hands;
 pub mod husk;
 pub mod looks;
+pub mod thin;
 pub mod palette;
 pub mod props;
 pub mod rig;
@@ -88,6 +89,8 @@ pub struct Plan {
     /// Neighbours on the surface and under it, for heat and for holding together: both name each other, `NONE` fills up the rest.
     /// Following them gets from any slot to any other.
     pub near: Vec<[u16; 6]>,
+    /// Which of them are drawn from afar: see `thin`.
+    pub thin: Vec<u8>,
 }
 pub const NONE: u16 = u16::MAX;
 

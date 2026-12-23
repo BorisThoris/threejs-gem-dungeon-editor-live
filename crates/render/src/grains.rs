@@ -88,7 +88,7 @@ pub struct Grains {
 }
 
 fn whim(i: usize) -> f32 { ((i as u32).wrapping_mul(0x9e37_79b1) >> 16) as f32 / 65536. }
-/// 0 is kept however far it is, 1 up to the middle distance, 2 and 3 only near. Even along any row of slots.
+/// Of loose grains, 0 is kept however far it is, 1 up to the middle distance, 2 and 3 only near. For bodies see `gem_matter::thin`.
 fn rank(i: usize) -> u32 { (i as u32).wrapping_mul(0x9e37_79b1) >> 30 }
 fn gloss(s: Stuff) -> u8 { s.row().gloss }
 /// The half of a doorway's stones that stands inside the passage, a tile from its middle, lies in the plane of the walls
@@ -175,10 +175,10 @@ impl Grains {
         let k = f as usize;
         if self.figs.len() <= k { self.figs.resize_with(Figure::ALL.len().max(k + 1), || None); }
         if self.figs[k].is_none() {
-            let slots = &plan(f).slots;
+            let (slots, thin) = (&plan(f).slots, &plan(f).thin);
             let mut order: Vec<u32> = (0..slots.len() as u32).collect();
             // Past the last of them is what is never drawn.
-            let rank = |i: u32| if buried(f, &slots[i as usize]) { 5 } else if slots[i as usize].core { 4 } else { rank(i as usize) };
+            let rank = |i: u32| if buried(f, &slots[i as usize]) { 5 } else if slots[i as usize].core { 4 } else { thin[i as usize] as u32 };
             order.sort_by_key(|&i| rank(i));
             let at = self.slots.len() as u32;
             let mut to = vec![0; slots.len()];
@@ -380,7 +380,7 @@ impl Grains {
             let open = it.flags & HOLES != 0 && fig.all > fig.n[2];
             let level = if open { 3 } else { level };
             let (at, n) = (fig.at, if open { fig.all } else { fig.n[level.min(2) as usize] });
-            let side = plan(f).grain * gem_matter::COVER * match level { 0 => 2., 1 => 1.42, _ => 1. };
+            let side = plan(f).grain * gem_matter::COVER * gem_matter::thin::WIDER[level.min(2) as usize];
             let b = |v: f32| v.to_bits();
             self.heads.extend([
                 [total, at, it.parts.0, it.skin],
