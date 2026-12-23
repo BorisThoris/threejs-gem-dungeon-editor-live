@@ -36,6 +36,8 @@ struct Mid { @builtin(position) clip: vec4f, @location(0) uv: vec2f, @location(1
         let half_ = normalize(to + vec3f(0.0, 0.0, 1.0));
         l += g.hand_color[k].rgb * (max((dot(n, to) + 0.3) / 1.3, 0.0) + pow(max(dot(n, half_), 0.0), 24.0) * 0.5);
     }
+    // Out of doors the day is on it too, from over the shoulder.
+    if (g.sun.w > 0.5) { l += (mix(g.fair[BOUNCE].rgb, g.fair[SHADE].rgb, clamp(0.5 + 0.5 * n.y, 0.0, 1.0)) + g.sunlight.rgb * max(dot(n, vec3f(0.48, 0.64, 0.6)), 0.0) * 0.6) * g.air.z; }
     let lit = c.rgb * band(l, bayer(vec2i(floor(m.uv)))) + c.rgb * aux.a * m.extra.z * 5.0 + vec3f(m.extra.y) + flame * step(0.55, fire) * 0.6;
     return vec4f(lit / g.out_.y, 1.0);
 }

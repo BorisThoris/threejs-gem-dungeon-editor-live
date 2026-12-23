@@ -68,9 +68,10 @@ pub fn light(f: &mut Floor) {
             let old = f.things.iter().position(|t| t.room == r && t.kind == Brazier && way.far(f, t.x, t.y).is_some());
             if let Some(i) = old { f.things[i].on = true; continue; }
             let m = &f.rooms[r];
-            let at = (m.y..m.y + m.h).flat_map(|y| (m.x..m.x + m.w).map(move |x| (x, y))).filter(|p| fits(f, p.0, p.1, r))
-                .filter_map(|p| Some((way.far(f, p.0 as f32 + 0.5, p.1 as f32 + 0.5)?, p))).max_by(|a, b| a.0.total_cmp(&b.0));
-            if let Some((_, (x, y))) = at { f.add_thing(Brazier, x as f32 + 0.5, y as f32 + 0.5, r).on = true; }
+            let mut at: Vec<(f32, (i32, i32))> = (m.y..m.y + m.h).flat_map(|y| (m.x..m.x + m.w).map(move |x| (x, y))).filter(|p| f.room_of(p.0 as f32, p.1 as f32) == r as i32)
+                .filter_map(|p| Some((way.far(f, p.0 as f32 + 0.5, p.1 as f32 + 0.5)?, p))).collect();
+            at.sort_by(|a, b| b.0.total_cmp(&a.0));
+            if let Some((_, (x, y))) = at.into_iter().find(|(_, p)| fits(f, p.0, p.1, r)) { f.add_thing(Brazier, x as f32 + 0.5, y as f32 + 0.5, r).on = true; }
         }
     }
 }
