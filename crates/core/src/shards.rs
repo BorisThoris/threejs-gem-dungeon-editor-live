@@ -269,8 +269,7 @@ impl World {
             self.sent(f, b, &parts, frame, &heap, push, 0);
         }
         if !hangs(f) && let Some((h, mid, reach, to)) = weakest(p, b, &at) {
-            let to = if crate::green::grown(f) { self.tree_goes((at[0].0, at[0].1), push, to) } else { (to + push * 0.12).norm() };
-            fell += self.topple(f, b, &parts, frame, (h, mid, reach), to, 0.);
+            fell += self.topple(f, b, &parts, frame, (h, mid, reach), (to + push * 0.12).norm(), 0.);
         }
         self.sim.pose = parts;
         fell as f32 > had as f32 * 0.25
