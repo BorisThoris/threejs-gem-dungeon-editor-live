@@ -74,8 +74,8 @@ fn into(f: &Floor, dam: &[f32], i: usize, z: f32) -> Option<(Spot, f32)> {
     if sky && f.ceil[i] < SKY && z >= f.ceil[i] { return Some(((i, true), f.over[i])); }
     dam[i].is_finite().then(|| ((i, false), f.ground[i] + dam[i]))
 }
-/// What takes whatever comes: standing water, and beyond the edge.
-fn drinks(f: &Floor, i: usize) -> bool { f.tiles[i] == Tile::Water || f.tiles[i] == Tile::Void }
+/// What takes whatever comes: standing water, and beyond the edge of the land. Below, there is only rock behind a wall.
+fn drinks(f: &Floor, i: usize) -> bool { f.tiles[i] == Tile::Water || f.tiles[i] == Tile::Void && f.is_land() }
 
 /// The way water goes from a spring. `dam`: how much higher a tile is than its ground, for what is on it.
 pub fn course(f: &Floor, s: &Spring, dam: &[f32]) -> Vec<Reach> {

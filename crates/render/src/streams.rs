@@ -15,7 +15,7 @@ use wgpu::*;
 /// One piece for `stream.wgsl`, which says what each kind makes of these.
 #[derive(Clone, Copy, Pod, Zeroable, Debug)]
 #[repr(C)]
-pub struct Skin { at: [f32; 4], z: [f32; 4], drop: [f32; 4], flow: [[i8; 2]; 4], foam: [u8; 4], meta: [u8; 4] }
+pub struct Skin { at: [f32; 4], z: [f32; 4], drop: [f32; 4], flow: [[i8; 2]; 4], foam: [u8; 4], meta: [u8; 4], slick: [u8; 4] }
 const TOP: f32 = 0.;
 const FALL: f32 = 1.;
 const SOAK: f32 = 2.;
@@ -33,9 +33,11 @@ const ROUND_US: [(i32, i32); 8] = [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (
 fn place(f: &Floor, r: &Reach) -> (i32, i32) { (r.at as i32 % f.w, r.at as i32 / f.w) }
 
 /// The top of the water on one tile.
-fn top(f: &Floor, near: &dyn Fn(i32, i32, f32) -> Option<Reach>, falls: &[Fall], r: &Reach, adrift: ([u8; 3], f32)) -> Skin {
+fn top(f: &Floor, near: &dyn Fn(i32, i32, f32) -> Option<Reach>, falls: &[Fall], r: &Reach, load: &dyn Fn(i32, i32, f32) -> ([u8; 3], f32)) -> Skin {
     let (x, y) = place(f, r);
-    let (mut z, mut flow, mut foam) = ([r.z; 4], [[0i8; 2]; 4], [0u8; 4]);
+    let (mut z, mut flow, mut foam, mut slick) = ([r.z; 4], [[0i8; 2]; 4], [0u8; 4], [0u8; 4]);
+    // The colour is that of the most there is here or beside it, and how much there is runs from corner to corner.
+    let rgb = [(0, 0)].iter().chain(&ROUND_US).map(|d| load(x + d.0, y + d.1, r.z)).fold(([0; 3], 0.), |a, b| if b.1 > a.1 { b } else { a }).0;
     for (k, (cx, cy)) in [(0, 0), (1, 0), (0, 1), (1, 1)].into_iter().enumerate() {
         // Whatever water meets in this corner, but for what lies at the other end of a fall.
         let (mut n, mut h, mut v, mut rush) = (0., 0., (0., 0.), 0f32);
@@ -45,6 +47,7 @@ fn top(f: &Floor, near: &dyn Fn(i32, i32, f32) -> Option<Reach>, falls: &[Fall],
             rush = rush.max(if o.pool { 0. } else { (o.speed - 1.) * 0.32 });
         }
         z[k] = h / f32::max(n, 1.);
+        slick[k] = ([(cx - 1, cy - 1), (cx, cy - 1), (cx - 1, cy), (cx, cy)].iter().map(|d| load(x + d.0, y + d.1, r.z).1).sum::<f32>() / 2. * 255.).clamp(0., 255.) as u8;
         let c = |v: f32| (v / f32::max(n, 1.) / FAST * 127.).clamp(-127., 127.) as i8;
         flow[k] = [c(v.0), c(v.1)];
         let (px, py) = ((x + cx) as f32, (y + cy) as f32);
@@ -72,7 +75,7 @@ fn top(f: &Floor, near: &dyn Fn(i32, i32, f32) -> Option<Reach>, falls: &[Fall],
         let mid = mates.iter().fold((0., 0.), |a, m| (a.0 + m.0 / n, a.1 + m.1 / n));
         [mid.0, mid.1, if l.dir.0 == 0. { n * 0.5 } else { -n * 0.5 }, l.drop()]
     });
-    Skin { at: [x as f32, y as f32, TOP, u32::from_be_bytes([0, adrift.0[0], adrift.0[1], adrift.0[2]]) as f32], z, drop, flow, foam, meta: [dry, ((r.z - r.bed) * 200.).clamp(0., 255.) as u8, r.pool as u8, (adrift.1 * 255.).clamp(0., 255.) as u8] }
+    Skin { at: [x as f32, y as f32, TOP, u32::from_be_bytes([0, rgb[0], rgb[1], rgb[2]]) as f32], z, drop, flow, foam, meta: [dry, ((r.z - r.bed) * 200.).clamp(0., 255.) as u8, r.pool as u8, slick.iter().any(|s| *s > 0) as u8], slick }
 }
 
 fn build(w: &World) -> [Vec<Skin>; 3] {
@@ -81,13 +84,16 @@ fn build(w: &World) -> [Vec<Skin>; 3] {
     for (k, r) in s.reaches.iter().enumerate() { by.entry(r.at).or_default().push(k); }
     let near = |x: i32, y: i32, z: f32| by.get(&((y * f.w + x) as u32))?.iter().map(|k| s.reaches[*k]).find(|o| (o.z - z).abs() < FALLS);
     // What most of what is adrift there looks like, and how thick it lies.
-    let adrift = |k: usize| s.adrift.iter().filter(|a| a.on as usize == k).max_by(|a, b| a.much.total_cmp(&b.much)).and_then(|a| Some((a.stuff.row().flow?.rgb, a.much / 3.))).unwrap_or_default();
-    let tops = s.reaches.iter().enumerate().map(|(k, r)| top(f, &near, &s.falls, r, adrift(k))).collect();
+    let load = |x: i32, y: i32, z: f32| {
+        let here = |k: u32| { let o = &s.reaches[k as usize]; place(f, o) == (x, y) && (o.z - z).abs() < FALLS };
+        s.adrift.iter().filter(|a| here(a.on)).max_by(|a, b| a.much.total_cmp(&b.much)).and_then(|a| Some((a.stuff.row().flow?.rgb, a.much / 3.))).unwrap_or_default()
+    };
+    let tops = s.reaches.iter().map(|r| top(f, &near, &s.falls, r, &load)).collect();
     let (mut falls, mut soaked) = (vec![], vec![]);
     for l in &s.falls {
         let beside = |k: f32| s.falls.iter().any(|o| (o.x - l.x - l.dir.1 * k).hypot(o.y - l.y + l.dir.0 * k) < 0.1 && (o.lip - l.lip).abs() < 0.3) as u8;
         // The body of it, and in front of that what has come loose.
-        for layer in 0..2u8 { falls.push(Skin { at: [l.x, l.y, FALL, layer as f32], z: [l.lip, l.foot, l.throw, 0.5], drop: [l.dir.0, l.dir.1, (2. * l.drop() / 9.).sqrt().max(0.3), 0.], flow: [[0; 2]; 4], foam: [0; 4], meta: [beside(1.) | beside(-1.) << 1, 0, 0, 0] }); }
+        for layer in 0..2u8 { falls.push(Skin { at: [l.x, l.y, FALL, layer as f32], z: [l.lip, l.foot, l.throw, 0.5], drop: [l.dir.0, l.dir.1, (2. * l.drop() / 9.).sqrt().max(0.3), 0.], flow: [[0; 2]; 4], foam: [0; 4], meta: [beside(1.) | beside(-1.) << 1, 0, 0, 0], slick: [0; 4] }); }
         // The rock it comes down beside, as far as the spray gets, where there is rock.
         for k in -2..=2i32 {
             let (x, y) = (l.x - l.dir.0 * 0.5 + l.dir.1 * k as f32, l.y - l.dir.1 * 0.5 - l.dir.0 * k as f32);
@@ -100,7 +106,7 @@ fn build(w: &World) -> [Vec<Skin>; 3] {
             if b <= a { continue; }
             // Where the edge is, a hair in front of the stone.
             let (px, py) = (x + l.dir.0 * 0.504, y + l.dir.1 * 0.504);
-            soaked.push(Skin { at: [px, py, SOAK, 0.], z: [b, a, l.lip, l.foot], drop: [l.dir.0, l.dir.1, k as f32, 0.], flow: [[0; 2]; 4], foam: [0; 4], meta: [0; 4] });
+            soaked.push(Skin { at: [px, py, SOAK, 0.], z: [b, a, l.lip, l.foot], drop: [l.dir.0, l.dir.1, k as f32, 0.], flow: [[0; 2]; 4], foam: [0; 4], meta: [0; 4], slick: [0; 4] });
         }
     }
     [soaked, tops, falls]

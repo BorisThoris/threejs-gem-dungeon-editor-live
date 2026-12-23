@@ -5,12 +5,13 @@ struct In {
     @location(2) drop: vec4f, // 0: where water comes down in this pool, half as wide as that is (below 0: from north to south), from how high. 1, 2: which way it faces; seconds it falls, or how far to the side
     @location(3) flow_a: vec4f, @location(4) flow_b: vec4f, // which way it runs at the corners, in quarters of 16 tiles a second
     @location(5) foam: vec4f, // how white it is there
-    @location(6) meta_: vec4u, // 0: which neighbours are dry; depth * 200; 1 in a pool; how thick what is adrift there lies, of 255. 1: bit 0 and 1, goes on to that side
+    @location(6) meta_: vec4u, // 0: which neighbours are dry; depth * 200; 1 in a pool; 1 if anything is adrift there. 1: bit 0 and 1, goes on to that side
+    @location(7) slick: vec4f, // how thick what is adrift lies at the corners
 }
 struct Mid {
     @builtin(position) clip: vec4f, @location(0) at: vec3f, @location(1) uv: vec2f,
     @location(2) @interpolate(flat, either) kind: vec4f, @location(3) @interpolate(flat, either) z: vec4f, @location(4) @interpolate(flat, either) drop: vec4f,
-    @location(5) @interpolate(flat, either) flow_a: vec4f, @location(6) @interpolate(flat, either) flow_b: vec4f, @location(7) @interpolate(flat, either) foam: vec4f, @location(8) @interpolate(flat, either) meta_: vec4u,
+    @location(5) @interpolate(flat, either) flow_a: vec4f, @location(6) @interpolate(flat, either) flow_b: vec4f, @location(7) @interpolate(flat, either) foam: vec4f, @location(8) @interpolate(flat, either) meta_: vec4u, @location(9) @interpolate(flat, either) slick: vec4f,
 }
 struct Surface { @location(0) color: vec4f, @location(1) shape: vec4f }
 const FAST: f32 = 4.0;
@@ -32,7 +33,7 @@ const FINE: f32 = 24.0; // grains to a tile, as on the floor
             o.uv = vec2f(c.x, t);
         } else { at = vec3f(v.at.xy + side * (c.x - 0.5), mix(v.z.x, v.z.y, c.y)); }
     }
-    o.clip = place(at); o.at = at; o.kind = v.at; o.z = v.z; o.drop = v.drop; o.flow_a = v.flow_a; o.flow_b = v.flow_b; o.foam = v.foam; o.meta_ = v.meta_;
+    o.clip = place(at); o.at = at; o.kind = v.at; o.z = v.z; o.drop = v.drop; o.flow_a = v.flow_a; o.flow_b = v.flow_b; o.foam = v.foam; o.meta_ = v.meta_; o.slick = v.slick;
     return o;
 }
 
@@ -79,7 +80,8 @@ const FINE: f32 = 24.0; // grains to a tile, as on the floor
     // Something else in it: in patches, drawn out as the water goes.
     var slick = 0.0;
     if (m.meta_.w > 0u) {
-        slick = step(1.0 - 0.75 * f32(m.meta_.w) / 255.0, run + 0.22 * noise(q * 4.0 - v * time * 0.5));
+        let much = mix(mix(m.slick.x, m.slick.y, u.x), mix(m.slick.z, m.slick.w, u.x), u.y);
+        slick = step(1.02 - 0.75 * much, run + 0.3 * noise(q * 4.0 - v * time * 0.5));
         let c = u32(m.kind.w);
         let own = pow(vec3f(f32(c >> 16u), f32((c >> 8u) & 255u), f32(c & 255u)) / 255.0, vec3f(2.2));
         color = mix(color, own * (0.75 + 0.5 * step(2.5, tone)), slick * 0.85);

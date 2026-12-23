@@ -194,7 +194,7 @@ impl Gpu {
         // What is only made darker: both pictures take the same sum, which WebGL2 insists on, and the shape is multiplied by 1.
         let darken = BlendComponent { src_factor: BlendFactor::Dst, dst_factor: BlendFactor::Zero, operation: BlendOperation::Add };
         let darker = |format| Some(ColorTargetState { format, blend: Some(BlendState { color: darken, alpha: darken }), write_mask: ColorWrites::ALL });
-        const SKIN: [VertexAttribute; 7] = vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Snorm8x4, 4 => Snorm8x4, 5 => Unorm8x4, 6 => Uint8x4];
+        const SKIN: [VertexAttribute; 8] = vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Snorm8x4, 4 => Snorm8x4, 5 => Unorm8x4, 6 => Uint8x4, 7 => Unorm8x4];
         let pipes = Pipes { body,
             stream: pipe("stream", &m[12], "fs", &[inst(size_of::<Skin>(), &SKIN)], &gbuffer, depth(true, CompareFunction::LessEqual)),
             soak: pipe("soak", &m[12], "soak", &[inst(size_of::<Skin>(), &SKIN)], &[darker(TextureFormat::Rgba8UnormSrgb), darker(TextureFormat::Rgba8Unorm)], depth(false, CompareFunction::LessEqual)),
