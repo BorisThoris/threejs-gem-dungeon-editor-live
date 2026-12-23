@@ -63,7 +63,7 @@ fn gases(under: vec3f, px: vec2i, way: vec3f, away: f32) -> vec3f {
     sum *= end / 8.0 * g.air.x;
     let all = sum.x + sum.y + sum.z + sum.w;
     if (all < 0.002 && specks == 0.0) { return under; }
-    let light = min(textureLoad(t2, px, 0).rgb * g.out_.y, vec3f(1.2)) + g.amb.rgb * 0.6 + 0.02;
+    let light = min(light_at(px).rgb * g.out_.y, vec3f(1.2)) + g.amb.rgb * 0.6 + 0.02;
     let tint = (sum.x * vec3f(0.42, 0.47, 0.5) + sum.y * vec3f(0.36, 0.2, 0.09) + sum.z * vec3f(0.17, 0.045, 0.3) + sum.w * vec3f(0.2, 0.24, 0.045)) / max(all, 0.002);
     let veil = floor((1.0 - exp(-all)) * 12.0 + bayer(px)) / 12.0;
     let c = mix(under, light * tint, min(veil, 0.84));
