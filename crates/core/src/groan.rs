@@ -73,6 +73,10 @@ impl World {
             let (x, y) = ((b.tile % self.floor.w as usize) as f32 + 0.5, (b.tile / self.floor.w as usize) as f32 + 0.5);
             out.push(Strain { who: 0x5000 + f.room as u32, x, y, h: self.floor.ceil[b.tile] - 0.1, stuff: crate::tread::faced(self.floor.built_at(b.tile)), gone: b.share().clamp(0., 1.) });
         }
+        for (n, w) in self.floor.walls.of.iter().enumerate() {
+            let gone = w.strain();
+            if gone > 0. { out.push(Strain { who: 0x8000 + n as u32, x: w.x as f32 + 0.5, y: w.y as f32 + 0.5, h: 2.2, stuff: w.of, gone }); }
+        }
         for l in &self.building.leaves {
             let d = &self.floor.doors[l.door];
             let (x, y) = d.center();

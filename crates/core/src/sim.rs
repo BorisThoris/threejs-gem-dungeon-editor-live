@@ -19,7 +19,8 @@ pub struct Hidden {
     /// To the player; the Warden's own errand; the last loud thing that was not the player; the nest; and a spare for sound.
     pub to_player: Field, pub to_target: Field, pub to_lure: Field, pub to_nest: Field, pub ear: Field,
     pub player_key: (usize, u32), pub target_key: (usize, u32, bool),
-    pub noises: Vec<Noise>,
+    pub noises: Vec<Noise>, /// Until when what falls is still the same fall that has cost a heart already.
+    pub fell_on: f32,
     pub stride: f32, pub loud_at: f32, pub struck: bool, pub still: f32, pub lamp_for: f32,
     pub wards: Vec<(usize, f32)>,
     pub warden: WardenMind,
@@ -349,6 +350,7 @@ impl World {
         self.frame_step();
         self.building_step();
         self.walls_step();
+        self.walls_burn();
         self.events_step();
         self.ground_step();
         self.cages_step();
@@ -631,7 +633,7 @@ impl World {
             if mob.is_none() && thing.is_none() { if let Some((fx, fy)) = self.floor_ahead(w.reach) { self.shatter(fx, fy, crate::tuning::heat::BALL_CRACKS); } }
             if let Some(i) = mob { let cut = self.aimed(a, true); self.wound(&mut mobs[i], w.damage, a, if w.balls > 1 { 0.14 } else { 0.4 }, cut); }
             else if let Some(i) = thing { if takes_blows(self.floor.things[i].kind) { let cut = self.aimed(a, true); self.chip(i, w.damage, a, cut); } else { self.spill(i, a); } }
-            else if far < w.reach { if let Some((_, n, k)) = block.filter(|b| b.0 == far) { self.wall_harm(n, k, w.damage as f32, (dx * 0.6, dy * 0.6)); } else if let Some(m) = crate::building::meets(&self.floor, x, y, a, w.reach) { self.mar(m, (EYE_H - 0.1 + self.sim.pitch.tan() * far).clamp(0.05, 2.5), w.damage as f32); } else if let Some(i) = self.meets_door(x, y, a, w.reach) { let cut = self.aimed(a, true); self.batter(i, w.damage, a, cut); } let n = 1. + self.rng().unit() * 0.7; let (hx, hy, h) = (x + dx * (far - 0.06), y + dy * (far - 0.06), (EYE_H - 0.1 + self.sim.pitch.tan() * far).clamp(0.05, 2.5)); self.events.push(Event { kind: Ev::Puff, x: hx, y: hy, n, h, ..Default::default() }); }
+            else if far < w.reach { if let Some((_, n, k)) = block.filter(|b| b.0 == far) { self.wall_harm(n, k, w.damage as f32, f32::MAX, (dx * 0.6, dy * 0.6)); } else if let Some(m) = crate::building::meets(&self.floor, x, y, a, w.reach) { self.mar(m, (EYE_H - 0.1 + self.sim.pitch.tan() * far).clamp(0.05, 2.5), w.damage as f32); } else if let Some(i) = self.meets_door(x, y, a, w.reach) { let cut = self.aimed(a, true); self.batter(i, w.damage, a, cut); } let n = 1. + self.rng().unit() * 0.7; let (hx, hy, h) = (x + dx * (far - 0.06), y + dy * (far - 0.06), (EYE_H - 0.1 + self.sim.pitch.tan() * far).clamp(0.05, 2.5)); self.events.push(Event { kind: Ev::Puff, x: hx, y: hy, n, h, ..Default::default() }); }
         }
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
@@ -686,6 +688,13 @@ impl World {
     pub(crate) fn hurt(&mut self, by: &'static str, fx: f32, fy: f32) {
         if self.time < self.player.safe_until || self.phase != Phase::Play { return; }
         let n = self.turned_aside(power(self.cycle).min(self.player.lives), fx, fy);
+        self.lose(n, by, fx, fy);
+    }
+    /// Something heavy came down on the player. One fall is one heart, however much of it there is.
+    pub(crate) fn felled_on(&mut self, by: &'static str, fx: f32, fy: f32) {
+        if self.time < self.player.safe_until || self.time < self.sim.fell_on || self.phase != Phase::Play { return; }
+        self.sim.fell_on = self.time + crate::tuning::building::ONE_FALL;
+        let n = self.turned_aside(1.min(self.player.lives), fx, fy);
         self.lose(n, by, fx, fy);
     }
     /// The same from what iron does not stop.

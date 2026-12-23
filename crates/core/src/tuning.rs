@@ -299,6 +299,8 @@ pub mod building {
     pub const PILLAR_R: f32 = 0.42;
     /// A roof: how long it warns, what it does to whoever is there, and how far it is heard.
     pub const ROOF_WARNS: f32 = 1.5;
+    /// Seconds in which whatever comes down on the player is one fall, and costs one heart.
+    pub const ONE_FALL: f32 = 4.;
     pub const ROOF_HURTS: i32 = 6;
     pub const ROOF_HEARD: f32 = 22.;
     /// A door: what one of damage takes out of it if it were made of nothing much, what it needs to hang, and how many planks
@@ -1043,6 +1045,19 @@ pub mod masonry {
     /// Seconds a joint stands being asked too much, and between one that goes and the next.
     pub const HOLDS_ON: f32 = 1.;
     pub const CRACKS_EVERY: f32 = 0.05;
+    /// Seconds a block hangs that nothing holds, before it falls: time to get out from under it.
+    pub const HANGS: f32 = 0.9;
+    /// Seconds between one thing that a joint with too much on it lets run and the next, and how much its crack grows by then.
+    pub const TELLS: f32 = 0.2;
+    pub const GROWS: f32 = 0.06;
+    /// So much of what it bears is asked of a wall before it creaks. One with a hole in it that stands is asked less.
+    pub const GROANS: f32 = 0.6;
+    /// What cuts a block through, in what a grain of its stuff costs an edge: wood is sooner cut than broken, stone never.
+    pub const CUTS: f32 = 1.55;
+    /// How high over the ground flames eat a wall; how much of a block of what burns best goes in a second; every so many steps.
+    pub const FLAME: f32 = 2.;
+    pub const BURNS: f32 = 0.35;
+    pub const BURNS_EVERY: u32 = 15;
     /// So many pieces lie so near each other; any more there go to bits.
     pub const HEAP: usize = 2;
     pub const HEAP_R: f32 = 0.8;

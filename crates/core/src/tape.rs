@@ -407,6 +407,7 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             for k in &w.building.falls { h.n(k.thing as u64); h.f(&[k.x, k.y, k.at]); }
             h.n(w.building.rests.len() as u64);
             for k in &f.walls.of { h.i(&[k.x, k.y]); k.told(|n| h.n(n)); }
+            h.f(&[s.fell_on]);
         }),
         part("stores", &|h| for k in stores { h.u(&[k.gate, k.stuff as usize]); h.f(&[k.left, k.from.unwrap_or(-1.)]); }),
         part("secrets", &|h| {

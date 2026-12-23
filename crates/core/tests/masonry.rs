@@ -388,7 +388,66 @@ fn every_kind_of_wall_has_its_price() {
     let all: Vec<(Biome, usize)> = [Biome::Timber, Biome::Stone, Biome::Moss, Biome::Cistern, Biome::Ember, Biome::Bone].into_iter().map(|b| (b, price(b, Weapon::Sword))).collect();
     let of = |b: Biome| all.iter().find(|a| a.0 == b).unwrap().1;
     assert!(all.iter().all(|a| a.1 >= 8), "a door is quicker: {all:?}");
-    assert!(of(Biome::Timber) > of(Biome::Stone), "stone breaks before wood is cut through: {all:?}");
-    let axe = price(Biome::Stone, Weapon::Axe);
-    assert!(axe < of(Biome::Stone));
+    assert!((18..=32).contains(&of(Biome::Timber)) && of(Biome::Timber) < of(Biome::Stone), "wood is cut through before stone breaks: {all:?}");
+    for b in [Biome::Stone, Biome::Timber] {
+        let axe = price(b, Weapon::Axe);
+        assert!(axe as f32 * Weapon::Axe.info().recovery < of(b) as f32 * Weapon::Sword.info().recovery, "{b:?}: {axe} by axe");
+    }
+}
+
+/// Flames beside a wall eat it if it burns: through timber in the end, and never through stone.
+#[test]
+fn fire_goes_through_timber() {
+    let left = |biome: Biome| {
+        let mut w = World::lab_walls(5, biome, 1);
+        w.player.x = 2.5;
+        let whole = 24;
+        for n in 0..60 * 40 {
+            if n % 60 == 0 { w.lab_light(6.5, 8.5); }
+            w.player.lives = 9;
+            w.step(&Input::default());
+            if open(&w, 7, 8) { println!("{biome:?}: through after {:.0} s", n as f32 / 60.); return 0; }
+        }
+        w.floor.walls.at(7, 8).map_or(whole, |b| b.held.count_ones())
+    };
+    assert_eq!(left(Biome::Timber), 0);
+    assert!(left(Biome::Stone) > 20);
+}
+
+/// Whoever stands where a wall is about to come down is told in time, and loses one heart by it, however much of it there is.
+#[test]
+fn a_wall_says_so_before_it_drops_on_anybody() {
+    let mut w = World::lab_walls(5, Biome::Stone, 1);
+    for y in 8..=10 { w.lab_blocks_out(7, y, -1., 1.9); }
+    let (mut told, mut hit, mut signs) = (None, None, 0);
+    for _ in 0..60 * 12 {
+        // Right under it, and in no hurry.
+        (w.player.x, w.player.y) = (7.5, 9.5);
+        w.events.clear();
+        w.step(&Input::default());
+        let said = w.events.iter().filter(|e| e.kind == Ev::Groan && (e.x - 7.5).hypot(e.y - 9.5) < 1.6).count();
+        signs += said;
+        if said > 0 && told.is_none() { told = Some(w.time); }
+        if w.player.lives < 9 && hit.is_none() { hit = Some(w.time); }
+    }
+    println!("told at {told:?}, hit at {hit:?}, {signs} groans, lives {}", w.player.lives);
+    let (told, hit) = (told.unwrap(), hit.expect("it did come down"));
+    assert!(hit - told >= 0.8, "{} s", hit - told);
+    assert!(signs >= 2, "it goes on saying so");
+    assert_eq!(w.player.lives, 8, "one fall, one heart");
+}
+
+/// What somebody knocks out of a wall does not cost them a heart.
+#[test]
+fn what_you_knock_out_yourself_does_not_hurt() {
+    let mut w = World::lab_walls(5, Biome::Stone, 1);
+    for blows in 0..60 {
+        (w.player.x, w.player.y) = (6.5, if blows % 4 < 2 { 8.25 } else { 8.75 });
+        let i = Input { aim: Some(0.), attack: true, pitch: [0.5f32, 0., -0.35, -0.7][blows % 7 % 4], ..Default::default() };
+        w.step(&i);
+        for _ in 0..36 { w.step(&Input { attack: false, ..i }); }
+        assert_eq!(w.player.lives, 9, "blow {blows}: {:?}", w.fate.losses.last().map(|l| l.by.clone()));
+        if open(&w, 7, 8) { return; }
+    }
+    panic!("not through");
 }
