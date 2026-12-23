@@ -11,6 +11,7 @@ use crate::sights::bearing;
 use crate::ui::Ui;
 use crate::*;
 use gem_core::tuning::ether::ETHER_SHOT;
+use gem_core::tuning::gear::{BLOW_CHIPS, MENDS_AT};
 use gem_core::tuning::{BANDS, OIL_MAX};
 
 /// How tall the status strip is on an interface this wide. Hands and weapons should rise from its upper edge.
@@ -87,6 +88,15 @@ impl Ui {
             let whole = i < p.lives && !(self.matter.built.is_some() && i + 1 == p.lives);
             pen.icon(if whole { Icon::Heart } else { Icon::HeartEmpty }, x + i as f32 * step, y + 7. - lift);
         }
+        // Plates go under the hearts they stand in front of, in as many lengths as there are blows left in a whole suit.
+        let suit = p.gear.armour();
+        if suit > 0. {
+            let (long, blows) = ((n as f32 * step - 2.).min(76.), (1. / BLOW_CHIPS).ceil());
+            pen.rect(r(x - 1., y + 16., long + 2., 4.), INK);
+            pen.rect(r(x, y + 17., (long * suit).ceil(), 2.), STEEL[1]);
+            pen.rect(r(x, y + 17., (long * suit).ceil(), 1.), PALE);
+            for k in 1..blows as i32 { pen.rect(r((x + long * k as f32 / blows).round(), y + 17., 1., 2.), INK); }
+        }
         // The count answers when its pixels land, not when they set out; lost gems have none coming.
         let (lit, coming) = self.matter.landing();
         let hop = if s.calm { 0. } else if coming || lit > 0. { lit } else { gem_kick };
@@ -114,6 +124,13 @@ impl Ui {
         pen.nine(Nine::Well, well, WHITE);
         pen.sprite_in(self.art.weapon(p.weapon), well.inset(2.), if recovering(w, false) > 0. { [150, 140, 150, 255] } else { WHITE });
         let live = p.weapon.info().balls > 0;
+        // How much edge is left on it, once some is gone.
+        let dull = p.gear.dull[p.weapon as usize];
+        if !live && dull > 0. {
+            pen.rect(r(well.x + 3., well.bottom() - 5., 34., 3.), INK);
+            pen.rect(r(well.x + 4., well.bottom() - 4., 32., 1.), [110, 40, 40, 255]);
+            pen.rect(r(well.x + 4., well.bottom() - 4., (32. * (1. - dull)).round(), 1.), if dull >= MENDS_AT { ORANGE } else { PALE });
+        }
         if live || p.weapons.iter().any(|a| a.info().balls > 0) {
             // Out of powder it fires ether: what is left in the vessel, counted in shots.
             let ether = p.charges <= 0 && p.ether >= ETHER_SHOT;
@@ -187,8 +204,11 @@ impl Ui {
         let band = w.band();
         pen.icon([Icon::Lamp0, Icon::Lamp1, Icon::Lamp2, Icon::Lamp3, Icon::Lamp4][band], x, y - 14.);
         let raising = p.lamp_up && p.raise < 1.;
-        let name = if chart::dark(w) { "Smothered" } else if raising { "Raising" } else { BANDS[band].name };
-        pen.text(x + 14., y - 17., name, if band == 4 { DIM } else { PALE }, On::Shade);
+        // Two panes gone out of the glass.
+        if p.gear.cracked { for (dx, dy) in [(3., 4.), (4., 5.), (4., 6.), (5., 7.), (6., 6.), (5., 8.)] { pen.rect(r(x + dx, y - 14. + dy, 1., 1.), INK); } }
+        let leaks = w.leaking();
+        let name = if chart::dark(w) { "Smothered" } else if raising { "Raising" } else if leaks { "Leaking" } else { BANDS[band].name };
+        pen.text(x + 14., y - 17., name, if leaks { ORANGE } else if band == 4 { DIM } else { PALE }, On::Shade);
         let b = r(x + 14., y - 7., 62., 7.);
         bar(pen, b, oil / OIL_MAX, if oil < 12. { RED } else if p.lamp_up { ORANGE } else { [150, 96, 52, 255] });
         for k in &BANDS[..3] { pen.rect(r((b.x + 1. + 60. * k.at / OIL_MAX).round(), b.y + 1., 1., 5.), fade(INK, 0.8)); }

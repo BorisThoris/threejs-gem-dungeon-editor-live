@@ -57,6 +57,7 @@ const SPARK: Stuff = Stuff { rgb: [255, 214, 130], glow: true, gain: 4., size: 1
 const GEMLIT: Stuff = Stuff { rgb: [120, 240, 255], glow: true, gain: 3., size: 1., life: 0.8, fall: -0.4, drag: 2.2 };
 const GOLD: Stuff = Stuff { rgb: [255, 210, 110], glow: true, gain: 2.5, size: 1., life: 0.8, fall: -0.3, drag: 2. };
 const WATER: Stuff = Stuff { rgb: [150, 200, 220], glow: false, gain: 1.2, size: 1., life: 0.5, fall: 12., drag: 0.4 };
+const PANE: Stuff = Stuff { rgb: [255, 226, 170], glow: false, gain: 1.6, size: 1., life: 0.8, fall: 12., drag: 0.4 };
 const MAGIC: Stuff = Stuff { rgb: [170, 150, 255], glow: true, gain: 2.5, size: 1., life: 1.2, fall: -1., drag: 1.6 };
 const HEAL: Stuff = Stuff { rgb: [130, 255, 170], glow: true, gain: 2., size: 1., life: 1.2, fall: -1.2, drag: 1.6 };
 
@@ -171,6 +172,12 @@ impl Fx {
             // Iron rings: a shower of sparks and the light of them, as much as was stopped.
             Ev::Clang => { let k = n.clamp(0.2, 1.); self.burst(SPARK, (6. + 16. * k) as usize, x, y, e.h, 2.5 + 3.5 * k, 1.5 + 2. * k); self.flash(x, y, e.h, 1.2 + 1.6 * k, [5. * k, 3.2 * k, 1.3 * k], 0.12); if n > 0.35 { self.shake(0.1 * k); } }
             Ev::Disarm => { self.burst(SPARK, 28, x, y, e.h, 5., 4.); self.flash(x, y, e.h, 3., [6., 3.8, 1.6], 0.15); self.shake(0.2); }
+            Ev::Nick => self.burst(SPARK, 5, x, y, e.h, 2.2, 1.4),
+            // Hot iron again, and what comes off the stone.
+            Ev::Whet => { self.burst(EMBER, 10, x, y, 0.9, 0.9, 1.2); self.burst(SPARK, 14, x, y, 1., 3., 2.); self.flash(x, y, 0.9, 3., [2., 1.2, 0.5], 0.3); }
+            // Sparks where there would have been blood.
+            Ev::Plated => { self.burst(SPARK, 22, x, y, e.h, 4., 3.); self.flash(x, y, e.h, 2., [4., 2.6, 1.1], 0.12); self.shake(0.35); cam.recoil(-0.8); }
+            Ev::Crack => { self.burst(PANE, 14, x, y, 1.1, 2., 1.6); self.shake(0.12); }
             Ev::Rearm => self.burst(DUST, 6, x, y, e.h, 0.8, 0.5),
             Ev::Chip => for _ in 0..(e.cells / 40).clamp(2, 5) { self.puff(x, y, e.h, 2., 5., 0.55, 0.4, [150, 128, 100], 0.2); },
             Ev::Pour if n as usize != Stuffs::Slag as usize => { self.burst(WATER, 8, x, y, e.h, 1.4, 1.6); if e.cells > 4 { self.ring(x, y, 0.1, 1., 0.5, [120, 150, 160], 0.3); } }

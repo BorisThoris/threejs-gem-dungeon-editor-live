@@ -75,6 +75,8 @@ impl World {
     }
     /// Sets another one down, awake or not, for as often as somebody wants to try.
     pub fn lab_guard(&mut self, x: f32, y: f32, clad: bool) -> u32 { let m = self.spawn(MobKind::Bonehand, x, y); m.clad = clad; m.id }
+    /// What the player carries, in whatever state it is wanted.
+    pub fn lab_gear(&mut self, dull: f32, plates: bool, cracked: bool) { self.player.gear = crate::gear::Gear::worn_to(dull, plates, cracked); }
     /// Pours something out where the inspector points.
     pub fn lab_pour(&mut self, stuff: gem_matter::Stuff, x: f32, y: f32) { self.pour(stuff, x, y, 6.); }
     /// Sets fire to a tile.

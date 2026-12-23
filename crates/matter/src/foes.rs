@@ -125,9 +125,9 @@ pub fn bonehand(m: &mut Model, act: Act, t: f32) {
     m.heap(heap);
 }
 /// Plain iron, gone dull and pitted. Not the Warden's: his is brown and black, and this is the grey of a blade.
-const DULL: Mat = STEEL.up(-1.1).pat(pits);
+pub(crate) const DULL: Mat = STEEL.up(-1.1).pat(pits);
 /// Its rims, bands and folded edges, where hands and doorposts have kept it bright.
-const RIM: Mat = STEEL.up(-0.1);
+pub(crate) const RIM: Mat = STEEL.up(-0.1);
 /// The lantern makes fire of any rust there is: little of it, and dark.
 const SCALE: Mat = mt(RUST, -1.5);
 fn pits(p: V) -> f32 { let a = (p.1 * 31. + p.2 * 17.).sin() * (p.2 * 37. - p.0 * 23.).sin(); if a > 0.86 { -0.8 } else if a < -0.93 { 0.5 } else { 0. } }

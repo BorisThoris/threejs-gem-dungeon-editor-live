@@ -24,6 +24,11 @@ pub fn manner(ev: Ev) -> Manner {
         Unravel => (4, 7., 0.),
         BladeLit => (6, 0., 0.1),
         Clang | Disarm => (6, 7., 0.),
+        // What happens to your own things is never far away, and the walk must not drown the walls.
+        Plated => (8, 0., 0.4),
+        Crack | Whet => (7, 0., 0.2),
+        Nick => (4, 5., 0.),
+        Clink => (2, 4., 0.),
         Rearm | Chip => (5, 6., 0.),
         // They go on after the blow that let them out, and must never take its voices.
         Pour | Quench => (4, 7., 0.),
@@ -679,6 +684,30 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
         Win => { k.thump(90., 44., 0.6, 0.6); k.hit(Bell, midi(62.), 0.6, 4., 0.24, 0.); for i in 0..6 { let n = PENTA[4 + i] + 12.; k.hit(Crystal, midi(if n == 89. { 90. } else { n }), 0.4, 1.2, 0.06, 0.1 + i as f32 * 0.09); } }
         Lose => { k.thump(80., 26., 1.4, 0.8); k.hit(Bell, midi(38.), 0.5, 6., 0.42, 0.05); k.hiss(Low, 600., 90., 0.8, 0.01, 1.8, 0.4); }
         DeedDone => for (i, n) in [74., 78., 81., 86., 90.].into_iter().enumerate() { let at = i as f32 * 0.07; k.chip(n, 0.03, 0.16, 0.09, at); k.hit(Crystal, midi(n), 0.5, 1.3, 0.12, at); },
+        // A chip out of an edge: thin, high, and the wrong note for a blade.
+        Nick => { k.hit(Iron, 3350., 0.8, 0.07, 0.3, 0.); k.grit(90., 5200., 0.02, 0.09, 0.3, 0.01); }
+        // Over the coals, along the stone, and it sings again.
+        Whet => {
+            for i in 0..3 { let at = i as f32 * 0.17; k.t(Tone { src: Noise, pass: Some(Band), c: 2300., cto: 5200., ct: 0.12, q: 2.4, a: 0.03, d: 0.09, amp: 0.42, at, loose: 0.04, ..T }); }
+            k.hiss(High, 2600., 5200., 0.7, 0.02, 0.5, 0.16); k.hit(Iron, 1760., 0.8, 1.1, 0.2, 0.52);
+        }
+        // A blow on a chest with iron over it, and flakes of it going across the floor. The thinner it is, the higher.
+        Plated => {
+            let thin = 1. - m.n.clamp(0., 1.);
+            k.thump(150., 52., 0.2, 0.7); k.hit(Iron, 300. + 190. * thin, 0.7, 0.26, 0.6, 0.); k.hit(Iron, 1120. + 500. * thin, 0.8, 0.3, 0.24, 0.004);
+            k.hiss(High, 3400., 0., 0.7, 0.001, 0.04, 0.4); iron_rain(k, 4, 0.06, 0.12, 0.12);
+        }
+        // Plates knocking together. n: 1 at a run, and after the point how much of a suit there is.
+        Clink => {
+            let (run, suit) = apart(m.n);
+            let g = (0.4 + 0.6 * suit) * (0.7 + 0.3 * run.min(1.));
+            for i in 0..2 { let f = 900. + 1300. * k.roll(); k.hit(Iron, f, 0.4, 0.05, 0.13 * g, 0.02 + i as f32 * 0.05); }
+        }
+        // One pane, and what it held running down the outside.
+        Crack => {
+            for (i, f) in [2350., 3100., 4200.].into_iter().enumerate() { let f = f * (0.95 + 0.1 * k.roll()); k.hit(Glass, f, 0.9, 0.16, 0.34, i as f32 * 0.018); }
+            k.hiss(High, 4200., 0., 0.7, 0.001, 0.05, 0.4); k.grit(60., 3900., 0.08, 0.2, 0.25, 0.05); k.hiss(Band, 700., 380., 1.4, 0.08, 0.3, 0.2);
+        }
         Notice => k.t(Tone { src: Noise, pass: Some(Band), c: 3200., q: 1.2, a: 0.006, d: 0.035, amp: 0.1, ..T }),
     }
 }

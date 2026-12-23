@@ -75,7 +75,7 @@ impl Body {
         self.put(p, i, Skin { rgb: g.rgb, stuff: g.stuff, held: true, heat: 0, glow: if g.stuff == Stuff::Ether { 200 } else { 0 }, worth: g.worth });
     }
     /// A place that was empty is not.
-    fn put(&mut self, p: &Plan, i: usize, s: Skin) {
+    pub(crate) fn put(&mut self, p: &Plan, i: usize, s: Skin) {
         self.skin[i] = Skin { held: true, heat: 0, ..s };
         self.left += 1;
         self.zones[p.slots[i].zone as usize] += 1;
@@ -345,12 +345,13 @@ impl World {
         // Flesh and bone cost one each, for that is what a blow is measured in. Armour, and what somebody built, cost what
         // their stuff does, so there the same blow gets less far.
         let mut stopped = 0.;
+        let keen = self.sim.edge.map_or(1., |e| e.0);
         if share < 1. && (blow.built || b.worn > 0) {
             s.order[..n].sort_unstable();
             let (mut left, mut k) = (budget, 0);
             while k < n && left > 0. {
                 let i = s.order[k] as u32 as usize;
-                let hard = if slots[i].worn || blow.built { let r = skin[i].stuff.row(); if matches!(cut, Cut::Ball { .. }) { r.ball } else { r.edge } } else { 1. };
+                let hard = if slots[i].worn || blow.built { let r = skin[i].stuff.row(); if matches!(cut, Cut::Ball { .. }) { r.ball / keen } else { r.edge / keen } } else { 1. };
                 left -= hard;
                 if slots[i].worn { stopped += hard; }
                 k += 1;
@@ -358,6 +359,7 @@ impl World {
             n = k;
             stopped = (stopped / budget.max(1.)).min(1.);
         }
+        if let Some(e) = &mut self.sim.edge { e.1 = e.1.max(s.order[..n].iter().filter(|i| crate::gear::turns(skin[**i as u32 as usize].stuff)).count() as f32 / n.max(1) as f32); }
         let done = end(stopped);
         // Which places, and whether they were struck off or only came down with the rest.
         let mut off = std::mem::take(&mut s.off);
@@ -366,6 +368,7 @@ impl World {
         for (i, _) in &off { b.drop(&slots[*i], *i); }
         if done { off.extend(s.order[n..].iter().map(|i| (*i as u32 as usize, false))); } else { b.loose(l, &mut s.flood, &mut s.fell); off.extend(s.fell.iter().map(|i| (*i as usize, false))); }
         for (i, _) in &off[n..] { b.drop(&slots[*i], *i); }
+        if done { self.leave_suit(f, b, &mut off, blow, share >= 1.); }
         if let (Some((_, id)), false) = (blow.who, done) { self.let_go(f, b, id, &mut off, &s.spots, blow); }
         if off.is_empty() { s.off = off; self.sim.cut = s; return done; }
         if anatomy(f).bleeds.is_some() && !done { b.leak = (b.leak + off.iter().filter(|(i, _)| !slots[*i].worn).count() as f32 * DRIPS).min(LEAK_MAX); }
@@ -432,7 +435,7 @@ impl World {
         let rng = self.rng();
         let (v, spin) = (V(push.0 * rng.between(1.5, 2.8) + rng.between(-0.8, 0.8), push.1 * rng.between(1.5, 2.8) + rng.between(-0.8, 0.8), rng.between(1.8, 3.2)), V(rng.between(-6., 6.), rng.between(-6., 6.), rng.between(-4., 4.)));
         self.events.push(Event { kind: Ev::Disarm, x: mid.0, y: mid.1, h: mid.2, n: 1., cells: n as u64, mob: None });
-        self.lost.push(crate::lost::Lost { id, figure: f, body, parts, at: mid + shift, v, spin, rests: false, t: 0., owner });
+        self.lost.push(crate::lost::Lost { id, figure: f, body, parts, at: mid + shift, v, spin, rests: false, t: 0., owner, suit: None });
     }
 
     /// Whatever a creature still holds drops where it stands.
@@ -523,6 +526,7 @@ impl World {
         self.smoulder();
         self.pull();
         self.mend();
+        self.gear_step();
         // A dry lamp drinks.
         let p = &mut self.player;
         if p.lamp_up && p.oil < 1. && p.ether > 0. { p.oil = 1.; p.ether = (p.ether - LAMP_DRINKS * DT).max(0.); }
@@ -856,7 +860,7 @@ impl World {
         self.fires = fires;
         for (x, y) in next { self.ignite(x as f32 + 0.5, y as f32 + 0.5, 0.); }
 
-        if self.hot(self.player.x, self.player.y) { let (x, y) = (self.player.x, self.player.y); let slag = !self.fires.iter().any(|f| (f.x, f.y) == (x as i32, y as i32)); self.hurt(if slag { "slag, underfoot" } else { "a fire you may well have started" }, x, y); }
+        if self.hot(self.player.x, self.player.y) { let (x, y) = (self.player.x, self.player.y); let slag = !self.fires.iter().any(|f| (f.x, f.y) == (x as i32, y as i32)); self.sear(if slag { "slag, underfoot" } else { "a fire you may well have started" }, x, y); }
         if self.fires.is_empty() { return; }
         // Loose grains on a hot tile take the heat, each as its stuff does.
         let beat = self.sim.beat as usize;
@@ -1054,6 +1058,7 @@ impl World {
             if m.mode == Mode::Dead && left > 0 { return Err(format!("{:?} {} is dead and holds {left}", m.kind, m.id)); }
         }
         self.pools.audit()?;
+        self.player.gear.audit()?;
         let mut heaps = vec![0u32; self.sim.heaps.len()];
         for (k, g) in self.grains.iter().enumerate() {
             if ![g.x, g.y, g.h, g.vx, g.vy, g.vh, g.heat, g.t, g.worth].iter().all(|v| v.is_finite()) { return Err(format!("grain {k}: {g:?}")); }

@@ -30,7 +30,8 @@ pub struct Hidden {
     pub plate_under: Option<usize>, pub door_shut_at: Vec<f32>, pub beat_t: f32, pub same_side: u32,
     pub lure_key: (usize, u32), pub nest_rev: u32, pub lore_seed: u32, pub checkpoint: String,
     /// Where the player's blow is aimed, and the slant of this swing. Ether the Warden holds, and not yet told of.
-    pub pitch: f32, pub swing_tilt: f32, pub stolen: f32, pub pulled: f32, pub told_husk: bool,
+    pub pitch: f32, pub swing_tilt: f32, pub stolen: f32, pub pulled: f32, pub told_husk: bool, /// While a blade lands: how well it bites, and how much of what it met was as hard as it is.
+    pub edge: Option<(f32, f32)>, pub told_dull: bool,
     /// Grains lying in each eighth of a tile, tiles where the wandering ones are (how many, what they come to), and scratch.
     pub heaps: Vec<u8>, pub crowd: Vec<ether::Crowd>, /// By tile: its place in `crowd` and one, and whether the player sees it (0 not asked, 1 no, 2 yes).
     pub spot: Vec<u16>, pub view: Vec<u8>, /// What the grains on their way to the purse come to.
@@ -336,7 +337,10 @@ impl World {
             self.sim.stride = 0.;
             self.emit(if wet { Ev::Splash } else { Ev::Step }, x, y, run as u8 as f32);
             let r = if run { noise::SPRINT } else if wet { noise::SPLASH * 0.6 } else { noise::WALK };
-            self.noise(x, y, r * hush, true);
+            let gear = &self.player.gear;
+            let (loud, plates) = (gear.loud(), (gear.armour() * 100.) as u64);
+            if plates > 0 { self.events.push(Event { kind: Ev::Clink, x, y, n: run as u8 as f32, cells: plates, ..Default::default() }); }
+            self.noise(x, y, r * hush * loud, true);
         }
 
         // The lamp.
@@ -424,6 +428,7 @@ impl World {
         }
         if input.slot > 0 { let e = self.use_item(input.slot as usize - 1); if !e.is_empty() { self.say(e); self.emit(Ev::Deny, x, y, 0.); } }
         if input.mark && self.player.room >= 0 { let r = &mut self.floor.rooms[self.player.room as usize]; r.marked = !r.marked; }
+        if input.drop_key && self.player.keys == 0 { self.lay_down(); }
         if input.drop_key && self.player.keys > 0 {
             self.player.keys -= 1;
             let (dx, dy) = self.free_near(x, y);
@@ -448,6 +453,7 @@ impl World {
         let lit = !shove && self.player.blade_lit_until > self.time;
         let mut mobs = std::mem::take(&mut self.mobs);
         let mut any = false;
+        if !shove { self.bare(); }
         for m in mobs.iter_mut().filter(|m| m.fightable() && m.h <= 1.2) {
             let (dx, dy) = (m.x - x, m.y - y);
             let d = dx.hypot(dy) - 0.35;
@@ -456,13 +462,14 @@ impl World {
             let a = dy.atan2(dx);
             let cut = if shove { Cut::None } else { self.aimed(a, thrust) };
             self.wound(m, damage, a, if shove { 1.6 } else { 0.35 }, cut);
+            if !ether::parts(m.kind) { self.rang(m.figure()); }
             if lit { self.kindle(m, 0.9); }
         }
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
         if damage > 0 { if let Some(b) = &self.boss {
             let (dx, dy) = (b.x - x, b.y - y);
-            if dx.hypot(dy) - 0.9 < reach && angle_gap(dy.atan2(dx), face) < arc.to_radians() + 0.3 { any = true; self.hit_boss(damage); }
+            if dx.hypot(dy) - 0.9 < reach && angle_gap(dy.atan2(dx), face) < arc.to_radians() + 0.3 { any = true; self.hit_boss(damage); self.rang(gem_matter::Figure::Crown); }
         } }
         // Furniture breaks, and what is in it falls out. A flame does not stop a blade.
         let mut stopped = any;
@@ -482,6 +489,7 @@ impl World {
         }
         if !stopped && !shove { any |= self.hew(damage, reach.min(WALL_REACH), thrust); }
         if any { self.noise(x, y, noise::HIT, true); }
+        self.wear(any);
     }
 
     /// One charge, `balls` straight lines. A ball stops in the first thing it meets: a body, a barrel, a wall.
@@ -563,14 +571,22 @@ impl World {
     /// (fx, fy) is where it came from.
     pub(crate) fn hurt(&mut self, by: &'static str, fx: f32, fy: f32) {
         if self.time < self.player.safe_until || self.phase != Phase::Play { return; }
-        let n = power(self.cycle).min(self.player.lives);
+        let n = self.turned_aside(power(self.cycle).min(self.player.lives), fx, fy);
+        self.lose(n, by, fx, fy);
+    }
+    /// The same from what iron does not stop.
+    pub(crate) fn sear(&mut self, by: &'static str, fx: f32, fy: f32) {
+        if self.time < self.player.safe_until || self.phase != Phase::Play { return; }
+        self.lose(power(self.cycle).min(self.player.lives), by, fx, fy);
+    }
+    fn lose(&mut self, n: i32, by: &'static str, fx: f32, fy: f32) {
         let p = &mut self.player;
         p.lives -= n;
         p.safe_until = self.time + HURT_GRACE;
         (p.act, p.act_t) = (Act::Hurt, 0.);
         let (x, y) = (p.x, p.y);
         self.stats.lives_lost += n;
-        self.emit(Ev::Hurt, fx, fy, self.player.lives as f32);
+        if n > 0 { self.emit(Ev::Hurt, fx, fy, self.player.lives as f32); }
         if self.player.lives <= 0 {
             (self.player.act, self.player.act_t) = (Act::Dead, 0.);
             self.emit(Ev::Die, x, y, 0.);
@@ -598,6 +614,12 @@ impl World {
             let off = turn(t.x, t.y, d);
             if d > reach || off > 1.1 { continue; }
             if let Some((text, ok)) = self.describe(t) { offer(d + off * 1.4 - if t.solid { 0. } else { 0.3 }, Target::Thing(t.id), text, t.x, t.y, ok); }
+        }
+        for l in &self.lost {
+            let d = (l.at.0 - x).hypot(l.at.1 - y);
+            let off = turn(l.at.0, l.at.1, d);
+            if d > USE_REACH || off > 1.1 { continue; }
+            if let Some(text) = self.offers_suit(l) { offer(d + off * 1.4 - 0.3, Target::Suit(l.id), text.into(), l.at.0, l.at.1, true); }
         }
         for (i, dr) in self.floor.doors.iter().enumerate() {
             let c = dr.center();
@@ -628,7 +650,7 @@ impl World {
             Key => ("Take the iron key".into(), true),
             Drop => (format!("Take {}", self.name_of(Item::from_index(t.n as usize)?)), !full),
             Chest if !t.on => ("Open the chest".into(), true),
-            Brazier if t.on => ("Snuff the brazier".into(), true),
+            Brazier if t.on => match self.forge() { Some((what, n)) => (format!("Mend {what} in the coals ({n} ether)"), true), None => ("Snuff the brazier".into(), true) },
             Brazier => ("Light the brazier".into(), true),
             Font if !t.on => if p.lives < p.max_lives { ("Drink from the font".into(), true) } else { ("The font is full. So are you".into(), false) },
             Lectern if !t.on && t.puzzle == Puzzle::Memory => ("Touch the lectern and watch the plates".into(), self.memory.as_ref().is_none_or(|m| !m.playing)),
@@ -655,6 +677,7 @@ impl World {
             Shopkeeper => match self.service() {
                 Some(Service::Name(i)) => (format!("Have him name {} ({NAME_PRICE} gem)", self.name_of(i)), p.gems >= NAME_PRICE),
                 Some(Service::Lift(i)) => (format!("Have him lift {} ({LIFT_PRICE} gems)", self.name_of(i)), p.gems >= LIFT_PRICE),
+                Some(Service::Mend(what)) => (format!("Have him mend {what} ({} gem)", gear::MEND_PRICE), p.gems >= gear::MEND_PRICE),
                 None => ("He has nothing to tell you".into(), false),
             },
             _ => return None,
@@ -669,7 +692,7 @@ impl World {
         Some(match t.goods {
             Goods::Relic(_) => { let r = self.relic_on(t)?.info(); (format!("{}. {}", r.name, r.blurb), r.price) }
             Goods::Bomb => ("Black powder bomb".into(), BOMB_PRICE),
-            Goods::Oil => (format!("Oil, and {CHARGES_BOX} charges of powder and ball"), OIL_PRICE),
+            Goods::Oil => (format!("Oil{}, and {CHARGES_BOX} charges of powder and ball", if self.player.gear.cracked { ", a new glass" } else { "" }), OIL_PRICE),
             Goods::Weapon => { let w = self.weapon_on(t)?.info(); (format!("{}. {}", w.name, w.blurb), w.price) }
             Goods::None => return None,
         })
@@ -694,6 +717,7 @@ impl World {
         let p = &self.player;
         p.items.iter().copied().find(|i| !self.knows(*i)).map(Service::Name)
             .or_else(|| p.items.iter().copied().find(|i| self.lore.charge[*i as usize] == Charge::Cursed).map(Service::Lift))
+            .or_else(|| self.mending().map(|m| Service::Mend(m.0)))
     }
 
     pub(crate) fn take_gems(&mut self, n: i32, x: f32, y: f32) {
@@ -716,7 +740,7 @@ impl World {
 
     fn use_target(&mut self, what: Target) {
         use ThingKind::*;
-        let i = match what { Target::Door(i) => return self.use_door(i), Target::Thing(i) => i };
+        let i = match what { Target::Door(i) => return self.use_door(i), Target::Suit(id) => return self.put_on(id), Target::Thing(i) => i };
         let t = self.floor.things[i].clone();
         let (x, y) = (t.x, t.y);
         match t.kind {
@@ -741,6 +765,12 @@ impl World {
                 let powder = rng.int(2, 4);
                 self.add_charges(powder);
                 self.say(format!("Inside: {}, and some powder.", names.join(", ")));
+            }
+            Brazier if t.on && self.forge().is_some() => {
+                let (_, n) = self.forge().expect("just asked");
+                self.player.ether -= n as f32;
+                self.mend_gear();
+                self.say("It runs into the iron and is iron. As good as it was made.");
             }
             Brazier => {
                 let lit = !t.on;
@@ -782,6 +812,7 @@ impl World {
             Shopkeeper => match self.service() {
                 Some(Service::Name(item)) => { self.spend(NAME_PRICE); self.know(item); let n = item.info().name; self.say(format!("He turns it over once. \u{201c}{n}.\u{201d}")); }
                 Some(Service::Lift(item)) => { self.spend(LIFT_PRICE); let c = &mut self.lore.charge[item as usize]; *c = c.lifted(); self.say("Something lets go of it."); }
+                Some(Service::Mend(_)) => { self.spend(gear::MEND_PRICE); self.mend_gear(); self.say("He has a stone for that, and does not look up from it."); }
                 None => {}
             },
             _ => {}
@@ -810,7 +841,7 @@ impl World {
                 self.say(match pair { Some(p) => format!("{} makes a pair: {}. {}", r.info().name, p.name(), p.blurb()), None => format!("{}. {}", r.info().name, r.info().blurb) });
             },
             Goods::Bomb => { self.give(Item::Bomb); self.say("\u{201c}Three seconds. Do not stand and count.\u{201d}"); }
-            Goods::Oil => { self.player.oil = (self.player.oil + OIL_MEASURE).min(OIL_MAX); self.add_charges(CHARGES_BOX); }
+            Goods::Oil => { self.player.gear.cracked = false; self.player.oil = (self.player.oil + OIL_MEASURE).min(OIL_MAX); self.add_charges(CHARGES_BOX); }
             Goods::Weapon => if let Some(w) = weapon { self.player.weapons.push(w); self.player.weapon = w; self.emit(Ev::WeaponGet, t.x, t.y, w as usize as f32); self.say(format!("{}. {}", w.info().name, w.info().blurb)); },
             Goods::None => {}
         }
@@ -1295,9 +1326,10 @@ impl World {
 }
 
 #[derive(Clone, Copy)]
-enum Target { Thing(usize), Door(usize) }
+enum Target { Thing(usize), Door(usize), /// By id, in `lost`.
+    Suit(u32) }
 #[derive(Clone, Copy)]
-enum Service { Name(Item), Lift(Item) }
+enum Service { Name(Item), Lift(Item), Mend(&'static str) }
 
 impl Door {
     pub fn tiles(&self) -> [(i32, i32); 2] { [(self.x, self.y), if self.across { (self.x, self.y + 1) } else { (self.x + 1, self.y) }] }

@@ -141,7 +141,7 @@ fn square(i: u32, p: vec3f, n: vec3f, side: f32, rgb: vec3f, glow_in: f32, burn:
     }
     var o2 = square(i, p, n, bitcast<f32>(h3.x), rgb, glow, burn, (s.z >> 24u) & 15u, f32(j), 1e4);
     // Under a lens a skin is what the lens says and nothing else.
-    if (g.wet.x > 0.5 && h0.w != 0xffffffffu) { o2.color.a = pack_marked(1.0, 0.0); }
+    if (g.wet.x > 0.5 && h0.w != 0xffffffffu && (flags & 4u) == 0u) { o2.color.a = pack_marked(1.0, 0.0); }
     // What the player holds is in front of everything, walls too, but lit where it really is.
     if ((flags & 4u) != 0u) { o2.clip.z *= 0.02; }
     return o2;

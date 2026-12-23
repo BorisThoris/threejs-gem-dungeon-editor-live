@@ -17,7 +17,8 @@ pub struct Lost {
     /// Its middle, and how it is moving.
     pub at: V, pub v: V, pub(crate) spin: V, pub rests: bool, pub t: f32,
     /// Whose it was.
-    pub owner: u32,
+    pub owner: u32, /// Plates with nobody in them: which way he fell. See `gear`.
+    pub suit: Option<f32>,
 }
 /// How far its lowest grain is above the floor.
 fn lowest(l: &Lost) -> f32 { let p = plan(l.figure); l.body.skin.iter().zip(&p.slots).filter(|(s, _)| s.held).map(|(_, s)| l.parts[s.part as usize].put(s.at).2).fold(f32::MAX, f32::min) }
@@ -28,6 +29,7 @@ impl World {
         for l in lost.iter_mut() {
             l.t += DT;
             if l.rests { continue; }
+            if l.suit.is_some() { self.suit_falls(l); continue; }
             l.v.2 -= 14. * DT;
             let turn = crate::ether::turned(l.spin);
             let was = l.at;
@@ -54,7 +56,7 @@ impl World {
         let mut k = 0;
         while k < lost.len() {
             let mine = self.mobs.iter().any(|m| m.id == lost[k].owner && m.mode != Mode::Dead && !m.gone);
-            if lost[k].t < if mine { LOST_LASTS } else { 1.5 } { k += 1; continue; }
+            if lost[k].t < if lost[k].suit.is_some() { crate::tuning::gear::SUIT_LASTS } else if mine { LOST_LASTS } else { 1.5 } { k += 1; continue; }
             let l = lost.swap_remove(k);
             self.crumble(&l);
         }
@@ -96,7 +98,7 @@ mod tests {
         let (figure, at) = (m.figure(), V(m.x, m.y, 0.5));
         m.body = Body::of(figure, true, 0);
         let parts = plan(figure).slots.iter().map(|s| s.part as usize + 1).max().unwrap_or(0);
-        w.lost.push(Lost { id: 99, figure, body: m.body.clone(), parts: vec![Part { at, turn: gem_matter::R::ID }; parts], at, v: V(0., 0., 0.), spin: V(0., 0., 0.), rests: true, t: 0., owner: m.id });
+        w.lost.push(Lost { id: 99, figure, body: m.body.clone(), parts: vec![Part { at, turn: gem_matter::R::ID }; parts], at, v: V(0., 0., 0.), spin: V(0., 0., 0.), rests: true, t: 0., owner: m.id, suit: None });
         let worth = |b: &Body| b.skin.iter().filter(|s| s.held).map(|s| s.worth).sum::<f32>();
         let had = 2. * worth(&m.body);
         w.rearm(&mut m, 0);

@@ -30,6 +30,8 @@ pub struct Player {
     pub oil: f32, pub lamp_up: bool, /// 0..1 while the lamp is being raised, 1 when it is up.
     pub raise: f32, /// How far the player's own lamp lights, with band, gloom and raising already counted.
     pub sees: f32,
+    /// What is wearing out: edges, plates, the lantern's glass.
+    pub gear: crate::gear::Gear,
     /// The satchel. The first four are the belt.
     pub items: Vec<Item>, pub slots: usize, pub known: Vec<Item>, pub relics: Vec<Relic>,
     pub swift_until: f32, pub mire_until: f32, pub gloom_until: f32,
@@ -179,7 +181,13 @@ pub enum Ev {
     KeeperSwing, KeeperKneels, KeeperRises, ReaperComes, ReaperStrikes,
     /// n: the new alarm.
     AlarmUp, /// n: the heat band reached, 1..=4.
-    HeatUp, Descend, FloorStart, Win, Lose, DeedDone, /// Cracked stone gives way, and there is a gap where it was.
+    HeatUp, Descend, FloorStart, Win, Lose, DeedDone,
+    /// A notch in the player's own blade. n: how much of its edge is gone, 0 to 1.
+    Nick, /// Edge and glass put right.
+    Whet, /// Plates stop a blow. n: how much of them is left.
+    Plated, /// They knock together at a step. n: as `Step`. cells: hundredths of a suit.
+    Clink, /// The lantern's glass goes.
+    Crack, /// Cracked stone gives way, and there is a gap where it was.
     WallFall, /// A pillar has had enough: what it holds is coming down. n: in how many seconds. And then it does.
     PillarGives, RoofFall, /// A door falls in. n: 1 for wood.
     DoorFall, Notice,

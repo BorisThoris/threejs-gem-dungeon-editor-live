@@ -7,6 +7,7 @@ pub mod delve;
 pub mod doors;
 pub mod ether;
 pub mod map;
+pub mod gear;
 pub mod inspect;
 pub mod lab;
 pub mod lost;

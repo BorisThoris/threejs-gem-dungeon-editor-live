@@ -152,6 +152,12 @@ pub fn scenes() -> Vec<Scene> {
     w.notice = "The doors drop. Walk with the gap.".into(); w.notice_at = w.time;
     v.push(Scene { device: Device::Touch, ..s("hud_touch", Some(w), false, vec![]) });
 
+    // As much as there can ever be to say about what the player carries: most hearts, a whole suit, a blunt edge, a cracked lantern.
+    let mut w = base();
+    w.lab_gear(1., true, true);
+    (w.player.max_lives, w.player.lives, w.player.gems, w.player.oil) = (9, 6, 12, 70.);
+    v.push(s("hud_gear", Some(w), false, vec![]));
+
     // The faces, and the marks a blow leaves on either side.
     for (name, who, lives, kind) in [("face_hurt", Delver::Vagrant, 2, Ev::Hurt), ("face_last", Delver::Pilgrim, 1, Ev::Hit), ("face_kill", Delver::Courier, 3, Ev::Kill), ("face_calm", Delver::Ratcatcher, 2, Ev::Step)] {
         let mut w = run(404, who);

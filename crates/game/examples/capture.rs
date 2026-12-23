@@ -116,6 +116,7 @@ impl Reel {
 /// Does what a line of words says in the lab, and takes pictures of it.
 ///
 ///     at X Y | to X Y (look there) | pitch P | wait S | hit | draw (the pistol) | shoot | shove | hold (the guards stand still from here on) | free
+///     gear DULL [plates] [crack] (0 to 1 of every edge gone, a suit on, the glass gone) | wield Sword|Spear|Axe|..
 ///     guard X Y [clad] | clear (nobody) | strip LegL,ArmR,.. | pour Water X Y | light X Y | ether (no powder, a full purse)
 ///     door SEED Timber (on a real floor from here on, before a door of that biome) | bomb X Y | pillar X Y | weak SEED (on a real floor from here on, with nobody in it, before its first cracked wall)
 ///     roll NAME (films from here on) | rest (stops filming, for setting up; `roll` goes on with the same film)
@@ -155,6 +156,8 @@ fn lab(s: &mut Studio, dir: &str) {
                 going = Some((from, (n(1), n(2)), view, (yaw - view.yaw + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI, n(6) - view.pitch));
             }
             "clear" => world.mobs.clear(),
+            "gear" => world.lab_gear(n(1), w.contains(&"plates"), w.contains(&"crack")),
+            "wield" => { let a = *gem_core::Weapon::ALL.iter().find(|a| format!("{a:?}") == w[1]).expect("a weapon"); world.equip(a); secs = 0.8; }
             "strip" => { let of: Vec<_> = gem_matter::Zone::ALL.into_iter().filter(|z| w[1].split(',').any(|n| n == format!("{z:?}"))).collect(); for m in &mut world.mobs { m.strip(&of); } }
             "pour" => world.lab_pour(stuff(1), n(2), n(3)),
             "light" => world.lab_light(n(1), n(2)),

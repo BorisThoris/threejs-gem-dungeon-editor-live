@@ -174,7 +174,7 @@ impl World {
         }
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
-        if me { self.hurt("your own shot, through the wet", ax, ay); }
+        if me { self.sear("your own shot, through the wet", ax, ay); }
     }
     /// How long what lies on a tile would burn, in seconds.
     pub(crate) fn fuel_on(&self, tx: i32, ty: i32) -> f32 {

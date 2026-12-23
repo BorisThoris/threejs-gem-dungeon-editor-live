@@ -59,7 +59,7 @@ impl Listener {
             self.last[i] = self.clock;
             // A nick is not a limb.
             let size = if e.kind == Ev::Shed { 0.55 + 0.45 * (e.cells as f32 / 300.).min(1.) } else { 1. };
-            let n = match e.kind { Ev::Pour => patches::much(e.n, e.cells as f32 / 30.), Ev::Chip => patches::much(e.n, e.cells as f32 / 120.), _ => e.n };
+            let n = match e.kind { Ev::Pour => patches::much(e.n, e.cells as f32 / 30.), Ev::Chip => patches::much(e.n, e.cells as f32 / 120.), Ev::Clink => patches::much(e.n, e.cells as f32 / 100.), _ => e.n };
             send(Cmd::Play { ev: e.kind, n, at: Place { gain: at.gain.min(1.) * size, ..at } });
         }
     }

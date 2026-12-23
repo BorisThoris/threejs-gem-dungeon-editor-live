@@ -210,6 +210,37 @@ pub mod ether {
     pub const PULLS: f32 = 9.;
 }
 
+/// What the player carries, as it wears. See `crate::gear`.
+pub mod gear {
+    /// What a blow all of which meets iron or stone takes off an edge, what is left of its bite on armour when there is no edge
+    /// to speak of, and how many notches that is.
+    pub const WEAR: f32 = 0.04;
+    pub const KEEN_LEAST: f32 = 0.6;
+    pub const NICKS: u32 = 8;
+    /// A blade that meets nobody meets the wall behind them, this near.
+    pub const WALL_REACH: f32 = 1.1;
+    /// How far gone an edge is before it is worth anybody's while, and the ether it takes from there and from a cracked glass.
+    pub const MENDS_AT: f32 = 0.25;
+    pub const EDGE_ETHER: f32 = 10.;
+    pub const GLASS_ETHER: f32 = 6.;
+    pub const MEND_PRICE: i32 = 1;
+    /// The share of a suit that has to be left for it to come down as one, with which nobody needs another, and that will not
+    /// hang on by itself. How long it lies there.
+    pub const SUIT_LEAST: f32 = 0.25;
+    pub const SUIT_FULL: f32 = 0.95;
+    pub const SUIT_HANGS: f32 = 0.06;
+    pub const SUIT_LASTS: f32 = 60.;
+    /// What stopping one life's worth of a blow takes off a suit; and how much further a whole one is heard, as a share.
+    pub const BLOW_CHIPS: f32 = 0.34;
+    pub const PLATES_LOUD: f32 = 0.6;
+    /// Oil: out at once when the glass goes, then in a second, in one drop, and down to where the crack is. Cells it wets.
+    pub const LAMP_GULP: f32 = 6.;
+    pub const LEAKS: f32 = 0.7;
+    pub const LAMP_DRIP: f32 = 0.7;
+    pub const LEAKS_TO: f32 = 40.;
+    pub const OIL_POURS: f32 = 0.6;
+}
+
 /// Pools, and what they come out of. How each stuff behaves is in `gem_matter::bank`.
 pub mod wet {
     /// Cells across a tile, how many may be wet at once, and how many one pour can look at.

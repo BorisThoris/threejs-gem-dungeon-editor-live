@@ -3,8 +3,10 @@
 //!
 //! Weapons stand up z from the middle of the grip with the edge towards x. Guns point their barrel up z, with the
 //! underside towards x.
+//!
+//! Over the gloves and sleeves goes a dead man's iron. It is `worn`: whoever draws a hand leaves out what the player has not got on.
 
-use crate::foes::SHADE;
+use crate::foes::{DULL, RIM, SHADE};
 use crate::guns::{blunderbuss, grain, pistol};
 use crate::palette::*;
 use crate::sdf::*;
@@ -44,6 +46,11 @@ fn fist(m: &mut Model, s: f32, r: f32, trigger: bool) {
         // The glove stops short of the fingertips; what comes out of it is a person.
         m.join_limb(0.010, GLOVE.up(0.1), b, c, 0.029, 0.027).join_limb(0.010, GLOVE.up(0.1), c, c.lerp(d, 0.5), 0.027, 0.026).join_limb(0.004, TIP, c.lerp(d, 0.5), d, 0.023, 0.018);
     }
+    // Iron over all of that: a plate for the hand, and one lapped over it for the knuckles.
+    m.wear(|m| {
+        m.put(DULL, block(0.080, 0.018, 0.098, 0.016), p(-0.022, r + 0.116, 0.)).join(0., RIM, block(0.010, 0.022, 0.098, 0.006), p(-0.098, r + 0.114, 0.));
+        m.put(DULL.up(0.4), block(0.034, 0.018, 0.106, 0.014), p(0.062, r + 0.122, 0.)).join(0., RIM, block(0.008, 0.021, 0.106, 0.006), p(0.094, r + 0.118, 0.));
+    });
     let (a, b, c) = (p(-0.060, r + 0.010, 0.050), p(-r - 0.040, -0.012, 0.098), p(-0.002, -r - 0.030, 0.112));
     m.limb(GLOVE.up(0.1), a, b, 0.040, 0.032).join_limb(0.015, GLOVE.up(0.1), b, b.lerp(c, 0.55), 0.031, 0.029).join_limb(0.005, TIP.up(0.2), b.lerp(c, 0.55), c, 0.025, 0.019);
 }
@@ -60,6 +67,12 @@ fn forearm(m: &mut Model, wrist: V, elbow: V) {
         m.limb(SLEEVE, v(0., 0., 0.13), v(0., 0., len), 0.084, 0.135);
         // Cloth pushed up into rolls.
         for i in 0..7 { let z = 0.185 + 0.075 * i as f32; { let w = hash(i + 5) - 0.5; m.join_turn(0.045, SLEEVE.up(0.2), Shape::Ring(0.080 + 0.010 * i as f32, 0.026), v(0.012 * w, 0., z), pitch(0.55 * w).then(roll(0.5 * (hash(i + 9) - 0.5)))); } }
+        // Three hoops of iron, each lapped over the one before it and standing off the cloth.
+        m.wear(|m| for i in 0..3 {
+            let (z, a) = (0.20 + 0.205 * i as f32, 0.138 + 0.020 * i as f32);
+            m.put(DULL.up(0.15 * i as f32), Shape::Cone(a, a + 0.028, 0.11), v(0., 0., z + 0.11)).join(0., RIM, Shape::Ring(a + 0.004, 0.012), v(0., 0., z + 0.008)).join(0., RIM, Shape::Ring(a + 0.026, 0.010), v(0., 0., z + 0.212));
+            for k in 0..3 { let t = k as f32 * TAU / 3. + 0.4 * i as f32; m.put(BRASS, orb(0.013), v(t.cos() * (a + 0.012), t.sin() * (a + 0.012), z + 0.045)); }
+        });
     });
 }
 
@@ -236,6 +249,7 @@ fn shove(m: &mut Model, act: Act, t: f32) {
         m.put(GLOVE, block(0.050, 0.105, 0.105, 0.045), v(0., 0., 0.02)).join_limb(0.05, GLOVE, v(0., 0., -0.05), v(-0.01, 0., -0.14), 0.080, 0.070);
         // Lapped plates over the back of the hand.
         for i in 0..3 { let z = -0.045 + 0.058 * i as f32; m.turn(GUARD.up(0.15 * i as f32), block(0.018, 0.088, 0.038, 0.014), v(-0.050, 0., z), pitch(-0.14)); for y in [-0.066, 0.066] { m.put(BRASS, orb(0.012), v(-0.070, y, z)); } }
+        m.wear(|m| for i in 0..3 { let z = -0.070 + 0.066 * i as f32; m.turn(DULL.up(0.2 * i as f32), block(0.016, 0.108, 0.044, 0.014), v(-0.092, 0., z), pitch(-0.14)).join_turn(0., RIM, block(0.018, 0.108, 0.007, 0.005), v(-0.098, 0., z + 0.040), pitch(-0.14)); });
         for i in 0..4 {
             let u = i as f32 - 1.5;
             let (a, l) = (u * 0.17 * fan, [0.185, 0.215, 0.20, 0.16][3 - i]);
