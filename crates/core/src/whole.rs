@@ -73,6 +73,8 @@ impl World {
         if w.save_again().is_none() { return "what it leaves out cannot be made again: pools, growth or what runs".into(); }
         format!("audit says {:?}", w.audit())
     }
+    /// How far up or down the player was looking last.
+    pub fn save_look(&self) -> f32 { self.sim.pitch }
     /// How many bytes each field of the world takes, the largest first.
     pub fn save_sizes(&self) -> Vec<(&'static str, usize)> {
         let mut o = Out(vec![], Some(vec![]));

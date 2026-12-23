@@ -74,7 +74,7 @@ impl Game {
     fn enter(&mut self, w: World) {
         self.tools.rest();
         (self.dives, self.taken) = (w.ways.dives, w.stats.taken);
-        self.view = View { yaw: w.player.face, pitch: 0. };
+        self.view = View { yaw: w.player.face, pitch: w.save_look() };
         (self.world, self.paused, self.owed, self.held, self.over, self.pending) = (Some(w), false, 0., 0., false, Input::default());
         self.save();
     }
@@ -402,6 +402,7 @@ mod tests {
         let mut o = at.again();
         same(&g, &o);
         assert_eq!(o.view.yaw, g.world.as_ref().unwrap().player.face);
+        assert_eq!(o.view.pitch, g.world.as_ref().unwrap().save_look());
         // It waits a moment, and says nothing of a floor that begins.
         play(&mut o, 20);
         same(&g, &o);
@@ -451,7 +452,7 @@ mod tests {
             assert!(g.no_room);
             play(&mut g, 60);
             let kept = open().store.get("run");
-            assert_eq!(kept, if line { &g.world.as_ref().unwrap().checkpoint_now() } else { "" });
+            assert_eq!(kept, if line { g.world.as_ref().unwrap().checkpoint_now() } else { String::new() });
             let mut o = open();
             o.act(Action::Resume);
             assert_eq!(o.world.map(|w| w.time), line.then_some(0.));
