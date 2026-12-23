@@ -54,6 +54,7 @@ impl World {
                     MobKind::Crown => {}
                 }
             } else if m.kind == MobKind::Warden && self.time > self.sim.warden.back_at {
+                m.gone = false;
                 (m.x, m.y) = self.far_room();
                 (m.px, m.py, m.hp, m.gone) = (m.x, m.y, m.max_hp, false);
                 self.warden_whole(m);
