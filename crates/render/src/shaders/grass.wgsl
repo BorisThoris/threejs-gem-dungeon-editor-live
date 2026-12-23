@@ -94,7 +94,7 @@ fn thick(away: f32) -> f32 { return clamp(1.12 - away * 0.075, 0.1, 1.0) * (1.0 
     var c = m.color.rgb * mix(0.38, 1.1, k);
     // Snow, and before it rime, which begins at the tips; on warm ground there is neither.
     let cold = 1.0 - hearth(m.at);
-    c = mix(c, vec3f(0.72, 0.78, 0.88), (0.4 + 0.5 * step(0.55, m.up)) * smoothstep(0.0, 0.35, snow_in(m.at).x));
+    c = mix(c, vec3f(0.72, 0.78, 0.88), (0.08 + 0.72 * step(0.78, m.up)) * smoothstep(0.0, 0.35, snow_in(m.at).x));
     c = mix(c, vec3f(0.60, 0.70, 0.80), smoothstep(0.15, 0.95, m.up) * g.soak.z * 0.6 * cold);
     return Surface(vec4f(c, pack_alpha(0.0, 0.0)), pack_shape(normalize(m.shape.xyz), m.shape.w));
 }

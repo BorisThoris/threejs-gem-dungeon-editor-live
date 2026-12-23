@@ -86,7 +86,8 @@ fn laid(rgb: vec3f, p: vec3f, up: f32) -> Lies {
     // The cells under a roof are the floor's, and rock has none: on top it lies as it does on the whole.
     var s = vec3f(g.fall.w * (1.0 - hearth(at)) * (0.4 + 1.1 * noise(q * 0.09)), 0.0, 0.2);
     if (!c.solid && c.ceil > 90.0) { s = snow_in(at); }
-    if (heaped(q, s, up) > 0.07) { return Lies(snowy(s), 0.7 * smoothstep(0.7, 0.95, s.z), vec2f(0.0)); }
+    // It lies on top of things, and a wall has only the wet of it.
+    if (up > 0.5 && heaped(q, s, up) > 0.07) { return Lies(snowy(s), 0.7 * smoothstep(0.7, 0.95, s.z), vec2f(0.0)); }
     let damp = floor(max(g.soak.x, s.y) * up * 4.0 + 0.5) / 4.0;
     return Lies(rgb * (1.0 - 0.45 * damp), 0.36 * damp, vec2f(0.0));
 }
