@@ -28,7 +28,8 @@ pub const LAND: u32 = 61;
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 #[repr(u8)]
 pub enum Soil { /// Laid by somebody: paving, walls, everything underground.
-    #[default] Built, Meadow, Wood, Shore, Rock, Marsh, Path }
+    #[default] Built, Meadow, Wood, Shore, Rock, Marsh, Path, /// Turned by somebody, to grow something in.
+    Bed }
 
 /// Places with names, which are the land's rooms in this order. A room's number is its name for whoever writes something down.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -52,14 +53,14 @@ pub const CRACKED: [(i32, i32); 2] = [(47, 49), (47, 50)];
 pub const STACKED: [(f32, f32); 2] = [(60.5, 57.5), (61.5, 57.5)];
 pub const STATUE: (f32, f32) = (64.5, 52.5);
 
-fn dice(seed: u32, x: i32, y: i32) -> f32 {
+pub(crate) fn dice(seed: u32, x: i32, y: i32) -> f32 {
     let mut h = seed ^ (x as u32).wrapping_mul(0x9e37_79b1) ^ (y as u32).wrapping_mul(0x85eb_ca6b);
     h = (h ^ h >> 15).wrapping_mul(0x2c1b_3c6d);
     h = (h ^ h >> 12).wrapping_mul(0x297a_2d39);
     (h ^ h >> 15) as f32 / u32::MAX as f32
 }
 /// Smooth, 0 to 1, with lumps `size` tiles across.
-fn lumps(seed: u32, x: i32, y: i32, size: f32) -> f32 {
+pub(crate) fn lumps(seed: u32, x: i32, y: i32, size: f32) -> f32 {
     let (x, y) = (x as f32 / size, y as f32 / size);
     let (i, j) = (x.floor(), y.floor());
     let s = |v: f32| v * v * (3. - 2. * v);
@@ -147,21 +148,24 @@ impl Floor {
         f.build_village();
         f.build_tower();
         f.roads();
+        f.lay_gardens();
         f.settle();
         f.furnish();
+        f.plant_gardens();
+        f.plant_land(seed);
         f.start = START;
         (f.exit, f.exit_room) = (WAYS[0], Spot::Gate as usize);
         f.measure();
         f
     }
 
-    fn plot(&mut self, x: i32, y: i32, spot: Spot, ground: f32, ceil: f32) {
+    pub(crate) fn plot(&mut self, x: i32, y: i32, spot: Spot, ground: f32, ceil: f32) {
         let i = (y * self.w + x) as usize;
         // What was over it stays over it.
         if ceil < SKY { self.over[i] = if self.tiles[i].open() { ceil + 0.75 } else { self.ceil[i].max(ceil + 0.5) }; }
         (self.tiles[i], self.flags[i], self.room_at[i], self.ground[i], self.ceil[i], self.soil[i]) = (Tile::Floor, 0, spot as i16, ground, ceil, Soil::Built);
     }
-    fn wall(&mut self, x: i32, y: i32, ground: f32, top: f32) {
+    pub(crate) fn wall(&mut self, x: i32, y: i32, ground: f32, top: f32) {
         let i = (y * self.w + x) as usize;
         (self.tiles[i], self.flags[i], self.room_at[i], self.ground[i], self.ceil[i], self.over[i], self.soil[i]) = (Tile::Wall, SOLID | OPAQUE, -1, ground, top, 0., Soil::Built);
     }
@@ -310,7 +314,7 @@ impl Floor {
     /// What the ground is there.
     pub fn soil_at(&self, x: f32, y: f32) -> Soil { self.soil.get(self.idx(x, y)).copied().unwrap_or_default() }
     /// The stones up here that are cracked through.
-    pub(crate) fn cracked(&self) -> Vec<Weak> { CRACKED.iter().map(|&(x, y)| Weak { x, y, room: Spot::Yard as i16, ground: YARD_H, left: WALL_STANDS }).collect() }
+    pub(crate) fn cracked(&self) -> Vec<Weak> { CRACKED.iter().map(|&(x, y)| Weak { x, y, room: Spot::Yard as i16, ground: YARD_H, left: WALL_STANDS }).chain(self.garden_cracked()).collect() }
 }
 
 impl World {
@@ -327,14 +331,14 @@ impl World {
         if !self.is_above() { return crate::data::FLOOR_LINES[(self.depth as usize).clamp(1, 4) - 1]; }
         (usize::try_from(self.player.room).ok().and_then(|r| self.floor.rooms.get(r)).map_or("Outside", |r| r.name), "Daylight.")
     }
-    /// The hour of the day up here. It is always ten until the sky has a clock.
-    pub fn hour(&self) -> f32 { 10. }
+    /// The hour of the day up here.
+    pub fn hour(&self) -> f32 { self.sky.hour }
     /// In the place above, where nothing hunts, counts or hurries.
     pub fn is_above(&self) -> bool { self.depth == 0 }
 }
 
 /// What a wall up here is built like: the yard of stone, the village and the lean-to of boards.
-pub(crate) fn built(x: i32, y: i32) -> Biome { if x > 72 && y > 60 || (58..64).contains(&x) && y > 57 { Biome::Timber } else { Biome::Stone } }
+pub(crate) fn built(x: i32, y: i32) -> Biome { if crate::garden::walled(x, y) { Biome::Stone } else if x > 72 && y > 60 || (58..64).contains(&x) && y > 57 { Biome::Timber } else { Biome::Stone } }
 
 /// Dice of the land's own, for whoever adds to it: the same every time.
 pub fn dice_for(what: &str) -> Rng { Rng::named(LAND, &format!("land-{what}")) }

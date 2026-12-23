@@ -63,7 +63,7 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
         if (wall) { color += textureSampleGrad(wall_color, chunky, q, layer, gx, gy).rgb; aux += textureSampleGrad(wall_aux, chunky, q, layer, gx, gy); }
         else { color += textureSampleGrad(flat_color, chunky, q, layer, gx, gy).rgb; aux += textureSampleGrad(flat_aux, chunky, q, layer, gx, gy); }
     }
-    if (wild) { aux = vec4f(0.5, 0.5, 0.0, 0.0); let k = f32(s.looks) ; color = earth(m, wall, vec2f(dot(m.at, side), m.at.z), kind == 1u) * k; aux *= k; }
+    if (wild) { aux = vec4f(0.5, 0.5, 0.0, 0.0); let k = f32(s.looks) ; color = lies(earth(m, wall, vec2f(dot(m.at, side), m.at.z), kind == 1u), m.at, select(1.0, 0.4, wall)).rgb * k; aux *= k; }
     color /= f32(s.looks); aux /= f32(s.looks);
     var t = vec3f(aux.rg * 2.0 - 1.0, 0.0);
     t.z = sqrt(max(1.0 - dot(t.xy, t.xy), 0.0));
@@ -431,6 +431,10 @@ fn earth(m: Mid, face: bool, up: vec2f, over: bool) -> vec3f {
             return select(mix(c, vec3f(0.07, 0.12, 0.03), step(0.62, broad * 0.75 + fine * 0.3)), c, wall);
         }
         case 5u: { return mix(vec3f(0.025, 0.045, 0.025), vec3f(0.11, 0.13, 0.05), k) * (0.75 + 0.5 * broad); }
+        case 7u: { // Turned earth: dark, in rows, damp in the furrows.
+            let row = abs(fract(at.y * 2.0 + 0.08 * noise(at * 3.0)) - 0.5) * 2.0;
+            return mix(vec3f(0.035, 0.022, 0.016), vec3f(0.16, 0.10, 0.06), floor(clamp(row * 0.7 + fine * 0.45, 0.0, 1.0) * 4.0) / 4.0);
+        }
         default: { return mix(vec3f(0.12, 0.085, 0.05), vec3f(0.31, 0.235, 0.145), k); }
     }
 }
