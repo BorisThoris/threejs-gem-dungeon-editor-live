@@ -170,7 +170,7 @@ impl Fires {
 pub fn neck(w: &World, thing: usize) -> f32 {
     let (Some(p), Some((f, _))) = (w.prop(thing), crate::props::stance(&w.floor.things[thing])) else { return 1. };
     let mut rows = std::collections::BTreeMap::<(u16, i32), (u32, u32)>::new();
-    for (s, slot) in p.body.skin.iter().zip(&gem_matter::plan(f).slots) { let r = rows.entry((slot.part as u16, (slot.at.2 / 0.12).floor() as i32)).or_default(); r.0 += 1; r.1 += s.held as u32; }
+    for (s, slot) in p.body.skin.iter().zip(&gem_matter::plan(f).slots) { let r = rows.entry((slot.part, (slot.at.2 / 0.12).floor() as i32)).or_default(); r.0 += 1; r.1 += s.held as u32; }
     let most = rows.values().map(|r| r.0).max().unwrap_or(0);
     rows.values().filter(|r| r.0 * 8 > most).map(|r| r.1 as f32 / r.0 as f32).fold(1., f32::min)
 }
