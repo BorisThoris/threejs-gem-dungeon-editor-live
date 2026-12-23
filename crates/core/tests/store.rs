@@ -44,6 +44,19 @@ fn the_wheel_floods_the_hollow_and_it_drains() {
     assert!(w.stores[0].left < 1.);
 }
 
+/// What lay in other rooms before is no news, and does not talk over the warning.
+#[test]
+fn the_warning_is_heard_out() {
+    for what in [Made::Sluice, Made::Slagvault] { for n in 0..20 {
+        let mut w = World::lab_room(n * 100 + 5, what);
+        w.mobs.clear();
+        let g = gate(&w);
+        w.lab_open(g);
+        let said = w.notice.clone();
+        for _ in 0..60 { (w.player.lives, w.player.safe_until) = (9, f32::MAX); w.step(&Input::default()); assert!(!w.notice.starts_with("It has got as far"), "{} instead of {said}, seed {n}", w.notice); }
+    } }
+}
+
 #[test]
 fn it_opens_to_a_blade_a_bomb_and_a_fire() {
     let (mut w, g) = quiet(Made::Sluice);
