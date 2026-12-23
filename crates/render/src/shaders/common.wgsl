@@ -27,8 +27,8 @@ struct Globals {
     fill: vec4f,     // light from everywhere else up there; how many stars there are to see
     zenith: vec4f,   // the sky overhead; how high the sea stands
     horizon: vec4f,  // and all round; the time clouds go by
-    disc: vec4f,     // which way the sun is
-    moon: vec4f,     // and the moon
+    disc: vec4f,     // which way the sun is; 1 where heights are written wide (`high`)
+    moon: vec4f,     // and the moon; how high anything on the floor stands
     // The weather over the land (grass.rs): all nothing under a roof's floor and under a lens.
     wind: vec4f,     // which way it blows and how fast; how fast; how far its gusts have come
     fall: vec4f,     // rain, snow and mist, 0 to 1 each; how deep snow lies
@@ -38,7 +38,7 @@ struct Globals {
 @group(0) @binding(1) var atlas_color: texture_2d<f32>;
 @group(0) @binding(2) var atlas_aux: texture_2d<f32>;
 // What lies on the floor, cell by cell; a row of what each stuff looks like (pools.rs); then the tiles, r: solid if over a half, else smoke under the ceiling,
-// g: furniture's height / 8, b: height of the opening overhead / 8.
+// g: furniture's height / 8, b: height of the opening overhead / 8; and heights with more room, where there are slopes or levels. Ask `cell_at`.
 @group(0) @binding(3) var ground: texture_2d<f32>;
 const CELLS: f32 = 4.0;
 const MAP: i32 = 128;
@@ -136,6 +136,37 @@ fn band(l: vec3f, dots: f32) -> vec3f {
 
 fn tile_at(t: vec2i) -> vec4f { return textureLoad(ground, clamp(t, vec2i(0), vec2i(g.out_.zw) - 1) + vec2i(0, i32(CELLS) * MAP + 1), 0); }
 
+/// Two heights out of a picture of a floor with slopes or levels: 0 ground and ceiling, 1 the top of what is solid or roofed, and the corner
+/// north-west of the tile. Sixteen bits each, in 256ths of a unit, from 64 below. There is room for pictures 2 and 3.
+fn high(t: vec2i, k: i32) -> vec2f {
+    let v = round(textureLoad(ground, clamp(t, vec2i(0), vec2i(MAP - 1)) + vec2i(k * MAP, (i32(CELLS) + 1) * MAP + 1), 0) * 255.0);
+    return v.xz + v.yw / 256.0 - 64.0;
+}
+/// A tile in units, whatever its heights are written in. Where there is a sky the ceiling is far above 90.
+struct Cell { solid: bool, ground: f32, ceil: f32, over: f32, stuff: f32, slack: f32 } // slack: how far its top may be from level; over: the outside top of rock and roofs; stuff: the top of round furniture, 0 for none
+fn cell_at(t: vec2i) -> Cell {
+    let o = tile_at(t);
+    var c: Cell;
+    c.solid = o.r > 0.5; c.slack = 0.02;
+    if (g.disc.w < 0.5) { c.ground = o.a * 8.0 - 2.0; c.over = c.ground; c.ceil = o.b * 8.0; c.stuff = o.g * 8.0; return c; }
+    let h = high(t, 0);
+    c.ground = h.x; c.ceil = h.y; c.over = h.x;
+    if (c.solid || c.ceil < 90.0) { c.over = high(t, 1).x; }
+    if (c.solid && o.a > 0.5) { c.slack = 0.5; }
+    c.stuff = select(0.0, c.ground + o.g * 8.0, o.g > 0.0);
+    return c;
+}
+/// How high the ground is at a point, slopes and all: `rise` in land.rs.
+fn ground_in(p: vec2f) -> f32 {
+    let t = vec2i(floor(p)); let c = cell_at(t);
+    if (g.disc.w < 0.5 || c.solid || tile_at(t).b < 0.5) { return c.ground; }
+    let q = p - floor(p);
+    let ne = high(t + vec2i(1, 0), 1).y; let sw = high(t + vec2i(0, 1), 1).y;
+    if (q.x + q.y <= 1.0) { let nw = high(t, 1).y; return nw + (ne - nw) * q.x + (sw - nw) * q.y; }
+    let se = high(t + vec2i(1, 1), 1).y;
+    return se + (sw - se) * (1.0 - q.x) + (ne - se) * (1.0 - q.y);
+}
+
 /// How thick the smoke is at a point, 0 to 1. It hangs under the ceiling and comes lower the more of it there is.
 fn smoke_at(p: vec3f) -> f32 {
     let c = p.xy - 0.5; let i = vec2i(floor(c)); let f = c - floor(c);
@@ -143,7 +174,7 @@ fn smoke_at(p: vec3f) -> f32 {
     let near = vec4f((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);
     let open = step(vec4f(a.r, b.r, d.r, e.r), vec4f(0.5)) * near;
     let much = dot(open, vec4f(a.r, b.r, d.r, e.r)) * 2.2 / max(dot(open, vec4f(1.0)), 0.05);
-    let under = tile_at(vec2i(floor(p.xy))).b * 8.0 - p.z;
+    let under = cell_at(vec2i(floor(p.xy))).ceil - p.z;
     let thick = much * much;
     return thick * (1.0 - smoothstep(0.25 + 0.9 * much, 0.7 + 1.9 * much, under));
 }
@@ -161,9 +192,9 @@ fn reach(a: vec3f, b: vec3f) -> f32 {
     let f = a.xy - vec2f(t);
     var next = select(f, 1.0 - f, d.xy > vec2f(0.0)) * inv;
     // The far side of a pillar's own tile is in its shadow too.
-    let own = tile_at(t);
+    let own = cell_at(t);
     let mid = vec2f(t) + 0.5 - a.xy;
-    if (own.g > 0.0 && length(mid) > 0.46 && a.z < own.g * 8.0) {
+    if (own.stuff > 0.0 && length(mid) > 0.46 && a.z < own.stuff) {
         let k = dot(mid, d.xy) / (len * len);
         if (k > 0.0 && k < 1.0 && length(mid - d.xy * k) < 0.35) { return 0.0; }
     }
@@ -172,28 +203,39 @@ fn reach(a: vec3f, b: vec3f) -> f32 {
         var u = next.x;
         if (next.x < next.y) { t.x += st.x; next.x += inv.x; } else { u = next.y; t.y += st.y; next.y += inv.y; }
         if (u >= 1.0) { return 1.0; }
-        let o = tile_at(t);
+        let o = cell_at(t);
         if (u <= grace) { continue; }
-        if (o.r > 0.5) { if (g.sun.w < 0.5 || a.z + d.z * u < o.a * 8.0 - 2.0) { return 0.0; } continue; }
+        if (o.solid) { if (g.sun.w < 0.5 || a.z + d.z * u < o.over) { return 0.0; } continue; }
+        // A rise in the ground is in the way too.
+        if (g.disc.w > 0.5 && a.z + d.z * u < o.ground - 0.45) { return 0.0; }
         let out_u = min(min(next.x, next.y), 1.0);
-        let top = o.b * 8.0 + 0.05;
+        let top = o.ceil + 0.05;
         if (a.z + d.z * u > top || a.z + d.z * out_u > top) { return 0.0; }
-        if (o.g > 0.0) {
+        if (o.stuff > 0.0) {
             let c = vec2f(t) + 0.5 - a.xy;
             let k = dot(c, d.xy) / (len * len);
-            if (k > 0.0 && k < 1.0 && length(c - d.xy * k) < 0.35 && a.z + d.z * k < o.g * 8.0) { return 0.0; }
+            if (k > 0.0 && k < 1.0 && length(c - d.xy * k) < 0.35 && a.z + d.z * k < o.stuff) { return 0.0; }
         }
     }
     return 0.0;
 }
 
 // --- under a sky
+/// Rock is not square to its tile, and what is far off is not known to a hair: a point of a face may lie in the stone. Then the point
+/// to ask about is a little nearer to the eye.
+fn outside(p: vec3f) -> vec3f {
+    let c = cell_at(vec2i(floor(p.xy)));
+    if (!c.solid || p.z > c.over - c.slack) { return p; }
+    let to = g.eye.xyz - p;
+    return p + to * min(0.45 / max(length(to.xy), 0.01), 1.0);
+}
 /// Whether the sun gets to a point: over the tops of what is solid, and not through a roof.
-fn sunlit(p: vec3f, to: vec3f) -> f32 {
+fn sunlit(at: vec3f, to: vec3f) -> f32 {
+    let p = outside(at);
     var t = vec2i(floor(p.xy));
-    let here = tile_at(t);
+    let here = cell_at(t);
     // Under a roof, light only comes in at the side.
-    let in_ = here.r < 0.5 && here.b < 0.99 && p.z < here.b * 8.0;
+    let in_ = !here.solid && here.ceil < 90.0 && p.z < here.ceil;
     let inv = 1.0 / max(abs(to.xy), vec2f(1e-4));
     let st = select(vec2i(-1), vec2i(1), to.xy > vec2f(0.0));
     let f = p.xy - vec2f(t);
@@ -201,35 +243,37 @@ fn sunlit(p: vec3f, to: vec3f) -> f32 {
     var under = in_;
     var u = 0.0;
     for (var i = 0; i < 36; i++) {
-        if (under) { let c = tile_at(t).b * 8.0; if (p.z + to.z * min(next.x, next.y) > c) { return 0.0; } }
+        if (under) { let c = cell_at(t).ceil; if (p.z + to.z * min(next.x, next.y) > c) { return 0.0; } }
         if (next.x < next.y) { t.x += st.x; u = next.x; next.x += inv.x; } else { t.y += st.y; u = next.y; next.y += inv.y; }
         let z = p.z + to.z * u;
-        if (z > 6.0) { return 1.0; }
-        let o = tile_at(t);
-        if (o.r > 0.5) { if (z < o.a * 8.0 - 2.0 - 0.02) { return 0.0; } under = false; continue; }
-        if (o.b < 0.99) {
-            if (z < o.b * 8.0) { under = true; } else if (z < o.a * 8.0 - 2.0) { return 0.0; } else { under = false; }
+        if (z > g.moon.w) { return 1.0; }
+        let o = cell_at(t);
+        if (o.solid) { if (z < o.over - o.slack) { return 0.0; } under = false; continue; }
+        if (z < o.ground - 0.45) { return 0.0; }
+        if (o.ceil < 90.0) {
+            if (z < o.ceil) { under = true; } else if (z < o.over) { return 0.0; } else { under = false; }
         } else { under = false; }
-        if (o.g > 0.0) {
+        if (o.stuff > 0.0) {
             let c = vec2f(t) + 0.5 - p.xy;
             let k = dot(c, to.xy) / max(dot(to.xy, to.xy), 1e-4);
-            if (k > 0.0 && length(c - to.xy * k) < 0.35 && p.z + to.z * k < o.g * 8.0) { return 0.0; }
+            if (k > 0.0 && length(c - to.xy * k) < 0.35 && p.z + to.z * k < o.stuff) { return 0.0; }
         }
     }
     return 1.0;
 }
 /// How much of the sky is over a point, 0 to 1: day comes some way in under a roof and dies there.
-fn opened(p: vec3f) -> f32 {
+fn opened(at: vec3f) -> f32 {
+    let p = outside(at);
     var much = 0.0;
     for (var k = 0; k < 9; k++) {
         let q = p.xy + vec2f(f32(k % 3) - 1.0, f32(k / 3) - 1.0) * 1.6;
-        let o = tile_at(vec2i(floor(q)));
-        if (o.r > 0.5) { much += select(0.25, 1.0, p.z > o.a * 8.0 - 2.1); }
-        else if (o.b > 0.99 || p.z > o.b * 8.0 + 0.1) { much += 1.0; }
+        let o = cell_at(vec2i(floor(q)));
+        if (o.solid) { much += select(0.25, 1.0, p.z > o.over - 0.08 - o.slack); }
+        else if (o.ceil > 90.0 || p.z > o.ceil + 0.1) { much += 1.0; }
     }
     much /= 9.0;
-    let here = tile_at(vec2i(floor(p.xy)));
-    if (here.r < 0.5 && here.b < 0.99 && p.z <= here.b * 8.0 + 0.1) { return much * much * 1.2; }
+    let here = cell_at(vec2i(floor(p.xy)));
+    if (!here.solid && here.ceil < 90.0 && p.z <= here.ceil + 0.1) { return much * much * 1.2; }
     return 0.45 + 0.55 * much;
 }
 /// The sky in a direction, and what is so far off that it is only a shape against it.

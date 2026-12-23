@@ -24,6 +24,13 @@ fn hash(x: i32, y: i32, k: u32) -> u32 { let h = (x as u32).wrapping_mul(0x9e37_
 
 const PETALS: [[u8; 3]; 5] = [[236, 232, 214], [240, 200, 74], [214, 84, 92], [142, 120, 214], [236, 232, 214]];
 
+/// The flowers of a meadow that lies in drifts (`gem_core::garden`): ox-eyes, buttercups, poppies, cornflowers; their colour and
+/// how wide they are.
+const DRIFTS: [([u8; 3], u8); gem_core::tuning::garden::DRIFTS as usize] = [([240, 236, 220], 70), ([246, 204, 60], 54), ([222, 62, 52], 86), ([92, 108, 226], 62)];
+/// So many heads on a tile where they are thickest; and the share of the grass that is gone from afar when the last of them go.
+const HEADS: usize = 30;
+const LASTS: f32 = 0.4;
+
 #[derive(Default)]
 pub struct Grass { pub blades: Vec<Blade>, rev: u32, eye: [f32; 2], since: f32, seed: u32 }
 impl Grass {
@@ -45,12 +52,12 @@ impl Grass {
             let away = ((tx as f32 + 0.5 - eye[0]).hypot(ty as f32 + 0.5 - eye[1]) - 0.7 - MOVED).max(0.);
             let most = match t.sort { Sort::Fern => 16, Sort::Reed => 24, _ => MANY };
             let n = (most as f32 * thick(away)).ceil() as usize;
-            let g = level.ground_at(tx as f32 + 0.5, ty as f32 + 0.5);
-            let drift = f.is_land().then(|| gem_core::garden::drift(f.seed, tx, ty)).flatten();
+            let drift = f.drift(tx, ty).filter(|_| t.sort == Sort::Flowers && t.high > 0.15);
             for k in 0..n {
                 let h = hash(tx, ty, k as u32);
                 let part = |s: u32| (h >> s & 255) as f32 / 255.;
                 let (x, y) = (tx as f32 + part(0), ty as f32 + part(8));
+                let g = level.ground_at(x, y);
                 // Trodden ground shows between what is left.
                 if part(16) < t.worn * 0.8 { continue; }
                 let black = t.burnt > 0.35 && t.high < 0.15;
@@ -62,9 +69,25 @@ impl Grass {
                 self.blades.push(Blade { at: [x, y, g, high], look: [(h >> 21) as u8, (h >> 11) as u8, 0, sort], how });
                 if black { continue; }
                 // Flowers of a kind stand together.
-                let blooms = match drift { Some((_, thick)) => (h >> 24 & 63) as f32 / 63. < 0.1 + 0.45 * thick, None => k % 4 == 1 };
-                if t.sort == Sort::Flowers && blooms { let c = match drift { Some((kind, _)) => PETALS[kind as usize % PETALS.len()], None => PETALS[(hash(tx.div_euclid(3), ty.div_euclid(3), 77) as usize + (h >> 28) as usize / 13) % PETALS.len()] }; self.blades.push(Blade { at: [x, y, g, high * 1.04], look: [c[0], c[1], c[2], 3], how: [how[0], how[1], rank, 74] }); }
+                if t.sort == Sort::Flowers && drift.is_none() && k % 4 == 1 { let c = PETALS[(hash(tx.div_euclid(3), ty.div_euclid(3), 77) as usize + (h >> 28) as usize / 13) % PETALS.len()]; self.blades.push(Blade { at: [x, y, g, high * 1.04], look: [c[0], c[1], c[2], 3], how: [how[0], how[1], rank, 74] }); }
                 if t.sort == Sort::Reed && k % 3 == 1 { self.blades.push(Blade { at: [x, y, g, high * 0.97], look: [104, 70, 40, 4], how: [how[0], how[1], rank, 60] }); }
+            }
+            // A drift is flowers first and grass after, and its colour carries as far as grass is drawn at all.
+            let Some((kind, much)) = drift else { continue };
+            let (c, wide) = DRIFTS[kind as usize % DRIFTS.len()];
+            for k in 0..(HEADS as f32 * much).ceil() as u32 {
+                let rank = k as f32 / HEADS as f32 * LASTS;
+                if rank > thick(away) + 0.02 { break; }
+                let h = hash(tx, ty, 500 + k);
+                let part = |s: u32| (h >> s & 255) as f32 / 255.;
+                if part(16) < t.worn * 0.8 { continue; }
+                let (x, y) = (tx as f32 + part(0), ty as f32 + part(8));
+                let (g, high) = (level.ground_at(x, y), t.high * 0.72 * (0.75 + 0.4 * part(20)) + 0.05);
+                let how = [(h >> 4) as u8, (h >> 13) as u8, (rank * 255.) as u8, wide];
+                if away < 9. { self.blades.push(Blade { at: [x, y, g, high], look: [110, 40, 0, 0], how: [how[0], how[1], how[2], 24] }); }
+                // No two of a kind are quite the same colour.
+                let c = c.map(|v: u8| (v as f32 * (0.82 + 0.18 * part(12))) as u8);
+                self.blades.push(Blade { at: [x, y, g, high * 1.03], look: [c[0], c[1], c[2], 3], how });
             }
         } }
         true

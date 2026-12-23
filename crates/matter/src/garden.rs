@@ -9,13 +9,13 @@ use crate::{Figure, Stuff, Zone};
 use std::f32::consts::{PI, TAU};
 
 const APPLE: Ramp = &[0x1a2a1f, 0x2a4a2a, 0x44702f, 0x6d9a3a, 0x9fc04c, 0xd8dc7e];
-const KALE: Ramp = &[0x1b3330, 0x2c524a, 0x487c66, 0x74a883, 0xaed2a4, 0xe6f0cc];
+const KALE: Ramp = &[0x142a28, 0x20433c, 0x356650, 0x558b62, 0x86b378, 0xc2d79c];
 const STEM: Ramp = &[0x1d2c1c, 0x34502a, 0x527636, 0x7a9c44, 0xa9c25e, 0xdbe08c];
 const LILAC: Ramp = &[0x2a2246, 0x46376c, 0x6b5596, 0x9779bd, 0xc3a5da, 0xecd8f0];
 const ROSE: Ramp = &[0x4a1a2b, 0x8a2443, 0xc73d5c, 0xe8728a, 0xf6abb0, 0xffe0d8];
 
 /// How much bigger its grains are than those of what walks.
-pub fn coarse(f: Figure) -> f32 { match f { Figure::Beans | Figure::Trellis => 1.25, Figure::Well => 1.4, _ => 1.2 } }
+pub fn coarse(f: Figure) -> f32 { match f { Figure::Beans | Figure::Trellis => 1.25, Figure::Well => 1.4, Figure::Wicket => 1.2, _ => 1. } }
 /// See `green::sways`. What is tied to a pole hardly does.
 pub fn sways(f: Figure) -> f32 { match f { Figure::Sunflower => 0.03, Figure::Herbs => 0.05, Figure::Beans => 0.008, _ => 0. } }
 
@@ -41,7 +41,7 @@ pub fn build(m: &mut Model, f: Figure) {
                 let a = k as f32 * TAU / 6. + i as f32;
                 m.on(Zone::Loose).turn(leafy(KALE, -0.5), ball(0.12 * big, 0.09 * big, 0.025), at + polar(a, 0.13 * big, 0.09), yaw(a).then(pitch(-0.55)));
             }
-            m.on(Zone::Torso).put(leafy(KALE, 0.9), ball(0.125 * big, 0.125 * big, 0.11 * big), at + v(0., 0., 0.15));
+            m.on(Zone::Torso).put(leafy(KALE, 0.3), ball(0.125 * big, 0.125 * big, 0.11 * big), at + v(0., 0., 0.15));
         },
         // Lavender: a grey cushion and a haze of spikes.
         Figure::Herbs => for (i, (x, y)) in [(-0.22, -0.12), (0.24, -0.2), (0.04, 0.24)].into_iter().enumerate() {
@@ -51,7 +51,7 @@ pub fn build(m: &mut Model, f: Figure) {
                 let (a, r) = (k as f32 * 2.4 + i as f32, 0.05 + 0.012 * k as f32);
                 let (from, to) = (at + polar(a, r * 0.7, 0.24), at + polar(a, r * 1.9, 0.56 - 0.014 * k as f32));
                 m.on(Zone::Torso).limb(plain(STEM, 0.2, Stuff::Leaf).thin(), from, to, 0.014, 0.012);
-                m.on(Zone::Loose).limb(plain(LILAC, 0.8 + 0.5 * (k % 2) as f32, Stuff::Leaf), to, to + (to - from) * 0.45, 0.034, 0.018);
+                m.on(Zone::Loose).limb(plain(LILAC, -0.7 + 0.6 * (k % 3) as f32, Stuff::Leaf), to, to + (to - from) * 0.45, 0.034, 0.018);
             }
         },
         // Taller than whoever looks at them, and all looking one way.
@@ -96,10 +96,10 @@ pub fn build(m: &mut Model, f: Figure) {
             for k in 0..5 { m.on(Zone::Torso).put(lath, block(0.48, 0.018, 0.025, 0.), v(0., 0.02, 0.35 + 0.36 * k as f32)); }
             m.on(Zone::Heart).limb(wood, v(0.05, 0.08, 0.), v(0.02, 0.06, 0.5), 0.045, 0.035);
             for i in 0..15 {
-                let (x, z) = (hash2(i, 1, 4) * 0.84 - 0.42, 0.42 + 1.42 * (i as f32 + hash2(i, 2, 4)) / 15.);
+                let (x, z) = ((i as f32 * 0.618).fract() * 0.84 - 0.42, 0.42 + 1.42 * (i as f32 + hash2(i, 2, 4)) / 15.);
                 let r = 0.13 + 0.05 * hash2(i, 3, 4);
                 m.on(Zone::Loose).put(leafy(APPLE, -0.3 + hash2(i, 4, 4)), ball(r * 1.2, 0.09, r), v(x, 0.07, z));
-                if i % 4 != 3 { let up = 0.6 + 0.9 * hash2(i, 5, 4); m.put(plain(ROSE, up, Stuff::Leaf), orb(0.07), v(x + 0.05, 0.16, z + 0.03)).put(plain(ROSE, up + 0.9, Stuff::Leaf), orb(0.035), v(x + 0.05, 0.215, z + 0.04)); }
+                if i % 4 != 3 { let up = 0.9 * hash2(i, 5, 4); m.put(plain(ROSE, up, Stuff::Leaf), orb(0.07), v(x + 0.05, 0.16, z + 0.03)).put(plain(ROSE, up + 0.9, Stuff::Leaf), orb(0.035), v(x + 0.05, 0.215, z + 0.04)); }
             }
         }
         // It has stood open so long that it is grown fast.
@@ -119,7 +119,7 @@ pub fn build(m: &mut Model, f: Figure) {
             m.turn(post, Shape::Limb(0.98, 0.06, 0.06), v(-0.49, 0., 1.36), pitch(PI / 2.));
             m.put(plain(DRAB, 0.6, Stuff::Cloth), Shape::Limb(0.34, 0.016, 0.016), v(0.02, 0.05, 1.0));
             m.put(post.up(0.4), Cone(0.075, 0.1, 0.08), v(0.02, 0.05, 0.94));
-            for s in [-1., 1.] { m.on(Zone::ArmL).turn(plain(RUST, 0.2, Stuff::Wood).pat(|p| if (p.1 * 13.).fract().abs() < 0.2 { -1.4 } else { hash2((p.1 * 13.).floor() as i32, (p.0 * 6.).floor() as i32, 3) - 0.5 }), block(0.62, 0.3, 0.025, 0.), v(0., 0.23 * s, 1.88), roll(0.62 * s)); }
+            for s in [-1., 1.] { m.on(Zone::ArmL).turn(plain(RUST, -1., Stuff::Wood).pat(|p| if (p.1 * 13.).fract().abs() < 0.2 { -1.4 } else { hash2((p.1 * 13.).floor() as i32, (p.0 * 6.).floor() as i32, 3) - 0.5 }), block(0.62, 0.3, 0.025, 0.), v(0., 0.23 * s, 1.88), roll(0.62 * s)); }
         }
     }
 }

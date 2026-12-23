@@ -40,9 +40,9 @@ fn the_meadow_lies_in_drifts() {
     let w = above();
     let (mut kinds, mut alike, mut pairs, mut all) = ([0; 4], 0, 0, 0);
     for y in 0..H { for x in 0..W {
-        let Some((k, _)) = drift(w.floor.seed, x, y) else { continue };
+        let Some((k, _)) = w.floor.drift(x, y) else { continue };
         if w.tuft(x as f32 + 0.5, y as f32 + 0.5).sort == gem_core::green::Sort::Flowers { kinds[k as usize] += 1; all += 1; }
-        if let Some((n, _)) = drift(w.floor.seed, x + 1, y) { pairs += 1; alike += (n == k) as i32; }
+        if let Some((n, _)) = w.floor.drift(x + 1, y) { pairs += 1; alike += (n == k) as i32; }
     } }
     println!("{all} tiles of flowers, {kinds:?}; {alike} of {pairs} beside their own kind");
     assert!(all > 60 && kinds.iter().filter(|n| **n > 6).count() >= 3 && alike * 10 > pairs * 7);

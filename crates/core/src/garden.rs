@@ -3,7 +3,7 @@
 //! it is cut, it burns, it falls (`gem_matter::garden`). Flowers of the open are no things but grass (`green`), in drifts.
 
 use crate::building::Weak;
-use crate::land::{HIGHEST, SKY, Soil, Spot, dice_for, lumps};
+use crate::land::{H, HIGHEST, SKY, Soil, Spot, W, dice_for, lumps};
 use crate::map::*;
 use crate::tuning::{building::WALL_STANDS, garden::*};
 use std::f32::consts::FRAC_PI_2;
@@ -55,9 +55,11 @@ fn within_meadow(seed: u32, x: i32, y: i32) -> f32 {
     let (dx, dy) = ((x as f32 + 0.5 - MEADOW.0) / MEADOW.2, (y as f32 + 0.5 - MEADOW.1) / MEADOW.3);
     1. - dx.hypot(dy) + (lumps(seed ^ 0x3d1, x, y, 4.) - 0.5) * 0.5
 }
+/// Where no tree is wanted, so that it stays a meadow. One or two at its edge may be.
+pub(crate) fn clear(seed: u32, x: i32, y: i32) -> bool { within_meadow(seed, x, y) > 0.12 }
 /// Which flowers stand here, if any do: one kind to a drift, and drifts lie along the hill with plain grass between them. 0 to 1
 /// is how thick they are.
-pub fn drift(seed: u32, x: i32, y: i32) -> Option<(u8, f32)> {
+fn drift(seed: u32, x: i32, y: i32) -> Option<(u8, f32)> {
     let edge = within_meadow(seed, x, y);
     if edge <= 0. { return None; }
     // Long lumps, a little aslant.
@@ -72,6 +74,8 @@ pub fn drift(seed: u32, x: i32, y: i32) -> Option<(u8, f32)> {
 pub fn adrift(f: gem_matter::Figure) -> usize { crate::ether::Body::of(f, false, 0).adrift(f) }
 
 impl Floor {
+    /// See `drift`. Other open places have no meadow.
+    pub fn drift(&self, x: i32, y: i32) -> Option<(u8, f32)> { if self.w == W && self.h == H && self.is_land() { drift(self.seed, x, y) } else { None } }
     /// Walls, paths and beds, before the ground settles.
     pub(crate) fn lay_gardens(&mut self) {
         let mut rng = dice_for("garden");
