@@ -841,6 +841,8 @@ fn feet(f: Figure, p: &Plan) -> &'static (Vec<bool>, Holds) {
         gem_matter::pose(f, gem_matter::Act::Idle, 0., &mut parts);
         let at: Vec<V> = (0..p.slots.len()).map(|i| spot(p, &parts, i)).collect();
         let top = at.iter().map(|q| q.2).fold(0., f32::max);
+        // Bars stand in slots, in the sill and in the lintel.
+        if crate::cages::hangs(f) { return (at.iter().map(|q| q.2 < GRAIN * 2. || q.2 > top - GRAIN * 2.).collect(), Holds::Roof); }
         let by = |h: Holds| at.iter().map(|q| match h { Holds::Floor => q.2 < GRAIN * 2., Holds::Wall => q.1 < GRAIN * 1.5, Holds::Roof => q.2 > top - GRAIN * 2. }).collect::<Vec<bool>>();
         [Holds::Floor, Holds::Wall, Holds::Roof].into_iter().map(|h| (by(h), h)).find(|b| b.0.contains(&true)).unwrap_or((vec![], Holds::Floor))
     })

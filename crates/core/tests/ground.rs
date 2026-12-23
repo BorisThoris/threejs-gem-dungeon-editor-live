@@ -148,7 +148,7 @@ fn the_warden_climbs_back() {
     steps(&mut w, 0.2);
     assert!(w.mobs[0].gone && w.fallen.iter().all(|f| !matches!(f.what, What::Mob { .. })));
     steps(&mut w, gem_core::tuning::WARDEN_RETURNS + 1.);
-    assert!(!w.mobs[0].gone && w.mobs[0].mode != Mode::Dead);
+    assert!(!w.mobs[0].gone && w.mobs[0].mode != Mode::Dead, "gone {}, {:?} at {:?}, player at {:?}, {:?}, {}, holes {}", w.mobs[0].gone, w.mobs[0].mode, (w.mobs[0].x, w.mobs[0].y), (w.player.x, w.player.y), w.phase, w.notice, slabs(&w).iter().filter(|s| state(&w, s.0) == HOLE).count());
 }
 
 /// What lay on it is found below, near where one lands; and a save says so.

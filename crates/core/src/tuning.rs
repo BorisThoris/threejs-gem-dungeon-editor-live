@@ -925,7 +925,7 @@ pub mod cages {
     pub const SUITS: f32 = 0.7;
     /// The share of whole bars that one of damage takes out, if they were made of nothing much; and how much less where the
     /// stuff is as hard as a blade, until so much of it is brittle.
-    pub const BITE: f32 = 0.02;
+    pub const BITE: f32 = 0.03;
     pub const HARD: f32 = 0.1;
     pub const BRITTLE_SHARE: f32 = 0.05;
     /// What lies about them is looked at once in so many steps, and the pan is weighed as often.

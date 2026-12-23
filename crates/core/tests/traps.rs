@@ -384,7 +384,8 @@ fn every_trap_on_a_real_floor_can_be_dealt_with_in_two_ways() {
         };
         let bare = stood(&mut whole.clone());
         let stone = { let mut w = whole.clone(); for t in &traps { heap(&mut w, Stuff::Stone, t.1, t.2, 60); } pin(&mut w, 0.6, Ev::Kill); stood(&mut w) };
-        let bomb = { let mut w = whole.clone(); for t in &traps { w.lab_bomb(t.1 + 0.2, t.2); } pin(&mut w, 0.6, Ev::Boom); let up = stood(&mut w); traps.iter().zip(up).map(|(t, up)| up && w.floor.things[t.0].state == DEAD).collect::<Vec<_>>() };
+        let mut told = vec![];
+        let bomb = { let mut w = whole.clone(); for t in &traps { w.lab_bomb(t.1 + 0.2, t.2); } pin(&mut w, 0.6, Ev::Boom); let broke: Vec<u8> = traps.iter().map(|t| w.floor.things[t.0].state).collect(); let up = stood(&mut w); told.extend(traps.iter().zip(&up).zip(broke).map(|((t, up), s)| format!("stood {up}, state {s} then {}, about it {:?}", w.floor.things[t.0].state, whole.floor.things.iter().filter(|o| (o.x - t.1).hypot(o.y - t.2) < 3. && o.id != t.0).map(|o| (o.kind, o.x - t.1, o.y - t.2)).collect::<Vec<_>>()))); traps.iter().zip(up).map(|(t, up)| up && w.floor.things[t.0].state == DEAD).collect::<Vec<_>>() };
         let mut w = whole.clone();
         for t in traps.iter().step_by(3) {
             // From wherever there is to stand.
@@ -396,7 +397,7 @@ fn every_trap_on_a_real_floor_can_be_dealt_with_in_two_ways() {
         }
         for (k, t) in traps.iter().enumerate() {
             assert!(!bare[k], "seed {n}: {t:?} was harmless as it stood");
-            assert!(stone[k] && bomb[k], "seed {n}: {t:?}: stone {}, bomb {}", stone[k], bomb[k]);
+            assert!(stone[k] && bomb[k], "seed {n}: {t:?}: stone {}, bomb {}; {}", stone[k], bomb[k], told[k]);
             count[0] += 1;
             count[1] += stone[k] as usize;
             count[2] += bomb[k] as usize;
