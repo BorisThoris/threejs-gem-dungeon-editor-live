@@ -128,6 +128,7 @@ impl Ui {
         let dull = p.gear.dull[p.weapon as usize];
         if !live && dull > 0. {
             pen.rect(r(well.x + 3., well.bottom() - 5., 34., 3.), INK);
+            pen.rect(r(well.x + 4., well.bottom() - 4., 32., 1.), [110, 40, 40, 255]);
             pen.rect(r(well.x + 4., well.bottom() - 4., (32. * (1. - dull)).round(), 1.), if dull >= MENDS_AT { ORANGE } else { PALE });
         }
         if live || p.weapons.iter().any(|a| a.info().balls > 0) {

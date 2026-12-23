@@ -36,7 +36,7 @@ impl Hands {
     fn arm(&mut self, f: Figure, w: Option<Weapon>, g: &Gear) -> &Body {
         let now = (w.map_or(0, |w| g.nicked(w)), g.plates.as_ref().map_or(0, |p| p.1.worn), g.cracked && f == Figure::ArmLantern);
         let k = self.arms.iter().position(|a| a.0 == f).unwrap_or_else(|| { self.arms.push((f, (u32::MAX, 0, false), Body::default())); self.arms.len() - 1 });
-        if self.arms[k].1 != now { self.revs += 1; self.arms[k] = (f, now, gear::hand(f, w, g, self.revs)); }
+        if self.arms[k].1 != now { let b = gear::hand(f, w, g, self.revs); self.revs = b.rev; self.arms[k] = (f, now, b); }
         &self.arms[k].2
     }
 
@@ -92,5 +92,22 @@ impl Hands {
             }
         }
         if shoving { out.held(Figure::ArmShove, self.arm(Figure::ArmShove, None, &p.gear), Do::Attack, (p.act_t / span(Figure::ArmShove, Do::Attack).0.max(0.1)).min(1.), V::default(), cam, 0.); }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// The card is only sent what is newer than what it has.
+    #[test]
+    fn an_arm_made_again_is_newer_than_the_one_before() {
+        let (mut h, mut g) = (Hands::default(), Gear::default());
+        let seen = h.arm(Figure::ArmSword, Some(Weapon::Sword), &g).rev;
+        g.dull[Weapon::Sword as usize] = 1.;
+        let b = h.arm(Figure::ArmSword, Some(Weapon::Sword), &g);
+        assert_eq!(b.changed(seen).map(|r| r.len()).sum::<usize>(), b.skin.len());
+        let seen = h.arm(Figure::ArmLantern, None, &g).rev;
+        g.cracked = true;
+        assert!(h.arm(Figure::ArmLantern, None, &g).changed(seen).count() > 0);
     }
 }

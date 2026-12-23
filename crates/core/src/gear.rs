@@ -22,7 +22,7 @@ pub struct Gear {
 impl Gear {
     /// For the lab and for pictures: every edge as far gone as `dull`, a whole suit or none.
     pub(crate) fn worn_to(dull: f32, plates: bool, cracked: bool) -> Gear {
-        let whole = format!("{:?}:{}", Figure::Bonehand, u32::MAX);
+        let whole = format!("{:?}:{}", Figure::Ironhand, u32::MAX);
         Gear { dull: [dull; Weapon::ALL.len()], ..Gear::from_text(None, plates.then_some(&*whole), cracked.then_some("1")) }
     }
     /// How much of a suit is on the player, 0 to 1.
@@ -93,14 +93,16 @@ pub fn hand(f: Figure, w: Option<Weapon>, g: &Gear, rev: u32) -> Body {
     let at = |i: usize| parts[p.slots[i].part as usize].put(p.slots[i].at);
     if let Some(w) = w.filter(|w| g.dull[*w as usize] > 0.) {
         let iron: Vec<usize> = (0..p.slots.len()).filter(|i| p.slots[*i].zone == Zone::Held && p.slots[*i].stuff == Stuff::Iron).collect();
-        // The blade is whatever parts most of the iron is in, and its edges face along its breadth.
+        // The blade is whatever parts most of the iron is in; its edges face along its breadth, and are the furthest out of it.
         let mut count = vec![0; p.parts];
         for i in &iron { count[p.slots[*i].part as usize] += 1; }
-        let mut edge: Vec<(u32, usize)> = iron.iter().copied().filter(|i| { let s = &p.slots[*i]; count[s.part as usize] * 6 > iron.len() && s.normal.0.abs() > 0.8 }).map(|i| (mix(i as u32, 91), i)).collect();
+        let blade = |i: usize| count[p.slots[i].part as usize] * 6 > iron.len();
+        let wide = iron.iter().filter(|i| blade(**i)).map(|i| p.slots[*i].at.0.abs()).fold(0., f32::max);
+        let mut edge: Vec<(u32, usize)> = iron.iter().copied().filter(|i| { let s = &p.slots[*i]; blade(*i) && s.normal.0.abs() > 0.8 && s.at.0.abs() > wide * 0.6 }).map(|i| (mix(i as u32, 91), i)).collect();
         edge.sort_unstable();
         // Notches one after another, no two in the same place, each wider as the next ones come.
         let mut nicks: Vec<V> = vec![];
-        for (_, i) in edge { if nicks.len() < NICKS as usize && nicks.iter().all(|n| (*n - at(i)).len() > p.grain * 7.) { nicks.push(at(i)); } }
+        for (_, i) in edge { if nicks.len() < NICKS as usize && nicks.iter().all(|n| (*n - at(i)).len() > p.grain * 5.) { nicks.push(at(i)); } }
         let gone = g.dull[w as usize] * NICKS as f32;
         for (k, n) in nicks.iter().enumerate().take_while(|(k, _)| (*k as f32) < gone) {
             let r = p.grain * (1.6 + 2.6 * ((gone - k as f32) / NICKS as f32).min(1.));
