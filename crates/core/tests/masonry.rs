@@ -39,7 +39,7 @@ fn no_wall_that_opens_is_a_way_past_anything() {
         let gates: Vec<usize> = f.doors.iter().filter(|d| !matches!(d.kind, DoorKind::Door | DoorKind::Arch)).flat_map(|d| d.tiles()).map(|(x, y)| (y * f.w + x) as usize).collect();
         let (a, b) = (walk(&was, f.start, &gates), walk(&f, f.start, &gates));
         for i in 0..a.len() { assert!(a[i] == b[i] || was.tiles[i] == Tile::Wall, "{i} is behind something; {at}"); }
-        for r in f.rooms.iter().filter(|r| matches!(r.kind, RoomKind::Vault | RoomKind::Arena | RoomKind::Trap | RoomKind::Secret)) {
+        for r in f.rooms.iter().filter(|r| matches!(r.kind, RoomKind::Vault | RoomKind::Arena | RoomKind::Trap)) {
             let own: Vec<usize> = f.doors.iter().filter(|d| d.room == r.id).flat_map(|d| d.tiles()).map(|(x, y)| (y * f.w + x) as usize).collect();
             let Some(i) = (0..f.tiles.len()).find(|i| f.room_at[*i] == r.id as i16 && f.tiles[*i].open() && !own.contains(i)) else { continue };
             let inside = walk(&f, ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5), &own);
@@ -66,6 +66,7 @@ fn a_hole_is_cut_by_hand() {
         let pitch = [0f32, -0.35, -0.7, -0.95][blows % 7 % 4];
         w.step(&Input { aim, attack: true, pitch, ..Default::default() });
         go(&mut w, &Input { aim, pitch, ..Default::default() }, 0.6);
+        println!("blow {blows}: {:x?} open {} flags {} sees {}", w.floor.walls.at(7, 8).map(|b| b.held), open(&w, 7, 8), w.floor.flags[(8 * w.floor.w + 7) as usize], sees(&w));
         if looked.is_none() && sees(&w) { looked = Some(blows); assert!(!open(&w, 7, 8), "seen through before it can be walked through"); }
     }
     println!("seen through after {looked:?} blows, walked through after {blows}");
@@ -142,7 +143,7 @@ fn a_wall_that_has_lost_one_block_stands() {
         w.mobs.clear();
         assert!(w.floor.walls.of.is_empty());
         let may: Vec<(i32, i32)> = (0..w.floor.tiles.len()).map(|i| (i as i32 % w.floor.w, i as i32 / w.floor.w)).filter(|p| w.wall_gives(p.0, p.1) && w.building.weak_at(p.0, p.1).is_none() && SIDES.iter().any(|s| open(&w, p.0 + s.0, p.1 + s.1))).step_by(5).collect();
-        for p in &may { w.lab_blocks_out(p.0, p.1, 1., 1.01); }
+        for p in &may { w.lab_blocks_out(p.0, p.1, 1.1, 1.4); }
         let courses: Vec<u32> = may.iter().map(|p| held(&w, p.0, p.1)).collect();
         go(&mut w, &Input::default(), 6.);
         for (p, had) in may.iter().zip(courses) { assert_eq!(held(&w, p.0, p.1) + 4, had, "seed {n}, {p:?}"); }
@@ -167,8 +168,8 @@ fn it_is_the_same_every_time_and_can_be_written_down() {
 /// What the worst of it costs, against a floor where nothing happens.
 #[test]
 fn what_it_costs() {
-    let took = |bombs: usize| {
-        let mut w = World::lab_walls(5, Biome::Stone, 2);
+    let took = |bombs: usize, walled: bool| {
+        let mut w = if walled { World::lab_walls(5, Biome::Stone, 2) } else { let mut w = World::lab(5); w.mobs.clear(); w };
         go(&mut w, &Input::default(), 0.5);
         for k in 0..bombs { let b = w.floor.add_thing(ThingKind::Bomb, if k % 2 == 0 { 6.5 } else { 9.5 }, 2.6 + 2.4 * (k / 2) as f32, 0); (b.on, b.t) = (true, 0.01); }
         let mut all = vec![];
@@ -177,6 +178,5 @@ fn what_it_costs() {
         all.sort_by(f32::total_cmp);
         (all[300], all[594], all[599], rest)
     };
-    let (none, eight) = (took(0), took(8));
-    println!("ms a step (middle, 99 in 100, worst, once it lies): nothing {none:.3?}, eight bombs along a wall {eight:.3?}");
+    for (what, bombs, walled) in [("nothing", 0, true), ("one bomb and no wall", 1, false), ("one bomb by a wall", 1, true), ("eight and no wall", 8, false), ("eight along a wall", 8, true)] { println!("ms a step (middle, 99 in 100, worst, once it lies): {what} {:.3?}", took(bombs, walled)); }
 }

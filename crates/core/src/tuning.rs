@@ -957,8 +957,11 @@ pub mod masonry {
     /// Seconds a joint stands being asked too much, and between one that goes and the next.
     pub const HOLDS_ON: f32 = 1.;
     pub const CRACKS_EVERY: f32 = 0.05;
+    /// So many pieces lie so near each other; any more there go to bits.
+    pub const HEAP: usize = 2;
+    pub const HEAP_R: f32 = 0.8;
     /// Pieces that come out in one step.
-    pub const OUTS: usize = 4;
+    pub const OUTS: usize = 3;
     /// How high somebody is who has to get through, and between which heights over the ground a hole is one to look through.
     pub const HEAD: f32 = 1.75;
     pub const SEEN: (f32, f32) = (0.25, 2.5);

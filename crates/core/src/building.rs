@@ -139,9 +139,6 @@ pub fn weak_spots(f: &Floor) -> Vec<Weak> {
 }
 
 impl Floor {
-    pub(crate) fn nearest_room(&self, x: i32, y: i32) -> usize {
-        self.rooms.iter().min_by_key(|r| { let (dx, dy) = ((r.x - x).max(x - r.x - r.w + 1).max(0), (r.y - y).max(y - r.y - r.h + 1).max(0)); dx * dx + dy * dy }).map_or(0, |r| r.id)
-    }
     /// The one way a wall stops being one. Feet, eyes, light, sound and the map all go by the tiles and the flags; whoever
     /// has worked something out from them compares the length of `opened`.
     pub(crate) fn open_up(&mut self, x: i32, y: i32, room: i16, ground: f32) {
@@ -183,7 +180,7 @@ impl World {
             self.batter(i, damage, face, cut);
             return true;
         }
-        let Some(m) = meets(&self.floor, x, y, face, reach) else { return false };
+        let Some(m) = crate::masonry::ahead(&self.floor, x, y, face, reach).or_else(|| meets(&self.floor, x, y, face, reach)) else { return false };
         let h = (EYE_H - 0.1 + self.sim.pitch.tan() * m.far).clamp(0.1, 2.4);
         let (hx, hy) = (x + face.cos() * (m.far - 0.05), y + face.sin() * (m.far - 0.05));
         self.mar(m, h, damage as f32);
