@@ -256,7 +256,7 @@ impl Scene {
         for (i, r) in f.rooms.iter().enumerate() {
             let mid = [r.x as f32 + r.w as f32 * 0.5, r.y as f32 + r.h as f32 * 0.5, 1.4];
             let round = (r.w as f32).hypot(r.h as f32) * 0.5;
-            if (mid[0] - ex).hypot(mid[1] - ey) - round > 26. { continue; }
+            if (mid[0] - ex).hypot(mid[1] - ey) - round > s.cam.reach() { continue; }
             out.room(i, self.keys[i], unseen[i] < 0.6, |to| {
                 for (_, t) in f.things.iter().enumerate().filter(|(k, t)| t.room == i && !hid(t) && s.world.is_none_or(|w| w.prop(*k).is_none())) { dress(t, s.level, veins, to); }
                 for (x, y, crate_) in stumps.iter().chain(&old) { if f.room_of(*x, *y).max(0) as usize == i { to.push(still(if *crate_ { Figure::CrateStump } else { Figure::BarrelStump }, [*x, *y, s.level.ground_at(*x, *y)], 0.)); } }
@@ -265,7 +265,7 @@ impl Scene {
         // A doorway shows from both its sides, so it stands by itself.
         for (i, d) in f.doors.iter().enumerate().filter(|(_, d)| !matches!(d.kind, DoorKind::Crack | DoorKind::Arch)) {
             let (x, y) = d.center();
-            if (x - ex).hypot(y - ey) > 26. { continue; }
+            if (x - ex).hypot(y - ey) > s.cam.reach() { continue; }
             let own = s.world.is_some_and(|w| w.building.leaves.iter().any(|l| l.door == i));
             let key = 1 | (own as u64) << 5 | (d.broken as u64) << 6 | ((d.open <= 0.) as u64) << 1 | ((d.open >= 1.) as u64) << 2 | (d.barred as u64) << 3 | ((d.grate_until > s.time) as u64) << 4 | (i as u64) << 8;
             let (g, face) = (s.level.ground_at(x, y), if d.across { 0. } else { FRAC_PI_2 });
@@ -289,6 +289,8 @@ impl Scene {
         self.deep.resize(f.rooms.len(), 9);
         // In a passage the eye belongs to every room whose doorway it can be in.
         let here = f.room_of(ex, ey);
+        // Under a sky one place is open to the next.
+        if f.is_land() { self.unseen.fill(0.); return; }
         if here >= 0 { self.deep[here as usize] = 0; }
         for d in &f.doors {
             // Standing in a doorway, both sides are here; a shut door hides the other side, however near.
@@ -326,7 +328,7 @@ impl Scene {
         let veins = s.world.is_some_and(|w| w.sees_veins());
         for t in f.things.iter().filter(|t| !t.gone) {
             let far = (t.x - eye[0]).hypot(t.y - eye[1]);
-            if far > 26. || far > 3. && !s.cam.sees([t.x, t.y, 1.4], 2.) { continue; }
+            if far > s.cam.reach() || far > 3. && !s.cam.sees([t.x, t.y, 1.4], 2.) { continue; }
             let (x, y) = (t.x, t.y);
             let g = foot(t, s.level);
             let bob = 0.16 + (s.time * 2.6 + t.id as f32).sin() * 0.05;
@@ -418,7 +420,7 @@ impl Scene {
         for (i, d) in f.doors.iter().enumerate() {
             let (x, y) = d.center();
             let (dx, dy) = (s.cam.eye[0] - x, s.cam.eye[1] - y);
-            if dx.hypot(dy) > 26. || dx.hypot(dy) > 3. && !s.cam.sees([x, y, 1.3], 2.4) { continue; }
+            if dx.hypot(dy) > s.cam.reach() || dx.hypot(dy) > 3. && !s.cam.sees([x, y, 1.3], 2.4) { continue; }
             let g = s.level.ground_at(x, y);
             if d.kind != DoorKind::Crack {
                 if d.open > 0. && d.open < 1. && s.world.is_none_or(|w| w.building.leaves.iter().all(|l| l.door != i)) { out.put(lifted(figure(f, d), [x, y, g], if d.across { 0. } else { FRAC_PI_2 }, d.open)); }
