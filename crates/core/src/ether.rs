@@ -161,8 +161,16 @@ impl Body {
         self.skin[i] = Skin { stuff, rgb, heat: 0, frail: 0, ..self.skin[i] };
         self.touch(i);
     }
+
+    /// What is left of it is, for the ear.
+    pub fn mostly(&self, f: Figure) -> Stuff {
+        if self.skin.is_empty() { return crate::groan::mostly(f); }
+        crate::groan::loudest(self.skin.iter().filter(|s| s.held).map(|s| s.stuff)).unwrap_or(Stuff::Iron)
+    }
     /// No more fire on it.
-    pub(crate) fn douse(&mut self) { for i in 0..self.skin.len() { if self.skin[i].heat > ALIGHT { self.skin[i].heat = 0; self.touch(i); } } self.hot = 0; }
+    pub(crate) fn douse(&mut self) { for i in 0..self.skin.len() { if self.skin[i].heat > ALIGHT { self.skin[i].heat = 0; self.singe(i, 0.8); } } self.hot = 0; }
+    /// A place goes black, that much of the way, and stays so.
+    fn singe(&mut self, i: usize, by: f32) { if let Some(s) = self.skin.get_mut(i) { s.rgb = std::array::from_fn(|c| (s.rgb[c] as f32 + ([22., 18., 17.][c] - s.rgb[c] as f32) * by) as u8); self.touch(i); } }
     /// What no longer hangs on the heart, in `out`.
     pub(crate) fn loose(&self, l: &Lean, f: &mut Flood, out: &mut Vec<u32>) {
         // One bit for each place that is held and not yet reached: all of a big one fits where the processor is quickest.
@@ -666,6 +674,7 @@ impl World {
         self.props_step();
         self.why_mark("furniture");
         self.made_step();
+        self.secrets_step();
         self.bleed();
         self.wet_step();
         self.growth_step();
@@ -729,7 +738,8 @@ impl World {
         let (mut got, mut from, mut k) = (0f32, (0f32, 0f32, 0f32, 0f32), 0);
         // Who has arrived is noticed on the way past, for `join`. What leaves is replaced by one that has not had its turn, so
         // the places noted stay right.
-        let (open, mut feet) = (takers(&self.mobs), std::mem::take(&mut self.sim.feet));
+        let (mut open, mut feet) = (takers(&self.mobs), std::mem::take(&mut self.sim.feet));
+        open.retain(|o| !self.untold(o.x, o.y));
         feet.clear();
         while k < self.grains.len() {
             let think = (beat as usize + k) % 8 == 0;
@@ -919,6 +929,7 @@ impl World {
     fn join(&mut self) {
         let mut mobs = std::mem::take(&mut self.mobs);
         let mut open = takers(&mobs);
+        open.retain(|o| !self.untold(o.x, o.y));
         let feet = std::mem::take(&mut self.sim.feet);
         // So many find a place in a step; the others wait at its feet. Where one leaves, the last of all comes to stand, and may
         // want to climb too: so the same place is asked again.
@@ -1079,7 +1090,7 @@ impl World {
                 let Some(t) = cold(n) else { continue };
                 if self.rng().chance(t * CATCHES) { b.light(n as usize); }
             }
-            if self.rng().chance(BURNS_OUT) { b.drop(&p.slots[i], i); }
+            if self.rng().chance(BURNS_OUT) { b.drop(&p.slots[i], i); for n in p.near[i] { b.singe(n as usize, 0.35); } }
         }
     }
     /// What nothing holds up any more falls straight down.
@@ -1136,7 +1147,7 @@ impl World {
         let mut mobs = std::mem::take(&mut self.mobs);
         for m in mobs.iter_mut().filter(|m| !m.gone && m.mode != Mode::Dead && parts(m.kind)) {
             let turn = beat.wrapping_add(m.id * 5);
-            let corrodes = turn % 12 == 0 && m.h < 0.4 && self.pools.at(m.x, m.y).is_some_and(|(s, _)| meet(s, Stuff::Iron) == Some((Meet::Eat, true)));
+            let corrodes = turn % 12 == 0 && m.h < 0.4 && !self.untold(m.x, m.y) && self.pools.at(m.x, m.y).is_some_and(|(s, _)| meet(s, Stuff::Iron) == Some((Meet::Eat, true)));
             let drips = turn % DRIP_EVERY == 0 && m.body.leak >= 1.;
             if !corrodes && !drips { continue; }
             if m.body.skin.is_empty() { m.body = Body::of(m.figure(), true, m.body.rev); }

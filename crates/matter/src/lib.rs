@@ -18,7 +18,9 @@ pub mod husk;
 pub mod palette;
 pub mod props;
 pub mod rig;
+pub mod ring;
 pub mod sdf;
+pub mod ores;
 mod space;
 pub mod trial;
 pub mod vermin;
@@ -132,6 +134,9 @@ figures! {
     Sporecap
     // Stone about an ether core; plates over clockwork; what has eaten everything in reach, and half of that: see `beings`.
     Golem Clockwork Slime Gob
+
+    /// What grows in the walls: see `gem_core::secrets`.
+    OreIron OreGold OreCrystal
 }
 impl Figure {
     /// The `n`th look after this one: `Figure::Bones0.look(2)`, `Figure::DoorTimber.look(biome)`.
@@ -186,6 +191,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         DoorTimber | DoorStone | DoorMoss | DoorCistern | DoorEmber | DoorBone | DoorVault | Bars | Grate | Frame => doors::build(m, f),
         ArmLantern | ArmSword | ArmSpear | ArmAxe | ArmPistol | ArmBlunderbuss | ArmShove => { m.within(hands::place(f), R::ID, |m| hands::build(m, f, act, t)); }
         Forge | Anvil | Tub | Cask | Cauldron | Sac => works::build(m, f, act, t),
+        OreIron | OreGold | OreCrystal => ores::build(m, f),
         _ => props::build(m, f, act, t),
     }
 }

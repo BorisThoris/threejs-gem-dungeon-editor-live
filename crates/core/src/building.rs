@@ -41,7 +41,7 @@ impl Building {
     pub fn weak_at(&self, x: i32, y: i32) -> Option<&Weak> { self.weak.iter().find(|w| (w.x, w.y) == (x, y)) }
 
     /// Another mark on a tile of wall. One in an old one makes that deeper; the longest untouched wall makes room for a new one.
-    fn mark(&mut self, x: i32, y: i32, c: Chip) {
+    pub(crate) fn mark(&mut self, x: i32, y: i32, c: Chip) {
         self.rev += 1;
         let k = self.marked.iter().position(|m| (m.x, m.y) == (x, y)).unwrap_or_else(|| {
             if self.marked.len() < MARKED_MAX { self.marked.push(Marked::default()); self.marked.len() - 1 } else { self.next = (self.next + 1) % MARKED_MAX; self.next }
@@ -167,8 +167,8 @@ impl World {
     pub(crate) fn hew(&mut self, damage: i32, reach: f32, thrust: bool) -> bool {
         let (x, y, face) = (self.player.x, self.player.y, self.player.face);
         let far = nav::ray(&self.floor, x, y, face, reach + PILLAR_R);
-        let along = |t: &Thing| { let (dx, dy) = (t.x - x, t.y - y); let k = dx * face.cos() + dy * face.sin(); (k > 0. && k < far && (dx * face.sin() - dy * face.cos()).abs() < PILLAR_R).then_some(k) };
-        if let Some((i, _)) = self.floor.things.iter().enumerate().filter(|(_, t)| !t.gone && holds_roof(t.kind)).filter_map(|(i, t)| Some((i, along(t)?))).min_by(|a, b| a.1.total_cmp(&b.1)) {
+        let along = |t: &Thing| { let (dx, dy) = (t.x - x, t.y - y); let k = dx * face.cos() + dy * face.sin(); (k > 0. && k < far + if t.kind == ThingKind::Ore { 0.1 } else { 0. } && (dx * face.sin() - dy * face.cos()).abs() < PILLAR_R).then_some(k) };
+        if let Some((i, _)) = self.floor.things.iter().enumerate().filter(|(_, t)| !t.gone && in_stone(t.kind)).filter_map(|(i, t)| Some((i, along(t)?))).min_by(|a, b| a.1.total_cmp(&b.1)) {
             let cut = self.aimed(face, thrust);
             self.chip(i, damage, face, cut);
             return true;
@@ -214,7 +214,8 @@ impl World {
 
     /// A wall that is cracked through takes harm, and comes down when it has had enough; what is over goes `on` into the
     /// next. Sound stone does not care.
-    fn strain(&mut self, x: i32, y: i32, on: (i32, i32), force: f32) {
+    pub(crate) fn strain(&mut self, x: i32, y: i32, on: (i32, i32), force: f32) {
+        self.raps(x, y);
         let Some(k) = self.building.weak.iter().position(|w| (w.x, w.y) == (x, y)) else { return };
         self.building.weak[k].left -= force;
         if self.building.weak[k].left > 0. { return; }
@@ -230,6 +231,7 @@ impl World {
         self.rain(cx, cy, 0.45, w.ground + DOOR_H, WALL_CRUMBS);
         let room = if w.room >= 0 { w.room as usize } else { self.floor.nearest_room(x, y) };
         self.floor.add_thing(ThingKind::Rubble, cx, cy, room);
+        self.hollow_opens(x, y);
         if w.left < 0. { self.strain(x + on.0, y + on.1, on, -w.left); }
     }
 
