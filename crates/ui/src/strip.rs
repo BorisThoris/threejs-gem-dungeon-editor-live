@@ -143,7 +143,7 @@ impl Ui {
             pen.rect(r(well.x + 4., well.bottom() - 4., (32. * (1. - dull)).round(), 1.), if dull >= MENDS_AT { ORANGE } else { PALE });
         }
         // One drop for each blow it is still wet for.
-        if let (Some(k), false) = (bound.1, live) { let c = edge_rgb(k.stuff); for i in 0..k.left { let at = r(well.x + 4. + i as f32 * 5., well.y + 4., 3., 3.); pen.rect(at.inset(-1.), INK); pen.rect(at, [c[0], c[1], c[2], 255]); } }
+        if let (Some(k), false) = (bound.1, live) { let c = edge_rgb(k.stuff); for i in 0..k.left { let at = r(well.x + 4. + i as f32 * 4., well.y + 4., 3., 3.); pen.rect(at.inset(-1.), INK); pen.rect(at, [c[0], c[1], c[2], 255]); } }
         if live || p.weapons.iter().any(|a| a.info().balls > 0) {
             // Out of powder it fires ether: what is left in the vessel, counted in shots.
             let ether = p.charges <= 0 && p.ether >= ETHER_SHOT;

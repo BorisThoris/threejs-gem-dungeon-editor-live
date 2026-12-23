@@ -41,6 +41,8 @@ impl Skin {
     pub(crate) fn loose(&self, x: f32, y: f32, h: f32, v: (f32, f32, f32), iron: bool) -> Grain { Grain { iron, heat: self.heat as f32 / 255., worth: self.worth, ..Grain::new(x, y, h, v, self.rgb, self.stuff, Mind::Fly) } }
 }
 
+/// The colour of frost.
+const RIME: [f32; 3] = [206., 232., 250.];
 /// The grains a creature is holding. Nothing is stored for one that has never been touched.
 #[derive(Clone, Default, Debug)]
 pub struct Body { pub skin: Vec<Skin>, pub left: u32, /// Grains held and places there are, by zone.
@@ -136,6 +138,15 @@ impl Body {
         if self.skin[i].heat / 8 != heat / 8 { self.touch(i); }
         (self.skin[i].heat, self.skin[i].frail) = (heat, frail);
         self.warm = self.warm.max(1);
+    }
+    /// White with cold, in patches, or its own colour again.
+    pub(crate) fn rime(&mut self, p: &Plan, i: usize, on: bool) {
+        if self.skin[i].stuff != p.slots[i].stuff { return; }
+        let (own, at) = (p.slots[i].rgb, p.slots[i].at);
+        // Leaves of it, a hand across, thicker here and there.
+        let thick = if on { 0.35 + 0.35 * ((at.0 * 23. + at.2 * 9.).sin() * (at.2 * 17. - at.0 * 5.).cos()) } else { 0. };
+        self.skin[i].rgb = std::array::from_fn(|k| (own[k] as f32 + (RIME[k] - own[k] as f32) * thick) as u8);
+        self.touch(i);
     }
     /// No more fire on it.
     pub(crate) fn douse(&mut self) { for i in 0..self.skin.len() { if self.skin[i].heat > ALIGHT { self.skin[i].heat = 0; self.touch(i); } } self.hot = 0; }

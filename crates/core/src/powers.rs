@@ -146,6 +146,7 @@ impl World {
             if !self.mobs.iter().any(|m| m.walks() && !m.gone && (m.x - cx).hypot(m.y - cy) < 0.7) {
                 self.sim.iced.push((i, self.time + DOOR_ICED));
                 self.sim.dirty = true;
+                self.rime_door(i, true);
                 self.emit(Ev::Freeze, cx, cy, 8.);
                 any = true;
             }
@@ -156,21 +157,32 @@ impl World {
     fn chill_body(&mut self, m: &mut Mob) -> bool {
         if !parts(m.kind) { return false; }
         let f = m.figure();
+        let p = plan(f);
         if m.body.skin.is_empty() { m.body = Body::of(f, true, m.body.rev); }
         m.body.douse();
         m.body.leak = 0.;
-        for i in 0..m.body.skin.len() { let s = m.body.skin[i]; if s.held && meet(s.stuff, Stuff::Water) == Some((Meet::Temper, true)) { m.body.warms(i, 0, BRITTLE); } }
+        for i in 0..m.body.skin.len() { let s = m.body.skin[i]; if s.held && meet(s.stuff, Stuff::Water) == Some((Meet::Temper, true)) { m.body.warms(i, 0, BRITTLE); m.body.rime(p, i, true); } }
         // The Warden has braced itself against worse.
         if m.kind != MobKind::Warden && m.mode != Mode::Sleep { m.reel(SET_STUNS); }
         true
     }
     fn door_in_line(&self, is: impl Fn(&Door) -> bool) -> Option<usize> { self.floor.doors.iter().enumerate().filter(|(_, d)| is(d)).filter_map(|(i, d)| { let c = d.center(); Some((self.in_line(c.0, c.1, 1.)?, i)) }).min_by(|a, b| a.0.total_cmp(&b.0)).map(|d| d.1) }
+    /// It can be seen from across the room.
+    fn rime_door(&mut self, i: usize, on: bool) {
+        if self.floor.doors[i].broken { return; }
+        let p = plan(door_figure(&self.floor, &self.floor.doors[i]));
+        let mut l = self.leaf(i);
+        for k in 0..l.body.skin.len() { l.body.rime(p, k, on); }
+        if on || l.lit || (l.body.left as usize) < l.body.skin.len() { self.building.leaves.push(l); }
+        self.building.rev += 1;
+    }
     /// Whether a door is frozen into its frame.
     pub fn iced(&self, door: usize) -> bool { self.sim.iced.iter().any(|d| d.0 == door) }
     /// It is only ice: a blow from either side, or a little time, and it opens.
     pub(crate) fn thaw_door(&mut self, door: usize) {
         if !self.iced(door) { return; }
         self.sim.iced.retain(|d| d.0 != door);
+        self.rime_door(door, false);
         self.sim.dirty = true;
         let (x, y) = self.floor.doors[door].center();
         self.emit(Ev::IceBreaks, x, y, 8.);

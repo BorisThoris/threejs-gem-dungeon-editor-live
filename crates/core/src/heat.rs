@@ -123,6 +123,7 @@ impl World {
             let heat = h.round().clamp(0., ALIGHT as f32) as u8;
             let frail = s.frail.saturating_sub(1);
             if heat != s.heat || frail != s.frail { b.warms(i, heat, frail); }
+            if frail == 0 && s.frail > 0 { b.rime(p, i, false); }
             if heat > 0 || frail > 0 { warm += 1; }
             if heat < SEARING { continue; }
             out.low |= high < 0.15;

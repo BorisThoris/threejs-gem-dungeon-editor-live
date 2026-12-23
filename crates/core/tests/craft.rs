@@ -556,3 +556,42 @@ fn a_save_keeps_the_store_and_the_edge_and_an_old_one_still_loads() {
     let r = World::resume(&odd).expect("a strange one");
     assert!(r.player.craft.store.all().all(|k| k.1 <= STORE_HOLDS && k.0.hone().is_some()));
 }
+/// What hunts you is held up by a frozen door, and not for as long as the ice would last.
+#[test]
+fn the_warden_breaks_the_ice() {
+    let mut w = World::lab_door(1, map::Biome::Timber);
+    let a = w.player.face;
+    look(&mut w, 0.5, a);
+    // Every other way is barred: he goes round if he can.
+    let c = (w.player.x + a.cos() * 2., w.player.y + a.sin() * 2.);
+    for d in &mut w.floor.doors { let e = d.center(); d.barred = d.kind == map::DoorKind::Door && (e.0 - c.0).hypot(e.1 - c.1) > 1.5; }
+    assert!(cast(&mut w, Power::Set, a, 0.));
+    let i = (0..w.floor.doors.len()).find(|i| w.iced(*i)).expect("frozen");
+    let c = w.floor.doors[i].center();
+    w.lab_beast(MobKind::Warden, c.0 + a.cos() * 1.6, c.1 + a.sin() * 1.6);
+    let from = w.time;
+    while w.iced(i) && w.time - from < DOOR_ICED { for m in &mut w.mobs { if m.mode != Mode::Chase { m.set(Mode::Chase); } (m.timer, m.tx, m.ty) = (60., w.player.x, w.player.y); } step(&mut w, Input { aim: Some(a), ..Default::default() }); }
+    let held = w.time - from;
+    assert!((1.0..DOOR_ICED - 3.).contains(&held), "{held}");
+}
+#[test]
+fn draw_calls_in_what_lies_about_and_mend_rights_what_you_carry() {
+    let mut w = empty();
+    guard(&mut w, 7.2, false);
+    w.mobs[0].hp = 1;
+    swing(&mut w, 0.);
+    // Turned away, nothing comes by itself.
+    look(&mut w, 1.5, -UP);
+    let had = w.player.ether;
+    w.player.ether = 50. + had;
+    assert!(cast(&mut w, Power::Draw, UP, down(3.8)));
+    look(&mut w, 2., -UP);
+    assert!(w.player.ether > 50. + had - Power::Draw.cost() + 1., "{had} then {}", w.player.ether);
+
+    let mut w = empty();
+    w.lab_gear(0.8, false, true);
+    assert!(cast(&mut w, Power::Mend, UP, 0.) && !w.player.gear.cracked);
+    assert!(!cast(&mut w, Power::Mend, UP, 0.), "an edge is iron, and there is none");
+    w.lab_store(Stuff::Iron, EDGE_TAKES);
+    assert!(cast(&mut w, Power::Mend, UP, 0.) && w.player.gear.dull[0] == 0.);
+}

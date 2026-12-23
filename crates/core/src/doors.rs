@@ -10,7 +10,7 @@ use crate::tuning::building::*;
 use gem_matter::{Act, Figure, Part, V, pose, yaw};
 
 /// A door that something has happened to: its place in `floor.doors`.
-pub struct Leaf { pub door: usize, pub body: Body, lit: bool }
+pub struct Leaf { pub door: usize, pub body: Body, pub(crate) lit: bool }
 
 /// What fills this doorway.
 pub fn figure(f: &Floor, d: &Door) -> Figure { if d.kind == DoorKind::Vault { Figure::DoorVault } else { Figure::DoorTimber.look(f.rooms[d.room].biome as usize) } }
@@ -33,7 +33,7 @@ impl World {
         let k = self.floor.door_at[self.floor.idx(x + angle.cos() * (far + 0.01), y + angle.sin() * (far + 0.01))];
         (k >= 0 && plain(&self.floor.doors[k as usize])).then_some(k as usize)
     }
-    fn leaf(&mut self, i: usize) -> Leaf {
+    pub(crate) fn leaf(&mut self, i: usize) -> Leaf {
         match self.building.leaves.iter().position(|l| l.door == i) { Some(k) => self.building.leaves.swap_remove(k), None => Leaf { door: i, body: Body::of(figure(&self.floor, &self.floor.doors[i]), true, 0), lit: false } }
     }
 
