@@ -26,16 +26,18 @@ impl Marks {
         // Half stopped is half a blow: that still ticks.
         for e in events { if e.kind == Ev::Clang && e.mob.is_some() && e.n > 0.4 && (e.x - w.player.x).hypot(e.y - w.player.y) < NEAR { self.stop = 0.; } }
     }
-    /// Looks at everybody close by for something they could do a moment ago.
+    /// Looks at everybody for something they could do a moment ago. Whoever was lame when first seen is no news, and what
+    /// goes far off is not shown, then or later.
     pub fn watch(&mut self, w: &World, hints: &mut Hints, dt: f32) {
         self.stop += dt;
         self.limb += dt;
         self.seen.retain(|s| w.mobs.iter().any(|m| m.id == s.0 && !m.gone));
-        for m in w.mobs.iter().filter(|m| !m.gone && m.mode != Mode::Dead && !m.whole() && (m.x - w.player.x).hypot(m.y - w.player.y) < NEAR) {
+        for m in w.mobs.iter().filter(|m| !m.gone && m.mode != Mode::Dead) {
             let mut now = State::default();
-            for o in anatomy(m.figure()).organs { let k = m.can(o.can); now[o.can as usize] = (k < LOOSE) as u8 + (k < GONE) as u8; }
-            let i = self.seen.iter().position(|s| s.0 == m.id).unwrap_or_else(|| { self.seen.push((m.id, State::default())); self.seen.len() - 1 });
-            let was = std::mem::replace(&mut self.seen[i].1, now);
+            if !m.whole() { for o in anatomy(m.figure()).organs { let k = m.can(o.can); now[o.can as usize] = (k < LOOSE) as u8 + (k < GONE) as u8; } }
+            let Some(s) = self.seen.iter_mut().find(|s| s.0 == m.id) else { self.seen.push((m.id, now)); continue };
+            let was = std::mem::replace(&mut s.1, now);
+            if (m.x - w.player.x).hypot(m.y - w.player.y) >= NEAR { continue; }
             for c in Can::ALL {
                 let (a, b) = (was[c as usize], now[c as usize]);
                 if b <= a { continue; }
@@ -89,5 +91,9 @@ mod tests {
         w.mobs[0].strip(&[Zone::Head]);
         m.watch(&w, &mut h, 1.);
         assert_eq!(h.waiting(), [Lesson::Legs, Lesson::Eyes]);
+        // To somebody who comes in now, that is how it always was.
+        let (mut m, mut h) = (Marks::default(), Hints::default());
+        m.watch(&w, &mut h, 0.);
+        assert!(m.limb > 1. && h.waiting().is_empty());
     }
 }

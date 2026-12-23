@@ -137,7 +137,7 @@ fn weave(q: vec2f, how: f32) -> bool {
     let k = i32(how * 4.0 + 0.5); let p = vec2i(q);
     if (k == 1) { return (p.x + p.y) % 6 < 2; }
     if (k == 2) { return p.x % 6 < 2 && (p.y + (p.x / 6 % 2) * 3) % 6 < 2; }
-    if (k == 3) { return p.x % 6 == 0 || p.y % 6 == 0; }
+    if (k == 3) { return p.x % 7 < 2 || p.y % 7 < 2; }
     return k == 4 && (p.x / 4 + p.y / 4) % 2 == 0;
 }
 
@@ -197,7 +197,7 @@ fn lying(at: vec2f, water: bool, floor_: vec3f, ao: f32) -> Lying {
             // What it does, as a pattern: for eyes that cannot go by the colour.
             let told = weave(q, more.g);
             if (g.wet.x > 0.5 && seen.a > 0.5) { o.color = to_linear(seen.rgb) * select(1.0, 0.35, told && seen.a > 0.9); o.marked = true; return o; }
-            if (plain && told) { o.color = mix(o.color, select(vec3f(0.0), vec3f(0.5), max(o.color.r, max(o.color.g, o.color.b)) < 0.18), 0.6); }
+            if (plain && told) { o.color = mix(o.color, select(vec3f(0.0), vec3f(0.5), max(o.color.r, max(o.color.g, o.color.b)) < 0.18), select(0.6, 0.97, look.a > 0.0)); o.glow = 0.0; }
         }
     }
     if (charge > 0.0) {

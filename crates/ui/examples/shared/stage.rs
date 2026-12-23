@@ -167,12 +167,12 @@ pub fn scenes() -> Vec<Scene> {
         v.push(Scene { events: vec![e], late: Some(3), ..s(name, Some(w), false, vec![]) });
     }
     // A blow that armour stopped, a limb that hangs loose and one that is gone, and something said about it.
-    for (name, zones) in [("mark_armour", &[][..]), ("mark_loose", &[Zone::LegL]), ("mark_gone", &[Zone::LegL, Zone::LegR])] {
+    let lame: [(&str, fn(&mut World)); 3] = [("mark_armour", |_| {}), ("mark_loose", |w| w.mobs[0].strip(&[Zone::LegL])), ("mark_gone", |w| w.mobs[0].strip(&[Zone::LegL, Zone::LegR]))];
+    for (name, then) in lame {
         let mut w = World::lab(5);
         (w.phase, w.player.x, w.player.y) = (Phase::Play, 9.5, 6.5);
-        w.mobs[0].strip(zones);
         let e = Event { kind: Ev::Clang, x: 9.5, y: 5., n: 0.9, mob: Some(MobKind::Bonehand), ..Default::default() };
-        let mut c = Scene { events: if zones.is_empty() { vec![e] } else { vec![] }, late: Some(3), ..s(name, Some(w), false, vec![]) };
+        let mut c = Scene { events: if name == "mark_armour" { vec![e] } else { vec![] }, late: Some(3), then, ..s(name, Some(w), false, vec![]) };
         c.settings.captions = true;
         v.push(c);
     }

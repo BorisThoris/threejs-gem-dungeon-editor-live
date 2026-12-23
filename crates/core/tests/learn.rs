@@ -71,3 +71,16 @@ fn the_last_line_says_whose_fire_it_was() {
     w.step(&Input { shove: true, aim: Some(0.), ..Default::default() });
     assert_eq!(die(&mut w), blame::Spark::You.says());
 }
+
+/// Standing in the pool the shot goes into, with nobody else about.
+#[test]
+fn the_last_line_owns_up_to_a_shot_through_the_wet() {
+    let mut w = room();
+    for y in [7.5, 8.5, 9.5, 7.5, 8.5, 9.5] { w.lab_pour(Stuff::Water, 9.5, y); }
+    // Past the grace that whoever has just come in is given.
+    (w.player.lives, w.player.charges, w.player.ether, w.player.safe_until) = (1, 0, 90., 0.);
+    w.equip(Weapon::Pistol);
+    let north = Some(-std::f32::consts::FRAC_PI_2);
+    for k in 0..120 { w.step(&Input { aim: north, pitch: -0.6, attack: k == 60, ..Default::default() }); if w.phase == Phase::Lost { break; } }
+    assert_eq!((w.phase, w.ended_by), (Phase::Lost, "your own shot, through the wet"));
+}

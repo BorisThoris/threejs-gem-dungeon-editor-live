@@ -359,8 +359,10 @@ fn a_blow_reads_by_its_shape() {
     let shape = |name: &str, kind: Option<Ev>, marks: bool| {
         let mut sc = scene(name);
         sc.settings.marks = marks;
-        let world = sc.world.as_ref().unwrap();
         let (mut ui, mut out) = (Ui::new(&atlas), UiFrame::default());
+        ui.frame(&ctx(&sc, 640., 360.), &mut sc.settings.clone(), &mut out);
+        (sc.then)(sc.world.as_mut().unwrap());
+        let world = sc.world.as_ref().unwrap();
         if let Some(kind) = kind { ui.events(world, &[Event { kind, n: 0.9, x: world.player.x + 1., y: world.player.y, mob: Some(map::MobKind::Bonehand), ..Default::default() }]); }
         ui.frame(&ctx(&sc, 640., 360.), &mut sc.settings.clone(), &mut out);
         let mut at: Vec<_> = out.quads.iter().filter(|q| q.w <= 12. && q.h <= 12. && (q.x - 320.).abs() < 24. && (q.y - 180.).abs() < 24.).map(|q| (q.x as i32, q.y as i32, q.w as i32, q.h as i32)).collect();
