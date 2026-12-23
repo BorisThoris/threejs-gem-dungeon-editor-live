@@ -78,13 +78,13 @@ fn rock(biome: i32, at: vec3f, out_: vec3f) -> Seen {
     o.gloss = 0.05 + wet * step(0.5, blot + 0.2 * own); o.glow = 0.0;
     switch biome {
         case 0: { // Roots, thick as an arm, running down out of the roof.
-            let run = dot(p.xy, vec2f(0.62, 0.55)) + 0.45 * bend.x + 0.1 * p.z;
+            let run = dot(p.xy, vec2f(0.62, 0.55)) + 0.6 * bend.x + 0.5 * noise(p.xy * 0.9 + p.z * 0.4) + 0.1 * p.z;
             let cord = abs(fract(run) - 0.5);
-            let thick = 0.1 * (0.4 + noise(p.xy * 0.9 + p.z * 0.3));
+            let thick = 0.1 * (0.35 + blot);
             if (cord < thick && noise(p.xy * 0.45 + 50.0) > 0.46 + 0.14 * up) {
                 // Round, so dark at both sides, with a grain along it.
                 let k = cord / thick;
-                o.color = select(on * (1.0 - 0.75 * k * k) * (0.7 + 0.6 * hash(vec2f(floor(run * 60.0), floor(p.z * 3.0)))), dark * 0.5, k > 0.86);
+                o.color = on * (1.1 - 0.85 * k * k) * (0.7 + 0.6 * hash(vec2f(floor(run * 60.0), 3.0)));
             }
         }
         case 2: { // Moss lies on what faces up, and hangs a little way down from there.
@@ -97,13 +97,13 @@ fn rock(biome: i32, at: vec3f, out_: vec3f) -> Seen {
         }
         case 4: { // Slag: not all of it has gone cold. It wells up in a few places, wide and bright, and runs out along the cracks.
             let heat = clamp((far - 0.56) * 4.5, 0.0, 1.0);
-            let across = 0.04 * heat * heat * (0.6 + 0.8 * blot);
+            let across = 0.03 * heat * heat * (0.6 + 0.8 * blot);
             if (heat > 0.0 && long_.crack < across) {
                 let core = 1.0 - long_.crack / across;
                 o.color = mix(vec3f(0.3, 0.03, 0.01), on, clamp(core * 0.7 + heat * 0.5, 0.0, 1.0)) * (0.7 + 0.3 * fine);
                 o.glow = clamp(0.08 + 0.6 * heat * core, 0.0, 0.6);
                 // A crust swims on it.
-                if (flake > 0.36 + 0.4 * core) { o.color *= 0.22; o.glow *= 0.15; }
+                if (flake > 0.27 + 0.33 * core) { o.color *= 0.22; o.glow *= 0.15; }
             }
         }
         case 5: { // Dripstone in curtains.
@@ -119,7 +119,7 @@ fn rock(biome: i32, at: vec3f, out_: vec3f) -> Seen {
 /// How much is broken out of the edge at a corner of the grid, at a height: the same from both sides of it.
 fn notch(corner: vec2f, z: f32) -> f32 {
     let h = floor(z * GRAINS) / GRAINS; let id = hash(corner + 5.0) * 90.0;
-    return max(0.0, 0.34 * (noise(vec2f(h * 1.7 + id, id)) - 0.42) + 0.12 * (noise(vec2f(h * 6.0 - id, id)) - 0.5));
+    return clamp(0.34 * (noise(vec2f(h * 1.7 + id, id)) - 0.42) + 0.12 * (noise(vec2f(h * 6.0 - id, id)) - 0.5), 0.0, 0.12); // deeper, and one looks into the shadow behind it
 }
 
 /// A cave has a program of its own, made when somebody first comes into one: it would not fit into that of what is built.
@@ -141,12 +141,14 @@ fn notch(corner: vec2f, z: f32) -> f32 {
     var facing = select(facet, normalize(vec3f(m.lean, 1.0)), kind == 0u);
     var at = m.at; var dry = 0.0;
     if (wall) {
+        // From behind it is seen through what broke out of an edge: then what lies beyond is, and not the dark inside of the rock.
+        if (dot(facet, out_) < 0.0) { discard; }
         // `side` runs one way and the tiles the other on two of the four sides.
         let ahead = side * select(1.0, -1.0, side.x + side.y < 0.0);
         // Of its two ends, the nearer.
         let first = l < r; let near = min(l, r); let way = select(ahead, -ahead, first);
         if ((by & select(32u, 16u, first)) != 0u) {
-            // Bits are out of the edge itself. Only where it stands against what is behind: there the next face is seen from its back.
+            // Bits are out of the edge itself. Only where it stands against what lies beyond: whoever sees both faces would look into the rock.
             // On this side of it what broke lies wider, and takes the light between the two faces.
             let out = notch(round(m.at.xy + way.xy * near), m.at.z);
             if (near < out && dot(g.eye.xyz - m.at, way) < 0.0) { discard; }
