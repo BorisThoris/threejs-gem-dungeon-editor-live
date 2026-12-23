@@ -152,12 +152,12 @@ fn broken(at: vec3f, out_: vec3f, color: vec3f, n: vec3f) -> Broken {
         if (e > deep) { deep = e; off = d; }
     }
     if (deep > 0.0) {
-        // Raw stone, darker the further in, and hollow: it leans to its middle on every side.
-        let step_ = floor(deep * 4.0) / 4.0;
-        o.color = color * mix(1.0, 0.3, step_) * (0.8 + 0.5 * hash(q + 5.0));
+        // Hollow: it leans to its middle on every side, and is darker the further in and the nearer under its upper lip.
+        let dark = clamp(deep * 1.5 + max(off.y, 0.0) * 0.8 + 0.25, 0.0, 1.0);
+        o.color = color * mix(0.7, 0.09, floor(dark * 4.0 + 0.5) / 4.0) * (0.75 + 0.5 * hash(q + 5.0));
         o.n = normalize(out_ - (across * off.x + vec3f(0.0, 0.0, off.y)) * 0.9);
         o.whole = 0.0;
-    } else if (deep > -0.28) { o.color = color * 1.5 + vec3f(0.01); o.whole = 0.4; }
+    } else if (deep > -0.2) { o.color = color * 1.35 + vec3f(0.006); o.whole = 0.4; }
     return o;
 }
 

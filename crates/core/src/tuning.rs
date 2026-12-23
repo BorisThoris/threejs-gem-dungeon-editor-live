@@ -246,7 +246,7 @@ pub mod building {
     pub const MARKED_MAX: usize = 240;
     pub const CHIPS_MAX: usize = 16;
     /// How wide a hole one of damage makes; it goes with the cube root. And the widest there is.
-    pub const CHIP: f32 = 0.065;
+    pub const CHIP: f32 = 0.08;
     pub const CHIP_MOST: f32 = 0.42;
     /// A bomb against a wall, in the same measure as a blade, and the bites it takes out of each face.
     pub const BLAST: f32 = 48.;
