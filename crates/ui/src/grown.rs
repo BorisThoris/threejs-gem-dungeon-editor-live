@@ -20,7 +20,10 @@ impl Grown {
         let Some(had) = had.filter(|h| *h != now && h.iter().zip(&now).all(|(a, b)| a <= b)) else { return };
         let new = l.stuffs[had[0]..].iter().map(|s| Topic::Stuff(*s)).chain(l.did[had[2]..].iter().map(|d| Topic::Stuff(d.0)))
             .chain(l.beasts[had[4]..].iter().map(|b| Topic::Beast(b.0))).chain(l.lost[had[5]..].iter().map(|b| Topic::Beast(b.0))).chain(l.ate[had[6]..].iter().map(|a| Topic::Beast(a.0)));
-        for t in new { if self.on.is_empty() { self.since = 0.; } if !self.on.contains(&t) { self.on.push(t); } }
+        for t in new {
+            if self.on.is_empty() { self.since = 0.; }
+            if !self.on.contains(&t) { self.on.push(t); }
+        }
     }
     /// The line, if it is time for one. Asking for it uses it up.
     pub fn line(&mut self) -> Option<String> {

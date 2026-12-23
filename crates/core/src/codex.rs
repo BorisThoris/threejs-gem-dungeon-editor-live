@@ -95,11 +95,11 @@ impl Learnt {
         let by_fire = |how: Meet| self.met.iter().any(|m| *m == (s, Stuff::Ember) && meet(m.0, m.1) == Some((how, true)));
         self.did.contains(&(s, t)) || match t { Trait::Fire => by_fire(Meet::Light), Trait::Melts => by_fire(Meet::Melt), _ => false }
     }
-    /// All there is to know, for tools and tests.
+    /// All there is to know, for tools and tests. Only the guards go in armour that is not a part of them, as `open` has it.
     pub fn everything() -> Learnt {
         let mut l = Learnt { stuffs: Stuff::ALL.to_vec(), met: bank::MEETINGS.iter().map(|m| (m.0, m.1)).collect(), ate: APPETITES.iter().map(|a| (a.who, a.food)).collect(), ..Default::default() };
         for s in Stuff::ALL { l.did.extend(Trait::ALL.into_iter().filter(|t| t.of(s)).map(|t| (s, t))); l.found.extend(Place::all().map(|p| (s, p))); }
-        for k in MOBS { l.beasts.extend(Done::ALL.map(|d| (k, d))); l.lost.extend(anatomy(figure(k)).organs.iter().map(|o| (k, o.can))); }
+        for k in MOBS { l.beasts.extend(Done::ALL.into_iter().filter(|d| *d != Done::Clad || k == MobKind::Bonehand).map(|d| (k, d))); l.lost.extend(anatomy(figure(k)).organs.iter().map(|o| (k, o.can))); }
         l
     }
     pub fn did(&self, k: MobKind, d: Done) -> bool { self.beasts.contains(&(k, d)) }
@@ -256,7 +256,7 @@ impl World {
                 let tells = t.kind != ThingKind::Barrel || self.prop(i).is_some_and(|p| p.hole != (0., 0.));
                 if tells && l.deep > 0. && let Some(s) = crate::props::holds(t) { out.push(Would::Holds(s)); }
             }
-            What::Pool => if lit && !self.hot(l.at.0, l.at.1) && meet(l.stuff, Stuff::Ember) == Some((Meet::Light, true)) { out.push(Would::Takes(l.stuff)); },
+            What::Pool if lit && !self.hot(l.at.0, l.at.1) && meet(l.stuff, Stuff::Ember) == Some((Meet::Light, true)) => out.push(Would::Takes(l.stuff)),
             _ => {}
         }
         out
