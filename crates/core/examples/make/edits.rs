@@ -14,6 +14,7 @@ const MAP: &str = "crates/core/src/map.rs";
 const KEPT: &str = "crates/core/src/kept.rs";
 const TRIES: &str = "crates/core/src/tries.rs";
 const PLAN: &str = "crates/core/examples/floors/plan.rs";
+const PAGES: &str = "crates/core/tests/codex.rs";
 const MADE: &str = "crates/core/src/made.rs";
 const PLANS: &str = "crates/core/src/plans.rs";
 const SCENE: &str = "crates/core/src/scene.rs";
@@ -95,6 +96,14 @@ impl Src {
         t.replace_range(end..e, &new);
         Ok(())
     }
+    /// Puts a name at the end of one of the lists of names in the test of the codex.
+    fn paged(&mut self, of: &str, camel: &str) -> Result<(), String> {
+        let t = self.file(PAGES)?;
+        let i = once(t, &format!("in all!({of}: ")).map_err(|e| format!("{PAGES}: {e}"))?;
+        let e = i + t[i..].find(')').ok_or(format!("{PAGES}: the list never closes"))?;
+        t.insert_str(e, &format!(" {camel}"));
+        Ok(())
+    }
     fn taken(&mut self, at: &str, list: &str, camel: &str) -> Result<(), String> {
         let t = self.file(at)?;
         let a = once(t, list).map_err(|e| format!("{at}: {e}"))? + list.len() - 1;
@@ -138,6 +147,7 @@ impl Src {
         let used: Vec<char> = self.file(PLAN)?.split("    mob(").skip(1).filter_map(|r| r.split('\'').nth(1)?.chars().next()).collect();
         let l = camel.to_uppercase().chars().chain('A'..='Z').chain('0'..='9').chain('a'..='z').find(|c| !used.contains(c)).ok_or("every letter of the plan of a floor is taken")?;
         self.grow(PLAN, "pub const MOBS: &[(MobKind, Look)] = { use MobKind::*; &[", '[', &format!("mob({camel}, '{l}', BONE[4]),"))?;
+        self.paged("MobKind", &camel)?;
         Ok(Done(format!("{camel} is a creature. What it is: crates/matter/sheets/{name}.txt. It is in the lab at once; it lives on a floor when `homes` and `most` say so.")))
     }
 
@@ -193,6 +203,7 @@ impl Src {
             if let Some(k) = list.match_indices(&is).map(|m| m.0 + is.len()).find(|k| !list[*k..].starts_with(char::is_alphanumeric)) { t.insert_str(i + k, &format!(" | Stuff::{camel}")); also.push(f); }
         }
         let rgb = self.apart()?;
+        self.paged("Stuff", &camel)?;
         self.grow(LENS, "const STUFFS: [[u8; 3]; ", '[', &format!("{rgb:?},"))?;
         let rest = format!("Stuff::{of:?}");
         Ok(Done(format!("{camel} is a stuff: a row, {n} meetings{}{}, and a colour in the lens. Nothing is made of it yet: pour or paint it in the lab. Rules that ask for {rest} by name do not mean it (`make where {of:?}`).", if also.is_empty() { "" } else { ", " }, also.join(", "))))

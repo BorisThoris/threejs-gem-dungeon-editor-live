@@ -22,8 +22,10 @@ pub fn figure(k: MobKind) -> Option<Figure> { KEPT.iter().find(|p| p.0 == k).map
 fn sheet_of(f: Figure) -> Option<&'static Kept> { sheet::of(f).map(|s| s.keep(0, || read(s).unwrap_or_else(|e| panic!("{f:?}: {e}")))) }
 pub fn kept(k: MobKind) -> Option<&'static Kept> { figure(k).and_then(sheet_of) }
 pub(crate) fn worth(f: Figure) -> f32 { sheet_of(f).map_or(0., |k| k.worth) }
-/// Whoever a floor may have: not the draft.
-pub(crate) fn homely() -> impl Iterator<Item = MobKind> { KEPT.iter().map(|k| k.0).filter(|k| *k != MobKind::Draft) }
+/// Whether anybody can ever meet it: the draft is the lab's.
+pub fn abroad(k: MobKind) -> bool { k != MobKind::Draft }
+/// Whoever a floor may have.
+pub(crate) fn homely() -> impl Iterator<Item = MobKind> { KEPT.iter().map(|k| k.0).filter(|k| abroad(*k)) }
 
 pub const BIOMES: [Biome; 6] = [Biome::Timber, Biome::Stone, Biome::Moss, Biome::Cistern, Biome::Ember, Biome::Bone];
 /// What it sounds like: the voices that say all five things a being says.

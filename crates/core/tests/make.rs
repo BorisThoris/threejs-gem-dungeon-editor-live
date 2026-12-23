@@ -35,6 +35,7 @@ fn a_new_creature_is_named_wherever_one_has_to_be() {
     letters.sort();
     letters.dedup();
     assert!(plan.contains("    mob(LampMan, '") && plan.contains("    mob(TinMan, '") && letters.len() == n + 2, "{letters:?}");
+    assert!(s.now["crates/core/tests/codex.rs"].contains("Wick LampMan TinMan) {"));
     let sheet = &s.now["crates/matter/sheets/tin_man.txt"];
     assert!(sheet.contains("like Golem\nwho a tin man\n"), "{sheet}");
     for (name, like) in [("wick", None), ("lamp_man", None), ("Lamp", None), ("other", Some("Nobody"))] { assert!(s.creature(name, like).is_err(), "{name}"); }
@@ -65,6 +66,7 @@ fn a_new_stuff_does_what_the_one_it_is_like_does() {
     assert_eq!(says, has);
     // Told of by name wherever the bank has a list without a rest to it, and called something else in the air.
     for f in ["fn grip(", "fn runs(", "fn carries("] { let b = &bank[bank.find(f).unwrap()..]; assert!(b[..b.find("\n}").unwrap().min(b.find("\n/// ").unwrap_or(usize::MAX))].contains("Stuff::SeaBrine"), "{f}"); }
+    assert!(s.now["crates/core/tests/codex.rs"].contains("Lode Void SeaBrine) {"));
     assert!(bank.contains("name: \"sea brine fumes\"") && bank.matches("name: \"steam\"").count() == 1);
     assert!(s.stuff("water", "blood").is_err() && s.stuff("mud", "earth").is_err());
 }
