@@ -52,8 +52,10 @@ fn iron_that_was_wet_rusts_as_it_dries() {
     (w.mobs[0].x, w.mobs[0].y) = (5.5, 5.5);
     pin(&mut w, 6.);
     let some = count(&w, |_, k| k.rust > 0);
-    pin(&mut w, 9.);
-    assert!(some > 500 && count(&w, |_, k| k.rust > 150) == some, "{some}");
+    // What drips from one that stands still wets it again now and then.
+    pin(&mut w, 40.);
+    let deep: Vec<_> = [0, 60, 120, 150].iter().map(|n| count(&w, |_, k| k.rust > *n)).collect();
+    assert!(some > 500 && deep[3] == some, "{some}, then {deep:?}, water under it {:?}, wet {}", w.pools.at(5.5, 5.5), w.tread.wet(w.mobs[0].id));
     assert_eq!(count(&w, |s, k| s != Stuff::Iron && k.rust > 0), 0);
     // It is only to look at.
     assert_eq!(w.mobs[0].body.left as usize, w.mobs[0].body.skin.len());

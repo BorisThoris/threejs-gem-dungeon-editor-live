@@ -36,10 +36,10 @@ pub struct State { pub stain: Stain, pub frail: u8, pub raw: u8 }
 const COAL: [f32; 3] = [22., 18., 17.];
 const ASHES: [f32; 3] = [124., 116., 112.];
 /// `palette::RUST`, from its shadow to its light.
-const RUSTS: [[f32; 3]; 3] = [[84., 38., 34.], [140., 68., 42.], [188., 108., 54.]];
+const RUSTS: [[f32; 3]; 3] = [[58., 27., 24.], [100., 50., 34.], [138., 80., 46.]];
 const PALE: [f32; 3] = [190., 186., 200.];
 const CRACK: [f32; 3] = [14., 11., 16.];
-const RIME: [f32; 3] = [206., 232., 250.];
+const RIME: [f32; 3] = [146., 202., 255.];
 
 impl Stuff {
     /// The colour of a fresh break, where it is not simply a lighter one.
@@ -118,7 +118,7 @@ pub fn shown(s: Stuff, rgb: [u8; 3], is: &State, at: V, i: usize) -> ([u8; 3], u
         // Pits, with what is left of what ate them round the rim.
         let much = of(k.eaten);
         let there = blot(at * 1.5) + 0.25 * (whim(i) - 0.5) - (1. - 0.75 * much);
-        let by = by.map(|v| v as f32 * 1.15);
+        let by = by.map(|v| v as f32 * 0.85);
         c = if there > 0.12 { mix(c, CRACK, 0.88) } else if there > -0.06 { mix(c, dye(by), 0.8) } else { mix(c, by.map(|v| v * 0.4), 0.45 * much) };
         gloss *= 1. - 0.8 * much;
     }
@@ -132,7 +132,7 @@ pub fn shown(s: Stuff, rgb: [u8; 3], is: &State, at: V, i: usize) -> ([u8; 3], u
     if is.frail > 0 && looks.snaps {
         // The lines close as it recovers.
         let much = (is.frail as f32 / 100.).min(1.);
-        c = if net(at) < 0.07 + 0.1 * much { CRACK } else { mix(c, dye(PALE), 0.35 + 0.3 * much) };
+        c = if net(at) < 0.06 + 0.08 * much { CRACK } else { mix(c, dye(PALE), 0.35 + 0.3 * much) };
         gloss = gloss.min(2.);
     }
     if k.rime > 0 {

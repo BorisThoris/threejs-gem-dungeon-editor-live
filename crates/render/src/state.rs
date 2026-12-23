@@ -18,7 +18,7 @@ fn open(p: &Plan, skin: &[Skin], i: usize) -> u8 {
 }
 
 /// Two words for `grain.wgsl`: 24 bits of colour, 7 of heat, 1 if it is there; then its gloss in 4 bits, its own light in 8, and
-/// one if it is of a thing in a hand and holds warmth.
+/// one if it is of a thing in a hand and can be tempered: what a fire on the blade makes glow, and not the brass or the glove.
 pub fn texel(p: &Plan, b: &Body, i: usize) -> [u32; 2] {
     let (k, slot) = (&b.skin[i], &p.slots[i]);
     let head = ((k.heat >> 1) as u32) << 24 | (k.held as u32) << 31;
@@ -26,7 +26,7 @@ pub fn texel(p: &Plan, b: &Body, i: usize) -> [u32; 2] {
     // The hands are made of finer grains: what is on them is as many of those across.
     let fine = gem_matter::GRAIN / p.grain;
     let (c, gloss) = shown(k.stuff, k.rgb, &State { raw: open(p, &b.skin, i), ..b.state(i) }, V(slot.at.0 * fine, slot.at.1 * fine, slot.at.2 * fine), i);
-    let warm = slot.zone == Zone::Held && k.stuff.row().warmth.takes > 0.;
+    let warm = slot.zone == Zone::Held && k.stuff.looks().snaps;
     [head | c[0] as u32 | (c[1] as u32) << 8 | (c[2] as u32) << 16, gloss as u32 | (k.glow as u32) << 4 | (warm as u32) << 12]
 }
 
