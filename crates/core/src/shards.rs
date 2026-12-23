@@ -692,8 +692,7 @@ impl World {
             }
             if !leant { s.leant = (s.leant - DT).max(0.); continue; }
             s.leant += DT;
-            // It was cut through once, so its foot is cracked: leant on for long enough it comes off its root.
-            if s.rooted { if s.leant > GIVES { (s.rooted, s.leant) = (false, 0.); } continue; }
+            if s.rooted { continue; }
             // It has to be got going, and then it grates along.
             if s.leant > 0.15 { let k = (LIGHT * 4. / s.mass).min(1.); (l.rests, s.still) = (false, 0.); l.v = V(push.0 * k, push.1 * k, l.v.2.min(0.)); }
             if s.leant > GIVES { done.push(id); s.leant = 0.; }
@@ -747,7 +746,7 @@ impl World {
             let Some(k) = self.cast(f, &mut l.body, &parts, s.turn, &heap, v, l.spin, s.worn) else { continue };
             let new = &mut self.lost[k];
             new.rests = stays;
-            if let Some(q) = &mut new.shard { (q.rooted, q.struck, q.leant) = (stays, s.struck, s.leant); if n == 0 && !s.rooted { q.hinge = s.hinge; } }
+            if let Some(q) = &mut new.shard { (q.rooted, q.struck) = (stays, s.struck); if n == 0 && !s.rooted { q.hinge = s.hinge; } }
             if n == 0 { new.id = was; }
         }
     }
