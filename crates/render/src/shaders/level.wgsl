@@ -84,8 +84,17 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
     } else {
         // Damp climbs from the floor.
         color *= mix(0.72, 1.0, smoothstep(0.0, 0.7, d));
-        let k = broken(m.at, out_, color, n);
-        color = k.color; n = k.n; glow *= k.whole; gloss *= k.whole;
+        if (m.meta_.w == 0u) { let k = broken(m.at, out_, color, n); color = k.color; n = k.n; glow *= k.whole; gloss *= k.whole; }
+    }
+    if (m.meta_.w != 0u) {
+        // Inside a wall: no face was ever dressed there. Pale and rough, and darker towards the edges of each stone.
+        let q = floor(select(m.at.xy, vec2f(dot(m.at, side), m.at.z), wall) * GRAINS);
+        let rough = noise(q * 0.37) * 0.6 + hash(q) * 0.4;
+        let grey = dot(color, vec3f(0.3, 0.5, 0.2));
+        color = mix(color, vec3f(grey), 0.35) * (0.6 + 0.75 * rough);
+        n = normalize(n + (side * (noise(q * 0.5 + 3.0) - 0.5) + top * (noise(q * 0.5 + 19.0) - 0.5)) * 1.2);
+        glow = 0.0; gloss = 0.02;
+        ao *= 0.8;
     }
     if (kind == 1u) { color *= 0.8; }
     if (wall || kind == 1u) {
@@ -113,7 +122,7 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
         gloss = 1.0; glow = 0.0;
     }
     var marked = false;
-    if (!wall && kind != 1u) {
+    if (!wall && kind != 1u && m.meta_.w == 0u) {
         let l = lying(m.at.xy, water, color, ao);
         if (l.is) {
             color = l.color; glow = l.glow; gloss = max(l.gloss, 0.06); n = normalize(mix(n, l.n, l.over)); marked = l.marked;
@@ -138,7 +147,7 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
             }
         }
     }
-    if (kind != 1u && !water) {
+    if (kind != 1u && !water && m.meta_.w == 0u) {
         // On the floor by where it is, up a wall by what grows at its foot, as high as that is thick.
         var v = grown(m.at.xy, m.at.xy, 0.0, color, ao);
         if (wall) { v = grown(m.at.xy + out_.xy * 0.13, vec2f(dot(m.at, side), m.at.z), 0.1 + 0.36 * max(m.at.z - m.base, 0.0), color, ao); }

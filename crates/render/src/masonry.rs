@@ -1,0 +1,94 @@
+//! What is left of a wall that has been bitten into, for `level`: every face of every block that has nothing before it, the
+//! wall's own look on the outside and broken stone within.
+
+use crate::level::{CEILING, CEILINGS, FLOOR, Slab, WALL, solid};
+use gem_core::building::SIDES;
+use gem_core::map::Floor;
+use gem_core::masonry::{BLOCK, Wall};
+
+/// Marks a face that was inside until somebody broke it.
+const RAW: u8 = 1;
+
+/// `biome`: whose look it has.
+pub fn blocks(f: &Floor, w: &Wall, biome: u8, slabs: &mut Vec<Slab>) {
+    let (first, last) = (*w.courses().start(), *w.courses().end());
+    let id = |x: i32, y: i32| (y * f.w + x) as usize;
+    let open = f.tiles[id(w.x, w.y)].open();
+    for j in 0..4usize {
+        let (x, y) = (w.x as f32 + (j & 1) as f32 * BLOCK, w.y as f32 + (j >> 1) as f32 * BLOCK);
+        let has = |c: usize| w.has(c * 4 + j);
+        let mut lies = |kind: u8, layer: u8, z: f32, raw: u8| slabs.push(Slab { pos: [x, y, z, z], size: [BLOCK; 2], meta: [kind, layer, 0, raw] });
+        for c in first..=last {
+            let (low, high) = w.span(c);
+            if has(c) {
+                if c > first && !has(c - 1) { lies(CEILING, CEILINGS + biome, low, RAW); }
+                if c < last && !has(c + 1) { lies(FLOOR, biome, high, RAW); }
+            } else {
+                if c == first && !open { lies(FLOOR, biome, low, RAW); }
+                if c == last { lies(CEILING, CEILINGS + biome, high, RAW); }
+            }
+        }
+        for (d, s) in SIDES.into_iter().enumerate() {
+            let out = if s.0 != 0 { (j & 1 == 1) == (s.0 > 0) } else { (j >> 1 == 1) == (s.1 > 0) };
+            let across = j ^ if s.0 != 0 { 1 } else { 2 };
+            let (a, b) = (w.x + s.0, w.y + s.1);
+            // The plane between it and what is beside it, and the way along that.
+            let at = [x + (s.0 > 0) as u8 as f32 * BLOCK, y + (s.1 > 0) as u8 as f32 * BLOCK];
+            let mut face = |kind: usize, from: f32, to: f32, base: f32, ends: u8, raw: u8| if to > from + 0.005 {
+                slabs.push(Slab { pos: [at[0], at[1], from, base], size: [BLOCK, to - from], meta: [WALL + kind as u8, biome, ends, raw] });
+            };
+            let beside = if out { f.walls.at(a, b) } else { Some(w) };
+            if let Some(o) = beside {
+                for c in (first..=last).filter(|c| has(*c) && !o.has(c * 4 + across)) { let (low, high) = w.span(c); face(d, low, high, w.lo, 0, RAW); }
+                continue;
+            }
+            if solid(f, a, b) {
+                // The end of the wall that nobody has touched.
+                for c in (first..=last).filter(|c| !has(*c)) { let (low, high) = w.span(c); face((d + 2) % 4, low, high, w.lo, 0, RAW); }
+                continue;
+            }
+            let (ground, ceil) = (f.ground[id(a, b)], f.ceil[id(a, b)]);
+            // What stands next to each other in one piece, as far as it can be seen from there: as the wall was.
+            let half = if s.0 != 0 { j >> 1 } else { j & 1 };
+            let (sx, sy) = (s.1.abs(), s.0.abs());
+            let turns = if half == 0 { solid(f, a - sx, b - sy) as u8 } else { (solid(f, a + sx, b + sy) as u8) << 1 };
+            let mut c = first;
+            while c <= last {
+                let (low, high) = w.span(c);
+                if !has(c) {
+                    // From in there: the floor and the roof outside have an edge.
+                    face((d + 2) % 4, low, high.min(ground), w.lo, 0, RAW);
+                    face((d + 2) % 4, low.max(ceil), high, w.lo, 0, RAW);
+                    c += 1;
+                    continue;
+                }
+                while c < last && has(c + 1) { c += 1; }
+                let (from, to) = (low.max(ground), w.span(c).1.min(ceil));
+                face(d, from, to, ground, turns | ((to >= ceil - 0.01) as u8) << 2 | ((from <= ground + 0.01) as u8) << 3, 0);
+                c += 1;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::level::Level;
+    use gem_core::{World, map::Biome};
+
+    #[test]
+    fn a_wall_with_a_hole_is_drawn_as_blocks_and_lets_light_through() {
+        let mut w = World::lab_walls(5, Biome::Stone, 1);
+        let mut l = Level::default();
+        l.build(&w.floor);
+        l.update(&w.floor);
+        let whole = l.slabs.len();
+        assert!(!l.build(&w.floor).1, "nothing has changed");
+        w.lab_blocks_out(7, 8, 0.9, 1.6);
+        for _ in 0..40 { w.step(&Default::default()); }
+        assert!(l.build(&w.floor).1 && l.update(&w.floor));
+        assert!(l.slabs.len() > whole + 8, "{} faces, {whole} before", l.slabs.len());
+        let t = l.texels[8 * crate::level::MAP + 7];
+        assert!(t[0] == 0 && t[2] > 0 && t[1] > 0, "one can look through it, over a sill: {t:?}");
+    }
+}

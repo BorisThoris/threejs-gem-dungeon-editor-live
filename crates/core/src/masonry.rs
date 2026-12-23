@@ -427,6 +427,13 @@ impl World {
         self.wall_opens(n);
         Some(())
     }
+    /// The blocks of a tile between two heights in the world, out of it.
+    pub fn lab_blocks_out(&mut self, x: i32, y: i32, from: f32, to: f32) {
+        let n = self.wall_laid(x, y);
+        let w = &mut self.floor.walls.of[n];
+        for k in 0..ALL { let s = w.span(k / 4); if w.has(k) && s.1 > from + 0.01 && s.0 < to - 0.01 { w.sound[k] = 0.; } }
+        self.floor.walls.busy = true;
+    }
     /// The lab's room with a wall across it, of what a biome builds with, that may be opened.
     pub fn lab_walls(seed: u32, biome: Biome, thick: i32) -> World {
         let mut f = Floor::lab(seed);

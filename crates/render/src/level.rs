@@ -7,23 +7,24 @@ use gem_core::map::{DOOR_H, DoorKind, Floor, ROUND, ThingKind, Tile};
 /// One rectangle for `level.wgsl`. `pos[3]` is the height of the ground its wall stands on.
 #[derive(Clone, Copy, Pod, Zeroable)]
 #[repr(C)]
-pub struct Slab { pos: [f32; 4], size: [f32; 2], meta: [u8; 4] }
+pub struct Slab { pub(crate) pos: [f32; 4], pub(crate) size: [f32; 2], /// Kind, layer, what is beside it, and whether it was inside until somebody broke it.
+    pub(crate) meta: [u8; 4] }
 
 /// Side of the tile map texture; every floor fits.
 pub const MAP: usize = 128;
 /// How far water lies below the ground around it.
 pub const SUNK: f32 = 0.12;
 
-const FLOOR: u8 = 0;
-const CEILING: u8 = 1;
-const WALL: u8 = 2; // + 0 facing east, 1 south, 2 west, 3 north
+pub(crate) const FLOOR: u8 = 0;
+pub(crate) const CEILING: u8 = 1;
+pub(crate) const WALL: u8 = 2; // + 0 facing east, 1 south, 2 west, 3 north
 const WATER: u8 = 6;
 /// The array layer ceilings start at.
 pub const CEILINGS: u8 = 6;
 
 #[derive(Default)]
 pub struct Level {
-    key: (u32, u32, i32, usize), pub slabs: Vec<Slab>,
+    key: (u32, u32, i32, usize, u32), pub slabs: Vec<Slab>,
     /// r: solid, or up to 115 how thick smoke hangs there, g: height of round furniture / 8, b: height of the opening overhead / 8, a: (the ground + 2) / 8, rounded up,
     /// since sunken floors go below 0.
     pub texels: Vec<[u8; 4]>,
@@ -48,7 +49,7 @@ impl Level {
     }
     /// Rebuilds when the floor under us is another one (first), or a wall has come down (second).
     pub fn build(&mut self, f: &Floor) -> (bool, bool) {
-        let key = (f.seed, f.depth, f.w * 1000 + f.h, f.opened.len() + 1000 * f.things.iter().filter(|t| gem_core::shards::pier(f, t).is_some()).count());
+        let key = (f.seed, f.depth, f.w * 1000 + f.h, f.opened.len() + 1000 * f.things.iter().filter(|t| gem_core::shards::pier(f, t).is_some()).count(), f.walls.rev);
         if key == self.key { return (false, false); }
         let new = (key.0, key.1, key.2) != (self.key.0, self.key.1, self.key.2);
         self.key = key;
@@ -66,6 +67,9 @@ impl Level {
         let ground = |x: i32, y: i32| f.ground[id(x, y)] - if f.tiles[id(x, y)] == Tile::Water { SUNK } else { 0. };
         let ceil = |x: i32, y: i32| f.ceil[id(x, y)];
         const ROUND_US: [(i32, i32); 8] = [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)];
+        // Walls that are not whole any more draw themselves.
+        let bitten = |x: i32, y: i32| !f.walls.of.is_empty() && f.walls.at(x, y).is_some();
+        for w in &f.walls.of { crate::masonry::blocks(f, w, self.biomes[id(w.x, w.y)], &mut self.slabs); }
         for y in 0..f.h { for x in 0..f.w {
             if solid(f, x, y) { continue; }
             let (fx, fy, g, c, biome) = (x as f32, y as f32, ground(x, y), ceil(x, y), self.biomes[id(x, y)]);
@@ -73,7 +77,7 @@ impl Level {
             let wet = f.tiles[id(x, y)] == Tile::Water;
             let low = mask(&|a, b| solid(f, a, b) || ground(a, b) > g + 0.01);
             self.slabs.push(Slab { pos: [fx, fy, g, g], size: [1., 1.], meta: [if wet { WATER } else { FLOOR }, biome, low, 0] });
-            self.slabs.push(Slab { pos: [fx, fy, c, c], size: [1., 1.], meta: [CEILING, CEILINGS + biome, mask(&|a, b| solid(f, a, b) || ceil(a, b) < c - 0.01), 0] });
+            if !bitten(x, y) { self.slabs.push(Slab { pos: [fx, fy, c, c], size: [1., 1.], meta: [CEILING, CEILINGS + biome, mask(&|a, b| solid(f, a, b) || ceil(a, b) < c - 0.01), 0] }); }
             // The faces of whatever stands around, seen from here: whole walls, risers, and the drop of a lower ceiling.
             for (k, (dx, dy)) in [(-1, 0), (0, -1), (1, 0), (0, 1)].into_iter().enumerate() {
                 let (a, b) = (x + dx, y + dy);
@@ -81,7 +85,9 @@ impl Level {
                 let mut face = |from: f32, to: f32, ends: u8| if to > from + 0.005 {
                     self.slabs.push(Slab { pos: [at[0], at[1], from, f.ground[id(x, y)]], size: [1., to - from], meta: [WALL + k as u8, biome, ends, 0] });
                 };
-                if solid(f, a, b) {
+                if bitten(x, y) || bitten(a, b) {
+                    if !solid(f, a, b) { face(g, ground(a, b).min(c), 8); }
+                } else if solid(f, a, b) {
                     // Along the wall: are the next tiles over walls that turn a corner here?
                     let (sx, sy) = (dy.abs(), dx.abs());
                     face(g, c, solid(f, x - sx, y - sy) as u8 | (solid(f, x + sx, y + sy) as u8) << 1 | 4 | 8);
@@ -105,7 +111,7 @@ impl Level {
     /// Follows doors and furniture. Returns whether the texture has to be sent again.
     pub fn update(&mut self, f: &Floor) -> bool {
         // Doors rise between flag changes, so their progress counts too.
-        let open = f.doors.iter().fold(0u32, |a, d| a.wrapping_mul(31).wrapping_add((d.open * 255.) as u32));
+        let open = f.doors.iter().fold(0u32, |a, d| a.wrapping_mul(31).wrapping_add((d.open * 255.) as u32)).wrapping_add(f.walls.rev.wrapping_mul(0x9e37_79b1));
         if self.flags == f.flags && open == self.open { return false; }
         self.flags.clone_from(&f.flags);
         self.open = open;
@@ -116,6 +122,11 @@ impl Level {
         } }
         for d in f.doors.iter().filter(|d| !matches!(d.kind, DoorKind::Crack | DoorKind::Arch)) {
             for (x, y) in d.tiles() { self.texels[y as usize * MAP + x as usize][2] = eighth(f.ground[(y * f.w + x) as usize] + d.open * DOOR_H); }
+        }
+        // A hole in a wall is an opening over a sill.
+        for w in &f.walls.of {
+            let i = (w.y * f.w + w.x) as usize;
+            if let Some((from, to)) = w.hole().filter(|_| !f.tiles[i].open() && f.flags[i] & gem_core::map::OPAQUE == 0) { self.texels[w.y as usize * MAP + w.x as usize] = [0, eighth(from), eighth(to), ((f.ground[i] + 2.) / 8. * 255.).ceil().clamp(0., 255.) as u8]; }
         }
         for t in f.things.iter().filter(|t| !t.gone) {
             let i = f.idx(t.x, t.y);

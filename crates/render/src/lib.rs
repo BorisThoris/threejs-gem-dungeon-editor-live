@@ -17,6 +17,7 @@ mod lens;
 mod level;
 mod look;
 mod marks;
+mod masonry;
 mod haze;
 mod pools;
 mod scene;
