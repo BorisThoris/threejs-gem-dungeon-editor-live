@@ -2,8 +2,6 @@
 // veins run round corners, from wall to floor, and on into whatever is dug out of it. It is one mass, broken in beds and faces: what
 // tells one from the next is how it takes the light. No line goes round a block; that is masonry.
 
-struct Rock { color: vec3f, n: vec3f, gloss: f32, glow: f32 }
-
 fn hash3(p: vec3f) -> f32 { return hash(p.xy + p.z * vec2f(31.7, 17.3)); }
 /// Lumps in the rock: a slice of the flat noise, slanted so that it changes whichever way one goes.
 fn lumps(p: vec3f) -> f32 { return noise(p.xy + p.z * vec2f(0.83, -0.61)); }
@@ -30,7 +28,7 @@ fn block(p: vec3f) -> Block {
 fn thrown(id: vec3f) -> vec3f { let r = hash3(id + 13.0); return vec3f(r, fract(r * 71.9), fract(r * 153.3)) - 0.5; }
 
 /// `at`: the point; `out_`: which way it faces; `biome` in the order of `Biome`.
-fn rock(biome: i32, at: vec3f, out_: vec3f) -> Rock {
+fn rock(biome: i32, at: vec3f, out_: vec3f) -> Seen {
     var dark = vec3f(0.05, 0.05, 0.06); var pale = vec3f(0.25, 0.24, 0.25); var on = vec3f(0.33, 0.32, 0.3); var wet = 0.0;
     switch biome {
         case 0: { dark = vec3f(0.04, 0.027, 0.018); pale = vec3f(0.2, 0.14, 0.09); on = vec3f(0.22, 0.12, 0.055); }
@@ -56,7 +54,7 @@ fn rock(biome: i32, at: vec3f, out_: vec3f) -> Rock {
     let own = hash3(big.id + 3.0); let bit = hash3(small.id + 9.0);
     // Every block has its own face, and every flake of it a little of its own. What is walked on is worn, and shows less of it.
     let much = 1.0 - 0.6 * up - 0.4 * roof;
-    var o: Rock;
+    var o: Seen; o.marked = false;
     o.n = normalize(out_ + (thrown(big.id) * 1.1 + thrown(small.id) * 0.55 * sharp) * much);
     let tone = clamp(0.1 + 0.26 * own + 0.16 * bit + 0.42 * blot + 0.2 * (fine - 0.5), 0.0, 1.0);
     o.color = mix(dark, pale, floor(tone * 6.0 + 0.5) / 6.0);
@@ -101,4 +99,56 @@ fn rock(biome: i32, at: vec3f, out_: vec3f) -> Rock {
         }
     }
     return o;
+}
+
+/// A cave has a program of its own, made when somebody first comes into one: it would not fit into that of what is built.
+@fragment fn fs_cave(m: Mid) -> Surface {
+    let kind = m.meta_.x; let by = m.meta_.z; let time = g.eye.w;
+    let wall = kind >= 2u && kind <= 5u; let water = kind == 6u;
+    // Outwards, and to the right as someone facing the surface sees it.
+    var out_ = vec3f(0.0, 0.0, select(1.0, -1.0, kind == 1u)); var side = vec3f(1.0, 0.0, 0.0); var top = vec3f(0.0, -1.0, 0.0);
+    if (wall) {
+        let a = f32(kind - 2u);
+        out_ = vec3f(select(0.0, 1.0 - a, a == 0.0 || a == 2.0), select(0.0, 2.0 - a, a == 1.0 || a == 3.0), 0.0);
+        side = vec3f(out_.y, -out_.x, 0.0); top = vec3f(0.0, 0.0, 1.0);
+    }
+    let facet = faces(m.at);
+    let l = m.uv.x * m.size.x; let r = (1.0 - m.uv.x) * m.size.x;
+    let band = select(vec2f(0.0), m.lean * 4.0, wall);
+    let u = m.uv.y * m.size.y + band.x; let d = (1.0 - m.uv.y) * m.size.y + band.y;
+    let ao = dark(by, wall, l, r, u, d);
+    var facing = select(facet, normalize(vec3f(m.lean, 1.0)), kind == 0u);
+    var at = m.at; var dry = 0.0;
+    if (wall) {
+        // Where rock sticks out its edge is broken off, more here and less there, and takes the light between the two sides.
+        let z = floor(m.at.z * 3.0 + 2.0 * noise(m.at.xy));
+        let chip = 0.07 + 0.26 * hash(vec2f(z, 5.0) + floor(m.at.xy)) * noise(vec2f(m.at.z * 2.0, m.at.x + m.at.y));
+        // `side` runs one way and the tiles the other on two of the four sides.
+        let ahead = side * select(1.0, -1.0, side.x + side.y < 0.0);
+        if ((by & 16u) != 0u && l < chip) { facing = normalize(facing - ahead * 0.8); }
+        if ((by & 32u) != 0u && r < chip) { facing = normalize(facing + ahead * 0.8); }
+    } else if (water) {
+        facing = vec3f(0.0, 0.0, 1.0);
+        // Rock runs out under it, further here than there, and is dark where it is wet.
+        let p = floor(m.at.xy * 16.0);
+        let next = min(min(select(9.0, l, (by & 1u) != 0u), select(9.0, r, (by & 2u) != 0u)), min(select(9.0, u, (by & 4u) != 0u), select(9.0, d, (by & 8u) != 0u)));
+        let cut = vec4f(length(vec2f(l, u)), length(vec2f(r, u)), length(vec2f(l, d)), length(vec2f(r, d)));
+        let near = min(next, min(min(select(9.0, cut.x, (by & 16u) != 0u), select(9.0, cut.y, (by & 32u) != 0u)), min(select(9.0, cut.z, (by & 64u) != 0u), select(9.0, cut.w, (by & 128u) != 0u))));
+        dry = clamp((0.1 + 0.75 * noise(p * 0.09 + 3.0) + 0.05 * (hash(p) - 0.5) + 0.03 * sin(time * 0.8) - near) * 3.0, 0.0, 1.0);
+        if (dry == 0.0) { at += vec3f(noise(at.xy * 2.0 + time * 0.4) - 0.5, noise(at.yx * 2.3 - time * 0.33) - 0.5, 0.0) * 0.2; }
+    }
+    var s = rock(i32(m.meta_.y) % 6, at, facing);
+    if (!(water && dry > 0.0)) { s.color *= 0.82 + 0.36 * noise(select(m.at.xy, vec2f(dot(m.at, side), m.at.z), wall) * 0.6 + 7.0); }
+    if (wall) { let k = broken(m.at, out_, s.color, s.n); s.color = k.color; s.n = k.n; s.glow *= k.whole; s.gloss *= k.whole; }
+    if (kind == 1u) { s.color *= 0.8; }
+    if (wall || kind == 1u) { let k = sooted(m, wall, out_, side, d, ao, s.color); s.color = k.rgb; s.gloss *= k.a; s.glow *= k.a; }
+    s.color *= ao;
+    if (water && dry > 0.0) { s.color *= mix(0.4, 0.95, floor(dry * 4.0) / 4.0); s.gloss = 0.7 * (1.0 - dry); s.glow = 0.0; }
+    else if (water) {
+        let q = floor(m.at.xy * PPU) / PPU * vec2f(2.1, 2.9);
+        let e = 0.15; let h0 = ripple(q, time);
+        s.n = normalize(vec3f((h0 - ripple(q + vec2f(e, 0.0), time)) * 0.9, (h0 - ripple(q + vec2f(0.0, e), time)) * 0.9, 1.0));
+        s.color = s.color * vec3f(0.16, 0.3, 0.36) + vec3f(0.001, 0.005, 0.007); s.gloss = 1.0; s.glow = 0.0;
+    }
+    return covered(m, wall, out_, side, top, ao, s);
 }

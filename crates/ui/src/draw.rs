@@ -48,9 +48,10 @@ impl R {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Al { Left, Mid, Right }
-/// How a line of text is laid on what is behind it: bare, with a shadow, or with an edge all round for use over the game.
+/// How a line of text is laid on what is behind it: bare, with a shadow, with an edge all round for use over the game, or on a
+/// dark strip of its own as well, which reads over anything.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum On { Bare, Shade, World }
+pub enum On { Bare, Shade, World, Strip }
 
 /// Pixels from one line of reading text to the next.
 pub const LINE: f32 = 11.;
@@ -212,7 +213,9 @@ impl<'a> Pen<'a> {
         }
         let x = match al { Al::Left => at.x, Al::Mid => at.x + (at.w - w) / 2., Al::Right => at.right() - w };
         let cap = self.face(title).cap as f32;
-        self.run(title, x.floor(), (at.y + (at.h - cap) / 2.).floor(), s, c, on);
+        let y = (at.y + (at.h - cap) / 2.).floor();
+        if on == On::Strip { self.rect(r(x.floor() - 4., y - 2., w + 8., cap + 4.), fade(INK, 0.9)); }
+        self.run(title, x.floor(), y, s, c, if on == On::Strip { On::World } else { on });
         w
     }
     /// Breaks text at spaces to fit `w`; a word longer than that is broken where it must be.
@@ -257,6 +260,12 @@ impl<'a> Pen<'a> {
         let room = (((at.h + LINE - 7.) / LINE).floor() as usize).clamp(1, 24);
         #[cfg(test)]
         if n > room { self.log.faults.push(format!("\"{s}\" needs {n} lines and has {room}")); }
+        let wide = rows.iter().take(n.min(room)).map(|l| self.width(l)).fold(0., f32::max);
+        if on == On::Strip {
+            let x = match al { Al::Left => at.x, Al::Mid => at.x + (at.w - wide) / 2., Al::Right => at.right() - wide };
+            self.rect(r(x.floor() - 4., at.y - 1., wide + 9., n.min(room) as f32 * LINE + 1.), fade(INK, 0.9));
+        }
+        let on = if on == On::Strip { On::World } else { on };
         for (i, l) in rows.iter().take(n.min(room)).enumerate() {
             let w = self.width(l);
             let x = match al { Al::Left => at.x, Al::Mid => at.x + (at.w - w) / 2., Al::Right => at.right() - w };

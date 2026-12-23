@@ -78,6 +78,14 @@ fn rooms_stand_open_to_each_other() {
             let b = open.iter().find(|b| b.room == a.other && b.other == a.room).expect("an open way has two ends").center();
             assert!(gem_core::nav::clear(&f, x, y, b.0, b.1, false), "seed {k} depth {d}: it cannot be seen through");
         }
+        // Whoever asks the doors is told of every way there is: no floor is next to another room's, or a passage's, but in a doorway.
+        let mut door = vec![false; f.tiles.len()];
+        for (x, y) in f.doors.iter().flat_map(|d| d.tiles()) { door[(y * f.w + x) as usize] = true; }
+        assert_eq!(door.iter().filter(|d| **d).count(), f.door_at.iter().filter(|d| **d >= 0).count(), "seed {k} depth {d}");
+        let hidden = |i: usize| f.room_at[i] >= 0 && f.rooms[f.room_at[i] as usize].kind == RoomKind::Secret;
+        for i in 0..f.tiles.len() - f.w as usize { for j in [i + 1, i + f.w as usize] {
+            assert!(!f.tiles[i].open() || !f.tiles[j].open() || f.room_at[i] == f.room_at[j] || door[i] || door[j] || hidden(i) || hidden(j), "seed {k} depth {d}: {},{} is open to the side", i as i32 % f.w, i as i32 / f.w);
+        } }
         for r in f.rooms.iter().filter(|r| r.kind == RoomKind::Normal) {
             shapes.insert(format!("{:?}", f.site(r.id).shape));
             let n = f.room_at.iter().filter(|x| **x == r.id as i16).count();
@@ -200,5 +208,5 @@ fn the_same_seed_is_the_same_floor_everywhere() {
         for m in &f.spawns { eat(m.kind as u32); eat((m.x * 100.) as u32); eat((m.y * 100.) as u32); }
         for m in &f.made { eat(m.what as u32); eat(m.room as u32); eat(m.smith.map_or(0, |i| i as u32 + 1)); for l in &m.lies { eat(l.stuff as u32); eat((l.x * 100.) as u32); eat((l.y * 100.) as u32); eat((l.much * 100.) as u32); } }
     } }
-    assert_eq!(h, 0xdabc5390, "{h:#010x}");
+    assert_eq!(h, 0xc979ad10, "{h:#010x}");
 }

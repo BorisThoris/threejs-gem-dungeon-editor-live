@@ -45,7 +45,8 @@ pub struct Bench { pub held: bool, /// It goes at one part in this many of full 
 const ROW: f32 = 10.;
 const WIDE: f32 = 144.;
 /// By `Lens`.
-const LENSES: [&str; 10] = ["off", "stuff", "part", "heat", "bonds", "worn", "hangs", "charge", "wet", "whose"];
+const LENSES: [&str; 11] = ["off", "stuff", "part", "heat", "bonds", "worn", "hangs", "charge", "wet", "whose",
+    "load"];
 
 /// A button for a finger.
 const BUTTON: (f32, f32) = (33., 18.);

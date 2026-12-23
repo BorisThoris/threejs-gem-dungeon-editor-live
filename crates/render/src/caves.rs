@@ -8,7 +8,7 @@ use gem_core::land::Soil;
 use gem_core::map::{Floor, Tile};
 
 /// What a slab says in `meta[3]` when nobody made what it shows.
-const CAVE: u8 = 253;
+pub(crate) const CAVE: u8 = 253;
 /// The corners of a tile.
 const AT: [(i32, i32); 4] = [(0, 0), (1, 0), (0, 1), (1, 1)];
 
