@@ -130,21 +130,24 @@ fn every_piece_plays_and_none_drowns_the_rest() {
 
 #[test]
 fn walls_and_distance_tell() {
-    let w = World::new(5, Delver::Vagrant);
-    let (f, p) = (&w.floor, &w.player);
-    let mut ears = Ears::default();
-    listen(&w, View::default(), &mut ears, DT);
-    let (mut open, mut shut, mut last) = (0, 0, f32::MAX);
-    for d in 1..5 { let q = ears.hear(f, p.x + d as f32 * 0.5, p.y, 5.); if nav::clear(f, p.x, p.y, p.x + d as f32 * 0.5, p.y, false) { assert!(q.gain < last); last = q.gain; } }
-    for y in 0..f.h { for x in 0..f.w {
-        let (ex, ey) = (x as f32 + 0.5, y as f32 + 0.5);
-        let d = (ex - p.x).hypot(ey - p.y);
-        if !f.tiles[(y * f.w + x) as usize].open() || d > 14. { continue; }
-        let q = ears.hear(f, ex, ey, 6.);
-        assert!((0. ..=1.).contains(&q.gain) && q.cut > 100. && q.pan.abs() < 1.);
-        if nav::clear(f, p.x, p.y, ex, ey, false) { open += 1; assert!(q.cut >= 1900.); } else { shut += 1; assert!(q.cut < 5000. && q.gain < 0.76); }
-    } }
-    assert!(open > 20 && shut > 20, "{open} {shut}");
+    let (mut open, mut shut) = (0, 0);
+    for seed in 5..9 {
+        let w = World::new(seed, Delver::Vagrant);
+        let (f, p) = (&w.floor, &w.player);
+        let mut ears = Ears::default();
+        listen(&w, View::default(), &mut ears, DT);
+        let mut last = f32::MAX;
+        for d in 1..5 { let q = ears.hear(f, p.x + d as f32 * 0.5, p.y, 5.); if nav::clear(f, p.x, p.y, p.x + d as f32 * 0.5, p.y, false) { assert!(q.gain < last); last = q.gain; } }
+        for y in 0..f.h { for x in 0..f.w {
+            let (ex, ey) = (x as f32 + 0.5, y as f32 + 0.5);
+            let d = (ex - p.x).hypot(ey - p.y);
+            if !f.tiles[(y * f.w + x) as usize].open() || d > 14. { continue; }
+            let q = ears.hear(f, ex, ey, 6.);
+            assert!((0. ..=1.).contains(&q.gain) && q.cut > 100. && q.pan.abs() < 1.);
+            if nav::clear(f, p.x, p.y, ex, ey, false) { open += 1; assert!(q.cut >= 1900.); } else { shut += 1; assert!(q.cut < 5000. && q.gain < 0.76); }
+        } }
+    }
+    assert!(open > 80 && shut > 80, "{open} {shut}");
 }
 
 #[test]
