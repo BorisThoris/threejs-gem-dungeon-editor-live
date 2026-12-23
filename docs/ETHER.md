@@ -140,7 +140,8 @@ See `crown.rs`.
 **The place above.** `land.rs` draws the country over the dungeon as an ordinary `Floor` at depth 0, with a sky for a ceiling and a `Soil` for
 each tile. `ways.rs` owns the ways between above and below: which stair leads where, what a dive takes along (`go_under`), and which walls
 of the yard have been opened (`Records.open`). A stair leads up only in a run that has a place above. The first dive keeps the run's seed;
-every later one is a new dungeon with starting gear. Runs begin in the yard only when `Game.hub` is set, which it is not yet.
+every later one is a new dungeon with starting gear. Runs begin in the yard only when `Game.hub` is set, which it is not yet. `?yard` on the page
+and `--yard` on the desktop set it for whoever wants to walk there now.
 
 **What stands about is solid,** and comes down by what it is made of. After a cut the sim floods from where a thing touches the floor, a wall
 or the roof; what is no longer joined to that falls as one stiff piece with its own weight and spin, and so does whatever stands over a
@@ -156,6 +157,13 @@ of a stuff than belongs in a room; opened by hand, blade, blast or fire, it says
 gate never opens or shuts a way. Slag and water make clinker, a crust that bears a foot, and across the Crown's channel it is a dam. Loads
 (`support`) rest on one thing or one face of wall: when that is gone, whatever did it, they warn, wait and fall. What had lost its hold
 before anybody came is down already. Rooms nobody has seen are kept: nothing in them runs, dries or is drunk.
+
+**What is left standing.** Leaning counts by where the player wants to go (`Sim::wants`), not by how fast they still move: held between a piece and
+a wall one does not move at all. A stump that is leant on for `GIVES` seconds comes off its root and is a piece like any other, so nothing broken shuts a way.
+
+**A newcomer's first floor.** On the first floor of a first lap the Warden keeps to its own room for two minutes, unless it hears the player or
+a gem is taken. When it has struck twice, or left one life, it turns away for a while. Further down, and on later laps, it does neither. What
+happens in the dungeon is told only to a player near enough to notice it (`World::news`).
 
 **Texts.** A lesson is said once and kept in the records by its id, so never rename an id. Lessons live in `ui/src/lessons.rs`; a new one
 must be added to `Lesson::all()`, which is what the layout test reads. Urgent ones go first and lapse after 4 seconds; the rest wait up to
