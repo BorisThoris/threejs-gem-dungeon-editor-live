@@ -320,7 +320,7 @@ fn hot(b: Bit, x: f32, y: f32, h: usize, nx: i32, ny: i32, seed: u32) -> Bit {
     let alive = smooth(0.42, 0.62, noise(x, y, h, 6, h as i32 / 42, seed + 2));
     if wob < 1.3 * alive { return bit(950, -2., 0.6 * alive + if wob < 0.6 { 0.6 } else { 0. }, DULL); }
     let near = alive * smooth(6., 1.3, wob);
-    Bit { high: b.high - if wob < 2. && alive > 0. { 1.5 } else { 0. }, mat: if near > 0.42 { mat(RUST).up(near * 0.3) } else { b.mat }, ..b }
+    Bit { high: b.high - if wob < 2. && alive > 0. { 1.5 } else { 0. }, mat: if near > 0.42 { mat(RUST).up(near * 0.3 - 0.9) } else { b.mat }, ..b }
 }
 /// An iron girder: flanges down both edges, rivets along them.
 fn girder(d: f32, along: f32, half: f32, out: f32, h: usize, seed: u32) -> Bit {
