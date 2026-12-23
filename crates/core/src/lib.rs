@@ -26,6 +26,7 @@ pub mod nav;
 pub mod powers;
 pub mod rng;
 pub mod past;
+pub mod play;
 pub mod props;
 pub mod salvage;
 mod save;
