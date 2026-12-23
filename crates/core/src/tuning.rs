@@ -981,6 +981,10 @@ pub mod green {
     pub const GROWN: f32 = 0.15;
     /// How readily grass hands on fire, against oil: the shortest, and what the highest has over that.
     pub const CATCHES: (f32, f32) = (0.08, 0.2);
+    /// How much a slope has to say in which way a tree falls, against the blow: at 1 in 1 this much.
+    pub const SLOPE_PULLS: f32 = 1.6;
+    /// How damp a tile is for each unit it lies below what is round it.
+    pub const HOLLOWS: f32 = 1.4;
 }
 /// Fireflies: `crate::flies`.
 pub mod flies {

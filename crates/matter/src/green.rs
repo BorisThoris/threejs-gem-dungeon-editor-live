@@ -11,7 +11,7 @@ use std::f32::consts::TAU;
 
 fn polar(a: f32, r: f32, z: f32) -> V { v(a.cos() * r, a.sin() * r, z) }
 
-const LEAF: Ramp = &[0x16231d, 0x22402a, 0x35602f, 0x568337, 0x86a845, 0xc4d272];
+const LEAF: Ramp = &[0x14241c, 0x1e4128, 0x2b612f, 0x428336, 0x64a03e, 0x90bb50];
 
 /// How much bigger its grains are than those of what walks.
 pub fn coarse(f: Figure) -> f32 { match f { _ if crate::tree::is(f) => 1.3, Figure::Bush => 1.5, Figure::Stump | Figure::Log | Figure::ElderBroad => 1.4, _ => 1. } }
