@@ -68,7 +68,7 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
     let s = squeeze(select(dpdx(flat_uv), dpdx(wall_uv), wall) * size, select(dpdy(flat_uv), dpdy(wall_uv), wall) * size);
     let gx = vec2f(s.fine / size.x, 0.0); let gy = vec2f(0.0, s.fine / size.y);
     var color = vec3f(0.0); var aux = vec4f(0.0);
-    let cave = m.meta_.w == 253u && !water; let wild = m.meta_.w > 127u && m.meta_.w != 253u && m.meta_.w != 254u;
+    let cave = m.meta_.w == 253u && !water; let pool = m.meta_.w == 253u && water; let wild = m.meta_.w > 127u && m.meta_.w != 253u && m.meta_.w != 254u;
     var facet = normalize(cross(dpdx(m.at), dpdy(m.at)));
     if (dot(facet, g.eye.xyz - m.at) < 0.0) { facet = -facet; }
     for (var k = 0; k < select(s.looks, 0, wild || cave); k++) {
@@ -98,6 +98,8 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
         let r = rock(layer % 6, m.at, select(facet, normalize(vec3f(m.lean, 1.0)), kind == 0u));
         color = r.color; n = r.n; gloss = r.gloss; glow = r.glow;
     }
+
+    if (pool) { color = rock(layer % 6, at, vec3f(0.0, 0.0, 1.0)).color; }
 
     // Big soft patches of wear, so an eight-tile pattern never reads as one.
     color *= 0.82 + 0.36 * noise(select(m.at.xy, vec2f(dot(m.at, side), m.at.z), wall) * 0.6 + 7.0);
@@ -140,18 +142,21 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
         color = color * vec3f(0.16, 0.3, 0.36) + vec3f(0.001, 0.005, 0.007);
         // Foam where it laps at an edge.
         let lap = min(min(select(9.0, l, (by & 1u) != 0u), select(9.0, r, (by & 2u) != 0u)), min(select(9.0, u, (by & 4u) != 0u), select(9.0, d, (by & 8u) != 0u)));
-        if (lap < 0.05 + 0.06 * noise(q * 2.0 + time * 0.5)) { color = color * 2.0 + vec3f(0.03, 0.05, 0.05); }
+        if (!pool && lap < 0.05 + 0.06 * noise(q * 2.0 + time * 0.5)) { color = color * 2.0 + vec3f(0.03, 0.05, 0.05); }
         gloss = 1.0; glow = 0.0;
-        // Out of doors there is no kerb: sand runs out under it, further here than there, and is dark where it is wet.
-        if (g.sun.w > 0.5) {
+        // Out of doors and in a cave there is no kerb: sand or rock runs out under it, further here than there, and is dark where it is wet.
+        if (g.sun.w > 0.5 || pool) {
             let p = floor(m.at.xy * 16.0);
             let cut = vec4f(length(vec2f(l, u)), length(vec2f(r, u)), length(vec2f(l, d)), length(vec2f(r, d)));
             let near = min(lap, min(min(select(9.0, cut.x, (by & 16u) != 0u), select(9.0, cut.y, (by & 32u) != 0u)), min(select(9.0, cut.z, (by & 64u) != 0u), select(9.0, cut.w, (by & 128u) != 0u))));
-            let reach = 0.1 + 0.75 * noise(p * 0.09 + 3.0) + 0.12 * (hash(p) - 0.5) + 0.03 * sin(time * 0.8);
+            let reach = 0.1 + 0.75 * noise(p * 0.09 + 3.0) + select(0.12, 0.05, pool) * (hash(p) - 0.5) + 0.03 * sin(time * 0.8);
             if (near < reach) {
                 let dry = clamp((reach - near) * 3.0, 0.0, 1.0);
-                color = mix(vec3f(0.23, 0.17, 0.09), vec3f(0.5, 0.41, 0.25), 0.35 + 0.4 * hash(p)) * mix(0.42, 1.0, floor(dry * 4.0) / 4.0) * ao;
-                gloss = 0.3 * (1.0 - dry); n = vec3f(0.0, 0.0, 1.0);
+                if (pool) { let r = rock(layer % 6, m.at, vec3f(0.0, 0.0, 1.0)); color = r.color * mix(0.4, 0.95, floor(dry * 4.0) / 4.0) * ao; gloss = 0.7 * (1.0 - dry); n = r.n; }
+                else {
+                    color = mix(vec3f(0.23, 0.17, 0.09), vec3f(0.5, 0.41, 0.25), 0.35 + 0.4 * hash(p)) * mix(0.42, 1.0, floor(dry * 4.0) / 4.0) * ao;
+                    gloss = 0.3 * (1.0 - dry); n = vec3f(0.0, 0.0, 1.0);
+                }
             }
         }
     }
