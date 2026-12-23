@@ -212,15 +212,15 @@ fn set_through_it_is_a_statue_and_one_blow_is_enough() {
 fn what_has_set_breaks_off_in_lumps() {
     let legs = |wetted: bool, a: Weapon, old: bool| {
         let mut w = cinder();
+        // Nothing is new to them, or slag in water would pay for itself.
+        w.fate.tried = !0;
         pin(&mut w, 0.1);
         wield(&mut w, a);
         if wetted { wet(&mut w, 0.7); }
         if old { for s in &mut w.mobs[0].body.skin { s.frail = 0; } }
         let (left, worth) = (w.mobs[0].body.left, all(&w));
         let hurt = blow(&mut w, 1.2, -0.85);
-        // What has come off may get up, and pays for that.
-        let paid: f32 = w.events.iter().filter(|e| e.kind == Ev::HuskRise).map(|e| e.n).sum();
-        assert!((all(&w) + paid - worth).abs() < 0.5, "{} and {paid} of {worth}", all(&w));
+        assert!((all(&w) - worth).abs() < 0.5, "{} of {worth}", all(&w));
         (hurt, (left as f32 - w.mobs[0].body.left as f32) / w.mobs[0].body.skin.len() as f32)
     };
     let (set, runs) = (legs(true, Weapon::Sword, false), legs(false, Weapon::Sword, false));
