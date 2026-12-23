@@ -540,11 +540,41 @@ pub mod lab {
     pub const HEAT_REACH: f32 = 0.2;
 }
 
-/// What the ground is like: see `crate::nature`.
+/// What the ground is like: see `crate::nature`. Lengths are in cells of the mission's grid, a room to each.
 pub mod nature {
-    /// Tiles to a square of the map, and squares between two rolls.
+    /// Tiles to a square of the map.
     pub const ACROSS: i32 = 4;
-    pub const KNOTS: i32 = 4;
     /// From how much of something on a place is said to be that.
     pub const MARKED: f32 = 0.6;
+    /// By depth: how wide the water stands where it gathers, and how wide it is on its way down.
+    pub const POND: [f32; 3] = [0.85, 1.05, 0.75];
+    pub const RUN: [f32; 3] = [0.45, 0.6, 0.4];
+    /// How far the heat of the one source reaches. It comes from below.
+    pub const HEARTH: [f32; 3] = [0.9, 1., 1.45];
+    /// Seams of ore that cross a floor, and how wide the rock is good on either side.
+    pub const LODES: [usize; 3] = [2, 2, 3];
+    pub const LODE: f32 = 0.34;
+    /// Places where ether comes up, and how far about them it is in everything.
+    pub const WELLS: [usize; 3] = [1, 2, 2];
+    pub const WELL: f32 = 0.75;
+    /// How much of the one is left where the other is all there is.
+    pub const SHUTS: f32 = 0.85;
+    /// As much of both as this, and they are at each other.
+    pub const MEETS: f32 = 0.3;
+    /// What the ground weighs beside a roll of 0 to 1: for a room made of something, and for whoever built the rest.
+    pub const FILLS: f32 = 1.3;
+    pub const BUILT: f32 = 2.2;
+    /// The same for which rooms are made into something first.
+    pub const PLAIN: f32 = 0.6;
+    /// How many rooms further than the ground would have it the first floor's boards go.
+    pub const BOARDED: f32 = 1.2;
+    /// The same for what is in a barrel, and for where a vein runs, in tenths of a room's light.
+    pub const SEEPS: f32 = 1.5;
+    pub const RUNS: f32 = 22.;
+    /// By depth: from how wet a place is it built round water, if it can be.
+    pub const BASINS: [f32; 3] = [0.8, 0.54, 0.7];
+    /// How damp it is where creeper gets into the walls, how many cells a patch of it is at most, and cells to a floor.
+    pub const DAMP: f32 = 0.5;
+    pub const CREEPS: f32 = 13.;
+    pub const CREPT: usize = 150;
 }

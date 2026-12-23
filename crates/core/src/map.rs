@@ -301,6 +301,7 @@ impl Floor {
         f.start = (13.5, 18.5);
         f.exit = f.start;
         f.toll = 0;
+        f.nature = crate::nature::Nature::draw(seed, f.depth, f.w, f.h);
         f.spawns.push(Spawn { kind: MobKind::Crown, x: 13.5, y: 12.5, room: 0 });
         for y in 0..14 { for x in 0..17 {
             if x.min(16 - x) + y.min(13 - y) >= 3 { let i = ((6 + y) * f.w + 5 + x) as usize; f.tiles[i] = Tile::Floor; f.room_at[i] = 0; }
@@ -323,6 +324,6 @@ pub(crate) fn blank(seed: u32, depth: u32, w: i32, h: i32, rooms: Vec<Room>) -> 
     Floor {
         seed, depth, w, h, tiles: vec![Tile::Void; n], flags: vec![0; n], room_at: vec![-1; n], door_at: vec![-1; n], ceil: vec![3.; n], ground: vec![0.; n], rooms, doors: vec![], things: vec![],
         spawns: vec![], opened: vec![], start: (0., 0.), exit: (0., 0.), exit_room: 0, toll: toll_for(depth), free_gems: 0, made: vec![],
-        nature: crate::nature::Nature::draw(seed, depth, w, h),
+        nature: Default::default(),
     }
 }
