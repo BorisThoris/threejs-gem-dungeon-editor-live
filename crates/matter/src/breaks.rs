@@ -21,7 +21,7 @@ impl Stuff {
     pub const fn breaks(self) -> Breaks {
         use Stuff::*;
         match self {
-            Stone | Bone => Breaks::Blocks,
+            Stone | Bone | Clinker => Breaks::Blocks,
             Wood => Breaks::Splinters,
             Gem | Ether | Ice => Breaks::Shatters,
             Iron | Gold => Breaks::Rings,
@@ -31,6 +31,6 @@ impl Stuff {
     /// What a grain of it weighs, where one of stone weighs 1.
     pub const fn weighs(self) -> f32 {
         use Stuff::*;
-        match self { Iron => 3., Gold => 6., Stone | Gem => 1., Bone => 0.7, Wood => 0.3, Slag => 2., Cloth | Ash | Ember | Creeper | Fungus => 0.15, _ => 0.4 }
+        match self { Iron => 3., Gold => 6., Stone | Gem | Clinker => 1., Bone => 0.7, Wood => 0.3, Slag => 2., Cloth | Ash | Ember | Creeper | Fungus => 0.15, _ => 0.4 }
     }
 }

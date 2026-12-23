@@ -17,7 +17,7 @@ use std::fmt::Write;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Place { Own, Made(Made), Kind(RoomKind) }
 impl Place {
-    pub const ALL: [Place; 21] = { use RoomKind::*; [Place::Own, Place::Made(Made::Cistern), Place::Made(Made::Oilstore), Place::Made(Made::Smithy), Place::Made(Made::Nest), Place::Made(Made::Kitchen), Place::Made(Made::Overgrown), Place::Made(Made::Rot),
+    pub const ALL: [Place; 23] = { use RoomKind::*; [Place::Own, Place::Made(Made::Cistern), Place::Made(Made::Oilstore), Place::Made(Made::Smithy), Place::Made(Made::Nest), Place::Made(Made::Kitchen), Place::Made(Made::Overgrown), Place::Made(Made::Rot), Place::Made(Made::Sluice), Place::Made(Made::Slagvault),
         Place::Kind(Start), Place::Kind(Exit), Place::Kind(Normal), Place::Kind(Treasure), Place::Kind(Shop), Place::Kind(Shrine), Place::Kind(Vault), Place::Kind(Arena), Place::Kind(Memory), Place::Kind(Ledger), Place::Kind(Trap), Place::Kind(Secret), Place::Kind(Boss)] };
     pub fn name(self) -> String { match self { Place::Own => "assay".into(), Place::Made(m) => m.name().into(), Place::Kind(k) => format!("{k:?}").to_lowercase() } }
     pub fn named(s: &str) -> Option<Place> { Place::ALL.into_iter().find(|p| p.name() == s) }
@@ -110,6 +110,10 @@ impl World {
             let mut runs: Vec<(u32, u32, String)> = vec![];
             for c in cells { let is = format!("{},{:.2},{:.0}", word(c.stuff), c.deep.max(0.01), c.warm); match runs.last_mut() { Some(r) if r.0 + r.1 == c.at && r.2 == is => r.1 += 1, _ => runs.push((c.at, 1, is)) } }
             for (from, n, is) in runs { let _ = write!(o, " {name}={from},{n},{is}"); }
+            // What lies under something comes after it.
+            let mut low: Vec<_> = of.cells.iter().filter_map(|c| c.under.map(|u| (c.at, u))).collect();
+            low.sort_by_key(|l| l.0);
+            for (at, (s, deep)) in low { let _ = write!(o, " under={at},{},{:.2}", word(s), deep.max(0.01)); }
         }
         // Loose grains are counted, a quarter of a tile at a time.
         let mut dust: BTreeMap<(usize, i32, i32), (u32, f32)> = BTreeMap::new();
@@ -150,7 +154,7 @@ impl World {
                 "now" => { let n = nums(v)?; let [i, on, k, state] = n[..] else { return None }; let t = w.floor.things.get_mut(i as usize)?; (t.on, t.n, t.state) = (on > 0., k as i32, state as u8); }
                 "thing" => {
                     let (kind, rest) = v.split_once(',')?;
-                    let kind = crate::tries::THINGS.iter().map(|t| t.0).chain([ThingKind::Pillar, ThingKind::Gem, ThingKind::Drop, ThingKind::Rubble]).find(|k| format!("{k:?}") == kind)?;
+                    let kind = crate::tries::THINGS.iter().map(|t| t.0).chain([ThingKind::Pillar, ThingKind::Gem, ThingKind::Drop, ThingKind::Rubble, ThingKind::Post, ThingKind::Lamp, ThingKind::Cleat, ThingKind::Boards]).find(|k| format!("{k:?}") == kind)?;
                     let [x, y, face, lit, n, state, gone, t] = nums(rest)?[..] else { return None };
                     if !on(&w, x, y) { return None; }
                     let (room, gone) = (w.floor.room_of(x, y).max(0) as usize, gone > 0.);
@@ -195,6 +199,12 @@ impl World {
                     let (deep, warm): (f32, f32) = (deep.parse().ok()?, warm.parse().ok()?);
                     if from.checked_add(n)? > (w.pools.w * w.pools.h) as u32 { return None; }
                     for at in from..from + n { if *k == "grow" { if s.row().grows.is_some() && deep > 0. { w.growth.put(at, s, deep.min(1.)); } } else { w.pools.lay(at, s, deep, warm); } }
+                }
+                "under" => {
+                    let [at, s, deep] = v.split(',').collect::<Vec<_>>()[..] else { return None };
+                    let (at, s, deep): (u32, _, f32) = (at.parse().ok()?, stuff(s)?, deep.parse().ok()?);
+                    if at >= (w.pools.w * w.pools.h) as u32 { return None; }
+                    w.pools.lay_under(at, s, deep);
                 }
                 "dust" => {
                     let (s, rest) = v.split_once(',')?;

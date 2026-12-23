@@ -24,11 +24,12 @@ fn worked() -> f64 {
 
 fn main() {
     println!("{:<34}{:>9}{:>9}{:>9}   grains pools fires bodies", "one step, ms", "median", "99th", "worst");
-    let scenes: [(&str, fn(&mut World)); 10] = [
+    let scenes: [(&str, fn(&mut World)); 11] = [
         ("an empty room", |w| w.mobs.clear()),
         ("eight guards in armour, cut", guards),
         ("eight guards who stand in fire", |w| { guards(w); for m in &mut w.mobs { (m.hp, m.max_hp) = (900, 900); m.set(Mode::Stagger); m.timer = 99.; } for x in 0..15 { for _ in 0..4 { w.lab_pour(Stuff::Oil, 2.5 + x as f32, 7.5); } } w.lab_light(9.5, 7.5); }),
         ("a flooded floor", flood),
+        ("a flood on its way down", |w| { w.lab_hollow(9.5, 7., 4); for y in 0..10 { for x in 0..15 { w.lab_pour(if x % 3 == 0 { Stuff::Oil } else { Stuff::Water }, 2.5 + x as f32, 2.5 + y as f32); } } }),
         ("a floor of ice", |w| w.lab_load(Load::Ice)),
         ("a floor of burning oil", |w| w.lab_load(Load::BurningOil)),
         ("sixteen thousand grains", dust),
@@ -46,6 +47,8 @@ fn main() {
         for go in 0..4 {
             let mut w = made.map_or_else(|| World::lab(5), |m| World::lab_room(5, m));
             set(&mut w);
+            // Whatever is held back in there is let go.
+            if let Some(g) = w.floor.things.iter().position(|t| t.kind == gem_core::map::ThingKind::Sluice && t.room == w.player.room.max(0) as usize).or(w.stores.first().map(|s| s.gate)) { w.lab_open(g); }
             for k in 0..600 {
                 w.player.lives = 9;
                 let was = worked();

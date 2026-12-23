@@ -42,6 +42,7 @@ met. A missing limb was known to the rules by its zone, creature by creature. Fu
 | Secrets | what is hidden on a floor, seams of ore, and rooms where something happened | `core/src/secrets.rs`, `matter/src/ores.rs` |
 | Senses | feet, traces, smoke and what is under strain; how stuffs sound | `core/src/tread.rs`, `traces.rs`, `smoke.rs`, `groan.rs`, `audio/src/touch.rs` |
 | The Crown | the last fight: plates, fire, what feeds it | `core/src/crown.rs` |
+| Flow | what runs, what rests on what, gates and what is behind them | `core/src/flow.rs`, `store.rs`, `support.rs`, `events.rs`, `matter/src/holds.rs` |
 | Inspector | what is under a line of sight, and the colours the lens shows | `core/src/inspect.rs` |
 | Assay Room | one of everything, a workbench, and why it happened | `core/src/lab.rs`, `bench.rs`, `tries.rs`, `why.rs`, `scene.rs` |
 
@@ -123,8 +124,8 @@ holds smoke by tile and changes no rule. `groan.rs` lists whatever is under stra
 `strains()`. The renderer only reads: traces share the blue byte of the ground picture with the charge, growth has alpha, and smoke is
 the red of open tiles.
 
-What is struck off keeps the heat it had, unless it was alight: the blow puts that out. A thief that is shaken, by Set, by Draw or by
-losing its grip, lets go of what it took. Mending a clockwork guard winds it up again. A door that falls in takes its ice with it, and
+What is struck off keeps the heat it had, unless it was alight: the blow puts that out. A thief that is shaken by Set, or that
+loses its grip, lets go of what it took. Mending a clockwork guard winds it up again. A door that falls in takes its ice with it, and
 only what is solid holds a tile shut, so a banner that burns opens nothing.
 
 **The Crown** is a creature like the others, only so big that a blow bites where it is looked at and goes no further. Five plates hang on
@@ -133,6 +134,15 @@ slag; without its crown it is blind and listens. Nobody cuts a piece out of the 
 from the forge and the four braziers feed it. Fed, it strikes sooner and mends; starved, it does neither. Water sets the channel hard,
 and makes its hot iron brittle. A ram that meets a pillar brings the roof down on it. No order is needed, and blade and ball are enough.
 See `crown.rs`.
+
+**What runs, and what rests on what.** Fluids go by `Floor::ground`, the heights the eye sees. Within five tiles of a step down the floor
+falls towards it, and on the level a pool lies as it was poured. A cell holds two layers: the bank's `Float` and `Foul` rows say what lies
+on what and what spreads through it. Only cells with somewhere to go are awake, at most 320 a turn. `Pools::owed` keeps the books: what is
+there is what came, less what dried, was used, set, turned, sank, was knocked out or found no room. Behind a gate (`store`) there is more
+of a stuff than belongs in a room; opened by hand, blade, blast or fire, it says so and then all of it comes. The wall stays a wall, so a
+gate never opens or shuts a way. Slag and water make clinker, a crust that bears a foot, and across the Crown's channel it is a dam. Loads
+(`support`) rest on one thing or one face of wall: when that is gone, whatever did it, they warn, wait and fall. What had lost its hold
+before anybody came is down already. Rooms nobody has seen are kept: nothing in them runs, dries or is drunk.
 
 **Finding out.** Rules report a meeting with `World::came`; the interface words it from the bank, once, and the handbook shows
 the same words. At the crosshair armour answers with bars and a lost limb with a broken ring.
@@ -186,12 +196,11 @@ Budget: all of it at once stays under 2 ms in the middle and 8 ms at the 99th, n
 Each is playable by itself. The first is this branch.
 
 Done: the slice, the building, heat, the player as matter, rooms made of something, creatures that rebuild, finding out,
-living things, the playground, working matter, beings of stone, clockwork and slime, secrets, senses, the Crown.
+living things, the playground, working matter, beings of stone, clockwork and slime, secrets, senses, the Crown, flow.
 
 Being built, each on its own branch from there:
 
 1. **Circuits.** Charge through whatever conducts, crystal that keeps it, machinery that wants it.
-2. **Flow.** Water that runs, floods, and one rule for what stands on what.
 
 ## 7. How the old was moved
 

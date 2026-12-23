@@ -70,7 +70,9 @@ impl Pools {
             let place = |x: i32, y: i32| (x >= 0 && y >= 0 && x < WIDE as i32 && y < WIDE as i32).then_some(y as usize * WIDE + x as usize);
             let texel = |c: &gem_core::wet::Cell| {
                 let stands = c.stuff.row().flow.map_or(1., |f| f.stands);
-                [c.stuff as u8 + 1, ((c.deep / stands * DEPTHS).ceil().clamp(1., DEPTHS) * 255. / DEPTHS) as u8, left_here(w, c.at), 0]
+                // What lies thin on something else is as good as that deep.
+                let below = c.under.map_or(0., |u| 0.7 * u.1 / u.0.row().flow.map_or(1., |f| f.stands));
+                [c.stuff as u8 + 1, (((c.deep / stands).max(below) * DEPTHS).ceil().clamp(1., DEPTHS) * 255. / DEPTHS) as u8, left_here(w, c.at), 0]
             };
             // First what has been left there, so that whatever lies on it goes over it.
             for c in &w.traces.cells {
@@ -134,7 +136,7 @@ impl Pools {
         if wide == 0 { return; }
         // Not through the ice on it, though.
         let mut runs = vec![None; (wide * high) as usize];
-        for c in &w.pools.cells { runs[c.at as usize] = Some(carries(c.stuff)); }
+        for c in &w.pools.cells { runs[c.at as usize] = Some(carries(c.stuff) || c.under.is_some_and(|u| carries(u.0))); }
         let wet = |c: i32| runs[c as usize].unwrap_or_else(|| w.floor.tiles[(c / wide / CELLS * w.floor.w + c % wide / CELLS) as usize] == Tile::Water);
         let (cx, cy) = ((x * CELLS as f32) as i32, (y * CELLS as f32) as i32);
         let near = (-1..=1).flat_map(|b| (-1..=1).map(move |a| (cx + a, cy + b))).filter(|c| c.0 >= 0 && c.1 >= 0 && c.0 < wide && c.1 < high).map(|c| c.1 * wide + c.0).find(|c| wet(*c));
@@ -173,7 +175,7 @@ fn growing(c: &gem_core::wet::Cell) -> u8 { (c.stuff as u8 + 1) * 4 + (c.deep * 
 /// The pattern a stuff goes by where colour is not enough, as `weave` in the shader numbers them. The bank says which.
 fn weave(s: Stuff) -> u8 {
     let eats = MEETINGS.iter().any(|m| m.0 == s && m.2 == Meet::Eat);
-    if sears(s) { 3 } else if eats { 4 } else if slick(s) { 1 } else if carries(s) { 2 } else { 0 }
+    if sears(s) { 3 } else if eats { 4 } else if slick(s) { 1 } else if carries(s) { 2 } else { 5 }
 }
 /// The row under the cells, for one lens.
 fn names(lens: Lens) -> Vec<[u8; 4]> {
@@ -186,7 +188,7 @@ fn names(lens: Lens) -> Vec<[u8; 4]> {
         }
         let Some(f) = r.flow else { continue };
         to[0] = [f.rgb[0], f.rgb[1], f.rgb[2], r.glow];
-        to[1] = [r.gloss * 17, weave(*s) * 63, r.warmth.melts.is_some() as u8 * 255, 0];
+        to[1] = [r.gloss * 17, weave(*s) * 51, r.warmth.melts.is_some() as u8 * 255, 0];
         // Only a colour that stands for the stuff goes with its pattern.
         if let Some(c) = lens::pool(lens, *s) { to[2] = [c[0], c[1], c[2], if lens == Lens::Stuff { 255 } else { 190 }]; }
     }
