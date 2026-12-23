@@ -639,7 +639,7 @@ pub mod changes {
         pub const SETS: f32 = 0.05;
         pub const CHILLS: f32 = 0.025;
         pub const CHILLED: f32 = 0.45;
-        pub const USES: f32 = 4.5;
+        pub const USES: f32 = 4.;
         /// The share that runs again at a look: in a fire, on slag, and from its own heart.
         pub const FIRE_MELTS: f32 = 0.04;
         pub const SLAG_MELTS: f32 = 0.025;

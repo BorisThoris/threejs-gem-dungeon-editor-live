@@ -19,8 +19,10 @@ fn sets_cold(hot: Stuff) -> Option<Stuff> { Stuff::ALL.into_iter().filter(|s| s.
 fn dulled(was: &gem_matter::Slot, into: Stuff) -> [u8; 3] {
     let own = into.hone().map_or([104, 98, 96], |h| h.rgb);
     let light = was.rgb.iter().map(|c| *c as f32).sum::<f32>() / 765.;
-    let k = if was.glow > 60 { 0.32 } else { (0.72 + 1.6 * light).min(1.25) };
-    own.map(|c| (c as f32 * k).min(255.) as u8)
+    let k = if was.glow > 60 { 0.2 } else { (0.4 + 0.7 * light).min(0.62) };
+    // Half the way to grey: ash has little of its stuff's own colour.
+    let grey = own.iter().map(|c| *c as f32).sum::<f32>() / 3.;
+    own.map(|c| ((c as f32 + grey) * 0.5 * k) as u8)
 }
 /// Up to `n` grains go hard as `into`, or run again if that is None: those of the lowest `rank` first, and none that has none. The
 /// heart never sets.
@@ -78,7 +80,10 @@ impl World {
         // It closes over a cut, and at once where it has set.
         m.body.leak = m.body.leak.min(if t.set > CLOTS { 0. } else { LEAKS });
         let (low, (tx, ty)) = (m.h < 0.4, (m.x.floor() as i32, m.y.floor() as i32));
-        let pool = self.pools.at(m.x, m.y).filter(|p| low && p.1 > 0.04).map(|p| p.0);
+        // It stands on two feet: what is under either, and first what sets it.
+        let lies = |k: &(f32, f32)| self.pools.at(m.x + k.0, m.y + k.1).filter(|p| low && p.1 > 0.04).map(|p| p.0);
+        let feet = [(0., 0.), (0.2, 0.), (-0.2, 0.), (0., 0.2), (0., -0.2)];
+        let pool = feet.iter().filter_map(lies).find(|s| sets(sap, *s).is_some()).or_else(|| feet.iter().find_map(lies));
         let under = if low && self.wades(m.x, m.y) { Some(Stuff::Water) } else { pool };
         if low && t.legs < STEPS_LIGHT {
             let burns = |s: Stuff| meet(s, Stuff::Ember) == Some((Meet::Light, true));
@@ -150,15 +155,18 @@ impl World {
         }
     }
 
-    /// The place of its body a blow meets first.
+    /// The place of its body a blow meets first: of what has set, if that is most of what it goes through.
     fn cinder_met(&self, m: &Mob, cut: &Cut, pose: &[Part]) -> Option<usize> {
         let p = plan(m.figure());
         let off = |i: usize| {
             let q = pose[p.slots[i].part as usize].put(p.slots[i].at);
-            let (away, d) = match cut { Cut::Blade { eye, normal } => (((q - *eye).dot(*normal)).abs(), q - *eye), Cut::Ball { eye, dir } => { let d = q - *eye; let k = d.dot(*dir); ((d.dot(d) - k * k).max(0.).sqrt(), d) } Cut::None => (0., q) };
-            (away - 0.05).max(0.) * 100. + d.dot(d)
+            match cut { Cut::Blade { eye, normal } => (((q - *eye).dot(*normal)).abs(), (q - *eye).len()), Cut::Ball { eye, dir } => { let d = q - *eye; let k = d.dot(*dir); ((d.dot(d) - k * k).max(0.).sqrt(), k) } Cut::None => (0., q.len()) }
         };
-        (0..p.slots.len()).filter(|i| m.body.skin[*i].held).map(|i| (off(i), i)).min_by(|a, b| a.0.total_cmp(&b.0)).map(|a| a.1)
+        let held = || (0..p.slots.len()).filter(|i| m.body.skin[*i].held);
+        let first = |hard: bool| held().filter(|i| !hard || !sears(m.body.skin[*i].stuff)).map(|i| { let (o, d) = off(i); ((o - 0.05).max(0.) * 100. + d * d, i) }).min_by(|a, b| a.0.total_cmp(&b.0)).map(|a| a.1);
+        let (mut runs, mut set) = (0, 0);
+        for i in held().filter(|i| off(*i).0 < 0.06) { if sears(m.body.skin[i].stuff) { runs += 1; } else { set += 1; } }
+        first(set > runs)
     }
     pub(super) fn cinder_struck(&mut self, m: &mut Mob, damage: i32, cut: &Cut) -> bool {
         if damage <= 0 || matches!(cut, Cut::None) { return false; }

@@ -100,7 +100,7 @@ pub fn build(m: &mut Model, act: Act, t: f32) {
         m.turn(CRUST.up(0.3), Shape::Rock(v(0.17, 0.175, 0.105), 91), v(-0.02, 0., 0.105), pitch(0.12));
         for y in [-1., 1.] { m.turn(CRUST, Shape::Rock(v(0.12, 0.055, 0.13), 93), v(-0.01, 0.135 * y, -0.02), roll(0.1 * y)); }
         m.turn(CRUST, Shape::Rock(v(0.05, 0.036, 0.065), 95), v(0.145, 0., 0.02), R::ID).turn(CRUST.up(-0.3), Shape::Rock(v(0.055, 0.11, 0.04), 97), v(0.115, 0., -0.135), R::ID);
-        for y in [-0.075, 0.075] { m.dot(v(0.145, y, 0.03), FWD, 0xfffbe0, 1.).wide(3); }
+        for y in [-0.075, 0.075] { m.dot(v(0.145, y, 0.03), FWD, 0xffe9a0, 0.9).wide(2); }
         m.join_limb(0.02, WHITE, v(0.145, 0.03, -0.075), v(0.165, 0.035, -0.20), 0.030, 0.014);
     });
 }
