@@ -33,14 +33,15 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
             m.put(iron, block(0.20, 0.14, 0.05, 0.02), v(0., 0., 0.44)).join(0.05, iron, block(0.10, 0.08, 0.09, 0.02), v(0., 0., 0.55)).join(0.05, iron.up(0.4), block(0.26, 0.12, 0.07, 0.015), v(-0.04, 0., 0.69)).join_limb(0.03, iron.up(0.2), v(0.20, 0., 0.70), v(0.46, 0., 0.73), 0.075, 0.015);
             m.limb(mt(WOOD, 0.7), v(-0.10, 0.10, 0.79), v(0.20, -0.09, 0.80), 0.028, 0.028).join(0., PLATE.up(0.8), block(0.055, 0.10, 0.055, 0.01), v(-0.14, 0.12, 0.81));
         }
-        // A slab on two blocks, worn hollow in three places. What lies in them is put there by whoever lays it: here it is ash.
+        // A slab on two blocks, worn hollow in three places. What lies in them is put there by whoever lays it: here it is ash, as dark
+        // as a sleeve, so that iron there is the iron of an arm.
         Bench => {
             let stone = mat(STONE).up(0.2).pat(courses);
             for x in [-0.32, 0.32] { m.put(stone.up(-0.8), block(0.10, 0.20, 0.27, 0.02), v(x, 0., 0.27)); }
             m.put(stone.up(0.4), block(0.48, 0.27, 0.06, 0.02), v(0., 0., 0.60));
             for (x, z) in [(0.3, Zone::ArmL), (0., Zone::Torso), (-0.3, Zone::ArmR)] {
-                m.on(z).put(mat(STONE).up(0.6).of(Stuff::Ash), Shape::Rock(v(0.12, 0.12, 0.09), 3 + z as u32), v(x, 0.02, 0.70));
-                for i in 0..5u32 { let a = i as f32 * 2.5; m.put(mat(STONE).up(0.2).of(Stuff::Ash), Shape::Rock(v(0.04, 0.035, 0.03), i), v(x + a.cos() * 0.10, 0.02 + a.sin() * 0.12, 0.68)); }
+                m.on(z).put(mat(STONE).up(-0.9).of(Stuff::Ash), Shape::Rock(v(0.12, 0.12, 0.09), 3 + z as u32), v(x, 0.02, 0.70));
+                for i in 0..5u32 { let a = i as f32 * 2.5; m.put(mat(STONE).up(-1.1).of(Stuff::Ash), Shape::Rock(v(0.04, 0.035, 0.03), i), v(x + a.cos() * 0.10, 0.02 + a.sin() * 0.12, 0.68)); }
             }
             m.on(Zone::Torso);
         }

@@ -101,6 +101,24 @@ fn the_heaps_are_seen_where_they_are_aimed_at() {
         assert!((x - spot.0).hypot(y - spot.1) < 0.1, "{s:?} lies at {x} {y} and is aimed at {spot:?}");
     }
 }
+/// What is taken looks the same before and after, and its grains lie there as big as loose ones.
+#[test]
+fn a_heap_has_the_colour_it_will_have_in_an_arm() {
+    let light = |all: Vec<[u8; 3]>| all.iter().flatten().map(|c| *c as f32).sum::<f32>() / (all.len() * 3) as f32;
+    for s in [Stuff::Iron, Stuff::Bone] {
+        let mut w = at_slab(&[s, Stuff::Wood, Stuff::Stone]);
+        let heap = light(w.prop(w.slab.thing.unwrap()).unwrap().body.skin.iter().filter(|g| g.held && g.stuff == s).map(|g| g.rgb).collect());
+        w.lab_limb(Place::Hands, s, 1.);
+        let f = Figure::ArmLantern;
+        let mut b = gem_core::gear::hand(f, None, &w.player.gear, 0);
+        let was: Vec<bool> = b.skin.iter().map(|g| g.stuff == s).collect();
+        gem_core::limbs::dress(&mut b, f, &w.player.limbs);
+        let arm = light(b.skin.iter().zip(was).filter(|(g, was)| g.held && g.stuff == s && !was).map(|(g, _)| g.rgb).collect());
+        println!("{s:?}: {heap} on the slab, {arm} in the arm");
+        assert!((heap / arm - 1.).abs() < 0.12, "{s:?}: {heap} on the slab, {arm} in the arm");
+    }
+    assert!((plan(Figure::Bench).grain * gem_matter::COVER / gem_matter::GRAIN - 1.).abs() < 1e-3);
+}
 #[test]
 fn a_bot_that_lets_stuffs_in_takes_one() {
     let mut w = at_slab(&[Stuff::Iron, Stuff::Bone, Stuff::Stone]);
