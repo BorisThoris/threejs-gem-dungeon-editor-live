@@ -365,6 +365,7 @@ impl World {
     }
     /// What stays in whoever has just breathed there, which is then not in the air any more: of what makes ill all that was in the
     /// breath, as long as they can take more of it, and of the rest by how much it chokes. Says how much poison that was, in cells.
+    /// `rev` stays as it is: as long as there is any air to breathe in, the next move raises it, and nobody sees one breath.
     fn gas_drawn(&mut self, x: f32, y: f32, high: f32, ill: f32, secs: f32) -> f32 {
         if !self.smoke.any { return 0.; }
         let (i, mut poison) = (self.floor.idx(x, y), 0.);
