@@ -73,6 +73,43 @@ impl World {
         w.sim.checkpoint.clear();
         w
     }
+    /// The Crown Chamber, with the fight about to begin.
+    pub fn lab_crown(seed: u32, cycle: u32) -> World {
+        let mut w = World::new(seed, crate::data::Delver::ALL[0]);
+        (w.phase, w.cycle) = (Phase::Crossroads, cycle);
+        w.face_crown();
+        w
+    }
+    /// The middle of what is left of what the Crown wears over a zone.
+    pub fn lab_plate(&self, m: &Mob, z: gem_matter::Zone) -> gem_matter::V {
+        let (mut pose, mut spare) = (vec![], Default::default());
+        m.stand(1., &mut pose, &mut spare);
+        let on = gem_matter::plan(m.figure()).slots.iter().enumerate().filter(|(i, s)| s.worn && s.over == z && m.body.skin.get(*i).is_none_or(|k| k.held)).map(|(_, s)| pose[s.part as usize].put(s.at));
+        let (sum, n) = on.fold((gem_matter::V::default(), 0.), |a, v| (a.0 + v, a.1 + 1.));
+        sum * (1. / f32::max(n, 1.))
+    }
+    /// Shoots at one of the Crown's plates until it comes off, by the same way as any ball. What that did to its health is made good.
+    pub fn lab_unhang(&mut self, z: gem_matter::Zone) { self.lab_shoot_crown(z, 80); }
+    /// So many balls into what is left of a plate of the Crown's, or until it is off.
+    pub fn lab_shoot_crown(&mut self, z: gem_matter::Zone, balls: u32) {
+        use gem_matter::V;
+        let mut mobs = std::mem::take(&mut self.mobs);
+        if let Some(m) = mobs.iter_mut().find(|m| m.kind == MobKind::Crown) {
+            let hp = m.hp;
+            for _ in 0..balls {
+                if m.body.cover(z) <= 0. { break; }
+                let at = self.lab_plate(m, z);
+                let out = match z { gem_matter::Zone::Heart => m.face, gem_matter::Zone::Torso => m.face + std::f32::consts::PI, _ => (at.1 - m.y).atan2(at.0 - m.x) };
+                let eye = V(m.x + out.cos() * 4., m.y + out.sin() * 4., at.2);
+                let d = at - eye;
+                self.wound(m, 3, out + std::f32::consts::PI, 0., crate::ether::Cut::Ball { eye, dir: d * (1. / d.len()) });
+                m.hp = hp;
+            }
+        }
+        mobs.append(&mut self.mobs);
+        self.mobs = mobs;
+    }
+    pub fn lab_break(&mut self, i: usize) { self.smash(i); }
     /// Sets another one down, awake or not, for as often as somebody wants to try.
     pub fn lab_guard(&mut self, x: f32, y: f32, clad: bool) -> u32 { let m = self.spawn(MobKind::Bonehand, x, y); m.clad = clad; m.id }
     /// What the player carries, in whatever state it is wanted.

@@ -5,6 +5,7 @@ use crate::ether::Body;
 use crate::map::*;
 use crate::state::*;
 use crate::tuning::DT;
+use crate::tuning::crown::TOPPLES;
 use crate::tuning::ether::*;
 use gem_matter::{Figure, GRAIN, Part, V, plan};
 
@@ -22,6 +23,15 @@ pub struct Lost {
 }
 /// How far its lowest grain is above the floor.
 fn lowest(l: &Lost) -> f32 { let p = plan(l.figure); l.body.skin.iter().zip(&p.slots).filter(|(s, _)| s.held).map(|(_, s)| l.parts[s.part as usize].put(s.at).2).fold(f32::MAX, f32::min) }
+/// Which way something heavy goes over, if what it stands on is not under its middle.
+fn topples(l: &Lost) -> Option<V> {
+    let p = plan(l.figure);
+    let mut on = [f32::MAX, f32::MIN, f32::MAX, f32::MIN];
+    for (_, s) in l.body.skin.iter().zip(&p.slots).filter(|(s, _)| s.held) { let at = l.parts[s.part as usize].put(s.at); if at.2 < GRAIN * 3. { on = [on[0].min(at.0), on[1].max(at.0), on[2].min(at.1), on[3].max(at.1)]; } }
+    let (x, y) = (l.at.0 - l.at.0.clamp(on[0] + GRAIN, (on[1] - GRAIN).max(on[0] + GRAIN)), l.at.1 - l.at.1.clamp(on[2] + GRAIN, (on[3] - GRAIN).max(on[2] + GRAIN)));
+    let d = x.hypot(y);
+    (d > 1e-3).then(|| V(-y / d, x / d, 0.) * 2.6)
+}
 
 impl World {
     pub(crate) fn lost_step(&mut self) {
@@ -50,7 +60,7 @@ impl World {
                 self.events.push(Event { kind: Ev::Clang, x: l.at.0, y: l.at.1, h: 0.05, n: 0.3, ..Default::default() });
                 l.v = V(l.v.0 * 0.5, l.v.1 * 0.5, -l.v.2 * 0.28);
                 l.spin = l.spin * 0.5;
-            } else { l.rests = true; }
+            } else if gem_matter::bulky(l.figure) && l.t < TOPPLES && let Some(spin) = topples(l) { (l.v, l.spin) = (V(0., 0., 0.), spin); } else { l.rests = true; }
         }
         // Nobody came for it.
         let mut k = 0;

@@ -119,6 +119,7 @@ impl Reel {
 ///     gear DULL [plates] [crack] (0 to 1 of every edge gone, a suit on, the glass gone) | wield Sword|Spear|Axe|..
 ///     guard X Y [clad] | beast Warden X Y (any kind) | till Kneel (until one of them does that, for 20 s at most) | clear (nobody) | strip LegL,ArmR,.. | pour Water X Y | light X Y | wisp X Y (cold: what is wet under it freezes) | blade (fire on it) | pond X Y (standing water, three tiles across) | ether (no powder, a full purse)
 ///     door SEED Timber (on a real floor from here on, before a door of that biome) | bomb X Y | pillar X Y | weak SEED (on a real floor from here on, with nobody in it, before its first cracked wall)
+///     crown SEED (the Crown Chamber from here on) | unhang Heart,ArmL,.. (what the Crown wears over that is shot off)
 ///     roll NAME (films from here on) | rest (stops filming, for setting up; `roll` goes on with the same film)
 ///     move X Y to X Y P S (walks and turns there in S seconds, P the pitch) | panel [off] | lens Stuff|Zone|Heat|Bonds|Worn|Off | shot NAME
 ///     set calm|flashes|contrast|captions|marks|touch [off]
@@ -174,6 +175,8 @@ fn lab(s: &mut Studio, dir: &str) {
             "door" => { let b = [gem_core::map::Biome::Timber, gem_core::map::Biome::Stone, gem_core::map::Biome::Moss, gem_core::map::Biome::Cistern, gem_core::map::Biome::Ember, gem_core::map::Biome::Bone]; *world = gem_core::World::lab_door(n(1) as u32, *b.iter().find(|b| format!("{b:?}") == w[2]).expect("a biome")); s.game.view.yaw = world.player.face; }
             "weak" => { *world = gem_core::World::lab_weak(n(1) as u32); s.game.view.yaw = world.player.face; }
             "wisp" => { world.lab_wisp(n(1), n(2)); }
+            "crown" => { *world = gem_core::World::lab_crown(n(1) as u32, 0); s.game.view.yaw = world.player.face; }
+            "unhang" => for z in gem_matter::Zone::ALL.into_iter().filter(|z| w[1].split(',').any(|n| n == format!("{z:?}"))) { world.lab_unhang(z); },
             "blade" => world.lab_blade(),
             // Another seed, or the walls and the floor would not be looked at again.
             "pond" => { for y in 0..3 { for x in 0..3 { let i = world.floor.idx(n(1) + x as f32 - 1., n(2) + y as f32 - 1.); world.floor.tiles[i] = gem_core::map::Tile::Water; } } world.floor.seed ^= 1; }

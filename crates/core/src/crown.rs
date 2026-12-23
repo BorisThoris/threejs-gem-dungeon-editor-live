@@ -186,7 +186,13 @@ impl World {
             // There is somebody standing there: walk round them.
             let (dx, dy) = (self.player.x - m.x, self.player.y - m.y);
             let d = dx.hypot(dy);
-            if d < STANDS && d > 0.01 { let k = (STANDS - d) / d; (self.player.x, self.player.y, _) = nav::slide(&self.floor, self.player.x, self.player.y, dx * k, dy * k, PLAYER_R, &self.sim.walk); }
+            if d < STANDS && d > 0.01 {
+                // What runs throws them to the side.
+                let k = (STANDS - d) / d;
+                let (mut px, mut py) = (dx * k, dy * k);
+                if b.crown.running() { let (s, c) = b.crown.to.sin_cos(); let side = if dy * c - dx * s < 0. { -1. } else { 1. }; (px, py) = (-s * side * THROWN * DT, c * side * THROWN * DT); }
+                (self.player.x, self.player.y, _) = nav::slide(&self.floor, self.player.x, self.player.y, px, py, PLAYER_R, &self.sim.walk);
+            }
         }
         mobs.append(&mut self.mobs);
         self.mobs = mobs;

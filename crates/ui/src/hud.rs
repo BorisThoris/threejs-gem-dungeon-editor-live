@@ -215,8 +215,10 @@ impl Ui {
         }
         if let Some(a) = &w.arena {
             let armed = w.time >= a.from;
-            pen.line(top.top(10.), Al::Mid, if armed { "Walk with the gap" } else { "The doors are down" }, PALE, On::World);
-            bar(pen, top.top(6.), if armed { (a.until - w.time) / (a.until - a.from).max(0.1) } else { 1. }, ORANGE);
+            // What lasts for as long as its fire does has no end to show.
+            let lasts = a.until == f32::MAX;
+            pen.line(top.top(10.), Al::Mid, if armed { "Walk with the gap" } else if lasts { "Fire is coming out of it" } else { "The doors are down" }, PALE, On::World);
+            if !lasts { bar(pen, top.top(6.), if armed { (a.until - w.time) / (a.until - a.from).max(0.1) } else { 1. }, ORANGE); }
             top.top(4.);
         }
         if let Some(m) = &w.memory && m.room == p.room && !m.order.is_empty() {

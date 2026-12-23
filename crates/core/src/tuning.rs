@@ -359,7 +359,7 @@ pub mod crown {
     pub const FROM_FORGE: f32 = 0.6;
     pub const FROM_BRAZIER: f32 = 0.1;
     /// How far up it the slag's heat goes.
-    pub const STOKED: f32 = 1.3;
+    pub const STOKED: f32 = 2.4;
     /// Grains that find their place again each time, and how many steps are between.
     pub const MENDS: usize = 8;
     pub const MENDS_EVERY: u32 = 12;
@@ -378,6 +378,8 @@ pub mod crown {
     pub const RAM_GOES: f32 = 7.5;
     pub const RAM_WIDE: f32 = 0.8;
     pub const RAM_TOUCHES: f32 = 1.2;
+    /// How fast whoever it runs into goes aside.
+    pub const THROWN: f32 = 12.;
     /// From how far off it does that to somebody, and how often to somebody nearer.
     pub const RAM_FROM: f32 = 2.8;
     pub const RAMS_NEAR: f32 = 0.35;
@@ -391,6 +393,8 @@ pub mod crown {
     /// What a bomb and a roof do to it.
     pub const BLASTED: i32 = 6;
     pub const BURIED: i32 = 10;
+    /// Seconds after which a plate lies as it lies.
+    pub const TOPPLES: f32 = 4.;
     /// Fewer grains than this are not a plate.
     pub const WHOLE: usize = 200;
 }

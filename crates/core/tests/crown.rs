@@ -1,0 +1,303 @@
+//! The last fight follows from what the Crown Warden is made of and what is in the room with it.
+
+use gem_core::bot::Bot;
+use gem_core::map::{MobKind, ThingKind};
+use gem_core::minds::Move;
+use gem_core::*;
+use gem_matter::{Stuff, Zone};
+
+fn crown(w: &World) -> &Mob { w.mobs.iter().find(|m| m.kind == MobKind::Crown).unwrap() }
+
+/// How a fight goes, as the bot has it.
+#[test]
+#[ignore = "a measurement"]
+fn how_it_goes() {
+    for seed in 0..12 {
+        let mut w = World::lab_crown(seed, 0);
+        if seed % 2 == 0 { w.player.weapon = Weapon::Axe; w.player.weapons.push(Weapon::Axe); }
+        let mut bot = Bot::new(true);
+        println!("--- {seed} {:?}", w.player.weapon);
+        while w.phase != Phase::Won && w.phase != Phase::Lost && w.time < 240. {
+            let i = bot.play(&w);
+            w.step(&i);
+            let evs = std::mem::take(&mut w.events);
+            let b = w.boss.as_ref();
+            for e in &evs {
+                let what = match e.kind { Ev::CrownLoses => format!("loses {:?}", Zone::ALL[e.n as usize]), Ev::CrownReels => format!("ram {}", e.n), Ev::Hurt => format!("HURT at {:.1},{:.1} from {:.1},{:.1} arena {}", w.player.x, w.player.y, e.x, e.y, w.arena.is_some()), Ev::PillarGives => "pillar".into(), Ev::Quench => "quench".into(), _ => continue };
+                println!("{:5.1} hp {:?} fed {:?} {what}", w.time, b.map(|b| b.hp), b.map(|b| b.crown.fed));
+            }
+        }
+        println!("{:?} by {} after {:.0}s, lives {}", w.phase, w.ended_by, w.time, w.player.lives);
+    }
+}
+
+/// Goes for one plate after another, in the order given, and is otherwise the bot.
+fn aims(w: &World, i: &mut Input, order: &[Zone]) {
+    let m = crown(w);
+    let Some(z) = order.iter().find(|z| m.body.cover(**z) > 0.) else { return };
+    // A little in front of its middle, which is where it is struck.
+    let at = w.lab_plate(m, *z);
+    let (dx, dy) = (at.0 - w.player.x, at.1 - w.player.y);
+    i.aim = Some(dy.atan2(dx));
+    i.pitch = (at.2 - 1.25f32).atan2(dx.hypot(dy).max(0.4));
+}
+struct Went { won: bool, took: f32, lives: i32, off: Vec<Zone>, rams: u32, blows: u32 }
+fn fight(seed: u32, cycle: u32, weapon: Weapon, order: &[Zone], mut also: impl FnMut(&mut World)) -> Went {
+    let mut w = World::lab_crown(seed, cycle);
+    if weapon != Weapon::Sword { w.player.weapon = weapon; w.player.weapons.push(weapon); }
+    let (mut bot, mut g) = (Bot::new(true), Went { won: false, took: 0., lives: 0, off: vec![], rams: 0, blows: 0 });
+    while w.phase != Phase::Won && w.phase != Phase::Lost && w.time < 240. {
+        also(&mut w);
+        let mut i = bot.play(&w);
+        if w.boss.is_some() { aims(&w, &mut i, order); }
+        w.step(&i);
+        for e in std::mem::take(&mut w.events) { match e.kind { Ev::CrownLoses => g.off.push(Zone::ALL[e.n as usize]), Ev::CrownReels if e.n == 0. => g.rams += 1, Ev::BossStrike => g.blows += 1, _ => {} } }
+    }
+    (g.won, g.took, g.lives) = (w.phase == Phase::Won, w.time, w.player.lives);
+    g
+}
+
+/// Three ways through it, and the plain one.
+#[test]
+#[ignore = "a measurement"]
+fn the_orders() {
+    use Zone::*;
+    for (name, order) in [("plain", &[][..]), ("arms", &[ArmL, ArmR, Head, Heart]), ("fire", &[Heart, Head, ArmL, ArmR]), ("crown", &[Head, ArmR, ArmL, Heart])] {
+        for weapon in [Weapon::Sword, Weapon::Axe] {
+            for seed in 0..6 { let g = fight(seed, 0, weapon, order, |_| {}); println!("{name} {weapon:?} {seed}: won {} in {:.0} lives {} rams {} blows {} off {:?}", g.won, g.took, g.lives, g.rams, g.blows, g.off); }
+        }
+    }
+}
+
+/// Lets the world go on, with the player kept whole, and hands on each step.
+fn wait(w: &mut World, secs: f32, mut see: impl FnMut(&World)) { for _ in 0..(secs * 60.) as u32 { w.player.lives = 3; w.step(&Input::default()); see(w); w.events.clear(); } }
+fn stand(w: &mut World, x: f32, y: f32) { let p = &mut w.player; (p.x, p.y, p.px, p.py) = (x, y, x, y); }
+/// What it does in so long: slams, sweeps, and rams.
+fn moves(w: &mut World, secs: f32) -> [u32; 3] {
+    let mut n = [0; 3];
+    let mut was = false;
+    wait(w, secs, |w| { let b = w.boss.as_ref().unwrap(); if b.warning && !was { n[match b.crown.by { Move::Rake => 1, Move::Ram => 2, _ => 0 }] += 1; } was = b.warning; });
+    n
+}
+
+#[test]
+fn its_shoulders_carry_its_arms_and_its_arms_the_sweep() {
+    let mut w = World::lab_crown(3, 0);
+    stand(&mut w, 13.5, 15.);
+    let whole = moves(&mut w, 40.);
+    assert!(whole[0] > 1 && whole[1] > 1 && whole[2] == 0, "whole: {whole:?}");
+    w.lab_unhang(Zone::ArmL);
+    assert!(crown(&w).body.share(Zone::ArmL) < 0.05, "the arm goes with what it hung from");
+    let one = moves(&mut w, 40.);
+    assert!(one[1] > 1 && one[2] == 0, "with one arm it still sweeps: {one:?}");
+    w.lab_unhang(Zone::ArmR);
+    let none = moves(&mut w, 40.);
+    assert!(none[1] == 0 && none[2] > 2, "without either: {none:?}");
+}
+
+#[test]
+fn a_sweep_with_one_arm_is_longer_in_coming() {
+    let tell = |off: bool| {
+        let mut w = World::lab_crown(3, 0);
+        stand(&mut w, 13.5, 15.);
+        if off { w.lab_unhang(Zone::ArmL); }
+        let (mut now, mut most) = (0., 0f32);
+        wait(&mut w, 40., |w| { let b = w.boss.as_ref().unwrap(); now = if b.warning && b.crown.by == Move::Rake { now + 1. / 60. } else { 0. }; most = most.max(now); });
+        most
+    };
+    let (two, one) = (tell(false), tell(true));
+    assert!(one > two + 0.25, "{two} with two, {one} with one");
+}
+
+#[test]
+fn what_comes_off_it_lies_there_whole_and_flat() {
+    let mut w = World::lab_crown(3, 0);
+    for z in [Zone::ArmL, Zone::ArmR, Zone::Heart, Zone::Head] { w.lab_unhang(z); }
+    assert!(w.lost.len() >= 4, "{}", w.lost.len());
+    wait(&mut w, 5., |_| {});
+    for l in &w.lost { assert!(l.rests && l.at.2 < 0.8, "its middle is {} up", l.at.2); }
+}
+
+#[test]
+fn with_its_breast_open_slag_runs_out_of_it() {
+    let before = |open: bool| {
+        let mut w = World::lab_crown(3, 0);
+        // No channel, so that all there is of it is its own.
+        w.floor.things.iter_mut().find(|t| t.kind == ThingKind::Forge).unwrap().gone = true;
+        stand(&mut w, 13.5, 15.);
+        if open { w.lab_unhang(Zone::Heart); }
+        let mut most = 0f32;
+        wait(&mut w, 12., |w| { let deep = (0..60).flat_map(|x| (0..60).map(move |y| (6. + x as f32 / 4., 7. + y as f32 / 4.))).filter_map(|(x, y)| w.pools.at(x, y)).filter(|p| p.0 == Stuff::Slag).map(|p| p.1).sum(); most = most.max(deep); });
+        most
+    };
+    let (shut, open) = (before(false), before(true));
+    assert!(shut < 0.01 && open > 2., "{shut} shut, {open} open");
+}
+
+#[test]
+fn without_its_crown_it_goes_by_what_it_hears() {
+    let struck = |loud: bool| {
+        let mut w = World::lab_crown(3, 0);
+        stand(&mut w, 13.5, 15.);
+        w.lab_unhang(Zone::Head);
+        assert!(crown(&w).blind());
+        wait(&mut w, 3., |_| {});
+        let mut n = 0;
+        for _ in 0..20 {
+            if loud { let i = Input { attack: true, aim: Some(1.6), ..Default::default() }; w.player.lives = 3; w.step(&i); }
+            wait(&mut w, 1., |w| n += w.events.iter().filter(|e| e.kind == Ev::BossStrike).count());
+        }
+        n
+    };
+    assert_eq!(struck(false), 0, "nobody makes a sound, and it waits");
+    assert!(struck(true) > 1);
+}
+
+/// Behind a pillar, and it comes.
+fn rammed(pillar: bool) -> (i32, bool, bool) {
+    let mut w = World::lab_crown(3, 0);
+    for z in [Zone::ArmL, Zone::ArmR] { w.lab_unhang(z); }
+    if !pillar { for t in w.floor.things.iter_mut().filter(|t| t.kind == ThingKind::Pillar) { t.gone = true; } }
+    // The pillar at 16.5, 16.5 is between them.
+    let hp = crown(&w).hp;
+    let (mut fell, mut hit) = (false, false);
+    for _ in 0..60 * 40 {
+        stand(&mut w, 17.4, 17.7);
+        w.player.lives = 3;
+        w.step(&Input::default());
+        fell |= w.events.iter().any(|e| e.kind == Ev::RoofFall);
+        w.events.clear();
+        hit |= w.mobs.iter().any(|m| m.kind == MobKind::Crown && m.hp < hp);
+        if w.boss.is_none() || fell { break; }
+    }
+    (hp - w.boss.as_ref().map_or(0, |b| b.hp), fell, hit)
+}
+#[test]
+fn a_pillar_it_runs_into_comes_down_on_it() {
+    let (hurt, fell, _) = rammed(true);
+    assert!(fell && hurt >= 5, "{hurt} of its health, and the roof {fell}");
+    let (hurt, fell, _) = rammed(false);
+    assert!(!fell && hurt == 0, "without one: {hurt}, {fell}");
+}
+
+/// Feeds it, then does something, and says what it was fed before and after.
+fn fed(what: impl Fn(&mut World)) -> (f32, f32, World) {
+    let mut w = World::lab_crown(3, 0);
+    stand(&mut w, 7.5, 13.);
+    wait(&mut w, 6., |_| {});
+    let was = w.boss.as_ref().unwrap().crown.fed;
+    what(&mut w);
+    wait(&mut w, 1., |_| {});
+    let now = w.boss.as_ref().unwrap().crown.fed;
+    (was, now, w)
+}
+#[test]
+fn what_feeds_it_can_be_cut_off() {
+    let (was, now, _) = fed(|_| {});
+    assert!(was > 0.95 && now > 0.95, "{was} {now}");
+    let tub = |w: &World| w.floor.things.iter().position(|t| t.kind == ThingKind::Tub && t.y < 10.).unwrap();
+    // The tub by the channel is there for the breaking.
+    let (_, now, mut w) = fed(|w| {
+        let (x, y) = { let t = &w.floor.things[tub(w)]; (t.x, t.y) };
+        for _ in 0..8 { stand(w, x + 0.9, y); w.step(&Input { attack: true, aim: Some(std::f32::consts::PI), pitch: -0.6, ..Default::default() }); for _ in 0..50 { w.step(&Input::default()); } }
+    });
+    assert!(w.floor.things[tub(&World::lab_crown(3, 0))].gone, "the tub broke");
+    assert!(now < 0.45 && w.boss.as_ref().unwrap().crown.dam.is_some(), "the channel has set: {now}");
+    wait(&mut w, 20., |_| {});
+    assert!(w.boss.as_ref().unwrap().crown.fed < 0.45, "and stays so");
+}
+#[test]
+fn a_brazier_put_out_feeds_it_no_more() {
+    let (was, now, _) = fed(|w| { for t in w.floor.things.iter_mut().filter(|t| t.kind == ThingKind::Brazier) { t.on = false; } });
+    assert!((was - now - 0.4).abs() < 0.01, "{was} {now}");
+}
+#[test]
+fn starved_it_is_slower_and_what_is_struck_off_stays_off() {
+    let run = |dry: bool| {
+        let mut w = World::lab_crown(3, 0);
+        if dry { for t in w.floor.things.iter_mut().filter(|t| matches!(t.kind, ThingKind::Brazier | ThingKind::Forge)) { (t.on, t.gone) = (false, t.kind == ThingKind::Forge); } }
+        stand(&mut w, 7.5, 13.);
+        wait(&mut w, 6., |_| {});
+        // One ball at its back.
+        w.lab_shoot_crown(Zone::Torso, 2);
+        let worn = crown(&w).body.worn;
+        let blows = moves(&mut w, 60.).iter().sum::<u32>();
+        (blows, crown(&w).body.worn as i32 - worn as i32)
+    };
+    let (fed, dry) = (run(false), run(true));
+    assert!(fed.0 >= dry.0 + 3, "{fed:?} fed, {dry:?} dry");
+    assert!(fed.1 > 50 && dry.1 == 0, "{fed:?} fed, {dry:?} dry");
+}
+
+#[test]
+fn water_on_its_hot_iron_makes_it_brittle() {
+    let run = |hot: bool, wet: bool| {
+        let mut w = World::lab_crown(3, 0);
+        if !hot { for t in w.floor.things.iter_mut().filter(|t| t.kind == ThingKind::Forge) { t.gone = true; } }
+        stand(&mut w, 7.5, 13.);
+        w.lab_shoot_crown(Zone::Torso, 1);
+        wait(&mut w, 14., |_| {});
+        if wet { let i = w.floor.things.iter().position(|t| t.kind == ThingKind::Tub && t.x > 15. && t.y > 12.).unwrap(); w.lab_break(i); }
+        wait(&mut w, 1.5, |_| {});
+        let brittle = crown(&w).body.skin.iter().filter(|s| s.held && s.frail > 0).count();
+        let had = crown(&w).body.worn;
+        w.lab_shoot_crown(Zone::Torso, 2);
+        (brittle, had - crown(&w).body.worn)
+    };
+    let (dry, wet, cold) = (run(true, false), run(true, true), run(false, true));
+    assert!(dry.0 == 0 && cold.0 == 0, "{dry:?} dry, {cold:?} cold");
+    assert!(wet.0 > 500, "{wet:?}");
+    println!("two balls: {} dry, {} wet", dry.1, wet.1);
+    assert!(wet.1 as f32 > dry.1 as f32 * 1.3, "two balls take {} dry and {} wet", dry.1, wet.1);
+}
+
+/// No order is the right one, and none is needed.
+#[test]
+fn it_falls_in_any_order() {
+    use Zone::*;
+    for order in [&[][..], &[ArmL, ArmR, Head, Heart], &[Heart, Head, ArmL, ArmR], &[Head, ArmR, ArmL, Heart]] {
+        let went: Vec<_> = (0..6).map(|seed| fight(seed, 0, Weapon::Sword, order, |_| {})).collect();
+        let won = went.iter().filter(|g| g.won).count();
+        assert!(won >= 5, "{order:?}: {won} of 6");
+        // It was the order that was meant.
+        if let Some(z) = order.first() { assert!(went.iter().filter(|g| g.off.first() == Some(z)).count() >= 4, "{:?}", went.iter().map(|g| &g.off).collect::<Vec<_>>()); }
+    }
+}
+/// On a later round it has as much more health as everything else has, and even the worst way through it ends: an edge that is
+/// all but gone, nobody who does anything clever, and all of its fire.
+#[test]
+fn it_ends_on_later_rounds_too() {
+    let took = |cycle: u32, dull: f32| { let g = fight(4, cycle, Weapon::Sword, &[], |w| { w.player.lives = 99; if dull > 0. && w.time < 0.02 { w.lab_gear(dull, false, false); } }); assert!(g.won, "cycle {cycle}, {dull}: not in {}", g.took); g.took };
+    let (first, second, third, worst) = (took(0, 0.), took(1, 0.), took(2, 0.), took(2, 1.));
+    println!("cycles: {first:.0} {second:.0} {third:.0}, and dull {worst:.0}");
+    assert!(second > first * 1.4 && third > second * 1.4 && worst < 220.);
+}
+/// A run left in front of it is taken up in front of it.
+#[test]
+fn a_save_at_its_door_loads() {
+    let w = World::lab_crown(9, 0);
+    let mut on = World::resume(w.checkpoint()).expect("it loads");
+    assert!(on.boss.is_some() && on.mobs.iter().any(|m| m.kind == MobKind::Crown));
+    wait(&mut on, 5., |_| {});
+    assert!(on.boss.as_ref().unwrap().crown.fed > 0.9);
+}
+
+#[test]
+#[ignore = "a measurement"]
+fn where_a_blow_lands() {
+    for z in [Zone::Head, Zone::ArmL, Zone::ArmR, Zone::Heart, Zone::Torso] {
+        for back in [1.2, 1.6, 2.0] {
+            let mut w = World::lab_crown(3, 0);
+            wait(&mut w, 3., |_| {});
+            stand(&mut w, 13.5, 12.5 + back);
+            w.mobs.iter_mut().for_each(|m| { m.face = 1.5708; m.set(Mode::Stagger); m.timer = 9.; });
+            let mut i = Input { attack: true, ..Default::default() };
+            aims(&w, &mut i, &[z]);
+            let at = w.lab_plate(crown(&w), z);
+            for _ in 0..50 { w.step(&i); i.attack = false; }
+            let p = gem_matter::plan(gem_matter::Figure::Crown);
+            let n = |z: Zone| crown(&w).body.skin.iter().zip(&p.slots).filter(|(k, s)| !k.held && s.over == z && s.worn).count();
+            println!("arms {z:?} from {back}: at {:.2} {:.2} {:.2} pitch {:.2} aim {:.2} face {:.2}: Head {} L {} R {} Heart {} Torso {}, not worn {}", at.0 - 13.5, at.1 - 12.5, at.2, i.pitch, i.aim.unwrap(), w.player.face, n(Zone::Head), n(Zone::ArmL), n(Zone::ArmR), n(Zone::Heart), n(Zone::Torso), crown(&w).body.skin.iter().zip(&p.slots).filter(|(k, s)| !k.held && !s.worn).count());
+        }
+    }
+}
