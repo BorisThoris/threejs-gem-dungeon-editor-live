@@ -5,11 +5,19 @@ use bytemuck::{Pod, Zeroable};
 use gem_core::land::{SKY, Soil};
 use gem_core::map::{DOOR_H, DoorKind, Floor, ROUND, ThingKind, Tile};
 
-/// One rectangle for `level.wgsl`. `pos[3]` is the height of the ground its wall stands on. Its corners may be out of level: `lift`, in
+/// One rectangle for `level.wgsl` and `land.wgsl`. `pos[3]` is the height of the ground its wall stands on. Its corners may be out of level: `lift`, in
 /// 512ths, first the two with the smaller y (on a wall: its top), of each two first the one further west (on a wall: north or west).
 #[derive(Clone, Copy, Pod, Zeroable, Default)]
 #[repr(C)]
 pub struct Slab { pos: [f32; 4], size: [f32; 2], meta: [u8; 4], lift: [i16; 4], lean: [[i8; 4]; 2] }
+
+/// Which program draws a slab: what somebody built, below as above, or open country and its water. They are sent and drawn in this order.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub enum Program { Built, Land }
+impl Program { pub const ALL: [Program; 2] = [Program::Built, Program::Land]; }
+impl Slab {
+    pub fn program(&self) -> Program { if self.meta[3] > 127 { Program::Land } else { Program::Built } }
+}
 
 const FINE: f32 = 256.;
 /// How steep the cones are that hold the land (`cones`).
@@ -165,7 +173,7 @@ impl Level {
         self.biomes.extend((0..f.tiles.len()).map(|i| f.built_at(i) as u8));
 
         self.slabs.clear();
-        if f.is_land() { self.build_land(f); self.loosen(f); return (new, true); }
+        if f.is_land() { self.build_land(f); self.loosen(f); self.slabs.sort_by_key(Slab::program); return (new, true); }
         let id = |x: i32, y: i32| (y * f.w + x) as usize;
         // Where the ground, or the water, can be seen to be.
         let ground = |x: i32, y: i32| f.ground[id(x, y)] - if f.tiles[id(x, y)] == Tile::Water { SUNK } else { 0. };
@@ -256,7 +264,7 @@ impl Level {
                 let hem = if k == 0 { lie(x, y) } else { crown(f, x, y) };
                 let grown = k == 1 || solid(f, x, y);
                 let sloped = grown || f.slopes(i);
-                self.slabs.push(Slab { pos: [fx, fy, lo, lo], size: [1., 1.], meta: [if wet && k == 0 { WATER } else { FLOOR }, if wet { 3 } else { packed }, if wet { ROUND_US.iter().enumerate().fold(0u8, |m, (k, d)| m | ((!sea(x + d.0, y + d.1) && f.tiles[id(x + d.0, y + d.1)] != Tile::Water) as u8) << k) } else { low }, spare | (128 * (own != 0 && !wet) as u8)], ..if sloped { Slab { lift: lifts(lo, hem), lean: if grown { facet(hem) } else { leans(f, x, y) }, ..Default::default() } } else { Default::default() } });
+                self.slabs.push(Slab { pos: [fx, fy, lo, lo], size: [1., 1.], meta: [if wet && k == 0 { WATER } else { FLOOR }, if wet { 3 } else { packed }, if wet { ROUND_US.iter().enumerate().fold(0u8, |m, (k, d)| m | ((!sea(x + d.0, y + d.1) && f.tiles[id(x + d.0, y + d.1)] != Tile::Water) as u8) << k) } else { low }, spare | (128 * (if wet { k == 0 } else { own != 0 }) as u8)], ..if sloped { Slab { lift: lifts(lo, hem), lean: if grown { facet(hem) } else { leans(f, x, y) }, ..Default::default() } } else { Default::default() } });
                 if hi < SKY {
                     let lower = ROUND_US.iter().enumerate().fold(0u8, |m, (k, d)| m | (solid(f, x + d.0, y + d.1) as u8) << k);
                     self.slabs.push(Slab { pos: [fx, fy, hi, hi], size: [1., 1.], meta: [CEILING, if own == 0 { CEILINGS + biome } else { own | own << 3 | (own & 3) << 6 }, lower, if own == 0 { 0 } else { 128 | own | (own >> 2) << 3 | own << 4 }] , ..Default::default() });
@@ -385,6 +393,16 @@ mod tests {
                 assert!(foot + CONE * far >= top - 0.01, "{x} {y} by {a} {b}: {foot}, {top} at {far}");
             }
         }
+    }
+    /// What is built and what grew are drawn by two programs, each a run of its own in what is sent.
+    #[test]
+    fn every_slab_lies_with_those_of_its_program() {
+        let of = |f: &Floor| { let mut l = Level::default(); l.build(f); l.slabs.iter().map(|s| (s.program(), s.meta[0])).collect::<Vec<_>>() };
+        let land = of(&Floor::land(gem_core::land::LAND));
+        assert!(land.is_sorted_by_key(|s| s.0));
+        for k in Program::ALL { assert!(land.iter().any(|s| s.0 == k), "the land has none for {k:?}"); }
+        assert!(land.iter().all(|s| s.1 != WATER || s.0 == Program::Land), "its water has a shore");
+        assert!(of(&gem_core::World::lab(5).floor).iter().all(|s| s.0 == Program::Built));
     }
     /// Rays go through a tile on one look when `passes` in common.wgsl says so, so that may never let them through anything.
     #[test]
