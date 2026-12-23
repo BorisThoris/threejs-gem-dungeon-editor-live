@@ -177,7 +177,7 @@ fn there_is_as_much_of_everything_as_there_was() {
     let made: f64 = by.iter().map(|b| b["made"]).sum();
     assert!((made / 3.831 - 1.).abs() < 0.04, "{made:.3} rooms made of something to a run, and there were 3.831");
     // As many of each in the barrels.
-    for d in 0..3 { let of = |s: &str| by[d][&format!("barrel {s}")]; assert!((of("water") / of("empty") - 1.).abs() < 0.08 && (of("lamp oil") / of("empty") - 1.).abs() < 0.08); }
+    for b in &by { let of = |s: &str| b[&format!("barrel {s}")]; assert!((of("water") / of("empty") - 1.).abs() < 0.08 && (of("lamp oil") / of("empty") - 1.).abs() < 0.08); }
 }
 
 /// The builders go by the ground before there is a floor, and everybody after them by what lies under it: the same thing.

@@ -33,7 +33,7 @@ impl Fx {
                 // And where the one before it came down.
                 if self.rings.len() < 24 { self.rings.push(Ring { x, y, h: self.base + low + 0.03, from: 0.03, to: 0.3, age: 0., life: 0.6, rgb: [150, 190, 205], gain: 0.5 }); }
             }
-            1 => self.put(Bit { vh: 0.5, life: 2.2, fall: -0.15, drag: 0.5, gain: 2.2, rgb: [255, 120, 40], glow: true, wander: 1.4, ..bit }),
+            1 => self.put(Bit { vh: 0.5, life: 3., size: 4., fall: -0.15, drag: 0.5, gain: 3.5, rgb: [255, 120, 40], glow: true, wander: 1.4, ..bit }),
             2 => {
                 // On the nearest face of the rock there is, that way.
                 let (dx, dy) = [(1., 0.), (-1., 0.), (0., 1.), (0., -1.)][(seed * 4.) as usize % 4];
@@ -41,7 +41,7 @@ impl Fx {
                 let (tx, ty) = (x + dx * n as f32, y + dy * n as f32);
                 let face = |v: f32, way: f32, other: f32| if way > 0. { v.floor() - 0.03 } else if way < 0. { v.floor() + 1.03 } else { other };
                 let h = low + self.span(0.3, 2.2);
-                self.put(Bit { x: face(tx, dx, x), y: face(ty, dy, y), h, life: 0.5, gain: 2.6, rgb: [255, 224, 150], glow: true, ..bit });
+                self.put(Bit { x: face(tx, dx, x), y: face(ty, dy, y), h, life: 1., size: 4., gain: 4., rgb: [255, 224, 150], glow: true, ..bit });
             }
             _ => self.put(Bit { vh: 0.14, life: 5., drag: 0.4, gain: 1.6, rgb: [110, 230, 220], glow: true, wander: 0.5, ..bit }),
         }
