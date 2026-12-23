@@ -739,8 +739,8 @@ pub mod shine {
     pub const GOES_OUT: f32 = 0.04;
     /// The gloss from which a stuff that stays put is clear enough to throw light back.
     pub const CLEAR: u8 = 13;
-    /// A body's shadow is so much wider than its grains are from its middle on the average, and goes by all but this share of them for its height.
-    pub const REACHES: f32 = 1.1;
+    /// A body's shadow is so many times as wide as its grains are from its middle on the average, and goes by all but this share of them for its height.
+    pub const REACHES: f32 = 0.85;
     pub const STRAY: f32 = 0.04;
 }
 

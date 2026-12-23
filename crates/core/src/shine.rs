@@ -215,7 +215,8 @@ mod tests {
         assert_eq!(without(&[]).top, whole.top);
         assert!(without(&[Zone::Head]).top < whole.top - 0.15);
         let legless = without(&[Zone::LegL, Zone::LegR]);
-        assert!(legless.low > 0.3 && legless.n < whole.n);
+        assert!(legless.low > whole.low + 0.1 && legless.n < whole.n, "its blade still hangs down");
+        assert!(without(&[Zone::LegL, Zone::LegR, Zone::Held]).low > 0.3);
         assert!(without(&[Zone::ArmL, Zone::ArmR, Zone::Held]).r < whole.r);
         let dead = stood(f, Act::Dead, Rest::whole(f));
         println!("dead {dead:?}");

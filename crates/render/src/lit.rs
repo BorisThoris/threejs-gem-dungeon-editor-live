@@ -19,8 +19,8 @@ const HEAP: f32 = 1.5;
 const ACROSS: usize = 86;
 /// So many grains, shining as hard as they can, are as good as it gets, by what they shine for: a glow, heat, fire.
 const FULL: [f32; 3] = [200., 240., 700.];
-/// Grains of light in a quarter of a tile that is full to the brim of something as bright as can be.
-const BRIM: f32 = 36.;
+/// A quarter of a tile that is full to the brim counts for so many grains: it is all one surface, and a single splash of bile is to be seen by.
+const BRIM: f32 = 100.;
 /// Heaps are told apart from bodies by this.
 const HEAPS: u64 = 1 << 40;
 
@@ -70,7 +70,8 @@ impl Lit {
             if n > 0. { let p = h.at * (1. / n); self.want(w, key, h.shine, [p.0, p.1, p.2 + 0.14 + ground(p.0, p.1)], eye, &sees); }
         }
         for s in near {
-            if s.is.clear > 2 { let (rgb, p) = s.is.gem; self.clear.push(Clear { key: s.id as u64, rgb, at: [p.0, p.1, p.2] }); }
+            // What is all light needs no glint.
+            if s.is.clear > 2 && s.is.shine.glow < 0.3 * s.is.n as f32 { let (rgb, p) = s.is.gem; self.clear.push(Clear { key: s.id as u64, rgb, at: [p.0, p.1, p.2] }); }
             if s.is.shine.all() > 0. { self.want(w, s.id as u64, s.is.shine, [s.is.from.0, s.is.from.1, s.is.from.2], eye, &sees); }
         }
         for (key, shine, at) in standing { self.want(w, *key, *shine, *at, eye, &sees); }
