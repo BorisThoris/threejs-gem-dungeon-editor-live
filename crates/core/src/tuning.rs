@@ -239,3 +239,11 @@ pub mod wet {
     pub const PROP_FOOT: u16 = 24;
     pub const PROP_FALLS: f32 = 6.;
 }
+
+/// Finding things out.
+pub mod learn {
+    /// How near something has to happen to be noticed, in tiles.
+    pub const NOTICES: f32 = 7.;
+    /// Loose grains and wet cells are looked over once in so many frames.
+    pub const LOOKS: usize = 16;
+}

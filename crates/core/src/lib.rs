@@ -1,5 +1,6 @@
 //! The rules of Gem Dungeon, with no idea that a screen exists.
 
+pub mod blame;
 pub mod bot;
 pub mod data;
 pub mod delve;
@@ -7,6 +8,7 @@ pub mod ether;
 pub mod map;
 pub mod inspect;
 pub mod lab;
+pub mod learn;
 pub mod lost;
 mod mobs;
 pub mod nav;

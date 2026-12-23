@@ -34,7 +34,7 @@ pub struct Hidden {
     pub spot: Vec<u16>, pub view: Vec<u8>, /// What the grains on their way to the purse come to.
     pub coming: f32, /// Cut off and still in the air.
     pub pieces: Vec<ether::Piece>, /// Fires put out in this step, and when steam may hiss again.
-    pub doused: Vec<(i32, i32)>, pub hiss_at: f32, /// The floor below, being drawn, and what it is drawn from.
+    pub doused: Vec<(i32, i32)>, pub sparks: Vec<((i32, i32), crate::blame::Spark)>, pub hiss_at: f32, /// The floor below, being drawn, and what it is drawn from.
     pub below: Option<((u32, u32, Options), std::thread::JoinHandle<Floor>)>, pub beat: u32, pub sink: usize, pub pose: Vec<gem_matter::Part>, pub spare: [Vec<gem_matter::Part>; 2], pub cut: ether::Cutting,
 }
 #[derive(Clone, Copy)]
@@ -58,7 +58,7 @@ impl World {
         };
         let mut w = World {
             seed, cycle: 0, delver, floor: Floor::generate(seed, 1, Options::default()), depth: 1, phase: Phase::Play, phase_t: 0., time: 0., dwell: 0.,
-            player, grains: vec![], fires: vec![], pools: Default::default(), props: vec![], lost: vec![], mobs: vec![], lights: vec![], alarm: 0., heat: 0., warden_says: "", toll: 0, prompt: None, notice: String::new(), notice_at: -99.,
+            player, grains: vec![], fires: vec![], pools: Default::default(), props: vec![], lost: vec![], met: 0, mobs: vec![], lights: vec![], alarm: 0., heat: 0., warden_says: "", toll: 0, prompt: None, notice: String::new(), notice_at: -99.,
             mapped: false, lore: lore_for(seed), arena: None, boss: None, memory: None, stats: Stats::default(), ended_by: "", deeds: vec![], events: vec![], sim: Hidden::default(),
         };
         w.sim.lore_seed = seed;
@@ -468,7 +468,7 @@ impl World {
             any = true;
             if flame && shove { self.spill(i, a); }
             else if flame { if !lit { self.player.blade_lit_until = self.time + crate::tuning::ether::BLADE_BURNS; self.emit(Ev::BladeLit, x, y, 0.); } }
-            else if lit { let (tx, ty) = (t.x, t.y); self.ignite(tx, ty, 0.); }
+            else if lit { let (tx, ty) = (t.x, t.y); self.ignite_by(tx, ty, 0., crate::blame::Spark::You); }
             else { let cut = self.aimed(a, thrust); self.chip(i, damage, a, cut); }
         }
         if any { self.noise(x, y, noise::HIT, true); }

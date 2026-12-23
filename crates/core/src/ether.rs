@@ -5,6 +5,7 @@
 //!
 //! One rule keeps the books straight: a grain is worth the same whoever has it, and one of them has it.
 
+use crate::blame::Spark;
 use crate::map::*;
 use crate::nav::clear;
 use crate::sim::angle_gap;
@@ -769,6 +770,7 @@ impl World {
         let fuel = fuel.max(if wood { WOOD_BURNS } else { 0. }).max(self.fuel_on(tx, ty));
         if fuel <= 0. { return false; }
         self.fires.push(Fire { x: tx, y: ty, heat: 0.15, fuel });
+        self.came_to_fire(Meet::Light, tx, ty);
         self.emit(Ev::Ignite, tx as f32 + 0.5, ty as f32 + 0.5, fuel);
         self.noise(tx as f32 + 0.5, ty as f32 + 0.5, 8., true);
         true
@@ -782,7 +784,7 @@ impl World {
             _ => { t.on = false; (t.x + angle.cos(), t.y + angle.sin()) }
         };
         self.emit(Ev::Smash, x, y, 1.);
-        if !self.ignite(x, y, SPILL_BURNS) { let (x, y) = (self.floor.things[i].x, self.floor.things[i].y); self.ignite(x, y, SPILL_BURNS); }
+        if !self.ignite_by(x, y, SPILL_BURNS, Spark::You) { let (x, y) = (self.floor.things[i].x, self.floor.things[i].y); self.ignite_by(x, y, SPILL_BURNS, Spark::You); }
     }
 
     fn flames(&mut self) {
@@ -794,7 +796,7 @@ impl World {
             f.fuel -= DT;
             f.heat = if f.fuel > 1. { (f.heat + DT * 0.9).min(1.) } else { f.fuel.max(0.) };
             // Along anything that has been spilt it runs.
-            if spread && f.heat > 0.6 { for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1), (1, -1), (-1, 1)] { let runs = self.fuel_on(f.x + dx, f.y + dy) > 0.8; if self.rng().chance(if runs { RUNS } else { 0.1 }) { next.push((f.x + dx, f.y + dy)); } } }
+            if spread && f.heat > 0.6 { for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1), (1, -1), (-1, 1)] { let runs = self.fuel_on(f.x + dx, f.y + dy) > 0.8; if self.rng().chance(if runs { RUNS } else { 0.1 }) { next.push((f.x + dx, f.y + dy, self.lit_by(f.x, f.y))); } } }
         }
         // What burnt is gone, and so is what was in it.
         fires.retain(|f| {
@@ -812,9 +814,10 @@ impl World {
         self.sim.doused.clear();
         fires.append(&mut self.fires);
         self.fires = fires;
-        for (x, y) in next { self.ignite(x as f32 + 0.5, y as f32 + 0.5, 0.); }
+        for (x, y, by) in next { self.ignite_by(x as f32 + 0.5, y as f32 + 0.5, 0., by); }
+        self.forget_sparks();
 
-        if self.hot(self.player.x, self.player.y) { let (x, y) = (self.player.x, self.player.y); self.hurt("a fire you may well have started", x, y); }
+        if self.hot(self.player.x, self.player.y) { let (x, y) = (self.player.x, self.player.y); self.hurt(self.lit_by(x.floor() as i32, y.floor() as i32).says(), x, y); }
         if self.fires.is_empty() { return; }
         // Loose grains on a hot tile take the heat, each as its stuff does.
         let beat = self.sim.beat as usize;
@@ -887,7 +890,7 @@ impl World {
             let wet = m.h < 0.4 && self.doused_at(m.x, m.y);
             if !wet && m.h < 0.8 && m.body.hot < 40 && self.hot(m.x, m.y) { self.kindle(m, 0.1); }
             if m.body.hot == 0 { continue; }
-            if wet { m.body.douse(); continue; }
+            if wet { self.came_to_fire(Meet::Quench, m.x.floor() as i32, m.y.floor() as i32); m.body.douse(); continue; }
             if m.mode == Mode::Sleep { m.set(Mode::Rise); }
             if (self.sim.beat.wrapping_add(m.id)) % 6 != 0 { continue; }
             // It carries the fire to whatever it blunders into.
@@ -946,8 +949,10 @@ impl World {
                 }
             }
             if corrodes {
+                let pool = self.pools.at(m.x, m.y).map(|p| p.0);
                 let start = self.rng().int(0, n as i32 - 1) as usize;
                 let eaten: Vec<usize> = (0..n.min(600)).map(|k| (start + k * 7919) % n).filter(|&i| m.body.skin[i].held && m.body.skin[i].stuff == Stuff::Iron && place(i).2 - m.h < 0.9).take(EATS).collect();
+                if let (Some(s), false) = (pool, eaten.is_empty()) { self.came(s, Stuff::Iron, m.x, m.y); }
                 for i in eaten {
                     let (s, at) = (m.body.drop(&p.slots[i], i), place(i));
                     let (x, y) = self.home(at.0, at.1, at.2, within);
