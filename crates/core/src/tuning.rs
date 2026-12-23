@@ -98,7 +98,6 @@ pub const SENTRY_PATIENCE: f32 = 0.9;
 /// It can only be hurt after a strike lands and before the next one is drawn.
 pub const BOSS_HP: i32 = 40;
 pub const BOSS_REWARD: i32 = 10;
-pub const BOSS_PERIOD: f32 = 4.;
 pub const BOSS_WARNING: f32 = 1.4;
 pub const BOSS_RADIUS: f32 = 3.6;
 pub const ARENA_WINDUP: f32 = 2.;
@@ -350,6 +349,66 @@ pub mod made {
     pub const BURSTS: f32 = 1.4;
 }
 
+
+/// The Crown Warden: see `crate::crown`.
+pub mod crown {
+    /// How far from its middle a blade finds it, how far anybody is kept from there, and how far out its feet go.
+    pub const GIRTH: f32 = 0.9;
+    pub const STANDS: f32 = 0.95;
+    pub const FOOT: f32 = 1.45;
+    /// Seconds from one blow to the next with its fire starved, and with it fed.
+    pub const SLOWEST: f32 = 4.4;
+    pub const QUICKEST: f32 = 3.4;
+    /// What it is fed by the forge, and by each brazier. Together they are 1.
+    pub const FROM_FORGE: f32 = 0.6;
+    pub const FROM_BRAZIER: f32 = 0.1;
+    /// How far up it the slag's heat goes.
+    pub const STOKED: f32 = 2.4;
+    pub const FADES: f32 = 0.64;
+    /// Grains that find their place again each time, and how many steps are between.
+    pub const MENDS: usize = 8;
+    pub const MENDS_EVERY: u32 = 12;
+    /// Steps in which slag goes a cell further, and how far from the middle of the forge it comes out.
+    pub const RUNS_EVERY: u32 = 6;
+    pub const MOUTH: f32 = 0.6;
+    /// Slag that it throws after a blow with its breast open, in grains, and how many in a step.
+    pub const SPILLS: f32 = 110.;
+    pub const THROWS: usize = 4;
+    /// How far out the fire reaches that stands out of its open breast.
+    pub const BLAZES: f32 = 5.5;
+    /// A blow is over after so long; with one arm a sweep takes that much longer to raise.
+    pub const RECOVERS: f32 = 0.6;
+    pub const ONE_ARM: f32 = 0.6;
+    /// Head down: how long it is drawn back for, how fast it goes and how far, how wide it is, and how near is a hit.
+    pub const RAM_TELL: f32 = 1.2;
+    pub const RAM_SPEED: f32 = 12.;
+    pub const RAM_GOES: f32 = 7.5;
+    pub const RAM_WIDE: f32 = 0.8;
+    pub const RAM_TOUCHES: f32 = 1.2;
+    /// How fast whoever it runs into goes aside.
+    pub const THROWN: f32 = 12.;
+    /// From how far off it does that to somebody, and how often to somebody nearer.
+    pub const RAM_FROM: f32 = 2.8;
+    pub const RAMS_NEAR: f32 = 0.35;
+    /// How fast it drags itself back.
+    pub const DRAGS: f32 = 1.4;
+    /// Seconds it reels for: after a plate, against a wall, and under a pillar, which is longer than a roof takes to come down.
+    pub const FLINCHES: f32 = 0.7;
+    pub const DAZED: f32 = 1.4;
+    pub const STUNNED: f32 = 2.8;
+    pub const WALL_MARRED: f32 = 9.;
+    /// How long there is to see it come down.
+    pub const FALLS: f32 = 2.6;
+    /// What a bomb and a roof do to it.
+    pub const BLASTED: i32 = 6;
+    pub const BURIED: i32 = 10;
+    /// Seconds after which a plate lies as it lies.
+    pub const TOPPLES: f32 = 4.;
+    /// No plate of its that lies flat has its middle higher up than this.
+    pub const LIES: f32 = 0.6;
+    /// Fewer grains than this are not a plate.
+    pub const WHOLE: usize = 200;
+}
 
 /// Finding things out.
 pub mod learn {
@@ -669,4 +728,59 @@ pub mod beings {
     /// How much of a blade all that eats iron has, where plain iron has 1; and how far apart two halves go.
     pub const EATS_EDGE: f32 = 2.5;
     pub const SPLITS_APART: f32 = 0.45;
+}
+
+
+/// What is there to be found by whoever looks. See `crate::secrets`.
+pub mod secrets {
+    /// By depth - 1: hollow places, things inside things, seams in the walls, rooms that tell what happened.
+    pub const HOLLOWS: [usize; 3] = [1, 2, 2];
+    pub const STOWS: [usize; 3] = [2, 3, 3];
+    pub const SEAMS: [usize; 3] = [2, 3, 4];
+    pub const TALES: [usize; 3] = [1, 2, 2];
+    /// Gems hidden on one floor, at most. The way down never counts on them.
+    pub const GEMS: usize = 2;
+    /// Tiles between two hollows, and how far beyond one there is somewhere else that is on the map.
+    pub const APART: i32 = 8;
+    pub const FLANKED: i32 = 8;
+    /// What the thin wall of a hollow still takes once it has been struck, as `building::WALL_STANDS`.
+    pub const THIN: f32 = 8.;
+    /// A knock beside the place, against one on it.
+    pub const BESIDE: f32 = 0.45;
+    pub const TRICKLE: usize = 16;
+    /// How far off the air that goes into a crack still bends a flame.
+    pub const DRAWS: f32 = 3.2;
+    /// What lies within so far of a crack runs to it; how much a cell gives each time, looked at once in so many steps; and what goes in.
+    pub const RUNS_FROM: f32 = 1.8;
+    pub const RUNS: f32 = 0.05;
+    pub const SINKS: f32 = 0.10;
+    pub const SEEP_EVERY: u32 = 6;
+    pub const TAKES: f32 = 40.;
+    /// Oil behind a wall that fire brings down.
+    pub const BURSTS: f32 = 3.;
+    /// Ether in a seam of iron, of crystal and of gold, and how much of it each way of digging gets out.
+    pub const WORTH: [f32; 3] = [3., 4., 6.];
+    pub const BLADE: f32 = 1.;
+    pub const BALL: f32 = 0.6;
+    pub const BILE: f32 = 0.5;
+    pub const BOMB: f32 = 0.35;
+    /// As `wet::PROP_BITE`, for iron, crystal and gold in the rock: crystal is hard and there is little of it. And for a statue.
+    pub const SEAM_BITE: [f32; 3] = [0.07, 0.2, 0.08];
+    pub const STATUE_BITE: f32 = 0.13;
+    /// Iron lies near heat and crystal near standing water, within so many tiles. Gold lies this far along the way down, 0 to 1.
+    pub const BY_HEAT: f32 = 7.;
+    pub const BY_WATER: f32 = 4.;
+    pub const FAR_IN: f32 = 0.6;
+    pub const SEAMS_APART: i32 = 6;
+    /// Bile at the foot of a seam: enough to be at work, places it eats each time, how often, and the iron that holds the gold.
+    pub const EATS_AT: f32 = 0.3;
+    pub const EATS: usize = 14;
+    pub const EATS_EVERY: u32 = 12;
+    pub const LETS_GO: f32 = 0.35;
+    /// How often a floor with standing water has something frozen into it; how wide the ice is, and how near to the thing some must be left.
+    pub const ICED: f32 = 0.7;
+    pub const ICE_R: f32 = 1.3;
+    pub const ICE_HOLDS: f32 = 0.3;
+    /// Whoever a room tells of stays in it, though they wake, while the player is further off than this and has not been in.
+    pub const STAYS: f32 = 9.;
 }
