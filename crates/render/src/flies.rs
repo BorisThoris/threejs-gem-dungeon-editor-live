@@ -83,7 +83,7 @@ impl Scene {
                 let r = f.r * (0.12 + 0.88 * p(2).powf(0.75));
                 // They answer each other: it goes out through the swarm from the middle, over and over, but no two are quite in time.
                 let every = EVERY * (0.94 + 0.12 * p(3));
-                let t = (s.time + p(4) * 1.7 - r * 0.24).rem_euclid(every);
+                let t = (s.time + p(4) * 3.4 - r * 0.24).rem_euclid(every);
                 let lit = blink(t) * shows;
                 sum += lit;
                 if lit < 0.03 { continue; }
@@ -100,9 +100,10 @@ impl Scene {
                 if !(0.45..FAR).contains(&far) { continue; }
                 let rgb = RGB[(p(10) * 4.3) as usize % 4];
                 let fades = 1. - ramp(FAR * 0.7, FAR, far);
-                let e = 0.021;
+                // However far off, it is a point one can see.
+                let e = (far * 0.0026).max(0.021);
                 self.marks.push(mark(0, at, [e, e], [1., 0., 0., 0.], rgb, 7. * lit, fades, 0));
-                if far < 15. { let e = 0.10 + 0.13 * lit; self.marks.push(mark(6, at, [e, e], [e, e, 0., 0.], rgb, 1.1 * lit, fades * (1. - ramp(10., 15., far)), 0)); }
+                if far < 24. { let e = 0.10 + 0.13 * lit; self.marks.push(mark(6, at, [e, e], [e, e, 0., 0.], rgb, 1.1 * lit, fades * (1. - ramp(15., 24., far)), 0)); }
                 if far < 9. { near.push(([at[0], at[1], at[2], lit], far)); }
                 // Over still water there are two of each.
                 if tile == Tile::Water || far < 22. { self.mirrored(s, w, at, rgb, lit * fades); }

@@ -63,7 +63,7 @@ pub const TREE: (f32, f32) = (17.5, 20.5);
 pub const POOL: (f32, f32) = (24.5, 25.);
 pub const STAND: (f32, f32) = (31.5, 26.5);
 /// When the sun has just gone.
-pub const DUSK: Weather = Weather { hour: 18.55, cloud: 0.12, rain: 0., snow: 0., mist: 0.1, wind: 0.7, warm: 16. };
+pub const DUSK: Weather = Weather { hour: 18.7, cloud: 0.15, rain: 0., snow: 0., mist: 0.1, wind: 0.7, warm: 16. };
 
 impl World {
     /// The dell at dusk, with nobody in it.

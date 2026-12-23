@@ -24,14 +24,14 @@ fn ropes(p: V, n: f32) -> f32 { (p.1.atan2(p.0) * n + (p.2 * 1.9).sin() * 1.1 + 
 fn trunk_bark(p: V) -> f32 { let k = ropes(p, 11.); if k > 0.62 { 0.9 } else if k < -0.55 { -1.5 } else { ((p.2 * 23.).sin() * 0.35).round() * 0.6 } }
 fn root_bark(p: V) -> f32 { let k = ropes(p, 5.); if k > 0.6 { 0.8 } else if k < -0.6 { -1.2 } else { 0. } }
 /// Only down in the cracks, and not in all of them, nor all the way.
-fn cracked(p: V) -> bool { ropes(p, 11.) < -0.93 && ((p.1.atan2(p.0) * 3.).sin() + (p.2 * 1.3 + p.0 * 2.).sin()) > 0.35 }
-fn root_cracked(p: V) -> bool { ropes(p, 5.) < -0.95 && (p.2 * 2.7 + p.0 * 3.).sin() > 0.2 }
+fn cracked(p: V) -> bool { ropes(p, 11.) < -0.95 && ((p.1.atan2(p.0) * 3.).sin() + (p.2 * 1.3 + p.0 * 2.).sin()) > 0.75 && (p.2 * 7. + p.0 * 9.).sin() > -0.6 }
+fn root_cracked(p: V) -> bool { ropes(p, 5.) < -0.97 && (p.2 * 2.7 + p.0 * 3.).sin() > 0.6 && (p.2 * 11.).sin() > -0.4 }
 /// A drop of it here and there in what hangs.
 fn beaded(p: V) -> bool { (p.2 * 31.).sin() > 0.93 && (p.2 * 3.7).sin() > 0.4 }
 static VEINS: Seam = Seam { runs: cracked, rgb: LIGHT, stuff: Stuff::Glimmer, glow: 190 };
 static ROOT_VEINS: Seam = Seam { runs: root_cracked, rgb: LIGHT, stuff: Stuff::Glimmer, glow: 170 };
 static BEADS: Seam = Seam { runs: beaded, rgb: LIGHT, stuff: Stuff::Glimmer, glow: 150 };
-fn lined(p: V) -> bool { (p.2 * 9. + p.0 * 6.).sin() * (p.1 * 14. + p.2 * 5.).sin() > 0.62 }
+fn lined(p: V) -> bool { (p.2 * 9. + p.0 * 6.).sin() * (p.1 * 14. + p.2 * 5.).sin() > 0.72 }
 static LINING: Seam = Seam { runs: lined, rgb: LIGHT, stuff: Stuff::Glimmer, glow: 200 };
 /// Lit in patches, as light falls through more leaves.
 fn dapple(p: V) -> f32 { let s = (p.0 * 5.1).sin() * (p.1 * 6.3 + 1.).sin() + (p.2 * 5.7 + p.0 * 2.3).sin() + 0.5 * (p.1 * 17. + p.2 * 13.).sin(); if s > 0.85 { 0.9 } else if s < -0.8 { -0.9 } else { 0. } }
