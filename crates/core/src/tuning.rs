@@ -265,7 +265,7 @@ pub mod wet {
     /// What a charge that runs through a pool does to whoever stands in it, and to whoever does so in iron.
     pub const ARC_HURTS: i32 = 1;
     pub const ARC_IRON: i32 = 3;
-    /// How likely in a second a skeleton is to go over on something slick: see `bank::grip`.
+    /// How likely in a second a skeleton is to go over on oil, and on the rest by `bank::slides`.
     pub const SLIPS: f32 = 0.7;
     /// Fire goes one grain further in so many steps, and leaves nothing worth the name of what is down to this share.
     pub const PROP_BURNS: u32 = 14;

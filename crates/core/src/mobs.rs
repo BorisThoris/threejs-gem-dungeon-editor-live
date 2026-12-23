@@ -364,7 +364,7 @@ impl World {
                 if self.sees_player(m, true) { m.timer = 6.; } else { m.timer -= DT; }
                 if m.timer < 0. { m.set(Mode::Idle); return; }
                 // Bones on oil.
-                if m.legs() > 0.5 && !crate::beings::legless(m.figure()) && self.pools.at(m.x, m.y).is_some_and(|(s, d)| gem_matter::bank::slick(s) && d > 0.1 && m.sap() != Some(s)) && self.rng().chance(crate::tuning::wet::SLIPS * DT) { m.set(Mode::Stagger); m.timer = 0.7; return; }
+                if m.legs() > 0.5 && !crate::beings::legless(m.figure()) && self.pools.at(m.x, m.y).is_some_and(|(s, d)| gem_matter::bank::slick(s) && d > 0.1 && m.sap() != Some(s) && self.rng().chance(crate::tuning::wet::SLIPS * gem_matter::bank::slides(s) * DT)) { m.set(Mode::Stagger); m.timer = 0.7; return; }
                 if self.arms_itself(m, d, speed) { return; }
                 if m.blind() && !self.sees_player(m, false) { return self.gropes(m, speed); }
                 if d < reach && self.sees_player(m, false) { m.face = dir; self.draws_back(m); return; }
