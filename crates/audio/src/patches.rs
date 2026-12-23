@@ -639,7 +639,7 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
         }
         // A plate as big as a door comes off it and rings; stone dragged over stone, and what stops it.
         // It tears, and a moment later what it lost is on the floor.
-        CrownLoses => { k.creak(58., 120., 900., 0.34, 0.6, 0.); k.hit(Bone, 420., 0.9, 0.12, 0.5, 0.3); k.thump(90., 34., 0.7, 0.9); k.t(Tone { f: 110., to: 36., slide: 0.05, d: 0.5, amp: 0.8, drive: 0.3, at: 0.5, ..T }); k.hit(Iron, 150., 0.8, 1.8, 0.4, 0.5); growl(k, 44., 30., 0.9, 0.5); }
+        CrownLoses => { k.creak(58., 150., 900., 0.4, 1., 0.); k.grit(90., 1300., 0.2, 0.3, 0.6, 0.05); k.hit(Bone, 420., 0.9, 0.12, 0.7, 0.32); k.t(Tone { f: 110., to: 36., slide: 0.05, d: 0.5, amp: 0.8, drive: 0.3, at: 0.5, ..T }); k.hit(Iron, 150., 0.8, 1.8, 0.4, 0.5); }
         CrownReels => { k.grit(60., 900., 0.6, 0.6, 0.6, 0.); growl(k, 38., 52., 0.5, 0.45); if m.n > 0.5 { k.thump(110., 28., 0.9, 1.); k.hit(Stone, 88., 0.9, 0.5, 0.6, 0.02); k.hit(Iron, 170., 0.6, 1.2, 0.35, 0.03); } }
         BossDead => {
             k.t(Tone { f: 110., to: 26., slide: 0.5, d: 2.2, amp: 0.9, drive: 0.4, ..T });

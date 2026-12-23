@@ -183,7 +183,7 @@ pub fn lands(k: &mut Kit, t: Touch, run: u32) {
     let wet = runs(t.by);
     // Only what weighs something is felt in the floor.
     if heavy > 0.08 { k.t(Tone { f: 170. - 70. * t.size, to: 74. - 32. * t.size, slide: 0.03 + 0.03 * heavy, d: 0.06 + 0.34 * heavy, amp: g * (0.15 + 0.95 * heavy), drive: 0.2 * heavy, send: 0.4, loose: 0.06, ..T }); }
-    if wet { plunge(k, t, g); }
+    if wet { plunge(k, t, g, clatter); }
     // What is soft makes no sound of its own, only of what it falls on.
     // And what rings long would drown what only knocks.
     let ring = if on.hard < 0.2 { 0.25 } else { 0.85 } * if wet { 0.35 } else { 1. } * (0.2 / on.decay.max(0.2)).sqrt();
@@ -209,8 +209,9 @@ pub fn lands(k: &mut Kit, t: Touch, run: u32) {
 /// How loud what comes down that hard is. What only rocks where it lies is far under what has fallen.
 pub fn hard(t: Touch) -> f32 { 0.08 + 0.92 * t.force }
 /// Into something that runs: it opens, and closes over it. On what is hot enough it is mostly hiss.
-fn plunge(k: &mut Kit, t: Touch, g: f32) {
+fn plunge(k: &mut Kit, t: Touch, g: f32, clatter: bool) {
     splash(k, t.by, g * (0.6 + 0.9 * t.size), 0.);
+    if clatter { return; }
     if t.size > 0.35 {
         let f = 260. - 130. * t.size;
         k.t(Tone { f, to: f * 2.2, slide: 0.14, a: 0.03, d: 0.16 + 0.12 * t.size, amp: 0.6 * g * t.size, at: 0.07, loose: 0.1, ..T });
