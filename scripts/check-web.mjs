@@ -13,12 +13,13 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from './browser-safety.mjs';
+import { freePort } from './free-port.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const arg = (name, or) => { const i = process.argv.indexOf(name); return i < 0 ? or : process.argv[i + 1]; };
 const has = (name) => process.argv.includes(name);
 const seconds = Number(arg('--seconds', 12));
-const port = Number(arg('--port', 4117));
+const port = Number(arg('--port', 0)) || await freePort();
 const origin = new URL(arg('--url', `http://127.0.0.1:${port}`)).origin;
 const patience = 900_000;
 const software = /swiftshader|llvmpipe|softpipe|lavapipe|warp|basic render/i;

@@ -201,6 +201,9 @@ fn weakest(p: &Plan, b: &Body, at: &[V]) -> Option<(f32, V, f32, V)> {
     worst.map(|(_, k, mid, reach, to)| ((k as f32 + 0.5) * ROW, mid, reach, to))
 }
 
+/// What is left of a body weighs so much, in grains of stone: the ones inside of what is solid stand for more than themselves.
+pub fn weight(f: Figure, b: &Body) -> f32 { let p = plan(f); held(b).map(|i| b.skin[i].stuff.weighs() * if p.slots[i].core { CORE_WEIGHS } else { 1. }).sum() }
+
 impl World {
     fn dice(&self, id: u32) -> Rng { Rng::named(self.seed ^ id.wrapping_mul(0x9e37_79b1), "shard") }
     /// Some of these places as loose crumbs, thrown about `v`; the rest are only seen to fly.
