@@ -19,12 +19,13 @@ pub fn figure(kind: MobKind) -> Figure {
     use MobKind::*;
     match kind { Warden => Figure::Warden, Bonehand => Figure::Bonehand, Cutpurse => Figure::Cutpurse, Harrier => Figure::Harrier, Keeper => Figure::Keeper, Reaper => Figure::Reaper, Crown => Figure::Crown, Husk => Figure::Husk, Rat => Figure::Rat, Toad => Figure::Toad, Moth => Figure::Moth, Bats => Figure::Bat, Wisp => Figure::Wisp, Sentry => Figure::Sentry,
         Louse => Figure::Louse, Stoat => Figure::Stoat,
-        Golem => Figure::Golem, Clockwork => Figure::Clockwork, Slime => Figure::Slime, Gob => Figure::Gob }
+        Golem => Figure::Golem, Clockwork => Figure::Clockwork, Slime => Figure::Slime, Gob => Figure::Gob,
+        Smith => Figure::Smith, Lamplighter => Figure::Lamplighter, Watcher => Figure::Watcher }
 }
 /// Whether a creature comes apart at all. The Keeper is one stone.
-pub fn parts(kind: MobKind) -> bool { crate::beings::made(kind) || matches!(kind, MobKind::Warden | MobKind::Bonehand | MobKind::Cutpurse | MobKind::Harrier | MobKind::Rat | MobKind::Husk | MobKind::Louse | MobKind::Stoat | MobKind::Crown) }
+pub fn parts(kind: MobKind) -> bool { crate::beings::made(kind) || crate::folk::is(kind) || matches!(kind, MobKind::Warden | MobKind::Bonehand | MobKind::Cutpurse | MobKind::Harrier | MobKind::Rat | MobKind::Husk | MobKind::Louse | MobKind::Stoat | MobKind::Crown) }
 /// Whether loose grains climb onto it. What the Crown loses it has lost.
-fn knits(kind: MobKind) -> bool { parts(kind) && kind != MobKind::Crown }
+fn knits(kind: MobKind) -> bool { parts(kind) && !crate::folk::is(kind) && kind != MobKind::Crown }
 /// What is left of its heat when it is fixed to a body: what burns goes out, and only what holds warmth keeps any.
 fn kept(s: Stuff, heat: u8) -> u8 { if heat > ALIGHT || s.row().warmth.takes <= 0. { 0 } else { heat } }
 /// Whether it can take fire. The Wardens are iron, and what fire there is in them is their own.

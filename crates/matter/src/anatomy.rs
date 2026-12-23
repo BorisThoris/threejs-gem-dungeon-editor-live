@@ -55,6 +55,7 @@ pub fn anatomy(f: Figure) -> &'static Anatomy {
         Clockwork => const { &Anatomy { organs: &[EYES, LEGS, HAND, TOOL, ARMS], bleeds: Some(Stuff::Oil), runs_on: 220., shorts: 3.5, ..PLAIN } },
         Slime => const { &Anatomy { organs: &[EYES], bleeds: Some(Stuff::Water), drinks: true, ..PLAIN } },
         Gob => const { &Anatomy { organs: &[], bleeds: Some(Stuff::Water), drinks: true, ..PLAIN } },
+        Smith | Lamplighter | Watcher => const { &Anatomy { organs: &[EYES, LEGS], bleeds: Some(Stuff::Blood), ..PLAIN } },
         _ => const { &PLAIN },
     }
 }

@@ -23,6 +23,8 @@ pub mod lab;
 pub mod land;
 pub mod learn;
 pub mod lost;
+pub mod folk;
+pub mod home;
 pub mod made;
 pub mod minds;
 mod mobs;

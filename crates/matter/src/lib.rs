@@ -11,6 +11,7 @@ pub mod beings;
 pub mod bosses;
 pub mod delvers;
 pub mod doors;
+pub mod folk;
 pub mod foes;
 mod grain;
 pub mod guns;
@@ -147,6 +148,9 @@ figures! {
 
     /// What grows in the walls: see `gem_core::secrets`.
     OreIron OreGold OreCrystal
+
+    /// The few who live above: see `folk`.
+    Smith Lamplighter Watcher
 }
 impl Figure {
     /// The `n`th look after this one: `Figure::Bones0.look(2)`, `Figure::DoorTimber.look(biome)`.
@@ -171,6 +175,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
     m.clear(match f {
         Warden | Bonehand | Ironhand | Cutpurse | Harrier | Keeper | Reaper | Crown | Husk | Rat | Louse | Stoat | Toad | Moth | Bat | Wisp | Shopkeeper | Vagrant | Robber | Ratcatcher | Courier | Pilgrim | DartBolt | ArenaArm | ArmLantern | ArmSword | ArmSpear | ArmAxe | ArmPistol | ArmBlunderbuss | ArmShove => R::ID,
         Golem | Clockwork | Slime | Gob => R::ID,
+        Smith | Lamplighter | Watcher => R::ID,
         // Built facing y.
         _ => yaw(-std::f32::consts::FRAC_PI_2),
     });
@@ -202,6 +207,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         ArmLantern | ArmSword | ArmSpear | ArmAxe | ArmPistol | ArmBlunderbuss | ArmShove => { m.within(hands::place(f), R::ID, |m| hands::build(m, f, act, t)); }
         Forge | Anvil | Tub | Cask | Cauldron | Sac => works::build(m, f, act, t),
         OreIron | OreGold | OreCrystal => ores::build(m, f),
+        Smith | Lamplighter | Watcher => folk::build(m, f, act, t),
         Sluice | Post | Lamp | Cleat | Boards => holds::build(m, f, act, t),
         _ => props::build(m, f, act, t),
     }
@@ -241,6 +247,10 @@ pub fn span(f: Figure, act: Act) -> (f32, bool) {
         (Idle, Clockwork) => (4., true),
         (Idle, Golem) => (2.4, true),
         (Idle, Slime) => (1.6, true),
+        (Idle | Down | Sleep, Smith | Lamplighter | Watcher) => (3.2, true),
+        (Walk, Smith | Lamplighter | Watcher) => (0.95, true),
+        (Kneel, Smith) => (1.3, true),
+        (Kneel, Lamplighter | Watcher) => (3., true),
         (Attack, ArmPistol | ArmBlunderbuss) => (0.35, false),
         (Open, ArmPistol | ArmBlunderbuss) => (1.2, false),
         (Cast, ArmLantern) => (0.3, false),

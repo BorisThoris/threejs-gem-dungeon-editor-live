@@ -28,7 +28,7 @@ pub struct Game {
     pub alpha: f32, pub view: View, /// Plays by itself when set.
     pub bot: Option<Bot>,
     store: Store, saved: String, pub(crate) time: f32, owed: f32, held: f32, pending: Input, counted: i32, over: bool, /// A run begins in the yard above and not on the first floor. Off until the place above is worth finding.
-    pub hub: bool, dives: u32, pub(crate) lab: bool, /// The inspector, and everything of the lab's.
+    pub hub: bool, home: gem_core::home::Home, dives: u32, pub(crate) lab: bool, /// The inspector, and everything of the lab's.
     pub tools: Tools,
 }
 
@@ -44,7 +44,7 @@ impl Game {
         let saved = if World::resume(&saved).is_some() { saved } else { String::new() };
         Game {
             world: None, ui: Ui::new(atlas), out: UiFrame::default(), settings, records: Records::from_text(&store.get("records")), paused: false, events: vec![], asks: vec![], alpha: 1., view: View::default(), bot: None,
-            store, saved, time: 0., owed: 0., held: 0., pending: Input::default(), counted: 0, over: false, hub: false, dives: 0, lab: false, tools: Tools::default(),
+            home: gem_core::home::Home::from_text(&store.get("above")), store, saved, time: 0., owed: 0., held: 0., pending: Input::default(), counted: 0, over: false, hub: false, dives: 0, lab: false, tools: Tools::default(),
         }
     }
 
@@ -58,7 +58,7 @@ impl Game {
         if !self.hub { self.records.runs += 1; }
         self.records.last_delver = Some(delver);
         self.store.put("records", &self.records.to_text());
-        self.enter(if self.hub { World::above_with(seed, delver, self.records.open) } else { World::new(seed, delver) });
+        self.enter(if self.hub { World::above_as(seed, delver, self.records.open, self.home.clone()) } else { World::new(seed, delver) });
     }
     fn enter(&mut self, w: World) {
         self.tools.rest();
@@ -170,6 +170,7 @@ impl Game {
             self.records.open |= w.ways.open;
             self.store.put("records", &self.records.to_text());
         }
+        if !self.lab && w.ways.above && w.home != self.home { self.home = w.home.clone(); self.store.put("above", &self.home.to_text()); }
         let ended = !self.lab && matches!(w.phase, Phase::Won | Phase::Lost);
         if ended && !self.over {
             for d in self.records.finish(w, self.counted) { self.asks.push(Ask::Deed(d)); self.ui.say(&format!("Deed done: {}", d.info().0)); }
@@ -185,7 +186,7 @@ impl Game {
             // The lab only ever leads back to itself, or out.
             (Action::Start { .. }, Some(_)) if self.lab => self.again(),
             (Action::Start { delver, seed }, _) => self.start(delver, seed),
-            (Action::Resume, _) => if let Some(w) = World::resume(&self.saved) { self.lab = false; self.enter(w); },
+            (Action::Resume, _) => if let Some(mut w) = World::resume(&self.saved) { self.lab = false; w.home = self.home.clone(); self.enter(w); },
             (Action::Pause(on), _) => self.paused = on,
             (Action::Quit, _) => {
                 // Walking away from a run in progress ends it; the summary screen has already done so.
@@ -198,7 +199,7 @@ impl Game {
             }
             (Action::Exit, _) => self.asks.push(Ask::Exit),
             (Action::SettingsChanged, _) => { crate::keys::fill(&mut self.settings.keys); self.store.put("settings", &settings_text(&self.settings)); self.asks.push(Ask::Settings); }
-            (Action::ClearRecords, _) => { self.records = Records::default(); self.store.put("records", ""); }
+            (Action::ClearRecords, _) => { self.records = Records::default(); self.store.put("records", ""); self.home = Default::default(); self.store.put("above", ""); if let Some(w) = &mut self.world { w.home = Default::default(); } }
             // The lab leaves no trace, not even of having been told.
             (Action::Told(line), _) => if !self.lab { self.records.learnt.told.push(line); self.store.put("records", &self.records.to_text()); },
             (Action::Sound(n), _) => self.asks.push(Ask::Sound(n)),
@@ -221,7 +222,7 @@ impl Game {
 fn assist(w: &World, yaw: f32) -> f32 {
     let p = &w.player;
     let turn = |x: f32, y: f32| ((y - p.y).atan2(x - p.x) - yaw + 3. * std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
-    w.mobs.iter().filter(|m| m.fightable() && m.kind != MobKind::Keeper && (m.x - p.x).hypot(m.y - p.y) < 12.).map(|m| turn(m.x, m.y)).filter(|a| a.abs() < 0.12).min_by(|a, b| a.abs().total_cmp(&b.abs())).unwrap_or(0.)
+    w.mobs.iter().filter(|m| m.fightable() && m.kind != MobKind::Keeper && !gem_core::folk::is(m.kind) && (m.x - p.x).hypot(m.y - p.y) < 12.).map(|m| turn(m.x, m.y)).filter(|a| a.abs() < 0.12).min_by(|a, b| a.abs().total_cmp(&b.abs())).unwrap_or(0.)
 }
 
 fn settings_text(s: &Settings) -> String {

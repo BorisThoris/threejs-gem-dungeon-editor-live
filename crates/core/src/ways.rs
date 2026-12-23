@@ -138,9 +138,12 @@ impl World {
         if self.ways.dives > 0 {
             let seed = self.seed.wrapping_mul(1664525).wrapping_add(1013904223 + self.ways.dives);
             let fresh = World::arriving(seed, self.delver, blank(0, 0, 1, 1, vec![]));
-            (self.seed, self.cycle, self.stats, self.player, self.lore) = (seed, 0, fresh.stats, fresh.player, fresh.lore);
+            (self.seed, self.cycle, self.stats, self.lore) = (seed, 0, fresh.stats, fresh.lore);
             self.sim.lore_seed = seed;
         }
+        // The first time too: nothing from above goes along (`docs/ETHER.md` §9).
+        self.player = World::arriving(self.seed, self.delver, blank(0, 0, 1, 1, vec![])).player;
+        self.home_left();
         (self.ways.by, self.ways.dives) = (by as u8, self.ways.dives + 1);
         self.emit(Ev::Descend, self.player.x, self.player.y, 0.);
         self.enter(DEEP[by]);
@@ -148,6 +151,7 @@ impl World {
     }
     /// Up into the open, by the stair with this number.
     pub(crate) fn go_up(&mut self, n: i32) {
+        self.home_hears(crate::home::Fate::Back);
         self.ways.by = (n - UP).clamp(0, WAYS.len() as i32 - 1) as u8;
         self.emit(Ev::Descend, self.player.x, self.player.y, self.depth as f32);
         self.enter(0);

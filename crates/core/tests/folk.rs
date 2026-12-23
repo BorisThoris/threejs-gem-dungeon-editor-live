@@ -1,0 +1,166 @@
+//! Those who live above: that they have somewhere to be at every hour and get there, that they deal in stuffs, that they can be
+//! hurt and not lost, and that what they remember is written down and read back.
+
+use gem_core::folk::{Does, PEOPLE};
+use gem_core::home::{Fate, Home, Last, Regard};
+use gem_core::map::*;
+use gem_core::*;
+use gem_matter::Stuff;
+
+fn above() -> World { let mut w = World::above(7, Delver::ALL[0]); w.events.clear(); w }
+fn of(w: &World, k: MobKind) -> &Mob { w.mobs.iter().find(|m| m.kind == k).unwrap_or_else(|| panic!("no {k:?}")) }
+/// In front of somebody, looking at them.
+fn before(w: &mut World, k: MobKind) {
+    let (x, y, face) = { let m = of(w, k); (m.x, m.y, m.face) };
+    let at = (0..16).map(|i| face + i as f32 * 0.4).map(|a| (x + a.cos() * 1.1, y + a.sin() * 1.1)).find(|p| { let i = w.floor.idx(p.0, p.1); w.floor.tiles[i].open() && w.floor.flags[i] & SOLID == 0 }).expect("room to stand");
+    let p = &mut w.player;
+    (p.x, p.y, p.px, p.py, p.face) = (at.0, at.1, at.0, at.1, (y - at.1).atan2(x - at.0));
+}
+fn idle(w: &mut World, n: usize) { for _ in 0..n { let aim = Some(w.player.face); w.step(&Input { aim, ..Default::default() }); } }
+fn ask(w: &mut World) -> String { let aim = Some(w.player.face); idle(w, 2); w.step(&Input { aim, use_: true, ..Default::default() }); w.notice.clone() }
+
+#[test]
+fn everybody_has_somewhere_to_be_at_every_hour() {
+    let f = Floor::land(land::LAND);
+    for p in &PEOPLE {
+        // Whoever has been let out of the yard can get from each of their places to the next.
+        let mut open = f.clone();
+        for c in land::CRACKED { let i = (c.1 * f.w + c.0) as usize; open.flags[i] = 0; open.tiles[i] = Tile::Floor; }
+        for t in p.day {
+            let i = f.idx(t.at.0, t.at.1);
+            assert!(f.tiles[i].open() && f.flags[i] & SOLID == 0, "{} stands in something at {:?}", p.name, t.at);
+            let d = f.steps(p.day[0].at);
+            assert!(d[i] < u16::MAX, "{} cannot get to {:?} with every way out of the yard shut", p.name, t.at);
+        }
+        for h in 0..48 { p.at(h as f32 / 2.); }
+        assert!(p.day.iter().any(|t| t.does == Does::Sleeps), "{} never sleeps", p.name);
+    }
+    assert_eq!(PEOPLE[0].at(2.).does, Does::Sleeps);
+    let keys: Vec<_> = PEOPLE.iter().map(|p| p.key).collect();
+    // These are in people's saves.
+    assert_eq!(keys, ["smith", "lamplighter", "watcher"]);
+}
+
+#[test]
+fn they_walk_to_where_the_hour_has_them() {
+    let mut w = above();
+    let hour = w.hour();
+    for p in &PEOPLE {
+        let other = p.day.iter().max_by(|a, b| { let d = |t: &folk::Turn| { let n = p.at(hour).at; (t.at.0 - n.0).hypot(t.at.1 - n.1) }; d(a).total_cmp(&d(b)) }).unwrap();
+        let m = w.mobs.iter_mut().find(|m| m.kind == p.kind).unwrap();
+        (m.x, m.y) = other.at;
+    }
+    idle(&mut w, 60 * 90);
+    for p in &PEOPLE {
+        let (m, t) = (of(&w, p.kind), p.at(hour));
+        assert!((m.x - t.at.0).hypot(m.y - t.at.1) < 0.6, "{} is at {},{} and not at {:?}", p.name, m.x, m.y, t.at);
+        assert!(t.does != Does::Works || m.mode == Mode::Kneel, "{} does {:?}", p.name, m.mode);
+    }
+    assert!(w.stats.kills == 0 && w.stats.lives_lost == 0);
+}
+
+#[test]
+fn iron_goes_back_on_the_edge_as_iron() {
+    let mut w = above();
+    w.player.gear.dull[0] = 0.5;
+    before(&mut w, MobKind::Smith);
+    assert!(ask(&mut w).contains("Orra"), "{}", w.notice);
+    assert!(w.home.folk[0].met);
+    ask(&mut w);
+    assert!(w.player.gear.dull[0] == 0.5 && w.notice.contains("60 grains of iron"), "for nothing: {}", w.notice);
+    w.lab_store(Stuff::Iron, 100);
+    ask(&mut w);
+    assert_eq!((w.player.gear.dull[0], w.player.craft.store.of(Stuff::Iron)), (0., 40), "{}", w.notice);
+    assert!(w.home.folk[0].dealt);
+    let again = World::resume(w.checkpoint()).unwrap();
+    assert_eq!((again.player.gear.dull[0], again.player.craft.store.of(Stuff::Iron)), (0., 40), "paid for and not had, or had and not paid for");
+}
+
+#[test]
+fn whoever_is_struck_is_hurt_and_never_lost() {
+    let mut w = above();
+    before(&mut w, MobKind::Smith);
+    for k in 0..60 * 20 { let aim = Some({ let m = of(&w, MobKind::Smith); (m.y - w.player.y).atan2(m.x - w.player.x) }); if k % 120 == 0 { before(&mut w, MobKind::Smith); } w.step(&Input { attack: k % 10 == 0, aim, ..Default::default() }); }
+    let m = of(&w, MobKind::Smith);
+    assert!(m.mode == Mode::Down && !m.gone && w.stats.kills == 0, "{:?}", m.mode);
+    assert_eq!(w.home.folk[0].sore, tuning::folk::SORE_MOST);
+    assert_eq!(w.home.folk[2].sore, 0, "seen through a wall");
+    let mut w = World::above_as(8, Delver::ALL[0], 0, Home::from_text(&w.home.to_text()));
+    assert_eq!(of(&w, MobKind::Smith).body.left, 0, "a new body has not been touched");
+    w.home.folk[0].met = true;
+    before(&mut w, MobKind::Smith);
+    idle(&mut w, 2);
+    assert!(w.prompt.as_ref().is_some_and(|p| !p.ok), "{:?}", w.prompt);
+}
+
+/// Goes down by the front stair.
+fn dive(w: &mut World) {
+    let t = w.floor.things.iter().find(|t| t.kind == ThingKind::Stairs && t.n == 0).unwrap().clone();
+    let p = &mut w.player;
+    (p.x, p.y, p.face) = (t.x, t.y + 1.2, -std::f32::consts::FRAC_PI_2);
+    for n in 0..240 { let aim = Some(-std::f32::consts::FRAC_PI_2); w.step(&Input { aim, use_: n % 6 == 3, ..Default::default() }); if w.depth == 1 { return; } }
+    panic!("still above: {:?}", w.prompt);
+}
+
+/// The rule of `docs/ETHER.md` §9 as it stands: nothing from above makes a dive easier, the first or any other.
+#[test]
+fn everybody_goes_down_with_what_they_always_had() {
+    let mut w = above();
+    w.lab_store(Stuff::Iron, 300);
+    w.player.oil = 100.;
+    w.player.gear.dull[0] = 0.7;
+    w.home.folk[0].sore = 2;
+    dive(&mut w);
+    let new = World::new(7, Delver::ALL[0]);
+    assert_eq!((w.player.oil, w.player.gems, w.player.gear.dull, &w.player.items, w.player.craft.store.of(Stuff::Iron)), (new.player.oil, new.player.gems, new.player.gear.dull, &new.player.items, 0));
+    assert_eq!(w.home.folk[0].sore, 1, "it wears off by the dive");
+}
+
+#[test]
+fn the_last_dive_is_spoken_of_once() {
+    let mut w = above();
+    w.home.folk[0].met = true;
+    w.home.last = Some(Last { fate: Fate::Lost, depth: 2, who: Delver::ALL[1] });
+    before(&mut w, MobKind::Smith);
+    assert!(ask(&mut w).contains("second floor"), "{}", w.notice);
+    assert!(!ask(&mut w).contains("second floor"), "{}", w.notice);
+}
+
+#[test]
+fn a_death_below_is_heard_of_above() {
+    let mut w = above();
+    dive(&mut w);
+    w.player.lives = 1;
+    for _ in 0..60 * 6 { w.step(&Input::default()); }
+    for _ in 0..60 * 60 { if w.phase != Phase::Play { break; } w.player.lives = 1; let (x, y) = (w.player.x, w.player.y); w.lab_light(x, y); w.step(&Input::default()); }
+    assert_eq!(w.phase, Phase::Lost);
+    assert_eq!(w.home.last, Some(Last { fate: Fate::Lost, depth: 1, who: Delver::ALL[0] }));
+    // Where there is no above nobody hears of anything.
+    assert_eq!(World::new(3, Delver::ALL[0]).home, Home::default());
+}
+
+#[test]
+fn what_is_remembered_is_read_back() {
+    let mut h = Home::default();
+    assert_eq!(h.to_text(), "above1");
+    h.folk[1] = Regard { met: true, told: false, dealt: true, sore: 2 };
+    h.folk[2] = Regard { met: true, told: true, dealt: false, sore: 0 };
+    h.last = Some(Last { fate: Fate::Back, depth: 1, who: Delver::ALL[3] });
+    assert_eq!(h.to_text(), "above1 folk=lamplighter:5:2,watcher:3:0 last=back:1:3");
+    assert_eq!(Home::from_text(&h.to_text()), h);
+}
+
+/// Saves from before there was an above, from another version, and from nobody at all.
+#[test]
+fn old_saves_and_strange_ones_load() {
+    for s in ["", "  ", "above2 folk=smith:1:1", "rubbish", "above1 folk= last=", "above1 folk=smith,smith:x:1,nobody:1:1,:: last=lost:x:0", "above1 last=lost:1:99", "above1 =,= x"] { assert_eq!(Home::from_text(s), Home::default(), "{s:?}"); }
+    let h = Home::from_text("above1 later=thing folk=dragon:7:9,smith:255:900 last=out:77:0");
+    assert_eq!((h.folk[0], h.last.unwrap().depth), (Regard { met: true, told: true, dealt: true, sore: tuning::folk::SORE_MOST }, tuning::FLOORS + 1));
+    // A run and records as the game before the surface wrote them, to the letter.
+    let run = include_str!("saves/run-before-above.txt");
+    let w = World::resume(run).expect("an old run loads");
+    assert!(w.depth == 2 && !w.ways.above && w.home == Home::default() && w.mobs.iter().all(|m| !folk::is(m.kind)));
+    assert_eq!(w.checkpoint(), run.trim(), "and is written as it was");
+    let old = Records::from_text(include_str!("saves/records-before-above.txt"));
+    assert_eq!((old.runs, old.escapes, old.open), (12, 3, 0));
+}
