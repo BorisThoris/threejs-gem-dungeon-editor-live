@@ -122,3 +122,24 @@ fn the_mood_of_the_floor_reads_over_a_white_wall() {
         }
     } } } }
 }
+
+/// Whoever has no sound reads how often the Warden has knocked, on one line that counts along.
+#[test]
+fn the_wardens_count_can_be_read() {
+    let (atlas, _) = stage::atlas();
+    for (w, h) in SIZES {
+        let mut sc = scene("hud");
+        sc.settings.captions = true;
+        let mut ui = Ui::new(&atlas);
+        let mut out = UiFrame::default();
+        for n in 1..=12 {
+            let world = sc.world.as_ref().unwrap();
+            ui.events(world, &[Event { kind: Ev::Knock, x: world.player.x + 30., y: world.player.y, n: n as f32, cells: 12, mob: Some(map::MobKind::Warden), ..Default::default() }]);
+            ui.log = Log::default();
+            ui.frame(&Ctx { dt: 0.42, ..ctx(&sc, w, h) }, &mut sc.settings.clone(), &mut out);
+            let lines: Vec<&str> = ui.log.lines.iter().map(|l| l.2.as_str()).filter(|l| l.starts_with("a knock on iron")).collect();
+            assert_eq!(lines, [format!("a knock on iron: {n}")], "{w}x{h}");
+        }
+        assert!(faults("knocks", w, h, &ui.log, &out).is_empty(), "{:?}", faults("knocks", w, h, &ui.log, &out));
+    }
+}

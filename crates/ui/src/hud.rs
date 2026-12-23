@@ -11,8 +11,9 @@ use crate::*;
 use gem_core::map::MobKind;
 use gem_core::tuning::{self, ALARM_MAX};
 use gem_core::{Charge, Ev, Event, Mode};
+use std::borrow::Cow;
 
-struct Caption { ev: Ev, text: &'static str, x: f32, y: f32, t: f32 }
+struct Caption { ev: Ev, text: Cow<'static, str>, x: f32, y: f32, t: f32 }
 
 pub struct Hud {
     captions: Vec<Caption>, pub clock: f32,
@@ -44,6 +45,7 @@ fn caption(e: Ev) -> Option<(&'static str, f32)> {
         BarHit => ("planks splintering", 40.), GrateDrop => ("a grate slams", 30.), GrateLift => ("a grate lifts", 14.), BombTick => ("a fuse, hissing", 14.), Boom => ("an explosion", 99.), DoorFall => ("a door falling in", 20.), WallFall | RoofFall => ("stone coming down", 24.), PillarGives => ("stone groaning overhead", 16.), Echo => ("a clatter, far off", 99.),
         SnareSprung => ("a wire snaps tight", 40.), BossStrike => ("the floor is struck", 99.), CrownLoses => ("a great plate, falling", 99.), CrownReels => ("something huge, dragging stone", 99.), HeatUp => ("the whole floor shifts", 99.), HuskRise => ("something wet stands up", 16.), Knit => ("a wound closing", 8.), Ignite => ("fire taking hold", 14.), Freeze => ("water, creaking", 8.), IceBreaks => ("ice breaking", 12.), Pull => ("the Warden, breathing in", 6.),
         Groan => ("something creaks, giving way", 8.),
+        Knock => ("a knock on iron", 99.),
         Tread => ("footsteps, after you", 9.),
         Swell => ("something stretching", 6.), Burst => ("a soft burst", 12.),
         Grind => ("stone, going over stone", 14.), Ratchet => ("clockwork, ticking", 12.), Slosh => ("something wet, dragging itself", 9.),
@@ -61,10 +63,12 @@ impl Hud {
             match e.kind { Ev::Hurt => (self.hurt, self.hurt_at) = (0., (e.x, e.y)), Ev::Hit => self.hit = 0., Ev::Kill => self.kill = 0., _ => {} }
             let Some((text, far)) = caption(e.kind).or((e.kind == Ev::Shift && e.n > 0.5).then_some(("something loose inside", 6.))) else { continue };
             if (e.x - w.player.x).hypot(e.y - w.player.y) > far { continue; }
+            // The Warden's count is counted along.
+            let text = if e.kind == Ev::Knock { Cow::Owned(format!("{text}: {}", e.n as u32)) } else { Cow::Borrowed(text) };
             // Whoever minds its own business may walk about.
             if e.kind == Ev::Tread && !w.mobs.iter().any(|m| m.id as u64 == e.cells && m.mode == gem_core::Mode::Chase) { continue; }
             // The same sound again only moves its line.
-            if let Some(c) = self.captions.iter_mut().find(|c| c.ev == e.kind) { (c.x, c.y, c.t) = (e.x, e.y, c.t.min(0.3)); continue; }
+            if let Some(c) = self.captions.iter_mut().find(|c| c.ev == e.kind) { (c.x, c.y, c.t, c.text) = (e.x, e.y, c.t.min(0.3), text); continue; }
             if self.captions.len() >= 4 { self.captions.remove(0); }
             self.captions.push(Caption { ev: e.kind, text, x: e.x, y: e.y, t: 0. });
         }
@@ -322,13 +326,13 @@ impl Ui {
             c.t += dt;
             pen.alpha = ease(c.t / 0.15) * (1. - smooth((c.t - 2.) / 0.5));
             let (dx, dy) = (c.x - w.player.x, c.y - w.player.y);
-            let tw = pen.width(c.text);
+            let tw = pen.width(&c.text);
             pen.nine(Nine::Tag, r(ctx.w - 6. - tw - 20., y, tw + 20., 13.), WHITE);
             // Up is ahead of you, down is behind.
             let a = bearing(ctx, w, c.x, c.y);
             let icon = if dx.hypot(dy) < 1.5 { Icon::Dot } else if a.sin().abs() > a.cos().abs() { if a.sin() > 0. { Icon::ArrowR } else { Icon::ArrowL } } else if a.cos() > 0. { Icon::ArrowU } else { Icon::ArrowD };
             pen.icon_mid(icon, r(ctx.w - 18., y, 11., 13.), WHITE);
-            pen.text(ctx.w - 6. - tw - 16., y + 3., c.text, TEXT, On::Shade);
+            pen.text(ctx.w - 6. - tw - 16., y + 3., &c.text, TEXT, On::Shade);
             pen.alpha = 1.;
             y += 14.;
         }

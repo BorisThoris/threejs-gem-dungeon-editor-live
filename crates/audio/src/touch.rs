@@ -63,6 +63,11 @@ pub fn heard(w: &World, e: &Event) -> Option<f32> {
         Ev::Chip => thing(*Figure::ALL.get(e.n as usize)?, 0.3 + e.cells as f32 / 170.),
         Ev::Smash => thing(*Figure::ALL.get((e.cells as usize).checked_sub(1)?)?, 1.),
         Ev::DoorFall => { let d = w.floor.doors.iter().find(|d| { let c = d.center(); (c.0 - e.x).hypot(c.1 - e.y) < 1. })?; Touch { state: State::Whole, ..thing(gem_core::doors::figure(&w.floor, d), 1.) } }
+        // Its fist on its own breastplate: a big hollow thing of iron, and duller when much of it is gone. Each fifth is harder.
+        Ev::Knock => {
+            let worn = w.mobs.iter().any(|m| Some(m.kind) == e.mob && !m.body.skin.is_empty() && (m.body.left as f32) < 0.6 * m.body.skin.len() as f32);
+            Touch { on: Stuff::Iron, by: Stuff::Iron, state: if worn { State::Cracked } else { State::Hollow }, size: 0.75, force: if (e.n as u32).is_multiple_of(5) { 1. } else { 0.7 }, mail: 0. }
+        }
         // Something let go of has landed.
         Ev::Clang if e.h < 0.1 && e.cells == 0 && e.mob.is_none() => {
             let by = w.lost.iter().find(|l| (l.at.0 - e.x).hypot(l.at.1 - e.y) < 0.3).map_or(Stuff::Iron, |l| l.body.mostly(l.figure));

@@ -56,6 +56,8 @@ pub fn manner(ev: Ev) -> Manner {
         GroundCracks | TrapBreaks | TrapJams | BarsGive | PanMoves => (6, 6., 0.1),
         CrownLoses | CrownReels => (8, 9., 0.4),
         Cry | Click | Clamp => (4, 6., 0.),
+        // It is meant for whoever is at the other end of the floor.
+        Knock => (7, 14., 0.),
         Thunder => (6, 30., 0.2),
         ReaperComes | ReaperStrikes => (8, 9., 0.4),
         SentryAlarm | HarrierCome | HarrierDive | SentrySees | BoneRise => (7, 7., 0.25),
@@ -160,6 +162,7 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
         Step => touch::foot(k, Touch::of(m.n)),
         Tread => touch::foot(k, Touch::of(m.n)),
         WardenStep => touch::foot(k, Touch::of(m.n)),
+        Knock => { let t = Touch::of(m.n); touch::strike(k, t, 0.5 + 0.4 * t.force, 0.); }
         Groan => { let (s, gone) = apart(m.n); touch::groan(k, Stuff::ALL[s as usize % Stuff::ALL.len()], gone); }
         Splash => touch::foot(k, Touch::of(m.n)),
 
