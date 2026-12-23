@@ -159,7 +159,9 @@ pub fn hide(f: &Floor, weak: &[Weak], busy: &[usize]) -> (Vec<Hollow>, Vec<Stowe
                 && hollows.iter().all(|h| (h.seam.0 - a.wall.0).abs().max((h.seam.1 - a.wall.1).abs()) > 2)
                 && lodes.iter().all(|t| (t.x - x).abs().max((t.y - y).abs()) >= SEAMS_APART as f32)
         };
-        let Some(a) = all.iter().find(there) else { continue };
+        // Of those places, where the ground has most of what is in it.
+        let fit: Vec<&Face> = all.iter().filter(there).collect();
+        let Some(a) = f.nature.pick(&mut rng, fit.iter().map(|a| (a.front.0 as f32 + 0.5, a.front.1 as f32 + 0.5)), crate::nature::figure_wants(ore.figure()), crate::tuning::nature::SEAMED).map(|i| fit[i]) else { continue };
         let (dx, dy) = (a.out.0 as f32, a.out.1 as f32);
         lodes.push(Thing { id: 0, kind: ThingKind::Ore, x: a.wall.0 as f32 + 0.5 + dx * 0.52, y: a.wall.1 as f32 + 0.5 + dy * 0.52, room: a.room, solid: false, on: false, state: 0, t: 0., n: ore as i32, v: 0, goods: Goods::None, puzzle: Puzzle::None, gone: false, face: dy.atan2(dx) });
     }

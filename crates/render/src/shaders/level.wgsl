@@ -70,16 +70,28 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
         if (abs(more) < 0.02) { seam = 0.62; }
     }
     var color = vec3f(0.0); var aux = vec4f(0.0);
-    for (var k = 0; k < s.looks; k++) {
+    let wild = m.meta_.w > 127u;
+    for (var k = 0; k < select(s.looks, 0, wild); k++) {
         let q = uv + s.along / size * ((f32(k) + 0.5) / f32(s.looks) - 0.5);
         if (wall) { color += textureSampleGrad(wall_color, chunky, q, layer, gx, gy).rgb; aux += textureSampleGrad(wall_aux, chunky, q, layer, gx, gy); }
         else { color += textureSampleGrad(flat_color, chunky, q, layer, gx, gy).rgb; aux += textureSampleGrad(flat_aux, chunky, q, layer, gx, gy); }
     }
+    if (wild) { aux = vec4f(0.5, 0.5, 0.0, 0.0); let k = f32(s.looks) ; color = earth(m, wall, vec2f(dot(m.at, side), m.at.z), kind == 1u) * k; aux *= k; }
     color *= seam / f32(s.looks); aux /= f32(s.looks);
     var t = vec3f(aux.rg * 2.0 - 1.0, 0.0);
     t.z = sqrt(max(1.0 - dot(t.xy, t.xy), 0.0));
     var n = normalize(side * t.x + top * t.y + out_ * t.z);
     var glow = aux.a; var gloss = 0.06;
+    if (wild) {
+        gloss = 0.0;
+        // A hillside takes the light as one, however it is cut.
+        if (kind == 1u) { let q = floor(m.at.xy * 3.0); n = normalize(vec3f(hash(q) - 0.5, hash(q + 9.0) - 0.5, -1.2)); }
+        else if (!wall) { let b = u32(m.base); n = normalize(vec3f((f32(b / 128u) - 64.0) / 63.0, (f32(b % 128u) - 64.0) / 63.0, 1.0)); }
+        else {
+            if (m.size.y < 0.35) { n = normalize(out_ * 0.25 + vec3f(0.0, 0.0, 1.0)); }
+            else { let q = floor(vec2f(dot(m.at, side), m.at.z) * vec2f(3.0, 4.0)); n = normalize(out_ + side * (hash(q) - 0.5) * 0.7 + top * (hash(q + 9.0) - 0.4) * 0.7); }
+        }
+    }
 
     // Big soft patches of wear, so an eight-tile pattern never reads as one.
     color *= 0.82 + 0.36 * noise(select(m.at.xy, vec2f(dot(m.at, side), m.at.z), wall) * 0.6 + 7.0);
@@ -96,7 +108,7 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
         if ((by & 10u) == 0u && (by & 128u) != 0u) { ao *= nook(max(r, d), 0.6); }
     } else {
         // Damp climbs from the floor.
-        color *= mix(0.72, 1.0, smoothstep(0.0, 0.7, d));
+        if (!wild) { color *= mix(0.72, 1.0, smoothstep(0.0, 0.7, d)); }
         let k = broken(m.at, out_, color, n);
         color = k.color; n = k.n; glow *= k.whole; gloss *= k.whole;
     }
@@ -378,4 +390,47 @@ fn lying(at: vec2f, water: bool, floor_: vec3f, ao: f32) -> Lying {
         o.glow = max(o.glow, max(thread, 0.16) * charge);
     }
     return o;
+}
+
+/// Open country, by its sort (`Soil` in `land.rs`), in the same big pixels as everything else. Where two sorts meet they run
+/// into each other raggedly. `up`: where it is on a face.
+fn earth(m: Mid, face: bool, up: vec2f, over: bool) -> vec3f {
+    // A step in the ground is ground, and not the side of anything.
+    let wall = face && m.size.y >= 0.35;
+    let own = m.meta_.w & 7u;
+    let near = vec4u(m.meta_.y & 7u, (m.meta_.y >> 3u) & 7u, (m.meta_.y >> 6u) | (((m.meta_.w >> 3u) & 1u) << 2u), (m.meta_.w >> 4u) & 7u);
+    let at = select(m.at.xy, up, wall);
+    let p = floor(at * 16.0);
+    var kind = own;
+    if (!face && !over) {
+        // Whose ground a point has is asked a little way off, and never twice the same way: so the border wanders.
+        let off = vec2f(noise(p * 0.11), noise(p * 0.11 + 40.0)) - 0.5 + 0.35 * (vec2f(noise(p * 0.35 + 9.0), noise(p * 0.35 + 70.0)) - 0.5) + 0.2 * (vec2f(hash(p), hash(p + 50.0)) - 0.5);
+        let q = (floor(m.uv * 16.0) + 0.5) / 16.0 + off * 1.1;
+        let d = vec4f(-q.x, q.x - 1.0, -q.y, q.y - 1.0);
+        let most = max(max(d.x, d.y), max(d.z, d.w));
+        if (most > 0.0) { if (d.x == most) { kind = near.x; } else if (d.y == most) { kind = near.y; } else if (d.z == most) { kind = near.z; } else { kind = near.w; } }
+    }
+    // Too far to tell one pixel from the next, it goes even, or it would crawl.
+    let sharp = 1.0 - smoothstep(9.0, 26.0, distance(m.at, g.eye.xyz));
+    let fine = mix(0.5, hash(p), sharp);
+    let blot = noise(p * 0.12); let broad = noise(at * 0.17 + 5.0);
+    let tone = clamp(blot * 0.6 + fine * 0.45 - 0.02, 0.0, 1.0);
+    let k = floor(tone * 5.0) / 4.0;
+    switch kind {
+        case 1u: { // Meadow: green in the hollows, gold where it is dry.
+            let gold = floor(clamp((broad - 0.42) * 3.0 + (fine - 0.5) * 0.5, 0.0, 1.0) * 4.0) / 4.0;
+            return mix(mix(vec3f(0.035, 0.07, 0.022), vec3f(0.115, 0.165, 0.05), k), mix(vec3f(0.1, 0.092, 0.032), vec3f(0.27, 0.225, 0.09), k), gold);
+        }
+        case 2u: { return mix(mix(vec3f(0.02, 0.04, 0.014), vec3f(0.07, 0.115, 0.03), k), mix(vec3f(0.05, 0.03, 0.014), vec3f(0.15, 0.085, 0.032), k), floor(clamp((broad - 0.35) * 2.6, 0.0, 1.0) * 3.0 + fine * 0.8) / 3.8); }
+        case 3u: { return mix(vec3f(0.23, 0.17, 0.09), vec3f(0.5, 0.41, 0.25), 0.35 + 0.65 * k * (0.7 + 0.3 * broad)); }
+        case 4u: {
+            // Rock lies in beds, a little out of level, with cracks across them.
+            let bed = select(blot, fract(at.y * 1.7 + 0.35 * noise(at * 0.9)), wall);
+            let crack = step(abs(noise(p * vec2f(0.17, 0.09) + 21.0) - 0.5), 0.035 * sharp);
+            let c = mix(vec3f(0.085, 0.09, 0.105), vec3f(0.27, 0.265, 0.27), floor((bed * 0.55 + tone * 0.5) * 5.0) / 5.0) * mix(1.0, 0.45, crack);
+            return select(mix(c, vec3f(0.07, 0.12, 0.03), step(0.62, broad * 0.75 + fine * 0.3)), c, wall);
+        }
+        case 5u: { return mix(vec3f(0.025, 0.045, 0.025), vec3f(0.11, 0.13, 0.05), k) * (0.75 + 0.5 * broad); }
+        default: { return mix(vec3f(0.12, 0.085, 0.05), vec3f(0.31, 0.235, 0.145), k); }
+    }
 }

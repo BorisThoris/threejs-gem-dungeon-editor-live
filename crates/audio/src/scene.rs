@@ -168,7 +168,8 @@ pub fn listen(w: &World, view: View, ears: &mut Ears, dt: f32) -> Scene {
     let area = here.map_or(14., |r| (r.w * r.h) as f32);
     let mix = f.mix_at(f.idx(p.x, p.y));
     s.biome = mix.main() as u8;
-    s.room = mixed(&mix, area);
+    // Out of doors nothing comes back but a little off the walls and the crags.
+    s.room = if f.under_sky(p.x, p.y) { Room { t60: 0.5, damp: 1800., wet: 0.1 } } else { mixed(&mix, area) };
     s.alarm = w.alarm;
     s.ether = (p.ether / ETHER_MAX).clamp(0., 1.);
     s.live = playing;

@@ -325,7 +325,9 @@ impl World {
                 let busy = |r: &Room| full.contains(&r.id) || f.spawns.iter().any(|s| s.room == r.id && (matches!(s.kind, MobKind::Warden | MobKind::Keeper | MobKind::Sentry) || s.kind == MobKind::Bonehand && f.made_of(r.id).is_some()));
                 let rooms: Vec<&Room> = f.rooms.iter().filter(|r| r.kind == RoomKind::Normal && (d > 1 || r.dist > 1) && n.homes.iter().map(|b| f.site(r.id).blend.share(*b)).sum::<f32>() > AT_HOME && !busy(r)).collect();
                 if rooms.is_empty() { continue; }
-                let r = *rng.pick(&rooms);
+                // Of its homes, where the ground is for what it is made of.
+                let mid = rooms.iter().map(|r| (r.x as f32 + r.w as f32 / 2., r.y as f32 + r.h as f32 / 2.));
+                let r = rooms[f.nature.pick(&mut rng, mid, crate::nature::figure_wants(crate::ether::figure(kind)), crate::tuning::nature::HOMELY).expect("there are some")];
                 let id = r.id;
                 let doors: Vec<(f32, f32)> = f.doors.iter().map(|d| d.center()).collect();
                 let wants = anatomy(crate::ether::figure(kind)).mends;

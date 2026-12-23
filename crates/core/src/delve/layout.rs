@@ -35,8 +35,8 @@ pub fn build(seed: u32, depth: u32, m: Mission, ground: &crate::nature::Ground, 
     }).collect();
     let mut f = blank(seed, depth, w + EDGE, h + EDGE, rooms);
     f.exit_room = m.exit;
-    f.plan = Plan { house: m.house, wings: m.wings.clone(), sites: m.nodes.iter().map(|n| n.site).collect(), tiles: vec![] };
     f.nature = ground.lay(f.w, f.h, &f.rooms);
+    f.plan = Plan { house: m.house, wings: m.wings.clone(), sites: m.nodes.iter().map(|n| n.site).collect(), tiles: vec![] };
     let n = f.tiles.len();
     let mut p = Plot { f, grids, nodes: m.nodes, ways: vec![], way_at: vec![-1; n], near: vec![0; n], best: vec![(0, 0); n * 4], from: vec![0; n * 4], pass: 0 };
     let mut open = vec![];

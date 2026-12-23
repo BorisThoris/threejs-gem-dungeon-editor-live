@@ -3,8 +3,8 @@
 //! back to it. Only a room that asks a price (vault, hoard, arena, secret) may be a dead end.
 
 use crate::map::{Biome, Options, RoomKind};
+use crate::nature::{Ground, biome_wants, blend};
 use crate::place::{House, Site, Wing};
-use crate::nature::{Ground, biome_wants};
 use crate::rng::Rng;
 use crate::tuning::mingle::{MOST, YIELDS};
 use crate::tuning::nature::{BOARDED, BUILT};
@@ -281,6 +281,6 @@ impl Mission {
             if of(most) as f32 <= near.len() as f32 * MOST || tries > 12 { break; }
             yields[most] += YIELDS;
         }
-        for (n, near) in self.nodes.iter_mut().zip(near) { n.biome = palette[near.1]; }
+        for (n, near) in self.nodes.iter_mut().zip(near) { n.biome = palette[near.1]; n.site.blend = blend(ground.cell(n.cx, n.cy), n.biome, &palette); }
     }
 }
