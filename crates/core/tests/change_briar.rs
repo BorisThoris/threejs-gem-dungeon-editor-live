@@ -67,6 +67,24 @@ fn a_root_shows_itself_first_and_strikes_where_you_were() {
     assert!(left.1 == 0, "{left:?}");
 }
 
+/// Whoever stands on the spot has it before their eyes, and what is thrown up is worth nothing to anybody.
+#[test]
+fn a_heaving_floor_reaches_the_eyes_and_pays_nothing() {
+    let go = |place: bool| {
+        let mut w = with();
+        if place { let p = spot(&w); put(&mut w, p); }
+        let had = (all(&w), w.player.craft.store.all().map(|s| s.1 as u32).sum::<u32>());
+        let (mut high, mut before) = (0f32, 0);
+        while w.time < 3. { tread(&mut w, 0.05); let p = (w.player.x, w.player.y); if hurts(&w) == 0 { for g in &w.grains { if far((g.x, g.y), p) < 0.9 { high = high.max(g.h); before += 1; } } } }
+        for _ in 0..40 { w.player.safe_until = f32::MAX; tread(&mut w, 0.5); }
+        assert!((all(&w) - had.0).abs() < 0.5);
+        assert_eq!(w.player.craft.store.all().map(|s| s.1 as u32).sum::<u32>(), had.1);
+        (high, before)
+    };
+    let (on, off) = (go(true), go(false));
+    assert!(on.0 > 0.9 && on.1 > 10 && off.1 == 0, "{on:?} {off:?}");
+}
+
 #[test]
 fn it_holds_a_little_and_never_fast() {
     let gone = |grown: bool| {

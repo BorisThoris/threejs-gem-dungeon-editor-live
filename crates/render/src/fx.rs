@@ -58,7 +58,6 @@ const GEMLIT: Stuff = Stuff { rgb: [120, 240, 255], glow: true, gain: 3., size: 
 const GOLD: Stuff = Stuff { rgb: [255, 210, 110], glow: true, gain: 2.5, size: 1., life: 0.8, fall: -0.3, drag: 2. };
 const ICE: Stuff = Stuff { rgb: [196, 226, 238], glow: false, gain: 1.2, size: 1., life: 0.6, fall: 12., drag: 0.5 };
 const LEAF: Stuff = Stuff { rgb: [84, 120, 50], glow: false, gain: 1., size: 1.5, life: 0.9, fall: 5., drag: 2.4 };
-const CLOD: Stuff = Stuff { rgb: [126, 100, 72], glow: false, gain: 1., size: 1.5, life: 0.9, fall: 12., drag: 0.5 };
 const SPORE: Stuff = Stuff { rgb: [235, 180, 130], glow: false, gain: 1.2, size: 1., life: 1.6, fall: 0.3, drag: 2.6 };
 const WATER: Stuff = Stuff { rgb: [150, 200, 220], glow: false, gain: 1.2, size: 1., life: 0.5, fall: 12., drag: 0.4 };
 const PANE: Stuff = Stuff { rgb: [255, 226, 170], glow: false, gain: 1.6, size: 1., life: 0.8, fall: 12., drag: 0.4 };
@@ -218,19 +217,18 @@ impl Fx {
             Ev::Ratchet if e.n == gem_core::beings::OWN => self.burst(SPARK, 14, x, y, 1.2, 2.4, 1.6),
             Ev::Slosh if e.n != gem_core::beings::TREADS => self.burst(WATER, 14, x, y, 0.3, 2.2, 2.),
             // The floor heaves where a root is about to come up, as far round as it will strike and for as long as there is; and then
-            // it is there. Where it says, though that be underfoot.
+            // it is there. The ring lies where it says, though that be underfoot; whoever stands on it and looks ahead has dust
+            // before their eyes. What is torn up is grains, and in the world.
             Ev::Rustle if e.h == 0. => {
                 use gem_core::tuning::changes::briar::{ROOT_REACH, ROOT_TELL};
-                let (x, y) = (e.x, e.y);
                 if n == gem_core::beings::OWN {
-                    self.ring(x, y, 0.1, ROOT_REACH, ROOT_TELL, [232, 190, 96], 1.1);
-                    for k in 0..26 { let (a, r) = (tau(k, 26), ROOT_REACH * self.span(0.2, 1.)); let up = self.span(1.6, 4.4); self.burst(if k % 3 == 0 { LEAF } else { CLOD }, 1, x + a.cos() * r, y + a.sin() * r, 0.03, 0.25, up); }
-                    for _ in 0..4 { let (a, b) = (self.span(-0.3, 0.3), self.span(-0.3, 0.3)); self.puff(x + a, y + b, 0.08, 4., 6., ROOT_TELL, 0.45, [120, 104, 84], 0.25); }
+                    self.ring(e.x, e.y, 0.1, ROOT_REACH, ROOT_TELL, [255, 196, 84], 2.);
+                    self.ring(e.x, e.y, ROOT_REACH * 0.9, ROOT_REACH, ROOT_TELL, [255, 170, 70], 1.6);
+                    if own { self.shake(0.35); }
+                    for _ in 0..7 { let (a, b, h) = (self.span(-0.4, 0.4), self.span(-0.4, 0.4), self.span(0.1, 0.8)); self.puff(x + a, y + b, h, 5., 9., ROOT_TELL * 1.3, 0.9, [70, 54, 42], 0.7); }
                 } else {
-                    // A shaft of it, straight up, and what it brought along.
-                    for k in 0..34 { let h = k as f32 * 0.045; let r = 0.12 * (1. - h / 1.6); let (a, b) = (self.span(-r, r), self.span(-r, r)); self.burst(if k % 4 == 0 { LEAF } else { SPLINTER }, 1, x + a, y + b, h, 0.35, 3.2); }
-                    self.burst(CLOD, 20, x, y, 0.05, 2.4, 3.6);
-                    for _ in 0..4 { self.puff(x, y, 0.1, 5., 9., 0.7, 0.5, [120, 104, 84], 0.5); }
+                    // What came up are grains; this is the dust of it.
+                    for _ in 0..4 { self.puff(x, y, 0.3, 6., 10., 0.7, 0.9, [70, 54, 42], 1.); }
                     self.shake(if own { 0.3 } else { 0.1 });
                 }
             }

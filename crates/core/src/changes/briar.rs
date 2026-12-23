@@ -4,7 +4,7 @@
 //! room. Which of those cells it may have at all is settled once, when it takes root: off the doorsteps, and off one way that
 //! joins all the ways out of the room. So whatever grows there afterwards, there is a way past it on which it knows of nobody.
 
-use crate::ether::{Cut, Skin};
+use crate::ether::{Cut, Grain, Skin};
 use crate::map::*;
 use crate::minds::Move;
 use crate::nav::clear;
@@ -155,17 +155,29 @@ impl World {
                     let told = t.told;
                     t.told |= me;
                     self.events.push(Event { kind: crate::beings::nature(kind).map_or(Ev::Rustle, |n| n.voice), x, y, n: crate::beings::OWN, h: 0., cells: 0, mob: Some(kind) });
+                    self.root_heaves(s, (x, y), 30, 0.4);
                     if me && !told { self.say("What grows here has felt you. Keep moving, or get out of it."); }
                 }
             }
             let t = &mut self.mobs[k].wits.turn;
-            if time < t.root_at { continue; }
+            if time < t.root_at { if let Some(at) = t.root { self.root_heaves(s, at, 14, 0.4); } continue; }
             let Some(at) = t.root.take() else { continue };
             t.root_at = time + ROOT_RESTS;
             // Cut off in the meantime, there is nothing to come up.
             let mat = self.briar_mat(&self.mobs[k], s);
             self.mobs[k].wits.turn.mat = mat;
-            if has(&mat, foot, at.0, at.1) { self.root_strikes(kind, at); }
+            if has(&mat, foot, at.0, at.1) { self.root_heaves(s, at, 24, 0.); self.root_strikes(kind, at); }
+        }
+    }
+    /// Torn roots and earth out of the floor, up to the eyes of whoever stands there. `off`: how far from the middle at least.
+    /// They are worth nothing, and nobody can bind them to a blade.
+    fn root_heaves(&mut self, s: Stuff, (x, y): (f32, f32), n: u32, off: f32) {
+        if self.grains.len() > crate::tuning::ether::GRAINS_MAX / 2 { return; }
+        for k in 0..n {
+            let one = |by: u32| ((self.sim.beat.wrapping_mul(31).wrapping_add(k * 7 + by)).wrapping_mul(0x9e37_79b1) >> 16) as f32 / 65536.;
+            let (a, r, up) = ((k as f32 + one(0)) * TAU / n as f32, off + (ROOT_REACH - off) * one(1) * if off > 0. { 1. } else { 0.4 }, HEAVES * (0.7 + 0.3 * one(2)));
+            let rgb = if k % 3 == 0 { s.row().grows.map_or([80, 110, 50], |g| g.rgb) } else { [66, 46, 34].map(|c: u8| c + (24. * one(3)) as u8) };
+            self.free(Grain::dust(x + a.cos() * r, y + a.sin() * r, 0.05, (a.cos() * 0.25, a.sin() * 0.25, up), s, rgb));
         }
     }
     /// Up out of the floor, once. Whoever stands there has it, whoever that is.
