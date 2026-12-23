@@ -97,21 +97,20 @@ fn rooms_stand_open_to_each_other() {
 }
 
 /// Two floors in three are somebody's house: a great room, and wings whose rooms hang together and were for something.
-/// A lantern does not find the end of a great room, so something burns there.
+/// A lantern does not find the end of a great room, so something burns there, whichever way one comes in.
 #[test]
 fn a_great_room_has_a_fire_to_walk_towards() {
-    use gem_core::delve::goal::{GREAT, burns, look};
-    let (mut great, mut lit) = ([0; 3], [0; 3]);
+    use gem_core::delve::goal::{GREAT, ways};
+    let (mut looks, mut lit) = ([0; 3], [0; 3]);
     for k in 0..80 { for d in 1..=FLOORS {
         let f = floor(seed(k), d, Options::default());
-        for r in f.rooms.iter().filter(|r| r.kind == RoomKind::Normal && f.room_at.iter().filter(|x| **x == r.id as i16).count() >= GREAT) {
-            let Some(way) = look(&f, r.id) else { continue };
-            great[d as usize - 1] += 1;
-            lit[d as usize - 1] += burns(&f, r.id, way) as u32;
-        }
+        for r in f.rooms.iter().filter(|r| r.kind == RoomKind::Normal && f.room_at.iter().filter(|x| **x == r.id as i16).count() >= GREAT) { for w in ways(&f, r.id) {
+            looks[d as usize - 1] += 1;
+            lit[d as usize - 1] += w.lit(&f, r.id) as u32;
+        } }
     } }
-    println!("{lit:?} of {great:?} great rooms");
-    for d in 0..3 { assert!(great[d] > 20 && lit[d] * 100 >= great[d] * 95, "{lit:?} of {great:?}"); }
+    println!("{lit:?} of {looks:?} ways into great rooms");
+    for d in 0..3 { assert!(looks[d] > 40 && lit[d] * 100 >= looks[d] * 95, "{lit:?} of {looks:?}"); }
 }
 #[test]
 fn houses_have_wings() {
