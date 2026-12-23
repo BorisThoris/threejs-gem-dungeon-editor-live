@@ -53,9 +53,9 @@ fn nothing_the_way_on_needs_is_hidden() {
         let need = |f: &Floor| f.things.iter().filter(|t| !t.gone && matches!(t.kind, ThingKind::Gem | ThingKind::Key | ThingKind::Chest | ThingKind::Vein | ThingKind::Stairs | ThingKind::Plinth | ThingKind::Nest)).map(|t| (t.kind, t.x as i32, t.y as i32)).collect::<Vec<_>>();
         assert_eq!(need(&w.floor), need(&g), "seed {} depth {}", w.seed, w.depth);
         assert_eq!((w.floor.toll, w.floor.free_gems), (g.toll, g.free_gems));
-        // Whoever could walk somewhere still can, but where a post stands by itself, and nobody can walk into a hollow.
+        // Whoever could walk somewhere still can, but where a post, a coffer or a wonder stands by itself, and nobody can walk into a hollow.
         let (a, b) = (w.floor.reachable(false), g.reachable(false));
-        let post = |i: usize| w.floor.things.iter().any(|t| t.kind == ThingKind::Post && w.floor.idx(t.x, t.y) == i);
+        let post = |i: usize| w.floor.things.iter().any(|t| matches!(t.kind, ThingKind::Post | ThingKind::Coffer | ThingKind::Wonder) && w.floor.idx(t.x, t.y) == i);
         for i in 0..a.len() { assert!(a[i] || !b[i] || post(i), "seed {} depth {}: shut in", w.seed, w.depth); }
         for h in &w.secrets.hollows { for c in &h.cells { assert!(!w.floor.tile(c.0 as f32 + 0.5, c.1 as f32 + 0.5).open()); } }
     }
@@ -279,11 +279,15 @@ fn ore_gives_what_it_holds_once_and_by_how_it_was_dug() {
                 _ => { if how == "ball" { w.equip(Weapon::Pistol); wait(&mut w, 1.); } while !w.floor.things[i].gone && n < 90 { w.player.charges = 5; press(&mut w, Input { attack: true, ..Default::default() }, 1.1); n += 1; } }
             }
             assert!(w.floor.things[i].gone, "{what} by {how}: {n} blows and still there");
-            let e = ether(&w) - lay;
-            println!("{what} by {how}: {n} blows, {e:.2} of {}", t::WORTH[k]);
+            // What is paid for a first try (`fate.rs`) did not come out of the ore.
+            let dug = |w: &World| ether(w) - lay - w.fate.tries() as f32 * tuning::fate::PAYS;
+            let tried = |w: &World| gem_matter::bank::MEETINGS.iter().enumerate().filter(|(i, _)| w.fate.tried >> i & 1 != 0).map(|(_, m)| (m.0, m.1)).collect::<Vec<_>>();
+            let e = dug(&w);
+            println!("{what} by {how}: {n} blows, {e:.2} of {}, tried {:?}", t::WORTH[k], tried(&w));
             got.push(e);
             for _ in 0..5 { hit(&mut w); }
-            assert!(ether(&w) - lay <= e + 0.01, "it gives twice");
+            println!("    and after five more, {:.2}, tried {:?}", dug(&w), tried(&w));
+            assert!(dug(&w) <= e + 0.01, "it gives twice");
         }
         for (g, y) in got.iter().zip([t::BLADE, t::BALL, t::BOMB]) { assert!((g - t::WORTH[k] * y).abs() < 0.35, "{what}: {got:?}"); }
     }

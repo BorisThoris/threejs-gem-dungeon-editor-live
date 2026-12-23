@@ -48,7 +48,12 @@ fn taken<T>(d: &Device, make: impl FnOnce() -> T) -> Option<T> {
     let made = make();
     // Native answers at once; a browser's WebGPU answers later, and there it has been checked against the same rules.
     let mut wait = std::pin::pin!(scope.pop());
-    if let Some(Some(e)) = gem_matter::slow::poll(wait.as_mut()) { eprintln!("no swarm, motes instead: {e}"); return None; }
+    if let Some(Some(e)) = gem_matter::slow::poll(wait.as_mut()) {
+        #[cfg(feature = "look")]
+        assert!(!crate::fresh::strict(), "the card refuses the swarm: {e}");
+        eprintln!("no swarm, motes instead: {e}");
+        return None;
+    }
     Some(made)
 }
 

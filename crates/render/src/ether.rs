@@ -165,7 +165,7 @@ pub struct Ether {
 
 const DUST: u32 = if cfg!(target_arch = "wasm32") { 500 } else { 1400 };
 
-fn module(d: &Device, k: usize) -> ShaderModule { d.create_shader_module(ShaderModuleDescriptor { label: Some(SHADERS[k].0), source: ShaderSource::Wgsl(SHADERS[k].1.into()) }) }
+fn module(d: &Device, k: usize) -> ShaderModule { d.create_shader_module(ShaderModuleDescriptor { label: Some(SHADERS[k].0), source: ShaderSource::Wgsl(crate::source(SHADERS[k].0, SHADERS[k].1).into()) }) }
 
 impl Ether {
     /// Makes one of the things that could wait. Says whether there was one. Until the swarm is there, motes stand in.
