@@ -166,7 +166,7 @@ impl Scene {
             // No piece has the number 0.
             out.body(LOST, Figure::Fallen, b, s.level.ground_at(x, y), 0., 0., |parts, _| {
                 gem_matter::pose(Figure::Fallen, Act::Idle, 0., parts);
-                for q in parts.iter_mut() { *q = Part { at: V(x, y, h) + turn.go(q.at), turn: turn.then(q.turn) }; }
+                for q in parts.iter_mut() { *q = Part { at: gem_matter::V(x, y, h) + turn.go(q.at), turn: turn.then(q.turn) }; }
             });
         }
         // Nobody has touched these, and what is on them may have shifted all the same.
