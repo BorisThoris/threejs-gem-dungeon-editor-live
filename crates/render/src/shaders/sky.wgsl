@@ -15,27 +15,29 @@ fn outside(p: vec3f) -> vec3f {
 /// How steep the cones are that hold the land, as `CONE` in level.rs has it.
 const CONE: f32 = 0.5;
 /// What gets through the crowns between a point and the light: whole flecks of it, on the picture's own grid, that move with the leaves.
-/// The deeper the leaves it comes through, the fewer. What is within a crown has its own shade already (`tree.rs`).
+/// The deeper the leaves it comes through, the fewer, in one crown or in several. What is within a crown has its own shade already
+/// (`tree.rs`). The loop only adds up, and the flecks are asked for once after it: Direct3D writes a short loop out as often as it runs.
 fn crowns(p: vec3f, to: vec3f) -> f32 {
+    var deep = 0.0; var most = 0.0; var at = vec3f(0.0); var foot = vec2f(0.0);
     for (var i = 0; i < 16; i++) {
         let a = g.crowns[i * 2];
         if (a.w <= 0.0) { break; }
         let b = g.crowns[i * 2 + 1];
         let size = vec3f(a.w, a.w, b.x);
         let o = (p - a.xyz) / size;
-        if (dot(o, o) < 1.0) { continue; }
         let d = to / size;
-        let dd = dot(d, d);
-        let near = -dot(o, d) / dd;
+        let near = -dot(o, d) / dot(d, d);
         let off = o + d * near;
         let in_ = 1.0 - dot(off, off);
-        if (near <= 0.0 || in_ <= 0.0) { continue; }
-        // Where the light goes through the middle of it, seen from where it comes.
-        let at = floor((p + to * near - a.xyz).xy * 16.0) / 16.0 + blows_at(a.xy) * 0.03;
-        let gaps = noise(at * 2.3 + b.y) * 0.62 + noise(at * 6.1 + b.y * 3.0) * 0.38;
-        if (gaps < 0.36 + 0.27 * sqrt(in_)) { return 0.0; }
+        if (dot(o, o) < 1.0 || near <= 0.0 || in_ <= 0.0) { continue; }
+        deep += sqrt(in_);
+        // Where the light goes through the middle of the one that has most of it, seen from where it comes.
+        if (in_ > most) { most = in_; at = vec3f((p + to * near - a.xyz).xy, b.y); foot = a.xy; }
     }
-    return 1.0;
+    if (deep <= 0.0) { return 1.0; }
+    let q = floor(at.xy * 16.0) / 16.0 + blows_at(foot) * 0.03;
+    let gaps = noise(q * 2.3 + at.z) * 0.62 + noise(q * 6.1 + at.z * 3.0) * 0.38;
+    return step(0.36 + 0.27 * min(deep, 1.7), gaps);
 }
 /// Whether the sun gets to a point past stone and roofs: over the tops of what is solid, and not through a roof. Nothing round a tile stands higher than the
 /// cone that opens upwards from it, so a ray that is over its foot has that much way to go before anything could be in it.
