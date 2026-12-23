@@ -58,7 +58,8 @@ pub fn manner(ev: Ev) -> Manner {
         CrownLoses | CrownReels => (8, 9., 0.4),
         Cry | Click | Clamp => (4, 6., 0.),
         // It is meant for whoever is at the other end of the floor.
-        Knock => (7, 14., 0.),
+        // Floors are a hundred steps long by the way round, and at five times this there is nothing left.
+        Knock => (7, 24., 0.),
         Thunder => (6, 30., 0.2),
         ReaperComes | ReaperStrikes => (8, 9., 0.4),
         SentryAlarm | HarrierCome | HarrierDive | SentrySees | BoneRise => (7, 7., 0.25),
