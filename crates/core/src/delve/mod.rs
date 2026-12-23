@@ -43,7 +43,7 @@ pub fn floor(seed: u32, depth: u32, opts: Options) -> Floor {
 pub fn attempt(seed: u32, depth: u32, opts: Options, n: u32) -> Option<Floor> {
     let mut rng = Rng::named(seed, &format!("floor{depth}:{n}"));
     let ground = crate::nature::Ground::of(seed, depth);
-    let m = (0..200).find_map(|_| mission::Mission::draft(seed, depth, opts, &ground, &mut rng))?;
+    let m = (0..200).find_map(|_| mission::Mission::draft(depth, opts, &ground, &mut rng))?;
     let mut p = layout::build(seed, depth, m, &ground, &mut rng)?;
     dress::furnish(&mut p, opts, rng)?;
     relief::sculpt(&mut p, &mut Rng::named(seed, &format!("relief{depth}:{n}")));

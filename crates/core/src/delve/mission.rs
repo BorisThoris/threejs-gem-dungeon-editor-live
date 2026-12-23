@@ -46,7 +46,7 @@ pub fn distances(links: &[Vec<usize>], from: usize) -> Vec<i32> {
 pub fn grid(depth: u32) -> (i32, i32) { match depth { 1 => (4, 4), 2 => (5, 4), _ => (5, 5) } }
 
 impl Mission {
-    pub fn draft(seed: u32, depth: u32, opts: Options, ground: &Ground, rng: &mut Rng) -> Option<Mission> {
+    pub fn draft(depth: u32, opts: Options, ground: &Ground, rng: &mut Rng) -> Option<Mission> {
         let (cols, rows) = grid(depth);
         let mut m = Mission { nodes: vec![], links: vec![], exit: 0, house: House::Delve, wings: vec![], cols, rows };
         let plan = rng.int(0, 9);
@@ -113,7 +113,7 @@ impl Mission {
         if m.nodes[exit].dist < 2 + depth.min(2) as i32 { return None; }
         m.cast(depth, opts, rng)?;
         m.measure();
-        m.settle(seed, depth, ground, rng);
+        m.settle(depth, ground, rng);
         Some(m)
     }
 
@@ -242,7 +242,7 @@ impl Mission {
     }
 
     /// Pressure and stone: how hard each room leans on you, and what it is built of.
-    fn settle(&mut self, seed: u32, depth: u32, ground: &Ground, rng: &mut Rng) {
+    fn settle(&mut self, depth: u32, ground: &Ground, rng: &mut Rng) {
         use RoomKind::*;
         if let Some(l) = self.links.iter().find(|l| l.hidden).copied() { self.nodes[l.b].dist = self.nodes[l.a].dist + 1; }
         let far = self.nodes.iter().map(|n| n.dist).max().unwrap_or(1).max(1) as f32;
@@ -264,8 +264,6 @@ impl Mission {
             let mean = suits.iter().map(|s| s[k]).sum::<f32>() / suits.len() as f32 - if depth == 1 && k == 0 { BOARDED } else { 0. };
             for s in &mut suits { s[k] -= mean; }
         }
-        // Whoever comes down a stair is where they saw it went. On the first floor that is boards.
-        if let Some(k) = palette.iter().position(|b| Some(*b) == super::beyond(seed, depth - 1, depth)) { palette.swap(0, k); for s in &mut suits { s.swap(0, k); } }
         // No floor is one thing: what has more than its share gives way at its edges until it has not.
         let mut yields = [0f32; 3];
         let mut near;
@@ -274,7 +272,7 @@ impl Mission {
             near = vec![(3., 0); self.nodes.len()];
             for k in 0..palette.len() {
                 let good = |i: usize| suits[i][k] + near[i].0;
-                let seat = if k == 0 { 0 } else { (1..near.len()).fold(0, |b, i| if good(i) > good(b) { i } else { b }) };
+                let seat = if depth == 1 && k == 0 { 0 } else { (1..near.len()).fold(0, |b, i| if good(i) > good(b) { i } else { b }) };
                 for (i, d) in distances(&links, seat).into_iter().enumerate() { let d = d as f32 - suits[i][k] + yields[k]; if d < near[i].0 || k == 0 { near[i] = (d, k); } }
             }
             let of = |k: usize| near.iter().filter(|n| n.1 == k).count();
