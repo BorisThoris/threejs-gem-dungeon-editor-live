@@ -73,8 +73,9 @@ fn there_are_never_too_many() {
     let mut w = lab();
     for (x, y) in [(7.5, 6.5), (9.5, 6.5), (7.5, 8.5), (9.5, 8.5)] { w.lab_pillar(x, y); }
     w.lab_bomb(8.5, 7.5);
-    let mut most = 0;
-    for _ in 0..900 { w.player.lives = 9; w.step(&Input::default()); most = most.max(shards(&w).count()); }
+    let (mut most, mut high) = (0, 0f32);
+    for _ in 0..900 { w.player.lives = 9; w.step(&Input::default()); most = most.max(shards(&w).count()); high = shards(&w).map(|l| l.at.2).fold(high, f32::max); }
+    assert!(high < 2.2, "one flew {high} up");
     println!("{most} at most, {} after, {} moving", shards(&w).count(), shards(&w).filter(|l| !l.rests).count());
     assert!(most <= MOST && shards(&w).all(|l| l.rests));
     sound(&w);

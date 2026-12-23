@@ -292,7 +292,7 @@ pub mod building {
     pub const FALL_HEARD: f32 = 16.;
     /// A pillar, across, for a blade; and how near a bomb has to be to take the legs from under what it holds.
     /// As `wet::PROP_BITE`, for one that is a good deal thicker than furniture.
-    pub const PILLAR_BITE: f32 = 0.055;
+    pub const PILLAR_BITE: f32 = 0.032;
     pub const PILLAR_R: f32 = 0.42;
     pub const PILLAR_BLAST: f32 = 2.2;
     /// The roof over a pillar: how long it warns, how wide it falls, what it does to whoever is there, and how far it is heard.
@@ -333,11 +333,15 @@ pub mod shards {
     pub const TRIFLE: f32 = 0.08;
     /// How far over it is, in radians, when it lets go of what it stood on.
     pub const LETS_GO: f32 = 0.9;
+    /// Nothing falls faster than this in here.
+    pub const FASTEST: f32 = 9.;
     /// How it bounces, from how fast, and how it grates along.
     pub const BOUNCES: f32 = 0.6;
     pub const RUBS: f32 = 0.55;
     /// Seconds after which it lies, whatever it still wants.
     pub const SETTLES: f32 = 8.;
+    /// And in which those that broke apart are out of each other's way.
+    pub const PARTS_IN: f32 = 0.45;
     /// Where it hits, so far round it is chips; into how many it may go at once, and how often over.
     pub const CHIPS: f32 = 0.1;
     pub const PIECES: usize = 10;
