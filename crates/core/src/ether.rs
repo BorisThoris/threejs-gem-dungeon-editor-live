@@ -1009,7 +1009,7 @@ impl World {
         m.set(Mode::Rise);
         self.events.push(Event { kind: Ev::HuskRise, x, y, h: 0.8, n: 0., cells: 0, mob: Some(MobKind::Husk) });
         self.noise(x, y, noise::HIT, false);
-        if !self.sim.told_husk { self.sim.told_husk = true; self.say("You left the pieces. They have found each other."); }
+        if !self.sim.told_husk && self.news(x, y) { self.sim.told_husk = true; self.say("You left the pieces. They have found each other."); }
     }
 
     // ------------------------------------------------------------ fire

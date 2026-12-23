@@ -34,12 +34,14 @@ pub struct Tools {
     pub(crate) work: f32, asked: Vec<Tool>,
     /// The lab's clock: stopped, steps still owed to it, and how many times slower than life it runs.
     pub(crate) still: bool, pub(crate) steps: u32, pub(crate) slow: u32,
+    /// Whether the panel says what it costs, which is never twice the same: not for pictures that are compared.
+    pub timed: bool,
     /// The workbench, and whether it is in the player's hand; when that last did something, and whether it is held down.
     pub bench: Bench, pub(crate) hand: bool, dabbed: f32, down: bool,
     /// The last few seconds of the lab, and the seed and the place it was made with.
     pub(crate) past: Past, pub(crate) seed: u32, pub(crate) place: Place,
 }
-impl Default for Tools { fn default() -> Tools { Tools { allowed: false, shown: false, lens: Lens::Off, work: 0., asked: vec![], still: false, steps: 0, slow: 1, bench: Bench::default(), hand: false, dabbed: 0., down: false, past: Past::default(), seed: SEED, place: Place::Own } } }
+impl Default for Tools { fn default() -> Tools { Tools { allowed: false, shown: false, lens: Lens::Off, work: 0., asked: vec![], still: false, steps: 0, slow: 1, timed: true, bench: Bench::default(), hand: false, dabbed: 0., down: false, past: Past::default(), seed: SEED, place: Place::Own } } }
 impl Tools {
     /// Another run: the clock goes, at its own pace.
     pub(crate) fn rest(&mut self) { (self.still, self.steps, self.slow, self.hand) = (false, 0, 1, false); self.asked.clear(); self.past.forget(); }

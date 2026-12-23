@@ -273,6 +273,9 @@ impl Gpu {
         send(&self.queue, &self.map_tex, w, h, rgba);
     }
 
+    /// Nothing lies on the floor any more: this is the only picture that is written a piece at a time, and so the only one that remembers.
+    pub fn wipe(&self) { let (w, h) = (self.ground.width() as usize, self.ground.height() as usize); self.send_ground(0, 0, &vec![0; w * h * 4], w, (w, h)); }
+
     pub fn send_slabs(&mut self, slabs: &[Slab]) {
         let bytes: &[u8] = bytemuck::cast_slice(slabs);
         if self.slabs.0.size() < bytes.len() as u64 { self.slabs.0 = vertices(&self.device, bytes.len()); }
