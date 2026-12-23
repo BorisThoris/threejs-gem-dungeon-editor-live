@@ -1,0 +1,174 @@
+//! What stands on something comes down when that goes. One rule: a load rests on one thing or on one face of wall, and when
+//! that is gone, whatever did it, the load says so, waits a moment, and falls. Pillars and posts hold roof, a cleat holds
+//! what hangs on its rope, a wall holds what hangs on it, and boards hold up a floor. What comes down leaves a way over it:
+//! nothing here ever shuts one.
+
+use crate::building::Fall;
+use crate::ether::Cut;
+use crate::map::*;
+use crate::nav;
+use crate::rng::Rng;
+use crate::state::*;
+use crate::tuning::support::*;
+use crate::tuning::building::ROOF_WARNS;
+use gem_matter::V;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Load { Roof, /// One of the floor's things.
+    Hangs(usize), /// The floor itself, on this tile.
+    Boards(usize) }
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum On { Thing(usize), /// A tile of wall, and what it has still to take before it lets go.
+    Wall(usize, f32) }
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Rest { pub load: Load, pub on: On }
+
+/// Holds up anything at all.
+fn holds_up(k: ThingKind) -> bool { holds_roof(k) || matches!(k, ThingKind::Cleat | ThingKind::Boards) }
+
+/// What rests on what, on a floor as it is drawn.
+pub fn rests(f: &Floor) -> Vec<Rest> {
+    f.things.iter().filter(|t| !t.gone).filter_map(|t| Some(match t.kind {
+        k if holds_roof(k) => Rest { load: Load::Roof, on: On::Thing(t.id) },
+        ThingKind::Cleat => Rest { load: Load::Hangs(t.n as usize), on: On::Thing(t.id) },
+        ThingKind::Boards => Rest { load: Load::Boards(f.idx(t.x, t.y)), on: On::Thing(t.id) },
+        ThingKind::Shelf => { let o = t.out(); Rest { load: Load::Hangs(t.id), on: On::Wall(f.idx(t.x - o.0 * 0.5, t.y - o.1 * 0.5), SHAKES) } }
+        _ => return None,
+    })).collect()
+}
+
+/// Puts up what hangs, what shores a bad roof and what is only boards. Drawn from the seed, after the floor and without
+/// touching how that is drawn. Nothing solid goes anywhere that it could be in the way: only where all eight tiles round it are
+/// open.
+pub fn rig(f: &mut Floor) {
+    let mut rng = Rng::named(f.seed, &format!("rig{}", f.depth));
+    let (w, reach) = (f.w, f.reachable(false));
+    let mut at: Vec<(i32, i32)> = (0..f.tiles.len()).filter(|&i| reach[i] && f.room_at[i] >= 0 && f.rooms[f.room_at[i] as usize].kind == RoomKind::Normal && f.made_of(f.room_at[i] as usize).is_none()).map(|i| (i as i32 % w, i as i32 / w)).collect();
+    rng.shuffle(&mut at);
+    let id = |x: i32, y: i32| (y * w + x) as usize;
+    let mid = |x: i32| x as f32 + 0.5;
+    let mut used: Vec<(i32, i32)> = vec![];
+    let (mut lamps, mut posts, mut boards) = (0, 0, 0);
+    for (x, y) in at {
+        if lamps >= LAMPS && posts >= POSTS && boards >= BOARDS { break; }
+        if used.iter().any(|u| (u.0 - x).abs().max((u.1 - y).abs()) < APART) { continue; }
+        let room = f.room_at[id(x, y)];
+        let ground = f.ground[id(x, y)];
+        // So many tiles about it, dry, level if it has to be, in one room and with nothing in them.
+        let clear = |f: &Floor, r: std::ops::RangeInclusive<i32>, level: bool| r.clone().all(|b| r.clone().all(|a| {
+            let (p, q) = (x + a, y + b);
+            p > 0 && q > 0 && p < f.w && q < f.h && { let i = id(p, q); f.tiles[i] == Tile::Floor && f.room_at[i] == room && f.door_at[i] < 0 && f.flags[i] & (SOLID | OPAQUE) == 0 && (!level || f.ground[i] == ground) }
+                && !f.things.iter().any(|t| !t.gone && (t.x as i32, t.y as i32) == (p, q)) && !f.spawns.iter().any(|s| (s.x as i32, s.y as i32) == (p, q))
+        }));
+        if (f.start.0 - mid(x)).hypot(f.start.1 - mid(y)) < 4. { continue; }
+        if boards < BOARDS && ground >= -0.3 && clear(f, -1..=2, true) {
+            for (a, b) in [(0, 0), (1, 0), (0, 1), (1, 1)] { f.add_thing(ThingKind::Boards, mid(x + a), mid(y + b), room as usize); }
+            (boards, used) = (boards + 1, [used, vec![(x, y)]].concat());
+        } else if posts < POSTS && clear(f, -1..=1, false) {
+            f.add_thing(ThingKind::Post, mid(x), mid(y), room as usize);
+            (posts, used) = (posts + 1, [used, vec![(x, y)]].concat());
+        } else if lamps < LAMPS && f.ceil[id(x, y)] - ground >= LAMP_ROOM && clear(f, 0..=0, false) {
+            // Its rope goes over a beam to a wall that can be got at, not too near.
+            let mut walls: Vec<(i32, i32, usize)> = vec![];
+            for q in y - ROPE..=y + ROPE { for p in x - ROPE..=x + ROPE { for (s, d) in crate::building::SIDES.iter().enumerate() {
+                if p < 2 || q < 2 || p >= f.w - 2 || q >= f.h - 2 || f.tiles[id(p, q)] != Tile::Floor || f.room_at[id(p, q)] != room || f.flags[id(p, q)] & SOLID != 0 || f.tiles[id(p - d.0, q - d.1)] != Tile::Wall || f.door_at[id(p, q)] >= 0 { continue; }
+                let far = ((p - x) as f32).hypot((q - y) as f32);
+                if far < 2.5 || f.things.iter().any(|t| (t.x - mid(p)).hypot(t.y - mid(q)) < 1.1) || !nav::clear(f, mid(x), mid(y), mid(p), mid(q), true) { continue; }
+                walls.push((p, q, s));
+            } } }
+            if walls.is_empty() { continue; }
+            let (p, q, s) = *rng.pick(&walls);
+            let d = crate::building::SIDES[s];
+            let roof = f.ceil[id(x, y)];
+            let lamp = f.add_thing(ThingKind::Lamp, mid(x), mid(y), room as usize);
+            // Where its roof is, for whoever draws it.
+            (lamp.on, lamp.t) = (true, roof);
+            let lamp = lamp.id;
+            let c = f.add_thing(ThingKind::Cleat, mid(p) - d.0 as f32 * 0.48, mid(q) - d.1 as f32 * 0.48, room as usize);
+            (c.n, c.face) = (lamp as i32, (d.1 as f32).atan2(d.0 as f32));
+            (lamps, used) = (lamps + 1, [used, vec![(x, y)]].concat());
+        }
+    }
+}
+
+impl World {
+    /// Looks whether anything has lost what it stood on.
+    pub(crate) fn support_step(&mut self) {
+        if !self.sim.beat.is_multiple_of(4) { return; }
+        for k in 0..self.building.rests.len() {
+            let r = self.building.rests[k];
+            let holds = match r.on { On::Thing(i) => !self.floor.things.get(i).is_some_and(|t| t.gone && holds_up(t.kind)), On::Wall(i, left) => !self.floor.tiles[i].open() && left > 0. };
+            if holds || self.building.falls.iter().any(|f| f.load == r.load && (r.load != Load::Roof || r.on == On::Thing(f.thing))) { continue; }
+            self.support_gives(r);
+        }
+        self.building.rests.retain(|r| match r.load { Load::Hangs(i) => self.floor.things.get(i).is_some_and(|t| !t.gone), _ => true });
+    }
+    /// What had lost its hold before anybody came is down already, and long out.
+    pub(crate) fn support_settles(&mut self) {
+        let f = &mut self.floor;
+        self.building.rests.retain(|r| {
+            let On::Thing(on) = r.on else { return true };
+            if !f.things[on].gone { return true; }
+            match r.load { Load::Roof => {} Load::Hangs(i) => f.things[i].gone = true, Load::Boards(i) => f.ground[i] -= HOLE }
+            false
+        });
+    }
+    /// It has nothing to stand on. It says so before it goes.
+    pub(crate) fn support_gives(&mut self, r: Rest) {
+        let (thing, (x, y)) = match (r.load, r.on) {
+            (Load::Hangs(i), _) => (i, { let t = &self.floor.things[i]; (t.x, t.y) }),
+            (_, On::Thing(i)) => (i, { let t = &self.floor.things[i]; (t.x, t.y) }),
+            _ => return,
+        };
+        let (warns, say) = match r.load { Load::Roof => (ROOF_WARNS, "The roof shifts. Get out from under it."), Load::Hangs(_) => (DROPS_IN, ""), Load::Boards(_) => (BOARDS_IN, "The boards are going.") };
+        self.building.falls.push(Fall { thing, x, y, at: self.time + warns, load: r.load });
+        self.emit(if r.load == Load::Roof { Ev::PillarGives } else { Ev::Creak }, x, y, warns);
+        self.noise(x, y, crate::tuning::noise::HIT, true);
+        if !say.is_empty() && self.beside(x, y) { self.say(say); }
+    }
+    /// Something heavy has hit a tile of wall: what hangs on it feels that.
+    pub(crate) fn support_shaken(&mut self, wall: usize, force: f32) { for r in &mut self.building.rests { if let On::Wall(i, left) = &mut r.on && *i == wall { *left -= force; } } }
+
+    /// And there it goes.
+    pub(crate) fn support_lands(&mut self, f: Fall) {
+        self.building.rests.retain(|r| r.load != f.load || r.load == Load::Roof);
+        match f.load {
+            Load::Roof => {}
+            Load::Hangs(i) => {
+                if self.floor.things[i].gone { return; }
+                let lit = self.floor.things[i].kind == ThingKind::Lamp && self.floor.things[i].on;
+                self.support_crushes(f.x, f.y, LAMP_R, LAMP_HURTS, "what hung over you");
+                self.smash(i);
+                self.rouse_about(f.x, f.y);
+                if lit { self.pour(gem_matter::Stuff::Oil, f.x, f.y, LAMP_OIL); self.ignite(f.x, f.y, 0.); }
+            }
+            Load::Boards(i) => {
+                // What was only boards is a hole a step deep, and what stood on them is in it.
+                self.floor.sink(i, HOLE);
+                self.sim.dirty = true;
+                self.floor.things[f.thing].gone = true;
+                self.events.push(Event { kind: Ev::Smash, x: f.x, y: f.y, cells: gem_matter::Figure::Boards as u64 + 1, ..Default::default() });
+                self.noise(f.x, f.y, crate::tuning::noise::SMASH, true);
+                for k in 0..self.floor.things.len() { let t = &self.floor.things[k]; if !t.gone && is_breakable(t.kind) && self.floor.idx(t.x, t.y) == i && !is_hung(t.kind) { self.smash(k); } }
+                for m in &mut self.mobs { if !m.gone && m.h < 0.4 && m.fightable() && self.floor.idx(m.x, m.y) == i { m.set(Mode::Stagger); m.timer = 0.9; } }
+            }
+        }
+    }
+    fn rouse_about(&mut self, x: f32, y: f32) { self.noise(x, y, crate::tuning::noise::SMASH, true); }
+    /// It comes down on whoever is under it, from above.
+    fn support_crushes(&mut self, x: f32, y: f32, r: f32, damage: i32, says: &'static str) {
+        if (self.player.x - x).hypot(self.player.y - y) < r { self.struck(says, x, y, crate::wounds::Strike::of(gem_matter::arms::Force { weight: 2., ..gem_matter::arms::Force::BLUNT }, gem_matter::Stuff::Iron, 1.7)); }
+        let mut mobs = std::mem::take(&mut self.mobs);
+        for m in mobs.iter_mut().filter(|m| !m.gone && m.mode != Mode::Dead && m.kind != MobKind::Warden && (m.fightable() || m.kind == MobKind::Rat) && (m.x - x).hypot(m.y - y) < r) {
+            self.wound(m, damage, (m.y - y).atan2(m.x - x), 0.2, Cut::Ball { eye: V(m.x, m.y, 2.5), dir: V(0., 0., -1.) });
+        }
+        mobs.append(&mut self.mobs);
+        self.mobs = mobs;
+    }
+    /// Somewhere something is about to come down on.
+    pub(crate) fn overhung(&self, x: f32, y: f32) -> bool { self.building.falls.iter().any(|f| (f.x - x).hypot(f.y - y) < match f.load { Load::Roof => crate::tuning::building::ROOF_R, _ => LAMP_R }) }
+}
+impl Floor {
+    /// The ground on a tile gives way by so much. Whoever has a picture of the floor is told as they are of a wall that falls.
+    pub(crate) fn sink(&mut self, i: usize, by: f32) { self.ground[i] -= by; self.opened.push(i); }
+}

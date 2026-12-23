@@ -49,7 +49,7 @@ impl Strike {
 pub(crate) enum Treatment { /// With what hangs or lies there, by thing, or with loose rags.
     Bind(Option<usize>), /// With something hot. It costs a burn.
     Sear }
-pub(crate) const SEAR_IN_COALS: &str = "Sear the wound shut in the coals";
+pub(crate) const SEAR_IN_COALS: &str = "Sear the wound shut at the brazier";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Wounds { much: [f32; Ail::ALL.len()], pub bites: Bites, /// Quarters already told of, and what somebody is still adding to in this step.
@@ -163,7 +163,7 @@ impl World {
             let wears = if w.fresh[a as usize] || a == Ail::Burn && self.by_a_fire(SMARTS) { 0. } else { 1. / w.lasts(a) };
             if helped + wears > 0. { self.eases(a, (helped + wears) * DT); }
         }
-        self.drips();
+        self.bleeds();
     }
     /// What about this place and about standing in it is good for one of them, as a share a second.
     fn helps(&self, a: Ail) -> f32 {
@@ -189,7 +189,7 @@ impl World {
         self.ails(Ail::Chill, rate * DT);
     }
     /// It leaves a trail that anybody can read, and on the full setting there is an end to how much of it there is.
-    fn drips(&mut self) {
+    fn bleeds(&mut self) {
         let (x, y, o) = (self.player.x, self.player.y, self.player.wounds);
         let much = o.of(Ail::Bleed);
         if !o.shows(Ail::Bleed) { return; }

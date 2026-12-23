@@ -34,18 +34,19 @@ impl World {
         let k = self.floor.door_at[self.floor.idx(x + angle.cos() * (far + 0.01), y + angle.sin() * (far + 0.01))];
         (k >= 0 && plain(&self.floor.doors[k as usize])).then_some(k as usize)
     }
-    fn leaf(&mut self, i: usize) -> Leaf {
-        match self.building.leaves.iter().position(|l| l.door == i) { Some(k) => self.building.leaves.swap_remove(k), None => Leaf { door: i, body: Body::of(figure(&self.floor, &self.floor.doors[i]), true, 0), lit: false } }
+    pub(crate) fn leaf(&mut self, i: usize) -> Leaf {
+        match self.building.leaves.iter().position(|l| l.door == i) { Some(k) => self.building.leaves.swap_remove(k), None => Leaf { door: i, body: Body::of(figure(&self.floor, &self.floor.doors[i]), true, self.building.leaf_rev), lit: false } }
     }
 
     /// A blow on a door. How far it goes in is for what the door is made of to say.
     pub(crate) fn batter(&mut self, i: usize, damage: i32, angle: f32, cut: Cut) {
+        self.thaw_door(i);
         let mut l = self.leaf(i);
         let f = hang(&self.floor, &self.floor.doors[i], &mut self.sim.pose);
         let (x, y) = self.floor.doors[i].center();
         let all = l.body.skin.len() as f32;
         let share = (damage as f32 * DOOR_BITE * all / l.body.left.max(1) as f32).min(1.);
-        self.carve(f, &mut l.body, &Blow { share, cut, push: (angle.cos(), angle.sin()), at: V(x, y, 0.8), iron: false, built: true, who: None }, |_| false);
+        self.carve(f, &mut l.body, &Blow { share, cut, push: (angle.cos(), angle.sin()), at: V(x, y, 0.8), iron: false, built: true, apart: false, weight: 0, who: None }, |_| false);
         self.noise(x, y, DOOR_HEARD, true);
         if (l.body.left as f32) < all * DOOR_STANDS { self.fall_in(l, angle); } else { self.building.leaves.push(l); }
     }
@@ -61,14 +62,17 @@ impl World {
         d.open = 1.;
         let ((x, y), across) = (d.center(), d.across);
         for (x, y) in self.floor.doors[i].tiles() { let k = (y * self.floor.w + x) as usize; self.floor.flags[k] &= !OPAQUE; }
+        // No ice holds a door that is not there.
+        self.sim.iced.retain(|d| d.0 != i);
         self.sim.dirty = true;
         let side = if across { V(0., 1., 0.) } else { V(1., 0., 0.) };
         for k in 0..DOOR_PLANKS {
             if l.body.left == 0 { break; }
             let at = V(x, y, 1.3) + side * ((k as f32 + 0.5) / DOOR_PLANKS as f32 * 2. - 1.);
             let share = 1. / (DOOR_PLANKS - k) as f32;
-            self.carve(f, &mut l.body, &Blow { share, cut: Cut::Blade { eye: at, normal: side }, push: (angle.cos(), angle.sin()), at: V(x, y, 0.8), iron: false, built: true, who: None }, |_| false);
+            self.carve(f, &mut l.body, &Blow { share, cut: Cut::Blade { eye: at, normal: side }, push: (angle.cos(), angle.sin()), at: V(x, y, 0.8), iron: false, built: true, apart: false, weight: 0, who: None }, |_| false);
         }
+        self.building.leaf_rev = self.building.leaf_rev.max(l.body.rev);
         self.emit(Ev::DoorFall, x, y, burns(f) as u8 as f32);
         self.noise(x, y, DOOR_FALLS_HEARD, true);
     }

@@ -147,7 +147,7 @@ pub fn scenes() -> Vec<Scene> {
     v.push(Scene { device: Device::Pad, ..s("hud_gloom_pad", Some(w), false, vec![]) });
 
     let mut w = base();
-    w.boss = Some(Boss { hp: 15, max: 24, x: 0., y: 0., beat: 1, warning: true, progress: 0.6, outer: true, radius: 3.6 });
+    w.boss = Some(Boss { hp: 15, max: 24, x: 0., y: 0., beat: 1, warning: true, progress: 0.6, outer: true, radius: 3.6, crown: Default::default() });
     w.toll = 0; w.warden_says = "";
     w.prompt = Some(Prompt { text: "Take the gem".into(), x: w.player.x, y: w.player.y, ok: true });
     let mut c = s("hud_boss_contrast", Some(w), false, vec![]);
@@ -166,6 +166,17 @@ pub fn scenes() -> Vec<Scene> {
     w.lab_gear(1., true, true);
     (w.player.max_lives, w.player.lives, w.player.gems, w.player.oil) = (9, 6, 12, 70.);
     v.push(s("hud_gear", Some(w), false, vec![]));
+    // And at the most there is to say about its edge: bound, wet, everything there is kept for the next, and Draw to hand.
+    let crafted = || {
+        let mut w = base();
+        w.lab_edge(gem_matter::Stuff::Gem);
+        w.lab_edge(gem_matter::Stuff::Bile);
+        for (i, k) in gem_matter::Stuff::ALL.into_iter().filter(|k| k.hone().is_some()).enumerate() { w.lab_store(k, 600 - i as u16 * 110); }
+        (w.player.craft.power, w.player.ether) = (gem_core::powers::Power::Draw, 40.);
+        w
+    };
+    v.push(s("hud_edge", Some(crafted()), false, vec![]));
+    v.push(s("satchel_edge", Some(crafted()), true, { let mut k = vec![down(), ok()]; k.extend(vec![right(); 4]); k }));
 
     // One of each wound by itself, and all of them on whoever has as many hearts as there can be.
     for (k, a) in wounds::Ail::ALL.into_iter().enumerate() {

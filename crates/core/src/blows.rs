@@ -30,7 +30,7 @@ impl Mob {
         let held = |i: usize| match self.body.skin.get(i) { Some(s) => s.held.then_some(s.stuff), None => Some(p.slots[i].stuff) }.filter(|_| of(i));
         let mut n = [0u32; Stuff::ALL.len()];
         for i in 0..p.slots.len() { if let Some(s) = held(i) { n[s as usize] += 1; } }
-        let stuff = Stuff::ALL.into_iter().max_by_key(|s| (n[*s as usize] as f32 * gem_matter::arms::weighs(*s)) as u32).unwrap_or(Stuff::Bone);
+        let stuff = Stuff::ALL.into_iter().max_by_key(|s| (n[*s as usize] as f32 * s.weighs()) as u32).unwrap_or(Stuff::Bone);
         let low = self.wits.by == crate::minds::Move::Lunge || p.size.1 < 0.8;
         // Bare, it is a claw if it rakes and all of it if it does not.
         let k = if armed { force(p, held, false).unwrap_or(Force::BLUNT) } else if self.wits.by == crate::minds::Move::Ram { Force::BLUNT } else { Force { weight: 0.5, ..Force::EDGE } };

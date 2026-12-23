@@ -19,6 +19,7 @@ impl World {
         let _ = write!(o, " weapons={} items={} known={} relics={} charge={} deeds={}", list(&p.weapons, |w| w as usize), list(&p.items, |w| w as usize), list(&p.known, |w| w as usize), list(&p.relics, |w| w as usize), list(&self.lore.charge, |w| w as usize), list(&self.deeds, |w| w as usize));
         let _ = write!(o, " taken={} spent={} lost={} kills={} rooms={} seconds={} lore={} books={} charges={} ether={} stolen={}", s.taken, s.spent, s.lives_lost, s.kills, s.rooms, s.seconds, self.sim.lore_seed, self.sim.books_used as u8, self.player.charges, self.player.ether, self.sim.stolen);
         let _ = write!(o, " {}", self.player.gear.to_text());
+        let _ = write!(o, " {} {}", self.player.gear.bound.to_text(), self.player.craft.to_text());
         let _ = write!(o, " {}", self.player.wounds.to_text());
         self.sim.checkpoint = o;
     }
@@ -44,6 +45,8 @@ impl World {
         p.weapons = ids(s, "weapons", Weapon::from_index);
         if !p.weapons.contains(&p.weapon) { return None; }
         p.gear = crate::gear::Gear::from_text(get(s, "dull"), get(s, "plates"), get(s, "cracked"));
+        p.gear.bound = crate::craft::Bound::from_text(get(s, "edges"), get(s, "coats"));
+        p.craft = crate::craft::Craft::from_text(get(s, "store"), get(s, "power"));
         p.wounds = crate::wounds::Wounds::from_text(get(s, "wounds"));
         p.items = ids(s, "items", Item::from_index);
         p.items.truncate(p.slots);
