@@ -92,7 +92,11 @@ pub const BONE_CLAWS: f32 = 0.8;
 pub const BONE_WINDUP: f32 = 0.5;
 /// Slower than a sprint and faster than a walk: catching it means running.
 pub const THIEF_SPEED: f32 = 6.;
+/// When it comes, and once it has been out for so many seconds: just past a sprint, so running buys time and nothing else.
 pub const REAPER_SPEED: f32 = 6.5;
+pub const REAPER_LAST: f32 = 8.4;
+pub const REAPER_CLIMBS: f32 = 120.;
+pub fn reaper_speed(out: f32) -> f32 { REAPER_SPEED + (REAPER_LAST - REAPER_SPEED) * (out / REAPER_CLIMBS).clamp(0., 1.) }
 pub const REAPER_TOUCH: f32 = 0.9;
 pub const KEEPER_REACH: f32 = 2.2;
 pub const KEEPER_KNEEL: f32 = 9.;

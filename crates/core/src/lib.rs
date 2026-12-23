@@ -34,6 +34,7 @@ pub mod passage;
 pub mod powers;
 pub mod rng;
 pub mod past;
+pub mod play;
 pub mod place;
 pub mod props;
 pub mod salvage;
