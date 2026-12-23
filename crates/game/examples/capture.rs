@@ -2,6 +2,7 @@
 //!
 //!     capture shot  <out.png> [--seed N] [--at SECONDS] [--size WxH] [--delver N] [--depth N] [--screen title|pause|satchel|map|handbook|options|play|resume] [--no-hud]
 //!                       [--data <folder>]   (what is saved is kept there, and `title` and `resume` find it; without it nothing is)
+//!                       [--press "pause down down down accept beasts"]   (keys, once it has got there; any other word takes a picture called that on the way)
 //!     capture film  <out.mp4> [--seed N] [--from S] [--seconds S] [--size WxH] [--fps N]      (needs ffmpeg; h264_nvenc)
 //!     capture bench [--seconds S] [--size WxH]
 //!     capture lab   <folder> --do "at 9.5 8; to 9.5 4.5; hold; hit; shot armour"      (or --script FILE; every word it knows: `lab` below)
@@ -243,6 +244,8 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "post" => { world.lab_rest(gem_core::map::ThingKind::Post, n(1), n(2)); }
             "boards" => { world.lab_rest(gem_core::map::ThingKind::Boards, n(1), n(2)); }
             "door" => { let b = [gem_core::map::Biome::Timber, gem_core::map::Biome::Stone, gem_core::map::Biome::Moss, gem_core::map::Biome::Cistern, gem_core::map::Biome::Ember, gem_core::map::Biome::Bone]; *world = gem_core::World::lab_door(n(1) as u32, *b.iter().find(|b| format!("{b:?}") == w[2]).expect("a biome")); s.game.view.yaw = world.player.face; }
+            // An old hand, who has found out all there is.
+            "learnt" => s.game.records.learnt = gem_core::learn::Learnt::everything(),
             "known" => for r in &mut world.floor.rooms { r.visited = true; },
             "weak" => { *world = gem_core::World::lab_weak(n(1) as u32); s.game.view.yaw = world.player.face; }
             "hall" => { *world = gem_core::World::lab_hall(n(1) as u32, w[2]); s.game.view.yaw = world.player.face; let r = &world.floor.rooms[world.floor.room_of(world.player.x, world.player.y).max(0) as usize]; println!("seed {} depth {} {} ({}x{}), {:?}", world.seed, world.depth, r.name, r.w, r.h, world.floor.site(r.id)); }
@@ -395,6 +398,12 @@ fn main() {
     match a.0.first().map(|s| s.as_str()) {
         Some("shot") => {
             s.wait(&a);
+            for k in a.get("--press").unwrap_or("").split_whitespace() {
+                let mut p = Press::default();
+                match k { "up" => p.up = true, "down" => p.down = true, "left" => p.left = true, "right" => p.right = true, "accept" => p.accept = true, "back" => p.back = true, "pause" => p.pause = true, _ => { s.save(&format!("{}-{k}.png", a.0[1].trim_end_matches(".png"))); continue; } }
+                s.frame(1. / 60., p);
+                for _ in 0..if k == "pause" || k == "accept" { 40 } else { 8 } { s.frame(1. / 60., Press::default()); }
+            }
             s.save(&a.0[1]);
             s.game.leave();
             let w = s.game.world.as_ref();

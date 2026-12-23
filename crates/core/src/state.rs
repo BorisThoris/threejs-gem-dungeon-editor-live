@@ -156,7 +156,8 @@ pub struct World {
     pub grains: Vec<crate::ether::Grain>, pub fires: Vec<Fire>, /// What has been spilt, furniture that has been hit, and what was struck out of somebody's hand.
     pub building: crate::building::Building, pub pools: crate::wet::Pools, pub props: Vec<crate::props::Prop>, pub lost: Vec<crate::lost::Lost>, /// What is held back behind gates.
     pub stores: Vec<crate::store::Store>, /// Rows of `gem_matter::MEETINGS` that have come about where the player could see it, a bit each.
-    pub met: u64, /// What went down before the player did, and lies on the floor below.
+    pub met: u64, /// What stuffs and creatures have done in front of the player.
+    pub codex: crate::codex::Seen, /// What went down before the player did, and lies on the floor below.
     pub fallen: Vec<crate::ground::Fallen>, /// What grows, in cells like the pools'.
     pub growth: crate::wet::Pools,
     /// What the floor knows of its own life: see `life`.
@@ -200,7 +201,7 @@ pub struct World {
 }
 // What happened is told once, and whoever was to hear it has.
 pack!(World {
-    seed, cycle, delver, floor, depth, phase, phase_t, time, dwell, grains, fires, pools, lost, stores, met,
+    seed, cycle, delver, floor, depth, phase, phase_t, time, dwell, grains, fires, pools, lost, stores, met, codex,
     growth, secrets, tread, traces, smoke, ways, fallen, life, hoard, wonder, odds, fate, sky, green,
     player, mobs, lights, alarm, heat, warden_says, toll, prompt, notice, notice_at, mapped, lore, arena, boss, memory, stats, ended_by, deeds, sim,
 } on floor { building, props } anew { events: vec![] });

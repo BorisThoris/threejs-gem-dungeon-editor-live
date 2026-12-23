@@ -7,6 +7,7 @@ pub mod blind;
 pub mod blame;
 pub mod bot;
 pub mod building;
+pub mod codex;
 pub mod cages;
 pub mod craft;
 pub mod crown;

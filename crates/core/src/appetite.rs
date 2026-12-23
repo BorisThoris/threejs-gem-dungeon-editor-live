@@ -148,21 +148,24 @@ impl World {
                     if edible(&g, s) && (g.x - m.x).hypot(g.y - m.y) < REACH + 0.2 { self.grain_out(k); m.maw.push(g); } else { k += 1; }
                 }
                 if m.maw.len() > had { m.wits.full_until = self.time + KEEPS; }
+                if m.maw.len() > had { self.codex_fed(m, w.row); }
                 m.maw.len() > had
             }
             Food::Pooled(s) => {
                 let Some((_, deep)) = self.pools.at(w.x, w.y).filter(|p| p.0 == s) else { return false };
                 self.pools.lift(self.pools.cell(w.x, w.y), LAPS.min(deep));
+                self.codex_fed(m, w.row);
                 true
             }
             Food::Growing(s) => {
                 let Some((_, deep)) = self.growth.at(w.x, w.y).filter(|p| p.0 == s) else { return false };
                 self.growth.lift(self.growth.cell(w.x, w.y), GRAZES.min(deep));
+                self.codex_fed(m, w.row);
                 // What shone goes on shining, inside it.
                 if s.row().grows.is_some_and(|g| g.light > 0) { m.fed = (m.fed + GRAZES * 0.5).min(1.); }
                 deep > LEAVES + GRAZES
             }
-            Food::Beast(_) => { self.sim.bitten.push((w.id, m.face, m.id)); m.wits.hungry_at = self.time + 0.4; false }
+            Food::Beast(_) => { self.codex_fed(m, w.row); self.sim.bitten.push((w.id, m.face, m.id)); m.wits.hungry_at = self.time + 0.4; false }
         }
     }
     /// Goes to the nest with it, if there is a nest and a way there.

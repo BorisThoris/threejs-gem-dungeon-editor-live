@@ -139,7 +139,10 @@ impl World {
     /// A blade is about to land. Until `wear`, `carve` cuts with the edge it has and says what it met.
     pub(crate) fn bare(&mut self) { self.sim.edge = Some((self.bites(), 0.)); }
     /// It has met something that does not come apart.
-    pub(crate) fn rang(&mut self, f: Figure) { if let Some(e) = &mut self.sim.edge { e.1 = e.1.max(hard(f)); } }
+    pub(crate) fn rang(&mut self, f: Figure) {
+        if let Some(e) = &mut self.sim.edge { e.1 = e.1.max(hard(f)); }
+        self.codex_rang(f);
+    }
     /// The blow is over. `any`: it met something; if it did not, a wall may have been in the way.
     pub(crate) fn wear(&mut self, any: bool) {
         let Some((_, met)) = self.sim.edge.take() else { return };
