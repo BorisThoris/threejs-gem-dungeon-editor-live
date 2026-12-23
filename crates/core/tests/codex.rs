@@ -47,6 +47,17 @@ fn show(w: &mut World, l: &mut Learnt, s: Stuff, t: Trait) {
         // Something it does not grow on, or it would be gone before it had lain.
         (Trait::Stills, _) => { for k in 0..60 { lay(w, Stuff::Stone, 9.4 + k as f32 * 0.003, 6.5, 0.); } wait(w, l, 4.); }
         (Trait::Shines, _) => wait(w, l, 1.),
+        (Trait::Cracks, _) => {
+            let who = MOBS.into_iter().filter(|k| codex::apart(*k)).max_by_key(|k| gem_matter::plan(ether::figure(*k)).slots.iter().filter(|p| p.stuff == s).count()).unwrap();
+            w.lab_beast(who, 9.5, 6.5);
+            let m = w.mobs.last_mut().unwrap();
+            m.set(Mode::Stagger);
+            (m.timer, m.hp, m.max_hp) = (99., 900, 900);
+            w.equip(Weapon::Pistol);
+            (w.player.x, w.player.y, w.player.charges, w.player.ready_at) = (9.5, 9., 9, 0.);
+            play(w, l, 0.8, Input { attack: true, pitch: -0.1, ..still });
+        }
+        (Trait::Hones, _) => { w.equip(Weapon::Sword); w.lab_store(s, 900); w.floor.add_thing(ThingKind::Anvil, 9.5, 6.5, 0); w.player.x = 9.5; w.player.y = 7.4; for k in 0..60 { w.player.lives = 9; w.step(&Input { use_: k % 20 == 10, pitch: -0.4, ..still }); l.watch(w); w.events.clear(); } }
         (Trait::Blade | Trait::Ball, _) => {
             let ball = t == Trait::Ball;
             w.equip(if ball { Weapon::Pistol } else { Weapon::Sword });
@@ -56,21 +67,12 @@ fn show(w: &mut World, l: &mut Learnt, s: Stuff, t: Trait) {
                 Stuff::Iron | Stuff::Bone => { dummy(w, 9.5, 6.5, s == Stuff::Iron); (w.player.x, w.player.y) = (9.5, 6.5 + far); }
                 Stuff::Wood => { let i = w.floor.things.iter().position(|t| t.kind == ThingKind::Table).unwrap(); let (x, y) = (w.floor.things[i].x, w.floor.things[i].y); (w.player.x, w.player.y) = (x, y + far); }
                 Stuff::Stone => { w.lab_pillar(9.5, 6.5); (w.player.x, w.player.y) = (9.5, 6.5 + far); }
-                // Whoever has any of it about them, from all sides and from head to foot.
+                // What is in a wall is hewn out of it: whatever ore there is, until one has this in it.
                 _ if s.row().flow.is_none() && s.row().grows.is_none() => {
-                    let has = |k: &MobKind| gem_matter::plan(ether::figure(*k)).slots.iter().any(|p| p.stuff == s);
-                    for who in MOBS.into_iter().filter(|k| ether::parts(*k) && has(k)) { for side in 0..4 { for k in 0..30 {
-                        if l.knows(s, t) { return; }
-                        if k % 10 == 0 {
-                            w.mobs.clear();
-                            w.lab_beast(who, 9.5, 6.5);
-                            let m = w.mobs.last_mut().unwrap();
-                            m.set(Mode::Stagger);
-                            (m.timer, m.hp, m.max_hp, m.face) = (999., 900, 900, side as f32 * std::f32::consts::FRAC_PI_2);
-                        }
-                        (w.player.ready_at, w.player.charges, w.player.x, w.player.y) = (0., 9, 9.3 + (k / 10) as f32 * 0.2, 6.5 + far);
-                        play(w, l, 0.7, Input { attack: true, pitch: 0.15 - (k % 10) as f32 * 0.08, ..still });
-                    } } }
+                    let near = (0..9).find_map(|n| { let mut o = w.floor.things[0].clone(); (o.kind, o.n, o.face) = (ThingKind::Ore, n, -1.6); let f = props::stance(&o)?.0; gem_matter::plan(f).slots.iter().any(|p| p.stuff == s).then_some(n) }).unwrap_or_else(|| panic!("no ore of {s:?}"));
+                    let i = w.floor.add_thing(ThingKind::Ore, 9.5, 6.5, 0).id;
+                    (w.floor.things[i].n, w.player.x, w.player.y) = (near, 9.5, 6.5 + far);
+                    for k in 0..40 { if l.knows(s, t) { break; } (w.player.ready_at, w.player.charges) = (0., 9); play(w, l, 0.7, Input { attack: true, pitch: 0.1 - (k % 20) as f32 * 0.04, ..still }); }
                 }
                 _ => (w.player.x, w.player.y) = (9.5, 6.5 + far),
             }
@@ -93,12 +95,12 @@ fn a_property_is_known_once_it_has_been_seen_and_not_before() {
         if t != Trait::Shines { wait(&mut w, &mut l, 0.4); }
         assert!(!l.knows(s, t), "{s:?} {t:?}, and nothing has happened");
         show(&mut w, &mut l, s, t);
-        let where_ = || MOBS.into_iter().filter(|k| ether::parts(*k)).map(|k| { let mut z: Vec<_> = gem_matter::plan(ether::figure(k)).slots.iter().filter(|p| p.stuff == s).map(|p| (p.zone, p.worn)).collect(); let n = z.len(); z.dedup(); (k, n, z) }).filter(|w| w.1 > 0).collect::<Vec<_>>();
-        assert!(l.knows(s, t), "{s:?} {t:?}: {:?}, and it is on {:?}", l.did, where_());
+        assert!(l.knows(s, t), "{s:?} {t:?}: {:?}", l.did);
         for (s, t) in &l.did { assert!(t.of(*s), "{s:?} does not {t:?}"); }
     } }
-    println!("on nothing that comes apart: {never:?}");
-    assert!(never.iter().all(|n| n.0 == Stuff::Gem), "{never:?}");
+    println!("nobody can see: {never:?}");
+    // Nothing but what runs, and what cracks where no body has it.
+    assert!(never.iter().all(|n| n.1 == Trait::Cracks || n.0.row().flow.is_some()), "{never:?}");
 }
 
 #[test]
@@ -393,4 +395,32 @@ fn it_does_not_tell_who_is_out_of_sight() {
         looks(&mut w, -0.02);
         assert_eq!(w.codex_here().iter().any(|h| matches!(h, Would::Runs { hits: 1.., .. })), said, "{back}: {:?}", w.codex_here());
     }
+}
+
+/// Whoever is new to the dungeon is in the book by being there: nobody has to be entered. The rules and the book agree on who
+/// comes apart, everybody has a page to fill, and nobody is made of nothing.
+#[test]
+fn everybody_there_is_has_a_page() {
+    let all = Learnt::everything();
+    for k in MOBS {
+        assert_eq!(codex::apart(k), ether::parts(k), "{k:?}: its anatomy says one thing, and the rules another");
+        assert!(all.did(k, Done::Seen) && !makeup(k, false).of.is_empty(), "{k:?}");
+        for o in gem_matter::anatomy(ether::figure(k)).organs { assert!(all.lost.contains(&(k, o.can)), "{k:?} {:?}", o.can); }
+    }
+    // Every blow on anything that has a blueprint goes the one way, so what it is made of is seen whoever put it there.
+    for s in Stuff::ALL { assert!(all.stuffs.contains(&s) && Trait::ALL.into_iter().any(|t| t.shows(s)), "{s:?} does nothing that can be seen"); }
+}
+
+/// The last of them is one of them: what is found out in a real fight with it goes on its page by the same marks.
+#[test]
+fn the_crown_fills_its_page_like_anybody() {
+    let k = MobKind::Crown;
+    let mut best = Learnt::default();
+    for seed in 0..12 {
+        let (mut w, mut bot, mut l) = (World::lab_crown(seed, 0), bot::Bot::new(true), Learnt::default());
+        assert!(!l.did(k, Done::Seen));
+        while w.phase != Phase::Won && w.phase != Phase::Lost && w.time < 240. { let i = bot.play(&w); w.step(&i); l.watch(&w); w.events.clear(); }
+        if w.phase == Phase::Won { best = l; break; }
+    }
+    for d in [Done::Seen, Done::Struck, Done::Cut, Done::Killed] { assert!(best.did(k, d), "{d:?}: {:?}", best.beasts); }
 }

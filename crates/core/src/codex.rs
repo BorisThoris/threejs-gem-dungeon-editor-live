@@ -4,7 +4,7 @@
 //! What is known pays in what is shown: `codex_here` says what would work on the thing under the crosshair, here and now.
 
 use crate::appetite::{APPETITES, Food};
-use crate::ether::{Body, Cut, Mind, dressed, figure, flammable, parts};
+use crate::ether::{Body, Cut, Mind, dressed, figure, flammable};
 use crate::learn::{Learnt, word};
 use crate::inspect::What;
 use crate::made::Made;
@@ -23,9 +23,12 @@ pub enum Trait { /// What it does to an edge, and whether a ball does better.
     Blade, Ball, /// What fire does to it, if that is anything or nothing.
     Fire, Sears, Carries, Slick, /// It turns into something else, one way and the other.
     Melts, Freezes, /// What it does where it grows: to a step, to the dark, and to what lies in it.
-    Hushes, Shines, Stills }
+    Hushes, Shines, Stills, /// It gives way at once to a blow that is heavy enough, and makes an edge of its own.
+    Cracks, Hones }
+/// Whether there is more to a creature than its outside: it can lose something by it, or something runs in it. Its anatomy says so.
+pub fn apart(k: MobKind) -> bool { let a = anatomy(figure(k)); !a.organs.is_empty() || a.bleeds.is_some() || a.hard }
 impl Trait {
-    pub const ALL: [Trait; 11] = { use Trait::*; [Blade, Ball, Fire, Sears, Carries, Slick, Melts, Freezes, Hushes, Shines, Stills] };
+    pub const ALL: [Trait; 13] = { use Trait::*; [Blade, Ball, Fire, Sears, Carries, Slick, Melts, Freezes, Hushes, Shines, Stills, Cracks, Hones] };
     /// Whether there is anything of the kind to say of a stuff.
     pub fn of(self, s: Stuff) -> bool {
         let k = s.row();
@@ -34,23 +37,21 @@ impl Trait {
             Trait::Fire => k.tinder > 0. || k.flow.is_none() && !bank::sears(s), Trait::Sears => bank::sears(s), Trait::Carries => bank::carries(s), Trait::Slick => bank::slick(s),
             Trait::Melts => k.warmth.melts.is_some(), Trait::Freezes => k.warmth.freezes.is_some(),
             Trait::Hushes => k.grows.is_some_and(|g| g.hush > 0.), Trait::Shines => k.grows.is_some_and(|g| g.light > 0), Trait::Stills => k.grows.is_some_and(|g| g.holds),
+            Trait::Cracks => k.cracks > 0, Trait::Hones => s.hone().is_some(),
         }
     }
-    /// Whether anybody could ever find it out. What an edge does to a stuff shows only on what comes apart: a page does not hold
-    /// out for the rest.
+    /// Whether anybody could ever find it out. Only a body cracks, and none is made of some that would; and what runs cannot be
+    /// struck, unless it is what shatters. A page does not hold out for what nobody can see.
     pub fn shows(self, s: Stuff) -> bool {
-        static CUT: std::sync::OnceLock<Vec<bool>> = std::sync::OnceLock::new();
-        let cut = || {
-            let bodies = MOBS.into_iter().filter(|k| parts(*k)).flat_map(|k| [figure(k), dressed(k, true)]).chain(FURNITURE);
-            let mut v: Vec<bool> = Stuff::ALL.into_iter().map(|s| s.row().flow.is_some()).collect();
-            for f in bodies { for p in &plan(f).slots { v[p.stuff as usize] = true; } }
-            v
-        };
-        self.of(s) && (!matches!(self, Trait::Blade | Trait::Ball) || CUT.get_or_init(cut)[s as usize])
+        static BODIES: std::sync::OnceLock<Vec<bool>> = std::sync::OnceLock::new();
+        let made = || { let mut v = vec![false; Stuff::ALL.len()]; for k in MOBS.into_iter().filter(|k| apart(*k)) { for p in &plan(figure(k)).slots { v[p.stuff as usize] = true; } } v };
+        self.of(s) && match self {
+            Trait::Cracks => BODIES.get_or_init(made)[s as usize],
+            Trait::Blade | Trait::Ball => s.row().flow.is_none() || s.row().warmth.melts.is_some(),
+            _ => true,
+        }
     }
 }
-/// What takes a blow and is no creature: the blueprints of `map::takes_blows`.
-const FURNITURE: [Figure; 8] = [Figure::Barrel, Figure::Crate, Figure::Table, Figure::Shelf, Figure::Tub, Figure::Cask, Figure::Sac, Figure::Pillar];
 /// What somebody may have to do with a creature.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Done { Seen, /// In the armour it died in.
@@ -201,25 +202,26 @@ impl World {
         if !m.whole() { self.codex_done(m.kind, Done::Cut); }
         if m.mode == Mode::Dead { self.codex_done(m.kind, Done::Killed); }
     }
-    /// The same for the one that is not among the creatures.
-    pub(crate) fn codex_boss(&mut self) { self.codex_done(MobKind::Crown, Done::Struck); if self.boss.is_none() { self.codex_done(MobKind::Crown, Done::Killed); } }
     /// Somebody has come to an end, whoever's doing it was.
     pub(crate) fn codex_died(&mut self, m: &Mob) { if self.beside(m.x, m.y) { self.codex_done(m.kind, Done::Killed); } }
     /// It has had some of what it wanted: a row of `APPETITES`.
     pub(crate) fn codex_fed(&mut self, m: &Mob, row: usize) { if !self.codex.ate.contains(&(row as u8)) && self.beside(m.x, m.y) { self.codex.ate.push(row as u8); } }
     /// A blow has gone through these.
-    pub(crate) fn codex_cut(&mut self, cut: Cut, at: V, through: impl Iterator<Item = Stuff>) {
-        let t = match cut { Cut::None => return, Cut::Blade { .. } => Trait::Blade, Cut::Ball { .. } => Trait::Ball };
+    pub(crate) fn codex_cut(&mut self, cut: Cut, weight: i32, at: V, through: impl Iterator<Item = Stuff>) {
+        let t = match cut { Cut::None => None, Cut::Blade { .. } => Some(Trait::Blade), Cut::Ball { .. } => Some(Trait::Ball) };
         let mut met = [false; Stuff::ALL.len()];
         for s in through { met[s as usize] = true; }
-        for s in Stuff::ALL { if met[s as usize] { self.codex_saw(s, t, at.0, at.1); } }
+        for s in Stuff::ALL.into_iter().filter(|s| met[*s as usize]) {
+            if let Some(t) = t { self.codex_saw(s, t, at.0, at.1); }
+            if weight >= s.row().cracks { self.codex_saw(s, Trait::Cracks, at.0, at.1); }
+        }
     }
     /// A blade has rung on somebody who does not come apart.
     pub(crate) fn codex_rang(&mut self, f: Figure) { let (x, y) = (self.player.x, self.player.y); if let Some(s) = plan(f).slots.iter().map(|s| s.stuff).max_by(|a, b| a.row().edge.total_cmp(&b.row().edge)) { self.codex_saw(s, Trait::Blade, x, y); } }
     /// A charge has run through these cells.
     pub(crate) fn codex_ran(&mut self, lit: &std::collections::BTreeSet<u32>) { for c in lit { let ((x, y), s) = (self.pools.spot(*c), self.codex_lies(*c)); self.codex_saw(s, Trait::Carries, x, y); } }
-    /// What is in a wet cell, where water that nobody poured is water.
-    fn codex_lies(&self, c: u32) -> Stuff { self.pools.place(c).map_or(Stuff::Water, |i| self.pools.cells[i].stuff) }
+    /// What would carry a charge in a wet cell, on top or under it. Water that nobody poured is water.
+    fn codex_lies(&self, c: u32) -> Stuff { self.pools.place(c).map_or(Stuff::Water, |i| { let c = &self.pools.cells[i]; c.under.map(|u| u.0).filter(|u| !bank::carries(c.stuff) && bank::carries(*u)).unwrap_or(c.stuff) }) }
 }
 
 // ------------------------------------------------------------ what it is good for
@@ -251,12 +253,13 @@ impl World {
         // A blow asks less of an eye than a look does: who stands in its way is meant, though the line may go by an elbow.
         let far = l.as_ref().map_or(f32::MAX, |l| l.far);
         let on = l.as_ref().and_then(|l| if let What::Mob(id) = l.what { self.mobs.iter().find(|m| m.id == id && self.beside(m.x, m.y)) } else { None }).or_else(|| self.codex_aimed(far));
-        if let Some(m) = on.filter(|m| m.mode != Mode::Dead && parts(m.kind)) {
+        if let Some(m) = on.filter(|m| m.mode != Mode::Dead && apart(m.kind)) {
             let (slots, held) = (&plan(m.figure()).slots, |i: usize| m.body.skin.is_empty() || m.body.skin[i].held);
-            let some = |is: &dyn Fn(&gem_matter::Slot) -> bool| slots.iter().enumerate().find(|(i, s)| is(s) && held(*i)).map(|(_, s)| s.stuff);
-            let eats = Stuff::ALL.into_iter().filter(|what| bank::MEETINGS.iter().any(|m| m.1 == *what && m.2 == Meet::Eat)).find_map(|what| { some(&|s| s.worn && s.stuff == what)?; Some(Would::Eats { by: self.codex_eats(what, m.x, m.y)?, what }) });
+// What it is made of now, which need not be what it was made of.
+            let some = |is: &dyn Fn(&gem_matter::Slot, Stuff) -> bool| slots.iter().enumerate().map(|(i, s)| (i, s, m.body.skin.get(i).map_or(s.stuff, |k| k.stuff))).find(|(i, s, of)| is(s, *of) && held(*i)).map(|k| k.2);
+            let eats = Stuff::ALL.into_iter().filter(|what| bank::MEETINGS.iter().any(|m| m.1 == *what && m.2 == Meet::Eat)).find_map(|what| { some(&|s, of| s.worn && of == what)?; Some(Would::Eats { by: self.codex_eats(what, m.x, m.y)?, what }) });
             out.extend(eats);
-            if hot && (m.x - p.x).hypot(m.y - p.y) < LIGHTS && crate::ether::burnable(m.kind) && !m.burning() && !self.doused_at(m.x, m.y) { out.extend(some(&|s| s.stuff.row().tinder > 0.).map(Would::Takes)); }
+            if hot && (m.x - p.x).hypot(m.y - p.y) < LIGHTS && crate::ether::burnable(m.kind) && !m.burning() && !self.doused_at(m.x, m.y) { out.extend(some(&|_, of| of.row().tinder > 0.).map(Would::Takes)); }
             if let Some(z) = l.as_ref().filter(|l| l.what == What::Mob(m.id)).and_then(|l| l.zone) { out.extend(anatomy(m.figure()).organs.iter().filter(|o| o.of.contains(&z)).map(|o| Would::Does(m.kind, o.can))); }
             return out;
         }
@@ -266,9 +269,8 @@ impl World {
             What::Prop(i) => {
                 let t = &self.floor.things[i];
                 if lit && l.stuff.row().tinder > 0. && flammable(t.kind) && !self.doused_at(t.x, t.y) { out.push(Would::Takes(l.stuff)); }
-                // A barrel says nothing for itself until something runs out of it.
-                let tells = t.kind != ThingKind::Barrel || self.prop(i).is_some_and(|p| p.hole != (0., 0.));
-                if tells && l.deep > 0. && let Some(s) = crate::props::holds(t) { out.push(Would::Holds(s)); }
+                // What keeps its secret keeps it until something runs out of it.
+                if (plain(t) || self.prop(i).is_some_and(|p| p.hole != (0., 0.))) && l.deep > 0. && let Some(s) = crate::props::holds(t) { out.push(Would::Holds(s)); }
             }
             What::Pool if lit && !self.hot(l.at.0, l.at.1) && meet(l.stuff, Stuff::Ember) == Some((Meet::Light, true)) => out.push(Would::Takes(l.stuff)),
             _ => {}
@@ -279,7 +281,7 @@ impl World {
     fn codex_aimed(&self, most: f32) -> Option<&Mob> {
         let (p, (s, c)) = (&self.player, self.player.face.sin_cos());
         let most = most.min(crate::nav::ray(&self.floor, p.x, p.y, p.face, 12.));
-        let along = |m: &Mob| { let (x, y) = (m.x - p.x, m.y - p.y); let d = x * c + y * s; (d > 0. && d < most && (x * s - y * c).abs() < WIDE).then_some(d) };
+        let along = |m: &Mob| { let (x, y) = (m.x - p.x, m.y - p.y); let d = x * c + y * s; (d > 0. && d < most && (x * s - y * c).abs() < m.girth().max(WIDE)).then_some(d) };
         self.mobs.iter().filter(|m| m.fightable() && self.beside(m.x, m.y)).filter_map(|m| Some((along(m)?, m))).min_by(|a, b| a.0.total_cmp(&b.0)).map(|m| m.1)
     }
     /// What there is near a point that eats a stuff: on the floor, or in something that stands there.
@@ -287,6 +289,8 @@ impl World {
         let near = |a: f32, b: f32| (a - x).hypot(b - y) < AT_HAND && crate::nav::clear(&self.floor, x, y, a, b, false);
         let eats = |s: Stuff| meet(s, what) == Some((Meet::Eat, true));
         let lies = self.pools.cells.iter().filter(|c| eats(c.stuff)).find(|c| { let (a, b) = self.pools.spot(c.at); near(a, b) }).map(|c| c.stuff);
-        lies.or_else(|| self.floor.things.iter().filter(|t| !t.gone && t.kind != ThingKind::Barrel && near(t.x, t.y)).find_map(|t| crate::props::holds(t).filter(|s| eats(*s))))
+        lies.or_else(|| self.floor.things.iter().filter(|t| !t.gone && plain(t) && near(t.x, t.y)).find_map(|t| crate::props::holds(t).filter(|s| eats(*s))))
     }
 }
+/// Whether what is in a thing can be told by the look of it: every one of its kind holds the same.
+fn plain(t: &Thing) -> bool { let is = crate::props::holds(t); (1..=3).all(|n| crate::props::holds(&Thing { n, ..t.clone() }) == is) }

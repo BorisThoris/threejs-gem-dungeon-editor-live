@@ -30,6 +30,7 @@ impl World {
         self.muster(&mobs);
         for m in &mut mobs {
             (m.px, m.py) = (m.x, m.y);
+            if m.mode != Mode::Dead && self.being_held(m) { continue; }
             let (did, mode) = (m.act(), m.mode);
             m.t += DT;
             m.since += DT;
@@ -39,6 +40,7 @@ impl World {
                 match m.kind {
                     MobKind::Warden => self.warden(m),
                     MobKind::Bonehand | MobKind::Husk => self.bonehand(m),
+                    MobKind::Golem | MobKind::Clockwork | MobKind::Slime | MobKind::Gob => self.bonehand(m),
                     MobKind::Rat | MobKind::Louse | MobKind::Stoat => self.small_life(m),
                     MobKind::Moth => self.moth(m),
                     MobKind::Bats => self.bats(m),
@@ -68,7 +70,7 @@ impl World {
         // Bodies do not stack.
         for i in 0..mobs.len() { for j in i + 1..mobs.len() {
             let (a, b) = (&mobs[i], &mobs[j]);
-            let stands = |m: &Mob| matches!(m.kind, MobKind::Warden | MobKind::Bonehand | MobKind::Husk) && !matches!(m.mode, Mode::Dead | Mode::Sleep);
+            let stands = |m: &Mob| (crate::beings::made(m.kind) || matches!(m.kind, MobKind::Warden | MobKind::Bonehand | MobKind::Husk)) && !matches!(m.mode, Mode::Dead | Mode::Sleep);
             if !stands(a) || !stands(b) { continue; }
             let (dx, dy) = (b.x - a.x, b.y - a.y);
             let d = dx.hypot(dy);
@@ -145,9 +147,9 @@ impl World {
                     }
                     MobKind::Bonehand if m.mode == Mode::Sleep && d <= n.r * 0.75 => { m.set(Mode::Rise); self.emit(Ev::BoneRise, m.x, m.y, 0.); }
                     MobKind::Bats if m.v == 0. && n.r >= 7. && d <= n.r * 0.7 => { m.v = 0.01; self.emit(Ev::BatsStir, m.x, m.y, 0.); }
-                    MobKind::Rat if n.r >= 5. && d <= n.r * 0.7 && m.mode != Mode::Flee => { m.set(Mode::Flee); self.emit(Ev::RatSqueak, m.x, m.y, 0.); }
+                    MobKind::Rat if n.r >= 5. && d <= n.r * 0.7 && !matches!(m.mode, Mode::Flee | Mode::Stagger) => { m.set(Mode::Flee); self.emit(Ev::RatSqueak, m.x, m.y, 0.); }
                     MobKind::Toad if m.v == 0. && n.r >= 5. && d <= n.r * 0.5 => self.plop(m),
-                    _ => {}
+                    _ => self.being_hears(m, n, d),
                 }
             }
         }
@@ -236,7 +238,6 @@ impl World {
             Mode::Flee => {
                 self.aim_field(m);
                 if !self.follow(m, Way::ToTarget, 6.2, WARDEN_R) || m.t > 14. || (m.tx - m.x).hypot(m.ty - m.y) < 1.5 { self.warden_forgets(m); }
-                self.stomp(m);
                 return;
             }
             _ => {}
@@ -276,7 +277,7 @@ impl World {
         }
         self.aim_field(m);
         self.sim.warden.kept_out = false;
-        if m.mode == Mode::Chase && open_line(&self.floor, (m.x, m.y), (m.tx, m.ty), WARDEN_R, &self.sim.shun) { self.go(m, (m.tx, m.ty), speed, WARDEN_R); self.stomp(m); return; }
+        if m.mode == Mode::Chase && open_line(&self.floor, (m.x, m.y), (m.tx, m.ty), WARDEN_R, &self.sim.shun) { self.go(m, (m.tx, m.ty), speed, WARDEN_R); return; }
         let Some(p) = self.next(m, Way::ToTarget, WARDEN_R) else {
             // Nowhere to go: the way is warded, or the errand was nonsense.
             (m.tx, m.ty) = (m.x, m.y);
@@ -288,7 +289,6 @@ impl World {
         let step = self.sim.to_target.step(m.x, m.y, false).unwrap_or(p);
         if self.sim.walk[self.floor.idx(step.0, step.1)] { self.beat(m, step); return; }
         self.go(m, p, speed, WARDEN_R);
-        self.stomp(m);
     }
 
     /// Points the shared field at the Warden's errand. Bars and spikes are in the way unless there is no other.
@@ -297,11 +297,6 @@ impl World {
         let s = &mut self.sim;
         if s.target_key.0 != tile || s.target_key.1 != rev { s.to_target.flood(m.tx, m.ty, &s.shun, FAR - 1); s.target_key = (tile, rev, false); }
         if !s.target_key.2 && s.to_target.at(m.x, m.y) == FAR { s.to_target.flood(m.tx, m.ty, &s.thru, FAR - 1); s.target_key.2 = true; }
-    }
-
-    fn stomp(&mut self, m: &mut Mob) {
-        m.v += (m.x - m.px).hypot(m.y - m.py);
-        if m.v > 1.15 { m.v = 0.; self.emit(Ev::WardenStep, m.x, m.y, (m.mode == Mode::Chase) as u8 as f32); }
     }
 
     fn beat(&mut self, m: &mut Mob, at: (f32, f32)) {
@@ -318,6 +313,7 @@ impl World {
         let (hits, barred) = (self.floor.doors[i].hits, self.floor.doors[i].barred);
         self.emit(Ev::BarHit, cx, cy, hits as f32);
         self.noise(cx, cy, noise::HIT, false);
+        if hits % 3 == 0 { self.thaw_door(i); }
         if barred && hits >= 4 { self.deed(Deed::ShutOut); }
         if barred && hits >= 8 {
             let d = &mut self.floor.doors[i];
@@ -334,9 +330,11 @@ impl World {
         let husk = m.kind == MobKind::Husk;
         // Light is hard on a thing that is mostly gaps.
         let speed = BONE_SPEED * m.legs() * if m.kind == MobKind::Harrier { 0.4 } else if husk { if self.beamed(m.x, m.y) { 0.35 } else { 0.8 } } else { 1. };
+        let speed = crate::beings::nature(m.kind).map_or(speed, |n| n.speed * m.legs());
         // What it can still do says how near it has to come.
-        let reach = m.best().reach().near;
-        let who = match m.kind { MobKind::Husk => "the pieces you left", MobKind::Harrier => "the Harrier", _ => "a Bonehand" };
+        let reach = m.reaches(m.best()).near;
+        let who = match m.kind { k if crate::beings::made(k) => crate::beings::nature(k).map_or("", |n| n.who), MobKind::Husk => "the pieces you left", MobKind::Harrier => "the Harrier", _ => "a Bonehand" };
+        if self.being_acts(m, d, dir, speed) { return; }
         match m.mode {
             Mode::Idle if husk => if m.t > 1.5 && d < 14. { m.set(Mode::Chase); m.timer = 6.; },
             // Nothing down here with wings lies down to sleep because it lost them.
@@ -349,7 +347,7 @@ impl World {
                 if self.sees_player(m, true) { m.timer = 6.; } else { m.timer -= DT; }
                 if m.timer < 0. { m.set(Mode::Idle); return; }
                 // Bones on oil.
-                if m.legs() > 0.5 && self.pools.at(m.x, m.y).is_some_and(|(s, d)| gem_matter::bank::slick(s) && d > 0.1) && self.rng().chance(crate::tuning::wet::SLIPS * DT) { m.set(Mode::Stagger); m.timer = 0.7; return; }
+                if m.legs() > 0.5 && !crate::beings::legless(m.figure()) && self.pools.at(m.x, m.y).is_some_and(|(s, d)| gem_matter::bank::slick(s) && d > 0.1 && m.sap() != Some(s)) && self.rng().chance(crate::tuning::wet::SLIPS * DT) { m.set(Mode::Stagger); m.timer = 0.7; return; }
                 if self.arms_itself(m, d, speed) { return; }
                 if m.blind() && !self.sees_player(m, false) { return self.gropes(m, speed); }
                 if d < reach && self.sees_player(m, false) { m.face = dir; self.draws_back(m); return; }
@@ -361,7 +359,7 @@ impl World {
             Mode::Kneel => self.stoops(m),
             Mode::Windup => if m.t > m.tell() {
                 m.set(Mode::Attack);
-                self.emit(Ev::BoneSwing, m.x, m.y, 0.);
+                if crate::beings::made(m.kind) { self.being_says(m, crate::beings::STRIKES); } else { self.emit(Ev::BoneSwing, m.x, m.y, 0.); }
                 self.lands(m, who);
             },
             Mode::Attack => if m.t > m.spent() { m.set(Mode::Chase); } else if m.wits.by.reach().dash > 0. { self.lands(m, who); },
@@ -506,7 +504,7 @@ impl World {
         let (d, dir) = self.to_player(m);
         // Nothing to steal with: it drops what it has, and goes.
         if m.can(Can::Grip) <= 0. && matches!(m.mode, Mode::Seek | Mode::Carry) {
-            if m.mode == Mode::Carry { let room = self.floor.room_of(m.x, m.y).max(0) as usize; self.floor.add_thing(ThingKind::Gem, m.x, m.y, room); }
+            self.lets_go(m);
             m.set(Mode::Flee);
         }
         let legs = m.legs();
@@ -552,9 +550,12 @@ impl World {
                     self.say("It has gone to ground somewhere with your gem.");
                 }
             }
+            Mode::Stagger => if m.t > m.timer { m.set(Mode::Seek); },
             _ => m.set(Mode::Seek),
         }
     }
+    /// A thief that is shaken lets go of what it took.
+    pub(crate) fn lets_go(&mut self, m: &Mob) { if m.mode == Mode::Carry { let room = self.floor.room_of(m.x, m.y).max(0) as usize; self.floor.add_thing(ThingKind::Gem, m.x, m.y, room); } }
 
     fn sentry(&mut self, m: &mut Mob) {
         m.v = (m.v + SENTRY_SPIN * DT).rem_euclid(PI * 2.);
@@ -601,14 +602,17 @@ impl World {
         self.emit(Ev::Hit, m.x, m.y, damage as f32);
         if m.kind == MobKind::Keeper { return; }
         m.hurt_until = self.time + 0.14;
+        let push = if m.kind == MobKind::Crown { 0. } else { push };
         (m.x, m.y, _) = nav::slide(&self.floor, m.x, m.y, angle.cos() * push, angle.sin() * push, 0.3, &self.sim.walk);
         // Something asleep takes it badly.
         let damage = if m.mode == Mode::Sleep { damage * 3 } else { damage };
         let had = m.hp.max(1);
         let throw = (angle.cos(), angle.sin());
-        let done = self.cleave(m, damage as f32 / had as f32 * CUT_SHARE, damage, cut, throw, m.kind == MobKind::Cutpurse);
+        let frozen = self.being_struck(m, damage, &cut);
+        let done = self.cleave(m, damage as f32 / had as f32 * CUT_SHARE, damage, cut, throw, m.kind == MobKind::Cutpurse || frozen);
         // A body with next to nothing left is not one.
         if done || !m.stands_up() { self.why_ends(m, done); return self.die(m); }
+        if self.being_splits(m, damage, &cut, throw) { return; }
         match m.kind {
             MobKind::Warden => {
                 if damage == 0 && self.time > self.sim.warden.braced_until && !matches!(m.mode, Mode::Stagger | Mode::Flee) {
@@ -618,13 +622,15 @@ impl World {
                 } else if matches!(m.mode, Mode::Wander | Mode::Seek) { let (x, y) = (self.player.x, self.player.y); self.send_warden(m, x, y); m.face = angle + PI; }
             }
             MobKind::Bonehand | MobKind::Husk => m.reel(if damage == 0 { 1.2 } else { 0.4 }),
-            _ => {}
+            // What it does not feel does not stop it.
+            k => if let Some(n) = crate::beings::nature(k).filter(|_| damage == 0 || m.hp < had) { if damage > 0 { self.being_holed(m); } m.reel(n.flinch * if damage == 0 { 1.2 } else { 0.4 }); },
         }
     }
 
     /// The floor's own teeth. `spikes`, or else a dart.
     pub(crate) fn trap(&mut self, m: &mut Mob, spikes: bool) {
-        if !m.grounded() { return; }
+        // Spikes break on some of them.
+        if !m.grounded() || gem_matter::anatomy(m.figure()).hard { return; }
         match m.kind {
             MobKind::Warden => {
                 if self.time < self.sim.warden.bit_until || m.mode == Mode::Flee { return; }
@@ -650,6 +656,7 @@ impl World {
         // The bones went down armed, some of them.
         if m.kind == MobKind::Bonehand && self.rng().chance(0.55) { let room = self.floor.room_of(m.x, m.y).max(0) as usize; let n = self.rng().int(1, 3); self.floor.add_thing(ThingKind::Charges, m.x, m.y, room).n = n; }
         match m.kind {
+            MobKind::Crown => self.crown_falls(m.x, m.y),
             MobKind::Bonehand | MobKind::Husk => self.emit(Ev::BoneDown, m.x, m.y, 0.),
             MobKind::Harrier => { m.h = 0.; self.emit(Ev::HarrierDown, m.x, m.y, 0.); }
             MobKind::Warden => { self.sim.warden.back_at = self.time + WARDEN_RETURNS; self.warden_says = "The Warden is down, for now"; self.say("The Warden comes apart. The pieces are still moving."); }
@@ -657,69 +664,7 @@ impl World {
                 self.emit(Ev::ThiefCaught, m.x, m.y, 0.);
                 if carrying { self.player.gems += 1; self.taken(gem_matter::Figure::Gem, m.x, m.y); self.emit(Ev::Gem, m.x, m.y, 1.); self.deed(Deed::NotToday); self.say("Got it. And your gem back."); }
             }
-            _ => {}
+            _ => self.being_says(m, crate::beings::FALLS),
         }
-    }
-
-    // ------------------------------------------------------------ the Crown Warden
-    pub(crate) fn hit_boss(&mut self, n: i32) {
-        let Some(b) = &mut self.boss else { return };
-        // Its guard is only down after a blow.
-        let n = if b.warning || b.beat == 0 { 0 } else { n };
-        b.hp -= n;
-        let (x, y, dead) = (b.x, b.y, b.hp <= 0);
-        self.emit(Ev::Hit, x, y, n as f32);
-        for m in self.mobs.iter_mut().filter(|m| m.kind == MobKind::Crown) { if n > 0 { m.hurt_until = self.time + 0.14; } if dead { m.set(Mode::Dead); } }
-        if !dead { return; }
-        (self.boss, self.arena) = (None, None);
-        self.emit(Ev::BossDead, x, y, 0.);
-        self.stats.kills += 1;
-        self.player.gems += BOSS_REWARD;
-        self.stats.taken += BOSS_REWARD;
-        self.deed(Deed::Crowned);
-        self.win();
-    }
-
-    /// It strikes on a beat: either everything near it or everything far from it, and the floor says which first.
-    /// At half its strength the arms come out as well, and the beat quickens.
-    pub(crate) fn boss(&mut self) {
-        let roll = self.rng().chance(0.5);
-        let time = self.time;
-        let Some(b) = &mut self.boss else { return };
-        let late = b.hp * 2 <= b.max;
-        if late && self.arena.is_none() {
-            self.arena = Some(Arena { x: b.x, y: b.y, from: time + ARENA_WINDUP, until: f32::MAX, angle: 0., arms: 2, inner: 1.2, outer: 11., room: self.player.room });
-            self.events.push(Event { kind: Ev::ArenaStart, x: b.x, y: b.y, n: 1., ..Default::default() });
-        }
-        self.sim.beat_t += DT;
-        let period = if late { BOSS_PERIOD * 0.8 } else { BOSS_PERIOD };
-        let t = self.sim.beat_t;
-        if !b.warning && t > period - BOSS_WARNING {
-            // Never the same side three times running.
-            let same = self.sim.same_side >= 2;
-            let outer = if same { !b.outer } else { roll };
-            self.sim.same_side = if outer == b.outer { self.sim.same_side + 1 } else { 1 };
-            (b.warning, b.outer) = (true, outer);
-            self.events.push(Event { kind: Ev::BossBeat, x: b.x, y: b.y, n: outer as u8 as f32, ..Default::default() });
-        }
-        b.progress = if b.warning { ((t - period + BOSS_WARNING) / BOSS_WARNING).clamp(0., 1.) } else { 0. };
-        let (dx, dy) = (self.player.x - b.x, self.player.y - b.y);
-        let d = dx.hypot(dy);
-        let struck = t >= period;
-        let hit = struck && (d > b.radius) == b.outer;
-        let (bx, by, warning) = (b.x, b.y, b.warning);
-        if struck {
-            (b.warning, b.progress) = (false, 0.);
-            b.beat += 1;
-            self.sim.beat_t = 0.;
-            self.events.push(Event { kind: Ev::BossStrike, x: bx, y: by, n: b.outer as u8 as f32, ..Default::default() });
-        }
-        for m in self.mobs.iter_mut().filter(|m| m.kind == MobKind::Crown) {
-            m.face = dy.atan2(dx);
-            m.set(if struck { Mode::Attack } else if warning { Mode::Windup } else if m.mode == Mode::Attack && m.t < 0.6 { Mode::Attack } else { Mode::Idle });
-        }
-        // There is somebody standing there: walk round them.
-        if d < 0.95 && d > 0.01 { let k = (0.95 - d) / d; (self.player.x, self.player.y, _) = nav::slide(&self.floor, self.player.x, self.player.y, dx * k, dy * k, PLAYER_R, &self.sim.walk); }
-        if hit { self.hurt("the Crown Warden", bx, by); }
     }
 }

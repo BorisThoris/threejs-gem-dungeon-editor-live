@@ -26,6 +26,8 @@ pub fn fact(i: usize) -> String {
         Meet::Temper => format!("{a}, hot, goes cold and brittle in {b}."),
         Meet::Melt => format!("{a} melts by {b}."),
         Meet::Feed => format!("{a} grows on {b}."),
+        Meet::Float => format!("{a} floats on {b}, and what burns still burns there."),
+        Meet::Foul => format!("{a} spreads through {b} and fouls all of it."),
     }
 }
 /// What its row says of it, each sentence with what has to have been seen before it is said.
@@ -34,6 +36,7 @@ pub fn says(s: Stuff) -> Vec<(Trait, String)> {
     let mut t: Vec<(Trait, &str)> = vec![];
     if k.warmth.melts.is_some() { t.push((Trait::Blade, "Breaks under a blow.")); } else if k.edge >= 8. { t.push((Trait::Blade, "A blade is wasted on it.")); } else if k.edge >= 3. { t.push((Trait::Blade, "Turns a blade.")); } else if k.edge >= 2. { t.push((Trait::Blade, "Hard to cut.")); } else if k.edge > 1. { t.push((Trait::Blade, "A little tougher than flesh.")); }
     if k.edge >= 2. && k.ball < k.edge * 0.75 { t.push((Trait::Ball, "A ball does better.")); }
+    if k.cracks > 0 { t.push((Trait::Cracks, "Cracks under a heavy blow.")); }
     if bank::carries(s) { t.push((Trait::Carries, "Carries a charge.")); }
     if bank::slick(s) { t.push((Trait::Slick, "Slick underfoot.")); }
     if bank::sears(s) { t.push((Trait::Sears, "Sets light to what it touches.")); }
@@ -46,6 +49,7 @@ pub fn says(s: Stuff) -> Vec<(Trait, String)> {
     let mut t: Vec<(Trait, String)> = t.into_iter().map(|(k, w)| (k, w.into())).collect();
     if let Some((_, into)) = k.warmth.melts { t.push((Trait::Melts, format!("Warm, it is {}.", name(into)))); }
     if let Some((_, into)) = k.warmth.freezes { t.push((Trait::Freezes, format!("Cold enough, it is {}.", name(into)))); }
+    if let Some(h) = s.hone() { t.push((Trait::Hones, format!("As an edge: {}.", h.says))); }
     t
 }
 

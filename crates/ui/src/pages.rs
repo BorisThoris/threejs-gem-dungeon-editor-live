@@ -5,8 +5,8 @@
 use crate::handbook::{fact, name, says};
 use crate::satchel::heading;
 use gem_core::appetite::{APPETITES, Does, Food};
-use gem_core::codex::{Done, Makeup, Place, Trait, makeup};
-use gem_core::ether::{figure, parts};
+use gem_core::codex::{Done, Makeup, Place, Trait, apart, makeup};
+use gem_core::ether::figure;
 use gem_core::learn::Learnt;
 use gem_core::made::Made;
 use gem_core::map::{Biome, MobKind};
@@ -88,7 +88,12 @@ fn creature(k: MobKind, l: &Learnt) -> Page {
     if l.did(k, Done::Clad) { looks.push(format!("Some still wear {}.", stuffs(&m.wears))); } else if !m.wears.is_empty() { looks.push(format!("It wears {}.", stuffs(&m.wears))); }
     if !m.holds.is_empty() { looks.push(format!("What it holds is {}.", stuffs(&m.holds))); }
     let mut inside = vec![];
-    if l.did(k, Done::Struck) && parts(k) { inside.push(match a.bleeds { Some(s) => format!("What runs in it is {}.", name(s)), None => "Nothing runs in it.".into() }); }
+    if l.did(k, Done::Struck) && apart(k) { inside.push(match a.bleeds { _ if a.drinks => "It is made of whatever it crossed last, and that runs in it.".into(), Some(s) => format!("What runs in it is {}.", name(s)), None => "Nothing runs in it.".into() }); }
+    if l.did(k, Done::Struck) && a.hard { inside.push("It is as hard inside as out.".into()); }
+    if l.did(k, Done::Cut) {
+        if let Some(s) = a.mends { inside.push(format!("It mends itself with loose {}.", name(s))); }
+        if let Some(s) = a.bleeds.filter(|_| a.runs_on > 0.) { inside.push(format!("It slows as the {} runs out of it.", name(s))); }
+    }
     if l.did(k, Done::Killed) {
         let (s, n) = m.of[0];
         inside.push(match (n * 10.).round() as i32 { 10 => format!("Nearly all of it is {}.", name(s)), n => format!("{n} parts in 10 are {}.", name(s)) });
@@ -103,7 +108,7 @@ fn creature(k: MobKind, l: &Learnt) -> Page {
         if !on.is_empty() { eats.push(format!("{what} {}.", list(&on))); }
     }
     for r in APPETITES.iter().filter(|r| r.food == Food::Beast(k) && l.ate.contains(&(r.who, r.food))) { eats.push(format!("The {} hunts it.", beast(r.who))); }
-    let more = parts(k) && (!l.did(k, Done::Struck) || !l.did(k, Done::Killed) || a.organs.iter().any(|o| !lost(o.can))) || APPETITES.iter().any(|r| (r.who == k || r.food == Food::Beast(k)) && !l.ate.contains(&(r.who, r.food)));
+    let more = apart(k) && (!l.did(k, Done::Struck) || !l.did(k, Done::Killed) || a.organs.iter().any(|o| !lost(o.can))) || APPETITES.iter().any(|r| (r.who == k || r.food == Food::Beast(k)) && !l.ate.contains(&(r.who, r.food)));
     Page { says: vec![looks.join(" "), inside.join(" "), can.join(" "), eats.join(" ")], more }
 }
 fn of_food(f: Food) -> String { of(f).map_or(String::new(), |s| name(s).into()) }

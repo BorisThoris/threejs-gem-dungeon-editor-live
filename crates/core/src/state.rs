@@ -32,6 +32,8 @@ pub struct Player {
     pub sees: f32,
     /// What is wearing out: edges, plates, the lantern's glass.
     pub gear: crate::gear::Gear,
+    /// What has been gathered to work with, and the power to hand.
+    pub craft: crate::craft::Craft,
     /// The satchel. The first four are the belt.
     pub items: Vec<Item>, pub slots: usize, pub known: Vec<Item>, pub relics: Vec<Relic>,
     pub swift_until: f32, pub mire_until: f32, pub gloom_until: f32,
@@ -76,12 +78,13 @@ pub struct Prompt { pub text: String, pub x: f32, pub y: f32, /// False when it 
 #[derive(Clone, Debug)]
 pub struct Arena { pub x: f32, pub y: f32, pub from: f32, pub until: f32, pub angle: f32, pub arms: u32, pub inner: f32, pub outer: f32, pub room: i32 }
 
-/// Hurt only while `!warning && beat > 0`: after a strike lands, until the next is drawn.
+/// What there is to know of the Crown Warden. `hp`, `max`, `x` and `y` are the creature's, as of the last step: see `crown`.
 #[derive(Clone, Debug)]
 pub struct Boss { pub hp: i32, pub max: i32, pub x: f32, pub y: f32, pub beat: i32, /// The struck zone is lit and about to land.
     pub warning: bool, /// 0..1 through the warning.
     pub progress: f32, /// Outside `radius` is struck, rather than inside.
-    pub outer: bool, pub radius: f32 }
+    pub outer: bool, pub radius: f32,
+    pub crown: crate::crown::Crown }
 
 #[derive(Clone, Debug)]
 pub struct Memory { pub room: i32, /// Plate now flashing (its `n`), or -1.
@@ -118,7 +121,8 @@ pub struct World {
     /// Pieces of creatures that belong to nobody yet, and what is burning.
     /// Every grain nobody holds.
     pub grains: Vec<crate::ether::Grain>, pub fires: Vec<Fire>, /// What has been spilt, furniture that has been hit, and what was struck out of somebody's hand.
-    pub building: crate::building::Building, pub pools: crate::wet::Pools, pub props: Vec<crate::props::Prop>, pub lost: Vec<crate::lost::Lost>, /// Rows of `gem_matter::MEETINGS` that have come about where the player could see it, a bit each.
+    pub building: crate::building::Building, pub pools: crate::wet::Pools, pub props: Vec<crate::props::Prop>, pub lost: Vec<crate::lost::Lost>, /// What is held back behind gates.
+    pub stores: Vec<crate::store::Store>, /// Rows of `gem_matter::MEETINGS` that have come about where the player could see it, a bit each.
     pub met: u64, /// What stuffs and creatures have done in front of the player.
     pub codex: crate::codex::Seen, /// What grows, in cells like the pools'.
     pub growth: crate::wet::Pools,
@@ -128,6 +132,8 @@ pub struct World {
     /// What the Warden is doing, in words; empty when there is none.
     pub warden_says: &'static str,
     pub toll: i32, pub prompt: Option<Prompt>,
+    /// What is there to be found. See `crate::secrets`.
+    pub secrets: crate::secrets::Secrets,
     /// The newest line of narration, and when it was said.
     pub notice: String, pub notice_at: f32,
     pub mapped: bool, pub lore: Lore,
@@ -137,6 +143,10 @@ pub struct World {
     pub deeds: Vec<Deed>,
     /// Drained by the shell every frame.
     pub events: Vec<Event>,
+    /// What feet and fire and water have left behind them, and the smoke under the ceiling: for eyes and ears only.
+    pub tread: crate::tread::Treads,
+    pub traces: crate::traces::Traces,
+    pub smoke: crate::smoke::Smoke,
     pub(crate) sim: crate::sim::Hidden,
 }
 
@@ -151,7 +161,7 @@ pub enum Ev {
     /// n: 0 walk, 1 run.
     #[default] Step, Splash, /// n: weapon index.
     Swing, /// A gun goes off. n: weapon index.
-    Shoot, /// A ball lands on wall or furniture. n: height above the ground.
+    Shoot, /// A ball lands on wall or furniture, at height `h`.
     Puff, /// The trigger pulled on nothing.
     DryFire, /// Another weapon comes to hand. n: weapon index.
     Draw, /// n: how many.
@@ -200,9 +210,39 @@ pub enum Ev {
     DoorFall, /// Water goes to ice. n: how many cells.
     Freeze, /// Ice is broken. n: how many grains of it.
     IceBreaks, /// Something with no weapon draws itself together to throw itself at you. n: 1 with its head down, 0 from the ground.
-    Gather, /// Something grown is cut down. n: how many cells.
+    Gather, /// A gate is open, and what was behind it is coming. n: which stuff.
+    Flood, /// Wood or rope with more on it than it holds. n: in how many seconds it goes.
+    Creak, /// Something grown is cut down. n: how many cells.
     Reap, /// A spore cap has felt somebody, and then it goes.
-    Swell, Burst, Notice,
+    Swell, Burst,
+    /// Something is on the blade that was not. n: which Stuff.
+    Bound,
+    /// The last of it is off again. n: which Stuff. cells: how many grains went at once.
+    EdgeGoes,
+    /// A power has done something there; and another one comes to hand. n: which.
+    Worked,
+    PowerTurns,
+    /// A golem: stone going over stone. For this and the next two, n is as `beings::WAKES` and what follows it.
+    Grind,
+    /// A clockwork guard.
+    Ratchet,
+    /// A slime.
+    Slosh,
+    /// A wall is struck and there is nothing behind it. n: 1 on the place, less beside it.
+    Hollow,
+    /// Furniture or stone is jogged. n: 1 if something in it moves. cells: its Figure.
+    Shift,
+    /// What is spilt runs away into a crack.
+    Seep,
+    /// A creature's foot comes down. n: how much of that foot there is, 0 to 1, or -1 for one that drags itself. cells: its id.
+    Tread,
+    /// Something that has not long to stand says so. n: its Stuff, and after the point how far gone it is.
+    Groan,
+    /// The Crown has lost a plate. n: the `Zone` it lay over.
+    CrownLoses,
+    /// The Crown sets off with its head down (n: 0), or runs into something that does not give (1).
+    CrownReels,
+    Notice,
 }
 
 /// One step's worth of intent, filled in by the shell. The booleans past `sprint` are true for one step per press.
@@ -218,9 +258,11 @@ pub struct Input {
     pub next: bool, pub prev: bool,
     /// 1..=4 to use that belt slot, 0 for none.
     pub slot: u8,
+    /// Down for as long as the button is: a tap works the power to hand, and holding brings the next.
+    pub power: bool,
 }
 impl Default for Input {
-    fn default() -> Self { Self { mx: 0., my: 0., pitch: 0., aim: None, sprint: false, attack: false, shove: false, use_: false, lamp: false, bar: false, mark: false, drop_key: false, next: false, prev: false, slot: 0 } }
+    fn default() -> Self { Self { mx: 0., my: 0., pitch: 0., aim: None, sprint: false, attack: false, shove: false, use_: false, lamp: false, bar: false, mark: false, drop_key: false, next: false, prev: false, slot: 0, power: false } }
 }
 
 /// Where the player's eyes are pointed. The shell owns it, so looking is as smooth as the screen; the rules only ever hear

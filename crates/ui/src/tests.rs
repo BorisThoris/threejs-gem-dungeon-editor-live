@@ -239,7 +239,7 @@ fn fingers_find_their_buttons_and_only_in_play() {
             assert!(t.x >= -4. && t.y >= 0. && t.x + t.w <= w + 4. && t.y + t.h <= h + 4., "{t:?} at {w}x{h}");
             if !matches!(t.what, Touch::Stick | Touch::Look) { assert_eq!(ui.touch_at(t.x + t.w / 2., t.y + t.h / 2.), Some(t.what), "{w}x{h}"); }
         }
-        assert_eq!(all.len(), 16);
+        assert_eq!(all.len(), 17);
         stage::play(&mut ui, &mut scene("pause"), w, h, &mut out, |_, _| {});
         assert!(ui.touch_regions().is_empty());
     }

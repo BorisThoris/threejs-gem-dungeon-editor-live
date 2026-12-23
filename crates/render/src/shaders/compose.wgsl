@@ -75,5 +75,20 @@ fn mirrored(p: vec3f, way: vec3f, dots: f32) -> vec3f {
         let glow = dust / 5.0 * end * 0.1 * cone * g.hand_color[1].a;
         c += vec3f(1.0, 0.6, 0.27) * (floor(glow * 64.0 + bayer(px)) / 64.0) * 0.4;
     }
+    if (g.air.x > 0.0) {
+        // Smoke: what is behind it goes grey and then goes, in rolls that are as coarse as everything else.
+        let end = min(away, 14.0);
+        var thick = 0.0;
+        for (var k = 0; k < 6; k++) {
+            let q = g.eye.xyz + way * end * (f32(k) + bayer(px)) / 6.0;
+            let s = smoke_at(q);
+            if (s > 0.004) { thick += s * (0.35 + 1.3 * noise(q.xy * 1.3 + vec2f(q.z * 2.0 - g.air.y * 0.16, g.air.y * 0.11))); }
+        }
+        let much = 1.0 - exp(-thick * end / 6.0 * 0.75 * g.air.x);
+        let veil = floor(much * 10.0 + bayer(px)) / 10.0;
+        // It is seen by whatever light there is behind it and round it.
+        let light = min(textureLoad(t2, px, 0).rgb * g.out_.y, vec3f(1.2));
+        c = mix(c, g.amb.rgb * 0.25 + vec3f(0.007, 0.005, 0.004) + light * vec3f(0.066, 0.05, 0.038), min(veil, 0.88));
+    }
     return vec4f(c / g.out_.y, 1.0);
 }
