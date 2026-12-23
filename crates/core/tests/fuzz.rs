@@ -145,3 +145,20 @@ fn a_floor_that_cannot_be_left_is_noticed() {
     for t in &mut w.floor.things { if matches!(t.kind, map::ThingKind::Gem | map::ThingKind::Vein | map::ThingKind::Nest | map::ThingKind::Plinth | map::ThingKind::Lectern) { t.gone = true; } }
     assert!(fuzz::way_on(&w).unwrap_err().contains("toll"));
 }
+
+/// A key that is set down and taken up all day is one thing on the floor, and not a thousand.
+#[test]
+fn a_key_set_down_again_takes_no_more_room() {
+    let mut w = World::lab(5);
+    (w.player.keys, w.player.items) = (1, vec![data::Item::Rattle]);
+    let had = w.floor.things.len();
+    for k in 0..60 {
+        w.step(&Input { drop_key: true, ..Input::default() });
+        w.use_item(0);
+        assert_eq!((w.player.keys, w.player.items.len()), (0, 0), "{k}");
+        for t in w.floor.things.iter_mut().filter(|t| !t.gone && matches!(t.kind, map::ThingKind::Key | map::ThingKind::Rattle)) { t.gone = true; }
+        (w.player.keys, w.player.items) = (1, vec![data::Item::Rattle]);
+    }
+    assert_eq!(w.floor.things.len(), had + 2);
+    check::all(&w).unwrap();
+}

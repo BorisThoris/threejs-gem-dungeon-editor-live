@@ -519,7 +519,7 @@ fn main() {
                 let k = next.fetch_add(1, Ordering::Relaxed);
                 let (m, seed) = (modes[k as usize % modes.len()], first + k / modes.len() as u32);
                 if seed >= first + runs || Instant::now() > until { break; }
-                while load() >= 44. && Instant::now() < until { std::thread::sleep(Duration::from_secs(5)); }
+                while load() >= 48. && Instant::now() < until { std::thread::sleep(Duration::from_secs(5)); }
                 at_work.lock().unwrap()[me] = (m, seed, Instant::now());
                 let (_, _, seen, bad) = run(m, seed, long(m), soft || m == Mode::Bots, seed % 4 == 0);
                 at_work.lock().unwrap()[me].2 = Instant::now();
