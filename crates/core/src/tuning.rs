@@ -843,8 +843,10 @@ pub mod fate {
     /// Seconds for which plates have lain there; and between going through a door and being struck by who came after.
     pub const LAIN: f32 = 3.;
     pub const LET_IN: f32 = 8.;
-    /// Ether for the first time two stuffs are brought together in a run.
-    pub const PAYS: f32 = 4.;
+    /// Ether for all the ways there are of bringing two stuffs together, if somebody finds every one in a run: a life's worth.
+    pub const PURSE: usize = 100;
+    /// And for the first time of each: a longer table does not pay more in all.
+    pub const PAYS: f32 = (PURSE / gem_matter::bank::MEETINGS.len()) as f32;
     /// How long, and how far about, what comes of something let loose is still the doing of whoever let it; and how many
     /// such places are kept.
     pub const WAKE_S: f32 = 8.;
