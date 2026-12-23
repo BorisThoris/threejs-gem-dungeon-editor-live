@@ -15,6 +15,8 @@ pub const HANGS: [Stuff; 5] = [Stuff::Ash, Stuff::Water, Stuff::Fungus, Stuff::V
 pub const KINDS: usize = HANGS.len();
 /// How a kind behaves, by its place in `HANGS`.
 pub fn airs(k: usize) -> &'static Airs { HANGS[k].row().airs.as_ref().expect("all of these do") }
+/// Whether a stuff is nothing but air: it has no other name than the one it has there. Ash is a powder too, and water runs.
+pub fn only_air(s: Stuff) -> bool { s.row().airs.as_ref().is_some_and(|a| a.name == s.row().name) }
 pub fn kind_of(s: Stuff) -> Option<usize> { HANGS.iter().position(|h| *h == s) }
 
 /// What bad air has done to somebody so far.
@@ -80,10 +82,10 @@ impl Smoke {
 }
 /// How much of what there is of a kind over a tile is at a height, 0 the floor and 1 the ceiling: a little keeps to its own.
 fn at(k: usize, much: f32, high: f32) -> f32 { if much <= 0. { 0. } else { much * ((DEEP.0 + DEEP.1 * much - (high - airs(k).rises).abs()) / EDGE).clamp(0., 1.) } }
-/// Whether what somebody is made of has to breathe.
+/// Whether what somebody is made of has to breathe: blood runs in it, or a good part of it is flesh.
 pub fn breathes(f: Figure) -> bool {
     static ALL: [OnceLock<bool>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
-    *ALL[f as usize].get_or_init(|| { let own = plan(f).slots.iter().filter(|s| !s.worn); let (all, flesh) = own.fold((0, 0), |n, s| (n.0 + 1, n.1 + matches!(s.stuff, Stuff::Flesh | Stuff::Blood) as usize)); flesh * 5 > all })
+    *ALL[f as usize].get_or_init(|| anatomy(f).bleeds == Some(Stuff::Blood) || { let own = plan(f).slots.iter().filter(|s| !s.worn); let (all, flesh) = own.fold((0, 0), |n, s| (n.0 + 1, n.1 + matches!(s.stuff, Stuff::Flesh | Stuff::Blood) as usize)); flesh * 5 > all })
 }
 /// How high a head is carried, in rooms.
 fn head(m: &Mob) -> f32 {
@@ -103,6 +105,9 @@ impl World {
     /// Where nobody has been it hangs as it was left.
     fn gas_kept(&self, i: usize) -> bool { !self.floor.made.is_empty() && { let r = self.floor.room_at[i]; r >= 0 && !self.floor.rooms[r as usize].visited && self.floor.made_of(r as usize).is_some() } }
 
+    /// A door that stands open, or a gap where a wall was.
+    fn gas_draws(&self, i: usize) -> bool { self.floor.door_at[i] >= 0 || self.floor.opened.contains(&i) }
+
     /// Lets so many tilefuls of a stuff out into the air, `each` to a tile at the most; what is over goes on into the nearest
     /// others. What finds no room never came.
     pub(crate) fn gas_pour(&mut self, stuff: Stuff, x: f32, y: f32, much: f32, each: f32) {
@@ -118,6 +123,14 @@ impl World {
             left -= self.smoke.put(k, i, left.min(room));
             for j in [i - 1, i + 1, i - w, i + w] { if !been.contains(&j) && self.airy(j) { been.push(j); edge.push(j); } }
         }
+        self.smoke.rev += 1;
+    }
+    /// Puts so much of it over one tile, if there is air there: for whoever brings back a scene.
+    pub(crate) fn gas_lay(&mut self, stuff: Stuff, i: usize, much: f32) { if let Some(k) = kind_of(stuff).filter(|_| self.airy(i)) { self.smoke.put(k, i, much); self.smoke.rev += 1; } }
+    /// Lets fresh air in over so much of a place.
+    pub(crate) fn gas_wipe(&mut self, near: impl Fn(f32, f32) -> bool) {
+        let w = self.floor.w;
+        for l in 0..self.smoke.on.len() { let i = self.smoke.on[l] as usize; if near((i as i32 % w) as f32 + 0.5, (i as i32 / w) as f32 + 0.5) { for k in 0..KINDS { self.smoke.lose(k, i, 2.); } } }
         self.smoke.rev += 1;
     }
     /// So much water, in cells, went up in steam.
@@ -171,13 +184,16 @@ impl World {
             if self.gas_kept(i) { continue; }
             for j in round {
                 if !self.airy(j) || self.gas_kept(j) { continue; }
+                let draught = if self.gas_draws(i) || self.gas_draws(j) { DRAUGHT } else { 1. };
                 let down = self.floor.ground[i] - self.floor.ground[j];
                 for k in (0..KINDS).filter(|k| there[*k]) {
                     let (a, b, how) = (s.thick[k * n + i], s.thick[k * n + j], airs(k));
                     if a <= 0. { continue; }
                     let more = a - b + down * RUNS_DOWN * (1. - how.rises * 2.).max(0.);
                     if more <= 0. { continue; }
-                    let goes = (more * (how.spreads * secs).min(SHARE_MOST)).min(a * SHARE_MOST).min((1. - b).max(0.) * SHARE_MOST);
+                    let goes = (more * (how.spreads * draught * secs).min(SHARE_MOST)).min(a * SHARE_MOST).min((1. - b).max(0.) * SHARE_MOST);
+                    // Too thin a breath of it to stay there does not set out: else the edge would eat all of it.
+                    if b == 0. && goes < LEAST * 1.5 { continue; }
                     s.moves[k * n + i] -= goes;
                     s.moves[k * n + j] += goes;
                     if !std::mem::replace(&mut s.listed[j], true) { s.on.push(j as u32); }
@@ -187,12 +203,12 @@ impl World {
         let keeps: [f32; KINDS] = std::array::from_fn(|k| 0.5f32.powf(secs / airs(k).lasts));
         for l in 0..s.on.len() {
             let i = s.on[l] as usize;
-            let kept = self.gas_kept(i);
+            let (kept, drawn) = (self.gas_kept(i), if self.gas_draws(i) { 0.5f32.powf(secs / DRAWS_OFF) } else { 1. });
             for k in (0..KINDS).filter(|k| there[*k]) {
                 let at = k * n + i;
                 s.thick[at] += std::mem::take(&mut s.moves[at]);
                 let now = s.thick[at];
-                if now != 0. && !kept { s.lose(k, i, if now * keeps[k] > LEAST { now * (1. - keeps[k]) } else { now }); }
+                if now != 0. && !kept { s.lose(k, i, if now * keeps[k] * drawn > LEAST { now * (1. - keeps[k] * drawn) } else { now }); }
             }
         }
         let all = |s: &Smoke, i: u32| (0..KINDS).map(|k| s.thick[k * n + i as usize]).sum::<f32>();

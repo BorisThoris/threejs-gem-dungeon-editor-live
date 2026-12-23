@@ -156,6 +156,7 @@ impl Renderer {
         let fresh = self.level.update(floor);
         let hazy = self.haze.follow(world, &mut self.level, fresh);
         self.marks.frame(&self.gpu, world.map(|w| &w.building), &mut self.level, fresh, hazy);
+        if let Some((card, rows)) = self.haze.gas() { self.gpu.send_gas(card, rows); }
 
         self.grains.begin(dt, self.lens);
         for e in events {
@@ -227,7 +228,7 @@ impl Renderer {
             hand_dir: self.scene.hand_dir, hand_color: self.scene.hand_color, movers: self.scene.movers,
             wet: [(self.lens != Lens::Off) as u8 as f32, self.pools.since, settings.calm as u8 as f32, !settings.flashes as u8 as f32 + 2. * settings.high_contrast as u8 as f32],
             // Whoever wants things to stand out from each other gets less of what hides them.
-            air: [if self.haze.any && self.lens == Lens::Off { if settings.high_contrast { 0.45 } else { 1. } } else { 0. }, if settings.calm { 0. } else { time }, 0., 0.],
+            air: [if self.haze.any && self.lens == Lens::Off { if settings.high_contrast { 0.45 } else { 1. } } else { 0. }, if settings.calm { 0. } else { time }, self.haze.others as u8 as f32, 0.],
         };
         self.gpu.queue.write_buffer(&self.gpu.globals, 0, bytemuck::bytes_of(&globals));
         self.title = title;

@@ -1,5 +1,6 @@
 //! Smoke as the card sees it: how thick it hangs, in the red of every open tile of the level's own picture, where the shaders
 //! that draw air and light find it (`smoke_at` in `common.wgsl`). A solid tile has over half its red there; smoke stays under.
+//! Whatever else hangs in the air has a picture of its own under that one, a colour of it to each kind (`gas_at`).
 
 use crate::level::{Level, MAP};
 use gem_core::World;
@@ -9,15 +10,31 @@ const MOST: f32 = 115.;
 
 #[derive(Default)]
 pub struct Haze { rev: u32, /// There is some, and it is worth looking for.
-    pub any: bool }
+    pub any: bool, /// Steam, spores, fumes and foul air, tile by tile; whether there is any; and how many rows of it the card has not seen.
+    card: Vec<[u8; 4]>, pub others: bool, stale: usize }
 impl Haze {
+    /// The other kinds, if they have to be sent, and how many rows of them.
+    pub fn gas(&mut self) -> Option<(&[[u8; 4]], usize)> { let rows = std::mem::take(&mut self.stale); (rows > 0).then_some((&self.card, rows)) }
+    fn follow_gas(&mut self, w: &World) {
+        let had = self.others;
+        self.others = w.smoke.others;
+        if !had && !self.others { return; }
+        self.card.clear();
+        self.card.resize(MAP * MAP, [0; 4]);
+        for &i in w.smoke.tiles() {
+            let i = i as usize;
+            self.card[i / w.floor.w as usize * MAP + i % w.floor.w as usize] = std::array::from_fn(|k| (w.smoke.of_kind(k + 1, i).clamp(0., 1.).sqrt() * 255.) as u8);
+        }
+        self.stale = w.floor.h as usize;
+    }
     /// Writes it into the tiles, which have been drawn afresh if `fresh`. Returns whether they have to be sent.
     pub fn follow(&mut self, w: Option<&World>, level: &mut Level, fresh: bool) -> bool {
-        let Some(w) = w else { self.any = false; return false };
+        let Some(w) = w else { (self.any, self.others) = (false, false); return false };
         if w.smoke.rev == self.rev && !fresh { return false; }
         let had = self.any;
         (self.rev, self.any) = (w.smoke.rev, w.smoke.any);
         if !had && !self.any { return false; }
+        self.follow_gas(w);
         let mut moved = false;
         for y in 0..w.floor.h as usize { for x in 0..w.floor.w as usize {
             let t = &mut level.texels[y * MAP + x];
@@ -49,5 +66,23 @@ mod tests {
         w.smoke.thick.fill(0.);
         (w.smoke.any, w.smoke.rev) = (false, w.smoke.rev + 1);
         assert!(h.follow(Some(&w), &mut l, false) && l.texels == clean);
+    }
+
+    #[test]
+    fn what_else_hangs_there_is_sent_when_it_moves_and_wiped_when_it_is_gone() {
+        const { assert!(gem_core::smoke::KINDS == 5) };
+        let (mut w, mut l, mut h) = (World::lab(5), Level::default(), Haze::default());
+        l.build(&w.floor);
+        l.update(&w.floor);
+        h.follow(Some(&w), &mut l, false);
+        assert!(h.gas().is_none() && !h.others);
+        w.lab_gas(gem_matter::Stuff::Damp, 9.5, 6.5, 0.5, 1.);
+        h.follow(Some(&w), &mut l, false);
+        let at = 6 * MAP + 9;
+        assert!(h.others && h.gas().is_some_and(|(c, rows)| c[at][3] > 170 && c[at][..3] == [0; 3] && rows == w.floor.h as usize) && h.gas().is_none());
+        w = World::lab(5);
+        w.smoke.rev = 900;
+        h.follow(Some(&w), &mut l, false);
+        assert!(!h.others && h.gas().is_some_and(|(c, _)| c.iter().all(|t| *t == [0; 4])));
     }
 }

@@ -118,6 +118,7 @@ impl Reel {
 ///     at X Y | to X Y (look there) | pitch P | wait S | hit | draw (the pistol) | shoot | shove | hold (the guards stand still from here on) | free
 ///     gear DULL [plates] [crack] (0 to 1 of every edge gone, a suit on, the glass gone) | wield Sword|Spear|Axe|..
 ///     guard X Y [clad] | beast Warden X Y (any kind) | till Kneel (until one of them does that, for 20 s at most) | clear (nobody) | strip LegL,ArmR,.. | pour Water X Y | light X Y | wisp X Y (cold: what is wet under it freezes) | blade (fire on it) | pond X Y (standing water, three tiles across) | ether (no powder, a full purse)
+///     gas Damp X Y MUCH [EACH] (tilefuls let out into the air, so much to a tile) | made SEED sump (on a real floor from here on, inside the door of such a room)
 ///     known (every room is on the map) | door SEED Timber (on a real floor from here on, before a door of that biome) | bomb X Y | pillar X Y | cap X Y (full of spores) | weak SEED (on a real floor from here on, with nobody in it, before its first cracked wall)
 ///     roll NAME (films from here on) | rest (stops filming, for setting up; `roll` goes on with the same film)
 ///     move X Y to X Y P S (walks and turns there in S seconds, P the pitch) | panel [off] | lens Stuff|Zone|Heat|Bonds|Worn|Hangs|Carries|Wet|Owner|Off | shot NAME
@@ -171,6 +172,8 @@ fn lab(s: &mut Studio, dir: &str) {
             "wield" => { let a = *gem_core::Weapon::ALL.iter().find(|a| format!("{a:?}") == w[1]).expect("a weapon"); world.equip(a); secs = 0.8; }
             "strip" => { let of: Vec<_> = gem_matter::Zone::ALL.into_iter().filter(|z| w[1].split(',').any(|n| n == format!("{z:?}"))).collect(); for m in &mut world.mobs { m.strip(&of); } }
             "pour" => world.lab_pour(stuff(1), n(2), n(3)),
+            "gas" => world.lab_gas(stuff(1), n(2), n(3), n(4), if w.len() > 5 { n(5) } else { 1. }),
+            "made" => { *world = gem_core::World::lab_room(n(1) as u32, gem_core::made::Made::named(w[2]).expect("a kind of room")); s.game.view.yaw = world.player.face; }
             "light" => world.lab_light(n(1), n(2)),
             "bomb" => world.lab_bomb(n(1), n(2)),
             "pillar" => { world.lab_pillar(n(1), n(2)); }

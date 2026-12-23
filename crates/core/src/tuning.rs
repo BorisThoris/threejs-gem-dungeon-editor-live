@@ -590,6 +590,9 @@ pub mod gas {
     pub const LEAST: f32 = 0.004;
     /// What does not rise runs down: a step of so much in the ground counts as this much more of it.
     pub const RUNS_DOWN: f32 = 2.4;
+    /// An open doorway draws: it goes through that so much faster, and half of what is in it is carried off in so many seconds.
+    pub const DRAUGHT: f32 = 3.;
+    pub const DRAWS_OFF: f32 = 1.;
     /// What a burning tile of something that hangs in the air gives of that in a second, and what is over a pour may go on
     /// into so many tiles.
     pub const FUMES: f32 = 0.7;
@@ -649,9 +652,11 @@ pub mod gas {
     pub const WARNS: f32 = 1.6;
     pub const WARNED: f32 = 2.;
     /// The room full of bad air: how much of it, in tilefuls, how much to a tile, and how far from it the flame is.
-    pub const SUMP: f32 = 15.;
+    pub const SUMP: f32 = 13.;
     pub const SUMP_EACH: f32 = 0.85;
     pub const SUMP_FLAME: (f32, f32) = (4.6, 7.5);
+    /// Floor there has to be for it to thin out over before it is at the flame, in tiles.
+    pub const SUMP_ROOM: usize = 64;
 }
 /// Iron that knows its shape: see `wilful`.
 pub mod wilful {

@@ -55,7 +55,7 @@ fn every_stuff_goes_on_the_floor_into_the_air_and_onto_a_body() {
         let mut w = bare();
         let at = aim(&w, 9.5, 7., 0.);
         w.lab_do(|w| w.lab_paint(Some(s), 0.5, false, &at)).unwrap();
-        let there = |w: &World| w.pools.on(9, 7, |o| o == s) + w.pools.on(9, 6, |o| o == s) + w.growth.on(9, 7, |o| o == s) + w.growth.on(9, 6, |o| o == s) > 0. || w.grains.iter().any(|g| g.stuff == s) || s == Stuff::Ember && !w.fires.is_empty();
+        let there = |w: &World| w.pools.on(9, 7, |o| o == s) + w.pools.on(9, 6, |o| o == s) + w.growth.on(9, 7, |o| o == s) + w.growth.on(9, 6, |o| o == s) > 0. || w.grains.iter().any(|g| g.stuff == s) || s == Stuff::Ember && !w.fires.is_empty() || smoke::only_air(s) && smoke::kind_of(s).is_some_and(|k| w.smoke.of_kind(k, w.floor.idx(9.5, 7.)) > 0.);
         assert!(there(&w), "{s:?} on the floor");
         run(&mut w, 30);
         w.lab_do(|w| w.lab_paint(None, 1.5, false, &at)).unwrap();

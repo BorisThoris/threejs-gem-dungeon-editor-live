@@ -80,7 +80,7 @@ impl World {
     /// Before anybody has set foot on the floor.
     pub(crate) fn lay_out(&mut self) {
         for m in self.floor.made.clone() {
-            for l in &m.lies { if l.stuff.row().flow.is_none() && l.stuff.row().airs.is_some() { self.gas_pour(l.stuff, l.x, l.y, l.much, crate::tuning::gas::SUMP_EACH); } self.pour(l.stuff, l.x, l.y, l.much); }
+            for l in &m.lies { if crate::smoke::only_air(l.stuff) { self.gas_pour(l.stuff, l.x, l.y, l.much, crate::tuning::gas::SUMP_EACH); } self.pour(l.stuff, l.x, l.y, l.much); }
             if let Some(m) = m.smith.and_then(|i| self.mobs.get_mut(i)) { m.clad = true; }
         }
     }

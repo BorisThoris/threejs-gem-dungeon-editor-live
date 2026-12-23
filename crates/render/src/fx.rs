@@ -229,6 +229,9 @@ impl Fx {
             Ev::Knit => { self.flash(x, y, e.h, 2.2, [0.25, 0.8, 0.7], 0.3); }
             Ev::HuskRise => { self.ring(x, y, 1.6, 0.2, 0.6, [120, 240, 220], 1.2); self.flash(x, y, 0.8, 4.5, [0.5, 1.6, 1.4], 0.6); self.shake(0.2); }
             Ev::Ignite | Ev::BladeLit => { if e.kind == Ev::Ignite { self.burst(EMBER, 18, x, y, 0.6, 1.4, 2.4); } self.flash(x, y, 0.8, 4., [2.4, 1., 0.3], 0.3); }
+            // The air goes off: a light over all of it, and what was in its way is thrown out.
+            Ev::Flash => { let r = n.max(1.).sqrt(); self.flash(x, y, 0.9, 4. + r, [3., 1.7, 0.5], 0.4); self.ring(x, y, 0.4, 1. + r * 0.7, 0.5, [255, 190, 90], 1.6); self.burst(EMBER, (n * 3.).clamp(20., 90.) as usize, x, y, 0.5, 5., 2.); self.shake((0.1 + n * 0.012).min(0.6)); }
+            Ev::Cough => if n < 0.5 { self.puff(x, y, e.h, 3., 7., 0.7, 0.3, [150, 146, 130], 0.35); },
             Ev::Consumed => { for _ in 0..5 { self.puff(x, y, 0.5, 6., 12., 1.6, 0.6, [58, 52, 52], 0.9); } }
             _ => {}
         }

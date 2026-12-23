@@ -20,7 +20,8 @@ struct Globals {
     movers: array<vec4f, 8>, // x, y, radius, height of bodies that throw shadows
     wet: vec4f,    // 1 while the inspector's lens is up; seconds since a charge ran through the pools;
                    // 1 when nothing is to stir; 1 when no light is to flicker, and 2 more for high contrast
-    air: vec4f,    // how thickly smoke is to be drawn, 0 when there is none; the time it drifts by
+    air: vec4f,    // how thickly smoke is to be drawn, 0 when there is none; the time it drifts by;
+                   // 1 when something else than smoke hangs there too
 }
 @group(0) @binding(0) var<uniform> g: Globals;
 @group(0) @binding(1) var atlas_color: texture_2d<f32>;
@@ -128,6 +129,23 @@ fn smoke_at(p: vec3f) -> f32 {
     let under = tile_at(vec2i(floor(p.xy))).b * 8.0 - p.z;
     let thick = much * much;
     return thick * (1.0 - smoothstep(0.25 + 0.9 * much, 0.7 + 1.9 * much, under));
+}
+
+/// How thick the others are at a point: steam, spores, poison fumes, foul air. Each keeps to its own height and reaches further
+/// up and down from there the more of it there is, as the rules have it (`smoke::at`).
+fn gas_at(p: vec3f) -> vec4f {
+    let c = p.xy - 0.5; let i = vec2i(floor(c)); let f = c - floor(c);
+    var much = vec4f(0.0); var all = 0.0;
+    for (var k = 0; k < 4; k++) {
+        let t = i + vec2i(k & 1, k >> 1u);
+        if (t.x < 0 || t.y < 0 || t.x >= MAP || t.y >= MAP || tile_at(t).r > 0.5) { continue; }
+        let near = select(1.0 - f.x, f.x, (k & 1) == 1) * select(1.0 - f.y, f.y, k > 1);
+        let v = textureLoad(ground, t + vec2i(0, (i32(CELLS) + 1) * MAP + 1), 0);
+        much += v * v * near; all += near;
+    }
+    much /= max(all, 0.05);
+    let high = (p.z - tile_at(vec2i(floor(p.xy))).a * 8.0 + 2.0) / 2.6;
+    return much * clamp((vec4f(0.35) + 0.75 * much - abs(vec4f(high) - vec4f(0.7, 0.4, 0.4, 0.0))) * 4.0, vec4f(0.0), vec4f(1.0));
 }
 
 /// How much light gets from b to a: a walk over the tile grid, the one the rules use (`nav::clear`), with height added:

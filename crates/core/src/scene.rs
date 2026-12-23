@@ -114,6 +114,12 @@ impl World {
             for c in cells { let is = format!("{},{:.2},{:.0}", word(c.stuff), c.deep.max(0.01), c.warm); match runs.last_mut() { Some(r) if r.0 + r.1 == c.at && r.2 == is => r.1 += 1, _ => runs.push((c.at, 1, is)) } }
             for (from, n, is) in runs { let _ = write!(o, " {name}={from},{n},{is}"); }
         }
+        // Gas by runs of tiles, a sign to each, from nothing to as thick as it gets.
+        for (k, s) in crate::smoke::HANGS.iter().enumerate() {
+            let sign = |i: usize| char::from_digit((w.smoke.of_kind(k, i) * 35.).round().clamp(0., 35.) as u32, 36).unwrap_or('0');
+            let mut i = 0;
+            while i < w.floor.tiles.len() { let run: String = (i..w.floor.tiles.len()).map(sign).take_while(|c| *c != '0').collect(); if !run.is_empty() { let _ = write!(o, " gas={},{i},{run}", word(*s)); } i += run.len().max(1); }
+        }
         // Loose grains are counted, a quarter of a tile at a time.
         let mut dust: BTreeMap<(usize, i32, i32), (u32, f32)> = BTreeMap::new();
         for g in w.grains.iter().filter(|g| g.mind != crate::ether::Mind::Reel) { let d = dust.entry((g.stuff as usize, (g.y * 4.) as i32, (g.x * 4.) as i32)).or_default(); *d = (d.0 + 1, d.1 + g.worth); }
@@ -136,6 +142,7 @@ impl World {
         w.mobs.clear();
         w.pools = crate::wet::Pools::dry(&w.floor, w.pools.rev);
         w.growth = crate::wet::Pools::dry(&w.floor, w.growth.rev);
+        w.smoke = crate::smoke::Smoke::of(&w.floor, w.smoke.rev);
         let all = w.floor.tiles.len();
         let on = |w: &World, x: f32, y: f32| x >= 0. && y >= 0. && x < w.floor.w as f32 && y < w.floor.h as f32;
         for (k, v) in &words {
@@ -192,6 +199,13 @@ impl World {
                     let (deep, warm): (f32, f32) = (deep.parse().ok()?, warm.parse().ok()?);
                     if from.checked_add(n)? > (w.pools.w * w.pools.h) as u32 { return None; }
                     for at in from..from + n { if *k == "grow" { if s.row().grows.is_some() && deep > 0. { w.growth.put(at, s, deep.min(1.)); } } else { w.pools.lay(at, s, deep, warm); } }
+                }
+                "gas" => {
+                    let v: Vec<&str> = v.split(',').collect();
+                    let [s, from, run] = v[..] else { return None };
+                    let (s, from): (_, usize) = (stuff(s)?, from.parse().ok()?);
+                    if from.checked_add(run.len())? > all { return None; }
+                    for (n, c) in run.chars().enumerate() { w.gas_lay(s, from + n, c.to_digit(36)? as f32 / 35.); }
                 }
                 "dust" => {
                     let (s, rest) = v.split_once(',')?;
