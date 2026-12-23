@@ -41,6 +41,11 @@ fn planted(c: u8) -> Option<(ThingKind, f32)> {
     Some(match c { b'c' => (Cabbage, 0.), b'h' => (Herbs, 0.), b's' => (Sunflower, FRAC_PI_2), b'b' => (Beans, 0.), b't' => (Trellis, FRAC_PI_2), b'w' => (Well, FRAC_PI_2), b'A' => (Wicket, FRAC_PI_2),
         _ => return None })
 }
+/// Where on its tile each plant of a kind stands: every one is a thing of its own, and is cut and burns by itself.
+fn stands(k: ThingKind) -> &'static [(f32, f32)] {
+    match k { ThingKind::Cabbage => &[(-0.24, -0.22), (0.25, -0.24), (-0.25, 0.26), (0.23, 0.23)], ThingKind::Herbs => &[(-0.22, -0.12), (0.24, -0.2), (0.04, 0.24)],
+        ThingKind::Sunflower => &[(-0.25, 0.08), (0.22, -0.14), (0.12, 0.26)], ThingKind::Trellis => &[(0., -0.38)], _ => &[(0., 0.)] }
+}
 /// What people planted or built to grow something by.
 pub fn is_garden(k: ThingKind) -> bool { use ThingKind::*; matches!(k, Cabbage | Herbs | Sunflower | Beans | Trellis | Well | Wicket) }
 /// Whether one can walk through it.
@@ -71,7 +76,7 @@ fn drift(seed: u32, x: i32, y: i32) -> Option<(u8, f32)> {
 }
 
 /// How many grains of a whole figure hang on nothing: for whoever draws a new one.
-pub fn adrift(f: gem_matter::Figure) -> usize { let mut out = vec![]; crate::ether::Body::of(f, false, 0).loose(crate::ether::lean(f), &mut Default::default(), &mut out); out.len() }
+pub fn adrift(f: gem_matter::Figure) -> usize { let mut out = vec![]; crate::ether::Body::of(f, true, 0).loose(crate::ether::lean(f), &mut Default::default(), &mut out); out.len() }
 
 impl Floor {
     /// See `drift`. Other open places have no meadow.
@@ -110,14 +115,37 @@ impl Floor {
             let Some((kind, face)) = planted(c) else { continue };
             let i = (y * self.w + x) as usize;
             if self.tiles[i] != Tile::Floor || self.flags[i] & SOLID != 0 { continue; }
-            // What leans on a wall stands right at it.
-            let (off, turn) = match kind { ThingKind::Trellis => (-0.38, 0.), ThingKind::Well | ThingKind::Wicket => (0., 0.), ThingKind::Sunflower => (0., rng.unit() - 0.5), _ => (0., rng.unit() * std::f32::consts::TAU) };
             let room = self.room_at[i].max(0) as usize;
-            self.add_thing(kind, x as f32 + 0.5, y as f32 + 0.5 + off, room).face = face + turn;
+            for (n, (a, b)) in stands(kind).iter().enumerate() {
+                let turn = match kind { ThingKind::Trellis | ThingKind::Well | ThingKind::Wicket => 0., ThingKind::Sunflower => 0.6 * (rng.unit() - 0.5), _ => rng.unit() * std::f32::consts::TAU };
+                let t = self.add_thing(kind, x as f32 + 0.5 + a, y as f32 + 0.5 + b, room);
+                (t.face, t.v) = (face + turn, (kind == ThingKind::Sunflower && n != 1) as u8);
+            }
         }
     }
     /// Where a garden's wall will not last.
     pub(crate) fn garden_cracked(&self) -> impl Iterator<Item = Weak> + '_ {
         tiles().filter(|t| t.2 == b'x').map(|(x, y, _, _)| { let i = (y * self.w + x) as usize; Weak { x, y, room: self.room_at[i - 1], ground: self.ground[i - 1], left: WALL_STANDS } })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::World;
+
+    /// Three sunflowers to a tile: whichever is cut goes, tall or not, and the other two stay as they were.
+    #[test]
+    fn each_plant_is_cut_by_itself() {
+        for low in [0, 1] {
+            let mut w = World::lab_land(7);
+            let all: Vec<usize> = (0..w.floor.things.len()).filter(|i| w.floor.things[*i].kind == ThingKind::Sunflower).collect();
+            let i = *all.iter().find(|i| w.floor.things[**i].v == low).unwrap();
+            let by: Vec<usize> = all.iter().copied().filter(|k| *k != i && (w.floor.things[*k].x.floor(), w.floor.things[*k].y.floor()) == (w.floor.things[i].x.floor(), w.floor.things[i].y.floor())).collect();
+            assert_eq!(by.len(), 2);
+            for _ in 0..200 { if w.floor.things[i].gone { break; } let t = &w.floor.things[i]; let eye = gem_matter::V(t.x, t.y, 0.6); w.chip(i, 3, 0.4, crate::ether::Cut::Blade { eye, normal: gem_matter::V(0., 0., 1.) }); }
+            assert!(w.floor.things[i].gone, "it stands");
+            assert!(by.iter().all(|k| !w.floor.things[*k].gone && w.prop(*k).is_none()), "its neighbours felt it");
+        }
     }
 }

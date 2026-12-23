@@ -18,7 +18,7 @@ fn the_kitchen_garden_is_whole_and_can_be_walked() {
     let f = Floor::land(LAND);
     let n = |k| f.things.iter().filter(|t| t.kind == k).count();
     println!("{} cabbages, {} herbs, {} sunflowers, {} beans, {} trellises", n(ThingKind::Cabbage), n(ThingKind::Herbs), n(ThingKind::Sunflower), n(ThingKind::Beans), n(ThingKind::Trellis));
-    assert!(n(ThingKind::Cabbage) >= 8 && n(ThingKind::Herbs) == 8 && n(ThingKind::Sunflower) >= 5 && n(ThingKind::Trellis) == 4 && n(ThingKind::Well) == 1);
+    assert!(n(ThingKind::Cabbage) >= 32 && n(ThingKind::Herbs) == 24 && n(ThingKind::Sunflower) >= 15 && n(ThingKind::Trellis) == 4 && n(ThingKind::Well) == 1);
     // From outside to the well and to every bed, by the gate alone.
     let mut open = f.clone();
     for p in STACKED { let i = open.idx(p.0, p.1); open.flags[i] = 0; }
@@ -54,7 +54,7 @@ fn the_meadow_lies_in_drifts() {
 #[test]
 fn what_is_planted_holds_together() {
     use gem_matter::Figure::*;
-    for f in [Cabbage, Herbs, Sunflower, Beans, Trellis, Well, Wicket] {
+    for f in [Cabbage, Herbs, Sunflower, SunflowerLow, Beans, Trellis, Well, Wicket] {
         let p = gem_matter::plan(f);
         let loose = adrift(f);
         println!("{f:?}: {} grains, {loose} loose, {:?}", p.slots.len(), p.size);

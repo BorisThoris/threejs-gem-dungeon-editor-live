@@ -359,7 +359,7 @@ impl Scene {
             let r = match t.kind {
                 Pillar => 0.62, Barrel => 0.52, Crate => 0.6, Urn => 0.42, Statue => 0.58, Table => 0.62, Lectern => 0.45, Charges => 0.25, Stand => 0.55, Plinth => 0.58, Nest => 0.6, Rattle => 0.2,
                 Rubble => 0.4, Mushroom | Bomb => 0.3, Chest => 0.55, Forge => 0.75, Anvil | Tub | Cauldron => 0.55, Cask | Sac => 0.6, Sporecap => 0.35, Brazier => 0.45, Font => 0.6, Shopkeeper => 0.5, Gem | Key | Drop => 0.22, Post => 0.3, Lamp => 0.45,
-                Coffer => 0.55, Wonder => 0.7, Oak | Pine | Birch => 0.5, Bush => 0.6, Stump => 0.4, Cabbage | Herbs => 0.5, Sunflower => 0.4, Beans => 0.5, Trellis => 0.3, Well => 0.62, _ => 0.,
+                Coffer => 0.55, Wonder => 0.7, Oak | Pine | Birch => 0.5, Bush => 0.6, Stump => 0.4, Cabbage | Herbs => 0.24, Sunflower => 0.18, Beans => 0.5, Trellis => 0.3, Well => 0.62, _ => 0.,
             };
             if r > 0. { self.shade(x, y, g, r, 0.55); }
             match t.kind {

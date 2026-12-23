@@ -107,8 +107,10 @@ pub fn solid(f: &Floor, x: i32, y: i32) -> bool {
 }
 
 /// In `over`: the roof over a tile is down. And the most that a lens may say of one that is not.
-pub const BROKEN: u8 = 255;
-pub const MOST: u8 = 200;
+pub const BROKEN: u8 = 120;
+pub const MOST: u8 = 96;
+/// From 128 on that byte says what soil it is, on the card as well.
+const _: () = assert!(BROKEN < 128 && MOST < BROKEN);
 /// What is left of the beams over a hole: they stick out of whatever edge of it still holds, each broken off where it would.
 fn stubs(to: &mut Vec<Slab>, f: &Floor, x: i32, y: i32, holds: impl Fn(i32, i32) -> bool) {
     const HALF: f32 = 0.07;

@@ -17,7 +17,7 @@ const ROSE: Ramp = &[0x4a1a2b, 0x8a2443, 0xc73d5c, 0xe8728a, 0xf6abb0, 0xffe0d8]
 /// How much bigger its grains are than those of what walks.
 pub fn coarse(f: Figure) -> f32 { match f { Figure::Beans | Figure::Trellis => 1.25, Figure::Well => 1.4, Figure::Wicket => 1.2, _ => 1. } }
 /// See `green::sways`. What is tied to a pole hardly does.
-pub fn sways(f: Figure) -> f32 { match f { Figure::Sunflower => 0.03, Figure::Herbs => 0.05, Figure::Beans => 0.008, _ => 0. } }
+pub fn sways(f: Figure) -> f32 { match f { Figure::Sunflower | Figure::SunflowerLow => 0.03, Figure::Herbs => 0.05, Figure::Beans => 0.008, _ => 0. } }
 
 fn speck(p: V) -> f32 { let s = (p.0 * 19.).sin() * (p.1 * 23. + 1.).sin() + (p.2 * 21. + p.0 * 9.).sin(); if s > 0.85 { 0.9 } else if s < -0.85 { -0.9 } else { 0. } }
 fn bark(p: V) -> f32 { if ((p.0 + p.1) * 34. + (p.2 * 14.).sin() * 2.).sin() > 0.5 { -0.8 } else { 0.2 } }
@@ -33,35 +33,35 @@ fn plain(r: Ramp, up: f32, s: Stuff) -> Mat { mt(r, up).of(s) }
 pub fn build(m: &mut Model, f: Figure) {
     let wood = plain(WOOD, -0.1, Stuff::Wood).pat(bark);
     match f {
-        // Four heads to a tile, each with its loose leaves open round it.
-        Figure::Cabbage => for (i, (x, y)) in [(-0.24, -0.22), (0.25, -0.24), (-0.25, 0.26), (0.23, 0.23)].into_iter().enumerate() {
-            let (at, big) = (v(x, y, 0.), 1. + 0.18 * hash2(i as i32, 3, 9));
+        // A head with its loose leaves open round it.
+        Figure::Cabbage => {
+            let (at, big) = (V::default(), 1.1);
             m.on(Zone::Heart).limb(plain(STEM, 0., Stuff::Leaf), at, at + v(0., 0., 0.1), 0.05, 0.05);
             for k in 0..6 {
-                let a = k as f32 * TAU / 6. + i as f32;
+                let a = k as f32 * TAU / 6.;
                 m.on(Zone::Loose).turn(leafy(KALE, -0.5), ball(0.12 * big, 0.09 * big, 0.025), at + polar(a, 0.13 * big, 0.09), yaw(a).then(pitch(-0.55)));
             }
             m.on(Zone::Torso).put(leafy(KALE, 0.3), ball(0.125 * big, 0.125 * big, 0.11 * big), at + v(0., 0., 0.15));
-        },
+        }
         // Lavender: a grey cushion and a haze of spikes.
-        Figure::Herbs => for (i, (x, y)) in [(-0.22, -0.12), (0.24, -0.2), (0.04, 0.24)].into_iter().enumerate() {
-            let at = v(x, y, 0.);
+        Figure::Herbs => {
+            let at = V::default();
             m.on(Zone::Heart).put(leafy(KALE, -0.6), ball(0.17, 0.17, 0.17), at + v(0., 0., 0.13));
             for k in 0..11 {
-                let (a, r) = (k as f32 * 2.4 + i as f32, 0.05 + 0.012 * k as f32);
+                let (a, r) = (k as f32 * 2.4, 0.05 + 0.012 * k as f32);
                 let (from, to) = (at + polar(a, r * 0.7, 0.24), at + polar(a, r * 1.9, 0.56 - 0.014 * k as f32));
                 m.on(Zone::Torso).limb(plain(STEM, 0.2, Stuff::Leaf).thin(), from, to, 0.014, 0.012);
                 m.on(Zone::Loose).limb(plain(LILAC, -0.7 + 0.6 * (k % 3) as f32, Stuff::Leaf), to, to + (to - from) * 0.45, 0.034, 0.018);
             }
-        },
-        // Taller than whoever looks at them, and all looking one way.
-        Figure::Sunflower => for (i, (x, y, h)) in [(-0.25, 0.08, 1.75), (0.22, -0.14, 2.05), (0.12, 0.26, 1.5)].into_iter().enumerate() {
-            let (foot, top) = (v(x, y, 0.), v(x * 1.15, y + 0.1, h));
+        }
+        // One taller than whoever looks at it, and one that is not.
+        Figure::Sunflower | Figure::SunflowerLow => {
+            let (foot, top) = (V::default(), if f == Figure::Sunflower { v(0.03, 0.1, 1.95) } else { v(-0.03, 0.1, 1.55) });
             let stem = plain(STEM, -0.2, Stuff::Leaf);
             m.on(Zone::Heart).limb(stem, foot, foot.lerp(top, 0.2), 0.042, 0.038);
             m.on(Zone::Torso).limb(stem, foot.lerp(top, 0.2), top, 0.038, 0.028);
             for k in 0..4 {
-                let (a, t) = (k as f32 * 2.2 + i as f32 * 1.3, 0.28 + 0.16 * k as f32);
+                let (a, t) = (k as f32 * 2.2, 0.28 + 0.16 * k as f32);
                 m.on(Zone::Loose).turn(leafy(STEM, 0.1), ball(0.17, 0.11, 0.022), foot.lerp(top, t) + polar(a, 0.15, 0.02), yaw(a).then(pitch(0.35)));
             }
             // Its face: forward, and hung a little with its own weight.
@@ -70,7 +70,7 @@ pub fn build(m: &mut Model, f: Figure) {
             m.on(Zone::ArmL);
             for k in 0..13 { let a = k as f32 * TAU / 13.; m.turn(plain(GOLD, 1.1, Stuff::Leaf), ball(0.085, 0.034, 0.016), mid + face.go(polar(a, 0.175, 0.)), face.then(yaw(a))); }
             m.turn(plain(LEATHER, -0.6, Stuff::Leaf).pat(speck), Cyl(0.125, 0.03, 0.015), mid + face.go(v(0., 0., 0.015)), face);
-        },
+        }
         // Three poles tied at the top, and beans up all of them.
         Figure::Beans => {
             let top = v(0., 0., 1.95);
