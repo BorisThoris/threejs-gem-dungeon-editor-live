@@ -155,29 +155,30 @@ impl World {
                     let told = t.told;
                     t.told |= me;
                     self.events.push(Event { kind: crate::beings::nature(kind).map_or(Ev::Rustle, |n| n.voice), x, y, n: crate::beings::OWN, h: 0., cells: 0, mob: Some(kind) });
-                    self.root_heaves(s, (x, y), 30, 0.4);
+                    self.root_heaves(s, (x, y), 30);
                     if me && !told { self.say("What grows here has felt you. Keep moving, or get out of it."); }
                 }
             }
             let t = &mut self.mobs[k].wits.turn;
-            if time < t.root_at { if let Some(at) = t.root { self.root_heaves(s, at, 14, 0.4); } continue; }
+            if time < t.root_at { if let Some(at) = t.root { self.root_heaves(s, at, 14); } continue; }
             let Some(at) = t.root.take() else { continue };
             t.root_at = time + ROOT_RESTS;
             // Cut off in the meantime, there is nothing to come up.
             let mat = self.briar_mat(&self.mobs[k], s);
             self.mobs[k].wits.turn.mat = mat;
-            if has(&mat, foot, at.0, at.1) { self.root_heaves(s, at, 24, 0.); self.root_strikes(kind, at); }
+            if has(&mat, foot, at.0, at.1) { self.root_heaves(s, at, 24); self.root_strikes(kind, at); }
         }
     }
-    /// Torn roots and earth out of the floor, up to the eyes of whoever stands there. `off`: how far from the middle at least.
-    /// They are worth nothing, and nobody can bind them to a blade.
-    fn root_heaves(&mut self, s: Stuff, (x, y): (f32, f32), n: u32, off: f32) {
+    /// Torn roots, earth and chips of the floor, up and outwards all round the spot: whoever stands on it sees them rise before
+    /// him, and none goes past his eyes. They are worth nothing, and nobody can bind them to a blade.
+    fn root_heaves(&mut self, s: Stuff, (x, y): (f32, f32), n: u32) {
         if self.grains.len() > crate::tuning::ether::GRAINS_MAX / 2 { return; }
         for k in 0..n {
             let one = |by: u32| ((self.sim.beat.wrapping_mul(31).wrapping_add(k * 7 + by)).wrapping_mul(0x9e37_79b1) >> 16) as f32 / 65536.;
-            let (a, r, up) = ((k as f32 + one(0)) * TAU / n as f32, off + (ROOT_REACH - off) * one(1) * if off > 0. { 1. } else { 0.4 }, HEAVES * (0.7 + 0.3 * one(2)));
-            let rgb = if k % 3 == 0 { s.row().grows.map_or([80, 110, 50], |g| g.rgb) } else { [66, 46, 34].map(|c: u8| c + (24. * one(3)) as u8) };
-            self.free(Grain::dust(x + a.cos() * r, y + a.sin() * r, 0.05, (a.cos() * 0.25, a.sin() * 0.25, up), s, rgb));
+            let (a, r, up) = ((k as f32 + one(0)) * TAU / n as f32, ROOT_REACH * (0.75 + 0.25 * one(1)), HEAVES * (0.7 + 0.3 * one(2)));
+            let of = match k % 3 { 0 => s.row().grows.map_or([80, 110, 50], |g| g.rgb), 1 => [128, 94, 62], _ => [146, 134, 116] };
+            let (shade, out) = (0.85 + 0.4 * one(3), 0.7 + 0.6 * one(4));
+            self.free(Grain::dust(x + a.cos() * r, y + a.sin() * r, 0.05, (a.cos() * out, a.sin() * out, up), s, of.map(|c| (c as f32 * shade).min(255.) as u8)));
         }
     }
     /// Up out of the floor, once. Whoever stands there has it, whoever that is.
@@ -227,6 +228,9 @@ impl World {
         self.growth.lift(self.growth.cell(x, y), 1.);
         if let Some((j, b)) = bit(foot, x, y) { m.wits.turn.mat[j] &= !b; }
         let p = plan(m.figure());
+        // Where there is no trunk left for a limb to come out of, that grows first, from its heart outwards, until there is.
+        let trunk = |i: usize| p.slots.get(i).is_some_and(|k| matches!(k.zone, Zone::Torso | Zone::Heart)) && m.body.skin[i].held;
+        let zone = if (0..p.slots.len()).any(|i| p.slots[i].zone == zone && p.near[i].iter().any(|j| trunk(*j as usize))) { zone } else { Zone::Torso };
         let all = p.slots.iter().filter(|k| k.zone == zone).count();
         let need = p.slots.iter().zip(&m.body.skin).filter(|(k, b)| k.zone == zone && !b.held).count();
         let rgb = s.row().grows.map_or([80, 110, 50], |g| g.rgb);

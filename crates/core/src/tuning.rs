@@ -654,8 +654,8 @@ pub mod changes {
         pub const ROOT_REACH: f32 = 0.6;
         pub const ROOT_RESTS: f32 = 1.1;
         pub const ROOT_HARM: i32 = 2;
-        /// How fast what it tears up goes, in tiles a second: as high as the eyes.
-        pub const HEAVES: f32 = 6.8;
+        /// How fast what it tears up goes, in tiles a second: into view, and not as high as the eyes.
+        pub const HEAVES: f32 = 5.7;
         /// Runners: how long it goes on after somebody, how often, how many it has in it, and at how many cells it stops.
         pub const REMEMBERS: f32 = 12.;
         pub const RUNS_EVERY: f32 = 0.8;

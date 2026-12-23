@@ -225,10 +225,10 @@ impl Fx {
                     self.ring(e.x, e.y, 0.1, ROOT_REACH, ROOT_TELL, [255, 196, 84], 2.);
                     self.ring(e.x, e.y, ROOT_REACH * 0.9, ROOT_REACH, ROOT_TELL, [255, 170, 70], 1.6);
                     if own { self.shake(0.35); }
-                    for _ in 0..7 { let (a, b, h) = (self.span(-0.4, 0.4), self.span(-0.4, 0.4), self.span(0.1, 0.8)); self.puff(x + a, y + b, h, 5., 9., ROOT_TELL * 1.3, 0.9, [70, 54, 42], 0.7); }
+                    for _ in 0..7 { let (a, b, h) = (self.span(-0.4, 0.4), self.span(-0.4, 0.4), self.span(0.1, 0.8)); self.puff(x + a, y + b, h, 5., 9., ROOT_TELL * 1.3, 0.9, [128, 106, 82], 0.7); }
                 } else {
                     // What came up are grains; this is the dust of it.
-                    for _ in 0..4 { self.puff(x, y, 0.3, 6., 10., 0.7, 0.9, [70, 54, 42], 1.); }
+                    for _ in 0..4 { self.puff(x, y, 0.3, 6., 10., 0.7, 0.9, [128, 106, 82], 1.); }
                     self.shake(if own { 0.3 } else { 0.1 });
                 }
             }

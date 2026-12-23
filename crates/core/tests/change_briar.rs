@@ -67,22 +67,29 @@ fn a_root_shows_itself_first_and_strikes_where_you_were() {
     assert!(left.1 == 0, "{left:?}");
 }
 
-/// Whoever stands on the spot has it before their eyes, and what is thrown up is worth nothing to anybody.
+/// Whoever stands on the spot has it in view while there is time to go, and nothing right before the eye; and what is thrown up
+/// is worth nothing to anybody.
 #[test]
-fn a_heaving_floor_reaches_the_eyes_and_pays_nothing() {
+fn a_heaving_floor_is_seen_from_on_top_of_it_and_pays_nothing() {
     let go = |place: bool| {
         let mut w = with();
         if place { let p = spot(&w); put(&mut w, p); }
         let had = (all(&w), w.player.craft.store.all().map(|s| s.1 as u32).sum::<u32>());
-        let (mut high, mut before) = (0f32, 0);
-        while w.time < 3. { tread(&mut w, 0.05); let p = (w.player.x, w.player.y); if hurts(&w) == 0 { for g in &w.grains { if far((g.x, g.y), p) < 0.9 { high = high.max(g.h); before += 1; } } } }
+        let (mut seen, mut near) = (0, 9f32);
+        while w.time < 3. {
+            tread(&mut w, 0.05);
+            let p = (w.player.x, w.player.y);
+            // What is less than a third of a right angle and a bit below the eyes is on the screen.
+            for g in w.grains.iter().filter(|g| g.h > 0.3 && g.stuff == Stuff::Creeper) { let (d, low) = (far((g.x, g.y), p), tuning::EYE_H - g.h); near = near.min(d.hypot(low)); if hurts(&w) == 0 && low < d * 0.6 { seen += 1; } }
+        }
         for _ in 0..40 { w.player.safe_until = f32::MAX; tread(&mut w, 0.5); }
         assert!((all(&w) - had.0).abs() < 0.5);
         assert_eq!(w.player.craft.store.all().map(|s| s.1 as u32).sum::<u32>(), had.1);
-        (high, before)
+        (seen, near)
     };
     let (on, off) = (go(true), go(false));
-    assert!(on.0 > 0.9 && on.1 > 10 && off.1 == 0, "{on:?} {off:?}");
+    println!("heaving: {on:?}, elsewhere {off:?}");
+    assert!(on.0 > 20 && on.1 > 0.45 && off.0 == 0, "{on:?} {off:?}");
 }
 
 #[test]
@@ -223,6 +230,38 @@ fn it_mends_out_of_its_growth_and_not_out_of_nothing() {
     let (with, without) = (go(true), go(false));
     assert!(with.0 > 0.85 && with.2 + 30 < with.1, "{with:?}");
     assert!(without.0 < 0.1, "{without:?}");
+}
+
+/// Whatever was cut away, nothing of it grows in the air: what is on it hangs together with its heart.
+#[test]
+fn what_grows_again_grows_out_of_it() {
+    // Grains that nothing joins to its heart, and all of them.
+    let loose = |w: &World| {
+        let (m, p) = (briar(w), gem_matter::plan(gem_matter::Figure::Briar));
+        let held = |i: usize| m.body.skin[i].held;
+        // A neighbour of one is not always named by the other: both ways count.
+        let mut by = vec![vec![]; p.slots.len()];
+        for (i, near) in p.near.iter().enumerate() { for j in near.iter().map(|j| *j as usize).filter(|j| *j < p.slots.len()) { if i < p.slots.len() { by[i].push(j); by[j].push(i); } } }
+        let mut seen: Vec<bool> = (0..p.slots.len()).map(|i| p.slots[i].zone == Zone::Heart && held(i)).collect();
+        let mut todo: Vec<usize> = (0..seen.len()).filter(|i| seen[*i]).collect();
+        while let Some(i) = todo.pop() { for &j in &by[i] { if held(j) && !seen[j] { seen[j] = true; todo.push(j); } } }
+        ((0..seen.len()).filter(|i| held(*i) && !seen[*i]).count(), m.body.left)
+    };
+    let mut tried = 0;
+    for pitch in [0.05, -0.05, -0.12, -0.2, -0.3] {
+        let mut w = with();
+        w.equip(Weapon::Axe);
+        wait(&mut w, 1.);
+        for _ in 0..2 { w.player.ready_at = 0.; for k in 0..60 { put(&mut w, (AT.0, AT.1 + 1.5)); step(&mut w, Input { aim: Some(-std::f32::consts::FRAC_PI_2), attack: k == 0, pitch, ..Default::default() }); } }
+        if briar(&w).mode == Mode::Dead || briar(&w).body.skin.is_empty() { continue; }
+        tried += 1;
+        put(&mut w, (3.5, 11.));
+        let was = loose(&w);
+        for _ in 0..12 { wait(&mut w, 1.); let now = loose(&w); assert!(now.0 <= was.0 + 8, "{pitch}: {now:?}, {was:?} before"); }
+        println!("{pitch}: {was:?} and then {:?}", loose(&w));
+        assert!(loose(&w).1 > was.1, "it mended");
+    }
+    assert!(tried >= 2, "{tried}");
 }
 
 /// From further off than it reaches, nothing it has gets at you.
