@@ -853,7 +853,7 @@ pub mod changes {
     pub mod briar {}
     pub mod mimic {
         /// How near somebody comes before it opens; from how near it comes after them, how fast and how far from where it was; tiles to a knock.
-        pub const SPRINGS: f32 = 1.35;
+        pub const SPRINGS: f32 = 1.05;
         pub const STALKS: f32 = 6.;
         pub const SHUFFLES: f32 = 0.9;
         pub const STRAYS: f32 = 3.;

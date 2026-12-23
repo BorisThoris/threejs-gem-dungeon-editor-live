@@ -29,7 +29,6 @@ pub struct Turn {
 }
 /// Those that are to be met with, one to a line.
 const KINDS: &[MobKind] = &[
-    MobKind::Mimic,
 ];
 /// What most of a piece of furniture is.
 pub(crate) fn mostly(kind: ThingKind) -> Option<Stuff> {
