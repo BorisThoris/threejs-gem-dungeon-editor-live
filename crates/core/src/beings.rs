@@ -322,7 +322,7 @@ impl World {
             for _ in 0..n.most[d as usize - 1] {
                 if !rng.chance(TURNS_UP) { continue; }
                 let f = &self.floor;
-                let busy = |r: &Room| full.contains(&r.id) || f.spawns.iter().any(|s| s.room == r.id && (matches!(s.kind, MobKind::Warden | MobKind::Keeper | MobKind::Sentry) || s.kind == MobKind::Bonehand && f.made_of(r.id).is_some()));
+                let busy = |r: &Room| full.contains(&r.id) || f.haven(r.id) || f.spawns.iter().any(|s| s.room == r.id && (matches!(s.kind, MobKind::Warden | MobKind::Keeper | MobKind::Sentry) || s.kind == MobKind::Bonehand && f.made_of(r.id).is_some()));
                 let rooms: Vec<&Room> = f.rooms.iter().filter(|r| r.kind == RoomKind::Normal && (d > 1 || r.dist > 1) && n.homes.contains(&r.biome) && !busy(r)).collect();
                 if rooms.is_empty() { continue; }
                 let r = *rng.pick(&rooms);

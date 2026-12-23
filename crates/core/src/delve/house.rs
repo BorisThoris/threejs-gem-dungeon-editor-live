@@ -129,7 +129,8 @@ pub fn fit(rng: &mut Rng, p: Purpose, biome: Biome, most: (i32, i32), eye: bool,
     // Worked out lying down: `w` is the long way.
     let (long, wide) = (most.0.max(most.1), most.0.min(most.1));
     let (w, h) = ((long as f32 * rng.between(if big { 0.85 } else { 0.7 }, 1.)) as i32, (wide as f32 * rng.between(if big { 0.9 } else { 0.75 }, 1.)) as i32);
-    let (w, h) = (w.max(13), h.max(if p == Purpose::Prison { 11 } else { 10 }));
+    // Where a few people sleep need not be large.
+    let (w, h) = match p { Purpose::Haven => (w.max(10), h.max(8)), Purpose::Prison => (w.max(13), h.max(11)), _ => (w.max(13), h.max(10)) };
     if w > long || h > wide { return None; }
     let name = *rng.pick(&names);
     let shape = match p { Garden => Shape::Court, Throne => Shape::Hall, _ if w >= h * 2 => Shape::Gallery, _ if w * h > 340 => Shape::Hall, _ => Shape::Chamber };

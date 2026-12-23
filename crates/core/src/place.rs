@@ -72,6 +72,8 @@ pub struct Site { pub shape: Shape, /// Which of `Plan::wings`.
 pub struct Plan { pub house: House, pub wings: Vec<Wing>, pub sites: Vec<Site> }
 
 impl Floor {
+    /// Whether nobody is to lie in wait there.
+    pub fn haven(&self, room: usize) -> bool { self.site(room).purpose == Purpose::Haven }
     /// What was meant by a room. Where nothing was, it is made of what its biome says and is for nothing.
     pub fn site(&self, room: usize) -> Site {
         let mut s = self.plan.sites.get(room).copied().unwrap_or_default();

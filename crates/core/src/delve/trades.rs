@@ -11,8 +11,8 @@ use crate::rng::Rng;
 use Purpose::*;
 
 /// How many a floor has, at most, by depth; and how likely each of those is.
-const MOST: [usize; 3] = [1, 2, 2];
-const CHANCE: f32 = 0.75;
+const MOST: [usize; 3] = [2, 2, 3];
+const CHANCE: f32 = 0.85;
 
 /// Says what is left over of a floor was for. After the house has taken its rooms: only those are given anything that nobody has.
 pub fn appoint(m: &mut Mission, depth: u32, rng: &mut Rng) {
@@ -20,7 +20,6 @@ pub fn appoint(m: &mut Mission, depth: u32, rng: &mut Rng) {
         if n.site.purpose != Any { continue; }
         match n.kind { RoomKind::Shrine => n.site.purpose = Shrine, RoomKind::Shop => n.site.purpose = Market, _ => {} }
     }
-    let deepest = m.nodes.iter().map(|n| n.dist).max().unwrap_or(1).max(1);
     let mut left = vec![Workshop, Nursery, Archive, Haven, Mine];
     rng.shuffle(&mut left);
     for _ in 0..MOST[depth.clamp(1, 3) as usize - 1] {
@@ -35,8 +34,8 @@ pub fn appoint(m: &mut Mission, depth: u32, rng: &mut Rng) {
                     Workshop => !matches!(n.biome, Biome::Moss | Biome::Cistern),
                     Nursery => matches!(n.biome, Biome::Moss | Biome::Cistern | Biome::Bone),
                     Archive => !matches!(n.biome, Biome::Cistern | Biome::Moss),
-                    // Off the way, half way in: before that nobody is tired.
-                    Haven => n.lane != Lane::Short && n.dist * 3 >= deepest && n.links.len() <= 2,
+                    // Off the way, and some way in: before that nobody is tired.
+                    Haven => n.lane != Lane::Short && n.dist > 1,
                     _ => false,
                 }
             };
