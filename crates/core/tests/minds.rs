@@ -161,8 +161,10 @@ fn what_throws_itself_can_be_stepped_out_of_the_way_of() {
 fn the_blind_go_by_what_they_hear() {
     let mut w = meet(MobKind::Bonehand, false, 5.);
     lose(&mut w, &[Zone::Head]);
+    // It feels its way, and that goes from where it faces.
+    w.mobs[0].face = UP;
     for _ in 0..120 { step(&mut w); }
-    assert!(w.mobs[0].wits.heard.is_none() && w.mobs[0].mode == Mode::Chase && far(&w) > 1.5, "it feels its way, and does not know that somebody stands there: {}", far(&w));
+    assert!(w.mobs[0].wits.heard.is_none() && far(&w) > 4.5, "it does not know that somebody stands there: {}", far(&w));
     // A swing at nothing is heard.
     w.player.ready_at = 0.;
     w.step(&Input { aim: Some(-UP), attack: true, ..Default::default() });

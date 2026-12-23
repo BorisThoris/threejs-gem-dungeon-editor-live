@@ -174,7 +174,7 @@ fn without_its_crown_it_goes_by_what_it_hears() {
         let mut n = 0;
         for k in 0..20 {
             // Whoever is quiet does not stay where they were last known to be.
-            if !loud { let (x, y) = [(8.5, 17.5), (18.5, 17.5), (13.5, 19.)][k % 3]; stand(&mut w, x, y); }
+            if !loud { let (x, y) = if crown(&w).x > 13.5 { (7.5, 9.5 + (k % 2) as f32 * 8.) } else { (19.5, 9.5 + (k % 2) as f32 * 8.) }; stand(&mut w, x, y); }
             if loud { let i = Input { attack: true, aim: Some(1.6), ..Default::default() }; w.player.lives = 3; w.step(&i); }
             wait(&mut w, 1., |w| n += w.events.iter().filter(|e| e.kind == Ev::BossStrike).count());
         }
