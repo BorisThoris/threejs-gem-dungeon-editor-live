@@ -9,16 +9,23 @@ use crate::ether::{Body, Cut, Mind, lean};
 use crate::state::*;
 use crate::tuning::changes::prism::*;
 use gem_matter::{Figure, anatomy, plan};
-use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
-/// The plates of a blueprint, in the order they grow, and the places in each. The places of a figure do not lie by parts.
+/// The plates of a blueprint, in the order they grow, and the places in each: what is worn and hangs together.
 fn plates(f: Figure) -> &'static [Vec<usize>] {
     static ALL: [OnceLock<Vec<Vec<usize>>>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
     ALL[f as usize].get_or_init(|| {
-        let mut by: BTreeMap<u16, Vec<usize>> = BTreeMap::new();
-        for (i, s) in plan(f).slots.iter().enumerate().filter(|(_, s)| s.worn) { by.entry(s.part).or_default().push(i); }
-        by.into_values().collect()
+        let p = plan(f);
+        let mut seen: Vec<bool> = p.slots.iter().map(|s| !s.worn).collect();
+        let mut all = vec![];
+        for from in 0..p.slots.len() {
+            if std::mem::replace(&mut seen[from], true) { continue; }
+            let (mut plate, mut k) = (vec![from], 0);
+            while k < plate.len() { for &j in &p.near[plate[k]] { if seen.get(j as usize) == Some(&false) { seen[j as usize] = true; plate.push(j as usize); } } k += 1; }
+            all.push(plate);
+        }
+        all.sort_by_key(|q| q.iter().map(|i| p.slots[*i].part).min());
+        all
     })
 }
 fn held(b: &Body, plate: &[usize]) -> usize { plate.iter().filter(|i| b.skin[**i].held).count() }
@@ -28,6 +35,8 @@ impl Mob {
     pub(crate) fn prism_light(&self) -> f32 { if anatomy(self.figure()).plates { 1. - HEAVY * self.armour() } else { 1. } }
     /// How many of its plates are there, more or less whole.
     pub fn plates(&self) -> usize { if self.body.skin.is_empty() { return 0; } plates(self.figure()).iter().filter(|p| held(&self.body, p) * 2 > p.len()).count() }
+    /// How many of them are whole, and how many only begun or broken.
+    pub fn plates_full(&self) -> (usize, usize) { plates(self.figure()).iter().map(|p| (held(&self.body, p), p.len())).fold((0, 0), |a, (n, of)| (a.0 + (n == of) as usize, a.1 + (n > 0 && n < of) as usize)) }
     /// A grain climbs on where `i` is. If that is a worn place, it goes to the edge of the plate that is growing instead: the one
     /// there is most of already.
     pub(crate) fn prism_seat(&self, i: usize) -> usize {

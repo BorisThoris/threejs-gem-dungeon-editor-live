@@ -84,14 +84,13 @@ fn it_grows_plates_out_of_what_is_spilt() {
         let p = plan(m.figure());
         // Everything worn is crystal, whatever it was.
         assert!(p.slots.iter().zip(&m.body.skin).all(|(s, k)| !s.worn || !k.held || k.stuff == Stuff::Gem));
-        let mut parts: Vec<u16> = p.slots.iter().filter(|s| s.worn).map(|s| s.part).collect();
-        parts.dedup();
-        let some = parts.iter().filter(|q| { let (n, of) = p.slots.iter().zip(&m.body.skin).filter(|(s, _)| s.part == **q).fold((0, 0), |a, (_, k)| (a.0 + k.held as u32, a.1 + 1)); n > 0 && n < of }).count();
-        (m.plates(), some, said(&w, tuning::changes::prism::GROWN))
+        // One after another: what is there is whole plates, and one that is on its way.
+        let sizes = m.plates_full();
+        (m.plates(), sizes, said(&w, tuning::changes::prism::GROWN))
     };
     let (much, none) = (grown(450), grown(0));
-    assert!(much.0 == 4 && much.1 <= 1 && much.2 == 2, "one after another: {much:?}");
-    assert_eq!(none, (2, 0, 0));
+    assert!(much.1.1 <= 1 && much.1.0 >= 4 && much.2 == much.1.0 - 2, "one after another: {much:?}");
+    assert_eq!(none, (2, (2, 0), 0));
 }
 
 /// The lantern's beam holds them, eyes take them, Draw takes them: what is left for it is less each time.

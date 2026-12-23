@@ -28,6 +28,7 @@ pub struct Turn {
 }
 /// Those that are to be met with, one to a line.
 const KINDS: &[MobKind] = &[
+    MobKind::Prism,
 ];
 /// There is nothing in it that burns.
 pub(crate) fn fireproof(kind: MobKind) -> bool { let a = anatomy(figure(kind)); a.sets || a.plates }
