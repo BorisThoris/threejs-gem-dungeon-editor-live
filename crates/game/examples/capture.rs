@@ -1,6 +1,6 @@
 //! Films the real game without a window, on the graphics card.
 //!
-//!     capture shot  <out.png> [--seed N] [--at SECONDS] [--size WxH] [--delver N] [--depth N] [--screen title|pause|play] [--no-hud]
+//!     capture shot  <out.png> [--seed N] [--at SECONDS] [--size WxH] [--delver N] [--depth N] [--screen title|pause|satchel|map|handbook|options|play] [--no-hud]
 //!     capture film  <out.mp4> [--seed N] [--from S] [--seconds S] [--size WxH] [--fps N]      (needs ffmpeg; h264_nvenc)
 //!     capture bench [--seconds S] [--size WxH]
 //!     capture lab   <folder> --do "at 9.5 8; to 9.5 4.5; hold; hit; shot armour"      (or --script FILE; every word it knows: `lab` below)
@@ -79,7 +79,19 @@ impl Studio {
     /// Plays up to where the picture is wanted.
     fn wait(&mut self, a: &Args) {
         for _ in 0..(a.num("--at", 6.) * 60.) as u32 { self.frame(1. / 60., Press::default()); }
-        if a.get("--screen") == Some("pause") { self.frame(1. / 60., Press { pause: true, ..Default::default() }); for _ in 0..40 { self.frame(1. / 60., Press::default()); } }
+// By the keys anybody would press: the last two are rows of the pause menu.
+        let pause = Press { pause: true, ..Default::default() };
+        let (open, down) = match a.get("--screen") {
+            Some("pause") => (pause, None), Some("handbook") => (pause, Some(3)), Some("options") => (pause, Some(4)),
+            Some("satchel") => (Press { inventory: true, ..Default::default() }, None), Some("map") => (Press { map: true, ..Default::default() }, None),
+            _ => return,
+        };
+        let mut press = |p: Press| { self.frame(1. / 60., p); for _ in 0..40 { self.frame(1. / 60., Press::default()); } };
+        press(open);
+        if let Some(n) = down {
+            for _ in 0..n { press(Press { down: true, ..Default::default() }); }
+            press(Press { accept: true, ..Default::default() });
+        }
     }
     fn save(&mut self, path: &str) {
         let (w, h, px) = self.gfx.read_pixels();

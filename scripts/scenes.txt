@@ -12,7 +12,7 @@ wait 3; clear; at 9.5 8.4; to 9.5 5; pitch -0.35; pour Creeper 8.4 6; pour Fungu
 == fight lab --size 1280x720 --steady
 wait 3; clear; at 9.5 6.6; to 9.5 5; guard 9.5 5 clad; hold; wait 0.5; shot fight-plated; hit; hit; hit; shot fight-cut
 == burning lab --size 1280x720 --steady
-wait 3; clear; at 9.5 7.4; to 9.5 5; guard 9.5 5; hold; pour Oil 9.5 5; light 9.5 5; wait 2.5; shot burning
+wait 3; clear; at 9.5 7.4; to 9.5 5; guard 9.5 5; hold; pour Oil 9.5 5; light 9.5 5; wait 1; shot burning
 == bomb lab --size 1280x720 --steady
 wait 3; clear; at 9.5 9.4; to 9.5 5; pillar 9.5 4.5; bomb 9.5 5.2; wait 0.35; shot bomb; wait 3; shot bomb-after
 == door lab --size 1280x720 --steady
@@ -27,6 +27,10 @@ wait 3; clear; at 9.5 7; to 9.5 5; guard 9.5 5 clad; hold; lens Stuff; wait 0.5;
 wait 3; clear; page Paint; wait 0.5; shot bench-paint; page Bank; wait 0.3; shot bench-bank
 == title shot --screen title --at 3 --size 1280x720 --steady
 == pause shot --screen pause --at 3 --seed 7 --size 1280x720 --steady
+== satchel shot --screen satchel --at 12 --seed 7 --size 1280x720 --steady
+== map shot --screen map --at 12 --seed 7 --size 1280x720 --steady
+== handbook shot --screen handbook --at 12 --seed 7 --size 1280x720 --steady
+== options shot --screen options --at 12 --seed 7 --size 1280x720 --steady
 == play shot --seed 7 --at 12 --size 1280x720 --steady
 == play-second shot --seed 9 --depth 2 --at 8 --size 1280x720 --steady
 == play-third shot --seed 11 --depth 3 --at 8 --size 1280x720 --steady
