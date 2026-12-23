@@ -175,7 +175,7 @@ impl World {
             // Floor that has only sunk has the same room all round it.
             if to.len() > 1 { for r in to.into_iter().filter(|r| *r >= 0) { ways[r as usize] += 1.; } }
         };
-        for d in f.doors.iter().filter(|d| d.kind != DoorKind::Arch && d.open > 0.5) { way(&d.tiles().iter().map(|t| (t.1 * f.w + t.0) as usize).collect::<Vec<_>>()); }
+        for d in f.doors.iter().filter(|d| d.kind != DoorKind::Arch && d.open > 0.5) { way(&d.tiles().map(|t| (t.1 * f.w + t.0) as usize).collect::<Vec<_>>()); }
         for (n, i) in f.opened.iter().enumerate() { if f.door_at[*i] < 0 && self.airy(*i) && !f.opened[..n].contains(i) { way(&[*i]); } }
         ways
     }

@@ -86,7 +86,7 @@ fn a_shut_door_stops_it_and_an_open_one_does_not() {
         // It shuts again, and what was in the doorway does not stay there.
         stand(&mut w, x, y);
         wait(&mut w, 1.5);
-        assert!(w.floor.doors[i].open == 0. && w.floor.doors[i].tiles().iter().all(|t| over(&w, s, t.0 as f32 + 0.5, t.1 as f32 + 0.5) == 0.), "{s:?} in the doorway");
+        assert!(w.floor.doors[i].open == 0. && w.floor.doors[i].tiles().all(|t| over(&w, s, t.0 as f32 + 0.5, t.1 as f32 + 0.5) == 0.), "{s:?} in the doorway");
     }
 }
 
@@ -676,7 +676,7 @@ fn the_sump_is_beaten_more_than_one_way() {
         assert!(w.stats.lives_lost <= mine + 1, "whoever sets it off from there may be singed, and no more");
         // Every door of the room is off its hinges.
         air.mobs.clear();
-        for d in 0..air.floor.doors.len() { let t = air.floor.doors[d].tiles(); if air.floor.doors[d].kind == DoorKind::Door && t.iter().any(|t| [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|o| air.floor.room_at[((t.1 + o.1) * air.floor.w + t.0 + o.0) as usize] == r as i16)) { air.lab_off_hinges(d); } }
+        for d in 0..air.floor.doors.len() { let mut t = air.floor.doors[d].tiles(); if air.floor.doors[d].kind == DoorKind::Door && t.any(|t| [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|o| air.floor.room_at[((t.1 + o.1) * air.floor.w + t.0 + o.0) as usize] == r as i16)) { air.lab_off_hinges(d); } }
         let was = all(&air, Stuff::Damp);
         for _ in 0..8 { wait(&mut air, 5.); }
         let there: f32 = (0..air.floor.tiles.len()).filter(|i| air.floor.room_at[*i] == r as i16).map(|i| air.smoke.of_kind(4, i)).sum();
