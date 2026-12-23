@@ -69,12 +69,17 @@ fn lightning_runs_through_the_wet_and_spares_whoever_had_no_warning() {
 }
 #[test]
 fn below_there_is_no_weather_and_the_clock_goes_on() {
-    let mut w = World::new(7, gem_core::data::Delver::ALL[0]);
-    assert!(!w.sky.on);
-    w.sky.fix(Some(RAIN));
-    let lies = w.pools.cells.len();
-    run(&mut w, 5.);
-    assert!(w.pools.cells.len() <= lies && w.wind_at(w.player.x, w.player.y) == (0., 0.) && w.sky.clock > 4.9);
+    // Beside the same floor without any: water that lies there may run and spread by itself.
+    let [rain, none] = [Some(RAIN), None].map(|sky| {
+        let mut w = World::new(7, gem_core::data::Delver::ALL[0]);
+        assert!(!w.sky.on);
+        w.sky.fix(sky);
+        run(&mut w, 5.);
+        assert_eq!(w.wind_at(w.player.x, w.player.y), (0., 0.));
+        assert!(w.sky.clock > 4.9);
+        w.pools.cells.clone()
+    });
+    assert_eq!(rain, none, "not a drop more");
 }
 #[test]
 fn the_same_weather_twice() {
