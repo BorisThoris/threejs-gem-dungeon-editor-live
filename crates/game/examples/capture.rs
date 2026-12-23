@@ -310,6 +310,8 @@ fn main() {
                 let (all, game) = s.frame(1. / 60., Press::default());
                 t.push([all, game, all - game, i as f32 / 60., worked() - was]);
                 if let Some(w) = &mut s.game.world { w.player.lives = 3; }
+                // `--gas 1`: every kind of gas all round, topped up every second.
+                if a.num("--gas", 0.) > 0. && i % 60 == 0 && let Some(w) = &mut s.game.world { let (x, y) = (w.player.x, w.player.y); for k in gem_core::smoke::HANGS { w.lab_gas(k, x, y, 40., 0.6); } }
             }
             for (k, name) in ["frame", "rules and interface", "renderer"].into_iter().enumerate() {
                 t.sort_by(|a, b| a[k].total_cmp(&b[k]));

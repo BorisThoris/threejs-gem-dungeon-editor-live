@@ -918,7 +918,7 @@ pub mod gas {
     pub const FUMES: f32 = 0.7;
     pub const POURS_OVER: usize = 90;
     /// Tilefuls of steam that a cell's worth of water makes.
-    pub const STEAM: f32 = 2.2;
+    pub const STEAM: f32 = 1.5;
     /// What a cap lets out, in tilefuls, how much of that to a tile, and how much there has to be for the puff to be felt.
     pub const CAP_HOLDS: f32 = 3.2;
     pub const CAP_EACH: f32 = 0.6;
