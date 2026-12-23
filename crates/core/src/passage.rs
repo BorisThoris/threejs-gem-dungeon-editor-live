@@ -162,6 +162,11 @@ impl World {
         self.say(if owes > 0 { "\u{201c}The door will want it back.\u{201d}" } else { "\u{201c}The last one was for practice, then.\u{201d}" });
     }
 }
+impl Mob {
+    /// A thief's hand opens. Says whether there was a gem in it: whoever is running off with one has it, and so has whoever was
+    /// stopped on the way.
+    pub(crate) fn lets_go(&mut self) -> bool { std::mem::take(&mut self.flag) || self.mode == Mode::Carry }
+}
 impl Powder {
     pub fn ready(self) -> bool { matches!(self, Powder::Sells | Powder::Trusts(_)) }
 }
