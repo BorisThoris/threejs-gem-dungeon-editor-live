@@ -66,7 +66,7 @@ pub fn girder(along: i32, d: f32, half: f32, out: f32, id: i32) -> Bit {
 /// The angle of a place above the middle of an arch, near enough for its joints: 0 to the right, a half turn to the left.
 fn turn(x: f32, up: f32) -> f32 {
     let small = |t: f32| t * (0.9724 - 0.1919 * t * t);
-    if x.abs() <= up { 1.5708 - small(x / up) } else if x > 0. { small(up / x) } else { 3.1416 + small(up / x) }
+    if x.abs() <= up { std::f32::consts::FRAC_PI_2 - small(x / up) } else if x > 0. { small(up / x) } else { std::f32::consts::PI + small(up / x) }
 }
 /// A skull face on, `r` grains to the cheekbones; `b` is down.
 pub fn skull(a: f32, b: f32, r: f32, own: f32) -> Option<(f32, f32)> {
