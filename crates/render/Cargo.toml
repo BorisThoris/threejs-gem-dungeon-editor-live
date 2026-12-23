@@ -4,6 +4,10 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[lib]
+# No tests in comments: looking for them costs a pass over every crate.
+doctest = false
+
 [features]
 # Shaders read from files, for `capture --from`. Never in what a player gets.
 look = ["dep:naga"]

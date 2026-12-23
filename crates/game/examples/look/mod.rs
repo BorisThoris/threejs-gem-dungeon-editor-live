@@ -1,7 +1,7 @@
 //! One room, biome, creature or thing by itself, and the shaders and pictures of a checkout. For `capture`; the game has none of it.
 
 use gem_art::Atlas;
-use gem_core::World;
+use gem_core::{World, green};
 use gem_core::map::*;
 use gem_core::tries::{Aim, MOBS, Put, THINGS};
 use gem_matter::{Stuff, V, trial};
@@ -100,17 +100,21 @@ pub fn chunk(seed: u32, depth: u32, what: &[i32]) -> World {
     w
 }
 
-/// A creature, awake, four steps off, or a thing, three, in the Assay Room and nobody else there.
-pub fn show(name: &str) -> World {
+/// A creature, awake, or a thing, a few steps off in the Assay Room and nobody else there; what grew stands in a clearing. And how
+/// far up or down to look at it.
+pub fn show(name: &str) -> (World, f32) {
     let put = puts().find(|p| p.0.eq_ignore_ascii_case(name)).unwrap_or_else(|| wrong(format!("nothing called {name}"))).1;
-    let mut w = World::lab(5);
+    let (mut w, far, pitch) = match put {
+        Put::Thing(k, _) if green::is_wood(k) => (World::lab_glade(5, Default::default()), if green::is_tree(k) { 8. } else { 4. }, if green::is_tree(k) { 0.2 } else { -0.2 }),
+        Put::Mob(..) => (World::lab(5), 4., 0.),
+        _ => (World::lab(5), 3., -0.2),
+    };
     w.mobs.clear();
-    let (x, y, far) = (9.5, 10.5, if matches!(put, Put::Mob(..)) { 4. } else { 3. });
-    (w.player.x, w.player.y, w.player.px, w.player.py) = (x, y, x, y);
-    let eye = V(x, y, gem_core::tuning::EYE_H);
-    let to = Aim { eye, dir: V(0., -1., 0.), spot: (x, y - far), room: Some((x, y - far)) };
+    if !w.floor.is_land() { (w.player.x, w.player.y, w.player.px, w.player.py) = (9.5, 10.5, 9.5, 10.5); }
+    let (x, y) = (w.player.x, w.player.y);
+    let to = Aim { eye: V(x, y, gem_core::tuning::EYE_H), dir: V(0., -1., 0.), spot: (x, y - far), room: Some((x, y - far)) };
     if let Err(e) = w.lab_do(|w| w.lab_put(put, true, &to)) { wrong(format!("{name}: {e}")); }
-    w
+    (w, pitch)
 }
 
 /// One number of one stuff, for this lab alone: its world carries the rows it goes by.
