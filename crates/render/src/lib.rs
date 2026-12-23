@@ -195,7 +195,7 @@ impl Renderer {
         self.level.over.clear();
         if let Some(w) = world.filter(|w| !w.building.fallen.is_empty() || self.lens == gem_core::inspect::Lens::Load) {
             self.level.over.resize(floor.tiles.len(), 0);
-            if self.lens == gem_core::inspect::Lens::Load { for (i, k) in w.roof_shares(w.player.x, w.player.y) { self.level.over[i] = 1 + (k.clamp(0., 1.) * (level::MOST - 1) as f32) as u8 / 8 * 8; } }
+            if self.lens == gem_core::inspect::Lens::Load { for (i, k) in w.roof_shares(w.player.x, w.player.y) { self.level.over[i] = 1 + (k.clamp(0., 1.) * (level::MOST - 1) as f32) as u8 / 4 * 4; } }
             for i in &w.building.fallen { self.level.over[*i] = level::BROKEN; }
         }
         let (new, changed) = self.level.build(floor);
