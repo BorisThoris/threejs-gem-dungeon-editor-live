@@ -417,6 +417,7 @@ impl World {
         }
         m.x += m.face.cos() * 6. * DT;
         m.y += m.face.sin() * 6. * DT;
+        (m.x, m.y) = self.floor.within(m.x, m.y);
         m.face += (self.time * 7.).sin() * 0.06;
         m.h += DT * 0.8;
         if m.t > 3.5 { (m.gone, m.mode) = (true, Mode::Dead); }
@@ -471,7 +472,8 @@ impl World {
                 m.timer -= DT;
                 if m.timer < 0. {
                     let a = self.rng().between(-PI, PI);
-                    (m.gone, m.x, m.y, m.h) = (false, px + a.cos() * 7., py + a.sin() * 7., 4.);
+                    (m.gone, m.h) = (false, 4.);
+                    (m.x, m.y) = self.floor.within(px + a.cos() * 7., py + a.sin() * 7.);
                     (m.px, m.py) = (m.x, m.y);
                     m.set(Mode::Seek);
                     self.emit(Ev::HarrierCome, m.x, m.y, 0.);
