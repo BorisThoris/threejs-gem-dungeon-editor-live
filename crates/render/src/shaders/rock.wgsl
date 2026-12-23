@@ -31,7 +31,7 @@ fn thrown(id: vec3f) -> vec3f { let r = hash3(id + 13.0); return vec3f(r, fract(
 fn rock(biome: i32, at: vec3f, out_: vec3f) -> Seen {
     var dark = vec3f(0.05, 0.05, 0.06); var pale = vec3f(0.25, 0.24, 0.25); var on = vec3f(0.33, 0.32, 0.3); var wet = 0.0;
     switch biome {
-        case 0: { dark = vec3f(0.04, 0.027, 0.018); pale = vec3f(0.2, 0.14, 0.09); on = vec3f(0.22, 0.12, 0.055); }
+        case 0: { dark = vec3f(0.04, 0.027, 0.018); pale = vec3f(0.2, 0.14, 0.09); on = vec3f(0.15, 0.095, 0.055); }
         case 2: { dark = vec3f(0.036, 0.042, 0.034); pale = vec3f(0.2, 0.2, 0.165); on = vec3f(0.085, 0.16, 0.03); }
         case 3: { dark = vec3f(0.022, 0.036, 0.046); pale = vec3f(0.13, 0.19, 0.21); on = vec3f(0.05, 0.13, 0.12); wet = 0.45; }
         case 4: { dark = vec3f(0.019, 0.015, 0.018); pale = vec3f(0.13, 0.1, 0.1); on = vec3f(0.95, 0.24, 0.035); }
@@ -53,6 +53,8 @@ fn rock(biome: i32, at: vec3f, out_: vec3f) -> Seen {
     let blot = lumps(p * 1.9 + 11.0);
     let own = hash3(big.id + 3.0); let bit = hash3(small.id + 9.0);
     // Every block has its own face, and every flake of it a little of its own. What is walked on is worn, and shows less of it.
+    // Under a roof that hangs in steps lies no bed.
+    let upright = smoothstep(0.6, 0.95, wall);
     let much = 1.0 - 0.6 * up - 0.4 * roof;
     var o: Seen; o.marked = false;
     o.n = normalize(out_ + (thrown(big.id) * 1.1 + thrown(small.id) * 0.55 * sharp) * much);
@@ -62,17 +64,22 @@ fn rock(biome: i32, at: vec3f, out_: vec3f) -> Seen {
     // long, and lost again after a tile or two.
     let gap = long_.crack < 0.003 + 0.011 * blot && lumps(p * 0.3 + 40.0) > 0.54;
     // Not every bed has slid: courses all of a height would be masonry.
-    let under = own > 0.5 && big.crack < (0.05 + 0.09 * blot) * wall && big.next.z < -0.5;
+    let under = own > 0.5 && big.crack < (0.05 + 0.09 * blot) * upright && big.next.z < -0.5;
     if (gap) { o.color = dark * 0.45; }
     else if (under) { o.color = mix(o.color, dark * 0.6, 0.75); }
-    else if (own > 0.5 && big.crack < 0.12 * wall && big.next.z > 0.45) { o.color *= 1.25; }
-    else if (small.crack < 0.08 * wall && small.next.z < -0.55 && bit > 0.45 && sharp > 0.3) { o.color *= 0.72; }
+    else if (own > 0.5 && big.crack < 0.12 * upright && big.next.z > 0.45) { o.color *= 1.25; }
+    else if (small.crack < 0.08 * upright && small.next.z < -0.55 && bit > 0.45 && sharp > 0.3) { o.color *= 0.72; }
     o.gloss = 0.05 + wet * step(0.5, blot + 0.2 * own); o.glow = 0.0;
     switch biome {
         case 0: { // Roots, thick as an arm, running down out of the roof.
             let run = dot(p.xy, vec2f(0.62, 0.55)) + 0.45 * bend.x + 0.1 * p.z;
             let cord = abs(fract(run) - 0.5);
-            if (cord < 0.05 * (0.5 + own) && noise(p.xy * 0.45 + 50.0) > 0.42 + 0.2 * up) { o.color = on * (1.15 - cord * 9.0) * (0.75 + 0.5 * fine); }
+            let thick = 0.1 * (0.4 + noise(p.xy * 0.9 + p.z * 0.3));
+            if (cord < thick && noise(p.xy * 0.45 + 50.0) > 0.46 + 0.14 * up) {
+                // Round, so dark at both sides, with a grain along it.
+                let k = cord / thick;
+                o.color = select(on * (1.0 - 0.75 * k * k) * (0.7 + 0.6 * hash(vec2f(floor(run * 60.0), floor(p.z * 3.0)))), dark * 0.5, k > 0.86);
+            }
         }
         case 2: { // Moss lies on what faces up, and hangs a little way down from there.
             let lies = 0.36 * up + 0.56 * roof + (0.6 + 0.09 * p.z) * wall;
@@ -84,11 +91,13 @@ fn rock(biome: i32, at: vec3f, out_: vec3f) -> Seen {
         }
         case 4: { // Slag: not all of it has gone cold. It wells up in a few places, wide and bright, and runs out along the cracks.
             let heat = clamp((lumps(p * 0.2 + 60.0) - 0.56) * 4.5, 0.0, 1.0);
-            let wide = 0.055 * heat * heat * (0.6 + 0.8 * blot);
+            let wide = 0.04 * heat * heat * (0.6 + 0.8 * blot);
             if (heat > 0.0 && long_.crack < wide) {
                 let core = 1.0 - long_.crack / wide;
                 o.color = mix(vec3f(0.3, 0.03, 0.01), on, clamp(core * 0.7 + heat * 0.5, 0.0, 1.0)) * (0.7 + 0.3 * fine);
                 o.glow = clamp(0.08 + 0.6 * heat * core, 0.0, 0.6);
+                // A crust swims on it.
+                if (lumps(p * 4.0 + 7.0) > 0.36 + 0.4 * core) { o.color *= 0.22; o.glow *= 0.15; }
             }
         }
         case 5: { // Dripstone in curtains.
@@ -99,6 +108,12 @@ fn rock(biome: i32, at: vec3f, out_: vec3f) -> Seen {
         }
     }
     return o;
+}
+
+/// How much is broken out of the edge at a corner of the grid, at a height: the same from both sides of it.
+fn notch(corner: vec2f, z: f32) -> f32 {
+    let h = floor(z * GRAINS) / GRAINS; let id = hash(corner + 5.0) * 90.0;
+    return max(0.0, 0.34 * (noise(vec2f(h * 1.7 + id, id)) - 0.42) + 0.12 * (noise(vec2f(h * 6.0 - id, id)) - 0.5));
 }
 
 /// A cave has a program of its own, made when somebody first comes into one: it would not fit into that of what is built.
@@ -120,11 +135,15 @@ fn rock(biome: i32, at: vec3f, out_: vec3f) -> Seen {
     var facing = select(facet, normalize(vec3f(m.lean, 1.0)), kind == 0u);
     var at = m.at; var dry = 0.0;
     if (wall) {
+        // `side` runs one way and the tiles the other on two of the four sides.
+        let ahead = side * select(1.0, -1.0, side.x + side.y < 0.0);
+        // Bits are out of the edge itself. Only where it stands against what is behind: there the next face is seen from its back.
+        let to = g.eye.xyz - m.at;
+        if ((by & 16u) != 0u && dot(to, ahead) > 0.0 && l < notch(round(m.at.xy - ahead.xy * l), m.at.z)) { discard; }
+        if ((by & 32u) != 0u && dot(to, ahead) < 0.0 && r < notch(round(m.at.xy + ahead.xy * r), m.at.z)) { discard; }
         // Where rock sticks out its edge is broken off, more here and less there, and takes the light between the two sides.
         let z = floor(m.at.z * 3.0 + 2.0 * noise(m.at.xy));
         let chip = 0.07 + 0.26 * hash(vec2f(z, 5.0) + floor(m.at.xy)) * noise(vec2f(m.at.z * 2.0, m.at.x + m.at.y));
-        // `side` runs one way and the tiles the other on two of the four sides.
-        let ahead = side * select(1.0, -1.0, side.x + side.y < 0.0);
         if ((by & 16u) != 0u && l < chip) { facing = normalize(facing - ahead * 0.8); }
         if ((by & 32u) != 0u && r < chip) { facing = normalize(facing + ahead * 0.8); }
     } else if (water) {
