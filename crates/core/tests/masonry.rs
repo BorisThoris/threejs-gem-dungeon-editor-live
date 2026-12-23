@@ -91,6 +91,7 @@ fn a_ball_goes_through_a_hole_and_not_through_what_is_beside_it() {
         for m in &mut w.mobs { m.set(Mode::Sleep); }
         (w.player.x, w.player.y, w.player.weapon) = (4.5, 8.5, Weapon::Pistol);
         let (hp, had) = (w.mobs[0].hp, w.mobs[0].body.left);
+        assert_eq!(gem_core::masonry::room_in(&w.floor, 7.3, 8.3).map(|r| (r.0 <= hole.0 + 0.01, r.1 >= hole.1 - 0.01)), Some((true, true)));
         w.step(&Input { aim: Some(0.), attack: true, ..Default::default() });
         for _ in 0..4 { w.step(&Input { aim: Some(0.), ..Default::default() }); }
         assert!(!open(&w, 7, 8));
@@ -238,4 +239,68 @@ fn a_niche_leads_nowhere() {
         w.audit().unwrap();
     }
     assert!(dug >= 6 && stopped == dug, "{dug} dug, {stopped} went no further");
+}
+
+/// A niche is work, and loud: what it takes by hand, and with a bomb.
+#[test]
+fn a_niche_is_not_free_cover() {
+    let mut w = World::lab_walls(5, Biome::Stone, 1);
+    let (from, mut blows) = (w.time, 0);
+    while !open(&w, 7, 8) {
+        blows += 1;
+        assert!(blows < 90);
+        (w.player.x, w.player.y) = (6.3, if blows % 4 < 2 { 8.25 } else { 8.75 });
+        let i = Input { aim: Some(0.), attack: true, pitch: [0f32, -0.35, -0.7, -0.95][blows % 7 % 4], ..Default::default() };
+        w.step(&i);
+        go(&mut w, &Input { attack: false, ..i }, 0.6);
+    }
+    let took = w.time - from;
+    println!("by sword {took:.0} s and {blows} blows, each heard {} tiles off; a bomb {} tiles, once; {:.2} of the edge is gone", gem_core::tuning::noise::HIT, gem_core::tuning::noise::BOMB, w.player.gear.dull[Weapon::Sword as usize]);
+    assert!(took > 15. && w.player.gear.dull[Weapon::Sword as usize] > 0.3);
+    // And somebody asleep in the room does not sleep through it.
+    let mut w = World::lab_walls(5, Biome::Stone, 1);
+    w.lab_guard(3.5, 10.5, false);
+    w.mobs[0].set(Mode::Sleep);
+    for _ in 0..20 { (w.player.x, w.player.y) = (6.3, 4.4); w.step(&Input { aim: Some(0.), attack: true, ..Default::default() }); go(&mut w, &Input { aim: Some(0.), ..Default::default() }, 0.6); if w.mobs[0].mode != Mode::Sleep { return; } }
+    panic!("slept through twenty blows");
+}
+
+/// A hundred tiles open on one floor: what is kept of them, and what a step costs once they lie still.
+#[test]
+fn a_hundred_open_walls_are_cheap_to_keep() {
+    let mut w = World::new(seed(3), Delver::ALL[0]);
+    w.mobs.clear();
+    let save = w.checkpoint().len();
+    let may: Vec<(i32, i32)> = (0..w.floor.tiles.len()).map(|i| (i as i32 % w.floor.w, i as i32 / w.floor.w)).filter(|p| w.wall_gives(p.0, p.1) && w.building.weak_at(p.0, p.1).is_none() && SIDES.iter().any(|s| open(&w, p.0 + s.0, p.1 + s.1))).take(100).collect();
+    let idle = { let t = std::time::Instant::now(); go(&mut w, &Input::default(), 5.); t.elapsed().as_secs_f32() * 1000. / 300. };
+    for p in &may { w.lab_blocks_out(p.0, p.1, -1., 9.); go(&mut w, &Input::default(), 0.1); }
+    go(&mut w, &Input::default(), 20.);
+    let after = { let t = std::time::Instant::now(); go(&mut w, &Input::default(), 5.); t.elapsed().as_secs_f32() * 1000. / 300. };
+    assert_eq!(may.len(), 100);
+    assert!(may.iter().all(|p| open(&w, p.0, p.1)));
+    let (bytes, tiles) = w.floor.walls.weighs();
+    println!("{tiles} tiles in {bytes} bytes; {idle:.3} ms a step before, {after:.3} after; the save is {save} bytes, and {} now", w.checkpoint().len());
+    assert!(bytes < 400_000 && w.checkpoint().len() == save);
+    assert!(w.lost.len() <= 40, "{}", w.lost.len());
+}
+
+/// Nobody wrote this: a torch on a wall comes down with the wall, and what is spilled at its foot burns.
+#[test]
+fn a_wall_that_goes_can_set_a_room_on_fire() {
+    let burns = |oil: bool| {
+        let mut w = World::lab_walls(5, Biome::Stone, 1);
+        let t = w.floor.add_thing(ThingKind::Torch, 6.92, 9.5, 0);
+        (t.face, t.on) = (std::f32::consts::PI, true);
+        if oil { for y in 0..3 { w.lab_pour(gem_matter::Stuff::Oil, 6.4, 8.8 + 0.6 * y as f32); } }
+        go(&mut w, &Input::default(), 0.5);
+        assert!(w.fires.is_empty(), "it hangs there and does nothing");
+        w.lab_blocks_out(7, 9, -1., 9.);
+        let mut most = 0;
+        for _ in 0..180 { w.player.lives = 9; w.step(&Input::default()); most = most.max(w.fires.len()); }
+        assert!(open(&w, 7, 9));
+        most
+    };
+    let (dry, oil) = (burns(false), burns(true));
+    println!("fires at most: {dry} on bare stone, {oil} with oil at its foot");
+    assert!(oil > dry + 1);
 }

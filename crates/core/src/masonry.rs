@@ -58,6 +58,12 @@ impl Wall {
     pub fn span(&self, course: usize) -> (f32, f32) { let z = LOWEST + course as f32 * BLOCK; (z.max(self.lo), (z + BLOCK).min(self.hi)) }
     pub fn has(&self, k: usize) -> bool { self.held >> k & 1 == 1 }
     pub fn stuff(&self, k: usize) -> Stuff { self.stuffs[k] }
+    /// All that will make a difference to it, for whoever compares two runs.
+    pub(crate) fn told(&self, mut to: impl FnMut(u64)) {
+        to(self.held);
+        for c in self.cut { to(c); }
+        for k in (0..ALL).filter(|k| self.has(*k)) { to((self.sound[k].to_bits() as u64) << 32 | self.more[k].to_bits() as u64); to(self.stuffs[k] as u64); }
+    }
     pub fn courses(&self) -> std::ops::RangeInclusive<usize> { self.first()..=self.last() }
     /// The course that is so high in the world.
     fn course(&self, h: f32) -> usize { (((h - LOWEST) / BLOCK).max(0.) as usize).clamp(self.first(), self.last()) }
@@ -83,6 +89,13 @@ impl Wall {
     }
 }
 impl Walls {
+    /// Nothing in them is on its way down, or finding out that it is.
+    pub fn quiet(&self) -> bool { !self.loose && self.over == 0. && self.of.iter().all(|w| !w.busy) }
+    /// How many bytes all this is, and of how many tiles.
+    pub fn weighs(&self) -> (usize, usize) {
+        let one = std::mem::size_of::<Wall>() + ALL * (std::mem::size_of::<f32>() * 2 + std::mem::size_of::<(f32, f32)>() + std::mem::size_of::<Stuff>());
+        (self.of.len() * one + self.nth.len() * 2 + self.may.len() * 4, self.of.len())
+    }
     fn nth(&self, x: i32, y: i32) -> Option<usize> { if self.of.is_empty() || x < 0 || y < 0 || x >= self.wide { return None; } self.nth.get((y * self.wide + x) as usize).and_then(|n| (*n as usize).checked_sub(1)) }
     pub fn at(&self, x: i32, y: i32) -> Option<&Wall> { self.nth(x, y).map(|n| &self.of[n]) }
     /// That tile and those beside it have something to work out again.
@@ -125,6 +138,18 @@ pub fn walled_about(f: &mut Floor, x: i32, y: i32) {
 }
 /// Hangs on a wall, and comes down with it.
 pub fn falls_off(k: ThingKind) -> bool { matches!(k, ThingKind::Torch | ThingKind::Banner | ThingKind::Shelf) }
+
+/// From how high to how high it is free at a point of a wall that something has bitten, the lowest gap there is; None where
+/// there is none, and in walls that may not be opened.
+pub fn room_in(f: &Floor, x: f32, y: f32) -> Option<(f32, f32)> {
+    let (tx, ty) = (x.floor() as i32, y.floor() as i32);
+    let w = f.walls.at(tx, ty)?;
+    if f.walls.may.get((ty * f.w + tx) as usize).is_none_or(|g| g.is_nan()) { return None; }
+    let j = (y - ty as f32 >= 0.5) as usize * 2 + (x - tx as f32 >= 0.5) as usize;
+    let from = w.courses().find(|c| !w.has(c * 4 + j))?;
+    let to = w.courses().filter(|c| *c >= from).take_while(|c| !w.has(c * 4 + j)).last()?;
+    Some((w.span(from).0, w.span(to).1))
+}
 
 /// Where something that goes from (x, y) at height `h` in the world, `rise` a tile, meets a block standing in a hole it could
 /// otherwise go through, before `far`. Untouched wall has stopped it already.
@@ -354,7 +379,7 @@ impl World {
     pub(crate) fn walls_step(&mut self) {
         self.floor.walls.went.clear();
         // A roof that shifts shifts what it lies on.
-        if self.floor.walls.of.is_empty() || !self.floor.walls.loose && self.floor.walls.over == 0. && self.floor.walls.of.iter().all(|w| !w.busy) && self.building.frames.iter().all(|f| f.still) { return; }
+        if self.floor.walls.of.is_empty() || self.floor.walls.quiet() && self.building.frames.iter().all(|f| f.still) { return; }
         for n in 0..self.floor.walls.of.len() {
             let w = &self.floor.walls.of[n];
             if w.bare { continue; }
@@ -486,6 +511,17 @@ impl World {
         let over = |j: usize| w.courses().filter(|c| w.has(c * 4 + j) && !in_the_way(w.span(*c), g) && w.span(*c).0 > g + 1.).map(|c| w.span(c).0).fold(w.hi, f32::min);
         let top = (0..4).map(over).fold(f32::MIN, f32::max);
         if self.floor.ceil[i] != top { self.floor.ceil[i] = top; self.floor.walls.rev += 1; }
+    }
+    /// For `scene`: a tile that somebody had opened is open. Says whether it is one that may be.
+    pub(crate) fn wall_was_open(&mut self, x: i32, y: i32) -> bool {
+        let i = (y * self.floor.w + x) as usize;
+        if self.floor.tiles[i].open() || self.floor.walls.may.get(i).is_none_or(|g| g.is_nan()) { return false; }
+        let n = self.wall_laid(x, y);
+        let ground = self.floor.walls.may[i];
+        let w = &mut self.floor.walls.of[n];
+        for k in 0..ALL { if in_the_way(w.span(k / 4), ground) { w.held &= !(1 << k); } }
+        self.wall_opens(n);
+        self.floor.tiles[i].open()
     }
     /// What hung on a wall that is going comes off it.
     pub(crate) fn wall_let_go(&mut self, x: i32, y: i32) {
