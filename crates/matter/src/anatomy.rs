@@ -18,7 +18,19 @@ pub struct Organ { pub can: Can, pub of: &'static [Zone], pub none: f32, pub ful
 
 pub struct Anatomy { pub organs: &'static [Organ], /// What runs out of it where it is cut.
     pub bleeds: Option<Stuff>, /// Its plates hang on straps: one that has lost more than this much of itself comes off whole. 0 if they do not.
-    pub straps: f32 }
+    pub straps: f32,
+    /// All of it is as hard as what it is made of, and not only what it wears.
+    pub hard: bool,
+    /// It fits loose grains of this into where a limb was.
+    pub mends: Option<Stuff>,
+    /// It goes by what runs in it: so many drops when full. The fewer are left the slower it is, and the cold makes them thick.
+    pub runs_on: f32,
+    /// Seconds a charge stops its works for.
+    pub shorts: f32,
+    /// It is made of whatever it has last crossed: what runs in it is what it is.
+    pub drinks: bool }
+/// Nothing out of the ordinary.
+const PLAIN: Anatomy = Anatomy { organs: &[], bleeds: None, straps: 0., hard: false, mends: None, runs_on: 0., shorts: 0., drinks: false };
 
 const fn organ(can: Can, of: &'static [Zone], none: f32, full: f32) -> Organ { Organ { can, of, none, full } }
 const EYES: Organ = organ(Can::See, &[Zone::Head], 0.25, 0.7);
@@ -26,23 +38,40 @@ const LEGS: Organ = organ(Can::Walk, &[Zone::LegL, Zone::LegR], 0., 0.8);
 const HAND: Organ = organ(Can::Grip, &[Zone::ArmR], 0.3, 0.8);
 const ARMS: Organ = organ(Can::Claw, &[Zone::ArmL, Zone::ArmR], 0.3, 0.8);
 const TOOL: Organ = organ(Can::Strike, &[Zone::Held], 0.25, 0.7);
+const FISTS: Organ = organ(Can::Strike, &[Zone::ArmL, Zone::ArmR], 0.3, 0.8);
 
 pub fn anatomy(f: Figure) -> &'static Anatomy {
     use Figure::*;
     match f {
-        Bonehand | Ironhand => const { &Anatomy { organs: &[EYES, LEGS, HAND, TOOL, ARMS], bleeds: Some(Stuff::Tallow), straps: 0. } },
-        Warden => const { &Anatomy { organs: &[EYES, LEGS, HAND, TOOL], bleeds: Some(Stuff::Slag), straps: 0.25 } },
-        Husk => const { &Anatomy { organs: &[EYES, LEGS, HAND, TOOL, ARMS], bleeds: None, straps: 0. } },
-        Cutpurse => const { &Anatomy { organs: &[EYES, LEGS, HAND], bleeds: Some(Stuff::Blood), straps: 0. } },
-        Harrier => const { &Anatomy { organs: &[EYES, organ(Can::Fly, &[Zone::ArmL, Zone::ArmR], 0.2, 0.7)], bleeds: Some(Stuff::Bile), straps: 0. } },
-        Rat | Stoat => const { &Anatomy { organs: &[], bleeds: Some(Stuff::Blood), straps: 0. } },
-        Louse => const { &Anatomy { organs: &[], bleeds: Some(Stuff::Venom), straps: 0. } },
-        _ => const { &Anatomy { organs: &[], bleeds: None, straps: 0. } },
+        Bonehand | Ironhand => const { &Anatomy { organs: &[EYES, LEGS, HAND, TOOL, ARMS], bleeds: Some(Stuff::Tallow), straps: 0., ..PLAIN } },
+        Warden => const { &Anatomy { organs: &[EYES, LEGS, HAND, TOOL], bleeds: Some(Stuff::Slag), straps: 0.25, ..PLAIN } },
+        Husk => const { &Anatomy { organs: &[EYES, LEGS, HAND, TOOL, ARMS], bleeds: None, straps: 0., ..PLAIN } },
+        Cutpurse => const { &Anatomy { organs: &[EYES, LEGS, HAND], bleeds: Some(Stuff::Blood), straps: 0., ..PLAIN } },
+        Harrier => const { &Anatomy { organs: &[EYES, organ(Can::Fly, &[Zone::ArmL, Zone::ArmR], 0.2, 0.7)], bleeds: Some(Stuff::Bile), straps: 0., ..PLAIN } },
+        Rat | Stoat => const { &Anatomy { organs: &[], bleeds: Some(Stuff::Blood), straps: 0., ..PLAIN } },
+        Louse => const { &Anatomy { bleeds: Some(Stuff::Venom), ..PLAIN } },
+        // Its sight is in the crown and its reach in the shoulders: see `bulky`.
+        Crown => const { &Anatomy { organs: &[EYES, organ(Can::Claw, &[Zone::ArmL, Zone::ArmR], 0., 0.6)], bleeds: Some(Stuff::Slag), straps: 0.3, ..PLAIN } },
+        Golem => const { &Anatomy { organs: &[EYES, LEGS, FISTS], hard: true, mends: Some(Stuff::Stone), ..PLAIN } },
+        Clockwork => const { &Anatomy { organs: &[EYES, LEGS, HAND, TOOL, ARMS], bleeds: Some(Stuff::Oil), runs_on: 220., shorts: 3.5, ..PLAIN } },
+        Slime => const { &Anatomy { organs: &[EYES], bleeds: Some(Stuff::Water), drinks: true, ..PLAIN } },
+        Gob => const { &Anatomy { organs: &[], bleeds: Some(Stuff::Water), drinks: true, ..PLAIN } },
+        _ => const { &PLAIN },
     }
 }
 
+/// Whether it has anything at all to do it with. One that has not is not for that reason unable: ask `able`.
+pub fn has(f: Figure, can: Can) -> bool { anatomy(f).organs.iter().any(|o| o.can == can) }
+/// Whether what it strikes with is in its hand, and not the hand itself.
+pub fn wields(f: Figure) -> bool { anatomy(f).organs.iter().any(|o| o.can == Can::Strike && o.of.contains(&Zone::Held)) }
+
 /// How far round it whatever can freeze does; 0 for nearly all of them.
 pub fn chills(f: Figure) -> f32 { match f { Figure::Wisp => 1.4, Figure::Reaper => 1.1, _ => 0. } }
+
+/// So big that a blow bites where it lands and goes no further, and all of it costs a blow what its stuff costs. What such a
+/// one wears is part of how it works: a plate comes away whole, the arm that hung from it comes with it, and what was under
+/// any other can do nothing without it.
+pub fn bulky(f: Figure) -> bool { f == Figure::Crown }
 
 /// How well something can be done, from the share of each zone that is still there.
 pub fn able(f: Figure, can: Can, share: impl Fn(Zone) -> f32) -> f32 {

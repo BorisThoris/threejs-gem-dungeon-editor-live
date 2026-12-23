@@ -22,14 +22,17 @@ pub enum Made { /// Sleepers lying in black water, and a dry way round them.
     /// A low place where bad air has gathered, and a flame not far off.
     Sump,
     /// Where the rare things are kept: a stone that draws, a jar that must not be opened.
-    Reliquary }
+    Reliquary, /// A gate with water behind it, over a hollow where they sleep, and a cask of oil to go on top.
+    Sluice, /// The same with slag behind it, and a tub to make a way over that.
+    Slagvault }
 impl Made {
     pub const ALL: [Made; 10] = [Made::Cistern, Made::Oilstore, Made::Smithy, Made::Nest, Made::Kitchen, Made::Overgrown, Made::Rot,
+        Made::Sluice, Made::Slagvault,
         Made::Still,
-        Made::Sump,
-        Made::Reliquary,
+        // `Sump` and `Reliquary` are not built yet: whoever builds one puts it here, and in `Place::ALL`.
     ];
     pub fn name(self) -> &'static str { match self { Made::Cistern => "cistern", Made::Oilstore => "oilstore", Made::Smithy => "smithy", Made::Nest => "nest", Made::Kitchen => "kitchen", Made::Overgrown => "overgrown", Made::Rot => "rot",
+        Made::Sluice => "sluice", Made::Slagvault => "slagvault",
         Made::Still => "still",
         Made::Sump => "sump",
         Made::Reliquary => "reliquary",
@@ -48,12 +51,15 @@ impl Made {
             Made::Still => "Jars on every side, violet and rose. One kind was made to put the other right.",
             Made::Sump => "The air lies thick down here, and it smells of eggs. Keep fire out of it.",
             Made::Reliquary => "Dust and nails are creeping over the floor to that stone. And something here is stoppered very tight.",
+            Made::Sluice => "A gate in the wall, and it weeps. Whatever is behind it would find them where they lie.",
+            Made::Slagvault => "An iron tap, too hot to touch, and a crust under it where it has run before.",
         }
     }
     /// Where it is most at home. Elsewhere it turns up less often.
     pub fn suits(self, b: Biome) -> bool {
         use Biome::*;
         match self { Made::Cistern => matches!(b, Cistern | Moss), Made::Oilstore => matches!(b, Timber | Stone), Made::Smithy => matches!(b, Ember | Stone), Made::Nest => matches!(b, Moss | Bone), Made::Kitchen => matches!(b, Bone | Timber | Ember), Made::Overgrown => matches!(b, Moss | Timber), Made::Rot => matches!(b, Moss | Cistern | Bone),
+            Made::Sluice => matches!(b, Cistern | Moss | Stone), Made::Slagvault => matches!(b, Ember | Bone),
             Made::Still => matches!(b, Timber | Bone),
             Made::Sump => matches!(b, Cistern | Stone),
             Made::Reliquary => matches!(b, Stone | Ember),
@@ -61,6 +67,8 @@ impl Made {
     }
     /// Some need more of a room than others, and are asked for sooner.
     pub(crate) fn rare(self) -> f32 { match self { Made::Smithy => 0.6, Made::Cistern => 0.3, _ => 0. } }
+    /// Its floor goes down in the middle, for what is let into it.
+    pub fn sinks(self) -> bool { matches!(self, Made::Sluice | Made::Slagvault) }
 }
 
 /// Something that lies on the floor from the start.
@@ -85,7 +93,7 @@ impl World {
         }
     }
     /// Nothing dries where nobody has been: it is as it was left until somebody sees it.
-    pub(crate) fn kept(&self, x: f32, y: f32) -> bool { let r = self.floor.room_of(x, y); r >= 0 && !self.floor.rooms[r as usize].visited && self.floor.made_of(r as usize).is_some() }
+    pub(crate) fn kept(&self, x: f32, y: f32) -> bool { let r = self.floor.room_of(x, y); r >= 0 && !self.floor.rooms[r as usize].visited && self.floor.made_of(r as usize).is_some() || self.untold(x, y) }
 
     pub(crate) fn made_step(&mut self) {
         if self.floor.made.is_empty() { return; }

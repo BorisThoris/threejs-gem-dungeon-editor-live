@@ -45,7 +45,7 @@ fn wait(w: &mut World, s: f32) { for _ in 0..(s * 60.) as u32 { step(w); } }
 /// The same with one of them kept where it is put.
 fn keep(w: &mut World, id: u32, (x, y): (f32, f32), s: f32) { for _ in 0..(s * 60.) as u32 { if let Some(m) = w.mobs.iter_mut().find(|m| m.id == id && m.mode != Mode::Dead) { (m.x, m.y) = (x, y); } step(w); } }
 fn mob(w: &World, id: u32) -> &Mob { w.mobs.iter().find(|m| m.id == id).unwrap() }
-fn deep(w: &World, s: Stuff) -> f32 { w.pools.cells.iter().filter(|c| c.stuff == s).map(|c| c.deep).sum() }
+fn deep(w: &World, s: Stuff) -> f32 { w.pools.all_of(s) }
 fn saw(w: &World, e: Ev) -> usize { w.events.iter().filter(|x| x.kind == e).count() }
 fn all(w: &World) -> f32 { w.mobs.iter().map(ether::weight).sum::<f32>() + w.loose().1 + w.player.ether }
 fn stand(w: &mut World, x: f32, y: f32) { let p = &mut w.player; (p.x, p.y, p.px, p.py) = (x, y, x, y); }
@@ -202,40 +202,99 @@ fn it_burns_and_it_carries_a_charge() {
 }
 
 // ------------------------------------------------------------ the blade
+/// How many cuts it is good for, and of what.
+fn coat(w: &World) -> Option<(Stuff, u8)> { w.player.gear.bound.coats[Weapon::Sword as usize].map(|c| (c.stuff, c.left)) }
+fn coated() -> World { let mut w = lab(); w.equip(Weapon::Sword); w.lab_coat(); assert!(coat(&w).is_some()); stand(&mut w, 8.6, 6.5); w }
+const EACH: f32 = tuning::craft::DIP_TAKES / tuning::craft::COAT_LASTS as f32;
 #[test]
 fn the_blade_takes_it_up_and_gives_it_away_and_is_washed() {
-    let coated = || { let mut w = lab(); for _ in 0..2 { w.lab_pour(Stuff::Venom, 9.5, 6.5); } stand(&mut w, 8.6, 6.5); let had = deep(&w, Stuff::Venom); act(&mut w, Weapon::Sword, false, (9.5, 6.5), -0.9); (w, had) };
-    let (w, had) = coated();
-    assert!(w.player.blade_ill > 0.5 && deep(&w, Stuff::Venom) < had - 0.5, "{}", w.player.blade_ill);
+    let mut w = lab();
+    for _ in 0..2 { w.lab_pour(Stuff::Venom, 9.5, 6.5); }
+    stand(&mut w, 8.6, 6.5);
+    let had = deep(&w, Stuff::Venom);
+    act(&mut w, Weapon::Sword, false, (9.5, 6.5), -0.9);
+    let (_, left) = coat(&w).filter(|c| c.0 == Stuff::Venom).unwrap();
+    assert!(left >= 2 && deep(&w, Stuff::Venom) <= had - EACH * left as f32 + 1e-3);
     // Into whoever lives, a cut at a time.
-    let (mut w, _) = coated();
-    w.pools.cells.clear();
-    let mut w2 = World::lab(5); w2.mobs.clear(); w2.player.blade_ill = w.player.blade_ill; w = w2;
+    let mut w = coated();
     let id = beast(&mut w, MobKind::Harrier, 9.5, 6.5);
     (w.mobs[0].hp, w.mobs[0].max_hp) = (60, 60);
-    stand(&mut w, 8.6, 6.5);
     let (mut cuts, mut ill) = (0, 0f32);
-    while w.player.blade_ill > 0.01 && cuts < 9 { let m = &mut w.mobs[0]; m.set(Mode::Down); (m.x, m.y, m.h) = (9.5, 6.5, 0.); act(&mut w, Weapon::Sword, false, (9.5, 6.5), 0.); cuts += 1; ill = ill.max(mob(&w, id).body.ill); }
-    assert!((2..=3).contains(&cuts) && ill > 0.25, "{cuts} {ill}");
+    while coat(&w).is_some() && cuts < 9 { let m = &mut w.mobs[0]; m.set(Mode::Down); (m.x, m.y, m.h) = (9.5, 6.5, 0.); act(&mut w, Weapon::Sword, false, (9.5, 6.5), 0.); cuts += 1; ill = ill.max(mob(&w, id).body.ill); }
+    assert!(cuts == tuning::craft::COAT_LASTS && ill > 0.25, "{cuts} {ill}");
     // The dead take it off as well, and take no harm of it.
-    let mut w = lab();
-    w.lab_coat();
+    let mut w = coated();
     let id = w.lab_guard(9.5, 6.5, false);
-    stand(&mut w, 8.6, 6.5);
     act(&mut w, Weapon::Sword, false, (9.5, 6.5), 0.);
-    assert!(w.player.blade_ill < tuning::poison::COAT && mob(&w, id).body.ill == 0.);
-    // Water, and fire.
-    let mut w = lab();
-    w.lab_coat();
+    assert!(coat(&w).is_none_or(|c| c.1 < tuning::craft::COAT_LASTS) && mob(&w, id).body.ill == 0.);
+    // Water has it from then on.
+    let mut w = coated();
     for _ in 0..3 { w.lab_pour(Stuff::Water, 9.5, 6.5); }
-    stand(&mut w, 8.6, 6.5);
     act(&mut w, Weapon::Sword, false, (9.5, 6.5), -0.9);
-    assert_eq!(w.player.blade_ill, 0.);
-    let mut w = lab();
-    w.lab_coat();
+    let there = deep(&w, Stuff::Venom);
+    assert!(coat(&w).is_none() && there > EACH * 2. && there <= tuning::craft::DIP_TAKES + 1e-3, "{there}");
+    // Balm is spent on it.
+    let mut w = coated();
+    for _ in 0..2 { w.lab_pour(Stuff::Balm, 9.5, 6.5); }
+    act(&mut w, Weapon::Sword, false, (9.5, 6.5), -0.9);
+    assert!(coat(&w).is_none() && deep(&w, Stuff::Venom) == 0.);
+    // And with fire on it, it burns in the first it meets, and nobody is poisoned.
+    let mut w = coated();
+    let id = beast(&mut w, MobKind::Harrier, 9.5, 6.5);
+    (w.mobs[0].hp, w.mobs[0].max_hp) = (60, 60);
     w.lab_blade();
-    step(&mut w);
-    assert_eq!(w.player.blade_ill, 0.);
+    act(&mut w, Weapon::Sword, false, (9.5, 6.5), 0.);
+    assert!(coat(&w).is_none() && mob(&w, id).burning() && mob(&w, id).body.ill == 0.);
+}
+/// One swing through a crowd gives each of them a cut's worth, and all of them together no more than was on the blade.
+#[test]
+fn a_swing_through_a_crowd_gives_no_more_than_the_blade_held() {
+    let mut w = coated();
+    for k in 0..5 { beast(&mut w, MobKind::Rat, 9.5, 6.1 + 0.2 * k as f32); }
+    for m in &mut w.mobs { (m.hp, m.max_hp) = (60, 60); }
+    w.equip(Weapon::Sword);
+    (w.player.ready_at, w.player.shove_at) = (0., 0.);
+    let mut most = 0f32;
+    let mut sick = 0;
+    for k in 0..30 {
+        for (i, m) in w.mobs.iter_mut().enumerate() { (m.x, m.y) = (9.5, 6.1 + 0.2 * i as f32); }
+        w.step(&Input { attack: k == 0, aim: Some(0.), ..Default::default() });
+        most = most.max(w.mobs.iter().map(|m| m.body.ill).sum());
+        sick = sick.max(w.mobs.iter().filter(|m| m.body.ill > 0.).count());
+        assert!(w.mobs.iter().all(|m| m.body.ill <= EACH + 1e-4));
+    }
+    assert!(sick == 3 && coat(&w).is_none(), "{sick}");
+    assert!(most > EACH * 2.8 && most <= tuning::craft::DIP_TAKES + 1e-3, "{most}");
+}
+/// Poison goes through the water it gets into, on whoever stands in it; balm takes it out, and the water stays.
+#[test]
+fn fouled_water_is_as_bad_until_it_is_cured() {
+    let fouled = || { let mut w = lab(); for _ in 0..2 { w.lab_pour(Stuff::Water, 9.5, 6.5); } w.lab_pour(Stuff::Venom, 9.5, 6.5); w };
+    let w = fouled();
+    assert!(w.pools.cells.iter().any(|c| c.stuff == Stuff::Venom && c.under.is_some_and(|u| u.0 == Stuff::Water)));
+    assert!(w.poison_at(9.5, 6.5, false) > 0. && w.poison_at(9.5, 6.5, true) > 0.);
+    for clean in [false, true] {
+        let mut w = if clean { let mut w = lab(); w.lab_pour(Stuff::Water, 9.5, 6.5); w } else { fouled() };
+        let id = beast(&mut w, MobKind::Rat, 9.5, 6.5);
+        stand(&mut w, 9.5, 6.5);
+        let mut ill = 0f32;
+        for _ in 0..60 { keep(&mut w, id, (9.5, 6.5), 1. / 59.); stand(&mut w, 9.5, 6.5); ill = ill.max(mob(&w, id).body.ill); }
+        assert_eq!((ill > 0., w.player.ill > 0.), (!clean, !clean));
+    }
+    let mut w = fouled();
+    let water = deep(&w, Stuff::Water);
+    for _ in 0..3 { w.lab_pour(Stuff::Balm, 9.5, 6.5); }
+    assert_eq!(w.poison_at(9.5, 6.5, true), 0.);
+    assert!(deep(&w, Stuff::Water) > water * 0.95);
+    // And a wound over water does the same as a jar.
+    let mut w = lab();
+    for _ in 0..3 { w.lab_pour(Stuff::Water, 9.5, 6.5); }
+    let id = beast(&mut w, MobKind::Harrier, 9.5, 6.5);
+    w.mobs[0].strip(&[gem_matter::Zone::ArmL]);
+    w.mobs[0].body.leak = 150.;
+    w.lab_ill(1.);
+    keep(&mut w, id, (9.5, 6.5), 2.);
+    assert!(w.pools.cells.iter().any(|c| c.stuff == Stuff::Venom && c.under.is_some()));
 }
 
 #[test]
@@ -400,7 +459,7 @@ fn the_still_keeps() {
         w.audit().unwrap();
         // With everybody up and about there is blood and worse as well, but no more poison than there was.
         let mut o = World::lab_room(s * 100, Still);
-        let cells = |w: &World, k: Stuff| w.pools.cells.iter().filter(|c| c.stuff == k).count();
+        let cells = |w: &World, k: Stuff| w.pools.cells.iter().filter(|c| c.stuff == k || c.under.is_some_and(|u| u.0 == k)).count();
         let was = Stuff::ALL.map(|k| cells(&o, k));
         for _ in 0..60 * 60 { o.player.lives = 9; o.step(&Input::default()); }
         println!("{s}: {:?}", Stuff::ALL.into_iter().zip(was).map(|(k, n)| (k, n, cells(&o, k))).filter(|c| c.1 + c.2 > 0).collect::<Vec<_>>());
@@ -416,10 +475,13 @@ fn a_scene_keeps_who_is_ill() {
     w.mobs.clear();
     beast(&mut w, MobKind::Rat, 9.5, 6.5);
     w.lab_ill(0.5);
-    (w.player.ill, w.player.blade_ill) = (0.25, 0.5);
+    w.player.ill = 0.25;
+    w.equip(Weapon::Sword);
+    w.lab_coat();
+    w.mobs[0].body.drawn = true;
     let text = w.lab_text(5, scene::Place::Own);
     let o = World::lab_read(&text).unwrap().0;
-    assert!((o.mobs[0].body.ill - 0.5).abs() < 0.01 && o.player.ill == 0.25 && o.player.blade_ill == 0.5, "{text}");
+    assert!((o.mobs[0].body.ill - 0.5).abs() < 0.01 && o.player.ill == 0.25 && o.mobs[0].body.drawn && o.player.gear.bound == w.player.gear.bound, "{text}");
 }
 
 /// Now and then one stands about by itself, and mostly it is not the good kind.

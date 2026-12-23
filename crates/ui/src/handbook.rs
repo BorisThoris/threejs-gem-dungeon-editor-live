@@ -30,6 +30,8 @@ pub fn fact(i: usize) -> String {
         Meet::Flash => format!("{a} goes off at {b}, all at once."),
         Meet::Wake => format!("{a} goes back to its shape by {b}."),
         Meet::Draw => format!("{a} draws {b} to it."),
+        Meet::Float => format!("{a} floats on {b}, and what burns still burns there."),
+        Meet::Foul => format!("{a} spreads through {b} and fouls all of it."),
     }
 }
 /// What its row says of it.
@@ -38,6 +40,7 @@ fn traits(s: Stuff) -> String {
     let mut t: Vec<&str> = vec![];
     if k.edge >= 8. { t.push("A blade is wasted on it."); } else if k.edge >= 3. { t.push("Turns a blade."); } else if k.edge >= 2. { t.push("Hard to cut."); } else if k.edge > 1. { t.push("A little tougher than flesh."); }
     if k.edge >= 2. && k.ball < k.edge * 0.75 { t.push("A ball does better."); }
+    if k.cracks > 0 { t.push("Cracks under a heavy blow."); }
     if bank::carries(s) { t.push("Carries a charge."); }
     if bank::slick(s) { t.push("Slick underfoot."); }
     if bank::sears(s) { t.push("Sets light to what it touches."); }
@@ -52,7 +55,9 @@ fn traits(s: Stuff) -> String {
         let lies = if a.rises > 0.6 { "gathers under the ceiling" } else if a.rises < 0.2 { "lies along the floor" } else { "hangs in the air" };
         format!("As {} it {}.", a.name, std::iter::once(lies).chain(does).collect::<Vec<_>>().join(", "))
     });
-    t.into_iter().map(String::from).chain(air).collect::<Vec<_>>().join(" ")
+    let mut t = t.into_iter().map(String::from).chain(air).collect::<Vec<_>>().join(" ");
+    if let Some(h) = s.hone() { t += &format!(" As an edge: {}.", h.says); }
+    t
 }
 /// The whole page, and how many of its meetings are still to be found out.
 fn page(s: Stuff, known: &Learnt) -> (String, usize) {

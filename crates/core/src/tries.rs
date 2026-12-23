@@ -25,10 +25,10 @@ pub enum Put { /// And whether it died in its armour.
     Thing(ThingKind, i32), /// A wall that is cracked through.
     Weak }
 /// Every creature there is.
-pub const MOBS: [MobKind; 16] = { use MobKind::*; [Bonehand, Warden, Harrier, Rat, Moth, Bats, Toad, Cutpurse, Sentry, Keeper, Reaper, Crown, Wisp, Husk, Louse, Stoat] };
+pub const MOBS: [MobKind; 20] = { use MobKind::*; [Bonehand, Warden, Harrier, Rat, Moth, Bats, Toad, Cutpurse, Sentry, Keeper, Reaper, Crown, Wisp, Husk, Louse, Stoat, Golem, Clockwork, Slime, Gob] };
 /// Where it stands in `MOBS`. A creature that is new to the game does not compile until it has a place: give it the next, and
 /// put it at the end up there. The lab then has it.
-pub const fn listed(k: MobKind) -> usize { use MobKind::*; match k { Bonehand => 0, Warden => 1, Harrier => 2, Rat => 3, Moth => 4, Bats => 5, Toad => 6, Cutpurse => 7, Sentry => 8, Keeper => 9, Reaper => 10, Crown => 11, Wisp => 12, Husk => 13, Louse => 14, Stoat => 15 } }
+pub const fn listed(k: MobKind) -> usize { use MobKind::*; match k { Bonehand => 0, Warden => 1, Harrier => 2, Rat => 3, Moth => 4, Bats => 5, Toad => 6, Cutpurse => 7, Sentry => 8, Keeper => 9, Reaper => 10, Crown => 11, Wisp => 12, Husk => 13, Louse => 14, Stoat => 15, Golem => 16, Clockwork => 17, Slime => 18, Gob => 19 } }
 /// Furniture and traps that stand by themselves. Whatever belongs to a puzzle, a shop or a stair does not.
 pub const THINGS: [(ThingKind, i32); 33] = { use ThingKind::*; [
     (Barrel, 1), (Barrel, 2), (Barrel, 3), (Crate, 0), (Urn, 0), (Table, 0), (Shelf, 0), (Tub, 0), (Cask, 0), (Cauldron, 0), (Sac, 0), (Forge, 0), (Anvil, 0), (Brazier, 0),
@@ -85,7 +85,14 @@ impl World {
     /// The bank as this world is to have it. What lies deeper than it now may runs away.
     pub fn lab_rows(&mut self, rows: Option<gem_matter::trial::Rows>) {
         self.sim.trial = rows;
-        for c in &mut self.pools.cells { if let Some(f) = gem_matter::trial::seen(rows, c.stuff).flow { c.deep = c.deep.min(f.stands); } }
+        for i in 0..self.pools.cells.len() {
+            let c = self.pools.cells[i];
+            let fits = |s: Stuff, deep: f32| gem_matter::trial::seen(rows, s).flow.map_or(deep, |f| deep.min(f.stands));
+            let (top, below) = (fits(c.stuff, c.deep), c.under.map(|u| (u.0, fits(u.0, u.1))));
+            (self.pools.cells[i].deep, self.pools.cells[i].under) = (top, below);
+            self.pools.run.went(c.stuff, c.deep - top, crate::flow::Why::Lost);
+            if let (Some(u), Some(b)) = (c.under, below) { self.pools.run.went(u.0, u.1 - b.1, crate::flow::Why::Lost); }
+        }
         self.pools.rev += 1;
     }
     pub fn trial(&self) -> Option<gem_matter::trial::Rows> { self.sim.trial }
@@ -123,7 +130,7 @@ impl World {
         let Some(s) = stuff else {
             self.lab_wipe(x, y, |g| near(g.x, g.y));
             let cells: Vec<(u32, f32)> = self.pools.cells.iter().filter(|c| { let p = self.pools.spot(c.at); near(p.0, p.1) }).map(|c| (c.at, c.deep)).collect();
-            for (at, deep) in cells { self.pools.lift(at, deep); }
+            for (at, deep) in cells { self.pools.lift(at, deep); if let Some(i) = self.pools.place(at) { let d = self.pools.cells[i].deep; self.pools.lift(at, d); } }
             let grown: Vec<(u32, f32)> = self.growth.cells.iter().filter(|c| { let p = self.growth.spot(c.at); near(p.0, p.1) }).map(|c| (c.at, c.deep)).collect();
             for (at, deep) in grown { self.growth.lift(at, deep); }
             self.fires.retain(|f| (f.x, f.y) != (x.floor() as i32, y.floor() as i32) && !near(f.x as f32 + 0.5, f.y as f32 + 0.5));
@@ -174,7 +181,7 @@ impl World {
                 let p = plan(f);
                 let spots: Vec<V> = p.slots.iter().map(|s| pose[s.part as usize].put(s.at)).collect();
                 go(self, p, &mut q.body, &spots);
-                q.settle(f, &pose);
+                if kind != ThingKind::Ore { self.sim.pose = pose; let face = gem_matter::yaw(crate::props::stance(&self.floor.things[i]).map_or(0., |s| s.1)); self.comes_apart(f, &mut q.body, face, V(0., 0., 0.)); }
                 if q.body.left as usize * 10 < q.body.skin.len() * 9 && q.hole == (0., 0.) { q.hole = (x, y); }
                 let falls = q.fell();
                 self.props.push(q);

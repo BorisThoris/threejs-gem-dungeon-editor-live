@@ -29,11 +29,19 @@ pub fn manner(ev: Ev) -> Manner {
         Plated => (8, 0., 0.4),
         Crack | Whet => (7, 0., 0.2),
         Nick => (4, 5., 0.),
+        Bound | EdgeGoes | Worked => (7, 0., 0.1),
+        PowerTurns => (4, 0., 0.),
         Clink => (2, 4., 0.),
         Rearm | Chip => (5, 6., 0.),
         // They go on after the blow that let them out, and must never take its voices.
         Pour | Quench | Freeze => (4, 7., 0.),
         IceBreaks => (5, 7., 0.),
+        // It has to be heard over the blow that made it.
+        Hollow => (7, 8., 0.35),
+        Shift => (6, 6., 0.),
+        Seep => (4, 5., 0.),
+        Flood => (7, 9., 0.35),
+        Creak => (5, 6., 0.1),
         Consumed => (3, 5., 0.),
         Reap | Swell => (4, 5., 0.),
         Burst => (5, 7., 0.),
@@ -45,6 +53,8 @@ pub fn manner(ev: Ev) -> Manner {
         Gem | Win | Lose | BossDead | PuzzleWon | RelicGet => (8, 0., 0.45),
         WardenStep => (7, 5.5, 0.),
         WardenSwing | WardenStagger | WardenRout | WardenLoses | WardenReturns | KeeperSwing | KeeperKneels | KeeperRises | BossStrike | BossBeat => (7, 8., 0.25),
+        Grind | Ratchet | Slosh => (5, 7., 0.1),
+        CrownLoses | CrownReels => (8, 9., 0.4),
         ReaperComes | ReaperStrikes => (8, 9., 0.4),
         SentryAlarm | HarrierCome | HarrierDive | SentrySees | BoneRise => (7, 7., 0.25),
         GrateDrop | GrateBreak | BarHit | Smash | BatsBurst | Rattle | Echo | WallOpen | WallFall | PillarGives | RoofFall | DoorFall | FlagFall | ArenaStart => (6, 7., 0.2),
@@ -369,6 +379,14 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
             k.creak(46., 71., 260., 1.1, 0.5, 0.05); k.grit(60., 1500., 1.2, 0.3, 0.6, 0.05);
             for i in 0..4 { let f = 260. + 160. * k.roll(); k.hit(Stone, f, 0.8, 0.07, 0.5, [0., 0.5, 0.9, 1.2][i]); }
         }
+        // A gate in its grooves, and then the weight of what was behind it.
+        Flood => {
+            k.creak(58., 92., 420., 0.9, 0.5, 0.); k.hit(Iron, 210., 0.7, 0.4, 0.4, 0.1);
+            k.t(Tone { src: Noise, pass: Some(Low), c: 160., cto: 900., ct: 1.4, q: 1.1, a: 0.5, h: 1.2, d: 1.4, amp: 0.9, at: 0.4, ..T });
+            k.thump(80., 30., 0.6, 0.7);
+        }
+        // More on it than it was made for.
+        Creak => { k.creak(110., 190., 900., 0.4, 0.5, 0.); k.hit(Wood, 310., 0.7, 0.07, 0.4, 0.3); k.hit(Wood, 420., 0.6, 0.05, 0.3, 0.42); }
         RoofFall => {
             k.t(Tone { f: 96., to: 26., slide: 0.14, d: 1., amp: 0.9, drive: 0.5, send: 0.6, ..T });
             k.t(Tone { src: Noise, pass: Some(Low), c: 2600., cto: 160., ct: 0.6, q: 0.9, d: 1.1, amp: 0.9, drive: 0.3, ..T });
@@ -630,6 +648,9 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
             k.t(Tone { src: Noise, pass: Some(Low), c: 5000., cto: 200., ct: 0.2, d: 0.6, amp: 0.8, drive: 0.5, crush: 11000., ..T });
             k.hit(Iron, 185., 0.8, 1.4, 0.4, 0.); k.hit(Bell, midi(39.), 0.6, 1.8, 0.3, 0.);
         }
+        // A plate as big as a door comes off it and rings; stone dragged over stone, and what stops it.
+        CrownLoses => { k.thump(90., 34., 0.7, 0.9); k.hit(Iron, 150., 0.8, 1.8, 0.45, 0.02); k.hit(Bell, midi(45.), 0.5, 2.6, 0.25, 0.05); iron_rain(k, 6, 0.09, 0.25, 0.25); growl(k, 44., 30., 0.9, 0.5); }
+        CrownReels => { k.grit(60., 900., 0.6, 0.6, 0.6, 0.); growl(k, 38., 52., 0.5, 0.45); if m.n > 0.5 { k.thump(110., 28., 0.9, 1.); k.hit(Stone, 88., 0.9, 0.5, 0.6, 0.02); k.hit(Iron, 170., 0.6, 1.2, 0.35, 0.03); } }
         BossDead => {
             k.t(Tone { f: 110., to: 26., slide: 0.5, d: 2.2, amp: 0.9, drive: 0.4, ..T });
             iron_rain(k, 6, 0.13, 0.2, 0.1);
@@ -654,10 +675,49 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
             k.hit(Bell, midi(38.), 0.35, 5., 0.4, 0.1); iron_rain(k, 4, 0.14, 0.1, 0.8);
         }
 
+        // --- those that are only rows: see `gem_core::beings` for what n is ---
+        Grind => match m.n as i32 {
+            4 => { k.thump(72., 38., 0.22, 0.6); k.hit(Stone, 130., 0.4, 0.12, 0.35, 0.); k.grit(60., 900., 0.08, 0.15, 0.3, 0.02); }
+            1 => { k.whoosh(90., 420., 0.3, 1.); k.thump(90., 30., 0.5, 1.); k.hit(Stone, 105., 0.5, 0.3, 0.7, 0.04); k.grit(120., 1700., 0.1, 0.5, 0.6, 0.06); }
+            2 => { for i in 0..7 { let f = 320. - 28. * i as f32; k.hit(Stone, f, 0.5, 0.18, 0.4, i as f32 * (0.05 + 0.008 * i as f32)); } k.thump(80., 28., 0.7, 0.9); k.grit(90., 1100., 0.5, 0.8, 0.6, 0.05); }
+            // It gets up, or puts itself together: one long scrape with stones set down in it.
+            _ => { k.grit(46., 700., 0.7, 0.5, 0.8, 0.); k.creak(30., 46., 420., 0.6, 0.25, 0.1); for i in 0..4 { let f = 150. + 40. * k.roll(); k.hit(Stone, f, 0.4, 0.16, 0.4, 0.12 + 0.2 * i as f32); } }
+        },
+        Ratchet => match m.n as i32 {
+            4 => { let f = 1250. + 300. * k.roll(); k.hit(Iron, f, 0.5, 0.05, 0.13, 0.); k.hit(Stone, 210., 0.5, 0.05, 0.22, 0.01); k.hit(Iron, 2300., 0.4, 0.03, 0.08, 0.07); }
+            1 => { for i in 0..4 { k.hit(Iron, 1500. + 160. * i as f32, 0.5, 0.04, 0.22, 0.045 * i as f32); } k.whoosh(380., 1500., 0.14, 0.9); }
+            2 => { for i in 0..9 { let f = 2100. - 150. * i as f32; k.hit(Iron, f, 0.5, 0.06, 0.26, 0.03 * i as f32 * (1. + 0.16 * i as f32)); } k.creak(120., 40., 1300., 0.6, 0.2, 0.2); iron_rain(k, 5, 0.09, 0.16, 0.5); k.thump(110., 45., 0.3, 0.6); }
+            // The train of wheels is stopped by the teeth.
+            3 => { k.creak(210., 60., 1900., 0.3, 0.35, 0.); k.hit(Iron, 420., 0.7, 0.3, 0.45, 0.12); k.hit(Iron, 640., 0.6, 0.2, 0.25, 0.16); }
+            _ => { for i in 0..7 { k.hit(Iron, 1300. + 90. * i as f32, 0.5, 0.05, 0.22, 0.07 * i as f32); } k.hit(Bell, midi(81.), 0.5, 1.2, 0.18, 0.52); }
+        },
+        Slosh => {
+            let (long, g, low) = match m.n as i32 { 4 => (0.4, 0.35, 0.7), 1 => (0.6, 0.9, 1.1), 2 => (1.4, 0.9, 0.55), 3 => (0.9, 1., 1.25), _ => (1., 0.6, 0.6) };
+            k.t(Tone { src: Noise, pass: Some(Band), c: 900. * low, cto: 260. * low, ct: 0.25 * long, q: 1.4, a: 0.02, d: 0.4 * long, amp: 0.7 * g, ..T });
+            k.t(Tone { f: 210. * low, to: 90. * low, slide: 0.12, a: 0.01, d: 0.2 * long, amp: 0.45 * g, ..T });
+            for i in 0..(5. * long) as i32 + 1 { let f = (260. + 420. * k.roll()) * low; k.t(Tone { f, to: f * 1.8, slide: 0.04, a: 0.004, d: 0.09, amp: 0.24 * g, at: 0.05 + 0.08 * i as f32, loose: 0.002, ..T }); }
+        }
         // --- everything else that lives down here ---
         BoneRise => { for i in 0..7 { let f = 420. + 95. * i as f32; k.hit(Bone, f, 0.6, 0.08, 0.3, i as f32 * 0.07); } k.grit(80., 1300., 0.3, 0.3, 0.6, 0.); k.creak(38., 66., 900., 0.4, 0.2, 0.1); }
         // Bone dragged back over stone, and a breath held.
         Gather => { k.whoosh(420., 180., 0.3, 0.45); k.grit(90., if m.n > 0.5 { 900. } else { 1500. }, 0.25, 0.2, 0.5, 0.); k.hit(Bone, 520., 0.5, 0.08, 0.35, 0.02); }
+        // Stone with nothing behind it: low, and it goes on a moment, with crumbs running down inside. Beside the place only the low of it.
+        Hollow => {
+            let g = m.n.clamp(0.2, 1.);
+            k.thump(128., 74., 0.38, 0.9 * g); k.hit(Wood, 104., 0.35, 0.42, 0.7 * g, 0.01);
+            k.t(Tone { src: Noise, pass: Some(Band), c: 190., cto: 140., ct: 0.4, q: 5., a: 0.01, h: 0.08, d: 0.5, amp: 0.7 * g, at: 0.03, ..T });
+            if m.n > 0.7 { k.grit(38., 2400., 0.9, 0.5, 0.45, 0.22); }
+        }
+        // Weight going over on stone; and then, if there is anything in it, that going over as well.
+        Shift => {
+            k.t(Tone { src: Noise, pass: Some(Low), c: 300., cto: 190., ct: 0.2, q: 1.8, a: 0.03, h: 0.08, d: 0.16, amp: 0.7, ..T }); k.thump(120., 62., 0.12, 0.45);
+            if m.n > 0.5 { for (i, f) in [1480., 1130., 1610., 980.].into_iter().enumerate() { k.hit(if i % 2 == 0 { Crystal } else { Iron }, f, 0.5, 0.13, 0.3 / (1. + 0.4 * i as f32), 0.13 + 0.075 * i as f32); } }
+        }
+        // It runs in, and drips a long way down behind the stone.
+        Seep => {
+            k.t(Tone { src: Noise, pass: Some(Band), c: 900., cto: 520., ct: 0.5, q: 3., a: 0.12, h: 0.2, d: 0.4, amp: 0.3, ..T });
+            for i in 0..3 { let f = 420. + 260. * k.roll(); k.t(Tone { f, to: f * 1.8, slide: 0.05, a: 0.004, d: 0.09, amp: 0.22, at: 0.1 + 0.17 * i as f32, loose: 0.08, ..T }); }
+        }
         BoneSwing => { k.whoosh(650., 1900., 0.11, 0.7); for i in 0..2 { k.hit(Bone, 760., 0.6, 0.07, 0.26, i as f32 * 0.05); } }
         BoneDown => { for i in 0..8 { let f = 1100. - 90. * i as f32; k.hit(Bone, f, 0.6, 0.09, 0.3, i as f32 * (0.035 + 0.006 * i as f32)); } k.thump(140., 60., 0.14, 0.4); k.grit(70., 1700., 0.2, 0.3, 0.4, 0.1); }
         HarrierCome => { shriek(k, 1050., 1650., 0.35, 0.3, 0.); shriek(k, 1500., 1150., 0.3, 0.2, 0.34); flaps(k, 5, 0.09, 0.4); }
@@ -710,6 +770,16 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
         DeedDone => for (i, n) in [74., 78., 81., 86., 90.].into_iter().enumerate() { let at = i as f32 * 0.07; k.chip(n, 0.03, 0.16, 0.09, at); k.hit(Crystal, midi(n), 0.5, 1.3, 0.12, at); },
         // A chip out of an edge: thin, high, and the wrong note for a blade.
         Nick => { k.hit(Iron, 3350., 0.8, 0.07, 0.3, 0.); k.grit(90., 5200., 0.02, 0.09, 0.3, 0.01); }
+        // Something rubbed into an edge until it stays there.
+        Bound => { k.grit(120., 1900., 0.05, 0.3, 0.4, 0.); k.hit(Iron, 1240., 0.6, 0.5, 0.25, 0.28); }
+        // It goes all at once, like a dropped cup.
+        EdgeGoes => { k.hit(Crystal, 2100., 0.6, 0.35, 0.4, 0.); k.grit(140., 3600., 0.02, 0.25, 0.45, 0.02); k.hit(Iron, 520., 0.5, 0.12, 0.3, 0.); }
+        // Ether going out instead of in. n: Set falls, Draw rises, Mend settles between them.
+        Worked => {
+            let (a, b) = if m.n < 0.5 { (900., 240.) } else if m.n < 1.5 { (240., 900.) } else { (420., 560.) };
+            k.whoosh(a, b, 0.35, 0.5); k.hit(Crystal, midi(74. + 4. * m.n), 0.5, 0.9, 0.2, 0.04); k.thump(110., 60., 0.25, 0.35);
+        }
+        PowerTurns => k.hit(Crystal, midi(74. + 4. * m.n), 0.3, 0.3, 0.16, 0.),
         // Over the coals, along the stone, and it sings again.
         Whet => {
             for i in 0..3 { let at = i as f32 * 0.17; k.t(Tone { src: Noise, pass: Some(Band), c: 2300., cto: 5200., ct: 0.12, q: 2.4, a: 0.03, d: 0.09, amp: 0.42, at, loose: 0.04, ..T }); }

@@ -23,16 +23,17 @@ pub enum Hum {
     Ward,
     /// Bonehands on their feet, nearest first, each in its own place. x: 1 when it means it.
     Bones, Bones2, Bones3,
-    /// The Harrier's wings, the Cutpurse's purse, a Keeper's armour.
-    Wings, Purse, Keeper,
+    /// The Harrier's wings, the Cutpurse's purse, the claws of what is too quick on its feet to hear them singly, a
+    /// Keeper's armour.
+    Wings, Purse, Claws, Keeper,
     /// What is on fire that should not be. x: how much of it there is.
     Blaze, /// Loose grains on the move, by the swarm, each in its own place. x: the share the lantern pins.
     Crawl, Crawl2, Crawl3, Husk, /// Grains coming to rest. x: how thickly.
     Settle,
 }
-pub const HUMS: usize = 26;
+pub const HUMS: usize = 27;
 pub const ALL: [Hum; HUMS] = [Hum::Air, Hum::Fire, Hum::Water, Hum::Warden, Hum::Wisp, Hum::Sentry, Hum::Reaper, Hum::Heart, Hum::Fuse, Hum::Bats, Hum::Moth, Hum::Arena, Hum::Crown, Hum::Ward,
-    Hum::Bones, Hum::Bones2, Hum::Bones3, Hum::Wings, Hum::Purse, Hum::Keeper, Hum::Blaze, Hum::Crawl, Hum::Crawl2, Hum::Crawl3, Hum::Husk, Hum::Settle];
+    Hum::Bones, Hum::Bones2, Hum::Bones3, Hum::Wings, Hum::Purse, Hum::Claws, Hum::Keeper, Hum::Blaze, Hum::Crawl, Hum::Crawl2, Hum::Crawl3, Hum::Husk, Hum::Settle];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Level { pub gain: f32, pub pan: f32, pub cut: f32, pub x: f32 }
@@ -281,7 +282,11 @@ fn voice(h: Hum, s: &mut State, b: &mut Buf, sr: f32, pool: &mut Pool, chord: &[
             0.3
         }
         Hum::Purse => {
-patter(s, pool, sr, 0.3, 4, |r| Tone { src: Src::Strike(Body::Glass, 0.5), f: 2600. + 2400. * r, d: 0.16, amp: 0.5, loose: 0.1, ..T });
+            patter(s, pool, sr, 0.3, 4, |r| Tone { src: Src::Strike(Body::Glass, 0.5), f: 2600. + 2400. * r, d: 0.16, amp: 0.5, loose: 0.1, ..T });
+            0.
+        }
+        Hum::Claws => {
+            patter(s, pool, sr, 0.085, 2, |r| Tone { src: Src::Strike(Body::Wood, 0.6), f: 1500. + 900. * r, d: 0.025, amp: 0.45, loose: 0.15, ..T });
             0.
         }
         Hum::Keeper => {

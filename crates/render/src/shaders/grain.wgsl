@@ -123,12 +123,17 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
     let ay = r1.xyz;
     let az = r2.xyz;
     var p = vec3f(r0.w, r1.w, r2.w) + ax * local.x + ay * local.y + az * local.z;
-    var n = normalize(ax * normal.x + ay * normal.y + az * normal.z);
+    // Inside what is solid: it has no face of its own, and where it is broken open it is rough.
+    let core = dot(normal, normal) < 0.01;
+    let rough = vec3f(hash(vec2f(f32(j), 1.7)), hash(vec2f(f32(j), 5.3)), hash(vec2f(f32(j), 9.1))) - 0.5;
+    let own = select(normal, rough, core);
+    var n = normalize(ax * own.x + ay * own.y + az * own.z);
     let h1 = head(lo, 1u);
     let h2 = head(lo, 2u);
     let h3 = head(lo, 3u);
     let flags = h2.w;
     if (p.z > bitcast<f32>(h2.z)) { return o; }
+    if (core) { n = normalize(n + 1.2 * normalize(g.eye.xyz - p)); }
     if (dot(n, g.eye.xyz - p) <= 0.0) {
         // Through a hole the far side shows from inside, in the dark.
         if ((flags & 2u) == 0u) { return o; }
@@ -156,9 +161,9 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
         // Iron that has been through fire: gloss 7 is iron, and nothing else is.
         if (((s.z >> 24u) & 15u) == 7u) { let h = shines(rgb, bitcast<f32>(h3.y)); rgb = h.rgb; glow = max(glow, h.glow * 0.6); }
     }
-    // Sick with poison, or iron with poison on it: some of its grains show violet.
+    // Sick with poison: some of its grains show violet.
     let sick = f32((flags >> 16u) & 255u) / 255.0;
-    if (hash(vec2f(f32(j), 7.0)) < sick * 0.7 && ((flags & 4u) == 0u || ((s.z >> 24u) & 15u) == 7u)) { rgb = mix(rgb, vec3f(116.0, 52.0, 150.0) / 255.0, 0.65); }
+    if (hash(vec2f(f32(j), 7.0)) < sick * 0.7) { rgb = mix(rgb, vec3f(116.0, 52.0, 150.0) / 255.0, 0.65); }
     // Wet through: darker, and it shines; so do the last of it, low down, where it runs to.
     let wet = f32((flags >> 8u) & 255u) / 255.0;
     var gloss = (s.z >> 24u) & 15u;
@@ -166,7 +171,7 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
         let k = clamp(wet * 1.6 - 0.5 * hash(vec2f(f32(j), 3.0)), 0.0, 1.0);
         rgb *= 1.0 - 0.38 * k; gloss = max(gloss, u32(9.0 * k));
     }
-    var o2 = square(i, p, n, bitcast<f32>(h3.x), rgb, glow, burn, gloss, f32(j), 1e4);
+    var o2 = square(i, p, n, bitcast<f32>(h3.x) * select(1.0, 1.65, core), rgb, glow, burn, gloss, f32(j), 1e4);
     // Under a lens a skin is what the lens says and nothing else.
     if (g.wet.x > 0.5 && h0.w != 0xffffffffu && (flags & 4u) == 0u) { o2.color.a = pack_marked(1.0, 0.0); }
     // What the player holds is in front of everything, walls too, but lit where it really is.

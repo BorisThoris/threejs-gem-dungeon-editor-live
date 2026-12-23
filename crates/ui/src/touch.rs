@@ -24,7 +24,8 @@ use crate::*;
 pub enum Touch { Stick, Use, Attack, Shove, Lamp, Bar, Run, Pause, Map, Bag, /// A belt slot, 0..=3.
     Slot(u8), /// Drag anywhere in it to look around; report the drag, not the place.
     Look, /// The next weapon you own.
-    Next, /// A tool of the inspector's: tell the game, as its key would.
+    Next, /// The power over matter that is to hand: held is held.
+    Power, /// A tool of the inspector's: tell the game, as its key would.
     Tool(Tool) }
 /// Something a finger can land on, in interface pixels: a rectangle for the stick's zone, the map and the belt; a circle
 /// inscribed in the rectangle for the round buttons. Rectangles already include a margin for the size of a thumb.
@@ -79,6 +80,7 @@ impl Ui {
             (Touch::Attack, at(70., 66.), Icon::Sword, true), (Touch::Use, at(26., 90.), Icon::Hand, can_use), (Touch::Shove, at(26., 44.), Icon::Fist, true),
             (Touch::Run, at(70., 22.), Icon::Boot, true), (Touch::Lamp, at(70., 112.), Icon::Lamp1, true), (Touch::Bar, at(114., 88.), Icon::Kit, w.player.kits > 0),
             (Touch::Next, at(114., 42.), Icon::Turn, w.player.weapons.len() > 1),
+            (Touch::Power, at(158., 66.), crate::strip::power_icon(w), w.player.ether >= w.player.craft.power.cost()),
         ] {
             let down = self.touch.held.contains(&what);
             pen.cut(sheet.disc, x - 19., y - 19., if down { fade(GOLD, 0.55) } else { [11, 9, 13, 120] });

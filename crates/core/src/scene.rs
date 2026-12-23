@@ -17,11 +17,9 @@ use std::fmt::Write;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Place { Own, Made(Made), Kind(RoomKind) }
 impl Place {
-    pub const ALL: [Place; 24] = { use RoomKind::*; [Place::Own, Place::Made(Made::Cistern), Place::Made(Made::Oilstore), Place::Made(Made::Smithy), Place::Made(Made::Nest), Place::Made(Made::Kitchen), Place::Made(Made::Overgrown), Place::Made(Made::Rot),
+    pub const ALL: [Place; 24] = { use RoomKind::*; [Place::Own, Place::Made(Made::Cistern), Place::Made(Made::Oilstore), Place::Made(Made::Smithy), Place::Made(Made::Nest), Place::Made(Made::Kitchen), Place::Made(Made::Overgrown), Place::Made(Made::Rot), Place::Made(Made::Sluice), Place::Made(Made::Slagvault),
         Place::Kind(Start), Place::Kind(Exit), Place::Kind(Normal), Place::Kind(Treasure), Place::Kind(Shop), Place::Kind(Shrine), Place::Kind(Vault), Place::Kind(Arena), Place::Kind(Memory), Place::Kind(Ledger), Place::Kind(Trap), Place::Kind(Secret), Place::Kind(Boss),
         Place::Made(Made::Still),
-        Place::Made(Made::Sump),
-        Place::Made(Made::Reliquary),
     ] };
     pub fn name(self) -> String { match self { Place::Own => "assay".into(), Place::Made(m) => m.name().into(), Place::Kind(k) => format!("{k:?}").to_lowercase() } }
     pub fn named(s: &str) -> Option<Place> { Place::ALL.into_iter().find(|p| p.name() == s) }
@@ -102,12 +100,14 @@ impl World {
             }
         }
         for q in w.props.iter().filter(|q| !w.floor.things[q.thing].gone) { if let Some((f, _)) = crate::props::stance(&w.floor.things[q.thing]) { let _ = write!(o, " prop={},{:.2},{:.2},{:.2},{}", q.thing, q.left, q.hole.0, q.hole.1, body_text(f, &q.body)); } }
+        for l in &w.lost { if let Some(s) = World::shard_text(l) { let _ = write!(o, " shard={s},{}", body_text(l.figure, &l.body)); } }
         for m in w.mobs.iter().filter(|m| !m.gone && m.mode != Mode::Dead) {
             let b = if m.body.skin.is_empty() { "whole".into() } else { body_text(m.figure(), &m.body) };
             let _ = write!(o, " mob={:?},{:.2},{:.2},{:.2},{:.3},{},{},{},{},{b}", m.kind, m.x, m.y, m.h, m.face, m.hp, m.max_hp, m.clad as u8, (m.mode == Mode::Sleep) as u8);
-            if m.body.ill > 0. { let _ = write!(o, " ill={:.2}", m.body.ill); }
+            if m.body.ill > 0. || m.body.drawn { let _ = write!(o, " ill={:.2},{}", m.body.ill, m.body.drawn as u8); }
         }
-        if p.ill > 0. || p.blade_ill > 0. || p.mends > 0. { let _ = write!(o, " coat={:.2},{:.2},{:.2}", p.ill, p.blade_ill, p.mends); }
+        if p.ill > 0. || p.mends > 0. { let _ = write!(o, " ails={:.2},{:.2}", p.ill, p.mends); }
+        if p.gear.bound != Default::default() { let _ = write!(o, " {}", p.gear.bound.to_text()); }
         for f in &w.fires { let _ = write!(o, " fire={},{},{:.2},{:.2}", f.x, f.y, f.heat, f.fuel); }
         for (name, of) in [("pool", &w.pools), ("grow", &w.growth)] {
             let mut cells = of.cells.clone();
@@ -115,6 +115,10 @@ impl World {
             let mut runs: Vec<(u32, u32, String)> = vec![];
             for c in cells { let is = format!("{},{:.2},{:.0}", word(c.stuff), c.deep.max(0.01), c.warm); match runs.last_mut() { Some(r) if r.0 + r.1 == c.at && r.2 == is => r.1 += 1, _ => runs.push((c.at, 1, is)) } }
             for (from, n, is) in runs { let _ = write!(o, " {name}={from},{n},{is}"); }
+            // What lies under something comes after it.
+            let mut low: Vec<_> = of.cells.iter().filter_map(|c| c.under.map(|u| (c.at, u))).collect();
+            low.sort_by_key(|l| l.0);
+            for (at, (s, deep)) in low { let _ = write!(o, " under={at},{},{:.2}", word(s), deep.max(0.01)); }
         }
         // Loose grains are counted, a quarter of a tile at a time.
         let mut dust: BTreeMap<(usize, i32, i32), (u32, f32)> = BTreeMap::new();
@@ -143,7 +147,7 @@ impl World {
         for (k, v) in &words {
             match *k {
                 "you" => { let [x, y, face] = nums(v)?[..] else { return None }; if !on(&w, x, y) || !w.floor.tile(x, y).open() { return None; } let p = &mut w.player; (p.x, p.y, p.px, p.py, p.face) = (x, y, x, y, face); }
-                "open" => { let i: usize = v.parse().ok().filter(|i| *i < all)?; let (x, y) = (i as i32 % w.floor.w, i as i32 / w.floor.w); let k = w.building.weak.iter().position(|k| (k.x, k.y) == (x, y)); let (room, ground) = k.map_or((-1, 0.), |k| { let k = w.building.weak.swap_remove(k); (k.room, k.ground) }); if !w.floor.tiles[i].open() { w.floor.open_up(x, y, room, ground); } }
+                "open" => { let i: usize = v.parse().ok().filter(|i| *i < all)?; let (x, y) = (i as i32 % w.floor.w, i as i32 / w.floor.w); let k = w.building.weak.iter().position(|k| (k.x, k.y) == (x, y)); let (room, ground) = k.map_or((-1, 0.), |k| { let k = w.building.weak.swap_remove(k); (k.room, k.ground) }); if !w.floor.tiles[i].open() { w.floor.open_up(x, y, room, ground); } else { w.floor.opened.push(i); } }
                 "wall" => {
                     let [x, y, left] = nums(v)?[..] else { return None };
                     if !on(&w, x, y) || !w.floor.tile(x, y).open() { return None; }
@@ -155,7 +159,7 @@ impl World {
                 "now" => { let n = nums(v)?; let [i, on, k, state] = n[..] else { return None }; let t = w.floor.things.get_mut(i as usize)?; (t.on, t.n, t.state) = (on > 0., k as i32, state as u8); }
                 "thing" => {
                     let (kind, rest) = v.split_once(',')?;
-                    let kind = crate::tries::THINGS.iter().map(|t| t.0).chain([ThingKind::Pillar, ThingKind::Gem, ThingKind::Drop, ThingKind::Rubble]).find(|k| format!("{k:?}") == kind)?;
+                    let kind = crate::tries::THINGS.iter().map(|t| t.0).chain([ThingKind::Pillar, ThingKind::Gem, ThingKind::Drop, ThingKind::Rubble, ThingKind::Post, ThingKind::Lamp, ThingKind::Cleat, ThingKind::Boards]).find(|k| format!("{k:?}") == kind)?;
                     let [x, y, face, lit, n, state, gone, t] = nums(rest)?[..] else { return None };
                     if !on(&w, x, y) { return None; }
                     let (room, gone) = (w.floor.room_of(x, y).max(0) as usize, gone > 0.);
@@ -173,6 +177,12 @@ impl World {
                     (q.body, q.left, q.hole) = (body_from(f, body)?, left.parse().ok()?, (x.parse().ok()?, y.parse().ok()?));
                     w.props.push(q);
                 }
+                "shard" => {
+                    let (n, body) = v.rsplit_once(',')?;
+                    let n = nums(n)?;
+                    if !on(&w, *n.get(1)?, *n.get(2)?) { return None; }
+                    w.shard_from(&n, |f| body_from(f, body))?;
+                }
                 "mob" => {
                     let v: Vec<&str> = v.splitn(10, ',').collect();
                     let [kind, x, y, h, face, hp, max, clad, sleeps, body] = v[..] else { return None };
@@ -187,8 +197,10 @@ impl World {
                     if body != "whole" { m.body = body_from(m.figure(), body)?; }
                 }
                 // Of the one just named; and the player's own.
-                "ill" => { let n = v.parse::<f32>().ok().filter(|n| (0. ..=1.).contains(n))?; let m = w.mobs.last_mut()?; if m.body.skin.is_empty() { m.body = crate::ether::Body::of(m.figure(), true, 0); } m.body.ill = n; }
-                "coat" => { let v: Vec<f32> = v.split(',').filter_map(|n| n.parse().ok()).filter(|n: &f32| (0. ..=9.).contains(n)).collect(); let [ill, blade, mends] = v[..] else { return None }; (w.player.ill, w.player.blade_ill, w.player.mends) = (ill.min(1.), blade.min(1.), mends); }
+                "ill" => { let [n, drawn] = nums(v)?[..] else { return None }; if !(0. ..=1.).contains(&n) { return None; } let m = w.mobs.last_mut()?; if m.body.skin.is_empty() { m.body = crate::ether::Body::of(m.figure(), true, 0); } (m.body.ill, m.body.drawn) = (n, drawn > 0.); }
+                "ails" => { let [ill, mends] = nums(v)?[..] else { return None }; (w.player.ill, w.player.mends) = (ill.clamp(0., 1.), mends.clamp(0., 9.)); }
+                "edges" => w.player.gear.bound.edges = crate::craft::Bound::from_text(Some(v), None).edges,
+                "coats" => w.player.gear.bound.coats = crate::craft::Bound::from_text(None, Some(v)).coats,
                 "fire" => { let [x, y, heat, fuel] = nums(v)?[..] else { return None }; w.fires.push(Fire { x: x as i32, y: y as i32, heat, fuel }); }
                 "pool" | "grow" => {
                     let v: Vec<&str> = v.split(',').collect();
@@ -197,6 +209,12 @@ impl World {
                     let (deep, warm): (f32, f32) = (deep.parse().ok()?, warm.parse().ok()?);
                     if from.checked_add(n)? > (w.pools.w * w.pools.h) as u32 { return None; }
                     for at in from..from + n { if *k == "grow" { if s.row().grows.is_some() && deep > 0. { w.growth.put(at, s, deep.min(1.)); } } else { w.pools.lay(at, s, deep, warm); } }
+                }
+                "under" => {
+                    let [at, s, deep] = v.split(',').collect::<Vec<_>>()[..] else { return None };
+                    let (at, s, deep): (u32, _, f32) = (at.parse().ok()?, stuff(s)?, deep.parse().ok()?);
+                    if at >= (w.pools.w * w.pools.h) as u32 { return None; }
+                    w.pools.lay_under(at, s, deep);
                 }
                 "dust" => {
                     let (s, rest) = v.split_once(',')?;
@@ -213,6 +231,9 @@ impl World {
                 _ => {}
             }
         }
+        // What had come down is down, and what was set up since holds what it holds.
+        w.support_settles();
+        w.building.rests = crate::support::rests(&w.floor);
         w.sim.dirty = true;
         w.rebuild();
         w.light_up();

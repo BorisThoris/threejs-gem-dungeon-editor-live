@@ -209,6 +209,7 @@ pub fn listen(w: &World, view: View, ears: &mut Ears, dt: f32) -> Scene {
         match t.kind {
             ThingKind::Cauldron if t.on => { let l = ears.level(f, t.x, t.y, 2.8, 0.34, 0.); put(Hum::Water, Level { cut: l.cut.min(520.), ..l }); put(Hum::Fire, ears.level(f, t.x, t.y, 2., 0.3, 0.)); }
             ThingKind::Sac => { let l = ears.level(f, t.x, t.y, 2.4, 0.26, 0.); put(Hum::Water, Level { cut: l.cut.min(900.), ..l }); }
+            ThingKind::Sluice if w.stores.iter().any(|s| s.gate == t.id && s.left > 0. && s.from.is_some_and(|at| w.time >= at)) => put(Hum::Water, ears.level(f, t.x, t.y, 5., 0.7, 0.)),
             ThingKind::Forge if t.on => put(Hum::Blaze, ears.level(f, t.x, t.y, 3., 0.3, 0.)),
             _ => {}
         }
@@ -244,12 +245,15 @@ pub fn listen(w: &World, view: View, ears: &mut Ears, dt: f32) -> Scene {
                 let mut one = (d, ears.level(f, m.x, m.y, 5.5, if m.mode == Mode::Stagger { 0.2 } else { 0.55 }, (m.mode == Mode::Chase) as u8 as f32));
                 for b in &mut bones { if one.0 < b.0 { std::mem::swap(b, &mut one); } }
             }
+            // Whatever is only a row has its footfalls; that it is after you is the music's business.
+            k if gem_core::beings::made(k) => if !idle && m.mode != Mode::Idle { fought |= d < 12.; danger = danger.max(0.6 - d / 20.); },
             MobKind::Husk if !idle => {
                 if m.mode != Mode::Idle { fought |= d < 12.; danger = danger.max(0.6 - d / 20.); }
                 put(Hum::Husk, ears.level(f, m.x, m.y, 5., 0.6, (m.mode == Mode::Chase) as u8 as f32));
             }
             MobKind::Harrier if !idle => { fought |= d < 12.; danger = danger.max(0.5 - d / 20.); put(Hum::Wings, ears.level(f, m.x, m.y, 6., 0.65, 0.)); }
             MobKind::Cutpurse if !idle => put(Hum::Purse, ears.level(f, m.x, m.y, 5., if m.moving { 0.5 } else { 0. }, 0.)),
+            MobKind::Rat | MobKind::Louse | MobKind::Stoat => put(Hum::Claws, ears.level(f, m.x, m.y, 2.6, if m.moving { 0.3 } else { 0. }, 0.)),
             MobKind::Keeper => { fought |= d < 7. && m.mode != Mode::Kneel; put(Hum::Keeper, ears.level(f, m.x, m.y, 4.5, 0.6, 0.)); }
             _ => {}
         }

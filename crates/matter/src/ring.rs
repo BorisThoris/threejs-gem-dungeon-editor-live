@@ -36,9 +36,12 @@ impl Stuff {
             Ember => ring(Timbre::Stone, 420., 0.05, 0.9, 0.3),
             Ether => ring(Timbre::Glass, 1760., 0.3, 0.3, 0.4),
             Ash => ring(Timbre::Skin, 110., 0.04, 1., 0.1),
+            Clinker => ring(Timbre::Stone, 380., 0.06, 0.8, 0.8),
             Ice => ring(Timbre::Crystal, 1150., 0.12, 0.35, 0.8),
             // What runs gives way; its splash is not a ring.
             _ if self.row().flow.is_some() => ring(Timbre::Skin, 150., 0.05, 0., 0.1),
+            // What grows is soft, and rustles.
+            _ if self.row().grows.is_some() => ring(Timbre::Skin, 125., 0.05, 0.7, 0.06),
             // Anything new goes by how it takes an edge until it has a row here.
             _ => { let k = ((self.row().edge - 1.) / 6.).clamp(0., 1.); ring(Timbre::Stone, 260. + 300. * k, 0.08, 0.4, 0.2 + 0.7 * k) }
         }
