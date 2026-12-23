@@ -104,8 +104,10 @@ fn it_bars_a_door_behind_it() {
         at(&mut w, x, y);
         w.lab_beast(MobKind::Warden, gx, gy);
         w.mobs[0].set(Mode::Chase);
-        plays(&mut w, &mut Bot::with(true, &[Piece::Bar]), 4., |_, _| {});
-        barred += w.floor.doors.iter().any(|d| d.barred) as u32;
+        // The Warden may have it down again before the time is up.
+        let mut shut = false;
+        plays(&mut w, &mut Bot::with(true, &[Piece::Bar]), 4., |w, _| shut |= w.floor.doors.iter().any(|d| d.barred));
+        barred += shut as u32;
     }
     println!("barred in {barred} of 12");
     assert!(barred >= 3, "{barred}");

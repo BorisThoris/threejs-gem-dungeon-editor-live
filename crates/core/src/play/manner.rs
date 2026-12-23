@@ -9,7 +9,7 @@ use crate::tuning::*;
 
 #[derive(Clone, Default)]
 pub struct Manner {
-    /// When something off the belt was last used, planks last put up, and the lamp last touched.
+    /// When something off the belt was last used, planks may be put up again, and the lamp was last touched.
     used: f32, barred: f32, lamp: f32,
 }
 
@@ -57,10 +57,10 @@ pub(super) fn reflex(h: &mut Habits, w: &World, i: &mut Input) {
     }
     // A shut door hides the player, so whoever comes after them only looks for them by then.
     let after = w.mobs.iter().filter(|m| about(m) && m.walks() && (hunts(m) || m.mode == Mode::Seek)).map(|m| (far(w, m.x, m.y), m)).min_by(|a, b| a.0.total_cmp(&b.0));
-    if h.has(Piece::Bar) && w.time > h.manner.barred + 6. && p.kits > 0 && let Some((d, m)) = after && d > 2.2 && d < 9. && blows(w, m) > 2 {
+    if h.has(Piece::Bar) && w.time >= h.manner.barred && p.kits > 0 && let Some((d, m)) = after && d > 2.2 && d < 9. && blows(w, m) > 2 {
         // Through a doorway and out of it, with them on the other side.
         let door = w.floor.doors.iter().filter(|d| d.kind == DoorKind::Door && !d.locked && !d.barred && !d.broken).map(|d| d.center()).find(|c| { let k = far(w, c.0, c.1); let (a, b) = ((p.x - c.0, p.y - c.1), (m.x - c.0, m.y - c.1)); k > 0.8 && k < 1.8 && a.0 * b.0 + a.1 * b.1 < 0. && b.0.hypot(b.1) > 1. });
-        if door.is_some() { i.bar = true; h.manner.barred = w.time; }
+        if door.is_some() { i.bar = true; h.manner.barred = w.time + 6.; }
     }
     if h.has(Piece::Belt) && i.slot == 0 && w.time > h.manner.used + 1.5 { if let Some(k) = belt(w, chased.map(|c| (c.0, c.1))) { i.slot = k as u8 + 1; h.manner.used = w.time; } }
 }

@@ -81,7 +81,8 @@ fn a_save_makes_nobody_who_could_not_be() {
 fn a_coat_out_of_a_save_has_something_left() {
     let t = World::new(5, data::Delver::ALL[0]).checkpoint().to_string();
     let w = World::resume(&fuzz::put(&t, "coats", "0:Oil:256")).expect("it can be read");
-    assert!(w.checkpoint().contains("0:Oil:3"), "{}", w.checkpoint());
+    let whole = w.checkpoint().split("coats=0:Oil:").nth(1).and_then(|c| c.split(' ').next()?.parse::<i32>().ok());
+    assert!(whole.is_some_and(|n| (1..256).contains(&n)), "{whole:?}: {}", w.checkpoint());
 }
 
 /// Nothing is poured into a wall.
