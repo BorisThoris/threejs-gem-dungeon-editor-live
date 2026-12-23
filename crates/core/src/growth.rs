@@ -77,11 +77,11 @@ impl World {
             for k in [0.6, -0.6] { let (x, y) = (x + a * k * 1.6, y + b * k * 1.6); if damp(self, self.floor.room_of(x, y)) { for o in [-0.5, 0.5] { self.growth_sow(Stuff::Creeper, x + b * o, y + a * o, 26.); } } }
         }
         let start = self.floor.start;
-        let mut caps = vec![];
+        // Those that somebody drew count first.
+        let mut caps: Vec<usize> = (0..self.floor.things.len()).filter(|&i| self.floor.things[i].kind == ThingKind::Sporecap).collect();
         for i in 0..self.floor.things.len() {
             let t = &self.floor.things[i];
             let (x, y, r) = (t.x, t.y, t.room);
-            if t.kind == ThingKind::Sporecap { caps.push(i); }
             if t.gone || t.kind != ThingKind::Mushroom || self.growth.cells.len() > SOWN { continue; }
             let roll = dice(i as u32, self.seed);
             if roll.is_multiple_of(3) { self.growth_sow(Stuff::Fungus, x, y, 9.); }

@@ -161,6 +161,15 @@ fn nothing_else_ever_opens() {
             if k % 8 == 0 { w.player.lives = 9; w.player.gems = 0; w.step(&Input::default()); w.events.clear(); }
         }
         for i in 0..was.len() { assert!(w.floor.tiles[i] == was[i] || weak.contains(&i) || hollow.contains(&i), "seed {n}: {i} opened"); }
+        // Those that had too little of it get theirs from right beside them.
+        for _ in 0..4 { for i in weak.iter().map(|i| *i as i32) { for j in [i - 1, i + 1, i - w.floor.w, i + w.floor.w] {
+            if w.floor.tiles[i as usize].open() || !w.floor.tiles[j as usize].open() { continue; }
+            let b = w.floor.add_thing(ThingKind::Bomb, (j % w.floor.w) as f32 + 0.5, (j / w.floor.w) as f32 + 0.5, 0);
+            (b.on, b.t) = (true, 0.01);
+            w.player.lives = 9;
+            w.step(&Input::default());
+        } } }
+        for i in 0..was.len() { assert!(w.floor.tiles[i] == was[i] || weak.contains(&i) || hollow.contains(&i), "seed {n}: {i} opened"); }
         assert!(weak.iter().all(|i| w.floor.tiles[*i].open()), "and every one of those can");
         w.audit().unwrap();
     }
@@ -311,7 +320,7 @@ fn a_broken_door_can_still_be_barred_and_grated() {
         // Blows on the vault's door and on hidden walls: they are none the worse.
         for i in 0..w.floor.doors.len() {
             let d = w.floor.doors[i].clone();
-            if d.kind == DoorKind::Door { continue; }
+            if matches!(d.kind, DoorKind::Door | DoorKind::Arch) { continue; }
             let c = d.center();
             for k in [-1.9, 1.9f32] {
                 let p = if d.across { (c.0 + k, c.1 - 0.5) } else { (c.0 - 0.5, c.1 + k) };

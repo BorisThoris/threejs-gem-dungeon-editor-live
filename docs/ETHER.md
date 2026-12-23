@@ -44,6 +44,7 @@ met. A missing limb was known to the rules by its zone, creature by creature. Fu
 | Wonders | what there is one of in a run | `core/src/wonders.rs`, `matter/src/wonders.rs`, `tuning::wonders` |
 | Fate | why the player died, what would have helped, what is paid for trying | `core/src/fate.rs`, `ui/src/reckoning.rs`, `tuning::fate` |
 | Satchel | which place on the belt a thing has, and which are empty | `core/src/satchel.rs` |
+| Halls | how a floor's rooms are cut, joined and given a purpose | `core/src/delve/halls.rs`, `delve/house.rs` |
 | Senses | feet, traces, smoke and what is under strain; how stuffs sound | `core/src/tread.rs`, `traces.rs`, `smoke.rs`, `groan.rs`, `audio/src/touch.rs` |
 | The Crown | the last fight: plates, fire, what feeds it | `core/src/crown.rs` |
 | Flow | what runs, what rests on what, gates and what is behind them | `core/src/flow.rs`, `store.rs`, `support.rs`, `events.rs`, `matter/src/holds.rs` |
@@ -114,6 +115,8 @@ crack it (`cracks` in the bank) or fire and water have made it brittle. `mends`:
 `runs_on`: it goes by so many drops, is slower the fewer are left, and is too stiff in the cold. `shorts`: a charge stops it for so
 long. `drinks`: it is made of what it last crossed, and carries, burns, eats iron or freezes as that does. They are put down after
 everybody else with dice of their own, so a floor and a run draw the same with them or without.
+
+**Halls.** A room is cut, not picked: `delve/halls.rs` draws the columns and rows of a floor uneven and cuts one of ten shapes to the size it gets. `delve/house.rs` makes a floor a house: a porch, a great room at its heart and up to two wings along firm links, each with a purpose that furnishes its rooms. Rooms that suit each other are joined by an open way with an arch at both ends. A hidden way between ordinary rooms has one cracked wall, so whoever reads a Crack must ask whether a Secret room lies behind it. No floor is wider or longer than 128 tiles, the size of the renderer's map.
 
 **What is there and is not said** (`core/src/secrets.rs`, `secrets/tales.rs`). After a floor is laid out, a seed of its own hides things in
 it; the floor is the same with or without them, and nothing the way on needs is among them. A hollow is one or two cells of rock
