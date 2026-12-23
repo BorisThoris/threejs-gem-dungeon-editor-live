@@ -317,6 +317,45 @@ pub mod building {
 }
 
 /// Pieces of what has been broken, falling and lying. See `crate::shards`. What they weigh is in grains of stone.
+/// What lies about loose. Speeds in tiles a second, places in tiles.
+pub mod lying {
+    /// So many ways up are tried for what has no flat side.
+    pub const WAYS: usize = 240;
+    /// How fast it comes out of what it was in, sideways, and how it turns.
+    pub const OUT: (f32, f32) = (0.4, 1.1);
+    pub const SPINS: f32 = 5.;
+    /// From how high: out of something broken, and out of a hand.
+    pub const FROM_BOX: f32 = 0.4;
+    pub const FROM_HAND: f32 = 0.9;
+    /// What a knock moves at its full speed, in grains of stone, and the least and most that weight makes of it.
+    pub const LIGHT: f32 = 300.;
+    pub const HEFTS: (f32, f32) = (0.5, 1.2);
+    /// How it turns for each tile a second.
+    pub const ROLLS: f32 = 4.;
+    /// A blow or a shove: along the floor, and up. How wide a shove is, and how near the eye must be to it for a blade.
+    pub const KNOCKED: (f32, f32) = (2.6, 1.5);
+    pub const SHOVES_WIDE: f32 = 0.6;
+    pub const STRUCK_WITHIN: f32 = 0.3;
+    /// The same of a blast beside it.
+    pub const BLOWN: (f32, f32) = (5., 4.);
+    /// Feet kick it from this speed on, this near, with this much of their speed, off to the side by so much, and up.
+    pub const KICKS_AT: f32 = 0.8;
+    pub const KICKS_WITHIN: f32 = 0.22;
+    pub const KICKS: f32 = 0.45;
+    /// Nobody's foot is faster than this, wherever they were a step ago.
+    pub const KICKS_MOST: f32 = 6.;
+    pub const KICKS_ASIDE: f32 = 4.;
+    pub const KICKS_UP: f32 = 0.5;
+    /// How loud it is for its speed.
+    pub const RINGS: f32 = 30.;
+    /// What comes down hard makes it hop: so far off, so much for how hard, and not for less than this.
+    pub const JOLT_FAR: f32 = 1.6;
+    pub const JOLTS: f32 = 0.3;
+    pub const JOLT_LEAST: f32 = 0.5;
+    /// How often, in steps, it is looked whether each still has ground under it and can be got at; how far off a place is sought.
+    pub const LOOKS_EVERY: u32 = 64;
+    pub const BESIDE: i32 = 8;
+}
 pub mod shards {
     /// How many there may be at once, and how many grains it takes to be one.
     pub const MOST: usize = 40;

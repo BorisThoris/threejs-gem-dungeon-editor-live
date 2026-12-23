@@ -708,6 +708,7 @@ impl World {
         self.join();
         self.why_mark("grains");
         self.lost_step();
+        self.goods_step();
         self.props_step();
         self.why_mark("furniture");
         self.made_step();

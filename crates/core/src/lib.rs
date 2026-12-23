@@ -66,6 +66,7 @@ pub mod wonders;
 pub mod why;
 pub mod watch;
 pub mod shards;
+pub mod lying;
 
 pub use data::*;
 pub use state::*;

@@ -1,0 +1,132 @@
+//! What lies about loose has weight: it falls, rolls, is kicked and thrown, and is there to be taken wherever it ends.
+
+use gem_core::map::*;
+use gem_core::*;
+use gem_matter::{GRAIN, V, plan};
+
+const KINDS: [(ThingKind, i32); 6] = [(ThingKind::Gem, 0), (ThingKind::Key, 0), (ThingKind::Drop, 0), (ThingKind::Drop, 4), (ThingKind::Drop, 12), (ThingKind::Charges, 2)];
+fn lab() -> World { let mut w = World::lab(5); w.mobs.clear(); w.player.charges = 24; w.step(&Input::default()); w.events.clear(); w }
+fn run(w: &mut World, s: f32) { for _ in 0..(s * 60.) as usize { w.player.lives = 9; w.step(&Input::default()); } }
+fn at(w: &World, i: usize) -> (f32, f32) { (w.floor.things[i].x, w.floor.things[i].y) }
+/// Lowest grain of one that lies still, over the ground.
+fn low(w: &World, i: usize) -> f32 {
+    let (f, at, turn) = w.goods_lie(i).expect("it lies");
+    let mut parts = vec![];
+    lying::posed(f, at, turn, &mut parts);
+    plan(f).slots.iter().map(|s| parts[s.part as usize].put(s.at).2).fold(f32::MAX, f32::min)
+}
+/// Feet can stand where it is.
+fn got_at(w: &World, i: usize) -> bool { let (x, y) = at(w, i); let k = w.floor.idx(x, y); w.floor.tiles[k].open() && w.floor.flags[k] & (SOLID | OPAQUE) == 0 }
+
+#[test]
+fn what_is_let_go_falls_and_lies_and_does_not_move_again() {
+    for (kind, n) in KINDS {
+        let mut w = lab();
+        let i = w.lab_goods(kind, 9.5, 5.5, 0., V(0., 0., 0.));
+        w.floor.things[i].n = n;
+        assert!(low(&w, i).abs() < GRAIN, "{kind:?} {n} lies {} over the floor untouched", low(&w, i));
+        let i = w.lab_goods(kind, 9.5, 5.5, 1.2, V(0.5, 0., 0.));
+        assert!(w.goes(i), "{kind:?} is let go");
+        run(&mut w, 9.);
+        assert!(!w.goes(i) && w.lost.is_empty(), "{kind:?} {n} has come to rest");
+        assert!(low(&w, i).abs() < GRAIN * 2., "{kind:?} {n} lies {} over the floor", low(&w, i));
+        let was = at(&w, i);
+        run(&mut w, 3.);
+        assert_eq!(was, at(&w, i), "{kind:?} {n}");
+    }
+}
+
+#[test]
+fn a_gem_is_kicked_by_the_feet_that_run_into_it_and_can_be_taken_after() {
+    let mut w = lab();
+    let i = w.lab_goods(ThingKind::Gem, 9.5, 7., 0., V(0., 0., 0.));
+    (w.player.x, w.player.y) = (9.5, 9.);
+    let up = -std::f32::consts::FRAC_PI_2;
+    for _ in 0..60 { w.step(&Input { aim: Some(up), my: -1., ..Default::default() }); if at(&w, i).1 < 6.9 { break; } }
+    let far = 7. - at(&w, i).1;
+    assert!(far > 0.05, "it was run into and moved {far}");
+    run(&mut w, 8.);
+    let (x, y) = at(&w, i);
+    (w.player.x, w.player.y) = (x, y + 0.8);
+    let had = w.player.gems;
+    w.step(&Input { aim: Some(up), ..Default::default() });
+    w.step(&Input { aim: Some(up), use_: true, ..Default::default() });
+    assert_eq!(w.player.gems, had + 1);
+    run(&mut w, 0.2);
+    assert!(w.lost.is_empty() && w.lying.iter().all(|l| l.thing != i), "nothing of it is left behind");
+}
+
+#[test]
+fn taking_one_that_is_still_rolling_takes_all_of_it() {
+    let mut w = lab();
+    (w.player.x, w.player.y) = (9.5, 7.);
+    let i = w.lab_goods(ThingKind::Gem, 9.5, 6.2, 1., V(0., 0., 0.));
+    for _ in 0..90 { w.step(&Input { aim: Some(-std::f32::consts::FRAC_PI_2), use_: true, ..Default::default() }); if w.floor.things[i].gone { break; } }
+    assert_eq!(w.player.gems, 1);
+    run(&mut w, 0.1);
+    assert!(w.lost.is_empty());
+}
+
+#[test]
+fn a_blast_throws_them_and_none_is_lost() {
+    let mut w = lab();
+    let all: Vec<(usize, (f32, f32))> = (0..12).map(|k| { let p = (7.5 + (k % 4) as f32, 4.5 + (k / 4) as f32); (w.lab_goods(KINDS[k % 6].0, p.0, p.1, 0., V(0., 0., 0.)), p) }).collect();
+    (w.player.x, w.player.y) = (14.5, 10.5);
+    w.lab_bomb(9.2, 5.6);
+    run(&mut w, 12.);
+    let moved = all.iter().filter(|(i, p)| (at(&w, *i).0 - p.0).hypot(at(&w, *i).1 - p.1) > 0.3).count();
+    assert!(moved > 7, "{moved} of 12 moved");
+    for (i, _) in &all { assert!(!w.floor.things[*i].gone && got_at(&w, *i) && !w.goes(*i), "{:?} at {:?}", w.floor.things[*i].kind, at(&w, *i)); }
+}
+
+/// On real floors, with every gem and key of them blown about and what stands there broken over them.
+#[test]
+fn whatever_is_done_to_a_floor_every_gem_and_key_can_still_be_walked_to() {
+    let mut n = 0;
+    for seed in 1..=12 {
+        let mut w = World::new(seed, data::Delver::ALL[0]);
+        w.mobs.clear();
+        let want: Vec<usize> = w.floor.things.iter().filter(|t| matches!(t.kind, ThingKind::Gem | ThingKind::Key) && !t.gone).map(|t| t.id).collect();
+        let before = w.floor.reachable(true);
+        let could: Vec<bool> = want.iter().map(|i| before[w.floor.idx(at(&w, *i).0, at(&w, *i).1)]).collect();
+        for i in &want { let (x, y) = at(&w, *i); w.lab_bomb(x + 0.4, y + 0.3); w.lab_bomb(x - 0.8, y + 0.5); }
+        run(&mut w, 14.);
+        let after = w.floor.reachable(true);
+        for (i, could) in want.iter().zip(could) {
+            let p = at(&w, *i);
+            assert!(!w.floor.things[*i].gone && (!could || got_at(&w, *i) && after[w.floor.idx(p.0, p.1)]), "seed {seed}: {:?} at {p:?}", w.floor.things[*i].kind);
+            n += 1;
+        }
+    }
+    assert!(n > 60, "{n}");
+}
+
+#[test]
+fn what_is_shut_over_lies_beside_it() {
+    let mut w = lab();
+    let i = w.lab_goods(ThingKind::Gem, 9.5, 5.5, 0., V(0., 0., 0.));
+    w.lab_rest(ThingKind::Statue, 9.5, 5.5);
+    run(&mut w, 2.);
+    assert!(got_at(&w, i), "{:?}", at(&w, i));
+}
+
+#[test]
+fn one_under_a_fallen_piece_is_still_taken() {
+    let mut w = lab();
+    let p = w.lab_pillar(9.5, 4.5);
+    let i = w.lab_goods(ThingKind::Gem, 9.5, 5.8, 0., V(0., 0., 0.));
+    (w.player.x, w.player.y) = (9.5, 2.6);
+    w.step(&Input::default());
+    w.lab_give(p);
+    run(&mut w, 12.);
+    let (x, y) = at(&w, i);
+    // From some side of it.
+    let took = (0..8).any(|k| {
+        let a = k as f32 * std::f32::consts::FRAC_PI_4;
+        (w.player.x, w.player.y) = (x - a.cos() * 0.9, y - a.sin() * 0.9);
+        w.step(&Input { aim: Some(a), ..Default::default() });
+        w.step(&Input { aim: Some(a), use_: true, ..Default::default() });
+        w.floor.things[i].gone
+    });
+    assert!(took, "at {x} {y}");
+}
