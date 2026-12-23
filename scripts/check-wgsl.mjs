@@ -5,17 +5,10 @@
 //   npm run check:wgsl -- <crates/render/src of another checkout>
 // On WebGPU the browser gets this very text. On WebGL 2 it gets what naga makes of it, and whether a pipeline fits its layout is
 // not asked here either: both are for `check-web.mjs` to find, in a browser.
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
+import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-
-// `npm exec --package` says where a package is only by what it puts on the path.
-const near = (process.env.PATH ?? '').split(path.delimiter).filter((p) => p.endsWith(path.join('node_modules', '.bin'))).map((p) => path.join(p, '..', '..', 'x.js'));
-const found = [fileURLToPath(import.meta.url), ...near].map((from) => { try { return createRequire(from).resolve('webgpu'); } catch { return null; } }).find((f) => f && existsSync(f));
-if (!found) { console.error('[wgsl] needs the `webgpu` package: npm run check:wgsl'); process.exit(2); }
-const { create, globals } = await import(pathToFileURL(found));
-Object.assign(globalThis, globals);
+import { fileURLToPath } from 'node:url';
+import { dawn } from './dawn.mjs';
 
 const src = process.argv[2] ?? path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'crates', 'render', 'src');
 const file = (f) => readFileSync(path.join(src, 'shaders', `${f}.wgsl`), 'utf8');
@@ -29,9 +22,7 @@ const modules = ['gpu.rs', 'ether.rs'].flatMap((rs) => {
 const unused = readdirSync(path.join(src, 'shaders')).map((f) => path.basename(f, '.wgsl')).filter((f) => !modules.some((m) => m.files.includes(f)));
 if (unused.length) throw new Error(`in no table of shaders: ${unused.join(', ')}`);
 
-// Held on to: once this is collected, everything that came from it crashes.
-const gpu = globalThis.dawn = create(['backend=null']);
-const device = await (await gpu.requestAdapter()).requestDevice();
+const device = await (await (await dawn()).requestAdapter()).requestDevice();
 let refused = 0;
 for (const { name, files } of modules) {
   const parts = files.map((f) => ({ f, text: file(f) + '\n' }));
