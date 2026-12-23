@@ -57,7 +57,7 @@ fn rock(biome: i32, how: i32, at: vec3f, up: vec2f, side: vec3f, top: vec3f, out
     // there is no line, only another face. A crack runs for a way and is lost again.
     let runs = noise(q * 0.9 + 40.0) > 0.56;
     let edge = big.crack < 0.05 + 0.06 * blot;
-    let gap = edge && (runs || how == 2 && big.next.y < -0.55);
+    let gap = edge && (runs || (how == 2 && big.next.y < -0.55));
     if (gap) { o.color = mix(o.color, dark * 0.6, 0.8); }
     else if (how == 2 && big.crack < 0.13 && big.next.y > 0.45) { o.color *= 1.25; }
     else if (small.crack < 0.07 && small.next.y < -0.6 && bit > 0.5 && sharp > 0.3) { o.color *= 0.72; }
