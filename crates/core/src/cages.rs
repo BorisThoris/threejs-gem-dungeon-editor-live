@@ -248,9 +248,8 @@ impl World {
             self.come_down(f, &mut p.body, &pose, within);
             self.sim.pose = pose;
         }
-        let falls = p.fell();
         self.props.push(p);
-        if falls { self.smash(i); }
+        if self.prop_fell(i) { self.smash(i); }
     }
 
     // ------------------------------------------------------------ the pan
