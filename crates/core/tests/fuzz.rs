@@ -91,3 +91,17 @@ fn what_is_poured_by_a_wall_lies_in_front_of_it() {
     for s in gem_matter::Stuff::ALL { w.lab_do(|w| w.lab_pour(s, 2.05, 2.05)); }
     check::all(&w).unwrap();
 }
+
+/// The lab's line says what there is, and the same line comes of it.
+fn line(w: &World, at: scene::Place) -> World {
+    let t = w.lab_text(5, at);
+    let (v, ..) = World::lab_read(&t).unwrap_or_else(|| panic!("it can be read: {t}"));
+    check::all(&v).unwrap();
+    let u = v.lab_text(5, at);
+    if let Some((a, b)) = t.split(' ').zip(u.split(' ')).find(|k| k.0 != k.1) { panic!("{at:?}: {a:.200} comes back as {b:.200}"); }
+    assert_eq!(t.len(), u.len(), "{at:?}");
+    v
+}
+
+#[test]
+fn the_dust_of_a_room_is_there_once() { for at in scene::Place::ALL { line(&World::lab_at(5, at), at); } }

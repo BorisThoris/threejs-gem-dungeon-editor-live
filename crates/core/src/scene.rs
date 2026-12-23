@@ -130,6 +130,7 @@ impl World {
         w.sim.trial = rows;
         let _rows = trial::read(rows);
         w.mobs.clear();
+        w.grains.clear();
         w.pools = crate::wet::Pools::dry(&w.floor, w.pools.rev);
         w.growth = crate::wet::Pools::dry(&w.floor, w.growth.rev);
         let all = w.floor.tiles.len();
