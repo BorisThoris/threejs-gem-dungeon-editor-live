@@ -707,7 +707,7 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
             k.hiss(High, 3400., 0., 0.7, 0.001, 0.04, 0.4); iron_rain(k, 4, 0.06, 0.12, 0.12);
         }
         // Plates knocking together. n: 1 at a run, and after the point how much of a suit there is.
-        Clink => { let (run, suit) = apart(m.n); touch::mail(k, suit, 0.45 + 0.2 * run.min(1.), 0.4); }
+        Clink => { let (run, suit) = apart(m.n); touch::mail(k, 0.3 + 0.7 * suit, 0.45 + 0.2 * run.min(1.), 0.4); }
         // One pane, and what it held running down the outside.
         Crack => {
             for (i, f) in [2350., 3100., 4200.].into_iter().enumerate() { let f = f * (0.95 + 0.1 * k.roll()); k.hit(Glass, f, 0.9, 0.16, 0.34, i as f32 * 0.018); }

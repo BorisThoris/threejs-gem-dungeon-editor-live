@@ -33,10 +33,13 @@ pub fn hollow(f: Figure) -> bool {
         pose(f, Act::Idle, 0., &mut parts);
         let at: Vec<V> = p.slots.iter().map(|s| parts[s.part as usize].put(s.at)).collect();
         let top = at.iter().map(|v| v.2).fold(0., f32::max);
-        // Which way round there is something at half its height, well away from the middle.
-        let mut round = 0u32;
-        for v in at.iter().filter(|v| (v.2 - top / 2.).abs() < top * 0.2 && v.0.hypot(v.1) > 0.2) { round |= 1 << ((v.1.atan2(v.0) / std::f32::consts::TAU + 0.5) * 23.99) as u32; }
-        top > 0.3 && round.count_ones() >= 22
+        // At a third, a half and two thirds of its height there is something every way round, well away from the middle.
+        let walled = |h: f32| {
+            let mut round = 0u32;
+            for v in at.iter().filter(|v| (v.2 - top * h).abs() < 0.04 && v.0.hypot(v.1) > 0.2) { round |= 1 << ((v.1.atan2(v.0) / std::f32::consts::TAU + 0.5) * 23.99) as u32; }
+            round.count_ones() >= 22
+        };
+        top > 0.3 && [0.33, 0.5, 0.67].into_iter().all(walled)
     })
 }
 /// How far something is on its way from whole to down, if it comes down with `stands` of it left.
