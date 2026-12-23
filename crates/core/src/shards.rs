@@ -354,6 +354,12 @@ impl World {
         let all: Vec<usize> = held(b).collect();
         heaps(p, &all).iter().any(|h| h.iter().any(|i| feet[*i]) && h.iter().any(|i| far[*i]))
     }
+    /// The same of a thing that something has worked at since it was last struck.
+    pub(crate) fn prop_fell(&mut self, i: usize) -> bool {
+        let Some(k) = self.props.iter().position(|p| p.thing == i) else { return false };
+        let sunk = self.props[k].sunk;
+        crate::props::stand(&self.floor.things[i], sunk, &mut self.sim.pose).is_some_and(|f| !self.stands_up(f, &self.props[k].body))
+    }
     /// A blast by a thing that stands: what is light goes to pieces; what is heavy is struck as hard as that is near, and
     /// goes over if its foot does not bear it. Says whether it did either.
     pub(crate) fn blasted(&mut self, i: usize, from: (f32, f32)) -> bool {
