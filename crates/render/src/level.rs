@@ -83,7 +83,7 @@ pub const CEILINGS: u8 = 6;
 
 #[derive(Default)]
 pub struct Level {
-    key: (u32, u32, i32, usize), pub slabs: Vec<Slab>,
+    key: (u32, u32, i32, usize, u32), pub slabs: Vec<Slab>,
     /// r: solid, or up to 115 how thick smoke hangs there, g: height of round furniture / 8, b: height of the opening overhead / 8, a: (the ground + 2) / 8, rounded up,
     /// since sunken floors go below 0. Where heights are written wide: g on solid tiles that they are rough, b whether an open one slopes (128) and
     /// has the sky over it (64) and then the foot of its cone, else its ceiling, a the top of what is there, as `clear_of` in common.wgsl has it.
@@ -93,6 +93,8 @@ pub struct Level {
     pub top: f32,
     pub biomes: Vec<u8>, pub ground: Vec<f32>, pub w: i32, pub h: i32, /// The corners of tiles that slope, if any do.
     corners: Vec<[f32; 4]>,
+    /// What is to be seen of the roof, by tile: `BROKEN` where it has come down, or how much is asked of it, 1 to `MOST`.
+    pub over: Vec<u8>,
     flags: Vec<u8>, open: u32, /// How far on the run was when last seen.
     time: f32,
 }
@@ -104,6 +106,35 @@ pub fn solid(f: &Floor, x: i32, y: i32) -> bool {
     !f.tiles[i].open() || f.door_at[i] >= 0 && { let d = &f.doors[f.door_at[i] as usize]; d.kind == DoorKind::Crack && d.open == 0. }
 }
 
+/// In `over`: the roof over a tile is down. And the most that a lens may say of one that is not.
+pub const BROKEN: u8 = 255;
+pub const MOST: u8 = 200;
+/// What is left of the beams over a hole: they stick out of whatever edge of it still holds, each broken off where it would.
+fn stubs(to: &mut Vec<Slab>, f: &Floor, x: i32, y: i32, holds: impl Fn(i32, i32) -> bool) {
+    const HALF: f32 = 0.07;
+    const DEEP: f32 = 0.16;
+    for (dx, dy) in [(-1, 0), (0, -1), (1, 0), (0, 1)] {
+        if !holds(x + dx, y + dy) { continue; }
+        let i = f.idx(x as f32 + 0.5, y as f32 + 0.5);
+        let g = f.ground[i];
+        // The edge it sticks out of is a neighbour's ceiling, or this one's as it was.
+        let top = f.ceil[i] - 0.22;
+        for k in 0..2 {
+            let whim = |n: u32| ((i as u32 * 8 + k * 4 + n + (dx + 2 * dy + 2) as u32 * 131).wrapping_mul(0x9e37_79b1) >> 16) as f32 / 65536.;
+            if whim(0) < 0.3 { continue; }
+            let (long, at) = (0.12 + 0.36 * whim(1), 0.25 + 0.5 * k as f32 + 0.16 * (whim(2) - 0.5));
+            let (a, b) = if dx + dy < 0 { (0., long) } else { (1. - long, 1.) };
+            let (lo, hi) = if dx != 0 { ([a, at - HALF], [b, at + HALF]) } else { ([at - HALF, a], [at + HALF, b]) };
+            let (lo, hi) = ([x as f32 + lo[0], y as f32 + lo[1]], [x as f32 + hi[0], y as f32 + hi[1]]);
+            let of = gem_core::map::Biome::Timber as u8;
+            to.push(Slab { pos: [lo[0], lo[1], top - DEEP, top - DEEP], size: [hi[0] - lo[0], hi[1] - lo[1]], meta: [CEILING, CEILINGS + of, 0, 0], ..Default::default() });
+            for (side, at, wide) in [(0, [hi[0], lo[1]], hi[1] - lo[1]), (1, [lo[0], hi[1]], hi[0] - lo[0]), (2, lo, hi[1] - lo[1]), (3, lo, hi[0] - lo[0])] {
+                to.push(Slab { pos: [at[0], at[1], top - DEEP, g], size: [wide, DEEP], meta: [WALL + side, of, 0, 0], ..Default::default() });
+            }
+        }
+    }
+}
+
 impl Level {
     /// "Same seed" goes from one run into the next on the very same floor. Its clock starts again, and only that tells them
     /// apart: whatever was drawn on the floor or on what stands there was the last run's. Before `build`.
@@ -113,7 +144,8 @@ impl Level {
     }
     /// Rebuilds when the floor under us is another one (first), or a wall has come down (second).
     pub fn build(&mut self, f: &Floor) -> (bool, bool) {
-        let key = (f.seed, f.depth, f.w * 1000 + f.h, f.opened.len() + 1000 * f.things.iter().filter(|t| gem_core::shards::pier(f, t).is_some()).count());
+        let key = (f.seed, f.depth, f.w * 1000 + f.h, f.opened.len() + 1000 * f.things.iter().filter(|t| gem_core::shards::pier(f, t).is_some()).count(),
+            self.over.iter().enumerate().fold(0u32, |a, (i, k)| if *k == 0 { a } else { a.wrapping_mul(0x0100_0193) ^ (i as u32) << 8 ^ *k as u32 }));
         if key == self.key { return (false, false); }
         let new = (key.0, key.1, key.2) != (self.key.0, self.key.1, self.key.2);
         self.key = key;
@@ -139,6 +171,7 @@ impl Level {
         let ground = |x: i32, y: i32| f.ground[id(x, y)] - if f.tiles[id(x, y)] == Tile::Water { SUNK } else { 0. };
         let lie = |x: i32, y: i32| if f.slopes(id(x, y)) { self.corners[id(x, y)] } else { [ground(x, y); 4] };
         let ceil = |x: i32, y: i32| f.ceil[id(x, y)];
+        let over = |x: i32, y: i32| self.over.get(id(x, y)).copied().unwrap_or(0);
         const ROUND_US: [(i32, i32); 8] = [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)];
         for y in 0..f.h { for x in 0..f.w {
             if solid(f, x, y) { continue; }
@@ -147,7 +180,8 @@ impl Level {
             let wet = f.tiles[id(x, y)] == Tile::Water;
             let low = mask(&|a, b| solid(f, a, b) || ground(a, b) > g + 0.01);
             self.slabs.push(Slab { pos: [fx, fy, g, g], size: [1., 1.], meta: [if wet { WATER } else { FLOOR }, biome, low, 0], ..if f.slopes(id(x, y)) { Slab { lift: lifts(g, lie(x, y)), lean: leans(f, x, y), ..Default::default() } } else { Default::default() } });
-            self.slabs.push(Slab { pos: [fx, fy, c, c], size: [1., 1.], meta: [CEILING, CEILINGS + biome, mask(&|a, b| solid(f, a, b) || ceil(a, b) < c - 0.01), 0], ..Default::default() });
+            self.slabs.push(Slab { pos: [fx, fy, c, c], size: [1., 1.], meta: [CEILING, CEILINGS + biome, mask(&|a, b| solid(f, a, b) || ceil(a, b) < c - 0.01), over(x, y)], ..Default::default() });
+            if over(x, y) == BROKEN { stubs(&mut self.slabs, f, x, y, |a, b| solid(f, a, b) || over(a, b) != BROKEN); }
             // The faces of whatever stands around, seen from here: whole walls, risers, and the drop of a lower ceiling.
             for (k, (dx, dy)) in [(-1, 0), (0, -1), (1, 0), (0, 1)].into_iter().enumerate() {
                 let (a, b) = (x + dx, y + dy);
@@ -310,11 +344,12 @@ impl Level {
             [_, _, _, a] => a as f32 / 8. - 2.,
         }).collect();
         // There and back again, each from the four it has passed. Such a way is up to a twelfth longer than the straight one.
+        use std::f32::consts::SQRT_2;
         let step = CONE * 0.92;
         for back in [false, true] { for n in 0..MAP * MAP {
             let (i, s) = if back { (MAP * MAP - 1 - n, -1) } else { (n, 1) };
             let (x, y) = ((i % MAP) as i32, (i / MAP) as i32);
-            for (dx, dy, far) in [(-1, 0, 1.), (0, -1, 1.), (-1, -1, 1.4142), (1, -1, 1.4142)] {
+            for (dx, dy, far) in [(-1, 0, 1.), (0, -1, 1.), (-1, -1, SQRT_2), (1, -1, SQRT_2)] {
                 let (x, y) = (x + dx * s, y + dy * s);
                 if x >= 0 && y >= 0 && x < MAP as i32 && y < MAP as i32 { all[i] = all[i].max(all[y as usize * MAP + x as usize] - far * step); }
             }
