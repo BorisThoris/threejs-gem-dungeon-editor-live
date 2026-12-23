@@ -24,6 +24,12 @@ pub fn fact(i: usize) -> String {
         Meet::Temper => format!("{a}, hot, goes cold and brittle in {b}."),
         Meet::Melt => format!("{a} melts by {b}."),
         Meet::Feed => format!("{a} grows on {b}."),
+        Meet::Sicken => format!("{a} gets into {b}, and goes on harming it."),
+        Meet::Mend => format!("{a} closes {b}."),
+        Meet::Cure => format!("{a} is spent on {b}, and undoes it."),
+        Meet::Flash => format!("{a} goes off at {b}, all at once."),
+        Meet::Wake => format!("{a} goes back to its shape by {b}."),
+        Meet::Draw => format!("{a} draws {b} to it."),
         Meet::Float => format!("{a} floats on {b}, and what burns still burns there."),
         Meet::Foul => format!("{a} spreads through {b} and fouls all of it."),
     }
@@ -44,6 +50,7 @@ fn traits(s: Stuff) -> String {
         if g.light > 0 { t.push("Shines, on you as well."); }
         if g.holds { t.push("What lies in it lies still."); }
     }
+    if t.is_empty() && k.flow.is_some() { t.push("Runs, and lies in pools."); }
     let mut t = t.join(" ");
     if let Some(h) = s.hone() { t += &format!(" As an edge: {}.", h.says); }
     t
@@ -85,7 +92,7 @@ impl Ui {
             match p {
                 Some((text, left)) => {
                     // Its colour on the floor, for what can lie there.
-                    if let Some(rgb) = s.row().flow.map(|f| f.rgb).or(s.row().grows.map(|g| g.rgb)) { let b = r(at.x + 8., at.y + 5., 10., 8.); pen.rect(b, INK); pen.rect(b.inset(1.), [rgb[0], rgb[1], rgb[2], 255]); } else { pen.icon(Icon::Dot, at.x + 9., at.y + 6.); }
+                    if let Some(rgb) = s.row().flow.map(|f| f.rgb).or(s.row().grows.map(|g| g.rgb)) { let b = r(at.x + 8., at.y + 5., 10., 8.); pen.rect(b, INK); pen.rect(b.inset(1.), [rgb[0], rgb[1], rgb[2], 255]); } else if s.hone().is_some() { pen.icon(crate::forge::sign(*s), at.x + 9., at.y + 6.); } else { pen.icon(Icon::Dot, at.x + 9., at.y + 6.); }
                     pen.line(t.top(11.), Al::Left, &crate::satchel::heading(s.row().name), GOLD, On::Shade);
                     let h = pen.height(text, tw);
                     pen.para(t.top(h), Al::Left, text, TEXT, On::Shade);
