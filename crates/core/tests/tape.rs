@@ -138,9 +138,12 @@ fn the_lab_is_not_recorded() { assert!(Recorder::new(RUN, &World::lab(5)).is_non
 fn a_run_of_somebody_who_has_found_odd_places_plays_back() {
     let known = gem_core::odd::Known::from_text("queue+lake/lake/2").unwrap();
     for open in [None, Some(4)] {
-        let (t, w) = record(Start::Knowing { seed: 77, delver: Delver::ALL[0], open, known: known.clone() }, 300);
+        let start = Start::Knowing { seed: 77, delver: Delver::ALL[0], open, known: known.clone() };
+        // It begins in the yard or on the first floor; the bot may be down the stair by the end.
+        assert_eq!(start.world().unwrap().depth, open.is_none() as u32);
+        let (t, w) = record(start, 300);
         assert_eq!(Tape::from_text(&t.to_text()), Some(t.clone()));
-        assert_eq!((w.odds.known.as_ref().unwrap().met.len(), w.depth), (2, open.is_none() as u32));
+        assert_eq!(w.odds.known.as_ref().unwrap().met.len(), 2);
         let (mut again, mut p) = Player::new(&t).expect("it begins");
         while p.step(&mut again) { again.events.clear(); }
         assert_eq!((p.parted(), &again.odds.known), (None, &w.odds.known));
