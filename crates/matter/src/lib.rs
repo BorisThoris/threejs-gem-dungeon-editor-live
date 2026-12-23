@@ -27,6 +27,7 @@ mod space;
 pub mod trial;
 pub mod vermin;
 pub mod green;
+pub mod elder;
 mod holds;
 pub mod works;
 
@@ -55,7 +56,9 @@ pub enum Stuff { Bone, Iron, Flesh, Cloth, Wood, Stone, Gold, Gem, Ember, Ether,
     Fungus, /// Slag that has met water: a crust that bears a foot.
     Clinker,
     /// Of what stands rooted under the sky, and grass.
-    Leaf }
+    Leaf,
+    /// What lives in the bark of very old trees and on what lies under them. It shines, and more when it is stirred.
+    Glimmer }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 #[repr(u8)]
@@ -79,6 +82,8 @@ pub struct Slot {
     pub over: Zone,
     /// Inside what is solid all through: it has no face (`normal` is nothing) and is seen only where it has been broken open.
     pub core: bool,
+    /// So much wider than the figure's other grains.
+    pub big: f32,
 }
 pub struct Plan {
     pub slots: Vec<Slot>, pub parts: usize,
@@ -155,6 +160,8 @@ figures! {
     Olm Chiton
     /// What is rooted in the open, what is left of a tree, and what lies beside that: see `green`.
     Oak Pine Birch Bush Stump Log
+    /// Older than anything else on the land: see `elder`.
+    ElderBroad
 }
 impl Figure {
     /// The `n`th look after this one: `Figure::Bones0.look(2)`, `Figure::DoorTimber.look(biome)`.
@@ -215,6 +222,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         OreIron | OreGold | OreCrystal => ores::build(m, f),
         Sluice | Post | Lamp | Cleat | Boards => holds::build(m, f, act, t),
         Oak | Pine | Birch | Bush | Stump | Log => green::build(m, f),
+        ElderBroad => elder::build(m, f),
         _ => props::build(m, f, act, t),
     }
 }

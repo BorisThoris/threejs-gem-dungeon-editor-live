@@ -54,6 +54,7 @@ pub struct Scene {
     stumps: Vec<(f32, f32, bool)>,
     offers: (u32, u32, usize, usize, [Option<Relic>; 3], Option<Weapon>),
     lights: Vec<Light>,
+    pub(crate) nights: crate::flies::Night,
 }
 
 /// Bodies are told apart by number; these keep furniture and lost weapons clear of the creatures'.
@@ -65,7 +66,7 @@ const LEAVES: u32 = 1 << 28;
 const IN_HAND: f32 = 0.085;
 
 impl Scene {
-    pub fn forget(&mut self) { self.unseen.clear(); self.stumps.clear(); }
+    pub fn forget(&mut self) { self.unseen.clear(); self.stumps.clear(); self.nights = Default::default(); }
     /// Barrels and crates burn down to a stump. Smashing one leaves none, so only the event can tell.
     pub fn note(&mut self, events: &[Event]) {
         for e in events.iter().filter(|e| e.kind == Ev::Consumed) {
@@ -107,7 +108,7 @@ impl Scene {
         self.doors(s, atlas, m);
         for b in &fx.bolts { m.put(Pose { glow: 0.2, ..still(Figure::DartBolt, [b.x, b.y, b.h], b.dir) }); }
         self.burning(s, fx);
-        if let Some(w) = s.world { self.heated(s, w); self.warnings(s, w, m); }
+        if let Some(w) = s.world { self.night(s, w, m); self.heated(s, w); self.warnings(s, w, m); }
     }
 
     fn creatures(&mut self, s: &Shot, w: &World, fx: &mut Fx, out: &mut Grains) {
@@ -543,7 +544,7 @@ impl Scene {
         c.eye
     }
 
-    fn glow(&mut self, s: &Shot, at: V3, r: f32, c: V3, size: f32) {
+    pub(crate) fn glow(&mut self, s: &Shot, at: V3, r: f32, c: V3, size: f32) {
         if self.glows.len() >= MAX_LIGHTS { return; }
         if let Some(cover) = s.cam.cover(at, r) { self.glows.push(Glow { at: [at[0], at[1], at[2], r], color: [c[0], c[1], c[2], size], cover }); }
     }

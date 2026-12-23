@@ -37,7 +37,8 @@ pub fn stance(t: &Thing) -> Option<(Figure, f32)> {
     Some(match t.kind { ThingKind::Barrel => (Figure::Barrel, askew(t)), ThingKind::Crate => (Figure::Crate, askew(t)), ThingKind::Table => (Figure::Table, askew(t)), ThingKind::Shelf => (Figure::Shelf, t.face), ThingKind::Pillar => (Figure::Pillar, t.face), ThingKind::Tub => (Figure::Tub, askew(t)), ThingKind::Cask => (Figure::Cask, t.face), ThingKind::Sac => (Figure::Sac, askew(t)),
         ThingKind::Sluice => (Figure::Sluice, t.face), ThingKind::Post => (Figure::Post, askew(t)), ThingKind::Cleat => (Figure::Cleat, t.face), ThingKind::Boards => (Figure::Boards, t.face),
         ThingKind::Oak => (Figure::Oak, t.face), ThingKind::Pine => (Figure::Pine, t.face), ThingKind::Birch => (Figure::Birch, t.face), ThingKind::Bush => (Figure::Bush, t.face), ThingKind::Stump => (Figure::Stump, t.face), ThingKind::Log => (Figure::Log, t.face),
-        ThingKind::Statue => (Figure::Statue, t.face), ThingKind::Ore => (crate::secrets::Ore::of(t).figure(), t.face), ThingKind::Sporecap => (Figure::Sporecap, askew(t)), _ => return None })
+        ThingKind::Statue => (Figure::Statue, t.face), ThingKind::Ore => (crate::secrets::Ore::of(t).figure(), t.face), ThingKind::Sporecap => (Figure::Sporecap, askew(t)), 
+        ThingKind::Elder => (crate::elder::figure(t), t.face), _ => return None })
 }
 fn height(slot: &gem_matter::Slot, parts: &[Part]) -> f32 { parts[slot.part as usize].put(slot.at).2 }
 /// Poses it where it is, `sunk` lower than it was put there.

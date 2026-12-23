@@ -13,6 +13,7 @@ mod fx;
 mod gpu;
 mod grains;
 mod grass;
+mod flies;
 mod hands;
 mod lens;
 mod level;

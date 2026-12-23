@@ -183,6 +183,7 @@ impl Level {
         for d in f.doors.iter().filter(|d| !matches!(d.kind, DoorKind::Crack | DoorKind::Arch)) {
             for (x, y) in d.tiles() { self.texels[y as usize * MAP + x as usize][2] = eighth(f.ground[(y * f.w + x) as usize] + d.open * DOOR_H); }
         }
+        for t in f.things.iter().filter(|t| !t.gone && gem_core::elder::is_elder(t.kind)) { for i in f.elder_covers(t) { if f.flags[i] & ROUND != 0 { self.texels[(i / f.w as usize) * MAP + i % f.w as usize][1] = 255; } } }
         for t in f.things.iter().filter(|t| !t.gone) {
             let i = f.idx(t.x, t.y);
             if f.flags[i] & ROUND == 0 { continue; }
