@@ -8,6 +8,7 @@ pub mod anatomy;
 pub mod bank;
 pub mod breaks;
 pub mod beings;
+pub mod deep;
 pub mod bosses;
 pub mod delvers;
 pub mod doors;
@@ -27,7 +28,10 @@ pub mod ores;
 mod space;
 pub mod trial;
 pub mod vermin;
+pub mod green;
 mod holds;
+mod cases;
+mod wonders;
 pub mod works;
 
 pub use anatomy::{Can, able, anatomy, chills, has, wields};
@@ -53,7 +57,9 @@ pub enum Stuff { Bone, Iron, Flesh, Cloth, Wood, Stone, Gold, Gem, Ember, Ether,
     Ice, /// What grows, from here on: a leaf that lives on water, and what lives on the dead.
     Creeper,
     Fungus, /// Slag that has met water: a crust that bears a foot.
-    Clinker }
+    Clinker,
+    /// Of what stands rooted under the sky, and grass.
+    Leaf }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 #[repr(u8)]
@@ -134,6 +140,8 @@ figures! {
     Forge Anvil Tub Cask Cauldron Sac
     /// What holds something back or up. A sluice's gate goes up with `Open`; it is lit when what is behind it is.
     Sluice Post Lamp Cleat Boards
+    /// A bay of a roof, its underside at 0: what comes down when that has too much to bear.
+    Slab
     /// Doors in Biome order; all of them stand across x, two units wide, their sill at 0.
     DoorTimber DoorStone DoorMoss DoorCistern DoorEmber DoorBone
     DoorVault Bars Grate
@@ -151,6 +159,14 @@ figures! {
 
     /// What grows in the walls: see `gem_core::secrets`.
     OreIron OreGold OreCrystal
+    /// What somebody shut something up in, of oak, iron and stone. The lid is up with `Open`.
+    Coffer Strongbox Tomb
+    /// What there is one of: see `gem_core::wonders`. A bell swings with `Open`; the roof is lit when nothing else is.
+    Bell Skull Rib Stars
+    /// Who was here first: see `deep`.
+    Olm Chiton
+    /// What is rooted in the open, what is left of a tree, and what lies beside that: see `green`.
+    Oak Pine Birch Bush Stump Log
 }
 impl Figure {
     /// The `n`th look after this one: `Figure::Bones0.look(2)`, `Figure::DoorTimber.look(biome)`.
@@ -175,6 +191,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
     m.clear(match f {
         Warden | Bonehand | Ironhand | Cutpurse | Harrier | Keeper | Reaper | Crown | Husk | Rat | Louse | Stoat | Toad | Moth | Bat | Wisp | Shopkeeper | Vagrant | Robber | Ratcatcher | Courier | Pilgrim | DartBolt | ArenaArm | ArmLantern | ArmSword | ArmSpear | ArmAxe | ArmPistol | ArmBlunderbuss | ArmShove => R::ID,
         Golem | Clockwork | Slime | Gob => R::ID,
+        Olm | Chiton => R::ID,
         // Built facing y.
         _ => yaw(-std::f32::consts::FRAC_PI_2),
     });
@@ -192,6 +209,8 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         Clockwork => beings::clockwork(m, act, t),
         Slime => beings::slime(m, act, t),
         Gob => beings::gob(m, act, t),
+        Olm => deep::olm(m, act, t),
+        Chiton => deep::chiton(m, act, t),
         Harrier => vermin::harrier(m, act, t),
         Rat => vermin::rat(m, act, t),
         Louse => vermin::louse(m, act, t),
@@ -206,7 +225,10 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         ArmLantern | ArmSword | ArmSpear | ArmAxe | ArmPistol | ArmBlunderbuss | ArmShove => { m.within(hands::place(f), R::ID, |m| hands::build(m, f, act, t)); }
         Forge | Anvil | Tub | Cask | Cauldron | Sac => works::build(m, f, act, t),
         OreIron | OreGold | OreCrystal => ores::build(m, f),
-        Sluice | Post | Lamp | Cleat | Boards => holds::build(m, f, act, t),
+        Sluice | Post | Lamp | Cleat | Boards | Slab => holds::build(m, f, act, t),
+        Coffer | Strongbox | Tomb => cases::build(m, f, act, t),
+        Bell | Skull | Rib | Stars => wonders::build(m, f, act, t),
+        Oak | Pine | Birch | Bush | Stump | Log => green::build(m, f),
         _ => props::build(m, f, act, t),
     }
 }
@@ -234,6 +256,8 @@ pub fn warm(budget: Duration) -> bool {
 const GRAIN_NS: u64 = 6000;
 /// Any moment: `t` runs 0..1 through what happens once and stays at the end, and wraps in what goes round.
 pub fn pose(f: Figure, act: Act, t: f32, out: &mut Vec<Part>) { grain::pose(made(f), f, act, t, out); }
+/// Whether it is the same all through, and no shell.
+pub fn solid(f: Figure) -> bool { grain::solid(f) }
 /// How long `act` takes from t = 0 to 1, in seconds, and whether it goes round.
 pub fn span(f: Figure, act: Act) -> (f32, bool) {
     use Act::*;

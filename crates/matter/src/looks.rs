@@ -194,7 +194,7 @@ mod tests {
         assert_eq!(list(|l| l.rusts), [Iron]);
         assert_eq!(list(|l| l.snaps), [Iron, Stone]);
         assert_eq!(list(|l| l.eaten.is_some()), [Iron, Creeper, Fungus]);
-        assert_eq!(list(|l| l.chars), [Bone, Flesh, Cloth, Wood, Creeper, Fungus]);
+        assert_eq!(list(|l| l.chars), [Bone, Flesh, Cloth, Wood, Creeper, Fungus, Leaf]);
         // And what cannot, does not show.
         for (name, is) in states() { if !can(Gold, name) && name != "burnt" { assert_eq!(shown(Gold, [200, 160, 60], &is, V(0.1, 0.1, 0.1), 5).0, [200, 160, 60], "{name}"); } }
     }

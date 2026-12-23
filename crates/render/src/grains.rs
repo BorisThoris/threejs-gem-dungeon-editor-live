@@ -11,12 +11,11 @@ use wgpu::{BindGroup, Texture};
 use bytemuck::{Pod, Zeroable};
 use crate::lens;
 use crate::state;
-use gem_core::ether::{Body, Grain, Mind, Skin};
+use gem_core::ether::{Body, Grain, Mind};
 use gem_core::inspect::Lens;
 use gem_core::map::DOOR_H;
 use gem_core::{Ev, Event, tuning::DT};
 use gem_matter::{Act, Figure, GRAIN, Part, Slot, Stuff, V, bank, plan, pose, yaw};
-use std::f32::consts::TAU;
 
 /// One grain for `grain.wgsl`.
 #[derive(Clone, Copy, Pod, Zeroable, Default)]
@@ -56,7 +55,8 @@ struct Item { f: Figure, parts: (u32, u32), mid: V, r: f32, skin: u32, flash: f3
 struct Set { seen: bool, key: u64, items: Vec<Item>, parts: Vec<Part>, /// The parts as they go to the card.
     bones: Vec<[f32; 4]> }
 /// A touched body's row: where it is in `skins`, how long it is, the body's `rev` when sent, and when it was last drawn.
-struct Row { id: u32, at: u32, len: u32, rev: u32, used: u64 }
+struct Row { id: u32, at: u32, len: u32, rev: u32, used: u64, /// What was on it when it was last coloured.
+    load: f32 }
 
 const WIDE: u32 = 2048;
 const BONE_ROWS: u32 = 32;
@@ -81,6 +81,8 @@ pub struct Grains {
     rooms: Vec<Set>, items: Vec<Item>, parts: Vec<Part>, bones: Vec<[f32; 4]>, heads: Vec<[u32; 4]>,
     rows: Vec<Row>, /// What `state::texel` says of every place.
     skins: Vec<[u32; 2]>, wanted: Vec<(Item, f32)>, dirty: Vec<u32>, card: Option<Card>, frame: u64, had_bones: Vec<u8>, had_heads: Vec<u8>,
+    /// How much of a roof the next thing has on it, if it is one that stands; no lens but one asks.
+    pub load: Option<f32>,
     /// How wet the next body is, 0 to 1.
     pub wet: f32,
     /// How many grains the bodies and props come to.
@@ -102,6 +104,11 @@ fn dot(at: V, side: f32, rank: u32, rgb: [u8; 3], glow: u8, n: V, burn: u8, glos
 /// A place in a figure, in 4096ths of a unit from 8 below.
 fn q(v: f32) -> u32 { ((v + 8.) * 4096.).clamp(0., 65535.) as u32 }
 fn byte(v: f32) -> u32 { (v.clamp(-1., 1.) * 127. + 127.) as u32 }
+/// A stump that fire has left.
+const CHAR: u32 = 8;
+/// What is as big as a tree is seen from this far, and from here on by a sixteenth of its grains.
+const BIG_FAR: f32 = 90.;
+const BIG_FEW: f32 = if cfg!(target_arch = "wasm32") { 17. } else { 26. };
 /// How many of a thing's grains are drawn at this distance: 0 a quarter, 1 half, 3 all. The web, and WebGL2 most of all,
 /// has less to spend.
 fn keep(far: f32) -> u32 { let (half, quarter) = if cfg!(target_arch = "wasm32") { (3., 6.) } else { (4.5, 9.) }; if far > quarter { 0 } else if far > half { 1 } else { 3 } }
@@ -112,7 +119,7 @@ fn stand(p: &Pose, one: &mut Vec<Part>, out: &mut Vec<Part>) {
     out.extend(one.iter().map(|q| Part { at: turn.go(q.at) + V(p.at[0], p.at[1], p.at[2]), turn: turn.then(q.turn) }));
 }
 fn item(p: &Pose, parts: (u32, u32)) -> Item {
-    Item { f: p.f, parts, mid: V(p.at[0], p.at[1], p.at[2] + 0.5), r: plan(p.f).size.1.max(0.8), skin: u32::MAX, hot: 0., ground: p.at[2], flash: p.flash, glow: p.glow, cut: p.cut, flags: if p.dead { DEAD } else { 0 } }
+    Item { f: p.f, parts, mid: V(p.at[0], p.at[1], p.at[2] + 0.5), r: plan(p.f).size.1.max(0.8), skin: u32::MAX, hot: 0., ground: p.at[2], flash: p.flash, glow: p.glow, cut: p.cut, flags: if !p.dead { 0 } else if p.f == Figure::Stump { CHAR } else { DEAD } }
 }
 
 impl Grains {
@@ -127,6 +134,7 @@ impl Grains {
         for b in &mut self.blows { b.1 += dt; }
         self.blows.retain(|b| b.1 < RIPPLE);
     }
+    pub fn looks_at_load(&self) -> bool { self.lens == Lens::Load }
     pub fn blow(&mut self, e: &Event, ground: f32) {
         if matches!(e.kind, Ev::Hit | Ev::Shed) && self.blows.len() < 8 { self.blows.push((V(e.x, e.y, ground + if e.h > 0. { e.h } else { 1. }), 0.)); }
     }
@@ -138,7 +146,7 @@ impl Grains {
         let from = self.parts.len() as u32;
         self.parts.extend(one.iter().map(|p| Part { at: p.at + V(0., 0., ground), turn: p.turn }));
         self.one = one;
-        let mid = self.parts.get(from as usize).map_or(V::default(), |p| p.at);
+        let mid = self.parts.get(from as usize).map_or(V::default(), |p| p.at + V(0., 0., if gem_matter::green::sways(f) > 0. { 0.5 } else { 0. }));
         let holes = !body.skin.is_empty() && (body.left as usize) < body.skin.len();
         let skin = if body.skin.is_empty() { u32::MAX } else { self.skin(id, f, body) };
         self.items.push(Item { f, parts: (from, self.parts.len() as u32), mid, r: plan(f).size.1.max(1.), skin, hot: 0., ground, flash, glow, cut: 99., flags: if holes { HOLES } else { 0 } | ((std::mem::take(&mut self.wet).clamp(0., 1.) * 255.) as u32) << WET });
@@ -210,7 +218,7 @@ impl Grains {
                 for r in &self.rows { if r.at >= at + need { break; } at = at.max(r.at + r.len.div_ceil(WIDE) * WIDE); }
                 let own = if id & (HELD | WHOLE) == HELD { 0 } else { HELD_ROWS };
                 if at + need > (SKIN_ROWS - own) * WIDE { return None; }
-                self.rows.push(Row { id, at, len, rev: 0, used: 0 });
+                self.rows.push(Row { id, at, len, rev: 0, used: 0, load: 0. });
                 self.rows.len() - 1
             }
         };
@@ -225,15 +233,18 @@ impl Grains {
         let at = self.rows[i].at;
         if self.rows[i].rev == 0 {
             self.rows[i].rev = 1;
-            self.paint(f, &[], at);
+            // Whoever walks bears nothing but himself.
+            let stands = !p.slots.iter().any(|s| s.zone == gem_matter::Zone::Head);
+            self.paint(f, &Body::whole(f), at, stands.then_some(0.));
         }
         at
     }
     /// Every grain of a figure as the lens has it. All of them each time: what one is coloured by may be its neighbours.
-    fn paint(&mut self, f: Figure, skin: &[Skin], at: u32) {
+    fn paint(&mut self, f: Figure, body: &Body, at: u32, load: Option<f32>) {
         self.fig(f);
+        let skin = &body.skin[..];
         let (p, to) = (plan(f), &self.figs[f as usize].as_ref().expect("made above").to);
-        let all = lens::whole(self.lens, p, skin);
+        let all = if self.lens == Lens::Load { Some(load.map_or_else(|| vec![lens::PLAIN; p.slots.len()], |k| gem_core::shards::strains(f, body, k).into_iter().map(lens::ramp).collect())) } else { lens::whole(self.lens, p, skin) };
         for (j, k) in to.iter().enumerate() {
             let c = all.as_ref().map_or_else(|| lens::grain(self.lens, p, skin, j), |a| a[j]);
             let held = skin.get(j).is_none_or(|s| s.held);
@@ -246,9 +257,11 @@ impl Grains {
         let skin = &body.skin;
         let Some(i) = self.row(id, skin.len() as u32) else { return u32::MAX };
         let (at, since) = (self.rows[i].at, self.rows[i].rev);
-        if since != body.rev || since == 0 {
-            self.rows[i].rev = body.rev.max(1);
-            if self.lens != Lens::Off && id & (HELD | WHOLE) != HELD { self.paint(f, skin, at); return at; }
+        let load = self.load.filter(|_| self.lens == Lens::Load);
+        let shifts = (load.unwrap_or(0.) - self.rows[i].load).abs() > 0.03;
+        if since != body.rev || since == 0 || shifts {
+            (self.rows[i].rev, self.rows[i].load) = (body.rev.max(1), load.unwrap_or(0.));
+            if self.lens != Lens::Off && id & (HELD | WHOLE) != HELD { self.paint(f, body, at, load); return at; }
             self.fig(f);
             let fig = self.figs[f as usize].as_ref().expect("made above");
             // Only what changed since it was last sent: a blow touches a few blocks of a body, not all of it.
@@ -352,7 +365,7 @@ impl Grains {
             let mut base = None;
             for it in &set.items {
                 let far = (it.mid.0 - eye.0).hypot(it.mid.1 - eye.1) - 1.;
-                if far > cam.reach() || !cam.sees([it.mid.0, it.mid.1, it.mid.2], it.r) { continue; }
+                if far > if gem_matter::green::sways(it.f) > 0. { BIG_FAR } else { cam.reach() } || !cam.sees([it.mid.0, it.mid.1, it.mid.2], it.r) { continue; }
                 let at = *base.get_or_insert_with(|| {
                     let at = self.bones.len();
                     if at + set.bones.len() <= room_cap { self.bones.extend_from_slice(&set.bones); }
@@ -364,7 +377,7 @@ impl Grains {
         }
         for it in &items {
             let far = if it.flags & HAND != 0 { 0. } else { (it.mid.0 - eye.0).hypot(it.mid.1 - eye.1) - 1. };
-            if far > cam.reach() || it.flags & HAND == 0 && !cam.sees([it.mid.0, it.mid.1, it.mid.2], it.r) { continue; }
+            if far > if gem_matter::green::sways(it.f) > 0. { BIG_FAR } else { cam.reach() } || it.flags & HAND == 0 && !cam.sees([it.mid.0, it.mid.1, it.mid.2], it.r) { continue; }
             if self.bones.len() + 3 * (it.parts.1 - it.parts.0) as usize > room_cap { break; }
             let first = (self.bones.len() / 3) as u32;
             for p in &self.parts[it.parts.0 as usize..it.parts.1 as usize] { self.bones.extend(bone(p)); }
@@ -379,15 +392,17 @@ impl Grains {
             let fig = self.fig(f);
             // Broken open, all of it is drawn: from afar as well, or it would look like a shell.
             let open = it.flags & HOLES != 0 && fig.all > fig.n[2];
-            let level = if open { 3 } else { level };
-            let (at, n) = (fig.at, if open { fig.all } else { fig.n[level.min(2) as usize] });
-            let side = plan(f).grain * gem_matter::COVER * gem_matter::thin::WIDER[level.min(2) as usize];
+            let few = far > BIG_FEW;
+            let level = if open && !few { 3 } else { level };
+            let (at, n) = (fig.at, if few { fig.n[0] / 4 } else if open { fig.all } else { fig.n[level.min(2) as usize] });
+            let side = plan(f).grain * gem_matter::COVER * if few { 3.7 } else { gem_matter::thin::WIDER[level.min(2) as usize] };
             let b = |v: f32| v.to_bits();
             self.heads.extend([
                 [total, at, it.parts.0, it.skin],
                 [b(blow.0.0), b(blow.0.1), b(blow.0.2), b(blow.1)],
                 [b(it.flash), b(it.glow), b(it.cut), it.flags],
-                [b(side), b(it.hot), b(it.ground), b(plan(f).size.1)],
+                // Only what is held needs to know how hot it is, and only what is not how tall.
+                [b(side), b(if it.flags & HAND != 0 { it.hot } else { plan(f).size.1 }), b(gem_matter::green::sways(f)), b(it.ground)],
             ]);
             total += n;
         }
@@ -530,8 +545,7 @@ mod tests {
             let f = gem_core::props::stance(&w.floor.things[i]).unwrap().0;
             let at = g.skin(1 << 30 | i as u32, f, &p.body);
             let to = &g.figs[f as usize].as_ref().unwrap().to;
-            let n = p.body.skin.iter().enumerate().filter(|(j, s)| (g.skins[(at + to[*j]) as usize][0] >> 31 == 1) != s.held).count();
-            n
+            p.body.skin.iter().enumerate().filter(|(j, s)| (g.skins[(at + to[*j]) as usize][0] >> 31 == 1) != s.held).count()
         };
         let mut runs = [-0.5, -0.8, -0.3, -1., -0.1].into_iter().filter_map(play);
         let (a, i) = runs.next().expect("one of them lands");

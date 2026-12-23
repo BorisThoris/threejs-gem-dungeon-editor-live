@@ -139,6 +139,17 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
     let h2 = head(lo, 2u);
     let h3 = head(lo, 3u);
     let flags = h2.w;
+    let sways = bitcast<f32>(h3.z);
+    if (sways > 0.0) {
+        // A tree gives with the wind, more the higher up, and its leaves do not all go at once.
+        let up = max(p.z - bitcast<f32>(h3.w), 0.0);
+        let b = blows_at(p.xy);
+        let own = hash(vec2f(f32(j), 7.0));
+        p += vec3f(b * (sways * up * up + 0.004 * sin(g.eye.w * (4.0 + 3.0 * own) + own * 40.0) * min(up, 1.0)), 0.0);
+        if (n.z > 0.3 && own < g.fall.w * 1.2) { rgb = vec3f(0.86, 0.89, 0.95); }
+        rgb *= 1.0 - 0.2 * g.soak.x;
+    }
+    if ((flags & 8u) != 0u) { rgb *= 0.2; }
     if (p.z > bitcast<f32>(h2.z)) { return o; }
     if (core) { n = normalize(n + 1.2 * normalize(g.eye.xyz - p)); }
     if (dot(n, g.eye.xyz - p) <= 0.0) {
@@ -171,7 +182,7 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
     // Wet through: darker, and it shines. It dries from the top, and the last of it is low down, where it runs to.
     let wet = f32((flags >> 8u) & 255u) / 255.0;
     if (wet > 0.0 && burn == 0u) {
-        let high = (p.z - bitcast<f32>(h3.z)) / bitcast<f32>(h3.w);
+        let high = (p.z - bitcast<f32>(h3.w)) / bitcast<f32>(h3.y);
         let k = clamp((wet * 1.7 - high) * 3.0 - 0.5 * hash(vec2f(f32(j), 3.0)), 0.0, 1.0);
         rgb *= 1.0 - 0.38 * k; gloss = max(gloss, u32(9.0 * k));
     }
