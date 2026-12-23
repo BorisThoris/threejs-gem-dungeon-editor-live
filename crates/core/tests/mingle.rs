@@ -89,6 +89,31 @@ fn what_is_drawn_is_what_a_foot_comes_down_on() {
     assert!((0..4000).all(|k| (0.0..1.0).contains(&ragged(k as f32 * 7., k as f32 * 3.))));
 }
 
+/// A wall is what the ground at its foot is, as far as one of them goes, and both where they run into one another.
+#[test]
+fn a_wall_is_faced_with_what_lies_before_it() {
+    let f = Floor::generate(7, 2, Options::default());
+    let (mut both, mut walls) = (0, 0);
+    for i in open(&f) { for (dx, dy) in [(1, 0), (0, 1), (-1, 0), (0, -1)] {
+        let (x, y) = (i as i32 % f.w, i as i32 / f.w);
+        if f.tiles[((y - dy) * f.w + x - dx) as usize].open() { continue; }
+        let ((a, b), c) = f.border(i);
+        let foot = match (dx, dy) { (1, _) => [c[0], c[2]], (_, 1) => [c[0], c[1]], (-1, _) => [c[1], c[3]], _ => [c[2], c[3]] };
+        let at: Vec<Biome> = (0..64).map(|k| {
+            let u = (k % 8) as f32 / 8. + 0.03;
+            let (px, py) = match (dx, dy) { (1, _) => (x as f32, y as f32 + u), (_, 1) => (x as f32 + u, y as f32), (-1, _) => (x as f32 + 1., y as f32 + u), _ => (x as f32 + u, y as f32 + 1.) };
+            f.faced_at(px, py, f.ground[i] + (k / 8) as f32 / 3., (dx, dy))
+        }).collect();
+        walls += 1;
+        assert!(at.iter().all(|w| *w == a || *w == b));
+        if foot.iter().all(|e| *e < 20) { assert!(at.iter().all(|w| *w == a)); }
+        if foot.iter().all(|e| *e > 235) { assert!(at.iter().all(|w| *w == b)); }
+        both += (at.contains(&a) && at.contains(&b)) as i32;
+    } }
+    println!("{both} of {walls} faces are of two kinds");
+    assert!(both > 20);
+}
+
 /// What there is loose at the borders of a floor nobody has set foot on, and how much of it.
 #[test]
 fn borders_have_a_life_of_their_own_and_keep_it_to_themselves() {

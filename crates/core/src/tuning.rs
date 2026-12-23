@@ -949,11 +949,11 @@ pub mod secrets {
 /// How what a floor is made of runs into what is next to it: see `crate::delve::mingle`. All but the last three are steps, five to a tile.
 pub mod mingle {
     /// How far a place is from being built like something whose rooms are elsewhere, however well the ground would do for it.
-    pub const FOREIGN: u32 = 5;
+    pub const FOREIGN: u32 = 0;
     /// And how far it is from anything the ground does nothing for.
-    pub const UNFIT: u32 = 75;
+    pub const UNFIT: u32 = 90;
     /// The same for a room that was built like it all the same.
-    pub const BUILT_SO: u32 = 8;
+    pub const BUILT_SO: u32 = 14;
     /// How ragged all of that is.
     pub const RAGGED: u32 = 14;
     /// What it costs to come through a door that shuts. Through a vault's, or behind a cracked wall, nothing comes.
