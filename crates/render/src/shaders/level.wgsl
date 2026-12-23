@@ -9,6 +9,7 @@ struct In {
 struct Mid {
     @builtin(position) clip: vec4f, @location(0) at: vec3f, @location(1) uv: vec2f,
     @location(2) @interpolate(flat, either) meta_: vec4u, @location(3) @interpolate(flat, either) size: vec2f, @location(4) @interpolate(flat, either) base: f32, @location(5) lean: vec2f,
+    @location(6) real: vec3f, // `at` is where it would be if all were straight, and what its grains go by; this is where it is
 }
 struct Surface { @location(0) color: vec4f, @location(1) shape: vec4f }
 
@@ -29,20 +30,19 @@ struct Surface { @location(0) color: vec4f, @location(1) shape: vec4f }
         default: { at.x += c.x * v.size.x; at.y += c.y * v.size.y; }
     }
     let k = u32(c.x + 2.0 * c.y);
-    if (v.meta_.w == 1u) {
-        // Nothing in a cave is square, so nor is what is behind it.
-        switch v.meta_.x {
-            case 1u: { away = e.z > f32(max(max(v.lift.x, v.lift.y), max(v.lift.z, v.lift.w))) / 256.0; }
-            case 2u: { away = e.x < -0.5; } case 3u: { away = e.y < -0.5; }
-            case 4u: { away = e.x > 0.5; } case 5u: { away = e.y > 0.5; } default: {}
-        }
+    var real = at;
+    let cave = v.meta_.w == 1u || v.meta_.w == 253u;
+    if (any(v.north != vec4f(0.0)) || any(v.under != vec4f(0.0))) {
+        // What does not lie on an axis can be seen from anywhere.
+        away = false;
         let by = select(v.north, v.under, k > 1u);
-        at += vec3f(select(by.xy, by.zw, (k & 1u) == 1u) * 0.5, 0.0);
+        real += vec3f(select(by.xy, by.zw, (k & 1u) == 1u) * 0.5, 0.0);
     }
-    at.z += f32(v.lift[k]) / 256.0;
+    real.z += f32(v.lift[k]) / 256.0; at.z = real.z;
+    if (cave) { at = real; }
     var o: Mid;
     o.lean = vec2f(v.east[k], v.south[k]) * 1.5;
-    o.clip = place(at); o.at = at; o.uv = c; o.meta_ = v.meta_; o.size = v.size; o.base = v.pos.w;
+    o.clip = place(real); o.at = at; o.real = real; o.uv = c; o.meta_ = v.meta_; o.size = v.size; o.base = v.pos.w;
     if (away) { o.clip = vec4f(0.0, 0.0, 0.0, 1.0); }
     return o;
 }
@@ -73,9 +73,10 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
     let s = squeeze(select(dpdx(flat_uv), dpdx(wall_uv), wall) * size, select(dpdy(flat_uv), dpdy(wall_uv), wall) * size);
     let gx = vec2f(s.fine / size.x, 0.0); let gy = vec2f(0.0, s.fine / size.y);
     var color = vec3f(0.0); var aux = vec4f(0.0);
-    let wild = m.meta_.w > 127u; let cave = m.meta_.w == 1u && !water;
-    var facet = normalize(cross(dpdx(m.at), dpdy(m.at)));
-    if (dot(facet, g.eye.xyz - m.at) < 0.0) { facet = -facet; }
+    let wild = m.meta_.w > 127u && m.meta_.w != 253u; let cave = (m.meta_.w == 1u || m.meta_.w == 253u) && !water;
+    // Which way it faces as it stands.
+    var facet = normalize(cross(dpdx(m.real), dpdy(m.real)));
+    if (dot(facet, g.eye.xyz - m.real) < 0.0) { facet = -facet; }
     for (var k = 0; k < select(s.looks, 0, wild || cave); k++) {
         let q = uv + s.along / size * ((f32(k) + 0.5) / f32(s.looks) - 0.5);
         if (wall) { color += textureSampleGrad(wall_color, chunky, q, layer, gx, gy).rgb; aux += textureSampleGrad(wall_aux, chunky, q, layer, gx, gy); }
@@ -85,7 +86,9 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
     color /= f32(s.looks); aux /= f32(s.looks);
     var t = vec3f(aux.rg * 2.0 - 1.0, 0.0);
     t.z = sqrt(max(1.0 - dot(t.xy, t.xy), 0.0));
-    var n = normalize(side * t.x + top * t.y + out_ * t.z);
+    // Light falls on it as it stands: what leans back is brighter, what hangs over is darker.
+    let built = !wild && (wall || kind == 1u);
+    var n = normalize(side * t.x + top * t.y + select(out_, facet, built && dot(facet, out_) > 0.5) * t.z);
     if (!wall && kind != 1u && any(m.lean != vec2f(0.0))) { n = normalize(n + vec3f(m.lean, 0.0)); }
     var glow = aux.a; var gloss = 0.06;
     if (wild) {
@@ -107,7 +110,10 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
 
     // Big soft patches of wear, so an eight-tile pattern never reads as one.
     color *= 0.82 + 0.36 * noise(select(m.at.xy, vec2f(dot(m.at, side), m.at.z), wall) * 0.6 + 7.0);
-    let l = m.uv.x * m.size.x; let r = (1.0 - m.uv.x) * m.size.x; let u = m.uv.y * m.size.y; let d = select((1.0 - m.uv.y) * m.size.y, m.at.z - m.base, cave && wall);
+    let l = m.uv.x * m.size.x; let r = (1.0 - m.uv.x) * m.size.x;
+    // A wall that bends is drawn in bands: how far the band is from the top and from the foot of the whole.
+    let band = select(vec2f(0.0), m.lean * 4.0, wall && !wild && !cave);
+    let u = m.uv.y * m.size.y + band.x; let d = select((1.0 - m.uv.y) * m.size.y + band.y, m.at.z - m.base, cave && wall);
     var ao = 1.0;
     if ((by & 1u) != 0u) { ao *= nook(l, 0.5); }
     if ((by & 2u) != 0u) { ao *= nook(r, 0.5); }
@@ -195,7 +201,7 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
     }
     var o: Surface;
     o.color = vec4f(color, select(pack_alpha(glow, gloss), pack_marked(1.0, 0.0), marked));
-    o.shape = pack_shape(n, dot(m.at - g.eye.xyz, g.fwd.xyz));
+    o.shape = pack_shape(n, dot(m.real - g.eye.xyz, g.fwd.xyz));
     return o;
 }
 

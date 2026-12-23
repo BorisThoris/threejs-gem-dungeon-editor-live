@@ -1,0 +1,309 @@
+//! How far a place is from true. The rules think in tiles, and every wall of theirs is straight and upright; what is drawn is
+//! not. Each corner of the grid has a small offset at the foot, the belly and the head, worked out once from what happened to
+//! that place, and whoever draws a face that touches the corner asks here: walls, ceilings, caves, the raw faces of holes, the
+//! yard. There is one field, so two faces that meet end on one point. **Nothing that decides anything may ask for a `Corner`.**
+
+use crate::land::Soil;
+use crate::map::{Biome, DoorKind, Floor, RoomKind, ThingKind, Tile, is_hung, holds_roof};
+use crate::place::{Purpose, Shape};
+use crate::rng::Rng;
+
+/// Why a place is not true. What is drawn, said and heard about it goes by this.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub enum Cause { #[default] True, /// Whoever built it had no line to go by.
+    Hand, /// The roof is heavy, and nothing stands under the middle of it.
+    Load, /// The roof pushes the heads of the walls apart.
+    Thrust, /// Wet at the foot: eaten away below, swollen above that.
+    Water, /// The ground behind leans on it, and it leans into the room.
+    Earth, /// Nobody built it: a cave.
+    Dug }
+
+/// How far a corner of the grid stands from where it should: east and south at three heights, and how much lower the roof
+/// hangs. In 254ths of a tile: 127 is half a tile, as in the renderer's `Slab::nudge`.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub struct Corner { pub foot: [i8; 2], pub belly: [i8; 2], pub head: [i8; 2], pub sag: u8, pub why: Cause }
+impl Corner {
+    /// Is it in one line from top to bottom?
+    pub fn plumb(&self) -> bool { self.foot == self.belly && self.belly == self.head }
+}
+
+pub const UNIT: f32 = 254.;
+/// The most a face may stand out into the room, up to `HEADS` over the ground and above it; and back into the rock, along a
+/// wall and where a corner sticks out. In 254ths: 0.04, 0.12, 0.35, 0.20.
+pub const OUT: [i32; 2] = [10, 30];
+pub const HEADS: f32 = 2.;
+pub const BACK: [i32; 2] = [88, 50];
+/// How far a ceiling may hang, and what stays over the ground.
+pub const SAG: i32 = 76;
+const ROOM: f32 = 2.5;
+/// Ground of a cave that differs by more breaks off, and does not slope.
+const LIP: f32 = 0.4;
+/// The belly is so far over the ground.
+const BELLY: f32 = 1.;
+/// So many tiles from a corner that has to stay where it is, a wall is as crooked as it gets.
+const EASE: i32 = 3;
+/// How many plain rooms in a hundred are true, besides those somebody was proud of.
+const TRUE: f32 = 0.06;
+
+pub struct Form { w: i32, h: i32, at: Vec<Corner>, /// Where the way of a corner bends: see `knots`.
+    knots: Vec<[f32; 3]>, /// What ails each room.
+    pub rooms: Vec<Cause> }
+
+/// One straight stretch of wall between corners, all of it facing the same way.
+struct Run { line: i32, from: i32, to: i32, /// It runs south, and so faces east or west.
+    down: bool, /// Which way the rock is.
+    into: i32, room: i16 }
+
+fn snap(z: f32) -> f32 { (z * 256.).round() / 256. }
+/// 0 to 256 in a soft curve, for 0 to `of`.
+fn ease(k: i32, of: i32) -> i32 { let t = k.clamp(0, of) * 256 / of.max(1); t * t * (768 - 2 * t) / 65536 }
+
+impl Form {
+    /// The same for a floor whether anything on it has been broken since or not.
+    pub fn of(f: &Floor) -> Form {
+        let (w, h) = (f.w, f.h);
+        let n = ((w + 1) * (h + 1)) as usize;
+        let mut form = Form { w, h, at: vec![Corner::default(); n], knots: vec![[0., 1., 2.5]; n], rooms: vec![Cause::True; f.rooms.len()] };
+        // The country above is the land's own.
+        if f.is_land() { return form; }
+        let id = |x: i32, y: i32| (y * w + x) as usize;
+        let corner = |x: i32, y: i32| (y * (w + 1) + x) as usize;
+
+        // What was wall when this was drawn is wall here. A floor that only sank was floor all along.
+        let mut shut: Vec<bool> = (0..f.tiles.len()).map(|i| !f.tiles[i].open() || f.door_at[i] >= 0 && f.doors[f.door_at[i] as usize].kind == DoorKind::Crack).collect();
+        for &i in &f.opened { shut[i] = true; }
+        for t in f.things.iter().filter(|t| matches!(t.kind, ThingKind::Boards | ThingKind::Slab)) { shut[f.idx(t.x, t.y)] = false; }
+        let shut = |x: i32, y: i32| x < 0 || y < 0 || x >= w || y >= h || shut[id(x, y)];
+
+        // What stays: ways through, what hangs or is built in, and whatever has the roof on it.
+        let mut fixed = vec![false; n];
+        let mut held = vec![false; n];
+        let mut pin = |x: i32, y: i32, roof: bool| for (a, b) in [(0, 0), (1, 0), (0, 1), (1, 1)] { let c = corner(x + a, y + b); fixed[c] = true; held[c] |= roof; };
+        for d in f.doors.iter().filter(|d| d.kind != DoorKind::Crack) { for (x, y) in d.tiles() { pin(x, y, true); } }
+        for t in &f.things {
+            let roof = holds_roof(t.kind);
+            if roof || is_hung(t.kind) || matches!(t.kind, ThingKind::Web | ThingKind::Bars | ThingKind::Sac) { pin(t.x.floor() as i32, t.y.floor() as i32, roof); }
+        }
+        // Ground that nobody made, as `render/caves.rs` draws it. Its roof is its own.
+        let wild = |x: i32, y: i32| !f.soil.is_empty() && f.soil[id(x, y)] != Soil::Built;
+        form.bends(f, &shut);
+        for y in 0..=h { for x in 0..=w {
+            let (mut rock, mut cave, mut built) = (0, 0, 0);
+            for (a, b) in [(x - 1, y - 1), (x, y - 1), (x - 1, y), (x, y)] { if shut(a, b) { rock += 1; } else if wild(a, b) { cave += 1; } else { built += 1; } }
+            if cave == 0 { continue; }
+            let i = corner(x, y);
+            held[i] = true;
+            if built == 0 && !fixed[i] && rock > 0 { form.dig(i, rock); } else { if built + rock == 0 && !fixed[i] { form.at[i].foot = lip([(x - 1, y - 1), (x, y - 1), (x - 1, y), (x, y)].map(|t| f.ground[id(t.0, t.1)]), &mut Rng::new((i as u32).wrapping_mul(0x85eb_ca6b))); } fixed[i] = true; }
+        } }
+        let runs = runs(f, &shut);
+        // How much closed ground there is behind a stretch, in the middle of it.
+        let depth = |r: &Run| { let m = (r.from + r.to) / 2; (0..6).take_while(|k| { let a = r.line + if r.into < 0 { -1 - k } else { *k }; if r.down { shut(a, m) } else { shut(m, a) } }).count() as i32 };
+        let mut rng = Rng::named(f.seed, &format!("form{}", f.depth));
+        for r in 0..f.rooms.len() {
+            let all: Vec<&Run> = runs.iter().filter(|k| k.room == r as i16).collect();
+            form.rooms[r] = ails(f, r, all.iter().map(|k| if k.to - k.from >= 4 { depth(k) } else { 0 }).max().unwrap_or(0), &mut rng);
+        }
+
+        for run in &runs {
+            let room = usize::try_from(run.room).ok();
+            let mut why = room.map_or(Cause::Hand, |r| form.rooms[r]);
+            // Dice of its own for each stretch, so that none of them moves another's.
+            let mut dice = Rng::named(f.seed, &format!("run{}:{}:{}:{}:{}", f.depth, run.line, run.from, run.down, run.into));
+            if why == Cause::Load { why = Cause::Hand; }
+            // Only the side with the hill behind it is pushed in.
+            if why == Cause::Earth && runs.iter().filter(|o| o.room == run.room).any(|o| (depth(o) * (o.to - o.from), -o.line, o.down) > (depth(run) * (run.to - run.from), -run.line, run.down)) { why = Cause::Hand; }
+            if why == Cause::True { continue; }
+            let long = run.to - run.from;
+            let line = wander(&mut dice, long);
+            let place = |s: i32| if run.down { corner(run.line, s) } else { corner(s, run.line) };
+            let pins: Vec<i32> = (run.from..=run.to).filter(|s| fixed[place(*s)]).collect();
+            for s in run.from..=run.to {
+                let near = pins.iter().map(|p| (p - s).abs()).min().unwrap_or(EASE);
+                let k = ease(near, EASE) * (long + 1).min(6) / 6;
+                // Most in the middle of a stretch, and still a good deal at its ends.
+                let t = (s - run.from) * 256 / long.max(1);
+                let hump = 90 + 166 * (4 * t * (256 - t) / 256) / 256;
+                let [foot, belly, head] = match why {
+                    Cause::Thrust => [0, 18, 88],
+                    Cause::Earth => [88, 44, -30].map(|v| v * hump / 256),
+                    Cause::Water => [84, -10, 60].map(|v| v * hump / 256),
+                    _ => { let v = line[(s - run.from) as usize] * if room.is_none() { 60 } else { 100 } / 100; [v, v, v + 8] }
+                };
+                let c = &mut form.at[place(s)];
+                if c.why == Cause::Dug { continue; }
+                let axis = !run.down as usize;
+                for (to, v) in [(&mut c.foot, foot), (&mut c.belly, belly), (&mut c.head, head)] { to[axis] = (run.into * v * k / 256) as i8; }
+                if foot != 0 || belly != 0 || head != 0 { c.why = why; }
+            }
+        }
+        form.hang(f, &shut, &held);
+        let lips: Vec<(usize, [i8; 2])> = (0..n).filter(|&i| fixed[i] && form.at[i].foot != [0; 2] && form.at[i].why == Cause::True).map(|i| (i, form.at[i].foot)).collect();
+        for y in 0..=h { for x in 0..=w { form.keep(x, y, &shut, fixed[corner(x, y)]); } }
+        for (i, foot) in lips { form.at[i] = Corner { foot, why: Cause::Dug, ..Default::default() }; }
+        form
+    }
+
+    /// One corner of the grid.
+    pub fn corner(&self, x: i32, y: i32) -> Corner { if x < 0 || y < 0 || x > self.w || y > self.h { Corner::default() } else { self.at[(y * (self.w + 1) + x) as usize] } }
+    /// Where the way of a corner bends, in the height of the world: the highest ground about it, up to where the foot's offset
+    /// holds; the belly; and the lowest ceiling, from where the head's holds. A face is cut at these, so that every end of an
+    /// edge is one of the three and nobody works out anything in between.
+    pub fn knots(&self, x: i32, y: i32) -> [f32; 3] { if x < 0 || y < 0 || x > self.w || y > self.h { [0., 1., 2.5] } else { self.knots[(y * (self.w + 1) + x) as usize] } }
+    /// How far east and south a corner is at a height. Between two bends, for what was opened since.
+    pub fn offset(&self, x: i32, y: i32, z: f32) -> [i8; 2] {
+        let (c, [low, mid, high]) = (self.corner(x, y), self.knots(x, y));
+        let between = |a: [i8; 2], b: [i8; 2], from: f32, to: f32| { let t = ((z - from) / (to - from)).clamp(0., 1.); [0, 1].map(|k| (a[k] as f32 + (b[k] as f32 - a[k] as f32) * t).round() as i8) };
+        if z <= low { c.foot } else if z < mid { between(c.foot, c.belly, low, mid) } else if z < high { between(c.belly, c.head, mid, high) } else { c.head }
+    }
+    /// Less of it all, for looking at how much is enough. 0 to 1.
+    pub fn scaled(mut self, by: f32) -> Form {
+        for c in &mut self.at {
+            for v in [&mut c.foot, &mut c.belly, &mut c.head].into_iter().flatten() { *v = (*v as f32 * by).round() as i8; }
+            c.sag = (c.sag as f32 * by).round() as u8;
+        }
+        self
+    }
+
+    fn bends(&mut self, f: &Floor, shut: &impl Fn(i32, i32) -> bool) {
+        for y in 0..=self.h { for x in 0..=self.w {
+            let (mut low, mut high) = (f32::MIN, f32::MAX);
+            for (a, b) in [(x - 1, y - 1), (x, y - 1), (x - 1, y), (x, y)] {
+                if shut(a, b) { continue; }
+                let i = (b * f.w + a) as usize;
+                low = low.max(f.ground[i]);
+                high = high.min(f.ceil[i]);
+            }
+            if low > f32::MIN { let low = snap(low); let high = snap(high).max(low + BELLY + 0.5); self.knots[(y * (self.w + 1) + x) as usize] = [low, low + BELLY, high]; }
+        } }
+    }
+
+    /// Rock: at each height as far back as it happens to be. `keep` turns it the right way and holds it to its bounds.
+    fn dig(&mut self, i: usize, rock: usize) {
+        let roll = |k: u32| { let mut r = Rng::new((i as u32).wrapping_mul(0x9e37_79b1) ^ k.wrapping_mul(0xc2b2_ae35)); r.next(); r.int(0, 256) };
+        // In 254ths: from, and by how much more.
+        let far = [(0, 56), (36, 53), (0, 66)].map(|(from, more)| { let k = roll(more as u32 + from as u32 * 64); if rock == 3 { -(8 + 22 * k / 256) } else { from + more * k / 256 + if rock == 1 { 25 } else { 0 } } });
+        self.at[i] = Corner { foot: [far[0] as i8; 2], belly: [far[1] as i8; 2], head: [far[2] as i8; 2], sag: 0, why: Cause::Dug };
+        let [low, _, high] = self.knots[i];
+        self.knots[i][1] = snap(low + ((high - low) * 0.62).min(0.8 + 0.8 * roll(7) as f32 / 256.));
+    }
+
+    /// The roof sags most where it is furthest from anything that holds it up.
+    fn hang(&mut self, f: &Floor, shut: &impl Fn(i32, i32) -> bool, held: &[bool]) {
+        let (w, h) = (self.w + 1, self.h + 1);
+        let mut far = vec![i32::MAX; self.at.len()];
+        let mut queue = std::collections::VecDeque::new();
+        for y in 0..h { for x in 0..w {
+            let i = (y * w + x) as usize;
+            if held[i] || x == 0 || y == 0 || x == w - 1 || y == h - 1 || [(x - 1, y - 1), (x, y - 1), (x - 1, y), (x, y)].iter().any(|t| shut(t.0, t.1)) { far[i] = 0; queue.push_back((x, y)); }
+        } }
+        while let Some((x, y)) = queue.pop_front() {
+            let d = far[(y * w + x) as usize];
+            for (a, b) in [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)] {
+                if a < 0 || b < 0 || a >= w || b >= h { continue; }
+                let i = (b * w + a) as usize;
+                if far[i] == i32::MAX { far[i] = d + 1; queue.push_back((a, b)); }
+            }
+        }
+        let room = |x: i32, y: i32| f.room_at[(y * f.w + x) as usize];
+        let mut most = vec![0; f.rooms.len()];
+        for y in 0..self.h { for x in 0..self.w { if let Ok(r) = usize::try_from(room(x, y)) { most[r] = most[r].max(far[(y * w + x) as usize]); } } }
+        for y in 1..self.h { for x in 1..self.w {
+            let i = (y * w + x) as usize;
+            let Ok(r) = usize::try_from(room(x, y)) else { continue };
+            if far[i] == 0 || !matches!(self.rooms[r], Cause::Load | Cause::Thrust) { continue; }
+            let (d, top) = (far[i].min(most[r]), most[r].max(1));
+            // A bow: steep where it leaves the wall, flat in the middle. A narrow room has a short beam, which hardly bends.
+            let sag = SAG * (top * top - (top - d) * (top - d)) / (top * top) * top.min(4) / 4;
+            let free = [(x - 1, y - 1), (x, y - 1), (x - 1, y), (x, y)].iter().map(|t| { let i = (t.1 * f.w + t.0) as usize; f.ceil[i] - f.ground[i] - ROOM }).fold(f32::MAX, f32::min);
+            self.at[i].sag = sag.min((free * UNIT) as i32).max(0) as u8;
+            if self.at[i].sag > 0 { self.at[i].why = Cause::Load; }
+        } }
+    }
+
+    /// Within its bounds, whatever was asked for.
+    fn keep(&mut self, x: i32, y: i32, shut: &impl Fn(i32, i32) -> bool, fixed: bool) {
+        let i = (y * (self.w + 1) + x) as usize;
+        let [low, mid, high] = self.knots[i];
+        let c = &mut self.at[i];
+        if fixed { *c = Corner { sag: c.sag, why: if c.sag > 0 { c.why } else { Cause::True }, ..Default::default() }; return; }
+        let round = [(x - 1, y - 1), (x, y - 1), (x - 1, y), (x, y)].map(|t| shut(t.0, t.1));
+        let rock = round.iter().filter(|s| **s).count();
+        let axis = [round[0] as i32 + round[2] as i32 - round[1] as i32 - round[3] as i32, round[0] as i32 + round[1] as i32 - round[2] as i32 - round[3] as i32];
+        for (k, side) in axis.into_iter().enumerate() {
+            // Which way the rock is; nowhere, and it stays.
+            let into = -side.signum();
+            // Rock says only how far; which way is worked out here. In its corners it may be filled as far as nobody's feet can get.
+            if c.why == Cause::Dug { for v in [&mut c.foot[k], &mut c.belly[k], &mut c.head[k]] { *v = (*v as i32 * into) as i8; } }
+            let (back, out) = match rock { 0 | 4 => (0, [0, 0]), 3 if c.why == Cause::Dug => (BACK[0], [OUT[1]; 2]), 1 => (BACK[1], [0, 0]), _ => (BACK[0], OUT) };
+            let hold = |v: i8, out: i32| if into == 0 { 0 } else { ((v as i32 * into).clamp(-out, back) * into) as i8 };
+            (c.foot[k], c.belly[k], c.head[k]) = (hold(c.foot[k], out[0]), hold(c.belly[k], out[0]), hold(c.head[k], out[1]));
+            // Where heads are, between the belly and the top, it may not come out as far as it may above them.
+            let (belly, head) = (c.belly[k] as f32 * into as f32, c.head[k] as f32 * into as f32);
+            let t = (low + HEADS - mid) / (high - mid);
+            if c.why == Cause::Dug { continue; }
+            if t < 1. && belly + (head - belly) * t < -out[0] as f32 { c.head[k] = ((belly + (-out[0] as f32 - belly) / t).ceil() as i32 * into) as i8; }
+            else if t >= 1. { c.head[k] = hold(c.head[k], out[0]); }
+        }
+        if c.foot == [0; 2] && c.belly == [0; 2] && c.head == [0; 2] && c.sag == 0 { c.why = Cause::True; }
+    }
+}
+
+/// What ails a room, out of what is known about it. `behind`: the most closed ground there is at the back of a long wall of it.
+fn ails(f: &Floor, r: usize, behind: i32, rng: &mut Rng) -> Cause {
+    let (m, site) = (&f.rooms[r], f.site(r));
+    // Whatever it comes to, every room takes as many rolls.
+    let (luck, pick) = (rng.unit(), rng.next());
+    if matches!(m.kind, RoomKind::Shrine | RoomKind::Vault | RoomKind::Arena) || matches!(site.purpose, Purpose::Chapel | Purpose::Throne) || site.shape == Shape::Cave || luck < TRUE { return Cause::True; }
+    let tiles = || (m.y..m.y + m.h).flat_map(|y| (m.x..m.x + m.w).map(move |x| (y * f.w + x) as usize)).filter(|&i| f.room_at[i] == r as i16);
+    if tiles().filter(|&i| f.tiles[i] == Tile::Water).count() > 3 { return Cause::Water; }
+    let short = m.w.min(m.h);
+    let mut can = vec![Cause::Hand];
+    if behind >= 3 { can.push(Cause::Earth); }
+    if short >= 7 && !f.things.iter().any(|t| t.room == r && holds_roof(t.kind)) { can.extend([Cause::Load, Cause::Thrust]); }
+    if m.biome == Biome::Cistern { can.push(Cause::Water); }
+    can[pick as usize % can.len()]
+}
+
+/// Every stretch of wall there is, in a fixed order.
+fn runs(f: &Floor, shut: &impl Fn(i32, i32) -> bool) -> Vec<Run> {
+    let mut all = vec![];
+    for down in [true, false] {
+        let (lines, long) = if down { (f.w, f.h) } else { (f.h, f.w) };
+        for line in 0..=lines {
+            // Between the tiles before and after the line, beside the edge from corner `s` to the next.
+            let side = |s: i32| { let (a, b) = if down { ((line - 1, s), (line, s)) } else { ((s, line - 1), (s, line)) }; match (shut(a.0, a.1), shut(b.0, b.1)) { (true, false) => (-1, b), (false, true) => (1, a), _ => (0, a) } };
+            let mut s = 0;
+            while s < long {
+                let (into, _) = side(s);
+                let from = s;
+                s += 1;
+                if into == 0 { continue; }
+                while s < long && side(s).0 == into { s += 1; }
+                let (x, y) = side((from + s) / 2).1;
+                all.push(Run { line, from, to: s, down, into, room: f.room_at[(y * f.w + x) as usize] });
+            }
+        }
+    }
+    all
+}
+
+/// Where the ground of a cave breaks off between four open tiles, how far its edge is from the corner: along a straight one to
+/// either side, and at a turn always towards whichever side there is one tile of, so that a stair of tiles becomes a slant.
+/// Feet go by the tile, so it is never far.
+fn lip(g: [f32; 4], dice: &mut Rng) -> [i8; 2] {
+    let (lo, hi) = g.iter().fold((f32::MAX, f32::MIN), |(a, b), g| (a.min(*g), b.max(*g)));
+    if hi - lo <= LIP { return [0; 2]; }
+    let up = g.map(|h| h > (lo + hi) / 2.);
+    let n = up.iter().filter(|u| **u).count();
+    let far = if n == 2 { dice.int(-56, 56) } else { dice.int(41, 76) };
+    let to = (0..4).filter(|&k| up[k] == (n != 3)).fold([0, 0], |t, k| [t[0] + (k as i32 & 1) * 2 - 1, t[1] + (k as i32 >> 1) * 2 - 1]);
+    to.map(|t| (t.signum() * far) as i8)
+}
+
+/// A line drawn by eye: it goes off slowly, is noticed, and brought back.
+fn wander(dice: &mut Rng, long: i32) -> Vec<i32> {
+    const STEP: i32 = 5;
+    let marks: Vec<i32> = (0..long / STEP + 3).map(|k| if k % 2 == 0 { dice.int(0, 16) } else { dice.int(44, 80) }).collect();
+    let phase = dice.int(0, STEP * 2 - 1).min(STEP);
+    (0..=long).map(|s| { let s = s + phase; let (k, t) = ((s / STEP) as usize, ease(s % STEP, STEP)); marks[k] + (marks[k + 1] - marks[k]) * t / 256 }).collect()
+}
