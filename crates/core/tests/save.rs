@@ -284,6 +284,57 @@ fn nothing_is_forgotten() {
         for k in 0..240 { w.player.lives = 90; w.step(&Input { mx: a.cos() * 0.5, my: a.sin() * 0.5, attack: k % 40 == 20, aim: Some(a), ..Default::default() }); }
         on(&format!("a secret: {what}"), w, &|_| true);
     }
+    // Empty places on the belt, something owed, and lives lost to somebody with a name of his own.
+    let mut w = World::lab(5);
+    let p = &mut w.player;
+    (p.items, p.gaps, p.owed, p.lives) = (vec![Item::Bomb, Item::Snare], 0b101, 2, 9);
+    w.fate.losses.push(fate::Loss { by: format!("a rat, the {}th", 7).into(), depth: 1, cycle: 0, at: 3.5, lives: 1, iron: false, behind: true, past: false, stood: Some(Stuff::Oil) });
+    w.fate.tried = 5;
+    on("places on the belt, and a loss", w, &|w| w.player.at(0).is_none() && w.player.at(3) == Some(Item::Snare) && w.fate.losses.len() == 1);
+    // A coffer beaten on, with things in it.
+    let mut w = World::lab(1);
+    w.mobs.clear();
+    w.floor.things.iter_mut().filter(|t| (t.x - 9.5).hypot(t.y - 5.5) < 2.5).for_each(|t| t.gone = true);
+    w.lab_coffer(hoard::Whose::Thief, vec![secrets::What::Gem, secrets::What::Item(1), secrets::What::Word], 9.5, 5.5);
+    (w.player.x, w.player.y) = (9.5, 6.6);
+    for k in 0..70 { w.player.lives = 9; w.step(&Input { attack: k % 60 == 5, aim: Some(-std::f32::consts::FRAC_PI_2), pitch: -0.7, ..Default::default() }); }
+    on("a coffer that is beaten on", w, &|w| w.hoard.len() == 1 && w.props.iter().any(|p| p.thing == w.hoard[0].thing));
+    // Part of a roof is down, the rest groans, and more is on its way.
+    let mut w = World::lab(5);
+    w.mobs.clear();
+    w.step(&Input::default());
+    let v = [(6.5, 5.5), (12.5, 5.5), (6.5, 9.5), (12.5, 9.5)].map(|p| w.lab_pillar(p.0, p.1));
+    (w.player.x, w.player.y) = (3.5, 11.5);
+    let wait = |w: &mut World, n: u32, till: &dyn Fn(&World) -> bool| for _ in 0..n { if till(w) { break; } w.player.lives = 9; w.step(&Input::default()); };
+    w.lab_give(v[0]);
+    wait(&mut w, 600, &|w| !w.building.fallen.is_empty());
+    on("a roof with a hole in it", w.clone(), &|w| !w.building.fallen.is_empty() && w.building.frames.iter().any(|f| !f.still));
+    wait(&mut w, 300, &|_| false);
+    w.lab_give(v[1]);
+    wait(&mut w, 600, &|w| !w.building.falls.is_empty());
+    on("a roof coming down", w, &|w| !w.building.falls.is_empty());
+    // A bell that has been struck.
+    let (mut w, at) = World::lab_secret(3, "Bell");
+    for t in &mut w.floor.things { if t.kind != ThingKind::Wonder && (t.x - at.0).hypot(t.y - at.1) < 3. { t.gone = true; } }
+    let p = &mut w.player;
+    (p.x, p.y, p.face) = (at.0, at.1 + 1.2, -std::f32::consts::FRAC_PI_2);
+    for k in 0..60 { let a = w.player.face; w.player.lives = 9; w.step(&Input { attack: k == 0, aim: Some(a), ..Default::default() }); }
+    on("a bell that has been struck", w, &|w| w.wonder.as_ref().is_some_and(|m| m.rung == 1));
+    // Rain on a wood that burns.
+    let mut w = World::lab_glade(3, sky::Weather { hour: 15., cloud: 1., rain: 1., wind: 5., warm: 12., ..Default::default() });
+    w.lab_light(w.player.x + 3., w.player.y);
+    for k in 0..200 { w.player.lives = 9; w.step(&about(k)); }
+    on("a glade in the rain", w, &|w| w.sky.on && w.sky.soaked > 0. && !w.pools.cells.is_empty() && w.green.tufts.iter().any(|t| t.high > 0. && t.worn > 0.));
+    // What a creature has on its mind.
+    use life::{drives, herd, senses};
+    let mut w = World::lab(5);
+    w.mobs.clear();
+    let id = w.lab_beast(MobKind::Rat, 9.5, 5.5);
+    let m = w.mobs.iter_mut().find(|m| m.id == id).unwrap();
+    (m.soul.hungry, m.soul.aim, m.soul.home, m.soul.with) = (0.7, drives::Aim::Gather, Some((8.5, 4.5)), Some(id));
+    m.soul.mark = Some(senses::Mark { x: 7.5, y: 5.5, at: 1., by: senses::Sense::Nose, of: senses::Of::Cry(herd::Word::Food), id: 3, sure: 0.4 });
+    w.life.cries.push(herd::Cry { x: 7.5, y: 5.5, by: id, kind: MobKind::Rat, word: herd::Word::Food, about: Some((8., 6.)), r: 6. });
+    on("a rat with something on its mind", w, &|w| w.mobs.iter().any(|m| m.soul.mark.is_some()) && w.life.cries.len() == 1);
     println!("{done} set-ups");
     assert!(wrong.is_empty(), "these do not stand as they say: {wrong:?}");
 }
@@ -355,6 +406,8 @@ fn a_damaged_save_is_no_save() {
 /// Whoever writes his own save, with the right sum under it, gets a world that can be played or none.
 #[test]
 fn a_forged_save_does_no_harm() {
+    // Places that nothing was taken from, or further on than there are any.
+    for gaps in [1 << 31, 0b100, u32::MAX] { let mut w = World::new(3, Delver::ALL[0]); (w.player.items, w.player.gaps) = (vec![Item::Bomb], gaps); assert!(World::save_unpack(&w.save_pack()).0.is_none(), "{gaps:b}"); }
     let threads: Vec<_> = (0..4u32).map(|t| std::thread::spawn(move || {
         let w = match t { 0 => a_run(5, 60.), 1 => { let mut w = World::lab(7); w.lab_guard(9.5, 5.5, true); for _ in 0..5 { w.step(&Input::default()); } w }, 2 => World::lab_kind(2, RoomKind::Memory), _ => { let mut w = World::new(3, Delver::ALL[1]); w.phase = Phase::Crossroads; w.face_crown(); for n in 0..600 { w.step(&about(n)); } w } };
         let packed = w.save_pack();
@@ -424,8 +477,13 @@ fn a_floor_begun_again_gives_nothing_back() {
     (w.player.charges, w.player.oil) = (12, 100.);
     let r = World::resume(&w.checkpoint_now()).unwrap();
     assert_eq!((r.player.lives, r.player.charges, r.player.oil), (3, 6, 80.));
+    // What is left of the belt stays in its places, whatever was used from in front of it.
+    let mut w = World::resume(&with(w.checkpoint().to_string(), "items", "0,1,2")).unwrap();
+    (w.player.items, w.player.gaps) = (vec![Item::ALL[1], Item::ALL[2]], 0b1);
+    let p = World::resume(&w.checkpoint_now()).unwrap().player;
+    assert_eq!([0, 1, 2].map(|k| p.at(k)), [None, Some(Item::ALL[1]), Some(Item::ALL[2])]);
     for bad in ["left_lives=0", "left_lives=-4"] { assert!(World::resume(&format!("{} {bad}", w.checkpoint())).is_none(), "{bad}"); }
-    for odd in ["left_lives=x", "left_oil=NaN", "left_items=99,,7000", "left_store=Iron,Mud:3,Gold:-1", "left_dull=a,NaN,9"] { World::resume(&format!("{} {odd}", w.checkpoint())).expect(odd).audit().unwrap(); }
+    for odd in ["left_lives=x", "left_oil=NaN", "left_items=99,,7000", "left_store=Iron,Mud:3,Gold:-1", "left_dull=a,NaN,9", "gaps=4294967295", "left_items=1 left_gaps=4294967295"] { World::resume(&format!("{} {odd}", w.checkpoint())).expect(odd).audit().unwrap(); }
 }
 
 /// A run saved by the build before last, whose world had another shape and whose floors were drawn otherwise.

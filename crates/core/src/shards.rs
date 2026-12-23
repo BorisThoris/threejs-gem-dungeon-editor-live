@@ -31,7 +31,7 @@ pub struct Shard {
     kin: u32, /// It is about to break, from here: so much is broken in a step and no more, and the rest waits its turn.
     due: Option<V>, pub of: Stuff,
 }
-crate::pack::pack!(Shard { mass, base, turn, ease, hull, lo, hi, cuts, reach, hinge, rooted, still, worn, leant, struck, kin, due, of });
+crate::pack::pack!(Shard { mass, base, turn, ease, hull, lo, hi, cuts, reach, hinge, rooted, still, worn, leant, struck, yours, kin, due, of });
 /// A tree with the last of its trunk under it: it turns about that, slowly at first.
 #[derive(Clone, Copy)]
 struct Hinge { at: V, axis: V, far: f32, lean: f32, v: f32 }

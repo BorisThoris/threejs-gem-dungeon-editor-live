@@ -25,6 +25,7 @@ pub struct Bay {
     over: f32,
     pub gone: bool,
 }
+crate::pack::pack!(Bay { tile, near, joint, hangs, may, shaken, over, gone });
 impl Bay {
     /// How much of what it bears is asked of it. Over 1 it is going.
     pub fn share(&self) -> f32 { if self.gone { 0. } else { self.hangs / self.may + self.shaken } }
@@ -35,11 +36,17 @@ pub struct Post { pub thing: usize, bay: usize, /// How much of its narrowest pl
     left: f32, asked: f32, /// What it bore then.
     bore: f32, /// How far gone it is from being asked too much.
     pub worn: f32 }
+crate::pack::pack!(Post { thing, bay, left, asked, bore, worn });
 #[derive(Clone, Debug, Default)]
 pub struct Frame { pub room: i16, pub bays: Vec<Bay>, pub posts: Vec<Post>, /// Nothing in it moves any more.
     pub still: bool }
+crate::pack::pack!(Frame { room, bays, posts, still });
 
 impl Frame {
+    pub(crate) fn sane(&self, tiles: usize, things: usize) -> bool {
+        let n = self.bays.len();
+        self.bays.iter().all(|b| b.tile < tiles && b.near.iter().all(|k| *k == NONE || (*k as usize) < n)) && self.posts.iter().all(|p| p.thing < things && p.bay < n)
+    }
     /// The roof of a room as it was made: with everything there that is there now.
     pub(crate) fn of(f: &Floor, rests: &[Rest], fallen: &[usize], room: i16) -> Frame {
         let w = f.w as usize;

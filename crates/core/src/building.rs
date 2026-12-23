@@ -31,7 +31,7 @@ crate::pack::pack!(Weak { x, y, room, ground, left });
 #[derive(Clone, Copy, Debug)]
 pub struct Fall { pub thing: usize, pub x: f32, pub y: f32, pub at: f32, pub load: Load, /// It has let go, and is in the air.
     pub loose: bool }
-crate::pack::pack!(Fall { thing, x, y, at, load });
+crate::pack::pack!(Fall { thing, x, y, at, load, loose });
 
 #[derive(Default, Clone)]
 pub struct Building {
@@ -43,9 +43,8 @@ pub struct Building {
     pub rests: Vec<Rest>, /// The roofs somebody has touched, and the tiles that have none any more: see `frame`.
     pub frames: Vec<crate::frame::Frame>, pub fallen: Vec<usize>, pub crashed: f32,
 }
-// `rev` is for whoever draws them, and begins again.
 // Both are for whoever draws them, and begin again, as the `rev` of every body does.
-crate::pack::pack_on!(Building on floor { marked, weak, falls, next, rests } with { leaves } anew { rev: 0, leaf_rev: 0 });
+crate::pack::pack_on!(Building on floor { marked, weak, falls, next, rests, frames, fallen, crashed } with { leaves } anew { rev: 0, leaf_rev: 0 });
 impl Building {
     pub(crate) fn of(f: &Floor, rev: u32) -> Building { Building { marked: vec![], weak: if f.is_land() { f.cracked() } else { weak_spots(f) }, falls: vec![], leaves: vec![], rev: rev + 1, next: 0, leaf_rev: 0, rests: rests(f), frames: vec![], fallen: vec![], crashed: 0. } }
     pub(crate) fn sane(&self) -> bool { self.next < MARKED_MAX }

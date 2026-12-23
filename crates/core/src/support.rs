@@ -18,7 +18,7 @@ pub enum Load { Roof, /// One of the floor's things.
     Hangs(usize), /// The floor itself, on this tile.
     Boards(usize), /// The roof over this tile: it rests on nothing in the list, but on all of its `frame`.
     Bay(usize) }
-crate::pack::pack_enum!(Load { Roof, Hangs(n), Boards(n) });
+crate::pack::pack_enum!(Load { Roof, Hangs(n), Boards(n), Bay(n) });
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum On { Thing(usize), /// A tile of wall, and what it has still to take before it lets go.
     Wall(usize, f32) }

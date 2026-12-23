@@ -176,7 +176,8 @@ impl World {
         let b = &self.building;
         yes(b.marked.len() <= crate::tuning::building::MARKED_MAX && b.marked.iter().all(|m| tile(m.x, m.y) && m.chips.len() <= crate::tuning::building::CHIPS_MAX && m.chips.iter().all(|c| c.side < 4)))?;
         yes(b.weak.iter().all(|k| k.x > 0 && k.y > 0 && k.x < w - 1 && k.y < h - 1 && room(k.room as i32)) && b.falls.iter().all(|k| k.thing < things && on(k.x, k.y)) && b.leaves.iter().all(|l| !l.body.skin.is_empty()))?;
-        yes(b.sane() && b.rests.iter().map(|r| r.load).chain(b.falls.iter().map(|k| k.load)).all(|l| match l { Load::Roof => true, Load::Hangs(t) => t < things, Load::Boards(t) => t < n }) && b.rests.iter().all(|r| match r.on { On::Thing(t) => t < things, On::Wall(t, _) => t < n }))?;
+        yes(b.sane() && b.rests.iter().map(|r| r.load).chain(b.falls.iter().map(|k| k.load)).all(|l| match l { Load::Roof => true, Load::Hangs(t) => t < things, Load::Boards(t) | Load::Bay(t) => t < n }) && b.rests.iter().all(|r| match r.on { On::Thing(t) => t < things, On::Wall(t, _) => t < n }))?;
+        yes(b.frames.iter().all(|k| room(k.room as i32) && k.sane(n, things)) && b.fallen.iter().all(|t| *t < n))?;
         let (cell, hid) = (|c: &(i32, i32)| c.0 > 0 && c.1 > 0 && c.0 < w - 1 && c.1 < h - 1, &self.secrets);
         yes(hid.hollows.iter().all(|h| cell(&h.seam) && h.out.0.abs() + h.out.1.abs() == 1 && h.room < rooms && !h.cells.is_empty() && h.cells.iter().all(cell)))?;
         yes(hid.stowed.iter().all(|s| s.thing < things) && hid.seams.iter().all(|s| s.thing < things) && hid.frozen.iter().all(|z| on(z.at.0, z.at.1) && z.room < rooms))?;
@@ -184,7 +185,7 @@ impl World {
         yes(self.stores.iter().all(|t| t.gate < things) && self.tread.prints.iter().all(|t| on(t.x, t.y)) && self.smoke.thick.len() == n)?;
         yes((self.traces.w, self.traces.h) == (w * CELLS, h * CELLS))?;
         let doors = f.doors.len();
-        yes(self.hoard.iter().all(|c| c.thing < things && f.things[c.thing].kind == ThingKind::Coffer) && s.sprung.iter().all(|t| *t < things) && self.fate.sane(doors))?;
+        yes(self.hoard.iter().all(|c| c.thing < things && f.things[c.thing].kind == crate::map::ThingKind::Coffer) && s.sprung.iter().all(|t| *t < things) && self.fate.sane(doors))?;
         yes(self.wonder.as_ref().is_none_or(|m| m.room < rooms && on(m.at.0, m.at.1) && m.lights.iter().all(|l| on(l.0, l.1))))?;
         yes([0, n].contains(&self.green.tufts.len()) && self.sky.sane(n, n * (CELLS * CELLS) as usize))?;
         yes(s.rife.sane(rooms, doors) && s.felled.iter().all(|p| p.0 < things && on(p.1.0, p.1.1)) && s.gaps.iter().all(|k| cell(&(k.x, k.y)) && room(k.room as i32)) && s.iced.iter().all(|d| d.0 < doors) && s.drawn.iter().all(|t| *t < things))?;

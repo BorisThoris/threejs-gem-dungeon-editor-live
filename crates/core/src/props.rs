@@ -16,7 +16,7 @@ pub struct Prop { /// Its place in `floor.things`.
     pub sunk: f32, rests: f32, speed: f32, /// How much of what it bears was asked of it when it was last cut.
     pub strain: f32, /// Let into the floor: it neither stands nor falls.
     laid: bool }
-crate::pack::pack_on!(Prop on floor { thing, holds, left, hole, sunk, rests, speed, laid } body { body: stood(floor, thing) });
+crate::pack::pack_on!(Prop on floor { thing, holds, left, hole, sunk, rests, speed, strain, laid } body { body: stood(floor, thing) });
 fn stood(f: &Floor, thing: &usize) -> Option<Figure> { f.things.get(*thing).and_then(stance).map(|s| s.0) }
 impl Prop {
     pub(crate) fn new(thing: usize, f: Figure, holds: Option<Stuff>) -> Prop { Prop { thing, body: Body::of(f, true, 0), holds, left: if holds.is_some() { BARREL_HOLDS } else { 0. }, hole: (0., 0.), sunk: 0., rests: 0., speed: 0., strain: 0., laid: crate::traps::laid(f) } }

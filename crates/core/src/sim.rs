@@ -69,7 +69,7 @@ crate::pack::pack!(Hidden {
     rng, walk, thru, shun, deaf, dirty, rev, to_player, to_target, to_lure, to_nest, player_key, target_key, noises, stride, loud_at, struck, still, lamp_for,
     wards, warden, bought, heat_band, lab, books_used, draft_at, next_id, plate_under, door_shut_at, beat_t, same_side, lure_key, nest_rev, lore_seed, checkpoint,
     pitch, swing_tilt, stolen, pulled, told_husk, edge, told_dull, coming, pieces, doused, sparks, hiss_at, frost_at, beat, sink, to_errand, errand_key,
-    caps, rot, glows, bitten, wild, rife, felled, stumps, salvaging, owing, gaps, iced, drawn, wants, sprung, rained,
+    caps, rot, glows, bitten, wild, rife, felled, stumps, salvaging, owing, gaps, iced, drawn, wants, sprung, rained, buried,
 } anew {
     // Filled for each noise before anybody asks it. `World::save_again` gives it its size.
     ear: Field::default(),
