@@ -9,7 +9,8 @@ struct Mid { @builtin(position) clip: vec4f, @location(0) @interpolate(flat, eit
 struct Surface { @location(0) color: vec4f, @location(1) shape: vec4f }
 
 // Every figure's slots (place, part, normal, gloss, colour, glow); where each part is this frame, three rows of a matrix;
-// four texels for each thing drawn, after a first four that say how many there are; and the skins of touched bodies.
+// four texels for each thing drawn, after a first four that say how many there are; and the skins of touched bodies, as
+// `state.rs` has them.
 @group(2) @binding(0) var slots: texture_2d<u32>;
 @group(2) @binding(1) var bones: texture_2d<f32>;
 @group(2) @binding(2) var heads: texture_2d<u32>;
@@ -112,10 +113,16 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
     var rgb = vec3f(f32(s.w & 255u), f32((s.w >> 8u) & 255u), f32((s.w >> 16u) & 255u)) / 255.0;
     var glow = f32(s.w >> 24u) / 255.0;
     var heat = 0u;
+    var gloss = (s.z >> 24u) & 15u;
+    var holds = false;
     if (h0.w != 0xffffffffu) {
-        let q = textureLoad(skins, texel(h0.w + j), 0).x;
+        let both = textureLoad(skins, texel(h0.w + j), 0).xy;
+        let q = both.x;
         if ((q >> 31u) == 0u) { return o; }
         rgb = vec3f(f32(q & 255u), f32((q >> 8u) & 255u), f32((q >> 16u) & 255u)) / 255.0;
+        gloss = both.y & 15u;
+        glow = f32((both.y >> 4u) & 255u) / 255.0;
+        holds = ((both.y >> 12u) & 1u) != 0u;
         heat = ((q >> 24u) & 127u) * 2u;
         let h = shines(rgb, f32(heat));
         rgb = h.rgb;
@@ -195,14 +202,17 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
         // What is held sits right against the lantern: darker stuff, and only the flame itself shining, or it all burns to white.
         rgb *= 0.55;
         glow = select(glow * 0.3, glow * 0.55, glow > 0.8);
-        // Iron that has been through fire: gloss 7 is iron, and nothing else is.
-        if (((s.z >> 24u) & 15u) == 7u) { let h = shines(rgb, bitcast<f32>(h3.y)); rgb = h.rgb; glow = max(glow, h.glow * 0.6); }
+        // What in it holds warmth, and has been through fire.
+        if (holds) { let h = shines(rgb, bitcast<f32>(h3.y)); rgb = h.rgb; glow = max(glow, h.glow * 0.6); }
     }
-    // Wet through: darker, and it shines; so do the last of it, low down, where it runs to.
+    // Sick with poison: some of its grains show violet. Of what grows those bits say how slim a trunk is.
+    let sick = select(f32((flags >> 4u) & 15u) / 15.0, 0.0, sways > 0.0);
+    if (hash(vec2f(f32(j), 7.0)) < sick * 0.7) { rgb = mix(rgb, vec3f(116.0, 52.0, 150.0) / 255.0, 0.65); }
+    // Wet through: darker, and it shines. It dries from the top, and the last of it is low down, where it runs to.
     let wet = f32((flags >> 8u) & 255u) / 255.0;
-    var gloss = (s.z >> 24u) & 15u;
     if (wet > 0.0 && burn == 0u) {
-        let k = clamp(wet * 1.6 - 0.5 * hash(vec2f(f32(j), 3.0)), 0.0, 1.0);
+        let high = (p.z - bitcast<f32>(h3.w)) / bitcast<f32>(h3.y);
+        let k = clamp((wet * 1.7 - high) * 3.0 - 0.5 * hash(vec2f(f32(j), 3.0)), 0.0, 1.0);
         rgb *= 1.0 - 0.38 * k; gloss = max(gloss, u32(9.0 * k));
     }
     if (((s.z >> 28u) & 1u) != 0u) {
@@ -220,7 +230,7 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
     // A leaf is no piece of a surface that has to stay closed where it tilts away.
     let lean = min(1.18 / max(abs(dot(n, normalize(p - g.eye.xyz))), 0.5), 1.7);
     // From afar a trunk keeps more of its grains than its leaves do, and each is less wide.
-    let stem = select(1.0, 1.0 - f32((flags >> 4u) & 15u) / 30.0, !thin && ((s.y >> 16u) & 0x7fffu) == 0u);
+    let stem = select(1.0, 1.0 - f32((flags >> 4u) & 15u) / 30.0, sways > 0.0 && !thin && ((s.y >> 16u) & 0x7fffu) == 0u);
     // A leaf or a twig that hangs before the eye does not fill it: it dwindles as it comes near, and one looks past it.
     if (thin && (flags & 4u) == 0u) {
         let near = smoothstep(0.4, 1.0, distance(p, g.eye.xyz));

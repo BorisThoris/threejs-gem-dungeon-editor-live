@@ -99,7 +99,7 @@ fn a_fire_at_its_foot_leaves_a_scar_and_goes_out() {
     let p = w.prop(i).unwrap();
     let all = plan(Figure::ElderBroad).slots.iter().filter(|s| s.stuff == Stuff::Wood).count();
     println!("{} of {all} wood left, {} alight", wood(&w), p.body.hot);
-    assert!(p.body.skin.iter().filter(|s| s.held && s.rgb == [26, 22, 22]).count() > 60, "a scar");
+    assert!((0..p.body.skin.len()).filter(|k| p.body.skin[*k].held && p.body.stain(*k).char > 200).count() > 60, "a scar");
     assert!(p.body.hot == 0 && wood(&w) > all * 8 / 10);
 }
 

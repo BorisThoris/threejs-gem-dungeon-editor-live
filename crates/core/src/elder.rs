@@ -194,16 +194,16 @@ impl World {
         let pl = plan(figure(t));
         let mut lit = vec![];
         if !under.is_empty() { elder_spots(t, |k, q| if q.2 < LICKS && under.contains(&(q.0.floor() as i32, q.1.floor() as i32)) { lit.push(k); }); }
-        for k in lit { let s = p.body.skin[k]; if s.held && s.heat <= ALIGHT && s.stuff.row().tinder > 0. && s.rgb != CHAR && self.rng().chance(TAKES * s.stuff.row().tinder) { p.body.light(k); } }
+        for k in lit { let s = p.body.skin[k]; if s.held && s.heat <= ALIGHT && s.stuff.row().tinder > 0. && !burnt(&p.body, k) && self.rng().chance(TAKES * s.stuff.row().tinder) { p.body.light(k); } }
         let rain = if self.sky.on { self.sky.rain } else { 0. };
         let burning: Vec<usize> = (0..p.body.skin.len()).filter(|k| p.body.skin[*k].held && p.body.skin[*k].heat > ALIGHT).collect();
         for k in burning {
             for j in pl.near[k] {
-                let Some(o) = p.body.skin.get(j as usize).filter(|o| o.held && o.heat <= ALIGHT && o.rgb != CHAR) else { continue };
+                let Some(o) = p.body.skin.get(j as usize).filter(|o| o.held && o.heat <= ALIGHT && !burnt(&p.body, j as usize)) else { continue };
                 if self.rng().chance(o.stuff.row().tinder * dry(o.stuff, o.heat) * CATCHES) { p.body.light(j as usize); }
             }
-            if self.rng().chance(rain) { p.body.chars(k, None); }
-            else if self.rng().chance(ENDS) { if p.body.skin[k].stuff == Stuff::Wood && !self.rng().chance(EATEN) { p.body.chars(k, Some(CHAR)); } else { p.body.drop(&pl.slots[k], k); } }
+            if self.rng().chance(rain) { p.body.chars(k, false); }
+            else if self.rng().chance(ENDS) { if p.body.skin[k].stuff == Stuff::Wood && !self.rng().chance(EATEN) { p.body.chars(k, true); } else { p.body.drop(&pl.slots[k], k); } }
         }
     }
     /// What a strike heated and did not light grows cold, and is as wet as it was.
@@ -239,4 +239,4 @@ impl World {
     }
 }
 /// Burnt wood, which does not burn twice.
-const CHAR: [u8; 3] = [26, 22, 22];
+fn burnt(b: &crate::ether::Body, k: usize) -> bool { b.stain(k).char > 200 }

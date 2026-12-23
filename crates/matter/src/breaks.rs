@@ -56,6 +56,10 @@ impl Stuff {
             Stuff::Slag => const { &row(2., 2., 1., 1., Gives) },
             Stuff::Water | Stuff::Blood | Stuff::Oil | Stuff::Bile => const { &row(0.4, 1., 1., 1., Gives) },
             Stuff::Tallow => const { &row(0.4, 20., 8., 0.1, Gives) },
+            Stuff::Venom | Stuff::Balm | Stuff::Void => const { &row(0.4, 1., 1., 1., Gives) },
+            Stuff::Damp => const { &row(0.15, 1., 1., 1., Gives) },
+            Stuff::Wilful => const { &row(3., 4000., 4000., 0.3, Rings) },
+            Stuff::Lode => const { &row(2., 1200., 27., 0.8, Blocks) },
             Stuff::Leaf => const { &row(0.04, 6., 20., 0.2, Gives) },
             Stuff::Glimmer => const { &row(0.1, 20., 20., 0.2, Gives) },
         }
