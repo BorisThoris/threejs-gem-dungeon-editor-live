@@ -60,8 +60,12 @@ fn held(g: &[u16], x: i32, y: i32, z: i32) -> bool {
 fn column(g: &[u16], load: u8, x: usize, y: usize, to: V3) -> [[u8; 4]; 2] {
     let mut out = [[0u8; 4]; 2];
     let (x, y) = (x as i32, y as i32);
+    // One with nothing at all beside it is too thin to be seen: it would hang there like a ball.
+    let n = ACROSS as i32 - 1;
+    if [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().all(|(a, b)| g[((y + b) & n) as usize * ACROSS + ((x + a) & n) as usize] == 0) { return out; }
     for z in (0..LAYERS as i32).filter(|z| held(g, x, y, *z)) {
-        let t = 1 + ((tone(g, (x, y, z), to) - load as f32 / 255. * (0.3 - 0.02 * z as f32)).max(0.) * 14. + 0.5) as u8;
+        // Kept as its root: an eye tells the dark ones apart better than the light.
+        let t = 1 + ((tone(g, (x, y, z), to) * (1. - load as f32 / 255. * (0.6 - 0.04 * z as f32))).sqrt() * 14. + 0.5) as u8;
         let (half, k) = (z as usize / 7, z as usize % 7);
         out[half][k / 2] |= t << (k % 2 * 4);
     }
@@ -84,7 +88,7 @@ fn tone(g: &[u16], (x, y, z): (i32, i32, i32), to: V3) -> f32 {
     if !held(g, x, y, z - 1) {
         let n = ACROSS as i32 - 1;
         let thick = (0..9).map(|k| g[((y + k / 3 - 1) & n) as usize * ACROSS + ((x + k % 3 - 1) & n) as usize].count_ones()).sum::<u32>() as f32 / 9.;
-        return (0.56 - 0.055 * thick + 0.2 * faces.max(0.)).clamp(0., 1.);
+        return (0.6 * (-0.16 * thick).exp() + 0.2 * faces.max(0.)).clamp(0., 1.);
     }
     (0.68 + 0.4 * faces + 0.08 * out[2] / l - 0.06 * deep - 0.07 * over).clamp(0., 1.)
 }
