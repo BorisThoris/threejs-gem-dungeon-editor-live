@@ -21,7 +21,7 @@ const COLD: [u8; 3] = [190, 130, 255];
 const WORN: [u8; 3] = [90, 150, 255];
 const BARE: [u8; 3] = [255, 130, 80];
 /// What the lens is not about.
-const PLAIN: [u8; 3] = [74, 74, 84];
+pub const PLAIN: [u8; 3] = [74, 74, 84];
 const CHARGED: [u8; 3] = [255, 236, 60];
 /// Whose: its own, taken in since it was made, the player's, on its way to somebody, the Warden's, the lantern's.
 const OWN: [u8; 3] = [90, 200, 110];
@@ -32,7 +32,7 @@ const IRONS: [u8; 3] = [255, 60, 40];
 const PINNED: [u8; 3] = [255, 255, 180];
 
 /// 0 blue and cold, through green and yellow, 1 red.
-fn ramp(k: f32) -> [u8; 3] {
+pub fn ramp(k: f32) -> [u8; 3] {
     const STOPS: [[f32; 3]; 5] = [[36., 70., 190.], [30., 170., 190.], [70., 210., 80.], [255., 210., 40.], [255., 40., 30.]];
     let u = k.clamp(0., 1.) * 4.;
     let i = (u as usize).min(3);
@@ -55,6 +55,8 @@ pub fn grain(lens: Lens, p: &Plan, skin: &[Skin], i: usize) -> [u8; 3] {
         Lens::Worn => if s.worn { WORN } else { BARE },
         Lens::Hangs => hangs(p, skin)[i],
         Lens::Carries | Lens::Wet => loose(lens, skin.get(i).map_or(s.stuff, |k| k.stuff), 0.).unwrap_or(PLAIN),
+        // Only all of it together can say: see `Grains::paint`.
+        Lens::Load => PLAIN,
         Lens::Owner => if skin.get(i).is_some_and(|k| (k.stuff, k.rgb) != (s.stuff, s.rgb)) { TAKEN } else { OWN },
     }
 }
