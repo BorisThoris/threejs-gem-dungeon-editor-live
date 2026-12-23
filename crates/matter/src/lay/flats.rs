@@ -89,7 +89,7 @@ pub fn paving(look: usize, u: i32, v: i32) -> Bit {
         3 => {
             // Tile laid true and then drowned: a star in every fourth square, some gone, a drain here and there.
             let (du, dv) = (rung(u, 96, 72).0, rung(v, 96, 24).0);
-            let far = du.hypot(dv);
+            let far = long(du, dv);
             if far < 9. {
                 if far > 7. { return g(Of::Bronze, 3910, 2.2 + round(far - 8., 1.2), 0.5); }
                 return if (cell(u) % 3) == 0 { g(Of::Iron, 3911, 0.6, 0.) } else { Bit { of: Of::Dark, stone: 0, high: -3., tone: -1. } };
@@ -130,7 +130,7 @@ pub fn paving(look: usize, u: i32, v: i32) -> Bit {
             let (a, b) = (rung(u, 96, 48).0, rung(v, 96, 48).0);
             if let Some((up, t)) = skull(a, -b, 8., 0.6) { return g(Of::Bone, 3930, 1. + up * 0.4, t + 0.2); }
             let (id, edge) = heap(u, v, 44, 44, 361);
-            let r = a.hypot(b);
+            let r = long(a, b);
             let pale = (r - 37.).abs() < 3. || (r - 13.5).abs() < 2.6 || r > 17. && r < 34. && (a.abs() < 2.5 || b.abs() < 2.5 || (a.abs() - b.abs()).abs() < 3.);
             let gone = noise(u, v, 9, 9, 362) > 0.78;
             if edge < 0.45 { return Bit { of: Of::Mortar, stone: 0, high: 0., tone: -0.9 }; }
@@ -152,7 +152,7 @@ pub fn ceiling(look: usize, u: i32, v: i32) -> Bit {
         1 => {
             // Coffers between ribs, a boss where the ribs cross.
             let (a, b) = (rung(u, 48, 0).0, rung(v, 48, 0).0);
-            let knob = a.hypot(b);
+            let knob = long(a, b);
             if knob < 7. { let petal = knob > 2.6 && (a.abs() < 0.8 || b.abs() < 0.8 || (a.abs() - b.abs()).abs() < 0.9); return g(Of::Stone, 3940, 9. + round(knob, 7.) * 0.5 - if petal { 1.3 } else { 0. }, 0.7 - if petal { 1. } else { 0. }); }
             let d = a.abs().min(b.abs());
             if d < 5. { let along = if a.abs() < b.abs() { v } else { u }; let j = along.rem_euclid(BLOCK) == 0; return g(Of::Stone, 3950 + along.rem_euclid(48) / 12, 6. + (5. - d).min(1.4) - if d < 1. { 1. } else { 0. } - if j { 1. } else { 0. }, 0.2 + wear(u, v, 372) * 1.1 - if j { 0.9 } else { 0. }); }

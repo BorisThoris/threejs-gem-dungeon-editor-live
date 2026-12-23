@@ -50,26 +50,52 @@ fn courses() -> &'static [[Vec<i32>; 2]; 16] {
     })
 }
 
+/// Where the stones of the string course begin. It is laid over piers and wall alike, of long stones of its own, whose joints
+/// keep away from those of the course on top of it.
+fn string() -> &'static [i32] {
+    static ALL: OnceLock<Vec<i32>> = OnceLock::new();
+    ALL.get_or_init(|| {
+        let over: Vec<i32> = (0..ROUND).filter(|u| block(*u, (BAND + 1) * BLOCK + 1).x == 0).collect();
+        let mut best = (i32::MIN, vec![]);
+        for t in 0..400 {
+            let mut row = vec![(dice(t, 0, 310) * 30.) as i32];
+            while row[0] + ROUND - row[row.len() - 1] > 58 { row.push(row[row.len() - 1] + 26 + (dice(t, row.len() as i32, 311) * 31.) as i32); }
+            if row[0] + ROUND - row[row.len() - 1] < 26 { continue; }
+            let far = |a: &i32| over.iter().map(|b| { let d = (a - b).rem_euclid(ROUND); d.min(ROUND - d) }).min().unwrap_or(0);
+            let good = row.iter().map(far).min().unwrap_or(0);
+            if good > best.0 { best = (good, row); }
+        }
+        best.1
+    })
+}
+
 pub(super) fn block(u: i32, v: i32) -> Block {
     let v = v.rem_euclid(ROUND);
     let (c, y) = (v / BLOCK, v % BLOCK);
     let u = u.rem_euclid(ROUND);
+    if c == BAND {
+        let row = string();
+        let k = row.iter().rposition(|f| u >= *f);
+        let (from, k) = k.map_or((row[row.len() - 1] - ROUND, row.len() - 1), |k| (row[k], k));
+        let to = if k + 1 < row.len() { if from < 0 { row[0] } else { row[k + 1] } } else if from < 0 { row[0] } else { row[0] + ROUND };
+        return Block { stone: (c * 32 + k as i32 + 1) as u16 * 2 + 1, x: u - from, y, wide: to - from, tall: BLOCK, pier: false };
+    }
     // A bay is counted from its pier.
     let (at, r) = (u - PIER.0 + PIER.2, reach(c));
     let bay = at.div_euclid(BAY).rem_euclid(2);
     let x = at.rem_euclid(BAY) - PIER.2 + PIER.0;
     let number = |k: usize| (c * 32 + bay * 16 + k as i32) as u16 * 2 + 1;
     if x >= PIER.0 - r && x < PIER.0 + PIER.1 + r {
-        // From an odd course to the one over it.
-        let up = (c - 1).rem_euclid(2);
-        return Block { stone: number(0) - up as u16 * 64, x: x - PIER.0 + r, y: y + up * BLOCK, wide: PIER.1 + 2 * r, tall: 2 * BLOCK, pier: true };
+        // From an odd course to the one over it; but the first over the string course is by itself.
+        let (up, tall) = if c == BAND + 1 { (0, BLOCK) } else { ((c - 1).rem_euclid(2), 2 * BLOCK) };
+        return Block { stone: number(0) - up as u16 * 64, x: x - PIER.0 + r, y: y + up * BLOCK, wide: PIER.1 + 2 * r, tall, pier: true };
     }
     let (x, bay) = if x < PIER.0 { (x + BAY, 1 - bay) } else { (x, bay) };
     let row = &courses()[c as usize][bay as usize];
     let k = row.iter().rposition(|f| x >= *f).unwrap_or(0).min(row.len() - 2);
     let b = Block { stone: (c * 32 + bay * 16 + k as i32 + 1) as u16 * 2 + 1, x: x - row[k], y, wide: row[k + 1] - row[k], tall: BLOCK, pier: false };
     // Now and then two thin ones lie where one would.
-    if b.wide > 17 && b.wide < 30 && c != BAND && c != PLINTH && dice(b.stone as i32, 0, 302) > 0.92 {
+    if b.wide > 17 && b.wide < 30 && c != PLINTH && dice(b.stone as i32, 0, 302) > 0.92 {
         let up = (y >= BLOCK / 2) as i32;
         return Block { stone: b.stone + up as u16, y: y - up * BLOCK / 2, tall: BLOCK / 2, ..b };
     }
@@ -138,9 +164,8 @@ fn carved(u: i32, v: i32, b: &Block) -> Option<Bit> {
     let wear = noise(u, v, 30, 60, 72) - 0.5;
     let cut = |high: f32, tone: f32| Some(Bit { of: Of::Stone, stone: b.stone, high, tone });
     if c == BAND && y > 0 {
-        // Of long stones, so its joints are few.
         let gap = b.x == 0 && y >= 8;
-        let (out, t) = (if b.pier { 1.6 } else { 0. }, u.rem_euclid(6));
+        let (out, t) = (0.8, u.rem_euclid(6));
         let chip = if noise(u, v, 40, 40, 74) > 0.78 { 1.2 } else { 0. };
         if gap { return Some(Bit { of: Of::Mortar, stone: 0, high: out + 5.8, tone: 0.1 }); }
         return match y { 11 => cut(out + 7.2 - chip, 1.2 + wear * 0.8 - chip * 0.6), 9..=10 => cut(out + 7. - chip * 0.5, 0.5 + wear * 0.8), 8 => cut(out + 3., -0.9),
@@ -163,11 +188,15 @@ mod tests {
         // Where each stone begins, course by course, of what stands between the piers.
         let row = |c: i32| -> Vec<i32> { (0..ROUND).filter(|u| { let b = block(*u, c * BLOCK + 1); b.x == 0 && !b.pier }).collect() };
         let mut long = std::collections::HashSet::new();
-        for c in 0..16 {
+        for c in (0..16).filter(|c| *c != BAND) {
             for u in 0..ROUND { let b = block(u, c * BLOCK + 1); if !b.pier { assert!((12..=36).contains(&b.wide), "{} long", b.wide); long.insert(b.wide); } }
             let inner = |c: i32| -> Vec<i32> { row(c).into_iter().filter(|u| !block(u - 1, c * BLOCK + 1).pier).collect() };
-            for a in inner(c) { for b in inner((c + 1) % 16) { assert!((a - b).abs() >= BOND, "courses {c}: {a} over {b}"); } }
+            // What is under the string course is behind its teeth.
+            if c + 1 != BAND { for a in inner(c) { for b in inner((c + 1) % 16) { assert!((a - b).abs() >= BOND, "courses {c}: {a} over {b}"); } } }
         }
+        let string = row(BAND);
+        for a in &string { for b in row(BAND + 1) { assert!((a - b).abs() >= BOND, "the string course: {a} under {b}"); } }
+        assert!((3..=7).contains(&string.len()), "{string:?}");
         assert!(long.len() > 10, "{long:?}");
     }
     #[test]

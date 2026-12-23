@@ -94,8 +94,8 @@ impl Page {
     pub fn all(&self) -> &[Laid] { &self.0 }
 }
 
-/// Whether a way of building is shown as it is laid here, or is still a picture: the roots on that of Moss have to grow first.
-pub fn laid(look: usize) -> bool { look != 2 }
+/// Whether a way of building is shown as it is laid here, or its face is still a picture. One by one they come over, when they are as handsome.
+pub fn laid(look: usize) -> bool { look == 1 }
 
 /// The wall of a look, so far in. The first who asks has it made.
 pub fn page(look: usize, deep: Deep) -> &'static Page { leaf(Side::Wall, look, deep) }
@@ -117,7 +117,7 @@ pub fn joint(side: Side, look: usize, along: f32, up: f32) -> Option<(f32, [f32;
     let (cu, cv) = (u.floor() as i32, v.floor() as i32);
     const FAR: i32 = BLOCK / 2;
     (-FAR..=FAR).flat_map(|b| (-FAR..=FAR).map(move |a| (cu + a, cv + b))).filter(|(a, b)| p.at(*a, *b).stone == 0)
-        .map(|(a, b)| { let (x, y) = (a as f32 + 0.5 - u, b as f32 + 0.5 - v); (x.hypot(y), [x, y]) })
+        .map(|(a, b)| { let (x, y) = (a as f32 + 0.5 - u, b as f32 + 0.5 - v); (long(x, y), [x, y]) })
         .min_by(|a, b| a.0.total_cmp(&b.0)).map(|(d, [x, y])| (d * GRAIN, if d > 0. { [x / d, y / d] } else { [0., 0.] }))
 }
 /// The grain of paving or of a ceiling at a place in the world, so many `grains` in.
@@ -164,6 +164,8 @@ fn dice(a: i32, b: i32, seed: u32) -> f32 {
     h = (h ^ (h >> 12)).wrapping_mul(0x297a_2d39);
     ((h ^ (h >> 15)) >> 8) as f32 / (1 << 24) as f32
 }
+/// How long it is. Not `hypot`, nor any power or angle here: the rules may ask where a stone lies, and only + - * / and roots are the same on every machine.
+fn long(x: f32, y: f32) -> f32 { (x * x + y * y).sqrt() }
 /// Smooth, with `nx` by `ny` cells to a page.
 fn noise(u: i32, v: i32, nx: i32, ny: i32, seed: u32) -> f32 {
     let (x, y) = ((u as f32 + 0.5) / ROUND as f32 * nx as f32, (v as f32 + 0.5) / ROUND as f32 * ny as f32);

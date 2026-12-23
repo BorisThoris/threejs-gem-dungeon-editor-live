@@ -44,8 +44,8 @@ mod tests {
             assert!(s.lines().any(|l| l.contains(what) && l.contains(&how)), "{what} {how}");
         }
         let own: Vec<usize> = (0..LOOKS).filter(|k| laid(*k)).collect();
-        assert_eq!(own, [0, 1, 3, 4, 5], "`laid` in level.wgsl says so too");
-        assert!(s.contains("fn laid(layer: i32) -> bool { return layer != 2; }"));
+        assert_eq!(own, [1], "`laid` in level.wgsl says so too");
+        assert!(s.contains("fn laid(layer: i32) -> bool { return layer == 1; }"));
     }
     #[test]
     fn the_card_has_the_grain_that_lies_there() {

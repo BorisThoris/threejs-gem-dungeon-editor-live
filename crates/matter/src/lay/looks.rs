@@ -12,7 +12,7 @@ pub fn g(of: Of, stone: i32, high: f32, tone: f32) -> Bit { Bit { of, stone: 1 +
 pub fn round(d: f32, r: f32) -> f32 { (r * r - d * d).max(0.).sqrt() }
 pub fn wear(u: i32, v: i32, seed: u32) -> f32 { noise(u, v, 40, 40, seed) - 0.5 }
 /// A rivet or a nail at a place: how much it adds in height and in light, or the dark about it.
-pub fn rivet(dx: f32, dy: f32, r: f32) -> Option<(f32, f32)> { let d = dx.hypot(dy); (d < r + 0.7).then(|| if d < r { (round(d, r) + 0.6, 0.8) } else { (0., -0.9) }) }
+pub fn rivet(dx: f32, dy: f32, r: f32) -> Option<(f32, f32)> { let d = long(dx, dy); (d < r + 0.7).then(|| if d < r { (round(d, r) + 0.6, 0.8) } else { (0., -0.9) }) }
 pub fn with(b: Bit, r: Option<(f32, f32)>) -> Bit { r.map_or(b, |(h, t)| Bit { high: b.high + h, tone: b.tone + t, ..b }) }
 
 /// A squared beam: `along` it and `d` across from its middle, `half` as wide as that is twice.
@@ -63,13 +63,18 @@ pub fn girder(along: i32, d: f32, half: f32, out: f32, id: i32) -> Bit {
     let b = g(if old > 0.2 { Of::Rust } else { Of::Iron }, 1200 + id, out + if lip { 2.4 } else { 0. }, old * 1.6 + if lip { 0.6 } else { -0.3 });
     if lip { b } else { with(b, rivet((along.rem_euclid(8) - 4) as f32, d.abs() - (half - 4.).max(0.), 1.1)) }
 }
+/// The angle of a place above the middle of an arch, near enough for its joints: 0 to the right, a half turn to the left.
+fn turn(x: f32, up: f32) -> f32 {
+    let small = |t: f32| t * (0.9724 - 0.1919 * t * t);
+    if x.abs() <= up { 1.5708 - small(x / up) } else if x > 0. { small(up / x) } else { 3.1416 + small(up / x) }
+}
 /// A skull face on, `r` grains to the cheekbones; `b` is down.
 pub fn skull(a: f32, b: f32, r: f32, own: f32) -> Option<(f32, f32)> {
     let (a, b) = (a / r, b / r);
     let jaw = a.abs() < 0.55 && (0.3..1.18).contains(&b);
-    let d = a.hypot(b * if b > 0. { 1.12 } else { 0.98 });
+    let d = long(a, b * if b > 0. { 1.12 } else { 0.98 });
     if d > 1. && !jaw { return None; }
-    let eye = ((a.abs() - 0.42) / 0.27).hypot((b - 0.1) / 0.27) < 1.;
+    let eye = long((a.abs() - 0.42) / 0.27, (b - 0.1) / 0.27) < 1.;
     let nose = a.abs() < 0.13 && (0.38..0.62).contains(&b);
     let teeth = b > 0.82 && (a * r).floor() as i32 & 1 == 0;
     Some(((1.15 - d * d * 0.8).max(0.2) * r * 0.7 - if eye || nose { r * 0.5 } else { 0. }, if eye || nose { -3. } else if teeth { -1.5 } else { (own - 0.5) * 0.9 }))
@@ -128,7 +133,7 @@ fn cistern(u: i32, v: i32, z: i32, c: i32, y: i32) -> Bit {
         // A running wave in stone and gilt.
         if y == 0 || y >= 10 { return g(Of::Stone, 1310, if y == 0 { 1. } else { 3.4 }, if y == 11 { 1.2 } else { 0.3 }); }
         let (a, b) = ((cell(u) % BLOCK) as f32 - 5.5, y as f32 - 5.);
-        let curl = { let r = a.hypot(b); (2.4..3.7).contains(&r) && !(a > 0. && b < 0.) || r < 0.9 || y == 1 };
+        let curl = { let r = long(a, b); (2.4..3.7).contains(&r) && !(a > 0. && b < 0.) || r < 0.9 || y == 1 };
         return if curl { g(Of::Bronze, 1311, 2.4, 0.9) } else { g(Of::Glaze, 1312, 0.6, wear(u, v, 163) - 0.2) };
     }
     let (row, ty) = (cell(v) / 6, cell(v) % 6);
@@ -153,7 +158,7 @@ fn ember(u: i32, v: i32, z: i32, c: i32, y: i32, x: i32) -> Bit {
     if bay == 1 && z > 0 && z < HEAD {
         // A stoke-hole: teeth in an iron mouth, and little fire left behind them.
         let (p, q) = (a.abs() / 12.5, (z as f32 + 0.5 - 33.) / 14.5);
-        let r = (p.powi(4) + q.powi(4)).powf(0.25);
+        let r = (p * p * p * p + q * q * q * q).sqrt().sqrt();
         if r < 1.24 {
             if r > 1. { return with(g(Of::Iron, 1230, 4.5, 0.5), rivet((u.rem_euclid(7) - 3) as f32, (z.rem_euclid(7) - 3) as f32, 0.9)); }
             let bar = (a + 60.).rem_euclid(6.) - 3.;
@@ -185,7 +190,7 @@ fn bone(u: i32, v: i32, z: i32, c: i32, y: i32, x: i32) -> Bit {
     }
     // Arched niches between piers of a block, racked with the dead.
     let (bay, a) = (cell(u) / 48, (cell(u) % 48) as f32 - 23.5);
-    let top = 46. + 12. * (1. - (a / 17.).powi(2)).max(0.).sqrt();
+    let top = 46. + 12. * (1. - (a / 17.) * (a / 17.)).max(0.).sqrt();
     let h = z as f32 + 0.5;
     let inside = (17. - a.abs()).min(h - 12.).min((top - h) * 0.8);
     if inside > 0. {
@@ -202,11 +207,11 @@ fn bone(u: i32, v: i32, z: i32, c: i32, y: i32, x: i32) -> Bit {
         let row = ((h - 12.) / 4.6).floor();
         let p = a + 2.3 * (row as i32 % 2) as f32;
         let k = (p / 4.6).round();
-        let (d, own) = ((p - k * 4.6).hypot(h - 12. - (row + 0.5) * 4.6), dice(k as i32 + bay * 13, row as i32, 183));
+        let (d, own) = (long(p - k * 4.6, h - 12. - (row + 0.5) * 4.6), dice(k as i32 + bay * 13, row as i32, 183));
         return if d < 2.3 && own > 0.06 { g(Of::Bone, 1800 + bay * 60 + row as i32 * 12 + k as i32, -2. + round(d, 2.4), (own - 0.5) * 1.4 - if d < 0.9 { 1.8 } else { 0. }) } else { dark };
     }
     if inside > -3.5 {
-        let seam = if h > 46. { ((h - 46.).atan2(a) * 18.).rem_euclid(7.) < 1. } else { y == 0 };
+        let seam = if h > 46. { (turn(a, h - 46.) * 18.).rem_euclid(7.) < 1. } else { y == 0 };
         return g(Of::Pale, 1403, 3. - if seam { 1.2 } else { 0. }, 0.6 - if seam { 1.3 } else { 0. });
     }
     let s = cut(u, v, 1);
@@ -230,7 +235,7 @@ pub fn behind(look: usize, u: i32, v: i32, deep: Deep) -> Bit {
             let row = cell(v) / 6;
             let p = (cell(u) + 3 * (row & 1)) % ROUND;
             let own = dice(p / 6, row, 203);
-            let d = ((p % 6) as f32 - 2.5).hypot((cell(v) % 6) as f32 - 2.5);
+            let d = long((p % 6) as f32 - 2.5, (cell(v) % 6) as f32 - 2.5);
             if d > 2.9 || own < 0.05 { Bit { of: Of::Dark, stone: 0, high: -1.5, tone: 0. } } else { g(Of::Bone, row * 32 + p / 6, round(d, 3.), (own - 0.5) * 1.5 - if d < 1.2 { 2. } else { 0. }) }
         }
         (_, Deep::Body) => dressed(&cut(u, v, if look == 2 { 2 } else { 1 }), u, v, Of::Stone, 0.),

@@ -268,7 +268,7 @@ fn grown(at: vec2f, up: vec2f, lack: f32, under: vec3f, ao: f32) -> Lying {
 }
 
 /// Which walls are laid grain by grain, how high the lowest course is, and which of its layers is so many grains in: `lay.rs` has the same.
-fn laid(layer: i32) -> bool { return layer != 2; }
+fn laid(layer: i32) -> bool { return layer == 1; }
 const LOWEST: f32 = -1.0;
 fn band_of(grains: f32) -> i32 { return select(select(select(0, 1, grains >= 1.0), 2, grains >= 6.0), 3, grains >= 18.0); }
 /// Where on its page a place is: on a wall that faces `out_` and whose lowest row is at `foot`, and on paving or a ceiling.
