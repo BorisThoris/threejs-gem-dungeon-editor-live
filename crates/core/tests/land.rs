@@ -24,11 +24,33 @@ fn the_ground_is_ground() {
         if !f.tiles[i].open() { continue; }
         assert!(f.ceil[i] >= SKY || f.ceil[i] - f.ground[i] > 2. && f.over[i] > f.ceil[i], "no roof over {},{}", i % w, i / w);
         for j in [i + 1, i + w] {
-            if f.tiles[j].open() { assert!((f.ground[i] - f.ground[j]).abs() <= SLOPE + 0.002, "steep at {},{}", i % w, i / w); }
+            let at = |i: usize| ((i % w) as i32, (i / w) as i32);
+            if f.tiles[j].open() && !ravine::breaks(at(i), at(j)) { assert!((f.ground[i] - f.ground[j]).abs() <= SLOPE + 0.002, "steep at {},{}", i % w, i / w); }
             if f.tiles[i] == Tile::Water && f.tiles[j] == Tile::Water { assert_eq!(f.ground[i], f.ground[j]); }
         }
     }
     for r in &f.rooms { assert!(r.w > 0, "{} is nowhere", r.name); }
+}
+
+/// It is deep enough to walk under a bridge, both sides are level where one would rest, and from all of its floor one can walk out.
+#[test]
+fn nobody_who_falls_into_the_ravine_stays_there() {
+    let f = Floor::land(LAND);
+    let w = f.w as usize;
+    let deep: Vec<usize> = (0..f.tiles.len()).filter(|&i| f.tiles[i].open() && ravine::floor((i % w) as i32, (i / w) as i32).is_some()).collect();
+    let mut seen = vec![false; f.tiles.len()];
+    let mut to = vec![id(&f, (62.5, 38.5))];
+    while let Some(i) = to.pop() {
+        if std::mem::replace(&mut seen[i], true) { continue; }
+        for j in [i + 1, i - 1, i + w, i - w] { if f.tiles[j].open() && f.flags[j] & SOLID == 0 && (f.ground[j] - f.ground[i]).abs() <= SLOPE + 0.002 { to.push(j); } }
+    }
+    for &i in &deep { assert!(seen[i] || f.flags[i] & SOLID != 0, "no way out of {},{}", i % w, i / w); }
+    let ((_, top, _, bottom), high) = ravine::HEADS;
+    for y in top as i32..bottom as i32 {
+        let floor: Vec<i32> = (0..f.w).filter(|&x| ravine::floor(x, y).is_some()).collect();
+        for x in [floor[0] - 1, floor[floor.len() - 1] + 1] { assert!((f.ground[id(&f, (x as f32, y as f32))] - high).abs() < 0.35, "{x},{y} is no place for a bridge: {}", f.ground[id(&f, (x as f32, y as f32))]); }
+        for x in floor { assert!(high - f.ground[id(&f, (x as f32, y as f32))] > 2.45, "too low under a bridge at {x},{y}"); }
+    }
 }
 
 #[test]

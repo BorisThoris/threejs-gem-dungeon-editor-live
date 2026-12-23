@@ -1,6 +1,7 @@
 //! The lie of the country over the dungeon, before anybody built on it: how high it is at a point, and where its hills, its valley and
 //! its falling water are. `land.rs` builds on it and makes tiles of it; who else needs a place takes it from here.
 
+use crate::ravine;
 use crate::land::{H, SLOPE, TOWER_H, W, YARD_H, lumps, smooth};
 
 /// Where the stream rises, falls, and goes to the lake. Downhill all the way.
@@ -31,7 +32,7 @@ pub fn depth(lake: f32) -> f32 { 2.4 * smooth(1. - lake) + 0.2 }
 fn over(a: f32, b: f32, soft: f32) -> f32 { let h = (0.5 + 0.5 * (a - b) / soft).clamp(0., 1.); b + (a - b) * h + soft * h * (1. - h) }
 fn under(a: f32, b: f32, soft: f32) -> f32 { -over(-a, -b, soft) }
 /// How far a point is from a line through some others, and how far along: in pieces, and parts of one.
-fn along(at: (f32, f32), line: &[(f32, f32)]) -> (f32, f32) {
+pub(crate) fn along(at: (f32, f32), line: &[(f32, f32)]) -> (f32, f32) {
     let mut best = (f32::MAX, 0.);
     for (k, p) in line.windows(2).enumerate() {
         let (d, q) = ((p[1].0 - p[0].0, p[1].1 - p[0].1), (at.0 - p[0].0, at.1 - p[0].1));
@@ -70,6 +71,9 @@ pub fn height(seed: u32, x: i32, y: i32, lake: f32, inland: f32) -> f32 {
     h = even(h, 0.9, (27., 70., 42., 80.));
     h = even(h, 0.6, (45., 69., 55., 78.));
     if (77..=98).contains(&x) && y >= 68 { h = even(h, if y < TERRACE[(x > TERRACE[0].1) as usize].2 { 2.4 } else { 1. }, (78., 69., 98., 82.)); }
+    // Level where a bridge can rest, and the cut under that.
+    h = even(h, ravine::HEADS.1, ravine::HEADS.0);
+    if let Some(deep) = ravine::floor(x, y) { return deep; }
     // The valley: its water has cut down into whatever was there.
     let (off, k) = along(at, &STREAM[2..]);
     let i = (k as usize).min(2);
