@@ -158,7 +158,7 @@ while iron stays whole. Then it lies until something strikes it. Only what was c
 
 **A roof** is bays, one over each tile, joined to each other, to the walls, and by beams to the pillars (`frame.rs`). The weight goes down by
 whatever is stiffest. Each bay and pillar was made for what it bore when the place was built, and for some more; take a pillar away, or half of
-it, and the rest is asked for more. What is asked too much cracks, warns and comes down, the furthest gone first, and then the rest may hold.
+it, and the rest is asked for more. What is asked too much cracks, warns and comes down, one bay at a time, 1.5 seconds or more after the first warning, the furthest gone first, and then the rest may hold.
 Nothing is reckoned until something is cut or struck, and only in that room.
 
 **What comes down is heard as what it is.** Each piece that lands sends `PieceDown` with its stuff, speed and weight; the ear adds what it falls
