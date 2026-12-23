@@ -88,9 +88,9 @@ struct Out { @location(0) a: vec4f, @location(1) b: vec4f }
             }
         }
     }
-    // The floor of the tile it is over (alpha: (ground + 2) / 8) catches what the picture does not.
+    // The floor of the tile it is over (alpha: (ground + 2) / 8; of a solid one only under a sky) catches what the picture does not.
     let under = tile_at(vec2i(floor(n.xy + s.origin.xy)));
-    let ground = select(under.a, 0.0, under.r > 0.5) * 8.0 - 2.0 - s.origin.z;
+    let ground = select(under.a, 0.0, (under.r > 0.5) && (g.sun.w < 0.5)) * 8.0 - 2.0 - s.origin.z;
     if (n.z < ground) { n.z = ground; v = vec3f(v.xy * 0.55, abs(v.z) * 0.3); }
     // Heavy things come to rest.
     if ((kind == 1u || kind == 2u) && n.z <= ground + 0.01 && length(v) < 0.35) { v = vec3f(0.0); }

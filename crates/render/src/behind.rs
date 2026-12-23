@@ -73,6 +73,8 @@ impl Behind {
         let (f, b) = (&w.floor, &w.building);
         std::mem::swap(&mut self.slits, &mut self.was);
         self.slits.clear();
+        // Under a sky that byte is the height of the roof.
+        if f.is_land() { return false; }
         let near = |x: i32, y: i32| (x as f32 + 0.5 - eye.0).hypot(y as f32 + 0.5 - eye.1) < SHOWS;
         let mut look = |x: i32, y: i32, worn: f32, thin: &dyn Fn(i32, i32) -> bool| {
             let Some(((fx, fy), way)) = beyond(f, thin, (x, y), eye) else { return };
