@@ -41,7 +41,8 @@ pub struct Walls {
     pub of: Vec<Wall>, /// Goes up whenever a block goes, for whoever draws them.
     pub rev: u32, /// How high the ground would be in each tile of wall that may be opened; not a number where none may.
     pub may: Vec<f32>, /// Which of `of` a tile is, and one more; how wide the floor is.
-    nth: Vec<u16>, wide: i32, /// Something is on its way out, or has just gone.
+    nth: Vec<u16>, wide: i32, /// The blocks that went in this step, by tile and number, for whatever grew on them.
+    pub went: Vec<(i32, i32, usize)>, /// Something is on its way out, or has just gone.
     loose: bool, /// For how long some joint has had too much.
     over: f32,
 }
@@ -102,8 +103,9 @@ pub fn may_open(f: &Floor) -> Vec<f32> {
     }
     for y in 2..f.h - 2 { for x in 2..w - 2 {
         let i = (y * w + x) as usize;
-        let fine = |j: usize| f.tiles[j] != Tile::Void && f.door_at[j] < 0 && (!f.tiles[j].open() || reach[j] || f.flags[j] & SOLID != 0) && !shut(f.room_at[j]);
-        if f.tiles[i] != Tile::Wall || keep[i] || !(-1..=1).all(|b| (-1..=1).all(|a| fine((i as i32 + b * w + a) as usize))) { continue; }
+        // Rock may touch it at a corner: that is wall when it comes to it.
+        let fine = |j: usize, corner: bool| (corner || f.tiles[j] != Tile::Void) && f.door_at[j] < 0 && (!f.tiles[j].open() || reach[j] || f.flags[j] & SOLID != 0) && !shut(f.room_at[j]);
+        if f.tiles[i] != Tile::Wall || keep[i] || !(-1..=1).all(|b| (-1..=1).all(|a| fine((i as i32 + b * w + a) as usize, a != 0 && b != 0))) { continue; }
         // No higher than a step from anything beside it that is open, or may be.
         // From somewhere one can stand, and not only from behind what stands there.
         let (mut low, mut high, mut way) = (f32::MIN, f32::MAX, false);
@@ -112,6 +114,10 @@ pub fn may_open(f: &Floor) -> Vec<f32> {
         out[i] = 0f32.clamp(low, high);
     } }
     out
+}
+/// Nothing opens onto the dark: the rock about a tile that is about to open is wall from now on.
+pub fn walled_about(f: &mut Floor, x: i32, y: i32) {
+    for b in -1..=1 { for a in -1..=1 { let i = ((y + b) * f.w + x + a) as usize; if f.tiles[i] == Tile::Void { (f.tiles[i], f.flags[i]) = (Tile::Wall, SOLID | OPAQUE); } } }
 }
 /// Hangs on a wall, and comes down with it.
 pub fn falls_off(k: ThingKind) -> bool { matches!(k, ThingKind::Torch | ThingKind::Banner | ThingKind::Shelf) }
@@ -161,7 +167,7 @@ pub(crate) fn ahead(f: &Floor, x: f32, y: f32, angle: f32, reach: f32) -> Option
 
 impl World {
     /// The blocks of a tile of wall, laid if this is the first that anything has bitten out of it.
-    fn wall_laid(&mut self, x: i32, y: i32) -> usize {
+    pub(crate) fn wall_laid(&mut self, x: i32, y: i32) -> usize {
         if let Some(k) = self.floor.walls.nth(x, y) { return k; }
         let f = &self.floor;
         let (mut lo, mut hi) = (f32::MAX, f32::MIN);
@@ -254,10 +260,13 @@ impl World {
         let w = &mut self.floor.walls.of[n];
         for k in 0..ALL { if w.has(k) && in_the_way(w.span(k / 4), ground) { (w.sound[k], w.shove[k]) = (0., (on.0 as f32 * 2.5, on.1 as f32 * 2.5)); } }
         // It was cracked all through: every other course of it is dust already.
-        for c in (0..COURSES).step_by(2) { if in_the_way(w.span(c), ground) { w.held &= !(15 << (c * 4)); } }
+        let dust: Vec<usize> = (0..ALL).filter(|k| k / 4 % 2 == 0 && w.has(*k) && in_the_way(w.span(k / 4), ground)).collect();
+        for k in &dust { w.held &= !(1 << k); }
         w.busy = true;
         self.floor.walls.loose = true;
         self.floor.walls.rev += 1;
+        self.floor.walls.stir(x, y);
+        self.floor.walls.went.extend(dust.into_iter().map(|k| (x, y, k)));
         self.wall_roofs(n);
     }
 
@@ -339,6 +348,7 @@ impl World {
 
     /// Where anything has changed: the weight goes on its way, what has too much to bear cracks, and what is loose comes down.
     pub(crate) fn walls_step(&mut self) {
+        self.floor.walls.went.clear();
         // A roof that shifts shifts what it lies on.
         if self.floor.walls.of.is_empty() || !self.floor.walls.loose && self.floor.walls.over == 0. && self.floor.walls.of.iter().all(|w| !w.busy) && self.building.frames.iter().all(|f| f.still) { return; }
         for n in 0..self.floor.walls.of.len() {
@@ -402,6 +412,7 @@ impl World {
         let (x, y, shove, span, of) = { let w = &mut self.floor.walls.of[n]; w.held &= !(1 << k | with.map_or(0, |j| 1 << j)); (w.x, w.y, w.shove[k], w.span(k / 4), w.of) };
         self.floor.walls.rev += 1;
         self.floor.walls.stir(x, y);
+        self.floor.walls.went.extend([Some(k), with].into_iter().flatten().map(|k| (x, y, k)));
         self.building.rev += 1;
         // Where it was, and which way it lies.
         let at = |j: usize| (x as f32 + 0.25 + 0.5 * (j & 1) as f32, y as f32 + 0.25 + 0.5 * (j >> 1 & 1) as f32);
@@ -422,8 +433,10 @@ impl World {
         // The figure is two stones along y as it is posed; one alone is the half of it on that side.
         let (face, foot) = (if turn || with.is_none() { 0. } else { std::f32::consts::FRAC_PI_2 }, span.0 - self.floor.ground_at(mid.0, mid.1));
         let (r, v) = { let id = self.sim.next_id; let mut d = crate::rng::Rng::named(self.seed ^ id.wrapping_mul(0x9e37_79b1), "stone"); (V(d.between(-0.8, 0.8), d.between(-0.8, 0.8), d.between(-0.5, 0.5)), V(shove.0 * 1.3 + d.between(-0.2, 0.2), shove.1 * 1.3 + d.between(-0.2, 0.2), 0.)) };
-        let pair = with.is_some();
-        self.block_falls(gem_matter::Figure::Block, V(mid.0, mid.1 - if pair { 0. } else { BLOCK / 2. }, foot.max(0.02)), face, of, |q| pair || q.1 > 0., v, V(-v.1, v.0, 0.) * 0.8 + r);
+        let (pair, beaten) = (with.is_some(), self.floor.walls.of[n].sound[k] <= 0.);
+        let fell = self.block_falls(gem_matter::Figure::Block, V(mid.0, mid.1 - if pair { 0. } else { BLOCK / 2. }, foot.max(0.02)), face, of, |q| pair || q.1 > 0., v, V(-v.1, v.0, 0.) * 0.8 + r);
+        // What was beaten out of it is cracked all through.
+        if let Some(l) = fell.filter(|_| beaten) { self.shard_spent(l); }
         self.wall_bared(n);
     }
     /// The roof has nothing to lie on there any more, if that was the last at the top.
@@ -446,6 +459,7 @@ impl World {
         }
         let room = SIDES.into_iter().map(|s| self.floor.room_at[((y + s.1) * self.floor.w + x + s.0) as usize]).find(|r| *r >= 0).unwrap_or(-1);
         self.wall_let_go(x, y);
+        walled_about(&mut self.floor, x, y);
         self.floor.open_up(x, y, room, ground);
         self.wall_roofs(n);
         self.sim.gaps.push(Weak { x, y, room, ground, left: 0. });

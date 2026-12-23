@@ -27,7 +27,8 @@ fn no_wall_that_opens_is_a_way_past_anything() {
         let at = format!("seed {} depth {depth}", seed(n));
         let (was, may) = (f.clone(), may_open(&f));
         for i in (0..may.len()).filter(|i| !may[*i].is_nan()) {
-            assert_eq!(f.tiles[i], Tile::Wall, "{at}");
+            assert_eq!(was.tiles[i], Tile::Wall, "{at}");
+            gem_core::masonry::walled_about(&mut f, i as i32 % f.w, i as i32 / f.w);
             (f.tiles[i], f.ground[i], f.ceil[i], f.flags[i]) = (Tile::Floor, may[i], may[i] + DOOR_H, 0);
             some += 1;
         }
@@ -38,7 +39,7 @@ fn no_wall_that_opens_is_a_way_past_anything() {
         if let Err(e) = f.audit() { panic!("{at}: {e}"); }
         let gates: Vec<usize> = f.doors.iter().filter(|d| !matches!(d.kind, DoorKind::Door | DoorKind::Arch)).flat_map(|d| d.tiles()).map(|(x, y)| (y * f.w + x) as usize).collect();
         let (a, b) = (walk(&was, f.start, &gates), walk(&f, f.start, &gates));
-        for i in 0..a.len() { assert!(a[i] == b[i] || was.tiles[i] == Tile::Wall, "{i} is behind something; {at}"); }
+        for i in 0..a.len() { assert!(a[i] == b[i] || !was.tiles[i].open(), "{i} is behind something; {at}"); }
         for r in f.rooms.iter().filter(|r| matches!(r.kind, RoomKind::Vault | RoomKind::Arena | RoomKind::Trap)) {
             let own: Vec<usize> = f.doors.iter().filter(|d| d.room == r.id).flat_map(|d| d.tiles()).map(|(x, y)| (y * f.w + x) as usize).collect();
             let Some(i) = (0..f.tiles.len()).find(|i| f.room_at[*i] == r.id as i16 && f.tiles[*i].open() && !own.contains(i)) else { continue };
@@ -74,6 +75,7 @@ fn a_hole_is_cut_by_hand() {
     go(&mut w, &Input::default(), 4.);
     assert!(held(&w, 7, 8) >= 2, "what is over it lies on what is beside it");
     (w.player.x, w.player.y) = (6.3, 8.5);
+    println!("in the way: {:?}", w.lost.iter().map(|l| (l.at, l.body.left)).collect::<Vec<_>>());
     go(&mut w, &Input { aim, mx: 1., ..Default::default() }, 4.);
     assert!(w.player.x > 8.2, "through at {}", w.player.x);
     w.audit().unwrap();
@@ -179,23 +181,4 @@ fn what_it_costs() {
         (all[300], all[594], all[599], rest)
     };
     for (what, bombs, walled) in [("nothing", 0, true), ("one bomb and no wall", 1, false), ("one bomb by a wall", 1, true), ("eight and no wall", 8, false), ("eight along a wall", 8, true)] { println!("ms a step (middle, 99 in 100, worst, once it lies): {what} {:.3?}", took(bombs, walled)); }
-}
-
-#[test]
-fn zz_why_not() {
-    let mut n = [0usize; 8];
-    for s in 0..40 { for depth in 1..=FLOORS {
-        let f = Floor::generate(seed(s), depth, Options { tally: false, hoard: false });
-        let may = may_open(&f);
-        let r = f.reachable(false);
-        for y in 2..f.h - 2 { for x in 2..f.w - 2 {
-            let id = |a: i32, b: i32| ((y + b) * f.w + x + a) as usize;
-            if f.tiles[id(0, 0)] != Tile::Wall || !SIDES.iter().any(|s| f.tiles[id(s.0, s.1)].open()) { continue; }
-            let all = |g: &dyn Fn(usize) -> bool| (-1..=1).any(|b| (-1..=1).any(|a| g(id(a, b))));
-            let shut = |i: usize| f.room_at[i] >= 0 && matches!(f.rooms[f.room_at[i] as usize].kind, RoomKind::Vault | RoomKind::Secret | RoomKind::Arena | RoomKind::Trap | RoomKind::Boss);
-            n[if !may[id(0, 0)].is_nan() { 0 } else if SIDES.iter().any(|s| f.tiles[id(s.0, s.1)] == Tile::Void) { 1 } else if all(&|i| f.tiles[i] == Tile::Void) { 2 } else if all(&shut) { 3 } else if all(&|i| f.door_at[i] >= 0) { 4 } else if all(&|i| f.tiles[i].open() && !r[i] && f.flags[i] & SOLID == 0) { 5 } else { 6 }] += 1;
-        } }
-        n[7] += 1;
-    } }
-    println!("faces a floor: may {:.1}, void beside {:.1}, void at a corner {:.1}, shut room {:.1}, door {:.1}, unreached {:.1}, else {:.1}", n[0] as f32 / n[7] as f32, n[1] as f32 / n[7] as f32, n[2] as f32 / n[7] as f32, n[3] as f32 / n[7] as f32, n[4] as f32 / n[7] as f32, n[5] as f32 / n[7] as f32, n[6] as f32 / n[7] as f32);
 }

@@ -407,6 +407,8 @@ impl World {
         (self.lost[k].v, self.lost[k].spin) = (v, spin);
         Some(k)
     }
+    /// That piece will not break into others any more: leant on or struck, it is dust.
+    pub(crate) fn shard_spent(&mut self, k: usize) { if let Some(s) = &mut self.lost[k].shard { s.worn = WEARS + 1; } }
     /// A bay of the roof over a tile, whose underside was at `top`: one slab of what that is built of, in time to be down when
     /// whoever is under it is struck.
     pub(crate) fn slab_falls(&mut self, x: f32, y: f32, top: f32, tile: usize) {
