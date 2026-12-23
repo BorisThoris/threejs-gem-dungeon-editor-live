@@ -55,7 +55,7 @@ impl Grass {
                 let black = t.burnt > 0.35 && t.high < 0.15;
                 if black && k % 3 > 0 { continue; }
                 let high = if black { 0.07 + 0.06 * part(16) } else { t.high * match t.sort { Sort::Reed => 1.35, Sort::Fern => 0.75, _ => 0.72 } * (0.6 + 0.5 * part(16)) + 0.03 };
-                let (sort, wide) = match t.sort { _ if black => (5, 30), Sort::Fern => (1, 130), Sort::Reed => (2, 48), _ => (0, 34) };
+                let (sort, wide) = match t.sort { _ if black => (5, 30), Sort::Fern => (1, 84), Sort::Reed => (2, 48), _ => (0, 34) };
                 let rank = (k as f32 / most as f32 * 255.) as u8;
                 let how = [(h >> 4) as u8, (h >> 13) as u8, rank, wide];
                 self.blades.push(Blade { at: [x, y, g, high], look: [(h >> 21) as u8, (h >> 11) as u8, (t.damp * 255.) as u8, sort], how });
