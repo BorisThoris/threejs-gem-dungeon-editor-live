@@ -236,9 +236,13 @@ pub fn run() {
     let atlas = gem_art::Atlas::load();
     let auto = flag("autoplay").map(|s| Auto { until: s.parse().unwrap_or(20.), ran: 0., frames: 0, worst: 0., busy: 0. });
     let mut game = Game::new(&atlas, if auto.is_some() { Store::Nowhere } else { Store::open() });
-    // `--lab [seed]`: the room for trying things in, with the inspector open. `--inspect`: the same panel in any run. F1 shuts it and opens it.
+    // `--lab [seed]`: the room for trying things in, with the inspector open; `--lab-room NAME`: one of the dungeon's own (see `made::Made::name`). `--inspect`: the same panel in any run. F1 shuts it and opens it.
     if flag("inspect").is_some() { game.inspect(true); }
-    if let Some(s) = flag("lab") {
+    let room = flag("lab-room").and_then(|s| gem_core::made::Made::named(&s));
+    if let Some(what) = room {
+        game.lab_room(flag("lab").or_else(|| flag("seed")).and_then(|s| s.parse().ok()).unwrap_or(5), what);
+        game.inspect(true);
+    } else if let Some(s) = flag("lab") {
         game.lab(s.parse().ok().or_else(|| flag("seed")?.parse().ok()).unwrap_or(5));
         game.inspect(true);
     } else if auto.is_some() {

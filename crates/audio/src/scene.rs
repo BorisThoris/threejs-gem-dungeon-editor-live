@@ -204,6 +204,16 @@ pub fn listen(w: &World, view: View, ears: &mut Ears, dt: f32) -> Scene {
     for q in w.props.iter().filter(|q| q.holds.is_some() && q.left > 0. && near(q.hole.0, q.hole.1)) { let l = ears.level(f, q.hole.0, q.hole.1, 2.6, 0.3, 0.); put(Hum::Water, Level { cut: if q.holds == Some(Stuff::Oil) { l.cut.min(700.) } else { l.cut }, ..l }); }
     for t in f.things.iter().filter(|t| t.kind == ThingKind::Bomb && t.on && !t.gone) { put(Hum::Fuse, ears.level(f, t.x, t.y, 5., 0.7, 1. - (t.t / BOMB_FUSE).clamp(0., 1.))); }
 
+    // A pot on the boil, and what moves in a sac, are water too, heard through iron and through skin.
+    for t in f.things.iter().filter(|t| !t.gone && near(t.x, t.y)) {
+        match t.kind {
+            ThingKind::Cauldron if t.on => { let l = ears.level(f, t.x, t.y, 2.8, 0.34, 0.); put(Hum::Water, Level { cut: l.cut.min(520.), ..l }); put(Hum::Fire, ears.level(f, t.x, t.y, 2., 0.3, 0.)); }
+            ThingKind::Sac => { let l = ears.level(f, t.x, t.y, 2.4, 0.26, 0.); put(Hum::Water, Level { cut: l.cut.min(900.), ..l }); }
+            ThingKind::Forge if t.on => put(Hum::Blaze, ears.level(f, t.x, t.y, 3., 0.3, 0.)),
+            _ => {}
+        }
+    }
+
     ears.sift(w);
     for (h, s) in [Hum::Crawl, Hum::Crawl2, Hum::Crawl3].into_iter().zip(ears.swarms) {
         if s.n >= 5. { put(h, ears.level(f, s.x, s.y, 4.5, 0.55 * (s.n / 150.).sqrt().min(1.) * (1. - 0.35 * s.pinned), s.pinned)); }

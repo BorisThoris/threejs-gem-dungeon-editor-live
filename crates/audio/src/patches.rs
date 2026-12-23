@@ -499,7 +499,7 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
             let g = (0.6 + 0.4 * big) / (1. + 0.12 * m.run.min(8) as f32).sqrt();
             // What it is made of, and how hollow it is.
             let (of, low) = match gem_matter::Figure::ALL.get(f as usize) {
-                Some(F::Barrel) => (Wood, 150.), Some(F::Crate | F::Chest) => (Wood, 215.), Some(F::Table | F::Lectern) => (Wood, 290.), Some(F::Shelf) => (Wood, 255.),
+                Some(F::Barrel | F::Cask) => (Wood, 150.), Some(F::Tub) => (Wood, 185.), Some(F::Sac) => (Bone, 120.), Some(F::Crate | F::Chest) => (Wood, 215.), Some(F::Table | F::Lectern) => (Wood, 290.), Some(F::Shelf) => (Wood, 255.),
                 Some(F::Pillar | F::Urn | F::Statue | F::Stand | F::Plinth | F::Font) => (Stone, 330.), Some(F::Brazier | F::Bars | F::Grate) => (Iron, 380.), _ => (Wood, 240.),
             };
             k.hit(of, low, 0.7, 0.14 + 0.05 * big, 0.7 * g, 0.); k.hit(of, low * 2.7, 0.9, 0.06, 0.45 * g, 0.);
