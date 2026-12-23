@@ -55,7 +55,7 @@ impl World {
                 }
             } else if m.kind == MobKind::Warden && self.time > self.sim.warden.back_at {
                 (m.x, m.y) = self.far_room();
-                (m.px, m.py, m.hp) = (m.x, m.y, m.max_hp);
+                (m.px, m.py, m.hp, m.gone) = (m.x, m.y, m.max_hp, false);
                 self.warden_whole(m);
                 self.warden_forgets(m);
                 self.emit(Ev::WardenReturns, m.x, m.y, 0.);

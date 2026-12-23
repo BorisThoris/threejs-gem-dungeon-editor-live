@@ -368,9 +368,10 @@ fn the_wire_comes_out_of_a_dead_plate_once() {
 /// hour. Every third is tried with a blade as well.
 #[test]
 fn every_trap_on_a_real_floor_can_be_dealt_with_in_two_ways() {
-    let from = std::time::Instant::now();
     let mut count = [0usize; 4];
-    for n in 0..60u32 {
+    let mut kinds = vec![];
+    // Some fifty to a floor: nine floors are three of each depth, and more than four hundred traps.
+    for n in 0..9u32 {
         let mut whole = World::lab_on(Floor::generate(n.wrapping_mul(0x9e37_79b1), n % 3 + 1, Options::default()));
         whole.mobs.clear();
         let traps: Vec<(usize, f32, f32, ThingKind)> = whole.floor.things.iter().filter(|t| !t.gone && live(t)).map(|t| (t.id, t.x, t.y, t.kind)).collect();
@@ -384,8 +385,8 @@ fn every_trap_on_a_real_floor_can_be_dealt_with_in_two_ways() {
         };
         let bare = stood(&mut whole.clone());
         let stone = { let mut w = whole.clone(); for t in &traps { heap(&mut w, Stuff::Stone, t.1, t.2, 60); } pin(&mut w, 0.6, Ev::Kill); stood(&mut w) };
-        let mut told = vec![];
-        let bomb = { let mut w = whole.clone(); for t in &traps { w.lab_bomb(t.1 + 0.2, t.2); } pin(&mut w, 0.6, Ev::Boom); let broke: Vec<u8> = traps.iter().map(|t| w.floor.things[t.0].state).collect(); let up = stood(&mut w); told.extend(traps.iter().zip(&up).zip(broke).map(|((t, up), s)| format!("stood {up}, state {s} then {}, about it {:?}", w.floor.things[t.0].state, whole.floor.things.iter().filter(|o| (o.x - t.1).hypot(o.y - t.2) < 3. && o.id != t.0).map(|o| (o.kind, o.x - t.1, o.y - t.2)).collect::<Vec<_>>()))); traps.iter().zip(up).map(|(t, up)| up && w.floor.things[t.0].state == DEAD).collect::<Vec<_>>() };
+        // A bomb fells pillars too: nobody is set down until those have landed.
+        let bomb = { let mut w = whole.clone(); for t in &traps { w.lab_bomb(t.1 + 0.2, t.2); } pin(&mut w, 4.5, Ev::Boom); let up = stood(&mut w); traps.iter().zip(up).map(|(t, up)| up && w.floor.things[t.0].state == DEAD).collect::<Vec<_>>() };
         let mut w = whole.clone();
         for t in traps.iter().step_by(3) {
             // From wherever there is to stand.
@@ -397,13 +398,13 @@ fn every_trap_on_a_real_floor_can_be_dealt_with_in_two_ways() {
         }
         for (k, t) in traps.iter().enumerate() {
             assert!(!bare[k], "seed {n}: {t:?} was harmless as it stood");
-            assert!(stone[k] && bomb[k], "seed {n}: {t:?}: stone {}, bomb {}; {}", stone[k], bomb[k], told[k]);
+            assert!(stone[k] && bomb[k], "seed {n}: {t:?}: stone {}, bomb {}", stone[k], bomb[k]);
             count[0] += 1;
+            if !kinds.contains(&t.3) { kinds.push(t.3); }
             count[1] += stone[k] as usize;
             count[2] += bomb[k] as usize;
         }
     }
-    println!("{:.0} s", from.elapsed().as_secs_f32());
     println!("{} traps: {} held by stone, {} broken by a bomb, {} by blade of the third that was tried", count[0], count[1], count[2], count[3]);
-    assert!(count[0] > 60 && count[3] * 3 > count[0] * 9 / 10);
+    assert!(count[0] > 300 && kinds.len() == 3 && count[3] * 3 > count[0] * 9 / 10);
 }
