@@ -42,6 +42,8 @@ pub fn told(i: usize) -> String {
     let what = match how {
         Meet::Quench => format!("{a} put out {b}"), Meet::Light => format!("{b} lit {a}"), Meet::Set(s) => format!("{a} set to {} on {b}", s.row().name),
         Meet::Eat => format!("{a} ate {b}"), Meet::Temper => format!("{b} made hot {a} brittle"), Meet::Melt => format!("{b} melted {a}"),
+        Meet::Sicken => format!("{a} got into {b}"), Meet::Mend => format!("{a} closed {b}"), Meet::Cure => format!("{a} was spent on {b}"),
+        Meet::Flash => format!("{b} set off {a}"), Meet::Wake => format!("{b} gave {a} its shape again"), Meet::Draw => format!("{a} drew {b}"),
         #[allow(unreachable_patterns)]
         how => format!("{a} met {b}: {how:?}"),
     };

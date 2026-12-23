@@ -152,3 +152,35 @@ fn a_gap_of_one_is_walked_over_and_a_gap_of_two_is_not_quite_run() {
     assert!(!over(2, true), "two are just too far at a run");
     assert!(!over(2, false));
 }
+
+/// The great rooms of real floors have the room for a flight and what it leads to, and nothing is cut off by it.
+#[test]
+fn a_flight_stands_in_the_great_halls_of_real_floors() {
+    let (long, mut stood, mut halls) = ((STOREY / RISER) as i32 / gem_core::levels::STEPS_A_TILE as i32, 0, 0);
+    for seed in 0..12 { for depth in 1..=FLOORS {
+        let mut w = World::new(seed, gem_core::data::Delver::ALL[0]);
+        if depth > 1 { w.enter(depth); }
+        let f = &w.floor;
+        let Some(room) = f.rooms.iter().filter(|r| r.kind == RoomKind::Normal).map(|r| (f.room_at.iter().filter(|k| **k == r.id as i16).count(), r.id)).max().filter(|r| r.0 > 130) else { continue };
+        halls += 1;
+        let was = f.reachable(false);
+        let id = |x: i32, y: i32| (y * f.w + x) as usize;
+        let clear = |x: i32, y: i32, g: f32| { let i = id(x, y); f.tiles[i] == Tile::Floor && f.room_at[i] == room.1 as i16 && f.ground[i] == g && f.door_at[i] < 0 && f.flags[i] & SOLID == 0 && !f.things.iter().any(|t| !t.gone && (t.x as i32, t.y as i32) == (x, y)) };
+        // Two broad, with two tiles of gallery at its head, and a way round all of it.
+        let Some((x, y)) = (2..f.h - 6).flat_map(|y| (2..f.w - long - 6).map(move |x| (x, y))).find(|&(x, y)| (-1..3).all(|b| (-1..long + 3).all(|a| clear(x + a, y + b, f.ground[id(x, y)])))) else { continue };
+        let low = f.ground[id(x, y)];
+        let f = &mut w.floor;
+        f.lay_flight((x, y), 0, 2, low, low + STOREY);
+        for b in 0..2 { for a in 0..long + 2 { let i = (((y + b) * f.w) + x + a) as usize; f.ceil[i] = f.ceil[i].max(low + STOREY + 2.); if a >= long { f.ground[i] = low + STOREY; } } }
+        let now = f.reachable(false);
+        assert!(was.iter().zip(&now).all(|(a, b)| !a || *b), "seed {seed} depth {depth}: cut off");
+        w.mobs.clear();
+        w.lab_relaid();
+        stand(&mut w, (x as f32 - 0.5, y as f32 + 1.));
+        for _ in 0..5 { walk(&mut w, 0., 0.5); if w.player.x > (x + long) as f32 + 0.5 { break; } }
+        assert_eq!(w.player.z, low + STOREY, "seed {seed} depth {depth}: up at {} {}", w.player.x - x as f32, w.player.y - y as f32);
+        stood += 1;
+    } }
+    println!("a flight stood in {stood} of {halls} halls");
+    assert!(stood * 2 > halls && halls > 5, "in {stood} of {halls}");
+}

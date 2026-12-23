@@ -160,7 +160,7 @@ fn nothing_runs_through_what_is_shut() {
     for seed in 0..60 {
         let mut w = World::new(seed, Delver::ALL[0]);
         for d in w.floor.doors.clone().into_iter().filter(|d| d.kind != DoorKind::Door && d.open == 0.) {
-            let t = d.tiles();
+            let t: Vec<_> = d.tiles().collect();
             let beside = t.iter().flat_map(|(x, y)| [(1, 0), (-1, 0), (0, 1), (0, -1)].map(|(a, b)| (x + a, y + b))).find(|&(x, y)| {
                 let i = (y * w.floor.w + x) as usize;
                 w.floor.tiles[i] == Tile::Floor && w.floor.room_at[i] as i32 != d.room as i32 && !t.contains(&(x, y))
