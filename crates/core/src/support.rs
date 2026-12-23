@@ -109,7 +109,7 @@ impl World {
         self.building.rests.retain(|r| {
             let On::Thing(on) = r.on else { return true };
             if !f.things[on].gone { return true; }
-            match r.load { Load::Roof => {} Load::Hangs(i) => f.things[i].gone = true, Load::Boards(i) => f.ground[i] -= HOLE }
+            match r.load { Load::Roof => {} Load::Hangs(i) => f.things[i].gone = true, Load::Boards(i) => if f.lift_deck(i).is_none() { f.ground[i] -= HOLE } }
             false
         });
     }
@@ -144,6 +144,7 @@ impl World {
             }
             Load::Boards(i) => {
                 // What was only boards is a hole a step deep, and what stood on them is in it.
+                if self.deck_goes(i).is_some() { self.floor.things[f.thing].gone = true; self.events.push(Event { kind: Ev::Smash, x: f.x, y: f.y, cells: gem_matter::Figure::Boards as u64 + 1, ..Default::default() }); return self.noise(f.x, f.y, crate::tuning::noise::SMASH, true); }
                 self.floor.sink(i, HOLE);
                 self.sim.dirty = true;
                 self.floor.things[f.thing].gone = true;

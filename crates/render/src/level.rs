@@ -29,7 +29,8 @@ pub struct Level {
     /// r: solid, or up to 115 how thick smoke hangs there, g: height of round furniture / 8, b: height of the opening overhead / 8, a: (the ground + 2) / 8, rounded up,
     /// since sunken floors go below 0.
     pub texels: Vec<[u8; 4]>,
-    pub biomes: Vec<u8>, pub ground: Vec<f32>, treads: Vec<u8>, pub w: i32, pub h: i32,
+    pub biomes: Vec<u8>, pub ground: Vec<f32>, treads: Vec<u8>, /// Decks: over which tile, and how high.
+    pub decks: Vec<(u32, f32)>, pub w: i32, pub h: i32,
     flags: Vec<u8>, open: u32, /// How far on the run was when last seen.
     time: f32,
 }
@@ -60,6 +61,8 @@ impl Level {
         self.texels.resize(MAP * MAP, [255, 0, 0, 0]);
         self.ground.clone_from(&f.ground);
         self.treads.clone_from(&f.treads);
+        self.decks.clear();
+        self.decks.extend((0..f.decks.len()).map(|k| (f.decks[k].tile, f.deck_faces(k).1)));
         self.biomes.clear();
         self.biomes.extend((0..f.tiles.len()).map(|i| f.built_at(i) as u8));
 
@@ -115,6 +118,20 @@ impl Level {
                 }
             }
         } }
+        // Decks of stone: a top, an underside, and a side wherever the next tile has none as high. Planks are bodies, and what rides
+        // on a raft is drawn by whoever moves it.
+        for (k, d) in f.decks.iter().enumerate().filter(|(_, d)| d.raft == 0 && d.stuff != gem_matter::Stuff::Wood) {
+            let (x, y, biome) = (d.tile as i32 % f.w, d.tile as i32 / f.w, self.biomes[d.tile as usize]);
+            let (fx, fy, (under, top)) = (x as f32, y as f32, f.deck_faces(k));
+            self.slabs.push(Slab { pos: [fx, fy, top, top], size: [1., 1.], meta: [FLOOR, biome, 0, 0] });
+            self.slabs.push(Slab { pos: [fx, fy, under, under], size: [1., 1.], meta: [CEILING, CEILINGS + biome, 0, 0] });
+            // Its own sides look outward: the faces a wall has that stands on the other side of them.
+            for (face, (a, b), at) in [(0, (1, 0), [fx + 1., fy]), (1, (0, 1), [fx, fy + 1.]), (2, (-1, 0), [fx, fy]), (3, (0, -1), [fx, fy])] {
+                let j = id(x + a, y + b);
+                if solid(f, x + a, y + b) || f.ground[j] >= top - 0.01 || f.deck_over(j).is_some_and(|q| (f.deck_faces(q).1 - top).abs() < 0.01) { continue; }
+                self.slabs.push(Slab { pos: [at[0], at[1], under, under], size: [1., top - under], meta: [WALL + face, biome, 0, 0] });
+            }
+        }
         // What the roof stands on its pillars with.
         for t in &f.things { if let Some((from, to)) = gem_core::shards::pier(f, t) {
             const HALF: f32 = 0.25;

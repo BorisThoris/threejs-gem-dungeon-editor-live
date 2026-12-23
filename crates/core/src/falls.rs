@@ -4,7 +4,7 @@
 //! costs goes by how fast they land and on what, and is the same sum for everybody.
 
 use crate::ether::Cut;
-use crate::heights::CLIMB;
+use crate::heights::{CLIMB, HEAD};
 use crate::map::*;
 use crate::nav::{self, Point};
 use crate::state::*;
@@ -40,11 +40,11 @@ fn off_the_edge(f: &Floor, at: Point, r: f32, blocked: &[bool]) -> (f32, f32) {
     for ty in (y - r).floor() as i32..=(y + r).floor() as i32 { for tx in (x - r).floor() as i32..=(x + r).floor() as i32 {
         if (tx, ty) == (x.floor() as i32, y.floor() as i32) || tx < 0 || ty < 0 || tx >= f.w || ty >= f.h || blocked[(ty * f.w + tx) as usize] { continue; }
         let (qx, qy) = (x.clamp(tx as f32, tx as f32 + 0.999), y.clamp(ty as f32, ty as f32 + 0.999));
-        if !f.walls_off(qx, qy, z) { continue; }
+        if !f.walls_off(qx, qy, z, HEAD) { continue; }
         let d = (x - qx).hypot(y - qy);
         if d < r && d > 1e-4 { let by = (r - d).min(0.06); (to.0, to.1) = (to.0 + (x - qx) / d * by, to.1 + (y - qy) / d * by); }
     } }
-    if blocked[f.idx(to.0, to.1)] || f.walls_off(to.0, to.1, z) { (x, y) } else { to }
+    if blocked[f.idx(to.0, to.1)] || f.walls_off(to.0, to.1, z, HEAD) { (x, y) } else { to }
 }
 
 impl Mob {
@@ -60,13 +60,32 @@ impl World {
     /// Moves a creature along the grid from the height it is at. `careful`: not over an edge.
     pub(crate) fn mob_slides(&self, m: &mut Mob, dx: f32, dy: f32, r: f32, careful: bool) -> bool {
         let hit;
-        (m.x, m.y, hit) = nav::slide_at(&self.floor, m.feet_at(), dx, dy, r, &self.sim.walk, careful && !m.flies());
+        (m.x, m.y, hit) = nav::slide_at(&self.floor, m.feet_at(), dx, dy, r, HEAD, &self.sim.walk, careful && !m.flies());
         hit
+    }
+    /// The place a creature is at, and the player: a tile, or a deck over one.
+    pub(crate) fn mob_place(&self, m: &Mob) -> usize { self.floor.place(m.x, m.y, m.z) }
+    pub(crate) fn player_place(&self) -> usize { self.floor.place(self.player.x, self.player.y, self.player.z) }
+    /// A tile of a deck gives way: it is gone, and whoever stood on it has nothing under them.
+    pub fn deck_goes(&mut self, tile: usize) -> Option<crate::decks::Deck> { let d = self.floor.lift_deck(tile)?; self.sim.dirty = true; self.sim.spans_ask = true; Some(d) }
+    /// What a deck that went had held up goes too, a tile at a time from where it broke, and comes apart on the way.
+    pub(crate) fn decks_step(&mut self) {
+        if !self.sim.spans_ask || !self.sim.beat.is_multiple_of(DECKS_EVERY) { return; }
+        let loose = self.floor.unborne();
+        // Beside the gap first.
+        let next = loose.iter().copied().min_by_key(|&i| crate::heights::WAYS.iter().filter(|(a, b)| self.floor.deck_over((i as i32 + a + b * self.floor.w) as usize).is_some()).count());
+        let Some(tile) = next else { self.sim.spans_ask = false; return };
+        let (x, y) = ((tile as i32 % self.floor.w) as f32 + 0.5, (tile as i32 / self.floor.w) as f32 + 0.5);
+        self.emit(Ev::Creak, x, y, 0.);
+        if let Some(i) = self.floor.things.iter().position(|t| !t.gone && t.kind == ThingKind::Boards && self.floor.idx(t.x, t.y) == tile) { self.building.rests.retain(|r| r.load != crate::support::Load::Boards(tile)); self.falls_apart(i, None); self.floor.things[i].gone = true; }
+        self.deck_goes(tile);
     }
     /// How much higher a creature is than the player, where there are levels.
     pub(crate) fn mob_above(&self, m: &Mob) -> f32 { if self.floor.tall { m.z - self.player.z } else { 0. } }
     /// Whether something on the ground there is within the player's reach up and down.
     pub(crate) fn level_with(&self, x: f32, y: f32) -> bool { !self.floor.tall || (self.floor.ground_at(x, y) - self.player.z).abs() < REACH_UP }
+    /// The same for a thing, wherever its foot is.
+    pub(crate) fn level_with_thing(&self, t: &Thing) -> bool { !self.floor.tall || (self.floor.foot_of(t) - self.player.z).abs() < REACH_UP }
 
     /// Whether a creature stands on the very ground there.
     pub(crate) fn mob_treads(&self, m: &Mob, x: f32, y: f32) -> bool { !self.floor.tall || (m.z - self.floor.ground_at(x, y)).abs() < 0.3 }

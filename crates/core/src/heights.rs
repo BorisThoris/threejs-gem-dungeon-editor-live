@@ -11,8 +11,8 @@ pub const CLIMB: f32 = 0.4;
 pub const STOREY: f32 = 2.5;
 /// How high one step of a flight is.
 pub const RISER: f32 = 0.25;
-/// What is kept free over a head.
-const HEAD: f32 = 1.5;
+/// What has to be free over the feet of whoever stands upright.
+pub const HEAD: f32 = 1.5;
 /// The four neighbours, in the order everything here has them: east, west, south, north.
 pub const WAYS: [(i32, i32); 4] = [(1, 0), (-1, 0), (0, 1), (0, -1)];
 /// No way there.
@@ -55,42 +55,65 @@ impl Floor {
     }
     /// What bears a body whose feet are at `z`: the highest thing there that it can stand on without climbing.
     #[inline]
-    pub fn bears(&self, x: f32, y: f32, _z: f32) -> f32 { self.ground_at(x, y) }
-    /// What feet can do between two neighbouring tiles. Doors and furniture are not asked about.
-    pub fn feet(&self, from: usize, to: usize) -> Go {
-        if !self.tiles[from].open() || !self.tiles[to].open() { return Go::Shut; }
-        let w = self.w;
-        let Some(d) = WAYS.iter().position(|d| from as i32 + d.0 + d.1 * w == to as i32) else { return Go::Shut };
-        // On both sides of the border between them, in its middle.
-        let rim = |i: usize, d: usize| { let (a, b) = WAYS[d]; self.ground_in(i, 0.5 + a as f32 * 0.499, 0.5 + b as f32 * 0.499) };
-        let (a, b) = (rim(from, d), rim(to, d ^ 1));
-        let built = self.steps_in(from).is_some() || self.steps_in(to).is_some();
-        let by = if built { b - a } else { let m = self.ground[to] - self.ground[from]; if m.abs() > (b - a).abs() { m } else { b - a } };
-        if self.ceil[to] - a.max(b) < HEAD { Go::Shut } else if by > CLIMB + 1e-3 { Go::Rise(by) } else if by < -CLIMB - 1e-3 { Go::Drop(-by) } else { Go::Walk }
+    pub fn bears(&self, x: f32, y: f32, z: f32) -> f32 {
+        let ground = self.ground_at(x, y);
+        match self.deck_over(self.idx(x, y)) { Some(k) => { let top = self.deck_faces(k).1; if top <= z + CLIMB + 1e-3 { top.max(ground) } else { ground } } None => ground }
     }
-    /// Whether a body with its feet at `z` is kept out of a point by how high or how low it is there.
+    /// What is over the head of a body whose feet are at `z`: the roof, or the deck it is under.
+    pub fn roof_over(&self, x: f32, y: f32, z: f32) -> f32 {
+        let i = self.idx(x, y);
+        match self.deck_over(i) { Some(k) => { let (under, top) = self.deck_faces(k); if top <= z + CLIMB + 1e-3 { self.ceil[i] } else { under.min(self.ceil[i]) } } None => self.ceil[i] }
+    }
+    /// What feet can do between two neighbouring places: tiles, or the decks over them (see `decks`). Doors and furniture are not
+    /// asked about, and `HEAD` has to be free.
+    pub fn feet(&self, from: usize, to: usize) -> Go {
+        let (i, j) = (self.tile_of(from), self.tile_of(to));
+        if !self.tiles[i].open() || !self.tiles[j].open() { return Go::Shut; }
+        let w = self.w;
+        let Some(d) = WAYS.iter().position(|d| i as i32 + d.0 + d.1 * w == j as i32) else { return Go::Shut };
+        let decked = |p: usize| p.checked_sub(self.tiles.len());
+        // On both sides of the border between them, in its middle.
+        let rim = |p: usize, d: usize| match decked(p) { Some(k) => self.deck_faces(k).1, None => { let (a, b) = WAYS[d]; self.ground_in(p, 0.5 + a as f32 * 0.499, 0.5 + b as f32 * 0.499) } };
+        let mid = |p: usize| decked(p).map_or_else(|| self.ground[p], |k| self.deck_faces(k).1);
+        let roof = |p: usize| match self.deck_over(self.tile_of(p)) { Some(k) if p < self.tiles.len() => self.deck_faces(k).0.min(self.ceil[p]), _ => self.ceil[self.tile_of(p)] };
+        let (a, b) = (rim(from, d), rim(to, d ^ 1));
+        let built = from < self.tiles.len() && self.steps_in(from).is_some() || to < self.tiles.len() && self.steps_in(to).is_some();
+        let by = if built { b - a } else { let m = mid(to) - mid(from); if m.abs() > (b - a).abs() { m } else { b - a } };
+        if roof(to).min(roof(from)) - a.max(b) < HEAD { Go::Shut } else if by > CLIMB + 1e-3 { Go::Rise(by) } else if by < -CLIMB - 1e-3 { Go::Drop(-by) } else { Go::Walk }
+    }
+    /// Whether a body with its feet at `z`, that needs `head` over them, is kept out of a point by how high or how low it is there.
     #[inline]
-    pub(crate) fn walls_off(&self, x: f32, y: f32, z: f32) -> bool { self.bears(x, y, z) > z + CLIMB + 1e-3 || self.ceil_at(x, y) < z + HEAD }
+    pub(crate) fn walls_off(&self, x: f32, y: f32, z: f32, head: f32) -> bool { self.bears(x, y, z) > z + CLIMB + 1e-3 || self.roof_over(x, y, z) < z + head }
 }
 
-/// Where each way out of each tile leads for whoever walks, there and back. Only a tall floor has one.
+/// Where each way out of each place leads for whoever walks, there and back, and which tile each deck is over. Only a tall floor
+/// has one.
 #[derive(Default, Debug)]
-pub struct Feet(pub Vec<[u32; 4]>);
+pub struct Feet { pub ways: Vec<[u32; 4]>, pub decks: Vec<u32> }
 impl Feet {
-    /// Whether one can walk from a tile to one of the eight round it: past a corner only if both ways round it lead there.
-    pub fn leads(&self, i: i32, dx: i32, dy: i32) -> bool {
-        let go = |i: u32, d: usize| if i == NOWHERE { NOWHERE } else { self.0[i as usize][d] };
+    fn go(&self, i: u32, d: usize) -> u32 { if i == NOWHERE { NOWHERE } else { self.ways[i as usize][d] } }
+    /// Where one comes to that walks from a place to one of the eight round it, if one can: past a corner only if both ways
+    /// round it lead to the same.
+    pub fn leads(&self, i: usize, dx: i32, dy: i32) -> Option<usize> {
         let (h, v) = ((dx < 0) as usize, 2 + (dy < 0) as usize);
         let i = i as u32;
-        match (dx, dy) { (0, 0) => true, (_, 0) => go(i, h) != NOWHERE, (0, _) => go(i, v) != NOWHERE, _ => { let to = go(go(i, h), v); to != NOWHERE && to == go(go(i, v), h) } }
+        let to = match (dx, dy) { (0, 0) => i, (_, 0) => self.go(i, h), (0, _) => self.go(i, v), _ => { let to = self.go(self.go(i, h), v); if to == self.go(self.go(i, v), h) { to } else { NOWHERE } } };
+        (to != NOWHERE).then_some(to as usize)
     }
+    pub fn tile_of(&self, place: usize) -> usize { let n = self.ways.len() - self.decks.len(); if place < n { place } else { self.decks[place - n] as usize } }
     pub fn of(f: &Floor) -> Option<std::sync::Arc<Feet>> {
-        f.tall.then(|| std::sync::Arc::new(Feet((0..f.tiles.len()).map(|i| WAYS.map(|(a, b)| {
+        if !f.tall { return None; }
+        let n = f.tiles.len();
+        let ways = (0..n + f.decks.len()).map(|p| WAYS.map(|(a, b)| {
+            let i = f.tile_of(p);
             let (x, y) = (i as i32 % f.w + a, i as i32 / f.w + b);
             if x < 0 || y < 0 || x >= f.w || y >= f.h { return NOWHERE; }
             let j = (y * f.w + x) as usize;
             // A door that is stone or shut now may open: the walls are for `blocked` to say.
-            if !f.tiles[i].open() || !f.tiles[j].open() || f.feet(i, j) == Go::Walk { j as u32 } else { NOWHERE }
-        })).collect())))
+            if p < n && (!f.tiles[i].open() || !f.tiles[j].open()) { return j as u32; }
+            // Over there one may stand on the ground or on a deck, never both by the same step.
+            [Some(j), f.deck_over(j).map(|k| n + k)].into_iter().flatten().find(|&q| f.feet(p, q) == Go::Walk).map_or(NOWHERE, |q| q as u32)
+        })).collect();
+        Some(std::sync::Arc::new(Feet { ways, decks: f.decks.iter().map(|d| d.tile).collect() }))
     }
 }
