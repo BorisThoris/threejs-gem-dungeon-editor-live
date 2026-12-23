@@ -24,7 +24,9 @@ pub use tales::{Scene, Tale};
 pub enum What { Gem, /// One more than the floor needs.
     Key, Item(i32), Charges(i32), /// Says where a hollow is: which of `Secrets::hollows`.
     Slip(usize), /// Only whoever was walled up there.
-    Bones }
+    Bones,
+    /// Says where there is something to see: see `wonders`.
+    Word }
 
 /// A room for nobody behind one thickness of wall. It is on no map, and nothing leads on from it.
 #[derive(Clone, Debug)]
@@ -106,7 +108,8 @@ pub fn hide(f: &Floor, weak: &[Weak], busy: &[usize]) -> (Vec<Hollow>, Vec<Stowe
     // Solid all round, so that nothing leads on from it and no room is let into another; and with a place that is on the map
     // not far behind, so that the map has a thickness in it that wants explaining.
     let solid = |x: i32, y: i32| x > 2 && y > 2 && x < f.w - 3 && y < f.h - 3 && (0..9).all(|k| { let i = id(x + k % 3 - 1, y + k / 3 - 1); !f.tiles[i].open() && f.door_at[i] < 0 });
-    let mut found: Vec<(i32, Hollow)> = vec![];
+    let lies = crate::flow::lies(f);
+    let mut found: Vec<((bool, bool), Hollow)> = vec![];
     for a in all.iter().filter(|a| f.made_of(a.room).is_none() && !busy.contains(&a.room)) {
         let into = (-a.out.0, -a.out.1);
         let first = (a.wall.0 + into.0, a.wall.1 + into.1);
@@ -117,7 +120,9 @@ pub fn hide(f: &Floor, weak: &[Weak], busy: &[usize]) -> (Vec<Hollow>, Vec<Stowe
         let flanked = (2..=FLANKED).any(|k| { let (x, y) = (first.0 + into.0 * k, first.1 + into.1 * k); x > 0 && y > 0 && x < f.w && y < f.h && f.tiles[id(x, y)].open() });
         if !flanked { continue; }
         let flame = f.things.iter().any(|t| !t.gone && (t.kind == ThingKind::Torch || t.kind == ThingKind::Brazier && t.on) && (t.x - a.front.0 as f32 - 0.5).hypot(t.y - a.front.1 as f32 - 0.5) < DRAWS * 0.8);
-        found.push((-(flame as i32), Hollow { seam: a.wall, out: a.out, room: a.room, cells, holds: What::Bones, took: vec![], open: false, rung: -9., seeps: -9. }));
+        // Where the floor falls away, what is spilt runs off before the crack has drawn it in, and tells nobody anything.
+        let runs = (0..9).any(|k| { let i = id(a.front.0 + k % 3 - 1, a.front.1 + k / 3 - 1); f.tiles[i].open() && !lies[i] });
+        found.push(((runs, !flame), Hollow { seam: a.wall, out: a.out, room: a.room, cells, holds: What::Bones, took: vec![], open: false, rung: -9., seeps: -9. }));
     }
     found.sort_by_key(|h| h.0);
     let mut hollows: Vec<Hollow> = vec![];
@@ -344,23 +349,26 @@ impl World {
         let t = &self.floor.things[i];
         let (x, y) = (t.x, t.y);
         let Some((f, _)) = crate::props::stance(t) else { return };
-        let full = self.secrets.inside(i).is_some_and(|w| !matches!(w, What::Slip(_)));
+        let full = self.secrets.inside(i).is_some_and(|w| !matches!(w, What::Slip(_))) || self.coffer_full(i);
         self.events.push(Event { kind: Ev::Shift, x, y, h: 0.5, n: full as u8 as f32, cells: f as u64, mob: None });
+        self.coffer_knocked(i);
     }
     /// A shove that finds nobody tries what stands in front of the player.
     pub(crate) fn heaves(&mut self, reach: f32) {
         let (x, y, face) = (self.player.x, self.player.y, self.player.face);
         let far = |t: &Thing| (t.x - x).hypot(t.y - y);
-        let near = self.floor.things.iter().filter(|t| !t.gone && matches!(t.kind, ThingKind::Statue | ThingKind::Pillar | ThingKind::Crate | ThingKind::Barrel) && far(t) - 0.4 < reach.min(1.4) && crate::sim::angle_gap((t.y - y).atan2(t.x - x), face) < 0.7).min_by(|a, b| far(a).total_cmp(&far(b)));
+        let near = self.floor.things.iter().filter(|t| !t.gone && matches!(t.kind, ThingKind::Statue | ThingKind::Pillar | ThingKind::Crate | ThingKind::Barrel | ThingKind::Coffer) && far(t) - 0.4 < reach.min(1.4) && crate::sim::angle_gap((t.y - y).atan2(t.x - x), face) < 0.7).min_by(|a, b| far(a).total_cmp(&far(b)));
         if let Some(i) = near.map(|t| t.id) { self.jogs(i); self.noise(x, y, crate::tuning::noise::WALK, true); }
     }
-    fn leave(&mut self, what: What, x: f32, y: f32, room: usize) {
-        let (kind, n) = match what { What::Gem => (ThingKind::Gem, 0), What::Key => (ThingKind::Key, 0), What::Item(n) => (ThingKind::Drop, n), What::Charges(n) => (ThingKind::Charges, n), What::Slip(n) => (ThingKind::Slip, n as i32), What::Bones => return };
+    pub(crate) fn leave(&mut self, what: What, x: f32, y: f32, room: usize) {
+        let (kind, n) = match what { What::Gem => (ThingKind::Gem, 0), What::Key => (ThingKind::Key, 0), What::Item(n) => (ThingKind::Drop, n), What::Charges(n) => (ThingKind::Charges, n), What::Slip(n) => (ThingKind::Slip, n as i32),
+            What::Word => (ThingKind::Slip, -1), What::Bones => return };
         self.floor.add_thing(kind, x, y, room).n = n;
     }
     /// Whoever wrote it down knew where it was.
     pub(crate) fn reads_slip(&mut self, i: usize) {
         self.floor.things[i].gone = true;
+        if self.floor.things[i].n < 0 { return self.wonder_told(); }
         let (x, y) = (self.floor.things[i].x, self.floor.things[i].y);
         self.emit(Ev::Read, x, y, 0.);
         let Some(h) = self.secrets.hollows.get(self.floor.things[i].n as usize) else { return };

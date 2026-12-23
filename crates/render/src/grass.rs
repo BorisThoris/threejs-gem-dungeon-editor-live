@@ -27,7 +27,8 @@ const PETALS: [[u8; 3]; 5] = [[236, 232, 214], [240, 200, 74], [214, 84, 92], [1
 #[derive(Default)]
 pub struct Grass { pub blades: Vec<Blade>, rev: u32, eye: [f32; 2], since: f32, seed: u32 }
 impl Grass {
-    pub fn forget(&mut self) { self.rev = u32::MAX; self.since = EVERY; self.blades.clear(); }
+    /// The blades stay till the next frame: it has to see that there were any, or the card keeps them.
+    pub fn forget(&mut self) { self.rev = u32::MAX; self.since = EVERY; }
     /// Whether they are other blades than before.
     pub fn frame(&mut self, w: Option<&World>, level: &Level, eye: [f32; 3], dt: f32) -> bool {
         let Some(w) = w.filter(|w| !w.green.tufts.is_empty()) else { let had = !self.blades.is_empty(); self.blades.clear(); return had };
@@ -45,11 +46,11 @@ impl Grass {
             let away = ((tx as f32 + 0.5 - eye[0]).hypot(ty as f32 + 0.5 - eye[1]) - 0.7 - MOVED).max(0.);
             let most = match t.sort { Sort::Fern => 16, Sort::Reed => 24, _ => MANY };
             let n = (most as f32 * thick(away)).ceil() as usize;
-            let g = level.ground_at(tx as f32 + 0.5, ty as f32 + 0.5);
             for k in 0..n {
                 let h = hash(tx, ty, k as u32);
                 let part = |s: u32| (h >> s & 255) as f32 / 255.;
                 let (x, y) = (tx as f32 + part(0), ty as f32 + part(8));
+                let g = level.ground_at(x, y);
                 // Trodden ground shows between what is left.
                 if part(16) < t.worn * 0.8 { continue; }
                 let black = t.burnt > 0.35 && t.high < 0.15;
@@ -100,4 +101,11 @@ mod tests {
     /// The shader draws fewer the further off; there must always be as many here as it asks for.
     #[test]
     fn there_are_never_fewer_than_are_drawn() { for k in 0..300 { let d = k as f32 * 0.1; assert!(thick(d) >= thick(d + 0.1) - 1e-5); } assert!(thick(0.) == 1. && thick(30.) < 1e-5); }
+    #[test]
+    fn a_floor_without_grass_takes_the_old_blades_off_the_card() {
+        let mut g = Grass { blades: vec![Blade::zeroed()], ..Grass::default() };
+        g.forget();
+        assert!(g.frame(None, &Level::default(), [0.; 3], 0.01), "the card is told");
+        assert!(g.blades.is_empty());
+    }
 }

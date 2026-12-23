@@ -90,7 +90,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_files_are_the_shaders_that_were_built_in() { assert_eq!(from(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")), Ok(vec![])); }
+    fn the_files_are_the_shaders_that_were_built_in() { assert_eq!(from(Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).unwrap()), Ok(vec![])); }
 
     /// In any of the files, and whether it is the grammar that is wrong or the sense.
     #[test]

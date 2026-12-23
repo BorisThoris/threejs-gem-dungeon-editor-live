@@ -161,8 +161,13 @@ fn what_throws_itself_can_be_stepped_out_of_the_way_of() {
 fn the_blind_go_by_what_they_hear() {
     let mut w = meet(MobKind::Bonehand, false, 5.);
     lose(&mut w, &[Zone::Head]);
+    // It feels its way, and that goes from where it faces.
+    w.mobs[0].face = UP;
     for _ in 0..120 { step(&mut w); }
-    assert!(far(&w) > 4.5, "it does not know that somebody stands there: {}", far(&w));
+    assert!(w.mobs[0].wits.heard.is_none() && far(&w) > 4.5, "it does not know that somebody stands there: {}", far(&w));
+    // It has gone some way meanwhile, and a swing carries five tiles.
+    let (x, y) = (w.mobs[0].x, w.mobs[0].y);
+    place(&mut w, x, y + 4.8);
     // A swing at nothing is heard.
     w.player.ready_at = 0.;
     w.step(&Input { aim: Some(-UP), attack: true, ..Default::default() });
@@ -242,7 +247,9 @@ fn a_husk_puts_on_what_lies_about() {
         until(&mut w, 60., |w| w.mobs.iter().any(|m| m.kind == MobKind::Husk && m.mode == Mode::Chase)).expect("something gets up");
         for _ in 0..180 { w.mobs.iter_mut().find(|m| m.kind == MobKind::Husk).unwrap().set(Mode::Stagger); step(&mut w); }
         for _ in 0..600 { place(&mut w, 15.5, 10.5); step(&mut w); }
-        assert!((all(&w) - had).abs() < 0.5, "{had} before, {} now", all(&w));
+        // Getting up has its price, and nothing else has.
+        let paid: f32 = w.events.iter().filter(|e| e.kind == Ev::HuskRise).map(|e| e.n).sum();
+        assert!(paid > 0. && (all(&w) + paid - had).abs() < 0.5, "{had} before, {} now, {paid} paid", all(&w));
         let m = w.mobs.iter().find(|m| m.kind == MobKind::Husk).unwrap();
         (m.armour(), m.can(Can::Strike))
     };
