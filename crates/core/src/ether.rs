@@ -375,7 +375,7 @@ impl Mob {
     /// Without most of a head there is nothing to see with.
     pub fn blind(&self) -> bool { self.can(Can::See) < crate::tuning::able::BLIND }
     /// How fast it still goes, 0.35 to 1: on one leg it limps, and on none it drags itself along.
-    pub fn legs(&self) -> f32 { (0.35 + 0.65 * self.can(Can::Walk)) * self.pep() }
+    pub fn legs(&self) -> f32 { (0.35 + 0.65 * self.can(Can::Walk)) * self.pep() * self.wits.turn.pace() }
     /// How much longer a blow takes with what arms it has: 1 to 1.7.
     pub fn arms(&self) -> f32 { 1.7 - 0.7 * (self.can(Can::Grip) * 0.4 + self.can(Can::Strike) * 0.6) }
     /// Takes whole places off it, for whoever wants to see it without them. What was there is gone, not on the floor.
@@ -443,7 +443,7 @@ impl World {
         match cut {
             Cut::None => {}
             // What does not flinch is bitten where it is struck: round and deep by a ball, long and shallow by an edge.
-            _ if blow.built || big => {
+            _ if blow.built || big || anatomy(f).sets => {
                 let (eye, line, flat) = match cut { Cut::Ball { eye, dir } => (eye, dir, None), Cut::Blade { eye, normal } => (eye, V(push.0, push.1, 0.), Some(normal)), Cut::None => unreachable!() };
                 let off = |i: usize| { let d = less(at(i), eye); let k = dot(d, line); (match flat { Some(n) => dot(d, n).abs(), None => (dot(d, d) - k * k).max(0.).sqrt() }, dot(d, d)) };
                 // Where on so much of it an edge lands is where it is looked at, and not whatever of it is nearest.
@@ -467,16 +467,18 @@ impl World {
         let keen = self.sim.edge.map_or(1., |e| e.0);
         let hammer = self.hammers();
         let solid = anatomy(f).hard;
-        if share < 1. && (blow.built || big || b.worn > 0 || solid) {
+        // One that runs closes behind an edge, but where it has set.
+        let melt = anatomy(f).sets;
+        if share < 1. && (blow.built || big || b.worn > 0 || solid || melt) {
             s.order[..n].sort_unstable();
             let (mut left, mut k) = (budget, 0);
             while k < n && left > 0. {
                 let i = s.order[k] as u32 as usize;
-                let hard = if slots[i].worn || blow.built || solid || big {
+                let hard = if slots[i].worn || blow.built || solid || big || melt && !gem_matter::bank::sears(skin[i].stuff) {
                     let r = skin[i].stuff.row();
                     let cracks = if r.cracks > 0 && blow.weight >= r.cracks { CRACKED } else { 1. };
                     if skin[i].frail > 0 { BRITTLE_COSTS } else if matches!(cut, Cut::Ball { .. }) { (r.ball * cracks / keen).max(1.) } else if hammer { (r.ball * cracks).max(1.) } else { (r.edge * cracks / keen).max(1.) }
-                } else { 1. };
+                } else if melt { crate::tuning::changes::cinder::CLOSES } else { 1. };
                 left -= hard;
                 // Of what is hard all through, only what it costs beyond flesh was stopped.
                 // On a big one what is brittle stops nothing: it goes, and what is under it is hit.

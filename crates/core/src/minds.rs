@@ -128,6 +128,7 @@ impl World {
         let burns = m.fears_fire();
         if self.overhung(x, y) { return true; }
         if burns && self.hot(x, y) { return true; }
+        if self.change_shuns(m, x, y) { return true; }
         let shock = self.shows_ether() && (self.player.x - x).hypot(self.player.y - y) < SHOCK_FEARED;
         if shock && self.floor.tile(x, y) == Tile::Water { return true; }
         let Some((s, deep)) = self.pools.at(x, y) else { return false };

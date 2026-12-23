@@ -111,6 +111,8 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
         let h = shines(rgb, f32(heat));
         rgb = h.rgb;
         glow = max(glow, h.glow);
+        // What was light here has gone dull.
+        if (heat == 2u) { glow = 0.0; }
     }
     let local = vec3f(f32(s.x & 65535u), f32(s.x >> 16u), f32(s.y & 65535u)) / 4096.0 - 8.0;
     let normal = (vec3f(f32(s.z & 255u), f32((s.z >> 8u) & 255u), f32((s.z >> 16u) & 255u)) - 127.0) / 127.0;

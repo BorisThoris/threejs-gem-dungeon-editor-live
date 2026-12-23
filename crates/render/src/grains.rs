@@ -253,7 +253,9 @@ impl Grains {
                 for j in range.start..range.end.min(skin.len()).min(fig.to.len()) {
                     let s = &skin[j];
                     let w = at + fig.to[j];
-                    self.skins[w as usize] = s.rgb[0] as u32 | (s.rgb[1] as u32) << 8 | (s.rgb[2] as u32) << 16 | ((s.heat >> 1) as u32) << 24 | (s.held as u32) << 31;
+                    // Something else than it was, that gives no light: too cool a heat to be seen says so.
+                    let dull = s.glow == 0 && s.heat < bank::SHINES && s.stuff != plan(f).slots[j].stuff;
+                    self.skins[w as usize] = s.rgb[0] as u32 | (s.rgb[1] as u32) << 8 | (s.rgb[2] as u32) << 16 | (if dull { 1 } else { s.heat >> 1 } as u32) << 24 | (s.held as u32) << 31;
                     if self.dirty.last() != Some(&(w / WIDE)) && !self.dirty.contains(&(w / WIDE)) { self.dirty.push(w / WIDE); }
                 }
             }

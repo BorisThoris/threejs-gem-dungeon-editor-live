@@ -162,6 +162,7 @@ impl World {
         m.body.douse();
         m.body.leak = 0.;
         for i in 0..m.body.skin.len() { let s = m.body.skin[i]; if s.held && meet(s.stuff, Stuff::Water) == Some((Meet::Temper, true)) { m.body.warms(i, 0, BRITTLE); m.body.rime(p, i, true); } }
+        self.change_chilled(m);
         // The Warden and the Crown have braced themselves against worse.
         if !matches!(m.kind, MobKind::Warden | MobKind::Crown) && m.mode != Mode::Sleep { self.lets_go(m); m.reel(SET_STUNS); }
         true

@@ -190,6 +190,8 @@ impl Scene {
         if dead { return; }
         if tall > 0. && far < 13. { self.caster(x, y, r * 0.62, g + tall + m.h); }
         if m.kind == Warden { fx.embers(x, y, g + 1.9, 5., s.dt); }
+        // It is its own lamp, for as long as it runs.
+        if let Some(k) = m.molten().filter(|k| *k > 0.1) { self.glow(s, [x, y, g + m.h + 0.8], 2.6, [1.5 * k, 0.5 * k, 0.13 * k], 0.3); fx.embers(x, y, g + m.h + 1.3, 3. * k, s.dt); }
         if m.kind == Harrier && matches!(m.mode, Mode::Windup | Mode::Attack) {
             let k = if m.mode == Mode::Windup { (m.t / 1.5).min(1.) } else { 1. };
             self.marks.push(ground(9, m.tx, m.ty, g + 0.03, 1.1, [1.1 - 0.5 * k, 0.05, 1., 0.], [255, 80, 50], 1.3, 0.4 + 0.5 * k));
