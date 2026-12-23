@@ -471,7 +471,9 @@ impl Ether {
         let ([x, y, z], [u, v, t]) = (self.ball.from, self.ball.way);
         let shot = ([x, y, z, self.clock - self.ball.at], [u, v, t, self.ball.far]);
         if let Some(s) = &mut self.swarm { s.frame(gpu, now.cam.eye, now.dt, self.clock, shot); }
-        gpu.queue.write_buffer(&self.air_data, 0, bytemuck::bytes_of(&AirData { now: [self.clock, now.ui_scale, self.lamp, self.clock - self.ball.at], shot: [x, y, z, 0.], way: [u, v, t, self.ball.far] }));
+        let (w, h) = (targets.size.0 as f32, targets.size.1 as f32);
+        let rim = h - gem_ui::strip(w / now.ui_scale) * now.ui_scale;
+        gpu.queue.write_buffer(&self.air_data, 0, bytemuck::bytes_of(&AirData { now: [self.clock, now.ui_scale, self.lamp, self.clock - self.ball.at], shot: [x, y, z, rim], way: [u, v, t, self.ball.far] }));
     }
 
     fn begin(&mut self, how: Manner, (w, h): (u32, u32), now: &Now) {
