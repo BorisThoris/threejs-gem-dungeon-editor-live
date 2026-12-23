@@ -27,7 +27,7 @@ fn nums(s: &str) -> Option<Vec<f32>> { s.split(',').map(|n| n.parse::<f32>().ok(
 
 /// What is different about a body from one of its kind that nothing has happened to: runs of places that are empty, or of
 /// another stuff, or hot.
-fn body_text(f: Figure, b: &Body) -> String {
+pub(crate) fn body_text(f: Figure, b: &Body) -> String {
     let new = &lean(f).skin;
     let mut out: Vec<(usize, usize, String)> = vec![];
     for (i, (s, n)) in b.skin.iter().zip(new).enumerate() {
@@ -36,7 +36,7 @@ fn body_text(f: Figure, b: &Body) -> String {
     }
     if out.is_empty() { "whole".into() } else { out.iter().map(|(at, n, is)| format!("{at}+{n}:{is}")).collect::<Vec<_>>().join("/") }
 }
-fn body_from(f: Figure, t: &str) -> Option<Body> {
+pub(crate) fn body_from(f: Figure, t: &str) -> Option<Body> {
     let mut b = Body::of(f, true, 0);
     let p = plan(f);
     for run in t.split('/').filter(|_| t != "whole") {

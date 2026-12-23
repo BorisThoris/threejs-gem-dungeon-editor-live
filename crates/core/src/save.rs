@@ -21,6 +21,7 @@ impl World {
         let _ = write!(o, " {}", self.player.gear.to_text());
         let _ = write!(o, " {} {}", self.player.gear.bound.to_text(), self.player.craft.to_text());
         let _ = write!(o, " owed={}", self.player.owed);
+        if !self.sim.fell.is_empty() { let _ = write!(o, " fell={}", self.sim.fell); }
         self.sim.checkpoint = o;
     }
     /// The run as it stood when this floor began. Empty once the run is over: a finished run cannot be resumed.
@@ -59,6 +60,7 @@ impl World {
         w.sim.books_used = num::<u8>(s, "books")? == 1;
         w.sim.stolen = num::<f32>(s, "stolen").filter(|n| n.is_finite()).unwrap_or(0.).clamp(0., 100.);
         w.events.clear();
+        w.fallen = get(s, "fell").map_or(vec![], |t| crate::ground::from_text(t, depth));
         w.enter(depth);
         Some(w)
     }

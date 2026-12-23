@@ -201,6 +201,11 @@ fn weakest(p: &Plan, b: &Body, at: &[V]) -> Option<(f32, V, f32, V)> {
     worst.map(|(_, k, mid, reach, to)| ((k as f32 + 0.5) * ROW, mid, reach, to))
 }
 
+/// What is left of a body weighs so much, in grains of stone: the ones inside of what is solid stand for more than themselves.
+pub fn weight(f: Figure, b: &Body) -> f32 { let p = plan(f); held(b).map(|i| b.skin[i].stuff.weighs() * if p.slots[i].core { CORE_WEIGHS } else { 1. }).sum() }
+/// The same for one that has no body of its own yet.
+pub fn whole(f: Figure) -> f32 { plan(f).slots.iter().map(|s| s.stuff.weighs() * if s.core { CORE_WEIGHS } else { 1. }).sum() }
+
 impl World {
     fn dice(&self, id: u32) -> Rng { Rng::named(self.seed ^ id.wrapping_mul(0x9e37_79b1), "shard") }
     /// Some of these places as loose crumbs, thrown about `v`; the rest are only seen to fly.
@@ -601,6 +606,7 @@ impl World {
         let l = &lost[k];
         let Some(s) = &l.shard else { return };
         let (how, mass, x, y, f) = (s.of.breaks(), s.mass, l.at.0, l.at.1, l.figure);
+        self.ground_landed(x, y, mass, speed);
         let loud = speed * (mass / LIGHT).sqrt();
         if loud > 1.4 {
             self.events.push(Event { kind: Ev::Chip, x: at.0, y: at.1, h: at.2.max(0.05), n: f as usize as f32, cells: (loud * 25.).min(260.) as u64, mob: None });

@@ -10,10 +10,11 @@ use crate::map::*;
 use crate::nav::clear;
 use crate::props::{stance, stand};
 use crate::rng::Rng;
+use crate::shards::{weight, whole};
 use crate::state::*;
 use crate::tuning::cages::*;
 use crate::tuning::heat::{HEARTH, THAWS};
-use crate::tuning::{DT, building::CORE_WEIGHS, wet::CELLS};
+use crate::tuning::{DT, wet::CELLS};
 use crate::wet::douses;
 use gem_matter::bank::AIR;
 use gem_matter::{Figure, GRAIN, Meet, Stuff, meet, plan};
@@ -45,11 +46,8 @@ pub(crate) fn bite(t: &Thing, b: &Body, damage: i32) -> f32 {
     (damage as f32 * BITE * if crate::gear::turns(stuff(t)) && !brittle { HARD } else { 1. } * b.skin.len() as f32 / b.left.max(1) as f32).min(1.)
 }
 
-/// What is left of a body, or all of what it was made as if nothing has touched it.
-fn weighs(f: Figure, b: &Body) -> f32 {
-    plan(f).slots.iter().enumerate().filter(|(i, _)| b.skin.is_empty() || b.skin[*i].held).map(|(i, s)| b.skin.get(i).map_or(s.stuff, |k| k.stuff).weighs() * if s.core { CORE_WEIGHS } else { 1. }).sum()
-}
-fn whole(f: Figure) -> f32 { weighs(f, &Body::default()) }
+/// What is left of a body weighs so much, or all of it if nothing has touched it.
+fn weighs(f: Figure, b: &Body) -> f32 { if b.skin.is_empty() { whole(f) } else { weight(f, b) } }
 
 fn mid(p: (i32, i32)) -> (f32, f32) { (p.0 as f32 + 0.5, p.1 as f32 + 0.5) }
 /// Where an alcove goes: the tile in front of it, the way out of it, and the tile the pan is in.
@@ -276,7 +274,7 @@ impl World {
         let dead = self.mobs.iter().filter(|m| !m.gone && m.mode == Mode::Dead && m.h < 0.3 && on(m.x, m.y)).map(|m| weighs(m.figure(), &m.body));
         let lost = self.lost.iter().filter(|l| l.rests && on(l.at.0, l.at.1)).map(|l| weighs(l.figure, &l.body));
         // What is part of the floor or hangs over it does not lie there.
-        let things = self.floor.things.iter().enumerate().filter(|(_, t)| !t.gone && t.kind != ThingKind::Bars && !is_hung(t.kind) && !is_trap(t.kind) && on(t.x, t.y)).map(|(i, t)| match (stance(t), t.kind) {
+        let things = self.floor.things.iter().enumerate().filter(|(_, t)| !t.gone && t.kind != ThingKind::Bars && !is_hung(t.kind) && !is_trap(t.kind) && t.kind != ThingKind::Slab && on(t.x, t.y)).map(|(i, t)| match (stance(t), t.kind) {
             (Some((f, _)), _) => self.prop(i).map_or_else(|| whole(f), |q| weighs(f, &q.body)),
             (None, ThingKind::Rubble) => whole(Figure::Rubble0.look(t.v as usize % 4)) * HEAP,
             (None, ThingKind::Bones) => whole(Figure::Bones0.look(t.v as usize % 4)),
