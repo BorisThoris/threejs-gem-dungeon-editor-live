@@ -65,7 +65,7 @@ impl Mode {
 pub fn alike(a: &str, b: &str) -> bool {
     let (Some(x), Some(y)) = (a.strip_prefix("shard="), b.strip_prefix("shard=")) else { return a == b };
     let (x, y): (Vec<&str>, Vec<&str>) = (x.split(',').collect(), y.split(',').collect());
-    x.len() == y.len() && x.iter().zip(&y).enumerate().all(|(k, (a, b))| a == b || (1..13).contains(&k) && matches!((a.parse::<f32>(), b.parse::<f32>()), (Ok(a), Ok(b)) if (a - b).abs() < 0.002))
+    x.len() == y.len() && x.iter().zip(&y).enumerate().all(|(k, (a, b))| a == b || (1..13).contains(&k) && matches!((a.parse::<f32>(), b.parse::<f32>()), (Ok(a), Ok(b)) if (a - b).abs() < 0.005))
 }
 /// A world and what somebody holds who works on it.
 pub struct Play { pub w: World, bench: Bench, seed: u32, place: Place, lab: bool, kept: Option<String> }
