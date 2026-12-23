@@ -168,6 +168,11 @@ pub fn meet(a: Stuff, b: Stuff) -> Option<(Meet, bool)> {
 /// Whether a charge runs through it, and whether a foot slides on it.
 pub fn carries(s: Stuff) -> bool { matches!(s, Stuff::Water | Stuff::Blood | Stuff::Bile) }
 pub fn slick(s: Stuff) -> bool { matches!(s, Stuff::Oil | Stuff::Tallow | Stuff::Ice) }
+/// Whether it breaks when what lies over it is struck hard, though nothing has touched it.
+pub fn brittle(s: Stuff) -> bool { matches!(s, Stuff::Bone | Stuff::Stone | Stuff::Gem | Stuff::Ice) }
+/// How much of the weight of a blow a grain of it takes up, 0 to 1: what is soft gives, and what is hard hands it on. An edge
+/// goes through it as through flesh.
+pub fn soaks(s: Stuff) -> f32 { match s { Stuff::Cloth => 1., Stuff::Flesh | Stuff::Fungus | Stuff::Creeper => 0.6, _ => 0. } }
 /// Whether it sets light to what it touches.
 pub fn sears(s: Stuff) -> bool { matches!(s, Stuff::Slag | Stuff::Ember) }
 
@@ -209,6 +214,12 @@ mod tests {
         // `grain.wgsl` knows it by this number.
         assert_eq!(Stuff::Iron.row().gloss, 7);
         assert!(SEARING < SHINES && SHINES < ALIGHT);
+    }
+
+    #[test]
+    fn what_gives_does_not_break() {
+        for s in Stuff::ALL { assert!((0. ..=1.).contains(&soaks(s)) && !(brittle(s) && soaks(s) > 0.) && (soaks(s) == 0. || s.row().edge == 1.), "{s:?}"); }
+        assert!(brittle(Stuff::Bone) && soaks(Stuff::Cloth) > soaks(Stuff::Flesh) && !brittle(Stuff::Iron) && soaks(Stuff::Iron) == 0.);
     }
 
     #[test]

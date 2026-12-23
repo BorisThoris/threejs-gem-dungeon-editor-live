@@ -209,6 +209,9 @@ pub enum Ev {
     Blocked, /// And comes apart.
     Splits, /// A blade breaks. n: how much of it is left.
     Snaps,
+    /// A blow is felt through iron, and what is under it breaks. n: how much arrived, 0 to 1. cells: how many grains.
+    Crunch, /// A point meets whole iron square on, and slides off. n: how much was stopped.
+    Skids,
     Notice,
 }
 

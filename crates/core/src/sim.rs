@@ -34,6 +34,8 @@ pub struct Hidden {
     pub edge: Option<(f32, f32)>, pub told_dull: bool,
     /// What kind of blow is landing, while one of the player's is. See `crate::blows`.
     pub force: Option<gem_matter::arms::Force>,
+    /// How much of the last one arrived under the iron it met, 0 to 1.
+    pub felt: f32,
     /// Grains lying in each eighth of a tile, tiles where the wandering ones are (how many, what they come to), and scratch.
     pub heaps: Vec<u16>, pub crowd: Vec<ether::Crowd>, /// By tile: its place in `crowd` and one, and whether the player sees it (0 not asked, 1 no, 2 yes).
     pub spot: Vec<u16>, pub view: Vec<u8>, /// What the grains on their way to the purse come to.
@@ -492,7 +494,8 @@ impl World {
             if d > reach || d > 0.3 && angle_gap(dy.atan2(dx), face) > arc.to_radians() || !clear(&self.floor, x, y, m.x, m.y, false) { continue; }
             any = true;
             let a = dy.atan2(dx);
-            let cut = if shove { Cut::None } else { self.aimed(a, thrust) };
+            // An edge sweeps across all of it; a point goes where it is pointed.
+            let cut = if shove { Cut::None } else { self.aimed(if thrust { face } else { a }, thrust) };
             self.wound(m, damage, a, if shove { 1.6 } else { 0.35 }, cut);
             if !ether::parts(m.kind) { self.rang(m.figure()); }
             fire |= !shove && m.burning();

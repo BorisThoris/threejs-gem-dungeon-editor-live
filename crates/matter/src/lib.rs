@@ -339,16 +339,18 @@ mod tests {
         let eyes = |p: &Plan| p.slots.iter().filter(|s| s.zone == Zone::Head && s.glow > 200 && !s.worn).count();
         assert!(eyes(bare) > 0 && eyes(bare) == eyes(clad), "{} and {}", eyes(bare), eyes(clad));
         assert!(clad.slots.iter().all(|s| !s.worn || s.glow == 0));
-        let (mut seen, mut big) = (vec![false; clad.slots.len()], 0);
+        let (mut seen, mut big) = (vec![false; clad.slots.len()], [0; 2]);
         for from in 0..clad.slots.len() {
             if seen[from] || !clad.slots[from].worn { continue; }
             let (mut todo, mut n) = (vec![from], 0);
             seen[from] = true;
             while let Some(i) = todo.pop() { n += 1; for &j in clad.near[i].iter().filter(|j| **j != NONE && clad.slots[**j as usize].worn) { if !std::mem::replace(&mut seen[j as usize], true) { todo.push(j as usize); } } }
-            big += (n > 40) as usize;
+            if n > 40 { big[(clad.slots[from].stuff != Stuff::Iron) as usize] += 1; }
         }
-        // Breast, back, two hoops, a cop and a plate on each shoulder, two greaves and the helmet.
-        assert_eq!(big, 11);
+        // Breast, back, two hoops, a cop and a plate on each shoulder, two greaves and the helmet; and under them a coat, two
+        // sleeves and two thighs of padding, which is no iron.
+        assert_eq!(big, [11, 5]);
+        assert!(clad.slots.iter().all(|s| !s.worn || matches!(s.stuff, Stuff::Iron | Stuff::Cloth)));
     }
 
     /// Nothing teleports, and a blow falls faster than it is raised.

@@ -607,6 +607,7 @@ impl World {
         let damage = if m.mode == Mode::Sleep { damage * 3 } else { damage };
         let had = m.hp.max(1);
         let throw = (angle.cos(), angle.sin());
+        self.sim.felt = 0.;
         let done = self.cleave(m, damage as f32 / had as f32 * CUT_SHARE, damage, cut, throw, m.kind == MobKind::Cutpurse);
         // A body with next to nothing left is not one.
         if done || !m.stands_up() { self.why_ends(m, done); return self.die(m); }
@@ -618,7 +619,7 @@ impl World {
                     self.emit(Ev::WardenStagger, m.x, m.y, 0.);
                 } else if matches!(m.mode, Mode::Wander | Mode::Seek) { let (x, y) = (self.player.x, self.player.y); self.send_warden(m, x, y); m.face = angle + PI; }
             }
-            MobKind::Bonehand | MobKind::Husk => m.reel(if damage == 0 { 1.2 } else { 0.4 }),
+            MobKind::Bonehand | MobKind::Husk => m.reel(if damage == 0 { 1.2 } else { 0.4 + crate::tuning::blows::REELS * self.sim.felt }),
             _ => {}
         }
     }

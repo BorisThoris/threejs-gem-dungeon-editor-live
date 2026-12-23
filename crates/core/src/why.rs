@@ -107,6 +107,8 @@ impl World {
         let figure = |n: usize| gem_matter::Figure::ALL.get(n).map_or("it".into(), |f| format!("{f:?}"));
         Some(match e.kind {
             Ev::Shed => format!("{who}: {} grains off", e.cells),
+            Ev::Crunch => format!("{who}: {:.0}% of the blow came through the iron, and {} grains broke under it", e.n * 100., e.cells),
+            Ev::Skids => format!("{who}: the point met whole iron and slid off"),
             Ev::Clang => format!("{who}: armour took {:.0}% of the blow", e.n * 100.),
             Ev::Chip => format!("{}: {} grains out", figure(e.n as usize), e.cells),
             Ev::Smash => format!("{} broke: under {:.0}% of it left, or no middle", figure((e.cells as usize).wrapping_sub(1)), PROP_STANDS * 100.),

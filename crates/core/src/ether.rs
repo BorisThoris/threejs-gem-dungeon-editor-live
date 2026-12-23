@@ -12,7 +12,9 @@ use crate::sim::angle_gap;
 use crate::state::*;
 use crate::tuning::ether::*;
 use crate::tuning::{DT, EYE_H, heat::{BRITTLE_COSTS, LOOSE_COOLS}, noise};
-use gem_matter::bank::ALIGHT;
+use crate::blows::Thrust;
+use crate::tuning::blows::{BRUISES, HEARD, SKIDS};
+use gem_matter::bank::{ALIGHT, soaks};
 use gem_matter::{Act, Can, Figure, GRAIN, Meet, Part, Plan, Stuff, V, Zone, able, anatomy, meet, plan, pose, span, strike, yaw};
 
 pub fn figure(kind: MobKind) -> Figure {
@@ -197,7 +199,7 @@ fn less(a: V, b: V) -> V { V(a.0 - b.0, a.1 - b.1, a.2 - b.2) }
 fn dot(a: V, b: V) -> f32 { a.0 * b.0 + a.1 * b.1 + a.2 * b.2 }
 /// A number that sorts as `d` does, and then by place.
 #[inline(always)]
-fn rank(d: f32, i: usize) -> u64 { let b = d.to_bits() as i32; let b = b ^ ((b >> 31) as u32 >> 1) as i32; ((b as u32 ^ 0x8000_0000) as u64) << 32 | i as u64 }
+pub(crate) fn rank(d: f32, i: usize) -> u64 { let b = d.to_bits() as i32; let b = b ^ ((b >> 31) as u32 >> 1) as i32; ((b as u32 ^ 0x8000_0000) as u64) << 32 | i as u64 }
 
 /// What a free grain is about.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -228,7 +230,7 @@ const _: () = assert!(size_of::<Grain>() == 48);
 
 /// Scratch for a blow, kept from one to the next.
 #[derive(Default, Clone)]
-pub struct Cutting { spots: Vec<V>, order: Vec<u64>, off: Vec<(usize, bool)>, fell: Vec<u32>, flood: Flood }
+pub struct Cutting { spots: Vec<V>, order: Vec<u64>, off: Vec<(usize, bool)>, fell: Vec<u32>, broke: Vec<u64>, flood: Flood }
 
 /// Something cut off, on its way to the floor: its grains keep their places in it until it touches anything.
 #[derive(Clone, Copy)]
@@ -268,7 +270,7 @@ pub enum Cut {
 
 /// The same for a grain every time, different for each: 0..1.
 #[inline]
-fn whim(i: usize) -> f32 { ((i as u32).wrapping_mul(0x9e37_79b1) >> 16) as f32 / 65536. }
+pub(crate) fn whim(i: usize) -> f32 { ((i as u32).wrapping_mul(0x9e37_79b1) >> 16) as f32 / 65536. }
 
 impl Mob {
     /// Its blueprint.
@@ -384,6 +386,10 @@ impl World {
         let at = |i: usize| spots[i];
         let heart = l.heart.iter().map(|i| *i as usize).filter(|i| skin[*i].held).fold((V(0., 0., 0.), 0.), |a, i| (a.0 + at(i), a.1 + 1.));
         let heart = if heart.1 > 0. { heart.0 * (1. / heart.1) } else { blow.at };
+        // What kind of blow it is matters to whatever wears something.
+        let force = self.sim.force.filter(|_| b.worn > 0 && !blow.built && share < 1.);
+        let (cut, thrust) = crate::blows::aims(force, cut, heart, slots, skin, spots);
+        let shy = |i: usize, off: f32| crate::blows::shies(thrust, &slots[i], &skin[i], off);
         s.order.clear();
         let held = (0..skin.len()).filter(|i| skin[*i].held);
         match cut {
@@ -397,7 +403,7 @@ impl World {
                 s.order.extend(held.map(|i| { let d = less(at(i), hit); let up = flat.map_or(0., |n| dot(d, n)); rank(dot(d, d) + 5. * up * up, i) }));
             }
             Cut::Blade { eye, normal } => { let side = if (heart - eye).dot(normal) >= 0. { 1. } else { -1. }; s.order.extend(held.map(|i| rank(dot(less(at(i), eye), normal) * side, i))); }
-            Cut::Ball { eye, dir } => s.order.extend(held.map(|i| { let d = less(at(i), eye); let k = dot(d, dir); rank(dot(d, d) - k * k, i) })),
+            Cut::Ball { eye, dir } => s.order.extend(held.map(|i| { let d = less(at(i), eye); let k = dot(d, dir); let off = dot(d, d) - k * k; rank(off + shy(i, off), i) })),
         }
         let budget = s.order.len() as f32 * share;
         let mut n = (budget.ceil() as usize).min(s.order.len());
@@ -412,15 +418,21 @@ impl World {
             while k < n && left > 0. {
                 let i = s.order[k] as u32 as usize;
                 let hard = if slots[i].worn || blow.built { let r = skin[i].stuff.row(); if skin[i].frail > 0 { BRITTLE_COSTS } else if matches!(cut, Cut::Ball { .. }) { r.ball / keen } else { r.edge / keen } } else { 1. };
+                let hard = crate::blows::costs(force, thrust, &slots[i], &skin[i], keen, hard, left);
                 left -= hard;
                 if slots[i].worn { stopped += hard; }
+                // What is soft lets an edge through.
+                if slots[i].worn && soaks(skin[i].stuff) > 0. { stopped -= hard; }
                 k += 1;
             }
             n = k;
             stopped = (stopped / budget.max(1.)).min(1.);
         }
         if let Some(e) = &mut self.sim.edge { e.1 = e.1.max(s.order[..n].iter().filter(|i| crate::gear::turns(skin[**i as u32 as usize].stuff)).count() as f32 / n.max(1) as f32); }
-        let done = end(stopped);
+        s.broke.clear();
+        let (felt, place) = crate::blows::under(force.filter(|_| stopped > 0.), stopped * budget, (cut, push), &s.order[n..], (slots, skin, spots), b.left, &mut s.broke);
+        self.sim.felt = felt / budget.max(1.);
+        let done = end((stopped - self.sim.felt * BRUISES).max(0.));
         // Which places, and whether they were struck off or only came down with the rest.
         let mut off = std::mem::take(&mut s.off);
         off.clear();
@@ -428,6 +440,7 @@ impl World {
         for (i, _) in &off { b.drop(&slots[*i], *i); }
         let mut down = n;
         if done { off.extend(s.order[n..].iter().map(|i| (*i as u32 as usize, false))); } else {
+            for i in s.broke.iter().map(|i| *i as u32 as usize) { b.drop(&slots[i], i); off.push((i, false)); }
             crate::minds::unstrapped(f, b, &mut off);
             for (i, _) in &off[n..] { b.drop(&slots[*i], *i); }
             down = off.len();
@@ -466,6 +479,8 @@ impl World {
         let tilt = self.sim.swing_tilt;
         let at = mid[(n > 0) as usize];
         if stopped > 0.25 { self.events.push(Event { kind: Ev::Clang, x: at.0, y: at.1, h: at.2, n: stopped, cells: off.len() as u64, mob: blow.who.map(|w| w.0) }); }
+        if !done && s.broke.len() >= HEARD { self.events.push(Event { kind: Ev::Crunch, x: place.0, y: place.1, h: place.2, n: self.sim.felt, cells: s.broke.len() as u64, mob: blow.who.map(|w| w.0) }); }
+        if thrust == Thrust::Square && stopped > SKIDS { self.events.push(Event { kind: Ev::Skids, x: place.0, y: place.1, h: place.2, n: stopped, cells: 0, mob: blow.who.map(|w| w.0) }); }
         match blow.who {
             Some((kind, _)) => self.events.push(Event { kind: Ev::Shed, x: at.0, y: at.1, h: at.2, n: tilt, cells: off.len() as u64, mob: Some(kind) }),
             None => self.events.push(Event { kind: Ev::Chip, x: at.0, y: at.1, h: at.2, n: f as usize as f32, cells: off.len() as u64, mob: None }),

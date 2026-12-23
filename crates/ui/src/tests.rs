@@ -410,7 +410,7 @@ fn a_blow_reads_by_its_shape() {
         at.sort();
         at
     };
-    let all = [shape("mark_armour", None, true), shape("mark_armour", Some(Ev::Hit), true), shape("mark_armour", Some(Ev::Clang), true), shape("mark_loose", None, true), shape("mark_gone", None, true)];
+    let all = [shape("mark_armour", None, true), shape("mark_armour", Some(Ev::Hit), true), shape("mark_armour", Some(Ev::Clang), true), shape("mark_armour", Some(Ev::Skids), true), shape("mark_armour", Some(Ev::Crunch), true), shape("mark_loose", None, true), shape("mark_gone", None, true)];
     for (i, a) in all.iter().enumerate() { for b in &all[..i] { assert_ne!(a, b, "{i}"); } }
     for (name, kind) in [("mark_armour", Some(Ev::Clang)), ("mark_gone", None)] { assert_eq!(shape(name, kind, false), all[0], "switched off, {name} says nothing"); }
 }

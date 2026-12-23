@@ -38,6 +38,8 @@ pub fn manner(ev: Ev) -> Manner {
         Burst => (5, 7., 0.),
         Wound | Eased => (6, 0., 0.1),
         Blocked | Splits | Snaps => (7, 6., 0.2),
+        Crunch => (7, 6., 0.1),
+        Skids => (6, 6., 0.),
         WardenSpots => (9, 9., 0.6),
         Shoot => (9, 12., 0.6),
         Hurt | Die => (9, 0., 0.7),
@@ -739,6 +741,10 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
         Splits => { for i in 0..4 { let f = 210. + 130. * k.roll(); k.hit(Wood, f, 0.7, 0.14, 0.42, 0.03 * i as f32); } k.grit(50., 1500., 0.05, 0.25, 0.4, 0.); }
         // The ring of it stops short, and the rest rings on the floor.
         Snaps => { k.hit(Iron, 1900., 0.9, 0.09, 0.6, 0.); k.hit(Iron, 1240., 0.8, 0.7, 0.3, 0.18); iron_rain(k, 4, 0.06, 0.2, 0.18); }
+        // Bone, with iron and cloth between it and you: dull, close together, and lower the more of it there was.
+        Crunch => { let x = m.n.clamp(0., 1.); k.thump(150. - 50. * x, 52., 0.14, 0.5 + 0.4 * x); for i in 0..3 { let f = 520. - 140. * x + 160. * k.roll(); k.hit(Bone, f, 0.8, 0.07, 0.5, 0.014 + 0.021 * i as f32); } k.grit(70., 1100., 0.03, 0.12, 0.35, 0.02); }
+        // A point drawn across a plate, and off the end of it.
+        Skids => { k.hiss(Band, 2600., 5200., 3.2, 0.012, 0.16, 0.5); k.grit(190., 4600., 0.02, 0.15, 0.35, 0.); k.hit(Iron, 3150., 0.6, 0.42, 0.2, 0.12); }
         Notice => k.t(Tone { src: Noise, pass: Some(Band), c: 3200., q: 1.2, a: 0.006, d: 0.035, amp: 0.1, ..T }),
     }
 }

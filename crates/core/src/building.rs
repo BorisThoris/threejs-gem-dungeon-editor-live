@@ -257,8 +257,11 @@ impl World {
             if !under(self, m.x, m.y) { continue; }
             // On the head, from above.
             let cut = Cut::Ball { eye: V(m.x, m.y, 2.5), dir: V(0., 0., -1.) };
+            // Nothing about it is sharp.
+            self.sim.force = Some(gem_matter::arms::Force::BLUNT);
             if m.kind == MobKind::Warden { self.trap(m, false); } else if m.fightable() || m.kind == MobKind::Rat { self.wound(m, ROOF_HURTS, (m.y - y).atan2(m.x - x), 0.2, cut); }
         }
+        self.sim.force = None;
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
         for i in 0..self.floor.things.len() { let t = &self.floor.things[i]; if !t.gone && is_breakable(t.kind) && under(self, t.x, t.y) { self.smash(i); } }

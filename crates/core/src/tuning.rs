@@ -525,6 +525,36 @@ pub mod wounds {
     pub const LASTS: [f32; 6] = [30., 12., 20., 14., 20., 40.];
 }
 
+/// How a blow meets iron. What a weapon does is `gem_matter::arms`; what each stuff gives way to is in the bank.
+pub mod blows {
+    /// With this share of it sharp a weapon cuts iron as well as it ever will.
+    pub const CUTS_FROM: f32 = 0.8;
+    /// How many times heavier than a sword's blade still counts for more.
+    pub const HEAVIEST: f32 = 1.5;
+    /// How far round the place it lands it is felt, in tiles, and how far the padding there helps.
+    pub const FELT_ROUND: f32 = 0.24;
+    pub const PADS_ROUND: f32 = 0.14;
+    /// Grains' worth of a blow that one of padding takes up, and the most all of it can, as a share.
+    pub const PAD_TAKES: f32 = 3.;
+    pub const PAD_MOST: f32 = 0.6;
+    /// Grains that break for each one's worth that arrives; and of those that are there, how many one blow can: a bone breaks,
+    /// and does not go to dust.
+    pub const BREAKS: f32 = 0.3;
+    pub const BREAKS_MOST: f32 = 0.5;
+    /// How much of what arrives takes life as if there had been no iron, and how much longer all of it makes one reel, in seconds.
+    pub const BRUISES: f32 = 0.35;
+    pub const REELS: f32 = 0.7;
+    /// Fewer than this are not heard to break.
+    pub const HEARD: usize = 4;
+    /// How far from where it was aimed a point finds its way in, and how wide it is itself. So many grains of iron before it are none.
+    pub const SEEKS: f32 = 0.1;
+    pub const HEAD: f32 = 0.07;
+    pub const GAP: u32 = 2;
+    /// What whole iron costs a point that meets it square, times what it costs a ball; and from how much stopped it skids off.
+    pub const SQUARE: f32 = 2.;
+    pub const SKIDS: f32 = 0.6;
+}
+
 /// Where a body stops being able to. `crate::why` says them too.
 pub mod able {
     /// Less of its heart than this and it ends; it sees less than this and is blind; its weapon is less than this and is none.
