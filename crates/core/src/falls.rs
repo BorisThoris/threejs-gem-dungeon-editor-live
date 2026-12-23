@@ -77,6 +77,10 @@ impl World {
         let Some(tile) = next else { self.sim.spans_ask = false; return };
         let (x, y) = ((tile as i32 % self.floor.w) as f32 + 0.5, (tile as i32 / self.floor.w) as f32 + 0.5);
         self.emit(Ev::Creak, x, y, 0.);
+        self.deck_breaks(tile);
+    }
+    /// A tile of a deck comes down in the pieces it is made of.
+    pub(crate) fn deck_breaks(&mut self, tile: usize) {
         if let Some(i) = self.floor.things.iter().position(|t| !t.gone && t.kind == ThingKind::Boards && self.floor.idx(t.x, t.y) == tile) { self.building.rests.retain(|r| r.load != crate::support::Load::Boards(tile)); self.falls_apart(i, None); self.floor.things[i].gone = true; }
         self.deck_goes(tile);
     }

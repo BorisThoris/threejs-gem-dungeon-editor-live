@@ -106,6 +106,15 @@ fn creatures_come_over_it_and_do_not_reach_through_it() {
 }
 
 #[test]
+fn a_deck_is_between_the_roof_and_who_is_under_it() {
+    let f = hall().floor;
+    let (x, y) = at(10.5, 3.5);
+    assert!(f.sheltered(x, y, 0.) && !f.sheltered(x, y, STOREY));
+    let (x, y) = at(10.5, 5.5);
+    assert!(!f.sheltered(x, y, 0.));
+}
+
+#[test]
 fn a_floor_without_any_has_no_lists() {
     let f = Floor::generate(11, 2, Default::default());
     assert!(f.decks.is_empty() && f.deck_at.is_empty() && f.rafts.is_empty() && !f.tall);

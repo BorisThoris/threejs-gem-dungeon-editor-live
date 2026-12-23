@@ -57,6 +57,8 @@ impl Floor {
         let i = self.idx(x, y);
         match self.deck_over(i) { Some(k) if self.deck_faces(k).1 <= z + CLIMB => self.tiles.len() + k, _ => i }
     }
+    /// Whether there is a deck between a body and the roof.
+    pub fn sheltered(&self, x: f32, y: f32, z: f32) -> bool { let i = self.idx(x, y); self.deck_over(i).is_some() && self.place(x, y, z) == i }
     pub fn tile_of(&self, place: usize) -> usize { if place < self.tiles.len() { place } else { self.decks[place - self.tiles.len()].tile as usize } }
     /// Planks over a tile: a deck, and the boards that it is made of, which can be cut and burnt like any others.
     pub fn lay_boards(&mut self, x: i32, y: i32, top: f32, span: u16) -> usize {
