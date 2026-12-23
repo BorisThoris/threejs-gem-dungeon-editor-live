@@ -168,6 +168,12 @@ impl World {
     }
     /// The same, if the purse holds that much.
     pub(crate) fn forge(&self) -> Option<(&'static str, i32)> { self.mending().filter(|m| self.player.ether >= m.1 as f32) }
+    /// Over the coals, for so much ether.
+    pub(crate) fn mend_at(&mut self, takes: i32) {
+        self.player.ether -= takes as f32;
+        self.mend_gear();
+        self.say("The ether runs into it and sets. As good as new.");
+    }
     pub(crate) fn mend_gear(&mut self) {
         let g = &mut self.player.gear;
         g.dull = Default::default();
@@ -188,7 +194,7 @@ impl World {
         self.lay_suit(f, body, (blow.at.0, blow.at.1), face, 0.);
     }
     /// Plates on the floor, or `t` seconds into coming down on it.
-    fn lay_suit(&mut self, figure: Figure, body: Body, at: (f32, f32), face: f32, t: f32) {
+    pub(crate) fn lay_suit(&mut self, figure: Figure, body: Body, at: (f32, f32), face: f32, t: f32) {
         let id = self.sim.next_id;
         self.sim.next_id += 1;
         let mut l = crate::lost::Lost { id, figure, body, parts: vec![], at: V(at.0, at.1, 0.2), v: V::default(), spin: V::default(), rests: false, t, owner: u32::MAX, suit: Some(face), shard: None };
