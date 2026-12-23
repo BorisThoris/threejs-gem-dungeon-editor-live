@@ -147,6 +147,8 @@ figures! {
 
     /// What grows in the walls: see `gem_core::secrets`.
     OreIron OreGold OreCrystal
+    /// Two stones of a wall side by side, along x, their middle at the origin's height and half: see `gem_core::masonry`.
+    Block
 }
 impl Figure {
     /// The `n`th look after this one: `Figure::Bones0.look(2)`, `Figure::DoorTimber.look(biome)`.
@@ -202,6 +204,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         ArmLantern | ArmSword | ArmSpear | ArmAxe | ArmPistol | ArmBlunderbuss | ArmShove => { m.within(hands::place(f), R::ID, |m| hands::build(m, f, act, t)); }
         Forge | Anvil | Tub | Cask | Cauldron | Sac => works::build(m, f, act, t),
         OreIron | OreGold | OreCrystal => ores::build(m, f),
+        Block => holds::stones(m),
         Sluice | Post | Lamp | Cleat | Boards => holds::build(m, f, act, t),
         _ => props::build(m, f, act, t),
     }

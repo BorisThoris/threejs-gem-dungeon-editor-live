@@ -49,6 +49,7 @@ pub mod smoke;
 pub mod groan;
 pub mod why;
 pub mod shards;
+pub mod masonry;
 
 pub use data::*;
 pub use state::*;

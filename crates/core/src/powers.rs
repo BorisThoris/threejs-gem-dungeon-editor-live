@@ -350,6 +350,7 @@ impl World {
         self.building.weak.push(w);
         self.building.rev += 1;
         self.clear_tile(x, y);
+        self.wall_forget(x, y);
         self.floor.close_up(k);
         self.sim.dirty = true;
         Ok(())

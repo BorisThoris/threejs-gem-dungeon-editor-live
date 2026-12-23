@@ -8,6 +8,13 @@ use std::f32::consts::{FRAC_PI_2, TAU};
 /// The run of the grain in a board.
 fn boards(p: V) -> f32 { hash2((p.0 * 5.).floor() as i32, 0, 21) * 0.8 - 0.4 + if (p.2 * 7. + p.0 * 3.).sin() > 0.86 { -0.7 } else { 0. } }
 
+/// Two stones out of a wall, half a unit each way, with what is left of their bed on them.
+pub fn stones(m: &mut Model) {
+    for (k, x) in [-0.25, 0.25].into_iter().enumerate() {
+        let up = 0.15 - 0.4 * k as f32;
+        m.put(mt(STONE, up).pat(|p| if hash2((p.0 * 9.).floor() as i32, (p.2 * 9.).floor() as i32, 5) > 0.8 { -0.6 } else { 0. }), block(0.24, 0.24, 0.24, 0.035), v(x, 0., 0.25));
+    }
+}
 pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
     use Figure::*;
     let open = if act == Act::Open { smooth(0., 1., t) } else { 0. };

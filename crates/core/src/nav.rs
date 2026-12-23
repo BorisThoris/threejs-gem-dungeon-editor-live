@@ -101,7 +101,7 @@ pub fn bumps(f: &Floor, x: f32, y: f32, r: f32, blocked: &[bool]) -> bool {
         if tx < 0 || ty < 0 || tx >= f.w || ty >= f.h { return true; }
         let i = (ty * f.w + tx) as usize;
         if !blocked[i] { continue; }
-        if f.flags[i] & SOLID != 0 && f.flags[i] & OPAQUE == 0 && (x - tx as f32 - 0.5).hypot(y - ty as f32 - 0.5) > r + 0.4 { continue; }
+        if f.flags[i] & SOLID != 0 && f.flags[i] & OPAQUE == 0 && f.tiles[i].open() && (x - tx as f32 - 0.5).hypot(y - ty as f32 - 0.5) > r + 0.4 { continue; }
         return true;
     } }
     false

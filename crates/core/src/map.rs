@@ -131,6 +131,8 @@ pub struct Floor {
     pub made: Vec<crate::made::Making>,
     /// What it was built as, room by room: see `crate::place`.
     pub plan: crate::place::Plan,
+    /// Walls that have been bitten into, block by block: see `crate::masonry`.
+    pub walls: crate::masonry::Walls,
 }
 
 pub fn is_solid(k: ThingKind) -> bool {
@@ -355,5 +357,6 @@ pub(crate) fn blank(seed: u32, depth: u32, w: i32, h: i32, rooms: Vec<Room>) -> 
         seed, depth, w, h, tiles: vec![Tile::Void; n], flags: vec![0; n], room_at: vec![-1; n], door_at: vec![-1; n], ceil: vec![3.; n], ground: vec![0.; n], rooms, doors: vec![], things: vec![],
         spawns: vec![], opened: vec![], start: (0., 0.), exit: (0., 0.), exit_room: 0, toll: toll_for(depth), free_gems: 0, made: vec![],
         plan: Default::default(),
+        walls: Default::default(),
     }
 }

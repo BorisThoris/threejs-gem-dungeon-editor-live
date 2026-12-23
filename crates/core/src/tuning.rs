@@ -899,3 +899,30 @@ pub mod secrets {
     /// Whoever a room tells of stays in it, though they wake, while the player is further off than this and has not been in.
     pub const STAYS: f32 = 9.;
 }
+/// Walls in blocks: see `crate::masonry`. What they bear is the bank's.
+pub mod masonry {
+    /// A block takes so much of the root of what its stuff bears pressed and pulled: three good blows of a sword for one of
+    /// stone in a whole wall. So much of that is left to one that nothing holds.
+    pub const TOUGH: f32 = 1. / 30.;
+    pub const ALONE: f32 = 0.3;
+    /// A bomb, in the same measure, right beside it.
+    pub const BLAST: f32 = 60.;
+    /// What is left of a stuff's strength where two of its blocks meet.
+    pub const MORTAR: f32 = 0.9;
+    /// What the roof puts on each block at the top, in grains of stone, as it was built: a good bay's worth over the four.
+    pub const ROOF: f32 = 1200.;
+    /// How much stiffer they are one on the other than side by side; how far past the mark each round goes; how many there are in
+    /// a step, and at once when something has gone.
+    pub const STIFF: f32 = 12.;
+    pub const EAGER: f32 = 1.5;
+    pub const ROUNDS: usize = 6;
+    pub const SETTLES: usize = 24;
+    /// Seconds a joint stands being asked too much, and between one that goes and the next.
+    pub const HOLDS_ON: f32 = 1.;
+    pub const CRACKS_EVERY: f32 = 0.05;
+    /// Pieces that come out in one step.
+    pub const OUTS: usize = 4;
+    /// How high somebody is who has to get through, and between which heights over the ground a hole is one to look through.
+    pub const HEAD: f32 = 1.75;
+    pub const SEEN: (f32, f32) = (0.25, 2.5);
+}

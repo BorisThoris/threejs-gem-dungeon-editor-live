@@ -88,6 +88,7 @@ impl World {
         for (s, n, to) in trial::changes(self.sim.trial) { let _ = write!(o, " row={},{},{to}", word(s), n.name()); }
         for i in &w.floor.opened { let _ = write!(o, " open={i}"); }
         for k in w.building.weak.iter().filter(|k| new.floor.tile(k.x as f32, k.y as f32).open()) { let _ = write!(o, " wall={},{},{:.2}", k.x, k.y, k.left); }
+        o += &w.walls_text();
         for (i, t) in w.floor.things.iter().enumerate() {
             match new.floor.things.get(i) {
                 Some(_) if t.gone => { let _ = write!(o, " gone={i}"); }
@@ -150,6 +151,7 @@ impl World {
                     w.building.weak.push(crate::building::Weak { x: x as i32, y: y as i32, room: w.floor.room_at[i], ground: w.floor.ground[i], left });
                     (w.floor.tiles[i], w.floor.flags[i], w.floor.seed) = (Tile::Wall, SOLID | OPAQUE, w.floor.seed.wrapping_add(0x1_0000));
                 }
+                "blocks" => w.walls_from(v)?,
                 "gone" => { let i: usize = v.parse().ok()?; let t = w.floor.things.get_mut(i)?; t.gone = true; let (x, y, solid) = (t.x, t.y, t.solid); if solid { w.unblock(x, y); } }
                 "now" => { let n = nums(v)?; let [i, on, k, state] = n[..] else { return None }; let t = w.floor.things.get_mut(i as usize)?; (t.on, t.n, t.state) = (on > 0., k as i32, state as u8); }
                 "thing" => {

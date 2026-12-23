@@ -163,6 +163,7 @@ impl World {
         let g = self.floor.ground_at((m.x + s.0) as f32 + 0.5, (m.y + s.1) as f32 + 0.5);
         self.building.mark(m.x, m.y, Chip { side: m.side, along: m.along, h: g + h, r: (CHIP * force.cbrt()).min(CHIP_MOST) });
         self.strain(m.x, m.y, (-s.0, -s.1), force);
+        if self.building.weak_at(m.x, m.y).is_none() && self.wall_gives(m.x, m.y) { self.wall_struck(m.x, m.y, m.side as usize, m.along, g + h, force); }
     }
 
     /// A blade that found nobody finds the building: a pillar in front of it, or the wall.
@@ -201,6 +202,7 @@ impl World {
             let far = (cx - x).hypot(cy - y);
             if far < radius && self.floor.tile(cx, cy).open() && !is_wall(&self.floor, bx + s.0, by + s.1) && nav::clear(&self.floor, x, y, cx, cy, true) { hit.push((bx, by, k as u8, 1. - far / radius)); }
         } } } }
+        let all = hit.clone();
         for (bx, by, side, near) in hit {
             // Low down, where it lay, and ragged.
             for _ in 0..BLAST_CHIPS {
@@ -212,6 +214,8 @@ impl World {
             let s = SIDES[side as usize];
             self.strain(bx, by, (-s.0, -s.1), BLAST * near);
         }
+        let mut blown = vec![];
+        for (bx, by, ..) in all { if !blown.contains(&(bx, by)) && self.building.weak_at(bx, by).is_none() && self.wall_gives(bx, by) { blown.push((bx, by)); self.wall_blown(bx, by, x, y, radius); } }
     }
 
     /// A wall that is cracked through takes harm, and comes down when it has had enough; what is over goes `on` into the
@@ -231,9 +235,8 @@ impl World {
         let (cx, cy) = (x as f32 + 0.5, y as f32 + 0.5);
         self.emit(Ev::WallFall, cx, cy, 0.);
         self.noise(cx, cy, FALL_HEARD, true);
-        self.rain(cx, cy, 0.45, w.ground + DOOR_H, WALL_CRUMBS);
-        let room = if w.room >= 0 { w.room as usize } else { self.floor.nearest_room(x, y) };
-        self.floor.add_thing(ThingKind::Rubble, cx, cy, room);
+        self.rain(cx, cy, 0.45, w.ground + DOOR_H, WALL_CRUMBS / 3);
+        self.wall_bursts(x, y, on);
         self.hollow_opens(x, y);
         if w.left < 0. { self.strain(x + on.0, y + on.1, on, -w.left); }
     }
