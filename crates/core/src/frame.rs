@@ -46,7 +46,7 @@ impl Frame {
         let mut at = vec![NONE; f.tiles.len()];
         let mut bays: Vec<Bay> = vec![];
         for i in 0..f.tiles.len() {
-            if f.room_at[i] != room || !f.tiles[i].open() || f.door_at[i] >= 0 { continue; }
+            if f.room_at[i] != room || !f.tiles[i].open() || f.door_at[i] >= 0 || f.ceil[i] >= crate::land::SKY { continue; }
             at[i] = bays.len() as u32;
             bays.push(Bay { tile: i, near: [NONE; 4], joint: [1.; 4], hangs: 0., may: 1., shaken: 0., over: 0., gone: fallen.contains(&i) });
         }
@@ -264,6 +264,7 @@ impl World {
         if self.time - self.building.crashed > CRASH_EVERY { self.building.crashed = self.time; self.emit(Ev::RoofFall, x, y, 1.); self.noise(x, y, ROOF_HEARD, true); }
         self.crushes(x, y, BAY_R, ROOF_HURTS, "a roof you brought down");
         for i in 0..self.floor.things.len() { let t = &self.floor.things[i]; if !t.gone && is_breakable(t.kind) && !is_hung(t.kind) && self.floor.idx(t.x, t.y) == tile { self.smash(i); } }
+        self.traps_crushed(x, y, BAY_R);
         self.rain(x, y, 0.6, self.floor.ground[tile] + 1.5, BAY_CRUMBS);
         if self.floor.tiles[tile] == Tile::Floor && self.floor.flags[tile] & SOLID == 0 && !self.floor.things.iter().any(|t| !t.gone && self.floor.idx(t.x, t.y) == tile) {
             let room = self.floor.room_at[tile].max(0) as usize;

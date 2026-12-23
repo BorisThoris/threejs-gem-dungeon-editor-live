@@ -53,9 +53,9 @@ fn nothing_the_way_on_needs_is_hidden() {
         let need = |f: &Floor| f.things.iter().filter(|t| !t.gone && matches!(t.kind, ThingKind::Gem | ThingKind::Key | ThingKind::Chest | ThingKind::Vein | ThingKind::Stairs | ThingKind::Plinth | ThingKind::Nest)).map(|t| (t.kind, t.x as i32, t.y as i32)).collect::<Vec<_>>();
         assert_eq!(need(&w.floor), need(&g), "seed {} depth {}", w.seed, w.depth);
         assert_eq!((w.floor.toll, w.floor.free_gems), (g.toll, g.free_gems));
-        // Whoever could walk somewhere still can, but where a post stands by itself, and nobody can walk into a hollow.
+        // Whoever could walk somewhere still can, but where a post, a coffer or a wonder stands by itself, and nobody can walk into a hollow.
         let (a, b) = (w.floor.reachable(false), g.reachable(false));
-        let post = |i: usize| w.floor.things.iter().any(|t| t.kind == ThingKind::Post && w.floor.idx(t.x, t.y) == i);
+        let post = |i: usize| w.floor.things.iter().any(|t| matches!(t.kind, ThingKind::Post | ThingKind::Coffer | ThingKind::Wonder) && w.floor.idx(t.x, t.y) == i);
         for i in 0..a.len() { assert!(a[i] || !b[i] || post(i), "seed {} depth {}: shut in", w.seed, w.depth); }
         for h in &w.secrets.hollows { for c in &h.cells { assert!(!w.floor.tile(c.0 as f32 + 0.5, c.1 as f32 + 0.5).open()); } }
     }
@@ -93,7 +93,9 @@ fn a_hollow_sounds_hollow_and_opens_and_what_was_in_it_can_be_had() {
             w.events.clear();
             hit(&mut w);
             assert_eq!(heard(&w, Ev::Hollow), 1, "seed {} depth {} at {c:?}: {:?}", w.seed, w.depth, w.events.iter().map(|e| e.kind).collect::<Vec<_>>());
-            assert!(w.grains.iter().filter(|g| g.stuff == Stuff::Stone && (g.x - c.0).hypot(g.y - c.1) < 1.).count() > 3, "no dust");
+            // Dust of what the wall is built of.
+            let of = if w.floor.built_at(w.floor.idx(c.0, c.1)) == Biome::Timber { Stuff::Wood } else { Stuff::Stone };
+            assert!(w.grains.iter().filter(|g| g.stuff == of && (g.x - c.0).hypot(g.y - c.1) < 1.).count() > 3, "no dust");
             assert!(w.building.weak_at(w.secrets.hollows[k].seam.0, w.secrets.hollows[k].seam.1).is_some());
             for _ in 0..12 { if w.secrets.hollows[k].open { break; } hit(&mut w); }
             let h = w.secrets.hollows[k].clone();

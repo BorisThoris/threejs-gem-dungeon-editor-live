@@ -95,6 +95,8 @@ impl Walls {
 pub fn may_open(f: &Floor) -> Vec<f32> {
     let (w, reach) = (f.w, f.reachable(false));
     let mut out = vec![f32::NAN; f.tiles.len()];
+    // Houses in the open are not built of blocks yet: see `gem_render`, which draws them another way.
+    if f.is_land() { return out; }
     let shut = |r: i16| r >= 0 && matches!(f.rooms[r as usize].kind, RoomKind::Vault | RoomKind::Secret | RoomKind::Arena | RoomKind::Trap | RoomKind::Boss);
     // What cannot fall off a wall holds it up, and nothing comes down near the stair.
     let mut keep = vec![false; f.tiles.len()];
@@ -461,8 +463,7 @@ impl World {
         }
         let room = SIDES.into_iter().map(|s| self.floor.room_at[((y + s.1) * self.floor.w + x + s.0) as usize]).find(|r| *r >= 0).unwrap_or(-1);
         self.wall_let_go(x, y);
-        // The roof about it was made while this was wall.
-        for s in SIDES { let j = ((y + s.1) * self.floor.w + x + s.0) as usize; if self.floor.tiles[j].open() { self.frame_at(j); } }
+        self.wall_under(x, y);
         walled_about(&mut self.floor, x, y);
         self.floor.open_up(x, y, room, ground);
         self.wall_roofs(n);
@@ -472,6 +473,10 @@ impl World {
         self.emit(Ev::WallFall, cx, cy, 0.);
         self.noise(cx, cy, crate::tuning::building::FALL_HEARD, true);
         self.rain(cx, cy, 0.45, ground + DOOR_H, 60);
+    }
+    /// The roof about a tile was made while that was wall: it is reckoned out before that opens.
+    pub(crate) fn wall_under(&mut self, x: i32, y: i32) {
+        for s in SIDES { let j = ((y + s.1) * self.floor.w + x + s.0) as usize; if self.floor.tiles[j].open() { self.frame_at(j); } }
     }
     /// How high it is under what is left of the wall over an opening.
     fn wall_roofs(&mut self, n: usize) {

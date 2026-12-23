@@ -40,7 +40,7 @@ pub struct Building {
     pub frames: Vec<crate::frame::Frame>, pub fallen: Vec<usize>, pub crashed: f32,
 }
 impl Building {
-    pub(crate) fn of(f: &Floor, rev: u32) -> Building { Building { marked: vec![], weak: weak_spots(f), falls: vec![], leaves: vec![], rev: rev + 1, next: 0, leaf_rev: 0, rests: rests(f), frames: vec![], fallen: vec![], crashed: 0. } }
+    pub(crate) fn of(f: &Floor, rev: u32) -> Building { Building { marked: vec![], weak: if f.is_land() { f.cracked() } else { weak_spots(f) }, falls: vec![], leaves: vec![], rev: rev + 1, next: 0, leaf_rev: 0, rests: rests(f), frames: vec![], fallen: vec![], crashed: 0. } }
     pub fn weak_at(&self, x: i32, y: i32) -> Option<&Weak> { self.weak.iter().find(|w| (w.x, w.y) == (x, y)) }
 
     /// Another mark on a tile of wall. One in an old one makes that deeper; the longest untouched wall makes room for a new one.
@@ -143,7 +143,7 @@ impl Floor {
     /// has worked something out from them compares the length of `opened`.
     pub(crate) fn open_up(&mut self, x: i32, y: i32, room: i16, ground: f32) {
         let i = (y * self.w + x) as usize;
-        if !self.tiles[i].open() { (self.tiles[i], self.room_at[i], self.ground[i], self.ceil[i]) = (Tile::Floor, room, ground, ground + DOOR_H); }
+        if !self.tiles[i].open() { (self.tiles[i], self.room_at[i], self.ground[i], self.ceil[i]) = (Tile::Floor, room, ground, if self.is_land() { crate::land::SKY } else { ground + DOOR_H }); }
         self.flags[i] = 0;
         self.opened.push(i);
     }
@@ -228,6 +228,7 @@ impl World {
         self.building.weak[k].left -= force;
         if self.building.weak[k].left > 0. { return; }
         let w = self.building.weak.swap_remove(k);
+        self.wall_under(x, y);
         self.floor.open_up(x, y, w.room, w.ground);
         self.sim.gaps.push(w);
         self.sim.dirty = true;
@@ -237,7 +238,7 @@ impl World {
         self.emit(Ev::WallFall, cx, cy, 0.);
         self.noise(cx, cy, FALL_HEARD, true);
         self.rain(cx, cy, 0.45, w.ground + DOOR_H, WALL_CRUMBS / 3);
-        self.wall_bursts(x, y, on);
+        if self.floor.is_land() { self.floor.add_thing(ThingKind::Rubble, cx, cy, w.room.max(0) as usize); } else { self.wall_bursts(x, y, on); }
         self.hollow_opens(x, y);
         if w.left < 0. { self.strain(x + on.0, y + on.1, on, -w.left); }
     }
@@ -279,8 +280,9 @@ impl World {
             let (a, d, h, out, k) = { let g = self.rng(); (g.between(-std::f32::consts::PI, std::f32::consts::PI), g.unit().sqrt() * r, g.unit(), g.between(0.2, 1.6), g.between(0.55, 1.1)) };
             let to = (x + a.cos() * d, y + a.sin() * d);
             if !self.floor.tile(to.0, to.1).open() { continue; }
-            let rgb = [118., 108., 100.].map(|c: f32| (c * k) as u8);
-            self.free(crate::ether::Grain::dust(to.0, to.1, (h * top).max(0.05), (a.cos() * out, a.sin() * out, 0.), Stuff::Stone, rgb));
+            let stuff = crate::tread::faced(self.floor.built_at(self.floor.idx(to.0, to.1)));
+            let rgb = stuff.hone().filter(|_| stuff != Stuff::Stone).map_or([118., 108., 100.], |h| h.rgb.map(|c| c as f32)).map(|c: f32| (c * k) as u8);
+            self.free(crate::ether::Grain::dust(to.0, to.1, (h * top).max(0.05), (a.cos() * out, a.sin() * out, 0.), stuff, rgb));
         }
     }
 }

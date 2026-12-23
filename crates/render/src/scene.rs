@@ -131,7 +131,7 @@ impl Scene {
     fn broken(&mut self, s: &Shot, w: &World, out: &mut Grains) {
         for p in &w.props {
             let t = &w.floor.things[p.thing];
-            let Some((f, _)) = stance(t).filter(|_| !t.gone && s.cam.sees([t.x, t.y, 0.6], 1.6)) else { continue };
+            let Some((f, _)) = stance(t).filter(|_| !t.gone && s.cam.sees([t.x, t.y, 0.6], if gem_core::green::is_tree(t.kind) { 4.2 } else { 1.6 })) else { continue };
             out.load = Some(w.roof_on(p.thing));
             out.body(PROPS | p.thing as u32, f, &p.body, foot(t, s.level), 0., 0., |parts, _| { stand(t, p.sunk, parts); });
             out.load = None;
@@ -156,6 +156,12 @@ impl Scene {
             let h = match t.kind { ThingKind::Statue => 0.62, ThingKind::Pillar => 0.9, _ => 0.16 };
             out.put(still(what, [t.x, t.y, foot(t, s.level) + h], t.id as f32));
         }
+        // And in one that is open, whatever lies on top.
+        for c in &w.hoard {
+            let t = &w.floor.things[c.thing];
+            if t.gone || !t.on || !s.cam.sees([t.x, t.y, 0.6], 1.6) { continue; }
+            if let Some(f) = c.holds.iter().find_map(|h| put_by(s, *h)) { out.put(still(f, [t.x, t.y, foot(t, s.level) + 0.12], t.face + std::f32::consts::PI)); }
+        }
         for l in &w.building.leaves {
             let d = &w.floor.doors[l.door];
             let (x, y) = d.center();
@@ -163,7 +169,7 @@ impl Scene {
             // Up in its slot it is as far out of sight as a whole one.
             if s.cam.sees([x, y, 1.3], 2.4) { out.body(LEAVES | l.door as u32, figure(&w.floor, d), &l.body, g, 0., 0., |parts, _| { hang(&w.floor, d, parts); }); out.trim(g + gem_core::map::DOOR_H); }
         }
-        for l in &w.lost { if s.cam.sees([l.at.0, l.at.1, l.at.2], 1.2) { out.body(LOST | l.id, l.figure, &l.body, s.level.ground_at(l.at.0, l.at.1), 0., 0., |parts, _| parts.clone_from(&l.parts)); } }
+        for l in &w.lost { if s.cam.sees([l.at.0, l.at.1, l.at.2], if gem_matter::green::coarse(l.figure) > 1. { 2.6 } else { 1.2 }) { out.body(LOST | l.id, l.figure, &l.body, s.level.ground_at(l.at.0, l.at.1), 0., 0., |parts, _| parts.clone_from(&l.parts)); } }
     }
 
     fn creature(&mut self, m: &Mob, x: f32, y: f32, g: f32, s: &Shot, fx: &mut Fx, far: f32, out: &mut Grains) {
@@ -172,7 +178,7 @@ impl Scene {
         let (r, tall) = match m.kind {
             Warden | Keeper => (0.6, 2.4), Bonehand | Husk => (0.4, if m.mode == Mode::Sleep { 0. } else { 1.6 }), Cutpurse => (0.34, 1.), Harrier => (0.6, 0.5),
             Golem => (0.7, if m.mode == Mode::Sleep { 0.7 } else { 1.9 }), Clockwork => (0.45, 2.), Slime => (0.65, 0.6), Gob => (0.36, 0.),
-            Reaper => (0.5, 0.), Crown => (1., 3.), Sentry => (0.36, 1.6), Rat | Toad | Louse | Stoat => (0.24, 0.), Moth | Wisp => (0.18, 0.), Bats => (0.42, 0.),
+            Reaper => (0.5, 0.), Crown => (1., 3.), Sentry => (0.36, 1.6), Rat | Toad | Louse | Stoat => (0.24, 0.), Olm => (0.4, 0.3), Chiton => (0.32, 0.), Moth | Wisp => (0.18, 0.), Bats => (0.42, 0.),
         };
         if !s.cam.sees([x, y, g + m.h + 1.3], 2.6) && far > 3. { return; }
         let dead = m.mode == Mode::Dead;
@@ -268,7 +274,7 @@ impl Scene {
         for (i, r) in f.rooms.iter().enumerate() {
             let mid = [r.x as f32 + r.w as f32 * 0.5, r.y as f32 + r.h as f32 * 0.5, 1.4];
             let round = (r.w as f32).hypot(r.h as f32) * 0.5;
-            if (mid[0] - ex).hypot(mid[1] - ey) - round > 26. { continue; }
+            if (mid[0] - ex).hypot(mid[1] - ey) - round > s.cam.reach() { continue; }
             out.room(i, self.keys[i], unseen[i] < 0.6, |to| {
                 for (_, t) in f.things.iter().enumerate().filter(|(k, t)| t.room == i && !hid(t) && s.world.is_none_or(|w| w.prop(*k).is_none() && !(load && bears_roof(w, *k, t)))) { dress(t, s.level, veins, to); }
                 for (x, y, crate_) in stumps.iter().chain(&old) { if f.room_of(*x, *y).max(0) as usize == i { to.push(still(if *crate_ { Figure::CrateStump } else { Figure::BarrelStump }, [*x, *y, s.level.ground_at(*x, *y)], 0.)); } }
@@ -277,7 +283,7 @@ impl Scene {
         // A doorway shows from both its sides, so it stands by itself.
         for (i, d) in f.doors.iter().enumerate().filter(|(_, d)| !matches!(d.kind, DoorKind::Crack | DoorKind::Arch)) {
             let (x, y) = d.center();
-            if (x - ex).hypot(y - ey) > 26. { continue; }
+            if (x - ex).hypot(y - ey) > s.cam.reach() { continue; }
             let own = s.world.is_some_and(|w| w.building.leaves.iter().any(|l| l.door == i));
             let key = 1 | (own as u64) << 5 | (d.broken as u64) << 6 | ((d.open <= 0.) as u64) << 1 | ((d.open >= 1.) as u64) << 2 | (d.barred as u64) << 3 | ((d.grate_until > s.time) as u64) << 4 | (i as u64) << 8;
             let (g, face) = (s.level.ground_at(x, y), if d.across { 0. } else { FRAC_PI_2 });
@@ -301,6 +307,8 @@ impl Scene {
         self.deep.resize(f.rooms.len(), 9);
         // In a passage the eye belongs to every room whose doorway it can be in.
         let here = f.room_of(ex, ey);
+        // Under a sky one place is open to the next.
+        if f.is_land() { self.unseen.fill(0.); return; }
         if here >= 0 { self.deep[here as usize] = 0; }
         for d in &f.doors {
             // Standing in a doorway, both sides are here; a shut door hides the other side, however near.
@@ -336,15 +344,22 @@ impl Scene {
         let eye = s.cam.eye;
         if let Some(w) = s.world { self.offers(w); }
         let veins = s.world.is_some_and(|w| w.sees_veins());
+        if let Some((w, m)) = s.world.and_then(|w| w.wonder.as_ref().map(|m| (w, m))) {
+            for (k, p) in m.lights.iter().enumerate().filter(|(_, p)| s.cam.sees([p.0, p.1, 4.], 2.4)) {
+                let roof = f.ceil_at(p.0, p.1);
+                out.put(Pose { dead: !w.wonder_shines(), ..still(Figure::Stars, [p.0, p.1, roof], k as f32 * 1.7) });
+            }
+        }
         for t in f.things.iter().filter(|t| !t.gone) {
             let far = (t.x - eye[0]).hypot(t.y - eye[1]);
-            if far > 26. || far > 3. && !s.cam.sees([t.x, t.y, 1.4], 2.) { continue; }
+            if far > s.cam.reach() || far > 3. && !s.cam.sees([t.x, t.y, 1.4], 2.) { continue; }
             let (x, y) = (t.x, t.y);
             let g = foot(t, s.level);
             let bob = 0.16 + (s.time * 2.6 + t.id as f32).sin() * 0.05;
             let r = match t.kind {
                 Pillar => 0.62, Barrel => 0.52, Crate => 0.6, Urn => 0.42, Statue => 0.58, Table => 0.62, Lectern => 0.45, Charges => 0.25, Stand => 0.55, Plinth => 0.58, Nest => 0.6, Rattle => 0.2,
-                Rubble => 0.4, Mushroom | Bomb => 0.3, Chest => 0.55, Forge => 0.75, Anvil | Tub | Cauldron => 0.55, Cask | Sac => 0.6, Sporecap => 0.35, Brazier => 0.45, Font => 0.6, Shopkeeper => 0.5, Gem | Key | Drop => 0.22, Post => 0.3, Lamp => 0.45, _ => 0.,
+                Rubble => 0.4, Mushroom | Bomb => 0.3, Chest => 0.55, Forge => 0.75, Anvil | Tub | Cauldron => 0.55, Cask | Sac => 0.6, Sporecap => 0.35, Brazier => 0.45, Font => 0.6, Shopkeeper => 0.5, Gem | Key | Drop => 0.22, Post => 0.3, Lamp => 0.45,
+                Coffer => 0.55, Wonder => 0.7, Oak | Pine | Birch => 0.5, Bush => 0.6, Stump => 0.4, _ => 0.,
             };
             if r > 0. { self.shade(x, y, g, r, 0.55); }
             match t.kind {
@@ -358,7 +373,8 @@ impl Scene {
                 Torch => { let o = t.out(); out.flame([x + o.0 * 0.2, y + o.1 * 0.2, g + 1.5], 0.1, 0.42, if far > 7. { 36 } else { 90 }, s.flames(), x * 3.7 + y, s.cam.fwd, drawn(s, x, y)); }
                 Brazier if t.on => out.flame([x, y, g + 0.76], 0.24, 0.72, if far > 7. { 80 } else { 240 }, s.flames(), x * 3.7 + y, s.cam.fwd, drawn(s, x, y)),
                 Vein if veins => { let o = t.out(); self.glint(s, x + o.0 * 0.2, y + o.1 * 0.2, g + 1.25, t.id, 0.55, 6., [130, 235, 255], 1.); }
-                Spikes if t.state >= 2 => out.put(Pose { act: Act::Open, t: (t.t / 0.09).min(1.), ..still(Figure::Spikes, [x, y, g], 0.) }),
+                // One that has been struck has a body, and is drawn with those.
+                Spikes if t.state >= 2 && s.world.is_none_or(|w| w.prop(t.id).is_none()) => out.put(Pose { act: Act::Open, t: (t.t / 0.09).min(1.), ..still(Figure::Spikes, [x, y, g], 0.) }),
                 Stand => self.goods(s, t, g, out),
                 Plinth if !t.on => for k in 0..t.n.clamp(0, 4) {
                     let a = k as f32 * TAU / t.n as f32 + s.time * 0.8;
@@ -367,6 +383,12 @@ impl Scene {
                 Ward => {
                     out.put(Pose { t: s.time, ..still(Figure::Ward, [x, y, g], s.time * 0.5) });
                     self.marks.push(ground(9, x, y, g + 0.03, 1., [0.8 + 0.06 * (s.time * 2.).sin(), 0.03, 1., 0.], [130, 180, 255], 1.1, 0.7));
+                }
+                // It swings for as long as it is heard.
+                Wonder if t.n == 0 => {
+                    let gone = s.world.and_then(|w| w.wonder.as_ref()).map_or(99., |m| s.time - m.since);
+                    let k = if (0. ..12.).contains(&gone) { (gone * 2.1).sin() * (-gone * 0.35).exp() } else { 0. };
+                    out.put(Pose { act: Act::Open, t: 0.5 + 0.5 * k, ..still(Figure::Bell, [x, y, g], t.face) });
                 }
                 Bomb if t.on => {
                     // It blinks faster as the fuse runs down.
@@ -429,7 +451,7 @@ impl Scene {
         for (i, d) in f.doors.iter().enumerate() {
             let (x, y) = d.center();
             let (dx, dy) = (s.cam.eye[0] - x, s.cam.eye[1] - y);
-            if dx.hypot(dy) > 26. || dx.hypot(dy) > 3. && !s.cam.sees([x, y, 1.3], 2.4) { continue; }
+            if dx.hypot(dy) > s.cam.reach() || dx.hypot(dy) > 3. && !s.cam.sees([x, y, 1.3], 2.4) { continue; }
             let g = s.level.ground_at(x, y);
             if d.kind != DoorKind::Crack {
                 if d.open > 0. && d.open < 1. && s.world.is_none_or(|w| w.building.leaves.iter().all(|l| l.door != i)) { out.put(lifted(figure(f, d), [x, y, g], if d.across { 0. } else { FRAC_PI_2 }, d.open)); }
@@ -638,7 +660,7 @@ fn foot(t: &Thing, level: &Level) -> f32 { if is_hung(t.kind) { let o = t.out();
 /// What something that was put away looks like.
 fn put_by(s: &Shot, what: gem_core::secrets::What) -> Option<Figure> {
     use gem_core::secrets::What;
-    Some(match what { What::Gem => Figure::Gem, What::Key => Figure::Key, What::Item(n) => item(s, n as usize), What::Charges(_) => Figure::Charges, What::Slip(_) => Figure::Scroll, What::Bones => return None })
+    Some(match what { What::Gem => Figure::Gem, What::Key => Figure::Key, What::Item(n) => item(s, n as usize), What::Charges(_) => Figure::Charges, What::Slip(_) | What::Word => Figure::Scroll, What::Bones => return None })
 }
 /// Which way a flame is drawn: see `World::draught`.
 fn drawn(s: &Shot, x: f32, y: f32) -> (f32, f32) { s.world.map_or((0., 0.), |w| w.draught(x, y)) }
@@ -678,9 +700,12 @@ fn dress(t: &Thing, level: &Level, veins: bool, to: &mut Vec<Pose>) {
         Forge => Pose { dead: !t.on, ..still(Figure::Forge, at, t.face) }, Cauldron => Pose { dead: !t.on, ..open(Figure::Cauldron, !t.on as u8 as f32) },
         Anvil => still(Figure::Anvil, at, askew), Tub => still(Figure::Tub, at, askew), Cask => still(Figure::Cask, at, t.face), Sac => still(Figure::Sac, at, askew), Sporecap if t.state == 0 => still(Figure::Sporecap, at, askew),
         Sluice => Pose { dead: !gem_core::store::behind(t).is_some_and(gem_matter::bank::sears), ..open(Figure::Sluice, t.on as u8 as f32) },
+        Wonder if t.n > 0 => still(gem_core::wonders::part(t), at, t.face),
+        Coffer => open(gem_core::hoard::Case::of(t).figure(), t.on as u8 as f32),
         Post => still(Figure::Post, at, askew), Cleat => still(Figure::Cleat, at, t.face), Boards => still(Figure::Boards, at, t.face),
         Lamp => Pose { dead: !t.on, ..still(Figure::Lamp, [t.x, t.y, t.t - 1.15], t.face) },
         Bomb if !t.on => still(Figure::Bomb, at, t.face),
+        Oak | Pine | Birch | Bush | Stump | Log => { let Some((f, face)) = stance(t) else { return }; Pose { dead: t.kind == Stump && t.n == 1, ..still(f, at, face) } }
         Ore => still(gem_core::secrets::Ore::of(t).figure(), at, t.face), Slip => still(Figure::Scroll, at, askew),
         Nest => {
             for k in 0..t.n.clamp(0, 5) { let (a, d) = (k as f32 * 2.4, 0.09 * k as f32); to.push(still(Figure::Gem, [at[0] + a.cos() * d, at[1] + a.sin() * d, at[2] + 0.2], a)); }

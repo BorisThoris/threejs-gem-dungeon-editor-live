@@ -6,11 +6,15 @@ publish.workspace = true
 default-run = "gem_dungeon"
 
 [lib]
+# No tests in comments: looking for them costs a pass over every crate.
+doctest = false
 crate-type = ["rlib", "cdylib"]
 
 [features]
 # Achievements and the overlay. Needs the Steam client running; without it the game plays the same.
 steam = ["dep:steamworks"]
+# `capture --from`: shaders and pictures from the files of a checkout. Never in what a player gets.
+look = ["gem_render/look"]
 
 [dependencies]
 gem_core = { workspace = true }
@@ -35,7 +39,7 @@ js-sys = "0.3"
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 console_error_panic_hook = "0.1"
-web-sys = { version = "0.3", features = ["Window", "Document", "Element", "HtmlElement", "HtmlCanvasElement", "MouseEvent", "Storage", "Location", "MediaQueryList", "Navigator", "console"] }
+web-sys = { version = "0.3", features = ["Window", "Document", "Element", "HtmlElement", "HtmlCanvasElement", "MouseEvent", "Storage", "Location", "MediaQueryList", "Navigator", "console", "Event"] }
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"
