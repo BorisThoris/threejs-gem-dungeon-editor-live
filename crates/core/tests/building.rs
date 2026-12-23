@@ -233,7 +233,8 @@ fn every_pillar_can_go() {
         let all: Vec<(f32, f32)> = w.floor.things.iter().filter(|t| t.kind == ThingKind::Pillar).map(|t| (t.x, t.y)).collect();
         w.mobs.clear();
         for (x, y) in &all { let b = w.floor.add_thing(ThingKind::Bomb, *x, *y, 0); (b.on, b.t) = (true, 0.01); }
-        go(&mut w, &Input::default(), ROOF_WARNS + 0.5);
+        // One roof comes down in a step, and here every one of the floor is to.
+        go(&mut w, &Input::default(), ROOF_WARNS + 0.5 + all.len() as f32 / 60.);
         assert!(w.floor.things.iter().all(|t| t.kind != ThingKind::Pillar || t.gone), "seed {n}");
         assert!(free(&w) >= had, "seed {n}: rubble is in the way");
         w.audit().unwrap();
