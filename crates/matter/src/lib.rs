@@ -27,6 +27,8 @@ mod space;
 pub mod trial;
 pub mod vermin;
 pub mod green;
+pub mod grow;
+pub mod tree;
 mod holds;
 pub mod works;
 
@@ -79,6 +81,10 @@ pub struct Slot {
     pub over: Zone,
     /// Inside what is solid all through: it has no face (`normal` is nothing) and is seen only where it has been broken open.
     pub core: bool,
+    /// So much wider than the figure's other grains.
+    pub big: f32,
+    /// A leaf or a twig: seen from both sides, and light comes through a leaf.
+    pub thin: bool,
 }
 pub struct Plan {
     pub slots: Vec<Slot>, pub parts: usize,
@@ -91,7 +97,13 @@ pub struct Plan {
     /// Neighbours on the surface and under it, for heat and for holding together: both name each other, `NONE` fills up the rest.
     /// Following them gets from any slot to any other.
     pub near: Vec<[u16; 6]>,
+    /// Of what has limbs that fork: which section each slot belongs to, and the sections, the one in the ground first and every other
+    /// after the one it stands on. Nothing for the rest.
+    pub of: Vec<u16>, pub sections: Vec<Section>,
 }
+/// A slice across a limb: the next one towards the ground (`NONE`: that is it), which way the limb runs there, and in which part's space.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Section { pub towards: u16, pub axis: V, pub part: u16 }
 pub const NONE: u16 = u16::MAX;
 
 /// Where a part is, in the figure's own space, standing at 0. The axes of `turn` may be a little longer or shorter than
@@ -155,6 +167,8 @@ figures! {
     Olm Chiton
     /// What is rooted in the open, what is left of a tree, and what lies beside that: see `green`.
     Oak Pine Birch Bush Stump Log
+    /// More of the same, no two alike: see `tree`.
+    Oak1 Oak2 Pine1 Birch1
 }
 impl Figure {
     /// The `n`th look after this one: `Figure::Bones0.look(2)`, `Figure::DoorTimber.look(biome)`.
@@ -214,7 +228,9 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         Forge | Anvil | Tub | Cask | Cauldron | Sac => works::build(m, f, act, t),
         OreIron | OreGold | OreCrystal => ores::build(m, f),
         Sluice | Post | Lamp | Cleat | Boards => holds::build(m, f, act, t),
-        Oak | Pine | Birch | Bush | Stump | Log => green::build(m, f),
+        Bush | Stump | Log => green::build(m, f),
+        // Grown, and not put together: `tree::blueprint`.
+        Oak | Pine | Birch | Oak1 | Oak2 | Pine1 | Birch1 => {}
         _ => props::build(m, f, act, t),
     }
 }
