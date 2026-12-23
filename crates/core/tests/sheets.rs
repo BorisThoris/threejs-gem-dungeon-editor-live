@@ -70,7 +70,7 @@ fn a_creature_is_painted_told_what_it_can_do_tried_and_kept() {
     wait(&mut o, 2.);
     // Something in its hand.
     set(&mut b, &mut w, "do", "carry");
-    set(&mut b, &mut w, "what", "WAxe");
+    set(&mut b, &mut w, "what", "axe");
     let at = onto(&w, 0.2, 0.9);
     assert_eq!(b.act(&mut w, &at), Done::Nothing, "{:?}", b.sheet(&w).text);
     let axe = count(Figure::Draft, |s| s.zone == Zone::Held);

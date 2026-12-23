@@ -181,6 +181,8 @@ impl World {
             self.batter(i, damage, face, cut);
             return true;
         }
+        // Aimed at the floor short of it, that is what the blade comes to.
+        if self.floor_ahead(reach).is_some() { return false; }
         let Some(m) = meets(&self.floor, x, y, face, reach) else { return false };
         let h = (EYE_H - 0.1 + self.sim.pitch.tan() * m.far).clamp(0.1, 2.4);
         let (hx, hy) = (x + face.cos() * (m.far - 0.05), y + face.sin() * (m.far - 0.05));
@@ -248,14 +250,18 @@ impl World {
     /// What is on its way down trickles first, and then is there.
     pub(crate) fn building_step(&mut self) {
         if self.building.falls.is_empty() { return; }
+        let mut down = false;
         for f in std::mem::take(&mut self.building.falls) {
             if self.time >= f.at && f.load != Load::Roof { self.support_lands(f); continue; }
             if self.time < f.at && f.load != Load::Roof { self.building.falls.push(f); continue; }
-            if self.time < f.at { self.building.falls.push(f); self.rain(f.x, f.y, ROOF_R * 0.8, self.floor.ceil_at(f.x, f.y), 2); } else { self.roof(f); }
+            // One roof a step, however many were to come down in it.
+            if self.time < f.at || std::mem::replace(&mut down, true) { self.building.falls.push(f); self.rain(f.x, f.y, ROOF_R * 0.8, self.floor.ceil_at(f.x, f.y), 2); } else { self.roof(f); }
         }
     }
     fn roof(&mut self, f: Fall) {
         let (x, y) = (f.x, f.y);
+        self.pier_falls(f.thing);
+        self.leaves_stump(f.thing);
         self.building.rests.retain(|r| r.on != On::Thing(f.thing));
         self.floor.things[f.thing].gone = true;
         self.unblock(x, y);

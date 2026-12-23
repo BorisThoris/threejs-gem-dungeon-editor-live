@@ -1,7 +1,6 @@
 # Where the dead were washed. What tips over them runs together under all of them, and carries whatever is put into it.
 line Tubs, still full. Somebody was washing the dead, and the floor has not dried since.
-suits Cistern,Stone,Bone
-rare 0.2
+suits Stone,Bone
 # Two at least, each a push away from somebody, and not so near each other that one shove has both.
 put Tub 2..3, near sleeper 2, apart 2.2, as tubs
 lie water 30, near sleeper 1, within 0..3 tubs, as wet

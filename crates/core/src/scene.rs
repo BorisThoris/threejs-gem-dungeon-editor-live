@@ -106,6 +106,7 @@ impl World {
             }
         }
         for q in w.props.iter().filter(|q| !w.floor.things[q.thing].gone) { if let Some((f, _)) = crate::props::stance(&w.floor.things[q.thing]) { let _ = write!(o, " prop={},{:.2},{:.2},{:.2},{}", q.thing, q.left, q.hole.0, q.hole.1, body_text(f, &q.body)); } }
+        for l in &w.lost { if let Some(s) = World::shard_text(l) { let _ = write!(o, " shard={s},{}", body_text(l.figure, &l.body)); } }
         for m in w.mobs.iter().filter(|m| !m.gone && m.mode != Mode::Dead) {
             let b = if m.body.skin.is_empty() { "whole".into() } else { body_text(m.figure(), &m.body) };
             let _ = write!(o, " mob={:?},{:.2},{:.2},{:.2},{:.3},{},{},{},{},{b}", m.kind, m.x, m.y, m.h, m.face, m.hp, m.max_hp, m.clad as u8, (m.mode == Mode::Sleep) as u8);
@@ -155,7 +156,7 @@ impl World {
         for (k, v) in &words {
             match *k {
                 "you" => { let [x, y, face] = nums(v)?[..] else { return None }; if !on(&w, x, y) || !w.floor.tile(x, y).open() { return None; } let p = &mut w.player; (p.x, p.y, p.px, p.py, p.face) = (x, y, x, y, face); }
-                "open" => { let i: usize = v.parse().ok().filter(|i| *i < all)?; let (x, y) = (i as i32 % w.floor.w, i as i32 / w.floor.w); let k = w.building.weak.iter().position(|k| (k.x, k.y) == (x, y)); let (room, ground) = k.map_or((-1, 0.), |k| { let k = w.building.weak.swap_remove(k); (k.room, k.ground) }); if !w.floor.tiles[i].open() { w.floor.open_up(x, y, room, ground); } }
+                "open" => { let i: usize = v.parse().ok().filter(|i| *i < all)?; let (x, y) = (i as i32 % w.floor.w, i as i32 / w.floor.w); let k = w.building.weak.iter().position(|k| (k.x, k.y) == (x, y)); let (room, ground) = k.map_or((-1, 0.), |k| { let k = w.building.weak.swap_remove(k); (k.room, k.ground) }); if !w.floor.tiles[i].open() { w.floor.open_up(x, y, room, ground); } else { w.floor.opened.push(i); } }
                 "wall" => {
                     let [x, y, left] = nums(v)?[..] else { return None };
                     if !on(&w, x, y) || !w.floor.tile(x, y).open() { return None; }
@@ -184,6 +185,12 @@ impl World {
                     let mut q = w.unprop(i);
                     (q.body, q.left, q.hole) = (body_from(f, body)?, left.parse().ok()?, (x.parse().ok()?, y.parse().ok()?));
                     w.props.push(q);
+                }
+                "shard" => {
+                    let (n, body) = v.rsplit_once(',')?;
+                    let n = nums(n)?;
+                    if !on(&w, *n.get(1)?, *n.get(2)?) { return None; }
+                    w.shard_from(&n, |f| body_from(f, body))?;
                 }
                 "mob" => {
                     let v: Vec<&str> = v.splitn(10, ',').collect();
@@ -228,6 +235,9 @@ impl World {
                 _ => {}
             }
         }
+        // What had come down is down, and what was set up since holds what it holds.
+        w.support_settles();
+        w.building.rests = crate::support::rests(&w.floor);
         w.sim.dirty = true;
         w.rebuild();
         w.light_up();

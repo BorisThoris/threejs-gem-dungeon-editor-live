@@ -109,6 +109,8 @@ impl Body {
         Ok((p.slots[i].zone, sheet::of(Figure::Draft).expect("it is a sheet").spots()[i]))
     }
 }
+/// In words: a weapon to be carried is called `WAxe` in the sheet, and an axe here.
+fn in_words(f: Figure) -> String { let n = format!("{f:?}"); match n.strip_prefix('W') { Some(w) if w.starts_with(char::is_uppercase) => w.to_lowercase(), _ => n.to_lowercase() } }
 impl Leaf for Body {
     fn rows(&self, w: &World) -> Vec<(&'static str, String)> {
         let mut v = vec![("do", TABS[self.tab].to_string())];
@@ -120,7 +122,7 @@ impl Leaf for Body {
             }
             1 => v.extend([("it can", Can::ALL[self.can].name().into()), ("with", self.limbs(w))]),
             2 | 3 => v.extend([("which", self.key().into()), ("is", { let n = self.now(w); if n.is_empty() { "nowhere".into() } else { n.replace('_', " ") } })]),
-            4 => v.extend([("what", format!("{:?}", LOADS[self.load])), ("as", super::ZONES[AS[self.held] as usize].into()), ("turned", TURNS[self.turned].into()), ("size", SIZES[self.size].into())]),
+            4 => v.extend([("what", in_words(LOADS[self.load])), ("as", super::ZONES[AS[self.held] as usize].into()), ("turned", TURNS[self.turned].into()), ("size", SIZES[self.size].into())]),
             _ => { v.push(("deed", DEEDS[self.deed].into())); if self.deed == 3 { v.push(("this", self.from().0)); } }
         }
         v
