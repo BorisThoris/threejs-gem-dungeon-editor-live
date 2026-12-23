@@ -112,12 +112,12 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
             if (k > 0.0) { color = mix(color, RIME * ao, 0.55); }
         }
     }
-    // A crack where it is on its way down, wider step by step; one that closed again leaves a pale seam.
+    // A crack where it is on its way down, wider step by step; one that closed again leaves a hair of it in a pale seam.
     if (kind == 1u && m.meta_.w >= 100u && m.meta_.w <= 110u) {
         let p = floor(m.at.xy * GRAINS); let q = p / GRAINS;
         let bent = q + 0.5 * vec2f(noise(q * 3.1), noise(q * 3.1 + 17.0)) + 0.1 * vec2f(noise(q * 11.0), noise(q * 11.0 + 5.0));
         let off = min(abs(fract(bent.x * 0.9 + bent.y * 0.35) - 0.5), abs(fract(bent.y * 0.8 - bent.x * 0.3 + 0.2) - 0.5));
-        if (m.meta_.w == 110u) { if (off < 0.03) { color = mix(color, vec3f(0.2, 0.18, 0.16), 0.4 + 0.3 * hash(p)); gloss = 0.0; } }
+        if (m.meta_.w == 110u) { if (off < 0.014) { color *= 0.2; gloss = 0.0; } else if (off < 0.075) { color = mix(color, vec3f(0.5, 0.47, 0.42), 0.35 + 0.35 * hash(p)); gloss = 0.0; } }
         else {
             let wide = 0.02 + 0.018 * f32(m.meta_.w - 100u);
             if (off < wide) { color *= 0.06; glow = 0.0; gloss = 0.0; }
