@@ -206,10 +206,10 @@
   "analysisNotes": "A ground-up Rust rewrite as a Doom-style 2.5D pixel FPS: creatures and props posed from code and drawn pixel by pixel on the GPU, screens that pour into one another, generated floors, synthesised sound; native and WebAssembly from one codebase, deployed from main.",
   "git": {
     "branch": "ether-engine",
-    "head": "e71fa73b",
-    "lastCommitDate": "2026-12-23T18:00:28+02:00",
-    "lastCommitSubject": "Merge ether/fall6: what stands about is solid, and falls apart as it is broken",
-    "commitCount": 735,
+    "head": "a38184fe",
+    "lastCommitDate": "2026-12-23T19:12:16+02:00",
+    "lastCommitSubject": "Merge ether/surface6: the country over the dungeon, not yet to be reached",
+    "commitCount": 751,
     "remote": "https://github.com/BorisThoris/threejs-gem-dungeon-editor-live.git"
   },
   "readme": {

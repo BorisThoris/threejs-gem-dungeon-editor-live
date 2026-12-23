@@ -44,6 +44,7 @@ met. A missing limb was known to the rules by its zone, creature by creature. Fu
 | The Crown | the last fight: plates, fire, what feeds it | `core/src/crown.rs` |
 | Flow | what runs, what rests on what, gates and what is behind them | `core/src/flow.rs`, `store.rs`, `support.rs`, `events.rs`, `matter/src/holds.rs` |
 | Falling apart | pieces of what stood about: how they come loose, fall, break and lie | `core/src/shards.rs`, `matter/src/breaks.rs` |
+| The place above | the country, its ways down and up, what a dive takes along | `core/src/land.rs`, `core/src/ways.rs` |
 | Inspector | what is under a line of sight, and the colours the lens shows | `core/src/inspect.rs` |
 | Assay Room | one of everything, a workbench, and why it happened | `core/src/lab.rs`, `bench.rs`, `tries.rs`, `why.rs`, `scene.rs` |
 
@@ -135,6 +136,11 @@ slag; without its crown it is blind and listens. Nobody cuts a piece out of the 
 from the forge and the four braziers feed it. Fed, it strikes sooner and mends; starved, it does neither. Water sets the channel hard,
 and makes its hot iron brittle. A ram that meets a pillar brings the roof down on it. No order is needed, and blade and ball are enough.
 See `crown.rs`.
+
+**The place above.** `land.rs` draws the country over the dungeon as an ordinary `Floor` at depth 0, with a sky for a ceiling and a `Soil` for
+each tile. `ways.rs` owns the ways between above and below: which stair leads where, what a dive takes along (`go_under`), and which walls
+of the yard have been opened (`Records.open`). A stair leads up only in a run that has a place above. The first dive keeps the run's seed;
+every later one is a new dungeon with starting gear. Runs begin in the yard only when `Game.hub` is set, which it is not yet.
 
 **What stands about is solid,** and comes down by what it is made of. After a cut the sim floods from where a thing touches the floor, a wall
 or the roof; what is no longer joined to that falls as one stiff piece with its own weight and spin, and so does whatever stands over a

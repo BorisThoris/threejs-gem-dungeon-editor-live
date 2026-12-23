@@ -81,17 +81,17 @@ pub enum ThingKind {
     Forge, Anvil, Tub, Cask, Cauldron, Sac,
     /// `state`: 1 when it has felt somebody and is about to go; then `t` is for how long.
     Sporecap,
-    /// Thin ground, one to a tile: see `crate::ground`. `state`: 0 sound to look at, 1 cracked, 2 going, 3 a hole. `t`: what it can still take.
-    Slab,
-    /// Bars across an alcove, solid until they are out of the way, and a pan in the floor that lifts them while enough lies on
-    /// it: see `crate::cages`. `n` of a scale is the bars it lifts; `n` of bars what they are made of.
-    Bars, Scale,
     /// In a wall, for whoever digs. `n`: which `crate::secrets::Ore`.
     Ore, /// A slip of paper, read by walking over it. `n`: which hollow it is about.
     Slip,
     /// A gate in a wall with something held back behind it: `n` says what, see `store`. The rest is `support`: a post under a bad
     /// roof, a lamp on a rope, the cleat the rope is made fast to, and boards over a hole.
     Sluice, Post, Lamp, Cleat, Boards,
+    /// Thin ground, one to a tile: see `crate::ground`. `state`: 0 sound to look at, 1 cracked, 2 going, 3 a hole. `t`: what it can still take.
+    Slab,
+    /// Bars across an alcove, solid until they are out of the way, and a pan in the floor that lifts them while enough lies on
+    /// it: see `crate::cages`. `n` of a scale is the bars it lifts; `n` of bars what they are made of.
+    Bars, Scale,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Goods { #[default] None, /// The nth relic the shop offers.
@@ -134,6 +134,8 @@ pub struct Floor {
     pub opened: Vec<usize>, pub start: (f32, f32), pub exit: (f32, f32), pub exit_room: usize, pub toll: i32, pub free_gems: i32,
     /// Rooms made of something: see `crate::made`.
     pub made: Vec<crate::made::Making>,
+    /// Only where there is a sky, empty below: the top of what is over a roofed tile, and what the ground is. See `crate::land`.
+    pub over: Vec<f32>, pub soil: Vec<crate::land::Soil>,
     /// What it was built as, room by room: see `crate::place`.
     pub plan: crate::place::Plan,
 }
@@ -178,6 +180,7 @@ impl Floor {
     pub fn built_at(&self, i: usize) -> Biome {
         if let Some(r) = usize::try_from(self.room_at[i]).ok().and_then(|r| self.rooms.get(r)) { return r.biome; }
         let (x, y) = (i as i32 % self.w, i as i32 / self.w);
+        if self.is_land() { return crate::land::built(x, y); }
         self.rooms.iter().min_by_key(|r| { let (dx, dy) = ((r.x - x).max(x - r.x - r.w + 1).max(0), (r.y - y).max(y - r.y - r.h + 1).max(0)); dx * dx + dy * dy }).map_or(Biome::Stone, |r| r.biome)
     }
 
@@ -361,7 +364,7 @@ pub(crate) fn blank(seed: u32, depth: u32, w: i32, h: i32, rooms: Vec<Room>) -> 
     let n = (w * h) as usize;
     Floor {
         seed, depth, w, h, tiles: vec![Tile::Void; n], flags: vec![0; n], room_at: vec![-1; n], door_at: vec![-1; n], ceil: vec![3.; n], ground: vec![0.; n], rooms, doors: vec![], things: vec![],
-        spawns: vec![], opened: vec![], start: (0., 0.), exit: (0., 0.), exit_room: 0, toll: toll_for(depth), free_gems: 0, made: vec![],
+        spawns: vec![], opened: vec![], start: (0., 0.), exit: (0., 0.), exit_room: 0, toll: toll_for(depth), free_gems: 0, made: vec![], over: vec![], soil: vec![],
         plan: Default::default(),
     }
 }

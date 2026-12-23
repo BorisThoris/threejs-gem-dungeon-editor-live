@@ -72,7 +72,7 @@ impl World {
     // ------------------------------------------------------------ where they are
     /// Cuts the alcoves into a floor that is drawn, with dice of their own.
     pub(crate) fn cages_lay(&mut self) {
-        if self.floor.depth > crate::tuning::FLOORS { return; }
+        if self.floor.depth == 0 || self.floor.depth > crate::tuning::FLOORS { return; }
         let mut rng = Rng::named(self.floor.seed, &format!("cage{}", self.floor.depth));
         if !rng.chance(CHANCE) { return; }
         let f = &self.floor;
