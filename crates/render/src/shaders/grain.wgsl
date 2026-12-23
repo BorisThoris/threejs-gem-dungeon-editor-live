@@ -205,8 +205,8 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
         // What in it holds warmth, and has been through fire.
         if (holds) { let h = shines(rgb, bitcast<f32>(h3.y)); rgb = h.rgb; glow = max(glow, h.glow * 0.6); }
     }
-    // Sick with poison: some of its grains show violet. Of what grows those bits say how slim a trunk is.
-    let sick = select(f32((flags >> 4u) & 15u) / 15.0, 0.0, sways > 0.0);
+    // Sick with poison: some of its grains show violet.
+    let sick = f32((flags >> 4u) & 15u) / 15.0;
     if (hash(vec2f(f32(j), 7.0)) < sick * 0.7) { rgb = mix(rgb, vec3f(116.0, 52.0, 150.0) / 255.0, 0.65); }
     // Wet through: darker, and it shines. It dries from the top, and the last of it is low down, where it runs to.
     let wet = f32((flags >> 8u) & 255u) / 255.0;
@@ -217,7 +217,7 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
     }
     if (((s.z >> 28u) & 1u) != 0u) {
         // What lives in old bark shines by night, faintly until somebody comes; then it wakes from where they stand outwards.
-        let awake = f32((flags >> 16u) & 255u) / 255.0;
+        let awake = f32((flags >> 16u) & 15u) / 15.0;
         let reach = awake * 13.0;
         let there = 1.0 - smoothstep(reach - 4.0, reach + 0.01, distance(p, g.eye.xyz));
         let breath = select(0.8 + 0.2 * sin(g.eye.w * 1.3 - p.z * 1.1 + f32(j % 7u) * 0.35), 1.0, g.wet.z > 0.5);
@@ -230,7 +230,7 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
     // A leaf is no piece of a surface that has to stay closed where it tilts away.
     let lean = min(1.18 / max(abs(dot(n, normalize(p - g.eye.xyz))), 0.5), 1.7);
     // From afar a trunk keeps more of its grains than its leaves do, and each is less wide.
-    let stem = select(1.0, 1.0 - f32((flags >> 4u) & 15u) / 30.0, sways > 0.0 && !thin && ((s.y >> 16u) & 0x7fffu) == 0u);
+    let stem = select(1.0, 1.0 - f32((flags >> 20u) & 15u) / 30.0, !thin && ((s.y >> 16u) & 0x7fffu) == 0u);
     // A leaf or a twig that hangs before the eye does not fill it: it dwindles as it comes near, and one looks past it.
     if (thin && (flags & 4u) == 0u) {
         let near = smoothstep(0.4, 1.0, distance(p, g.eye.xyz));

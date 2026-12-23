@@ -69,12 +69,13 @@ const HELD_ROWS: u32 = 32;
 const DEAD: u32 = 1;
 const HOLES: u32 = 2;
 const HAND: u32 = 4;
-/// From here up, how sick with poison, 0 to 15; of what grows, how slim a trunk is: see `SLIM`.
+/// From here up, how sick with poison, 0 to 15.
 const SICK: u32 = 4;
-/// And from here up, how wet it is, 0 to 255; and then how wide awake what shines in it is.
+/// And from here up, how wet it is, 0 to 255.
 const WET: u32 = 8;
-/// How much less wide than the rest the grains of a trunk are, in thirtieths: four bits.
-const SLIM: u32 = 16;
+/// How much less wide than the rest the grains of a trunk are, in thirtieths: 0 to 15.
+const SLIM: u32 = 20;
+/// How wide awake what shines in it is, 0 to 15.
 const WAKES: u32 = 16;
 /// And how its leaves are: 0 says nothing of them, and they are green; else a 127th for each step from the bud on, and one.
 const LEAF: u32 = 24;
@@ -200,7 +201,7 @@ impl Grains {
     /// The last of them is not seen above this height.
     pub fn trim(&mut self, h: f32) { if let Some(i) = self.items.last_mut() { i.cut = h; } }
     /// How wide awake what lives in the last of them is, 0 to 1.
-    pub fn wakes(&mut self, k: f32) { if let Some(i) = self.items.last_mut() { i.flags |= ((k.clamp(0., 1.) * 255.) as u32) << WAKES; } }
+    pub fn wakes(&mut self, k: f32) { if let Some(i) = self.items.last_mut() { i.flags |= ((k.clamp(0., 1.) * 15.).round() as u32) << WAKES; } }
     /// How far the leaves of the last of them are through their year: see `Pose::leaf`.
     pub fn leafs(&mut self, k: f32) { if let Some(i) = self.items.last_mut() { i.flags = i.flags & !(255 << LEAF) | leafy(k); } }
     /// Anything else that moves.
@@ -465,7 +466,7 @@ impl Grains {
                 let near = seen(it, true_far);
                 let part = if near <= LEAFY { 1. } else { share(near) * spare };
                 (n, wide) = (if part == 1. && it.flags & HOLES != 0 { fig.all } else { drawn((fig.shell, fig.trunk), part) as u32 }, wider(part));
-                flags |= ((1. - wider(stem(part)) / wide) * 30.).round().clamp(0., 15.) as u32 * SLIM;
+                flags |= (((1. - wider(stem(part)) / wide) * 30.).round().clamp(0., 15.) as u32) << SLIM;
             }
             let side = plan(f).grain * gem_matter::COVER * wide;
             let b = |v: f32| v.to_bits();
