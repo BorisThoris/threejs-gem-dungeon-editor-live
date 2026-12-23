@@ -26,12 +26,14 @@ impl Litter {
         let was = self.cells[c];
         if was == to { return; }
         self.all = self.all + to.deep as u64 - was.deep as u64;
-        if (to.deep.div_ceil(32), to.hue) != (was.deep.div_ceil(32), was.hue) { self.rev = self.rev.wrapping_add(1); }
+        if (shown(to.deep), to.hue) != (shown(was.deep), was.hue) { self.rev = self.rev.wrapping_add(1); }
         self.cells[c] = to;
     }
     /// So much more of them. What there is more of gives the colour.
     fn add(&mut self, c: usize, much: u32, hue: u8) { let f = self.cells[c]; self.set(c, Fallen { deep: (f.deep as u32 + much).min(255) as u8, hue: if much > f.deep as u32 { hue } else { f.hue } }); }
 }
+/// What the picture has of how thick they lie: nothing, a clump, two, or more, which hides nearly all of the ground.
+pub fn shown(deep: u8) -> u8 { (deep as u32).div_ceil(CLUMP).min(3) as u8 }
 /// Whose leaves they are, as they lie.
 pub fn hue_of(k: ThingKind) -> u8 { match k { ThingKind::Oak => 1, ThingKind::Birch => 2, ThingKind::Bush => 3, _ => 0 } }
 fn hue_like(rgb: [u8; 3]) -> u8 { HUES.iter().position(|h| *h == rgb).unwrap_or(0) as u8 }

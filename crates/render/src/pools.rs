@@ -185,7 +185,7 @@ const CHARGED: u8 = 128;
 
 /// Snow as `gem_core::snow::shown` has it; and where there is none, how thick leaves lie, 1 to 3, in the bits for how packed it is.
 /// Then whose leaves they are, which is less than any number that `growing` gives.
-fn on_open(f: gem_core::snow::Flakes, l: gem_core::litter::Fallen) -> (u8, u8) { let s = gem_core::snow::shown(f); if f.deep > 0 { (s, 0) } else { (s & 0b1100 | l.deep.div_ceil(85), if l.deep > 0 { l.hue } else { 0 }) } }
+fn on_open(f: gem_core::snow::Flakes, l: gem_core::litter::Fallen) -> (u8, u8) { let s = gem_core::snow::shown(f); if f.deep > 0 { (s, 0) } else { (s & 0b1100 | gem_core::litter::shown(l.deep), if l.deep > 0 { l.hue } else { 0 }) } }
 
 /// What grows in a cell, in one number: four thicknesses to a stuff, and 0 for nothing.
 fn growing(c: &gem_core::wet::Cell) -> u8 { (c.stuff as u8 + 1) * 4 + (c.deep * 4.).ceil().clamp(1., 4.) as u8 - 1 }

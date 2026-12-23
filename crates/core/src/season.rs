@@ -129,7 +129,7 @@ impl World {
         lies_at(self.sky.days(), BELOW * self.sky.hearth(t.x, t.y), own(thing))
     }
     /// The same place at another time of the year, for trying things in.
-    pub fn lab_year(&mut self, year: f32) { (self.sky.clock, self.sky.ahead) = (clock_of(year), 0.); self.sky.fix(self.sky.fixed); self.leaves_lay(); self.litter_lay(); }
+    pub fn lab_year(&mut self, year: f32) { (self.sky.clock, self.sky.ahead) = (clock_of(year), 0.); self.sky.fix(self.sky.fixed); self.leaves_lay(); self.litter_lay(); (self.green.fresh, self.green.rev) = (sward_at(self.sky.days(), 0.), self.green.rev + 1); }
 }
 
 #[cfg(test)]
