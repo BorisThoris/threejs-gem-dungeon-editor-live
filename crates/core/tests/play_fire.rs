@@ -122,7 +122,7 @@ fn a_roof_comes_down_on_whoever_is_led_under_it() {
         // They sleep until it is ready for them.
         if n == 20 * 60 { assert!(!saw(&all, Ev::PillarGives), "too soon"); let m = &mut w.mobs[0]; assert_eq!(m.mode, Mode::Sleep); m.set(Mode::Rise); woke = true; }
         let i = bot.play(&w);
-        if std::env::var_os("TELL").is_some() && n % 60 == 0 { println!("{:5.1} at {:.1},{:.1} foes {:?} stands {:?} wants {}", w.time, w.player.x, w.player.y, w.mobs.iter().map(|m| (m.mode, m.x, m.y, m.hp)).collect::<Vec<_>>(), w.props.iter().map(|p| p.body.left as f32 / p.body.skin.len() as f32).collect::<Vec<_>>(), bot.goal_text(&w)); }
+        if std::env::var_os("TELL").is_some() && n % 60 == 0 { println!("{:5.1} at {:.1},{:.1} foes {:?} stands {:?} wants {}", w.time, w.player.x, w.player.y, w.mobs.iter().map(|m| (m.mode, m.x, m.y, m.hp)).collect::<Vec<_>>(), w.props.iter().map(|p| gem_core::play::fire::neck(&w, p.thing)).collect::<Vec<_>>(), bot.goal_text(&w)); }
         w.step(&i);
         check::step(&w).unwrap();
         all.append(&mut w.events);
@@ -131,4 +131,47 @@ fn a_roof_comes_down_on_whoever_is_led_under_it() {
     let k = all.iter().position(|e| e.kind == Ev::RoofFall).unwrap_or_else(|| panic!("it stands; {:.1},{:.1} {:?}", w.player.x, w.player.y, w.mobs.iter().map(|m| (m.mode, m.x, m.y, m.hp)).collect::<Vec<_>>()));
     assert!(all[k..].iter().any(|e| e.kind == Ev::Hit && e.n >= 6.), "on nobody");
     assert!(w.stats.lives_lost <= 1 && w.ended_by.is_empty(), "{} {}", w.stats.lives_lost, w.ended_by);
+}
+
+#[test]
+fn probe() {
+    for oil in [false, true] { for pitch in [0., -0.7] {
+        let mut w = bare();
+        stands(&mut w, 9.5, 8.5);
+        if oil { w.lab_pour(Stuff::Oil, 9.5, 6.7); }
+        w.lab_blade();
+        comes(&mut w, 9.5, 6.5);
+        w.step(&Input { aim: Some(-std::f32::consts::FRAC_PI_2), pitch, attack: true, ..Default::default() });
+        for n in 0..60 { w.step(&Input { aim: Some(-std::f32::consts::FRAC_PI_2), pitch, ..Default::default() }); if n % 6 == 0 { let m = &w.mobs[0]; println!("probe oil {oil} pitch {pitch} {n} {:?} hot {} left {} hp {} fires {}", m.mode, m.body.hot, m.body.left, m.hp, w.fires.len()); } }
+    } }
+}
+
+/// `SEED=7 STYLE=arsonist WITHOUT=burn cargo test ... one_run -- --ignored --nocapture`: the same run as the sweep's, told step by
+/// step from `FROM` seconds on, or for the last twenty before it ends.
+#[test]
+#[ignore = "to look at one run"]
+fn one_run() {
+    let var = |k: &str| std::env::var(k).ok();
+    let seed: u32 = var("SEED").map_or(0, |v| v.parse().unwrap());
+    let style = var("STYLE").and_then(|s| gem_core::play::Style::named(&s)).unwrap_or(gem_core::play::Style::Arsonist);
+    let without: Vec<Piece> = var("WITHOUT").map_or(vec![], |v| v.split(',').filter_map(Piece::named).collect());
+    let with: Vec<Piece> = var("WITH").map_or(vec![], |v| v.split(',').filter_map(Piece::named).collect());
+    let d = Delver::ALL[seed as usize % Delver::ALL.len()];
+    let mut w = World::new(seed.wrapping_mul(7919).wrapping_add(5), d);
+    let mut bot = gem_core::play::tally::player(style, &without, &with);
+    let mut said = std::collections::VecDeque::new();
+    let from: Option<f32> = var("FROM").map(|v| v.parse().unwrap());
+    for n in 0..25 * 3600 {
+        let i = bot.play(&w);
+        let near: Vec<_> = w.mobs.iter().filter(|m| !m.gone && m.mode != Mode::Dead && (m.x - w.player.x).hypot(m.y - w.player.y) < 7.).map(|m| format!("{:?} {:?} {:.1},{:.1} {}{}", m.kind, m.mode, m.x, m.y, m.hp, if m.burning() { " burns" } else { "" })).collect();
+        let at = format!("{:6.1} f{} at {:.1},{:.1} {} lives {} powder {:?} hot {:.1} go {:.1},{:.1}{}{} fires {:?} {near:?} {}", w.time, w.depth, w.player.x, w.player.y, w.player.lives, w.player.charges, w.player.weapon, w.player.blade_heat(w.time), i.mx, i.my, if i.attack { " STRIKES" } else { "" }, if i.shove { " SHOVES" } else { "" }, w.fires.iter().filter(|f| (f.x as f32 - w.player.x).hypot(f.y as f32 - w.player.y) < 5.).map(|f| (f.x, f.y)).collect::<Vec<_>>(), bot.goal_text(&w));
+        w.step(&i);
+        let kinds: Vec<_> = w.events.iter().map(|e| e.kind).filter(|k| !matches!(k, Ev::Step | Ev::Grain | Ev::Unravel | Ev::Clink | Ev::Shed)).collect();
+        if n % 15 == 0 || !kinds.is_empty() { let line = format!("{at} {kinds:?}"); if let Some(f) = from { if w.stats.seconds > f && w.stats.seconds < f + 30. { println!("{line}"); } } else { said.push_back(line); if said.len() > 160 { said.pop_front(); } } }
+        for e in &w.events { if matches!(e.kind, Ev::Hurt | Ev::Arc | Ev::RoofFall | Ev::WallFall | Ev::Quench) { println!("{:.1} s: {:?}, {} lives", w.stats.seconds, e.kind, w.player.lives); } }
+        w.events.clear();
+        match w.phase { Phase::Crossroads => w.climb_out(), Phase::Won | Phase::Lost => break, _ => {} }
+    }
+    for l in said { println!("{l}"); }
+    println!("{:?} by {:?} on floor {} after {:.0} s", w.phase, w.ended_by, w.depth, w.stats.seconds);
 }

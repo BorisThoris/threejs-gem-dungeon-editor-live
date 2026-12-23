@@ -22,14 +22,16 @@ use std::f32::consts::TAU;
 pub struct Fires {
     /// Which heap each tile is of, and 0 where nothing would burn; when that was looked at, and how many fires there were.
     heap: Vec<u16>, looked: f32, had: usize,
+    /// Where the floor has teeth: nobody stops there to do anything, or steps there to get away.
+    teeth: Vec<bool>,
     /// The heaps that are alight, or that somebody who is alight stands on.
     lit: Vec<u16>,
     /// A blow on its way: where it is aimed, how high, since when, and until when.
     hold: Option<(f32, f32, f32, f32)>,
     /// Until when nothing more is set alight, and the gun is kept to hand for a charge.
     done: f32, keeps: f32,
-    /// A pillar, the share of it that stands, and what the last blow took.
-    bitten: Option<(usize, f32, f32)>,
+    /// The pillar it has been at.
+    bitten: Option<usize>,
 }
 
 /// What an errand is about, over the number of whatever it is.
@@ -85,6 +87,9 @@ impl Fires {
         self.heap.resize(f.tiles.len(), 0);
         for of in [&w.pools, &w.growth] { for c in of.cells.iter().filter(|c| takes_fire(c.stuff)) { let (x, y) = of.spot(c.at); self.heap[f.idx(x, y)] = UNTOLD; } }
         for t in f.things.iter().filter(|t| !t.gone && flammable(t.kind)) { self.heap[f.idx(t.x, t.y)] = UNTOLD; }
+        self.teeth.clear();
+        self.teeth.resize(f.tiles.len(), false);
+        for t in f.things.iter().filter(|t| !t.gone && (is_trap(t.kind) || t.kind == ThingKind::Plate && !t.on)) { self.teeth[f.idx(t.x, t.y)] = true; }
         for d in f.doors.iter().filter(|d| d.kind == DoorKind::Door && !d.locked && !d.broken && d.open < 0.5) { for t in d.tiles() { self.heap[(t.1 * f.w + t.0) as usize] = UNTOLD; } }
         let (mut n, mut edge) = (0, vec![]);
         for i in 0..self.heap.len() {
@@ -101,6 +106,7 @@ impl Fires {
         let burning = w.fires.iter().map(|f| (f.x, f.y)).chain(w.mobs.iter().filter(|m| !m.gone && m.burning() && m.h < 0.8).map(|m| tile(m.x, m.y)));
         for (x, y) in burning.collect::<Vec<_>>() { for b in -1..=1 { for a in -1..=1 { let h = self.on(w, (x + a, y + b)); if h > 0 && !self.lit.contains(&h) { self.lit.push(h); } } } }
     }
+    fn bites(&self, w: &World, x: f32, y: f32) -> bool { self.teeth.get(w.floor.idx(x, y)) == Some(&true) }
     fn on(&self, w: &World, t: (i32, i32)) -> u16 { if t.0 < 0 || t.0 >= w.floor.w { return 0; } self.heap.get((t.1 * w.floor.w + t.0).max(0) as usize).copied().unwrap_or(0) }
     fn at(&self, w: &World, x: f32, y: f32) -> u16 { self.on(w, tile(x, y)) }
     /// Whether it burns there, or may at any moment.
@@ -124,7 +130,7 @@ impl Fires {
             let (t, first) = q[k];
             k += 1;
             let (x, y) = mid(t);
-            if t != from && good(x, y) { return Some(mid(first)); }
+            if t != from && good(x, y) && !self.bites(w, x, y) { return Some(mid(first)); }
             for (a, b) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
                 let n = (t.0 + a, t.1 + b);
                 let (x, y) = mid(n);
@@ -154,27 +160,30 @@ impl Fires {
         self.strikes(w, i, aim, 0., false);
         true
     }
-    /// The share of a pillar that stands, and whether one more blow would do.
-    fn bite(&mut self, w: &World, thing: usize) -> bool {
-        let left = w.prop(thing).map_or(1., |p| p.body.left as f32 / p.body.skin.len().max(1) as f32);
-        match &mut self.bitten {
-            Some(b) if b.0 == thing => if left < b.1 { (b.1, b.2) = (left, b.1 - left); },
-            b => *b = Some((thing, left, 0.)),
-        }
-        self.bitten.is_some_and(|b| b.2 > 0. && b.1 - b.2 < wet::PROP_STANDS)
-    }
 }
+
+/// How much is left of a thing where least is, across: 1 is all of it. Anybody can see how deep a cut goes.
+pub fn neck(w: &World, thing: usize) -> f32 {
+    let (Some(p), Some((f, _))) = (w.prop(thing), crate::props::stance(&w.floor.things[thing])) else { return 1. };
+    let mut rows = std::collections::BTreeMap::<(u16, i32), (u32, u32)>::new();
+    for (s, slot) in p.body.skin.iter().zip(&gem_matter::plan(f).slots) { let r = rows.entry((slot.part as u16, (slot.at.2 / 0.12).floor() as i32)).or_default(); r.0 += 1; r.1 += s.held as u32; }
+    let most = rows.values().map(|r| r.0).max().unwrap_or(0);
+    rows.values().filter(|r| r.0 * 2 > most).map(|r| r.1 as f32 / r.0 as f32).fold(1., f32::min)
+}
+/// Another blow or two and it goes.
+const NEARLY: f32 = 0.45;
 
 pub(super) fn errands(h: &mut Habits, w: &World, out: &mut Vec<Errand>) {
     let p = &w.player;
     if w.boss.is_some() || w.arena.is_some() { return; }
     let (torch, burn, flood, breaks) = (h.has(Piece::Torch), h.has(Piece::Burn) && p.lives > 1, h.has(Piece::Flood), h.has(Piece::Break) && p.lives > 1);
-    if torch || burn || flood { h.fire.look(w, true); }
+    if !(torch || burn || flood || breaks) { return; }
+    h.fire.look(w, true);
     let near: Vec<&Mob> = w.mobs.iter().filter(|m| foe(m) && far(w, m.x, m.y) < 14.).collect();
     if torch || burn { flames(h, w, &near, out); }
     if burn { spills(h, w, &near, out); perches(h, w, &near, out); }
     if flood { drowns(w, out); }
-    if breaks { cracks(w, &near, out); pillars(h, w, &near, out); }
+    if breaks { cracks(h, w, &near, out); pillars(h, w, &near, out); }
 }
 
 /// To a flame with the blade, before whoever is coming is here.
@@ -186,8 +195,8 @@ fn flames(h: &Habits, w: &World, near: &[&Mob], out: &mut Vec<Errand>) {
     let piece = if h.has(Piece::Torch) { Piece::Torch } else { Piece::Burn };
     for t in w.floor.things.iter().filter(|t| !t.gone && is_alight(t)) {
         let d = far(w, t.x, t.y);
-        // It is no good to go through them to get there.
-        if d > 9. || at.iter().any(|m| hunts(m) && far(w, m.x, m.y) < d.max(1.6)) { continue; }
+        // There has to be time for it: no good to be caught with a gun half put away.
+        if d > 9. || at.iter().any(|m| hunts(m) && far(w, m.x, m.y) < d + 2.5) { continue; }
         out.push(Errand { piece, id: FLAME | t.id as u32, x: t.x, y: t.y, near: 1.5, far: 10, worth: 12 });
     }
 }
@@ -216,7 +225,7 @@ fn perches(h: &Habits, w: &World, near: &[&Mob], out: &mut Vec<Errand>) {
         let (px, py) = tile(w.player.x, w.player.y);
         for y in py - 7..=py + 7 { for x in px - 7..=px + 7 {
             let (cx, cy) = mid((x, y));
-            if x < 1 || y < 1 || x >= f.w - 1 || y >= f.h - 1 || !stands(f, cx, cy) || fire.on(w, (x, y)) > 0 || fire.bad(w, cx, cy) { continue; }
+            if x < 1 || y < 1 || x >= f.w - 1 || y >= f.h - 1 || !stands(f, cx, cy) || fire.on(w, (x, y)) > 0 || fire.bad(w, cx, cy) || fire.bites(w, cx, cy) { continue; }
             let d = far(w, cx, cy);
             let to = (m.x - cx).hypot(m.y - cy);
             if best.is_some_and(|b| d >= b.2) || to < 1.4 || hunts(m) && to < d || !clear(f, cx, cy, m.x, m.y, false) { continue; }
@@ -241,31 +250,31 @@ fn drowns(w: &World, out: &mut Vec<Errand>) {
 }
 
 /// To a wall that is cracked through, on whichever side of it can be got at, when nobody is about to come and see.
-fn cracks(w: &World, near: &[&Mob], out: &mut Vec<Errand>) {
+fn cracks(h: &Habits, w: &World, near: &[&Mob], out: &mut Vec<Errand>) {
     if near.iter().any(|m| !sleeps(m) && far(w, m.x, m.y) < 9.) || w.heat > 5. { return; }
     for k in &w.building.weak { for (n, s) in crate::building::SIDES.iter().enumerate() {
         let (x, y) = mid((k.x + s.0, k.y + s.1));
-        if stands(&w.floor, x, y) && far(w, x, y) < 12. { out.push(Errand { piece: Piece::Break, id: WALL | ((k.y * w.floor.w + k.x) * 4 + n as i32) as u32, x, y, near: 0.4, far: 12, worth: 2 }); }
+        if stands(&w.floor, x, y) && !h.fire.bites(w, x, y) && far(w, x, y) < 12. { out.push(Errand { piece: Piece::Break, id: WALL | ((k.y * w.floor.w + k.x) * 4 + n as i32) as u32, x, y, near: 0.4, far: 12, worth: 2 }); }
     } }
 }
 
 /// Who is worth a roof: whoever would take more than a few blows.
 fn heavy(w: &World, m: &Mob) -> bool { m.kind == MobKind::Warden || m.hp > 2 * w.player.weapons.iter().filter(|g| g.info().balls == 0).map(|g| g.info().damage).max().unwrap_or(1) || m.armour() > 0.4 }
 /// Far enough off a pillar to be missed by what it holds and near enough to strike it, on the side away from somebody.
-fn ring(w: &World, t: &Thing, from: (f32, f32)) -> Option<(f32, f32)> {
+fn ring(fire: &Fires, w: &World, t: &Thing, from: (f32, f32)) -> Option<(f32, f32)> {
     let a = (t.y - from.1).atan2(t.x - from.0);
-    [0., 0.4, -0.4, 0.8, -0.8, 1.2, -1.2].into_iter().map(|k| (t.x + (a + k).cos() * RING, t.y + (a + k).sin() * RING)).find(|q| stands(&w.floor, q.0, q.1) && clear(&w.floor, q.0, q.1, t.x, t.y, false))
+    [0., 0.4, -0.4, 0.8, -0.8, 1.2, -1.2].into_iter().map(|k| (t.x + (a + k).cos() * RING, t.y + (a + k).sin() * RING)).find(|q| stands(&w.floor, q.0, q.1) && !fire.bites(w, q.0, q.1) && clear(&w.floor, q.0, q.1, t.x, t.y, false))
 }
 /// To a pillar that somebody lies under, or that somebody could be led under: it is cut nearly through first, and then waited by.
-fn pillars(h: &mut Habits, w: &World, near: &[&Mob], out: &mut Vec<Errand>) {
+fn pillars(h: &Habits, w: &World, near: &[&Mob], out: &mut Vec<Errand>) {
     for t in w.floor.things.iter().filter(|t| !t.gone && holds_roof(t.kind) && far(w, t.x, t.y) < 9.) {
         if w.building.falls.iter().any(|f| f.thing == t.id) { continue; }
-        let nearly = w.prop(t.id).is_some() && h.fire.bitten.is_some_and(|b| b.0 == t.id) && h.fire.bite(w, t.id);
+        let nearly = neck(w, t.id) < NEARLY;
         for m in near.iter().filter(|m| heavy(w, m)) {
             let (d, mine) = ((m.x - t.x).hypot(m.y - t.y), far(w, m.x, m.y));
             // There is time to cut it while they are not looking, or are a good way off yet.
             if !(if hunts(m) { nearly && d < 9. || mine > 7. } else { d < 12. && !(nearly && sleeps(m) && d > 1.6) }) { continue; }
-            if let Some((x, y)) = ring(w, t, (m.x, m.y)) { out.push(Errand { piece: Piece::Break, id: PILLAR | t.id as u32, x, y, near: 0.15, far: 9, worth: 6 }); break; }
+            if let Some((x, y)) = ring(&h.fire, w, t, (m.x, m.y)) { out.push(Errand { piece: Piece::Break, id: PILLAR | t.id as u32, x, y, near: 0.15, far: 9, worth: 6 }); break; }
         }
     }
 }
@@ -273,6 +282,8 @@ fn pillars(h: &mut Habits, w: &World, near: &[&Mob], out: &mut Vec<Errand>) {
 pub(super) fn arrived(h: &mut Habits, w: &World, e: &Errand, i: &mut Input) {
     let (what, n) = (e.id & 0xff00_0000, (e.id & 0x00ff_ffff) as usize);
     if h.fire.hold.is_some() { return; }
+    // Not here: a step to one side first.
+    if h.fire.bites(w, w.player.x, w.player.y) { if let Some(t) = h.fire.nearest(w, |_, _| true, |x, y| !h.fire.bad(w, x, y)) { go(w, i, t); } return; }
     if what == PERCH { if let Some(m) = w.mobs.iter().find(|m| m.id == n as u32) { i.aim.get_or_insert(way(w, m.x, m.y)); } return; }
     // Somebody in reach comes first.
     if i.attack && w.player.weapon.info().balls == 0 || i.shove { return; }
@@ -283,7 +294,8 @@ pub(super) fn arrived(h: &mut Habits, w: &World, e: &Errand, i: &mut Input) {
     if what == PILLAR {
         let t = thing.expect("it is one");
         // The last blow is kept until somebody is under it: `topple`.
-        if h.fire.bite(w, t.id) && !w.mobs.iter().any(|m| foe(m) && sleeps(m) && (m.x - t.x).hypot(m.y - t.y) < ROOF_R) { i.aim = Some(aim); return; }
+        h.fire.bitten = Some(t.id);
+        if neck(w, t.id) < NEARLY && !w.mobs.iter().any(|m| foe(m) && sleeps(m) && (m.x - t.x).hypot(m.y - t.y) < ROOF_R) { i.aim = Some(aim); return; }
     }
     if thing.is_some_and(|t| !seen(w, t.x, t.y)) { return h.tire(e.piece, e.id, w, 20.); }
     if w.player.weapon.info().balls > 0 { (i.next, i.attack) = (true, false); return; }
@@ -296,12 +308,12 @@ pub(super) fn reflex(h: &mut Habits, w: &World, i: &mut Input) {
     let (torch, burn, flood, breaks) = (h.has(Piece::Torch), h.has(Piece::Burn), h.has(Piece::Flood), h.has(Piece::Break));
     if !(torch || burn || flood || breaks) || w.boss.is_some() { return; }
     let fire = &mut h.fire;
-    if torch || burn || flood { fire.look(w, false); }
+    fire.look(w, false);
     if let Some((aim, pitch, from, until)) = fire.hold {
         // It has only now been let go.
         if w.time == from {} else if w.time < until && w.player.act != Act::Hurt { (i.aim, i.pitch, i.attack, i.shove, i.next, i.prev, i.mx, i.my) = (Some(aim), pitch, false, false, false, false, 0., 0.); } else { fire.hold = None; }
     }
-    if fire.hold.is_none() && w.arena.is_none() {
+    if fire.hold.is_none() && w.arena.is_none() && !fire.bites(w, w.player.x, w.player.y) {
         let _ = burn && light(fire, w, i) || flood && charge(fire, w, i) || breaks && topple(fire, w, i);
     }
     if torch || burn || flood { careful(fire, w, i); }
@@ -330,8 +342,8 @@ fn light(fire: &mut Fires, w: &World, i: &mut Input) -> bool {
     if hot(w) && blade.balls == 0 && ready(w, false) { for m in &near {
         let (d, theirs) = (far(w, m.x, m.y), fire.at(w, m.x, m.y));
         if theirs == 0 || theirs == fire.at(w, p.x, p.y) || d > 4.5 { continue; }
-        let aim = if d - 0.35 <= blade.reach { Some((way(w, m.x, m.y), 0., tile(m.x, m.y))) } else {
-            // Low, onto the floor between.
+        let aim = if d - 0.35 <= blade.reach { Some((way(w, m.x, m.y), 0., tile(m.x, m.y))) } else if hunts(m) && d < blade.reach + 1.2 { None } else {
+            // Low, onto the floor between; whoever is a step off would be in the way of that.
             let to = |c: &crate::wet::Cell| { let (x, y) = w.pools.spot(c.at); (x, y, far(w, x, y)) };
             let cells = w.pools.cells.iter().filter(|c| takes_fire(c.stuff)).map(to).filter(|c| c.2 > 0.7 && c.2 < blade.reach - 0.15 && seen(w, c.0, c.1) && fire.at(w, c.0, c.1) == theirs);
             cells.min_by(|a, b| (a.0 - m.x).hypot(a.1 - m.y).total_cmp(&(b.0 - m.x).hypot(b.1 - m.y))).map(|c| (way(w, c.0, c.1), -((EYE_H - 0.1) / c.2).atan(), tile(c.0, c.1)))
@@ -387,10 +399,10 @@ fn topple(fire: &mut Fires, w: &World, i: &mut Input) -> bool {
         if let Some(m) = w.mobs.iter().find(|m| foe(m) && far(w, m.x, m.y) < SHOVE_REACH && seen(w, m.x, m.y) && to(m) < ROOF_R - 0.2) { let a = way(w, m.x, m.y); fire.strikes(w, i, a, 0., true); return true; }
     }
     if !ready(w, false) { return false; }
-    let Some((thing, ..)) = fire.bitten else { return false };
+    let Some(thing) = fire.bitten else { return false };
     let t = &w.floor.things[thing];
     let d = far(w, t.x, t.y);
-    if t.gone || d < ROOF_R || w.building.falls.iter().any(|f| f.thing == thing) || !fire.bite(w, thing) { return false; }
+    if t.gone || d < ROOF_R || w.building.falls.iter().any(|f| f.thing == thing) || neck(w, thing) >= NEARLY { return false; }
     if !w.mobs.iter().any(|m| foe(m) && heavy(w, m) && (m.x - t.x).hypot(m.y - t.y) < ROOF_R - 0.3 && clear(&w.floor, t.x, t.y, m.x, m.y, false)) { return false; }
     let (a, g) = (way(w, t.x, t.y), p.weapon.info());
     // Nobody in the way of it.
@@ -416,14 +428,14 @@ fn careful(fire: &mut Fires, w: &World, i: &mut Input) {
     if w.fires.is_empty() && fire.lit.is_empty() && !w.pools.cells.iter().any(|c| sears(c.stuff)) { return; }
     let burns = |x: f32, y: f32| w.fires.iter().any(|f| f.heat > 0.3 && (f.x, f.y) == tile(x, y));
     if fire.bad(w, p.x, p.y) {
-        let out = fire.nearest(w, |x, y| !burns(x, y), |x, y| !fire.bad(w, x, y)).or_else(|| fire.nearest(w, |_, _| true, |x, y| !fire.bad(w, x, y)));
+        let out = fire.nearest(w, |x, y| !burns(x, y) && !fire.bites(w, x, y), |x, y| !fire.bad(w, x, y)).or_else(|| fire.nearest(w, |_, _| true, |x, y| !fire.bad(w, x, y)));
         if let Some(t) = out { go(w, i, t); fire.hold = None; }
         return;
     }
     let n = i.mx.hypot(i.my);
     if n < 0.05 { return; }
     let a = i.my.atan2(i.mx);
-    let ok = |a: f32| [0.35, 0.7].iter().all(|d| { let (x, y) = (p.x + a.cos() * d, p.y + a.sin() * d); stands(&w.floor, x, y) && !fire.bad(w, x, y) });
+    let ok = |a: f32| [0.35, 0.7].iter().all(|d| { let (x, y) = (p.x + a.cos() * d, p.y + a.sin() * d); stands(&w.floor, x, y) && !fire.bad(w, x, y) && !fire.bites(w, x, y) });
     let ahead = [0.35, 0.7].iter().any(|d| fire.bad(w, p.x + a.cos() * d, p.y + a.sin() * d));
     if !ahead { return; }
     match [0.5, -0.5, 1., -1., 1.5, -1.5].into_iter().map(|k| a + k).find(|a| ok(*a)) { Some(a) => (i.mx, i.my) = (a.cos() * n, a.sin() * n), None => (i.mx, i.my) = (0., 0.) }
