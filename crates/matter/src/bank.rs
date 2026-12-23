@@ -173,6 +173,8 @@ mod tests {
         assert!(shines([90; 3], SHINES - 1).is_none() && shines([90; 3], SHINES).unwrap().1 < shines([90; 3], ALIGHT).unwrap().1);
         // The hand's own iron is told by its gloss.
         for s in Stuff::ALL { assert_eq!(s.row().gloss == Stuff::Iron.row().gloss, s == Stuff::Iron, "{s:?}"); }
+        // `grain.wgsl` knows it by this number.
+        assert_eq!(Stuff::Iron.row().gloss, 7);
         assert!(SEARING < SHINES && SHINES < ALIGHT);
     }
 

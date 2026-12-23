@@ -236,3 +236,89 @@ fn the_same_fire_does_the_same_twice() {
     let run = || { let w = roasted(6.); (w.mobs[0].hp, w.mobs[0].body.left, w.mobs[0].body.skin.iter().map(|s| s.heat as u32).sum::<u32>(), w.grains.len()) };
     assert_eq!(run(), run());
 }
+
+#[test]
+fn a_hot_guard_on_thin_ice_leaves_water_and_not_a_puddle_on_it() {
+    let mut w = roasted(3.);
+    w.fires.clear();
+    for y in 0..3 { for x in 0..3 { let i = w.floor.idx(5.5 + x as f32, 6.5 + y as f32); w.floor.tiles[i] = Tile::Water; } }
+    w.lab_wisp(6.5, 7.5);
+    // Heat from under his feet and cold from over his head, one against the other; `pin` audits every step.
+    for _ in 0..8 {
+        for s in w.mobs[0].body.skin.iter_mut().filter(|s| s.held && s.stuff == Stuff::Iron) { s.heat = bank::ALIGHT; }
+        w.mobs[0].body.warm = 1;
+        (w.mobs[0].x, w.mobs[0].y) = (6.5, 7.5);
+        pin(&mut w, 0.5);
+    }
+    assert!(deep(&w, Stuff::Ice) > 0. && deep(&w, Stuff::Water) == 0.);
+}
+
+#[test]
+fn slag_heats_what_stands_in_it_from_the_feet() {
+    let mut w = room();
+    w.lab_guard(9.5, 7.5, true);
+    (w.mobs[0].hp, w.mobs[0].max_hp) = (90, 90);
+    for _ in 0..2 { w.lab_pour(Stuff::Slag, 9.5, 7.5); }
+    // Before anything has had time to catch.
+    pin(&mut w, 0.5);
+    assert!(iron(&w) > 0, "{}", iron(&w));
+}
+
+#[test]
+fn ice_melts_into_as_much_water() {
+    let mut w = frozen();
+    let had = deep(&w, Stuff::Ice) + deep(&w, Stuff::Water);
+    let mut least = had;
+    for _ in 0..600 {
+        w.lab_light(11.5, 7.5);
+        let was = deep(&w, Stuff::Ice) + deep(&w, Stuff::Water);
+        wait(&mut w, 1. / 60.);
+        least = deep(&w, Stuff::Ice) + deep(&w, Stuff::Water);
+        // Water dries; nothing goes in one step because it turned.
+        assert!(least <= was + 1e-4 && was - least < 0.05, "{was} {least}");
+        if deep(&w, Stuff::Ice) == 0. { break; }
+    }
+    assert!(least > had * 0.5 && deep(&w, Stuff::Water) > had * 0.4, "{had} {least}");
+}
+
+#[test]
+fn slag_on_ice_sets_to_stone() {
+    let mut w = frozen();
+    let had = deep(&w, Stuff::Ice);
+    w.lab_pour(Stuff::Slag, 9.5, 7.5);
+    assert!(deep(&w, Stuff::Ice) < had && w.grains.iter().any(|g| g.stuff == Stuff::Stone));
+}
+
+#[test]
+fn a_swing_through_fire_lights_the_blade_and_water_puts_it_out() {
+    let mut w = room();
+    w.lab_light(9.5, 7.5);
+    wait(&mut w, 0.5);
+    let swing = |w: &mut World, x: f32, pitch: f32| {
+        (w.player.x, w.player.y, w.player.face, w.player.ready_at) = (x, 7.5, 0., 0.);
+        for k in 0..40 { w.player.lives = 9; w.step(&Input { attack: k == 0, aim: Some(0.), pitch, ..Default::default() }); }
+    };
+    swing(&mut w, 8.4, 0.);
+    assert_eq!(w.player.blade_heat(w.time), 1.);
+    w.fires.clear();
+    for _ in 0..3 { w.lab_pour(Stuff::Water, 7., 7.5); }
+    swing(&mut w, 6.1, -0.9);
+    assert!(w.player.blade_heat(w.time) == 0. && saw(&w, Ev::Quench));
+}
+
+#[test]
+fn on_floors_as_they_are_dug_some_pools_have_a_cold_light_over_them() {
+    let (mut lit, mut toads) = (0, 0);
+    for seed in 0..60 {
+        let mut w = World::new(seed, Delver::ALL[0]);
+        toads += w.mobs.iter().filter(|m| m.kind == map::MobKind::Toad).count();
+        let Some(m) = w.mobs.iter().find(|m| m.kind == map::MobKind::Wisp) else { continue };
+        let (x, y) = (m.x, m.y);
+        assert_eq!(w.floor.tile(x, y), Tile::Water, "seed {seed}");
+        for _ in 0..120 { step(&mut w); }
+        assert!(!w.wades(x, y) && deep(&w, Stuff::Ice) > 0., "seed {seed}");
+        lit += 1;
+    }
+    println!("{lit} floors of 60 have one, and there are {toads} toads");
+    assert!(lit > 3 && toads > lit);
+}

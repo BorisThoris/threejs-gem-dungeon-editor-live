@@ -69,7 +69,7 @@ impl World {
             let low = m.h < 0.4;
             let by = if low { self.fierce(m.x, m.y) } else { None };
             if by.is_none() && m.body.warm == 0 && m.body.hot == 0 { continue; }
-            if low && self.doused_at(m.x, m.y) { if self.quench(&mut m.body, m.x, m.y, m.h + 0.6) { continue; } }
+            if low && self.doused_at(m.x, m.y) && self.quench(&mut m.body, m.x, m.y, m.h + 0.6) { continue; }
             let f = m.figure();
             if m.body.skin.is_empty() { m.body = Body::of(f, true, m.body.rev); }
             let mut pose = std::mem::take(&mut self.sim.pose);
@@ -225,7 +225,7 @@ impl World {
             // Ragged at the edge, and not through a wall.
             if (i as f32).hypot(j as f32) / k > r * (0.72 + 0.28 * self.pools.whim(cx, cy)) || !clear(&self.floor, x, y, cx, cy, false) { continue; }
             if bare { let (_, ice) = w.freezes.expect("asked above"); froze += self.pools.skin_over(cx, cy, ice) as u32; continue; }
-            froze += self.pools.chill(cx, cy, FROST, (FREEZES * secs).min(1.)) as u32;
+            froze += self.chill(cx, cy, FROST, (FREEZES * secs).min(1.)) as u32;
         } }
         if froze > 0 && self.time >= self.sim.frost_at { self.sim.frost_at = self.time + 0.5; self.emit(Ev::Freeze, x, y, froze as f32); }
     }

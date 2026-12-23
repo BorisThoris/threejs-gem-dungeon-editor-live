@@ -51,16 +51,15 @@ impl Pools {
     pub fn warmth(&self, x: f32, y: f32) -> Option<f32> { self.place(self.cell(x, y)).map(|i| self.cells[i].warm) }
     /// The same for a cell every time.
     pub(crate) fn whim(&self, x: f32, y: f32) -> f32 { whim(self.cell(x, y)) }
-    /// What lies in a cell comes some way towards so many degrees, and turns if that is cold or hot enough. Says whether it did.
-    fn drift(&mut self, i: usize, to: f32, k: f32) -> bool {
+    /// What lies in a cell comes some way towards so many degrees, and turns if that is cold or hot enough. Says into what.
+    fn drift(&mut self, i: usize, to: f32, k: f32) -> Option<Stuff> {
         let c = &mut self.cells[i];
         let w = &c.stuff.row().warmth;
         c.warm += (to - c.warm) * k;
         let turns = w.melts.filter(|m| c.warm > m.0).or(w.freezes.filter(|m| c.warm < m.0));
         if let Some((_, into)) = turns { c.stuff = into; self.rev += 1; }
-        turns.is_some()
+        turns.map(|t| t.1)
     }
-    pub(crate) fn chill(&mut self, x: f32, y: f32, to: f32, k: f32) -> bool { self.place(self.cell(x, y)).is_some_and(|i| self.drift(i, to, k)) }
     /// So many degrees more. It turns when it is next looked at.
     pub(crate) fn warm(&mut self, x: f32, y: f32, by: f32) { if let Some(i) = self.place(self.cell(x, y)) { self.cells[i].warm += by; } }
     /// Ice over water that has no bottom: it came out of that, and goes back into it.
@@ -177,9 +176,18 @@ impl World {
         if w.melts.is_none() && (w.freezes.is_none() || c.warm >= AIR - 0.5) { return; }
         let (x, y) = self.pools.spot(c.at);
         let to = if w.melts.is_some() { self.about(x, y) } else { AIR };
-        // A skin over standing water is that water again.
-        if self.pools.drift(i, to, (w.takes * secs).min(1.)) && self.floor.tile(x, y) == Tile::Water { self.pools.take(i); }
+        self.turns(i, to, (w.takes * secs).min(1.));
     }
+    /// The one way anything on the floor grows warmer or colder. Says whether it has frozen.
+    fn turns(&mut self, i: usize, to: f32, k: f32) -> bool {
+        let Some(into) = self.pools.drift(i, to, k) else { return false };
+        let ice = into.row().warmth.melts.is_some();
+        // A skin over standing water is that water again.
+        let (x, y) = self.pools.spot(self.pools.cells[i].at);
+        if !ice && self.floor.tile(x, y) == Tile::Water { self.pools.take(i); }
+        ice
+    }
+    pub(crate) fn chill(&mut self, x: f32, y: f32, to: f32, k: f32) -> bool { self.pools.place(self.pools.cell(x, y)).is_some_and(|i| self.turns(i, to, k)) }
     /// A charge comes down here. It runs through every pool that touches this one and will carry it, and through whoever is in
     /// them, whoever that is.
     pub(crate) fn arc(&mut self, x: f32, y: f32) {
