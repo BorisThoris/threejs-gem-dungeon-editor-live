@@ -43,6 +43,7 @@ mod tests {
         for (what, how) in [("LOWEST: f32", format!("= {:.1};", lay::LOWEST)), ("fn band_of", format!("grains >= {}.0), 2, grains >= {}.0), 3, grains >= {}.0)", Deep::FROM[1], Deep::FROM[2], Deep::FROM[3]))] {
             assert!(s.lines().any(|l| l.contains(what) && l.contains(&how)), "{what} {how}");
         }
+        assert!(s.contains(&format!("* c.b * GRAINS), {}.0)", lay::BLOCK)), "how deep a hole may be");
         let own: Vec<usize> = (0..LOOKS).filter(|k| laid(*k)).collect();
         assert_eq!(own, [1], "`laid` in level.wgsl says so too");
         assert!(s.contains("fn laid(layer: i32) -> bool { return layer == 1; }"));

@@ -90,8 +90,8 @@ const fn dry(name: &'static str, edge: f32, ball: f32, tinder: f32, gloss: u8) -
 const fn wet(name: &'static str, tinder: f32, gloss: u8, glow: u8, flow: Flow) -> Row { Row { name, edge: 1., ball: 1., cracks: 0, tinder, gloss, glow, flow: Some(flow), warmth: PLAIN, grows: None } }
 
 impl Stuff {
-    pub const ALL: [Stuff; 21] = { use Stuff::*; [Bone, Iron, Flesh, Cloth, Wood, Stone, Gold, Gem, Ember, Ether, Ash, Water, Blood, Oil, Tallow, Slag, Bile, Ice, Creeper, Fungus,
-        Clinker] };
+    pub const ALL: [Stuff; 22] = { use Stuff::*; [Bone, Iron, Flesh, Cloth, Wood, Stone, Gold, Gem, Ember, Ether, Ash, Water, Blood, Oil, Tallow, Slag, Bile, Ice, Creeper, Fungus,
+        Clinker, Leaf] };
     /// What the rules read: the row as it is written here, or as the lab would have it (`trial`).
     #[inline]
     pub fn row(self) -> &'static Row { crate::trial::row(self).unwrap_or(self.written()) }
@@ -120,6 +120,7 @@ impl Stuff {
             Stuff::Fungus => const { &Row { grows: Some(Grows { fuel: 2., hush: 0., light: 120, holds: true, rgb: [96, 190, 168] }), ..dry("fungus", 1., 1., 0.7, 0) } },
             // Slag that has gone hard. It bears a foot, and nothing runs over it.
             Stuff::Clinker => const { &Row { edge: 9., ball: 6., ..wet("clinker", 0., 1, 0, Flow { lasts: 900., stands: 1., fuel: 0., rgb: [62, 54, 56] }) } },
+            Stuff::Leaf => const { &dry("leaf", 1., 1., 0.9, 1) },
         }
     }
 }
@@ -211,9 +212,19 @@ pub const MEETINGS: [(Stuff, Stuff, Meet); 24] = {
 pub fn meet(a: Stuff, b: Stuff) -> Option<(Meet, bool)> {
     MEETINGS.iter().find_map(|&(p, q, m)| if (p, q) == (a, b) { Some((m, true)) } else if (p, q) == (b, a) { Some((m, false)) } else { None })
 }
-/// Whether a charge runs through it, and whether a foot slides on it.
+/// Whether a charge runs through it.
 pub fn carries(s: Stuff) -> bool { matches!(s, Stuff::Water | Stuff::Blood | Stuff::Bile) }
-pub fn slick(s: Stuff) -> bool { matches!(s, Stuff::Oil | Stuff::Tallow | Stuff::Ice) }
+/// How much of its footing a foot has on it, whoever's foot it is: how soon it is as fast as it would be, and how soon it stands. 1 is dry stone.
+pub const fn grip(s: Stuff) -> f32 {
+    match s {
+        Stuff::Oil | Stuff::Tallow | Stuff::Ice => 0.16,
+        Stuff::Stone | Stuff::Clinker | Stuff::Wood | Stuff::Bone | Stuff::Iron | Stuff::Gold | Stuff::Gem => 1.,
+        Stuff::Cloth | Stuff::Flesh | Stuff::Ash | Stuff::Ember | Stuff::Creeper | Stuff::Fungus | Stuff::Leaf => 1.,
+        Stuff::Water | Stuff::Blood | Stuff::Bile | Stuff::Slag | Stuff::Ether => 1.,
+    }
+}
+/// Whether a foot slides on it.
+pub fn slick(s: Stuff) -> bool { grip(s) < 1. }
 /// Whether the first comes to lie on the second when both run.
 pub fn rides(a: Stuff, b: Stuff) -> bool { matches!(meet(a, b), Some((Meet::Float | Meet::Foul, true))) }
 /// How many cells of floor (a quarter of a tile) it runs in a second where the floor falls away. 0: it lies where it is.
@@ -227,6 +238,8 @@ mod tests {
 
     #[test]
     fn every_stuff_has_a_row_of_its_own() {
+        // A foot with no hold at all could never leave.
+        for s in Stuff::ALL { assert!(grip(s) > 0., "{s:?}"); }
         // The rules keep sets of stuffs, and of meetings, in 64 bits.
         assert!(Stuff::ALL.len() <= 64 && MEETINGS.len() <= 64);
         for (i, s) in Stuff::ALL.iter().enumerate() {

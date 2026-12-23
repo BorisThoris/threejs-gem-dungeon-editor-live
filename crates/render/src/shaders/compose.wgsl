@@ -54,7 +54,12 @@ fn mirrored(p: vec3f, way: vec3f, dots: f32, standing: bool) -> vec3f {
     let color = textureLoad(t0, px, 0);
     let shape = textureLoad(t1, px, 0);
     let far = far_of(shape);
-    if (far <= 0.0 && g.sun.w > 0.5) { return vec4f(beyond(g.eye.xyz, normalize(ray(at.xy)), bayer(px)) / g.out_.y, 1.0); }
+    if (far <= 0.0 && g.sun.w > 0.5) {
+        let out_way = normalize(ray(at.xy));
+        let c = beyond(g.eye.xyz, out_way, bayer(px));
+        if (g.wet.x > 0.5) { return vec4f(vec3f(luma(c)) * 0.16 / g.out_.y, 1.0); }
+        return vec4f(weather(c, px, g.eye.xyz + out_way * 200.0, vec3f(0.0), out_way, 200.0) / g.out_.y, 1.0);
+    }
     if (far <= 0.0) { return vec4f(0.0, 0.0, 0.0, 1.0); }
     let n = normal_of(shape);
     let p = g.eye.xyz + ray(at.xy) * far;
@@ -138,5 +143,6 @@ fn mirrored(p: vec3f, way: vec3f, dots: f32, standing: bool) -> vec3f {
         let light = min(textureLoad(t2, px, 0).rgb * g.out_.y, vec3f(1.2));
         c = mix(c, g.amb.rgb * 0.25 + vec3f(0.007, 0.005, 0.004) + light * vec3f(0.066, 0.05, 0.038), min(veil, 0.88));
     }
+    if (g.sun.w > 0.5) { c = weather(c, px, p, n, way, away); }
     return vec4f(c / g.out_.y, 1.0);
 }

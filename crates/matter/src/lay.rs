@@ -144,7 +144,8 @@ pub fn rough(u: i32, v: i32) -> f32 {
 pub fn sunk(u: i32, v: i32, along: f32, high: f32, r: f32) -> i32 {
     let (x, y) = (((u as f32 + 0.5) * GRAIN - along) / r, ((v as f32 + 0.5) * GRAIN + LOWEST - high) / r);
     let deep = 1. - (x * x + y * y).sqrt() + rough(u, v) * 0.6;
-    if deep > 0. { (deep.min(1.).sqrt() * 2. * r / GRAIN).ceil() as i32 } else { 0 }
+    // No deeper than a block: what is behind that may be gone already.
+    if deep > 0. { ((deep.min(1.).sqrt() * 2. * r / GRAIN).ceil() as i32).min(BLOCK) } else { 0 }
 }
 /// All that comes out of a wall when a hole is made in it: each grain, and where it was: along, high, and how many grains in.
 pub fn out_of(look: usize, along: f32, high: f32, r: f32) -> Vec<(i32, i32, i32, &'static Laid)> {
