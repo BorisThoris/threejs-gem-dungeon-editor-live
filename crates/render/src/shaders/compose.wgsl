@@ -172,10 +172,12 @@ fn mirrored(p: vec3f, way: vec3f, dots: f32) -> vec3f {
         }
         let much = 1.0 - exp(-thick * end / 6.0 * 0.75 * g.air.x);
         let veil = floor(much * 10.0 + bayer(px)) / 10.0;
+        // However thick, it leaves half of what is a few steps off: nobody is blind in it either.
+        let thickest = mix(0.5, 0.88, smoothstep(4.0, 10.0, away));
         // It is seen by whatever light there is behind it and round it.
         let light = min(light_at(px).rgb * g.out_.y, vec3f(1.2));
-        c = mix(c, g.amb.rgb * 0.25 + vec3f(0.007, 0.005, 0.004) + light * vec3f(0.066, 0.05, 0.038), min(veil, 0.88));
-        veiled = veil;
+        c = mix(c, g.amb.rgb * 0.25 + vec3f(0.007, 0.005, 0.004) + light * vec3f(0.066, 0.05, 0.038), min(veil, thickest));
+        veiled = min(veil, thickest);
     }
     if (g.sun.w > 0.5) { c = weather(c, px, p, n, way, away); }
     // Under the open sky the night has its own light.
