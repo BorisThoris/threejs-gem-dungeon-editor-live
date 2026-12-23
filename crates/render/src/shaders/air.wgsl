@@ -20,7 +20,7 @@ fn air_at(p: vec3f) -> Air {
         a = Air((a.rgb * a.thick + vec3f(0.26, 0.23, 0.21) * s) / (a.thick + s), a.thick + s);
     }
     if (g.fall.z > 0.0) {
-        let m = mist_at(p.z, cell_at(vec2i(floor(p.xy))).ground) * (0.25 + 1.5 * noise(p.xy * 0.22 - g.wind.xy * 0.02 * g.wind.w));
+        let m = mist_at(p.z, foot(vec2i(floor(p.xy)))) * (0.25 + 1.5 * noise(p.xy * 0.22 - g.wind.xy * 0.02 * g.wind.w));
         a = Air((a.rgb * a.thick + vec3f(0.8, 0.86, 0.95) * m) / (a.thick + m), a.thick + m);
     }
     return a;
