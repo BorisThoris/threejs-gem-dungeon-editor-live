@@ -47,7 +47,7 @@ fn rock(biome: i32, at: vec3f, out_: vec3f) -> Rock {
     let up = smoothstep(0.35, 0.75, out_.z); let roof = smoothstep(0.35, 0.75, -out_.z); let wall = 1.0 - up - roof;
     // Beds: wider than they are high, out of level, and bent. Rock breaks straight: what bends is where it lies, not its edges.
     let bend = vec3f(noise(p.yz * 0.5 + 3.0), noise(p.xz * 0.5 + 31.0), lumps(p * 0.4 + 71.0)) - 0.5;
-    let q = vec3f(p.xy * 0.55 + bend.xy, p.z * 1.35 + dot(p.xy, vec2f(0.16, -0.11)) + bend.z * 1.6);
+    let q = vec3f(p.xy * 0.55 + bend.xy, p.z * 1.2 + dot(p.xy, vec2f(0.31, -0.23)) + bend.z * 2.6);
     let big = block(q);
     let small = block(q * 2.3 + big.id * 5.3);
     let long_ = block(vec3f(p.xy * 0.2, p.z * 0.3 + dot(p.xy, vec2f(0.05, -0.04))) + bend * 0.12 + 19.0);
@@ -63,10 +63,11 @@ fn rock(biome: i32, at: vec3f, out_: vec3f) -> Rock {
     // A bed stands out over the one below it: under its lower edge is its shadow, along its upper one light. Cracks are few and
     // long, and lost again after a tile or two.
     let gap = long_.crack < 0.003 + 0.011 * blot && lumps(p * 0.3 + 40.0) > 0.54;
-    let under = big.crack < (0.03 + 0.07 * blot) * wall && big.next.z < -0.5;
+    // Not every bed has slid: courses all of a height would be masonry.
+    let under = own > 0.5 && big.crack < (0.05 + 0.09 * blot) * wall && big.next.z < -0.5;
     if (gap) { o.color = dark * 0.45; }
     else if (under) { o.color = mix(o.color, dark * 0.6, 0.75); }
-    else if (big.crack < 0.12 * wall && big.next.z > 0.45) { o.color *= 1.25; }
+    else if (own > 0.5 && big.crack < 0.12 * wall && big.next.z > 0.45) { o.color *= 1.25; }
     else if (small.crack < 0.08 * wall && small.next.z < -0.55 && bit > 0.45 && sharp > 0.3) { o.color *= 0.72; }
     o.gloss = 0.05 + wet * step(0.5, blot + 0.2 * own); o.glow = 0.0;
     switch biome {
@@ -83,9 +84,14 @@ fn rock(biome: i32, at: vec3f, out_: vec3f) -> Rock {
         case 3: { // Lime come out of the water, in streaks.
             if (wall > 0.5 && noise(vec2f(dot(p.xy, vec2f(3.0, 2.6)), p.z * 0.35) + 8.0) > 0.66) { o.color = mix(o.color, on * 1.5, 0.6); o.gloss = 0.6; }
         }
-        case 4: { // Slag: not all of it has gone cold. It shows in the cracks, and where one bed has slid on the next.
-            let hot = lumps(p * 0.5 + 60.0) - 0.52 - 0.08 * roof;
-            if ((gap || long_.crack < 0.02 || under) && hot > 0.0) { o.color = on * (0.45 + 0.55 * fine); o.glow = clamp(hot * 3.5, 0.12, 0.6); }
+        case 4: { // Slag: not all of it has gone cold. It wells up in a few places, wide and bright, and runs out along the cracks.
+            let heat = clamp((lumps(p * 0.2 + 60.0) - 0.56) * 4.5, 0.0, 1.0);
+            let wide = 0.055 * heat * heat * (0.6 + 0.8 * blot);
+            if (heat > 0.0 && long_.crack < wide) {
+                let core = 1.0 - long_.crack / wide;
+                o.color = mix(vec3f(0.3, 0.03, 0.01), on, clamp(core * 0.7 + heat * 0.5, 0.0, 1.0)) * (0.7 + 0.3 * fine);
+                o.glow = clamp(0.08 + 0.6 * heat * core, 0.0, 0.6);
+            }
         }
         case 5: { // Dripstone in curtains.
             if (wall > 0.5) { let fold = sin(dot(p.xy, vec2f(8.5, 7.0)) + 5.0 * noise(vec2f(p.x + p.y, p.z * 0.3))); o.color *= 0.84 + 0.24 * fold; }

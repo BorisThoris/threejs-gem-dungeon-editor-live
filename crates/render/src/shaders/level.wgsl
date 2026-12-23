@@ -102,7 +102,17 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
     }
 
     if (cave) {
-        let r = rock(layer % 6, m.at, select(facet, normalize(vec3f(m.lean, 1.0)), kind == 0u));
+        var faces = select(facet, normalize(vec3f(m.lean, 1.0)), kind == 0u);
+        // Where rock sticks out its edge is broken off, more here and less there, and takes the light between the two sides.
+        if (wall) {
+            let z = floor(m.at.z * 3.0 + 2.0 * noise(m.at.xy)); let far = vec2f(m.uv.x, 1.0 - m.uv.x) * m.size.x;
+            let chip = 0.07 + 0.26 * hash(vec2f(z, 5.0) + floor(m.at.xy)) * noise(vec2f(m.at.z * 2.0, m.at.x + m.at.y));
+            // `side` runs one way and the tiles the other on two of the four sides.
+            let ahead = select(1.0, -1.0, dot(side, vec3f(1.0, 1.0, 0.0)) < 0.0);
+            if ((by & 16u) != 0u && far.x < chip) { faces = normalize(faces - side * ahead * 0.8); }
+            if ((by & 32u) != 0u && far.y < chip) { faces = normalize(faces + side * ahead * 0.8); }
+        }
+        let r = rock(layer % 6, m.at, faces);
         color = r.color; n = r.n; gloss = r.gloss; glow = r.glow;
     }
 

@@ -52,7 +52,9 @@ impl<'a> Caves<'a> {
             let mut face = |low: [f32; 2], high: [f32; 2], by: u8| bent(self.form, slabs, (x, y), k, low, high, f.ground[i], [WALL + k as u8, biome, by, CAVE]);
             if solid(f, a, b) {
                 let (sx, sy) = (dy.abs(), dx.abs());
-                face(low, high, solid(f, x - sx, y - sy) as u8 | (solid(f, x + sx, y + sy) as u8) << 1 | 4 | 8);
+                // 16 and 32: the rock ends there, and has an edge.
+                let ends = |s: i32| !solid(f, x + sx * s, y + sy * s) && !solid(f, a + sx * s, b + sy * s);
+                face(low, high, solid(f, x - sx, y - sy) as u8 | (solid(f, x + sx, y + sy) as u8) << 1 | 4 | 8 | (ends(-1) as u8) << 4 | (ends(1) as u8) << 5);
             } else {
                 let (up, hangs) = (lie(a, b), over(a, b));
                 face(low, EDGES[k].1.map(|c| up[c]), 0);
