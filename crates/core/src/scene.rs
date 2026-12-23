@@ -6,6 +6,7 @@ use crate::ether::{Body, lean};
 use crate::learn::{stuff, word};
 use crate::made::Made;
 use crate::map::*;
+use crate::stain::{stain_from, stain_text};
 use crate::state::*;
 use crate::tries::{MOBS, spread, tint};
 use gem_matter::bank::ALIGHT;
@@ -28,12 +29,16 @@ impl Place {
 fn nums(s: &str) -> Option<Vec<f32>> { s.split(',').map(|n| n.parse::<f32>().ok().filter(|n| n.is_finite())).collect() }
 
 /// What is different about a body from one of its kind that nothing has happened to: runs of places that are empty, or of
-/// another stuff, or hot.
+/// another stuff, or hot, or brittle, or with something on them: `stuff*heat!frail~stains`.
 fn body_text(f: Figure, b: &Body) -> String {
     let new = &lean(f).skin;
     let mut out: Vec<(usize, usize, String)> = vec![];
     for (i, (s, n)) in b.skin.iter().zip(new).enumerate() {
-        let is = if !s.held { "-".into() } else { match (s.stuff != n.stuff, s.heat / 8 * 8) { (false, 0) => continue, (true, 0) => word(s.stuff), (_, h) => format!("{}*{h}", word(s.stuff)) } };
+        let (h, on) = (s.heat / 8 * 8, stain_text(b.stain(i)));
+        let is = if !s.held { "-".into() } else if s.stuff == n.stuff && h == 0 && s.frail == 0 && on.is_empty() { continue } else {
+            let (heat, frail) = (if h > 0 { format!("*{h}") } else { String::new() }, if s.frail > 0 { format!("!{}", s.frail) } else { String::new() });
+            format!("{}{heat}{frail}{on}", word(s.stuff))
+        };
         match out.last_mut() { Some(l) if l.0 + l.1 == i && l.2 == is => l.1 += 1, _ => out.push((i, 1, is)) }
     }
     if out.is_empty() { "whole".into() } else { out.iter().map(|(at, n, is)| format!("{at}+{n}:{is}")).collect::<Vec<_>>().join("/") }
@@ -48,9 +53,13 @@ fn body_from(f: Figure, t: &str) -> Option<Body> {
         if at.checked_add(n)? > b.skin.len() { return None; }
         for i in at..at + n {
             if is == "-" { b.drop(&p.slots[i], i); continue; }
+            let (is, on) = match is.split_once('~') { Some((is, on)) => (is, stain_from(on)?), None => (is, Default::default()) };
+            let (is, frail) = match is.split_once('!') { Some((is, n)) => (is, n.parse::<u8>().ok()?), None => (is, 0) };
             let (s, heat) = match is.split_once('*') { Some((s, h)) => (stuff(s)?, h.parse::<u8>().ok()?), None => (stuff(is)?, 0) };
             if b.skin[i].stuff != s { let was = b.drop(&p.slots[i], i); b.put(p, i, crate::ether::Skin { rgb: tint(s, i), stuff: s, glow: s.row().glow, ..was }); }
             if heat > ALIGHT && s.row().tinder > 0. { b.light(i); } else if heat > 0 && heat <= ALIGHT && s.row().warmth.takes > 0. { b.warms(i, heat, 0); }
+            if frail > 0 && heat <= ALIGHT && s.looks().snaps { b.warms(i, b.skin[i].heat, frail); }
+            b.stain_with(i, on);
         }
     }
     Some(b)

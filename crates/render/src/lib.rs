@@ -24,6 +24,7 @@ mod cast;
 mod lit;
 mod scene;
 mod sky;
+mod state;
 
 use camera::{Camera, FAR, NEAR};
 use fx::Fx;

@@ -90,7 +90,8 @@ impl World {
     fn crumble(&mut self, l: &Lost) {
         let p = plan(l.figure);
         let to = self.within(l.at.0, l.at.1);
-        for (s, slot) in l.body.skin.iter().zip(&p.slots).filter(|(s, _)| s.held) {
+        for (i, (s, slot)) in l.body.skin.iter().zip(&p.slots).enumerate().filter(|(_, (s, _))| s.held) {
+            let s = crate::ether::Skin { rgb: l.body.seen(slot, i), ..*s };
             let at = l.parts[slot.part as usize].put(slot.at);
             let (x, y) = self.home(at.0, at.1, at.2, to);
             self.free(s.loose(x, y, at.2.max(GRAIN * 0.5), (0., 0., 0.), false));
@@ -105,7 +106,7 @@ impl World {
     pub(crate) fn rearm(&mut self, m: &mut Mob, i: usize) {
         let mut l = self.lost.swap_remove(i);
         // Made for another hand than this one, it goes in as well as it will.
-        if l.figure != m.figure() || m.body.share(gem_matter::Zone::Held) > 0. { return self.grasp(m, l.body.skin.iter().filter(|s| s.held).copied().collect()); }
+        if l.figure != m.figure() || m.body.share(gem_matter::Zone::Held) > 0. { return self.grasp(m, l.body.all_seen(plan(l.figure))); }
         let n = m.body.regain(plan(l.figure), &mut l.body);
         self.crumble(&l);
         self.events.push(Event { kind: Ev::Rearm, x: m.x, y: m.y, h: m.h + 0.8, n: 1., cells: n as u64, mob: Some(m.kind) });
