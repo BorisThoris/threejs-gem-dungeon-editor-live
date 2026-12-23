@@ -77,7 +77,8 @@ impl Bound {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Work { /// Runs so much ether into whatever is nicked or cracked.
     Mend { what: &'static str, takes: i32 }, /// Puts a stuff on the blade in hand, in the place of what is there.
-    Bind(Stuff), /// Puts the coals out.
+    Bind(Stuff), /// Holds the blade in hand in the coals until it glows.
+    Heat, /// Puts the coals out.
     Snuff }
 /// One of them, and what stands in its way.
 #[derive(Clone, Debug, PartialEq)]
@@ -154,6 +155,7 @@ impl World {
             jobs.push(Job { work: Work::Mend { what, takes }, can: if short <= 0. { Ok(()) } else { Err(format!("That takes {takes} ether. You are {} short.", short.ceil() as i32)) } });
         }
         jobs.extend(Stuff::ALL.into_iter().filter(|s| s.hone().is_some()).map(|s| Job { work: Work::Bind(s), can: self.binds(s) }));
+        if self.hot_bench().is_some() { jobs.push(Job { work: Work::Heat, can: self.heats() }); }
         if coals { jobs.push(Job { work: Work::Snuff, can: Ok(()) }); }
         Some(Bench { coals, jobs })
     }
@@ -163,15 +165,16 @@ impl World {
     pub fn bench_asks(&self) -> Option<Bench> {
         let b = self.bench()?;
         let edge = self.player.gear.bound.edges[self.player.weapon as usize].is_some();
-        let n = b.jobs.iter().filter(|j| j.can.is_ok() && match j.work { Work::Snuff => false, Work::Bind(_) => !(b.coals && edge && self.forge().is_none()), Work::Mend { .. } => true }).count();
+        let n = b.jobs.iter().filter(|j| j.can.is_ok() && match j.work { Work::Snuff | Work::Heat => false, Work::Bind(_) => !(b.coals && edge && self.forge().is_none()), Work::Mend { .. } => true }).count();
         // A gun has no edge to look anything up for.
-        (n > 1 || !b.coals && self.player.weapon.info().balls == 0 && (n == 0 || edge)).then_some(b)
+        let heats = b.jobs.iter().any(|j| j.work == Work::Heat && j.can.is_ok());
+        (n > 1 || heats || !b.coals && self.player.weapon.info().balls == 0 && (n == 0 || edge)).then_some(b)
     }
     /// One thing of those `bench` lists, and only if it says so.
     pub fn work_bench(&mut self, work: Work) -> Result<(), String> {
         let job = self.bench().and_then(|b| b.jobs.into_iter().find(|j| j.work == work)).ok_or("Not here.")?;
         job.can?;
-        match work { Work::Mend { takes, .. } => self.mend_at(takes), Work::Bind(s) => self.bind(s), Work::Snuff => self.snuff() }
+        match work { Work::Mend { takes, .. } => self.mend_at(takes), Work::Bind(s) => self.bind(s), Work::Snuff => self.snuff(), Work::Heat => self.holds_in() }
         self.prompt = self.target().map(|t| t.1);
         Ok(())
     }
@@ -197,7 +200,7 @@ impl World {
 
     // ------------------------------------------------------------ using it
     /// How well the blade in hand bites, against iron as good as new.
-    pub(crate) fn bites(&self) -> f32 { let p = &self.player; p.gear.bound.hone(p.weapon).map_or_else(|| p.gear.keen(p.weapon), |h| h.bite) }
+    pub(crate) fn bites(&self) -> f32 { let p = &self.player; p.gear.bound.hone(p.weapon).map_or_else(|| p.gear.keen(p.weapon) * p.gear.temper(p.weapon).bites(), |h| h.bite) }
     /// Whether the blow that is landing is a hammer's, whatever swung it.
     pub(crate) fn hammers(&self) -> bool { self.sim.edge.is_some() && self.player.gear.bound.hone(self.player.weapon).is_some_and(|h| h.blunt) }
     /// The weight of what is in hand: 1 for iron. How long it takes to come back, and how far it throws.

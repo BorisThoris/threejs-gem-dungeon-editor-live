@@ -31,7 +31,7 @@ impl Start { pub fn world(&self) -> Option<World> { match self { Start::New { se
 /// What a menu does to the world, between two steps.
 #[derive(Clone, PartialEq, Debug)]
 pub enum Between { UseItem(usize), Swap(usize, usize), Equip(Weapon), Guess(Vec<(Item, Item)>), FaceCrown, ClimbOut, ContinueCycle, /// What is done at a forge, an anvil or lit coals: `craft::Work`.
-    Mend, Bind(Stuff), Snuff }
+    Mend, Bind(Stuff), Heat, Snuff }
 impl Between {
     pub fn on(&self, w: &mut World) {
         match self {
@@ -44,6 +44,7 @@ impl Between {
             Between::ContinueCycle => w.continue_cycle(),
             Between::Mend => { let mend = w.bench().and_then(|b| b.jobs.into_iter().map(|j| j.work).find(|k| matches!(k, Work::Mend { .. }))); if let Some(k) = mend { let _ = w.work_bench(k); } }
             Between::Bind(s) => { let _ = w.work_bench(Work::Bind(*s)); }
+            Between::Heat => { let _ = w.work_bench(Work::Heat); }
             Between::Snuff => { let _ = w.work_bench(Work::Snuff); }
         }
     }
@@ -58,6 +59,7 @@ impl Between {
             Between::ContinueCycle => write!(o, "do again"),
             Between::Mend => write!(o, "do mend"),
             Between::Bind(s) => write!(o, "do bind {s:?}"),
+            Between::Heat => write!(o, "do heat"),
             Between::Snuff => write!(o, "do snuff"),
         };
     }
@@ -74,6 +76,7 @@ impl Between {
             "again" => Between::ContinueCycle,
             "mend" => Between::Mend,
             "bind" => Between::Bind(crate::craft::named(of)?),
+            "heat" => Between::Heat,
             "snuff" => Between::Snuff,
             _ => return None,
         })
@@ -386,6 +389,9 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             if let Some((of, b)) = &p.gear.plates { h.n(*of as u64); h.body(b); }
             for (k, e) in p.gear.bound.edges.iter().enumerate() { if let Some(e) = e { h.i(&[k as i32, e.stuff as i32, e.left as i32]); } }
             for (k, c) in p.gear.bound.coats.iter().enumerate() { if let Some(c) = c { h.i(&[k as i32, c.stuff as i32, c.left as i32]); } }
+            // Only once there is any, so that a tape from before there was still holds.
+            let irons = &p.gear.irons;
+            if *irons != crate::temper::Irons::default() { h.f(&irons.heat); h.u(&irons.temper.iter().map(|t| t.word() as usize).collect::<Vec<_>>()); h.b(&[irons.held.is_some()]); }
             for (of, n) in p.craft.store.all() { h.i(&[of as i32, n as i32]); }
             h.n(p.craft.power as u64); h.f(&[p.craft.held]); h.b(&[p.craft.turned]);
             // Only what there is of it, so that a tape from before there were debts still holds.

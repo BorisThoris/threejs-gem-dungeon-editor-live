@@ -20,6 +20,8 @@ pub struct Gear {
     pub cracked: bool, drip: f32,
     /// What is bound to each weapon's edge, over the iron, and what it is wet with.
     pub bound: crate::craft::Bound,
+    /// How hot the iron of each is, and what the last bath made of it.
+    pub irons: crate::temper::Irons,
 }
 impl Gear {
     /// For the lab and for pictures: every edge as far gone as `dull`, a whole suit or none.
@@ -34,7 +36,7 @@ impl Gear {
     /// How many notches there are in an edge.
     pub fn nicks(&self, w: Weapon) -> u32 { (self.dull[w as usize] * NICKS as f32).ceil() as u32 }
     /// How far gone an edge is, in steps too small to see: for whoever would rather not draw it again.
-    pub fn nicked(&self, w: Weapon) -> u32 { (self.dull[w as usize] * 64.).ceil() as u32 | self.bound.look(w) << 7 }
+    pub fn nicked(&self, w: Weapon) -> u32 { (self.dull[w as usize] * 64.).ceil() as u32 | self.bound.look(w) << 7 | (self.temper(w).word() as u32) << 25 }
     /// How much further the player's steps are heard.
     pub fn loud(&self) -> f32 { 1. + PLATES_LOUD * self.armour() }
     /// Ether's worth of what is worn.
@@ -93,12 +95,16 @@ pub fn hand(f: Figure, w: Option<Weapon>, g: &Gear, rev: u32) -> Body {
     let mut parts = vec![];
     pose(f, Act::Idle, 0., &mut parts);
     let at = |i: usize| parts[p.slots[i].part as usize].put(p.slots[i].at);
-    if let Some(w) = w.filter(|w| g.dull[*w as usize] > 0. || g.bound.look(*w) > 0) {
+    if let Some(w) = w.filter(|w| g.dull[*w as usize] > 0. || g.bound.look(*w) > 0 || g.temper(*w).any()) {
         let iron: Vec<usize> = (0..p.slots.len()).filter(|i| p.slots[*i].zone == Zone::Held && p.slots[*i].stuff == Stuff::Iron).collect();
         // An edge is where iron is thin, and does not face the way its flat does.
         let thin = |i: usize| { let o = &p.slots[i]; iron.iter().map(|k| &p.slots[*k]).filter(|s| s.part == o.part && (s.at.0 - o.at.0).hypot(s.at.2 - o.at.2) < p.grain * 2.).all(|s| s.at.1.abs() < p.grain * 1.4) };
         let mut edge: Vec<(u32, usize)> = iron.iter().copied().filter(|i| p.slots[*i].normal.1.abs() < 0.6 && thin(*i)).map(|i| (mix(i as u32, 91), i)).collect();
         edge.sort_unstable();
+        if let Some((rgb, k)) = g.temper(w).tint() {
+            // The colour runs along the edge, and fades into the flat.
+            for &i in &iron { let u = if edge.iter().any(|e| e.1 == i) { k * 1.4 } else { k * 0.6 }; let was = b.skin[i].rgb; b.skin[i].rgb = std::array::from_fn(|c| (was[c] as f32 + (rgb[c] as f32 - was[c] as f32) * u) as u8); }
+        }
         if g.bound.look(w) > 0 {
             // Bound on, it is wider than the edge it covers; the flat is the rest of the same iron.
             let near = |i: usize| edge.iter().any(|e| p.slots[e.1].part == p.slots[i].part && (p.slots[e.1].at - p.slots[i].at).len() < p.grain * 3.5);
@@ -147,7 +153,7 @@ impl World {
         let far = (crate::nav::ray(&self.floor, x, y, a, 1.) - 0.08).clamp(0.1, 0.9);
         if self.edge_wears(met, far) || met <= 0. { return; }
         let had = self.player.gear.nicks(w);
-        let dull = (self.player.gear.dull[w as usize] + WEAR * met).min(1.);
+        let dull = (self.player.gear.dull[w as usize] + WEAR * self.player.gear.temper(w).chips() * met).min(1.);
         self.player.gear.dull[w as usize] = dull;
         let now = self.player.gear.nicks(w);
         if now == had { return; }

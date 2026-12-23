@@ -47,10 +47,10 @@ fn on_now(w: &World) -> String {
     if p.weapon.info().balls > 0 { return format!("{name}: it has no edge"); }
     match p.gear.bound.edges[p.weapon as usize] {
         Some(e) => format!("{name}: {}, {} of {EDGE_TAKES} left", e.stuff.row().name, e.left),
-        None => format!("{name}: bare iron, {}", match p.gear.dull[p.weapon as usize] { d if d <= 0. => "keen", d if d < MENDS_AT => "nicked", _ => "going blunt" }),
+        None => format!("{name}: {} iron, {}", { let t = p.gear.temper(p.weapon); if t.hard() { "hard" } else if t.tough() { "tough" } else { "bare" } }, match p.gear.dull[p.weapon as usize] { d if d <= 0. => "keen", d if d < MENDS_AT => "nicked", _ => "going blunt" }),
     }
 }
-fn label(j: &Job) -> String { match j.work { Work::Mend { what, .. } => format!("Mend {what}"), Work::Bind(s) => heading(s.row().name), Work::Snuff => "Snuff the brazier".into() } }
+fn label(j: &Job) -> String { match j.work { Work::Mend { what, .. } => format!("Mend {what}"), Work::Bind(s) => heading(s.row().name), Work::Heat => "Hold the blade in the coals".into(), Work::Snuff => "Snuff the brazier".into() } }
 
 impl Ui {
     /// The game asks which: it is about to hold still, and the next frame shows the table.
@@ -80,10 +80,10 @@ impl Ui {
             let on = matches!(j.work, Work::Bind(s) if w.player.gear.bound.edges[w.player.weapon as usize].is_some_and(|e| e.stuff == s && e.left >= EDGE_TAKES));
             let live = j.can.is_ok();
             pen.nine(Nine::Slot, at, if live { WHITE } else { [170, 170, 180, 255] });
-            let icon = match j.work { Work::Mend { .. } => Icon::Hammer, Work::Bind(s) => sign(s), Work::Snuff => Icon::HeatOff };
+            let icon = match j.work { Work::Mend { .. } => Icon::Hammer, Work::Bind(s) => sign(s), Work::Heat => Icon::HeatOn, Work::Snuff => Icon::HeatOff };
             pen.icon_mid(icon, r(at.x + 4., at.y, 13., at.h), WHITE);
             // How much there is of it, against what it takes: a bar with its end marked, and the same in figures.
-            let have = match j.work { Work::Bind(s) => Some((w.to_hand(s) as f32, EDGE_TAKES as f32, edge_rgb(s))), Work::Mend { takes, .. } => Some((w.player.ether, takes as f32, [116, 222, 208])), Work::Snuff => None };
+            let have = match j.work { Work::Bind(s) => Some((w.to_hand(s) as f32, EDGE_TAKES as f32, edge_rgb(s))), Work::Mend { takes, .. } => Some((w.player.ether, takes as f32, [116, 222, 208])), Work::Snuff | Work::Heat => None };
             let words = have.map(|(n, of, _)| if n < of { format!("{} of {}", n as i32, of as i32) } else { format!("{}, takes {}", n as i32, of as i32) }).unwrap_or_default();
             let words = if on { "on the blade".into() } else { words };
             let ww = pen.width(&words);
@@ -111,12 +111,13 @@ impl Ui {
         side = side.pad(8., 6.);
         let b = side.foot(bh + 1.);
         side.foot(3.);
-        let verb = match j.work { Work::Mend { .. } => "Mend", Work::Bind(_) => "Bind it", Work::Snuff => "Snuff it" };
+        let verb = match j.work { Work::Mend { .. } => "Mend", Work::Bind(_) => "Bind it", Work::Heat => "Hold it in", Work::Snuff => "Snuff it" };
         if self.button(pen, DO, b.center(b.w.min(140.), bh), verb, j.can.is_ok()) { chosen = Some(look); }
         pen.line(side.top(12.), Al::Mid, &label(j), GOLD, On::Shade);
         let (says, more) = match j.work {
             Work::Bind(s) => { let h = s.hone().expect("it is on the bench"); (format!("{}.", heading(h.says)), besides(s, h)) }
             Work::Mend { takes, .. } => (format!("{takes} ether runs into the iron and is iron."), "What is bound over it stays as it is.".into()),
+            Work::Heat => ("Stay by it until it glows. Then it takes a bath, or a flame to whatever burns.".into(), if w.player.gear.temper(w.player.weapon).any() { "What the last bath made of it goes.".into() } else { String::new() }),
             Work::Snuff => ("Dark, and nobody sees you by it.".into(), String::new()),
         };
         let h = pen.height(&says, side.w);

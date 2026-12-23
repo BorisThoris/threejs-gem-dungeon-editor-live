@@ -263,6 +263,7 @@ fn between(a: &Action) -> Option<Between> {
         Action::ContinueCycle => Between::ContinueCycle,
         Action::Work(Work::Mend { .. }) => Between::Mend,
         Action::Work(Work::Bind(s)) => Between::Bind(*s),
+        Action::Work(Work::Heat) => Between::Heat,
         Action::Work(Work::Snuff) => Between::Snuff,
         Action::Start { .. } | Action::Resume | Action::Pause(_) | Action::Quit | Action::Exit | Action::ClearRecords | Action::SettingsChanged | Action::Told(_) | Action::Sound(_) => return None,
     })

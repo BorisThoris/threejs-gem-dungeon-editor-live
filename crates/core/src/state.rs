@@ -300,6 +300,8 @@ pub enum Ev {
     Clamp,
     /// Lightning. n: 1 if it came down there, 0 if it was a long way off.
     Thunder,
+    /// Hot iron has gone into a bath and come out something else. n: `Temper::word`. cells: the bath.
+    Tempered,
     /// The player has tried two stuffs on each other, and they leave each other alone. n and cells: which.
     Idle,
     /// They would have done something. n: how nearly it was warm enough, 0 to 1, or 2 for too little. cells: the second of them.

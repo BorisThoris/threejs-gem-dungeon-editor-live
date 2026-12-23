@@ -22,6 +22,7 @@ impl World {
         if p.gaps != 0 { let _ = write!(o, " gaps={}", p.gaps); }
         let _ = write!(o, " {}", self.player.gear.to_text());
         let _ = write!(o, " {} {}", self.player.gear.bound.to_text(), self.player.craft.to_text());
+        if self.player.gear.irons.temper.iter().any(|t| t.any()) { let _ = write!(o, " {}", self.player.gear.irons.to_text()); }
         let _ = write!(o, " {}", self.fate.to_text());
         let _ = write!(o, " owed={}", self.player.owed);
         let _ = write!(o, " {}", self.sky.to_text());
@@ -53,6 +54,7 @@ impl World {
         if !p.weapons.contains(&p.weapon) { return None; }
         p.gear = crate::gear::Gear::from_text(get(s, "dull"), get(s, "plates"), get(s, "cracked"));
         p.gear.bound = crate::craft::Bound::from_text(get(s, "edges"), get(s, "coats"));
+        p.gear.irons = crate::temper::Irons::from_text(get(s, "temper"));
         p.craft = crate::craft::Craft::from_text(get(s, "store"), get(s, "power"));
         p.items = ids(s, "items", Item::from_index);
         p.items.truncate(p.slots);

@@ -742,6 +742,8 @@ impl World {
     /// Something has been gathered, though not enough: that is worth a look.
     fn little_kept(&self) -> Option<String> { (self.player.weapon.info().balls == 0).then(|| self.player.craft.store.all().next())?.map(|_| BARE_BENCH.into()) }
     /// The coals the player looks at go out.
+    /// The live coals the player looks at: a lit brazier's, or a forge's.
+    pub(crate) fn hot_bench(&self) -> Option<usize> { let Target::Thing(i) = self.target()?.0 else { return None }; let t = &self.floor.things[i]; (t.on && matches!(t.kind, ThingKind::Brazier | ThingKind::Forge)).then_some(i) }
     pub(crate) fn snuff(&mut self) {
         let Some((Target::Thing(i), _)) = self.target() else { return };
         self.floor.things[i].on = false;
@@ -805,6 +807,7 @@ impl World {
             Chest if !t.on => ("Open the chest".into(), true),
             Brazier if t.on => match self.forge() { Some((what, n)) => (format!("Mend {what} at the brazier ({n} ether)"), true), None => (self.offers_edge(true).unwrap_or_else(|| "Snuff the brazier".into()), true) },
             Forge if t.on => (self.offers_edge(false).or_else(|| self.little_kept())?, true),
+            Tub if self.dips_hot(t).is_some() => (format!("Dip the blade in the {}", self.dips_hot(t)?.row().name), true),
             Anvil => (self.offers_edge(false).or_else(|| self.little_kept())?, true),
             Brazier => ("Light the brazier".into(), true),
             Font if !t.on => if p.lives < p.max_lives { ("Drink from the font".into(), true) } else { ("The font is full. So are you".into(), false) },
@@ -939,6 +942,7 @@ impl World {
             }
             Brazier if t.on && self.forge().is_some() => { let (_, n) = self.forge().expect("just asked"); self.mend_at(n); }
             Brazier if t.on && self.offers_edge(true).is_some() => self.bind_edge(),
+            Tub => { self.bathes_in(i); }
             Forge | Anvil => self.bind_edge(),
             Dart => if self.unwire(i) { self.give(Item::Snare); self.say("The wire that drew it, and the spring. It will make a snare."); }
             Brazier => {

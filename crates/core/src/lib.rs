@@ -58,6 +58,7 @@ pub mod stress;
 pub mod traps;
 pub mod support;
 pub mod tape;
+pub mod temper;
 pub mod tries;
 pub mod tuning;
 pub mod ways;

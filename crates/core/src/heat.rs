@@ -51,7 +51,8 @@ pub(crate) struct Soaked { /// The share of a whole suit that sears what is unde
 
 impl Player {
     /// How hot the blade is: 1 while there is fire on it, and then less and less.
-    pub fn blade_heat(&self, time: f32) -> f32 { if self.blade_lit_until <= 0. { 0. } else { ((self.blade_lit_until - time) / BLADE_COOLS + 1.).clamp(0., 1.) } }
+    pub fn blade_heat(&self, time: f32) -> f32 { self.blade_fire(time).max(self.gear.irons.heat[self.weapon as usize] / gem_matter::bank::ALIGHT as f32) }
+    fn blade_fire(&self, time: f32) -> f32 { if self.blade_lit_until <= 0. { 0. } else { ((self.blade_lit_until - time) / BLADE_COOLS + 1.).clamp(0., 1.) } }
 }
 
 impl World {
@@ -193,7 +194,7 @@ impl World {
         self.player.blade_lit_until = self.time + crate::tuning::ether::BLADE_BURNS * self.burns_on();
     }
     /// Whether the blade lights what it cuts.
-    pub(crate) fn blade_sears(&self) -> bool { self.player.blade_heat(self.time) >= BLADE_SEARS }
+    pub(crate) fn blade_sears(&self) -> bool { self.player.blade_fire(self.time) >= BLADE_SEARS || self.player.gear.glows(self.player.weapon) }
     /// A swing has gone by: through any fire there was, and, if nothing stopped it and it was aimed so low, onto the floor.
     pub(crate) fn swept(&mut self, reach: f32, arc: f32, stopped: bool) {
         let (x, y, face) = (self.player.x, self.player.y, self.player.face);
@@ -203,6 +204,7 @@ impl World {
         if self.shatter(tx, ty, EDGE_CRACKS) { return; }
         let hot = self.blade_sears();
         if self.pools.at(tx, ty).is_some_and(|(s, _)| sears(s)) { self.light_blade(); }
+        else if self.bathes(tx, ty) {}
         // Poison goes through the water it is in.
         else if !hot && self.poison_at(tx, ty, false) > 0. { self.dip(tx, ty); }
         else if self.doused_at(tx, ty) {

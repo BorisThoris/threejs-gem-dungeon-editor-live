@@ -6,6 +6,7 @@
 
 pub mod anatomy;
 pub mod bank;
+pub mod temper;
 pub mod breaks;
 pub mod beings;
 pub mod deep;

@@ -735,6 +735,7 @@ impl World {
         self.mend();
         self.gear_step();
         self.craft_step();
+        self.irons_step();
         self.powers_step();
         // A dry lamp drinks.
         let p = &mut self.player;
