@@ -66,7 +66,8 @@ fn whoever_stands_on_it_is_warned_and_then_falls_hurt_and_alive() {
     }
     assert_eq!(w.depth, 2);
     assert!(cracked > 0.15 && going > cracked + 0.4 && at > going + 0.5, "cracks {cracked:.2}, goes {going:.2}, falls {at:.2}");
-    assert_eq!((w.player.lives, w.player.gems, w.player.owed, w.phase), (2, 2, 0, Phase::Descend));
+    assert_eq!((w.player.lives, w.player.gems, w.player.owed, w.phase), (2, 2, w.toll - w.floor.toll, Phase::Descend));
+    assert!(w.player.owed > 0, "the door above was not paid");
     let (p, f) = (&w.player, &w.floor);
     assert!(f.flags[f.idx(p.x, p.y)] & SOLID == 0 && f.reachable(false)[f.idx(p.x, p.y)]);
     w.way_on().unwrap();
@@ -202,4 +203,28 @@ fn there_is_a_way_on_from_wherever_one_lands() {
         }
     }
     assert!(fell > EACH, "{fell} falls");
+}
+
+/// A fall is no way round the door: what it asked is asked below, as far as the floor there and the purse have it.
+#[test]
+fn what_was_not_paid_is_owed_below_and_can_be_paid() {
+    let mut capped = 0;
+    for n in 0..EACH { for gems in [0, 3, 12] {
+        let mut w = floor(n * 6151 + 5, 1);
+        let Some((_, x, y)) = slabs(&w).first().copied() else { continue };
+        let asked = w.toll;
+        w.mobs.clear();
+        (w.player.gems, w.player.lives) = (gems, 3);
+        put(&mut w, x, y);
+        for _ in 0..1200 { if w.depth > 1 { break; } w.step(&Input::default()); }
+        let (f, p) = (&w.floor, &w.player);
+        assert_eq!((w.depth, p.gems, w.toll), (2, gems, f.toll + p.owed));
+        assert!(p.owed <= asked && w.toll <= f.free_gems + gems, "seed {}: {} asked, {} there", w.seed, w.toll, f.free_gems);
+        assert!(p.owed == asked || w.toll == f.free_gems + gems, "seed {}: let off", w.seed);
+        capped += (p.owed < asked) as u32;
+        let again = World::resume(w.checkpoint()).unwrap();
+        assert_eq!((again.toll, again.player.owed), (w.toll, w.player.owed));
+        w.way_on().unwrap();
+    } }
+    println!("{capped} were let off some of it");
 }

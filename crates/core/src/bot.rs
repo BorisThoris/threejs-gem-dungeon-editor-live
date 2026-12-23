@@ -14,6 +14,8 @@ pub struct Bot {
     think: u32, goal: Option<Goal>, given_up: Vec<(usize, f32)>, since: f32, last: (f32, f32), stuck: f32, dodge: f32, bombed: f32,
     /// Leaves with exactly the toll when false; otherwise clears what it can reach first.
     pub greedy: bool,
+    /// Goes down through thin ground wherever there is some and it can bear the fall.
+    pub falls: bool,
     pub why: &'static str,
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -55,6 +57,11 @@ impl Bot {
     fn choose(&mut self, w: &World) -> Option<Goal> {
         let (p, time) = (&w.player, w.time);
         self.given_up.retain(|g| g.1 > time);
+        if self.falls && p.lives > 1 {
+            let thin: Vec<(usize, f32, f32, bool)> = w.floor.things.iter().filter(|t| t.kind == ThingKind::Slab && !t.gone).map(|t| (t.id, t.x, t.y, crate::ground::open(t))).collect();
+            let near = thin.into_iter().map(|t| (self.route(w, t.1, t.2), t)).filter(|t| t.0 != FAR).min_by_key(|t| t.0);
+            if let Some((_, (id, x, y, open))) = near { return Some(Goal { what: What::Thing(id), x, y, near: if open { 1.2 } else { 0.25 } }); }
+        }
         let kept = w.mobs.iter().find(|m| m.kind == MobKind::Keeper);
         let bombs = p.items.iter().filter(|i| **i == Item::Bomb).count();
         let ready = p.gems >= w.toll && (kept.is_none() || bombs > 0 || kept.is_some_and(|m| m.mode == Mode::Kneel));
@@ -112,7 +119,7 @@ impl Bot {
         let mut i = Input::default();
         let p = &w.player;
         if w.phase != Phase::Play { return i; }
-        if self.depth != (w.depth, w.cycle) || self.to.d.len() != w.floor.tiles.len() { *self = Bot { greedy: self.greedy, depth: (w.depth, w.cycle), to: Field::new(&w.floor), last: (p.x, p.y), ..Default::default() }; }
+        if self.depth != (w.depth, w.cycle) || self.to.d.len() != w.floor.tiles.len() { *self = Bot { greedy: self.greedy, falls: self.falls, depth: (w.depth, w.cycle), to: Field::new(&w.floor), last: (p.x, p.y), ..Default::default() }; }
         if let Some(b) = &w.boss { return self.duel(w, b); }
 
         // --- keep breathing
