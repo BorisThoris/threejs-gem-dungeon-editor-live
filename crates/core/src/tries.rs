@@ -170,7 +170,7 @@ impl World {
                 if q.body.left as usize * 10 < q.body.skin.len() * 9 && q.hole == (0., 0.) { q.hole = (x, y); }
                 let falls = q.fell();
                 self.props.push(q);
-                if falls { if kind == ThingKind::Pillar { self.give_way(i) } else { self.smash(i) } }
+                if falls { if holds_roof(kind) { self.give_way(i) } else { self.smash(i) } }
             }
             _ => return Err("Nothing there to work on"),
         }

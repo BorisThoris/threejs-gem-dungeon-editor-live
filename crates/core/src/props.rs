@@ -68,7 +68,7 @@ impl World {
         let mut p = self.unprop(i);
         stand(&self.floor.things[i], p.sunk, &mut self.sim.pose);
         let all = p.body.skin.len() as f32;
-        let share = (damage as f32 * if kind == ThingKind::Pillar { crate::tuning::building::PILLAR_BITE } else { PROP_BITE } * all / p.body.left.max(1) as f32).min(1.);
+        let share = (damage as f32 * if holds_roof(kind) { crate::tuning::building::PILLAR_BITE } else { PROP_BITE } * all / p.body.left.max(1) as f32).min(1.);
         let blow = Blow { share, cut, push: (angle.cos(), angle.sin()), at: V(x, y, 0.4), iron: false, built: true, who: None };
         self.carve(f, &mut p.body, &blow, |_| false);
         p.settle(f, &self.sim.pose);
@@ -76,7 +76,7 @@ impl World {
         self.noise(x, y, crate::tuning::noise::HIT, true);
         let falls = p.fell();
         self.props.push(p);
-        if falls { if kind == ThingKind::Pillar { self.give_way(i) } else { self.smash(i) } }
+        if falls { if holds_roof(kind) { self.give_way(i) } else { self.smash(i) } }
     }
 
     /// What was in a thing that is gone, all at once.
