@@ -44,7 +44,8 @@ pub struct Ui {
     /// The point last chosen; None after the game itself changed the picture.
     chosen: Option<(f32, f32)>, pub(crate) calm: bool,
     /// What a finger needs, in interface pixels: 40 of the page's own. The shell knows how large one is.
-    pub finger: f32,
+    pub finger: f32, /// The floor cannot be drawn yet: the card that names it stands for it.
+    pub wait: bool,
     #[cfg(test)] pub(crate) log: crate::draw::Log,
 }
 
@@ -55,7 +56,7 @@ impl Ui {
             art: Art::new(atlas), nav: Nav::default(), base: Screen::Title, stack: vec![], direct: None, t: 0., scroll: 0., scroll_to: 0., toasts: vec![], black: 0.,
             hud: Hud::default(), matter: Matter::default(), hints: Hints::default(), marks: Marks::default(), chart: Chart::default(), choose: Choose::default(), satchel: Satchel::default(), touch: Overlay::default(),
             forge: Default::default(), power: Default::default(),
-            listen: None, swapped: String::new(), before: Records::default(), sure: false, drag: None, chosen: None, calm: false, finger: 40., #[cfg(test)] log: Default::default(),
+            listen: None, swapped: String::new(), before: Records::default(), sure: false, drag: None, chosen: None, calm: false, finger: 40., wait: false, #[cfg(test)] log: Default::default(),
         }
     }
     /// The interface's texture: width, height, RGBA. Texel (0,0) is solid white. Sample with nearest; alpha is straight.
@@ -100,6 +101,7 @@ impl Ui {
             None => Screen::Title,
             Some(w) => match w.phase {
                 Phase::Descend => Screen::Floor, Phase::Crossroads => Screen::Cross, Phase::Won | Phase::Lost => Screen::End,
+                Phase::Play if self.wait => Screen::Floor,
                 Phase::Play => if ctx.paused { Screen::Pause } else { Screen::Hud },
             },
         };

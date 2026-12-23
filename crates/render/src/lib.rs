@@ -64,8 +64,7 @@ pub struct Renderer {
     pub lens: Lens, /// Which of `STEPS` the scene is drawn at, and who chooses while the player does not.
     step: usize, pace: Pace, /// Seconds the program itself worked on the last frame, where the shell can tell.
     pub work: f32, /// And how long it is since the one before it, uncut; 0 where that is what `frame` is told.
-    pub gap: f32, /// Whether a run that is begun begins above ground, in the yard.
-    pub yard: bool,
+    pub gap: f32,
     grass: grass::Grass, /// Whether this frame has a sky: then the picture is put together by the longer of the two.
     under_sky: bool, /// Whether it shows nothing of the floor, for that cannot be drawn yet (see `ahead`), and how long nothing was made.
     bare: bool, breath: f32,
@@ -128,7 +127,7 @@ impl Renderer {
             gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, hand: 0., atlas, level: Level::default(), marks: Default::default(), haze: Default::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), pools: Pools::default(),
             ether, hands: Hands::default(), cam: Camera::default(), grade: look::grade(Biome::Stone), time: 0., title: None, on_title: false,
             bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., lens: Default::default(), grass: Default::default(),
-            step: 0, pace: Pace::new(STEPS.len() - 1), work: 0., gap: 0., yard: false, under_sky: false, bare: false, breath: 0.,
+            step: 0, pace: Pace::new(STEPS.len() - 1), work: 0., gap: 0., under_sky: false, bare: false, breath: 0.,
         };
         r.offscreen();
         r
@@ -334,14 +333,18 @@ impl Renderer {
         Ok(())
     }
 
+    /// Whether something is still to be made before this floor can be drawn. Whoever shows it for the first time shows the dark card
+    /// until it is not (`gem_ui::Ui::wait`).
+    pub fn lacks(&self, f: &Floor) -> bool { self.gpu.to_make(true, true).is_some() && self.gpu.to_make(f.is_land(), Level::wide(f)).is_some() }
+
     /// Makes the programs that not every floor is drawn with (`gpu::Late`) while nothing moves that could stumble: behind the dark card
-    /// between two floors, and while somebody chooses who goes, where a run begins in the yard and has no such card. One at a time, with a breath
-    /// between them and never in a pour. Whoever puts the card away before the last is made waits for the rest behind it.
-    /// Returns whether the card stands alone until then.
+    /// that names a floor. One at a time, with a breath between them and never in a pour. Whoever puts the card away before the
+    /// last is made waits for the rest behind it. Returns whether the card stands alone until then.
     fn ahead(&mut self, screen: Screen, sky: bool, dt: f32) -> bool {
         const BREATH: f32 = 0.1;
         self.breath += dt;
-        let (sky, high) = match screen { Screen::Floor => (sky, !self.level.highs.is_empty()), Screen::Choose if self.yard => (true, true), _ => return false };
+        if screen != Screen::Floor { return false; }
+        let high = !self.level.highs.is_empty();
         let Some(next) = self.gpu.to_make(sky, high) else { return false };
         if !self.ether.pouring() && self.breath > BREATH {
             self.gpu.late(next);
@@ -349,7 +352,7 @@ impl Renderer {
             // A long frame that says nothing about the card.
             self.pace.rest();
         }
-        screen == Screen::Floor && self.gpu.to_make(sky, high).is_some()
+        self.gpu.to_make(sky, high).is_some()
     }
 
     fn record(&mut self, window: &TextureView, at: [u64; 5], mut n: [u32; 5]) {
