@@ -45,7 +45,11 @@ impl App {
         let gfx = match &mut *slot { Some(Ok(g)) => g, Some(Err(e)) => { fail(e); el.exit(); return; } None => return };
         // What the first picture shows is on its way: better the loading page than half a second of nothing for each figure.
         #[cfg(target_arch = "wasm32")]
-        if self.shown == 0 && help::coming() && !gem_matter::FIRST.iter().all(|f| gem_matter::is_made(*f)) { gfx.prepare(); return; }
+        if self.shown == 0 && help::coming() && let Some(f) = gem_matter::FIRST.iter().rev().find(|f| !gem_matter::is_made(**f)) {
+            // Meanwhile what could wait is made, and then figures from the other end of the list.
+            if !gfx.prepare() { gem_matter::plan(*f); }
+            return;
+        }
         let Some(window) = &self.window else { return };
         let size = window.inner_size();
         if size.width == 0 || size.height == 0 { return; }
@@ -243,7 +247,7 @@ mod help {
     use wasm_bindgen::prelude::wasm_bindgen;
     use web_time::Instant;
     /// How long a helper may be silent before it is given up.
-    const PATIENCE: f32 = 8.;
+    const PATIENCE: f32 = 4.;
     thread_local! { static HEARD: Cell<Option<Instant>> = const { Cell::new(None) }; }
     /// Whether figures are still being built elsewhere.
     pub fn coming() -> bool { HEARD.get().is_some_and(|t| t.elapsed().as_secs_f32() < PATIENCE) }
