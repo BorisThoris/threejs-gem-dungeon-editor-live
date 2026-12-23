@@ -49,12 +49,13 @@ fn places(w: &World) -> Result<(), String> {
 }
 
 /// How many there are of everything that is kept in a list, and the most there may ever be, however long a floor lasts.
+/// What breaks between steps, or late in one, waits for the next step to make room for it: hence a few more pieces than `MOST`.
 pub fn sizes(w: &World) -> Vec<(&'static str, usize, usize)> {
     use crate::tuning::{building::*, ether::*, growth::*, wet::*};
     let (f, s, b, p, tiles) = (&w.floor, &w.sim, &w.building, &w.player, w.floor.tiles.len());
     vec![
         ("things", f.things.len(), 1200), ("tiles opened", f.opened.len(), 600), ("grains", w.grains.len(), GRAINS_MAX), ("fires", w.fires.len(), FIRES_MAX), ("props", w.props.len(), f.things.len()),
-        ("lost", w.lost.iter().filter(|l| l.shard.is_none()).count(), 64), ("broken off", w.lost.iter().filter(|l| l.shard.is_some()).count(), shards::MOST), ("felled", s.felled.len(), f.things.len()), ("stumps", s.stumps.len(), f.things.len()), ("rests", b.rests.len(), f.things.len()), ("stores", w.stores.len(), f.things.len()), ("footprints", w.tread.prints.len(), 96), ("traces", w.traces.cells.len(), (w.traces.w * w.traces.h) as usize), ("mobs", w.mobs.len(), 400), ("lights", w.lights.len(), 400), ("pools", w.pools.cells.len(), POOLS_MAX), ("growth", w.growth.cells.len(), GROWTH_MAX.max(POOLS_MAX)),
+        ("lost", w.lost.iter().filter(|l| l.shard.is_none()).count(), 64), ("broken off", w.lost.iter().filter(|l| l.shard.is_some()).count(), shards::MOST + 8), ("felled", s.felled.len(), f.things.len()), ("stumps", s.stumps.len(), f.things.len()), ("rests", b.rests.len(), f.things.len()), ("stores", w.stores.len(), f.things.len()), ("footprints", w.tread.prints.len(), 96), ("traces", w.traces.cells.len(), (w.traces.w * w.traces.h) as usize), ("mobs", w.mobs.len(), 400), ("lights", w.lights.len(), 400), ("pools", w.pools.cells.len(), POOLS_MAX), ("growth", w.growth.cells.len(), GROWTH_MAX.max(POOLS_MAX)),
         ("marked walls", b.marked.len(), MARKED_MAX), ("chips in a wall", b.marked.iter().map(|m| m.chips.len()).max().unwrap_or(0), CHIPS_MAX), ("weak walls", b.weak.len(), 200), ("falls", b.falls.len(), f.things.len() + tiles), ("leaves", b.leaves.len(), f.doors.len()),
         ("weapons", p.weapons.len(), crate::data::Weapon::ALL.len()), ("relics", p.relics.len(), crate::data::Relic::ALL.len()), ("known", p.known.len(), crate::data::Item::ALL.len()), ("deeds", w.deeds.len(), crate::data::Deed::ALL.len()),
         ("noises", s.noises.len(), 400), ("wards", s.wards.len(), 4), ("pieces", s.pieces.len(), 400), ("doused", s.doused.len(), 400), ("sparks", s.sparks.len(), 400), ("caps", s.caps.len(), f.things.len()), ("rot", s.rot.len(), tiles * 16),

@@ -354,6 +354,7 @@ pub fn play(from: &Start, tape: &mut Vec<Op>, watch: Watch, mut next: impl FnMut
         let Some(mut p) = Play::new(from) else { seen.refused = true; return Ok(()) };
         check::all(&p.w).map_err(|e| format!("at the start: {e}"))?;
         saved(&p.w, p.lab)?;
+        let cycle = p.w.cycle;
         let mut floor = (p.w.cycle, p.w.depth);
         let mut twin: Option<World> = None;
         let mut aloft: BTreeMap<u32, usize> = BTreeMap::new();
@@ -400,7 +401,8 @@ pub fn play(from: &Start, tape: &mut Vec<Op>, watch: Watch, mut next: impl FnMut
         check::all(&p.w)?;
         seen.secs = p.w.stats.seconds;
         if watch.marks { seen.marks.push((at, check::sums(&p.w))); }
-        if p.lab && p.w.phase == Phase::Play { p.line()?; }
+        // Whoever beat the Crown there and went on is on a floor that is no place of the lab.
+        if p.lab && p.w.phase == Phase::Play && p.w.cycle == cycle { p.line()?; }
         Ok(())
     });
     seen.steps = at;
