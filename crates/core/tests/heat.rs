@@ -43,7 +43,7 @@ fn look_down(w: &mut World, x: f32, y: f32, pitch: f32) { (w.player.x, w.player.
 fn iron_in_a_fire_glows_and_cools_when_it_is_out() {
     let mut w = roasted(4.);
     let hot = iron(&w);
-    assert!(hot >= bank::SHINES && hot <= bank::ALIGHT, "{hot}");
+    assert!((bank::SHINES..=bank::ALIGHT).contains(&hot), "{hot}");
     w.fires.clear();
     w.mobs[0].body.skin.iter().for_each(|s| assert!(s.stuff != Stuff::Iron || s.heat <= bank::ALIGHT));
     (w.mobs[0].x, w.mobs[0].y) = (5.5, 7.5);

@@ -290,7 +290,7 @@ impl Plot {
         let tiles = self.ways[k].tiles.clone();
         if tiles.len() < 20 { return; }
         for _ in 0..12 {
-            if self.ways[k].nooks.len() >= 1 + tiles.len() / 60 { break; }
+            if self.ways[k].nooks.len() > tiles.len() / 60 { break; }
             let (x, y) = *rng.pick(&tiles);
             let (dx, dy): (i32, i32) = *rng.pick(&[(1, 0), (0, 1), (-1, 0), (0, -1)]);
             // Out from the passage's edge, two along and two deep; dug from the passage inwards.

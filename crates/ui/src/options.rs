@@ -15,7 +15,7 @@ const ROW: f32 = 17.;
 impl Bind {
     /// What the options call it.
     pub fn name(self) -> &'static str {
-        ["Walk up", "Walk down", "Walk left", "Walk right", "Run", "Use", "Attack", "Shove", "Raise or lower the lantern", "Bar a door", "Mark this room", "Drop your key", "Satchel", "Belt, first", "Belt, second", "Belt, third", "Belt, fourth", "Next weapon", "Work ether: tap to use, hold to change"][self as usize]
+        ["Walk up", "Walk down", "Walk left", "Walk right", "Run", "Use", "Attack", "Shove", "Raise or lower the lantern", "Bar a door", "Mark this room", "Drop a key, or your plates", "Satchel", "Belt, first", "Belt, second", "Belt, third", "Belt, fourth", "Next weapon", "Work ether: tap to use, hold to change"][self as usize]
     }
 }
 

@@ -239,7 +239,7 @@ impl World {
     /// How long what lies on a tile would burn, in seconds.
     pub(crate) fn fuel_on(&self, tx: i32, ty: i32) -> f32 {
         if self.pools.cells.is_empty() { return 0.; }
-        [Stuff::Oil, Stuff::Tallow].into_iter().map(|s| { let f = s.row().flow.expect("it runs"); f.fuel * (self.pools.on(tx, ty, |o| o == s) / (f.stands * (CELLS * CELLS) as f32 * 0.5)).min(1.) }).fold(0., f32::max)
+        Stuff::ALL.into_iter().filter_map(|s| Some((s, s.row().flow.filter(|f| f.fuel > 0.)?))).map(|(s, f)| { f.fuel * (self.pools.on(tx, ty, |o| o == s) / (f.stands * (CELLS * CELLS) as f32 * 0.5)).min(1.) }).fold(0., f32::max)
     }
     /// Ankle deep in something that puts fires out.
     pub(crate) fn doused_at(&self, x: f32, y: f32) -> bool { self.wades(x, y) || self.pools.at(x, y).is_some_and(|(s, d)| douses(s) && d > 0.15) }

@@ -1,6 +1,6 @@
 //! What runs and lies on the floor, as the card sees it: a picture with a texel for every cell there could be, which the
 //! floor's own shader (`level.wgsl`) reads and gives its ragged edge. Under the cells is one row that says what each stuff
-//! looks like, straight from the bank. What the cells have in alpha is what has been left on the floor there: char, frost, damp. A frame sends only the corner of it that has changed, and mostly nothing has.
+//! looks like, straight from the bank. What the card has in blue is what has been left on the floor there: char, frost, damp. A frame sends only the corner of it that has changed, and mostly nothing has.
 
 use crate::gpu::Gpu;
 use crate::level::{MAP, solid};
