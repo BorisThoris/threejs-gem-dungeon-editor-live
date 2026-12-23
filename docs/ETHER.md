@@ -163,6 +163,8 @@ while iron stays whole. Then it lies until something strikes it. Only what was c
 whatever is stiffest. Each bay and pillar was made for what it bore when the place was built, and for some more; take a pillar away, or half of
 it, and the rest is asked for more. What is asked too much cracks, warns and comes down, one bay at a time, 1.5 seconds or more after the first warning, the furthest gone first, and then the rest may hold.
 Nothing is reckoned until something is cut or struck, and only in that room.
+A bay that has warned is asked again when its time is up. If what fell beside it took weight off, it holds, closes its crack and keeps
+the seam. A noise adds to the load for a moment, and fells only what was cut or overburdened.
 
 **What comes down is heard as what it is.** Each piece that lands sends `PieceDown` with its stuff, speed and weight; the ear adds what it falls
 on, and `touch::lands` makes the sound of the two. `audio/src/heap.rs` lets the hardest be heard every 55 ms and makes one rattle of the rest, so
@@ -191,10 +193,6 @@ the Warden's room.
 
 **Getting up again has its price.** A husk pays 0.3 of the ether in the free pieces under it each time it rises (`HUSK_RISES_FOR`), so nothing gets
 up for ever. None rises on a live trap or a hot tile. What has come apart leaves the list of creatures ten seconds after it died; its pieces stay.
-
-**Seeing what a change did.** The same program gives the same picture to the byte, so `scripts/eyes.mjs` compares a fixed set of scenes with another
-commit's and lets nothing off. A run is a tape: how it began and what was done to it at each step (`gem_core::tape`), with sums every 60 steps that
-say where another build parts from it. It can be played, compared and filmed. `--example floors` draws a floor from above with all that is on it.
 
 **Three steps of drawing** (`render/src/quality.rs`): full; lighter, with light at half the size; coarse, with the whole scene in pixels twice as
 large. The interface stays sharp at all of them. Unless the player has chosen one, the time between frames decides: a step down that buys nothing
@@ -238,6 +236,8 @@ A film is enough for the player to slide on; a guard goes over only where it is 
 `core/src/satchel.rs` turns one into the other. Text over the room is drawn `On::Strip`; a test holds it to 4.5 to 1 over
 white. In the middle of the screen one voice speaks at a time; "One voice at a time" in `ui/src/hud.rs` decides whose turn it is.
 
+**Wares.** Relics, delvers and the shop work on matter: what a relic does to a thing is asked of the bank or of an anatomy (`core/src/wares.rs`). Only the Warden, the Keeper and the Crown are named, where the shopkeeper leaves them out of his count and where a Warden's plates come loose. Gleaner's Hook: an edge or a dip lasts twice as long and a mend takes half; of poison it only holds more, for what gets into somebody is never more than was on the floor. Drowned Man's Glove: a shove is cold, so it freezes water, puts fire out and makes hot iron brittle. Flint Pommel: a blow on what is hard throws a spark. Glove and pommel together: the spark splits what the cold has hold of. Chit and hook together: a chest also holds an edge of what you have least of. Once a floor the shopkeeper asks for 150 grains of one stuff and pays 2 gems. He asks only for what an edge can be made of and what twice as much of can be had there on foot, without a key or a bomb. What comes loose is a share by how the stuff breaks (`breaks()`): stone goes to blocks and leaves one grain in twenty-five.
+
 **Traps** are bodies. Spikes, false flags and dart plates have a figure and a stuff like any furniture (`traps.rs`), and get a body only once somebody touches them. A blade reaches one when the player looks down at it; balls, bombs, falling roofs, bile and heat do what the bank says. One that has lost enough is dead and gives its iron. Enough weight on it, from rubble, ice, set slag or a suit of plates, holds it down for as long as it lies there. A dart flies along its row, stops in the first thing in its way, and takes fire with it. No run is ever a dead end (`passage.rs`): `World::way_on` says whether the stair can still be reached and paid for, a door asks no more than the floor still holds, and what it lets off is owed (`player.owed`, in the save) and added at the next.
 
 **The Reaper** comes at 6.5 tiles a second and gets faster while it is out, to 8.4 after two minutes, just past a sprint: running buys time, leaving is the answer (`reaper_speed`). **Test players** live in `play/`: a style is a list of habits (`Piece`), each a small piece of code that proposes errands or acts by reflex, and all of them play through `Input` like anybody. `cargo run --release -p gem_core --example sweep -- --styles plain --runs 400` says how runs end, what killed, and what was used; `--with` and `--without` a habit on the same seeds is how its worth is measured.
@@ -252,9 +252,20 @@ the same words. At the crosshair armour answers with bars and a lost limb with a
 
 **Light comes from matter.** How much a body gives is counted from the grains it still holds: those that glow, are hot enough to shine, or burn (`shine.rs`). Cut them out or douse them and the room is darker by as much. A Warden's light is only for the eye; by the Crown's and a sac's the player is seen, and less so as they lose it. The renderer adds up to twelve small lights for whatever else shines, which no rule goes by (`lit.rs`). Eight bodies throw shadows, as tall and as wide as what is left of them (`cast.rs`).
 
+**The least light.** Every grain holds a little ether, and that glimmers in the grain's own colour, too faintly for any but an eye
+that has no other light. It is in the picture alone: no rule counts it, and nobody is found by it.
+
+**The flames under the map are the alarm.** The words beside them are heat: time on the floor plus half the alarm. They give way while something is after the player, unless the floor is awake. Above ground there is neither, and `rouse` does nothing.
+
 **What was done to a body stays on it.** Burnt, eaten, rusted and frosted are kept beside its grains and are not their colour, so one can go without taking another with it; a body nothing has happened to keeps nothing. They change only how it looks. How each looks comes from the stuff (`gem_matter::looks`), and the renderer adds the inside wherever a neighbour is gone.
 
+**A wonder is known of before it is seen.** The bell hums when anything on its floor is loud, one of the giant's ribs has come through into the next room, and the crack the crystals grew in runs on over the rooms beside it. Whoever reads the roof is also shown which room a secret one lies behind.
+
 **Odd places** (`odd.rs`). A run has a wonder, an odd place or neither, never two. What it has is drawn once, as the run begins, from the seed and from what the player has found before (`Known`, in the records). It goes with the run into its save (`odd=`, `knew=`) and onto its tape (`Start::Knowing`). A typed seed ignores the record. Each finished place adds one chance in eight, up to a half. Once eight stand, one not yet found counts double, and three runs without one make the fourth certain. The last three found are left out. A place is a row in `Odd::row` (weight, floors, `lay`, `step`) and a file in `odd/`; until its row is `ready`, only the lab shows it (`odd SEED name`). Its rooms are plain ones that nobody has to pass through, with two ways out or one that cannot shut. No coffer, tale or hollow is put in them.
+
+**The land, and how high it is.** `core/src/country.rs` alone says how high the country is at a point, and where its stream, its rises, its dips and its hollows are. `land.rs` builds on it: it makes tiles of it and sets the yard, the village and the cave there. Whoever wants a place up there takes it from these two and keeps no number of its own. Open ground that nobody has levelled runs from corner to corner (`Floor::slopes`, `corners`), and `rise` splits a tile in the same two halves as the renderer, so feet are where the eye sees them. Tiles whose heights differ by no more than `SLOPE` (0.4) meet in one corner; across more than that there is an edge. Below ground a floor has no `soil`, and so no slopes.
+
+**How height is written for the card.** The floor's map has one texel to a tile. Below ground it holds heights in 8 bits, over 8 tiles. A floor that needs more also gets `highs`: two texels to a tile, each height in 16 bits, in 256ths of a tile from 64 below. The first has the ground and the ceiling, the second the top of what is over the tile and the height of its north-west corner. `high` in `common.wgsl` reads them. On such a floor the map's own texel answers most steps of a ray in one look: how high what stands there reaches, in eighths rounded up, and whether the sky is over it. Under the sky it also has the foot of a cone that holds all the land round about, so a ray to the sun can jump and need not go tile by tile (`cones` in `level.rs`, `sunlit` in `sky.wgsl`). Loops over tiles ask `tile_at` and `high`, never `cell_at`: that made the boss room's frame 0.65 ms where it is 0.36. In a slab's last byte 128 and up is wild soil and nothing else. What is to be seen of a roof stays under that: `BROKEN` (120) is a bay that has come down, 1 to `MOST` (96) is how much the lens for loads says it bears. When a fallen bay was 255, it was drawn as wild ground.
 
 ## 3. What comes of it
 
@@ -265,6 +276,12 @@ None of these were written as such:
 - A holed barrel of water puts out the fire you started with the one beside it. If you have ether for powder, the same
   water strikes everyone who stands in it, you among them.
 - A guard who has lost its falchion goes back for it. Stand on the oil between them.
+
+**Every try answers.** When the player's own hand brings two stuffs together and nothing comes of it, `World::tries` (`core/src/answers.rs`) says so: two dull knocks, first the one stuff and then the other, each time; a line once a run ("Bone and blood leave each other alone."); and a sentence on both pages of the handbook, kept with the records. If the bank has a row for the two and it was only too cold or too little, there is a wisp or a drop instead, and the line says what was wanting; that is not news for the handbook. Whether two stuffs leave each other alone is asked of the bank (`answers::alone`), so a new row takes the pair out of the list, and out of old records as well. It hears of a blade swung low onto what lies there, of bile on a body without iron, and of what runs out of something the player has holed. New ways to bring stuffs together call `tries` where nothing came of it.
+
+**The handbook is a codex.** The world marks what stuffs and creatures do in front of the player (`World.codex`), `Learnt` keeps it with the records, and a page says only what has been seen, in words read off the bank, the blueprints, the anatomy and the appetites. No rule asks what is known: it pays in what is shown. `World::codex_here` says what would work on what is under the crosshair, and the interface says it to whoever has found it out.
+
+Bats go through walls, but not off the map: at the rim they turn back.
 
 ## 4. What protects the run
 
@@ -308,7 +325,7 @@ In the web build the rules are compiled at speed level 2, everything else but th
 
 On the web the game has two ways to the graphics card (`card.rs`). Android is asked for WebGL 2 first, because the one tablet measured (RT7, Mali-G57) runs at 30 frames a second on it and 18 on WebGPU; everywhere else WebGPU goes first. `?webgl` and `?webgpu` force one. When the browser takes a WebGL context away the game stands still, and when it gives it back the renderer is made anew. A lost WebGPU device is not handled.
 
-Direct3D writes a function out wherever it is called, so in the browser on Windows a shader costs by its size once written out, not by its text. `compose` is therefore made twice: a short one for floors with a roof, at the start, and one for the land, when somebody first comes out there. All WebGL 2 programs together took 7.2 s there instead of 24.5 s (23 December 2026, RTX 3090, median of 3), before the ground's own programs were made shorter by a third. A test holds the sizes.
+**Two programs put the picture together.** `compose.wgsl` is one text for both. `above.wgsl` with `sky.wgsl` and `weather.wgsl` answers its questions on the land, `roof.wgsl` below ground, so the dungeon's program carries no sky. Direct3D writes every call out where it stands, so copies make a browser slow to start; but length is not all of it. On 23 December 2026 (Windows, WebGL 2, RTX 3090, a busy PC, medians of 5) the shorter land program took 2.4 s to prepare where the longer took 6.1, and `reach` with its wide heights cost 0.14 s in the lamps' light and 0.2 s in `fx` without adding much text. So a change to these programs is timed there. `no_shader_takes_direct3d_long` counts it: 10,000 for a program, the dungeon's too (8,063); 25,000 for the land's (23,862); 40,000 for `level` (38,384); 24,000 for the pouring of ether (22,646). These limits only go down. Two things keep them low: `noise` asks for its four corners at once, and a pixel and what it mirrors are lit from one place in the text, in a loop of two. With the first split, before the hills, all WebGL 2 programs together took 7.2 s there instead of 24.5 s.
 
 ## 6. What comes next
 

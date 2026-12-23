@@ -6,8 +6,8 @@ use gem_core::building::SIDES;
 use gem_core::map::Floor;
 use gem_core::masonry::{BLOCK, Wall};
 
-/// Marks a face that was inside until somebody broke it.
-const RAW: u8 = 254;
+/// Marks a face that was inside until somebody broke it. Over 127 it would be land: see `Slab::program`.
+const RAW: u8 = 127;
 
 /// `biome`: whose look it has.
 pub fn blocks(f: &Floor, w: &Wall, biome: u8, slabs: &mut Vec<Slab>) {
@@ -88,6 +88,8 @@ mod tests {
         for _ in 0..40 { w.step(&Default::default()); }
         assert!(l.build(&w.floor).1 && l.update(&w.floor));
         assert!(l.slabs.len() > whole + 8, "{} faces, {whole} before", l.slabs.len());
+        let raw: Vec<_> = l.slabs.iter().filter(|s| s.meta[3] == super::RAW).collect();
+        assert!(raw.len() > 8 && raw.iter().all(|s| s.program() == crate::level::Program::Built), "{} broken faces", raw.len());
         let t = l.texels[8 * crate::level::MAP + 7];
         assert!(t[0] == 0 && t[2] > 0 && t[1] > 0, "one can look through it, over a sill: {t:?}");
         // And where heights are written wide, because there is a hall on the floor: the sill for ground, the edge above for ceiling.

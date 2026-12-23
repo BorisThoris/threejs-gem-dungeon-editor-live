@@ -68,6 +68,7 @@ impl Hud {
             // Whoever minds its own business may walk about.
             if e.kind == Ev::Tread && !w.mobs.iter().any(|m| m.id as u64 == e.cells && m.mode == gem_core::Mode::Chase) { continue; }
             // The same sound again only moves its line.
+            let text = if e.kind == Ev::Toll && e.n < 0.5 { "a hum, low, in the stone" } else { text };
             if let Some(c) = self.captions.iter_mut().find(|c| c.ev == e.kind) { (c.x, c.y, c.t) = (e.x, e.y, c.t.min(0.3)); continue; }
             if self.captions.len() >= 4 { self.captions.remove(0); }
             self.captions.push(Caption { ev: e.kind, text, x: e.x, y: e.y, t: 0. });
@@ -179,6 +180,7 @@ impl Ui {
         if let Some(at) = hunter { h.hunter = at; }
 
         self.marks.watch(w, &mut self.hints, dt);
+        if s.marks { self.knowhow.watch(w, &ctx.records.learnt, dt); }
         self.hunted(ctx, w, s, pen);
         self.sights(ctx, w, s, pen);
         self.power.watch(w, dt);
@@ -208,19 +210,20 @@ impl Ui {
         // Above ground there is no floor to rouse.
         if !w.floor.is_land() {
             let band = tuning::heat_band(w.heat);
-            // Dark enough behind them that they read over any room, a white one too.
-            let mood = crate::satchel::heading(w.heat_name());
-            let wide = pen.width(&mood).max(pen.width(w.warden_says)).max(42.);
-            pen.rect(r(map_at.right() - wide - 4., y - 2., wide + 7., if w.warden_says.is_empty() { 23. } else { 23. + LINE }), fade(INK, 0.9));
-            // Six teeth for the alarm, filled from the left, and the same thing in words.
-            let teeth = (w.alarm.round() as i32).clamp(0, ALARM_MAX as i32);
-            for i in 0..ALARM_MAX as i32 { pen.icon(if i < teeth { Icon::HeatOn } else { Icon::HeatOff }, map_at.right() - 42. + i as f32 * 7., y); }
-            y += 11.;
+            // What the floor makes of you is beside the point while something has you, unless it is as bad.
+            let hunted = hunter.is_some() || w.mobs.iter().any(|m| !m.gone && m.fightable() && matches!(m.mode, Mode::Chase | Mode::Windup | Mode::Attack));
+            let mood = if hunted && band < 3 { String::new() } else { crate::satchel::heading(w.heat_name()) };
             let c = [DIM, TEXT, ORANGE, [250, 126, 84, 255], RED][band];
-            pen.line(r(ctx.w - 176., y, 170., 8.), Al::Right, &mood, c, On::World);
-            y += LINE;
-            if !w.warden_says.is_empty() { pen.line(r(ctx.w - 176., y, 170., 8.), Al::Right, w.warden_says, if hunter.is_some() { RED } else { DIM }, On::World); }
-            y += LINE + 3.;
+            let says = [(mood.as_str(), c), (w.warden_says, if hunter.is_some() { RED } else { DIM })].into_iter().filter(|l| !l.0.is_empty());
+            // Dark enough behind them that they read over any room, a white one too.
+            let wide = says.clone().map(|l| pen.width(l.0)).fold(42., f32::max);
+            pen.rect(r(map_at.right() - wide - 4., y - 2., wide + 7., 12. + LINE * says.clone().count() as f32), fade(INK, 0.9));
+            // Six flames for the alarm, filled from the left: how much noise it has heard, and how fast the Warden comes.
+            let lit = (w.alarm.round() as i32).clamp(0, ALARM_MAX as i32);
+            for i in 0..ALARM_MAX as i32 { pen.icon(if i < lit { Icon::HeatOn } else { Icon::HeatOff }, map_at.right() - 42. + i as f32 * 7., y); }
+            y += 11.;
+            for (line, c) in says { pen.line(r(ctx.w - 176., y, 170., 8.), Al::Right, line, c, On::World); y += LINE; }
+            y += 3.;
         }
 
         // ---------------------------------------- top middle: which way, then whatever is trying to kill you by the clock
