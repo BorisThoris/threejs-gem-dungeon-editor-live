@@ -62,6 +62,7 @@ pub mod support;
 pub mod tape;
 pub mod tries;
 pub mod tuning;
+pub mod wares;
 pub mod ways;
 pub mod wet;
 pub mod sky;

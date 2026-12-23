@@ -267,6 +267,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
                 secs = 0.5;
             }
             "secret" => { let (w, at) = gem_core::World::lab_secret(n(1) as u32, w[2]); s.game.view.yaw = w.player.face; println!("{:?} seed {} depth {} in room {}", at, w.seed, w.depth, w.floor.room_of(w.player.x, w.player.y)); *world = w; }
+            "relic" => world.player.relics.push(*gem_core::Relic::ALL.iter().find(|r| format!("{r:?}") == w[1]).expect("a relic")),
             "odd" => match gem_core::odd::Odd::named(w[2]).ok_or("no such place".to_string()).and_then(|o| gem_core::World::lab_odd(n(1) as u32, o)) {
                 Ok((w, at)) => { s.game.view.yaw = w.player.face; println!("{:?} seed {} depth {}", at, w.seed, w.depth); *world = w; }
                 Err(e) => { eprintln!("odd: {e}"); std::process::exit(2) }

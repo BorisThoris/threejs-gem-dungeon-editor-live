@@ -145,7 +145,7 @@ figures! {
     /// Cloudy, amber, inky, green.
     Potion0 Potion1 Potion2 Potion3
     Spikes DartPlate Plate Web Snare Rattle Bomb Ward Gem Key Oil Charges Scroll
-    WSword WSpear WAxe WPistol WBlunderbuss RChit RTally RRod RHood RCant RCut
+    WSword WSpear WAxe WPistol WBlunderbuss RChit RHook RGlove RFlint RCant RCut
     DartBolt ArenaArm
     Torch Banner Shelf Vein TorchStub BarrelStump CrateStump
     /// What rooms made of something are furnished with. A cauldron tips over with `Open`, the way it faces.
