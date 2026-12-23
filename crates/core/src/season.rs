@@ -54,8 +54,29 @@ pub fn leaf_at(days: f64, warmer: f32, early: f32) -> f32 {
     leaf
 }
 
+/// How much of a crown has come down at that age.
+fn down(leaf: f32) -> f32 { ((leaf - LETS) / (2. - LETS)).clamp(0., 1.) }
+/// How much of a crown lies under a tree after so many days, 1 for all of one: what has come down and has not rotted since.
+fn lies_at(days: f64, warmer: f32, early: f32) -> f32 {
+    const STEP: f64 = 0.125;
+    let (mut leaf, mut lies) = (0f32, 0f32);
+    let mut t = ((FIRST + days / DAYS).div_euclid(4.) * 4. - 5. - FIRST) * DAYS;
+    while t < days {
+        let year = year_at(t) + early * APART * 0.25;
+        let now = ages(leaf, warmth(year) + warmer, daylight(year), (year * FRAC_PI_2).cos() > 0., STEP as f32);
+        lies += if leaf > 1. && now < 1. { 1. - down(leaf) } else { down(now) - down(leaf) };
+        lies *= (1. - crate::litter::rots(warmth(year) + warmer, 0.3) * STEP as f32).max(0.);
+        leaf = now;
+        t += STEP;
+    }
+    lies
+}
+
 /// A needle is made to stay the winter, and ages as fast as it grows.
 fn stays(k: ThingKind) -> bool { k == ThingKind::Pine }
+
+/// How much one of them is ahead of the others, -1 to 1.
+fn own(thing: usize) -> f32 { ((thing as u32).wrapping_mul(0x9e37_79b1) >> 16) as f32 / 32768. - 1. }
 
 /// How the leaves of everything rooted here are, by its place among the things: 1 for whatever has none.
 #[derive(Clone, Default)]
@@ -78,17 +99,24 @@ impl World {
         if !self.leaves.turn.is_multiple_of(4) { return; }
         let i = self.leaves.trees[self.leaves.turn / 4] as usize;
         let now = self.leaf_now(i);
+        let lets = down(now) - down(self.leaves.of[i]);
+        if lets > 0. || now < 1. && self.leaves.of[i] > 1. { self.sheds(i, if lets > 0. { lets } else { 1. - down(self.leaves.of[i]) }, true); }
         if (now * 127.) as u32 != (self.leaves.of[i] * 127.) as u32 { self.leaves.rev = self.leaves.rev.wrapping_add(1); }
         self.leaves.of[i] = now;
     }
     fn leaf_now(&self, thing: usize) -> f32 {
         let t = &self.floor.things[thing];
         if stays(t.kind) { return 1.; }
-        let own = (thing as u32).wrapping_mul(0x9e37_79b1) >> 16;
-        leaf_at(self.sky.days(), BELOW * self.sky.hearth(t.x, t.y), own as f32 / 32768. - 1.)
+        leaf_at(self.sky.days(), BELOW * self.sky.hearth(t.x, t.y), own(thing))
+    }
+    /// How much of its crown lies under something rooted here, from before today.
+    pub(crate) fn lies_under(&self, thing: usize) -> f32 {
+        let t = &self.floor.things[thing];
+        if stays(t.kind) || crate::litter::hue_of(t.kind) == 0 { return 0.; }
+        lies_at(self.sky.days(), BELOW * self.sky.hearth(t.x, t.y), own(thing))
     }
     /// The same place at another time of the year, for trying things in.
-    pub fn lab_year(&mut self, year: f32) { (self.sky.clock, self.sky.ahead) = (clock_of(year), 0.); self.sky.fix(self.sky.fixed); self.leaves_lay(); }
+    pub fn lab_year(&mut self, year: f32) { (self.sky.clock, self.sky.ahead) = (clock_of(year), 0.); self.sky.fix(self.sky.fixed); self.leaves_lay(); self.litter_lay(); }
 }
 
 #[cfg(test)]

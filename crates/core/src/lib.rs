@@ -60,6 +60,7 @@ pub mod sky;
 pub mod nights;
 pub mod season;
 pub mod snow;
+pub mod litter;
 pub mod glade;
 pub mod green;
 pub mod tread;

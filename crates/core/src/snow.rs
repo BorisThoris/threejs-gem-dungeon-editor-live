@@ -8,6 +8,7 @@
 
 use crate::map::*;
 use crate::state::*;
+use crate::ether::Grain;
 use crate::tuning::{DT, season::BELOW, sky::{COVERS, MELTS}, snow::*, wet::CELLS};
 use gem_matter::Stuff;
 
@@ -41,6 +42,8 @@ impl Snow {
         if shown(to) != shown(was) { self.rev = self.rev.wrapping_add(1); }
         self.cells[c] = to;
     }
+    /// How far out of the wind a cell is: 1 for a middling one, more in a hollow.
+    pub(crate) fn shelter(&self, c: usize) -> f32 { self.lee.get(c).map_or(1., |l| *l as f32 / 100.).max(0.3) }
     /// A foot comes down there.
     pub(crate) fn trodden(&mut self, x: f32, y: f32) {
         let Some(c) = self.cell(x, y).filter(|c| *c < self.cells.len()) else { return };
@@ -170,6 +173,54 @@ impl World {
         let lying = (self.snow.all as f32 / FULL / self.snow.open as f32).min(1.);
         self.sky.lying = lying;
         self.snow.peak = self.snow.peak.max(lying);
+    }
+    /// Something tears at it or comes down on it, `r` round a point: up to `share` of what lies loose there flies, at that speed.
+    /// What is packed holds, and more than can be in the air at once is pushed out to the rim.
+    pub(crate) fn snow_flung(&mut self, x: f32, y: f32, r: f32, share: f32, speed: f32) {
+        if self.snow.all == 0 { return; }
+        let n = (r * 1.4 * CELLS as f32).ceil() as i32;
+        let (mut taken, mut from, mut rim) = (0u32, vec![], vec![]);
+        for j in -n..=n { for i in -n..=n {
+            let (cx, cy) = (x + i as f32 / CELLS as f32, y + j as f32 / CELLS as f32);
+            let far = (cx - x).hypot(cy - y) / r;
+            let Some(c) = self.snow.cell(cx, cy).filter(|c| far <= 1.4 && self.snow.lee[*c] > 0) else { continue };
+            // Not through a wall.
+            if !crate::nav::clear(&self.floor, x, y, cx, cy, false) { continue; }
+            if far > 1. { rim.push(c); continue; }
+            let f = self.snow.cells[c];
+            let goes = (f.deep as f32 * share * (1. - far * far * 0.6) * (1. - f.packed as f32 / 255.)) as u8;
+            if goes == 0 { continue; }
+            self.snow.set(c, Flakes { deep: f.deep - goes, ..f });
+            taken += goes as u32;
+            from.push(c);
+        } }
+        let crumbs = (taken / CRUMB as u32).min(FLUNG);
+        for k in 0..crumbs {
+            let c = from[k as usize * from.len() / crumbs as usize];
+            let ((cx, cy), a, b) = (self.pools.spot(c as u32), whim(c, k as usize), whim(c, k as usize + 977));
+            // Outwards, and from the middle anywhere.
+            let way = if (cx - x).hypot(cy - y) < 0.15 { a * std::f32::consts::TAU } else { (cy - y).atan2(cx - x) + (a - 0.5) * 0.9 };
+            let v = speed * (0.3 + 0.7 * b);
+            self.free(Grain::dust(cx, cy, self.snow_at(cx, cy) * HIGH + 0.03, (way.cos() * v * 0.6, way.sin() * v * 0.6, v), Stuff::Ice, WHITE));
+        }
+        let left = taken - crumbs * CRUMB as u32;
+        if rim.is_empty() { return; }
+        for (k, c) in rim.iter().enumerate() {
+            let n = rim.len() as u32;
+            let more = left * (k as u32 + 1) / n - left * k as u32 / n;
+            let f = self.snow.cells[*c];
+            self.snow.set(*c, Flakes { deep: (f.deep as u32 + more).min(255) as u8, ..f });
+        }
+    }
+    /// A crumb of ice comes down there. In snow, or where snow would stay, that is what it is from now on.
+    pub(crate) fn snow_takes(&mut self, x: f32, y: f32) -> bool {
+        let Some(c) = self.snow.cell(x, y).filter(|c| self.snow.lee.get(*c).is_some_and(|l| *l > 0)) else { return false };
+        let f = self.snow.cells[c];
+        if self.snow_floats(x, y) || f.deep == 0 && self.sky.warm + self.about(x, y) - self.sky_air(x, y) + BELOW * self.sky.hearth(x, y) >= STAYS { return false; }
+        let deep = f.deep as f32 + CRUMB;
+        // It lies loose on what is packed.
+        self.snow.set(c, Flakes { deep: deep.min(255.) as u8, packed: (f.packed as f32 * f.deep as f32 / deep) as u8, ..f });
+        true
     }
     /// `secs` of something cold at a point: what is wet there sets.
     pub(crate) fn snow_chill(&mut self, x: f32, y: f32, r: f32, secs: f32) {

@@ -97,7 +97,7 @@ impl World {
         let mut w = World {
             seed, cycle: 0, delver, floor, depth: 1, phase: Phase::Play, phase_t: 0., time: 0., dwell: 0.,
             player, grains: vec![], fires: vec![], building: Default::default(), pools: Default::default(), props: vec![], lost: vec![], stores: vec![], met: 0, fallen: vec![], growth: Default::default(), life: Default::default(), mobs: vec![], lights: vec![], secrets: Default::default(), alarm: 0., heat: 0., warden_says: "", toll: 0, prompt: None, notice: String::new(), notice_at: -99.,
-            mapped: false, lore: lore_for(seed), arena: None, boss: None, memory: None, stats: Stats::default(), ended_by: "", deeds: vec![], events: vec![], tread: Default::default(), traces: Default::default(), smoke: Default::default(), ways: Default::default(), sky: crate::sky::Sky::new(seed), snow: Default::default(), leaves: Default::default(), green: Default::default(), sim: Hidden::default(),
+            mapped: false, lore: lore_for(seed), arena: None, boss: None, memory: None, stats: Stats::default(), ended_by: "", deeds: vec![], events: vec![], tread: Default::default(), traces: Default::default(), smoke: Default::default(), ways: Default::default(), sky: crate::sky::Sky::new(seed), snow: Default::default(), leaves: Default::default(), litter: Default::default(), green: Default::default(), sim: Hidden::default(),
         };
         w.sim.lore_seed = seed;
         w.know(Item::Bomb);
@@ -158,6 +158,7 @@ impl World {
         self.sky_lay();
         self.snow_lay();
         self.leaves_lay();
+        self.litter_lay();
         for s in self.floor.spawns.clone() {
             // Further down more of them were gaoler's men.
             let clad = s.kind == MobKind::Bonehand && depth > 1 && (s.x as u32 * 7 + s.y as u32 * 13).wrapping_add(self.seed) % 6 < depth;
@@ -1306,6 +1307,8 @@ impl World {
             if (cx - x).hypot(cy - y) < DOOR_BLAST { self.burst(i, (cy - y).atan2(cx - x)); }
         }
         self.blast(x, y, BOMB_RADIUS);
+        self.snow_flung(x, y, BOMB_RADIUS, 1., 6.);
+        self.litter_flung(x, y, BOMB_RADIUS, 5.);
         self.traps_blown(x, y, BOMB_RADIUS);
         self.sim.dirty = true;
     }

@@ -1087,8 +1087,33 @@ pub mod season {
     /// Days that grow shorter than this make a leaf old, sooner the shorter and the colder they are, as many days at the worst.
     pub const SHORT: f32 = 0.5;
     pub const TURNS: f32 = 3.2;
+    /// How old a leaf is when the first let go.
+    pub const LETS: f32 = 1.35;
     /// How much one tree is ahead of another, in the same measure.
     pub const APART: f32 = 0.5;
+}
+
+/// Leaves on the ground, by the cell. See `crate::litter`.
+pub mod litter {
+    /// Steps in which every cell has had its turn.
+    pub const SHARE: usize = 240;
+    /// How they lie: grass, oak, birch, and bushes.
+    pub const HUES: [[u8; 3]; 4] = [[124, 128, 66], [146, 86, 38], [206, 160, 52], [134, 58, 36]];
+    /// What one loose crumb of them stands for in a cell.
+    pub const CLUMP: u32 = 24;
+    /// Crumbs in the crown of a tree and in a bush, and how wide the crown is; and from how far off they are seen to fall.
+    pub const CROWN: (f32, f32, f32) = (420., 60., 2.6);
+    pub const SEEN: f32 = 18.;
+    /// The share that rots in a day at ten degrees, half as fast in the dry.
+    pub const ROTS: f32 = 0.22;
+    /// Wind that lifts them, in tiles a second, and how much more moves all it can.
+    pub const LIFTS: f32 = 2.2;
+    pub const BLOWN: f32 = 8.;
+    /// How far off a foot in them is heard, and how many fly at once.
+    pub const RUSTLES: f32 = 5.;
+    pub const FLUNG: u32 = 160;
+    /// Seconds a tile burns that is thick with them.
+    pub const BURNS: f32 = 6.;
 }
 
 /// Snow on the ground, by the cell. Its depth, its water and how packed it is go from 0 to 255 each. See `crate::snow`.
@@ -1116,6 +1141,15 @@ pub mod snow {
     pub const PRESSES: f32 = 55.;
     pub const SINKS: f32 = 0.2;
     pub const TRODDEN: f32 = 170.;
+    /// Depth of a cell that a crumb of it in the air stands for, how many fly at once at the most, and what they look like.
+    pub const CRUMB: f32 = 24.;
+    pub const FLUNG: u32 = 240;
+    pub const WHITE: [u8; 3] = [232, 238, 246];
+    /// A foot that goes through this much of it, loose, throws some up: so far round, so much, and so fast.
+    pub const WADED: u8 = 90;
+    pub const KICKS: (f32, f32, f32) = (0.2, 0.25, 1.3);
+    /// What comes down hard throws up so much of it, and at this part of its speed.
+    pub const LANDS: (f32, f32) = (0.7, 0.45);
     /// What is left on a way that people have gone all day.
     pub const WAYS: f32 = 0.3;
 }

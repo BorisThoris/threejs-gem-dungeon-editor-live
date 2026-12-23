@@ -79,6 +79,24 @@ fn it_is_the_same_twice_and_a_save_brings_it_back() {
     println!("{} cells, {bare} bare, {lying:.3} deep, {} bytes", w.snow.cells.len(), w.snow.cells.len() * std::mem::size_of::<Flakes>());
     assert!(bare > w.snow.cells.len() / 5 && bare < w.snow.cells.len());
 }
+/// Nobody told a bomb what snow is, nor the snow what a fire is.
+#[test]
+fn a_bomb_tears_a_hole_and_what_flew_is_snow_again() {
+    let mut w = World::lab_glade(3, COLD);
+    w.lab_snow(0., 0.7, 0.7);
+    let d = glade::DELL;
+    (w.player.x, w.player.y) = (4., 40.);
+    let (was, all, bare) = (w.snow.at(d.0, d.1), w.snow.all, deep(&w));
+    w.lab_bomb(d.0, d.1);
+    let mut most = 0;
+    for _ in 0..90 { w.step(&Input::default()); w.audit().unwrap(); most = most.max(w.grains.iter().filter(|g| g.stuff == gem_matter::Stuff::Ice).count()); }
+    run(&mut w, 6.);
+    let left = w.snow.at(d.0, d.1);
+    println!("{was:?} to {left:?}, {most} in the air, {all} deep in all and {} after, {bare} cells and {}", w.snow.all, deep(&w));
+    assert!(most > 50 && left.deep < was.deep / 2);
+    assert!(w.snow.all <= all && w.snow.all as f32 > all as f32 * 0.97, "{all} {}", w.snow.all);
+    assert!(!w.grains.iter().any(|g| g.stuff == gem_matter::Stuff::Ice), "none is left lying as anything else");
+}
 /// Nothing under a roof knows of it, and nothing there costs anything.
 #[test]
 fn below_there_is_none() {

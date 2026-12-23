@@ -11,7 +11,7 @@ use crate::map::*;
 use crate::nav;
 use crate::rng::Rng;
 use crate::state::*;
-use crate::tuning::{DT, building::PILLAR_BITE, ether::CRUMBS, shards::*, wet::PROP_BITE};
+use crate::tuning::{DT, building::PILLAR_BITE, ether::CRUMBS, shards::*, snow::LANDS, wet::PROP_BITE};
 use gem_matter::breaks::Breaks;
 use gem_matter::{Figure, GRAIN, NONE, Part, Plan, R, Stuff, V, plan, yaw};
 
@@ -622,6 +622,7 @@ impl World {
         let loud = speed * (mass / LIGHT).sqrt();
         if loud > 1.4 {
             self.events.push(Event { kind: Ev::Chip, x: at.0, y: at.1, h: at.2.max(0.05), n: f as usize as f32, cells: (loud * 25.).min(260.) as u64, mob: None });
+            self.snow_flung(at.0, at.1, (0.2 + 0.1 * loud).min(1.2), LANDS.0, (speed * LANDS.1).min(4.));
             if loud > 4. { self.noise(x, y, crate::tuning::noise::HIT, false); }
         }
         let bears = match how { Breaks::Blocks => 2.6, Breaks::Splinters => 3.4, Breaks::Shatters => 1.6, Breaks::Rings | Breaks::Gives => return };
