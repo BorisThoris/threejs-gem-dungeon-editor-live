@@ -988,8 +988,6 @@ pub mod garden {
     /// How high a garden's wall stands over the ground at its foot, and the arch over its way in.
     pub const WALL_H: f32 = 1.6;
     pub const ARCH_H: f32 = 2.2;
-    /// How high the rim of a fountain is.
-    pub const RIM_H: f32 = 0.45;
     /// How many kinds of flowers a meadow has, each in drifts of its own.
     pub const DRIFTS: u8 = 4;
 }

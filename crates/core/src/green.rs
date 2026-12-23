@@ -36,7 +36,7 @@ fn lumps(seed: u32, x: f32, y: f32) -> f32 {
     a + (b - a) * v
 }
 
-pub fn is_tree(k: ThingKind) -> bool { matches!(k, ThingKind::Oak | ThingKind::Pine | ThingKind::Birch | ThingKind::Apple) }
+pub fn is_tree(k: ThingKind) -> bool { matches!(k, ThingKind::Oak | ThingKind::Pine | ThingKind::Birch) }
 /// Everything that is a thing and grew.
 pub fn is_wood(k: ThingKind) -> bool { is_tree(k) || matches!(k, ThingKind::Bush | ThingKind::Stump | ThingKind::Log) }
 /// How much of a thing a blow takes. It is so much stuff and no more, whatever is struck: of something whose grains are bigger,

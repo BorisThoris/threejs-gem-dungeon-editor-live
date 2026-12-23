@@ -335,7 +335,7 @@ impl Scene {
             let r = match t.kind {
                 Pillar => 0.62, Barrel => 0.52, Crate => 0.6, Urn => 0.42, Statue => 0.58, Table => 0.62, Lectern => 0.45, Charges => 0.25, Stand => 0.55, Plinth => 0.58, Nest => 0.6, Rattle => 0.2,
                 Rubble => 0.4, Mushroom | Bomb => 0.3, Chest => 0.55, Forge => 0.75, Anvil | Tub | Cauldron => 0.55, Cask | Sac => 0.6, Sporecap => 0.35, Brazier => 0.45, Font => 0.6, Shopkeeper => 0.5, Gem | Key | Drop => 0.22, Post => 0.3, Lamp => 0.45, Oak | Pine | Birch => 0.5, Bush => 0.6, Stump => 0.4,
-                Apple => 0.8, Hedge => 0.62, Cabbage | Herbs => 0.5, Sunflower => 0.4, Beans => 0.5, Trellis => 0.3, Well => 0.62, Rose => 0.5, Fountain => 0.5, _ => 0.,
+                Cabbage | Herbs => 0.5, Sunflower => 0.4, Beans => 0.5, Trellis => 0.3, Well => 0.62, _ => 0.,
             };
             if r > 0. { self.shade(x, y, g, r, 0.55); }
             match t.kind {
@@ -660,7 +660,7 @@ fn dress(t: &Thing, level: &Level, veins: bool, to: &mut Vec<Pose>) {
         Post => still(Figure::Post, at, askew), Cleat => still(Figure::Cleat, at, t.face), Boards => still(Figure::Boards, at, t.face),
         Lamp => Pose { dead: !t.on, ..still(Figure::Lamp, [t.x, t.y, t.t - 1.15], t.face) },
         Bomb if !t.on => still(Figure::Bomb, at, t.face),
-        Oak | Pine | Birch | Bush | Stump | Log | Apple | Hedge | Cabbage | Herbs | Sunflower | Beans | Trellis | Well | Rose | Fountain | Wicket => { let Some((f, face)) = stance(t) else { return }; Pose { dead: t.kind == Stump && t.n == 1, ..still(f, at, face) } }
+        Oak | Pine | Birch | Bush | Stump | Log | Cabbage | Herbs | Sunflower | Beans | Trellis | Well | Wicket => { let Some((f, face)) = stance(t) else { return }; Pose { dead: t.kind == Stump && t.n == 1, ..still(f, at, face) } }
         Ore => still(gem_core::secrets::Ore::of(t).figure(), at, t.face), Slip => still(Figure::Scroll, at, askew),
         Nest => {
             for k in 0..t.n.clamp(0, 5) { let (a, d) = (k as f32 * 2.4, 0.09 * k as f32); to.push(still(Figure::Gem, [at[0] + a.cos() * d, at[1] + a.sin() * d, at[2] + 0.2], a)); }
