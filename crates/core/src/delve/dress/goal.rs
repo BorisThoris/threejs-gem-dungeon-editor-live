@@ -41,14 +41,20 @@ pub fn ways(f: &Floor, r: usize) -> Vec<Way> {
     }).collect()
 }
 
-/// Room for a brazier: bare ground with nothing about it, so that one gets round it on every side, off the doorstep, and no company
-/// that burns.
+/// Room for a brazier: dry ground off the doorstep where it parts nothing from anything and leaves no gap one tile wide, and has no
+/// company that burns.
 fn fits(f: &Floor, x: i32, y: i32, r: usize) -> bool {
-    let bare = |dx: i32, dy: i32| { let i = f.idx((x + dx) as f32, (y + dy) as f32); f.room_at[i] == r as i16 && f.tiles[i] == Tile::Floor && f.flags[i] & SOLID == 0 };
+    const RING: [(i32, i32); 8] = [(0, -1), (1, -1), (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1)];
     let near = |ox: f32, oy: f32, d: f32| (ox - x as f32 - 0.5).hypot(oy - y as f32 - 0.5) < d;
-    (-1..=1).all(|dy| (-1..=1).all(|dx| bare(dx, dy))) && DIRS.iter().all(|d| bare(d.0 * 2, d.1 * 2))
-        && !f.things.iter().any(|t| near(t.x, t.y, if t.solid { 2.3 } else { 1.2 })) && !f.spawns.iter().any(|s| near(s.x, s.y, 1.2))
-        && !f.doors.iter().any(|d| d.tiles().any(|p| near(p.0 as f32 + 0.5, p.1 as f32 + 0.5, 2.5)))
+    let trap = |i: usize| f.things.iter().any(|t| matches!(t.kind, Spikes | Dart | Flag | Plate) && f.idx(t.x, t.y) == i);
+    let bare = |dx: i32, dy: i32| { let i = f.idx((x + dx) as f32, (y + dy) as f32); f.room_at[i] == r as i16 && f.tiles[i] == Tile::Floor && f.flags[i] & SOLID == 0 && !trap(i) };
+    if !bare(0, 0) { return false; }
+    let open = RING.map(|d| bare(d.0, d.1));
+    // As the dresser's `parts` and `roomy`: one stretch of open ground about it, and beyond each open side more of it.
+    let ends = (0..8).filter(|&k| open[k] && !open[(k + 1) % 8] && (k % 2 == 0 || open[k - 1])).count();
+    ends <= 1 && (0..4).any(|k| open[k * 2]) && (0..4).all(|k| !open[k * 2] || bare(RING[k * 2].0 * 2, RING[k * 2].1 * 2))
+        && !f.things.iter().any(|t| near(t.x, t.y, if matches!(t.kind, Barrel | Crate | Table | Shelf | Cask | Sac | Jar | Banner | Web) { 2.3 } else { 0.9 }))
+        && !f.spawns.iter().any(|s| near(s.x, s.y, 1.2)) && !f.doors.iter().any(|d| d.tiles().any(|p| near(p.0 as f32 + 0.5, p.1 as f32 + 0.5, 2.5)))
 }
 
 /// Lights them on a floor that is done and chosen, so that everything else on it is what it was without. A room made of something has
