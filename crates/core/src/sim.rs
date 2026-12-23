@@ -87,7 +87,7 @@ impl World {
         let mut w = World {
             seed, cycle: 0, delver, floor, depth: 1, phase: Phase::Play, phase_t: 0., time: 0., dwell: 0.,
             player, grains: vec![], fires: vec![], building: Default::default(), pools: Default::default(), props: vec![], lost: vec![], met: 0, growth: Default::default(), mobs: vec![], lights: vec![], secrets: Default::default(), alarm: 0., heat: 0., warden_says: "", toll: 0, prompt: None, notice: String::new(), notice_at: -99.,
-            mapped: false, lore: lore_for(seed), arena: None, boss: None, memory: None, stats: Stats::default(), ended_by: "", deeds: vec![], events: vec![], tread: Default::default(), traces: Default::default(), smoke: Default::default(), sim: Hidden::default(),
+            mapped: false, lore: lore_for(seed), arena: None, boss: None, memory: None, stats: Stats::default(), ended_by: "", deeds: vec![], events: vec![], tread: Default::default(), traces: Default::default(), smoke: Default::default(), ways: Default::default(), sim: Hidden::default(),
         };
         w.sim.lore_seed = seed;
         w.know(Item::Bomb);
@@ -106,7 +106,7 @@ impl World {
     /// Sets the world up on a floor that is drawn.
     pub(crate) fn open(&mut self, floor: Floor) {
         let depth = self.depth;
-        self.floor = floor;
+        self.floor = self.cut_ways(floor);
         self.building = crate::building::Building::of(&self.floor, self.building.rev);
         for d in &self.floor.doors { if d.kind == DoorKind::Crack || d.kind == DoorKind::Vault || d.kind == DoorKind::Door {
             let solid = if d.kind == DoorKind::Crack { SOLID } else { 0 };
@@ -717,6 +717,7 @@ impl World {
             Nest => if t.n > 0 { (format!("Take back {} stolen gem{}", t.n, if t.n > 1 { "s" } else { "" }), true) } else { return None },
             Rattle => ("Pick up the loose iron".into(), !full),
             Stairs if self.depth == 0 => ("Go down".into(), true),
+            Stairs if t.n >= crate::ways::UP => ("Go up".into(), true),
             Stairs => {
                 let kept = self.mobs.iter().any(|m| m.kind == MobKind::Keeper && m.mode != Mode::Kneel);
                 if kept { ("The Keeper stands on the stair".into(), false) }
@@ -864,6 +865,8 @@ impl World {
                 self.say("Yours again. It kept them very clean.");
             }
             Rattle => { self.floor.things[i].gone = true; self.give(Item::Rattle); }
+            Stairs if self.depth == 0 => self.go_under(t.n as usize),
+            Stairs if t.n >= crate::ways::UP => self.go_up(t.n),
             Stairs => self.descend(),
             Stand => self.buy(i),
             Shopkeeper => match self.service() {
@@ -1357,6 +1360,7 @@ impl World {
                 ThingKind::Cauldron if t.on => (0.4, 5., LightKind::Fire),
                 ThingKind::Sac => (0.6, 4., LightKind::Sac),
                 ThingKind::Torch => (1.5, 5.2, LightKind::Torch),
+                ThingKind::Stairs if t.n >= crate::ways::UP => (1.7, 6., LightKind::Day),
                 ThingKind::Shopkeeper => (1.4, 6., LightKind::Shop),
                 ThingKind::Font if !t.on => (0.8, 3.6, LightKind::Font),
                 ThingKind::Ward => (0.4, 5., LightKind::Ward),
@@ -1364,7 +1368,7 @@ impl World {
                 _ => continue,
             };
             // Torches hang on a wall face; their light starts just in front of it.
-            let off = if t.kind == ThingKind::Torch { let o = t.out(); (o.0 * 0.25, o.1 * 0.25) } else { (0., 0.) };
+            let off = if matches!(t.kind, ThingKind::Torch | ThingKind::Stairs) { let o = t.out(); (o.0 * 0.25, o.1 * 0.25) } else { (0., 0.) };
             out.push(Light { x: t.x + off.0, y: t.y + off.1, h, radius, kind });
         }
         // The nearest few flames speak for the rest.

@@ -38,6 +38,7 @@ pub mod state;
 pub mod stress;
 pub mod tries;
 pub mod tuning;
+pub mod ways;
 pub mod wet;
 pub mod tread;
 pub mod traces;

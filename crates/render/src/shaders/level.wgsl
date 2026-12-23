@@ -381,7 +381,7 @@ fn lying(at: vec2f, water: bool, floor_: vec3f, ao: f32) -> Lying {
 /// into each other raggedly. `up`: where it is on a face.
 fn earth(m: Mid, wall: bool, up: vec2f) -> vec3f {
     let own = m.meta_.w & 7u;
-    let near = vec4u(m.meta_.y & 7u, (m.meta_.y >> 3u) & 7u, (m.meta_.y >> 6u) | ((m.meta_.w >> 3u) & 1u) << 2u, (m.meta_.w >> 4u) & 7u);
+    let near = vec4u(m.meta_.y & 7u, (m.meta_.y >> 3u) & 7u, (m.meta_.y >> 6u) | (((m.meta_.w >> 3u) & 1u) << 2u), (m.meta_.w >> 4u) & 7u);
     let at = select(m.at.xy, up, wall);
     let p = floor(at * 16.0);
     var kind = own;

@@ -29,6 +29,8 @@ pub struct Camera {
 }
 
 impl Camera {
+    /// How far off anything that stands on the ground is still drawn.
+    pub fn reach(&self) -> f32 { if self.far > FAR { 60. } else { 26. } }
     pub fn forget(&mut self) { self.placed = false; }
     pub fn recoil(&mut self, v: f32) { self.kick_v += v; }
 

@@ -109,7 +109,8 @@ pub struct Light { pub x: f32, pub y: f32, pub h: f32, pub radius: f32, pub kind
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum LightKind { Lamp, Brazier, Torch, Wisp, Warden, Sentry, Ward, Moth, Shop, Font, Boss, Bomb, Fire, /// Bile, through the skin of what holds it.
     Sac, /// What grows and shines, or what has eaten it.
-    Glow }
+    Glow, /// What falls down a stair from outside.
+    Day }
 
 #[derive(Clone)]
 pub struct World {
@@ -145,6 +146,8 @@ pub struct World {
     pub tread: crate::tread::Treads,
     pub traces: crate::traces::Traces,
     pub smoke: crate::smoke::Smoke,
+    /// How this run goes between the place above and what is under it.
+    pub ways: crate::ways::Ways,
     pub(crate) sim: crate::sim::Hidden,
 }
 
