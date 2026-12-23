@@ -27,11 +27,13 @@ struct Mid { @builtin(position) clip: vec4f, @location(0) @interpolate(flat, eit
     // A soft edge: a few rays to different parts of the flame.
     let from_ = p + n * vec3f(0.1, 0.1, 0.02);
     let across = normalize(vec2f(-to.y, to.x) + vec2f(1e-4, 0.0)) * abs(m.color.a);
+    // The lamp in the hand is told by the sign.
+    let most = select(9.0, 0.14, m.color.a < 0.0);
     let rays = i32(g.size.w);
     var open = 0.0;
     for (var k = 0; k < rays; k++) {
         let f = (f32(k) + 0.5) / f32(rays) * 2.0 - 1.0;
-        open += reach(from_, vec3f(m.at.xy + across * f, m.at.z));
+        open += reach(from_, vec3f(m.at.xy + across * f, m.at.z), most);
     }
     open /= f32(rays);
     if (open <= 0.0) { discard; }
@@ -50,7 +52,8 @@ struct Mid { @builtin(position) clip: vec4f, @location(0) @interpolate(flat, eit
             let two = g.under[k / 2];
             let own = select(two.xy, two.zw, k % 2 == 1);
             let soft = 0.04 + abs(m.color.a) * u;
-            if (h > own.x) { open *= 1.0 - own.y * (1.0 - smoothstep(b.z - soft, b.z + soft, length(c - to.xy * u))); }
+            let wide = min(b.z, most * (1.0 - u) * sqrt(flat2));
+            if (h > own.x) { open *= 1.0 - own.y * (1.0 - smoothstep(wide - soft, wide + soft, length(c - to.xy * u))); }
         }
     }
     let k = d2 / (r * r);
