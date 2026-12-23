@@ -168,7 +168,8 @@ impl Delver {
 }
 
 // ------------------------------------------------------------------ deeds
-ids!(Deed { Escape, Haul, Routed, Wirework, NotToday, Reclaimed, ShutOut, DarkRunner, Unspent, EveryDelver, ThroughWall, Bombed, LastBreath, Spiked, Slipped, EveryDraught, Crowned });
+ids!(Deed { Escape, Haul, Routed, Wirework, NotToday, Reclaimed, ShutOut, DarkRunner, Unspent, EveryDelver, ThroughWall, Bombed, LastBreath, Spiked, Slipped, EveryDraught, Crowned,
+    Unscathed, ThreeWays, Conductor, Doused, Assayer });
 impl Deed {
     /// Name, what it is for, and the Steam achievement it reports as.
     pub fn info(self) -> (&'static str, &'static str, &'static str) {
@@ -190,6 +191,11 @@ impl Deed {
             ("Past the Keeper", "Take the last stairs while the Keeper kneels.", "KEEPER_SLIPPED"),
             ("All Draughts Known", "Name every potion and scroll in one run.", "ALL_DRAUGHTS_KNOWN"),
             ("Uncrowned", "Put down the Crown Warden.", "CROWN_BROKEN"),
+            ("Not a Scratch", "Put down somebody in armour whom no blade or ball of yours has touched.", "ARMOUR_UNTOUCHED"),
+            ("Three Ways", "Bring three different pairs of stuffs together in one fight.", "THREE_MEETINGS"),
+            ("Good Conductor", "Strike two at once with one charge through the wet, and not yourself.", "CHARGE_TWO"),
+            ("Doused", "Put a fire out with water you let loose.", "FIRE_DOUSED"),
+            ("Assayer", "Try six different pairs of stuffs in one run.", "SIX_TRIED"),
         ][self as usize]
     }
 }

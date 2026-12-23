@@ -93,7 +93,8 @@ impl World {
     pub(crate) fn there_is(&self) -> [f32; Stuff::ALL.len()] {
         let mut n = [0.; Stuff::ALL.len()];
         let mut add = |f: gem_matter::Figure, share: f32| for s in &plan(f).slots { n[s.stuff as usize] += share; };
-        for t in self.floor.things.iter().filter(|t| !t.gone && is_breakable(t.kind)) { if let Some((f, _)) = crate::props::stance(t) { add(f, crate::tuning::ether::CRUMBS); } }
+        // What there is one of in a whole run is worth more whole: he does not send anybody to break it.
+        for t in self.floor.things.iter().filter(|t| !t.gone && is_breakable(t.kind) && t.kind != ThingKind::Wonder) { if let Some((f, _)) = crate::props::stance(t) { add(f, crate::tuning::ether::CRUMBS); } }
         // Nobody can be told to go and kill the Warden.
         for m in self.mobs.iter().filter(|m| m.fightable() && parts(m.kind) && !matches!(m.kind, MobKind::Warden | MobKind::Keeper | MobKind::Crown)) { add(m.figure(), BODIES); }
         n[Stuff::Gem as usize] += self.floor.things.iter().filter(|t| t.kind == ThingKind::Vein && !t.gone).count() as f32 * VEIN_SHEDS as f32;

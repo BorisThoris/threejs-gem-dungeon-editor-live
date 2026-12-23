@@ -93,8 +93,8 @@ impl Ui {
             if what == Touch::Attack { pen.sprite_in(self.art.weapon(w.player.weapon), face.inset(5.), c); } else { pen.icon_mid(icon, face, c); }
             if what == Touch::Power {
                 let k = crate::power::pays(w);
-                pen.line(r(x - 19., y - 14., 38., 8.), Al::Mid, w.player.craft.power.name(), if live { PALE } else { DIM }, On::World);
-                pen.line(r(x - 19., y + 6., 38., 8.), Al::Mid, &crate::power::cost(w), if k { TEXT } else { ORANGE }, On::World);
+                pen.line(r(x - 19., y - 14., 38., 8.), Al::Mid, w.player.craft.power.name(), if live { PALE } else { DIM }, On::Strip);
+                pen.line(r(x - 19., y + 6., 38., 8.), Al::Mid, &crate::power::cost(w), if k { TEXT } else { ORANGE }, On::Strip);
             }
             if busy > 0. { hud::bar(pen, r(x - 10., y + 9., 20., 4.), 1. - busy, GOLD); }
             self.touch.regions.push(TouchRegion { what, x: x - 22., y: y - 22., w: 44., h: 44., round: true });

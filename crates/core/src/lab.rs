@@ -112,6 +112,12 @@ impl World {
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
     }
+    /// Has the frame of the roof it holds worked out, and does nothing to it.
+    pub fn lab_frame(&mut self, i: usize) { self.frame_on(i); }
+    /// The very same thing, made of something else.
+    pub fn lab_made_of(&mut self, i: usize, s: gem_matter::Stuff) { let mut p = self.unprop(i); for k in &mut p.body.skin { k.stuff = s; } self.props.push(p); }
+    /// What holds up a roof is cut through at the foot.
+    pub fn lab_give(&mut self, i: usize) { self.undermined(i, None); self.give_way(i); }
     pub fn lab_break(&mut self, i: usize) { self.smash(i); }
     /// Sets another one down, awake or not, for as often as somebody wants to try.
     pub fn lab_guard(&mut self, x: f32, y: f32, clad: bool) -> u32 { let m = self.spawn(MobKind::Bonehand, x, y); m.clad = clad; m.id }
@@ -120,7 +126,7 @@ impl World {
     /// A gate opened from here.
     pub fn lab_open(&mut self, gate: usize) { self.store_opens(gate, false); }
     /// Something that holds something up. Says which thing it is.
-    pub fn lab_rest(&mut self, kind: ThingKind, x: f32, y: f32) -> usize { self.sim.dirty = true; let i = self.floor.add_thing(kind, x, y, 0).id; self.building.rests = crate::support::rests(&self.floor); i }
+    pub fn lab_rest(&mut self, kind: ThingKind, x: f32, y: f32) -> usize { self.sim.dirty = true; let i = self.floor.add_thing(kind, x, y, 0).id; self.building.rests = crate::support::rests(&self.floor); self.building.frames.clear(); i }
     /// A lamp over a place, and the cleat on a wall that its rope is made fast to, facing south.
     pub fn lab_lamp(&mut self, at: (f32, f32), wall: (f32, f32)) -> (usize, usize) {
         let roof = self.floor.ceil_at(at.0, at.1);
@@ -159,7 +165,7 @@ impl World {
     /// What is across a doorway: planks, a grate for so long, or neither.
     pub fn lab_bar(&mut self, door: usize, planks: bool, grate: f32) { let until = if grate > 0. { self.time + grate } else { 0. }; let d = &mut self.floor.doors[door]; (d.barred, d.grate_until) = (planks, until); self.sim.dirty = true; }
     /// Stands a pillar somewhere.
-    pub fn lab_pillar(&mut self, x: f32, y: f32) -> usize { self.sim.dirty = true; self.floor.add_thing(ThingKind::Pillar, x, y, 0).id }
+    pub fn lab_pillar(&mut self, x: f32, y: f32) -> usize { self.lab_rest(ThingKind::Pillar, x, y) }
     /// A real floor with nobody on it, two steps in front of a door of this biome (seeds without one are passed over).
     pub fn lab_door(seed: u32, biome: Biome) -> World {
         let (mut w, x, y, d) = (seed..seed + 40).flat_map(|s| (1..=crate::tuning::FLOORS).map(move |k| (s, k))).find_map(|(s, depth)| {
@@ -190,6 +196,32 @@ impl World {
         w.sim.checkpoint.clear();
         w
     }
+    /// A real floor with nobody on it, just inside the first room of this shape or purpose, whichever of its ways in shows the most of it.
+    pub fn lab_hall(seed: u32, what: &str) -> World {
+        let (mut w, r) = (seed..seed + 80).flat_map(|s| (1..=crate::tuning::FLOORS).map(move |k| (s, k))).find_map(|(s, depth)| {
+            let f = Floor::generate(s, depth, Options::default());
+            let r = f.rooms.iter().find(|r| r.kind == RoomKind::Normal && { let at = f.site(r.id); format!("{:?}", at.purpose) == what || format!("{:?}", at.shape) == what })?.id;
+            let mut w = World::new(s, crate::data::Delver::ALL[0]);
+            if depth > 1 { w.enter(depth); }
+            Some((w, r))
+        }).expect("some floor has one");
+        let f = &w.floor;
+        let far = |x: f32, y: f32, a: f32| { let mut d = 0.; while d < 40. && f.flags[f.idx(x + a.cos() * d, y + a.sin() * d)] & SOLID == 0 { d += 0.25; } d };
+        let best = f.doors.iter().filter(|d| d.room == r && d.kind != DoorKind::Crack).filter_map(|d| {
+            let (x, y) = d.center();
+            let a = [0f32, 1., 2., 3.].into_iter().map(|k| k * std::f32::consts::FRAC_PI_2).find(|a| f.room_of(x + a.cos() * 1.2, y + a.sin() * 1.2) == r as i32)?;
+            let (x, y) = (x + a.cos() * 1.2, y + a.sin() * 1.2);
+            // Of the ways to look from here, the one that has most of the room about it.
+            let look = (-6..=6).map(|k| a + k as f32 * 0.12).max_by(|p, q| { let sum = |a: f32| (-3..=3).map(|k| far(x, y, a + k as f32 * 0.17)).sum::<f32>(); sum(*p).total_cmp(&sum(*q)) })?;
+            Some((far(x, y, look), x, y, look))
+        }).max_by(|a, b| a.0.total_cmp(&b.0)).expect("a way in");
+        w.mobs.clear();
+        (w.player.x, w.player.y, w.player.face) = (best.1, best.2, best.3);
+        (w.player.px, w.player.py) = (best.1, best.2);
+        (w.player.lives, w.player.charges) = (9, 12);
+        w.sim.checkpoint.clear();
+        w
+    }
     /// The power to hand, worked at once: whether anything came of it.
     pub fn lab_work(&mut self) -> bool { let n = self.events.len(); self.work(); self.events[n..].iter().any(|e| e.kind == crate::Ev::Worked) }
     /// So much of a stuff in the store, and an edge of it, or something it is wet with, on the weapon in hand.
@@ -201,7 +233,9 @@ impl World {
     }
 
     /// A real floor with nobody on it but who is wanted, in front of one of its secrets: `hollow`, `iron`, `crystal`, `gold`,
-    /// `Statue`, `Pillar`, `Crate` or `Barrel` with something in it, or a room that tells `Charred`, `Bled`, ... Says where to look.
+    /// `Statue`, `Pillar`, `Crate` or `Barrel` with something in it, or a room that tells `Charred`, `Bled`, ...,
+    /// or somebody's coffer: `Pedlar`, `Thief`, `Watch`, `Smith`, `Dead`; or a wonder: `Bell`,
+    /// `Giant`, `Stars`. Says where to look.
     pub fn lab_secret(seed: u32, what: &str) -> (World, (f32, f32)) {
         let floors = (seed..seed + 400).flat_map(|s| (1..=crate::tuning::FLOORS).map(move |d| (s.wrapping_mul(0x9e37_79b1), d)));
         let (mut w, at, room) = floors.into_iter().find_map(|(s, d)| {
@@ -217,7 +251,11 @@ impl World {
                 "ice" => { let z = w.secrets.frozen.first()?; (z.at, z.room) }
                 "iron" | "crystal" | "gold" => thing(w.secrets.seams.iter().find(|s| format!("{:?}", crate::secrets::Ore::of(&f.things[s.thing])).to_lowercase() == what)?.thing),
                 "Statue" | "Pillar" | "Crate" | "Barrel" => thing(w.secrets.stowed.iter().find(|s| format!("{:?}", f.things[s.thing].kind) == what && !matches!(s.what, crate::secrets::What::Slip(_)))?.thing),
-                _ => { let s = w.secrets.scenes.iter().find(|s| format!("{:?}", s.tale) == what)?; (s.at, s.room) }
+                _ if w.wonder.as_ref().is_some_and(|m| format!("{:?}", m.what) == what) => { let m = w.wonder.as_ref()?; (m.at, m.room) }
+                _ => match w.hoard.iter().find(|c| format!("{:?}", c.whose) == what) {
+                    Some(c) => thing(c.thing),
+                    None => { let s = w.secrets.scenes.iter().find(|s| format!("{:?}", s.tale) == what)?; (s.at, s.room) }
+                },
             };
             Some((w, at, room))
         }).expect("some floor has one");

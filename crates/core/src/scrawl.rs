@@ -44,6 +44,12 @@ fn line(a: Stuff, b: Stuff, how: Meet, who: bool, pick: usize) -> String {
             Meet::Feed => format!("{ca} was on his {b} by the morning. He has not said anything about it."),
             Meet::Float => format!("Pour {a} on him and it stays on top. Then think about your lamp."),
             Meet::Foul => format!("{ca} in him goes all through him. He is no better for it."),
+            Meet::Sicken => format!("A little {a} on the blade first. Then keep away, and count."),
+            Meet::Mend => format!("Do not spill {a} near him. It mends him as well as you."),
+            Meet::Cure => format!("The {b} was working on him until he fell in the {a}."),
+            Meet::Flash => format!("{ca} beside him, a spark from the door. Nobody woke."),
+            Meet::Wake => format!("His {b} warms the {a}, and it remembers."),
+            Meet::Draw => format!("Hold {a} near him and his {b} comes to you. So does he."),
         };
     }
     match how {
@@ -55,6 +61,12 @@ fn line(a: Stuff, b: Stuff, how: Meet, who: bool, pick: usize) -> String {
         Meet::Melt => format!("{ca} will hold you until somebody brings {b}."),
         Meet::Feed => of(&[format!("Mop up the {b}. The {a} likes it."), format!("{ca} again. It comes where there is {b}.")]),
         Meet::Float => of(&[format!("{ca} lies on top of {b}. Do not think it is out because it is wet."), format!("We tipped {b} on burning {a}. Now all of it burns.")]),
+        Meet::Sicken => of(&[format!("Look where you kneel. {ca} finds every cut."), format!("He went through the {a} to save ten steps. He did not save them.")]),
+        Meet::Mend => of(&[format!("{ca} closes what a blade opened. Leave some for the next."), format!("Kneel in the {a} if you are cut. If you are not, step round it.")]),
+        Meet::Cure => of(&[format!("Pour {a} on the {b} and both are gone."), format!("If it is the {b}, find the {a}. Do not sit down first.")]),
+        Meet::Flash => format!("No {b} by the {a}. The last man to try it is on the ceiling."),
+        Meet::Wake => format!("Bent it, threw it by the {b}, and the {a} straightened itself."),
+        Meet::Draw => format!("My {b} went across the room to the {a}, and I had hold of it."),
         Meet::Foul => of(&[format!("Do not drink here. {ca} got in the {b}, and there is no getting it out."), format!("One drop of {a}, and all the {b} is as bad.")]),
     }
 }

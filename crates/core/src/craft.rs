@@ -3,6 +3,7 @@
 //! blade in hand, and from then on it does what that stuff does, until it is worn off it. What runs is not kept: a blade is
 //! dipped in it where it lies. What each stuff makes of an edge is in the bank (`Stuff::hone`); nothing here knows one by name.
 
+use crate::poison::sickens;
 use crate::data::Weapon;
 use crate::ether::{Body, Grain};
 use crate::map::MobKind;
@@ -40,12 +41,14 @@ pub struct Coat { pub stuff: Stuff, pub left: u8 }
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Bound { pub edges: [Option<Edge>; Weapon::ALL.len()], pub coats: [Option<Coat>; Weapon::ALL.len()] }
 
+/// How much of it a blade takes up, in full cells.
+fn takes(s: Stuff) -> f32 { if sickens(s) { crate::tuning::poison::COAT } else { DIP_TAKES } }
 /// Whether a blade comes out of it wet with something worth having there.
-pub fn coats(s: Stuff) -> bool { s.row().flow.is_some() && (flares(s) || eats(s)) }
+pub fn coats(s: Stuff) -> bool { s.row().flow.is_some() && (flares(s) || eats(s) || sickens(s)) }
 fn flares(s: Stuff) -> bool { meet(s, Stuff::Ember) == Some((Meet::Light, true)) }
 fn eats(s: Stuff) -> bool { meet(s, Stuff::Iron) == Some((Meet::Eat, true)) }
 
-fn named(s: &str) -> Option<Stuff> { Stuff::ALL.into_iter().find(|k| format!("{k:?}") == s) }
+pub(crate) fn named(s: &str) -> Option<Stuff> { Stuff::ALL.into_iter().find(|k| format!("{k:?}") == s) }
 fn list(all: impl Iterator<Item = String>) -> String { let v: Vec<String> = all.collect(); if v.is_empty() { "none".into() } else { v.join(",") } }
 
 impl Bound {
@@ -230,6 +233,11 @@ impl World {
     pub(crate) fn coat_lands(&mut self, m: &mut Mob, lit: bool) {
         let w = self.player.weapon as usize;
         let Some(mut c) = self.player.gear.bound.coats[w] else { return };
+        if sickens(c.stuff) && !lit {
+            c.left -= 1;
+            self.player.gear.bound.coats[w] = (c.left > 0).then_some(c);
+            return self.poison_mob(m, takes(c.stuff) / COAT_LASTS as f32);
+        }
         if flares(c.stuff) {
             // Once, and all of it, unless there was enough for twice.
             if !lit { return; }
@@ -266,16 +274,32 @@ impl World {
         }
         off.len()
     }
+    /// Water takes off a blade whatever mixes with it, and has it from then on; and what undoes it is spent on it.
+    pub(crate) fn rinse(&mut self, x: f32, y: f32) {
+        let w = self.player.weapon as usize;
+        let Some(c) = self.player.gear.bound.coats[w] else { return };
+        let much = takes(c.stuff) * c.left as f32 / COAT_LASTS as f32;
+        if self.doused_at(x, y) && meet(c.stuff, Stuff::Water) == Some((Meet::Foul, true)) { self.pour(c.stuff, x, y, much); }
+        else if self.pools.drain(x as i32, y as i32, much, |s| meet(s, c.stuff) == Some((Meet::Cure, true))) > 0. { self.came(Stuff::Balm, c.stuff, x, y); }
+        else { return; }
+        self.player.gear.bound.coats[w] = None;
+        self.events.push(Event { kind: Ev::EdgeGoes, x, y, h: 0.1, n: c.stuff as usize as f32, ..Default::default() });
+    }
     /// The blade has gone through what lies on the floor there.
     pub(crate) fn dip(&mut self, x: f32, y: f32) {
         let w = self.player.weapon as usize;
         let Some((s, _)) = self.pools.at(x, y).filter(|p| coats(p.0)) else { return };
         let lasts = COAT_LASTS * self.thrift() as u8;
         if self.player.gear.bound.coats[w].is_some_and(|c| c.stuff == s && c.left >= lasts) { return; }
-        if self.pools.drain(x as i32, y as i32, DIP_TAKES, |o| o == s) < DIP_TAKES * 0.5 { return; }
-        self.player.gear.bound.coats[w] = Some(Coat { stuff: s, left: lasts });
+        // The hook makes more of what works by touching. Of what gets into somebody it only holds more.
+        let most = takes(s) * if sickens(s) { self.thrift() as f32 } else { 1. };
+        let got = self.pools.drain(x as i32, y as i32, most, |o| o == s);
+        if got < takes(s) * 0.5 { return; }
+        // What is in somebody afterwards is no more than was on the floor.
+        let left = if sickens(s) { (got / takes(s) * COAT_LASTS as f32 + 0.01) as u8 } else { lasts };
+        self.player.gear.bound.coats[w] = Some(Coat { stuff: s, left });
         self.events.push(Event { kind: Ev::Bound, x, y, h: 0.1, n: s as usize as f32, ..Default::default() });
-        self.say(if flares(s) { format!("The blade comes up wet with {}. One spark, and it burns once.", s.row().name) } else { format!("The blade comes up wet with {}. It eats iron: theirs first, and then yours.", s.row().name) });
+        self.say(if sickens(s) { format!("The blade comes up wet with {}. Whoever has blood will sicken of it; and one spark, and it burns.", s.row().name) } else if flares(s) { format!("The blade comes up wet with {}. One spark, and it burns once.", s.row().name) } else { format!("The blade comes up wet with {}. It eats iron: theirs first, and then yours.", s.row().name) });
     }
     /// How much longer than iron the edge in hand stays alight.
     pub(crate) fn burns_on(&self) -> f32 { self.player.gear.bound.edges[self.player.weapon as usize].map_or(1., |e| 1. + EDGE_BURNS * e.stuff.row().tinder) }

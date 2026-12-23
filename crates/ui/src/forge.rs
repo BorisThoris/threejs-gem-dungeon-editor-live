@@ -61,11 +61,15 @@ impl Ui {
         let Some(Bench { coals, jobs }) = w.bench() else { return self.leave(acts) };
         self.scrim(ctx, pen, 0.62);
         let tall = ctx.w < 460.;
-        let mut room = self.window(ctx, pen, 520., if tall { 460. } else { 290. }, if coals { "At the brazier" } else { "At the anvil" });
+        let touch = ctx.device == Device::Touch;
+        let bh = self.thumb(ctx, 18.);
+        let mut room = self.window(ctx, pen, 520., match (tall, touch) { (true, false) => 460., (false, false) => 290., _ => ctx.h }, if coals { "At the brazier" } else { "At the anvil" });
         let top = room.top(13.);
         pen.line(top, Al::Mid, &on_now(w), TEXT, On::Shade);
         room.top(2.);
-        let step = if tall { 24. } else { ((room.h - 4.) / jobs.len() as f32).clamp(20., 26.).floor() };
+        // Under a finger as tall as there is room for: a row is only looked at, and it is the button that has to be hit.
+        let most = if touch { self.thumb(ctx, 0.) + 2. } else if tall { 24. } else { 26. };
+        let step = ((room.h - if tall { 150. + bh } else { 4. }) / jobs.len() as f32).min(most).max(20.).floor();
         let (list, mut side) = if tall { let l = room.top(step * jobs.len() as f32 + 4.); (l, room) } else { let l = room.left((room.w * 0.47).round()); room.left(8.); (l, room) };
 
         let mut chosen = None;
@@ -105,10 +109,10 @@ impl Ui {
         let j = &jobs[look];
         pen.nine(Nine::Well, side, WHITE);
         side = side.pad(8., 6.);
-        let b = side.foot(19.);
+        let b = side.foot(bh + 1.);
         side.foot(3.);
         let verb = match j.work { Work::Mend { .. } => "Mend", Work::Bind(_) => "Bind it", Work::Snuff => "Snuff it" };
-        if self.button(pen, DO, b.center(b.w.min(140.), 18.), verb, j.can.is_ok()) { chosen = Some(look); }
+        if self.button(pen, DO, b.center(b.w.min(140.), bh), verb, j.can.is_ok()) { chosen = Some(look); }
         pen.line(side.top(12.), Al::Mid, &label(j), GOLD, On::Shade);
         let (says, more) = match j.work {
             Work::Bind(s) => { let h = s.hone().expect("it is on the bench"); (format!("{}.", heading(h.says)), besides(s, h)) }

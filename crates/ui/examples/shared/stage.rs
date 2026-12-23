@@ -127,6 +127,10 @@ pub fn scenes() -> Vec<Scene> {
     let (x, y) = (w.player.x, w.player.y);
     w.prompt = Some(Prompt { text: "Have him mend your blade and the lantern (1 gem)\nLook down: give him 150 gemstone for 2 gems".into(), x, y, ok: true });
     v.push(s("hud_counter", Some(w), false, vec![]));
+    let mut w = base();
+    let (x, y) = (w.player.x, w.player.y);
+    w.prompt = Some(Prompt { text: "A bomb for the Keeper: the 1 you have, and you owe 1. The floor will hear of it\nHe wants 150 gemstone too, for 2 gems. You have 120".into(), x, y, ok: true });
+    v.push(s("hud_counter_owes", Some(w), false, vec![]));
 
     let mut w = base();
     let t = w.time;
@@ -268,6 +272,7 @@ pub fn scenes() -> Vec<Scene> {
         v.push(Scene { events: e, late: Some(late), then: |w| (w.player.ether, w.player.gems) = (65., w.player.gems + 1), ..s(name, Some(w), false, vec![]) });
     }
     v.push(s("pause", Some(base()), true, vec![down()]));
+    for (name, world) in [("title_touch", None), ("pause_touch", Some(base()))] { let paused = world.is_some(); v.push(Scene { device: Device::Touch, ..s(name, world, paused, vec![]) }); }
     v.push(s("abandon", Some(base()), true, vec![up(), ok()]));
     v.push(s("satchel", Some(base()), true, vec![down(), ok(), right()]));
     v.push(s("satchel_use", Some(base()), true, vec![down(), ok(), right(), right(), ok()]));
@@ -291,7 +296,22 @@ pub fn scenes() -> Vec<Scene> {
     (w.phase, w.depth, w.ended_by) = (Phase::Lost, 2, gem_core::blame::Spark::Slag.says());
     w.deeds = vec![Deed::Bombed];
     w.stats.kills = 9; w.stats.lives_lost = 3;
-    v.push(s("lost", Some(w), false, vec![]));
+    v.push(s("lost", Some(w.clone()), false, vec![]));
+    // As much as there can be to say: the longest of everything, and lives lost before.
+    use gem_core::fate::{Help, Loss};
+    let by = "the thing that comes when you stay";
+    let blow = |by: &'static str, depth| Loss { by: by.into(), depth, cycle: 0, at: 200., lives: 1, iron: true, behind: true, past: true, stood: Some(gem_matter::Stuff::Oil) };
+    w.ended_by = by;
+    w.fate.losses = vec![blow("a sac, from too near", 1), blow("your own shot, through the wet", 1), blow("a fire that running slag had lit", 2), blow(by, 2)];
+    w.fate.help = vec![Help::Wear, Help::Charge(gem_matter::Stuff::Water)];
+    w.fate.tried = 0b1011;
+    w.deeds = vec![Deed::Bombed, Deed::Unscathed, Deed::ThreeWays, Deed::Conductor, Deed::Doused];
+    v.push(s("lost_told", Some(w.clone()), false, vec![]));
+    // And as it mostly is.
+    (w.ended_by, w.deeds) = ("a Bonehand", vec![]);
+    w.fate.losses = vec![blow("a slime", 1), Loss { iron: false, past: false, stood: None, ..blow("a Bonehand", 2) }];
+    w.fate.help = vec![Help::Still];
+    v.push(s("lost_plain", Some(w), false, vec![]));
     let mut w = base();
     (w.phase, w.depth, w.player.gems, w.cycle, w.stats.seconds) = (Phase::Won, 4, 31, 2, 4210.);
     w.seed = u32::MAX;

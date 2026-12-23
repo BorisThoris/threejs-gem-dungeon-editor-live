@@ -56,7 +56,7 @@ impl Floor {
                 if best.is_some_and(|b| d >= b.0) { continue; }
                 let (cx, cy) = (x as f32 + 0.5, y as f32 + 0.5);
                 let (things, doors) = if wide { (1.7, 2.6) } else { (1., 1.6) };
-                if self.things.iter().any(|t| !t.gone && (t.x - cx).hypot(t.y - cy) < things) || self.doors.iter().any(|d| d.tiles().iter().any(|t| (t.0 as f32 + 0.5 - cx).hypot(t.1 as f32 + 0.5 - cy) < doors)) { continue; }
+                if self.things.iter().any(|t| !t.gone && (t.x - cx).hypot(t.y - cy) < things) || self.doors.iter().any(|d| d.tiles().any(|t| (t.0 as f32 + 0.5 - cx).hypot(t.1 as f32 + 0.5 - cy) < doors)) { continue; }
                 // Out of a wall in the north first: that is the one it is looked at from everywhere.
                 let side = [(0, 1), (1, 0), (-1, 0), (0, -1)].into_iter().find(|&(ox, oy)| clear(x + ox, y + oy)
                     && (-1..=1).all(|k| !wide && k != 0 || self.tiles[((y - oy + k * ox) * self.w + x - ox + k * oy) as usize] == Tile::Wall && clear(x + k * oy, y + k * ox)));
@@ -125,6 +125,8 @@ impl World {
     }
     /// Which ways out of the yard have been opened, to be open from now on.
     pub(crate) fn note_open(&mut self) {
+        // The lab has other open places than the one the ways are in.
+        if self.floor.w != land::W || self.floor.h != land::H { return; }
         let was = self.ways.open;
         for (k, tiles) in shut().iter().enumerate() {
             if tiles.iter().any(|&(x, y)| { let i = (y * self.floor.w + x) as usize; self.floor.tiles[i].open() && self.floor.flags[i] & SOLID == 0 }) { self.ways.open |= 1 << k; }

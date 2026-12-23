@@ -72,7 +72,8 @@ impl World {
     pub(crate) fn work(&mut self) {
         let (power, x, y) = (self.player.craft.power, self.player.x, self.player.y);
         if self.player.ether < power.cost() {
-            self.emit(Ev::Deny, x, y, 0.);
+            // Marked, so that whoever has never paid for one is told with what.
+            self.emit(Ev::Deny, x, y, 1.);
             return self.say(format!("{} takes {} ether.", power.name(), power.cost()));
         }
         match self.foresee() {
@@ -366,6 +367,7 @@ impl World {
         self.owes(f, |i| p.body.skin.get(i).is_some_and(|s| !s.held));
         p.make_whole(f);
         self.props.push(p);
+        self.frame_mended(i);
         self.building.falls.retain(|f| f.thing != i);
     }
     fn mend_door(&mut self, i: usize) {

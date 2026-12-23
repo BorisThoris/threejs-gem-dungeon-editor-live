@@ -146,6 +146,22 @@ fn with_the_hook_a_dip_does_for_twice_the_blows() {
     };
     assert_eq!((flares(&[]), flares(&[Relic::Hook])), (1, 2));
 }
+/// Poison is counted: a blade holds twice as much of it with the hook, and all of that came off the floor.
+#[test]
+fn with_the_hook_a_blade_holds_more_poison_and_makes_none() {
+    let dose = tuning::poison::COAT / COAT_LASTS as f32;
+    let dips = |relics: &[Relic], pours: usize| {
+        let mut w = with(relics);
+        for _ in 0..pours { w.lab_pour(Stuff::Venom, 9.5, 7.3); }
+        let lies = |w: &World| w.pools.cells.iter().filter(|c| c.stuff == Stuff::Venom).map(|c| c.deep).sum::<f32>();
+        let was = lies(&w);
+        for k in 0..80 { step(&mut w, Input { attack: k == 0, pitch: -0.9, ..Default::default() }); }
+        let left = w.player.gear.bound.coats[0].map_or(0, |c| c.left);
+        assert!(left as f32 * dose <= was - lies(&w) + 0.01, "{left} blows of {dose} out of {}", was - lies(&w));
+        left
+    };
+    assert_eq!((dips(&[], 6), dips(&[Relic::Hook], 6)), (COAT_LASTS, COAT_LASTS * 2));
+}
 #[test]
 fn with_the_hook_a_mend_takes_half_the_iron_and_makes_none() {
     let mend = |relics: &[Relic]| {

@@ -119,8 +119,8 @@ fn each_way_goes_both_ways() {
         assert!(steps[id(f, f.exit)] < u16::MAX, "seed {seed} way {by}: no way on");
         if by > 0 {
             assert_ne!(f.rooms[f.room_of(f.start.0, f.start.1) as usize].kind, RoomKind::Start);
-let off = |m: &Mob| (m.x - f.start.0).hypot(m.y - f.start.1);
-            for m in w.mobs.iter().filter(|m| m.fightable() && off(m) < 5.) { panic!("seed {seed} way {by}: a {:?} waits {:.1} from the stair", m.kind, off(m)); }
+            let off = |m: &Mob| (m.x - f.start.0).hypot(m.y - f.start.1);
+            if let Some(m) = w.mobs.iter().find(|m| m.fightable() && off(m) < 5.) { panic!("seed {seed} way {by}: a {:?} waits {:.1} from the stair", m.kind, off(m)); }
             near.extend(w.mobs.iter().filter(|m| m.kind == MobKind::Warden).map(|m| off(m) as i32));
         }
         let again = World::resume(w.checkpoint()).expect("loads");
