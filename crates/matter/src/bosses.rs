@@ -110,6 +110,9 @@ pub fn crown(m: &mut Model, act: Act, t: f32) {
         m.put(cage, ball(0.37, 0.50, 0.42), v(0., 0., 0.60)).cut(SHADE, block(0.24, 0.32, 0.30, 0.08), v(0.34, 0., 0.58));
         for y in [-0.21, 0., 0.21] { m.limb(cage.up(0.9).thin(), v(0.34 - y * y * 1.2, y, 0.26), v(0.34 - y * y * 1.2, y, 0.92), 0.026, 0.026); }
         for z in [0.42, 0.78] { m.put(cage.up(0.6), Shape::Ring(0.36, 0.026), v(0., 0., z)); }
+        // What it burns on, and what holds the skull up.
+        for y in [-0.16, 0., 0.16] { m.limb(cage.up(0.6), v(0.10, y, 0.40), v(-0.02, y * 1.6, 0.14), 0.05, 0.05); m.limb(cage.up(0.6), v(0.02, y, 0.62), v(-0.10, y * 1.2, 0.99), 0.05, 0.05); }
+        m.limb(cage, v(0., 0., 0.90), v(0.08, 0., 1.16), 0.10, 0.09).limb(cage, v(0., 0., 0.10), v(0., 0., -0.22), 0.30, 0.34);
         m.on(Zone::Heart).put(warm(0.4), ball(0.27, 0.33, 0.31), v(0.06, 0., 0.57));
         // The breast: half a barrel with a grate low in it, bound with gilt.
         m.wear(|m| {

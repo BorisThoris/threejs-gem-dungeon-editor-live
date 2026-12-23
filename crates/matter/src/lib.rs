@@ -330,7 +330,17 @@ mod tests {
         let n = |z: Zone, worn: bool| p.slots.iter().filter(|s| s.over == z && s.worn == worn).count();
         for z in [Zone::ArmL, Zone::ArmR, Zone::Heart, Zone::Torso, Zone::Head] { println!("{z:?}: {} worn over {}", n(z, true), n(z, false)); assert!(n(z, true) > 400, "{z:?}"); }
         assert!(p.slots.iter().filter(|s| s.zone == Zone::Head).all(|s| s.glow < 200 || s.stuff == Stuff::Ember));
-        println!("{} in all", p.slots.len());
+        // With all of them off, and the arms, the rest still hangs together: what does not hang from its fire falls.
+        let bare = |i: usize| !p.slots[i].worn && !matches!(p.slots[i].zone, Zone::ArmL | Zone::ArmR | Zone::Loose);
+        let mut seen = vec![false; p.slots.len()];
+        let mut todo: Vec<usize> = (0..p.slots.len()).filter(|i| p.slots[*i].zone == Zone::Heart && bare(*i)).collect();
+        for i in &todo { seen[*i] = true; }
+        while let Some(i) = todo.pop() { for j in p.near[i] { let j = j as usize; if j < seen.len() && !seen[j] && bare(j) { seen[j] = true; todo.push(j); } } }
+        for z in [Zone::Torso, Zone::Head, Zone::LegL, Zone::LegR] {
+            let (has, all) = (0..p.slots.len()).filter(|i| p.slots[*i].zone == z && bare(*i)).fold((0, 0), |a, i| (a.0 + seen[i] as usize, a.1 + 1));
+            println!("{z:?}: {has} of {all} hang from the fire");
+            assert!(has * 10 > all * 9, "{z:?}: {has} of {all}");
+        }
     }
 
     /// The eyes behind the slit are his own, and a plate that is struck off takes no other plate with it.

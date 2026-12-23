@@ -361,6 +361,7 @@ pub mod crown {
     pub const FROM_BRAZIER: f32 = 0.1;
     /// How far up it the slag's heat goes.
     pub const STOKED: f32 = 2.4;
+    pub const FADES: f32 = 0.64;
     /// Grains that find their place again each time, and how many steps are between.
     pub const MENDS: usize = 8;
     pub const MENDS_EVERY: u32 = 12;

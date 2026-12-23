@@ -553,6 +553,8 @@ impl Scene {
             let angle = a.angle + k as f32 * TAU / a.arms as f32;
             if s.time < a.from { self.marks.push(ground(5, a.x, a.y, g + 0.04, a.outer, [angle, a.inner, a.inner + (a.outer - a.inner) * wake, 0.42], [255, 80, 36], 0.9, 0.9)); continue; }
             self.marks.push(ground(4, a.x, a.y, g + 0.04, a.outer, [angle, 0.5, a.outer, a.inner], [255, 96, 40], 0.7, 0.5 * last));
+            // Out of the Crown it is fire, and that is the swarm's: see `ether`.
+            if w.boss.is_some() { continue; }
             let n = (a.outer - a.inner).ceil() as usize;
             for j in 0..n {
                 let r = a.inner + 0.5 + j as f32 * (a.outer - a.inner - 0.5) / n as f32;
