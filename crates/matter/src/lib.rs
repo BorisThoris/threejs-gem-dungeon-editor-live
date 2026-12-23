@@ -249,6 +249,9 @@ pub fn plan(f: Figure) -> &'static Plan { &made(f).plan }
 /// Whether it is built, for whoever would rather wait than build it.
 pub fn is_made(f: Figure) -> bool { PLANS[f as usize].get().is_some() }
 
+/// Whether nothing is left to build.
+pub fn all_made() -> bool { PLANS.iter().all(|p| p.get().is_some()) }
+
 /// What the title shows, and what every run needs in its first moments: these are built before the rest.
 pub const FIRST: &[Figure] = { use Figure::*; &[
     ArmLantern, ArmSword, Warden, DoorTimber, DoorMoss, DoorStone, DoorBone, Banner, Barrel, Crate, Torch, Shelf, Table, Web, Urn, Brazier, Chest, Spikes, Plate, Pillar, Lectern, Statue, Plinth, Frame, Sac,

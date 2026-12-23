@@ -114,8 +114,13 @@ impl App {
             gfx.work = now.elapsed().as_secs_f32();
             if self.shown == 0 { uncover(); }
             // What could wait, one a frame. Then the figures, if nobody else is building them: a little of one in every frame.
-            if self.shown < 2 || !gfx.prepare() { if !help::coming() { let from = Instant::now(); gem_matter::warm_while(|| from.elapsed() < Duration::from_millis(4)); } }
+            let more = self.shown < 2 || gfx.prepare();
+            gfx.loading = more || !gem_matter::all_made();
+            if self.shown < 2 || !more { if !help::coming() { let from = Instant::now(); gem_matter::warm_while(|| from.elapsed() < Duration::from_millis(4)); } }
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        { gfx.loading = !gem_matter::all_made(); }
+        if let Some(f) = gfx.found() { g.keep_step(f); }
         self.shown = self.shown.saturating_add(1);
 
         if let Some(a) = &mut self.auto {
@@ -158,6 +163,7 @@ impl ApplicationHandler for App {
         { if again { crate::card::taken(); } else { crate::card::listen(); } }
         self.window = Some(window.clone());
         let slot = self.gfx.clone();
+        let found = self.game.kept_step();
         let atlas = self.atlas.take().unwrap_or_else(gem_art::Atlas::load);
         let make = async move {
             #[cfg(target_arch = "wasm32")]
@@ -172,7 +178,7 @@ impl ApplicationHandler for App {
             };
             let size = window.inner_size();
             let made = match surface {
-                Ok(s) => { let (w, h, px) = Ui::sheet(); Renderer::with_atlas(&instance, Some(s), size.width.max(1), size.height.max(1), (w, h, &px), atlas).await }
+                Ok(s) => { let (w, h, px) = Ui::sheet(); Renderer::with_atlas(&instance, Some(s), size.width.max(1), size.height.max(1), (w, h, &px), atlas).await.map(|mut r| { if let Some(f) = found { r.recall(f); } r }) }
                 Err(e) => Err(e.to_string()),
             };
             *slot.borrow_mut() = Some(made);
