@@ -61,6 +61,8 @@ pub struct Hidden {
     pub sprung: Vec<usize>,
     /// What had come down onto this floor when it was opened, as a save says it.
     pub fell: String,
+    /// Only for comparing: see `World::lab_falls_free`.
+    pub falls_free: bool,
 }
 /// A floor that is being drawn. A copy of the world draws its own.
 #[derive(Default)]
@@ -124,7 +126,7 @@ impl World {
         self.sim = Hidden {
             rng: Some(Rng::named(self.seed, &format!("play{depth}:{}", self.cycle))), dirty: true, books_used: old.books_used, lore_seed: old.lore_seed, stolen: old.stolen,
             to_player: f(), to_target: f(), to_lure: f(), to_nest: f(), ear: f(), to_errand: f(), errand_key: (usize::MAX, 0), next_id: 1, door_shut_at: vec![0.; self.floor.doors.len()],
-            player_key: (usize::MAX, 0), target_key: (usize::MAX, 0, false), why: old.why, trial: old.trial, ..Default::default()
+            player_key: (usize::MAX, 0), target_key: (usize::MAX, 0, false), why: old.why, trial: old.trial, lab: old.lab, falls_free: old.falls_free, ..Default::default()
         };
         let p = &mut self.player;
         (p.x, p.y) = self.floor.start;

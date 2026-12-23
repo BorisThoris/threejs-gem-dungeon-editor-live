@@ -1,0 +1,230 @@
+//! Ground that gives way, and what is found under it.
+
+use gem_core::ground::{CRACKED, GOING, HOLE, What, open};
+use gem_core::map::*;
+use gem_core::*;
+
+const EACH: u32 = 60;
+fn put(w: &mut World, x: f32, y: f32) { let p = &mut w.player; (p.x, p.y, p.px, p.py, p.vx, p.vy) = (x, y, x, y, 0., 0.); }
+fn slabs(w: &World) -> Vec<(usize, f32, f32)> { w.floor.things.iter().filter(|t| t.kind == ThingKind::Slab).map(|t| (t.id, t.x, t.y)).collect() }
+fn floor(seed: u32, depth: u32) -> World { World::resume(&World::new(seed, Delver::ALL[0]).checkpoint().replace(" depth=1 ", &format!(" depth={depth} "))).expect("a save") }
+/// The first seed from there on with thin ground, nobody about, and the player well away.
+fn thin(seed: u32) -> World {
+    let mut w = (seed..seed + 200).map(|s| World::new(s, Delver::ALL[0])).find(|w| !slabs(w).is_empty()).expect("one in two hundred has some");
+    w.mobs.clear();
+    w.player.lives = 3;
+    w
+}
+fn steps(w: &mut World, s: f32) { for _ in 0..(s * 60.) as u32 { w.step(&Input::default()); } }
+fn state(w: &World, i: usize) -> u8 { w.floor.things[i].state }
+
+#[test]
+fn there_is_some_and_nothing_is_ever_behind_it() {
+    let (mut some, mut floors) = (0, 0);
+    for n in 0..EACH { for depth in 1..=FLOORS {
+        let w = floor(n * 7919 + 3, depth);
+        let all = slabs(&w);
+        floors += 1;
+        if depth == FLOORS { assert!(all.is_empty(), "nothing lies under the last floor"); continue; }
+        if all.is_empty() { continue; }
+        some += 1;
+        let f = &w.floor;
+        for (_, x, y) in &all {
+            let i = f.idx(*x, *y);
+            assert_eq!(f.rooms[f.room_at[i] as usize].kind, RoomKind::Normal);
+            assert!(f.door_at[i] < 0 && f.flags[i] & SOLID == 0 && (f.start.0 - x).hypot(f.start.1 - y) > 4.);
+        }
+        // With all of it gone, everywhere else is as near as it was.
+        let was = f.reachable(false);
+        let mut g = f.clone();
+        for (_, x, y) in &all { let i = g.idx(*x, *y); g.flags[i] |= SOLID; }
+        let now = g.reachable(false);
+        for i in 0..was.len() { assert!(!was[i] || now[i] || all.iter().any(|(_, x, y)| f.idx(*x, *y) == i), "seed {} floor {depth}", w.seed); }
+    } }
+    assert!(some * 2 > floors, "{some} of {floors}");
+}
+
+#[test]
+fn it_is_the_same_ground_every_time() {
+    let (a, b) = (thin(40), thin(40));
+    assert_eq!(slabs(&a), slabs(&b));
+}
+
+#[test]
+fn whoever_stands_on_it_is_warned_and_then_falls_hurt_and_alive() {
+    let mut w = thin(1);
+    let (i, x, y) = slabs(&w)[0];
+    (w.player.gems, w.player.lives) = (2, 3);
+    put(&mut w, x, y);
+    let (mut cracked, mut going, mut at) = (0., 0., 0.);
+    while w.depth == 1 && at < 20. {
+        w.step(&Input::default());
+        at += 1. / 60.;
+        if w.depth > 1 { break; }
+        if state(&w, i) == CRACKED && cracked == 0. { cracked = at; }
+        if state(&w, i) == GOING && going == 0. { going = at; }
+    }
+    assert_eq!(w.depth, 2);
+    assert!(cracked > 0.15 && going > cracked + 0.4 && at > going + 0.5, "cracks {cracked:.2}, goes {going:.2}, falls {at:.2}");
+    assert_eq!((w.player.lives, w.player.gems, w.player.owed, w.phase), (2, 2, w.toll - w.floor.toll, Phase::Descend));
+    assert!(w.player.owed > 0, "the door above was not paid");
+    let (p, f) = (&w.player, &w.floor);
+    assert!(f.flags[f.idx(p.x, p.y)] & SOLID == 0 && f.reachable(false)[f.idx(p.x, p.y)]);
+    w.way_on().unwrap();
+}
+
+#[test]
+fn whoever_steps_off_when_it_cracks_is_safe() {
+    let mut w = thin(1);
+    let (i, x, y) = slabs(&w)[0];
+    let from = (w.player.x, w.player.y);
+    put(&mut w, x, y);
+    for _ in 0..600 { w.step(&Input::default()); if state(&w, i) == GOING { break; } }
+    assert_eq!(state(&w, i), GOING);
+    put(&mut w, from.0, from.1);
+    steps(&mut w, 2.);
+    assert_eq!((w.depth, w.player.lives, state(&w, i)), (1, 3, HOLE));
+}
+
+#[test]
+fn a_fall_never_takes_the_last_heart() {
+    let mut w = thin(1);
+    let (_, x, y) = slabs(&w)[0];
+    w.player.lives = 1;
+    put(&mut w, x, y);
+    for _ in 0..1200 { if w.depth > 1 { break; } w.step(&Input::default()); }
+    assert_eq!((w.depth, w.player.lives, w.phase), (2, 1, Phase::Descend));
+}
+
+/// Nobody walks into a hole: it takes a leap, a shove, or the ground going.
+#[test]
+fn an_open_hole_stops_feet_and_offers_a_way_down() {
+    let mut w = World::lab_ground(1);
+    let (x, y) = (w.player.x, w.player.y);
+    let t = slabs(&w).into_iter().min_by(|a, b| (a.1 - x).hypot(a.2 - y).total_cmp(&(b.1 - x).hypot(b.2 - y))).unwrap();
+    w.lab_bomb(t.1, t.2);
+    w.player.lives = 3;
+    steps(&mut w, 1.5);
+    assert!(open(&w.floor.things[t.0]), "a bomb on it is more than it takes");
+    let a = (t.2 - y).atan2(t.1 - x);
+    for _ in 0..180 { w.step(&Input { mx: a.cos(), my: a.sin(), aim: Some(a), ..Default::default() }); }
+    assert_eq!(w.depth, 1, "walked in");
+    let p = w.prompt.clone().expect("it offers");
+    assert!(p.ok && p.text.contains("drop"), "{}", p.text);
+    w.step(&Input { use_: true, aim: Some(a), ..Default::default() });
+    assert_eq!(w.depth, 2);
+}
+
+#[test]
+fn creatures_go_down_with_it_and_are_there_below() {
+    let mut w = thin(1);
+    let (i, x, y) = slabs(&w)[0];
+    w.lab_beast(MobKind::Bonehand, x, y);
+    for _ in 0..1200 { let m = &mut w.mobs[0]; if !m.gone { (m.x, m.y, m.mode) = (x, y, Mode::Stagger); m.timer = 99.; } w.step(&Input::default()); if state(&w, i) == HOLE { break; } }
+    steps(&mut w, 0.2);
+    assert!(w.mobs[0].gone);
+    assert!(w.fallen.iter().any(|f| f.depth == 2 && matches!(f.what, What::Mob { kind: MobKind::Bonehand, .. })), "{:?}", w.fallen);
+    // Down by the stair, some while after it.
+    w.player.gems = w.toll;
+    let (x, y, o) = w.floor.things.iter().find(|t| t.kind == ThingKind::Stairs).map(|t| (t.x, t.y, t.out())).unwrap();
+    put(&mut w, x + o.0 * 0.6, y + o.1 * 0.6);
+    let a = (-o.1).atan2(-o.0);
+    w.step(&Input { aim: Some(a), ..Default::default() });
+    w.step(&Input { use_: true, aim: Some(a), ..Default::default() });
+    assert_eq!(w.depth, 2);
+    assert!(w.fallen.is_empty());
+    let m = w.mobs.iter().find(|m| m.kind == MobKind::Bonehand && m.mode == Mode::Stagger).expect("it lies below");
+    assert!(m.hp >= 1 && w.floor.reachable(false)[w.floor.idx(m.x, m.y)]);
+    w.audit().unwrap();
+}
+
+#[test]
+fn the_warden_climbs_back() {
+    let mut w = thin(1);
+    let (i, x, y) = slabs(&w)[0];
+    w.lab_beast(MobKind::Warden, x, y);
+    for _ in 0..1200 { if state(&w, i) == HOLE { break; } let m = &mut w.mobs[0]; (m.x, m.y) = (x, y); w.step(&Input::default()); }
+    steps(&mut w, 0.2);
+    assert!(w.mobs[0].gone && w.fallen.iter().all(|f| !matches!(f.what, What::Mob { .. })));
+    steps(&mut w, gem_core::tuning::WARDEN_RETURNS + 1.);
+    assert!(!w.mobs[0].gone && w.mobs[0].mode != Mode::Dead);
+}
+
+/// What lay on it is found below, near where one lands; and a save says so.
+#[test]
+fn what_fell_is_found_and_a_save_remembers_it() {
+    let mut w = thin(1);
+    let (i, x, y) = slabs(&w)[0];
+    let room = w.floor.room_of(x, y) as usize;
+    w.floor.add_thing(ThingKind::Gem, x + 0.2, y, room);
+    put(&mut w, x, y);
+    for _ in 0..1200 { if w.depth > 1 { break; } w.step(&Input::default()); }
+    let _ = i;
+    let (px, py) = (w.player.x, w.player.y);
+    assert!(w.floor.things.iter().any(|t| t.kind == ThingKind::Gem && !t.gone && (t.x - px).hypot(t.y - py) < 3.), "the gem lies near");
+    let again = World::resume(w.checkpoint()).expect("it can be read");
+    assert_eq!((again.player.x, again.player.y, again.player.lives), (px, py, w.player.lives));
+    let all = |w: &World| w.floor.things.iter().map(|t| (t.kind, t.x, t.y, t.n)).collect::<Vec<_>>();
+    assert_eq!(all(&w), all(&again));
+    let who = |w: &World| w.mobs.iter().map(|m| (m.kind, m.x, m.y, m.hp)).collect::<Vec<_>>();
+    assert_eq!(who(&w), who(&again));
+}
+
+/// A save from before, or one that somebody has written nonsense in, is read all the same.
+#[test]
+fn nonsense_in_a_save_does_no_harm() {
+    let w = World::new(5, Delver::ALL[0]);
+    for bad in ["", "you", "you;a;b", "mob;1;1;99;1;0;whole", "thing;3;3;9;9", "mob;5;5;1;-4;0;7+x:zz", "you;1e30;NaN", ";;;,,,"] {
+        let w = World::resume(&format!("{} fell={bad}", w.checkpoint())).expect("still a save");
+        assert!(w.floor.flags[w.floor.idx(w.player.x, w.player.y)] & SOLID == 0);
+    }
+}
+
+/// Falling through both floors that can be fallen through, over many seeds: every time one can go on from there.
+#[test]
+fn there_is_a_way_on_from_wherever_one_lands() {
+    let mut fell = 0;
+    for n in 0..EACH {
+        let mut w = World::new(n * 104_729 + 11, Delver::ALL[0]);
+        while w.depth < FLOORS {
+            let Some((_, x, y)) = slabs(&w).first().copied() else { break };
+            let depth = w.depth;
+            w.mobs.clear();
+            w.player.lives = 3;
+            put(&mut w, x, y);
+            for _ in 0..1200 { if w.depth > depth || w.phase == Phase::Lost { break; } w.step(&Input::default()); }
+            assert_eq!(w.depth, depth + 1, "seed {}", w.seed);
+            fell += 1;
+            let (px, py) = (w.player.x, w.player.y);
+            assert!(w.mobs.iter().all(|m| m.kind != MobKind::Warden || (m.x - px).hypot(m.y - py) > 10.), "seed {}: at the Warden's feet", w.seed);
+            while w.phase == Phase::Descend { w.step(&Input { use_: true, ..Default::default() }); }
+            w.way_on().unwrap();
+            w.audit().unwrap();
+        }
+    }
+    assert!(fell > EACH, "{fell} falls");
+}
+
+/// A fall is no way round the door: what it asked is asked below, as far as the floor there and the purse have it.
+#[test]
+fn what_was_not_paid_is_owed_below_and_can_be_paid() {
+    let mut capped = 0;
+    for n in 0..EACH { for gems in [0, 3, 12] {
+        let mut w = floor(n * 6151 + 5, 1);
+        let Some((_, x, y)) = slabs(&w).first().copied() else { continue };
+        let asked = w.toll;
+        w.mobs.clear();
+        (w.player.gems, w.player.lives) = (gems, 3);
+        put(&mut w, x, y);
+        for _ in 0..1200 { if w.depth > 1 { break; } w.step(&Input::default()); }
+        let (f, p) = (&w.floor, &w.player);
+        assert_eq!((w.depth, p.gems, w.toll), (2, gems, f.toll + p.owed));
+        assert!(p.owed <= asked && w.toll <= f.free_gems + gems, "seed {}: {} asked, {} there", w.seed, w.toll, f.free_gems);
+        assert!(p.owed == asked || w.toll == f.free_gems + gems, "seed {}: let off", w.seed);
+        capped += (p.owed < asked) as u32;
+        let again = World::resume(w.checkpoint()).unwrap();
+        assert_eq!((again.toll, again.player.owed), (w.toll, w.player.owed));
+        w.way_on().unwrap();
+    } }
+    println!("{capped} were let off some of it");
+}

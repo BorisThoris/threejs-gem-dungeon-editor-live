@@ -180,6 +180,7 @@ impl World {
         let mut down = vec![];
         for m in self.mobs.iter_mut().filter(|m| !m.gone && m.h < 0.3 && m.mode != Mode::Away) {
             if !here(&self.floor, m.x, m.y) { continue; }
+            let alive = m.mode != Mode::Dead;
             m.gone = true;
             self.events.push(Event { kind: Ev::Smash, x: m.x, y: m.y, ..Default::default() });
             // The Warden finds a way back up. It always does.
@@ -192,10 +193,11 @@ impl World {
                 continue;
             }
             // The dead go down in the pieces they are in.
-            if m.mode == Mode::Dead { continue; }
+            if !alive { continue; }
+            m.set(Mode::Dead);
             // What a thief had in its fist it still has, and lets go of below.
             if m.flag && m.kind == MobKind::Cutpurse { down.push(Fallen { depth: depth + 1, x: m.x, y: m.y, what: What::Thing(ThingKind::Gem, 0) }); }
-            down.push(Fallen { depth: depth + 1, x: m.x, y: m.y, what: What::Mob { kind: m.kind, hp: (m.hp - HURTS).max(1), clad: m.clad, body: m.body.clone() } });
+            down.push(Fallen { depth: depth + 1, x: m.x, y: m.y, what: What::Mob { kind: m.kind, hp: (m.hp - HURTS).max(1), clad: m.clad, body: std::mem::take(&mut m.body) } });
         }
         for t in self.floor.things.iter_mut().filter(|t| !t.gone && t.kind != ThingKind::Slab && !is_hung(t.kind)) {
             if (t.x - x).abs() >= 0.5 || (t.y - y).abs() >= 0.5 { continue; }
@@ -225,13 +227,14 @@ impl World {
         let at = self.floor.idx(x, y);
         if self.floor.things.iter().any(|t| open(t) && self.floor.idx(t.x, t.y) == at) { (m.x, m.y) = (at as i32 % self.floor.w, at as i32 / self.floor.w).into_mid(); }
     }
-    /// Down, without paying. It costs a heart, but never the last one.
+    /// Down, without paying. It costs a heart, but never the last one, and the door that was not paid is owed below.
     pub(crate) fn falls_through(&mut self) {
         if self.phase != Phase::Play || self.depth >= FLOORS { return; }
         let (x, y) = (self.player.x, self.player.y);
         self.emit(Ev::Descend, x, y, self.depth as f32);
         let n = HURTS.min(self.player.lives - 1);
         self.lose(n, "a fall", x, y);
+        self.player.owed = if self.sim.falls_free { 0 } else { self.toll };
         self.fallen.push(Fallen { depth: self.depth + 1, x, y, what: What::You });
         self.enter(self.depth + 1);
         (self.phase, self.phase_t) = (Phase::Descend, 0.);
@@ -269,7 +272,8 @@ impl World {
             (p.x, p.y, p.px, p.py) = (tx, ty, tx, ty);
             p.safe_until = self.time + LANDS_SAFE;
             self.emit(Ev::Lands, tx, ty, 0.);
-            self.say("You land in what was the floor.");
+            let owed = self.player.owed;
+            self.say(if owed > 0 { format!("You land in what was the floor. The toll you missed is owed: the door here asks {}.", self.toll) } else { "You land in what was the floor.".into() });
             for (dx, dy) in [(1., 0.), (0., 1.), (-1., 0.)] {
                 let i = self.floor.idx(tx + dx, ty + dy);
                 if self.floor.tiles[i] == Tile::Floor && !self.sim.walk[i] && self.floor.door_at[i] < 0 && !self.floor.things.iter().any(|t| !t.gone && self.floor.idx(t.x, t.y) == i) {
@@ -313,10 +317,19 @@ impl World {
         }
     }
 
+    /// What a fall leaves owing on a new floor: no more than lies about there and is in the purse, on top of its own toll.
+    pub(crate) fn ground_forgives(&mut self) {
+        if !self.fallen.iter().any(|f| f.depth == self.depth && matches!(f.what, What::You)) { return; }
+        let p = &mut self.player;
+        p.owed = p.owed.min(self.floor.free_gems + p.gems - self.floor.toll).max(0);
+    }
+
     // ------------------------------------------------------------ what others ask
     /// Holes that somebody could let themselves down through.
     pub fn ways_down(&self) -> impl Iterator<Item = (f32, f32)> + '_ { self.floor.things.iter().filter(|t| !t.gone && open(t)).map(|t| (t.x, t.y)) }
 
+    /// For comparing: whoever falls owes nothing for it.
+    pub fn lab_falls_free(&mut self) { self.sim.falls_free = true; }
     /// A real floor with nobody on it, two steps in front of its first thin ground.
     pub fn lab_ground(seed: u32) -> World {
         let (mut w, x, y, dx) = (seed..).find_map(|s| {

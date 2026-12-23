@@ -126,6 +126,7 @@ impl World {
     }
     /// On a new floor: its door asks for what is owed as well, and somebody has been told.
     pub(crate) fn slate_follows(&mut self) {
+        self.ground_forgives();
         let owed = self.player.owed;
         if owed == 0 || self.floor.toll == 0 { return; }
         self.toll += owed;
