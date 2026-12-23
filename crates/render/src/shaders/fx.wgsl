@@ -140,6 +140,8 @@ fn gap(a: f32, b: f32) -> f32 { let d = fract((a - b) / TAU + 0.5) - 0.5; return
         }
     }
     a *= f32(m.meta_.w) / 255.0;
+    // In the air, not in front of it.
+    if ((m.meta_.y & 2u) == 0u) { a *= gets_here(g.eye.xyz + ray(m.clip.xy) * m.z); }
     if (a <= 0.004) { discard; }
     var c = to_linear(m.color.rgb) * f32(m.meta_.z) / 16.0;
     if ((m.meta_.y & 1u) != 0u) {

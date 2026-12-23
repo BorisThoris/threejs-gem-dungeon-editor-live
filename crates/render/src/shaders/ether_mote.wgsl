@@ -132,9 +132,9 @@ fn turned_(v: vec2f, a: f32) -> vec2f { let s = sin(a); let c = cos(a); return v
 /// In the scene, before the bloom. t1: shape, t2: light
 @fragment fn world(m: Mid) -> @location(0) vec4f {
     let px = vec2i(m.clip.xy);
-    if (m.at.z <= bayer(px)) { discard; }
-    if (m.at.w > 0.5) { return vec4f(m.color.rgb / g.out_.y, 0.0); }
     let p = g.eye.xyz + ray(m.clip.xy) * m.at.x;
+    if (m.at.z * gets_here(p) <= bayer(px)) { discard; }
+    if (m.at.w > 0.5) { return vec4f(m.color.rgb / g.out_.y, 0.0); }
     let light = textureLoad(t2, px, 0).rgb * g.out_.y + g.amb.rgb * 0.6 + vec3f(1.0, 0.7, 0.4) * beam(normalize(p - g.eye.xyz)) * g.hand_color[0].a * 0.8 / (1.0 + m.at.x * 0.25);
     return vec4f(to_linear(m.color.rgb) * mix(light, vec3f(1.9), m.color.a) / g.out_.y, 1.0);
 }

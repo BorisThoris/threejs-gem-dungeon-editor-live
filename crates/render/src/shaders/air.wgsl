@@ -10,19 +10,13 @@ const COARSE: i32 = 2;
 /// Even the cleanest air shows something close to a flame.
 const CLEAN: f32 = 0.006;
 
-/// Dark, never blind: however thick the air is, it hides no more than so much of what stands within a few steps, and further off
-/// no more than so much. Tiles from the eye where the first ends and the second begins.
-const HIDES_NEAR: f32 = 0.5;
-const HIDES_FAR: f32 = 0.92;
-const STEPS: vec2f = vec2f(4.0, 11.0);
-
 /// What there is at a point: how much it takes on a tile's length, and its colour.
 struct Air { rgb: vec3f, thick: f32 }
 fn air_at(p: vec3f) -> Air {
     var a = Air(vec3f(0.62, 0.68, 0.8), CLEAN);
     if (g.air.x > 0.0) {
         // In rolls as coarse as everything else, that drift.
-        let s = 0.75 * smoke_at(p) * (0.35 + 1.3 * noise(p.xy * 1.3 + vec2f(p.z * 2.0 - g.air.y * 0.16, g.air.y * 0.11)));
+        let s = 0.75 * g.air.x * smoke_at(p) * (0.35 + 1.3 * noise(p.xy * 1.3 + vec2f(p.z * 2.0 - g.air.y * 0.16, g.air.y * 0.11)));
         a = Air((a.rgb * a.thick + vec3f(0.26, 0.23, 0.21) * s) / (a.thick + s), a.thick + s);
     }
     if (g.fall.z > 0.0) {
@@ -88,7 +82,7 @@ fn sees(px: vec2i) -> vec4f {
     // Ends at nothing where the lamp's light does: there is no edge.
     let fades = (1.0 - k) * (1.0 - k) / (1.0 + 2.5 * k);
     // The lamp in the hand throws its light ahead.
-    let thrown = select(1.0, 0.06 + g.hand_color[0].a * beam(see.xyz) * beam(see.xyz), m.color.a < 0.0);
+    let thrown = select(1.0, 0.07 + 0.35 * g.hand_color[0].a * smoothstep(0.55, 1.0, dot(see.xyz, g.fwd.xyz)), m.color.a < 0.0);
     var back = exp(-got.y - air.thick * s * 0.5);
     // By day an eye sees little of a lamp: compose.wgsl.
     if (g.sun.w > 0.5) { back *= 1.0 - 0.9 * min(luma(g.fill.rgb) * 1.6, 1.0); }
@@ -120,8 +114,7 @@ fn sees(px: vec2i) -> vec4f {
         c = vec4f(c.rgb * pow(q, 2.2222) / m, c.a);
     }
     // Asked here and not in the small picture, so that it goes by how far this very pixel looks.
-    let most_hid = mix(HIDES_NEAR, HIDES_FAR, smoothstep(STEPS.x, STEPS.y, own));
-    return vec4f(c.rgb, min(floor(c.a * 24.0 + bayer(px)) / 24.0, most_hid));
+    return vec4f(c.rgb, min(floor(c.a * 24.0 + bayer(px)) / 24.0, most_hid(own)));
 }
 
 // Specks: whatever hangs in the air, a piece at a time. They have no store: each is where the drift has taken it in a box about the
@@ -148,7 +141,7 @@ struct Speck { @builtin(position) clip: vec4f, @location(0) @interpolate(flat, e
     let far = far_of(textureLoad(t1, px, 0));
     if (far > 0.0 && m.z > far) { discard; }
     let thick = air_at(m.p).thick;
-    if (m.one > thick * 6.0) { discard; }
+    if (m.one > thick * 2.5) { discard; }
     let c = textureLoad(t0, min(px / COARSE, vec2i(textureDimensions(t0)) - 1), 0).rgb;
-    return vec4f(c * (2.2 + 2.0 * m.one), 0.0);
+    return vec4f(c * (0.7 + 1.1 * hash(vec2f(m.one, 3.1))), 0.0);
 }

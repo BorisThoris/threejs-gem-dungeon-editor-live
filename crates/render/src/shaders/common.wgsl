@@ -159,6 +159,21 @@ fn takes_in(t: vec4f, z: f32) -> f32 {
     return 0.75 * much * much * (1.0 - smoothstep(0.25 + 0.9 * much, 0.7 + 1.9 * much, t.b * 8.0 - z));
 }
 
+/// Dark, never blind: however thick the air is, it hides no more than half of what stands within a few steps, and further off no more
+/// than nine tenths.
+fn most_hid(away: f32) -> f32 { return mix(0.5, 0.92, smoothstep(4.0, 11.0, away)); }
+/// What of something at `p` gets to the eye through the air, by two looks on the way: for what is drawn after the air is.
+fn gets_here(p: vec3f) -> f32 {
+    if (g.air.x <= 0.0 && g.fall.z <= 0.0) { return 1.0; }
+    var took = 0.0;
+    for (var k = 0; k < 2; k++) {
+        let q = mix(g.eye.xyz, p, 0.25 + 0.5 * f32(k));
+        took += takes_in(tile_at(vec2i(floor(q.xy))), q.z) * g.air.x + mist_at(q.z);
+    }
+    let away = distance(p, g.eye.xyz);
+    return max(exp(-took * 0.5 * away), 1.0 - most_hid(away));
+}
+
 /// How much of a light gets past something round that stands on the way, 0 to 1. `c` is its middle and `d` the light, both from the
 /// point that is lit; `top` its height. The edge is as soft as a flame is wide, and softer the nearer it stands to the flame.
 /// What stands close to the light hides no more than `most` for each tile it is away: a lamp in the hand would lose half the room.
