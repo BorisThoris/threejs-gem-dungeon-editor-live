@@ -120,7 +120,7 @@ impl World {
     }
 }
 /// The colour of dust of a stuff.
-fn crumb(s: Stuff) -> [u8; 3] { match s.ring().timbre { gem_matter::ring::Timbre::Wood => [122, 84, 48], gem_matter::ring::Timbre::Iron => [104, 72, 58], gem_matter::ring::Timbre::Bone => [168, 156, 128], _ => [118, 108, 100] } }
+pub fn crumb(s: Stuff) -> [u8; 3] { match s.ring().timbre { gem_matter::ring::Timbre::Wood => [122, 84, 48], gem_matter::ring::Timbre::Iron => [104, 72, 58], gem_matter::ring::Timbre::Bone => [168, 156, 128], _ => [118, 108, 100] } }
 
 #[cfg(test)]
 mod tests {
