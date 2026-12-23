@@ -184,12 +184,14 @@ impl World {
     fn thaw(&mut self, i: usize, secs: f32) {
         let c = self.pools.cells[i];
         let w = c.stuff.row().warmth;
-        if w.melts.is_none() && (w.freezes.is_none() || c.warm >= AIR - 0.5) { return; }
+        if w.melts.is_none() && w.freezes.is_none() { return; }
         let (x, y) = self.pools.spot(c.at);
-        let to = if w.melts.is_some() { self.about(x, y) } else { AIR };
+        let air = self.sky_air(x, y);
+        if w.melts.is_none() && c.warm >= AIR - 0.5 && air >= AIR - 0.5 { return; }
+        let to = if w.melts.is_some() { self.about(x, y) } else { air };
         self.turns(i, to, (w.takes * secs).min(1.));
         // By a fire, and not only because the air is warmer than ice.
-        if to > AIR + 1. && !self.pools.at(x, y).is_some_and(|p| p.0 == c.stuff) { self.came(c.stuff, Stuff::Ember, x, y); }
+        if to > air + 1. && !self.pools.at(x, y).is_some_and(|p| p.0 == c.stuff) { self.came(c.stuff, Stuff::Ember, x, y); }
     }
     /// The one way anything on the floor grows warmer or colder. Says whether it has frozen.
     fn turns(&mut self, i: usize, to: f32, k: f32) -> bool {
@@ -226,7 +228,8 @@ impl World {
         self.emit(Ev::Arc, ax, ay, lit.len() as f32);
         let stands = |x: f32, y: f32| lit.contains(&self.pools.cell(x, y));
         let hit: Vec<u32> = self.mobs.iter().filter(|m| m.h < 0.4 && !m.gone && m.fightable() && stands(m.x, m.y)).map(|m| m.id).collect();
-        let me = stands(self.player.x, self.player.y);
+        // What nobody aimed gives no warning, and leaves the player out.
+        let me = !self.sim.wild && stands(self.player.x, self.player.y);
         let mut mobs = std::mem::take(&mut self.mobs);
         for m in mobs.iter_mut().filter(|m| hit.contains(&m.id)) {
             let iron = m.armour() > 0.2 || m.kind == MobKind::Warden || m.wired();

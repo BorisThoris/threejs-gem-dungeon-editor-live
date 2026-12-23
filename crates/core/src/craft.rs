@@ -236,7 +236,7 @@ impl World {
         let left = if sickens(s) { (got / takes(s) * COAT_LASTS as f32 + 0.01) as u8 } else { COAT_LASTS };
         self.player.gear.bound.coats[w] = Some(Coat { stuff: s, left });
         self.events.push(Event { kind: Ev::Bound, x, y, h: 0.1, n: s as usize as f32, ..Default::default() });
-        self.say(if sickens(s) { "The blade comes up wet with it. Whoever has blood will sicken of it; and one spark, and it burns." } else if flares(s) { "The blade comes up wet with it. One spark, and it burns once." } else { "The blade comes up wet with it. It will eat iron: theirs first, and then yours." });
+        self.say(if sickens(s) { format!("The blade comes up wet with {}. Whoever has blood will sicken of it; and one spark, and it burns.", s.row().name) } else if flares(s) { format!("The blade comes up wet with {}. One spark, and it burns once.", s.row().name) } else { format!("The blade comes up wet with {}. It eats iron: theirs first, and then yours.", s.row().name) });
     }
     /// How much longer than iron the edge in hand stays alight.
     pub(crate) fn burns_on(&self) -> f32 { self.player.gear.bound.edges[self.player.weapon as usize].map_or(1., |e| 1. + EDGE_BURNS * e.stuff.row().tinder) }

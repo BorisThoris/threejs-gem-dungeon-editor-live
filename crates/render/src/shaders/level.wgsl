@@ -63,7 +63,7 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
         if (wall) { color += textureSampleGrad(wall_color, chunky, q, layer, gx, gy).rgb; aux += textureSampleGrad(wall_aux, chunky, q, layer, gx, gy); }
         else { color += textureSampleGrad(flat_color, chunky, q, layer, gx, gy).rgb; aux += textureSampleGrad(flat_aux, chunky, q, layer, gx, gy); }
     }
-    if (wild) { aux = vec4f(0.5, 0.5, 0.0, 0.0); let k = f32(s.looks) ; color = earth(m, wall, vec2f(dot(m.at, side), m.at.z), kind == 1u) * k; aux *= k; }
+    if (wild) { aux = vec4f(0.5, 0.5, 0.0, 0.0); let k = f32(s.looks) ; color = lies(earth(m, wall, vec2f(dot(m.at, side), m.at.z), kind == 1u), m.at, select(1.0, 0.4, wall)).rgb * k; aux *= k; }
     color /= f32(s.looks); aux /= f32(s.looks);
     var t = vec3f(aux.rg * 2.0 - 1.0, 0.0);
     t.z = sqrt(max(1.0 - dot(t.xy, t.xy), 0.0));
@@ -123,6 +123,18 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
         let lap = min(min(select(9.0, l, (by & 1u) != 0u), select(9.0, r, (by & 2u) != 0u)), min(select(9.0, u, (by & 4u) != 0u), select(9.0, d, (by & 8u) != 0u)));
         if (lap < 0.05 + 0.06 * noise(q * 2.0 + time * 0.5)) { color = color * 2.0 + vec3f(0.03, 0.05, 0.05); }
         gloss = 1.0; glow = 0.0;
+        // Out of doors there is no kerb: sand runs out under it, further here than there, and is dark where it is wet.
+        if (g.sun.w > 0.5) {
+            let p = floor(m.at.xy * 16.0);
+            let cut = vec4f(length(vec2f(l, u)), length(vec2f(r, u)), length(vec2f(l, d)), length(vec2f(r, d)));
+            let near = min(lap, min(min(select(9.0, cut.x, (by & 16u) != 0u), select(9.0, cut.y, (by & 32u) != 0u)), min(select(9.0, cut.z, (by & 64u) != 0u), select(9.0, cut.w, (by & 128u) != 0u))));
+            let reach = 0.1 + 0.75 * noise(p * 0.09 + 3.0) + 0.12 * (hash(p) - 0.5) + 0.03 * sin(time * 0.8);
+            if (near < reach) {
+                let dry = clamp((reach - near) * 3.0, 0.0, 1.0);
+                color = mix(vec3f(0.23, 0.17, 0.09), vec3f(0.5, 0.41, 0.25), 0.35 + 0.4 * hash(p)) * mix(0.42, 1.0, floor(dry * 4.0) / 4.0) * ao;
+                gloss = 0.3 * (1.0 - dry); n = vec3f(0.0, 0.0, 1.0);
+            }
+        }
     }
     var marked = false;
     if (!wall && kind != 1u) {
@@ -400,7 +412,8 @@ fn earth(m: Mid, face: bool, up: vec2f, over: bool) -> vec3f {
     }
     // Too far to tell one pixel from the next, it goes even, or it would crawl.
     let sharp = 1.0 - smoothstep(9.0, 26.0, distance(m.at, g.eye.xyz));
-    let fine = mix(0.5, hash(p), sharp);
+    // The grain of a step goes up its face; how it is coloured is the ground's.
+    let fine = mix(0.5, hash(floor(select(at, up, face) * 16.0)), sharp);
     let blot = noise(p * 0.12); let broad = noise(at * 0.17 + 5.0);
     let tone = clamp(blot * 0.6 + fine * 0.45 - 0.02, 0.0, 1.0);
     let k = floor(tone * 5.0) / 4.0;

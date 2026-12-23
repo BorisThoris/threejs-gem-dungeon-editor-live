@@ -42,7 +42,8 @@ fn on_the_level_it_lies_as_it_was_poured() {
     let mut was: Vec<u32> = w.pools.cells.iter().map(|c| c.at).collect();
     wait(&mut w, 3.);
     let mut is: Vec<u32> = w.pools.cells.iter().map(|c| c.at).collect();
-    (was.sort_unstable(), is.sort_unstable());
+    was.sort_unstable();
+    is.sort_unstable();
     assert!(was == is && w.pools.awake() < 4);
 }
 
