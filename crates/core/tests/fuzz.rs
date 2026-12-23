@@ -105,3 +105,9 @@ fn line(w: &World, at: scene::Place) -> World {
 
 #[test]
 fn the_dust_of_a_room_is_there_once() { for at in scene::Place::ALL { line(&World::lab_at(5, at), at); } }
+
+#[test]
+fn one_that_is_awake_stays_awake_in_the_labs_line() {
+    let mut w = World::lab(5);
+    for k in tries::MOBS { w.mobs.clear(); let id = w.lab_beast(k, 8.5, 6.5); let m = w.mobs.iter_mut().find(|m| m.id == id).unwrap(); if m.mode == gem_core::Mode::Sleep { m.mode = gem_core::Mode::Chase; } line(&w, scene::Place::Own); }
+}

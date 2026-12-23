@@ -178,7 +178,7 @@ impl World {
                     let m = w.spawn(kind, x, y);
                     (m.h, m.face, m.hp, m.max_hp, m.clad) = (n(h)?, n(face)?, hp.parse().ok()?, max.parse().ok()?, clad == "1");
                     if m.gone { m.gone = false; m.set(Mode::Seek); }
-                    if sleeps == "1" { m.set(Mode::Sleep); } else if kind == MobKind::Bonehand { m.set(Mode::Chase); m.timer = 9.; }
+                    if sleeps == "1" { m.set(Mode::Sleep); } else if m.mode == Mode::Sleep { m.set(Mode::Chase); m.timer = 9.; }
                     if body != "whole" { m.body = body_from(m.figure(), body)?; }
                 }
                 "fire" => { let [x, y, heat, fuel] = nums(v)?[..] else { return None }; w.fires.push(Fire { x: x as i32, y: y as i32, heat, fuel }); }
