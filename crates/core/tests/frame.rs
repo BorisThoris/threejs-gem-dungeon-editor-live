@@ -192,10 +192,10 @@ fn a_noise_fells_only_what_is_cut() {
     let shout = |w: &mut World, by: f32| { for i in 0..w.floor.tiles.len() { if w.floor.tiles[i].open() { w.shaken(i, by); } } wait(w, 5.); };
     for _ in 0..5 { shout(&mut w, 0.3); }
     assert!(w.building.fallen.is_empty() && v.iter().all(|i| !w.floor.things[*i].gone), "a sound hall stands in any noise there is");
-    // Cut until it groans, and then somebody shouts.
+    // Cut until it groans, and then somebody shouts. No further: from two thirds a single blow may fell it.
     (w.player.x, w.player.y) = (5.3, 5.5);
     let strain = |w: &World| w.prop(v[0]).map_or(0., |p| p.strain);
-    for k in 0..1200 { if strain(&w) > 0.75 || w.floor.things[v[0]].gone { break; } w.player.lives = 9; w.step(&Input { aim: Some(0.), pitch: -0.4, attack: k % 60 == 0, ..Default::default() }); }
+    for k in 0..1200 { if strain(&w) > 0.6 || w.floor.things[v[0]].gone { break; } w.player.lives = 9; w.step(&Input { aim: Some(0.), pitch: -0.4, attack: k % 60 == 0, ..Default::default() }); }
     assert!(!w.floor.things[v[0]].gone && strain(&w) > 0.5, "cut: {}", strain(&w));
     let by = 1.05 - strain(&w);
     (w.player.x, w.player.y) = (3.5, 11.5);
