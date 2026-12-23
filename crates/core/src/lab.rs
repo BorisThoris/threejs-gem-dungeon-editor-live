@@ -164,7 +164,7 @@ impl World {
     pub fn lab_leaf(&mut self, x: f32, y: f32) {
         let (x, y) = (x as i32, y as i32);
         let made = Door { kind: DoorKind::Door, x, y, across: true, room: 0, other: 0, open: 0., locked: false, barred: true, grate_until: 0., jammed: false, seen: true, hits: 0, broken: false, wide: 2 };
-        for k in 0..2 { let i = self.floor.idx(x as f32 + 0.5, (y + k) as f32 + 0.5); self.floor.door_at[i] = self.floor.doors.len() as _; }
+        for k in 0..2 { let i = self.floor.idx(x as f32 + 0.5, (y + k) as f32 + 0.5); self.floor.door_at[i] = self.floor.doors.len() as _; self.floor.flags[i] |= crate::map::OPAQUE; }
         self.floor.doors.push(made);
         self.floor.seed ^= 1;
         self.sim.dirty = true;

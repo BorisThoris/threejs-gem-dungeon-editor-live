@@ -50,6 +50,22 @@ fn it_dries_from_where_it_is_wet_and_then_nothing_is_kept() {
     assert!(!body(&w).damped(), "{:?}", body(&w).dampness());
 }
 #[test]
+fn a_door_is_struck_by_the_same_law() {
+    let left = |deeds: &[Deed]| {
+        let mut w = World::lab(5);
+        w.mobs.clear();
+        w.lab_leaf(AT.0, AT.1);
+        (w.player.x, w.player.y) = (AT.0 - 1.2, AT.1);
+        for d in deeds { assert!(w.lab_damp(*d, AT.0, AT.1 + 0.5, 0.7, 9.) == 1); }
+        for _ in 0..2 { w.step(&Input { aim: Some(0.), attack: true, ..Default::default() }); go(&mut w, 0.9); }
+        w.building.leaves.first().map_or(0., |l| l.body.left as f32 / l.body.skin.len() as f32)
+    };
+    let soak = Deed::Soak(Stuff::Water);
+    let (plain, wet, dry, both) = (left(&[]), left(&[soak]), left(&[Deed::Dry]), left(&[soak, Deed::Freeze]));
+    println!("left of a door after two blows: plain {plain:.3} wet {wet:.3} dry {dry:.3} frozen wet {both:.3}");
+    assert!(plain < 1. && wet > plain && dry < plain && both < plain, "plain {plain} wet {wet} dry {dry} frozen wet {both}");
+}
+#[test]
 fn a_piece_of_a_wet_thing_is_wet() {
     let mut w = room(ThingKind::Statue);
     does(&mut w, &[Deed::Soak(Stuff::Water), Deed::Freeze]);
