@@ -70,6 +70,7 @@ pub fn heard(w: &World, e: &Event) -> Option<f32> {
         }
         // How big it is, it says by what it weighs or by how high it is.
         Ev::Groan => Touch { on: *Stuff::ALL.get(e.n as usize)?, by: Stuff::Stone, size: if e.cells > 0 { crate::heap::weighs(e.cells as f32) } else { size(e.h) }, force: e.n.fract(), ..Touch::default() },
+        Ev::Holds => Touch { on: *Stuff::ALL.get(e.n as usize)?, by: Stuff::Stone, size: 0.9, force: 0.5, ..Touch::default() },
         // Force is how long it has: a quarter of a second to each of its fifteen steps.
         Ev::Creak => Touch { on: (e.cells as usize).checked_sub(1).and_then(|s| Stuff::ALL.get(s)).copied().unwrap_or(Stuff::Wood), size: if e.cells > 0 { 0.9 } else { 0.5 }, force: e.n / GIVES, ..Touch::default() },
         Ev::PillarGives => {
@@ -254,6 +255,14 @@ pub fn groan(k: &mut Kit, t: Touch) {
         }
     }
     if r.grit > 0.1 { k.grit(30. + 110. * gone, 1500., 0.1 + 0.25 * gone, 0.3, 0.5 * g * r.grit.max(0.3), 0.1); }
+}
+/// It has found its rest: one low knock where it seats itself, a second after it, and what still trickles.
+pub fn settles(k: &mut Kit, t: Touch) {
+    let r = t.on.ring();
+    let low = exp2(0.8 - 1.6 * t.size);
+    k.hit(body(r.timbre), r.pitch * 0.7 * low, 0.6, r.decay, 0.5, 0.);
+    k.hit(body(r.timbre), r.pitch * 0.55 * low, 0.4, r.decay * 1.3, 0.35, 0.28);
+    k.grit(40., 1400., 0.12, 0.9, 0.3 * r.grit.max(0.3), 0.35);
 }
 /// It has had too much, and this is how long it lasts: slow at first, then crack upon crack, and the last where it goes.
 pub fn gives(k: &mut Kit, t: Touch) {

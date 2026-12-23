@@ -305,6 +305,8 @@ pub enum Ev {
     Idle,
     /// They would have done something. n: how nearly it was warm enough, 0 to 1, or 2 for too little. cells: the second of them.
     Nearly,
+    /// A roof that had cracked has found its rest, and holds. n: its Stuff.
+    Holds,
     Notice,
 }
 

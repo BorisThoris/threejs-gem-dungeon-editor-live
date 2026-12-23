@@ -37,10 +37,11 @@ pub struct Building {
     /// The highest `rev` of any door's body that is gone: the next one goes on from there, so that whoever drew the old one sees it.
     pub leaf_rev: u32, /// What rests on what: see `support`.
     pub rests: Vec<Rest>, /// The roofs somebody has touched, and the tiles that have none any more: see `frame`.
-    pub frames: Vec<crate::frame::Frame>, pub fallen: Vec<usize>, pub crashed: f32,
+    pub frames: Vec<crate::frame::Frame>, pub fallen: Vec<usize>, /// Tiles whose roof has cracked and held after all, and when one last did.
+    pub held: Vec<usize>, pub eased: f32, pub crashed: f32,
 }
 impl Building {
-    pub(crate) fn of(f: &Floor, rev: u32) -> Building { Building { marked: vec![], weak: if f.is_land() { f.cracked() } else { weak_spots(f) }, falls: vec![], leaves: vec![], rev: rev + 1, next: 0, leaf_rev: 0, rests: rests(f), frames: vec![], fallen: vec![], crashed: 0. } }
+    pub(crate) fn of(f: &Floor, rev: u32) -> Building { Building { marked: vec![], weak: if f.is_land() { f.cracked() } else { weak_spots(f) }, falls: vec![], leaves: vec![], rev: rev + 1, next: 0, leaf_rev: 0, rests: rests(f), frames: vec![], fallen: vec![], held: vec![], eased: -9., crashed: 0. } }
     pub fn weak_at(&self, x: i32, y: i32) -> Option<&Weak> { self.weak.iter().find(|w| (w.x, w.y) == (x, y)) }
 
     /// Another mark on a tile of wall. One in an old one makes that deeper; the longest untouched wall makes room for a new one.
@@ -265,7 +266,7 @@ impl World {
             if f.loose && self.time >= f.at { self.bay_lands(&f, tile); continue; }
             if !f.loose && self.time >= f.at - LOOSENS {
                 // The rest may have come to bear it after all.
-                if !self.bay_goes(tile) { continue; }
+                if !self.bay_goes(tile) { self.bay_holds(&f, tile); continue; }
                 // So many a step, however many were to come down in it.
                 if room > 0 { room -= 1; self.bay_looses(&f, tile); (f.loose, f.at) = (true, self.time + LOOSENS); }
             } else if !f.loose && (self.sim.beat + tile as u32).is_multiple_of(5) { self.rain(f.x, f.y, 0.5, self.floor.ceil[tile], 1); }

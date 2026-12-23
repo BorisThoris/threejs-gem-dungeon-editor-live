@@ -69,7 +69,7 @@ pub fn manner(ev: Ev) -> Manner {
         Hit | Kill | HarrierDown | BoneDown | BoneSwing | Gather | ThiefCome | ThiefTakes | ThiefCaught | ThiefAway | SnareSprung | SpikesUp | Dart | Puff => (6, 6., 0.1),
         Step => (2, 4., 0.),
         Tread => (3, 4.5, 0.),
-        Groan => (5, 6., 0.),
+        Groan | Holds => (5, 6., 0.),
         // Never the voices of a blow, and the fall itself has the music's place already.
         PieceDown => (4, 7., 0.),
         RatSqueak | ToadCroak | ToadPlop | BatsStir | WispCalls | Splash => (4, 5., 0.),
@@ -168,6 +168,7 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
         Tread => touch::foot(k, Touch::of(m.n)),
         WardenStep => touch::foot(k, Touch::of(m.n)),
         Groan => touch::groan(k, Touch::of(m.n)),
+        Holds => touch::settles(k, Touch::of(m.n)),
         PieceDown => touch::lands(k, Touch::of(m.n), m.run),
         Splash => touch::foot(k, Touch::of(m.n)),
 

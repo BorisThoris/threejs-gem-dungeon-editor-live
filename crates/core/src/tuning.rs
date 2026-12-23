@@ -374,6 +374,8 @@ pub mod shards {
     /// What is heavy enough to do harm, and how heavy times how fast it takes to cost you a life.
     pub const HURTS: f32 = 250.;
     pub const HURTS_YOU: f32 = 2500.;
+    /// How much room somebody needs over their feet.
+    pub const TALL: f32 = 1.5;
     /// How high somebody steps without thinking of it; and seconds of leaning on it until it goes.
     pub const STEPS: f32 = 0.38;
     pub const GIVES: f32 = 1.6;
@@ -712,6 +714,8 @@ pub mod frame {
     pub const BAY_R: f32 = 0.75;
     pub const BAY_CRUMBS: usize = 60;
     pub const CRASH_EVERY: f32 = 0.35;
+    /// What trickles out of the crack of one that holds after all.
+    pub const HOLDS_CRUMBS: usize = 14;
     /// How far up the hole goes.
     pub const HOLE: (f32, f32) = (0.7, 1.3);
 }
