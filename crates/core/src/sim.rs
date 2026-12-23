@@ -7,7 +7,7 @@ use crate::map::*;
 use crate::nav::{self, Field, clear};
 use crate::rng::Rng;
 use crate::state::*;
-use crate::tuning::*;
+use crate::tuning::{*, building::WALL_REACH};
 
 /// The simulation's private business.
 #[derive(Default)]
@@ -58,7 +58,7 @@ impl World {
         };
         let mut w = World {
             seed, cycle: 0, delver, floor: Floor::generate(seed, 1, Options::default()), depth: 1, phase: Phase::Play, phase_t: 0., time: 0., dwell: 0.,
-            player, grains: vec![], fires: vec![], pools: Default::default(), props: vec![], lost: vec![], mobs: vec![], lights: vec![], alarm: 0., heat: 0., warden_says: "", toll: 0, prompt: None, notice: String::new(), notice_at: -99.,
+            player, grains: vec![], fires: vec![], building: Default::default(), pools: Default::default(), props: vec![], lost: vec![], mobs: vec![], lights: vec![], alarm: 0., heat: 0., warden_says: "", toll: 0, prompt: None, notice: String::new(), notice_at: -99.,
             mapped: false, lore: lore_for(seed), arena: None, boss: None, memory: None, stats: Stats::default(), ended_by: "", deeds: vec![], events: vec![], sim: Hidden::default(),
         };
         w.sim.lore_seed = seed;
@@ -80,6 +80,7 @@ impl World {
     pub(crate) fn open(&mut self, floor: Floor) {
         let depth = self.depth;
         self.floor = floor;
+        self.building = crate::building::Building::of(&self.floor, self.building.rev);
         for d in &self.floor.doors { if d.kind == DoorKind::Crack || d.kind == DoorKind::Vault || d.kind == DoorKind::Door {
             let solid = if d.kind == DoorKind::Crack { SOLID } else { 0 };
             for (x, y) in d.tiles() { self.floor.flags[(y * self.floor.w + x) as usize] |= OPAQUE | solid; }
@@ -457,7 +458,8 @@ impl World {
             let (dx, dy) = (b.x - x, b.y - y);
             if dx.hypot(dy) - 0.9 < reach && angle_gap(dy.atan2(dx), face) < arc.to_radians() + 0.3 { any = true; self.hit_boss(damage); }
         } }
-        // Furniture breaks, and what is in it falls out.
+        // Furniture breaks, and what is in it falls out. A flame does not stop a blade.
+        let mut stopped = any;
         for i in 0..self.floor.things.len() {
             let t = &self.floor.things[i];
             let flame = t.kind == ThingKind::Torch || t.kind == ThingKind::Brazier && t.on;
@@ -466,11 +468,13 @@ impl World {
             let a = dy.atan2(dx);
             if dx.hypot(dy) - 0.3 >= reach.min(2.) || angle_gap(a, face) >= arc.to_radians() { continue; }
             any = true;
+            stopped |= !flame;
             if flame && shove { self.spill(i, a); }
             else if flame { if !lit { self.player.blade_lit_until = self.time + crate::tuning::ether::BLADE_BURNS; self.emit(Ev::BladeLit, x, y, 0.); } }
             else if lit { let (tx, ty) = (t.x, t.y); self.ignite(tx, ty, 0.); }
             else { let cut = self.aimed(a, thrust); self.chip(i, damage, a, cut); }
         }
+        if !stopped && !shove { any |= self.hew(damage, reach.min(WALL_REACH)); }
         if any { self.noise(x, y, noise::HIT, true); }
     }
 
@@ -504,7 +508,7 @@ impl World {
             if boss { self.hit_boss(w.damage); }
             else if let Some(i) = mob { let cut = self.aimed(a, true); self.wound(&mut mobs[i], w.damage, a, if w.balls > 1 { 0.14 } else { 0.4 }, cut); }
             else if let Some(i) = thing { if is_breakable(self.floor.things[i].kind) { let cut = self.aimed(a, true); self.chip(i, w.damage, a, cut); } else { self.spill(i, a); } }
-            else if far < w.reach { let n = 1. + self.rng().unit() * 0.7; let (hx, hy, h) = (x + dx * (far - 0.06), y + dy * (far - 0.06), (EYE_H - 0.1 + self.sim.pitch.tan() * far).clamp(0.05, 2.5)); self.events.push(Event { kind: Ev::Puff, x: hx, y: hy, n, h, ..Default::default() }); }
+            else if far < w.reach { if let Some(m) = crate::building::meets(&self.floor, x, y, a, w.reach) { self.mar(m, (EYE_H - 0.1 + self.sim.pitch.tan() * far).clamp(0.05, 2.5), w.damage as f32); } let n = 1. + self.rng().unit() * 0.7; let (hx, hy, h) = (x + dx * (far - 0.06), y + dy * (far - 0.06), (EYE_H - 0.1 + self.sim.pitch.tan() * far).clamp(0.05, 2.5)); self.events.push(Event { kind: Ev::Puff, x: hx, y: hy, n, h, ..Default::default() }); }
         }
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
@@ -1166,7 +1170,7 @@ impl World {
             if (cx - x).hypot(cy - y) > BOMB_RADIUS + 0.6 { continue; }
             if d.kind == DoorKind::Crack && d.open == 0. {
                 (d.open, d.seen) = (1., true);
-                for (tx, ty) in self.floor.doors[i].tiles() { let k = (ty * self.floor.w + tx) as usize; self.floor.flags[k] = 0; }
+                for (tx, ty) in self.floor.doors[i].tiles() { self.floor.open_up(tx, ty, -1, 0.); }
                 self.emit(Ev::WallOpen, cx, cy, 0.);
                 self.say("The wall comes down. There was a room behind it.");
             }
@@ -1175,6 +1179,7 @@ impl World {
             self.floor.doors[i].grate_until = 0.;
             self.floor.doors[i].barred = false;
         }
+        self.blast(x, y, BOMB_RADIUS);
         self.sim.dirty = true;
     }
 

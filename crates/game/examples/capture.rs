@@ -102,6 +102,7 @@ impl Reel {
 ///
 ///     at X Y | to X Y (look there) | pitch P | wait S | hit | draw (the pistol) | shoot | shove | hold (the guards stand still from here on) | free
 ///     guard X Y [clad] | clear (nobody) | strip LegL,ArmR,.. | pour Water X Y | light X Y | ether (no powder, a full purse)
+///     bomb X Y | weak SEED (on a real floor from here on, with nobody in it, before its first cracked wall)
 ///     roll NAME (films from here on) | rest (stops filming, for setting up; `roll` goes on with the same film)
 ///     move X Y to X Y P S (walks and turns there in S seconds, P the pitch) | panel [off] | lens Stuff|Zone|Heat|Bonds|Worn|Off | shot NAME
 fn lab(s: &mut Studio, dir: &str) {
@@ -142,6 +143,8 @@ fn lab(s: &mut Studio, dir: &str) {
             "strip" => { let of: Vec<_> = gem_matter::Zone::ALL.into_iter().filter(|z| w[1].split(',').any(|n| n == format!("{z:?}"))).collect(); for m in &mut world.mobs { m.strip(&of); } }
             "pour" => world.lab_pour(stuff(1), n(2), n(3)),
             "light" => world.lab_light(n(1), n(2)),
+            "bomb" => world.lab_bomb(n(1), n(2)),
+            "weak" => { *world = gem_core::World::lab_weak(n(1) as u32); s.game.view.yaw = world.player.face; }
             "panel" => s.game.inspect(w.get(1) != Some(&"off")),
             "lens" => { s.game.inspect(true); s.game.set_lens(*gem_core::inspect::Lens::ALL.iter().find(|l| format!("{l:?}") == w[1]).unwrap_or_else(|| panic!("no lens called {}", w[1]))); }
             "ether" => { world.player.ether = 90.; world.player.charges = 0; }

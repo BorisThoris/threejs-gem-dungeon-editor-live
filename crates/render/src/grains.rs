@@ -2,11 +2,11 @@
 //!
 //! Bodies and props are posed on the card: every figure's slots go up once (`slots`), and a frame sends only where each
 //! part is (`bones`) and one header for each thing drawn (`heads`); `grain.wgsl` puts every grain where its part has gone.
-//! A touched body has a row of its own in `skins`, sent again only when it changes. Loose grains, flames and shot holes
+//! A touched body has a row of its own in `skins`, sent again only when it changes. Loose grains and flames
 //! are worked out here and go up as squares of their own (`live`).
 
 use crate::camera::V3;
-use crate::gpu::{Gpu, vertices};
+use crate::gpu::Gpu;
 use wgpu::{BindGroup, Texture};
 use bytemuck::{Pod, Zeroable};
 use crate::lens;
@@ -16,7 +16,6 @@ use gem_core::map::DOOR_H;
 use gem_core::{Ev, Event, tuning::DT};
 use gem_matter::{Act, Figure, GRAIN, Part, Slot, Stuff, V, plan, pose, yaw};
 use std::f32::consts::TAU;
-use wgpu::Buffer;
 
 /// One grain for `grain.wgsl`.
 #[derive(Clone, Copy, Pod, Zeroable, Default)]
@@ -25,9 +24,6 @@ pub struct Dot { at: [u16; 4], rgb: [u8; 4], face: [u8; 4] }
 
 /// What a frame may hold of moving ones.
 const LIVE: usize = if cfg!(target_arch = "wasm32") { 30_000 } else { 60_000 };
-/// Shot holes: this many, of this many grains, at the front of the standing buffer.
-const PITS: usize = 256;
-const PIT: usize = 16;
 const RIPPLE: f32 = 0.22;
 /// Nearer than this a grain in the air is drawn smaller, so that it is no bigger on the screen than it was here.
 const NEAR_EYE: f32 = 1.4;
@@ -69,13 +65,13 @@ struct Card { slots: Texture, rows: u32, bones: Texture, heads: Texture, skins: 
 
 #[derive(Default)]
 pub struct Grains {
-    lens: Lens, pub live: Vec<Dot>, store: Vec<Dot>, buffer: Option<Buffer>, pits: usize,
+    lens: Lens, pub live: Vec<Dot>,
     one: Vec<Part>, pub spare: [Vec<Part>; 2], blows: Vec<(V, f32)>,
     figs: Vec<Option<Fig>>, slots: Vec<[u32; 4]>, sent: usize,
     rooms: Vec<Set>, items: Vec<Item>, parts: Vec<Part>, bones: Vec<[f32; 4]>, heads: Vec<[u32; 4]>,
     rows: Vec<Row>, skins: Vec<u32>, wanted: Vec<(Item, f32)>, dirty: Vec<u32>, card: Option<Card>, frame: u64, had_bones: Vec<u8>, had_heads: Vec<u8>,
-    /// Ranges of the standing buffer to draw, and how many grains the bodies and props come to.
-    pub shown: Vec<(u32, u32)>, pub posed: u32,
+    /// How many grains the bodies and props come to.
+    pub posed: u32,
 }
 
 fn whim(i: usize) -> f32 { ((i as u32).wrapping_mul(0x9e37_79b1) >> 16) as f32 / 65536. }
@@ -108,7 +104,7 @@ fn item(p: &Pose, parts: (u32, u32)) -> Item {
 
 impl Grains {
     /// Another floor: nothing that stood is standing.
-    pub fn forget(&mut self) { self.rooms.clear(); self.store.clear(); self.blows.clear(); self.pits = 0; self.rows.clear(); }
+    pub fn forget(&mut self) { self.rooms.clear(); self.blows.clear(); self.rows.clear(); }
     pub fn begin(&mut self, dt: f32, lens: Lens) {
         if self.lens != lens { self.lens = lens; self.rows.clear(); }
         self.live.clear();
@@ -289,23 +285,6 @@ impl Grains {
         }
     }
 
-    /// A ball has gone into a wall that faces `n`.
-    pub fn pit(&mut self, gpu: &Gpu, at: V3, n: V3) {
-        let slot = self.pits % PITS;
-        self.pits += 1;
-        self.reserve();
-        let (n, side) = (V(n[0], n[1], n[2]), V(-n[1], n[0], 0.));
-        for k in 0..PIT {
-            // Dark in the middle, and pale where it has chipped.
-            let deep = k < 11;
-            let (a, r) = (whim(k + slot * 31) * TAU, if deep { 0.068 * (k as f32 / 11.).sqrt() } else { 0.085 + 0.02 * whim(k + slot) });
-            let p = V(at[0], at[1], at[2]) + side * (a.cos() * r) + V(0., 0., a.sin() * r) + n * if deep { 0.03 } else { 0.024 };
-            self.store[slot * PIT + k] = dot(p, GRAIN * if deep { 0.9 } else { 0.7 }, 0, if deep { [16, 13, 14] } else { [128, 116, 104] }, 0, n, 0, 0);
-        }
-        self.send(gpu, slot * PIT, (slot + 1) * PIT);
-    }
-    fn reserve(&mut self) { if self.store.len() < PITS * PIT { self.store.resize(PITS * PIT, Dot::default()); } }
-
     /// Sees to it that room `i` stands as `key` says it should; `dress` names everything in it. Posed only when it changes.
     pub fn room(&mut self, i: usize, key: u64, seen: bool, dress: impl FnOnce(&mut Vec<Pose>)) {
         if self.rooms.len() <= i { self.rooms.resize_with(i + 1, Set::default); }
@@ -322,20 +301,10 @@ impl Grains {
         }
         set.bones = set.parts.iter().flat_map(|p| { let (r, a) = (p.turn, p.at); [[r.0.0, r.0.1, r.0.2, a.0], [r.1.0, r.1.1, r.1.2, a.1], [r.2.0, r.2.1, r.2.2, a.2]] }).collect();
     }
-    fn send(&mut self, gpu: &Gpu, from: usize, to: usize) {
-        let size = (self.store.len() * size_of::<Dot>()) as u64;
-        if self.buffer.as_ref().is_none_or(|b| b.size() < size) {
-            let b = vertices(&gpu.device, size as usize);
-            gpu.queue.write_buffer(&b, 0, bytemuck::cast_slice(&self.store));
-            self.buffer = Some(b);
-        } else if let (Some(b), true) = (&self.buffer, to > from) { gpu.queue.write_buffer(b, (from * size_of::<Dot>()) as u64, bytemuck::cast_slice(&self.store[from..to])); }
-    }
 
     /// Ends the frame: what is in sight gets a header, and everything changed goes up to the card.
     pub fn end(&mut self, gpu: &Gpu, cam: &crate::camera::Camera) {
         self.live.truncate(LIVE);
-        self.shown.clear();
-        if self.pits > 0 { self.shown.push((0, (self.pits.min(PITS) * PIT) as u32)); }
         self.bones.clear();
         self.heads.clear();
         self.heads.extend([[0; 4]; 4]);
@@ -441,7 +410,6 @@ impl Grains {
     }
     /// What the bodies are drawn with.
     pub fn card(&self) -> Option<&BindGroup> { self.card.as_ref().map(|c| &c.group) }
-    pub fn standing(&self) -> Option<&Buffer> { self.buffer.as_ref() }
 }
 
 /// Sends the rows of `now` that are not what `had` says the texture holds, and remembers them.

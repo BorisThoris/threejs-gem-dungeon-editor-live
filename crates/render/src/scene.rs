@@ -247,6 +247,11 @@ impl Scene {
             let near = (x - ex).hypot(y - ey) < 1.6 || here < 0 && clear(f, ex, ey, x, y, false);
             if near && (d.open > 0. || here < 0) { self.deep[d.room] = 0; self.deep[d.other] = 0; }
         }
+        // A gap in a wall is seen through like a doorway, into its room and out to the doors that open beyond it.
+        if !f.opened.is_empty() {
+            for i in &f.opened { if let (r @ 0.., x, y) = (f.room_at[*i], (*i as i32 % f.w) as f32 + 0.5, (*i as i32 / f.w) as f32 + 0.5) && clear(f, ex, ey, x, y, false) { self.deep[r as usize] = 0; } }
+            for d in f.doors.iter().filter(|d| d.open > 0.) { let (x, y) = d.center(); if clear(f, ex, ey, x, y, false) { (self.deep[d.room], self.deep[d.other]) = (0, 0); } }
+        }
         for step in 0..3 { for d in f.doors.iter().filter(|d| d.open > 0.) {
             let (a, b) = (self.deep[d.room], self.deep[d.other]);
             if a.min(b) == step { (self.deep[d.room], self.deep[d.other]) = (a.min(step + 1), b.min(step + 1)); }

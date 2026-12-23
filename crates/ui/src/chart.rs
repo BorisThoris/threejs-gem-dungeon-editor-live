@@ -30,6 +30,7 @@ impl Chart {
         for v in [w.seed as u64, w.depth as u64, w.cycle as u64, k as u64, style as u64, dark(w) as u64, contrast as u64, w.player.room as u64] { eat(v); }
         for r in &w.floor.rooms { eat(r.visited as u64 | (r.charted as u64) << 1); }
         for d in &w.floor.doors { eat(look(w, d) as u64 | ((d.open > 0. && d.kind == DoorKind::Crack) as u64) << 3); }
+        eat(w.floor.opened.len() as u64);
         if h == self.key && out.w > 0 { return; }
         (self.key, self.k) = (h, k);
         self.draw(w, style, k, contrast, out);

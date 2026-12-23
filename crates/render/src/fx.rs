@@ -181,7 +181,7 @@ impl Fx {
                 self.puff(x + a.cos() * r, y + a.sin() * r, 0.08 + 0.05 * k as f32, 4.5 * s, 17. * s, 1.2 + 0.5 * s, 0.85, [206, 214, 222], 0.7 + 0.8 * s);
             },
             Ev::Arc => { self.flash(x, y, 0.4, (3. + n * 0.03).min(8.), [0.5, 3., 2.5], 0.3); self.shake(0.12); }
-            Ev::WallOpen => { for _ in 0..12 { let (a, b) = (self.span(-0.9, 0.9), self.span(-0.6, 0.6)); self.puff(x + a, y + b, 0.4, 8., 12., 1.8, 0.7, [120, 112, 104], 0.4); } self.burst(CHIP, 70, x, y, 0.9, 4., 5.); self.shake(0.7); }
+            Ev::WallOpen | Ev::WallFall => { for _ in 0..12 { let (a, b) = (self.span(-0.9, 0.9), self.span(-0.6, 0.6)); self.puff(x + a, y + b, 0.4, 8., 12., 1.8, 0.7, [120, 112, 104], 0.4); } self.burst(CHIP, 70, x, y, 0.9, 4., 5.); self.shake(0.7); }
             Ev::Draft => for _ in 0..6 { let a = self.span(-0.8, 0.8); self.burst(DUST, 1, x + a, y, 0.8, 1.6, 0.2); },
             Ev::SnareSprung => { self.burst(SPARK, 16, x, y, 0.2, 4., 3.); self.shake(0.25); }
             Ev::SnareSet | Ev::Rattle => self.burst(DUST, 5, x, y, 0.1, 1., 0.8),

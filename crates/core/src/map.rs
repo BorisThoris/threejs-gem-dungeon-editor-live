@@ -106,7 +106,8 @@ pub struct Floor {
     pub door_at: Vec<i16>, /// World height of the ceiling and of the ground, per tile. For the eye only: bodies and sight ignore them.
     pub ceil: Vec<f32>, pub ground: Vec<f32>,
     pub rooms: Vec<Room>, pub doors: Vec<Door>, pub things: Vec<Thing>, pub spawns: Vec<Spawn>,
-    pub start: (f32, f32), pub exit: (f32, f32), pub exit_room: usize, pub toll: i32, pub free_gems: i32,
+    /// Tiles that were wall when this was drawn and are not now, in the order they were opened.
+    pub opened: Vec<usize>, pub start: (f32, f32), pub exit: (f32, f32), pub exit_room: usize, pub toll: i32, pub free_gems: i32,
 }
 
 pub fn is_solid(k: ThingKind) -> bool {
@@ -305,6 +306,6 @@ pub(crate) fn blank(seed: u32, depth: u32, w: i32, h: i32, rooms: Vec<Room>) -> 
     let n = (w * h) as usize;
     Floor {
         seed, depth, w, h, tiles: vec![Tile::Void; n], flags: vec![0; n], room_at: vec![-1; n], door_at: vec![-1; n], ceil: vec![3.; n], ground: vec![0.; n], rooms, doors: vec![], things: vec![],
-        spawns: vec![], start: (0., 0.), exit: (0., 0.), exit_room: 0, toll: toll_for(depth), free_gems: 0,
+        spawns: vec![], opened: vec![], start: (0., 0.), exit: (0., 0.), exit_room: 0, toll: toll_for(depth), free_gems: 0,
     }
 }

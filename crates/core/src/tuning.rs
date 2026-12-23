@@ -239,3 +239,27 @@ pub mod wet {
     pub const PROP_FOOT: u16 = 24;
     pub const PROP_FALLS: f32 = 6.;
 }
+
+/// What the building takes, and what it does when it has had enough. See `crate::building`.
+pub mod building {
+    /// Tiles of wall that keep their marks, and how many each. More, and the oldest wall is whole again.
+    pub const MARKED_MAX: usize = 240;
+    pub const CHIPS_MAX: usize = 16;
+    /// How wide a hole one of damage makes; it goes with the cube root. And the widest there is.
+    pub const CHIP: f32 = 0.065;
+    pub const CHIP_MOST: f32 = 0.42;
+    /// A bomb against a wall, in the same measure as a blade, and the bites it takes out of each face.
+    pub const BLAST: f32 = 48.;
+    pub const BLAST_CHIPS: usize = 4;
+    /// What a cracked tile of wall takes in all: a bomb is enough for two, a sword wants six good blows for one.
+    pub const WALL_STANDS: f32 = 12.;
+    /// How many places on a floor are cracked through, how thick, how far from each other, and how many steps one has to save.
+    pub const WEAK_PLACES: usize = 3;
+    pub const WALL_THICK: i32 = 2;
+    pub const WEAK_APART: i32 = 8;
+    pub const WEAK_SAVES: i32 = 5;
+    /// No blade is long enough to bite stone from further off than this.
+    pub const WALL_REACH: f32 = 1.6;
+    pub const WALL_CRUMBS: usize = 220;
+    pub const FALL_HEARD: f32 = 16.;
+}

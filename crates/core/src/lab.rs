@@ -53,6 +53,21 @@ impl World {
     pub fn lab_pour(&mut self, stuff: gem_matter::Stuff, x: f32, y: f32) { self.pour(stuff, x, y, 6.); }
     /// Sets fire to a tile.
     pub fn lab_light(&mut self, x: f32, y: f32) { self.ignite(x, y, 4.); }
+    /// Lays a bomb that is about to go off.
+    pub fn lab_bomb(&mut self, x: f32, y: f32) { let t = self.floor.add_thing(ThingKind::Bomb, x, y, 0); (t.on, t.t) = (true, 0.3); }
+    /// A real floor with nobody on it, two steps in front of its first cracked wall (seeds that have none are passed over).
+    pub fn lab_weak(seed: u32) -> World {
+        let (mut w, k) = (seed..).find_map(|s| { let w = World::new(s, crate::data::Delver::ALL[0]); let k = *w.building.weak.first()?; Some((w, k)) }).expect("some floor has one");
+        let open = |s: &&(i32, i32), n: i32| w.floor.tile((k.x + s.0 * n) as f32 + 0.5, (k.y + s.1 * n) as f32 + 0.5).open();
+        let s = *crate::building::SIDES.iter().find(|s| open(s, 1)).expect("it can be got at");
+        let n = if open(&&s, 2) { 2. } else { 1. };
+        w.mobs.clear();
+        (w.player.x, w.player.y) = (k.x as f32 + 0.5 + s.0 as f32 * n, k.y as f32 + 0.5 + s.1 as f32 * n);
+        w.player.face = (-s.1 as f32).atan2(-s.0 as f32);
+        (w.player.lives, w.player.charges) = (9, 12);
+        w.sim.checkpoint.clear();
+        w
+    }
     /// One grain of a stuff, in the air, to put wherever it is wanted.
     pub fn grain_for_tools(&self, stuff: gem_matter::Stuff) -> crate::ether::Grain { crate::ether::Grain::dust(0., 0., 1., (0., 0., 0.), stuff, [200, 190, 170]) }
 }

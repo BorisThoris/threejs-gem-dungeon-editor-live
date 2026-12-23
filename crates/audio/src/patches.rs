@@ -36,7 +36,7 @@ pub fn manner(ev: Ev) -> Manner {
         WardenSwing | WardenStagger | WardenRout | WardenLoses | WardenReturns | KeeperSwing | KeeperKneels | KeeperRises | BossStrike | BossBeat => (7, 8., 0.25),
         ReaperComes | ReaperStrikes => (8, 9., 0.4),
         SentryAlarm | HarrierCome | HarrierDive | SentrySees | BoneRise => (7, 7., 0.25),
-        GrateDrop | GrateBreak | BarHit | Smash | BatsBurst | Rattle | Echo | WallOpen | FlagFall | ArenaStart => (6, 7., 0.2),
+        GrateDrop | GrateBreak | BarHit | Smash | BatsBurst | Rattle | Echo | WallOpen | WallFall | FlagFall | ArenaStart => (6, 7., 0.2),
         AlarmUp | HeatUp | FloorStart | Descend | DeedDone => (6, 0., 0.2),
         Hit | Kill | HarrierDown | BoneDown | BoneSwing | ThiefCome | ThiefTakes | ThiefCaught | ThiefAway | SnareSprung | SpikesUp | Dart | Puff => (6, 6., 0.1),
         Step => (2, 4., 0.),
@@ -335,6 +335,12 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
             k.t(Tone { src: Noise, pass: Some(Low), c: 260., cto: 420., ct: 0.7, q: 1.4, a: 0.08, h: 0.7, d: 0.6, amp: 0.9, ..T });
             k.grit(150., 1100., 0.7, 0.7, 0.7, 0.03); k.thump(95., 38., 0.4, 0.6); k.hit(Stone, 170., 0.6, 0.3, 0.5, 0.75);
             for (i, n) in [74., 81., 88.].into_iter().enumerate() { k.hit(Crystal, midi(n), 0.35, 2., 0.08, 0.95 + i as f32 * 0.12); }
+        }
+        // The same without the promise in it: it gives, and then it is all over the floor.
+        WallFall => {
+            k.t(Tone { src: Noise, pass: Some(Low), c: 420., cto: 190., ct: 0.5, q: 1.3, a: 0.02, h: 0.35, d: 0.6, amp: 0.9, ..T });
+            k.thump(110., 36., 0.35, 0.7); k.grit(170., 1200., 0.45, 0.8, 0.8, 0.02);
+            for i in 0..5 { let f = 150. + 190. * k.roll(); k.hit(Stone, f, 0.6, 0.16, 0.4, 0.03 + i as f32 * 0.09); }
         }
         Draft => k.t(Tone { src: Noise, pass: Some(Band), c: 520., cto: 830., ct: 0.7, q: 9., a: 0.45, h: 0.2, d: 0.9, amp: 0.55, loose: 0.1, ..T }),
         SnareSet => { for i in 0..3 { k.hit(Iron, 1700. + 180. * i as f32, 0.4, 0.05, 0.16, i as f32 * 0.07); } k.t(Tone { src: Pluck(0.8), f: 247., to: 330., slide: 0.2, d: 0.5, amp: 0.3, at: 0.24, ..T }); }
