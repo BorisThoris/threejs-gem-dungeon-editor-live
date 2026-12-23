@@ -18,6 +18,7 @@ pub mod map;
 pub mod gear;
 pub mod inspect;
 pub mod lab;
+pub mod land;
 pub mod learn;
 pub mod lost;
 pub mod made;

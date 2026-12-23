@@ -121,6 +121,8 @@ pub struct Floor {
     pub opened: Vec<usize>, pub start: (f32, f32), pub exit: (f32, f32), pub exit_room: usize, pub toll: i32, pub free_gems: i32,
     /// Rooms made of something: see `crate::made`.
     pub made: Vec<crate::made::Making>,
+    /// Only where there is a sky, empty below: the top of what is over a roofed tile, and what the ground is. See `crate::land`.
+    pub over: Vec<f32>, pub soil: Vec<crate::land::Soil>,
 }
 
 pub fn is_solid(k: ThingKind) -> bool {
@@ -337,6 +339,6 @@ pub(crate) fn blank(seed: u32, depth: u32, w: i32, h: i32, rooms: Vec<Room>) -> 
     let n = (w * h) as usize;
     Floor {
         seed, depth, w, h, tiles: vec![Tile::Void; n], flags: vec![0; n], room_at: vec![-1; n], door_at: vec![-1; n], ceil: vec![3.; n], ground: vec![0.; n], rooms, doors: vec![], things: vec![],
-        spawns: vec![], opened: vec![], start: (0., 0.), exit: (0., 0.), exit_room: 0, toll: toll_for(depth), free_gems: 0, made: vec![],
+        spawns: vec![], opened: vec![], start: (0., 0.), exit: (0., 0.), exit_room: 0, toll: toll_for(depth), free_gems: 0, made: vec![], over: vec![], soil: vec![],
     }
 }

@@ -71,6 +71,12 @@ pub fn angle_gap(a: f32, b: f32) -> f32 {
 
 impl World {
     pub fn new(seed: u32, delver: Delver) -> World {
+        let mut w = World::arriving(seed, delver, Floor::generate(seed, 1, Options::default()));
+        w.enter(1);
+        w
+    }
+    /// Somebody with what they start with, and a floor that is not set up yet.
+    pub(crate) fn arriving(seed: u32, delver: Delver, floor: Floor) -> World {
         let d = delver.info();
         let player = Player {
             lives: d.lives, max_lives: d.lives, gems: d.gems, items: d.items.to_vec(), slots: d.slots, relics: d.relics.to_vec(),
@@ -79,13 +85,12 @@ impl World {
             ..Default::default()
         };
         let mut w = World {
-            seed, cycle: 0, delver, floor: Floor::generate(seed, 1, Options::default()), depth: 1, phase: Phase::Play, phase_t: 0., time: 0., dwell: 0.,
+            seed, cycle: 0, delver, floor, depth: 1, phase: Phase::Play, phase_t: 0., time: 0., dwell: 0.,
             player, grains: vec![], fires: vec![], building: Default::default(), pools: Default::default(), props: vec![], lost: vec![], met: 0, growth: Default::default(), mobs: vec![], lights: vec![], secrets: Default::default(), alarm: 0., heat: 0., warden_says: "", toll: 0, prompt: None, notice: String::new(), notice_at: -99.,
             mapped: false, lore: lore_for(seed), arena: None, boss: None, memory: None, stats: Stats::default(), ended_by: "", deeds: vec![], events: vec![], tread: Default::default(), traces: Default::default(), smoke: Default::default(), sim: Hidden::default(),
         };
         w.sim.lore_seed = seed;
         w.know(Item::Bomb);
-        w.enter(1);
         w
     }
 
@@ -93,7 +98,7 @@ impl World {
     pub(crate) fn enter(&mut self, depth: u32) {
         self.depth = depth;
         let opts = self.options(depth);
-        let floor = if depth > FLOORS { Floor::crown_chamber(self.seed) } else {
+        let floor = if depth == 0 { Floor::land(crate::land::LAND) } else if depth > FLOORS { Floor::crown_chamber(self.seed) } else {
             match self.sim.below.0.take() { Some((of, made)) if of == (self.seed, depth, opts) => made.join().ok(), _ => None }.unwrap_or_else(|| Floor::generate(self.seed, depth, opts))
         };
         self.open(floor);
@@ -122,7 +127,7 @@ impl World {
         (p.px, p.py, p.keys, p.kits, p.room, p.gloom_until, p.mire_until) = (p.x, p.y, 0, KITS, -2, 0., 0.);
         p.safe_until = self.time + 1.5;
         self.toll = self.floor.toll;
-        self.alarm = if depth > FLOORS { 0. } else { (depth - 1) as f32 * 0.5 + self.delver.info().alarm };
+        self.alarm = if depth > FLOORS || depth == 0 { 0. } else { (depth - 1) as f32 * 0.5 + self.delver.info().alarm };
         self.dwell = 0.;
         self.mapped = false;
         (self.arena, self.memory, self.boss, self.prompt) = (None, None, None, None);
@@ -148,8 +153,7 @@ impl World {
         self.lay_out();
         self.growth_lay();
         self.appetite_people();
-        self.being_settle();
-        self.hide_secrets();
+        if depth > 0 { self.being_settle(); self.hide_secrets(); }
         if !self.mobs.iter().any(|m| m.kind == MobKind::Warden) { self.player.ether = (self.player.ether + std::mem::take(&mut self.sim.stolen)).min(crate::tuning::ether::ETHER_MAX); }
         if depth > FLOORS {
             let hp = BOSS_HP * power(self.cycle);
@@ -159,6 +163,7 @@ impl World {
         // Arrive looking at something: whatever sits on the throne, or down the longest view there is.
         let (x, y) = self.floor.start;
         self.player.face = match &self.boss {
+            None if depth == 0 => -std::f32::consts::FRAC_PI_2,
             Some(b) => (b.y - y).atan2(b.x - x),
             None => (0..24).map(|k| k as f32 * std::f32::consts::TAU / 24.).max_by(|a, b| nav::ray(&self.floor, x, y, *a, 30.).total_cmp(&nav::ray(&self.floor, x, y, *b, 30.))).unwrap_or(0.),
         };
@@ -411,11 +416,11 @@ impl World {
     fn enter_room(&mut self, id: usize) {
         let first = !self.floor.rooms[id].visited;
         self.floor.rooms[id].visited = true;
-        if self.player.lamp_up && self.dwell > 0.5 { self.player.oil = (self.player.oil - if first { OIL_NEW_ROOM } else { OIL_KNOWN_ROOM }).max(0.); }
+        if self.player.lamp_up && self.dwell > 0.5 && self.depth > 0 { self.player.oil = (self.player.oil - if first { OIL_NEW_ROOM } else { OIL_KNOWN_ROOM }).max(0.); }
         for l in self.floor.rooms[id].links.clone() { if self.floor.rooms[l].kind != RoomKind::Secret { self.floor.rooms[l].charted = true; } }
-        if first { self.stats.rooms += 1; }
+        if first && self.depth > 0 { self.stats.rooms += 1; }
         self.emit(Ev::EnterRoom, self.player.x, self.player.y, id as f32);
-        if first && self.dwell > 1. { match self.floor.rooms[id].kind {
+        if first && self.dwell > 1. && self.depth > 0 { match self.floor.rooms[id].kind {
             RoomKind::Shop => self.say("A man with a counter, this far down. He does not ask."),
             RoomKind::Arena => self.say("A plinth, and two gems on it. The floor around it is scored in circles."),
             RoomKind::Exit if self.depth == FLOORS => self.say("The stair is kept."),
@@ -709,6 +714,7 @@ impl World {
             Writing => ("Read the wall".into(), true),
             Nest => if t.n > 0 { (format!("Take back {} stolen gem{}", t.n, if t.n > 1 { "s" } else { "" }), true) } else { return None },
             Rattle => ("Pick up the loose iron".into(), !full),
+            Stairs if self.depth == 0 => ("Go down".into(), true),
             Stairs => {
                 let kept = self.mobs.iter().any(|m| m.kind == MobKind::Keeper && m.mode != Mode::Kneel);
                 if kept { ("The Keeper stands on the stair".into(), false) }
@@ -946,7 +952,7 @@ impl World {
         let (x, y) = (self.player.x, self.player.y);
         if self.depth == FLOORS { self.deed(Deed::Slipped); }
         if heat_band(self.heat) == 4 { self.deed(Deed::LastBreath); }
-        if !self.stats.floor_lamp { self.deed(Deed::DarkRunner); }
+        if !self.stats.floor_lamp && self.depth > 0 { self.deed(Deed::DarkRunner); }
         self.player.gems -= self.toll;
         self.emit(Ev::Descend, x, y, self.depth as f32);
         self.phase_t = 0.;
@@ -1307,7 +1313,7 @@ impl World {
     }
 
     fn heat(&mut self) {
-        if self.depth > FLOORS || self.sim.lab { self.heat = 0.; return; }
+        if self.depth > FLOORS || self.depth == 0 || self.sim.lab { self.heat = 0.; return; }
         self.heat = heat_for(self.dwell, self.alarm, self.depth);
         let band = heat_band(self.heat);
         if band > self.sim.heat_band { self.sim.heat_band = band; self.emit(Ev::HeatUp, self.player.x, self.player.y, band as f32); }
