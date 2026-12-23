@@ -131,8 +131,11 @@ mod tests {
         assert!(black > 150 && w.traces.at(Trace::Char, 9.4, 8.4) == 0, "{black}");
         after(&mut w, 60.);
         assert_eq!(w.traces.at(Trace::Char, 9.4, 6.4), black);
+        // On the next floor there is only what that floor began with.
         w.enter(2);
-        assert!(w.traces.cells.is_empty());
+        let mut fresh = World::lab(5);
+        fresh.enter(2);
+        assert_eq!(w.traces.cells, fresh.traces.cells);
     }
 
     #[test]

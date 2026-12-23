@@ -43,7 +43,7 @@ pub fn build(m: &mut Model, f: Figure) {
             foot(m, wood, 0.2, 5);
             m.on(Zone::Torso).limb(wood, v(0., 0., CUT), v(0., 0., 1.7), 0.2, 0.14);
             let leaf = mt(LEAF, 0.3).pat(dapple).of(Stuff::Leaf);
-            // Evenly round it: what leans further out than its trunk is wide goes over at the first cut (`shards::weakest`).
+            // Evenly round it: what leans further out than its trunk is wide goes over at the first cut (`shards::strained`).
             let tops = [(0.4, 0.62, 2.1, 0.62), (1.66, 0.58, 2.7, 0.62), (2.91, 0.64, 2.25, 0.64), (4.17, 0.6, 2.0, 0.6), (5.43, 0.6, 2.55, 0.62)];
             for (i, (a, d, h, r)) in tops.into_iter().enumerate() {
                 let to = polar(a, d, h);
