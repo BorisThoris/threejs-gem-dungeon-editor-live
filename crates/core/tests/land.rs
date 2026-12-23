@@ -80,7 +80,14 @@ fn a_blade_opens_each_way_out() {
             if k == 60 * 60 { stuck.push(format!("seed {seed}: {at:?} holds")); continue; }
             took.push(k as f32 * DT);
             let off = |w: &World| (w.player.x - beyond.0).hypot(w.player.y - beyond.1);
-            for _ in 0..240 { w.step(&Input { mx: aim.unwrap().cos(), my: aim.unwrap().sin(), aim, ..Default::default() }); w.events.clear(); if off(&w) < 0.8 { break; } }
+            // Straight on, and back to the middle of the gap when something pushes them out of it, as anybody would.
+            let (c, n) = (aim.unwrap().cos(), aim.unwrap().sin());
+            for _ in 0..240 {
+                let aside = ((at.1 - w.player.y) * c - (at.0 - w.player.x) * n).clamp(-0.5, 0.5);
+                w.step(&Input { mx: c - n * aside, my: n + c * aside, aim, ..Default::default() });
+                w.events.clear();
+                if off(&w) < 0.8 { break; }
+            }
             if off(&w) >= 1.5 { stuck.push(format!("seed {seed}: {at:?} is open, but stuck at {:.2},{:.2}", w.player.x, w.player.y)); }
         }
         took.sort_by(f32::total_cmp);

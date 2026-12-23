@@ -79,7 +79,11 @@ impl Floor {
             Some((score, f))
         }).max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.room.cmp(&a.1.room))).map(|b| b.1)
     }
+    fn foot(&self, by: usize) -> Option<Foot> { if by == 0 { usize::try_from(self.room_of(self.start.0, self.start.1)).ok().and_then(|r| self.bare_wall(r, false)) } else { self.back_room() } }
+    /// Where somebody stands who has come down this way.
+    pub(crate) fn arrives(&self, by: usize) -> (f32, f32) { match self.foot(by) { Some(f) if by > 0 => landing(f.x, f.y, f.out), _ => self.start } }
 }
+fn landing(x: f32, y: f32, out: (f32, f32)) -> (f32, f32) { (x + out.0 * 1.48, y + out.1 * 1.48) }
 
 impl World {
     /// In the yard, about to begin.
@@ -109,11 +113,10 @@ impl World {
             return f;
         }
         if DEEP[by] != self.depth { return f; }
-        let foot = if by == 0 { usize::try_from(f.room_of(f.start.0, f.start.1)).ok().and_then(|r| f.bare_wall(r, false)) } else { f.back_room() };
-        if let Some(Foot { x, y, out, room }) = foot {
+        if let Some(Foot { x, y, out, room }) = f.foot(by) {
             let t = f.add_thing(ThingKind::Stairs, x, y, room);
             (t.n, t.face) = (UP + by as i32, out.1.atan2(out.0));
-            if by > 0 { f.start = (x + out.0 * 1.48, y + out.1 * 1.48); }
+            if by > 0 { f.start = landing(x, y, out); }
         }
         f
     }
@@ -131,12 +134,14 @@ impl World {
         }
         if self.ways.open != was { self.write_checkpoint(); }
     }
+    /// The dungeon under here now: the run's own until somebody has been down, and after that another each time.
+    pub(crate) fn next_seed(&self) -> u32 { if self.ways.dives == 0 { self.seed } else { self.seed.wrapping_mul(1664525).wrapping_add(1013904223 + self.ways.dives) } }
     /// Down from above. The first time it is the run that was begun; after that, another one, from the beginning.
     pub(crate) fn go_under(&mut self, by: usize) {
         self.note_open();
         let by = by.min(WAYS.len() - 1);
         if self.ways.dives > 0 {
-            let seed = self.seed.wrapping_mul(1664525).wrapping_add(1013904223 + self.ways.dives);
+            let seed = self.next_seed();
             let fresh = World::arriving(seed, self.delver, blank(0, 0, 1, 1, vec![]));
             (self.seed, self.cycle, self.stats, self.player, self.lore) = (seed, 0, fresh.stats, fresh.player, fresh.lore);
             self.sim.lore_seed = seed;
