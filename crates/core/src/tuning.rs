@@ -936,6 +936,8 @@ pub mod poison {
     pub const SPLASH_ME: f32 = 0.2;
     /// Deeper than this it is seen for what it is, and gone round.
     pub const SEEN: f32 = 0.2;
+    /// What a blade takes up of it, and gives away by thirds. More than of anything else, as the half of it is bled out again.
+    pub const COAT: f32 = 0.9;
     /// The player: taken in a second from what they stand in, from when it is said, what is left after it has cost a life, and
     /// how much clean water takes off in a second.
     pub const STEEPS: f32 = 0.2;
