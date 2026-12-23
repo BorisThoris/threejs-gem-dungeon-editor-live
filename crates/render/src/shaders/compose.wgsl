@@ -59,18 +59,20 @@ fn mirrored(p: vec3f, way: vec3f, dots: f32, standing: bool) -> vec3f {
         let light = textureLoad(t2, px, 0) * g.out_.y;
         let slant = 1.0 - max(dot(n, to_eye), 0.0);
         let glint = light.rgb / max(luma(light.rgb), 0.001) * light.a;
-        lit += (floor(glint * 6.0 + dots) / 6.0) * 0.55 * gloss;
+        // Standing water is broken where its ripples lean, whole between them.
+        let whole = !standing || fract((n.x + 0.6 * n.y) * 7.0 + 0.35) > 0.3;
+        if (whole) { lit += (floor(select(glint, min(glint, vec3f(1.0)) * 0.6, standing) * 6.0 + dots) / 6.0) * 0.55 * gloss; }
         if (gloss < 0.45) {
             // Damp has no picture in it, only beads that catch the light, and others as one goes by.
             let q = floor(p.xy * 24.0);
             let bead = 0.62 * noise(q * vec2f(0.37, 0.41) + to_eye.xy * 2.0) + 0.38 * hash(q);
-            if (bead > 0.6) { lit += band(min(light.rgb, vec3f(1.5)), dots) * gloss * (0.1 + 0.55 * slant) * (1.0 - smoothstep(6.0, 9.0, away)); }
+            if (bead > 0.66) { lit += band(min(light.rgb, vec3f(1.5)), dots) * gloss * (0.1 + 0.55 * slant) * (1.0 - smoothstep(6.0, 9.0, away)); }
         } else if (!standing) {
             lit += mirrored(p, reflect(-to_eye, n), dots, false) * gloss * (0.12 + 0.68 * slant * slant * slant);
-        } else if (fract((n.x + 0.6 * n.y) * 7.0 + 0.35) > 0.3) {
-            // Broken where the ripples lean, whole between them.
-            let level = normalize(vec3f(n.xy * 0.3, 1.0));
-            lit += band(mirrored(p, reflect(-to_eye, level), dots, true), dots) * (0.14 + 0.8 * slant * slant * slant);
+        } else if (whole) {
+            // Nothing here is dithered: over so much of the picture it would be grit.
+            let level = normalize(vec3f(n.xy * 0.22, 1.0));
+            lit += band(mirrored(p, reflect(-to_eye, level), 0.5, true), 0.5) * (0.14 + 0.8 * slant * slant * slant);
         }
     }
     // The air itself takes a little of everything with distance.

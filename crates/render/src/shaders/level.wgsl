@@ -281,7 +281,7 @@ fn broken(at: vec3f, out_: vec3f, base: f32, built: i32, color: vec3f, n: vec3f)
         let line = min(abs(noise(p * vec2f(2.3, 1.7) + bend + 3.0) - 0.5), abs(noise(p * vec2f(1.5, 2.6) - bend + 17.0) - 0.5) + 0.012);
         let wide = select(0.0, 0.028 + 0.03 * worn, cracked);
         if (line < wide) { o.color = fresh.rgb * 0.09; o.whole = 0.0; }
-        else if (cracked && line < wide + 0.03) { o.color = mix(color * 1.3, fresh.rgb, 0.5); o.whole = 0.5; }
+        else if (cracked && line < wide + 0.012) { o.color = mix(color * 1.2, fresh.rgb, 0.4); o.whole = 0.5; }
         if (much > 0.0 && line < 0.008 + 0.012 * worn + 0.002 * much) { o.color = beyond; o.glow = shine; o.whole = 0.0; }
         // And stones gone from it, to be counted.
         let lost = i32(floor(worn * 5.0 + 0.95));
@@ -306,14 +306,14 @@ fn broken(at: vec3f, out_: vec3f, base: f32, built: i32, color: vec3f, n: vec3f)
     }
     if (deep > 0.0) {
         // Hollow: it leans to its middle on every side. Fresh at the lip, darker the further in and the nearer under its upper one.
-        let dark = clamp(deep * 1.35 + max(off.y, 0.0) * 0.55 - 0.1, 0.0, 1.0);
+        let dark = clamp(deep * 2.1 + max(off.y, 0.0) * 0.6 - 0.12, 0.0, 1.0);
         o.color = fresh.rgb * mix(1.0, 0.07, floor(dark * 4.0 + 0.5) / 4.0);
         o.n = normalize(out_ - (across * off.x + vec3f(0.0, 0.0, off.y)) * 0.9);
         o.whole = 0.0; o.gloss = fresh.a; o.glow = 0.0;
         // What came loose lies on the lower lip.
         if (off.y < -0.3 && hash(floor(q / vec2f(2.0, 1.0)) + 71.0) > 0.45 + 0.5 * (off.y + 1.0)) { o.color = fresh.rgb * (0.55 + 0.5 * hash(q + 13.0)); o.n = normalize(out_ + vec3f(0.0, 0.0, 1.2)); }
         else if (much > 0.0 && deep > 0.5 && noise(q * 0.33 + 50.0) > 0.68 - 0.09 * much) { o.color = beyond; o.glow = shine; }
-    } else if (deep > -0.2 && o.glow == 0.0) { o.color = mix(color * 1.25, fresh.rgb, 0.35); o.whole = 0.4; }
+    } else if (deep > -0.12 && o.glow == 0.0) { o.color = mix(color * 1.2, fresh.rgb, 0.3); o.whole = 0.4; }
     return o;
 }
 
