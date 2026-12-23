@@ -341,7 +341,7 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
     let part = |name: &'static str, go: &dyn Fn(&mut Sum)| { let mut h = Sum::new(); go(&mut h); (name, h.0) };
     // Every field by name, so that a new one has to be thought of here. Those with an underscore are left out for the reasons above.
     let World { seed: _, cycle: _, delver: _, floor: f, depth: _, phase: _, phase_t: _, time: _, dwell: _, grains: _, fires: _, building: _, pools: _, props: _, lost: _, stores, met: _, growth: _, life, sky, green, player: p, mobs: _,
-        lights: _, alarm: _, heat: _, warden_says: _, toll: _, prompt: _, secrets, notice: _, notice_at: _, mapped: _, lore: _, arena: _, boss: _, memory: _, stats: _, ended_by: _, deeds: _, events: _, tread: _, traces: _, smoke: _, ways, sim: s } = w;
+        lights: _, alarm: _, heat: _, warden_says: _, toll: _, prompt: _, secrets, notice: _, notice_at: _, mapped: _, lore: _, arena: _, boss: _, memory: _, stats: _, ended_by: _, deeds: _, events: _, tread: _, traces: _, smoke: _, ways, flies, sim: s } = w;
     vec![
         part("run", &|h| {
             h.i(&[w.seed as i32, w.cycle as i32, w.depth as i32, w.delver as i32, w.phase as i32, w.toll, w.stats.taken, w.stats.spent, w.stats.lives_lost, w.stats.kills, w.stats.rooms]);
@@ -352,6 +352,7 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             for c in &w.lore.charge { h.n(*c as u64); }
             for d in &w.deeds { h.n(*d as u64); }
         }),
+        part("flies", &|h| for s in &flies.swarms { h.f(&[s.x, s.y, s.r, s.high, s.out, s.shy]); h.n(s.many as u64); }),
         // The next two throws of a copy stand for the dice.
         part("dice", &|h| if let Some(mut r) = s.rng.clone() { h.i(&[r.next() as i32, r.next() as i32]); }),
         part("player", &|h| {
