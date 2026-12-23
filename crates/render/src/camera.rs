@@ -50,7 +50,7 @@ impl Camera {
         let speed = p.vx.hypot(p.vy);
         self.gait += ((speed / WALK).min(1.5) - self.gait) * k(9.);
         self.stride += speed * dt / 1.9;
-        self.dash += ((p.sprinting && speed > WALK) as u8 as f32 - self.dash) * k(7.);
+        self.dash += ((bob && p.sprinting && speed > WALK) as u8 as f32 - self.dash) * k(7.);
         // A stiff spring brings the gun hand, and the head, back down.
         self.kick_v += (-self.kick * 170. - self.kick_v * 20.) * dt;
         self.kick += self.kick_v * dt;
@@ -59,7 +59,8 @@ impl Camera {
         let rock = if bob { self.gait } else { 0. };
         let s = (self.stride * TAU / 2.).sin();
         self.eye = [x, y, self.ground + mix(EYE_H, 0.3, self.fall) + (s * s - 0.5) * 0.055 * rock];
-        let lean = (self.stride * TAU / 2.).cos() * 0.0035 * rock + self.knock * 0.09 + self.fall * 0.5 - (p.vy * self.yaw.cos() - p.vx * self.yaw.sin()) * -0.0012;
+        let side = if bob { p.vy * self.yaw.cos() - p.vx * self.yaw.sin() } else { 0. };
+        let lean = (self.stride * TAU / 2.).cos() * 0.0035 * rock + self.knock * 0.09 + self.fall * 0.5 + side * 0.0012;
         self.aim(self.yaw, self.pitch + self.kick, lean);
     }
 
@@ -172,4 +173,30 @@ pub fn wander(f: &Floor) -> Vec<(f32, f32)> {
         let (sx, sy) = tiles[a..=b].iter().fold((0., 0.), |s, t| (s.0 + t.0 as f32 + 0.5, s.1 + t.1 as f32 + 0.5));
         (sx / k, sy / k)
     }).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Runs sideways for a second. The tilt of the picture, how far the eyes stray from their height, and half its width.
+    fn sidestep(bob: bool) -> (f32, f32, f32) {
+        let mut w = World::lab(5);
+        let (mut c, mut tilt, mut rocks) = (Camera::default(), 0f32, 0f32);
+        (w.player.vy, w.player.sprinting) = (DASH, true);
+        for _ in 0..60 {
+            c.follow(&w, View::default(), 1., DT, bob);
+            (tilt, rocks) = (tilt.max(c.right[2].abs()), rocks.max((c.eye[2] - EYE_H - w.floor.ground_at(w.player.x, w.player.y)).abs()));
+        }
+        c.lens(90., 1600, 900);
+        (tilt, rocks, c.tan.0)
+    }
+
+    #[test]
+    fn with_head_bob_off_nothing_moves_the_eyes_but_the_player() {
+        let (tilt, rocks, wide) = sidestep(false);
+        assert!(tilt < 1e-6 && rocks < 1e-4 && (wide - 1.).abs() < 1e-4, "{tilt} {rocks} {wide}");
+        let (tilt, rocks, wide) = sidestep(true);
+        assert!(tilt > 0.008 && rocks > 0.01 && wide > 1.05, "{tilt} {rocks} {wide}");
+    }
 }

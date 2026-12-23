@@ -10,7 +10,7 @@ use crate::nav::clear;
 use crate::sim::angle_gap;
 use crate::state::*;
 use crate::tuning::{DT, green::*};
-use gem_matter::{Figure, Stuff};
+use gem_matter::Stuff;
 use std::f32::consts::TAU;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Hash)]
@@ -42,13 +42,6 @@ pub fn is_tree(k: ThingKind) -> bool { matches!(k, ThingKind::Oak | ThingKind::P
 /// What stands by its own roots.
 pub(crate) fn grown(f: Figure) -> bool { gem_matter::green::is_tree(f) }
 pub fn is_wood(k: ThingKind) -> bool { is_tree(k) || matches!(k, ThingKind::Bush | ThingKind::Stump | ThingKind::Log) }
-/// How much of a thing a blow takes. It is so much stuff and no more, whatever is struck: of something whose grains are bigger,
-/// or that has more of them than any furniture, that is a smaller share.
-pub(crate) fn bite(f: Figure, all: f32) -> f32 {
-    let c = gem_matter::green::coarse(f);
-    if c <= 1. { return crate::tuning::wet::PROP_BITE; }
-    crate::tuning::wet::PROP_BITE * (GROWN * BARREL / (all * c * c * c)).min(1.)
-}
 
 impl Floor {
     /// Trees, bushes and stumps where there is room for them, by dice of their own: `much` 0 to 1. `shy` says how much of a wood it is
@@ -247,15 +240,6 @@ impl World {
         for k in 0..30 { let a = k as f32 * 2.4; self.free(Grain::dust(x + a.cos() * 0.3, y + a.sin() * 0.3, 0.3 + 0.08 * k as f32, (a.cos() * 0.5, a.sin() * 0.5, 0.3), Stuff::Ash, [60, 54, 56])); }
         self.emit(Ev::Consumed, x, y, ThingKind::Oak as usize as f32);
         true
-    }
-    /// For the lab: fells one towards `dir` at once, as a blast on its other side would.
-    /// Which way a cut tree goes: on the way of the blow, so away from whoever cuts it, and down the slope; how it leans counts
-    /// for little, for the last of the wood holds it on the side that is not cut.
-    pub fn tree_goes(&self, at: (f32, f32), push: gem_matter::V, leans: gem_matter::V) -> gem_matter::V {
-        let g = |a: f32, b: f32| { let (x, y) = (at.0 + a, at.1 + b); if self.floor.tile(x, y).open() { self.floor.ground_at(x, y) } else { self.floor.ground_at(at.0, at.1) } };
-        let down = gem_matter::V((g(-1., 0.) - g(1., 0.)) * 0.5, (g(0., -1.) - g(0., 1.)) * 0.5, 0.);
-        let to = gem_matter::V(push.0, push.1, 0.) + down * SLOPE_PULLS + leans * 0.15;
-        if to.0.hypot(to.1) < 1e-3 { leans } else { to.norm() }
     }
     pub fn lab_fell(&mut self, i: usize, dir: f32) { let t = &self.floor.things[i]; let from = (t.x - dir.cos(), t.y - dir.sin()); if is_tree(t.kind) { self.undermined(i, Some(from)); } }
 }
