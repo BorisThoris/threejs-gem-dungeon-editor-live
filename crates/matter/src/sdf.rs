@@ -138,6 +138,8 @@ impl Shape {
 pub struct Prim {
     pub shape: Shape, pub r: R, pub t: V, pub mat: Mat, pub k: f32, pub cut: bool, bound: f32, pub zone: Zone, /// On top of the body, which goes on underneath.
     pub worn: bool,
+    /// What it was put over, if it is worn; else the same as `zone`.
+    pub over: Zone,
     /// Falls in one piece with the others of the same number.
     clump: u16,
 }
@@ -165,14 +167,15 @@ pub struct Model {
     /// Fire drawn as shapes, for pictures. Grains make their own.
     pub flames: bool,
     clump: u16, whole: bool, worn: bool,
+    over: Zone,
 }
 impl Default for Model {
-    fn default() -> Model { Model { prims: vec![], groups: vec![], dots: vec![], at: vec![(R::ID, V::default())], zone: Zone::Torso, lit: true, flames: false, clump: 0, whole: false, worn: false } }
+    fn default() -> Model { Model { prims: vec![], groups: vec![], dots: vec![], at: vec![(R::ID, V::default())], zone: Zone::Torso, lit: true, flames: false, clump: 0, whole: false, worn: false, over: Zone::Torso } }
 }
 impl Model {
     fn push(&mut self, mat: Mat, shape: Shape, p: V, r: R, k: f32, cut: bool) -> &mut Model {
         let (pr, pt) = *self.at.last().unwrap();
-        self.prims.push(Prim { shape, r: pr.then(r), t: pr.go(p) + pt, mat, k, cut, bound: shape.bound(), zone: self.zone, worn: self.worn, clump: self.clump });
+        self.prims.push(Prim { shape, r: pr.then(r), t: pr.go(p) + pt, mat, k, cut, bound: shape.bound(), zone: self.zone, worn: self.worn, clump: self.clump, over: if self.worn { self.over } else { self.zone } });
         self
     }
     /// Back to nothing, keeping the memory. Everything after is turned by `r`.
@@ -186,7 +189,7 @@ impl Model {
     /// What `f` adds never comes apart when the figure falls to pieces.
     pub fn whole(&mut self, f: impl FnOnce(&mut Model)) { self.clump += 1; self.whole = true; f(self); self.whole = false; }
     /// What `f` adds is worn over the rest, and leaves a whole body when it is struck off. No part of any limb.
-    pub fn wear(&mut self, f: impl FnOnce(&mut Model)) -> &mut Model { let was = (self.zone, self.worn); (self.zone, self.worn) = (Zone::Loose, true); f(self); (self.zone, self.worn) = was; self }
+    pub fn wear(&mut self, f: impl FnOnce(&mut Model)) -> &mut Model { let was = (self.zone, self.worn); if !self.worn { self.over = self.zone; } (self.zone, self.worn) = (Zone::Loose, true); f(self); (self.zone, self.worn) = was; self }
     /// Whether part `i` is worn.
     pub fn worn(&self, i: u16) -> bool { self.prims[self.groups[i as usize].from].worn }
     /// A new part.

@@ -50,7 +50,9 @@ pub fn nature(kind: MobKind) -> Option<&'static Nature> {
 /// Whether it is one of these.
 pub fn made(kind: MobKind) -> bool { nature(kind).is_some() }
 /// What a heap of something on the floor is a heap of, for whoever can use it.
-fn heap_of(kind: ThingKind) -> Option<Stuff> { match kind { ThingKind::Rubble => Some(Stuff::Stone), _ => None } }
+fn heap_of(kind: ThingKind) -> Option<Stuff> {
+    match kind { ThingKind::Rubble => Some(Stuff::Stone), ThingKind::Crate | ThingKind::Barrel | ThingKind::Table | ThingKind::Shelf => crate::changes::mostly(kind), _ => None }
+}
 
 impl Mob {
     /// How a blow of its own goes: the common one, by its nature.
@@ -103,7 +105,7 @@ impl World {
     pub(crate) fn being_acts(&mut self, m: &mut Mob, d: f32, dir: f32, speed: f32) -> bool {
         let Some(n) = nature(m.kind) else { return false };
         if m.mode == Mode::Chase { m.v += (m.x - m.px).hypot(m.y - m.py).max(if m.moving { speed * DT } else { 0. }); if m.v > n.stride { m.v = 0.; self.being_says(m, TREADS); } }
-        if let Some(did) = self.change_acts(m, d, dir, speed) { return did; }
+        if let Some(did) = self.change_acts(m, d, dir) { return did; }
         match m.mode {
             // Awake and at its post, it sees what is in front of it.
             Mode::Idle if !n.sleeps => { if d < WATCHES && (d < 1.6 || angle_gap(dir, m.face) < 1.3) && self.sees_player(m, true) { self.being_says(m, WAKES); m.set(Mode::Chase); m.timer = 6.; } true }
@@ -124,7 +126,7 @@ impl World {
     /// The limb it misses most, and how much of that is left.
     fn being_lacks(&self, m: &Mob) -> Option<(Zone, f32)> {
         if m.body.skin.is_empty() { return None; }
-        [Zone::LegL, Zone::LegR, Zone::ArmL, Zone::ArmR, Zone::Head].into_iter().map(|z| (z, m.body.share(z))).filter(|z| z.1 < MISSES).min_by(|a, b| a.1.total_cmp(&b.1))
+        [Zone::LegL, Zone::LegR, Zone::ArmL, Zone::ArmR, Zone::Head].into_iter().chain(anatomy(m.figure()).shams.map(|_| Zone::Torso)).map(|z| (z, m.body.share(z))).filter(|z| z.1 < MISSES).min_by(|a, b| a.1.total_cmp(&b.1))
     }
     /// Short of a limb, and with a heap of what it is made of in sight, it goes there first.
     fn being_seeks(&mut self, m: &mut Mob, d: f32, speed: f32) -> bool {
@@ -132,7 +134,7 @@ impl World {
         // Not with somebody at its throat, while it has a fist to hit them with.
         if d < m.reaches(m.best()).near && !(m.disarmed() && left < 0.1) { return false; }
         let far = |t: &Thing| (t.x - m.x).hypot(t.y - m.y);
-        let heap = self.floor.things.iter().enumerate().filter(|(_, t)| !t.gone && heap_of(t.kind) == Some(stuff) && far(t) < HEAP_SEEN && clear(&self.floor, m.x, m.y, t.x, t.y, false)).min_by(|a, b| far(a.1).total_cmp(&far(b.1))).map(|(i, t)| (i, (t.x, t.y), far(t)));
+        let heap = self.floor.things.iter().enumerate().filter(|(_, t)| !t.gone && far(t) < HEAP_SEEN && heap_of(t.kind) == Some(stuff) && clear(&self.floor, m.x, m.y, t.x, t.y, false)).min_by(|a, b| far(a.1).total_cmp(&far(b.1))).map(|(i, t)| (i, (t.x, t.y), far(t)));
         let Some((i, to, far)) = heap else { return false };
         if far < HEAP_REACH { m.wits.wants = Some(i); m.face = (to.1 - m.y).atan2(to.0 - m.x); m.set(Mode::Kneel); self.being_says(m, OWN); return true; }
         self.errand(m, to, speed)
@@ -143,7 +145,9 @@ impl World {
         let (Some(stuff), Some((zone, _)), Some(i)) = (anatomy(m.figure()).mends, self.being_lacks(m), m.wits.wants.take()) else { return };
         let t = &self.floor.things[i];
         if t.gone || (t.x - m.x).hypot(t.y - m.y) > HEAP_REACH + 0.4 { return; }
-        self.floor.things[i].gone = true;
+        // Furniture is broken up, and what was in it is on the floor.
+        let heap = crate::props::stance(&self.floor.things[i]).map(|s| s.0);
+        if heap.is_some() { self.smash(i); } else { self.floor.things[i].gone = true; }
         let p = plan(m.figure());
         let need = p.slots.iter().zip(&m.body.skin).filter(|(s, k)| s.zone == zone && !k.held).count();
         let mut of: Vec<Skin> = vec![];
@@ -155,8 +159,14 @@ impl World {
             self.grains.swap_remove(k);
             of.push(Skin { rgb: g.rgb, stuff, held: true, heat: (g.heat * 255.) as u8, glow: 0, frail: 0, worth: g.worth });
         }
-        // Lighter than what it was: it can be seen which limb is new.
-        while of.len() < need { let k = 0.8 + 0.35 * ((of.len() as u32).wrapping_mul(0x9e37_79b1) >> 16) as f32 / 65536.; of.push(Skin { rgb: [158., 150., 136.].map(|c: f32| (c * k) as u8), stuff, held: true, heat: 0, glow: 0, frail: 0, worth: 0. }); }
+        // Lighter than what it was: it can be seen which limb is new. Broken furniture keeps its own colour.
+        let own: Vec<[u8; 3]> = heap.map_or(vec![], |f| plan(f).slots.iter().filter(|s| s.stuff == stuff).map(|s| s.rgb).collect());
+        while of.len() < need {
+            let r = (of.len() as u32).wrapping_mul(0x9e37_79b1) >> 16;
+            let k = 0.8 + 0.35 * r as f32 / 65536.;
+            let rgb = if own.is_empty() { [158., 150., 136.] } else { own[r as usize % own.len()].map(|c| c as f32 * 1.2) };
+            of.push(Skin { rgb: rgb.map(|c: f32| (c * k).min(255.) as u8), stuff, held: true, heat: 0, glow: 0, frail: 0, worth: 0. });
+        }
         m.body.graft(p, zone, of);
         m.hp = (m.hp + (m.max_hp / 4).max(1)).min(m.max_hp);
         self.events.push(Event { kind: Ev::Knit, x: m.x, y: m.y, h: m.h + 0.6, n: m.id as f32, cells: need as u64, mob: Some(m.kind) });
@@ -169,9 +179,11 @@ impl World {
         if self.change_struck(m, damage, cut) { return true; }
         if damage <= 0 || !anatomy(m.figure()).drinks { return false; }
         if m.stiff() { self.emit(Ev::IceBreaks, m.x, m.y, m.body.left as f32); return true; }
-        if let (Cut::Blade { .. }, Some(s)) = (cut, m.sap()) && meet(s, Stuff::Iron) == Some((Meet::Eat, true)) {
+        // What is over the edge is what it meets, and iron if nothing is.
+        let edge = self.player.gear.bound.edges[self.player.weapon as usize].map_or(Stuff::Iron, |e| e.stuff);
+        if let (Cut::Blade { .. }, Some(s)) = (cut, m.sap()) && meet(s, edge) == Some((Meet::Eat, true)) {
             if let Some(e) = &mut self.sim.edge { e.1 = e.1.max(EATS_EDGE); }
-            self.came(s, Stuff::Iron, m.x, m.y);
+            self.came(s, edge, m.x, m.y);
         }
         false
     }
@@ -262,7 +274,7 @@ impl World {
             m.body.roast += BURNS_IN * secs;
             if m.body.roast >= 1. { m.body.roast -= 1.; let a = m.face; self.wound(m, 1, a, 0., Cut::None); }
             if m.mode == Mode::Dead { return; }
-        } else if m.body.leak < 1. && m.body.spent > 0. && m.h < 0.4 {
+        } else if m.body.leak < 1. && m.body.spent > 0. && m.h < 0.4 && !self.kept(m.x, m.y) {
             let got = self.pools.drain(m.x as i32, m.y as i32, LAPS * secs, |s| s == stuff);
             m.body.spent = (m.body.spent - got / crate::tuning::wet::DROP).max(0.);
         }
@@ -283,7 +295,8 @@ impl World {
             } }
         }
         let under = if m.h > 0.4 { None } else if self.wades(m.x, m.y) { Some(Stuff::Water) } else { self.pools.at(m.x, m.y).filter(|p| p.1 > 0.04).map(|p| p.0) };
-        let food = under.filter(|s| (*s != mine || m.wits.mixed) && !sears(*s) && thaws(*s).is_none());
+        // What has set hard is a floor, and what a room is kept to tell is not to be drunk.
+        let food = under.filter(|s| (*s != mine || m.wits.mixed) && !sears(*s) && gem_matter::bank::runs(*s) > 0. && !self.kept(m.x, m.y));
         let ice = mine.row().warmth.freezes.map(|f| f.1).filter(|_| cold);
         if food.is_none() && ice.is_none() && !m.wits.icy { return; }
         if m.body.skin.is_empty() { m.body = Body::of(m.figure(), true, m.body.rev); }
@@ -360,6 +373,8 @@ impl World {
         let mut m = self.mobs.pop().expect("just made");
         // It has been drinking whatever there is where it lives.
         if anatomy(m.figure()).drinks { self.being_steeped(&mut m, match biome { Biome::Timber | Biome::Ember => Stuff::Oil, Biome::Moss | Biome::Bone => Stuff::Bile, _ => Stuff::Water }); }
+        // Whoever puts a crate down does not set it square to the wall. This does.
+        if anatomy(m.figure()).shams.is_some() { m.face = (m.face / std::f32::consts::FRAC_PI_2).round() * std::f32::consts::FRAC_PI_2; }
         match stead { Some(k) => self.mobs[k] = m, None => self.mobs.push(m) }
         true
     }

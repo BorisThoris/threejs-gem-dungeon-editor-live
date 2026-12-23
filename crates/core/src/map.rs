@@ -42,11 +42,14 @@ pub struct Room {
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum DoorKind { Door, Vault, /// A wall until something breaks it.
-    Crack }
+    Crack,
+    /// An opening with no leaf in it, `wide` tiles from side to side. Nothing shuts it: no trap room, arena or vault has one.
+    Arch,
+}
 #[derive(Clone, Debug)]
 pub struct Door {
     pub kind: DoorKind,
-    /// The north-west of the doorway's two tiles. `across`: the passage runs east-west, so the second tile is south of the first; otherwise it is east.
+    /// The north-west of the doorway's tiles, two but for an arch. `across`: the passage runs east-west, so the second tile is south of the first; otherwise it is east.
     pub x: i32, pub y: i32, pub across: bool,
     /// The room it opens into, and the room at the far end of the passage.
     pub room: usize, pub other: usize,
@@ -54,11 +57,13 @@ pub struct Door {
     pub open: f32, pub locked: bool, pub barred: bool, /// A trap grate is down until this world time.
     pub grate_until: f32, pub jammed: bool, pub seen: bool,
     pub hits: i32, /// There is no leaf in it any more, and it never shuts again.
-    pub broken: bool,
+    pub broken: bool, /// Tiles from side to side.
+    pub wide: i32,
 }
 impl Door {
     pub fn center(&self) -> (f32, f32) {
-        if self.across { (self.x as f32 + 0.5, self.y as f32 + 1.) } else { (self.x as f32 + 1., self.y as f32 + 0.5) }
+        let half = self.wide as f32 / 2.;
+        if self.across { (self.x as f32 + 0.5, self.y as f32 + half) } else { (self.x as f32 + half, self.y as f32 + 0.5) }
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
@@ -76,6 +81,12 @@ pub enum ThingKind {
     Forge, Anvil, Tub, Cask, Cauldron, Sac,
     /// `state`: 1 when it has felt somebody and is about to go; then `t` is for how long.
     Sporecap,
+    /// In a wall, for whoever digs. `n`: which `crate::secrets::Ore`.
+    Ore, /// A slip of paper, read by walking over it. `n`: which hollow it is about.
+    Slip,
+    /// A gate in a wall with something held back behind it: `n` says what, see `store`. The rest is `support`: a post under a bad
+    /// roof, a lamp on a rope, the cleat the rope is made fast to, and boards over a hole.
+    Sluice, Post, Lamp, Cleat, Boards,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Goods { #[default] None, /// The nth relic the shop offers.
@@ -120,23 +131,31 @@ pub struct Floor {
     pub opened: Vec<usize>, pub start: (f32, f32), pub exit: (f32, f32), pub exit_room: usize, pub toll: i32, pub free_gems: i32,
     /// Rooms made of something: see `crate::made`.
     pub made: Vec<crate::made::Making>,
+    /// What it was built as, room by room: see `crate::place`.
+    pub plan: crate::place::Plan,
 }
 
 pub fn is_solid(k: ThingKind) -> bool {
     use ThingKind::*;
-    matches!(k, Chest | Brazier | Pillar | Barrel | Crate | Urn | Statue | Table | Stand | Shopkeeper | Font | Lectern | Plinth | Forge | Anvil | Tub | Cask | Cauldron | Sac)
+    matches!(k, Chest | Brazier | Pillar | Barrel | Crate | Urn | Statue | Table | Stand | Shopkeeper | Font | Lectern | Plinth | Forge | Anvil | Tub | Cask | Cauldron | Sac
+        | Post)
 }
-pub fn is_round(k: ThingKind) -> bool { matches!(k, ThingKind::Pillar | ThingKind::Statue | ThingKind::Barrel | ThingKind::Crate | ThingKind::Forge | ThingKind::Cask) }
+pub fn is_round(k: ThingKind) -> bool { matches!(k, ThingKind::Pillar | ThingKind::Statue | ThingKind::Barrel | ThingKind::Crate | ThingKind::Forge | ThingKind::Cask
+    | ThingKind::Post) }
 /// Hangs on a wall: its place is on the wall's face, just inside the tile of floor in front of it.
-pub fn is_hung(k: ThingKind) -> bool { matches!(k, ThingKind::Torch | ThingKind::Banner | ThingKind::Shelf | ThingKind::Writing | ThingKind::Vein | ThingKind::Stairs) }
+pub fn is_hung(k: ThingKind) -> bool { matches!(k, ThingKind::Torch | ThingKind::Banner | ThingKind::Shelf | ThingKind::Writing | ThingKind::Vein | ThingKind::Stairs | ThingKind::Ore
+    | ThingKind::Sluice | ThingKind::Cleat) }
 pub fn is_trap(k: ThingKind) -> bool { matches!(k, ThingKind::Spikes | ThingKind::Dart | ThingKind::Flag) }
 /// Somebody will want to lay a hand on it, so there must be somewhere to stand.
 fn matters(k: ThingKind) -> bool { use ThingKind::*; matches!(k, Gem | Chest | Key | Stand | Shopkeeper | Font | Lectern | Plate | Plinth | Stairs | Nest | Vein | Writing) }
 /// Comes apart under a blade or a ball, a little at a time.
-pub fn takes_blows(k: ThingKind) -> bool { is_breakable(k) || holds_roof(k) }
+pub fn takes_blows(k: ThingKind) -> bool { is_breakable(k) || in_stone(k) }
+/// Stone, or in it: a blade has to be aimed at it, and only what breaks walls breaks it at once.
+pub fn in_stone(k: ThingKind) -> bool { matches!(k, ThingKind::Pillar | ThingKind::Statue | ThingKind::Ore) }
 /// Has the roof on it, and brings it down.
-pub fn holds_roof(k: ThingKind) -> bool { k == ThingKind::Pillar }
-pub fn is_breakable(k: ThingKind) -> bool { matches!(k, ThingKind::Barrel | ThingKind::Crate | ThingKind::Urn | ThingKind::Table | ThingKind::Shelf | ThingKind::Tub | ThingKind::Cask | ThingKind::Sac | ThingKind::Sporecap) }
+pub fn holds_roof(k: ThingKind) -> bool { matches!(k, ThingKind::Pillar | ThingKind::Post) }
+pub fn is_breakable(k: ThingKind) -> bool { matches!(k, ThingKind::Barrel | ThingKind::Crate | ThingKind::Urn | ThingKind::Table | ThingKind::Shelf | ThingKind::Tub | ThingKind::Cask | ThingKind::Sac | ThingKind::Sporecap
+    | ThingKind::Sluice | ThingKind::Cleat) }
 /// Has a flame of its own to light a blade at, and to be knocked over.
 pub fn is_alight(t: &Thing) -> bool { t.kind == ThingKind::Torch || matches!(t.kind, ThingKind::Brazier | ThingKind::Cauldron) && t.on }
 
@@ -151,6 +170,12 @@ impl Floor {
     #[inline]
     pub fn tile(&self, x: f32, y: f32) -> Tile { self.tiles[self.idx(x, y)] }
     pub fn room_of(&self, x: f32, y: f32) -> i32 { self.room_at[self.idx(x, y)] as i32 }
+    /// What a tile is built like. Passages, and the walls between, belong to whichever room is nearest.
+    pub fn built_at(&self, i: usize) -> Biome {
+        if let Some(r) = usize::try_from(self.room_at[i]).ok().and_then(|r| self.rooms.get(r)) { return r.biome; }
+        let (x, y) = (i as i32 % self.w, i as i32 / self.w);
+        self.rooms.iter().min_by_key(|r| { let (dx, dy) = ((r.x - x).max(x - r.x - r.w + 1).max(0), (r.y - y).max(y - r.y - r.h + 1).max(0)); dx * dx + dy * dy }).map_or(Biome::Stone, |r| r.biome)
+    }
 
     pub fn ceil_at(&self, x: f32, y: f32) -> f32 { self.ceil[self.idx(x, y)] }
     pub fn ground_at(&self, x: f32, y: f32) -> f32 { self.ground[self.idx(x, y)] }
@@ -198,7 +223,7 @@ impl Floor {
                 let n = (i as i32 + d) as usize;
                 if out[n] != u16::MAX || self.flags[n] & SOLID != 0 { continue; }
                 let door = self.door_at[n];
-                if door >= 0 && !force && self.doors[door as usize].kind != DoorKind::Door { continue; }
+                if door >= 0 && !force && self.doors[door as usize].kind != DoorKind::Door && self.doors[door as usize].kind != DoorKind::Arch { continue; }
                 out[n] = out[i] + 1;
                 q.push_back(n);
             }
@@ -260,14 +285,16 @@ impl Floor {
         for d in &self.doors {
             let (dx, dy) = if d.across { (0, 1) } else { (1, 0) };
             let open = |k: i32| self.tiles[((d.y + dy * k) * self.w + d.x + dx * k) as usize].open();
-            if !open(0) || !open(1) || open(-1) || open(2) { return no(format!("the doorway at {},{} is not two tiles wide", d.x, d.y)); }
+            if !(0..d.wide).all(open) || open(-1) || open(d.wide) { return no(format!("the doorway at {},{} is not {} tiles wide", d.x, d.y, d.wide)); }
+            if d.kind == DoorKind::Arch { if !(d.open == 1. && d.broken) || [d.room, d.other].iter().any(|r| matches!(self.rooms[*r].kind, RoomKind::Trap | RoomKind::Arena | RoomKind::Vault | RoomKind::Secret)) { return no(format!("the arch at {},{} would have to shut", d.x, d.y)); } }
+            else if d.wide != 2 { return no(format!("no leaf is {} tiles wide", d.wide)); }
         }
 
         // What the eye is told: doorways level and alike, steps that can be climbed, water that lies flat, room for a head.
         let w = self.w as usize;
         for i in (0..self.tiles.len()).filter(|&i| self.tiles[i].open()) {
             let (g, c) = (self.ground[i], self.ceil[i]);
-            let bad = if self.door_at[i] >= 0 && (g != 0. || c != DOOR_H) { "uneven doorway" }
+            let bad = if self.door_at[i] >= 0 && (g != 0. || c != DOOR_H && (c < DOOR_H || self.doors[self.door_at[i] as usize].kind != DoorKind::Arch)) { "uneven doorway" }
                 else if g.abs() > RELIEF || c - g < 2.5 || c > 6. { "floor or ceiling out of bounds" }
                 else if [i + 1, i + w].iter().any(|&j| self.tiles[j].open() && (self.ground[j] - g).abs() > STEP) { "step too high" }
                 else if [i + 1, i + w].iter().any(|&j| self.tiles[i] == Tile::Water && self.tiles[j] == Tile::Water && self.ground[j] != g) { "sloping water" }
@@ -316,6 +343,10 @@ impl Floor {
         crate::delve::clad(&mut f);
         for (x, y) in [(8., 9.), (18., 9.), (8., 16.), (18., 16.)] { f.add_thing(ThingKind::Brazier, x + 0.5, y + 0.5, 0).on = true; }
         for x in [10., 13., 16.] { f.add_thing(ThingKind::Banner, x + 0.5, 6.02, 0); }
+        // What it lives on, what would quench it, and what holds up the roof: see `crown`.
+        f.add_thing(ThingKind::Forge, 13.5, 7.5, 0).on = true;
+        for (x, y) in [(14.6, 9.5), (10.9, 13.4), (16.1, 13.4)] { f.add_thing(ThingKind::Tub, x, y, 0); }
+        for (x, y) in [(10.5, 8.5), (16.5, 8.5), (10.5, 16.5), (16.5, 16.5)] { f.add_thing(ThingKind::Pillar, x, y, 0); }
         f
     }
 }
@@ -325,5 +356,6 @@ pub(crate) fn blank(seed: u32, depth: u32, w: i32, h: i32, rooms: Vec<Room>) -> 
     Floor {
         seed, depth, w, h, tiles: vec![Tile::Void; n], flags: vec![0; n], room_at: vec![-1; n], door_at: vec![-1; n], ceil: vec![3.; n], ground: vec![0.; n], rooms, doors: vec![], things: vec![],
         spawns: vec![], opened: vec![], start: (0., 0.), exit: (0., 0.), exit_room: 0, toll: toll_for(depth), free_gems: 0, made: vec![],
+        plan: Default::default(),
     }
 }

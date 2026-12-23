@@ -39,14 +39,18 @@ fn caption(e: Ev) -> Option<(&'static str, f32)> {
         WardenStep => ("heavy steps", 13.), WardenSpots => ("the Warden roars", 40.), WardenLoses => ("the Warden loses you", 40.), WardenSwing => ("iron swings", 8.), WardenReturns => ("something large stands up", 99.),
         SentrySees => ("a sentry hums at you", 14.), SentryAlarm => ("a sentry shrieks", 40.), BatsStir => ("wings shifting", 12.), BatsBurst => ("bats, all at once", 30.),
         ThiefCome => ("small feet, running", 30.), ThiefTakes => ("a gem, going", 30.), ReaperComes => ("a scythe drags", 99.), HarrierCome => ("wingbeats overhead", 99.), HarrierDive => ("it dives", 20.),
-        BoneRise => ("bones getting up", 14.), BoneSwing => ("a pick swings", 8.), Gather => ("something draws itself together", 8.), KeeperSwing => ("a halberd turns", 10.), KeeperRises => ("the Keeper stands", 20.), RatSqueak => ("a rat squeals", 10.), ToadCroak => ("a toad croaks", 10.),
+        BoneRise => ("bones getting up", 14.), BoneSwing => ("a pick swings", 8.), Gather => ("something draws itself together", 8.), Hollow => ("a knock, and it is hollow", 8.), Seep => ("something running away behind stone", 6.), KeeperSwing => ("a halberd turns", 10.), KeeperRises => ("the Keeper stands", 20.), RatSqueak => ("a rat squeals", 10.), ToadCroak => ("a toad croaks", 10.),
         WispCalls => ("a voice, calling", 24.), Draft => ("a draft, whistling", 8.), Dart => ("a dart, loosed", 12.), SpikesArm => ("spikes grinding", 6.), FlagCrack => ("the floor cracks", 6.),
         BarHit => ("planks splintering", 40.), GrateDrop => ("a grate slams", 30.), GrateLift => ("a grate lifts", 14.), BombTick => ("a fuse, hissing", 14.), Boom => ("an explosion", 99.), DoorFall => ("a door falling in", 20.), WallFall | RoofFall => ("stone coming down", 24.), PillarGives => ("stone groaning overhead", 16.), Echo => ("a clatter, far off", 99.),
-        SnareSprung => ("a wire snaps tight", 40.), BossStrike => ("the floor is struck", 99.), HeatUp => ("the whole floor shifts", 99.), HuskRise => ("something wet stands up", 16.), Knit => ("a wound closing", 8.), Ignite => ("fire taking hold", 14.), Freeze => ("water, creaking", 8.), IceBreaks => ("ice breaking", 12.), Pull => ("the Warden, breathing in", 6.),
+        SnareSprung => ("a wire snaps tight", 40.), BossStrike => ("the floor is struck", 99.), CrownLoses => ("a great plate, falling", 99.), CrownReels => ("something huge, dragging stone", 99.), HeatUp => ("the whole floor shifts", 99.), HuskRise => ("something wet stands up", 16.), Knit => ("a wound closing", 8.), Ignite => ("fire taking hold", 14.), Freeze => ("water, creaking", 8.), IceBreaks => ("ice breaking", 12.), Pull => ("the Warden, breathing in", 6.),
+        Groan => ("something creaks, giving way", 8.),
+        Tread => ("footsteps, after you", 9.),
         Swell => ("something stretching", 6.), Burst => ("a soft burst", 12.),
         Grind => ("stone, going over stone", 14.), Ratchet => ("clockwork, ticking", 12.), Slosh => ("something wet, dragging itself", 9.),
         Seethe => ("slag, spitting", 11.), Shiver => ("glass, singing under its breath", 12.), Rustle => ("dry stems, moving", 9.), Clatter => ("boards, knocking together", 9.),
-        Quench => ("steam, hissing", 12.), Arc => ("a charge, crackling through the wet", 16.), Pour => ("something running out", 8.), Clang => ("iron, stopping a blow", 10.), Disarm => ("a weapon, spinning away", 10.), Crack => ("your lantern's glass, cracking", 3.), _ => return None,
+        Quench => ("steam, hissing", 12.), Arc => ("a charge, crackling through the wet", 16.), Pour => ("something running out", 8.), Clang => ("iron, stopping a blow", 10.), Disarm => ("a weapon, spinning away", 10.), Crack => ("your lantern's glass, cracking", 3.),
+        Flood => ("a gate gives, and something is coming", 30.), Creak => ("wood, straining", 12.),
+        _ => return None,
     })
 }
 
@@ -54,8 +58,10 @@ impl Hud {
     pub fn events(&mut self, w: &World, events: &[Event]) {
         for e in events {
             match e.kind { Ev::Hurt => (self.hurt, self.hurt_at) = (0., (e.x, e.y)), Ev::Hit => self.hit = 0., Ev::Kill => self.kill = 0., _ => {} }
-            let Some((text, far)) = caption(e.kind) else { continue };
+            let Some((text, far)) = caption(e.kind).or((e.kind == Ev::Shift && e.n > 0.5).then_some(("something loose inside", 6.))) else { continue };
             if (e.x - w.player.x).hypot(e.y - w.player.y) > far { continue; }
+            // Whoever minds its own business may walk about.
+            if e.kind == Ev::Tread && !w.mobs.iter().any(|m| m.id as u64 == e.cells && m.mode == gem_core::Mode::Chase) { continue; }
             // The same sound again only moves its line.
             if let Some(c) = self.captions.iter_mut().find(|c| c.ev == e.kind) { (c.x, c.y, c.t) = (e.x, e.y, c.t.min(0.3)); continue; }
             if self.captions.len() >= 4 { self.captions.remove(0); }
@@ -129,8 +135,7 @@ pub fn bind_glyph(pen: &mut Pen, ctx: &Ctx, s: &Settings, b: Bind, x: f32, y: f3
 /// How much of a swing or a shove is still to recover, 1 to 0.
 pub fn recovering(w: &World, shove: bool) -> f32 {
     let p = &w.player;
-    let k = p.weapon.info();
-    let (left, full) = if shove { (p.shove_at - w.time, tuning::SHOVE_WINDUP + tuning::SHOVE_RECOVERY) } else { (p.ready_at - w.time, k.windup + k.recovery) };
+    let (left, full) = if shove { (p.shove_at - w.time, tuning::SHOVE_WINDUP + tuning::SHOVE_RECOVERY) } else { (p.ready_at - w.time, p.gear.bound.takes(p.weapon)) };
     (left / full).clamp(0., 1.)
 }
 /// Where the corner map sits.
@@ -212,15 +217,17 @@ impl Ui {
             bar(pen, top.top(8.), b.hp as f32 / b.max.max(1) as f32, [196, 44, 48, 255]);
             top.top(3.);
             if b.warning {
-                pen.line(top.top(10.), Al::Mid, if b.outer { "Get in close" } else { "Get back" }, ORANGE, On::World);
+                pen.line(top.top(10.), Al::Mid, match b.crown.by { gem_core::minds::Move::Ram => "Step aside", _ if b.outer => "Get in close", _ => "Get back" }, ORANGE, On::World);
                 bar(pen, top.top(4.).pad((bw / 4.).round(), 0.), b.progress, ORANGE);
-            }
+            } else if w.mobs.iter().any(|m| m.kind == gem_core::map::MobKind::Crown && m.mode != gem_core::Mode::Dead && m.blind()) { pen.line(top.top(10.), Al::Mid, "It is listening", DIM, On::World); }
             top.top(4.);
         }
         if let Some(a) = &w.arena {
             let armed = w.time >= a.from;
-            pen.line(top.top(10.), Al::Mid, if armed { "Walk with the gap" } else { "The doors are down" }, PALE, On::World);
-            bar(pen, top.top(6.), if armed { (a.until - w.time) / (a.until - a.from).max(0.1) } else { 1. }, ORANGE);
+            // What lasts for as long as its fire does has no end to show.
+            let lasts = a.until == f32::MAX;
+            pen.line(top.top(10.), Al::Mid, if armed { "Walk with the gap" } else if lasts { "Fire is coming out of it" } else { "The doors are down" }, PALE, On::World);
+            if !lasts { bar(pen, top.top(6.), if armed { (a.until - w.time) / (a.until - a.from).max(0.1) } else { 1. }, ORANGE); }
             top.top(4.);
         }
         if let Some(m) = &w.memory && m.room == p.room && !m.order.is_empty() {

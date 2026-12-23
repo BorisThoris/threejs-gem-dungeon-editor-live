@@ -1,7 +1,7 @@
 {
   "$schema": "./scripts/project.meta.schema.json",
   "schemaVersion": 1,
-  "generatedAt": "2026-12-23T00:13:05.009Z",
+  "generatedAt": "2026-12-23T16:00:29.026Z",
   "generatedBy": "scripts/generate-project-meta.mjs",
   "identity": {
     "slug": "threejs-gem-dungeon-editor",
@@ -45,6 +45,8 @@
       "film:ether",
       "test",
       "check:web",
+      "check:wgsl",
+      "check:webgpu",
       "meta",
       "meta:check",
       "meta:refresh",
@@ -79,14 +81,6 @@
     ],
     "waitAfterReadyMs": 400,
     "browserChannel": "chrome",
-    "browserArgs": [
-      "--use-gl=angle",
-      "--use-angle=gl-egl",
-      "--ozone-platform=headless",
-      "--ignore-gpu-blocklist",
-      "--enable-gpu",
-      "--no-sandbox"
-    ],
     "quality": {
       "minStd": 8,
       "minColours": 12
@@ -183,13 +177,13 @@
     "devDependencyCount": 2
   },
   "metrics": {
-    "sourceFiles": 15,
-    "testFiles": 2,
-    "sourceLines": 3372,
+    "sourceFiles": 23,
+    "testFiles": 4,
+    "sourceLines": 4835,
     "largestDirectories": [
       {
         "directory": "scripts",
-        "files": 14
+        "files": 22
       },
       {
         "directory": ".",
@@ -212,10 +206,10 @@
   "analysisNotes": "A ground-up Rust rewrite as a Doom-style 2.5D pixel FPS: creatures and props posed from code and drawn pixel by pixel on the GPU, screens that pour into one another, generated floors, synthesised sound; native and WebAssembly from one codebase, deployed from main.",
   "git": {
     "branch": "ether-engine",
-    "head": "4b8939c",
-    "lastCommitDate": "2026-12-23T01:26:13+02:00",
-    "lastCommitSubject": "Keep the tiles and the pools in one picture, so WebGL 2 has room for them",
-    "commitCount": 544,
+    "head": "e71fa73b",
+    "lastCommitDate": "2026-12-23T18:00:28+02:00",
+    "lastCommitSubject": "Merge ether/fall6: what stands about is solid, and falls apart as it is broken",
+    "commitCount": 735,
     "remote": "https://github.com/BorisThoris/threejs-gem-dungeon-editor-live.git"
   },
   "readme": {

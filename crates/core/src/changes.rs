@@ -9,12 +9,13 @@ mod mimic;
 mod prism;
 
 use crate::ether::{Cut, figure};
-use crate::map::MobKind;
+use crate::map::{MobKind, ThingKind};
 use crate::rng::Rng;
 use crate::state::*;
-use gem_matter::anatomy;
+use gem_matter::{Figure, Stuff, anatomy};
+use std::sync::OnceLock;
 
-/// What has become of one. A creature uses the lines that are its own; all of it goes into a save.
+/// What has become of one. A creature uses the lines that are its own. A save is the start of a floor, where none of this has happened yet.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Turn {
     /// Cinder: how much of it has set, 0 to 1.
@@ -28,7 +29,14 @@ pub struct Turn {
 }
 /// Those that are to be met with, one to a line.
 const KINDS: &[MobKind] = &[
+    MobKind::Mimic,
 ];
+/// What most of a piece of furniture is.
+pub(crate) fn mostly(kind: ThingKind) -> Option<Stuff> {
+    static ALL: [OnceLock<Option<Stuff>>; 4] = [const { OnceLock::new() }; 4];
+    let (k, f) = match kind { ThingKind::Crate => (0, Figure::Crate), ThingKind::Barrel => (1, Figure::Barrel), ThingKind::Table => (2, Figure::Table), ThingKind::Shelf => (3, Figure::Shelf), _ => return None };
+    *ALL[k].get_or_init(|| crate::powers::made_of(f))
+}
 /// There is nothing in it that burns.
 pub(crate) fn fireproof(kind: MobKind) -> bool { let a = anatomy(figure(kind)); a.sets || a.plates }
 
@@ -41,10 +49,10 @@ impl World {
         if a.roots.is_some() { self.briar_step(m); }
     }
     /// Its turn to act. None: as any other would. Otherwise whether it has seen to itself.
-    pub(crate) fn change_acts(&mut self, m: &mut Mob, d: f32, dir: f32, speed: f32) -> Option<bool> {
+    pub(crate) fn change_acts(&mut self, m: &mut Mob, d: f32, dir: f32) -> Option<bool> {
         let a = anatomy(m.figure());
         if a.roots.is_some() { return self.briar_acts(m, d, dir); }
-        if a.shams.is_some() { return self.mimic_acts(m, d, dir, speed); }
+        if a.shams.is_some() { return self.mimic_acts(m, d, dir); }
         None
     }
     /// A noise reaches it. True: it has taken it in its own way.
@@ -56,6 +64,10 @@ impl World {
     pub(crate) fn change_struck(&mut self, m: &mut Mob, damage: i32, cut: &Cut) -> bool {
         let a = anatomy(m.figure());
         a.sets && self.cinder_struck(m, damage, cut) || a.plates && self.prism_struck(m, damage, cut)
+    }
+    /// It is about to come down. Asked once for each, from `fall`.
+    pub(crate) fn change_falls(&mut self, m: &Mob) {
+        if anatomy(m.figure()).shams.is_some() { self.mimic_falls(m); }
     }
     /// A few of them, in rooms where nobody else out of the ordinary is. Dice of their own again.
     pub(crate) fn change_settle(&mut self, walk: &[u16], full: &mut Vec<usize>) {
