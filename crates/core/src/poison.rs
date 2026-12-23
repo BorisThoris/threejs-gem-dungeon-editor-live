@@ -9,7 +9,8 @@ use crate::state::*;
 use crate::tuning::poison::*;
 use crate::tuning::{DT, wet::DROP};
 use gem_matter::bank::MEETINGS;
-use gem_matter::{Meet, Stuff, Zone, anatomy, meet, plan};
+use gem_matter::{Figure, Meet, Stuff, Zone, anatomy, meet, plan};
+use std::sync::OnceLock;
 
 /// Which stuffs do that to flesh, a bit for each. The bank is read once, when this is compiled.
 const fn to_flesh(how: u8) -> u64 {
@@ -32,19 +33,40 @@ impl Mob {
     /// that mixes with water as blood does, or it is flesh for a good part. Fat, oil, slag, water, iron and bones are past
     /// harming, and nobody is harmed by what they bleed.
     pub fn quick(&self) -> bool {
+        static ALL: [OnceLock<bool>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
         let f = self.figure();
-        if !parts(self.kind) { return false; }
-        match anatomy(f).bleeds {
+        parts(self.kind) && *ALL[f as usize].get_or_init(|| match anatomy(f).bleeds {
             Some(s) => !sickens(s) && meet(s, Stuff::Water) == Some((Meet::Foul, true)),
             None => { let own = plan(f).slots.iter().filter(|s| !s.worn); let (n, flesh) = own.fold((0, 0), |a, s| (a.0 + 1, a.1 + (s.stuff == Stuff::Flesh) as usize)); flesh * 4 > n }
-        }
+        })
     }
     /// How much of its speed is left to it.
     pub(crate) fn pace(&self) -> f32 { 1. - SLOWS * self.body.ill.min(MOST) }
     /// How open to it: 0 whole, 1 cut to pieces.
     fn gapes(&self) -> f32 { let b = &self.body; if b.skin.is_empty() { 0. } else { (b.leak / GAPES).max(1. - b.left as f32 / b.skin.len() as f32).clamp(0., 1.) } }
     /// Something about it that balm would mend.
-    fn ails(&self) -> bool { let b = &self.body; b.ill > 0.05 || !b.skin.is_empty() && (b.leak >= 1. || (b.left as f32) < b.skin.len() as f32 * 0.95) || self.hp < self.max_hp }
+    fn ails(&self) -> bool {
+        let (b, few) = (&self.body, self.body.skin.len() / 20);
+        b.ill > 0.05 || b.leak >= 1. || self.hp < self.max_hp || self.gaps(few + 1).len() > few
+    }
+    /// What is missing of it that can grow back, from the edges of a wound inwards, and no further than `most` once the edges are
+    /// told. What it wore or carried is iron and cloth, and lies somewhere.
+    fn gaps(&self, most: usize) -> Vec<usize> {
+        if self.whole() { return vec![]; }
+        let (b, p) = (&self.body.skin, plan(self.figure()));
+        let gap = |i: usize| !b[i].held && !p.slots[i].worn && p.slots[i].zone != Zone::Held;
+        let mut gaps: Vec<usize> = (0..b.len()).filter(|&i| gap(i) && p.near[i].iter().any(|j| b.get(*j as usize).is_some_and(|s| s.held))).collect();
+        let mut seen = vec![false; b.len()];
+        for i in &gaps { seen[*i] = true; }
+        let mut k = 0;
+        while k < gaps.len() && gaps.len() < most { for j in p.near[gaps[k]].iter().map(|j| *j as usize).filter(|j| *j < b.len()) { if !seen[j] && gap(j) { seen[j] = true; gaps.push(j); } } k += 1; }
+        gaps
+    }
+    /// New flesh in those places, and worth nothing: nobody is to be cut down twice for what they are made of.
+    fn knit(&mut self, gaps: &[usize]) {
+        let (f, p) = (self.figure(), plan(self.figure()));
+        for &i in gaps { self.body.put(p, i, crate::ether::Skin { worth: 0., ..lean(f).skin[i] }); }
+    }
     /// All the poison there is in it, which is then not in it any more: what it had taken, or what runs in it, and that once.
     pub(crate) fn poison_drawn(&mut self) -> f32 {
         let runs = !self.body.drawn && anatomy(self.figure()).bleeds.is_some_and(sickens);
@@ -93,7 +115,7 @@ impl World {
         for m in mobs.iter_mut().filter(|m| !m.gone && m.mode != Mode::Dead && m.h < 1. && near(m.x, m.y) && m.quick()) { let n = self.sips(x, y, sickens, SPLASH.min(MOST - m.body.ill)); self.poison_mob(m, n); }
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
-        if near(self.player.x, self.player.y) { let n = self.sips(x, y, sickens, SPLASH_ME.min(MOST - self.player.ill)); self.poison_me(n, "a jar of poison, from too near"); }
+        if near(self.player.x, self.player.y) { let n = self.sips(x, y, sickens, SPLASH_ME.min(MOST - self.player.ill)); self.poison_me(n, "a jar of poison that broke too near"); }
     }
     /// One has died with it inside: it runs out where they lie.
     pub(crate) fn poison_ends(&mut self, m: &mut Mob) {
@@ -113,8 +135,8 @@ impl World {
             if u < DT { self.emit(Ev::Sicken, m.x, m.y, 0.); }
             if u < RETCHES { return true; }
         }
-        if matches!(m.mode, Mode::Flee | Mode::Carry) || !m.ails() { m.wits.balm = None; return false; }
-        if self.sim.beat.wrapping_add(m.id * 7) % 15 == 0 { m.wits.balm = self.balm_near(m); }
+        if matches!(m.mode, Mode::Flee | Mode::Carry) { m.wits.balm = None; return false; }
+        if self.sim.beat.wrapping_add(m.id * 7) % 15 == 0 { m.wits.balm = self.balm_near(m).filter(|_| m.ails()); }
         let Some(to) = m.wits.balm else { return false };
         // In it, it stays where it is.
         if self.pools.bare_at(m.x, m.y, mends) <= 0. { self.go(m, to, SEEKS, 0.18); }
@@ -157,26 +179,15 @@ impl World {
             return self.came(Stuff::Balm, Stuff::Venom, m.x, m.y);
         }
         if !m.ails() { return; }
-        let (f, p) = (m.figure(), plan(m.figure()));
-        // From the edges of a wound inwards. What it wore or carried is iron and cloth, and lies somewhere.
-        let each = BODY / p.slots.len() as f32;
-        let mut gaps: Vec<usize> = vec![];
-        if !m.whole() {
-            let b = &m.body.skin;
-            let gap = |i: usize| !b[i].held && !p.slots[i].worn && p.slots[i].zone != Zone::Held;
-            gaps.extend((0..b.len()).filter(|&i| gap(i) && p.near[i].iter().any(|j| b.get(*j as usize).is_some_and(|s| s.held))));
-            let mut seen = vec![false; b.len()];
-            for i in &gaps { seen[*i] = true; }
-            let mut k = 0;
-            while k < gaps.len() && gaps.len() < (most / each) as usize { for j in p.near[gaps[k]].iter().map(|j| *j as usize).filter(|j| *j < b.len()) { if !seen[j] && gap(j) { seen[j] = true; gaps.push(j); } } k += 1; }
-        }
+        let each = BODY / plan(m.figure()).slots.len() as f32;
+        let mut gaps = m.gaps((most / each) as usize);
         let wants = if gaps.is_empty() { if m.body.leak >= 1. { DROP } else { (m.max_hp - m.hp).min(1) as f32 * HEALS } } else { gaps.len() as f32 * each };
         let n = self.sips(m.x, m.y, mends, wants.min(most));
         if n <= 0. { return; }
         m.body.leak = 0.;
-        // New flesh, and worth nothing: nobody is to be cut down twice for what they are made of.
         if gaps.is_empty() { m.body.sick -= n / HEALS; if m.body.sick <= -0.99 && m.hp < m.max_hp { m.body.sick = 0.; m.hp += 1; } }
-        for i in gaps.into_iter().take((n / each).ceil() as usize) { m.body.put(p, i, crate::ether::Skin { worth: 0., ..lean(f).skin[i] }); }
+        gaps.truncate((n / each).ceil() as usize);
+        m.knit(&gaps);
         self.came(Stuff::Balm, Stuff::Flesh, m.x, m.y);
         if self.time >= self.sim.soothes_at { self.sim.soothes_at = self.time + 1.; self.emit(Ev::Soothe, m.x, m.y, 0.); }
     }
@@ -201,7 +212,7 @@ impl World {
         let (x, y, was) = (self.player.x, self.player.y, self.player.ill);
         self.player.ill = (was + much).min(MOST);
         if was <= 0. { self.came(Stuff::Venom, Stuff::Flesh, x, y); }
-        if was < WARNS && self.player.ill >= WARNS { self.emit(Ev::Sicken, x, y, 1.); self.say("Poison. Get out of it: time, clean water or balm will see to the rest."); }
+        if was < WARNS && self.player.ill >= WARNS { self.emit(Ev::Sicken, x, y, 1.); self.say("Poison. Get out of it: time or clean water will see to the rest."); }
         // A life, and never the last one.
         if self.player.ill >= MOST && self.player.lives > 1 && self.time >= self.player.safe_until && self.phase == Phase::Play { self.player.ill = AFTER; self.emit(Ev::Sicken, x, y, 1.); self.lose(1, by, x, y); }
     }
@@ -223,6 +234,13 @@ impl World {
     pub fn lab_jar(&mut self, stuff: Stuff, x: f32, y: f32) -> usize { let t = self.floor.add_thing(crate::map::ThingKind::Jar, x, y, 0); t.n = stuff as i32; let i = t.id; self.sim.dirty = true; i }
     /// Poison on the blade, as much as it holds.
     pub fn lab_coat(&mut self) { self.lab_edge(Stuff::Venom); }
+    /// Everybody has lost what they wore and what they held.
+    pub fn lab_undress(&mut self) {
+        for m in &mut self.mobs {
+            m.strip(&[Zone::Held]);
+            for (i, s) in plan(m.figure()).slots.iter().enumerate() { if s.worn && m.body.skin[i].held { m.body.drop(s, i); } }
+        }
+    }
     /// So much poison into you, by the way it always takes.
     pub fn lab_ill_me(&mut self, much: f32) { self.poison_me(much, "poison"); }
     /// So much poison into everybody who can be harmed by it.

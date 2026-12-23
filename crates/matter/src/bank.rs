@@ -223,7 +223,7 @@ pub enum Meet {
     Foul,
 }
 /// The whole of the chemistry. Either order may be asked for; the answer is told from the side of the row.
-pub const MEETINGS: [(Stuff, Stuff, Meet); 44] = {
+pub const MEETINGS: [(Stuff, Stuff, Meet); 42] = {
     use Stuff::*;
     [
         (Water, Ember, Meet::Quench),

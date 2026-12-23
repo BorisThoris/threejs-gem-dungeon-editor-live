@@ -334,6 +334,33 @@ fn balm_mends_the_living_and_is_used_up() {
     assert_eq!(mob(&w, id).body.left, left);
 }
 
+/// Balm grows flesh and no coats: whoever lacks nothing but what they wore has no business standing in it.
+#[test]
+fn nobody_stands_in_balm_for_what_it_cannot_mend() {
+    let mut told = 0;
+    for k in [MobKind::Cutpurse, MobKind::Harrier, MobKind::Rat, MobKind::Stoat, MobKind::Husk] {
+        let mut w = lab();
+        let id = beast(&mut w, k, 9.5, 6.5);
+        if !mob(&w, id).quick() { continue; }
+        w.lab_undress();
+        let m = w.mobs.iter_mut().find(|m| m.id == id).unwrap();
+        let lacks = 1. - m.body.left as f32 / m.body.skin.len() as f32;
+        println!("{k:?} lacks {:.0} in 100 without its things", lacks * 100.);
+        if lacks <= 0.05 { continue; }
+        told += 1;
+        (m.hp, m.body.leak) = (m.max_hp, 0.);
+        m.set(Mode::Chase);
+        m.h = 0.;
+        stand(&mut w, 9.5, 10.);
+        w.lab_pour(Stuff::Balm, 9.5, 6.5);
+        assert!(deep(&w, Stuff::Balm) > 0.);
+        let mut far = 0f32;
+        for _ in 0..240 { step(&mut w); let m = mob(&w, id); far = far.max((m.x - 9.5).hypot(m.y - 6.5)); if matches!(m.mode, Mode::Windup | Mode::Attack) { far = 9.; } }
+        assert!(far > 0.8, "{k:?} stands in it for good, {far} from where it was");
+    }
+    assert!(told > 0, "nobody here wears enough for this to say anything");
+}
+
 #[test]
 fn balm_and_poison_undo_each_other() {
     // On the floor.

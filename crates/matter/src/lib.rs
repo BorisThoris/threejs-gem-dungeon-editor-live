@@ -155,15 +155,15 @@ figures! {
     Louse Stoat
     /// A bag of spores on a stalk. It swells with `Open`.
     Sporecap
-    /// Sealed jars, and what can be seen through the side of each.
-    JarVenom JarBalm JarVoid
-    /// A standing stone with iron stuck all over it.
-    Lodestone
     // Stone about an ether core; plates over clockwork; what has eaten everything in reach, and half of that: see `beings`.
     Golem Clockwork Slime Gob
 
     /// What grows in the walls: see `gem_core::secrets`.
     OreIron OreGold OreCrystal
+    /// Sealed jars, and what can be seen through the side of each.
+    JarVenom JarBalm JarVoid
+    /// A standing stone with iron stuck all over it.
+    Lodestone
 }
 impl Figure {
     /// The `n`th look after this one: `Figure::Bones0.look(2)`, `Figure::DoorTimber.look(biome)`.
