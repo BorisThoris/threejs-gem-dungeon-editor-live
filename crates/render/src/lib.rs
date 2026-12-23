@@ -57,7 +57,8 @@ pub struct Renderer {
     used: f32, map_version: Option<u32>, draws: u32, count: u32, cpu_ms: f32, /// What the inspector has bodies and pools coloured by.
     pub lens: Lens,
     grass: grass::Grass, /// 0 to 1: how much of the day falls on what the player holds.
-    outside: f32, was_land: bool,
+    outside: f32, was_land: bool, /// Eyes used to the dark, in the first moment under the sky: 1 and then less.
+    dazzled: f32,
 }
 
 fn scale_for(w: u32, h: u32) -> u32 { ((w as f32 / 640.).min(h as f32 / 360.)).round().max(1.) as u32 }
@@ -109,7 +110,7 @@ impl Renderer {
         let mut r = Renderer {
             gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, atlas, level: Level::default(), marks: Default::default(), haze: Default::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), pools: Pools::default(),
             ether, hands: Hands::default(), cam: Camera::default(), grade: look::grade(Biome::Stone), time: 0., title: None, on_title: false,
-            bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., lens: Default::default(), grass: Default::default(), outside: 0., was_land: false,
+            bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., lens: Default::default(), grass: Default::default(), outside: 0., was_land: false, dazzled: 0.,
         };
         r.offscreen();
         r
@@ -172,7 +173,7 @@ impl Renderer {
         if let Some(w) = world { self.level.at(w.time); }
         let (new, changed) = self.level.build(floor);
         if changed { self.gpu.send_slabs(&self.level.slabs); }
-        if new { self.scene.forget(); self.grains.forget(); self.fx.clear(); self.cam.forget(); self.grass.forget(); if floor.is_land() != self.was_land { self.was_land = floor.is_land(); self.grade = if self.was_land { look::above(Biome::Stone) } else { look::grade(Biome::Stone) }; } }
+        if new { self.scene.forget(); self.grains.forget(); self.fx.clear(); self.cam.forget(); self.grass.forget(); if floor.is_land() != self.was_land { self.was_land = floor.is_land(); self.dazzled = (self.was_land && world.is_some_and(|w| w.ways.dives > 0)) as u8 as f32; self.grade = if self.was_land { look::above(Biome::Stone) } else { look::grade(Biome::Stone) }; } }
         let fresh = self.level.update(floor);
         let hazy = self.haze.follow(world, &mut self.level, fresh);
         self.marks.frame(&self.gpu, world.map(|w| &w.building), &mut self.level, fresh, hazy);
@@ -235,7 +236,12 @@ impl Renderer {
         let g = &self.grade;
         let [wind, fall, soak] = grass::weather(world, self.lens, settings.calm, settings.flashes);
         let up = floor.is_land().then(|| sky::day(world.map_or(10., |w| w.hour()), world.map_or(0.25, |w| w.sky.cloud)));
-        let day = up.unwrap_or_default();
+        let mut day = up.unwrap_or_default();
+        let omens = world.filter(|_| up.is_some()).map_or([0.; 4], |w| sky::omens(&w.sky));
+        day.redden(omens[0]);
+        // It is over in a second and a half; without flashes, and by less motion, there is none of it.
+        self.dazzled = (self.dazzled - dt / 1.5).max(0.);
+        let dazzle = if up.is_some() && settings.flashes && !settings.calm { self.dazzled * self.dazzled * 1.8 * world.map_or(0., |w| w.sky.light()) } else { 0. };
         let gloom = world.map_or(0., |w| ((w.player.gloom_until - w.time) * 0.5).clamp(0., 1.));
         let last = world.map_or(0., |w| if w.player.lives == 1 { 0.32 + 0.16 * (time * 4.2).sin() } else { 0. });
         let hurt = self.fx.hurt.max(last);
@@ -250,7 +256,7 @@ impl Renderer {
             size: [sw as f32, sh as f32, NEAR, if cfg!(target_arch = "wasm32") { 2. } else { 4. }],
             scr: [self.w as f32, self.h as f32, self.scale as f32, self.ui_scale as f32],
             out: [matches!(self.format, TextureFormat::Bgra8UnormSrgb | TextureFormat::Rgba8UnormSrgb) as u8 as f32, self.gpu.range, floor.w as f32, floor.h as f32],
-            amb: [g.amb[0] * lift, g.amb[1] * lift, g.amb[2] * lift, 0.055 + 0.1 * (1. - self.used)], low: c3(g.low, g.sat), high: c3(g.high, 1.25),
+            amb: [g.amb[0] * lift, g.amb[1] * lift, g.amb[2] * lift, 0.055 + 0.1 * (1. - self.used)], low: c3(g.low, g.sat), high: c3(g.high, 1.25 * (1. + dazzle)),
             post: [hurt, gloom, glare, if settings.flashes { self.fx.gain } else { 0. }],
             hand_dir: self.scene.hand_dir, hand_color: self.scene.hand_color, movers: self.scene.movers,
             wet: [(self.lens != Lens::Off) as u8 as f32, self.pools.since, settings.calm as u8 as f32, !settings.flashes as u8 as f32 + 2. * settings.high_contrast as u8 as f32],
@@ -258,7 +264,7 @@ impl Renderer {
             air: [if self.haze.any && self.lens == Lens::Off { if settings.high_contrast { 0.45 } else { 1. } } else { 0. }, if settings.calm { 0. } else { time }, self.outside, world.map_or(0., |w| w.hour()) / 24. * std::f32::consts::TAU],
             sun: c3(day.to, up.is_some() as u8 as f32), sunlight: c3(day.light, day.cloud), fill: c3(day.fill, day.stars), zenith: c3(day.top, gem_core::land::SEA), horizon: c3(day.low, if settings.calm { 0. } else { time }), disc: c3(day.sun, 0.), moon: c3(day.moon, 0.),
             wind, fall, soak,
-            fair: day.tints, ill: day.tints,
+            fair: day.tints, ill: day.tints, omens, falls: [[0.; 4]; 8],
         };
         self.gpu.queue.write_buffer(&self.gpu.globals, 0, bytemuck::bytes_of(&globals));
         self.title = title;
@@ -328,7 +334,7 @@ impl Renderer {
             });
             p.set_bind_group(0, &g.common, &[]);
             p.set_bind_group(1, &t.to_compose, &[]);
-            p.set_pipeline(&g.pipes.compose);
+            p.set_pipeline(if self.was_land { g.compose_above() } else { &g.pipes.compose });
             p.draw(0..3 * 2, 0..1);
             draws += 1;
             if n[2] > 0 { p.set_pipeline(&g.pipes.fx); p.set_vertex_buffer(0, g.instances.slice(at[1]..at[2])); p.draw(0..6, 0..n[2]); draws += 1; }
@@ -403,7 +409,7 @@ mod tests {
         use crate::gpu::Globals;
         use std::mem::offset_of;
         macro_rules! at { ($($f:ident),+) => { vec![$((stringify!($f).trim_end_matches('_'), offset_of!(Globals, $f))),+] } }
-        let ours = at!(eye, right, up, fwd, size, scr, out, amb, low, high, post, hand_dir, hand_color, movers, wet, air, sun, sunlight, fill, zenith, horizon, disc, moon, wind, fall, soak, fair, ill);
+        let ours = at!(eye, right, up, fwd, size, scr, out, amb, low, high, post, hand_dir, hand_color, movers, wet, air, sun, sunlight, fill, zenith, horizon, disc, moon, wind, fall, soak, fair, ill, omens, falls);
         let module = naga::front::wgsl::parse_str(include_str!("shaders/common.wgsl")).unwrap();
         let (members, span) = module.types.iter().find_map(|(_, t)| match &t.inner { naga::TypeInner::Struct { members, span } if t.name.as_deref() == Some("Globals") => Some((members, *span)), _ => None }).unwrap();
         let theirs: Vec<(&str, usize)> = members.iter().map(|m| (m.name.as_deref().unwrap().trim_end_matches('_'), m.offset as usize)).collect();

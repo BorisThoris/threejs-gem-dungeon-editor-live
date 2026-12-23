@@ -28,7 +28,9 @@ pub const NAMES: [(&str, As); 43] = [
     ("water", Stuff), ("oak_dark", Stuff), ("oak_light", Stuff), ("pine_dark", Stuff), ("pine_light", Stuff), ("birch_dark", Stuff), ("birch_light", Stuff),
 ];
 pub const SKY_TOP: usize = 0;
+pub const SKY_MID: usize = 1;
 pub const SKY_LOW: usize = 2;
+pub const HAZE: usize = 3;
 pub const SUN: usize = 14;
 pub const MOONLIGHT: usize = 15;
 pub const SHADE: usize = 16;
