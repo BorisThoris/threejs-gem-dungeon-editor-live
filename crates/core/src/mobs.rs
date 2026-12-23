@@ -137,7 +137,7 @@ impl World {
         for n in &noises {
             let s = &mut self.sim;
             s.ear.flood(n.x, n.y, &s.deaf, (n.r * keen).ceil() as u16);
-            for m in mobs.iter_mut().filter(|m| m.mode != Mode::Dead) {
+            for m in mobs.iter_mut().filter(|m| m.mode != Mode::Dead && (!n.alarm || m.kind == MobKind::Warden)) {
                 let d = self.sim.ear.at(m.x, m.y);
                 if d == FAR { continue; }
                 let d = d as f32;
@@ -192,7 +192,7 @@ impl World {
         self.say("The Warden turns away. It will be back, so get out of sight.");
     }
     /// Something that can see has told the Warden where you are.
-    fn ping(&mut self, x: f32, y: f32) { self.noise(x, y, 60., false); }
+    fn ping(&mut self, x: f32, y: f32) { self.noise(x, y, 60., false); if let Some(n) = self.sim.noises.last_mut() { n.alarm = true; } }
 
     pub(crate) fn banish_warden(&mut self) {
         let to = self.far_room();
