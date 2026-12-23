@@ -1,4 +1,4 @@
-//! The crowns next to the eye, for the shade they throw: `crowns` in `common.wgsl`.
+//! The crowns next to the eye, for the shade they throw: `crowns` in `sky.wgsl`.
 
 use crate::level::Level;
 use gem_core::{World, green::is_tree, props::stance};

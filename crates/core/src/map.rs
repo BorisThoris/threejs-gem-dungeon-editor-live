@@ -208,7 +208,10 @@ impl Floor {
     }
 
     pub fn ceil_at(&self, x: f32, y: f32) -> f32 { self.ceil[self.idx(x, y)] }
-    pub fn ground_at(&self, x: f32, y: f32) -> f32 { self.ground[self.idx(x, y)] }
+    pub fn ground_at(&self, x: f32, y: f32) -> f32 {
+        let i = self.idx(x, y);
+        if self.slopes(i) { crate::land::rise(self.corners(x.floor() as i32, y.floor() as i32), x - x.floor(), y - y.floor()) } else { self.ground[i] }
+    }
 
     /// The best of several layouts, every one of which passes its own audit. See `delve`.
     pub fn generate(seed: u32, depth: u32, opts: Options) -> Floor { crate::delve::floor(seed, depth, opts) }

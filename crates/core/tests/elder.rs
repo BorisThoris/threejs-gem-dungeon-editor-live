@@ -114,5 +114,9 @@ fn lightning_burns_the_top_of_it_and_leaves_the_rest() {
     for s in 0..60 { run(&mut w, 1.); if s % 4 == 0 { println!("{s} s: {} of {top} leaves, {} alight", left(&w), w.prop(i).map_or(0, |p| p.body.hot)); } }
     let (left, all) = (left(&w) as f32, top as f32);
     assert!(left < all * 0.97 && left > all * 0.5, "{left} of {all}");
-    assert!(w.prop(i).is_some_and(|p| p.body.hot == 0), "it goes out");
+    let p = w.prop(i).unwrap();
+    let scar = slots.iter().enumerate().filter(|(k, s)| s.stuff == Stuff::Wood && (!p.body.skin[*k].held || p.body.stain(*k).char > 200)).count();
+    println!("{scar} grains of wood black or gone, {} still warm", p.body.warm);
+    assert!(p.body.hot == 0, "it goes out");
+    assert!(scar > 300 && scar < 8000, "it runs down through the wood: {scar}");
 }
