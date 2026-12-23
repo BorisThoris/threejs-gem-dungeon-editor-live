@@ -105,13 +105,13 @@ impl Sky {
     }
     /// Whether nothing is over a tile, by its place in the floor's.
     pub fn over(&self, i: usize) -> bool { self.on && self.open.get(i).copied().unwrap_or(false) }
-    pub(crate) fn to_text(&self) -> String { format!("sky={},{},{},{}", self.seed, self.clock, self.soaked, self.lying) }
+    pub(crate) fn to_text(&self) -> String { format!("sky={},{},{},{},{}", self.seed, self.clock, self.soaked, self.lying, self.drift) }
     /// As `to_text` wrote it. A save from before there was a sky says nothing, and gets the first morning.
     pub(crate) fn from_text(s: Option<&str>, seed: u32) -> Sky {
         let mut sky = Sky::new(seed);
         let v: Vec<&str> = s.unwrap_or("").split(',').collect();
-        if let [a, b, c, d] = v[..] && let (Ok(a), Ok(b), Ok(c), Ok(d)) = (a.parse::<u32>(), b.parse::<f64>(), c.parse::<f32>(), d.parse::<f32>()) && b.is_finite() && b >= 0. && c.is_finite() && d.is_finite() {
-            (sky.seed, sky.clock, sky.soaked, sky.lying) = (a, b, c.clamp(0., 1.), d.clamp(0., 1.));
+        if let [a, b, c, d, e] = v[..] && let (Ok(a), Ok(b), Ok(c), Ok(d), Ok(e)) = (a.parse::<u32>(), b.parse::<f64>(), c.parse::<f32>(), d.parse::<f32>(), e.parse::<f32>()) && b.is_finite() && b >= 0. && c.is_finite() && d.is_finite() && e.is_finite() {
+            (sky.seed, sky.clock, sky.soaked, sky.lying, sky.drift) = (a, b, c.clamp(0., 1.), d.clamp(0., 1.), e);
             sky.read();
         }
         sky
@@ -261,7 +261,10 @@ impl World {
         self.emit(Ev::Thunder, x, y, 1.);
         self.noise(x, y, 40., false);
         self.ignite_by(x, y, BOLT_BURNS, crate::blame::Spark::Stray);
-        self.arc_by(x, y, "lightning, through the wet");
+        // Nobody did that: it is not the player's kill, and it does the player no harm however far the water goes.
+        let was = std::mem::replace(&mut self.sim.wild, true);
+        self.arc(x, y);
+        self.sim.wild = was;
     }
 }
 /// Higher than anybody's head.
@@ -311,11 +314,11 @@ mod tests {
     #[test]
     fn a_sky_comes_back_as_it_was_written_and_nonsense_does_not() {
         let mut s = Sky::new(9);
-        (s.clock, s.soaked, s.lying) = (4321.0987, 0.4, 0.2);
+        (s.clock, s.soaked, s.lying, s.drift) = (4321.0987, 0.4, 0.2, 7.25);
         s.read();
         let t = s.to_text();
         let b = Sky::from_text(t.strip_prefix("sky="), 1);
-        assert_eq!((b.seed, b.clock, b.soaked, b.lying, b.warm), (9, s.clock, 0.4, 0.2, s.warm));
-        for bad in [None, Some(""), Some("1,2"), Some("a,b,c,d"), Some("1,NaN,0,0"), Some("1,-5,0,0"), Some("1,inf,0,0")] { assert_eq!(Sky::from_text(bad, 3).clock, 0., "{bad:?}"); }
+        assert_eq!((b.seed, b.clock, b.soaked, b.lying, b.warm, b.drift), (9, s.clock, 0.4, 0.2, s.warm, 7.25));
+        for bad in [None, Some(""), Some("1,2"), Some("a,b,c,d,e"), Some("1,NaN,0,0,0"), Some("1,-5,0,0,0"), Some("1,inf,0,0,0"), Some("1,5,0,0,NaN")] { assert_eq!(Sky::from_text(bad, 3).clock, 0., "{bad:?}"); }
     }
 }

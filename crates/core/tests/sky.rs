@@ -57,13 +57,14 @@ fn fire_goes_with_the_wind() {
     assert!(down > 10, "{down}");
 }
 #[test]
-fn lightning_sets_light_to_where_it_falls_and_says_what_it_was() {
+fn lightning_runs_through_the_wet_and_spares_whoever_had_no_warning() {
     let mut w = World::lab_glade(3, RAIN);
     run(&mut w, 60.);
     let at = w.pools.cells.iter().find(|c| c.stuff == Stuff::Water).map(|c| w.pools.spot(c.at)).unwrap();
     (w.player.x, w.player.y, w.player.lives) = (at.0, at.1, 1);
     w.lab_bolt(at.0, at.1);
-    assert_eq!((w.phase, w.ended_by), (Phase::Lost, "lightning, through the wet"));
+    assert!(w.events.iter().any(|e| e.kind == Ev::Arc), "it ran through the water");
+    assert_eq!((w.phase == Phase::Lost, w.player.lives), (false, 1));
     assert!(w.events.iter().any(|e| e.kind == Ev::Thunder) && w.sky.flash == 1.);
 }
 #[test]
