@@ -246,6 +246,17 @@ fn the_blade_takes_it_up_and_gives_it_away_and_is_washed() {
     act(&mut w, Weapon::Sword, false, (9.5, 6.5), 0.);
     assert!(coat(&w).is_none() && mob(&w, id).burning() && mob(&w, id).body.ill == 0.);
 }
+/// It is taken up from the floor in front of a wall as anywhere else.
+#[test]
+fn a_blade_is_dipped_beside_a_wall() {
+    let mut w = lab();
+    // The nearest wall to the west along that line, and a pool at its foot.
+    let wall = (0..9).rev().find(|x| !w.floor.tile(*x as f32 + 0.5, 6.5).open()).unwrap() as f32 + 1.;
+    stand(&mut w, wall + 1.5, 6.5);
+    for _ in 0..2 { w.lab_pour(Stuff::Venom, wall + 0.5, 6.5); }
+    act(&mut w, Weapon::Sword, false, (wall + 0.5, 6.5), -0.85);
+    assert!(coat(&w).is_some_and(|c| c.0 == Stuff::Venom));
+}
 /// One swing through a crowd gives each of them a cut's worth, and all of them together no more than was on the blade.
 #[test]
 fn a_swing_through_a_crowd_gives_no_more_than_the_blade_held() {
