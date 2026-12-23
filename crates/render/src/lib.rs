@@ -450,6 +450,8 @@ impl Renderer {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
     /// Phones by what their pages are wide, high and dense, lying down and standing: a line of 11 is at least 11 of the page's
     /// pixels, or as large as the smallest layout leaves room for. A desk keeps the scale it had.
     #[test]
@@ -466,9 +468,6 @@ mod tests {
         }
         assert_eq!([(1280, 720), (1920, 1080), (2560, 1440), (800, 600)].map(|s| scale_for(s.0, s.1, 0.)), [2, 3, 4, 1]);
     }
-
-    use std::collections::HashMap;
-
     /// Every entry point as WebGL2 gets it, in GLSL ES 3.00: `(shader, entry point, text)`. Whatever does not survive that ends the test.
     fn translated() -> Vec<(&'static str, String, String)> {
         use naga::back::glsl;
