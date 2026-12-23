@@ -438,7 +438,13 @@ impl Grains {
         let n = self.heads.len().div_ceil(WIDE as usize) * WIDE as usize;
         self.heads.resize(n, [0; 4]);
         send_changed(q, &c.heads, bytemuck::cast_slice(&self.heads), &mut self.had_heads);
-        for &r in &self.dirty { put_rows(q, &c.skins, r, bytemuck::cast_slice(&self.skins[(r * WIDE) as usize..((r + 1) * WIDE) as usize]), 4); }
+        // Rows beside each other go as one: it is the asking that is dear, not the bytes.
+        let mut to = 0;
+        while let Some(from) = self.dirty.iter().copied().filter(|r| *r >= to).min() {
+            to = from + 1;
+            while self.dirty.contains(&to) { to += 1; }
+            put_rows(q, &c.skins, from, bytemuck::cast_slice(&self.skins[(from * WIDE) as usize..(to * WIDE) as usize]), 4);
+        }
         self.dirty.clear();
     }
     /// What the bodies are drawn with.
