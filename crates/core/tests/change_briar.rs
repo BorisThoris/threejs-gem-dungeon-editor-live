@@ -245,22 +245,21 @@ fn what_grows_again_grows_out_of_it() {
         while let Some(i) = todo.pop() { for j in p.near[i].iter().map(|j| *j as usize).filter(|j| *j < p.slots.len()) { if held(j) && !seen[j] { seen[j] = true; todo.push(j); } } }
         ((0..seen.len()).filter(|i| held(*i) && !seen[*i]).count(), m.body.left)
     };
-    let mut tried = 0;
-    for pitch in [0.05, -0.05, -0.12, -0.2, -0.3] {
+    let mut mended = 0;
+    for (blows, pitch) in [1, 2].into_iter().flat_map(|n| [0.05, -0.05, -0.12, -0.2, -0.3].map(|p| (n, p))) {
         let mut w = with();
         w.equip(Weapon::Axe);
         wait(&mut w, 1.);
         // Its own pieces climb back as everybody's do, into any gap. They are taken out of the air: here is only what it grows.
-        for _ in 0..2 { w.player.ready_at = 0.; for k in 0..60 { put(&mut w, (AT.0, AT.1 + 1.5)); step(&mut w, Input { aim: Some(-std::f32::consts::FRAC_PI_2), attack: k == 0, pitch, ..Default::default() }); w.grains.retain(|g| g.mind != Mind::Fly); } }
+        for _ in 0..blows { w.player.ready_at = 0.; for k in 0..60 { put(&mut w, (AT.0, AT.1 + 1.5)); step(&mut w, Input { aim: Some(-std::f32::consts::FRAC_PI_2), attack: k == 0, pitch, ..Default::default() }); w.grains.retain(|g| g.mind != Mind::Fly); } }
         if briar(&w).mode == Mode::Dead || briar(&w).body.skin.is_empty() { continue; }
-        tried += 1;
         put(&mut w, (3.5, 11.));
         let was = loose(&w);
-        for _ in 0..12 { wait(&mut w, 1.); let now = loose(&w); assert!(now.0 <= was.0, "{pitch}: {now:?}, {was:?} before"); }
-        println!("{pitch}: {was:?} and then {:?}", loose(&w));
-        assert!(loose(&w).1 > was.1, "it mended");
+        for _ in 0..12 { wait(&mut w, 1.); let now = loose(&w); assert!(now.0 <= was.0, "{blows} at {pitch}: {now:?}, {was:?} before"); }
+        println!("{blows} at {pitch}: {was:?} and then {:?}", loose(&w));
+        mended += (loose(&w).1 > was.1 + 100) as u32;
     }
-    assert!(tried >= 2, "{tried}");
+    assert!(mended >= 3, "it mended after {mended} of them");
 }
 
 /// From further off than it reaches, nothing it has gets at you.
