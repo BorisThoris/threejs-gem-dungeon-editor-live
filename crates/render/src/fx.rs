@@ -195,6 +195,8 @@ impl Fx {
             Ev::Crack => { self.burst(PANE, 14, x, y, 1.1, 2., 1.6); self.shake(0.12); }
             Ev::Rearm => self.burst(DUST, 6, x, y, e.h, 0.8, 0.5),
             Ev::Chip => for _ in 0..(e.cells / 40).clamp(2, 5) { self.puff(x, y, e.h, 2., 5., 0.55, 0.4, [150, 128, 100], 0.2); },
+            // Its own dust goes up from under it, the more the heavier it is.
+            Ev::PieceDown => { let k = (e.cells as f32 / 400.).sqrt().clamp(0.5, 2.5); let rgb = gem_matter::Stuff::ALL.get(n as usize).map_or([150, 128, 100], |s| gem_core::groan::crumb(*s)); for _ in 0..(2. * k) as usize { self.puff(x, y, e.h, 2. * k, 5. * k, 0.55, 0.4, rgb, 0.2); } }
             Ev::Pour if n as usize != Stuffs::Slag as usize => { self.burst(WATER, 8, x, y, e.h, 1.4, 1.6); if e.cells > 4 { self.ring(x, y, 0.1, 1., 0.5, [120, 150, 160], 0.3); } }
             // Steam: it leaps up white, spreads under nothing and is gone.
             Ev::Quench => for k in 0..9 {
@@ -223,6 +225,7 @@ impl Fx {
             Ev::WardenStep => { self.burst(DUST, 6, x, y, 0.05, 1.6, 0.8); self.shake(if n > 0.5 { 0.10 } else { 0.05 }); }
             Ev::WardenSpots => { self.ring(x, y, 0.3, 2.6, 0.5, [255, 70, 30], 1.6); self.shake(0.3); }
             // Dust from under it, before it comes.
+            Ev::Toll => { self.shake(0.2); for _ in 0..10 { self.puff(x, y, 3., 2., 7., 1.6, 0.3, [132, 124, 114], 0.2); } }
             Ev::Hollow => for _ in 0..(3. * n) as u32 { self.puff(x, y, e.h, 2., 6., 1.1, 0.35, [132, 124, 114], 0.25); },
             Ev::Shift => self.burst(DUST, 5, x, y, 0.1, 0.9, 0.5),
             Ev::Gather => self.burst(DUST, 10, x, y, 0.1, 1.2, 0.5),

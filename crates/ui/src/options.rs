@@ -20,17 +20,18 @@ impl Bind {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Row { Head(&'static str), Slide(Id), Switch(Id), Scale, Wounds, Key(usize), Reset }
-const ROWS: [Row; 42] = [
+enum Row { Head(&'static str), Slide(Id), Switch(Id), Scale, Wounds, Quality, Key(usize), Reset }
+const ROWS: [Row; 43] = [
     Row::Head("Sound"), Row::Slide(0), Row::Slide(1), Row::Switch(2),
     Row::Head("Sight"), Row::Switch(14), Row::Slide(10), Row::Switch(11), Row::Switch(15), Row::Switch(3), Row::Switch(4), Row::Switch(5), Row::Scale, Row::Switch(7),
+    Row::Quality,
     Row::Head("Hands"), Row::Slide(12), Row::Switch(13), Row::Switch(8), Row::Switch(9),
     Row::Head("Harm"), Row::Wounds,
     Row::Head("Keys"), Row::Key(0), Row::Key(1), Row::Key(2), Row::Key(3), Row::Key(4), Row::Key(5), Row::Key(6), Row::Key(7), Row::Key(8), Row::Key(9), Row::Key(10), Row::Key(11), Row::Key(12), Row::Key(13), Row::Key(14), Row::Key(15), Row::Key(16), Row::Key(17), Row::Key(18),
     Row::Reset,
 ];
 /// Name, and what it does, by id.
-const WORDS: [(&str, &str); 17] = [
+const WORDS: [(&str, &str); 18] = [
     ("Volume", "Everything you hear."),
     ("Music", "What plays under the dark."),
     ("Captions", "Writes out the sounds that matter, and where they came from."),
@@ -42,12 +43,13 @@ const WORDS: [(&str, &str); 17] = [
     ("Running is a switch", "Press once to run, again to walk. Off means hold."),
     ("Touch controls", "Shows the stick and buttons even with keys or a pad to hand."),
     ("Field of view", "How much you see at once. Wider makes far things smaller."),
-    ("Head bob", "The view rocks with each step."),
+    ("Head bob", "The view rocks with each step, leans as you sidestep and widens as you run."),
     ("Look speed", "How fast the view turns, by mouse, stick or finger."),
     ("Look upside down", "Up looks down, and down looks up."),
     ("Reduced motion", "Pictures fade instead of pouring. What is spilt, and the bar below, hold still."),
     ("Blow marks", "The crosshair tells armour from flesh, and shows a limb giving way."),
     ("Wounds", "What a blow leaves behind. Light passes soon and never costs a life. Full lasts."),
+    ("Picture", "Automatic draws less when frames come late. Rules and light that warns stay the same."),
 ];
 
 /// Where a key ends, from the right: they stand in a column, but clear of the button beside them.
@@ -60,9 +62,11 @@ impl Ui {
         let busy = self.listen.is_some();
         self.take_key(ctx, s);
         let mut room = self.window(ctx, pen, 400., 330., "Options");
+        // A row is as tall as a finger needs; what stands in it keeps its own height, in the middle.
+        let (bh, row_h) = (self.thumb(ctx, ROW), self.thumb(ctx, ROW));
         let foot = room.foot(25.);
         let view = r(room.x, room.y, room.w - 6., room.h - 3.);
-        let height = |row: &Row| match row { Row::Head(_) => 20., Row::Reset => 28., _ => ROW };
+        let height = |row: &Row| match row { Row::Head(_) => 20., Row::Reset => bh + 11., _ => row_h };
         let full: f32 = ROWS.iter().map(height).sum::<f32>() + 4.;
         let off = self.scrolled(ctx, view, full);
         pen.clip = Some(view.moved(0., pen.dy));
@@ -72,11 +76,11 @@ impl Ui {
             let at = r(view.x, y, view.w, height(row));
             y += at.h;
             let shown = at.bottom() > view.y && at.y < view.bottom();
-            let right = r(at.x + (at.w * 0.52).round(), at.y, at.w - (at.w * 0.52).round() - 14., at.h);
+            let right = r(at.x + (at.w * 0.52).round(), at.y + ((at.h - ROW) / 2.).floor(), at.w - (at.w * 0.52).round() - 14., ROW);
             // Lights a row, writes its name, and says whether it was pressed or pushed.
             let begin = |ui: &mut Ui, pen: &mut Pen, id: Id, name: &str, slides: bool| {
                 let hit = if slides { ui.nav.slider(id, at, Some(view)) } else { ui.nav.item(id, at, Some(view)) };
-                if hit.on { pen.rect(at, [232, 176, 74, 34]); pen.rect(r(at.x, at.y, 2., at.h), GOLD); pen.icon(Icon::ArrowR, at.x + 5., at.y + 5.); }
+                if hit.on { pen.rect(at, [232, 176, 74, 34]); pen.rect(r(at.x, at.y, 2., at.h), GOLD); pen.icon(Icon::ArrowR, at.x + 5., right.y + 5.); }
                 if shown { pen.line(r(at.x + 14., at.y, right.x - at.x - 16., at.h), Al::Left, name, if hit.on { PALE } else { TEXT }, On::Shade); }
                 hit
             };
@@ -101,7 +105,7 @@ impl Ui {
                     let kx = (track.x + 1. + (track.w - 2.) * k).round();
                     pen.rect(r(kx - 2., track.y - 2., 5., 11.), INK);
                     pen.rect(r(kx - 1., track.y - 1., 3., 9.), if hit.on { PALE } else { TEXT });
-                    pen.line(r(right.right() - 26., right.y, 26., at.h), Al::Right, &match id { 10 => format!("{v:.0}"), 12 => format!("{v:.1}×"), _ => format!("{}%", n * 5) }, TEXT, On::Shade);
+                    pen.line(r(right.right() - 26., right.y, 26., right.h), Al::Right, &match id { 10 => format!("{v:.0}"), 12 => format!("{v:.1}×"), _ => format!("{}%", n * 5) }, TEXT, On::Shade);
                 }
                 Row::Switch(id) => {
                     let hit = begin(self, pen, id, WORDS[id as usize].0, true);
@@ -114,7 +118,7 @@ impl Ui {
                     pen.nine(Nine::Well, b, WHITE);
                     // The knob moves as well as lighting, and the word says it a third time.
                     pen.nine(if v { Nine::ButtonOn } else { Nine::Button }, r(if v { b.x + 13. } else { b.x + 1. }, b.y, 12., 11.), WHITE);
-                    pen.line(r(b.x - 30., right.y, 25., at.h), Al::Right, if v { "On" } else { "Off" }, if v { PALE } else { DIM }, On::Shade);
+                    pen.line(r(b.x - 30., right.y, 25., right.h), Al::Right, if v { "On" } else { "Off" }, if v { PALE } else { DIM }, On::Shade);
                 }
                 Row::Scale => {
                     let hit = begin(self, pen, 6, WORDS[6].0, true);
@@ -139,6 +143,18 @@ impl Ui {
                     if hit.on && to > 0 { pen.icon(Icon::ArrowL, right.right() - pen.width(word) - 18., right.y + 5.); }
                     if hit.on && to < 2 { pen.icon(Icon::ArrowR, right.right() - 5., right.y + 5.); }
                 }
+                Row::Quality => {
+                    let hit = begin(self, pen, 17, WORDS[17].0, true);
+                    let n = QUALITY.len() as u32;
+                    // Pressed, it goes round, so that a finger comes to all of them.
+                    if hit.go { s.quality = (s.quality + 1) % n; self.nav.sounds.push(1); }
+                    if hit.by != 0 { s.quality = (s.quality as i32 + hit.by).clamp(0, n as i32 - 1) as u32; self.nav.sounds.push(0); }
+                    if hit.on { about.push_str(WORDS[17].1); }
+                    if !shown { continue; }
+                    let name = QUALITY[s.quality.min(n - 1) as usize];
+                    pen.line(right, Al::Right, name, TEXT, On::Shade);
+                    if hit.on { let w = pen.width(name); pen.icon(if s.quality + 1 < n { Icon::ArrowR } else { Icon::ArrowL }, right.right() - w - 9., right.y + 5.); }
+                }
                 Row::Key(i) => {
                     let b = Bind::ALL[i];
                     let hit = begin(self, pen, KEYS + i as Id, b.name(), false);
@@ -148,15 +164,15 @@ impl Ui {
                     if !shown { continue; }
                     let p = pad_button(b);
                     let px = right.right() - pad_width(p);
-                    pad_glyph(pen, px, at.y + 3., p);
-                    if waiting { if ctx.time % 0.8 < 0.55 { pen.line(r(right.x, at.y, right.w - beside(p), at.h), Al::Right, "press a key", ORANGE, On::Shade); } continue; }
+                    pad_glyph(pen, px, right.y + 3., p);
+                    if waiting { if ctx.time % 0.8 < 0.55 { pen.line(r(right.x, right.y, right.w - beside(p), right.h), Al::Right, "press a key", ORANGE, On::Shade); } continue; }
                     let name = (ctx.key_name)(s.keys[i]);
                     let name = if name.is_empty() { "none" } else { &name };
                     let w = (pen.width(name) + 8.).max(13.);
-                    keycap(pen, right.right() - beside(p) - w, at.y + 2., name);
+                    keycap(pen, right.right() - beside(p) - w, right.y + 2., name);
                 }
                 Row::Reset => {
-                    let b = r((at.x + (at.w - 150.) / 2.).round(), at.y + 6., 150., 17.);
+                    let b = r((at.x + (at.w - 150.) / 2.).round(), at.y + 6., 150., bh);
                     // The shell knows its own key codes: zeroes ask it for the layout it shipped with.
                     if self.button(pen, RESET, b, "Put the keys back", true) { s.keys = [0; 19]; self.swapped = "Keys are as they came.".into(); }
                 }

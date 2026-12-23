@@ -56,7 +56,7 @@ test('a test file that others use, one that is gone and one that is no target co
 });
 
 test('words compile nothing, unless a crate reads them', () => {
-  assert.deepEqual(picks(['docs/ETHER.md', 'docs/a.png', 'README.md', 'crates/core/NOTES.md', 'docs/WORDS.md']), []);
+  assert.deepEqual(picks(['docs/ETHER.md', '.claude/skills/a/SKILL.md', '.agents/skills', 'docs/a.png', 'README.md', 'crates/core/NOTES.md', 'docs/WORDS.md']), []);
   const read = { ...place, reads: reads({ 'crates/ui/src/lib.rs': 'include_str!("../../../docs/ETHER.md")' }, list) };
   assert.ok(choose(['docs/ETHER.md'], read).steps.some((s) => s.name === 'tests, gem_ui gem_dungeon'));
 });
