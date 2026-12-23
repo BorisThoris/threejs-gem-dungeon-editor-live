@@ -40,7 +40,6 @@ fn lumps(seed: u32, x: f32, y: f32) -> f32 {
 pub fn is_tree(k: ThingKind) -> bool { matches!(k, ThingKind::Oak | ThingKind::Pine | ThingKind::Birch) }
 /// Everything that is a thing and grew.
 /// What stands by its own roots.
-pub(crate) fn grown(f: Figure) -> bool { gem_matter::green::is_tree(f) }
 pub fn is_wood(k: ThingKind) -> bool { is_tree(k) || matches!(k, ThingKind::Bush | ThingKind::Stump | ThingKind::Log) }
 
 impl Floor {
