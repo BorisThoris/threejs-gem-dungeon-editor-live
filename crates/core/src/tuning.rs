@@ -1218,12 +1218,23 @@ pub mod wonders {
     pub const STRAYS: usize = 6;
 }
 
+/// How often a night is one of these. The rest are quiet; so is any after one that was not. See `nights.rs`.
+pub mod nights {
+    pub const FALLING: f32 = 0.16;
+    pub const RED: f32 = 0.11;
+    pub const LIGHTS: f32 = 0.16;
+}
 /// The open sky and its weather. See `crate::sky`.
 pub mod sky {
     /// Seconds in a day, the hour the first one begins at, and for how long it stays fair.
     pub const DAY: f64 = 1200.;
     pub const FIRST_HOUR: f32 = 10.;
     pub const FAIR: f32 = 700.;
+    /// How the hours are spread over those seconds, from the first: day and evening go slowly, and a night is soon over.
+    pub const HOURS: [(f32, f32); 7] = [(0., FIRST_HOUR), (0.33, 16.5), (0.47, 18.), (0.6, 20.5), (0.8, 28.9), (0.9, 32.), (1., 24. + FIRST_HOUR)];
+    /// What share of a day a dive costs, besides the time it takes; the hour, just after sunrise, one comes up at who would come up at night twice running.
+    pub const DIVE: f64 = 0.12;
+    pub const EARLY: f32 = 6.1;
     /// Seconds from one weather to the next.
     pub const FRONT: f64 = 420.;
     /// Degrees: over a whole day, between noon and midnight each way, and between a warm week and a cold one.
