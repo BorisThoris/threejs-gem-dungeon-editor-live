@@ -87,7 +87,7 @@ impl World {
         let f = &self.floor;
         let way = safely(f);
         let mut all = vec![];
-        for y in 4..f.h - 4 { for x in 4..f.w - 4 { for side in 0..4 { if self.cage_fits(&way, (x, y), SIDES[side]) { all.push(((x, y), side)); } } } }
+        for y in 4..f.h - 4 { for x in 4..f.w - 4 { all.extend((0..4).filter(|side| self.cage_fits(&way, (x, y), SIDES[*side])).map(|side| ((x, y), side))); } }
         rng.shuffle(&mut all);
         let Some(p) = all.into_iter().take(TRIES).find_map(|(front, side)| Some(Place { front, side, pan: self.cage_pan_near(&way, front, SIDES[side], &mut rng)? })) else { return };
         let (x, y) = mid(p.front);
