@@ -95,37 +95,7 @@ fn mirrored(p: vec3f, way: vec3f, dots: f32) -> vec3f {
     // The air itself takes a little of everything with distance.
     let air = select(1.0 - exp(-away * 0.018), 0.0, g.sun.w > 0.5);
     var c = mix(lit, g.amb.rgb * 0.05, air);
-    // The lantern's beam hangs in the dust: a soft cone, streaked where the dust is thicker. It is dust near the lamp that shows:
-    // in a great room, with no wall to cut the beam short, all of it would stand there as a lit block, so the deeper the view the less of it.
     let way = normalize(ray(at.xy));
-    let cone = beam(way) * beam(way) * g.hand_color[0].a;
-    if (cone > 0.01) {
-        let end = min(away, 11.0);
-        var dust = 0.0;
-        for (var k = 0; k < 5; k++) {
-            let s = (f32(k) + bayer(px)) / 5.0;
-            let q = g.eye.xyz + way * end * s;
-            let thick = noise(q.xy * 0.9 + vec2f(q.z * 1.3 + g.eye.w * 0.11, g.eye.w * 0.07)) * noise(q.xy * 3.1 - vec2f(g.eye.w * 0.2, q.z * 2.7));
-            dust += thick * exp(-s * end * 0.5) * smoothstep(0.3, 1.5, s * end);
-        }
-        let glow = dust / 5.0 * end * mix(0.28, 0.05, smoothstep(3.0, 12.0, away)) * cone * g.hand_color[1].a;
-        c += vec3f(1.0, 0.6, 0.27) * (floor(glow * 200.0 + bayer(px)) / 200.0) * 0.4;
-    }
-    if (g.air.x > 0.0) {
-        // Smoke: what is behind it goes grey and then goes, in rolls that are as coarse as everything else.
-        let end = min(away, 14.0);
-        var thick = 0.0;
-        for (var k = 0; k < 6; k++) {
-            let q = g.eye.xyz + way * end * (f32(k) + bayer(px)) / 6.0;
-            let s = smoke_at(q);
-            if (s > 0.004) { thick += s * (0.35 + 1.3 * noise(q.xy * 1.3 + vec2f(q.z * 2.0 - g.air.y * 0.16, g.air.y * 0.11))); }
-        }
-        let much = 1.0 - exp(-thick * end / 6.0 * 0.75 * g.air.x);
-        let veil = floor(much * 10.0 + bayer(px)) / 10.0;
-        // It is seen by whatever light there is behind it and round it.
-        let light = min(textureLoad(t2, px, 0).rgb * g.out_.y, vec3f(1.2));
-        c = mix(c, g.amb.rgb * 0.25 + vec3f(0.007, 0.005, 0.004) + light * vec3f(0.066, 0.05, 0.038), min(veil, 0.88));
-    }
     if (g.sun.w > 0.5) { c = weather(c, px, p, n, way, away); }
     return vec4f(c / g.out_.y, 1.0);
 }

@@ -104,6 +104,12 @@ mod tests {
         let mut w = World::lab(5);
         let (a, b) = row(&w);
         assert_eq!(w.light_between(a, b), [1.; 3]);
+        // It hangs under the roof: a little of it is over the head of a light that goes low, and in the way of one that goes high.
+        let up = V(0., 0., w.floor.ceil[w.floor.idx(a.0, a.1)] - 0.2 - a.2);
+        w.smoke.thick.fill(0.02);
+        w.smoke.any = true;
+        assert_eq!(w.light_between(a - V(0., 0., 1.), b - V(0., 0., 1.)), [1.; 3]);
+        let (a, b) = (a + up, b + up);
         let mut last = 1.;
         for thick in [0.1, 0.4, 1.] {
             w.smoke.thick.fill(thick);
