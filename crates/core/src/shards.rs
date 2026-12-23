@@ -604,6 +604,7 @@ impl World {
         let l = &lost[k];
         let Some(s) = &l.shard else { return };
         let (how, mass, x, y, f) = (s.of.breaks(), s.mass, l.at.0, l.at.1, l.figure);
+        self.ground_landed(x, y, mass, speed);
         let loud = speed * (mass / LIGHT).sqrt();
         if loud > 1.4 {
             self.events.push(Event { kind: Ev::Chip, x: at.0, y: at.1, h: at.2.max(0.05), n: f as usize as f32, cells: (loud * 25.).min(260.) as u64, mob: None });

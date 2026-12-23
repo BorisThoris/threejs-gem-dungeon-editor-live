@@ -851,9 +851,9 @@ pub mod ground {
     pub const TRIES: usize = 24;
     /// Tiles from the way in.
     pub const FROM_START: f32 = 6.;
-    /// The weight it carries for good, as `World::weight_on` counts: a rat, not a person. Under just that much it lasts so
-    /// many seconds, under more it goes as many times faster, up to `MOST` times.
-    pub const BEARS: f32 = 500.;
+    /// How thick the slab is, in tiles: thin enough that it carries a rat for good, and not a person. Under just what it can
+    /// carry it lasts so many seconds, under more it goes as many times faster, up to `MOST` times.
+    pub const THICK: f32 = 0.13;
     pub const LASTS: f32 = 6.;
     pub const MOST: f32 = 6.;
     /// It is weighed once in so many steps. It shows cracks when so much of it is used up, and once all is, it warns for so many seconds.
@@ -864,6 +864,8 @@ pub mod ground {
     pub const BLOW: f32 = 0.12;
     pub const BLAST: f32 = 2.2;
     pub const PULLS: f32 = 0.3;
+    /// What comes down on it breaks it at once if its weight, times how fast it lands, is so many times what the slab carries.
+    pub const AT_ONCE: f32 = 6.;
     /// How deep the hole looks.
     pub const DEEP: f32 = 2.6;
     /// Hearts it costs, and seconds nothing else can hurt you.

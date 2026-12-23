@@ -13,7 +13,7 @@ use crate::nav;
 use crate::rng::Rng;
 use crate::state::*;
 use crate::tuning::{DT, FLOORS, building::ROOF_HEARD, ground::*, noise};
-use gem_matter::V;
+use gem_matter::{Stuff, V, bank::ALIGHT};
 
 pub const CRACKED: u8 = 1;
 pub const GOING: u8 = 2;
@@ -31,8 +31,8 @@ impl std::fmt::Debug for What {
     }
 }
 
-/// How much a slab carries for as long as one likes, in the unit of `World::weight_on`. The one place that says so.
-fn bears() -> f32 { BEARS }
+/// How much a slab carries for as long as one likes, in grains of stone, as `World::weight_on` counts: less where it burns.
+fn bears(hot: bool) -> f32 { Stuff::Stone.slab(THICK, 1., if hot { ALIGHT } else { 0 }, 0) }
 
 pub fn open(t: &Thing) -> bool { t.kind == ThingKind::Slab && t.state == HOLE }
 /// Nobody sets foot in a hole by walking. Sight goes over it, and so does what flies.
@@ -110,8 +110,9 @@ impl World {
                     if self.floor.things[i].t >= 1. + WARNS { self.ground_gives(i); if self.ground_takes(i) { return; } }
                 }
                 _ => if turn % EVERY == 0 {
-                    let w = self.weight_on(t.x.floor() as i32, t.y.floor() as i32);
-                    if w > bears() { self.ground_worn(i, EVERY as f32 * DT / LASTS * (w / bears()).min(MOST)); }
+                    let (tx, ty) = (t.x.floor() as i32, t.y.floor() as i32);
+                    let k = self.weight_on(tx, ty) / bears(self.fires.iter().any(|f| (f.x, f.y) == (tx, ty)));
+                    if k > 1. { self.ground_worn(i, EVERY as f32 * DT / LASTS * k.min(MOST)); }
                 }
             }
         }
@@ -136,6 +137,8 @@ impl World {
         let at = self.floor.idx(x, y);
         if let Some(i) = self.floor.things.iter().position(|t| t.kind == ThingKind::Slab && !t.gone && t.state < GOING && self.floor.idx(t.x, t.y) == at) { self.ground_worn(i, force); }
     }
+    /// Something of so much weight came down on it, as fast as that.
+    pub(crate) fn ground_landed(&mut self, x: f32, y: f32, weight: f32, speed: f32) { self.ground_struck(x, y, weight * (1. + speed) / bears(false) / AT_ONCE); }
     /// The same all round a place, and less further off.
     pub(crate) fn ground_blown(&mut self, x: f32, y: f32, r: f32) {
         for i in 0..self.floor.things.len() {
