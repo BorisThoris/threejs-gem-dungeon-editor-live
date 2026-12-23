@@ -15,7 +15,6 @@ use gem_core::inspect::Lens;
 use gem_core::map::DOOR_H;
 use gem_core::{Ev, Event, tuning::DT};
 use gem_matter::{Act, Figure, GRAIN, Part, Slot, Stuff, V, bank, plan, pose, yaw};
-use std::f32::consts::TAU;
 
 /// One grain for `grain.wgsl`.
 #[derive(Clone, Copy, Pod, Zeroable, Default)]

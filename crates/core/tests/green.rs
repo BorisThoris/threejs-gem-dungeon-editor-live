@@ -37,7 +37,7 @@ fn a_tree_takes_some_blows_and_then_falls_away_from_them_whole() {
     for (seed, blade) in [(1, true), (2, true), (3, false)] {
         let (mut w, i) = before_a_tree(seed);
         let (x, y) = (w.floor.things[i].x, w.floor.things[i].y);
-        w.player.weapon = if blade { Weapon::ALL[0] } else { Weapon::ALL.into_iter().find(|k| k.info().balls > 0).unwrap() };
+        w.player.weapon = if blade { Weapon::ALL[0] } else { *Weapon::ALL.iter().find(|k| k.info().balls > 0).unwrap() };
         w.player.charges = 99;
         let mut blows = 0;
         while w.floor.things[i].state == 0 && blows < 60 { w.step(&Input { attack: true, aim: Some(-std::f32::consts::FRAC_PI_2), ..Default::default() }); run(&mut w, 1.2, Input::default()); (w.player.x, w.player.y, w.player.face, w.player.charges) = (x, y + 1.2, -std::f32::consts::FRAC_PI_2, 99); blows += 1; }
