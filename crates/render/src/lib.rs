@@ -37,8 +37,8 @@ use gem_art::Atlas;
 use gem_core::inspect::Lens;
 use gem_core::map::{Biome, Floor, Options};
 use gem_core::{Event, View, World};
-use gem_ui::{Settings, Tex, UiFrame};
-use gpu::{Globals, Gpu, Targets, UiQuad};
+use gem_ui::{Screen, Settings, Tex, UiFrame};
+use gpu::{Globals, Gpu, Late, Targets, UiQuad};
 use grains::Grains;
 use hands::Hands;
 use level::Level;
@@ -66,7 +66,8 @@ pub struct Renderer {
     pub work: f32, /// And how long it is since the one before it, uncut; 0 where that is what `frame` is told.
     pub gap: f32,
     grass: grass::Grass, /// Whether this frame has a sky: then the picture is put together by the longer of the two.
-    under_sky: bool,
+    under_sky: bool, /// Whether it shows nothing of the floor, for that cannot be drawn yet (see `ahead`), and how long nothing was made.
+    bare: bool, breath: f32,
 }
 
 /// Window pixels to one of the game's. `hand` is how many of them make one pixel of a page on a screen held in the hand,
@@ -126,7 +127,7 @@ impl Renderer {
             gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, hand: 0., atlas, level: Level::default(), marks: Default::default(), haze: Default::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), pools: Pools::default(),
             ether, hands: Hands::default(), cam: Camera::default(), grade: look::grade(Biome::Stone), time: 0., title: None, on_title: false,
             bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., lens: Default::default(), grass: Default::default(),
-            step: 0, pace: Pace::new(STEPS.len() - 1), work: 0., gap: 0., under_sky: false,
+            step: 0, pace: Pace::new(STEPS.len() - 1), work: 0., gap: 0., under_sky: false, bare: false, breath: 0.,
         };
         r.offscreen();
         r
@@ -278,6 +279,7 @@ impl Renderer {
         self.gpu.send_instances(&self.bytes);
         if self.map_version != Some(ui.map.version) { self.map_version = Some(ui.map.version); self.gpu.send_map(ui.map.w, ui.map.h, &ui.map.rgba); }
 
+        self.bare = self.ahead(ui.screen, floor.is_land(), dt);
         let g = &self.grade;
         let [wind, fall, soak] = grass::weather(world, self.lens, settings.calm, settings.flashes);
         let up = floor.is_land().then(|| sky::day(world.map_or(10., |w| w.hour()), world.map_or(0.25, |w| w.sky.cloud)));
@@ -331,7 +333,27 @@ impl Renderer {
         Ok(())
     }
 
-    fn record(&mut self, window: &TextureView, at: [u64; 5], n: [u32; 5]) {
+    /// Makes the programs that not every floor is drawn with (`gpu::Late`) while nothing moves that could stumble: behind the dark card
+    /// between two floors, and while somebody chooses who goes, for every run begins above ground. One at a time, with a breath
+    /// between them and never in a pour. Whoever puts the card away before the last is made waits for the rest behind it.
+    /// Returns whether the card stands alone until then.
+    fn ahead(&mut self, screen: Screen, sky: bool, dt: f32) -> bool {
+        const BREATH: f32 = 0.1;
+        self.breath += dt;
+        let (sky, high) = match screen { Screen::Floor => (sky, !self.level.highs.is_empty()), Screen::Choose => (true, true), _ => return false };
+        let Some(next) = self.gpu.to_make(sky, high) else { return false };
+        if !self.ether.pouring() && self.breath > BREATH {
+            self.gpu.late(next);
+            self.breath = 0.;
+            // A long frame that says nothing about the card.
+            self.pace.rest();
+        }
+        screen == Screen::Floor && self.gpu.to_make(sky, high).is_some()
+    }
+
+    fn record(&mut self, window: &TextureView, at: [u64; 5], mut n: [u32; 5]) {
+        if self.bare { (n[1], n[2]) = (0, 0); }
+        let high = !self.level.highs.is_empty();
         let timed = self.gpu.clock.as_mut().is_some_and(|c| c.due());
         let (g, t) = (&self.gpu, &self.targets);
         let mut e = g.device.create_command_encoder(&CommandEncoderDescriptor::default());
@@ -366,13 +388,11 @@ impl Renderer {
             let mut p = e.begin_render_pass(&RenderPassDescriptor { label: Some("light"), color_attachments: &[clear(&t.light, black)], ..Default::default() });
             p.set_bind_group(0, &g.common, &[]);
             p.set_bind_group(1, &t.to_light, &[]);
-            p.set_pipeline(if self.level.highs.is_empty() { &g.pipes.light } else { &g.on_heights()[0] });
-            if n[1] > 0 { p.set_vertex_buffer(0, g.instances.slice(at[0]..at[1])); p.draw(0..6, 0..n[1]); draws += 1; }
+            if n[1] > 0 { p.set_pipeline(if high { g.late(Late::LightHigh) } else { &g.pipes.light }); p.set_vertex_buffer(0, g.instances.slice(at[0]..at[1])); p.draw(0..6, 0..n[1]); draws += 1; }
         }
         // Under a lens there is no air to see.
-        let through = if self.level.highs.is_empty() { &g.pipes.air.lamp } else { &g.on_heights()[2] };
-        let much = if self.lens == Lens::Off { air::much() } else { air::Much::Off };
-        if much != air::Much::Off { draws += air::gather(&mut e, g, t, through, g.instances.slice(at[0]..at[1]), n[1]); }
+        let much = if self.lens == Lens::Off && !self.bare { air::much() } else { air::Much::Off };
+        if much != air::Much::Off { draws += air::gather(&mut e, g, t, if high { g.late(Late::AirHigh) } else { &g.pipes.air.lamp }, g.instances.slice(at[0]..at[1]), n[1]); }
         {
             let mut p = e.begin_render_pass(&RenderPassDescriptor {
                 label: Some("scene"), color_attachments: &[clear(&t.scene, black)],
@@ -380,11 +400,13 @@ impl Renderer {
             });
             p.set_bind_group(0, &g.common, &[]);
             p.set_bind_group(1, &t.to_compose, &[]);
-            p.set_pipeline(if self.under_sky { g.compose_above() } else { &g.pipes.compose });
-            p.draw(0..3 * 2, 0..1);
-            draws += 1;
+            if !self.bare {
+                p.set_pipeline(if self.under_sky { g.late(Late::ComposeAbove) } else { &g.pipes.compose });
+                p.draw(0..3 * 2, 0..1);
+                draws += 1;
+            }
             if much != air::Much::Off { draws += air::lay(&mut p, g, t, much); }
-            if n[2] > 0 { p.set_pipeline(if self.level.highs.is_empty() { &g.pipes.fx } else { &g.on_heights()[1] }); p.set_vertex_buffer(0, g.instances.slice(at[1]..at[2])); p.draw(0..6, 0..n[2]); draws += 1; }
+            if n[2] > 0 { p.set_pipeline(if high { g.late(Late::FxHigh) } else { &g.pipes.fx }); p.set_vertex_buffer(0, g.instances.slice(at[1]..at[2])); p.draw(0..6, 0..n[2]); draws += 1; }
             draws += self.ether.in_world(&mut p);
             if n[3] > 0 { p.set_pipeline(&g.pipes.hand); p.set_vertex_buffer(0, g.instances.slice(at[2]..at[3])); p.draw(0..6, 0..n[3]); draws += 1; }
         }
@@ -450,6 +472,7 @@ impl Renderer {
 
 #[cfg(test)]
 mod tests {
+    use super::gpu::Late;
     use std::collections::HashMap;
 
     /// Phones by what their pages are wide, high and dense, lying down and standing: a line of 11 is at least 11 of the page's
@@ -530,10 +553,19 @@ mod tests {
         assert_eq!((written_out(once), written_out(twice)), (16, 32));
     }
 
+    /// What is made late is found by its place at the end of the list.
+    #[test]
+    fn what_is_made_late_is_last_in_the_list() {
+        let last: Vec<_> = crate::gpu::SHADERS[crate::gpu::SHADERS.len() - Late::ALL.len()..].iter().map(|s| s.0).collect();
+        assert_eq!(last, ["compose above", "light high", "fx high", "air high"]);
+        assert_eq!(Late::ALL.map(|k| k as usize), [0, 1, 2, 3]);
+        assert_eq!(Late::ALL.map(|k| k.wanted(true, false)), [true, false, false, false]);
+    }
+
     /// In the browser on Windows a program takes Direct3D the longer to make the more there is of it written out; how long its text is
     /// says little. Measured on 23 December 2026 on a 9950X3D with WebGL2: under 8 000 no more than 0.4 s, 30 000 about 2.5 s, 48 000 some 4 to 10 s
     /// and 61 000 up to 18 s, and nobody sees a picture before that. Whoever comes over the limit calls what is long from one
-    /// place instead of two, or gives it a shader of its own that is made when it is first wanted (`Gpu::compose_above`).
+    /// place instead of two, or gives it a shader of its own that is made when it is first wanted (`Gpu::late`).
     #[test]
     fn no_shader_takes_direct3d_long() {
         const LIMIT: usize = 10_000;
