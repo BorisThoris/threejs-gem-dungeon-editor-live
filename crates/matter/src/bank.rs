@@ -273,6 +273,7 @@ pub const fn grip(s: Stuff) -> f32 {
         Stuff::Stone | Stuff::Clinker | Stuff::Wood | Stuff::Bone | Stuff::Iron | Stuff::Gold | Stuff::Gem => 1.,
         Stuff::Cloth | Stuff::Flesh | Stuff::Ash | Stuff::Ember | Stuff::Creeper | Stuff::Fungus | Stuff::Leaf => 1.,
         Stuff::Water | Stuff::Blood | Stuff::Bile | Stuff::Slag | Stuff::Ether => 1.,
+        Stuff::Venom | Stuff::Balm | Stuff::Damp | Stuff::Wilful | Stuff::Lode | Stuff::Void => 1.,
     }
 }
 /// Whether a foot slides on it.
