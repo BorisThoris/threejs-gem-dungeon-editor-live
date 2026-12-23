@@ -68,6 +68,11 @@ fn weather(c_in: vec3f, px: vec2i, p: vec3f, n: vec3f, way: vec3f, away: f32) ->
 /// What the weather leaves on open ground: snow by the cell, the ground dark and wet where it has gone, rime. `n` leans with the
 /// snow's own lie; `gloss` is how much of it shines, 0 to 1.
 struct Lies { rgb: vec3f, gloss: f32, lean: vec2f }
+/// How deep snow lies on a texel, with its torn edge: more torn when it is wet through, with holes in it and crumbs before it.
+fn heaped(q: vec2f, s: vec3f, up: f32) -> f32 {
+    let torn = (noise(q * 0.31) - 0.5) * (0.16 + 0.16 * s.y) + (hash(q) - 0.5) * (0.05 + 0.12 * s.y);
+    return s.x * mix(0.35, 1.0, up) + torn * smoothstep(0.0, 0.05, s.x) * (1.0 - smoothstep(0.25, 0.6, s.x));
+}
 fn lies(rgb: vec3f, p: vec3f, up: f32) -> Lies {
     var o = Lies(rgb, 0.0, vec2f(0.0));
     let c = cell_at(vec2i(floor(p.xy)));
@@ -79,16 +84,15 @@ fn lies(rgb: vec3f, p: vec3f, up: f32) -> Lies {
     // What holds water is dark and shines, and most where the snow has just gone.
     let damp = floor(clamp(max(g.soak.x, s.y) * up * (0.75 + 0.5 * noise(q * 0.21)), 0.0, 1.0) * 4.0 + 0.5) / 4.0;
     o.rgb = rgb * (1.0 - 0.45 * damp); o.gloss = 0.36 * damp;
-    // Its edge is torn, and more so when it is wet through: holes in it, crumbs before it.
-    let torn = (noise(q * 0.31) - 0.5) * (0.16 + 0.16 * s.y) + (hash(q) - 0.5) * (0.05 + 0.12 * s.y);
-    let deep = s.x * mix(0.35, 1.0, up) + torn * smoothstep(0.0, 0.05, s.x) * (1.0 - smoothstep(0.25, 0.6, s.x));
+    let deep = heaped(q, s, up);
+    // The next texel towards the eye: where snow ends there, one sees its side; where it begins behind bare ground, the ground is in its shade.
+    let on = q + round(normalize(g.eye.xy - p.xy + vec2f(1e-4, 0.0)));
     if (deep > 0.07) {
         let ice = to_linear(textureLoad(ground, vec2i(ICE * 3, i32(CELLS) * MAP), 0).rgb);
         let glaze = smoothstep(0.7, 0.95, s.z);
         // Loose, it is ice full of air, and throws nearly everything back. Water and feet drive the air out.
         var c = mix(vec3f(0.83, 0.87, 0.92), mix(ice, vec3f(0.42, 0.47, 0.54), 0.5), clamp(0.2 * s.y + 0.15 * s.z + 0.6 * glaze, 0.0, 1.0));
-        // A finger deep it lets nothing of the ground through.
-        c = mix(o.rgb, c, smoothstep(0.05, 0.1, deep));
+        if (up > 0.5 && heaped(on, snow_in((on + 0.5) / 16.0), up) <= 0.07) { c *= vec3f(0.62, 0.68, 0.78); }
         o.rgb = c * (0.95 + 0.07 * noise(q * 0.2) - 0.07 * s.z * step(0.7, hash(q + 5.0)));
         // Loose or wet it does not shine: what gets in comes out again somewhere near. Only a crust does.
         o.gloss = 0.07 * s.y + 0.7 * glaze;
@@ -96,8 +100,8 @@ fn lies(rgb: vec3f, p: vec3f, up: f32) -> Lies {
         o.lean = vec2f(snow_in(at - vec2f(e, 0.0)).x - snow_in(at + vec2f(e, 0.0)).x, snow_in(at - vec2f(0.0, e)).x - snow_in(at + vec2f(0.0, e)).x) * mix(1.8, 0.9, smoothstep(0.1, 0.3, deep));
         return o;
     }
-    // It has some thickness, so the ground right beside it lies in its shade.
-    if (deep > 0.02) { o.rgb *= 0.62; }
+    let behind = 2.0 * q - on;
+    if (up > 0.5 && s.x > 0.0 && heaped(behind, snow_in((behind + 0.5) / 16.0), up) > 0.07) { o.rgb *= 0.6; }
     let rime = g.soak.z * (1.0 - hearth(at)) * up * step(0.35, hash(q + 3.0) * 0.6 + 0.6 * noise(q * 0.13)) * 0.3;
     o.rgb = mix(o.rgb, vec3f(0.50, 0.58, 0.68), rime);
     return o;
