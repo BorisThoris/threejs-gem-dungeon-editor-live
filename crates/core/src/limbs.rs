@@ -4,7 +4,7 @@
 //!
 //! It is one anatomy with `wounds`: `World::limb_hit` says which limb a blow finds, and both go by it.
 
-use crate::craft::{edge_rgb, named};
+use crate::craft::{Job, Work, edge_rgb, named};
 use crate::ether::{Body, Cut, Skin};
 use crate::state::*;
 use crate::tuning::DT;
@@ -60,6 +60,8 @@ impl Limbs {
         let hush = self.all().filter_map(|(_, l)| Some(l.stuff.row().grows?.hush * l.share())).fold(0., f32::max);
         (1. + CLANKS * (self.weighs() / (TAKES as f32 * (Stuff::Iron.weighs() - Stuff::Flesh.weighs()))).max(0.)) * (1. - hush)
     }
+    /// Whether poison finds anything in the player's veins to go round with: what mixes with water does it, as in anybody.
+    pub fn quick(&self) -> bool { let s = self.bleeds(); !crate::poison::sickens(s) && meet(s, Stuff::Water).is_some_and(|m| m.0 == Meet::Foul) }
     /// What runs out of the player where they are open.
     pub fn bleeds(&self) -> Stuff { self.of(Place::Blood).map_or(Stuff::Blood, |l| l.stuff) }
     /// Changes whenever what it looks like does.
@@ -288,6 +290,14 @@ impl World {
             // Not a word of it to whoever has next to nothing of the stuff.
             (has >= n.min(TAKES / 4)).then_some((s, n, ether, has >= n && p.ether >= ether as f32))
         })
+    }
+    /// What the table lists for the player's own body: at the forge a mould, and at any fire the hand that can be held in it.
+    pub(crate) fn limb_jobs(&self, coals: bool) -> Vec<Job> {
+        let fire = coals || self.target().is_some_and(|(t, _)| self.is_forge(t));
+        let mut jobs = vec![];
+        if fire && !coals && let Some((s, n, ether, ok)) = self.moulds() { jobs.push(Job { work: Work::Mould(s), can: if ok { Ok(()) } else { Err(format!("That takes {n} grains of {} and {ether} ether.", s.row().name)) } }); }
+        if fire && self.limb_heats().is_some() { jobs.push(Job { work: Work::Heat, can: Ok(()) }); }
+        jobs
     }
     pub(crate) fn offers_mould(&self) -> Option<(String, bool)> {
         let (s, n, ether, ok) = self.moulds()?;

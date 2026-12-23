@@ -19,10 +19,10 @@ pub struct Slab { /// Its place in `floor.things`, once it is laid.
     pub thing: Option<usize>, pub heaps: [Option<Heap>; 3], said: bool }
 
 /// Where in a body a stuff could live, by what it is: what runs is blood, what grows is a skin, and what takes an edge is as good
-/// as bone. Nowhere for what burns by itself, or would not last there.
+/// as bone. Nowhere for what burns by itself, or would not last there: flesh sickens of poison and uses up balm.
 pub fn lives(s: Stuff) -> &'static [Place] {
     let r = s.row();
-    if s == Stuff::Flesh || s == Stuff::Blood || sears(s) || r.warmth.melts.is_some() { &[] }
+    if s == Stuff::Flesh || s == Stuff::Blood || sears(s) || crate::poison::sickens(s) || crate::poison::mends(s) || r.warmth.melts.is_some() { &[] }
     else if runs(s) > 0. { &[Place::Blood] }
     else if r.grows.is_some() { &[Place::Skin] }
     else if s.hone().is_some() { &[Place::Hands, Place::Legs, Place::Skin] }

@@ -24,7 +24,8 @@ pub struct Node { pub cx: i32, pub cy: i32, pub kind: RoomKind, pub lane: Lane, 
 pub struct Link { pub a: usize, pub b: usize, pub hidden: bool, /// Pleasant to have; dropped when no passage fits.
     pub spare: bool }
 
-pub struct Mission { pub nodes: Vec<Node>, pub links: Vec<Link>, pub exit: usize, pub house: House, pub wings: Vec<Wing>, cols: i32, rows: i32 }
+pub struct Mission { pub nodes: Vec<Node>, pub links: Vec<Link>, pub exit: usize, pub house: House, pub wings: Vec<Wing>, /// The great room, if this is anybody's house.
+    pub heart: Option<usize>, cols: i32, rows: i32 }
 
 const DIRS: [(i32, i32); 4] = [(1, 0), (0, 1), (-1, 0), (0, -1)];
 type Cell = (i32, i32);
@@ -42,7 +43,7 @@ pub fn distances(links: &[Vec<usize>], from: usize) -> Vec<i32> {
 impl Mission {
     pub fn draft(depth: u32, opts: Options, rng: &mut Rng) -> Option<Mission> {
         let (cols, rows) = match depth { 1 => (4, 4), 2 => (5, 4), _ => (5, 5) };
-        let mut m = Mission { nodes: vec![], links: vec![], exit: 0, house: House::Delve, wings: vec![], cols, rows };
+        let mut m = Mission { nodes: vec![], links: vec![], exit: 0, house: House::Delve, wings: vec![], heart: None, cols, rows };
         let plan = rng.int(0, 9);
         match plan {
             // Two ways: one ring, the stair across from the way in.
@@ -108,6 +109,8 @@ impl Mission {
         m.cast(depth, opts, rng)?;
         m.measure();
         m.settle(depth, rng);
+        super::house::raise(&mut m, rng);
+        super::house::undermine(&mut m, rng);
         Some(m)
     }
 

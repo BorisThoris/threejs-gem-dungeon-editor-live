@@ -104,6 +104,22 @@ pub fn sporecap(m: &mut Model, act: Act, t: f32) {
     for i in 0..5 { let a = i as f32 * TAU / 5. + 0.4; m.put(mt(BONE, -0.9), ball(0.05, 0.05, 0.035), polar(a, 0.20, 0.025)); m.limb(mt(BONE, -1.), polar(a, 0.07, 0.03), polar(a, 0.20, 0.02), 0.03, 0.02); }
 }
 
+/// Fired clay with a window of horn in it, stopped with wax: what it holds is no secret.
+pub fn jar(m: &mut Model, f: Figure) {
+    let (ramp, stuff) = match f { Figure::JarVenom => (VIOLET, Stuff::Venom), Figure::JarBalm => (RED, Stuff::Balm), _ => (BLACK, Stuff::Void) };
+    let clay = mt(STONE, 0.7).pat(|p| if (p.2 * 9.).fract() < 0.2 { -0.8 } else { 0. });
+    m.put(clay, ball(0.20, 0.20, 0.19), v(0., 0., 0.20)).join(0.04, clay.up(0.3), Shape::Cone(0.13, 0.10, 0.06), v(0., 0., 0.40)).join(0., clay.up(0.8), Shape::Ring(0.11, 0.022), v(0., 0., 0.45));
+    m.put(mt(GOLD, -0.6), Shape::Cyl(0.095, 0.03, 0.01), v(0., 0., 0.47));
+    let seen = mt(ramp, 1.).spec(3.).glow(if stuff == Stuff::Void { 0. } else { 0.3 }).of(stuff);
+    for i in 0..3 { let a = i as f32 * TAU / 3. + FRAC_PI_2; m.put(seen, ball(0.075, 0.075, 0.10), polar(a, 0.145, 0.20)); }
+}
+/// What it has drawn to itself over the years is still on it.
+pub fn lodestone(m: &mut Model) {
+    let stone = mt(BLACK, 1.2).spec(0.5).of(Stuff::Lode);
+    m.put(stone, Shape::Rock(v(0.30, 0.26, 0.30), 3), v(0., 0., 0.26)).join(0.08, stone.up(0.4), Shape::Rock(v(0.21, 0.19, 0.36), 7), v(0.03, 0., 0.66)).join(0.05, stone.up(0.8), Shape::Rock(v(0.13, 0.12, 0.18), 11), v(0.05, 0.02, 1.02));
+    for i in 0..14u32 { let (a, z) = (i as f32 * 2.4, 0.2 + 0.055 * i as f32); let r = 0.27 - 0.012 * i as f32; m.limb(PLATE.up(0.6), polar(a, r, z), polar(a + 0.12, r + 0.10, z + 0.03), 0.016, 0.010); }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

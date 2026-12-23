@@ -1,4 +1,4 @@
-//! What a blow, the cold, a fire or a poison leaves on the player besides the heart it took. Everything that would hurt the
+//! What a blow, the cold or a fire leaves on the player besides the heart it took. (Poison is `poison.rs`'s.) Everything that would hurt the
 //! player goes through `struck` or `ails`, so there is one place that says how much of it bites, and one setting for it: the
 //! dungeon does the same thing to everybody, and only the player's side of it is ever softened.
 
@@ -13,11 +13,10 @@ use gem_matter::{Stuff, chills};
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
 pub enum Ail { Bleed, Chill, Burn, /// The arm that holds the weapon is shaken.
-    Arm, Leg, /// Given and taken away by whatever carries it: see `World::ails`.
-    Poison }
-impl Ail { pub const ALL: [Ail; 6] = [Ail::Bleed, Ail::Chill, Ail::Burn, Ail::Arm, Ail::Leg, Ail::Poison];
+    Arm, Leg }
+impl Ail { pub const ALL: [Ail; 5] = [Ail::Bleed, Ail::Chill, Ail::Burn, Ail::Arm, Ail::Leg];
     /// Two words for it.
-    pub fn name(self) -> &'static str { ["Bleeding", "Chilled", "Burnt", "Shaken arm", "Bad leg", "Poisoned"][self as usize] }
+    pub fn name(self) -> &'static str { ["Bleeding", "Chilled", "Burnt", "Shaken arm", "Bad leg"][self as usize] }
 }
 
 /// How much of it the player is to feel. It changes nothing for anybody else.
@@ -79,12 +78,10 @@ impl Wounds {
     pub fn soreness(&self) -> f32 { 1. + SORE * self.of(Ail::Burn) }
     /// How far off its line a shaken arm has the weapon.
     pub fn waver(&self, time: f32) -> f32 { WAVERS * self.of(Ail::Arm) * (time * 4.3).sin() }
-    /// The share of their reach at which pieces still come to the player.
-    pub fn grasp(&self) -> f32 { 1. - DIMS * self.of(Ail::Poison) }
 
     pub(crate) fn whole(&self) -> bool { self.much.iter().all(|n| *n == 0.) }
     /// All of it that decides anything, for a sum over the run.
-    pub(crate) fn told_by(&self) -> [f32; Ail::ALL.len() + 1] { let [a, b, c, d, e, f] = self.much; [a, b, c, d, e, f, self.bled] }
+    pub(crate) fn told_by(&self) -> [f32; Ail::ALL.len() + 1] { let [a, b, c, d, e] = self.much; [a, b, c, d, e, self.bled] }
     pub(crate) fn audit(&self) -> Result<(), String> { if self.much.iter().all(|n| (0. ..=1.).contains(n)) && (0. ..=BLEEDS_OUT).contains(&self.bled) { Ok(()) } else { Err(format!("wounds of {:?}, bled {}", self.much, self.bled)) } }
     pub(crate) fn to_text(self) -> String { format!("wounds={}", self.much.iter().chain([&self.bled]).map(f32::to_string).collect::<Vec<_>>().join(",")) }
     /// All of it or, if any of it is nonsense, none.
@@ -116,7 +113,7 @@ impl World {
         if q > w.told[k] { w.told[k] = q; self.wound_said(Ev::Wound, a, now); } else { w.told[k] = w.told[k].min(q + 1); }
     }
     /// Something is the matter with the player from now on, or more so: `much` is a share of as bad as it gets. This is the way
-    /// in for whatever poisons, chills or burns; what comes of it is decided here. Whoever does it a little in every step can:
+    /// in for whatever chills or burns; what comes of it is decided here. Whoever does it a little in every step can:
     /// nothing wears off while it is still being added to.
     pub(crate) fn ails(&mut self, a: Ail, much: f32) {
         let k = self.bitten();
@@ -228,6 +225,8 @@ impl World {
         if w.shows(Ail::Bleed) && self.blade_sears() && p.weapon.info().balls == 0 { return Some((Treatment::Sear, Prompt { text: "Sear the wound shut with the hot blade".into(), x: p.x, y: p.y, ok: true })); }
         None
     }
+    /// Whether coals are for shutting a wound first: after mending, before everything else that is done at them.
+    pub(crate) fn sears_here(&self) -> bool { self.forge().is_none() && self.player.wounds.shows(Ail::Bleed) }
     /// Loose cloth at the player's feet, that is not alight.
     fn rags(&self) -> impl Iterator<Item = usize> + '_ {
         let (x, y) = (self.player.x, self.player.y);

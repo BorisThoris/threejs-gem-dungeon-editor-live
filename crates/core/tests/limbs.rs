@@ -89,6 +89,47 @@ fn the_mould_takes_what_it_says_and_gives_an_arm() {
     // What cracks, burns or runs is not cast.
     assert!(w.floor.things[i].on && casts(Stuff::Iron) && ![Stuff::Wood, Stuff::Stone, Stuff::Ice, Stuff::Bone, Stuff::Gem].into_iter().any(casts));
 }
+/// With an edge to be had as well there is something to choose, and what is chosen there goes on the tape.
+#[test]
+fn the_table_at_the_forge_lists_the_arm() {
+    use gem_core::craft::Work;
+    let can = |w: &World, k: Work| w.bench().and_then(|b| b.jobs.into_iter().find(|j| j.work == k)).map(|j| j.can.is_ok());
+    let mut w = alone();
+    let i = near(&mut w, ThingKind::Anvil, false);
+    give(&mut w, Stuff::Iron, TAKES);
+    give(&mut w, Stuff::Bone, 200);
+    step(&mut w, Input::default());
+    assert_eq!(can(&w, Work::Mould(Stuff::Iron)), None, "an anvil is no mould");
+    w.floor.things[i].gone = true;
+    near(&mut w, ThingKind::Forge, true);
+    step(&mut w, Input::default());
+    assert_eq!(can(&w, Work::Mould(Stuff::Iron)), Some(false), "there is no ether for it");
+    assert!(w.work_bench(Work::Mould(Stuff::Iron)).is_err() && arm(&w).is_none());
+    w.player.ether = 50.;
+    step(&mut w, Input::default());
+    assert!(w.bench_asks().is_some() && can(&w, Work::Heat).is_none(), "a hand of flesh is not held in there");
+    tape::Between::Mould(Stuff::Iron).on(&mut w);
+    assert_eq!(arm(&w), Some((Stuff::Iron, TAKES)));
+    w.lab_limb_is(Place::Hands, 0., 0.);
+    step(&mut w, Input::default());
+    tape::Between::Heat.on(&mut w);
+    assert!(w.player.limbs.of(Place::Hands).unwrap().sears());
+    w.audit().unwrap();
+}
+/// Poison goes round with the blood.
+#[test]
+fn poison_finds_nothing_in_veins_full_of_oil() {
+    let ill = |s: Option<Stuff>| {
+        let mut w = alone();
+        if let Some(s) = s { w.lab_limb(Place::Blood, s, 1.); }
+        let (x, y) = (w.player.x, w.player.y);
+        for _ in 0..200 { w.lab_pour(Stuff::Venom, x, y); }
+        stand(&mut w, 2.);
+        w.player.ill
+    };
+    assert!(ill(None) > 0.);
+    assert_eq!(ill(Some(Stuff::Oil)), 0.);
+}
 #[test]
 fn hot_iron_can_be_held_and_water_makes_it_brittle() {
     let mut w = alone();

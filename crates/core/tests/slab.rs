@@ -80,8 +80,8 @@ fn one_of_them_answers_what_is_carried_and_the_seed_says_the_rest() {
         kinds.extend(what);
     }
     assert!(kinds.len() >= 6, "{kinds:?}");
-    // What burns by itself, or melts in a warm hand, is never there.
-    assert!([Stuff::Ember, Stuff::Slag, Stuff::Ice, Stuff::Flesh, Stuff::Blood].into_iter().all(|s| lives(s).is_empty()));
+    // What burns by itself, or melts in a warm hand, is never there, nor what flesh sickens of or uses up.
+    assert!([Stuff::Ember, Stuff::Slag, Stuff::Ice, Stuff::Flesh, Stuff::Blood, Stuff::Venom, Stuff::Balm].into_iter().all(|s| lives(s).is_empty()));
     assert_eq!(meet(Stuff::Bile, Stuff::Iron), Some((Meet::Eat, true)));
 }
 #[test]
