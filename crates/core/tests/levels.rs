@@ -158,8 +158,7 @@ fn a_gap_of_one_is_walked_over_and_a_gap_of_two_is_not_quite_run() {
 fn a_flight_stands_in_the_great_halls_of_real_floors() {
     let (long, mut stood, mut halls) = ((STOREY / RISER) as i32 / gem_core::levels::STEPS_A_TILE as i32, 0, 0);
     for seed in 0..12 { for depth in 1..=FLOORS {
-        let mut w = World::new(seed, gem_core::data::Delver::ALL[0]);
-        if depth > 1 { w.enter(depth); }
+        let mut w = World::lab_on(Floor::generate(seed, depth, Default::default()));
         let f = &w.floor;
         let Some(room) = f.rooms.iter().filter(|r| r.kind == RoomKind::Normal).map(|r| (f.room_at.iter().filter(|k| **k == r.id as i16).count(), r.id)).max().filter(|r| r.0 > 130) else { continue };
         halls += 1;
