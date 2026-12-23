@@ -398,8 +398,8 @@ impl World {
                 let (eye, line, flat) = match cut { Cut::Ball { eye, dir } => (eye, dir, None), Cut::Blade { eye, normal } => (eye, V(push.0, push.1, 0.), Some(normal)), Cut::None => unreachable!() };
                 let off = |i: usize| { let d = less(at(i), eye); let k = dot(d, line); (match flat { Some(n) => dot(d, n).abs(), None => (dot(d, d) - k * k).max(0.).sqrt() }, dot(d, d)) };
                 // Where on so much of it an edge lands is where it is looked at, and not whatever of it is nearest.
-                let ahead = flat.filter(|_| big).map(|n| line - n * dot(line, n)).map(|v| v * (1. / v.len()));
-                let aside = |i: usize| ahead.map_or(0., |v| { let d = less(at(i), eye); let k = dot(d, v); 200. * (1. - k * k / dot(d, d)) });
+                let ahead = flat.filter(|_| big).map(|n| line * n.2 - V(0., 0., dot(line, n))).map(|v| v * (1. / v.len()));
+                let aside = |i: usize| ahead.map_or(0., |v| { let d = less(at(i), eye); let k = dot(d, v); 1000. * (1. - k * k / dot(d, d)) });
                 let Some(hit) = held.clone().min_by(|a, b| { let v = |i| { let (o, d) = off(i); (o - 0.05).max(0.) * 100. + d + aside(i) }; v(*a).total_cmp(&v(*b)) }) else { return false };
                 let hit = at(hit);
                 s.order.extend(held.map(|i| { let d = less(at(i), hit); let up = flat.map_or(0., |n| dot(d, n)); rank(dot(d, d) + 5. * up * up, i) }));

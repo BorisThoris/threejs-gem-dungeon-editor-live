@@ -370,6 +370,8 @@ pub mod crown {
     /// Slag that it throws after a blow with its breast open, in grains, and how many in a step.
     pub const SPILLS: f32 = 110.;
     pub const THROWS: usize = 4;
+    /// How far out the fire reaches that stands out of its open breast.
+    pub const BLAZES: f32 = 5.5;
     /// A blow is over after so long; with one arm a sweep takes that much longer to raise.
     pub const RECOVERS: f32 = 0.6;
     pub const ONE_ARM: f32 = 0.6;

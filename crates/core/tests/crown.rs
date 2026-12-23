@@ -35,23 +35,24 @@ fn how_it_goes() {
 fn aims(w: &World, i: &mut Input, order: &[Zone]) {
     let m = crown(w);
     let Some(z) = order.iter().find(|z| m.body.cover(**z) > 0.) else { return };
-    // A little in front of its middle, which is where it is struck.
+    // The side of it that is turned outward, where nothing else it wears is in the way.
     let at = w.lab_plate(m, *z);
+    let at = (at.0 + (at.0 - m.x) * 0.25, at.1 + (at.1 - m.y) * 0.25, at.2 + if *z == Zone::Heart { 0. } else { 0.12 });
     let (dx, dy) = (at.0 - w.player.x, at.1 - w.player.y);
     i.aim = Some(dy.atan2(dx));
     i.pitch = (at.2 - 1.25f32).atan2(dx.hypot(dy).max(0.4));
 }
-struct Went { won: bool, took: f32, lives: i32, off: Vec<Zone>, rams: u32, blows: u32 }
+struct Went { won: bool, took: f32, lives: i32, off: Vec<Zone>, rams: u32, blows: u32, hurts: Vec<String> }
 fn fight(seed: u32, cycle: u32, weapon: Weapon, order: &[Zone], mut also: impl FnMut(&mut World)) -> Went {
     let mut w = World::lab_crown(seed, cycle);
     if weapon != Weapon::Sword { w.player.weapon = weapon; w.player.weapons.push(weapon); }
-    let (mut bot, mut g) = (Bot::new(true), Went { won: false, took: 0., lives: 0, off: vec![], rams: 0, blows: 0 });
+    let (mut bot, mut g) = (Bot::new(true), Went { won: false, took: 0., lives: 0, off: vec![], rams: 0, blows: 0, hurts: vec![] });
     while w.phase != Phase::Won && w.phase != Phase::Lost && w.time < 240. {
         also(&mut w);
         let mut i = bot.play(&w);
         if w.boss.is_some() { aims(&w, &mut i, order); }
         w.step(&i);
-        for e in std::mem::take(&mut w.events) { match e.kind { Ev::CrownLoses => g.off.push(Zone::ALL[e.n as usize]), Ev::CrownReels if e.n == 0. => g.rams += 1, Ev::BossStrike => g.blows += 1, _ => {} } }
+        for e in std::mem::take(&mut w.events) { match e.kind { Ev::CrownLoses => g.off.push(Zone::ALL[e.n as usize]), Ev::CrownReels if e.n == 0. => g.rams += 1, Ev::BossStrike => g.blows += 1, Ev::Hurt => g.hurts.push(format!("{:.0}s {:.1},{:.1} from {:.1},{:.1} {:?}{}{}", w.time, w.player.x, w.player.y, e.x, e.y, w.boss.as_ref().map(|b| (b.crown.by, b.outer)), if w.arena.is_some() { " blazing" } else { "" }, if w.boss.as_ref().is_some_and(|b| b.crown.running()) { " running" } else { "" })), _ => {} } }
     }
     (g.won, g.took, g.lives) = (w.phase == Phase::Won, w.time, w.player.lives);
     g
@@ -64,7 +65,7 @@ fn the_orders() {
     use Zone::*;
     for (name, order) in [("plain", &[][..]), ("arms", &[ArmL, ArmR, Head, Heart]), ("fire", &[Heart, Head, ArmL, ArmR]), ("crown", &[Head, ArmR, ArmL, Heart])] {
         for weapon in [Weapon::Sword, Weapon::Axe] {
-            for seed in 0..6 { let g = fight(seed, 0, weapon, order, |_| {}); println!("{name} {weapon:?} {seed}: won {} in {:.0} lives {} rams {} blows {} off {:?}", g.won, g.took, g.lives, g.rams, g.blows, g.off); }
+            for seed in 0..6 { let g = fight(seed, 0, weapon, order, |_| {}); println!("{name} {weapon:?} {seed}: won {} in {:.0} lives {} rams {} blows {} off {:?} {:?}", g.won, g.took, g.lives, g.rams, g.blows, g.off, g.hurts); }
         }
     }
 }
@@ -282,22 +283,22 @@ fn a_save_at_its_door_loads() {
     assert!(on.boss.as_ref().unwrap().crown.fed > 0.9);
 }
 
+/// One blow of a sword, from close by and from further off, takes most from the plate it is meant for.
 #[test]
-#[ignore = "a measurement"]
-fn where_a_blow_lands() {
-    for z in [Zone::Head, Zone::ArmL, Zone::ArmR, Zone::Heart, Zone::Torso] {
-        for back in [1.2, 1.6, 2.0] {
+fn a_blow_lands_where_one_looks() {
+    for z in [Zone::Head, Zone::ArmL, Zone::ArmR, Zone::Heart] {
+        for back in [1.6, 2.] {
             let mut w = World::lab_crown(3, 0);
             wait(&mut w, 4., |_| {});
             stand(&mut w, 13.5, 12.5 + back);
-            w.mobs.iter_mut().for_each(|m| { m.face = 1.5708; m.set(Mode::Stagger); m.timer = 9.; });
+            for m in &mut w.mobs { m.face = 1.5708; m.set(Mode::Stagger); m.timer = 9.; }
             let mut i = Input { attack: true, ..Default::default() };
             aims(&w, &mut i, &[z]);
-            let at = w.lab_plate(crown(&w), z);
             for _ in 0..50 { w.step(&i); i.attack = false; }
             let p = gem_matter::plan(gem_matter::Figure::Crown);
-            let n = |z: Zone| crown(&w).body.skin.iter().zip(&p.slots).filter(|(k, s)| !k.held && s.over == z && s.worn).count();
-            println!("arms {z:?} from {back}: at {:.2} {:.2} {:.2} pitch {:.2} aim {:.2} face {:.2}: Head {} L {} R {} Heart {} Torso {}, not worn {}", at.0 - 13.5, at.1 - 12.5, at.2, i.pitch, i.aim.unwrap(), w.player.face, n(Zone::Head), n(Zone::ArmL), n(Zone::ArmR), n(Zone::Heart), n(Zone::Torso), crown(&w).body.skin.iter().zip(&p.slots).filter(|(k, s)| !k.held && !s.worn).count());
+            let off = |z: Zone| crown(&w).body.skin.iter().zip(&p.slots).filter(|(k, s)| !k.held && s.over == z && s.worn).count();
+            let all: usize = Zone::ALL.into_iter().map(off).sum();
+            assert!(off(z) > 60 && off(z) * 3 > all * 2, "{z:?} from {back}: {} of {all}", off(z));
         }
     }
 }

@@ -226,7 +226,7 @@ impl World {
         let want = m.stoked() && m.body.cover(Zone::Heart) <= 0. && !m.body.skin.is_empty();
         let time = self.time;
         match &mut self.arena {
-            None if want => { self.arena = Some(Arena { x: m.x, y: m.y, from: time + ARENA_WINDUP, until: f32::MAX, angle: m.face + PI / 2., arms: 2, inner: 1.2, outer: 11., room: self.player.room }); self.emit(Ev::ArenaStart, m.x, m.y, 1.); }
+            None if want => { self.arena = Some(Arena { x: m.x, y: m.y, from: time + ARENA_WINDUP, until: f32::MAX, angle: m.face + PI / 2., arms: 2, inner: 1.2, outer: BLAZES, room: self.player.room }); self.emit(Ev::ArenaStart, m.x, m.y, 1.); }
             Some(a) if want => (a.x, a.y) = (m.x, m.y),
             Some(a) if a.until == f32::MAX => { a.until = time; self.emit(Ev::ArenaEnd, m.x, m.y, 0.); }
             _ => {}
