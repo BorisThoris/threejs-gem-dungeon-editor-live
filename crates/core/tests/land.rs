@@ -61,25 +61,32 @@ fn a_run_is_begun_in_a_few_strides() {
     panic!("still above at {},{}: {:?}", w.player.x, w.player.y, w.prompt);
 }
 
-/// What anybody has from the first minute is enough: a blade, and patience.
+/// What anybody has from the first minute is enough: a blade, and patience. What breaks differs from seed to seed, and so does
+/// what is left lying in the gap.
 #[test]
 fn a_blade_opens_each_way_out() {
     let ways = [((48.5, 49.5), stones()[0], (45.5, 49.5)), ((60.5, 56.4), STACKED[0], (60.5, 59.5)), ((63.4, 52.5), STATUE, (66.5, 52.5))];
+    let mut stuck = vec![];
     for (from, at, beyond) in ways {
-        let mut w = above();
-        stand(&mut w, from, at);
-        let aim = Some(w.player.face);
-        let mut took = None;
-        for k in 0..60 * 60 {
-            w.step(&Input { attack: k % 10 == 0, aim, pitch: -0.25, ..Default::default() });
+        let mut took = vec![];
+        for seed in 1..=40 {
+            let mut w = World::above(seed, Delver::ALL[0]);
+            w.events.clear();
+            stand(&mut w, from, at);
+            let aim = Some(w.player.face);
             let i = w.floor.idx(at.0, at.1);
-            if w.floor.flags[i] & SOLID == 0 { took = Some(k as f32 * DT); break; }
+            let mut k = 0;
+            while w.floor.flags[i] & SOLID != 0 && k < 60 * 60 { w.step(&Input { attack: k % 10 == 0, aim, pitch: -0.25, ..Default::default() }); w.events.clear(); k += 1; }
+            if k == 60 * 60 { stuck.push(format!("seed {seed}: {at:?} holds")); continue; }
+            took.push(k as f32 * DT);
+            let off = |w: &World| (w.player.x - beyond.0).hypot(w.player.y - beyond.1);
+            for _ in 0..240 { w.step(&Input { mx: aim.unwrap().cos(), my: aim.unwrap().sin(), aim, ..Default::default() }); w.events.clear(); if off(&w) < 0.8 { break; } }
+            if off(&w) >= 1.5 { stuck.push(format!("seed {seed}: {at:?} is open, but stuck at {:.2},{:.2}", w.player.x, w.player.y)); }
         }
-        println!("{at:?} opens after {took:?} s");
-        assert!(took.is_some(), "{at:?} holds");
-        for _ in 0..240 { w.step(&Input { mx: aim.unwrap().cos(), my: aim.unwrap().sin(), aim, ..Default::default() }); if (w.player.x - beyond.0).hypot(w.player.y - beyond.1) < 0.8 { break; } }
-        assert!((w.player.x - beyond.0).hypot(w.player.y - beyond.1) < 1.5, "stuck at {},{}", w.player.x, w.player.y);
+        took.sort_by(f32::total_cmp);
+        println!("{at:?} opens after {:?} to {:?} s, on {} of 40 seeds", took.first(), took.last(), took.len());
     }
+    assert!(stuck.is_empty(), "{} of 120:\n{}", stuck.len(), stuck.join("\n"));
 }
 
 #[test]
