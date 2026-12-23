@@ -126,6 +126,7 @@ impl Reel {
 ///     roll NAME (films from here on) | rest (stops filming, for setting up; `roll` goes on with the same film)
 ///     hem SEED DEPTH Moss Bone (on a real floor from here on, before the broadest border of those two that it has)
 ///     move X Y to X Y P S (walks and turns there in S seconds, P the pitch) | panel [off] | lens Stuff|Zone|Heat|Bonds|Worn|Hangs|Carries|Wet|Owner|Off | shot NAME
+///     cost N (what a picture from here costs the card, over N readings)
 ///     page Paint|SetDown|Harm|Why|Bank|Scene|Cost [ROW TO] (the workbench, and one row of it turned to this; an underscore is a space) | do (what the page does, where you look) | back | stop | go (the lab's clock) | bring (the scene last kept, out of its line of text)
 ///     set calm|flashes|contrast|captions|marks|touch [off]
 fn lab(s: &mut Studio, dir: &str) {
@@ -225,6 +226,20 @@ fn lab(s: &mut Studio, dir: &str) {
             "back" => { s.game.tool(gem_ui::Tool::Back); secs = 0.02; }
             "stop" | "go" => { if s.game.held() != (w[0] == "stop") { s.game.tool(gem_ui::Tool::Hold); } secs = 0.02; }
             "ether" => { world.player.ether = 90.; world.player.charges = 0; }
+            // The card's clock is read only now and then, so it goes on until it has been read that often.
+            "cost" => {
+                let ms = |s: &Studio| s.gfx.info().split(", gpu ").nth(1).and_then(|t| t.split(' ').next()?.parse::<f32>().ok()).expect("a card that tells the time");
+                let (mut all, mut last) = (vec![], ms(s));
+                for _ in 0..n(1) as usize * 60 {
+                    s.play(1. / 60., Press::default(), Input::default());
+                    s.gfx.read_pixels();
+                    if ms(s) != last { last = ms(s); all.push(last); }
+                    if all.len() >= n(1) as usize { break; }
+                }
+                all.sort_by(f32::total_cmp);
+                assert!(!all.is_empty(), "the card told no time");
+                println!("cost: gpu median {:.3} ms, slowest tenth from {:.3} ms, of {} frames", all[all.len() / 2], all[all.len() * 9 / 10], all.len());
+            }
             "shot" => { s.play(1. / 60., Press::default(), input); s.save(&format!("{dir}/{}.png", w[1])); }
             _ => panic!("no such thing to do: {line:?}"),
         }

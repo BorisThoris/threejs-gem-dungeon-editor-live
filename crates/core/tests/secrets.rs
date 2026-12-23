@@ -398,13 +398,12 @@ fn what_is_in_the_ice_comes_out_of_it() {
             wait(&mut w, 40.);
             assert_eq!(w.secrets.frozen, [z], "it thawed by itself, seed {} depth {}", w.seed, w.depth);
         }
-        // Low, from beside it.
-        let from = (0..8).map(|k| (z.at.0 + (k as f32 * 0.785).cos(), z.at.1 + (k as f32 * 0.785).sin())).find(|p| w.floor.tile(p.0, p.1).open() && w.floor.flags[w.floor.idx(p.0, p.1)] & map::SOLID == 0).unwrap();
+        // Low, from beside it, and with no wall close behind it: a blade takes the wall there, however low it was aimed (`hew`).
+        let from = (0..8).map(|k| (z.at.0 + (k as f32 * 0.785).cos(), z.at.1 + (k as f32 * 0.785).sin())).find(|p| w.floor.tile(p.0, p.1).open() && w.floor.tile(z.at.0 * 1.7 - p.0 * 0.7, z.at.1 * 1.7 - p.1 * 0.7).open() && w.floor.flags[w.floor.idx(p.0, p.1)] & map::SOLID == 0).unwrap();
         w.mobs.clear();
         // Nothing else in the way of the blade.
         for t in w.floor.things.iter_mut().filter(|t| takes_blows(t.kind) && (t.x - z.at.0).hypot(t.y - z.at.1) < 3.) { t.gone = true; }
-        // One blow in twenty or so leaves a piece of it that still holds, so it is struck again as anybody would.
-        if n % 2 == 0 { for _ in 0..3 { if w.secrets.frozen.is_empty() { break; } put(&mut w, from.0, from.1, z.at); for k in 0..50 { w.player.lives = 9; let face = w.player.face; w.step(&Input { attack: k == 0, aim: Some(face), pitch: -0.85, ..Default::default() }); } } }
+        if n % 2 == 0 { put(&mut w, from.0, from.1, z.at); for k in 0..50 { w.player.lives = 9; let face = w.player.face; w.step(&Input { attack: k == 0, aim: Some(face), pitch: -0.85, ..Default::default() }); } }
         else { w.lab_bomb(z.at.0, z.at.1); wait(&mut w, 4.); }
         assert!(w.secrets.frozen.is_empty(), "still in it, {} after {n}, from {:?} at {:?} seed {} depth {}", w.floor.tile(from.0, from.1) as u8, from, z.at, w.seed, w.depth);
         assert!(w.floor.things.len() > things || w.floor.things.iter().any(|t| (t.x, t.y) == z.at), "nothing came of it");

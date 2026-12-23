@@ -132,7 +132,10 @@ mod tests {
         after(&mut w, 60.);
         assert_eq!(w.traces.at(Trace::Char, 9.4, 6.4), black);
         w.enter(2);
-        assert!(w.traces.cells.is_empty());
+        // None of it comes along. Somebody may have had a fire on the next floor long ago (see `secrets::tales`): that is there for whoever comes.
+        let mut fresh = World::lab(5);
+        fresh.enter(2);
+        assert!(w.traces.cells == fresh.traces.cells && w.traces.much == fresh.traces.much);
     }
 
     #[test]

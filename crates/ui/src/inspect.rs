@@ -30,11 +30,13 @@ impl Tool {
 }
 
 /// What the panel has to show, gathered by whoever runs the world.
+#[derive(Clone)]
 pub struct Panel { pub look: Option<Look>, /// What is in it, when it is a thing that holds something.
     pub inside: Option<&'static str>, pub lens: Lens, /// Milliseconds the rules and the interface take of a frame.
     pub work: f32, /// Only in the lab.
     pub bench: Option<Bench> }
 /// How the lab is set.
+#[derive(Clone)]
 pub struct Bench { pub held: bool, /// It goes at one part in this many of full speed.
     pub slow: u32, /// The page is in hand, and how many seconds can be gone back.
     pub hand: bool, pub back: f32, /// The page itself. One without rows or text shows what is looked at.
