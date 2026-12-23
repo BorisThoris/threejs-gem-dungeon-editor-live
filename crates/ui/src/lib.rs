@@ -22,6 +22,7 @@ mod menus;
 mod nav;
 mod options;
 mod portraits;
+mod reckoning;
 mod satchel;
 mod sheet;
 mod sights;
@@ -108,9 +109,13 @@ pub struct Settings {
     /// Reduced motion: pictures fade into each other instead of pouring, and nothing on the strip comes loose.
     pub calm: bool, /// The crosshair tells armour from flesh, and a limb that gives way.
     pub marks: bool,
+    /// Which of `QUALITY` the picture is drawn at.
+    pub quality: u32,
 }
+/// How finely the scene is drawn: left to the renderer, then its steps from the best to the cheapest.
+pub const QUALITY: [&str; 4] = ["Automatic", "Full", "Lighter", "Coarse"];
 impl Default for Settings {
-    fn default() -> Self { Settings { volume: 0.8, music: 0.6, shake: true, flashes: true, toggle_sprint: false, captions: false, high_contrast: false, ui_scale: 1, fullscreen: false, touch_controls: false, keys: [0; 19], fov: 90., sensitivity: 1., invert_y: false, bob: true, calm: false, marks: true } }
+    fn default() -> Self { Settings { volume: 0.8, music: 0.6, shake: true, flashes: true, toggle_sprint: false, captions: false, high_contrast: false, ui_scale: 1, fullscreen: false, touch_controls: false, keys: [0; 19], fov: 90., sensitivity: 1., invert_y: false, bob: true, calm: false, marks: true, quality: 0 } }
 }
 
 /// What the shell tells the interface each frame.
