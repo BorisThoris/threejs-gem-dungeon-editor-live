@@ -87,6 +87,8 @@ pub enum ThingKind {
     /// A gate in a wall with something held back behind it: `n` says what, see `store`. The rest is `support`: a post under a bad
     /// roof, a lamp on a rope, the cleat the rope is made fast to, and boards over a hole.
     Sluice, Post, Lamp, Cleat, Boards,
+    /// Somebody's, and shut: see `hoard`. `n`: which `crate::hoard::Case`.
+    Coffer,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Goods { #[default] None, /// The nth relic the shop offers.
@@ -136,7 +138,8 @@ pub struct Floor {
 pub fn is_solid(k: ThingKind) -> bool {
     use ThingKind::*;
     matches!(k, Chest | Brazier | Pillar | Barrel | Crate | Urn | Statue | Table | Stand | Shopkeeper | Font | Lectern | Plinth | Forge | Anvil | Tub | Cask | Cauldron | Sac
-        | Post)
+        | Post
+        | Coffer)
 }
 pub fn is_round(k: ThingKind) -> bool { matches!(k, ThingKind::Pillar | ThingKind::Statue | ThingKind::Barrel | ThingKind::Crate | ThingKind::Forge | ThingKind::Cask
     | ThingKind::Post) }
@@ -153,7 +156,8 @@ pub fn in_stone(k: ThingKind) -> bool { matches!(k, ThingKind::Pillar | ThingKin
 /// Has the roof on it, and brings it down.
 pub fn holds_roof(k: ThingKind) -> bool { matches!(k, ThingKind::Pillar | ThingKind::Post) }
 pub fn is_breakable(k: ThingKind) -> bool { matches!(k, ThingKind::Barrel | ThingKind::Crate | ThingKind::Urn | ThingKind::Table | ThingKind::Shelf | ThingKind::Tub | ThingKind::Cask | ThingKind::Sac | ThingKind::Sporecap
-    | ThingKind::Sluice | ThingKind::Cleat) }
+    | ThingKind::Sluice | ThingKind::Cleat
+    | ThingKind::Coffer) }
 /// Has a flame of its own to light a blade at, and to be knocked over.
 pub fn is_alight(t: &Thing) -> bool { t.kind == ThingKind::Torch || matches!(t.kind, ThingKind::Brazier | ThingKind::Cauldron) && t.on }
 

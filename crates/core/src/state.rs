@@ -133,6 +133,8 @@ pub struct World {
     pub toll: i32, pub prompt: Option<Prompt>,
     /// What is there to be found. See `crate::secrets`.
     pub secrets: crate::secrets::Secrets,
+    /// What stands about shut. See `crate::hoard`.
+    pub hoard: Vec<crate::hoard::Coffer>,
     /// The newest line of narration, and when it was said.
     pub notice: String, pub notice_at: f32,
     pub mapped: bool, pub lore: Lore,

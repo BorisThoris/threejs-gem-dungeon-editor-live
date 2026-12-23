@@ -80,7 +80,7 @@ impl World {
         };
         let mut w = World {
             seed, cycle: 0, delver, floor: Floor::generate(seed, 1, Options::default()), depth: 1, phase: Phase::Play, phase_t: 0., time: 0., dwell: 0.,
-            player, grains: vec![], fires: vec![], building: Default::default(), pools: Default::default(), props: vec![], lost: vec![], stores: vec![], met: 0, growth: Default::default(), mobs: vec![], lights: vec![], secrets: Default::default(), alarm: 0., heat: 0., warden_says: "", toll: 0, prompt: None, notice: String::new(), notice_at: -99.,
+            player, grains: vec![], fires: vec![], building: Default::default(), pools: Default::default(), props: vec![], lost: vec![], stores: vec![], met: 0, growth: Default::default(), mobs: vec![], lights: vec![], secrets: Default::default(), hoard: vec![], alarm: 0., heat: 0., warden_says: "", toll: 0, prompt: None, notice: String::new(), notice_at: -99.,
             mapped: false, lore: lore_for(seed), arena: None, boss: None, memory: None, stats: Stats::default(), ended_by: "", deeds: vec![], events: vec![], tread: Default::default(), traces: Default::default(), smoke: Default::default(), sim: Hidden::default(),
         };
         w.sim.lore_seed = seed;
@@ -153,6 +153,7 @@ impl World {
         self.appetite_people();
         self.being_settle();
         self.hide_secrets();
+        self.lay_hoard();
         self.support_settles();
         self.flow_stills();
         if !self.mobs.iter().any(|m| m.kind == MobKind::Warden) { self.player.ether = (self.player.ether + std::mem::take(&mut self.sim.stolen)).min(crate::tuning::ether::ETHER_MAX); }
@@ -606,10 +607,12 @@ impl World {
         let (x, y, room) = (t.x, t.y, t.room);
         let of = match t.kind { ThingKind::Barrel => gem_matter::Figure::Barrel, ThingKind::Crate => gem_matter::Figure::Crate, ThingKind::Table => gem_matter::Figure::Table, ThingKind::Shelf => gem_matter::Figure::Shelf, ThingKind::Tub => gem_matter::Figure::Tub, ThingKind::Cask => gem_matter::Figure::Cask, ThingKind::Sac => gem_matter::Figure::Sac, ThingKind::Sporecap => gem_matter::Figure::Sporecap, ThingKind::Lamp => gem_matter::Figure::Lamp, _ => crate::props::stance(t).map_or(gem_matter::Figure::Urn, |s| s.0) };
         let stores = matches!(t.kind, ThingKind::Barrel | ThingKind::Crate | ThingKind::Urn);
+        let coffer = t.kind == ThingKind::Coffer;
         if t.solid { self.solidify(x, y, false); }
         self.spill_out(i);
         self.events.push(Event { kind: Ev::Smash, x, y, cells: of as u64 + 1, ..Default::default() });
         self.noise(x, y, noise::SMASH, true);
+        if coffer { self.coffer_bursts(i, false); }
         if !stores { return; }
         let r = self.rng().unit();
         let depth = self.depth;
@@ -717,6 +720,7 @@ impl World {
             Plinth if !t.on => (format!("Lift the {} gems", t.n), true),
             Writing => ("Read the wall".into(), true),
             Sluice => return self.store_line(t),
+            Coffer => return self.coffer_line(t),
             Nest => if t.n > 0 { (format!("Take back {} stolen gem{}", t.n, if t.n > 1 { "s" } else { "" }), true) } else { return None },
             Rattle => ("Pick up the loose iron".into(), !full),
             Stairs => {
@@ -785,7 +789,7 @@ impl World {
         self.noise(x, y, noise::GEM, true);
         self.rouse(self.delver.info().gem_alarm);
     }
-    fn give(&mut self, item: Item) {
+    pub(crate) fn give(&mut self, item: Item) {
         let (x, y) = (self.player.x, self.player.y);
         if self.player.items.len() < self.player.slots { self.player.items.push(item); self.emit(Ev::ItemGet, x, y, item as usize as f32); }
         else {
@@ -802,6 +806,7 @@ impl World {
         let (x, y) = (t.x, t.y);
         match t.kind {
             Sluice => self.store_opens(i, false),
+            Coffer => self.coffer_use(i),
             Gem => {
                 self.floor.things[i].gone = true;
                 self.take_gems(1, x, y);
@@ -1263,7 +1268,9 @@ impl World {
             let t = &self.floor.things[i];
             let d = (t.x - x).hypot(t.y - y);
             if t.gone || d > BOMB_RADIUS { continue; }
-            if is_breakable(t.kind) || t.kind == ThingKind::Boards { self.smash(i); }
+            // Not through a wall: there is something to lose.
+            if t.kind == ThingKind::Coffer { if clear(&self.floor, x, y, t.x, t.y, false) { self.coffer_bursts(i, true); self.smash(i); } }
+            else if is_breakable(t.kind) || t.kind == ThingKind::Boards { self.smash(i); }
             else if holds_roof(t.kind) { if d < PILLAR_BLAST && clear(&self.floor, x, y, t.x, t.y, false) { self.give_way(i); } }
             else if in_stone(t.kind) { if d < PILLAR_BLAST && clear(&self.floor, x, y, t.x, t.y, false) { if t.kind == ThingKind::Ore { self.torn_out(i, crate::tuning::secrets::BOMB); } else { self.smash(i); } } }
             else if t.kind == ThingKind::Flag && t.state < 2 { let t = &mut self.floor.things[i]; (t.state, t.t, t.on) = (2, 0., true); }

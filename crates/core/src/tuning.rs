@@ -850,3 +850,22 @@ pub mod secrets {
     /// Whoever a room tells of stays in it, though they wake, while the player is further off than this and has not been in.
     pub const STAYS: f32 = 9.;
 }
+pub mod hoard {
+    /// By depth - 1: coffers on a floor at most; and how often one that would fit is there.
+    pub const MOST: [usize; 3] = [1, 2, 2];
+    pub const CHANCE: f32 = 0.7;
+    /// Gems in all of them on one floor, at most. The way down never counts on them.
+    pub const GEMS: usize = 1;
+    /// Places in a room that are tried; and grains to a tile that somebody lost on the way.
+    pub const TRIES: usize = 6;
+    pub const TRAIL: usize = 3;
+    /// As `wet::PROP_BITE`, for oak, iron and stone.
+    pub const BITE: [f32; 3] = [0.07, 0.05, 0.1];
+    /// What must be left of a lock for it to hold.
+    pub const LOCK_HOLDS: f32 = 0.45;
+    /// Bile beside one: enough to be at work, how much of it goes each time, the places it eats, and how often.
+    pub const EATS_AT: f32 = 0.3;
+    pub const EATS_USES: f32 = 0.03;
+    pub const EATS: usize = 6;
+    pub const EATS_EVERY: u32 = 12;
+}

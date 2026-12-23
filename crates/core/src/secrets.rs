@@ -344,17 +344,18 @@ impl World {
         let t = &self.floor.things[i];
         let (x, y) = (t.x, t.y);
         let Some((f, _)) = crate::props::stance(t) else { return };
-        let full = self.secrets.inside(i).is_some_and(|w| !matches!(w, What::Slip(_)));
+        let full = self.secrets.inside(i).is_some_and(|w| !matches!(w, What::Slip(_))) || self.coffer_full(i);
         self.events.push(Event { kind: Ev::Shift, x, y, h: 0.5, n: full as u8 as f32, cells: f as u64, mob: None });
+        self.coffer_knocked(i);
     }
     /// A shove that finds nobody tries what stands in front of the player.
     pub(crate) fn heaves(&mut self, reach: f32) {
         let (x, y, face) = (self.player.x, self.player.y, self.player.face);
         let far = |t: &Thing| (t.x - x).hypot(t.y - y);
-        let near = self.floor.things.iter().filter(|t| !t.gone && matches!(t.kind, ThingKind::Statue | ThingKind::Pillar | ThingKind::Crate | ThingKind::Barrel) && far(t) - 0.4 < reach.min(1.4) && crate::sim::angle_gap((t.y - y).atan2(t.x - x), face) < 0.7).min_by(|a, b| far(a).total_cmp(&far(b)));
+        let near = self.floor.things.iter().filter(|t| !t.gone && matches!(t.kind, ThingKind::Statue | ThingKind::Pillar | ThingKind::Crate | ThingKind::Barrel | ThingKind::Coffer) && far(t) - 0.4 < reach.min(1.4) && crate::sim::angle_gap((t.y - y).atan2(t.x - x), face) < 0.7).min_by(|a, b| far(a).total_cmp(&far(b)));
         if let Some(i) = near.map(|t| t.id) { self.jogs(i); self.noise(x, y, crate::tuning::noise::WALK, true); }
     }
-    fn leave(&mut self, what: What, x: f32, y: f32, room: usize) {
+    pub(crate) fn leave(&mut self, what: What, x: f32, y: f32, room: usize) {
         let (kind, n) = match what { What::Gem => (ThingKind::Gem, 0), What::Key => (ThingKind::Key, 0), What::Item(n) => (ThingKind::Drop, n), What::Charges(n) => (ThingKind::Charges, n), What::Slip(n) => (ThingKind::Slip, n as i32), What::Bones => return };
         self.floor.add_thing(kind, x, y, room).n = n;
     }

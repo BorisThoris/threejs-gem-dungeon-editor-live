@@ -25,6 +25,7 @@ mod space;
 pub mod trial;
 pub mod vermin;
 mod holds;
+mod cases;
 pub mod works;
 
 pub use anatomy::{Can, able, anatomy, chills, has, wields};
@@ -144,6 +145,8 @@ figures! {
 
     /// What grows in the walls: see `gem_core::secrets`.
     OreIron OreGold OreCrystal
+    /// What somebody shut something up in, of oak, iron and stone. The lid is up with `Open`.
+    Coffer Strongbox Tomb
 }
 impl Figure {
     /// The `n`th look after this one: `Figure::Bones0.look(2)`, `Figure::DoorTimber.look(biome)`.
@@ -200,6 +203,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         Forge | Anvil | Tub | Cask | Cauldron | Sac => works::build(m, f, act, t),
         OreIron | OreGold | OreCrystal => ores::build(m, f),
         Sluice | Post | Lamp | Cleat | Boards => holds::build(m, f, act, t),
+        Coffer | Strongbox | Tomb => cases::build(m, f, act, t),
         _ => props::build(m, f, act, t),
     }
 }

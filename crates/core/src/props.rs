@@ -36,6 +36,7 @@ impl Prop {
 pub fn stance(t: &Thing) -> Option<(Figure, f32)> {
     Some(match t.kind { ThingKind::Barrel => (Figure::Barrel, askew(t)), ThingKind::Crate => (Figure::Crate, askew(t)), ThingKind::Table => (Figure::Table, askew(t)), ThingKind::Shelf => (Figure::Shelf, t.face), ThingKind::Pillar => (Figure::Pillar, t.face), ThingKind::Tub => (Figure::Tub, askew(t)), ThingKind::Cask => (Figure::Cask, t.face), ThingKind::Sac => (Figure::Sac, askew(t)),
         ThingKind::Sluice => (Figure::Sluice, t.face), ThingKind::Post => (Figure::Post, askew(t)), ThingKind::Cleat => (Figure::Cleat, t.face), ThingKind::Boards => (Figure::Boards, t.face),
+        ThingKind::Coffer => (crate::hoard::Case::of(t).figure(), t.face),
         ThingKind::Statue => (Figure::Statue, t.face), ThingKind::Ore => (crate::secrets::Ore::of(t).figure(), t.face), ThingKind::Sporecap => (Figure::Sporecap, askew(t)), _ => return None })
 }
 fn height(slot: &gem_matter::Slot, parts: &[Part]) -> f32 { parts[slot.part as usize].put(slot.at).2 }
@@ -43,7 +44,8 @@ fn height(slot: &gem_matter::Slot, parts: &[Part]) -> f32 { parts[slot.part as u
 pub fn stand(t: &Thing, sunk: f32, parts: &mut Vec<Part>) -> Option<Figure> {
     let (f, face) = stance(t)?;
     let turn = yaw(face);
-    pose(f, Act::Idle, 0., parts);
+    // A lid that is up stays up.
+    if t.kind == ThingKind::Coffer && t.on { pose(f, Act::Open, 1., parts); } else { pose(f, Act::Idle, 0., parts); }
     for q in parts { *q = Part { at: turn.go(q.at) + V(t.x, t.y, -sunk), turn: turn.then(q.turn) }; }
     Some(f)
 }
@@ -74,7 +76,8 @@ impl World {
         let mut p = self.unprop(i);
         stand(&self.floor.things[i], p.sunk, &mut self.sim.pose);
         let all = p.body.skin.len() as f32;
-        let share = (damage as f32 * match kind { ThingKind::Pillar => crate::tuning::building::PILLAR_BITE, ThingKind::Statue => crate::tuning::secrets::STATUE_BITE, ThingKind::Ore => crate::tuning::secrets::SEAM_BITE[crate::secrets::Ore::of(&self.floor.things[i]) as usize], _ => PROP_BITE } * all / p.body.left.max(1) as f32).min(1.);
+        let share = (damage as f32 * match kind { ThingKind::Pillar => crate::tuning::building::PILLAR_BITE, ThingKind::Statue => crate::tuning::secrets::STATUE_BITE, ThingKind::Ore => crate::tuning::secrets::SEAM_BITE[crate::secrets::Ore::of(&self.floor.things[i]) as usize],
+            ThingKind::Coffer => crate::tuning::hoard::BITE[crate::hoard::Case::of(&self.floor.things[i]) as usize], _ => PROP_BITE } * all / p.body.left.max(1) as f32).min(1.);
         let blow = Blow { share, cut, push: (angle.cos(), angle.sin()), at: V(x, y, 0.4), iron: false, built: true, weight: 0, who: None };
         self.carve(f, &mut p.body, &blow, |_| false);
         p.settle(f, &self.sim.pose);
@@ -82,7 +85,7 @@ impl World {
         self.noise(x, y, crate::tuning::noise::HIT, true);
         let falls = p.fell();
         let ball = matches!(cut, Cut::Ball { .. });
-        if kind == ThingKind::Ore { self.dug(i, &p.body, ball); } else if self.secrets.inside(i).is_some() { self.jogs(i); }
+        if kind == ThingKind::Ore { self.dug(i, &p.body, ball); } else if self.secrets.inside(i).is_some() || self.coffer_full(i) { self.jogs(i); }
         self.props.push(p);
         if falls { match kind { k if holds_roof(k) => self.give_way(i), ThingKind::Ore => self.torn_out(i, if ball { crate::tuning::secrets::BALL } else { crate::tuning::secrets::BLADE }), _ => self.smash(i) } }
     }
@@ -99,6 +102,8 @@ impl World {
     fn scorch(&mut self, p: &mut Prop, x: f32, y: f32, turn: u32) {
         let (hot, secs) = (self.hot(x, y), PROP_BURNS as f32 * DT);
         if !hot && p.body.hot > 0 { p.body.douse(); }
+        // Hot iron that water comes to, as on anybody.
+        if p.body.warm > 0 && self.doused_at(x, y) { self.quench(&mut p.body, x, y, 0.4); }
         if !hot && p.body.warm == 0 { return; }
         let Some((f, _)) = stance(&self.floor.things[p.thing]) else { return };
         let plan = gem_matter::plan(f);
@@ -131,7 +136,7 @@ impl World {
         let mut ash = vec![];
         // Wood that stands in a fire burns from the feet up, and is a body from then on.
         for f in &self.fires { for (i, t) in self.floor.things.iter().enumerate() {
-            if f.heat <= 0.35 || t.gone || (t.x as i32, t.y as i32) != (f.x, f.y) || !crate::ether::takes_fire(t) || props.iter().any(|p| p.thing == i) { continue; }
+            if f.heat <= 0.35 || t.gone || (t.x as i32, t.y as i32) != (f.x, f.y) || !(crate::ether::takes_fire(t) || t.kind == ThingKind::Coffer) || props.iter().any(|p| p.thing == i) { continue; }
             if let Some((f, _)) = stance(t) { props.push(Prop::new(i, f, holds(t))); }
         } }
         for p in &mut props {

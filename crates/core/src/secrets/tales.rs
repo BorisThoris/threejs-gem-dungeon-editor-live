@@ -35,7 +35,7 @@ fn whim(i: usize) -> f32 { gem_matter::sdf::hash2(i as i32, 77, 5) }
 
 impl World {
     /// Bare floor of a room, away from its doors.
-    fn bare_floor(&self, room: usize) -> Vec<(f32, f32)> {
+    pub(crate) fn bare_floor(&self, room: usize) -> Vec<(f32, f32)> {
         let f = &self.floor;
         let r = &f.rooms[room];
         let mut out = vec![];
