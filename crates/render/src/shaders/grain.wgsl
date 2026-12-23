@@ -242,7 +242,7 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
     }
     let own_side = select(1.0, 1.18 / lean, thin) * grown * stem;
     // However few of them there are, one is no wider than this on the screen, but near.
-    let most = select(1e4, LEAF_WIDE * g.size.x / 640.0 * max(1.0, 7.0 / distance(p, g.eye.xyz)), thin && (flags & 4u) == 0u);
+    let most = select(1e4, LEAF_WIDE * g.size.x / 640.0 * max(1.0, 5.0 / distance(p, g.eye.xyz)), thin && (flags & 4u) == 0u);
     var o2 = square(i, p, n, own_side * bitcast<f32>(h3.x) * select(1.0, 1.65, core) * (1.0 + 0.25 * f32(s.z >> 29u)), rgb, glow, burn, gloss, f32(j), most, blade);
     // Under a lens a skin is what the lens says and nothing else.
     if (g.wet.x > 0.5 && h0.w != 0xffffffffu && (flags & 4u) == 0u) { o2.color.a = pack_marked(1.0, 0.0); }
