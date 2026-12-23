@@ -42,7 +42,8 @@ pub struct Hidden {
     pub frost_at: f32, /// The floor below, being drawn, and what it is drawn from.
     pub below: Below, pub beat: u32, pub sink: usize, pub pose: Vec<gem_matter::Part>, pub spare: [Vec<gem_matter::Part>; 2], pub cut: ether::Cutting,
     /// Pillars a blast has taken the foot from, and where it was: they go over one a step.
-    pub felled: Vec<(usize, (f32, f32))>,
+    pub felled: Vec<(usize, (f32, f32))>, /// The shape of what is left of things that were cut into, and how much that was.
+    pub stumps: Vec<(usize, u32, crate::shards::Slices)>,
     /// Who is alive, for those who act. The way to somewhere only one of them wants to go, and where that is.
     pub folk: Vec<crate::minds::Folk>, pub to_errand: Field, pub errand_key: (usize, u32),
     /// Spore caps that have not gone off, by thing. Cells with something of the dead in them, and what. Where what grows is
@@ -1272,8 +1273,14 @@ impl World {
             let d = (t.x - x).hypot(t.y - y);
             if t.gone || d > BOMB_RADIUS { continue; }
             if is_breakable(t.kind) || t.kind == ThingKind::Boards { self.falls_apart(i, Some((x, y))); self.smash(i); }
-            else if holds_roof(t.kind) { if d < PILLAR_BLAST && clear(&self.floor, x, y, t.x, t.y, false) { if !self.sim.felled.iter().any(|f| f.0 == i) { self.sim.felled.push((i, (x, y))); } self.give_way(i); } }
-            else if in_stone(t.kind) { if d < PILLAR_BLAST && clear(&self.floor, x, y, t.x, t.y, false) { if t.kind == ThingKind::Ore { self.torn_out(i, crate::tuning::secrets::BOMB); } else { self.falls_apart(i, Some((x, y))); self.smash(i); } } }
+            else if holds_roof(t.kind) || in_stone(t.kind) {
+                if d >= PILLAR_BLAST || !clear(&self.floor, x, y, t.x, t.y, false) { continue; }
+                if t.kind == ThingKind::Ore { self.torn_out(i, crate::tuning::secrets::BOMB); continue; }
+                let roof = holds_roof(t.kind);
+                self.blasted(i, (x, y));
+                // What nothing rests on is no longer that thing at once, and gives up what was in it.
+                if roof { self.give_way(i); } else { if self.sim.felled.last().is_some_and(|f| f.0 == i) { self.sim.felled.pop(); self.undermined(i, Some((x, y))); } self.leaves_stump(i); self.smash(i); }
+            }
             else if t.kind == ThingKind::Flag && t.state < 2 { let t = &mut self.floor.things[i]; (t.state, t.t, t.on) = (2, 0., true); }
             else if t.kind == ThingKind::Bomb && t.on && t.t > 0.12 { self.floor.things[i].t = 0.12; }
         }

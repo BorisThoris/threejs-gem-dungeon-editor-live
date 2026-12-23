@@ -54,7 +54,7 @@ fn a_pillar_comes_apart_where_it_is_cut() {
     let took = settles(&mut w, 12.);
     println!("down in {took:.1} s, {} pieces: {:?}", shards(&w).count(), shards(&w).map(|l| (l.body.left, (l.at.2 * 100.) as i32)).collect::<Vec<_>>());
     assert!(took < 9.);
-    assert!(shards(&w).filter(|l| l.body.left > 200).count() >= 3, "it broke where it landed");
+    assert!(shards(&w).count() >= 3 && shards(&w).all(|l| l.id != top.id && l.body.left < top.body.left), "it broke where it landed");
     assert!(held(&w) * 10 > had * 7, "and most of it is still there: {had} to {}", held(&w));
     sound(&w);
     w.audit().unwrap();

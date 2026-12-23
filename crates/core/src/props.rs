@@ -80,7 +80,7 @@ impl World {
         let fell = kind != ThingKind::Ore && { let face = yaw(stance(&self.floor.things[i]).expect("furniture").1); self.comes_apart(f, &mut p.body, face, V(angle.cos(), angle.sin(), 0.)) };
         (p.hole.0, p.hole.1) = (x - angle.cos() * 0.45, y - angle.sin() * 0.45);
         self.noise(x, y, crate::tuning::noise::HIT, true);
-        let falls = p.fell() || if kind == ThingKind::Ore { p.body.share(Zone::Heart) < 0.2 } else { fell && holds_roof(kind) };
+        let falls = p.fell() || if kind == ThingKind::Ore { p.body.share(Zone::Heart) < 0.2 } else { fell && !self.bears(f, &p.body) && self.building.rests.iter().any(|r| r.on == crate::support::On::Thing(i)) };
         let ball = matches!(cut, Cut::Ball { .. });
         if kind == ThingKind::Ore { self.dug(i, &p.body, ball); } else if self.secrets.inside(i).is_some() { self.jogs(i); }
         self.props.push(p);
