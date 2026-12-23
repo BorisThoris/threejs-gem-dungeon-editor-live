@@ -50,7 +50,7 @@ fn walk(f: &Floor, b: Biome, stairs: [(Option<Biome>, usize); 3]) -> Vec<u32> {
         // Nobody asks for what is not built here at all, but at a stair.
         let mut d = if own { 0 } else if f.rooms.iter().any(|r| r.biome == b) { FOREIGN } else { u32::MAX / 2 };
         d += ((1. - suits) * if own { BUILT_SO } else { UNFIT } as f32) as u32 + whim(salt, x, y) * RAGGED / 255;
-        if stairs.iter().any(|s| *s == (Some(b), i)) { d = STAIR; }
+        if stairs.contains(&(Some(b), i)) { d = STAIR; }
         far[i] = d;
         if d < u32::MAX / 2 { next.push(Reverse((d, i))); }
     }

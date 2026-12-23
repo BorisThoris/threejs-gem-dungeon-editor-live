@@ -41,7 +41,7 @@ impl Dresser<'_> {
     fn run(&mut self, opts: Options) -> Option<()> {
         let rooms = self.p.f.rooms.len();
         for r in 0..rooms { self.draw(r, opts)?; }
-        super::mingle::mingle(&mut self.p);
+        super::mingle::mingle(self.p);
         self.kindle();
         self.damp();
         for r in 0..rooms { self.wear(r); }
