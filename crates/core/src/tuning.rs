@@ -92,7 +92,11 @@ pub const BONE_CLAWS: f32 = 0.8;
 pub const BONE_WINDUP: f32 = 0.5;
 /// Slower than a sprint and faster than a walk: catching it means running.
 pub const THIEF_SPEED: f32 = 6.;
+/// When it comes, and once it has been out for so many seconds: just past a sprint, so running buys time and nothing else.
 pub const REAPER_SPEED: f32 = 6.5;
+pub const REAPER_LAST: f32 = 8.4;
+pub const REAPER_CLIMBS: f32 = 120.;
+pub fn reaper_speed(out: f32) -> f32 { REAPER_SPEED + (REAPER_LAST - REAPER_SPEED) * (out / REAPER_CLIMBS).clamp(0., 1.) }
 pub const REAPER_TOUCH: f32 = 0.9;
 pub const KEEPER_REACH: f32 = 2.2;
 pub const KEEPER_KNEEL: f32 = 9.;
@@ -851,7 +855,50 @@ pub mod beings {
     pub const EATS_EDGE: f32 = 2.5;
     pub const SPLITS_APART: f32 = 0.45;
 }
-
+/// Ground that gives way: see `crate::ground`.
+pub mod ground {}
+/// Traps as bodies: see `crate::traps`.
+pub mod traps {
+    /// The share of a trap a blow of 1 is measured by, before what its stuff costs; and the most any one blow takes.
+    pub const TRAP_BITE: f32 = 0.16;
+    pub const MOST: f32 = 0.95;
+    /// It is dead with fewer of its teeth than this, or less of its frame; and one that has no teeth, with less of its plate.
+    pub const TEETH: f32 = 0.35;
+    pub const FRAME: f32 = 0.4;
+    pub const PLATE: f32 = 0.68;
+    /// How far about a foot teeth count, and the share of them that must still be there to find it.
+    pub const FOOT: f32 = 0.28;
+    pub const FINDS: f32 = 0.4;
+    /// What must lie on it to hold it: grains, each as much as an edge pays for its stuff. One thing in one piece counts from
+    /// so much, for a dropped sword holds nothing down. And how deep the ice is, summed over its cells.
+    pub const WEIGHT: f32 = 220.;
+    pub const HEAVY: f32 = 2400.;
+    pub const ICE: f32 = 2.;
+    /// Seconds from the step to what comes of it: spikes, a false flag, a dart. How long spikes stay up, a flag's take between
+    /// two bites, and a dart plate until it is set again.
+    pub const SPIKES_ARM: f32 = 0.35;
+    pub const FLAG_ARMS: f32 = 0.5;
+    pub const DART_ARMS: f32 = 0.45;
+    pub const STAYS_UP: f32 = 1.;
+    pub const DART_SETS: f32 = 4.;
+    /// Beats from one bite of what eats it to the next, and grains to a bite.
+    pub const EATEN_EVERY: u32 = 12;
+    pub const EATS: usize = 6;
+    /// What a bomb beside it does, and what is left of that at the edge of the blast.
+    pub const BLOWN: f32 = 14.;
+    pub const EDGE_OF_IT: f32 = 0.3;
+    /// How far a dart flies, how high, and what it does to furniture.
+    pub const ROW: f32 = 12.;
+    pub const DART_H: f32 = 1.;
+    pub const DART_CHIPS: i32 = 1;
+}
+/// Alcoves behind bars: see `crate::cages`.
+pub mod cages {}
+/// What keeps a floor from ever being a dead end: see `crate::passage`.
+pub mod passage {
+    /// Alarm that goes down ahead of whoever owes, for every gem of it.
+    pub const OWED_ROUSES: f32 = 0.25;
+}
 
 /// What is there to be found by whoever looks. See `crate::secrets`.
 pub mod secrets {
