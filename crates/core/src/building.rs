@@ -261,13 +261,12 @@ impl World {
         self.noise(x, y, ROOF_HEARD, true);
         let under = |w: &World, bx: f32, by: f32| (bx - x).hypot(by - y) < ROOF_R && nav::clear(&w.floor, x, y, bx, by, false);
         if under(self, self.player.x, self.player.y) { self.hurt("a roof you brought down", x, y); }
-        if self.boss.as_ref().is_some_and(|b| under(self, b.x, b.y)) { self.hit_boss(ROOF_HURTS); }
         let mut mobs = std::mem::take(&mut self.mobs);
         for m in mobs.iter_mut().filter(|m| !m.gone && m.mode != Mode::Dead) {
             if !under(self, m.x, m.y) { continue; }
             // On the head, from above.
             let cut = Cut::Ball { eye: V(m.x, m.y, 2.5), dir: V(0., 0., -1.) };
-            if m.kind == MobKind::Warden { self.trap(m, false); } else if m.fightable() || m.kind == MobKind::Rat { self.wound(m, ROOF_HURTS, (m.y - y).atan2(m.x - x), 0.2, cut); }
+            if m.kind == MobKind::Warden { self.trap(m, false); } else if m.kind == MobKind::Crown { self.crown_buried(m); } else if m.fightable() || m.kind == MobKind::Rat { self.wound(m, ROOF_HURTS, (m.y - y).atan2(m.x - x), 0.2, cut); }
         }
         mobs.append(&mut self.mobs);
         self.mobs = mobs;

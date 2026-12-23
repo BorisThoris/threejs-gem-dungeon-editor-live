@@ -98,7 +98,6 @@ pub const SENTRY_PATIENCE: f32 = 0.9;
 /// It can only be hurt after a strike lands and before the next one is drawn.
 pub const BOSS_HP: i32 = 40;
 pub const BOSS_REWARD: i32 = 10;
-pub const BOSS_PERIOD: f32 = 4.;
 pub const BOSS_WARNING: f32 = 1.4;
 pub const BOSS_RADIUS: f32 = 3.6;
 pub const ARENA_WINDUP: f32 = 2.;
@@ -348,6 +347,66 @@ pub mod made {
     pub const BURSTS: f32 = 1.4;
 }
 
+
+/// The Crown Warden: see `crate::crown`.
+pub mod crown {
+    /// How far from its middle a blade finds it, how far anybody is kept from there, and how far out its feet go.
+    pub const GIRTH: f32 = 0.9;
+    pub const STANDS: f32 = 0.95;
+    pub const FOOT: f32 = 1.45;
+    /// Seconds from one blow to the next with its fire starved, and with it fed.
+    pub const SLOWEST: f32 = 4.4;
+    pub const QUICKEST: f32 = 3.4;
+    /// What it is fed by the forge, and by each brazier. Together they are 1.
+    pub const FROM_FORGE: f32 = 0.6;
+    pub const FROM_BRAZIER: f32 = 0.1;
+    /// How far up it the slag's heat goes.
+    pub const STOKED: f32 = 2.4;
+    pub const FADES: f32 = 0.64;
+    /// Grains that find their place again each time, and how many steps are between.
+    pub const MENDS: usize = 8;
+    pub const MENDS_EVERY: u32 = 12;
+    /// Steps in which slag goes a cell further, and how far from the middle of the forge it comes out.
+    pub const RUNS_EVERY: u32 = 6;
+    pub const MOUTH: f32 = 0.6;
+    /// Slag that it throws after a blow with its breast open, in grains, and how many in a step.
+    pub const SPILLS: f32 = 110.;
+    pub const THROWS: usize = 4;
+    /// How far out the fire reaches that stands out of its open breast.
+    pub const BLAZES: f32 = 5.5;
+    /// A blow is over after so long; with one arm a sweep takes that much longer to raise.
+    pub const RECOVERS: f32 = 0.6;
+    pub const ONE_ARM: f32 = 0.6;
+    /// Head down: how long it is drawn back for, how fast it goes and how far, how wide it is, and how near is a hit.
+    pub const RAM_TELL: f32 = 1.2;
+    pub const RAM_SPEED: f32 = 12.;
+    pub const RAM_GOES: f32 = 7.5;
+    pub const RAM_WIDE: f32 = 0.8;
+    pub const RAM_TOUCHES: f32 = 1.2;
+    /// How fast whoever it runs into goes aside.
+    pub const THROWN: f32 = 12.;
+    /// From how far off it does that to somebody, and how often to somebody nearer.
+    pub const RAM_FROM: f32 = 2.8;
+    pub const RAMS_NEAR: f32 = 0.35;
+    /// How fast it drags itself back.
+    pub const DRAGS: f32 = 1.4;
+    /// Seconds it reels for: after a plate, against a wall, and under a pillar, which is longer than a roof takes to come down.
+    pub const FLINCHES: f32 = 0.7;
+    pub const DAZED: f32 = 1.4;
+    pub const STUNNED: f32 = 2.8;
+    pub const WALL_MARRED: f32 = 9.;
+    /// How long there is to see it come down.
+    pub const FALLS: f32 = 2.6;
+    /// What a bomb and a roof do to it.
+    pub const BLASTED: i32 = 6;
+    pub const BURIED: i32 = 10;
+    /// Seconds after which a plate lies as it lies.
+    pub const TOPPLES: f32 = 4.;
+    /// No plate of its that lies flat has its middle higher up than this.
+    pub const LIES: f32 = 0.6;
+    /// Fewer grains than this are not a plate.
+    pub const WHOLE: usize = 200;
+}
 
 /// Finding things out.
 pub mod learn {

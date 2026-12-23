@@ -325,6 +325,10 @@ impl Floor {
         crate::delve::clad(&mut f);
         for (x, y) in [(8., 9.), (18., 9.), (8., 16.), (18., 16.)] { f.add_thing(ThingKind::Brazier, x + 0.5, y + 0.5, 0).on = true; }
         for x in [10., 13., 16.] { f.add_thing(ThingKind::Banner, x + 0.5, 6.02, 0); }
+        // What it lives on, what would quench it, and what holds up the roof: see `crown`.
+        f.add_thing(ThingKind::Forge, 13.5, 7.5, 0).on = true;
+        for (x, y) in [(14.6, 9.5), (10.9, 13.4), (16.1, 13.4)] { f.add_thing(ThingKind::Tub, x, y, 0); }
+        for (x, y) in [(10.5, 8.5), (16.5, 8.5), (10.5, 16.5), (16.5, 16.5)] { f.add_thing(ThingKind::Pillar, x, y, 0); }
         f
     }
 }

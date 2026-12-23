@@ -571,8 +571,12 @@ impl Scene {
     fn warnings(&mut self, s: &Shot, w: &World, out: &mut Grains) {
         let at = |x: f32, y: f32| s.level.ground_at(x, y);
         if let Some(b) = w.boss.as_ref().filter(|b| b.warning) {
+            let to = b.crown.to;
+            if b.crown.by == gem_core::minds::Move::Ram { let far = gem_core::tuning::crown::RAM_GOES + 1.; self.marks.push(ground(5, b.x, b.y, at(b.x, b.y) + 0.03, far, [to, 0.9, 0.9 + (far - 0.9) * (b.progress * 2.).min(1.), 1.1], [255, 40, 18], 1.4 + b.progress * 1.6, 1.)); }
+            else {
             let p = if b.outer { [b.radius, 13., b.progress, 0.] } else { [0., b.radius, b.progress, 0.] };
             self.marks.push(ground(2, b.x, b.y, at(b.x, b.y) + 0.03, p[1], p, [255, 40, 18], 1.4 + b.progress * 1.6, 1.));
+            }
         }
         // A roof about to come down: where, and how soon.
         for f in &w.building.falls {
@@ -588,6 +592,8 @@ impl Scene {
             let angle = a.angle + k as f32 * TAU / a.arms as f32;
             if s.time < a.from { self.marks.push(ground(5, a.x, a.y, g + 0.04, a.outer, [angle, a.inner, a.inner + (a.outer - a.inner) * wake, 0.42], [255, 80, 36], 0.9, 0.9)); continue; }
             self.marks.push(ground(4, a.x, a.y, g + 0.04, a.outer, [angle, 0.5, a.outer, a.inner], [255, 96, 40], 0.7, 0.5 * last));
+            // Out of the Crown it is fire, and that is the swarm's: see `ether`.
+            if w.boss.is_some() { continue; }
             let n = (a.outer - a.inner).ceil() as usize;
             for j in 0..n {
                 let r = a.inner + 0.5 + j as f32 * (a.outer - a.inner - 0.5) / n as f32;

@@ -256,6 +256,19 @@ impl Ether {
             let n = self.due(f.heat * 5., dt);
             if !now.calm { self.spray(n, [x, y, g + 0.3], 0.3, 1.2, 2.4, Kind::Spark, &FIRE, 1., (2.8, 4.6)); }
         }
+        // What stands out of the Crown's open breast.
+        if let Some(a) = w.arena.as_ref().filter(|a| w.boss.is_some() && w.time >= a.from) {
+            for k in 0..a.arms {
+                let (s, c) = (a.angle + k as f32 * std::f32::consts::TAU / a.arms as f32).sin_cos();
+                for _ in 0..self.due((a.outer - a.inner) * 420., dt) {
+                    let r = self.span(a.inner, a.outer);
+                    let (x, y, up) = (a.x + c * r, a.y + s * r, self.unit() * self.span(0.1, 1.1));
+                    if !w.floor.tile(x, y).open() { continue; }
+                    let ember = self.unit() < 0.05 && !now.calm;
+                    self.spray(1, [x, y, now.level.ground_at(x, y) + up], 0.1, 0.25, if ember { 2. } else { 0.4 }, if ember { Kind::Spark } else { Kind::Flame }, &FIRE, 1., (0.5, 1.1));
+                }
+            }
+        }
         for l in w.lights.iter().filter(|l| matches!(l.kind, LightKind::Torch | LightKind::Brazier) && near(l.x, l.y)) {
             let (rate, wide) = if l.kind == LightKind::Torch { (24., 0.035) } else { (55., 0.14) };
             let n = self.due(rate, dt);

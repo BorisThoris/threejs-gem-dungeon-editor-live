@@ -78,12 +78,13 @@ pub struct Prompt { pub text: String, pub x: f32, pub y: f32, /// False when it 
 #[derive(Clone, Debug)]
 pub struct Arena { pub x: f32, pub y: f32, pub from: f32, pub until: f32, pub angle: f32, pub arms: u32, pub inner: f32, pub outer: f32, pub room: i32 }
 
-/// Hurt only while `!warning && beat > 0`: after a strike lands, until the next is drawn.
+/// What there is to know of the Crown Warden. `hp`, `max`, `x` and `y` are the creature's, as of the last step: see `crown`.
 #[derive(Clone, Debug)]
 pub struct Boss { pub hp: i32, pub max: i32, pub x: f32, pub y: f32, pub beat: i32, /// The struck zone is lit and about to land.
     pub warning: bool, /// 0..1 through the warning.
     pub progress: f32, /// Outside `radius` is struck, rather than inside.
-    pub outer: bool, pub radius: f32 }
+    pub outer: bool, pub radius: f32,
+    pub crown: crate::crown::Crown }
 
 #[derive(Clone, Debug)]
 pub struct Memory { pub room: i32, /// Plate now flashing (its `n`), or -1.
@@ -233,6 +234,10 @@ pub enum Ev {
     Tread,
     /// Something that has not long to stand says so. n: its Stuff, and after the point how far gone it is.
     Groan,
+    /// The Crown has lost a plate. n: the `Zone` it lay over.
+    CrownLoses,
+    /// The Crown sets off with its head down (n: 0), or runs into something that does not give (1).
+    CrownReels,
     Notice,
 }
 
