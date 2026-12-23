@@ -11,7 +11,7 @@ use crate::map::*;
 use crate::nav;
 use crate::rng::Rng;
 use crate::state::*;
-use crate::tuning::{DT, building::PILLAR_BITE, ether::CRUMBS, shards::*, wet::PROP_BITE};
+use crate::tuning::{DT, ether::CRUMBS, shards::*};
 use gem_matter::breaks::Breaks;
 use gem_matter::{Figure, GRAIN, NONE, Part, Plan, R, Stuff, V, plan, yaw};
 
@@ -26,7 +26,8 @@ pub struct Shard {
     hinge: Option<Hinge>, /// It has a foot in the ground, and stays.
     pub rooted: bool, /// Seconds it has hardly moved; how often it has broken already; seconds somebody has leant on it.
     still: f32, worn: u8, leant: f32, /// It has hit somebody on this way down.
-    struck: bool, /// Those that broke off each other together lie in each other's way until they have come apart.
+    struck: bool, /// The player has set it going, and is not hurt by it.
+    yours: bool, /// Those that broke off each other together lie in each other's way until they have come apart.
     kin: u32, /// It is about to break, from here: so much is broken in a step and no more, and the rest waits its turn.
     due: Option<V>, pub of: Stuff,
 }
@@ -105,7 +106,7 @@ impl Shard {
         let mut far: Vec<V> = vec![];
         for (_, h) in hull { if far.iter().all(|o| (*o - h).len() > GRAIN * 1.5) { far.push(h); } }
         let base = parts.iter().map(|q| Part { at: frame.back(q.at - mid), turn: R(frame.back(q.turn.0), frame.back(q.turn.1), frame.back(q.turn.2)) }).collect();
-        Some((Shard { mass, base, turn: frame, ease: undone(R(m.0 * k, m.1 * k, m.2 * k)), hull: far, lo, hi, cuts: Slices { along, of }, reach: reach.sqrt(), hinge: None, rooted: false, still: 0., worn: 0, leant: 0., struck: false, kin: 0, due: None, of: b.mostly(f) }, mid))
+        Some((Shard { mass, base, turn: frame, ease: undone(R(m.0 * k, m.1 * k, m.2 * k)), hull: far, lo, hi, cuts: Slices { along, of }, reach: reach.sqrt(), hinge: None, rooted: false, still: 0., worn: 0, leant: 0., struck: false, yours: false, kin: 0, due: None, of: b.mostly(f) }, mid))
     }
     /// What a push of `j` at its edge does to how it turns.
     fn yields(&self, j: V) -> V { self.turn.go(self.ease.go(self.turn.back(j))) }
@@ -170,54 +171,105 @@ fn heaps(p: &Plan, of: &[usize]) -> Vec<Vec<usize>> {
     out.sort_by_key(|h| (std::cmp::Reverse(h.len()), h[0]));
     out
 }
-/// Where the weight of what stands is more than what is left under it can carry: how high, the middle of what is left there,
-/// how far that reaches, and which way the rest goes. However it was made to lean, that it could carry: only what leans further
-/// than that goes over, so that a crooked tree stands until somebody cuts it.
-fn weakest(p: &Plan, b: &Body, at: &[V]) -> Option<(f32, V, f32, V)> {
-    const ROW: f32 = GRAIN * 2.5;
-    type Row = (f32, V, V, f32);
-    let top = held(b).map(|i| at[i].2).fold(0., f32::max);
-    let rows = (top / ROW) as usize + 1;
-    // Of each row, as it was made and as it is: how many there are, where they are, how that spreads, and what they weigh.
-    let (mut made, mut row) = (vec![Row::default(); rows], vec![Row::default(); rows]);
-    // What has been taken off the top was on it once.
-    let (mut had, mut had_over) = (0., V::default());
-    let weighs = |i: usize| b.skin[i].stuff.weighs() * if p.slots[i].core { CORE_WEIGHS } else { 1. };
-    for i in 0..b.skin.len() {
-        let (q, k) = (at[i], (at[i].2 / ROW).max(0.) as usize);
-        let add = |r: &mut Row| *r = (r.0 + 1., r.1 + q, r.2 + V(q.0 * q.0, q.1 * q.1, 0.), r.3 + weighs(i));
-        if k >= rows { (had, had_over) = (had + weighs(i), had_over + q * weighs(i)); continue; }
-        add(&mut made[k]);
-        if b.skin[i].held { add(&mut row[k]); }
+/// Where what stands is nearest to going, and how near.
+#[derive(Clone, Copy, Debug)]
+pub struct Weak { /// How much of what it bears there is asked of it: over 1 it goes. How much of its narrowest place is left.
+    pub share: f32, pub left: f32, /// How high, the middle of what is left there, how far that reaches, and which way the rest goes.
+    neck: (f32, V, f32), to: V, /// How far all that is over it lies out from where the middle of that place was when it was whole, against how wide that was.
+    out: V }
+const ROW: f32 = GRAIN * 2.5;
+/// What a slice of a thing bears pressed and pulled, how many grains it has, where they are and how far spread, and what they weigh.
+#[derive(Clone, Copy, Default)]
+struct Slice { pressed: f32, pulled: f32, n: f32, mid: V, wide: V, weighs: f32, over: V }
+/// How much of what it bears is asked of each slice of a thing that stands on a floor, with places at `at`: `roof` times what
+/// it was made to have on its head, and a blow that would bend it so much. Its grains say all of it. What is over a slice
+/// presses on it, the more on one side the further that lies from its middle; and once it lies far enough out, or something
+/// knocks against it, the other side is pulled, and holds as its stuff does. What it was made to carry when it was whole that
+/// it carries: a crooked tree stands until somebody cuts it.
+fn strained(p: &Plan, b: &Body, at: &[V], roof: f32, knock: f32) -> (Vec<f32>, Weak) {
+    let (big, row) = ((p.grain / GRAIN).max(1.), row_of(p));
+    let top = at.iter().zip(&b.skin).filter(|q| q.1.held).map(|q| q.0.2).fold(0., f32::max);
+    let high = at.iter().map(|q| q.2).fold(top, f32::max);
+    let (mut made, mut is) = (vec![Slice::default(); (high / row) as usize + 1], vec![Slice::default(); (high / row) as usize + 1]);
+    for (i, s) in b.skin.iter().enumerate() {
+        let (q, k) = (at[i], if p.slots[i].core { CORE_WEIGHS } else { 1. });
+        let add = |r: &mut Slice, stuff: Stuff, (pressed, pulled): (f32, f32)| {
+            // Bigger grains carry by their face and weigh by all of them.
+            let (w, k2) = (stuff.weighs() * k * big.powi(3), k * big * big);
+            *r = Slice { pressed: r.pressed + pressed * k2, pulled: r.pulled + pulled * k2, n: r.n + k, mid: r.mid + q * k, wide: r.wide + V(q.0 * q.0, q.1 * q.1, 0.) * k, weighs: r.weighs + w, over: r.over + q * w };
+        };
+        let r = (q.2 / row).max(0.) as usize;
+        add(&mut made[r], p.slots[i].stuff, p.slots[i].stuff.holds(0, 0));
+        if s.held { add(&mut is[r], s.stuff, s.stuff.holds(s.heat, s.frail)); }
     }
-    // Where the middle of a row is, how far it reaches that way, how far off the weight over it is, and which way.
-    let leans = |r: &Row, over: V| {
-        let mid = r.1 * (1. / r.0);
-        let wide = V((r.2.0 / r.0 - mid.0 * mid.0).max(0.).sqrt(), (r.2.1 / r.0 - mid.1 * mid.1).max(0.).sqrt(), 0.);
-        let off = V(over.0 - mid.0, over.1 - mid.1, 0.);
-        let to = off.norm();
-        (mid, V(to.0 * wide.0, to.1 * wide.1, 0.).len().max(GRAIN * 0.5), off.len(), to)
-    };
-    let all: f32 = row.iter().map(|r| r.3).sum();
+    // It was made for what its narrowest place bears; its cap and its foot are not that.
+    let shaft = made.iter().zip(&is).enumerate().filter(|(k, (m, _))| *k > 0 && m.pressed > 0. && (*k as f32 + 1.) * row < top * 0.85);
+    let (narrow, left) = shaft.fold((f32::MAX, 1f32), |a, (_, (m, r))| (a.0.min(m.pressed), a.1.min(r.pressed / m.pressed)));
+    // The roof lies on the middle of its head, wherever that was.
+    let load = if narrow < f32::MAX { crate::tuning::frame::SAFE * narrow } else { 0. };
+    let head = { let (n, m) = at.iter().fold((0., V::default()), |a, q| (a.0 + 1., a.1 + *q)); m * (1. / f32::max(n, 1.)) };
+    let bore = asked(&made, row, load * roof.min(1.), head, 0.).0;
+    let (mut out, how) = asked(&is, row, load * roof, head, knock);
+    let mut worst = Weak { share: 0., left, neck: (0., V::default(), 0.), to: V::default(), out: V::default() };
+    let mut goes = 0;
+    for (k, s) in out.iter_mut().enumerate() {
+        *s /= (bore[k] * LEANS_ON).max(1.);
+        if *s > worst.share { (worst.share, worst.neck, worst.to, goes) = (*s, how[k].0, how[k].1, k); }
+    }
+    // A notch moves the middle of what is left, but not the weight over it.
+    if worst.share > 0. {
+        let (up, over) = is[goes + 1..].iter().fold((0., V::default()), |a, r| (a.0 + r.weighs, a.1 + r.over));
+        let m = made[goes];
+        let (mid, wide) = (m.mid * (1. / m.n), ((m.wide.0 + m.wide.1) / m.n - (m.mid * (1. / m.n)).0.powi(2) - (m.mid * (1. / m.n)).1.powi(2)).max(GRAIN * GRAIN).sqrt());
+        if up > 0. { let o = over * (1. / up) - mid; worst.out = V(o.0, o.1, 0.) * (1. / wide); }
+    }
+    (out, worst)
+}
+fn row_of(p: &Plan) -> f32 { ROW * (p.grain / GRAIN).max(1.) }
+/// Of every slice, from the top down: how much of what it bears is asked of it, where it would give, and which way.
+#[allow(clippy::type_complexity)]
+fn asked(rows: &[Slice], row: f32, load: f32, head: V, knock: f32) -> (Vec<f32>, Vec<((f32, V, f32), V)>) {
+    let all: f32 = rows.iter().map(|r| r.weighs.abs()).sum();
+    let (mut out, mut how) = (vec![0.; rows.len()], vec![((0., V::default(), 0.), V::default()); rows.len()]);
     let (mut up, mut over) = (0., V::default());
-    let mut worst: Option<(f32, usize, V, f32, V)> = None;
-    for k in (1..rows).rev() {
-        let (r, m) = (&row[k], &made[k]);
-        // Next to nothing on it: whatever holds that up will do.
-        if up > all * TRIFLE && r.0 > 0. {
-            let (mid, reach, off, to) = leans(r, over * (1. / up));
-            let limit = if had > 0. { let (_, reach, off, _) = leans(m, had_over * (1. / had)); LEANS_OUT.max(off / reach * LEANS_ON) } else { LEANS_OUT };
-            let bad = (off / reach / limit).max(NECK * m.0 / r.0);
-            if bad > 1. && worst.is_none_or(|w| bad > w.0) { worst = Some((bad, k, mid, reach, to)); }
+    for k in (0..rows.len()).rev() {
+        let r = rows[k];
+        if r.n == 0. { continue; }
+        // What stands on the floor is held by all of that, unless it pulls upwards; next to nothing over it is held by whatever there is.
+        if (k > 0 || up + r.weighs < 0.) && up.abs() > all * TRIFLE {
+            let mid = r.mid * (1. / r.n);
+            let wide = V((r.wide.0 / r.n - mid.0 * mid.0).max(0.).sqrt(), (r.wide.1 / r.n - mid.1 * mid.1).max(0.).sqrt(), 0.);
+            // Its own weight leans freely. The roof holds the head it lies on where it is, and bends it by half.
+            let (own, lies) = (over - mid * up, head - mid);
+            let off = V(own.0 + lies.0 * load * HELD, own.1 + lies.1 * load * HELD, 0.);
+            let to = off.norm();
+            let reach = V(to.0 * wide.0, to.1 * wide.1, 0.).len().max(GRAIN * 0.5);
+            let (n, bends) = (up + load, off.len() / reach);
+            // A knock takes whatever way it is thinnest.
+            let knocked = knock / (wide.0.min(wide.1).max(GRAIN * 0.5) / GRAIN);
+            out[k] = ((n + bends) / r.pressed).max((bends + knocked - n) / r.pulled).max(0.);
+            how[k] = (((k as f32 + 0.5) * row, mid, reach), to);
         }
-        if r.0 > 0. { over = over + r.1 * (r.3 / r.0); up += r.3; }
-        if m.0 > 0. { had_over = had_over + m.1 * (m.3 / m.0); had += m.3; }
+        over = over + r.over;
+        up += r.weighs;
     }
-    worst.map(|(_, k, mid, reach, to)| ((k as f32 + 0.5) * ROW, mid, reach, to))
+    (out, how)
+}
+/// The same for every grain of a figure as it stands: for a lens.
+pub fn strains(f: Figure, b: &Body, roof: f32) -> Vec<f32> {
+    let (p, mut parts) = (plan(f), vec![]);
+    gem_matter::pose(f, gem_matter::Act::Idle, 0., &mut parts);
+    let at: Vec<V> = (0..p.slots.len()).map(|i| spot(p, &parts, i)).collect();
+    if hangs(f) { return vec![0.; at.len()]; }
+    let rows = strained(p, b, &at, roof, 0.).0;
+    at.iter().map(|q| rows.get((q.2 / row_of(p)).max(0.) as usize).copied().unwrap_or(0.)).collect()
 }
 
+/// How many grains a point of harm takes out of a thing, before what they cost is counted. It is so much stuff whatever is struck, so of
+/// bigger grains it is fewer; and of what is small it is no more than a share.
+pub(crate) fn bites(f: Figure, all: f32) -> f32 { (BITE / (plan(f).grain / GRAIN).max(1.).powi(3)).min(BITE_MOST * all) }
 /// What is left of a body weighs so much, in grains of stone: the ones inside of what is solid stand for more than themselves.
-pub fn weight(f: Figure, b: &Body) -> f32 { let p = plan(f); held(b).map(|i| b.skin[i].stuff.weighs() * if p.slots[i].core { CORE_WEIGHS } else { 1. }).sum() }
+pub fn weight(f: Figure, b: &Body) -> f32 { let p = plan(f); big(p) * held(b).map(|i| b.skin[i].stuff.weighs() * if p.slots[i].core { CORE_WEIGHS } else { 1. }).sum::<f32>() }
 
 impl World {
     fn dice(&self, id: u32) -> Rng { Rng::named(self.seed ^ id.wrapping_mul(0x9e37_79b1), "shard") }
@@ -252,38 +304,82 @@ impl World {
         Some(self.lost.len() - 1)
     }
 
-    /// After a cut: what is no longer joined to the ground comes away from `b`, and so does what the rest cannot carry any
-    /// more. `sim.pose` has it as it stands. Says whether any of it that matters came down.
-    pub(crate) fn comes_apart(&mut self, f: Figure, b: &mut Body, frame: R, push: V) -> bool {
-        let p = plan(f);
+    /// What is not joined to any place of a body that `held_by` says is held comes away from it, in pieces. It lies as
+    /// `sim.pose` has it, part by part; `frame` is only which way a piece is measured.
+    pub(crate) fn comes_off(&mut self, f: Figure, b: &mut Body, frame: R, push: V, held_by: impl Fn(usize) -> bool) {
         let parts = std::mem::take(&mut self.sim.pose);
-        let at: Vec<V> = (0..p.slots.len()).map(|i| spot(p, &parts, i)).collect();
-        let had = b.left;
+        let all: Vec<usize> = held(b).collect();
+        for heap in heaps(plan(f), &all) { if !heap.iter().any(|i| held_by(*i)) { self.sent(f, b, &parts, frame, &heap, push, 0); } }
+        self.sim.pose = parts;
+    }
+    /// After a cut: what is no longer joined to the ground comes away from `b`, and so does what the rest cannot carry any
+    /// more. `sim.pose` has it as it stands. Says how it stands now.
+    /// `roof` is how many times what it was made to hold up it does, and `knock` how hard it was struck.
+    pub(crate) fn comes_apart(&mut self, f: Figure, b: &mut Body, frame: R, push: V, roof: f32, knock: f32) -> Weak {
+        let p = plan(f);
         // What stood on the ground when it was whole stands on it; what hangs on a wall, by whatever was nearest to that.
         let feet = &feet(f, p).0;
-        let all: Vec<usize> = held(b).collect();
-        let mut fell = 0;
-        for heap in heaps(p, &all) {
-            if heap.iter().any(|i| feet[*i]) { continue; }
-            fell += heap.len();
-            self.sent(f, b, &parts, frame, &heap, push, 0);
-        }
-        if !hangs(f) && let Some((h, mid, reach, to)) = weakest(p, b, &at) {
-            fell += self.topple(f, b, &parts, frame, (h, mid, reach), (to + push * 0.12).norm(), 0.);
+        self.comes_off(f, b, frame, push, |i| feet[i]);
+        let parts = std::mem::take(&mut self.sim.pose);
+        let at: Vec<V> = (0..p.slots.len()).map(|i| spot(p, &parts, i)).collect();
+        let mut weak = Weak { share: 0., left: 1., neck: (0., V::default(), 0.), to: V::default(), out: V::default() };
+        if !hangs(f) && b.left > 0 {
+            weak = strained(p, b, &at, roof, knock).1;
+            if weak.share > 1. {
+                let to = self.goes_over(&weak, push);
+                self.topple(f, b, &parts, frame, weak.neck, to, 0.);
+                // How the rest of it fares without that, and unstruck.
+                weak = Weak { left: 0.05, ..strained(p, b, &at, 0., 0.).1 };
+            } else { weak.share = strained(p, b, &at, roof, 0.).1.share; }
         }
         self.sim.pose = parts;
-        fell as f32 > had as f32 * 0.25
+        weak
     }
-    /// Whether what rests on a thing still has something under it: any of its top that is joined to its foot. What was not
-    /// joined any more has gone already.
-    pub(crate) fn bears(&self, f: Figure, b: &Body) -> bool { let (p, top) = (plan(f), plan(f).size.1 - GRAIN * 3.); held(b).any(|i| spot(p, &self.sim.pose, i).2 > top) }
-    /// A blast by a thing that stands: what is light goes to pieces, and what is heavy loses its foot on that side and goes over.
-    pub(crate) fn blasted(&mut self, i: usize, from: (f32, f32)) {
+    /// Which way a thing goes that breaks at its narrowest: with the blow, down the slope it stands on, and the way it leaned
+    /// before anybody touched it. The notch says little against those, and all there is to say if there was no blow.
+    fn goes_over(&self, w: &Weak, push: V) -> V {
+        let (x, y) = (w.neck.1.0, w.neck.1.1);
+        let g = |dx: f32, dy: f32| { let i = self.floor.idx(x + dx, y + dy); if self.floor.tiles[i] == Tile::Floor { self.floor.ground[i] } else { self.floor.ground_at(x, y) } };
+        let down = V(g(-1., 0.) - g(1., 0.), g(0., -1.) - g(0., 1.), 0.) * 0.5;
+        (V(push.0, push.1, 0.) * WITH_BLOW + down * DOWNHILL + w.out + w.to * BY_NOTCH).norm()
+    }
+    /// How it says it was cut, to the roof it holds if it does.
+    pub(crate) fn weakened(&mut self, i: usize, w: &Weak) { self.frame_cut(i, w.left, w.share); }
+    /// Whether it is still what it was: any of its far end is joined to what it stands on or hangs by, and so can carry
+    /// something, or keep it in. `sim.pose` has it as it stands.
+    pub(crate) fn stands_up(&self, f: Figure, b: &Body) -> bool {
+        let p = plan(f);
+        let (feet, how) = feet(f, p);
+        let far = far_end(f, p, *how);
+        let all: Vec<usize> = held(b).collect();
+        heaps(p, &all).iter().any(|h| h.iter().any(|i| feet[*i]) && h.iter().any(|i| far[*i]))
+    }
+    /// The same of a thing that something has worked at since it was last struck.
+    pub(crate) fn prop_fell(&mut self, i: usize) -> bool {
+        let Some(k) = self.props.iter().position(|p| p.thing == i) else { return false };
+        let sunk = self.props[k].sunk;
+        crate::props::stand(&self.floor.things[i], sunk, &mut self.sim.pose).is_some_and(|f| !self.stands_up(f, &self.props[k].body))
+    }
+    /// A blast by a thing that stands: what is light goes to pieces; what is heavy is struck as hard as that is near, and
+    /// goes over if its foot does not bear it. Says whether it did either.
+    pub(crate) fn blasted(&mut self, i: usize, from: (f32, f32)) -> bool {
+        let t = &self.floor.things[i];
+        let d = (t.x - from.0).hypot(t.y - from.1).max(0.5);
+        let roof = self.frame_on(i).unwrap_or(0.);
         let p = self.unprop(i);
-        let weighs: f32 = held(&p.body).map(|k| p.body.skin[k].stuff.weighs()).sum();
+        let Some((f, _)) = crate::props::stance(&self.floor.things[i]) else { self.props.push(p); return false };
+        let weighs = weight(f, &p.body);
+        let share = if weighs < STOUT || hangs(f) { f32::MAX } else {
+            let (pl, mut parts) = (plan(f), vec![]);
+            gem_matter::pose(f, gem_matter::Act::Idle, 0., &mut parts);
+            let at: Vec<V> = (0..pl.slots.len()).map(|k| spot(pl, &parts, k)).collect();
+            strained(pl, &p.body, &at, roof, BLAST_KNOCKS / (d * d)).1.share
+        };
         self.props.push(p);
+        if share <= 1. { return false; }
         if weighs < STOUT { self.falls_apart(i, Some(from)); }
         else if !self.sim.felled.iter().any(|f| f.0 == i) { self.sim.felled.push((i, from)); }
+        true
     }
     /// A piece on its way: straight off if it is light, over its own edge if there is something under it.
     #[allow(clippy::too_many_arguments)]
@@ -313,6 +409,8 @@ impl World {
         let mut n = 0;
         for (k, heap) in heaps(p, &of).into_iter().enumerate() {
             n += heap.len();
+            // What breaks all at once does not lean first.
+            if crate::groan::loudest(heap.iter().map(|i| b.skin[*i].stuff)).is_some_and(|s| s.breaks() == Breaks::Shatters) { self.shatters(f, b, parts, frame, &heap, neck.1, to, V(-to.1, to.0, 0.), 0); continue; }
             if k == 0 { self.topples(f, b, parts, frame, &heap, neck, to, v); } else { self.sent(f, b, parts, frame, &heap, to * 0.5, 0); }
         }
         n
@@ -323,9 +421,9 @@ impl World {
         let l = &mut self.lost[k];
         let at = V(mid.0 + to.0 * reach, mid.1 + to.1 * reach, h);
         let far = (l.at - at).len();
-        let (x, y, stuff) = (l.at.0, l.at.1, l.body.mostly(f));
+        let (x, y, stuff, mass) = (l.at.0, l.at.1, l.body.mostly(f), l.shard.as_ref().map_or(0., |s| s.mass));
         if let Some(s) = &mut l.shard { s.hinge = Some(Hinge { at, axis: V(-to.1, to.0, 0.), far, lean: 0., v: v.max(0.05) }); }
-        self.events.push(Event { kind: Ev::Groan, x, y, h, n: stuff as usize as f32 + 0.95, cells: 0, mob: None });
+        self.events.push(Event { kind: Ev::Groan, x, y, h, n: stuff as usize as f32 + 0.95, cells: mass as u64, mob: None });
     }
 
     /// What is left of a thing that is no longer that thing: it stays where it is, in the way as far as it is high.
@@ -342,12 +440,39 @@ impl World {
             if let Some(k) = self.cast(f, &mut b, &parts, yaw(face), &heap, V::default(), V::default(), 1) { let l = &mut self.lost[k]; l.rests = rooted; if let Some(s) = &mut l.shard { s.rooted = rooted; } }
         }
     }
+    /// A block of the building lets go: as much of a figure as `keep` says, by where its grains are in it, with the middle of
+    /// its foot at `at`, made of `stuff`. It goes at `v` and turns by `spin`. Says which of `lost` it is.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn block_falls(&mut self, f: Figure, at: V, face: f32, stuff: Stuff, keep: impl Fn(V) -> bool, v: V, spin: V) -> Option<usize> {
+        let (p, mut parts) = (plan(f), vec![]);
+        gem_matter::pose(f, gem_matter::Act::Idle, 0., &mut parts);
+        let mut b = Body::of(f, true, 0);
+        let of: Vec<usize> = held(&b).filter(|i| keep(spot(p, &parts, *i))).collect();
+        for q in &mut parts { *q = Part { at: yaw(face).go(q.at) + at, turn: yaw(face).then(q.turn) }; }
+        // The blueprint is drawn in stone. Of anything else it has that colour, and its own light and dark.
+        if stuff != Stuff::Stone { for &i in &of { let s = &mut b.skin[i]; let k = s.rgb[0] as f32 / 118.; (s.stuff, s.rgb) = (stuff, stuff.hone().map_or(s.rgb, |h| h.rgb.map(|c| (c as f32 * k * 0.8) as u8))); } }
+        let k = self.cast(f, &mut b, &parts, yaw(face), &of, V::default(), V::default(), 0)?;
+        (self.lost[k].v, self.lost[k].spin) = (v, spin);
+        Some(k)
+    }
+    /// A bay of the roof over a tile, whose underside was at `top`: one slab of what that is built of, in time to be down when
+    /// whoever is under it is struck.
+    pub(crate) fn slab_falls(&mut self, x: f32, y: f32, top: f32, tile: usize) {
+        let mut d = self.dice(tile as u32 ^ 0x51ab);
+        let spin = V(d.between(-1.4, 1.4), d.between(-1.4, 1.4), d.between(-0.5, 0.5));
+        let fall = (top - self.floor.ground[tile] - 0.3) / crate::tuning::frame::LOOSENS;
+        let v = V(d.between(-0.3, 0.3), d.between(-0.3, 0.3), -(fall - 2.).clamp(0., FASTEST * 0.7));
+        let stuff = crate::tread::faced(self.floor.built_at(tile));
+        if let Some(k) = self.block_falls(Figure::Slab, V(x, y, top), 0., stuff, |_| true, v, spin) && let Some(s) = &mut self.lost[k].shard { s.struck = true; }
+    }
     /// The stone between the roof and what held it comes down in blocks, with nothing under it any more. Whoever is there the
     /// roof itself has struck already.
     pub(crate) fn pier_falls(&mut self, i: usize) {
         let t = &self.floor.things[i];
         let Some((from, to)) = pier(&self.floor, t) else { return };
-        let (x, y, f, p) = (t.x, t.y, Figure::Pillar, plan(Figure::Pillar));
+        // Of the same stuff as what stood under it.
+        let f = crate::props::stance(t).map_or(Figure::Pillar, |s| s.0);
+        let (x, y, p) = (t.x, t.y, plan(f));
         // Blocks as thick as the shaft of a pillar, and cut from one; the lowest two, for the rest is dust before it is down.
         const DRUM: (f32, f32) = (0.32, 1.48);
         let tall = DRUM.1 - DRUM.0;
@@ -483,9 +608,9 @@ impl World {
                 self.shard_strikes(l);
             }
             // Of all that touched something at rest, only the hardest knock moves it.
-            woken.sort_by(|a: &(u32, V), b| a.0.cmp(&b.0).then(b.1.len().total_cmp(&a.1.len())));
+            woken.sort_by(|a: &(u32, V, bool), b| a.0.cmp(&b.0).then(b.1.len().total_cmp(&a.1.len())));
             woken.dedup_by_key(|w| w.0);
-            for (id, v) in woken { if let Some(l) = lost.iter_mut().find(|l| l.id == id && l.rests) && let Some(s) = &mut l.shard && !s.rooted { (l.rests, s.still) = (false, 0.); l.v = l.v + v * (1. / s.mass).min(1.); } }
+            for (id, v, yours) in woken { if let Some(l) = lost.iter_mut().find(|l| l.id == id && l.rests) && let Some(s) = &mut l.shard && !s.rooted { (l.rests, s.still, s.yours) = (false, 0., yours); l.v = l.v + v * (1. / s.mass).min(1.); } }
             hard.sort_by_key(|h| std::cmp::Reverse(h.0));
             for (k, at, speed) in hard { self.shard_lands(lost, k, at, speed); }
             // The oldest first, and never less than one.
@@ -497,7 +622,7 @@ impl World {
             }
         } else { for l in lost.iter_mut().filter(|l| l.shard.is_some()) { l.t += DT; } }
         // One a step: a blast between four of them has them all over in no time.
-        if !self.sim.felled.is_empty() { let (i, from) = self.sim.felled.remove(0); if !self.floor.things[i].gone { self.undermined(i, Some(from)); } }
+        if !self.sim.felled.is_empty() { let (i, from) = self.sim.felled.remove(0); if !self.floor.things[i].gone { self.undermined(i, Some(from)); if holds_roof(self.floor.things[i].kind) { self.give_way(i); } } }
         // What nobody has touched for long enough goes the way of the rest, the small ones first.
         let mut k = 0;
         while k < lost.len() {
@@ -522,7 +647,7 @@ impl World {
     fn shard_crumbles(&mut self, mut l: Lost) { let all: Vec<usize> = held(&l.body).collect(); let f = l.figure; self.crumbs(&mut l.body, plan(f), &l.parts, &all, V::default(), CRUMBS * 0.5); }
 
     /// One of them for one step. Says where it hit something hard, and how fast it was going there.
-    fn shard_moves(&mut self, l: &mut Lost, blocks: &[Block], woken: &mut Vec<(u32, V)>) -> Option<(V, f32)> {
+    fn shard_moves(&mut self, l: &mut Lost, blocks: &[Block], woken: &mut Vec<(u32, V, bool)>) -> Option<(V, f32)> {
         let g = self.floor.ground_at(l.at.0, l.at.1);
         let id = l.id;
         let mut s = l.shard.take()?;
@@ -567,7 +692,7 @@ impl World {
                 let into = -(l.v + l.spin.cross(c.r) - c.v).dot(c.n);
                 if into > BOUNCES { c.back = into * if s.of.breaks() == Breaks::Gives { 0. } else { 0.22 }; }
                 if into > 1. && hard.is_none_or(|h| into > h.1) { hard = Some((l.at + c.r, into)); }
-                if into > 1. && c.who != u32::MAX { woken.push((c.who, c.n * (-into * 0.25 * s.mass.min(LIGHT * 20.)))); }
+                if into > 1. && c.who != u32::MAX { woken.push((c.who, c.n * (-into * 0.25 * s.mass.min(LIGHT * 20.)), s.yours)); }
             }
             for _ in 0..8 { for c in &mut on {
                 let v = l.v + l.spin.cross(c.r) - c.v;
@@ -598,7 +723,7 @@ impl World {
         let slow = l.v.dot(l.v) + l.spin.dot(l.spin) * s.reach * s.reach < 0.05;
         s.still = if slow && touching { s.still + DT } else { 0. };
         // A corner in a wall can keep one trembling for ever; it is given so long.
-        if s.still > LIES || touching && l.t > SETTLES { (l.rests, l.v, l.spin, s.struck, l.t) = (true, V::default(), V::default(), false, 0.); }
+        if s.still > LIES || touching && l.t > SETTLES { (l.rests, l.v, l.spin, s.struck, s.yours, l.t) = (true, V::default(), V::default(), false, false, 0.); }
         let i = self.floor.idx(l.at.0, l.at.1);
         if !self.floor.tiles[i].open() || l.at.2 < -0.5 { let to = self.within(l.at.0, l.at.1); (l.at.0, l.at.1, l.at.2) = (to.0, to.1, l.at.2.max(0.2)); l.v = V::default(); }
         l.shard = Some(s);
@@ -625,10 +750,10 @@ impl World {
     fn shard_lands(&mut self, lost: &mut [Lost], k: usize, at: V, speed: f32) {
         let l = &lost[k];
         let Some(s) = &l.shard else { return };
-        let (how, mass, x, y, f) = (s.of.breaks(), s.mass, l.at.0, l.at.1, l.figure);
+        let (how, mass, x, y, of) = (s.of.breaks(), s.mass, l.at.0, l.at.1, s.of);
         let loud = speed * (mass / LIGHT).sqrt();
         if loud > 1.4 {
-            self.events.push(Event { kind: Ev::Chip, x: at.0, y: at.1, h: at.2.max(0.05), n: f as usize as f32, cells: (loud * 25.).min(260.) as u64, mob: None });
+            self.events.push(Event { kind: Ev::PieceDown, x: at.0, y: at.1, h: at.2.max(0.05), n: of as usize as f32 + (speed * 0.1).min(0.99), cells: mass as u64, mob: None });
             if loud > 4. { self.noise(x, y, crate::tuning::noise::HIT, false); }
         }
         let bears = match how { Breaks::Blocks => 2.6, Breaks::Splinters => 3.4, Breaks::Shatters => 1.6, Breaks::Rings | Breaks::Gives => return };
@@ -641,8 +766,12 @@ impl World {
         let f = l.figure;
         let all: Vec<usize> = held(&l.body).collect();
         let v = V(l.v.0 * 0.7, l.v.1 * 0.7, l.v.2.max(0.) + 0.2);
+        let first = self.lost.len();
         self.shatters(f, &mut l.body, &l.parts, s.turn, &all, at, v, l.spin * 0.5, s.worn);
+        self.still_yours(first, s.yours);
     }
+    /// What breaks off a piece you set going was set going by you as well.
+    fn still_yours(&mut self, first: usize, yours: bool) { if yours { for s in self.lost[first..].iter_mut().filter_map(|l| l.shard.as_mut()) { s.yours = true; } } }
 
     /// Whoever is under it as it comes down.
     fn shard_strikes(&mut self, l: &mut Lost) {
@@ -661,7 +790,7 @@ impl World {
         let (x, y) = (l.at.0, l.at.1);
         let harm = |v: f32| ((s.mass / WHOLE).sqrt() * v * 1.6).round().clamp(1., 8.) as i32;
         let mut struck = false;
-        if on(self.player.x, self.player.y, 0.2, 1.6).is_some_and(|v| s.mass * v > HURTS_YOU) {
+        if !s.yours && on(self.player.x, self.player.y, 0.2, 1.6).is_some_and(|v| s.mass * v > HURTS_YOU) {
             struck = true;
             self.hurt(match s.of.breaks() { Breaks::Blocks => "falling stone", Breaks::Splinters => "falling timber", _ => "something that fell" }, x, y);
         }
@@ -707,7 +836,7 @@ impl World {
             // Held between it and a wall one does not move, and leans on it all the same: it counts where one wants to go.
             if near(px, py) && let Some((nx, ny, _)) = out(s, px, py, crate::tuning::PLAYER_R * 1.4) {
                 let into = -(self.sim.wants.0 * nx + self.sim.wants.1 * ny);
-                if into > 0.3 { leant = true; push = push - V(nx, ny, 0.) * into.min(3.); }
+                if into > 0.3 { (leant, s.yours) = (true, true); push = push - V(nx, ny, 0.) * into.min(3.); }
             }
             for m in self.mobs.iter_mut().filter(|m| m.h < 0.4 && !m.gone && !matches!(m.mode, Mode::Dead | Mode::Sleep | Mode::Away) && near(m.x, m.y)) {
                 let Some((nx, ny, deep)) = out(s, m.x, m.y, m.girth().max(0.15)) else { continue };
@@ -718,7 +847,7 @@ impl World {
             if !leant { s.leant = (s.leant - DT * 0.25).max(0.); continue; }
             s.leant += DT;
             // What is left standing was cut through once: its foot has cracked, and gives like the rest.
-            if s.rooted { if s.leant > GIVES { (s.rooted, s.leant) = (false, 0.); } continue; }
+            if s.rooted { if s.leant > GIVES { (s.rooted, s.leant, s.yours) = (false, 0., true); } continue; }
             // It has to be got going, and then it grates along.
             if s.leant > 0.15 { let k = (LIGHT * 4. / s.mass).min(1.); (l.rests, s.still) = (false, 0.); l.v = V(push.0 * k, push.1 * k, l.v.2.min(0.)); }
             if s.leant > GIVES { done.push(id); s.leant = 0.; }
@@ -729,7 +858,7 @@ impl World {
             let Some(s) = l.shard.take() else { continue };
             let all: Vec<usize> = held(&l.body).collect();
             let (f, at) = (l.figure, l.at);
-            if s.worn > WEARS || s.of.breaks() == Breaks::Rings { l.shard = Some(s); self.shard_crumbles(l); } else { self.shatters(f, &mut l.body, &l.parts, s.turn, &all, at, V::default(), V::default(), s.worn); }
+            if s.worn > WEARS || s.of.breaks() == Breaks::Rings { l.shard = Some(s); self.shard_crumbles(l); } else { let first = self.lost.len(); self.shatters(f, &mut l.body, &l.parts, s.turn, &all, at, V::default(), V::default(), s.worn); self.still_yours(first, s.yours); }
         }
     }
 
@@ -756,13 +885,20 @@ impl World {
         let mut l = self.lost.swap_remove(k);
         let Some(s) = l.shard.take() else { return self.lost.push(l) };
         let f = l.figure;
-        let bite = if s.of.breaks() == Breaks::Blocks { PILLAR_BITE } else { PROP_BITE };
-        let share = (damage as f32 * bite * l.body.skin.len() as f32 / l.body.left.max(1) as f32).min(1.);
+        let share = (damage as f32 * bites(l.figure, l.body.skin.len() as f32) / l.body.left.max(1) as f32).min(1.);
         self.sim.pose.clone_from(&l.parts);
         let push = V(angle.cos(), angle.sin(), 0.);
         self.carve(f, &mut l.body, &Blow { share, cut, push: (push.0, push.1), at: l.at, iron: false, built: true, apart: true, weight: 0, who: None }, |_| false);
         self.noise(l.at.0, l.at.1, crate::tuning::noise::HIT, true);
-        let p = plan(f);
+        l.shard = Some(s);
+        self.shard_again(l, push);
+    }
+    /// A piece that has less in it than it had, whatever took that: what still hangs together is weighed and measured anew,
+    /// the biggest of it goes on as the piece it was, and the rest is pieces of its own, or crumbs. `push` sends it off, or
+    /// nothing does.
+    pub(crate) fn shard_again(&mut self, mut l: Lost, push: V) {
+        let Some(s) = l.shard.take() else { return self.lost.push(l) };
+        let (f, p, moves) = (l.figure, plan(l.figure), push != V::default());
         let foot = feet(f, p);
         let all: Vec<usize> = held(&l.body).collect();
         let (parts, was) = (l.parts, l.id);
@@ -771,9 +907,10 @@ impl World {
             let v = if stays { V::default() } else { l.v + push * if n == 0 { 0.5 } else { 1.2 } };
             let Some(k) = self.cast(f, &mut l.body, &parts, s.turn, &heap, v, l.spin, s.worn) else { continue };
             let new = &mut self.lost[k];
-            new.rests = stays;
-            if let Some(q) = &mut new.shard { (q.rooted, q.struck, q.leant) = (stays, s.struck, s.leant); if n == 0 && !s.rooted { q.hinge = s.hinge; } }
-            if n == 0 { new.id = was; }
+            // Nothing that lay still is set going by having less of it, but for what has come off.
+            new.rests = stays || n == 0 && l.rests && !moves;
+            if let Some(q) = &mut new.shard { (q.rooted, q.struck, q.yours, q.leant) = (stays, s.struck, s.yours, s.leant); if n == 0 && !s.rooted { q.hinge = s.hinge; } }
+            if n == 0 { (new.id, new.t) = (was, l.t); }
         }
     }
     /// A blast throws what lies about, and breaks what is near.
@@ -808,7 +945,7 @@ impl World {
         let l = &mut self.lost[k];
         if let Some(s) = &mut l.shard {
             let k = (LIGHT * 3. / s.mass).sqrt().clamp(0.2, 1.);
-            (l.rests, s.still, l.t) = (false, 0., 0.);
+            (l.rests, s.still, s.yours, l.t) = (false, 0., true, 0.);
             (l.v, l.spin) = (V(face.cos() * 4., face.sin() * 4., 1.2) * k, V(-face.sin(), face.cos(), 0.) * (3. * k));
         }
         true
@@ -853,6 +990,18 @@ pub fn pier(f: &Floor, t: &Thing) -> Option<(f32, f32)> {
 /// or else the roof over it.
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Holds { Floor, Wall, Roof }
+/// The places of it that are furthest from what holds it: its top, or its front.
+fn far_end(f: Figure, p: &Plan, how: Holds) -> &'static [bool] {
+    use std::sync::OnceLock;
+    static ALL: [OnceLock<Vec<bool>>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
+    ALL[f as usize].get_or_init(|| {
+        let mut parts = vec![];
+        gem_matter::pose(f, gem_matter::Act::Idle, 0., &mut parts);
+        let far: Vec<f32> = (0..p.slots.len()).map(|i| { let q = spot(p, &parts, i); match how { Holds::Floor => q.2, Holds::Wall => q.1, Holds::Roof => -q.2 } }).collect();
+        let most = far.iter().fold(f32::MIN, |a, b| a.max(*b));
+        far.iter().map(|d| *d > most - GRAIN * 3.).collect()
+    })
+}
 /// What has no foot.
 fn hangs(f: Figure) -> bool { !plan(f).slots.is_empty() && feet(f, plan(f)).1 != Holds::Floor }
 /// The places a thing stands on or hangs by.
@@ -867,4 +1016,41 @@ fn feet(f: Figure, p: &Plan) -> &'static (Vec<bool>, Holds) {
         let by = |h: Holds| at.iter().map(|q| match h { Holds::Floor => q.2 < GRAIN * 2., Holds::Wall => q.1 < GRAIN * 1.5, Holds::Roof => q.2 > top - GRAIN * 2. }).collect::<Vec<bool>>();
         [Holds::Floor, Holds::Wall, Holds::Roof].into_iter().map(|h| (by(h), h)).find(|b| b.0.contains(&true)).unwrap_or((vec![], Holds::Floor))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// No figure is written down here: whatever is drawn from a sheet comes apart, by where its grains are and what they are of.
+    #[test]
+    fn a_figure_nobody_thought_of_comes_apart_like_the_rest() {
+        let mut fell = 0;
+        for &f in Figure::ALL {
+            let p = plan(f);
+            if p.slots.len() < 600 || p.size.1 < 0.5 || hangs(f) { continue; }
+            let mut w = World::lab(5);
+            let mut parts = vec![];
+            gem_matter::pose(f, gem_matter::Act::Idle, 0., &mut parts);
+            for q in &mut parts { q.at = q.at + V(8.5, 7.5, 0.); }
+            let mut b = Body::of(f, true, 0);
+            let had = b.left;
+            // Right across, half way up.
+            let top = (0..p.slots.len()).map(|i| spot(p, &parts, i).2).fold(0., f32::max);
+            // Spikes are drawn in the ground, and rise out of it when they are wanted.
+            if top < 0.5 { continue; }
+            for (i, s) in p.slots.iter().enumerate() { if (spot(p, &parts, i).2 - top * 0.5).abs() < GRAIN * 2.5 { b.drop(s, i); } }
+            let cut = b.left;
+            w.sim.pose = parts;
+            w.comes_apart(f, &mut b, R::ID, V(1., 0., 0.), 0., 0.);
+            let came: u32 = w.lost.iter().filter(|l| l.shard.is_some()).map(|l| l.body.left).sum();
+            // Nothing hangs in the air over the cut, and only what is too small to be a piece is crumbs.
+            let gone = cut - b.left;
+            assert!(gone > 0 && came <= gone && (came * 2 > gone || gone < 500) && !w.stands_up(f, &b), "{f:?}: of {gone} over the cut {came} in pieces, {} stands of {had}", b.left);
+            for l in w.lost.iter().filter_map(|l| l.shard.as_ref()) { assert!(l.mass.is_finite() && l.mass > 0. && !l.hull.is_empty(), "{f:?}"); }
+            fell += 1;
+        }
+        println!("{fell} figures");
+        assert!(fell > 30, "{fell}");
+    }
 }

@@ -98,7 +98,7 @@ impl World {
             self.grasp(m, club);
         }
         self.sim.pose = pose;
-        let falls = prop.fell();
+        let falls = !self.stands_up(f, &prop.body);
         self.props.push(prop);
         if falls { self.smash(i); }
     }

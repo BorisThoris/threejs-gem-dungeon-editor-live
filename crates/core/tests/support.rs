@@ -89,7 +89,8 @@ fn nobody_who_sees_it_coming_stays() {
     w.mobs[0].timer = 9.;
     let p = w.lab_rest(ThingKind::Post, 10.5, 7.5);
     w.smash_for_tools(p);
-    wait(&mut w, 0.2);
+    // Until the roof has felt it.
+    wait(&mut w, 0.6);
     let m = &w.mobs[0];
     assert!(w.dreads(m, 10.5, 7.9) && !w.dreads(m, 4.5, 4.5));
     // And he goes, though the shortest way to you is to stay on under it, and it comes down on nobody.

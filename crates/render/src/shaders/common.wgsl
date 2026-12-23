@@ -11,6 +11,7 @@ struct Globals {
     size: vec4f,   // scene size in pixels; near plane; shadow rays per light
     scr: vec4f,    // window size; whole-number upscale; picture pixels per interface pixel
     out_: vec4f,   // 1 if the window encodes sRGB itself; HDR range of the buffers; floor size in tiles
+    fine: vec4f,   // picture size in pixels; picture pixels to one of the scene's, each way; scene pixels to one of the light's
     amb: vec4f,    // what little can be seen without a light; a: how fast the dark closes in with distance
     low: vec4f,    // grade: tint of the shadows; a: saturation
     high: vec4f,   // grade: tint of the lights; a: exposure
@@ -86,6 +87,9 @@ fn pack_alpha(glow: f32, gloss: f32) -> f32 { return pack_marked(min(glow, 1.0 -
 fn pack_marked(glow: f32, gloss: f32) -> f32 { return (floor(clamp(glow, 0.0, 1.0) * 15.0 + 0.5) * 16.0 + floor(clamp(gloss, 0.0, 1.0) * 15.0 + 0.5)) / 255.0; }
 fn glow_of(a: f32) -> f32 { return floor(round(a * 255.0) / 16.0) / 15.0; }
 fn gloss_of(a: f32) -> f32 { let v = round(a * 255.0); return (v - floor(v / 16.0) * 16.0) / 15.0; }
+
+/// The light on a pixel of the scene. t2: light
+fn light_at(px: vec2i) -> vec4f { return textureLoad(t2, px / i32(g.fine.w), 0); }
 
 /// Light is worked out once per texel of the world, not per pixel of the screen, so it sits on the art like paint.
 fn texel_of(p: vec3f, n: vec3f) -> vec3i { return vec3i(floor((p + n * 0.012) * PPU)); }
