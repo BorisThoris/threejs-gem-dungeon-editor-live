@@ -236,7 +236,7 @@ impl World {
         let beat = self.sim.beat;
         let cold: Vec<(f32, f32, f32)> = self.mobs.iter().filter(|m| !m.gone && m.mode != Mode::Dead).map(|m| (m.x, m.y, chills(m.figure()))).filter(|c| c.2 > 0.).collect();
         let mut mobs = std::mem::take(&mut self.mobs);
-        for m in mobs.iter_mut().filter(|m| made(m.kind) && !m.gone && m.mode != Mode::Dead && beat.wrapping_add(m.id * 3) % EVERY == 0) {
+        for m in mobs.iter_mut().filter(|m| made(m.kind) && !m.gone && m.mode != Mode::Dead && beat.wrapping_add(m.id * 3).is_multiple_of(EVERY)) {
             let a = anatomy(m.figure());
             let cold = m.h < 0.4 && !m.burning() && (cold.iter().any(|c| (c.0 - m.x).hypot(c.1 - m.y) < c.2) || self.pools.at(m.x, m.y).is_some_and(|(s, _)| thaws(s).is_some()));
             if a.runs_on > 0. { self.being_runs(m, cold); }
@@ -286,7 +286,7 @@ impl World {
         let n = (p.slots.len() as f32 * STEEPS) as usize;
         if let Some(ice) = ice { steep(&mut m.body, p, high, n, ice, |s| s == mine); }
         else if m.wits.icy { for s in Stuff::ALL { if let Some(w) = thaws(s) { steep(&mut m.body, p, high, if self.fierce(m.x, m.y).is_some() { n * 3 } else { n / 4 }, w, |o| o == s); } } }
-        else if let Some(s) = food { if steep(&mut m.body, p, high, n, s, runs) > 0 && !self.wades(m.x, m.y) { self.pools.drain(tx, ty, DRINKS, |o| o == s); } }
+        else if let Some(s) = food && steep(&mut m.body, p, high, n, s, runs) > 0 && !self.wades(m.x, m.y) { self.pools.drain(tx, ty, DRINKS, |o| o == s); }
         self.sim.pose = pose;
         // What there is most of is what it is.
         let mut count = [0u32; Stuff::ALL.len()];
@@ -340,12 +340,13 @@ impl World {
                 } }
                 let Some((x, y, _)) = best else { continue };
                 full.push(id);
-                if let Some(k) = self.mobs.iter().position(|m| m.kind == MobKind::Bonehand && m.room == id as i32) { self.mobs.remove(k); }
+                // In its very place in the list, too: others are known by theirs.
+                let stead = self.mobs.iter().position(|m| m.kind == MobKind::Bonehand && m.room == id as i32);
                 self.spawn(kind, x, y);
                 let mut m = self.mobs.pop().expect("just made");
                 // It has been drinking whatever there is where it lives.
                 if anatomy(m.figure()).drinks { self.being_steeped(&mut m, match biome { Biome::Timber | Biome::Ember => Stuff::Oil, Biome::Moss | Biome::Bone => Stuff::Bile, _ => Stuff::Water }); }
-                self.mobs.push(m);
+                match stead { Some(k) => self.mobs[k] = m, None => self.mobs.push(m) }
             }
         }
         self.sim.rng = dice;
