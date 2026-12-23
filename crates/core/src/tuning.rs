@@ -579,8 +579,8 @@ pub mod shields {
     pub const SIDE_TURN: f32 = 1.2;
 }
 
-/// What breaks in the hand, and what goes up it. See `crate::breaks`.
-pub mod breaks {
+/// What breaks in the hand, and what goes up it. See `crate::snaps`.
+pub mod snaps {
     /// So much of what a blade meets has to be as hard as itself; so much of a creature's has to be brittle.
     pub const HARD: f32 = 0.5;
     pub const FRAIL: f32 = 0.4;

@@ -18,8 +18,8 @@ pub struct Gear {
     pub plates: Option<(Figure, Body)>,
     /// The lantern's glass is cracked, and oil comes out of it. Oil on its way to the floor.
     pub cracked: bool, drip: f32,
-    /// What has become of each weapon besides its edge: see `breaks`.
-    pub blades: [crate::breaks::Blade; Weapon::ALL.len()],
+    /// What has become of each weapon besides its edge: see `snaps`.
+    pub blades: [crate::snaps::Blade; Weapon::ALL.len()],
     /// What is on the left arm, and how far it has been brought up since the lantern went down. See `shields`.
     pub shield: Option<Body>, pub raise: f32,
 }
@@ -112,7 +112,7 @@ pub fn hand(f: Figure, w: Option<Weapon>, g: &Gear, rev: u32) -> Body {
             for &i in &iron { if (at(i) - *n).len() < r { b.drop(&p.slots[i], i); } }
         }
     }
-    if let Some(w) = w { crate::breaks::mar(&mut b, f, w, g); }
+    if let Some(w) = w { crate::snaps::mar(&mut b, f, w, g); }
     if g.cracked && let Some((flame, _)) = p.flame {
         // Three cracks from where it was struck, and a chip out of the glass there.
         let glass: Vec<usize> = (0..p.slots.len()).filter(|i| p.slots[*i].part == flame && p.slots[*i].stuff == Stuff::Ember).collect();
@@ -164,7 +164,7 @@ impl World {
         Some((what, (g.dull.iter().sum::<f32>() * EDGE_ETHER + broken + if g.cracked { GLASS_ETHER } else { 0. }).ceil() as i32))
     }
     /// What the man with the counter asks for it: more if there is a blade to be drawn out again.
-    pub fn mend_price(&self) -> i32 { MEND_PRICE + self.player.gear.blades.iter().any(|b| b.broke != crate::breaks::Broke::No) as i32 }
+    pub fn mend_price(&self) -> i32 { MEND_PRICE + self.player.gear.blades.iter().any(|b| b.broke != crate::snaps::Broke::No) as i32 }
     /// The same, if the purse holds that much.
     pub(crate) fn forge(&self) -> Option<(&'static str, i32)> { self.mending().filter(|m| self.player.ether >= m.1 as f32) }
     pub(crate) fn mend_gear(&mut self) {

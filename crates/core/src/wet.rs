@@ -233,7 +233,7 @@ impl World {
         }
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
-        self.sim.live = (self.time + crate::tuning::breaks::LIVE, lit.clone());
+        self.sim.live = (self.time + crate::tuning::snaps::LIVE, lit.clone());
         if me { self.sear("your own shot, through the wet", ax, ay); }
     }
     /// How long what lies on a tile would burn, in seconds.

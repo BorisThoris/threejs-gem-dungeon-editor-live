@@ -11,7 +11,7 @@ use crate::ether::Body;
 use crate::gear::{Gear, turns};
 use crate::lost::Lost;
 use crate::state::*;
-use crate::tuning::breaks::*;
+use crate::tuning::snaps::*;
 use crate::tuning::gear::NICKS;
 use crate::tuning::DT;
 use gem_matter::{Act, Figure, Part, Stuff, V, Zone, plan, pose};
@@ -194,6 +194,12 @@ impl World {
     // ------------------------------------------------------------ hafts
     /// Fire on the head goes on into what carries it.
     pub(crate) fn hafts_step(&mut self) {
+        // Whoever stands in it with iron in the hand has it a second time; on a wooden haft it is over with the flash.
+        if self.time < self.sim.live.0 && self.time >= self.player.safe_until && self.live(self.player.x, self.player.y) && self.hand_leads() {
+            let (x, y) = (self.player.x, self.player.y);
+            self.sear("a charge in the wet, up the iron in your hand", x, y);
+            self.sim.live.0 = self.time;
+        }
         let w = self.player.weapon;
         if self.player.blade_lit_until <= self.time || w.info().balls > 0 || !length(arm(w)).haft { return; }
         let b = &mut self.player.gear.blades[w as usize];

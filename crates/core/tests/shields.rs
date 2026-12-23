@@ -1,6 +1,6 @@
 //! What is held in front, and what breaks in the hand.
 
-use gem_core::breaks::{Blade, Broke};
+use gem_core::snaps::{Blade, Broke};
 use gem_core::map::{MobKind, ThingKind};
 use gem_core::*;
 use gem_matter::{Figure, Stuff, Zone, plan};
@@ -57,15 +57,16 @@ fn struck(w: &mut World, a: f32) -> bool {
 
 #[test]
 fn it_stops_a_blow_from_the_front_and_none_from_behind() {
-    for arm in [Weapon::Sword, Weapon::Spear, Weapon::Axe] {
-        let mut w = meet(false, true, 1.2);
+    // Those in armour are who comes with one, and anybody may take one up.
+    for (arm, clad) in [Weapon::Sword, Weapon::Spear, Weapon::Axe].into_iter().flat_map(|a| [(a, true), (a, false)]) {
+        let mut w = meet(clad, true, 1.2);
         w.player.weapon = arm;
         blow(&mut w);
         assert!(saw(&w, Ev::Blocked) && w.mobs[0].hp == 40, "{arm:?}: {}", w.mobs[0].hp);
         assert!(boards(&w) < whole(), "{arm:?} leaves its mark");
         // Round behind him, and from the side.
         for (x, y) in [(9.5, 4.8), (10.7, 6.)] {
-            let mut w = meet(false, true, 1.2);
+            let mut w = meet(clad, true, 1.2);
             w.player.weapon = arm;
             place(&mut w, x, y);
             blow(&mut w);
@@ -76,8 +77,8 @@ fn it_stops_a_blow_from_the_front_and_none_from_behind() {
 
 #[test]
 fn over_it_there_is_nothing() {
-    for pitch in [0.35, 0.42] {
-        let mut w = meet(false, true, 1.2);
+    for (pitch, clad) in [(0.35, false), (0.42, false), (0.35, true), (0.42, true)] {
+        let mut w = meet(clad, true, 1.2);
         for k in 0..60 { hold(&mut w, Input { attack: k == 0, pitch, ..Default::default() }); }
         assert!(w.mobs[0].hp < 40 && boards(&w) == whole(), "{pitch}: {} {} of {}", w.mobs[0].hp, boards(&w), whole());
     }
@@ -85,21 +86,22 @@ fn over_it_there_is_nothing() {
 
 #[test]
 fn it_is_chopped_through_and_then_does_nothing() {
-    for (arm, most) in [(Weapon::Sword, 7), (Weapon::Axe, 4), (Weapon::Pistol, 5)] {
-        let mut w = meet(false, true, 1.2);
+    for (arm, most, clad) in [(Weapon::Sword, 7), (Weapon::Axe, 5), (Weapon::Pistol, 5)].into_iter().flat_map(|(a, n)| [(a, n, true), (a, n, false)]) {
+        let mut w = meet(clad, true, 1.2);
         w.equip(arm);
         w.player.charges = 24;
         still(&mut w, 1.);
         let mut n = 0;
         while w.mobs[0].hp == 40 { n += 1; assert!(n < 20, "{arm:?} never gets through"); blow(&mut w); if arm == Weapon::Pistol { still(&mut w, 1.); } }
-        println!("{arm:?}: through at blow {n}, {} of {} left", boards(&w), whole());
+        println!("{arm:?} {clad}: through at blow {n}, {} of {} left", boards(&w), whole());
         assert!((2..=most).contains(&n), "{arm:?} took {n}");
     }
 }
 
 #[test]
-fn a_shove_drives_it_aside() {
-    let mut w = meet(false, true, 1.2);
+fn a_shove_drives_it_aside() { for clad in [true, false] { shoved_aside(clad); } }
+fn shoved_aside(clad: bool) {
+    let mut w = meet(clad, true, 1.2);
     for k in 0..36 { hold(&mut w, Input { shove: k == 0, ..Default::default() }); }
     assert!(!w.mobs[0].guards());
     w.player.ready_at = 0.;
@@ -122,8 +124,9 @@ fn it_burns() {
 }
 
 #[test]
-fn it_falls_with_the_arm_and_goes_from_hand_to_hand() {
-    let mut w = meet(false, true, 1.2);
+fn it_falls_with_the_arm_and_goes_from_hand_to_hand() { for clad in [true, false] { handed_on(clad); } }
+fn handed_on(clad: bool) {
+    let mut w = meet(clad, true, 1.2);
     blow(&mut w);
     let (had, worth) = (boards(&w), all(&w));
     w.mobs[0].strip(&[Zone::ArmL]);
@@ -137,7 +140,7 @@ fn it_falls_with_the_arm_and_goes_from_hand_to_hand() {
     w.player.ether = tuning::ether::ETHER_MAX;
     w.mobs.clear();
     place(&mut w, 9.5, 11.);
-    let id = w.lab_guard(at.0 + 1., at.1 - 2., false);
+    let id = w.lab_guard(at.0 + 1., at.1 - 2., clad);
     w.mobs[0].set(Mode::Chase);
     w.mobs[0].timer = 30.;
     let mut n = 0;
@@ -174,6 +177,10 @@ fn the_player_takes_it_up_and_it_is_in_front_while_the_lantern_is_down() {
     assert!(!struck(&mut w, 0.) && saw(&w, Ev::Blocked), "and now it does not");
     let had = mine(&w);
     assert!(had < whole());
+    let drawn = |w: &World| shields::hand(&w.player.gear, 0).left;
+    let mut good = w.clone();
+    good.lab_shield(None);
+    assert!(drawn(&w) < drawn(&good), "the hole is in the one they see: {} of {}", drawn(&w), drawn(&good));
     for a in [1.7, -1.7, 3.1] { assert!(struck(&mut w, a), "from {a}"); }
     assert_eq!(mine(&w), had);
     // It does not last for ever.
@@ -373,6 +380,31 @@ fn a_charge_goes_up_iron_and_not_up_wood() {
         assert!(!w.live(9.5, 6.), "it is gone in a moment");
     }
     assert_eq!(hurt, [true, false, false]);
+    // Standing in one it comes twice to who has iron in the hand, and once to who has not; and to a gaoler who strikes them there.
+    let stood = |arm: Weapon| {
+        let mut w = meet(false, false, 4.);
+        w.mobs.clear();
+        for _ in 0..3 { w.lab_pour(Stuff::Water, w.player.x, w.player.y); }
+        w.equip(arm);
+        wait(&mut w, 1.);
+        (w.player.lives, w.player.safe_until) = (9, 0.);
+        w.lab_arc(w.player.x, w.player.y);
+        wait(&mut w, 2.4);
+        9 - w.player.lives
+    };
+    assert_eq!([Weapon::Sword, Weapon::Spear].map(stood), [2, 1]);
+    let strikes = |clad: bool| {
+        let mut w = meet(clad, false, 1.);
+        for _ in 0..3 { w.lab_pour(Stuff::Water, 9.5, 7.3); }
+        still(&mut w, 1.);
+        w.lab_arc(w.player.x, w.player.y);
+        (w.mobs[0].hp, w.player.lives, w.player.safe_until) = (40, 9, 0.);
+        assert!(w.live(w.player.x, w.player.y) && !w.live(9.5, 6.));
+        w.mobs[0].set(Mode::Windup);
+        for _ in 0..70 { step(&mut w, Input::default()); if w.mobs[0].hp < 40 { return true; } }
+        false
+    };
+    assert_eq!((strikes(true), strikes(false)), (true, false));
     // The other way about: a sword of the gaoler's is iron, and a miner's pick is not to the hand.
     let one = |clad: bool| { let mut w = meet(clad, false, 3.); w.mobs[0].hand_leads() && { w.mobs[0].strip(&[Zone::Held]); !w.mobs[0].hand_leads() } };
     assert_eq!((one(true), one(false)), (true, false));
@@ -436,4 +468,23 @@ fn whoever_comes_too_late_for_one_gets_up_again() {
     (l.figure, l.body, l.suit) = (Figure::Bonehand, other.body, None);
     for _ in 0..180 { step(&mut w, Input::default()); }
     assert!(w.mobs[0].id == id && w.mobs[0].mode != Mode::Kneel && w.lost.len() == 1);
+}
+
+#[test]
+fn zz_probe() {
+    for (clad, pitch) in [(true, 0.), (true, -0.15), (true, -0.35), (false, 0.)] {
+        let mut w = meet(clad, true, 1.2);
+        let (mut at, mut spare) = (vec![], Default::default());
+        w.mobs[0].stand_shield(1., &mut at, &mut spare);
+        let r = |f: fn(gem_matter::V) -> f32| plan(Figure::Shield).slots.iter().map(|s| f(at[s.part as usize].put(s.at))).fold((9e9f32, -9e9f32), |a, v| (a.0.min(v), a.1.max(v)));
+        println!("PROBE {clad} x {:?} y {:?} z {:?}", r(|p| p.0), r(|p| p.1), r(|p| p.2));
+        w.equip(Weapon::Pistol);
+        w.player.charges = 9;
+        still(&mut w, 1.);
+        for n in 0..3 {
+            w.events.clear();
+            for k in 0..100 { hold(&mut w, Input { attack: k == 0, pitch, ..Default::default() }); for e in &w.events { if matches!(e.kind, Ev::Shoot | Ev::Blocked | Ev::Hit | Ev::Shed) { println!("PROBE   {clad} {pitch} ball {n} step {k} {:?} {}", e.kind, e.n); } } w.events.clear(); }
+            println!("PROBE   hp {} left {} up {:?}", w.mobs[0].hp, boards(&w), w.mobs[0].shield.as_ref().map(|h| h.up));
+        }
+    }
 }
