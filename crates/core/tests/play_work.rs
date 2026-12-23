@@ -158,12 +158,11 @@ fn it_mends_its_plates_and_its_lantern_and_nothing_else() {
     let mut w = empty();
     w.lab_gear(0., true, true);
     w.lab_guard(9.5, 8.5, false);
-    for _ in 0..240 { let y = w.player.y; let m = &mut w.mobs[0]; (m.x, m.y) = (9.5, y - 1.); if m.mode != Mode::Windup && m.mode != Mode::Attack { m.set(Mode::Windup); } w.step(&Input { aim: Some(-1.57), ..Default::default() }); if w.player.gear.armour() < 0.5 { break; } }
+    for _ in 0..600 { let y = w.player.y; let m = &mut w.mobs[0]; (m.x, m.y, m.face) = (9.5, y - 1., 1.57); if m.mode != Mode::Windup && m.mode != Mode::Attack { m.set(Mode::Windup); } w.step(&Input { aim: Some(-1.57), ..Default::default() }); if w.player.gear.armour() < 0.5 { break; } }
     w.mobs.clear();
     let left = w.player.gear.armour();
     assert!(left > 0. && left < 0.67, "{left}");
     for t in w.floor.things.iter_mut().filter(|t| t.kind == ThingKind::Brazier) { t.on = false; }
-    // Something broken stands about as well.
     w.lab_store(Stuff::Iron, STORE_HOLDS);
     w.player.ether = 60.;
     does(&mut w, Piece::Mend, 8., |w| !w.player.gear.cracked && w.player.gear.armour() > left + 0.2);

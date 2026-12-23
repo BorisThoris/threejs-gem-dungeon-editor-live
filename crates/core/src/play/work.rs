@@ -280,10 +280,10 @@ fn bad(w: &World, r: f32) -> Vec<(f32, f32)> {
 }
 /// A door that is only shut, that way.
 fn door(w: &World, a: f32) -> Option<usize> { w.floor.doors.iter().position(|d| { let c = d.center(); d.kind == DoorKind::Door && !d.locked && !d.broken && !d.barred && d.open < 0.5 && along(w, a, c.0, c.1, 1.1).is_some() }) }
-/// Somebody on foot and hard to be rid of, with this place between him and the player.
+/// Somebody on foot and hard to be rid of, after the player or looking for them, with this place between him and the player.
 fn behind(w: &World, c: (f32, f32)) -> bool {
     let (a, d) = ((w.player.x - c.0, w.player.y - c.1), far(w, c.0, c.1));
-    d > 1.4 && d < 5. && w.mobs.iter().any(|m| hunts(m) && m.walks() && blows(w, m) > 2 && { let b = (m.x - c.0, m.y - c.1); b.0.hypot(b.1) < 6. && a.0 * b.0 + a.1 * b.1 < 0. })
+    d > 1.4 && d < 5. && w.mobs.iter().any(|m| (hunts(m) || lives(m) && m.mode == Mode::Seek) && m.walks() && blows(w, m) > 2 && { let b = (m.x - c.0, m.y - c.1); b.0.hypot(b.1) < 6. && a.0 * b.0 + a.1 * b.1 < 0. })
         && !w.mobs.iter().any(|m| m.walks() && !m.gone && (m.x - c.0).hypot(m.y - c.1) < 0.9)
 }
 
