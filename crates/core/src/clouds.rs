@@ -208,6 +208,7 @@ impl World {
     }
     /// A floor has been opened: over the land there are clouds, and below there are none.
     pub(crate) fn clouds_lay(&mut self) {
+        (self.sky.rain, self.sky.snow) = (0., 0.);
         if !self.sky.on { self.clouds = Clouds { drift: self.clouds.drift, ..Default::default() }; return; }
         let (f, step) = (&self.floor, PUFF as i32);
         let wide = (f.w + step - 1) / step;
@@ -226,6 +227,12 @@ impl World {
         self.clouds = Clouds::carried(self.clouds_asked(), lifts, wide as usize, self.clouds.drift);
         self.clouds.asked = self.sky.fixed;
         self.clouds.shed = self.clouds.over_land();
+        (self.sky.rain, self.sky.snow) = self.showers();
+    }
+    /// Rain and snow out of the cloud over the player, who hears it under a roof as well.
+    fn showers(&self) -> (f32, f32) {
+        let falls = self.clouds.falls_at(self.player.x, self.player.y);
+        if self.sky.snows() { (0., falls) } else { (falls, 0.) }
     }
     pub(crate) fn clouds_step(&mut self) {
         // Whoever says what the weather is gets it at once, and does not wait for it to gather.
@@ -234,8 +241,7 @@ impl World {
         if !self.sky.on { return; }
         if self.sim.beat.is_multiple_of(SUMS) { self.clouds.shed = self.clouds.over_land(); }
         // Walking out of a shower takes a moment.
-        let falls = self.falls_on(self.player.x, self.player.y);
-        let (rain, snow) = if self.sky.snows() { (0., falls) } else { (falls, 0.) };
+        let (rain, snow) = self.showers();
         let s = &mut self.sky;
         (s.rain, s.snow) = (s.rain + (rain - s.rain) * EASES * DT, s.snow + (snow - s.snow) * EASES * DT);
         if s.rain < DROP { s.rain = 0.; }
