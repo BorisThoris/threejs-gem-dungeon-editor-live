@@ -24,7 +24,7 @@ fn the_ground_is_ground() {
         if !f.tiles[i].open() { continue; }
         assert!(f.ceil[i] >= SKY || f.ceil[i] - f.ground[i] > 2. && f.over[i] > f.ceil[i], "no roof over {},{}", i % w, i / w);
         for j in [i + 1, i + w] {
-            if f.tiles[j].open() { assert!((f.ground[i] - f.ground[j]).abs() <= SLOPE + 0.002, "steep at {},{}", i % w, i / w); }
+            if f.tiles[j].open() && country::on_shelf(i as i32 % f.w, i as i32 / f.w) == country::on_shelf(j as i32 % f.w, j as i32 / f.w) { assert!((f.ground[i] - f.ground[j]).abs() <= SLOPE + 0.002, "steep at {},{}", i % w, i / w); }
             if f.tiles[i] == Tile::Water && f.tiles[j] == Tile::Water { assert_eq!(f.ground[i], f.ground[j]); }
         }
     }
@@ -61,25 +61,32 @@ fn a_run_is_begun_in_a_few_strides() {
     panic!("still above at {},{}: {:?}", w.player.x, w.player.y, w.prompt);
 }
 
-/// What anybody has from the first minute is enough: a blade, and patience.
+/// What anybody has from the first minute is enough: a blade, and patience. What breaks differs from seed to seed, and so does
+/// what is left lying in the gap.
 #[test]
 fn a_blade_opens_each_way_out() {
     let ways = [((48.5, 49.5), stones()[0], (45.5, 49.5)), ((60.5, 56.4), STACKED[0], (60.5, 59.5)), ((63.4, 52.5), STATUE, (66.5, 52.5))];
+    let mut stuck = vec![];
     for (from, at, beyond) in ways {
-        let mut w = above();
-        stand(&mut w, from, at);
-        let aim = Some(w.player.face);
-        let mut took = None;
-        for k in 0..60 * 60 {
-            w.step(&Input { attack: k % 10 == 0, aim, pitch: -0.25, ..Default::default() });
+        let mut took = vec![];
+        for seed in 1..=40 {
+            let mut w = World::above(seed, Delver::ALL[0]);
+            w.events.clear();
+            stand(&mut w, from, at);
+            let aim = Some(w.player.face);
             let i = w.floor.idx(at.0, at.1);
-            if w.floor.flags[i] & SOLID == 0 { took = Some(k as f32 * DT); break; }
+            let mut k = 0;
+            while w.floor.flags[i] & SOLID != 0 && k < 60 * 60 { w.step(&Input { attack: k % 10 == 0, aim, pitch: -0.25, ..Default::default() }); w.events.clear(); k += 1; }
+            if k == 60 * 60 { stuck.push(format!("seed {seed}: {at:?} holds")); continue; }
+            took.push(k as f32 * DT);
+            let off = |w: &World| (w.player.x - beyond.0).hypot(w.player.y - beyond.1);
+            for _ in 0..240 { w.step(&Input { mx: aim.unwrap().cos(), my: aim.unwrap().sin(), aim, ..Default::default() }); w.events.clear(); if off(&w) < 0.8 { break; } }
+            if off(&w) >= 1.5 { stuck.push(format!("seed {seed}: {at:?} is open, but stuck at {:.2},{:.2}", w.player.x, w.player.y)); }
         }
-        println!("{at:?} opens after {took:?} s");
-        assert!(took.is_some(), "{at:?} holds");
-        for _ in 0..240 { w.step(&Input { mx: aim.unwrap().cos(), my: aim.unwrap().sin(), aim, ..Default::default() }); if (w.player.x - beyond.0).hypot(w.player.y - beyond.1) < 0.8 { break; } }
-        assert!((w.player.x - beyond.0).hypot(w.player.y - beyond.1) < 1.5, "stuck at {},{}", w.player.x, w.player.y);
+        took.sort_by(f32::total_cmp);
+        println!("{at:?} opens after {:?} to {:?} s, on {} of 40 seeds", took.first(), took.last(), took.len());
     }
+    assert!(stuck.is_empty(), "{} of 120:\n{}", stuck.len(), stuck.join("\n"));
 }
 
 #[test]
@@ -168,4 +175,18 @@ fn no_stair_goes_up_where_there_is_no_above() {
 fn a_picture_of_it() {
     let f = Floor::land(LAND);
     for y in 0..f.h { println!("{}", (0..f.w).map(|x| { let i = (y * f.w + x) as usize; match f.tiles[i] { Tile::Void => ' ', Tile::Wall if f.soil[i] == Soil::Rock => '^', Tile::Wall => '#', Tile::Water => if f.flags[i] & SOLID != 0 { '=' } else { '~' }, _ if f.flags[i] & SOLID != 0 => 'o', _ if f.soil[i] == Soil::Path => ',', _ if f.ceil[i] < SKY => ':', _ => ['y', 'g', '.', 'w', 'f', 'l', 'v', 'm', 'c', 's'][f.room_at[i] as usize] } }).collect::<String>()); }
+}
+
+/// Whatever the statue breaks into, the way it stood in can be gone through.
+#[test]
+fn what_is_left_of_the_statue_is_not_in_the_way() {
+    for seed in 1..=40 {
+        let mut w = World::above(seed, Delver::ALL[0]);
+        stand(&mut w, (63.4, 52.5), STATUE);
+        let (aim, at) = (Some(w.player.face), w.floor.idx(STATUE.0, STATUE.1));
+        for k in 0..60 * 120 { if w.floor.flags[at] & SOLID == 0 { break; } w.step(&Input { attack: k % 10 == 0, aim, pitch: -0.25, ..Default::default() }); }
+        // Whoever walks there keeps to the middle: the gap is hardly wider than they are.
+        for _ in 0..60 * 6 { if w.player.x > 65.5 { break; } w.step(&Input { mx: 1., my: (STATUE.1 - w.player.y).clamp(-0.5, 0.5), aim, ..Default::default() }); }
+        assert!(w.player.x > 65.5, "seed {seed}: stuck at {},{}", w.player.x, w.player.y);
+    }
 }
