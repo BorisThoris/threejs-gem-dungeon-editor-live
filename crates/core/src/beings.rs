@@ -309,6 +309,8 @@ impl World {
         let d = self.depth;
         if !(1..=crate::tuning::FLOORS).contains(&d) { return; }
         let mut rng = Rng::named(self.seed, &format!("beings{d}:{}", self.cycle));
+        // Whoever is put down draws the way they face from the run's own dice, and those must fall as if nobody had.
+        let dice = self.sim.rng.clone();
         let (start, walk) = (self.floor.start, self.floor.steps(self.floor.start));
         let solid: Vec<bool> = self.floor.flags.iter().map(|f| f & SOLID != 0).collect();
         let mut full: Vec<usize> = vec![];
@@ -346,6 +348,7 @@ impl World {
                 self.mobs.push(m);
             }
         }
+        self.sim.rng = dice;
     }
     /// All of it is this, from the start.
     pub(crate) fn being_steeped(&self, m: &mut Mob, stuff: Stuff) {

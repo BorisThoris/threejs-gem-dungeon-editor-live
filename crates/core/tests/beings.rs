@@ -315,6 +315,27 @@ fn they_are_few_and_never_in_the_way() {
     assert!(n[..3].iter().all(|k| *k > 15), "{n:?}");
 }
 
+/// They are put down with dice of their own: whatever the run draws next, it draws the same with them or without. Two runs over
+/// the same seed, of which one has them taken out before anything happens, leave the same things lying in the same places.
+#[test]
+fn the_run_goes_on_as_if_they_had_not_been_drawn() {
+    let mut found = 0;
+    for seed in 0..40 {
+        let f = Floor::generate(seed * 7919, 2, Options::default());
+        let mut w = World::lab_on(f.clone());
+        if !w.mobs.iter().any(|m| beings::made(m.kind)) { continue; }
+        found += 1;
+        // Rooms none of them settles in.
+        let mut bare = f;
+        for r in &mut bare.rooms { if r.kind == RoomKind::Normal { r.kind = RoomKind::Start; } }
+        let mut without = World::lab_on(bare);
+        assert!(!without.mobs.iter().any(|m| beings::made(m.kind)));
+        let faces = |w: &mut World| { let id = w.lab_beast(MobKind::Rat, 5., 5.); w.mobs.iter().find(|m| m.id == id).unwrap().face.to_bits() };
+        assert_eq!(faces(&mut w), faces(&mut without), "seed {seed}");
+    }
+    assert!(found > 5);
+}
+
 /// The same run twice is the same run.
 #[test]
 fn they_do_the_same_twice() {
