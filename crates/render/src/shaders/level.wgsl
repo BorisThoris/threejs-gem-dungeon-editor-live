@@ -63,7 +63,7 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
         if (wall) { color += textureSampleGrad(wall_color, chunky, q, layer, gx, gy).rgb; aux += textureSampleGrad(wall_aux, chunky, q, layer, gx, gy); }
         else { color += textureSampleGrad(flat_color, chunky, q, layer, gx, gy).rgb; aux += textureSampleGrad(flat_aux, chunky, q, layer, gx, gy); }
     }
-    if (wild) { aux = vec4f(0.5, 0.5, 0.0, 0.0); let k = f32(s.looks) ; color = earth(m, wall, vec2f(dot(m.at, side), m.at.z), kind == 1u) * k; aux *= k; }
+    if (wild) { aux = vec4f(0.5, 0.5, 0.0, 0.0); let k = f32(s.looks) ; color = lies(earth(m, wall, vec2f(dot(m.at, side), m.at.z), kind == 1u), m.at, select(1.0, 0.4, wall)).rgb * k; aux *= k; }
     color /= f32(s.looks); aux /= f32(s.looks);
     var t = vec3f(aux.rg * 2.0 - 1.0, 0.0);
     t.z = sqrt(max(1.0 - dot(t.xy, t.xy), 0.0));
@@ -122,6 +122,7 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
         // Foam where it laps at an edge.
         let lap = min(min(select(9.0, l, (by & 1u) != 0u), select(9.0, r, (by & 2u) != 0u)), min(select(9.0, u, (by & 4u) != 0u), select(9.0, d, (by & 8u) != 0u)));
         if (lap < 0.05 + 0.06 * noise(q * 2.0 + time * 0.5)) { color = color * 2.0 + vec3f(0.03, 0.05, 0.05); }
+        if (g.sun.w > 0.5) { color = tint(WATER, blight_at(m.at.xy)).rgb * (0.7 + 0.6 * h0 * 0.66); }
         gloss = 1.0; glow = 0.0;
         // Out of doors there is no kerb: sand runs out under it, further here than there, and is dark where it is wet.
         if (g.sun.w > 0.5) {
@@ -131,7 +132,7 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
             let reach = 0.1 + 0.75 * noise(p * 0.09 + 3.0) + 0.12 * (hash(p) - 0.5) + 0.03 * sin(time * 0.8);
             if (near < reach) {
                 let dry = clamp((reach - near) * 3.0, 0.0, 1.0);
-                color = mix(vec3f(0.23, 0.17, 0.09), vec3f(0.5, 0.41, 0.25), 0.35 + 0.4 * hash(p)) * mix(0.42, 1.0, floor(dry * 4.0) / 4.0) * ao;
+                color = mix(tint(SAND_DARK, blight_at(p / 16.0)).rgb, tint(SAND_LIGHT, blight_at(p / 16.0)).rgb, 0.35 + 0.4 * hash(p)) * mix(0.42, 1.0, floor(dry * 4.0) / 4.0) * ao;
                 gloss = 0.3 * (1.0 - dry); n = vec3f(0.0, 0.0, 1.0);
             }
         }
@@ -416,21 +417,19 @@ fn earth(m: Mid, face: bool, up: vec2f, over: bool) -> vec3f {
     let blot = noise(p * 0.12); let broad = noise(at * 0.17 + 5.0);
     let tone = clamp(blot * 0.6 + fine * 0.45 - 0.02, 0.0, 1.0);
     let k = floor(tone * 5.0) / 4.0;
+    let b = blight_at(m.at.xy);
     switch kind {
-        case 1u: { // Meadow: green in the hollows, gold where it is dry.
-            let gold = floor(clamp((broad - 0.42) * 3.0 + (fine - 0.5) * 0.5, 0.0, 1.0) * 4.0) / 4.0;
-            return mix(mix(vec3f(0.035, 0.07, 0.022), vec3f(0.115, 0.165, 0.05), k), mix(vec3f(0.1, 0.092, 0.032), vec3f(0.27, 0.225, 0.09), k), gold);
-        }
-        case 2u: { return mix(mix(vec3f(0.02, 0.04, 0.014), vec3f(0.07, 0.115, 0.03), k), mix(vec3f(0.05, 0.03, 0.014), vec3f(0.15, 0.085, 0.032), k), floor(clamp((broad - 0.35) * 2.6, 0.0, 1.0) * 3.0 + fine * 0.8) / 3.8); }
-        case 3u: { return mix(vec3f(0.23, 0.17, 0.09), vec3f(0.5, 0.41, 0.25), 0.35 + 0.65 * k * (0.7 + 0.3 * broad)); }
+        case 1u: { return meadow(at, fine, k, b); }
+        case 2u: { return mix(mix(tint(WOOD_DARK, b), tint(WOOD_LIGHT, b), k), mix(tint(LITTER_DARK, b), tint(LITTER_LIGHT, b), k), floor(clamp((broad - 0.4) * 2.6, 0.0, 1.0) * 3.0 + fine * 0.8) / 3.8).rgb; }
+        case 3u: { return mix(tint(SAND_DARK, b), tint(SAND_LIGHT, b), 0.35 + 0.65 * k * (0.7 + 0.3 * broad)).rgb; }
         case 4u: {
             // Rock lies in beds, a little out of level, with cracks across them.
             let bed = select(blot, fract(at.y * 1.7 + 0.35 * noise(at * 0.9)), wall);
             let crack = step(abs(noise(p * vec2f(0.17, 0.09) + 21.0) - 0.5), 0.035 * sharp);
-            let c = mix(vec3f(0.085, 0.09, 0.105), vec3f(0.27, 0.265, 0.27), floor((bed * 0.55 + tone * 0.5) * 5.0) / 5.0) * mix(1.0, 0.45, crack);
-            return select(mix(c, vec3f(0.07, 0.12, 0.03), step(0.62, broad * 0.75 + fine * 0.3)), c, wall);
+            let c = mix(tint(ROCK_DARK, b), tint(ROCK_LIGHT, b), floor((bed * 0.55 + tone * 0.5) * 5.0) / 5.0).rgb * mix(1.0, 0.45, crack);
+            return select(mix(c, mix(tint(MEADOW_DARK, b), tint(MEADOW_LIGHT, b), k).rgb, step(0.62, broad * 0.75 + fine * 0.3)), c, wall);
         }
-        case 5u: { return mix(vec3f(0.025, 0.045, 0.025), vec3f(0.11, 0.13, 0.05), k) * (0.75 + 0.5 * broad); }
-        default: { return mix(vec3f(0.12, 0.085, 0.05), vec3f(0.31, 0.235, 0.145), k); }
+        case 5u: { return mix(tint(MARSH_DARK, b), tint(MARSH_LIGHT, b), k).rgb * (0.8 + 0.4 * broad); }
+        default: { return mix(tint(PATH_DARK, b), tint(PATH_LIGHT, b), k).rgb; }
     }
 }
