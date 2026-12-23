@@ -45,9 +45,12 @@ struct Mid { @builtin(position) clip: vec4f, @location(0) @interpolate(flat, eit
         // A body never shades itself, nor a light it carries.
         if (dot(c, c) < b.z * b.z * 1.9 || distance(b.xy, m.at.xy) < b.z + 0.4) { continue; }
         let u = dot(c, to.xy) / flat2;
-        if (u > 0.0 && u < 1.0 && mix(p.z, m.at.z, u) < b.w) {
+        let h = mix(p.z, m.at.z, u);
+        if (u > 0.0 && u < 1.0 && h < b.w) {
+            let two = g.under[k / 2];
+            let own = select(two.xy, two.zw, k % 2 == 1);
             let soft = 0.04 + abs(m.color.a) * u;
-            open *= smoothstep(b.z - soft, b.z + soft, length(c - to.xy * u));
+            if (h > own.x) { open *= 1.0 - own.y * (1.0 - smoothstep(b.z - soft, b.z + soft, length(c - to.xy * u))); }
         }
     }
     let k = d2 / (r * r);

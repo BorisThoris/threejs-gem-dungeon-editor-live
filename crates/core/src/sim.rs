@@ -1387,7 +1387,7 @@ impl World {
             let (h, radius, kind) = match t.kind {
                 ThingKind::Brazier | ThingKind::Forge if t.on => (0.9, 6.5, LightKind::Brazier),
                 ThingKind::Cauldron if t.on => (0.4, 5., LightKind::Fire),
-                ThingKind::Sac => (0.6, 4., LightKind::Sac),
+                ThingKind::Sac => { let Some(r) = crate::shine::sac_light(self.prop(t.id)) else { continue }; (0.6, r, LightKind::Sac) }
                 ThingKind::Torch => (1.5, 5.2, LightKind::Torch),
                 ThingKind::Stairs if t.n >= crate::ways::UP => (1.7, 6., LightKind::Day),
                 ThingKind::Lamp if t.on => (2.2, 5.2, LightKind::Torch),
@@ -1407,10 +1407,7 @@ impl World {
         out.extend(fires.iter().take(6).map(|(_, f)| Light { x: f.x as f32 + 0.5, y: f.y as f32 + 0.5, h: 0.8, radius: 2. + 4. * f.heat, kind: LightKind::Fire }));
         for m in &self.mobs {
             if m.gone || m.mode == Mode::Dead || !near(m.x, m.y) { continue; }
-            let (h, radius, kind) = match m.kind {
-                MobKind::Warden => (1.9, 3.4, LightKind::Warden), MobKind::Wisp => (1.2, 4.2, LightKind::Wisp), MobKind::Moth => (m.h, 1.6, LightKind::Moth),
-                MobKind::Sentry => (1.7, 2., LightKind::Sentry), MobKind::Crown => (3., 8., LightKind::Boss), _ => continue,
-            };
+            let Some((h, radius, kind)) = crate::shine::own_light(m) else { continue };
             out.push(Light { x: m.x, y: m.y, h, radius, kind });
         }
         self.growth_lights(&mut out);

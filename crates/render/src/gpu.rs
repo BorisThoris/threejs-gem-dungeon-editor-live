@@ -20,6 +20,7 @@ pub struct Globals {
     /// See `common.wgsl`.
     pub air: [f32; 4],
     pub sun: [f32; 4], pub sunlight: [f32; 4], pub fill: [f32; 4], pub zenith: [f32; 4], pub horizon: [f32; 4], pub disc: [f32; 4], pub moon: [f32; 4],
+    pub under: [[f32; 4]; 4],
 }
 #[derive(Clone, Copy, Pod, Zeroable)]
 #[repr(C)]
