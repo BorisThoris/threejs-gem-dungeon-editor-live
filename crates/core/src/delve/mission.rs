@@ -3,7 +3,8 @@
 //! back to it. Only a room that asks a price (vault, hoard, arena, secret) may be a dead end.
 
 use crate::map::{Biome, Options, RoomKind};
-use crate::nature::{Ground, biome_wants};
+use crate::nature::{Ground, biome_wants, blend};
+use crate::place::{House, Site, Wing};
 use crate::rng::Rng;
 use crate::tuning::nature::{BOARDED, BUILT};
 
@@ -18,12 +19,14 @@ pub enum Lane { /// In, out, or where the rings meet.
 
 #[derive(Clone, Debug)]
 pub struct Node { pub cx: i32, pub cy: i32, pub kind: RoomKind, pub lane: Lane, pub dist: i32, /// 0 a rest .. 1 the worst of it.
-    pub heat: f32, pub biome: Biome, pub links: Vec<usize> }
+    pub heat: f32, pub biome: Biome, pub links: Vec<usize>,
+    /// What is meant by it; `Floor::plan` keeps this.
+    pub site: Site }
 #[derive(Clone, Copy, Debug)]
 pub struct Link { pub a: usize, pub b: usize, pub hidden: bool, /// Pleasant to have; dropped when no passage fits.
     pub spare: bool }
 
-pub struct Mission { pub nodes: Vec<Node>, pub links: Vec<Link>, pub exit: usize, cols: i32, rows: i32 }
+pub struct Mission { pub nodes: Vec<Node>, pub links: Vec<Link>, pub exit: usize, pub house: House, pub wings: Vec<Wing>, cols: i32, rows: i32 }
 
 const DIRS: [(i32, i32); 4] = [(1, 0), (0, 1), (-1, 0), (0, -1)];
 type Cell = (i32, i32);
@@ -44,7 +47,7 @@ pub fn grid(depth: u32) -> (i32, i32) { match depth { 1 => (4, 4), 2 => (5, 4), 
 impl Mission {
     pub fn draft(depth: u32, opts: Options, ground: &Ground, rng: &mut Rng) -> Option<Mission> {
         let (cols, rows) = grid(depth);
-        let mut m = Mission { nodes: vec![], links: vec![], exit: 0, cols, rows };
+        let mut m = Mission { nodes: vec![], links: vec![], exit: 0, house: House::Delve, wings: vec![], cols, rows };
         let plan = rng.int(0, 9);
         match plan {
             // Two ways: one ring, the stair across from the way in.
@@ -133,7 +136,7 @@ impl Mission {
         dirs.iter().map(|d| (self.nodes[n].cx + d.0, self.nodes[n].cy + d.1)).filter(|&c| self.free(c)).collect()
     }
     fn add(&mut self, c: Cell, lane: Lane) -> usize {
-        self.nodes.push(Node { cx: c.0, cy: c.1, kind: RoomKind::Normal, lane, dist: 0, heat: 0., biome: Biome::Stone, links: vec![] });
+        self.nodes.push(Node { cx: c.0, cy: c.1, kind: RoomKind::Normal, lane, dist: 0, heat: 0., biome: Biome::Stone, links: vec![], site: Site::default() });
         self.nodes.len() - 1
     }
     fn join(&mut self, a: usize, b: usize, spare: bool) {
@@ -266,6 +269,6 @@ impl Mission {
             let seat = if depth == 1 && k == 0 { 0 } else { (1..near.len()).fold(0, |b, i| if good(i) > good(b) { i } else { b }) };
             for (i, d) in distances(&links, seat).into_iter().enumerate() { let d = d as f32 - suits[i][k]; if d < near[i].0 || k == 0 { near[i] = (d, k); } }
         }
-        for (n, near) in self.nodes.iter_mut().zip(near) { n.biome = palette[near.1]; }
+        for (n, near) in self.nodes.iter_mut().zip(near) { n.biome = palette[near.1]; n.site.blend = blend(ground.cell(n.cx, n.cy), n.biome, &palette); }
     }
 }

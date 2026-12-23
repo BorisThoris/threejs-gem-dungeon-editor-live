@@ -15,17 +15,17 @@ const ROW: f32 = 17.;
 impl Bind {
     /// What the options call it.
     pub fn name(self) -> &'static str {
-        ["Walk up", "Walk down", "Walk left", "Walk right", "Run", "Use", "Attack", "Shove", "Raise or lower the lantern", "Bar a door", "Mark this room", "Drop your key", "Satchel", "Belt, first", "Belt, second", "Belt, third", "Belt, fourth", "Next weapon"][self as usize]
+        ["Walk up", "Walk down", "Walk left", "Walk right", "Run", "Use", "Attack", "Shove", "Raise or lower the lantern", "Bar a door", "Mark this room", "Drop a key, or your plates", "Satchel", "Belt, first", "Belt, second", "Belt, third", "Belt, fourth", "Next weapon", "Work ether: tap to use, hold to change"][self as usize]
     }
 }
 
 #[derive(Clone, Copy, PartialEq)]
 enum Row { Head(&'static str), Slide(Id), Switch(Id), Scale, Key(usize), Reset }
-const ROWS: [Row; 39] = [
+const ROWS: [Row; 40] = [
     Row::Head("Sound"), Row::Slide(0), Row::Slide(1), Row::Switch(2),
     Row::Head("Sight"), Row::Switch(14), Row::Slide(10), Row::Switch(11), Row::Switch(15), Row::Switch(3), Row::Switch(4), Row::Switch(5), Row::Scale, Row::Switch(7),
     Row::Head("Hands"), Row::Slide(12), Row::Switch(13), Row::Switch(8), Row::Switch(9),
-    Row::Head("Keys"), Row::Key(0), Row::Key(1), Row::Key(2), Row::Key(3), Row::Key(4), Row::Key(5), Row::Key(6), Row::Key(7), Row::Key(8), Row::Key(9), Row::Key(10), Row::Key(11), Row::Key(12), Row::Key(13), Row::Key(14), Row::Key(15), Row::Key(16), Row::Key(17),
+    Row::Head("Keys"), Row::Key(0), Row::Key(1), Row::Key(2), Row::Key(3), Row::Key(4), Row::Key(5), Row::Key(6), Row::Key(7), Row::Key(8), Row::Key(9), Row::Key(10), Row::Key(11), Row::Key(12), Row::Key(13), Row::Key(14), Row::Key(15), Row::Key(16), Row::Key(17), Row::Key(18),
     Row::Reset,
 ];
 /// Name, and what it does, by id.
@@ -139,7 +139,7 @@ impl Ui {
                 Row::Reset => {
                     let b = r((at.x + (at.w - 150.) / 2.).round(), at.y + 6., 150., 17.);
                     // The shell knows its own key codes: zeroes ask it for the layout it shipped with.
-                    if self.button(pen, RESET, b, "Put the keys back", true) { s.keys = [0; 18]; self.swapped = "Keys are as they came.".into(); }
+                    if self.button(pen, RESET, b, "Put the keys back", true) { s.keys = [0; 19]; self.swapped = "Keys are as they came.".into(); }
                 }
             }
         }

@@ -13,12 +13,13 @@
 
 use crate::made::Made;
 use crate::map::{Biome, Floor, MobKind, Room, RoomKind, ThingKind, Tile};
+use crate::place::Blend;
 use crate::rng::{Rng, hash};
 use crate::state::World;
 use crate::tuning::FLOORS;
 use crate::tuning::nature::*;
 use gem_matter::bank::sears;
-use gem_matter::{Meet, Stuff, meet};
+use gem_matter::{Figure, Meet, Stuff, meet};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum Bent { Wet, Hot, Ore, Ether }
@@ -237,32 +238,44 @@ pub fn stuff_wants(s: Stuff) -> Wants {
     if r.gloss > 10 { return [0., 0., 0.7, 0.5]; }
     [0.; 4]
 }
+/// What a thing has to do with the ground: what every grain of it has, taken together.
+pub fn figure_wants(f: Figure) -> Wants {
+    let mut n = [0f32; Stuff::ALL.len()];
+    for s in &gem_matter::plan(f).slots { n[s.stuff as usize] += 1.; }
+    most(Stuff::ALL.iter().map(|s| stuff_wants(*s).map(|w| w * n[*s as usize])).collect())
+}
+/// Taken together, and the most there is of any of them is 1, so that nobody has more of a say than another.
+fn most(all: Vec<Wants>) -> Wants {
+    let sum: Wants = std::array::from_fn(|k| all.iter().map(|w| w[k]).sum());
+    let most = sum.iter().fold(0f32, |a, w| a.max(w.abs()));
+    if most > 0. { sum.map(|w| w / most) } else { sum }
+}
+/// Of what a room is made that was built like this on such ground: that above all, and as much of the others of its floor as the ground
+/// is for them. This is what the plan of the floor keeps (`Site::blend`), so whoever asks that asks the ground.
+pub fn blend(has: [f32; 4], b: Biome, others: &[Biome]) -> Blend {
+    let mut out = Blend::of(b);
+    for o in others.iter().filter(|o| **o != b) { out.0[*o as usize] = (weigh(has, biome_wants(*o)).clamp(0., 1.) * MIXED * 255.) as u8; }
+    out
+}
 /// Who would build like this, and on what.
 pub fn biome_wants(b: Biome) -> Wants {
     match b { Biome::Timber => [-0.6, -0.4, 0., 0.], Biome::Stone => [-0.3, 0., 0.8, 0.], Biome::Moss => [0.7, -0.4, 0., 0.3], Biome::Cistern => [1., -0.5, 0., 0.], Biome::Ember => [-0.5, 1., 0., 0.], Biome::Bone => [0., -0.5, -0.2, 0.7] }
 }
-/// What lies in each kind of room made of something. One that is not here is asked where it suits instead (`Made::suits`).
-const LIES: [(Made, &[Stuff]); 7] = [
-    (Made::Cistern, &[Stuff::Water]),
-    (Made::Oilstore, &[Stuff::Oil]),
-    (Made::Smithy, &[Stuff::Slag, Stuff::Iron]),
-    (Made::Nest, &[Stuff::Bile]),
-    (Made::Kitchen, &[Stuff::Tallow, Stuff::Ember]),
-    (Made::Overgrown, &[Stuff::Creeper]),
-    (Made::Rot, &[Stuff::Blood, Stuff::Fungus]),
-];
-/// The most any of them is wanted is 1, so that no kind has more of a say than another.
-pub fn made_wants(m: Made) -> Wants {
-    let mean = |all: Vec<Wants>| {
-        let sum: Wants = std::array::from_fn(|k| all.iter().map(|w| w[k]).sum());
-        let most = sum.iter().fold(0f32, |a, w| a.max(w.abs()));
-        if most > 0. { sum.map(|w| w / most) } else { sum }
-    };
-    match LIES.iter().find(|l| l.0 == m) {
-        Some((_, of)) => mean(of.iter().map(|s| stuff_wants(*s)).collect()),
-        None => mean([Biome::Timber, Biome::Stone, Biome::Moss, Biome::Cistern, Biome::Ember, Biome::Bone].into_iter().filter(|b| m.suits(*b)).map(biome_wants).collect()),
+/// What lies in each kind of room made of something, and so what it wants of the ground. There is no `_` here on purpose: whoever adds a
+/// kind says what is in it, in stuffs, and the bank says the rest.
+fn made_of(m: Made) -> &'static [Stuff] {
+    match m {
+        Made::Cistern | Made::Sluice => &[Stuff::Water],
+        Made::Oilstore => &[Stuff::Oil],
+        Made::Smithy => &[Stuff::Slag, Stuff::Iron],
+        Made::Nest => &[Stuff::Bile],
+        Made::Kitchen => &[Stuff::Tallow, Stuff::Ember],
+        Made::Overgrown => &[Stuff::Creeper],
+        Made::Rot => &[Stuff::Blood, Stuff::Fungus],
+        Made::Slagvault => &[Stuff::Slag],
     }
 }
+pub fn made_wants(m: Made) -> Wants { most(made_of(m).iter().map(|s| stuff_wants(*s)).collect()) }
 
 impl World {
     /// Whether creeper would have got in here by itself.

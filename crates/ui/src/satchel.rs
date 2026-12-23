@@ -143,6 +143,17 @@ impl Ui {
         if y + 9. <= left.bottom() - 21. {
             pen.icon(Icon::Drop, left.x + 2., y);
             pen.line(r(left.x + 16., y, left.w - 16., 8.), Al::Left, &format!("{:.0} ether", p.ether.floor()), DIM, On::Shade);
+            y += 13.;
+        }
+        // What has been gathered: a tube of each, marked off in edges.
+        if y + 9. <= left.bottom() - 21. {
+            let holds = gem_core::tuning::craft::STORE_HOLDS as f32;
+            for (i, (stuff, n)) in p.craft.store.all().enumerate() {
+                let (at, c) = (r(left.x + 2. + i as f32 * 22., y, 20., 7.), gem_core::craft::edge_rgb(stuff));
+                pen.rect(at, INK);
+                pen.rect(r(at.x + 1., at.y + 1., (18. * n as f32 / holds).ceil(), 5.), [c[0], c[1], c[2], 255]);
+                for k in 1..3 { pen.rect(r(at.x + 1. + k as f32 * 6., at.y + 1., 1., 2.), INK); }
+            }
         }
         let unknown = Item::ALL.iter().filter(|i| self.satchel.met[**i as usize] && !w.knows(**i)).count();
         let b = left.foot(19.);
@@ -166,7 +177,7 @@ impl Ui {
             pen.line(r(at.x + 38., at.y, at.w - 87., at.h), Al::Left, k.name, if held { PALE } else { TEXT }, On::Shade);
             if held { pen.icon(Icon::Check, at.right() - 47., at.y + ((at.h - 7.) / 2.).floor()); }
             pen.line(r(at.right() - 50., at.y, 45., at.h), Al::Right, if held { "in hand" } else { "" }, DIM, On::Shade);
-            if hit.on { shown = Some(a); seen = Some((k.name, stats(a, w.player.gear.dull[a as usize]), k.blurb.into(), if held { PALE } else { TEXT })); }
+            if hit.on { shown = Some(a); seen = Some((k.name, format!("{}{}", stats(w, a), bound(w, a)), k.blurb.into(), if held { PALE } else { TEXT })); }
             if hit.go { if held { self.nav.sounds.push(3); } else { self.nav.sounds.push(1); acts.push(Action::Equip(a)); } }
         }
         arms.top(3.);
@@ -404,12 +415,23 @@ impl Ui {
     }
 }
 
-/// A weapon in words and numbers, one to a line.
-fn stats(a: Weapon, dull: f32) -> String {
-    let k = a.info();
-    let pace = match k.windup + k.recovery { t if t < 0.7 => "quick", t if t < 1. => "steady", _ => "slow" };
+/// What is over the edge, and what there is to put there instead.
+fn bound(w: &World, a: Weapon) -> String {
+    if a.info().balls > 0 { return String::new(); }
+    let (b, mut s) = (&w.player.gear.bound, String::new());
+    if let Some(e) = b.edges[a as usize] { s += &format!("\nBound in {}: {}", e.stuff.row().name, e.stuff.hone().map_or("", |h| h.says)); }
+    if let Some(c) = b.coats[a as usize] { s += &format!("\nWet with {}", c.stuff.row().name); }
+    let kept: Vec<String> = w.player.craft.store.all().map(|(s, n)| format!("{} {n}", s.row().name)).collect();
+    if !kept.is_empty() { s += &format!("\nKept for a forge: {}", kept.join(", ")); }
+    s
+}
+/// A weapon in words and numbers, one to a line: as it is with what is bound to it.
+fn stats(w: &World, a: Weapon) -> String {
+    let (k, g) = (a.info(), &w.player.gear);
+    let (dull, takes, harm) = (g.dull[a as usize], g.bound.takes(a), k.damage + g.bound.hone(a).map_or(0, |h| h.cuts));
+    let pace = match takes { t if t < 0.7 => "quick", t if t < 1. => "steady", _ => "slow" };
     let heard = format!("Heard {:.0} paces away", k.noise);
-    if k.balls > 0 { return format!("Damage {}{}\nCarries {:.0} paces\nOne charge a shot\nPace {pace}, {:.1}s\n{heard}", k.damage, if k.balls > 1 { format!(", {} balls", k.balls) } else { String::new() }, k.reach, k.windup + k.recovery); }
+    if k.balls > 0 { return format!("Damage {}{}\nCarries {:.0} paces\nOne charge a shot\nPace {pace}, {:.1}s\n{heard}", k.damage, if k.balls > 1 { format!(", {} balls", k.balls) } else { String::new() }, k.reach, takes); }
     let edge = match dull { d if d <= 0. => "keen", d if d < gem_core::tuning::gear::MENDS_AT => "nicked", d if d < 1. => "going", _ => "blunt" };
-    format!("Damage {}, edge {edge}\nReach {:.1} paces\nSweep {:.0} degrees\nPace {pace}, {:.1}s\n{heard}", k.damage, k.reach, k.arc * 2., k.windup + k.recovery)
+    format!("Damage {}, edge {edge}\nReach {:.1} paces\nSweep {:.0} degrees\nPace {pace}, {:.1}s\n{heard}", harm, k.reach, k.arc * 2., takes)
 }

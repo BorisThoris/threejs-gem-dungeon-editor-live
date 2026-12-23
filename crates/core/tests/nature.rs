@@ -80,12 +80,15 @@ fn leaning(w: &World) -> BTreeMap<String, More> {
     let rock: Vec<f32> = f.rooms.iter().filter(|r| matches!(r.kind, RoomKind::Normal | RoomKind::Treasure | RoomKind::Memory | RoomKind::Ledger)).map(|r| has(r.id, Bent::Ore)).collect();
     for t in &f.things {
         if t.kind == ThingKind::Vein { out.entry("vein ore".into()).or_default().add(has(t.room, Bent::Ore), &rock); }
+        if t.kind == ThingKind::Ore { out.entry("seam ore".into()).or_default().add(has(t.room, Bent::Ore), &rock); }
         if matches!(t.kind, ThingKind::Mushroom | ThingKind::Sporecap) { out.entry("mushroom wet".into()).or_default().add(f.nature.at(t.x, t.y, Bent::Wet), &wet); }
         if let Some(s) = props::holds(t).filter(|_| t.kind == ThingKind::Barrel) { for (b, all) in [(Bent::Wet, &wet), (Bent::Hot, &hot)] { out.entry(format!("barrel of {} {}", s.row().name, b.name())).or_default().add(f.nature.at(t.x, t.y, b), all); } }
     }
     for (k, i) in f.tiles.iter().enumerate().filter(|t| *t.1 == Tile::Water) { let _ = i; out.entry("water wet".into()).or_default().add(f.nature.at((k as i32 % f.w) as f32, (k as i32 / f.w) as f32, Bent::Wet), &wet); }
     let wets = wet.iter().sum::<f32>() / wet.len() as f32;
     for c in w.growth.cells.iter().step_by(8) { let p = w.growth.spot(c.at); out.entry(format!("{} wet", c.stuff.row().name)).or_default().add(f.nature.at(p.0, p.1, Bent::Wet), &[wets]); }
+    let homes: Vec<usize> = f.rooms.iter().filter(|r| r.kind == RoomKind::Normal).map(|r| r.id).collect();
+    for m in w.mobs.iter().filter(|m| gem_core::beings::made(m.kind)) { for b in Bent::ALL { out.entry(format!("{:?} {}", m.kind, b.name())).or_default().add(has(m.room as usize, b), &homes.iter().map(|&r| has(r, b)).collect::<Vec<_>>()); } }
     let pools: Vec<f32> = w.mobs.iter().filter(|m| matches!(m.kind, MobKind::Toad | MobKind::Wisp)).map(|m| f.nature.at(m.x, m.y, Bent::Ether)).collect();
     if pools.len() > 1 { for m in w.mobs.iter().filter(|m| m.kind == MobKind::Wisp) { out.entry("wisp ether".into()).or_default().add(f.nature.at(m.x, m.y, Bent::Ether), &pools); } }
     out
@@ -115,7 +118,7 @@ fn everything_is_where_the_ground_is_for_it() {
     let all = total(each(400, |s, d| leaning(&opened(s, d))));
     for (k, m) in &all { println!("{k:28} {:+.3}  ({})", m.mean(), m.n); }
     for (k, least) in [("cistern wet", 0.06), ("smithy hot", 0.05), ("smithy ore", 0.05), ("kitchen hot", 0.1), ("overgrown wet", 0.08), ("rot wet", 0.1), ("nest ether", 0.1), ("Cistern wet", 0.12), ("Moss wet", 0.08), ("Ember hot", 0.15), ("Stone ore", 0.08), ("Bone ether", 0.03),
-        ("water wet", 0.15), ("mushroom wet", 0.1), ("creeper wet", 0.15), ("vein ore", 0.15), ("wisp ether", 0.08), ("barrel of water wet", 0.1), ("barrel of lamp oil hot", 0.1)] {
+        ("water wet", 0.15), ("mushroom wet", 0.1), ("creeper wet", 0.15), ("vein ore", 0.15), ("seam ore", 0.05), ("wisp ether", 0.08), ("barrel of water wet", 0.1), ("barrel of lamp oil hot", 0.1)] {
         let m = &all[k];
         assert!(m.n > 40 && m.mean() > least, "{k}: {:+.3} over {}", m.mean(), m.n);
     }
@@ -127,7 +130,7 @@ fn everything_is_where_the_ground_is_for_it() {
 fn looks_for_water(f: &Floor, goal: &[usize], rng: &mut Rng, follows: bool) -> usize {
     let mut been = vec![0];
     while !goal.iter().any(|g| been.contains(g)) {
-        let ways: Vec<(f32, usize)> = f.doors.iter().filter(|d| d.kind == DoorKind::Door && been.contains(&d.room) && !been.contains(&d.other)).map(|d| {
+        let ways: Vec<(f32, usize)> = f.doors.iter().filter(|d| matches!(d.kind, DoorKind::Door | DoorKind::Arch) && been.contains(&d.room) && !been.contains(&d.other)).map(|d| {
             let ((x, y), (a, b)) = (d.center(), if d.across { (2., 0.) } else { (0., 2.) });
             ((f.nature.at(x + a, y + b, Bent::Wet) + f.nature.at(x - a, y - b, Bent::Wet)) / 2., d.other)
         }).collect();
@@ -213,4 +216,45 @@ fn a_stuff_nobody_has_told_the_ground_about_has_its_place_all_the_same() {
     assert_eq!(n.pick(&mut rng, at, stuff_wants(Stuff::Water), 0.1), Some(1));
     assert!((0..60).map(|_| n.pick(&mut rng, at, [0.1, 0., 0., 0.], 9.).unwrap()).collect::<std::collections::BTreeSet<_>>().len() == 3);
     assert_eq!(n.pick(&mut rng, [], [1.; 4], 0.), None);
+}
+
+/// The plan of the floor says of what a room is made, and it says that by the ground: its own kind above all, and of the others as much
+/// as the ground is for them.
+#[test]
+fn what_a_room_is_made_of_is_in_the_plan_and_goes_by_the_ground() {
+    let (mut wet, mut dry) = ((0., 0), (0., 0));
+    for k in 0..60 { for d in 1..=FLOORS {
+        let f = Floor::generate(seed(k), d, Options::default());
+        for r in &f.rooms {
+            let of = f.site(r.id).blend;
+            assert!(Biome::Timber as usize == 0 && (0..6).all(|b| of.0[b] <= of.0[r.biome as usize]), "seed {k} depth {d} room {}: {of:?} and built as {:?}", r.id, r.biome);
+            // Of the two that want water, whichever this one is not.
+            let damp = of.0[Biome::Moss as usize].max(of.0[Biome::Cistern as usize]) as f32 / 255.;
+            if matches!(r.biome, Biome::Moss | Biome::Cistern) || d == 3 { continue; }
+            let to = if f.room_has(r.id, Bent::Wet) > MARKED { &mut wet } else { &mut dry };
+            to.0 += damp; to.1 += 1;
+        }
+    } }
+    let (wet, dry) = (wet.0 / wet.1 as f32, dry.0 / dry.1 as f32);
+    println!("a wet room that is not built for it is {wet:.2} so, and a dry one {dry:.2}");
+    assert!(wet > dry + 0.2);
+}
+
+/// `made_wants` is told by hand which stuffs a kind of room has in it. This looks into the rooms: what really lies there, or is held
+/// back there, must not want the opposite.
+#[test]
+fn a_made_room_wants_what_is_in_it() {
+    let mut seen: BTreeMap<&str, (gem_core::made::Made, [f32; 4], u32)> = BTreeMap::new();
+    for all in each(300, |s, d| Floor::generate(s, d, Options::default())) { for f in all { for m in &f.made {
+        let e = seen.entry(m.what.name()).or_insert((m.what, [0.; 4], 0));
+        let held = f.things.iter().filter(|t| t.room == m.room).filter_map(gem_core::store::behind);
+        for s in m.lies.iter().map(|l| l.stuff).chain(held) { let w = stuff_wants(s); for k in 0..4 { e.1[k] += w[k]; } }
+        e.2 += 1;
+    } } }
+    for m in gem_core::made::Made::ALL {
+        let Some((_, has, n)) = seen.get(m.name()) else { println!("{}: not one on 900 floors", m.name()); continue };
+        let agree: f32 = made_wants(m).iter().zip(has).map(|(a, b)| a * b).sum::<f32>() / *n as f32;
+        println!("{:10} wants {:?}, and what lies in it says {:?} ({n})", m.name(), made_wants(m), has.map(|h| h / *n as f32));
+        assert!(agree >= 0. && (agree > 0.05 || has.iter().all(|h| h.abs() < 0.05 * *n as f32)), "{} wants {:?}, but what lies in it says {has:?}: put what is really in it into `made_of` in nature.rs", m.name(), made_wants(m));
+    }
 }

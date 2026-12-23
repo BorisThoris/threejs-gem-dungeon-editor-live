@@ -25,12 +25,13 @@ impl Past {
     pub fn back(&mut self, w: &mut World) -> bool {
         while self.kept.len() > 1 && self.kept.back().is_some_and(|k| k.time > w.time - BACK) { self.kept.pop_back(); }
         let Some(k) = self.kept.back().filter(|k| k.time < w.time) else { return false };
-        let (pools, building) = (w.pools.rev, w.building.rev);
+        let (pools, building, smoke) = (w.pools.rev, w.building.rev, w.smoke.rev);
         *w = k.clone();
         // A copy has only the room it needs, and growing it later would show.
         w.grains.reserve(crate::tuning::ether::GRAINS_MAX - w.grains.len());
         // Whoever draws these goes by their number, and has seen higher ones. Bodies go with the clock: it has turned back.
         (w.pools.rev, w.building.rev) = (pools.max(w.pools.rev) + 1, building.max(w.building.rev) + 1);
+        w.smoke.rev = smoke.max(w.smoke.rev) + 1;
         w.events.clear();
         true
     }

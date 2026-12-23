@@ -125,7 +125,7 @@ impl World {
     fn growth_look(&mut self, i: usize) {
         let c = self.growth.cells[i];
         let (x, y) = self.growth.spot(c.at);
-        if self.kept(x, y) { return; }
+        if self.kept(x, y) || self.untold(x, y) { return; }
         let under = self.pools.at(x, y).map(|p| p.0);
         if let Some(u) = under {
             let eaten = meet(u, c.stuff) == Some((Meet::Eat, true));

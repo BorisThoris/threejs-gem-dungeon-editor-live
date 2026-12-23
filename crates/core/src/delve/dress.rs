@@ -647,5 +647,5 @@ pub fn lit(f: &crate::map::Floor) -> Vec<bool> {
     out
 }
 
-/// Is this door one a player can simply open?
-pub fn plain(k: DoorKind) -> bool { k == DoorKind::Door }
+/// Is this door one a player can simply open, or walk through?
+pub fn plain(k: DoorKind) -> bool { matches!(k, DoorKind::Door | DoorKind::Arch) }
