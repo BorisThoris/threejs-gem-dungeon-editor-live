@@ -123,8 +123,8 @@ holds smoke by tile and changes no rule. `groan.rs` lists whatever is under stra
 `strains()`. The renderer only reads: traces share the blue byte of the ground picture with the charge, growth has alpha, and smoke is
 the red of open tiles.
 
-What is struck off keeps the heat it had, unless it was alight: the blow puts that out. A thief that is shaken, by Set, by Draw or by
-losing its grip, lets go of what it took. Mending a clockwork guard winds it up again. A door that falls in takes its ice with it, and
+What is struck off keeps the heat it had, unless it was alight: the blow puts that out. A thief that is shaken by Set, or that
+loses its grip, lets go of what it took. Mending a clockwork guard winds it up again. A door that falls in takes its ice with it, and
 only what is solid holds a tile shut, so a banner that burns opens nothing.
 
 **The Crown** is a creature like the others, only so big that a blow bites where it is looked at and goes no further. Five plates hang on

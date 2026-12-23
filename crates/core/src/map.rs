@@ -42,11 +42,14 @@ pub struct Room {
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum DoorKind { Door, Vault, /// A wall until something breaks it.
-    Crack }
+    Crack,
+    /// An opening with no leaf in it, `wide` tiles from side to side. Nothing shuts it: no trap room, arena or vault has one.
+    Arch,
+}
 #[derive(Clone, Debug)]
 pub struct Door {
     pub kind: DoorKind,
-    /// The north-west of the doorway's two tiles. `across`: the passage runs east-west, so the second tile is south of the first; otherwise it is east.
+    /// The north-west of the doorway's tiles, two but for an arch. `across`: the passage runs east-west, so the second tile is south of the first; otherwise it is east.
     pub x: i32, pub y: i32, pub across: bool,
     /// The room it opens into, and the room at the far end of the passage.
     pub room: usize, pub other: usize,
@@ -54,11 +57,13 @@ pub struct Door {
     pub open: f32, pub locked: bool, pub barred: bool, /// A trap grate is down until this world time.
     pub grate_until: f32, pub jammed: bool, pub seen: bool,
     pub hits: i32, /// There is no leaf in it any more, and it never shuts again.
-    pub broken: bool,
+    pub broken: bool, /// Tiles from side to side.
+    pub wide: i32,
 }
 impl Door {
     pub fn center(&self) -> (f32, f32) {
-        if self.across { (self.x as f32 + 0.5, self.y as f32 + 1.) } else { (self.x as f32 + 1., self.y as f32 + 0.5) }
+        let half = self.wide as f32 / 2.;
+        if self.across { (self.x as f32 + 0.5, self.y as f32 + half) } else { (self.x as f32 + half, self.y as f32 + 0.5) }
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
@@ -123,6 +128,8 @@ pub struct Floor {
     pub made: Vec<crate::made::Making>,
     /// Only where there is a sky, empty below: the top of what is over a roofed tile, and what the ground is. See `crate::land`.
     pub over: Vec<f32>, pub soil: Vec<crate::land::Soil>,
+    /// What it was built as, room by room: see `crate::place`.
+    pub plan: crate::place::Plan,
 }
 
 pub fn is_solid(k: ThingKind) -> bool {
@@ -209,7 +216,7 @@ impl Floor {
                 let n = (i as i32 + d) as usize;
                 if out[n] != u16::MAX || self.flags[n] & SOLID != 0 { continue; }
                 let door = self.door_at[n];
-                if door >= 0 && !force && self.doors[door as usize].kind != DoorKind::Door { continue; }
+                if door >= 0 && !force && self.doors[door as usize].kind != DoorKind::Door && self.doors[door as usize].kind != DoorKind::Arch { continue; }
                 out[n] = out[i] + 1;
                 q.push_back(n);
             }
@@ -271,14 +278,16 @@ impl Floor {
         for d in &self.doors {
             let (dx, dy) = if d.across { (0, 1) } else { (1, 0) };
             let open = |k: i32| self.tiles[((d.y + dy * k) * self.w + d.x + dx * k) as usize].open();
-            if !open(0) || !open(1) || open(-1) || open(2) { return no(format!("the doorway at {},{} is not two tiles wide", d.x, d.y)); }
+            if !(0..d.wide).all(open) || open(-1) || open(d.wide) { return no(format!("the doorway at {},{} is not {} tiles wide", d.x, d.y, d.wide)); }
+            if d.kind == DoorKind::Arch { if !(d.open == 1. && d.broken) || [d.room, d.other].iter().any(|r| matches!(self.rooms[*r].kind, RoomKind::Trap | RoomKind::Arena | RoomKind::Vault | RoomKind::Secret)) { return no(format!("the arch at {},{} would have to shut", d.x, d.y)); } }
+            else if d.wide != 2 { return no(format!("no leaf is {} tiles wide", d.wide)); }
         }
 
         // What the eye is told: doorways level and alike, steps that can be climbed, water that lies flat, room for a head.
         let w = self.w as usize;
         for i in (0..self.tiles.len()).filter(|&i| self.tiles[i].open()) {
             let (g, c) = (self.ground[i], self.ceil[i]);
-            let bad = if self.door_at[i] >= 0 && (g != 0. || c != DOOR_H) { "uneven doorway" }
+            let bad = if self.door_at[i] >= 0 && (g != 0. || c != DOOR_H && (c < DOOR_H || self.doors[self.door_at[i] as usize].kind != DoorKind::Arch)) { "uneven doorway" }
                 else if g.abs() > RELIEF || c - g < 2.5 || c > 6. { "floor or ceiling out of bounds" }
                 else if [i + 1, i + w].iter().any(|&j| self.tiles[j].open() && (self.ground[j] - g).abs() > STEP) { "step too high" }
                 else if [i + 1, i + w].iter().any(|&j| self.tiles[i] == Tile::Water && self.tiles[j] == Tile::Water && self.ground[j] != g) { "sloping water" }
@@ -340,5 +349,6 @@ pub(crate) fn blank(seed: u32, depth: u32, w: i32, h: i32, rooms: Vec<Room>) -> 
     Floor {
         seed, depth, w, h, tiles: vec![Tile::Void; n], flags: vec![0; n], room_at: vec![-1; n], door_at: vec![-1; n], ceil: vec![3.; n], ground: vec![0.; n], rooms, doors: vec![], things: vec![],
         spawns: vec![], opened: vec![], start: (0., 0.), exit: (0., 0.), exit_room: 0, toll: toll_for(depth), free_gems: 0, made: vec![], over: vec![], soil: vec![],
+        plan: Default::default(),
     }
 }
