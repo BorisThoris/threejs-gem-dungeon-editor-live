@@ -281,11 +281,12 @@ fn ore_gives_what_it_holds_once_and_by_how_it_was_dug() {
             assert!(w.floor.things[i].gone, "{what} by {how}: {n} blows and still there");
             // What is paid for a first try (`fate.rs`) did not come out of the ore.
             let dug = |w: &World| ether(w) - lay - w.fate.tries() as f32 * tuning::fate::PAYS;
+            let tried = |w: &World| gem_matter::bank::MEETINGS.iter().enumerate().filter(|(i, _)| w.fate.tried >> i & 1 != 0).map(|(_, m)| (m.0, m.1)).collect::<Vec<_>>();
             let e = dug(&w);
-            println!("{what} by {how}: {n} blows, {e:.2} of {}, {} tried", t::WORTH[k], w.fate.tries());
+            println!("{what} by {how}: {n} blows, {e:.2} of {}, tried {:?}", t::WORTH[k], tried(&w));
             got.push(e);
             for _ in 0..5 { hit(&mut w); }
-            println!("    and after five more, {:.2}, {} tried", dug(&w), w.fate.tries());
+            println!("    and after five more, {:.2}, tried {:?}", dug(&w), tried(&w));
             assert!(dug(&w) <= e + 0.01, "it gives twice");
         }
         for (g, y) in got.iter().zip([t::BLADE, t::BALL, t::BOMB]) { assert!((g - t::WORTH[k] * y).abs() < 0.35, "{what}: {got:?}"); }

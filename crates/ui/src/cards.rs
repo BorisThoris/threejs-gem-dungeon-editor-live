@@ -112,6 +112,8 @@ impl Ui {
 
     pub(crate) fn ending(&mut self, ctx: &Ctx, pen: &mut Pen, acts: &mut Vec<Action>) {
         let Some(w) = ctx.world else { return };
+        // The deeds are listed below, and nothing may hide what ended the run.
+        self.toasts.clear();
         let won = w.phase == Phase::Won;
         let p = &w.player;
         pen.rect(r(0., 0., ctx.w, ctx.h), fade(NIGHT, self.fade_in(self.t / 0.5)));
