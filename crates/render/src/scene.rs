@@ -111,6 +111,7 @@ impl Scene {
     }
 
     fn creatures(&mut self, s: &Shot, w: &World, fx: &mut Fx, out: &mut Grains) {
+        w.shown();
         for m in &w.mobs {
             // Hidden entirely while it is waiting somewhere else.
             if m.gone || m.mode == Mode::Away && matches!(m.kind, MobKind::Harrier | MobKind::Cutpurse) { continue; }
@@ -151,6 +152,7 @@ impl Scene {
             Warden | Keeper => (0.6, 2.4), Bonehand | Husk => (0.4, if m.mode == Mode::Sleep { 0. } else { 1.6 }), Cutpurse => (0.34, 1.), Harrier => (0.6, 0.5),
             Golem => (0.7, if m.mode == Mode::Sleep { 0.7 } else { 1.9 }), Clockwork => (0.45, 2.), Slime => (0.65, 0.6), Gob => (0.36, 0.),
             Reaper => (0.5, 0.), Crown => (1., 3.), Sentry => (0.36, 1.6), Rat | Toad | Louse | Stoat => (0.24, 0.), Moth | Wisp => (0.18, 0.), Bats => (0.42, 0.),
+            k => gem_core::kept::kept(k).map_or((0.45, 1.7), |b| (b.wide, if m.mode == Mode::Sleep { 0. } else { b.tall })),
         };
         if !s.cam.sees([x, y, g + m.h + 1.3], 2.6) && far > 3. { return; }
         let dead = m.mode == Mode::Dead;

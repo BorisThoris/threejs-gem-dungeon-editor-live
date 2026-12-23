@@ -40,7 +40,6 @@ impl World {
                 match m.kind {
                     MobKind::Warden => self.warden(m),
                     MobKind::Bonehand | MobKind::Husk => self.bonehand(m),
-                    MobKind::Golem | MobKind::Clockwork | MobKind::Slime | MobKind::Gob => self.bonehand(m),
                     MobKind::Rat | MobKind::Louse | MobKind::Stoat => self.small_life(m),
                     MobKind::Moth => self.moth(m),
                     MobKind::Bats => self.bats(m),
@@ -52,6 +51,8 @@ impl World {
                     MobKind::Keeper => self.keeper(m),
                     MobKind::Reaper => self.reaper(m),
                     MobKind::Crown => {}
+                    // Whoever is only a row or a sheet.
+                    _ => self.bonehand(m),
                 }
             } else if m.kind == MobKind::Warden && self.time > self.sim.warden.back_at {
                 (m.x, m.y) = self.far_room();

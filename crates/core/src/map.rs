@@ -102,7 +102,11 @@ pub enum MobKind { Warden, Harrier, Bonehand, Rat, Moth, Bats, Toad, Cutpurse, S
     Husk, /// They want nothing of the player: one grazes on what grows, the other hunts what is small.
     Louse, Stoat,
     /// These four are rows in `crate::beings`.
-    Golem, Clockwork, Slime, Gob }
+    Golem, Clockwork, Slime, Gob,
+    /// From here on they are sheets, and the first is the lab's: see `crate::kept`.
+    Draft,
+    Wick,
+}
 #[derive(Clone, Copy, Debug)]
 pub struct Spawn { pub kind: MobKind, pub x: f32, pub y: f32, pub room: usize }
 

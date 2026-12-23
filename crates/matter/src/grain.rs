@@ -10,10 +10,10 @@ use std::f32::consts::{PI, TAU};
 pub struct Blueprint {
     pub plan: Plan,
     /// The size of every shape at rest, so that a pose can say how far it has stretched.
-    rest: Vec<V>,
+    pub(crate) rest: Vec<V>,
 }
 /// How far apart they sit, in grains. With every other row shifted, squares of `COVER` close it from any side.
-const SPACING: f32 = 1.12;
+pub(crate) const SPACING: f32 = 1.12;
 /// A cloth sways in this many bands, each a part of its own.
 const BANDS: usize = 4;
 fn parts_of(s: &Shape) -> usize { if let Shape::Cloth(_) = s { BANDS } else { 1 } }
@@ -37,6 +37,9 @@ fn extent(s: &Shape) -> V {
 fn rest(f: Figure) -> (Act, f32) {
     match f { Figure::Bat => (Act::Fly, 0.28), Figure::Harrier | Figure::Moth => (Act::Idle, 0.27), Figure::Chest | Figure::Spikes => (Act::Open, 1.), _ => (Act::Idle, 0.) }
 }
+
+/// Its parts as they were when it was measured.
+pub(crate) fn at_rest(b: &Blueprint, f: Figure, out: &mut Vec<Part>) { let (act, t) = rest(f); pose(b, f, act, t, out); }
 
 thread_local! { static SCENE: RefCell<Model> = RefCell::default(); }
 
@@ -334,7 +337,7 @@ const STRAPS: usize = 12;
 /// Up to five close by, each naming the other; then whatever hangs apart is tied to the nearest thing with a slot left.
 /// The body is tied together first and by itself, so that it holds without what it wears; each plate of that (`plate`, 0
 /// for the body) hangs on it by straps of its own.
-fn neighbours(spots: &[V], plate: &[u16], gap: f32) -> Vec<[u16; 6]> {
+pub(crate) fn neighbours(spots: &[V], plate: &[u16], gap: f32) -> Vec<[u16; 6]> {
     let n = spots.len();
     let (mut near, mut held) = (vec![[NONE; 6]; n], vec![0usize; n]);
     let mut root: Vec<u32> = (0..n as u32).collect();

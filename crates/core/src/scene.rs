@@ -17,8 +17,11 @@ use std::fmt::Write;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Place { Own, Made(Made), Kind(RoomKind) }
 impl Place {
-    pub const ALL: [Place; 21] = { use RoomKind::*; [Place::Own, Place::Made(Made::Cistern), Place::Made(Made::Oilstore), Place::Made(Made::Smithy), Place::Made(Made::Nest), Place::Made(Made::Kitchen), Place::Made(Made::Overgrown), Place::Made(Made::Rot),
-        Place::Kind(Start), Place::Kind(Exit), Place::Kind(Normal), Place::Kind(Treasure), Place::Kind(Shop), Place::Kind(Shrine), Place::Kind(Vault), Place::Kind(Arena), Place::Kind(Memory), Place::Kind(Ledger), Place::Kind(Trap), Place::Kind(Secret), Place::Kind(Boss)] };
+    pub const ALL: [Place; 23] = { use RoomKind::*; [Place::Own, Place::Made(Made::Cistern), Place::Made(Made::Oilstore), Place::Made(Made::Smithy), Place::Made(Made::Nest), Place::Made(Made::Kitchen), Place::Made(Made::Overgrown), Place::Made(Made::Rot),
+        Place::Kind(Start), Place::Kind(Exit), Place::Kind(Normal), Place::Kind(Treasure), Place::Kind(Shop), Place::Kind(Shrine), Place::Kind(Vault), Place::Kind(Arena), Place::Kind(Memory), Place::Kind(Ledger), Place::Kind(Trap), Place::Kind(Secret), Place::Kind(Boss),
+        Place::Made(Made::Draft),
+        Place::Made(Made::Washhouse),
+    ] };
     pub fn name(self) -> String { match self { Place::Own => "assay".into(), Place::Made(m) => m.name().into(), Place::Kind(k) => format!("{k:?}").to_lowercase() } }
     pub fn named(s: &str) -> Option<Place> { Place::ALL.into_iter().find(|p| p.name() == s) }
 }
@@ -82,10 +85,15 @@ impl World {
 
     /// The set-up as it is now; `seed` and `at` are what it was made with.
     pub fn lab_text(&self, seed: u32, at: Place) -> String {
+        self.shown();
         let new = World::lab_at(seed, at);
+        self.shown();
         let (w, p) = (self, &self.player);
         let mut o = format!("lab1 at={} seed={seed} you={:.2},{:.2},{:.3}", at.name(), p.x, p.y, p.face);
         for (s, n, to) in trial::changes(self.sim.trial) { let _ = write!(o, " row={},{},{to}", word(s), n.name()); }
+        for (a, b, how) in trial::met(self.sim.trial) { let _ = write!(o, " meet={},{},{}", word(a), word(b), trial::word(how)); }
+        if w.sim.draft.is_some() { let _ = write!(o, " draft={}", w.draft_text().trim_end().replace(' ', "~").replace('\n', "|")); }
+        if w.sim.room.is_some() { let _ = write!(o, " room={}", w.plan_text().trim_end().replace(' ', "~").replace('\n', "|")); }
         for i in &w.floor.opened { let _ = write!(o, " open={i}"); }
         for k in w.building.weak.iter().filter(|k| new.floor.tile(k.x as f32, k.y as f32).open()) { let _ = write!(o, " wall={},{},{:.2}", k.x, k.y, k.left); }
         for (i, t) in w.floor.things.iter().enumerate() {
@@ -124,11 +132,17 @@ impl World {
         let words: Vec<(&str, &str)> = words.map(|w| w.split_once('=')).collect::<Option<_>>()?;
         let one = |k: &str| words.iter().find(|w| w.0 == k).map(|w| w.1);
         let (seed, at) = (one("seed")?.parse().ok()?, Place::named(one("at")?)?);
+        // Its room is drawn as it says, so that comes before the room.
+        if let Some(t) = one("room") { crate::plans::show(Some(Box::leak(Box::new(crate::plans::read(&t.replace('~', " ").replace('|', "\n")).ok()?)))); } else if at == Place::Made(Made::Draft) { crate::plans::show(None); }
         let mut w = World::lab_at(seed, at);
         let mut rows = None;
         for t in words.iter().filter(|w| w.0 == "row") { let v: Vec<&str> = t.1.split(',').collect(); let [s, n, to] = v[..] else { return None }; rows = trial::with(rows, stuff(s)?, trial::Number::named(n)?, to.parse().ok()?); }
+        for t in words.iter().filter(|w| w.0 == "meet") { let v: Vec<&str> = t.1.split(',').collect(); let [a, b, how] = v[..] else { return None }; rows = trial::meeting(rows, stuff(a)?, stuff(b)?, trial::said(how)?); }
         w.sim.trial = rows;
+        w.sim.room = one("room").and_then(|_| crate::plans::of(Made::Draft));
         let _rows = trial::read(rows);
+        if let Some(t) = one("draft") { w.lab_draft(&t.replace('~', " ").replace('|', "\n")).ok()?; }
+        w.shown();
         w.mobs.clear();
         w.pools = crate::wet::Pools::dry(&w.floor, w.pools.rev);
         w.growth = crate::wet::Pools::dry(&w.floor, w.growth.rev);

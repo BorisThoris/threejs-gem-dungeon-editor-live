@@ -12,7 +12,7 @@ use crate::state::World;
 use crate::stress::Load;
 use crate::tries::{Aim, Harm, MOBS, Put, SLANTS, THINGS};
 use gem_matter::trial::{self, Number};
-use gem_matter::{Stuff, Zone, bank::{MEETINGS, Meet, carries, sears, slick}};
+use gem_matter::{Stuff, Zone, bank::{Meet, carries, sears, slick}};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Page { /// What is under the crosshair: the inspector's own.
@@ -167,7 +167,7 @@ impl Bench {
 
 /// Everything the bank has a stuff do when it meets another, and what it does by itself.
 fn meets(s: Stuff) -> Vec<String> {
-    let mut v: Vec<String> = MEETINGS.iter().enumerate().filter(|(_, m)| m.0 == s || m.1 == s).map(|(i, m)| {
+    let mut v: Vec<String> = trial::meetings().iter().enumerate().filter(|(_, m)| m.0 == s || m.1 == s).map(|(i, m)| {
         let o = if m.0 == s { m.1 } else { m.0 }.row().name;
         let how = match (m.2, m.0 == s) { (Meet::Quench, _) => "both are spent".into(), (Meet::Light, true) => "takes fire".into(), (Meet::Light, _) => "lights it".into(), (Meet::Set(x), _) => format!("makes {}", x.row().name), (Meet::Eat, true) => "eats it".into(), (Meet::Eat, _) => "is eaten".into(), (Meet::Temper, _) => "hot, goes brittle".into(), (Meet::Melt, _) => "melts".into(), #[allow(unreachable_patterns)] (m, _) => format!("{m:?}").to_lowercase() };
         format!("{o}: {how} ({})", i + 1)

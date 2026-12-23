@@ -1,6 +1,8 @@
 //! Rooms made of something (`crate::made`): which of the plain rooms with sleepers in them get to be one, and what is put
 //! there. The sleepers are the ones the floor had, so nobody is added. A room that will not take it is left as it was.
 
+mod plan;
+
 use super::*;
 use crate::made::{Lie, Made, Making};
 use crate::tuning::made as own;
@@ -26,7 +28,7 @@ impl Dresser<'_> {
             if self.p.f.made.len() >= own::MOST[self.depth.clamp(1, 3) as usize - 1] { break; }
             let biome = self.p.f.rooms[r].biome;
             let mut order: Vec<(f32, Made)> = vec![];
-            for m in Made::ALL { if self.p.f.made.iter().all(|o| o.what != m) { order.push((self.rng.unit() + if m.suits(biome) { 0.45 } else { 0. } + m.rare(), m)); } }
+            for m in crate::plans::may() { if self.p.f.made.iter().all(|o| o.what != m) { order.push((self.rng.unit() + if m.suits(biome) { 0.45 } else { 0. } + m.rare(), m)); } }
             order.sort_by(|a, b| b.0.total_cmp(&a.0));
             for (_, what) in order { if let Some((lies, smith)) = self.attempt(|s| s.fill(r, what).filter(|_| s.served(r))) { self.p.f.made.push(Making { what, room: r, lies, smith }); break; } }
         }
@@ -97,7 +99,7 @@ impl Dresser<'_> {
     }
 
     fn fill(&mut self, r: usize, what: Made) -> Filled {
-        match what { Made::Cistern => self.cistern(r), Made::Oilstore => self.oilstore(r), Made::Smithy => self.smithy(r), Made::Nest => self.nest(r), Made::Kitchen => self.kitchen(r), Made::Overgrown => self.overgrown(r), Made::Rot => self.rot(r) }
+        match what { Made::Cistern => self.cistern(r), Made::Oilstore => self.oilstore(r), Made::Smithy => self.smithy(r), Made::Nest => self.nest(r), Made::Kitchen => self.kitchen(r), Made::Overgrown => self.overgrown(r), Made::Rot => self.rot(r), m => crate::plans::of(m).and_then(|p| self.planned(r, p)) }
     }
 
     /// Water under the sleepers and about them, as much as leaves a dry way to everything else.

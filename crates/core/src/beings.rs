@@ -40,7 +40,7 @@ pub fn nature(kind: MobKind) -> Option<&'static Nature> {
         MobKind::Clockwork => const { &Nature { hp: 6, speed: 3.9, slow: 0.9, reach: 1.35, flinch: 0.6, stride: 0.55, who: "a clockwork guard", voice: Ev::Ratchet, sleeps: false, splits: None, homes: &[Timber, Ember, Stone, Cistern], most: [0, 1, 2] } },
         MobKind::Slime => const { &Nature { hp: 5, speed: 2.5, slow: 1.1, reach: 1., flinch: 0.8, stride: 0.8, who: "a slime", voice: Ev::Slosh, sleeps: false, splits: Some(MobKind::Gob), homes: &[Moss, Cistern, Bone, Timber], most: [1, 1, 2] } },
         MobKind::Gob => const { &Nature { hp: 2, speed: 3.6, slow: 0.9, reach: 0.9, flinch: 1.2, stride: 0.5, who: "half a slime", voice: Ev::Slosh, sleeps: false, splits: None, homes: &[], most: [0; 3] } },
-        _ => return None,
+        k => return crate::kept::kept(k).map(|k| &k.nature),
     })
 }
 /// Whether it is one of these.
@@ -314,7 +314,7 @@ impl World {
         let (start, walk) = (self.floor.start, self.floor.steps(self.floor.start));
         let solid: Vec<bool> = self.floor.flags.iter().map(|f| f & SOLID != 0).collect();
         let mut full: Vec<usize> = vec![];
-        for kind in [MobKind::Golem, MobKind::Clockwork, MobKind::Slime] {
+        for kind in [MobKind::Golem, MobKind::Clockwork, MobKind::Slime].into_iter().chain(crate::kept::homely()) {
             let n = nature(kind).expect("they all have one");
             for _ in 0..n.most[d as usize - 1] {
                 if !rng.chance(TURNS_UP) { continue; }
