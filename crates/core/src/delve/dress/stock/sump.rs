@@ -13,8 +13,12 @@ impl Dresser<'_> {
         // In tiles, how far it lies from its middle: it fills them evenly from there.
         let wide = (air::SUMP / air::SUMP_EACH / PI).sqrt() + 0.7;
         let mut spots = self.spots(r, wide as i32 + 3, |s, x, y| -s.abed(r, x, y) * 1.5);
+        // An arch out of the next room is a way in as well, and `spots` only knows of this room's own.
+        // Once `furnish` counts an arch for both its rooms, this can go.
+        let arches: Vec<At> = self.p.f.doors.iter().filter(|d| d.kind == DoorKind::Arch && d.other == r).flat_map(|d| d.tiles()).collect();
+        spots.retain(|at| arches.iter().all(|a| apart(*a, *at) >= (wide as i32 + 3) as f32));
         // Nothing that a floor needs lies in the hollow: nobody has to go in.
-        let needed: Vec<At> = self.p.f.things.iter().filter(|t| t.room == r && matches!(t.kind, Gem | Key | Chest | Vein | Stairs | Plinth)).map(|t| (t.x as i32, t.y as i32)).collect();
+        let needed: Vec<At> = self.p.f.things.iter().filter(|t| t.room == r && matches!(t.kind, Gem | Key | Chest | Vein | Stairs | Plinth | Nest)).map(|t| (t.x as i32, t.y as i32)).collect();
         spots.retain(|at| needed.iter().all(|n| Made::Sump.hollow(n.0 - at.0, n.1 - at.1) == 0));
         spots.into_iter().find_map(|at| self.attempt(|s| {
             // It lies in a hollow, which `relief` makes, and the flame stands on the level. No other of the room's own may stand in it, and one may not be far.

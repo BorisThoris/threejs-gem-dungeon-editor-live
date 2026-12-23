@@ -117,9 +117,9 @@ impl World {
         self.mobs = mobs;
         if near(self.player.x, self.player.y) { let n = self.sips(x, y, sickens, SPLASH_ME.min(MOST - self.player.ill)); self.poison_me(n, "a jar of poison that broke too near"); }
     }
-    /// One has died with it inside: it runs out where they lie.
+    /// One has died with it inside: it runs out where they lie, in whole drops, and what is less than one dries in them.
     pub(crate) fn poison_ends(&mut self, m: &mut Mob) {
-        let n = (m.poison_drawn() / DROP).round() as usize;
+        let n = (m.poison_drawn() / DROP + 1e-3) as usize;
         for k in 0..n { let a = k as f32 * 2.4; self.free(Grain::dust(m.x, m.y, m.h + 0.15, (a.cos() * 0.5, a.sin() * 0.5, 0.6), Stuff::Venom, violet())); }
     }
 
