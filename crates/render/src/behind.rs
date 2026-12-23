@@ -57,7 +57,8 @@ pub struct Behind { slits: Vec<Slit>, was: Vec<Slit> }
 impl Behind {
     /// After the scene has its lights and before they are sent.
     pub fn frame(&mut self, gpu: &Gpu, world: Option<&World>, cam: &Camera, level: &mut Level, scene: &mut Scene) {
-        let Some(w) = world else { self.slits.clear(); return };
+        // Where heights are written wide, that byte is what rays go by.
+        let Some(w) = world.filter(|_| level.highs.is_empty()) else { self.slits.clear(); self.was.clear(); return };
         if self.follow(w, (cam.eye[0], cam.eye[1]), &scene.glows, level) { gpu.send_tiles(&level.texels); }
         shafts(w, cam, level, scene);
         // Where much of the wall is gone, a little of it falls on the floor in front.
