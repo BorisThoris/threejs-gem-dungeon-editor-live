@@ -1,13 +1,13 @@
 // The floor itself: walls, paving, ceilings and water, one instance per rectangle, built once.
 struct In {
     @location(0) pos: vec4f, @location(1) size: vec2f, // w: height of the ground the wall stands on
-    @location(2) meta_: vec4u, // kind (0 floor, 1 ceiling, 2..5 wall facing east, south, west, north, 6 water), layer, neighbours, the layer it turns into
-    @location(3) ends: vec4f, // how far it has, at each corner
+    @location(2) meta_: vec4u, // kind (0 floor, 1 ceiling, 2..5 wall facing east, south, west, north, 6 water), layer and in the high half the one it turns into, neighbours, spare
+    @location(8) ends: vec4f, // how far it has, at each corner
 }
 struct Mid {
     @builtin(position) clip: vec4f, @location(0) at: vec3f, @location(1) uv: vec2f,
     @location(2) @interpolate(flat, either) meta_: vec4u, @location(3) @interpolate(flat, either) size: vec2f, @location(4) @interpolate(flat, either) base: f32,
-    @location(5) @interpolate(flat, either) ends: vec4f,
+    @location(7) @interpolate(flat, either) ends: vec4f,
 }
 struct Surface { @location(0) color: vec4f, @location(1) shape: vec4f }
 
@@ -60,13 +60,13 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
     let s = squeeze(select(dpdx(flat_uv), dpdx(wall_uv), wall) * size, select(dpdy(flat_uv), dpdy(wall_uv), wall) * size);
     let gx = vec2f(s.fine / size.x, 0.0); let gy = vec2f(0.0, s.fine / size.y);
     // Which of the two that meet here, square by square, and a dark line where they do. `Floor::laid_at` goes by the same.
-    var layer = i32(m.meta_.y); var seam = 1.0;
+    var layer = i32(m.meta_.y & 15u); var seam = 1.0;
     if (any(m.ends > vec4f(0.0))) {
         let p = floor(select(m.at.xy, vec2f(dot(m.at, side), m.at.z), wall) * PPU);
         let c = select(m.uv, vec2f(fract((p.x + 0.5) / PPU * (side.x + side.y)), 0.0), wall);
         let on = select((p + 0.5) / PPU - floor(m.at.xy), c, wall || water);
         let more = mix(mix(m.ends.x, m.ends.y, on.x), mix(m.ends.z, m.ends.w, on.x), on.y) - ragged(p);
-        if (more > 0.0) { layer = i32(m.meta_.w); }
+        if (more > 0.0) { layer = i32(m.meta_.y >> 4u); }
         if (abs(more) < 0.02) { seam = 0.62; }
     }
     var color = vec3f(0.0); var aux = vec4f(0.0);

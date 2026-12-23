@@ -10,6 +10,8 @@ use gem_core::map::{DOOR_H, DoorKind, Floor, ROUND, ThingKind, Tile};
 #[repr(C)]
 pub struct Slab { pos: [f32; 4], size: [f32; 2], meta: [u8; 4], /// How far it is from the first of its two layers to the second at each corner, west before east and north before south.
     ends: [u8; 4] }
+/// Both layers of a face in the one byte, the first in the low half. Open country packs that byte in its own way.
+fn both(two: (gem_core::map::Biome, gem_core::map::Biome), from: u8) -> u8 { (from + two.0 as u8) | (from + two.1 as u8) << 4 }
 
 /// Side of the tile map texture; every floor fits.
 pub const MAP: usize = 128;
@@ -76,8 +78,8 @@ impl Level {
             let mask = |hit: &dyn Fn(i32, i32) -> bool| ROUND_US.iter().enumerate().fold(0u8, |m, (k, d)| m | (hit(x + d.0, y + d.1) as u8) << k);
             let wet = f.tiles[id(x, y)] == Tile::Water;
             let low = mask(&|a, b| solid(f, a, b) || ground(a, b) > g + 0.01);
-            self.slabs.push(Slab { pos: [fx, fy, g, g], size: [1., 1.], meta: [if wet { WATER } else { FLOOR }, two.0 as u8, low, two.1 as u8], ends: mix });
-            self.slabs.push(Slab { pos: [fx, fy, c, c], size: [1., 1.], meta: [CEILING, CEILINGS + two.0 as u8, mask(&|a, b| solid(f, a, b) || ceil(a, b) < c - 0.01), CEILINGS + two.1 as u8], ends: mix });
+            self.slabs.push(Slab { pos: [fx, fy, g, g], size: [1., 1.], meta: [if wet { WATER } else { FLOOR }, both(two, 0), low, 0], ends: mix });
+            self.slabs.push(Slab { pos: [fx, fy, c, c], size: [1., 1.], meta: [CEILING, both(two, CEILINGS), mask(&|a, b| solid(f, a, b) || ceil(a, b) < c - 0.01), 0], ends: mix });
             // The faces of whatever stands around, seen from here: whole walls, risers, and the drop of a lower ceiling.
             for (k, (dx, dy)) in [(-1, 0), (0, -1), (1, 0), (0, 1)].into_iter().enumerate() {
                 let (a, b) = (x + dx, y + dy);
@@ -86,7 +88,7 @@ impl Level {
                 let (p, q) = [(0, 2), (0, 1), (1, 3), (2, 3)][k];
                 let ends = [mix[p], mix[q], mix[p], mix[q]];
                 let mut face = |from: f32, to: f32, turns: u8| if to > from + 0.005 {
-                    self.slabs.push(Slab { pos: [at[0], at[1], from, f.ground[id(x, y)]], size: [1., to - from], meta: [WALL + k as u8, two.0 as u8, turns, two.1 as u8], ends });
+                    self.slabs.push(Slab { pos: [at[0], at[1], from, f.ground[id(x, y)]], size: [1., to - from], meta: [WALL + k as u8, both(two, 0), turns, 0], ends });
                 };
                 if solid(f, a, b) {
                     // Along the wall: are the next tiles over walls that turn a corner here?
@@ -103,7 +105,7 @@ impl Level {
             const HALF: f32 = 0.25;
             let (g, biome) = (f.ground_at(t.x, t.y), self.biomes[f.idx(t.x, t.y)]);
             for (k, (dx, dy)) in [(HALF, -HALF), (-HALF, HALF), (-HALF, -HALF), (-HALF, -HALF)].into_iter().enumerate() {
-                self.slabs.push(Slab { pos: [t.x + dx, t.y + dy, g + from, g], size: [HALF * 2., to - from], meta: [WALL + k as u8, biome, 4, biome], ends: [0; 4] });
+                self.slabs.push(Slab { pos: [t.x + dx, t.y + dy, g + from, g], size: [HALF * 2., to - from], meta: [WALL + k as u8, biome, 4, 0], ends: [0; 4] });
             }
         } }
         (new, true)
