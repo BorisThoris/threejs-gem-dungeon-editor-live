@@ -140,8 +140,8 @@ impl Dresser<'_> {
             let leak = s.lie(r, Stuff::Oil, own::LEAK, from, None)?;
             // The floor falls towards whoever lies nearest.
             let bed = s.beds(r).into_iter().map(|b| b.1).min_by(|a, b| apart(*a, from).total_cmp(&apart(*b, from)))?;
-            let k = 1.8 / apart(bed, from).max(1.8);
-            let run = s.lie(r, Stuff::Oil, own::RUN, (from.0 + ((bed.0 - from.0) as f32 * k).round() as i32, from.1 + ((bed.1 - from.1) as f32 * k).round() as i32), None);
+            // As far that way as it will lie.
+            let run = [3., 2.4, 1.8, 1.2].into_iter().find_map(|far| { let k = far / apart(bed, from).max(far); s.lie(r, Stuff::Oil, own::RUN, (from.0 + ((bed.0 - from.0) as f32 * k).round() as i32, from.1 + ((bed.1 - from.1) as f32 * k).round() as i32), None) });
             let to = run.map_or(from, |l| (l.x as i32, l.y as i32));
             // A fire a push away from that, and not so near as to need no push.
             let near = |t: At| (2. ..4.5).contains(&apart(t, to)) && apart(t, from) > 2.;

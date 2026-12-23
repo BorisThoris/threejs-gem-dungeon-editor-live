@@ -300,13 +300,13 @@ fn harm(seed: u32, what: Made, deed: impl Fn(&mut World) -> bool) -> Option<(usi
 fn asleep_near(w: &World, p: (f32, f32)) -> (f32, f32) { w.mobs.iter().map(|m| (m.x, m.y)).min_by(|a, b| (a.0 - p.0).hypot(a.1 - p.1).total_cmp(&(b.0 - p.0).hypot(b.1 - p.1))).unwrap() }
 #[test]
 fn one_push_in_the_kitchen_or_the_oil_store_reaches_who_sleeps_there() {
-    let kitchen: Vec<_> = (0..12).filter_map(|s| harm(s * 100, Made::Kitchen, |w| { let i = thing(w, ThingKind::Cauldron); let to = asleep_near(w, at(w, i)); push(w, i, to) })).collect();
-    let store: Vec<_> = (0..12).filter_map(|s| harm(s * 100, Made::Oilstore, |w| {
+    let kitchen: Vec<_> = (0..40).filter_map(|s| harm(s * 100, Made::Kitchen, |w| { let i = thing(w, ThingKind::Cauldron); let to = asleep_near(w, at(w, i)); push(w, i, to) })).collect();
+    let store: Vec<_> = (0..40).filter_map(|s| harm(s * 100, Made::Oilstore, |w| {
         let l = w.floor.made.iter().find(|m| m.what == Made::Oilstore).unwrap().lies.clone();
         let near = |w: &World, i: usize| { let p = at(w, i); (p.0 - l[0].x).hypot(p.1 - l[0].y) };
         let i = (0..w.floor.things.len()).filter(|&i| w.floor.things[i].kind == ThingKind::Brazier && w.floor.things[i].on).min_by(|a, b| near(w, *a).total_cmp(&near(w, *b))).unwrap();
         push(w, i, (l.last().unwrap().x, l.last().unwrap().y))
     })).collect();
     println!("kitchen {kitchen:?}\nstore {store:?}");
-    for of in [kitchen, store] { assert!(of.len() >= 8 && of.iter().filter(|h| h.1 > 0).count() * 2 > of.len(), "{of:?}"); }
+    for of in [kitchen, store] { assert!(of.len() >= 27 && of.iter().filter(|h| h.1 > 0).count() * 2 > of.len(), "{of:?}"); }
 }
