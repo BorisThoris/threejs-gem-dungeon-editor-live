@@ -64,7 +64,7 @@ impl Marks {
             let slid = if self.how == Stop::Askew { 5. } else { 0. };
             let bars = [r(cx - 4. + slid, cy - 12., 8., 2.), r(cx - 4. - slid, cy + 10., 8., 2.), r(cx - 12., cy - 4. - slid, 2., 8.), r(cx + 10., cy - 4. + slid, 2., 8.)];
             let halves = bars.map(|b| if b.w > b.h { [r(b.x - 1., b.y, 3., 2.), r(b.x + 6., b.y, 3., 2.)] } else { [r(b.x, b.y - 1., 2., 3.), r(b.x, b.y + 6., 2., 3.)] });
-            let marks = if self.how == Stop::Through { &halves.as_flattened()[..] } else { &bars[..] };
+            let marks = if self.how == Stop::Through { halves.as_flattened() } else { &bars[..] };
             for &b in marks { pen.rect(b.inset(-1.), fade(INK, 0.6 * k.min(1.))); pen.rect(b, fade(BLUE, k)); }
         }
         if self.limb < LIMB {
