@@ -159,7 +159,7 @@ impl World {
         self.green_lay();
         self.appetite_people();
         self.life_lay();
-        if depth > 0 { self.being_settle(); self.hide_secrets(); }
+        if depth > 0 { self.being_settle(); self.hide_secrets(); } else { self.secrets = Default::default(); }
         if !self.mobs.iter().any(|m| m.kind == MobKind::Warden) { self.player.ether = (self.player.ether + std::mem::take(&mut self.sim.stolen)).min(crate::tuning::ether::ETHER_MAX); }
         if depth > FLOORS {
             let hp = BOSS_HP * power(self.cycle);

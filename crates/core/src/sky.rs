@@ -57,7 +57,7 @@ pub fn weather(seed: u32, clock: f64) -> Weather {
     let settled = over(0., FAIR, clock as f32);
     let front = slow(seed, 1, clock, FRONT) * 0.7 + slow(seed, 2, clock, FRONT / 3.) * 0.3;
     let cloud = 0.25 + (over(0.3, 0.62, front) - 0.25) * (0.35 + 0.65 * settled);
-    let falls = over(0.58, 0.8, front) * settled;
+    let falls = over(0.58, 0.8, front) * over(FAIR * 0.5, FAIR, clock as f32);
     let sun = ((hour - 9.) / 12. * PI).sin();
     let warm = MILD + SWING * sun - 4. * cloud + (slow(seed, 3, clock, DAY * 1.6) - 0.5) * SPELLS * settled;
     let cold = 1. - over(0., 2., warm);

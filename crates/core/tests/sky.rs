@@ -80,3 +80,11 @@ fn the_same_weather_twice() {
     let go = || { let mut w = World::lab_glade(5, RAIN); w.sky.fix(None); w.sky.clock = 5000.; run(&mut w, 30.); (w.sky.to_owned().hour, w.pools.cells.clone(), w.sky.soaked) };
     assert_eq!(go(), go());
 }
+/// What was hidden and told on the floor before is not looked for in the open.
+#[test]
+fn whoever_comes_up_from_any_floor_leaves_its_secrets_there() {
+    for seed in 0..12 {
+        // It begins on the first floor, and goes up from there.
+        run(&mut World::lab_glade(seed, FAIR), 1.);
+    }
+}
