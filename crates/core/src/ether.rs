@@ -36,7 +36,7 @@ fn worth(f: Figure) -> f32 { match f { Figure::Warden => 5., Figure::Rat | Figur
     Figure::Olm => 8., Figure::Chiton => 4., _ => 0. } }
 /// What a fire may take from the player: never anything a floor needs. (A chest is wood too.)
 pub fn flammable(kind: ThingKind) -> bool { use ThingKind::*; matches!(kind, Barrel | Crate | Table | Shelf | Banner | Web | Tub | Cask | Sac | Sporecap
-    | Sluice | Post | Cleat | Boards
+    | Sluice | Post | Cleat | Boards | Lamppost
     | Oak | Pine | Birch | Bush | Log) }
 /// The same of one that stands there: the boards of an open gate are up in its frame, out of the way of any fire.
 pub(crate) fn takes_fire(t: &Thing) -> bool { flammable(t.kind) && !(t.kind == ThingKind::Sluice && t.on) }

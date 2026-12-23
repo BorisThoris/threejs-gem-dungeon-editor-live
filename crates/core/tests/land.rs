@@ -183,3 +183,22 @@ fn what_is_left_of_the_statue_is_not_in_the_way() {
         assert!(w.player.x > 65.5, "seed {seed}: stuck at {},{}", w.player.x, w.player.y);
     }
 }
+
+/// Lanterns stand beside the road, throw their light on it, and burn at night only.
+#[test]
+fn a_lantern_stands_by_the_road_and_burns_at_night() {
+    let mut w = World::lab_land(5);
+    let posts: Vec<usize> = (0..w.floor.things.len()).filter(|&i| w.floor.things[i].kind == ThingKind::Lamppost).collect();
+    assert_eq!(posts.len(), 2);
+    for &i in &posts { let t = &w.floor.things[i]; assert!(w.floor.soil_at(t.x, t.y) != Soil::Path && w.floor.soil_at(t.x + t.face.cos(), t.y + t.face.sin()) == Soil::Path); }
+    let at = |hour: f32| gem_core::sky::Weather { hour, cloud: 0., rain: 0., snow: 0., mist: 0., wind: 0., warm: 10. };
+    let (x, y) = (w.floor.things[posts[0]].x, w.floor.things[posts[0]].y);
+    (w.player.x, w.player.y) = (x + 3., y);
+    let shines = |w: &World| w.lights.iter().any(|l| l.kind == LightKind::Glass);
+    w.sky.fix(Some(at(0.)));
+    for _ in 0..60 { w.step(&Input::default()); }
+    assert!(posts.iter().all(|&i| w.floor.things[i].on) && shines(&w));
+    w.sky.fix(Some(at(12.)));
+    for _ in 0..60 { w.step(&Input::default()); }
+    assert!(posts.iter().all(|&i| !w.floor.things[i].on) && !shines(&w));
+}
