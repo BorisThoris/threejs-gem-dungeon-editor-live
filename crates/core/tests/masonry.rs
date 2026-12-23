@@ -366,3 +366,29 @@ fn a_bomb_by_a_wall_is_no_landslide() {
     println!("bays of roof a bomb by a wall brings down (mean, middle, nine in ten, worst): {:?} with walls that stand, {:?} with walls that open", said[0], said[1]);
     assert!(said[1].0 < 0.6 && said[1].1 == 0 && said[1].2 <= 2, "{said:?}");
 }
+
+/// What a wall is built of says how long somebody is at it.
+#[test]
+fn every_kind_of_wall_has_its_price() {
+    let price = |biome: Biome, with: Weapon| {
+        let mut w = World::lab_walls(5, biome, 1);
+        w.player.weapon = with;
+        let (from, mut blows) = (w.time, 0);
+        while !open(&w, 7, 8) && blows < 200 {
+            blows += 1;
+            (w.player.x, w.player.y) = (6.3, if blows % 4 < 2 { 8.25 } else { 8.75 });
+            let i = Input { aim: Some(0.), attack: true, pitch: [0f32, -0.35, -0.7, -0.95][blows % 7 % 4], ..Default::default() };
+            w.step(&i);
+            go(&mut w, &Input { attack: false, ..i }, with.info().recovery + 0.1);
+        }
+        let of = w.floor.walls.at(7, 8).map(|k| k.of);
+        println!("{biome:?}, {of:?}, {with:?}: {blows} blows, {:.0} s", w.time - from);
+        blows
+    };
+    let all: Vec<(Biome, usize)> = [Biome::Timber, Biome::Stone, Biome::Moss, Biome::Cistern, Biome::Ember, Biome::Bone].into_iter().map(|b| (b, price(b, Weapon::Sword))).collect();
+    let of = |b: Biome| all.iter().find(|a| a.0 == b).unwrap().1;
+    assert!(all.iter().all(|a| a.1 >= 8), "a door is quicker: {all:?}");
+    assert!(of(Biome::Timber) > of(Biome::Stone), "stone breaks before wood is cut through: {all:?}");
+    let axe = price(Biome::Stone, Weapon::Axe);
+    assert!(axe < of(Biome::Stone));
+}

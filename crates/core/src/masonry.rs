@@ -62,7 +62,8 @@ impl Wall {
     pub(crate) fn told(&self, mut to: impl FnMut(u64)) {
         to(self.held);
         for c in self.cut { to(c); }
-        for k in (0..ALL).filter(|k| self.has(*k)) { to((self.sound[k].to_bits() as u64) << 32 | self.more[k].to_bits() as u64); to(self.stuffs[k] as u64); }
+        to((self.extra.to_bits() as u64) << 32 | (self.bare as u64) << 1 | self.busy as u64);
+        for k in (0..ALL).filter(|k| self.has(*k)) { to((self.shove[k].0.to_bits() as u64) << 32 | self.shove[k].1.to_bits() as u64); to((self.sound[k].to_bits() as u64) << 32 | self.more[k].to_bits() as u64); to(self.stuffs[k] as u64); }
     }
     pub fn courses(&self) -> std::ops::RangeInclusive<usize> { self.first()..=self.last() }
     /// The course that is so high in the world.
