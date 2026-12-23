@@ -1426,7 +1426,7 @@ impl World {
         let mut out = std::mem::take(&mut self.lights);
         out.clear();
         if self.player.sees > 2.2 { out.push(Light { x: px, y: py, h: 0.9, radius: self.player.sees, kind: LightKind::Lamp }); }
-        let near = |x: f32, y: f32| (x - px).abs() < 24. && (y - py).abs() < 20.;
+        let near = |x: f32, y: f32| (x - px).abs() < LIGHTS.0 && (y - py).abs() < LIGHTS.1;
         for t in &self.floor.things {
             if t.gone || !near(t.x, t.y) { continue; }
             let (h, radius, kind) = match t.kind {

@@ -112,6 +112,27 @@ fn a_great_room_has_a_fire_to_walk_towards() {
     println!("{lit:?} of {looks:?} ways into great rooms");
     for d in 0..3 { assert!(looks[d] > 40 && lit[d] * 100 >= looks[d] * 95, "{lit:?} of {looks:?}"); }
 }
+/// And it shows from there: the lights of the world itself are asked, standing in the way in.
+#[test]
+fn the_fire_at_the_far_end_is_seen_from_the_way_in() {
+    use gem_core::{Input, LightKind, World, data::Delver, delve::goal::{GREAT, ways}};
+    let (mut looks, mut seen) = (0, 0);
+    for k in 0..36 {
+        let mut w = World::new(seed(k), Delver::ALL[0]);
+        w.mobs.clear();
+        let great: Vec<usize> = w.floor.rooms.iter().filter(|r| r.kind == RoomKind::Normal && w.floor.room_at.iter().filter(|x| **x == r.id as i16).count() >= GREAT).map(|r| r.id).collect();
+        for r in great { for way in ways(&w.floor, r) {
+            let ((x, y), (fx, fy)) = (way.at, way.face);
+            let p = &mut w.player;
+            (p.x, p.y, p.px, p.py, p.face, p.lives) = (x, y, x, y, fy.atan2(fx), 9);
+            w.step(&Input { aim: Some(w.player.face), ..Default::default() });
+            looks += 1;
+            seen += w.lights.iter().any(|l| matches!(l.kind, LightKind::Torch | LightKind::Brazier) && (l.x - x) * fx + (l.y - y) * fy >= 6. && w.floor.room_of(l.x, l.y) == r as i32) as u32;
+        } }
+    }
+    println!("{seen} of {looks} ways into great rooms show a fire");
+    assert!(looks > 60 && seen * 100 >= looks * 95, "{seen} of {looks}");
+}
 #[test]
 fn houses_have_wings() {
     use gem_core::place::{House, Purpose};
@@ -223,5 +244,5 @@ fn the_same_seed_is_the_same_floor_everywhere() {
         for m in &f.spawns { eat(m.kind as u32); eat((m.x * 100.) as u32); eat((m.y * 100.) as u32); }
         for m in &f.made { eat(m.what as u32); eat(m.room as u32); eat(m.smith.map_or(0, |i| i as u32 + 1)); for l in &m.lies { eat(l.stuff as u32); eat((l.x * 100.) as u32); eat((l.y * 100.) as u32); eat((l.much * 100.) as u32); } }
     } }
-    assert_eq!(h, 0x7edd36e9, "{h:#010x}");
+    assert_eq!(h, 0xc3c63d0d, "{h:#010x}");
 }
