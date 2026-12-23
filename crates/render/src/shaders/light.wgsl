@@ -56,7 +56,7 @@ struct Mid { @builtin(position) clip: vec4f, @location(0) @interpolate(flat, eit
     let k = d2 / (r * r);
     let fade = (1.0 - k) * (1.0 - k) / (1.0 + 2.5 * k);
     // A lamp in the hand would burn out whatever comes close to it; eyes would have narrowed.
-    let held = select(0.12 + 0.88 * smoothstep(0.2, 2.6, sqrt(d2)), 0.22 + 0.78 * smoothstep(0.5, 5.5, sqrt(d2)), m.color.a < 0.0);
+    let held = select(0.12 + 0.88 * smoothstep(0.2, 2.6, sqrt(d2)), 0.22 + 0.78 * smoothstep(0.5, 9.5, sqrt(d2)), m.color.a < 0.0);
     let half_ = normalize(l + normalize(g.eye.xyz - p));
     let spec = pow(max(dot(n, half_), 0.0), 8.0 + 60.0 * gloss) * gloss * 1.4;
     return vec4f(m.color.rgb * select(1.0, 0.8 + (1.1 + 2.2 * smoothstep(3.0, 11.0, sqrt(d2))) * g.hand_color[0].a * beam(normalize(p - g.eye.xyz)), m.color.a < 0.0) * held * (facing + spec) * fade * open / g.out_.y,
