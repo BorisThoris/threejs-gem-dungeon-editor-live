@@ -28,6 +28,7 @@ impl World {
     pub(crate) fn mobs_step(&mut self) {
         let mut mobs = std::mem::take(&mut self.mobs);
         self.muster(&mobs);
+        self.scent_step();
         for m in &mut mobs {
             (m.px, m.py) = (m.x, m.y);
             if m.mode != Mode::Dead && self.being_held(m) { continue; }
@@ -361,7 +362,7 @@ impl World {
             Mode::Rise if husk && !m.enough() => if m.t > HUSK_GIVES_UP { self.fall(m); m.set(Mode::Dead); m.hp = 0; self.emit(Ev::BoneDown, m.x, m.y, 0.); },
             Mode::Rise => if m.t > 0.9 { m.set(Mode::Chase); m.timer = 6.; },
             Mode::Chase => {
-                if self.sees_player(m, true) { m.timer = 6.; } else { m.timer -= DT; }
+                if self.sees_player(m, true) { m.timer = 6.; if !m.blind() { m.wits.gropes.knew = Some((self.player.x, self.player.y)); } } else { m.timer -= DT; }
                 if m.timer < 0. { m.set(Mode::Idle); return; }
                 // Bones on oil.
                 if m.legs() > 0.5 && !crate::beings::legless(m.figure()) && self.pools.at(m.x, m.y).is_some_and(|(s, d)| gem_matter::bank::slick(s) && d > 0.1 && m.sap() != Some(s)) && self.rng().chance(crate::tuning::wet::SLIPS * DT) { m.set(Mode::Stagger); m.timer = 0.7; return; }

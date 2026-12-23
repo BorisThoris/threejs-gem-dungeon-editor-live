@@ -533,6 +533,18 @@ pub mod minds {
     pub const ONE_ARM_SPENT: f32 = 1.05;
     /// How near a blind one must be to know by itself that you are there.
     pub const FEELS: f32 = 0.9;
+    /// What it feels about it while it searches, beyond its own girth; for how long it does that, and how fast, as a share of how
+    /// fast it goes; and how long it pushes at what is in its way.
+    pub const FEELS_ROUND: f32 = 0.6;
+    pub const SEARCHES: f32 = 20.;
+    pub const GROPES: f32 = 0.6;
+    pub const BALKED: f32 = 0.7;
+    /// Whoever keeps within so many tiles can be smelt a little further off with every second, up to so far. How often one that
+    /// cannot see tries the air.
+    pub const SCENT_STAYS: f32 = 1.2;
+    pub const SCENT_GROWS: f32 = 0.25;
+    pub const SCENT_FAR: f32 = 9.;
+    pub const SNIFFS: f32 = 2.5;
     /// Less armour than this is none. How far off one without keeps, how long until it dares, and for how long it does.
     pub const SHORN: f32 = 0.3;
     pub const KEEPS_OFF: f32 = 2.7;

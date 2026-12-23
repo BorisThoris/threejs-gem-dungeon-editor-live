@@ -3,6 +3,7 @@
 pub mod appetite;
 pub mod bench;
 pub mod beings;
+pub mod blind;
 pub mod blame;
 pub mod bot;
 pub mod building;
