@@ -208,7 +208,7 @@ impl World {
                 self.home.folk[who].dealt = true;
                 // Given and got are written down together.
                 self.write_checkpoint();
-                self.say(format!("{} takes what it needs, and gives back the rest.", p.name));
+                self.say(format!("{} weighs out what the work takes, and hands back the rest.", p.name));
             }
             Some((what, n, false)) if r.told || self.home.last.is_none() => self.say(format!("\u{201c}I could {what}. It takes {n} grains of {}.\u{201d}", p.word)),
             _ if !r.told && self.home.last.is_some() => { self.home.folk[who].told = true; let line = self.folk_news(r.dealt); self.say(line); }
