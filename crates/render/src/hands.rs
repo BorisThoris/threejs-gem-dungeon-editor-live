@@ -5,6 +5,8 @@ use crate::camera::Camera;
 use bytemuck::{Pod, Zeroable};
 use crate::grains::Grains;
 use gem_matter::{Act as Do, Figure, V, span};
+use gem_core::ether::Body;
+use gem_core::gear::{self, Gear};
 use gem_core::{Act, Ev, Event, Weapon, World, tuning::*};
 use std::f32::consts::TAU;
 
@@ -17,9 +19,11 @@ pub struct Hands {
     pub grips: Vec<Grip>, held: Option<Weapon>, /// World time the last blow or shot began.
     since: f32, /// 0 out of sight .. 1 raised.
     up: f32, lamp: f32, still: f32, /// The lantern's flame, in scene pixels, while it is up.
-    pub flame: Option<(f32, f32)>,
+    pub flame: Option<(f32, f32)>, /// The arms as worn as they are, and what there was to go by when they were last made.
+    arms: Vec<(Figure, Worn, Body)>, revs: u32,
 }
-impl Default for Hands { fn default() -> Self { Hands { grips: Vec::with_capacity(4), held: None, since: -99., up: 0., lamp: 0., still: 0., flame: None } } }
+type Worn = (u32, u32, bool);
+impl Default for Hands { fn default() -> Self { Hands { grips: Vec::with_capacity(4), held: None, since: -99., up: 0., lamp: 0., still: 0., flame: None, arms: vec![], revs: 0 } } }
 
 fn smooth(k: f32) -> f32 { let k = k.clamp(0., 1.); k * k * (3. - 2. * k) }
 /// Scene pixels at one unit ahead, for each unit across, as the arms were framed.
@@ -27,6 +31,14 @@ const LENS: f32 = 430.;
 
 impl Hands {
     pub fn forget(&mut self) { self.held = None; self.since = -99.; self.up = 0.; }
+
+    /// The body of an arm, made again when what it holds or has on has changed.
+    fn arm(&mut self, f: Figure, w: Option<Weapon>, g: &Gear) -> &Body {
+        let now = (w.map_or(0, |w| g.nicked(w)), g.plates.as_ref().map_or(0, |p| p.1.worn), g.cracked && f == Figure::ArmLantern);
+        let k = self.arms.iter().position(|a| a.0 == f).unwrap_or_else(|| { self.arms.push((f, (u32::MAX, 0, false), Body::default())); self.arms.len() - 1 });
+        if self.arms[k].1 != now { self.revs += 1; self.arms[k] = (f, now, gear::hand(f, w, g, self.revs)); }
+        &self.arms[k].2
+    }
 
     /// `size`: the scene in pixels. `time`: between steps, like the camera.
     pub fn hold(&mut self, w: &World, events: &[Event], cam: &Camera, out: &mut Grains, size: (f32, f32), time: f32, dt: f32, bob: bool) {
@@ -67,18 +79,18 @@ impl Hands {
         let shoving = p.act == Act::Shove;
         let low = (1. - smooth(self.up)) * 0.45 + if shoving { smooth(p.act_t / SHOVE_WINDUP) * 0.05 } else { 0. };
         let lit = p.blade_lit_until > time && !gun;
-        out.held(f, act, u, V(0., (bx + sway.0) * k, -(by + breath + sway.1 + sink) * k - low), cam, if lit { 0.3 } else { 0. });
+        out.held(f, self.arm(f, (!gun).then_some(weapon), &p.gear), act, u, V(0., (bx + sway.0) * k, -(by + breath + sway.1 + sink) * k - low), cam, if lit { 0.3 } else { 0. });
 
         // The lantern hangs from the other hand and swings a little behind it. A shove needs that hand.
         self.lamp += ((if p.lamp_up && !shoving && p.act != Act::Dead { p.raise.clamp(0.12, 1.) } else { 0. }) - self.lamp).clamp(-dt * 6., dt * 6.);
         if self.lamp > 0. {
             let (act, u) = if self.lamp < 1. { (Do::Cast, smooth(self.lamp)) } else { (Do::Idle, (self.still / span(Figure::ArmLantern, Do::Idle).0.max(0.1)).fract()) };
             let shift = V(0., (-bx * 0.7 + sway.0 * 1.25) * k, -(-by * 0.6 + breath * 0.7 + sway.1 * 1.2 + sink) * k);
-            if let Some(at) = out.held(Figure::ArmLantern, act, u, shift, cam, 0.) {
+            if let Some(at) = out.held(Figure::ArmLantern, self.arm(Figure::ArmLantern, None, &p.gear), act, u, shift, cam, 0.) {
                 // Where its fire is on the screen, for the light it throws and the glass it shines through.
                 if at.0 > 0.05 { self.flame = Some((size.0 * 0.5 + at.1 / at.0 * LENS * size.0 / 640., size.1 * 0.5 - at.2 / at.0 * LENS * size.1 / 360.)); }
             }
         }
-        if shoving { out.held(Figure::ArmShove, Do::Attack, (p.act_t / span(Figure::ArmShove, Do::Attack).0.max(0.1)).min(1.), V::default(), cam, 0.); }
+        if shoving { out.held(Figure::ArmShove, self.arm(Figure::ArmShove, None, &p.gear), Do::Attack, (p.act_t / span(Figure::ArmShove, Do::Attack).0.max(0.1)).min(1.), V::default(), cam, 0.); }
     }
 }

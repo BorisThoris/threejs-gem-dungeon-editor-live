@@ -42,6 +42,8 @@ pub fn still(f: Figure, at: V3, face: f32) -> Pose { Pose { f, act: Act::Idle, t
 
 /// Rows for figures nobody has touched, coloured for a lens; one does for all of a kind.
 const WHOLE: u32 = 1 << 31;
+/// Rows for the player's own hands. No lens looks at those.
+const HELD: u32 = 1 << 28;
 
 /// One figure's slots on the card: where they start, and how many are drawn from afar, from the middle distance and near.
 struct Fig { at: u32, n: [u32; 3], /// Where each slot went, by its place in the plan.
@@ -142,8 +144,8 @@ impl Grains {
     }
 
     /// What the player holds: `f` posed in the eye's own space, moved by `shift`, carried along with the eye and drawn
-    /// in front of everything. Says where its fire is, in the eye's space, if it has one.
-    pub fn held(&mut self, f: Figure, act: Act, t: f32, shift: V, cam: &crate::camera::Camera, glow: f32) -> Option<V> {
+    /// in front of everything. `body`: what is left of it. Says where its fire is, in the eye's space, if it has one.
+    pub fn held(&mut self, f: Figure, body: &Body, act: Act, t: f32, shift: V, cam: &crate::camera::Camera, glow: f32) -> Option<V> {
         let mut one = std::mem::take(&mut self.one);
         pose(f, act, t, &mut one);
         // Framed for a view 640 wide at 430 pixels a unit; a wider or narrower view keeps them where they were on the screen.
@@ -154,7 +156,8 @@ impl Grains {
         self.parts.extend(one.iter().map(|p| Part { at: e + go(p.at + shift), turn: gem_matter::R(go(p.turn.0), go(p.turn.1), go(p.turn.2)) }));
         let fire = plan(f).flame.and_then(|(k, v)| one.get(k as usize).map(|p| p.put(v) + shift));
         self.one = one;
-        self.items.push(Item { f, parts: (from, self.parts.len() as u32), mid: e, r: 9., skin: u32::MAX, flash: 0., glow, cut: 99., flags: HAND });
+        let skin = self.skin(HELD | f as u32, f, body);
+        self.items.push(Item { f, parts: (from, self.parts.len() as u32), mid: e, r: 9., skin, flash: 0., glow, cut: 99., flags: HAND });
         fire
     }
 
@@ -232,7 +235,7 @@ impl Grains {
         let (at, since) = (self.rows[i].at, self.rows[i].rev);
         if since != body.rev || since == 0 {
             self.rows[i].rev = body.rev.max(1);
-            if self.lens != Lens::Off { self.paint(f, skin, at); return at; }
+            if self.lens != Lens::Off && id & (HELD | WHOLE) != HELD { self.paint(f, skin, at); return at; }
             self.fig(f);
             let fig = self.figs[f as usize].as_ref().expect("made above");
             // Only what changed since it was last sent: a blow touches a few blocks of a body, not all of it.
