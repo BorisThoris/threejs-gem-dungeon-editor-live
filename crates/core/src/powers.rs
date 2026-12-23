@@ -107,11 +107,11 @@ impl World {
         let mut any = false;
         let frozen = |w: &World| w.pools.cells.iter().filter(|c| c.stuff.row().warmth.melts.is_some()).count();
         // Along the way there as well: what is frozen can be walked on.
-        let (was, x, y) = (frozen(self), self.player.x, self.player.y);
+        let (was, grew, x, y) = (frozen(self), self.growth.cells.len(), self.player.x, self.player.y);
         let far = (at.x - x).hypot(at.y - y);
         for k in 1..=(far / 0.6) as i32 { let u = k as f32 * 0.6 / far; self.frost(x + (at.x - x) * u, y + (at.y - y) * u, SET_PATH, SET_SECS); }
         self.frost(at.x, at.y, SET_REACH, SET_SECS);
-        any |= frozen(self) > was;
+        any |= frozen(self) > was || self.growth.cells.len() < grew;
         // What glows goes hard.
         let mut hot: Vec<(u32, f32)> = self.pools.cells.iter().filter(|c| sears(c.stuff)).map(|c| (c.at, c.deep)).filter(|c| { let p = self.pools.spot(c.0); self.about_spot(at, p.0, p.1, SET_REACH) }).collect();
         hot.sort_unstable_by_key(|c| c.0);
@@ -164,7 +164,7 @@ impl World {
         for i in 0..m.body.skin.len() { let s = m.body.skin[i]; if s.held && meet(s.stuff, Stuff::Water) == Some((Meet::Temper, true)) { m.body.warms(i, 0, BRITTLE); } }
         for i in 0..m.body.skin.len() { m.body.rime(p, i, true); }
         // The Warden and the Crown have braced themselves against worse.
-        if !matches!(m.kind, MobKind::Warden | MobKind::Crown) && m.mode != Mode::Sleep { m.reel(SET_STUNS); }
+        if !matches!(m.kind, MobKind::Warden | MobKind::Crown) && m.mode != Mode::Sleep { self.lets_go(m); m.reel(SET_STUNS); }
         true
     }
     fn door_in_line(&self, is: impl Fn(&Door) -> bool) -> Option<usize> { self.floor.doors.iter().enumerate().filter(|(_, d)| is(d)).filter_map(|(i, d)| { let c = d.center(); Some((self.in_line(c.0, c.1, 1.)?, i)) }).min_by(|a, b| a.0.total_cmp(&b.0)).map(|d| d.1) }
@@ -197,7 +197,7 @@ impl World {
         // Weapons with nobody's hand on them, wherever along the line they lie. They come end over end.
         for k in 0..self.lost.len() {
             let (l, near) = (&self.lost[k], self.in_line(self.lost[k].at.0, self.lost[k].at.1, 0.9));
-            if l.suit.is_some() || near.is_none() && !self.about_spot(at, l.at.0, l.at.1, DRAW_REACH) { continue; }
+            if l.suit.is_some() || l.shard.is_some() || near.is_none() && !self.about_spot(at, l.at.0, l.at.1, DRAW_REACH) { continue; }
             let l = &mut self.lost[k];
             let (dx, dy) = (px - l.at.0, py - l.at.1);
             let d = dx.hypot(dy).max(0.1);
@@ -326,6 +326,7 @@ impl World {
         let f = door_figure(&self.floor, &self.floor.doors[i]);
         self.pays(made_of(f), MEND_TAKES)?;
         let was = self.building.leaves.iter().position(|l| l.door == i).map(|k| self.building.leaves.swap_remove(k));
+        if let Some(l) = &was { self.building.leaf_rev = self.building.leaf_rev.max(l.body.rev); }
         self.owes(f, |i| was.as_ref().and_then(|l| l.body.skin.get(i)).is_none_or(|s| !s.held));
         let d = &mut self.floor.doors[i];
         // It stands open, and shuts by itself like any other.
@@ -364,7 +365,7 @@ impl World {
         self.owes(f, |i| gaps.binary_search(&i).is_ok());
         let each = Power::Mend.cost() / gaps.len().max(1) as f32;
         for &i in &gaps { m.body.put(p, i, fresh(&p.slots[i], each)); }
-        m.body.leak = 0.;
+        (m.body.leak, m.body.spent) = (0., 0.);
         m.hp = m.max_hp;
         self.events.push(Event { kind: Ev::Knit, x: m.x, y: m.y, h: 0.8, n: m.id as f32, cells: gaps.len() as u64, mob: Some(m.kind) });
         self.say("It is as good as new. It does not thank you.");

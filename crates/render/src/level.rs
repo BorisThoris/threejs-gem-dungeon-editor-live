@@ -48,7 +48,7 @@ impl Level {
     }
     /// Rebuilds when the floor under us is another one (first), or a wall has come down (second).
     pub fn build(&mut self, f: &Floor) -> (bool, bool) {
-        let key = (f.seed, f.depth, f.w * 1000 + f.h, f.opened.len());
+        let key = (f.seed, f.depth, f.w * 1000 + f.h, f.opened.len() + 1000 * f.things.iter().filter(|t| gem_core::shards::pier(f, t).is_some()).count());
         if key == self.key { return (false, false); }
         let new = (key.0, key.1, key.2) != (self.key.0, self.key.1, self.key.2);
         self.key = key;
@@ -91,6 +91,14 @@ impl Level {
                 }
             }
         } }
+        // What the roof stands on its pillars with.
+        for t in &f.things { if let Some((from, to)) = gem_core::shards::pier(f, t) {
+            const HALF: f32 = 0.25;
+            let (g, biome) = (f.ground_at(t.x, t.y), self.biomes[f.idx(t.x, t.y)]);
+            for (k, (dx, dy)) in [(HALF, -HALF), (-HALF, HALF), (-HALF, -HALF), (-HALF, -HALF)].into_iter().enumerate() {
+                self.slabs.push(Slab { pos: [t.x + dx, t.y + dy, g + from, g], size: [HALF * 2., to - from], meta: [WALL + k as u8, biome, 4, 0] });
+            }
+        } }
         (new, true)
     }
 
@@ -106,7 +114,7 @@ impl Level {
             let i = (y * f.w + x) as usize;
             self.texels[y as usize * MAP + x as usize] = if solid(f, x, y) { [255, 0, 0, 0] } else { [0, 0, eighth(f.ceil[i]), ((f.ground[i] + 2.) / 8. * 255.).ceil().clamp(0., 255.) as u8] };
         } }
-        for d in f.doors.iter().filter(|d| d.kind != DoorKind::Crack) {
+        for d in f.doors.iter().filter(|d| !matches!(d.kind, DoorKind::Crack | DoorKind::Arch)) {
             for (x, y) in d.tiles() { self.texels[y as usize * MAP + x as usize][2] = eighth(f.ground[(y * f.w + x) as usize] + d.open * DOOR_H); }
         }
         for t in f.things.iter().filter(|t| !t.gone) {

@@ -19,6 +19,7 @@ use crate::nav;
 use crate::sim::angle_gap;
 use crate::state::*;
 use crate::tuning::{crown::*, wet::CELLS, *};
+use crate::tuning::flow::CRUST;
 use gem_matter::{Can, Figure, Part, Stuff, V, Zone, anatomy, bank::{ALIGHT, sears}, plan};
 use std::f32::consts::{PI, TAU};
 
@@ -96,7 +97,7 @@ impl World {
             let k = 1. / dx.hypot(dy).max(0.3);
             let rng = self.rng();
             let (v, spin) = (V(dx * k * rng.between(1.4, 2.4), dy * k * rng.between(1.4, 2.4), rng.between(1., 2.2)), V(rng.between(-3., 3.), rng.between(-3., 3.), rng.between(-2., 2.)));
-            self.lost.push(Lost { id, figure: f, body, parts, at: mid + shift, v, spin, rests: false, t: 0., owner, suit: None });
+            self.lost.push(Lost { id, figure: f, body, parts, at: mid + shift, v, spin, rests: false, t: 0., owner, suit: None, shard: None });
         }
     }
     /// Its feet are in something, as `is` has it: they reach further out than its middle.
@@ -143,7 +144,8 @@ impl World {
         c.runs = (c.runs + 1).min(c.dam.unwrap_or(n));
         for k in 0..c.runs {
             let (x, y) = at(k);
-            if wet(self, (x, y)) {
+            // Water that is all spent on it leaves the crust, and that is as good a dam.
+            if wet(self, (x, y)) || self.pools.at(x, y).is_some_and(|(s, d)| s == CRUST && d > 0.1) {
                 (c.dam, c.runs) = (Some(k), k);
                 self.steam(x, y);
                 self.floor.add_thing(ThingKind::Rubble, x, y, 0);
@@ -326,7 +328,7 @@ impl World {
             self.noise(m.x, m.y, noise::BAR, false);
             self.emit(Ev::CrownReels, m.x, m.y, 1.);
             match post {
-                Some(i) => self.give_way(i),
+                Some(i) => { self.undermined(i, Some((m.x, m.y))); self.give_way(i) }
                 None => if let Some(at) = crate::building::meets(&self.floor, m.x, m.y, b.crown.to, RAM_WIDE + 1.) { self.mar(at, 1.4, WALL_MARRED); self.rain(m.x + c * RAM_WIDE, m.y + s * RAM_WIDE, 0.6, 3., 60); },
             }
             return self.crown_reels(b, m, if post.is_some() { STUNNED } else { DAZED });
