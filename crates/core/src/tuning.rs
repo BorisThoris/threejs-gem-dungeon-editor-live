@@ -539,3 +539,12 @@ pub mod lab {
     pub const HEAT_STEPS: u8 = 12;
     pub const HEAT_REACH: f32 = 0.2;
 }
+
+/// What the ground is like: see `crate::nature`.
+pub mod nature {
+    /// Tiles to a square of the map, and squares between two rolls.
+    pub const ACROSS: i32 = 4;
+    pub const KNOTS: i32 = 4;
+    /// From how much of something on a place is said to be that.
+    pub const MARKED: f32 = 0.6;
+}
