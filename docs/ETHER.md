@@ -43,6 +43,7 @@ met. A missing limb was known to the rules by its zone, creature by creature. Fu
 | Senses | feet, traces, smoke and what is under strain; how stuffs sound | `core/src/tread.rs`, `traces.rs`, `smoke.rs`, `groan.rs`, `audio/src/touch.rs` |
 | The Crown | the last fight: plates, fire, what feeds it | `core/src/crown.rs` |
 | Flow | what runs, what rests on what, gates and what is behind them | `core/src/flow.rs`, `store.rs`, `support.rs`, `events.rs`, `matter/src/holds.rs` |
+| Falling apart | pieces of what stood about: how they come loose, fall, break and lie | `core/src/shards.rs`, `matter/src/breaks.rs` |
 | Inspector | what is under a line of sight, and the colours the lens shows | `core/src/inspect.rs` |
 | Assay Room | one of everything, a workbench, and why it happened | `core/src/lab.rs`, `bench.rs`, `tries.rs`, `why.rs`, `scene.rs` |
 
@@ -134,6 +135,12 @@ slag; without its crown it is blind and listens. Nobody cuts a piece out of the 
 from the forge and the four braziers feed it. Fed, it strikes sooner and mends; starved, it does neither. Water sets the channel hard,
 and makes its hot iron brittle. A ram that meets a pillar brings the roof down on it. No order is needed, and blade and ball are enough.
 See `crown.rs`.
+
+**What stands about is solid,** and comes down by what it is made of. After a cut the sim floods from where a thing touches the floor, a wall
+or the roof; what is no longer joined to that falls as one stiff piece with its own weight and spin, and so does whatever stands over a
+place too thin to carry it. A piece breaks again where it lands, by its stuff: stone into blocks, wood along its length, crystal to shards,
+while iron stays whole. Then it lies until something strikes it. Only what was cut is ever asked, and only so much breaks in one step
+(`shards.rs`, `tuning::shards`). What a thing does follows from its grains, never from which kind of thing it is.
 
 **What runs, and what rests on what.** Fluids go by `Floor::ground`, the heights the eye sees. Within five tiles of a step down the floor
 falls towards it, and on the level a pool lies as it was poured. A cell holds two layers: the bank's `Float` and `Foul` rows say what lies
