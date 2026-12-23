@@ -169,6 +169,21 @@ mod tests {
         let got = raised(&mut w, 60, Input { attack: true, aim: up, pitch: -0.2, ..Default::default() });
         assert!(got.contains(&Lesson::Leaks), "{got:?}");
 
+        // A power is told of when it can be paid for, and that there are others once it has been used.
+        let mut w = lab();
+        w.lab_pour(Stuff::Water, 9.5, 6.5);
+        (w.player.x, w.player.y, w.player.ether) = (9.5, 8.5, 40.);
+        let looks = Input { aim: up, pitch: -((gem_core::tuning::EYE_H - 0.1) / 2.).atan(), ..Default::default() };
+        let got = raised(&mut w, 30, looks);
+        assert!(got.contains(&Lesson::Works(Power::Set)) && !got.contains(&Lesson::Turns), "{got:?}");
+        raised(&mut w, 1, Input { power: true, ..looks });
+        let got = raised(&mut w, 30, looks);
+        assert!(got.contains(&Lesson::Turns), "{got:?}: {}", w.notice);
+        // Held, it turns, and the next has its own line.
+        w.player.ether = 40.;
+        let got = raised(&mut w, 30, Input { power: true, ..looks });
+        assert!(got.contains(&Lesson::Works(Power::Draw)), "{got:?}");
+
         let mut w = lab();
         w.lab_pour(Stuff::Oil, 9.5, 8.5);
         (w.player.x, w.player.y) = (9.5, 9.0);
