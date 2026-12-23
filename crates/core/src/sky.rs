@@ -194,6 +194,8 @@ impl World {
     fn rain_stands(&mut self) {
         let n = (self.sky.hollows.len() as f32 * over(0.08, 1., self.sky.soaked)) as usize;
         if n == 0 { return; }
+        // It runs on from where it fell: when there is enough of it about, what falls goes into the ground.
+        if self.pools.cells.len() * 5 > PUDDLES * 4 { return; }
         let stands = Stuff::Water.row().flow.map_or(0.3, |f| f.stands);
         for _ in 0..FILLS {
             self.sky.turn = (self.sky.turn + 1) % n;

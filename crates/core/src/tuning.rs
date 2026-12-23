@@ -911,7 +911,7 @@ pub mod sky {
     /// Degrees: over a whole day, between noon and midnight each way, and between a warm week and a cold one.
     pub const MILD: f32 = 12.;
     pub const SWING: f32 = 5.;
-    pub const SPELLS: f32 = 31.;
+    pub const SPELLS: f32 = 30.;
     /// What there is to see by at night with no moon, and with one.
     pub const NIGHT: f32 = 0.05;
     pub const MOONLIT: f32 = 0.12;
@@ -968,6 +968,10 @@ pub mod green {
     /// How often a burning crown throws a spark, in steps, and how often that takes.
     pub const SPARKS_EVERY: u32 = 40;
     pub const SPARKS: f32 = 0.35;
-    /// How many grains a barrel is made of: what `wet::PROP_BITE` was set by.
+    /// How many grains a barrel is made of, which `wet::PROP_BITE` was set by; and how much less a blow takes of wood that has
+    /// grown in one than of boards that were nailed together.
     pub const BARREL: f32 = 1400.;
+    pub const GROWN: f32 = 0.25;
+    /// How readily grass hands on fire, against oil: the shortest, and what the highest has over that.
+    pub const CATCHES: (f32, f32) = (0.08, 0.2);
 }

@@ -23,7 +23,7 @@ fn thick(away: f32) -> f32 { return clamp(1.12 - away * 0.075, 0.1, 1.0) * (1.0 
     let some = thick(away);
     let stays = clamp((some - v.how.z) * 9.0, 0.0, 1.0);
     if (stays <= 0.0 || dot(d0, g.fwd.xyz) < -0.6) { return o; }
-    let high = v.at.w * stays * (1.0 - 0.45 * g.fall.w);
+    let high = v.at.w * stays * (1.0 - 0.6 * g.fall.w);
     // How it hangs: of itself, with the wind, and away from whoever is in it.
     var lean = (v.how.xy * 2.0 - 1.0) * select(0.35, 0.95, sort == 1u);
     let blow = blows_at(foot.xy);
@@ -89,6 +89,6 @@ fn thick(away: f32) -> f32 { return clamp(1.12 - away * 0.075, 0.1, 1.0) * (1.0 
     // Dark at the foot, in steps.
     let k = floor(clamp(m.up, 0.0, 0.999) * 4.0) / 3.0;
     var c = m.color.rgb * mix(0.38, 1.1, k);
-    c = mix(c, vec3f(0.72, 0.78, 0.88), step(0.55, m.up) * g.fall.w * 0.9);
+    c = mix(c, vec3f(0.72, 0.78, 0.88), (0.4 + 0.5 * step(0.55, m.up)) * g.fall.w);
     return Surface(vec4f(c, pack_alpha(0.0, 0.0)), pack_shape(normalize(m.shape.xyz), m.shape.w));
 }

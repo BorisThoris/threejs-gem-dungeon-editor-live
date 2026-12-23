@@ -36,15 +36,15 @@ fn weather(c_in: vec3f, px: vec2i, p: vec3f, n: vec3f, way: vec3f, away: f32) ->
             if (far > away || q.z > g.eye.z + 9.0) { continue; }
             let around = atan2(way.y, way.x);
             let slant = (g.wind.x * -way.y + g.wind.y * way.x) * 0.055 / max(length(way.xy), 0.05);
-            let col = (around * r - (q.z * slant)) * (15.0 - 2.4 * f32(k));
+            let col = (around * r - (q.z * slant)) * (34.0 - 8.0 * f32(k));
             let id = floor(col);
             let h = hash(vec2f(id, f32(k) * 17.0 + 3.0));
-            if (h > g.fall.x * 0.8 + 0.12) { continue; }
+            if (h > g.fall.x * 0.55 + 0.06) { continue; }
             let run = q.z * 0.42 + t * (4.2 + h * 1.6) + h * 31.0;
             let drop = fract(run); let one = hash(vec2f(id + 0.5, floor(run)));
-            if (one > 0.55 || drop > 0.2 + 0.2 * one || abs(fract(col) - 0.5) > 0.2 + 0.06 * f32(k)) { continue; }
+            if (one > 0.55 || drop > 0.2 + 0.2 * one || abs(fract(col) - 0.5) > 0.09 + 0.045 * f32(k)) { continue; }
             if (!under_open(q)) { continue; }
-            c += light * (0.17 - 0.028 * f32(k));
+            c += light * (0.26 - 0.04 * f32(k));
         }
         // Where it lands on what is flat it jumps, for a moment.
         if (n.z > 0.85 && away < 13.0 && under_open(p + vec3f(0.0, 0.0, 0.05))) {
