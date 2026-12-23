@@ -62,6 +62,8 @@ const WIDE: u32 = 2048;
 const BONE_ROWS: u32 = 32;
 const HEAD_ROWS: u32 = 4;
 const SKIN_ROWS: u32 = 256;
+/// Of those, what only the player's hands may have: both, a shove, and the weapon just put away. They have no look to fall back on.
+const HELD_ROWS: u32 = 32;
 const DEAD: u32 = 1;
 const HOLES: u32 = 2;
 const HAND: u32 = 4;
@@ -197,7 +199,8 @@ impl Grains {
                 self.rows.sort_by_key(|r| r.at);
                 let mut at = 0;
                 for r in &self.rows { if r.at >= at + need { break; } at = at.max(r.at + r.len.div_ceil(WIDE) * WIDE); }
-                if at + need > SKIN_ROWS * WIDE { return None; }
+                let own = if id & (HELD | WHOLE) == HELD { 0 } else { HELD_ROWS };
+                if at + need > (SKIN_ROWS - own) * WIDE { return None; }
                 self.rows.push(Row { id, at, len, rev: 0, used: 0 });
                 self.rows.len() - 1
             }
@@ -493,5 +496,13 @@ mod tests {
         assert_ne!(g.whole(Figure::Crate), at);
         g.begin(0.1, Lens::Off);
         assert!(g.rows.is_empty());
+    }
+    #[test]
+    fn a_crowd_never_takes_the_room_the_hands_need() {
+        let mut g = Grains::default();
+        g.begin(0.1, Lens::Off);
+        let n = (1..2000).take_while(|i| g.row(*i, 3000).is_some()).count();
+        assert!(n > 100, "{n}");
+        for f in [Figure::ArmLantern, Figure::ArmShove, Figure::ArmSword, Figure::ArmAxe] { assert!(g.row(HELD | f as u32, plan(f).slots.len() as u32).is_some(), "{f:?}"); }
     }
 }
