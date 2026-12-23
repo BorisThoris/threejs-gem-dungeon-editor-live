@@ -179,7 +179,7 @@ impl World {
         w.mobs.clear();
         (w.player.x, w.player.y) = (x, y);
         w.player.face = if d.across { 0f32.atan2(d.center().0 - x) } else { (d.center().1 - y).atan2(0.) };
-        (w.player.lives, w.player.charges) = (9, 12);
+        (w.player.lives, w.player.max_lives, w.player.charges) = (9, 9, 12);
         w.sim.checkpoint.clear();
         w
     }
@@ -192,7 +192,7 @@ impl World {
         w.mobs.clear();
         (w.player.x, w.player.y) = (k.x as f32 + 0.5 + s.0 as f32 * n, k.y as f32 + 0.5 + s.1 as f32 * n);
         w.player.face = (-s.1 as f32).atan2(-s.0 as f32);
-        (w.player.lives, w.player.charges) = (9, 12);
+        (w.player.lives, w.player.max_lives, w.player.charges) = (9, 9, 12);
         w.sim.checkpoint.clear();
         w
     }
@@ -218,7 +218,7 @@ impl World {
         w.mobs.clear();
         (w.player.x, w.player.y, w.player.face) = (best.1, best.2, best.3);
         (w.player.px, w.player.py) = (best.1, best.2);
-        (w.player.lives, w.player.charges) = (9, 12);
+        (w.player.lives, w.player.max_lives, w.player.charges) = (9, 9, 12);
         w.sim.checkpoint.clear();
         w
     }
@@ -273,7 +273,7 @@ impl World {
             .min_by(|a, b| { let k = |p: &(f32, f32)| ((p.0 - at.0).hypot(p.1 - at.1) - off).abs(); k(a).total_cmp(&k(b)) }).unwrap_or(f.start);
         (self.player.x, self.player.y, self.player.px, self.player.py) = (spot.0, spot.1, spot.0, spot.1);
         self.player.face = (at.1 - spot.1).atan2(at.0 - spot.0);
-        (self.player.lives, self.player.charges) = (9, 12);
+        (self.player.lives, self.player.max_lives, self.player.charges) = (9, 9, 12);
         self.sim.checkpoint.clear();
     }
     /// A real floor with an odd place on it, finished or not, and nobody about but who belongs to it. Says where to look, or why
