@@ -31,7 +31,7 @@ const OAK: &str = "an oak, cut down";
 
 fn main() {
     println!("{:<34}{:>9}{:>9}{:>9}   grains pools fires bodies", "one step, ms", "median", "99th", "worst");
-    let scenes: [(&str, fn(&mut World)); 17] = [
+    let scenes: [(&str, fn(&mut World)); 19] = [
         ("an empty room", |w| w.mobs.clear()),
         ("eight guards in armour, cut", guards),
         ("eight guards who stand in fire", |w| { guards(w); for m in &mut w.mobs { (m.hp, m.max_hp) = (900, 900); m.set(Mode::Stagger); m.timer = 99.; } for x in 0..15 { for _ in 0..4 { w.lab_pour(Stuff::Oil, 2.5 + x as f32, 7.5); } } w.lab_light(9.5, 7.5); }),
@@ -48,6 +48,8 @@ fn main() {
         ("the land above, in snow", |w| *w = above(Weather { snow: 1., cloud: 1., warm: -6., ..FAIR })),
         ("dry grass on fire in the wind", |w| { *w = World::lab_glade(3, Weather { wind: 6., ..FAIR }); for k in 0..6 { w.lab_light(10.5 + 4. * k as f32, 26.5); } }),
         (OAK, |w| { *w = World::lab_glade(1, FAIR); w.floor.add_thing(gem_core::map::ThingKind::Oak, 22.5, 26.5, 0).solid = true; (w.player.x, w.player.y) = (22.5, 27.7); }),
+        ("an elder tree at dusk", |w| *w = World::lab_elder(3)),
+        ("an elder, struck by lightning", |w| { *w = World::lab_elder(3); w.lab_bolt(gem_core::elder::TREE.0, gem_core::elder::TREE.1); }),
         ("four trees going over", |w| { *w = World::lab_grove(2, FAIR); let all: Vec<usize> = (0..w.floor.things.len()).filter(|i| gem_core::green::is_tree(w.floor.things[*i].kind)).take(4).collect(); for i in all { w.lab_fell(i, 0.5); } }),
     ];
     // The game does this behind its title.
