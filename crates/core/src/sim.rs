@@ -404,9 +404,10 @@ impl World {
         if busy { speed *= 0.5; }
         if wet { speed *= 0.85; }
         self.sim.wants = (mx * speed, my * speed);
-        let slides = self.pools.at(p.x, p.y).is_some_and(|(s, _)| gem_matter::bank::slick(s));
+        let holds = self.pools.at(p.x, p.y).map_or(1., |(s, _)| gem_matter::bank::grip(s));
         if time < self.sim.reels_until { speed *= crate::tuning::falls::REELING; }
-        let grip = (FOOTING * DT * if p.vz != 0. { crate::tuning::falls::STEERS } else if slides { crate::tuning::wet::SLIDES } else { 1. }).min(1.);
+        // Nothing to push off from in the air, whatever lies under it.
+        let grip = (FOOTING * DT * if p.vz != 0. { crate::tuning::falls::STEERS } else { holds }).min(1.);
         p.vx += (mx * speed - p.vx) * grip;
         p.vy += (my * speed - p.vy) * grip;
         (mx, my) = (p.vx * DT, p.vy * DT);
@@ -881,7 +882,7 @@ impl World {
     pub(crate) fn takes(&mut self, item: Item) { self.give(item); let n = self.name_of(item); self.say(format!("You take {n}.")); }
     pub(crate) fn give(&mut self, item: Item) {
         let (x, y) = (self.player.x, self.player.y);
-        if self.player.items.len() < self.player.slots { self.player.items.push(item); self.emit(Ev::ItemGet, x, y, item as usize as f32); }
+        if self.player.items.len() < self.player.slots { self.player.put_in(item); self.emit(Ev::ItemGet, x, y, item as usize as f32); }
         else {
             let (dx, dy) = self.free_near(x, y);
             let room = self.player.room.max(0) as usize;
@@ -1012,13 +1013,13 @@ impl World {
         if d.locked {
             d.locked = false;
             if self.player.keys > 0 { if !self.player.relics.contains(&Relic::Cut) { self.player.keys -= 1; } }
-            else if let Some(k) = self.player.items.iter().position(|i| *i == Item::Snare) { self.player.items.remove(k); }
+            else if let Some(k) = self.player.find(Item::Snare) { self.player.take_from(k); }
             self.emit(Ev::Unlock, x, y, 0.);
             self.noise(x, y, noise::DOOR, true);
         } else if d.barred { return self.bar(); }
         else if d.grate_until > self.time {
-            let Some(k) = self.player.items.iter().position(|i| *i == Item::Bomb) else { return };
-            self.player.items.remove(k);
+            let Some(k) = self.player.find(Item::Bomb) else { return };
+            self.player.take_from(k);
             d.jammed = true;
             d.grate_until = 0.;
             self.emit(Ev::GrateLift, x, y, 0.);
@@ -1089,7 +1090,7 @@ impl World {
     }
 
     // ------------------------------------------------------------ satchel
-    pub fn swap(&mut self, a: usize, b: usize) { if a < self.player.items.len() && b < self.player.items.len() { self.player.items.swap(a, b); } }
+    pub fn swap(&mut self, a: usize, b: usize) { self.player.trade(a, b); }
     pub fn equip(&mut self, w: Weapon) -> String {
         if !self.player.weapons.contains(&w) { return "You do not have that.".into(); }
         if self.player.weapon == w { return String::new(); }
@@ -1108,12 +1109,12 @@ impl World {
 
     pub fn use_item(&mut self, i: usize) -> String {
         if self.phase != Phase::Play { return String::new(); }
-        let Some(&item) = self.player.items.get(i) else { return "That part of the belt is empty.".into() };
+        let Some(item) = self.player.at(i) else { return "That part of the belt is empty.".into() };
         let (x, y, time) = (self.player.x, self.player.y, self.time);
         let charge = self.lore.charge[item as usize];
         let room = self.player.room;
         if item == Item::Wardstone && room < 0 { return "A ward stone wants a room around it.".into(); }
-        self.player.items.remove(i);
+        self.player.take_from(i);
         let new = !self.knows(item);
         self.know(item);
         let info = item.info();
