@@ -79,8 +79,10 @@ fn drift(seed: u32, x: i32, y: i32) -> Option<(u8, f32)> {
 pub fn adrift(f: gem_matter::Figure) -> usize { let mut out = vec![]; crate::ether::Body::of(f, true, 0).loose(crate::ether::lean(f), &mut Default::default(), &mut out); out.len() }
 
 impl Floor {
-    /// See `drift`. Other open places have no meadow.
-    pub fn drift(&self, x: i32, y: i32) -> Option<(u8, f32)> { if self.w == W && self.h == H && self.is_land() { drift(self.seed, x, y) } else { None } }
+    /// Whether it is the land itself, and no other open place: those have no gardens.
+    fn has_gardens(&self) -> bool { self.w == W && self.h == H && self.is_land() }
+    /// See `drift`.
+    pub fn drift(&self, x: i32, y: i32) -> Option<(u8, f32)> { if self.has_gardens() { drift(self.seed, x, y) } else { None } }
     /// Walls, paths and beds, before the ground settles.
     pub(crate) fn lay_gardens(&mut self) {
         let mut rng = dice_for("garden");
@@ -125,7 +127,7 @@ impl Floor {
     }
     /// Where a garden's wall will not last.
     pub(crate) fn garden_cracked(&self) -> impl Iterator<Item = Weak> + '_ {
-        tiles().filter(|t| t.2 == b'x').map(|(x, y, _, _)| { let i = (y * self.w + x) as usize; Weak { x, y, room: self.room_at[i - 1], ground: self.ground[i - 1], left: WALL_STANDS } })
+        tiles().filter(|t| t.2 == b'x' && self.has_gardens()).map(|(x, y, _, _)| { let i = (y * self.w + x) as usize; Weak { x, y, room: self.room_at[i - 1], ground: self.ground[i - 1], left: WALL_STANDS } })
     }
 }
 

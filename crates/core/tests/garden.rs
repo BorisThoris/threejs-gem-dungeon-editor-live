@@ -70,10 +70,12 @@ fn it_is_cut_by_a_blade_and_eaten_by_fire() {
     for kind in [ThingKind::Cabbage, ThingKind::Trellis, ThingKind::Sunflower] {
         let i = nearest(&w, kind, WELL);
         let (x, y) = (w.floor.things[i].x, w.floor.things[i].y);
+        // From whichever side there is room on.
+        let (from, face) = if w.floor.tile(x, y + 0.9).open() { (y + 0.9, -std::f32::consts::FRAC_PI_2) } else { (y - 0.9, std::f32::consts::FRAC_PI_2) };
         for _ in 0..40 {
             if w.floor.things[i].gone { break; }
-            stand(&mut w, (x, y + 0.9), -std::f32::consts::FRAC_PI_2);
-            w.step(&Input { attack: true, aim: Some(-std::f32::consts::FRAC_PI_2), pitch: -0.5, ..Default::default() });
+            stand(&mut w, (x, from), face);
+            w.step(&Input { attack: true, aim: Some(face), pitch: -0.5, ..Default::default() });
             run(&mut w, 0.7, Input::default());
         }
         let left = w.props.iter().find(|p| p.thing == i).map_or(0, |p| p.body.left as usize);
