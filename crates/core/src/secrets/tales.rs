@@ -31,11 +31,10 @@ pub struct Scene {
 }
 impl Scene { fn new(tale: Tale, room: usize, at: (f32, f32)) -> Scene { Scene { tale, room, at, from: at, who: None, lost: None, char: vec![], stumps: vec![], seen: false } } }
 
-fn whim(i: usize) -> f32 { gem_matter::sdf::hash2(i as i32, 77, 5) }
 
 impl World {
     /// Bare floor of a room, away from its doors.
-    fn bare_floor(&self, room: usize) -> Vec<(f32, f32)> {
+    pub(crate) fn bare_floor(&self, room: usize) -> Vec<(f32, f32)> {
         let f = &self.floor;
         let r = &f.rooms[room];
         let mut out = vec![];
@@ -51,7 +50,7 @@ impl World {
         let mut rng = Rng::named(self.floor.seed, &format!("tale{}", self.floor.depth));
         // One that comes with the room it is in.
         if let Some(m) = self.floor.made.iter().find(|m| m.what == Made::Nest) { let r = m.room; self.tell_eaten(r); }
-        let mut rooms: Vec<usize> = self.floor.rooms.iter().filter(|r| r.kind == RoomKind::Normal && r.dist > 0 && self.floor.made_of(r.id).is_none()).map(|r| r.id).collect();
+        let mut rooms: Vec<usize> = self.floor.rooms.iter().filter(|r| r.kind == RoomKind::Normal && r.dist > 0 && self.floor.made_of(r.id).is_none() && !self.wondrous(r.id)).map(|r| r.id).collect();
         rng.shuffle(&mut rooms);
         let mut kinds = [Tale::Charred, Tale::Bled, Tale::Disarmed];
         rng.shuffle(&mut kinds);
@@ -210,7 +209,7 @@ impl World {
             // Holes in it, more of them lower down; and rust round the holes.
             let h = parts[s.part as usize].put(s.at).2;
             let hole = gem_matter::sdf::hash2((s.at.0 * 9.).floor() as i32 + s.part as i32 * 31, (s.at.1 * 9.).floor() as i32 * 57 + (s.at.2 * 9.).floor() as i32, 3);
-            if hole < 0.62 - 0.22 * h { m.body.drop(s, i); } else if whim(i) < 0.75 { let k = &mut m.body.skin[i].rgb; *k = [0x6b, 0x33, 0x2f].map(|c: u32| (c as f32 * (0.6 + k[1] as f32 / 160.)).min(200.) as u8); }
+            if hole < 0.62 - 0.22 * h { m.body.drop(s, i); } else { m.body.stain_with(i, gem_matter::looks::Stain { rust: crate::tuning::stain::EATEN_RUSTS, ..Default::default() }); }
         }
         let mut s = Scene::new(Tale::Eaten, room, (m.x, m.y));
         s.who = Some(m.id);

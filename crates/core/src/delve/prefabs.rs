@@ -27,6 +27,11 @@ const DEEP: u8 = EMBER | BONE;
 
 const fn p(name: &'static str, kind: RoomKind, biomes: u8, depth: u32, art: &'static str) -> Prefab { Prefab { name, kind, biomes, depth, art } }
 
+impl Prefab {
+    /// Across and down, walls and all.
+    pub fn size(&self) -> (i32, i32) { let mut l = self.art.trim_start_matches('\n').lines(); let w = l.next().map_or(0, str::len) as i32; (w, l.count() as i32 + 1) }
+}
+
 use RoomKind::*;
 pub static PREFABS: &[Prefab] = &[
     // ------------------------------------------------------------ the way in: lit, sheltered, nothing awake

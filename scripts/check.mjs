@@ -72,11 +72,14 @@ function testsOf(changed, scripts) {
   return Object.keys(scripts).filter((f) => f.endsWith('.test.mjs') && seen.has(f));
 }
 
-const WORDS = (f) => f.endsWith('.md') || f.startsWith('docs/');
+const WORDS = (f) => f.endsWith('.md') || f.startsWith('docs/') || f === '.agents/skills';
 const PAGE = (f) => /^(index\.html|package(-lock)?\.json|project\.meta\.json|\.githooks\/.*|(public|project-media|scripts)\/.*)$/.test(f);
 const UNCHECKED = (f) => /^(\.gitignore|(\.github|steam)\/.*)$/.test(f);
 /** The card check asks the same three scripts as this test, but only warns of old trailers, as the hook does: they are old after every change to the game. */
 const CARD_TEST = 'the link-preview card, icons and rendered media are current';
+
+/** All the tests, the programs side by side. */
+const SUITE = 'scripts/suite.mjs';
 
 /** Clippy reports and `fresh` judges, because the sources hold old warnings; capped, so that an old error does not hide the crates behind it. */
 const LINT = ['--no-deps', '--message-format=json', '--', '--cap-lints', 'warn'];
@@ -167,7 +170,7 @@ export function choose(files, world, all = '') {
   else left.push('web build: nothing in it changed');
 
   const reach = all ? names : reached(touched, list, 'uses');
-  if (all || reach.length === names.length) step('tests, all crates', 'cargo', 'test', '--workspace', '--release');
+  if (all || reach.length === names.length) step('tests, all crates', 'node', SUITE);
   else {
     // The narrow ones first: they are what was being worked on.
     const alone = one.filter((n) => n.target[0] === 'test' && !reach.includes(n.crate));
@@ -187,8 +190,8 @@ export function run(steps, start) {
   return { passed: steps, failed: null, unrun: [] };
 }
 
-/** What is really started: the prefix goes before cargo only, node is the one running this. */
-export const started = (cmd, prefix = '') => (cmd[0] === 'cargo' ? [...prefix.split(/\s+/).filter(Boolean), ...cmd] : [process.execPath, ...cmd.slice(1)]);
+/** What is really started: the prefix goes before what compiles, node is the one running this. */
+export const started = (cmd, prefix = '') => [...(cmd[0] === 'cargo' || cmd[1] === SUITE ? prefix.split(/\s+/).filter(Boolean) : []), ...(cmd[0] === 'node' ? [process.execPath, ...cmd.slice(1)] : cmd)];
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ask = (cmd, args) => { const r = spawnSync(cmd, args, { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28 }); return r.status === 0 ? r.stdout : null; };
@@ -227,7 +230,7 @@ function main(args) {
   const say = (s) => console.log(`[check] ${s}`);
   const { files = [], changed, since, why, dirty } = changes(asked);
   const { all, steps, left } = choose(files, world(), args.includes('--all') ? 'asked for' : why);
-  const shown = (s) => started(s.cmd, process.env.GEM_RUN).map((w, i) => (i === 0 && w === process.execPath ? 'node' : /\s/.test(w) ? `"${w}"` : w)).join(' ');
+  const shown = (s) => started(s.cmd, process.env.GEM_RUN).map((w) => (w === process.execPath ? 'node' : /\s/.test(w) ? `"${w}"` : w)).join(' ');
   if (since) say(`${files.length} changed file${files.length === 1 ? '' : 's'} since ${since}${dirty ? ', some of it not committed' : ''}`);
   if (all) say(`everything: ${all}`);
   const leave = () => { for (const l of left) say(`left out  ${l}`); };

@@ -25,20 +25,28 @@ pub enum Put { /// And whether it died in its armour.
     Thing(ThingKind, i32), /// A wall that is cracked through.
     Weak }
 /// Every creature there is.
-pub const MOBS: [MobKind; 20] = { use MobKind::*; [Bonehand, Warden, Harrier, Rat, Moth, Bats, Toad, Cutpurse, Sentry, Keeper, Reaper, Crown, Wisp, Husk, Louse, Stoat, Golem, Clockwork, Slime, Gob] };
+pub const MOBS: [MobKind; 22] = { use MobKind::*; [Bonehand, Warden, Harrier, Rat, Moth, Bats, Toad, Cutpurse, Sentry, Keeper, Reaper, Crown, Wisp, Husk, Louse, Stoat, Golem, Clockwork, Slime, Gob, Olm, Chiton] };
 /// Where it stands in `MOBS`. A creature that is new to the game does not compile until it has a place: give it the next, and
 /// put it at the end up there. The lab then has it.
-pub const fn listed(k: MobKind) -> usize { use MobKind::*; match k { Bonehand => 0, Warden => 1, Harrier => 2, Rat => 3, Moth => 4, Bats => 5, Toad => 6, Cutpurse => 7, Sentry => 8, Keeper => 9, Reaper => 10, Crown => 11, Wisp => 12, Husk => 13, Louse => 14, Stoat => 15, Golem => 16, Clockwork => 17, Slime => 18, Gob => 19 } }
+pub const fn listed(k: MobKind) -> usize { use MobKind::*; match k { Bonehand => 0, Warden => 1, Harrier => 2, Rat => 3, Moth => 4, Bats => 5, Toad => 6, Cutpurse => 7, Sentry => 8, Keeper => 9, Reaper => 10, Crown => 11, Wisp => 12, Husk => 13, Louse => 14, Stoat => 15, Golem => 16, Clockwork => 17, Slime => 18, Gob => 19, Olm => 20, Chiton => 21 } }
 /// Furniture and traps that stand by themselves. Whatever belongs to a puzzle, a shop or a stair does not.
-pub const THINGS: [(ThingKind, i32); 29] = { use ThingKind::*; [
+pub const THINGS: [(ThingKind, i32); 42] = { use ThingKind::*; [
     (Barrel, 1), (Barrel, 2), (Barrel, 3), (Crate, 0), (Urn, 0), (Table, 0), (Shelf, 0), (Tub, 0), (Cask, 0), (Cauldron, 0), (Sac, 0), (Forge, 0), (Anvil, 0), (Brazier, 0),
     (Torch, 0), (Statue, 0), (Chest, 0), (Font, 0), (Bones, 0), (Rubble, 0), (Web, 0), (Mushroom, 0), (Banner, 0), (Spikes, 0), (Flag, 0), (Snare, 0), (Bomb, 0), (Charges, 6), (Sporecap, 0),
+    (Coffer, 0), (Coffer, 1), (Coffer, 2),
+    (Wonder, 0), (Wonder, 1), (Wonder, 2),
+    (Oak, 0), (Pine, 0), (Birch, 0), (Bush, 0), (Log, 0),
+    (Jar, Stuff::Venom as i32),
+    (Jar, Stuff::Balm as i32),
 ] };
 impl Put {
     pub fn name(self) -> String {
         match self {
             Put::Mob(k, clad) => format!("{k:?}{}", if clad { " in armour" } else { "" }), Put::Weak => "cracked wall".into(),
-            Put::Thing(ThingKind::Barrel, n) => ["Barrel, water", "Barrel, oil", "Barrel, empty"][(n - 1).clamp(0, 2) as usize].into(), Put::Thing(k, _) => format!("{k:?}"),
+            Put::Thing(ThingKind::Barrel, n) => ["Barrel, water", "Barrel, oil", "Barrel, empty"][(n - 1).clamp(0, 2) as usize].into(),
+            Put::Thing(ThingKind::Jar, n) => format!("Jar, {}", Stuff::ALL.get(n as usize).map_or("nothing", |s| s.row().name)),
+            Put::Thing(ThingKind::Coffer, n) => ["Coffer, oak", "Coffer, iron", "Tomb"][n.clamp(0, 2) as usize].into(),
+            Put::Thing(ThingKind::Wonder, n) => ["Great bell", "Giant's skull", "Giant's rib"][n.clamp(0, 2) as usize].into(), Put::Thing(k, _) => format!("{k:?}"),
         }
     }
 }
@@ -176,9 +184,9 @@ impl World {
                 let p = plan(f);
                 let spots: Vec<V> = p.slots.iter().map(|s| pose[s.part as usize].put(s.at)).collect();
                 go(self, p, &mut q.body, &spots);
-                if kind != ThingKind::Ore { self.sim.pose = pose; let face = gem_matter::yaw(crate::props::stance(&self.floor.things[i]).map_or(0., |s| s.1)); self.comes_apart(f, &mut q.body, face, V(0., 0., 0.)); }
+                if kind != ThingKind::Ore { self.sim.pose = pose; let face = gem_matter::yaw(crate::props::stance(&self.floor.things[i]).map_or(0., |s| s.1)); let roof = self.frame_on(i).unwrap_or(0.); let weak = self.comes_apart(f, &mut q.body, face, V(0., 0., 0.), roof, 0.); q.strain = weak.share; self.weakened(i, &weak); } else { self.sim.pose = pose; }
                 if q.body.left as usize * 10 < q.body.skin.len() * 9 && q.hole == (0., 0.) { q.hole = (x, y); }
-                let falls = q.fell();
+                let falls = kind != ThingKind::Ore && !self.stands_up(f, &q.body);
                 self.props.push(q);
                 if falls { if holds_roof(kind) { self.give_way(i) } else { self.smash(i) } }
             }
@@ -206,12 +214,14 @@ impl World {
                 if sears(s) { if was.held { heat(b, i, ALIGHT, true); } continue; }
                 if was.held {
                     let how = meet(s, was.stuff);
-                    if matches!(how, Some((Meet::Eat, true))) { b.drop(slot, i); came = Some((was.stuff, spots[i])); continue; }
+                    if matches!(how, Some((Meet::Eat, true))) { b.drop(slot, i); b.gnawed(p, i); came = Some((was.stuff, spots[i])); continue; }
                     if crate::wet::douses(s) && was.heat > 0 {
                         let sharp = was.heat <= ALIGHT && matches!(how, Some((Meet::Temper, _))) && degrees(was.heat) > s.row().warmth.boils.unwrap_or(f32::MAX);
                         if sharp { came = Some((was.stuff, spots[i])); }
+                        let on = b.stain(i);
                         b.drop(slot, i);
                         b.put(p, i, crate::ether::Skin { heat: 0, frail: if sharp { BRITTLE } else { 0 }, ..was });
+                        b.stain_with(i, on);
                         continue;
                     }
                     b.drop(slot, i);
@@ -254,6 +264,7 @@ impl World {
                 (t.n, t.on) = (n, matches!(kind, ThingKind::Brazier | ThingKind::Forge | ThingKind::Cauldron | ThingKind::Bomb));
                 if kind == ThingKind::Bomb { t.t = BOMB_FUSE; }
                 self.sim.dirty = true;
+                if holds_roof(kind) { self.building.rests = crate::support::rests(&self.floor); self.building.frames.clear(); }
             }
             Put::Weak => {
                 if !free(self) { return Err("Something is there already"); }
@@ -345,7 +356,7 @@ impl World {
                             let k = b.skin[i];
                             if !k.held || !part.map_or((spots[i] - at).len() < HEAT_REACH, |z| s.zone == z) { continue; }
                             if harm == Harm::Heat { heat(b, i, k.heat.saturating_add(steps), steps >= ALIGHT / 4); continue; }
-                            if k.heat > ALIGHT { b.drop(s, i); b.put(p, i, crate::ether::Skin { heat: 0, ..k }); continue; }
+                            if k.heat > ALIGHT { let on = b.stain(i); b.drop(s, i); b.put(p, i, crate::ether::Skin { heat: 0, ..k }); b.stain_with(i, on); continue; }
                             if k.heat == 0 { continue; }
                             let to = k.heat.saturating_sub(steps);
                             let boils = Stuff::Water.row().warmth.boils.unwrap_or(f32::MAX);
@@ -356,7 +367,7 @@ impl World {
                     })?;
                     if sharp > 0 { self.because(|| format!("{sharp} hot grains chilled at once: brittle")); }
                 }
-                None if harm == Harm::Cold => self.frost(x, y, 0.4 + 0.15 * much as f32, much as f32),
+                None if harm == Harm::Cold => { self.frost(x, y, 0.4 + 0.15 * much as f32, much as f32); }
                 None => if !self.ignite_by(x, y, 0., Spark::You) { if self.pools.at(x, y).is_none() { return Err("Nothing there will take fire"); } self.pools.warm(x, y, much as f32 * 20.); },
             },
             Harm::Charge => {

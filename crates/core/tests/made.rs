@@ -223,8 +223,7 @@ fn kept_in(what: Made, s: f32) -> (World, u32, i32, f32) {
     let l = w.floor.made.iter().find(|m| m.what == what).unwrap().lies[0];
     let id = w.mobs.iter().find(|m| m.clad).expect("somebody in iron").id;
     w.mobs.retain(|m| m.id == id);
-    // As near the middle of it as there is somewhere to stand.
-    let on = w.pools.cells.iter().filter(|c| c.stuff == l.stuff).map(|c| w.pools.spot(c.at)).filter(|p| w.floor.flags[w.floor.idx(p.0, p.1)] & SOLID == 0).min_by(|a, b| (a.0 - l.x).hypot(a.1 - l.y).total_cmp(&(b.0 - l.x).hypot(b.1 - l.y))).expect("somewhere to stand in it");
+    assert!(w.pools.cells.iter().filter(|c| c.stuff == l.stuff).map(|c| w.pools.spot(c.at)).any(|p| w.floor.flags[w.floor.idx(p.0, p.1)] & SOLID == 0), "somewhere to stand in it");
     let (hp, iron) = (w.mobs[0].hp, w.mobs[0].armour());
     // Beside what stands in the middle of it, on whichever side it runs to.
     let l = [(0.55, 0.), (-0.55, 0.), (0., 0.55), (0., -0.55)].map(|o| (l.x + o.0, l.y + o.1)).into_iter().find(|p| w.pools.at(p.0, p.1).is_some_and(|q| q.0 == l.stuff)).expect("it lies about there");
@@ -262,7 +261,7 @@ fn a_cauldron_goes_the_way_it_is_pushed_and_burns_there() {
     let (mut w, _) = room(Made::Kitchen);
     let pot = thing(&w, ThingKind::Cauldron);
     let t = at(&w, pot);
-    let a = (0..8).map(|k| k as f32 * std::f32::consts::FRAC_PI_4).find(|a| { let (x, y) = (t.0 + a.cos() * 1.5, t.1 + a.sin() * 1.5); w.floor.flags[w.floor.idx(x, y)] & SOLID == 0 && push(&mut w, pot, (x, y)) }).unwrap();
+    let a = (0..8).map(|k| k as f32 * std::f32::consts::FRAC_PI_4).find(|a| { let free = |d: f32| w.floor.flags[w.floor.idx(t.0 + a.cos() * d, t.1 + a.sin() * d)] & SOLID == 0; let (x, y) = (t.0 + a.cos() * 1.5, t.1 + a.sin() * 1.5); free(1.) && free(1.5) && push(&mut w, pot, (x, y)) }).unwrap();
     assert!(!w.floor.things[pot].on && deep(&w, Stuff::Tallow) > 20., "{}", deep(&w, Stuff::Tallow));
     wait(&mut w, 1.);
     assert!(w.fires.iter().any(|f| f.heat > 0.2 && (f.x as f32 + 0.5 - t.0) * a.cos() + (f.y as f32 + 0.5 - t.1) * a.sin() > 0.));

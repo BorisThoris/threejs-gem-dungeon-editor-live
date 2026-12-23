@@ -1,7 +1,7 @@
 {
   "$schema": "./scripts/project.meta.schema.json",
   "schemaVersion": 1,
-  "generatedAt": "2026-12-23T16:00:29.026Z",
+  "generatedAt": "2026-12-23T21:07:32.817Z",
   "generatedBy": "scripts/generate-project-meta.mjs",
   "identity": {
     "slug": "threejs-gem-dungeon-editor",
@@ -177,13 +177,13 @@
     "devDependencyCount": 2
   },
   "metrics": {
-    "sourceFiles": 23,
-    "testFiles": 4,
-    "sourceLines": 4835,
+    "sourceFiles": 30,
+    "testFiles": 7,
+    "sourceLines": 5825,
     "largestDirectories": [
       {
         "directory": "scripts",
-        "files": 22
+        "files": 29
       },
       {
         "directory": ".",
@@ -206,10 +206,10 @@
   "analysisNotes": "A ground-up Rust rewrite as a Doom-style 2.5D pixel FPS: creatures and props posed from code and drawn pixel by pixel on the GPU, screens that pour into one another, generated floors, synthesised sound; native and WebAssembly from one codebase, deployed from main.",
   "git": {
     "branch": "ether-engine",
-    "head": "c5ee859f",
-    "lastCommitDate": "2026-12-23T19:33:12+02:00",
-    "lastCommitSubject": "Merge the rules at speed level 2 in the web build (speed4)",
-    "commitCount": 758,
+    "head": "f8ec961a",
+    "lastCommitDate": "2026-12-23T23:25:22+02:00",
+    "lastCommitSubject": "Write up light from matter, and what stays on a body",
+    "commitCount": 1176,
     "remote": "https://github.com/BorisThoris/threejs-gem-dungeon-editor-live.git"
   },
   "readme": {
