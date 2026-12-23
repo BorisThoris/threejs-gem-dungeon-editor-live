@@ -6,7 +6,7 @@ use gem_core::land::{SKY, Soil};
 use gem_core::map::{DOOR_H, DoorKind, Floor, ROUND, ThingKind, Tile};
 
 /// One rectangle for `level.wgsl`. `pos[3]` is the height of the ground its wall stands on. Its corners may be out of level: `lift`, in
-/// 256ths, first the two with the smaller y (on a wall: its top), of each two first the one further west (on a wall: north or west).
+/// 512ths, first the two with the smaller y (on a wall: its top), of each two first the one further west (on a wall: north or west).
 #[derive(Clone, Copy, Pod, Zeroable, Default)]
 #[repr(C)]
 pub struct Slab { pos: [f32; 4], size: [f32; 2], meta: [u8; 4], lift: [i16; 4], lean: [[i8; 4]; 2] }
@@ -25,6 +25,12 @@ fn leans(f: &Floor, x: i32, y: i32) -> [[i8; 4]; 2] {
     let fall = |dx: i32, dy: i32| std::array::from_fn(|k| byte((near(k, at[k].0 - dx, at[k].1 - dy) - near(k, at[k].0 + dx, at[k].1 + dy)) / 2.));
     [fall(1, 0), fall(0, 1)]
 }
+/// Whether the corner north-west of a tile is one of wild rock, with nothing built or roofed at it.
+fn slips(f: &Floor, x: i32, y: i32) -> bool {
+    let at = [(x - 1, y - 1), (x, y - 1), (x - 1, y), (x, y)];
+    at.iter().all(|&(a, b)| a >= 0 && b >= 0 && a < f.w && b < f.h && { let i = (b * f.w + a) as usize; f.tiles[i] != Tile::Void && f.soil.get(i).is_some_and(|s| *s != Soil::Built) && (!f.tiles[i].open() || f.ceil[i] >= SKY) })
+        && at.iter().any(|&(a, b)| !f.tiles[(b * f.w + a) as usize].open())
+}
 /// The top of what is solid, or of what grew over a roof, at its corners. Rock runs from tile to tile and is worn down where it ends;
 /// what somebody built is as level as they left it.
 fn crown(f: &Floor, x: i32, y: i32) -> [f32; 4] {
@@ -32,14 +38,15 @@ fn crown(f: &Floor, x: i32, y: i32) -> [f32; 4] {
     let grown = |i: usize| (f.soil[i] != Soil::Built).then(|| if !f.tiles[i].open() { f.ceil[i] } else if f.ceil[i] < SKY { f.over[i] } else { f32::MIN }).filter(|h| f.tiles[i] != Tile::Void || *h > 0.);
     let Some(own) = grown(i) else { return [snap(if f.tiles[i].open() { f.over[i] } else { f.ceil[i] }); 4] };
     [(x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)].map(|(a, b)| {
-        let (mut sum, mut n, mut low) = (0., 0., f32::MAX);
+        let (mut sum, mut n, mut low, mut lip) = (0., 0., f32::MAX, false);
         for (a, b) in [(a - 1, b - 1), (a, b - 1), (a - 1, b), (a, b)] {
             if a < 0 || b < 0 || a >= f.w || b >= f.h { continue; }
             let i = (b * f.w + a) as usize;
+            lip |= f.is_land() && gem_core::country::on_shelf(a, b);
             match grown(i) { Some(h) if h > f32::MIN => (sum, n) = (sum + h, n + 1.), Some(_) => low = low.min(f.ground[i]), None => {} }
         }
         let h = if n > 0. { sum / n } else { own };
-        snap(if low < h { h - ((h - low) * 0.35).min(1.1) } else { h })
+        snap(if low < h && !lip { h - ((h - low) * 0.35).min(1.1) } else { h })
     })
 }
 /// Which way a tile faces that is a face of its own.
@@ -122,7 +129,7 @@ impl Level {
         self.biomes.extend((0..f.tiles.len()).map(|i| f.built_at(i) as u8));
 
         self.slabs.clear();
-        if f.is_land() { self.build_land(f); return (new, true); }
+        if f.is_land() { self.build_land(f); self.loosen(f); return (new, true); }
         let id = |x: i32, y: i32| (y * f.w + x) as usize;
         // Where the ground, or the water, can be seen to be.
         let ground = |x: i32, y: i32| f.ground[id(x, y)] - if f.tiles[id(x, y)] == Tile::Water { SUNK } else { 0. };
@@ -165,7 +172,16 @@ impl Level {
                 self.slabs.push(Slab { pos: [t.x + dx, t.y + dy, g + from, g], size: [HALF * 2., to - from], meta: [WALL + k as u8, biome, 4, 0], ..Default::default() });
             }
         } }
+        if !f.soil.is_empty() { self.loosen(f); }
         (new, true)
+    }
+
+    /// Marks the corners that may slip: the last bit of a lift.
+    fn loosen(&mut self, f: &Floor) {
+        for s in &mut self.slabs { for k in 0..4 {
+            let (a, b) = match s.meta[0] { FLOOR | CEILING | WATER => (k & 1, k >> 1), w if (w - WALL) % 2 == 0 => (0, k & 1), _ => (k & 1, 0) };
+            s.lift[k] = s.lift[k] * 2 + slips(f, s.pos[0] as i32 + a as i32, s.pos[1] as i32 + b as i32) as i16;
+        } }
     }
 
     /// A land with a sky. Every tile is a pile of what is solid and what is air, and wherever the air of one stands beside the

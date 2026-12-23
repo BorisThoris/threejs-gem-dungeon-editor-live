@@ -24,7 +24,7 @@ fn the_ground_is_ground() {
         if !f.tiles[i].open() { continue; }
         assert!(f.ceil[i] >= SKY || f.ceil[i] - f.ground[i] > 2. && f.over[i] > f.ceil[i], "no roof over {},{}", i % w, i / w);
         for j in [i + 1, i + w] {
-            if f.tiles[j].open() && country::on_shelf(i as i32 % f.w, i as i32 / f.w) == country::on_shelf(j as i32 % f.w, j as i32 / f.w) { assert!((f.ground[i] - f.ground[j]).abs() <= SLOPE + 0.002, "steep at {},{}", i % w, i / w); }
+            if f.tiles[j].open() { assert!((f.ground[i] - f.ground[j]).abs() <= SLOPE + 0.002, "steep at {},{}", i % w, i / w); }
             if f.tiles[i] == Tile::Water && f.tiles[j] == Tile::Water { assert_eq!(f.ground[i], f.ground[j]); }
         }
     }
@@ -80,7 +80,15 @@ fn a_blade_opens_each_way_out() {
             if k == 60 * 60 { stuck.push(format!("seed {seed}: {at:?} holds")); continue; }
             took.push(k as f32 * DT);
             let off = |w: &World| (w.player.x - beyond.0).hypot(w.player.y - beyond.1);
-            for _ in 0..240 { w.step(&Input { mx: aim.unwrap().cos(), my: aim.unwrap().sin(), aim, ..Default::default() }); w.events.clear(); if off(&w) < 0.8 { break; } }
+            // Six seconds: a stump has to be leaned on before it gives, and the slowest took 4.4.
+            // Straight on, and back to the middle of the gap when something pushes them out of it, as anybody would.
+            let (c, n) = (aim.unwrap().cos(), aim.unwrap().sin());
+            for _ in 0..360 {
+                let aside = ((at.1 - w.player.y) * c - (at.0 - w.player.x) * n).clamp(-0.5, 0.5);
+                w.step(&Input { mx: c - n * aside, my: n + c * aside, aim, ..Default::default() });
+                w.events.clear();
+                if off(&w) < 0.8 { break; }
+            }
             if off(&w) >= 1.5 { stuck.push(format!("seed {seed}: {at:?} is open, but stuck at {:.2},{:.2}", w.player.x, w.player.y)); }
         }
         took.sort_by(f32::total_cmp);

@@ -1,7 +1,7 @@
 // The floor itself: walls, paving, ceilings and water, one instance per rectangle, built once.
 struct In {
     @location(0) pos: vec4f, @location(1) size: vec2f, // w: height of the ground the wall stands on
-    @location(3) lift: vec4i, // how much higher each corner is than the rectangle's, in 256ths
+    @location(3) lift: vec4i, // how much higher each corner is than the rectangle's, in 512ths; the odd ones are of corners that may slip
     @location(4) east: vec4f, @location(5) south: vec4f, // how steeply the ground falls that way at each corner, in one and a halves
     @location(2) meta_: vec4u, // kind (0 floor, 1 ceiling, 2..5 wall facing east, south, west, north, 6 water), layer, neighbours, spare
 }
@@ -17,10 +17,12 @@ struct Surface { @location(0) color: vec4f, @location(1) shape: vec4f }
     let e = g.eye.xyz - at;
     // Seen from behind: nothing to draw.
     var away = false;
+    // A face with a corner that slips may be seen from a little behind where it stood.
+    let slack = select(0.0, 1.5, any((v.lift & vec4i(1)) != vec4i(0)));
     switch v.meta_.x {
-        case 0u, 6u: { away = e.z < f32(min(min(v.lift.x, v.lift.y), min(v.lift.z, v.lift.w))) / 256.0; } case 1u: { away = e.z > 0.0; }
-        case 2u: { away = e.x < 0.0; } case 3u: { away = e.y < 0.0; }
-        case 4u: { away = e.x > 0.0; } default: { away = e.y > 0.0; }
+        case 0u, 6u: { away = e.z < 0.0 && all(v.lift / 2 == vec4i(0)); } case 1u: { away = e.z > 0.0; }
+        case 2u: { away = e.x < -slack; } case 3u: { away = e.y < -slack; }
+        case 4u: { away = e.x > slack; } default: { away = e.y > slack; }
     }
     switch v.meta_.x {
         case 2u, 4u: { at.y += c.x * v.size.x; at.z += (1.0 - c.y) * v.size.y; }
@@ -28,7 +30,9 @@ struct Surface { @location(0) color: vec4f, @location(1) shape: vec4f }
         default: { at.x += c.x * v.size.x; at.y += c.y * v.size.y; }
     }
     let k = u32(c.x + 2.0 * c.y);
-    at.z += f32(v.lift[k]) / 256.0;
+    // Where rock ends nothing is square: a corner that is marked has slipped a little, for all who draw to it alike.
+    if ((v.lift[k] & 1) != 0) { let q = round(at.xy); at.x += (hash(q + 3.0) - 0.5) * 0.62; at.y += (hash(q + 71.0) - 0.5) * 0.62; }
+    at.z += f32(v.lift[k] >> 1u) / 256.0;
     var o: Mid;
     o.lean = vec2f(v.east[k], v.south[k]) * 1.5;
     o.clip = place(at); o.at = at; o.uv = c; o.meta_ = v.meta_; o.size = v.size; o.base = v.pos.w;
@@ -53,6 +57,9 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
     }
     var at = m.at;
     let water = kind == 6u;
+    // Which way it really faces, for rock that is not square to the tiles.
+    var facing = cross(dpdx(m.at), dpdy(m.at));
+    facing = facing * sign(dot(facing, g.eye.xyz - m.at)) / max(length(facing), 1e-9);
     if (water) { at = at + vec3f(noise(at.xy * 2.0 + time * 0.4) - 0.5, noise(at.yx * 2.3 - time * 0.33) - 0.5, 0.0) * 0.2; }
     let flat_uv = vec2f(at.x, at.y) / 8.0;
     let wall_uv = vec2f(dot(at, side) / 8.0, -(at.z - m.base) * PPU / f32(textureDimensions(wall_color).y));
@@ -82,7 +89,11 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
         else if (!wall) { n = normalize(vec3f(m.lean, 1.0)); }
         else {
             if (m.size.y < 0.35) { n = normalize(out_ * 0.25 + vec3f(0.0, 0.0, 1.0)); }
-            else { let q = floor(vec2f(dot(m.at, side), m.at.z) * vec2f(3.0, 4.0)); n = normalize(out_ + side * (hash(q) - 0.5) * 0.7 + top * (hash(q + 9.0) - 0.4) * 0.7); }
+            else {
+                // Worn rock: big soft hollows and a grain that runs up and down, never blocks in rows.
+                let q = floor(vec2f(dot(m.at, side), m.at.z) * 16.0) / 16.0;
+                n = normalize(facing + side * ((noise(q * vec2f(1.1, 0.5) + 3.0) - 0.5) * 1.1 + (noise(q * vec2f(4.0, 1.3)) - 0.5) * 0.6) + top * ((noise(q * 0.8 + 40.0) - 0.42) * 1.0 + (noise(q * vec2f(2.0, 3.0) + 9.0) - 0.5) * 0.5));
+            }
         }
     }
 

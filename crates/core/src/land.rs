@@ -131,11 +131,13 @@ impl Lie {
         let mut top: Option<f32> = None;
         // The mountain's foot to the north and the west; the sea has the other two sides.
         let rim = (9. + rough * 5. - fy).max(5. + rough * 4. - fx);
-        if rim > 0. { top = Some(1.6 + rim * 0.75 + 3.4 * lumps(self.seed ^ 11, x, y, 7.)); }
+        // In the north-east it runs down to the cave's crag, with no way between them that ends nowhere.
+        let rim = if x > 84 { rim.max(17. + rough * 2. - fy) } else { rim };
+        if rim > 0. { top = Some(1.2 + rim * 0.8 + 3.4 * lumps(self.seed ^ 11, x, y, 7.)); }
         // Middle, half-widths, height: each hides one part of the country from another, and can be known again.
-        for (cx, cy, rx, ry, h) in [(31., 31., 10., 3.5, 3.4), (94., 22., 12., 10., 4.6), (24., 68., 8., 3.5, 3.), (71.5, 27., 1.7, 4., 1.8), (71., 13., 4.2, 3.6, 4.4), (83., 13., 4.2, 3.4, 5.), (45., 14., 3., 3., 5.2)] {
+        for (cx, cy, rx, ry, h) in [(31., 31., 10., 3.5, 3.4), (94., 22., 12., 10., 4.6), (24., 68., 8., 3.5, 3.), (71.5, 27., 1.7, 4., 1.8), (71., 13., 4.2, 3.6, 4.4), (83., 13., 4.2, 3.4, 5.), (45., 14., 3., 3., 5.2), (47., 23., 8.4, 6.6, 3.2), (42., 61.5, 4., 5.2, 2.6)] {
             let d = ((fx - cx) / rx).hypot((fy - cy) / ry) + (rough - 0.5) * 0.5;
-            if d < 1. { top = Some(top.unwrap_or(0.).max(h * (0.75 + 0.25 * smooth((1. - d) * 3.)))); }
+            if d < 1. { top = Some(top.unwrap_or(0.).max(h * (0.4 + 0.75 * smooth((1. - d) * 1.6)))); }
         }
         top.map(|t| ((t + rough * 0.8 + dice(self.seed ^ 4, x, y) * 0.4) * 4.).round() / 4.)
     }
@@ -170,6 +172,12 @@ impl Floor {
                 (f.tiles[i], f.flags[i], f.ground[i], f.ceil[i]) = (Tile::Void, SOLID, SEA, SEA);
                 continue;
             }
+            if on_shelf(x, y) {
+                // Rock with water over it, and behind where that falls a hollow.
+                let top = f.ground[i];
+                if country::behind(x, y) { f.plot(x, y, Spot::Foothills, country::BEHIND_H, country::BEHIND_H + 2.4); (f.over[i], f.soil[i]) = (top, Soil::Rock); } else { f.wall(x, y, country::BEHIND_H, top); f.soil[i] = Soil::Rock; }
+                continue;
+            }
             if let Some(top) = lie.crag(x, y) {
                 (f.tiles[i], f.flags[i], f.soil[i]) = (Tile::Wall, SOLID | OPAQUE, Soil::Rock);
                 f.ceil[i] = (f.ground[i].max(0.) + top).min(HIGHEST);
@@ -177,7 +185,6 @@ impl Floor {
             }
             let spot = lie.spot(x, y);
             (f.tiles[i], f.room_at[i]) = (Tile::Floor, spot as i16);
-            if on_shelf(x, y) { f.flags[i] = SOLID; }
             let lake = lie.lake(x, y);
             if lake < 1. { f.tiles[i] = Tile::Water; f.ground[i] = -0.45; if lake < 0.72 { f.flags[i] = SOLID; } }
             f.soil[i] = if lake < 1.12 || lie.inland(x, y) < 5. { Soil::Shore } else if lumps(seed ^ 8, x, y, 4.) > 0.78 && spot == Spot::Foothills { Soil::Rock } else { match spot { Spot::Wood => Soil::Wood, Spot::Marsh if lumps(seed ^ 9, x, y, 6.) > 0.45 => Soil::Marsh, Spot::Foothills if y < 22 => Soil::Rock, _ => Soil::Meadow } };
@@ -310,11 +317,9 @@ impl Floor {
     /// Nowhere feet go is steeper than `SLOPE`: high ground comes down to meet low. Then what stands in it reaches down to it.
     fn settle(&mut self) {
         let w = self.w as usize;
-        // But for what falls: the edge of its shelf is one.
-        let shelf: Vec<bool> = (0..self.tiles.len() as i32).map(|i| on_shelf(i % self.w, i / self.w)).collect();
         loop {
             let mut moved = false;
-            let mut meet = |a: usize, b: usize, g: &mut Vec<f32>| if self.tiles[a].open() && self.tiles[b].open() && shelf[a] == shelf[b] && g[a] > g[b] + EASY + 0.001 { g[a] = g[b] + EASY; moved = true; };
+            let mut meet = |a: usize, b: usize, g: &mut Vec<f32>| if self.tiles[a].open() && self.tiles[b].open() && g[a] > g[b] + EASY + 0.001 { g[a] = g[b] + EASY; moved = true; };
             let mut g = std::mem::take(&mut self.ground);
             for i in 0..g.len() - w { meet(i, i + 1, &mut g); meet(i + 1, i, &mut g); meet(i, i + w, &mut g); meet(i + w, i, &mut g); }
             for i in (0..g.len() - w).rev() { meet(i, i + 1, &mut g); meet(i + 1, i, &mut g); meet(i, i + w, &mut g); meet(i + w, i, &mut g); }
