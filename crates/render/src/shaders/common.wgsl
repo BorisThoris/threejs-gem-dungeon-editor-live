@@ -211,6 +211,10 @@ fn mist_at(z: f32, on: f32) -> f32 { return 0.085 * g.fall.z * exp(-0.7 * max(z 
 fn foot(t: vec2i) -> f32 { if (g.disc.w > 0.5) { return high(t, 0).x; } return tile_at(t).a * 8.0 - 2.0; }
 /// What nobody is ever without: the eye's own least light. How it falls on things is `least` in compose.wgsl.
 const LEAST: f32 = 0.030;
+/// Whoever breathes and moves in thick air parts it about them: how much of it is left so far from the eye, and how much of it
+/// there is on all the way to there, against air that nobody stands in.
+fn parted(s: f32) -> f32 { return smoothstep(0.8, 5.0, s); }
+fn parted_to(s: f32) -> f32 { let x = clamp((s - 0.8) / 4.2, 0.0, 1.0); return (4.2 * x * x * x * (1.0 - 0.5 * x) + max(s - 5.0, 0.0)) / max(s, 0.1); }
 /// Dark, never blind: however thick the air is, it hides nothing within reach of a blade (`VEIL_NEAR`, as for the guards), no more than
 /// a third of what stands within a few steps, and further off no more than four fifths.
 fn most_hid(away: f32) -> f32 { return mix(0.32 * smoothstep(0.8, 3.0, away), 0.8, smoothstep(4.0, 12.0, away)); }
@@ -223,7 +227,7 @@ fn gets_here(p: vec3f) -> f32 {
         took += takes_in(tile_at(vec2i(floor(q.xy))), vec2i(floor(q.xy)), q.z) * g.air.x + mist_at(q.z, on);
     }
     let away = distance(p, g.eye.xyz);
-    return max(exp(-took * 0.5 * away), 1.0 - most_hid(away));
+    return max(exp(-took * 0.5 * away * parted_to(away)), 1.0 - most_hid(away));
 }
 
 /// How much of a light gets past something round that stands on the way, 0 to 1. `c` is its middle and `d` the light, both from the
