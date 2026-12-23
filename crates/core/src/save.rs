@@ -22,6 +22,7 @@ impl World {
         if p.gaps != 0 { let _ = write!(o, " gaps={}", p.gaps); }
         let _ = write!(o, " {}", self.player.gear.to_text());
         let _ = write!(o, " {} {}", self.player.gear.bound.to_text(), self.player.craft.to_text());
+        let _ = write!(o, " paid={}", self.sim.commission.is_some_and(|c| c.paid) as u8);
         let _ = write!(o, " {}", self.fate.to_text());
         let _ = write!(o, " owed={}", self.player.owed);
         let _ = write!(o, " {}", self.sky.to_text());
@@ -76,6 +77,7 @@ impl World {
         w.odds = crate::odd::Odds::from_text(get(s, "odd"), get(s, "knew"));
         w.events.clear();
         w.enter(depth);
+        if num::<u8>(s, "paid") == Some(1) { if let Some(c) = &mut w.sim.commission { c.paid = true; } w.write_checkpoint(); }
         Some(w)
     }
 }

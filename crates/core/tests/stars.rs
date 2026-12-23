@@ -6,11 +6,13 @@ use gem_core::*;
 use gem_matter::Figure;
 
 const NIGHT: f64 = 12. / 24.;
-/// Up in the open, `hours` after the first noon.
+/// So many days after a first noon, by the hour and not by the clock: nights go faster.
+fn at(sky: &mut sky::Sky, days: f64) { sky.out = sky.out.max(0.); sky.wait_till(12.); sky.ahead += days.floor() * tuning::sky::DAY; sky.wait_till(((12. + days.fract() * 24.) % 24.) as f32); }
+/// Up in the open, `days` after the first noon.
 fn above(seed: u32, days: f64) -> World {
     let mut w = World::lab_land(seed);
     w.mobs.clear();
-    w.sky.clock = (days + 2. / 24.) * tuning::sky::DAY;
+    at(&mut w.sky, days);
     w
 }
 fn star(w: &World) -> Option<&lost::Lost> { w.lost.iter().find(|l| l.figure == Figure::Fallen) }
@@ -72,7 +74,7 @@ fn one_that_fell_while_nobody_looked_lies_there_cold() {
     let lay = |had: u32| {
         let mut w = World::lab_land(seed);
         w.sky = sky::Sky::new(seed);
-        w.sky.clock = 2.1 * tuning::sky::DAY;
+        at(&mut w.sky, 2.02);
         w.stars.had = had;
         w.lab_land_again();
         w

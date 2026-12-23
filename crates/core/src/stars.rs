@@ -4,6 +4,7 @@
 
 use crate::ether::Body;
 use crate::map::Tile;
+use crate::nights::Night;
 use crate::sky::Sky;
 use crate::state::*;
 use crate::tuning::{DT, stars::*};
@@ -33,8 +34,7 @@ pub struct Stars {
 }
 
 fn dice(seed: u32, night: u32, k: u32) -> f32 { gem_matter::hash(seed ^ night.wrapping_mul(0x9e37_79b1) ^ k.wrapping_mul(0x85eb_ca6b)) }
-/// The number of a night, counted up at noon; and how much of the time from noon to noon is over.
-fn night(s: &Sky) -> u32 { let since = s.clock / crate::tuning::sky::DAY + (crate::tuning::sky::FIRST_HOUR as f64 - 12.) / 24.; (since.floor() + 1.).max(0.) as u32 }
+/// How much of the time from noon to noon is over.
 /// All of it that takes warmth is as hot as it can be without burning.
 fn glows(b: &mut Body) { for i in 0..b.skin.len() { if b.skin[i].held && b.skin[i].stuff.row().warmth.takes > 0. { let frail = b.skin[i].frail; b.warms(i, ALIGHT, frail); } } }
 fn gone(hour: f32) -> f32 { (hour - 12.).rem_euclid(24.) / 24. }
@@ -42,7 +42,7 @@ fn gone(hour: f32) -> f32 { (hour - 12.).rem_euclid(24.) / 24. }
 fn when(seed: u32, night: u32, k: u32) -> f32 { 0.375 + 0.29 * dice(seed, night, k * 7 + 1) }
 /// Whether one comes down that night.
 pub fn comes_down(seed: u32, night: u32) -> bool { night > 1 && dice(seed, night, 9001) * ONE_IN < 1. }
-fn lights(seed: u32, night: u32) -> u32 { FEW + (dice(seed, night, 9002) * MORE as f32) as u32 }
+fn lights(sky: &Sky, night: u32) -> u32 { if sky.night_is() == Night::Falling { SHOWER } else { FEW + (dice(sky.seed, night, 9002) * MORE as f32) as u32 } }
 fn norm(v: V) -> (f32, f32, f32) { let v = v.norm(); (v.0, v.1, v.2) }
 
 impl World {
@@ -56,7 +56,7 @@ impl World {
         (self.stars.lights, self.stars.lasts, self.stars.comes, self.stars.body, self.stars.lies) = (vec![], vec![], None, None, None);
         self.stars.was = gone(self.sky.hour);
         if !self.sky.on { return; }
-        let n = night(&self.sky);
+        let n = self.sky.night_no();
         let down = |n: u32| comes_down(self.sky.seed, n);
         let last = if down(n) && gone(self.sky.hour) > when(self.sky.seed, n, 0) { Some(n) } else { (n.saturating_sub(3)..n).rev().find(|n| down(*n)) };
         if let Some(n) = last.filter(|n| *n > self.stars.had) && let Some((x, y)) = self.star_spot(n) { self.star_lands(x, y, n, false); }
@@ -74,9 +74,9 @@ impl World {
         self.stars.was = now;
         // Noon, or somebody has set the hour.
         if now > was && now - was < 0.01 {
-            let (seed, n) = (self.sky.seed, night(&self.sky));
+            let (seed, n) = (self.sky.seed, self.sky.night_no());
             let due = |k: u32| { let t = when(seed, n, k); t > was && t <= now };
-            for k in 1..=lights(seed, n) { if due(k) { self.star_shoots(n, k); } }
+            for k in 1..=lights(&self.sky, n) { if due(k) { self.star_shoots(n, k); } }
             if due(0) && comes_down(seed, n) && self.stars.had < n && let Some((x, y)) = self.star_spot(n) { self.star_comes(x, y); }
         }
         self.star_falls();
@@ -135,7 +135,7 @@ impl World {
         let (x, y, t) = *c;
         if t < COMES { return; }
         (self.stars.comes, self.stars.body) = (None, None);
-        let n = night(&self.sky);
+        let n = self.sky.night_no();
         self.star_lands(x, y, n, true);
         self.noise(x, y, HEARD, false);
         self.events.push(Event { kind: Ev::Boom, x, y, n: 1., ..Default::default() });
