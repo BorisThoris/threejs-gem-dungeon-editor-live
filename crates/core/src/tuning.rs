@@ -966,6 +966,25 @@ pub mod clouds {
     pub const HEAVES: f32 = 0.95;
     /// Seconds in which where the air rises goes over into somewhere else.
     pub const STIRS: f64 = 900.;
+    /// The same, over water and for every tile of a hill's height.
+    pub const OVER_WATER: f32 = 0.05;
+    pub const OVER_HILLS: f32 = 0.012;
+    pub const OVER_HILLS_MOST: f32 = 0.1;
+    /// Unseen water in the air, in grains to a column, on a day without a cloud and under a shut sky; steps in which the wind makes up what is missing.
+    pub const AIR_FAIR: f32 = 1.5;
+    pub const AIR_FULL: f32 = 6.;
+    pub const BLOWS_IN: i64 = 600;
+    /// Grains a column has to have before it can grow heavy. Parts of water it lets go at, and keeps.
+    pub const HEAVY: u32 = 4;
+    pub const BRIMS: u8 = 160;
+    pub const SPENT: u8 = 30;
+    /// Parts it takes in at a look, in the hardest weather; that fall from it; and that it gives back to the air when it is to be fine.
+    pub const DRINKS: i64 = 14;
+    pub const FALLS: i64 = 14;
+    pub const DRIES: i64 = 10;
+    /// Steps between two sums of what falls on the land, and how fast a shower begins round somebody, a second.
+    pub const SUMS: u32 = 30;
+    pub const EASES: f32 = 1.2;
     /// Columns looked at in a step. All of them take four seconds.
     pub const LOOKS: usize = 64;
 }

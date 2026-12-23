@@ -263,7 +263,7 @@ impl Renderer {
             air: [if self.haze.any && self.lens == Lens::Off { if settings.high_contrast { 0.45 } else { 1. } } else { 0. }, if settings.calm { 0. } else { time }, self.outside, world.map_or(0., |w| w.hour()) / 24. * std::f32::consts::TAU],
             sun: c3(day.to, up.is_some() as u8 as f32), sunlight: c3(day.light, day.cloud), fill: c3(day.fill, day.stars), zenith: c3(day.top, gem_core::land::SEA), horizon: c3(day.low, if settings.calm { 0. } else { time }), disc: c3(day.sun, 0.), moon: c3(day.moon, 0.),
             wind, fall, soak,
-            clouds: [self.drift.0, self.drift.1, 0., 0.],
+            clouds: [self.drift.0, self.drift.1, world.map_or(0., |w| w.clouds.shed), 0.],
             fair: day.tints, ill: day.tints,
         };
         self.gpu.queue.write_buffer(&self.gpu.globals, 0, bytemuck::bytes_of(&globals));

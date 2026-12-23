@@ -34,7 +34,7 @@ struct Globals {
     wind: vec4f,     // which way it blows and how fast; how fast; how far its gusts have come
     fall: vec4f,     // rain, snow and mist, 0 to 1 each; how deep snow lies
     soak: vec4f,     // how wet the ground is; lightning; -; how much of the day it is
-    clouds: vec4f,   // how far the wind has carried the clouds, in tiles; -; -
+    clouds: vec4f,   // how far the wind has carried the clouds, in tiles; how hard it comes down on the land
     // The colours of the land at this hour (palette.txt), where all is well and in the nearest place where it is not: see `tint`.
     fair: array<vec4f, 48>,
     ill: array<vec4f, 48>,
@@ -349,6 +349,24 @@ fn cloud_tint(v: f32, rim: f32, blight: f32) -> vec3f {
     let dark = mix(tint(CLOUD_HEAVY, blight).rgb, tint(CLOUD_SHADE, blight).rgb, min(v * 3.6, 1.0));
     return mix(mix(dark, tint(CLOUD_LIT, blight).rgb, clamp((v - 0.28) / 0.55, 0.0, 1.0)), tint(CLOUD_RIM, blight).rgb, rim);
 }
+/// Rain that hangs under a cloud far off: streaks, leaning the way the wind blows, thicker the more of it one looks through.
+fn curtains(way: vec3f, under: vec3f, blight: f32, dots: f32) -> vec3f {
+    if (g.clouds.z <= 0.0 || way.z > 0.7) { return under; }
+    let end = min((LOFT - g.eye.z) / max(way.z, 0.02), 260.0);
+    let lean = g.wind.xy * 0.09;
+    var much = 0.0;
+    for (var k = 0; k < 10; k++) {
+        let far = 14.0 + (end - 14.0) * (f32(k) + dots) / 10.0;
+        let p = g.eye.xyz + way * far;
+        // What is low has been falling for longer, and the wind has had it.
+        let c = vec2i(floor((p.xy - lean * (LOFT - p.z) - g.clouds.xy) / PUFF));
+        much += textureLoad(ground, vec2i(256 + (c.x & 127), CLOUDS + (c.y & 127)), 0).r;
+    }
+    let to = atan2(way.y, way.x);
+    let streak = noise(vec2f((to + way.z * dot(lean, vec2f(-sin(to), cos(to)))) * 110.0, way.z * 7.0 + select(g.eye.w, 0.0, g.wet.z > 0.5) * 1.4));
+    let thick = 1.0 - exp(-much / 10.0 * (end - 14.0) * 0.02 * (0.55 + 0.9 * streak));
+    return mix(under, mix(tint(CLOUD_HEAVY, blight).rgb, tint(CLOUD_SHADE, blight).rgb, 0.45), floor(thick * 8.0 + dots) / 8.0 * 0.85);
+}
 /// The clouds in a direction, before what is behind them.
 fn clouded(way: vec3f, under: vec3f, blight: f32, dots: f32) -> vec3f {
     if (way.z < 0.03) { return under; }
@@ -410,7 +428,7 @@ fn heavens(way: vec3f, dots: f32) -> vec3f {
     c = mix(c, glow.rgb, stepped(halo, 7.0, dots) * 0.85);
     if (s > 0.9988) { c = vec3f(5.0, 4.2, 2.9); }
     if (m > 0.9990) { let k = noise(way.xy * 90.0 + 4.0); c = mix(c, vec3f(0.86, 0.93, 1.05) * (0.8 + 0.5 * step(0.45, k)), 0.3 + 0.7 * step(0.1, g.fill.w)); }
-    c = clouded(way, c, b, dots);
+    c = curtains(way, clouded(way, c, b, dots), b, dots);
     // Mountains to the north and the west; to the south and the east a few islands. The further off, the more of the air.
     let round = atan2(way.y, way.x);
     let land = clamp(0.5 - 0.75 * dot(to, vec2f(0.6, 1.0)), 0.0, 1.0);
