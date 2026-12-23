@@ -41,7 +41,7 @@ fn rest(f: Figure) -> (Act, f32) {
 
 thread_local! { static SCENE: RefCell<Model> = RefCell::default(); }
 
-pub fn pose(b: &Blueprint, f: Figure, act: Act, t: f32, out: &mut Vec<Part>) { if crate::tree::is(f) || crate::elder::is(f) { return crate::tree::pose(&b.rest, out); } SCENE.with_borrow_mut(|m| posed(m, &b.rest, f, act, t, out)); }
+pub fn pose(b: &Blueprint, f: Figure, act: Act, t: f32, out: &mut Vec<Part>) { if crate::tree::is(f) { return crate::tree::pose(&b.rest, out); } SCENE.with_borrow_mut(|m| posed(m, &b.rest, f, act, t, out)); }
 fn posed(m: &mut Model, rest: &[V], f: Figure, act: Act, t: f32, out: &mut Vec<Part>) {
     let k = scale(f);
     figure(m, f, act, t);
