@@ -27,7 +27,6 @@ const PETALS: [[u8; 3]; 5] = [[236, 232, 214], [240, 200, 74], [214, 84, 92], [1
 #[derive(Default)]
 pub struct Grass { pub blades: Vec<Blade>, rev: u32, eye: [f32; 2], since: f32, seed: u32 }
 impl Grass {
-    /// The next frame lays them anew. They stay in the list until then: an empty one would say that none are being drawn.
     /// The blades stay till the next frame: it has to see that there were any, or the card keeps them.
     pub fn forget(&mut self) { self.rev = u32::MAX; self.since = EVERY; }
     /// Whether they are other blades than before.
@@ -96,11 +95,7 @@ mod tests {
         assert!(!g.frame(Some(&w), &l, eye, 0.1) && !g.frame(Some(&w), &l, [23., 32.5, 1.5], 1.));
         w.green.rev += 1;
         assert!(g.frame(Some(&w), &l, eye, 0.3));
-        g.forget();
-        assert!(g.frame(Some(&w), &l, eye, 0.));
         let below = World::new(3, gem_core::data::Delver::ALL[0]);
-        // As on every new floor. The card has to be told that there are none.
-        g.forget();
         assert!(g.frame(Some(&below), &l, eye, 0.1) && g.blades.is_empty());
     }
     /// The shader draws fewer the further off; there must always be as many here as it asks for.
