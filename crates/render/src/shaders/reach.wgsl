@@ -41,19 +41,20 @@ fn passes(a: vec3f, b: vec3f, most: f32) -> vec2f {
     let f = a.xy - vec2f(t);
     var next = select(f, 1.0 - f, d.xy > vec2f(0.0)) * inv;
     var left = 1.0; var took = 0.0; var last = 0.0; var here = own;
-    // Mist lies on the ground, which is asked for at both ends and not at every step.
-    var on = vec2f(0.0); if (misty) { on = vec2f(foot_here(t), foot_here(e)); }
+    // The ground and the ceiling where we begin. Mist lies on the ground, which is asked for at both ends and not at every step.
+    var h = vec2f(own.a * 8.0 - 2.0, own.b * 8.0);
+    if (HEIGHTS) { h = high(t, 0); }
+    var on = vec2f(h.x, 0.0); if (misty) { on.y = foot_here(e); }
     // From the leaf of a shut door light goes along it, over the door's other tiles, as long as it stays on one side of its middle.
     let side = (a.xy - vec2f(t) - 0.5) * (b.xy - vec2f(t) - 0.5);
     var leaf = false;
     if (own.r < 0.5) {
         let mid = vec2f(t) + 0.5 - a.xy;
         let by = own.g > 0.0 && length(mid) > 0.46;
-        var h = vec2f(0.0, own.b * 8.0);
-        if (HEIGHTS) { h = vec2f(0.0, 99.0); if (by || !free_of(own, a.z, a.z)) { h = high(t, 0); } }
         leaf = a.z > h.y + 0.05 && h.y < 7.9;
         // The far side of a pillar's own tile is in its shadow too.
-        if (by && a.z < h.x + own.g * 8.0) { left = past(mid, d, a.z, h.x + own.g * 8.0, most); }
+        let stuff = select(0.0, h.x, HEIGHTS) + own.g * 8.0;
+        if (by && a.z < stuff) { left = past(mid, d, a.z, stuff, most); }
     }
     for (var i = 0; i < 40; i++) {
         // The tile we are in, up to where the way leaves it.
@@ -74,11 +75,11 @@ fn passes(a: vec3f, b: vec3f, most: f32) -> vec2f {
         if (HEIGHTS) {
             if (free_of(o, min(z, z_out), max(z, z_out))) { continue; }
             // Of what is solid the top, of what is open the ground and the ceiling: one call, for each is written out in full.
-            let h = high(t, select(0, 1, o.r > 0.5));
-            if (o.r > 0.5) { if (g.sun.w < 0.5 || z < h.x) { return vec2f(0.0); } continue; }
+            let there = high(t, select(0, 1, o.r > 0.5));
+            if (o.r > 0.5) { if (g.sun.w < 0.5 || z < there.x) { return vec2f(0.0); } continue; }
             // A rise in the ground is in the way too.
-            if (z < h.x - 0.45) { return vec2f(0.0); }
-            top = h.y + 0.05; stuff += h.x;
+            if (z < there.x - 0.45) { return vec2f(0.0); }
+            top = there.y + 0.05; stuff += there.x;
         }
         else if (o.r > 0.5) { if (g.sun.w < 0.5 || z < o.a * 8.0 - 2.0) { return vec2f(0.0); } continue; }
         if (z > top || z_out > top) {
