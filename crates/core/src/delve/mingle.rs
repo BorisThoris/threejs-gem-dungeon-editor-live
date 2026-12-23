@@ -100,7 +100,8 @@ pub(super) fn mingle(p: &mut Plot) {
             // A little room between two stairs may have less of what it was meant for than of them. It was meant for that all the same.
             let own = f.rooms[r].biome as usize;
             sum[own] = sum.iter().fold(0f32, |a, b| a.max(*b));
-            s.blend = Blend::from(sum);
+            // Beside its own, which is all there can be, as `nature::blend` has it.
+            s.blend = Blend(sum.map(|v| (v / sum[own].max(1.) * 255.) as u8));
         }
     }
 }

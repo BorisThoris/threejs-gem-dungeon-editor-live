@@ -949,9 +949,9 @@ pub mod secrets {
 /// How what a floor is made of runs into what is next to it: see `crate::delve::mingle`. All but the last three are steps, five to a tile.
 pub mod mingle {
     /// How far a place is from being built like something whose rooms are elsewhere, however well the ground would do for it.
-    pub const FOREIGN: u32 = 55;
+    pub const FOREIGN: u32 = 5;
     /// And how far it is from anything the ground does nothing for.
-    pub const UNFIT: u32 = 30;
+    pub const UNFIT: u32 = 75;
     /// The same for a room that was built like it all the same.
     pub const BUILT_SO: u32 = 8;
     /// How ragged all of that is.
@@ -963,7 +963,7 @@ pub mod mingle {
     /// How broad a border is: so many steps further off than what is nearest, and there is a quarter as much of it.
     pub const SOFT: f32 = 18.;
     /// The most of a floor's rooms that may be built alike, and how far one that has more is pushed back each time, in rooms.
-    pub const MOST: f32 = 0.5;
+    pub const MOST: f32 = 0.6;
     pub const YIELDS: f32 = 0.35;
 }
 
