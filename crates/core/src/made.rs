@@ -25,7 +25,7 @@ pub enum Made { /// Sleepers lying in black water, and a dry way round them.
     Reliquary, /// A gate with water behind it, over a hollow where they sleep, and a cask of oil to go on top.
     Sluice, /// The same with slag behind it, and a tub to make a way over that.
     Slagvault }
-crate::pack::pack_all!(Made);
+crate::pack::pack_enum!(Made { Cistern, Oilstore, Smithy, Nest, Kitchen, Overgrown, Rot, Still, Sump, Reliquary, Sluice, Slagvault });
 impl Made {
     pub const ALL: [Made; 10] = [Made::Cistern, Made::Oilstore, Made::Smithy, Made::Nest, Made::Kitchen, Made::Overgrown, Made::Rot,
         Made::Sluice, Made::Slagvault,

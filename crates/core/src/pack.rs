@@ -34,7 +34,7 @@
 //!    ```
 //!    One without names for its fields gets them there: `pack_tuple!(Blend 0 a);`, or `0 a 1 b` for two.
 //! 4. *An enum.* Every name, and a letter for each thing it carries. One that carries nothing and has a list `ALL` of its names
-//!    in their order needs only `pack_all!(Power);`.
+//!    in their order needs only `pack_all!(Power);`. One that leaves any out, or has them in another order, is written out:
 //!    ```text
 //!    pub enum What { Gem, Key, Item(i32), Slip(usize), Bones }
 //!    crate::pack::pack_enum!(What { Gem, Key, Item(n), Slip(n), Bones });
@@ -227,7 +227,10 @@ macro_rules! pack_enum {
 }
 /// An enum with a list of its own names in their order, `ALL`: a new one needs nothing here.
 macro_rules! pack_all {
-    ($($t:ident)+) => { $(impl $crate::pack::Pack for $t {
+    ($($t:ident)+) => { $(
+    // What is written is its number, and what is read a place in `ALL`.
+    const _: () = { let mut k = 0; while k < $t::ALL.len() { assert!($t::ALL[k] as usize == k, "`ALL` is in another order than the enum: give its names to `pack_enum!`"); k += 1; } };
+    impl $crate::pack::Pack for $t {
         fn put(&self, o: &mut $crate::pack::Out) { o.count(*self as u64); }
         fn get(i: &mut $crate::pack::In) -> Option<$t> { let n = i.count()?; $t::ALL.get(n as usize).copied() }
         fn shape(s: &mut $crate::pack::Shape) { s.named(concat!(module_path!(), "::", stringify!($t)), |s| for v in $t::ALL.iter() { s.say(&format!("{v:?}")); }); }

@@ -168,7 +168,7 @@ impl World {
         if w.drip < DRIPS_EVERY { return; }
         w.drip = 0.;
         let a = (self.sim.beat.wrapping_mul(0x9e37_79b1) >> 20) as f32;
-        let (x, y) = (m.x + a.cos() * 0.15, m.y + a.sin() * 0.15);
+        let (x, y) = self.home(m.x + a.cos() * 0.15, m.y + a.sin() * 0.15, 0.5, (m.x, m.y));
         let rgb = Stuff::Water.row().flow.map_or([60; 3], |f| f.rgb);
         self.free(crate::ether::Grain::dust(x, y, 0.5, (0., 0., 0.), Stuff::Water, rgb));
     }
