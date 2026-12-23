@@ -157,6 +157,10 @@ gate never opens or shuts a way. Slag and water make clinker, a crust that bears
 (`support`) rest on one thing or one face of wall: when that is gone, whatever did it, they warn, wait and fall. What had lost its hold
 before anybody came is down already. Rooms nobody has seen are kept: nothing in them runs, dries or is drunk.
 
+**Texts.** A lesson is said once and kept in the records by its id, so never rename an id. Lessons live in `ui/src/lessons.rs`; a new one
+must be added to `Lesson::all()`, which is what the layout test reads. Urgent ones go first and lapse after 4 seconds; the rest wait up to
+25. Every `self.say("...")` in `core/src` is read by `ui/src/tests/words.rs` and must fit the smallest window. A thing has one name everywhere.
+
 **Finding out.** Rules report a meeting with `World::came`; the interface words it from the bank, once, and the handbook shows
 the same words. At the crosshair armour answers with bars and a lost limb with a broken ring.
 
@@ -183,17 +187,17 @@ None of these were written as such:
 A step of the rules has 16.7 ms, and on the web shares it with the picture on one thread. `cargo run -p gem_core --release
 --example cost` fills the Assay Room until nothing more fits and prints this; `--slow` names the worst steps.
 
-| scene (22 December 2026, i7-10700, native) | median ms | 99th | worst |
+| scene (23 December 2026, Ryzen 9 9950X3D, native, commit 858c5c3d) | median ms | 99th | worst |
 |---|---|---|---|
-| eight guards in armour, being cut | 0.19 | 1.3 | 3.5 |
-| 2,400 wet cells | 0.002 | 0.003 | 0.2 |
-| a floor of burning oil, 40 fires | 0.03 | 0.3 | 0.7 |
-| 14,000 loose grains | 0.14 | 3.4 | 4.8 |
-| all of it at once | 1.0 | 5.7 | 15.2 |
+| eight guards in armour, being cut | 0.10 | 0.38 | 1.0 |
+| a flood on its way down | 0.004 | 0.30 | 0.7 |
+| a floor of burning oil, 40 fires | 0.04 | 0.24 | 0.4 |
+| 14,000 loose grains | 0.07 | 0.55 | 0.8 |
+| four pillars and their roof | 0.08 | 1.4 | 4.1 |
+| all of it at once | 0.31 | 0.97 | 1.6 |
 
-In a real run (five minutes played by the bot, seed 9) the middle step is as it was, 0.04 ms; the 99th went from 0.55 to
-1.9 ms, because more grains come loose than before: armour is made of them too. Of 60 runs the bot now gets out of 37,
-and before of 41; it takes the Crown 12 times in 12, as before.
+The numbers of 22 December were taken on another processor and cannot be set beside these. Of 60 runs the bot now gets out of 42, and
+58 get past the first floor.
 
 What keeps it there, and must go on doing so:
 
@@ -205,6 +209,8 @@ What keeps it there, and must go on doing so:
 Budget: all of it at once stays under 2 ms in the middle and 8 ms at the 99th, native. A phase that breaks this is not done.
 
 In the web build the rules are compiled at speed level 2, everything else but the sound for size. Measured in WebAssembly on 23 December 2026 (seed 9, five minutes of the bot, best of four rounds): the average step 90 µs against 119, the 99th in a hundred 509 against 757, for 36 KB more to download. Level 3 gained nothing. Grains are asked the cheap question first: who can take grains is worked out once a step, distances are compared by their squares and measured only when close, and hot tiles are a map. A grain's place in the list is part of the rules (its whim, its turn to think), so the list must never be sorted or compacted for speed. Measure in WebAssembly, not only natively: what is dear is different there.
+
+On the web the game has two ways to the graphics card (`card.rs`). Android is asked for WebGL 2 first, because the one tablet measured (RT7, Mali-G57) runs at 30 frames a second on it and 18 on WebGPU; everywhere else WebGPU goes first. `?webgl` and `?webgpu` force one. When the browser takes a WebGL context away the game stands still, and when it gives it back the renderer is made anew. A lost WebGPU device is not handled.
 
 ## 6. What comes next
 
