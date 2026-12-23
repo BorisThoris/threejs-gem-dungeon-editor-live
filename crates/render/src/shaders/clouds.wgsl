@@ -11,8 +11,8 @@ fn grains_at(c: vec3i) -> u32 {
 /// What a cloud looks like, from the dark of a heavy underside, 0, to full sun, 1; `rim` for a thin edge before the sun.
 fn cloud_tint(v: f32, rim: f32, blight: f32) -> vec3f {
     // What is about to rain is darker than anything that is not.
-    let dark = mix(tint(CLOUD_HEAVY, blight).rgb * (1.0 - 0.45 * g.clouds.z), tint(CLOUD_SHADE, blight).rgb * (1.0 - 0.3 * g.clouds.z), min(v * 3.0, 1.0));
-    return mix(mix(dark, tint(CLOUD_LIT, blight).rgb * (1.0 - 0.3 * g.clouds.z), clamp((v - 0.28) / 0.55, 0.0, 1.0)), tint(CLOUD_RIM, blight).rgb, rim);
+    let dark = mix(tint(CLOUD_HEAVY, blight).rgb * (1.0 - 0.2 * g.clouds.z), tint(CLOUD_SHADE, blight).rgb, min(v * 3.0, 1.0));
+    return mix(mix(dark, tint(CLOUD_LIT, blight).rgb, clamp((v - 0.28) / 0.55, 0.0, 1.0)) * (1.0 - 0.3 * g.clouds.z), tint(CLOUD_RIM, blight).rgb, rim);
 }
 /// Rain that hangs under a cloud far off: streaks, leaning the way the wind blows, thicker the more of it one looks through.
 fn showers(way: vec3f, under: vec3f, blight: f32, dots: f32) -> vec3f {
@@ -28,7 +28,7 @@ fn showers(way: vec3f, under: vec3f, blight: f32, dots: f32) -> vec3f {
         much += textureLoad(ground, vec2i(256 + (c.x & 127), CLOUDS + (c.y & 127)), 0).r;
     }
     let to = atan2(way.y, way.x);
-    let streak = noise(vec2f((to + way.z * dot(lean, vec2f(-sin(to), cos(to)))) * 110.0, way.z * 7.0 + select(g.eye.w, 0.0, g.wet.z > 0.5) * 1.4));
+    let streak = hash(floor(vec2f((to + way.z * dot(lean, vec2f(-sin(to), cos(to)))) * 160.0, way.z * 9.0 + g.horizon.w * 1.4)));
     let thick = (1.0 - smoothstep(0.18, 0.4, way.z)) * (1.0 - exp(-much / 10.0 * max(end - 40.0, 0.0) * 0.012 * (0.55 + 0.9 * streak)));
     return mix(under, mix(tint(CLOUD_HEAVY, blight).rgb, tint(CLOUD_SHADE, blight).rgb, 0.3) * (1.0 - 0.3 * g.clouds.z), floor(thick * 8.0 + dots) / 8.0 * 0.85);
 }
@@ -41,10 +41,8 @@ fn clouded(way: vec3f, under: vec3f, blight: f32, dots: f32) -> vec3f {
     if (near > most) { return under; }
     let from_ = vec3f(g.eye.xy + way.xy * near - g.clouds.xy, 0.0) / PUFF;
     var cell = vec3i(vec2i(floor(from_.xy)), 0);
-    let st = select(vec3i(-1), vec3i(1), way > vec3f(0.0));
-    let inv = 1.0 / max(abs(way), vec3f(1e-4));
-    let f = from_ - floor(from_);
-    var next = select(f, 1.0 - f, way > vec3f(0.0)) * inv;
+    let ahead = step(vec3f(0.0), way);
+    let inv = 1.0 / (way + 1e-6);
     var t = 0.0;
     var lit = -1.0;
     var at = from_;
@@ -70,17 +68,14 @@ fn clouded(way: vec3f, under: vec3f, blight: f32, dots: f32) -> vec3f {
         let clear = half >> 28u;
         if (clear > 1u) {
             // Blue sky all round: over it in one go.
-            t += f32(clear - 1u) * min(inv.x, inv.y);
-            let p = from_ + way * t;
-            cell = vec3i(floor(p));
-            next = select(from_ - vec3f(cell), vec3f(cell) + 1.0 - from_, way > vec3f(0.0)) * inv;
+            t += f32(clear - 1u) * min(abs(inv.x), abs(inv.y));
+            cell = vec3i(floor(from_ + way * t));
         }
         else {
             // Into whichever is next: across, along or up.
+            let next = (vec3f(cell) + ahead - from_) * inv;
             t = min(next.x, min(next.y, next.z));
-            let into = next <= vec3f(t);
-            next += select(vec3f(0.0), inv, into);
-            cell += select(vec3i(0), st, into);
+            cell += select(vec3i(0), vec3i(ahead) * 2 - 1, next <= vec3f(t));
         }
         if (cell.z >= LAYERS || near + t * PUFF > most) { return under; }
     }
