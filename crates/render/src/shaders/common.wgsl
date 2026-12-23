@@ -149,6 +149,9 @@ fn smoke_at(p: vec3f) -> f32 {
     return thick * (1.0 - smoothstep(0.25 + 0.9 * much, 0.7 + 1.9 * much, under));
 }
 
+/// What mist takes on a tile's length, so high over the sea: it lies low, thick over water and hollows and thin on the hills.
+fn mist_at(z: f32) -> f32 { return 0.085 * g.fall.z * exp(-max(z - 0.2, 0.0) * 0.7); }
+
 /// What the air of a tile takes from light on one tile's length, `z` high: `World::air_takes` says the same.
 fn takes_in(t: vec4f, z: f32) -> f32 {
     if (t.r > 0.5 || t.r <= 0.0) { return 0.0; }
@@ -199,6 +202,7 @@ fn passes(a: vec3f, b: vec3f, most: f32) -> vec2f {
         // The tile we are in, up to where the way leaves it.
         let leaves = min(min(next.x, next.y), 1.0);
         if (g.air.x > 0.0) { took += takes_in(here, a.z + d.z * (last + leaves) * 0.5) * (leaves - last) * whole; }
+        if (g.fall.z > 0.0) { took += mist_at(a.z + d.z * (last + leaves) * 0.5) * (leaves - last) * whole; }
         last = leaves;
         if (t.x == e.x && t.y == e.y) { return vec2f(left, took); }
         var u = next.x;

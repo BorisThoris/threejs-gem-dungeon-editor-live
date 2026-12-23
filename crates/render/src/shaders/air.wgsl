@@ -25,6 +25,10 @@ fn air_at(p: vec3f) -> Air {
         let s = 0.75 * smoke_at(p) * (0.35 + 1.3 * noise(p.xy * 1.3 + vec2f(p.z * 2.0 - g.air.y * 0.16, g.air.y * 0.11)));
         a = Air((a.rgb * a.thick + vec3f(0.26, 0.23, 0.21) * s) / (a.thick + s), a.thick + s);
     }
+    if (g.fall.z > 0.0) {
+        let m = mist_at(p.z) * (0.25 + 1.5 * noise(p.xy * 0.22 - g.wind.xy * 0.02 * g.wind.w));
+        a = Air((a.rgb * a.thick + vec3f(0.8, 0.86, 0.95) * m) / (a.thick + m), a.thick + m);
+    }
     return a;
 }
 /// The way through a pixel of the scene, one long, and how far it goes until something stands there.
@@ -41,14 +45,14 @@ fn sees(px: vec2i) -> vec4f {
 @fragment fn veil(@builtin(position) at: vec4f) -> @location(0) vec4f {
     let half_ = vec2i(at.xy);
     let see = sees(half_ * COARSE + 1);
-    let end = min(see.w, 16.0);
+    let end = min(see.w, select(16.0, 42.0, g.fall.z > 0.0));
     var sum = 0.0; var hue = vec3f(0.0);
     for (var k = 0; k < 6; k++) {
         let a = air_at(g.eye.xyz + see.xyz * end * (f32(k) + bayer(half_)) / 6.0);
         sum += a.thick; hue += a.rgb * a.thick;
     }
     let gone = 1.0 - exp(-sum * end / 6.0);
-    let light = g.amb.rgb * 0.5 + g.fill.rgb * 0.8 * g.sun.w;
+    let light = g.amb.rgb * 0.5 + mix(g.horizon.rgb, g.fill.rgb, 0.5) * g.sun.w;
     return vec4f(hue / sum * light * gone / g.out_.y, gone);
 }
 
