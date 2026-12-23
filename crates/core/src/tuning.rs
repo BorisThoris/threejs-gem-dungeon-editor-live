@@ -670,3 +670,17 @@ pub mod beings {
     pub const EATS_EDGE: f32 = 2.5;
     pub const SPLITS_APART: f32 = 0.45;
 }
+
+/// Light out of matter, and what stands in its way. See `shine.rs`.
+pub mod shine {
+    /// How far a whole Warden and a full sac shine. What is left of either shines less far.
+    pub const WARDEN: f32 = 3.4;
+    pub const SAC: f32 = 4.;
+    /// With no more than this share of it left a light is out.
+    pub const GOES_OUT: f32 = 0.04;
+    /// The gloss from which a stuff that stays put is clear enough to throw light back.
+    pub const CLEAR: u8 = 13;
+    /// A body's shadow is so much wider than its grains are from its middle on the average, and goes by all but this share of them for its height.
+    pub const REACHES: f32 = 1.1;
+    pub const STRAY: f32 = 0.04;
+}

@@ -21,6 +21,7 @@ struct Globals {
     wet: vec4f,    // 1 while the inspector's lens is up; seconds since a charge ran through the pools;
                    // 1 when nothing is to stir; 1 when no light is to flicker, and 2 more for high contrast
     air: vec4f,    // how thickly smoke is to be drawn, 0 when there is none; the time it drifts by
+    under: array<vec4f, 4>, // for each two of `movers`: the height a body begins at, and how dark its shadow is
 }
 @group(0) @binding(0) var<uniform> g: Globals;
 @group(0) @binding(1) var atlas_color: texture_2d<f32>;
