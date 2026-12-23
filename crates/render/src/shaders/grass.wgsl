@@ -55,7 +55,8 @@ fn thick(away: f32) -> f32 { return clamp(1.12 - away * 0.075, 0.1, 1.0) * (1.0 
         p = foot + vec3f(lean * high * 0.6, tall);
         let k = corner(i) - 0.5;
         let open = select(1.0, mix(0.5, 1.0, g.soak.w), sort == 3u);
-        let s = max(wide * open, pixel * 1.05);
+        // A head is as wide as it says, a quarter of a unit at most; from afar fewer of them stand for all, each a little bigger.
+        let s = max(v.how.w * 0.25 / pow(some, 0.3) * open, pixel * 1.05);
         p += g.right.xyz * k.x * s - g.up.xyz * k.y * s * select(1.0, 3.2, sort == 4u);
     } else {
         let part = i / 6u;
