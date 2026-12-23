@@ -202,10 +202,10 @@ impl Level {
                 let over = |x: i32, y: i32, z: f32| !sea(x, y) && air(x, y).iter().all(|a| a.0 > z + 0.6 || a.1 < z + 0.3);
                 let low = ROUND_US.iter().enumerate().fold(0u8, |m, (k, d)| m | (over(x + d.0, y + d.1, lo) as u8) << k);
                 let wet = f.tiles[i] == Tile::Water;
-                let own = if k == 0 { lie(x, y) } else { crown(f, x, y) };
+                let hem = if k == 0 { lie(x, y) } else { crown(f, x, y) };
                 let grown = k == 1 || solid(f, x, y);
                 let sloped = grown || f.slopes(i);
-                self.slabs.push(Slab { pos: [fx, fy, lo, lo], size: [1., 1.], meta: [if wet && k == 0 { WATER } else { FLOOR }, if wet { 3 } else { packed }, if wet { ROUND_US.iter().enumerate().fold(0u8, |m, (k, d)| m | ((!sea(x + d.0, y + d.1) && f.tiles[id(x + d.0, y + d.1)] != Tile::Water) as u8) << k) } else { low }, spare | 128 * (own != 0 && !wet) as u8], ..if sloped { Slab { lift: lifts(lo, own), lean: if grown { facet(own) } else { leans(f, x, y) }, ..Default::default() } } else { Default::default() } });
+                self.slabs.push(Slab { pos: [fx, fy, lo, lo], size: [1., 1.], meta: [if wet && k == 0 { WATER } else { FLOOR }, if wet { 3 } else { packed }, if wet { ROUND_US.iter().enumerate().fold(0u8, |m, (k, d)| m | ((!sea(x + d.0, y + d.1) && f.tiles[id(x + d.0, y + d.1)] != Tile::Water) as u8) << k) } else { low }, spare | 128 * (own != 0 && !wet) as u8], ..if sloped { Slab { lift: lifts(lo, hem), lean: if grown { facet(hem) } else { leans(f, x, y) }, ..Default::default() } } else { Default::default() } });
                 if hi < SKY {
                     let lower = ROUND_US.iter().enumerate().fold(0u8, |m, (k, d)| m | (solid(f, x + d.0, y + d.1) as u8) << k);
                     self.slabs.push(Slab { pos: [fx, fy, hi, hi], size: [1., 1.], meta: [CEILING, if own == 0 { CEILINGS + biome } else { own | own << 3 | (own & 3) << 6 }, lower, if own == 0 { 0 } else { 128 | own | (own >> 2) << 3 | own << 4 }] , ..Default::default() });
@@ -218,9 +218,9 @@ impl Level {
                     let there = air(a, b);
                     let roof = there[1].1 > there[1].0;
                     let rock = soil(a, b) as u8;
-                    for (from, to, foot) in [(lo - 9., there[0].0, true), (there[0].1, there[1].0, false)].into_iter().take(1 + roof as usize) {
+                    for (from, foot) in [(lo - 9., true), (there[0].1, false)].into_iter().take(1 + roof as usize) {
                         let (from, to, lift) = if foot {
-                            let Some((from, to, lift)) = riser(own, lie(a, b), s) else { continue };
+                            let Some((from, to, lift)) = riser(hem, lie(a, b), s) else { continue };
                             (from, to.min(hi), lift)
                         } else {
                             // Between a roof and what grows on it.

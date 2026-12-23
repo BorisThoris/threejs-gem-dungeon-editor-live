@@ -117,7 +117,11 @@ impl Lie {
         (H as f32 - 11. - y as f32 + wob).min(W as f32 - 8. - x as f32 + wob * 0.6)
     }
     /// How far out from the middle of the lake: 1 is its edge.
-    fn lake(&self, x: i32, y: i32) -> f32 { ((x as f32 - 86.) / 11.5).hypot((y as f32 - 45.) / 9.) + (lumps(self.seed ^ 2, x, y, 6.) - 0.5) * 0.3 }
+    fn lake(&self, x: i32, y: i32) -> f32 {
+        let isle = country::ISLE;
+        if (x as f32 + 0.5 - isle.0).hypot(y as f32 + 0.5 - isle.1) < isle.2 { return 1.05; }
+        ((x as f32 - 86.) / 11.5).hypot((y as f32 - 45.) / 9.) + (lumps(self.seed ^ 2, x, y, 6.) - 0.5) * 0.3
+    }
     /// Rock too steep to walk on, and how high it stands.
     fn crag(&self, x: i32, y: i32) -> Option<f32> {
         // Falling water keeps its shelf and its basin open.
@@ -288,7 +292,7 @@ impl Floor {
     }
     /// Trodden ways from one place to the next. Nobody walks them now, and they still go where they went.
     fn roads(&mut self) {
-        let roads: [&[(f32, f32)]; 4] = [&[(56., 22.), (55., 29.), (47., 36.), (44., 43.), (43.5, 50.), (46., 59.), (56., 64.), (66., 62.), (71., 69.), (79., 68.5), (86., 71.), (86.5, 73.5), (91., 73.5)], &[(86.5, 73.5), (87., 78.), (91., 82.)], &[(66., 62.), (69., 55.), (71., 46.), (72., 38.), (80., 34.), (93.5, 35.5)], &[(43.5, 50.), (34., 51.), (24., 47.), (14., 50.)]];
+        let roads: [&[(f32, f32)]; 4] = [&[(56., 22.), (55., 29.), (47., 36.), (44., 43.), (43.5, 50.), (46., 59.), (55., 60.), (58., 63.), (66., 62.), (71., 69.), (79., 68.5), (86., 71.), (86.5, 73.5), (91., 73.5)], &[(86.5, 73.5), (87., 78.), (91., 82.)], &[(66., 62.), (69., 55.), (71., 46.), (72., 38.), (80., 34.), (93.5, 35.5)], &[(43.5, 50.), (34., 51.), (24., 47.), (14., 50.)]];
         for (a, b) in roads.iter().flat_map(|r| r.windows(2)).map(|p| (p[0], p[1])) {
             let n = ((b.0 - a.0).hypot(b.1 - a.1) * 3.) as i32;
             for k in 0..=n {

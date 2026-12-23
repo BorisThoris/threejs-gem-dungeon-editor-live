@@ -11,11 +11,21 @@ const BED: [f32; 6] = [7.5, 7.3, 3.2, 2.5, 1.4, -0.5];
 pub const SHELF: (i32, i32, i32, i32) = (75, 8, 5, 7);
 /// Rises with a level top, for a tree that can be seen from far away; the last lies low, in the wood.
 pub const ELDERS: [(f32, f32); 4] = [(37., 60.), (66., 24.), (94., 59.), (27., 40.)];
-/// Hollow or even ground kept free, and how far round.
-pub const SCARS: [(f32, f32, f32); 3] = [(20., 52., 12.), (72., 34., 8.), (50., 73., 9.)];
+/// Ground kept free in the middle, by the mountains, the wood and the shore; and how far round something may be felt of what is there.
+pub const SCARS: [(f32, f32, f32); 3] = [(20., 52., 20.), (20., 21., 12.), (50., 73., 13.)];
 /// Where the village goes down a step, west and east of `x`; and its walls' gaps.
 pub const TERRACE: [(i32, i32, i32); 2] = [(77, 87, 76), (88, 98, 74)];
 pub const STEPS: [i32; 2] = [86, 87];
+
+/// Dips in the western meadow; the ground under the last of them is hollow.
+pub const DIPS: [(f32, f32); 3] = [(42., 42.), (40., 46.), (41., 56.)];
+/// A round place on the shoulder of the watch hill where snow does not lie, and the crack in a rock face west of the tower.
+pub const WARM: (f32, f32) = (48., 25.);
+pub const CRACK: (f32, f32) = (45., 18.);
+/// An island in the lake, and how far it is across from its middle.
+pub const ISLE: (f32, f32, f32) = (89., 43., 2.4);
+/// How deep the lake is there, `lake` counted from its middle.
+pub fn depth(lake: f32) -> f32 { 2.4 * smooth(1. - lake) + 0.2 }
 
 /// The higher of two, without a seam where they meet.
 fn over(a: f32, b: f32, soft: f32) -> f32 { let h = (0.5 + 0.5 * (a - b) / soft).clamp(0., 1.); b + (a - b) * h + soft * h * (1. - h) }
@@ -50,6 +60,8 @@ pub fn height(seed: u32, x: i32, y: i32, lake: f32, inland: f32) -> f32 {
     h = over(h, 4.3 - 1.5 * smooth(1. - (at.1 - 51.).abs() / 6.) - (SLOPE - 0.05) * (off - 1.2 - 1.8 * smooth(k - 1.)).max(0.), 0.8);
     h = over(h, 6. - (SLOPE - 0.03) * (along(at, &[(65., 19.), ELDERS[1], (67., 30.)]).0 - 2.).max(0.), 0.7);
     h = over(h, 2.7 - 0.25 * (far(ELDERS[2]) - 3.).max(0.), 0.6);
+    for p in DIPS { h -= 0.7 * smooth(1.4 - far(p) / 2.6); }
+    h = h + (h.max(5.) - h) * smooth(1.6 - far(WARM) / 4.);
     // Low and even, where something is to lie.
     let even = |h: f32, to: f32, (l, t, r, b): (f32, f32, f32, f32)| { let d = (l - at.0).max(at.0 - r).max(0.).hypot((t - at.1).max(at.1 - b).max(0.)); h + (to - h) * smooth(1. - d / 6.) };
     h = even(h, 1.6, (73., 59., 85., 67.));
@@ -65,6 +77,7 @@ pub fn height(seed: u32, x: i32, y: i32, lake: f32, inland: f32) -> f32 {
     if off < 1.05 { h = bed; }
     if basin < 3.6 { h = if basin < 2.6 { BED[2] - 0.35 } else { BED[2] + if at.1 > 20. && off < 1.05 { 0. } else { 0.3 } }; }
     // Down to the lake and the sea.
+    if far((ISLE.0, ISLE.1)) < ISLE.2 { return 0.5 - 0.35 * far((ISLE.0, ISLE.1)); }
     h = under(h, -0.4 + (lake - 1.) * 4.2, 0.4);
     under(h, -1.35 + inland * 0.42, 0.5)
 }
