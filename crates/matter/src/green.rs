@@ -18,7 +18,7 @@ const BIRCH: Ramp = &[0x3a3238, 0x6d6468, 0xa39c98, 0xcfc9bd, 0xeeeadb, 0xffffff
 
 /// How much bigger its grains are than those of what walks.
 pub fn coarse(f: Figure) -> f32 { match f { Figure::Oak | Figure::Pine | Figure::Birch => 1.9, Figure::Bush => 1.5, Figure::Stump | Figure::Log => 1.4,
-    Figure::ElderBroad => 1.4, _ => 1. } }
+    Figure::ElderBroad => 1.8, _ => 1. } }
 /// How far the wind takes the top of it, for each unit of height squared; 0 for what is no plant.
 pub fn sways(f: Figure) -> f32 { match f { Figure::Oak => 0.0045, Figure::Pine => 0.0035, Figure::Birch => 0.0075, Figure::Bush => 0.02,
     Figure::ElderBroad => 0.0009, _ => 0. } }

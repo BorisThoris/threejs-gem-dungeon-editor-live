@@ -75,8 +75,8 @@ pub fn build(m: &mut Model, _f: Figure) {
     m.cut(mt(WOOD, -1.4).seam(&LINING).of(Stuff::Wood), Ball(v(0.85, 0.46, 1.25)), polar(a, r * 1.05, 0.85));
     // The leader, and boughs that rest on nothing.
     m.on(Zone::Torso).limb(bough, line[3].0, line[4].0, line[3].1, line[4].1).join_limb(0.2, bough, line[4].0, line[5].0, line[4].1, line[5].1);
-    let leaf = mt(CROWN, 0.1).pat(dapple).of(Stuff::Leaf).big(2.5).rough(1.1);
-    let moss = mt(HANGS, 0.2).of(Stuff::Creeper).seam(&BEADS).thin().big(1.35);
+    let leaf = mt(CROWN, 0.1).pat(dapple).of(Stuff::Leaf).big(2.1).rough(1.1);
+    let moss = mt(HANGS, 0.2).of(Stuff::Creeper).seam(&BEADS).thin().big(1.15);
     let mut strands: Vec<(V, f32)> = vec![];
     let mut clouds: Vec<(V, f32, f32)> = vec![];
     for i in 0..s.boughs {

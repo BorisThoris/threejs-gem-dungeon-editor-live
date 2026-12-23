@@ -307,10 +307,12 @@ mod tests {
         for &f in Figure::ALL {
             let p = plan(f);
             assert!(p.slots.iter().all(|s| (s.part as usize) < p.parts), "{f:?}: a slot on no part");
+            // An elder tree is that big; nothing else is.
+            let far = if elder::is(f) { 13. } else { 9. };
             for act in ACTS { for i in 0..=12 {
                 pose(f, act, i as f32 / 12., &mut out);
                 assert_eq!(out.len(), p.parts, "{f:?} {act:?}");
-                assert!(out.iter().all(|q| [q.at, q.turn.0, q.turn.1, q.turn.2].iter().all(|v| v.len().is_finite() && v.len() < 9.)), "{f:?} {act:?} {i}: a part flew off");
+                assert!(out.iter().all(|q| [q.at, q.turn.0, q.turn.1, q.turn.2].iter().all(|v| v.len().is_finite() && v.len() < far)), "{f:?} {act:?} {i}: a part flew off");
             } }
         }
     }
@@ -321,7 +323,7 @@ mod tests {
             let p = plan(f);
             assert!(p.slots.iter().any(|s| s.zone == Zone::Heart), "{f:?} has no heart");
             assert_eq!(p.near.len(), p.slots.len());
-            assert!(p.slots.len() < NONE as usize);
+            assert!(p.slots.len() < NONE as usize, "{f:?} has {} grains", p.slots.len());
             let (mut seen, mut todo, mut n) = (vec![false; p.slots.len()], vec![0usize], 1);
             seen[0] = true;
             while let Some(i) = todo.pop() {
