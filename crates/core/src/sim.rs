@@ -647,6 +647,8 @@ impl World {
         let Target::Thing(i) = self.target()?.0 else { return None };
         match &self.floor.things[i] { t if t.on && t.kind == ThingKind::Brazier => Some(true), t if t.kind == ThingKind::Anvil || t.on && t.kind == ThingKind::Forge => Some(false), _ => None }
     }
+    /// Something has been gathered, though not enough: that is worth a look.
+    fn little_kept(&self) -> Option<String> { (self.player.weapon.info().balls == 0).then(|| self.player.craft.store.all().next())?.map(|_| BARE_BENCH.into()) }
     /// The coals the player looks at go out.
     pub(crate) fn snuff(&mut self) {
         let Some((Target::Thing(i), _)) = self.target() else { return };
@@ -710,8 +712,8 @@ impl World {
             Drop => (format!("Take {}", self.name_of(Item::from_index(t.n as usize)?)), !full),
             Chest if !t.on => ("Open the chest".into(), true),
             Brazier if t.on => match self.forge() { Some((what, n)) => (format!("Mend {what} in the coals ({n} ether)"), true), None => (self.offers_edge(true).unwrap_or_else(|| "Snuff the brazier".into()), true) },
-            Forge if t.on => (self.offers_edge(false).unwrap_or_else(|| BARE_BENCH.into()), true),
-            Anvil => (self.offers_edge(false).unwrap_or_else(|| BARE_BENCH.into()), true),
+            Forge if t.on => (self.offers_edge(false).or_else(|| self.little_kept())?, true),
+            Anvil => (self.offers_edge(false).or_else(|| self.little_kept())?, true),
             Brazier => ("Light the brazier".into(), true),
             Font if !t.on => if p.lives < p.max_lives { ("Drink from the font".into(), true) } else { ("The font is full. So are you".into(), false) },
             Lectern if !t.on && t.puzzle == Puzzle::Memory => ("Touch the lectern and watch the plates".into(), self.memory.as_ref().is_none_or(|m| !m.playing)),

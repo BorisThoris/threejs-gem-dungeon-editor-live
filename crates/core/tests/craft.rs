@@ -684,14 +684,19 @@ fn foresight_is_cheap() {
     for k in 0..6 { w.lab_pour(Stuff::Water, 6.5 + k as f32, 6.5); }
     guard(&mut w, 5., true);
     look(&mut w, 0.5, UP);
-    for p in Power::ALL { for pitch in [0., down(2.)] {
+    // And with far more lying about than anybody leaves: the most cells there may be, and thousands of grains nobody can take.
+    let mut full = w.clone();
+    for k in 0..240 { full.lab_pour(Stuff::Water, 2.5 + (k % 16) as f32, 2.5 + (k / 16 % 10) as f32); }
+    let mut g = full.grain_for_tools(Stuff::Ash);
+    for k in 0..6000 { (g.x, g.y, g.h) = (3. + (k % 13) as f32, 3. + (k % 7) as f32, 0.02); full.grains.push(g); }
+    for mut w in [w, full] { for p in Power::ALL { for pitch in [0., down(2.)] {
         w.player.craft.power = p;
         step(&mut w, Input { pitch, ..Default::default() });
         // The quickest of many, so a busy machine does not count against it.
         let us = (0..200).map(|_| { let t = std::time::Instant::now(); std::hint::black_box(w.foresee().is_ok()); t.elapsed().as_secs_f32() * 1e6 }).fold(f32::MAX, f32::min);
         println!("{p:?} at {pitch:.2}: {us:.1} us over {} cells, {} grains: {:?}", w.pools.cells.len(), w.grains.len(), w.foresee());
         assert!(us < 1000., "{p:?} takes {us} us");
-    } }
+    } } }
 }
 
 // ---------------------------------------------------------------- the bench
@@ -730,7 +735,10 @@ fn use_asks_only_when_there_is_something_to_choose() {
     let mut w = empty();
     let i = w.floor.add_thing(ThingKind::Anvil, 9.5, 7.4, 0).id;
     step(&mut w, Input::default());
-    // Nothing yet: it says so, and the list says what is missing.
+    assert!(w.prompt.is_none() && w.bench().is_none(), "nothing has been gathered");
+    // Not enough yet: it says so, and the list says what is missing.
+    w.lab_store(Stuff::Wood, 20);
+    step(&mut w, Input::default());
     assert!(w.prompt.is_some() && w.bench_asks().is_some());
     step(&mut w, Input { use_: true, ..Default::default() });
     assert!(w.player.gear.bound.edges[0].is_none() && w.notice.contains("200"), "{}", w.notice);

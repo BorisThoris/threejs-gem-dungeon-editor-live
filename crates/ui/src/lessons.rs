@@ -18,7 +18,8 @@ pub enum Lesson { Pieces, Lying, Light, Husk, /// Something was stopped by what 
     Met(usize), /// A power over matter, the first time it is to hand and can be paid for.
     Works(Power), /// There is more than one of them.
     Turns, /// There is enough of something for an edge, and somewhere to bind it.
-    Edge }
+    Edge, /// Plates lie there, with nobody in them.
+    Plates }
 
 /// Seconds a line stands; the rest between two of them; and how long one may wait for its turn before the moment is gone.
 /// One that has waited too long is not used up: it comes round again the next time it matters.
@@ -30,6 +31,7 @@ const NEAR: f32 = 9.;
 /// The same for a place to forge at; and seconds between askings of what is not cheap to ask.
 const FORGE_NEAR: f32 = 5.;
 const ASKS: f32 = 0.25;
+const PLATES_NEAR: f32 = 3.5;
 /// The first four were always for people who have not been down often.
 const NEW_HERE: u32 = 6;
 
@@ -47,6 +49,7 @@ impl Lesson {
             Works(p) => return format!("works_{}", p.name().to_lowercase()),
             Turns => "turns",
             Edge => "edge",
+            Plates => "plates",
             Hard => "hard", Runs => "runs", Drinks => "drinks",
             Met(i) => { let (a, b, _) = MEETINGS[i]; return format!("{}+{}", a.row().name, b.row().name).replace(' ', "_"); }
         }.into()
@@ -63,6 +66,7 @@ impl Lesson {
             Met(i) => return fact(i),
             Works(p) => return p.line().into(),
             Edge => "What breaks loose is kept. A forge, an anvil or lit coals will bind it to your blade.",
+            Plates => "Plates with nobody in them. Worn, they turn a blow, until they are off you too.",
             Turns => "Hold the same button down, and another power comes to hand.",
         }.into()
     }
@@ -101,6 +105,7 @@ impl Hints {
             let works = Lesson::Works(p.craft.power);
             if p.ether >= p.craft.power.cost() && !self.said.contains(&works) && !known.told(&works.id()) && w.foresee().is_ok() { self.raise(works); }
             if w.bindable().is_some() && w.floor.things.iter().any(|t| (t.kind == ThingKind::Anvil || t.on && matches!(t.kind, ThingKind::Forge | ThingKind::Brazier)) && (t.x - p.x).hypot(t.y - p.y) < FORGE_NEAR) { self.raise(Lesson::Edge); }
+            if p.gear.plates.is_none() && w.lost.iter().any(|l| l.suit.is_some() && l.rests && (l.at.0 - p.x).hypot(l.at.1 - p.y) < PLATES_NEAR) { self.raise(Lesson::Plates); }
         }
         if (p.x - p.px).hypot(p.y - p.py) > 0.005 && w.pools.at(p.x, p.y).is_some_and(|(s, _)| bank::slick(s)) { self.raise(Lesson::Slick); }
         self.due.retain(|(l, _)| !known.told(&l.id()) && (runs < NEW_HERE || !matches!(l, Lesson::Pieces | Lesson::Lying | Lesson::Light | Lesson::Husk)));
@@ -130,7 +135,7 @@ mod tests {
     use std::f32::consts::PI;
 
     fn lab() -> World { let mut w = World::lab(5); w.mobs.clear(); w }
-    fn all() -> Vec<Lesson> { use Lesson::*; [Pieces, Lying, Light, Husk, Armour, Dropped, Legs, Eyes, Leaks, Charge, Slick, Hard, Runs, Drinks].into_iter().chain((0..MEETINGS.len()).map(Met)).chain(Power::ALL.map(Works)).chain([Turns, Edge]).collect() }
+    fn all() -> Vec<Lesson> { use Lesson::*; [Pieces, Lying, Light, Husk, Armour, Dropped, Legs, Eyes, Leaks, Charge, Slick, Hard, Runs, Drinks].into_iter().chain((0..MEETINGS.len()).map(Met)).chain(Power::ALL.map(Works)).chain([Turns, Edge, Plates]).collect() }
 
     #[test]
     fn every_line_has_a_name_that_a_save_can_hold() {
@@ -206,14 +211,29 @@ mod tests {
         (w.player.craft.power, w.player.y) = (Power::Set, 9.);
         w.lab_pour(Stuff::Oil, 9.5, 7.);
         w.lab_pour(Stuff::Oil, 8.5, 7.);
-        let got = raised(&mut w, 30, Input { power: true, ..looks });
-        assert!(got.contains(&Lesson::Works(Power::Draw)), "{got:?}");
+        raised(&mut w, 30, Input { power: true, ..looks });
+        let got = raised(&mut w, 1, looks);
+        assert!(got.contains(&Lesson::Works(Power::Draw)), "{got:?} {:?} {:?}", w.player.craft.power, w.foresee());
 
         let mut w = lab();
         w.lab_pour(Stuff::Oil, 9.5, 8.5);
         (w.player.x, w.player.y) = (9.5, 9.0);
         let got = raised(&mut w, 30, Input { my: -1., aim: up, ..Default::default() });
         assert!(got.contains(&Lesson::Slick), "{got:?}");
+    }
+
+    /// The first floor of all has plates near the way in, and the line comes when they can be reached, not before.
+    #[test]
+    fn plates_are_spoken_of_beside_them() {
+        let mut w = (0..40).map(|s| World::new(s, Delver::ALL[0])).find(|w| w.lost.iter().any(|l| l.suit.is_some())).expect("plates");
+        let known = Learnt::default();
+        let at = w.lost.iter().find(|l| l.suit.is_some()).unwrap().at;
+        let mut h = Hints::default();
+        h.say(&w, &known, 9, false, 0.3);
+        assert!((at.0 - w.player.x).hypot(at.1 - w.player.y) < PLATES_NEAR || !h.waiting().contains(&Lesson::Plates));
+        (w.player.x, w.player.y) = (at.0 + 1., at.1);
+        h.say(&w, &known, 9, false, 0.3);
+        assert!(h.waiting().contains(&Lesson::Plates));
     }
 
     /// The bank says which stuffs these are; if it changes its mind, so do they.

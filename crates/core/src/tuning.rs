@@ -546,6 +546,8 @@ pub mod first {
     pub const DOORS: i32 = 2;
     pub const LEFT_OF_IT: f32 = 0.4;
     pub const STREWN: f32 = 8.;
+    /// Seconds it lies there once its room has been entered, before the time any plates have begins.
+    pub const WAITS: f32 = 240.;
 }
 /// What is written on the walls: see `crate::scrawl`.
 pub mod scrawl {

@@ -153,12 +153,13 @@ impl World {
     }
     /// Whether Use has more than one thing to do here, so that somebody ought to be asked: two things that could go on or be
     /// put right, or one that would take the place of what is on the edge. Coals under a blade that has its edge are only
-    /// put out, as ever; an anvil that can do nothing at all yet is still worth a look at what it would take.
+    /// put out, as ever; an anvil that can do nothing yet with what has been gathered is still worth a look at what it would take.
     pub fn bench_asks(&self) -> Option<Bench> {
         let b = self.bench()?;
         let edge = self.player.gear.bound.edges[self.player.weapon as usize].is_some();
         let n = b.jobs.iter().filter(|j| j.can.is_ok() && match j.work { Work::Snuff => false, Work::Bind(_) => !(b.coals && edge && self.forge().is_none()), Work::Mend { .. } => true }).count();
-        (n > 1 || !b.coals && (n == 0 || edge)).then_some(b)
+        // A gun has no edge to look anything up for.
+        (n > 1 || !b.coals && self.player.weapon.info().balls == 0 && (n == 0 || edge)).then_some(b)
     }
     /// One thing of those `bench` lists, and only if it says so.
     pub fn work_bench(&mut self, work: Work) -> Result<(), String> {

@@ -39,5 +39,6 @@ impl World {
         let n = (plan(f).slots.iter().filter(|s| s.worn).count() as f32 * LEFT_OF_IT) as u32;
         let Some((f, body)) = Gear::from_text(None, Some(&format!("{f:?}:{n}")), None).plates else { return };
         self.lay_suit(f, body, (x, y), rng.unit() * std::f32::consts::TAU, 99.);
+        if let Some(l) = self.lost.last_mut() { l.t = -WAITS; }
     }
 }

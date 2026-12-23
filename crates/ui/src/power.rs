@@ -37,14 +37,14 @@ impl Ui {
         let (ok, words) = (pays(w), format!("{} {}", w.player.craft.power.name(), cost(w)));
         let gw = bind_glyph(pen, ctx, s, Bind::Power, 0., 0., false);
         let tw = pen.width(&words);
-        let long = gw + 4. + 9. + tw + if ok { 14. } else { 4. };
+        let long = gw + 4. + 9. + tw + if ok { 17. } else { 4. };
         let x = (right - long).max(2.).round();
         pen.nine(Nine::Tag, r(x + gw + 1., y, long - gw - 1., 13.), WHITE);
         bind_glyph(pen, ctx, s, Bind::Power, x, y, true);
         let live = ok && self.power.finds();
         pen.icon_tint(strip::power_icon(w), x + gw + 4., y + 3., if live { WHITE } else { [150, 142, 156, 255] });
         pen.text(x + gw + 14., y + 3., &words, if live { PALE } else { DIM }, On::Shade);
-        if ok { pen.icon(if live { Icon::Check } else { Icon::Cross }, x + gw + 16. + tw, y + 3.); }
+        if ok { pen.icon(if live { Icon::Check } else { Icon::Cross }, x + gw + 19. + tw, y + 3.); }
     }
     /// Beside the crosshair, only while it would do something there.
     pub(crate) fn power_sight(&self, ctx: &Ctx, w: &World, pen: &mut Pen) {

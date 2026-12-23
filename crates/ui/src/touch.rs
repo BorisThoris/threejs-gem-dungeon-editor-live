@@ -101,8 +101,9 @@ impl Ui {
         }
         let map = hud::corner(ctx);
         self.touch.regions.push(TouchRegion { what: Touch::Map, x: map.x, y: map.y, w: map.w, h: map.h, round: false });
-        for (i, (what, icon)) in [(Touch::Pause, Icon::Bars), (Touch::Bag, Icon::Bag), (Touch::Mark, Icon::MMark)].into_iter().enumerate() {
-            let b = r(map.x - 28., map.y + i as f32 * 30., 24., 24.);
+        // The mark is beside the bag, for what the floor has noticed is said under the map.
+        for (what, icon, i, k) in [(Touch::Pause, Icon::Bars, 0., 0.), (Touch::Bag, Icon::Bag, 0., 1.), (Touch::Mark, Icon::MMark, 1., 1.)] {
+            let b = r(map.x - 28. - i * 32., map.y + k * 30., 24., 24.);
             pen.nine(crate::sheet::Nine::Belt, b, if self.touch.held.contains(&what) { GOLD } else { WHITE });
             pen.icon_mid(icon, b, WHITE);
             self.touch.regions.push(TouchRegion { what, x: b.x - 4., y: b.y - 3., w: 32., h: 30., round: false });
