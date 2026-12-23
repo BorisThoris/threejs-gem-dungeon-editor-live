@@ -222,6 +222,8 @@ impl World {
         w.sim.checkpoint.clear();
         w
     }
+    /// The power to hand, worked at once: whether anything came of it.
+    pub fn lab_work(&mut self) -> bool { let n = self.events.len(); self.work(); self.events[n..].iter().any(|e| e.kind == crate::Ev::Worked) }
     /// So much of a stuff in the store, and an edge of it, or something it is wet with, on the weapon in hand.
     pub fn lab_store(&mut self, stuff: gem_matter::Stuff, n: u16) { self.player.craft.store.add(stuff, n); }
     pub fn lab_edge(&mut self, stuff: gem_matter::Stuff) {

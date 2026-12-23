@@ -53,7 +53,7 @@ fn finger(h: f32) -> f32 { if h < 300. { 30. } else { 40. } }
 #[test]
 fn every_button_is_tall_enough_for_a_finger() {
     let (atlas, _) = stage::atlas();
-    for (w, h) in SIZES.into_iter().chain([(844., 393.), (540., 1170.)]) { for name in ["title", "choose", "seed", "options", "records", "pause", "abandon", "satchel", "naming", "crossroads", "won", "lost"] {
+    for (w, h) in SIZES.into_iter().chain([(844., 393.), (540., 1170.)]) { for name in ["title", "choose", "seed", "options", "records", "pause", "abandon", "satchel", "naming", "crossroads", "won", "lost", "forge", "forge_coals"] {
         let mut sc = scene(name);
         let mut ui = Ui::new(&atlas);
         ui.finger = finger(h);
@@ -64,7 +64,10 @@ fn every_button_is_tall_enough_for_a_finger() {
         let all = ui.nav.all();
         assert!(!all.is_empty(), "{name}");
         for (i, (id, at, seen)) in all.iter().enumerate() {
-            let rack = name == "satchel" && (30..60).contains(id);
+            // The rows of the table at the anvil are only looked at; what does it is the button.
+            let row = name.starts_with("forge") && *id < 40;
+            assert!(!row || at.h >= 20., "{name} {w}x{h}: {id} is {} high", at.h);
+            let rack = name == "satchel" && (30..60).contains(id) || row;
             assert!(rack || at.h >= finger(h).min((h / 8.).floor()), "{name} {w}x{h}: {id} is {} high", at.h);
             for (other, _, b) in &all[..i] { let o = seen.and(*b); assert!(o.w <= 0. || o.h <= 0., "{name} {w}x{h}: {id} lies on {other}"); }
         }
@@ -339,7 +342,20 @@ fn fingers_find_their_buttons_and_only_in_play() {
             assert!(t.x >= -4. && t.y >= 0. && t.x + t.w <= w + 4. && t.y + t.h <= h + 4., "{t:?} at {w}x{h}");
             if !matches!(t.what, Touch::Stick | Touch::Look) { assert_eq!(ui.touch_at(t.x + t.w / 2., t.y + t.h / 2.), Some(t.what), "{w}x{h}"); }
         }
-        assert_eq!(all.len(), 17);
+        // A stick, the view, eight buttons, the map with three beside it, the belt, and the count of keys while there is one.
+        assert_eq!(all.len(), 19);
+        // No two that are pressed lie over each other, and all of them are on the glass.
+        let zone = |t: &TouchRegion| matches!(t.what, Touch::Stick | Touch::Look);
+        for (i, a) in all.iter().enumerate().filter(|a| !zone(a.1)) {
+            assert!(a.w.min(a.h) >= 26., "{a:?} is too small for a thumb");
+            for b in all[..i].iter().filter(|b| !zone(b)) {
+                let (ax, ay, bx, by) = (a.x + a.w / 2., a.y + a.h / 2., b.x + b.w / 2., b.y + b.h / 2.);
+                // A circle against a circle, a circle against the nearest of a box, and a box against a box.
+                let near = |cx: f32, cy: f32, q: &TouchRegion| (cx - cx.clamp(q.x, q.x + q.w)).hypot(cy - cy.clamp(q.y, q.y + q.h));
+                let clear = match (a.round, b.round) { (true, true) => (ax - bx).hypot(ay - by) >= (a.w + b.w) / 2. - 0.01, (true, false) => near(ax, ay, b) >= a.w / 2. - 0.01, (false, true) => near(bx, by, a) >= b.w / 2. - 0.01, _ => a.x >= b.x + b.w || b.x >= a.x + a.w || a.y >= b.y + b.h || b.y >= a.y + a.h };
+                assert!(clear, "{:?} lies over {:?} at {w}x{h}", a.what, b.what);
+            }
+        }
         stage::play(&mut ui, &mut scene("pause"), w, h, &mut out, |_, _| {});
         assert!(ui.touch_regions().is_empty());
     }
@@ -520,4 +536,46 @@ fn a_line_is_told_once_and_reported() {
     let (ui, acts) = drive("hint_long", vec![]);
     assert_eq!(acts.iter().filter(|a| matches!(a, Action::Told(_))).count(), 1, "{acts:?}");
     assert!(ui.log.lines.iter().any(|l| l.2.contains("charge")));
+}
+
+/// Keys choose and do in one; a finger looks first and presses the button after; and what cannot be done is not asked for.
+#[test]
+fn the_table_at_the_anvil_asks_for_what_was_chosen() {
+    use gem_core::craft::Work;
+    use gem_matter::Stuff;
+    use stage::*;
+    assert_eq!(drive("forge", vec![down(), down(), down(), down(), ok()]).1, vec![Action::Work(Work::Bind(Stuff::ALL.into_iter().filter(|s| s.hone().is_some()).nth(4).unwrap())), Action::Pause(false)]);
+    // There is not enough of the first.
+    let mut sc = scene("forge");
+    let w = sc.world.as_mut().unwrap();
+    let short = w.bench().unwrap().jobs.iter().position(|j| j.can.is_err()).expect("one of them is short");
+    let mut k = vec![down(); short];
+    k.push(ok());
+    assert_eq!(drive("forge", k).1, vec![]);
+    // What is held and what it takes are said apart, and what is on already is no fault.
+    let words = |name: &str| drive(name, vec![]).0.log.lines.iter().map(|l| l.2.to_string()).collect::<Vec<_>>();
+    assert!(words("forge").iter().any(|l| l == "480, takes 200") && words("forge").iter().any(|l| l == "90 of 200"), "{:?}", words("forge"));
+    assert!(words("forge_coals").iter().any(|l| l == "on the blade"), "{:?}", words("forge_coals"));
+    // Leaving goes straight back to the game.
+    assert_eq!(drive("forge", vec![Press { back: true, ..Press::default() }]).1, vec![Action::Pause(false)]);
+    assert!(matches!(drive("forge_coals", vec![ok()]).1[..], [Action::Work(Work::Mend { .. })]));
+
+    let (atlas, _) = stage::atlas();
+    for (w, h) in SIZES {
+        let (mut ui, mut out) = (Ui::new(&atlas), UiFrame::default());
+        let mut sc = scene("forge_touch");
+        sc.script = vec![];
+        stage::play(&mut ui, &mut sc, w, h, &mut out, |_, _| {});
+        let mut tap = |ui: &mut Ui, id: u32| {
+            let at = ui.nav.at(id).unwrap().mid();
+            let mut acts = vec![];
+            for (down, up) in [(true, false), (false, false), (false, true), (false, false)] {
+                let press = Press { pointer: Some(at), down_now: down, up_now: up, held: !up, ..Press::default() };
+                acts.extend(ui.frame(&Ctx { press, ..ctx(&sc, w, h) }, &mut sc.settings.clone(), &mut out));
+            }
+            acts.into_iter().filter(|a| !matches!(a, Action::Sound(_))).collect::<Vec<_>>()
+        };
+        assert_eq!(tap(&mut ui, 4), vec![], "{w}x{h}");
+        assert!(matches!(tap(&mut ui, 40)[..], [Action::Work(Work::Bind(_)), Action::Pause(false)]), "{w}x{h}");
+    }
 }
