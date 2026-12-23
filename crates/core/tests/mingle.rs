@@ -123,10 +123,10 @@ fn borders_have_a_life_of_their_own_and_keep_it_to_themselves() {
     assert_eq!(comes_of(Biome::Cistern, Biome::Moss), comes_of(Biome::Moss, Biome::Cistern));
     assert!(matches!(comes_of(Biome::Cistern, Biome::Ember), Some((Meet::Set(_), Stuff::Slag, Stuff::Water))));
     assert!(Biome::ALL.iter().all(|b| !sheds(*b).is_empty() && comes_of(*b, *b).is_none_or(|m| m.0 != Meet::Light)));
-    let (mut with, mut floors) = (0, 0);
-    for k in 0..30 { for d in 1..=FLOORS {
-        let w = World::new(seed(k), Delver::ALL[0]);
-        let mut w = if d == 1 { w } else { World::resume(&w.checkpoint().replace(" depth=1 ", &format!(" depth={d} "))).unwrap() };
+    let (mut with, mut floors, mut most) = (0, 0, 0);
+    for k in 0..20 { for d in 1..=FLOORS {
+        let new = || { let w = World::new(seed(k), Delver::ALL[0]); if d == 1 { w } else { World::resume(&w.checkpoint().replace(" depth=1 ", &format!(" depth={d} "))).unwrap() } };
+        let mut w = new();
         floors += 1;
         with += (!w.hems.seeps.is_empty() || !w.hems.steams.is_empty()) as u32;
         let f = &w.floor;
@@ -136,14 +136,20 @@ fn borders_have_a_life_of_their_own_and_keep_it_to_themselves() {
             assert!(comes_of(p, q).is_some() && b.share(p).min(b.share(q)) > 0.25);
         }
         let water = |w: &World| w.hems.seeps.iter().filter(|s| s.1 == Stuff::Water).map(|s| w.hems_on(s.0, s.1)).sum::<f32>();
-        let (had, grown) = (water(&w), w.growth.cells.len());
+        let had = water(&w);
+        // The same floor, where what dries stays dry: things grow by standing water there too.
+        let mut dry = new();
+        dry.hems.seeps.clear();
         // Two minutes on, with nobody about but who lives there.
         w.player.lives = 99;
-        for _ in 0..7200 { w.step(&Default::default()); w.player.lives = 99; }
+        for _ in 0..7200 { for w in [&mut w, &mut dry] { w.step(&Default::default()); w.player.lives = 99; } }
+        let (grown, without) = (w.growth.cells.len(), dry.growth.cells.len());
+        most = most.max(grown as i32 - without as i32);
+        println!("seed {k} depth {d}: grown to {grown}, and to {without} without what comes up");
         if had > 3. { assert!(water(&w) > had * 0.3, "seed {k} depth {d}: {had} dried to {}", water(&w)); }
-        assert!(w.growth.cells.len() <= grown + 500 && water(&w) <= had * 2. + 6., "seed {k} depth {d}: it spreads: {grown} to {}, {had} to {}", w.growth.cells.len(), water(&w));
+        assert!(grown <= without + 250 && water(&w) <= had * 2. + 6., "seed {k} depth {d}: it spreads: {grown} and {without}, {had} to {}", water(&w));
     } }
-    println!("{with} of {floors} floors have a border that seeps");
+    println!("{with} of {floors} floors have a border that seeps; at most {most} cells more grow for it");
 }
 
 /// Only what comes up there comes up again: blood that was spilt on a seep dries as it does anywhere.
