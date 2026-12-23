@@ -1,6 +1,7 @@
 //! Whatever is done to a floor, there is a way off it.
 
 use gem_core::bot::Bot;
+use gem_core::building::SIDES;
 use gem_core::map::*;
 use gem_core::nav::{FAR, Field};
 use gem_core::passage::{Powder, Terms};
@@ -287,7 +288,7 @@ const WRECKS: &[Wreck] = &[
     ("every door blown in", |w| { for i in 0..w.floor.doors.len() { let (x, y) = w.floor.doors[i].center(); w.lab_bomb(x, y); } }),
     ("every pillar and every cracked wall down", |w| {
         let mut all: Vec<(f32, f32)> = w.floor.things.iter().filter(|t| !t.gone && holds_roof(t.kind)).map(|t| (t.x + 0.6, t.y)).collect();
-        for k in &w.building.weak { for s in building::SIDES { let p = ((k.x + s.0) as f32 + 0.5, (k.y + s.1) as f32 + 0.5); if w.floor.tile(p.0, p.1).open() { all.push(p); } } }
+        for k in &w.building.weak { for s in SIDES { let p = ((k.x + s.0) as f32 + 0.5, (k.y + s.1) as f32 + 0.5); if w.floor.tile(p.0, p.1).open() { all.push(p); } } }
         for p in all { w.lab_bomb(p.0, p.1); }
     }),
     ("everything smashed", |w| { let all: Vec<(f32, f32)> = w.floor.things.iter().filter(|t| !t.gone && is_breakable(t.kind)).map(|t| (t.x, t.y)).collect(); for p in all { w.lab_bomb(p.0, p.1); } }),
