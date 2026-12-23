@@ -68,6 +68,8 @@ impl Knowhow {
         let x = (cx - (tw + lead) / 2.).round();
         if tw + lead > wide { return; }
         pen.alpha = k;
+        // It is read against armour as often as against the dark.
+        pen.rect(r(x - 3., cy - 36., tw + lead + 7., 13.), fade(INK, 0.5 * k));
         if let Some(s) = s { let c = colour(s); let b = r(x, cy - 33., 7., 7.); pen.rect(b, INK); pen.rect(b.inset(1.), [c[0], c[1], c[2], 255]); }
         pen.line(r(x + lead, cy - 34., tw + 2., 9.), Al::Left, &text, if you { ORANGE } else { PALE }, On::World);
         pen.alpha = 1.;

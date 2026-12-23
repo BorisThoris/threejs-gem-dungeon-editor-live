@@ -286,43 +286,76 @@ fn a_barrel_keeps_its_secret_until_it_leaks() {
 }
 
 
-/// What it is worth to know. Four guards in armour come at somebody whose gun is loaded with ether, through a pool that
-/// lies between them, or one that they themselves stand in. Both hands aim alike and fire as fast as they can; one of them
-/// knows what water does, holds the shot until the mark says it would run, and steps back when it says it would run to them.
+/// What it is worth to know. A guard in armour is on somebody who stands in the same pool as he does, with a gun loaded with
+/// ether. Both hands aim alike and fire as soon as they can; the one who knows what water does heeds the mark that says the shot
+/// would run to them as well, and backs out of the wet first.
 #[test]
-fn whoever_knows_loses_less_to_the_same_guards() {
+fn whoever_knows_keeps_out_of_their_own_shot() {
     let water = Learnt { did: vec![(Stuff::Water, Trait::Carries)], ..Default::default() };
-    let fight = |known: &Learnt, seed: usize, wet_feet: bool| {
+    let fight = |known: &Learnt, seed: usize| {
         let mut w = room();
-        let x = 7.5 + (seed % 5) as f32;
-        for (k, dx) in [-0.9, -0.3, 0.3, 0.9].into_iter().enumerate() { w.lab_guard(x + dx, 3. + (k % 2) as f32 * 0.5, true); w.mobs[k].set(Mode::Chase); }
-        let y = if wet_feet { 9.6 } else { 6.3 + (seed / 5) as f32 * 0.5 };
-        for k in 0..15 { w.lab_pour(Stuff::Water, x - 1.4 + 0.7 * (k % 5) as f32, y - 0.7 * (k / 5) as f32); }
-        (w.player.x, w.player.y) = (x, if wet_feet { 9.4 } else { 12. });
+        let (x, far) = (7.5 + (seed % 5) as f32, 1.6 + (seed / 5) as f32 * 0.5);
+        w.lab_guard(x, 8.5 - far, true);
+        w.mobs[0].set(Mode::Chase);
+        // One pool, from behind the one to behind the other.
+        for k in 0..50 { w.lab_pour(Stuff::Water, x - 1. + (k % 5) as f32 * 0.5, 8.8 - (k / 5) as f32 * 0.5); }
+        (w.player.x, w.player.y) = (x, 8.5);
         w.equip(Weapon::Pistol);
         (w.player.charges, w.player.ether) = (0, 400.);
+        // The gun is up and pointing his way before either of them decides anything.
+        w.step(&Input { aim: UP, pitch: -0.2, ..Default::default() });
+        w.player.ready_at = 0.;
         let (mut shots, mut lives, mut t) = (0, 0, 0);
         while t < 60 * 40 && w.mobs.iter().any(|m| m.fightable()) {
-            let p = (w.player.x, w.player.y);
-            let m = w.mobs.iter().filter(|m| m.fightable()).min_by(|a, b| (a.x - p.0).hypot(a.y - p.1).total_cmp(&(b.x - p.0).hypot(b.y - p.1))).unwrap();
+            let (p, m) = ((w.player.x, w.player.y), w.mobs.iter().find(|m| m.fightable()).unwrap());
             let (a, d) = ((m.y - p.1).atan2(m.x - p.0), (m.x - p.0).hypot(m.y - p.1));
-            let said = w.codex_here().into_iter().find(|h| matches!(h, Would::Runs { through, .. } if known.knows(*through, Trait::Carries)));
-            let you = matches!(said, Some(Would::Runs { you: true, .. }));
-            let many = matches!(said, Some(Would::Runs { hits: 2.., .. }));
-            let wait = known.knows(Stuff::Water, Trait::Carries) && (you || !many && d > 2.5 && w.mobs.iter().filter(|m| m.fightable()).count() > 1 && w.pools.cells.iter().any(|c| w.pools.spot(c.at).1 < p.1 - 1.));
-            let was = w.player.lives;
-            w.step(&Input { aim: Some(a), attack: !wait && t % 2 == 0, my: if you { 1. } else { 0. }, pitch: -(0.4 / d.max(0.5)).atan(), ..Default::default() });
+            let you = w.codex_here().iter().any(|h| matches!(h, Would::Runs { through, you: true, .. } if known.knows(*through, Trait::Carries)));
+            w.step(&Input { aim: Some(a), attack: !you && t % 2 == 0, my: if you { 1. } else { 0. }, pitch: -(0.4 / d.max(0.5)).atan(), ..Default::default() });
             shots += w.events.iter().filter(|e| e.kind == Ev::EtherShot).count();
+            // The lab gives a life back as soon as it is lost.
+            lives += w.events.iter().filter(|e| e.kind == Ev::Hurt).count();
             w.events.clear();
-            lives += (was - w.player.lives).max(0);
-            w.player.lives = 9;
             t += 1;
         }
         (shots, lives, t)
     };
-    let sum = |l: &Learnt, wet: bool| (0..15).map(|k| fight(l, k, wet)).fold((0, 0, 0), |a, b| (a.0 + b.0, a.1 + b.1, a.2 + b.2));
-    for wet in [false, true] {
-        let (new, old) = (sum(&Learnt::default(), wet), sum(&water, wet));
-        println!("fifteen times four guards, wet feet {wet}: not knowing {new:?} (shots, lives, steps), knowing {old:?}");
-    }
+    let sum = |l: &Learnt| (0..15).map(|k| fight(l, k)).fold((0, 0, 0), |a, b| (a.0 + b.0, a.1 + b.1, a.2 + b.2));
+    let (new, old) = (sum(&Learnt::default()), sum(&water));
+    println!("fifteen guards in the same pool: not knowing {new:?} (shots, lives, steps), knowing {old:?}");
+    assert!(old.1 < new.1, "{new:?} {old:?}");
+}
+
+/// Nothing down there goes by what has been seen: the same run with all of it forgotten at every step is the same run.
+#[test]
+fn a_seed_plays_the_same_whatever_is_known() {
+    let run = |forget: bool| {
+        let (mut w, mut bot, mut l, mut trail) = (World::new(77, Delver::Vagrant), bot::Bot::new(true), Learnt::default(), vec![]);
+        for t in 0..60 * 90 {
+            let i = bot.play(&w);
+            w.step(&i);
+            if forget { w.codex = Default::default(); } else { l.watch(&w); w.codex_here(); }
+            if t % 60 == 0 { trail.push((w.player.x.to_bits(), w.player.y.to_bits(), w.player.lives, w.mobs.len(), w.grains.len(), w.mobs.iter().map(|m| m.x.to_bits() as u64).sum::<u64>())); }
+        }
+        (trail, l)
+    };
+    let ((a, l), (b, _)) = (run(false), run(true));
+    assert_eq!(a, b);
+    assert!(l.size().iter().sum::<usize>() > 10, "a run that shows something: {:?}", l.size());
+}
+
+/// What the looking costs with the lab as full as it goes, with nothing known, which is when there is most to look for.
+#[test]
+fn looking_is_cheap() {
+    let mut w = World::lab(5);
+    w.lab_load(stress::Load::All);
+    w.equip(Weapon::Pistol);
+    (w.player.charges, w.player.ether) = (0, 90.);
+    for _ in 0..60 { w.player.lives = 9; w.step(&Input { aim: UP, pitch: -0.1, ..Default::default() }); w.events.clear(); }
+    let ms = |f: &mut dyn FnMut()| { let t = std::time::Instant::now(); for _ in 0..200 { f(); } t.elapsed().as_secs_f32() * 5. };
+    let (mut l, all) = (Learnt::default(), Learnt::everything());
+    let new = ms(&mut || { l = Learnt::default(); l.watch(&w); });
+    let old = ms(&mut || { l = all.clone(); l.watch(&w); });
+    let here = ms(&mut || { std::hint::black_box(w.codex_here()); });
+    println!("{} grains, {} cells: watching {new:.3} ms with nothing known, {old:.3} ms with everything, the crosshair {here:.3} ms", w.grains.len(), w.pools.cells.len());
+    assert!(new < 2. && old < 2. && here < 4.);
 }
