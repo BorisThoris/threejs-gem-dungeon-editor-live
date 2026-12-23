@@ -58,7 +58,7 @@ fn some_records() -> Records {
         // A little of everything there is to find out, as an old hand's own save has it.
         learnt: Records::from_text("rec1 stuffs=bone,iron,cloth,flesh,ember,ether,ash,water,lamp_oil,tallow,slag,bile met=water+ember,lamp_oil+ember,slag+water told=pieces,page_iron,page_bone,page_cloth,page_flesh \
             did=lamp_oil+slick,lamp_oil+fire,iron+blade,iron+fire,bone+blade,water+carries,slag+sears,flesh+fire found=lamp_oil+made_oilstore,lamp_oil+in_timber,water+bent_wet,water+in_cistern,iron+made_smithy,iron+in_ember,bone+in_bone \
-            beasts=bonehand+seen,bonehand+clad,bonehand+struck,bonehand+cut,rat+seen,rat+struck,rat+killed,warden+seen,harrier+seen,louse+seen lost=bonehand+walk,bonehand+grip ate=rat+flesh,rat+tallow").learnt }
+            beasts=bonehand+seen,bonehand+clad,bonehand+struck,bonehand+cut,rat+seen,rat+struck,rat+killed,warden+seen,harrier+seen,louse+seen lost=bonehand+walk,bonehand+grip ate=rat+flesh,rat+tallow").learnt, open: 0 }
 }
 /// Someone halfway down floor two with a bit of everything.
 pub fn run(seed: u32, who: Delver) -> World {
