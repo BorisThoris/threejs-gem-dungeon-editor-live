@@ -82,6 +82,9 @@ impl Wounds {
     /// The share of their reach at which pieces still come to the player.
     pub fn grasp(&self) -> f32 { 1. - DIMS * self.of(Ail::Poison) }
 
+    pub(crate) fn whole(&self) -> bool { self.much.iter().all(|n| *n == 0.) }
+    /// All of it that decides anything, for a sum over the run.
+    pub(crate) fn told_by(&self) -> [f32; Ail::ALL.len() + 1] { let [a, b, c, d, e, f] = self.much; [a, b, c, d, e, f, self.bled] }
     pub(crate) fn audit(&self) -> Result<(), String> { if self.much.iter().all(|n| (0. ..=1.).contains(n)) && (0. ..=BLEEDS_OUT).contains(&self.bled) { Ok(()) } else { Err(format!("wounds of {:?}, bled {}", self.much, self.bled)) } }
     pub(crate) fn to_text(self) -> String { format!("wounds={}", self.much.iter().chain([&self.bled]).map(f32::to_string).collect::<Vec<_>>().join(",")) }
     /// All of it or, if any of it is nonsense, none.

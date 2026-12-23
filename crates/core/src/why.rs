@@ -3,7 +3,7 @@
 //! the parts of a step. Nothing asks it anything: with it or without it a world does the same, and a run has none.
 
 use crate::state::*;
-use crate::tuning::{able::{BEATS, BLIND, UNARMED}, ether::ENOUGH, minds::{CRAWLS, FLIES}, wet::PROP_STANDS};
+use crate::tuning::{able::{BEATS, BLIND, UNARMED}, ether::ENOUGH, minds::{CRAWLS, FLIES}};
 use gem_matter::{Can, Meet, Stuff, Zone, bank::MEETINGS};
 use std::collections::VecDeque;
 
@@ -109,7 +109,7 @@ impl World {
             Ev::Shed => format!("{who}: {} grains off", e.cells),
             Ev::Clang => format!("{who}: armour took {:.0}% of the blow", e.n * 100.),
             Ev::Chip => format!("{}: {} grains out", figure(e.n as usize), e.cells),
-            Ev::Smash => format!("{} broke: under {:.0}% of it left, or no middle", figure((e.cells as usize).wrapping_sub(1)), PROP_STANDS * 100.),
+            Ev::Smash => format!("{} broke: its top is not joined to its foot any more", figure((e.cells as usize).wrapping_sub(1))),
             Ev::Ignite => format!("fire at {}, {}: fuel for {:.0} s", e.x as i32, e.y as i32, e.n),
             Ev::Consumed => "burnt to nothing".into(),
             Ev::Disarm => "a weapon left its hand".into(),
@@ -120,8 +120,9 @@ impl World {
             Ev::Arc => format!("a charge ran through {:.0} wet cells", e.n),
             Ev::Freeze => format!("{:.0} cells went to ice", e.n),
             Ev::IceBreaks => format!("ice broke: {:.0} grains", e.n),
-            Ev::PillarGives => "a pillar gives: too little left to carry the roof".into(),
-            Ev::RoofFall => "the roof it held came down".into(),
+            Ev::PieceDown => format!("{} came down: {} grains' weight at {:.1} a second", Stuff::ALL.get(e.n as usize).map_or("something", |s| s.row().name), e.cells, e.n.fract() * 10.),
+            Ev::PillarGives => "a pillar gives: more is asked of what is left than that bears".into(),
+            Ev::RoofFall => "the roof came down where it hung lowest".into(),
             Ev::WallFall => "a cracked wall has had all it can take".into(),
             Ev::DoorFall => "a door fell in: too little of it left".into(),
             Ev::BladeLit => "your blade took fire".into(),

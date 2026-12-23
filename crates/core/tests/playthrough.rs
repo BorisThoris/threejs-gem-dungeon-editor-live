@@ -27,14 +27,9 @@ fn run(seed: u32, delver: Delver, greedy: bool, minutes: f32, crown: bool) -> Wo
 
 /// Things that must be true on every step of every run.
 fn check(w: &World) {
-    let p = &w.player;
-    assert!(p.x.is_finite() && p.y.is_finite(), "seed {}: the player is nowhere", w.seed);
-    assert!(w.floor.tile(p.x, p.y).open(), "seed {} floor {}: the player is inside a wall at {},{}", w.seed, w.depth, p.x, p.y);
-    assert!(p.gems >= 0 && p.lives >= 0 && p.oil >= 0. && p.items.len() <= p.slots, "seed {}: {p:?}", w.seed);
-    assert!((0. ..=ALARM_MAX).contains(&w.alarm));
-    // Dear, so not on every step.
-    if (w.time / DT) as u32 % 40 == 0 { if let Err(e) = w.audit() { panic!("seed {} floor {} at {:.1}: {e}", w.seed, w.depth, w.time); } }
-    for m in &w.mobs { assert!(m.x.is_finite() && m.y.is_finite() && m.hp <= m.max_hp, "seed {}: {m:?}", w.seed); }
+    // The books are dear, so not on every step.
+    let r = if (w.time / DT) as u32 % 40 == 0 { play::check::all(w) } else { play::check::step(w) };
+    if let Err(e) = r { panic!("seed {} floor {} at {:.1}: {e}", w.seed, w.depth, w.time); }
 }
 
 #[test]
