@@ -37,9 +37,9 @@ fn crowns(p: vec3f, to: vec3f) -> f32 {
     }
     return 1.0;
 }
-/// Whether the sun gets to a point: over the tops of what is solid, and not through a roof. Nothing round a tile stands higher than the
+/// Whether the sun gets to a point past stone and roofs: over the tops of what is solid, and not through a roof. Nothing round a tile stands higher than the
 /// cone that opens upwards from it, so a ray that is over its foot has that much way to go before anything could be in it.
-fn sunlit(at: vec3f, to: vec3f) -> f32 {
+fn past_stone(at: vec3f, to: vec3f) -> f32 {
     let p = outside(at);
     var t = vec2i(floor(p.xy));
     // Under a roof, light only comes in at the side: how high the roof is, or far up where there is none.
@@ -59,13 +59,13 @@ fn sunlit(at: vec3f, to: vec3f) -> f32 {
         }
         there = false;
         let z = p.z + to.z * u;
-        if (z > g.moon.w) { return crowns(p, to); }
+        if (z > g.moon.w) { return 1.0; }
         roof = 1000.0;
         let o = tile_at(t); let sky = skyward(o);
         if (sky && clear_of(o, z)) {
             let over = z + 2.0 - f32(u32(round(o.b * 255.0)) & 63u) * 0.5;
             if (over <= 0.0) { continue; }
-            if (to.z >= CONE * flat_) { return crowns(p, to); }
+            if (to.z >= CONE * flat_) { return 1.0; }
             let far = over / (CONE * flat_ - to.z);
             if (far * flat_ > 1.5) {
                 u += far; there = true;
@@ -85,7 +85,12 @@ fn sunlit(at: vec3f, to: vec3f) -> f32 {
             if (k > 0.0 && length(c - to.xy * k) < 0.35 && p.z + to.z * k < h.x + o.g * 8.0) { return 0.0; }
         }
     }
-    return crowns(p, to);
+    return 1.0;
+}
+/// How much of the sun gets to a point. The leaves are asked once: what a program calls is written out at each place that calls it.
+fn sunlit(at: vec3f, to: vec3f) -> f32 {
+    if (past_stone(at, to) <= 0.0) { return 0.0; }
+    return crowns(at, to);
 }
 /// How much of the sky is over a point, 0 to 1: day comes some way in under a roof and dies there.
 fn opened(at: vec3f) -> f32 {
