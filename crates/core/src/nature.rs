@@ -107,7 +107,8 @@ impl Ground {
         // Tiles to a cell, across and down.
         let pitch = |of: &dyn Fn(&Room) -> (i32, f32)| {
             let (mut lo, mut hi) = (of(&rooms[0]), of(&rooms[0]));
-            for r in rooms { let v = of(r); if v.0 < lo.0 { lo = v; } if v.0 > hi.0 { hi = v; } }
+            for r in rooms { let v = of(r); if v.0 < lo.0 { lo = v; }
+                if v.0 > hi.0 { hi = v; } }
             if hi.0 > lo.0 { ((hi.1 - lo.1) / (hi.0 - lo.0) as f32).max(8.) } else { 20. }
         };
         let (px, py) = (pitch(&|r| (r.cx, mid(r).0)), pitch(&|r| (r.cy, mid(r).1)));
@@ -212,7 +213,7 @@ impl Floor {
     /// Which of the spawns by the water are a light over it instead: a third of them, where there is most ether.
     pub(crate) fn nature_wisps(&self) -> Vec<usize> {
         let mut all: Vec<usize> = (0..self.spawns.len()).filter(|i| self.spawns[*i].kind == MobKind::Toad).collect();
-        let n = all.iter().filter(|i| { let s = &self.spawns[**i]; (s.x as u32 * 5 + s.y as u32 * 11).wrapping_add(self.seed) % 3 == 0 }).count();
+        let n = all.iter().filter(|i| { let s = &self.spawns[**i]; (s.x as u32 * 5 + s.y as u32 * 11).wrapping_add(self.seed).is_multiple_of(3) }).count();
         let ether = |i: usize| self.nature.at(self.spawns[i].x, self.spawns[i].y, Bent::Ether);
         all.sort_by(|a, b| ether(*b).total_cmp(&ether(*a)));
         all.truncate(n);
