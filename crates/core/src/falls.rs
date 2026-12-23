@@ -13,10 +13,14 @@ use crate::tuning::*;
 use gem_matter::V;
 
 /// What a blow at this speed does to a body, by the weight of a body: seconds of stagger, and hearts. Both grow without steps.
-/// From one storey (8.4) it staggers, from two (11.8) it takes a heart, from three it kills.
+/// From one storey (8.4) it staggers, from two (11.8) it takes a heart, from three (14.5) three, which is all a delver starts with.
 pub fn blow_of_fall(speed: f32) -> (f32, f32) {
     ((speed - FEELS_IT).max(0.) * STAGGERS, (speed * speed - TAKES_NONE).max(0.) / A_HEART)
 }
+
+/// How parts of a heart count: the player loses whole ones only, a creature its own hit points, to the nearest.
+pub fn hearts_lost(hearts: f32) -> i32 { hearts as i32 }
+pub fn harm_done(hearts: f32) -> i32 { (hearts * HEART_IS).round() as i32 }
 
 /// One step of whatever has nothing under it. Says how fast it came down, if it did.
 fn drops(z: &mut f32, vz: &mut f32, ground: f32) -> Option<f32> {
@@ -99,14 +103,14 @@ impl World {
         self.noise(x, y, (felt * LOUD).min(noise::SMASH), true);
         let (stagger, hearts) = blow_of_fall(felt);
         self.sim.reels_until = self.time + stagger;
-        if hearts >= 1. { self.falls_hard(hearts as i32); }
+        if hearts_lost(hearts) > 0 { self.falls_hard(hearts_lost(hearts)); }
     }
 
     /// From the feet up: a blow that comes from above, or the ground.
     fn mob_struck_down(&mut self, m: &mut Mob, speed: f32) {
         let (stagger, hearts) = blow_of_fall(speed);
         if stagger <= 0. && hearts <= 0. { return; }
-        let harm = (hearts * HEART_IS).round() as i32;
+        let harm = harm_done(hearts);
         if harm > 0 { self.wound(m, harm, m.face, 0., Cut::Ball { eye: V(m.x, m.y, 0.05), dir: V(0., 0., 1.) }); }
         if m.mode != Mode::Dead && m.fightable() && m.kind != MobKind::Crown && m.mode != Mode::Sleep { m.reel(stagger.max(if harm > 0 { 0.4 } else { 0. })); }
     }

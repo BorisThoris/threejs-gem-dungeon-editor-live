@@ -43,7 +43,7 @@ fn off_the_gallery_is_a_fall_and_costs_what_it_should() {
     let mut w = hall();
     stand(&mut w, at(10.5, 1.5));
     let lives = w.player.lives;
-    walk(&mut w, FRAC_PI_2, 0.35);
+    walk(&mut w, FRAC_PI_2, 0.45);
     assert!(w.player.vz < 0. && w.player.z > 0.5, "in the air: {} {}", w.player.z, w.player.vz);
     wait(&mut w, 1.);
     assert_eq!((w.player.z, w.player.vz, w.player.lives), (0., 0., lives));
@@ -103,16 +103,18 @@ fn creatures_come_round_by_the_stairs_and_are_shoved_off() {
     let id = w.lab_guard(x, y, false);
     let mut worst = 0f32;
     let mut came = false;
-    for _ in 0..60 * 25 {
+    let mut way = vec![];
+    for k in 0..60 * 25 {
         w.player.lives = 9;
         let m = w.mobs.iter_mut().find(|m| m.id == id).unwrap();
-        if matches!(m.mode, Mode::Sleep | Mode::Idle | Mode::Wander) { m.set(Mode::Chase); }
+        if matches!(m.mode, Mode::Sleep | Mode::Idle | Mode::Wander) { m.set(Mode::Chase); m.timer = 6.; }
         w.step(&Input::default());
         let m = w.mobs.iter().find(|m| m.id == id).unwrap();
         worst = worst.max(m.z - m.pz);
+        if k % 60 == 0 { way.push(format!("{:.1},{:.1},{:.2} {:?}", m.x - 2., m.y - 2., m.z, m.mode)); }
         if m.z == STOREY && (m.x - w.player.x).hypot(m.y - w.player.y) < 2. { came = true; break; }
     }
-    assert!(came, "it finds the way up");
+    assert!(came, "it finds the way up: {way:?}");
     assert!(worst <= RISER + 1e-3, "and never climbs more than a step: {worst}");
     // Off the edge it goes, and is staggered at the bottom.
     let mut w = hall();
@@ -131,4 +133,22 @@ fn everything_in_the_hall_can_be_walked_to_and_back() {
     let d = f.reachable(false);
     for i in 0..f.tiles.len() { if f.tiles[i].open() && f.flags[i] & SOLID == 0 { assert!(d[i], "{} {}", i as i32 % f.w, i as i32 / f.w); } }
     let _ = (SUNK, PI);
+}
+
+/// The running leap is no rule of its own: how far one gets before one is a step too low.
+#[test]
+fn a_gap_of_one_is_walked_over_and_a_gap_of_two_is_not_quite_run() {
+    let over = |gap: i32, sprint: bool| {
+        let mut w = hall();
+        // A pit across the way in the gallery.
+        for x in 9..9 + gap { for y in 0..3 { let i = w.floor.idx(x as f32 + 2.5, y as f32 + 2.5); w.floor.ground[i] = 0.; } }
+        stand(&mut w, at(5.5, 1.5));
+        let mut low = f32::MAX;
+        for _ in 0..90 { w.step(&Input { mx: 1., aim: Some(0.), sprint, ..Default::default() }); low = low.min(w.player.z); if w.player.x > at((9 + gap) as f32 + 0.4, 0.).0 { break; } }
+        low > STOREY - CLIMB
+    };
+    assert!(over(1, false), "one tile at a walk");
+    assert!(over(1, true));
+    assert!(!over(2, true), "two are just too far at a run");
+    assert!(!over(2, false));
 }

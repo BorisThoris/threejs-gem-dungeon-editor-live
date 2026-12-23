@@ -21,7 +21,9 @@ pub const NOWHERE: u32 = u32::MAX;
 /// What feet can do from one place to the next.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Go { Walk, /// Down, so far, and not back up.
-    Drop(f32), Shut }
+    Drop(f32), /// Up, so far: more than feet climb. Whether hands can is not said here.
+    Rise(f32), /// Stone, or no room to stand.
+    Shut }
 
 /// Built steps in a tile: which of `WAYS` they go up, and how many.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -64,7 +66,7 @@ impl Floor {
         let (a, b) = (rim(from, d), rim(to, d ^ 1));
         let built = self.steps_in(from).is_some() || self.steps_in(to).is_some();
         let by = if built { b - a } else { let m = self.ground[to] - self.ground[from]; if m.abs() > (b - a).abs() { m } else { b - a } };
-        if by > CLIMB + 1e-3 || self.ceil[to] - a.max(b) < HEAD { Go::Shut } else if by < -CLIMB - 1e-3 { Go::Drop(-by) } else { Go::Walk }
+        if self.ceil[to] - a.max(b) < HEAD { Go::Shut } else if by > CLIMB + 1e-3 { Go::Rise(by) } else if by < -CLIMB - 1e-3 { Go::Drop(-by) } else { Go::Walk }
     }
     /// Whether a body with its feet at `z` is kept out of a point by how high or how low it is there.
     #[inline]
