@@ -58,7 +58,14 @@ struct Mid { @builtin(position) clip: vec4f, @location(0) @interpolate(flat, eit
     // A lamp in the hand would burn out whatever comes close to it; eyes would have narrowed.
     let held = select(0.12 + 0.88 * smoothstep(0.2, 2.6, sqrt(d2)), 0.22 + 0.78 * smoothstep(0.5, 9.5, sqrt(d2)), m.color.a < 0.0);
     let half_ = normalize(l + normalize(g.eye.xyz - p));
-    let spec = pow(max(dot(n, half_), 0.0), 8.0 + 60.0 * gloss) * gloss * 1.4;
+    var spec = pow(max(dot(n, half_), 0.0), 8.0 + 60.0 * gloss) * gloss * 1.4;
+    // Wet ground is grains, and each lies a little its own way: the few that happen to face half way between lamp and eye throw the
+    // flame back whole. Between a lamp and the eye there are more of those than to the sides, and so it makes a street by itself.
+    if (n.z > 0.75 && gloss > 0.12) {
+        let grain = floor(p.xy * PPU);
+        let lies = (vec2f(hash(grain), hash(grain + 41.3)) + vec2f(hash(grain + 7.9), hash(grain + 83.1)) - 1.0) * 0.46;
+        spec += smoothstep(0.4, 0.8, pow(max(dot(normalize(n + vec3f(lies, 0.0)), half_), 0.0), 420.0)) * gloss * 45.0;
+    }
     return vec4f(m.color.rgb * select(1.0, 0.8 + (1.1 + 2.2 * smoothstep(3.0, 11.0, sqrt(d2))) * g.hand_color[0].a * beam(normalize(p - g.eye.xyz)), m.color.a < 0.0) * held * (facing + spec) * fade * open / g.out_.y,
         luma(m.color.rgb) * held * spec * fade * open / g.out_.y);
 }
