@@ -275,20 +275,24 @@ impl World {
         Some(self.lost.len() - 1)
     }
 
+    /// What is not joined to any place of a body that `held_by` says is held comes away from it, in pieces. It lies as
+    /// `sim.pose` has it, part by part; `frame` is only which way a piece is measured.
+    pub(crate) fn comes_off(&mut self, f: Figure, b: &mut Body, frame: R, push: V, held_by: impl Fn(usize) -> bool) {
+        let parts = std::mem::take(&mut self.sim.pose);
+        let all: Vec<usize> = held(b).collect();
+        for heap in heaps(plan(f), &all) { if !heap.iter().any(|i| held_by(*i)) { self.sent(f, b, &parts, frame, &heap, push, 0); } }
+        self.sim.pose = parts;
+    }
     /// After a cut: what is no longer joined to the ground comes away from `b`, and so does what the rest cannot carry any
     /// more. `sim.pose` has it as it stands. Says how it stands now.
     /// `roof` is how many times what it was made to hold up it does, and `knock` how hard it was struck.
     pub(crate) fn comes_apart(&mut self, f: Figure, b: &mut Body, frame: R, push: V, roof: f32, knock: f32) -> Weak {
         let p = plan(f);
-        let parts = std::mem::take(&mut self.sim.pose);
-        let at: Vec<V> = (0..p.slots.len()).map(|i| spot(p, &parts, i)).collect();
         // What stood on the ground when it was whole stands on it; what hangs on a wall, by whatever was nearest to that.
         let feet = &feet(f, p).0;
-        let all: Vec<usize> = held(b).collect();
-        for heap in heaps(p, &all) {
-            if heap.iter().any(|i| feet[*i]) { continue; }
-            self.sent(f, b, &parts, frame, &heap, push, 0);
-        }
+        self.comes_off(f, b, frame, push, |i| feet[i]);
+        let parts = std::mem::take(&mut self.sim.pose);
+        let at: Vec<V> = (0..p.slots.len()).map(|i| spot(p, &parts, i)).collect();
         let mut weak = Weak { share: 0., left: 1., neck: (0., V::default(), 0.), to: V::default() };
         if !hangs(f) && b.left > 0 {
             weak = strained(p, b, &at, roof, knock).1;
