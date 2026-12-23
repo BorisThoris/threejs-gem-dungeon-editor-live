@@ -286,3 +286,20 @@ fn a_checkpoint_keeps_what_is_worn_and_an_old_one_has_none() {
     // And one that somebody has been at.
     for (from, to) in [("cracked=1", "cracked=x"), ("plates=Ironhand:", "plates=Nobody:"), ("dull=0.31", "dull=NaN")] { assert!(text.contains(from)); World::resume(&text.replace(from, to)).unwrap().audit().unwrap(); }
 }
+
+#[test]
+fn every_blade_shows_its_notches() {
+    for (f, w) in [(Figure::ArmSword, Weapon::Sword), (Figure::ArmSpear, Weapon::Spear), (Figure::ArmAxe, Weapon::Axe)] {
+        let (p, mut g) = (gem_matter::plan(f), gem_core::gear::Gear::default());
+        let new = gem_core::gear::hand(f, Some(w), &g, 0);
+        g.dull[w as usize] = 1.;
+        let old = gem_core::gear::hand(f, Some(w), &g, 0);
+        let gone: Vec<_> = (0..p.slots.len()).filter(|i| new.skin[*i].held && !old.skin[*i].held).map(|i| p.slots[i].at).collect();
+        let iron = p.slots.iter().filter(|s| s.zone == Zone::Held && s.stuff == Stuff::Iron).count();
+        // Enough to be seen from behind it, spread along it, and still a blade.
+        let along = gone.iter().fold((9f32, -9f32), |a, v| (a.0.min(v.2), a.1.max(v.2)));
+        println!("{f:?}: {} of {iron} grains gone, over {:.2}", gone.len(), along.1 - along.0);
+        assert!(gone.len() * 9 > iron && gone.len() * 2 < iron, "{f:?}: {} of {iron}", gone.len());
+        assert!(along.1 - along.0 > 0.25, "{f:?}: {along:?}");
+    }
+}
