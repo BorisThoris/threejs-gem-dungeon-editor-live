@@ -402,6 +402,8 @@ pub mod crown {
     pub const BURIED: i32 = 10;
     /// Seconds after which a plate lies as it lies.
     pub const TOPPLES: f32 = 4.;
+    /// No plate of its that lies flat has its middle higher up than this.
+    pub const LIES: f32 = 0.6;
     /// Fewer grains than this are not a plate.
     pub const WHOLE: usize = 200;
 }

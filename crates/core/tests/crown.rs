@@ -126,11 +126,21 @@ fn a_sweep_with_one_arm_is_longer_in_coming() {
 
 #[test]
 fn what_comes_off_it_lies_there_whole_and_flat() {
-    let mut w = World::lab_crown(3, 0);
-    for z in [Zone::ArmL, Zone::ArmR, Zone::Heart, Zone::Head] { w.lab_unhang(z); }
-    assert!(w.lost.len() >= 4, "{}", w.lost.len());
-    wait(&mut w, 5., |_| {});
-    for l in &w.lost { assert!(l.rests && l.at.2 < 0.8, "its middle is {} up", l.at.2); }
+    let mut up = vec![];
+    // Off all at once, and one by one after it has moved about for a while.
+    for k in 0..12 {
+        let mut w = World::lab_crown(k, 0);
+        wait(&mut w, k as f32 * 0.7, |_| {});
+        let all = [Zone::ArmL, Zone::ArmR, Zone::Heart, Zone::Head];
+        for z in all { w.lab_unhang(z); if k > 0 { wait(&mut w, 0.4, |_| {}); } }
+        // One that is moving may get an arm in the way of a ball.
+        assert!(w.lost.len() >= if k == 0 { 4 } else { 3 }, "{}", w.lost.len());
+        wait(&mut w, 5., |_| {});
+        for l in &w.lost { assert!(l.rests); up.push(l.at.2); }
+    }
+    up.sort_by(f32::total_cmp);
+    println!("middles: up: {:.2} to {:.2}, {} over 0.7 of {}: {:.2?}", up[0], up[up.len() - 1], up.iter().filter(|u| **u > 0.7).count(), up.len(), &up[up.len() - 12..]);
+    assert!(up[up.len() - 1] < 0.7);
 }
 
 #[test]
@@ -305,7 +315,7 @@ fn a_blow_lands_where_one_looks() {
             let mut w = World::lab_crown(3, 0);
             wait(&mut w, 4., |_| {});
             stand(&mut w, 13.5, 12.5 + back);
-            for m in &mut w.mobs { m.face = 1.5708; m.set(Mode::Stagger); m.timer = 9.; }
+            for m in &mut w.mobs { m.face = std::f32::consts::FRAC_PI_2; m.set(Mode::Stagger); m.timer = 9.; }
             let mut i = Input { attack: true, ..Default::default() };
             aims(&w, &mut i, &[z]);
             for _ in 0..50 { w.step(&i); i.attack = false; }

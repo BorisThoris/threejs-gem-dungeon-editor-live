@@ -5,7 +5,7 @@ use crate::ether::Body;
 use crate::map::*;
 use crate::state::*;
 use crate::tuning::DT;
-use crate::tuning::crown::TOPPLES;
+use crate::tuning::crown::{LIES, TOPPLES};
 use crate::tuning::ether::*;
 use gem_matter::{Figure, GRAIN, Part, V, plan};
 
@@ -28,7 +28,10 @@ fn topples(l: &Lost) -> Option<V> {
     let p = plan(l.figure);
     let mut on = [f32::MAX, f32::MIN, f32::MAX, f32::MIN];
     for (_, s) in l.body.skin.iter().zip(&p.slots).filter(|(s, _)| s.held) { let at = l.parts[s.part as usize].put(s.at); if at.2 < GRAIN * 3. { on = [on[0].min(at.0), on[1].max(at.0), on[2].min(at.1), on[3].max(at.1)]; } }
-    let (x, y) = (l.at.0 - l.at.0.clamp(on[0] + GRAIN, (on[1] - GRAIN).max(on[0] + GRAIN)), l.at.1 - l.at.1.clamp(on[2] + GRAIN, (on[3] - GRAIN).max(on[2] + GRAIN)));
+    // Higher than any of them lies, its middle has to be well in from the edge of that: on a hand it does not stand.
+    let edge = GRAIN + (l.at.2 - LIES).max(0.) * 2.;
+    let off = |at: f32, lo: f32, hi: f32| if hi - lo > edge * 2. { at - at.clamp(lo + edge, hi - edge) } else { at - (lo + hi) / 2. + GRAIN };
+    let (x, y) = (off(l.at.0, on[0], on[1]), off(l.at.1, on[2], on[3]));
     let d = x.hypot(y);
     (d > 1e-3).then(|| V(-y / d, x / d, 0.) * 2.6)
 }
