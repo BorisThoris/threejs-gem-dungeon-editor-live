@@ -170,7 +170,7 @@ mod tests {
 
     #[test]
     fn a_creature_fills_in_as_it_is_met() {
-        for k in MOBS {
+        for k in MOBS.into_iter().filter(|k| gem_core::codex::has_page(*k)) {
             let t = Topic::Beast(k);
             let mut l = Learnt::default();
             assert!(!t.known(&l));
@@ -186,7 +186,7 @@ mod tests {
         }
         // Not the same words for all of them.
         let all = Learnt::everything();
-        let who: Vec<_> = MOBS.into_iter().filter(|k| gem_core::changes::about(*k)).collect();
+        let who: Vec<_> = MOBS.into_iter().filter(|k| gem_core::codex::has_page(*k)).collect();
         for (i, a) in who.iter().enumerate() { for b in &who[..i] { assert_ne!(text(Topic::Beast(*a), &all), text(Topic::Beast(*b), &all), "{a:?} {b:?}"); } }
     }
 

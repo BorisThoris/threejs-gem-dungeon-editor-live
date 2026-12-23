@@ -413,9 +413,11 @@ macro_rules! all { ($of:ident: $($k:ident)*) => { { let _asks = |k: $of| match k
 #[test]
 fn everybody_and_everything_there_is_has_a_page() {
     let all = Learnt::everything();
-    for k in all!(MobKind: Warden Harrier Bonehand Rat Moth Bats Toad Cutpurse Sentry Keeper Reaper Crown Wisp Husk Louse Stoat Golem Clockwork Slime Gob Olm Chiton Cinder Prism Briar Mimic) {
+    for k in all!(MobKind: Warden Harrier Bonehand Rat Moth Bats Toad Cutpurse Sentry Keeper Reaper Crown Wisp Husk Louse Stoat Golem Clockwork Slime Gob Olm Chiton Smith Lamplighter Watcher Cinder Prism Briar Mimic) {
         // One that nobody can meet yet.
         if !changes::about(k) { println!("no page yet: {k:?}"); continue; }
+        assert_eq!(codex::has_page(k), !folk::is(k), "{k:?}");
+        if folk::is(k) { assert!(MOBS.contains(&k) && !all.did(k, Done::Seen), "{k:?} is somebody, and in the book"); continue; }
         assert!(MOBS.contains(&k) && all.did(k, Done::Seen) && !makeup(k, false).of.is_empty(), "{k:?}");
         // Whoever can lose something or bleed comes apart, or their page would keep quiet about it.
         let a = gem_matter::anatomy(ether::figure(k));
@@ -428,6 +430,20 @@ fn everybody_and_everything_there_is_has_a_page() {
         if !codex::there(s) { println!("no page yet: {s:?}"); continue; }
         assert!(Trait::ALL.into_iter().any(|t| t.shows(s)) || gem_matter::bank::MEETINGS.iter().any(|m| codex::concerns(s, m)), "{s:?} does nothing that can be seen");
     }
+}
+
+/// Whoever stands before one of the people, and strikes them, has nothing of it in the book.
+#[test]
+fn people_are_not_in_the_book() {
+    let mut w = World::above(3, Delver::ALL[0]);
+    let mut l = Learnt::default();
+    let i = w.mobs.iter().position(|m| m.kind == MobKind::Smith).expect("somebody at the anvil");
+    let (x, y) = (w.mobs[i].x, w.mobs[i].y);
+    let p = &mut w.player;
+    (p.x, p.y, p.px, p.py, p.face) = (x - 1., y, x - 1., y, 0.);
+    for k in 0..240 { w.step(&Input { attack: k > 60 && k % 20 == 0, aim: Some(0.), ..Default::default() }); l.watch(&w); w.events.clear(); }
+    assert!(w.mobs[i].body.left < gem_matter::plan(ether::figure(MobKind::Smith)).slots.len() as u32, "no blow landed");
+    assert!(l.beasts.iter().all(|b| !folk::is(b.0)) && l.lost.iter().all(|b| !folk::is(b.0)), "{:?} {:?}", l.beasts, l.lost);
 }
 
 /// The last of them is one of them: what is found out in a real fight with it goes on its page by the same marks.

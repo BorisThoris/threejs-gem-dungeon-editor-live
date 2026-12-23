@@ -37,6 +37,11 @@ impl Power {
 /// What a power is turned on: a place on the floor, and whoever stands there.
 #[derive(Clone, Copy, Debug)]
 struct Spot { x: f32, y: f32, mob: Option<u32> }
+/// Cold that is sent somewhere: how wide it is there, and how far off it still ices a door that is in line.
+#[derive(Clone, Copy, Debug)]
+struct Cold { at: Spot, r: f32, arm: f32 }
+impl Cold { /// Of the power.
+    fn set(at: Spot) -> Cold { Cold { at, r: SET_REACH, arm: f32::MAX } } }
 
 /// The stuff most of a thing is made of, of those that are kept.
 pub(crate) fn made_of(f: Figure) -> Option<Stuff> {
@@ -74,7 +79,7 @@ impl World {
         match self.foresee() {
             Ok(()) => {
                 let at = self.power_spot();
-                match power { Power::Set => self.set_still(at), Power::Draw => self.draw_in(at), Power::Mend => self.make_whole(at) }
+                match power { Power::Set => self.set_still(Cold::set(at), SET_SECS), Power::Draw => self.draw_in(at), Power::Mend => self.make_whole(at) }
                 self.player.ether -= power.cost();
                 self.events.push(Event { kind: Ev::Worked, x: at.x, y: at.y, h: 0.4, n: power as usize as f32, ..Default::default() });
                 self.noise(x, y, WORK_HEARD, true);
@@ -87,7 +92,7 @@ impl World {
     /// is worked without asking this first; each power goes by the same finders again when it does its work.
     pub fn foresee(&self) -> Result<(), String> {
         let (at, power) = (self.power_spot(), self.player.craft.power);
-        let any = match power { Power::Set => self.would_set(at), Power::Draw => self.would_draw(at), Power::Mend => return self.would_mend(at) };
+        let any = match power { Power::Set => self.would_set(Cold::set(at)), Power::Draw => self.would_draw(at), Power::Mend => return self.would_mend(at) };
         if any { Ok(()) } else { Err(power.nothing().into()) }
     }
 
@@ -113,30 +118,38 @@ impl World {
 
     // ------------------------------------------------------------ Set
     /// Where cold goes: the places along the way there, and how wide it is at each.
-    fn cold_way(&self, at: Spot) -> impl Iterator<Item = (f32, f32, f32)> + use<> {
+    fn cold_way(&self, Cold { at, r, .. }: Cold) -> impl Iterator<Item = (f32, f32, f32)> + use<> {
         let (x, y) = (self.player.x, self.player.y);
         let far = (at.x - x).hypot(at.y - y);
         // Along the way there as well: what is frozen can be walked on.
-        (1..=(far / 0.6) as i32).map(move |k| { let u = k as f32 * 0.6 / far; (x + (at.x - x) * u, y + (at.y - y) * u, SET_PATH) }).chain([(at.x, at.y, SET_REACH)])
+        (1..=(far / 0.6) as i32).map(move |k| { let u = k as f32 * 0.6 / far; (x + (at.x - x) * u, y + (at.y - y) * u, SET_PATH) }).chain([(at.x, at.y, r)])
     }
-    fn hot_cells(&self, at: Spot) -> impl Iterator<Item = (u32, f32)> + '_ { self.pools.cells.iter().filter(|c| sears(c.stuff)).map(|c| (c.at, c.deep)).filter(move |c| { let p = self.pools.spot(c.0); self.about_spot(at, p.0, p.1, SET_REACH) }) }
-    fn burns_there(&self, at: Spot, i: usize) -> bool { let f = &self.fires[i]; f.fuel > 0. && self.about_spot(at, f.x as f32 + 0.5, f.y as f32 + 0.5, SET_REACH + 0.5) }
-    fn ticks_there(&self, at: Spot, i: usize) -> bool { let t = &self.floor.things[i]; !t.gone && t.kind == ThingKind::Bomb && t.on && self.about_spot(at, t.x, t.y, SET_REACH) }
-    fn chills_there(&self, at: Spot, m: &Mob) -> bool { m.fightable() && m.h < 1.6 && parts(m.kind) && self.about_spot(at, m.x, m.y, SET_REACH) }
+    fn hot_cells(&self, Cold { at, r, .. }: Cold) -> impl Iterator<Item = (u32, f32)> + '_ { self.pools.cells.iter().filter(|c| sears(c.stuff)).map(|c| (c.at, c.deep)).filter(move |c| { let p = self.pools.spot(c.0); self.about_spot(at, p.0, p.1, r) }) }
+    fn burns_there(&self, Cold { at, r, .. }: Cold, i: usize) -> bool { let f = &self.fires[i]; f.fuel > 0. && self.about_spot(at, f.x as f32 + 0.5, f.y as f32 + 0.5, r + 0.5) }
+    fn ticks_there(&self, Cold { at, r, .. }: Cold, i: usize) -> bool { let t = &self.floor.things[i]; !t.gone && t.kind == ThingKind::Bomb && t.on && self.about_spot(at, t.x, t.y, r) }
+    fn chills_there(&self, Cold { at, r, .. }: Cold, m: &Mob) -> bool { m.fightable() && m.h < 1.6 && parts(m.kind) && self.about_spot(at, m.x, m.y, r) }
     /// A shut door ahead with nobody in it. The damp in it holds it to its frame.
-    fn door_to_ice(&self) -> Option<usize> {
-        let i = self.door_in_line(|d| d.kind == DoorKind::Door && !d.locked && !d.broken && !d.barred && d.open < 0.5).filter(|i| !self.iced(*i))?;
+    fn door_to_ice(&self, c: Cold) -> Option<usize> {
+        let i = self.door_in_line(|d| d.kind == DoorKind::Door && !d.locked && !d.broken && !d.barred && d.open < 0.5 && (d.center().0 - self.player.x).hypot(d.center().1 - self.player.y) < c.arm).filter(|i| !self.iced(*i))?;
         let (cx, cy) = self.floor.doors[i].center();
         (!self.mobs.iter().any(|m| m.walks() && !m.gone && (m.x - cx).hypot(m.y - cy) < 0.7)).then_some(i)
     }
-    fn would_set(&self, at: Spot) -> bool {
-        self.mobs.iter().any(|m| self.chills_there(at, m)) || (0..self.fires.len()).any(|i| self.burns_there(at, i)) || self.hot_cells(at).next().is_some()
-            || (0..self.floor.things.len()).any(|i| self.ticks_there(at, i)) || self.door_to_ice().is_some() || self.cold_way(at).any(|(x, y, r)| self.would_freeze(x, y, r) || self.chilled(x, y, r).next().is_some())
+    fn would_set(&self, c: Cold) -> bool {
+        self.mobs.iter().any(|m| self.chills_there(c, m)) || (0..self.fires.len()).any(|i| self.burns_there(c, i)) || self.hot_cells(c).next().is_some()
+            || (0..self.floor.things.len()).any(|i| self.ticks_there(c, i)) || self.door_to_ice(c).is_some() || self.cold_way(c).any(|(x, y, r)| self.would_freeze(x, y, r) || self.chilled(x, y, r).next().is_some())
     }
-    fn set_still(&mut self, at: Spot) {
-        for (x, y, r) in self.cold_way(at) { self.frost(x, y, r, SET_SECS); }
+    /// The same cold out of something else than the power: `secs` of it at once within `r` of a place and on the way there. Says
+    /// whether it found anything.
+    pub(crate) fn still(&mut self, (x, y): (f32, f32), r: f32, secs: f32, arm: f32) -> bool {
+        let c = Cold { at: Spot { x, y, mob: None }, r, arm };
+        let any = self.would_set(c);
+        if any { self.set_still(c, secs); }
+        any
+    }
+    fn set_still(&mut self, c: Cold, secs: f32) {
+        for (x, y, r) in self.cold_way(c) { self.frost(x, y, r, secs); }
         // What glows goes hard.
-        let mut hot: Vec<(u32, f32)> = self.hot_cells(at).collect();
+        let mut hot: Vec<(u32, f32)> = self.hot_cells(c).collect();
         hot.sort_unstable_by_key(|c| c.0);
         for (cell, deep) in &hot {
             let (cx, cy) = self.pools.spot(*cell);
@@ -144,19 +157,19 @@ impl World {
             if let Some((Meet::Set(into), true)) = meet(s, Stuff::Ice) { self.set_hard(*cell, into); self.came(s, Stuff::Ice, cx, cy); }
         }
         for i in 0..self.fires.len() {
-            if !self.burns_there(at, i) { continue; }
+            if !self.burns_there(c, i) { continue; }
             let (fx, fy) = (self.fires[i].x as f32 + 0.5, self.fires[i].y as f32 + 0.5);
             (self.fires[i].fuel, self.fires[i].heat) = (0., 0.);
             self.sim.doused.push((fx as i32, fy as i32));
             self.steam(fx, fy);
         }
         // A fuse that is out stays out; it can be lit by nobody.
-        for i in 0..self.floor.things.len() { if self.ticks_there(at, i) { self.floor.things[i].on = false; } }
+        for i in 0..self.floor.things.len() { if self.ticks_there(c, i) { self.floor.things[i].on = false; } }
         let mut mobs = std::mem::take(&mut self.mobs);
-        for m in mobs.iter_mut() { if self.chills_there(at, m) { self.chill_body(m); } }
+        for m in mobs.iter_mut() { if self.chills_there(c, m) { self.chill_body(m); } }
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
-        if let Some(i) = self.door_to_ice() {
+        if let Some(i) = self.door_to_ice(c) {
             let (cx, cy) = self.floor.doors[i].center();
             self.sim.iced.push((i, self.time + DOOR_ICED));
             self.sim.dirty = true;
@@ -165,7 +178,7 @@ impl World {
         }
     }
     /// Cold through and through: iron on it is brittle, fire on it is out, nothing runs out of it, and it needs a moment.
-    fn chill_body(&mut self, m: &mut Mob) {
+    pub(crate) fn chill_body(&mut self, m: &mut Mob) {
         let f = m.figure();
         let p = plan(f);
         if m.body.skin.is_empty() { m.body = Body::of(f, true, m.body.rev); }
@@ -319,14 +332,15 @@ impl World {
     }
     /// Nothing comes of nothing: what a thing is made of is taken out of what the player has kept.
     fn mend_takes(&self, b: Broken) -> Option<(Stuff, u16)> {
-        match b {
+        let (s, n) = match b {
             Broken::Prop(i) => made_of(crate::props::stance(&self.floor.things[i])?.0).map(|s| (s, MEND_TAKES)),
             Broken::Door(i) => made_of(door_figure(&self.floor, &self.floor.doors[i])).map(|s| (s, MEND_TAKES)),
             Broken::Gap(_) => Some((Stuff::Stone, MEND_TAKES)),
             Broken::Plates => { let p = plan(self.player.gear.plates.as_ref()?.0); Some((p.slots.iter().find(|s| s.worn).map_or(Stuff::Iron, |s| s.stuff), MEND_TAKES)) }
             Broken::Blade => Some((Stuff::Iron, MEND_TAKES / 2)),
             Broken::Mob(_) | Broken::Lamp => None,
-        }
+        }?;
+        Some((s, n.div_ceil(self.thrift())))
     }
     fn would_mend(&self, at: Spot) -> Result<(), String> {
         let b = self.broken(at).ok_or(Power::Mend.nothing())?;
@@ -408,13 +422,14 @@ impl World {
     }
     /// As much of a suit as one handful makes.
     fn mend_plates(&mut self) {
+        let takes = MEND_TAKES.div_ceil(self.thrift());
         let Some((f, b)) = &mut self.player.gear.plates else { return };
         let p = plan(*f);
         let stuff = p.slots.iter().find(|s| s.worn).map_or(Stuff::Iron, |s| s.stuff);
         let gaps: Vec<usize> = (0..b.skin.len()).filter(|i| p.slots[*i].worn && !b.skin[*i].held).collect();
         let n = gaps.len().min((b.clad as f32 * PLATES_REGROW).ceil() as usize);
         for &i in &gaps[..n] { b.put(p, i, fresh(&p.slots[i], 0.)); }
-        self.sim.owing[stuff as usize] += (n as u32).saturating_sub(MEND_TAKES as u32);
+        self.sim.owing[stuff as usize] += (n as u32).saturating_sub(takes as u32);
     }
 }
 fn lies_on(t: &Thing, x: i32, y: i32) -> bool { !t.gone && t.x.floor() as i32 == x && t.y.floor() as i32 == y }
