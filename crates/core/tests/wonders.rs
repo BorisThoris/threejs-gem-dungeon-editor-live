@@ -62,6 +62,7 @@ fn the_bell_says_what_is_hollow_and_the_second_time_only_where_you_are() {
     go(&mut w, Input::default(), 2.);
     let alarm = w.alarm;
     w.events.clear();
+    w.notice.clear();
     w.lab_break(bell);
     assert_eq!(heard(&w, Ev::Toll), 1);
     assert!(!w.floor.things[bell].gone && w.alarm <= alarm && !w.notice.contains("told"), "{alarm} {} {}", w.alarm, w.notice);
@@ -103,7 +104,7 @@ fn the_giant_is_there_to_be_walked_through() {
     let reach = w.floor.reachable(false);
     let skull = bones.iter().find(|t| wonders::part(t) == Figure::Skull).unwrap();
     let o = skull.out();
-    assert!(reach[w.floor.idx(at.0 - o.0 * 2., at.1 - o.1 * 2.)]);
+    assert!(reach[w.floor.idx(at.0 + o.0 * 2., at.1 + o.1 * 2.)]);
     let gems = w.player.gems;
     go(&mut w, Input::default(), 2.);
     assert!(w.wonder.as_ref().unwrap().seen && w.player.gems == gems);

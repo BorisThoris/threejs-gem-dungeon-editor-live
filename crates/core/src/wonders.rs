@@ -98,10 +98,10 @@ impl World {
         let own: Vec<(f32, f32)> = ribs.iter().map(|b| b.0).chain([spot(head, 0.)]).collect();
         if !self.spares(&own) { return None; }
         for (p, s) in ribs { let t = self.floor.add_thing(ThingKind::Wonder, p.0, p.1, r); (t.n, t.face) = (2, (-across.1 * s).atan2(-across.0 * s)); }
-        // Looking away from its own bones.
+        // It has come loose, and looks back along its own bones at whoever walks up between them.
         let at = spot(head, 0.);
         let t = self.floor.add_thing(ThingKind::Wonder, at.0, at.1, r);
-        (t.n, t.face) = (1, (-along.1 * way as f32).atan2(-along.0 * way as f32));
+        (t.n, t.face) = (1, (along.1 * way as f32).atan2(along.0 * way as f32));
         self.vaults(r);
         Some((at, vec![]))
     }

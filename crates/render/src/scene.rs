@@ -150,8 +150,8 @@ impl Scene {
         // And in one that is open, whatever lies on top.
         for c in &w.hoard {
             let t = &w.floor.things[c.thing];
-            if t.gone || !(t.on || w.prop(c.thing).is_some()) || !s.cam.sees([t.x, t.y, 0.6], 1.6) { continue; }
-            if let Some(f) = c.holds.iter().find_map(|h| put_by(s, *h)) { out.put(still(f, [t.x, t.y, foot(t, s.level) + 0.2], t.face + std::f32::consts::PI)); }
+            if t.gone || !t.on || !s.cam.sees([t.x, t.y, 0.6], 1.6) { continue; }
+            if let Some(f) = c.holds.iter().find_map(|h| put_by(s, *h)) { out.put(still(f, [t.x, t.y, foot(t, s.level) + 0.12], t.face + std::f32::consts::PI)); }
         }
         for l in &w.building.leaves {
             let d = &w.floor.doors[l.door];
