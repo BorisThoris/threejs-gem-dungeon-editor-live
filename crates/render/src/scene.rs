@@ -279,7 +279,13 @@ impl Scene {
         }
         self.lit = lit;
         // Where the sun is drawn together it is brighter than day.
-        for b in &w.gathered.beams { self.glow(s, [b.to.0, b.to.1, b.to.2 + 0.22], 1.1, [11. * b.much, 9.6 * b.much, 6. * b.much], 0.2); }
+        // A light so near to what it falls on is dimmed, or lamps would burn holes in walls: so the spot itself is drawn too.
+        for b in &w.gathered.beams {
+            let (x, y, z) = (b.to.0, b.to.1, b.to.2);
+            self.glow(s, [x, y, z + 0.22], 1.1, [11. * b.much, 9.6 * b.much, 6. * b.much], 0.2);
+            if b.down { self.marks.push(ground(9, x, y, z + 0.03, 0.24, [0.09, 0.13, 1., 0.], [255, 244, 206], 2.6, (0.35 + b.much).min(1.))); }
+            self.marks.push(mark(6, [x, y, z + 0.08], [0.45, 0.45], [0.45, 0.45, 0., 0.], [255, 226, 160], 1.8, b.much.min(1.), 0));
+        }
         if let Some((x, y, h, _)) = w.star_at() { self.glow(s, [x, y, h + s.level.ground_at(x, y)], 14., [3., 2.2, 1.4], 0.6); }
         let k = w.player.blade_heat(w.time);
         if k > 0.1 && w.player.blade_lit_until <= w.time { self.on_hands([0.2, 0.7, 0.4], [0.3 * k, 0.08 * k, 0.02 * k]); }

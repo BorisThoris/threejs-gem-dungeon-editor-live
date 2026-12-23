@@ -78,7 +78,7 @@ fn show(w: &mut World, l: &mut Learnt, s: Stuff, t: Trait) {
                 // What is in a wall is hewn out of it, and what grows on a bush is cut: whatever stands there with this in it.
                 _ if s.row().flow.is_none() && s.row().grows.is_none() => {
                     let has = |kind: ThingKind, n: i32| { let o = map::Thing { kind, n, face: -1.6, ..w.floor.things[0].clone() }; props::stance(&o).is_some_and(|f| gem_matter::plan(f.0).slots.iter().any(|p| p.stuff == s)) };
-                    let (kind, n) = [(ThingKind::Ore, 0), (ThingKind::Ore, 1), (ThingKind::Ore, 2), (ThingKind::Bush, 0), (ThingKind::Lodestone, 0)].into_iter().find(|o| has(o.0, o.1)).unwrap_or_else(|| panic!("nothing stands there with {s:?} in it"));
+                    let (kind, n) = [(ThingKind::Ore, 0), (ThingKind::Ore, 1), (ThingKind::Ore, 2), (ThingKind::Ore, 3), (ThingKind::Bush, 0), (ThingKind::Lodestone, 0)].into_iter().find(|o| has(o.0, o.1)).unwrap_or_else(|| panic!("nothing stands there with {s:?} in it"));
                     let i = w.floor.add_thing(kind, 9.5, 6.5, 0).id;
                     (w.floor.things[i].n, w.player.x, w.player.y) = (n, 9.5, 6.5 + far);
                     for k in 0..40 { if l.knows(s, t) { break; } (w.player.ready_at, w.player.charges) = (0., 9); play(w, l, 0.7, Input { attack: true, pitch: 0.1 - (k % 20) as f32 * 0.04, ..still }); }
