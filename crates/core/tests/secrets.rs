@@ -334,7 +334,7 @@ fn rooms_tell_the_truth_however_late_somebody_comes() {
                 }
                 Tale::Eaten => {
                     let m = w.mobs.iter().find(|m| Some(m.id) == s.who).unwrap();
-                    assert!(m.clad && (0.2..0.9).contains(&m.armour()), "{} {at}", m.armour());
+                    assert!(m.clad && (0.2..0.9).contains(&m.armour()), "{} {:?} holds {} off by {} {at}", m.armour(), m.mode, m.body.left, (m.x - s.at.0).hypot(m.y - s.at.1));
                     assert!(w.pools.cells.iter().any(|c| bank::MEETINGS.iter().any(|r| r.0 == c.stuff && r.1 == Stuff::Iron)), "{at}");
                 }
                 Tale::Dug => {
