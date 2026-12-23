@@ -14,7 +14,7 @@ const CLEAN: f32 = 0.006;
 /// no more than so much. Tiles from the eye where the first ends and the second begins.
 const HIDES_NEAR: f32 = 0.5;
 const HIDES_FAR: f32 = 0.92;
-const STEPS: vec2f = vec2f(3.0, 7.0);
+const STEPS: vec2f = vec2f(4.0, 11.0);
 
 /// What there is at a point: how much it takes on a tile's length, and its colour.
 struct Air { rgb: vec3f, thick: f32 }
