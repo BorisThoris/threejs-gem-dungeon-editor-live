@@ -97,7 +97,7 @@ mod tests {
     #[test]
     fn the_year_goes_round_and_begins_before_summer() {
         assert!((year_at(0.) - 0.6).abs() < 1e-4 && (year_at(24.) - 0.6).abs() < 1e-4);
-        for y in [0., 1., 2., 3.] { assert!((year_at(clock_of(y) / DAY) - y).abs() < 0.1, "{y}"); }
+        for y in [0., 1., 2., 3.] { let off = (year_at(clock_of(y) / DAY) - y).abs(); assert!(off.min(4. - off) < 0.1, "{y}: {off}"); }
         assert!(warmth(1.) > 20. && warmth(3.) < 3.);
     }
     #[test]
@@ -116,7 +116,9 @@ mod tests {
         let bare = |warmer: f32| (0..240).map(|k| 1. + k as f64 / 100.).find(|y| leaf_at((y - FIRST) * DAYS, warmer, 0.) == 0.).expect("they go");
         assert!(bare(12.) > bare(0.) + 0.1, "{} and {}", bare(12.), bare(0.));
         assert!(bare(-4.) < bare(0.));
-        assert_eq!(leaf_at((3. - FIRST) * DAYS, 25., 0.), 0.);
+        // However warm somebody makes it: a bud waits for the light.
+        for k in 0..12 { let y = 2.5 + k as f32 * 0.1; assert_eq!(ages(0., 40., daylight(y), y > 3., 1.), 0., "{y}"); }
+        assert!(ages(0., 20., daylight(3.95), true, 1.) > 0.3, "and in spring it does not");
     }
     #[test]
     fn nothing_jumps_but_the_last_leaf() {

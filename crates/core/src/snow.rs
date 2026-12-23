@@ -74,7 +74,7 @@ fn after(f: Flakes, warm: f32, falls: f32, rains: f32, lee: f32, secs: f32, dice
     if warm < 0. && wet > 0. {
         let sets = (-warm * SETS * secs).min(wet);
         wet -= sets;
-        if deep > 0. { packed += ((GLAZE + 55.) - packed).max(0.) * (sets / 160.).min(1.); }
+        if deep > 0. { packed += ((GLAZE + 55.) - packed).max(0.) * (sets / HARD).min(1.); }
     } else { wet -= 255. * secs / DRINKS; }
     if deep < 0.5 { packed = 0.; }
     Flakes { deep: whole(deep, dice), wet: whole(wet, dice), packed: whole(packed, dice) }

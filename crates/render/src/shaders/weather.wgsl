@@ -98,7 +98,7 @@ fn lies(rgb: vec3f, p: vec3f, up: f32) -> Lies {
         let ice = to_linear(textureLoad(ground, vec2i(ICE * 3, i32(CELLS) * MAP), 0).rgb);
         let glaze = smoothstep(0.7, 0.95, s.z);
         // Loose, it is ice full of air, and throws nearly everything back. Water and feet drive the air out.
-        var c = mix(vec3f(0.80, 0.84, 0.90), mix(ice, vec3f(0.55, 0.60, 0.66), 0.5), clamp(0.35 * s.y + 0.25 * s.z + 0.45 * glaze, 0.0, 1.0));
+        var c = mix(vec3f(0.60, 0.65, 0.73), mix(ice, vec3f(0.42, 0.47, 0.54), 0.5), clamp(0.35 * s.y + 0.25 * s.z + 0.45 * glaze, 0.0, 1.0));
         // Thin, the ground shows through.
         c = mix(o.rgb * 0.8 + c * 0.35, c, smoothstep(0.07, 0.2, floor(deep * 24.0) / 24.0));
         o.rgb = c * (0.9 + 0.12 * noise(q * 0.2) - 0.1 * s.z * step(0.7, hash(q + 5.0)));

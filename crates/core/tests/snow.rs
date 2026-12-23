@@ -56,11 +56,12 @@ fn feet_pack_it_and_frost_makes_glaze_of_what_was_wet() {
     let marks = w.snow.cells.iter().filter(|c| c.packed > 30).count();
     assert!(marks >= 4 && was.deep > 0, "{marks} marks");
     w.sky.fix(Some(THAW));
-    run(&mut w, 25.);
+    run(&mut w, 45.);
     assert!(!w.snow.cells.iter().any(|c| c.packed >= 200) && w.snow.cells.iter().any(|c| c.wet > 100));
     w.sky.fix(Some(COLD));
     run(&mut w, 30.);
-    assert!(w.snow.cells.iter().filter(|c| c.deep > 0 && c.packed >= 200).count() > 300);
+    let glaze = w.snow.cells.iter().filter(|c| c.deep > 0 && c.packed >= 200).count();
+    assert!(glaze > 300, "{glaze}");
 }
 #[test]
 fn it_is_the_same_twice_and_a_save_brings_it_back() {

@@ -1022,6 +1022,8 @@ pub mod snow {
     /// What a unit of it gives in water, and seconds until the ground has drunk what it stood full of.
     pub const GIVES: f32 = 5.;
     pub const DRINKS: f32 = 110.;
+    /// So much water, set, leaves little of it loose.
+    pub const HARD: f32 = 80.;
     /// Water that a degree of frost sets in a second, and how packed that leaves it: harder than feet can.
     pub const SETS: f32 = 1.6;
     pub const GLAZE: f32 = 200.;
