@@ -50,6 +50,14 @@ fn it_dries_from_where_it_is_wet_and_then_nothing_is_kept() {
     assert!(!body(&w).damped(), "{:?}", body(&w).dampness());
 }
 #[test]
+fn a_piece_of_a_wet_thing_is_wet() {
+    let mut w = room(ThingKind::Statue);
+    does(&mut w, &[Deed::Soak(Stuff::Water), Deed::Freeze]);
+    for _ in 0..12 { w.step(&Input { aim: Some(0.), attack: true, ..Default::default() }); go(&mut w, 0.6); }
+    let damp = w.lost.iter().filter(|l| l.shard.is_some()).map(|l| l.body.damped()).collect::<Vec<_>>();
+    assert!(!damp.is_empty() && damp.iter().all(|d| *d), "{damp:?}");
+}
+#[test]
 fn what_nobody_touched_keeps_nothing() {
     let mut w = room(ThingKind::Crate);
     w.lab_guard(6.5, 10.5, true);

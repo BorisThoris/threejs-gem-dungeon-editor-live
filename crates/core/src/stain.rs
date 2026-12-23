@@ -45,6 +45,7 @@ impl Body {
     }
     /// A place here has been filled out of the same place of another body: with it comes what was on it.
     pub(crate) fn inherits(&mut self, of: &Body, i: usize) {
+        self.stays_damp(of);
         let Some(Mark { stain, own: Some(own) }) = of.stains.marks.get(i).copied() else { return };
         self.skin[i].rgb = own;
         self.stain_with(i, stain);

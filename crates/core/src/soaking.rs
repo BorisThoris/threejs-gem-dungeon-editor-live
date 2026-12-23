@@ -69,6 +69,8 @@ impl Body {
         }
         a.map(|v| v / n)
     }
+    /// It is a piece of that one, and as damp.
+    pub(crate) fn stays_damp(&mut self, of: &Body) { if of.damped() && !self.damped() { self.damps = of.damps.clone(); } }
     /// Changes how damp its patches are: `by` is given where the middle of each is on its part, its stuff, and what it was. It is
     /// kept from then on, until all of it is at rest again. Which places froze just now.
     pub(crate) fn dampen(&mut self, f: Figure, by: impl Fn(usize, Stuff, Damp) -> Damp) -> Vec<usize> {
