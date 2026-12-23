@@ -84,5 +84,5 @@ fn belt(w: &World, chased: Option<(f32, &Mob)>) -> Option<usize> {
             Item::Rattle => w.alarm < 1. && warden.is_some_and(|c| c.0 > 5.),
             Item::Mire | Item::Gloom => false,
         }
-    })
+    }).map(|k| p.place(k))
 }
