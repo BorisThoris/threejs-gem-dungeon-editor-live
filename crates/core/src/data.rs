@@ -122,7 +122,7 @@ impl Relic {
         &T[self as usize]
     }
 }
-/// Two relics make a pair, and a pair does a third thing nobody can buy.
+// Two relics make a pair, and a pair does a third thing nobody can buy.
 ids!(Pair { ColdIron, FullCount, BooksBalance });
 impl Pair {
     pub fn of(self) -> [Relic; 2] { match self { Pair::ColdIron => [Relic::Glove, Relic::Flint], Pair::FullCount => [Relic::Chit, Relic::Hook], Pair::BooksBalance => [Relic::Cant, Relic::Cut] } }

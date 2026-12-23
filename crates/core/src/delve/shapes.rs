@@ -205,7 +205,7 @@ fn stores(rng: &mut Rng) -> Grid {
             x += run + rng.int(1, 2);
         }
     }
-    for (k, c) in [b'$', b'Z', b'c', b'R'].into_iter().enumerate() {
+    for (k, c) in b"$ZcR".iter().copied().enumerate() {
         let at = pockets.get(k).copied().unwrap_or((rng.int(2, w - 3), h - 3));
         if g.at(at.0, at.1) == b'.' { g.put(at.0, at.1, c); }
     }

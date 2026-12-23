@@ -1,7 +1,7 @@
 //! Creatures that are only rows: that each of them can be beaten by what it is made of, and does what its anatomy says.
 
 use gem_core::beings::nature;
-use gem_core::map::{Floor, MobKind, RoomKind, SOLID, ThingKind};
+use gem_core::map::{Floor, MobKind, Options, RoomKind, SOLID, ThingKind};
 use gem_core::*;
 use gem_matter::bank::ALIGHT;
 use gem_matter::{Stuff, Zone, anatomy};
@@ -319,7 +319,7 @@ fn each_of_them_comes_and_strikes_and_can_be_seen_to() {
 fn they_are_few_and_never_in_the_way() {
     let mut n = [0usize; 4];
     for seed in 0..60 { for depth in 1..=3 {
-        let f = Floor::generate(seed * 7919, depth);
+        let f = Floor::generate(seed * 7919, depth, Options::default());
         let w = World::lab_on(f);
         let mine: Vec<&Mob> = w.mobs.iter().filter(|m| beings::made(m.kind)).collect();
         for m in &mine {
@@ -347,7 +347,7 @@ fn they_are_few_and_never_in_the_way() {
 fn the_run_goes_on_as_if_they_had_not_been_drawn() {
     let mut found = 0;
     for seed in 0..40 {
-        let f = Floor::generate(seed * 7919, 2);
+        let f = Floor::generate(seed * 7919, 2, Options::default());
         let mut w = World::lab_on(f.clone());
         if !w.mobs.iter().any(|m| beings::made(m.kind)) { continue; }
         found += 1;

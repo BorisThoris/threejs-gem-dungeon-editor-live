@@ -10,7 +10,7 @@ fn wait(w: &mut World, s: f32) { for _ in 0..(s * 60.) as u32 { w.player.lives =
 fn cells(w: &World, s: Stuff) -> usize { w.growth.cells.iter().filter(|c| c.stuff == s).count() }
 fn thick(w: &World) -> f32 { w.growth.cells.iter().map(|c| c.deep).sum() }
 fn saw(w: &World, e: Ev) -> bool { w.events.iter().any(|x| x.kind == e) }
-fn floors() -> impl Iterator<Item = World> { (0..60u32).flat_map(|s| (1..=3).map(move |d| World::lab_on(Floor::generate(s.wrapping_mul(0x9e37_79b1), d)))) }
+fn floors() -> impl Iterator<Item = World> { (0..60u32).flat_map(|s| (1..=3).map(move |d| World::lab_on(Floor::generate(s.wrapping_mul(0x9e37_79b1), d, Options::default())))) }
 
 #[test]
 fn it_goes_where_it_is_fed_and_no_further() {

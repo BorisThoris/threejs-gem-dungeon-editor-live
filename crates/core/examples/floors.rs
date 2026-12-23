@@ -45,7 +45,7 @@ fn main() {
     let (dir, from, many) = (&a[1], a[2].parse::<u32>().unwrap(), a[3].parse::<u32>().unwrap());
     let depths = a.get(4).map_or(vec![1, 2, 3], |d| vec![d.parse().unwrap()]);
     for seed in from..from + many { for &depth in &depths {
-        let f = Floor::generate(seed, depth);
+        let f = Floor::generate(seed, depth, Options::default());
         let light = lit(&f);
         let mut p = Page { w: f.w * S, h: f.h * S, px: vec![0; (f.w * f.h * S * S * 3) as usize] };
         for y in 0..f.h { for x in 0..f.w {
@@ -62,7 +62,7 @@ fn main() {
             p.rect(x * S, y * S, S, S, c);
         } }
         for d in &f.doors {
-            let c = match d.kind { DoorKind::Door => [170, 110, 50], DoorKind::Vault => [230, 200, 60], DoorKind::Crack => [220, 60, 220] };
+            let c = match d.kind { DoorKind::Door => [170, 110, 50], DoorKind::Vault => [230, 200, 60], DoorKind::Crack => [220, 60, 220], DoorKind::Arch => continue };
             if d.across { p.rect(d.x * S + 2, d.y * S, 4, S * 2, c) } else { p.rect(d.x * S, d.y * S + 2, S * 2, 4, c) }
         }
         for t in &f.things {

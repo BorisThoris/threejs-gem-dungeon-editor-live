@@ -2,7 +2,8 @@
 //! are read from.
 
 use bytemuck::{Pod, Zeroable};
-use gem_core::map::{Biome, DOOR_H, DoorKind, Floor, ROUND, ThingKind, Tile};
+use gem_core::land::{SKY, Soil};
+use gem_core::map::{DOOR_H, DoorKind, Floor, ROUND, ThingKind, Tile};
 
 /// One rectangle for `level.wgsl`. `pos[3]` is the height of the ground its wall stands on.
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -24,7 +25,7 @@ pub const CEILINGS: u8 = 6;
 #[derive(Default)]
 pub struct Level {
     key: (u32, u32, i32, usize), pub slabs: Vec<Slab>,
-    /// r: solid, g: height of round furniture / 8, b: height of the opening overhead / 8, a: (the ground + 2) / 8, rounded up,
+    /// r: solid, or up to 115 how thick smoke hangs there, g: height of round furniture / 8, b: height of the opening overhead / 8, a: (the ground + 2) / 8, rounded up,
     /// since sunken floors go below 0.
     pub texels: Vec<[u8; 4]>,
     pub biomes: Vec<u8>, pub ground: Vec<f32>, pub w: i32, pub h: i32,
@@ -48,7 +49,7 @@ impl Level {
     }
     /// Rebuilds when the floor under us is another one (first), or a wall has come down (second).
     pub fn build(&mut self, f: &Floor) -> (bool, bool) {
-        let key = (f.seed, f.depth, f.w * 1000 + f.h, f.opened.len());
+        let key = (f.seed, f.depth, f.w * 1000 + f.h, f.opened.len() + 1000 * f.things.iter().filter(|t| gem_core::shards::pier(f, t).is_some()).count());
         if key == self.key { return (false, false); }
         let new = (key.0, key.1, key.2) != (self.key.0, self.key.1, self.key.2);
         self.key = key;
@@ -57,15 +58,11 @@ impl Level {
         self.texels.clear();
         self.texels.resize(MAP * MAP, [255, 0, 0, 0]);
         self.ground.clone_from(&f.ground);
-        // Passages belong to whichever room is nearest.
         self.biomes.clear();
-        self.biomes.extend((0..f.tiles.len()).map(|i| {
-            let (x, y) = (i as i32 % f.w, i as i32 / f.w);
-            if f.room_at[i] >= 0 { return f.rooms[f.room_at[i] as usize].biome as u8; }
-            f.rooms.iter().min_by_key(|r| { let (dx, dy) = ((r.x - x).max(x - r.x - r.w + 1).max(0), (r.y - y).max(y - r.y - r.h + 1).max(0)); dx * dx + dy * dy }).map_or(Biome::Stone, |r| r.biome) as u8
-        }));
+        self.biomes.extend((0..f.tiles.len()).map(|i| f.built_at(i) as u8));
 
         self.slabs.clear();
+        if f.is_land() { self.build_land(f); return (new, true); }
         let id = |x: i32, y: i32| (y * f.w + x) as usize;
         // Where the ground, or the water, can be seen to be.
         let ground = |x: i32, y: i32| f.ground[id(x, y)] - if f.tiles[id(x, y)] == Tile::Water { SUNK } else { 0. };
@@ -96,7 +93,78 @@ impl Level {
                 }
             }
         } }
+        // What the roof stands on its pillars with.
+        for t in &f.things { if let Some((from, to)) = gem_core::shards::pier(f, t) {
+            const HALF: f32 = 0.25;
+            let (g, biome) = (f.ground_at(t.x, t.y), self.biomes[f.idx(t.x, t.y)]);
+            for (k, (dx, dy)) in [(HALF, -HALF), (-HALF, HALF), (-HALF, -HALF), (-HALF, -HALF)].into_iter().enumerate() {
+                self.slabs.push(Slab { pos: [t.x + dx, t.y + dy, g + from, g], size: [HALF * 2., to - from], meta: [WALL + k as u8, biome, 4, 0] });
+            }
+        } }
         (new, true)
+    }
+
+    /// A land with a sky. Every tile is a pile of what is solid and what is air, and wherever the air of one stands beside the
+    /// solid of the next there is a face to see: so roofs have an outside, and hills a top.
+    fn build_land(&mut self, f: &Floor) {
+        let id = |x: i32, y: i32| (y * f.w + x) as usize;
+        let on = |x: i32, y: i32| x >= 0 && y >= 0 && x < f.w && y < f.h;
+        let sea = |x: i32, y: i32| !on(x, y) || f.tiles[id(x, y)] == Tile::Void;
+        let foot = |i: usize| f.ground[i] - if f.tiles[i] == Tile::Water { SUNK } else { 0. };
+        // The air over a tile, from where to where; under a roof there is some below it too.
+        let air = |x: i32, y: i32| -> [(f32, f32); 2] {
+            if sea(x, y) { return [(gem_core::land::SEA - 1., SKY), (0., 0.)]; }
+            let i = id(x, y);
+            if solid(f, x, y) { [(f.ceil[i], SKY), (0., 0.)] } else if f.ceil[i] < SKY { [(foot(i), f.ceil[i]), (f.over[i], SKY)] } else { [(foot(i), SKY), (0., 0.)] }
+        };
+        let soil = |x: i32, y: i32| if sea(x, y) { Soil::Shore } else { f.soil[id(x, y)] };
+        const SIDES: [(i32, i32); 4] = [(-1, 0), (0, -1), (1, 0), (0, 1)];
+        const ROUND_US: [(i32, i32); 8] = [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)];
+        for y in 0..f.h { for x in 0..f.w {
+            if sea(x, y) { continue; }
+            let (i, fx, fy, biome) = (id(x, y), x as f32, y as f32, self.biomes[id(x, y)]);
+            // Which sorts of ground meet here, for their edges to run into each other: three bits for its own and each neighbour's.
+            let own = soil(x, y) as u8;
+            let near = [(-1, 0), (1, 0), (0, -1), (0, 1)].map(|(a, b)| match soil(x + a, y + b) { Soil::Built => own, s => s as u8 });
+            let (packed, spare) = if own == 0 { (biome, 0) } else { (near[0] | near[1] << 3 | (near[2] & 3) << 6, own | (near[2] >> 2) << 3 | near[3] << 4) };
+            let here = air(x, y);
+            for (k, (lo, hi)) in here.into_iter().enumerate().filter(|(_, a)| a.1 > a.0) {
+                // What stands well over this ground darkens its edge; a hillside is not a stair.
+                let over = |x: i32, y: i32, z: f32| !sea(x, y) && air(x, y).iter().all(|a| a.0 > z + 0.35 || a.1 < z + 0.3);
+                let low = ROUND_US.iter().enumerate().fold(0u8, |m, (k, d)| m | (over(x + d.0, y + d.1, lo) as u8) << k);
+                let wet = f.tiles[i] == Tile::Water;
+                // The lie of it, from the ground on both sides, for light to fall on.
+                let lean = |a: (i32, i32), b: (i32, i32)| {
+                    let at = |d: (i32, i32)| if sea(x + d.0, y + d.1) { lo - 0.1 } else { air(x + d.0, y + d.1)[0].0 };
+                    let (p, q) = (at(a) - lo, at(b) - lo);
+                    let keep = |v: f32| if v.abs() < 1.2 { v } else { 0. };
+                    (((keep(p) - keep(q)) * 0.5).clamp(-0.95, 0.95) * 63. + 64.).round()
+                };
+                let tilt = if own == 0 || wet { 64. * 128. + 64. } else { lean((-1, 0), (1, 0)) * 128. + lean((0, -1), (0, 1)) };
+                self.slabs.push(Slab { pos: [fx, fy, lo, tilt], size: [1., 1.], meta: [if wet && k == 0 { WATER } else { FLOOR }, if wet { 3 } else { packed }, if wet { ROUND_US.iter().enumerate().fold(0u8, |m, (k, d)| m | ((!sea(x + d.0, y + d.1) && f.tiles[id(x + d.0, y + d.1)] != Tile::Water) as u8) << k) } else { low }, spare | 128 * (own != 0 && !wet) as u8] });
+                if hi < SKY {
+                    let lower = ROUND_US.iter().enumerate().fold(0u8, |m, (k, d)| m | (solid(f, x + d.0, y + d.1) as u8) << k);
+                    self.slabs.push(Slab { pos: [fx, fy, hi, hi], size: [1., 1.], meta: [CEILING, if own == 0 { CEILINGS + biome } else { own | own << 3 | (own & 3) << 6 }, lower, if own == 0 { 0 } else { 128 | own | (own >> 2) << 3 | own << 4 }] });
+                }
+                for (s, (dx, dy)) in SIDES.into_iter().enumerate() {
+                    let (a, b) = (x + dx, y + dy);
+                    if sea(a, b) { continue; }
+                    let at = [fx + (dx > 0) as u8 as f32, fy + (dy > 0) as u8 as f32];
+                    // What is solid in the next tile: below its air, and between its two airs.
+                    let there = air(a, b);
+                    let roof = there[1].1 > there[1].0;
+                    let rock = soil(a, b) as u8;
+                    for (from, to, foot) in [(lo - 9., there[0].0, true), (there[0].1, there[1].0, false)].into_iter().take(1 + roof as usize) {
+                        let (from, to) = (from.max(lo), to.min(hi));
+                        if to <= from + 0.005 { continue; }
+                        let (sx, sy) = (dy.abs(), dx.abs());
+                        let turn = |x: i32, y: i32| over(x, y, lo) as u8;
+                        let ends = if to - from < 0.35 { 0 } else { turn(x - sx, y - sy) | turn(x + sx, y + sy) << 1 | (foot as u8) << 3 | ((hi < SKY) as u8) << 2 };
+                        self.slabs.push(Slab { pos: [at[0], at[1], from, if rock == 0 { f.ground[id(a, b)].max(lo.min(f.ground[i])) } else { lo }], size: [1., to - from], meta: [WALL + s as u8, if rock == 0 { self.biomes[id(a, b)] } else { rock | rock << 3 | (rock & 3) << 6 }, ends, if rock == 0 { 0 } else { 128 | rock | (rock >> 2) << 3 | rock << 4 }] });
+                    }
+                }
+            }
+        } }
     }
 
     /// Follows doors and furniture. Returns whether the texture has to be sent again.
@@ -109,9 +177,10 @@ impl Level {
         let eighth = |h: f32| (h / 8. * 255.).round().clamp(0., 255.) as u8;
         for y in 0..f.h.min(MAP as i32) { for x in 0..f.w.min(MAP as i32) {
             let i = (y * f.w + x) as usize;
-            self.texels[y as usize * MAP + x as usize] = if solid(f, x, y) { [255, 0, 0, 0] } else { [0, 0, eighth(f.ceil[i]), ((f.ground[i] + 2.) / 8. * 255.).ceil().clamp(0., 255.) as u8] };
+            self.texels[y as usize * MAP + x as usize] = if solid(f, x, y) { [255, 0, 0, if f.is_land() { ((f.ceil[i] + 2.) / 8. * 255.).ceil().clamp(0., 255.) as u8 } else { 0 }] }
+                else if f.is_land() && f.ceil[i] < SKY { [0, 0, eighth(f.ceil[i]).min(250), ((f.over[i] + 2.) / 8. * 255.).ceil().clamp(0., 255.) as u8] } else { [0, 0, eighth(f.ceil[i]), ((f.ground[i] + 2.) / 8. * 255.).ceil().clamp(0., 255.) as u8] };
         } }
-        for d in f.doors.iter().filter(|d| d.kind != DoorKind::Crack) {
+        for d in f.doors.iter().filter(|d| !matches!(d.kind, DoorKind::Crack | DoorKind::Arch)) {
             for (x, y) in d.tiles() { self.texels[y as usize * MAP + x as usize][2] = eighth(f.ground[(y * f.w + x) as usize] + d.open * DOOR_H); }
         }
         for t in f.things.iter().filter(|t| !t.gone) {

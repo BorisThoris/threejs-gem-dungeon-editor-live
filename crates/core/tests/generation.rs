@@ -5,6 +5,7 @@ use gem_core::rng::Rng;
 use gem_core::tuning::FLOORS;
 use std::time::Instant;
 
+fn options(seed: u32) -> Options { Options { tally: seed % 3 == 0, hoard: seed % 5 == 0 } }
 fn seed(n: u32) -> u32 { n.wrapping_mul(0x9e37_79b1) }
 
 #[test]
@@ -74,10 +75,10 @@ fn sweep(n: u32, depth: u32) -> String {
     let (mut s, mut times) = ([0f64; 18], vec![]);
     for k in 0..n {
         let t = Instant::now();
-        let f = floor(seed(k), depth);
+        let f = floor(seed(k), depth, options(seed(k)));
         let mut took = t.elapsed();
         // On a busy machine a slow one is usually somebody else's fault: ask again before believing it.
-        for _ in 0..4 { if took.as_millis() < 30 { break; } let t = Instant::now(); floor(seed(k), depth); took = took.min(t.elapsed()); }
+        for _ in 0..4 { if took.as_millis() < 30 { break; } let t = Instant::now(); floor(seed(k), depth, options(seed(k))); took = took.min(t.elapsed()); }
         times.push(took);
         let m = check(&f, seed(k));
         let solid = |t: &&Thing| t.solid;
@@ -102,7 +103,7 @@ fn twenty_thousand_seeds() { sweep_all(20_000); }
 fn why_candidates_fail() {
     let mut why: std::collections::BTreeMap<String, u32> = Default::default();
     for k in 0..600 { for d in 1..=FLOORS {
-        let e = match attempt(seed(k), d, 0) { None => "did not fit".into(), Some(f) => f.audit().err().unwrap_or("sound".into()) };
+        let e = match attempt(seed(k), d, options(k), 0) { None => "did not fit".into(), Some(f) => f.audit().err().unwrap_or("sound".into()) };
         *why.entry(format!("{d} {}", e.chars().filter(|c| c.is_alphabetic() || *c == ' ').collect::<String>())).or_default() += 1;
     } }
     for (e, n) in why { println!("{n:5} {e}"); }
@@ -113,7 +114,7 @@ fn the_same_seed_is_the_same_floor_everywhere() {
     // Worked out once and written down: a change here is a change to every seed anyone has ever shared.
     let mut h = 2166136261u32;
     for s in 0..6 { for d in 1..=FLOORS {
-        let f = floor(s, d);
+        let f = floor(s, d, Options::default());
         let mut eat = |v: u32| h = (h ^ v).wrapping_mul(16777619);
         for t in &f.tiles { eat(*t as u32); }
         for (g, c) in f.ground.iter().zip(&f.ceil) { eat((g * 4.) as i32 as u32); eat((c * 100.) as u32); }
@@ -121,5 +122,5 @@ fn the_same_seed_is_the_same_floor_everywhere() {
         for m in &f.spawns { eat(m.kind as u32); eat((m.x * 100.) as u32); eat((m.y * 100.) as u32); }
         for m in &f.made { eat(m.what as u32); eat(m.room as u32); eat(m.smith.map_or(0, |i| i as u32 + 1)); for l in &m.lies { eat(l.stuff as u32); eat((l.x * 100.) as u32); eat((l.y * 100.) as u32); eat((l.much * 100.) as u32); } }
     } }
-    assert_eq!(h, 0xa89d7e70, "{h:#010x}");
+    assert_eq!(h, 0x78481c0b, "{h:#010x}");
 }

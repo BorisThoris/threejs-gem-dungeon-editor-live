@@ -2,7 +2,8 @@
 //! on the other, so there are always two ways to go; every further branch is an ear that leaves the graph and comes
 //! back to it. Only a room that asks a price (vault, hoard, arena, secret) may be a dead end.
 
-use crate::map::{Biome, RoomKind};
+use crate::map::{Biome, Options, RoomKind};
+use crate::place::{House, Site, Wing};
 use crate::rng::Rng;
 
 /// Which side of the floor's central choice a room is on.
@@ -16,12 +17,14 @@ pub enum Lane { /// In, out, or where the rings meet.
 
 #[derive(Clone, Debug)]
 pub struct Node { pub cx: i32, pub cy: i32, pub kind: RoomKind, pub lane: Lane, pub dist: i32, /// 0 a rest .. 1 the worst of it.
-    pub heat: f32, pub biome: Biome, pub links: Vec<usize> }
+    pub heat: f32, pub biome: Biome, pub links: Vec<usize>,
+    /// What is meant by it; `Floor::plan` keeps this.
+    pub site: Site }
 #[derive(Clone, Copy, Debug)]
 pub struct Link { pub a: usize, pub b: usize, pub hidden: bool, /// Pleasant to have; dropped when no passage fits.
     pub spare: bool }
 
-pub struct Mission { pub nodes: Vec<Node>, pub links: Vec<Link>, pub exit: usize, cols: i32, rows: i32 }
+pub struct Mission { pub nodes: Vec<Node>, pub links: Vec<Link>, pub exit: usize, pub house: House, pub wings: Vec<Wing>, cols: i32, rows: i32 }
 
 const DIRS: [(i32, i32); 4] = [(1, 0), (0, 1), (-1, 0), (0, -1)];
 type Cell = (i32, i32);
@@ -37,9 +40,9 @@ pub fn distances(links: &[Vec<usize>], from: usize) -> Vec<i32> {
 }
 
 impl Mission {
-    pub fn draft(depth: u32, rng: &mut Rng) -> Option<Mission> {
+    pub fn draft(depth: u32, opts: Options, rng: &mut Rng) -> Option<Mission> {
         let (cols, rows) = match depth { 1 => (4, 4), 2 => (5, 4), _ => (5, 5) };
-        let mut m = Mission { nodes: vec![], links: vec![], exit: 0, cols, rows };
+        let mut m = Mission { nodes: vec![], links: vec![], exit: 0, house: House::Delve, wings: vec![], cols, rows };
         let plan = rng.int(0, 9);
         match plan {
             // Two ways: one ring, the stair across from the way in.
@@ -102,7 +105,7 @@ impl Mission {
         }
         m.measure();
         if m.nodes[exit].dist < 2 + depth.min(2) as i32 { return None; }
-        m.cast(depth, rng)?;
+        m.cast(depth, opts, rng)?;
         m.measure();
         m.settle(depth, rng);
         Some(m)
@@ -128,7 +131,7 @@ impl Mission {
         dirs.iter().map(|d| (self.nodes[n].cx + d.0, self.nodes[n].cy + d.1)).filter(|&c| self.free(c)).collect()
     }
     fn add(&mut self, c: Cell, lane: Lane) -> usize {
-        self.nodes.push(Node { cx: c.0, cy: c.1, kind: RoomKind::Normal, lane, dist: 0, heat: 0., biome: Biome::Stone, links: vec![] });
+        self.nodes.push(Node { cx: c.0, cy: c.1, kind: RoomKind::Normal, lane, dist: 0, heat: 0., biome: Biome::Stone, links: vec![], site: Site::default() });
         self.nodes.len() - 1
     }
     fn join(&mut self, a: usize, b: usize, spare: bool) {
@@ -174,7 +177,7 @@ impl Mission {
     }
 
     /// Gives every room its part. Traps, puzzles and rests go to rooms on a loop, so none of them can become a cage.
-    fn cast(&mut self, depth: u32, rng: &mut Rng) -> Option<()> {
+    fn cast(&mut self, depth: u32, opts: Options, rng: &mut Rng) -> Option<()> {
         use RoomKind::*;
         let exit = self.exit;
         /// The best plain room for a part, by a score of its own.
@@ -207,7 +210,7 @@ impl Mission {
         rng.shuffle(&mut hosts);
         hosts.sort_by_key(|&i| (self.nodes[i].links.len() > 2) as i32);
         let mut spurs = vec![Vault, Arena];
-        for p in [0.35 + depth as f32 * 0.15, 0.] { if rng.chance(p) { spurs.push(Treasure); } }
+        for p in if opts.tally { [0.95, 0.8] } else { [0.35 + depth as f32 * 0.15, 0.] } { if rng.chance(p) { spurs.push(Treasure); } }
         for kind in spurs {
             let near = if kind == Arena { 2 } else { 1 };
             let on_loop = |n: &Node, _: bool| if n.links.len() == 2 && n.dist > 1 { 1. } else { -9. };

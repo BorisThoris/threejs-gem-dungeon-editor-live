@@ -194,7 +194,7 @@ impl World {
     fn lay_suit(&mut self, figure: Figure, body: Body, at: (f32, f32), face: f32, t: f32) {
         let id = self.sim.next_id;
         self.sim.next_id += 1;
-        let mut l = crate::lost::Lost { id, figure, body, parts: vec![], at: V(at.0, at.1, 0.2), v: V::default(), spin: V::default(), rests: false, t, owner: u32::MAX, suit: Some(face) };
+        let mut l = crate::lost::Lost { id, figure, body, parts: vec![], at: V(at.0, at.1, 0.2), v: V::default(), spin: V::default(), rests: false, t, owner: u32::MAX, suit: Some(face), shard: None };
         slump(&mut l);
         self.lost.push(l);
     }
@@ -226,7 +226,7 @@ impl World {
         }
         self.events.push(Event { kind: Ev::Rearm, x, y, h: 1., n: 1., cells: n as u64, mob: None });
         self.noise(x, y, crate::tuning::noise::HIT, true);
-        self.say("It will turn a blow or two. Everything will hear you coming.");
+        self.say("It will turn a blow or two. Everything will hear you coming. What drops a key takes it off.");
     }
     /// Out of them again. They lie where they are put.
     pub(crate) fn lay_down(&mut self) {
