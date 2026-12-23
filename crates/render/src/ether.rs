@@ -66,7 +66,8 @@ pub struct Now<'a> {
     pub flame: Option<(f32, f32)>, pub ui: &'a UiFrame, /// Picture pixels to an interface pixel.
     pub ui_scale: f32, pub calm: bool, /// A machine that would rather move blocks of four.
     pub weak: bool, /// Where a charge is running through the wet.
-    pub struck: &'a [(f32, f32)], pub dt: f32,
+    pub struck: &'a [(f32, f32)], /// What came out of the walls just now.
+    pub broke: &'a [crate::broke::Bit], pub dt: f32,
 }
 
 // ------------------------------------------------------------------ motes
@@ -402,6 +403,8 @@ impl Ether {
             Ev::Clang => self.spray((14. + 66. * e.n) as usize, [e.x - cam.fwd[0] * 0.15, e.y - cam.fwd[1] * 0.15, g + e.h], 0.05, 1.8 + 2.6 * e.n, 1.1, Kind::Spark, &STEEL, 1., (0.4, 1.)),
             Ev::Disarm => self.spray(110, [e.x - cam.fwd[0] * 0.15, e.y - cam.fwd[1] * 0.15, g + e.h], 0.1, 4., 1.6, Kind::Spark, &STEEL, 1., (0.6, 1.4)),
             // Out of furniture: crumbs of its own colours, back towards whoever struck it.
+            // Of a wall, its own grains fly, and no others.
+            Ev::Chip if now.broke.iter().any(|b| (b.at[0] - e.x).hypot(b.at[1] - e.y) < 0.7) => {}
             Ev::Chip => if let Some(p) = Figure::ALL.get(e.n as usize).map(|f| gem_matter::plan(*f)).filter(|p| !p.slots.is_empty()) {
                 let n = (e.cells as usize / 5).clamp(12, 70);
                 for _ in 0..n {
@@ -434,10 +437,21 @@ impl Ether {
         }
     }
 
+    /// Grains out of a wall, away from it: every one, or evenly fewer when they are more than an eye can count.
+    fn fly(&mut self, bits: &[crate::broke::Bit]) {
+        const MOST: usize = 1500;
+        for i in 0..bits.len().min(MOST) {
+            let b = bits[if bits.len() > MOST { i * bits.len() / MOST } else { i }];
+            let (v, k, life) = (self.ball(1.1), self.span(0.5, 2.), self.span(2.5, 5.));
+            self.sow(Birth { at: [b.at[0] + b.out[0] * gem_matter::GRAIN, b.at[1] + b.out[1] * gem_matter::GRAIN, b.at[2]], v: [v[0] + b.out[0] * k, v[1] + b.out[1] * k, v[2].abs() * 0.8], rgb: b.rgb, kind: Kind::Crumb, heat: 0., life });
+        }
+    }
+
     // -------------------------------------------------------------- once a frame
     /// Everything that is not drawing. Call after the scene has been put together.
     pub fn frame(&mut self, gpu: &Gpu, targets: &Targets, now: &Now, events: &[Event]) {
         self.clock += now.dt;
+        self.fly(now.broke);
         // Long before a clock in 32 bits grows coarse.
         if self.clock > 9000. { self.clock = 0.; self.ball.at = -9.; self.world.clear(); self.glass.clear(); }
         if self.vats.as_ref().is_none_or(|v| v.size != targets.size) { self.vats = Some(self.vats(gpu, targets)); self.pour = None; }

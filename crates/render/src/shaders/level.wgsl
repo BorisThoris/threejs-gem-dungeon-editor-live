@@ -50,7 +50,8 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
     let water = kind == 6u;
     if (water) { at = at + vec3f(noise(at.xy * 2.0 + time * 0.4) - 0.5, noise(at.yx * 2.3 - time * 0.33) - 0.5, 0.0) * 0.2; }
     let flat_uv = vec2f(at.x, at.y) / 8.0;
-    let wall_uv = vec2f(dot(at, side) / 8.0, -(at.z - m.base) * PPU / f32(textureDimensions(wall_color).y));
+    // Laid walls go by the height of the world, as their blocks do; pictures stand on the ground before them.
+    let wall_uv = vec2f(dot(at, side), select(m.base, LOWEST, laid(layer)) - at.z) / 8.0;
     let size = select(vec2f(textureDimensions(flat_color)), vec2f(textureDimensions(wall_color)), wall);
     let uv = select(flat_uv, wall_uv, wall);
     // Derivatives of both, whatever the kind: they must not depend on a branch.
@@ -96,7 +97,7 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
     } else {
         // Damp climbs from the floor.
         if (!wild) { color *= mix(0.72, 1.0, smoothstep(0.0, 0.7, d)); }
-        let k = broken(m.at, out_, color, n);
+        let k = broken(m.at, out_, layer, uv, gx, gy, color, n);
         color = k.color; n = k.n; glow *= k.whole; gloss *= k.whole;
     }
     if (kind == 1u) { color *= 0.8; }
@@ -226,10 +227,15 @@ fn grown(at: vec2f, up: vec2f, lack: f32, under: vec3f, ao: f32) -> Lying {
     return o;
 }
 
+/// Which walls are laid grain by grain, how high the lowest course is, and which of its layers is so many grains in: `lay.rs` has the same.
+fn laid(layer: i32) -> bool { return layer != 2; }
+const LOWEST: f32 = -1.0;
+fn band_of(grains: f32) -> i32 { return select(select(select(0, 1, grains >= 1.0), 2, grains >= 6.0), 3, grains >= 18.0); }
+
 /// What has been done to the wall here. `marks.rs` writes it: a solid tile's red says how cracked it is, its blue which of
 /// the rows of holes beside the tile map is its own.
 struct Broken { color: vec3f, n: vec3f, whole: f32 }
-fn broken(at: vec3f, out_: vec3f, color: vec3f, n: vec3f) -> Broken {
+fn broken(at: vec3f, out_: vec3f, layer: i32, uv: vec2f, gx: vec2f, gy: vec2f, color: vec3f, n: vec3f) -> Broken {
     var o: Broken;
     o.color = color; o.n = n; o.whole = 1.0;
     let t = vec2i(floor(at.xy - out_.xy * 0.5));
@@ -253,9 +259,12 @@ fn broken(at: vec3f, out_: vec3f, color: vec3f, n: vec3f) -> Broken {
     let own = vec2i(MAP + (row % 24) * 16, i32(CELLS) * MAP + 1 + row / 24);
     let side = select(select(1, 3, out_.y < 0.0), select(0, 2, out_.x < 0.0), abs(out_.x) > 0.5);
     let along = p.x - select(f32(t.x), f32(t.y), abs(out_.x) > 0.5);
-    let rough = (noise(q * 0.45) - 0.5) * 0.7 + (hash(q) - 0.5) * 0.2;
+    var rough = (noise(q * 0.45) - 0.5) * 0.7 + (hash(q) - 0.5) * 0.2;
+    let own_ = laid(layer);
+    // Laid grain by grain, it breaks along the line that `lay::rough` has for it.
+    if (own_) { rough = textureSampleLevel(wall_aux, chunky, uv, layer, 0.0).b - 0.5; }
     // The deepest of the holes it is in.
-    var deep = -1.0; var off = vec2f(0.0);
+    var grains = 0.0; var deep = -1.0; var off = vec2f(0.0);
     for (var i = 0; i < 16; i++) {
         let c = textureLoad(ground, own + vec2i(i, 0), 0);
         if (c.b == 0.0) { break; }
@@ -263,11 +272,16 @@ fn broken(at: vec3f, out_: vec3f, color: vec3f, n: vec3f) -> Broken {
         let d = (vec2f(along, p.y) - vec2f(c.r, c.g * 8.0 - 1.0)) / (c.b * 0.5);
         let e = 1.0 - length(d) + rough * 0.6;
         if (e > deep) { deep = e; off = d; }
+        grains = max(grains, ceil(e * c.b * 0.5 * GRAINS));
     }
     if (deep > 0.0) {
         // Hollow: it leans to its middle on every side, and is darker the further in and the nearer under its upper lip.
         let dark = clamp(deep * 1.5 + max(off.y, 0.0) * 0.8 + 0.25, 0.0, 1.0);
-        o.color = color * mix(0.7, 0.09, floor(dark * 4.0 + 0.5) / 4.0) * (0.75 + 0.5 * hash(q + 5.0));
+        if (own_) {
+            // What lies there, so many grains in; and less light gets to it the further in that is.
+            let in_ = textureSampleGrad(wall_color, chunky, uv, layer + 6 * band_of(grains), gx, gy).rgb;
+            o.color = in_ * mix(1.0, 0.3, floor(clamp(grains / 12.0 + max(off.y, 0.0) * 0.35, 0.0, 1.0) * 4.0 + 0.5) / 4.0);
+        } else { o.color = color * mix(0.7, 0.09, floor(dark * 4.0 + 0.5) / 4.0) * (0.75 + 0.5 * hash(q + 5.0)); }
         o.n = normalize(out_ - (across * off.x + vec3f(0.0, 0.0, off.y)) * 0.9);
         o.whole = 0.0;
     } else if (deep > -0.2) { o.color = color * 1.35 + vec3f(0.006); o.whole = 0.4; }

@@ -108,25 +108,29 @@ fn image(d: &Device, q: &Queue, label: &str, w: u32, h: u32, format: TextureForm
     t
 }
 
-/// Surfaces cut out of the atlas into an array that repeats, with ever smaller copies for the distance.
-fn surface(d: &Device, q: &Queue, atlas: &Atlas, sprites: &[Sprite], size: (u32, u32), color: bool) -> TextureView {
+/// Surfaces cut out of the atlas.
+fn cut_out(atlas: &Atlas, s: Sprite, size: (u32, u32), color: bool) -> Vec<[u8; 4]> {
+    let page = if color { &atlas.color } else { &atlas.aux };
+    let r = atlas.rect(s, 0, 0, 0);
+    (0..size.0 * size.1).map(|i| {
+        let (x, y) = ((i % size.0) * r.w as u32 / size.0, (i / size.0) * r.h as u32 / size.1);
+        let k = (((r.y as u32 + y) * atlas.w + r.x as u32 + x) * 4) as usize;
+        std::array::from_fn(|c| page[k + c])
+    }).collect()
+}
+/// An array of surfaces that repeat, with ever smaller copies for the distance.
+fn surface(d: &Device, q: &Queue, layers: &[Vec<[u8; 4]>], size: (u32, u32), color: bool) -> TextureView {
     let levels = size.0.min(size.1).ilog2() - 2;
     let format = if color { TextureFormat::Rgba8UnormSrgb } else { TextureFormat::Rgba8Unorm };
     let t = d.create_texture(&TextureDescriptor {
-        label: Some("surfaces"), size: Extent3d { width: size.0, height: size.1, depth_or_array_layers: sprites.len() as u32 }, mip_level_count: levels, sample_count: 1, dimension: TextureDimension::D2, format,
+        label: Some("surfaces"), size: Extent3d { width: size.0, height: size.1, depth_or_array_layers: layers.len() as u32 }, mip_level_count: levels, sample_count: 1, dimension: TextureDimension::D2, format,
         usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST, view_formats: &[], texture_binding_view_dimension: Some(TextureViewDimension::D2Array),
     });
-    let page = if color { &atlas.color } else { &atlas.aux };
     // Averages are taken of light, not of its encoding.
     let (into, out) = if color { (2.2, 1. / 2.2) } else { (1., 1.) };
-    for (layer, s) in sprites.iter().enumerate() {
-        let r = atlas.rect(*s, 0, 0, 0);
+    for (layer, texels) in layers.iter().enumerate() {
         let (mut w, mut h) = size;
-        let mut px: Vec<[f32; 4]> = (0..w * h).map(|i| {
-            let (x, y) = ((i % w) * r.w as u32 / w, (i / w) * r.h as u32 / h);
-            let k = (((r.y as u32 + y) * atlas.w + r.x as u32 + x) * 4) as usize;
-            std::array::from_fn(|c| (page[k + c] as f32 / 255.).powf(into))
-        }).collect();
+        let mut px: Vec<[f32; 4]> = texels.iter().map(|t| t.map(|c| (c as f32 / 255.).powf(into))).collect();
         for level in 0..levels {
             let bytes: Vec<u8> = px.iter().flatten().map(|v| (v.powf(out) * 255.).round() as u8).collect();
             q.write_texture(TexelCopyTextureInfo { texture: &t, mip_level: level, origin: Origin3d { x: 0, y: 0, z: layer as u32 }, aspect: TextureAspect::All }, &bytes,
@@ -205,7 +209,11 @@ impl Gpu {
         let many = |first: Sprite, n: usize| (0..n).map(move |k| Sprite::ALL[first as usize + k]);
         let flats: Vec<Sprite> = many(Sprite::FloorTimber, 6).chain(many(Sprite::CeilTimber, 6)).collect();
         let walls: Vec<Sprite> = many(Sprite::WallTimber, 6).collect();
-        let surfaces = [surface(d, &queue, atlas, &flats, (256, 256), true), surface(d, &queue, atlas, &flats, (256, 256), false), surface(d, &queue, atlas, &walls, (256, 128), true), surface(d, &queue, atlas, &walls, (256, 128), false)];
+        const N: u32 = gem_matter::lay::ROUND as u32;
+        let flat = |color| surface(d, &queue, &crate::laid::flats(color, |k| cut_out(atlas, flats[k], (N, N), color)), (N, N), color);
+        // A wall that is not laid yet is its picture, twice over; and what is behind it is what is behind a laid one.
+        let wall = |color| surface(d, &queue, &crate::laid::layers(color, |look| { let half = cut_out(atlas, walls[look], (N, N / 2), color); [&half[..], &half[..]].concat() }), (N, N), color);
+        let surfaces = [flat(true), flat(false), wall(true), wall(false)];
         let globals = d.create_buffer(&BufferDescriptor { label: Some("globals"), size: size_of::<Globals>() as u64, usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST, mapped_at_creation: false });
         let blank = view(&image(d, &queue, "blank", 1, 1, TextureFormat::Rgba8Unorm, &[0; 4]));
         let pages = [view(&image(d, &queue, "atlas colour", atlas.w, atlas.h, TextureFormat::Rgba8UnormSrgb, &atlas.color)), view(&image(d, &queue, "atlas aux", atlas.w, atlas.h, TextureFormat::Rgba8Unorm, &atlas.aux))];

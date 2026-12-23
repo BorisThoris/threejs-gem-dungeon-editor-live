@@ -26,6 +26,7 @@ mod space;
 pub mod trial;
 pub mod vermin;
 mod holds;
+pub mod lay;
 pub mod works;
 
 pub use anatomy::{Can, able, anatomy, chills, has, wields};
