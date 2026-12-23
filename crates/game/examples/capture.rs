@@ -118,6 +118,7 @@ impl Reel {
 ///     at X Y | to X Y (look there) | pitch P | wait S | hit | draw (the pistol) | shoot | shove | hold (the guards stand still from here on) | free
 ///     gear DULL [plates] [crack] (0 to 1 of every edge gone, a suit on, the glass gone) | wield Sword|Spear|Axe|..
 ///     edge Bone|Stone|Gem|Oil|Bile|.. (bound to the blade in hand, or what it is wet with) | store Bone N (to bind) | power Set|Draw|Mend (worked; wait a moment after)
+///     walk X Y S (on foot, that way over the floor, for S seconds)
 ///     guard X Y [clad] | beast Warden X Y (any kind) | till Kneel (until one of them does that, for 20 s at most) | asleep (all of them) | rubble X Y | clear (nobody) | strip LegL,ArmR,.. | pour Water X Y | light X Y | wisp X Y (cold: what is wet under it freezes) | blade (fire on it) | pond X Y (standing water, three tiles across) | ether (no powder, a full purse)
 ///     known (every room is on the map) | door SEED Timber (on a real floor from here on, before a door of that biome) | bomb X Y | pillar X Y | cap X Y (full of spores) | weak SEED (on a real floor from here on, with nobody in it, before its first cracked wall)
 ///     roll NAME (films from here on) | rest (stops filming, for setting up; `roll` goes on with the same film)
@@ -146,6 +147,7 @@ fn lab(s: &mut Studio, dir: &str) {
             "wait" => secs = n(1),
             "hit" => (secs, input.attack) = (0.9, true),
             "shove" => (secs, input.shove) = (0.6, true),
+            "walk" => (secs, input.mx, input.my) = (n(3), n(1), n(2)),
             "draw" => { world.equip(gem_core::Weapon::Pistol); secs = 0.8; }
             "shoot" => (secs, input.attack) = (1.3, true),
             "hold" => held = true,
@@ -223,7 +225,7 @@ fn lab(s: &mut Studio, dir: &str) {
                 (world.player.x, world.player.y) = (from.0 + (to.0 - from.0) * u, from.1 + (to.1 - from.1) * u);
                 (s.game.view.yaw, s.game.view.pitch) = (view.yaw + turn * u, view.pitch + tilt * u);
             }
-            s.play(1. / 60., Press::default(), if k == 0 { std::mem::take(&mut input) } else { Input::default() });
+            s.play(1. / 60., Press::default(), { let on = Input { mx: input.mx, my: input.my, ..Input::default() }; std::mem::replace(&mut input, on) });
             if rolling { if let Some(r) = &mut reel { r.take(s); } }
             for a in &s.game.asks { if let gem_dungeon::game::Ask::Print(t) = a { println!("{t}"); if t.starts_with("lab1 ") { kept.clone_from(t); } } }
         }

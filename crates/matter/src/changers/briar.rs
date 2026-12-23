@@ -7,13 +7,13 @@ use crate::{Act, Stuff, Zone};
 use std::f32::consts::TAU;
 
 /// Grey-brown, and furrowed along the grain.
-const BARK: Mat = mt(WOOD, 0.1).of(Stuff::Wood).pat(|p| { let a = p.1.atan2(p.0); 0.7 * (a * 5. + 2. * (p.2 * 7.).sin()).sin() - 0.2 });
-const PALE: Mat = mt(WOOD, 1.5).of(Stuff::Wood);
+const BARK: Mat = mt(WOOD, -1.3).of(Stuff::Wood).pat(|p| { let a = p.1.atan2(p.0); 0.7 * (a * 5. + 2. * (p.2 * 7.).sin()).sin() - 0.2 });
+const PALE: Mat = mt(WOOD, 0.3).of(Stuff::Wood);
 const DEEP: Mat = mat(BLACK).of(Stuff::Wood);
 /// Live stems: green, and lighter at the thorns.
-const STEM: Mat = mt(MOSS, 0.5).of(Stuff::Creeper).pat(|p| 0.5 * (p.2 * 40.).sin());
-const LEAF: Mat = mt(MOSS, 0.9).of(Stuff::Creeper);
-const THORN: Mat = mt(BONE, 0.3).of(Stuff::Wood);
+const STEM: Mat = mt(MOSS, -1.1).of(Stuff::Creeper).pat(|p| 0.35 * (p.2 * 26.).sin());
+const LEAF: Mat = mt(MOSS, -0.6).of(Stuff::Creeper);
+const THORN: Mat = mt(BONE, -0.9).of(Stuff::Wood);
 /// What shines in it.
 const BUD: Mat = mat(RED).up(0.6).glow(1.).of(Stuff::Flesh);
 
@@ -64,7 +64,7 @@ pub fn build(m: &mut Model, act: Act, t: f32) {
             let at = |u: f32| { let b = a + 1.1 * u; v(b.cos() * (0.17 - 0.05 * u) - 0.02, b.sin() * (0.19 - 0.04 * u), 0.02 + 0.62 * u) };
             m.limb(BARK.up([0.2, -0.3, 0.][k]), at(0.), at(0.5), 0.135, 0.115).join_limb(0.03, BARK.up([0.4, -0.1, 0.2][k]), at(0.5), at(1.), 0.115, 0.095);
         }
-        m.on(Zone::Heart).put(BUD, Shape::Crystal(0.085, 0.15, 0.12, 5.), v(0.10, 0., 0.24)).put(DEEP, ball(0.10, 0.11, 0.18), v(0.0, 0., 0.24)).on(Zone::Torso);
+        m.on(Zone::Heart).put(BUD, Shape::Crystal(0.10, 0.17, 0.14, 5.), v(0.13, 0., 0.27)).put(DEEP, ball(0.11, 0.12, 0.20), v(0.01, 0., 0.27)).on(Zone::Torso);
         // Where the stems come out of it.
         m.put(BARK.up(0.2), ball(0.17, 0.27, 0.13), v(-0.03, 0., 0.62));
         for (i, y) in [(0, -1.), (1, 1.)] {
@@ -77,10 +77,10 @@ pub fn build(m: &mut Model, act: Act, t: f32) {
                 let round = y * turn * (1. - 0.12 * k as f32) + 0.10 * ((k * 2 + i) as f32).sin();
                 let way = v(round.cos() * a.cos(), round.sin() * a.cos(), a.sin());
                 let q = p + way * LONG;
-                let r = 0.074 - 0.008 * k as f32;
+                let r = 0.070 - 0.008 * k as f32;
                 m.limb(STEM.up(0.12 * k as f32), p, q, r, r - 0.008);
                 let across = way.cross(v(0.3 * y, 1., 0.2)).norm();
-                for (u, d) in [(0.35, 1.), (0.80, -1.)] { let at = p.lerp(q, u); m.join_limb(0., THORN, at + across * (d * r * 0.4), at + across * (d * (r + 0.085)) + way * 0.03, 0.022, 0.008); }
+                for (u, d) in [(0.35, 1.), (0.80, -1.)] { let at = p.lerp(q, u); m.join_limb(0., THORN, at + across * (d * r * 0.4), at + across * (d * (r + 0.13)) + way * 0.05, 0.020, 0.005); }
                 p = q;
             }
             m.on(Zone::Torso);
@@ -88,16 +88,22 @@ pub fn build(m: &mut Model, act: Act, t: f32) {
         // A crooked neck, and a burr on it that has a mouth of splinters and two places it might look out of.
         let head = v(0.17, 0.02, 0.62 + 0.36 * up);
         m.on(Zone::Head).limb(BARK, v(-0.04, 0.03, 0.62), v(0.03, 0.05, 0.62 + 0.24 * up), 0.085, 0.075).join_limb(0.03, BARK.up(0.1), v(0.03, 0.05, 0.62 + 0.24 * up), head, 0.075, 0.09);
-        m.within(head, yaw(0.18 * c * up).then(pitch(0.18 - 0.9 * lean + 0.5 * (1. - up))).then(roll(0.12)), |m| {
-            m.put(BARK.up(0.5), Shape::Rock(v(0.20, 0.17, 0.19), 5), v(0.02, 0., 0.04)).join(0.03, PALE.up(-0.5), ball(0.09, 0.15, 0.045), v(0.13, 0., 0.11))
-                .cut(DEEP, ball(0.07, 0.10, 0.035), v(0.19, 0., -0.06));
-            for y in [-0.075, 0.075] { m.cut(DEEP, orb(0.045), v(0.185, y, 0.045)).dot(v(0.165, y, 0.045), v(1., 0., 0.), 0xf2543c, 1.).wide(2); }
-            for y in [-0.05, 0.0, 0.055] { m.join_limb(0., THORN, v(0.17, y, -0.02), v(0.195, y, -0.085), 0.014, 0.005); }
-            // Antlers of dead twigs.
-            for (y, k) in [(-1., 1.), (1., 0.8)] {
-                let (a, b) = (v(-0.03, 0.09 * y, 0.17), v(-0.13, 0.21 * y, 0.17 + 0.20 * k));
-                m.limb(PALE.up(-0.9), a, b, 0.032, 0.022).join_limb(0., PALE.up(-0.6), b, b + v(-0.02, 0.13 * y, 0.13 * k), 0.022, 0.009).join_limb(0., PALE.up(-0.6), b, b + v(0.10, 0.01 * y, 0.14), 0.020, 0.008);
+        m.within(head, yaw(0.18 * c * up).then(pitch(0.22 - 0.9 * lean + 0.5 * (1. - up))).then(roll(0.16)), |m| {
+            // Snapped off, longer than it is wide, and hollow.
+            m.put(BARK.up(0.3), Shape::Rock(v(0.17, 0.15, 0.23), 5), v(0.01, 0., 0.06)).join(0.03, BARK.up(0.8), ball(0.08, 0.14, 0.04), v(0.12, 0.01, 0.15))
+                .cut(DEEP, Shape::Block(v(0.09, 0.085, 0.022), 0.01), v(0.16, 0.01, -0.055));
+            for y in [-0.055, 0., 0.06] { m.join_limb(0., THORN, v(0.145, y, -0.025), v(0.16, y, -0.085), 0.014, 0.005); }
+            // Three slits, and no two of them level.
+            for (y, z, w) in [(-0.075, 0.075, 0.05f32), (0.062, 0.035, 0.035), (0.085, 0.12, 0.022)] {
+                m.cut(DEEP, ball(0.05, w, 0.024), v(0.155, y, z)).dot(v(0.145, y, z), v(1., 0., 0.), 0xf2543c, 1.).wide(1);
+                if w > 0.03 { m.dot(v(0.145, y + 0.024, z), v(1., 0., 0.), 0xf2543c, 1.).wide(1); }
             }
+            // What is left standing where it broke, and one dead bough.
+            for (x, y, long, a, b) in [(0.05, -0.08, 0.20, 0.03, -0.05), (-0.04, -0.04, 0.34, -0.06, -0.02), (0.02, 0.05, 0.15, 0.03, 0.05), (-0.10, 0.06, 0.25, -0.09, 0.04), (0.09, 0.0, 0.11, 0.05, 0.)] {
+                m.join_limb(0.02, PALE.up(-0.6 + 0.8 * long), v(x, y, 0.20), v(x + a, y + b, 0.20 + long), 0.042, 0.008);
+            }
+            let (a, b) = (v(-0.05, 0.10, 0.14), v(-0.10, 0.31, 0.25));
+            m.join_limb(0.02, PALE.up(-0.9), a, b, 0.034, 0.022).join_limb(0., PALE.up(-0.7), b, b + v(-0.05, 0.07, 0.17), 0.022, 0.007).join_limb(0., PALE.up(-0.7), b, b + v(0.07, 0.15, 0.03), 0.018, 0.006);
         });
     });
 }

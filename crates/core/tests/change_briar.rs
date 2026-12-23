@@ -160,7 +160,7 @@ fn whatever_ends_its_growth_leaves_it_numb() {
         match by {
             "nothing" => wait(&mut w, 6.),
             "blade" => { w.equip(Weapon::Sword); wait(&mut w, 1.); for q in &ring { put(&mut w, *q); w.player.ready_at = 0.; for k in 0..40 { w.player.safe_until = f32::MAX; put(&mut w, *q); step(&mut w, Input { aim: Some((AT.1 - q.1).atan2(AT.0 - q.0) + 3.14), attack: k == 0, ..Default::default() }); } } }
-            "fire" => { w.lab_light(p.0, p.1); for _ in 0..10 { wait(&mut w, 3.); println!("  fire {} fires, {} cells, {} fuel, {:?}", w.fires.len(), briar(&w).grown(), w.growth.cells.len(), briar(&w).mode); } }
+            "fire" => { w.lab_light(p.0, p.1); wait(&mut w, 14.); }
             "bile" => { for q in &ring { for _ in 0..2 { w.lab_pour(Stuff::Bile, q.0, q.1); } } wait(&mut w, 8.); }
             "frost" => { for q in &ring { w.lab_wisp(q.0, q.1); } for _ in 0..60 * 6 { for (m, q) in w.mobs.iter_mut().filter(|m| m.kind == MobKind::Wisp).zip(&ring) { (m.x, m.y) = *q; } step(&mut w, Input::default()); } w.mobs.retain(|m| m.kind != MobKind::Wisp); }
             _ => unreachable!(),

@@ -42,7 +42,7 @@ pub fn nature(kind: MobKind) -> Option<&'static Nature> {
         MobKind::Gob => const { &Nature { hp: 2, speed: 3.6, slow: 0.9, reach: 0.9, flinch: 1.2, stride: 0.5, who: "half a slime", voice: Ev::Slosh, sleeps: false, splits: None, homes: &[], most: [0; 3] } },
         MobKind::Cinder => const { &Nature { hp: 6, speed: 2.4, slow: 1.3, reach: 1., flinch: 0.7, stride: 0.6, who: "a cinder", voice: Ev::Seethe, sleeps: false, splits: None, homes: &[Ember, Stone], most: [0, 1, 1] } },
         MobKind::Prism => const { &Nature { hp: 5, speed: 3., slow: 1.1, reach: 1.1, flinch: 0.8, stride: 0.55, who: "a prism", voice: Ev::Shiver, sleeps: false, splits: None, homes: &[Cistern, Stone, Bone], most: [0, 1, 1] } },
-        MobKind::Briar => const { &Nature { hp: 10, speed: 0., slow: 1.4, reach: 1.6, flinch: 0.4, stride: 0.6, who: "a briar", voice: Ev::Rustle, sleeps: false, splits: None, homes: &[Moss, Timber, Cistern], most: [1, 1, 1] } },
+        MobKind::Briar => const { &Nature { hp: 12, speed: 0., slow: 1.4, reach: 1.6, flinch: 0.4, stride: 0.6, who: "a briar", voice: Ev::Rustle, sleeps: false, splits: None, homes: &[Moss, Timber, Cistern], most: [1, 1, 1] } },
         MobKind::Mimic => const { &Nature { hp: 5, speed: 3.3, slow: 1., reach: 1., flinch: 0.9, stride: 0.5, who: "what was not a crate", voice: Ev::Clatter, sleeps: true, splits: None, homes: &[Timber, Stone, Bone, Ember], most: [1, 1, 1] } },
         _ => return None,
     })

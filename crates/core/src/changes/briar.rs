@@ -70,7 +70,7 @@ impl Mob {
     /// Whether it would feel somebody there.
     pub fn feels(&self, x: f32, y: f32) -> bool { self.rooted() && self.mode != Mode::Dead && has(&self.wits.turn.mat, (self.tx, self.ty), x, y) }
     /// Cells of growth that hang together with it.
-    pub fn grown(&self) -> u32 { count(&self.wits.turn.mat) }
+    pub fn grown(&self) -> u32 { if self.mode == Mode::Dead { 0 } else { count(&self.wits.turn.mat) } }
     /// How far off its stems strike somebody.
     pub fn reaches_to(&self) -> f32 { self.reaches(Move::Blow).near + 0.2 }
     /// Where a root of it is about to come up, and when.
