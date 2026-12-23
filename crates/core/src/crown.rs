@@ -170,6 +170,8 @@ impl World {
     // ------------------------------------------------------------ what it does
     /// It strikes on a beat, and the floor says first where.
     pub(crate) fn boss(&mut self) {
+        // Drawn at every step, boss or none: the rest of a run is dealt from the same stream.
+        let even = self.rng().chance(0.5);
         let Some(mut b) = self.boss.take() else { return };
         let mut mobs = std::mem::take(&mut self.mobs);
         if let Some(m) = mobs.iter_mut().find(|m| m.kind == MobKind::Crown && m.mode != Mode::Dead) {
@@ -180,7 +182,7 @@ impl World {
             self.crown_misses(&mut b, m);
             self.crown_blazes(m);
             self.crown_spills(&mut b.crown, m);
-            self.crown_acts(&mut b, m);
+            self.crown_acts(&mut b, m, even);
             m.wits.by = b.crown.by;
             (b.hp, b.max, b.x, b.y) = (m.hp, m.max_hp, m.x, m.y);
             // There is somebody standing there: walk round them.
@@ -244,7 +246,7 @@ impl World {
         }
     }
 
-    fn crown_acts(&mut self, b: &mut Boss, m: &mut Mob) {
+    fn crown_acts(&mut self, b: &mut Boss, m: &mut Mob, even: bool) {
         if m.mode == Mode::Stagger { if m.t > m.timer { m.set(Mode::Idle); } return; }
         if b.crown.running() { return self.crown_runs(b, m); }
         self.sim.beat_t += DT;
@@ -257,7 +259,7 @@ impl World {
             if m.mode == Mode::Idle { turns(m, 0.15); self.crown_goes_home(b, m); }
             let period = SLOWEST + (QUICKEST - SLOWEST) * b.crown.fed;
             let Some(at) = at.filter(|_| t > period - BOSS_WARNING) else { return };
-            self.crown_chooses(b, m, at);
+            self.crown_chooses(b, m, at, even);
             return;
         }
         // It holds on to whoever it is after for the first half, and then it is settled where it goes.
@@ -274,9 +276,9 @@ impl World {
         if ((self.player.x - m.x).hypot(self.player.y - m.y) > b.radius) == b.outer { self.hurt("the Crown Warden", m.x, m.y); }
     }
     /// Which blow comes next, against somebody at a place.
-    fn crown_chooses(&mut self, b: &mut Boss, m: &mut Mob, at: (f32, f32)) {
+    fn crown_chooses(&mut self, b: &mut Boss, m: &mut Mob, at: (f32, f32), even: bool) {
         let (d, armed) = ((at.0 - m.x).hypot(at.1 - m.y), m.can(Can::Claw) > 0.);
-        let (even, seldom) = { let r = self.rng(); (r.chance(0.5), r.chance(RAMS_NEAR)) };
+        let seldom = self.rng().chance(RAMS_NEAR);
         let far = if m.blind() { d > if armed { b.radius } else { RAM_FROM } } else if armed {
             // Never the same side three times running.
             let far = if self.sim.same_side >= 2 { !b.outer } else { even };
