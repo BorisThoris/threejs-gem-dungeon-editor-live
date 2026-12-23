@@ -314,12 +314,32 @@ fn a_broken_door_can_still_be_barred_and_grated() {
         (b.on, b.t) = (true, 0.01);
         w.step(&Input::default());
         assert!(w.floor.doors[i].broken, "seed {n}");
-        w.floor.doors[i].barred = true;
-        let b = w.floor.add_thing(ThingKind::Bomb, w.player.x, w.player.y, 0);
-        (b.on, b.t) = (true, 0.01);
-        w.step(&Input::default());
-        (w.player.x, w.player.y) = (x - 1.5, y - 0.4);
+        for grate in [false, true] {
+            w.lab_bar(i, !grate, if grate { 9. } else { 0. });
+            (w.player.x, w.player.y) = (x - 1.5, y - 0.4);
+            go(&mut w, &Input { mx: 1., aim: Some(0.), ..Default::default() }, 2.);
+            assert!(w.player.x < x, "seed {n}: through it, grate {grate}");
+        }
+        w.lab_bar(i, false, 0.);
         go(&mut w, &Input { mx: 1., aim: Some(0.), ..Default::default() }, 2.);
-        assert!(w.player.x < x, "seed {n}: through the planks");
+        assert!(w.player.x > x, "seed {n}: and with nothing in it, there is a way");
     }
+}
+
+#[test]
+fn a_door_with_a_hole_in_it_is_still_a_door() {
+    let mut w = World::lab_door(3, Biome::Timber);
+    let (i, aim, at) = (door_ahead(&w), Some(w.player.face), (w.player.x, w.player.y));
+    w.step(&Input { aim, attack: true, ..Default::default() });
+    go(&mut w, &Input { aim, ..Default::default() }, 0.8);
+    assert_eq!(w.building.leaves.len(), 1);
+    let c = w.floor.doors[i].center();
+    let opaque = |w: &World| w.floor.flags[w.floor.idx(c.0 - 0.1, c.1 - 0.1)] & OPAQUE != 0;
+    assert!(w.floor.doors[i].open == 0. && opaque(&w));
+    (w.player.x, w.player.y) = (at.0 + (c.0 - at.0) * 0.5, at.1 + (c.1 - at.1) * 0.5);
+    go(&mut w, &Input::default(), 1.5);
+    assert!(w.floor.doors[i].open == 1. && !opaque(&w), "it goes up for whoever comes");
+    (w.player.x, w.player.y) = w.floor.start;
+    go(&mut w, &Input::default(), 3.);
+    assert!(w.floor.doors[i].open == 0. && opaque(&w) && w.building.leaves.len() == 1, "and down again, hole and all");
 }

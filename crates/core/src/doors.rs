@@ -72,10 +72,10 @@ impl World {
         self.noise(x, y, DOOR_FALLS_HEARD, true);
     }
 
-    /// Something here would burn if it were lit: the door that fills this tile.
+    /// Something here would burn if it were lit: the door that fills this tile. One that is up is out of its reach.
     pub(crate) fn door_fuel(&self, x: f32, y: f32) -> f32 {
         let k = self.floor.door_at[self.floor.idx(x, y)];
-        if k >= 0 && { let d = &self.floor.doors[k as usize]; plain(d) && burns(figure(&self.floor, d)) } { DOOR_BURNS } else { 0. }
+        if k >= 0 && { let d = &self.floor.doors[k as usize]; plain(d) && d.open < 0.5 && burns(figure(&self.floor, d)) } { DOOR_BURNS } else { 0. }
     }
 
     /// Fire goes up a door from the sill, and when it has had enough of it the rest falls in.

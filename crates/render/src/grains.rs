@@ -130,6 +130,8 @@ impl Grains {
         let skin = if body.skin.is_empty() { u32::MAX } else { self.skin(id, f, body) };
         self.items.push(Item { f, parts: (from, self.parts.len() as u32), mid, r: plan(f).size.1.max(1.), skin, flash, glow, cut: 99., flags: if holes { HOLES } else { 0 } });
     }
+    /// The last of them is not seen above this height.
+    pub fn trim(&mut self, h: f32) { if let Some(i) = self.items.last_mut() { i.cut = h; } }
     /// Anything else that moves.
     pub fn put(&mut self, p: Pose) {
         let from = self.parts.len() as u32;
