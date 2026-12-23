@@ -1,6 +1,6 @@
 //! Turns the world into instances: which picture, where, how visible, and which lights burn. Reads, never decides.
 
-use crate::fx::{Fx, Mark, ground, mark};
+use crate::fx::{Fx, LIT, Mark, ground, mark};
 use crate::camera::{Camera, V3, dot};
 use crate::level::Level;
 use crate::pools::Pools;
@@ -14,7 +14,8 @@ use gem_core::nav::clear;
 use gem_core::props::{askew, stance, stand};
 use gem_core::doors::{figure, hang};
 use gem_core::{Ev, Event, Item, Light, LightKind, Mob, Mode, Relic, Weapon, World, tuning::{*, growth::CAP_SWELLS, building::{ROOF_R, ROOF_WARNS}}};
-use gem_matter::{Act, Figure, span};
+use gem_core::ether::Body;
+use gem_matter::{Act, Figure, bank::{ALIGHT, SHINES}, span};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -49,8 +50,7 @@ pub struct Scene {
     /// How clearly each vein can be made out, easing as the lamp goes up and down.
     keys: Vec<u64>, /// Seconds since each room was last in sight, and how often that was asked.
     unseen: Vec<f32>, asked: usize, /// Doors between the eye and each room.
-    deep: Vec<u8>, /// Ground that has burnt.
-    scorched: Vec<(i32, i32)>, /// What burning left of a barrel (false) or a crate (true).
+    deep: Vec<u8>, /// What burning left of a barrel (false) or a crate (true).
     stumps: Vec<(f32, f32, bool)>,
     offers: (u32, u32, usize, usize, [Option<Relic>; 3], Option<Weapon>),
     lights: Vec<Light>,
@@ -65,7 +65,7 @@ const LEAVES: u32 = 1 << 28;
 const IN_HAND: f32 = 0.085;
 
 impl Scene {
-    pub fn forget(&mut self) { self.scorched.clear(); self.unseen.clear(); self.stumps.clear(); }
+    pub fn forget(&mut self) { self.unseen.clear(); self.stumps.clear(); }
     /// Barrels and crates burn down to a stump. Smashing one leaves none, so only the event can tell.
     pub fn note(&mut self, events: &[Event]) {
         for e in events.iter().filter(|e| e.kind == Ev::Consumed) {
@@ -99,7 +99,7 @@ impl Scene {
             self.caster(s.cam.eye[0], s.cam.eye[1], 0.25, g + 1.6);
             self.creatures(s, w, fx, m);
             self.broken(s, w, m);
-            self.scorches(s, w, atlas);
+            self.prints(s, w);
             m.free(&w.grains, s.alpha, s.cam.eye, s.cam.fwd, |x, y| s.level.ground_at(x, y));
         }
         self.furniture(s, atlas, fx, m);
@@ -107,7 +107,7 @@ impl Scene {
         self.doors(s, atlas, m);
         for b in &fx.bolts { m.put(Pose { glow: 0.2, ..still(Figure::DartBolt, [b.x, b.y, b.h], b.dir) }); }
         self.burning(s, fx);
-        if let Some(w) = s.world { self.warnings(s, w, m); }
+        if let Some(w) = s.world { self.heated(s, w); self.warnings(s, w, m); }
     }
 
     fn creatures(&mut self, s: &Shot, w: &World, fx: &mut Fx, out: &mut Grains) {
@@ -167,7 +167,9 @@ impl Scene {
             }
         } else if m.kind == Sentry {
             out.put(Pose { glow: if m.mode == Mode::Idle { 0. } else { 0.1 }, ..still(Figure::Sentry, [x, y, g], m.v) });
-        } else if m.body.skin.is_empty() || m.body.left > 0 { out.body(m.id, m.figure(), &m.body, g, flash, warn, |parts, spare| m.stand(s.alpha, parts, spare)); }
+        } else if m.body.skin.is_empty() || m.body.left > 0 {
+            if let Some(w) = s.world { out.wet = w.tread.wet(m.id); }
+            out.body(m.id, m.figure(), &m.body, g, flash, warn, |parts, spare| m.stand(s.alpha, parts, spare)); }
         let up = (1. - m.h * 0.2).max(0.3) * if m.body.skin.is_empty() { 1. } else { (m.body.left as f32 / m.body.skin.len() as f32).sqrt() };
         if up > 0.05 { self.shade(x, y, g, r * up * 1.2, 0.6 * up); }
         if dead { return; }
@@ -179,15 +181,31 @@ impl Scene {
         }
     }
 
-    /// The floor remembers where it burnt.
-    fn scorches(&mut self, s: &Shot, w: &World, atlas: &Atlas) {
-        for f in &w.fires { if f.heat > 0.3 && !self.scorched.contains(&(f.x, f.y)) { self.scorched.push((f.x, f.y)); } }
-        for i in 0..self.scorched.len() {
-            let (tx, ty) = self.scorched[i];
-            let (x, y) = (tx as f32 + 0.5, ty as f32 + 0.5);
-            let g = s.level.ground_at(x, y);
-            if s.cam.sees([x, y, g], 1.) { self.lay(atlas.rect(Sprite::Scorch, (tx * 3 + ty * 5).rem_euclid(4) as usize, 0, 0), x, y, g, PLAINLY); }
+    /// Where wet feet have been.
+    fn prints(&mut self, s: &Shot, w: &World) {
+        for p in &w.tread.prints {
+            let (g, shows) = (s.level.ground_at(p.x, p.y), p.shows(w.time));
+            let Some(f) = p.stuff.row().flow.filter(|_| shows > 0.04 && s.cam.sees([p.x, p.y, g], 0.4)) else { continue };
+            // What can be seen through only darkens the stone.
+            let clear = p.stuff.row().gloss > 13;
+            self.marks.push(mark(10, [p.x, p.y, g + 0.02], [p.long * 0.62; 2], [p.face, p.long * 0.5, 0., 0.], if clear { [10, 12, 14] } else { f.rgb }, 1., if clear { 0.5 } else { 0.85 } * shows, LIT));
         }
+    }
+    /// Iron that has been through fire lights what is near it for as long as it glows, whoever has it.
+    fn heated(&mut self, s: &Shot, w: &World) {
+        let mut at: Vec<(V3, f32)> = vec![];
+        let mut add = |b: &Body, x: f32, y: f32, h: f32| {
+            if b.warm == 0 || (x - s.cam.eye[0]).hypot(y - s.cam.eye[1]) > 12. { return; }
+            // Every fourth will do, and it takes some of them to light anything.
+            let k = b.skin.iter().step_by(4).filter(|g| g.held && (SHINES..=ALIGHT).contains(&g.heat)).map(|g| (g.heat - SHINES) as f32 / 100.).sum::<f32>() / 60.;
+            if k > 0.05 { at.push(([x, y, h + s.level.ground_at(x, y)], k.min(1.).sqrt())); }
+        };
+        for m in w.mobs.iter().filter(|m| !m.gone) { add(&m.body, m.x, m.y, m.h + gem_matter::plan(m.figure()).size.1 * if m.mode == Mode::Dead { 0.15 } else { 0.55 }); }
+        for p in &w.props { let t = &w.floor.things[p.thing]; if !t.gone { add(&p.body, t.x, t.y, 0.6); } }
+        for l in &w.lost { add(&l.body, l.at.0, l.at.1, l.at.2 + 0.12); }
+        for (at, k) in at { self.glow(s, at, 1.4 + 1.6 * k, [1.5 * k, 0.42 * k, 0.1 * k], 0.15); }
+        let k = w.player.blade_heat(w.time);
+        if k > 0.1 && w.player.blade_lit_until <= w.time { self.on_hands([0.2, 0.7, 0.4], [0.3 * k, 0.08 * k, 0.02 * k]); }
     }
 
     /// What the shop is offering. Asked again only when something was bought or the floor changed.

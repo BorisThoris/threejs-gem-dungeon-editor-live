@@ -41,6 +41,7 @@ struct Out { @location(0) a: vec4f, @location(1) b: vec4f }
     var fall = 0.0; var lift = 0.0; var drag = 0.0; var wind = 0.0; var cool = 0.0;
     if (smoke) { lift = 0.5; drag = 2.2; wind = 0.9; cool = 0.2; }
     else if (kind == 0u) { lift = 4.2 * heat; drag = 3.0; wind = 1.4; cool = 1.25; }
+    else if (kind == 1u && heat < 0.1) { fall = 1.4; drag = 2.6; wind = 0.9; } // burnt out: a flake of ash, coming down slowly
     else if (kind == 1u) { fall = 5.5; drag = 0.9; wind = 0.3; cool = 0.7; }
     else { fall = 9.8; drag = 0.4; }
     var acc = vec3f(0.0, 0.0, lift - fall) + curl(w, t + f32(px.x) * 0.001) * wind;

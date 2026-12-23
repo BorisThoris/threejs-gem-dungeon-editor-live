@@ -250,7 +250,6 @@ pub fn listen(w: &World, view: View, ears: &mut Ears, dt: f32) -> Scene {
             }
             MobKind::Harrier if !idle => { fought |= d < 12.; danger = danger.max(0.5 - d / 20.); put(Hum::Wings, ears.level(f, m.x, m.y, 6., 0.65, 0.)); }
             MobKind::Cutpurse if !idle => put(Hum::Purse, ears.level(f, m.x, m.y, 5., if m.moving { 0.5 } else { 0. }, 0.)),
-            MobKind::Rat | MobKind::Louse | MobKind::Stoat => put(Hum::Claws, ears.level(f, m.x, m.y, 2.6, if m.moving { 0.3 } else { 0. }, 0.)),
             MobKind::Keeper => { fought |= d < 7. && m.mode != Mode::Kneel; put(Hum::Keeper, ears.level(f, m.x, m.y, 4.5, 0.6, 0.)); }
             _ => {}
         }

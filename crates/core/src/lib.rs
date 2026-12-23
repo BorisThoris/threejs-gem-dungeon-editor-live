@@ -34,6 +34,10 @@ pub mod tries;
 pub mod tuning;
 pub mod wet;
 pub mod why;
+pub mod tread;
+pub mod traces;
+pub mod smoke;
+pub mod groan;
 
 pub use data::*;
 pub use state::*;
