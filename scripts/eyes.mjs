@@ -181,7 +181,7 @@ function folder(what) {
 }
 async function told(before, after, out) {
   const r = await compare(before, after, out);
-  console.log([r.text].flat().join('\n'));
+  console.log([r.text, r.sheets ?? []].flat().join('\n'));
   return r.differ ? 1 : 0;
 }
 
