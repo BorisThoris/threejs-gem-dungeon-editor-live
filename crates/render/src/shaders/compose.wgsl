@@ -22,6 +22,25 @@ fn shown(px: vec2i, p: vec3f, color: vec4f, n: vec3f, away: f32, to_eye: vec3f, 
     }
     return color.rgb * (band(light * lamp, dots) + faint) + color.rgb * glow_of(color.a) * 2.6;
 }
+/// The least there is to see by, whatever has gone out: how bright a surface still is to an eye that is used to the dark. It is the
+/// eye's own, so no rule counts it and nobody is found by it. Pale stuff shows better than soot, but soot is still there.
+const LEAST: f32 = 0.034;
+/// So far off, in tiles, all of it is seen; and by there a quarter.
+const LEAST_NEAR: f32 = 4.0;
+const LEAST_FAR: f32 = 10.0;
+/// What smoke, steam and the like leave of it, close by and further off.
+const LEAST_THICK: vec2f = vec2f(0.75, 0.3);
+fn least(c: vec3f, color: vec3f, n: vec3f, to_eye: vec3f, away: f32, thick: f32, dots: f32) -> vec3f {
+    // The way a surface faces is what tells a wall from a floor and a step from its edge.
+    let shape = 0.3 + 0.45 * max(n.z, 0.0) + 0.35 * max(dot(n, to_eye), 0.0);
+    let pale = 0.3 + 1.7 * sqrt(max(luma(color), 0.0));
+    let far = mix(1.0, 0.25, smoothstep(LEAST_NEAR, LEAST_FAR, away));
+    let veil = 1.0 - thick * (1.0 - mix(LEAST_THICK.x, LEAST_THICK.y, smoothstep(3.0, 7.0, away)));
+    let want = LEAST * shape * pale * far * veil * (0.92 + 0.16 * dots);
+    // Only what is darker than that is raised, and only up to it: where there is light nothing changes.
+    let hue = mix(vec3f(0.8, 1.0, 1.28), color / max(luma(color), 0.002), 0.25);
+    return c + hue * max(want - luma(c), 0.0);
+}
 /// What a wet floor shows of the room above it: a short walk along the way out, through the picture itself.
 fn mirrored(p: vec3f, way: vec3f, dots: f32) -> vec3f {
     var s = 0.1 + 0.08 * dots;
@@ -110,6 +129,7 @@ fn mirrored(p: vec3f, way: vec3f, dots: f32) -> vec3f {
         let glow = dust / 5.0 * end * 0.1 * cone * g.hand_color[1].a;
         c += vec3f(1.0, 0.6, 0.27) * (floor(glow * 64.0 + bayer(px)) / 64.0) * 0.4;
     }
+    var veiled = 0.0;
     if (g.air.x > 0.0) {
         // Smoke: what is behind it goes grey and then goes, in rolls that are as coarse as everything else.
         let end = min(away, 14.0);
@@ -124,7 +144,12 @@ fn mirrored(p: vec3f, way: vec3f, dots: f32) -> vec3f {
         // It is seen by whatever light there is behind it and round it.
         let light = min(textureLoad(t2, px, 0).rgb * g.out_.y, vec3f(1.2));
         c = mix(c, g.amb.rgb * 0.25 + vec3f(0.007, 0.005, 0.004) + light * vec3f(0.066, 0.05, 0.038), min(veil, 0.88));
+        veiled = veil;
     }
     if (g.sun.w > 0.5) { c = weather(c, px, p, n, way, away); }
+    // Under the open sky the night has its own light.
+    var open = 0.0;
+    if (g.sun.w > 0.5) { open = opened(p + vec3f(0.0, 0.0, 0.1)); }
+    c = mix(least(c, color.rgb, n, to_eye, away, veiled, dots), c, open);
     return vec4f(c / g.out_.y, 1.0);
 }
