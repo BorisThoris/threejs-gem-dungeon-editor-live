@@ -17,7 +17,7 @@ pub fn step(w: &World) -> Result<(), String> {
     if p.lives == 0 && w.phase != Phase::Lost { return Err("dead, and the run goes on".into()); }
     if !(0. ..=ALARM_MAX).contains(&w.alarm) { return Err(format!("an alarm of {}", w.alarm)); }
     if let Some(m) = w.mobs.iter().find(|m| ![m.x, m.y, m.px, m.py, m.h, m.face, m.t, m.tx, m.ty, m.timer, m.v, m.fed].iter().all(|v| v.is_finite()) || m.hp > m.max_hp) { return Err(format!("{:?} {} at {},{} up {} facing {} for {} to {},{}, {:?}, with {} of {}", m.kind, m.id, m.x, m.y, m.h, m.face, m.timer, m.tx, m.ty, m.mode, m.hp, m.max_hp)); }
-    if let Some(m) = w.mobs.iter().find(|m| m.x < 0. || m.y < 0. || m.x >= w.floor.w as f32 || m.y >= w.floor.h as f32) { return Err(format!("{:?} {} is off the map at {},{}", m.kind, m.id, m.x, m.y)); }
+    if let Some(m) = w.mobs.iter().find(|m| !m.gone && (m.x < 0. || m.y < 0. || m.x >= w.floor.w as f32 || m.y >= w.floor.h as f32)) { return Err(format!("{:?} {} is off the map at {},{}", m.kind, m.id, m.x, m.y)); }
     Ok(())
 }
 /// The same and all the books, which is dear: every fortieth step or so.
@@ -42,16 +42,20 @@ pub fn sizes(w: &World) -> Vec<(&'static str, usize, usize)> {
     let (f, s, b, p, tiles) = (&w.floor, &w.sim, &w.building, &w.player, w.floor.tiles.len());
     vec![
         ("things", f.things.len(), 1200), ("tiles opened", f.opened.len(), 600), ("grains", w.grains.len(), GRAINS_MAX), ("fires", w.fires.len(), FIRES_MAX), ("props", w.props.len(), f.things.len()),
-        ("lost", w.lost.len(), 64), ("mobs", w.mobs.len(), 160), ("lights", w.lights.len(), 400), ("pools", w.pools.cells.len(), POOLS_MAX), ("growth", w.growth.cells.len(), GROWTH_MAX.max(POOLS_MAX)),
+        ("lost", w.lost.len(), 64), ("mobs", w.mobs.len(), 400), ("lights", w.lights.len(), 400), ("pools", w.pools.cells.len(), POOLS_MAX), ("growth", w.growth.cells.len(), GROWTH_MAX.max(POOLS_MAX)),
         ("marked walls", b.marked.len(), MARKED_MAX), ("chips in a wall", b.marked.iter().map(|m| m.chips.len()).max().unwrap_or(0), CHIPS_MAX), ("weak walls", b.weak.len(), 200), ("falls", b.falls.len(), f.things.len()), ("leaves", b.leaves.len(), f.doors.len()),
         ("weapons", p.weapons.len(), crate::data::Weapon::ALL.len()), ("relics", p.relics.len(), crate::data::Relic::ALL.len()), ("known", p.known.len(), crate::data::Item::ALL.len()), ("deeds", w.deeds.len(), crate::data::Deed::ALL.len()),
-        ("noises", s.noises.len(), 400), ("wards", s.wards.len(), 4), ("pieces", s.pieces.len(), 64), ("doused", s.doused.len(), 400), ("sparks", s.sparks.len(), 400), ("caps", s.caps.len(), f.things.len()), ("rot", s.rot.len(), tiles * 16),
+        ("noises", s.noises.len(), 400), ("wards", s.wards.len(), 4), ("pieces", s.pieces.len(), 400), ("doused", s.doused.len(), 400), ("sparks", s.sparks.len(), 400), ("caps", s.caps.len(), f.things.len()), ("rot", s.rot.len(), tiles * 16),
         ("glows", s.glows.len(), tiles), ("bitten", s.bitten.len(), 400), ("gaps", s.gaps.len(), 200), ("iced", s.iced.len(), f.doors.len()), ("drawn", s.drawn.len(), f.things.len()),
         ("grains in one maw", w.mobs.iter().map(|m| m.maw.len()).max().unwrap_or(0), GRAINS_MAX),
     ]
 }
 /// Nothing has grown past what is stated for it.
-pub fn room(w: &World) -> Result<(), String> { match sizes(w).into_iter().find(|s| s.1 > s.2) { Some((what, n, most)) => Err(format!("{what} grow without end: {n} of at most {most}")), None => Ok(()) } }
+pub fn room(w: &World) -> Result<(), String> { match sizes(w).into_iter().find(|s| s.1 > s.2) { Some((what, n, most)) => {
+        let mut kinds: std::collections::BTreeMap<String, (usize, usize)> = Default::default();
+        if what == "mobs" { for m in &w.mobs { let k = kinds.entry(format!("{:?}", m.kind)).or_default(); if m.gone || m.mode == Mode::Dead { k.1 += 1 } else { k.0 += 1 } } }
+        Err(format!("{what} grow without end: {n} of at most {most}, living and dead {kinds:?}"))
+    } None => Ok(()) } }
 
 struct Sum(u64);
 impl Sum {

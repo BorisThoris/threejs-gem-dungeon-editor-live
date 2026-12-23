@@ -102,16 +102,13 @@ fn line(w: &World, at: scene::Place) -> World {
     assert_eq!(t.len(), u.len(), "{at:?}");
     v
 }
-
 #[test]
 fn the_dust_of_a_room_is_there_once() { for at in scene::Place::ALL { line(&World::lab_at(5, at), at); } }
-
 #[test]
 fn one_that_is_awake_stays_awake_in_the_labs_line() {
     let mut w = World::lab(5);
     for k in tries::MOBS { w.mobs.clear(); let id = w.lab_beast(k, 8.5, 6.5); let m = w.mobs.iter_mut().find(|m| m.id == id).unwrap(); if m.mode == gem_core::Mode::Sleep { m.mode = gem_core::Mode::Chase; } line(&w, scene::Place::Own); }
 }
-
 #[test]
 fn whatever_is_put_down_is_in_the_labs_line() {
     use map::ThingKind::*;
@@ -120,7 +117,6 @@ fn whatever_is_put_down_is_in_the_labs_line() {
     let v = line(&w, scene::Place::Own);
     assert_eq!(v.floor.things.len(), w.floor.things.len());
 }
-
 #[test]
 fn a_wall_that_was_blown_in_is_open_in_the_labs_line() {
     let (at, mut w, c) = scene::Place::ALL.into_iter().find_map(|at| { let w = World::lab_at(5, at); let c = w.floor.doors.iter().find(|d| d.kind == map::DoorKind::Crack)?.center(); Some((at, w, c)) }).expect("a crack somewhere");
@@ -130,7 +126,6 @@ fn a_wall_that_was_blown_in_is_open_in_the_labs_line() {
     assert_eq!(d(&w), 1.);
     assert_eq!(d(&line(&w, at)), 1.);
 }
-
 #[test]
 fn nobody_in_the_labs_line_has_more_life_than_there_is() {
     let mut w = World::lab(5);
@@ -140,4 +135,13 @@ fn nobody_in_the_labs_line_has_more_life_than_there_is() {
     let bad = t.replace(",1,1,0,0,whole", ",7,1,0,0,whole");
     assert_ne!(t, bad);
     if let Some((v, ..)) = World::lab_read(&bad) { check::all(&v).unwrap(); }
+}
+
+/// What says that a floor cannot be left any more says so when it is so, and not before.
+#[test]
+fn a_floor_that_cannot_be_left_is_noticed() {
+    let mut w = World::new(5, data::Delver::ALL[0]);
+    assert_eq!(fuzz::way_on(&w), Ok(()));
+    for t in &mut w.floor.things { if matches!(t.kind, map::ThingKind::Gem | map::ThingKind::Vein | map::ThingKind::Nest | map::ThingKind::Plinth | map::ThingKind::Lectern) { t.gone = true; } }
+    assert!(fuzz::way_on(&w).unwrap_err().contains("toll"));
 }

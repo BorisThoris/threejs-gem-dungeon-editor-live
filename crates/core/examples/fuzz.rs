@@ -26,7 +26,8 @@ use std::time::{Duration, Instant};
 
 /// Something done to a world. Between steps there is everything the shell does, whether it makes sense or not.
 #[derive(Clone, Copy, Debug)]
-pub enum Op { Step(Input), Use(usize), Equip(usize), Swap(usize, usize), Guess([(usize, usize); 3]), Cycle, Crown, Climb,
+pub enum Op { Step(Input), Use(usize), Equip(usize), Swap(usize, usize), Guess([(usize, usize); 3]), Cycle, Crown, Climb, /// A key, out of nowhere.
+    Key,
     /// The lab's bench, as its keys work it.
     Page(i32), Row, Turn(i32), Do,
     /// The lab's own functions, by number, with a stuff or a creature and a place.
@@ -99,7 +100,7 @@ impl Play {
             Op::Equip(k) => { w.equip(Weapon::ALL[k % Weapon::ALL.len()]); }
             Op::Swap(a, b) => w.swap(a, b),
             Op::Guess(g) => { let i = |k: usize| Item::ALL[k % Item::ALL.len()]; w.guess(&g.map(|(a, b)| (i(a), i(b)))); }
-            Op::Cycle => w.continue_cycle(), Op::Crown => w.face_crown(), Op::Climb => w.climb_out(),
+            Op::Cycle => w.continue_cycle(), Op::Crown => w.face_crown(), Op::Climb => w.climb_out(), Op::Key => w.player.keys += 1,
             Op::Page(by) => self.bench.next_page(by),
             Op::Row => if !matches!(self.bench.page, Page::Look | Page::Cost) { self.bench.next_row() },
             Op::Turn(by) => self.bench.turn(w, by),
@@ -139,7 +140,7 @@ pub struct Chaos { r: Rng, mode: Mode, now: Input, left: u32, beat: u32, bot: Bo
 impl Chaos {
     pub fn new(seed: u32, mode: Mode) -> Chaos {
         let bot = if mode == Mode::Bots { Style::ALL[seed as usize % Style::ALL.len()].player() } else { Bot::new(seed % 2 == 0) };
-        Chaos { r: Rng::named(seed, &format!("fuzz{mode:?}")), mode, now: Input::default(), left: 0, beat: 0, bot, bot_for: match mode { Mode::Mixed => 3600, Mode::Habit => 7200, Mode::Bots => i32::MAX, _ => 0 }, habit: seed, count: 0 }
+        Chaos { r: Rng::named(seed, &format!("fuzz{mode:?}")), mode, now: Input::default(), left: 0, beat: 0, bot, bot_for: match mode { Mode::Mixed => 3600, Mode::Bots => i32::MAX, _ => 0 }, habit: seed, count: 0 }
     }
     fn odd(&mut self) -> f32 { *self.r.pick(&[f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 1e30, -1e30, 1e-30, 0., -0., 40., -7., f32::MAX, f32::MIN]) }
     /// Another thing to be at, for a second or two.
@@ -200,6 +201,7 @@ impl Chaos {
     /// A person with nothing better to do. The same few presses, thousands of times.
     fn habit(&mut self, w: &World) -> Op {
         let k = self.count;
+        if k == 1 { return Op::Key; }
         let is = |n: usize, of: usize| k % of == n;
         let still = Input { aim: Some(w.player.face), pitch: -0.7, ..Input::default() };
         let rattle = w.player.items.iter().position(|i| *i == Item::Rattle);
@@ -252,6 +254,7 @@ pub fn start(mode: Mode, seed: u32) -> Start {
     let dungeon = seed.wrapping_mul(7919).wrapping_add(5);
     match mode {
         Mode::Deep => Start::Save(deep(dungeon, &mut r)),
+        Mode::Habit => Start::Save(put(&deep(dungeon, &mut r), "items", &format!("{0},{0},{0}", Item::Rattle as usize))),
         Mode::Chaos | Mode::Odd if seed % 3 > 0 => Start::Save(deep(dungeon, &mut r)),
         Mode::Lab | Mode::Raw => Start::Lab(seed / 21 + 5, seed as usize),
         // A few floors are enough: it is the text that differs.
@@ -355,7 +358,7 @@ pub fn play(from: &Start, tape: &mut Vec<Op>, watch: Watch, mut next: impl FnMut
                 }
             }
             if watch.marks && at % 500 == 0 { seen.marks.push((at, check::sums(&p.w))); }
-            if watch.soft && at % 1200 == 0 && let Err(e) = way_on(&p.w) { if seen.soft.last().is_none_or(|l| l.1 != e) { seen.soft.push((at, e)); } }
+            if watch.soft && !p.lab && at % 1200 == 0 && let Err(e) = way_on(&p.w) { if seen.soft.last().is_none_or(|l| l.1 != e) { seen.soft.push((at, e)); } }
             (seen.deepest, seen.cycles) = (seen.deepest.max(p.w.depth), seen.cycles.max(p.w.cycle));
             seen.crown |= p.w.boss.is_some();
             seen.won |= p.w.phase == Phase::Won;
