@@ -8,6 +8,7 @@ use gem_core::inspect::{Lens, What};
 use gem_core::*;
 use gem_matter::Zone;
 
+#[derive(Clone)]
 pub struct Scene { pub name: &'static str, pub world: Option<World>, pub paused: bool, pub device: Device, pub records: Records, pub settings: Settings, pub resume: bool,
     /// Pressed one a frame, with a pause between, before the picture is taken.
     pub script: Vec<Press>, pub events: Vec<Event>, pub toast: Option<&'static str>,
