@@ -89,7 +89,7 @@ const PAST_HANDS: f32 = 0.0205;
     // The lamp in the hand throws its light ahead.
     let thrown = select(1.0, 0.35 + 0.9 * g.hand_color[0].a * smoothstep(0.3, 1.0, dot(see.xyz, g.fwd.xyz)), m.color.a < 0.0);
     // Vapour lets red by sooner than blue: so a flame is redder the more of it lies between.
-    var back = exp(-(got.y + air.thick * s * 0.5) * vec3f(0.6, 1.1, 1.8));
+    var back = exp(-(got.y + air.thick * s * 0.5) * vec3f(0.85, 1.03, 1.28));
     // By day an eye sees little of a lamp: compose.wgsl.
     if (g.sun.w > 0.5) { back *= 1.0 - 0.9 * min(luma(g.fill.rgb) * 1.6, 1.0); }
     let much = air.thick * (a1 - a0) / off * fades * thrown * got.x * 0.45 * smoothstep(0.2, select(3.6, 2.4, m.color.a < 0.0), s);
