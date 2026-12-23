@@ -266,7 +266,7 @@ fn nobody_is_told_of_what_happens_far_off() {
     use gem_core::made::Made;
     for near in [true, false] {
         let mut w = World::lab_room(5, Made::Sluice);
-        let g = w.floor.things.iter().find(|t| t.kind == ThingKind::Sluice).unwrap().clone();
+        let g = w.floor.things.iter().find(|t| gem_core::store::behind(t) == Some(Stuff::Water)).unwrap().clone();
         let o = g.out();
         hears_of(&mut w, near, (g.x + o.0 * 0.8, g.y + o.1 * 0.8));
         w.lab_open(g.id);
