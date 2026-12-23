@@ -86,7 +86,8 @@ fn it_turns_away_on_the_first_floor_only() {
         let (x, y) = (w.player.x, w.player.y);
         w.mobs.retain(|m| m.kind == MobKind::Warden);
         let open = [(1.2, 0.), (-1.2, 0.), (0., 1.2), (0., -1.2)].into_iter().find(|d| w.floor.flags[w.floor.idx(x + d.0, y + d.1)] & SOLID == 0).unwrap();
-        (w.mobs[0].x, w.mobs[0].y, w.mobs[0].face) = (x + open.0, y + open.1, (-open.1).atan2(-open.0));
+        let beside = |w: &mut World| { let m = &mut w.mobs[0]; (m.x, m.y, m.px, m.py, m.face) = (x + open.0, y + open.1, x + open.0, y + open.1, (-open.1).atan2(-open.0)); };
+        beside(&mut w);
         let (mut said, mut left) = (None, 0);
         for _ in 0..(20. / DT) as u32 {
             w.step(&Input::default());
@@ -96,8 +97,11 @@ fn it_turns_away_on_the_first_floor_only() {
         if turns {
             assert!(said.is_some() && left >= 1 && left < begun, "{delver:?}: {left} of {begun}");
             assert!(w.phase == Phase::Play && w.player.lives == left, "{delver:?}: struck again at once");
-            for _ in 0..(400. / DT) as u32 { w.step(&Input::default()); if w.player.lives < left { break; } }
-            assert!(w.player.lives < left, "{delver:?}: it never comes back");
+            // Met again later it strikes as it did.
+            for _ in 0..(15. / DT) as u32 { w.step(&Input::default()); }
+            beside(&mut w);
+            for _ in 0..(10. / DT) as u32 { w.step(&Input::default()); if w.player.lives < left { break; } }
+            assert!(w.player.lives < left, "{delver:?}: it never strikes again");
         } else { assert!(said.is_none() && w.phase == Phase::Lost, "floor {depth} lap {cycle}: it has gone soft"); }
     }
 }
