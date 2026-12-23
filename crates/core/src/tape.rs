@@ -341,7 +341,7 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
     let part = |name: &'static str, go: &dyn Fn(&mut Sum)| { let mut h = Sum::new(); go(&mut h); (name, h.0) };
     // Every field by name, so that a new one has to be thought of here. Those with an underscore are left out for the reasons above.
     let World { seed: _, cycle: _, delver: _, floor: f, depth: _, phase: _, phase_t: _, time: _, dwell: _, grains: _, fires: _, building: _, pools: _, props: _, lost: _, stores, met: _, fallen, growth: _, life, sky, green, player: p, mobs: _,
-        lights: _, alarm: _, heat: _, warden_says: _, toll: _, prompt: _, secrets, notice: _, notice_at: _, mapped: _, lore: _, arena: _, boss: _, memory: _, stats: _, ended_by: _, deeds: _, events: _, tread: _, traces: _, smoke: _, ways, sim: s } = w;
+        lights: _, alarm: _, heat: _, warden_says: _, toll: _, prompt: _, secrets, hoard, wonder, notice: _, notice_at: _, mapped: _, lore: _, arena: _, boss: _, memory: _, stats: _, ended_by: _, deeds: _, events: _, tread: _, traces: _, smoke: _, ways, sim: s } = w;
     vec![
         part("run", &|h| {
             h.i(&[w.seed as i32, w.cycle as i32, w.depth as i32, w.delver as i32, w.phase as i32, w.toll, w.stats.taken, w.stats.spent, w.stats.lives_lost, w.stats.kills, w.stats.rooms]);
@@ -413,6 +413,10 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             for k in &secrets.stowed { h.u(&[k.thing]); }
             for k in &secrets.seams { h.u(&[k.thing]); h.f(&[k.left]); }
             for k in &secrets.frozen { h.f(&[k.at.0, k.at.1]); }
+        }),
+        part("hoard", &|h| {
+            for c in hoard { h.u(&[c.thing, c.whose as usize]); h.t(&c.holds); h.b(&[c.known]); }
+            if let Some(m) = wonder { h.u(&[m.what as usize, m.room]); h.f(&[m.at.0, m.at.1, m.since, m.dark]); h.i(&[m.rung as i32]); h.b(&[m.seen, m.read]); }
         }),
         part("furniture", &|h| for k in &w.props { h.n(k.thing as u64); h.n(k.holds.map_or(0, |s| s as u64 + 1)); h.f(&[k.left, k.hole.0, k.hole.1, k.sunk]); h.body(&k.body); }),
         part("lost", &|h| for l in &w.lost { h.i(&[l.id as i32, l.owner as i32, l.figure as i32]); h.b(&[l.rests, l.suit.is_some()]); h.f(&[l.at.0, l.at.1, l.at.2, l.v.0, l.v.1, l.v.2, l.spin.0, l.spin.1, l.spin.2, l.t, l.suit.unwrap_or(0.)]); for q in &l.parts { h.f(&[q.at.0, q.at.1, q.at.2]); } if let Some(k) = &l.shard { h.f(&[k.mass]); h.b(&[k.rooted]); h.n(k.of as u64); } h.body(&l.body); }),
