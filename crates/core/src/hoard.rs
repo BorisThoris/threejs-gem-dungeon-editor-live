@@ -230,7 +230,7 @@ impl World {
         if !case.locked() { self.noise(x, y, noise::BAR, false); return self.coffer_opens(i); }
         match self.coffer_way() {
             Some(Way::Key) => if !self.player.relics.contains(&Relic::Cut) { self.player.keys -= 1; },
-            Some(Way::Wire) => if let Some(k) = self.player.items.iter().position(|i| *i == Item::Snare) { self.player.items.remove(k); },
+            Some(Way::Wire) => if let Some(k) = self.player.find(Item::Snare) { self.player.take_from(k); },
             None => return,
         }
         self.emit(Ev::Unlock, x, y, 0.);
@@ -292,7 +292,8 @@ impl World {
             if eats && !self.floor.things[i].on { self.coffer_eaten(i); }
             let Some(p) = self.prop(i) else { continue };
             // The lock is off it before the box is broken, or it is broken.
-            let (falls, sprung) = (p.fell(), p.body.share(Zone::Held) < LOCK_HOLDS);
+            let sprung = p.body.share(Zone::Held) < LOCK_HOLDS;
+            let falls = eats && self.prop_fell(i);
             if falls { self.smash(i); } else if sprung { self.coffer_opens(i); }
         }
     }

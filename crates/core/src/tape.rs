@@ -335,13 +335,13 @@ impl Write for Sum { fn write_str(&mut self, s: &str) -> std::fmt::Result { for 
 /// Not in it, because nothing follows from them: words (`notice`, `prompt`, `lore.unknown`), `events`, `lights`, `tread`, `traces` and `smoke`, colours, `rev`s,
 /// what is worked out afresh from the rest (the fields that lead somewhere, `Below`) and room to work in. Not in it, because
 /// they are private to their modules: which body a grain is climbing onto, how pieces and lost weapons tumble (a piece is only counted), how
-/// fast furniture sinks, which way round a creature circles, oil about to drip, whether a door's leaf is lit, and the place at
+/// fast furniture sinks, which way round a creature circles, oil about to drip, what the player let loose a moment ago (`fate`), whether a door's leaf is lit, and the place at
 /// which pools, growth and marks go on. Those show in what is here as soon as they do anything, so at worst a parting is named a mark late.
 pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
     let part = |name: &'static str, go: &dyn Fn(&mut Sum)| { let mut h = Sum::new(); go(&mut h); (name, h.0) };
     // Every field by name, so that a new one has to be thought of here. Those with an underscore are left out for the reasons above.
     let World { seed: _, cycle: _, delver: _, floor: f, depth: _, phase: _, phase_t: _, time: _, dwell: _, grains: _, fires: _, building: _, pools: _, props: _, lost: _, stores, met: _, fallen, growth: _, life, sky, green, player: p, mobs: _,
-        lights: _, alarm: _, heat: _, warden_says: _, toll: _, prompt: _, secrets, hoard, wonder, notice: _, notice_at: _, mapped: _, lore: _, arena: _, boss: _, memory: _, stats: _, ended_by: _, deeds: _, events: _, tread: _, traces: _, smoke: _, ways, streams, sim: s } = w;
+        lights: _, alarm: _, heat: _, warden_says: _, toll: _, prompt: _, secrets, hoard, wonder, notice: _, notice_at: _, mapped: _, lore: _, arena: _, boss: _, memory: _, stats: _, ended_by: _, fate, deeds: _, events: _, tread: _, traces: _, smoke: _, ways, streams, sim: s } = w;
     vec![
         part("run", &|h| {
             h.i(&[w.seed as i32, w.cycle as i32, w.depth as i32, w.delver as i32, w.phase as i32, w.toll, w.stats.taken, w.stats.spent, w.stats.lives_lost, w.stats.kills, w.stats.rooms]);
@@ -352,6 +352,8 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             for a in &streams.adrift { h.i(&[a.stuff as i32, a.on as i32, a.lit as i32]); h.f(&[a.much, a.along]); }
             for c in &w.lore.charge { h.n(*c as u64); }
             for d in &w.deeds { h.n(*d as u64); }
+            // What has been tried is not paid for again. How lives went is only told.
+            if fate.tried != 0 { h.n(fate.tried); }
         }),
         // The next two throws of a copy stand for the dice.
         part("dice", &|h| if let Some(mut r) = s.rng.clone() { h.i(&[r.next() as i32, r.next() as i32]); }),
@@ -360,7 +362,7 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             h.b(&[p.moving, p.sprinting, p.lamp_up, p.gear.cracked]);
             h.i(&[p.act as i32, p.weapon as i32, p.lives, p.max_lives, p.gems, p.keys, p.kits, p.charges, p.slots as i32, p.room]);
             h.u(&p.weapons.iter().map(|k| *k as usize).collect::<Vec<_>>());
-            for of in [&p.items, &p.known] { h.u(&of.iter().map(|k| *k as usize).collect::<Vec<_>>()); }
+            for of in [&p.items, &p.known] { h.u(&of.iter().map(|k| *k as usize).collect::<Vec<_>>()); } h.n(p.gaps as u64);
             h.u(&p.relics.iter().map(|k| *k as usize).collect::<Vec<_>>());
             h.f(&p.gear.dull);
             if let Some((of, b)) = &p.gear.plates { h.n(*of as u64); h.body(b); }
