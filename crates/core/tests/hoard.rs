@@ -30,7 +30,7 @@ fn before(whose: Whose, holds: Vec<What>) -> (World, usize) {
 fn low(w: &World) -> f32 { ((0.29 - tuning::EYE_H) / (w.player.y - AT.1 - 0.27)).atan() }
 fn go(w: &mut World, i: Input, s: f32) {
     let aim = Some(w.player.face);
-    for k in 0..(s * 60.) as u32 { w.player.lives = 9; w.step(&if k == 0 { Input { aim, ..i.clone() } } else { Input { aim, pitch: i.pitch, ..Default::default() } }); w.audit().unwrap(); }
+    for k in 0..(s * 60.) as u32 { w.player.lives = 9; w.step(&if k == 0 { Input { aim, ..i } } else { Input { aim, pitch: i.pitch, ..Default::default() } }); w.audit().unwrap(); }
 }
 fn hit(w: &mut World, pitch: f32) { go(w, Input { attack: true, pitch, ..Default::default() }, 1.6); }
 fn use_it(w: &mut World) { go(w, Input { use_: true, ..Default::default() }, 0.3); }
@@ -121,7 +121,7 @@ fn a_wire_turns_a_lock_and_is_used_up() {
 /// Every weapon, on oak and on iron: the lock alone, and nothing in it is the worse for it.
 #[test]
 fn the_lock_comes_off_and_all_is_whole() {
-    for whose in [Whose::Pedlar, Whose::Watch] { for weapon in Weapon::ALL {
+    for whose in [Whose::Pedlar, Whose::Watch] { for weapon in Weapon::ALL.iter().copied() {
         let (mut w, i) = before(whose, vec![is(Item::Healing), is(Item::Mapping)]);
         w.player.weapon = weapon;
         let pitch = low(&w);
@@ -218,5 +218,5 @@ fn a_bomb_breaks_any_of_them_and_powder_answers() {
 
 #[test]
 fn what_can_be_lost_is_what_breaks_or_burns() {
-    for i in Item::ALL { assert_eq!(kind(is(i)), match i.info().family { Family::Potion => Kind::Glass, Family::Scroll => Kind::Paper, Family::Bomb => Kind::Powder, Family::Device => Kind::Hard }); }
+    for i in Item::ALL.iter().copied() { assert_eq!(kind(is(i)), match i.info().family { Family::Potion => Kind::Glass, Family::Scroll => Kind::Paper, Family::Bomb => Kind::Powder, Family::Device => Kind::Hard }); }
 }

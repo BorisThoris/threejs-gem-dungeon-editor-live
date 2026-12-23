@@ -48,6 +48,7 @@ pub mod traces;
 pub mod smoke;
 pub mod groan;
 pub mod hoard;
+pub mod wonders;
 pub mod why;
 
 pub use data::*;

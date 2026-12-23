@@ -80,7 +80,7 @@ impl World {
         };
         let mut w = World {
             seed, cycle: 0, delver, floor: Floor::generate(seed, 1, Options::default()), depth: 1, phase: Phase::Play, phase_t: 0., time: 0., dwell: 0.,
-            player, grains: vec![], fires: vec![], building: Default::default(), pools: Default::default(), props: vec![], lost: vec![], stores: vec![], met: 0, growth: Default::default(), mobs: vec![], lights: vec![], secrets: Default::default(), hoard: vec![], alarm: 0., heat: 0., warden_says: "", toll: 0, prompt: None, notice: String::new(), notice_at: -99.,
+            player, grains: vec![], fires: vec![], building: Default::default(), pools: Default::default(), props: vec![], lost: vec![], stores: vec![], met: 0, growth: Default::default(), mobs: vec![], lights: vec![], secrets: Default::default(), hoard: vec![], wonder: None, alarm: 0., heat: 0., warden_says: "", toll: 0, prompt: None, notice: String::new(), notice_at: -99.,
             mapped: false, lore: lore_for(seed), arena: None, boss: None, memory: None, stats: Stats::default(), ended_by: "", deeds: vec![], events: vec![], tread: Default::default(), traces: Default::default(), smoke: Default::default(), sim: Hidden::default(),
         };
         w.sim.lore_seed = seed;
@@ -152,6 +152,7 @@ impl World {
         self.growth_lay();
         self.appetite_people();
         self.being_settle();
+        self.lay_wonder();
         self.hide_secrets();
         self.lay_hoard();
         self.support_settles();
@@ -601,6 +602,7 @@ impl World {
 
     pub(crate) fn smash(&mut self, i: usize) {
         if self.floor.things[i].kind == ThingKind::Sluice { return self.store_opens(i, true); }
+        if self.floor.things[i].kind == ThingKind::Wonder && self.wonder_struck(i) { return; }
         let t = &mut self.floor.things[i];
         if t.gone { return; }
         t.gone = true;

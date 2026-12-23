@@ -135,6 +135,8 @@ pub struct World {
     pub secrets: crate::secrets::Secrets,
     /// What stands about shut. See `crate::hoard`.
     pub hoard: Vec<crate::hoard::Coffer>,
+    /// What there is one of, if it is on this floor. See `crate::wonders`.
+    pub wonder: Option<crate::wonders::Marvel>,
     /// The newest line of narration, and when it was said.
     pub notice: String, pub notice_at: f32,
     pub mapped: bool, pub lore: Lore,
@@ -243,6 +245,8 @@ pub enum Ev {
     CrownLoses,
     /// The Crown sets off with its head down (n: 0), or runs into something that does not give (1).
     CrownReels,
+    /// A great bell is struck. n: how often it has been.
+    Toll,
     Notice,
 }
 

@@ -89,6 +89,8 @@ pub enum ThingKind {
     Sluice, Post, Lamp, Cleat, Boards,
     /// Somebody's, and shut: see `hoard`. `n`: which `crate::hoard::Case`.
     Coffer,
+    /// Part of what there is one of: see `wonders`. `n`: a bell, a skull, a rib.
+    Wonder,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Goods { #[default] None, /// The nth relic the shop offers.
@@ -139,10 +141,12 @@ pub fn is_solid(k: ThingKind) -> bool {
     use ThingKind::*;
     matches!(k, Chest | Brazier | Pillar | Barrel | Crate | Urn | Statue | Table | Stand | Shopkeeper | Font | Lectern | Plinth | Forge | Anvil | Tub | Cask | Cauldron | Sac
         | Post
-        | Coffer)
+        | Coffer
+        | Wonder)
 }
 pub fn is_round(k: ThingKind) -> bool { matches!(k, ThingKind::Pillar | ThingKind::Statue | ThingKind::Barrel | ThingKind::Crate | ThingKind::Forge | ThingKind::Cask
-    | ThingKind::Post) }
+    | ThingKind::Post
+    | ThingKind::Wonder) }
 /// Hangs on a wall: its place is on the wall's face, just inside the tile of floor in front of it.
 pub fn is_hung(k: ThingKind) -> bool { matches!(k, ThingKind::Torch | ThingKind::Banner | ThingKind::Shelf | ThingKind::Writing | ThingKind::Vein | ThingKind::Stairs | ThingKind::Ore
     | ThingKind::Sluice | ThingKind::Cleat) }
@@ -157,7 +161,8 @@ pub fn in_stone(k: ThingKind) -> bool { matches!(k, ThingKind::Pillar | ThingKin
 pub fn holds_roof(k: ThingKind) -> bool { matches!(k, ThingKind::Pillar | ThingKind::Post) }
 pub fn is_breakable(k: ThingKind) -> bool { matches!(k, ThingKind::Barrel | ThingKind::Crate | ThingKind::Urn | ThingKind::Table | ThingKind::Shelf | ThingKind::Tub | ThingKind::Cask | ThingKind::Sac | ThingKind::Sporecap
     | ThingKind::Sluice | ThingKind::Cleat
-    | ThingKind::Coffer) }
+    | ThingKind::Coffer
+    | ThingKind::Wonder) }
 /// Has a flame of its own to light a blade at, and to be knocked over.
 pub fn is_alight(t: &Thing) -> bool { t.kind == ThingKind::Torch || matches!(t.kind, ThingKind::Brazier | ThingKind::Cauldron) && t.on }
 

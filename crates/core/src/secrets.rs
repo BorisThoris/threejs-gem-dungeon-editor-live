@@ -24,7 +24,9 @@ pub use tales::{Scene, Tale};
 pub enum What { Gem, /// One more than the floor needs.
     Key, Item(i32), Charges(i32), /// Says where a hollow is: which of `Secrets::hollows`.
     Slip(usize), /// Only whoever was walled up there.
-    Bones }
+    Bones,
+    /// Says where there is something to see: see `wonders`.
+    Word }
 
 /// A room for nobody behind one thickness of wall. It is on no map, and nothing leads on from it.
 #[derive(Clone, Debug)]
@@ -356,12 +358,14 @@ impl World {
         if let Some(i) = near.map(|t| t.id) { self.jogs(i); self.noise(x, y, crate::tuning::noise::WALK, true); }
     }
     pub(crate) fn leave(&mut self, what: What, x: f32, y: f32, room: usize) {
-        let (kind, n) = match what { What::Gem => (ThingKind::Gem, 0), What::Key => (ThingKind::Key, 0), What::Item(n) => (ThingKind::Drop, n), What::Charges(n) => (ThingKind::Charges, n), What::Slip(n) => (ThingKind::Slip, n as i32), What::Bones => return };
+        let (kind, n) = match what { What::Gem => (ThingKind::Gem, 0), What::Key => (ThingKind::Key, 0), What::Item(n) => (ThingKind::Drop, n), What::Charges(n) => (ThingKind::Charges, n), What::Slip(n) => (ThingKind::Slip, n as i32),
+            What::Word => (ThingKind::Slip, -1), What::Bones => return };
         self.floor.add_thing(kind, x, y, room).n = n;
     }
     /// Whoever wrote it down knew where it was.
     pub(crate) fn reads_slip(&mut self, i: usize) {
         self.floor.things[i].gone = true;
+        if self.floor.things[i].n < 0 { return self.wonder_told(); }
         let (x, y) = (self.floor.things[i].x, self.floor.things[i].y);
         self.emit(Ev::Read, x, y, 0.);
         let Some(h) = self.secrets.hollows.get(self.floor.things[i].n as usize) else { return };

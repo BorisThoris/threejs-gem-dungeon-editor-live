@@ -26,6 +26,7 @@ pub mod trial;
 pub mod vermin;
 mod holds;
 mod cases;
+mod wonders;
 pub mod works;
 
 pub use anatomy::{Can, able, anatomy, chills, has, wields};
@@ -147,6 +148,8 @@ figures! {
     OreIron OreGold OreCrystal
     /// What somebody shut something up in, of oak, iron and stone. The lid is up with `Open`.
     Coffer Strongbox Tomb
+    /// What there is one of: see `gem_core::wonders`. A bell swings with `Open`; the roof is lit when nothing else is.
+    Bell Skull Rib Stars
 }
 impl Figure {
     /// The `n`th look after this one: `Figure::Bones0.look(2)`, `Figure::DoorTimber.look(biome)`.
@@ -204,6 +207,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         OreIron | OreGold | OreCrystal => ores::build(m, f),
         Sluice | Post | Lamp | Cleat | Boards => holds::build(m, f, act, t),
         Coffer | Strongbox | Tomb => cases::build(m, f, act, t),
+        Bell | Skull | Rib | Stars => wonders::build(m, f, act, t),
         _ => props::build(m, f, act, t),
     }
 }

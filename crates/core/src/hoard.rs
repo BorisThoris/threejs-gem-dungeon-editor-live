@@ -66,7 +66,7 @@ pub enum Kind { Glass, Paper, Powder, Hard }
 pub fn kind(w: What) -> Kind {
     match w {
         What::Item(n) => match Item::from_index(n as usize).map(|i| i.info().family) { Some(Family::Potion) => Kind::Glass, Some(Family::Scroll) => Kind::Paper, Some(Family::Bomb) => Kind::Powder, _ => Kind::Hard },
-        What::Charges(_) => Kind::Powder, What::Slip(_) => Kind::Paper, What::Gem | What::Key | What::Bones => Kind::Hard,
+        What::Charges(_) => Kind::Powder, What::Slip(_) | What::Word => Kind::Paper, What::Gem | What::Key | What::Bones => Kind::Hard,
     }
 }
 /// How a lock is turned, by whoever has what it takes.
@@ -89,7 +89,7 @@ impl World {
         let mut gems = 0;
         for whose in turn {
             if self.hoard.len() >= most { break; }
-            let mut rooms: Vec<usize> = (0..self.floor.rooms.len()).filter(|&r| self.floor.rooms[r].kind == RoomKind::Normal && !self.secrets.scenes.iter().any(|s| s.room == r) && !self.hoard.iter().any(|c| self.floor.things[c.thing].room == r) && self.suits(whose, r)).collect();
+            let mut rooms: Vec<usize> = (0..self.floor.rooms.len()).filter(|&r| self.floor.rooms[r].kind == RoomKind::Normal && !self.wondrous(r) && !self.secrets.scenes.iter().any(|s| s.room == r) && !self.hoard.iter().any(|c| self.floor.things[c.thing].room == r) && self.suits(whose, r)).collect();
             rng.shuffle(&mut rooms);
             if !rng.chance(CHANCE) { continue; }
             let Some((room, x, y, face)) = rooms.into_iter().find_map(|r| self.hoard_place(r, &mut rng).map(|p| (r, p.0, p.1, p.2))) else { continue };
@@ -108,6 +108,8 @@ impl World {
             self.hoard.push(Coffer { thing, whose, holds, known: false });
             if let Some(s) = whose.drops() { self.hoard_trail(thing, s, &mut rng); }
         }
+        // Somebody wrote of what there is one of.
+        if self.wonder.is_some() && let Some(c) = self.hoard.first_mut() { c.holds.push(What::Word); }
         self.sim.dirty = true;
     }
     /// Whether somebody like that would have put something down in this room.
@@ -209,7 +211,7 @@ impl World {
             let c = self.coffer(t.id).filter(|c| !c.holds.is_empty())?;
             let Some(k) = self.coffer_next(c) else { return Some(("Your satchel is full".into(), false)) };
             return Some((match c.holds[k] {
-                What::Gem => "Take the gem".into(), What::Key => "Take the iron key".into(), What::Item(n) => format!("Take {}", self.name_of(Item::from_index(n as usize)?)), What::Charges(_) => "Take the powder and ball".into(), What::Slip(_) | What::Bones => return None,
+                What::Gem => "Take the gem".into(), What::Key => "Take the iron key".into(), What::Item(n) => format!("Take {}", self.name_of(Item::from_index(n as usize)?)), What::Charges(_) => "Take the powder and ball".into(), What::Word => "Read the letter".into(), What::Slip(_) | What::Bones => return None,
             }, true));
         }
         if !case.locked() { return Some(("Heave the slab aside. It will be heard".into(), true)); }
@@ -255,6 +257,7 @@ impl World {
             What::Item(n) => if let Some(item) = Item::from_index(n as usize) { self.give(item); let name = self.name_of(item); self.say(format!("You take {name}.")); },
             // What there is no room for stays.
             What::Charges(n) => { let had = self.player.charges; self.add_charges(n); let left = n - (self.player.charges - had); if left > 0 { self.floor.add_thing(ThingKind::Charges, self.player.x, self.player.y, self.player.room.max(0) as usize).n = left; } }
+            What::Word => self.wonder_told(),
             What::Slip(_) | What::Bones => {}
         }
     }

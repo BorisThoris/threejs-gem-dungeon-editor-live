@@ -701,6 +701,7 @@ impl World {
         self.made_step();
         self.secrets_step();
         self.hoard_step();
+        self.wonder_step();
         self.stores_step();
         self.bleed();
         self.wet_step();
