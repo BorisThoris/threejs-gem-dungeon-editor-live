@@ -89,6 +89,8 @@ impl Bot {
         }
         // Iron off the dead is worth a few steps, not a journey.
         if p.gear.armour() < 0.5 { for l in w.lost.iter().filter(|l| l.suit.is_some() && l.rests) {
+            // For another's cut its own have to come off, and would be the next to lie there.
+            if p.gear.plates.as_ref().is_some_and(|m| m.0 != l.figure && l.body.worn as f32 <= l.body.clad as f32 * (p.gear.armour() + 0.25)) { continue; }
             let d = self.route(w, l.at.0, l.at.1);
             if d < 9 && best.is_none_or(|b| d < b.0) { best = Some((d, Goal { what: What::Suit(l.id), x: l.at.0, y: l.at.1, near: 0.9 })); }
         } }
