@@ -135,6 +135,8 @@ impl Scene {
             let Some((f, _)) = stance(t).filter(|_| !t.gone && s.cam.sees([t.x, t.y, 0.6], if gem_core::green::is_tree(t.kind) { 8.5 } else { 1.6 })) else { continue };
             out.load = Some(w.roof_on(p.thing));
             out.body(PROPS | p.thing as u32, f, &p.body, foot(t, s.level), 0., 0., |parts, _| { stand(t, p.sunk, parts); });
+            // One that has been struck is as green as those nobody has touched.
+            out.leafs(1.);
             out.load = None;
         }
         // Nobody has touched these, and what is on them may have shifted all the same.
