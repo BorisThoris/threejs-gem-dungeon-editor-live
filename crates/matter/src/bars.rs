@@ -1,5 +1,6 @@
 //! What an alcove is shut with, the pan that lifts it, and the chain between them. As in `props`: x is right, y towards the
-//! viewer, z up. The opening is one unit wide and `doors::DOOR_H` high.
+//! viewer, z up. The opening is one unit wide and `doors::DOOR_H` high. All of them are open enough, and most so near the floor,
+//! that a chest behind them can be told from across a room.
 
 use crate::palette::*;
 use crate::sdf::*;
@@ -16,18 +17,18 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
     match f {
         // Round bars through three flat ones, riveted, and pointed at the foot.
         Figure::CageIron => {
-            for z in [0.36, 1.30, 2.24] { m.put(PLATE.up(0.3), block(WIDE, 0.035, 0.05, 0.01), v(0., 0., z)); }
-            for i in -2..=2 {
-                let x = 0.19 * i as f32;
+            for z in [0.92, 1.60, 2.28] { m.put(PLATE.up(0.3), block(WIDE, 0.035, 0.05, 0.01), v(0., 0., z)); }
+            for i in 0..4 {
+                let x = -0.39 + 0.26 * i as f32;
                 m.limb(STEEL.up(-1.), v(x, 0., 0.14), v(x, 0., HIGH), 0.036, 0.036).join_limb(0., STEEL.up(-0.3), v(x, 0., 0.16), v(x, 0., 0.02), 0.05, 0.012);
-                for z in [0.36, 1.30, 2.24] { m.put(PLATE.up(1.), ball(0.035, 0.03, 0.035), v(x, 0.045, z)); }
+                for z in [0.92, 1.60, 2.28] { m.put(PLATE.up(1.), ball(0.035, 0.03, 0.035), v(x, 0.045, z)); }
             }
         }
         // Split stakes, and two rails to keep them up.
         Figure::CageWood => {
-            for z in [0.55, 1.95] { m.put(mt(WOOD, -0.5).pat(split), block(WIDE, 0.04, 0.075, 0.015), v(0., 0.05, z)); }
-            for i in 0..4 {
-                let (x, k) = (-0.36 + 0.24 * i as f32, hash(i as u32 + 5));
+            for z in [0.95, 2.0] { m.put(mt(WOOD, -0.5).pat(split), block(WIDE, 0.04, 0.075, 0.015), v(0., 0.05, z)); }
+            for i in 0..3 {
+                let (x, k) = (-0.36 + 0.36 * i as f32, hash(i as u32 + 5));
                 m.put(mt(WOOD, 0.2 + 0.5 * k).pat(split), block(0.07, 0.055, HIGH / 2. - 0.02, 0.02), v(x, 0., HIGH / 2.));
             }
         }
@@ -35,12 +36,12 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
         Figure::CageIce => {
             let ice = mt(BLUE, 1.).spec(3.).pat(frost).of(Stuff::Ice);
             m.put(ice.up(0.5), block(WIDE, 0.10, 0.09, 0.05), v(0., 0., HIGH - 0.09)).put(ice, block(WIDE, 0.12, 0.05, 0.03), v(0., 0., 0.05));
-            for i in 0..5 {
-                let (x, k) = (-0.38 + 0.19 * i as f32, hash(i as u32 + 31));
+            for i in 0..4 {
+                let (x, k) = (-0.39 + 0.26 * i as f32, hash(i as u32 + 31));
                 let waist = 0.9 + 0.7 * k;
-                m.limb(ice.up(0.4 * k), v(x, 0., HIGH - 0.1), v(x, 0., waist), 0.085, 0.045).join_limb(0.03, ice.up(0.4 * k), v(x, 0., waist), v(x, 0., 0.06), 0.045, 0.08);
+                m.limb(ice.up(0.4 * k), v(x, 0., HIGH - 0.1), v(x, 0., waist), 0.085, 0.045).join_limb(0.03, ice.up(0.4 * k), v(x, 0., waist), v(x, 0., 0.06), 0.045, 0.06);
             }
-            for (x, z) in [(-0.28, 1.5), (0.1, 1.25), (0.28, 1.6)] { m.put(ice.up(0.8), block(0.10, 0.03, 0.05, 0.02), v(x, 0., z)); }
+            for (x, z) in [(-0.26, 1.5), (0., 1.25), (0.26, 1.6)] { m.put(ice.up(0.8), block(0.13, 0.03, 0.05, 0.02), v(x, 0., z)); }
         }
         // A plate in a frame, notched. `Open` is how far down it is.
         Figure::Pan => {
