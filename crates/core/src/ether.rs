@@ -620,9 +620,10 @@ impl World {
     /// Whether the player could see this tile, asked once a step for each.
     fn seen(&mut self, x: f32, y: f32) -> bool {
         let i = self.floor.idx(x, y);
-        if self.sim.view[i] == 0 { self.sim.view[i] = 1 + clear(&self.floor, self.player.x, self.player.y, x.floor() + 0.5, y.floor() + 0.5, false) as u8; }
+        if self.sim.view[i] == 0 { self.sim.view[i] = 1 + self.sees_tile(x, y) as u8; }
         self.sim.view[i] == 2
     }
+    fn sees_tile(&self, x: f32, y: f32) -> bool { clear(&self.floor, self.player.x, self.player.y, x.floor() + 0.5, y.floor() + 0.5, false) }
 
     // ------------------------------------------------------------ heaps
     #[inline(always)]
@@ -647,15 +648,22 @@ impl World {
             self.player.ether = (self.player.ether - ETHER_MAX).max(0.);
             self.player.lives += 1;
             self.emit(Ev::Mend, self.player.x, self.player.y, 1.);
-            self.say("Enough of them to make one more of you.");
+            self.say("Your ether is full, and becomes a life.");
         }
+    }
+    /// Whether a grain would be taken in, if it can be seen.
+    fn reels(&self, g: &Grain, at: (f32, f32), r: f32) -> bool { !(g.mind == Mind::Reel || g.iron || g.heat > 0.8 || (g.x - at.0).hypot(g.y - at.1) > r || g.worth > self.room() || g.worth <= 0. && !self.salvages(g.stuff)) }
+    /// Whether `reel_in` would find any.
+    pub(crate) fn would_reel(&self, at: (f32, f32), r: f32) -> bool {
+        let seen = |x: f32, y: f32| match self.sim.view.get(self.floor.idx(x, y)) { Some(1) => false, Some(2) => true, _ => self.sees_tile(x, y) };
+        self.grains.iter().any(|g| self.reels(g, at, r) && seen(g.x, g.y))
     }
     /// Every loose grain within `r` of a place that would be taken in close by sets out from there. Says how many.
     pub(crate) fn reel_in(&mut self, at: (f32, f32), r: f32) -> usize {
         let mut n = 0;
         for k in 0..self.grains.len() {
-            let g = self.grains[k];
-            if g.mind == Mind::Reel || g.iron || g.heat > 0.8 || (g.x - at.0).hypot(g.y - at.1) > r || g.worth > self.room() || g.worth <= 0. && !self.salvages(g.stuff) || !self.seen(g.x, g.y) { continue; }
+            let (gx, gy) = (self.grains[k].x, self.grains[k].y);
+            if !self.reels(&self.grains[k], at, r) || !self.seen(gx, gy) { continue; }
             self.lift(k);
             let g = &mut self.grains[k];
             (g.mind, g.t, g.pinned, g.host) = (Mind::Reel, 0., false, (whim(k) < 0.5) as u32);

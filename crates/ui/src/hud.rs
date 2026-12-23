@@ -38,7 +38,7 @@ fn caption(e: Ev) -> Option<(&'static str, f32)> {
     Some(match e {
         WardenStep => ("heavy steps", 13.), WardenSpots => ("the Warden roars", 40.), WardenLoses => ("the Warden loses you", 40.), WardenSwing => ("iron swings", 8.), WardenReturns => ("something large stands up", 99.),
         SentrySees => ("a sentry hums at you", 14.), SentryAlarm => ("a sentry shrieks", 40.), BatsStir => ("wings shifting", 12.), BatsBurst => ("bats, all at once", 30.),
-        ThiefCome => ("small feet, running", 30.), ThiefTakes => ("a gem, going", 30.), ReaperComes => ("a scythe drags", 99.), HarrierCome => ("wingbeats overhead", 99.), HarrierDive => ("it dives", 20.),
+        ThiefCome => ("small feet, running", 30.), ThiefTakes => ("a gem, taken", 30.), ReaperComes => ("a scythe drags", 99.), HarrierCome => ("wingbeats overhead", 99.), HarrierDive => ("it dives", 20.),
         BoneRise => ("bones getting up", 14.), BoneSwing => ("a pick swings", 8.), Gather => ("something draws itself together", 8.), Hollow => ("a knock, and it is hollow", 8.), Seep => ("something running away behind stone", 6.), KeeperSwing => ("a halberd turns", 10.), KeeperRises => ("the Keeper stands", 20.), RatSqueak => ("a rat squeals", 10.), ToadCroak => ("a toad croaks", 10.),
         WispCalls => ("a voice, calling", 24.), Draft => ("a draft, whistling", 8.), Dart => ("a dart, loosed", 12.), SpikesArm => ("spikes grinding", 6.), FlagCrack => ("the floor cracks", 6.),
         BarHit => ("planks splintering", 40.), GrateDrop => ("a grate slams", 30.), GrateLift => ("a grate lifts", 14.), BombTick => ("a fuse, hissing", 14.), Boom => ("an explosion", 99.), DoorFall => ("a door falling in", 20.), WallFall | RoofFall => ("stone coming down", 24.), PillarGives => ("stone groaning overhead", 16.), Echo => ("a clatter, far off", 99.),
@@ -71,14 +71,14 @@ impl Hud {
 
 /// A button on the pad, by its name on the glyph.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum PadButton { A, B, X, Y, Lb, Rb, Lt, Rt, Up, Right, Down, Left, Start, Back, LeftStick, RightStick, LeftClick, /// The right bumper while the left one is held.
-    BothB }
+pub enum PadButton { A, B, X, Y, Lb, Rb, Lt, Rt, Up, Right, Down, Left, Start, Back, LeftStick, RightStick, LeftClick, /// The right stick pressed, and kept down.
+    RightHold }
 /// The pad layout every prompt assumes; the shell reads its pad through this too, so the two cannot disagree.
-/// Not binds: Start pauses, and pressing the right stick opens the map. In menus A accepts and B goes back.
+/// Not binds: Start pauses, and a click of the right stick opens the map. In menus A accepts and B goes back.
 pub fn pad_button(b: Bind) -> PadButton {
     use PadButton::*;
     match b {
-        Bind::Up | Bind::Down | Bind::Left | Bind::Right => LeftStick, Bind::Use => A, Bind::Attack => Rt, Bind::Shove => Lt, Bind::Lamp => X, Bind::Bar => B, Bind::Mark => BothB, Bind::Power => Rb,
+        Bind::Up | Bind::Down | Bind::Left | Bind::Right => LeftStick, Bind::Use => A, Bind::Attack => Rt, Bind::Shove => Lt, Bind::Lamp => X, Bind::Bar => B, Bind::Mark => RightHold, Bind::Power => Rb,
         Bind::Sprint => Lb, Bind::DropKey => LeftClick, Bind::Inventory => Back, Bind::Slot1 => Up, Bind::Slot2 => Right, Bind::Slot3 => Down, Bind::Slot4 => Left, Bind::NextWeapon => Y,
     }
 }
@@ -102,7 +102,7 @@ pub fn pad_glyph(pen: &mut Pen, x: f32, y: f32, b: PadButton) -> f32 {
     match b {
         A => { face_button(pen, x, y, "A"); 11. } B => { face_button(pen, x, y, "B"); 11. } X => { face_button(pen, x, y, "X"); 11. } Y => { face_button(pen, x, y, "Y"); 11. }
         Lb => word(Nine::Pad, "LB"), Rb => word(Nine::Pad, "RB"), Lt => word(Nine::Trigger, "LT"), Rt => word(Nine::Trigger, "RT"),
-        LeftStick => { face_button(pen, x, y, "L"); 11. } RightStick => { face_button(pen, x, y, "R"); 11. } LeftClick => word(Nine::Pad, "L3"), BothB => { word(Nine::Pad, "LB"); pen.nine(Nine::Pad, r(x + 18., y, 17., 12.), WHITE); let w = pen.width("RB"); pen.text(x + 18. + ((17. - w) / 2.).ceil(), y + 2., "RB", WHITE, On::Bare); 35. }
+        LeftStick => { face_button(pen, x, y, "L"); 11. } RightStick => { face_button(pen, x, y, "R"); 11. } LeftClick => word(Nine::Pad, "L3"), RightHold => { word(Nine::Pad, "R3"); pen.text(x + 20., y + 2., "hold", TEXT, On::Shade); 20. + pen.width("hold") }
         Start => { pen.icon(Icon::PadStart, x, y + 2.); 13. } Back => { pen.icon(Icon::PadBack, x, y + 2.); 13. }
         Up | Right | Down | Left => {
             pen.icon(Icon::PadDpad, x, y + 1.);
@@ -114,7 +114,7 @@ pub fn pad_glyph(pen: &mut Pen, x: f32, y: f32, b: PadButton) -> f32 {
         }
     }
 }
-pub fn pad_width(b: PadButton) -> f32 { use PadButton::*; match b { Lb | Rb | Lt | Rt | LeftClick => 17., BothB => 35., Start | Back => 13., _ => 11. } }
+pub fn pad_width(b: PadButton) -> f32 { use PadButton::*; match b { Lb | Rb | Lt | Rt | LeftClick => 17., RightHold => 38., Start | Back => 13., _ => 11. } }
 /// Mouse buttons are drawn, not named: the shell calls them "Left mouse" and "Right mouse".
 fn mouse(name: &str) -> Option<Icon> { match name { "Left mouse" => Some(Icon::MouseL), "Right mouse" => Some(Icon::MouseR), _ => None } }
 
@@ -175,6 +175,8 @@ impl Ui {
         self.marks.watch(w, &mut self.hints, dt);
         self.hunted(ctx, w, s, pen);
         self.sights(ctx, w, s, pen);
+        self.power.watch(w, dt);
+        self.power_sight(ctx, w, pen);
 
         // ---------------------------------------- top left: what is in your blood
         let (x, mut y) = (8., 8.);
@@ -197,12 +199,16 @@ impl Ui {
         self.corner_map(ctx, w, s, pen, map, map_at);
         let band = tuning::heat_band(w.heat);
         let mut y = map_at.bottom() + 5.;
+        // Dark enough behind them that they read over any room, a white one too.
+        let mood = crate::satchel::heading(w.heat_name());
+        let wide = pen.width(&mood).max(pen.width(w.warden_says)).max(42.);
+        pen.rect(r(map_at.right() - wide - 4., y - 2., wide + 7., if w.warden_says.is_empty() { 23. } else { 23. + LINE }), fade(INK, 0.9));
         // Six teeth for the alarm, filled from the left, and the same thing in words.
         let teeth = (w.alarm.round() as i32).clamp(0, ALARM_MAX as i32);
         for i in 0..ALARM_MAX as i32 { pen.icon(if i < teeth { Icon::HeatOn } else { Icon::HeatOff }, map_at.right() - 42. + i as f32 * 7., y); }
         y += 11.;
         let c = [DIM, TEXT, ORANGE, [250, 126, 84, 255], RED][band];
-        pen.line(r(ctx.w - 176., y, 170., 8.), Al::Right, &crate::satchel::heading(w.heat_name()), c, On::World);
+        pen.line(r(ctx.w - 176., y, 170., 8.), Al::Right, &mood, c, On::World);
         y += LINE;
         if !w.warden_says.is_empty() { pen.line(r(ctx.w - 176., y, 170., 8.), Al::Right, w.warden_says, if hunter.is_some() { RED } else { DIM }, On::World); }
         y += LINE + 3.;
@@ -225,7 +231,7 @@ impl Ui {
             let armed = w.time >= a.from;
             // What lasts for as long as its fire does has no end to show.
             let lasts = a.until == f32::MAX;
-            pen.line(top.top(10.), Al::Mid, if armed { "Walk with the gap" } else if lasts { "Fire is coming out of it" } else { "The doors are down" }, PALE, On::World);
+            pen.line(top.top(10.), Al::Mid, if armed { "Walk with the gap" } else if lasts { "Fire is coming out of it" } else { "It begins to turn" }, PALE, On::World);
             if !lasts { bar(pen, top.top(6.), if armed { (a.until - w.time) / (a.until - a.from).max(0.1) } else { 1. }, ORANGE); }
             top.top(4.);
         }
@@ -246,14 +252,22 @@ impl Ui {
         }
         let quiet = w.notice.is_empty() || !(0. ..6.).contains(&age);
         let (line, new) = self.hints.say(w, &ctx.records.learnt, ctx.records.runs, quiet, dt);
+        let line = line.map(|(l, k)| (l.to_string(), k));
+        let button = self.hints.button;
         if let Some(id) = new { acts.push(Action::Told(id)); }
-        if let Some((line, k)) = line {
+        if let Some((line, k)) = &line {
+            let k = *k;
             let nw = if tall { ctx.w - 24. } else { (ctx.w - aside.max(map_at.w + if touch { 40. } else { 12. }) * 2.).min(320.) };
             let nh = pen.height(line, nw);
             pen.alpha = k;
             pen.para(r(((ctx.w - nw) / 2.).round(), top.y, nw, nh), Al::Mid, line, crate::matter::ETHER, On::World);
-            pen.alpha = 1.;
             top.top(nh + 4.);
+            // The button it speaks of, under it.
+            if let Some(b) = button {
+                let gw = bind_glyph(pen, ctx, s, b, 0., 0., false);
+                if gw > 0. { bind_glyph(pen, ctx, s, b, ((ctx.w - gw) / 2.).round(), top.y, true); top.top(17.); }
+            }
+            pen.alpha = 1.;
         }
         self.hud.low = top.y;
         if s.captions { self.captions(ctx, w, pen, if tall { y.max(top.y) } else { y }, dt); }
@@ -261,7 +275,11 @@ impl Ui {
         self.status(ctx, w, s, pen, touch);
         if touch { self.touch_overlay(ctx, w, pen); }
         pen.layer();
-        if let Some(q) = &w.prompt { self.prompt(ctx, s, pen, q, aside); }
+        if let Some(q) = &w.prompt {
+            // Where there is a choice, Use asks.
+            let asks = w.bench_asks().filter(|b| b.jobs.iter().any(|j| j.can.is_ok() && j.work != gem_core::craft::Work::Snuff)).map(|_| gem_core::Prompt { text: "Choose what to do with your edge".into(), ..q.clone() });
+            self.prompt(ctx, s, pen, asks.as_ref().unwrap_or(q), aside);
+        }
     }
 
     fn corner_map(&mut self, ctx: &Ctx, w: &World, s: &Settings, pen: &mut Pen, map: &mut MapImage, at: R) {

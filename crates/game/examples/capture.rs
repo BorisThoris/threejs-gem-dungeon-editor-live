@@ -31,7 +31,7 @@ fn told(w: &World) {
     for m in &w.mobs { println!("{:?} {} {}{}", m.kind, m.x, m.y, if m.clad { " clad" } else { "" }); }
 }
 
-struct Studio { gfx: Renderer, game: Game, hud: bool }
+struct Studio { gfx: Renderer, game: Game, hud: bool, device: Device }
 impl Studio {
     fn new(a: &Args) -> Studio {
         let size = a.get("--size").unwrap_or("1920x1080").split_once('x').map(|(w, h)| (w.parse().unwrap(), h.parse().unwrap())).unwrap();
@@ -60,7 +60,7 @@ impl Studio {
             while w.depth < depth && depth <= 3 { let text = w.checkpoint().replace(&format!("depth={}", w.depth), &format!("depth={}", w.depth + 1)); *w = World::resume(&text).unwrap(); }
             if depth == 4 { w.phase = Phase::Crossroads; w.face_crown(); }
         }
-        Studio { gfx, game, hud: !a.has("--no-hud") }
+        Studio { gfx, game, hud: !a.has("--no-hud"), device: Device::Keyboard }
     }
     fn save(&mut self, path: &str) {
         let (w, h, px) = self.gfx.read_pixels();
@@ -74,7 +74,7 @@ impl Studio {
         let start = std::time::Instant::now();
         let ui = self.gfx.ui_size(self.game.settings.ui_scale);
         let g = &self.gfx;
-        self.game.frame(dt, &Hands { input, look: (0., 0.), press, device: Device::Keyboard, ui, to_ui: &|x, y, h| g.to_ui(x, y, h), key_name: &keys::name });
+        self.game.frame(dt, &Hands { input, look: (0., 0.), press, device: self.device, ui, to_ui: &|x, y, h| g.to_ui(x, y, h), key_name: &keys::name });
         if !self.hud { self.game.out.quads.clear(); }
         let game = start.elapsed().as_secs_f32() * 1000.;
         self.gfx.lens = self.game.lens();
@@ -126,6 +126,8 @@ impl Reel {
 ///     roll NAME (films from here on) | rest (stops filming, for setting up; `roll` goes on with the same film)
 ///     move X Y to X Y P S (walks and turns there in S seconds, P the pitch) | panel [off] | lens Stuff|Zone|Heat|Bonds|Worn|Hangs|Carries|Wet|Owner|Off | shot NAME
 ///     page Paint|SetDown|Harm|Why|Bank|Scene|Cost [ROW TO] (the workbench, and one row of it turned to this; an underscore is a space) | do (what the page does, where you look) | back | stop | go (the lab's clock) | bring (the scene last kept, out of its line of text)
+///     first SEED (the first floor of a first descent, before the plates that lie there)
+///     device Keyboard|Pad|Touch (what the prompts speak of, and what is drawn for fingers) | use | press up|down|left|right|accept|back|bag (in a menu)
 ///     set calm|flashes|contrast|captions|marks|touch [off]
 fn lab(s: &mut Studio, dir: &str) {
     use gem_core::Mode;
@@ -190,8 +192,18 @@ fn lab(s: &mut Studio, dir: &str) {
             "door" => { let b = [gem_core::map::Biome::Timber, gem_core::map::Biome::Stone, gem_core::map::Biome::Moss, gem_core::map::Biome::Cistern, gem_core::map::Biome::Ember, gem_core::map::Biome::Bone]; *world = gem_core::World::lab_door(n(1) as u32, *b.iter().find(|b| format!("{b:?}") == w[2]).expect("a biome")); s.game.view.yaw = world.player.face; }
             "known" => for r in &mut world.floor.rooms { r.visited = true; },
             "weak" => { *world = gem_core::World::lab_weak(n(1) as u32); s.game.view.yaw = world.player.face; }
+            "first" => {
+                *world = World::new(n(1) as u32, Delver::ALL[0]);
+                world.phase = Phase::Play;
+                let at = world.lost.iter().find(|l| l.suit.is_some()).expect("plates on the first floor").at;
+                let free = |x: f32, y: f32| { let f = &world.floor; f.room_of(x, y) == f.room_of(at.0, at.1) && f.flags[f.idx(x, y)] & gem_core::map::SOLID == 0 };
+                let (x, y) = (0..16).map(|k| k as f32 * std::f32::consts::TAU / 16.).map(|a| (at.0 + a.cos() * 1.2, at.1 + a.sin() * 1.2)).find(|p| free(p.0, p.1)).expect("somewhere to stand");
+                let p = &mut world.player;
+                (p.x, p.y, p.px, p.py) = (x, y, x, y);
+                (s.game.view.yaw, s.game.view.pitch) = ((at.1 - y).atan2(at.0 - x), -0.75);
+                secs = 0.5;
+            }
             "secret" => { let (w, at) = gem_core::World::lab_secret(n(1) as u32, w[2]); s.game.view.yaw = w.player.face; println!("{:?} seed {} depth {} in room {}", at, w.seed, w.depth, w.floor.room_of(w.player.x, w.player.y)); *world = w; }
-            "use" => (secs, input.use_) = (0.3, true),
             "relic" => world.player.relics.push(*gem_core::Relic::ALL.iter().find(|r| format!("{r:?}") == w[1]).expect("a relic")),
             "stand" => { let (d, side) = (n(1), n(2)); let p = &mut world.player; let (s, c) = p.face.sin_cos(); (p.x, p.y) = (p.x + c * d - s * side, p.y + s * d + c * side); (p.px, p.py) = (p.x, p.y); }
             "wisp" => { world.lab_wisp(n(1), n(2)); }
@@ -201,6 +213,14 @@ fn lab(s: &mut Studio, dir: &str) {
             // An edge, or what a blade is wet with; so much of something to bind; and a power, worked.
             "edge" => world.lab_edge(stuff(1)),
             "store" => world.lab_store(stuff(1), n(2) as u16),
+            "device" => { s.device = *[Device::Keyboard, Device::Pad, Device::Touch].iter().find(|d| format!("{d:?}") == w[1]).expect("a device"); secs = 0.05; }
+            "use" => (secs, input.use_) = (0.3, true),
+            "press" => {
+                let mut p = Press::default();
+                *match w[1] { "up" => &mut p.up, "down" => &mut p.down, "left" => &mut p.left, "right" => &mut p.right, "accept" => &mut p.accept, "back" => &mut p.back, "bag" => &mut p.inventory, o => panic!("no press called {o}") } = true;
+                s.play(1. / 60., p, Input::default());
+                secs = 0.3;
+            }
             "power" => {
                 world.player.craft.power = *gem_core::powers::Power::ALL.iter().find(|p| p.name().to_lowercase() == w[1].to_lowercase()).expect("a power");
                 world.player.ether = world.player.ether.max(60.);

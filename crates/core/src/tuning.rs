@@ -755,6 +755,21 @@ pub mod lab {
     pub const HEAT_REACH: f32 = 0.2;
 }
 
+/// What is put near the way in of the first floor: see `crate::first`.
+pub mod first {
+    /// Rooms away from the way in; how much of the dead man's suit is left; how far out of the way it may lie, in steps.
+    pub const DOORS: i32 = 2;
+    pub const LEFT_OF_IT: f32 = 0.3;
+    pub const STREWN: f32 = 8.;
+    /// Seconds it lies there once its room has been entered, before the time any plates have begins.
+    pub const WAITS: f32 = 240.;
+}
+/// What is written on the walls: see `crate::scrawl`.
+pub mod scrawl {
+    /// The share of a thing a stuff has to be before anybody would write about it; and more letters than any line has.
+    pub const MATTERS: f32 = 0.12;
+    pub const LONGEST: usize = 110;
+}
 pub mod craft {
     /// Grains of one stuff that can be carried, how many an edge takes, and what mending something bigger does.
     pub const STORE_HOLDS: u16 = 600;

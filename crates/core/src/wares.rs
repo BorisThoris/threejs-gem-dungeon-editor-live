@@ -24,7 +24,7 @@ impl World {
 
     // ------------------------------------------------------------ Drowned Man's Glove
     /// Whoever a shove has thrown back is cold through, wherever he is by now.
-    pub(crate) fn cold_touch(&mut self, m: &mut Mob) { if self.has(Relic::Glove) && m.mode != Mode::Dead { self.chill_body(m); } }
+    pub(crate) fn cold_touch(&mut self, m: &mut Mob) { if self.has(Relic::Glove) && m.mode != Mode::Dead && parts(m.kind) { self.chill_body(m); } }
     /// It has landed, or landed on nothing: there is cold in it either way, for the place it was meant for.
     pub(crate) fn cold_hand(&mut self) {
         if !self.has(Relic::Glove) { return; }

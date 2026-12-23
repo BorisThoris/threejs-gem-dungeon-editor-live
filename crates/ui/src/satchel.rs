@@ -133,7 +133,7 @@ impl Ui {
         // The rest of what is carried, under the grid.
         let rows = p.slots.max(p.items.len()).div_ceil(4).min(4) as f32;
         let mut y = top + rows * (tile + 2.) + 11.;
-        for (icon, line) in [(Icon::Gem, if w.toll > 0 { format!("{} of {} for the door", p.gems, w.toll) } else { plural(p.gems, "gem", "gems") }), (Icon::Key, if p.keys > 0 { plural(p.keys, "iron key", "iron keys") } else { "No key".into() }), (Icon::Kit, plural(p.kits, "barricade", "barricades"))] {
+        for (icon, line) in [(Icon::Gem, if w.toll > 0 { format!("{} of {} for the door", p.gems, w.toll) } else { plural(p.gems, "gem", "gems") }), (Icon::Key, if p.keys > 0 { plural(p.keys, "iron key", "iron keys") } else { "No key".into() }), (Icon::Kit, if p.kits > 0 { format!("Planks for {}", plural(p.kits, "door", "doors")) } else { "No planks".into() })] {
             if y + 9. > left.bottom() - 21. { break; }
             let (iw, ih) = pen.icon_size(icon);
             pen.icon(icon, left.x + ((11. - iw) / 2.).floor(), y + ((8. - ih) / 2.).floor());
@@ -145,13 +145,16 @@ impl Ui {
             pen.line(r(left.x + 16., y, left.w - 16., 8.), Al::Left, &format!("{:.0} ether", p.ether.floor()), DIM, On::Shade);
             y += 13.;
         }
-        // What has been gathered: a tube of each, marked off in edges.
-        if y + 9. <= left.bottom() - 21. {
+        // What has been gathered: the sign of each, over a tube marked off in edges where there is room for that.
+        if y + 8. <= left.bottom() - 21. {
             let holds = gem_core::tuning::craft::STORE_HOLDS as f32;
             for (i, (stuff, n)) in p.craft.store.all().enumerate() {
-                let (at, c) = (r(left.x + 2. + i as f32 * 22., y, 20., 7.), gem_core::craft::edge_rgb(stuff));
+                let x = left.x + 2. + i as f32 * 22.;
+                pen.icon(crate::forge::sign(stuff), x + 6., y);
+                if y + 15. > left.bottom() - 21. { continue; }
+                let (at, c) = (r(x, y + 9., 20., 6.), gem_core::craft::edge_rgb(stuff));
                 pen.rect(at, INK);
-                pen.rect(r(at.x + 1., at.y + 1., (18. * n as f32 / holds).ceil(), 5.), [c[0], c[1], c[2], 255]);
+                pen.rect(r(at.x + 1., at.y + 1., (18. * n as f32 / holds).ceil(), 4.), [c[0], c[1], c[2], 255]);
                 for k in 1..3 { pen.rect(r(at.x + 1. + k as f32 * 6., at.y + 1., 1., 2.), INK); }
             }
         }
@@ -163,7 +166,7 @@ impl Ui {
         let mut arms = arms;
         let mut seen: Option<(&'static str, String, String, Color)> = None;
         let mut shown = None;
-        pen.line(arms.top(12.), Al::Left, "Arms", GOLD, On::Shade);
+        pen.line(arms.top(12.), Al::Left, "Weapons", GOLD, On::Shade);
         // Five to a rack at most; past three they stand closer.
         let rack = if p.weapons.len() > 3 { if ctx.h < 300. { 17. } else { 20. } } else { 24. };
         for (i, &a) in p.weapons.iter().enumerate().take(5) {
@@ -261,7 +264,7 @@ impl Ui {
             if !line.is_empty() { let h = pen.height(&line, mid.w); pen.para(mid.top(h + 4.), Al::Left, &line, TEAL, On::Shade); }
             pen.para(mid, Al::Left, &text, TEXT, On::Shade);
         } else {
-            let line = if p.items.is_empty() { "Nothing in the bag yet." } else { "Pick something to look at it." };
+            let line = if p.items.is_empty() { "Nothing in the satchel yet." } else { "Pick something to look at it." };
             pen.para(mid.moved(0., (mid.h / 2. - 12.).max(0.)), Al::Mid, line, FAINT, On::Shade);
         }
         if self.nav.focus < ARMS || (ARMS..DO).contains(&self.nav.focus) { self.glow_frame(pen, ctx.dt); }
@@ -421,7 +424,7 @@ fn stats(w: &World, a: Weapon) -> String {
     let (dull, takes, harm) = (g.dull[a as usize], g.bound.takes(a), k.damage + g.bound.hone(a).map_or(0, |h| h.cuts));
     let pace = match takes { t if t < 0.7 => "quick", t if t < 1. => "steady", _ => "slow" };
     let heard = format!("Heard {:.0} paces away", k.noise);
-    if k.balls > 0 { return format!("Damage {}{}\nCarries {:.0} paces\nOne charge a shot\nPace {pace}, {:.1}s\n{heard}", k.damage, if k.balls > 1 { format!(", {} balls", k.balls) } else { String::new() }, k.reach, takes); }
+    if k.balls > 0 { return format!("Damage {}{}\nCarries {:.0} paces\nTakes powder, or {:.0} ether\nPace {pace}, {:.1}s\n{heard}", k.damage, if k.balls > 1 { format!(", {} balls", k.balls) } else { String::new() }, k.reach, gem_core::tuning::ether::ETHER_SHOT, takes); }
     let edge = match dull { d if d <= 0. => "keen", d if d < gem_core::tuning::gear::MENDS_AT => "nicked", d if d < 1. => "going", _ => "blunt" };
     format!("Damage {}, edge {edge}\nReach {:.1} paces\nSweep {:.0} degrees\nPace {pace}, {:.1}s\n{heard}", harm, k.reach, k.arc * 2., takes)
 }

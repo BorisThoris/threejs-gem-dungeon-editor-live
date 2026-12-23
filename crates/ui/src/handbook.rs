@@ -85,7 +85,7 @@ impl Ui {
             match p {
                 Some((text, left)) => {
                     // Its colour on the floor, for what can lie there.
-                    if let Some(rgb) = s.row().flow.map(|f| f.rgb).or(s.row().grows.map(|g| g.rgb)) { let b = r(at.x + 8., at.y + 5., 10., 8.); pen.rect(b, INK); pen.rect(b.inset(1.), [rgb[0], rgb[1], rgb[2], 255]); } else { pen.icon(Icon::Dot, at.x + 9., at.y + 6.); }
+                    if let Some(rgb) = s.row().flow.map(|f| f.rgb).or(s.row().grows.map(|g| g.rgb)) { let b = r(at.x + 8., at.y + 5., 10., 8.); pen.rect(b, INK); pen.rect(b.inset(1.), [rgb[0], rgb[1], rgb[2], 255]); } else if s.hone().is_some() { pen.icon(crate::forge::sign(*s), at.x + 9., at.y + 6.); } else { pen.icon(Icon::Dot, at.x + 9., at.y + 6.); }
                     pen.line(t.top(11.), Al::Left, &crate::satchel::heading(s.row().name), GOLD, On::Shade);
                     let h = pen.height(text, tw);
                     pen.para(t.top(h), Al::Left, text, TEXT, On::Shade);

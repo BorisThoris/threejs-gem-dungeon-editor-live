@@ -2,6 +2,7 @@
 
 #[path = "../examples/shared/stage.rs"]
 mod stage;
+mod words;
 use crate as ui_api;
 use crate::draw::{Log, r};
 use crate::*;
@@ -72,7 +73,11 @@ fn every_item_and_writing_fits() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-fn scene(name: &str) -> stage::Scene { stage::scenes().into_iter().find(|s| s.name == name).unwrap() }
+/// A copy of one of them: to stage them all takes a good part of a second.
+fn scene(name: &str) -> stage::Scene {
+    static ALL: std::sync::LazyLock<Vec<stage::Scene>> = std::sync::LazyLock::new(stage::scenes);
+    ALL.iter().find(|s| s.name == name).unwrap().clone()
+}
 fn drive(name: &str, script: Vec<Press>) -> (Ui, Vec<Action>) {
     let (atlas, _) = stage::atlas();
     let mut sc = scene(name);
@@ -89,6 +94,25 @@ fn a_run_can_be_started_by_keys_with_a_seed() {
     let (_, acts) = drive("title", vec![down(), ok(), right(), digit(4), digit(2), ok()]);
     // The last delver was the Robber; one to the right is the Ratcatcher.
     assert_eq!(acts, vec![Action::Start { delver: Delver::Ratcatcher, seed: Some(42) }]);
+}
+/// Typed, Enter is Done and not the lit digit; Backspace takes one away and leaves the panel where it is.
+#[test]
+fn a_seed_can_be_typed_and_mended() {
+    use stage::*;
+    let digit = |d| Press { digit: Some(d), ..Press::default() };
+    let erase = || Press { digit: Some(10), back: true, ..Press::default() };
+    let open = || vec![down(), ok(), up(), ok()];
+    let mut k = open();
+    k.extend([digit(4), digit(2), digit(9), erase(), ok()]);
+    let (ui, acts) = drive("title", k.clone());
+    assert_eq!((ui.choose.seed.as_str(), ui.choose.pad, acts), ("42", false, vec![]));
+    // And the next press goes down with it.
+    k.push(ok());
+    assert!(matches!(drive("title", k).1[..], [Action::Start { seed: Some(42), .. }]));
+    let mut k = open();
+    k.extend([digit(4), erase(), erase()]);
+    let (ui, _) = drive("title", k);
+    assert!(ui.choose.pad && ui.choose.seed.is_empty());
 }
 #[test]
 fn using_and_moving_from_the_satchel() {
@@ -239,7 +263,20 @@ fn fingers_find_their_buttons_and_only_in_play() {
             assert!(t.x >= -4. && t.y >= 0. && t.x + t.w <= w + 4. && t.y + t.h <= h + 4., "{t:?} at {w}x{h}");
             if !matches!(t.what, Touch::Stick | Touch::Look) { assert_eq!(ui.touch_at(t.x + t.w / 2., t.y + t.h / 2.), Some(t.what), "{w}x{h}"); }
         }
-        assert_eq!(all.len(), 17);
+        // A stick, the view, eight buttons, the map with three beside it, the belt, and the count of keys while there is one.
+        assert_eq!(all.len(), 19);
+        // No two that are pressed lie over each other, and all of them are on the glass.
+        let zone = |t: &TouchRegion| matches!(t.what, Touch::Stick | Touch::Look);
+        for (i, a) in all.iter().enumerate().filter(|a| !zone(a.1)) {
+            assert!(a.w.min(a.h) >= 26., "{a:?} is too small for a thumb");
+            for b in all[..i].iter().filter(|b| !zone(b)) {
+                let (ax, ay, bx, by) = (a.x + a.w / 2., a.y + a.h / 2., b.x + b.w / 2., b.y + b.h / 2.);
+                // A circle against a circle, a circle against the nearest of a box, and a box against a box.
+                let near = |cx: f32, cy: f32, q: &TouchRegion| (cx - cx.clamp(q.x, q.x + q.w)).hypot(cy - cy.clamp(q.y, q.y + q.h));
+                let clear = match (a.round, b.round) { (true, true) => (ax - bx).hypot(ay - by) >= (a.w + b.w) / 2. - 0.01, (true, false) => near(ax, ay, b) >= a.w / 2. - 0.01, (false, true) => near(bx, by, a) >= b.w / 2. - 0.01, _ => a.x >= b.x + b.w || b.x >= a.x + a.w || a.y >= b.y + b.h || b.y >= a.y + a.h };
+                assert!(clear, "{:?} lies over {:?} at {w}x{h}", a.what, b.what);
+            }
+        }
         stage::play(&mut ui, &mut scene("pause"), w, h, &mut out, |_, _| {});
         assert!(ui.touch_regions().is_empty());
     }
@@ -419,5 +456,47 @@ fn a_blow_reads_by_its_shape() {
 fn a_line_is_told_once_and_reported() {
     let (ui, acts) = drive("hint_long", vec![]);
     assert_eq!(acts.iter().filter(|a| matches!(a, Action::Told(_))).count(), 1, "{acts:?}");
-    assert!(ui.log.lines.iter().any(|l| l.2.contains("ether shot")));
+    assert!(ui.log.lines.iter().any(|l| l.2.contains("charge")));
+}
+
+/// Keys choose and do in one; a finger looks first and presses the button after; and what cannot be done is not asked for.
+#[test]
+fn the_table_at_the_anvil_asks_for_what_was_chosen() {
+    use gem_core::craft::Work;
+    use gem_matter::Stuff;
+    use stage::*;
+    assert_eq!(drive("forge", vec![down(), down(), down(), down(), ok()]).1, vec![Action::Work(Work::Bind(Stuff::ALL.into_iter().filter(|s| s.hone().is_some()).nth(4).unwrap())), Action::Pause(false)]);
+    // There is not enough of the first.
+    let mut sc = scene("forge");
+    let w = sc.world.as_mut().unwrap();
+    let short = w.bench().unwrap().jobs.iter().position(|j| j.can.is_err()).expect("one of them is short");
+    let mut k = vec![down(); short];
+    k.push(ok());
+    assert_eq!(drive("forge", k).1, vec![]);
+    // What is held and what it takes are said apart, and what is on already is no fault.
+    let words = |name: &str| drive(name, vec![]).0.log.lines.iter().map(|l| l.2.to_string()).collect::<Vec<_>>();
+    assert!(words("forge").iter().any(|l| l == "480, takes 200") && words("forge").iter().any(|l| l == "90 of 200"), "{:?}", words("forge"));
+    assert!(words("forge_coals").iter().any(|l| l == "on the blade"), "{:?}", words("forge_coals"));
+    // Leaving goes straight back to the game.
+    assert_eq!(drive("forge", vec![Press { back: true, ..Press::default() }]).1, vec![Action::Pause(false)]);
+    assert!(matches!(drive("forge_coals", vec![ok()]).1[..], [Action::Work(Work::Mend { .. })]));
+
+    let (atlas, _) = stage::atlas();
+    for (w, h) in SIZES {
+        let (mut ui, mut out) = (Ui::new(&atlas), UiFrame::default());
+        let mut sc = scene("forge_touch");
+        sc.script = vec![];
+        stage::play(&mut ui, &mut sc, w, h, &mut out, |_, _| {});
+        let mut tap = |ui: &mut Ui, id: u32| {
+            let at = ui.nav.at(id).unwrap().mid();
+            let mut acts = vec![];
+            for (down, up) in [(true, false), (false, false), (false, true), (false, false)] {
+                let press = Press { pointer: Some(at), down_now: down, up_now: up, held: !up, ..Press::default() };
+                acts.extend(ui.frame(&Ctx { press, ..ctx(&sc, w, h) }, &mut sc.settings.clone(), &mut out));
+            }
+            acts.into_iter().filter(|a| !matches!(a, Action::Sound(_))).collect::<Vec<_>>()
+        };
+        assert_eq!(tap(&mut ui, 4), vec![], "{w}x{h}");
+        assert!(matches!(tap(&mut ui, 40)[..], [Action::Work(Work::Bind(_)), Action::Pause(false)]), "{w}x{h}");
+    }
 }
