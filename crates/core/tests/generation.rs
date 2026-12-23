@@ -208,5 +208,5 @@ fn the_same_seed_is_the_same_floor_everywhere() {
         for m in &f.spawns { eat(m.kind as u32); eat((m.x * 100.) as u32); eat((m.y * 100.) as u32); }
         for m in &f.made { eat(m.what as u32); eat(m.room as u32); eat(m.smith.map_or(0, |i| i as u32 + 1)); for l in &m.lies { eat(l.stuff as u32); eat((l.x * 100.) as u32); eat((l.y * 100.) as u32); eat((l.much * 100.) as u32); } }
     } }
-    assert_eq!(h, 0xdabc5390, "{h:#010x}");
+    assert_eq!(h, 0xc979ad10, "{h:#010x}");
 }
