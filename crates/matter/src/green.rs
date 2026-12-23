@@ -17,7 +17,7 @@ const PALE: Ramp = &[0x1f2a1c, 0x3a5228, 0x5f7f35, 0x8fae48, 0xc0cf66, 0xeef0a0]
 const BIRCH: Ramp = &[0x3a3238, 0x6d6468, 0xa39c98, 0xcfc9bd, 0xeeeadb, 0xffffff];
 
 /// How much bigger its grains are than those of what walks.
-pub fn coarse(f: Figure) -> f32 { match f { Figure::Oak | Figure::Pine | Figure::Birch => 1.9, Figure::Bush => 1.5, Figure::Stump | Figure::Log => 1.4, f if f as u8 >= Figure::Cabbage as u8 => crate::garden::coarse(f), _ => 1. } }
+pub fn coarse(f: Figure) -> f32 { match f { Figure::Oak | Figure::Pine | Figure::Birch => 1.9, Figure::Bush => 1.5, Figure::Stump | Figure::Log => 1.4, _ => crate::garden::coarse(f) } }
 /// How far the wind takes the top of it, for each unit of height squared; 0 for what is no plant.
 pub fn sways(f: Figure) -> f32 { match f { Figure::Oak => 0.0045, Figure::Pine => 0.0035, Figure::Birch => 0.0075, Figure::Bush => 0.02, _ => crate::garden::sways(f) } }
 /// Whether it is a tree that stands.
