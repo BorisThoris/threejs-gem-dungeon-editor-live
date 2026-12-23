@@ -147,6 +147,7 @@ impl World {
         self.lay_out();
         self.growth_lay();
         self.appetite_people();
+        self.being_settle();
         if !self.mobs.iter().any(|m| m.kind == MobKind::Warden) { self.player.ether = (self.player.ether + std::mem::take(&mut self.sim.stolen)).min(crate::tuning::ether::ETHER_MAX); }
         if depth > FLOORS {
             let hp = BOSS_HP * power(self.cycle);
@@ -177,11 +178,11 @@ impl World {
     }
 
     pub(crate) fn spawn(&mut self, kind: MobKind, x: f32, y: f32) -> &mut Mob {
-        let hp = match kind { MobKind::Warden => WARDEN_HP, MobKind::Harrier => HARRIER_HP, MobKind::Bonehand => BONE_HP, MobKind::Husk => crate::tuning::ether::HUSK_HP, _ => 1 } * power(self.cycle);
+        let hp = match kind { MobKind::Warden => WARDEN_HP, MobKind::Harrier => HARRIER_HP, MobKind::Bonehand => BONE_HP, MobKind::Husk => crate::tuning::ether::HUSK_HP, _ => crate::beings::nature(kind).map_or(1, |n| n.hp) } * power(self.cycle);
         let id = self.sim.next_id;
         self.sim.next_id += 1;
         let face = self.rng().between(-3.1, 3.1);
-        let mode = match kind { MobKind::Bonehand => Mode::Sleep, MobKind::Warden | MobKind::Rat | MobKind::Louse | MobKind::Stoat | MobKind::Moth => Mode::Wander, MobKind::Harrier | MobKind::Cutpurse => Mode::Away, _ => Mode::Idle };
+        let mode = match kind { k if crate::beings::nature(k).is_some_and(|n| n.sleeps) => Mode::Sleep, MobKind::Bonehand => Mode::Sleep, MobKind::Warden | MobKind::Rat | MobKind::Louse | MobKind::Stoat | MobKind::Moth => Mode::Wander, MobKind::Harrier | MobKind::Cutpurse => Mode::Away, _ => Mode::Idle };
         self.mobs.push(Mob {
             id, kind, x, y, px: x, py: y, h: 0., face: if matches!(kind, MobKind::Keeper | MobKind::Crown) { 1.57 } else { face }, mode, t: 0., hp, max_hp: hp,
             moving: false, hurt_until: 0., since: 1., room: self.floor.room_of(x, y), gone: matches!(kind, MobKind::Harrier | MobKind::Cutpurse), v: if kind == MobKind::Sentry { face } else { 0. },
@@ -571,7 +572,7 @@ impl World {
         }
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
-        if let Some((x, y)) = charge { self.arc(x, y); }
+        if let Some((x, y)) = charge { self.being_charged(x, y); self.arc(x, y); }
     }
     /// Ether out of a gun is a charge: where it comes down in something wet, it is everywhere that is wet.
     fn comes_down(&self, x: f32, y: f32, face: f32) -> (f32, f32) {
@@ -1392,9 +1393,9 @@ impl Mob {
     /// Knocked back into the start of its stagger, whatever it was at.
     pub fn reel(&mut self, long: f32) { self.leave(self.act()); self.mode = Mode::Stagger; self.t = 0.; self.timer = long; }
     /// Can be struck.
-    pub fn fightable(&self) -> bool { !self.gone && self.mode != Mode::Dead && matches!(self.kind, MobKind::Warden | MobKind::Bonehand | MobKind::Harrier | MobKind::Cutpurse | MobKind::Rat | MobKind::Keeper | MobKind::Husk | MobKind::Louse | MobKind::Stoat) }
+    pub fn fightable(&self) -> bool { !self.gone && self.mode != Mode::Dead && (crate::beings::made(self.kind) || matches!(self.kind, MobKind::Warden | MobKind::Bonehand | MobKind::Harrier | MobKind::Cutpurse | MobKind::Rat | MobKind::Keeper | MobKind::Husk | MobKind::Louse | MobKind::Stoat)) }
     /// Opens doors and blocks doorways.
-    pub fn walks(&self) -> bool { matches!(self.kind, MobKind::Warden | MobKind::Bonehand | MobKind::Cutpurse | MobKind::Rat | MobKind::Husk | MobKind::Louse | MobKind::Stoat) }
+    pub fn walks(&self) -> bool { crate::beings::made(self.kind) || matches!(self.kind, MobKind::Warden | MobKind::Bonehand | MobKind::Cutpurse | MobKind::Rat | MobKind::Husk | MobKind::Louse | MobKind::Stoat) }
     /// Has feet on the ground now, for things that bite feet.
     pub fn grounded(&self) -> bool { !self.gone && !matches!(self.mode, Mode::Dead | Mode::Sleep) && (self.walks() || self.kind == MobKind::Harrier && (self.mode == Mode::Down || self.flag)) }
 }

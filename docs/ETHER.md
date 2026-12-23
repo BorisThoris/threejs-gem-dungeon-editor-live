@@ -38,6 +38,7 @@ met. A missing limb was known to the rules by its zone, creature by creature. Fu
 | Finding out | what the player has seen, and whose fire it was | `core/src/learn.rs`, `blame.rs`; the words in `ui/src/lessons.rs`, `handbook.rs` |
 | Growth, Appetite | what spreads and lives on what; what small creatures go for | `core/src/growth.rs`, `appetite.rs` |
 | Craft, Powers | what the player has salvaged, what is bound to an edge; Set, Draw and Mend | `core/src/craft.rs`, `powers.rs` |
+| Beings | creatures that are only a blueprint, an anatomy and a row | `core/src/beings.rs`, `matter/src/beings.rs` |
 | Inspector | what is under a line of sight, and the colours the lens shows | `core/src/inspect.rs` |
 | Assay Room | one of everything, a workbench, and why it happened | `core/src/lab.rs`, `bench.rs`, `tries.rs`, `why.rs`, `scene.rs` |
 
@@ -95,6 +96,14 @@ are coats, taken by dipping, and are used up. Three powers (`powers.rs`) are pai
 hot; Draw pulls what is loose; Mend regrows bonds, whoever they belong to. Each asks the bank and the anatomy what it has met,
 never a name. Nothing is made from nothing: what Mend regrows is written down in `sim.owing`, and salvage pays that first.
 
+**Creatures that are only rows.** A golem, a clockwork guard and a slime have no mind of their own: each is a blueprint, an anatomy
+and a line in `core/src/beings.rs`, and hunts as a Bonehand does. The anatomy says what is odd about them, and the rules ask it,
+never the name. `hard`: all of it costs what its stuff costs, so an edge is wasted on stone, unless the blow is heavy enough to
+crack it (`cracks` in the bank) or fire and water have made it brittle. `mends`: it fits loose heaps of that stuff where a limb was.
+`runs_on`: it goes by so many drops, is slower the fewer are left, and is too stiff in the cold. `shorts`: a charge stops it for so
+long. `drinks`: it is made of what it last crossed, and carries, burns, eats iron or freezes as that does. They are put down after
+everybody else with dice of their own, so a floor and a run draw the same with them or without.
+
 **Finding out.** Rules report a meeting with `World::came`; the interface words it from the bank, once, and the handbook shows
 the same words. At the crosshair armour answers with bars and a lost limb with a broken ring.
 
@@ -147,16 +156,15 @@ Budget: all of it at once stays under 2 ms in the middle and 8 ms at the 99th, n
 Each is playable by itself. The first is this branch.
 
 Done: the slice, the building, heat, the player as matter, rooms made of something, creatures that rebuild, finding out,
-living things, the playground, working matter.
+living things, the playground, working matter, beings of stone, clockwork and slime.
 
 Being built, each on its own branch from there:
 
 1. **Circuits.** Charge through whatever conducts, crystal that keeps it, machinery that wants it.
-2. **Beings.** A golem, a clockwork guard and a slime, as data.
-3. **The Crown** as a structure with a fire in it, not a bar with phases.
-4. **Secrets** that are there to be read: hollow walls, veins, things inside things, rooms where something happened.
-5. **Senses.** Sound and surfaces out of the bank's rows.
-6. **Flow.** Water that runs, floods, and one rule for what stands on what.
+2. **The Crown** as a structure with a fire in it, not a bar with phases.
+3. **Secrets** that are there to be read: hollow walls, veins, things inside things, rooms where something happened.
+4. **Senses.** Sound and surfaces out of the bank's rows.
+5. **Flow.** Water that runs, floods, and one rule for what stands on what.
 
 ## 7. How the old was moved
 

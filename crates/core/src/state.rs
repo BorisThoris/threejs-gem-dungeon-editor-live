@@ -211,6 +211,12 @@ pub enum Ev {
     /// A power has done something there; and another one comes to hand. n: which.
     Worked,
     PowerTurns,
+    /// A golem: stone going over stone. For this and the next two, n is as `beings::WAKES` and what follows it.
+    Grind,
+    /// A clockwork guard.
+    Ratchet,
+    /// A slime.
+    Slosh,
     Notice,
 }
 

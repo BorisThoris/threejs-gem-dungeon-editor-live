@@ -44,6 +44,7 @@ pub fn manner(ev: Ev) -> Manner {
         Gem | Win | Lose | BossDead | PuzzleWon | RelicGet => (8, 0., 0.45),
         WardenStep => (7, 5.5, 0.),
         WardenSwing | WardenStagger | WardenRout | WardenLoses | WardenReturns | KeeperSwing | KeeperKneels | KeeperRises | BossStrike | BossBeat => (7, 8., 0.25),
+        Grind | Ratchet | Slosh => (5, 7., 0.1),
         ReaperComes | ReaperStrikes => (8, 9., 0.4),
         SentryAlarm | HarrierCome | HarrierDive | SentrySees | BoneRise => (7, 7., 0.25),
         GrateDrop | GrateBreak | BarHit | Smash | BatsBurst | Rattle | Echo | WallOpen | WallFall | PillarGives | RoofFall | DoorFall | FlagFall | ArenaStart => (6, 7., 0.2),
@@ -653,6 +654,28 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
             k.hit(Bell, midi(38.), 0.35, 5., 0.4, 0.1); iron_rain(k, 4, 0.14, 0.1, 0.8);
         }
 
+        // --- those that are only rows: see `gem_core::beings` for what n is ---
+        Grind => match m.n as i32 {
+            4 => { k.thump(72., 38., 0.22, 0.6); k.hit(Stone, 130., 0.4, 0.12, 0.35, 0.); k.grit(60., 900., 0.08, 0.15, 0.3, 0.02); }
+            1 => { k.whoosh(90., 420., 0.3, 1.); k.thump(90., 30., 0.5, 1.); k.hit(Stone, 105., 0.5, 0.3, 0.7, 0.04); k.grit(120., 1700., 0.1, 0.5, 0.6, 0.06); }
+            2 => { for i in 0..7 { let f = 320. - 28. * i as f32; k.hit(Stone, f, 0.5, 0.18, 0.4, i as f32 * (0.05 + 0.008 * i as f32)); } k.thump(80., 28., 0.7, 0.9); k.grit(90., 1100., 0.5, 0.8, 0.6, 0.05); }
+            // It gets up, or puts itself together: one long scrape with stones set down in it.
+            _ => { k.grit(46., 700., 0.7, 0.5, 0.8, 0.); k.creak(30., 46., 420., 0.6, 0.25, 0.1); for i in 0..4 { let f = 150. + 40. * k.roll(); k.hit(Stone, f, 0.4, 0.16, 0.4, 0.12 + 0.2 * i as f32); } }
+        },
+        Ratchet => match m.n as i32 {
+            4 => { let f = 1250. + 300. * k.roll(); k.hit(Iron, f, 0.5, 0.05, 0.13, 0.); k.hit(Stone, 210., 0.5, 0.05, 0.22, 0.01); k.hit(Iron, 2300., 0.4, 0.03, 0.08, 0.07); }
+            1 => { for i in 0..4 { k.hit(Iron, 1500. + 160. * i as f32, 0.5, 0.04, 0.22, 0.045 * i as f32); } k.whoosh(380., 1500., 0.14, 0.9); }
+            2 => { for i in 0..9 { let f = 2100. - 150. * i as f32; k.hit(Iron, f, 0.5, 0.06, 0.26, 0.03 * i as f32 * (1. + 0.16 * i as f32)); } k.creak(120., 40., 1300., 0.6, 0.2, 0.2); iron_rain(k, 5, 0.09, 0.16, 0.5); k.thump(110., 45., 0.3, 0.6); }
+            // The train of wheels is stopped by the teeth.
+            3 => { k.creak(210., 60., 1900., 0.3, 0.35, 0.); k.hit(Iron, 420., 0.7, 0.3, 0.45, 0.12); k.hit(Iron, 640., 0.6, 0.2, 0.25, 0.16); }
+            _ => { for i in 0..7 { k.hit(Iron, 1300. + 90. * i as f32, 0.5, 0.05, 0.22, 0.07 * i as f32); } k.hit(Bell, midi(81.), 0.5, 1.2, 0.18, 0.52); }
+        },
+        Slosh => {
+            let (long, g, low) = match m.n as i32 { 4 => (0.4, 0.35, 0.7), 1 => (0.6, 0.9, 1.1), 2 => (1.4, 0.9, 0.55), 3 => (0.9, 1., 1.25), _ => (1., 0.6, 0.6) };
+            k.t(Tone { src: Noise, pass: Some(Band), c: 900. * low, cto: 260. * low, ct: 0.25 * long, q: 1.4, a: 0.02, d: 0.4 * long, amp: 0.7 * g, ..T });
+            k.t(Tone { f: 210. * low, to: 90. * low, slide: 0.12, a: 0.01, d: 0.2 * long, amp: 0.45 * g, ..T });
+            for i in 0..(5. * long) as i32 + 1 { let f = (260. + 420. * k.roll()) * low; k.t(Tone { f, to: f * 1.8, slide: 0.04, a: 0.004, d: 0.09, amp: 0.24 * g, at: 0.05 + 0.08 * i as f32, loose: 0.002, ..T }); }
+        }
         // --- everything else that lives down here ---
         BoneRise => { for i in 0..7 { let f = 420. + 95. * i as f32; k.hit(Bone, f, 0.6, 0.08, 0.3, i as f32 * 0.07); } k.grit(80., 1300., 0.3, 0.3, 0.6, 0.); k.creak(38., 66., 900., 0.4, 0.2, 0.1); }
         // Bone dragged back over stone, and a breath held.
