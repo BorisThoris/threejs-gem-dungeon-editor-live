@@ -69,6 +69,8 @@ pub struct Hidden {
     pub sprung: Vec<usize>,
     /// How much rain has come down on those who burn.
     pub rained: f32,
+    /// What came of nothing: see `crate::answers`.
+    pub answers: crate::answers::Answers,
 }
 /// A floor that is being drawn. A copy of the world draws its own.
 #[derive(Default)]
@@ -108,6 +110,7 @@ impl World {
         let mut w = World {
             seed, cycle: 0, delver, floor, depth: 1, phase: Phase::Play, phase_t: 0., time: 0., dwell: 0.,
             player, grains: vec![], fires: vec![], building: Default::default(), pools: Default::default(), props: vec![], lost: vec![], stores: vec![], met: 0, fallen: vec![], growth: Default::default(), life: Default::default(), mobs: vec![], lights: vec![], secrets: Default::default(), hoard: vec![], wonder: None, odds: Default::default(), alarm: 0., heat: 0., warden_says: "", toll: 0, prompt: None, notice: String::new(), notice_at: -99.,
+            codex: Default::default(),
             mapped: false, lore: lore_for(seed), arena: None, boss: None, memory: None, stats: Stats::default(), ended_by: "", fate: Default::default(), deeds: vec![], events: vec![], tread: Default::default(), traces: Default::default(), smoke: Default::default(), ways: Default::default(), sky: crate::sky::Sky::new(seed), green: Default::default(), sim: Hidden::default(),
         };
         w.sim.lore_seed = seed;
@@ -250,9 +253,9 @@ impl World {
         self.emit(Ev::Notice, self.player.x, self.player.y, 0.);
     }
     pub(crate) fn deed(&mut self, d: Deed) {
-        if !self.deeds.contains(&d) { self.deeds.push(d); self.emit(Ev::DeedDone, self.player.x, self.player.y, d as usize as f32); }
+        if !self.deeds.contains(&d) { self.sky.heard(d); self.deeds.push(d); self.emit(Ev::DeedDone, self.player.x, self.player.y, d as usize as f32); }
     }
-    pub(crate) fn noise(&mut self, x: f32, y: f32, r: f32, mine: bool) { let r = r * self.sky_hushes(x, y); self.sim.noises.push(Noise { x, y, r, mine }); }
+    pub(crate) fn noise(&mut self, x: f32, y: f32, r: f32, mine: bool) { let r = r * self.sky_hushes(x, y); self.sim.noises.push(Noise { x, y, r, mine }); self.wonder_hums(r); }
     pub(crate) fn rouse(&mut self, by: f32) {
         let was = self.alarm;
         self.alarm = (self.alarm + by).clamp(0., ALARM_MAX);
@@ -579,6 +582,7 @@ impl World {
             self.wound(m, damage, a, if shove { 1.6 } else { 0.35 * self.heft() }, cut);
             if !shove { self.coat_lands(m, lit); }
             if !ether::parts(m.kind) { self.rang(m.figure()); }
+            if !shove { self.codex_struck(m); }
             fire |= !shove && m.burning();
             if lit { self.kindle(m, 0.9); }
         }
@@ -600,7 +604,7 @@ impl World {
             else if flame { fire = true; }
             else if lit && (self.ignite_by(tx, ty, 0., crate::blame::Spark::You) || hangs) {}
             // What does not take fire is struck like anything else.
-            else { let cut = self.aimed(a, thrust); self.chip(i, damage, a, cut); }
+            else { let cut = self.aimed(a, thrust); self.lets_out(); self.chip(i, damage, a, cut); }
         }
         if shove && !any && !self.shard_shoved(reach.min(1.4)) { self.heaves(reach); }
         // What lies there is cut where it is looked at.
@@ -647,15 +651,16 @@ impl World {
             if mob.is_none() && thing.is_none() { self.trap_shot(w.damage, a, w.reach); }
             if mob.is_none() && thing.is_none() { if let Some((fx, fy)) = self.floor_ahead(w.reach) { self.shatter(fx, fy, crate::tuning::heat::BALL_CRACKS); } }
             if let Some(i) = mob { let cut = self.aimed(a, true); self.wound(&mut mobs[i], w.damage, a, if w.balls > 1 { 0.14 } else { 0.4 }, cut); }
-            else if let Some(i) = thing { if takes_blows(self.floor.things[i].kind) { let cut = self.aimed(a, true); self.chip(i, w.damage, a, cut); } else { self.spill(i, a); } }
+            else if let Some(i) = thing { if takes_blows(self.floor.things[i].kind) { let cut = self.aimed(a, true); self.lets_out(); self.chip(i, w.damage, a, cut); } else { self.spill(i, a); } }
             else if far < w.reach { if let Some(m) = crate::building::meets(&self.floor, x, y, a, w.reach) { self.mar(m, (EYE_H - 0.1 + self.sim.pitch.tan() * far).clamp(0.05, 2.5), w.damage as f32); } else if let Some(i) = self.meets_door(x, y, a, w.reach) { let cut = self.aimed(a, true); self.batter(i, w.damage, a, cut); } let n = 1. + self.rng().unit() * 0.7; let (hx, hy, h) = (x + dx * (far - 0.06), y + dy * (far - 0.06), (EYE_H - 0.1 + self.sim.pitch.tan() * far).clamp(0.05, 2.5)); self.events.push(Event { kind: Ev::Puff, x: hx, y: hy, n, h, ..Default::default() }); }
+            if let Some(i) = mob { self.codex_struck(&mobs[i]); }
         }
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
         if let Some((x, y)) = charge { self.being_charged(x, y); self.arc(x, y); }
     }
     /// Ether out of a gun is a charge: where it comes down in something wet, it is everywhere that is wet.
-    fn comes_down(&self, x: f32, y: f32, face: f32) -> (f32, f32) {
+    pub(crate) fn comes_down(&self, x: f32, y: f32, face: f32) -> (f32, f32) {
         // What it meets first: somebody, the floor, or a wall.
         let ((dy, dx), down) = (face.sin_cos(), -self.sim.pitch.tan());
         let reach = nav::ray(&self.floor, x, y, face, 16.) - 0.05;

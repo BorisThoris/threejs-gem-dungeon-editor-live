@@ -73,7 +73,7 @@ const TRIES: usize = 14;
 /// How many of the plain rooms are cut to measure rather than taken from the library.
 const CUT: f32 = 0.62;
 /// How often a floor has a cave whatever the dice say about its rooms.
-const CAVE: f32 = 0.62;
+const CAVE: f32 = 0.85;
 /// How often two rooms that face each other stand open to each other.
 const OPEN: f32 = 0.9;
 /// Letters in the drawing of a hall.

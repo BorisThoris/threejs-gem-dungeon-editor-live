@@ -14,7 +14,7 @@ pub(crate) fn strict() -> bool { FRESH.get().is_some() }
 
 macro_rules! files { ($($f:literal)+) => { [$(($f, include_str!(concat!("shaders/", $f, ".wgsl")))),+] } }
 /// Every file there is, as it was built in.
-const FILES: [(&str, &str); 23] = files!["above" "bloom" "common" "compose" "ether_copy" "ether_mote" "ether_pour" "final" "fx" "grain" "grass" "hand" "level" "light" "rock" "roof" "sky" "sprite" "swarm_draw" "swarm_step" "ui" "weather" "window"];
+const FILES: [(&str, &str); 24] = files!["above" "bloom" "common" "compose" "ether_copy" "ether_mote" "ether_pour" "final" "fx" "grain" "grass" "hand" "land" "level" "light" "rock" "roof" "sky" "sprite" "swarm_draw" "swarm_step" "ui" "weather" "window"];
 /// Which files a shader was put together from, read off its text: so whoever adds one says it once, in `SHADERS`.
 fn parts(name: &str, mut baked: &str) -> Vec<&'static str> {
     let mut out = vec![];
@@ -45,6 +45,11 @@ pub fn from(checkout: &Path) -> Result<Vec<String>, String> {
         all.insert(name, &*text.leak());
     }
     if !wrong.is_empty() { return Err(wrong.join("\n")); }
+    let colours = checkout.join("crates/render/src/palette.txt");
+    if let Ok(t) = std::fs::read_to_string(&colours) {
+        if t != crate::palette::BUILT_IN { said.push("palette.txt".into()); }
+        crate::palette::from_text(&t).map_err(|e| format!("{}:{e}", colours.display()))?;
+    }
     let _ = FRESH.set(all);
     Ok(said)
 }

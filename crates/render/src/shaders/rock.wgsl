@@ -126,27 +126,17 @@ fn notch(corner: vec2f, z: f32) -> f32 {
 @fragment fn fs_cave(m: Mid) -> Surface {
     let kind = m.meta_.x; let by = m.meta_.z; let time = g.eye.w;
     let wall = kind >= 2u && kind <= 5u; let water = kind == 6u;
-    // Outwards, and to the right as someone facing the surface sees it.
-    var out_ = vec3f(0.0, 0.0, select(1.0, -1.0, kind == 1u)); var side = vec3f(1.0, 0.0, 0.0); var top = vec3f(0.0, -1.0, 0.0);
-    if (wall) {
-        let a = f32(kind - 2u);
-        out_ = vec3f(select(0.0, 1.0 - a, a == 0.0 || a == 2.0), select(0.0, 2.0 - a, a == 1.0 || a == 3.0), 0.0);
-        side = vec3f(out_.y, -out_.x, 0.0); top = vec3f(0.0, 0.0, 1.0);
-    }
+    let w = way_of(kind); let e = edges(m); let ao = dark(by, wall, e);
     let facet = faces(m.at);
-    let l = m.uv.x * m.size.x; let r = (1.0 - m.uv.x) * m.size.x;
-    let band = select(vec2f(0.0), m.lean * 4.0, wall);
-    let u = m.uv.y * m.size.y + band.x; let d = (1.0 - m.uv.y) * m.size.y + band.y;
-    let ao = dark(by, wall, l, r, u, d);
     var facing = select(facet, normalize(vec3f(m.lean, 1.0)), kind == 0u);
     var at = m.at; var dry = 0.0;
     if (wall) {
         // From behind it is seen through what broke out of an edge: then what lies beyond is, and not the dark inside of the rock.
-        if (dot(facet, out_) < 0.0) { discard; }
+        if (dot(facet, w.out_) < 0.0) { discard; }
         // `side` runs one way and the tiles the other on two of the four sides.
-        let ahead = side * select(1.0, -1.0, side.x + side.y < 0.0);
+        let ahead = w.side * select(1.0, -1.0, w.side.x + w.side.y < 0.0);
         // Of its two ends, the nearer.
-        let first = l < r; let near = min(l, r); let way = select(ahead, -ahead, first);
+        let first = e.x < e.y; let near = min(e.x, e.y); let way = select(ahead, -ahead, first);
         if ((by & select(32u, 16u, first)) != 0u) {
             // Bits are out of the edge itself. Only where it stands against what lies beyond: whoever sees both faces would look into the rock.
             // On this side of it what broke lies wider, and takes the light between the two faces.
@@ -158,23 +148,21 @@ fn notch(corner: vec2f, z: f32) -> f32 {
         facing = vec3f(0.0, 0.0, 1.0);
         // Rock runs out under it, further here than there, and is dark where it is wet.
         let p = floor(m.at.xy * 16.0);
-        let next = min(min(select(9.0, l, (by & 1u) != 0u), select(9.0, r, (by & 2u) != 0u)), min(select(9.0, u, (by & 4u) != 0u), select(9.0, d, (by & 8u) != 0u)));
-        let cut = vec4f(length(vec2f(l, u)), length(vec2f(r, u)), length(vec2f(l, d)), length(vec2f(r, d)));
-        let near = min(next, min(min(select(9.0, cut.x, (by & 16u) != 0u), select(9.0, cut.y, (by & 32u) != 0u)), min(select(9.0, cut.z, (by & 64u) != 0u), select(9.0, cut.w, (by & 128u) != 0u))));
+        let cut = vec4f(length(e.xz), length(e.yz), length(e.xw), length(e.yw));
+        let near = min(lap(by, e), min(min(select(9.0, cut.x, (by & 16u) != 0u), select(9.0, cut.y, (by & 32u) != 0u)), min(select(9.0, cut.z, (by & 64u) != 0u), select(9.0, cut.w, (by & 128u) != 0u))));
         dry = clamp((0.1 + 0.75 * noise(p * 0.09 + 3.0) + 0.05 * (hash(p) - 0.5) + 0.03 * sin(time * 0.8) - near) * 3.0, 0.0, 1.0);
         if (dry == 0.0) { at += vec3f(noise(at.xy * 2.0 + time * 0.4) - 0.5, noise(at.yx * 2.3 - time * 0.33) - 0.5, 0.0) * 0.2; }
     }
     var s = rock(i32(m.meta_.y) % 6, at, facing);
-    if (wall) { let k = broken(m.at, out_, s.color, s.n); s.color = k.color; s.n = k.n; s.glow *= k.whole; s.gloss *= k.whole; }
+    if (wall) { let k = broken(m.at, w.out_, s.color, s.n); s.color = k.color; s.n = k.n; s.glow *= k.whole; s.gloss *= k.whole; }
     if (kind == 1u) { s.color *= 0.8; }
-    if (wall || kind == 1u) { let k = sooted(m, wall, out_, side, d, ao, s.color); s.color = k.rgb; s.gloss *= k.a; s.glow *= k.a; }
+    if (wall || kind == 1u) { let k = sooted(m, wall, w, e.w, ao, s.color); s.color = k.rgb; s.gloss *= k.a; s.glow *= k.a; }
     s.color *= ao;
     if (water && dry > 0.0) { s.color *= mix(0.4, 0.95, floor(dry * 4.0) / 4.0); s.gloss = 0.7 * (1.0 - dry); s.glow = 0.0; }
     else if (water) {
         let q = floor(m.at.xy * PPU) / PPU * vec2f(2.1, 2.9);
-        let e = 0.15; let h0 = ripple(q, time);
-        s.n = normalize(vec3f((h0 - ripple(q + vec2f(e, 0.0), time)) * 0.9, (h0 - ripple(q + vec2f(0.0, e), time)) * 0.9, 1.0));
+        s.n = waves(q).xyz;
         s.color = s.color * vec3f(0.16, 0.3, 0.36) + vec3f(0.001, 0.005, 0.007); s.gloss = 1.0; s.glow = 0.0;
     }
-    return covered(m, wall, out_, side, top, ao, s);
+    return covered(m, wall, w, ao, s);
 }
