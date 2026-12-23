@@ -62,6 +62,11 @@ fn main() {
         for t in &v { for (k, u) in &t.uses { let e = uses.entry(k).or_default(); e.0 += u.done; e.1 += (u.done > 0) as u32; e.2 += (u.could > 0.) as u32; } }
         println!("    done (times a run; runs that did, runs that could): {}", uses.iter().map(|(k, u)| format!("{k} {:.1} ({}/{})", u.0 as f32 / n, u.1, if u.2 > 0 { u.2.to_string() } else { "-".into() })).collect::<Vec<_>>().join(", "));
     }
+    for &style in &styles {
+        let mut h: BTreeMap<&str, u32> = BTreeMap::new();
+        for d in done.iter().filter(|d| d.1 == style) { for (k, n) in &d.3.hurts { *h.entry(k).or_default() += n; } }
+        println!("{style:?} hurt by: {}", h.iter().map(|(k, n)| format!("{k} {n}")).collect::<Vec<_>>().join(", "));
+    }
     let bad = bad.into_inner().unwrap();
     for b in &bad { println!("BROKEN {b}"); }
     if !bad.is_empty() { std::process::exit(1); }

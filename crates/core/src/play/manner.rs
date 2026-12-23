@@ -68,7 +68,7 @@ fn belt(w: &World, chased: Option<(f32, &Mob)>) -> Option<usize> {
     let p = &w.player;
     let warden = chased.filter(|c| c.1.kind == MobKind::Warden);
     let kept = w.mobs.iter().any(|m| m.kind == MobKind::Keeper);
-    p.items.iter().take(9).position(|&item| {
+    p.items.iter().position(|&item| {
         if !w.knows(item) { return item.info().family != Family::Device && chased.is_none() && p.lives > 1 && w.alarm < ALARM_HUNTS; }
         match item {
             Item::Healing => p.lives < p.max_lives,

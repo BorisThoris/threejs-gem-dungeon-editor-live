@@ -18,6 +18,8 @@ pub struct Tally {
     /// Seconds on each floor.
     pub floors: [f32; FLOORS as usize + 1],
     pub uses: BTreeMap<&'static str, Use>,
+    /// What took lives off it, by whoever stood where the blow came from, and how often what flies came down.
+    pub hurts: BTreeMap<String, u32>,
     /// Where it stood and what it was at, if time ran out on it.
     pub stuck: String,
 }
@@ -27,6 +29,11 @@ impl Tally {
     /// Before the events of a step are drained.
     fn hears(&mut self, w: &World) {
         for e in &w.events {
+            if e.kind == Ev::Hurt {
+                let who = w.mobs.iter().filter(|m| (m.x - e.x).hypot(m.y - e.y) < 0.05).map(|m| if m.kind == crate::map::MobKind::Harrier { format!("Harrier {:?}", m.mode) } else { format!("{:?}", m.kind) }).next();
+                *self.hurts.entry(who.unwrap_or_else(|| "the floor".into())).or_default() += 1;
+            }
+            if e.kind == Ev::HarrierDive { *self.hurts.entry("dives".into()).or_default() += 1; }
             let what = match e.kind {
                 Ev::Bound if crate::craft::coats(gem_matter::Stuff::ALL[e.n as usize]) => "dip",
                 Ev::Bound => "bind",
