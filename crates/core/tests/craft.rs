@@ -727,7 +727,7 @@ fn a_named_stuff_is_bound_and_only_where_and_when_it_can_be() {
     w.work_bench(Work::Bind(Stuff::Stone)).unwrap();
     assert_eq!((on(&w), w.player.craft.store.of(Stuff::Gem), w.player.craft.store.of(Stuff::Stone)), (Some((Stuff::Stone, EDGE_TAKES)), 250, 50));
     w.equip(Weapon::Pistol);
-    assert!(can(&w, Work::Bind(Stuff::Bone)).unwrap().unwrap_err().contains("blade"));
+    assert!(w.bench_asks().is_none() && w.work_bench(Work::Bind(Stuff::Bone)).is_err(), "a gun has no edge");
     w.audit().unwrap();
 }
 #[test]
