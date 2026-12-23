@@ -501,5 +501,6 @@ pub mod craft {
     pub const DRAW_LIGHT: usize = 900;
     /// Mend: how much of its strength a wall has again, and the share of a suit a handful of iron makes.
     pub const GAP_STANDS: f32 = 0.5;
+    pub const GAP_OWES: u32 = 1200;
     pub const PLATES_REGROW: f32 = 0.35;
 }

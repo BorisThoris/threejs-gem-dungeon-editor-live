@@ -31,6 +31,8 @@ fn cast(w: &mut World, p: Power, aim: f32, pitch: f32) -> bool {
 /// The pitch that looks at the floor so far off.
 fn down(d: f32) -> f32 { -((gem_core::tuning::EYE_H - 0.1) / d).atan() }
 fn ice(w: &World) -> usize { w.pools.cells.iter().filter(|c| c.stuff == Stuff::Ice).count() }
+/// As near the wall ahead as a blade needs.
+fn to_wall(w: &mut World) { let d = nav::ray(&w.floor, 9.5, 8.5, UP, 20.); at(w, 9.5, 8.5 - d + 0.7); }
 fn kept(w: &World) -> u32 { w.player.craft.store.all().map(|k| k.1 as u32).sum() }
 fn bind(w: &mut World, s: Stuff) { w.lab_edge(s); }
 
@@ -130,6 +132,8 @@ fn an_edge_wears_and_the_iron_under_it_does_not() {
     assert_eq!(w.player.gear.dull[0], 0.);
     assert!(left(&w) < left(&plate(Some(Stuff::Stone)).1), "sooner than stone");
     let mut w = w;
+    w.mobs.clear();
+    to_wall(&mut w);
     for _ in 0..40 { swing(&mut w, 0.); }
     assert!(w.player.gear.bound.edges[0].is_none() && saw(&w, Ev::EdgeGoes));
 }
@@ -146,7 +150,7 @@ fn crystal_cuts_deepest_and_goes_to_pieces_on_iron() {
     assert!(w.player.gear.bound.edges[0].is_some(), "bone does not break it");
     let mut w = empty();
     bind(&mut w, Stuff::Gem);
-    at(&mut w, 9.5, 2.6);
+    to_wall(&mut w);
     swing(&mut w, 0.);
     assert!(w.player.gear.bound.edges[0].is_none() && saw(&w, Ev::EdgeGoes), "stone does");
     assert!(w.player.craft.store.of(Stuff::Gem) < EDGE_TAKES, "and it is not all to be had back");
@@ -173,7 +177,7 @@ fn a_blade_is_dipped_where_oil_lies_and_burns_once() {
 fn an_oiled_blade_lights_on_a_wall() {
     let mut w = empty();
     bind(&mut w, Stuff::Oil);
-    at(&mut w, 9.5, 2.6);
+    to_wall(&mut w);
     swing(&mut w, 0.);
     assert!(saw(&w, Ev::BladeLit));
 }
@@ -281,6 +285,7 @@ fn set_makes_his_iron_brittle_and_draw_has_it_off_him() {
     wait(&mut w, 0.1);
     assert!(cast(&mut w, Power::Set, UP, 0.));
     let had = w.mobs[0].body.worn;
+    w.player.ether = 50.;
     let sum = all(&w);
     assert!(w.mobs[0].body.skin.iter().any(|s| s.stuff == Stuff::Iron && s.frail > 0));
     assert!(cast(&mut w, Power::Draw, UP, 0.));
@@ -409,10 +414,11 @@ fn mend_hangs_a_door_again_for_wood() {
     for s in [Stuff::Wood, Stuff::Bone, Stuff::Iron] { w.lab_store(s, MEND_TAKES); }
     let had = kept(&w);
     assert!(cast(&mut w, Power::Mend, a, 0.));
+    // What the last one was made of lies about, and is still coming in.
+    assert!(kept(&w) < had - MEND_TAKES as u32 + 60, "it was paid for");
     look(&mut w, 1.5, a);
     let d = &w.floor.doors[i];
     assert!(!d.broken && d.open < 0.1, "{}", d.open);
-    assert!(kept(&w) <= had - MEND_TAKES as u32 + 150, "it was paid for");
     // And it opens like any other.
     at(&mut w, c.0 - a.cos() * 1.1, c.1 - a.sin() * 1.1);
     look(&mut w, 1., a);
@@ -471,12 +477,14 @@ fn mend_puts_plates_back_on_you_for_iron() {
     w.lab_gear(0., true, false);
     let whole = w.player.gear.armour();
     assert!(whole > 0.99);
-    // A blow from beside takes some.
+    // His blow, from in front.
     w.lab_guard(9.5, 7.5, false);
-    let m = w.mobs.last_mut().unwrap();
-    m.face = -UP;
-    m.set(Mode::Windup);
-    for _ in 0..90 { step(&mut w, Input::default()); if saw(&w, Ev::Plated) { break; } }
+    for _ in 0..3 {
+        let m = w.mobs.last_mut().unwrap();
+        (m.x, m.y, m.face) = (9.5, w.player.y - 1., -UP);
+        m.set(Mode::Windup);
+        for _ in 0..90 { step(&mut w, Input::default()); if saw(&w, Ev::Plated) { break; } }
+    }
     w.mobs.clear();
     let left = w.player.gear.armour();
     assert!(left < whole);
@@ -488,21 +496,37 @@ fn mend_puts_plates_back_on_you_for_iron() {
 }
 
 // ---------------------------------------------------------------- no way to get rich, and saves
+/// Over and over, with everything that comes loose taken in: there is less of it each time, in the store and in the purse.
 #[test]
 fn breaking_and_mending_never_pays() {
-    let mut w = empty();
-    at(&mut w, 6.5, 8.2);
-    for s in [Stuff::Wood, Stuff::Iron] { w.lab_store(s, STORE_HOLDS); }
-    w.player.ether = 90.;
-    let mut sum = all(&w);
-    for _ in 0..3 {
-        for k in 0..60 { step(&mut w, Input { attack: k == 0, aim: Some(-UP), pitch: -0.5, ..Default::default() }); }
-        look(&mut w, 2., -UP);
-        w.player.craft.power = Power::Mend;
-        for power in [true, true, false] { step(&mut w, Input { power, aim: Some(-UP), ..Default::default() }); }
-        assert!(all(&w) <= sum + 0.01, "{sum} then {}", all(&w));
-        sum = all(&w);
-        assert!(w.player.craft.store.all().all(|k| k.1 <= STORE_HOLDS));
+    let mut crates = empty();
+    at(&mut crates, 6.5, 8.2);
+    let mut weak = World::lab_weak(1);
+    let a = weak.player.face;
+    let d = nav::ray(&weak.floor, weak.player.x, weak.player.y, a, 9.);
+    let (x, y) = (weak.player.x + a.cos() * (d - 0.8), weak.player.y + a.sin() * (d - 0.8));
+    at(&mut weak, x, y);
+    for (mut w, a, pitch, s) in [(crates, -UP, -0.5, Stuff::Wood), (weak, a, 0., Stuff::Stone)] {
+        w.lab_store(s, 400);
+        w.player.ether = 90.;
+        let (mut had, mut sum, mut mended) = (400, all(&w), 0);
+        for _ in 0..6 {
+            for _ in 0..if s == Stuff::Wood { 1 } else { 8 } { for k in 0..60 { step(&mut w, Input { attack: k == 0, aim: Some(a), pitch, ..Default::default() }); } }
+            // From a little way off, or it is in the way of itself.
+            if s == Stuff::Stone { let (x, y) = (w.player.x, w.player.y); at(&mut w, x - a.cos(), y - a.sin()); look(&mut w, 3., a); }
+            look(&mut w, 3., a);
+            let before = w.player.craft.store.of(s);
+            assert!(mended == 0 || before <= had, "{s:?}: {had} then {before}");
+            w.player.craft.power = Power::Mend;
+            for power in [true, true, false] { step(&mut w, Input { power, aim: Some(a), pitch, ..Default::default() }); }
+            if saw(&w, Ev::Worked) { mended += 1; }
+            if s == Stuff::Stone { at(&mut w, x, y); }
+            w.events.clear();
+            had = before;
+            assert!(all(&w) <= sum + 0.01, "{sum} then {}", all(&w));
+            sum = all(&w);
+        }
+        assert!(mended > 0, "{s:?}");
     }
 }
 #[test]

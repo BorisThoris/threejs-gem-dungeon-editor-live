@@ -84,8 +84,16 @@ impl World {
     // ------------------------------------------------------------ gathering
     /// Whether another grain of it would be kept, counting those on their way.
     pub(crate) fn salvages(&self, s: Stuff) -> bool { self.player.craft.store.room(s) > self.sim.salvaging.of(s) }
-    /// One has come in.
-    pub(crate) fn salvage(&mut self, s: Stuff) { self.player.craft.store.add(s, 1); }
+    /// One has come in. What Mend put there out of nothing goes back to nothing first, so that breaking and mending the same
+    /// door is no way to get rich.
+    pub(crate) fn salvage(&mut self, s: Stuff) {
+        let owing = &mut self.sim.owing[s as usize];
+        if *owing > 0 { *owing -= 1; } else { self.player.craft.store.add(s, 1); }
+    }
+    /// So many places of a body made new again: more than was paid for, as a rule.
+    pub(crate) fn owes(&mut self, f: gem_matter::Figure, missing: impl Fn(usize) -> bool) {
+        for (i, s) in plan(f).slots.iter().enumerate() { if missing(i) { self.sim.owing[s.stuff as usize] += 1; } }
+    }
 
     /// A gem comes out of a vein, and splinters of what it sat in with it.
     pub(crate) fn shed_shards(&mut self, x: f32, y: f32) { let to = self.within(x, y); let a = (y - self.player.y).atan2(x - self.player.x); self.edge_dust(Stuff::Gem, VEIN_SHEDS, to.0, to.1, a); }
@@ -227,7 +235,7 @@ impl World {
 fn capital(s: &str) -> String { let mut c = s.chars(); c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect()) }
 
 /// The colour of a stuff by itself, for an edge of it and what comes off that.
-pub(crate) fn edge_rgb(s: Stuff) -> [u8; 3] { s.hone().map(|h| h.rgb).or(s.row().flow.map(|f| f.rgb)).unwrap_or([150, 156, 166]) }
+pub fn edge_rgb(s: Stuff) -> [u8; 3] { s.hone().map(|h| h.rgb).or(s.row().flow.map(|f| f.rgb)).unwrap_or([150, 156, 166]) }
 
 /// Repaints the blade of a hand with what is bound to it. `edge`: the places along it, in an order that is the same every
 /// time; `flat`: all the rest of its iron.

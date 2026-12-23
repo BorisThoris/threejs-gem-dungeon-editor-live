@@ -44,7 +44,8 @@ pub struct Hidden {
     /// Who is alive, for those who act. The way to somewhere only one of them wants to go, and where that is.
     pub folk: Vec<crate::minds::Folk>, pub to_errand: Field, pub errand_key: (usize, u32),
     /// What is on its way to the store; walls that came down here; doors frozen shut, and until when; and what Draw has called.
-    pub salvaging: crate::craft::Store, pub gaps: Vec<crate::building::Weak>, pub iced: Vec<(usize, f32)>, pub drawn: Vec<usize>,
+    pub salvaging: crate::craft::Store, /// And what Mend has made that nobody has paid for, on this floor.
+    pub owing: [u32; gem_matter::Stuff::ALL.len()], pub gaps: Vec<crate::building::Weak>, pub iced: Vec<(usize, f32)>, pub drawn: Vec<usize>,
 }
 #[derive(Clone, Copy)]
 pub struct Noise { pub x: f32, pub y: f32, pub r: f32, pub mine: bool }

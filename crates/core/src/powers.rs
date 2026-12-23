@@ -294,7 +294,7 @@ impl World {
     }
     fn pays(&mut self, s: Option<Stuff>, n: u16) -> Result<(), String> {
         let Some(s) = s else { return Ok(()) };
-        if self.player.craft.store.spend(s, n) { return Ok(()); }
+        if self.player.craft.store.spend(s, n) { self.sim.owing[s as usize] = self.sim.owing[s as usize].saturating_sub(n as u32); return Ok(()); }
         Err(format!("That takes a good handful of {}, and you have not enough.", s.row().name))
     }
     /// A cask stops running out. A pillar that was about to go does not.
@@ -302,6 +302,7 @@ impl World {
         let f = crate::props::stance(&self.floor.things[i]).map(|s| s.0).ok_or("Nothing there is broken.")?;
         self.pays(made_of(f), MEND_TAKES)?;
         let mut p = self.unprop(i);
+        self.owes(f, |i| p.body.skin.get(i).is_some_and(|s| !s.held));
         p.make_whole(f);
         self.props.push(p);
         self.building.falls.retain(|f| f.thing != i);
@@ -310,7 +311,8 @@ impl World {
     fn mend_door(&mut self, i: usize) -> Result<(), String> {
         let f = door_figure(&self.floor, &self.floor.doors[i]);
         self.pays(made_of(f), MEND_TAKES)?;
-        self.building.leaves.retain(|l| l.door != i);
+        let was = self.building.leaves.iter().position(|l| l.door == i).map(|k| self.building.leaves.swap_remove(k));
+        self.owes(f, |i| was.as_ref().and_then(|l| l.body.skin.get(i)).is_none_or(|s| !s.held));
         let d = &mut self.floor.doors[i];
         // It stands open, and shuts by itself like any other.
         if d.broken { (d.broken, d.open, d.hits) = (false, 1., 0); }
@@ -327,6 +329,7 @@ impl World {
         let here = |t: &Thing| !t.gone && t.x.floor() as i32 == x && t.y.floor() as i32 == y;
         if self.floor.things.iter().any(|t| here(t) && t.kind != ThingKind::Rubble) || self.lost.iter().any(|l| on(l.at.0, l.at.1)) { return Err("Something lies in the way of it.".into()); }
         self.pays(Some(Stuff::Stone), MEND_TAKES)?;
+        self.sim.owing[Stuff::Stone as usize] += GAP_OWES;
         for t in &mut self.floor.things { if here(t) { t.gone = true; } }
         let mut w = self.sim.gaps.swap_remove(i);
         w.left = WALL_STANDS * GAP_STANDS;
@@ -358,7 +361,9 @@ impl World {
             let stuff = p.slots.iter().find(|s| s.worn).map_or(Stuff::Iron, |s| s.stuff);
             let gaps: Vec<usize> = (0..b.skin.len()).filter(|i| p.slots[*i].worn && !b.skin[*i].held).collect();
             if self.player.craft.store.spend(stuff, MEND_TAKES) {
-                for &i in gaps.iter().take((b.clad as f32 * PLATES_REGROW).ceil() as usize) { b.put(p, i, fresh(&p.slots[i], 0.)); }
+                let n = gaps.len().min((b.clad as f32 * PLATES_REGROW).ceil() as usize);
+                for &i in &gaps[..n] { b.put(p, i, fresh(&p.slots[i], 0.)); }
+                self.sim.owing[stuff as usize] += (n as u32).saturating_sub(MEND_TAKES as u32);
                 return Ok(());
             }
             return Err("That takes a good handful of iron, and you have not enough.".into());
