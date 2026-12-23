@@ -423,9 +423,12 @@ fn earth(m: Mid, face: bool, up: vec2f, over: bool) -> vec3f {
         case 2u: { return mix(mix(tint(WOOD_DARK, b), tint(WOOD_LIGHT, b), k), mix(tint(LITTER_DARK, b), tint(LITTER_LIGHT, b), k), floor(clamp((broad - 0.4) * 2.6, 0.0, 1.0) * 3.0 + fine * 0.8) / 3.8).rgb; }
         case 3u: { return mix(tint(SAND_DARK, b), tint(SAND_LIGHT, b), 0.35 + 0.65 * k * (0.7 + 0.3 * broad)).rgb; }
         case 4u: {
-            // Rock lies in beds, a little out of level, with cracks across them.
-            let bed = select(blot, fract(at.y * 1.7 + 0.35 * noise(at * 0.9)), wall);
-            let crack = step(abs(noise(p * vec2f(0.17, 0.09) + 21.0) - 0.5), 0.035 * sharp);
+            // Rock lies in beds that were bent long ago, each as thick as it likes and no two crags alike; cracks run long, and mostly down.
+            let bent = at.y + 4.5 * noise(at * vec2f(0.13, 0.1) + 3.0) + 0.9 * noise(at * 0.55 + 17.0);
+            let lies = bent * 0.9 + 1.3 * noise(vec2f(bent * 0.8, 7.0));
+            let bed = select(blot, 0.65 * hash(vec2f(floor(lies), 5.0)) + 0.35 * fract(lies), wall);
+            let runs = vec2f(p.x + 9.0 * noise(p * 0.045 + 60.0), p.y * 0.16);
+            let crack = step(abs(noise(runs * 0.13 + 21.0) - 0.5), 0.028 * sharp);
             let c = mix(tint(ROCK_DARK, b), tint(ROCK_LIGHT, b), floor((bed * 0.55 + tone * 0.5) * 5.0) / 5.0).rgb * mix(1.0, 0.45, crack);
             return select(mix(c, mix(tint(MEADOW_DARK, b), tint(MEADOW_LIGHT, b), k).rgb, step(0.62, broad * 0.75 + fine * 0.3)), c, wall);
         }
