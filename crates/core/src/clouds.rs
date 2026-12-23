@@ -341,11 +341,16 @@ mod tests {
     }
     #[test]
     fn they_gather_over_water_and_hills() {
-        let mut lifts = vec![0.; 38 * 32];
-        for y in 10..20 { for x in 10..20 { lifts[y * 38 + x] = OVER_WATER; } }
-        let (flat, lake) = (sky(FINE), Clouds::new(FINE, lifts, 38));
-        let there = |c: &Clouds| (10..20).flat_map(|y| (10..20).map(move |x| y * ACROSS + x)).map(|i| c.grains[i].count_ones()).sum::<u32>();
-        assert!(there(&lake) > there(&flat) && many(&lake) - there(&lake) == many(&flat) - there(&flat), "{} against {}", there(&lake), there(&flat));
+        // One lake may well have blue sky over it at any one time: a wide one, at a dozen times.
+        let there = |c: &Clouds| (0..32).flat_map(|y| (0..38).map(move |x| y * ACROSS + x)).map(|i| c.grains[i].count_ones()).sum::<u32>();
+        let (mut dry, mut wet) = (0, 0);
+        for k in 0..12 {
+            let a = Asks { clock: k as f64 * 397., ..FINE };
+            let (flat, lake) = (sky(a), Clouds::new(a, vec![OVER_WATER; 38 * 32], 38));
+            assert_eq!(many(&lake) - there(&lake), many(&flat) - there(&flat), "it has no business elsewhere");
+            (dry, wet) = (dry + there(&flat), wet + there(&lake));
+        }
+        assert!(wet * 10 > dry * 11, "{wet} over water against {dry}");
     }
     #[test]
     fn they_hang_where_they_did_when_a_run_is_taken_up_again() {
