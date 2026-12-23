@@ -79,7 +79,7 @@ impl Studio {
     /// Plays up to where the picture is wanted.
     fn wait(&mut self, a: &Args) {
         for _ in 0..(a.num("--at", 6.) * 60.) as u32 { self.frame(1. / 60., Press::default()); }
-// By the keys anybody would press: the last two are rows of the pause menu.
+        // By the keys anybody would press: the last two are rows of the pause menu.
         let pause = Press { pause: true, ..Default::default() };
         let (open, down) = match a.get("--screen") {
             Some("pause") => (pause, None), Some("handbook") => (pause, Some(3)), Some("options") => (pause, Some(4)),
