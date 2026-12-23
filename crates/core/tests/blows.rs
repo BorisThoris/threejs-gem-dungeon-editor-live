@@ -2,15 +2,14 @@
 //! through to whatever is underneath.
 
 use gem_core::*;
-use gem_matter::bank::{brittle, soaks};
-use gem_matter::{Can, Figure, Slot, Stuff, V, Zone, plan};
+use gem_matter::{Can, Figure, Slot, Stuff, Zone, plan};
 
 const UP: f32 = -std::f32::consts::FRAC_PI_2;
-/// A guard in plate who cannot die of it, `d` in front of the player and facing them, kept where he is.
+/// A guard in plate, `d` in front of the player and facing them, kept where he is.
 fn meet(arm: Weapon, dull: f32, d: f32) -> World {
     let mut w = World::lab(5);
     let m = &mut w.mobs[0];
-    (m.clad, m.y, m.py, m.face, m.hp, m.max_hp) = (true, 6., 6., -UP, 90, 90);
+    (m.clad, m.y, m.py, m.face) = (true, 6., 6., -UP);
     (w.player.weapon, w.player.gear.dull) = (arm, [dull; 5]);
     (w.player.x, w.player.y, w.player.px, w.player.py) = (m.x, 6. + d, m.x, 6. + d);
     pin(&mut w, 0.7, UP, 0., false);
@@ -34,24 +33,44 @@ fn left(w: &World, of: impl Fn(&Slot) -> bool) -> f32 { let (mut n, mut all) = (
 fn iron(s: &Slot) -> bool { s.worn && s.stuff == Stuff::Iron }
 /// Up or down to `h` on somebody `d` away.
 fn to(h: f32, d: f32) -> f32 { ((h - (tuning::EYE_H - 0.1)) / d).atan() }
-/// Where a part of him is now: the middle of what `of` picks.
-fn mid(w: &World, of: impl Fn(&Slot) -> bool) -> V {
-    let (mut pose, mut spare) = (vec![], Default::default());
-    w.mobs[0].stand(1., &mut pose, &mut spare);
-    let (sum, n) = slots().iter().filter(|s| of(s)).fold((V::default(), 0.), |a, s| (a.0 + pose[s.part as usize].put(s.at), a.1 + 1.));
-    sum * (1. / n)
-}
+fn legs(w: &World) -> f32 { left(w, |s| matches!(s.zone, Zone::LegL | Zone::LegR) && !s.worn) }
+/// One blow at `h` up him.
+fn at(arm: Weapon, dull: f32, h: f32) -> World { let mut w = meet(arm, dull, 1.2); blow(&mut w, UP, to(h, 1.2)); w }
 
 #[test]
-fn survey() {
-    for arm in [Weapon::Sword, Weapon::Spear, Weapon::Axe] { for dull in [0., 1.] { for h in [1.5, 1.3, 1.1, 0.9, 0.7, 0.5, 0.3, 0.15] {
-        let mut w = meet(arm, dull, 1.2);
-        blow(&mut w, UP, to(h, 1.2));
-        let z = |z: Zone| left(&w, |s| s.zone == z && !s.worn);
-        let n = |e: Ev| w.events.iter().find(|x| x.kind == e).map_or("-".into(), |x| format!("{:.2}/{}", x.n, x.cells));
-        println!("{arm:?} {dull} at {h}: iron {:.2} pad {:.2} hp {} head {:.2} torso {:.2} arms {:.2} {:.2} legs {:.2} {:.2} walk {:.2} grip {:.2} clang {} crunch {} skids {}", left(&w, iron), left(&w, |s| s.worn && soaks(s.stuff) > 0.), w.mobs[0].hp - 90, z(Zone::Head), z(Zone::Torso), z(Zone::ArmL), z(Zone::ArmR), z(Zone::LegL), z(Zone::LegR), w.mobs[0].can(Can::Walk), w.mobs[0].can(Can::Grip), n(Ev::Clang), n(Ev::Crunch), n(Ev::Skids));
-    } } }
-    println!("slots {} worn {} pads {}", slots().len(), slots().iter().filter(|s| s.worn).count(), slots().iter().filter(|s| s.worn && !iron(s)).count());
-    let w = meet(Weapon::Spear, 0., 1.2);
-    println!("greaves {:?} head {:?} chest {:?} {:?}", mid(&w, |s| iron(s) && s.at.2 < 0.), mid(&w, |s| s.zone == Zone::Head), mid(&w, |s| s.zone == Zone::Heart), brittle(Stuff::Bone));
+fn a_point_goes_in_at_a_gap_and_skids_off_the_breastplate() {
+    let whole = meet(Weapon::Spear, 0., 1.2).mobs[0].hp;
+    let (knee, chest) = (at(Weapon::Spear, 0., 0.45), at(Weapon::Spear, 0., 0.8));
+    println!("knee: life {} legs {:.2} iron {:.2}; chest: life {} torso {:.2} iron {:.2}", knee.mobs[0].hp, legs(&knee), left(&knee, iron), chest.mobs[0].hp, left(&chest, |s| s.zone == Zone::Torso && !s.worn), left(&chest, iron));
+    assert!(!saw(&knee, Ev::Skids) && !saw(&knee, Ev::Clang) && knee.mobs[0].hp < whole - 1 && knee.mobs[0].can(Can::Walk) < 0.2);
+    assert!(saw(&chest, Ev::Skids) && chest.mobs[0].hp >= whole - 1 && chest.mobs[0].can(Can::Walk) == 1.);
+    // Most of his iron is still on him either way, but for the greaves with no leg in them: a point is no way to undress anybody.
+    assert!(left(&knee, iron) > 0.7 && left(&chest, iron) > 0.85);
+    // An edge aimed at the same knee has to go through what is over it.
+    assert!(saw(&at(Weapon::Sword, 0., 0.45), Ev::Clang));
+}
+#[test]
+fn a_sword_gone_blunt_is_a_poor_cutter_and_a_fair_hammer() {
+    let (keen, blunt) = (at(Weapon::Sword, 0., 0.5), at(Weapon::Sword, 1., 0.5));
+    println!("iron {:.2} and {:.2}, legs {:.2} and {:.2}", left(&keen, iron), left(&blunt, iron), legs(&keen), legs(&blunt));
+    assert!(left(&blunt, iron) > left(&keen, iron) + 0.05);
+    assert!(saw(&blunt, Ev::Crunch) && !saw(&keen, Ev::Crunch));
+    assert!(blunt.mobs[0].hp >= keen.mobs[0].hp && legs(&blunt) >= legs(&keen), "a keen one is still the better");
+}
+#[test]
+fn a_roof_is_a_hammer_too() {
+    let mut w = World::lab(5);
+    w.mobs.clear();
+    (w.player.x, w.player.y) = (3.5, 10.5);
+    let i = w.lab_pillar(8.5, 7.5);
+    w.lab_guard(12.5, 7.5, true);
+    (w.mobs[0].hp, w.mobs[0].max_hp) = (12, 12);
+    w.mobs[0].strip(&[]);
+    // A bomb brings it down, and he walks in under it afterwards.
+    let b = w.floor.add_thing(gem_core::map::ThingKind::Bomb, 7.5, 7.5, 0);
+    (b.on, b.t) = (true, 0.01);
+    while !saw(&w, Ev::RoofFall) { w.mobs[0].set(Mode::Stagger); w.mobs[0].x = if saw(&w, Ev::PillarGives) || w.time > 0.5 { 9.6 } else { 12.5 }; w.events.clear(); w.step(&Input::default()); w.audit().unwrap(); }
+    let n = |e: Ev| w.events.iter().find(|x| x.kind == e).map(|x| (x.n, x.cells));
+    println!("clang {:?} crunch {:?}, iron {:.2}, head {:.2}, life {}", n(Ev::Clang), n(Ev::Crunch), left(&w, iron), left(&w, |s| s.zone == Zone::Head && !s.worn), w.mobs[0].hp);
+    assert!(w.floor.things[i].gone && saw(&w, Ev::Crunch) && left(&w, iron) > 0.95);
 }

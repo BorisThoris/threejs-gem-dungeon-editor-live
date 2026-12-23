@@ -3,7 +3,7 @@
 //! goes through it into whatever is underneath. Only a blow that says what it is (`sim.force`) is asked.
 
 use crate::data::Weapon;
-use crate::ether::{Cut, Skin, rank, whim};
+use crate::ether::{Cut, Skin, whim};
 use crate::state::*;
 use crate::tuning::blows::*;
 use crate::wounds::Strike;
@@ -52,9 +52,12 @@ pub(crate) enum Thrust { Plain, /// Between the plates.
 /// Worn, and it stops things.
 fn plate(s: &Slot, k: &Skin) -> bool { s.worn && k.held && soaks(k.stuff) == 0. }
 
+/// So many grains of it he has on.
+pub(crate) fn plates(slots: &[Slot], skin: &[Skin]) -> usize { slots.iter().zip(skin).filter(|(s, k)| plate(s, k)).count() }
+
 /// A point goes in where the least iron is, near where it was aimed; the hand finds that much by itself. Past `heart` nothing is
-/// looked at: that is his back.
-pub(crate) fn aims(f: Option<Force>, cut: Cut, heart: V, slots: &[Slot], skin: &[Skin], spots: &[V]) -> (Cut, Thrust) {
+/// looked at: that is his back. A plate that hangs on `straps` gives when it is caught, and turns no point aside.
+pub(crate) fn aims(f: Option<Force>, cut: Cut, heart: V, straps: bool, slots: &[Slot], skin: &[Skin], spots: &[V]) -> (Cut, Thrust) {
     let (Some(f), Cut::Ball { eye, dir }) = (f, cut) else { return (cut, Thrust::Plain) };
     if f.point <= 0. { return (cut, Thrust::Plain); }
     let u = if dir.2.abs() < 0.9 { V(dir.1, -dir.0, 0.).norm() } else { V(1., 0., 0.) };
@@ -75,7 +78,7 @@ pub(crate) fn aims(f: Option<Force>, cut: Cut, heart: V, slots: &[Slot], skin: &
     let best = (0..17).filter(|i| met[*i].1 > 0).min_by_key(|i| (met[*i].0.max(GAP), *i));
     match best {
         Some(i) if met[i].0 <= GAP => (Cut::Ball { eye: eye + u * ways[i].0 + v * ways[i].1, dir }, Thrust::Gap),
-        _ if met[0].0 > 0 => (cut, Thrust::Square),
+        _ if met[0].0 > 0 && !straps => (cut, Thrust::Square),
         _ => (cut, Thrust::Plain),
     }
 }
@@ -89,28 +92,182 @@ pub(crate) fn costs(f: Option<Force>, t: Thrust, s: &Slot, k: &Skin, keen: f32, 
     let hard = if t == Thrust::Square { hard * (1. + (SQUARE - 1.) * f.point / (f.edge + f.point)) } else { hard };
     if sharp < 1. { (hard / sharp.max(0.01)).min(left.max(1.)) } else { hard }
 }
-/// Iron stopped `units` of it, and the weight of that goes on. What is soft under there takes some up, and what is brittle
+/// Iron stopped `share` of it, and the weight of that goes on. What is soft under there takes some up, and what is brittle
 /// breaks: those places go in `broke`, out of `rest`, which the blow has not struck. Says how much arrived, and where.
-pub(crate) fn under(f: Option<Force>, units: f32, (cut, push): (Cut, (f32, f32)), rest: &[u64], (slots, skin, spots): (&[Slot], &[Skin], &[V]), salt: u32, broke: &mut Vec<u64>) -> (f32, V) {
+pub(crate) fn under(f: Option<Force>, share: f32, (cut, push): (Cut, (f32, f32)), rest: &[u64], (slots, skin, spots): (&[Slot], &[Skin], &[V]), salt: u32, broke: &mut Vec<u32>) -> (f32, V) {
+    broke.clear();
     let Some(f) = f else { return (0., V::default()) };
     // Where it met the iron: the first of it along the way.
     let (eye, line, flat) = match cut { Cut::Ball { eye, dir } => (eye, dir, None), Cut::Blade { eye, normal } => (eye, V(push.0, push.1, 0.), Some(normal)), Cut::None => return (0., V::default()) };
     let far = |i: usize| { let d = spots[i] - eye; let k = d.dot(line); let off = match flat { Some(n) => d.dot(n).abs(), None => (d.dot(d) - k * k).max(0.).sqrt() }; (off - 0.05).max(0.) * 100. + d.dot(d) };
     let Some(place) = (0..slots.len()).filter(|i| plate(&slots[*i], &skin[*i])).min_by(|a, b| far(*a).total_cmp(&far(*b))).map(|i| spots[i]) else { return (0., V::default()) };
-    let heft = units * (f.blunt * f.weight.min(HEAVIEST)).min(1.);
+    let heft = share * (f.blunt * f.weight.min(HEAVIEST)).min(1.);
     if heft <= 0. { return (0., place); }
     let mut pads = 0.;
     for r in rest {
         let i = *r as u32 as usize;
-        let d = spots[i] - place;
+        let (s, k, d) = (&slots[i], &skin[i], spots[i] - place);
         let d = d.dot(d);
         if d > FELT_ROUND * FELT_ROUND { continue; }
-        let k = &skin[i];
-        if slots[i].worn && d < PADS_ROUND * PADS_ROUND { pads += soaks(k.stuff); }
-        if (brittle(k.stuff) && !slots[i].worn || k.frail > 0) && slots[i].zone != Zone::Held && whim(i ^ (salt as usize) << 9) < BREAKS_MOST { broke.push(rank(d, i)); }
+        if s.worn && d < PADS_ROUND * PADS_ROUND { pads += soaks(k.stuff); }
+        if (brittle(k.stuff) && !s.worn || k.frail > 0) && s.zone != Zone::Held { broke.push(i as u32); }
     }
-    let felt = heft - (pads * PAD_TAKES).min(heft * PAD_MOST);
-    broke.sort_unstable();
-    broke.truncate((felt * BREAKS) as usize);
+    let felt = heft * (1. - PAD_TAKES * (pads / PAD_FULL).min(1.));
+    // Not the same ones each time, or the second blow would find nothing.
+    broke.retain(|i| whim(*i as usize ^ (salt as usize) << 9) < BREAKS * felt);
     (felt, place)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::f32::consts::FRAC_PI_2;
+
+    /// Up on his feet, and out of the world.
+    fn guard(clad: bool) -> (World, Mob) {
+        let mut w = World::lab(5);
+        (w.mobs[0].clad, w.mobs[0].face) = (clad, FRAC_PI_2);
+        for _ in 0..40 { w.mobs[0].set(Mode::Stagger); w.step(&Input::default()); }
+        let m = w.mobs.remove(0);
+        (w, m)
+    }
+    /// One blow of `force` on a guard in plate, level, at `h` above the floor; `set` has him first.
+    fn struck(force: Force, h: f32, set: impl Fn(&mut Mob)) -> (World, Mob) {
+        let (mut w, mut m) = guard(true);
+        m.strip(&[]);
+        set(&mut m);
+        w.sim.force = Some(force);
+        w.events.clear();
+        let (x, y) = (m.x, m.y);
+        w.wound(&mut m, 2, -FRAC_PI_2, 0., Cut::Blade { eye: V(x, y + 1.2, h), normal: V(0., 0., 1.) });
+        (w, m)
+    }
+    fn count(m: &Mob, of: impl Fn(&Slot, &Skin) -> bool) -> usize { m.body.skin.iter().zip(&plan(Figure::Ironhand).slots).filter(|(k, s)| of(s, k)).count() }
+    fn iron(m: &Mob) -> usize { count(m, plate) }
+    fn broken(w: &World) -> u64 { w.events.iter().filter(|e| e.kind == Ev::Crunch).map(|e| e.cells).sum() }
+
+    #[test]
+    fn weight_goes_through_whole_iron_and_breaks_what_is_brittle() {
+        let whole = struck(Force::BLUNT, 9., |m| m.mode = Mode::Dead).1;
+        for h in [0.25, 1.1] {
+            let (w, m) = struck(Force::BLUNT, h, |_| ());
+            let (sharp, cut) = struck(Force::EDGE, h, |_| ());
+            println!("at {h}: {} broken, {} of {} iron, an edge leaves {}, life {} and {}, reels {} and {}, legs {:.2} {:.2} arms {:.2} {:.2}", broken(&w), iron(&m), iron(&whole), iron(&cut), m.hp, cut.hp, m.timer, cut.timer, m.body.share(Zone::LegL), m.body.share(Zone::LegR), m.body.share(Zone::ArmL), m.body.share(Zone::ArmR));
+            assert!(iron(&m) as f32 > iron(&whole) as f32 * 0.99 && iron(&cut) < iron(&m), "the plates stay on");
+            assert!(broken(&w) > 10 && broken(&sharp) == 0);
+            assert!(m.timer > cut.timer + 0.1, "and he feels it for longer");
+        }
+    }
+    #[test]
+    fn padding_takes_some_of_it_up() {
+        let soft = |s: &Slot, k: &Skin| s.worn && soaks(k.stuff) > 0.;
+        let of = |pads: bool| { let (w, m) = struck(Force::BLUNT, 0.8, |m| if !pads { let p = plan(Figure::Ironhand); for (i, s) in p.slots.iter().enumerate() { if soft(s, &m.body.skin[i]) { m.body.drop(s, i); } } }); (broken(&w), w.sim.felt, m.timer) };
+        let (with, without) = (of(true), of(false));
+        println!("{with:?} {without:?}");
+        assert!(with.0 < without.0 && with.1 < without.1 * 0.8 && with.2 < without.2);
+    }
+    #[test]
+    fn what_was_quenched_breaks_under_a_hammer() {
+        let of = |frail: u8| { let (_, m) = struck(Force::BLUNT, 0.8, |m| for k in &mut m.body.skin { if k.stuff == Stuff::Iron { k.frail = frail; m.body.warm = 1; } }); iron(&m) };
+        let (sound, brittle) = (of(0), of(200));
+        assert!(brittle + 40 < sound, "{sound} {brittle}");
+    }
+    #[test]
+    fn a_side_that_is_bared_already_is_a_gap() {
+        let thrust = |bared: bool| {
+            let (mut w, mut m) = guard(true);
+            m.strip(&[]);
+            let (mut pose, mut spare) = (vec![], Default::default());
+            m.stand(1., &mut pose, &mut spare);
+            let p = plan(Figure::Ironhand);
+            let at: Vec<V> = p.slots.iter().map(|s| pose[s.part as usize].put(s.at)).collect();
+            let (sum, n) = p.slots.iter().zip(&at).filter(|(s, _)| s.zone == Zone::Heart).fold((V::default(), 0.), |a, (_, v)| (a.0 + *v, a.1 + 1.));
+            let chest = sum * (1. / n);
+            if bared { for (i, s) in p.slots.iter().enumerate() { let d = at[i] - chest; if s.worn && d.1 > 0. && d.0.hypot(d.2) < 0.2 { m.body.drop(s, i); } } }
+            w.events.clear();
+            w.sim.force = Some(Force::POINT);
+            w.wound(&mut m, 2, -FRAC_PI_2, 0., Cut::Ball { eye: V(chest.0, chest.1 + 1.2, chest.2), dir: V(0., -1., 0.) });
+            (m.hp, w.events.iter().any(|e| e.kind == Ev::Skids))
+        };
+        let (whole, bare) = (thrust(false), thrust(true));
+        println!("{whole:?} {bare:?}");
+        assert!(whole.1 && !bare.1 && bare.0 < whole.0);
+    }
+    /// Fire under the iron. Which grain catches is luck, so there are a dozen of him.
+    #[test]
+    fn what_is_under_his_plates_burns() {
+        let p = plan(Figure::Ironhand);
+        let of = |padded: bool| (0..12).map(|seed| {
+            let mut w = World::lab(seed);
+            w.mobs.clear();
+            w.lab_guard(9.5, 7.5, true);
+            let m = &mut w.mobs[0];
+            (m.hp, m.max_hp) = (90, 90);
+            m.strip(&[]);
+            for (i, s) in p.slots.iter().enumerate() { if !padded && s.worn && s.stuff == Stuff::Cloth { m.body.drop(s, i); } }
+            w.lab_light(9.5, 7.5);
+            for _ in 0..180 { let m = &mut w.mobs[0]; m.set(Mode::Stagger); (m.timer, m.x, m.y) = (9., 9.5, 7.5); w.player.lives = 9; w.step(&Input::default()); w.audit().unwrap(); }
+            (count(&w.mobs[0], |s, k| !s.worn && k.held), count(&w.mobs[0], |s, k| s.worn && k.held && k.stuff == Stuff::Cloth))
+        }).fold((0, 0), |a, n| (a.0 + n.0 / 12, a.1 + n.1 / 12));
+        let (with, without) = (of(true), of(false));
+        println!("{with:?} {without:?}");
+        assert!(with.1 < 400 && with.0 < without.0, "worse for him with it");
+    }
+    /// Blow after blow on one place, in the time it takes him to have none left.
+    #[test]
+    fn a_hammering_leaves_the_plates_on_and_a_limb_hanging() {
+        for (h, can) in [(0.25, Can::Walk), (0.8, Can::Grip)] {
+            let (mut w, mut m) = struck(Force::BLUNT, h, |_| ());
+            let mut n = 1;
+            let at = V(m.x, m.y + 1.2, h);
+            while m.can(can) > 0.5 && n < 4 { w.wound(&mut m, 2, -FRAC_PI_2, 0., Cut::Blade { eye: at, normal: V(0., 0., 1.) }); n += 1; println!("  {n}: {:.2} life {} armour {:.2} legs {:.2} {:.2} arms {:.2} {:.2}", m.can(can), m.hp, m.armour(), m.body.share(Zone::LegL), m.body.share(Zone::LegR), m.body.share(Zone::ArmL), m.body.share(Zone::ArmR)); }
+            println!("{n} blows at {h}: {can:?} {:.2}, armour {:.2}, life {}", m.can(can), m.armour(), m.hp);
+            assert!(m.can(can) < 0.6 && m.armour() > 0.97 && m.hp > 0);
+        }
+    }
+    #[test]
+    fn the_warden_is_not_made_to_reel_by_it() {
+        let of = |force: Option<Force>| {
+            let mut w = World::lab(5);
+            let id = w.lab_beast(crate::map::MobKind::Warden, 9.5, 6.);
+            let k = w.mobs.iter().position(|m| m.id == id).unwrap();
+            let mut m = w.mobs.remove(k);
+            (m.mode, m.face) = (Mode::Chase, FRAC_PI_2);
+            w.sim.force = force;
+            w.wound(&mut m, 2, -FRAC_PI_2, 0., Cut::Blade { eye: V(9.5, 7.4, 1.2), normal: V(0., 0., 1.) });
+            (m.mode, m.hp, iron(&m))
+        };
+        let (was, now) = (of(None), of(Some(Force::BLUNT)));
+        println!("{was:?} {now:?}");
+        assert!(now.0 == was.0 && now.1 <= was.1);
+    }
+    #[test]
+    fn weight_is_felt_through_the_players_plates_too() {
+        let mut w = World::lab(5);
+        w.set_bites(crate::wounds::Bites::Full);
+        w.lab_gear(0., true, false);
+        for _ in 0..180 { w.mobs.clear(); w.step(&Input::default()); }
+        let had = w.player.lives;
+        assert!(w.player.gear.plates.as_ref().unwrap().1.skin.iter().any(|s| s.held && s.stuff == Stuff::Cloth), "the padding comes with the suit");
+        w.audit().unwrap();
+        let (x, y) = (w.player.x, w.player.y - 1.);
+        w.struck("a hammer", x, y, Strike::of(Force::BLUNT, Stuff::Iron, 1.1));
+        println!("{} of {had} lives, {:?}, safe until {}", w.player.lives, w.player.wounds, w.player.safe_until);
+        assert!(w.player.lives == had && w.player.wounds.of(crate::wounds::Ail::Arm) > 0. && w.player.wounds.of(crate::wounds::Ail::Bleed) == 0.);
+        w.audit().unwrap();
+    }
+    /// Nothing sharp about it, and nothing worn in the way: the same grains as ever.
+    #[test]
+    fn bare_bone_does_not_ask_what_kind_of_blow_it_is() {
+        let of = |force: Option<Force>| {
+            let (mut w, mut m) = guard(false);
+            w.sim.force = force;
+            let (x, y) = (m.x, m.y);
+            for h in [0.3, 1.2] { w.wound(&mut m, 1, -FRAC_PI_2, 0., Cut::Blade { eye: V(x, y + 1.2, h), normal: V(0., 0., 1.) }); }
+            for h in [0.5, 0.9] { w.wound(&mut m, 1, -FRAC_PI_2, 0., Cut::Ball { eye: V(x, y + 1.2, h), dir: V(0., -1., 0.) }); }
+            (m.hp, m.timer, m.body.skin.iter().map(|k| k.held).collect::<Vec<_>>())
+        };
+        let was = of(None);
+        for f in [Force::EDGE, Force::POINT, Force::BLUNT] { assert!(of(Some(f)) == was, "{f:?}"); }
+    }
 }

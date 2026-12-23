@@ -13,7 +13,7 @@ use crate::state::*;
 use crate::tuning::ether::*;
 use crate::tuning::{DT, EYE_H, heat::{BRITTLE_COSTS, LOOSE_COOLS}, noise};
 use crate::blows::Thrust;
-use crate::tuning::blows::{BRUISES, HEARD, SKIDS};
+use crate::tuning::blows::{BRUISES, HEARD, NARROW, SKIDS};
 use gem_matter::bank::{ALIGHT, soaks};
 use gem_matter::{Act, Can, Figure, GRAIN, Meet, Part, Plan, Stuff, V, Zone, able, anatomy, meet, plan, pose, span, strike, yaw};
 
@@ -199,7 +199,7 @@ fn less(a: V, b: V) -> V { V(a.0 - b.0, a.1 - b.1, a.2 - b.2) }
 fn dot(a: V, b: V) -> f32 { a.0 * b.0 + a.1 * b.1 + a.2 * b.2 }
 /// A number that sorts as `d` does, and then by place.
 #[inline(always)]
-pub(crate) fn rank(d: f32, i: usize) -> u64 { let b = d.to_bits() as i32; let b = b ^ ((b >> 31) as u32 >> 1) as i32; ((b as u32 ^ 0x8000_0000) as u64) << 32 | i as u64 }
+fn rank(d: f32, i: usize) -> u64 { let b = d.to_bits() as i32; let b = b ^ ((b >> 31) as u32 >> 1) as i32; ((b as u32 ^ 0x8000_0000) as u64) << 32 | i as u64 }
 
 /// What a free grain is about.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -230,7 +230,7 @@ const _: () = assert!(size_of::<Grain>() == 48);
 
 /// Scratch for a blow, kept from one to the next.
 #[derive(Default, Clone)]
-pub struct Cutting { spots: Vec<V>, order: Vec<u64>, off: Vec<(usize, bool)>, fell: Vec<u32>, broke: Vec<u64>, flood: Flood }
+pub struct Cutting { spots: Vec<V>, order: Vec<u64>, off: Vec<(usize, bool)>, fell: Vec<u32>, broke: Vec<u32>, flood: Flood }
 
 /// Something cut off, on its way to the floor: its grains keep their places in it until it touches anything.
 #[derive(Clone, Copy)]
@@ -388,7 +388,7 @@ impl World {
         let heart = if heart.1 > 0. { heart.0 * (1. / heart.1) } else { blow.at };
         // What kind of blow it is matters to whatever wears something.
         let force = self.sim.force.filter(|_| b.worn > 0 && !blow.built && share < 1.);
-        let (cut, thrust) = crate::blows::aims(force, cut, heart, slots, skin, spots);
+        let (cut, thrust) = crate::blows::aims(force, cut, heart, anatomy(f).straps > 0., slots, skin, spots);
         let shy = |i: usize, off: f32| crate::blows::shies(thrust, &slots[i], &skin[i], off);
         s.order.clear();
         let held = (0..skin.len()).filter(|i| skin[*i].held);
@@ -405,6 +405,8 @@ impl World {
             Cut::Blade { eye, normal } => { let side = if (heart - eye).dot(normal) >= 0. { 1. } else { -1. }; s.order.extend(held.map(|i| rank(dot(less(at(i), eye), normal) * side, i))); }
             Cut::Ball { eye, dir } => s.order.extend(held.map(|i| { let d = less(at(i), eye); let k = dot(d, dir); let off = dot(d, d) - k * k; rank(off + shy(i, off), i) })),
         }
+        // Between his plates there is only him to be had, and not much room to do it in.
+        let share = if thrust == Thrust::Gap { share * NARROW * (1. - crate::blows::plates(slots, skin) as f32 / s.order.len().max(1) as f32) } else { share };
         let budget = s.order.len() as f32 * share;
         let mut n = (budget.ceil() as usize).min(s.order.len());
         if n > 0 && n < s.order.len() { s.order.select_nth_unstable(n - 1); }
@@ -429,9 +431,8 @@ impl World {
             stopped = (stopped / budget.max(1.)).min(1.);
         }
         if let Some(e) = &mut self.sim.edge { e.1 = e.1.max(s.order[..n].iter().filter(|i| crate::gear::turns(skin[**i as u32 as usize].stuff)).count() as f32 / n.max(1) as f32); }
-        s.broke.clear();
-        let (felt, place) = crate::blows::under(force.filter(|_| stopped > 0.), stopped * budget, (cut, push), &s.order[n..], (slots, skin, spots), b.left, &mut s.broke);
-        self.sim.felt = felt / budget.max(1.);
+        let (felt, place) = crate::blows::under(force.filter(|f| stopped > 0. && (f.blunt > 0. || thrust == Thrust::Square)), stopped, (cut, push), &s.order[n..], (slots, skin, spots), b.left, &mut s.broke);
+        self.sim.felt = felt;
         let done = end((stopped - self.sim.felt * BRUISES).max(0.));
         // Which places, and whether they were struck off or only came down with the rest.
         let mut off = std::mem::take(&mut s.off);
@@ -440,7 +441,7 @@ impl World {
         for (i, _) in &off { b.drop(&slots[*i], *i); }
         let mut down = n;
         if done { off.extend(s.order[n..].iter().map(|i| (*i as u32 as usize, false))); } else {
-            for i in s.broke.iter().map(|i| *i as u32 as usize) { b.drop(&slots[i], i); off.push((i, false)); }
+            for i in s.broke.iter().map(|i| *i as usize) { b.drop(&slots[i], i); off.push((i, false)); }
             crate::minds::unstrapped(f, b, &mut off);
             for (i, _) in &off[n..] { b.drop(&slots[*i], *i); }
             down = off.len();
@@ -1011,6 +1012,8 @@ impl World {
                 // Iron does not burn, but it does not keep the fire from what is on the other side of it.
                 let n = match cold(n) { Some(t) if t == 0. => p.near[n as usize][self.sim.beat as usize / 6 % 6], _ => n };
                 let Some(t) = cold(n) else { continue };
+                // Packed under iron it gets little air.
+                let t = if p.slots[n as usize].worn { t * crate::tuning::blows::AIRLESS } else { t };
                 if self.rng().chance(t * CATCHES) { b.light(n as usize); }
             }
             if self.rng().chance(BURNS_OUT) { b.drop(&p.slots[i], i); }

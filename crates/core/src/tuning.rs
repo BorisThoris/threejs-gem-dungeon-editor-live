@@ -534,13 +534,13 @@ pub mod blows {
     /// How far round the place it lands it is felt, in tiles, and how far the padding there helps.
     pub const FELT_ROUND: f32 = 0.24;
     pub const PADS_ROUND: f32 = 0.14;
-    /// Grains' worth of a blow that one of padding takes up, and the most all of it can, as a share.
-    pub const PAD_TAKES: f32 = 3.;
-    pub const PAD_MOST: f32 = 0.6;
-    /// Grains that break for each one's worth that arrives; and of those that are there, how many one blow can: a bone breaks,
-    /// and does not go to dust.
-    pub const BREAKS: f32 = 0.3;
-    pub const BREAKS_MOST: f32 = 0.5;
+    /// So many grains of padding there are all it can be, and take up this share of what comes through.
+    pub const PAD_FULL: f32 = 20.;
+    pub const PAD_TAKES: f32 = 0.5;
+    /// How readily it catches there, against the same stuff in the open.
+    pub const AIRLESS: f32 = 0.4;
+    /// The share of what is brittle there that breaks when all of a blow arrives: a bone breaks, and does not go to dust.
+    pub const BREAKS: f32 = 0.5;
     /// How much of what arrives takes life as if there had been no iron, and how much longer all of it makes one reel, in seconds.
     pub const BRUISES: f32 = 0.35;
     pub const REELS: f32 = 0.7;
@@ -548,10 +548,12 @@ pub mod blows {
     pub const HEARD: usize = 4;
     /// How far from where it was aimed a point finds its way in, and how wide it is itself. So many grains of iron before it are none.
     pub const SEEKS: f32 = 0.1;
-    pub const HEAD: f32 = 0.07;
-    pub const GAP: u32 = 2;
+    pub const HEAD: f32 = 0.06;
+    pub const GAP: u32 = 1;
+    /// How much of what the same blow would take of him bare it takes between his plates: there is no room there to do more.
+    pub const NARROW: f32 = 0.85;
     /// What whole iron costs a point that meets it square, times what it costs a ball; and from how much stopped it skids off.
-    pub const SQUARE: f32 = 2.;
+    pub const SQUARE: f32 = 8.;
     pub const SKIDS: f32 = 0.6;
 }
 
