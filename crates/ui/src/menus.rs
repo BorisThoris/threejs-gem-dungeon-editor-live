@@ -124,6 +124,7 @@ impl Ui {
         pen.rect(r(0., 0., ctx.w, ctx.h), NIGHT);
         let tall = ctx.w < 460.;
         if self.choose.pad { return self.keypad(ctx, pen); }
+        let erased = ctx.press.digit == Some(10) && !self.choose.seed.is_empty();
         if let Some(d) = ctx.press.digit { self.type_seed(d); }
         let mut room = r(6., 5., ctx.w - 12., ctx.h - FOOT - 7.);
         let head = room.top(20.);
@@ -196,7 +197,7 @@ impl Ui {
             self.nav.sounds.push(1);
             acts.push(Action::Start { delver: Delver::ALL[self.choose.who], seed: self.choose.seed.parse().ok() });
         }
-        if self.footer(ctx, pen, "Choose", "Back") { self.close(); }
+        if self.footer(ctx, pen, "Choose", "Back") && !erased { self.close(); }
         if !tall { pen.line(say, Al::Mid, Delver::ALL[self.choose.who].info().blurb, TEXT, On::Shade); }
     }
     fn type_seed(&mut self, d: u8) {
@@ -205,7 +206,8 @@ impl Ui {
         else { self.nav.sounds.push(3); }
     }
     fn keypad(&mut self, ctx: &Ctx, pen: &mut Pen) {
-        if let Some(d) = ctx.press.digit { self.type_seed(d); }
+        // Whoever types it has no use for the lit digit: Enter is Done.
+        if let Some(d) = ctx.press.digit { self.type_seed(d); self.nav.focus = PAD + 11; }
         let mut room = self.window(ctx, pen, 220., 206., "Seed");
         pen.para(room.top(24.), Al::Mid, "The same number always digs the same dungeon.", DIM, On::Shade);
         room.top(4.);
@@ -223,7 +225,9 @@ impl Ui {
             if self.button(pen, PAD + i, at, label, true) { match i { 9 => self.type_seed(10), 10 => self.type_seed(0), 11 => done = true, _ => self.type_seed(i as u8 + 1) } }
         }
         self.end_window(pen);
-        if self.footer(ctx, pen, "Press", "Done") || done { self.choose.pad = false; self.nav.sounds.push(2); self.nav.enter(GO); }
+        // Backspace is also Back everywhere else; here it only erases.
+        let back = self.footer(ctx, pen, "Press", "Done") && ctx.press.digit != Some(10);
+        if back || done { self.choose.pad = false; self.nav.sounds.push(2); self.nav.enter(GO); }
     }
 
     pub(crate) fn deeds(&mut self, ctx: &Ctx, pen: &mut Pen) {

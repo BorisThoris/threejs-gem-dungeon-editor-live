@@ -63,7 +63,7 @@ the list, with the Steam API name of each. Create these in **Steamworks > Stats 
 | `WALL_OPENED` | Behind the Wall | Open a room the map does not show |
 | `WARDEN_BOMBED` | Fire and Iron | Rout the Warden with a bomb |
 | `FLOOR_LAST_BREATH` | Last Breath | Leave a floor while it already knows where you are |
-| `HARRIER_SPIKED` | Spiked | Down the Harrier over something that bites |
+| `HARRIER_SPIKED` | Spiked | Bring the Harrier down on the floor's own spikes |
 | `KEEPER_SLIPPED` | Past the Keeper | Take the last stairs while the Keeper kneels |
 | `ALL_DRAUGHTS_KNOWN` | All Draughts Known | Name every potion and scroll in one run |
 | `CROWN_BROKEN` | Uncrowned | Put down the Crown Warden |

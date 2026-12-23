@@ -37,7 +37,7 @@ pub fn before(w: &World) -> String {
     for l in &all[..all.len().saturating_sub(last)] {
         match told.last_mut() { Some((was, n)) if (&was.by, was.depth, was.cycle) == (&l.by, l.depth, l.cycle) => *n += 1, _ => told.push((l, 1)) }
     }
-    let cost = |(l, n): &(&Loss, usize)| format!("{}{} (floor {})", l.by, match n { 1 => String::new(), 2 => ", twice".into(), n => format!(", {n} times") }, l.depth);
+    let cost = |(l, n): &(&Loss, usize)| format!("{}{} ({})", l.by, match n { 1 => String::new(), 2 => ", twice".into(), n => format!(", {n} times") }, if l.depth == 0 { "above".into() } else { format!("floor {}", l.depth) });
     let told: Vec<String> = told[told.len().saturating_sub(3)..].iter().map(cost).collect();
     if told.is_empty() { String::new() } else { format!("Lives went to {}.", told.join("; ")) }
 }
