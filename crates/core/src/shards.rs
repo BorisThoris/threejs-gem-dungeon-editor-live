@@ -60,7 +60,6 @@ fn each(a: V, b: V, f: fn(f32, f32) -> f32) -> V { V(f(a.0, b.0), f(a.1, b.1), f
 /// Where every place of a body is; only of those that are held is it asked.
 fn spot(p: &Plan, parts: &[Part], i: usize) -> V { let s = &p.slots[i]; parts[s.part as usize].put(s.at) }
 fn held(b: &Body) -> impl Iterator<Item = usize> + '_ { (0..b.skin.len()).filter(|i| b.skin[*i].held) }
-fn slate() -> R { R(V::default(), V::default(), V::default()) }
 /// The other way round of a matrix that is the same across its diagonal.
 fn undone(m: R) -> R {
     let (a, b, c) = (m.1.cross(m.2), m.2.cross(m.0), m.0.cross(m.1));
@@ -72,27 +71,36 @@ impl Shard {
     /// Works out how what is held of a body moves, posed as `parts` says. `frame`: how the thing it is of stood.
     fn of(f: Figure, b: &Body, held: &[usize], parts: &[Part], frame: R) -> Option<(Shard, V)> {
         let p = plan(f);
+        // Every grain is gone through once for each of three things, and a falling hall has many thousands: so nothing is asked twice.
+        let big = big(p);
+        let mut at: Vec<(V, f32)> = Vec::with_capacity(held.len());
         let (mut mid, mut mass) = (V::default(), 0.);
-        for &i in held { let w = big(p) * b.skin[i].stuff.weighs() * if p.slots[i].core { CORE_WEIGHS } else { 1. }; mid = mid + spot(p, parts, i) * w; mass += w; }
+        for &i in held {
+            let w = big * b.skin[i].stuff.weighs() * if p.slots[i].core { CORE_WEIGHS } else { 1. };
+            let q = spot(p, parts, i);
+            (mid, mass) = (mid + q * w, mass + w);
+            at.push((q, w));
+        }
         if mass <= 0. { return None; }
         let mid = mid * (1. / mass);
-        let (mut m, mut lo, mut hi, mut reach) = (slate(), V(9., 9., 9.), V(-9., -9., -9.), 0f32);
-        let mut at = Vec::with_capacity(held.len());
-        for &i in held {
-            let w = big(p) * b.skin[i].stuff.weighs() * if p.slots[i].core { CORE_WEIGHS } else { 1. };
-            let r = frame.back(spot(p, parts, i) - mid);
-            at.push(r);
+        let (mut lo, mut hi, mut reach) = (V(9., 9., 9.), V(-9., -9., -9.), 0f32);
+        let (mut d, mut e) = (V::default(), V::default());
+        for (q, w) in &mut at {
+            let (r, w) = (frame.back(*q - mid), *w);
+            *q = r;
             // A grain is not a point, or a splinter would spin for nothing.
-            let rr = r.dot(r) + 0.004;
-            for (k, c) in [&mut m.0, &mut m.1, &mut m.2].into_iter().enumerate() { let e = [r.0, r.1, r.2][k]; *c = *c + (V((k == 0) as u8 as f32 * rr, (k == 1) as u8 as f32 * rr, (k == 2) as u8 as f32 * rr) - r * e) * w; }
-            (lo, hi, reach) = (each(lo, r, f32::min), each(hi, r, f32::max), reach.max(rr));
+            let rr = r.0 * r.0 + r.1 * r.1 + r.2 * r.2 + 0.004;
+            d = V(d.0 + (rr - r.0 * r.0) * w, d.1 + (rr - r.1 * r.1) * w, d.2 + (rr - r.2 * r.2) * w);
+            e = V(e.0 - r.0 * r.1 * w, e.1 - r.0 * r.2 * w, e.2 - r.1 * r.2 * w);
+            (lo, hi, reach) = (V(lo.0.min(r.0), lo.1.min(r.1), lo.2.min(r.2)), V(hi.0.max(r.0), hi.1.max(r.1), hi.2.max(r.2)), reach.max(rr));
         }
+        let m = R(V(d.0, e.0, e.1), V(e.0, d.1, e.2), V(e.1, e.2, d.2));
         let long = hi - lo;
         let along = if long.2 >= long.0.max(long.1) { 2 } else if long.0 >= long.1 { 0 } else { 1 };
         let mut of = [(V(9., 9., 9.), V(-9., -9., -9.)); SLICES];
         // Of every slice, the furthest out to each side: nothing else can be the outermost of anything.
         let mut rim = [(-1f32, V::default()); SLICES * 4 * 8];
-        for r in at {
+        for (r, _) in at {
             let u = (part(r, along) - part(lo, along)) / part(long, along).max(GRAIN);
             let c = &mut of[((u * SLICES as f32) as usize).min(SLICES - 1)];
             *c = (each(c.0, r, f32::min), each(c.1, r, f32::max));
@@ -800,6 +808,33 @@ impl World {
     }
 
     // ------------------------------------------------------------ in the way
+    /// What lies across over somebody's head there: how high its underside is over the ground, and its top. By its grains, not
+    /// by its box: a slab that leans is higher at one end. None where nothing does, or where it is a wall and no lintel.
+    pub fn lies_over(&self, x: f32, y: f32) -> Option<(f32, f32)> {
+        let g = self.floor.ground_at(x, y);
+        let mut over: Option<(f32, f32)> = None;
+        for l in self.lost.iter().filter(|l| l.rests) {
+            let Some(s) = &l.shard else { continue };
+            if (l.at.0 - x).hypot(l.at.1 - y) > s.reach + GRAIN || l.at.2 + s.top() < g + STEPS { continue; }
+            let (p, wide) = (plan(l.figure), plan(l.figure).grain.max(GRAIN) * 1.2);
+            let here = held(&l.body).map(|i| spot(p, &l.parts, i)).filter(|q| (q.0 - x).abs().max((q.1 - y).abs()) < wide);
+            let (lo, hi) = here.fold((f32::MAX, f32::MIN), |a, q| (a.0.min(q.2), a.1.max(q.2)));
+            if lo < f32::MAX && lo - wide * 0.5 > g + STEPS && over.is_none_or(|o| lo - wide * 0.5 - g < o.0) { over = Some((lo - wide * 0.5 - g, hi + wide * 0.5 - g)); }
+        }
+        over
+    }
+    /// Something shakes the place: a great noise, a tremor. `by` is the share of what a thing bears that it adds for a moment.
+    /// Only what is overburdened or cut already gives by that; one call for one tile and one noise.
+    pub fn shaken(&mut self, tile: usize, by: f32) {
+        let (x, y) = ((tile % self.floor.w as usize) as f32 + 0.5, (tile / self.floor.w as usize) as f32 + 0.5);
+        // Within its own tile, and all of it there.
+        self.bay_shaken(tile, by);
+        for p in &self.props {
+            let t = &self.floor.things[p.thing];
+            if t.gone || p.strain <= 0. || p.body.left as usize >= p.body.skin.len() || p.strain + by <= 1. || (t.x - x).abs().max((t.y - y).abs()) > 0.5 { continue; }
+            if !self.sim.felled.iter().any(|f| f.0 == p.thing) { self.sim.felled.push((p.thing, (t.x, t.y))); }
+        }
+    }
     /// A piece too high to step over is in the way of whoever walks. Leant on it slides, and one that has nowhere to go
     /// gives in the end: nobody is ever shut in by something they knocked down.
     fn leans_on(&mut self, lost: &mut Vec<Lost>) {
@@ -807,33 +842,35 @@ impl World {
         for l in lost.iter_mut() {
             let (at, id) = (l.at, l.id);
             let Some(s) = &mut l.shard else { continue };
-            if s.hinge.is_some() || !l.rests && l.v.len() > 1. || at.2 + s.top() < STEPS { continue; }
+            let g = self.floor.ground_at(at.0, at.1);
+            if s.hinge.is_some() || !l.rests && l.v.len() > 1. || at.2 + s.top() < g + STEPS { continue; }
             let near = |x: f32, y: f32| (x - at.0).hypot(y - at.1) < s.reach + 0.4;
-            // How far out of it, and which way, somebody of that width has to go.
-            let out = |s: &Shard, x: f32, y: f32, r: f32| {
-                let c = s.turn.back(V(x, y, at.2.max(0.15)) - at);
+            // How far out of it, and which way, somebody of that width and height has to go. What is all over their head is in nobody's way.
+            let out = |s: &Shard, x: f32, y: f32, r: f32, tall: f32| {
+                let low = g + 0.15;
+                let c = s.turn.back(V(x, y, at.2.clamp(low, (g + tall).max(low))) - at);
                 let q = each(each(c, s.lo, f32::max), s.hi, f32::min);
                 let d = s.turn.go(c - q);
                 let far = d.0.hypot(d.1);
-                if d.2.abs() > 0.3 || far > r { return None; }
+                if d.2 < -0.05 && at.2 > g + tall || d.2.abs() > 0.3 || far > r { return None; }
                 if far > 1e-3 { return Some((d.0 / far, d.1 / far, r - far)); }
                 let d = (x - at.0).hypot(y - at.1).max(1e-3);
                 Some(((x - at.0) / d, (y - at.1) / d, 0.06))
             };
             let mut push = V::default();
             let mut leant = false;
-            let (px, py) = (self.player.x, self.player.y);
-            if near(px, py) && let Some((nx, ny, deep)) = out(s, px, py, crate::tuning::PLAYER_R * 0.8) {
+            let (px, py, tall) = (self.player.x, self.player.y, TALL);
+            if near(px, py) && let Some((nx, ny, deep)) = out(s, px, py, crate::tuning::PLAYER_R * 0.8, tall) {
                 let to = (px + nx * deep.min(0.08), py + ny * deep.min(0.08));
                 if !nav::bumps(&self.floor, to.0, to.1, crate::tuning::PLAYER_R * 0.9, &self.sim.walk) { (self.player.x, self.player.y) = to; }
             }
             // Held between it and a wall one does not move, and leans on it all the same: it counts where one wants to go.
-            if near(px, py) && let Some((nx, ny, _)) = out(s, px, py, crate::tuning::PLAYER_R * 1.4) {
+            if near(px, py) && let Some((nx, ny, _)) = out(s, px, py, crate::tuning::PLAYER_R * 1.4, tall) {
                 let into = -(self.sim.wants.0 * nx + self.sim.wants.1 * ny);
                 if into > 0.3 { (leant, s.yours) = (true, true); push = push - V(nx, ny, 0.) * into.min(3.); }
             }
             for m in self.mobs.iter_mut().filter(|m| m.h < 0.4 && !m.gone && !matches!(m.mode, Mode::Dead | Mode::Sleep | Mode::Away) && near(m.x, m.y)) {
-                let Some((nx, ny, deep)) = out(s, m.x, m.y, m.girth().max(0.15)) else { continue };
+                let Some((nx, ny, deep)) = out(s, m.x, m.y, m.girth().max(0.15), plan(m.figure()).size.1) else { continue };
                 let to = (m.x + nx * deep.min(0.05), m.y + ny * deep.min(0.05));
                 if !nav::bumps(&self.floor, to.0, to.1, 0.2, &self.sim.walk) { (m.x, m.y) = to; }
                 if m.moving { leant = true; push = push - V(nx, ny, 0.) * 1.5; }
