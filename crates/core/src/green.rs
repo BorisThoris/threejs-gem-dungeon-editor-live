@@ -241,6 +241,7 @@ impl World {
         self.emit(Ev::Consumed, x, y, ThingKind::Oak as usize as f32);
         true
     }
+    /// For the lab: fells one towards `dir` at once, as a blast on its other side would.
     pub fn lab_fell(&mut self, i: usize, dir: f32) { let t = &self.floor.things[i]; let from = (t.x - dir.cos(), t.y - dir.sin()); if is_tree(t.kind) { self.undermined(i, Some(from)); } }
 }
 fn leaf_rgb(s: Sort) -> [u8; 3] { match s { Sort::Reed => [150, 156, 84], Sort::Fern => [62, 104, 48], _ => [104, 140, 62] } }
