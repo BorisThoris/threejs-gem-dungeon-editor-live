@@ -22,6 +22,7 @@ pub mod props;
 pub mod rig;
 pub mod ring;
 pub mod sdf;
+pub mod swallows;
 pub mod ores;
 mod space;
 pub mod trial;
