@@ -36,7 +36,8 @@ struct Globals {
     wind: vec4f,     // which way it blows and how fast; how fast; how far its gusts have come
     fall: vec4f,     // rain, snow and mist, 0 to 1 each; how deep snow lies
     soak: vec4f,     // how wet the ground is; lightning; -; how much of the day it is
-    // The crowns of the trees next to the eye, two for each: its middle; how far it reaches, which is 0 for none. Then half its height; which way it was turned; -; -.
+    // The crowns of the trees next to the eye, two for each: its middle; one over how far it reaches, which is 0 for none. Then the way to the
+    // sun from it, were it a ball; one over half its height.
     crowns: array<vec4f, 32>,
     // The colours of the land at this hour (palette.txt), where all is well and in the nearest place where it is not: see `tint`.
     fair: array<vec4f, 48>,

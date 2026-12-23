@@ -190,10 +190,13 @@ impl World {
             let under: Vec<(i32, i32)> = self.fires.iter().filter(|f| f.heat > 0.35 && (f.x as f32 + 0.5 - t.x).hypot(f.y as f32 + 0.5 - t.y) < 8.).map(|f| (f.x, f.y)).collect();
             if under.is_empty() && self.prop(i).is_none_or(|p| p.body.hot == 0 && p.body.warm == 0) { continue; }
             let mut p = self.unprop(i);
+            let was = p.body.hot;
             self.elder_burns(i, &mut p, &under);
             World::elder_cools(&mut p);
-            let falls = turn % (BURNS_EVERY * 5) == 0 && p.body.hot > 0;
-            if falls { self.elder_drops(i, &mut p, 0.2); }
+            // When the last of it goes out it is asked once more, or something might be left in the air.
+            let out = was > 0 && p.body.hot == 0;
+            let falls = out || turn % (BURNS_EVERY * 5) == 0 && p.body.hot > 0;
+            if falls { self.elder_drops(i, &mut p, 0.2, out || turn % (BURNS_EVERY * 20) == 0); }
             self.props.push(p);
             if falls { self.elder_opens(i); }
         }
@@ -228,13 +231,15 @@ impl World {
         }
         p.body.warm = warm;
     }
-    /// What is joined to the ground by nothing any more comes down.
-    fn elder_drops(&mut self, i: usize, p: &mut Prop, push: f32) {
+    /// What is joined to the ground by nothing any more comes down. `bears`: ask as well whether the rest still carries what is on it,
+    /// which takes as long again and is slow to change in wood as wide as this.
+    fn elder_drops(&mut self, i: usize, p: &mut Prop, push: f32, bears: bool) {
         let mut parts = vec![];
         let Some(f) = crate::props::stand(&self.floor.things[i], p.sunk, &mut parts) else { return };
         let a = i as f32 * 2.4;
         std::mem::swap(&mut self.sim.pose, &mut parts);
-        self.comes_apart(f, &mut p.body, yaw(self.floor.things[i].face), V(a.cos() * push, a.sin() * push, 0.), 0., 0.);
+        let (frame, push) = (yaw(self.floor.things[i].face), V(a.cos() * push, a.sin() * push, 0.));
+        if bears { self.comes_apart(f, &mut p.body, frame, push, 0., 0.); } else { self.sheds(f, &mut p.body, frame, push); }
         std::mem::swap(&mut self.sim.pose, &mut parts);
     }
     /// A bomb that goes off among its roots takes a bite, and no more than that.

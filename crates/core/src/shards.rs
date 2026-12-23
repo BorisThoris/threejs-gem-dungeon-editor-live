@@ -324,14 +324,15 @@ impl World {
         for heap in heaps(plan(f), &all) { if !heap.iter().any(|i| held_by(*i)) { self.sent(f, b, &parts, frame, &heap, push, 0); } }
         self.sim.pose = parts;
     }
+    /// What is no longer joined to the ground comes away from `b`, and nobody asks whether the rest still carries itself.
+    /// What stood on the ground when it was whole stands on it; what hangs on a wall, by whatever was nearest to that.
+    pub(crate) fn sheds(&mut self, f: Figure, b: &mut Body, frame: R, push: V) { let feet = &feet(f, plan(f)).0; self.comes_off(f, b, frame, push, |i| feet[i]); }
     /// After a cut: what is no longer joined to the ground comes away from `b`, and so does what the rest cannot carry any
     /// more. `sim.pose` has it as it stands. Says how it stands now.
     /// `roof` is how many times what it was made to hold up it does, and `knock` how hard it was struck.
     pub(crate) fn comes_apart(&mut self, f: Figure, b: &mut Body, frame: R, push: V, roof: f32, knock: f32) -> Weak {
         let p = plan(f);
-        // What stood on the ground when it was whole stands on it; what hangs on a wall, by whatever was nearest to that.
-        let feet = &feet(f, p).0;
-        self.comes_off(f, b, frame, push, |i| feet[i]);
+        self.sheds(f, b, frame, push);
         let parts = std::mem::take(&mut self.sim.pose);
         let at: Vec<V> = (0..p.slots.len()).map(|i| spot(p, &parts, i)).collect();
         let mut weak = Weak { share: 0., left: 1., neck: (0., V::default(), 0.), to: V::default(), out: V::default() };
@@ -343,7 +344,7 @@ impl World {
                 self.topple(f, b, &parts, frame, weak.neck, to, 0.);
                 // How the rest of it fares without that, and unstruck.
                 weak = Weak { left: 0.05, ..strained(p, b, &at, 0., 0.).1 };
-            } else { weak.share = strained(p, b, &at, roof, 0.).1.share; }
+            } else if knock != 0. { weak.share = strained(p, b, &at, roof, 0.).1.share; }
         }
         self.sim.pose = parts;
         weak
