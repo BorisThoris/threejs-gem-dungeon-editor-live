@@ -89,8 +89,8 @@ pub struct Plan {
     /// Neighbours on the surface and under it, for heat and for holding together: both name each other, `NONE` fills up the rest.
     /// Following them gets from any slot to any other.
     pub near: Vec<[u16; 6]>,
-    /// Which of them are drawn from afar: see `thin`.
-    pub thin: Vec<u8>,
+    /// In what order they are given up from afar.
+    pub thin: thin::Thin,
 }
 pub const NONE: u16 = u16::MAX;
 

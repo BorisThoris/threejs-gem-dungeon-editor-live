@@ -1,73 +1,100 @@
-//! Which grains of a figure are drawn from afar, when there is no need for all of them: some that lie evenly over all of its
-//! surface, so that what is left, drawn wider, still covers it. Every so-manieth would leave stripes.
+//! In what order the grains of a figure are given up from afar, when there is no need for all of them: however many are drawn,
+//! they lie evenly over all of its surface, so that, drawn wider, they still cover it. Every so-manieth would leave stripes.
 
 use crate::V;
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
-/// No two of the first lie nearer than this, in the distance from one grain to the next: about every fourth is one of them.
-const APART: f32 = 1.9;
-/// How far from a grain another counts as beside it.
-const BESIDE: f32 = 2.4;
-/// How much wider a grain is drawn that stands for its neighbours too: with all of them, with half, with the first alone.
+/// Coarse to fine: no two of the first few lie nearer than the first of these, in the distance from one grain to the next,
+/// then than the second... With the last about every fourth is one of them, and every other has one within that.
+const APART: [f32; 3] = [3.8, 2.7, 1.9];
+/// How far off others crowd a grain, for each step of that they are kept apart.
+const CROWDS: f32 = 1.3;
+/// How much wider a grain is drawn that stands for its neighbours too: with about a quarter of them, with half, with all.
 pub const WIDER: [f32; 3] = [2., 1.6, 1.];
 
-/// For every grain 0 if it is drawn however far off it is, 1 if up to the middle distance, 2 if only near. `at` and `n`: where
-/// it is and which way it faces with the figure at rest; `layer`: what is worn may be gone, and covers nothing for what is
-/// under it; none for what is no surface.
-pub fn thin(at: &[V], n: &[V], layer: &[Option<u16>], gap: f32) -> Vec<u8> {
-    let all: Vec<usize> = (0..at.len()).filter(|i| layer[*i].is_some()).collect();
-    let mut out = vec![2; at.len()];
-    let Some(&first) = all.first() else { return out };
-    let far = gap * BESIDE;
-    let (lo, hi) = all.iter().fold((at[first], at[first]), |(a, b), &i| { let p = at[i]; (V(a.0.min(p.0), a.1.min(p.1), a.2.min(p.2)), V(b.0.max(p.0), b.1.max(p.1), b.2.max(p.2))) });
-    let cell = |i: usize| { let p = at[i] - lo; [p.0, p.1, p.2].map(|v| (v / far) as usize) };
-    let size = [hi.0 - lo.0, hi.1 - lo.1, hi.2 - lo.2].map(|v| (v / far) as usize + 1);
-    let mut cells: Vec<Vec<u32>> = vec![vec![]; size[0] * size[1] * size[2]];
-    for &i in &all { let c = cell(i); cells[(c[2] * size[1] + c[1]) * size[0] + c[0]].push(i as u32); }
-    // Those beside it on the same surface, and how far.
-    let beside = |i: usize, f: &mut dyn FnMut(usize, f32)| {
-        let c = cell(i);
-        let span = |k: usize| c[k].saturating_sub(1)..(c[k] + 2).min(size[k]);
-        for z in span(2) { for y in span(1) { for x in span(0) { for &j in &cells[(z * size[1] + y) * size[0] + x] {
-            let j = j as usize;
-            let d = (at[j] - at[i]).len();
-            if j != i && d < far && layer[j] == layer[i] && n[j].dot(n[i]) > 0.5 { f(j, d / gap); }
-        } } } }
-    };
-    // How crowded a place is by those that are drawn.
-    let mut crowd = vec![0f32; at.len()];
-    let mut near = vec![f32::MAX; at.len()];
-    let mut some = 0;
-    for &i in &all {
-        if near[i] < APART { continue; }
-        out[i] = 0;
-        some += 1;
-        beside(i, &mut |j, d| { near[j] = near[j].min(d); crowd[j] += press(d); });
+/// All grains, those that count most first; and how many of them are enough to cover it, `WIDER[0]` as wide.
+pub struct Thin { pub order: Vec<u16>, pub few: usize }
+
+/// Of some grains, which are near which.
+struct Grid { lo: V, cell: f32, size: [usize; 3], from: Vec<u32>, of: Vec<u32> }
+impl Grid {
+    fn new(at: &[V], all: &[u32], cell: f32) -> Grid {
+        let (lo, hi) = all.iter().fold((at[all[0] as usize], at[all[0] as usize]), |(a, b), &i| { let p = at[i as usize]; (V(a.0.min(p.0), a.1.min(p.1), a.2.min(p.2)), V(b.0.max(p.0), b.1.max(p.1), b.2.max(p.2))) });
+        let mut g = Grid { lo, cell, size: [hi.0 - lo.0, hi.1 - lo.1, hi.2 - lo.2].map(|v| (v / cell) as usize + 1), from: vec![], of: vec![0; all.len()] };
+        g.from = vec![0; g.size[0] * g.size[1] * g.size[2] + 1];
+        for &i in all { let c = g.place(g.cell(at[i as usize])); g.from[c + 1] += 1; }
+        for c in 1..g.from.len() { g.from[c] += g.from[c - 1]; }
+        let mut next = g.from.clone();
+        for &i in all { let c = g.place(g.cell(at[i as usize])); g.of[next[c] as usize] = i; next[c] += 1; }
+        g
     }
-    // Then always where there is most room.
-    let key = |c: f32, i: usize| Reverse(((c * 65536.) as u32, i as u32));
-    let mut room: BinaryHeap<_> = all.iter().filter(|i| out[**i] == 2).map(|&i| key(crowd[i], i)).collect();
-    while some < all.len() / 2 {
-        let Some(Reverse((c, i))) = room.pop() else { break };
-        let i = i as usize;
-        if out[i] != 2 || c != (crowd[i] * 65536.) as u32 { continue; }
-        out[i] = 1;
-        some += 1;
-        beside(i, &mut |j, d| { if out[j] == 2 { crowd[j] += press(d); room.push(key(crowd[j], j)); } });
+    fn cell(&self, p: V) -> [usize; 3] { let p = p - self.lo; [p.0, p.1, p.2].map(|v| (v / self.cell) as usize) }
+    fn place(&self, c: [usize; 3]) -> usize { (c[2] * self.size[1] + c[1]) * self.size[0] + c[0] }
+    /// All that may be within a cell's width of there.
+    fn about(&self, p: V, mut f: impl FnMut(usize)) {
+        let c = self.cell(p);
+        let span = |k: usize| c[k].saturating_sub(1)..(c[k] + 2).min(self.size[k]);
+        for z in span(2) { for y in span(1) {
+            let (a, b) = (self.place([span(0).start, y, z]), self.place([span(0).end - 1, y, z]));
+            for &j in &self.of[self.from[a] as usize..self.from[b + 1] as usize] { f(j as usize); }
+        } }
     }
-    out
 }
-fn press(d: f32) -> f32 { let k = 1. - (d / BESIDE).powi(2); k * k * k }
+
+/// `at` and `n`: where each grain is and which way it faces with the figure at rest; `layer`: what is worn may be gone, and
+/// covers nothing for what is under it; none for what is no surface, which comes last.
+pub fn thin(at: &[V], n: &[V], layer: &[Option<u16>], gap: f32) -> Thin {
+    let mut left: Vec<u32> = (0..at.len() as u32).filter(|i| layer[*i as usize].is_some()).collect();
+    let mut order: Vec<u16> = Vec::with_capacity(at.len());
+    let mut few = 0;
+    let beside = |i: usize, j: usize| i != j && layer[i] == layer[j] && n[i].dot(n[j]) > 0.5;
+    for apart in APART.into_iter().map(Some).chain([None]) {
+        if left.is_empty() { break; }
+        let reach = gap * CROWDS * apart.unwrap_or(APART[2]);
+        let mut all: Vec<u32> = order.iter().map(|i| *i as u32).collect();
+        // Who is of this step: anyone far enough from all before, and all that is left in the end.
+        let new: Vec<u32> = if let Some(apart) = apart {
+            let g = Grid::new(at, &{ let mut a = all.clone(); a.extend(&left); a }, gap * apart);
+            let mut taken = vec![false; at.len()];
+            let mut take = |i: usize, taken: &mut Vec<bool>| { taken[i] = true; g.about(at[i], |j| if !taken[j] && beside(i, j) && (at[j] - at[i]).len() < gap * apart { taken[j] = true; }); };
+            for &i in &all { take(i as usize, &mut taken); }
+            left.iter().copied().filter(|&i| { let free = !taken[i as usize]; if free { take(i as usize, &mut taken); } free }).collect()
+        } else { std::mem::take(&mut left) };
+        // They come in the order of who has most room at the time, which only ever gets less.
+        let before = all.len();
+        all.extend(&new);
+        let g = Grid::new(at, &all, reach);
+        let mut crowd = vec![0f32; at.len()];
+        let press = |i: usize, crowd: &mut Vec<f32>| g.about(at[i], |j| if beside(i, j) { let k = 1. - (at[j] - at[i]).dot(at[j] - at[i]) / (reach * reach); if k > 0. { crowd[j] += k * k * k; } });
+        for &i in &all[..before] { press(i as usize, &mut crowd); }
+        let key = |c: f32, i: u32| Reverse(((c * 65536.) as u32, i));
+        let mut room: BinaryHeap<_> = new.iter().map(|&i| key(crowd[i as usize], i)).collect();
+        while let Some(Reverse((c, i))) = room.pop() {
+            let now = key(crowd[i as usize], i);
+            if now.0.0 != c { room.push(now); continue; }
+            order.push(i as u16);
+            press(i as usize, &mut crowd);
+        }
+        if apart.is_some() {
+            few = order.len();
+            let mut done = vec![false; at.len()];
+            for &i in &order { done[i as usize] = true; }
+            left.retain(|i| !done[*i as usize]);
+        }
+    }
+    order.extend((0..at.len()).filter(|i| layer[*i].is_none()).map(|i| i as u16));
+    Thin { order, few }
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{COVER, Figure, Plan, plan};
 
-    /// How much of the front of a leaf can be seen through where only grains up to `most` are drawn, so much `wider`; and how
+    /// How much of the front of a leaf can be seen through where only some grains are drawn, so much `wider`; and how
     /// far a grain of it is from the next that is drawn, at the most.
-    fn open(p: &Plan, rank: &dyn Fn(usize) -> u8, most: u8, wider: f32) -> (f32, f32) {
+    fn open(p: &Plan, kept: &dyn Fn(usize) -> bool, wider: f32) -> (f32, f32) {
         // Every part has a frame of its own; a plank has its face in one.
         let (mut bare, mut of, mut gap) = (0, 0, 0f32);
         for part in 0..p.parts as u16 {
@@ -75,7 +102,7 @@ mod tests {
                 let face: Vec<usize> = (0..p.slots.len()).filter(|i| { let s = &p.slots[*i]; !s.core && s.part == part && s.normal.dot(side) > 0.95 }).collect();
                 if face.len() < 60 { continue; }
                 let flat = |i: usize| { let q = p.slots[i].at; if side.0 > 0. { (q.1, q.2) } else if side.1 > 0. { (q.0, q.2) } else { (q.0, q.1) } };
-                let kept: Vec<(f32, f32)> = face.iter().filter(|i| rank(**i) <= most).map(|i| flat(*i)).collect();
+                let kept: Vec<(f32, f32)> = face.iter().filter(|i| kept(**i)).map(|i| flat(*i)).collect();
                 let half = p.grain * COVER * wider * 0.5;
                 for &i in &face {
                     let q = flat(i);
@@ -99,29 +126,57 @@ mod tests {
         let mut bad = 0;
         for f in [Figure::DoorTimber, Figure::DoorStone, Figure::DoorMoss, Figure::DoorCistern, Figure::DoorEmber, Figure::DoorVault] {
             let p = plan(f);
-            let new = |i: usize| p.thin[i];
-            let (far, mid) = (open(p, &new, 0, WIDER[0]), open(p, &new, 1, WIDER[1]));
-            let (was, half) = (open(p, &stripes, 0, 2.), open(p, &stripes, 1, 1.42));
+            let n = p.slots.iter().filter(|s| !s.core).count();
+            let mut when = vec![0; p.slots.len()];
+            for (k, i) in p.thin.order.iter().enumerate() { when[*i as usize] = k; }
+            let first = |k: usize| { let when = &when; move |i: usize| when[i] < k };
+            let (far, mid) = (open(p, &first(p.thin.few), WIDER[0]), open(p, &first((n / 2).max(p.thin.few)), WIDER[1]));
+            let (was, half) = (open(p, &|i| stripes(i) == 0, 2.), open(p, &|i| stripes(i) <= 1, 1.42));
             println!("{f:?}: open {:.3} and {:.3}, were {:.3} and {:.3}; gaps {:.2} and {:.2}, were {:.2} and {:.2}", far.0, mid.0, was.0, half.0, far.1, mid.1, was.1, half.1);
             assert!(far.0 < 0.01 && mid.0 < 0.03 && far.1 < 2.3 && mid.1 < 2.3, "{f:?}");
+            let need = |k: usize| (4..32).map(|w| w as f32 * 0.25).find(|w| open(p, &first(k), *w).0 < 0.01).unwrap_or(9.);
+            println!("  wide enough: {} for a sixteenth, {} for an eighth, {} for a quarter, {} for three eighths, {} for three quarters", need(n / 16), need(n / 8), need(p.thin.few), need(n * 3 / 8), need(n * 3 / 4));
+            assert!(need(n / 16) < 5.5, "{f:?}");
             bad += (was.0 > 0.03 && half.0 > 0.03 && was.1 > 2.3) as u32;
         }
         assert!(bad >= 4, "what was there before does not pass: {bad}");
     }
-    /// From the middle distance half are drawn, and from afar about a quarter: no more work than there was.
+    /// From afar about a quarter are drawn: no more work than there was. And all of them have their turn, once.
     #[test]
-    fn about_as_many_are_drawn_as_there_were() {
-        let (mut all, mut far) = (0, 0);
+    fn every_grain_comes_once_and_a_quarter_is_enough() {
+        let (mut all, mut few) = (0, 0);
         for &f in Figure::ALL {
             let p = plan(f);
             let n = p.slots.iter().filter(|s| !s.core).count();
-            let up = |r: u8| (0..p.slots.len()).filter(|i| !p.slots[*i].core && p.thin[*i] <= r).count();
-            assert_eq!(p.thin.len(), p.slots.len());
-            assert!(up(1) >= n / 2 && up(1) <= (n / 2).max(up(0)) && up(0) > 0, "{f:?}: {} of {n}", up(1));
+            let mut seen = vec![false; p.slots.len()];
+            for (k, &i) in p.thin.order.iter().enumerate() { assert!(!std::mem::replace(&mut seen[i as usize], true)); assert_eq!(p.slots[i as usize].core, k >= n, "{f:?}"); }
+            assert!(seen.iter().all(|s| *s) && p.thin.few > 0 && p.thin.few <= n, "{f:?}");
             all += n;
-            far += up(0);
+            few += p.thin.few;
         }
-        println!("{far} of {all}");
-        assert!((0.2..0.34).contains(&(far as f32 / all as f32)), "{far} of {all}");
+        println!("{few} of {all}");
+        assert!((0.2..0.34).contains(&(few as f32 / all as f32)), "{few} of {all}");
+    }
+    /// What it costs, to be read and not held to: a machine is as busy as it is.
+    #[test]
+    #[ignore]
+    fn what_the_order_costs() {
+        let time = |at: &[V], n: &[V], layer: &[Option<u16>], gap: f32| (0..5).map(|_| { let t = std::time::Instant::now(); std::hint::black_box(thin(at, n, layer, gap)); t.elapsed().as_secs_f32() * 1000. }).fold(f32::MAX, f32::min);
+        // A tree trunk of 20,000.
+        let (mut at, mut n) = (vec![], vec![]);
+        for z in 0..200 { for a in 0..100 { let t = (a as f32 + 0.5 * (z % 2) as f32) * std::f32::consts::TAU / 100.; n.push(V(t.cos(), t.sin(), 0.)); at.push(V(t.cos() * 100. / std::f32::consts::TAU, t.sin() * 100. / std::f32::consts::TAU, z as f32 * 0.87)); } }
+        println!("{} grains: {:.1} ms", at.len(), time(&at, &n, &vec![Some(0); at.len()], 1.));
+        // Parts lie apart here as they do not in a figure; it is the number that counts.
+        let (mut sum, mut most) = (0., (0., 0, Figure::Crate));
+        for &f in Figure::ALL {
+            let p = plan(f);
+            let at: Vec<V> = p.slots.iter().map(|s| s.at + V(0., 0., s.part as f32 * 0.3)).collect();
+            let n: Vec<V> = p.slots.iter().map(|s| s.normal).collect();
+            let layer: Vec<Option<u16>> = p.slots.iter().map(|s| (!s.core).then_some(s.worn as u16)).collect();
+            let t = time(&at, &n, &layer, p.grain);
+            sum += t;
+            if t > most.0 { most = (t, at.len(), f); }
+        }
+        println!("all {} figures: {sum:.1} ms; the longest {:?} of {} grains: {:.1} ms", Figure::ALL.len(), most.2, most.1, most.0);
     }
 }

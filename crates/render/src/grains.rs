@@ -176,10 +176,12 @@ impl Grains {
         if self.figs.len() <= k { self.figs.resize_with(Figure::ALL.len().max(k + 1), || None); }
         if self.figs[k].is_none() {
             let (slots, thin) = (&plan(f).slots, &plan(f).thin);
-            let mut order: Vec<u32> = (0..slots.len() as u32).collect();
-            // Past the last of them is what is never drawn.
-            let rank = |i: u32| if buried(f, &slots[i as usize]) { 5 } else if slots[i as usize].core { 4 } else { thin[i as usize] as u32 };
-            order.sort_by_key(|&i| rank(i));
+            // What is inside comes last, and past the last of them is what is never drawn.
+            let (mut order, never): (Vec<u32>, Vec<u32>) = thin.order.iter().map(|i| *i as u32).partition(|i| !buried(f, &slots[*i as usize]));
+            let all = order.len() as u32;
+            let face = order.iter().filter(|i| !slots[**i as usize].core).count() as u32;
+            let few = thin.order[..thin.few].iter().filter(|i| !buried(f, &slots[**i as usize])).count() as u32;
+            order.extend(never);
             let at = self.slots.len() as u32;
             let mut to = vec![0; slots.len()];
             for (j, &i) in order.iter().enumerate() {
@@ -188,8 +190,7 @@ impl Grains {
                 let n = s.normal;
                 self.slots.push([q(s.at.0) | q(s.at.1) << 16, q(s.at.2) | (s.part as u32) << 16, byte(n.0) | byte(n.1) << 8 | byte(n.2) << 16 | (gloss(s.stuff) as u32) << 24, s.rgb[0] as u32 | (s.rgb[1] as u32) << 8 | (s.rgb[2] as u32) << 16 | (s.glow as u32) << 24]);
             }
-            let n = [0, 1, 3].map(|r| order.iter().filter(|&&i| rank(i) <= r).count() as u32);
-            let all = order.iter().filter(|&&i| rank(i) <= 4).count() as u32;
+            let n = [few, few.max(face / 2), face];
             self.figs[k] = Some(Fig { at, n, all, to });
         }
         self.figs[k].as_ref().expect("made above")
