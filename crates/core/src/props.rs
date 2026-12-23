@@ -6,21 +6,20 @@ use crate::ether::{Blow, Body, Cut};
 use crate::map::*;
 use crate::state::*;
 use crate::tuning::DT;
-use crate::tuning::wet::*;
+use crate::tuning::{shards::KNOCKS, wet::*};
 use gem_matter::{Act, GRAIN, Figure, Part, Stuff, V, Zone, pose, yaw};
 
 #[derive(Clone)]
 pub struct Prop { /// Its place in `floor.things`.
     pub thing: usize, pub body: Body, /// What is still in it that runs, and where the hole is.
     pub holds: Option<Stuff>, pub left: f32, pub hole: (f32, f32), /// How far it has come down since its feet went, how far it will, and how fast it is going.
-    pub sunk: f32, rests: f32, speed: f32, /// Let into the floor: it neither stands nor falls.
+    pub sunk: f32, rests: f32, speed: f32, /// How much of what it bears was asked of it when it was last cut.
+    pub strain: f32, /// Let into the floor: it neither stands nor falls.
     laid: bool }
 impl Prop {
-    pub(crate) fn new(thing: usize, f: Figure, holds: Option<Stuff>) -> Prop { Prop { thing, body: Body::of(f, true, 0), holds, left: if holds.is_some() { BARREL_HOLDS } else { 0. }, hole: (0., 0.), sunk: 0., rests: 0., speed: 0., laid: crate::traps::laid(f) } }
+    pub(crate) fn new(thing: usize, f: Figure, holds: Option<Stuff>) -> Prop { Prop { thing, body: Body::of(f, true, 0), holds, left: if holds.is_some() { BARREL_HOLDS } else { 0. }, hole: (0., 0.), sunk: 0., rests: 0., speed: 0., strain: 0., laid: crate::traps::laid(f) } }
     /// As it was made, but for what has run out of it.
-    pub(crate) fn make_whole(&mut self, f: Figure) { (self.body, self.hole, self.sunk, self.rests, self.speed) = (Body::of(f, true, self.body.rev), (0., 0.), 0., 0., 0.); }
-    /// Too little is left of it to stand.
-    pub(crate) fn fell(&self) -> bool { !self.laid && (self.body.left as f32) < self.body.skin.len() as f32 * PROP_STANDS }
+    pub(crate) fn make_whole(&mut self, f: Figure) { (self.body, self.hole, self.sunk, self.rests, self.speed, self.strain) = (Body::of(f, true, self.body.rev), (0., 0.), 0., 0., 0., 0.); }
     /// It rests on the lowest of what is left of it, as `parts` has it stand now. A splinter or two will not carry it.
     pub(crate) fn settle(&mut self, f: Figure, parts: &[Part]) {
         // What is in a wall does not come down with what was under it.
@@ -43,7 +42,9 @@ pub fn stance(t: &Thing) -> Option<(Figure, f32)> {
         // The bell gives nothing away: see `wonder_struck`.
         ThingKind::Wonder if t.n > 0 => (crate::wonders::part(t), t.face),
         ThingKind::Oak => (Figure::Oak, t.face), ThingKind::Pine => (Figure::Pine, t.face), ThingKind::Birch => (Figure::Birch, t.face), ThingKind::Bush => (Figure::Bush, t.face), ThingKind::Stump => (Figure::Stump, t.face), ThingKind::Log => (Figure::Log, t.face),
-        ThingKind::Statue => (Figure::Statue, t.face), ThingKind::Ore => (crate::secrets::Ore::of(t).figure(), t.face), ThingKind::Sporecap => (Figure::Sporecap, askew(t)), _ => return None })
+        ThingKind::Statue => (Figure::Statue, t.face), ThingKind::Ore => (crate::secrets::Ore::of(t).figure(), t.face), ThingKind::Sporecap => (Figure::Sporecap, askew(t)),
+        ThingKind::Lodestone => (Figure::Lodestone, askew(t)),
+        _ => return None })
 }
 fn height(slot: &gem_matter::Slot, parts: &[Part]) -> f32 { parts[slot.part as usize].put(slot.at).2 }
 /// Poses it where it is, `sunk` lower than it was put there.
@@ -57,10 +58,16 @@ pub fn stand(t: &Thing, sunk: f32, parts: &mut Vec<Part>) -> Option<Figure> {
     Some(f)
 }
 pub fn askew(t: &Thing) -> f32 { t.face + ((t.id * 37 % 11) as f32 - 5.) * 0.05 }
+/// What a jar looks like, by what is in it.
+pub fn jar(t: &Thing) -> Figure { match holds(t) { Some(Stuff::Balm) => Figure::JarBalm, Some(Stuff::Void) => Figure::JarVoid, _ => Figure::JarVenom } }
+/// How much there is in a thing that has not been touched.
+pub fn full(t: &Thing) -> f32 { if t.kind == ThingKind::Jar { JAR_HOLDS } else { BARREL_HOLDS } }
 /// What is in a barrel: `n` says (1 water, 2 lamp oil, 3 nothing), or else a third of them are each. It cannot be seen.
 pub fn holds(t: &Thing) -> Option<Stuff> {
     // These say for themselves what is in them.
-    match t.kind { ThingKind::Tub => return Some(Stuff::Water), ThingKind::Cask => return Some(Stuff::Oil), ThingKind::Sac => return Some(Stuff::Bile), ThingKind::Barrel => {} _ => return None }
+    match t.kind { ThingKind::Tub => return Some(Stuff::Water), ThingKind::Cask => return Some(Stuff::Oil), ThingKind::Sac => return Some(Stuff::Bile), ThingKind::Barrel => {}
+        ThingKind::Jar => return Stuff::ALL.get(t.n as usize).copied().filter(|s| s.row().flow.is_some()),
+        _ => return None }
     let n = if t.n > 0 { t.n as usize - 1 } else { t.id * 7 + t.x as usize * 3 + t.y as usize };
     [Some(Stuff::Water), Some(Stuff::Oil), None][n % 3]
 }
@@ -84,15 +91,20 @@ impl World {
         let mut p = self.unprop(i);
         stand(&self.floor.things[i], p.sunk, &mut self.sim.pose);
         let all = p.body.skin.len() as f32;
-        let share = (damage as f32 * match kind { ThingKind::Pillar => crate::tuning::building::PILLAR_BITE, ThingKind::Statue => crate::tuning::secrets::STATUE_BITE, ThingKind::Ore => crate::tuning::secrets::SEAM_BITE[crate::secrets::Ore::of(&self.floor.things[i]) as usize],
-            ThingKind::Coffer => crate::tuning::hoard::BITE[crate::hoard::Case::of(&self.floor.things[i]) as usize],
-            ThingKind::Wonder => crate::tuning::wonders::BITE, _ => crate::green::bite(f, all) } * all / p.body.left.max(1) as f32).min(1.);
+        let bite = if kind == ThingKind::Ore { crate::tuning::secrets::SEAM_BITE[crate::secrets::Ore::of(&self.floor.things[i]) as usize] * all } else { crate::shards::bites(f, all) };
+        let share = (damage as f32 * bite / p.body.left.max(1) as f32).min(1.);
         let blow = Blow { share, cut, push: (angle.cos(), angle.sin()), at: V(x, y, 0.4), iron: false, built: true, apart: kind != ThingKind::Ore, weight: 0, who: None };
         self.carve(f, &mut p.body, &blow, |_| false);
-        let fell = kind != ThingKind::Ore && { let face = yaw(stance(&self.floor.things[i]).expect("furniture").1); self.comes_apart(f, &mut p.body, face, V(angle.cos(), angle.sin(), 0.)) };
+        if kind != ThingKind::Ore {
+            let face = yaw(stance(&self.floor.things[i]).expect("furniture").1);
+            let roof = self.frame_on(i).unwrap_or(0.);
+            let weak = self.comes_apart(f, &mut p.body, face, V(angle.cos(), angle.sin(), 0.), roof, damage as f32 * KNOCKS);
+            p.strain = weak.share;
+            self.weakened(i, &weak);
+        }
         (p.hole.0, p.hole.1) = (x - angle.cos() * 0.45, y - angle.sin() * 0.45);
         self.noise(x, y, crate::tuning::noise::HIT, true);
-        let falls = p.fell() || if kind == ThingKind::Ore { p.body.share(Zone::Heart) < 0.2 } else { fell && !self.bears(f, &p.body) && self.building.rests.iter().any(|r| r.on == crate::support::On::Thing(i)) };
+        let falls = if kind == ThingKind::Ore { p.body.share(Zone::Heart) < 0.2 } else { !self.stands_up(f, &p.body) };
         let ball = matches!(cut, Cut::Ball { .. });
         if kind == ThingKind::Ore { self.dug(i, &p.body, ball); } else if self.secrets.inside(i).is_some() || self.coffer_full(i) { self.jogs(i); }
         self.props.push(p);
@@ -104,8 +116,8 @@ impl World {
     pub(crate) fn spill_out(&mut self, i: usize) {
         let t = &self.floor.things[i];
         let (x, y) = (t.x, t.y);
-        let (stuff, much) = match self.props.iter().position(|p| p.thing == i) { Some(k) => { let p = self.props.swap_remove(k); (p.holds, p.left) } None => (holds(t), BARREL_HOLDS) };
-        if let Some(s) = stuff.filter(|_| much > 0.) { self.events.push(Event { kind: Ev::Pour, x, y, h: 0.2, n: s as usize as f32, cells: much as u64, mob: None }); self.pour(s, x, y, much); }
+        let (stuff, much) = match self.props.iter().position(|p| p.thing == i) { Some(k) => { let p = self.props.swap_remove(k); (p.holds, p.left) } None => (holds(t), full(t)) };
+        if let Some(s) = stuff.filter(|_| much > 0.) { self.events.push(Event { kind: Ev::Pour, x, y, h: 0.2, n: s as usize as f32, cells: much as u64, mob: None }); self.pour(s, x, y, much); if crate::poison::sickens(s) { self.sim.bursts.push((x, y)); } }
     }
 
     /// The fire goes through it, or goes out.
@@ -136,7 +148,7 @@ impl World {
             let to = self.within(x, y);
             let away = p.thing as f32 * 2.4;
             // What is as big as a tree goes over when it is burnt through; a chair falls to crumbs.
-            if gem_matter::green::coarse(f) > 1. { self.sim.pose = parts; self.comes_apart(f, &mut p.body, yaw(stance(&self.floor.things[p.thing]).map_or(0., |s| s.1)), V(away.cos(), away.sin(), 0.) * 0.2); return; }
+            if gem_matter::green::coarse(f) > 1. { self.sim.pose = parts; self.comes_apart(f, &mut p.body, yaw(stance(&self.floor.things[p.thing]).map_or(0., |s| s.1)), V(away.cos(), away.sin(), 0.) * 0.2, 0., 0.); return; }
             self.come_down(f, &mut p.body, &parts, to);
         }
         self.sim.pose = parts;
