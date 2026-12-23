@@ -44,7 +44,7 @@ impl World {
     pub(crate) fn growth_burnt(&mut self, tx: i32, ty: i32) { self.growth.drain(tx, ty, f32::MAX, |s| meet(s, Stuff::Ember) == Some((Meet::Light, true))); }
 
     /// Whether anything could stand in a cell: open floor, and not behind what is shut.
-    fn growth_room(&self, x: f32, y: f32) -> bool {
+    pub(crate) fn growth_room(&self, x: f32, y: f32) -> bool {
         let t = self.floor.tile(x, y);
         if !t.open() || t == Tile::Water { return false; }
         let i = self.floor.idx(x, y);

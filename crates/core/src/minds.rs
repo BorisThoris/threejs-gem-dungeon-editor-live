@@ -160,6 +160,7 @@ impl World {
 
     /// Alight, with water near, there is nothing else on its mind.
     pub(crate) fn quenches(&mut self, m: &mut Mob) -> bool {
+        if m.rooted() { return false; }
         if !m.burning() || !m.walks() || m.h > 0.4 || !matches!(m.mode, Mode::Wander | Mode::Seek | Mode::Chase | Mode::Idle | Mode::Flee) { m.wits.water = None; return false; }
         if (self.sim.beat.wrapping_add(m.id * 7)) % 15 == 0 { m.wits.water = self.water_near(m); }
         let Some(to) = m.wits.water else { return false };

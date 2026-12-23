@@ -635,6 +635,38 @@ pub mod changes {
     pub const MOST: [usize; 3] = [1, 2, 2];
     pub mod cinder {}
     pub mod prism {}
-    pub mod briar {}
+    pub mod briar {
+        /// Tiles: how far the thick of its growth goes, how far any of it, and how many arms it has to begin with.
+        pub const FOOT: f32 = 1.3;
+        pub const SPREADS: f32 = 3.7;
+        pub const ARMS: usize = 7;
+        /// How far off its foot the way past it keeps, which is further than it strikes; and how far off a door it keeps itself.
+        pub const KEEPS_OFF: f32 = 2.35;
+        pub const DOORSTEP: f32 = 1.6;
+        /// Thinner than this and it feels nothing through it. Steps from one look at what hangs together to the next.
+        pub const THIN: f32 = 0.12;
+        pub const LOOKS: u32 = 18;
+        /// What is left of the speed of whoever walks in it.
+        pub const DRAGS: f32 = 0.82;
+        /// A root: how long the floor heaves, how far from the middle of that it strikes, how long until the next, and its harm to
+        /// others than the player.
+        pub const ROOT_TELL: f32 = 0.75;
+        pub const ROOT_REACH: f32 = 0.6;
+        pub const ROOT_RESTS: f32 = 1.1;
+        pub const ROOT_HARM: i32 = 2;
+        /// Runners: how long it goes on after somebody, how often, how many it has in it, and at how many cells it stops.
+        pub const REMEMBERS: f32 = 12.;
+        pub const RUNS_EVERY: f32 = 0.8;
+        pub const SHOOTS: u32 = 60;
+        pub const MOST: u32 = 320;
+        /// Mending: how long after a blow, how often a cell goes into it, how many go into a limb, and how many it keeps.
+        pub const SULKS: f32 = 1.5;
+        pub const MENDS_EVERY: f32 = 0.3;
+        pub const LIMB_COSTS: usize = 24;
+        pub const SPARES: u32 = 50;
+        /// How long it stays awake, and how far it turns in a step.
+        pub const STIRRED: f32 = 3.;
+        pub const TURNS: f32 = 0.035;
+    }
     pub mod mimic {}
 }

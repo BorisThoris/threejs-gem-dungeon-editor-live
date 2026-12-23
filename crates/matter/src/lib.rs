@@ -232,6 +232,7 @@ pub fn span(f: Figure, act: Act) -> (f32, bool) {
         (Idle, Clockwork) => (4., true),
         (Idle, Golem) => (2.4, true),
         (Idle, Slime) => (1.6, true),
+        (Idle, Briar) => (3.2, true),
         (Attack, ArmPistol | ArmBlunderbuss) => (0.35, false),
         (Open, ArmPistol | ArmBlunderbuss) => (1.2, false),
         (Cast, ArmLantern) => (0.3, false),

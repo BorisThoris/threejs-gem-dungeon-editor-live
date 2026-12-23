@@ -86,6 +86,7 @@ impl World {
     // ------------------------------------------------------------ moving about
     pub(crate) fn go(&self, m: &mut Mob, to: (f32, f32), speed: f32, r: f32) -> bool {
         let Some(to) = self.wend(m, to, r) else { return true };
+        let speed = if m.wits.turn.held { speed * crate::tuning::changes::briar::DRAGS } else { speed };
         let (dx, dy) = (to.0 - m.x, to.1 - m.y);
         let d = dx.hypot(dy);
         if d < 0.05 { return false; }

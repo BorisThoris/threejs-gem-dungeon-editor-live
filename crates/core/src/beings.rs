@@ -42,7 +42,7 @@ pub fn nature(kind: MobKind) -> Option<&'static Nature> {
         MobKind::Gob => const { &Nature { hp: 2, speed: 3.6, slow: 0.9, reach: 0.9, flinch: 1.2, stride: 0.5, who: "half a slime", voice: Ev::Slosh, sleeps: false, splits: None, homes: &[], most: [0; 3] } },
         MobKind::Cinder => const { &Nature { hp: 6, speed: 2.4, slow: 1.3, reach: 1., flinch: 0.7, stride: 0.6, who: "a cinder", voice: Ev::Seethe, sleeps: false, splits: None, homes: &[Ember, Stone], most: [0, 1, 1] } },
         MobKind::Prism => const { &Nature { hp: 5, speed: 3., slow: 1.1, reach: 1.1, flinch: 0.8, stride: 0.55, who: "a prism", voice: Ev::Shiver, sleeps: false, splits: None, homes: &[Cistern, Stone, Bone], most: [0, 1, 1] } },
-        MobKind::Briar => const { &Nature { hp: 7, speed: 0., slow: 1.4, reach: 1.6, flinch: 0.4, stride: 0.6, who: "a briar", voice: Ev::Rustle, sleeps: false, splits: None, homes: &[Moss, Timber, Cistern], most: [1, 1, 1] } },
+        MobKind::Briar => const { &Nature { hp: 10, speed: 0., slow: 1.4, reach: 1.6, flinch: 0.4, stride: 0.6, who: "a briar", voice: Ev::Rustle, sleeps: false, splits: None, homes: &[Moss, Timber, Cistern], most: [1, 1, 1] } },
         MobKind::Mimic => const { &Nature { hp: 5, speed: 3.3, slow: 1., reach: 1., flinch: 0.9, stride: 0.5, who: "what was not a crate", voice: Ev::Clatter, sleeps: true, splits: None, homes: &[Timber, Stone, Bone, Ember], most: [1, 1, 1] } },
         _ => return None,
     })
@@ -240,6 +240,7 @@ impl World {
     // ------------------------------------------------------------ what is in them, and what they stand in
     pub(crate) fn being_step(&mut self) {
         if !self.mobs.iter().any(|m| made(m.kind) && !m.gone) { return; }
+        self.briar_feels();
         let beat = self.sim.beat;
         let cold: Vec<(f32, f32, f32)> = self.mobs.iter().filter(|m| !m.gone && m.mode != Mode::Dead).map(|m| (m.x, m.y, chills(m.figure()))).filter(|c| c.2 > 0.).collect();
         let mut mobs = std::mem::take(&mut self.mobs);
@@ -347,6 +348,7 @@ impl World {
             let far = |p: &(f32, f32)| (p.0 - cx).hypot(p.1 - cy);
             if f.room_at[i] != id as i16 || f.tiles[i] != Tile::Floor || f.flags[i] & SOLID != 0 || walk[i] == u16::MAX || far(&start) < 6. || doors.iter().any(|d| far(d) < 2.4) || clear(f, start.0, start.1, cx, cy, false) || nav::bumps(f, cx, cy, 0.45, &solid) { continue; }
             if f.things.iter().any(|t| !t.gone && f.idx(t.x, t.y) == i) || f.spawns.iter().any(|s| far(&(s.x, s.y)) < 1.) { continue; }
+            if anatomy(crate::ether::figure(kind)).roots.is_some() && !crate::changes::briar::may_stand(f, cx, cy) { continue; }
             // One that mends likes to lie by what it mends with.
             let near = f.things.iter().filter(|t| wants.is_some() && heap_of(t.kind) == wants).map(|t| far(&(t.x, t.y))).fold(9., f32::min);
             let score = rng.unit() * 3. - if wants.is_some() { near } else { 0. };

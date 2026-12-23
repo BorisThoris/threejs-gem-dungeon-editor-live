@@ -680,7 +680,14 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
         // --- those that change: each a line of its own ---
         Seethe => { k.hiss(Band, 700., 300., 1.2, 0.05, 0.4, 0.4); k.thump(90., 40., 0.3, 0.5); }
         Shiver => { k.hit(Crystal, midi(79.), 0.5, 0.6, 0.2, 0.); }
-        Rustle => { k.grit(70., 1900., 0.2, 0.3, 0.4, 0.); }
+        Rustle => match m.n as i32 {
+            // Stems through the air, or a root through the floor: dry wood, and what it throws up.
+            1 => { k.whoosh(520., 2400., 0.12, 0.8); k.hit(Bone, 240., 0.5, 0.09, 0.4, 0.03); k.grit(110., 2200., 0.12, 0.3, 0.5, 0.05); k.thump(120., 48., 0.2, 0.5); }
+            2 => { k.creak(90., 34., 700., 0.7, 0.35, 0.); for i in 0..6 { let f = 420. - 45. * i as f32; k.hit(Bone, f, 0.4, 0.08, 0.3, 0.06 + 0.07 * i as f32); } k.grit(80., 1800., 0.4, 0.6, 0.5, 0.1); }
+            // The floor heaves for as long as this lasts.
+            3 => { k.grit(55., 800., 0.6, 0.3, 0.7, 0.); k.creak(38., 92., 620., 0.6, 0.35, 0.); k.thump(58., 74., 0.5, 0.45); }
+            _ => { k.grit(60., 2400., 0.35, 0.35, 0.4, 0.); k.creak(60., 48., 900., 0.4, 0.16, 0.12); }
+        },
         Clatter => { for i in 0..3 { k.hit(Bone, 300. + 60. * i as f32, 0.5, 0.08, 0.3, 0.05 * i as f32); } }
         // --- everything else that lives down here ---
         BoneRise => { for i in 0..7 { let f = 420. + 95. * i as f32; k.hit(Bone, f, 0.6, 0.08, 0.3, i as f32 * 0.07); } k.grit(80., 1300., 0.3, 0.3, 0.6, 0.); k.creak(38., 66., 900., 0.4, 0.2, 0.1); }

@@ -326,6 +326,7 @@ impl World {
 
     fn move_player(&mut self, input: &Input) {
         let (time, band) = (self.time, self.band());
+        let held = self.root_drags(self.player.x, self.player.y);
         let p = &mut self.player;
         (p.px, p.py) = (p.x, p.y);
         p.act_t += DT;
@@ -339,6 +340,7 @@ impl World {
         let mut speed = if p.sprinting { DASH } else { WALK };
         if time < p.swift_until { speed *= SWIFT; }
         if mired { speed *= MIRE; }
+        if held && !mired { speed *= crate::tuning::changes::briar::DRAGS; }
         if busy { speed *= 0.5; }
         if wet { speed *= 0.85; }
         let slides = self.pools.at(p.x, p.y).is_some_and(|(s, _)| gem_matter::bank::slick(s));

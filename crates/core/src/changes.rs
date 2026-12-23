@@ -3,7 +3,7 @@
 //! figure and an anatomy; what comes over it is one file here, and is asked for by the anatomy and never by the name. This
 //! file only asks which of them it is to be.
 
-mod briar;
+pub(crate) mod briar;
 mod cinder;
 mod mimic;
 mod prism;
@@ -23,11 +23,18 @@ pub struct Turn {
     pub grows_at: f32, pub cracks_at: f32,
     /// Briar: where a root is about to come up, and when.
     pub root: Option<(f32, f32)>, pub root_at: f32,
+    /// It has taken root, and said so to the player; the cells it may ever have, and those that hang together with it.
+    pub(crate) rooted: bool, pub(crate) told: bool, pub(crate) may: briar::Mat, pub(crate) mat: briar::Mat,
+    /// Whoever it is, a root has hold of it.
+    pub(crate) held: bool,
+    /// Whom it last felt, and when; runners it has sent out, and when it may send another or mend a little more.
+    pub(crate) felt: Option<(f32, f32)>, pub(crate) felt_at: f32, pub(crate) shoots: u32, pub(crate) runs_at: f32, pub(crate) mends_at: f32,
     /// Mimic: it has been seen for what it is.
     pub known: bool,
 }
 /// Those that are to be met with, one to a line.
 const KINDS: &[MobKind] = &[
+    MobKind::Briar,
 ];
 /// There is nothing in it that burns.
 pub(crate) fn fireproof(kind: MobKind) -> bool { let a = anatomy(figure(kind)); a.sets || a.plates }
@@ -50,6 +57,8 @@ impl World {
     /// A noise reaches it. True: it has taken it in its own way.
     pub(crate) fn change_hears(&mut self, m: &mut Mob, n: &crate::sim::Noise, d: f32) -> bool {
         let a = anatomy(m.figure());
+        // It has no ears.
+        if a.roots.is_some() { return true; }
         a.plates && self.prism_hears(m, n, d) || a.shams.is_some() && self.mimic_hears(m, n, d)
     }
     /// A blow is about to land. True: whatever it is, it goes to pieces.
