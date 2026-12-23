@@ -361,6 +361,8 @@ mod tests {
             w.set_bites(Bites::Full);
             w.lab_shield(None);
             (w.player.lamp_up, w.player.gear.raise) = (false, 1.);
+            // The lab lets nobody be hurt as it begins.
+            w.player.safe_until = 0.;
             let (x, y, face) = (w.player.x, w.player.y, w.player.face + a);
             w.struck_and("a splash", x + face.cos(), y + face.sin(), Strike::SPLASH, Ail::Burn, 0.5);
             w.player.wounds.of(Ail::Burn)
