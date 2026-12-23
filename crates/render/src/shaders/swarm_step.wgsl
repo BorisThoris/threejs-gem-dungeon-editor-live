@@ -41,6 +41,7 @@ struct Out { @location(0) a: vec4f, @location(1) b: vec4f }
     var fall = 0.0; var lift = 0.0; var drag = 0.0; var wind = 0.0; var cool = 0.0;
     if (smoke) { lift = 0.5; drag = 2.2; wind = 0.9; cool = 0.2; }
     else if (kind == 0u) { lift = 4.2 * heat; drag = 3.0; wind = 1.4; cool = 1.25; }
+    else if (kind == 1u && heat < 0.1) { fall = 1.4; drag = 2.6; wind = 0.9; } // burnt out: a flake of ash, coming down slowly
     else if (kind == 1u) { fall = 5.5; drag = 0.9; wind = 0.3; cool = 0.7; }
     else { fall = 9.8; drag = 0.4; }
     var acc = vec3f(0.0, 0.0, lift - fall) + curl(w, t + f32(px.x) * 0.001) * wind;
@@ -64,14 +65,14 @@ struct Out { @location(0) a: vec4f, @location(1) b: vec4f }
     var n = p + v * dt;
     // Walls of the floor plan: back off the way it came in.
     let cell = vec2i(floor(n.xy + s.origin.xy));
-    let tile = tile_at(cell);
-    let solid = tile.r > 0.5;
-    if (solid || (n.z + s.origin.z < tile.g * 8.0 && p.z + s.origin.z >= tile.g * 8.0 - 0.02)) {
+    let tile = cell_at(cell);
+    let solid = tile.solid;
+    if (solid || (n.z + s.origin.z < tile.stuff && p.z + s.origin.z >= tile.stuff - 0.02)) {
         if (solid) {
             let was = vec2i(floor(p.xy + s.origin.xy));
             if (was.x != cell.x) { v.x = -v.x * 0.3; n.x = p.x; }
             if (was.y != cell.y) { v.y = -v.y * 0.3; n.y = p.y; }
-        } else { n.z = tile.g * 8.0 - s.origin.z; v = vec3f(v.xy * 0.5, -v.z * 0.3); }
+        } else { n.z = tile.stuff - s.origin.z; v = vec3f(v.xy * 0.5, -v.z * 0.3); }
     }
     // Whatever the eye sees there: a grain that passed behind the surface it was just in front of has hit it.
     let c0 = place(p + s.origin.xyz); let c1 = place(n + s.origin.xyz);
@@ -87,8 +88,8 @@ struct Out { @location(0) a: vec4f, @location(1) b: vec4f }
             }
         }
     }
-    // The floor of the tile it is over (alpha: (ground + 2) / 8) catches what the picture does not.
-    let ground = tile_at(vec2i(floor(n.xy + s.origin.xy))).a * 8.0 - 2.0 - s.origin.z;
+    // The floor of the tile it is over catches what the picture does not.
+    let ground = ground_in(n.xy + s.origin.xy) - s.origin.z;
     if (n.z < ground) { n.z = ground; v = vec3f(v.xy * 0.55, abs(v.z) * 0.3); }
     // Heavy things come to rest.
     if ((kind == 1u || kind == 2u) && n.z <= ground + 0.01 && length(v) < 0.35) { v = vec3f(0.0); }

@@ -1,0 +1,300 @@
+//! What a roof stands on, and how much of what it can bear is asked of it. A room's roof is bays, one over each tile, joined to
+//! the next and to the walls, with beams from pillar to pillar and on to the wall. The weight of every bay goes down by
+//! whatever is stiffest: take a pillar away, or cut half of it away, and the rest has more to bear. Each bay and each pillar was
+//! made for what it bore when the place was built, and for some more; one that is asked for more than that cracks, and
+//! comes down after a while, the furthest gone first. Then there is less to bear, and the rest may hold after all.
+//!
+//! Nothing is worked out until something is taken away or struck, and only in that room; then it is a few rounds a step, in
+//! the same order always, until it lies still again.
+
+use crate::building::Fall;
+use crate::map::*;
+use crate::state::*;
+use crate::support::{Load, On, Rest};
+use crate::tuning::{DT, building::{ROOF_WARNS, ROOF_HURTS, ROOF_HEARD}, frame::*};
+
+const NONE: u32 = u32::MAX;
+#[derive(Clone, Copy, Debug)]
+pub struct Bay {
+    pub tile: usize,
+    /// The bays beside it, west, east, north, south; or the wall; and how stiffly it is joined to each.
+    near: [u32; 4], joint: [f32; 4],
+    /// How far it hangs, and how far it may.
+    pub hangs: f32, may: f32, /// What a blow or a blast has shaken into it and is on its way out.
+    shaken: f32, /// For how long it has been asked too much.
+    over: f32,
+    pub gone: bool,
+}
+impl Bay {
+    /// How much of what it bears is asked of it. Over 1 it is going.
+    pub fn share(&self) -> f32 { if self.gone { 0. } else { self.hangs / self.may + self.shaken } }
+}
+/// One of the things a roof stands on.
+#[derive(Clone, Copy, Debug)]
+pub struct Post { pub thing: usize, bay: usize, /// How much of its narrowest place is left, 0 to 1; and how much of what that bears was asked of it when it was made.
+    left: f32, asked: f32, /// What it bore then.
+    bore: f32, /// How far gone it is from being asked too much.
+    pub worn: f32 }
+#[derive(Clone, Debug, Default)]
+pub struct Frame { pub room: i16, pub bays: Vec<Bay>, pub posts: Vec<Post>, /// Nothing in it moves any more.
+    pub still: bool }
+
+impl Frame {
+    /// The roof of a room as it was made: with everything there that is there now.
+    pub(crate) fn of(f: &Floor, rests: &[Rest], fallen: &[usize], room: i16) -> Frame {
+        let w = f.w as usize;
+        let mut at = vec![NONE; f.tiles.len()];
+        let mut bays: Vec<Bay> = vec![];
+        for i in 0..f.tiles.len() {
+            if f.room_at[i] != room || !f.tiles[i].open() || f.door_at[i] >= 0 || f.ceil[i] >= crate::land::SKY { continue; }
+            at[i] = bays.len() as u32;
+            bays.push(Bay { tile: i, near: [NONE; 4], joint: [1.; 4], hangs: 0., may: 1., shaken: 0., over: 0., gone: fallen.contains(&i) });
+        }
+        for b in &mut bays { b.near = [b.tile - 1, b.tile + 1, b.tile - w, b.tile + w].map(|i| at[i]); }
+        let mut posts = vec![];
+        for r in rests {
+            // One that is gone and still in the list has gone just now: the roof was made with it.
+            let (Load::Roof, On::Thing(i)) = (r.load, r.on) else { continue };
+            let Some(t) = f.things.get(i) else { continue };
+            let bay = at[f.idx(t.x, t.y)];
+            if bay == NONE { continue; }
+            posts.push(Post { thing: i, bay: bay as usize, left: 1., asked: SAFE, bore: 0., worn: 0. });
+            // A beam each way, until it is in the wall.
+            for (d, back) in [(0, 1), (1, 0), (2, 3), (3, 2)] {
+                let mut k = bay;
+                while k != NONE {
+                    let on = bays[k as usize].near[d];
+                    bays[k as usize].joint[d] = BEAM;
+                    if on != NONE { bays[on as usize].joint[back] = BEAM; }
+                    k = on;
+                }
+            }
+        }
+        let mut f_ = Frame { room, bays, posts, still: false };
+        for _ in 0..SETTLES { if f_.round() < 1e-3 { break; } }
+        let n = f_.bays.iter().filter(|b| !b.gone).count().max(1) as f32;
+        let mean = f_.bays.iter().map(|b| b.hangs).sum::<f32>() / n;
+        for b in &mut f_.bays { b.may = MARGIN * (b.hangs * (1. - EVEN) + mean * EVEN).max(1e-3); }
+        // What wants shoring up was never good for much, but for no more than once.
+        let mut shored = vec![false; f_.bays.len()];
+        for k in 0..f_.posts.len() {
+            let (thing, bay) = (f_.posts[k].thing, f_.posts[k].bay);
+            f_.posts[k].bore = f_.bays[bay].hangs.max(1e-4) * PILLAR;
+            if f.things[thing].kind != ThingKind::Post { continue; }
+            let (x, y) = ((f_.bays[bay].tile % w) as i32, (f_.bays[bay].tile / w) as i32);
+            for (b, was) in f_.bays.iter_mut().zip(&mut shored) { if ((b.tile % w) as i32 - x).abs().max(((b.tile / w) as i32 - y).abs()) <= 1 && !std::mem::replace(was, true) { b.may *= SHORED; } }
+        }
+        f_.still = true;
+        f_
+    }
+    /// Every bay gives a little towards where its weight and its neighbours would have it. Says how far the one did that went furthest.
+    fn round(&mut self) -> f32 {
+        let mut most = 0f32;
+        let mut props = vec![0f32; self.bays.len()];
+        for p in &self.posts { props[p.bay] += PILLAR * p.left; }
+        for k in 0..self.bays.len() {
+            let b = self.bays[k];
+            if b.gone { continue; }
+            let (mut pulls, mut stiff) = (1., props[k]);
+            for (n, j) in b.near.into_iter().zip(b.joint) {
+                if n == NONE { stiff += j; continue; }
+                let o = self.bays[n as usize];
+                if !o.gone { (pulls, stiff) = (pulls + j * o.hangs, stiff + j); }
+            }
+            // What is joined to nothing any more hangs by nothing.
+            let to = if stiff > 0. { pulls / stiff } else { b.may * 9. };
+            let by = (to - b.hangs) * EAGER;
+            most = most.max(by.abs());
+            self.bays[k].hangs = b.hangs + by;
+        }
+        most
+    }
+    /// How much of what this one bears is asked of it.
+    pub fn asked(&self, p: &Post) -> f32 { p.asked * self.bears(p) + p.worn * 0.2 }
+    /// How many times what it was made to bear it is bearing.
+    pub fn bears(&self, p: &Post) -> f32 { self.bays[p.bay].hangs * PILLAR * p.left / p.bore }
+}
+
+impl World {
+    /// The frame of the room a thing or a tile is in, made if this is the first anybody asks. None where there is no room.
+    pub(crate) fn frame_at(&mut self, tile: usize) -> Option<usize> {
+        let room = self.floor.room_at[tile];
+        if room < 0 { return None; }
+        Some(self.building.frames.iter().position(|f| f.room == room).unwrap_or_else(|| {
+            let b = &self.building;
+            let f = Frame::of(&self.floor, &b.rests, &b.fallen, room);
+            self.building.frames.push(f);
+            self.building.frames.len() - 1
+        }))
+    }
+    /// What the roof puts on one of the things it stands on, against what that was made for.
+    pub(crate) fn frame_on(&mut self, thing: usize) -> Option<f32> {
+        if !self.building.rests.iter().any(|r| r.load == Load::Roof && r.on == On::Thing(thing)) { return None; }
+        let t = &self.floor.things[thing];
+        let k = self.frame_at(self.floor.idx(t.x, t.y))?;
+        let f = &self.building.frames[k];
+        f.posts.iter().find(|p| p.thing == thing).map(|p| f.bears(p))
+    }
+    /// There is less of one of them than there was: `left` of its narrowest place, and that has `asked` of what it bears to do.
+    pub(crate) fn frame_cut(&mut self, thing: usize, left: f32, asked: f32) {
+        for f in &mut self.building.frames {
+            let Some(k) = f.posts.iter().position(|p| p.thing == thing) else { continue };
+            let bears = f.bears(&f.posts[k]).max(0.01);
+            let p = &mut f.posts[k];
+            (p.left, p.asked) = (left.clamp(0.05, 1.), asked / bears);
+            f.still = false;
+        }
+    }
+    /// How many times what it was made for a thing has of the roof on it: 1 where nobody has touched anything, 0 if it holds none.
+    pub fn roof_on(&self, thing: usize) -> f32 {
+        if !self.building.rests.iter().any(|r| r.load == Load::Roof && r.on == On::Thing(thing)) { return 0.; }
+        self.building.frames.iter().find_map(|f| f.posts.iter().find(|p| p.thing == thing).map(|p| f.bears(p))).unwrap_or(1.)
+    }
+    /// How much of what it bears is asked of each bay over the room a place is in, by tile. For whoever looks: it changes nothing.
+    pub fn roof_shares(&self, x: f32, y: f32) -> Vec<(usize, f32)> {
+        let room = self.floor.room_at[self.floor.idx(x, y)];
+        if room < 0 { return vec![]; }
+        let of = |f: &Frame| f.bays.iter().filter(|b| !b.gone).map(|b| (b.tile, b.share())).collect();
+        self.building.frames.iter().find(|f| f.room == room).map_or_else(|| of(&Frame::of(&self.floor, &self.building.rests, &self.building.fallen, room)), of)
+    }
+    /// It is as good as new.
+    pub(crate) fn frame_mended(&mut self, thing: usize) {
+        for f in &mut self.building.frames { if let Some(p) = f.posts.iter_mut().find(|p| p.thing == thing) { (p.left, p.asked, p.worn) = (1., SAFE, 0.); f.still = false; } }
+    }
+    /// One of them is no more.
+    pub(crate) fn frame_loses(&mut self, thing: usize) {
+        for f in &mut self.building.frames { let n = f.posts.len(); f.posts.retain(|p| p.thing != thing); if f.posts.len() != n { f.still = false; } }
+    }
+    /// A tile of wall is not one any more: the bays beside it have lost what they were let into there.
+    #[allow(dead_code)]
+    pub(crate) fn frame_unwalled(&mut self, tile: usize) {
+        let w = self.floor.w as usize;
+        for (d, beside) in [(1, tile.wrapping_sub(1)), (0, tile + 1), (3, tile.wrapping_sub(w)), (2, tile + w)] {
+            if self.floor.room_at.get(beside).is_none_or(|r| *r < 0) || !self.floor.tiles[beside].open() { continue; }
+            // With all it had when it was built.
+            let Some(k) = self.frame_at(beside) else { continue };
+            let f = &mut self.building.frames[k];
+            if let Some(b) = f.bays.iter_mut().find(|b| b.tile == beside && b.near[d] == NONE) { b.joint[d] = 0.; f.still = false; }
+        }
+    }
+    /// What the bays beside a tile of wall put on it, in grains of stone. Of a roof nobody has touched only that it is as it
+    /// was built.
+    #[allow(dead_code)] // For the walls, on their way: see `masonry`.
+    pub(crate) fn frame_on_wall(&self, tile: usize) -> Option<f32> {
+        let w = self.floor.w as usize;
+        let mut on = None;
+        for (d, beside) in [(1, tile.wrapping_sub(1)), (0, tile + 1), (3, tile.wrapping_sub(w)), (2, tile + w)] {
+            for b in self.building.frames.iter().flat_map(|f| &f.bays).filter(|b| b.tile == beside && b.near[d] == NONE) { *on.get_or_insert(0.) += b.hangs * b.joint[d] * BAY_WEIGHS; }
+        }
+        on
+    }
+    /// Something has struck the building there: the roof about it feels that for a moment.
+    pub(crate) fn frame_shaken(&mut self, x: f32, y: f32, r: f32, by: f32) {
+        let i = self.floor.idx(x, y);
+        // Where nobody ever stood a roof on anything there is nothing that could give.
+        if !self.building.rests.iter().any(|q| q.load == Load::Roof) { return; }
+        let Some(k) = self.frame_at(i) else { return };
+        let w = self.floor.w as usize;
+        let f = &mut self.building.frames[k];
+        for b in &mut f.bays {
+            let d = ((b.tile % w) as f32 + 0.5 - x).hypot((b.tile / w) as f32 + 0.5 - y);
+            if d < r { b.shaken = (b.shaken + by * (1. - d / r)).min(SHAKEN_MOST); }
+        }
+        f.still = false;
+    }
+
+    /// The one bay over a tile feels it, all of `by`.
+    pub(crate) fn bay_shaken(&mut self, tile: usize, by: f32) {
+        if !self.building.rests.iter().any(|q| q.load == Load::Roof) { return; }
+        let Some(k) = self.frame_at(tile) else { return };
+        let f = &mut self.building.frames[k];
+        if let Some(b) = f.bays.iter_mut().find(|b| b.tile == tile && !b.gone) { b.shaken = (b.shaken + by).min(SHAKEN_MOST); f.still = false; }
+    }
+
+    /// A few rounds of it, where anything has changed.
+    pub(crate) fn frame_step(&mut self) {
+        if self.building.frames.iter().all(|f| f.still) { return; }
+        let w = self.floor.w as usize;
+        let mut frames = std::mem::take(&mut self.building.frames);
+        let mut goes = vec![];
+        for f in frames.iter_mut().filter(|f| !f.still) {
+            let mut most = 0f32;
+            for _ in 0..ROUNDS { most = f.round(); }
+            let mut busy = most > 2e-3;
+            for b in f.bays.iter_mut().filter(|b| !b.gone) {
+                if b.shaken > 0. { b.shaken = (b.shaken - SHAKES_OUT * DT).max(0.); busy = true; }
+                let over = b.share() - 1.;
+                if over <= 0. { b.over = 0.; continue; }
+                busy = true;
+                // While the weight is still finding its way there may be too much of it for a moment.
+                b.over += DT;
+                if b.over < FINDS { continue; }
+                if self.building.falls.iter().any(|q| q.load == Load::Bay(b.tile)) { continue; }
+                // Far over it goes as soon as is fair; a little over it takes its time, and may yet be let off.
+                let at = self.time + ROOF_WARNS + (SLOW / over).min(SLOWEST);
+                let first = !self.building.falls.iter().any(|q| matches!(q.load, Load::Bay(_)));
+                let (x, y) = ((b.tile % w) as f32 + 0.5, (b.tile / w) as f32 + 0.5);
+                self.building.falls.push(Fall { thing: usize::MAX, x, y, at, load: Load::Bay(b.tile), loose: false });
+                if first { let of = crate::tread::faced(self.floor.built_at(b.tile)); self.events.push(Event { kind: Ev::Creak, x, y, n: ROOF_WARNS, cells: of as u64 + 1, ..Default::default() }); self.noise(x, y, crate::tuning::noise::HIT, true); if self.beside(x, y) { self.say("The roof shifts. Get out from under it."); } }
+            }
+            for k in 0..f.posts.len() {
+                let over = f.asked(&f.posts[k]) - 1.;
+                if over <= 0. { continue; }
+                busy = true;
+                f.posts[k].worn += over * WEARS * DT;
+                if f.posts[k].worn >= 1. { goes.push(f.posts[k].thing); }
+            }
+            f.still = !busy;
+        }
+        frames.append(&mut self.building.frames);
+        self.building.frames = frames;
+        // It buckles, away from nobody in particular.
+        for i in goes { if !self.floor.things[i].gone { self.undermined(i, None); self.give_way(i); } }
+    }
+    /// Whether that bay is still going to come down.
+    pub(crate) fn bay_goes(&self, tile: usize) -> bool { self.building.frames.iter().any(|f| f.bays.iter().any(|b| b.tile == tile && b.share() > 1.)) }
+    /// It has warned, and holds: the crack closes on itself with a sigh of dust, and can be seen from then on.
+    pub(crate) fn bay_holds(&mut self, f: &Fall, tile: usize) {
+        if !self.building.held.contains(&tile) { self.building.held.push(tile); }
+        let top = self.floor.ceil[tile];
+        self.rain(f.x, f.y, 0.5, top, HOLDS_CRUMBS);
+        // Several that settle together are one sound.
+        if self.time - self.building.eased < CRASH_EVERY { return; }
+        self.building.eased = self.time;
+        let of = crate::tread::faced(self.floor.built_at(tile));
+        self.events.push(Event { kind: Ev::Holds, x: f.x, y: f.y, h: top, n: of as usize as f32, ..Default::default() });
+    }
+    /// It lets go: there is a hole where it was, and it is on its way.
+    pub(crate) fn bay_looses(&mut self, f: &Fall, tile: usize) {
+        for b in self.building.frames.iter_mut().flat_map(|q| { q.still = false; &mut q.bays }).filter(|b| b.tile == tile) { b.gone = true; b.hangs = 0.; }
+        let top = self.floor.ceil[tile];
+        self.building.fallen.push(tile);
+        self.floor.unroof(tile);
+        self.slab_falls(f.x, f.y, top, tile);
+        // What hung from it comes too.
+        for r in self.building.rests.clone() {
+            if let Load::Hangs(i) = r.load && matches!(r.on, On::Thing(_)) && { let t = &self.floor.things[i]; !t.gone && self.floor.idx(t.x, t.y) == tile } && !self.building.falls.iter().any(|q| q.load == r.load) { self.support_gives(r); }
+        }
+    }
+    /// And there it is.
+    pub(crate) fn bay_lands(&mut self, f: &Fall, tile: usize) {
+        let (x, y) = (f.x, f.y);
+        // One crash for all that come down together.
+        if self.time - self.building.crashed > CRASH_EVERY { self.building.crashed = self.time; self.emit(Ev::RoofFall, x, y, 1.); self.noise(x, y, ROOF_HEARD, true); }
+        self.crushes(x, y, BAY_R, ROOF_HURTS, "a roof you brought down");
+        for i in 0..self.floor.things.len() { let t = &self.floor.things[i]; if !t.gone && is_breakable(t.kind) && !is_hung(t.kind) && self.floor.idx(t.x, t.y) == tile { self.smash(i); } }
+        self.traps_crushed(x, y, BAY_R);
+        self.rain(x, y, 0.6, self.floor.ground[tile] + 1.5, BAY_CRUMBS);
+        if self.floor.tiles[tile] == Tile::Floor && self.floor.flags[tile] & SOLID == 0 && !self.floor.things.iter().any(|t| !t.gone && self.floor.idx(t.x, t.y) == tile) {
+            let room = self.floor.room_at[tile].max(0) as usize;
+            self.floor.add_thing(ThingKind::Rubble, x, y, room);
+        }
+    }
+}
+impl Floor {
+    /// A tile has lost its ceiling, and there is broken stone and the dark over it. Whoever has a picture of the floor is told.
+    pub(crate) fn unroof(&mut self, i: usize) {
+        self.ceil[i] += HOLE.0 + (HOLE.1 - HOLE.0) * ((i as u32).wrapping_mul(0x9e37_79b1) >> 16) as f32 / 65536.;
+        self.opened.push(i);
+    }
+}

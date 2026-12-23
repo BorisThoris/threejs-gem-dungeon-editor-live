@@ -114,7 +114,7 @@ impl World {
         let share = worth * BITE * whole / b.left.max(1) as f32;
         let flat = V(dir.0, dir.1, 0.).norm();
         let at = eye + dir * far;
-        let blow = Blow { share: share.min(0.999), cut, push: (flat.0, flat.1), at, iron: false, built: true, who: None };
+        let blow = Blow { share: share.min(0.999), cut, push: (flat.0, flat.1), at, iron: false, built: true, apart: false, weight: 0, who: None };
         self.carve(F, b, &blow, |_| false);
         let ends = share >= 1. || left(b) < STANDS;
         // What is left is no shield: it goes every way at once.
@@ -239,7 +239,7 @@ impl World {
         let to = self.within(who.0, who.1);
         if self.sim.beat.is_multiple_of(24) { self.come_down(F, b, at, to); }
         if left(b) >= STANDS { return true; }
-        let ends = Blow { share: 1., cut: Cut::Ball { eye: V(who.0, who.1, 1.), dir: V(0., 0., 1.) }, push: (0., 0.), at: V(to.0, to.1, 1.), iron: false, built: true, who: None };
+        let ends = Blow { share: 1., cut: Cut::Ball { eye: V(who.0, who.1, 1.), dir: V(0., 0., 1.) }, push: (0., 0.), at: V(to.0, to.1, 1.), iron: false, built: true, apart: false, weight: 0, who: None };
         // `carve` goes by the world's own pose.
         self.sim.pose.clear();
         self.sim.pose.extend_from_slice(at);
@@ -346,4 +346,26 @@ pub(crate) fn from_text(s: &str) -> Option<Body> {
     let bits: Vec<u32> = s.chars().map(|c| c.to_digit(16)).collect::<Option<_>>()?;
     for (i, slot) in plan(F).slots.iter().enumerate() { if bits[i / 4] >> (i % 4) & 1 == 0 { b.drop(slot, i); } }
     (left(&b) >= STANDS).then_some(b)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::wounds::{Ail, Bites};
+
+    /// What flies at whoever holds one up stays on the boards, and so does what it would have done to them.
+    #[test]
+    fn nothing_burns_through_what_it_did_not_get_past() {
+        let burnt = |a: f32| {
+            let mut w = World::lab(3);
+            w.set_bites(Bites::Full);
+            w.lab_shield(None);
+            (w.player.lamp_up, w.player.gear.raise) = (false, 1.);
+            let (x, y, face) = (w.player.x, w.player.y, w.player.face + a);
+            w.struck_and("a splash", x + face.cos(), y + face.sin(), Strike::SPLASH, Ail::Burn, 0.5);
+            w.player.wounds.of(Ail::Burn)
+        };
+        assert_eq!(burnt(0.), 0.);
+        assert!(burnt(PI) > 0.);
+    }
 }

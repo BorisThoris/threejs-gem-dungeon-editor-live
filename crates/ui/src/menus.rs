@@ -89,12 +89,16 @@ impl Ui {
 
         const ALL: [&str; 7] = ["Continue", "Descend", "Deeds", "Handbook", "Records", "Options", "Quit"];
         let mut y = (ctx.h * if tall { 0.27 } else { 0.42 }).round();
-        let step = ((ctx.h - 24. - y) / ALL.len() as f32).min(if tall { 26. } else { 23. }).floor();
+        // Fingers want taller rows, so lying down they stand two and two.
+        let touch = ctx.device == Device::Touch;
+        let cols = if touch && !tall { 2 } else { 1 };
+        let step = ((ctx.h - 24. - y) / ALL.len().div_ceil(cols) as f32).min(if touch { self.thumb(ctx, 0.) + 1. } else if tall { 26. } else { 23. }).floor();
+        let mut col = 0;
         for (i, name) in ALL.iter().enumerate() {
             if (i == 0 && !ctx.can_resume) || (i == 6 && !ctx.can_exit) { continue; }
             let k = self.come(i);
             let w = pen.measure(true, name);
-            let x = if tall { ((ctx.w - w) / 2.).round() } else { left + 4. };
+            let x = if tall { ((ctx.w - w) / 2.).round() } else { left + 4. + col as f32 * 150. };
             let hit = self.nav.item(i as Id, r(x - 14., y, w.max(96.) + 28., step - 1.), None);
             pen.alpha = k;
             let push = if tall { 0. } else if hit.on { 8. } else { (k - 1.) * 10. };
@@ -104,8 +108,14 @@ impl Ui {
                 pen.icon(Icon::ArrowR, x + push - 10., ty);
                 if tall { pen.icon(Icon::ArrowL, x + b + 6., ty); }
             }
+            // Until a save holds more than the start of the floor.
+            if i == 0 {
+                let at = if cols > 1 { r(x + push, y + step - 9., 140., 8.) } else { let x = x + push + b + 16.; r(x, y, ctx.w - x - 4., step) };
+                pen.line(at, Al::Left, "starts the floor again", DIM, On::World);
+            }
             pen.alpha = 1.;
-            y += step;
+            col = (col + 1) % cols;
+            if col == 0 { y += step; }
             if !self.accept(hit, true) { continue; }
             match i {
                 0 => acts.push(Action::Resume), 1 => self.open(Screen::Choose), 2 => self.open(Screen::Deeds), 3 => self.open(Screen::Handbook), 4 => self.open(Screen::Records),
@@ -124,13 +134,15 @@ impl Ui {
         pen.rect(r(0., 0., ctx.w, ctx.h), NIGHT);
         let tall = ctx.w < 460.;
         if self.choose.pad { return self.keypad(ctx, pen); }
+        let erased = ctx.press.digit == Some(10) && !self.choose.seed.is_empty();
         if let Some(d) = ctx.press.digit { self.type_seed(d); }
         let mut room = r(6., 5., ctx.w - 12., ctx.h - FOOT - 7.);
         let head = room.top(20.);
         pen.title(head, Al::Mid, "Who goes down?", GOLD);
         pen.rule((ctx.w / 2. - 110.).round(), head.bottom() + 2., 220.);
         room.top(8.);
-        let foot = room.foot(22.);
+        let bh = self.thumb(ctx, 18.);
+        let foot = room.foot(bh + 4.);
         let say = if tall { r(0., 0., 0., 0.) } else { room.foot(15.) };
         let was = self.choose.who;
         let mut go = false;
@@ -190,13 +202,13 @@ impl Ui {
         let label = if self.choose.seed.is_empty() { "Seed: any".to_string() } else { format!("Seed: {}", self.choose.seed) };
         let (sw, gw) = (124., 110.);
         let x = (foot.x + (foot.w - sw - gw - 8.) / 2.).round();
-        if self.button(pen, SEED, r(x, foot.y + 3., sw, 18.), &label, true) { self.choose.pad = true; self.nav.enter(PAD); }
-        if self.button(pen, GO, r(x + sw + 8., foot.y + 3., gw, 18.), "Go down", true) { go = true; }
+        if self.button(pen, SEED, r(x, foot.y + 3., sw, bh), &label, true) { self.choose.pad = true; self.nav.enter(PAD); }
+        if self.button(pen, GO, r(x + sw + 8., foot.y + 3., gw, bh), "Go down", true) { go = true; }
         if go {
             self.nav.sounds.push(1);
             acts.push(Action::Start { delver: Delver::ALL[self.choose.who], seed: self.choose.seed.parse().ok() });
         }
-        if self.footer(ctx, pen, "Choose", "Back") { self.close(); }
+        if self.footer(ctx, pen, "Choose", "Back") && !erased { self.close(); }
         if !tall { pen.line(say, Al::Mid, Delver::ALL[self.choose.who].info().blurb, TEXT, On::Shade); }
     }
     fn type_seed(&mut self, d: u8) {
@@ -205,8 +217,10 @@ impl Ui {
         else { self.nav.sounds.push(3); }
     }
     fn keypad(&mut self, ctx: &Ctx, pen: &mut Pen) {
-        if let Some(d) = ctx.press.digit { self.type_seed(d); }
-        let mut room = self.window(ctx, pen, 220., 206., "Seed");
+        // Whoever types it has no use for the lit digit: Enter is Done.
+        if let Some(d) = ctx.press.digit { self.type_seed(d); self.nav.focus = PAD + 11; }
+        let ch = self.thumb(ctx, 20.);
+        let mut room = self.window(ctx, pen, 220., 126. + 4. * ch, "Seed");
         pen.para(room.top(24.), Al::Mid, "The same number always digs the same dungeon.", DIM, On::Shade);
         room.top(4.);
         let field = room.top(20.).pad(24., 0.);
@@ -214,7 +228,7 @@ impl Ui {
         let any = self.choose.seed.is_empty();
         pen.line(field, Al::Mid, if any { "any" } else { &self.choose.seed }, if any { FAINT } else { PALE }, On::Shade);
         room.top(6.);
-        let (cw, ch) = (50., 20.);
+        let cw = 50.;
         let x0 = (room.x + (room.w - cw * 3. - 8.) / 2.).round();
         let mut done = false;
         for i in 0..12u32 {
@@ -223,7 +237,9 @@ impl Ui {
             if self.button(pen, PAD + i, at, label, true) { match i { 9 => self.type_seed(10), 10 => self.type_seed(0), 11 => done = true, _ => self.type_seed(i as u8 + 1) } }
         }
         self.end_window(pen);
-        if self.footer(ctx, pen, "Press", "Done") || done { self.choose.pad = false; self.nav.sounds.push(2); self.nav.enter(GO); }
+        // Backspace is also Back everywhere else; here it only erases.
+        let back = self.footer(ctx, pen, "Press", "Done") && ctx.press.digit != Some(10);
+        if back || done { self.choose.pad = false; self.nav.sounds.push(2); self.nav.enter(GO); }
     }
 
     pub(crate) fn deeds(&mut self, ctx: &Ctx, pen: &mut Pen) {
@@ -261,7 +277,8 @@ impl Ui {
 
     pub(crate) fn records(&mut self, ctx: &Ctx, pen: &mut Pen, acts: &mut Vec<Action>) {
         pen.rect(r(0., 0., ctx.w, ctx.h), NIGHT);
-        let mut room = self.window(ctx, pen, 340., 250., "Records");
+        let bh = self.thumb(ctx, 18.);
+        let mut room = self.window(ctx, pen, 340., 232. + bh, "Records");
         let k = ctx.records;
         let some = |b: bool, s: String| if b { s } else { "—".to_string() };
         let rows = [
@@ -269,7 +286,7 @@ impl Ui {
             ("Deepest floor", some(k.deepest > 0, if k.deepest > 3 { "the Crown Chamber".into() } else { k.deepest.to_string() })),
             ("Fastest escape", some(k.fastest > 0., clock(k.fastest))), ("Gems ever lifted", k.gems_ever.to_string()), ("Deeds", format!("{} of {}", k.deeds.len(), Deed::ALL.len())),
         ];
-        let step = ((room.h - 90.) / rows.len() as f32).clamp(12., 15.).floor();
+        let step = ((room.h - 72. - bh) / rows.len() as f32).clamp(12., 15.).floor();
         for (i, (a, b)) in rows.iter().enumerate() {
             let at = room.top(step);
             if i % 2 == 0 { pen.rect(at, [255, 255, 255, 9]); }
@@ -287,7 +304,7 @@ impl Ui {
             pen.sprite(self.art.front[i][0], x, row.bottom() - 6., if out { WHITE } else { [30, 27, 36, 255] });
             if out { pen.icon(Icon::Check, x + 7., row.bottom() - 11.); }
         }
-        let b = r((ctx.w / 2. - 74.).round(), room.bottom() - 18., 148., 18.);
+        let b = r((ctx.w / 2. - 74.).round(), room.bottom() - bh, 148., bh);
         let label = if self.sure { "Press again to forget" } else { "Forget everything" };
         if self.button(pen, 0, b, label, k.runs > 0) {
             // A nervous double press is not an answer.

@@ -7,46 +7,67 @@ use crate::map::*;
 use crate::state::*;
 use crate::tuning::DT;
 use crate::tuning::wet::*;
-use gem_matter::{Meet, Stuff, bank::{AIR, carries, sears}, meet};
+use crate::flow::Why;
+use gem_matter::{Meet, Stuff, bank::{AIR, sears}, meet};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Cell { /// Which cell: `y * width + x`, in cells.
     pub at: u32, pub stuff: Stuff, /// 0..1, never more than the stuff `stands`.
     pub deep: f32, /// Degrees. It is only followed for what freezes or melts.
-    pub warm: f32 }
+    pub warm: f32, /// What it lies on, if that runs too, and how deep that is. See `flow`.
+    pub under: Option<(Stuff, f32)> }
 
 #[derive(Clone, Default)]
 pub struct Pools { /// Cells across and down.
     pub w: i32, pub h: i32, pub cells: Vec<Cell>, /// Goes up whenever a cell comes, goes or changes stuff, for whoever draws them.
     pub rev: u32,
     /// One more than the place in `cells`; 0 where it is dry.
-    of: Vec<u16>, pub(crate) next: usize }
+    of: Vec<u16>, pub(crate) next: usize, /// Which way it runs, and what of it is on its way.
+    pub(crate) run: crate::flow::Run }
 impl Pools {
-    pub(crate) fn dry(f: &Floor, rev: u32) -> Pools { let (w, h) = (f.w * CELLS, f.h * CELLS); Pools { w, h, cells: vec![], rev: rev + 1, of: vec![0; (w * h) as usize], next: 0 } }
+    pub(crate) fn dry(f: &Floor, rev: u32) -> Pools { let (w, h) = (f.w * CELLS, f.h * CELLS); Pools { w, h, cells: vec![], rev: rev + 1, of: vec![0; (w * h) as usize], next: 0, run: Default::default() } }
     pub(crate) fn cell(&self, x: f32, y: f32) -> u32 { let c = |v: f32, n: i32| ((v * CELLS as f32) as i32).clamp(0, n - 1); (c(y, self.h) * self.w + c(x, self.w)) as u32 }
     /// The middle of a cell, in the world.
     pub fn spot(&self, at: u32) -> (f32, f32) { let k = 1. / CELLS as f32; (((at as i32 % self.w) as f32 + 0.5) * k, ((at as i32 / self.w) as f32 + 0.5) * k) }
     pub(crate) fn place(&self, at: u32) -> Option<usize> { (*self.of.get(at as usize)? as usize).checked_sub(1) }
     /// What lies at a point, and how deep.
     pub fn at(&self, x: f32, y: f32) -> Option<(Stuff, f32)> { if self.cells.is_empty() { return None; } self.place(self.cell(x, y)).map(|i| (self.cells[i].stuff, self.cells[i].deep)) }
+    /// How deep what `is` says yes to lies at a point, if nothing keeps the air from it.
+    pub(crate) fn bare_at(&self, x: f32, y: f32, is: impl Fn(Stuff) -> bool) -> f32 { if self.cells.is_empty() { return 0.; } self.place(self.cell(x, y)).and_then(|i| self.cells[i].bare(&is)).map_or(0., |b| b.1) }
     /// How much of what `is` says lies on a tile: 1 is one cell, full.
-    pub fn on(&self, tx: i32, ty: i32, is: impl Fn(Stuff) -> bool) -> f32 { self.tile(tx, ty).filter_map(|c| self.place(c)).map(|i| self.cells[i]).filter(|c| is(c.stuff)).map(|c| c.deep).sum() }
+    pub fn on(&self, tx: i32, ty: i32, is: impl Fn(Stuff) -> bool) -> f32 { self.tile(tx, ty).filter_map(|c| self.place(c)).filter_map(|i| self.cells[i].bare(&is)).map(|b| b.1).sum() }
     fn tile(&self, tx: i32, ty: i32) -> impl Iterator<Item = u32> + use<> { let (w, h) = (self.w, self.h); (0..CELLS * CELLS).map(move |k| (tx * CELLS + k % CELLS, ty * CELLS + k / CELLS)).filter(move |c| c.0 >= 0 && c.1 >= 0 && c.0 < w && c.1 < h).map(move |c| (c.1 * w + c.0) as u32) }
     pub(crate) fn put(&mut self, at: u32, stuff: Stuff, deep: f32) -> bool {
         let warm = stuff.row().warmth.comes;
-        if let Some(i) = self.place(at) { let c = &mut self.cells[i]; *c = Cell { at, stuff, deep, warm: if c.stuff == stuff { c.warm } else { warm } }; }
-        else if self.cells.len() < POOLS_MAX { self.cells.push(Cell { at, stuff, deep, warm }); self.of[at as usize] = self.cells.len() as u16; }
+        if let Some(i) = self.place(at) { let c = &mut self.cells[i]; *c = Cell { at, stuff, deep, warm: if c.stuff == stuff { c.warm } else { warm }, under: c.under }; }
+        else if self.cells.len() < POOLS_MAX { self.cells.push(Cell { at, stuff, deep, warm, under: None }); self.of[at as usize] = self.cells.len() as u16; }
         else { return false; }
         self.rev += 1;
+        self.wake(at);
         true
     }
     /// So much of it lies in this cell, and so warm. For the lab: nothing runs, and nothing meets.
     pub(crate) fn lay(&mut self, at: u32, stuff: Stuff, deep: f32, warm: f32) {
         let Some(f) = stuff.row().flow else { return };
-        if deep > 0. && self.put(at, stuff, deep.min(f.stands)) && let Some(i) = self.place(at) { self.cells[i].warm = warm; }
+        let was = self.place(at).map(|i| (self.cells[i].stuff, self.cells[i].deep));
+        if deep > 0. && self.put(at, stuff, deep.min(f.stands)) && let Some(i) = self.place(at) {
+            self.cells[i].warm = warm;
+            self.run.came(stuff, deep.min(f.stands));
+            if let Some((s, d)) = was { self.run.went(s, d, Why::Broken); }
+        }
     }
-    fn take(&mut self, i: usize) -> Cell {
-        let c = self.cells.swap_remove(i);
+    /// The same under what lies there. For the lab.
+    pub(crate) fn lay_under(&mut self, at: u32, stuff: Stuff, deep: f32) {
+        let Some(f) = stuff.row().flow else { return };
+        let Some(c) = self.place(at).map(|i| &mut self.cells[i]).filter(|c| c.under.is_none() && c.stuff != stuff && deep > 0.) else { return };
+        c.under = Some((stuff, deep.min(f.stands)));
+        self.run.came(stuff, deep.min(f.stands));
+    }
+    /// What is on top there is gone, and what it lay on is there instead.
+    pub(crate) fn take(&mut self, i: usize) -> Cell {
+        let c = self.cells[i];
+        if let Some((stuff, deep)) = c.under { self.cells[i] = Cell { at: c.at, stuff, deep, warm: stuff.row().warmth.comes, under: None }; self.rev += 1; return c; }
+        self.cells.swap_remove(i);
         self.of[c.at as usize] = 0;
         if let Some(m) = self.cells.get(i) { self.of[m.at as usize] = i as u16 + 1; }
         self.rev += 1;
@@ -62,18 +83,19 @@ impl Pools {
         let w = &c.stuff.row().warmth;
         c.warm += (to - c.warm) * k;
         let turns = w.melts.filter(|m| c.warm > m.0).or(w.freezes.filter(|m| c.warm < m.0));
-        if let Some((_, into)) = turns { c.stuff = into; self.rev += 1; }
+        if let Some((_, into)) = turns { let (was, deep) = (c.stuff, c.deep); c.stuff = into; self.rev += 1; self.run.went(was, deep, Why::Turned); self.run.came(into, deep); }
         turns.map(|t| t.1)
     }
     /// So many degrees more. It turns when it is next looked at.
     pub(crate) fn warm(&mut self, x: f32, y: f32, by: f32) { if let Some(i) = self.place(self.cell(x, y)) { self.cells[i].warm += by; } }
     /// Ice over water that has no bottom: it came out of that, and goes back into it.
-    pub(crate) fn skin_over(&mut self, x: f32, y: f32, ice: Stuff) -> bool { let at = self.cell(x, y); self.put(at, ice, ice.row().flow.map_or(0.1, |f| f.stands)) }
+    pub(crate) fn skin_over(&mut self, x: f32, y: f32, ice: Stuff) -> bool { let (at, deep) = (self.cell(x, y), ice.row().flow.map_or(0.1, |f| f.stands)); let done = self.put(at, ice, deep); if done { self.run.came(ice, deep); } done }
     /// So much less in a cell. Says what of.
     pub(crate) fn lift(&mut self, at: u32, much: f32) -> Stuff {
         let i = self.place(at).expect("somebody has just seen it");
         let s = self.cells[i].stuff;
         self.cells[i].deep -= much;
+        self.run.went(s, much, Why::Broken);
         if self.cells[i].deep < 1e-4 { self.take(i); }
         s
     }
@@ -81,9 +103,11 @@ impl Pools {
     pub(crate) fn drain(&mut self, tx: i32, ty: i32, n: f32, is: impl Fn(Stuff) -> bool) -> f32 {
         let mut left = n;
         for at in self.tile(tx, ty) {
-            let Some(i) = self.place(at).filter(|i| is(self.cells[*i].stuff)) else { continue };
-            if self.cells[i].deep > left { self.cells[i].deep -= left; return n; }
-            left -= self.take(i).deep;
+            let Some((s, deep, below)) = self.place(at).and_then(|i| self.cells[i].bare(&is)) else { continue };
+            self.run.went(s, deep.min(left), Why::Used);
+            if deep > left { self.draw(at, below, left); return n; }
+            self.draw(at, below, deep);
+            left -= deep;
         }
         n - left
     }
@@ -94,6 +118,7 @@ impl Pools {
             if self.place(c.at) != Some(i) { return Err(format!("pool {i} is not where it says: {c:?}")); }
             if !(c.deep > 0. && c.deep <= most + 1e-4) { return Err(format!("pool {i} is {c:?}, and {:?} stands {most}", c.stuff)); }
         }
+        for c in &self.cells { if let Some((s, deep)) = c.under && (s == c.stuff || !(deep > 0. && s.row().flow.is_some_and(|f| deep <= f.stands + 1e-4))) { return Err(format!("under a pool: {c:?}")); } }
         let n = self.of.iter().filter(|n| **n > 0).count();
         if n != self.cells.len() { return Err(format!("{} pools, {n} of them on the map", self.cells.len())); }
         Ok(())
@@ -101,48 +126,21 @@ impl Pools {
 }
 
 /// One is the other, frozen.
-fn kin(a: Stuff, b: Stuff) -> bool { [(a, b), (b, a)].iter().any(|(a, b)| a.row().warmth.melts.is_some_and(|m| m.1 == *b)) }
+pub(crate) fn kin(a: Stuff, b: Stuff) -> bool { [(a, b), (b, a)].iter().any(|(a, b)| a.row().warmth.melts.is_some_and(|m| m.1 == *b)) }
 
 /// The same for a cell every time: edges of pools are ragged, and always the same way.
-fn whim(at: u32) -> f32 { (at.wrapping_mul(0x9e37_79b1) >> 16) as f32 / 65536. }
+pub(crate) fn whim(at: u32) -> f32 { (at.wrapping_mul(0x9e37_79b1) >> 16) as f32 / 65536. }
 
 impl World {
-    /// Lets `much` (1: one cell, full) of a stuff go at a point. It fills what is nearest and goes on from there.
+    /// Lets `much` (1: one cell, full) of a stuff go at a point. It fills what is nearest and goes on from there. What finds no
+    /// room anywhere is not there; the books say how much that was.
     pub(crate) fn pour(&mut self, stuff: Stuff, x: f32, y: f32, much: f32) {
-        let Some(flow) = stuff.row().flow else { return };
-        let (w, h) = (self.pools.w, self.pools.h);
-        if w == 0 || !self.floor.tile(x, y).open() || self.floor.tile(x, y) == Tile::Water { return; }
-        let from = self.pools.cell(x, y);
-        let far = |c: u32| { let (dx, dy) = ((c as i32 % w - from as i32 % w) as f32, (c as i32 / w - from as i32 / w) as f32); dx.hypot(dy) + 1.6 * whim(c) };
-        // A wall nobody has broken and a vault nobody has opened are walls.
-        let shut: Vec<(i32, i32)> = self.floor.doors.iter().filter(|d| d.kind != DoorKind::Door && d.open == 0.).flat_map(|d| d.tiles()).collect();
-        if shut.contains(&(x.floor() as i32, y.floor() as i32)) { return; }
-        let (mut left, mut edge, mut been) = (much, vec![(0f32, from)], vec![from]);
-        // Nearest first, so it spreads round; walls turn it, doors do not.
-        while left > 0. && been.len() < REACHES {
-            let Some(k) = (0..edge.len()).min_by(|a, b| edge[*a].0.total_cmp(&edge[*b].0)) else { break };
-            let (_, at) = edge.swap_remove(k);
-            let was = self.pools.place(at).map(|i| self.pools.cells[i]);
-            match was {
-                Some(c) if c.stuff == stuff => { let take = (flow.stands - c.deep).min(left); if take > 0. { left -= take; self.pools.put(at, stuff, c.deep + take); } }
-                Some(c) => match meet(stuff, c.stuff) {
-                    Some((Meet::Set(into), _)) => { left -= c.deep; let i = self.pools.place(at).expect("just seen"); self.pools.take(i); self.set_hard(at, into); let (x, y) = self.pools.spot(at); self.came(stuff, c.stuff, x, y); }
-                    // They do not mix: it goes round, or over what is hardly there.
-                    _ => { if c.deep < 0.1 && !kin(stuff, c.stuff) { let take = flow.stands.min(left); left -= take; self.pools.put(at, stuff, take); } }
-                },
-                None => { let take = flow.stands.min(left); if !self.pools.put(at, stuff, take) { return; } left -= take; }
-            }
-            let (cx, cy) = (at as i32 % w, at as i32 / w);
-            for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
-                let (nx, ny) = (cx + dx, cy + dy);
-                if nx < 0 || ny < 0 || nx >= w || ny >= h { continue; }
-                let (n, tile) = ((ny * w + nx) as u32, self.floor.tiles[(ny / CELLS * self.floor.w + nx / CELLS) as usize]);
-                if tile.open() && tile != Tile::Water && !been.contains(&n) && !shut.contains(&(nx / CELLS, ny / CELLS)) { been.push(n); edge.push((far(n), n)); }
-            }
-        }
+        let left = self.flow_lay(stuff, x, y, much, f32::MAX);
+        self.pools.run.came(stuff, much);
+        self.pools.run.went(stuff, left, Why::Lost);
     }
     /// Something hot and something wet were in one place. What is left is a few hard crumbs, and steam.
-    fn set_hard(&mut self, at: u32, into: Stuff) {
+    pub(crate) fn set_hard(&mut self, at: u32, into: Stuff) {
         let (x, y) = self.pools.spot(at);
         for k in 0..3 { let a = whim(at + k) * std::f32::consts::TAU; self.free(Grain::dust(x, y, 0.05, (a.cos() * 0.6, a.sin() * 0.6, 1.4), into, [64, 58, 60])); }
         self.steam(x, y);
@@ -160,12 +158,15 @@ impl World {
             self.pools.next = i + 1;
             let c = self.pools.cells[i];
             let Some(flow) = c.stuff.row().flow else { continue };
-            if !self.floor.made.is_empty() { let (x, y) = self.pools.spot(c.at); if self.kept(x, y) { continue; } }
+            if !self.floor.made.is_empty() || !self.secrets.scenes.is_empty() { let (x, y) = self.pools.spot(c.at); if self.kept(x, y) { continue; } }
             let secs = self.pools.cells.len() as f32 / n as f32 * DT;
-            let deep = c.deep - secs * flow.stands / flow.lasts;
+            // What lies on something else dries as what is left of it: a film on water lasts.
+            let deep = if c.under.is_none() { c.deep - secs * flow.stands / flow.lasts } else { let d = c.deep * (1. - (secs / flow.lasts).min(1.)); if d < 0.005 { 0. } else { d } };
+            self.pools.run.went(c.stuff, c.deep - deep.max(0.), Why::Dried);
             if deep <= 0. { self.pools.take(i); continue; }
             self.pools.cells[i].deep = deep;
             self.thaw(i, secs);
+            self.pools.wake(c.at);
             if sears(c.stuff) { let (x, y) = self.pools.spot(c.at); self.ignite_by(x, y, 0., crate::blame::Spark::Slag); }
         }
         // Water puts out what burns beside it.
@@ -183,33 +184,37 @@ impl World {
     fn thaw(&mut self, i: usize, secs: f32) {
         let c = self.pools.cells[i];
         let w = c.stuff.row().warmth;
-        if w.melts.is_none() && (w.freezes.is_none() || c.warm >= AIR - 0.5) { return; }
+        if w.melts.is_none() && w.freezes.is_none() { return; }
         let (x, y) = self.pools.spot(c.at);
-        let to = if w.melts.is_some() { self.about(x, y) } else { AIR };
+        let air = self.sky_air(x, y);
+        if w.melts.is_none() && c.warm >= AIR - 0.5 && air >= AIR - 0.5 { return; }
+        let to = if w.melts.is_some() { self.about(x, y) } else { air };
         self.turns(i, to, (w.takes * secs).min(1.));
         // By a fire, and not only because the air is warmer than ice.
-        if to > AIR + 1. && !self.pools.at(x, y).is_some_and(|p| p.0 == c.stuff) { self.came(c.stuff, Stuff::Ember, x, y); }
+        if to > air + 1. && !self.pools.at(x, y).is_some_and(|p| p.0 == c.stuff) { self.came(c.stuff, Stuff::Ember, x, y); }
     }
     /// The one way anything on the floor grows warmer or colder. Says whether it has frozen.
     fn turns(&mut self, i: usize, to: f32, k: f32) -> bool {
+        let was = self.pools.cells[i].stuff;
         let Some(into) = self.pools.drift(i, to, k) else { return false };
         let ice = into.row().warmth.melts.is_some();
         // A skin over standing water is that water again.
         let (x, y) = self.pools.spot(self.pools.cells[i].at);
-        if !ice && self.floor.tile(x, y) == Tile::Water { self.pools.take(i); }
+        self.codex_saw(was, if ice { crate::codex::Trait::Freezes } else { crate::codex::Trait::Melts }, x, y);
+        if !ice && self.floor.tile(x, y) == Tile::Water { let c = self.pools.take(i); self.pools.run.went(c.stuff, c.deep, Why::Sunk); }
         ice
     }
     pub(crate) fn chill(&mut self, x: f32, y: f32, to: f32, k: f32) -> bool { self.pools.place(self.pools.cell(x, y)).is_some_and(|i| self.turns(i, to, k)) }
-    /// A charge comes down here. It runs through every pool that touches this one and will carry it, and through whoever is in
-    /// them, whoever that is.
-    pub(crate) fn arc(&mut self, x: f32, y: f32) {
-        if self.pools.w == 0 { return; }
+    /// Where a charge that comes down here would run: through every pool that touches this one and will carry it. The first cell
+    /// of them, and all.
+    pub(crate) fn charged(&self, x: f32, y: f32) -> Option<(u32, std::collections::BTreeSet<u32>)> {
+        if self.pools.w == 0 { return None; }
         let (w, h) = (self.pools.w, self.pools.h);
-        let wet = |c: u32| match self.pools.place(c) { Some(i) => carries(self.pools.cells[i].stuff), None => { let p = self.pools.spot(c); self.floor.tile(p.0, p.1) == Tile::Water } };
+        let wet = |c: u32| match self.pools.place(c) { Some(i) => self.pools.cells[i].carries(), None => { let p = self.pools.spot(c); self.floor.tile(p.0, p.1) == Tile::Water } };
         let from = self.pools.cell(x, y);
         // It does not have to come down on the very cell.
         let near = (-1..=1).flat_map(|b| (-1..=1).map(move |a| (a, b))).map(|(a, b)| ((from as i32 % w + a).clamp(0, w - 1) + (from as i32 / w + b).clamp(0, h - 1) * w) as u32).find(|c| wet(*c));
-        let Some(first) = near else { return };
+        let first = near?;
         let mut lit = std::collections::BTreeSet::from([first]);
         let mut edge = vec![first];
         while let Some(at) = edge.pop() {
@@ -221,15 +226,23 @@ impl World {
                 if !lit.contains(&n) && wet(n) { lit.insert(n); edge.push(n); }
             }
         }
+        Some((first, lit))
+    }
+    /// A charge comes down here, and goes through whoever is where it runs, whoever that is.
+    pub(crate) fn arc(&mut self, x: f32, y: f32) {
+        let Some((first, lit)) = self.charged(x, y) else { return };
+        self.codex_ran(&lit);
         let (ax, ay) = self.pools.spot(first);
         self.emit(Ev::Arc, ax, ay, lit.len() as f32);
         let stands = |x: f32, y: f32| lit.contains(&self.pools.cell(x, y));
         let hit: Vec<u32> = self.mobs.iter().filter(|m| m.h < 0.4 && !m.gone && m.fightable() && stands(m.x, m.y)).map(|m| m.id).collect();
-        let me = stands(self.player.x, self.player.y);
+        // What nobody aimed gives no warning, and leaves the player out.
+        let me = !self.sim.wild && stands(self.player.x, self.player.y);
         let mut mobs = std::mem::take(&mut self.mobs);
         for m in mobs.iter_mut().filter(|m| hit.contains(&m.id)) {
-            let iron = m.armour() > 0.2 || m.kind == MobKind::Warden || !m.disarmed() && m.hand_leads();
+            let iron = m.armour() > 0.2 || m.kind == MobKind::Warden || m.wired() || !m.disarmed() && m.hand_leads();
             self.wound(m, if iron { ARC_IRON } else { ARC_HURTS }, (m.y - ay).atan2(m.x - ax), 0.1, crate::ether::Cut::None);
+            self.being_shorts(m);
         }
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
@@ -239,10 +252,10 @@ impl World {
     /// How long what lies on a tile would burn, in seconds.
     pub(crate) fn fuel_on(&self, tx: i32, ty: i32) -> f32 {
         if self.pools.cells.is_empty() { return 0.; }
-        [Stuff::Oil, Stuff::Tallow].into_iter().map(|s| { let f = s.row().flow.expect("it runs"); f.fuel * (self.pools.on(tx, ty, |o| o == s) / (f.stands * (CELLS * CELLS) as f32 * 0.5)).min(1.) }).fold(0., f32::max)
+        Stuff::ALL.into_iter().filter_map(|s| Some((s, s.row().flow.filter(|f| f.fuel > 0.)?))).map(|(s, f)| { f.fuel * (self.pools.on(tx, ty, |o| o == s) / (f.stands * (CELLS * CELLS) as f32 * 0.5)).min(1.) }).fold(0., f32::max)
     }
     /// Ankle deep in something that puts fires out.
-    pub(crate) fn doused_at(&self, x: f32, y: f32) -> bool { self.wades(x, y) || self.pools.at(x, y).is_some_and(|(s, d)| douses(s) && d > 0.15) }
+    pub(crate) fn doused_at(&self, x: f32, y: f32) -> bool { self.wades(x, y) || self.pools.place(self.pools.cell(x, y)).and_then(|i| self.pools.cells[i].bare(&douses)).is_some_and(|b| b.1 > 0.15) }
 }
 /// Whether fire goes out in it.
 pub fn douses(s: Stuff) -> bool { matches!(meet(s, Stuff::Ember), Some((Meet::Quench, _))) }

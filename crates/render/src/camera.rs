@@ -16,7 +16,8 @@ fn turn(from: f32, to: f32) -> f32 { (to - from + TAU / 2.).rem_euclid(TAU) - TA
 pub struct Camera {
     pub eye: V3, pub right: V3, pub up: V3, pub fwd: V3, /// Tangents of half the field of view.
     pub tan: (f32, f32),
-    pub yaw: f32, pub pitch: f32,
+    pub yaw: f32, pub pitch: f32, /// Nothing is drawn beyond this.
+    pub far: f32,
     placed: bool, /// Height of the ground underfoot, smoothed over steps.
     ground: f32, /// How far along a stride, in steps, and how much of the rocking applies.
     pub stride: f32, pub gait: f32,
@@ -24,10 +25,13 @@ pub struct Camera {
     pub kick: f32, kick_v: f32, /// Knocked aside by a blow.
     pub knock: f32, dash: f32, fall: f32,
     /// How fast the view is turning, smoothed; the hands lag behind it.
-    pub swing: (f32, f32),
+    pub swing: (f32, f32), /// Nothing is added to the view that only moves it.
+    pub calm: bool,
 }
 
 impl Camera {
+    /// How far off anything that stands on the ground is still drawn.
+    pub fn reach(&self) -> f32 { if self.far > FAR { 60. } else { 26. } }
     pub fn forget(&mut self) { self.placed = false; }
     pub fn recoil(&mut self, v: f32) { self.kick_v += v; }
 
@@ -47,7 +51,7 @@ impl Camera {
         let speed = p.vx.hypot(p.vy);
         self.gait += ((speed / WALK).min(1.5) - self.gait) * k(9.);
         self.stride += speed * dt / 1.9;
-        self.dash += ((p.sprinting && speed > WALK) as u8 as f32 - self.dash) * k(7.);
+        self.dash += ((bob && p.sprinting && speed > WALK) as u8 as f32 - self.dash) * k(7.);
         // A stiff spring brings the gun hand, and the head, back down.
         self.kick_v += (-self.kick * 170. - self.kick_v * 20.) * dt;
         self.kick += self.kick_v * dt;
@@ -55,8 +59,11 @@ impl Camera {
         self.fall += ((p.act == Act::Dead) as u8 as f32 - self.fall) * k(3.5);
         let rock = if bob { self.gait } else { 0. };
         let s = (self.stride * TAU / 2.).sin();
-        self.eye = [x, y, self.ground + mix(EYE_H, 0.3, self.fall) + (s * s - 0.5) * 0.055 * rock];
-        let lean = (self.stride * TAU / 2.).cos() * 0.0035 * rock + self.knock * 0.09 + self.fall * 0.5 - (p.vy * self.yaw.cos() - p.vx * self.yaw.sin()) * -0.0012;
+        // Down on the bad leg, every other step.
+        let limp = w.player.wounds.of(gem_core::wounds::Ail::Leg) * s.max(0.).powi(2) * if self.calm { 0. } else { rock };
+        self.eye = [x, y, self.ground + mix(EYE_H, 0.3, self.fall) + (s * s - 0.5) * 0.055 * rock - limp * 0.06];
+        let side = if bob { p.vy * self.yaw.cos() - p.vx * self.yaw.sin() } else { 0. };
+        let lean = (self.stride * TAU / 2.).cos() * 0.0035 * rock + limp * 0.02 + self.knock * 0.09 + self.fall * 0.5 + side * 0.0012;
         self.aim(self.yaw, self.pitch + self.kick, lean);
     }
 
@@ -113,7 +120,7 @@ impl Camera {
     /// The box a ball covers on the picture as x0, y0, x1, y1 with y up, or None when it is out of sight.
     pub fn cover(&self, p: V3, r: f32) -> Option<[f32; 4]> {
         let l = self.local(p);
-        if l[2] < -r || l[2] > FAR + r { return None; }
+        if l[2] < -r || l[2] > self.far + r { return None; }
         let span = |a: f32, t: f32| {
             let d = a.hypot(l[2]);
             if d <= r * 1.001 { return Some((-1., 1.)); }
@@ -127,7 +134,7 @@ impl Camera {
     }
     pub fn sees(&self, p: V3, r: f32) -> bool {
         let l = self.local(p);
-        l[2] > -r && l[2] < FAR && l[0].abs() < l[2].max(0.) * self.tan.0 + r * (1. + self.tan.0) && l[1].abs() < l[2].max(0.) * self.tan.1 + r * (1. + self.tan.1)
+        l[2] > -r && l[2] < self.far && l[0].abs() < l[2].max(0.) * self.tan.0 + r * (1. + self.tan.0) && l[1].abs() < l[2].max(0.) * self.tan.1 + r * (1. + self.tan.1)
     }
 }
 
@@ -169,4 +176,30 @@ pub fn wander(f: &Floor) -> Vec<(f32, f32)> {
         let (sx, sy) = tiles[a..=b].iter().fold((0., 0.), |s, t| (s.0 + t.0 as f32 + 0.5, s.1 + t.1 as f32 + 0.5));
         (sx / k, sy / k)
     }).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Runs sideways for a second. The tilt of the picture, how far the eyes stray from their height, and half its width.
+    fn sidestep(bob: bool) -> (f32, f32, f32) {
+        let mut w = World::lab(5);
+        let (mut c, mut tilt, mut rocks) = (Camera::default(), 0f32, 0f32);
+        (w.player.vy, w.player.sprinting) = (DASH, true);
+        for _ in 0..60 {
+            c.follow(&w, View::default(), 1., DT, bob);
+            (tilt, rocks) = (tilt.max(c.right[2].abs()), rocks.max((c.eye[2] - EYE_H - w.floor.ground_at(w.player.x, w.player.y)).abs()));
+        }
+        c.lens(90., 1600, 900);
+        (tilt, rocks, c.tan.0)
+    }
+
+    #[test]
+    fn with_head_bob_off_nothing_moves_the_eyes_but_the_player() {
+        let (tilt, rocks, wide) = sidestep(false);
+        assert!(tilt < 1e-6 && rocks < 1e-4 && (wide - 1.).abs() < 1e-4, "{tilt} {rocks} {wide}");
+        let (tilt, rocks, wide) = sidestep(true);
+        assert!(tilt > 0.008 && rocks > 0.01 && wide > 1.05, "{tilt} {rocks} {wide}");
+    }
 }

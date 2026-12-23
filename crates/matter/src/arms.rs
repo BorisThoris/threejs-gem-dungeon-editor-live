@@ -20,11 +20,6 @@ impl Force {
     pub fn heft(self) -> f32 { self.blunt * self.weight }
 }
 
-/// How heavy a grain of a stuff is, against iron.
-pub fn weighs(s: Stuff) -> f32 {
-    match s { Stuff::Iron | Stuff::Slag => 1., Stuff::Gold => 2., Stuff::Stone | Stuff::Gem => 0.45, Stuff::Bone | Stuff::Ice => 0.25, Stuff::Wood | Stuff::Flesh => 0.15, _ => 0.08 }
-}
-
 /// What the held places of a blueprint do together. `thrust`: end first, and not from the side. None if there is nothing there.
 pub fn force(p: &Plan, held: impl Fn(usize) -> Option<Stuff>, thrust: bool) -> Option<Force> {
     // The head of it is the part with the most weight in it, and the rest only holds that. Grains are its skin: what is thick
@@ -32,7 +27,7 @@ pub fn force(p: &Plan, held: impl Fn(usize) -> Option<Stuff>, thrust: bool) -> O
     let mut parts = vec![(0f32, [f32::MAX; 3], [f32::MIN; 3]); p.parts];
     for (i, s) in p.slots.iter().enumerate() {
         let Some(stuff) = held(i) else { continue };
-        let w = weighs(stuff) * p.grain * p.grain;
+        let w = stuff.weighs() / Stuff::Iron.weighs() * p.grain * p.grain;
         let q = &mut parts[s.part as usize];
         q.0 += w;
         for (k, v) in [s.at.0, s.at.1, s.at.2].into_iter().enumerate() { q.1[k] = q.1[k].min(v); q.2[k] = q.2[k].max(v); }

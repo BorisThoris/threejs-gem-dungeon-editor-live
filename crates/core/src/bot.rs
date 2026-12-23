@@ -5,6 +5,7 @@
 use crate::data::*;
 use crate::map::*;
 use crate::nav::{self, FAR, Field, clear};
+use crate::play::{Errand, Habits, Piece};
 use crate::state::*;
 use crate::tuning::*;
 
@@ -15,15 +16,21 @@ pub struct Bot {
     /// Leaves with exactly the toll when false; otherwise clears what it can reach first.
     pub greedy: bool,
     pub why: &'static str,
+    /// What this one does besides getting through. Nothing, unless it was asked for.
+    pub habits: Habits,
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
 struct Goal { what: What, x: f32, y: f32, near: f32 }
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum What { Thing(usize), Bomb, Wait, Plate, /// By id, in `lost`.
-    Suit(u32) }
+enum What { Thing(usize), Bomb, Wait, /// By id, in `lost`.
+    Suit(u32),
+    /// Something one of its habits wants done.
+    Errand(Errand) }
 
 impl Bot {
     pub fn new(greedy: bool) -> Bot { Bot { greedy, ..Default::default() } }
+    /// One with habits: see `play::Style`.
+    pub fn with(greedy: bool, has: &[Piece]) -> Bot { Bot { habits: Habits::new(has), ..Bot::new(greedy) } }
 
     fn chart(&mut self, w: &World) {
         let f = &w.floor;
@@ -33,7 +40,7 @@ impl Bot {
         self.soft.clone_from(&self.walk);
         for t in f.things.iter().filter(|t| !t.gone) {
             let i = f.idx(t.x, t.y);
-            if matches!(t.kind, ThingKind::Spikes | ThingKind::Flag | ThingKind::Dart) || t.kind == ThingKind::Plate && t.puzzle == Puzzle::Memory { self.soft[i] = true; }
+            if crate::traps::live(t) || t.kind == ThingKind::Plate && t.puzzle == Puzzle::Memory { self.soft[i] = true; }
         }
         for t in &w.fires { self.soft[(t.y * f.w + t.x) as usize] = true; }
         for c in w.pools.cells.iter().filter(|c| gem_matter::bank::sears(c.stuff)) { let (x, y) = w.pools.spot(c.at); self.soft[f.idx(x, y)] = true; }
@@ -82,15 +89,23 @@ impl Bot {
         }
         // Iron off the dead is worth a few steps, not a journey.
         if p.gear.armour() < 0.5 { for l in w.lost.iter().filter(|l| l.suit.is_some() && l.rests && l.body.worn > 0) {
+            // For another's cut its own have to come off, and would be the next to lie there.
+            if p.gear.plates.as_ref().is_some_and(|m| m.0 != l.figure && l.body.worn as f32 <= l.body.clad as f32 * (p.gear.armour() + 0.25)) { continue; }
             let d = self.route(w, l.at.0, l.at.1);
             if d < 9 && best.is_none_or(|b| d < b.0) { best = Some((d, Goal { what: What::Suit(l.id), x: l.at.0, y: l.at.1, near: 0.9 })); }
         } }
+        for e in self.habits.errands(w) {
+            let d = self.route(w, e.x, e.y);
+            if d > e.far { continue; }
+            let d = d.saturating_sub(e.worth);
+            if best.is_none_or(|b| d < b.0) { best = Some((d, Goal { what: What::Errand(e), x: e.x, y: e.y, near: e.near })); }
+        }
         if best.is_none() && ready { return self.leave(w); }
         best.map(|b| b.1).or(Some(Goal { what: What::Wait, x: w.floor.start.0, y: w.floor.start.1, near: 0.5 }))
     }
 
     fn leave(&mut self, w: &World) -> Option<Goal> {
-        let stairs = w.floor.things.iter().find(|t| t.kind == ThingKind::Stairs)?;
+        let stairs = w.floor.things.iter().find(|t| t.kind == ThingKind::Stairs && t.n < crate::ways::UP)?;
         let kept = w.mobs.iter().find(|m| m.kind == MobKind::Keeper && m.mode != Mode::Kneel);
         let Some(k) = kept else { return Some(Goal { what: What::Thing(stairs.id), x: stairs.x, y: stairs.y, near: 1.3 }) };
         if w.time < self.bombed { return Some(Goal { what: What::Wait, x: self.last.0, y: self.last.1, near: 99. }); }
@@ -108,10 +123,15 @@ impl Bot {
     }
 
     pub fn play(&mut self, w: &World) -> Input {
+        let mut i = self.decide(w);
+        self.habits.reflex(w, &mut i);
+        i
+    }
+    fn decide(&mut self, w: &World) -> Input {
         let mut i = Input::default();
         let p = &w.player;
         if w.phase != Phase::Play { return i; }
-        if self.depth != (w.depth, w.cycle) || self.to.d.len() != w.floor.tiles.len() { *self = Bot { greedy: self.greedy, depth: (w.depth, w.cycle), to: Field::new(&w.floor), last: (p.x, p.y), ..Default::default() }; }
+        if self.depth != (w.depth, w.cycle) || self.to.d.len() != w.floor.tiles.len() { *self = Bot { habits: self.habits.again(), greedy: self.greedy, depth: (w.depth, w.cycle), to: Field::new(&w.floor), last: (p.x, p.y), ..Default::default() }; }
         if let Some(b) = &w.boss { return self.duel(w, b); }
 
         // --- keep breathing
@@ -122,7 +142,7 @@ impl Bot {
         // A thing coming at us from across the room is worth powder, unless the Warden is near enough to come and see.
         let mut shot = false;
         if p.act != Act::Attack && p.act != Act::Shove { if let Some(g) = gun {
-            let quarry = w.mobs.iter().filter(|m| matches!(m.kind, MobKind::Bonehand | MobKind::Husk | MobKind::Cutpurse | MobKind::Harrier) && m.fightable() && m.mode != Mode::Sleep)
+            let quarry = w.mobs.iter().filter(|m| (crate::beings::made(m.kind) || matches!(m.kind, MobKind::Bonehand | MobKind::Husk | MobKind::Cutpurse | MobKind::Harrier)) && m.fightable() && m.mode != Mode::Sleep)
                 .map(|m| ((m.x - p.x).hypot(m.y - p.y), m)).filter(|(d, m)| *d > 1.9 && *d < 7. && sees(m)).min_by(|a, b| a.0.total_cmp(&b.0));
             if let Some((_, m)) = quarry {
                 shot = true;
@@ -131,9 +151,12 @@ impl Bot {
             } else if p.weapon.info().balls > 0 && p.weapon != edge { i.next = true; }
         } else if p.weapon != edge { i.next = true; } }
         if p.act != Act::Attack && p.act != Act::Shove && !shot {
-            for k in [MobKind::Bonehand, MobKind::Husk, MobKind::Cutpurse, MobKind::Harrier, MobKind::Warden] { if let Some((d, m)) = near(k) {
+            for k in [MobKind::Bonehand, MobKind::Husk, MobKind::Cutpurse, MobKind::Harrier, MobKind::Warden,
+                MobKind::Golem, MobKind::Clockwork, MobKind::Slime, MobKind::Gob] { if let Some((d, m)) = near(k) {
                 let a = (m.y - p.y).atan2(m.x - p.x);
                 if !sees(m) || m.h > 1. { continue; }
+                // Not with that.
+                if gem_matter::anatomy(m.figure()).hard && p.weapon.info().damage < gem_matter::Stuff::Stone.row().cracks { continue; }
                 if k == MobKind::Warden {
                     if d < SHOVE_REACH && w.time >= p.shove_at && m.mode != Mode::Stagger { i.shove = true; i.aim = Some(a); }
                     else if m.mode == Mode::Stagger && d < p.weapon.info().reach.min(2.9) + 0.2 && w.time >= p.ready_at { i.attack = true; i.aim = Some(a); }
@@ -141,11 +164,11 @@ impl Bot {
                 else if d < 1.4 && w.time >= p.shove_at && m.mode == Mode::Windup { i.shove = true; i.aim = Some(a); }
             } }
         }
-        if p.lives < p.max_lives && p.lives <= 2 { if let Some(k) = p.items.iter().position(|i| *i == Item::Healing && w.knows(*i)) { i.slot = k as u8 + 1; } }
+        if p.lives < p.max_lives && p.lives <= 2 { if let Some(k) = p.find(Item::Healing).filter(|_| w.knows(Item::Healing)) { i.slot = k as u8 + 1; } }
 
         // --- decide, a few times a second
         self.think += 1;
-        let spent = match self.goal { Some(Goal { what: What::Thing(t), .. }) => { let t = &w.floor.things[t]; t.gone || t.on && t.kind != ThingKind::Stairs }, Some(Goal { what: What::Suit(id), .. }) => w.lost.iter().all(|l| l.id != id), _ => true };
+        let spent = match self.goal { Some(Goal { what: What::Thing(t), .. }) => { let t = &w.floor.things[t]; t.gone || t.on && t.kind != ThingKind::Stairs }, Some(Goal { what: What::Suit(id), .. }) => w.lost.iter().all(|l| l.id != id), Some(Goal { what: What::Errand(_), .. }) => false, _ => true };
         if self.think % 20 == 1 || spent && self.think % 4 == 0 {
             self.chart(w);
             let was = self.goal;
@@ -154,7 +177,7 @@ impl Bot {
             if let Some(g) = self.goal { self.route(w, g.x, g.y); if self.to.at(p.x, p.y) == FAR { self.to.flood(g.x, g.y, &self.walk, FAR - 1); } }
         }
         let Some(g) = self.goal else { return i };
-        if w.time - self.since > 40. { if let What::Thing(t) = g.what { self.given_up.push((t, w.time + 30.)); } self.since = w.time; self.goal = None; return i; }
+        if w.time - self.since > 40. { if let What::Errand(e) = g.what { self.habits.tire(e.piece, e.id, w, 60.); } if let What::Thing(t) = g.what { self.given_up.push((t, w.time + 30.)); } self.since = w.time; self.goal = None; return i; }
 
         // --- get there
         let d = (g.x - p.x).hypot(g.y - p.y);
@@ -165,7 +188,8 @@ impl Bot {
         if there { match g.what {
             What::Thing(id) => { if w.prompt.as_ref().is_some_and(|q| q.ok && (q.x - g.x).abs() < 0.1 && (q.y - g.y).abs() < 0.1) { i.use_ = self.think % 6 == 0; } else if w.floor.things[id].kind != ThingKind::Stairs || d > 0.5 { to = Some((g.x, g.y)); } }
             What::Suit(_) => { if w.prompt.as_ref().is_some_and(|q| q.ok && (q.x - g.x).abs() < 0.1 && (q.y - g.y).abs() < 0.1) { i.use_ = self.think % 6 == 0; } else { to = Some((g.x, g.y)); } }
-            What::Bomb => if let Some(k) = p.items.iter().position(|i| *i == Item::Bomb) { if w.time > self.bombed && k < 9 { i.slot = k as u8 + 1; self.bombed = w.time + 4.; self.last = (p.x, p.y); } },
+            What::Bomb => if let Some(k) = p.find(Item::Bomb) { if w.time > self.bombed { i.slot = k as u8 + 1; self.bombed = w.time + 4.; self.last = (p.x, p.y); } },
+            What::Errand(e) => self.habits.arrived(w, &e, &mut i),
             _ => {}
         } }
 
@@ -180,6 +204,8 @@ impl Bot {
                 (MobKind::Harrier, Mode::Windup | Mode::Attack) if md < 2.5 => { i.sprint = true; if there || to.is_none() { self.dodge += 0.03; to = Some((p.x + self.dodge.cos() * 2., p.y + self.dodge.sin() * 2.)); } }
                 (MobKind::Warden, Mode::Windup) if md < 2.2 => flee = Some((m.x, m.y)),
                 (MobKind::Bonehand | MobKind::Husk, Mode::Windup) if md < 1.6 && !i.attack => flee = Some((m.x, m.y)),
+                (k, Mode::Windup) if crate::beings::made(k) && md < 2.2 && !i.attack => flee = Some((m.x, m.y)),
+                (_, Mode::Chase) if gem_matter::anatomy(m.figure()).hard && md < 2.6 && gun.is_none() => flee = Some((m.x, m.y)),
                 (MobKind::Warden, Mode::Chase) if md < 6. => { i.sprint = true; if md < 2.8 && w.time < p.shove_at { flee = Some((m.x, m.y)); } }
                 (MobKind::Reaper, _) if md < 9. => { i.sprint = true; if md < 3. { flee = Some((m.x, m.y)); } }
                 _ => {}
@@ -242,10 +268,17 @@ impl Bot {
         let p = &w.player;
         let (dx, dy) = (p.x - b.x, p.y - b.y);
         let d = dx.hypot(dy).max(0.01);
-        let want = if b.warning && !b.outer { b.radius + 1.2 } else { 1.6 };
+        // Out from under a blow, out of the way of a ram, and otherwise as near as a blade needs.
+        let ram = b.warning && b.crown.by == crate::minds::Move::Ram || b.crown.running();
+        let want = if b.warning && !b.outer && !ram { b.radius + 1.2 } else { 1.6 };
         let mut a = dy.atan2(dx);
         if let Some(ar) = &w.arena { let (gx, gy) = self.gap(w, ar); a = (gy - b.y).atan2(gx - b.x); }
-        let (tx, ty) = (b.x + a.cos() * want, b.y + a.sin() * want);
+        if ram { let side = crate::sim::angle_gap(a, b.crown.to - 0.5) < crate::sim::angle_gap(a, b.crown.to + 0.5); a = b.crown.to + if side { -1.7 } else { 1.7 }; }
+        // The nearest place to there that is not burning, not under a pillar on its way down, and not inside anything.
+        let spot = |a: f32| (b.x + a.cos() * want, b.y + a.sin() * want);
+        let safe = |p: (f32, f32)| [(0., 0.), (0.2, 0.), (-0.2, 0.), (0., 0.2), (0., -0.2)].iter().all(|o| !w.burns(p.0 + o.0, p.1 + o.1)) && !crate::nav::bumps(&w.floor, p.0, p.1, PLAYER_R, &w.sim.walk) && w.building.falls.iter().all(|f| (f.x - p.0).hypot(f.y - p.1) > crate::tuning::frame::BAY_R + 0.55);
+        a = (0..24).map(|k| a + (k + 1) as f32 / 2. * 0.13 * if k % 2 == 0 { 0.8 } else { -1. }).find(|a| safe(spot(*a))).unwrap_or(a);
+        let (tx, ty) = spot(a);
         let (mx, my) = (tx - p.x, ty - p.y);
         let n = mx.hypot(my).max(0.01);
         if n > 0.15 { (i.mx, i.my) = (mx / n, my / n); }
@@ -253,7 +286,7 @@ impl Bot {
         i.aim = Some((-dy).atan2(-dx));
         let edge = p.weapon.info().balls == 0;
         if !edge && p.charges == 0 { i.next = true; }
-        i.attack = d - 0.9 < p.weapon.info().reach && w.time >= p.ready_at && (edge || !b.warning && b.beat > 0);
+        i.attack = d - 0.9 < p.weapon.info().reach && w.time >= p.ready_at && (edge || !b.warning);
         i
     }
 }

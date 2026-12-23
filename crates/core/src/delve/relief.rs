@@ -2,12 +2,15 @@
 //! For the eye only. Doorways are always level with one another; everything between them may step a quarter at a time.
 
 use super::layout::Plot;
-use crate::map::{Biome, DOOR_H, Floor, RoomKind, STEP, Tile, ThingKind};
+use crate::map::{Biome, DOOR_H, DoorKind, Floor, RoomKind, STEP, Tile, ThingKind};
 use crate::rng::Rng;
 use RoomKind::*;
 use ThingKind::*;
 
 const PASSAGE: f32 = DOOR_H;
+/// An open way through a thick wall, and the lower edge of it on either side.
+const GATE: f32 = 3.4;
+const ARCH: f32 = 2.9;
 /// The least a room may be, and what is kept over a head wherever the floor climbs.
 const LOW: f32 = 3.;
 const HEAD: f32 = 2.75;
@@ -60,12 +63,15 @@ pub fn sculpt(p: &mut Plot, rng: &mut Rng) {
         // Rings about whatever the room is for.
         let ring = |i: usize| heart.map_or(99, |c| (i as i32 % f.w - c.0).abs().max((i as i32 / f.w - c.1).abs()));
         let lie = if hall { *rng.pick(&[Lie::Well, Lie::Well, Lie::Well, Lie::Mound]) } else { *rng.pick(&[Lie::Level, Lie::Well, Lie::Mound, Lie::Stage, Lie::Stage, Lie::Drop]) };
+        let lie = if f.made_of(r).is_some_and(|m| m.sinks()) { Lie::Well } else { lie };
+        // One that goes round something is too narrow for a well with a brim that wide, and what is let into it needs one.
+        let brim = if f.made_of(r).is_some_and(|m| m.sinks()) && all.iter().all(|&i| rim[i] < 3) { 1 } else { 2 };
         for &i in &all {
             let (rim, deep) = (rim[i], deep[i]);
             q[i] = match kind {
                 Normal | Treasure => match lie {
                     Lie::Level => 0,
-                    Lie::Well => -(rim - 2).clamp(0, if hall { 3 } else { 2 }), Lie::Mound => (rim - 2).clamp(0, 2),
+                    Lie::Well => -(rim - brim).clamp(0, if hall { 3 } else { 2 }), Lie::Mound => (rim - 2).clamp(0, 2),
                     Lie::Stage => (deep - far * 3 / 5).clamp(0, 2), Lie::Drop => -(deep - far * 3 / 5).clamp(0, 2),
                 },
                 Shrine | Exit => (4 - ring(i)).clamp(0, 2),
@@ -77,7 +83,7 @@ pub fn sculpt(p: &mut Plot, rng: &mut Rng) {
             };
         }
 
-        let top = match kind { Shrine | Exit => 4.25, Arena => 4.5, Vault | Secret | Trap | Shop => LOW, _ => match all.len() { 0..=80 => 3.25, 81..=130 => 3.5, 131..=HALL => 4., _ => 4.5 } };
+        let top = match kind { Shrine | Exit => 4.25, Arena => 4.5, Vault | Secret | Trap | Shop => LOW, _ => match all.len() { 0..=80 => 3.25, 81..=130 => 3.5, 131..=HALL => 4., 321.. => 5.5, _ => 4.5 } };
         let (flat, phase) = (rng.chance(0.25), rng.int(0, 3));
         let salt = rng.next();
         for &i in &all {
@@ -98,12 +104,12 @@ pub fn sculpt(p: &mut Plot, rng: &mut Rng) {
 
     // A long passage goes down and up again, or over; its roof goes with it, and lifts once in the middle.
     for way in &p.ways {
-        let (swing, bay) = if way.hidden || way.core < 28 { (0, false) } else { (*rng.pick(&[-1, -1, 0, 1]), rng.chance(0.6)) };
+        let (swing, bay) = if way.hidden || way.gate || way.core < 28 { (0, false) } else { (*rng.pick(&[-1, -1, 0, 1]), rng.chance(0.6)) };
         let far = way.tiles.iter().map(|&(x, y)| along[(y * f.w + x) as usize]).max().unwrap_or(1);
         for &(x, y) in &way.tiles {
             let i = (y * f.w + x) as usize;
             q[i] = swing * (along[i] - 3).clamp(0, 2);
-            f.ceil[i] = PASSAGE + if bay && along[i] > far - 3 && along[i] > 3 { 0.75 } else { 0. };
+            f.ceil[i] = if way.gate { GATE } else { PASSAGE } + if bay && along[i] > far - 3 && along[i] > 3 { 0.75 } else { 0. };
         }
     }
 
@@ -134,7 +140,7 @@ pub fn sculpt(p: &mut Plot, rng: &mut Rng) {
         }
     }
     for &i in &open { f.ground[i] = q[i] as f32 * STEP; }
-    for &i in &open { f.ceil[i] = if f.door_at[i] >= 0 { DOOR_H } else if f.room_at[i] >= 0 { f.ceil[i].max(f.ground[i] + HEAD) } else { f.ceil[i] + f.ground[i].max(0.) }; }
+    for &i in &open { f.ceil[i] = if f.door_at[i] >= 0 { if f.doors[f.door_at[i] as usize].kind == DoorKind::Arch { ARCH } else { DOOR_H } } else if f.room_at[i] >= 0 { f.ceil[i].max(f.ground[i] + HEAD) } else { f.ceil[i] + f.ground[i].max(0.) }; }
     clad(f);
 }
 

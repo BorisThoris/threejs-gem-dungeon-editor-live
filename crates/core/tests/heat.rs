@@ -17,7 +17,8 @@ fn pin(w: &mut World, s: f32) {
 }
 fn saw(w: &World, e: Ev) -> bool { w.events.iter().any(|x| x.kind == e) }
 fn deep(w: &World, s: Stuff) -> f32 { w.pools.cells.iter().filter(|c| c.stuff == s).map(|c| c.deep).sum() }
-fn iron(w: &World) -> u8 { w.mobs[0].body.skin.iter().filter(|s| s.held && s.stuff == Stuff::Iron).map(|s| s.heat).max().unwrap_or(0) }
+/// Nothing, once he has come apart.
+fn iron(w: &World) -> u8 { w.mobs.iter().take(1).flat_map(|m| &m.body.skin).filter(|s| s.held && s.stuff == Stuff::Iron).map(|s| s.heat).max().unwrap_or(0) }
 fn brittle(w: &World) -> usize { w.mobs[0].body.skin.iter().filter(|s| s.held && s.frail > 0).count() }
 /// A guard who cannot die of it, and has stood in a fire so long.
 fn roasted(secs: f32) -> World {
@@ -43,7 +44,7 @@ fn look_down(w: &mut World, x: f32, y: f32, pitch: f32) { (w.player.x, w.player.
 fn iron_in_a_fire_glows_and_cools_when_it_is_out() {
     let mut w = roasted(4.);
     let hot = iron(&w);
-    assert!(hot >= bank::SHINES && hot <= bank::ALIGHT, "{hot}");
+    assert!((bank::SHINES..=bank::ALIGHT).contains(&hot), "{hot}");
     w.fires.clear();
     w.mobs[0].body.skin.iter().for_each(|s| assert!(s.stuff != Stuff::Iron || s.heat <= bank::ALIGHT));
     (w.mobs[0].x, w.mobs[0].y) = (5.5, 7.5);
