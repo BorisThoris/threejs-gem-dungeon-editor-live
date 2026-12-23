@@ -6,6 +6,7 @@ use gem_art::Atlas;
 use gem_core::map::{DoorKind, MobKind, RoomKind, ThingKind};
 use gem_core::inspect::{Lens, What};
 use gem_core::*;
+use gem_matter::Zone;
 
 pub struct Scene { pub name: &'static str, pub world: Option<World>, pub paused: bool, pub device: Device, pub records: Records, pub settings: Settings, pub resume: bool,
     /// Pressed one a frame, with a pause between, before the picture is taken.
@@ -53,7 +54,9 @@ pub fn right() -> Press { at(|p| p.right = true) }
 pub fn ok() -> Press { at(|p| p.accept = true) }
 
 fn some_records() -> Records {
-    Records { runs: 23, escapes: 4, best_haul: 17, deepest: 4, fastest: 1284., gems_ever: 188, escaped_as: vec![Delver::Vagrant, Delver::Courier, Delver::Pilgrim], deeds: vec![Deed::Escape, Deed::Haul, Deed::NotToday, Deed::ThroughWall], last_delver: Some(Delver::Robber) }
+    Records { runs: 23, escapes: 4, best_haul: 17, deepest: 4, fastest: 1284., gems_ever: 188, escaped_as: vec![Delver::Vagrant, Delver::Courier, Delver::Pilgrim], deeds: vec![Deed::Escape, Deed::Haul, Deed::NotToday, Deed::ThroughWall], last_delver: Some(Delver::Robber),
+        // A little of everything there is to find out, as an old hand's own save has it.
+        learnt: Records::from_text("rec1 stuffs=bone,iron,cloth,flesh,ember,ether,ash,water,lamp_oil,tallow,slag,bile met=water+ember,lamp_oil+ember,slag+water told=pieces").learnt }
 }
 /// Someone halfway down floor two with a bit of everything.
 pub fn run(seed: u32, who: Delver) -> World {
@@ -105,10 +108,13 @@ pub fn scenes() -> Vec<Scene> {
         Scene { device: Device::Pad, ..s("choose_pilgrim", None, false, vec![down(), ok(), right(), right(), right()]) },
         s("seed", None, false, vec![down(), ok(), up(), ok(), at(|p| p.digit = Some(4)), at(|p| p.digit = Some(0)), at(|p| p.digit = Some(4)), down()]),
         s("deeds", None, false, vec![down(), down(), ok(), down()]),
+        s("handbook", None, false, vec![down(), down(), down(), ok(), down()]),
+        s("handbook_new", Some(base()), true, vec![down(), down(), down(), ok(), down(), down(), down(), down(), down(), down(), down()]),
         s("records", None, false, vec![up(), up(), up(), ok()]),
         s("options", None, false, vec![up(), up(), ok(), down()]),
         s("options_keys", None, false, { let mut k = vec![up(), up(), ok()]; k.extend(vec![down(); 17]); k.push(ok()); k }),
     ];
+    v.iter_mut().filter(|s| s.name == "handbook_new").for_each(|s| s.records.learnt = Default::default());
     let mut w = base();
     w.notice = "Inside: a cursed cloudy potion, and a coil of black wire.".into();
     w.notice_at = w.time - 1.;
@@ -160,6 +166,19 @@ pub fn scenes() -> Vec<Scene> {
         let e = Event { kind, x: w.player.x + 3., y: w.player.y + 1., n: 0., ..Default::default() };
         v.push(Scene { events: vec![e], late: Some(3), ..s(name, Some(w), false, vec![]) });
     }
+    // A blow that armour stopped, a limb that hangs loose and one that is gone, and something said about it.
+    for (name, zones) in [("mark_armour", &[][..]), ("mark_loose", &[Zone::LegL]), ("mark_gone", &[Zone::LegL, Zone::LegR])] {
+        let mut w = World::lab(5);
+        (w.phase, w.player.x, w.player.y) = (Phase::Play, 9.5, 6.5);
+        w.mobs[0].strip(zones);
+        let e = Event { kind: Ev::Clang, x: 9.5, y: 5., n: 0.9, mob: Some(MobKind::Bonehand), ..Default::default() };
+        let mut c = Scene { events: if zones.is_empty() { vec![e] } else { vec![] }, late: Some(3), ..s(name, Some(w), false, vec![]) };
+        c.settings.captions = true;
+        v.push(c);
+    }
+    let mut w = World::lab(5);
+    w.phase = Phase::Play;
+    v.push(Scene { device: Device::Touch, events: vec![Event { kind: Ev::Arc, x: w.player.x, y: w.player.y, n: 20., ..Default::default() }], ..s("hint_long", Some(w), false, vec![]) });
     // The substance: lying in its vessel, dragged out of it, a life breaking and a life built.
     let mut w = base();
     (w.player.ether, w.player.charges, w.player.weapon) = (62., 0, Weapon::Pistol);
@@ -230,6 +249,7 @@ pub fn scenes() -> Vec<Scene> {
     // It sleeps sitting, so the eyes go down it until they meet it.
     let look = (0..12).find_map(|k| w.look_from(k as f32 * -0.08).filter(|l| matches!(l.what, What::Mob(_))));
     v.push(Scene { panel: Some(Panel { look, inside: None, lens: Lens::Off, work: 0.42, bench: Some(Bench { held: false, slow: 1, pour: "lamp oil" }) }), ..s("inspect_lab", Some(w), false, vec![]) });
+    v.push(Scene { device: Device::Touch, panel: Some(Panel { look: None, inside: None, lens: Lens::Stuff, work: 0.42, bench: Some(Bench { held: true, slow: 4, pour: "lamp oil" }) }), ..s("inspect_touch", Some(World::lab(5)), false, vec![]) });
     let mut w = base();
     let t = w.time;
     (w.player.swift_until, w.player.mire_until, w.player.gloom_until) = (t + 9., t + 5., t + 20.);
@@ -254,7 +274,7 @@ pub fn play(ui: &mut Ui, sc: &mut Scene, w: f32, h: f32, out: &mut UiFrame, mut 
     let mut frame = |ui: &mut Ui, world: &Option<World>, events: &[Event], press: Press, t: f32, out: &mut UiFrame| {
         let to = |x: f32, y: f32, z: f32| { let p = world.as_ref().map_or((0., 0.), |w| (w.player.x, w.player.y)); (w / 2. + (x - p.0) * 20., h / 2. + (y - p.1) * 15. - z * 15.) };
         if let Some(world) = world { ui.events(world, events); }
-        let ctx = Ctx { w, h, time: t, dt: 1. / 30., press, device: sc.device, world: world.as_ref(), paused: sc.paused, view: View { yaw: world.as_ref().map_or(0., |w| w.player.face), pitch: 0. }, records: &sc.records, can_resume: sc.resume, version: "2.0.0", key_name: &key_name, to_screen: &to, can_exit: true, panel: sc.panel.as_ref() };
+        let ctx = Ctx { w, h, time: t, dt: 1. / 30., press, device: sc.device, world: world.as_ref(), paused: sc.paused, view: View { yaw: world.as_ref().map_or(0., |w| w.player.face), pitch: 0. }, records: &sc.records, can_resume: sc.resume, version: "2.0.0", key_name: &key_name, to_screen: &to, can_exit: true, panel: sc.panel.as_ref(), tools: sc.panel.is_some() };
         acts.extend(ui.frame(&ctx, &mut settings, out));
     };
     let mut t = 1.;

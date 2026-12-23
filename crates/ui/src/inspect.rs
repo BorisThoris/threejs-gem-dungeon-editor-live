@@ -40,12 +40,43 @@ pub const WIDE: f32 = 144.;
 const ZONES: [&str; 9] = ["head", "heart", "trunk", "left arm", "right arm", "left leg", "right leg", "in hand", "loose on it"];
 const LENSES: [&str; 6] = ["off", "stuff", "part", "heat", "bonds", "worn"];
 
+/// A button for a finger, and how many of them stand side by side.
+const BUTTON: (f32, f32) = (33., 18.);
+const ACROSS: usize = 4;
+
+/// A low screen has the lantern close under the panel, and fingers need the room: there the counts of the world only show
+/// while there is nothing else to look at.
+fn short(ctx: &Ctx, touch: bool) -> bool { touch || ctx.h < 300. }
+/// What fingers can press, in the order it stands there.
+fn tools(p: &Panel) -> &'static [Tool] { if p.bench.is_some() { &Tool::ALL } else { &Tool::ALL[..2] } }
+
 /// Where it goes: down the left side under `y`, or, on a tall screen, in the corner over the strip.
 pub(crate) fn place(ctx: &Ctx, p: &Panel, y: f32, touch: bool) -> R {
-    let keys = if touch { 0. } else if p.bench.is_some() { 6. } else { 1. };
-    let h = 9. * ROW + 15. + if keys > 0. { keys * ROW + 5. } else { 0. };
+    let foot = if touch { tools(p).len().div_ceil(ACROSS) as f32 * BUTTON.1 } else if p.bench.is_some() { 6. * ROW } else { ROW };
+    let h = 7. * ROW + 15. + foot + if short(ctx, touch) { 0. } else { 2. * ROW + 5. };
     let y = if ctx.w < 460. { ctx.h - strip(ctx.w) - h - if touch { 88. } else { 4. } } else { y };
     r(6., y, WIDE, h)
+}
+/// Where each button is. The last, what would be poured, has a name to show and takes the room that is left.
+pub(crate) fn buttons(ctx: &Ctx, p: &Panel, y: f32) -> impl Iterator<Item = (Tool, R)> {
+    let b = place(ctx, p, y, true);
+    let all = tools(p);
+    let top = b.bottom() - 5. - all.len().div_ceil(ACROSS) as f32 * BUTTON.1;
+    // The one with the long name goes to the end, where there is a place over.
+    let order = all.iter().filter(|t| **t != Tool::Stuff).chain(all.iter().filter(|t| **t == Tool::Stuff));
+    order.enumerate().map(move |(i, t)| {
+        let (x, y) = (b.x + 6. + (i % ACROSS) as f32 * BUTTON.0, top + (i / ACROSS) as f32 * BUTTON.1);
+        (*t, r(x, y, if *t == Tool::Stuff { b.right() - 6. - x } else { BUTTON.0 }, BUTTON.1))
+    })
+}
+/// The way in for a finger, while it is shut.
+pub(crate) fn way_in(y: f32) -> R { r(6., y, BUTTON.0 + 6., BUTTON.1 + 2.) }
+pub(crate) fn draw_way_in(pen: &mut Pen, y: f32) { face(pen, way_in(y), "look", false); }
+fn face(pen: &mut Pen, at: R, name: &str, on: bool) {
+    let b = r(at.x, at.y, at.w - 1., at.h - 1.);
+    pen.nine(if on { Nine::ButtonOn } else { Nine::Button }, b, WHITE);
+    if pen.contrast { pen.rect(b.inset(2.), INK); }
+    pen.line(b, Al::Mid, name, if on { PALE } else { TEXT }, On::Shade);
 }
 
 pub(crate) fn draw(ctx: &Ctx, w: &World, pen: &mut Pen, p: &Panel, y: f32, touch: bool) {
@@ -56,17 +87,33 @@ pub(crate) fn draw(ctx: &Ctx, w: &World, pen: &mut Pen, p: &Panel, y: f32, touch
     let mut look = room.top(7. * ROW);
     match &p.look { Some(l) => seen(pen, &mut look, l, p.inside), None => { pen.line(look.top(ROW), Al::Left, "Nothing in reach", DIM, On::Shade); } }
 
-    seam(pen, &mut room);
-    pair(pen, room.top(ROW), &format!("grains {}", w.grains.len()), &format!("pools {}", w.pools.cells.len()), DIM);
-    pair(pen, room.top(ROW), &format!("fires {}, lost {}", w.fires.len(), w.lost.len()), &format!("{:.2} ms", p.work.min(999.)), DIM);
-    if touch { return; }
+    let counts = |pen: &mut Pen, room: &mut R| {
+        seam(pen, room);
+        pair(pen, room.top(ROW), &format!("grains {}", w.grains.len()), &format!("pools {}", w.pools.cells.len()), DIM);
+        pair(pen, room.top(ROW), &format!("fires {}, lost {}", w.fires.len(), w.lost.len()), &format!("{:.2} ms", p.work.min(999.)), DIM);
+    };
+    if !short(ctx, touch) { counts(pen, &mut room); } else if p.look.is_none() { counts(pen, &mut look); }
+    let slow = |k: &Bench| if k.slow > 1 { format!("speed 1/{}", k.slow) } else { "full speed".into() };
+    if touch {
+        for (t, at) in buttons(ctx, p, y) {
+            let k = p.bench.as_ref();
+            let name = match t {
+                Tool::Panel => "shut".into(), Tool::Lens => if p.lens == Lens::Off { "lens".into() } else { LENSES[p.lens as usize].to_string() },
+                Tool::Hold => if k.is_some_and(|k| k.held) { "go on".into() } else { "hold".into() }, Tool::Step => "step".into(), Tool::Over => "over".into(),
+                Tool::Slow => match k { Some(k) if k.slow > 1 => format!("1/{}", k.slow), _ => "slow".into() },
+                Tool::Guard => "guard".into(), Tool::Clad => "clad".into(), Tool::Pour => "pour".into(), Tool::Light => "light".into(), Tool::Stuff => k.map_or("", |k| k.pour).into(),
+            };
+            face(pen, at, &name, match t { Tool::Lens => p.lens != Lens::Off, Tool::Hold => k.is_some_and(|k| k.held), Tool::Slow => k.is_some_and(|k| k.slow > 1), _ => false });
+        }
+        return;
+    }
 
     seam(pen, &mut room);
     let mut keys = |a: Tool, does: &str, c: Tool, too: &str| { let mut at = room.top(ROW); let l = at.left(66.); key(pen, l, a, does); key(pen, at, c, too); };
     keys(Tool::Panel, "shut", Tool::Lens, &format!("lens {}", LENSES[p.lens as usize]));
     let Some(k) = &p.bench else { return };
     keys(Tool::Hold, if k.held { "go on" } else { "hold" }, Tool::Step, "one step");
-    keys(Tool::Over, "start over", Tool::Slow, &if k.slow > 1 { format!("speed 1/{}", k.slow) } else { "full speed".into() });
+    keys(Tool::Over, "start over", Tool::Slow, &slow(k));
     keys(Tool::Guard, "guard", Tool::Clad, "clad");
     keys(Tool::Pour, "pour", Tool::Stuff, k.pour);
     key(pen, room.top(ROW), Tool::Light, "light");

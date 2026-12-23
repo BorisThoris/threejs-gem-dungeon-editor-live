@@ -617,6 +617,7 @@ version = "2.0.0"
 dependencies = [
  "gem_art",
  "gem_core",
+ "gem_matter",
  "png",
 ]
 

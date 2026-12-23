@@ -6,6 +6,7 @@ publish.workspace = true
 
 [dependencies]
 gem_core = { workspace = true }
+gem_matter = { workspace = true }
 gem_art = { workspace = true }
 
 [dev-dependencies]

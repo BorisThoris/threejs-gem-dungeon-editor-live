@@ -43,9 +43,9 @@ impl Ui {
     pub(crate) fn pause(&mut self, ctx: &Ctx, pen: &mut Pen, acts: &mut Vec<Action>) {
         let Some(w) = ctx.world else { return };
         self.scrim(ctx, pen, 0.62);
-        const ALL: [&str; 5] = ["Resume", "Satchel", "Map", "Options", "Abandon the run"];
-        let step = ((ctx.h - 150.) / 5.).clamp(18., 22.).floor();
-        let mut room = self.window(ctx, pen, 220., 5. * step + 88., "Paused");
+        const ALL: [&str; 6] = ["Resume", "Satchel", "Map", "Handbook", "Options", "Abandon the run"];
+        let step = ((ctx.h - 125.) / ALL.len() as f32).clamp(18., 22.).floor();
+        let mut room = self.window(ctx, pen, 220., ALL.len() as f32 * step + 66., "Paused");
         let place = gem_core::FLOOR_LINES[(w.depth as usize).clamp(1, 4) - 1].0;
         pen.line(room.top(11.), Al::Mid, place, TEXT, On::Shade);
         pen.line(room.top(14.), Al::Mid, &format!("{}, seed {}", clock(w.stats.seconds), w.seed), DIM, On::Shade);
@@ -53,7 +53,7 @@ impl Ui {
         for (i, name) in ALL.iter().enumerate() {
             let at = room.top(step).pad(14., 0.);
             if !self.button(pen, i as Id, r(at.x, at.y, at.w, step - 3.), name, true) { continue; }
-            match i { 0 => acts.push(Action::Pause(false)), 1 => self.open(Screen::Satchel), 2 => self.open(Screen::Chart), 3 => self.open(Screen::Options), _ => self.open(Screen::Abandon) }
+            match i { 0 => acts.push(Action::Pause(false)), 1 => self.open(Screen::Satchel), 2 => self.open(Screen::Chart), 3 => self.open(Screen::Handbook), 4 => self.open(Screen::Options), _ => self.open(Screen::Abandon) }
         }
         self.end_window(pen);
         if self.footer(ctx, pen, "Choose", "Resume") || (ctx.press.pause && self.t > ctx.dt) { self.nav.sounds.push(2); acts.push(Action::Pause(false)); }

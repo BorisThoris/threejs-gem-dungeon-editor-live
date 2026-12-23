@@ -1,0 +1,210 @@
+//! Lines said once, the first time each becomes worth knowing. What has been said is kept with the machine's records, so
+//! nobody is told a thing twice. What the bank decides is worded from the bank.
+
+use crate::draw::{ease, smooth};
+use crate::handbook::{fact, name};
+use gem_core::ether::Mind;
+use gem_core::learn::Learnt;
+use gem_core::{Ev, Event, World};
+use gem_matter::{Stuff, bank::{self, MEETINGS}};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Lesson { Pieces, Lying, Light, Husk, /// Something was stopped by what a creature wears.
+    Armour, /// What it held was struck out of its hand.
+    Dropped, Legs, Eyes, Leaks, Charge, Slick, /// Two stuffs met: a row of `MEETINGS`.
+    Met(usize) }
+
+/// Seconds a line stands; the rest between two of them; and how long one may wait for its turn before the moment is gone.
+/// One that has waited too long is not used up: it comes round again the next time it matters.
+const STANDS: f32 = 5.;
+const RESTS: f32 = 6.;
+const KEEPS: f32 = 25.;
+/// How near a thing has to happen to be worth a word, in tiles.
+const NEAR: f32 = 9.;
+/// The first four were always for people who have not been down often.
+const NEW_HERE: u32 = 6;
+
+fn those(is: fn(Stuff) -> bool) -> String {
+    let all: Vec<&str> = Stuff::ALL.into_iter().filter(|s| is(*s) && s.row().flow.is_some()).map(name).collect();
+    let s = match all.split_last() { Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")), Some((last, _)) => last.to_string(), None => String::new() };
+    crate::satchel::heading(&s)
+}
+impl Lesson {
+    /// Its name in the records. Never change one: it would be said again.
+    pub fn id(self) -> String {
+        use Lesson::*;
+        match self {
+            Pieces => "pieces", Lying => "lying", Light => "light", Husk => "husk", Armour => "armour", Dropped => "dropped", Legs => "legs", Eyes => "eyes", Leaks => "leaks", Charge => "charge", Slick => "slick",
+            Met(i) => { let (a, b, _) = MEETINGS[i]; return format!("{}+{}", a.row().name, b.row().name).replace(' ', "_"); }
+        }.into()
+    }
+    pub fn line(self) -> String {
+        use Lesson::*;
+        match self {
+            Pieces => "Pieces of the dead come to you, if you look at them.", Lying => "Leave them lying and they find each other.", Light => "Light holds them still.", Husk => "Fire keeps them down.",
+            Armour => "Armour can be cut off. Strike where you struck before.", Dropped => "Struck out of its hand, it is only a thing on the floor. Until it comes back for it.",
+            Legs => "Aim low, and it has to do without its legs.", Eyes => "Aim high, and it has nothing left to see you with.", Leaks => "What a barrel holds runs out where it is holed.",
+            Charge => return format!("{} carry an ether shot to whoever stands there. You as well.", those(bank::carries)),
+            Slick => return format!("{} are slick underfoot, theirs and yours.", those(bank::slick)),
+            Met(i) => return fact(i),
+        }.into()
+    }
+}
+
+#[derive(Default)]
+pub struct Hints { said: Vec<Lesson>, due: Vec<(Lesson, f32)>, up: Option<(String, f32)>, rest: f32 }
+impl Hints {
+    pub fn raise(&mut self, l: Lesson) { if !self.said.contains(&l) { self.said.push(l); self.due.push((l, 0.)); } }
+    pub fn events(&mut self, w: &World, events: &[Event]) {
+        for e in events {
+            if (e.x - w.player.x).hypot(e.y - w.player.y) > NEAR && !matches!(e.kind, Ev::Shed | Ev::HuskRise) { continue; }
+            match e.kind {
+                Ev::Shed => self.raise(Lesson::Pieces), Ev::HuskRise => self.raise(Lesson::Husk),
+                Ev::Clang if e.mob.is_some() => self.raise(Lesson::Armour), Ev::Disarm => self.raise(Lesson::Dropped), Ev::Arc => self.raise(Lesson::Charge),
+                Ev::Pour => self.raise(Lesson::Leaks), _ => {}
+            }
+        }
+    }
+    /// What to say now, if anything, and how strongly; and the name of a line that has just begun, to be remembered.
+    pub fn say(&mut self, w: &World, known: &Learnt, runs: u32, quiet: bool, dt: f32) -> (Option<(&str, f32)>, Option<String>) {
+        // There can be thousands; a few of them are enough to go by.
+        if !(self.said.contains(&Lesson::Lying) && self.said.contains(&Lesson::Light)) { for g in w.grains.iter().step_by(15) { match g.mind { Mind::Lie if g.t > 3. && g.worth > 0. => self.raise(Lesson::Lying), Mind::Creep => self.raise(Lesson::Light), _ => {} } } }
+        for i in 0..MEETINGS.len() { if w.met >> i & 1 == 1 { self.raise(Lesson::Met(i)); } }
+        let p = &w.player;
+        if (p.x - p.px).hypot(p.y - p.py) > 0.005 && w.pools.at(p.x, p.y).is_some_and(|(s, _)| bank::slick(s)) { self.raise(Lesson::Slick); }
+        self.due.retain(|(l, _)| !known.told(&l.id()) && (runs < NEW_HERE || !matches!(l, Lesson::Pieces | Lesson::Lying | Lesson::Light | Lesson::Husk)));
+        let said = &mut self.said;
+        self.due.retain_mut(|(l, t)| { *t += dt; if *t > KEEPS { said.retain(|s| s != l); } *t <= KEEPS });
+
+        if self.up.as_ref().is_some_and(|u| u.1 + dt >= STANDS) { self.up = None; self.rest = RESTS; }
+        let mut new = None;
+        match &mut self.up {
+            Some(u) => u.1 += dt,
+            None => {
+                self.rest -= dt;
+                if quiet && self.rest <= 0. && !self.due.is_empty() { let l = self.due.remove(0).0; new = Some(l.id()); self.up = Some((l.line(), 0.)); }
+            }
+        }
+        (self.up.as_ref().map(|(s, t)| (s.as_str(), ease(*t / 0.3) * (1. - smooth((*t - STANDS + 0.7) / 0.7)))), new)
+    }
+    #[cfg(test)]
+    pub fn waiting(&self) -> Vec<Lesson> { self.due.iter().map(|d| d.0).collect() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gem_core::map::MobKind;
+    use gem_core::{Delver, Input, Mode, Phase, Weapon, lab, nav};
+    use std::f32::consts::PI;
+
+    fn lab() -> World { let mut w = World::lab(5); w.mobs.clear(); w }
+    fn all() -> Vec<Lesson> { use Lesson::*; [Pieces, Lying, Light, Husk, Armour, Dropped, Legs, Eyes, Leaks, Charge, Slick].into_iter().chain((0..MEETINGS.len()).map(Met)).collect() }
+
+    #[test]
+    fn every_line_has_a_name_that_a_save_can_hold() {
+        let ids: Vec<String> = all().into_iter().map(Lesson::id).collect();
+        for (i, a) in ids.iter().enumerate() { assert!(a.chars().all(|c| c.is_ascii_lowercase() || "_+".contains(c)), "{a}"); assert!(!ids[..i].contains(a), "{a} twice"); }
+        for l in all() { assert!(l.line().ends_with('.') && l.line().starts_with(char::is_uppercase), "{}", l.line()); }
+    }
+
+    /// Everything at once is still one line at a time, with a rest between, and none of it ever again.
+    #[test]
+    fn one_at_a_time_and_once_for_good() {
+        let (w, mut h, mut known) = (lab(), Hints::default(), Learnt::default());
+        for l in all() { h.raise(l); }
+        let (mut last, mut shown) = (None, 0);
+        for i in 0..60 * 24 {
+            let (up, new) = h.say(&w, &known, 0, true, 1. / 60.);
+            if let Some(id) = new { if let Some(t) = last { assert!(i - t > 60 * 10, "{id} after {}", i - t); } last = Some(i); shown += 1; known.told.push(id); }
+            assert!(up.is_none() || last.is_some());
+        }
+        assert_eq!(shown, 3);
+        // Another session, with the same records.
+        let mut h = Hints::default();
+        for _ in 0..4 { for l in all() { h.raise(l); } for _ in 0..60 * 30 { if let (_, Some(id)) = h.say(&w, &known, 0, true, 1. / 60.) { assert!(!known.told(&id), "{id} again"); known.told.push(id); } } }
+        assert!(known.told.len() > 6);
+    }
+
+    /// Kept from speaking too long, a line is dropped, but not used up.
+    #[test]
+    fn a_line_that_missed_its_moment_waits_for_the_next() {
+        let (w, mut h, known) = (lab(), Hints::default(), Learnt::default());
+        h.raise(Lesson::Armour);
+        for _ in 0..60 * 26 { assert_eq!(h.say(&w, &known, 9, false, 1. / 60.), (None, None)); }
+        assert_eq!(h.waiting(), []);
+        h.raise(Lesson::Armour);
+        assert_eq!(h.say(&w, &known, 9, true, 1. / 60.).1, Some("armour".into()));
+    }
+
+    /// The real thing: a ball into armour, a ball into a barrel, a foot in what came out.
+    #[test]
+    fn what_happens_raises_what_is_said_about_it() {
+        let raised = |w: &mut World, steps: u32, input: Input| {
+            let (mut h, known) = (Hints::default(), Learnt::default());
+            for i in 0..steps { w.player.lives = 9; w.step(&Input { attack: input.attack && i == 0, ..input }); h.events(w, &w.events); w.events.clear(); h.say(w, &known, 9, false, 1. / 60.); }
+            h.said
+        };
+        let mut w = lab();
+        w.lab_guard(9.5, 6.5, true);
+        w.mobs[0].set(Mode::Stagger);
+        w.equip(Weapon::Sword);
+        (w.player.x, w.player.y, w.player.ready_at) = (9.5, 7.8, 0.);
+        let up = Some(-std::f32::consts::FRAC_PI_2);
+        assert!(raised(&mut w, 60, Input { attack: true, aim: up, ..Default::default() }).contains(&Lesson::Armour));
+
+        let mut w = lab();
+        w.equip(Weapon::Pistol);
+        (w.player.x, w.player.y, w.player.ready_at) = (lab::OIL.0, 7.5, 0.);
+        let got = raised(&mut w, 60, Input { attack: true, aim: up, pitch: -0.2, ..Default::default() });
+        assert!(got.contains(&Lesson::Leaks), "{got:?}");
+
+        let mut w = lab();
+        w.lab_pour(Stuff::Oil, 9.5, 8.5);
+        (w.player.x, w.player.y) = (9.5, 9.0);
+        let got = raised(&mut w, 30, Input { my: -1., aim: up, ..Default::default() });
+        assert!(got.contains(&Lesson::Slick), "{got:?}");
+    }
+
+    /// The bank says which stuffs these are; if it changes its mind, so do they.
+    #[test]
+    fn what_is_said_of_stuffs_names_the_ones_the_bank_means() {
+        for s in Stuff::ALL.into_iter().filter(|s| s.row().flow.is_some()) {
+            let has = |l: Lesson| l.line().to_lowercase().contains(name(s));
+            assert_eq!((has(Lesson::Charge), has(Lesson::Slick)), (bank::carries(s), bank::slick(s)), "{s:?}");
+        }
+    }
+
+    /// A real shot at a real Bonehand, and then what is left is left alone.
+    #[test]
+    fn what_lies_about_is_remarked_on_and_then_what_creeps() {
+        let (mut w, a) = (0..300).find_map(|seed| {
+            let mut w = World::new(seed, Delver::ALL[0]);
+            w.floor.things.clear();
+            let (x, y) = (w.player.x, w.player.y);
+            let a = (0..4).map(|k| k as f32 * PI / 2.).find(|a| [-0.45, 0., 0.45].iter().all(|s| nav::ray(&w.floor, x - a.sin() * s, y + a.cos() * s, *a, 12.) > 5.5))?;
+            let m = w.mobs.iter().find(|m| m.kind == MobKind::Bonehand)?.clone();
+            w.mobs = vec![m];
+            Some((w, a))
+        }).expect("a floor that starts in the open");
+        let m = &mut w.mobs[0];
+        (m.x, m.y, m.hp) = (w.player.x + a.cos() * 4., w.player.y + a.sin() * 4., 1);
+        (m.px, m.py) = (m.x, m.y);
+        m.set(Mode::Idle);
+        w.player.weapons.push(Weapon::Pistol);
+        w.equip(Weapon::Pistol);
+        (w.player.face, w.player.ready_at) = (a, 0.);
+        (w.phase, w.phase_t) = (Phase::Play, 0.);
+        for i in 0..8 { w.step(&Input { attack: i == 0, aim: Some(a), ..Default::default() }); }
+        assert!(w.loose().0 > 50);
+        let (mut h, known) = (Hints::default(), Learnt::default());
+        // Turned away, so none of it comes.
+        let mut run = |h: &mut Hints, s: u32| for _ in 0..s * 60 { w.player.lives = 3; w.step(&Input { aim: Some(a + PI), ..Default::default() }); h.say(&w, &known, 0, false, 1. / 60.); };
+        run(&mut h, 2);
+        assert_eq!(h.waiting(), [], "it has only just fallen");
+        run(&mut h, 3);
+        assert_eq!(h.waiting(), [Lesson::Lying]);
+        run(&mut h, 8);
+        assert_eq!(h.waiting(), [Lesson::Lying, Lesson::Light]);
+    }
+}

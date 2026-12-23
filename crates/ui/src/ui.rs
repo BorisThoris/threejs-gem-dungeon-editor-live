@@ -3,8 +3,10 @@
 use crate::art::Art;
 use crate::chart::Chart;
 use crate::draw::*;
-use crate::hud::{Hints, Hud};
+use crate::hud::Hud;
 use crate::icons::Icon;
+use crate::lessons::Hints;
+use crate::marks::Marks;
 use crate::matter::Matter;
 use crate::menus::Choose;
 use crate::nav::{Hit, Id, Nav};
@@ -15,7 +17,7 @@ use crate::*;
 use gem_core::Phase;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Screen { Title, Choose, Deeds, Records, Options, Hud, Pause, Satchel, Naming, Chart, Abandon, Floor, Cross, End }
+pub enum Screen { Title, Choose, Deeds, Handbook, Records, Options, Hud, Pause, Satchel, Naming, Chart, Abandon, Floor, Cross, End }
 
 pub struct Ui {
     pub(crate) art: Art, pub(crate) nav: Nav,
@@ -29,7 +31,7 @@ pub struct Ui {
     pub(crate) toasts: Vec<(String, f32)>,
     /// 1 just after the dark between floors, easing to 0.
     pub(crate) black: f32,
-    pub(crate) hud: Hud, pub(crate) matter: Matter, pub(crate) hints: Hints, pub(crate) chart: Chart, pub(crate) choose: Choose, pub(crate) satchel: Satchel, pub(crate) touch: Overlay,
+    pub(crate) hud: Hud, pub(crate) matter: Matter, pub(crate) hints: Hints, pub(crate) marks: Marks, pub(crate) chart: Chart, pub(crate) choose: Choose, pub(crate) satchel: Satchel, pub(crate) touch: Overlay,
     /// Which binding is waiting for a key; and a line about the last one bound.
     pub(crate) listen: Option<usize>, pub(crate) swapped: String,
     /// The records as they stood while this run was being played, to tell what it changed.
@@ -48,7 +50,7 @@ impl Ui {
     pub fn new(atlas: &gem_art::Atlas) -> Ui {
         Ui {
             art: Art::new(atlas), nav: Nav::default(), base: Screen::Title, stack: vec![], direct: None, t: 0., scroll: 0., scroll_to: 0., toasts: vec![], black: 0.,
-            hud: Hud::default(), matter: Matter::default(), hints: Hints::default(), chart: Chart::default(), choose: Choose::default(), satchel: Satchel::default(), touch: Overlay::default(),
+            hud: Hud::default(), matter: Matter::default(), hints: Hints::default(), marks: Marks::default(), chart: Chart::default(), choose: Choose::default(), satchel: Satchel::default(), touch: Overlay::default(),
             listen: None, swapped: String::new(), before: Records::default(), sure: false, drag: None, chosen: None, calm: false, #[cfg(test)] log: Default::default(),
         }
     }
@@ -81,7 +83,7 @@ impl Ui {
     }
 
     /// Call once a frame, before `frame`, with the events the simulation has raised since last time.
-    pub fn events(&mut self, world: &World, events: &[gem_core::Event]) { self.hud.events(world, events); self.matter.events(events); self.hints.events(events); }
+    pub fn events(&mut self, world: &World, events: &[gem_core::Event]) { self.hud.events(world, events); self.matter.events(events); self.hints.events(world, events); self.marks.events(world, events); }
 
     /// Draws everything into `out` (cleared first) and says what the player asked for. `settings` is edited in place.
     pub fn frame(&mut self, ctx: &Ctx, settings: &mut Settings, out: &mut UiFrame) -> Vec<Action> {
@@ -103,6 +105,8 @@ impl Ui {
             if self.base == Screen::Floor && base == Screen::Hud { self.black = if self.calm { 1. } else { 0. }; }
             // A new floor or a new run is looked at afresh: what differs from last time did not just happen.
             if base == Screen::Hud && self.base != Screen::Pause { self.matter = Matter::default(); self.hud.met = false; }
+            // What was said is in the records; whatever was not may come up again.
+            if base == Screen::Title { self.hints = Hints::default(); }
             self.base = base;
             self.stack.clear();
             if base == Screen::Pause { if let Some(s) = self.direct { self.stack.push(s); } } else { self.direct = None; }
@@ -127,6 +131,7 @@ impl Ui {
             Screen::Title => self.title(ctx, &mut pen, &mut acts),
             Screen::Choose => self.choose(ctx, &mut pen, &mut acts),
             Screen::Deeds => self.deeds(ctx, &mut pen),
+            Screen::Handbook => self.handbook(ctx, &mut pen),
             Screen::Records => self.records(ctx, &mut pen, &mut acts),
             Screen::Options => self.options(ctx, settings, &mut pen, &mut acts),
             Screen::Pause => self.pause(ctx, &mut pen, &mut acts),
@@ -145,7 +150,7 @@ impl Ui {
         if let Some(at) = self.nav.pressed { self.chosen = Some(at); }
         out.focus = self.chosen.unwrap_or((ctx.w / 2., ctx.h / 2.));
         out.screen = match self.top() {
-            Screen::Title => crate::Screen::Title, Screen::Choose => crate::Screen::Choose, Screen::Deeds => crate::Screen::Deeds, Screen::Records => crate::Screen::Records, Screen::Options => crate::Screen::Options,
+            Screen::Title => crate::Screen::Title, Screen::Choose => crate::Screen::Choose, Screen::Deeds | Screen::Handbook => crate::Screen::Deeds, Screen::Records => crate::Screen::Records, Screen::Options => crate::Screen::Options,
             Screen::Hud => crate::Screen::Play, Screen::Satchel | Screen::Naming => crate::Screen::Satchel, Screen::Chart => crate::Screen::Map, Screen::Pause | Screen::Abandon => crate::Screen::Pause,
             Screen::Floor => crate::Screen::Floor, Screen::Cross => crate::Screen::Crossroads,
             Screen::End => if ctx.world.is_some_and(|w| w.phase == Phase::Won) { crate::Screen::Won } else { crate::Screen::Lost },

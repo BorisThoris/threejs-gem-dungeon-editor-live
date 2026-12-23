@@ -15,7 +15,7 @@ use std::f32::consts::{PI, TAU};
 pub fn bearing(ctx: &Ctx, w: &World, x: f32, y: f32) -> f32 { turn((y - w.player.y).atan2(x - w.player.x) - ctx.view.yaw) }
 fn turn(a: f32) -> f32 { (a + PI).rem_euclid(TAU) - PI }
 /// Part of a circle in whole pixels, `mid` clockwise from straight up.
-fn arc(pen: &mut Pen, (cx, cy): (f32, f32), radius: f32, mid: f32, half: f32, dot: f32, c: Color) {
+pub(crate) fn arc(pen: &mut Pen, (cx, cy): (f32, f32), radius: f32, mid: f32, half: f32, dot: f32, c: Color) {
     let n = (half * 2. * radius / dot).ceil().max(1.) as i32;
     let mut last = (f32::MAX, 0.);
     for i in 0..=n {
@@ -71,7 +71,7 @@ impl Ui {
             }
         }
         // The brackets step aside while a blow is being marked.
-        let landed = self.hud.kill < 0.3 || self.hud.hit < 0.18;
+        let landed = self.hud.kill < 0.3 || self.hud.hit < 0.18 || s.marks && self.marks.stopped();
         if !landed && w.prompt.as_ref().is_some_and(|p| p.ok) {
             for (sx, sy) in DIAGONALS {
                 let (x, y) = (if sx > 0. { cx + 10. } else { cx - 11. }, if sy > 0. { cy + 10. } else { cy - 11. });
@@ -81,8 +81,10 @@ impl Ui {
             }
         }
         let h = &self.hud;
+        if s.marks { self.marks.draw(pen, cx, cy); }
         let (age, reach, tc) = if h.kill < 0.3 { (h.kill / 0.3, 9, GOLD) } else { (h.hit / 0.18, 6, WHITE) };
-        if age < 1. {
+        // What armour stopped is told by the bars instead.
+        if age < 1. && (h.kill < 0.3 || !(s.marks && self.marks.stopped())) {
             for i in 4..4 + reach { for (sx, sy) in DIAGONALS {
                 let (x, y) = (if sx < 0. { cx - i as f32 - 1. } else { cx + i as f32 }, if sy < 0. { cy - i as f32 - 1. } else { cy + i as f32 });
                 pen.rect(r(x - 1., y, 3., 1.), fade(INK, 0.6 * (1. - age)));
