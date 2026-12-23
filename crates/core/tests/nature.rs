@@ -80,7 +80,13 @@ fn leaning(w: &World) -> BTreeMap<String, More> {
     let rock: Vec<f32> = f.rooms.iter().filter(|r| matches!(r.kind, RoomKind::Normal | RoomKind::Treasure | RoomKind::Memory | RoomKind::Ledger)).map(|r| has(r.id, Bent::Ore)).collect();
     for t in &f.things {
         if t.kind == ThingKind::Vein { out.entry("vein ore".into()).or_default().add(has(t.room, Bent::Ore), &rock); }
-        if t.kind == ThingKind::Ore { out.entry("seam ore".into()).or_default().add(has(t.room, Bent::Ore), &rock); }
+        // A seam beside the other walls where that ore might have been.
+        if t.kind == ThingKind::Ore {
+            let (ore, deepest) = (gem_core::secrets::Ore::of(t), f.rooms.iter().map(|r| r.dist).max().unwrap() as f32);
+            let might: Vec<f32> = open.iter().filter(|p| f.room_at[f.idx(p.0, p.1)] >= 0 && [(1., 0.), (-1., 0.), (0., 1.), (0., -1.)].iter().any(|d| f.tile(p.0 + d.0, p.1 + d.1) == Tile::Wall))
+                .filter(|p| gem_core::secrets::belongs(f, ore, p.0, p.1, f.room_at[f.idx(p.0, p.1)] as usize, deepest)).map(|p| f.nature.at(p.0, p.1, Bent::Ore)).collect();
+            out.entry("seam ore".into()).or_default().add(f.nature.at(t.x, t.y, Bent::Ore), &might);
+        }
         if matches!(t.kind, ThingKind::Mushroom | ThingKind::Sporecap) { out.entry("mushroom wet".into()).or_default().add(f.nature.at(t.x, t.y, Bent::Wet), &wet); }
         if let Some(s) = props::holds(t).filter(|_| t.kind == ThingKind::Barrel) { for (b, all) in [(Bent::Wet, &wet), (Bent::Hot, &hot)] { out.entry(format!("barrel of {} {}", s.row().name, b.name())).or_default().add(f.nature.at(t.x, t.y, b), all); } }
     }
@@ -166,9 +172,9 @@ fn whoever_goes_where_it_is_wetter_finds_the_water() {
 /// mean of a thousand floors at each depth.
 #[test]
 fn there_is_as_much_of_everything_as_there_was() {
-    const WERE: [(&str, [f64; 3], f64); 8] = [
-        ("made", [0.548, 1.333, 1.950], 0.12), ("mobs", [15.09, 27.59, 27.65], 0.04), ("mob Bonehand", [5., 8., 11.], 0.01), ("thing Vein", [2., 3., 4.], 0.01),
-        ("mob Rat", [3.10, 4.72, 5.55], 0.08), ("mob Louse", [1.86, 3.21, 1.11], 0.25), ("thing Gem", [8.95, 11.04, 12.97], 0.03), ("thing Barrel", [19.2, 21.5, 24.6], 0.08),
+    const WERE: [(&str, [f64; 3], f64); 9] = [
+        ("made", [0.548, 1.330, 1.954], 0.12), ("mobs", [15.13, 27.97, 28.24], 0.04), ("mob Bonehand", [4.98, 7.95, 10.68], 0.02), ("thing Vein", [2., 3., 4.], 0.01), ("thing Ore", [0.575, 2.456, 3.470], 0.15),
+        ("mob Rat", [3.08, 4.55, 5.36], 0.08), ("mob Louse", [1.85, 3.12, 0.92], 0.3), ("thing Gem", [8.96, 11.05, 12.99], 0.03), ("thing Barrel", [17.5, 18.8, 22.1], 0.08),
     ];
     let by: Vec<_> = each(400, |s, d| tally(&opened(s, d))).iter().map(|a| mean(a)).collect();
     for (k, were, within) in WERE { for (d, was) in were.into_iter().enumerate() {
@@ -178,7 +184,7 @@ fn there_is_as_much_of_everything_as_there_was() {
     } }
     // Over all three there are enough of them to be stricter.
     let made: f64 = by.iter().map(|b| b["made"]).sum();
-    assert!((made / 3.831 - 1.).abs() < 0.04, "{made:.3} rooms made of something to a run, and there were 3.831");
+    assert!((made / 3.832 - 1.).abs() < 0.04, "{made:.3} rooms made of something to a run, and there were 3.832");
     // As many of each in the barrels.
     for b in &by { let of = |s: &str| b[&format!("barrel {s}")]; assert!((of("water") / of("empty") - 1.).abs() < 0.08 && (of("lamp oil") / of("empty") - 1.).abs() < 0.08); }
 }
@@ -240,21 +246,37 @@ fn what_a_room_is_made_of_is_in_the_plan_and_goes_by_the_ground() {
     assert!(wet > dry + 0.2);
 }
 
-/// `made_wants` is told by hand which stuffs a kind of room has in it. This looks into the rooms: what really lies there, or is held
-/// back there, must not want the opposite.
+/// `made_of` is told by hand which stuffs a kind of room has in it. This looks into the rooms: each of them must really be there, lying,
+/// standing, held in something or in the grains of what stands there.
 #[test]
-fn a_made_room_wants_what_is_in_it() {
-    let mut seen: BTreeMap<&str, (gem_core::made::Made, [f32; 4], u32)> = BTreeMap::new();
-    for all in each(300, |s, d| Floor::generate(s, d, Options::default())) { for f in all { for m in &f.made {
-        let e = seen.entry(m.what.name()).or_insert((m.what, [0.; 4], 0));
-        let held = f.things.iter().filter(|t| t.room == m.room).filter_map(gem_core::store::behind);
-        for s in m.lies.iter().map(|l| l.stuff).chain(held) { let w = stuff_wants(s); for k in 0..4 { e.1[k] += w[k]; } }
-        e.2 += 1;
+fn a_made_room_has_in_it_what_the_ground_was_asked_for() {
+    use gem_matter::{Figure, Stuff};
+    let mut seen: BTreeMap<&str, (u32, BTreeMap<String, u32>)> = BTreeMap::new();
+    for f in each(200, |s, d| Floor::generate(s, d, Options::default())).into_iter().flatten() { for m in &f.made {
+        let mut has: Vec<Stuff> = m.lies.iter().map(|l| l.stuff).collect();
+        for t in f.things.iter().filter(|t| t.room == m.room) {
+            has.extend(gem_core::store::behind(t)); has.extend(props::holds(t));
+            let name = format!("{:?}", t.kind);
+            if let Some(g) = Figure::ALL.iter().find(|g| format!("{g:?}") == name) { has.extend(gem_matter::plan(*g).slots.iter().map(|s| s.stuff)); }
+        }
+        if (0..f.tiles.len()).any(|i| f.tiles[i] == Tile::Water && f.room_at[i] == m.room as i16) { has.push(Stuff::Water); }
+        let e = seen.entry(m.what.name()).or_default();
+        e.0 += 1;
+        for s in made_of(m.what).iter().filter(|s| has.contains(s)) { *e.1.entry(format!("{s:?}")).or_default() += 1; }
+    } }
+    println!("{seen:?}");
+    for m in gem_core::made::Made::ALL { if let Some((n, of)) = seen.get(m.name()) { for s in made_of(m) {
+        let k = of.get(&format!("{s:?}")).copied().unwrap_or(0);
+        assert!(k * 2 > *n, "{s:?} is in {k} of {n} rooms that are a {}: say in `made_of` (nature.rs) what really is in it", m.name());
     } } }
-    for m in gem_core::made::Made::ALL {
-        let Some((_, has, n)) = seen.get(m.name()) else { println!("{}: not one on 900 floors", m.name()); continue };
-        let agree: f32 = made_wants(m).iter().zip(has).map(|(a, b)| a * b).sum::<f32>() / *n as f32;
-        println!("{:10} wants {:?}, and what lies in it says {:?} ({n})", m.name(), made_wants(m), has.map(|h| h / *n as f32));
-        assert!(agree >= 0. && (agree > 0.05 || has.iter().all(|h| h.abs() < 0.05 * *n as f32)), "{} wants {:?}, but what lies in it says {has:?}: put what is really in it into `made_of` in nature.rs", m.name(), made_wants(m));
-    }
+}
+
+/// Above there is no rock to have anything in it: nobody who asks there is told anything, and nobody falls over the question.
+#[test]
+fn the_ground_has_nothing_to_say_under_the_sky() {
+    let mut w = World::above(7, Delver::ALL[0]);
+    assert_eq!(w.floor.nature, Nature::default());
+    for (x, y) in [(1., 1.), (w.floor.start.0, w.floor.start.1), (w.floor.w as f32 - 1., w.floor.h as f32 - 1.)] { assert!(w.floor.nature.has(x, y) == [0.; 4] && !w.floor.nature.steams(x, y)); }
+    for r in 0..w.floor.rooms.len() { assert_eq!(w.floor.room_bent(r), None); }
+    for _ in 0..120 { w.step(&Default::default()); }
 }

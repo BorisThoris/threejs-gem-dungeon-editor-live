@@ -263,7 +263,7 @@ pub fn biome_wants(b: Biome) -> Wants {
 }
 /// What lies in each kind of room made of something, and so what it wants of the ground. There is no `_` here on purpose: whoever adds a
 /// kind says what is in it, in stuffs, and the bank says the rest.
-fn made_of(m: Made) -> &'static [Stuff] {
+pub fn made_of(m: Made) -> &'static [Stuff] {
     match m {
         Made::Cistern | Made::Sluice => &[Stuff::Water],
         Made::Oilstore => &[Stuff::Oil],
