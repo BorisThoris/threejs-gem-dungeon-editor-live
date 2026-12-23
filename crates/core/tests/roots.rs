@@ -156,3 +156,13 @@ fn a_sword_cuts_the_root_one_looks_at() {
     assert!(near > 10, "the sword took {near} grains");
     assert_eq!(far, 0, "it cuts from across the room");
 }
+
+/// A run on tape is held to what became of the roots, too.
+#[test]
+fn two_worlds_with_other_roots_are_not_the_same() {
+    let of = |w: &World| gem_core::tape::sums(w).into_iter().find(|s| s.0 == "roots").expect("a part of its own").1;
+    let (a, mut b) = (room(), room());
+    assert_eq!(of(&a), of(&b));
+    b.lab_root_cut(rooted(&a), 3);
+    assert_ne!(of(&a), of(&b));
+}
