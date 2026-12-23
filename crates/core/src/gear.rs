@@ -189,7 +189,7 @@ impl World {
         let kept = |i: usize, hit: bool| p.slots[i].worn && (all || !hit);
         if blow.iron || blow.who.is_none() || b.clad == 0 || (off.iter().filter(|(i, a)| kept(*i, *a)).count() as f32) < b.clad as f32 * SUIT_LEAST { return; }
         let mut body = Body::of(f, false, 0);
-        off.retain(|(i, a)| { let mine = kept(*i, *a); if mine { body.put(p, *i, b.skin[*i]); } !mine });
+        off.retain(|(i, a)| { let mine = kept(*i, *a); if mine { body.put(p, *i, b.skin[*i]); body.inherits(b, *i); } !mine });
         let face = if blow.push == (0., 0.) { 0. } else { (-blow.push.1).atan2(-blow.push.0) };
         self.lay_suit(f, body, (blow.at.0, blow.at.1), face, 0.);
     }
@@ -231,7 +231,7 @@ impl World {
                 mine.regain(p, &mut l.body);
                 let over: Vec<usize> = (0..p.slots.len()).filter(|i| l.body.skin[*i].held).collect();
                 let to = self.within(l.at.0, l.at.1);
-                for i in over { let at = l.parts[p.slots[i].part as usize].put(p.slots[i].at); self.spill_grain(&l.body.skin[i], at, (0., 0., 0.), to); }
+                for i in over { let at = l.parts[p.slots[i].part as usize].put(p.slots[i].at); self.spill_grain(&Skin { rgb: l.body.seen(&p.slots[i], i), ..l.body.skin[i] }, at, (0., 0., 0.), to); }
             }
         }
         self.events.push(Event { kind: Ev::Rearm, x, y, h: 1., n: 1., cells: n as u64, mob: None });
