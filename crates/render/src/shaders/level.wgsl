@@ -4,7 +4,7 @@ struct In {
     @location(0) pos: vec4f, @location(1) size: vec2f, // w: height of the ground the wall stands on
     @location(3) lift: vec4i, // how much higher each corner is than the rectangle's, in 512ths; the odd ones are of corners that may slip
     @location(4) east: vec4f, @location(5) south: vec4f, // how steeply the ground falls that way at each corner, in one and a halves
-    @location(2) meta_: vec4u, // kind (0 floor, 1 ceiling, 2..5 wall facing east, south, west, north, 6 water), layer, neighbours, over 127 what fs_land draws, or of a ceiling: 120 broken open, or 1 to 96 how much is asked of it
+    @location(2) meta_: vec4u, // kind (0 floor, 1 ceiling, 2..5 wall facing east, south, west, north, 6 water), layer, neighbours, over 127 what fs_land draws, or of a ceiling: 120 broken open, 100 to 103 a crack that opens, 110 one that has closed, or 1 to 96 how much is asked of it
 }
 struct Mid {
     @builtin(position) clip: vec4f, @location(0) at: vec3f, @location(1) uv: vec2f,
@@ -136,6 +136,18 @@ fn foam(color: vec3f, near: f32, q: vec2f) -> vec3f { return select(color, color
     }
     if (kind == 1u) { color *= 0.8; }
     if (wall || kind == 1u) { let k = sooted(m, wall, w, e.w, ao, color); color = k.rgb; gloss *= k.a; glow *= k.a; }
+    // A crack where it is on its way down, wider step by step; one that closed again leaves a hair of it in a pale seam.
+    if (kind == 1u && m.meta_.w >= 100u && m.meta_.w <= 110u) {
+        let p = floor(m.at.xy * GRAINS); let q = p / GRAINS;
+        let bent = q + 0.5 * vec2f(noise(q * 3.1), noise(q * 3.1 + 17.0)) + 0.1 * vec2f(noise(q * 11.0), noise(q * 11.0 + 5.0));
+        let off = min(abs(fract(bent.x * 0.9 + bent.y * 0.35) - 0.5), abs(fract(bent.y * 0.8 - bent.x * 0.3 + 0.2) - 0.5));
+        if (m.meta_.w == 110u) { if (off < 0.014) { color *= 0.2; gloss = 0.0; } else if (off < 0.075) { color = mix(color, vec3f(0.5, 0.47, 0.42), 0.35 + 0.35 * hash(p)); gloss = 0.0; } }
+        else {
+            let wide = 0.02 + 0.018 * f32(m.meta_.w - 100u);
+            if (off < wide) { color *= 0.06; glow = 0.0; gloss = 0.0; }
+            else if (off < wide + 0.025) { color *= 1.7; }
+        }
+    }
     // Over a hole in the roof is what the house stands under: rough, and next to black.
     if (kind == 1u && m.meta_.w == 120u) {
         let p = floor(m.at.xy * GRAINS);

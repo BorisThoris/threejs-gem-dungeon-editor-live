@@ -101,7 +101,8 @@ pub struct Level {
     pub top: f32,
     pub biomes: Vec<u8>, pub ground: Vec<f32>, pub w: i32, pub h: i32, /// The corners of tiles that slope, if any do.
     corners: Vec<[f32; 4]>,
-    /// What is to be seen of the roof, by tile: `BROKEN` where it has come down, or how much is asked of it, 1 to `MOST`.
+    /// What is to be seen of the roof, by tile: `BROKEN` where it has come down, `SCAR` where it cracked and held,
+    /// `CRACKS` and up to 3 more where it is on its way, or how much is asked of it, 1 to `MOST`.
     pub over: Vec<u8>,
     flags: Vec<u8>, open: u32, /// How far on the run was when last seen.
     time: f32,
@@ -117,6 +118,9 @@ pub fn solid(f: &Floor, x: i32, y: i32) -> bool {
 /// All under 128, which on the card is soil. In `over`: the roof over a tile is down. And the most that a lens may say of one that is not.
 pub const BROKEN: u8 = 120;
 pub const MOST: u8 = 96;
+/// A crack that opens, in four steps, and one that has closed.
+pub const CRACKS: u8 = 100;
+pub const SCAR: u8 = 110;
 /// What is left of the beams over a hole: they stick out of whatever edge of it still holds, each broken off where it would.
 fn stubs(to: &mut Vec<Slab>, f: &Floor, x: i32, y: i32, holds: impl Fn(i32, i32) -> bool) {
     const HALF: f32 = 0.07;
