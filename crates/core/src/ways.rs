@@ -13,6 +13,8 @@ use crate::data::Delver;
 pub const UP: i32 = 8;
 /// How deep each way down leads: through the gate, by the cave, and down the shaft under the old cellar.
 pub const DEEP: [u32; 3] = [1, 1, 2];
+/// Tiles round the foot of a back stair where nothing that fights begins.
+const LANDING: f32 = 5.;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Ways {
@@ -70,9 +72,10 @@ impl Floor {
         let off = |s: &Spawn, f: &Foot| (s.x - f.x).hypot(s.y - f.y);
         self.rooms.iter().filter(|r| r.kind == RoomKind::Normal).filter_map(|r| {
             let f = self.bare_wall(r.id, true)?;
-            let near = self.spawns.iter().map(|s| off(s, &f)).fold(6., f32::min);
+            // Rather a room that nobody is in.
+            let held = self.spawns.iter().any(|s| s.room == r.id && s.kind != MobKind::Moth);
             let warden = self.spawns.iter().filter(|s| s.kind == MobKind::Warden).map(|s| off(s, &f)).fold(20., f32::min);
-            let score = from[self.idx(f.x + f.out.0 * 0.5, f.y + f.out.1 * 0.5)].min(60) as f32 + 2. * warden + 3. * near;
+            let score = from[self.idx(f.x + f.out.0 * 0.5, f.y + f.out.1 * 0.5)].min(60) as f32 + 2. * warden - 40. * held as u8 as f32 - 200. * (warden < 15.) as u8 as f32;
             Some((score, f))
         }).max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.room.cmp(&a.1.room))).map(|b| b.1)
     }
@@ -113,6 +116,12 @@ impl World {
             if by > 0 { f.start = (x + out.0 * 1.48, y + out.1 * 1.48); }
         }
         f
+    }
+    /// Whoever comes in by a back way finds nobody standing at the foot of the stair.
+    pub(crate) fn clear_landing(&mut self) {
+        if !self.ways.above || self.ways.by == 0 || self.depth == 0 || DEEP[self.ways.by as usize] != self.depth { return; }
+        let (x, y) = self.floor.start;
+        self.mobs.retain(|m| m.kind == MobKind::Warden || !m.fightable() || (m.x - x).hypot(m.y - y) > LANDING);
     }
     /// Which ways out of the yard have been opened, to be open from now on.
     pub(crate) fn note_open(&mut self) {

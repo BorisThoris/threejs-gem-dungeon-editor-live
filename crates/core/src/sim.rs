@@ -156,7 +156,7 @@ impl World {
         self.lay_out();
         self.growth_lay();
         self.appetite_people();
-        if depth > 0 { self.being_settle(); self.hide_secrets(); } else { self.secrets = Default::default(); }
+        if depth > 0 { self.being_settle(); self.hide_secrets(); self.clear_landing(); } else { self.secrets = Default::default(); }
         self.support_settles();
         self.flow_stills();
         if !self.mobs.iter().any(|m| m.kind == MobKind::Warden) { self.player.ether = (self.player.ether + std::mem::take(&mut self.sim.stolen)).min(crate::tuning::ether::ETHER_MAX); }
