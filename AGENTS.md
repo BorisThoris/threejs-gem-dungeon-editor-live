@@ -5,6 +5,17 @@ Read `ARCHITECTURE.md` first. The rule that matters most is **one owner per fact
 and icon names in `crates/art/src/lib.rs`. The
 renderer, sound and interface read the `World`; only the simulation writes it.
 
+- **The material system does it.** What a thing does follows from its grains, their stuffs, how they are joined and what they
+  carry: ask the bank (`matter/src/bank.rs`) and the anatomy, never which kind of thing it is.
+- The rules are deterministic: no clocks, no order of a `HashMap`, no dice but the seeded `Rng`. What is new draws from dice of
+  its own, or every floor and run comes out differently.
+- A run can always be won: nothing may shut the player in, or take away what a floor needs.
+- Nothing ornamental: a stuff, creature or room is there because it does something. Finish a small thing rather than sketch a large one.
+- Never run `cargo fmt`; the code is set by hand.
+- Each checkout builds in its own `target/`. Two that share a `CARGO_TARGET_DIR` run each other's rules without a word.
+
+Working with it:
+
 - `cargo test --workspace --release` runs everything that needs no graphics card. Playthroughs in
   `crates/core/tests/playthrough.rs` have a bot finish whole runs through the same inputs a person has: if a rule change
   makes the dungeon impossible, that is where it shows.
