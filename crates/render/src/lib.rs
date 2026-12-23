@@ -194,7 +194,7 @@ impl Renderer {
         self.level.over.clear();
         if let Some(w) = world.filter(|w| { let b = &w.building; !(b.fallen.is_empty() && b.held.is_empty() && b.falls.is_empty()) || self.lens == gem_core::inspect::Lens::Load }) {
             self.level.over.resize(floor.tiles.len(), 0);
-            if self.lens == gem_core::inspect::Lens::Load { for (i, k) in w.roof_shares(w.player.x, w.player.y) { self.level.over[i] = 1 + (k.clamp(0., 1.) * (level::MOST - 1) as f32) as u8 / 8 * 8; } }
+            if self.lens == gem_core::inspect::Lens::Load { for (i, k) in w.roof_shares(w.player.x, w.player.y) { self.level.over[i] = 1 + (k.clamp(0., 1.) * (level::MOST - 1) as f32) as u8 / 4 * 4; } }
             else {
                 for i in &w.building.held { self.level.over[*i] = level::SCAR; }
                 for f in &w.building.falls { if let gem_core::support::Load::Bay(i) = f.load { self.level.over[i] = level::CRACKS + ((1. - (f.at - w.time) / gem_core::tuning::building::ROOF_WARNS).clamp(0., 0.99) * 4.) as u8; } }

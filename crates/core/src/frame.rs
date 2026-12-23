@@ -203,6 +203,14 @@ impl World {
         f.still = false;
     }
 
+    /// The one bay over a tile feels it, all of `by`.
+    pub(crate) fn bay_shaken(&mut self, tile: usize, by: f32) {
+        if !self.building.rests.iter().any(|q| q.load == Load::Roof) { return; }
+        let Some(k) = self.frame_at(tile) else { return };
+        let f = &mut self.building.frames[k];
+        if let Some(b) = f.bays.iter_mut().find(|b| b.tile == tile && !b.gone) { b.shaken = (b.shaken + by).min(SHAKEN_MOST); f.still = false; }
+    }
+
     /// A few rounds of it, where anything has changed.
     pub(crate) fn frame_step(&mut self) {
         if self.building.frames.iter().all(|f| f.still) { return; }

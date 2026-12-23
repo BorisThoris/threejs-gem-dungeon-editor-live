@@ -184,3 +184,23 @@ fn what_warns_falls_or_is_seen_to_hold() {
     }
     assert!(held > 0 && fell > 0, "both happen: {held} and {fell}");
 }
+
+/// Noise brings down what is about to come down anyway, and nothing else.
+#[test]
+fn a_noise_fells_only_what_is_cut() {
+    let (mut w, v) = hall();
+    let shout = |w: &mut World, by: f32| { for i in 0..w.floor.tiles.len() { if w.floor.tiles[i].open() { w.shaken(i, by); } } wait(w, 5.); };
+    for _ in 0..5 { shout(&mut w, 0.3); }
+    assert!(w.building.fallen.is_empty() && v.iter().all(|i| !w.floor.things[*i].gone), "a sound hall stands in any noise there is");
+    // Cut until it groans, and then somebody shouts.
+    (w.player.x, w.player.y) = (5.3, 5.5);
+    let strain = |w: &World| w.prop(v[0]).map_or(0., |p| p.strain);
+    for k in 0..1200 { if strain(&w) > 0.75 || w.floor.things[v[0]].gone { break; } w.player.lives = 9; w.step(&Input { aim: Some(0.), pitch: -0.4, attack: k % 60 == 0, ..Default::default() }); }
+    assert!(!w.floor.things[v[0]].gone && strain(&w) > 0.5, "cut: {}", strain(&w));
+    let by = 1.05 - strain(&w);
+    (w.player.x, w.player.y) = (3.5, 11.5);
+    shout(&mut w, by * 0.5);
+    assert!(!w.floor.things[v[0]].gone, "half of that is not enough");
+    shout(&mut w, by);
+    assert!(w.floor.things[v[0]].gone && v[1..].iter().all(|i| !w.floor.things[*i].gone), "that one and no other");
+}

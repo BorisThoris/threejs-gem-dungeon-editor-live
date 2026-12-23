@@ -1,7 +1,7 @@
 // The floor itself: walls, paving, ceilings and water, one instance per rectangle, built once.
 struct In {
     @location(0) pos: vec4f, @location(1) size: vec2f, // w: height of the ground the wall stands on
-    @location(2) meta_: vec4u, // kind (0 floor, 1 ceiling, 2..5 wall facing east, south, west, north, 6 water), layer, neighbours, of a ceiling: 255 broken open, 210 to 213 a crack that opens, 220 one that has closed, or 1 to 200 how much is asked of it
+    @location(2) meta_: vec4u, // kind (0 floor, 1 ceiling, 2..5 wall facing east, south, west, north, 6 water), layer, neighbours, of a ceiling: 120 broken open, 100 to 103 a crack that opens, 110 one that has closed, or 1 to 96 how much is asked of it
 }
 struct Mid {
     @builtin(position) clip: vec4f, @location(0) at: vec3f, @location(1) uv: vec2f,
@@ -113,19 +113,19 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
         }
     }
     // A crack where it is on its way down, wider step by step; one that closed again leaves a pale seam.
-    if (kind == 1u && m.meta_.w >= 210u && m.meta_.w <= 220u) {
+    if (kind == 1u && m.meta_.w >= 100u && m.meta_.w <= 110u) {
         let p = floor(m.at.xy * GRAINS); let q = p / GRAINS;
         let bent = q + 0.5 * vec2f(noise(q * 3.1), noise(q * 3.1 + 17.0)) + 0.1 * vec2f(noise(q * 11.0), noise(q * 11.0 + 5.0));
         let off = min(abs(fract(bent.x * 0.9 + bent.y * 0.35) - 0.5), abs(fract(bent.y * 0.8 - bent.x * 0.3 + 0.2) - 0.5));
-        if (m.meta_.w == 220u) { if (off < 0.03) { color = mix(color, vec3f(0.2, 0.18, 0.16), 0.4 + 0.3 * hash(p)); gloss = 0.0; } }
+        if (m.meta_.w == 110u) { if (off < 0.03) { color = mix(color, vec3f(0.2, 0.18, 0.16), 0.4 + 0.3 * hash(p)); gloss = 0.0; } }
         else {
-            let wide = 0.02 + 0.018 * f32(m.meta_.w - 210u);
+            let wide = 0.02 + 0.018 * f32(m.meta_.w - 100u);
             if (off < wide) { color *= 0.06; glow = 0.0; gloss = 0.0; }
             else if (off < wide + 0.025) { color *= 1.7; }
         }
     }
     // Over a hole in the roof is what the house stands under: rough, and next to black.
-    if (kind == 1u && m.meta_.w == 255u) {
+    if (kind == 1u && m.meta_.w == 120u) {
         let p = floor(m.at.xy * GRAINS);
         color *= 0.1 + 0.22 * floor(noise(p * 0.17) * 4.0) / 4.0; gloss = 0.0; glow = 0.0;
         n = normalize(n + vec3f(noise(p * 0.3) - 0.5, noise(p * 0.3 + 9.0) - 0.5, 0.0) * 1.6);
@@ -181,8 +181,8 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
         }
     }
     // The lens has it: each bay by what is asked of it, with the joints between them dark.
-    if (kind == 1u && m.meta_.w > 0u && m.meta_.w <= 200u) {
-        let k = f32(m.meta_.w) / 200.0;
+    if (kind == 1u && m.meta_.w > 0u && m.meta_.w <= 96u) {
+        let k = f32(m.meta_.w) / 96.0;
         color = to_linear(asked(k)) * select(0.35, 1.0, min(min(l, r), min(u, d)) > 0.04); marked = true; glow = 1.0;
     }
     if (kind != 1u && !water) {
