@@ -207,7 +207,7 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
     }
     if (((s.z >> 28u) & 1u) != 0u) {
         // What lives in old bark shines by night, faintly until somebody comes; then it wakes from where they stand outwards.
-        let awake = f32((flags >> 16u) & 255u) / 255.0;
+        let awake = f32((flags >> 16u) & 15u) / 15.0;
         let reach = awake * 13.0;
         let there = 1.0 - smoothstep(reach - 4.0, reach + 0.01, distance(p, g.eye.xyz));
         let breath = select(0.8 + 0.2 * sin(g.eye.w * 1.3 - p.z * 1.1 + f32(j % 7u) * 0.35), 1.0, g.wet.z > 0.5);
@@ -220,7 +220,7 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
     // A leaf is no piece of a surface that has to stay closed where it tilts away.
     let lean = min(1.18 / max(abs(dot(n, normalize(p - g.eye.xyz))), 0.5), 1.7);
     // From afar a trunk keeps more of its grains than its leaves do, and each is less wide.
-    let stem = select(1.0, 1.0 - f32((flags >> 4u) & 15u) / 30.0, !thin && ((s.y >> 16u) & 0x7fffu) == 0u);
+    let stem = select(1.0, 1.0 - f32((flags >> 20u) & 15u) / 30.0, !thin && ((s.y >> 16u) & 0x7fffu) == 0u);
     // A leaf or a twig that hangs before the eye does not fill it: it dwindles as it comes near, and one looks past it.
     if (thin && (flags & 4u) == 0u) {
         let near = smoothstep(0.4, 1.0, distance(p, g.eye.xyz));
