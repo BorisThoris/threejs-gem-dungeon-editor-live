@@ -226,3 +226,19 @@ fn what_is_solid_stands_in_the_way_on_every_floor() {
         for t in w.floor.things.iter().filter(|t| t.solid && !t.gone) { assert!(w.floor.flags[w.floor.idx(t.x, t.y)] & SOLID != 0, "seed {s} floor {d}: {:?} at {} {}", t.kind, t.x, t.y); }
     } }
 }
+
+#[test]
+fn what_came_down_before_a_scene_was_kept_does_not_come_down_again() {
+    let normal = gem_core::scene::Place::Kind(gem_core::map::RoomKind::Normal);
+    let has = |w: &World, k: ThingKind| w.floor.things.iter().any(|t| t.kind == k);
+    let (seed, mut w) = (1..40).map(|s| (s, World::lab_at(s, normal))).find(|(_, w)| has(w, ThingKind::Boards) && has(w, ThingKind::Post) && has(w, ThingKind::Cleat)).expect("a floor with one of each");
+    for t in &mut w.floor.things { if matches!(t.kind, ThingKind::Boards | ThingKind::Post | ThingKind::Cleat) { t.gone = true; } }
+    wait(&mut w, 6.);
+    assert!(saw(&w, Ev::RoofFall) && w.building.falls.is_empty(), "it all came down once");
+    let text = w.lab_text(seed, normal);
+    let (mut v, ..) = World::lab_read(&text).unwrap();
+    let ground = |w: &World| w.floor.things.iter().filter(|t| t.kind == ThingKind::Boards).map(|t| w.floor.ground[w.floor.idx(t.x, t.y)]).collect::<Vec<_>>();
+    assert_eq!((ground(&v), &v.floor.opened), (ground(&w), &w.floor.opened));
+    wait(&mut v, 6.);
+    assert!(!saw(&v, Ev::RoofFall) && !saw(&v, Ev::Creak) && ground(&v) == ground(&w));
+}
