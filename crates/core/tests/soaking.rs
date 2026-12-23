@@ -1,0 +1,69 @@
+//! What soaking, drying and freezing do to whatever stands about, with no question asked of what it is.
+
+use gem_core::map::ThingKind;
+use gem_core::soaking::Deed;
+use gem_core::*;
+use gem_matter::Stuff;
+
+const AT: (f32, f32) = (9.5, 7.5);
+fn room(k: ThingKind) -> World { let mut w = World::lab(5); w.mobs.clear(); w.floor.add_thing(k, AT.0, AT.1, 0); (w.player.x, w.player.y) = (AT.0 - 1.2, AT.1); w.player.face = 0.; w }
+fn go(w: &mut World, secs: f32) { for _ in 0..(secs * 60.) as u32 { w.player.lives = 9; w.step(&Input { aim: Some(0.), ..Default::default() }); w.audit().unwrap(); } }
+fn does(w: &mut World, deeds: &[Deed]) { for d in deeds { assert!(w.lab_damp(*d, AT.0, AT.1, 0.7, 9.) == 1); } }
+fn body(w: &World) -> &ether::Body { &w.props.iter().find(|p| (w.floor.things[p.thing].x, w.floor.things[p.thing].y) == AT).expect("it stands").body }
+/// The share of it that one blow of the sword takes.
+fn blow(k: ThingKind, deeds: &[Deed]) -> f32 {
+    let mut w = room(k);
+    does(&mut w, deeds);
+    let was = w.props.first().map_or(0, |p| p.body.left);
+    let i = w.floor.things.len() - 1;
+    w.step(&Input { aim: Some(0.), attack: true, ..Default::default() });
+    go(&mut w, 0.6);
+    let b = &w.props.iter().find(|p| p.thing == i);
+    b.map_or(1., |p| { let n = p.body.skin.len() as f32; ((if was == 0 { n } else { was as f32 }) - p.body.left as f32) / n })
+}
+
+#[test]
+fn wet_wood_takes_a_blow_better_and_dry_wood_worse_and_frozen_stone_splits() {
+    let soak = Deed::Soak(Stuff::Water);
+    let table = |k| [blow(k, &[]), blow(k, &[soak]), blow(k, &[Deed::Dry]), blow(k, &[Deed::Freeze]), blow(k, &[soak, Deed::Freeze])];
+    let (barrel, statue) = (table(ThingKind::Barrel), table(ThingKind::Statue));
+    println!("share a blow takes, as it is, soaked, dry, frozen, frozen wet: barrel {barrel:.3?} statue {statue:.3?}");
+    assert!(barrel[1] < barrel[0] && barrel[2] > barrel[0] * 1.2 && barrel[4] > barrel[3], "{barrel:?}");
+    assert!(statue[4] > statue[0] * 2. && statue[4] > statue[3] * 2., "{statue:?}");
+}
+#[test]
+fn a_wet_barrel_does_not_take_fire_and_one_full_of_oil_does() {
+    let burnt = |deeds: &[Deed]| { let mut w = room(ThingKind::Crate); does(&mut w, deeds); w.lab_light(AT.0, AT.1); go(&mut w, 6.); w.props.first().map_or(1., |p| 1. - p.body.left as f32 / p.body.skin.len() as f32) };
+    let (dry, plain, wet, oil) = (burnt(&[Deed::Dry]), burnt(&[]), burnt(&[Deed::Soak(Stuff::Water)]), burnt(&[Deed::Soak(Stuff::Oil)]));
+    println!("burnt away in 6 s: dry {dry:.2} plain {plain:.2} wet {wet:.2} oil {oil:.2}");
+    assert!(wet < plain * 0.7 && dry >= plain && oil > plain, "dry {dry} plain {plain} wet {wet} oil {oil}");
+}
+#[test]
+fn it_dries_from_where_it_is_wet_and_then_nothing_is_kept() {
+    let mut w = room(ThingKind::Crate);
+    w.lab_damp(Deed::Soak(Stuff::Water), AT.0, AT.1, 0.7, 0.3);
+    let wet = body(&w).dampness()[0];
+    assert!(wet > 0.1 && wet < 0.7, "only its foot stood in it: {wet}");
+    go(&mut w, 5.);
+    assert!(body(&w).dampens());
+    go(&mut w, 90.);
+    assert!(!body(&w).damped(), "{:?}", body(&w).dampness());
+}
+#[test]
+fn what_nobody_touched_keeps_nothing() {
+    let mut w = room(ThingKind::Crate);
+    w.lab_guard(6.5, 10.5, true);
+    go(&mut w, 3.);
+    assert!(w.mobs.iter().all(|m| !m.body.damped()) && w.props.iter().all(|p| !p.body.damped()));
+}
+#[test]
+fn a_scene_keeps_how_damp_things_are() {
+    let mut w = World::lab_at(5, scene::Place::Own);
+    w.mobs.clear();
+    w.lab_beast(map::MobKind::Bonehand, AT.0, AT.1);
+    does(&mut w, &[Deed::Soak(Stuff::Blood), Deed::Freeze]);
+    let text = w.lab_text(5, scene::Place::Own);
+    let (new, seed, at) = World::lab_read(&text).expect("it reads what it wrote");
+    assert_eq!(new.lab_text(seed, at), text);
+    assert!(new.mobs[0].body.dampness()[0] > 0.5);
+}

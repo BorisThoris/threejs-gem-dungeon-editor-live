@@ -33,6 +33,7 @@ struct Globals {
     wind: vec4f,     // which way it blows and how fast; how fast; how far its gusts have come
     fall: vec4f,     // rain, snow and mist, 0 to 1 each; how deep snow lies
     soak: vec4f,     // how wet the ground is; lightning; -; how much of the day it is
+    under: array<vec4f, 4>, // for each two of `movers`: the height a body begins at, and how dark its shadow is
 }
 @group(0) @binding(0) var<uniform> g: Globals;
 @group(0) @binding(1) var atlas_color: texture_2d<f32>;

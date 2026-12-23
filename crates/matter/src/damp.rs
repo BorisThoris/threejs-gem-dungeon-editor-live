@@ -12,7 +12,7 @@ use crate::{Stuff, looks};
 pub struct Soaks {
     /// How full it is when nothing has been done to it.
     pub rest: f32,
-    /// How much heavier it is with all it can hold, as a share of itself. 0: nothing gets in, and it is only wet outside.
+    /// What all it can hold weighs, as a share of its own weight. 0: nothing gets in, and it is only wet outside.
     pub holds: f32,
     /// The share of the gap it closes in a second where it is in it, and to what is beside it.
     pub drinks: f32, pub passes: f32,
@@ -26,9 +26,11 @@ pub struct Soaks {
     pub fires: f32,
     /// What it is full of keeps it alive: it heals of plenty, sickens of what is bad in it, and lets go when it is dry.
     pub lives: bool,
+    /// What it heals of, if there is plenty of it.
+    pub feeds: Option<Stuff>,
 }
 /// Wet outside, and what a frost does to it.
-const fn film(frozen: f32, split: f32) -> Soaks { Soaks { rest: 0., holds: 0., drinks: 6., passes: 0., dries: 0.05, dry: 1., full: 1., frozen, split, swells: 0., fires: 0.3, lives: false } }
+const fn film(frozen: f32, split: f32) -> Soaks { Soaks { rest: 0., holds: 0., drinks: 6., passes: 0., dries: 0.05, dry: 1., full: 1., frozen, split, swells: 0., fires: 0.3, lives: false, feeds: None } }
 
 /// From here on it is frozen.
 pub const FROZEN: f32 = 0.5;
@@ -53,23 +55,23 @@ impl Stuff {
     pub const fn soaks(self) -> &'static Soaks {
         match self {
             // Dry it splits, wet it is tough, and frozen it splits all the more.
-            Stuff::Wood => const { &Soaks { rest: 0.2, holds: 0.9, drinks: 0.35, passes: 0.12, dries: 0.012, dry: 1.6, full: 0.75, frozen: 1.6, split: 2.6, swells: 0.08, fires: 0.55, lives: false } },
-            Stuff::Bone => const { &Soaks { rest: 0.2, holds: 0.25, drinks: 0.25, passes: 0.05, dries: 0.012, dry: 1.9, full: 0.85, frozen: 1.5, split: 2.4, swells: 0., fires: 0.7, lives: false } },
-            Stuff::Cloth => const { &Soaks { rest: 0.1, holds: 2.5, drinks: 1.6, passes: 0.6, dries: 0.02, dry: 1.1, full: 0.6, frozen: 2.5, split: 4., swells: 0., fires: 0.35, lives: false } },
-            Stuff::Flesh => const { &Soaks { rest: 0.6, holds: 0.3, drinks: 0.12, passes: 0.05, dries: 0.006, dry: 1.3, full: 1., frozen: 2., split: 2.6, swells: 0.06, fires: 0.95, lives: false } },
+            Stuff::Wood => const { &Soaks { rest: 0.2, holds: 0.9, drinks: 0.35, passes: 0.12, dries: 0.012, dry: 1.6, full: 0.75, frozen: 1.6, split: 2.6, swells: 0.08, fires: 0.55, lives: false, feeds: None } },
+            Stuff::Bone => const { &Soaks { rest: 0.2, holds: 0.25, drinks: 0.25, passes: 0.05, dries: 0.012, dry: 1.9, full: 1., frozen: 1.5, split: 2.4, swells: 0., fires: 0.7, lives: false, feeds: None } },
+            Stuff::Cloth => const { &Soaks { rest: 0.1, holds: 2.5, drinks: 1.6, passes: 0.6, dries: 0.02, dry: 1.1, full: 0.6, frozen: 2.5, split: 4., swells: 0., fires: 0.35, lives: false, feeds: None } },
+            Stuff::Flesh => const { &Soaks { rest: 0.6, holds: 0.3, drinks: 0.12, passes: 0.05, dries: 0.006, dry: 1.3, full: 1., frozen: 2., split: 2.6, swells: 0.06, fires: 0.95, lives: false, feeds: None } },
             // It takes little and slowly, and that little is what bursts it.
-            Stuff::Stone => const { &Soaks { rest: 0.05, holds: 0.06, drinks: 0.12, passes: 0.03, dries: 0.008, dry: 1., full: 1.1, frozen: 1.2, split: 6., swells: 0., fires: 1., lives: false } },
-            Stuff::Clinker => const { &Soaks { rest: 0., holds: 0.2, drinks: 0.5, passes: 0.1, dries: 0.012, dry: 1., full: 1.1, frozen: 1.3, split: 5., swells: 0., fires: 1., lives: false } },
-            Stuff::Ash => const { &Soaks { rest: 0., holds: 1.5, drinks: 2., passes: 0.5, dries: 0.01, dry: 1., full: 1., frozen: 1., split: 1., swells: 0., fires: 1., lives: false } },
+            Stuff::Stone => const { &Soaks { rest: 0.05, holds: 0.06, drinks: 0.12, passes: 0.03, dries: 0.008, dry: 1., full: 1.1, frozen: 1.2, split: 6., swells: 0., fires: 1., lives: false, feeds: None } },
+            Stuff::Clinker => const { &Soaks { rest: 0., holds: 0.2, drinks: 0.5, passes: 0.1, dries: 0.012, dry: 1., full: 1.1, frozen: 1.3, split: 5., swells: 0., fires: 1., lives: false, feeds: None } },
+            Stuff::Ash => const { &Soaks { rest: 0., holds: 1.5, drinks: 2., passes: 0.5, dries: 0.01, dry: 1., full: 1., frozen: 1., split: 1., swells: 0., fires: 1., lives: false, feeds: None } },
             Stuff::Iron => const { &film(1.5, 1.8) },
             Stuff::Gold => const { &film(1., 1.) },
             Stuff::Gem => const { &film(1.5, 2.) },
             Stuff::Ice => const { &film(1., 1.) },
             Stuff::Ember | Stuff::Ether => const { &film(1., 1.) },
-            Stuff::Creeper => const { &Soaks { rest: 0.7, holds: 0.8, drinks: 0.5, passes: 0.5, dries: 0.028, dry: 1.5, full: 0.9, frozen: 4., split: 4.5, swells: 0.25, fires: 0.95, lives: true } },
-            Stuff::Leaf => const { &Soaks { rest: 0.7, holds: 0.6, drinks: 0.6, passes: 0.5, dries: 0.03, dry: 2., full: 0.9, frozen: 4., split: 4.5, swells: 0.12, fires: 0.95, lives: true } },
+            Stuff::Creeper => const { &Soaks { rest: 0.7, holds: 0.8, drinks: 0.5, passes: 0.5, dries: 0.028, dry: 1.5, full: 0.9, frozen: 4., split: 4.5, swells: 0.25, fires: 0.95, lives: true, feeds: Some(Stuff::Water) } },
+            Stuff::Leaf => const { &Soaks { rest: 0.7, holds: 0.6, drinks: 0.6, passes: 0.5, dries: 0.03, dry: 2., full: 0.9, frozen: 4., split: 4.5, swells: 0.12, fires: 0.95, lives: true, feeds: Some(Stuff::Water) } },
             // It lives on the dead and not on water.
-            Stuff::Fungus => const { &Soaks { rest: 0.6, holds: 1., drinks: 0.8, passes: 0.4, dries: 0.02, dry: 1.8, full: 0.9, frozen: 3., split: 3.5, swells: 0.2, fires: 0.9, lives: true } },
+            Stuff::Fungus => const { &Soaks { rest: 0.6, holds: 1., drinks: 0.8, passes: 0.4, dries: 0.02, dry: 1.8, full: 0.9, frozen: 3., split: 3.5, swells: 0.2, fires: 0.9, lives: true, feeds: Some(Stuff::Blood) } },
             // What runs is wet already.
             Stuff::Water | Stuff::Blood | Stuff::Oil | Stuff::Tallow | Stuff::Slag | Stuff::Bile => const { &film(1., 1.) },
         }
@@ -116,9 +118,11 @@ impl Damp {
     /// How much more of it a blow breaks than when nothing has been done to it.
     pub fn brittle(self, s: Stuff) -> f32 {
         let r = s.soaks();
-        if self.frozen() { return r.frozen + (r.split - r.frozen) * if runs_out(self) { 0. } else { self.over(s) }; }
+        if self.frozen() { return r.frozen + (r.split - r.frozen) * if stays_wet(self) { 0. } else { self.over(s) }; }
         1. + (r.dry - 1.) * self.parched(s) + (r.full - 1.) * self.over(s)
     }
+    /// How badly it splits when it freezes as it is, 0 to 1.
+    pub fn bursts(self, s: Stuff) -> f32 { let r = s.soaks(); if stays_wet(self) { 0. } else { self.over(s) * ((r.split - r.frozen) / 5.).min(1.) } }
     /// How big it is, of what it is at rest.
     pub fn thick(self, s: Stuff) -> f32 { let r = s.soaks(); 1. + r.swells * if self.wet >= r.rest { self.over(s) } else { self.wet / r.rest - 1. } }
     /// How well it burns, of how it does at rest. Water has to go first; oil is what burns best.
@@ -128,12 +132,13 @@ impl Damp {
         if self.wet <= r.rest { 1. + if r.rest > 0. { PARCHED * (1. - self.wet / r.rest) } else { 0. } } else { (1. - (self.wet - r.rest) / (r.fires - r.rest).max(0.01)).max(0.) }
     }
     pub fn takes_fire(self, s: Stuff) -> bool { self.burns(s) > 0. }
-    /// How heavy it is, of what it is at rest.
-    pub fn weighs(self, s: Stuff) -> f32 { let r = s.soaks(); (1. + r.holds * self.wet) / (1. + r.holds * r.rest) }
+    /// What a grain of it weighs more than at rest, where one of stone weighs 1; less than nothing if it is dry. It is to be added:
+    /// there are stuffs that weigh less than nothing themselves.
+    pub fn adds(self, s: Stuff) -> f32 { let r = s.soaks(); r.holds * (self.wet - r.rest) * s.weighs().abs() }
     /// Whether a charge runs through it for what it holds, whatever it is made of itself. Not once that is ice.
     pub fn carries(self, s: Stuff) -> bool { self.over(s) > 0.35 && carries(self.of) && !self.frozen() }
-    /// Whether it has enough to grow again.
-    pub fn heals(self, s: Stuff) -> bool { s.soaks().lives && self.over(s) > 0.65 && self.bad(s) <= 0.05 && !self.frozen() }
+    /// Whether it has enough to grow again of what it feeds on. Whether it may is for whoever asks to say.
+    pub fn heals(self, s: Stuff) -> bool { s.soaks().feeds.is_some_and(|f| f == self.of || f == self.with && self.share > 0.5) && self.over(s) > 0.65 && self.bad(s) <= 0.05 && !self.frozen() }
     /// Whether it still holds on to what it has grown to. `own` (0 to 1) sets one piece apart from the next.
     pub fn holds(self, s: Stuff, own: f32) -> bool { !s.soaks().lives || self.wet >= 0.06 * (0.4 + 0.6 * own) }
     /// What runs out of a cut and how much of all it can hold that is. What lives holds it under pressure; the rest only drips when it is full.
@@ -155,12 +160,15 @@ impl Damp {
     fn apart(self, s: Stuff, what: Damp) -> bool { self.wet > s.soaks().rest + LEAST && apart(what.of, self.of) }
     /// `by` more of `what` goes in, and what is in both evens out by `mixes`.
     fn takes(&mut self, s: Stuff, what: Damp, by: f32, mixes: f32) {
-        if self.frozen() || self.apart(s, what) || self.killed(s) { return; }
+        if self.frozen() || self.apart(s, what) { return; }
+        // What it has killed drinks no more, but it still seeps on through it.
+        let dead = self.killed(s);
+        let by = if dead { 0. } else { by };
         // The little that was in it is no more to be told from what comes.
         if self.of != what.of { *self = Damp { of: what.of, with: what.with, share: 0., ..*self }; }
         let had = self.wet * self.share;
         self.wet = (self.wet + by).min(1.);
-        if self.wet <= 0. { self.share = 0.; return; }
+        if self.wet <= 0. { if !dead { self.share = 0.; } return; }
         // One thing at a time is counted in the water, and what harms goes before what does not. Neither becomes the other.
         let (old, new) = (self.share > 0. && self.with != self.of, what.share > 0.);
         let takes_over = new && self.with != what.with && (!old || harms(what.with) && !harms(self.with));
@@ -196,15 +204,15 @@ impl Damp {
     }
     /// What lives, drawing on what feeds it (`None`: it is cut off): up to as much as there is, whichever way that is.
     pub fn fed(&mut self, s: Stuff, from: Option<Damp>, secs: f32) {
-        let (r, frozen) = (s.soaks(), self.frozen());
-        let from = from.filter(|_| !self.killed(s));
+        let (r, frozen, dead) = (s.soaks(), self.frozen(), self.killed(s));
         if !frozen { if let Some(f) = from {
-            if f.wet > self.wet { self.takes(s, f, (f.wet - self.wet) * (r.passes * secs).min(1.), (r.passes * 0.6 * secs).min(1.)); }
+            if dead { self.takes(s, f, 0., (r.passes * 0.6 * secs).min(1.)); }
+            else if f.wet > self.wet { self.takes(s, f, (f.wet - self.wet) * (r.passes * secs).min(1.), (r.passes * 0.6 * secs).min(1.)); }
             else { self.wet += (f.wet - self.wet) * (r.passes * 0.5 * secs).min(1.); if f.share > self.share { self.takes(s, f, 0., (r.passes * 0.6 * secs).min(1.)); } }
         } }
-        let wet = self.wet;
-        self.airs(s, from.is_some(), secs);
-        if from.is_some() { self.wet = wet; }
+        let (wet, fed) = (self.wet, from.is_some() && !dead);
+        self.airs(s, fed, secs);
+        if fed { self.wet = wet; }
     }
     /// `secs` of fire on it, from 0 to 1: the water goes first. True while there is enough of that to hiss.
     pub fn heated(&mut self, s: Stuff, heat: f32, secs: f32) -> bool {
@@ -225,7 +233,7 @@ impl Damp {
     }
 }
 /// What does not freeze cannot burst anything.
-fn runs_out(d: Damp) -> bool { d.of.row().warmth.freezes.is_none() }
+fn stays_wet(d: Damp) -> bool { d.of.row().warmth.freezes.is_none() }
 
 #[cfg(test)]
 mod tests {
@@ -239,7 +247,7 @@ mod tests {
     fn at_rest_every_factor_is_one_and_nothing_moves() {
         for s in Stuff::ALL {
             let (d, r) = (Damp::rest(s), s.soaks());
-            assert_eq!((d.brittle(s), d.thick(s), d.burns(s), d.weighs(s)), (1., 1., 1., 1.), "{s:?}");
+            assert_eq!((d.brittle(s), d.thick(s), d.burns(s), d.adds(s)), (1., 1., 1., 0.), "{s:?}");
             assert!(d.sleeps(s) && !d.carries(s) && !d.dry(s) && d.seen(s) == looks::Wet::default(), "{s:?}");
             let (mut a, mut b) = (d, d);
             a.airs(s, true, 60.);
@@ -252,7 +260,7 @@ mod tests {
     fn what_soaks_is_heavy_and_tough_and_does_not_burn() {
         for s in [Stuff::Wood, Stuff::Cloth, Stuff::Bone] {
             let d = soaked(s, Stuff::Water, 30.);
-            assert!(d.over(s) > 0.9 && d.brittle(s) < 0.9 && d.burns(s) == 0. && d.weighs(s) > 1.1 && d.carries(s), "{s:?} {d:?}");
+            assert!(d.over(s) > 0.9 && (d.brittle(s) < 0.9 || s == Stuff::Bone) && d.burns(s) == 0. && d.adds(s) > s.weighs() * 0.1 && d.carries(s), "{s:?} {d:?}");
         }
         let d = soaked(Stuff::Wood, Stuff::Oil, 30.);
         assert!(d.burns(Stuff::Wood) > 1.8 && !d.carries(Stuff::Wood));
@@ -264,7 +272,7 @@ mod tests {
         while !d.takes_fire(Stuff::Wood) { assert!(d.heated(Stuff::Wood, 1., S)); secs += S; }
         assert!((1.5..6.).contains(&secs), "{secs}");
         let dry = after(Stuff::Wood, d, 10., |d| { d.heated(Stuff::Wood, 1., S); });
-        assert!(dry.dry(Stuff::Wood) && dry.brittle(Stuff::Wood) == 1.6 && dry.burns(Stuff::Wood) > 1.5 && dry.weighs(Stuff::Wood) < 1.);
+        assert!(dry.dry(Stuff::Wood) && dry.brittle(Stuff::Wood) == 1.6 && dry.burns(Stuff::Wood) > 1.5 && dry.adds(Stuff::Wood) < 0.);
         assert!(dry.sleeps(Stuff::Wood), "it stays dry");
     }
     #[test]
@@ -335,6 +343,10 @@ mod tests {
         assert!(full.heals(s) && full.thick(s) > 1.2 && !full.takes_fire(s) && full.bleeds(s).is_some());
         let bad = run(Some(Damp::of(Stuff::Bile)), 60.);
         assert!(bad.killed(s) && !bad.heals(s), "{bad:?}");
+        // It goes on through what it has killed, or nobody further up would ever get enough of it.
+        let mut up = [Damp::rest(s); 6];
+        for _ in 0..600 { let was = up; for k in 0..up.len() { up[k].fed(s, Some(if k == 0 { Damp::of(Stuff::Bile) } else { was[k - 1] }), S); } }
+        assert!(up.iter().all(|d| d.killed(s)), "{up:?}");
         assert_eq!(run(Some(Damp::rest(s)), 60.), Damp::rest(s));
         assert!(chilled(Damp::rest(s)).brittle(s) == 4. && chilled(full).bleeds(s).is_none());
     }

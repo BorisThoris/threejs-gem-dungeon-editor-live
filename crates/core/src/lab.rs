@@ -160,6 +160,15 @@ impl World {
     pub fn lab_bar(&mut self, door: usize, planks: bool, grate: f32) { let until = if grate > 0. { self.time + grate } else { 0. }; let d = &mut self.floor.doors[door]; (d.barred, d.grate_until) = (planks, until); self.sim.dirty = true; }
     /// Stands a pillar somewhere.
     pub fn lab_pillar(&mut self, x: f32, y: f32) -> usize { self.sim.dirty = true; self.floor.add_thing(ThingKind::Pillar, x, y, 0).id }
+    /// A door of planks that stands by itself, seen from the west or the east.
+    pub fn lab_leaf(&mut self, x: f32, y: f32) {
+        let (x, y) = (x as i32, y as i32);
+        let made = Door { kind: DoorKind::Door, x, y, across: true, room: 0, other: 0, open: 0., locked: false, barred: true, grate_until: 0., jammed: false, seen: true, hits: 0, broken: false, wide: 2 };
+        for k in 0..2 { let i = self.floor.idx(x as f32 + 0.5, (y + k) as f32 + 0.5); self.floor.door_at[i] = self.floor.doors.len() as _; }
+        self.floor.doors.push(made);
+        self.floor.seed ^= 1;
+        self.sim.dirty = true;
+    }
     /// A real floor with nobody on it, two steps in front of a door of this biome (seeds without one are passed over).
     pub fn lab_door(seed: u32, biome: Biome) -> World {
         let (mut w, x, y, d) = (seed..seed + 40).flat_map(|s| (1..=crate::tuning::FLOORS).map(move |k| (s, k))).find_map(|(s, depth)| {

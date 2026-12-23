@@ -512,6 +512,21 @@ pub mod heat {
 }
 
 
+/// What stays on a body after it was done, 0 to 255. See `crate::stain`.
+pub mod stain {
+    /// How far round a grain that was eaten the others are, and the most that can come to.
+    pub const GNAWS: u8 = 90;
+    pub const GNAWED_MOST: u8 = 230;
+    /// How much iron rusts for each third of the way that it dries, in a fifth of a second in water, and the most there is of it.
+    pub const RUSTS: u8 = 60;
+    pub const SOAKS: u8 = 2;
+    pub const RUST_MOST: u8 = 230;
+    /// On the plate of one who was found long after something ate through it.
+    pub const EATEN_RUSTS: u8 = 190;
+    /// Frost that goes in a fifth of a second: it is gone a little before what it made brittle is not.
+    pub const THAWS: u8 = 3;
+}
+
 /// How creatures make do with what is left of them. See `crate::minds` and `crate::salvage`.
 pub mod minds {
     /// Below these they crawl, stay down, and cannot use an arm.
@@ -852,6 +867,17 @@ pub mod beings {
     pub const SPLITS_APART: f32 = 0.45;
 }
 
+/// Light out of matter, and what stands in its way. See `shine.rs`.
+pub mod shine {
+    /// How far a whole Warden and a full sac shine. What is left of either shines less far.
+    pub const WARDEN: f32 = 3.4;
+    pub const SAC: f32 = 4.;
+    /// With no more than this share of it left a light is out.
+    pub const GOES_OUT: f32 = 0.04;
+    /// A body's shadow is so many times as wide as its grains are from its middle on the average, and goes by all but this share of them for its height.
+    pub const REACHES: f32 = 0.85;
+    pub const STRAY: f32 = 0.04;
+}
 
 /// What is there to be found by whoever looks. See `crate::secrets`.
 pub mod secrets {
@@ -981,4 +1007,14 @@ pub mod green {
     pub const GROWN: f32 = 0.15;
     /// How readily grass hands on fire, against oil: the shortest, and what the highest has over that.
     pub const CATCHES: (f32, f32) = (0.08, 0.2);
+}
+
+/// How damp bodies are: see `soaking`.
+pub mod soaking {
+    /// How wide a patch is that is kept as one, in grains.
+    pub const WIDE: f32 = 4.;
+    /// How long the lab leaves a thing in what it soaks it in, in fifths of a second.
+    pub const LONG: u32 = 450;
+    /// The share of what froze when it was full that comes off there and then, for what splits the worst.
+    pub const BURSTS: f32 = 0.12;
 }

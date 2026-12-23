@@ -9,7 +9,8 @@ struct Mid { @builtin(position) clip: vec4f, @location(0) @interpolate(flat, eit
 struct Surface { @location(0) color: vec4f, @location(1) shape: vec4f }
 
 // Every figure's slots (place, part, normal, gloss, colour, glow); where each part is this frame, three rows of a matrix;
-// four texels for each thing drawn, after a first four that say how many there are; and the skins of touched bodies.
+// four texels for each thing drawn, after a first four that say how many there are; and the skins of touched bodies, as
+// `state.rs` has them.
 @group(2) @binding(0) var slots: texture_2d<u32>;
 @group(2) @binding(1) var bones: texture_2d<f32>;
 @group(2) @binding(2) var heads: texture_2d<u32>;
@@ -103,10 +104,16 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
     var rgb = vec3f(f32(s.w & 255u), f32((s.w >> 8u) & 255u), f32((s.w >> 16u) & 255u)) / 255.0;
     var glow = f32(s.w >> 24u) / 255.0;
     var heat = 0u;
+    var gloss = (s.z >> 24u) & 15u;
+    var holds = false;
     if (h0.w != 0xffffffffu) {
-        let q = textureLoad(skins, texel(h0.w + j), 0).x;
+        let both = textureLoad(skins, texel(h0.w + j), 0).xy;
+        let q = both.x;
         if ((q >> 31u) == 0u) { return o; }
         rgb = vec3f(f32(q & 255u), f32((q >> 8u) & 255u), f32((q >> 16u) & 255u)) / 255.0;
+        gloss = both.y & 15u;
+        glow = f32((both.y >> 4u) & 255u) / 255.0;
+        holds = ((both.y >> 12u) & 1u) != 0u;
         heat = ((q >> 24u) & 127u) * 2u;
         let h = shines(rgb, f32(heat));
         rgb = h.rgb;
@@ -132,10 +139,11 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
     let h2 = head(lo, 2u);
     let h3 = head(lo, 3u);
     let flags = h2.w;
-    let sways = bitcast<f32>(h3.z);
+    let lie = unpack2x16unorm(h3.w) * vec2f(1.0, 16.0);
+    let sways = lie.x;
     if (sways > 0.0) {
         // A tree gives with the wind, more the higher up, and its leaves do not all go at once.
-        let up = max(p.z - bitcast<f32>(h3.w), 0.0);
+        let up = max(p.z - bitcast<f32>(h3.z), 0.0);
         let b = blows_at(p.xy);
         let own = hash(vec2f(f32(j), 7.0));
         p += vec3f(b * (sways * up * up + 0.004 * sin(g.eye.w * (4.0 + 3.0 * own) + own * 40.0) * min(up, 1.0)), 0.0);
@@ -169,14 +177,14 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
         // What is held sits right against the lantern: darker stuff, and only the flame itself shining, or it all burns to white.
         rgb *= 0.55;
         glow = select(glow * 0.3, glow * 0.55, glow > 0.8);
-        // Iron that has been through fire: gloss 7 is iron, and nothing else is.
-        if (((s.z >> 24u) & 15u) == 7u) { let h = shines(rgb, bitcast<f32>(h3.y)); rgb = h.rgb; glow = max(glow, h.glow * 0.6); }
+        // What in it holds warmth, and has been through fire.
+        if (holds) { let h = shines(rgb, bitcast<f32>(h3.y)); rgb = h.rgb; glow = max(glow, h.glow * 0.6); }
     }
-    // Wet through: darker, and it shines; so do the last of it, low down, where it runs to.
+    // Wet through: darker, and it shines. It dries from the top, and the last of it is low down, where it runs to.
     let wet = f32((flags >> 8u) & 255u) / 255.0;
-    var gloss = (s.z >> 24u) & 15u;
     if (wet > 0.0 && burn == 0u) {
-        let k = clamp(wet * 1.6 - 0.5 * hash(vec2f(f32(j), 3.0)), 0.0, 1.0);
+        let high = (p.z - bitcast<f32>(h3.z)) / lie.y;
+        let k = clamp((wet * 1.7 - high) * 3.0 - 0.5 * hash(vec2f(f32(j), 3.0)), 0.0, 1.0);
         rgb *= 1.0 - 0.38 * k; gloss = max(gloss, u32(9.0 * k));
     }
     var o2 = square(i, p, n, bitcast<f32>(h3.x) * select(1.0, 1.65, core), rgb, glow, burn, gloss, f32(j), 1e4);
