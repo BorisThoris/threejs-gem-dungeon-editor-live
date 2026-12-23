@@ -56,7 +56,7 @@ pub struct Scene {
     keys: Vec<u64>, /// Seconds since each room was last in sight, and how often that was asked.
     unseen: Vec<f32>, asked: usize, /// Doors between the eye and each room.
     deep: Vec<u8>, /// What burning left of a barrel (false) or a crate (true).
-    stumps: Vec<(f32, f32, bool)>,
+    stumps: Vec<Stump>,
     offers: (u32, u32, usize, usize, [Option<Relic>; 3], Option<Weapon>),
     lights: Vec<Light>,
 }
@@ -69,12 +69,24 @@ const LEAVES: u32 = 1 << 28;
 /// Light on the hand that holds it, before the lamp's own strength.
 const IN_HAND: f32 = 0.085;
 
+/// What burning left of a barrel or a crate, and when its embers are out. That is not known until it is first drawn.
+#[derive(Clone, Copy)]
+struct Stump { x: f32, y: f32, crate_: bool, dies: Option<f32> }
+/// So many seconds after the fire.
+const EMBERS_LAST: f32 = 25.;
+impl Stump {
+    /// Of a room that burnt long ago.
+    fn old((x, y, crate_): (f32, f32, bool)) -> Stump { Stump { x, y, crate_, dies: Some(f32::MIN) } }
+    fn out(&self, now: f32) -> bool { self.dies.is_some_and(|t| now >= t) }
+    fn pose(&self, now: f32, g: f32) -> Pose { Pose { dead: self.out(now), ..still(if self.crate_ { Figure::CrateStump } else { Figure::BarrelStump }, [self.x, self.y, g], 0.) } }
+}
+
 impl Scene {
     pub fn forget(&mut self) { self.unseen.clear(); self.stumps.clear(); self.casts.forget(); self.near.forget(); self.lit.forget(); }
     /// Barrels and crates burn down to a stump. Smashing one leaves none, so only the event can tell.
     pub fn note(&mut self, events: &[Event]) {
         for e in events.iter().filter(|e| e.kind == Ev::Consumed) {
-            for kind in [ThingKind::Barrel, ThingKind::Crate] { if e.n == kind as usize as f32 { self.stumps.push((e.x, e.y, kind == ThingKind::Crate)); } }
+            for kind in [ThingKind::Barrel, ThingKind::Crate] { if e.n == kind as usize as f32 { self.stumps.push(Stump { x: e.x, y: e.y, crate_: kind == ThingKind::Crate, dies: None }); } }
         }
     }
 
@@ -167,8 +179,8 @@ impl Scene {
         }
         for l in &w.lost {
             let (id, g) = (LOST | l.id, s.level.ground_at(l.at.0, l.at.1));
-            // In the air it throws a shadow of its own.
-            if (l.at.0 - s.cam.eye[0]).hypot(l.at.1 - s.cam.eye[1]) < FAR { self.near.note(id, l.figure, &l.body, &l.parts, g, !l.rests); }
+            // A sword in the air throws a shadow and one that lies does not; a pillar throws one either way. `cast` goes by how high it stands.
+            if (l.at.0 - s.cam.eye[0]).hypot(l.at.1 - s.cam.eye[1]) < FAR { self.near.note(id, l.figure, &l.body, &l.parts, g, true); }
             if s.cam.sees([l.at.0, l.at.1, l.at.2], 1.2) { out.body(id, l.figure, &l.body, g, 0., 0., |parts, _| parts.clone_from(&l.parts)); }
         }
     }
@@ -226,7 +238,7 @@ impl Scene {
             self.marks.push(mark(10, [p.x, p.y, g + 0.02], [p.long * 0.62; 2], [p.face, p.long * 0.5, 0., 0.], if clear { [10, 12, 14] } else { f.rgb }, 1., if clear { 0.5 } else { 0.85 } * shows, LIT));
         }
     }
-    /// Light out of whatever is there: bodies and loose grains that are hot, burn or glow, and what clear things throw back of it.
+    /// Light out of whatever is there: bodies and loose grains that are hot, burn or glow.
     fn shining(&mut self, s: &Shot, w: &World) {
         let shown: Vec<[u8; 3]> = s.pools.lights.iter().map(|l| l.2).collect();
         let mut lit = std::mem::take(&mut self.lit);
@@ -239,32 +251,9 @@ impl Scene {
             self.glow(s, at, r, c, 0.15);
             self.near_hands(s, at, r, c);
         }
-        self.thrown_back(s, &mut lit);
         self.lit = lit;
         let k = w.player.blade_heat(w.time);
         if k > 0.1 && w.player.blade_lit_until <= w.time { self.on_hands([0.2, 0.7, 0.4], [0.3 * k, 0.08 * k, 0.02 * k]); }
-    }
-    /// The six nearest clear things that a light falls on each give a point or two of it back, in their own colour. It comes and goes as
-    /// the eye moves, and not with time.
-    fn thrown_back(&mut self, s: &Shot, lit: &mut Lit) {
-        let eye = s.cam.eye;
-        let far = |p: &V3| (p[0] - eye[0]).hypot(p[1] - eye[1]);
-        lit.clear.retain(|c| far(&c.at) < 8. && s.cam.sees(c.at, 0.3));
-        lit.clear.sort_unstable_by(|a, b| far(&a.at).total_cmp(&far(&b.at)).then(a.key.cmp(&b.key)));
-        for c in lit.clear.iter().take(6) {
-            let fall = |g: &Glow| { let d: V3 = std::array::from_fn(|i| g.at[i] - c.at[i]); let k = dot(d, d) / (g.at[3] * g.at[3]); if k < 1. { (1. - k) * (1. - k) / (1. + 2.5 * k) } else { 0. } };
-            let Some((l, k)) = self.glows.iter().map(|g| (g, fall(g) * g.color[0].max(g.color[1]).max(g.color[2]))).max_by(|a, b| a.1.total_cmp(&b.1)).filter(|l| l.1 > 0.25) else { continue };
-            if !clear(s.floor, c.at[0], c.at[1], l.at[0], l.at[1], true) { continue; }
-            let top = l.color[0].max(l.color[1]).max(l.color[2]);
-            let rgb: [u8; 3] = std::array::from_fn(|i| (c.rgb[i] as f32 * (0.35 + 0.65 * l.color[i] / top)) as u8);
-            let turn = (c.at[1] - eye[1]).atan2(c.at[0] - eye[0]) * 9. + far(&c.at) * 2.3;
-            for (n, off) in [(0., 0.05), (1.9, -0.07)] {
-                let size = 3.6 * ((turn + c.key as f32 * 0.7 + n).sin()).max(0.) * k.min(1.).sqrt();
-                if size < 1. { continue; }
-                let at = [c.at[0] + s.cam.right[0] * off - s.cam.fwd[0] * 0.06, c.at[1] + s.cam.right[1] * off - s.cam.fwd[1] * 0.06, c.at[2] + 0.06 + off * 0.5];
-                self.marks.push(mark(7, at, [(size + 2.) / 32.; 2], [size, 0., 0., 0.], rgb, 1.8, k.min(1.), 0));
-            }
-        }
     }
 
     /// What the shop is offering. Asked again only when something was bought or the floor changed.
@@ -293,18 +282,19 @@ impl Scene {
         for t in f.things.iter().filter(|t| hid(t)) { mix(&mut self.keys[t.room], 53 + t.id as u64); }
         for t in &f.things { mix(&mut self.keys[t.room], t.gone as u64 | (t.on as u64) << 1 | (t.state.min(3) as u64) << 2 | (t.n as u64 & 255) << 4 | ((veins && t.kind == ThingKind::Vein) as u64) << 12 | (t.id as u64) << 16); }
         if let Some(w) = s.world { for p in &w.props { mix(&mut self.keys[f.things[p.thing].room], 91 + p.thing as u64); } }
-        for t in &self.stumps { let r = f.room_of(t.0, t.1).max(0) as usize; mix(&mut self.keys[r], 77); }
+        // One whose embers have just gone out has its room drawn again, once.
+        for t in &mut self.stumps { t.dies.get_or_insert(s.time + EMBERS_LAST); let r = f.room_of(t.x, t.y).max(0) as usize; mix(&mut self.keys[r], 77 + t.out(s.time) as u64); }
         self.look_about(s);
         let (ex, ey) = (s.cam.eye[0], s.cam.eye[1]);
         let (stumps, unseen) = (&self.stumps, &self.unseen);
-        let old: Vec<_> = s.world.iter().flat_map(|w| &w.secrets.scenes).flat_map(|s| &s.stumps).copied().collect();
+        let old: Vec<_> = s.world.iter().flat_map(|w| &w.secrets.scenes).flat_map(|s| &s.stumps).map(|t| Stump::old(*t)).collect();
         for (i, r) in f.rooms.iter().enumerate() {
             let mid = [r.x as f32 + r.w as f32 * 0.5, r.y as f32 + r.h as f32 * 0.5, 1.4];
             let round = (r.w as f32).hypot(r.h as f32) * 0.5;
             if (mid[0] - ex).hypot(mid[1] - ey) - round > 26. { continue; }
             out.room(i, self.keys[i], unseen[i] < 0.6, |to| {
                 for (_, t) in f.things.iter().enumerate().filter(|(k, t)| t.room == i && !hid(t) && s.world.is_none_or(|w| w.prop(*k).is_none())) { dress(t, s.level, veins, to); }
-                for (x, y, crate_) in stumps.iter().chain(&old) { if f.room_of(*x, *y).max(0) as usize == i { to.push(still(if *crate_ { Figure::CrateStump } else { Figure::BarrelStump }, [*x, *y, s.level.ground_at(*x, *y)], 0.)); } }
+                for t in stumps.iter().chain(&old) { if f.room_of(t.x, t.y).max(0) as usize == i { to.push(t.pose(s.time, s.level.ground_at(t.x, t.y))); } }
             });
         }
         // A doorway shows from both its sides, so it stands by itself.
@@ -716,4 +706,18 @@ fn dress(t: &Thing, level: &Level, veins: bool, to: &mut Vec<Pose>) {
         _ => return,
     };
     to.push(p);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn embers_go_out() {
+        assert!(Stump::old((3., 4., true)).pose(0., 0.).dead, "it burnt long ago");
+        let t = Stump { x: 3., y: 4., crate_: false, dies: Some(100. + EMBERS_LAST) };
+        assert!(!t.pose(100., 0.).dead && !t.pose(99. + EMBERS_LAST, 0.).dead);
+        assert!(t.pose(100. + EMBERS_LAST, 0.).dead);
+        assert!(!Stump { dies: None, ..t }.pose(1e6, 0.).dead, "nobody has seen it burn yet");
+    }
 }

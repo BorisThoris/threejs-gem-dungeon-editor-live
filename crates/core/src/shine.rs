@@ -18,8 +18,6 @@ fn glows(s: &Slot, stuff: Stuff) -> f32 { let own = if stuff == s.stuff { s.glow
 pub fn light(glow: u8) -> f32 { (glow as f32 / 255.).powi(2) }
 /// How brightly it shines for being hot and not alight, 0 to 1.
 pub fn heat(heat: u8) -> f32 { if (SHINES..=ALIGHT).contains(&heat) { (heat - SHINES) as f32 / (ALIGHT - SHINES) as f32 } else { 0. } }
-/// Clear and shiny, and stays where it is: light comes back out of it.
-pub fn clear(s: Stuff) -> bool { let r = s.row(); r.gloss >= CLEAR && r.flow.is_none() }
 fn linear(c: [u8; 3]) -> [f32; 3] { c.map(|c| (c as f32 / 255.).powf(2.2)) }
 
 /// So much light, by where it comes from, in grains that shine as hard as they can; and the colour of the first, times that.
@@ -39,9 +37,9 @@ impl Shine {
 }
 
 /// What is left of one part of a body: how many grains, the box they fill in the part's own space, the light they give and the
-/// middle of that; and how many are clear, their colour and where one is.
+/// middle of that.
 #[derive(Clone, Copy, Debug)]
-pub struct Bit { part: u16, n: u32, lo: V, hi: V, shine: Shine, from: V, clear: u32, gem: ([u8; 3], V) }
+pub struct Bit { part: u16, n: u32, lo: V, hi: V, shine: Shine, from: V }
 /// What is left of a whole one, part by part. Worked out when the body changes, and put where it stands every frame.
 #[derive(Clone, Default, Debug)]
 pub struct Rest(Vec<Bit>);
@@ -52,8 +50,7 @@ pub struct Stood { /// Grains there are, and their middle.
     pub n: u32, pub mid: V, /// About how far from the middle they reach, and from which height to which, but for a stray splinter.
     pub r: f32, pub low: f32, pub top: f32,
     pub shine: Shine, /// Where its light comes from.
-    pub from: V,
-    pub clear: u32, pub gem: ([u8; 3], V) }
+    pub from: V }
 
 impl Rest {
     /// Of a body; `whole` does for one that has never been touched.
@@ -65,16 +62,12 @@ impl Rest {
     fn count(f: Figure, held: impl Fn(usize) -> Option<(Stuff, u8, [u8; 3])>) -> Rest {
         let p = plan(f);
         let far = V(f32::MAX, f32::MAX, f32::MAX);
-        let mut all = vec![Bit { part: 0, n: 0, lo: far, hi: -far, shine: Shine::default(), from: V::default(), clear: 0, gem: ([0; 3], V::default()) }; p.parts];
-        // Most are the same stuff as the one before.
-        let mut last = None;
+        let mut all = vec![Bit { part: 0, n: 0, lo: far, hi: -far, shine: Shine::default(), from: V::default() }; p.parts];
         for (i, s) in p.slots.iter().enumerate() {
             let Some((stuff, warm, rgb)) = held(i) else { continue };
             let b = &mut all[s.part as usize];
             (b.part, b.n) = (s.part, b.n + 1);
             (b.lo, b.hi) = (V(b.lo.0.min(s.at.0), b.lo.1.min(s.at.1), b.lo.2.min(s.at.2)), V(b.hi.0.max(s.at.0), b.hi.1.max(s.at.1), b.hi.2.max(s.at.2)));
-            let is = match last { Some((of, is)) if of == stuff => is, _ => { let is = clear(stuff); last = Some((stuff, is)); is } };
-            if is { b.clear += 1; if b.clear == 1 { b.gem = (rgb, s.at); } }
             let k = glows(s, stuff);
             let mut one = if k > 0. { Shine::glowing(k, rgb) } else { Shine::default() };
             if warm > ALIGHT { one.fire = 1.; } else { one.heat = heat(warm); }
@@ -98,7 +91,6 @@ impl Rest {
             o.mid = o.mid + q.put((b.lo + b.hi) * 0.5) * b.n as f32;
             o.shine.add(&b.shine);
             o.from = o.from + q.put(b.from) * b.shine.all();
-            if b.clear > 0 { if o.clear == 0 { o.gem = (b.gem.0, q.put(b.gem.1)); } o.clear += b.clear; }
         }
         if o.n == 0 { return o; }
         o.mid = o.mid * (1. / o.n as f32);
@@ -206,7 +198,7 @@ mod tests {
     fn what_is_left_is_as_tall_and_as_wide_as_what_is_left() {
         for f in [Figure::Warden, Figure::Bonehand, Figure::Ironhand, Figure::Golem, Figure::Clockwork, Figure::Slime, Figure::Harrier, Figure::Cutpurse, Figure::Husk, Figure::Rat, Figure::Crown, Figure::Sentry, Figure::Reaper, Figure::Wisp, Figure::Moth, Figure::Sporecap, Figure::Mushroom0, Figure::Mushroom1, Figure::Mushroom2, Figure::Table] {
             let s = stood(f, Act::Idle, Rest::whole(f));
-            println!("{f:?} n {} r {:.2} low {:.2} top {:.2} glow {:.1} {:?} at {:.2} clear {}", s.n, s.r, s.low, s.top, s.shine.glow, s.shine.rgb.map(|c| c / s.shine.glow.max(1e-3)), s.from.2, s.clear);
+            println!("{f:?} n {} r {:.2} low {:.2} top {:.2} glow {:.1} {:?} at {:.2}", s.n, s.r, s.low, s.top, s.shine.glow, s.shine.rgb.map(|c| c / s.shine.glow.max(1e-3)), s.from.2);
         }
         let whole = stood(Figure::Bonehand, Act::Idle, Rest::whole(Figure::Bonehand));
         assert!((0.15..0.4).contains(&whole.r) && (1.2..2.).contains(&whole.top) && whole.low < 0.15, "{whole:?}");

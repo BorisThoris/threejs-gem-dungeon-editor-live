@@ -34,7 +34,7 @@ impl Near {
         };
         let mut is = rest.stood(parts, &mut self.room);
         if is.n == 0 { return; }
-        for h in [&mut is.mid.2, &mut is.low, &mut is.top, &mut is.from.2, &mut is.gem.1.2] { *h += ground; }
+        for h in [&mut is.mid.2, &mut is.low, &mut is.top, &mut is.from.2] { *h += ground; }
         self.seen.push(Seen { id, ground, casts, is });
     }
 }
@@ -115,5 +115,28 @@ mod tests {
         assert_eq!(first, sorted(shadows(&all, &glows)));
         assert!(shadows(&all, &[]).is_empty(), "without a light there is no shadow");
         assert!(shadows(&[one(1, 3., 0.1, 1.6)], &glows).is_empty(), "nor of what carries the only one");
+    }
+
+    /// A pillar throws a shadow while it goes over and when it lies there, and its splinters none.
+    #[test]
+    fn pieces_go_by_the_same_rule_as_bodies() {
+        let mut w = gem_core::World::lab(5);
+        w.mobs.clear();
+        w.lab_pillar(9.5, 5.5);
+        let glows = [lamp(7.5, 6.)];
+        let (mut near, mut most, mut ends) = (Near::default(), 0, 0);
+        w.lab_bomb(9.5, 6.1);
+        for _ in 0..60 * 8 {
+            w.step(&gem_core::Input::default());
+            near.begin();
+            for l in &w.lost { near.note(l.id, l.figure, &l.body, &l.parts, 0., true); }
+            let eye = [9.5, 9., 1.4];
+            for s in &near.seen { assert!(s.is.r.is_finite() && s.is.top >= s.is.low, "{:?}", s.is); }
+            ends = near.seen.iter().filter(|s| worth(s, &glows, eye) > 0.).count();
+            most = most.max(ends);
+            for s in &near.seen { if s.is.top < LOW { assert_eq!(worth(s, &glows, eye), 0.); } }
+        }
+        println!("{} pieces, at most {most} with a shadow, {ends} at the end", w.lost.len());
+        assert!(most > 0);
     }
 }
