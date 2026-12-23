@@ -1,6 +1,6 @@
 //! What stands up out of other creatures' leavings.
 
-use crate::foes::{ARMOR, BONES, SHADE, deadman};
+use crate::foes::{ARMOR, BONES, DULL, RIM, SHADE, deadman};
 use crate::palette::*;
 use crate::rig::*;
 use crate::sdf::*;
@@ -69,8 +69,32 @@ pub fn husk(m: &mut Model, act: Act, t: f32) {
     m.put(SEAM, orb(0.055), j.shoulder[0]).join(0., SEAM, orb(0.04), j.shoulder[0] + v(0.05, 0.05, 0.06));
     m.on(Zone::Torso);
     seam(m, &[j.chest + j.spine.go(v(0.08, -0.10, 0.08)), j.chest + j.spine.go(v(0.11, 0., 0.10)), j.chest + j.spine.go(v(0.08, 0.10, 0.09))], 0.024);
-    m.on(Zone::Head).whole(|m| { m.within(j.head, j.look, face); });
+    m.on(Zone::Head).whole(|m| { m.within(j.head, j.look, |m| { face(m); cap(m); }); });
+    plates(m, &j);
     m.heap(heap);
+}
+/// What it can put on, if there is iron lying about: it stands up without. Each is a shell of its own and hangs by its straps.
+fn plates(m: &mut Model, j: &Joints) {
+    m.wear(|m| {
+        m.within(j.chest + j.spine.go(v(0.01, 0., -0.13)), j.spine, |m| {
+            for (x, y) in [(1., 0.02), (-1., -0.02)] {
+                m.put(DULL, ball(0.315, 0.385, 0.30), v(0., y, 0.)).join(0.02, RIM, ball(0.325, 0.018, 0.305), v(0., -0.08, 0.))
+                    .cut(VOID, ball(0.275, 0.345, 0.265), v(0., y, 0.)).cut(VOID, block(0.4, 0.6, 0.6, 0.), v(-0.32 * x, 0., 0.)).cut(VOID, block(0.6, 0.6, 0.2, 0.), v(0., 0., 0.39)).cut(VOID, block(0.6, 0.6, 0.12, 0.), v(0., 0., -0.32));
+            }
+        });
+        for (i, y) in [(0, -1.), (1, 1.)] {
+            m.within(j.shoulder[i] + j.spine.go(v(0., 0.05 * y, 0.05)), j.spine.then(roll(0.45 * y)), |m| {
+                m.put(DULL.up(0.3), ball(0.24, 0.22, 0.19), V::default()).join(0., RIM, Shape::Ring(0.215, 0.022), v(0., 0., -0.02)).cut(VOID, ball(0.205, 0.185, 0.155), v(0., 0., -0.01)).cut(VOID, block(0.4, 0.4, 0.2, 0.), v(0., 0., -0.24));
+            });
+        }
+        // Down the shin of the bone leg; the other is iron already.
+        let up = j.hips + v(0., -0.12, 0.) - j.foot[0];
+        m.within(j.foot[0], aim(up, FWD), |m| { m.put(DULL, Shape::Cone(0.10, 0.115, 0.11), v(0.01, 0., 0.17)).cut(VOID, Shape::Cone(0.075, 0.09, 0.13), v(0.01, 0., 0.17)).cut(VOID, block(0.1, 0.2, 0.4, 0.), v(-0.13, 0., 0.17)); });
+    });
+}
+/// A bowl of a helmet, over both halves of the head.
+fn cap(m: &mut Model) {
+    m.wear(|m| { m.put(DULL.up(0.2), ball(0.285, 0.29, 0.25), v(-0.01, 0.01, 0.07)).join(0., RIM, Shape::Ring(0.28, 0.022), v(-0.01, 0.01, 0.09)).cut(VOID, ball(0.25, 0.255, 0.215), v(-0.01, 0.01, 0.065)).cut(VOID, block(0.5, 0.5, 0.3, 0.), v(0., 0., -0.225)); });
 }
 /// Half a skull and half an iron hood, pushed together out of true. One eye is a miner's lamp-orange, the other a hole
 /// with light in it that runs down the cheek; the jaw belongs to neither.

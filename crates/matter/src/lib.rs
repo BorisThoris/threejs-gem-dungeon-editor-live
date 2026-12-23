@@ -294,6 +294,27 @@ mod tests {
         assert!(left as f32 > body as f32 * 0.97, "only {left} of {body} hold together without it");
     }
 
+    /// How much of a body still hangs on its heart when all it wears is gone, and how many plates of any size there are.
+    fn bared(f: Figure) -> (f32, usize) {
+        let p = plan(f);
+        let flood = |from: Vec<usize>, seen: &mut Vec<bool>, worn: bool| { let (mut todo, mut n) = (from, 0); for i in &todo { seen[*i] = true; } while let Some(i) = todo.pop() { n += 1; for &j in p.near[i].iter().filter(|j| **j != NONE && p.slots[**j as usize].worn == worn) { if !std::mem::replace(&mut seen[j as usize], true) { todo.push(j as usize); } } } n };
+        let mut seen = vec![false; p.slots.len()];
+        let left = flood((0..p.slots.len()).filter(|i| p.slots[*i].zone == Zone::Heart).collect(), &mut seen, false);
+        let mut plates = 0;
+        for i in 0..p.slots.len() { if p.slots[i].worn && !seen[i] && flood(vec![i], &mut seen, true) > 40 { plates += 1; } }
+        (left as f32 / p.slots.iter().filter(|s| !s.worn).count() as f32, plates)
+    }
+    #[test]
+    fn whatever_wears_plates_stands_without_them() {
+        for (f, plates) in [(Figure::Husk, 6), (Figure::Warden, 5)] {
+            let (left, n) = bared(f);
+            println!("{f:?} {left} {n} worn {} of {}", plan(f).slots.iter().filter(|s| s.worn).count(), plan(f).slots.len());
+            assert!(left > 0.97, "{f:?}: only {left} of it holds together without them");
+            assert!(n >= plates, "{f:?}: {n} plates");
+            assert!(plan(f).slots.iter().all(|s| !s.worn || s.stuff == Stuff::Iron), "{f:?} wears what is not iron");
+        }
+    }
+
     /// The eyes behind the slit are his own, and a plate that is struck off takes no other plate with it.
     #[test]
     fn plates_come_off_one_by_one() {

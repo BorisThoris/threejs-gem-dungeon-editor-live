@@ -48,24 +48,36 @@ pub fn warden(m: &mut Model, act: Act, t: f32) {
     m.on(Zone::Loose).turn(mt(DARK_IRON, -1.1), Shape::Cloth(Cloth { h: 0.64 * s, top: 0.20 * s, hem: 0.33 * s, flat: 0.86, folds: 7., deep: 0.05, rag: 0.26, sway: (p.sway.0 * s, p.sway.1 * s), phase: p.t * 2. }), j.hips + j.spine.go(v(0., 0., 0.24 * s)), j.spine);
     m.turn(mt(LEATHER, -1.), block(0.05, 0.20, 0.36, 0.04), j.hips + v(0.30 + p.sway.0 * 0.4, p.sway.1 * 0.5, -0.08), pitch(-0.10 - p.sway.0)).join_turn(0., ARMOR, block(0.07, 0.24, 0.05, 0.03), j.hips + v(0.31, 0., 0.22), pitch(-0.1));
     m.on(Zone::Torso);
-    // Barrel chest, with a banked fire behind a grate.
-    m.turn(ARMOR, ball(0.40, 0.52, 0.42), j.chest + j.spine.go(v(0.02, 0., -0.12)), j.spine);
+    // What is under the plates: a black cage from the hips to the shoulders, open in front, and a banked fire in it.
+    let cage = mt(DARK_IRON, -1.5);
+    m.turn(cage, Shape::Cone(0.27, 0.25, 0.24), j.hips + j.spine.go(v(0.02, 0., 0.20)), j.spine);
+    m.within(j.chest + j.spine.go(v(0.02, 0., -0.12)), j.spine, |m| {
+        m.put(cage, ball(0.345, 0.465, 0.365), V::default()).cut(SHADE, block(0.20, 0.23, 0.21, 0.06), v(0.36, 0., 0.02));
+        for z in [-0.17, 0.17] { m.put(ARMOR.up(0.4), Shape::Ring(0.335, 0.022), v(0., 0., z)); }
+    });
+    // Barrel chest, in two halves, with a grate in the front one.
+    m.wear(|m| { m.within(j.chest + j.spine.go(v(0.02, 0., -0.12)), j.spine, |m| for x in [1., -1.] {
+        m.put(ARMOR, ball(0.40, 0.52, 0.42), V::default()).cut(ARMOR, ball(0.35, 0.47, 0.37), V::default()).cut(ARMOR, block(0.4, 0.7, 0.7, 0.), v(-0.41 * x, 0., 0.));
+        if x > 0. { m.cut(SHADE, block(0.16, 0.19, 0.17, 0.06), v(0.40, 0., 0.02)); }
+    }); });
     m.within(j.chest + j.spine.go(v(0., 0., -0.12)), j.spine, |m| {
-        m.cut(SHADE, block(0.16, 0.19, 0.17, 0.06), v(0.42, 0., 0.02));
         m.on(Zone::Heart).put(if lit { mat(FIRE).up(0.2).glow(1.).pat(|p| -p.2 * 7.) } else { mat(BLACK) }, ball(0.10, 0.19, 0.17), v(0.24, 0., -0.02)).on(Zone::Torso);
+        m.wear(|m| {
         for y in [-0.12, -0.04, 0.04, 0.12] { m.limb(ARMOR.up(-0.4).thin(), v(0.41, y, -0.17), v(0.41, y, 0.20), 0.020, 0.020); }
         m.put(ARMOR.up(0.5), Shape::Ring(0.43, 0.030), v(0.02, 0., -0.20));
         for y in [-0.27, 0.27] { for z in [-0.12, 0.12] { m.dot(v(0.38, y, z), v(1., y, 0.2), 0xb09a83, 0.).wide(1); } }
+        });
     });
     // Three lapped bands where a belly would be.
-    for k in 0..3 { let w = k as f32; m.turn(ARMOR.up(0.25 - 0.2 * w), Shape::Cone(0.37 - 0.02 * w, 0.33 - 0.02 * w, 0.075), j.hips + j.spine.go(v(0.02, 0., 0.30 - 0.12 * w)), j.spine); }
+    m.wear(|m| for k in 0..3 { let w = k as f32; let at = j.hips + j.spine.go(v(0.02, 0., 0.30 - 0.12 * w)); m.turn(ARMOR.up(0.25 - 0.2 * w), Shape::Cone(0.37 - 0.02 * w, 0.33 - 0.02 * w, 0.075), at, j.spine).cut_turn(ARMOR, Shape::Cone(0.285, 0.265, 0.1), at, j.spine); });
     for (i, y) in [(0, -1.), (1, 1.)] {
         // Pauldrons like cage lids, and spikes on them.
-        m.within(j.shoulder[i] + j.spine.go(v(0., 0.05 * y, 0.08)), j.spine.then(roll(0.35 * y)), |m| {
-            m.put(ARMOR.up(0.2), ball(0.29, 0.28, 0.23), V::default()).cut(ARMOR, block(0.5, 0.5, 0.3, 0.), v(0., 0., -0.36));
+        m.put(cage, ball(0.17, 0.17, 0.15), j.shoulder[i]);
+        m.wear(|m| { m.within(j.shoulder[i] + j.spine.go(v(0., 0.05 * y, 0.08)), j.spine.then(roll(0.35 * y)), |m| {
+            m.put(ARMOR.up(0.2), ball(0.29, 0.28, 0.23), V::default()).cut(ARMOR, ball(0.245, 0.235, 0.185), v(0., 0., -0.01)).cut(ARMOR, block(0.5, 0.5, 0.3, 0.), v(0., 0., -0.36));
             m.put(ARMOR.up(-0.6), Shape::Ring(0.26, 0.045), v(0., 0., -0.06));
             for a in [-0.5f32, 0.5] { m.limb(STEEL.thin(), v(a * 0.24, 0.13 * y, 0.15), v(a * 0.42, 0.26 * y, 0.36), 0.065, 0.012); }
-        });
+        }); });
         arm(m, b, &j, i, [mt(DARK_IRON, -1.2), ARMOR], mt(LEATHER, -0.4), 0.095);
         m.turn(STEEL.up(-1.), Shape::Cyl(0.16, 0.07, 0.03), j.hand[i].lerp(j.shoulder[i], 0.30), aim(j.hand[i] - j.shoulder[i], FWD));
     }
@@ -125,9 +137,9 @@ pub fn bonehand(m: &mut Model, act: Act, t: f32) {
     m.heap(heap);
 }
 /// Plain iron, gone dull and pitted. Not the Warden's: his is brown and black, and this is the grey of a blade.
-const DULL: Mat = STEEL.up(-1.1).pat(pits);
+pub(crate) const DULL: Mat = STEEL.up(-1.1).pat(pits);
 /// Its rims, bands and folded edges, where hands and doorposts have kept it bright.
-const RIM: Mat = STEEL.up(-0.1);
+pub(crate) const RIM: Mat = STEEL.up(-0.1);
 /// The lantern makes fire of any rust there is: little of it, and dark.
 const SCALE: Mat = mt(RUST, -1.5);
 fn pits(p: V) -> f32 { let a = (p.1 * 31. + p.2 * 17.).sin() * (p.2 * 37. - p.0 * 23.).sin(); if a > 0.86 { -0.8 } else if a < -0.93 { 0.5 } else { 0. } }
