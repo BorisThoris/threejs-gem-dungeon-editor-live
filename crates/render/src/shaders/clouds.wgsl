@@ -50,15 +50,16 @@ fn clouded(way: vec3f, under: vec3f, blight: f32, dots: f32) -> vec3f {
     var at = from_;
     // The foot of a cloud is flat: where there is cloud all round, its light goes over from one grain to the next.
     let m = from_.xy - 0.5; let c = vec3i(vec2i(floor(m)), 0); let e = m - floor(m);
-    let foot = vec4f(tone_at(c), tone_at(c + vec3i(1, 0, 0)), tone_at(c + vec3i(0, 1, 0)), tone_at(c + vec3i(1, 1, 0)));
+    var foot = vec4f(0.0);
+    for (var k = 0; k < 4; k++) { foot[k] = tone_at(c + vec3i(k & 1, k >> 1u, 0)); }
     if (all(foot > vec4f(0.5))) { lit = (mix(mix(foot.x, foot.y, e.x), mix(foot.z, foot.w, e.x), e.y) - 1.0) / 14.0; }
     for (var i = 0; i < 120 && lit < 0.0; i++) {
         let half = grains_at(cell);
         let tone = (half >> (u32(cell.z % 7) * 4u)) & 15u;
         if (tone > 0u) {
             // A grain is a ball a little too big for its place, none quite in the middle of it, cut off where the next one begins.
-            let own = vec2f(cell.xy & vec2i(127)) + f32(cell.z) * 17.0;
-            let o = vec3f(cell) + 0.5 + (vec3f(hash(own), hash(own + 31.0), hash(own + 67.0)) - 0.5) * 0.3 - from_; let k = dot(o, way);
+            let own = hash(vec2f(cell.xy & vec2i(127)) + f32(cell.z) * 17.0);
+            let o = vec3f(cell) + 0.5 + (fract(own * vec3f(1.0, 57.0, 131.0)) - 0.5) * 0.3 - from_; let k = dot(o, way);
             let d = 0.62 - (dot(o, o) - k * k);
             if (d > 0.0) {
                 at = from_ + way * (k - sqrt(d));
