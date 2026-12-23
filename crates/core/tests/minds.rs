@@ -216,12 +216,14 @@ fn dies(w: &mut World, x: f32, y: f32, clad: bool) {
 fn the_unarmed_take_what_the_dead_have_dropped() {
     let mut w = meet(MobKind::Bonehand, false, 6.);
     dies(&mut w, 9.5, 6.5, true);
-    assert_eq!(w.lost.len(), 1, "a sword is left lying");
+    // His plates lie there too, and are nobody's weapon.
+    let weapons = |w: &World| w.lost.iter().filter(|l| l.suit.is_none()).count();
+    assert_eq!(weapons(&w), 1, "a sword is left lying");
     lose(&mut w, &[Zone::Held]);
     w.mobs[0].set(Mode::Chase);
     let had = all(&w);
     until(&mut w, 10., |w| !w.mobs[0].disarmed()).expect("and somebody has it now");
-    assert!(w.lost.is_empty());
+    assert_eq!(weapons(&w), 0);
     assert!((all(&w) - had).abs() < 0.5, "{had} before, {} now", all(&w));
 }
 

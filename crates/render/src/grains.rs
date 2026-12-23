@@ -59,6 +59,8 @@ const WIDE: u32 = 2048;
 const BONE_ROWS: u32 = 32;
 const HEAD_ROWS: u32 = 4;
 const SKIN_ROWS: u32 = 256;
+/// Of those, what only the player's hands may have: both, a shove, and the weapon just put away. They have no look to fall back on.
+const HELD_ROWS: u32 = 32;
 const DEAD: u32 = 1;
 const HOLES: u32 = 2;
 const HAND: u32 = 4;
@@ -137,6 +139,8 @@ impl Grains {
         let skin = if body.skin.is_empty() { u32::MAX } else { self.skin(id, f, body) };
         self.items.push(Item { f, parts: (from, self.parts.len() as u32), mid, r: plan(f).size.1.max(1.), skin, hot: 0., flash, glow, cut: 99., flags: if holes { HOLES } else { 0 } | ((std::mem::take(&mut self.wet).clamp(0., 1.) * 255.) as u32) << WET });
     }
+    /// The last of them is not seen above this height.
+    pub fn trim(&mut self, h: f32) { if let Some(i) = self.items.last_mut() { i.cut = h; } }
     /// Anything else that moves.
     pub fn put(&mut self, p: Pose) {
         let from = self.parts.len() as u32;
@@ -198,7 +202,8 @@ impl Grains {
                 self.rows.sort_by_key(|r| r.at);
                 let mut at = 0;
                 for r in &self.rows { if r.at >= at + need { break; } at = at.max(r.at + r.len.div_ceil(WIDE) * WIDE); }
-                if at + need > SKIN_ROWS * WIDE { return None; }
+                let own = if id & (HELD | WHOLE) == HELD { 0 } else { HELD_ROWS };
+                if at + need > (SKIN_ROWS - own) * WIDE { return None; }
                 self.rows.push(Row { id, at, len, rev: 0, used: 0 });
                 self.rows.len() - 1
             }
@@ -259,8 +264,10 @@ impl Grains {
         for (i, g) in grains.iter().enumerate() {
             let rank = rank(i);
             let (dx, dy) = (g.x - eye[0], g.y - eye[1]);
-            let far = dx.hypot(dy);
-            if dx * fwd[0] + dy * fwd[1] < -1. || far > 28. || rank > keep(far) { continue; }
+            // Half of them are behind the eye: those cost nothing but the asking.
+            if dx * fwd[0] + dy * fwd[1] < -1. { continue; }
+            let far = (dx * dx + dy * dy).sqrt();
+            if far > 28. || rank > keep(far) { continue; }
             let burning = g.heat > 0.8;
             let (side, glow) = match g.mind {
                 Mind::Reel => (1., 130), Mind::Creep => (1., 26),
@@ -416,7 +423,13 @@ impl Grains {
         let n = self.heads.len().div_ceil(WIDE as usize) * WIDE as usize;
         self.heads.resize(n, [0; 4]);
         send_changed(q, &c.heads, bytemuck::cast_slice(&self.heads), &mut self.had_heads);
-        for &r in &self.dirty { put_rows(q, &c.skins, r, bytemuck::cast_slice(&self.skins[(r * WIDE) as usize..((r + 1) * WIDE) as usize]), 4); }
+        // Rows beside each other go as one: it is the asking that is dear, not the bytes.
+        let mut to = 0;
+        while let Some(from) = self.dirty.iter().copied().filter(|r| *r >= to).min() {
+            to = from + 1;
+            while self.dirty.contains(&to) { to += 1; }
+            put_rows(q, &c.skins, from, bytemuck::cast_slice(&self.skins[(from * WIDE) as usize..(to * WIDE) as usize]), 4);
+        }
         self.dirty.clear();
     }
     /// What the bodies are drawn with.
@@ -509,5 +522,14 @@ mod tests {
         let held = |w: &World| w.prop(i).unwrap().body.skin.iter().map(|s| s.held).collect::<Vec<_>>();
         let (b, _) = runs.find(|(w, _)| held(w) != held(&a)).expect("another lands elsewhere");
         assert_eq!(wrong(&b, i), 0, "grains of the last run's barrel in this one's");
+    }
+
+    #[test]
+    fn a_crowd_never_takes_the_room_the_hands_need() {
+        let mut g = Grains::default();
+        g.begin(0.1, Lens::Off);
+        let n = (1..2000).take_while(|i| g.row(*i, 3000).is_some()).count();
+        assert!(n > 100, "{n}");
+        for f in [Figure::ArmLantern, Figure::ArmShove, Figure::ArmSword, Figure::ArmAxe] { assert!(g.row(HELD | f as u32, plan(f).slots.len() as u32).is_some(), "{f:?}"); }
     }
 }

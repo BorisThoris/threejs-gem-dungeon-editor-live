@@ -30,6 +30,12 @@ met. A missing limb was known to the rules by its zone, creature by creature. Fu
 | Pools | what lies on the floor, how it spreads, dries, burns, sets, carries a charge | `core/src/wet.rs` |
 | Props | furniture that has been hit or is burning; what was in it | `core/src/props.rs` |
 | Lost | a weapon out of its owner's hand, still whole | `core/src/lost.rs` |
+| Building | marks on walls, what is cracked, pillars and the roof they hold; plain doors | `core/src/building.rs`, `doors.rs` |
+| Heat | how warm a grain and a pool are, and what that does | `core/src/heat.rs` |
+| Gear | the player's own edge, plates and lantern | `core/src/gear.rs` |
+| Made rooms | rooms whose stuff is the danger and the way out | `core/src/made.rs`, `delve/dress/stock.rs` |
+| Minds, Salvage | what a creature does with what is left of it and with what lies about | `core/src/minds.rs`, `salvage.rs` |
+| Finding out | what the player has seen, and whose fire it was | `core/src/learn.rs`, `blame.rs`; the words in `ui/src/lessons.rs`, `handbook.rs` |
 | Inspector | what is under a line of sight, and the colours the lens shows | `core/src/inspect.rs` |
 | Assay Room | one of everything, to try it on | `core/src/lab.rs` |
 
@@ -46,6 +52,35 @@ in `mobs.rs` names a leg.
 **A meeting** is one row in `MEETINGS`: two stuffs and one of quench, light, set, eat. A new stuff with a `flow` and a row
 there works in barrels, wounds, pools and fire at once, and that is the test of any further rule: it goes in the bank or
 it says why not.
+
+**Heat.** Every grain has one heat. Up to 200 it is only how hot the grain is; above that it is alight, and only what has
+tinder ever is. The bank says how readily a stuff takes warmth, passes it on, and what it melts or freezes into. Anything hot
+enough counts as fire to whatever it touches, so hot iron needs no rules of its own: it lights oil and melts ice through the
+same table as an ember. Iron that meets water is `Temper`: cold at once, and brittle for a while. A pool has a temperature,
+followed only while it is frozen or chilled, and turns where it lies, as deep as it was. Cold comes from creatures.
+
+**The building.** Walls keep what is done to them, as a bounded list of marks in the World. A few on most floors are cracked,
+chosen after generation and only where opening them passes no lock and no edge. A tile changes in one place, `Floor::open_up`,
+and whoever has worked something out from the tiles compares the length of `Floor::opened`. A pillar is a body like furniture;
+when too little is left it warns, and then what it held comes down on whoever is there. A plain door becomes a body when it is
+first struck or lit. The leaf is not the lock: planks, grates and vaults are untouched by it.
+
+**The player** carries what is made of the bank's stuffs, and it goes the way of everything else. A blade loses its edge on
+whatever is as hard as itself, and bites armour less for it, bone as well as ever. Plates off the dead stand in front of the
+hearts and are chipped away; fire does not care about them, and everything hears them. The lantern is glass, and leaks oil that
+burns like any other. Coals and a little ether put it right, or a shopkeeper does.
+
+**Creatures make do.** What one does next is asked of its body and never of its name. With a weapon and a hand it strikes, with
+an arm it rakes, with neither it rams, and from the ground it leaps, each drawn back for before it comes. What lies about goes
+into the places its own blueprint has: a dead one's sword or a table leg into the hand, iron onto a Husk's back. The bank says
+what each will not step in. They go round it or wait, and after three seconds go through.
+
+**Made rooms** are plain rooms with sleepers in them, given one stuff. Nobody is added for them, and a room that will not take
+one is left as it was. What lies there keeps off the doorsteps and leaves a dry way between the doors and to everything worth
+having.
+
+**Finding out.** Rules report a meeting with `World::came`; the interface words it from the bank, once, and the handbook shows
+the same words. At the crosshair armour answers with bars and a lost limb with a broken ring.
 
 ## 3. What comes of it
 
@@ -95,19 +130,19 @@ Budget: all of it at once stays under 2 ms in the middle and 8 ms at the 99th, n
 
 Each is playable by itself. The first is this branch.
 
-1. **The slice** (done): bank, anatomy, armour, lost weapons, limping, leaking, furniture, water, oil, fire, charge,
-   inspector, Assay Room.
-2. **The building.** Pillars that hold something up, plain doors in pieces, walls that chip and stay chipped. *Needs* a
-   way to tell the map, light and sound that a tile changed. *Risk:* the way on must never be lost, nor a way made past a
-   lock. Boundaries are marked, not guessed.
-3. **Heat.** Temperature as a thing that moves: hot iron, a blade that stays hot, ice. *Needs* phase 1's `heat` byte to
-   mean degrees. *Risk:* cost; only what is near a fire is asked.
-4. **The player as matter.** Their own armour, sword and lantern from the bank, chipped and mended. *Risk:* a worn sword
-   must never mean a run that cannot be won.
-5. **Rooms made of something.** Flooded, burning, frozen and overgrown rooms, whose stuff is the danger and the way out.
-   Secrets behind what can be seen to be weaker. *Needs* 2 and 3.
-6. **Creatures that rebuild.** Husks that take armour off the floor and wear it; a boss that is fought by what the room is
-   made of. *Needs* 2.
+Done: the slice, the building, heat, the player as matter, rooms made of something, creatures that rebuild, finding out.
+
+Being built, each on its own branch from there:
+
+1. **Circuits.** Charge through whatever conducts, crystal that keeps it, machinery that wants it.
+2. **Beings.** A golem, a clockwork guard and a slime, as data.
+3. **Living things.** Growth, fungus, and creatures with appetites that are not the player.
+4. **The Crown** as a structure with a fire in it, not a bar with phases.
+5. **Secrets** that are there to be read: hollow walls, veins, things inside things, rooms where something happened.
+6. **Working matter.** Salvage, edges put on by hand, and powers paid for in ether.
+7. **Senses.** Sound and surfaces out of the bank's rows.
+8. **Flow.** Water that runs, floods, and one rule for what stands on what.
+9. **The playground.** Paint, pause, step, and ask why.
 
 ## 7. How the old was moved
 
