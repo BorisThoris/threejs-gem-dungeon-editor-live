@@ -49,6 +49,8 @@ pub fn anatomy(f: Figure) -> &'static Anatomy {
         Cutpurse => const { &Anatomy { organs: &[EYES, LEGS, HAND], bleeds: Some(Stuff::Blood), straps: 0., ..PLAIN } },
         Harrier => const { &Anatomy { organs: &[EYES, organ(Can::Fly, &[Zone::ArmL, Zone::ArmR], 0.2, 0.7)], bleeds: Some(Stuff::Bile), straps: 0., ..PLAIN } },
         Rat | Stoat => const { &Anatomy { organs: &[], bleeds: Some(Stuff::Blood), straps: 0., ..PLAIN } },
+        // Its sight is in the crown and its reach in the shoulders: see `bulky`.
+        Crown => const { &Anatomy { organs: &[EYES, organ(Can::Claw, &[Zone::ArmL, Zone::ArmR], 0., 0.6)], bleeds: Some(Stuff::Slag), straps: 0.3, ..PLAIN } },
         Golem => const { &Anatomy { organs: &[EYES, LEGS, FISTS], hard: true, mends: Some(Stuff::Stone), ..PLAIN } },
         Clockwork => const { &Anatomy { organs: &[EYES, LEGS, HAND, TOOL, ARMS], bleeds: Some(Stuff::Oil), runs_on: 220., shorts: 3.5, ..PLAIN } },
         Slime => const { &Anatomy { organs: &[EYES], bleeds: Some(Stuff::Water), drinks: true, ..PLAIN } },
@@ -64,6 +66,11 @@ pub fn wields(f: Figure) -> bool { anatomy(f).organs.iter().any(|o| o.can == Can
 
 /// How far round it whatever can freeze does; 0 for nearly all of them.
 pub fn chills(f: Figure) -> f32 { match f { Figure::Wisp => 1.4, Figure::Reaper => 1.1, _ => 0. } }
+
+/// So big that a blow bites where it lands and goes no further, and all of it costs a blow what its stuff costs. What such a
+/// one wears is part of how it works: a plate comes away whole, the arm that hung from it comes with it, and what was under
+/// any other can do nothing without it.
+pub fn bulky(f: Figure) -> bool { f == Figure::Crown }
 
 /// How well something can be done, from the share of each zone that is still there.
 pub fn able(f: Figure, can: Can, share: impl Fn(Zone) -> f32) -> f32 {
