@@ -63,7 +63,7 @@ pub fn drift(seed: u32, x: i32, y: i32) -> Option<(u8, f32)> {
     // Long lumps, a little aslant.
     let (a, b) = (y + x / 2, x * 2 - y / 2);
     let mut best = (0, 0.);
-    for k in 0..DRIFTS { let v = lumps(seed ^ 0x3e0 ^ k as u32, a, b, 7.); if v > best.1 { best = (k, v); } }
+    for k in 0..DRIFTS { let v = lumps(seed ^ 0x3e0 ^ k as u32, a, b, 10.); if v > best.1 { best = (k, v); } }
     let thick = ((best.1 - 0.5) * 4.).min(edge * 3.).clamp(0., 1.);
     (thick > 0.1).then_some((best.0, thick))
 }
