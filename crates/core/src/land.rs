@@ -397,7 +397,7 @@ impl World {
     /// What this place is called, and the only warning you get.
     pub fn place(&self) -> (&'static str, &'static str) {
         if !self.is_above() { return crate::data::FLOOR_LINES[(self.depth as usize).clamp(1, 4) - 1]; }
-        (usize::try_from(self.player.room).ok().and_then(|r| self.floor.rooms.get(r)).map_or("Outside", |r| r.name), "Daylight.")
+        (usize::try_from(self.player.room).ok().and_then(|r| self.floor.rooms.get(r)).map_or("Outside", |r| r.name), if self.sky.night() { "Night, and open sky." } else { "Daylight." })
     }
     /// The hour of the day up here.
     pub fn hour(&self) -> f32 { self.sky.hour }

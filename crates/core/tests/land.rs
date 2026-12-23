@@ -222,3 +222,13 @@ fn what_is_left_of_the_statue_is_not_in_the_way() {
         assert!(w.player.x > 65.5, "seed {seed}: stuck at {},{}", w.player.x, w.player.y);
     }
 }
+
+/// A lit bomb, a scream of iron: down there the Warden would have the scent. Up here there is no Warden to have it.
+#[test]
+fn no_noise_rouses_anything_above_ground() {
+    let mut w = above();
+    w.player.items = vec![Item::Dread, Item::Rattle];
+    for place in 0..2 { w.use_item(place); }
+    assert!(w.player.items.is_empty() && w.alarm == 0., "{}", w.alarm);
+    assert!(!w.notice.contains("Warden has your scent"), "{}", w.notice);
+}
