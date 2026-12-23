@@ -26,8 +26,8 @@ impl Shown {
 pub fn keepsake(d: Deed) -> Figure {
     use Deed::*;
     match d {
-        Escape => Figure::Key, Haul => Figure::Gem, Routed => Figure::RCut, Wirework => Figure::Snare, NotToday => Figure::RChit, Reclaimed => Figure::Charges, ShutOut => Figure::RRod, DarkRunner => Figure::RHood,
-        Unspent => Figure::Potion1, EveryDelver => Figure::RTally, ThroughWall => Figure::Scroll, Bombed => Figure::Bomb, LastBreath => Figure::Rattle, Spiked => Figure::DartBolt, Slipped => Figure::RCant,
+        Escape => Figure::Key, Haul => Figure::Gem, Routed => Figure::RCut, Wirework => Figure::Snare, NotToday => Figure::RChit, Reclaimed => Figure::Charges, ShutOut => Figure::RHook, DarkRunner => Figure::RGlove,
+        Unspent => Figure::Potion1, EveryDelver => Figure::RFlint, ThroughWall => Figure::Scroll, Bombed => Figure::Bomb, LastBreath => Figure::Rattle, Spiked => Figure::DartBolt, Slipped => Figure::RCant,
         EveryDraught => Figure::Potion3, Crowned => Figure::Ward,
         Unscathed => Figure::Bones0, ThreeWays => Figure::Potion2, Conductor => Figure::Oil, Doused => Figure::TorchStub, Assayer => Figure::Potion0,
     }
