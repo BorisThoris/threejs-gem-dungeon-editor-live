@@ -255,8 +255,10 @@ impl Grains {
         for (i, g) in grains.iter().enumerate() {
             let rank = rank(i);
             let (dx, dy) = (g.x - eye[0], g.y - eye[1]);
-            let far = dx.hypot(dy);
-            if dx * fwd[0] + dy * fwd[1] < -1. || far > 28. || rank > keep(far) { continue; }
+            // Half of them are behind the eye: those cost nothing but the asking.
+            if dx * fwd[0] + dy * fwd[1] < -1. { continue; }
+            let far = (dx * dx + dy * dy).sqrt();
+            if far > 28. || rank > keep(far) { continue; }
             let burning = g.heat > 0.8;
             let (side, glow) = match g.mind {
                 Mind::Reel => (1., 130), Mind::Creep => (1., 26),
