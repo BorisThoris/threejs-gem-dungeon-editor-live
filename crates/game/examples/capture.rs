@@ -1,6 +1,7 @@
 //! Films the real game without a window, on the graphics card.
 //!
 //!     capture shot  <out.png> [--seed N] [--at SECONDS] [--size WxH] [--delver N] [--depth N] [--screen title|pause|play] [--no-hud]
+//!                       [--press "pause down down down accept beasts"]   (keys, once it has got there; any other word takes a picture called that on the way)
 //!     capture film  <out.mp4> [--seed N] [--from S] [--seconds S] [--size WxH] [--fps N]      (needs ffmpeg; h264_nvenc)
 //!     capture bench [--seconds S] [--size WxH]
 //!     capture lab   <folder> --do "at 9.5 8; to 9.5 4.5; hold; hit; shot armour"      (or --script FILE; every word it knows: `lab` below)
@@ -286,6 +287,12 @@ fn main() {
         Some("shot") => {
             for _ in 0..(a.num("--at", 6.) * 60.) as u32 { s.frame(1. / 60., Press::default()); }
             if a.get("--screen") == Some("pause") { s.frame(1. / 60., Press { pause: true, ..Default::default() }); for _ in 0..40 { s.frame(1. / 60., Press::default()); } }
+            for k in a.get("--press").unwrap_or("").split_whitespace() {
+                let mut p = Press::default();
+                match k { "up" => p.up = true, "down" => p.down = true, "left" => p.left = true, "right" => p.right = true, "accept" => p.accept = true, "back" => p.back = true, "pause" => p.pause = true, _ => { s.save(&format!("{}-{k}.png", a.0[1].trim_end_matches(".png"))); continue; } }
+                s.frame(1. / 60., p);
+                for _ in 0..if k == "pause" || k == "accept" { 40 } else { 8 } { s.frame(1. / 60., Press::default()); }
+            }
             s.save(&a.0[1]);
             let w = s.game.world.as_ref();
             println!("{} | {}", s.gfx.info(), w.map_or("title".into(), |w| format!("depth {} room {} {:?} lives {} gems {}", w.depth, w.player.room, w.phase, w.player.lives, w.player.gems)));
