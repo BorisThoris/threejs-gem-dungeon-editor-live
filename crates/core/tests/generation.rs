@@ -96,7 +96,13 @@ fn houses_have_wings() {
     let mut kinds = std::collections::BTreeSet::new();
     for k in 0..80 { for d in 1..=FLOORS {
         let f = floor(seed(k), d, Options::default());
-        short += f.doors.iter().any(|x| x.kind == DoorKind::Crack && [x.room, x.other].iter().all(|r| f.rooms[*r].kind != RoomKind::Secret)) as u32;
+        for x in f.doors.iter().filter(|x| x.kind == DoorKind::Crack && f.rooms[x.room].kind != RoomKind::Secret && f.rooms[x.other].kind != RoomKind::Secret) {
+            short += 1;
+            // One bomb is enough: the way behind it is walked to already from the other end.
+            let (walk, (cx, cy)) = (f.steps(f.start), x.center());
+            let ends = [1., -1.].map(|k| if x.across { (cx + k, cy - 0.5) } else { (cx - 0.5, cy + k) });
+            assert!(ends.iter().all(|p| walk[f.idx(p.0, p.1)] < u16::MAX), "seed {k} depth {d}: more than one wall between {} and {}", x.room, x.other);
+        }
         if f.plan.house == House::Delve { continue; }
         houses += 1;
         let rooms = f.rooms.iter().filter(|r| f.site(r.id).purpose != Purpose::Any).inspect(|r| { kinds.insert(format!("{:?}", f.site(r.id).purpose)); }).count();

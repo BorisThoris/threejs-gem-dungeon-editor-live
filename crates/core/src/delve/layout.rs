@@ -355,7 +355,9 @@ impl Plot {
         }
         for (r, o, s) in [(l.a, l.b, a), (l.b, l.a, b)] {
             if self.f.rooms[r].kind == RoomKind::Secret { continue; } // One wall to break, and it is not on this side.
-            let kind = if l.hidden { DoorKind::Crack } else if self.f.rooms[r].kind == RoomKind::Vault { DoorKind::Vault } else { DoorKind::Door };
+            // One wall to break here too: at the other end there is a door, and behind it a dark way that stops at a crack.
+            let stops = l.hidden && r == l.a && self.f.rooms[o].kind != RoomKind::Secret;
+            let kind = if l.hidden && !stops { DoorKind::Crack } else if self.f.rooms[r].kind == RoomKind::Vault { DoorKind::Vault } else { DoorKind::Door };
             for (x, y) in two(s) { let i = self.at(x, y); self.f.door_at[i] = self.f.doors.len() as i16; }
             self.f.doors.push(Door { kind, x: s.x, y: s.y, across: s.side % 2 == 0, room: r, other: o, open: 0., locked: kind == DoorKind::Vault, barred: false, grate_until: 0., jammed: false, seen: false, hits: 0, broken: false, wide: 2 });
         }
