@@ -45,6 +45,9 @@ pub const APPETITES: [Appetite; 10] = {
 /// Whether one of these is food to the other.
 pub fn hunts(who: MobKind, whom: MobKind) -> bool { APPETITES.iter().any(|a| a.who == who && a.food == Food::Beast(whom)) }
 
+/// Whether it is one of those with an appetite, and so too light and too wary to set anything off.
+pub fn small(who: MobKind) -> bool { APPETITES.iter().any(|a| a.who == who) }
+
 /// What one of them has set its mind on: a row, where, and who, if it is somebody.
 #[derive(Clone, Copy, Debug)]
 pub struct Want { pub row: usize, pub x: f32, pub y: f32, pub(crate) id: u32, since: f32 }

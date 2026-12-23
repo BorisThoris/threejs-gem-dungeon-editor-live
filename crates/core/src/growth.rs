@@ -174,7 +174,8 @@ impl World {
         let mut near: Vec<(f32, Light)> = self.sim.glows.iter().map(|g| ((g.0 - px).hypot(g.1 - py), Light { x: g.0, y: g.1, h: 0.3, radius: (1.3 + g.2.sqrt() * 0.4).min(3.4), kind: LightKind::Glow })).filter(|g| g.0 < 20.).collect();
         near.sort_by(|a, b| a.0.total_cmp(&b.0));
         out.extend(near.into_iter().take(GLOWS_SEEN).map(|g| g.1));
-        for m in self.mobs.iter().filter(|m| m.fed > 0.1 && !m.gone && m.mode != Mode::Dead && (m.x - px).hypot(m.y - py) < 20.) { out.push(Light { x: m.x, y: m.y, h: 0.35, radius: 1. + 1.8 * m.fed.min(1.), kind: LightKind::Glow }); }
+        // Well over its back, or it would be nothing but a glare.
+        for m in self.mobs.iter().filter(|m| m.fed > 0.1 && !m.gone && m.mode != Mode::Dead && (m.x - px).hypot(m.y - py) < 20.) { out.push(Light { x: m.x, y: m.y, h: 0.85, radius: 1. + 1.8 * m.fed.min(1.), kind: LightKind::Glow }); }
     }
 
     /// Something cold is by: `secs` of it.
@@ -225,8 +226,10 @@ impl World {
             if t.gone { self.sim.caps.swap_remove(k); self.cap_bursts(x, y); continue; }
             k += 1;
             if t.state == 0 {
+                if self.kept(x, y) { continue; }
+                // What lives down here goes round them, or there would be none left.
                 let near = |a: f32, b: f32| (a - x).hypot(b - y) < CAP_FEELS;
-                if near(self.player.x, self.player.y) && self.player.moving || self.mobs.iter().any(|m| m.grounded() && m.moving && near(m.x, m.y)) { let t = &mut self.floor.things[i]; (t.state, t.t) = (1, 0.); self.emit(Ev::Swell, x, y, 0.); }
+                if near(self.player.x, self.player.y) && self.player.moving || self.mobs.iter().any(|m| m.grounded() && m.moving && !crate::appetite::small(m.kind) && near(m.x, m.y)) { let t = &mut self.floor.things[i]; (t.state, t.t) = (1, 0.); self.emit(Ev::Swell, x, y, 0.); }
             } else {
                 let t = &mut self.floor.things[i];
                 t.t += DT;

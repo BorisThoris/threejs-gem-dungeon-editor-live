@@ -197,7 +197,9 @@ fn kept_in(what: Made, s: f32) -> (World, u32, i32, f32) {
     let id = w.mobs.iter().find(|m| m.clad).expect("somebody in iron").id;
     w.mobs.retain(|m| m.id == id);
     let (hp, iron) = (w.mobs[0].hp, w.mobs[0].armour());
-    for _ in 0..(s * 60.) as u32 { w.player.lives = 9; let Some(m) = w.mobs.iter_mut().find(|m| m.id == id) else { break }; if !m.fightable() { break; } m.set(Mode::Stagger); (m.x, m.y) = (l.x + 0.55, l.y); w.step(&Input::default()); }
+    // Beside what stands in the middle of it, on whichever side it runs to.
+    let l = [(0.55, 0.), (-0.55, 0.), (0., 0.55), (0., -0.55)].map(|o| (l.x + o.0, l.y + o.1)).into_iter().find(|p| w.pools.at(p.0, p.1).is_some_and(|q| q.0 == l.stuff)).expect("it lies about there");
+    for _ in 0..(s * 60.) as u32 { w.player.lives = 9; let Some(m) = w.mobs.iter_mut().find(|m| m.id == id) else { break }; if !m.fightable() { break; } m.set(Mode::Stagger); (m.x, m.y) = l; w.step(&Input::default()); }
     (w, id, hp, iron)
 }
 #[test]

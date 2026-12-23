@@ -335,7 +335,7 @@ pub mod made {
     pub const TRAIL: f32 = 5.;
     pub const BLOOD: f32 = 16.;
     /// Each patch of it, in cells: over the sleepers, and over the dead.
-    pub const CREEPER: f32 = 90.;
+    pub const CREEPER: f32 = 180.;
     pub const FUNGUS: f32 = 50.;
     pub const CAULDRON_HOLDS: f32 = 40.;
     /// A source looks this often, in steps, whether its pool has shrunk, and then gives this much at most.

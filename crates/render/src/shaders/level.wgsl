@@ -146,8 +146,11 @@ fn grown(at: vec2f, up: vec2f, lack: f32, under: vec3f, ao: f32) -> Lying {
     if (look.a > 0.0) {
         // Threads over the stone, and buttons on them that shine.
         let thread = abs(noise(q * 0.23 + 5.0) - 0.5) < 0.09;
-        let cell = floor(q / 5.0); let mid = (cell + 0.3 + 0.4 * vec2f(hash(cell), hash(cell + 9.0))) * 5.0;
-        let far = length(q + 0.5 - mid) / (1.2 + 1.5 * hash(cell + 3.0));
+        // Every other row half a step along, and many a place empty, so nobody sees the rows.
+        let row = floor(q.y / 4.0); let shift = q + vec2f(3.0 * (row % 2.0) + 3.0 * hash(vec2f(row, 7.0)), 0.0);
+        let cell = vec2f(floor(shift.x / 6.0), row); let much = hash(cell + 3.0);
+        let mid = (cell + 0.25 + 0.5 * vec2f(hash(cell), hash(cell + 9.0))) * vec2f(6.0, 4.0);
+        let far = length(shift + 0.5 - mid) / max(3.2 * much - 0.9, 0.01);
         if (far < 1.0 && inside > 0.06) { o.color = ink * (1.1 - 0.5 * far); o.glow = look.a * (1.0 - 0.6 * far) * clamp(inside * 3.0, 0.3, 1.0); }
         else if (thread) { o.color = mix(ink, vec3f(0.42, 0.4, 0.34), 0.7) * ao * (0.4 + 0.5 * tone); }
         else { o.color = under * 0.5 + ink * 0.05 * ao; }

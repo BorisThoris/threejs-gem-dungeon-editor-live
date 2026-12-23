@@ -100,11 +100,14 @@ fn whoever_walks_into_the_rot_walks_into_a_meal() {
     assert!(kinds(&w, MobKind::Rat) > 1 && kinds(&w, MobKind::Louse) > 0);
     w.floor.rooms[r].visited = false;
     // Out of the way, where coming in does not count.
-    let (had, blood) = (w.growth.cells.clone(), w.pools.cells.len());
+    let (had, blood) = (w.growth.cells.clone(), w.pools.cells.iter().filter(|c| { let p = w.pools.spot(c.at); w.floor.room_of(p.0, p.1) == r as i32 }).count());
     let at = (w.player.x, w.player.y);
     (w.player.x, w.player.y) = w.floor.start;
     wait(&mut w, 20.);
-    assert!(w.growth.cells.iter().filter(|c| { let p = w.growth.spot(c.at); w.floor.room_of(p.0, p.1) == r as i32 }).all(|c| had.contains(c)) && w.pools.cells.len() == blood && w.mobs.iter().all(|m| m.room != r as i32 || m.maw.is_empty()));
+    let here = |p: (f32, f32)| w.floor.room_of(p.0, p.1) == r as i32;
+    assert!(w.growth.cells.iter().filter(|c| here(w.growth.spot(c.at))).all(|c| had.contains(c)), "it grew");
+    assert_eq!(w.pools.cells.iter().filter(|c| here(w.pools.spot(c.at))).count(), blood, "it dried");
+    assert!(w.mobs.iter().all(|m| !here((m.x, m.y)) || m.maw.is_empty()), "somebody ate");
     (w.player.x, w.player.y) = at;
     let mut busy = false;
     for _ in 0..60 * 15 { w.player.lives = 9; w.step(&Input::default()); busy |= w.mobs.iter().filter(|m| m.wits.want.is_some()).count() > 1; }
