@@ -147,7 +147,7 @@ impl Stuff {
             Stuff::Fungus => const { &Row { airs: Some(Airs { name: "spores", rises: 0.4, lasts: 6., spreads: 0.8, hides: 0.3, chokes: 1., scalds: 0., fuel: 1.2, rgb: [196, 150, 110] }), grows: Some(Grows { fuel: 2., hush: 0., light: 120, holds: true, rgb: [96, 190, 168] }), ..dry("fungus", 1., 1., 0.7, 0) } },
             Stuff::Venom => const { &Row { airs: Some(Airs { name: "poison fumes", rises: 0.4, lasts: 7., spreads: 1., hides: 0.2, chokes: 0.3, scalds: 0., fuel: 0., rgb: [128, 64, 160] }), ..wet("poison", 0.4, 12, 40, Flow { lasts: 70., stands: 0.4, fuel: 2.5, rgb: [116, 52, 150] }) } },
             Stuff::Balm => const { &wet("balm", 0., 10, 90, Flow { lasts: 90., stands: 0.6, fuel: 0., rgb: [236, 150, 170] }) },
-            Stuff::Damp => const { &Row { airs: Some(Airs { name: "foul air", rises: 0., lasts: 90., spreads: 0.5, hides: 0.1, chokes: 0.5, scalds: 0., fuel: 1.6, rgb: [122, 128, 84] }), ..dry("foul air", 1., 1., 1., 0) } },
+            Stuff::Damp => const { &dry("foul air", 1., 1., 1., 0) },
             Stuff::Wilful => const { &Row { warmth: holds(0.5, 3.), ..dry("wilful iron", 4., 2.2, 0., 8) } },
             Stuff::Lode => const { &Row { glow: 30, warmth: holds(0.05, 0.3), ..dry("lodestone", 9., 6., 0., 3) } },
             Stuff::Void => const { &wet("void", 0., 0, 0, Flow { lasts: 20., stands: 1., fuel: 0., rgb: [10, 5, 18] }) },
