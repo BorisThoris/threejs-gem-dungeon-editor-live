@@ -1,0 +1,52 @@
+//! How a blow is told of, for whoever hears it: what it met, what it was of, and its energy.
+
+use crate::data::Weapon;
+use crate::ether::Cut;
+use crate::state::{Mob, World};
+use crate::tuning::EYE_H;
+use gem_matter::{Figure, Stuff, plan};
+use std::sync::OnceLock;
+
+/// What met what in a blow, and how hard, 0 to 1. It goes with `Ev::Hit` in one number.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Met { pub on: Stuff, pub by: Stuff, pub force: f32 }
+impl Met {
+    pub fn pack(self) -> u64 { 1 + self.on as u64 | (self.by as u64) << 8 | ((self.force.clamp(0., 1.) * 255.) as u64) << 16 }
+    pub fn of(cells: u64) -> Option<Met> {
+        let of = |n: u64| Stuff::ALL.get(n as usize & 255).copied();
+        Some(Met { on: of(cells.checked_sub(1)?)?, by: of(cells >> 8)?, force: (cells >> 16 & 255) as f32 / 255. })
+    }
+}
+/// The energy of something of that weight, in grains of stone, at that speed, in tiles a second: 0 a thrown pebble, 1 an axe swung with
+/// both hands. The ear goes by how many times as much it is.
+pub fn energy(weight: f32, speed: f32) -> f32 { ((weight * speed * speed).max(1.).log2() * 0.075 - 0.2).clamp(0.05, 1.) }
+
+/// What a weapon weighs, in grains of stone, and what it strikes with, worked out from its figure.
+fn heft(w: Weapon) -> (f32, Stuff) {
+    static ALL: [OnceLock<(f32, Stuff)>; 5] = [const { OnceLock::new() }; 5];
+    *ALL[w as usize].get_or_init(|| { let f = Figure::WSword.look(w as usize); (plan(f).slots.iter().map(|s| s.stuff.weighs()).sum(), crate::groan::mostly(f)) })
+}
+/// A ball of lead, in grains of stone, and how fast it comes.
+const BALL: (f32, f32) = (2., 60.);
+
+impl World {
+    /// What a blow on `m` is, for the ear. One that nobody holds a weapon to goes by the harm it does.
+    pub(crate) fn met(&self, m: &Mob, damage: i32, cut: &Cut) -> Met {
+        let on = m.body.mostly(m.figure());
+        let p = &self.player;
+        let mine = matches!(cut, Cut::Blade { eye, .. } | Cut::Ball { eye, .. } if (eye.0, eye.1) == (p.x, p.y) && (eye.2 - EYE_H).abs() < 0.2);
+        let w = p.weapon.info();
+        let (by, force) = match cut {
+            _ if mine && w.balls > 0 => (Stuff::Iron, energy(BALL.0, BALL.1)),
+            _ if mine => {
+                let (weight, by) = heft(p.weapon);
+                // Round as far as its arc, or straight out, in the time it takes to come.
+                let way = w.reach * (2. * w.arc.to_radians()).max(1.);
+                (by, energy(weight * self.heft(), way / (w.windup + 0.1)))
+            }
+            Cut::None => (Stuff::Flesh, 0.3),
+            _ => (Stuff::Iron, energy(60. * damage.clamp(1, 8) as f32, 6.)),
+        };
+        Met { on, by, force }
+    }
+}

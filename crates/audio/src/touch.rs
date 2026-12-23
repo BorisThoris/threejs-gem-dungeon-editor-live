@@ -79,7 +79,23 @@ pub fn heard(w: &World, e: &Event) -> Option<f32> {
             let on = w.floor.things.iter().filter(|t| (t.x - e.x).hypot(t.y - e.y) < 0.3).find_map(gem_core::props::stance).map_or(Stuff::Stone, |s| groan::mostly(s.0));
             Touch { on, size: 0.8, force: e.n / GIVES, ..Touch::default() }
         }
-        Ev::WallFall | Ev::RoofFall => Touch { on: gem_core::tread::faced(w.floor.built_at(w.floor.idx(e.x, e.y))), by: Stuff::Stone, size: 0.8, force: 1., ..Touch::default() },
+        // One tile of it: a wall as high as a door is and as thick as it stands, a roof as thick as a slab, from as high as it hung.
+        Ev::WallFall | Ev::RoofFall => {
+            let i = w.floor.idx(e.x, e.y);
+            let on = gem_core::tread::faced(w.floor.built_at(i));
+            let (thick, high) = if e.kind == Ev::WallFall { (gem_core::map::DOOR_H, gem_core::map::DOOR_H * 0.5) } else { (SLAB, (w.floor.ceil_at(e.x, e.y) - w.floor.ground_at(e.x, e.y)).clamp(1., 8.)) };
+            Touch { on, by: Stuff::Stone, size: crate::heap::weighs(thick * GRAINS * on.weighs()), force: ((2. * 14. * high).sqrt() / 12.).min(1.), ..Touch::default() }
+        }
+        // In its grooves in the wall. The bigger the opening the bigger what fills it.
+        Ev::DoorOpen | Ev::DoorShut => {
+            let d = w.floor.doors.iter().find(|d| { let c = d.center(); (c.0 - e.x).hypot(c.1 - e.y) < 0.1 })?;
+            let f = gem_core::doors::figure(&w.floor, d);
+            let i = w.floor.idx(e.x, e.y);
+            let mass = plan(f).slots.iter().map(|s| s.stuff.weighs()).sum::<f32>() * d.tiles().len() as f32;
+            Touch { on: groan::mostly(f), by: gem_core::tread::faced(w.floor.built_at(i)), size: crate::heap::weighs(mass), force: 0.5, ..Touch::default() }
+        }
+        Ev::Hit => { let m = gem_core::blow::Met::of(e.cells)?; Touch { on: m.on, by: m.by, size: 0.4, force: m.force, ..Touch::default() } }
+        Ev::Chest => { let f = w.floor.things.iter().filter(|t| (t.x - e.x).hypot(t.y - e.y) < 0.1).find_map(gem_core::props::stance).map_or(Figure::Chest, |s| s.0); Touch { by: Stuff::Iron, ..thing(f, 0.5) } }
         // Something let go of has landed.
         Ev::Clang if e.h < 0.1 && e.cells == 0 && e.mob.is_none() => {
             let by = w.lost.iter().find(|l| (l.at.0 - e.x).hypot(l.at.1 - e.y) < 0.3).map_or(Stuff::Iron, |l| l.body.mostly(l.figure));
@@ -94,6 +110,9 @@ pub(crate) fn body(t: Timbre) -> Body {
 }
 /// Whether it gives way under what falls on it. Some of what once ran has gone hard, and that is stone.
 fn runs(s: Stuff) -> bool { s.row().flow.is_some() && s.row().warmth.melts.is_none() && s.ring().hard < 0.5 }
+/// How thick a slab of roof is, in tiles, and how many grains fill a tile.
+const SLAB: f32 = 0.35;
+const GRAINS: f32 = 24. * 24. * 24.;
 /// The longest warning there is, in seconds.
 pub const GIVES: f32 = 3.75;
 /// What a stuff of this size and in this state is pitched at, and how long it lasts when `with` is against it.

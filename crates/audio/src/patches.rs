@@ -90,9 +90,12 @@ pub struct Moment { pub n: f32, /// gem_core::map::Biome as a number.
     pub ether: f32, /// How many of the same have come just before this, one on the heels of the next.
     pub run: u32 }
 
-pub struct Kit<'a> { pub pool: &'a mut Pool, pub at: Place, pub prio: u8 }
+pub struct Kit<'a> { pub pool: &'a mut Pool, pub at: Place, pub prio: u8, /// Seconds from now.
+    pub late: f32 }
 impl Kit<'_> {
-    pub(crate) fn t(&mut self, t: Tone) { self.pool.add(t, self.at, self.prio); }
+    pub(crate) fn t(&mut self, t: Tone) { self.pool.add(Tone { at: t.at + self.late, ..t }, self.at, self.prio); }
+    /// All of that, but so many seconds later.
+    pub(crate) fn later(&mut self, secs: f32) -> Kit<'_> { Kit { pool: self.pool, at: self.at, prio: self.prio, late: self.late + secs } }
     /// A falling sine: the weight in anything heavy.
     fn thump(&mut self, f: f32, to: f32, d: f32, amp: f32) { self.t(Tone { f, to, slide: 0.045, d, amp, send: 0.5, drive: 0.15, ..T }); }
     /// Swept noise.
@@ -213,11 +216,7 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
             k.hiss(Band, 3800., 2600., 0.9, 0.05, 0.2, 0.16); k.hit(Iron, 1174.7, 0.4, 0.3, 0.1, 0.2);
         }
         Shove => { k.whoosh(300., 850., 0.09, 0.6); k.thump(150., 62., 0.16, 0.5); k.hiss(Low, 900., 300., 0.7, 0.002, 0.1, 0.35); }
-        Hit => {
-            k.thump(210., 62., 0.17, 0.6);
-            k.t(Tone { src: Noise, pass: Some(Low), c: 4200., cto: 500., ct: 0.05, d: 0.11, amp: 0.6, drive: 0.5, crush: 11000., ..T });
-            k.hit(Bone, 700., 0.6, 0.09, 0.3, 0.);
-        }
+        Hit => crate::knock::blow(k, Touch::of(m.n), m.run),
         Kill => {
             k.thump(180., 44., 0.4, 0.65);
             k.t(Tone { src: Noise, pass: Some(Low), c: 5000., cto: 250., ct: 0.14, d: 0.3, amp: 0.5, drive: 0.5, crush: 9000., ..T });
@@ -257,10 +256,8 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
         }
         Key => for (i, f) in [2100., 2790., 2350., 3300.].into_iter().enumerate() { k.hit(Iron, f, 0.7, 0.55, 0.16, i as f32 * 0.065); },
         Chest => {
-            k.hit(Iron, 760., 0.3, 0.14, 0.2, 0.);
-            k.creak(48., 88., 620., 0.32, 0.45, 0.05);
-            k.hit(Wood, 118., 0.4, 0.22, 0.6, 0.42);
-            k.thump(110., 60., 0.14, 0.3);
+            crate::knock::lid(k, Touch::of(m.n));
+            // What it is worth, by hand.
             for i in 0..4 { let n = PENTA[5 + i]; k.hit(Crystal, midi(n), 0.4, 0.8, 0.07, 0.4 + i as f32 * 0.05); }
         }
         ItemGet => {
@@ -298,21 +295,9 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
 
         // --- the building ---
         EnterRoom => k.hiss(Band, 260., 420., 0.8, 0.2, 0.6, 0.14),
-        // A slab of stone on a chain. Up: the pawl ticks and the slab grinds. Down: a short run, then all of its weight.
-        // Both are told of halfway, a tenth of a second from the end of the slab's travel.
-        DoorOpen => {
-            k.hit(Iron, 420., 0.4, 0.12, 0.3, 0.);
-            k.t(Tone { src: Noise, pass: Some(Low), c: 240., cto: 480., ct: 0.2, q: 1.8, a: 0.02, h: 0.14, d: 0.16, amp: 0.5, loose: 0.06, ..T });
-            k.grit(210., 1000., 0.16, 0.2, 0.55, 0.);
-            for i in 0..6 { let f = 900. + 45. * i as f32 + 250. * k.roll(); k.hit(Iron, f, 0.45, 0.07, 0.15, i as f32 * 0.034); }
-            k.hit(Stone, 130., 0.4, 0.18, 0.4, 0.21); k.t(Tone { f: 88., to: 50., d: 0.13, amp: 0.3, at: 0.21, ..T });
-        }
-        DoorShut => {
-            for i in 0..4 { let f = 1200. - 110. * i as f32 + 200. * k.roll(); k.hit(Iron, f, 0.45, 0.08, 0.16, i as f32 * 0.025); }
-            k.t(Tone { src: Noise, pass: Some(Low), c: 520., cto: 230., ct: 0.15, q: 1.5, a: 0.02, h: 0.06, d: 0.06, amp: 0.55, ..T });
-            k.hit(Stone, 98., 0.6, 0.3, 0.75, 0.1); k.t(Tone { f: 100., to: 36., slide: 0.05, d: 0.32, amp: 0.7, drive: 0.3, at: 0.1, ..T });
-            k.t(Tone { src: Noise, pass: Some(Low), c: 1500., cto: 220., ct: 0.06, d: 0.14, amp: 0.6, at: 0.1, crush: 12000., ..T }); k.grit(90., 1700., 0.05, 0.3, 0.4, 0.12);
-        }
+        // Both are told of halfway, a tenth of a second from the end of its travel.
+        DoorOpen => crate::knock::door(k, Touch::of(m.n), false),
+        DoorShut => crate::knock::door(k, Touch::of(m.n), true),
         Unlock => {
             for (i, f) in [1500., 1150., 1720.].into_iter().enumerate() { k.hit(Iron, f, 0.5, 0.05, 0.22, i as f32 * 0.09); }
             k.hit(Iron, 330., 0.4, 0.5, 0.4, 0.3); k.t(Tone { f: 120., to: 60., d: 0.16, amp: 0.4, at: 0.3, ..T });
@@ -367,8 +352,7 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
         }
         // The same without the promise in it: it gives, and then it is all over the floor.
         WallFall => {
-            k.t(Tone { src: Noise, pass: Some(Low), c: 420., cto: 190., ct: 0.5, q: 1.3, a: 0.02, h: 0.35, d: 0.6, amp: 0.9, ..T });
-            k.thump(110., 36., 0.35, 0.7);
+            crate::knock::rumble(k, Touch::of(m.n), 0.6);
             crate::shower::apart(k, Touch::of(m.n), m.run);
             touch::tumble(k, Touch { size: 0.7, by: Stuff::Stone, ..Touch::of(m.n) }, 3, 0.45, 0.45);
         }
@@ -388,8 +372,7 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
             k.thump(80., 30., 0.6, 0.7);
         }
         RoofFall => {
-            k.t(Tone { f: 96., to: 26., slide: 0.14, d: 1., amp: 0.9, drive: 0.5, send: 0.6, ..T });
-            k.t(Tone { src: Noise, pass: Some(Low), c: 2600., cto: 160., ct: 0.6, q: 0.9, d: 1.1, amp: 0.9, drive: 0.3, ..T });
+            crate::knock::rumble(k, Touch::of(m.n), 1.1);
             // The blocks of it are heard as each comes down.
             crate::shower::apart(k, Touch { size: 1., ..Touch::of(m.n) }, m.run);
         }

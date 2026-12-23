@@ -8,6 +8,7 @@ pub mod dsp;
 mod hall;
 pub mod heap;
 pub mod held;
+pub mod knock;
 pub mod mixer;
 mod output;
 pub mod patches;
