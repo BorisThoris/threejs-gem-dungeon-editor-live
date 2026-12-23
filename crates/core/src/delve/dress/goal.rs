@@ -39,7 +39,9 @@ pub fn ways(f: &Floor, r: usize) -> Vec<Way> {
 }
 
 impl Dresser<'_> {
+    /// With dice of its own, so that the rest of the floor is what it was without.
     pub(super) fn goals(&mut self) {
+        let dice = std::mem::replace(&mut self.rng, Rng::named(self.p.f.seed ^ self.depth, "goal"));
         for r in 0..self.p.f.rooms.len() {
             if self.kind(r) != Normal || self.floor(r).len() < GREAT { continue; }
             for way in ways(&self.p.f, r) {
@@ -52,5 +54,6 @@ impl Dresser<'_> {
                 for (_, (x, y)) in at { if self.try_put(r, Brazier, x, y) { if let Some(t) = self.p.f.things.last_mut() { t.on = true; } break; } }
             }
         }
+        self.rng = dice;
     }
 }
