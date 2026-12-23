@@ -21,8 +21,10 @@ impl World {
         let mut rng = Rng::named(self.seed, "first");
         let walk = f.steps(f.start);
         let solid: Vec<bool> = f.flags.iter().map(|f| f & SOLID != 0).collect();
+        // The Warden keeps to its room at first: nobody new is to be drawn in there.
+        let lair = f.spawns.iter().find(|s| s.kind == MobKind::Warden).map(|s| s.room);
         let mut best: Option<(f32, f32, f32)> = None;
-        for r in f.rooms.iter().filter(|r| r.kind == RoomKind::Normal && (1..=DOORS).contains(&r.dist)) {
+        for r in f.rooms.iter().filter(|r| r.kind == RoomKind::Normal && (1..=DOORS).contains(&r.dist) && Some(r.id) != lair) {
             for y in r.y..r.y + r.h { for x in r.x..r.x + r.w {
                 let (cx, cy) = (x as f32 + 0.5, y as f32 + 0.5);
                 let i = f.idx(cx, cy);
