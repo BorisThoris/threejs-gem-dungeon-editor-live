@@ -263,6 +263,7 @@ impl World {
         let to = self.within(m.x, m.y);
         for &i in &off {
             let s = m.body.drop(&p.slots[i], i);
+            m.body.gnawed(p, i);
             let a = i as f32 * 2.4;
             let (x, y) = self.home(m.x + a.cos() * 0.25, m.y + a.sin() * 0.25, 0.5, to);
             self.free(s.loose(x, y, 0.5 + (i % 9) as f32 * 0.1, (a.cos() * 0.7, a.sin() * 0.7, 0.8), m.kind == MobKind::Warden));

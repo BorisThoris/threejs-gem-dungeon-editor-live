@@ -4,9 +4,9 @@
 fn meets(way: vec3f, r: f32) -> vec3f { return g.eye.xyz + way * (r / max(length(way.xy), 0.05)); }
 /// Whether what falls gets to a point: nothing solid there, and no roof over it.
 fn under_open(p: vec3f) -> bool {
-    let o = cell_at(vec2i(floor(p.xy)));
-    if (p.x < 0.0 || p.y < 0.0 || p.x >= g.out_.z || p.y >= g.out_.w) { return true; }
-    return !(o.solid || o.ceil < 90.0) || p.z > o.over - o.slack;
+    let t = vec2i(floor(p.xy)); let o = tile_at(t);
+    if (p.x < 0.0 || p.y < 0.0 || p.x >= g.out_.z || p.y >= g.out_.w || skyward(o)) { return true; }
+    return p.z > high(t, 1).x - select(0.02, 0.5, o.r > 0.5 && o.g > 0.5);
 }
 
 fn weather(c_in: vec3f, px: vec2i, p: vec3f, n: vec3f, way: vec3f, away: f32) -> vec3f {
@@ -85,8 +85,9 @@ fn lies(rgb: vec3f, p: vec3f, up: f32) -> Lies {
     if (!o.solid && o.ceil < 90.0 && p.z < o.ceil) { return Lies(rgb, 0.0); }
     let q = floor(p.xy * 16.0);
     let cold = 1.0 - hearth(p.xy);
-    let deep = g.fall.w * cold * 1.35 - 0.35 * noise(q * 0.09) - 0.25 * hash(q);
-    if (deep * up > 0.12) { return Lies(vec3f(0.66, 0.72, 0.82) * (0.88 + 0.12 * noise(q * 0.2)), 0.0); }
-    let rime = g.soak.z * cold * up * step(0.35, hash(q + 3.0) * 0.6 + 0.6 * noise(q * 0.13)) * 0.3;
+    let broad = noise(q * 0.09); let fine = hash(q);
+    let deep = g.fall.w * cold * 1.35 - 0.35 * broad - 0.25 * fine;
+    if (deep * up > 0.12) { return Lies(vec3f(0.66, 0.72, 0.82) * (0.88 + 0.12 * broad), 0.0); }
+    let rime = g.soak.z * cold * up * step(0.35, fine * 0.6 + 0.6 * broad) * 0.3;
     return Lies(mix(rgb * (1.0 - 0.35 * g.soak.x), vec3f(0.50, 0.58, 0.68), rime), 0.0);
 }

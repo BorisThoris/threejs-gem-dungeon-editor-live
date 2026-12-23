@@ -31,6 +31,7 @@ struct Globals {
     horizon: vec4f,  // and all round; the time clouds go by
     disc: vec4f,     // which way the sun is; 1 where heights are written wide (`high`)
     moon: vec4f,     // and the moon; how high anything on the floor stands
+    under: array<vec4f, 4>, // for each two of `movers`: the height a body begins at, and how dark its shadow is
     // The weather over the land (grass.rs): all nothing under a roof's floor and under a lens.
     wind: vec4f,     // which way it blows and how fast; how fast; how far its gusts have come
     fall: vec4f,     // rain, snow and mist, 0 to 1 each; how deep snow lies
@@ -118,12 +119,7 @@ fn beam(dir: vec3f) -> f32 { let c = dot(dir, g.fwd.xyz); return smoothstep(0.86
 fn hash(p: vec2f) -> f32 { var q = fract(vec3f(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 fn noise(p: vec2f) -> f32 {
     let i = floor(p); let f = fract(p); let u = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash(i), hash(i + vec2f(1.0, 0.0)), u.x), mix(hash(i + vec2f(0.0, 1.0)), hash(i + vec2f(1.0, 1.0)), u.x), u.y);
-}
-/// The same with its four corners thrown at once: half as much to write out. It differs from `noise` by a rounding, so it is for what
-/// is only drawn on the land; the dungeon's pictures are compared to the pixel.
-fn noise4(p: vec2f) -> f32 {
-    let i = floor(p); let f = fract(p); let u = f * f * (3.0 - 2.0 * f);
+    // `hash` at the four corners in one go: noise is asked for in so many places that its length counts.
     let x = fract((i.xxxx + vec4f(0.0, 1.0, 0.0, 1.0)) * 0.1031); let y = fract((i.yyyy + vec4f(0.0, 0.0, 1.0, 1.0)) * 0.1031);
     let d = x * (y + 33.33) + y * (x + 33.33) + x * (x + 33.33);
     let h = fract((x + y + 2.0 * d) * (x + d));
@@ -144,7 +140,7 @@ fn gleam(p: vec2f) -> f32 {
     // The same front as in `blows_at`, narrower and with a ragged edge, and a lull behind it.
     let to = g.wind.xy / g.wind.z;
     let q = vec2f(dot(p, to), p.y * to.x - p.x * to.y);
-    let s = sin(q.x * 0.35 - g.wind.w + 1.8 * (noise(vec2f(q.x * 0.25, q.y * 0.45) + 40.0) - 0.5));
+    let s = sin(q.x * 0.35 - g.wind.w + 0.5 * sin(q.y * 0.7 + 2.0) + 0.4 * sin(q.y * 1.7 - q.x * 0.4));
     let front = smoothstep(0.45, 0.85, s); let lull = smoothstep(0.1, 0.9, -s);
     return 1.0 + (0.6 * front - 0.3 * lull) * smoothstep(1.0, 4.0, g.wind.z) * (1.0 - 0.7 * g.fall.w);
 }
@@ -326,15 +322,15 @@ const BIRCH_DARK: i32 = 41;
 const BIRCH_LIGHT: i32 = 42;
 /// A colour at this hour, so much of it as in the place where something is wrong.
 fn tint(name: i32, blight: f32) -> vec4f { return mix(g.fair[name], g.ill[name], blight); }
-/// How wrong things are, 0 to 1: at a point of the land, and in the sky that way out from the eye.
 /// How warm the ground is from below, 0 to 1: no snow lies there and no rime.
-fn hearth(p: vec2f) -> f32 { return g.warmth.w * (1.0 - smoothstep(0.7, 1.0, distance(p, g.warmth.xy) / max(g.warmth.z, 0.01) + 0.25 * (noise(p * 1.3) - 0.5))); }
+fn hearth(p: vec2f) -> f32 { return g.warmth.w * (1.0 - smoothstep(0.7, 1.0, distance(p, g.warmth.xy) / max(g.warmth.z, 0.01) + 0.06 * (sin(p.x * 4.0 + p.y) + sin(p.y * 5.0 - p.x * 2.0)))); }
+/// How wrong things are, 0 to 1: at a point of the land, and in the sky that way out from the eye.
 fn blight_at(p: vec2f) -> f32 { return 0.0; }
 fn blight_toward(way: vec3f) -> f32 { return 0.0; }
 /// What a meadow is coloured like at a point, for the ground and for the blades on it: lush in the hollows, yellower where it is
-/// dry. `fine` is a throw for the pixel or the blade, `k` from its dark tone to its light one.
-fn meadow(at: vec2f, fine: f32, k: f32, b: f32) -> vec3f {
-    let broad = noise4(at * 0.17 + 5.0) + 0.35 * (noise4(at * 0.05 + 31.0) - 0.5);
+/// dry. `broad` is `noise(at * 0.17 + 5.0)`, `fine` is a throw for the pixel or the blade, `k` from its dark tone to its light one.
+fn meadow(at: vec2f, broad_: f32, fine: f32, k: f32, b: f32) -> vec3f {
+    let broad = broad_ + 0.35 * (noise(at * 0.05 + 31.0) - 0.5);
     let dry = floor(clamp((broad - 0.52) * 2.8 + (fine - 0.5) * 0.5, 0.0, 1.0) * 4.0 + 0.2) / 4.0;
     let lush = floor(clamp((0.46 - broad) * 3.2 + (fine - 0.5) * 0.5, 0.0, 1.0) * 4.0 + 0.2) / 4.0;
     let dark = mix(mix(tint(MEADOW_DARK, b), tint(LUSH_DARK, b), lush), tint(DRY_DARK, b), dry);

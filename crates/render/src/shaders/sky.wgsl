@@ -100,6 +100,8 @@ fn curtains(way: vec3f, dots: f32) -> vec3f {
     }
     return c;
 }
+/// Five places in the open round the houses.
+const FROM = array<vec2f, 5>(vec2f(86.5, 75.5), vec2f(76.5, 69.5), vec2f(90.0, 83.5), vec2f(97.5, 71.0), vec2f(76.5, 78.5));
 /// Paper lanterns that go up one after the other from the open ground between the houses of the village, and drift off with the wind until they are stars.
 fn lanterns(eye: vec3f, way: vec3f) -> vec3f {
     var c = vec3f(0.0);
@@ -107,10 +109,7 @@ fn lanterns(eye: vec3f, way: vec3f) -> vec3f {
         let a = vec2f(f32(k), 3.0);
         let age = fract(hash(a) + g.horizon.w * 0.007);
         let up = age * 34.0;
-        // From five places in the open round the houses, by turns.
-        let j = k % 5;
-        let from_ = select(select(select(select(vec2f(86.5, 75.5), vec2f(76.5, 69.5), j == 1), vec2f(90.0, 83.5), j == 2), vec2f(97.5, 71.0), j == 3), vec2f(76.5, 78.5), j == 4);
-        let at = vec3f(from_ + 1.6 * (vec2f(hash(a + 5.0), hash(a + 9.0)) - 0.5), 1.0 + up) + vec3f(g.wind.xy * (0.35 + 0.012 * up) + 0.3 * (vec2f(hash(a + 13.0), hash(a + 17.0)) - 0.5), 0.0) * up;
+        let at = vec3f(FROM[k % 5] + 1.6 * (vec2f(hash(a + 5.0), hash(a + 9.0)) - 0.5), 1.0 + up) + vec3f(g.wind.xy * (0.35 + 0.012 * up) + 0.3 * (vec2f(hash(a + 13.0), hash(a + 17.0)) - 0.5), 0.0) * up;
         let to = at - eye; let far = length(to);
         let off = way * far - to;
         let size = max(0.34, far * 0.0035);
@@ -150,8 +149,8 @@ fn stars(way: vec3f, dots: f32) -> vec3f {
     let cell = vec2f(floor(along), row);
     let one = hash(cell + 3.0);
     let across = dot(on, vec3f(0.42, 0.56, 0.714));
-    let milk = clamp(1.0 - abs(across + 0.12 * (noise4(on.xy * 5.0 + 9.0) - 0.5)) * 4.6, 0.0, 1.0);
-    let lane = smoothstep(0.42, 0.62, noise4(on.xy * 7.0 + on.z * 5.0) * 0.6 + noise4(on.yz * 17.0 + 40.0) * 0.4);
+    let milk = clamp(1.0 - abs(across + 0.12 * (sway(on.x * 6.0 + on.y * 4.0, 9.0) - 0.5)) * 4.6, 0.0, 1.0);
+    let lane = smoothstep(0.42, 0.62, noise(on.xy * 7.0 + on.z * 5.0) * 0.6 + noise(on.yz * 17.0 + 40.0) * 0.4);
     let glow = stepped(milk * milk * (0.35 + 0.65 * lane), 5.0, dots);
     var c = mix(vec3f(0.07, 0.10, 0.30), vec3f(0.34, 0.26, 0.42), glow) * glow * 0.75;
     let least = 0.962 - 0.07 * milk * lane;
@@ -208,16 +207,16 @@ fn heavens(way: vec3f, dots: f32) -> vec3f {
     let halo = max(pow(max(s, 0.0), 18.0), pow(sunward, 4.0) * exp(-up * 7.0) * 0.8) * clamp(glow.a, 0.0, 1.0);
     c = mix(c, glow.rgb, stepped(halo, 7.0, dots) * 0.85);
     if (s > 0.9988) { c = vec3f(5.0, 4.2, 2.9); }
-    if (m > 0.9990) { let k = noise4(way.xy * 90.0 + 4.0); c = mix(c, mix(vec3f(0.86, 0.93, 1.05), vec3f(1.1, 0.24, 0.12), g.omens.x) * (0.8 + 0.5 * step(0.45, k)), 0.3 + 0.7 * step(0.1, g.fill.w)); }
+    if (m > 0.9990) { let k = noise(way.xy * 90.0 + 4.0); c = mix(c, mix(vec3f(0.86, 0.93, 1.05), vec3f(1.1, 0.24, 0.12), g.omens.x) * (0.8 + 0.5 * step(0.45, k)), 0.3 + 0.7 * step(0.1, g.fill.w)); }
     if (way.z > 0.015) {
         // clouds: on a sheet a good way up, lit from the side of the sun.
         let q = way.xy / (way.z + 0.09) * 1.5 + vec2f(g.horizon.w * 0.012, g.horizon.w * 0.004);
-        let thick = noise4(q) * 0.55 + noise4(q * 2.3 + 7.0) * 0.3 + noise4(q * 5.1 + 3.0) * 0.15;
+        let thick = noise(q) * 0.55 + noise(q * 2.3 + 7.0) * 0.3 + noise(q * 5.1 + 3.0) * 0.15;
         let edge = mix(0.66, 0.28, g.sunlight.w);
         let body = smoothstep(edge, edge + 0.16, thick);
         let k = stepped(body, 3.0, dots);
         let q2 = q + g.sun.xy * 0.2;
-        let beyond_ = noise4(q2) * 0.55 + noise4(q2 * 2.3 + 7.0) * 0.3 + noise4(q2 * 5.1 + 3.0) * 0.15;
+        let beyond_ = noise(q2) * 0.55 + noise(q2 * 2.3 + 7.0) * 0.3 + 0.075; // the finest of it would not show
         let lit = stepped(clamp((thick - beyond_) * 5.0 + 0.62 - 0.35 * body, 0.0, 1.0), 4.0, dots);
         var white = mix(tint(CLOUD_SHADE, b).rgb, tint(CLOUD_LIT, b).rgb, lit);
         white = mix(white, tint(CLOUD_HEAVY, b).rgb, smoothstep(0.6, 1.0, g.sunlight.w) * (1.0 - lit) * 0.8);
@@ -232,14 +231,15 @@ fn heavens(way: vec3f, dots: f32) -> vec3f {
     for (var k = 0; k < 2; k++) {
         let f = f32(k);
         let r = round * (9.0 - 3.0 * f) + f * 40.0 + 100.0;
-        let high = (noise4(vec2f(r, f)) * 0.66 + noise4(vec2f(r * 2.7, f + 9.0)) * 0.26 + noise4(vec2f(r * 9.0, f + 3.0)) * 0.08) * mix(0.03, 0.46 - 0.2 * f, land) - mix(0.022, 0.05, land);
+        let broad = noise(vec2f(r, f));
+        let high = (broad * 0.66 + noise(vec2f(r * 2.7, f + 9.0)) * 0.26 + noise(vec2f(r * 9.0, f + 3.0)) * 0.08) * mix(0.03, 0.46 - 0.2 * f, land) - mix(0.022, 0.05, land);
         if (flat_ < high && flat_ > -0.02) {
             // Snow lies from a line that wanders, further down in the gullies, and thins out towards it.
-            let gully = noise4(vec2f(r * 6.0 + flat_ * 9.0, f + 21.0));
-            let line = 0.15 + 0.1 * noise4(vec2f(r * 1.3, f + 15.0)) + 0.1 * gully;
+            let gully = noise(vec2f(r * 6.0 + flat_ * 9.0, f + 21.0));
+            let line = 0.25 - 0.1 * broad + 0.1 * gully;
             let snow = stepped(clamp((flat_ - line) * 14.0, 0.0, 1.0), 3.0, dots);
             // A side to the sun and a side away from it, by the way the slope runs.
-            let side = noise4(vec2f(r * 3.1 + flat_ * 4.0, f + 40.0)) - noise4(vec2f(r * 3.1 + 0.35 + flat_ * 4.0, f + 40.0));
+            let side = noise(vec2f(r * 3.1 + flat_ * 4.0, f + 40.0)) - noise(vec2f(r * 3.1 + 0.35 + flat_ * 4.0, f + 40.0));
             let faces = step(0.0, side * select(-1.0, 1.0, to.x * g.sun.y - to.y * g.sun.x > 0.0) + 0.03);
             let near = tint(RIDGE_NEAR, b).rgb; let far = tint(RIDGE_FAR, b).rgb;
             let rock = mix(near, far, 0.65 * (1.0 - f) + 0.22 * faces + stepped(clamp(0.5 - flat_ * 3.0, 0.0, 0.5), 8.0, dots) * 0.6);
@@ -259,7 +259,7 @@ fn beyond(eye: vec3f, way: vec3f, dots: f32, sea: bool) -> vec3f {
     let far = (eye.z - g.zenith.w) / -way.z;
     let p = eye.xy + way.xy * far;
     let small = 1.0 / (1.0 + far * 0.03);
-    let wave = noise4(p * vec2f(0.5, 1.1) * small + g.eye.w * vec2f(0.2, 0.35)) + 0.5 * noise4(p * vec2f(1.7, 3.1) * small - g.eye.w * vec2f(0.3, 0.2));
+    let wave = noise(p * vec2f(0.5, 1.1) * small + g.eye.w * vec2f(0.2, 0.35)) + 0.5 * noise(p * vec2f(1.7, 3.1) * small - g.eye.w * vec2f(0.3, 0.2));
     let slant = 1.0 - clamp(-way.z, 0.0, 1.0);
     let light = clamp(slant * slant * slant * 0.45 + (stepped(clamp(wave * 0.66, 0.0, 1.0), 4.0, dots) - 0.4) * 0.6, 0.0, 1.0);
     var c = mix(tint(SEA_DEEP, b).rgb, tint(SEA_LIGHT, b).rgb, light);
