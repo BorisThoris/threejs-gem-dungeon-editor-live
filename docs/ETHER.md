@@ -55,7 +55,7 @@ number on a creature: it is iron in the way. When it is gone it is gone, on that
 **An ability** is a share of some places: `Mob::can(Can::Walk)`. The rules and the creatures' minds ask only that. Nothing
 in `mobs.rs` names a leg.
 
-**A meeting** is one row in `MEETINGS`: two stuffs and one of quench, light, set, eat. A new stuff with a `flow` and a row
+**A meeting** is one row in `MEETINGS`: two stuffs and one of quench, light, set, eat. A new stuff needs an entry in `props::holds` before a barrel can hold it. One with a `flow` and a row
 there works in barrels, wounds, pools and fire at once, and that is the test of any further rule: it goes in the bank or
 it says why not.
 
@@ -92,7 +92,7 @@ Small life has appetites: `APPETITES` says who wants what, from how far and what
 is eaten is not gone: a creature keeps the grains in its maw until it lets them fall or is cut open. A made room that nobody
 has entered stays as it was left, so whoever walks into the rot walks into the middle of a meal.
 
-**Working matter.** What the player breaks loose is theirs to keep: a grain that is worth no ether goes to the store
+**Working matter.** What the player breaks loose is theirs to keep: a grain off a wall or a thing goes to the store, one off a creature pays ether and goes there too
 (`craft.rs`), at most 600 of each stuff. At a forge, an anvil or live coals a stored stuff is bound to the edge of the blade in
 hand, and what it then does is its `Hone` row in the bank: how it bites, cuts, weighs, chips, blunts and shatters. Oil and bile
 are coats, taken by dipping, and are used up. Three powers (`powers.rs`) are paid for in ether. Set stills what runs, burns or is
@@ -122,6 +122,10 @@ and frost in the pools' cells; char stays as long as the floor does, and a room 
 holds smoke by tile and changes no rule. `groan.rs` lists whatever is under strain; anything new that can wear out belongs in
 `strains()`. The renderer only reads: traces share the blue byte of the ground picture with the charge, growth has alpha, and smoke is
 the red of open tiles.
+
+What is struck off keeps the heat it had, unless it was alight: the blow puts that out. A thief that is shaken, by Set, by Draw or by
+losing its grip, lets go of what it took. Mending a clockwork guard winds it up again. A door that falls in takes its ice with it, and
+only what is solid holds a tile shut, so a banner that burns opens nothing.
 
 **The Crown** is a creature like the others, only so big that a blow bites where it is looked at and goes no further. Five plates hang on
 straps over a cage with a fire in it. A shoulder takes its arm along, and without arms it rams; without its breastplate the fire spills
