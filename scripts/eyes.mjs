@@ -197,8 +197,7 @@ async function diff() {
   if (fs.existsSync(path.join(kept, 'whole'))) {
     const not = fs.readFileSync(path.join(kept, 'whole'), 'utf8');
     say(`the pictures of before are there already${not && `, without ${not}, which could not be done then (to try again, delete ${kept})`}`);
-  }
-  else alone(`${base}-pictures`, () => { if (fs.existsSync(path.join(kept, 'whole'))) return; fs.writeFileSync(path.join(kept, 'whole'), photograph(was, scenes, kept).join(', ')); });
+  } else alone(`${base}-pictures`, () => { if (fs.existsSync(path.join(kept, 'whole'))) return; fs.writeFileSync(path.join(kept, 'whole'), photograph(was, scenes, kept).join(', ')); });
   photograph(exe, scenes, path.join(out, 'after'));
   return told(kept, path.join(out, 'after'), path.join(out, 'compared'));
 }
