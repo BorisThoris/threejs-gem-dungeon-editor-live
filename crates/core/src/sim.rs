@@ -423,9 +423,12 @@ impl World {
             RoomKind::Exit => self.say(format!("The way down. The door asks {}.", self.toll)),
             RoomKind::Vault => self.say("Nobody has been in here for a long time."),
             RoomKind::Secret => { self.deed(Deed::ThroughWall); self.say("The map does not show this room."); }
-            _ => if let Some(m) = self.floor.made_of(id) { self.say(m.line()); }
+            _ => {
                 // The first of its kind on the floor says what it was; after that one knows the look of it.
-                else if let p = self.floor.site(id).purpose && !p.line().is_empty() && !self.floor.rooms.iter().any(|r| r.id != id && r.visited && self.floor.site(r.id).purpose == p) { self.say(p.line()); }
+                let p = self.floor.site(id).purpose;
+                let known = self.floor.rooms.iter().any(|r| r.id != id && r.visited && self.floor.site(r.id).purpose == p);
+                if let Some(m) = self.floor.made_of(id) { self.say(m.line()); } else if !known && !p.line().is_empty() { self.say(p.line()); }
+            }
         } }
     }
 
