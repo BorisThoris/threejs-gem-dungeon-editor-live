@@ -45,11 +45,11 @@ impl Grass {
             let away = ((tx as f32 + 0.5 - eye[0]).hypot(ty as f32 + 0.5 - eye[1]) - 0.7 - MOVED).max(0.);
             let most = match t.sort { Sort::Fern => 16, Sort::Reed => 24, _ => MANY };
             let n = (most as f32 * thick(away)).ceil() as usize;
-            let g = level.ground_at(tx as f32 + 0.5, ty as f32 + 0.5);
             for k in 0..n {
                 let h = hash(tx, ty, k as u32);
                 let part = |s: u32| (h >> s & 255) as f32 / 255.;
                 let (x, y) = (tx as f32 + part(0), ty as f32 + part(8));
+                let g = level.ground_at(x, y);
                 // Trodden ground shows between what is left.
                 if part(16) < t.worn * 0.8 { continue; }
                 let black = t.burnt > 0.35 && t.high < 0.15;

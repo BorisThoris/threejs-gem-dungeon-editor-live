@@ -174,6 +174,7 @@ impl Renderer {
         if changed { self.gpu.send_slabs(&self.level.slabs); }
         if new { self.scene.forget(); self.grains.forget(); self.fx.clear(); self.cam.forget(); self.grass.forget(); if floor.is_land() != self.was_land { self.was_land = floor.is_land(); self.grade = if self.was_land { look::above(Biome::Stone) } else { look::grade(Biome::Stone) }; } }
         let fresh = self.level.update(floor);
+        if fresh { self.gpu.send_highs(&self.level.highs); }
         let hazy = self.haze.follow(world, &mut self.level, fresh);
         self.marks.frame(&self.gpu, world.map(|w| &w.building), &mut self.level, fresh, hazy);
 
@@ -256,7 +257,7 @@ impl Renderer {
             wet: [(self.lens != Lens::Off) as u8 as f32, self.pools.since, settings.calm as u8 as f32, !settings.flashes as u8 as f32 + 2. * settings.high_contrast as u8 as f32],
             // Whoever wants things to stand out from each other gets less of what hides them.
             air: [if self.haze.any && self.lens == Lens::Off { if settings.high_contrast { 0.45 } else { 1. } } else { 0. }, if settings.calm { 0. } else { time }, self.outside, world.map_or(0., |w| w.hour()) / 24. * std::f32::consts::TAU],
-            sun: c3(day.to, up.is_some() as u8 as f32), sunlight: c3(day.light, day.cloud), fill: c3(day.fill, day.stars), zenith: c3(day.top, gem_core::land::SEA), horizon: c3(day.low, if settings.calm { 0. } else { time }), disc: c3(day.sun, 0.), moon: c3(day.moon, 0.),
+            sun: c3(day.to, up.is_some() as u8 as f32), sunlight: c3(day.light, day.cloud), fill: c3(day.fill, day.stars), zenith: c3(day.top, gem_core::land::SEA), horizon: c3(day.low, if settings.calm { 0. } else { time }), disc: c3(day.sun, !self.level.highs.is_empty() as u8 as f32), moon: c3(day.moon, self.level.top),
             wind, fall, soak, warmth,
             fair: day.tints, ill: day.tints,
         };

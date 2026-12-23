@@ -89,7 +89,7 @@ impl Floor {
     pub(crate) fn plant_land(&mut self, seed: u32) {
         let soil = self.soil.clone();
         let (w, woods) = (self.w, Floor::woods(seed));
-        self.plant(seed, 1., |x, y| match soil[(y as i32 * w + x as i32) as usize] { Soil::Wood => 0.35 + 0.65 * woods(x, y), Soil::Meadow => 0.3 * (woods(x, y) - 0.3).max(0.02), Soil::Marsh => 0.15, Soil::Rock => 0.08, _ => 0. });
+        self.plant(seed, 1., |x, y| if crate::country::bare(x, y) { 0. } else { match soil[(y as i32 * w + x as i32) as usize] { Soil::Wood => 0.35 + 0.65 * woods(x, y), Soil::Meadow => 0.3 * (woods(x, y) - 0.3).max(0.02), Soil::Marsh => 0.15, Soil::Rock => 0.08, _ => 0. } });
     }
     /// How a wood lies over open ground, for whoever has no better idea: thick here and there, clear between.
     pub fn woods(seed: u32) -> impl Fn(f32, f32) -> f32 { move |x, y| ((lumps(seed ^ 0x51, x / 9., y / 9.) - 0.42) * 3.2).clamp(0., 1.).max(0.06) }
@@ -112,9 +112,10 @@ impl World {
             let shade = shade || soil == Soil::Wood && m > 0.6;
             let sort = if (near(1) || soil == Soil::Marsh && n > 0.55) && m > 0.35 { Sort::Reed } else if shade && m > 0.45 { Sort::Fern } else if n > 0.6 && !shade { Sort::Flowers } else if n + 0.2 * k > 0.2 { Sort::Grass } else { Sort::Bare };
             // Low ground is damp and so is what lies by water, and a hilltop is dry.
-            let (mut sum, mut many) = (0., 0.);
-            for b in -2..=2 { for a in -2..=2 { let p = (x + a as f32 * 1.5, y + b as f32 * 1.5); if f.tile(p.0, p.1).open() { (sum, many) = (sum + f.ground_at(p.0, p.1), many + 1.); } } }
-            let hollow = if many > 0. { sum / many - f.ground[i] } else { 0. };
+            // A cliff near by says no more than a bank does.
+            let (mut sum, mut many, here) = (0., 0., f.ground_at(x, y));
+            for b in -2..=2 { for a in -2..=2 { let p = (x + a as f32 * 1.5, y + b as f32 * 1.5); if f.tile(p.0, p.1).open() { (sum, many) = (sum + (f.ground_at(p.0, p.1) - here).clamp(-0.5, 0.5), many + 1.); } } }
+            let hollow = if many > 0. { sum / many } else { 0. };
             let damp = (0.35 + 0.4 * (n - 0.5) + hollow * HOLLOWS + if near(1) { 0.5 } else if near(3) { 0.3 } else { 0. } + if shade { 0.15 } else { 0. }).clamp(0., 1.);
             let full = match sort { Sort::Bare => 0., Sort::Grass => (0.1 + 0.35 * n * (0.7 + 0.3 * k) + 0.55 * damp).min(1.), Sort::Flowers => 0.35 + 0.2 * k, Sort::Fern => 0.6 + 0.2 * k, Sort::Reed => 0.8 + 0.2 * k };
             all[i] = Tuft { sort, high: full, full, worn: 0., burnt: 0., damp };

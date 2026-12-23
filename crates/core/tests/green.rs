@@ -80,6 +80,18 @@ fn a_tree_that_is_cut_goes_over_and_leaves_its_stump() {
     }
 }
 #[test]
+fn no_tree_hides_the_stream_or_the_first_look_at_the_lake() {
+    for seed in [1, 7, 61] {
+        let w = World::lab_land(seed);
+        let grown: Vec<_> = w.floor.things.iter().filter(|t| gem_core::green::is_tree(t.kind) || t.kind == ThingKind::Bush).map(|t| (t.x, t.y)).collect();
+        assert!(grown.len() > 40, "{}", grown.len());
+        for (x, y) in grown {
+            assert!((x - 77.).hypot(y - 18.5) >= 5. && !((65. ..77.).contains(&x) && (49. ..56.).contains(&y)), "seed {seed}: {x} {y}");
+            assert!(gem_core::country::STREAM.iter().all(|p| (p.0 - x).hypot(p.1 - y) >= 2.), "seed {seed}: {x} {y}");
+        }
+    }
+}
+#[test]
 fn grass_is_higher_where_it_is_damp() {
     let w = World::lab_land(7);
     let mean = |lo: f32, hi: f32| { let all: Vec<f32> = w.green.tufts.iter().filter(|t| t.sort == Sort::Grass && (lo..hi).contains(&t.damp)).map(|t| t.full).collect(); assert!(all.len() > 30, "{} from {lo} to {hi}", all.len()); all.iter().sum::<f32>() / all.len() as f32 };

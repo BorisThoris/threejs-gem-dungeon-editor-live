@@ -104,6 +104,8 @@ pub fn texture(d: &Device, label: &str, w: u32, h: u32, format: TextureFormat, u
 fn view(t: &Texture) -> TextureView { t.create_view(&TextureViewDescriptor::default()) }
 /// The row of the ground's picture where the tiles begin, under the pools and the names of their stuffs.
 const TILES: usize = crate::pools::WIDE + 1;
+/// And the one where the heights do: see `highs` in common.wgsl.
+const HIGHS: usize = TILES + MAP;
 fn send(q: &Queue, t: &Texture, w: u32, h: u32, rgba: &[u8]) {
     if w == 0 || h == 0 || rgba.len() < (w * h * 4) as usize { return; }
     q.write_texture(t.as_image_copy(), &rgba[..(w * h * 4) as usize], TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 4), rows_per_image: None }, Extent3d { width: w, height: h, depth_or_array_layers: 1 });
@@ -190,7 +192,7 @@ impl Gpu {
         });
         let pipes = Pipes { body,
             grass: pipe("grass", &m[11], "fs", &[inst(size_of::<Blade>(), &vertex_attr_array![0 => Float32x4, 1 => Unorm8x4, 2 => Unorm8x4])], &gbuffer, depth(true, CompareFunction::Less)),
-            level: pipe("level", &m[0], "fs", &[inst(size_of::<Slab>(), &vertex_attr_array![0 => Float32x4, 1 => Float32x2, 2 => Uint8x4])], &gbuffer, depth(true, CompareFunction::LessEqual)),
+            level: pipe("level", &m[0], "fs", &[inst(size_of::<Slab>(), &vertex_attr_array![0 => Float32x4, 1 => Float32x2, 2 => Uint8x4, 3 => Sint16x4, 4 => Snorm8x4, 5 => Snorm8x4])], &gbuffer, depth(true, CompareFunction::LessEqual)),
             sprite: pipe("sprite", &m[1], "fs", &[inst(size_of::<Stamp>(), &vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Uint16x4, 3 => Sint16x2, 4 => Unorm8x4, 5 => Unorm8x4])], &gbuffer, depth(true, CompareFunction::LessEqual)),
             grain: pipe("grain", &m[10], "fs", &[inst(size_of::<Dot>(), &vertex_attr_array![0 => Uint16x4, 1 => Unorm8x4, 2 => Uint8x4])], &gbuffer, depth(true, CompareFunction::Less)),
             light: pipe("light", &m[2], "fs", &[inst(size_of::<Glow>(), &vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4])], &[blend(hdr, BlendFactor::One, BlendFactor::One)], None),
@@ -220,7 +222,7 @@ impl Gpu {
         let map_tex = image(d, &queue, "ui map", 1, 1, TextureFormat::Rgba8Unorm, &[0; 4]);
         let map = (view(&map_tex), (1, 1));
         // The pools, a row that names their stuffs, and the tiles: one picture, for WebGL 2 lets a pipeline have no more than sixteen.
-        let ground = image(d, &queue, "ground", crate::pools::WIDE as u32, (TILES + MAP) as u32, TextureFormat::Rgba8Unorm, &[]);
+        let ground = image(d, &queue, "ground", crate::pools::WIDE as u32, (HIGHS + MAP) as u32, TextureFormat::Rgba8Unorm, &[]);
         let common = common(d, &shared, &globals, &pages, &ground, &sheet, &map.0, &samplers, &surfaces);
         let slabs = (vertices(d, 64), 0);
         let blades = (vertices(d, 64), 0);
@@ -252,6 +254,9 @@ impl Gpu {
     }
 
     pub fn send_tiles(&self, texels: &[[u8; 4]]) { if texels.len() >= MAP * MAP { self.send_ground(0, TILES, bytemuck::cast_slice(texels), MAP, (MAP, MAP)); } }
+
+    /// Heights in sixteen bits: two pictures of `MAP` by `MAP` side by side, with room for two more.
+    pub fn send_highs(&self, texels: &[[u8; 4]]) { if !texels.is_empty() { self.send_ground(0, HIGHS, bytemuck::cast_slice(texels), 2 * MAP, (2 * MAP, MAP)); } }
 
     /// What is out of the walls: beside the tiles.
     pub fn send_marks(&self, texels: &[[u8; 4]]) { use crate::marks::{TALL, WIDE}; self.send_ground(MAP, TILES, bytemuck::cast_slice(texels), WIDE, (WIDE, TALL)); }
