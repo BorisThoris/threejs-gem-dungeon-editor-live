@@ -180,6 +180,7 @@ impl World {
         let mut down = vec![];
         for m in self.mobs.iter_mut().filter(|m| !m.gone && m.h < 0.3 && m.mode != Mode::Away) {
             if !here(&self.floor, m.x, m.y) { continue; }
+            let alive = m.mode != Mode::Dead;
             m.gone = true;
             self.events.push(Event { kind: Ev::Smash, x: m.x, y: m.y, ..Default::default() });
             // The Warden finds a way back up. It always does.
@@ -192,10 +193,11 @@ impl World {
                 continue;
             }
             // The dead go down in the pieces they are in.
-            if m.mode == Mode::Dead { continue; }
+            if !alive { continue; }
+            m.set(Mode::Dead);
             // What a thief had in its fist it still has, and lets go of below.
             if m.flag && m.kind == MobKind::Cutpurse { down.push(Fallen { depth: depth + 1, x: m.x, y: m.y, what: What::Thing(ThingKind::Gem, 0) }); }
-            down.push(Fallen { depth: depth + 1, x: m.x, y: m.y, what: What::Mob { kind: m.kind, hp: (m.hp - HURTS).max(1), clad: m.clad, body: m.body.clone() } });
+            down.push(Fallen { depth: depth + 1, x: m.x, y: m.y, what: What::Mob { kind: m.kind, hp: (m.hp - HURTS).max(1), clad: m.clad, body: std::mem::take(&mut m.body) } });
         }
         for t in self.floor.things.iter_mut().filter(|t| !t.gone && t.kind != ThingKind::Slab && !is_hung(t.kind)) {
             if (t.x - x).abs() >= 0.5 || (t.y - y).abs() >= 0.5 { continue; }
