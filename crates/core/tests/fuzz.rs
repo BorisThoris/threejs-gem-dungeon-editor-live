@@ -111,3 +111,12 @@ fn one_that_is_awake_stays_awake_in_the_labs_line() {
     let mut w = World::lab(5);
     for k in tries::MOBS { w.mobs.clear(); let id = w.lab_beast(k, 8.5, 6.5); let m = w.mobs.iter_mut().find(|m| m.id == id).unwrap(); if m.mode == gem_core::Mode::Sleep { m.mode = gem_core::Mode::Chase; } line(&w, scene::Place::Own); }
 }
+
+#[test]
+fn whatever_is_put_down_is_in_the_labs_line() {
+    use map::ThingKind::*;
+    let mut w = World::lab(5);
+    for k in [Key, Rattle, Ward, Snare, Bomb, Drop, Charges, Gem, Nest, Rubble] { w.floor.add_thing(k, 8.5, 6.5, 0); }
+    let v = line(&w, scene::Place::Own);
+    assert_eq!(v.floor.things.len(), w.floor.things.len());
+}
