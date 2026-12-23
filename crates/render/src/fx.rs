@@ -216,6 +216,9 @@ impl Fx {
             Ev::Grind => { self.burst(DUST, 4, x, y, 0.05, 1., 0.5); self.shake(0.08); }
             Ev::Ratchet if e.n == gem_core::beings::OWN => self.burst(SPARK, 14, x, y, 1.2, 2.4, 1.6),
             Ev::Slosh if e.n != gem_core::beings::TREADS => self.burst(WATER, 14, x, y, 0.3, 2.2, 2.),
+            Ev::Seethe if e.n == gem_core::beings::TREADS => self.burst(EMBER, 2, x, y, 0.05, 0.8, 0.6),
+            Ev::Seethe if e.n == gem_core::beings::OWN => { self.burst(CHIP, 16, x, y, 0.6, 1.8, 1.8); self.burst(DUST, 12, x, y, 0.6, 1.4, 1.); self.shake(0.12); }
+            Ev::Seethe => { self.burst(EMBER, 18, x, y, 0.8, 2.4, 2.4); self.burst(SPARK, 10, x, y, 0.8, 3., 2.6); }
             Ev::BoneRise => { self.burst(DUST, 14, x, y, 0.1, 1.2, 1.2); self.burst(CHIP, 6, x, y, 0.1, 1.2, 2.6); }
             Ev::Reap => self.burst(LEAF, (4. + n * 0.6).min(30.) as usize, x, y, 0.35, 2., 2.2),
             Ev::Swell => self.ring(x, y, 0.2, SPORES, CAP_SWELLS, [240, 130, 90], 0.7),

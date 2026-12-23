@@ -40,7 +40,7 @@ pub fn nature(kind: MobKind) -> Option<&'static Nature> {
         MobKind::Clockwork => const { &Nature { hp: 6, speed: 3.9, slow: 0.9, reach: 1.35, flinch: 0.6, stride: 0.55, who: "a clockwork guard", voice: Ev::Ratchet, sleeps: false, splits: None, homes: &[Timber, Ember, Stone, Cistern], most: [0, 1, 2] } },
         MobKind::Slime => const { &Nature { hp: 5, speed: 2.5, slow: 1.1, reach: 1., flinch: 0.8, stride: 0.8, who: "a slime", voice: Ev::Slosh, sleeps: false, splits: Some(MobKind::Gob), homes: &[Moss, Cistern, Bone, Timber], most: [1, 1, 2] } },
         MobKind::Gob => const { &Nature { hp: 2, speed: 3.6, slow: 0.9, reach: 0.9, flinch: 1.2, stride: 0.5, who: "half a slime", voice: Ev::Slosh, sleeps: false, splits: None, homes: &[], most: [0; 3] } },
-        MobKind::Cinder => const { &Nature { hp: 6, speed: 2.4, slow: 1.3, reach: 1., flinch: 0.7, stride: 0.6, who: "a cinder", voice: Ev::Seethe, sleeps: false, splits: None, homes: &[Ember, Stone], most: [0, 1, 1] } },
+        MobKind::Cinder => const { &Nature { hp: 9, speed: 2.4, slow: 1.3, reach: 1., flinch: 0.7, stride: 0.6, who: "a cinder", voice: Ev::Seethe, sleeps: false, splits: None, homes: &[Ember, Stone], most: [0, 1, 1] } },
         MobKind::Prism => const { &Nature { hp: 5, speed: 3., slow: 1.1, reach: 1.1, flinch: 0.8, stride: 0.55, who: "a prism", voice: Ev::Shiver, sleeps: false, splits: None, homes: &[Cistern, Stone, Bone], most: [0, 1, 1] } },
         MobKind::Briar => const { &Nature { hp: 7, speed: 0., slow: 1.4, reach: 1.6, flinch: 0.4, stride: 0.6, who: "a briar", voice: Ev::Rustle, sleeps: false, splits: None, homes: &[Moss, Timber, Cistern], most: [1, 1, 1] } },
         MobKind::Mimic => const { &Nature { hp: 5, speed: 3.3, slow: 1., reach: 1., flinch: 0.9, stride: 0.5, who: "what was not a crate", voice: Ev::Clatter, sleeps: true, splits: None, homes: &[Timber, Stone, Bone, Ember], most: [1, 1, 1] } },
@@ -56,7 +56,7 @@ impl Mob {
     /// How a blow of its own goes: the common one, by its nature.
     pub(crate) fn reaches(&self, by: crate::minds::Move) -> crate::minds::Reach {
         let r = by.reach();
-        nature(self.kind).map_or(r, |n| crate::minds::Reach { near: r.near * n.reach, tell: r.tell * n.slow / self.pep(), spent: r.spent * n.slow, ..r })
+        nature(self.kind).map_or(r, |n| crate::minds::Reach { near: r.near * n.reach, tell: r.tell * n.slow / self.pep() * self.wits.turn.heft(), spent: r.spent * n.slow, ..r })
     }
     /// How lively it is: 1, unless it runs on something and that is running out.
     pub fn pep(&self) -> f32 { RUN_DOWN + (1. - RUN_DOWN) * self.filled() }

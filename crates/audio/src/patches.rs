@@ -678,7 +678,15 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
             for i in 0..(5. * long) as i32 + 1 { let f = (260. + 420. * k.roll()) * low; k.t(Tone { f, to: f * 1.8, slide: 0.04, a: 0.004, d: 0.09, amp: 0.24 * g, at: 0.05 + 0.08 * i as f32, loose: 0.002, ..T }); }
         }
         // --- those that change: each a line of its own ---
-        Seethe => { k.hiss(Band, 700., 300., 1.2, 0.05, 0.4, 0.4); k.thump(90., 40., 0.3, 0.5); }
+        Seethe => match m.n as i32 {
+            // A foot that sticks, and spits.
+            4 => { k.thump(64., 36., 0.2, 0.4); k.hiss(Band, 1500., 500., 1.2, 0.02, 0.22, 0.18); }
+            1 => { k.whoosh(120., 520., 0.28, 0.8); k.hiss(Band, 1900., 420., 0.9, 0.05, 0.6, 0.5); k.thump(92., 34., 0.35, 0.8); }
+            2 => { k.hiss(Band, 1400., 180., 0.8, 0.05, 1.4, 0.6); k.thump(80., 28., 0.7, 0.8); for i in 0..6 { let f = 190. + 160. * k.roll(); k.t(Tone { f, to: f * 1.7, slide: 0.05, a: 0.004, d: 0.1, amp: 0.2, at: 0.15 + 0.14 * i as f32, ..T }); } }
+            // It has set, or broken where it had: stone that ticks as it cools.
+            3 => { for i in 0..6 { let f = 900. - 90. * i as f32 + 120. * k.roll(); k.hit(Stone, f, 0.5, 0.08, 0.34, 0.05 * i as f32 * (1. + 0.2 * i as f32)); } k.grit(80., 1200., 0.05, 0.3, 0.45, 0.); k.thump(120., 50., 0.2, 0.5); }
+            _ => { k.hiss(Band, 380., 1500., 1.1, 0.25, 0.7, 0.45); k.creak(34., 60., 420., 0.5, 0.2, 0.05); for i in 0..4 { let f = 150. + 130. * k.roll(); k.t(Tone { f, to: f * 1.8, slide: 0.05, a: 0.004, d: 0.1, amp: 0.2, at: 0.1 + 0.13 * i as f32, ..T }); } }
+        },
         Shiver => { k.hit(Crystal, midi(79.), 0.5, 0.6, 0.2, 0.); }
         Rustle => { k.grit(70., 1900., 0.2, 0.3, 0.4, 0.); }
         Clatter => { for i in 0..3 { k.hit(Bone, 300. + 60. * i as f32, 0.5, 0.08, 0.3, 0.05 * i as f32); } }

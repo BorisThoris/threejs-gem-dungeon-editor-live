@@ -19,6 +19,8 @@ use gem_matter::anatomy;
 pub struct Turn {
     /// Cinder: how much of it has set, 0 to 1.
     pub set: f32,
+    /// Of its legs, of its arms; and the fire it means to go to.
+    pub legs: f32, pub arms: f32, pub fire: Option<(f32, f32)>,
     /// Prism: when it may take in more, and when a noise may crack it again.
     pub grows_at: f32, pub cracks_at: f32,
     /// Briar: where a root is about to come up, and when.
@@ -45,6 +47,7 @@ impl World {
         let a = anatomy(m.figure());
         if a.roots.is_some() { return self.briar_acts(m, d, dir); }
         if a.shams.is_some() { return self.mimic_acts(m, d, dir, speed); }
+        if a.sets { return self.cinder_acts(m, d, dir, speed); }
         None
     }
     /// A noise reaches it. True: it has taken it in its own way.
@@ -57,6 +60,12 @@ impl World {
         let a = anatomy(m.figure());
         a.sets && self.cinder_struck(m, damage, cut) || a.plates && self.prism_struck(m, damage, cut)
     }
+    /// Cold has gone through all of it at once.
+    pub(crate) fn change_chilled(&mut self, m: &mut Mob) { if anatomy(m.figure()).sets { self.cinder_chilled(m); } }
+    /// It is about to come down.
+    pub(crate) fn change_falls(&mut self, m: &Mob) { if anatomy(m.figure()).sets { self.cinder_falls(m); } }
+    /// Whether it would rather not stand here because of what that would make of it.
+    pub(crate) fn change_shuns(&self, m: &Mob, x: f32, y: f32) -> bool { anatomy(m.figure()).sets && self.cinder_shuns(m, x, y) }
     /// A few of them, in rooms where nobody else out of the ordinary is. Dice of their own again.
     pub(crate) fn change_settle(&mut self, walk: &[u16], full: &mut Vec<usize>) {
         let d = self.depth as usize - 1;
