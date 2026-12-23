@@ -15,7 +15,8 @@ use crate::{Figure, NONE as NOBODY, Part, Plan, Section, Slot, Stuff, Zone};
 pub(crate) struct Laid { pub at: V, pub normal: V, /// The node it is on, and so its bough and section.
     pub node: u32, pub rgb: [u8; 3], pub stuff: Stuff, /// Against the finest of them.
     pub big: f32, /// It is seen from both sides, and light comes through.
-    pub thin: bool, pub zone: Zone }
+    pub thin: bool, pub zone: Zone, /// Inside, where nobody sees it until it is cut open.
+    pub core: bool }
 pub(crate) struct Tree { pub bones: Skeleton, pub laid: Vec<Laid>, /// Who holds whom, both ways.
     pub near: Vec<[u16; 6]> }
 
@@ -36,6 +37,10 @@ pub const FINE: f32 = 1.3 / 24.;
 const GAP: f32 = 1.12;
 const ROW: f32 = 0.87;
 const HOLDS: usize = 6;
+/// What is thicker than so many grains to either side is wood all through, and how far apart those inside are.
+const SOLID: f32 = 2.2;
+const HEART_GAP: f32 = 1.68;
+const HEART: Ramp = &[0x8a6238, 0xa87c48, 0xc49a5e, 0xd9b87c];
 
 fn bytes(c: u32) -> [u8; 3] { [(c >> 16) as u8, (c >> 8) as u8, c as u8] }
 /// A step of a ramp, 0 to 1, with halves between.
@@ -97,6 +102,7 @@ fn lay(seed: u32, bones: Skeleton, bark: Bark, leaves: Option<Leaves>) -> Tree {
     // The grains of each node, which are one ring after the other, and the last ring of it.
     let mut rows: Vec<(std::ops::Range<usize>, std::ops::Range<usize>, V)> = Vec::with_capacity(nodes.len());
     rows.push((0..0, 0..0, v(1., 0., 0.)));
+    let mut hearts = vec![0..0];
     for (i, n) in nodes.iter().enumerate().skip(1) {
         let f = nodes[n.from as usize];
         let along = n.at - f.at;
@@ -111,6 +117,8 @@ fn lay(seed: u32, bones: Skeleton, bark: Bark, leaves: Option<Leaves>) -> Tree {
         let (ra, rb) = (if fork { n.r } else { f.r }, n.r);
         let from = l.laid.len();
         let mut last = rows[n.from as usize].1.clone();
+        // The last of the wood inside it, or of what it stands on.
+        let mut heart = if fork { 0..0 } else { hearts[n.from as usize].clone() };
         let steps = ((long / (s * ROW)) + 0.5).max(1.) as usize;
         for k in 0..steps {
             let u = (k as f32 + 1.) / steps as f32;
@@ -126,7 +134,7 @@ fn lay(seed: u32, bones: Skeleton, bark: Bark, leaves: Option<Leaves>) -> Tree {
             if r < s * 0.42 {
                 // A twig: one after the other.
                 let rgb = shade(bark.twig, 0.25 + 0.3 * hash(seed ^ (i * 7 + k) as u32));
-                l.put(Laid { at: mid, normal: (v(0., 0., 1.) - to * to.2).norm(), node: i as u32, rgb, stuff: Stuff::Wood, big, thin: true, zone: zone(n) });
+                l.put(Laid { at: mid, normal: (v(0., 0., 1.) - to * to.2).norm(), node: i as u32, rgb, stuff: Stuff::Wood, big, thin: true, zone: zone(n), core: false });
             } else {
                 let many = ((std::f32::consts::TAU * r / s) + 0.5).max(3.) as usize;
                 let shift = if (k + i) % 2 == 0 { 0.5 } else { 0. };
@@ -152,7 +160,7 @@ fn lay(seed: u32, bones: Skeleton, bark: Bark, leaves: Option<Leaves>) -> Tree {
                     // Moss on the north side, more of it low down.
                     let north = -out.1 * 0.9 + out.2 * 0.5 - run * 0.16 + 0.9 * (lumps(seed ^ 13, a, 6, run * 4.) - 0.5);
                     if north > 0.6 && n.r > 0.11 { rgb = shade(MOSSY, 0.12 + 0.5 * fine + 0.2 * out.2); stuff = Stuff::Creeper; }
-                    l.put(Laid { at: mid + out * (rr - 0.3 * s), normal: out, node: i as u32, rgb, stuff, big, thin: false, zone: zone(n) });
+                    l.put(Laid { at: mid + out * (rr - 0.3 * s), normal: out, node: i as u32, rgb, stuff, big, thin: false, zone: zone(n), core: false });
                 }
                 let ring = begin..l.laid.len();
                 for j in ring.clone() { let next = if j + 1 == ring.end { ring.start } else { j + 1 }; l.tie(j, next); }
@@ -160,10 +168,35 @@ fn lay(seed: u32, bones: Skeleton, bark: Bark, leaves: Option<Leaves>) -> Tree {
             let ring = begin..l.laid.len();
             // Every grain to the ring below; and if that is a thicker thing, as many of them as there are.
             for j in ring.clone() { if !last.is_empty() { l.hang(j, last.clone(), if ring.len() < last.len() { 0 } else { 1 }); } }
+            // The wood inside: ring in ring, every other row, each held by the one round it and by the row below.
+            let inside = r * (1. - bark.deep * 0.5) - s * 1.2;
+            if r > s * SOLID && k % 2 == 0 {
+                let (wide, first) = (s * HEART_GAP, l.laid.len());
+                let mut outer = ring.clone();
+                for m in 0..(inside / wide + 1.) as usize {
+                    let rr = (inside - m as f32 * wide).max(0.);
+                    let many = if rr < wide * 0.4 { 1 } else { ((std::f32::consts::TAU * rr / wide) + 0.5).max(3.) as usize };
+                    let begin = l.laid.len();
+                    for j in 0..many {
+                        let (c, z) = turns((j as f32 + 0.5 * (m % 2) as f32) / many as f32);
+                        // It shows its years.
+                        let rgb = shade(HEART, if m % 2 == 0 { 0.75 } else { 0.35 } + 0.2 * hash(seed ^ (i * 131 + k * 17 + m * 5 + j) as u32));
+                        l.put(Laid { at: mid + (x * c + y * z) * rr, normal: V::default(), node: i as u32, rgb, stuff: Stuff::Wood, big: 1., thin: false, zone: zone(n), core: true });
+                    }
+                    let own = begin..l.laid.len();
+                    for j in own.clone() { l.hang(j, outer.clone(), 0); }
+                    if many > 1 { for j in own.clone() { let next = if j + 1 == own.end { own.start } else { j + 1 }; l.tie(j, next); } }
+                    outer = own;
+                }
+                let all = first..l.laid.len();
+                for j in all.clone() { if !heart.is_empty() { l.hang(j, heart.clone(), 0); } }
+                heart = all;
+            }
             last = ring;
         }
         if last.is_empty() || from == l.laid.len() { last = rows[n.from as usize].1.clone(); }
         rows.push((from..l.laid.len(), last, x));
+        hearts.push(heart);
     }
     if let Some(q) = leaves { leaf(seed, nodes, &mut l, &rows.iter().map(|r| r.1.clone()).collect::<Vec<_>>(), q); }
     l.whole();
@@ -210,7 +243,7 @@ fn leaf(seed: u32, nodes: &[Node], l: &mut Laying, rings: &[std::ops::Range<usiz
                 let p = at + v(o.0, o.1, o.2 * 0.55 + q.hang * 0.6 * (o.0 * o.0 + o.1 * o.1)) * q.tuft;
                 if p.2 < 0.15 { continue; }
                 let normal = (lean + o * 0.5 + dice.ball() * 0.35).norm();
-                let j = l.put(Laid { at: p, normal, node: i as u32, rgb: [0; 3], stuff: Stuff::Leaf, big, thin: true, zone: Zone::Loose });
+                let j = l.put(Laid { at: p, normal, node: i as u32, rgb: [0; 3], stuff: Stuff::Leaf, big, thin: true, zone: Zone::Loose, core: false });
                 own.push(((p.2 - mid.2) / wide.max(0.05), tone));
                 if let Some(c) = cell(p) { thick[c] += 1.; }
                 // The first of a tuft hangs on the twig, or, if that is full, on what hangs there; the rest on those before.
@@ -349,7 +382,7 @@ pub(crate) fn blueprint(f: Figure) -> Option<Blueprint> {
     let part = |bough: u16| if bough == 0 { 0 } else { (bough as usize - 1) / each + 1 };
     let mut rest: Vec<V> = vec![V::default()];
     for n in nodes { if part(n.bough) == rest.len() { rest.push(nodes[n.from as usize].at); } }
-    let slots: Vec<Slot> = t.laid.iter().map(|g| { let k = part(nodes[g.node as usize].bough); Slot { part: k as u16, at: g.at - rest[k], normal: g.normal, rgb: g.rgb, stuff: g.stuff, glow: 0, zone: g.zone, worn: false, over: g.zone, core: false, big: g.big, thin: g.thin } }).collect();
+    let slots: Vec<Slot> = t.laid.iter().map(|g| { let k = part(nodes[g.node as usize].bough); Slot { part: k as u16, at: g.at - rest[k], normal: g.normal, rgb: g.rgb, stuff: g.stuff, glow: 0, zone: g.zone, worn: false, over: g.zone, core: g.core, big: g.big, thin: g.thin } }).collect();
     let size = t.laid.iter().fold((0f32, 0f32), |a, g| (a.0.max(g.at.0 * g.at.0 + g.at.1 * g.at.1), a.1.max(g.at.2)));
     let sections = nodes.iter().map(|n| Section { towards: if n.from == NONE { NOBODY } else { n.from as u16 }, axis: if n.from == NONE { v(0., 0., 1.) } else { (n.at - nodes[n.from as usize].at).norm() }, part: part(n.bough) as u16 }).collect();
     Some(Blueprint { plan: Plan { slots, parts: rest.len(), size: (size.0.sqrt() * 2., size.1), grain: FINE, flame: None, near: t.near, of: t.laid.iter().map(|g| g.node as u16).collect(), sections }, rest })
@@ -383,6 +416,23 @@ mod tests {
             let mut todo = vec![0]; seen[0] = true;
             while let Some(i) = todo.pop() { for j in p.near[i].iter().filter(|j| **j != NOBODY) { if !std::mem::replace(&mut seen[*j as usize], true) { todo.push(*j as usize); } } }
             assert_eq!(seen.iter().filter(|s| **s).count(), n, "{f:?}");
+        }
+    }
+    /// A trunk is wood all through: what is inside is in it, held by it and seldom on its own.
+    #[test]
+    fn a_trunk_is_no_tube() {
+        for f in ALL.into_iter().filter(|f| crate::green::is_tree(*f)) {
+            let p = plan(f);
+            let all: Vec<usize> = (0..p.slots.len()).filter(|i| p.slots[*i].part == 0 && !p.slots[*i].thin && (1. ..1.2).contains(&p.slots[*i].at.2)).collect();
+            let (core, bark): (Vec<usize>, Vec<usize>) = all.iter().partition(|i| p.slots[**i].core);
+            let n = p.slots.iter().filter(|s| s.core).count();
+            println!("{f:?}: {n} inside, {} of them against {} of bark at breast height", core.len(), bark.len());
+            // One inside stands for three.
+            assert!(core.len() * 3 > bark.len() / 2, "{f:?}: {} in {}", core.len(), bark.len());
+            assert!(n < p.slots.len() / 7, "{f:?}: {n}");
+            let held = |i: usize| p.near[i].iter().filter(|j| **j != NOBODY).count();
+            let loose = (0..p.slots.len()).filter(|i| p.slots[*i].core && held(*i) < 2).count();
+            assert!(loose * 50 < n, "{f:?}: {loose} of {n} hang by one");
         }
     }
     /// Every section stands on one before it, down to the ground, and every grain is in one.
