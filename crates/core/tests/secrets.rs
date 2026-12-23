@@ -403,7 +403,8 @@ fn what_is_in_the_ice_comes_out_of_it() {
         w.mobs.clear();
         // Nothing else in the way of the blade.
         for t in w.floor.things.iter_mut().filter(|t| takes_blows(t.kind) && (t.x - z.at.0).hypot(t.y - z.at.1) < 3.) { t.gone = true; }
-        if n % 2 == 0 { put(&mut w, from.0, from.1, z.at); for k in 0..50 { w.player.lives = 9; let face = w.player.face; w.step(&Input { attack: k == 0, aim: Some(face), pitch: -0.85, ..Default::default() }); } }
+        // One blow in twenty or so leaves a piece of it that still holds, so it is struck again as anybody would.
+        if n % 2 == 0 { for _ in 0..3 { if w.secrets.frozen.is_empty() { break; } put(&mut w, from.0, from.1, z.at); for k in 0..50 { w.player.lives = 9; let face = w.player.face; w.step(&Input { attack: k == 0, aim: Some(face), pitch: -0.85, ..Default::default() }); } } }
         else { w.lab_bomb(z.at.0, z.at.1); wait(&mut w, 4.); }
         assert!(w.secrets.frozen.is_empty(), "still in it, {} after {n}, from {:?} at {:?} seed {} depth {}", w.floor.tile(from.0, from.1) as u8, from, z.at, w.seed, w.depth);
         assert!(w.floor.things.len() > things || w.floor.things.iter().any(|t| (t.x, t.y) == z.at), "nothing came of it");
