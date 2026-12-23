@@ -79,6 +79,17 @@ fn walls_stay_when_one_opens() {
     }
 }
 
+/// Worked out once on the way into a floor, so it may take a moment and no more.
+#[test]
+fn the_deepest_floor_is_soon_worked_out() {
+    let all: Vec<Floor> = (1..=20).map(|s| Floor::generate(s, gem_core::tuning::FLOORS, Default::default())).collect();
+    let from = std::time::Instant::now();
+    let corners: usize = all.iter().map(|f| Form::of(f).rooms.len()).sum();
+    let took = from.elapsed().as_secs_f32() * 1000. / all.len() as f32;
+    println!("{took:.2} ms a floor, {corners} rooms");
+    assert!(took < 50., "{took} ms");
+}
+
 #[test]
 fn what_is_on_a_wall_goes_with_it() {
     let mut most = 0f32;
@@ -105,8 +116,8 @@ fn no_rule_asks_how_a_wall_leans() {
     fn look(dir: &std::path::Path, seen: &mut usize) {
         for e in std::fs::read_dir(dir).unwrap() {
             let p = e.unwrap().path();
+            if p.file_stem().unwrap() == "form" { continue; }
             if p.is_dir() { look(&p, seen); continue; }
-            if p.file_name().unwrap() == "form.rs" { continue; }
             let text = std::fs::read_to_string(&p).unwrap();
             assert!(!text.contains("form::") && !text.contains("Form::of"), "{} reads the form of the walls", p.display());
             *seen += 1;

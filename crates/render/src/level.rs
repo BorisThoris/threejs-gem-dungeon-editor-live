@@ -68,24 +68,68 @@ pub(crate) fn bent(form: &Form, slabs: &mut Vec<Slab>, (x, y): (i32, i32), k: us
     let ends = EDGES[k].0.map(|c| spot(x, y, c));
     let (corners, knots) = (ends.map(|(a, b)| form.corner(a, b)), ends.map(|(a, b)| form.knots(a, b)));
     let (foot, head) = (corners.iter().any(|c| c.foot != c.belly), corners.iter().any(|c| c.belly != c.head));
-    let mut cuts = vec![low];
-    for (j, cut) in [foot, foot || head, head].into_iter().enumerate() {
-        let was = cuts[cuts.len() - 1];
-        if cut { cuts.push([0, 1].map(|n| knots[n][j].clamp(was[n], high[n].max(was[n])))); }
-    }
-    let was = cuts[cuts.len() - 1];
-    cuts.push([0, 1].map(|n| high[n].max(was[n])));
+    // The bends at each end, from the foot up. Those of one tag are the two ends of one cut.
+    let ways = [0, 1].map(|n| {
+        let mut way: Vec<(f32, u32)> = [foot, foot || head, head].into_iter().enumerate().filter(|b| b.1).map(|(j, _)| (knots[n][j], j as u32)).chain(form.more(ends[n].0, ends[n].1).iter().map(|b| (b.z, b.tag))).filter(|b| b.0 > low[n] && b.0 < high[n]).collect();
+        way.sort_by(|a, b| a.0.total_cmp(&b.0));
+        way
+    });
+    let bite = form.bite(x, y, k).filter(|_| meta[2] & 12 == 12);
+    let along = k % 2; // 0: the face runs south, 1: it runs east
+    let into = if k < 2 { -1. } else { 1. };
+    let deep = bite.map_or(0, |b| {
+        let most = ends.iter().flat_map(|e| ways.iter().flatten().map(|w| form.offset(e.0, e.1, w.0)[along] as i32 * into as i32)).max().unwrap_or(0);
+        ((b.back * UNIT).round() as i32).min(127 - most)
+    });
+    let back = |n: [i8; 2]| { let mut n = n; n[along] = (n[along] as i32 + deep * into as i32) as i8; n };
     let at = [x as f32 + (k == 2) as u8 as f32, y as f32 + (k == 3) as u8 as f32];
     let far = |v: f32| (v / 6. * 127.).round().clamp(0., 127.) as i8;
-    for w in cuts.windows(2) {
-        let (lo, hi) = (w[0], w[1]);
-        if hi[0] <= lo[0] && hi[1] <= lo[1] { continue; }
-        let (from, to) = (lo[0].min(lo[1]), hi[0].max(hi[1]));
-        let (t, u) = (lifts(to, [hi[0], hi[1], 0., 0.]), lifts(from, [lo[0], lo[1], 0., 0.]));
-        let put = |n: usize, z: f32| form.offset(ends[n].0, ends[n].1, z);
-        // How far it is from there to the top and the foot of the whole.
-        let (over, under) = (far(high[0].max(high[1]) - to), far(from - low[0].min(low[1])));
-        slabs.push(Slab { pos: [at[0], at[1], from, base], size: [1., to - from], meta, lift: [t[0], t[1], u[0], u[1]], lean: [[over; 4], [under; 4]], nudge: [put(0, hi[0]), put(1, hi[1]), put(0, lo[0]), put(1, lo[1])] });
+    let put = |n: usize, z: f32| form.offset(ends[n].0, ends[n].1, z);
+    // What closes a bite above or below. It has no breadth of its own: what it has, its corners are moved by.
+    let shelf = |slabs: &mut Vec<Slab>, z: [f32; 2], up: bool| {
+        let (a, b) = (put(0, z[0]), put(1, z[1]));
+        let (nudge, high, size) = if along == 0 { ([a, back(a), b, back(b)], [z[0], z[0], z[1], z[1]], [0., 1.]) } else { ([a, b, back(a), back(b)], [z[0], z[1], z[0], z[1]], [1., 0.]) };
+        slabs.push(Slab { pos: [at[0], at[1], z[0], z[0]], size, meta: [if up { FLOOR } else { CEILING }, meta[1] % CEILINGS + if up { 0 } else { CEILINGS }, 0, 0], lift: lifts(z[0], high), nudge, ..Default::default() });
+    };
+    let (mut now, mut next, mut inside) = (low, [0, 0], false);
+    loop {
+        let [a, b] = [0, 1].map(|n| ways[n].get(next[n]).copied());
+        let alone = |n: usize, tag: u32| !ways[1 - n][next[1 - n]..].iter().any(|b| b.1 == tag);
+        // Both ends go up together where they bend together, and else the lower one goes first.
+        let (go, tag) = match (a, b) {
+            (None, None) => ([true; 2], None),
+            (Some(a), Some(b)) if a.1 == b.1 => ([true; 2], Some(a.1)),
+            (Some(a), Some(b)) => if alone(0, a.1) && (!alone(1, b.1) || a.0 <= b.0) || !alone(1, b.1) { ([true, false], None) } else { ([false, true], None) },
+            (a, _) => ([a.is_some(), a.is_none()], None),
+        };
+        let done = a.is_none() && b.is_none();
+        let (lo, hi) = (now, [0, 1].map(|n| if done { high[n].max(now[n]) } else if go[n] { ways[n][next[n]].0 } else { now[n] }));
+        if hi[0] > lo[0] || hi[1] > lo[1] {
+            let (from, to) = (lo[0].min(lo[1]), hi[0].max(hi[1]));
+            let (t, u) = (lifts(to, [hi[0], hi[1], 0., 0.]), lifts(from, [lo[0], lo[1], 0., 0.]));
+            // How far it is from there to the top and the foot of the whole.
+            let (over, under) = (far(high[0].max(high[1]) - to), far(from - low[0].min(low[1])));
+            let mut s = Slab { pos: [at[0], at[1], from, base], size: [1., to - from], meta, lift: [t[0], t[1], u[0], u[1]], lean: [[over; 4], [under; 4]], nudge: [put(0, hi[0]), put(1, hi[1]), put(0, lo[0]), put(1, lo[1])] };
+            if inside {
+                s.pos[along] += deep as f32 * into / UNIT;
+                if bite.is_some_and(|b| b.torn) { s.meta[3] = CAVE; }
+                for n in 0..2 {
+                    if hi[n] <= lo[n] { continue; }
+                    let (a, b) = (put(n, hi[n]), put(n, lo[n]));
+                    // Across the face, and looking along it.
+                    let side = if along == 0 { 1 } else { 0 } + if (n == 0) == (deep > 0) { 0 } else { 2 };
+                    slabs.push(Slab { pos: [ends[n].0 as f32, ends[n].1 as f32, lo[n], base], size: [0., hi[n] - lo[n]], meta: [WALL + side, meta[1], 0, 0], nudge: [a, back(a), b, back(b)], ..Default::default() });
+                }
+            }
+            slabs.push(s);
+        }
+        if done { return; }
+        now = hi;
+        for n in 0..2 { next[n] += go[n] as usize; }
+        if let (Some(b), Some(tag)) = (bite, tag) && deep != 0 && (tag == b.tag || inside && tag == b.tag + 1) {
+            inside = !inside;
+            shelf(slabs, now, inside == (deep > 0));
+        }
     }
 }
 /// On each side of a tile (west, north, east, south): its own corners there, and those of the next that meet them.
@@ -226,7 +270,7 @@ impl Level {
             let sag = round.map(|c| snap(c.sag as f32 / UNIT));
             let roof = sag.map(|s| snap(c) - s);
             self.slabs.push(Slab { pos: [fx, fy, g, g], size: [1., 1.], meta: [if wet { WATER } else { FLOOR }, biome, low, 0], nudge: round.map(|c| c.foot), ..if f.slopes(id(x, y)) { Slab { lift: lifts(g, lie(x, y)), lean: leans(f, x, y), ..Default::default() } } else { Default::default() } });
-            self.slabs.push(Slab { pos: [fx, fy, snap(c), c], size: [1., 1.], meta: [CEILING, CEILINGS + biome, mask(&|a, b| solid(f, a, b) || ceil(a, b) < c - 0.01), over(x, y)], lift: lifts(snap(c), roof), nudge: round.map(|c| c.head), ..Default::default() });
+            self.slabs.push(Slab { pos: [fx, fy, snap(c), c], size: [1., 1.], meta: [CEILING, CEILINGS + biome, mask(&|a, b| solid(f, a, b) || ceil(a, b) < c - 0.01), over(x, y)], lift: lifts(snap(c), roof), nudge: [0, 1, 2, 3].map(|c| { let (a, b) = spot(x, y, c); form.offset(a, b, roof[c]) }), ..Default::default() });
             if over(x, y) == BROKEN { stubs(&mut self.slabs, f, x, y, |a, b| solid(f, a, b) || over(a, b) != BROKEN); }
             // The faces of whatever stands around, seen from here: whole walls, risers, and the drop of a lower ceiling.
             for (k, (dx, dy)) in [(-1, 0), (0, -1), (1, 0), (0, 1)].into_iter().enumerate() {
@@ -390,7 +434,7 @@ mod tests {
     /// cut. So no light comes between two of them.
     fn gap(slabs: &[Slab]) -> Option<String> {
         let mut at: BTreeMap<(i32, i32), BTreeMap<i32, [i8; 2]>> = BTreeMap::new();
-        let whole = |s: &&Slab| s.pos[0].fract() == 0. && s.pos[1].fract() == 0. && s.size[0] == 1.;
+        let whole = |s: &&Slab| s.pos[0].fract() == 0. && s.pos[1].fract() == 0. && s.size[0] == 1. && ((WALL..WATER).contains(&s.meta[0]) || s.size[1] == 1.);
         for s in slabs.iter().filter(whole) { for (c, z, n) in ends(s) { let was = *at.entry(c).or_default().entry(z).or_insert(n); if was != n { return Some(format!("two ends at {c:?} {z}: {was:?} {n:?}")); } } }
         for s in slabs.iter().filter(whole).filter(|s| (WALL..WATER).contains(&s.meta[0])) {
             let e = ends(s);
@@ -422,6 +466,35 @@ mod tests {
             }
         }
         assert!(crooked > 10_000, "{crooked}");
+    }
+
+    /// The four corners of a slab as they are drawn.
+    fn drawn(s: &Slab) -> [[f32; 3]; 4] {
+        std::array::from_fn(|c| {
+            let (a, b) = ((c & 1) as f32, (c >> 1) as f32);
+            let [x, y, z] = [s.pos[0], s.pos[1], s.pos[2] + s.lift[c] as f32 / FINE];
+            let p = match s.meta[0] { 2 | 4 => [x, y + a * s.size[0], z + (1. - b) * s.size[1]], 3 | 5 => [x + a * s.size[0], y, z + (1. - b) * s.size[1]], _ => [x + a * s.size[0], y + b * s.size[1], z] };
+            [p[0] + s.nudge[c][0] as f32 / UNIT, p[1] + s.nudge[c][1] as f32 / UNIT, p[2]]
+        })
+    }
+
+    #[test]
+    fn a_hole_in_a_wall_is_closed_all_round() {
+        let (mut holes, mut torn) = (0, 0);
+        for seed in 1..30 {
+            let mut l = Level::default();
+            l.build(&Floor::generate(seed, 2, Default::default()));
+            let key = |p: [f32; 3]| p.map(|v| (v * 1024.).round() as i32);
+            let (backs, rest): (Vec<&Slab>, Vec<&Slab>) = l.slabs.iter().filter(|s| s.nudge != [[0; 2]; 4] || s.size.contains(&0.) || s.pos[0].fract() + s.pos[1].fract() != 0.).partition(|s| (WALL..WATER).contains(&s.meta[0]) && s.size[0] == 1. && s.pos[0].fract() + s.pos[1].fract() != 0.);
+            let sides: Vec<[i32; 3]> = rest.iter().filter(|s| s.size[0] == 0. || s.size[1] == 0.).flat_map(|s| drawn(s)).map(key).collect();
+            for s in backs {
+                holes += 1;
+                torn += (s.meta[3] == CAVE) as i32;
+                for p in drawn(s).map(key) { assert!(sides.iter().any(|q| (0..3).all(|k| (q[k] - p[k]).abs() <= 1)), "seed {seed}: nothing meets the back of a hole at {:?}", p.map(|v| v as f32 / 1024.)); }
+            }
+        }
+        println!("{holes} pieces of wall out of their place on 29 floors, {torn} of them torn");
+        assert!(holes > 60 && torn > 5, "{holes} {torn}");
     }
 
     #[test]
