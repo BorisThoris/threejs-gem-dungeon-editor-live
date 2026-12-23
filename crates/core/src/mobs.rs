@@ -59,7 +59,7 @@ impl World {
                 self.warden_whole(m);
                 self.warden_forgets(m);
                 self.emit(Ev::WardenReturns, m.x, m.y, 0.);
-                self.say("Somewhere far off, something heavy stands up again.");
+                self.say("Somewhere far off, the Warden stands up again.");
             }
             m.moving = (m.x - m.px).hypot(m.y - m.py) > 0.002;
             // Setting off and stopping are changes too, though its mind is the same.
@@ -235,7 +235,7 @@ impl World {
         self.warden_says = match m.mode {
             Mode::Chase | Mode::Windup | Mode::Attack => "The Warden has you",
             Mode::Seek if away => "The Warden has turned away",
-            Mode::Seek if lured => "The Warden is chasing a voice",
+            Mode::Seek if lured => "The Warden is after something else",
             Mode::Seek if self.sim.warden.kept_out => "The Warden is beating on a door",
             Mode::Seek => "The Warden heard something",
             Mode::Stagger => "The Warden is reeling",
@@ -546,7 +546,7 @@ impl World {
                     self.player.gems -= 1;
                     m.set(Mode::Carry);
                     self.emit(Ev::ThiefTakes, m.x, m.y, 0.);
-                    self.say("Small fingers. One gem lighter. Run it down!");
+                    self.say("The Cutpurse has one of your gems. Run it down!");
                     return;
                 }
                 if d > 0.7 { self.follow(m, Way::ToPlayer, if d < 5. { 3. } else { 4.6 } * legs, 0.25); }
@@ -564,7 +564,7 @@ impl World {
                     m.set(Mode::Away);
                     m.timer = 45.;
                     self.emit(Ev::ThiefAway, x, y, 0.);
-                    self.say("It has gone to ground somewhere with your gem.");
+                    self.say("The Cutpurse has reached its nest with your gem. You can take it back there.");
                 }
             }
             Mode::Stagger => if m.t > m.timer { m.set(Mode::Seek); },
@@ -585,7 +585,7 @@ impl World {
         m.timer += DT;
         // It holds on you while it makes up its mind.
         m.v -= SENTRY_SPIN * DT * 0.7;
-        if m.timer > SENTRY_PATIENCE { m.timer = -5.; m.set(Mode::Attack); self.emit(Ev::SentryAlarm, m.x, m.y, 0.); self.rouse(1.); let (x, y) = (self.player.x, self.player.y); self.ping(x, y); self.say("The eye opens wide. Everything knows."); }
+        if m.timer > SENTRY_PATIENCE { m.timer = -5.; m.set(Mode::Attack); self.emit(Ev::SentryAlarm, m.x, m.y, 0.); self.rouse(1.); let (x, y) = (self.player.x, self.player.y); self.ping(x, y); self.say("The sentry has seen you, and tells the whole floor."); }
     }
 
     fn keeper(&mut self, m: &mut Mob) {
