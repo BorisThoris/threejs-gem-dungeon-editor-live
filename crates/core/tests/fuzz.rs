@@ -162,3 +162,13 @@ fn a_key_set_down_again_takes_no_more_room() {
     assert_eq!(w.floor.things.len(), had + 2);
     check::all(&w).unwrap();
 }
+
+/// A place no belt has is empty, and is not looked for one by one: that took for ever.
+#[test]
+fn a_place_no_belt_has_is_empty() {
+    let mut w = World::lab(5);
+    (w.player.items, w.player.slots) = (vec![data::Item::Rattle; 3], 8);
+    for p in [3, 40, 1 << 40, usize::MAX] { assert!(!w.use_item(p).is_empty()); }
+    assert_eq!(w.player.items.len(), 3);
+    assert_eq!(w.use_item(2), "");
+}
