@@ -22,7 +22,7 @@ pub struct Bot {
 #[derive(Clone, Copy, PartialEq, Debug)]
 struct Goal { what: What, x: f32, y: f32, near: f32 }
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum What { Thing(usize), Bomb, Wait, Plate, /// By id, in `lost`.
+enum What { Thing(usize), Bomb, Wait, /// By id, in `lost`.
     Suit(u32),
     /// Something one of its habits wants done.
     Errand(Errand) }
@@ -266,10 +266,17 @@ impl Bot {
         let p = &w.player;
         let (dx, dy) = (p.x - b.x, p.y - b.y);
         let d = dx.hypot(dy).max(0.01);
-        let want = if b.warning && !b.outer { b.radius + 1.2 } else { 1.6 };
+        // Out from under a blow, out of the way of a ram, and otherwise as near as a blade needs.
+        let ram = b.warning && b.crown.by == crate::minds::Move::Ram || b.crown.running();
+        let want = if b.warning && !b.outer && !ram { b.radius + 1.2 } else { 1.6 };
         let mut a = dy.atan2(dx);
         if let Some(ar) = &w.arena { let (gx, gy) = self.gap(w, ar); a = (gy - b.y).atan2(gx - b.x); }
-        let (tx, ty) = (b.x + a.cos() * want, b.y + a.sin() * want);
+        if ram { let side = crate::sim::angle_gap(a, b.crown.to - 0.5) < crate::sim::angle_gap(a, b.crown.to + 0.5); a = b.crown.to + if side { -1.7 } else { 1.7 }; }
+        // The nearest place to there that is not burning, not under a pillar on its way down, and not inside anything.
+        let spot = |a: f32| (b.x + a.cos() * want, b.y + a.sin() * want);
+        let safe = |p: (f32, f32)| [(0., 0.), (0.2, 0.), (-0.2, 0.), (0., 0.2), (0., -0.2)].iter().all(|o| !w.burns(p.0 + o.0, p.1 + o.1)) && !crate::nav::bumps(&w.floor, p.0, p.1, PLAYER_R, &w.sim.walk) && w.building.falls.iter().all(|f| (f.x - p.0).hypot(f.y - p.1) > crate::tuning::building::ROOF_R + 0.3);
+        a = (0..24).map(|k| a + (k + 1) as f32 / 2. * 0.13 * if k % 2 == 0 { 0.8 } else { -1. }).find(|a| safe(spot(*a))).unwrap_or(a);
+        let (tx, ty) = spot(a);
         let (mx, my) = (tx - p.x, ty - p.y);
         let n = mx.hypot(my).max(0.01);
         if n > 0.15 { (i.mx, i.my) = (mx / n, my / n); }
@@ -277,7 +284,7 @@ impl Bot {
         i.aim = Some((-dy).atan2(-dx));
         let edge = p.weapon.info().balls == 0;
         if !edge && p.charges == 0 { i.next = true; }
-        i.attack = d - 0.9 < p.weapon.info().reach && w.time >= p.ready_at && (edge || !b.warning && b.beat > 0);
+        i.attack = d - 0.9 < p.weapon.info().reach && w.time >= p.ready_at && (edge || !b.warning);
         i
     }
 }
