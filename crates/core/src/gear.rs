@@ -1,0 +1,293 @@
+//! What the player carries, as matter. A blade loses its edge on whatever is as hard as itself; plates taken off the dead
+//! stand between a blow and a heart until they are chipped away; and the lantern is glass. All of it can be put right with
+//! what the dungeon has: coals and a little ether, or the man with the counter.
+
+use crate::data::Weapon;
+use crate::ether::{Blow, Body, Grain, Skin};
+use crate::sim::angle_gap;
+use crate::state::*;
+use crate::tuning::DT;
+use crate::tuning::gear::*;
+use gem_matter::{Act, Figure, GRAIN, Part, Plan, Stuff, V, Zone, plan, pose, span, yaw};
+
+#[derive(Clone, Debug, Default)]
+pub struct Gear {
+    /// How much of each weapon's edge is gone, in the order of `Weapon`: 0 as it was forged, 1 as blunt as it gets.
+    pub dull: [f32; Weapon::ALL.len()],
+    /// What was taken off somebody dead: his blueprint, and a body that holds only what he wore.
+    pub plates: Option<(Figure, Body)>,
+    /// The lantern's glass is cracked, and oil comes out of it. Oil on its way to the floor.
+    pub cracked: bool, drip: f32,
+}
+impl Gear {
+    /// How much of a suit is on the player, 0 to 1.
+    pub fn armour(&self) -> f32 { self.plates.as_ref().map_or(0., |(_, b)| b.worn as f32 / b.clad.max(1) as f32) }
+    /// How well a weapon still bites armour, `KEEN_LEAST` to 1.
+    pub fn keen(&self, w: Weapon) -> f32 { 1. - (1. - KEEN_LEAST) * self.dull[w as usize] }
+    /// How many notches there are in an edge.
+    pub fn nicks(&self, w: Weapon) -> u32 { (self.dull[w as usize] * NICKS as f32).ceil() as u32 }
+    /// How far gone an edge is, in steps too small to see: for whoever would rather not draw it again.
+    pub fn nicked(&self, w: Weapon) -> u32 { (self.dull[w as usize] * 64.).ceil() as u32 }
+    /// How much further the player's steps are heard.
+    pub fn loud(&self) -> f32 { 1. + PLATES_LOUD * self.armour() }
+    /// Ether's worth of what is worn.
+    pub fn worth(&self) -> f32 { self.plates.iter().flat_map(|(_, b)| &b.skin).filter(|s| s.held).map(|s| s.worth).sum() }
+    pub(crate) fn audit(&self) -> Result<(), String> {
+        if let Some(d) = self.dull.iter().find(|d| !(0. ..=1.).contains(*d)) { return Err(format!("an edge {d} gone")); }
+        let Some((f, b)) = &self.plates else { return Ok(()) };
+        let held = b.skin.iter().zip(&plan(*f).slots).filter(|(s, _)| s.held);
+        let (all, worn) = held.fold((0, 0), |n, (_, k)| (n.0 + 1, n.1 + k.worn as u32));
+        if (all, worn) != (b.worn, b.worn) || worn == 0 { return Err(format!("wears {worn} plates' grains of {all}, says {}", b.worn)); }
+        Ok(())
+    }
+
+    /// A line for the checkpoint, and back. A suit comes back with as many grains, though not the same ones.
+    pub(crate) fn to_text(&self) -> String {
+        let plates = self.plates.as_ref().map_or("none".into(), |(f, b)| format!("{f:?}:{}", b.worn));
+        format!("dull={} plates={plates} cracked={}", self.dull.map(|d| d.to_string()).join(","), self.cracked as u8)
+    }
+    /// Whatever is missing or makes no sense is as it was made.
+    pub(crate) fn from_text(dull: Option<&str>, plates: Option<&str>, cracked: Option<&str>) -> Gear {
+        let mut g = Gear { cracked: cracked == Some("1"), ..Default::default() };
+        for (d, s) in g.dull.iter_mut().zip(dull.unwrap_or("").split(',')) { *d = s.parse().ok().filter(|n: &f32| n.is_finite()).unwrap_or(0.).clamp(0., 1.); }
+        g.plates = plates.and_then(|s| s.split_once(':')).and_then(|(name, n)| {
+            let (f, n) = (Figure::ALL.iter().copied().find(|f| format!("{f:?}") == name)?, n.parse::<u32>().ok()?);
+            let mut b = Body::of(f, true, 0);
+            only(&mut b, plan(f), |s| s.worn);
+            for i in flakes(plan(f)).into_iter().skip(n as usize) { b.drop(&plan(f).slots[i], i); }
+            (b.worn > 0).then_some((f, b))
+        });
+        g
+    }
+}
+fn only(b: &mut Body, p: &Plan, keep: impl Fn(&gem_matter::Slot) -> bool) { for (i, s) in p.slots.iter().enumerate() { if !keep(s) { b.drop(s, i); } } }
+fn mix(a: u32, b: u32) -> u32 { let h = (a ^ b.wrapping_mul(0x9e37_79b1)).wrapping_mul(0x85eb_ca6b); h ^ h >> 13 }
+fn unit(h: u32) -> f32 { (h >> 8) as f32 / (1 << 24) as f32 }
+/// The worn places of a figure, those that hold out longest first: plates go in flakes a few grains across.
+fn flakes(p: &Plan) -> Vec<usize> {
+    let k = 1. / (p.grain * 4.);
+    let of = |i: usize| { let s = &p.slots[i]; let c = |v: f32| (v * k).floor() as i32 as u32; unit(mix(mix(mix(s.part as u32, c(s.at.0)), c(s.at.1)), c(s.at.2))) + 0.15 * unit(mix(i as u32, 7)) };
+    let mut all: Vec<(f32, usize)> = (0..p.slots.len()).filter(|i| p.slots[*i].worn).map(|i| (of(i), i)).collect();
+    all.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    all.into_iter().map(|a| a.1).collect()
+}
+/// How much of a figure would take the edge off a blade.
+fn hard(f: Figure) -> f32 { let s = &plan(f).slots; s.iter().filter(|s| turns(s.stuff)).count() as f32 / s.len().max(1) as f32 }
+/// Whether a stuff is as hard as what blades are made of.
+pub(crate) fn turns(s: Stuff) -> bool { s.row().edge >= Stuff::Iron.row().edge }
+
+/// What the player's own hands look like: `f` is one of the arms, and holds `w` if it holds a weapon. For whoever draws them;
+/// `rev` as for any body.
+pub fn hand(f: Figure, w: Option<Weapon>, g: &Gear, rev: u32) -> Body {
+    let p = plan(f);
+    let mut b = Body::of(f, true, rev);
+    let worn = flakes(p);
+    for &i in &worn[(worn.len() as f32 * g.armour()).ceil() as usize..] { b.drop(&p.slots[i], i); }
+    let mut parts = vec![];
+    pose(f, Act::Idle, 0., &mut parts);
+    let at = |i: usize| parts[p.slots[i].part as usize].put(p.slots[i].at);
+    if let Some(w) = w.filter(|w| g.dull[*w as usize] > 0.) {
+        let iron: Vec<usize> = (0..p.slots.len()).filter(|i| p.slots[*i].zone == Zone::Held && p.slots[*i].stuff == Stuff::Iron).collect();
+        // The blade is whatever parts most of the iron is in, and its edges face along its breadth.
+        let mut count = vec![0; p.parts];
+        for i in &iron { count[p.slots[*i].part as usize] += 1; }
+        let mut edge: Vec<(u32, usize)> = iron.iter().copied().filter(|i| { let s = &p.slots[*i]; count[s.part as usize] * 6 > iron.len() && s.normal.0.abs() > 0.8 }).map(|i| (mix(i as u32, 91), i)).collect();
+        edge.sort_unstable();
+        // Notches one after another, no two in the same place, each wider as the next ones come.
+        let mut nicks: Vec<V> = vec![];
+        for (_, i) in edge { if nicks.len() < NICKS as usize && nicks.iter().all(|n| (*n - at(i)).len() > p.grain * 7.) { nicks.push(at(i)); } }
+        let gone = g.dull[w as usize] * NICKS as f32;
+        for (k, n) in nicks.iter().enumerate().take_while(|(k, _)| (*k as f32) < gone) {
+            let r = p.grain * (1.6 + 2.6 * ((gone - k as f32) / NICKS as f32).min(1.));
+            for &i in &iron { if (at(i) - *n).len() < r { b.drop(&p.slots[i], i); } }
+        }
+    }
+    if g.cracked && let Some((flame, _)) = p.flame {
+        // Three cracks from where it was struck, and a chip out of the glass there.
+        let glass: Vec<usize> = (0..p.slots.len()).filter(|i| p.slots[*i].part == flame && p.slots[*i].stuff == Stuff::Ember).collect();
+        for i in glass {
+            let s = p.slots[i].at;
+            let (y, z) = (s.1 - 0.03, s.2 - 0.09);
+            let r = y.hypot(z);
+            let jag = ((r * 34.).fract() - 0.5).abs() * 0.34;
+            let run = [(0.5, 0.17), (2.3, 0.15), (4.1, 0.24)].iter().any(|(a, long)| r < *long && r * (angle_gap(z.atan2(y), a + jag)) < p.grain * 0.75);
+            if s.0 < 0. && (run || r < p.grain * 2.) { b.drop(&p.slots[i], i); }
+        }
+    }
+    b
+}
+
+impl World {
+    // ------------------------------------------------------------ the edge
+    /// A blade is about to land. Until `wear`, `carve` cuts with the edge it has and says what it met.
+    pub(crate) fn bare(&mut self) { self.sim.edge = Some((self.player.gear.keen(self.player.weapon), 0.)); }
+    /// It has met something that does not come apart.
+    pub(crate) fn rang(&mut self, f: Figure) { if let Some(e) = &mut self.sim.edge { e.1 = e.1.max(hard(f)); } }
+    /// The blow is over. `any`: it met something; if it did not, a wall may have been in the way.
+    pub(crate) fn wear(&mut self, any: bool) {
+        let Some((_, mut met)) = self.sim.edge.take() else { return };
+        let (x, y, a, w) = (self.player.x, self.player.y, self.player.face, self.player.weapon);
+        let mut far = 0.9;
+        if !any {
+            let wall = crate::nav::ray(&self.floor, x, y, a, w.info().reach.min(WALL_REACH));
+            if wall >= w.info().reach.min(WALL_REACH) { return; }
+            (met, far) = (1., (wall - 0.08).max(0.1));
+            self.events.push(Event { kind: Ev::Clang, x: x + a.cos() * far, y: y + a.sin() * far, h: 1.1, n: 0.4, ..Default::default() });
+            self.noise(x, y, crate::tuning::noise::HIT, true);
+        }
+        if met <= 0. { return; }
+        let had = self.player.gear.nicks(w);
+        let dull = (self.player.gear.dull[w as usize] + WEAR * met).min(1.);
+        self.player.gear.dull[w as usize] = dull;
+        let now = self.player.gear.nicks(w);
+        if now == had { return; }
+        // What came out of it is iron like any other, and worth nothing.
+        let (x, y) = self.home(x + a.cos() * far, y + a.sin() * far, 1.1, (x, y));
+        for k in 0..4 { let u = unit(mix(k, now)) - 0.5; self.free(Grain::dust(x, y, 1.1, (u * 2. - a.cos(), k as f32 * 0.5 - 0.75 - a.sin(), 1.2 + u), Stuff::Iron, [150, 156, 166])); }
+        self.events.push(Event { kind: Ev::Nick, x, y, h: 1.1, n: dull, cells: now as u64, mob: None });
+        if dull >= MENDS_AT && !self.sim.told_dull { self.sim.told_dull = true; self.say("The edge is going. Hot coals and a little ether would bring it back."); }
+    }
+
+    // ------------------------------------------------------------ putting it right
+    /// What there is to mend, and the ether it takes over lit coals.
+    pub fn mending(&self) -> Option<(&'static str, i32)> {
+        let g = &self.player.gear;
+        let edge = g.dull.iter().any(|d| *d >= MENDS_AT);
+        let what = match (edge, g.cracked) { (true, true) => "your blade and the lantern", (true, false) => "your blade", (false, true) => "the lantern's glass", _ => return None };
+        Some((what, (g.dull.iter().sum::<f32>() * EDGE_ETHER + if g.cracked { GLASS_ETHER } else { 0. }).ceil() as i32))
+    }
+    /// The same, if the purse holds that much.
+    pub(crate) fn forge(&self) -> Option<(&'static str, i32)> { self.mending().filter(|m| self.player.ether >= m.1 as f32) }
+    pub(crate) fn mend_gear(&mut self) {
+        let g = &mut self.player.gear;
+        g.dull = Default::default();
+        g.cracked = false;
+        self.emit(Ev::Whet, self.player.x, self.player.y, 0.);
+    }
+
+    // ------------------------------------------------------------ plates
+    /// A creature comes down, and what it wore comes down as what it was, if there is enough of it: `off` keeps the rest.
+    /// `all`: whatever was struck too, for nothing in particular struck it.
+    pub(crate) fn leave_suit(&mut self, f: Figure, b: &Body, off: &mut Vec<(usize, bool)>, blow: &Blow, all: bool) {
+        let p = plan(f);
+        let kept = |i: usize, hit: bool| p.slots[i].worn && (all || !hit);
+        if blow.iron || blow.who.is_none() || b.clad == 0 || (off.iter().filter(|(i, a)| kept(*i, *a)).count() as f32) < b.clad as f32 * SUIT_LEAST { return; }
+        let mut body = Body::of(f, false, 0);
+        off.retain(|(i, a)| { let mine = kept(*i, *a); if mine { body.put(p, *i, b.skin[*i]); } !mine });
+        let face = if blow.push == (0., 0.) { 0. } else { (-blow.push.1).atan2(-blow.push.0) };
+        self.lay_suit(f, body, (blow.at.0, blow.at.1), face, 0.);
+    }
+    /// Plates on the floor, or `t` seconds into coming down on it.
+    fn lay_suit(&mut self, figure: Figure, body: Body, at: (f32, f32), face: f32, t: f32) {
+        let id = self.sim.next_id;
+        self.sim.next_id += 1;
+        let mut l = crate::lost::Lost { id, figure, body, parts: vec![], at: V(at.0, at.1, 0.2), v: V::default(), spin: V::default(), rests: false, t, owner: u32::MAX, suit: Some(face) };
+        slump(&mut l);
+        self.lost.push(l);
+    }
+    /// They come down as whoever was in them does.
+    pub(crate) fn suit_falls(&mut self, l: &mut crate::lost::Lost) {
+        slump(l);
+        if l.rests { self.events.push(Event { kind: Ev::Clang, x: l.at.0, y: l.at.1, h: 0.05, n: 0.3, ..Default::default() }); }
+    }
+    /// What Use says of plates on the floor, if they are any use.
+    pub(crate) fn offers_suit(&self, l: &crate::lost::Lost) -> Option<&'static str> {
+        if l.suit.is_none() || !l.rests || self.player.gear.armour() > SUIT_FULL { return None; }
+        Some(if self.player.gear.plates.is_some() { "Patch your plates with his" } else { "Put on the dead man's plates" })
+    }
+    pub(crate) fn put_on(&mut self, id: u32) {
+        let Some(k) = self.lost.iter().position(|l| l.id == id) else { return };
+        if self.player.gear.plates.as_ref().is_some_and(|p| p.0 != self.lost[k].figure) { self.lay_down(); }
+        let l = self.lost.swap_remove(k);
+        let (p, x, y) = (plan(l.figure), self.player.x, self.player.y);
+        let n = l.body.worn;
+        match &mut self.player.gear.plates {
+            None => self.player.gear.plates = Some((l.figure, l.body)),
+            Some((_, mine)) => {
+                // Only the gaps are filled. What is over falls as grains.
+                let over: Vec<usize> = (0..p.slots.len()).filter(|i| l.body.skin[*i].held && mine.skin[*i].held).collect();
+                mine.regain(p, &l.body);
+                let to = self.within(l.at.0, l.at.1);
+                for i in over { let at = l.parts[p.slots[i].part as usize].put(p.slots[i].at); self.spill_grain(&l.body.skin[i], at, (0., 0., 0.), to); }
+            }
+        }
+        self.events.push(Event { kind: Ev::Rearm, x, y, h: 1., n: 1., cells: n as u64, mob: None });
+        self.noise(x, y, crate::tuning::noise::HIT, true);
+        self.say("It will turn a blow or two. Everything will hear you coming.");
+    }
+    /// Out of them again. They lie where they are put.
+    pub(crate) fn lay_down(&mut self) {
+        let Some((f, b)) = self.player.gear.plates.take() else { return };
+        let (x, y, a) = (self.player.x, self.player.y, self.player.face);
+        let at = self.within(x + a.cos() * 0.6, y + a.sin() * 0.6);
+        self.lay_suit(f, b, at, a + std::f32::consts::PI, 9.);
+        self.emit(Ev::Clang, at.0, at.1, 0.3);
+        self.noise(x, y, crate::tuning::noise::HIT, true);
+    }
+    fn spill_grain(&mut self, s: &Skin, at: V, v: (f32, f32, f32), to: (f32, f32)) { let (x, y) = self.home(at.0, at.1, at.2, to); self.free(s.loose(x, y, at.2.max(GRAIN * 0.5), v, false)); }
+
+    /// A blow lands, worth `n` lives. Says how many of them get past the plates.
+    pub(crate) fn turned_aside(&mut self, n: i32, fx: f32, fy: f32) -> i32 {
+        self.knock_lamp(fx, fy);
+        let share = self.player.gear.armour();
+        let Some((f, mut b)) = self.player.gear.plates.take() else { return n };
+        let stops = ((share / BLOW_CHIPS).ceil() as i32).clamp(0, n);
+        let p = plan(f);
+        let mut lose = (b.clad as f32 * BLOW_CHIPS * stops as f32) as u32;
+        // A few rivets will not hold it on.
+        if (b.worn.saturating_sub(lose) as f32) < b.clad as f32 * SUIT_HANGS { lose = b.worn; }
+        let (x, y) = (self.player.x, self.player.y);
+        let (dx, dy) = { let d = (fx - x).hypot(fy - y).max(0.01); ((fx - x) / d, (fy - y) / d) };
+        for i in flakes(p).into_iter().rev().filter(|i| b.skin[*i].held).take(lose as usize).collect::<Vec<_>>() {
+            let s = b.drop(&p.slots[i], i);
+            let (u, w, k) = (unit(mix(i as u32, 1)) - 0.5, unit(mix(i as u32, 2)) - 0.5, unit(mix(i as u32, 3)));
+            let at = V(x + dx * 0.4 - dy * u * 0.6, y + dy * 0.4 + dx * u * 0.6, 0.55 + 0.6 * k);
+            self.spill_grain(&s, at, (dx * 1.4 - dy * u * 4. + w, dy * 1.4 + dx * u * 4. - w, 1. + 2.5 * k), (x, y));
+        }
+        let left = if b.worn > 0 { self.player.gear.plates = Some((f, b)); self.player.gear.armour() } else { self.say("The last of the plates comes off you."); 0. };
+        self.events.push(Event { kind: Ev::Plated, x: fx, y: fy, h: 1., n: left, cells: lose as u64, mob: None });
+        n - stops
+    }
+
+    // ------------------------------------------------------------ the lantern
+    /// It hangs from the left hand. What comes from that side while it is up finds it first.
+    fn knock_lamp(&mut self, fx: f32, fy: f32) {
+        let p = &self.player;
+        let side = ((fy - p.y).atan2(fx - p.x) - p.face).sin();
+        if !p.lamp_up || p.raise < 0.5 || p.gear.cracked || (fx, fy) == (p.x, p.y) || side >= 0. { return; }
+        self.player.gear.cracked = true;
+        let spilt = LAMP_GULP.min(self.player.oil);
+        self.player.oil -= spilt;
+        let (x, y) = self.beside();
+        self.emit(Ev::Crack, x, y, 0.);
+        self.pour(Stuff::Oil, x, y, spilt * OIL_POURS);
+        self.say("The lantern's glass is cracked. It is losing oil.");
+    }
+    /// Where what drips from the lantern lands: behind whoever walks, and at the left hand of whoever stands.
+    fn beside(&self) -> (f32, f32) {
+        let p = &self.player;
+        let v = p.vx.hypot(p.vy);
+        let (dx, dy) = if v > 1. { (-p.vx / v, -p.vy / v) } else { (p.face.sin(), -p.face.cos()) };
+        self.home(p.x + dx * 0.75, p.y + dy * 0.75, 0., (p.x, p.y))
+    }
+    /// The crack sits above the last of the oil: below it nothing comes out, and lowered it loses none.
+    pub fn leaking(&self) -> bool { let p = &self.player; p.gear.cracked && p.lamp_up && p.oil > LEAKS_TO }
+    pub(crate) fn gear_step(&mut self) {
+        if !self.leaking() { return; }
+        let n = (LEAKS * DT).min(self.player.oil - LEAKS_TO);
+        self.player.oil -= n;
+        self.player.gear.drip += n;
+        if self.player.gear.drip < LAMP_DRIP { return; }
+        let n = std::mem::take(&mut self.player.gear.drip);
+        let (x, y) = self.beside();
+        self.pour(Stuff::Oil, x, y, n * OIL_POURS);
+    }
+}
+
+fn slump(l: &mut crate::lost::Lost) {
+    let long = span(l.figure, Act::Dead).0;
+    pose(l.figure, Act::Dead, (l.t / long).min(1.), &mut l.parts);
+    let turn = yaw(l.suit.unwrap_or(0.));
+    for q in &mut l.parts { *q = Part { at: turn.go(q.at) + V(l.at.0, l.at.1, 0.), turn: turn.then(q.turn) }; }
+    l.rests = l.t >= long;
+}

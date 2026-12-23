@@ -65,7 +65,7 @@ fn a_weapon_nobody_comes_for_falls_to_grains() {
     let id = w.mobs[0].id;
     for _ in 0..12 { if w.mobs.iter().all(|m| m.id != id || m.mode == Mode::Dead) { break; } if let Some(m) = w.mobs.iter_mut().find(|m| m.id == id) { m.hp = 1; } blow(&mut w, 0.); }
     wait(&mut w, 4.);
-    assert!(w.lost.is_empty());
+    assert!(w.lost.iter().all(|l| l.suit.is_some()), "but for his armour, which somebody might");
 }
 
 #[test]
