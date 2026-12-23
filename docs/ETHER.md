@@ -166,6 +166,11 @@ on, and `touch::lands` makes the sound of the two. `audio/src/heap.rs` lets the 
 that a falling hall is a few sounds. Groans say how near the end a thing is, by the strain the rules keep, and a warning (`Creak`, `PillarGives`)
 lasts exactly as long as there is time to get out.
 
+**Whoever has lost what they saw with** goes by the rest (`blind.rs`). A noise comes first. Without one it goes to where it last knew somebody to be
+and strikes at that, touches what is within reach of its body, and every 2.5 s smells the air: whoever stays within 1.2 tiles spreads a scent that
+grows by a quarter tile a second, up to nine, round corners and through doorways, and none in water. Finding nothing, it goes along the walls with a
+hand on them and crosses over after each round. The Crown does the same at its own pace and width.
+
 **Three steps of drawing** (`render/src/quality.rs`): full; lighter, with light at half the size; coarse, with the whole scene in pixels twice as
 large. The interface stays sharp at all of them. Unless the player has chosen one, the time between frames decides: a step down that buys nothing
 is taken back, and a finer one is tried again ever more seldom. On the RT7 tablet a frame of the boss room takes 56 ms at full, 33 at lighter and

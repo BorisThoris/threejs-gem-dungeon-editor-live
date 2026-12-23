@@ -220,7 +220,7 @@ impl World {
                 Zone::ArmL | Zone::ArmR if m.can(Can::Claw) > 0. => "The shoulder goes, and the arm with it. It has another.",
                 Zone::ArmL | Zone::ArmR => "Both arms are off. It tears itself loose from the floor.",
                 Zone::Heart => "The breastplate is off. That is a fire in there, and it is running out.",
-                Zone::Head => "The crown is off, and its eyes were in it. It is listening for you.",
+                Zone::Head => "The crown is off, and its eyes were in it. It comes feeling for you: keep moving.",
                 _ => "The plates come off its back.",
             });
             self.crown_reels(b, m, FLINCHES);
