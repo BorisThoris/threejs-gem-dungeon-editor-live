@@ -132,7 +132,7 @@ impl Scene {
     fn broken(&mut self, s: &Shot, w: &World, out: &mut Grains) {
         for p in &w.props {
             let t = &w.floor.things[p.thing];
-            let Some((f, _)) = stance(t).filter(|_| !t.gone && s.cam.sees([t.x, t.y, 0.6], if gem_core::green::is_tree(t.kind) { 4.2 } else { 1.6 })) else { continue };
+            let Some((f, _)) = stance(t).filter(|_| !t.gone && s.cam.sees([t.x, t.y, 0.6], if gem_core::green::is_tree(t.kind) { 8.5 } else { 1.6 })) else { continue };
             out.body(PROPS | p.thing as u32, f, &p.body, foot(t, s.level), 0., 0., |parts, _| { stand(t, p.sunk, parts); });
         }
         // Half out of the ice.

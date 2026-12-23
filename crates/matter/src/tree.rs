@@ -302,17 +302,83 @@ pub fn look(kind: Figure, v: u8) -> Figure {
 /// How far its crown reaches and between which heights it is.
 pub fn crown(f: Figure) -> (f32, f32, f32) { use Figure::*; match f { Oak | Oak1 | Oak2 => (3.2, 2.2, 7.), Pine | Pine1 => (2.1, 1.6, 7.2), Birch | Birch1 => (1.8, 2.6, 7.), _ => (0., 0., 0.) } }
 
+/// Boughs that are parts of their own, at most.
+const PARTS: usize = 24;
 /// The blueprint of one that is grown. A bough is a part, and its place is where it leaves the trunk: how far along it a grain is,
 /// is how far it is from there. Its parts at rest are in `rest`.
 pub(crate) fn blueprint(f: Figure) -> Option<Blueprint> {
     let (grow, seed) = how(f)?;
     let t = grow(seed * 977 + 31 * (f as u32 & 1));
     let nodes = &t.bones.nodes;
+    // A pine has many boughs: those that leave the trunk after one another go together.
+    let many = nodes.iter().map(|n| n.bough as usize).max().unwrap_or(0);
+    let each = many.div_ceil(PARTS).max(1);
+    let part = |bough: u16| if bough == 0 { 0 } else { (bough as usize - 1) / each + 1 };
     let mut rest: Vec<V> = vec![V::default()];
-    for n in nodes { if n.bough as usize == rest.len() { rest.push(nodes[n.from as usize].at); } }
-    let slots: Vec<Slot> = t.laid.iter().map(|g| { let part = nodes[g.node as usize].bough; Slot { part, at: g.at - rest[part as usize], normal: g.normal, rgb: g.rgb, stuff: g.stuff, glow: 0, zone: g.zone, worn: false, over: g.zone, core: false, big: g.big, thin: g.thin } }).collect();
+    for n in nodes { if part(n.bough) == rest.len() { rest.push(nodes[n.from as usize].at); } }
+    let slots: Vec<Slot> = t.laid.iter().map(|g| { let k = part(nodes[g.node as usize].bough); Slot { part: k as u16, at: g.at - rest[k], normal: g.normal, rgb: g.rgb, stuff: g.stuff, glow: 0, zone: g.zone, worn: false, over: g.zone, core: false, big: g.big, thin: g.thin } }).collect();
     let size = t.laid.iter().fold((0f32, 0f32), |a, g| (a.0.max(g.at.0 * g.at.0 + g.at.1 * g.at.1), a.1.max(g.at.2)));
-    let sections = nodes.iter().map(|n| Section { towards: if n.from == NONE { NOBODY } else { n.from as u16 }, axis: if n.from == NONE { v(0., 0., 1.) } else { (n.at - nodes[n.from as usize].at).norm() }, part: n.bough }).collect();
+    let sections = nodes.iter().map(|n| Section { towards: if n.from == NONE { NOBODY } else { n.from as u16 }, axis: if n.from == NONE { v(0., 0., 1.) } else { (n.at - nodes[n.from as usize].at).norm() }, part: part(n.bough) as u16 }).collect();
     Some(Blueprint { plan: Plan { slots, parts: rest.len(), size: (size.0.sqrt() * 2., size.1), grain: FINE, flame: None, near: t.near, of: t.laid.iter().map(|g| g.node as u16).collect(), sections }, rest })
 }
 pub(crate) fn pose(rest: &[V], out: &mut Vec<Part>) { out.clear(); out.extend(rest.iter().map(|at| Part { at: *at, turn: R::ID })); }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::plan;
+    const ALL: [Figure; 7] = { use Figure::*; [Oak, Oak1, Oak2, Pine, Pine1, Birch, Birch1] };
+    /// The same every time and everywhere: the game rests on it that a body fits its figure. A tree that is meant to be another
+    /// gets another number here.
+    #[test]
+    fn each_is_the_same_every_time() {
+        for f in ALL {
+            let sum = |p: &Plan| { let mut h = 0xcbf2_9ce4_8422_2325u64; let mut add = |x: u32| h = (h ^ x as u64).wrapping_mul(0x100_0000_01b3); for (s, n) in p.slots.iter().zip(&p.near) { for x in [s.at.0, s.at.1, s.at.2] { add((x * 4096.).round() as i32 as u32); } add(s.part as u32); for j in n { add(*j as u32); } } h };
+            assert_eq!(sum(&blueprint(f).unwrap().plan), sum(&blueprint(f).unwrap().plan), "{f:?}");
+        }
+    }
+    /// One body: everything hangs together, nothing is in it twice, and there is room for it on the card.
+    #[test]
+    fn each_is_one_body() {
+        for f in ALL {
+            let p = plan(f);
+            let n = p.slots.len();
+            assert!((6000..30_000).contains(&n) && p.parts <= PARTS + 1, "{f:?}: {n} grains in {} parts", p.parts);
+            assert!(p.slots.iter().all(|s| s.at.0.abs().max(s.at.1.abs()).max(s.at.2.abs()) < 8.), "{f:?}");
+            for (i, near) in p.near.iter().enumerate() { for j in near.iter().filter(|j| **j != NOBODY) { assert!(p.near[*j as usize].contains(&(i as u16)), "{f:?}: {i} holds {j}"); } }
+            let mut seen = vec![false; n];
+            let mut todo = vec![0]; seen[0] = true;
+            while let Some(i) = todo.pop() { for j in p.near[i].iter().filter(|j| **j != NOBODY) { if !std::mem::replace(&mut seen[*j as usize], true) { todo.push(*j as usize); } } }
+            assert_eq!(seen.iter().filter(|s| **s).count(), n, "{f:?}");
+        }
+    }
+    /// Every section stands on one before it, down to the ground, and every grain is in one.
+    #[test]
+    fn it_is_borne_from_the_ground() {
+        for f in ALL {
+            let p = plan(f);
+            assert!(p.of.len() == p.slots.len() && p.of.iter().all(|s| (*s as usize) < p.sections.len()));
+            assert_eq!(p.sections[0].towards, NOBODY);
+            assert!(p.sections.iter().enumerate().skip(1).all(|(i, s)| (s.towards as usize) < i && (s.part as usize) < p.parts), "{f:?}");
+        }
+    }
+    /// A crown and no ball: from the side there is sky in it, and one passes under it.
+    #[test]
+    fn there_is_sky_in_the_crown() {
+        for f in ALL {
+            let mut parts = vec![];
+            crate::pose(f, crate::Act::Idle, 0., &mut parts);
+            let (wide, low, top) = crown(f);
+            let (n, cell) = (64usize, wide * 2. / 64.);
+            let rows = ((top - low) / cell) as usize;
+            let mut full = vec![false; n * rows];
+            for s in &plan(f).slots { let p = parts[s.part as usize].put(s.at); let (x, y) = (((p.0 + wide) / cell).floor(), ((p.2 - low) / cell).floor()); if x >= 0. && y >= 0. && (x as usize) < n && (y as usize) < rows { full[y as usize * n + x as usize] = true; } }
+            // Sky with leaves on both sides of it.
+            let mut sky = 0;
+            for row in full.chunks(n) { if let (Some(a), Some(b)) = (row.iter().position(|x| *x), row.iter().rposition(|x| *x)) { sky += row[a..=b].iter().filter(|x| !**x).count(); } }
+            let share = sky as f32 / full.iter().filter(|x| **x).count() as f32;
+            println!("{f:?}: {:.0}% sky, {} grains, {} parts, size {:?}", share * 100., plan(f).slots.len(), plan(f).parts, plan(f).size);
+            assert!(share > 0.03, "{f:?}: {share}");
+        }
+    }
+}

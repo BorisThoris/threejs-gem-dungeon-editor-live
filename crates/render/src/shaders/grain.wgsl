@@ -28,7 +28,7 @@ fn square(i: u32, p: vec3f, n: vec3f, side: f32, rgb: vec3f, glow_in: f32, burn:
     let zoom = g.size.x * 0.5 / g.right.w / z;
     // Where a surface tilts away its rows spread out in depth; squares there grow until they meet, or the picture has holes
     // in it. Very near, the rows are many pixels apart and must only just meet, or the shape goes to mush.
-    let tilt = min(1.18 / max(-dot(n, d) / away, 0.5), 1.7);
+    let tilt = min(1.18 / max(abs(dot(n, d)) / away, 0.5), 1.7);
     // Away from the middle of a wide view things are drawn out sideways, and nearer than arm's length that opens gaps
     // between planks: there a grain is as wide as its own square of the surface comes out.
     let out_x = g.right.xyz - g.fwd.xyz * (dot(d, g.right.xyz) / z);
@@ -114,7 +114,8 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
     }
     let local = vec3f(f32(s.x & 65535u), f32(s.x >> 16u), f32(s.y & 65535u)) / 4096.0 - 8.0;
     let normal = (vec3f(f32(s.z & 255u), f32((s.z >> 8u) & 255u), f32((s.z >> 16u) & 255u)) - 127.0) / 127.0;
-    let b = (h0.z + (s.y >> 16u)) * 3u;
+    let b = (h0.z + ((s.y >> 16u) & 0x7fffu)) * 3u;
+    let thin = (s.y >> 31u) != 0u;
     let r0 = textureLoad(bones, texel(b), 0);
     let r1 = textureLoad(bones, texel(b + 1u), 0);
     let r2 = textureLoad(bones, texel(b + 2u), 0);
@@ -145,7 +146,10 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
     if ((flags & 8u) != 0u) { rgb *= 0.2; }
     if (p.z > bitcast<f32>(h2.z)) { return o; }
     if (core) { n = normalize(n + 1.2 * normalize(g.eye.xyz - p)); }
-    if (dot(n, g.eye.xyz - p) <= 0.0) {
+    if (thin) {
+        // A leaf has no back. What falls on its far side comes through it, yellower and less of it.
+        if (dot(n, g.sun.xyz) < 0.0) { n = -n; rgb *= vec3f(1.05, 0.95, 0.5); }
+    } else if (dot(n, g.eye.xyz - p) <= 0.0) {
         // Through a hole the far side shows from inside, in the dark.
         if ((flags & 2u) == 0u) { return o; }
         n = -n;

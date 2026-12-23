@@ -21,12 +21,13 @@ impl Fx {
         let still = Bit { x, y, h: ground(x, y) + 0.2, vx: wx * 0.4, vy: wy * 0.4, vh: 0., age: 0., life: self.span(3., 7.), size: 0.6, grow: 0., fall: 0., drag: 0.1, gain: 1., alpha: 0.8, rgb: [255; 3], glow: false, smoke: false, seed, wander: 0.8, floor: 0. };
         if what < 0.4 {
             // Off a crown, and down with the wind.
-            let near: Option<(f32, f32, ThingKind)> = w.floor.things.iter().filter(|t| is_tree(t.kind) && t.kind != ThingKind::Pine && !t.gone && (t.x - x).hypot(t.y - y) < 2.5).map(|t| (t.x, t.y, t.kind)).next();
-            let Some((tx, ty, kind)) = near else { return };
+            let near: Option<(f32, f32, ThingKind, (f32, f32, f32))> = w.floor.things.iter().filter(|t| is_tree(t.kind) && t.kind != ThingKind::Pine && !t.gone && (t.x - x).hypot(t.y - y) < 3.5).filter_map(|t| Some((t.x, t.y, t.kind, gem_matter::tree::crown(gem_core::props::stance(t)?.0)))).next();
+            let Some((tx, ty, kind, (wide, low, top))) = near else { return };
             if self.unit() > 0.15 + s.wind * 0.12 { return; }
             let rgb = match (kind, (seed * 3.) as u32) { (ThingKind::Birch, _) => [206, 172, 62], (_, 0) => [96, 116, 44], (_, 1) => [148, 128, 48], _ => [168, 96, 44] };
-            let h = ground(tx, ty) + self.span(1.8, 2.8);
-            self.put(Bit { x: tx + a.cos() * 0.9, y: ty + a.sin() * 0.9, h, vh: -0.35, rgb, size: 1.1, wander: 1.6, life: 6.5, ..still });
+            let h = ground(tx, ty) + self.span(low, low + (top - low) * 0.6);
+            let wide = wide * (0.3 + 0.7 * seed);
+            self.put(Bit { x: tx + a.cos() * wide, y: ty + a.sin() * wide, h, vh: -0.35, rgb, size: 1.1, wander: 1.6, life: 14., ..still });
         } else if s.night() {
             // The lights of the night are lives of their own: see `flies`.
         } else if t.sort == Sort::Flowers && what < 0.62 && s.wind < 4. && s.warm > 8. {

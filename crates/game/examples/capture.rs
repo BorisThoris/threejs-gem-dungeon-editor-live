@@ -159,7 +159,7 @@ impl Reel {
 ///     move X Y to X Y P S (walks and turns there in S seconds, P the pitch) | panel [off] | lens Stuff|Zone|Heat|Bonds|Worn|Hangs|Carries|Wet|Owner|Off | shot NAME
 ///     cost N (what a picture from here costs the card, over N readings)
 ///     page Paint|SetDown|Harm|Why|Bank|Scene|Cost [ROW TO] (the workbench, and one row of it turned to this; an underscore is a space) | do (what the page does, where you look) | back | stop | go (the lab's clock) | bring (the scene last kept, out of its line of text)
-///     glade|grove|above SEED (a clearing, the same with trees, the whole land) | sky HOUR CLOUD RAIN SNOW MIST WIND WARM (from here on) | lies SOAKED SNOW | bolt X Y | fell X Y A (the tree nearest to there, that way)
+///     glade|grove|above SEED (a clearing, the same with trees, the whole land) | wood SEED N (the clearing with N trees in rows, every look of every kind) | sky HOUR CLOUD RAIN SNOW MIST WIND WARM (from here on) | lies SOAKED SNOW | bolt X Y | fell X Y A (the tree nearest to there, that way)
 ///     set calm|flashes|contrast|captions|marks|touch [off]
 fn lab(s: &mut Studio, dir: &str, text: &str) {
     use gem_core::Mode;
@@ -233,6 +233,11 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
                 *world = match w[0] { "glade" => gem_core::World::lab_glade(n(1) as u32, Default::default()), "grove" => gem_core::World::lab_grove(n(1) as u32, Default::default()), _ => gem_core::World::lab_land(n(1) as u32) };
                 s.game.view.yaw = world.player.face;
                 println!("{} things, begins at {:?}", world.floor.things.len(), world.floor.start);
+            }
+            "wood" => {
+                *world = gem_core::World::lab_wood(n(1) as u32, n(2) as usize);
+                s.game.view.yaw = world.player.face;
+                for t in world.floor.things.iter().filter(|t| gem_core::green::is_tree(t.kind)) { println!("{:?} {} at {} {}", t.kind, t.v, t.x, t.y); }
             }
             "sky" => world.sky.fix(Some(gem_core::sky::Weather { hour: n(1), cloud: n(2), rain: n(3), snow: n(4), mist: n(5), wind: n(6), warm: n(7) })),
             "lies" => (world.sky.soaked, world.sky.lying) = (n(1), n(2)),
