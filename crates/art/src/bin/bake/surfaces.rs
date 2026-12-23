@@ -292,7 +292,7 @@ fn floor(s: Sprite) -> Paint {
             if hash2((x / 64.) as i32, (y / 64.) as i32, 9) > 0.55 && c.abs() < 13. && d.abs() < 12. { let (e, _) = rung(d, 8., 0.); return if e.abs() < 1.6 && c.abs() < 11. { bit(863, -4., 0.4 - c.abs() * 0.06, GLOW) } else { bit(864, 1.4 + smooth(1.6, 3., e.abs()), 0.1, mat(DARK_IRON).up(1.6)) }; }
             let soot = noise(x, y, h, 9, 9, 59) - 0.5 + 0.30 * (noise(x, y, h, 48, 48, 66) - 0.5);
             let seam = c.abs() > 25.2 || d.abs() > 30.5;
-            bit(865 + (x / 64.) as u16 + (y / 64.) as u16 * 4, if seam { -1. } else { 0.4 }, soot * 1.6 + speck(x, y, 60) - if seam { 0.8 } else { 0. }, if soot > 0.24 { mat(RUST).up(0.8) } else { mat(DARK_IRON).up(1.4) })
+            bit(865 + (x / 64.) as u16 + (y / 64.) as u16 * 4, if seam { -1. } else { 0.4 }, soot * 1.6 + speck(x, y, 60) - if seam { 0.8 } else { 0. }, if soot > 0.24 { mat(RUST).up(-0.9) } else { mat(DARK_IRON).up(1.4) })
         }),
         _ => Box::new(move |x, y| {
             // The inside of something very large: a spine, and ribs off either side of it.
@@ -326,7 +326,7 @@ fn hot(b: Bit, x: f32, y: f32, h: usize, nx: i32, ny: i32, seed: u32) -> Bit {
 fn girder(d: f32, along: f32, half: f32, out: f32, h: usize, seed: u32) -> Bit {
     let lip = d.abs() > half - 3.5;
     let rust = noise(along, d + 50., h, 18, 24, seed) - 0.5 + 0.3 * (noise(along, d + 50., h, 64, 64, seed + 9) - 0.5);
-    let mut q = bit(866 + lip as u16, out + if lip { 2. + face(d.abs() - half + 1.8, 1.8, 1.) } else { 0. }, rust * 1.6 - if lip { 0. } else { 0.7 }, if rust > 0.22 { mat(RUST).up(1.) } else { mat(DARK_IRON).up(1.9) });
+    let mut q = bit(866 + lip as u16, out + if lip { 2. + face(d.abs() - half + 1.8, 1.8, 1.) } else { 0. }, rust * 1.6 - if lip { 0. } else { 0.7 }, if rust > 0.22 { mat(RUST).up(-0.6) } else { mat(DARK_IRON).up(1.9) });
     if !lip && let Some((u, t)) = rivet(rung(along, 12., 6.).0, d.abs() - (half - 6.).max(0.), 1.5) { q.high += u; q.tone += t + 0.5; }
     q
 }
@@ -457,7 +457,7 @@ fn wall(s: Sprite) -> Paint {
                 if bay == 3 {
                     let (cx, cz) = (rung(u, 48., 24.).0, rung(z, 34., 14.).0);
                     let edge = (u.abs() - 24.).abs().min(cz.abs());
-                    let mut q = bit(874 + ((z - 14.) / 34.) as u16, 2. - if edge < 0.8 { 2. } else { 0. }, (noise(x, y, h, 18, 9, 134) - 0.5) * 1.7 - if edge < 0.8 { 1. } else { 0. }, if noise(x, y, h, 14, 7, 135) > 0.66 { mat(RUST).up(1.) } else { mat(DARK_IRON).up(1.5) });
+                    let mut q = bit(874 + ((z - 14.) / 34.) as u16, 2. - if edge < 0.8 { 2. } else { 0. }, (noise(x, y, h, 18, 9, 134) - 0.5) * 1.7 - if edge < 0.8 { 1. } else { 0. }, if noise(x, y, h, 14, 7, 135) > 0.66 { mat(RUST).up(-0.9) } else { mat(DARK_IRON).up(1.5) });
                     if let Some((v, t)) = rivet(cx.abs() - 3.5, cz.abs() - 4., 1.5).or(rivet(rung(u, 12., 6.).0, cz.abs() - 4., 1.5)) { q.high += v; q.tone += t; }
                     break 'made q;
                 }
