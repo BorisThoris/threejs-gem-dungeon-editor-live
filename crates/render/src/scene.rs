@@ -511,6 +511,8 @@ impl Scene {
             let lamp = l.kind == LightKind::Lamp;
             let mut b = burn(l.kind);
             if s.even { b.waver = 0.; }
+            // Air that burns turns the flame blue, a breath of it a little.
+            if let (true, Some(t)) = (lamp, s.world.map(|w| w.air_tells()).filter(|t| *t > 0.)) { let top = b.color[0]; for (c, to) in b.color.iter_mut().zip([0.42, 0.62, 1.]) { *c += (to * top - *c) * t * 0.75; } }
             let seed = if lamp { 0. } else { l.x.floor() * 3.7 + l.y.floor() * 1.3 };
             let w = (s.time * 9.1 + seed).sin() * 0.5 + (s.time * 15.7 + seed * 2.).sin() * 0.3 + (s.time * 4.3 + seed * 3.).sin() * 0.4;
             let gain = 1. + w * b.waver;

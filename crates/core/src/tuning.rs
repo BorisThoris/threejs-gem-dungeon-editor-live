@@ -1104,6 +1104,14 @@ pub mod gas {
     /// A cracked lantern in air that burns: how near that is said, and how long after it, at the least, it can go off.
     pub const WARNS: f32 = 1.6;
     pub const WARNED: f32 = 2.;
+    /// What tells of air that burns. What lies low sends up a bubble so often, in seconds, from where it is this thick, to whoever
+    /// is as near as that; and a lantern's flame changes for a breath of it that is so far off, in tiles, and fully for so much.
+    pub const BUBBLES: f32 = 0.55;
+    pub const BUBBLES_FROM: f32 = 0.2;
+    pub const BUBBLES_FAR: f32 = 15.;
+    pub const TELLS_FAR: f32 = 3.6;
+    pub const TELLS_ALL: f32 = 0.3;
+    pub const TELLS_SAID: f32 = 0.05;
     /// The room full of bad air: how much of it, in tilefuls, how much to a tile, and how far from it the flame is.
     pub const SUMP: f32 = 13.;
     pub const SUMP_EACH: f32 = 0.85;

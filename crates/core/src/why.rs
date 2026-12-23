@@ -128,6 +128,7 @@ impl World {
             Ev::DoorFall => "a door fell in: too little of it left".into(),
             Ev::BladeLit => "your blade took fire".into(),
             Ev::Flash => format!("the air went off, {:.0} tiles of it", e.n),
+            Ev::Bubble => "something bubbles up out of the low air".into(),
             Ev::Cough => format!("{} cannot breathe this", if e.n > 0. { "you".into() } else { who }),
             Ev::Nick => format!("your edge is {:.0}% gone", e.n * 100.),
             _ => return None,

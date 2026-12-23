@@ -412,6 +412,69 @@ fn many_sumps_left_alone() {
     println!("GAS of 220 sumps left alone for 30 s {} went off: {off:?}", off.len());
     assert!(off.is_empty());
 }
+/// From its door the room says what it is, and the lantern says it again before the air there could catch, on the straight way in.
+#[test]
+fn the_sump_tells_of_itself_long_before_it_can_catch() {
+    let (mut least, mut n) = (f32::MAX, 0);
+    for (k, mut w) in sumps().into_iter().enumerate() {
+        w.mobs.clear();
+        let (x, y, r) = lie(&w);
+        let i = |t: (i32, i32)| (t.1 * w.floor.w + t.0) as usize;
+        // From the bed to every tile that can be walked to.
+        let first = (x as i32, y as i32);
+        let mut back = std::collections::HashMap::from([(first, first)]);
+        let mut next = std::collections::VecDeque::from([first]);
+        let mut doors = vec![];
+        while let Some(t) = next.pop_front() {
+            for d in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                let to = (t.0 + d.0, t.1 + d.1);
+                if back.contains_key(&to) || !w.floor.tiles[i(to)].open() { continue; }
+                if w.floor.door_at[i(to)] >= 0 { back.insert(to, t); doors.push(to); continue; }
+                if w.floor.room_at[i(to)] == r as i16 && w.floor.flags[i(to)] & SOLID == 0 { back.insert(to, t); next.push_back(to); }
+            }
+        }
+        assert!(!doors.is_empty(), "{k}");
+        for door in doors {
+            let mut w = w.clone();
+            let mid = |t: (i32, i32)| (t.0 as f32 + 0.5, t.1 as f32 + 0.5);
+            // A cracked lantern is the first that could: any air near it that burns, at either of its heights.
+            let catches = |w: &World, (x, y): (f32, f32)| [(0., 0.), (WARNS, 0.), (-WARNS, 0.), (0., WARNS), (0., -WARNS)].iter().any(|d| [0.2, EYES - 0.1].iter().any(|h| w.air_of_at(Stuff::Damp, x + d.0, y + d.1, *h) > LIGHTS));
+            // At the door it is heard and seen at once, and nothing can catch yet.
+            stand(&mut w, mid(door).0, mid(door).1);
+            w.events.clear();
+            for _ in 0..90 { w.player.lives = 9; w.step(&Input::default()); }
+            assert!(saw(&w, Ev::Bubble) >= 2, "{k}: nothing is heard at the door {door:?}, the air is at {x} {y}");
+            assert!(!catches(&w, mid(door)), "{k}: it could catch in the door {door:?}, the air is at {x} {y}");
+            let (mut at, mut gone, mut told) = (door, 0., None);
+            while at != first {
+                at = back[&at];
+                gone += 1.;
+                stand(&mut w, mid(at).0, mid(at).1);
+                // As long as it takes to walk there.
+                for _ in 0..18 { w.player.lives = 9; w.step(&Input::default()); }
+                if told.is_none() && w.air_tells() > TELLS_SAID { told = Some(gone); }
+                if catches(&w, mid(at)) { break; }
+            }
+            let told = told.unwrap_or_else(|| panic!("{k}: the flame never changed on the way from {door:?}"));
+            assert!(gone - told >= 2., "{k}: the flame changed {} tiles before the air could catch, from {door:?}", gone - told);
+            least = least.min(gone - told);
+            n += 1;
+        }
+    }
+    println!("GAS {n} ways in: the flame changes at least {least} tiles before the air could catch, and the bubbles are there from the door");
+}
+/// Clean air says nothing, and neither does air that only stinks.
+#[test]
+fn only_air_that_burns_tells_of_itself() {
+    let mut w = room();
+    put(&mut w, Stuff::Water, 9.5, 6.5, 12., 0.8);
+    put(&mut w, Stuff::Venom, 9.5, 8.5, 6., 0.8);
+    wait(&mut w, 2.);
+    assert!(saw(&w, Ev::Bubble) == 0 && w.air_tells() == 0. && !w.notice.contains("blue"));
+    put(&mut w, Stuff::Damp, 9.5, 5.5, 12., 0.8);
+    wait(&mut w, 2.);
+    assert!(saw(&w, Ev::Bubble) > 0 && w.air_tells() > 0.);
+}
 /// Whoever sleeps in it wakes and comes for the player, who stands at the door: nothing they do of themselves sets it off at once.
 #[test]
 fn coming_in_does_not_set_the_sump_off() {

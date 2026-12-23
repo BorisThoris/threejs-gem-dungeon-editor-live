@@ -49,6 +49,7 @@ pub fn manner(ev: Ev) -> Manner {
         Burst => (5, 7., 0.),
         Sicken | Soothe | Cough | Wake | Devour => (5, 6., 0.),
         Flash => (7, 14., 0.4),
+        Bubble => (3, 13., 0.),
         WardenSpots => (9, 9., 0.6),
         Shoot => (9, 12., 0.6),
         Hurt | Die => (9, 0., 0.7),
@@ -773,6 +774,8 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
             let f = 78. + 60. * k.roll();
             for i in 0..2 { k.t(Tone { src: Pulse(0.1), f: f * (1. + 0.12 * i as f32), to: f * 0.9, slide: 0.15, pass: Some(Band), c: 420. + 3. * f, q: 4., a: 0.02, h: 0.12, d: 0.09, amp: 0.85, at: i as f32 * 0.21, vib: (28., 1.5), ..T }); }
         }
+        // Thick and slow, and lower than a frog's: it comes up through something that is not water.
+        Bubble => { let g = 0.25 + 0.3 * m.n.clamp(0., 1.); for (f, at) in [(120., 0.), (165., 0.13)] { k.t(Tone { f, to: f * 2.6, slide: 0.09, d: 0.13, amp: g, at, loose: 0.2, ..T }); } k.hiss(Band, 380., 240., 1.2, 0.01, 0.2, g * 0.4); }
         ToadPlop => { k.t(Tone { f: 260., to: 950., slide: 0.05, d: 0.09, amp: 0.45, ..T }); k.t(Tone { f: 480., to: 1300., slide: 0.03, d: 0.06, amp: 0.2, at: 0.07, ..T }); k.hiss(Band, 900., 420., 1., 0.004, 0.18, 0.3); }
         MothSettles => { flaps(k, 4, 0.05, 0.14); k.t(Tone { src: Fm(2., 0.5, 0.3), f: midi(81.), to: midi(80.), slide: 0.4, a: 0.1, d: 0.9, amp: 0.06, ..T }); }
         WispCalls => for (i, n) in [86., 93., 88.].into_iter().enumerate() { k.t(Tone { src: Sine, f: midi(n), to: midi(n + 0.4), slide: 0.4, a: 0.09, h: 0.12, d: 0.9, amp: 0.13, at: i as f32 * 0.21, vib: (5.5, 0.35), send: 2., loose: 0.004, ..T }); },

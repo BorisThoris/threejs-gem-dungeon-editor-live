@@ -37,7 +37,8 @@ pub struct Smoke {
     pub rev: u32, /// Of each kind, in tilefuls: all that ever came, and all that is gone again.
     pub came: [f64; KINDS], pub lost: [f64; KINDS],
     on: Vec<u32>, listed: Vec<bool>, moves: Vec<f32>, turn: u32, burns: bool,
-    front: Vec<Front>, struck: Vec<u32>, me: Lungs, warned: f32,
+    front: Vec<Front>, struck: Vec<u32>, me: Lungs, warned: f32, bubbles: u32, /// 0 to 1: how much of what burns has come to the lantern's flame, and whether that has been said here.
+    tells: f32, told: bool,
 }
 impl Smoke {
     pub(crate) fn of(f: &Floor, rev: u32) -> Smoke { let n = f.tiles.len(); Smoke { thick: vec![0.; n * KINDS], moves: vec![0.; n * KINDS], listed: vec![false; n], rev: rev + 1, warned: f32::MAX, ..Default::default() } }
@@ -216,8 +217,9 @@ impl World {
         self.smoke.turn += 1;
         if self.smoke.turn >= SMOKE_EVERY { self.smoke.turn = 0; self.gas_comes(); if self.smoke.any { self.gas_moves(); } }
         if !self.smoke.front.is_empty() { self.gas_burns(); }
+        if !self.smoke.burns { self.smoke.tells = 0.; }
         if !self.smoke.any { return; }
-        if self.smoke.burns { self.gas_meets_flames(); }
+        if self.smoke.burns { self.gas_tells(); self.gas_meets_flames(); }
         self.gas_breathed();
     }
 
@@ -379,6 +381,37 @@ impl World {
     // ------------------------------------------------------------ what goes off
     /// How much there is over a tile, at a height, that would take fire now.
     fn gas_fuel(&self, x: f32, y: f32, high: f32) -> f32 { self.gas_at(x, y, high, |k| (airs(k).fuel > 0.) as u8 as f32) - self.gas_at(x, y, high, |k| damps(k) as u8 as f32) }
+    /// How far a lantern's flame has changed, 0 to 1, for air that would burn: long before there is enough of it to.
+    pub fn air_tells(&self) -> f32 { self.smoke.tells }
+    /// Air that burns tells of itself before anybody has to stand in it.
+    fn gas_tells(&mut self) {
+        let (x, y, w) = (self.player.x, self.player.y, self.floor.w as usize);
+        // It bubbles where it lies low and thick, one tile after another.
+        self.smoke.bubbles += 1;
+        if self.smoke.bubbles.is_multiple_of((BUBBLES / DT) as u32) {
+            let near = |i: u32| { let i = i as usize; (((i % w) as f32 + 0.5 - x).hypot((i / w) as f32 + 0.5 - y) < BUBBLES_FAR).then_some(i) };
+            let low = |i: usize| (0..KINDS).filter(|k| airs(*k).fuel > 0. && airs(*k).rises < 0.2).map(|k| self.smoke.of_kind(k, i)).fold(0., f32::max);
+            let from: Vec<(usize, f32)> = self.smoke.on.iter().filter_map(|i| near(*i)).map(|i| (i, low(i))).filter(|t| t.1 >= BUBBLES_FROM).collect();
+            if !from.is_empty() {
+                let (i, much) = from[self.smoke.bubbles.wrapping_mul(0x9e37_79b1) as usize % from.len()];
+                self.emit(Ev::Bubble, (i % w) as f32 + 0.5, (i / w) as f32 + 0.5, much);
+            }
+        }
+        if self.smoke.turn != 0 { return; }
+        // A draught brings a breath of it to the flame from a little way off.
+        self.smoke.tells = 0.;
+        if !self.player.lamp_up || self.player.oil <= 0. { return; }
+        let burns = |x: f32, y: f32| { let i = self.floor.idx(x, y); (0..KINDS).filter(|k| airs(*k).fuel > 0.).map(|k| self.smoke.of_kind(k, i)).sum::<f32>() };
+        let mut most = burns(x, y) / TELLS_ALL;
+        for k in 0..36 {
+            let (a, far) = ((k % 12) as f32 * std::f32::consts::TAU / 12., (k / 12 + 1) as f32 / 3. * TELLS_FAR);
+            let (tx, ty) = (x + a.cos() * far, y + a.sin() * far);
+            let much = burns(tx, ty) / TELLS_ALL * (1.2 - far / TELLS_FAR);
+            if much > most && crate::nav::clear(&self.floor, x, y, tx, ty, false) { most = much; }
+        }
+        self.smoke.tells = most.min(1.);
+        if most > TELLS_SAID && !self.smoke.told && self.phase == Phase::Play { self.smoke.told = true; self.say("The flame in your lantern stands up blue. The air ahead would burn."); }
+    }
     /// Every flame there is asks the air about it.
     fn gas_meets_flames(&mut self) {
         let mut at: Vec<(f32, f32, f32, Spark)> = self.fires.iter().filter(|f| f.heat > 0.1).map(|f| (f.x as f32 + 0.5, f.y as f32 + 0.5, FLAME, self.lit_by(f.x, f.y))).collect();

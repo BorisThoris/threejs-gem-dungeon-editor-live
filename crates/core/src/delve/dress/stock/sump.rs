@@ -14,7 +14,7 @@ impl Dresser<'_> {
         let wide = (air::SUMP / air::SUMP_EACH / PI).sqrt() + 0.7;
         let high = self.floor(r).into_iter().map(|(x, y)| self.p.f.ground[self.at(x, y)]).fold(f32::MIN, f32::max);
         let ground = |s: &Self, x: i32, y: i32| s.p.f.ground[s.at(x, y)];
-        let spots = self.spots(r, wide as i32 + 1, |s, x, y| -s.abed(r, x, y) * 1.5 - ground(s, x, y) * 8.);
+        let spots = self.spots(r, wide as i32 + 3, |s, x, y| -s.abed(r, x, y) * 1.5 - ground(s, x, y) * 8.);
         spots.into_iter().find_map(|at| self.attempt(|s| {
             // It runs down, so the flame stands as high as the room goes. No other of the room's own may stand in it, and one may not be far.
             let flames: Vec<(usize, f32, bool)> = s.p.f.things.iter().filter(|t| is_alight(t) || t.room == r && t.kind == Brazier).map(|t| (t.id, apart(at, (t.x as i32, t.y as i32)), t.kind == Brazier && t.room == r)).collect();
