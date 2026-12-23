@@ -41,10 +41,13 @@ fn a_fire_in_january_melts_its_ring_and_warm_ground_never_whitens() {
     assert!(was.0 > 0.2 && was.1 > 0.2, "{was:?}");
     for _ in 0..20 { w.lab_light(d.0, d.1); run(&mut w, 2.); }
     assert!(near(&w) < was.0 * 0.4 && (far(&w) - was.1).abs() < 0.05, "{was:?} {} {}", near(&w), far(&w));
-    // Out, and the melt sets.
+    // Out, and the melt sets. At five below a soaked cell takes thirty two seconds, and the ground has to cool first.
     w.fires.clear();
-    run(&mut w, 30.);
-    assert!(w.snow.cells.iter().all(|c| c.wet == 0));
+    let wet = |w: &World| (w.snow.cells.iter().filter(|c| c.wet > 0).count(), w.snow.cells.iter().map(|c| c.wet).max());
+    let mut went = vec![wet(&w)];
+    for _ in 0..6 { run(&mut w, 10.); went.push(wet(&w)); }
+    println!("wet cells and the wettest, every ten seconds: {went:?}");
+    assert!(went[0].0 > 0 && went[6].0 == 0, "{went:?}");
 }
 #[test]
 fn feet_pack_it_and_frost_makes_glaze_of_what_was_wet() {
