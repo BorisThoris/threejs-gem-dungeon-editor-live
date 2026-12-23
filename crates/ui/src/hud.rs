@@ -43,6 +43,7 @@ fn caption(e: Ev) -> Option<(&'static str, f32)> {
         WispCalls => ("a voice, calling", 24.), Draft => ("a draft, whistling", 8.), Dart => ("a dart, loosed", 12.), SpikesArm => ("spikes grinding", 6.), FlagCrack => ("the floor cracks", 6.),
         BarHit => ("planks splintering", 40.), GrateDrop => ("a grate slams", 30.), GrateLift => ("a grate lifts", 14.), BombTick => ("a fuse, hissing", 14.), Boom => ("an explosion", 99.), DoorFall => ("a door falling in", 20.), WallFall | RoofFall => ("stone coming down", 24.), PillarGives => ("stone groaning overhead", 16.), Echo => ("a clatter, far off", 99.),
         SnareSprung => ("a wire snaps tight", 40.), BossStrike => ("the floor is struck", 99.), CrownLoses => ("a great plate, falling", 99.), CrownReels => ("something huge, dragging stone", 99.), HeatUp => ("the whole floor shifts", 99.), HuskRise => ("something wet stands up", 16.), Knit => ("a wound closing", 8.), Ignite => ("fire taking hold", 14.), Freeze => ("water, creaking", 8.), IceBreaks => ("ice breaking", 12.), Pull => ("the Warden, breathing in", 6.),
+        Holds => ("the roof, settling", 12.),
         Sicken => ("somebody retching", 8.), Soothe => ("a wound closing", 8.), Cough => ("coughing", 10.), Flash => ("the air going off", 40.),
         Wake => ("iron straightening itself", 12.), Devour => ("something being swallowed", 8.),
         Groan => ("something creaks, giving way", 8.),
@@ -67,6 +68,7 @@ impl Hud {
             // Whoever minds its own business may walk about.
             if e.kind == Ev::Tread && !w.mobs.iter().any(|m| m.id as u64 == e.cells && m.mode == gem_core::Mode::Chase) { continue; }
             // The same sound again only moves its line.
+            let text = if e.kind == Ev::Toll && e.n < 0.5 { "a hum, low, in the stone" } else { text };
             if let Some(c) = self.captions.iter_mut().find(|c| c.ev == e.kind) { (c.x, c.y, c.t) = (e.x, e.y, c.t.min(0.3)); continue; }
             if self.captions.len() >= 4 { self.captions.remove(0); }
             self.captions.push(Caption { ev: e.kind, text, x: e.x, y: e.y, t: 0. });
@@ -178,6 +180,7 @@ impl Ui {
         if let Some(at) = hunter { h.hunter = at; }
 
         self.marks.watch(w, &mut self.hints, dt);
+        if s.marks { self.knowhow.watch(w, &ctx.records.learnt, dt); }
         self.hunted(ctx, w, s, pen);
         self.sights(ctx, w, s, pen);
         self.power.watch(w, dt);
