@@ -87,7 +87,14 @@ impl World {
     /// The bank as this world is to have it. What lies deeper than it now may runs away.
     pub fn lab_rows(&mut self, rows: Option<gem_matter::trial::Rows>) {
         self.sim.trial = rows;
-        for c in &mut self.pools.cells { if let Some(f) = gem_matter::trial::seen(rows, c.stuff).flow { c.deep = c.deep.min(f.stands); } }
+        for i in 0..self.pools.cells.len() {
+            let c = self.pools.cells[i];
+            let fits = |s: Stuff, deep: f32| gem_matter::trial::seen(rows, s).flow.map_or(deep, |f| deep.min(f.stands));
+            let (top, below) = (fits(c.stuff, c.deep), c.under.map(|u| (u.0, fits(u.0, u.1))));
+            (self.pools.cells[i].deep, self.pools.cells[i].under) = (top, below);
+            self.pools.run.went(c.stuff, c.deep - top, crate::flow::Why::Lost);
+            if let (Some(u), Some(b)) = (c.under, below) { self.pools.run.went(u.0, u.1 - b.1, crate::flow::Why::Lost); }
+        }
         self.pools.rev += 1;
     }
     pub fn trial(&self) -> Option<gem_matter::trial::Rows> { self.sim.trial }
@@ -125,7 +132,7 @@ impl World {
         let Some(s) = stuff else {
             self.lab_wipe(x, y, |g| near(g.x, g.y));
             let cells: Vec<(u32, f32)> = self.pools.cells.iter().filter(|c| { let p = self.pools.spot(c.at); near(p.0, p.1) }).map(|c| (c.at, c.deep)).collect();
-            for (at, deep) in cells { self.pools.lift(at, deep); }
+            for (at, deep) in cells { self.pools.lift(at, deep); if let Some(i) = self.pools.place(at) { let d = self.pools.cells[i].deep; self.pools.lift(at, d); } }
             let grown: Vec<(u32, f32)> = self.growth.cells.iter().filter(|c| { let p = self.growth.spot(c.at); near(p.0, p.1) }).map(|c| (c.at, c.deep)).collect();
             for (at, deep) in grown { self.growth.lift(at, deep); }
             self.fires.retain(|f| (f.x, f.y) != (x.floor() as i32, y.floor() as i32) && !near(f.x as f32 + 0.5, f.y as f32 + 0.5));

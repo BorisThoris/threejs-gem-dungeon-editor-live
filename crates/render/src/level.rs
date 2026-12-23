@@ -106,7 +106,7 @@ impl Level {
             let i = (y * f.w + x) as usize;
             self.texels[y as usize * MAP + x as usize] = if solid(f, x, y) { [255, 0, 0, 0] } else { [0, 0, eighth(f.ceil[i]), ((f.ground[i] + 2.) / 8. * 255.).ceil().clamp(0., 255.) as u8] };
         } }
-        for d in f.doors.iter().filter(|d| d.kind != DoorKind::Crack) {
+        for d in f.doors.iter().filter(|d| !matches!(d.kind, DoorKind::Crack | DoorKind::Arch)) {
             for (x, y) in d.tiles() { self.texels[y as usize * MAP + x as usize][2] = eighth(f.ground[(y * f.w + x) as usize] + d.open * DOOR_H); }
         }
         for t in f.things.iter().filter(|t| !t.gone) {

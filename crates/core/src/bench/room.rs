@@ -88,7 +88,7 @@ impl Leaf for Room {
         if self.tab == 3 { return vec![l[self.line.min(l.len() - 1)].1.into()]; }
         l[l.len().saturating_sub(3)..].iter().map(|l| l.1.to_string()).collect()
     }
-    fn does(&self) -> &'static str { match self.tab { 0..=2 => "write that line", 3 => "take it out", 4 => "", _ => "do it" } }
+    fn does(&self) -> &'static str { match self.tab { 0..=2 => "write it", 3 => "take it out", 4 => "", _ => "do it" } }
     fn turn(&mut self, w: &mut World, row: usize, by: i32) {
         self.said.clear();
         let text = w.plan_text().to_string();

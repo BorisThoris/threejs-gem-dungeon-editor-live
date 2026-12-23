@@ -1,4 +1,4 @@
-//! What two stuffs do where they meet, changed for the lab alone. The rules know seven things that may happen; which stuffs
+//! What two stuffs do where they meet, changed for the lab alone. The rules know nine things that may happen; which stuffs
 //! they happen to is the bank's.
 
 use super::{Done, Leaf, meets, turn};
@@ -8,8 +8,8 @@ use gem_matter::trial;
 use gem_matter::{Meet, Stuff};
 
 /// The first of them, told from its side.
-const HOW: [&str; 8] = ["nothing", "puts it out", "burns", "sets into", "eats it", "cracks", "melts", "lives on it"];
-fn how(i: usize, into: Stuff) -> Option<Meet> { [None, Some(Meet::Quench), Some(Meet::Light), Some(Meet::Set(into)), Some(Meet::Eat), Some(Meet::Temper), Some(Meet::Melt), Some(Meet::Feed)][i] }
+const HOW: [&str; 10] = ["nothing", "puts it out", "burns", "sets into", "eats it", "cracks", "melts", "lives on it", "floats on it", "fouls it"];
+fn how(i: usize, into: Stuff) -> Option<Meet> { [None, Some(Meet::Quench), Some(Meet::Light), Some(Meet::Set(into)), Some(Meet::Eat), Some(Meet::Temper), Some(Meet::Melt), Some(Meet::Feed), Some(Meet::Float), Some(Meet::Foul)][i] }
 
 pub(super) struct Meets { a: usize, b: usize, into: usize }
 impl Default for Meets { fn default() -> Meets { Meets { a: Stuff::Water as usize, b: Stuff::Iron as usize, into: Stuff::Stone as usize } } }
@@ -31,7 +31,7 @@ impl Leaf for Meets {
     }
     /// Everything the first of them does.
     fn text(&self, w: &World) -> Vec<String> { let _it = trial::read(w.sim.trial); meets(self.pair().0) }
-    fn does(&self) -> &'static str { "print the row" }
+    fn does(&self) -> &'static str { "print it" }
     fn turn(&mut self, w: &mut World, row: usize, by: i32) {
         let n = Stuff::ALL.len();
         match row {

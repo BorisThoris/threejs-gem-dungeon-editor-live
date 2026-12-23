@@ -16,16 +16,19 @@ pub enum Made { /// Sleepers lying in black water, and a dry way round them.
     Nest, /// A cauldron of tallow on the coals, and blood on the floor.
     Kitchen, /// Creeper over everything, sleepers under it, and one open fire.
     Overgrown, /// Somebody died here, and all that lives on that has come.
-    Rot,
+    Rot, /// A gate with water behind it, over a hollow where they sleep, and a cask of oil to go on top.
+    Sluice, /// The same with slag behind it, and a tub to make a way over that.
+    Slagvault,
     /// From here on they are sheets, and the first is the lab's: see `crate::plans`.
     Draft,
     Washhouse,
 }
 impl Made {
-    pub const ALL: [Made; 8] = [Made::Cistern, Made::Oilstore, Made::Smithy, Made::Nest, Made::Kitchen, Made::Overgrown, Made::Rot,
+    pub const ALL: [Made; 10] = [Made::Cistern, Made::Oilstore, Made::Smithy, Made::Nest, Made::Kitchen, Made::Overgrown, Made::Rot, Made::Sluice, Made::Slagvault,
         Made::Washhouse,
     ];
-    pub fn name(self) -> &'static str { match self { Made::Cistern => "cistern", Made::Oilstore => "oilstore", Made::Smithy => "smithy", Made::Nest => "nest", Made::Kitchen => "kitchen", Made::Overgrown => "overgrown", Made::Rot => "rot", m => crate::plans::name(m).expect("whatever is not named here is a sheet") } }
+    pub fn name(self) -> &'static str { match self { Made::Cistern => "cistern", Made::Oilstore => "oilstore", Made::Smithy => "smithy", Made::Nest => "nest", Made::Kitchen => "kitchen", Made::Overgrown => "overgrown", Made::Rot => "rot",
+        Made::Sluice => "sluice", Made::Slagvault => "slagvault", m => crate::plans::name(m).expect("whatever is not named here is a sheet") } }
     pub fn named(s: &str) -> Option<Made> { Made::ALL.into_iter().find(|m| m.name() == s) }
     /// Said once, on the way in: what it is, and a little of what that means.
     pub fn line(self) -> &'static str {
@@ -37,16 +40,21 @@ impl Made {
             Made::Kitchen => "Something is rendering in the pot. It is not food, and it would burn.",
             Made::Overgrown => "Creeper, wall to wall. It swallows your steps, and it is dry as tinder.",
             Made::Rot => "Something died in here, and everything that eats has come. Mind the red caps.",
+            Made::Sluice => "A gate in the wall, and it weeps. Whatever is behind it would find them where they lie.",
+            Made::Slagvault => "An iron tap, too hot to touch, and a crust under it where it has run before.",
             m => crate::plans::of(m).map_or("", |p| p.line),
         }
     }
     /// Where it is most at home. Elsewhere it turns up less often.
     pub fn suits(self, b: Biome) -> bool {
         use Biome::*;
-        match self { Made::Cistern => matches!(b, Cistern | Moss), Made::Oilstore => matches!(b, Timber | Stone), Made::Smithy => matches!(b, Ember | Stone), Made::Nest => matches!(b, Moss | Bone), Made::Kitchen => matches!(b, Bone | Timber | Ember), Made::Overgrown => matches!(b, Moss | Timber), Made::Rot => matches!(b, Moss | Cistern | Bone), m => crate::plans::of(m).is_some_and(|p| p.suits.contains(&b)) }
+        match self { Made::Cistern => matches!(b, Cistern | Moss), Made::Oilstore => matches!(b, Timber | Stone), Made::Smithy => matches!(b, Ember | Stone), Made::Nest => matches!(b, Moss | Bone), Made::Kitchen => matches!(b, Bone | Timber | Ember), Made::Overgrown => matches!(b, Moss | Timber), Made::Rot => matches!(b, Moss | Cistern | Bone),
+            Made::Sluice => matches!(b, Cistern | Moss | Stone), Made::Slagvault => matches!(b, Ember | Bone), m => crate::plans::of(m).is_some_and(|p| p.suits.contains(&b)) }
     }
     /// Some need more of a room than others, and are asked for sooner.
     pub(crate) fn rare(self) -> f32 { match self { Made::Smithy => 0.6, Made::Cistern => 0.3, m => crate::plans::of(m).map_or(0., |p| p.rare) } }
+    /// Its floor goes down in the middle, for what is let into it.
+    pub fn sinks(self) -> bool { matches!(self, Made::Sluice | Made::Slagvault) }
 }
 
 /// Something that lies on the floor from the start.

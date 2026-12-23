@@ -35,7 +35,7 @@ impl World {
         (k >= 0 && plain(&self.floor.doors[k as usize])).then_some(k as usize)
     }
     pub(crate) fn leaf(&mut self, i: usize) -> Leaf {
-        match self.building.leaves.iter().position(|l| l.door == i) { Some(k) => self.building.leaves.swap_remove(k), None => Leaf { door: i, body: Body::of(figure(&self.floor, &self.floor.doors[i]), true, 0), lit: false } }
+        match self.building.leaves.iter().position(|l| l.door == i) { Some(k) => self.building.leaves.swap_remove(k), None => Leaf { door: i, body: Body::of(figure(&self.floor, &self.floor.doors[i]), true, self.building.leaf_rev), lit: false } }
     }
 
     /// A blow on a door. How far it goes in is for what the door is made of to say.
@@ -62,6 +62,8 @@ impl World {
         d.open = 1.;
         let ((x, y), across) = (d.center(), d.across);
         for (x, y) in self.floor.doors[i].tiles() { let k = (y * self.floor.w + x) as usize; self.floor.flags[k] &= !OPAQUE; }
+        // No ice holds a door that is not there.
+        self.sim.iced.retain(|d| d.0 != i);
         self.sim.dirty = true;
         let side = if across { V(0., 1., 0.) } else { V(1., 0., 0.) };
         for k in 0..DOOR_PLANKS {
@@ -70,6 +72,7 @@ impl World {
             let share = 1. / (DOOR_PLANKS - k) as f32;
             self.carve(f, &mut l.body, &Blow { share, cut: Cut::Blade { eye: at, normal: side }, push: (angle.cos(), angle.sin()), at: V(x, y, 0.8), iron: false, built: true, weight: 0, who: None }, |_| false);
         }
+        self.building.leaf_rev = self.building.leaf_rev.max(l.body.rev);
         self.emit(Ev::DoorFall, x, y, burns(f) as u8 as f32);
         self.noise(x, y, DOOR_FALLS_HEARD, true);
     }

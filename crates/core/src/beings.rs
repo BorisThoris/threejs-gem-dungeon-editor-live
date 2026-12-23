@@ -162,9 +162,11 @@ impl World {
     pub(crate) fn being_struck(&mut self, m: &Mob, damage: i32, cut: &Cut) -> bool {
         if damage <= 0 || !anatomy(m.figure()).drinks { return false; }
         if m.stiff() { self.emit(Ev::IceBreaks, m.x, m.y, m.body.left as f32); return true; }
-        if let (Cut::Blade { .. }, Some(s)) = (cut, m.sap()) && meet(s, Stuff::Iron) == Some((Meet::Eat, true)) {
+        // What is over the edge is what it meets, and iron if nothing is.
+        let edge = self.player.gear.bound.edges[self.player.weapon as usize].map_or(Stuff::Iron, |e| e.stuff);
+        if let (Cut::Blade { .. }, Some(s)) = (cut, m.sap()) && meet(s, edge) == Some((Meet::Eat, true)) {
             if let Some(e) = &mut self.sim.edge { e.1 = e.1.max(EATS_EDGE); }
-            self.came(s, Stuff::Iron, m.x, m.y);
+            self.came(s, edge, m.x, m.y);
         }
         false
     }
@@ -254,7 +256,7 @@ impl World {
             m.body.roast += BURNS_IN * secs;
             if m.body.roast >= 1. { m.body.roast -= 1.; let a = m.face; self.wound(m, 1, a, 0., Cut::None); }
             if m.mode == Mode::Dead { return; }
-        } else if m.body.leak < 1. && m.body.spent > 0. && m.h < 0.4 {
+        } else if m.body.leak < 1. && m.body.spent > 0. && m.h < 0.4 && !self.kept(m.x, m.y) {
             let got = self.pools.drain(m.x as i32, m.y as i32, LAPS * secs, |s| s == stuff);
             m.body.spent = (m.body.spent - got / crate::tuning::wet::DROP).max(0.);
         }
@@ -275,7 +277,8 @@ impl World {
             } }
         }
         let under = if m.h > 0.4 { None } else if self.wades(m.x, m.y) { Some(Stuff::Water) } else { self.pools.at(m.x, m.y).filter(|p| p.1 > 0.04).map(|p| p.0) };
-        let food = under.filter(|s| (*s != mine || m.wits.mixed) && !sears(*s) && thaws(*s).is_none());
+        // What has set hard is a floor, and what a room is kept to tell is not to be drunk.
+        let food = under.filter(|s| (*s != mine || m.wits.mixed) && !sears(*s) && gem_matter::bank::runs(*s) > 0. && !self.kept(m.x, m.y));
         let ice = mine.row().warmth.freezes.map(|f| f.1).filter(|_| cold);
         if food.is_none() && ice.is_none() && !m.wits.icy { return; }
         if m.body.skin.is_empty() { m.body = Body::of(m.figure(), true, m.body.rev); }

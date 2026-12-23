@@ -148,7 +148,7 @@ impl World {
                     }
                     MobKind::Bonehand if m.mode == Mode::Sleep && d <= n.r * 0.75 => { m.set(Mode::Rise); self.emit(Ev::BoneRise, m.x, m.y, 0.); }
                     MobKind::Bats if m.v == 0. && n.r >= 7. && d <= n.r * 0.7 => { m.v = 0.01; self.emit(Ev::BatsStir, m.x, m.y, 0.); }
-                    MobKind::Rat if n.r >= 5. && d <= n.r * 0.7 && m.mode != Mode::Flee => { m.set(Mode::Flee); self.emit(Ev::RatSqueak, m.x, m.y, 0.); }
+                    MobKind::Rat if n.r >= 5. && d <= n.r * 0.7 && !matches!(m.mode, Mode::Flee | Mode::Stagger) => { m.set(Mode::Flee); self.emit(Ev::RatSqueak, m.x, m.y, 0.); }
                     MobKind::Toad if m.v == 0. && n.r >= 5. && d <= n.r * 0.5 => self.plop(m),
                     _ => self.being_hears(m, n, d),
                 }
@@ -505,7 +505,7 @@ impl World {
         let (d, dir) = self.to_player(m);
         // Nothing to steal with: it drops what it has, and goes.
         if m.can(Can::Grip) <= 0. && matches!(m.mode, Mode::Seek | Mode::Carry) {
-            if m.mode == Mode::Carry { let room = self.floor.room_of(m.x, m.y).max(0) as usize; self.floor.add_thing(ThingKind::Gem, m.x, m.y, room); }
+            self.lets_go(m);
             m.set(Mode::Flee);
         }
         let legs = m.legs();
@@ -551,9 +551,12 @@ impl World {
                     self.say("It has gone to ground somewhere with your gem.");
                 }
             }
+            Mode::Stagger => if m.t > m.timer { m.set(Mode::Seek); },
             _ => m.set(Mode::Seek),
         }
     }
+    /// A thief that is shaken lets go of what it took.
+    pub(crate) fn lets_go(&mut self, m: &Mob) { if m.mode == Mode::Carry { let room = self.floor.room_of(m.x, m.y).max(0) as usize; self.floor.add_thing(ThingKind::Gem, m.x, m.y, room); } }
 
     fn sentry(&mut self, m: &mut Mob) {
         m.v = (m.v + SENTRY_SPIN * DT).rem_euclid(PI * 2.);

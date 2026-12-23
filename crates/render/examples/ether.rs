@@ -149,7 +149,7 @@ fn happen(s: &mut Stage, name: &str) -> Option<(Vec<Event>, bool)> {
         "burn" => { meet(&mut w, MobKind::Bonehand, 2.4); w.mobs.iter_mut().find(|m| !m.gone).unwrap().body.hot = 90; at(s, w); (vec![], false) }
         "blade" => { w.player.blade_lit_until = 1e9; at(s, w); (vec![], false) }
         "boom" => { at(s, w); (vec![ev(Ev::Boom, 3.5, 1.5)], false) }
-        "puff" => { at(s, w); (vec![ev(Ev::Shoot, 0., 3.), ev(Ev::Puff, 3., 1.2)], false) }
+        "puff" => { at(s, w); (vec![ev(Ev::Shoot, 0., 3.), Event { h: 1.2, ..ev(Ev::Puff, 3., 1.) }], false) }
         "smash" => { at(s, w); (vec![Event { cells: Figure::Barrel as u64 + 1, ..ev(Ev::Smash, 2.2, 0.) }], false) }
         _ => return None,
     })

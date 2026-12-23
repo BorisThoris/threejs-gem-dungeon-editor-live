@@ -113,6 +113,8 @@ pub fn may(a: Stuff, b: Stuff, how: Meet) -> bool {
         Meet::Quench => runs && b == Stuff::Ember, Meet::Light => b == Stuff::Ember && r.tinder > 0., Meet::Melt => b == Stuff::Ember && r.warmth.melts.is_some(),
         // What comes of it lies there from then on, so it neither runs nor grows.
         Meet::Set(into) => runs && into.written().flow.is_none() && into.written().grows.is_none() && into != Stuff::Ember && b != Stuff::Ember, Meet::Eat => runs && b != Stuff::Ember, Meet::Temper => r.warmth.takes > 0. && o.warmth.boils.is_some(), Meet::Feed => r.grows.is_some() && o.grows.is_none(),
+        // One pool over another, or through it.
+        Meet::Float | Meet::Foul => runs && o.flow.is_some() && b != Stuff::Ember,
     }
 }
 /// The two of them do that from now on, told from the side of the first, and nothing else; or None: nothing at all. None when
@@ -137,7 +139,7 @@ pub fn met(rows: Option<Rows>) -> Vec<(Stuff, Stuff, Option<Meet>)> {
 pub fn word(how: Option<Meet>) -> String { match how { None => "nothing".into(), Some(Meet::Set(s)) => format!("set:{}", s.written().name.replace(' ', "_")), Some(h) => format!("{h:?}").to_lowercase() } }
 pub fn said(w: &str) -> Option<Option<Meet>> {
     if let Some(s) = w.strip_prefix("set:") { return crate::sheet::stuff(s).map(|s| Some(Meet::Set(s))); }
-    [None, Some(Meet::Quench), Some(Meet::Light), Some(Meet::Eat), Some(Meet::Temper), Some(Meet::Melt), Some(Meet::Feed)].into_iter().find(|h| word(*h) == w)
+    [None, Some(Meet::Quench), Some(Meet::Light), Some(Meet::Eat), Some(Meet::Temper), Some(Meet::Melt), Some(Meet::Feed), Some(Meet::Float), Some(Meet::Foul)].into_iter().find(|h| word(*h) == w)
 }
 /// The row of `MEETINGS`, to paste.
 pub fn row_of(a: Stuff, b: Stuff, how: Meet) -> String { format!("({a:?}, {b:?}, Meet::{how:?}),") }

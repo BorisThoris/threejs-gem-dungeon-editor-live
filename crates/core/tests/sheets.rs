@@ -172,9 +172,12 @@ fn a_cut_wick_runs_dry_and_what_it_leaves_burns() {
     w.mobs.clear();
     for _ in 0..4 { w.lab_pour(Stuff::Oil, AT.0, AT.1); }
     let had = oil(&w);
-    w.lab_light(AT.0, AT.1);
+    assert!(w.fires.is_empty());
+    // Lit only if there is something there to burn.
+    w.lab_light_only(AT.0, AT.1);
     wait(&mut w, 4.);
-    assert!(oil(&w) < had * 0.5);
+    println!("{had} of oil, and {} after four seconds", oil(&w));
+    assert!(w.fires.len() > 1 && oil(&w) < had, "{} fires", w.fires.len());
 }
 #[test]
 fn a_wick_comes_and_strikes_and_can_be_seen_to() {
