@@ -21,8 +21,10 @@ struct Mid { @builtin(position) clip: vec4f, @location(0) @interpolate(flat, eit
     if (d2 > r * r) { discard; }
     let l = normalize(to);
     let wrap = 0.12;
-    let facing = max((dot(n, l) + wrap) / (1.0 + wrap), 0.0);
-    let gloss = gloss_of(textureLoad(t0, px, 0).a);
+    let own = textureLoad(t0, px, 0);
+    // Into snow light goes some way and comes out on every side: how it stands to the lamp hardly matters.
+    let facing = mix(max((dot(n, l) + wrap) / (1.0 + wrap), 0.0), max((dot(n, l) + 0.4) / 1.4, 0.0), white_of(own.rgb));
+    let gloss = gloss_of(own.a);
     if (facing <= 0.0 && gloss < 0.1) { discard; }
     // A soft edge: a few rays to different parts of the flame.
     let from_ = p + n * vec3f(0.1, 0.1, 0.02);

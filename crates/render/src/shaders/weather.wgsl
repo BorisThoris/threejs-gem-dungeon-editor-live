@@ -86,16 +86,18 @@ fn lies(rgb: vec3f, p: vec3f, up: f32) -> Lies {
         let ice = to_linear(textureLoad(ground, vec2i(ICE * 3, i32(CELLS) * MAP), 0).rgb);
         let glaze = smoothstep(0.7, 0.95, s.z);
         // Loose, it is ice full of air, and throws nearly everything back. Water and feet drive the air out.
-        var c = mix(vec3f(0.60, 0.65, 0.73), mix(ice, vec3f(0.42, 0.47, 0.54), 0.5), clamp(0.35 * s.y + 0.25 * s.z + 0.45 * glaze, 0.0, 1.0));
-        // Thin, the ground shows through.
-        c = mix(o.rgb * 0.8 + c * 0.35, c, smoothstep(0.07, 0.2, floor(deep * 24.0) / 24.0));
-        o.rgb = c * (0.9 + 0.12 * noise(q * 0.2) - 0.1 * s.z * step(0.7, hash(q + 5.0)));
-        if (deep < 0.1) { o.rgb *= 0.72; }
-        o.gloss = 0.2 * s.y + 0.7 * glaze;
+        var c = mix(vec3f(0.83, 0.87, 0.92), mix(ice, vec3f(0.42, 0.47, 0.54), 0.5), clamp(0.2 * s.y + 0.15 * s.z + 0.6 * glaze, 0.0, 1.0));
+        // A finger deep it lets nothing of the ground through.
+        c = mix(o.rgb, c, smoothstep(0.05, 0.1, deep));
+        o.rgb = c * (0.95 + 0.07 * noise(q * 0.2) - 0.07 * s.z * step(0.7, hash(q + 5.0)));
+        // Loose or wet it does not shine: what gets in comes out again somewhere near. Only a crust does.
+        o.gloss = 0.07 * s.y + 0.7 * glaze;
         let e = 0.2;
-        o.lean = vec2f(snow_in(at - vec2f(e, 0.0)).x - snow_in(at + vec2f(e, 0.0)).x, snow_in(at - vec2f(0.0, e)).x - snow_in(at + vec2f(0.0, e)).x) * 0.9;
+        o.lean = vec2f(snow_in(at - vec2f(e, 0.0)).x - snow_in(at + vec2f(e, 0.0)).x, snow_in(at - vec2f(0.0, e)).x - snow_in(at + vec2f(0.0, e)).x) * mix(1.8, 0.9, smoothstep(0.1, 0.3, deep));
         return o;
     }
+    // It has some thickness, so the ground right beside it lies in its shade.
+    if (deep > 0.02) { o.rgb *= 0.62; }
     let rime = g.soak.z * (1.0 - hearth(at)) * up * step(0.35, hash(q + 3.0) * 0.6 + 0.6 * noise(q * 0.13)) * 0.3;
     o.rgb = mix(o.rgb, vec3f(0.50, 0.58, 0.68), rime);
     return o;

@@ -134,6 +134,8 @@ fn luma(c: vec3f) -> f32 { return dot(c, vec3f(0.2627, 0.678, 0.0593)); }
 fn to_srgb(c: vec3f) -> vec3f { let x = max(c, vec3f(0.0)); return select(1.055 * pow(x, vec3f(1.0 / 2.4)) - 0.055, x * 12.92, x <= vec3f(0.0031308)); }
 fn to_linear(c: vec3f) -> vec3f { return select(pow((c + 0.055) / 1.055, vec3f(2.4)), c / 12.92, c <= vec3f(0.04045)); }
 
+/// How much something is white through and through, as snow is: it throws back nearly all of every colour. Below nothing is.
+fn white_of(c: vec3f) -> f32 { return smoothstep(0.66, 0.78, min(c.r, min(c.g, c.b))) * step(0.5, g.sun.w); }
 /// Brighter than `knee` a colour is held back and comes no nearer than `room` above it. Its hue stays what it was.
 fn rolled(c: vec3f, knee: f32, room: f32) -> vec3f {
     let m = max(c.r, max(c.g, c.b));
