@@ -188,6 +188,17 @@ mod tests {
         w.lab_light(9.5, 7.);
         let got = raised(&mut w, 30, Input { aim: up, ..Default::default() });
         assert!(got.contains(&Lesson::Hurt(Ail::Burn)), "{got:?}");
+
+        // A bomb leaves three at once. They take turns, and none is lost for having had to wait.
+        let mut w = lab();
+        w.set_bites(gem_core::wounds::Bites::Full);
+        let mut h = Hints::default();
+        for a in [Ail::Bleed, Ail::Leg, Ail::Burn] { w.lab_wound(a, 1.); }
+        let dealt: Vec<Event> = std::mem::take(&mut w.events);
+        h.events(&w, &dealt);
+        let mut told = vec![];
+        for _ in 0..60 * 60 { if let Some(id) = h.say(&w, &Learnt::default(), 99, true, 1. / 60.).1 { told.push(id); } }
+        for a in [Ail::Bleed, Ail::Leg, Ail::Burn] { assert!(told.contains(&Lesson::Hurt(a).id()), "{told:?}"); }
     }
 
     /// The bank says which stuffs these are; if it changes its mind, so do they.

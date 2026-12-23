@@ -174,14 +174,14 @@ pub fn scenes() -> Vec<Scene> {
         let e = Event { kind: Ev::Wound, x: w.player.x, y: w.player.y, n: 0.5, cells: a as u64, ..Default::default() };
         v.push(Scene { events: vec![e], late: Some(3), ..s(["wound_bleed", "wound_chill", "wound_burn", "wound_arm", "wound_leg", "wound_poison"][k], Some(w), false, vec![]) });
     }
-    for (name, device) in [("wounds_all", Device::Keyboard), ("wounds_touch", Device::Touch)] {
+    for (name, device) in [("wounds_all", Device::Keyboard), ("wounds_touch", Device::Touch), ("wounds_contrast", Device::Keyboard)] {
         let mut w = base();
         w.lab_gear(1., true, true);
         (w.player.max_lives, w.player.lives, w.player.gems, w.player.oil) = (9, 6, 12, 70.);
         for (k, a) in wounds::Ail::ALL.into_iter().enumerate() { w.lab_wound(a, 1. - 0.15 * k as f32); }
         let e = Event { kind: Ev::Wound, x: w.player.x, y: w.player.y, n: 0.5, cells: wounds::Ail::Arm as u64, ..Default::default() };
         let mut c = Scene { device, events: vec![e], late: Some(3), ..s(name, Some(w), false, vec![]) };
-        c.settings.captions = true;
+        (c.settings.captions, c.settings.high_contrast) = (true, name == "wounds_contrast");
         v.push(c);
     }
 

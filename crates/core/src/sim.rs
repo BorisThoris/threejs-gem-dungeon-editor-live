@@ -611,6 +611,7 @@ impl World {
 
     /// Takes lives, unless something hit you a moment ago.
     /// (fx, fy) is where it came from.
+    #[allow(dead_code)] // Everything here says what it is; this is for what comes next.
     pub(crate) fn hurt(&mut self, by: &'static str, fx: f32, fy: f32) { self.struck(by, fx, fy, crate::wounds::Strike::default()); }
     /// The same, and what it was that hit: past what is held in front, then past the plates, and what is left is a wound.
     pub(crate) fn struck(&mut self, by: &'static str, fx: f32, fy: f32, s: crate::wounds::Strike) {
