@@ -16,7 +16,8 @@ fn turn(from: f32, to: f32) -> f32 { (to - from + TAU / 2.).rem_euclid(TAU) - TA
 pub struct Camera {
     pub eye: V3, pub right: V3, pub up: V3, pub fwd: V3, /// Tangents of half the field of view.
     pub tan: (f32, f32),
-    pub yaw: f32, pub pitch: f32,
+    pub yaw: f32, pub pitch: f32, /// Nothing is drawn beyond this.
+    pub far: f32,
     placed: bool, /// Height of the ground underfoot, smoothed over steps.
     ground: f32, /// How far along a stride, in steps, and how much of the rocking applies.
     pub stride: f32, pub gait: f32,
@@ -113,7 +114,7 @@ impl Camera {
     /// The box a ball covers on the picture as x0, y0, x1, y1 with y up, or None when it is out of sight.
     pub fn cover(&self, p: V3, r: f32) -> Option<[f32; 4]> {
         let l = self.local(p);
-        if l[2] < -r || l[2] > FAR + r { return None; }
+        if l[2] < -r || l[2] > self.far + r { return None; }
         let span = |a: f32, t: f32| {
             let d = a.hypot(l[2]);
             if d <= r * 1.001 { return Some((-1., 1.)); }
@@ -127,7 +128,7 @@ impl Camera {
     }
     pub fn sees(&self, p: V3, r: f32) -> bool {
         let l = self.local(p);
-        l[2] > -r && l[2] < FAR && l[0].abs() < l[2].max(0.) * self.tan.0 + r * (1. + self.tan.0) && l[1].abs() < l[2].max(0.) * self.tan.1 + r * (1. + self.tan.1)
+        l[2] > -r && l[2] < self.far && l[0].abs() < l[2].max(0.) * self.tan.0 + r * (1. + self.tan.0) && l[1].abs() < l[2].max(0.) * self.tan.1 + r * (1. + self.tan.1)
     }
 }
 

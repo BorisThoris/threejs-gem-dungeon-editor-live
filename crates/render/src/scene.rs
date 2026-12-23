@@ -289,6 +289,8 @@ impl Scene {
         self.deep.resize(f.rooms.len(), 9);
         // In a passage the eye belongs to every room whose doorway it can be in.
         let here = f.room_of(ex, ey);
+        // Under a sky one place is open to the next.
+        if f.is_land() { self.unseen.fill(0.); return; }
         if here >= 0 { self.deep[here as usize] = 0; }
         for d in &f.doors {
             // Standing in a doorway, both sides are here; a shut door hides the other side, however near.
