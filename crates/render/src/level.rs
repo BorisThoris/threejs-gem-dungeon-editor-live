@@ -213,10 +213,8 @@ mod tests {
         const { assert!(WATER < STANDS && STANDS & WOODEN == 0 && (STANDS | WOODEN) & 64 == 0); }
         let (mut wood, mut stands) = (0, 0);
         for (seed, depth) in (1..4).flat_map(|s| (1..=gem_core::tuning::FLOORS).map(move |d| (s, d))) {
-            let mut w = gem_core::World::new(seed, gem_core::data::Delver::ALL[0]);
-            if depth > 1 { w.enter(depth); }
             let mut l = Level::default();
-            l.build(&w.floor);
+            l.build(&Floor::generate(seed, depth, Default::default()));
             for s in &l.slabs {
                 let (kind, first) = (s.meta[0] & 15, s.meta[0] & WOODEN != 0);
                 assert!(kind <= WATER && s.meta[0] & 0xc0 == 0 && s.meta[3] == 0, "{:?}", s.meta);
