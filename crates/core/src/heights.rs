@@ -48,9 +48,10 @@ impl Floor {
         self.tall = true;
     }
     /// Whether the ground of a tile is the same all over it.
-    pub(crate) fn lies_level(&self, i: usize) -> bool { self.steps_in(i).is_none() }
-    /// The ground of a tile at a point of it.
+    pub(crate) fn lies_level(&self, i: usize) -> bool { self.steps_in(i).is_none() && !self.slopes(i) }
+    /// The ground of a tile at a point of it: steps, a slope from corner to corner, or level.
     pub(crate) fn ground_in(&self, i: usize, u: f32, v: f32) -> f32 {
+        if self.slopes(i) { return crate::land::rise(self.corners(i as i32 % self.w, i as i32 / self.w), u, v); }
         rises(self.ground[i], self.steps_in(i), u, v)
     }
     /// What bears a body whose feet are at `z`: the highest thing there that it can stand on without climbing.

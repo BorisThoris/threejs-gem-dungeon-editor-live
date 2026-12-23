@@ -205,7 +205,10 @@ impl Floor {
     }
 
     pub fn ceil_at(&self, x: f32, y: f32) -> f32 { self.ceil[self.idx(x, y)] }
-    pub fn ground_at(&self, x: f32, y: f32) -> f32 { let i = self.idx(x, y); if self.treads.is_empty() { self.ground[i] } else { self.ground_in(i, x - x.floor(), y - y.floor()) } }
+    pub fn ground_at(&self, x: f32, y: f32) -> f32 {
+        let i = self.idx(x, y);
+        if self.treads.is_empty() && self.soil.is_empty() { self.ground[i] } else { self.ground_in(i, x - x.floor(), y - y.floor()) }
+    }
 
     /// The best of several layouts, every one of which passes its own audit. See `delve`.
     pub fn generate(seed: u32, depth: u32, opts: Options) -> Floor { crate::delve::floor(seed, depth, opts) }

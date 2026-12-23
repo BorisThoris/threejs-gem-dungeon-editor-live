@@ -29,6 +29,7 @@ pub mod frame;
 pub mod gear;
 pub mod inspect;
 pub mod lab;
+pub mod country;
 pub mod land;
 pub mod learn;
 pub mod life;
