@@ -196,7 +196,7 @@ impl Chaos {
     }
     fn call(&mut self) -> Op {
         let n = |c: &mut Chaos, m| c.r.int(0, m) as usize;
-        match n(self, 7) { 0 | 1 | 2 => Op::Use(if self.r.chance(0.05) { usize::MAX } else { n(self, 7) }), 3 => Op::Equip(n(self, 9)), 4 => Op::Swap(n(self, 7), n(self, 7)), 5 => { let i = n(self, 12); let g = |c: &mut Chaos| { let a = n(c, 12); (a, if c.r.chance(0.7) { a } else { n(c, 12) }) }; Op::Guess(if self.r.chance(0.2) { [(i, i); 3] } else { [g(self), g(self), g(self)] }) } 6 => *self.r.pick(&[Op::Cycle, Op::Crown, Op::Climb]), _ => Op::Use(0) }
+        match n(self, 7) { 0..=2 => Op::Use(if self.r.chance(0.05) { usize::MAX } else { n(self, 7) }), 3 => Op::Equip(n(self, 9)), 4 => Op::Swap(n(self, 7), n(self, 7)), 5 => { let i = n(self, 12); let g = |c: &mut Chaos| { let a = n(c, 12); (a, if c.r.chance(0.7) { a } else { n(c, 12) }) }; Op::Guess(if self.r.chance(0.2) { [(i, i); 3] } else { [g(self), g(self), g(self)] }) } 6 => *self.r.pick(&[Op::Cycle, Op::Crown, Op::Climb]), _ => Op::Use(0) }
     }
     /// None when there is nothing more to do.
     pub fn next(&mut self, w: &World) -> Option<Op> {

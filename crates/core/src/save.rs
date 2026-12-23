@@ -66,7 +66,7 @@ impl World {
         let charge = ids(s, "charge", |n| [Charge::Blessed, Charge::Plain, Charge::Cursed].into_iter().find(|c| *c as usize == n));
         if charge.len() == w.lore.charge.len() { w.lore.charge = charge; }
         w.deeds = ids(s, "deeds", Deed::from_index);
-        (once(&mut p.weapons), once(&mut p.known), once(&mut p.relics), once(&mut w.deeds));
+        once(&mut p.weapons); once(&mut p.known); once(&mut p.relics); once(&mut w.deeds);
         w.stats = Stats { taken: num(s, "taken")?, spent: num(s, "spent")?, lives_lost: num(s, "lost")?, kills: num(s, "kills")?, rooms: num(s, "rooms")?, seconds: num(s, "seconds")?, floor_lamp: false };
         w.sim.books_used = num::<u8>(s, "books")? == 1;
         w.sim.stolen = num::<f32>(s, "stolen").filter(|n| n.is_finite()).unwrap_or(0.).clamp(0., 100.);
