@@ -8,7 +8,9 @@
 //
 // Settled: the two sides changed different words; or both put something in at one place, and each put in whole things of a
 // kind whose order says nothing: definitions, enum variants, fields, elements, match arms, `|` alternatives, comment lines.
-// Both are kept, always the current branch's first, so that lists that go together in several files stay in step.
+// Both are kept, always the current branch's first, so that lists that go together in several files stay in step. (What
+// casts an enum to a number, as the floor fingerprint does, sees new variants in that order.)
+// Refused too, where git sees no conflict: one name both gave to one place of a file, or to one type of a crate.
 // Refused: both changed the same words; one took out what the other changed; both added one name; and wherever the order
 // says something: statements (they draw from one rng), arguments, #[repr] fields, arms with a guard or that catch all,
 // elements that are numbers or call methods. Everything that is not Rust text is left to git.
@@ -344,6 +346,21 @@ export function twice(result, ours, theirs) {
   return out;
 }
 
+/** The methods a file gives to types, as `impl World lands`. */
+function methods(text) {
+  try { return [...doubles(text).keys()].filter((k) => /^(.*\] )?impl /.test(k) && !k.includes(' for ')).map((k) => k.replace(/^.*?(?=impl )/, '').replace(' | ', ' ')); } catch (e) { if (!(e instanceof Unsettled)) throw e; return []; }
+}
+/** Methods both sides gave one type of one crate, in different files, where git can see nothing. `changed` tells of a side
+ *  each file it changed: its crate, and its methods now and before. */
+function acrossFiles(changed, ours) {
+  const added = (side) => {
+    const files = changed(side), old = new Set([...files.values()].flatMap(({ crate, was }) => was.map((n) => `${crate}\0${n}`)));
+    return new Map([...files].flatMap(([f, { crate, now }]) => now.map((n) => `${crate}\0${n}`).filter((k) => !old.has(k)).map((k) => [k, f])));
+  };
+  const a = added(ours), b = added('MERGE_HEAD');
+  return [...b].filter(([k, f]) => a.has(k) && a.get(k) !== f).map(([k, file]) => ({ name: k.split('\0')[1], file, other: a.get(k) }));
+}
+
 // ---- One conflict
 
 /** The space before the first word of theirs, which had `pre`, now that it comes after `last` of ours, where `then` was: on a
@@ -560,6 +577,19 @@ function main(args) {
       const [ours, their] = [was, 'MERGE_HEAD'].map((s) => git('cat-file', 'blob', `${s}:${file}`).raw.toString());
       for (const { name, line } of twice(fs.readFileSync(file, 'utf8'), ours, their)) { left += 1; say('REFUSED', file, line, `both added \`${name}\`, and git saw no conflict in it`); }
     } catch (e) { if (!(e instanceof Unsettled)) throw e; left += 1; say('REFUSED', file, 1, `merged by git, but not to be read: ${e.message}`); }
+  }
+  for (const { name, file, other } of acrossFiles((side) => {
+    const names = new Map();
+    for (const f of git('diff', '--name-only', '-z', '--no-renames', base, side).raw.toString().split('\0')) {
+      const crate = /^(.*?)src\/.*\.rs$/.exec(f)?.[1];
+      if (crate === undefined) continue;
+      const at = (rev) => { const r = git('cat-file', 'blob', `${rev}:${f}`); return r.ok ? methods(r.raw.toString()) : []; };
+      names.set(f, { crate, now: at(side), was: at(base) });
+    }
+    return names;
+  }, was)) {
+    const line = fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').findIndex((l) => new RegExp(`\\bfn ${name.split(' ').at(-1)}\\b`, 'u').test(l)) + 1 : 1;
+    left += 1; say('REFUSED', file, line || 1, `both added \`${name}\`, the other in ${other}`);
   }
   if (left) stop(1, `${left} left to settle by hand, at the lines named. Nothing is committed.`, 'Then: git add those files, and git commit. Undo it all: git merge --abort');
   const done = git('commit', '-q', '-m', message ?? `Merge ${branch}`);

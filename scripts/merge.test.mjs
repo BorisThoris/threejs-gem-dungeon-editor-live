@@ -112,7 +112,7 @@ function repository(t, base, ours, theirs) {
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const git = (...a) => { const r = spawnSync('git', ['-c', 'core.autocrlf=false', ...a], { cwd: dir, encoding: 'utf8' }); assert.ok(r.status === 0, `git ${a.join(' ')}: ${r.stderr}`); return r.stdout.trim(); };
   const put = (files, message) => {
-    for (const [f, s] of Object.entries(files)) if (s === null) fs.rmSync(path.join(dir, f)); else fs.writeFileSync(path.join(dir, f), s);
+    for (const [f, s] of Object.entries(files)) if (s === null) fs.rmSync(path.join(dir, f)); else { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), s); }
     git('add', '-A'); git('commit', '-q', '--allow-empty', '-m', message);
   };
   git('init', '-q', '-b', 'main');
@@ -153,6 +153,15 @@ test('a name both added where git sees no conflict', (t) => {
   assert.equal(out.status, 1);
   assert.match(out.stdout, /REFUSED {2}a\.rs:8 {2}both added `lands`/);
   assert.equal(r.git('rev-parse', 'HEAD'), was);
+});
+
+test('a method both gave one type, in different files', (t) => {
+  const f = (x) => `impl World {\n    fn old() {}\n${x}}\n`, a = 'c/src/a.rs', b = 'c/src/b.rs', lands = '    fn lands() {}\n';
+  const r = repository(t, { [a]: f(''), [b]: f('') }, { [a]: f(lands) }, { [b]: f(lands) }), out = r.merge();
+  assert.equal(out.status, 1);
+  assert.match(out.stdout, /REFUSED {2}c\/src\/b\.rs:3 {2}both added `impl World lands`, the other in c\/src\/a\.rs/);
+  const fine = repository(t, { [a]: f(''), [b]: f('') }, { [a]: f(lands) }, { [b]: f(lands).replace('World', 'Mob') });
+  assert.equal(fine.merge().status, 0);
 });
 
 test('does not begin on a tree that is not clean, or without a branch', (t) => {
