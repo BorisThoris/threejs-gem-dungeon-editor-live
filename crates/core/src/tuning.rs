@@ -453,6 +453,14 @@ pub mod minds {
     pub const WARDEN_FIST: f32 = 1.15;
 }
 
+/// Where a body stops being able to. `crate::why` says them too.
+pub mod able {
+    /// Less of its heart than this and it ends; it sees less than this and is blind; its weapon is less than this and is none.
+    pub const BEATS: f32 = 0.2;
+    pub const BLIND: f32 = 0.33;
+    pub const UNARMED: f32 = 0.2;
+}
+
 /// What a hand can do in the lab. See `crate::tries`.
 pub mod lab {
     /// How far off paint goes into the air; grains in a dab a tile to each side, in the air and on the floor; and the most in one.

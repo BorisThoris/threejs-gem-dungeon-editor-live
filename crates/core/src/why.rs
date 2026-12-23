@@ -3,7 +3,7 @@
 //! the parts of a step. Nothing asks it anything: with it or without it a world does the same, and a run has none.
 
 use crate::state::*;
-use crate::tuning::{ether::ENOUGH, minds::{CRAWLS, FLIES}, wet::PROP_STANDS};
+use crate::tuning::{able::{BEATS, BLIND, UNARMED}, ether::ENOUGH, minds::{CRAWLS, FLIES}, wet::PROP_STANDS};
 use gem_matter::{Can, Meet, Stuff, Zone, bank::MEETINGS};
 use std::collections::VecDeque;
 
@@ -11,6 +11,8 @@ use std::collections::VecDeque;
 const LINES: usize = 60;
 const SAME: f32 = 2.;
 const FOLLOWS: f32 = 0.05;
+/// Legs carry it as fast as they can; from here down that is slow enough to be seen.
+const LIMPS: f32 = 0.95;
 
 #[derive(Clone, Debug)]
 pub struct Line { /// Of the world, when it last happened.
@@ -72,7 +74,7 @@ impl World {
     pub(crate) fn why_ends(&mut self, m: &Mob, by_blow: bool) {
         self.because(|| {
             let heart = m.body.share(Zone::Heart);
-            if by_blow { format!("{:?} ends: no life left in it", m.kind) } else if heart <= 0.2 { format!("{:?} ends: heart {:.0}%, needs 20%", m.kind, heart * 100.) } else { format!("{:?} ends: under {:.0}% of it left", m.kind, ENOUGH * 100.) }
+            if by_blow { format!("{:?} ends: no life left in it", m.kind) } else if heart <= BEATS { format!("{:?} ends: heart {:.0}%, needs {:.0}%", m.kind, heart * 100., BEATS * 100.) } else { format!("{:?} ends: under {:.0}% of it left", m.kind, ENOUGH * 100.) }
         });
     }
 
@@ -90,7 +92,7 @@ impl World {
             let organs = &gem_matter::anatomy(m.figure()).organs;
             for (k, c) in Can::ALL.iter().enumerate() {
                 // Going down past one of these, and no further; coming back up is said by the one that is left.
-                let steps: &[(f32, &str)] = match c { Can::See => &[(0.33, "is blind")], Can::Walk => &[(CRAWLS, "crawls"), (0.95, "limps")], Can::Strike => &[(0.2, "cannot strike")], Can::Fly => &[(FLIES, "cannot fly")], Can::Grip => &[(0.05, "cannot hold a thing")], Can::Claw => &[] };
+                let steps: &[(f32, &str)] = match c { Can::See => &[(BLIND, "is blind")], Can::Walk => &[(CRAWLS, "crawls"), (LIMPS, "limps")], Can::Strike => &[(UNARMED, "cannot strike")], Can::Fly => &[(FLIES, "cannot fly")], Can::Grip => &[(f32::MIN_POSITIVE, "cannot hold a thing")], Can::Claw => &[] };
                 let Some((_, what)) = steps.iter().find(|s| can[k] < s.0) else { if had[k] < steps.last().map_or(0., |s| s.0) { y.say(self.time, format!("{:?} is whole enough again to {}", m.kind, c.name())); } continue };
                 if steps.iter().find(|s| had[k] < s.0).is_some_and(|s| s.1 == *what) { continue; }
                 let worst = organs.iter().filter(|o| o.can == *c).flat_map(|o| o.of.iter().copied()).min_by(|a, b| m.body.share(*a).total_cmp(&m.body.share(*b)));

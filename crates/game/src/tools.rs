@@ -113,9 +113,8 @@ impl Game {
         if std::mem::take(&mut p.prev) { k.asked.push(Tool::Less); }
     }
 
-    /// The lab as it was at first. Under another number, or the renderer would take it for the floor it has already drawn on.
-    /// The bank stays as it has been made.
-    pub(crate) fn again(&mut self) { let seed = self.tools.seed; self.lab(seed ^ 1); }
+    /// The lab as it was at first, in the same room. The bank stays as it has been made.
+    pub(crate) fn again(&mut self) { let seed = self.tools.seed; self.lab(seed); }
     /// The lab, somewhere else.
     pub fn lab_place(&mut self, seed: u32, at: Place) { self.tools.place = at; self.lab(seed); }
     /// The lab as a line of text has it. False when that is none.
@@ -395,6 +394,24 @@ mod tests {
         assert!(ticks(&g) < first);
         for _ in 0..12 { press(&mut g, Tool::Back); }
         assert!(ticks(&g) < 45, "to the first there is");
+    }
+
+    /// Over is the same room again, wherever that is, and one the renderer does not take for the old one.
+    #[test]
+    fn over_is_the_same_room() {
+        for at in Place::ALL {
+            let mut g = game(Store::Nowhere);
+            g.lab_place(5, at);
+            run(&mut g, 0.1);
+            let of = |g: &Game| { let f = &g.world.as_ref().unwrap().floor; (f.tiles.clone(), f.things.len(), f.seed) };
+            let was = of(&g);
+            for _ in 0..2 {
+                let old = of(&g);
+                press(&mut g, Tool::Over);
+                let new = of(&g);
+                assert!((&new.0, new.1) == (&was.0, was.1) && new.2 != old.2, "{at:?}");
+            }
+        }
     }
 
     /// Kept on a shelf, it comes back in another program; and a row that was changed is a lab's row, and no run's.

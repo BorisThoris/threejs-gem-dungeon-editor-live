@@ -290,7 +290,7 @@ impl Mob {
     }
     /// Whether enough is left to go on with.
     pub fn stands_up(&self) -> bool { self.mode == Mode::Rise || self.enough() }
-    pub(crate) fn enough(&self) -> bool { self.body.skin.is_empty() || self.mass() > ENOUGH && self.body.share(Zone::Heart) > 0.2 }
+    pub(crate) fn enough(&self) -> bool { self.body.skin.is_empty() || self.mass() > ENOUGH && self.body.share(Zone::Heart) > crate::tuning::able::BEATS }
     fn windup(&self) -> f32 { if self.kind == MobKind::Warden { self.arms() * crate::tuning::WARDEN_WINDUP } else { self.tell() } }
 
     /// Where every part of it is in the world, `ahead` of a step from its last place to this one. What it was doing before
@@ -322,7 +322,7 @@ impl Mob {
     /// How much of its armour is still on it, 0 to 1; 0 for one that never had any.
     pub fn armour(&self) -> f32 { if self.body.skin.is_empty() { if lean(self.figure()).clad > 0 { 1. } else { 0. } } else { self.body.worn as f32 / self.body.clad.max(1) as f32 } }
     /// Without most of a head there is nothing to see with.
-    pub fn blind(&self) -> bool { self.can(Can::See) < 0.33 }
+    pub fn blind(&self) -> bool { self.can(Can::See) < crate::tuning::able::BLIND }
     /// How fast it still goes, 0.35 to 1: on one leg it limps, and on none it drags itself along.
     pub fn legs(&self) -> f32 { 0.35 + 0.65 * self.can(Can::Walk) }
     /// How much longer a blow takes with what arms it has: 1 to 1.7.
@@ -333,7 +333,7 @@ impl Mob {
         for (i, s) in plan(self.figure()).slots.iter().enumerate() { if zones.contains(&s.zone) && self.body.skin[i].held { self.body.drop(s, i); } }
     }
     /// It has lost what it hits with.
-    pub fn disarmed(&self) -> bool { self.can(Can::Strike) < 0.2 }
+    pub fn disarmed(&self) -> bool { self.can(Can::Strike) < crate::tuning::able::UNARMED }
     pub fn burning(&self) -> bool { self.body.hot > 0 }
     /// How much of it is left. What it has put on since it stood up is not it.
     fn mass(&self) -> f32 { let b = &self.body; if b.skin.is_empty() { 1. } else if self.kind != MobKind::Husk { b.left as f32 / b.skin.len() as f32 } else { (b.left - b.worn) as f32 / (b.skin.len() as u32 - b.clad) as f32 } }

@@ -54,8 +54,8 @@ pub fn grain(lens: Lens, p: &Plan, skin: &[Skin], i: usize) -> [u8; 3] {
         Lens::Owner => if skin.get(i).is_some_and(|k| (k.stuff, k.rgb) != (s.stuff, s.rgb)) { TAKEN } else { OWN },
     }
 }
-/// All of a figure at once.
-pub fn body(lens: Lens, p: &Plan, skin: &[Skin]) -> Vec<[u8; 3]> { if lens == Lens::Hangs { hangs(p, skin) } else { (0..p.slots.len()).map(|i| grain(lens, p, skin, i)).collect() } }
+/// All of a figure at once, for a lens that cannot colour one grain without looking at the rest.
+pub fn whole(lens: Lens, p: &Plan, skin: &[Skin]) -> Option<Vec<[u8; 3]>> { (lens == Lens::Hangs).then(|| hangs(p, skin)) }
 /// How far each grain is from the heart, by way of those that are held: blue is beside it. What there is no way to is plain.
 fn hangs(p: &Plan, skin: &[Skin]) -> Vec<[u8; 3]> {
     let held = |i: usize| skin.get(i).is_none_or(|s| s.held);
@@ -95,6 +95,20 @@ mod tests {
         apart(&STUFFS);
         apart(&ZONES);
         assert_eq!(STUFFS.len(), Stuff::ALL.len());
+    }
+    #[test]
+    fn a_body_is_its_own_until_it_takes_something_in() {
+        let mut w = gem_core::World::lab(5);
+        w.mobs.clear();
+        w.lab_guard(9.5, 5., true);
+        // It has a skin of its own now, and nothing has gone from it.
+        w.mobs[0].strip(&[]);
+        let m = &mut w.mobs[0];
+        let p = plan(m.figure());
+        assert_eq!(m.body.skin.len(), p.slots.len());
+        assert!((0..p.slots.len()).all(|i| grain(Lens::Owner, p, &m.body.skin, i) == OWN));
+        m.body.skin[7].stuff = Stuff::Bile;
+        assert_eq!(grain(Lens::Owner, p, &m.body.skin, 7), TAKEN);
     }
     #[test]
     fn what_was_never_touched_has_colours_too_and_a_hole_reddens_its_edge() {

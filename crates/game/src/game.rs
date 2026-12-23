@@ -73,7 +73,12 @@ impl Game {
         self.tools.seed = seed;
         self.lab_with(w);
     }
-    pub(crate) fn lab_with(&mut self, w: World) { self.lab = true; self.enter(w); }
+    pub(crate) fn lab_with(&mut self, mut w: World) {
+        // The same floor again goes under another number, or the renderer would take it for the one it has already drawn on.
+        if self.world.as_ref().is_some_and(|o| o.floor.seed == w.floor.seed) { w.floor.seed ^= 0x100_0000; }
+        self.lab = true;
+        self.enter(w);
+    }
     /// Shelves for set-ups of the lab: none of them is a run, and no run is touched by them.
     pub(crate) fn keep_scene(&self, slot: usize, text: &str) { self.store.put(&format!("lab{}", slot + 1), text); }
     pub(crate) fn kept_scene(&self, slot: usize) -> String { self.store.get(&format!("lab{}", slot + 1)) }

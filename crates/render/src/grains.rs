@@ -223,9 +223,9 @@ impl Grains {
     fn paint(&mut self, f: Figure, skin: &[Skin], at: u32) {
         self.fig(f);
         let (p, to) = (plan(f), &self.figs[f as usize].as_ref().expect("made above").to);
-        let all = lens::body(self.lens, p, skin);
+        let all = lens::whole(self.lens, p, skin);
         for (j, k) in to.iter().enumerate() {
-            let c = all[j];
+            let c = all.as_ref().map_or_else(|| lens::grain(self.lens, p, skin, j), |a| a[j]);
             let held = skin.get(j).is_none_or(|s| s.held);
             self.skins[(at + k) as usize] = c[0] as u32 | (c[1] as u32) << 8 | (c[2] as u32) << 16 | (held as u32) << 31;
         }
