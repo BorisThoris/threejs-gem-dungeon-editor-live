@@ -11,10 +11,13 @@ fn shown(px: vec2i, p: vec3f, color: vec4f, n: vec3f, away: f32, to_eye: vec3f, 
         let sky = opened(at);
         // By day an eye sees little of a lantern.
         lamp = 1.0 - 0.8 * sky * min(luma(g.fill.rgb) * 1.6, 1.0);
-        faint = mix(faint, g.fill.rgb * (0.62 + 0.38 * n.z), sky);
+        // From above the blue of the sky, from below what the ground throws back.
+        let b = blight_at(at.xy);
+        faint = mix(faint, mix(tint(BOUNCE, b).rgb, tint(SHADE, b).rgb, stepped(0.5 + 0.5 * n.z, 6.0, 0.5)), sky);
         let square = dot(n, g.sun.xyz);
         if (square > 0.0 && g.sunlight.r > 0.004) {
-            faint += g.sunlight.rgb * square * cloud_shade(at) * sunlit(at, g.sun.xyz);
+            let light = mix(g.sunlight.rgb, g.ill[SUN].rgb * g.fair[SUN].a, b);
+            faint += light * square * cloud_shade(at) * sunlit(at, g.sun.xyz);
         }
     }
     return color.rgb * (band(light * lamp, dots) + faint) + color.rgb * glow_of(color.a) * 2.6;
@@ -87,7 +90,7 @@ fn mirrored(p: vec3f, way: vec3f, dots: f32) -> vec3f {
         }
         // Far things go the colour of the air. Under a roof the dark takes them, as below.
         let haze = (1.0 - exp(-away * 0.0065)) * smoothstep(0.1, 0.5, sky);
-        lit = mix(lit, mix(g.horizon.rgb, g.zenith.rgb, 0.15), haze);
+        lit = mix(lit, tint(HAZE, blight_at(p.xy)).rgb, haze);
     }
     // The air itself takes a little of everything with distance.
     let air = select(1.0 - exp(-away * 0.018), 0.0, g.sun.w > 0.5);

@@ -2,22 +2,24 @@
 //! light by. Below ground all of it is nothing, and costs nothing.
 
 use crate::camera::V3;
+use crate::palette;
 
 /// How far there is something to be seen, under a sky and under a roof.
 pub const FAR_ABOVE: f32 = 150.;
 
 /// As `common.wgsl` has it.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 pub struct Day {
     /// Which way the light comes from; and how much of it is the sun's own.
     pub to: V3, pub light: V3, /// What comes from everywhere else over the ground; overhead; and at the horizon.
     pub fill: V3, pub top: V3, pub low: V3,
     /// Which way the sun and the moon are, whichever of them lights.
     pub sun: V3, pub moon: V3, /// 0 to 1: stars to be seen, and how much of the sky is cloud.
-    pub stars: f32, pub cloud: f32,
+    pub stars: f32, pub cloud: f32, /// Everything the land is coloured by.
+    pub tints: palette::Tints,
 }
 
-fn mix(a: V3, b: V3, k: f32) -> V3 { std::array::from_fn(|i| a[i] + (b[i] - a[i]) * k) }
+impl Default for Day { fn default() -> Day { let o = [0.; 3]; Day { to: o, light: o, fill: o, top: o, low: o, sun: o, moon: o, stars: 0., cloud: 0., tints: [[0.; 4]; palette::ROOM] } } }
 fn unit(v: V3) -> V3 { let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt(); v.map(|c| c / l) }
 fn ramp(a: f32, b: f32, v: f32) -> f32 { let k = ((v - a) / (b - a)).clamp(0., 1.); k * k * (3. - 2. * k) }
 
@@ -26,16 +28,15 @@ pub fn day(hour: f32, cloud: f32) -> Day {
     let a = (hour - 6.) / 12. * std::f32::consts::PI;
     let sun = unit([a.cos(), 0.55 + 0.1 * a.sin(), a.sin() * 0.95]);
     let moon = unit([-a.cos(), 0.4, -a.sin() * 0.8 + 0.05]);
-    // By how high the sun is: night, the edge of the day, day.
-    let (up, edge) = (ramp(-0.12, 0.25, sun[2]), ramp(-0.2, 0.02, sun[2]) * (1. - ramp(0.08, 0.45, sun[2])));
-    let top = mix(mix([0.006, 0.01, 0.028], [0.09, 0.25, 0.62], up), [0.16, 0.17, 0.36], edge * 0.6);
-    let low = mix(mix([0.018, 0.026, 0.05], [0.5, 0.66, 0.78], up), [1.0, 0.42, 0.16], edge * 0.75);
-    let grey = 1. - 0.75 * cloud;
-    let warm = mix([1.0, 0.45, 0.18], [1.0, 0.9, 0.72], ramp(0.05, 0.5, sun[2]));
-    let shines = ramp(0.02, 0.2, sun[2]);
-    let (to, light) = if sun[2] > 0.02 { (sun, warm.map(|c| c * 3.4 * shines * grey)) } else { (moon, [0.32, 0.42, 0.66].map(|c| c * 0.42 * ramp(0., 0.3, moon[2]) * (1. - ramp(-0.2, 0.02, sun[2])) * grey)) };
-    let veil = |c: V3| { let g = (c[0] + c[1] + c[2]) / 3.; mix(c, [g * 0.95, g, g * 1.05], 0.7 * cloud) };
-    Day { to, light, fill: mix([0.05, 0.07, 0.13], [0.52, 0.62, 0.78], up).map(|c| c * (1. - 0.25 * cloud)), top: veil(top), low: veil(low), sun, moon, stars: (1. - ramp(-0.2, 0.05, sun[2])) * (1. - cloud), cloud }
+    let tints = palette::at(palette::Place::Fair, hour, cloud);
+    let own = |k: usize| -> V3 { [tints[k][0], tints[k][1], tints[k][2]] };
+    // Whichever is up lights, and neither does when they hand over.
+    let shines = ramp(0.02, 0.16, sun[2]);
+    let (to, light, much) = if sun[2] > 0.02 { (sun, own(palette::SUN), shines) } else { (moon, own(palette::MOONLIGHT), ramp(0., 0.3, moon[2]) * (1. - ramp(-0.2, 0.02, sun[2]))) };
+    let mut day = Day { to, light: light.map(|c| c * much), fill: own(palette::SHADE), top: own(palette::SKY_TOP), low: own(palette::SKY_LOW), sun, moon, stars: (1. - ramp(-0.35, -0.02, sun[2])) * (1. - cloud), cloud, tints };
+    // How much of its light the sun has just now, for a place that has another sun.
+    day.tints[palette::SUN][3] = if sun[2] > 0.02 { shines } else { 0. };
+    day
 }
 
 #[cfg(test)]

@@ -45,6 +45,11 @@ pub fn from(checkout: &Path) -> Result<Vec<String>, String> {
         all.insert(name, &*text.leak());
     }
     if !wrong.is_empty() { return Err(wrong.join("\n")); }
+    let colours = checkout.join("crates/render/src/palette.txt");
+    if let Ok(t) = std::fs::read_to_string(&colours) {
+        if t != crate::palette::BUILT_IN { said.push("palette.txt".into()); }
+        crate::palette::from_text(&t).map_err(|e| format!("{}:{e}", colours.display()))?;
+    }
     let _ = FRESH.set(all);
     Ok(said)
 }

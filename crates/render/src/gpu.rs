@@ -13,7 +13,7 @@ use bytemuck::{Pod, Zeroable};
 use gem_art::{Atlas, Sprite};
 use wgpu::*;
 
-#[derive(Clone, Copy, Pod, Zeroable, Default)]
+#[derive(Clone, Copy, Pod, Zeroable)]
 #[repr(C)]
 pub struct Globals {
     pub eye: [f32; 4], pub right: [f32; 4], pub up: [f32; 4], pub fwd: [f32; 4], pub size: [f32; 4], pub scr: [f32; 4], pub out: [f32; 4],
@@ -22,6 +22,8 @@ pub struct Globals {
     pub air: [f32; 4],
     pub sun: [f32; 4], pub sunlight: [f32; 4], pub fill: [f32; 4], pub zenith: [f32; 4], pub horizon: [f32; 4], pub disc: [f32; 4], pub moon: [f32; 4],
     pub wind: [f32; 4], pub fall: [f32; 4], pub soak: [f32; 4],
+    pub clouds: [f32; 4],
+    pub fair: crate::palette::Tints, pub ill: crate::palette::Tints,
 }
 #[derive(Clone, Copy, Pod, Zeroable)]
 #[repr(C)]

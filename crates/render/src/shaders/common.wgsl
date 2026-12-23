@@ -20,7 +20,8 @@ struct Globals {
     movers: array<vec4f, 8>, // x, y, radius, height of bodies that throw shadows
     wet: vec4f,    // 1 while the inspector's lens is up; seconds since a charge ran through the pools;
                    // 1 when nothing is to stir; 1 when no light is to flicker, and 2 more for high contrast
-    air: vec4f,    // how thickly smoke is to be drawn, 0 when there is none; the time it drifts by; how far the wind has carried the clouds, in tiles
+    air: vec4f,    // how thickly smoke is to be drawn, 0 when there is none; the time it drifts by; how much of the day falls on the player;
+                   // how far the stars have turned
     // The sky, where there is one (sky.rs): all nothing below ground.
     sun: vec4f,      // which way the light comes from; 1 if there is a sky at all
     sunlight: vec4f, // its colour; how much of the sky is cloud
@@ -33,6 +34,10 @@ struct Globals {
     wind: vec4f,     // which way it blows and how fast; how fast; how far its gusts have come
     fall: vec4f,     // rain, snow and mist, 0 to 1 each; how deep snow lies
     soak: vec4f,     // how wet the ground is; lightning; -; how much of the day it is
+    clouds: vec4f,   // how far the wind has carried the clouds, in tiles; -; -
+    // The colours of the land at this hour (palette.txt), where all is well and in the nearest place where it is not: see `tint`.
+    fair: array<vec4f, 48>,
+    ill: array<vec4f, 48>,
 }
 @group(0) @binding(0) var<uniform> g: Globals;
 @group(0) @binding(1) var atlas_color: texture_2d<f32>;
@@ -232,6 +237,103 @@ fn opened(p: vec3f) -> f32 {
     if (here.r < 0.5 && here.b < 0.99 && p.z <= here.b * 8.0 + 0.1) { return much * much * 1.2; }
     return 0.45 + 0.55 * much;
 }
+// --- the colours of the land, by their names in palette.txt
+const SKY_TOP: i32 = 0;
+const SKY_MID: i32 = 1;
+const SKY_LOW: i32 = 2;
+const HAZE: i32 = 3;
+const GLOW: i32 = 4;
+const CLOUD_LIT: i32 = 5;
+const CLOUD_SHADE: i32 = 6;
+const CLOUD_HEAVY: i32 = 7;
+const CLOUD_RIM: i32 = 8;
+const RIDGE_NEAR: i32 = 9;
+const RIDGE_FAR: i32 = 10;
+const RIDGE_SNOW: i32 = 11;
+const SEA_DEEP: i32 = 12;
+const SEA_LIGHT: i32 = 13;
+const SUN: i32 = 14;
+const MOONLIGHT: i32 = 15;
+const SHADE: i32 = 16;
+const BOUNCE: i32 = 17;
+const MEADOW_DARK: i32 = 18;
+const MEADOW_LIGHT: i32 = 19;
+const LUSH_DARK: i32 = 20;
+const LUSH_LIGHT: i32 = 21;
+const DRY_DARK: i32 = 22;
+const DRY_LIGHT: i32 = 23;
+const WOOD_DARK: i32 = 24;
+const WOOD_LIGHT: i32 = 25;
+const LITTER_DARK: i32 = 26;
+const LITTER_LIGHT: i32 = 27;
+const SAND_DARK: i32 = 28;
+const SAND_LIGHT: i32 = 29;
+const ROCK_DARK: i32 = 30;
+const ROCK_LIGHT: i32 = 31;
+const MARSH_DARK: i32 = 32;
+const MARSH_LIGHT: i32 = 33;
+const PATH_DARK: i32 = 34;
+const PATH_LIGHT: i32 = 35;
+const WATER: i32 = 36;
+const OAK_DARK: i32 = 37;
+const OAK_LIGHT: i32 = 38;
+const PINE_DARK: i32 = 39;
+const PINE_LIGHT: i32 = 40;
+const BIRCH_DARK: i32 = 41;
+const BIRCH_LIGHT: i32 = 42;
+/// A colour at this hour, so much of it as in the place where something is wrong.
+fn tint(name: i32, blight: f32) -> vec4f { return mix(g.fair[name], g.ill[name], blight); }
+/// How wrong things are, 0 to 1: at a point of the land, and in the sky that way out from the eye.
+fn blight_at(p: vec2f) -> f32 { return 0.0; }
+fn blight_toward(way: vec3f) -> f32 { return 0.0; }
+/// What a meadow is coloured like at a point, for the ground and for the blades on it: lush in the hollows, yellower where it is
+/// dry. `fine` is a throw for the pixel or the blade, `k` from its dark tone to its light one.
+fn meadow(at: vec2f, fine: f32, k: f32, b: f32) -> vec3f {
+    let broad = noise(at * 0.17 + 5.0) + 0.35 * (noise(at * 0.05 + 31.0) - 0.5);
+    let dry = floor(clamp((broad - 0.52) * 2.8 + (fine - 0.5) * 0.5, 0.0, 1.0) * 4.0 + 0.2) / 4.0;
+    let lush = floor(clamp((0.46 - broad) * 3.2 + (fine - 0.5) * 0.5, 0.0, 1.0) * 4.0 + 0.2) / 4.0;
+    let dark = mix(mix(tint(MEADOW_DARK, b), tint(LUSH_DARK, b), lush), tint(DRY_DARK, b), dry);
+    let light = mix(mix(tint(MEADOW_LIGHT, b), tint(LUSH_LIGHT, b), lush), tint(DRY_LIGHT, b), dry);
+    return mix(dark, light, k).rgb;
+}
+/// In so many steps, with the dither only close to where one ends and the next begins: flat tones, and a woven edge.
+fn stepped(v: f32, steps: f32, dots: f32) -> f32 {
+    let x = v * steps;
+    return (floor(x) + select(0.0, 1.0, clamp((fract(x) - 0.5) * 1.8 + 0.5, 0.0, 1.0) > dots)) / steps;
+}
+
+/// The stars, on a sphere of their own that goes round once a day about a point over the mountains in the north. Between them a
+/// band of milk, broken by dark lanes.
+fn stars(way: vec3f, dots: f32) -> vec3f {
+    let pole = vec3f(0.0, -0.743, 0.669); let side = vec3f(0.0, 0.669, 0.743);
+    let high = dot(way, pole);
+    let round = atan2(dot(way, side), way.x) + g.air.w;
+    let ring = sqrt(max(1.0 - high * high, 0.0));
+    let on = vec3f(ring * cos(round), ring * sin(round), high);
+    // Rings of cells about the pole, each with as many as fit it: none is stretched.
+    let row = floor(asin(clamp(high, -1.0, 1.0)) * 90.0);
+    let many = max(floor(cos((row + 0.5) / 90.0) * 565.0), 1.0);
+    let along = fract(round / TAU) * many;
+    let cell = vec2f(floor(along), row);
+    let one = hash(cell + 3.0);
+    let off = fract(vec2f(along, asin(clamp(high, -1.0, 1.0)) * 90.0)) - 0.3 - 0.4 * vec2f(hash(cell + 11.0), hash(cell + 23.0));
+    let across = dot(on, vec3f(0.42, 0.56, 0.714));
+    let milk = clamp(1.0 - abs(across + 0.12 * (noise(on.xy * 5.0 + 9.0) - 0.5)) * 4.6, 0.0, 1.0);
+    let lane = smoothstep(0.42, 0.62, noise(on.xy * 7.0 + on.z * 5.0) * 0.6 + noise(on.yz * 17.0 + 40.0) * 0.4);
+    let glow = stepped(milk * milk * (0.35 + 0.65 * lane), 5.0, dots);
+    var c = mix(vec3f(0.07, 0.10, 0.30), vec3f(0.34, 0.26, 0.42), glow) * glow * 0.75;
+    let least = 0.968 - 0.06 * milk * lane;
+    if (one > least) {
+        let bright = (one - least) / (1.0 - least);
+        let size = select(0.24, 0.42, bright > 0.86);
+        if (max(abs(off.x), abs(off.y)) < size) {
+            let hue = hash(cell + 5.0);
+            let ink = select(select(vec3f(0.62, 0.78, 1.0), vec3f(1.0, 0.95, 0.85), hue > 0.5), vec3f(1.0, 0.68, 0.45), hue > 0.86);
+            c += ink * (0.16 + 1.1 * bright * bright * bright);
+        }
+    }
+    return c;
+}
 // --- clouds: grains of water a few tiles across, in a grid that goes with the wind (clouds.rs, here and in the rules)
 const PUFF: f32 = 3.0;
 const LOFT: f32 = 44.0;
@@ -242,19 +344,18 @@ fn grains_at(c: vec3i) -> u32 {
     let t = vec4u(textureLoad(ground, vec2i((c.x & 127) * 2 + (c.z >> 3u), CLOUDS + (c.y & 127)), 0) * 255.0 + 0.5);
     return t.x | (t.y << 8u) | (t.z << 16u) | (t.w << 24u);
 }
-/// What a cloud looks like, from the dark of a heavy underside, 0, to full sun, 1.
-fn cloud_tint(v: f32) -> vec3f {
-    let day = clamp(luma(g.fill.rgb) * 1.7, 0.05, 1.0);
-    let sun = mix(vec3f(1.0, 0.98, 0.94), g.sunlight.rgb / max(luma(g.sunlight.rgb), 0.01), 0.35) * 1.12;
-    return mix(mix(vec3f(0.25, 0.32, 0.54), vec3f(0.42, 0.52, 0.78), min(v * 3.6, 1.0)), sun, clamp((v - 0.28) / 0.55, 0.0, 1.0)) * day;
+/// What a cloud looks like, from the dark of a heavy underside, 0, to full sun, 1; `rim` for a thin edge before the sun.
+fn cloud_tint(v: f32, rim: f32, blight: f32) -> vec3f {
+    let dark = mix(tint(CLOUD_HEAVY, blight).rgb, tint(CLOUD_SHADE, blight).rgb, min(v * 3.6, 1.0));
+    return mix(mix(dark, tint(CLOUD_LIT, blight).rgb, clamp((v - 0.28) / 0.55, 0.0, 1.0)), tint(CLOUD_RIM, blight).rgb, rim);
 }
 /// The clouds in a direction, before what is behind them.
-fn clouded(way: vec3f, under: vec3f, dots: f32) -> vec3f {
+fn clouded(way: vec3f, under: vec3f, blight: f32, dots: f32) -> vec3f {
     if (way.z < 0.03) { return under; }
     let near = (LOFT - g.eye.z) / way.z;
     let most = min(near + PUFF * f32(LAYERS) / way.z, 400.0);
     if (near > most) { return under; }
-    let from_ = vec3f(g.eye.xy + way.xy * near - g.air.zw, 0.0) / PUFF;
+    let from_ = vec3f(g.eye.xy + way.xy * near - g.clouds.xy, 0.0) / PUFF;
     var cell = vec3i(vec2i(floor(from_.xy)), 0);
     let st = select(vec3i(-1), vec3i(1), way > vec3f(0.0));
     let inv = 1.0 / max(abs(way), vec3f(1e-4));
@@ -273,7 +374,7 @@ fn clouded(way: vec3f, under: vec3f, dots: f32) -> vec3f {
                 let u = clamp(f32(tone - 1u) / 14.0 + 0.2 * dot(n, g.sun.xyz) - 0.06, 0.0, 1.0) * 6.0;
                 let mixed = clamp((fract(u) - 0.5) * 2.6 + 0.5, 0.0, 1.0) > bayer3(vec3i(floor(at * 4.0 + n * 0.02)));
                 let far = near + t * PUFF;
-                return mix(under, cloud_tint((floor(u) + select(0.0, 1.0, mixed)) / 6.0), floor((1.0 - smoothstep(150.0, 400.0, far)) * 8.0 + dots) / 8.0);
+                return mix(under, cloud_tint((floor(u) + select(0.0, 1.0, mixed)) / 6.0, 0.0, blight), floor((1.0 - smoothstep(150.0, 400.0, far)) * 8.0 + dots) / 8.0);
             }
         }
         if (next.x < next.y && next.x < next.z) { t = next.x; next.x += inv.x; cell.x += st.x; }
@@ -288,27 +389,31 @@ fn cloud_shade(p: vec3f) -> f32 {
     let to = g.sun.xyz / max(g.sun.z, 0.2);
     // The rim of a shadow is mixed, as the steps of light are.
     let rim = (bayer(vec2i(floor(p.xy * 8.0))) - 0.5) * PUFF * 0.8;
-    let at = (p.xy + to.xy * (LOFT + PUFF - p.z) + rim - g.air.zw) / PUFF;
+    let at = (p.xy + to.xy * (LOFT + PUFF - p.z) + rim - g.clouds.xy) / PUFF;
     return select(1.0, 0.42, grains_at(vec3i(vec2i(floor(at)), 0)) != 0u);
 }
 /// The sky in a direction, and what is so far off that it is only a shape against it.
 fn heavens(way: vec3f, dots: f32) -> vec3f {
+    let b = blight_toward(way);
     let up = max(way.z, 0.0);
-    var c = mix(g.horizon.rgb, g.zenith.rgb, floor(pow(up, 0.55) * 14.0 + dots) / 14.0);
+    let to = way.xy / max(length(way.xy), 0.001);
+    let sunward = max(dot(to, g.disc.xy / max(length(g.disc.xy), 0.001)), 0.0);
+    // Pale where it meets the land and deep overhead.
+    let low = tint(SKY_LOW, b).rgb; let mid = tint(SKY_MID, b).rgb; let top = tint(SKY_TOP, b).rgb;
+    let h = stepped(clamp(sqrt(up) * 1.12 - 0.04, 0.0, 1.0), 13.0, dots);
+    var c = mix(mix(low, mid, clamp(h * 2.3, 0.0, 1.0)), top, clamp(h * 1.75 - 0.72, 0.0, 1.0));
     let s = dot(way, g.disc.xyz); let m = dot(way, g.moon.xyz);
-    let day = luma(g.sunlight.rgb);
-    if (g.fill.w > 0.01 && way.z > 0.0) {
-        let q = floor(vec2f(atan2(way.y, way.x) * 90.0, way.z * 130.0));
-        let h = hash(q);
-        if (h > 0.988) { c += vec3f(0.55, 0.62, 0.8) * g.fill.w * (h - 0.985) * 60.0 * smoothstep(0.02, 0.25, way.z); }
-    }
-    c += g.horizon.rgb * vec3f(1.0, 0.75, 0.5) * floor(pow(max(s, 0.0), 24.0) * 5.0 + dots) / 5.0 * 0.35 * step(-0.12, g.disc.z);
+    if (g.fill.w > 0.01 && way.z > 0.0) { c += stars(way, dots) * g.fill.w * smoothstep(0.02, 0.2, way.z); }
+    // Round the sun, and along the edge of the world on its side of it.
+    let glow = tint(GLOW, b);
+    let halo = max(pow(max(s, 0.0), 18.0), pow(sunward, 4.0) * exp(-up * 7.0) * 0.8) * clamp(glow.a, 0.0, 1.0);
+    c = mix(c, glow.rgb, stepped(halo, 7.0, dots) * 0.85);
     if (s > 0.9988) { c = vec3f(5.0, 4.2, 2.9); }
-    if (m > 0.9990) { let k = noise(way.xy * 90.0 + 4.0); c = vec3f(0.78, 0.84, 0.95) * (0.75 + 0.5 * step(0.45, k)) * (0.35 + 0.65 * step(0.1, g.fill.w)); }
-    c = clouded(way, c, dots);
-    // Mountains to the north and the west; to the south and the east a few islands.
+    if (m > 0.9990) { let k = noise(way.xy * 90.0 + 4.0); c = mix(c, vec3f(0.86, 0.93, 1.05) * (0.8 + 0.5 * step(0.45, k)), 0.3 + 0.7 * step(0.1, g.fill.w)); }
+    c = clouded(way, c, b, dots);
+    // Mountains to the north and the west; to the south and the east a few islands. The further off, the more of the air.
     let round = atan2(way.y, way.x);
-    let land = clamp(0.5 - 0.75 * (way.x * 0.6 + way.y) / max(length(way.xy), 0.01), 0.0, 1.0);
+    let land = clamp(0.5 - 0.75 * dot(to, vec2f(0.6, 1.0)), 0.0, 1.0);
     let flat_ = way.z / max(length(way.xy), 0.01);
     for (var k = 0; k < 2; k++) {
         let f = f32(k);
@@ -318,9 +423,13 @@ fn heavens(way: vec3f, dots: f32) -> vec3f {
             // Snow lies from a line that wanders, further down in the gullies, and thins out towards it.
             let gully = noise(vec2f(r * 6.0 + flat_ * 9.0, f + 21.0));
             let line = 0.15 + 0.1 * noise(vec2f(r * 1.3, f + 15.0)) + 0.1 * gully;
-            let snow = floor(clamp((flat_ - line) * 14.0, 0.0, 1.0) * 3.0 + dots) / 3.0 * (0.55 + 0.35 * gully);
-            let rock = mix(g.fill.rgb * vec3f(0.2, 0.25, 0.32) + g.sunlight.rgb * 0.035, g.fill.rgb * 0.8 + g.sunlight.rgb * 0.16, snow);
-            c = mix(rock, g.horizon.rgb, 0.5 - 0.22 * f + 0.3 * clamp(1.0 - flat_ * 6.0, 0.0, 1.0));
+            let snow = stepped(clamp((flat_ - line) * 14.0, 0.0, 1.0), 3.0, dots);
+            // A side to the sun and a side away from it, by the way the slope runs.
+            let side = noise(vec2f(r * 3.1 + flat_ * 4.0, f + 40.0)) - noise(vec2f(r * 3.1 + 0.35 + flat_ * 4.0, f + 40.0));
+            let faces = step(0.0, side * select(-1.0, 1.0, to.x * g.sun.y - to.y * g.sun.x > 0.0) + 0.03);
+            let near = tint(RIDGE_NEAR, b).rgb; let far = tint(RIDGE_FAR, b).rgb;
+            let rock = mix(near, far, 0.65 * (1.0 - f) + 0.22 * faces + stepped(clamp(0.5 - flat_ * 3.0, 0.0, 0.5), 8.0, dots) * 0.6);
+            c = mix(rock, mix(far, tint(RIDGE_SNOW, b).rgb, 0.55 + 0.45 * faces), snow * (0.75 + 0.25 * f));
         }
     }
     return c;
@@ -328,14 +437,15 @@ fn heavens(way: vec3f, dots: f32) -> vec3f {
 /// All that is not land: the sky, and the sea out to where they meet.
 fn beyond(eye: vec3f, way: vec3f, dots: f32) -> vec3f {
     if (way.z >= -0.0015) { return heavens(way, dots); }
+    let b = blight_toward(way);
     let far = (eye.z - g.zenith.w) / -way.z;
     let p = eye.xy + way.xy * far;
     let small = 1.0 / (1.0 + far * 0.03);
     let wave = noise(p * vec2f(0.5, 1.1) * small + g.eye.w * vec2f(0.2, 0.35)) + 0.5 * noise(p * vec2f(1.7, 3.1) * small - g.eye.w * vec2f(0.3, 0.2));
     let slant = 1.0 - clamp(-way.z, 0.0, 1.0);
-    var c = mix(g.fill.rgb * vec3f(0.03, 0.12, 0.17), mix(g.horizon.rgb, g.zenith.rgb, 0.45), slant * slant * slant * 0.75);
-    c *= 0.8 + 0.12 * floor(wave * 4.0 + dots);
+    let light = clamp(slant * slant * slant * 0.45 + (stepped(clamp(wave * 0.66, 0.0, 1.0), 4.0, dots) - 0.4) * 0.6, 0.0, 1.0);
+    var c = mix(tint(SEA_DEEP, b).rgb, tint(SEA_LIGHT, b).rgb, light);
     let glint = max(dot(reflect(way, normalize(vec3f((wave - 0.75) * 0.3, (wave - 0.6) * 0.2, 1.0))), g.sun.xyz), 0.0);
     c += g.sunlight.rgb * step(0.975, glint) * 0.55;
-    return mix(c, g.horizon.rgb, 1.0 - exp(-far * 0.004));
+    return mix(c, tint(SKY_LOW, b).rgb, (1.0 - exp(-far * 0.004)) * 0.7);
 }
