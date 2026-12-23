@@ -235,6 +235,8 @@ fn nothing_climbs_onto_the_dead() {
     let mut w = cut(0.5, 5.);
     for _ in 0..60 * 20 { w.player.lives = 9; still(&mut w, 1. / 60.); if saw(&w, Ev::Knit) { break; } }
     assert!(saw(&w, Ev::Knit));
+    // It may have just struck, and nobody shoots while they reel from that.
+    for _ in 0..60 { w.mobs[0].set(Mode::Stagger); still(&mut w, 1. / 60.); }
     let a = (w.mobs[0].y - w.player.y).atan2(w.mobs[0].x - w.player.x);
     (w.player.face, w.mobs[0].hp, w.mobs[0].max_hp, w.player.charges) = (a, 1, 1, 3);
     shoot(&mut w);
