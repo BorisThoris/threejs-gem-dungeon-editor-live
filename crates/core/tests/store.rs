@@ -9,7 +9,8 @@ use gem_matter::Stuff;
 fn seed(n: u32) -> u32 { n.wrapping_mul(0x9e37_79b1) }
 fn saw(w: &World, e: Ev) -> bool { w.events.iter().any(|x| x.kind == e) }
 fn wait(w: &mut World, s: f32) { for _ in 0..(s * 60.) as u32 { (w.player.lives, w.player.safe_until) = (9, f32::MAX); w.step(&Input { aim: Some(0.), ..Default::default() }); } w.audit().unwrap(); }
-fn gate(w: &World) -> usize { w.floor.things.iter().position(|t| t.kind == ThingKind::Sluice).expect("a gate") }
+/// The one in a room somebody has seen, if there are more.
+fn gate(w: &World) -> usize { let seen = |t: &Thing| w.floor.rooms[t.room].visited; w.floor.things.iter().filter(|t| t.kind == ThingKind::Sluice).max_by_key(|t| (seen(t), std::cmp::Reverse(t.id))).expect("a gate").id }
 fn quiet(what: Made) -> (World, usize) { let mut w = World::lab_room(5, what); w.mobs.clear(); let g = gate(&w); (w, g) }
 /// In front of the wheel, looking at it.
 fn at_wheel(w: &mut World, g: usize) { let t = w.floor.things[g].clone(); let o = t.out(); (w.player.x, w.player.y, w.player.face) = (t.x + o.0 * 0.8, t.y + o.1 * 0.8, (-o.1).atan2(-o.0)); (w.player.px, w.player.py) = (w.player.x, w.player.y); }
@@ -117,7 +118,7 @@ fn slag_goes_hard_where_it_is_met_and_bears_a_foot() {
 /// through nothing that sears, within a minute; no lock has been passed; and no gem has come or gone.
 #[test]
 fn the_way_on_is_never_shut_and_no_lock_is_passed() {
-    let (mut floors, mut longest, mut spilt) = (0, 0f32, 0f32);
+    let (mut floors, mut gates, mut longest, mut spilt) = (0, 0, 0f32, 0f32);
     for n in 0..160 { for depth in 1..=tuning::FLOORS {
         let f = Floor::generate(seed(n), depth, Options::default());
         let Some(m) = f.made.iter().find(|m| m.what.sinks()).cloned() else { continue };
@@ -129,9 +130,8 @@ fn the_way_on_is_never_shut_and_no_lock_is_passed() {
         let solid: Vec<bool> = w.floor.flags.iter().map(|f| f & SOLID != 0).collect();
         let gems = w.floor.things.iter().filter(|t| t.kind == ThingKind::Gem && !t.gone).count();
         let doors: Vec<(bool, bool)> = w.floor.doors.iter().map(|d| (d.locked, d.kind != DoorKind::Door && d.open > 0.)).collect();
-        w.floor.rooms[m.room].visited = true;
-        let g = gate(&w);
-        w.lab_open(g);
+        // Every one there is, with somebody to see it, and all at once.
+        for g in w.floor.things.iter().filter(|t| t.kind == ThingKind::Sluice).map(|t| t.id).collect::<Vec<_>>() { let r = w.floor.things[g].room; w.floor.rooms[r].visited = true; w.lab_open(g); gates += 1; }
         let mut shut_for = 0.;
         for s in 0..60 {
             wait(&mut w, 1.);
@@ -155,6 +155,38 @@ fn the_way_on_is_never_shut_and_no_lock_is_passed() {
         assert_eq!(gems, w.floor.things.iter().filter(|t| t.kind == ThingKind::Gem && !t.gone).count(), "{at}");
         balanced(&w);
     } }
-    println!("{floors} floors; the stair was behind something hot for {longest} s at the most");
+    println!("{floors} floors, {gates} gates; the stair was behind something hot for {longest} s at the most");
     assert!(floors > 20 && spilt < 1., "{floors} floors, {spilt} lost");
+}
+
+/// There is lower ground in the room than the gate's, and what is behind it goes there: most of the water, and as much of the
+/// slag as is not cold on the way.
+#[test]
+fn what_is_let_out_finds_the_low_ground() {
+    for what in [Made::Sluice, Made::Slagvault] {
+        let mut shares = vec![];
+        for n in 0..24 {
+            let mut w = World::lab_room(n * 100 + 5, what);
+            w.mobs.clear();
+            let g = gate(&w);
+            let (t, s) = (w.floor.things[g].clone(), w.stores.iter().find(|s| s.gate == g).unwrap().stuff);
+            let sill = { let o = t.out(); w.floor.ground_at(t.x + o.0 * 0.5, t.y + o.1 * 0.5) };
+            let deepest = (0..w.floor.tiles.len()).filter(|&i| w.floor.room_at[i] == t.room as i16 && w.floor.tiles[i] == Tile::Floor).map(|i| w.floor.ground[i]).fold(9., f32::min);
+            w.lab_open(g);
+            let had = w.pools.all_of(s);
+            // Slag is cold soon after.
+            wait(&mut w, 10.);
+            let (mut low, mut all) = (0., 0.);
+            for c in w.pools.cells.iter().filter(|c| c.stuff == s) { let p = w.pools.spot(c.at); all += c.deep; if w.floor.ground_at(p.0, p.1) < sill - 0.01 { low += c.deep; } }
+            // What has gone into standing water has gone as low as there is.
+            let sunk = w.pools.gone(s, Why::Sunk);
+            let set = w.pools.gone(s, Why::Set);
+            assert!(all + sunk + set > had + 40., "{all}, {sunk} and {set} of it, {had} before; seed {n}");
+            shares.push(((low + sunk) / (all + sunk), all, sill - deepest));
+        }
+        println!("{what:?} {shares:.2?}");
+        assert!(shares.iter().all(|s| s.2 > 0.2), "{what:?}: {shares:.2?}");
+        let most = if what == Made::Sluice { 0.5 } else { 0.25 };
+        assert!(shares.iter().filter(|s| s.0 > most).count() * 10 >= shares.len() * 8, "{what:?}: {shares:.2?}");
+    }
 }

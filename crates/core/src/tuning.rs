@@ -472,9 +472,9 @@ pub mod flow {
 }
 /// What is held back behind a gate.
 pub mod store {
-    /// In full cells: of water, and of slag. How many come in a second; slag half that.
+    /// In full cells: of water, and of slag, which cools nearly as fast as it comes. How many come in a second.
     pub const HOLDS: f32 = 210.;
-    pub const HOLDS_SLAG: f32 = 90.;
+    pub const HOLDS_SLAG: f32 = 180.;
     pub const RUNS: f32 = 14.;
     /// Steps from one gush to the next.
     pub const LETS: u32 = 4;

@@ -54,7 +54,7 @@ impl World {
                 continue;
             };
             if self.time < from || beat % LETS != 0 { continue; }
-            let much = (RUNS * LETS as f32 * DT * if sears(s.stuff) { 0.5 } else { 1. }).min(s.left);
+            let much = (RUNS * LETS as f32 * DT).min(s.left);
             // What there is no room for stays where it is until there is.
             let left = self.flow_lay(s.stuff, x, y, much, f32::MAX);
             self.pools.run.came(s.stuff, much - left);
