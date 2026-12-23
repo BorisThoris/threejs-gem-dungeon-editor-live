@@ -50,3 +50,17 @@ fn what_flies_stays_over_the_floor() {
     for _ in 0..30 { w.lab_beast(map::MobKind::Harrier, at.0, at.1); }
     for _ in 0..400 { w.step(&Input::default()); check::step(&w).unwrap(); }
 }
+
+/// A stick or a mouse that says nothing sensible moves nobody and turns nobody.
+#[test]
+fn numbers_no_hand_makes_do_nothing() {
+    for n in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, f32::MAX] {
+        for k in 0..4 {
+            let mut w = World::new(5, data::Delver::ALL[0]);
+            let mut i = Input { attack: true, use_: true, ..Input::default() };
+            match k { 0 => i.mx = n, 1 => i.my = n, 2 => i.pitch = n, _ => i.aim = Some(n) }
+            for _ in 0..90 { w.step(&i); }
+            check::all(&w).unwrap_or_else(|e| panic!("{n} in {k}: {e}"));
+        }
+    }
+}

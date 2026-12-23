@@ -280,6 +280,7 @@ impl World {
 
     // ------------------------------------------------------------ the step
     pub fn step(&mut self, input: &Input) {
+        let input = &input.sane();
         let _rows = gem_matter::trial::read(self.sim.trial);
         self.why_begin();
         self.phase_t += DT;
