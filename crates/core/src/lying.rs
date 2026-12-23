@@ -157,6 +157,16 @@ impl World {
         let of = Body::of(f, true, 0).mostly(f);
         self.events.push(Event { kind: Ev::PieceDown, x: t.x, y: t.y, h: 0.1, n: of as usize as f32 + (speed * 0.1).min(0.99), cells: mass as u64, mob: None });
     }
+    /// It comes flying to the player's feet, as fast as gets it there while it is up.
+    pub(crate) fn goods_drawn(&mut self, i: usize, lifts: f32) {
+        let t = &self.floor.things[i];
+        let (dx, dy) = (self.player.x - t.x, self.player.y - t.y);
+        let d = dx.hypot(dy).max(0.1);
+        let v = (d - ARRIVES).max(0.) / (2. * lifts / crate::shards::G);
+        let (v, spin) = (V(dx / d * v, dy / d * v, lifts), V(-dy / d, dx / d, 0.) * DRAWN_SPINS);
+        if !self.goods_go(i, v, spin) { return; }
+        if let Some(l) = self.lost.iter_mut().find(|l| l.goods() == Some(i)) { (l.v, l.spin) = (v, spin); }
+    }
     /// A blast at that place throws all that lies within `r` and is not behind something.
     pub(crate) fn goods_blown(&mut self, x: f32, y: f32, r: f32) {
         for (i, d) in self.goods_near(x, y, r) {

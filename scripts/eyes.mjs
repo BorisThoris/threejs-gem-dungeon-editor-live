@@ -121,6 +121,8 @@ export function read(text) {
 }
 export const write = (list) => list.map((s) => `== ${s.name} ${s.kind} ${s.words}\n${s.script}`).join('');
 
+/** Not all have limbs to lose, so there is a cut too, seen at the moment it lands. On a sentry it does not show: that is stone. */
+const HURT = 'strip ArmL,LegR; page Harm what cut; page Harm how_hard 1; do; panel off; wait 0.1';
 /** A scene for each creature, stuff and room that `capture names` tells of. For three seconds a new floor is still being poured. */
 export function each(names, size = '640x360') {
   return names.split('\n').filter(Boolean).map((l) => l.split(' ')).map(([kind, name, tall, wide]) => {
@@ -129,7 +131,7 @@ export function each(names, size = '640x360') {
     if (kind === 'stuff') return { name: id, kind: 'lab', words, script: `clear; wait 3; at 9.5 8.2; to 9.5 5; pitch -0.6; page Paint stuff ${tall}; do; panel off; wait 0.5; shot ${id}\n` };
     // From as far off as shows all of it, looking at its middle from the height of the eyes.
     const far = Math.min(4.2, Math.max(1, Number(tall) * 1.25, Number(wide) * 1.1)), up = Math.atan2(Number(tall) / 2 - 1.35, far);
-    return { name: id, kind: 'lab', words, script: `clear; wait 3; at 9.5 ${(5 + far).toFixed(2)}; to 9.5 5; pitch ${up.toFixed(2)}; beast ${name} 9.5 5; stop; wait 0.1; shot ${id}; strip ArmL,LegR; wait 0.1; shot ${id}-hurt\n` };
+    return { name: id, kind: 'lab', words, script: `clear; wait 3; at 9.5 ${(5 + far).toFixed(2)}; to 9.5 5; pitch ${up.toFixed(2)}; beast ${name} 9.5 5; stop; wait 0.1; shot ${id}; ${HURT}; shot ${id}-hurt\n` };
   });
 }
 
@@ -145,7 +147,7 @@ function photograph(exe, scenes, dir) {
     const failed = [...r.stdout.matchAll(/^NOT DONE (\S+)/gm)].map((m) => m[1]);
     say(`${last} (${seconds(t)} with the wait for the card)`);
     if (failed.length) say(`could not be done: ${failed.join(', ')}\n${r.stderr.split('\n').filter((l) => l && !/dzn|Escape/.test(l)).slice(0, 12).join('\n')}`);
-    return;
+    return failed;
   }
   if (!r.stdout.includes('capture shot|film|bench')) throw new Error(`the pictures stopped short\n${r.stdout}\n${r.stderr}`);
   // A program from before there were sets of scenes: one start for each.
@@ -157,6 +159,7 @@ function photograph(exe, scenes, dir) {
     if (one.status !== 0) failed.push(s.name);
   }
   say(`${scenes.length} scenes in ${seconds(t)}${failed.length ? `; could not be done: ${failed.join(', ')}` : ''}`);
+  return failed;
 }
 
 function mine() {
@@ -191,8 +194,10 @@ async function diff() {
   const exe = mine(), scenes = chosen(exe), was = programOf(base), out = folder('diff');
   tidy(base);
   const kept = path.join(KEEP, base, createHash('sha256').update(write(scenes)).digest('hex').slice(0, 16));
-  if (fs.existsSync(path.join(kept, 'whole'))) say('the pictures of before are there already');
-  else alone(`${base}-pictures`, () => { if (fs.existsSync(path.join(kept, 'whole'))) return; photograph(was, scenes, kept); fs.writeFileSync(path.join(kept, 'whole'), ''); });
+  if (fs.existsSync(path.join(kept, 'whole'))) {
+    const not = fs.readFileSync(path.join(kept, 'whole'), 'utf8');
+    say(`the pictures of before are there already${not && `, without ${not}, which could not be done then (to try again, delete ${kept})`}`);
+  } else alone(`${base}-pictures`, () => { if (fs.existsSync(path.join(kept, 'whole'))) return; fs.writeFileSync(path.join(kept, 'whole'), photograph(was, scenes, kept).join(', ')); });
   photograph(exe, scenes, path.join(out, 'after'));
   return told(kept, path.join(out, 'after'), path.join(out, 'compared'));
 }

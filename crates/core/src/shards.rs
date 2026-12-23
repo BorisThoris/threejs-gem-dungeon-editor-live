@@ -45,7 +45,7 @@ fn part(v: V, k: usize) -> f32 { [v.0, v.1, v.2][k] }
 pub(crate) struct Block { id: u32, at: V, turn: R, cuts: Slices, reach: f32, v: V, g: f32, kin: u32 }
 struct Touch { r: V, n: V, deep: f32, jn: f32, back: f32, v: V, who: u32 }
 
-const G: f32 = 14.;
+pub(crate) const G: f32 = 14.;
 /// A grain of something made of bigger ones weighs so much more.
 fn big(p: &Plan) -> f32 { (p.grain / GRAIN).max(1.).powi(3) }
 /// A turn about an axis, `s` seconds of `spin`.
@@ -298,7 +298,7 @@ impl World {
         let p = plan(f);
         if of.len() < LEAST { self.crumbs(b, p, parts, of, v, 1.); return None; }
         let mut body = Body::of(f, false, 0);
-        for &i in of { let s = b.drop(&p.slots[i], i); body.put(p, i, s); }
+        for &i in of { let s = b.drop(&p.slots[i], i); body.put(p, i, s); body.inherits(b, i); }
         let (mut s, mid) = Shard::of(f, &body, of, parts, frame)?;
         s.worn = worn;
         let id = self.sim.next_id;

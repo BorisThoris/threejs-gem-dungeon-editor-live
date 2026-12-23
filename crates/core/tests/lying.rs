@@ -71,6 +71,22 @@ fn a_blade_brought_down_on_one_knocks_it_away_and_one_swung_over_it_does_not() {
 }
 
 #[test]
+fn what_is_drawn_comes_through_the_air_and_lies_at_the_feet() {
+    let mut w = lab();
+    let i = w.lab_goods(ThingKind::Gem, 9.5, 4.5, 0., V(0., 0., 0.));
+    (w.player.x, w.player.y, w.player.ether) = (9.5, 9., 90.);
+    let up = -std::f32::consts::FRAC_PI_2;
+    let look = Input { aim: Some(up), pitch: -0.27, ..Default::default() };
+    w.player.craft.power = gem_core::powers::Power::Draw;
+    w.step(&look);
+    for _ in 0..3 { w.step(&Input { power: true, ..look }); }
+    let mut high = 0f32;
+    for _ in 0..360 { w.step(&look); high = w.lost.iter().filter(|l| l.goods() == Some(i)).map(|l| l.at.2).fold(high, f32::max); }
+    let (x, y) = at(&w, i);
+    assert!(high > 0.5 && !w.goes(i) && (x - 9.5).hypot(y - 9.) < 1.6, "it came {high} high and lies at {x} {y}");
+}
+
+#[test]
 fn taking_one_that_is_still_rolling_takes_all_of_it() {
     let mut w = lab();
     (w.player.x, w.player.y) = (9.5, 7.);
