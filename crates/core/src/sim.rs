@@ -728,7 +728,7 @@ impl World {
             Key => ("Take the iron key".into(), true),
             Drop => (format!("Take {}", self.name_of(Item::from_index(t.n as usize)?)), !full),
             Chest if !t.on => ("Open the chest".into(), true),
-            Brazier if t.on => match self.forge() { Some((what, n)) => (format!("Mend {what} in the coals ({n} ether)"), true), None => (self.offers_edge(true).unwrap_or_else(|| "Snuff the brazier".into()), true) },
+            Brazier if t.on => match self.forge() { Some((what, n)) => (format!("Mend {what} at the brazier ({n} ether)"), true), None => (self.offers_edge(true).unwrap_or_else(|| "Snuff the brazier".into()), true) },
             Forge if t.on => (self.offers_edge(false).or_else(|| self.little_kept())?, true),
             Anvil => (self.offers_edge(false).or_else(|| self.little_kept())?, true),
             Brazier => ("Light the brazier".into(), true),

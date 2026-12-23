@@ -197,10 +197,10 @@ fn lab(s: &mut Studio, dir: &str) {
                 world.phase = Phase::Play;
                 let at = world.lost.iter().find(|l| l.suit.is_some()).expect("plates on the first floor").at;
                 let free = |x: f32, y: f32| { let f = &world.floor; f.room_of(x, y) == f.room_of(at.0, at.1) && f.flags[f.idx(x, y)] & gem_core::map::SOLID == 0 };
-                let (x, y) = (0..16).map(|k| k as f32 * std::f32::consts::TAU / 16.).map(|a| (at.0 + a.cos() * 1.9, at.1 + a.sin() * 1.9)).find(|p| free(p.0, p.1)).expect("somewhere to stand");
+                let (x, y) = (0..16).map(|k| k as f32 * std::f32::consts::TAU / 16.).map(|a| (at.0 + a.cos() * 1.2, at.1 + a.sin() * 1.2)).find(|p| free(p.0, p.1)).expect("somewhere to stand");
                 let p = &mut world.player;
                 (p.x, p.y, p.px, p.py) = (x, y, x, y);
-                (s.game.view.yaw, s.game.view.pitch) = ((at.1 - y).atan2(at.0 - x), -0.55);
+                (s.game.view.yaw, s.game.view.pitch) = ((at.1 - y).atan2(at.0 - x), -0.75);
                 secs = 0.5;
             }
             "secret" => { let (w, at) = gem_core::World::lab_secret(n(1) as u32, w[2]); s.game.view.yaw = w.player.face; println!("{:?} seed {} depth {} in room {}", at, w.seed, w.depth, w.floor.room_of(w.player.x, w.player.y)); *world = w; }

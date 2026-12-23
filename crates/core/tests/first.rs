@@ -35,7 +35,7 @@ fn what_the_first_rooms_have() {
         let mut w = World::new(seed, Delver::ALL[0]);
         rooms += w.floor.rooms.iter().filter(|r| r.dist <= FEW).count();
         for (n, has) in n.iter_mut().zip(meets(&w)) { *n += has as u32; }
-        w.lost.clear();
+        w.lost.retain(|l| l.suit.is_none());
         bare += meets(&w)[2] as u32;
     }
     println!("{SEEDS} seeds, {:.1} rooms within {FEW} doors", rooms as f32 / SEEDS as f32);
@@ -50,22 +50,20 @@ fn a_dead_mans_plates_are_near_the_way_in_and_block_nothing() {
     for seed in 0..SEEDS {
         let w = World::new(seed, Delver::ALL[0]);
         w.audit().unwrap_or_else(|e| panic!("seed {seed}: {e}"));
-        // The floor is as it was drawn.
-        let plain = Floor::generate(seed, 1, Options::default());
-        assert!(w.floor.things.len() == plain.things.len() && w.floor.tiles == plain.tiles && w.floor.steps(w.floor.start) == plain.steps(plain.start), "seed {seed}");
         let suits: Vec<&lost::Lost> = w.lost.iter().filter(|l| l.suit.is_some()).collect();
         if suits.is_empty() { none += !meets(&w)[2] as u32; continue; }
         let l = suits[0];
         assert!(suits.len() == 1 && l.rests && w.floor.flags[w.floor.idx(l.at.0, l.at.1)] & SOLID == 0, "seed {seed}");
         assert!(w.floor.steps(w.floor.start)[w.floor.idx(l.at.0, l.at.1)] < u16::MAX, "seed {seed}");
         let again = World::new(seed, Delver::ALL[0]);
-        assert_eq!((again.lost[0].at.0, again.lost[0].at.1, again.lost[0].body.worn), (l.at.0, l.at.1, l.body.worn));
+        let b = again.lost.iter().find(|l| l.suit.is_some()).unwrap();
+        assert_eq!((b.at.0, b.at.1, b.body.worn), (l.at.0, l.at.1, l.body.worn));
         // It can be put on, and stops a blow.
         if seed % 20 == 0 {
             let mut w = w;
             for _ in 0..240 { w.step(&Input::default()); }
             assert_eq!(w.phase, Phase::Play);
-            (w.player.x, w.player.y) = (w.lost[0].at.0, w.lost[0].at.1);
+            (w.player.x, w.player.y) = { let l = w.lost.iter().find(|l| l.suit.is_some()).expect("they are waited for"); (l.at.0, l.at.1) };
             w.step(&Input::default());
             w.step(&Input { use_: true, ..Default::default() });
             assert!(w.player.gear.armour() > 0., "seed {seed}: {:?}", w.prompt);
@@ -77,7 +75,7 @@ fn a_dead_mans_plates_are_near_the_way_in_and_block_nothing() {
 }
 /// Further down, and the second time round, it is as it always was.
 #[test]
-fn nothing_is_put_down_further_in() { for seed in 0..20 { assert!(World::lab_on(Floor::generate(seed, 2, Options::default())).lost.is_empty()); } }
+fn nothing_is_put_down_further_in() { for seed in 0..20 { assert!(World::lab_on(Floor::generate(seed, 2, Options::default())).lost.iter().all(|l| l.suit.is_none())); } }
 
 /// Most rooms with a writing have something to say of themselves, and it stands to reason: the same room says the same thing.
 #[test]

@@ -42,6 +42,8 @@ fn line(a: Stuff, b: Stuff, how: Meet, who: bool, pick: usize) -> String {
             Meet::Set(into) => format!("{ca} on him sets as {}. He will hold still for that.", name(into)),
             Meet::Melt => format!("{ca} by him will not last. He is warm."),
             Meet::Feed => format!("{ca} was on his {b} by the morning. He has not said anything about it."),
+            Meet::Float => format!("Pour {a} on him and it stays on top. Then think about your lamp."),
+            Meet::Foul => format!("{ca} in him goes all through him. He is no better for it."),
         };
     }
     match how {
@@ -52,6 +54,8 @@ fn line(a: Stuff, b: Stuff, how: Meet, who: bool, pick: usize) -> String {
         Meet::Temper => format!("Took {a} from the heat to the {b} and it rang wrong. One knock and it was bits."),
         Meet::Melt => format!("{ca} will hold you until somebody brings {b}."),
         Meet::Feed => of(&[format!("Mop up the {b}. The {a} likes it."), format!("{ca} again. It comes where there is {b}.")]),
+        Meet::Float => of(&[format!("{ca} lies on top of {b}. Do not think it is out because it is wet."), format!("We tipped {b} on burning {a}. Now all of it burns.")]),
+        Meet::Foul => of(&[format!("Do not drink here. {ca} got in the {b}, and there is no getting it out."), format!("One drop of {a}, and all the {b} is as bad.")]),
     }
 }
 fn underfoot(s: Stuff, pick: usize) -> Option<String> {

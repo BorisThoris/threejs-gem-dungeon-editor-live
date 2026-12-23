@@ -198,7 +198,7 @@ impl World {
     pub(crate) fn hammers(&self) -> bool { self.sim.edge.is_some() && self.player.gear.bound.hone(self.player.weapon).is_some_and(|h| h.blunt) }
     /// The weight of what is in hand: 1 for iron. How long it takes to come back, and how far it throws.
     pub(crate) fn heft(&self) -> f32 { self.player.gear.bound.hone(self.player.weapon).map_or(1., |h| h.heft) }
-    /// How much more a cut does to whatever bleeds.
+    /// How much more harm a blow does.
     pub(crate) fn cuts(&self) -> i32 { self.player.gear.bound.hone(self.player.weapon).map_or(0, |h| h.cuts) }
 
     /// A blow is over. `met`: how much of what it met was as hard as iron; `far`: where. True if something bound to the

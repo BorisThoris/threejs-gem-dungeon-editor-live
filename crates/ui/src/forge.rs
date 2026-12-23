@@ -26,16 +26,16 @@ pub fn sign(s: Stuff) -> Icon {
 
 /// What a blade does, in numbers: as it is, or as it would be.
 #[derive(Clone, Copy, PartialEq, Debug)]
-struct Does { bite: f32, heft: f32, lasts: f32 }
-fn does(h: &Hone) -> Does { Does { bite: h.bite, heft: h.heft, lasts: 1. / h.chips.max(0.1) } }
+struct Does { harm: f32, pace: f32, bite: f32, lasts: f32 }
+/// By the rules of `sim`: so much harm a blow, and so many blows a second against the bare blade.
+fn does(w: &World, h: &Hone) -> Does { let i = w.player.weapon.info(); Does { harm: (i.damage + h.cuts) as f32 / i.damage.max(1) as f32, pace: (i.windup + i.recovery) / (i.windup + i.recovery * h.heft), bite: h.bite, lasts: 1. / h.chips.max(0.1) } }
 fn now(w: &World) -> Does {
     let p = &w.player;
-    p.gear.bound.hone(p.weapon).map_or(Does { bite: p.gear.keen(p.weapon), heft: 1., lasts: 1. }, does)
+    p.gear.bound.hone(p.weapon).map_or(Does { harm: 1., pace: 1., bite: p.gear.keen(p.weapon), lasts: 1. }, |h| does(w, h))
 }
 /// What else there is to an edge, said out loud.
 fn besides(s: Stuff, h: &Hone) -> String {
     let mut t: Vec<String> = vec![];
-    if h.cuts > 0 { t.push("Cuts deeper into what bleeds.".into()); }
     if h.blunt { t.push("Lands like a hammer.".into()); }
     if h.shatters { t.push("One hard blow on iron and it is gone.".into()); }
     if s.row().tinder > 0. { t.push(format!("Set alight, it burns {:.1} times as long.", 1. + EDGE_BURNS * s.row().tinder)); }
@@ -50,7 +50,7 @@ fn on_now(w: &World) -> String {
         None => format!("{name}: bare iron, {}", match p.gear.dull[p.weapon as usize] { d if d <= 0. => "keen", d if d < MENDS_AT => "nicked", _ => "going blunt" }),
     }
 }
-fn label(j: &Job) -> String { match j.work { Work::Mend { what, .. } => format!("Mend {what}"), Work::Bind(s) => heading(s.row().name), Work::Snuff => "Put the coals out".into() } }
+fn label(j: &Job) -> String { match j.work { Work::Mend { what, .. } => format!("Mend {what}"), Work::Bind(s) => heading(s.row().name), Work::Snuff => "Snuff the brazier".into() } }
 
 impl Ui {
     /// The game asks which: it is about to hold still, and the next frame shows the table.
@@ -61,7 +61,7 @@ impl Ui {
         let Some(Bench { coals, jobs }) = w.bench() else { return self.leave(acts) };
         self.scrim(ctx, pen, 0.62);
         let tall = ctx.w < 460.;
-        let mut room = self.window(ctx, pen, 520., if tall { 460. } else { 290. }, if coals { "At the coals" } else { "At the anvil" });
+        let mut room = self.window(ctx, pen, 520., if tall { 460. } else { 290. }, if coals { "At the brazier" } else { "At the anvil" });
         let top = room.top(13.);
         pen.line(top, Al::Mid, &on_now(w), TEXT, On::Shade);
         room.top(2.);
@@ -89,7 +89,7 @@ impl Ui {
             let name = if pen.width(&name) > wide { name.split(' ').next().unwrap_or_default() } else { &name };
             pen.line(r(at.x + 22., at.y, wide, at.h - if have.is_some() { 4. } else { 0. }), Al::Left, name, c, On::Shade);
             pen.line(r(at.right() - ww - 18., at.y, ww + 1., at.h - if have.is_some() { 4. } else { 0. }), Al::Left, &words, c, On::Shade);
-            pen.icon_mid(if on { Icon::MiniSword } else if live { Icon::Check } else { Icon::Cross }, r(at.right() - 15., at.y, 12., at.h), if live || on { WHITE } else { [170, 160, 170, 255] });
+            if !on { pen.icon_mid(if live { Icon::Check } else { Icon::Cross }, r(at.right() - 15., at.y, 12., at.h), if live { WHITE } else { [170, 160, 170, 255] }); }
             if let Some((n, of, rgb)) = have {
                 let long = at.w - 42.;
                 pen.rect(r(at.x + 21., at.bottom() - 6., long + 2., 3.), INK);
@@ -107,7 +107,7 @@ impl Ui {
         side = side.pad(8., 6.);
         let b = side.foot(19.);
         side.foot(3.);
-        let verb = match j.work { Work::Mend { .. } => "Mend", Work::Bind(_) => "Bind it", Work::Snuff => "Put them out" };
+        let verb = match j.work { Work::Mend { .. } => "Mend", Work::Bind(_) => "Bind it", Work::Snuff => "Snuff it" };
         if self.button(pen, DO, b.center(b.w.min(140.), 18.), verb, j.can.is_ok()) { chosen = Some(look); }
         pen.line(side.top(12.), Al::Mid, &label(j), GOLD, On::Shade);
         let (says, more) = match j.work {
@@ -118,8 +118,8 @@ impl Ui {
         let h = pen.height(&says, side.w);
         pen.para(side.top(h + 2.), Al::Mid, &says, TEXT, On::Shade);
         if let Work::Bind(s) = j.work && w.player.weapon.info().balls == 0 {
-            let (new, old) = (does(s.hone().expect("it is on the bench")), now(w));
-            for (name, a, b, words) in [("Bite", new.bite, old.bite, ["duller", "sharper"]), ("Weight", new.heft, old.heft, ["lighter", "heavier"]), ("Lasts", new.lasts, old.lasts, ["less long", "longer"])] {
+            let (new, old) = (does(w, s.hone().expect("it is on the bench")), now(w));
+            for (name, a, b, words) in [("Harm", new.harm, old.harm, ["weaker", "harder"]), ("Pace", new.pace, old.pace, ["slower", "quicker"]), ("Bite", new.bite, old.bite, ["duller", "sharper"]), ("Lasts", new.lasts, old.lasts, ["less long", "longer"])] {
                 let at = side.top(13.);
                 pen.line(r(at.x, at.y, 40., 11.), Al::Left, name, DIM, On::Shade);
                 // What it would be, over a mark where it is now.

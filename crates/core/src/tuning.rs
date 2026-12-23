@@ -759,7 +759,7 @@ pub mod lab {
 pub mod first {
     /// Rooms away from the way in; how much of the dead man's suit is left; how far out of the way it may lie, in steps.
     pub const DOORS: i32 = 2;
-    pub const LEFT_OF_IT: f32 = 0.4;
+    pub const LEFT_OF_IT: f32 = 0.3;
     pub const STREWN: f32 = 8.;
     /// Seconds it lies there once its room has been entered, before the time any plates have begins.
     pub const WAITS: f32 = 240.;

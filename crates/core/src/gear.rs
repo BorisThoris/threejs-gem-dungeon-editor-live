@@ -155,7 +155,7 @@ impl World {
         let (x, y) = self.home(x + a.cos() * far, y + a.sin() * far, 1.1, (x, y));
         for k in 0..4 { let u = unit(mix(k, now)) - 0.5; self.free(Grain::dust(x, y, 1.1, (u * 2. - a.cos(), k as f32 * 0.5 - 0.75 - a.sin(), 1.2 + u), Stuff::Iron, [150, 156, 166])); }
         self.events.push(Event { kind: Ev::Nick, x, y, h: 1.1, n: dull, cells: now as u64, mob: None });
-        if dull >= MENDS_AT && !self.sim.told_dull { self.sim.told_dull = true; self.say("The edge is going. Hot coals and a little ether would bring it back."); }
+        if dull >= MENDS_AT && !self.sim.told_dull { self.sim.told_dull = true; self.say("The edge is going. A lit brazier and a little ether would bring it back."); }
     }
 
     // ------------------------------------------------------------ putting it right

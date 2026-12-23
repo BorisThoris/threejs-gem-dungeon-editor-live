@@ -124,7 +124,8 @@ impl Stuff {
     }
 }
 
-/// What a stuff makes of a blade it is bound to the edge of. Iron is 1 throughout.
+/// What a stuff makes of a blade it is bound to the edge of. The bare blade is 1 throughout, and every row is plainly better
+/// than that at something: to bind one costs a walk to a forge.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Hone {
     /// How well it bites what is worn or built; and how much more harm it does.
@@ -145,11 +146,11 @@ impl Stuff {
     pub const fn hone(self) -> Option<&'static Hone> {
         const IRON: Hone = Hone { bite: 1., cuts: 0, heft: 1., chips: 1., blunt: false, shatters: false, says: "", rgb: [172, 180, 192] };
         Some(match self {
-            Stuff::Iron => const { &Hone { says: "as it was forged", ..IRON } },
-            Stuff::Bone => const { &Hone { bite: 0.8, heft: 0.7, chips: 2.5, says: "light, and chips", rgb: [222, 210, 178], ..IRON } },
-            Stuff::Wood => const { &Hone { bite: 0.5, heft: 0.8, chips: 1.5, says: "soft, and burns long", rgb: [134, 88, 48], ..IRON } },
-            Stuff::Stone => const { &Hone { heft: 1.35, chips: 0.8, blunt: true, says: "slow, and breaks plate", rgb: [112, 106, 102], ..IRON } },
-            Stuff::Gem => const { &Hone { bite: 2.5, cuts: 1, chips: 1.2, shatters: true, says: "very sharp, and shatters", rgb: [96, 224, 240], ..IRON } },
+            Stuff::Iron => const { &Hone { bite: 1.3, heft: 0.9, chips: 0.6, says: "fresh ground, and lasts", ..IRON } },
+            Stuff::Bone => const { &Hone { bite: 0.8, heft: 0.6, chips: 1.6, says: "light and quick, and chips", rgb: [222, 210, 178], ..IRON } },
+            Stuff::Wood => const { &Hone { bite: 0.7, heft: 0.7, chips: 1.4, says: "quick but soft, and burns long", rgb: [134, 88, 48], ..IRON } },
+            Stuff::Stone => const { &Hone { cuts: 1, heft: 1.2, chips: 0.8, blunt: true, says: "slow, hits hard, breaks plate", rgb: [112, 106, 102], ..IRON } },
+            Stuff::Gem => const { &Hone { bite: 2.5, cuts: 2, chips: 1.2, shatters: true, says: "very sharp, and shatters", rgb: [96, 224, 240], ..IRON } },
             _ => return None,
         })
     }

@@ -65,7 +65,7 @@ impl Lesson {
             Slick => return format!("{} are slick underfoot, theirs and yours.", those(bank::slick)),
             Met(i) => return fact(i),
             Works(p) => return p.line().into(),
-            Edge => "What breaks loose is kept. A forge, an anvil or lit coals will bind it to your blade.",
+            Edge => "What breaks loose is kept. A forge, an anvil or a lit brazier will bind it to your blade.",
             Plates => "Plates with nobody in them. Worn, they turn a blow, until they are off you too.",
             Turns => "Hold the same button down, and another power comes to hand.",
         }.into()

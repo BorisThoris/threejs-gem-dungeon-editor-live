@@ -144,6 +144,17 @@ fn bone_is_light_and_stone_is_heavy() {
     let ready = |s: Option<Stuff>| { let mut w = empty(); if let Some(s) = s { bind(&mut w, s); } step(&mut w, Input { attack: true, ..Default::default() }); w.player.ready_at };
     assert!(ready(Some(Stuff::Bone)) < ready(None) && ready(None) < ready(Some(Stuff::Stone)));
 }
+/// A walk to a forge is worth it: whatever is bound, the blade is a good deal better at something, on the soft or on plate.
+#[test]
+fn every_edge_is_plainly_worth_the_stop() {
+    for w in [Weapon::Sword, Weapon::Spear, Weapon::Axe] { for s in Stuff::ALL { if let Some(h) = s.hone() {
+        let i = w.info();
+        let soft = (i.damage + h.cuts) as f32 / i.damage as f32 * (i.windup + i.recovery) / (i.windup + i.recovery * h.heft);
+        println!("{w:?} {s:?}: {soft:.2} of the harm in the same time, bites {:.2}, {:.0} blows on the soft", h.bite, EDGE_TAKES as f32 / (EDGE_TAKES as f32 * EDGE_WEAR * h.chips * SOFT).ceil());
+        assert!(soft >= 1.15 || h.bite >= 1.25 || h.blunt, "{w:?} {s:?}");
+        assert!(soft >= 1., "{w:?} {s:?} is slower for nothing");
+    } } }
+}
 #[test]
 fn crystal_cuts_deepest_and_goes_to_pieces_on_iron() {
     let hurt = |s: Option<Stuff>| { let mut w = empty(); guard(&mut w, 7.2, false); w.mobs[0].strip(&[Zone::Held, Zone::Head]); if let Some(s) = s { bind(&mut w, s); } swing(&mut w, 0.); (40 - w.mobs[0].hp, w) };
@@ -626,6 +637,7 @@ fn draw_calls_in_what_lies_about_and_mend_rights_what_you_carry() {
 fn state(w: &World) -> String {
     let bodies = |b: &ether::Body| (b.left, b.worn, b.hot, b.skin.iter().map(|s| s.frail as u32).sum::<u32>());
     format!("{:?}", (
+        w.growth.cells.iter().map(|c| (c.at, c.deep)).collect::<Vec<_>>(),
         (w.pools.rev, w.building.rev, w.grains.iter().filter(|g| g.mind == ether::Mind::Reel).count()),
         w.fires.iter().map(|f| f.fuel).collect::<Vec<_>>(), w.floor.things.iter().map(|t| (t.on, t.gone)).collect::<Vec<_>>(), w.floor.doors.iter().map(|d| (d.broken, d.open > 0.)).collect::<Vec<_>>(),
         w.lost.iter().map(|l| (l.at.0, l.v.0, l.v.2)).collect::<Vec<_>>(), w.mobs.iter().map(|m| (m.x, m.y, m.hp, m.mode as u8, bodies(&m.body))).collect::<Vec<_>>(), w.props.iter().map(|p| bodies(&p.body)).collect::<Vec<_>>(),
