@@ -358,7 +358,7 @@ fn a_commission_never_hides_what_else_he_does() {
 /// there was enough of it.
 #[test]
 fn he_asks_only_for_what_the_floor_holds_and_a_store_takes() {
-    let (next, sum) = (std::sync::atomic::AtomicU32::new(0), std::sync::Mutex::new((0, 0, std::collections::BTreeMap::new(), vec![])));
+    let (next, sum) = (std::sync::atomic::AtomicU32::new(0), std::sync::Mutex::new((0, 0, std::collections::BTreeMap::new(), vec![], vec![])));
     std::thread::scope(|t| for _ in 0..3 { t.spawn(|| loop {
         let seed = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         if seed >= 100 { break; }
@@ -372,16 +372,19 @@ fn he_asks_only_for_what_the_floor_holds_and_a_store_takes() {
             let got = gather(w.clone(), c.stuff);
             let mut n = sum.lock().unwrap();
             n.0 += 1;
+            n.4.push((got, c.stuff.row().name, seed, depth));
             *n.2.entry(c.stuff.row().name).or_insert(0) += 1;
             if c.stuff.hone().is_none() || c.grains > STORE_HOLDS || c.gems != PAYS || again != Some(c) || got < c.grains { n.3.push(format!("seed {seed} floor {depth}: {got} grains of {}, {c:?}, {again:?}", c.stuff.row().name)); }
         }
     }); });
-    let (asked, floors, kinds, wrong) = sum.into_inner().unwrap();
+    let (asked, floors, kinds, wrong, mut least) = sum.into_inner().unwrap();
     println!("{asked} of {floors} shops asked: {kinds:?}");
+    least.sort_unstable();
+    println!("least gathered, of {} looked for: {:?}", ASKS * 2, &least[..least.len().min(12)]);
     assert!(wrong.is_empty(), "{} of {asked}: {wrong:#?}", wrong.len());
     assert!(asked * 10 >= floors * 9 && kinds.len() >= 3, "{asked} of {floors}: {kinds:?}");
 }
-/// Walks about the floor breaking whatever has any of it, most first, until there is enough.
+/// Walks about the floor breaking whatever has any of it, most first, until there is twice what he asks.
 fn gather(mut w: World, s: Stuff) -> u16 {
     w.player.weapons.push(Weapon::Axe);
     w.equip(Weapon::Axe);
@@ -400,7 +403,7 @@ fn gather(mut w: World, s: Stuff) -> u16 {
             w.player.safe_until = w.time + 1.;
             w.phase = Phase::Play;
             step(&mut w, Input { attack: !vein && k < 180 && k % 6 == 0, use_: vein && k == 3, aim: Some(a + std::f32::consts::PI), pitch: -0.3, ..Default::default() });
-            if w.player.craft.store.of(s) >= ASKS { return w.player.craft.store.of(s); }
+            if w.player.craft.store.of(s) >= ASKS * 2 { return w.player.craft.store.of(s); }
         }
         w.events.clear();
     }
