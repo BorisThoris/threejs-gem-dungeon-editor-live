@@ -311,8 +311,11 @@ fn set_holds_a_door_for_a_while_and_a_blow_frees_it() {
         let i = (0..w.floor.doors.len()).find(|i| w.iced(*i)).expect("frozen");
         for _ in 0..120 { step(&mut w, Input { mx: a.cos(), my: a.sin(), aim: Some(a), ..Default::default() }); }
         assert!(w.floor.doors[i].open < 0.1, "it holds");
+        let rev = |w: &World| w.building.leaves.iter().find(|l| l.door == i).map_or(0, |l| l.body.rev);
+        let was = rev(&w);
         if blow { for k in 0..60 { step(&mut w, Input { attack: k == 0, aim: Some(a), ..Default::default() }); } } else { look(&mut w, DOOR_ICED, a); }
         assert!(!w.iced(i), "blow: {blow}");
+        assert!(was > 0 && rev(&w) > was, "whoever draws the frost hears that it is gone");
         look(&mut w, 1., a);
         assert!(w.floor.doors[i].open > 0.9 || w.floor.doors[i].broken);
     }

@@ -143,8 +143,10 @@ impl Body {
     pub(crate) fn rime(&mut self, p: &Plan, i: usize, on: bool) {
         if self.skin[i].stuff != p.slots[i].stuff { return; }
         let (own, at) = (p.slots[i].rgb, p.slots[i].at);
-        // Leaves of it, a hand across, thicker here and there.
-        let thick = if on { 0.35 + 0.35 * ((at.0 * 23. + at.2 * 9.).sin() * (at.2 * 17. - at.0 * 5.).cos()) } else { 0. };
+        // Leaves of it, a hand across, thicker here and there, and never in rows.
+        let (x, y) = (at.0 + at.1 * 0.6, at.2);
+        let leaf = (x * 8. + 2.6 * (y * 4.7 + 1.).sin()).sin() + 0.7 * (y * 11. + 2.2 * (x * 6.1).sin()).sin();
+        let thick = if on { 0.22 + 0.5 * (leaf / 1.7).max(0.) } else { 0. };
         self.skin[i].rgb = std::array::from_fn(|k| (own[k] as f32 + (RIME[k] - own[k] as f32) * thick) as u8);
         self.touch(i);
     }

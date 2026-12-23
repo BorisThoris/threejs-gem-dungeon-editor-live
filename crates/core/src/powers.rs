@@ -173,7 +173,8 @@ impl World {
         let p = plan(door_figure(&self.floor, &self.floor.doors[i]));
         let mut l = self.leaf(i);
         for k in 0..l.body.skin.len() { l.body.rime(p, k, on); }
-        if on || l.lit || (l.body.left as usize) < l.body.skin.len() { self.building.leaves.push(l); }
+        // Kept even when it is whole: whoever draws it goes by its `rev`, and a new one would start again from nothing.
+        self.building.leaves.push(l);
         self.building.rev += 1;
     }
     /// Whether a door is frozen into its frame.
