@@ -151,7 +151,7 @@ impl Scene {
     fn broken(&mut self, s: &Shot, w: &World, out: &mut Grains) {
         for p in &w.props {
             let t = &w.floor.things[p.thing];
-            let Some((f, _)) = stance(t).filter(|_| !t.gone && s.cam.sees([t.x, t.y, 0.6], 1.6)) else { continue };
+            let Some((f, _)) = stance(t).filter(|_| !t.gone && s.cam.sees([t.x, t.y, 0.6], if gem_core::green::is_tree(t.kind) { 4.2 } else { 1.6 })) else { continue };
             let (id, g) = (PROPS | p.thing as u32, foot(t, s.level));
             out.body(id, f, &p.body, g, 0., 0., |parts, _| { stand(t, p.sunk, parts); self.near.note(id, f, &p.body, parts, g, false); });
             // It shines by what is in it.
@@ -181,7 +181,7 @@ impl Scene {
             let (id, g) = (LOST | l.id, s.level.ground_at(l.at.0, l.at.1));
             // A sword in the air throws a shadow and one that lies does not; a pillar throws one either way. `cast` goes by how high it stands.
             if (l.at.0 - s.cam.eye[0]).hypot(l.at.1 - s.cam.eye[1]) < FAR { self.near.note(id, l.figure, &l.body, &l.parts, g, true); }
-            if s.cam.sees([l.at.0, l.at.1, l.at.2], 1.2) { out.body(id, l.figure, &l.body, g, 0., 0., |parts, _| parts.clone_from(&l.parts)); }
+            if s.cam.sees([l.at.0, l.at.1, l.at.2], if gem_matter::green::coarse(l.figure) > 1. { 2.6 } else { 1.2 }) { out.body(id, l.figure, &l.body, g, 0., 0., |parts, _| parts.clone_from(&l.parts)); }
         }
     }
 
@@ -190,7 +190,7 @@ impl Scene {
         // Its footprint.
         let r = match m.kind {
             Warden | Keeper => 0.6, Bonehand | Husk => 0.4, Cutpurse => 0.34, Harrier => 0.6, Golem => 0.7, Clockwork => 0.45, Slime => 0.65, Gob => 0.36,
-            Reaper => 0.5, Crown => 1., Sentry => 0.36, Rat | Toad | Louse | Stoat => 0.24, Moth | Wisp => 0.18, Bats => 0.42,
+            Reaper => 0.5, Crown => 1., Sentry => 0.36, Rat | Toad | Louse | Stoat => 0.24, Olm => 0.4, Chiton => 0.32, Moth | Wisp => 0.18, Bats => 0.42,
         };
         // Six bats are not one body, and there is nobody in a Reaper's cloak.
         let (close, casts) = (far < FAR && m.kind != Bats, m.kind != Reaper);
@@ -369,7 +369,7 @@ impl Scene {
             let bob = 0.16 + (s.time * 2.6 + t.id as f32).sin() * 0.05;
             let r = match t.kind {
                 Pillar => 0.62, Barrel => 0.52, Crate => 0.6, Urn => 0.42, Statue => 0.58, Table => 0.62, Lectern => 0.45, Charges => 0.25, Stand => 0.55, Plinth => 0.58, Nest => 0.6, Rattle => 0.2,
-                Rubble => 0.4, Mushroom | Bomb => 0.3, Chest => 0.55, Forge => 0.75, Anvil | Tub | Cauldron => 0.55, Cask | Sac => 0.6, Sporecap => 0.35, Brazier => 0.45, Font => 0.6, Shopkeeper => 0.5, Gem | Key | Drop => 0.22, Post => 0.3, Lamp => 0.45, _ => 0.,
+                Rubble => 0.4, Mushroom | Bomb => 0.3, Chest => 0.55, Forge => 0.75, Anvil | Tub | Cauldron => 0.55, Cask | Sac => 0.6, Sporecap => 0.35, Brazier => 0.45, Font => 0.6, Shopkeeper => 0.5, Gem | Key | Drop => 0.22, Post => 0.3, Lamp => 0.45, Oak | Pine | Birch => 0.5, Bush => 0.6, Stump => 0.4, _ => 0.,
             };
             if r > 0. { self.shade(x, y, g, r, 0.55); }
             // Whole ones have no body to ask.
@@ -700,6 +700,7 @@ fn dress(t: &Thing, level: &Level, veins: bool, to: &mut Vec<Pose>) {
         Post => still(Figure::Post, at, askew), Cleat => still(Figure::Cleat, at, t.face), Boards => still(Figure::Boards, at, t.face),
         Lamp => Pose { dead: !t.on, ..still(Figure::Lamp, [t.x, t.y, t.t - 1.15], t.face) },
         Bomb if !t.on => still(Figure::Bomb, at, t.face),
+        Oak | Pine | Birch | Bush | Stump | Log => { let Some((f, face)) = stance(t) else { return }; Pose { dead: t.kind == Stump && t.n == 1, ..still(f, at, face) } }
         Ore => still(gem_core::secrets::Ore::of(t).figure(), at, t.face), Slip => still(Figure::Scroll, at, askew),
         Nest => {
             for k in 0..t.n.clamp(0, 5) { let (a, d) = (k as f32 * 2.4, 0.09 * k as f32); to.push(still(Figure::Gem, [at[0] + a.cos() * d, at[1] + a.sin() * d, at[2] + 0.2], a)); }

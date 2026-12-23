@@ -1,0 +1,94 @@
+// Grass, blade by blade: twelve corners each, that bend with the wind, with whoever walks through them and under snow. What
+// carries a head (a flower, a reed) is a second instance in the same place, whose first six corners are a square at the tip.
+struct In {
+    @location(0) at: vec4f,   // where it stands; how high it is
+    @location(1) look: vec4f, // colour of a head, or how light and how dry a blade is; what sort it is, in 255ths
+    @location(2) how: vec4f,  // which way it leans, of itself; which share of them is thinner than it; how wide, in 16ths of a unit
+}
+struct Mid { @builtin(position) clip: vec4f, @location(0) color: vec4f, @location(1) shape: vec4f, @location(2) up: f32 }
+struct Surface { @location(0) color: vec4f, @location(1) shape: vec4f }
+
+/// How many of them are drawn so far off, of all there are. `grass.rs` says the same.
+fn thick(away: f32) -> f32 { return clamp(1.12 - away * 0.075, 0.1, 1.0) * (1.0 - smoothstep(24.0, 30.0, away)); }
+
+@vertex fn vs(@builtin(vertex_index) i: u32, v: In) -> Mid {
+    var o: Mid;
+    o.clip = vec4f(0.0, 0.0, 0.0, 1.0);
+    let sort = u32(v.look.a * 255.0 + 0.5);
+    let head = sort >= 3u && sort < 5u;
+    if (head && i > 5u) { return o; }
+    let foot = v.at.xyz;
+    let d0 = foot - g.eye.xyz;
+    let away = length(d0);
+    let some = thick(away);
+    let stays = clamp((some - v.how.z) * 9.0, 0.0, 1.0);
+    if (stays <= 0.0 || dot(d0, g.fwd.xyz) < -0.6) { return o; }
+    let high = v.at.w * stays * (1.0 - 0.6 * g.fall.w);
+    // How it hangs: of itself, with the wind, and away from whoever is in it.
+    var lean = (v.how.xy * 2.0 - 1.0) * select(0.35, 0.95, sort == 1u);
+    let blow = blows_at(foot.xy);
+    let shiver = sin(g.eye.w * (5.0 + 3.0 * v.how.z) + (foot.x * 7.0 + foot.y * 11.0)) * 0.035 * min(g.wind.z, 4.0);
+    lean += blow * (0.10 + shiver) + vec2f(-blow.y, blow.x) * shiver * 0.5;
+    var down = 0.0;
+    let off = foot.xy - g.eye.xy;
+    let near = 1.0 - smoothstep(0.2, 0.75, length(off));
+    lean += off / max(length(off), 0.05) * near * 0.9;
+    down = near * 0.45;
+    for (var k = 0; k < 8; k++) {
+        let b = g.movers[k];
+        if (b.z <= 0.0) { break; }
+        let c = foot.xy - b.xy;
+        let l = length(c);
+        let in_ = 1.0 - smoothstep(b.z * 0.6, b.z + 0.3, l);
+        lean += c / max(l, 0.05) * in_ * 0.8;
+        down = max(down, in_ * 0.5);
+    }
+    let strong = length(lean);
+    lean *= min(1.0, 1.15 / max(strong, 0.001));
+    let tall = high * (1.0 - down) / sqrt(1.0 + dot(lean, lean) * 0.6);
+    let z0 = max(dot(d0, g.fwd.xyz), 0.05);
+    let pixel = 2.0 * g.right.w * z0 / g.size.x;
+    let wide = max(v.how.w * 16.0 / 255.0 * 0.25 / sqrt(some), pixel * 1.05);
+    var p: vec3f;
+    var up = 1.0;
+    if (head) {
+        p = foot + vec3f(lean * high * 0.6, tall);
+        let k = corner(i) - 0.5;
+        let open = select(1.0, mix(0.5, 1.0, g.soak.w), sort == 3u);
+        let s = max(wide * open, pixel * 1.05);
+        p += g.right.xyz * k.x * s - g.up.xyz * k.y * s * select(1.0, 3.2, sort == 4u);
+    } else {
+        let part = i / 6u;
+        let q = corner(i % 6u);
+        up = (f32(part) + (1.0 - q.y)) * 0.5;
+        let across = normalize(vec2f(-d0.y, d0.x) + vec2f(1e-4, 0.0));
+        // A frond is widest in the middle.
+        let shape = select(1.0 - 0.8 * up, 0.35 + 1.1 * up * (1.0 - up) * 2.0, sort == 1u);
+        p = foot + vec3f(lean * high * up * up * 0.6, tall * up) + vec3f(across, 0.0) * (q.x - 0.5) * max(wide * shape, pixel * 0.9);
+    }
+    o.clip = place(p);
+    let z = dot(p - g.eye.xyz, g.fwd.xyz);
+    let n = normalize(vec3f(-lean * 0.35, 1.0) - g.fwd.xyz * vec3f(0.35, 0.35, 0.0));
+    var c = to_linear(v.look.rgb);
+    if (!head) {
+        // The colours of the ground it stands on (`earth` in level.wgsl), so that a meadow goes on where its blades end.
+        let gold = clamp((noise(foot.xy * 0.17 + 5.0) - 0.42) * 3.0 + (v.look.g - 0.5) * 0.7, 0.0, 1.0);
+        let k = 0.55 + 0.6 * v.look.r;
+        c = mix(vec3f(0.12, 0.23, 0.04), vec3f(0.36, 0.30, 0.08), gold) * k;
+        if (sort == 1u) { c = vec3f(0.06, 0.15, 0.035) * k; }
+        if (sort == 2u) { c = mix(vec3f(0.09, 0.17, 0.05), vec3f(0.26, 0.24, 0.10), v.look.g) * k; }
+        if (sort == 5u) { c = vec3f(0.022, 0.019, 0.018); }
+    }
+    c *= 1.0 - 0.3 * g.soak.x;
+    o.color = vec4f(c, 0.0);
+    o.shape = vec4f(n, z);
+    o.up = up;
+    return o;
+}
+@fragment fn fs(m: Mid) -> Surface {
+    // Dark at the foot, in steps.
+    let k = floor(clamp(m.up, 0.0, 0.999) * 4.0) / 3.0;
+    var c = m.color.rgb * mix(0.38, 1.1, k);
+    c = mix(c, vec3f(0.72, 0.78, 0.88), (0.4 + 0.5 * step(0.55, m.up)) * g.fall.w);
+    return Surface(vec4f(c, pack_alpha(0.0, 0.0)), pack_shape(normalize(m.shape.xyz), m.shape.w));
+}
