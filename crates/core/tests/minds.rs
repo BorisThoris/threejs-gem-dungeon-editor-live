@@ -242,7 +242,9 @@ fn a_husk_puts_on_what_lies_about() {
         until(&mut w, 60., |w| w.mobs.iter().any(|m| m.kind == MobKind::Husk && m.mode == Mode::Chase)).expect("something gets up");
         for _ in 0..180 { w.mobs.iter_mut().find(|m| m.kind == MobKind::Husk).unwrap().set(Mode::Stagger); step(&mut w); }
         for _ in 0..600 { place(&mut w, 15.5, 10.5); step(&mut w); }
-        assert!((all(&w) - had).abs() < 0.5, "{had} before, {} now", all(&w));
+        // Getting up has its price, and nothing else has.
+        let paid: f32 = w.events.iter().filter(|e| e.kind == Ev::HuskRise).map(|e| e.n).sum();
+        assert!(paid > 0. && (all(&w) + paid - had).abs() < 0.5, "{had} before, {} now, {paid} paid", all(&w));
         let m = w.mobs.iter().find(|m| m.kind == MobKind::Husk).unwrap();
         (m.armour(), m.can(Can::Strike))
     };

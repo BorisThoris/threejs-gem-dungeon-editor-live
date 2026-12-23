@@ -10,7 +10,7 @@ use crate::map::*;
 use crate::nav::{self, FAR, clear};
 use crate::sim::angle_gap;
 use crate::state::*;
-use crate::tuning::ether::HUSK_GIVES_UP;
+use crate::tuning::ether::{DEAD_LEAVE, HUSK_GIVES_UP};
 use crate::tuning::*;
 use std::f32::consts::PI;
 
@@ -67,11 +67,13 @@ impl World {
             m.room = self.floor.room_of(m.x, m.y);
         }
         self.appetite_ends(&mut mobs);
+        // Of what comes apart there is nothing left but its pieces, once they lie. The Warden and the Crown are not done yet.
+        mobs.retain(|m| m.mode != Mode::Dead || m.t < DEAD_LEAVE || !crate::ether::parts(m.kind) || m.body.skin.is_empty() || m.body.left > 0 || matches!(m.kind, MobKind::Warden | MobKind::Crown));
         // Bodies do not stack.
-        for i in 0..mobs.len() { for j in i + 1..mobs.len() {
+        let stands = |m: &Mob| (crate::beings::made(m.kind) || matches!(m.kind, MobKind::Warden | MobKind::Bonehand | MobKind::Husk)) && !matches!(m.mode, Mode::Dead | Mode::Sleep);
+        let up: Vec<usize> = (0..mobs.len()).filter(|i| stands(&mobs[*i])).collect();
+        for (n, &i) in up.iter().enumerate() { for &j in &up[n + 1..] {
             let (a, b) = (&mobs[i], &mobs[j]);
-            let stands = |m: &Mob| (crate::beings::made(m.kind) || matches!(m.kind, MobKind::Warden | MobKind::Bonehand | MobKind::Husk)) && !matches!(m.mode, Mode::Dead | Mode::Sleep);
-            if !stands(a) || !stands(b) { continue; }
             let (dx, dy) = (b.x - a.x, b.y - a.y);
             let d = dx.hypot(dy);
             if d > 0.7 || d < 1e-4 { continue; }
