@@ -52,6 +52,27 @@ fn above() -> World { let mut w = World::above(7, Delver::ALL[0]); w.events.clea
 fn stand(w: &mut World, at: (f32, f32), to: (f32, f32)) { let p = &mut w.player; (p.x, p.y, p.px, p.py) = (at.0, at.1, at.0, at.1); p.face = (to.1 - at.1).atan2(to.0 - at.0); }
 
 #[test]
+fn the_hollow_behind_the_fall_is_dry_and_can_be_walked_to() {
+    let f = Floor::land(LAND);
+    let d = walked(&f, &[STATUE]);
+    let rim = f.ground_at(77., 21.5);
+    for y in 13..=14 { for x in 76..=79 {
+        let i = id(&f, (x as f32 + 0.5, y as f32 + 0.5));
+        assert!(country::behind(x, y) && f.ceil[i] < SKY && f.over[i] > f.ceil[i], "no roof at {x},{y}");
+        assert!(d[i] < u16::MAX, "no way to {x},{y}");
+        assert!((f.ground[i] - country::BEHIND_H).abs() < 0.01 && f.ground[i] > rim, "{} at {x},{y}, the rim is {rim}", f.ground[i]);
+    } }
+    // The stream's bed goes nowhere uphill.
+    let n = 200; let mut last = f32::MAX;
+    for k in 0..=n {
+        let t = k as f32 / n as f32 * 3.; let i = (t as usize).min(2); let (a, b) = (country::STREAM[i + 2], country::STREAM[i + 3]);
+        let g = f.ground[id(&f, (a.0 + (b.0 - a.0) * (t - i as f32), a.1 + (b.1 - a.1) * (t - i as f32)))];
+        if k > 40 { assert!(g <= last + 0.05, "uphill at {k}: {last} to {g}"); }
+        last = last.min(g).max(if k <= 40 { g } else { f32::MIN });
+    }
+}
+
+#[test]
 fn a_run_is_begun_in_a_few_strides() {
     let mut w = above();
     for k in 0..240 {
@@ -61,25 +82,40 @@ fn a_run_is_begun_in_a_few_strides() {
     panic!("still above at {},{}: {:?}", w.player.x, w.player.y, w.prompt);
 }
 
-/// What anybody has from the first minute is enough: a blade, and patience.
+/// What anybody has from the first minute is enough: a blade, and patience. What breaks differs from seed to seed, and so does
+/// what is left lying in the gap.
 #[test]
 fn a_blade_opens_each_way_out() {
     let ways = [((48.5, 49.5), stones()[0], (45.5, 49.5)), ((60.5, 56.4), STACKED[0], (60.5, 59.5)), ((63.4, 52.5), STATUE, (66.5, 52.5))];
+    let mut stuck = vec![];
     for (from, at, beyond) in ways {
-        let mut w = above();
-        stand(&mut w, from, at);
-        let aim = Some(w.player.face);
-        let mut took = None;
-        for k in 0..60 * 60 {
-            w.step(&Input { attack: k % 10 == 0, aim, pitch: -0.25, ..Default::default() });
+        let mut took = vec![];
+        for seed in 1..=40 {
+            let mut w = World::above(seed, Delver::ALL[0]);
+            w.events.clear();
+            stand(&mut w, from, at);
+            let aim = Some(w.player.face);
             let i = w.floor.idx(at.0, at.1);
-            if w.floor.flags[i] & SOLID == 0 { took = Some(k as f32 * DT); break; }
+            let mut k = 0;
+            while w.floor.flags[i] & SOLID != 0 && k < 60 * 60 { w.step(&Input { attack: k % 10 == 0, aim, pitch: -0.25, ..Default::default() }); w.events.clear(); k += 1; }
+            if k == 60 * 60 { stuck.push(format!("seed {seed}: {at:?} holds")); continue; }
+            took.push(k as f32 * DT);
+            let off = |w: &World| (w.player.x - beyond.0).hypot(w.player.y - beyond.1);
+            // Six seconds: a stump has to be leaned on before it gives, and the slowest took 4.4.
+            // Straight on, and back to the middle of the gap when something pushes them out of it, as anybody would.
+            let (c, n) = (w.player.face.cos(), w.player.face.sin());
+            for _ in 0..360 {
+                let aside = ((at.1 - w.player.y) * c - (at.0 - w.player.x) * n).clamp(-0.5, 0.5);
+                w.step(&Input { mx: c - n * aside, my: n + c * aside, aim, ..Default::default() });
+                w.events.clear();
+                if off(&w) < 0.8 { break; }
+            }
+            if off(&w) >= 1.5 { stuck.push(format!("seed {seed}: {at:?} is open, but stuck at {:.2},{:.2}", w.player.x, w.player.y)); }
         }
-        println!("{at:?} opens after {took:?} s");
-        assert!(took.is_some(), "{at:?} holds");
-        for _ in 0..240 { w.step(&Input { mx: aim.unwrap().cos(), my: aim.unwrap().sin(), aim, ..Default::default() }); if (w.player.x - beyond.0).hypot(w.player.y - beyond.1) < 0.8 { break; } }
-        assert!((w.player.x - beyond.0).hypot(w.player.y - beyond.1) < 1.5, "stuck at {},{}", w.player.x, w.player.y);
+        took.sort_by(f32::total_cmp);
+        println!("{at:?} opens after {:?} to {:?} s, on {} of 40 seeds", took.first(), took.last(), took.len());
     }
+    assert!(stuck.is_empty(), "{} of 120:\n{}", stuck.len(), stuck.join("\n"));
 }
 
 #[test]
