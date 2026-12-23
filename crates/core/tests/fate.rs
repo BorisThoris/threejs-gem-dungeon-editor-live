@@ -365,26 +365,59 @@ fn deeds_that_ask_for_understanding() {
     assert!(!w.mobs.iter().any(|m| m.id == id && m.mode != Mode::Dead), "{:?}", w.mobs[0].hp);
     assert!(!w.deeds.contains(&Deed::Unscathed), "{:?}", w.deeds);
 }
-#[test]
-fn three_things_in_one_fight_and_six_in_a_run() {
+/// Three pairs brought together, with somebody held in the middle of a fight so far from each of them.
+fn three_things(off: f32) -> World {
     let mut w = room();
     w.player.lives = 9;
     let id = w.lab_guard(9.5, 5.5, true);
-    let hold = |w: &mut World| for m in &mut w.mobs { if m.id == id { m.set(Mode::Stagger); (m.timer, m.hp, m.x, m.y) = (60., 4, 9.5, 5.5); } };
     // Oil with a lit blade, and tallow, and then water on a fire of their own.
     for (k, s) in [Stuff::Oil, Stuff::Tallow, Stuff::Oil].into_iter().enumerate() {
         assert!(!w.deeds.contains(&Deed::ThreeWays), "{k}");
         let x = 7.5 + 2. * k as f32;
+        let hold = |w: &mut World| for m in &mut w.mobs { if m.id == id { m.set(Mode::Stagger); (m.timer, m.hp, m.x, m.y) = (60., 4, x, 8.3 - off); } };
         (w.player.x, w.player.y) = (x, 9.5);
         w.lab_pour(s, x, 8.3);
         w.lab_blade();
         for i in 0..90 { hold(&mut w); if k == 2 && i > 60 && i % 5 == 0 { w.lab_pour(Stuff::Water, x, 8.3); } w.step(&Input { pitch: -0.75, attack: i == 0, ..still(&w) }); }
     }
+    w
+}
+#[test]
+fn three_things_in_one_fight_and_six_in_a_run() {
+    let mut w = three_things(2.);
     assert!(w.deeds.contains(&Deed::ThreeWays), "{:b} {:?}", w.fate.tried, w.deeds);
+    // In sight, and in no fight that this had to do with. They are tried all the same.
+    let far = three_things(5.);
+    assert!(!far.deeds.contains(&Deed::ThreeWays) && far.fate.tries() >= 3, "{:b} {:?}", far.fate.tried, far.deeds);
+    assert!(far.mobs.iter().any(|m| far.beside(m.x, m.y)));
     assert!(!w.deeds.contains(&Deed::Assayer));
     w.fate.tried |= 0b111111;
     w.step(&still(&w));
     assert!(w.deeds.contains(&Deed::Assayer));
+}
+
+/// How often the bot does each deed about matter without meaning to, in the sixty runs of `playthrough`.
+#[test]
+#[ignore = "a measurement, not a check: cargo test --release --test fate -- --ignored --nocapture deeds_in"]
+fn deeds_in_sixty_runs() {
+    let of = |t: u32| (0..60u32).filter(|s| s % 4 == t).map(|seed| {
+        let mut w = World::new(seed * 7919 + 5, Delver::ALL[seed as usize % Delver::ALL.len()]);
+        let mut bot = Bot::new(seed % 2 == 0);
+        for _ in 0..25 * 60 * 60 {
+            let i = bot.play(&w);
+            w.step(&i);
+            w.events.clear();
+            if w.phase == Phase::Crossroads { w.climb_out(); }
+            if matches!(w.phase, Phase::Won | Phase::Lost) { break; }
+        }
+        (seed, w.deeds.clone(), w.fate.tries())
+    }).collect::<Vec<_>>();
+    let mut all: Vec<_> = std::thread::scope(|s| { let t: Vec<_> = (0..4).map(|t| s.spawn(move || of(t))).collect(); t.into_iter().flat_map(|t| t.join().unwrap()).collect() });
+    all.sort_by_key(|a| a.0);
+    for d in [Deed::Unscathed, Deed::ThreeWays, Deed::Conductor, Deed::Doused, Deed::Assayer] {
+        let who: Vec<u32> = all.iter().filter(|a| a.1.contains(&d)).map(|a| a.0).collect();
+        println!("{} in {} of {}: {who:?}", d.info().0, who.len(), all.len());
+    }
 }
 
 // ------------------------------------------------------------ many deaths
