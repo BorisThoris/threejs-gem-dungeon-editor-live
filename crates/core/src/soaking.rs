@@ -214,7 +214,7 @@ mod tests {
     #[test]
     fn a_patch_is_some_sixteen_grains_of_one_stuff() {
         for f in Figure::ALL {
-            let (p, q) = (patches(f), plan(f));
+            let (p, q) = (patches(*f), plan(*f));
             assert_eq!(p.places.iter().map(Vec::len).sum::<usize>(), q.slots.len());
             assert!(p.places.iter().zip(&p.stuff).all(|(at, s)| at.iter().all(|i| q.slots[*i as usize].stuff == *s)));
             assert!(p.stuff.len() < u16::MAX as usize);
