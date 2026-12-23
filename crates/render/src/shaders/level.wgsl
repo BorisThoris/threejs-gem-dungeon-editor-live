@@ -4,7 +4,7 @@ struct In {
     @location(0) pos: vec4f, @location(1) size: vec2f, // w: height of the ground the wall stands on
     @location(3) lift: vec4i, // how much higher each corner is than the rectangle's, in 512ths; the odd ones are of corners that may slip
     @location(4) east: vec4f, @location(5) south: vec4f, // how steeply the ground falls that way at each corner, in one and a halves
-    @location(2) meta_: vec4u, // kind (0 floor, 1 ceiling, 2..5 wall facing east, south, west, north, 6 water), layer, neighbours, over 127 what fs_land draws, or of a ceiling: 120 broken open, 100 to 103 a crack that opens, 110 one that has closed, or 1 to 96 how much is asked of it; 127 what was inside a wall until somebody broke that (masonry.rs)
+    @location(2) meta_: vec4u, // kind (0 floor, 1 ceiling, 2..5 wall facing east, south, west, north, 6 water), layer, neighbours, over 127 what fs_land draws, or of a ceiling: 120 broken open, 100 to 103 a crack that opens, 110 one that has closed, or 1 to 96 how much is asked of it; 126 what was inside a wall until somebody broke that (masonry.rs)
 }
 struct Mid {
     @builtin(position) clip: vec4f, @location(0) at: vec3f, @location(1) uv: vec2f,
@@ -99,7 +99,7 @@ fn lap(by: u32, e: vec4f) -> f32 { return min(min(select(9.0, e.x, (by & 1u) != 
 fn foam(color: vec3f, near: f32, q: vec2f) -> vec3f { return select(color, color * 2.0 + vec3f(0.03, 0.05, 0.05), near < 0.05 + 0.06 * noise(q * 2.0 + g.eye.w * 0.5)); }
 
 /// Whether it was inside a wall until somebody broke that.
-fn raw(m: Mid) -> bool { return m.meta_.w == 127u; }
+fn raw(m: Mid) -> bool { return m.meta_.w == 126u; }
 
 @fragment fn fs(m: Mid) -> Surface {
     let kind = m.meta_.x; let by = m.meta_.z; let time = g.eye.w;
