@@ -62,7 +62,7 @@ impl Bound {
         let read = |s: Option<&str>| s.unwrap_or("").split(',').filter_map(|p| { let mut p = p.split(':'); let w = Weapon::from_index(p.next()?.parse().ok()?)?; Some((w as usize, named(p.next()?)?, p.next()?.parse::<u16>().ok().filter(|n| *n > 0)?)) }).filter(|k| Weapon::ALL[k.0].info().balls == 0).collect::<Vec<_>>();
         let mut b = Bound::default();
         for (w, stuff, left) in read(edges) { if stuff.hone().is_some() { b.edges[w] = Some(Edge { stuff, left: left.min(EDGE_TAKES) }); } }
-        for (w, stuff, left) in read(on) { if coats(stuff) { b.coats[w] = Some(Coat { stuff, left: (left as u8).min(COAT_LASTS) }); } }
+        for (w, stuff, left) in read(on) { if coats(stuff) { b.coats[w] = Some(Coat { stuff, left: left.min(COAT_LASTS as u16) as u8 }); } }
         b
     }
 }

@@ -75,3 +75,11 @@ fn a_save_makes_nobody_who_could_not_be() {
         if let Some(w) = World::resume(&bad) { check::all(&w).and(check::room(&w)).unwrap_or_else(|e| panic!("{key}={to}: {e}")); assert!(w.cycle < 100_000, "{key}={to}"); }
     }
 }
+
+/// 256 of something is not none of it.
+#[test]
+fn a_coat_out_of_a_save_has_something_left() {
+    let t = World::new(5, data::Delver::ALL[0]).checkpoint().to_string();
+    let w = World::resume(&fuzz::put(&t, "coats", "0:Oil:256")).expect("it can be read");
+    assert!(w.checkpoint().contains("0:Oil:3"), "{}", w.checkpoint());
+}
