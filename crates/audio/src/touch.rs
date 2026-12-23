@@ -86,7 +86,7 @@ pub fn heard(w: &World, e: &Event) -> Option<f32> {
     }.pack())
 }
 
-fn body(t: Timbre) -> Body {
+pub(crate) fn body(t: Timbre) -> Body {
     match t { Timbre::Bell => Body::Bell, Timbre::Crystal => Body::Crystal, Timbre::Glass => Body::Glass, Timbre::Wood => Body::Wood, Timbre::Stone => Body::Stone, Timbre::Iron => Body::Iron, Timbre::Bone => Body::Bone, Timbre::Skin => Body::Skin }
 }
 /// Whether it gives way under what falls on it. Some of what once ran has gone hard, and that is stone.

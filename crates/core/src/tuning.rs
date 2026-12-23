@@ -1188,6 +1188,28 @@ pub mod wonders {
     pub const STRAYS: usize = 6;
 }
 
+/// Cracks that drink. See `crate::secrets::mouth`.
+pub mod mouth {
+    /// How likely a floor has one.
+    pub const CHANCE: f32 = 0.6;
+    /// Tiles from its lip within which what lies there is tried; and grains it swallows in one beat.
+    pub const REACH: f32 = 0.55;
+    pub const GULP: usize = 12;
+    /// What it likes by the bank's rows: `tinder`, `edge`, and how many seconds its ring lasts.
+    pub const BURNS: f32 = 0.5;
+    pub const HARD: f32 = 4.;
+    pub const RINGS: f32 = 0.3;
+    /// All the ether it has to give, as in `secrets::WORTH`; how much it gives at once, and for how many grains.
+    pub const PURSE: f32 = 5.;
+    pub const PAYS: f32 = 0.5;
+    pub const PER: u32 = 10;
+    /// Tiles from which it is heard, and seconds from one hum to the next.
+    pub const HEARD: f32 = 5.;
+    pub const HUMS_EVERY: f32 = 5.;
+    /// Grains of what it would not have, before it.
+    pub const LITTER: usize = 40;
+}
+
 /// The open sky and its weather. See `crate::sky`.
 pub mod sky {
     /// Seconds in a day, the hour the first one begins at, and for how long it stays fair.

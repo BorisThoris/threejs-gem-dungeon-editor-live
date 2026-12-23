@@ -53,6 +53,7 @@ fn caption(e: Ev) -> Option<(&'static str, f32)> {
         Cry => ("a small cry", 9.), Click => ("clicking, and then a silence", 12.), Clamp => ("a shell, shutting on stone", 7.), Thunder => ("thunder", 60.),
         Quench => ("steam, hissing", 12.), Arc => ("a charge, crackling through the wet", 16.), Pour => ("something running out", 8.), Clang => ("iron, stopping a blow", 10.), Disarm => ("a weapon, spinning away", 10.), Crack => ("your lantern's glass, cracking", 3.),
         Toll => ("a great bell", 99.),
+        Hum => ("a crack in the wall, humming", 5.), Gulp => ("the wall, swallowing", 9.),
         Flood => ("a gate gives, and something is coming", 30.), Creak => ("wood, straining", 12.),
         _ => return None,
     })
@@ -67,6 +68,7 @@ impl Hud {
             // Whoever minds its own business may walk about.
             if e.kind == Ev::Tread && !w.mobs.iter().any(|m| m.id as u64 == e.cells && m.mode == gem_core::Mode::Chase) { continue; }
             // The same sound again only moves its line.
+            let text = if e.kind == Ev::Gulp && e.n < 0.5 { "the wall, spitting something out" } else { text };
             let text = if e.kind == Ev::Toll && e.n < 0.5 { "a hum, low, in the stone" } else { text };
             if let Some(c) = self.captions.iter_mut().find(|c| c.ev == e.kind) { (c.x, c.y, c.t) = (e.x, e.y, c.t.min(0.3)); continue; }
             if self.captions.len() >= 4 { self.captions.remove(0); }

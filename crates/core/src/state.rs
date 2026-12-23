@@ -300,6 +300,10 @@ pub enum Ev {
     Clamp,
     /// Lightning. n: 1 if it came down there, 0 if it was a long way off.
     Thunder,
+    /// A crack hums like what it wants. n: that, as a `Stuff`.
+    Hum,
+    /// It has been given something. n: 1 if it kept any of it, 0 if it had it back out.
+    Gulp,
     Notice,
 }
 

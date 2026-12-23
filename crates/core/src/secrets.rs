@@ -16,7 +16,9 @@ use crate::tuning::heat::THAWS;
 use crate::tuning::secrets::*;
 use gem_matter::{Figure, Meet, Stuff, bank, meet, plan};
 
+mod mouth;
 mod tales;
+pub use mouth::{Likes, Mouth};
 pub use tales::{Scene, Tale};
 
 /// What somebody put away.
@@ -63,7 +65,7 @@ pub struct Frozen { pub at: (f32, f32), pub room: usize, pub what: What }
 #[derive(Clone, Default, Debug)]
 pub struct Secrets {
     pub hollows: Vec<Hollow>, pub stowed: Vec<Stowed>, pub seams: Vec<Seam>, pub scenes: Vec<Scene>,
-    pub frozen: Vec<Frozen>,
+    pub frozen: Vec<Frozen>, pub mouth: Option<Mouth>,
 }
 impl Secrets {
     pub fn inside(&self, thing: usize) -> Option<What> { self.stowed.iter().find(|s| s.thing == thing).map(|s| s.what) }
@@ -212,6 +214,7 @@ impl World {
         }
         self.tell_of_digging();
         self.archive_knows();
+        self.lay_mouth(&busy);
         self.freeze_in();
     }
 
@@ -450,7 +453,7 @@ impl World {
 
     pub(crate) fn secrets_step(&mut self) {
         let beat = self.sim.beat;
-        if beat.is_multiple_of(SEEP_EVERY) { self.seeps(); self.tales_step(); self.stays_cold(); }
+        if beat.is_multiple_of(SEEP_EVERY) { self.seeps(); self.tales_step(); self.stays_cold(); self.mouth_step(); }
         if beat.is_multiple_of(EATS_EVERY) { self.eaten(); }
         // What was in a thing that is no more lies where it stood; paper does not come through a fire.
         let mut k = 0;

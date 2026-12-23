@@ -435,6 +435,7 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             for k in &secrets.stowed { h.u(&[k.thing]); }
             for k in &secrets.seams { h.u(&[k.thing]); h.f(&[k.left]); }
             for k in &secrets.frozen { h.f(&[k.at.0, k.at.1]); }
+            if let Some(m) = &secrets.mouth { h.i(&[m.seam.0, m.seam.1]); h.u(&[m.likes as usize, m.had as usize]); h.f(&[m.purse]); }
         }),
         part("hoard", &|h| {
             for c in hoard { h.u(&[c.thing, c.whose as usize]); h.t(&c.holds); h.b(&[c.known]); }
