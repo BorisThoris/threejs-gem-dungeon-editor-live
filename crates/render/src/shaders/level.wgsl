@@ -398,7 +398,7 @@ fn earth(m: Mid, face: bool, up: vec2f, over: bool) -> vec3f {
     let wall = face && m.size.y >= 0.35;
     let own = m.meta_.w & 7u;
     let near = vec4u(m.meta_.y & 7u, (m.meta_.y >> 3u) & 7u, (m.meta_.y >> 6u) | (((m.meta_.w >> 3u) & 1u) << 2u), (m.meta_.w >> 4u) & 7u);
-    let at = select(m.at.xy, up, face);
+    let at = select(m.at.xy, up, wall);
     let p = floor(at * 16.0);
     var kind = own;
     if (!face && !over) {
@@ -411,7 +411,8 @@ fn earth(m: Mid, face: bool, up: vec2f, over: bool) -> vec3f {
     }
     // Too far to tell one pixel from the next, it goes even, or it would crawl.
     let sharp = 1.0 - smoothstep(9.0, 26.0, distance(m.at, g.eye.xyz));
-    let fine = mix(0.5, hash(p), sharp);
+    // The grain of a step goes up its face; how it is coloured is the ground's.
+    let fine = mix(0.5, hash(floor(select(at, up, face) * 16.0)), sharp);
     let blot = noise(p * 0.12); let broad = noise(at * 0.17 + 5.0);
     let tone = clamp(blot * 0.6 + fine * 0.45 - 0.02, 0.0, 1.0);
     let k = floor(tone * 5.0) / 4.0;
