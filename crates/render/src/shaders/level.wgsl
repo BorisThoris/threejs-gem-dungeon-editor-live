@@ -4,7 +4,7 @@ struct In {
     @location(3) lift: vec4i, // how much higher each corner is than the rectangle's, in 256ths
     @location(4) east: vec4f, @location(5) south: vec4f, // how steeply the ground falls that way at each corner, in one and a halves
     @location(6) north: vec4f, @location(7) under: vec4f, // how far each corner is moved east and south, in halves: of a wall, first its top
-    @location(2) meta_: vec4u, // kind (0 floor, 1 ceiling, 2..5 wall facing east, south, west, north, 6 water), layer, neighbours, spare: over 127 out of doors, 1 in a cave
+    @location(2) meta_: vec4u, // kind (0 floor, 1 ceiling, 2..5 wall facing east, south, west, north, 6 water), layer, neighbours, spare: over 127 out of doors, 253 in a cave
 }
 struct Mid {
     @builtin(position) clip: vec4f, @location(0) at: vec3f, @location(1) uv: vec2f,
@@ -29,7 +29,7 @@ struct Surface { @location(0) color: vec4f, @location(1) shape: vec4f }
         default: { at.x += c.x * v.size.x; at.y += c.y * v.size.y; }
     }
     let k = u32(c.x + 2.0 * c.y);
-    if (v.meta_.w == 1u) {
+    if (any(v.north != vec4f(0.0)) || any(v.under != vec4f(0.0))) {
         // Nothing in a cave is square, so nor is what is behind it.
         switch v.meta_.x {
             case 1u: { away = e.z > f32(max(max(v.lift.x, v.lift.y), max(v.lift.z, v.lift.w))) / 256.0; }
@@ -73,7 +73,7 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
     let s = squeeze(select(dpdx(flat_uv), dpdx(wall_uv), wall) * size, select(dpdy(flat_uv), dpdy(wall_uv), wall) * size);
     let gx = vec2f(s.fine / size.x, 0.0); let gy = vec2f(0.0, s.fine / size.y);
     var color = vec3f(0.0); var aux = vec4f(0.0);
-    let wild = m.meta_.w > 127u; let cave = m.meta_.w == 1u && !water;
+    let cave = m.meta_.w == 253u && !water; let wild = m.meta_.w > 127u && m.meta_.w < 253u;
     var facet = normalize(cross(dpdx(m.at), dpdy(m.at)));
     if (dot(facet, g.eye.xyz - m.at) < 0.0) { facet = -facet; }
     for (var k = 0; k < select(s.looks, 0, wild || cave); k++) {

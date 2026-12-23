@@ -86,3 +86,28 @@ fn a_ravine_is_walked_from_end_to_end_and_has_a_place_for_its_bridge() {
         assert!((f.ground[a] - f.ground[a + w]) > 2., "seed {seed}: no edge");
     }
 }
+
+#[test]
+fn a_cave_on_a_real_floor_lies_like_one_and_the_rooms_round_it_stay_built() {
+    use gem_core::land::Soil;
+    use gem_core::place::Shape;
+    let (mut caves, mut lean) = (0, 0);
+    for seed in 0..60 { for depth in 1..=3 {
+        let f = Floor::generate(seed, depth, Options::default());
+        let w = f.w as usize;
+        let cave = |r: usize| f.site(r).shape == Shape::Cave && matches!(f.rooms[r].kind, RoomKind::Normal | RoomKind::Treasure);
+        for i in open(&f) {
+            let grown = f.room_at[i] >= 0 && cave(f.room_at[i] as usize);
+            assert_eq!(f.soil.get(i).copied().unwrap_or_default() == Soil::Rock, grown, "seed {seed} depth {depth}: {},{}", i % w, i / w);
+            if f.door_at[i] >= 0 { assert_eq!(f.ground[i], 0., "a doorway off the level"); }
+        }
+        for r in 0..f.rooms.len() { if cave(r) {
+            let g: Vec<f32> = open(&f).into_iter().filter(|&i| f.room_at[i] == r as i16).map(|i| f.ground[i]).collect();
+            let (lo, hi) = g.iter().fold((9f32, -9f32), |(a, b), g| (a.min(*g), b.max(*g)));
+            caves += 1;
+            lean += (hi - lo >= 0.75) as usize;
+        } }
+    } }
+    // Small ones between many doors have little room to lie high or low in.
+    assert!(caves >= 60 && lean * 10 >= caves * 8, "{lean} of {caves} caves have a high and a low");
+}
