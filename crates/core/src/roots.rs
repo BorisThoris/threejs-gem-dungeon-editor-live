@@ -324,7 +324,10 @@ impl World {
             if self.root_lost(i, k) { continue; }
             let foul = foul(s);
             wets[k] = Some(Damp { wet: FULL, bad: if foul { 1. } else { 0. }, cold: 0. });
-            if self.roots.runs[i].sap[k] < 0.97 || foul { let c = self.pools.cell(x, y); self.pools.lift(c, DRINKS); }
+            if self.roots.runs[i].sap[k] < 0.97 || foul {
+                // A pool with a bottom of its own never runs out.
+                if self.pools.at(x, y).is_some() { let c = self.pools.cell(x, y); self.pools.lift(c, DRINKS); }
+            }
         }
         if let Some(w) = wets[0].filter(|_| self.roots.runs[i].up.is_none()) { (wants, brings) = (w.wet, w.bad); }
         // From what grows out of it water comes back, if there is more of it there.
@@ -429,7 +432,8 @@ impl World {
         gaps.truncate(GROWS);
         let r = &mut self.roots.runs[i];
         for j in &gaps { r.body.put(p, *j, lean(f).skin[*j]); if f != Figure::Vine { r.grips |= 1 << on(*j); } }
-        r.shown = [0; LENGTHS];
+        // What is new is painted like the rest.
+        r.shown = [u8::MAX; LENGTHS];
         if !gaps.is_empty() { let (at, s) = (on(gaps[0]), r.sap.iter().fold(0f32, |a, s| a.max(*s))); r.sap[at] = r.sap[at].max(s * 0.8); self.root_parts(i, V::default()); }
     }
     /// Its skin says how it is.
@@ -442,10 +446,8 @@ impl World {
         let (p, of) = (plan(r.f), lengths(r.f));
         for (j, s) in p.slots.iter().enumerate() {
             let k = of[s.part as usize] as usize;
-            let was = r.body.skin[j];
-            // What is charred stays black.
-            if now[k] == r.shown[k] || !was.held || was.heat > 0 || was.rgb != coloured(s.rgb, r.shown[k]) { continue; }
-            r.body.becomes(j, s.stuff, coloured(s.rgb, now[k]));
+            // Only its own colour: that it is charred is a stain on top of that, and stays.
+            if now[k] != r.shown[k] && r.body.skin[j].held && !s.core { r.body.skin[j].rgb = coloured(s.rgb, now[k]); r.body.touch(j); }
         }
         r.shown = now;
     }

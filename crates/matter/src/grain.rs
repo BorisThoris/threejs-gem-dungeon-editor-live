@@ -169,7 +169,8 @@ fn fill(m: &Model, all: &[u16], k: f32, gap: f32, first: &[usize], slots: &mut V
         let (d, _, id) = m.dist(at, all);
         if d > -0.75 * gap { continue; }
         let p = &m.prims[id as usize];
-        let stuff = p.mat.stuff.or_else(|| stuff_of(p.mat.ramp)).unwrap_or(Stuff::Stone);
+        // Bark is only ever the skin of wood.
+        let stuff = p.mat.stuff.map(|s| if s == Stuff::Bark { Stuff::Wood } else { s }).or_else(|| stuff_of(p.mat.ramp)).unwrap_or(Stuff::Stone);
         // Leaves have air between them.
         if stuff == Stuff::Leaf { continue; }
         let (part, own) = place(p, first[id as usize], p.r.back(at - p.t));

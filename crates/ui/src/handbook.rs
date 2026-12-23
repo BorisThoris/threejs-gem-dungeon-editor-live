@@ -8,32 +8,9 @@ use crate::sheet::Nine;
 use crate::ui::Ui;
 use crate::*;
 use gem_core::learn::Learnt;
-use gem_matter::{Meet, Stuff, bank::{self, MEETINGS}};
+use gem_matter::{Stuff, bank::{self, MEETINGS}};
 
-/// Open fire goes by `Ember` in the table, and by its own name everywhere else.
-pub fn name(s: Stuff) -> &'static str { if s == Stuff::Ember { "fire" } else { s.row().name } }
-/// A row of the table, as a sentence.
-pub fn fact(i: usize) -> String {
-    let (a, b, how) = MEETINGS[i];
-    let (a, b) = (crate::satchel::heading(name(a)), name(b));
-    match how {
-        Meet::Quench => format!("{a} puts out {b}."),
-        Meet::Light => format!("{a} takes {b}."),
-        Meet::Set(into) => format!("{a} sets hard in {b}, as {}.", name(into)),
-        Meet::Eat => format!("{a} eats {b}."),
-        Meet::Temper => format!("{a}, hot, goes cold and brittle in {b}."),
-        Meet::Melt => format!("{a} melts by {b}."),
-        Meet::Feed => format!("{a} grows on {b}."),
-        Meet::Sicken => format!("{a} gets into {b}, and goes on harming it."),
-        Meet::Mend => format!("{a} closes {b}."),
-        Meet::Cure => format!("{a} is spent on {b}, and undoes it."),
-        Meet::Flash => format!("{a} goes off at {b}, all at once."),
-        Meet::Wake => format!("{a} goes back to its shape by {b}."),
-        Meet::Draw => format!("{a} draws {b} to it."),
-        Meet::Float => format!("{a} floats on {b}, and what burns still burns there."),
-        Meet::Foul => format!("{a} spreads through {b} and fouls all of it."),
-    }
-}
+pub use gem_matter::bank::{fact, name};
 /// What its row says of it.
 fn traits(s: Stuff) -> String {
     let k = s.row();
