@@ -60,6 +60,25 @@ fn bile_on_bare_bone_is_answered_and_on_plate_it_is_not_idle() {
     }
 }
 
+#[test]
+fn poison_on_bare_bone_is_answered_and_a_rinse_is_not_a_try_for_nothing() {
+    let mut w = empty();
+    w.lab_guard(9.5, 7.2, false);
+    let m = w.mobs.last_mut().unwrap();
+    (m.hp, m.max_hp, m.timer) = (40, 40, 99.);
+    m.set(Mode::Stagger);
+    m.strip(&[gem_matter::Zone::Held]);
+    w.player.gear.bound.coats[0] = Some(Coat { stuff: Stuff::Venom, left: 3 });
+    swing(&mut w, 0.);
+    assert_eq!((many(&w, Ev::Idle), known(&w).still), (1, vec![pair(Stuff::Venom, Stuff::Bone)]), "{}", w.notice);
+    let mut w = empty();
+    for _ in 0..3 { w.lab_pour(Stuff::Water, 9.5, 7.3); }
+    w.player.gear.bound.coats[0] = Some(Coat { stuff: Stuff::Venom, left: 3 });
+    swing(&mut w, down(1.2));
+    assert!(w.player.gear.bound.coats[0].is_none());
+    assert_eq!((many(&w, Ev::Idle), many(&w, Ev::Nearly)), (0, 0), "{}", w.notice);
+}
+
 /// A dip that works, a blow at nothing, and whatever the dungeon does by itself are not tries.
 #[test]
 fn nothing_is_said_where_something_came_of_it_or_nobody_tried() {
