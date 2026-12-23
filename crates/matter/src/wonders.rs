@@ -3,7 +3,7 @@
 use crate::foes::SHADE;
 use crate::palette::*;
 use crate::sdf::*;
-use crate::{Act, Figure};
+use crate::{Act, Figure, Stuff};
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 /// Old iron, gone over by hand, and streaked where the wet runs down it.
@@ -15,16 +15,20 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
     match f {
         // Taller than whoever stands before it, a hand's breadth off the floor. With `Open` it swings, from one side at 0 to the other at 1.
         Bell => {
-            let iron = PLATE.up(0.2).pat(cast);
+            // Gone green, but where the lip is rubbed.
+            let green = mat(TEAL).up(-1.1).spec(1.2).pat(cast).of(Stuff::Iron);
+            let bright = mt(GOLD, -1.2).spec(1.).of(Stuff::Iron);
             let swing = if act == Act::Open { (t - 0.5) * 0.36 } else { 0. };
             m.within(v(0., 0., 2.75), roll(swing), |m| {
-                m.put(iron, Shape::Cone(0.66, 0.44, 0.62), v(0., 0., -1.75)).join(0.05, iron.up(0.6), Shape::Cone(0.80, 0.66, 0.13), v(0., 0., -2.46)).join(0.08, iron, Shape::Cyl(0.40, 0.10, 0.06), v(0., 0., -1.08));
-                m.cut(SHADE, Shape::Cone(0.70, 0.38, 0.75), v(0., 0., -1.95));
-                for (r, z) in [(0.70, -2.26), (0.52, -1.50), (0.48, -1.34)] { m.put(PLATE.up(1.2), Shape::Ring(r, 0.022), v(0., 0., z)); }
+                // From the crown down: a shoulder, a waist that hardly widens, and a lip that does.
+                m.put(green, ball(0.42, 0.42, 0.20), v(0., 0., -1.12)).join(0.06, green, Shape::Cone(0.50, 0.42, 0.34), v(0., 0., -1.44)).join(0.08, green, Shape::Cone(0.64, 0.50, 0.24), v(0., 0., -2.00)).join(0.05, green, Shape::Cone(0.88, 0.64, 0.17), v(0., 0., -2.38));
+                m.cut(SHADE, Shape::Cone(0.76, 0.36, 0.70), v(0., 0., -1.98));
+                for (r, z) in [(0.87, -2.53), (0.66, -2.20), (0.45, -1.16)] { m.put(bright, Shape::Ring(r, 0.026), v(0., 0., z)); }
                 // Cannons, and the bar they hang on.
-                for k in [-0.16, 0.16] { m.limb(PLATE.up(0.5), v(k, 0., -1.05), v(k, 0., -0.68), 0.05, 0.05); }
-                m.limb(PLATE.up(0.1), v(-0.30, 0., -0.66), v(0.30, 0., -0.66), 0.07, 0.07).limb(PLATE.up(0.3), v(0., 0., -0.66), v(0., 0., 2.2), 0.045, 0.045);
-                m.limb(PLATE.up(-0.2), v(0., 0., -1.10), v(0., 0., -2.44), 0.035, 0.05).join(0.02, PLATE.up(0.6), orb(0.13), v(0., 0., -2.46));
+                for k in [-0.13, 0.13] { m.limb(green.up(0.5), v(k, 0., -0.98), v(k * 0.6, 0., -0.68), 0.05, 0.04); }
+                m.limb(PLATE.up(-0.6), v(-0.26, 0., -0.66), v(0.26, 0., -0.66), 0.06, 0.06);
+                for i in 0..11 { let z = -0.52 + 0.25 * i as f32; m.limb(PLATE.up(if i % 2 == 0 { -0.3 } else { -1.1 }).thin(), v(0., 0., z - 0.09), v(0., 0., z + 0.13), 0.034, 0.034); }
+                m.limb(PLATE.up(-0.2), v(0., 0., -1.10), v(0., 0., -2.44), 0.035, 0.05).join(0.02, PLATE.up(0.6), orb(0.13), v(0., 0., -2.50));
             });
         }
         // Somebody's, lying on the jaw. The eyes are as high as a man's.

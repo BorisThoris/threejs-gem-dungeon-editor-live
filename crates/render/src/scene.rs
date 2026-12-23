@@ -147,16 +147,11 @@ impl Scene {
             let h = match t.kind { ThingKind::Statue => 0.62, ThingKind::Pillar => 0.9, _ => 0.16 };
             out.put(still(what, [t.x, t.y, foot(t, s.level) + h], t.id as f32));
         }
-        // And in one that is open, side by side.
+        // And in one that is open, whatever lies on top.
         for c in &w.hoard {
             let t = &w.floor.things[c.thing];
             if t.gone || !(t.on || w.prop(c.thing).is_some()) || !s.cam.sees([t.x, t.y, 0.6], 1.6) { continue; }
-            let (o, n) = (t.out(), c.holds.len() as f32);
-            for (k, what) in c.holds.iter().enumerate() {
-                let Some(f) = put_by(s, *what) else { continue };
-                let a = 0.3 * (k as f32 - (n - 1.) / 2.);
-                out.put(still(f, [t.x - o.1 * a, t.y + o.0 * a, foot(t, s.level) + 0.2], t.id as f32 + k as f32));
-            }
+            if let Some(f) = c.holds.iter().find_map(|h| put_by(s, *h)) { out.put(still(f, [t.x, t.y, foot(t, s.level) + 0.2], t.face + std::f32::consts::PI)); }
         }
         for l in &w.building.leaves {
             let d = &w.floor.doors[l.door];
