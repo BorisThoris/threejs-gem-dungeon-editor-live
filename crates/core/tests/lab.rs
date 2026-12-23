@@ -85,12 +85,12 @@ fn paint_does_what_the_bank_says_it_does() {
     let at = onto(&w, 1.);
     w.lab_do(|w| w.lab_paint(Some(Stuff::Bile), 0.25, false, &at)).unwrap();
     assert!(w.mobs[0].armour() < 1.);
-    assert!(said(&w, "bile ate iron: MEETINGS row 6"), "{:?}", w.why().unwrap().lines);
+    assert!(said(&w, "Bile eats iron."), "{:?}", w.why().unwrap().lines);
     let at = onto(&w, 0.7);
     w.lab_do(|w| w.lab_harm(Harm::Heat, 12, 0., None, &at)).unwrap();
     assert!(w.mobs[0].body.skin.iter().any(|s| s.heat > 100));
     w.lab_do(|w| w.lab_paint(Some(Stuff::Water), 0.25, false, &at)).unwrap();
-    assert!(w.mobs[0].body.skin.iter().any(|s| s.held && s.frail > 0) && said(&w, "brittle: MEETINGS row 7"));
+    assert!(w.mobs[0].body.skin.iter().any(|s| s.held && s.frail > 0) && said(&w, "goes cold and brittle in water."));
     w.audit().unwrap();
 }
 

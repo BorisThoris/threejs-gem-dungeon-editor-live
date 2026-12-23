@@ -25,4 +25,3 @@ homes Timber,Bone,Moss
 most 0,1,2
 worth 10
 wide 0.42
-tall 1.7

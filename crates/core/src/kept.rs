@@ -15,8 +15,8 @@ pub const KEPT: &[(MobKind, Figure)] = &[
     (MobKind::Wick, Figure::Wick),
 ];
 pub struct Kept { pub nature: Nature, /// Ether in a whole one.
-    pub worth: f32, /// Its footprint, and how tall a shadow it throws.
-    pub wide: f32, pub tall: f32 }
+    pub worth: f32, /// Its footprint.
+    pub wide: f32 }
 
 pub fn figure(k: MobKind) -> Option<Figure> { KEPT.iter().find(|p| p.0 == k).map(|p| p.1) }
 fn sheet_of(f: Figure) -> Option<&'static Kept> { sheet::of(f).map(|s| s.keep(0, || read(s).unwrap_or_else(|e| panic!("{f:?}: {e}")))) }
@@ -31,7 +31,7 @@ pub const VOICES: [(&str, Ev); 3] = [("Grind", Ev::Grind), ("Ratchet", Ev::Ratch
 
 /// The rules' lines of a sheet; what it does not say is as for a plain one.
 pub fn read(s: &Sheet) -> Result<Kept, String> {
-    let mut k = Kept { nature: Nature { hp: 5, speed: 3., slow: 1., reach: 1., flinch: 1., stride: 0.6, who: "something", voice: Ev::Grind, sleeps: false, splits: None, homes: &[], most: [0; 3] }, worth: 8., wide: 0.45, tall: 1.7 };
+    let mut k = Kept { nature: Nature { hp: 5, speed: 3., slow: 1., reach: 1., flinch: 1., stride: 0.6, who: "something", voice: Ev::Grind, sleeps: false, splits: None, homes: &[], most: [0; 3] }, worth: 8., wide: 0.45 };
     for (line, word, said) in &s.rules {
         let n = |low: f32, high: f32| said.parse::<f32>().ok().filter(|n| (low..=high).contains(n)).ok_or(format!("a number from {low} to {high}"));
         let v = &mut k.nature;
@@ -46,7 +46,7 @@ pub fn read(s: &Sheet) -> Result<Kept, String> {
                 "splits" => v.splits = if said == "nothing" { None } else { Some(MOBS.into_iter().find(|m| format!("{m:?}") == *said && *m != MobKind::Draft && crate::beings::made(*m)).ok_or("another being, as `Gob`")?) },
                 "homes" => v.homes = said.split(',').filter(|h| !h.is_empty()).map(|h| BIOMES.into_iter().find(|b| format!("{b:?}") == h).ok_or(format!("biomes, of {BIOMES:?}"))).collect::<Result<Vec<_>, _>>()?.leak(),
                 "most" => { let m: Vec<usize> = said.split(',').filter_map(|m| m.parse().ok()).filter(|m| *m <= 4).collect(); v.most = m.try_into().map_err(|_| "how many on the first, second and third floor, as `0,1,1`, and no more than 4")?; }
-                "worth" => k.worth = n(0., 40.)?, "wide" => k.wide = n(0.1, 1.5)?, "tall" => k.tall = n(0., 4.)?,
+                "worth" => k.worth = n(0., 40.)?, "wide" => k.wide = n(0.1, 1.5)?,
                 w => return Err(format!("nobody reads {w}")),
             }
             Ok(())

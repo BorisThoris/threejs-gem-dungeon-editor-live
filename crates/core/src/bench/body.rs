@@ -16,7 +16,7 @@ const TOOLS: [&str; 5] = ["paint", "wear", "bare", "belong", "cut"];
 const DABS: [Option<(f32, bool)>; 7] = [Some((0.06, false)), Some((0.06, true)), Some((0.12, false)), Some((0.12, true)), Some((0.25, false)), Some((0.25, true)), None];
 const LIMBS: [&str; 8] = ["Head", "LegL,LegR", "ArmR", "ArmL", "ArmL,ArmR", "Held", "Torso", "Loose"];
 const FACTS: [&str; 8] = ["bleeds", "mends", "hard", "drinks", "fuel", "shorts", "straps", "chills"];
-const NUMBERS: [&str; 15] = ["hp", "speed", "slow", "reach", "flinch", "stride", "size", "voice", "sleeps", "splits", "homes", "most", "worth", "wide", "tall"];
+const NUMBERS: [&str; 14] = ["hp", "speed", "slow", "reach", "flinch", "stride", "size", "voice", "sleeps", "splits", "homes", "most", "worth", "wide"];
 /// What fits a hand, a back or a belt.
 const LOADS: [Figure; 14] = { use Figure::*; [WSword, WSpear, WAxe, Torch, Crate, Barrel, Cask, Sac, Urn, Bomb, Gem, Chest, Sporecap, Key] };
 const TURNS: [&str; 7] = ["0,0,0", "0,90,0", "0,45,0", "0,180,0", "90,0,0", "180,0,0", "0,0,90"];
@@ -62,7 +62,7 @@ fn may(k: &str, w: &World) -> (Vec<String>, String) {
         "hard" => (words(&["no", "yes"]), yes(a.hard)), "drinks" => (words(&["no", "yes"]), yes(a.drinks)),
         "fuel" => (steps(20, 40., 0.), format!("{}", a.runs_on)), "shorts" => (steps(12, 0.5, 0.), format!("{}", a.shorts)), "straps" => (steps(9, 0.05, 0.), format!("{}", a.straps)), "chills" => (steps(10, 0.2, 0.), format!("{}", gem_matter::chills(Figure::Draft))),
         "hp" => (steps(29, 1., 1.), "5".into()), "speed" => (steps(35, 0.2, 0.4), "3".into()), "slow" => (steps(15, 0.1, 0.5), "1".into()), "reach" => (steps(15, 0.1, 0.5), "1".into()), "flinch" => (steps(15, 0.2, 0.), "1".into()), "stride" => (steps(14, 0.1, 0.1), "0.6".into()),
-        "size" => (steps(12, 0.05, 0.7), "1".into()), "worth" => (steps(20, 2., 0.), "8".into()), "wide" => (steps(13, 0.1, 0.2), "0.45".into()), "tall" => (steps(15, 0.2, 0.), "1.7".into()),
+        "size" => (steps(12, 0.05, 0.7), "1".into()), "worth" => (steps(20, 2., 0.), "8".into()), "wide" => (steps(13, 0.1, 0.2), "0.45".into()),
         "voice" => (VOICES.iter().map(|v| v.0.to_string()).collect(), "Grind".into()), "sleeps" => (words(&["no", "yes"]), "no".into()),
         "splits" => (words(&["nothing", "Gob"]), "nothing".into()), "most" => (words(&["0,0,0", "0,0,1", "0,1,1", "0,1,2", "1,1,1", "1,1,2", "1,2,2"]), "0,0,0".into()),
         // Each by itself, and each with every other.

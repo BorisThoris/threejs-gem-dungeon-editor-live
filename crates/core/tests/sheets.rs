@@ -342,6 +342,29 @@ fn whoever_stands_in_what_sickens_in_the_lab_is_ill() {
     // What no rule asks for is not offered.
     assert!(trial::meeting(None, Stuff::Iron, Stuff::Gold, Some(gem_matter::Meet::Draw)).is_none());
 }
+/// The rules keep what they have worked out about a creature. The draft is another one at every stroke, so nothing about the
+/// last may be left: neither its feet, nor its light, nor what it sounds like.
+#[test]
+fn a_draft_that_was_made_smaller_is_worked_out_anew() {
+    use gem_core::{groan, shine};
+    let mut w = bare();
+    let mut heard = vec![];
+    for like in ["Warden", "Bonehand", "Rat", "Warden"] {
+        w.lab_draft(&format!("like {like}\n")).unwrap();
+        w.mobs.clear();
+        w.lab_beast(MobKind::Draft, AT.0, AT.1);
+        w.lab_pour(Stuff::Water, AT.0, AT.1);
+        wait(&mut w, 1.);
+        let _it = trial::read(w.trial());
+        let (f, was) = (Figure::Draft, sheet::figure(like).unwrap());
+        assert_eq!((groan::mostly(f), groan::hollow(f)), (groan::mostly(was), groan::hollow(was)), "{like}");
+        assert_eq!(shine::Rest::whole(f).shines().all(), shine::Rest::whole(was).shines().all(), "{like}");
+        w.mobs[0].strip(&[Zone::Head]);
+        assert!((0. ..1.01).contains(&shine::share(f, &w.mobs[0].body)), "{like}");
+        heard.push(groan::mostly(f));
+    }
+    assert!(heard[0] != heard[1] && heard[0] == heard[3], "{heard:?}");
+}
 /// None of the game's own is a draft of somebody's: what is kept as a draft reads, and stands on a floor.
 #[test]
 fn what_is_kept_as_a_draft_can_be_used() {

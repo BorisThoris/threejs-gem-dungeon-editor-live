@@ -221,12 +221,14 @@ impl World {
                 if sears(s) { if was.held { heat(b, i, ALIGHT, true); } continue; }
                 if was.held {
                     let how = meet(s, was.stuff);
-                    if matches!(how, Some((Meet::Eat, true))) { b.drop(slot, i); came = Some((was.stuff, spots[i])); continue; }
+                    if matches!(how, Some((Meet::Eat, true))) { b.drop(slot, i); b.gnawed(p, i); came = Some((was.stuff, spots[i])); continue; }
                     if crate::wet::douses(s) && was.heat > 0 {
                         let sharp = was.heat <= ALIGHT && matches!(how, Some((Meet::Temper, _))) && degrees(was.heat) > s.row().warmth.boils.unwrap_or(f32::MAX);
                         if sharp { came = Some((was.stuff, spots[i])); }
+                        let on = b.stain(i);
                         b.drop(slot, i);
                         b.put(p, i, crate::ether::Skin { heat: 0, frail: if sharp { BRITTLE } else { 0 }, ..was });
+                        b.stain_with(i, on);
                         continue;
                     }
                     b.drop(slot, i);
@@ -361,7 +363,7 @@ impl World {
                             let k = b.skin[i];
                             if !k.held || !part.map_or((spots[i] - at).len() < HEAT_REACH, |z| s.zone == z) { continue; }
                             if harm == Harm::Heat { heat(b, i, k.heat.saturating_add(steps), steps >= ALIGHT / 4); continue; }
-                            if k.heat > ALIGHT { b.drop(s, i); b.put(p, i, crate::ether::Skin { heat: 0, ..k }); continue; }
+                            if k.heat > ALIGHT { let on = b.stain(i); b.drop(s, i); b.put(p, i, crate::ether::Skin { heat: 0, ..k }); b.stain_with(i, on); continue; }
                             if k.heat == 0 { continue; }
                             let to = k.heat.saturating_sub(steps);
                             let boils = Stuff::Water.row().warmth.boils.unwrap_or(f32::MAX);
