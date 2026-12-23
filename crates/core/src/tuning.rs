@@ -311,7 +311,7 @@ pub mod building {
     pub const DOOR_PLANKS: usize = 5;
     pub const DOOR_BLAST: f32 = 2.4;
     pub const DOOR_BURNS: f32 = 14.;
-    pub const DOOR_BURN_EVERY: u32 = 8;
+    pub const DOOR_BURN_EVERY: u32 = 30;
     pub const DOOR_HEARD: f32 = 12.;
     pub const DOOR_FALLS_HEARD: f32 = 18.;
     /// How far up a door goes when it is open.
@@ -332,6 +332,7 @@ pub mod made {
     pub const SLAG: f32 = 24.;
     pub const BILE: f32 = 10.;
     pub const LEAK: f32 = 14.;
+    pub const RUN: f32 = 14.;
     pub const TRAIL: f32 = 5.;
     pub const BLOOD: f32 = 16.;
     pub const CAULDRON_HOLDS: f32 = 40.;

@@ -12,6 +12,17 @@ fn wait(w: &mut World, l: &mut Learnt, s: f32) { for _ in 0..(s * 60.) as u32 { 
 fn every_meeting_is_noticed_when_it_comes_about() {
     for (a, b, how) in MEETINGS {
         let (mut w, mut l) = (room(), Learnt::default());
+        if how == Meet::Temper {
+            // Iron is not poured: somebody wears it, and stands in a fire, and then in water.
+            w.lab_guard(9.5, 6.5, true);
+            let hold = |w: &mut World| for m in &mut w.mobs { m.set(Mode::Stagger); (m.timer, m.hp, m.max_hp, m.x, m.y) = (9., 900, 900, 9.5, 6.5); };
+            w.lab_light(9.5, 6.5);
+            for _ in 0..12 { hold(&mut w); wait(&mut w, &mut l, 0.25); }
+            assert!(!l.met.contains(&(a, b)), "before there is any: {l:?}");
+            for _ in 0..8 { hold(&mut w); w.lab_pour(b, 9.5, 6.5); wait(&mut w, &mut l, 0.25); }
+            assert!(l.met.contains(&(a, b)), "{a:?} and {b:?}: {l:?}");
+            continue;
+        }
         w.lab_pour(a, 9.5, 6.5);
         wait(&mut w, &mut l, 0.5);
         assert!(l.stuffs.contains(&a) && l.met.is_empty(), "{a:?} by itself: {l:?}");
