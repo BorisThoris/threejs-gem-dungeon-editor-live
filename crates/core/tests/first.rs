@@ -55,6 +55,8 @@ fn a_dead_mans_plates_are_near_the_way_in_and_block_nothing() {
         let l = suits[0];
         assert!(suits.len() == 1 && l.rests && w.floor.flags[w.floor.idx(l.at.0, l.at.1)] & SOLID == 0, "seed {seed}");
         assert!(w.floor.steps(w.floor.start)[w.floor.idx(l.at.0, l.at.1)] < u16::MAX, "seed {seed}");
+        let lair = w.floor.spawns.iter().find(|s| s.kind == MobKind::Warden).map(|s| s.room as i32);
+        assert!(Some(w.floor.room_of(l.at.0, l.at.1)) != lair, "seed {seed}: they lie with the Warden");
         let again = World::new(seed, Delver::ALL[0]);
         let b = again.lost.iter().find(|l| l.suit.is_some()).unwrap();
         assert_eq!((b.at.0, b.at.1, b.body.worn), (l.at.0, l.at.1, l.body.worn));
