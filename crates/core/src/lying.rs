@@ -12,7 +12,7 @@ use crate::map::*;
 use crate::nav::clear;
 use crate::rng::Rng;
 use crate::state::*;
-use crate::tuning::{lying::*, shards::MOVING};
+use crate::tuning::{EYE_H, lying::*, shards::MOVING};
 use gem_matter::{Act, Figure, GRAIN, Part, R, V, plan, pose, yaw};
 use std::sync::OnceLock;
 
@@ -38,37 +38,44 @@ pub fn figure(t: &Thing, tint: &[u8]) -> Option<Figure> {
 /// is then.
 #[derive(Clone, Copy, Debug)]
 pub struct Side { pub mid: V, pub turn: R, pub h: f32 }
-/// The one on which its middle is lowest, for from there it cannot roll any further down.
-pub fn side(f: Figure) -> Side {
-    static ALL: [OnceLock<Side>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
-    *ALL[f as usize].get_or_init(|| {
+/// All it can lie on, the one with its middle lowest first: from each it would have to rise to roll on to another.
+pub fn sides(f: Figure) -> &'static [Side] {
+    static ALL: [OnceLock<Vec<Side>>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
+    ALL[f as usize].get_or_init(|| {
         let mut parts = vec![];
         pose(f, Act::Idle, 0., &mut parts);
         let p = plan(f);
         let at: Vec<(V, f32)> = p.slots.iter().map(|s| (parts[s.part as usize].put(s.at), s.stuff.weighs())).collect();
         let all: f32 = at.iter().map(|a| a.1).sum();
         let mid = at.iter().fold(V::default(), |a, q| a + q.0 * q.1) * (1. / all.max(1e-6));
-        // Its own faces, and a few hundred ways between them for what is round.
-        let mut ways: Vec<V> = vec![];
-        for n in p.slots.iter().filter(|s| !s.core).map(|s| parts[s.part as usize].face(s.normal)) { if ways.iter().all(|w| w.dot(n) < 0.995) { ways.push(n); } }
-        ways.extend((0..WAYS).map(|k| { let z = 1. - (2. * k as f32 + 1.) / WAYS as f32; let (s, c) = (k as f32 * 2.399_963).sin_cos(); let r = (1. - z * z).sqrt(); V(r * c, r * s, z) }));
         let far = |d: V| at.iter().map(|q| (q.0 - mid).dot(d)).fold(f32::MIN, f32::max);
-        let (down, h) = ways.into_iter().map(|d| (d, far(d))).min_by(|a, b| a.1.total_cmp(&b.1)).unwrap_or((V(0., 0., -1.), 0.));
-        let up = -down;
-        let x = if up.0.abs() < 0.8 { V(1., 0., 0.) } else { V(0., 1., 0.) };
-        let x = (x - up * x.dot(up)).norm();
-        let y = up.cross(x);
-        Side { mid, turn: R(V(x.0, y.0, up.0), V(x.1, y.1, up.1), V(x.2, y.2, up.2)), h: h + GRAIN * 0.5 }
+        let mut ways: Vec<(V, f32)> = (0..WAYS).map(|k| { let z = 1. - (2. * k as f32 + 1.) / WAYS as f32; let (s, c) = (k as f32 * 2.399_963).sin_cos(); let r = (1. - z * z).sqrt(); V(r * c, r * s, z) }).map(|d| (d, far(d))).collect();
+        ways.sort_by(|a, b| a.1.total_cmp(&b.1));
+        // Lower than all the ways round about it, and not so much higher than the lowest that it would only stand there on end.
+        let high = ways[0].1 * STANDS_UP + GRAIN;
+        let mut found: Vec<(V, f32)> = vec![];
+        for (d, h) in ways.iter().take_while(|w| w.1 <= high) {
+            if found.iter().all(|o| o.0.dot(*d) < SIDES_APART) && ways.iter().all(|o| o.1 >= *h || o.0.dot(*d) < SIDES_ROUND) { found.push((*d, *h)); }
+        }
+        found.into_iter().map(|(down, h)| {
+            let up = -down;
+            let x = if up.0.abs() < 0.8 { V(1., 0., 0.) } else { V(0., 1., 0.) };
+            let x = (x - up * x.dot(up)).norm();
+            let y = up.cross(x);
+            Side { mid, turn: R(V(x.0, y.0, up.0), V(x.1, y.1, up.1), V(x.2, y.2, up.2)), h: h + GRAIN * 0.5 }
+        }).collect()
     })
 }
+/// The one on which its middle is lowest.
+pub fn side(f: Figure) -> Side { sides(f)[0] }
 /// The parts of a figure turned like that about its middle, which is at `at`.
 pub fn posed(f: Figure, at: V, turn: R, parts: &mut Vec<Part>) {
     pose(f, Act::Idle, 0., parts);
     let mid = side(f).mid;
     for q in parts { *q = Part { at: at + turn.go(q.at - mid), turn: turn.then(q.turn) }; }
 }
-/// How the `i`th lies that nobody has touched since it was put there: on its side, any way round.
-fn laid(i: usize, f: Figure) -> (f32, R) { let s = side(f); (s.h, yaw(i as f32 * 2.399_963).then(s.turn)) }
+/// How the `i`th lies that nobody has touched since it was put there: on any of its sides, any way round.
+fn laid(i: usize, f: Figure) -> (f32, R) { let all = sides(f); let s = all[(i * 7 + 3) % all.len()]; (s.h, yaw(i as f32 * 2.399_963).then(s.turn)) }
 
 impl World {
     /// What a loose thing is made to, where its middle is, over the ground there, and how it is turned. None while it is on
@@ -128,8 +135,14 @@ impl World {
         let hit = if shove {
             self.goods_near(x, y, reach).into_iter().filter(|(i, _)| { let t = &self.floor.things[*i]; crate::sim::angle_gap((t.y - y).atan2(t.x - x), face) < SHOVES_WIDE }).min_by(|a, b| a.1.total_cmp(&b.1))
         } else {
-            let Some((fx, fy)) = self.floor_ahead(reach) else { return false };
-            self.goods_near(fx, fy, STRUCK_WITHIN).into_iter().min_by(|a, b| a.1.total_cmp(&b.1))
+            // Looked at from further off than the blade is long, it comes down that much nearer.
+            let down = -self.sim.pitch.tan();
+            if down < LOOKS_DOWN { return false; }
+            let far = ((EYE_H - 0.1) / down).min(reach * 0.8);
+            // It comes over whatever lies between the feet and there, and the nearest to where it ends is what it was meant for.
+            let (s, c) = face.sin_cos();
+            let off = |i: usize| { let t = &self.floor.things[i]; let (dx, dy) = (t.x - x, t.y - y); (dx * c + dy * s, (dy * c - dx * s).abs()) };
+            self.goods_near(x, y, far + STRUCK_WITHIN).into_iter().filter(|(i, _)| { let (along, aside) = off(*i); along > 0. && aside < STRUCK_WITHIN }).max_by(|a, b| a.1.total_cmp(&b.1))
         };
         let Some((i, _)) = hit else { return false };
         if !clear(&self.floor, x, y, self.floor.things[i].x, self.floor.things[i].y, false) || !self.goods_knocked(i, face, KNOCKED.0, KNOCKED.1) { return false; }
@@ -186,8 +199,8 @@ impl World {
                 if self.goods_knocked(i, a, v, KICKS_UP) { self.goods_ring(i, v); }
             }
         }
-        if !self.sim.beat.is_multiple_of(LOOKS_EVERY) { return; }
         self.lying.retain(|l| self.floor.things.get(l.thing).is_some_and(|t| !t.gone));
+        if !self.sim.beat.is_multiple_of(LOOKS_EVERY) { return; }
         // What it leant on may be gone.
         for i in self.lying.iter().filter(|l| l.perched).map(|l| l.thing).collect::<Vec<_>>() { self.goods_go(i, V::default(), V::default()); }
         // And nothing stays under what has been set down on it.
@@ -229,10 +242,12 @@ mod tests {
     #[test]
     fn whatever_can_lie_about_lies_on_the_floor() {
         for f in [Figure::Gem, Figure::Key, Figure::Potion0, Figure::Scroll, Figure::Bomb, Figure::Charges, Figure::Snare, Figure::Rattle, Figure::Ward] {
-            let s = side(f);
-            let up = side(f).turn.go(V(0., 0., 1.));
-            assert!((up.len() - 1.).abs() < 1e-3 && (s.turn.0.cross(s.turn.1) - s.turn.2).len() < 1e-3, "{f:?}: {:?}", s.turn);
-            assert!((lowest(f, s.turn) + GRAIN * 0.5 - s.h).abs() < 1e-3, "{f:?}: {} and {}", lowest(f, s.turn), s.h);
+            println!("{f:?} lies on {} sides, its middle at {:?}", sides(f).len(), sides(f).iter().map(|s| (s.h * 100.) as i32).collect::<Vec<_>>());
+            for s in sides(f) {
+                let up = s.turn.go(V(0., 0., 1.));
+                assert!((up.len() - 1.).abs() < 1e-3 && (s.turn.0.cross(s.turn.1) - s.turn.2).len() < 1e-3, "{f:?}: {:?}", s.turn);
+                assert!((lowest(f, s.turn) + GRAIN * 0.5 - s.h).abs() < 1e-3, "{f:?}: {} and {}", lowest(f, s.turn), s.h);
+            }
         }
     }
 }

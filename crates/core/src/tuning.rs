@@ -318,8 +318,15 @@ pub mod building {
 /// Pieces of what has been broken, falling and lying. See `crate::shards`. What they weigh is in grains of stone.
 /// What lies about loose. Speeds in tiles a second, places in tiles.
 pub mod lying {
-    /// So many ways up are tried for what has no flat side.
-    pub const WAYS: usize = 240;
+    /// So many ways up are tried, to find what a thing can lie on.
+    pub const WAYS: usize = 700;
+    /// It does not stay on a side that has its middle so many times as high as the lowest one has.
+    pub const STANDS_UP: f32 = 1.45;
+    /// As cosines: two sides are never nearer to each other than this, and a side is lower than all within this of it.
+    pub const SIDES_APART: f32 = 0.8;
+    pub const SIDES_ROUND: f32 = 0.93;
+    /// How steeply one has to look down for a blade to come near the floor.
+    pub const LOOKS_DOWN: f32 = 0.35;
     /// How fast it comes out of what it was in, sideways, and how it turns.
     pub const OUT: (f32, f32) = (0.4, 1.1);
     pub const SPINS: f32 = 5.;

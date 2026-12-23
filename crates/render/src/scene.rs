@@ -451,7 +451,7 @@ impl Scene {
     fn gleam(&mut self, s: &Shot) {
         for (at, rgb, much) in std::mem::take(&mut self.gleams) {
             let k = (much / GLEAMS_FULL).min(2.).sqrt();
-            self.glow(s, [at[0], at[1], at[2] + 0.25], 1.1 + 1.1 * k, rgb.map(|c| c * 1.3 * k), 0.12);
+            self.glow(s, [at[0], at[1], at[2] + 0.25], 1.4 + 1.1 * k, rgb.map(|c| c * GLEAMS * k), 0.12);
         }
     }
 
@@ -701,6 +701,8 @@ fn foot(t: &Thing, level: &Level) -> f32 { if is_hung(t.kind) { let o = t.out();
 /// how far off a glint is seen, and from how near to the mirror's way it begins.
 const GLEAMS_AS_ONE: f32 = 1.5;
 const GLEAMS_FULL: f32 = 60.;
+/// How bright a whole one is. What is so near its light is dimmed by the shader like all that a lamp is held close to.
+const GLEAMS: f32 = 5.;
 const GLINTS_FAR: f32 = 9.;
 const GLINTS_FROM: f32 = 0.985;
 /// What shines at least so much, by its row in the bank, has faces that throw light back.

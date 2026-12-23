@@ -57,6 +57,20 @@ fn a_gem_is_kicked_by_the_feet_that_run_into_it_and_can_be_taken_after() {
 }
 
 #[test]
+fn a_blade_brought_down_on_one_knocks_it_away_and_one_swung_over_it_does_not() {
+    for (pitch, goes) in [(-0.7, true), (-0.9, true), (0., false)] {
+        let mut w = lab();
+        let i = w.lab_goods(ThingKind::Gem, 9.5, 6., 0., V(0., 0., 0.));
+        (w.player.x, w.player.y) = (9.5, 6.9);
+        let up = -std::f32::consts::FRAC_PI_2;
+        w.step(&Input { aim: Some(up), pitch, ..Default::default() });
+        w.step(&Input { aim: Some(up), pitch, attack: true, ..Default::default() });
+        for _ in 0..300 { w.step(&Input { aim: Some(up), pitch, ..Default::default() }); }
+        assert_eq!(6. - at(&w, i).1 > 0.2, goes, "looked down {pitch} it went {}", 6. - at(&w, i).1);
+    }
+}
+
+#[test]
 fn taking_one_that_is_still_rolling_takes_all_of_it() {
     let mut w = lab();
     (w.player.x, w.player.y) = (9.5, 7.);
