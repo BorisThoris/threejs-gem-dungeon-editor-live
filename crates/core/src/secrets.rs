@@ -194,7 +194,8 @@ impl World {
         self.secrets = Secrets::default();
         if self.depth > crate::tuning::FLOORS { return; }
         self.tell_tales();
-        let busy: Vec<usize> = self.secrets.scenes.iter().map(|s| s.room).collect();
+        // Nor is anything walled up, stowed or dug for in an odd place: that has its own to tell.
+        let busy: Vec<usize> = self.secrets.scenes.iter().map(|s| s.room).chain(self.odds.here.iter().flat_map(|h| h.rooms.iter().copied())).collect();
         let (hollows, stowed, lodes) = hide(&self.floor, &self.building.weak, &busy);
         // Rock that has a hole behind it has a face there too.
         for h in &hollows { for c in &h.cells { for k in 0..9 {

@@ -1227,3 +1227,16 @@ pub mod green {
     /// How readily grass hands on fire, against oil: the shortest, and what the highest has over that.
     pub const CATCHES: (f32, f32) = (0.08, 0.2);
 }
+
+/// Odd places, one to a run at most: `odd.rs`.
+pub mod odd {
+    /// The share of runs for each finished place, and the most of them all: the other half keep a wonder.
+    pub const EACH: f32 = 1. / 8.;
+    pub const MOST: f32 = 0.5;
+    /// So many finished, and from then on one nobody has found counts so many times, and none in `DRY` runs is enough.
+    pub const MANY: usize = 8;
+    pub const UNMET: u32 = 2;
+    pub const DRY: u32 = 3;
+    /// How many of the last found are not drawn again yet.
+    pub const LAST: usize = 3;
+}

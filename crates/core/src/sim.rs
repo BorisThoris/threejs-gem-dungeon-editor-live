@@ -87,7 +87,12 @@ pub fn angle_gap(a: f32, b: f32) -> f32 {
 
 impl World {
     pub fn new(seed: u32, delver: Delver) -> World {
+        World::knowing(seed, delver, None)
+    }
+    /// The same for somebody who has found odd places before: see `crate::odd`.
+    pub fn knowing(seed: u32, delver: Delver, known: Option<crate::odd::Known>) -> World {
         let mut w = World::arriving(seed, delver, Floor::generate(seed, 1, Options::default()));
+        w.odds = crate::odd::Odds::begun(seed, known);
         w.enter(1);
         w
     }
@@ -102,7 +107,7 @@ impl World {
         };
         let mut w = World {
             seed, cycle: 0, delver, floor, depth: 1, phase: Phase::Play, phase_t: 0., time: 0., dwell: 0.,
-            player, grains: vec![], fires: vec![], building: Default::default(), pools: Default::default(), props: vec![], lost: vec![], stores: vec![], met: 0, fallen: vec![], growth: Default::default(), life: Default::default(), mobs: vec![], lights: vec![], secrets: Default::default(), hoard: vec![], wonder: None, alarm: 0., heat: 0., warden_says: "", toll: 0, prompt: None, notice: String::new(), notice_at: -99.,
+            player, grains: vec![], fires: vec![], building: Default::default(), pools: Default::default(), props: vec![], lost: vec![], stores: vec![], met: 0, fallen: vec![], growth: Default::default(), life: Default::default(), mobs: vec![], lights: vec![], secrets: Default::default(), hoard: vec![], wonder: None, odds: Default::default(), alarm: 0., heat: 0., warden_says: "", toll: 0, prompt: None, notice: String::new(), notice_at: -99.,
             mapped: false, lore: lore_for(seed), arena: None, boss: None, memory: None, stats: Stats::default(), ended_by: "", fate: Default::default(), deeds: vec![], events: vec![], tread: Default::default(), traces: Default::default(), smoke: Default::default(), ways: Default::default(), sky: crate::sky::Sky::new(seed), green: Default::default(), sim: Hidden::default(),
         };
         w.sim.lore_seed = seed;
@@ -179,12 +184,13 @@ impl World {
         self.life_lay();
         if depth > 0 {
             self.being_settle();
+            self.lay_odd();
             self.lay_wonder();
             self.hide_secrets();
             self.lay_hoard();
             self.first_settle();
             self.clear_landing();
-        } else { (self.secrets, self.hoard, self.wonder) = (Default::default(), vec![], None); }
+        } else { (self.secrets, self.hoard, self.wonder, self.odds.here) = (Default::default(), vec![], None, None); }
         self.support_settles();
         self.flow_stills();
         self.ground_lay();
@@ -1089,6 +1095,7 @@ impl World {
         if !matches!(self.phase, Phase::Crossroads | Phase::Won) { return; }
         self.cycle += 1;
         self.seed = self.seed.wrapping_mul(1664525).wrapping_add(1013904223 + self.cycle);
+        self.odds.again(self.seed);
         self.enter(1);
         (self.phase, self.phase_t) = (Phase::Descend, 0.);
     }
