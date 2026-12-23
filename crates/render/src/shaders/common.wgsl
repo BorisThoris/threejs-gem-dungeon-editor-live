@@ -393,7 +393,11 @@ fn clouded(way: vec3f, under: vec3f, blight: f32, dots: f32) -> vec3f {
                 let u = clamp(f32(tone - 1u) / 14.0 + 0.2 * dot(n, g.sun.xyz) - 0.06, 0.0, 1.0) * 6.0;
                 let mixed = clamp((fract(u) - 0.5) * 2.6 + 0.5, 0.0, 1.0) > bayer3(vec3i(floor(at * 4.0 + n * 0.02)));
                 let far = near + t * PUFF;
-                return mix(under, cloud_tint((floor(u) + select(0.0, 1.0, mixed)) / 6.0, 0.0, blight), floor((1.0 - smoothstep(150.0, 400.0, far)) * 8.0 + dots) / 8.0);
+                // Against the sun the edge shines: where there is nothing more a little further on, its light comes through.
+                let past = cell + vec3i(round(way * 2.6));
+                let thin = past.z >= LAYERS || ((grains_at(past) >> (u32(past.z % 7) * 4u)) & 15u) == 0u;
+                let rim = select(0.0, smoothstep(0.72, 1.0, dot(way, g.sun.xyz)), thin);
+                return mix(under, cloud_tint((floor(u) + select(0.0, 1.0, mixed)) / 6.0, rim, blight), floor((1.0 - smoothstep(150.0, 400.0, far)) * 8.0 + dots) / 8.0);
             }
         }
         let clear = half >> 28u;
