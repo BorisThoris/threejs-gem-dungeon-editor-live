@@ -22,7 +22,7 @@ pub fn parts(kind: MobKind) -> bool { matches!(kind, MobKind::Warden | MobKind::
 /// Ether in a whole creature. The Warden's keeps little, or it would be a well.
 fn worth(f: Figure) -> f32 { match f { Figure::Warden => 5., Figure::Rat => 2., Figure::Harrier => 16., Figure::Bonehand | Figure::Ironhand | Figure::Cutpurse => 12., _ => 0. } }
 /// What a fire may take from the player: never anything a floor needs. (A chest is wood too.)
-pub fn flammable(kind: ThingKind) -> bool { use ThingKind::*; matches!(kind, Barrel | Crate | Table | Shelf | Banner | Web) }
+pub fn flammable(kind: ThingKind) -> bool { use ThingKind::*; matches!(kind, Barrel | Crate | Table | Shelf | Banner | Web | Tub | Cask | Sac) }
 /// What is in one place on a body.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Skin { pub rgb: [u8; 3], pub stuff: Stuff, pub held: bool, /// 0 cold, 255 burning.
@@ -506,6 +506,7 @@ impl World {
         self.join();
         self.lost_step();
         self.props_step();
+        self.made_step();
         self.bleed();
         self.wet_step();
         self.flames();
@@ -781,6 +782,8 @@ impl World {
             ThingKind::Torch => { t.gone = true; let o = t.out(); (t.x + o.0 * 0.6, t.y + o.1 * 0.6) }
             _ => { t.on = false; (t.x + angle.cos(), t.y + angle.sin()) }
         };
+        // It goes the way it was pushed, and what was in it goes first.
+        if t.kind == ThingKind::Cauldron { t.face = angle; let to = self.within(x, y); self.pour(Stuff::Tallow, to.0, to.1, crate::tuning::made::CAULDRON_HOLDS); self.events.push(Event { kind: Ev::Pour, x, y, h: 0.4, n: Stuff::Tallow as usize as f32, cells: crate::tuning::made::CAULDRON_HOLDS as u64, mob: None }); }
         self.emit(Ev::Smash, x, y, 1.);
         if !self.ignite(x, y, SPILL_BURNS) { let (x, y) = (self.floor.things[i].x, self.floor.things[i].y); self.ignite(x, y, SPILL_BURNS); }
     }
@@ -814,7 +817,7 @@ impl World {
         self.fires = fires;
         for (x, y) in next { self.ignite(x as f32 + 0.5, y as f32 + 0.5, 0.); }
 
-        if self.hot(self.player.x, self.player.y) { let (x, y) = (self.player.x, self.player.y); self.hurt("a fire you may well have started", x, y); }
+        if self.hot(self.player.x, self.player.y) { let (x, y) = (self.player.x, self.player.y); let slag = !self.fires.iter().any(|f| (f.x, f.y) == (x as i32, y as i32)); self.hurt(if slag { "slag, underfoot" } else { "a fire you may well have started" }, x, y); }
         if self.fires.is_empty() { return; }
         // Loose grains on a hot tile take the heat, each as its stuff does.
         let beat = self.sim.beat as usize;
@@ -832,7 +835,7 @@ impl World {
         self.spill_out(i);
         self.emit(Ev::Consumed, x, y, kind as usize as f32);
     }
-    pub(crate) fn hot(&self, x: f32, y: f32) -> bool { let t = (x.floor() as i32, y.floor() as i32); self.fires.iter().any(|f| f.heat > 0.35 && (f.x, f.y) == t) }
+    pub(crate) fn hot(&self, x: f32, y: f32) -> bool { let t = (x.floor() as i32, y.floor() as i32); self.fires.iter().any(|f| f.heat > 0.35 && (f.x, f.y) == t) || self.pools.at(x, y).is_some_and(|(s, d)| d > crate::tuning::made::SEARS && gem_matter::bank::sears(s)) }
 
     /// Puts fire to a creature at a height, or all over its feet.
     pub(crate) fn kindle(&mut self, m: &mut Mob, h: f32) {

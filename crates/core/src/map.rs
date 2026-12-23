@@ -71,6 +71,8 @@ pub enum ThingKind {
     /// An item lying loose: `n` is its index in Item.
     Drop, /// Powder and ball, picked up by walking over it. n: how many.
     Charges,
+    /// What stands in rooms made of something (`crate::made`). A forge is on until it is drowned, a cauldron until it is tipped.
+    Forge, Anvil, Tub, Cask, Cauldron, Sac,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Goods { #[default] None, /// The nth relic the shop offers.
@@ -107,19 +109,23 @@ pub struct Floor {
     pub ceil: Vec<f32>, pub ground: Vec<f32>,
     pub rooms: Vec<Room>, pub doors: Vec<Door>, pub things: Vec<Thing>, pub spawns: Vec<Spawn>,
     pub start: (f32, f32), pub exit: (f32, f32), pub exit_room: usize, pub toll: i32, pub free_gems: i32,
+    /// Rooms made of something: see `crate::made`.
+    pub made: Vec<crate::made::Making>,
 }
 
 pub fn is_solid(k: ThingKind) -> bool {
     use ThingKind::*;
-    matches!(k, Chest | Brazier | Pillar | Barrel | Crate | Urn | Statue | Table | Stand | Shopkeeper | Font | Lectern | Plinth)
+    matches!(k, Chest | Brazier | Pillar | Barrel | Crate | Urn | Statue | Table | Stand | Shopkeeper | Font | Lectern | Plinth | Forge | Anvil | Tub | Cask | Cauldron | Sac)
 }
-pub fn is_round(k: ThingKind) -> bool { matches!(k, ThingKind::Pillar | ThingKind::Statue | ThingKind::Barrel | ThingKind::Crate) }
+pub fn is_round(k: ThingKind) -> bool { matches!(k, ThingKind::Pillar | ThingKind::Statue | ThingKind::Barrel | ThingKind::Crate | ThingKind::Forge | ThingKind::Cask) }
 /// Hangs on a wall: its place is on the wall's face, just inside the tile of floor in front of it.
 pub fn is_hung(k: ThingKind) -> bool { matches!(k, ThingKind::Torch | ThingKind::Banner | ThingKind::Shelf | ThingKind::Writing | ThingKind::Vein | ThingKind::Stairs) }
 pub fn is_trap(k: ThingKind) -> bool { matches!(k, ThingKind::Spikes | ThingKind::Dart | ThingKind::Flag) }
 /// Somebody will want to lay a hand on it, so there must be somewhere to stand.
 fn matters(k: ThingKind) -> bool { use ThingKind::*; matches!(k, Gem | Chest | Key | Stand | Shopkeeper | Font | Lectern | Plate | Plinth | Stairs | Nest | Vein | Writing) }
-pub fn is_breakable(k: ThingKind) -> bool { matches!(k, ThingKind::Barrel | ThingKind::Crate | ThingKind::Urn | ThingKind::Table | ThingKind::Shelf) }
+pub fn is_breakable(k: ThingKind) -> bool { matches!(k, ThingKind::Barrel | ThingKind::Crate | ThingKind::Urn | ThingKind::Table | ThingKind::Shelf | ThingKind::Tub | ThingKind::Cask | ThingKind::Sac) }
+/// Has a flame of its own to light a blade at, and to be knocked over.
+pub fn is_alight(t: &Thing) -> bool { t.kind == ThingKind::Torch || matches!(t.kind, ThingKind::Brazier | ThingKind::Cauldron) && t.on }
 
 #[derive(Clone, Copy, Default, PartialEq)]
 pub struct Options { /// Foreman's Tally: more paying rooms.
@@ -305,6 +311,6 @@ pub(crate) fn blank(seed: u32, depth: u32, w: i32, h: i32, rooms: Vec<Room>) -> 
     let n = (w * h) as usize;
     Floor {
         seed, depth, w, h, tiles: vec![Tile::Void; n], flags: vec![0; n], room_at: vec![-1; n], door_at: vec![-1; n], ceil: vec![3.; n], ground: vec![0.; n], rooms, doors: vec![], things: vec![],
-        spawns: vec![], start: (0., 0.), exit: (0., 0.), exit_room: 0, toll: toll_for(depth), free_gems: 0,
+        spawns: vec![], start: (0., 0.), exit: (0., 0.), exit_room: 0, toll: toll_for(depth), free_gems: 0, made: vec![],
     }
 }

@@ -47,6 +47,31 @@ impl World {
         w.sim.checkpoint.clear();
         w
     }
+    /// A floor as it is when somebody first comes down to it.
+    pub fn lab_on(f: Floor) -> World { let mut w = World::new(f.seed, crate::data::Delver::ALL[0]); w.depth = f.depth; w.open(f); w }
+    /// A room made of something, off a floor the dungeon would really have, with nobody on it but who belongs there. Seeds are
+    /// tried from this one on until there is one.
+    pub fn lab_room(seed: u32, what: crate::made::Made) -> World {
+        let of = |f: &Floor| f.made.iter().find(|m| m.what == what).map(|m| m.room);
+        let (f, r) = (0..).find_map(|k: u32| { let f = Floor::generate(seed.wrapping_add(k / 3), k % 3 + 1, Options::default()); let r = of(&f)?; Some((f, r)) }).expect("every kind is somewhere");
+        let mut w = World::lab_on(f);
+        w.mobs.retain(|m| m.room == r as i32 && m.kind != MobKind::Warden);
+        // Just inside a door, looking at what it is made of: the door from which that is in sight, and nearest.
+        let f = &w.floor;
+        let wet: Vec<(f32, f32)> = (0..f.tiles.len()).filter(|&i| f.room_at[i] == r as i16 && f.tiles[i] == Tile::Water).map(|i| ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5)).collect();
+        let mid = f.made.iter().find(|m| m.what == what).and_then(|m| m.lies.first()).map_or_else(|| (wet.iter().map(|p| p.0).sum::<f32>() / wet.len() as f32, wet.iter().map(|p| p.1).sum::<f32>() / wet.len() as f32), |l| (l.x, l.y));
+        let inside = |p: &(f32, f32)| { let i = f.idx(p.0, p.1); f.room_at[i] == r as i16 && f.flags[i] & SOLID == 0 };
+        let ways = f.doors.iter().filter(|d| d.kind != DoorKind::Crack).flat_map(|d| { let (x, y) = d.center(); [(1., 0.), (-1., 0.), (0., 1.), (0., -1.)].map(|(a, b)| (x + a, y + b)) }).filter(inside);
+        let far = |p: &(f32, f32)| (p.0 - mid.0).hypot(p.1 - mid.1) + if crate::nav::clear(f, p.0, p.1, mid.0, mid.1, false) { 0. } else { 50. };
+        let at = ways.min_by(|a, b| far(a).total_cmp(&far(b))).unwrap_or(mid);
+        w.floor.rooms[r].visited = true;
+        let p = &mut w.player;
+        (p.x, p.y, p.px, p.py) = (at.0, at.1, at.0, at.1);
+        (p.lives, p.max_lives, p.charges, p.face) = (9, 9, 12, (mid.1 - at.1).atan2(mid.0 - at.0));
+        p.weapons = crate::data::Weapon::ALL.to_vec();
+        w.sim.checkpoint.clear();
+        w
+    }
     /// Sets another one down, awake or not, for as often as somebody wants to try.
     pub fn lab_guard(&mut self, x: f32, y: f32, clad: bool) -> u32 { let m = self.spawn(MobKind::Bonehand, x, y); m.clad = clad; m.id }
     /// Pours something out where the inspector points.

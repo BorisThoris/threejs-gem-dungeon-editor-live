@@ -1,0 +1,99 @@
+//! Rooms made of something: ordinary rooms whose stuff is both what is wrong with them and the way to deal with it. Where
+//! they are and what stands in them is drawn with the floor (`delve::dress::stock`); this lays out what runs in them and
+//! keeps it running for as long as what it runs out of stands.
+
+use crate::ether::Cut;
+use crate::map::*;
+use crate::state::*;
+use crate::tuning::made::*;
+use gem_matter::Stuff;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+pub enum Made { /// Sleepers lying in black water, and a dry way round them.
+    Cistern, /// Casks, one of them weeping, and an open fire.
+    Oilstore, /// A forge that runs slag, a tub to quench in, and somebody in what was made there.
+    Smithy, /// Sacs of what eats iron, and somebody in iron among them.
+    Nest, /// A cauldron of tallow on the coals, and blood on the floor.
+    Kitchen }
+impl Made {
+    pub const ALL: [Made; 5] = [Made::Cistern, Made::Oilstore, Made::Smithy, Made::Nest, Made::Kitchen];
+    pub fn name(self) -> &'static str { match self { Made::Cistern => "cistern", Made::Oilstore => "oilstore", Made::Smithy => "smithy", Made::Nest => "nest", Made::Kitchen => "kitchen" } }
+    pub fn named(s: &str) -> Option<Made> { Made::ALL.into_iter().find(|m| m.name() == s) }
+    /// Said once, on the way in: what it is, and a little of what that means.
+    pub fn line(self) -> &'static str {
+        match self {
+            Made::Cistern => "Black water, and somebody lying in it. What touches one of them touches all.",
+            Made::Oilstore => "Lamp oil, by the smell. One of the casks is weeping.",
+            Made::Smithy => "The forge is lit, and what runs out of it is not cooling.",
+            Made::Nest => "Green light. Whatever is in those sacs has been at the ironwork.",
+            Made::Kitchen => "Something is rendering in the pot. It is not food, and it would burn.",
+        }
+    }
+    /// Where it is most at home. Elsewhere it turns up less often.
+    pub fn suits(self, b: Biome) -> bool {
+        use Biome::*;
+        match self { Made::Cistern => matches!(b, Cistern | Moss), Made::Oilstore => matches!(b, Timber | Stone), Made::Smithy => matches!(b, Ember | Stone), Made::Nest => matches!(b, Moss | Bone), Made::Kitchen => matches!(b, Bone | Timber | Ember) }
+    }
+    /// Some need more of a room than others, and are asked for sooner.
+    pub(crate) fn rare(self) -> f32 { match self { Made::Smithy => 0.6, Made::Cistern => 0.3, _ => 0. } }
+}
+
+/// Something that lies on the floor from the start.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Lie { pub stuff: Stuff, pub x: f32, pub y: f32, /// In full cells.
+    pub much: f32, /// The thing it runs out of, which keeps it so.
+    pub from: Option<usize> }
+#[derive(Clone, Debug)]
+pub struct Making { pub what: Made, pub room: usize, pub lies: Vec<Lie>, /// Which of the floor's spawns wears its armour.
+    pub smith: Option<usize> }
+
+impl Floor {
+    pub fn made_of(&self, room: usize) -> Option<Made> { self.made.iter().find(|m| m.room == room).map(|m| m.what) }
+}
+
+impl World {
+    /// Before anybody has set foot on the floor.
+    pub(crate) fn lay_out(&mut self) {
+        for m in self.floor.made.clone() {
+            for l in &m.lies { self.pour(l.stuff, l.x, l.y, l.much); }
+            if let Some(m) = m.smith.and_then(|i| self.mobs.get_mut(i)) { m.clad = true; }
+        }
+    }
+    /// Nothing dries where nobody has been: it is as it was left until somebody sees it.
+    pub(crate) fn kept(&self, x: f32, y: f32) -> bool { let r = self.floor.room_of(x, y); r >= 0 && !self.floor.rooms[r as usize].visited && self.floor.made_of(r as usize).is_some() }
+
+    pub(crate) fn made_step(&mut self) {
+        if self.floor.made.is_empty() { return; }
+        let turn = self.sim.beat % TOPS_EVERY == 0;
+        for k in 0..self.floor.made.len() { for j in 0..self.floor.made[k].lies.len() {
+            let l = self.floor.made[k].lies[j];
+            let Some(i) = l.from else { continue };
+            let t = &self.floor.things[i];
+            let (kind, tx, ty) = (t.kind, t.x, t.y);
+            if t.gone {
+                self.floor.made[k].lies[j].from = None;
+                if kind == ThingKind::Sac { self.burst(tx, ty); }
+                continue;
+            }
+            if !turn || !self.floor.rooms[self.floor.made[k].room].visited { continue; }
+            if kind == ThingKind::Forge {
+                if !t.on { continue; }
+                // Enough water against it, and it is only a heap of iron.
+                if self.about(tx, ty, crate::wet::douses) > DROWNS { self.floor.things[i].on = false; self.steam(tx, ty); self.say("The forge goes out, and takes its time about it."); continue; }
+            }
+            let short = l.much - self.about(l.x, l.y, |s| s == l.stuff);
+            if short > 0.5 { self.pour(l.stuff, l.x, l.y, short.min(TOPS_UP)); }
+        } }
+    }
+    /// How much of something lies on a tile and on those round it.
+    fn about(&self, x: f32, y: f32, is: impl Fn(Stuff) -> bool + Copy) -> f32 { (0..9).map(|k| self.pools.on(x as i32 + k % 3 - 1, y as i32 + k / 3 - 1, is)).sum() }
+
+    /// A sac does not break, it goes off, over whoever is near enough to have done it.
+    fn burst(&mut self, x: f32, y: f32) {
+        let mut mobs = std::mem::take(&mut self.mobs);
+        for m in mobs.iter_mut().filter(|m| m.fightable() && m.h < 1. && (m.x - x).hypot(m.y - y) < BURSTS) { self.wound(m, 1, (m.y - y).atan2(m.x - x), 0.3, Cut::None); }
+        mobs.append(&mut self.mobs);
+        self.mobs = mobs;
+        if (self.player.x - x).hypot(self.player.y - y) < BURSTS { self.hurt("a sac, from too near", x, y); }
+    }
+}

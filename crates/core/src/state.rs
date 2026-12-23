@@ -100,7 +100,8 @@ pub struct Lore { /// What an unknown kind looks like, by `Item as usize`.
 #[derive(Clone, Copy, Debug)]
 pub struct Light { pub x: f32, pub y: f32, pub h: f32, pub radius: f32, pub kind: LightKind }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum LightKind { Lamp, Brazier, Torch, Wisp, Warden, Sentry, Ward, Moth, Shop, Font, Boss, Bomb, Fire }
+pub enum LightKind { Lamp, Brazier, Torch, Wisp, Warden, Sentry, Ward, Moth, Shop, Font, Boss, Bomb, Fire, /// Bile, through the skin of what holds it.
+    Sac }
 
 pub struct World {
     pub seed: u32, pub cycle: u32, pub delver: Delver,

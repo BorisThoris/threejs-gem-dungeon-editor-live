@@ -122,6 +122,7 @@ impl World {
             self.pools.next = i + 1;
             let c = self.pools.cells[i];
             let Some(flow) = c.stuff.row().flow else { continue };
+            if !self.floor.made.is_empty() { let (x, y) = self.pools.spot(c.at); if self.kept(x, y) { continue; } }
             let deep = c.deep - self.pools.cells.len() as f32 / n as f32 * DT * flow.stands / flow.lasts;
             if deep <= 0. { self.pools.take(i); continue; }
             self.pools.cells[i].deep = deep;
