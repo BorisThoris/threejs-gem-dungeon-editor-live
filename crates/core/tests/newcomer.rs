@@ -7,7 +7,7 @@ use gem_core::*;
 
 /// Somebody who does nothing about it: when the Warden first had them, first hurt them and ended it, and when it was first in the start room.
 #[derive(Clone, Copy, Debug, Default)]
-struct Told { seen: Option<f32>, hurt: Option<f32>, dead: Option<f32>, home: Option<f32>, blows: usize, quickest: f32, off: f32, sent: bool, rooms: i32 }
+struct Told { seen: Option<f32>, hurt: Option<f32>, dead: Option<f32>, home: Option<f32>, blows: usize, quickest: f32, off: f32, sent: bool, rooms: i32, over: Option<f32>, by: &'static str }
 
 /// Stands where the run begins, or goes slowly from room to room, the nearest first, and looks round in each.
 fn newcomer(seed: u32, delver: Delver, walks: bool, seconds: f32) -> Told {
@@ -61,6 +61,7 @@ fn newcomer(seed: u32, delver: Delver, walks: bool, seconds: f32) -> Told {
         w.events.clear();
     }
     told.rooms = w.stats.rooms as i32;
+    if w.phase == Phase::Lost { (told.over, told.by) = (Some(w.time), w.ended_by); }
     if w.phase == Phase::Lost && w.ended_by == "the Warden" { told.dead = Some(w.time); }
     told
 }
@@ -113,13 +114,16 @@ fn how_soon_the_warden_comes() {
         let part: Vec<_> = (0..4u32).map(|t| std::thread::spawn(move || (t * 50..t * 50 + 50).map(|k| newcomer(if k == 0 { 39818 } else { k * 7919 + 5 }, Delver::ALL[0], walks, 300.)).collect::<Vec<Told>>())).collect();
         let all: Vec<Told> = part.into_iter().flat_map(|t| t.join().unwrap()).collect();
         println!("NEW {what}: 39818 {:?}", all[0]);
-        for (name, f) in [("sees", (|t: &Told| t.seen) as fn(&Told) -> Option<f32>), ("hurts", |t| t.hurt), ("ends it", |t| t.dead), ("in the start room", |t| t.home)] {
+        for (name, f) in [("sees", (|t: &Told| t.seen) as fn(&Told) -> Option<f32>), ("hurts", |t| t.hurt), ("ends it", |t| t.dead), ("over, by anything", |t| t.over), ("in the start room", |t| t.home)] {
             let mut v: Vec<f32> = all.iter().filter_map(f).collect();
             v.sort_by(f32::total_cmp);
             let by = |s: f32| v.iter().filter(|t| **t <= s).count();
             println!("NEW   {name:<18} within 30 s {:>3}, 60 s {:>3}, 90 s {:>3}, 120 s {:>3}, 180 s {:>3}, 300 s {:>3} of 200; soonest {:.0} s, median of those {:.0} s", by(30.), by(60.), by(90.), by(120.), by(180.), by(300.), v.first().unwrap_or(&0.), v.get(v.len() / 2).unwrap_or(&0.));
         }
         println!("NEW   first had them after hearing something {}, walking about {}; rooms seen {:.1} on average", all.iter().filter(|t| t.seen.is_some() && t.sent).count(), all.iter().filter(|t| t.seen.is_some() && !t.sent).count(), all.iter().map(|t| t.rooms).sum::<i32>() as f32 / 200.);
+        let mut by = std::collections::BTreeMap::new();
+        for t in all.iter().filter(|t| t.over.is_some()) { *by.entry(t.by).or_insert(0) += 1; }
+        println!("NEW   ended by {by:?}");
         let mut off: Vec<f32> = all.iter().map(|t| t.off).collect();
         off.sort_by(f32::total_cmp);
         println!("NEW   it begins {} to {} steps off, median {}; quickest two blows {:.1} s apart", off[0], off[199], off[100], all.iter().map(|t| t.quickest).fold(f32::MAX, f32::min));
