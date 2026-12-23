@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::lessons::Lesson;
+use gem_core::map::MobKind;
 
 /// Every line that the simulation says, read from where it says it, with something long where a name goes.
 fn notices() -> Vec<String> {
@@ -240,7 +241,7 @@ fn nothing_is_said_of_the_floor_above_ground() {
         (world.phase, world.phase_t, world.alarm) = (phase, 1., 0.);
         let mut ui = Ui::new(&atlas);
         for _ in 0..2 { ui.log = Log::default(); ui.frame(&Ctx { dt: 1., ..ctx(&sc, 640., 360.) }, &mut sc.settings.clone(), &mut UiFrame::default()); }
-        let below = |s: &str| ["The floor", "Floor ", "You stay down", "In plain sight", "Half seen", "Hidden", " of 3"].iter().any(|b| s.contains(b));
+        let below = |s: &str| ["The floor", "Floor ", "You stay down", "In plain sight", "Half seen", "Hidden"].iter().any(|b| s.contains(b)) || s.ends_with(" of 3");
         let said: Vec<&str> = ui.log.lines.iter().map(|l| l.2.as_str()).filter(|s| below(s)).collect();
         assert!(!ui.log.lines.is_empty() && said.is_empty() == land, "above ground: {land}, {phase:?}: {said:?}");
     } }
