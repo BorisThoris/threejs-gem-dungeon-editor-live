@@ -70,10 +70,13 @@ impl Grass {
 }
 
 /// Wind, what falls and what is wet, as `common.wgsl` has them.
-pub fn weather(w: Option<&World>, lens: Lens, calm: bool, flashes: bool) -> [[f32; 4]; 3] {
-    let Some(s) = w.map(|w| &w.sky).filter(|s| s.on && lens == Lens::Off) else { return [[0.; 4]; 3] };
+pub fn weather(w: Option<&World>, lens: Lens, calm: bool, flashes: bool) -> [[f32; 4]; 4] {
+    let Some(s) = w.map(|w| &w.sky).filter(|s| s.on && lens == Lens::Off) else { return [[0.; 4]; 4] };
     let wind = if calm { s.wind.min(0.8) } else { s.wind };
-    [[s.blows.0 * wind, s.blows.1 * wind, wind, if calm { 0. } else { s.drift }], [s.rain, s.snow, s.mist, s.lying], [s.soaked, if flashes { s.flash } else { 0. }, 0., s.light()]]
+    let me = w.map_or((0., 0.), |w| (w.player.x, w.player.y));
+    let far = |h: &(f32, f32, f32)| (h.0 - me.0).hypot(h.1 - me.1) - h.2;
+    let warm = s.hearths.iter().min_by(|a, b| far(a).total_cmp(&far(b))).map_or([0.; 4], |h| [h.0, h.1, h.2, 1.]);
+    [[s.blows.0 * wind, s.blows.1 * wind, wind, if calm { 0. } else { s.drift }], [s.rain, s.snow, s.mist, s.lying], [s.soaked, if flashes { s.flash } else { 0. }, s.rime(), s.light()], warm]
 }
 
 #[cfg(test)]

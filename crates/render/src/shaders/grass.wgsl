@@ -5,7 +5,7 @@ struct In {
     @location(1) look: vec4f, // colour of a head, or how light and how dry a blade is; what sort it is, in 255ths
     @location(2) how: vec4f,  // which way it leans, of itself; which share of them is thinner than it; how wide, in 16ths of a unit
 }
-struct Mid { @builtin(position) clip: vec4f, @location(0) color: vec4f, @location(1) shape: vec4f, @location(2) up: f32 }
+struct Mid { @builtin(position) clip: vec4f, @location(0) color: vec4f, @location(1) shape: vec4f, @location(2) up: f32, @location(3) at: vec2f }
 struct Surface { @location(0) color: vec4f, @location(1) shape: vec4f }
 
 /// How many of them are drawn so far off, of all there are. `grass.rs` says the same.
@@ -72,27 +72,28 @@ fn thick(away: f32) -> f32 { return clamp(1.12 - away * 0.075, 0.1, 1.0) * (1.0 
     var c = to_linear(v.look.rgb);
     if (!head) {
         // The colours of the ground it stands on (`earth` in level.wgsl), so that a meadow goes on where its blades end.
-        let gold = clamp((noise(foot.xy * 0.17 + 5.0) - 0.42) * 3.0 + (v.look.g - 0.5) * 0.7, 0.0, 1.0);
-        let k = 0.55 + 0.6 * v.look.r;
-        // Three greens in patches, deeper and bluer where it is damp, and gold only where it is dry.
-        let damp = v.look.b;
-        let patch_ = smoothstep(0.35, 0.65, noise(foot.xy * 0.31 + 60.0) + (v.look.r - 0.5) * 0.3);
-        let green = mix(mix(vec3f(0.13, 0.27, 0.035), vec3f(0.075, 0.23, 0.05), patch_), vec3f(0.035, 0.17, 0.055), smoothstep(0.45, 0.9, damp));
-        c = mix(green, vec3f(0.33, 0.31, 0.07), gold * (1.0 - smoothstep(0.25, 0.6, damp)) * 0.7) * k;
-        if (sort == 1u) { c = vec3f(0.06, 0.15, 0.035) * k; }
-        if (sort == 2u) { c = mix(vec3f(0.09, 0.17, 0.05), vec3f(0.26, 0.24, 0.10), v.look.g) * k; }
+        let k = v.look.r * 0.85 + 0.15;
+        let b = blight_at(foot.xy);
+        // As the ground under it, and deeper and bluer where that is damp.
+        c = mix(meadow(foot.xy, v.look.g, k, b), mix(tint(LUSH_DARK, b), tint(LUSH_LIGHT, b), k).rgb, smoothstep(0.5, 0.9, v.look.b) * 0.8);
+        if (sort == 1u) { c = mix(tint(WOOD_DARK, b), tint(WOOD_LIGHT, b), k).rgb; }
+        if (sort == 2u) { c = mix(tint(MARSH_DARK, b), tint(MARSH_LIGHT, b), k).rgb; }
         if (sort == 5u) { c = vec3f(0.022, 0.019, 0.018); }
     }
     c *= 1.0 - 0.3 * g.soak.x;
     o.color = vec4f(c, 0.0);
     o.shape = vec4f(n, z);
     o.up = up;
+    o.at = foot.xy;
     return o;
 }
 @fragment fn fs(m: Mid) -> Surface {
     // Dark at the foot, in steps.
     let k = floor(clamp(m.up, 0.0, 0.999) * 4.0) / 3.0;
     var c = m.color.rgb * mix(0.38, 1.1, k);
-    c = mix(c, vec3f(0.72, 0.78, 0.88), (0.4 + 0.5 * step(0.55, m.up)) * g.fall.w);
+    // Snow, and before it rime, which begins at the tips; on warm ground there is neither.
+    let cold = 1.0 - hearth(m.at);
+    c = mix(c, vec3f(0.72, 0.78, 0.88), (0.4 + 0.5 * step(0.55, m.up)) * g.fall.w * cold);
+    c = mix(c, vec3f(0.60, 0.70, 0.80), smoothstep(0.15, 0.95, m.up) * g.soak.z * 0.75 * cold);
     return Surface(vec4f(c, pack_alpha(0.0, 0.0)), pack_shape(normalize(m.shape.xyz), m.shape.w));
 }

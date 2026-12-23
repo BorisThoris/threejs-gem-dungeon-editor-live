@@ -9,6 +9,8 @@
 
 mod camera;
 mod ether;
+#[cfg(feature = "look")]
+pub mod fresh;
 mod fx;
 mod gpu;
 mod grains;
@@ -18,6 +20,7 @@ mod lens;
 mod level;
 mod look;
 mod marks;
+pub mod palette;
 mod haze;
 mod pools;
 mod scene;
@@ -39,6 +42,12 @@ use pools::Pools;
 use scene::{Scene, Shot};
 use wgpu::*;
 
+/// What a shader is made from: its text as it was built in, but for the viewer (see `fresh`).
+#[cfg(not(feature = "look"))]
+fn source(_: &str, baked: &'static str) -> &'static str { baked }
+#[cfg(feature = "look")]
+use fresh::source;
+
 pub struct Renderer {
     gpu: Gpu, targets: Targets, surface: Option<(Surface<'static>, SurfaceConfiguration)>, /// Stands in for the window when there is none.
     offscreen: Option<Texture>, format: TextureFormat,
@@ -47,7 +56,8 @@ pub struct Renderer {
     title: Option<(Floor, Vec<(f32, f32)>)>, on_title: bool, bytes: Vec<u8>, /// How far the eyes have got used to lamplight.
     used: f32, map_version: Option<u32>, draws: u32, count: u32, cpu_ms: f32, /// What the inspector has bodies and pools coloured by.
     pub lens: Lens,
-    grass: grass::Grass,
+    grass: grass::Grass, /// 0 to 1: how much of the day falls on what the player holds.
+    outside: f32, was_land: bool,
 }
 
 fn scale_for(w: u32, h: u32) -> u32 { ((w as f32 / 640.).min(h as f32 / 360.)).round().max(1.) as u32 }
@@ -84,7 +94,14 @@ impl Renderer {
             }
         };
         let format = surface.as_ref().map_or(TextureFormat::Rgba8Unorm, |s| s.1.format);
-        let gpu = Gpu::new(&adapter, device, queue, format, sheet, &atlas);
+        Ok(Renderer::over(Gpu::new(&adapter, device, queue, format, sheet, &atlas), surface, format, w, h, atlas))
+    }
+
+    /// One that has drawn nothing yet, at a size of its own, on the same card: for many pictures, none of which may show what was
+    /// drawn before it. Without a window only.
+    pub fn afresh(self, w: u32, h: u32) -> Renderer { self.gpu.wipe(); Renderer::over(self.gpu, None, self.format, w.max(1), h.max(1), Atlas::load()) }
+
+    fn over(gpu: Gpu, surface: Option<(Surface<'static>, SurfaceConfiguration)>, format: TextureFormat, w: u32, h: u32, atlas: Atlas) -> Renderer {
         let scale = scale_for(w, h);
         let size = scene_size(w, h, scale);
         let targets = gpu.targets(size.0, size.1);
@@ -92,10 +109,10 @@ impl Renderer {
         let mut r = Renderer {
             gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, atlas, level: Level::default(), marks: Default::default(), haze: Default::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), pools: Pools::default(),
             ether, hands: Hands::default(), cam: Camera::default(), grade: look::grade(Biome::Stone), time: 0., title: None, on_title: false,
-            bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., lens: Default::default(), grass: Default::default(),
+            bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., lens: Default::default(), grass: Default::default(), outside: 0., was_land: false,
         };
         r.offscreen();
-        Ok(r)
+        r
     }
 
     fn offscreen(&mut self) {
@@ -155,7 +172,7 @@ impl Renderer {
         if let Some(w) = world { self.level.at(w.time); }
         let (new, changed) = self.level.build(floor);
         if changed { self.gpu.send_slabs(&self.level.slabs); }
-        if new { self.scene.forget(); self.grains.forget(); self.fx.clear(); self.cam.forget(); self.grass.forget(); }
+        if new { self.scene.forget(); self.grains.forget(); self.fx.clear(); self.cam.forget(); self.grass.forget(); if floor.is_land() != self.was_land { self.was_land = floor.is_land(); self.grade = if self.was_land { look::above(Biome::Stone) } else { look::grade(Biome::Stone) }; } }
         let fresh = self.level.update(floor);
         let hazy = self.haze.follow(world, &mut self.level, fresh);
         self.marks.frame(&self.gpu, world.map(|w| &w.building), &mut self.level, fresh, hazy);
@@ -182,7 +199,9 @@ impl Renderer {
         let at = floor.idx(eye[0], eye[1]);
         const BIOMES: [Biome; 6] = [Biome::Timber, Biome::Stone, Biome::Moss, Biome::Cistern, Biome::Ember, Biome::Bone];
         let biome = BIOMES[self.level.biomes[at] as usize % 6];
-        self.grade.toward(&look::grade(biome), if dt > 0. { 1. - (-dt * 2.).exp() } else { 1. });
+        self.grade.toward(&if floor.is_land() { look::above(biome) } else { look::grade(biome) }, if dt > 0. { 1. - (-dt * 2.).exp() } else { 1. });
+        let outside = floor.under_sky(eye[0], eye[1]) as u8 as f32;
+        self.outside += (outside - self.outside) * if new { 1. } else { 1. - (-dt * 6.).exp() };
         if self.grass.frame(world, &self.level, eye, dt) { self.gpu.send_blades(&self.grass.blades); }
         if let Some(w) = world.filter(|w| w.floor.under_sky(eye[0], eye[1])) { let l = &self.level; self.fx.open_air(w, eye, dt, |x, y| l.ground_at(x, y)); }
         else { self.fx.air(biome, eye[0] - 8., eye[1] - 8., 16., 16., dt); }
@@ -214,7 +233,7 @@ impl Renderer {
         if self.map_version != Some(ui.map.version) { self.map_version = Some(ui.map.version); self.gpu.send_map(ui.map.w, ui.map.h, &ui.map.rgba); }
 
         let g = &self.grade;
-        let [wind, fall, soak] = grass::weather(world, self.lens, settings.calm, settings.flashes);
+        let [wind, fall, soak, warmth] = grass::weather(world, self.lens, settings.calm, settings.flashes);
         let up = floor.is_land().then(|| sky::day(world.map_or(10., |w| w.hour()), world.map_or(0.25, |w| w.sky.cloud)));
         let day = up.unwrap_or_default();
         let gloom = world.map_or(0., |w| ((w.player.gloom_until - w.time) * 0.5).clamp(0., 1.));
@@ -236,9 +255,10 @@ impl Renderer {
             hand_dir: self.scene.hand_dir, hand_color: self.scene.hand_color, movers: self.scene.movers,
             wet: [(self.lens != Lens::Off) as u8 as f32, self.pools.since, settings.calm as u8 as f32, !settings.flashes as u8 as f32 + 2. * settings.high_contrast as u8 as f32],
             // Whoever wants things to stand out from each other gets less of what hides them.
-            air: [if self.haze.any && self.lens == Lens::Off { if settings.high_contrast { 0.45 } else { 1. } } else { 0. }, if settings.calm { 0. } else { time }, 0., 0.],
+            air: [if self.haze.any && self.lens == Lens::Off { if settings.high_contrast { 0.45 } else { 1. } } else { 0. }, if settings.calm { 0. } else { time }, self.outside, world.map_or(0., |w| w.hour()) / 24. * std::f32::consts::TAU],
             sun: c3(day.to, up.is_some() as u8 as f32), sunlight: c3(day.light, day.cloud), fill: c3(day.fill, day.stars), zenith: c3(day.top, gem_core::land::SEA), horizon: c3(day.low, if settings.calm { 0. } else { time }), disc: c3(day.sun, 0.), moon: c3(day.moon, 0.),
-            wind, fall, soak,
+            wind, fall, soak, warmth,
+            fair: day.tints, ill: day.tints,
         };
         self.gpu.queue.write_buffer(&self.gpu.globals, 0, bytemuck::bytes_of(&globals));
         self.title = title;
@@ -377,6 +397,19 @@ impl Renderer {
 
 #[cfg(test)]
 mod tests {
+    /// What the program writes and what the shaders read is one list: another order still compiles, and draws nonsense.
+    #[test]
+    fn the_globals_are_where_the_shaders_look_for_them() {
+        use crate::gpu::Globals;
+        use std::mem::offset_of;
+        macro_rules! at { ($($f:ident),+) => { vec![$((stringify!($f).trim_end_matches('_'), offset_of!(Globals, $f))),+] } }
+        let ours = at!(eye, right, up, fwd, size, scr, out, amb, low, high, post, hand_dir, hand_color, movers, wet, air, sun, sunlight, fill, zenith, horizon, disc, moon, wind, fall, soak, warmth, fair, ill);
+        let module = naga::front::wgsl::parse_str(include_str!("shaders/common.wgsl")).unwrap();
+        let (members, span) = module.types.iter().find_map(|(_, t)| match &t.inner { naga::TypeInner::Struct { members, span } if t.name.as_deref() == Some("Globals") => Some((members, *span)), _ => None }).unwrap();
+        let theirs: Vec<(&str, usize)> = members.iter().map(|m| (m.name.as_deref().unwrap().trim_end_matches('_'), m.offset as usize)).collect();
+        assert_eq!(ours, theirs);
+        assert_eq!(span as usize, size_of::<Globals>());
+    }
     /// WebGL2 gets these shaders as GLSL ES 3.00, so every one of them has to survive the translation.
     #[test]
     fn shaders_translate_to_webgl2() {

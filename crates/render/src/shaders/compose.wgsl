@@ -1,5 +1,11 @@
 // Colour x light, and what is only dark. t0: colour, t1: shape, t2: light
 @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f { return full(i); }
+/// How much of the sun gets past the clouds: 1 where there is none in the way.
+fn cloud_shade(at: vec3f) -> f32 {
+    if (g.sunlight.w <= 0.02) { return 1.0; }
+    let edge = 0.62 - 0.3 * g.sunlight.w;
+    return 1.0 - 0.72 * smoothstep(edge, edge + 0.12, noise(at.xy * 0.045 - vec2f(g.horizon.w * 0.02, g.horizon.w * 0.007)));
+}
 /// What a pixel of the scene shows, with `dots` to dither its light by.
 fn shown(px: vec2i, p: vec3f, color: vec4f, n: vec3f, away: f32, to_eye: vec3f, dots: f32) -> vec3f {
     let light = rolled(textureLoad(t2, px, 0).rgb * g.out_.y, 2.8, 2.8);
@@ -11,13 +17,13 @@ fn shown(px: vec2i, p: vec3f, color: vec4f, n: vec3f, away: f32, to_eye: vec3f, 
         let sky = opened(at);
         // By day an eye sees little of a lantern.
         lamp = 1.0 - 0.8 * sky * min(luma(g.fill.rgb) * 1.6, 1.0);
-        faint = mix(faint, g.fill.rgb * (0.62 + 0.38 * n.z), sky);
+        // From above the blue of the sky, from below what the ground throws back.
+        let b = blight_at(at.xy);
+        faint = mix(faint, mix(tint(BOUNCE, b).rgb, tint(SHADE, b).rgb, stepped(0.5 + 0.5 * n.z, 6.0, 0.5)), sky);
         let square = dot(n, g.sun.xyz);
         if (square > 0.0 && g.sunlight.r > 0.004) {
-            var falls = 1.0;
-            // The shadows of clouds go over the land.
-            if (g.sunlight.w > 0.02) { falls = 1.0 - 0.65 * smoothstep(0.62 - 0.3 * g.sunlight.w, 0.74 - 0.3 * g.sunlight.w, noise(at.xy * 0.045 - vec2f(g.horizon.w * 0.02, g.horizon.w * 0.007))); }
-            faint += g.sunlight.rgb * square * falls * sunlit(at, g.sun.xyz);
+            let light = mix(g.sunlight.rgb, g.ill[SUN].rgb * g.fair[SUN].a, b);
+            faint += light * square * cloud_shade(at) * sunlit(at, g.sun.xyz);
         }
     }
     return color.rgb * (band(light * lamp, dots) + faint) + color.rgb * glow_of(color.a) * 2.6;
@@ -90,7 +96,7 @@ fn mirrored(p: vec3f, way: vec3f, dots: f32) -> vec3f {
         }
         // Far things go the colour of the air. Under a roof the dark takes them, as below.
         let haze = (1.0 - exp(-away * 0.0065)) * smoothstep(0.1, 0.5, sky);
-        lit = mix(lit, mix(g.horizon.rgb, g.zenith.rgb, 0.15), haze);
+        lit = mix(lit, tint(HAZE, blight_at(p.xy)).rgb, haze);
     }
     // The air itself takes a little of everything with distance.
     let air = select(1.0 - exp(-away * 0.018), 0.0, g.sun.w > 0.5);

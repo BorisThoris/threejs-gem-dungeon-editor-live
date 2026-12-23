@@ -37,6 +37,8 @@ pub struct Sky {
     pub flash: f32,
     /// Somebody wants it like this.
     pub fixed: Option<Weather>,
+    /// Places whose ground is warm from below, and how far round: no snow lies there and no rime. See `sky_warms`.
+    pub hearths: Vec<(f32, f32, f32)>,
     /// Tiles with nothing over them; cells rain stands in, lowest first; and cells of standing water by a shore.
     open: Vec<bool>, hollows: Vec<u32>, shores: Vec<u32>, turn: usize,
 }
@@ -77,6 +79,12 @@ impl Sky {
         // It goes round slowly, and never quite the same way.
         let a = slow(self.seed, 6, self.clock, 400.) * TAU * 1.5;
         self.blows = (a.cos(), a.sin());
+    }
+    /// How white what stands in the open is in the morning after a still, clear and cold night, 0 to 1.
+    pub fn rime(&self) -> f32 {
+        if !self.on { return 0.; }
+        let early = over(1., 4., self.hour) * (1. - over(8., 10., self.hour));
+        early * (1. - over(0.5, 4., self.warm)) * (1. - 0.6 * self.cloud) * (1. - over(2.5, 5., self.wind)) * (1. - self.rain.max(self.snow))
     }
     /// From here on it is like this, or like itself again.
     pub fn fix(&mut self, w: Option<Weather>) { self.fixed = w; self.read(); }
@@ -127,7 +135,7 @@ impl World {
         s.open = (0..f.tiles.len()).map(|i| f.is_land() && f.tiles[i].open() && f.ceil[i] >= crate::land::SKY).collect();
         s.on = s.open.iter().any(|o| *o);
         (s.turn, s.flash) = (0, 0.);
-        (s.hollows, s.shores) = (vec![], vec![]);
+        (s.hollows, s.shores, s.hearths) = (vec![], vec![], vec![]);
         s.read();
         if !s.on { return; }
         let lies = |x: i32, y: i32| { let i = (y.clamp(0, f.h - 1) * f.w + x.clamp(0, f.w - 1)) as usize; f.tiles[i].open().then(|| f.ground[i]) };
@@ -152,6 +160,14 @@ impl World {
         let most = PUDDLES.min(low.len() / 6);
         s.hollows = low[..most].iter().map(|c| c.1).collect();
         s.shores.truncate(SHORES);
+    }
+    /// The ground here is warm from below, `r` tiles round. For whoever lays a floor out; to be said again each time it is opened.
+    pub fn sky_warms(&mut self, x: f32, y: f32, r: f32) { self.sky.hearths.push((x, y, r)); }
+    /// Rain runs away through the ground here and never stands, `r` tiles round. To be said again each time the floor is opened.
+    pub fn sky_drinks(&mut self, x: f32, y: f32, r: f32) {
+        let wide = self.floor.w * CELLS;
+        self.sky.hollows.retain(|c| { let p = ((*c as i32 % wide) as f32 / CELLS as f32, (*c as i32 / wide) as f32 / CELLS as f32); (p.0 - x).hypot(p.1 - y) > r });
+        self.sky.turn = 0;
     }
     /// The wind at a point, in tiles a second. Under a roof there is none.
     pub fn wind_at(&self, x: f32, y: f32) -> (f32, f32) {

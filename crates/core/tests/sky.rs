@@ -68,6 +68,21 @@ fn lightning_runs_through_the_wet_and_spares_whoever_had_no_warning() {
     assert!(w.events.iter().any(|e| e.kind == Ev::Thunder) && w.sky.flash == 1.);
 }
 #[test]
+fn one_dip_stays_dry_and_rime_comes_only_after_a_cold_still_night() {
+    // The middle of where it stands first.
+    let at = { let mut w = World::lab_glade(3, RAIN); run(&mut w, 40.); let c = w.pools.cells.iter().find(|c| c.stuff == Stuff::Water).unwrap().at; w.pools.spot(c) };
+    let stands = |drinks: bool| {
+        let mut w = World::lab_glade(3, RAIN);
+        if drinks { w.sky_drinks(at.0, at.1, 1.5); }
+        run(&mut w, 40.);
+        (w.pools.cells.iter().filter(|c| c.stuff == Stuff::Water).filter(|c| { let p = w.pools.spot(c.at); (p.0 - at.0).hypot(p.1 - at.1) < 1. }).count(), wet(&w))
+    };
+    let (with, without) = (stands(false), stands(true));
+    assert!(with.0 > 0 && without.0 == 0 && without.1 > 100, "{with:?} {without:?}");
+    let rime = |hour, warm, wind| World::lab_glade(3, Weather { hour, warm, wind, cloud: 0., rain: 0., snow: 0., mist: 0. }).sky.rime();
+    assert!(rime(6., -2., 0.5) > 0.9 && rime(13., -2., 0.5) == 0. && rime(6., 9., 0.5) == 0. && rime(6., -2., 6.) == 0.);
+}
+#[test]
 fn below_there_is_no_weather_and_the_clock_goes_on() {
     let mut w = World::new(7, gem_core::data::Delver::ALL[0]);
     assert!(!w.sky.on);

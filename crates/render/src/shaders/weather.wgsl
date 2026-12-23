@@ -80,11 +80,13 @@ fn weather(c_in: vec3f, px: vec2i, p: vec3f, n: vec3f, way: vec3f, away: f32) ->
 /// What lies on open ground: snow, first in the hollows between the pixels, or a wet shine. `gloss` is how much it shines.
 struct Lies { rgb: vec3f, gloss: f32 }
 fn lies(rgb: vec3f, p: vec3f, up: f32) -> Lies {
-    if (g.fall.w < 0.01 && g.soak.x < 0.01) { return Lies(rgb, 0.0); }
+    if (g.fall.w < 0.01 && g.soak.x < 0.01 && g.soak.z < 0.01) { return Lies(rgb, 0.0); }
     let o = tile_at(vec2i(floor(p.xy)));
     if (o.r <= 0.5 && o.b < 0.99 && p.z < o.b * 8.0) { return Lies(rgb, 0.0); }
     let q = floor(p.xy * 16.0);
-    let deep = g.fall.w * 1.35 - 0.35 * noise(q * 0.09) - 0.25 * hash(q);
+    let cold = 1.0 - hearth(p.xy);
+    let deep = g.fall.w * cold * 1.35 - 0.35 * noise(q * 0.09) - 0.25 * hash(q);
     if (deep * up > 0.12) { return Lies(vec3f(0.66, 0.72, 0.82) * (0.88 + 0.12 * noise(q * 0.2)), 0.0); }
-    return Lies(rgb * (1.0 - 0.35 * g.soak.x), 0.0);
+    let rime = g.soak.z * cold * up * step(0.35, hash(q + 3.0) * 0.6 + 0.6 * noise(q * 0.13)) * 0.55;
+    return Lies(mix(rgb * (1.0 - 0.35 * g.soak.x), vec3f(0.50, 0.58, 0.68), rime), 0.0);
 }

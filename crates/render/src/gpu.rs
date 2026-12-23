@@ -13,7 +13,7 @@ use bytemuck::{Pod, Zeroable};
 use gem_art::{Atlas, Sprite};
 use wgpu::*;
 
-#[derive(Clone, Copy, Pod, Zeroable, Default)]
+#[derive(Clone, Copy, Pod, Zeroable)]
 #[repr(C)]
 pub struct Globals {
     pub eye: [f32; 4], pub right: [f32; 4], pub up: [f32; 4], pub fwd: [f32; 4], pub size: [f32; 4], pub scr: [f32; 4], pub out: [f32; 4],
@@ -21,7 +21,8 @@ pub struct Globals {
     /// See `common.wgsl`.
     pub air: [f32; 4],
     pub sun: [f32; 4], pub sunlight: [f32; 4], pub fill: [f32; 4], pub zenith: [f32; 4], pub horizon: [f32; 4], pub disc: [f32; 4], pub moon: [f32; 4],
-    pub wind: [f32; 4], pub fall: [f32; 4], pub soak: [f32; 4],
+    pub wind: [f32; 4], pub fall: [f32; 4], pub soak: [f32; 4], pub warmth: [f32; 4],
+    pub fair: crate::palette::Tints, pub ill: crate::palette::Tints,
 }
 #[derive(Clone, Copy, Pod, Zeroable)]
 #[repr(C)]
@@ -164,7 +165,7 @@ impl Gpu {
         let group = d.create_bind_group_layout(&BindGroupLayoutDescriptor { label: Some("pass"), entries: &[tex(0), tex(1), tex(2)] });
         let layout = d.create_pipeline_layout(&PipelineLayoutDescriptor { label: None, bind_group_layouts: &[Some(&shared), Some(&group)], immediate_size: 0 });
 
-        let module = |k: usize| d.create_shader_module(ShaderModuleDescriptor { label: Some(SHADERS[k].0), source: ShaderSource::Wgsl(SHADERS[k].1.into()) });
+        let module = |k: usize| d.create_shader_module(ShaderModuleDescriptor { label: Some(SHADERS[k].0), source: ShaderSource::Wgsl(crate::source(SHADERS[k].0, SHADERS[k].1).into()) });
         let m: [ShaderModule; 12] = std::array::from_fn(module);
         let depth = |write, compare| Some(DepthStencilState { format: DEPTH, depth_write_enabled: Some(write), depth_compare: Some(compare), stencil: StencilState::default(), bias: DepthBiasState::default() });
         let pipe = |label: &str, m: &ShaderModule, entry: &str, buffers: &[Option<VertexBufferLayout>], targets: &[Option<ColorTargetState>], depth_stencil| d.create_render_pipeline(&RenderPipelineDescriptor {
@@ -271,6 +272,9 @@ impl Gpu {
         }
         send(&self.queue, &self.map_tex, w, h, rgba);
     }
+
+    /// Nothing lies on the floor any more: this is the only picture that is written a piece at a time, and so the only one that remembers.
+    pub fn wipe(&self) { let (w, h) = (self.ground.width() as usize, self.ground.height() as usize); self.send_ground(0, 0, &vec![0; w * h * 4], w, (w, h)); }
 
     pub fn send_slabs(&mut self, slabs: &[Slab]) {
         let bytes: &[u8] = bytemuck::cast_slice(slabs);

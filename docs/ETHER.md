@@ -165,9 +165,22 @@ a wall one does not move at all. A stump that is leant on for `GIVES` seconds co
 a gem is taken. When it has struck twice, or left one life, it turns away for a while. Further down, and on later laps, it does neither. What
 happens in the dungeon is told only to a player near enough to notice it (`World::news`).
 
+**Weather and green things.** `core/src/sky.rs` works out hour, cloud, rain, snow, mist, wind and warmth from one clock and the seed, so
+a saved run finds the same sky. Rain stands as real water in what lies lowest, soaks the ground and takes the fuel from fires; frost
+makes ice of puddles and of the shore; lightning comes down on what stands high, never by the player, and is nobody's doing.
+`core/src/green.rs` keeps one tuft a tile, which is grazed, mown, trodden, burnt and grows back; fire runs through it as it is high and
+dry, and further with the wind. Trees are figures of Wood and Leaf in coarser grains (`matter/src/green.rs`). They have no rule of their
+own for falling: they are cut like furniture and go over by `shards` when what is left cannot carry them, and what stood crooked when it
+was whole stands until it is cut. All of it is under the open sky only.
+
 **Texts.** A lesson is said once and kept in the records by its id, so never rename an id. Lessons live in `ui/src/lessons.rs`; a new one
 must be added to `Lesson::all()`, which is what the layout test reads. Urgent ones go first and lapse after 4 seconds; the rest wait up to
 25. Every `self.say("...")` in `core/src` is read by `ui/src/tests/words.rs` and must fit the smallest window. A thing has one name everywhere.
+
+**Seeing what a change did.** The same program gives the same picture to the byte, so `scripts/eyes.mjs` compares a fixed set of scenes
+with another commit's and lets nothing off. A run is a tape: how it began and what was done to it at each step (`gem_core::tape`), with
+sums every 60 steps that say where another build parts from it. It can be played, compared and filmed. `--example floors` draws a floor
+from above with all that is on it.
 
 **Finding out.** Rules report a meeting with `World::came`; the interface words it from the bank, once, and the handbook shows
 the same words. At the crosshair armour answers with bars and a lost limb with a broken ring.
