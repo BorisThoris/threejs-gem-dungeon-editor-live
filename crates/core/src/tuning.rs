@@ -332,6 +332,7 @@ pub mod made {
     pub const SLAG: f32 = 24.;
     pub const BILE: f32 = 10.;
     pub const LEAK: f32 = 14.;
+    pub const RUN: f32 = 14.;
     pub const TRAIL: f32 = 5.;
     pub const BLOOD: f32 = 16.;
     pub const CAULDRON_HOLDS: f32 = 40.;

@@ -113,7 +113,7 @@ impl Dresser<'_> {
             let ok = !self.parts(r, x, y, careful) || self.whole(r, careful);
             self.p.f.flags[i] = flags;
             self.trap[i] = false;
-            if !ok || is_solid(kind) && kind != Chest && !self.roomy(x, y) { return false; }
+            if !ok || matches!(kind, Barrel | Crate | Brazier) && !self.roomy(x, y) { return false; }
         }
         self.put(r, kind, x, y);
         true
