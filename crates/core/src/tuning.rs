@@ -663,11 +663,11 @@ pub mod cages {
     pub const CLEARS: f32 = 0.8;
     pub const STIRS: f32 = 0.03;
     /// Weights are in grains of bone. What lifts the bars, the share of it that keeps them up, and the least a pan feels.
-    pub const LIFTS: f32 = 3500.;
+    pub const LIFTS: f32 = 2100.;
     pub const KEEPS: f32 = 0.9;
     pub const FEELS: f32 = 60.;
     /// The player, with nothing on; a full cell of water; and how much more there is in a heap than its skin of grains.
-    pub const YOU: f32 = 2000.;
+    pub const YOU: f32 = 1600.;
     pub const CELL: f32 = 1000.;
     pub const HEAP: f32 = 5.;
     pub const HEARD: f32 = 7.;

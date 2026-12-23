@@ -205,6 +205,31 @@ fn a_guard_on_the_pan_holds_them_up() {
 }
 
 #[test]
+fn a_guard_killed_there_holds_them_up_too() {
+    let (mut w, b, _) = cage(Stuff::Iron);
+    let id = w.lab_guard(PAN.0, PAN.1, false);
+    let dead = |w: &World| w.mobs.iter().any(|m| m.id == id && m.mode == Mode::Dead);
+    w.player.weapon = Weapon::Sword;
+    for _ in 0..40 {
+        if dead(&w) { break; }
+        if let Some(m) = w.mobs.iter_mut().find(|m| m.id == id) { (m.x, m.y) = PAN; }
+        put(&mut w, (8.6, PAN.1), PI);
+        step(&mut w, &Input { aim: Some(PI), attack: true, ..Default::default() });
+        for _ in 0..40 { step(&mut w, &Input { aim: Some(PI), ..Default::default() }); }
+    }
+    assert!(dead(&w));
+    put(&mut w, AWAY, PI);
+    wait(&mut w, 3.);
+    println!("a dead guard: {} of {LIFTS}", w.weight_on(7, 5));
+    assert!(!shut(&w) && !w.floor.things[b].gone);
+}
+
+#[test]
+fn the_last_floor_has_none() {
+    for seed in 0..60 { assert!(World::lab_on(Floor::generate(seed, FLOORS + 1, Options::default())).floor.things.iter().all(|t| t.kind != ThingKind::Bars)); }
+}
+
+#[test]
 fn a_rat_is_only_noticed() {
     let (mut w, _, s) = cage(Stuff::Iron);
     w.lab_beast(MobKind::Rat, PAN.0, PAN.1);
