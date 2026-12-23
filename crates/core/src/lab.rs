@@ -162,6 +162,17 @@ impl World {
     pub fn lab_light(&mut self, x: f32, y: f32) { self.ignite(x, y, 4.); }
     /// Holds a flame to a tile: it burns only if there is something there to burn.
     pub fn lab_light_only(&mut self, x: f32, y: f32) { self.ignite(x, y, 0.); }
+    /// Puts out every light there is, the lantern too, and takes away what grows and shines.
+    pub fn lab_dark(&mut self) {
+        for t in &mut self.floor.things { match t.kind { ThingKind::Torch | ThingKind::Ward | ThingKind::Sac => t.gone = true, ThingKind::Brazier | ThingKind::Forge | ThingKind::Cauldron | ThingKind::Lamp => t.on = false, ThingKind::Font => t.on = true, _ => {} } }
+        self.fires.clear();
+        for y in 0..self.floor.h { for x in 0..self.floor.w {
+            self.pools.drain(x, y, f32::MAX, |s| s.row().glow > 0);
+            self.growth.drain(x, y, f32::MAX, |s| s.row().grows.is_some_and(|g| g.light > 0));
+        } }
+        self.sim.glows.clear();
+        (self.player.lamp_up, self.player.raise) = (false, 0.);
+    }
     /// Lays a bomb that is about to go off.
     pub fn lab_bomb(&mut self, x: f32, y: f32) { let t = self.floor.add_thing(ThingKind::Bomb, x, y, 0); (t.on, t.t) = (true, 0.3); }
     /// Sets a spore cap down.

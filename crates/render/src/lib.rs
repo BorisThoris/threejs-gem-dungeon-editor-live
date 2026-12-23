@@ -20,6 +20,7 @@ mod lens;
 mod level;
 mod look;
 mod marks;
+pub mod palette;
 mod haze;
 mod pools;
 mod places;
@@ -65,7 +66,9 @@ pub struct Renderer {
     pub work: f32, /// And how long it is since the one before it, uncut; 0 where that is what `frame` is told.
     pub gap: f32,
     grass: grass::Grass, /// Whether this frame has a sky: then the picture is put together by the longer of the two.
-    under_sky: bool,
+    under_sky: bool, /// 0 to 1: how much of the day falls on what the player holds.
+    outside: f32, /// Eyes used to the dark, in the first moment under the sky: 1 and then less.
+    dazzled: f32,
 }
 
 /// Window pixels to one of the game's. `hand` is how many of them make one pixel of a page on a screen held in the hand,
@@ -125,10 +128,20 @@ impl Renderer {
             gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, hand: 0., atlas, level: Level::default(), marks: Default::default(), haze: Default::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), pools: Pools::default(),
             ether, hands: Hands::default(), cam: Camera::default(), grade: look::grade(Biome::Stone), time: 0., title: None, on_title: false,
             bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., lens: Default::default(), grass: Default::default(),
-            step: 0, pace: Pace::new(STEPS.len() - 1), work: 0., gap: 0., under_sky: false,
+            step: 0, pace: Pace::new(STEPS.len() - 1), work: 0., gap: 0., under_sky: false, outside: 0., dazzled: 0.,
         };
         r.offscreen();
+        // In a browser what the title does not show is made while it is shown.
+        #[cfg(not(target_arch = "wasm32"))]
+        while r.prepare() {}
         r
+    }
+
+    /// Makes one more of the pipelines that were left for later, which may take as long as a frame. Says whether there was one.
+    pub fn prepare(&mut self) -> bool {
+        let more = self.ether.prepare();
+        if !more { std::cell::LazyCell::force(&self.gpu.pipes.hand); }
+        more
     }
 
     fn offscreen(&mut self) {
@@ -221,7 +234,7 @@ impl Renderer {
         }
         let (new, changed) = self.level.build(floor);
         if changed { self.gpu.send_slabs(&self.level.slabs); }
-        if new { self.pace.rest(); self.scene.forget(); self.grains.forget(); self.fx.clear(); self.cam.forget(); self.grass.forget(); }
+        if new { self.pace.rest(); self.scene.forget(); self.grains.forget(); self.fx.clear(); self.cam.forget(); self.grass.forget(); if floor.is_land() != self.under_sky { self.under_sky = floor.is_land(); self.dazzled = (self.under_sky && world.is_some_and(|w| w.ways.dives > 0)) as u8 as f32; self.grade = if self.under_sky { look::above(Biome::Stone) } else { look::grade(Biome::Stone) }; } }
         let fresh = self.level.update(floor);
         if fresh { self.gpu.send_highs(&self.level.highs); }
         let hazy = self.haze.follow(world, &mut self.level, fresh);
@@ -251,7 +264,9 @@ impl Renderer {
         let at = floor.idx(eye[0], eye[1]);
         const BIOMES: [Biome; 6] = [Biome::Timber, Biome::Stone, Biome::Moss, Biome::Cistern, Biome::Ember, Biome::Bone];
         let biome = BIOMES[self.level.biomes[at] as usize % 6];
-        self.grade.toward(&look::grade(biome), if dt > 0. { 1. - (-dt * 2.).exp() } else { 1. });
+        self.grade.toward(&if floor.is_land() { look::above(biome) } else { look::grade(biome) }, if dt > 0. { 1. - (-dt * 2.).exp() } else { 1. });
+        let outside = floor.under_sky(eye[0], eye[1]) as u8 as f32;
+        self.outside += (outside - self.outside) * if new { 1. } else { 1. - (-dt * 6.).exp() };
         if self.grass.frame(world, &self.level, eye, dt) { self.gpu.send_blades(&self.grass.blades); }
         if let Some(w) = world.filter(|w| w.floor.under_sky(eye[0], eye[1])) { let l = &self.level; self.fx.open_air(w, eye, dt, |x, y| l.ground_at(x, y)); }
         else { self.fx.air(biome, eye[0] - 8., eye[1] - 8., 16., 16., dt); }
@@ -287,7 +302,12 @@ impl Renderer {
         let [wind, fall, soak] = grass::weather(world, self.lens, settings.calm, settings.flashes);
         let up = floor.is_land().then(|| sky::day(world.map_or(10., |w| w.hour()), world.map_or(0.25, |w| w.sky.cloud)));
         self.under_sky = up.is_some();
-        let day = up.unwrap_or_default();
+        let mut day = up.unwrap_or_default();
+        let omens = world.filter(|_| up.is_some()).map_or([0.; 4], |w| sky::omens(&w.sky));
+        day.redden(omens[0]);
+        // It is over in a second and a half; without flashes, and by less motion, there is none of it.
+        self.dazzled = (self.dazzled - dt / 1.5).max(0.);
+        let dazzle = if up.is_some() && settings.flashes && !settings.calm { self.dazzled * self.dazzled * 1.8 * world.map_or(0., |w| w.sky.light()) } else { 0. };
         let gloom = world.map_or(0., |w| ((w.player.gloom_until - w.time) * 0.5).clamp(0., 1.));
         let last = world.map_or(0., |w| if w.player.lives == 1 { 0.32 + 0.16 * (time * 4.2).sin() } else { 0. });
         let hurt = self.fx.hurt.max(last);
@@ -303,15 +323,16 @@ impl Renderer {
             scr: [self.w as f32, self.h as f32, self.scale as f32, self.ui_scale as f32],
             out: [matches!(self.format, TextureFormat::Bgra8UnormSrgb | TextureFormat::Rgba8UnormSrgb) as u8 as f32, self.gpu.range, floor.w as f32, floor.h as f32],
             fine: [sw as f32, sh as f32, self.targets.div.0 as f32, self.targets.div.1 as f32],
-            amb: [g.amb[0] * lift, g.amb[1] * lift, g.amb[2] * lift, 0.055 + 0.1 * (1. - self.used)], low: c3(g.low, g.sat), high: c3(g.high, 1.25),
+            amb: [g.amb[0] * lift, g.amb[1] * lift, g.amb[2] * lift, 0.055 + 0.1 * (1. - self.used)], low: c3(g.low, g.sat), high: c3(g.high, 1.25 * (1. + dazzle)),
             post: [hurt, gloom, glare, if settings.flashes { self.fx.gain } else { 0. }],
             hand_dir: self.scene.hand_dir, hand_color: self.scene.hand_color, movers: self.scene.movers,
             wet: [(self.lens != Lens::Off) as u8 as f32, self.pools.since, settings.calm as u8 as f32, !settings.flashes as u8 as f32 + 2. * settings.high_contrast as u8 as f32],
             // Whoever wants things to stand out from each other gets less of what hides them.
-            air: [if self.haze.any && self.lens == Lens::Off { if settings.high_contrast { 0.45 } else { 1. } } else { 0. }, if settings.calm { 0. } else { time }, 0., 0.],
+            air: [if self.haze.any && self.lens == Lens::Off { if settings.high_contrast { 0.45 } else { 1. } } else { 0. }, if settings.calm { 0. } else { time }, self.outside, world.map_or(0., |w| w.hour()) / 24. * std::f32::consts::TAU],
             sun: c3(day.to, up.is_some() as u8 as f32), sunlight: c3(day.light, day.cloud), fill: c3(day.fill, day.stars), zenith: c3(day.top, gem_core::land::SEA), horizon: c3(day.low, if settings.calm { 0. } else { time }), disc: c3(day.sun, !self.level.highs.is_empty() as u8 as f32), moon: c3(day.moon, self.level.top),
             under: self.scene.under,
             wind, fall, soak,
+            fair: day.tints, ill: day.tints, omens, falls: [[0.; 4]; 8],
         };
         self.gpu.queue.write_buffer(&self.gpu.globals, 0, bytemuck::bytes_of(&globals));
         self.title = title;
@@ -365,7 +386,7 @@ impl Renderer {
             }
             if n[0] > 0 { p.set_pipeline(&g.pipes.sprite); p.set_vertex_buffer(0, g.instances.slice(..at[0])); p.draw(0..6, 0..n[0]); draws += 1; }
             if g.blades.1 > 0 { p.set_pipeline(&g.pipes.grass); p.set_vertex_buffer(0, g.blades.0.slice(..)); p.draw(0..12, 0..g.blades.1); draws += 1; }
-            if g.slabs.1 > 0 { p.set_pipeline(&g.pipes.level); p.set_vertex_buffer(0, g.slabs.0.slice(..)); p.draw(0..6, 0..g.slabs.1); draws += 1; }
+            for k in level::Program::ALL { let own = &g.slabs.1[k as usize]; if !own.is_empty() { p.set_pipeline(g.slabs_by(k)); p.set_vertex_buffer(0, g.slabs.0.slice(..)); p.draw(0..6, own.clone()); draws += 1; } }
         }
         {
             let mut p = e.begin_render_pass(&RenderPassDescriptor { label: Some("light"), color_attachments: &[clear(&t.light, black)], ..Default::default() });
@@ -421,7 +442,7 @@ impl Renderer {
         if timed { if let Some(c) = &g.clock { c.fetch(); } }
         if self.offscreen.is_some() { let _ = g.device.poll(PollType::Poll); }
         self.draws = draws;
-        self.count = g.slabs.1 + n.iter().sum::<u32>() + self.grains.live.len() as u32 + self.grains.posed;
+        self.count = g.slabs.1.iter().map(|r| r.len() as u32).sum::<u32>() + n.iter().sum::<u32>() + self.grains.live.len() as u32 + self.grains.posed;
     }
 
     /// A pour that has begun since this was last asked, once: what kind (0 boot, 1 menu bend, 2 descend, 3 new floor, 4 sag and
@@ -452,6 +473,19 @@ impl Renderer {
 mod tests {
     use std::collections::HashMap;
 
+    /// What the program writes and what the shaders read is one list: another order still compiles, and draws nonsense.
+    #[test]
+    fn the_globals_are_where_the_shaders_look_for_them() {
+        use crate::gpu::Globals;
+        use std::mem::offset_of;
+        macro_rules! at { ($($f:ident),+) => { vec![$((stringify!($f).trim_end_matches('_'), offset_of!(Globals, $f))),+] } }
+        let ours = at!(eye, right, up, fwd, size, scr, out, fine, amb, low, high, post, hand_dir, hand_color, movers, wet, air, sun, sunlight, fill, zenith, horizon, disc, moon, under, wind, fall, soak, fair, ill, omens, falls);
+        let module = naga::front::wgsl::parse_str(include_str!("shaders/common.wgsl")).unwrap();
+        let (members, span) = module.types.iter().find_map(|(_, t)| match &t.inner { naga::TypeInner::Struct { members, span } if t.name.as_deref() == Some("Globals") => Some((members, *span)), _ => None }).unwrap();
+        let theirs: Vec<(&str, usize)> = members.iter().map(|m| (m.name.as_deref().unwrap().trim_end_matches('_'), m.offset as usize)).collect();
+        assert_eq!(ours, theirs);
+        assert_eq!(span as usize, size_of::<Globals>());
+    }
     /// Phones by what their pages are wide, high and dense, lying down and standing: a line of 11 is at least 11 of the page's
     /// pixels, or as large as the smallest layout leaves room for. A desk keeps the scale it had.
     #[test]
@@ -536,7 +570,8 @@ mod tests {
     fn no_shader_takes_direct3d_long() {
         const LIMIT: usize = 10_000;
         // Those that were over it already, as big as they were. They may shrink, as they all did when noise asked for its four corners at once.
-        let known = |name: &str, entry: &str| match (name, entry) { ("level", "fs") => 40_000, ("ether pour", "vs") => 24_000, ("compose above", "fs") => 25_000, _ => LIMIT };
+        // The land has 31 580 since it has a sky with stars, northern lights, lanterns and a rainbow in it, and had 23 862 before.
+        let known = |name: &str, entry: &str| match (name, entry) { ("level", "fs" | "fs_land") => 40_000, ("ether pour", "vs") => 24_000, ("compose above", "fs") => 33_000, _ => LIMIT };
         let sizes: Vec<_> = translated().into_iter().map(|(name, entry, text)| (name, entry, written_out(&text))).collect();
         // Seen with `-- --nocapture`.
         for (name, entry, n) in &sizes { println!("{n:6} {name}/{entry}"); }
