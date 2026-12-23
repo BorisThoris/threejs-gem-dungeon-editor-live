@@ -63,10 +63,11 @@ fn a_run_that_was_come_back_to_plays_back() {
     assert!(Player::new(&{ let mut t = t; t.start = Start::From("rubbish".into()); t }).is_none());
 }
 
-/// Mended, bound and put out at the first coals the bot comes by: that is on the tape as well.
+/// Somebody walks to the nearest brazier, lights it if it is out, mends, binds and puts it out: that is on the tape as well.
 #[test]
 fn what_is_done_at_the_coals_plays_back() {
-    use gem_core::craft::Work;
+    use gem_core::map::{SOLID, ThingKind};
+    use gem_core::nav::Field;
     use gem_matter::Stuff;
     let mut done = 0;
     for seed in 0..40 {
@@ -78,15 +79,24 @@ fn what_is_done_at_the_coals_plays_back() {
         let start = Start::From(text.replace(" store=none ", " store=Stone:400 "));
         let mut w = start.world().unwrap();
         let mut r = Recorder::new(start, &w).unwrap();
-        let (mut bot, mut left) = (Bot::new(true), vec![Between::Snuff, Between::Bind(Stuff::Stone), Between::Mend]);
-        for _ in 0..60 * 60 {
-            if let Some(b) = left.last().cloned() && w.bench().is_some_and(|k| k.coals && k.jobs.iter().any(|j| j.can.is_ok() && match (&b, j.work) { (Between::Mend, Work::Mend { .. }) | (Between::Snuff, Work::Snuff) => true, (Between::Bind(s), Work::Bind(o)) => *s == o, _ => false })) {
+        let walk = w.floor.steps(w.floor.start);
+        let near = |t: &map::Thing| [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().map(|d| walk[w.floor.idx(t.x + d.0 as f32, t.y + d.1 as f32)]).min().unwrap();
+        let Some(at) = w.floor.things.iter().filter(|t| t.kind == ThingKind::Brazier).min_by_key(|t| near(t)).map(|t| (t.x, t.y)) else { continue };
+        let (mut to, solid) = (Field::new(&w.floor), w.floor.flags.iter().map(|f| f & SOLID != 0).collect::<Vec<_>>());
+        to.flood(at.0, at.1, &solid, u16::MAX - 1);
+        let mut left = vec![Between::Snuff, Between::Bind(Stuff::Stone), Between::Mend];
+        for n in 0..60 * 40 {
+            if w.bench().is_some_and(|b| b.coals) && let Some(b) = left.pop() {
+                let was = (w.player.ether, w.player.gear.bound.clone(), w.floor.things.iter().filter(|t| t.on).count());
                 b.on(&mut w);
-                if b == Between::Bind(Stuff::Stone) { assert!(w.player.gear.bound.edges.iter().flatten().any(|e| e.stuff == Stuff::Stone), "seed {seed}"); }
+                assert!(was != (w.player.ether, w.player.gear.bound.clone(), w.floor.things.iter().filter(|t| t.on).count()), "seed {seed}: {b:?} did nothing");
                 r.between(b, &w);
-                left.pop();
             }
-            let i = bot.play(&w);
+            let p = &w.player;
+            let mut i = Input { aim: Some((at.1 - p.y).atan2(at.0 - p.x)), ..Input::default() };
+            if left.is_empty() { if n % 60 == 59 { break; } }
+            else if (at.0 - p.x).hypot(at.1 - p.y) < 1.2 { i.use_ = n % 10 == 0 && w.prompt.as_ref().is_some_and(|q| q.text.starts_with("Light")); }
+            else if let Some(s) = to.step(p.x, p.y, false) { let d = (s.0 - p.x).hypot(s.1 - p.y).max(0.01); (i.mx, i.my) = ((s.0 - p.x) / d, (s.1 - p.y) / d); }
             w.step(&i);
             w.events.clear();
             r.step(&i, None, &w);
