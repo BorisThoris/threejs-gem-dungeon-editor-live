@@ -55,6 +55,8 @@ fn page(s: Stuff, known: &Learnt) -> (String, usize) {
     for (i, (a, b, _)) in MEETINGS.iter().enumerate().filter(|(_, m)| m.0 == s || m.1 == s) {
         if known.met.contains(&(*a, *b)) { text.push(' '); text.push_str(&fact(i)); } else { left += 1; }
     }
+    let still: Vec<&str> = known.still.iter().filter_map(|(a, b)| if *a == s { Some(name(*b)) } else if *b == s { Some(name(*a)) } else { None }).collect();
+    if let Some((last, rest)) = still.split_last() { text += &if rest.is_empty() { format!(" Leaves {last} alone.") } else { format!(" Leaves {} and {last} alone.", rest.join(", ")) }; }
     (text, left)
 }
 
@@ -117,5 +119,8 @@ mod tests {
             for s in [*a, *b] { assert!(page(s, &known).0.contains(&fact(i)), "{s:?}"); }
         }
         for s in Stuff::ALL { assert_eq!(page(s, &known).1, 0); }
+        // And what was tried for nothing, on both pages.
+        known.still = vec![(Stuff::Bone, Stuff::Bile), (Stuff::Stone, Stuff::Bile)];
+        assert!(page(Stuff::Bile, &known).0.ends_with(" Leaves bone and stone alone.") && page(Stuff::Bone, &known).0.ends_with(" Leaves bile alone."));
     }
 }

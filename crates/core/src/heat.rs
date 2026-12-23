@@ -3,6 +3,7 @@
 //! takes warmth and what it turns into is in the bank, and what two do when they meet is in its table: here they are brought
 //! together. Nothing is asked that is not hot, cold, or beside something that is.
 
+use crate::answers::{Lacks, alone};
 use crate::blame::Spark;
 use crate::ether::{Body, Cut, Grain, burnable, figure, parts};
 use crate::map::*;
@@ -202,8 +203,8 @@ impl World {
         if self.shatter(tx, ty, EDGE_CRACKS) { return; }
         let hot = self.blade_sears();
         if self.pools.at(tx, ty).is_some_and(|(s, _)| sears(s)) { self.light_blade(); }
-        else if self.doused_at(tx, ty) { if hot { self.player.blade_lit_until = 0.; self.hiss(tx, ty, 0.1); } }
-        else if hot { self.touch_off(tx, ty, Spark::You); }
+        else if self.doused_at(tx, ty) { if hot { self.player.blade_lit_until = 0.; self.hiss(tx, ty, 0.1); } else { let (s, k) = (self.blade_is(), self.player.blade_heat(self.time)); self.tries(s, Stuff::Water, Lacks::Heat(k / BLADE_SEARS), tx, ty); } }
+        else if hot { self.touch_off(tx, ty, Spark::You); if let Some((s, _)) = self.pools.at(tx, ty).filter(|p| alone(Stuff::Ember, p.0)) { self.tries(Stuff::Ember, s, Lacks::Much, tx, ty); } }
         else { self.dip(tx, ty); }
     }
     /// Where a line from the player's eye comes down on the floor, if it does within `reach` and nothing is in the way.

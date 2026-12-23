@@ -12,7 +12,8 @@ use gem_matter::{Meet, Stuff, bank::MEETINGS};
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Learnt { pub stuffs: Vec<Stuff>, /// The two sides of a row of `MEETINGS`.
     pub met: Vec<(Stuff, Stuff)>, /// Lines that have been said, by names of the interface's own.
-    pub told: Vec<String> }
+    pub told: Vec<String>, /// Pairs that were tried and leave each other alone, as `answers::pair` puts them.
+    pub still: Vec<(Stuff, Stuff)> }
 
 /// The name of a stuff as one word, for a save: rows may be put in another order, names stay.
 pub(crate) fn word(s: Stuff) -> String { s.row().name.replace(' ', "_") }
@@ -22,6 +23,8 @@ impl Learnt {
     /// Looks about once, after the steps of a frame. True when there was something new.
     pub fn watch(&mut self, w: &World) -> bool {
         let had = (self.stuffs.len(), self.met.len());
+        let tried = self.still.len();
+        for &p in &w.sim.answers.still { if !self.still.contains(&p) { self.still.push(p); } }
         for (i, (a, b, _)) in MEETINGS.iter().enumerate() { if w.met >> i & 1 == 1 && !self.met.contains(&(*a, *b)) {
             self.met.push((*a, *b));
             for s in [*a, *b] { self.see(s); }
@@ -38,14 +41,14 @@ impl Learnt {
             if w.player.ether > 0. { new.push(Stuff::Ether); }
             for s in new { self.see(s); }
         }
-        had != (self.stuffs.len(), self.met.len())
+        had != (self.stuffs.len(), self.met.len()) || tried != self.still.len()
     }
     fn see(&mut self, s: Stuff) { if !self.stuffs.contains(&s) { self.stuffs.push(s); } }
     pub fn told(&self, line: &str) -> bool { self.told.iter().any(|t| t == line) }
 
     pub(crate) fn to_text(&self) -> String {
         let list = |v: Vec<String>| v.join(",");
-        format!("stuffs={} met={} told={}", list(self.stuffs.iter().map(|s| word(*s)).collect()), list(self.met.iter().map(|(a, b)| format!("{}+{}", word(*a), word(*b))).collect()), list(self.told.clone()))
+        format!("still={} stuffs={} met={} told={}", list(self.still.iter().map(|(a, b)| format!("{}+{}", word(*a), word(*b))).collect()), list(self.stuffs.iter().map(|s| word(*s)).collect()), list(self.met.iter().map(|(a, b)| format!("{}+{}", word(*a), word(*b))).collect()), list(self.told.clone()))
     }
     /// `get` finds the value of a key. What a bank no longer has is forgotten.
     pub(crate) fn from_text<'a>(get: impl Fn(&str) -> Option<&'a str>) -> Learnt {
@@ -53,6 +56,8 @@ impl Learnt {
         let mut l = Learnt::default();
         for s in words("stuffs").filter_map(stuff) { l.see(s); }
         for m in words("met").filter_map(|m| { let (a, b) = m.split_once('+')?; Some((stuff(a)?, stuff(b)?)) }) { if MEETINGS.iter().any(|r| (r.0, r.1) == m) && !l.met.contains(&m) { l.met.push(m); } }
+        // What the bank has since found something for is no longer true.
+        for (a, b) in words("still").filter_map(|m| { let (a, b) = m.split_once('+')?; Some((stuff(a)?, stuff(b)?)) }) { let p = crate::answers::pair(a, b); if crate::answers::alone(a, b) && !l.still.contains(&p) { l.still.push(p); } }
         for t in words("told") { if !l.told(t) { l.told.push(t.into()); } }
         l
     }

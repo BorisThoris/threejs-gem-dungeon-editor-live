@@ -192,6 +192,8 @@ impl Fx {
                 let r = 0.22 * s;
                 self.puff(x + a.cos() * r, y + a.sin() * r, 0.08 + 0.05 * k as f32, 4.5 * s, 17. * s, 1.2 + 0.5 * s, 0.85, [206, 214, 222], 0.7 + 0.8 * s);
             },
+            // A wisp, if it was warm at all, and a drop or two.
+            Ev::Nearly => { if n > 0.05 && n < 1.5 { self.puff(x, y, 0.08, 2., 7. + 5. * n, 0.7 + 0.4 * n, 0.25 + 0.3 * n, [206, 214, 222], 0.6); } if n <= 0.05 || n > 1.5 { self.burst(WATER, 3, x, y, 0.1, 0.8, 1.); } }
             // The air over it falls and lies there.
             Ev::Freeze => for _ in 0..4 { let (a, r) = (self.span(-PI, PI), self.span(0.2, 0.9)); self.puff(x + a.cos() * r, y + a.sin() * r, 0.06, 3., 11., 1.3, 0.35, [186, 214, 228], 0.05); },
             Ev::IceBreaks => { self.burst(ICE, (8. + n * 0.5).min(40.) as usize, x, y, 0.08, 2.6, 2.8); self.shake(0.06); }

@@ -3,6 +3,7 @@
 //! blade in hand, and from then on it does what that stuff does, until it is worn off it. What runs is not kept: a blade is
 //! dipped in it where it lies. What each stuff makes of an edge is in the bank (`Stuff::hone`); nothing here knows one by name.
 
+use crate::answers::{Lacks, alone};
 use crate::data::Weapon;
 use crate::ether::{Body, Grain};
 use crate::map::MobKind;
@@ -184,7 +185,7 @@ impl World {
         self.player.gear.bound.coats[w] = (c.left > 0).then_some(c);
         // It does not ask whose iron it is.
         if self.player.gear.bound.edges[w].is_none_or(|e| e.stuff == Stuff::Iron) { let d = &mut self.player.gear.dull[w]; *d = (*d + BILE_DULLS).min(1.); }
-        if eaten > 0 { self.steam(m.x, m.y); }
+        if eaten > 0 { self.steam(m.x, m.y); } else { let of = m.body.mostly(m.figure()); if alone(c.stuff, of) { self.tries(c.stuff, of, Lacks::Much, m.x, m.y); } }
     }
     /// Iron on a creature comes away in flakes. Says how many grains.
     fn eat_iron(&mut self, m: &mut Mob, by: Stuff) -> usize {
@@ -206,12 +207,17 @@ impl World {
         }
         off.len()
     }
+    /// What the blade in hand meets things with.
+    pub(crate) fn blade_is(&self) -> Stuff { self.player.gear.bound.edges[self.player.weapon as usize].map_or(Stuff::Iron, |e| e.stuff) }
     /// The blade has gone through what lies on the floor there.
     pub(crate) fn dip(&mut self, x: f32, y: f32) {
         let w = self.player.weapon as usize;
-        let Some((s, _)) = self.pools.at(x, y).filter(|p| coats(p.0)) else { return };
+        let Some((s, _)) = self.pools.at(x, y) else { return };
+        let of = self.blade_is();
+        // What is hard there is only struck.
+        if !coats(s) { if gem_matter::bank::runs(s) > 0. { self.tries(of, s, Lacks::Heat(0.), x, y); } return; }
         if self.player.gear.bound.coats[w].is_some_and(|c| c.stuff == s && c.left == COAT_LASTS) { return; }
-        if self.pools.drain(x as i32, y as i32, DIP_TAKES, |o| o == s) < DIP_TAKES * 0.5 { return; }
+        if self.pools.drain(x as i32, y as i32, DIP_TAKES, |o| o == s) < DIP_TAKES * 0.5 { return self.wets_little(s, x, y); }
         self.player.gear.bound.coats[w] = Some(Coat { stuff: s, left: COAT_LASTS });
         self.events.push(Event { kind: Ev::Bound, x, y, h: 0.1, n: s as usize as f32, ..Default::default() });
         self.say(if flares(s) { format!("The blade comes up wet with {}. One spark, and it burns once.", s.row().name) } else { format!("The blade comes up wet with {}. It eats iron: theirs first, and then yours.", s.row().name) });
@@ -234,7 +240,7 @@ impl World {
         self.say(format!("{} has burnt away from the edge.", capital(e.stuff.row().name)));
     }
 }
-fn capital(s: &str) -> String { let mut c = s.chars(); c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect()) }
+pub(crate) fn capital(s: &str) -> String { let mut c = s.chars(); c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect()) }
 
 /// The colour of a stuff by itself, for an edge of it and what comes off that.
 pub fn edge_rgb(s: Stuff) -> [u8; 3] { s.hone().map(|h| h.rgb).or(s.row().flow.map(|f| f.rgb)).unwrap_or([150, 156, 166]) }
