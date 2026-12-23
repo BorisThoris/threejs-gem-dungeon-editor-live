@@ -340,7 +340,7 @@ impl Write for Sum { fn write_str(&mut self, s: &str) -> std::fmt::Result { for 
 pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
     let part = |name: &'static str, go: &dyn Fn(&mut Sum)| { let mut h = Sum::new(); go(&mut h); (name, h.0) };
     // Every field by name, so that a new one has to be thought of here. Those with an underscore are left out for the reasons above.
-    let World { seed: _, cycle: _, delver: _, floor: f, depth: _, phase: _, phase_t: _, time: _, dwell: _, grains: _, fires: _, building: _, pools: _, props: _, lost: _, stores, met: _, fallen, growth: _, life, sky, green, player: p, mobs: _,
+    let World { seed: _, cycle: _, delver: _, floor: f, depth: _, phase: _, phase_t: _, time: _, dwell: _, grains: _, fires: _, building: _, pools: _, props: _, lost: _, stores, met: _, fallen, growth: _, hems, life, sky, green, player: p, mobs: _,
         lights: _, alarm: _, heat: _, warden_says: _, toll: _, prompt: _, secrets, hoard, wonder, notice: _, notice_at: _, mapped: _, lore: _, arena: _, boss: _, memory: _, stats: _, ended_by: _, fate, deeds: _, events: _, tread: _, traces: _, smoke: _, ways, sim: s } = w;
     vec![
         part("run", &|h| {
@@ -390,6 +390,11 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             for (t, g) in f.tiles.iter().zip(&f.flags) { h.n((*t as u64) << 8 | *g as u64); }
             h.u(&f.opened);
             for r in &f.rooms { h.i(&[r.kind as i32, r.x, r.y, r.w, r.h]); h.b(&[r.visited, r.charted, r.marked, r.felt]); }
+        }),
+        // Where the ground of one place comes up in another.
+        part("hems", &|h| {
+            for (i, of, n) in &hems.seeps { h.i(&[*i as i32, *of as i32]); h.f(&[*n]); }
+            for (x, y) in &hems.steams { h.f(&[*x, *y]); }
         }),
         part("doors", &|h| {
             for d in &f.doors { h.i(&[d.kind as i32, d.x, d.y, d.hits]); h.f(&[d.open, d.grate_until]); h.b(&[d.locked, d.barred, d.jammed, d.seen, d.broken]); }
