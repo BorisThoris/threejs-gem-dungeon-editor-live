@@ -14,7 +14,7 @@ use crate::props::stand as put_up;
 use crate::sim::angle_gap;
 use crate::state::*;
 use crate::tuning::traps::*;
-use crate::tuning::{DT, building::{ROOF_HURTS, ROOF_R}, ether::CRUMBS, noise, wet::PROP_BURNS};
+use crate::tuning::{DT, building::ROOF_HURTS, ether::CRUMBS, noise, wet::PROP_BURNS};
 use gem_matter::{Act, Figure, Meet, Part, Stuff, V, Zone, bank::MEETINGS, meet, plan, pose};
 use std::f32::consts::PI;
 
@@ -251,12 +251,12 @@ impl World {
             self.trap_chip(i, BLOWN * (1. - (1. - EDGE_OF_IT) * d / r), dy.atan2(dx), Cut::Ball { eye: V(x, y, 0.3), dir });
         }
     }
-    /// A roof has come down here.
-    pub(crate) fn traps_crushed(&mut self, x: f32, y: f32) {
+    /// So much of a roof has come down here.
+    pub(crate) fn traps_crushed(&mut self, x: f32, y: f32, r: f32) {
         for i in 0..self.floor.things.len() {
             let t = &self.floor.things[i];
             let (tx, ty) = (t.x, t.y);
-            if t.gone || !is_trap(t.kind) || (tx - x).hypot(ty - y) > ROOF_R || !clear(&self.floor, x, y, tx, ty, false) { continue; }
+            if t.gone || !is_trap(t.kind) || (tx - x).hypot(ty - y) > r || !clear(&self.floor, x, y, tx, ty, false) { continue; }
             if figure(t).is_none() { self.flag_falls(i); }
             self.trap_chip(i, ROOF_HURTS as f32, (ty - y).atan2(tx - x), Cut::Ball { eye: V(tx, ty, 2.5), dir: V(0., 0., -1.) });
         }

@@ -148,7 +148,7 @@ struct AirData { now: [f32; 4], shot: [f32; 4], way: [f32; 4] }
 struct Pour { how: Manner, t: f32, seed: f32, sink: [f32; 4], block: u32, /// Whether what was on the screen has been put by yet.
     kept: bool }
 /// The picture before, and the one being poured.
-struct Vats { size: (u32, u32), old: TextureView, poured: TextureView, mixing: BindGroup, back: BindGroup }
+struct Vats { size: (u32, u32), div: (u32, u32), old: TextureView, poured: TextureView, mixing: BindGroup, back: BindGroup }
 /// The last ball fired: when, from where, which way, how far.
 struct Ball { at: f32, from: V3, way: V3, far: f32 }
 
@@ -434,13 +434,16 @@ impl Ether {
         }
     }
 
+    /// Whether one picture is on its way into another.
+    pub fn pouring(&self) -> bool { self.pour.is_some() }
+
     // -------------------------------------------------------------- once a frame
     /// Everything that is not drawing. Call after the scene has been put together.
     pub fn frame(&mut self, gpu: &Gpu, targets: &Targets, now: &Now, events: &[Event]) {
         self.clock += now.dt;
         // Long before a clock in 32 bits grows coarse.
         if self.clock > 9000. { self.clock = 0.; self.ball.at = -9.; self.world.clear(); self.glass.clear(); }
-        if self.vats.as_ref().is_none_or(|v| v.size != targets.size) { self.vats = Some(self.vats(gpu, targets)); self.pour = None; }
+        if self.vats.as_ref().is_none_or(|v| (v.size, v.div) != (targets.size, targets.div)) { self.vats = Some(self.vats(gpu, targets)); self.pour = None; }
 
         let shown = Shown { screen: now.ui.screen, floor: now.world.map(|w| (w.seed, w.cycle, w.depth)) };
         if shown.floor != self.was.floor { self.world.clear(); self.glass.clear(); }
@@ -492,7 +495,7 @@ impl Ether {
         let v = |binding, v| BindGroupEntry { binding, resource: BindingResource::TextureView(v) };
         let mixing = d.create_bind_group(&BindGroupDescriptor { label: Some("pour"), layout: &self.pour_group, entries: &[BindGroupEntry { binding: 0, resource: self.pour_data.as_entire_binding() }, v(1, &old), v(2, &t.picture)] });
         let back = d.create_bind_group(&BindGroupDescriptor { label: Some("poured"), layout: &gpu.pipes.window.get_bind_group_layout(1), entries: &[v(0, &poured), v(1, &t.shape), v(2, &t.shape)] });
-        Vats { size: t.size, old, poured, mixing, back }
+        Vats { size: t.size, div: t.div, old, poured, mixing, back }
     }
 
     // -------------------------------------------------------------- drawing

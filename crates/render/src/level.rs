@@ -25,11 +25,13 @@ pub const CEILINGS: u8 = 6;
 
 #[derive(Default)]
 pub struct Level {
-    key: (u32, u32, i32, usize), pub slabs: Vec<Slab>,
+    key: (u32, u32, i32, usize, u32), pub slabs: Vec<Slab>,
     /// r: solid, or up to 115 how thick smoke hangs there, g: height of round furniture / 8, b: height of the opening overhead / 8, a: (the ground + 2) / 8, rounded up,
     /// since sunken floors go below 0.
     pub texels: Vec<[u8; 4]>,
     pub biomes: Vec<u8>, pub ground: Vec<f32>, treads: Vec<u8>, pub w: i32, pub h: i32,
+    /// What is to be seen of the roof, by tile: `BROKEN` where it has come down, or how much is asked of it, 1 to `MOST`.
+    pub over: Vec<u8>,
     flags: Vec<u8>, open: u32, /// How far on the run was when last seen.
     time: f32,
 }
@@ -41,6 +43,35 @@ pub fn solid(f: &Floor, x: i32, y: i32) -> bool {
     !f.tiles[i].open() || f.door_at[i] >= 0 && { let d = &f.doors[f.door_at[i] as usize]; d.kind == DoorKind::Crack && d.open == 0. }
 }
 
+/// In `over`: the roof over a tile is down. And the most that a lens may say of one that is not.
+pub const BROKEN: u8 = 255;
+pub const MOST: u8 = 200;
+/// What is left of the beams over a hole: they stick out of whatever edge of it still holds, each broken off where it would.
+fn stubs(to: &mut Vec<Slab>, f: &Floor, x: i32, y: i32, holds: impl Fn(i32, i32) -> bool) {
+    const HALF: f32 = 0.07;
+    const DEEP: f32 = 0.16;
+    for (dx, dy) in [(-1, 0), (0, -1), (1, 0), (0, 1)] {
+        if !holds(x + dx, y + dy) { continue; }
+        let i = f.idx(x as f32 + 0.5, y as f32 + 0.5);
+        let g = f.ground[i];
+        // The edge it sticks out of is a neighbour's ceiling, or this one's as it was.
+        let top = f.ceil[i] - 0.22;
+        for k in 0..2 {
+            let whim = |n: u32| ((i as u32 * 8 + k * 4 + n + (dx + 2 * dy + 2) as u32 * 131).wrapping_mul(0x9e37_79b1) >> 16) as f32 / 65536.;
+            if whim(0) < 0.3 { continue; }
+            let (long, at) = (0.12 + 0.36 * whim(1), 0.25 + 0.5 * k as f32 + 0.16 * (whim(2) - 0.5));
+            let (a, b) = if dx + dy < 0 { (0., long) } else { (1. - long, 1.) };
+            let (lo, hi) = if dx != 0 { ([a, at - HALF], [b, at + HALF]) } else { ([at - HALF, a], [at + HALF, b]) };
+            let (lo, hi) = ([x as f32 + lo[0], y as f32 + lo[1]], [x as f32 + hi[0], y as f32 + hi[1]]);
+            let of = gem_core::map::Biome::Timber as u8;
+            to.push(Slab { pos: [lo[0], lo[1], top - DEEP, top - DEEP], size: [hi[0] - lo[0], hi[1] - lo[1]], meta: [CEILING, CEILINGS + of, 0, 0] });
+            for (side, at, wide) in [(0, [hi[0], lo[1]], hi[1] - lo[1]), (1, [lo[0], hi[1]], hi[0] - lo[0]), (2, lo, hi[1] - lo[1]), (3, lo, hi[0] - lo[0])] {
+                to.push(Slab { pos: [at[0], at[1], top - DEEP, g], size: [wide, DEEP], meta: [WALL + side, of, 0, 0] });
+            }
+        }
+    }
+}
+
 impl Level {
     /// "Same seed" goes from one run into the next on the very same floor. Its clock starts again, and only that tells them
     /// apart: whatever was drawn on the floor or on what stands there was the last run's. Before `build`.
@@ -50,7 +81,8 @@ impl Level {
     }
     /// Rebuilds when the floor under us is another one (first), or a wall has come down (second).
     pub fn build(&mut self, f: &Floor) -> (bool, bool) {
-        let key = (f.seed, f.depth, f.w * 1000 + f.h, f.opened.len() + 1000 * f.things.iter().filter(|t| gem_core::shards::pier(f, t).is_some()).count());
+        let key = (f.seed, f.depth, f.w * 1000 + f.h, f.opened.len() + 1000 * f.things.iter().filter(|t| gem_core::shards::pier(f, t).is_some()).count(),
+            self.over.iter().enumerate().fold(0u32, |a, (i, k)| if *k == 0 { a } else { a.wrapping_mul(0x0100_0193) ^ (i as u32) << 8 ^ *k as u32 }));
         if key == self.key { return (false, false); }
         let new = (key.0, key.1, key.2) != (self.key.0, self.key.1, self.key.2);
         self.key = key;
@@ -69,6 +101,7 @@ impl Level {
         // Where the ground, or the water, can be seen to be.
         let ground = |x: i32, y: i32| f.ground[id(x, y)] - if f.tiles[id(x, y)] == Tile::Water { SUNK } else { 0. };
         let ceil = |x: i32, y: i32| f.ceil[id(x, y)];
+        let over = |x: i32, y: i32| self.over.get(id(x, y)).copied().unwrap_or(0);
         const ROUND_US: [(i32, i32); 8] = [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)];
         for y in 0..f.h { for x in 0..f.w {
             if solid(f, x, y) { continue; }
@@ -79,7 +112,8 @@ impl Level {
             let steps = f.steps_in(id(x, y));
             if let Some(s) = steps { self.flight(s, (fx, fy), g, biome); }
             else { self.slabs.push(Slab { pos: [fx, fy, g, g], size: [1., 1.], meta: [if wet { WATER } else { FLOOR }, biome, low, 0] }); }
-            self.slabs.push(Slab { pos: [fx, fy, c, c], size: [1., 1.], meta: [CEILING, CEILINGS + biome, mask(&|a, b| solid(f, a, b) || ceil(a, b) < c - 0.01), 0] });
+            self.slabs.push(Slab { pos: [fx, fy, c, c], size: [1., 1.], meta: [CEILING, CEILINGS + biome, mask(&|a, b| solid(f, a, b) || ceil(a, b) < c - 0.01), over(x, y)] });
+            if over(x, y) == BROKEN { stubs(&mut self.slabs, f, x, y, |a, b| solid(f, a, b) || over(a, b) != BROKEN); }
             // The faces of whatever stands around, seen from here: whole walls, risers, and the drop of a lower ceiling.
             for (k, (dx, dy)) in [(-1, 0), (0, -1), (1, 0), (0, 1)].into_iter().enumerate() {
                 let (a, b) = (x + dx, y + dy);
