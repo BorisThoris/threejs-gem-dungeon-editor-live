@@ -248,5 +248,4 @@ fn leaf_rgb(s: Sort) -> [u8; 3] { match s { Sort::Reed => [150, 156, 84], Sort::
 
 #[cfg(test)]
 mod tests {
-    use super::*;
 }
