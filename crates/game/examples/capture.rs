@@ -125,6 +125,7 @@ impl Reel {
 ///     open (the nearest gate, in a room that has one) | hollow X Y R (the floor goes down there) | lamp X Y WX WY (and the cleat on a wall that holds it) | post X Y | boards X Y
 ///     roll NAME (films from here on) | rest (stops filming, for setting up; `roll` goes on with the same film)
 ///     move X Y to X Y P S (walks and turns there in S seconds, P the pitch) | panel [off] | lens Stuff|Zone|Heat|Bonds|Worn|Hangs|Carries|Wet|Owner|Load|Off | shot NAME
+///     cost N (what a picture from here costs the card, over N readings)
 ///     page Paint|SetDown|Harm|Why|Bank|Scene|Cost [ROW TO] (the workbench, and one row of it turned to this; an underscore is a space) | do (what the page does, where you look) | back | stop | go (the lab's clock) | bring (the scene last kept, out of its line of text)
 ///     set calm|flashes|contrast|captions|marks|touch [off]
 fn lab(s: &mut Studio, dir: &str) {
@@ -185,7 +186,7 @@ fn lab(s: &mut Studio, dir: &str) {
             "cap" => { world.lab_cap(n(1), n(2)); }
             "open" => { let (x, y) = (world.player.x, world.player.y); let i = world.floor.things.iter().filter(|t| t.kind == gem_core::map::ThingKind::Sluice).min_by(|a, b| (a.x - x).hypot(a.y - y).total_cmp(&(b.x - x).hypot(b.y - y))).expect("a gate").id; world.lab_open(i); }
             "hollow" => world.lab_hollow(n(1), n(2), n(3) as i32),
-            "lamp" => { world.lab_lamp((n(1), n(2)), (n(3), n(4))); }
+            "lamp" if w.len() > 2 => { world.lab_lamp((n(1), n(2)), (n(3), n(4))); }
             "post" => { world.lab_rest(gem_core::map::ThingKind::Post, n(1), n(2)); }
             "boards" => { world.lab_rest(gem_core::map::ThingKind::Boards, n(1), n(2)); }
             "door" => { let b = [gem_core::map::Biome::Timber, gem_core::map::Biome::Stone, gem_core::map::Biome::Moss, gem_core::map::Biome::Cistern, gem_core::map::Biome::Ember, gem_core::map::Biome::Bone]; *world = gem_core::World::lab_door(n(1) as u32, *b.iter().find(|b| format!("{b:?}") == w[2]).expect("a biome")); s.game.view.yaw = world.player.face; }
@@ -224,6 +225,20 @@ fn lab(s: &mut Studio, dir: &str) {
             "back" => { s.game.tool(gem_ui::Tool::Back); secs = 0.02; }
             "stop" | "go" => { if s.game.held() != (w[0] == "stop") { s.game.tool(gem_ui::Tool::Hold); } secs = 0.02; }
             "ether" => { world.player.ether = 90.; world.player.charges = 0; }
+            // The card's clock is read only now and then, so it goes on until it has been read that often.
+            "cost" => {
+                let ms = |s: &Studio| s.gfx.info().split(", gpu ").nth(1).and_then(|t| t.split(' ').next()?.parse::<f32>().ok()).expect("a card that tells the time");
+                let (mut all, mut last) = (vec![], ms(s));
+                for _ in 0..n(1) as usize * 60 {
+                    s.play(1. / 60., Press::default(), Input::default());
+                    s.gfx.read_pixels();
+                    if ms(s) != last { last = ms(s); all.push(last); }
+                    if all.len() >= n(1) as usize { break; }
+                }
+                all.sort_by(f32::total_cmp);
+                assert!(!all.is_empty(), "the card told no time");
+                println!("cost: gpu median {:.3} ms, slowest tenth from {:.3} ms, of {} frames", all[all.len() / 2], all[all.len() * 9 / 10], all.len());
+            }
             "shot" => { s.play(1. / 60., Press::default(), input); s.save(&format!("{dir}/{}.png", w[1])); }
             _ => panic!("no such thing to do: {line:?}"),
         }

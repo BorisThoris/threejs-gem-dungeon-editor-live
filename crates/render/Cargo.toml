@@ -4,6 +4,10 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[lib]
+# No tests in comments: looking for them costs a pass over every crate.
+doctest = false
+
 [dependencies]
 gem_matter = { workspace = true }
 gem_core = { workspace = true }

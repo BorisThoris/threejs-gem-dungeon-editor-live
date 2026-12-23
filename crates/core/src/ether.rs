@@ -651,7 +651,7 @@ impl World {
             self.player.ether = (self.player.ether - ETHER_MAX).max(0.);
             self.player.lives += 1;
             self.emit(Ev::Mend, self.player.x, self.player.y, 1.);
-            self.say("Enough of them to make one more of you.");
+            self.say("Your ether is full, and becomes a life.");
         }
     }
     /// Every loose grain within `r` of a place that would be taken in close by sets out from there. Says how many.
