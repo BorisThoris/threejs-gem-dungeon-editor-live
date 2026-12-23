@@ -15,6 +15,7 @@
         "test": "cargo test --workspace --release",
         "check:web": "node scripts/check-web.mjs",
         "check:wgsl": "npm exec --yes --package=webgpu@0.6.2 -- node scripts/check-wgsl.mjs",
+        "check:webgpu": "npm exec --yes --package=webgpu@0.6.2 -- node scripts/check-webgpu.mjs",
         "meta": "node scripts/generate-project-meta.mjs",
         "meta:check": "node scripts/generate-project-meta.mjs --check",
         "meta:refresh": "node scripts/refresh-project-meta.mjs",
