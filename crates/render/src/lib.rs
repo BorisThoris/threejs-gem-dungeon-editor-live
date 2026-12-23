@@ -20,6 +20,7 @@ mod marks;
 mod haze;
 mod pools;
 mod scene;
+mod state;
 
 use camera::{Camera, FAR, NEAR};
 use fx::Fx;

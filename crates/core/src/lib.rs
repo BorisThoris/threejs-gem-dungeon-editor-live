@@ -31,6 +31,7 @@ pub mod salvage;
 mod save;
 pub mod scene;
 pub mod sim;
+pub mod stain;
 pub mod state;
 pub mod stress;
 pub mod tries;
