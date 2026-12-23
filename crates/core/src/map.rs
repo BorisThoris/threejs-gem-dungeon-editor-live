@@ -89,6 +89,11 @@ pub enum ThingKind {
     Sluice, Post, Lamp, Cleat, Boards,
     /// What is rooted in the open (`crate::green`). A stump's `n` is 1 if fire left it.
     Oak, Pine, Birch, Bush, Stump, Log,
+    /// Thin ground, one to a tile: see `crate::ground`. `state`: 0 sound to look at, 1 cracked, 2 going, 3 a hole. `t`: what it can still take.
+    Slab,
+    /// Bars across an alcove, solid until they are out of the way, and a pan in the floor that lifts them while enough lies on
+    /// it: see `crate::cages`. `n` of a scale is the bars it lifts; `v` of bars says what they are made of.
+    Bars, Scale,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Goods { #[default] None, /// The nth relic the shop offers.

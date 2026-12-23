@@ -45,3 +45,16 @@ wait 3; set touch; clear; at 9.5 8.6; to 9.5 5; guard 9.5 5; hold; wait 0.5; sho
 wait 3; clear; at 9.5 8.6; to 9.5 5; guard 9.5 5; hold; wait 0.5; shot wide
 == calm lab --size 1280x720 --steady
 wait 3; set calm; set contrast; set captions; set marks; clear; at 9.5 8.6; to 9.5 5; guard 9.5 5; hold; light 8 6; wait 1; shot calm
+# Above ground, at the places of `crates/core/src/land.rs`.
+== land-lake lab --size 1280x720 --steady --no-hud --lab-room land
+wait 3; at 68 50; to 85 45; wait 0.5; shot land-lake
+== land-meadow lab --size 1280x720 --steady --no-hud --lab-room land
+wait 3; at 60 68; to 50 58; wait 0.5; shot land-meadow
+== land-wood lab --size 1280x720 --steady --no-hud --lab-room land
+wait 3; at 42 52; to 25 45; wait 0.5; shot land-wood
+== land-village lab --size 1280x720 --steady --no-hud --lab-room land
+wait 3; at 72 76; to 84 70; wait 0.5; shot land-village
+== land-hills lab --size 1280x720 --steady --no-hud --lab-room land
+wait 3; at 56 32; to 62 8; wait 0.5; shot land-hills
+== land-shore lab --size 1280x720 --steady --no-hud --lab-room land
+wait 3; at 60 74; to 72 95; wait 0.5; shot land-shore
