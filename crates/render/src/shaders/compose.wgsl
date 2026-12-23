@@ -55,13 +55,31 @@ fn mirrored(p: vec3f, way: vec3f, dots: f32, standing: bool) -> vec3f {
         let shape = textureLoad(t1, px, 0);
         let far = far_of(shape);
         if (far > 0.0 && q.w > far + 0.02 && q.w < far + 0.12 + s * slack) {
-            let n = normal_of(shape);
-            return shown(light_at(px).rgb, p + way * s, textureLoad(t0, px, 0), n, far, -way, dots);
+            if (standing) {
+                // Halfway back three times, or whatever has an edge would have it twice.
+                var near = s / grow; var hit = px;
+                for (var j = 0; j < 3; j++) {
+                    let mid = (near + s) * 0.5; let m = place(p + way * mid);
+                    let c = vec2i(clamp(vec2f(m.x / m.w * 0.5 + 0.5, 0.5 - m.y / m.w * 0.5), vec2f(0.0), vec2f(0.999)) * g.size.xy);
+                    let z = far_of(textureLoad(t1, c, 0));
+                    if (z > 0.0 && m.w > z) { s = mid; hit = c; } else { near = mid; }
+                }
+                let at_hit = textureLoad(t1, hit, 0);
+                return shown(light_at(hit).rgb, p + way * s, textureLoad(t0, hit, 0), normal_of(at_hit), far_of(at_hit), -way, dots);
+            }
+            return shown(light_at(px).rgb, p + way * s, textureLoad(t0, px, 0), normal_of(shape), far, -way, dots);
         }
         s *= grow;
     }
     if (g.sun.w > 0.5) { return heavens(way, dots) * opened(p) * 0.8; }
     return g.amb.rgb * 0.12;
+}
+/// How standing water lies: calm, with long slow swells and a little of the ripples in its normal. a: 0 where a swell turns over
+/// and the picture in it breaks. Those streaks lie on the water, so they are flat to the eye, and the thinner the further off.
+fn swell(p: vec3f, n: vec3f, to_eye: vec3f) -> vec4f {
+    let time = select(g.eye.w, 0.0, g.wet.z > 0.5);
+    let s = noise(p.xy * vec2f(1.1, 1.3) + time * 0.12) + 0.4 * noise(p.yx * 2.7 - time * 0.17) - 0.7 + 0.15 * (n.x + n.y);
+    return vec4f(normalize(vec3f(normalize(to_eye.xy + 1e-4) * s * 0.07 + n.xy * 0.06, 1.0)), s);
 }
 @fragment fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
     let px = vec2i(at.xy);
@@ -96,9 +114,7 @@ fn mirrored(p: vec3f, way: vec3f, dots: f32, standing: bool) -> vec3f {
         let light = lamps * g.out_.y;
         let slant = 1.0 - max(dot(n, to_eye), 0.0);
         let glint = light.rgb / max(luma(light.rgb), 0.001) * light.a;
-        // Standing water is broken where its ripples lean, whole between them.
-        let whole = !standing || fract((n.x + 0.6 * n.y) * 7.0 + 0.35) > 0.3;
-        if (whole) { lit += (floor(select(glint, min(glint, vec3f(1.0)) * 0.6, standing) * 6.0 + dots) / 6.0) * 0.55 * gloss; }
+        if (!standing) { lit += (floor(glint * 6.0 + dots) / 6.0) * 0.55 * gloss; }
         if (gloss < 0.45) {
             // Damp has no picture in it, only beads that catch the light, and others as one goes by.
             let q = floor(p.xy * 24.0);
@@ -106,10 +122,14 @@ fn mirrored(p: vec3f, way: vec3f, dots: f32, standing: bool) -> vec3f {
             if (bead > 0.66) { lit += band(min(light.rgb, vec3f(1.5)), dots) * gloss * (0.1 + 0.55 * slant) * (1.0 - smoothstep(6.0, 9.0, away)); }
         } else if (!standing) {
             lit += mirrored(p, reflect(-to_eye, n), dots, false) * gloss * (0.12 + 0.68 * slant * slant * slant);
-        } else if (whole && g.sun.w < 0.5) {
-            // Under a sky it has that in it, below. Nothing here is dithered: over so much of the picture it would be grit.
-            let level = normalize(vec3f(n.xy * 0.22, 1.0));
-            lit += band(mirrored(p, reflect(-to_eye, level), 0.5, true), 0.5) * (0.14 + 0.8 * slant * slant * slant);
+        } else if (g.sun.w < 0.5) {
+            // Under a sky it has that in it, below. No dither: over so much of the picture it would be grit.
+            let lie = swell(p, n, to_eye); let turned = abs(lie.w) < 0.045;
+            let much = (0.05 + 0.8 * slant * slant) * select(1.0, 0.25, turned);
+            lit = mix(lit, band(mirrored(p, reflect(-to_eye, lie.xyz), 0.5, true), 0.5) * vec3f(0.55, 0.7, 0.68), much);
+            // A flame lies in it in its own colour, however strong.
+            let hue = light.rgb / max(max(light.r, light.g), max(light.b, 0.001));
+            lit += hue * hue * floor(min(light.a, 1.0) * 5.0 + 0.5) / 5.0 * (0.1 + 0.9 * slant) * select(1.0, 0.3, turned);
         }
     }
     if (g.sun.w > 0.5) {
@@ -117,7 +137,7 @@ fn mirrored(p: vec3f, way: vec3f, dots: f32, standing: bool) -> vec3f {
         if (gloss > 0.97 && n.z > 0.6) {
             // Standing water has the sky in it, more the flatter one looks.
             let slant = 1.0 - max(dot(n, to_eye), 0.0);
-            let up = reflect(way, n);
+            let up = reflect(way, swell(p, n, to_eye).xyz);
             let back = mirrored(p, vec3f(up.xy, abs(up.z)), dots, true);
             lit = mix(lit, back, 0.12 + 0.75 * slant * slant * slant) + g.sunlight.rgb * step(0.985, dot(up, g.sun.xyz)) * 0.8 * sky;
         }

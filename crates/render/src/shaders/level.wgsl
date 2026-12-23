@@ -38,7 +38,7 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
 
 @fragment fn fs(m: Mid) -> Surface {
     let kind = m.meta_.x & 15u; let by = m.meta_.z; let time = select(g.eye.w, 0.0, g.wet.z > 0.5);
-    let layer = i32(m.meta_.y);
+    let layer = i32(m.meta_.y & 15u); // a land has other things in that byte, and no use for this
     let wall = kind >= 2u && kind <= 5u; let wooden = of_wood(m.meta_.x);
     // Outwards, and to the right as someone facing the surface sees it.
     var out_ = vec3f(0.0, 0.0, 1.0); var side = vec3f(1.0, 0.0, 0.0); var top = vec3f(0.0, -1.0, 0.0);

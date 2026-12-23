@@ -89,8 +89,8 @@ impl Behind {
         // A hidden room gives nothing away, unless it has been found or its wall been struck.
         for d in f.doors.iter().filter(|d| d.kind == DoorKind::Crack && d.open == 0. && near(d.x, d.y)) {
             let tiles = d.tiles();
-            let known = d.seen || b.marked.iter().any(|m| !m.chips.is_empty() && tiles.contains(&(m.x, m.y)));
-            if known && !w.door_overgrown(d) { for (x, y) in tiles { look(x, y, 0., &|x, y| tiles.contains(&(x, y))); } }
+            let known = d.seen || b.marked.iter().any(|m| !m.chips.is_empty() && tiles.clone().any(|t| t == (m.x, m.y)));
+            if known && !w.door_overgrown(d) { for (x, y) in tiles.clone() { look(x, y, 0., &|x, y| tiles.clone().any(|t| t == (x, y))); } }
         }
         let mut moved = false;
         for s in &self.was { if level.texels[s.at][0] >= 128 && level.texels[s.at][3] != 0 && self.slits.iter().all(|n| n.at != s.at) { level.texels[s.at][3] = 0; moved = true; } }
