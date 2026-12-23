@@ -428,7 +428,7 @@ impl World {
             let iron = slots.iter().filter(|s| s.stuff == Stuff::Iron).count().max(1);
             let left = low.len().saturating_sub(EATS) as f32 / iron as f32;
             low.sort_by(|a, b| slots[*a].at.2.total_cmp(&slots[*b].at.2).then(a.cmp(b)));
-            for j in low.into_iter().take(EATS) { p.body.drop(&slots[j], j); }
+            for j in low.into_iter().take(EATS) { p.body.drop(&slots[j], j); p.body.gnawed(plan(Ore::Iron.figure()), j); }
             self.props.push(p);
             if let Some(s) = by { self.came(s, Stuff::Iron, x, y); }
             if left < LETS_GO { self.torn_out(i, BILE); }

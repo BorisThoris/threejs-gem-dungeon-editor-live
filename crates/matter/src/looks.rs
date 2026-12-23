@@ -1,0 +1,203 @@
+//! What a stuff looks like when something has been done to it: burnt, eaten, rusted, frozen, brittle, or broken so that its
+//! inside shows. What can happen to it is worked out from its row and its meetings, so a stuff nobody has heard of yet has a
+//! look too; only the colour of an inside has to be said, and even that has a stand-in.
+//!
+//! Each state is told by its pattern as well as by its colour: brittle is pale and crazed with dark lines, char is black and
+//! crazed with pale ones, frost lies in white leaves, rust in warm blotches, and what was eaten is full of dark pits.
+
+use crate::bank::MEETINGS;
+use crate::{Meet, Stuff, V};
+use std::sync::OnceLock;
+
+/// What a stuff can come to look like.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Looks {
+    /// Fresh from the break, and how that shines. None: its own colour, lighter.
+    pub inside: Option<([u8; 3], u8)>,
+    /// It is a metal that water does something to.
+    pub rusts: bool,
+    /// Fire leaves it as coal, and not only sooty.
+    pub chars: bool,
+    /// It goes brittle.
+    pub snaps: bool,
+    /// The colour of what eats it.
+    pub eaten: Option<[u8; 3]>,
+    /// It keeps its shape, so that it can break at all.
+    pub breaks: bool,
+}
+/// What stays on one grain of a body after it was done, 0 to 255 each.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub struct Stain { pub char: u8, pub eaten: u8, pub rust: u8, pub rime: u8 }
+impl Stain { pub const NONE: Stain = Stain { char: 0, eaten: 0, rust: 0, rime: 0 }; }
+/// All there is to see about one: `frail` as it counts down from 100, `raw` how much of its inside is open, 0 to 255.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub struct State { pub stain: Stain, pub frail: u8, pub raw: u8 }
+
+const COAL: [f32; 3] = [22., 18., 17.];
+const ASHES: [f32; 3] = [124., 116., 112.];
+/// `palette::RUST`, from its shadow to its light.
+const RUSTS: [[f32; 3]; 3] = [[58., 27., 24.], [100., 50., 34.], [138., 80., 46.]];
+const PALE: [f32; 3] = [190., 186., 200.];
+const CRACK: [f32; 3] = [14., 11., 16.];
+const RIME: [f32; 3] = [176., 226., 255.];
+
+impl Stuff {
+    /// The colour of a fresh break, where it is not simply a lighter one.
+    const fn inside(self) -> Option<([u8; 3], u8)> {
+        match self {
+            // Marrow.
+            Stuff::Bone => Some(([158, 74, 56], 4)),
+            Stuff::Iron => Some(([222, 230, 238], 13)),
+            Stuff::Flesh => Some(([196, 40, 46], 9)),
+            Stuff::Wood => Some(([232, 192, 126], 0)),
+            Stuff::Stone => Some(([192, 180, 160], 1)),
+            _ => None,
+        }
+    }
+    pub fn looks(self) -> &'static Looks {
+        static ALL: OnceLock<Vec<Looks>> = OnceLock::new();
+        &ALL.get_or_init(|| Stuff::ALL.into_iter().map(|s| {
+            let r = s.written();
+            let of = |m: Meet| MEETINGS.iter().any(|k| k.0 == s && k.2 == m);
+            let snaps = of(Meet::Temper);
+            Looks {
+                inside: s.inside(), snaps,
+                // Warmth runs through a metal faster than it goes in.
+                rusts: snaps && r.warmth.passes >= 1.,
+                chars: r.tinder > 0. && r.flow.is_none(),
+                eaten: MEETINGS.iter().find(|k| k.1 == s && k.2 == Meet::Eat).and_then(|k| k.0.written().flow).map(|f| f.rgb),
+                breaks: r.flow.is_none(),
+            }
+        }).collect())[self as usize]
+    }
+}
+
+/// The same for a grain every time, different for each, and in no rows: 0..1.
+fn whim(i: usize) -> f32 { let h = (i as u32).wrapping_mul(0x9e37_79b1); let h = (h ^ h >> 15).wrapping_mul(0x85eb_ca6b); ((h ^ h >> 13) & 0xffff) as f32 / 65536. }
+fn mix(a: [f32; 3], b: [f32; 3], k: f32) -> [f32; 3] { std::array::from_fn(|c| a[c] + (b[c] - a[c]) * k) }
+/// How far from the nearest of a net of crooked lines, 0 on one; they are some eight grains apart.
+fn net(p: V) -> f32 {
+    let a = (9.5 * (p.0 + 0.45 * p.2) + 1.9 * (5.3 * p.1 + 6.1 * p.2 + 0.7).sin()).sin().abs();
+    let b = (8.6 * (p.2 - 0.5 * p.1) + 2.1 * (5.7 * p.0 + 3.1 * p.1 + 2.).sin()).sin().abs();
+    a.min(b)
+}
+/// Blotches a few grains across, 0 to 1.
+fn blot(p: V) -> f32 { 0.5 + 0.25 * ((11. * p.0 + 2. * (7. * p.2 + 4. * p.1).sin()).sin() + (13. * p.2 + 2.3 * (8. * p.1 + 6. * p.0 + 1.).sin()).sin()) }
+/// Leaves a hand across, thicker here and there, and never in rows: 0 to 1.
+fn leaf(at: V) -> f32 {
+    let (x, y) = (at.0 + at.1 * 0.6, at.2);
+    (((x * 8. + 2.6 * (y * 4.7 + 1.).sin()).sin() + 0.7 * (y * 11. + 2.2 * (x * 6.1).sin()).sin()) / 1.7).clamp(-1., 1.) * 0.5 + 0.5
+}
+
+/// The colour a grain of `s` is seen in, and its gloss, 0 to 15, if it is `rgb` by itself and all this is so. `at`: where it
+/// is on its part; `i`: which one it is.
+pub fn shown(s: Stuff, rgb: [u8; 3], is: &State, at: V, i: usize) -> ([u8; 3], u8) {
+    let own = s.row().gloss;
+    if *is == State::default() { return (rgb, own); }
+    let (k, looks) = (is.stain, s.looks());
+    let of = |v: u8| v as f32 / 255.;
+    let was = rgb.map(|c| c as f32);
+    // Its own light and dark still show in whatever is laid over it.
+    let lit = (0.45 + 1.1 * (was[0] + was[1] + was[2]) / 765.).min(1.12);
+    let dye = |c: [f32; 3]| c.map(|v| v * lit);
+    let (mut c, mut gloss) = (was, own as f32);
+    if is.raw > 0 && looks.breaks {
+        // A break is not fresh for long: soot, rust and bile cover it like the rest.
+        let raw = of(is.raw) * (1. - of(k.char.max(k.eaten).max(k.rust)) * 1.6).max(0.);
+        let (to, shine) = looks.inside.map_or((was.map(|v| v * 1.35 + 38.), own), |(c, g)| (dye(c.map(|v| v as f32)), g));
+        c = mix(c, to, raw);
+        gloss += (shine as f32 - gloss) * raw;
+    }
+    if k.rust > 0 && looks.rusts {
+        // It starts in places, dark at the edge and light in the middle, and runs together.
+        let much = of(k.rust);
+        let there = (blot(at) + 0.22 * (whim(i) - 0.5) - (1. - 0.85 * much)) * 6.6;
+        if there > 0. { c = mix(c, RUSTS[(there as usize).min(2)].map(|v| v * (0.55 + 0.45 * lit)), 0.92); gloss = 0.; } else { c = mix(c, RUSTS[0], 0.35 * much); }
+    }
+    if k.eaten > 0 && let Some(by) = looks.eaten {
+        // Pits, with what is left of what ate them round the rim.
+        let much = of(k.eaten);
+        let there = blot(at * 1.5) + 0.25 * (whim(i) - 0.5) - (1. - 0.75 * much);
+        let by = by.map(|v| v as f32 * 0.85);
+        c = if there > 0.12 { mix(c, CRACK, 0.88) } else if there > -0.06 { mix(c, dye(by), 0.8) } else { mix(c, by.map(|v| v * 0.4), 0.45 * much) };
+        gloss *= 1. - 0.8 * much;
+    }
+    if k.char > 0 {
+        let much = of(k.char);
+        c = mix(c, COAL, much);
+        // Burnt through, it splits, and there is ash in the splits.
+        if looks.chars && much > 0.45 && net(at * 1.2) < 0.17 { c = mix(c, ASHES, ((much - 0.45) * 2.4).min(0.8)); }
+        gloss *= 1. - much;
+    }
+    if is.frail > 0 && looks.snaps {
+        // The lines close as it recovers.
+        let much = (is.frail as f32 / 100.).min(1.);
+        c = if net(at) < 0.06 + 0.08 * much { CRACK } else { mix(c, dye(PALE), 0.35 + 0.3 * much) };
+        gloss = gloss.min(2.);
+    }
+    if k.rime > 0 {
+        let thick = (0.22 + 0.55 * (leaf(at) * 2. - 1.).max(0.)) * of(k.rime);
+        c = mix(c, RIME, thick);
+        gloss = gloss.max(12. * thick);
+    }
+    (c.map(|v| v.clamp(0., 255.) as u8), gloss.round().clamp(0., 15.) as u8)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const ALL: u8 = 255;
+    fn states() -> [(&'static str, State); 6] {
+        let s = |stain| State { stain, ..Default::default() };
+        [("brittle", State { frail: 100, ..Default::default() }), ("frosted", s(Stain { rime: ALL, ..Stain::NONE })), ("burnt", s(Stain { char: 204, ..Stain::NONE })), ("eaten", s(Stain { eaten: 200, ..Stain::NONE })),
+            ("rusted", s(Stain { rust: 200, ..Stain::NONE })), ("broken", State { raw: ALL, ..Default::default() })]
+    }
+    fn can(s: Stuff, what: &str) -> bool { let l = s.looks(); match what { "brittle" => l.snaps, "burnt" => l.chars, "eaten" => l.eaten.is_some(), "rusted" => l.rusts, "broken" => l.breaks, _ => true } }
+    /// A flat piece of it, as wide as a chest.
+    fn piece(s: Stuff, rgb: [u8; 3], is: &State) -> Vec<[u8; 3]> { (0..256).map(|i| shown(s, rgb, is, V((i % 16) as f32 / 24., 0.1, (i / 16) as f32 / 24.), i).0).collect() }
+    /// How far apart two pieces are, grain by grain, in all colours; and how much of that is light and dark, for whoever sees no more.
+    fn apart(a: &[[u8; 3]], b: &[[u8; 3]]) -> (f32, f32) {
+        let luma = |c: &[u8; 3]| 0.3 * c[0] as f32 + 0.59 * c[1] as f32 + 0.11 * c[2] as f32;
+        let n = a.len() as f32;
+        (a.iter().zip(b).map(|(a, b)| (0..3).map(|k| (a[k] as f32 - b[k] as f32).abs()).sum::<f32>()).sum::<f32>() / n, a.iter().zip(b).map(|(a, b)| (luma(a) - luma(b)).abs()).sum::<f32>() / n)
+    }
+
+    #[test]
+    fn every_state_is_told_from_plain_and_from_the_others() {
+        for (s, rgb) in [(Stuff::Iron, [104, 116, 129]), (Stuff::Iron, [60, 66, 80]), (Stuff::Stone, [99, 91, 94]), (Stuff::Wood, [110, 80, 57]), (Stuff::Bone, [187, 166, 127]), (Stuff::Flesh, [176, 109, 76]), (Stuff::Cloth, [92, 68, 61])] {
+            let mut seen = vec![("plain", piece(s, rgb, &State::default()))];
+            for (name, is) in states().iter().filter(|k| can(s, k.0)) {
+                let now = piece(s, rgb, is);
+                for (other, was) in &seen {
+                    let (all, light) = apart(&now, was);
+                    assert!(all > 48. && light > 11., "{s:?} {rgb:?}: {name} and {other} are {all:.0} apart, {light:.0} of it in light");
+                }
+                seen.push((name, now));
+            }
+            assert!(seen.len() > 3, "{s:?}");
+        }
+    }
+    #[test]
+    fn a_stuff_without_a_line_of_its_own_has_a_look() {
+        let mut n = 0;
+        for s in Stuff::ALL.into_iter().filter(|s| s.inside().is_none() && s.looks().breaks) {
+            let plain = piece(s, [90, 80, 100], &State::default());
+            for (name, is) in states().iter().filter(|k| can(s, k.0)) { let d = apart(&piece(s, [90, 80, 100], is), &plain); assert!(d.0 > 48., "{s:?} {name} {d:?}"); }
+            n += 1;
+        }
+        assert!(n > 3);
+    }
+    #[test]
+    fn what_can_happen_to_a_stuff_is_in_its_row() {
+        use Stuff::*;
+        let list = |f: fn(&Looks) -> bool| Stuff::ALL.into_iter().filter(|s| f(s.looks())).collect::<Vec<_>>();
+        assert_eq!(list(|l| l.rusts), [Iron]);
+        assert_eq!(list(|l| l.snaps), [Iron, Stone]);
+        assert_eq!(list(|l| l.eaten.is_some()), [Iron, Creeper, Fungus]);
+        assert_eq!(list(|l| l.chars), [Bone, Flesh, Cloth, Wood, Creeper, Fungus, Leaf]);
+        // And what cannot, does not show.
+        for (name, is) in states() { if !can(Gold, name) && name != "burnt" { assert_eq!(shown(Gold, [200, 160, 60], &is, V(0.1, 0.1, 0.1), 5).0, [200, 160, 60], "{name}"); } }
+    }
+    #[test]
+    fn nothing_done_is_nothing_seen() { for s in Stuff::ALL { assert_eq!(shown(s, [1, 200, 77], &State::default(), V(0.3, 0.2, 0.1), 9), ([1, 200, 77], s.row().gloss)); } }
+}
