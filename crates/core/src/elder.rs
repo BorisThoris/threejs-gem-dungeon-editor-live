@@ -89,11 +89,13 @@ impl World {
     }
 }
 
+/// So hot that no water is left in it, in the bank's steps.
+const DRY: u8 = gem_matter::bank::SHINES - 1;
 /// How much of a flame gets through to a grain: what is alive is wet, and what has been made hot has lost its water. Whoever keeps
 /// the damp of every grain answers this instead.
 fn dry(s: Stuff, heat: u8) -> f32 {
     let wet = match s { Stuff::Wood | Stuff::Glimmer => WOOD_WET, Stuff::Leaf => LEAF_WET, _ => 1. };
-    wet + (1. - wet) * heat.min(ALIGHT) as f32 / ALIGHT as f32
+    wet + (1. - wet) * heat.min(DRY) as f32 / DRY as f32
 }
 /// The way through what is joined, from one grain to the ground.
 fn way_down(near: &[[u16; 6]], at: &[V], held: impl Fn(usize) -> bool, from: usize) -> Vec<usize> {
@@ -162,17 +164,19 @@ impl World {
         let mut at = vec![];
         elder_spots(&self.floor.things[i], |_, q| at.push(q));
         let mut p = self.unprop(i);
-        let way = way_down(&plan(figure(&self.floor.things[i])).near, &at, |k| p.body.skin[k].held, top.0);
+        let pl = plan(figure(&self.floor.things[i]));
+        let way = way_down(&pl.near, &at, |k| p.body.skin[k].held, top.0);
         for (k, q) in at.iter().enumerate() {
             let s = &p.body.skin[k];
             if !s.held || s.heat > ALIGHT || s.stuff.row().tinder <= 0. { continue; }
             let d = way.iter().map(|j| (*q - at[*j]).len()).fold(f32::MAX, f32::min);
-            if d < SEARS { p.body.light(k); } else if d < DRIES {
-                // There is more water in wood than in a leaf, and it takes more to drive it out.
-                let by = 1. - d / DRIES;
-                let hot = (ALIGHT as f32 * if s.stuff == Stuff::Leaf { by.sqrt() } else { by * by }) as u8;
-                if hot > s.heat { let frail = s.frail; p.body.warms(k, hot, frail); }
-            }
+            // There is little water in a leaf, or in the twig that bears it, and much in a trunk, which takes more to dry.
+            let little = pl.slots[k].thin || pl.near[k].iter().any(|j| pl.slots.get(*j as usize).is_some_and(|o| o.stuff == Stuff::Leaf));
+            let by = if little { (1. - d / PARCHES).max(0.).sqrt() } else { (1. - d / DRIES).max(0.).powi(2) };
+            if d < SEARS || little && by > KINDLES { p.body.light(k); continue; }
+            // Hot enough to boil it off, and not to shine.
+            let hot = (DRY as f32 * by) as u8;
+            if hot > s.heat { let frail = s.frail; p.body.warms(k, hot, frail); }
         }
         self.props.push(p);
     }
