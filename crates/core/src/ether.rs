@@ -596,11 +596,15 @@ impl World {
                     g.vh -= 14. * DT;
                     let (x, y) = (g.x + g.vx * DT, g.y + g.vy * DT);
                     // What comes down on furniture slips off it.
-                    let off = if self.shut(g.x, g.y, g.h) { self.way_out(g.x, g.y) } else { None };
+                    let here = self.shut(g.x, g.y, g.h);
+                    let off = if here { self.way_out(g.x, g.y) } else { None };
                     if let Some(o) = off { (g.vx, g.vy) = (o.0 * 3., o.1 * 3.); g.x += g.vx * DT; g.y += g.vy * DT; }
                     else {
-                        if self.shut(x, g.y, g.h) { g.vx *= -0.35; } else { g.x = x; }
-                        if self.shut(g.x, y, g.h) { g.vy *= -0.35; } else { g.y = y; }
+                        // Most steps end on the tile they began on, and that has just been asked.
+                        let (tx, ty, h) = (g.x.floor(), g.y.floor(), g.h);
+                        let shut = |x: f32, y: f32| if (x.floor(), y.floor()) == (tx, ty) { here } else { self.shut(x, y, h) };
+                        if shut(x, g.y) { g.vx *= -0.35; } else { g.x = x; }
+                        if shut(g.x, y) { g.vy *= -0.35; } else { g.y = y; }
                     }
                     g.h += g.vh * DT;
                     let floor = self.heap(g.x, g.y) + GRAIN * 0.5;
