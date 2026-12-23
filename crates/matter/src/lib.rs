@@ -66,6 +66,10 @@ pub struct Slot {
     /// On top of the body and not of it: the body goes on underneath.
     pub worn: bool,
 }
+impl Slot {
+    /// Worn, and it stops things: iron is armour, and the padding under it is not. Only its own stuff ever takes a worn place.
+    pub fn plate(&self) -> bool { self.worn && bank::soaks(self.stuff) == 0. }
+}
 pub struct Plan {
     pub slots: Vec<Slot>, pub parts: usize,
     /// Width across the shoulders and height, at rest.

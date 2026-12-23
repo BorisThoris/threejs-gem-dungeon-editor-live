@@ -538,9 +538,9 @@ pub mod blows {
     pub const PAD_FULL: f32 = 20.;
     pub const PAD_TAKES: f32 = 0.5;
     /// How readily it catches there, against the same stuff in the open.
-    pub const AIRLESS: f32 = 0.4;
+    pub const AIRLESS: f32 = 0.7;
     /// The share of what is brittle there that breaks when all of a blow arrives: a bone breaks, and does not go to dust.
-    pub const BREAKS: f32 = 0.5;
+    pub const BREAKS: f32 = 0.7;
     /// How much of what arrives takes life as if there had been no iron, and how much longer all of it makes one reel, in seconds.
     pub const BRUISES: f32 = 0.35;
     pub const REELS: f32 = 0.7;

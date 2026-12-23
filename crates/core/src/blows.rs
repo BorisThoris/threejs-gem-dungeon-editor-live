@@ -49,11 +49,8 @@ impl Mob {
 pub(crate) enum Thrust { Plain, /// Between the plates.
     Gap, /// Onto one of them.
     Square }
-/// Worn, and it stops things.
-fn plate(s: &Slot, k: &Skin) -> bool { s.worn && k.held && soaks(k.stuff) == 0. }
-
-/// So many grains of it he has on.
-pub(crate) fn plates(slots: &[Slot], skin: &[Skin]) -> usize { slots.iter().zip(skin).filter(|(s, k)| plate(s, k)).count() }
+/// Armour, and still there.
+fn plate(s: &Slot, k: &Skin) -> bool { k.held && s.plate() }
 
 /// A point goes in where the least iron is, near where it was aimed; the hand finds that much by itself. Past `heart` nothing is
 /// looked at: that is his back. A plate that hangs on `straps` gives when it is caught, and turns no point aside.
@@ -216,12 +213,16 @@ mod tests {
     /// Blow after blow on one place, in the time it takes him to have none left.
     #[test]
     fn a_hammering_leaves_the_plates_on_and_a_limb_hanging() {
-        for (h, can) in [(0.25, Can::Walk), (0.8, Can::Grip)] {
-            let (mut w, mut m) = struck(Force::BLUNT, h, |_| ());
-            let mut n = 1;
-            let at = V(m.x, m.y + 1.2, h);
-            while m.can(can) > 0.5 && n < 4 { w.wound(&mut m, 2, -FRAC_PI_2, 0., Cut::Blade { eye: at, normal: V(0., 0., 1.) }); n += 1; println!("  {n}: {:.2} life {} armour {:.2} legs {:.2} {:.2} arms {:.2} {:.2}", m.can(can), m.hp, m.armour(), m.body.share(Zone::LegL), m.body.share(Zone::LegR), m.body.share(Zone::ArmL), m.body.share(Zone::ArmR)); }
-            println!("{n} blows at {h}: {can:?} {:.2}, armour {:.2}, life {}", m.can(can), m.armour(), m.hp);
+        for (zone, can) in [(Zone::LegL, Can::Walk), (Zone::ArmR, Can::Grip)] {
+            let (mut w, mut m) = guard(true);
+            m.strip(&[]);
+            let (mut pose, mut spare) = (vec![], Default::default());
+            m.stand(1., &mut pose, &mut spare);
+            let (sum, all) = plan(Figure::Ironhand).slots.iter().filter(|s| s.zone == zone).fold((V::default(), 0.), |a, s| (a.0 + pose[s.part as usize].put(s.at), a.1 + 1.));
+            let (at, mut n) = (sum * (1. / all) + V(0., 1.2, 0.), 0);
+            w.sim.force = Some(Force::BLUNT);
+            while m.can(can) >= 0.6 && n < 3 { w.wound(&mut m, 2, -FRAC_PI_2, 0., Cut::Blade { eye: at, normal: V(0., 0., 1.) }); n += 1; }
+            println!("{n} blows on {zone:?}: {can:?} {:.2}, armour {:.2}, life {}", m.can(can), m.armour(), m.hp);
             assert!(m.can(can) < 0.6 && m.armour() > 0.97 && m.hp > 0);
         }
     }
@@ -269,5 +270,54 @@ mod tests {
         };
         let was = of(None);
         for f in [Force::EDGE, Force::POINT, Force::BLUNT] { assert!(of(Some(f)) == was, "{f:?}"); }
+    }
+    /// Padding with no iron left over it is clothes.
+    #[test]
+    fn cloth_alone_is_no_armour_to_anybody() {
+        let p = plan(Figure::Ironhand);
+        let bared = |b: &mut crate::ether::Body| for (i, s) in p.slots.iter().enumerate() { if s.plate() { b.drop(s, i); } };
+        // What a charge through the water he stands in does to him: his iron makes it worse.
+        let shock = |iron: bool| {
+            let mut w = World::lab(5);
+            w.mobs.clear();
+            w.lab_guard(9.5, 7.5, true);
+            let m = &mut w.mobs[0];
+            (m.hp, m.max_hp, m.wits.wore) = (40, 40, 1.);
+            // Asleep he would take it three times as badly.
+            m.set(Mode::Stagger);
+            m.strip(&[]);
+            if !iron { bared(&mut m.body); assert!(m.body.worn > 400 && m.armour() == 0. && m.shorn()); } else { assert!(m.armour() == 1. && !m.shorn()); }
+            w.lab_pour(Stuff::Water, 9.5, 7.5);
+            w.arc(9.5, 7.5);
+            w.audit().unwrap();
+            40 - w.mobs[0].hp
+        };
+        assert_eq!((shock(true), shock(false)), (crate::tuning::wet::ARC_IRON, crate::tuning::wet::ARC_HURTS));
+
+        let mut w = World::lab(5);
+        w.lab_gear(0., true, false);
+        for _ in 0..180 { w.mobs.clear(); w.step(&Input::default()); }
+        bared(&mut w.player.gear.plates.as_mut().unwrap().1);
+        w.audit().unwrap();
+        assert!(w.player.gear.armour() == 0. && w.player.gear.loud() == 1.);
+        let (had, x, y) = (w.player.lives, w.player.x, w.player.y - 1.);
+        w.struck("a hammer", x, y, Strike::default());
+        w.audit().unwrap();
+        assert!(w.player.lives < had && w.player.gear.plates.is_none(), "it stops nothing, and falls off");
+    }
+    /// The number in a save is of iron. Before there was padding a whole suit had 1995 grains of it, a few of which are now hidden.
+    #[test]
+    fn an_old_suit_loads_as_whole_as_it_was_saved() {
+        let load = |n: u32| { let g = crate::gear::Gear::from_text(None, Some(&format!("Ironhand:{n}")), None); g.audit().unwrap(); g };
+        let of = |g: &crate::gear::Gear| { let b = &g.plates.as_ref().unwrap().1; (b.plated, b.plates, b.worn, b.clad) };
+        let whole = of(&load(1995));
+        println!("{whole:?}, and of 1000: {:?}", of(&load(1000)));
+        assert!(whole.0 == whole.1 && whole.2 == whole.3 && whole.1 <= 1995);
+        let half = load(1000);
+        assert_eq!(of(&half).0, 1000);
+        assert!(half.to_text().contains("plates=Ironhand:1000 "));
+        assert!((of(&half).2 as f32 / whole.3 as f32 - 0.5).abs() < 0.05, "and as much of the padding as of the iron");
+        // Hands are drawn in as much of their own iron: they wear nothing else.
+        for &f in Figure::ALL { if format!("{f:?}").starts_with("Arm") { assert!(plan(f).slots.iter().all(|s| s.worn == s.plate()), "{f:?}"); } }
     }
 }

@@ -26,7 +26,7 @@ impl Gear {
         Gear { dull: [dull; Weapon::ALL.len()], ..Gear::from_text(None, plates.then_some(&*whole), cracked.then_some("1")) }
     }
     /// How much of a suit is on the player, 0 to 1.
-    pub fn armour(&self) -> f32 { self.plates.as_ref().map_or(0., |(_, b)| b.worn as f32 / b.clad.max(1) as f32) }
+    pub fn armour(&self) -> f32 { self.plates.as_ref().map_or(0., |(_, b)| b.armour()) }
     /// How well a weapon still bites armour, `KEEN_LEAST` to 1.
     pub fn keen(&self, w: Weapon) -> f32 { 1. - (1. - KEEN_LEAST) * self.dull[w as usize] }
     /// How many notches there are in an edge.
@@ -43,12 +43,15 @@ impl Gear {
         let held = b.skin.iter().zip(&plan(*f).slots).filter(|(s, _)| s.held);
         let (all, worn) = held.fold((0, 0), |n, (_, k)| (n.0 + 1, n.1 + k.worn as u32));
         if (all, worn) != (b.worn, b.worn) || worn == 0 { return Err(format!("wears {worn} plates' grains of {all}, says {}", b.worn)); }
+        let plated = b.skin.iter().zip(&plan(*f).slots).filter(|(s, k)| s.held && k.plate()).count() as u32;
+        if plated != b.plated { return Err(format!("{plated} grains of armour on, says {}", b.plated)); }
         Ok(())
     }
 
-    /// A line for the checkpoint, and back. A suit comes back with as many grains, though not the same ones.
+    /// A line for the checkpoint, and back. A suit comes back with as many grains of iron, though not the same ones, and with
+    /// what padding goes with those. The padding is not in the number: a suit from before there was any is as whole as it was.
     pub(crate) fn to_text(&self) -> String {
-        let plates = self.plates.as_ref().map_or("none".into(), |(f, b)| format!("{f:?}:{}", b.worn));
+        let plates = self.plates.as_ref().map_or("none".into(), |(f, b)| format!("{f:?}:{}", b.plated));
         format!("dull={} plates={plates} cracked={}", self.dull.map(|d| d.to_string()).join(","), self.cracked as u8)
     }
     /// Whatever is missing or makes no sense is as it was made.
@@ -59,8 +62,9 @@ impl Gear {
             let (f, n) = (Figure::ALL.iter().copied().find(|f| format!("{f:?}") == name)?, n.parse::<u32>().ok()?);
             let mut b = Body::of(f, true, 0);
             only(&mut b, plan(f), |s| s.worn);
-            for i in flakes(plan(f)).into_iter().skip(n as usize) { b.drop(&plan(f).slots[i], i); }
-            (b.worn > 0).then_some((f, b))
+            let (p, gone) = (plan(f), b.plated.saturating_sub(n));
+            for i in chips(p, &b, gone) { b.drop(&p.slots[i], i); }
+            (b.plated > 0).then_some((f, b))
         });
         g
     }
@@ -75,6 +79,11 @@ fn flakes(p: &Plan) -> Vec<usize> {
     let mut all: Vec<(f32, usize)> = (0..p.slots.len()).filter(|i| p.slots[*i].worn).map(|i| (of(i), i)).collect();
     all.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
     all.into_iter().map(|a| a.1).collect()
+}
+/// What goes with the next `n` grains of iron off a suit: those, and the padding that flakes off among them.
+fn chips(p: &Plan, b: &Body, n: u32) -> Vec<usize> {
+    let mut iron = 0;
+    flakes(p).into_iter().rev().filter(|i| b.skin[*i].held).take_while(|i| { let go = iron < n; iron += p.slots[*i].plate() as u32; go }).collect()
 }
 /// How much of a figure would take the edge off a blade.
 fn hard(f: Figure) -> f32 { let s = &plan(f).slots; s.iter().filter(|s| turns(s.stuff)).count() as f32 / s.len().max(1) as f32 }
@@ -171,7 +180,7 @@ impl World {
     pub(crate) fn leave_suit(&mut self, f: Figure, b: &Body, off: &mut Vec<(usize, bool)>, blow: &Blow, all: bool) {
         let p = plan(f);
         let kept = |i: usize, hit: bool| p.slots[i].worn && (all || !hit);
-        if blow.iron || blow.who.is_none() || b.clad == 0 || (off.iter().filter(|(i, a)| kept(*i, *a)).count() as f32) < b.clad as f32 * SUIT_LEAST { return; }
+        if blow.iron || blow.who.is_none() || b.plates == 0 || (off.iter().filter(|(i, a)| kept(*i, *a) && p.slots[*i].plate()).count() as f32) < b.plates as f32 * SUIT_LEAST { return; }
         let mut body = Body::of(f, false, 0);
         off.retain(|(i, a)| { let mine = kept(*i, *a); if mine { body.put(p, *i, b.skin[*i]); } !mine });
         let face = if blow.push == (0., 0.) { 0. } else { (-blow.push.1).atan2(-blow.push.0) };
@@ -233,12 +242,13 @@ impl World {
         let Some((f, mut b)) = self.player.gear.plates.take() else { return n };
         let stops = ((share / BLOW_CHIPS).ceil() as i32).clamp(0, n);
         let p = plan(f);
-        let mut lose = (b.clad as f32 * BLOW_CHIPS * stops as f32) as u32;
+        let mut lose = (b.plates as f32 * BLOW_CHIPS * stops as f32) as u32;
         // A few rivets will not hold it on.
-        if (b.worn.saturating_sub(lose) as f32) < b.clad as f32 * SUIT_HANGS { lose = b.worn; }
+        let all = (b.plated.saturating_sub(lose) as f32) < b.plates as f32 * SUIT_HANGS;
+        if all { lose = b.plated; }
         let (x, y) = (self.player.x, self.player.y);
         let (dx, dy) = { let d = (fx - x).hypot(fy - y).max(0.01); ((fx - x) / d, (fy - y) / d) };
-        for i in flakes(p).into_iter().rev().filter(|i| b.skin[*i].held).take(lose as usize).collect::<Vec<_>>() {
+        for i in chips(p, &b, if all { u32::MAX } else { lose }) {
             let s = b.drop(&p.slots[i], i);
             let (u, w, k) = (unit(mix(i as u32, 1)) - 0.5, unit(mix(i as u32, 2)) - 0.5, unit(mix(i as u32, 3)));
             let at = V(x + dx * 0.4 - dy * u * 0.6, y + dy * 0.4 + dx * u * 0.6, 0.55 + 0.6 * k);

@@ -14,7 +14,7 @@ use crate::tuning::ether::*;
 use crate::tuning::{DT, EYE_H, heat::{BRITTLE_COSTS, LOOSE_COOLS}, noise};
 use crate::blows::Thrust;
 use crate::tuning::blows::{BRUISES, HEARD, NARROW, SKIDS};
-use gem_matter::bank::{ALIGHT, soaks};
+use gem_matter::bank::ALIGHT;
 use gem_matter::{Act, Can, Figure, GRAIN, Meet, Part, Plan, Stuff, V, Zone, able, anatomy, meet, plan, pose, span, strike, yaw};
 
 pub fn figure(kind: MobKind) -> Figure {
@@ -47,7 +47,8 @@ impl Skin {
 #[derive(Clone, Default, Debug)]
 pub struct Body { pub skin: Vec<Skin>, pub left: u32, /// Grains held and places there are, by zone.
     zones: [u32; Zone::COUNT], whole: [u32; Zone::COUNT], /// Of what it wears: grains left, and grains there were.
-    pub worn: u32, pub clad: u32, /// How much of what runs in it is still to come out, in drops.
+    pub worn: u32, pub clad: u32, /// The same of its armour alone, without what is soft under that: `Slot::plate`.
+    pub plated: u32, pub plates: u32, /// How much of what runs in it is still to come out, in drops.
     pub leak: f32, /// Grains alight.
     pub hot: u32, /// Grains that are hot or brittle without burning, when they were last looked at; and harm done by what it wears.
     pub warm: u32, pub(crate) roast: f32, /// Grains taken in since it was last said.
@@ -61,8 +62,8 @@ impl Body {
     /// `rev`: that of the body this one takes over from, so that nobody who watched that takes this for old.
     pub(crate) fn of(f: Figure, full: bool, rev: u32) -> Body {
         let l = lean(f);
-        let mut b = Body { skin: l.skin.clone(), rev: rev + 1, stamps: vec![rev + 1; l.skin.len().div_ceil(BLOCK)], whole: l.whole, clad: l.clad, ..Default::default() };
-        if full { b.zones = l.whole; b.worn = l.clad; b.left = l.skin.len() as u32; } else { for s in &mut b.skin { s.held = false; } }
+        let mut b = Body { skin: l.skin.clone(), rev: rev + 1, stamps: vec![rev + 1; l.skin.len().div_ceil(BLOCK)], whole: l.whole, clad: l.clad, plates: l.plates, ..Default::default() };
+        if full { b.zones = l.whole; b.worn = l.clad; b.plated = l.plates; b.left = l.skin.len() as u32; } else { for s in &mut b.skin { s.held = false; } }
         b
     }
     #[inline]
@@ -80,7 +81,7 @@ impl Body {
     #[inline]
     pub(crate) fn drop(&mut self, p: &gem_matter::Slot, i: usize) -> Skin {
         let s = self.skin[i];
-        if s.held { self.touch(i); self.skin[i].held = false; (self.skin[i].heat, self.skin[i].frail) = (0, 0); self.left -= 1; self.zones[p.zone as usize] -= 1; self.worn -= p.worn as u32; if s.heat > 200 { self.hot -= 1; } }
+        if s.held { self.touch(i); self.skin[i].held = false; (self.skin[i].heat, self.skin[i].frail) = (0, 0); self.left -= 1; self.zones[p.zone as usize] -= 1; self.worn -= p.worn as u32; self.plated -= p.plate() as u32; if s.heat > 200 { self.hot -= 1; } }
         s
     }
     fn take(&mut self, p: &Plan, i: usize, g: &Grain) {
@@ -95,6 +96,7 @@ impl Body {
         self.left += 1;
         self.zones[p.slots[i].zone as usize] += 1;
         self.worn += p.slots[i].worn as u32;
+        self.plated += p.slots[i].plate() as u32;
         self.touch(i);
     }
     /// Takes back what another holds of the same blueprint, where it has room; the rest stays with the other. Says how many.
@@ -130,6 +132,8 @@ impl Body {
         }
         self.room.0
     }
+    /// How much of its armour is on it, 0 to 1. Padding with no iron over it is none.
+    pub fn armour(&self) -> f32 { self.plated as f32 / self.plates.max(1) as f32 }
     /// How much of a zone is still there, 0 to 1.
     pub fn share(&self, z: Zone) -> f32 { let n = self.whole[z as usize]; if self.skin.is_empty() || n == 0 { 1. } else { self.zones[z as usize] as f32 / n as f32 } }
     pub(crate) fn light(&mut self, i: usize) { self.skin[i].heat = 255; self.hot += 1; self.touch(i); }
@@ -165,14 +169,14 @@ pub struct Flood { bits: Vec<u64>, todo: Vec<u16> }
 
 /// A blueprint with only what a blow asks for, close together: the places by runs that share a part, where the heart is, and a
 /// body as it is before anything has happened to it.
-pub(crate) struct Lean { plan: &'static Plan, at: Vec<V>, runs: Vec<(u16, u32, u32)>, heart: Vec<u16>, pub(crate) skin: Vec<Skin>, whole: [u32; Zone::COUNT], clad: u32 }
+pub(crate) struct Lean { plan: &'static Plan, at: Vec<V>, runs: Vec<(u16, u32, u32)>, heart: Vec<u16>, pub(crate) skin: Vec<Skin>, whole: [u32; Zone::COUNT], clad: u32, plates: u32 }
 pub(crate) fn lean(f: Figure) -> &'static Lean {
     use std::sync::OnceLock;
     static ALL: [OnceLock<Lean>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
     ALL[f as usize].get_or_init(|| {
         let plan = plan(f);
         let each = worth(f) / plan.slots.len() as f32;
-        let mut l = Lean { plan, at: plan.slots.iter().map(|s| s.at).collect(), runs: vec![], heart: vec![], whole: [0; Zone::COUNT], clad: plan.slots.iter().filter(|s| s.worn).count() as u32, skin: plan.slots.iter().map(|s| Skin { rgb: s.rgb, stuff: s.stuff, held: true, heat: 0, glow: s.glow, frail: 0, worth: each }).collect() };
+        let mut l = Lean { plan, at: plan.slots.iter().map(|s| s.at).collect(), runs: vec![], heart: vec![], whole: [0; Zone::COUNT], clad: plan.slots.iter().filter(|s| s.worn).count() as u32, plates: plan.slots.iter().filter(|s| s.plate()).count() as u32, skin: plan.slots.iter().map(|s| Skin { rgb: s.rgb, stuff: s.stuff, held: true, heat: 0, glow: s.glow, frail: 0, worth: each }).collect() };
         for (i, s) in plan.slots.iter().enumerate() {
             match l.runs.last_mut() { Some(r) if r.0 == s.part => r.2 += 1, _ => l.runs.push((s.part, i as u32, i as u32 + 1)) }
             if s.zone == Zone::Heart { l.heart.push(i as u16); }
@@ -323,7 +327,7 @@ impl Mob {
     /// How well it can still do a thing, 0 to 1. The rules ask this, and never what is missing.
     pub fn can(&self, what: Can) -> f32 { if self.body.skin.is_empty() { 1. } else { able(self.figure(), what, |z| self.body.share(z)) } }
     /// How much of its armour is still on it, 0 to 1; 0 for one that never had any.
-    pub fn armour(&self) -> f32 { if self.body.skin.is_empty() { if lean(self.figure()).clad > 0 { 1. } else { 0. } } else { self.body.worn as f32 / self.body.clad.max(1) as f32 } }
+    pub fn armour(&self) -> f32 { if self.body.skin.is_empty() { if lean(self.figure()).plates > 0 { 1. } else { 0. } } else { self.body.armour() } }
     /// Without most of a head there is nothing to see with.
     pub fn blind(&self) -> bool { self.can(Can::See) < crate::tuning::able::BLIND }
     /// How fast it still goes, 0.35 to 1: on one leg it limps, and on none it drags itself along.
@@ -387,7 +391,7 @@ impl World {
         let heart = l.heart.iter().map(|i| *i as usize).filter(|i| skin[*i].held).fold((V(0., 0., 0.), 0.), |a, i| (a.0 + at(i), a.1 + 1.));
         let heart = if heart.1 > 0. { heart.0 * (1. / heart.1) } else { blow.at };
         // What kind of blow it is matters to whatever wears something.
-        let force = self.sim.force.filter(|_| b.worn > 0 && !blow.built && share < 1.);
+        let force = self.sim.force.filter(|_| b.plated > 0 && !blow.built && share < 1.);
         let (cut, thrust) = crate::blows::aims(force, cut, heart, anatomy(f).straps > 0., slots, skin, spots);
         let shy = |i: usize, off: f32| crate::blows::shies(thrust, &slots[i], &skin[i], off);
         s.order.clear();
@@ -406,7 +410,7 @@ impl World {
             Cut::Ball { eye, dir } => s.order.extend(held.map(|i| { let d = less(at(i), eye); let k = dot(d, dir); let off = dot(d, d) - k * k; rank(off + shy(i, off), i) })),
         }
         // Between his plates there is only him to be had, and not much room to do it in.
-        let share = if thrust == Thrust::Gap { share * NARROW * (1. - crate::blows::plates(slots, skin) as f32 / s.order.len().max(1) as f32) } else { share };
+        let share = if thrust == Thrust::Gap { share * NARROW * (1. - b.plated as f32 / s.order.len().max(1) as f32) } else { share };
         let budget = s.order.len() as f32 * share;
         let mut n = (budget.ceil() as usize).min(s.order.len());
         if n > 0 && n < s.order.len() { s.order.select_nth_unstable(n - 1); }
@@ -424,7 +428,7 @@ impl World {
                 left -= hard;
                 if slots[i].worn { stopped += hard; }
                 // What is soft lets an edge through.
-                if slots[i].worn && soaks(skin[i].stuff) > 0. { stopped -= hard; }
+                if slots[i].worn && !slots[i].plate() { stopped -= hard; }
                 k += 1;
             }
             n = k;
@@ -1157,6 +1161,8 @@ impl World {
             let (b, p) = (&m.body, plan(m.figure()));
             let mut zones = [0; Zone::COUNT];
             let worn = b.skin.iter().zip(&p.slots).filter(|(s, k)| s.held && k.worn).count() as u32;
+            let plated = b.skin.iter().zip(&p.slots).filter(|(s, k)| s.held && k.plate()).count() as u32;
+            if plated != b.plated { return Err(format!("{:?} {} has {plated} grains of armour, says {}", m.kind, m.id, b.plated)); }
             if worn != b.worn { return Err(format!("{:?} {} wears {worn}, says {}", m.kind, m.id, b.worn)); }
             for (s, k) in b.skin.iter().zip(&p.slots) { zones[k.zone as usize] += s.held as u32; }
             let (left, hot) = (b.skin.iter().filter(|s| s.held).count() as u32, b.skin.iter().filter(|s| s.held && s.heat > 200).count() as u32);

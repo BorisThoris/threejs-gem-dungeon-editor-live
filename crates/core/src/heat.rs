@@ -134,7 +134,7 @@ impl World {
             }
         }
         b.warm = warm;
-        out.roasts /= b.clad.max(1) as f32;
+        out.roasts /= b.plates.max(1) as f32;
         out
     }
 
