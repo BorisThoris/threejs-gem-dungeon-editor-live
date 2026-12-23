@@ -18,7 +18,8 @@ pub enum Terms { Pays, /// So many short, and at least that many are still to be
     Owes(i32) }
 /// What the shopkeeper says to whoever has a Keeper in the way and no bomb.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Powder { Sells, /// So many short, and there is more to be had.
+pub enum Powder { Sells, /// Nothing on the slate while there is one lying on this floor for the taking.
+    Lies, /// So many short, and there is more to be had.
     Waits(i32), /// So many go on the slate.
     Trusts(i32) }
 
@@ -71,21 +72,20 @@ impl World {
     /// Somebody stands on the stair, and is not on one knee.
     pub fn stair_kept(&self) -> bool { self.mobs.iter().any(|m| m.kind == MobKind::Keeper && m.mode != Mode::Kneel) }
 
-    fn bomb_about(&self, reach: &[bool]) -> bool {
-        self.player.items.contains(&Item::Bomb)
-            || self.floor.things.iter().any(|t| !t.gone && (t.kind == ThingKind::Bomb && t.on || t.kind == ThingKind::Drop && t.n == Item::Bomb as i32 && self.passage_near(reach, t)))
-    }
+    /// In the satchel, or lit.
+    fn bomb_held(&self) -> bool { self.player.items.contains(&Item::Bomb) || self.floor.things.iter().any(|t| !t.gone && t.kind == ThingKind::Bomb && t.on) }
+    fn bomb_lies(&self, reach: &[bool]) -> bool { self.floor.things.iter().any(|t| !t.gone && t.kind == ThingKind::Drop && t.n == Item::Bomb as i32 && self.passage_near(reach, t)) }
     /// The bomb on the counter, while there is one.
     fn bomb_stand(&self) -> Option<usize> { self.floor.things.iter().position(|t| !t.gone && t.kind == ThingKind::Stand && t.goods == Goods::Bomb && !t.on) }
     /// He keeps one back for whoever needs it and has none: at its price, and on the slate if there is no other way.
     pub fn powder(&self) -> Option<Powder> {
-        if !self.stair_kept() { return None; }
-        let reach = self.passage_reach();
-        if self.bomb_about(&reach) { return None; }
+        if !self.stair_kept() || self.bomb_held() { return None; }
         let (by, stocked) = (BOMB_PRICE - self.player.gems, self.bomb_stand().is_some());
-        if by > 0 && self.gems_within(&reach) < by { Some(Powder::Trusts(by)) }
         // What is on the counter is bought there.
-        else if stocked { None } else if by > 0 { Some(Powder::Waits(by)) } else { Some(Powder::Sells) }
+        if by <= 0 { return (!stocked).then_some(Powder::Sells); }
+        let reach = self.passage_reach();
+        if self.bomb_lies(&reach) { return Some(Powder::Lies); }
+        if self.gems_within(&reach) < by { Some(Powder::Trusts(by)) } else { (!stocked).then_some(Powder::Waits(by)) }
     }
 
     /// Whether the player could still leave this floor, as things stand; and if not, what is missing, in words. It looks over
@@ -97,7 +97,7 @@ impl World {
         let near = |k: ThingKind| self.floor.things.iter().any(|t| !t.gone && t.kind == k && self.passage_near(&reach, t));
         let at = format!("seed {} cycle {} floor {}, from {:.1},{:.1}", self.seed, self.cycle, self.depth, self.player.x, self.player.y);
         if !near(ThingKind::Stairs) { return Err(format!("the stair cannot be walked to ({at})")); }
-        if self.stair_kept() && !self.bomb_about(&reach) && !near(ThingKind::Shopkeeper) { return Err(format!("the Keeper stands, and there is no bomb to be had ({at})")); }
+        if self.stair_kept() && !self.bomb_held() && !self.bomb_lies(&reach) && !near(ThingKind::Shopkeeper) { return Err(format!("the Keeper stands, and there is no bomb to be had ({at})")); }
         // The door itself is never in the way: it asks for what there is, and writes down the rest.
         Ok(())
     }
@@ -142,6 +142,7 @@ impl World {
         let gems = self.player.gems;
         (match p {
             Powder::Sells => format!("Another bomb, from under the counter ({BOMB_PRICE} gems)"),
+            Powder::Lies => "He gives nothing on the slate while there is a bomb lying loose on this floor".into(),
             Powder::Waits(by) => format!("He has another bomb, for {BOMB_PRICE} gems. You are {by} short, and there are more on this floor"),
             Powder::Trusts(by) if gems > 0 => format!("A bomb for the Keeper: the {gems} you have, and {by} on the slate. The floor will hear of it"),
             Powder::Trusts(by) => format!("A bomb for the Keeper, {by} on the slate. The floor will hear of it"),
@@ -161,5 +162,5 @@ impl World {
     }
 }
 impl Powder {
-    pub fn ready(self) -> bool { !matches!(self, Powder::Waits(_)) }
+    pub fn ready(self) -> bool { matches!(self, Powder::Sells | Powder::Trusts(_)) }
 }

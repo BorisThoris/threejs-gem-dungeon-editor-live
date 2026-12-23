@@ -255,7 +255,11 @@ fn powder_is_for_whoever_needs_it_and_paid_for_by_whoever_can() {
     let mut lies = w.clone();
     let (x, y) = lies.floor.start;
     lies.floor.add_thing(ThingKind::Drop, x, y, 0).n = Item::Bomb as i32;
-    assert_eq!(lies.powder(), None, "there is one lying about");
+    assert_eq!(lies.powder(), Some(Powder::Sells), "whoever pays may have another");
+    spent(&mut lies);
+    assert_eq!(lies.powder(), Some(Powder::Lies), "there is one lying about");
+    lies.player.items.clear();
+    assert!(beside(&mut lies, him) && !says(&lies).1 && says(&lies).0.contains("lying loose"), "{:?}", says(&lies));
     uses(&mut w, him);
     assert_eq!((w.player.gems, w.player.owed, w.player.items.contains(&Item::Bomb)), (5 - BOMB_PRICE, 0, true));
     let mut up = alone(on(seed(6), 0, 2));
@@ -389,13 +393,24 @@ fn works(w: &mut World, i: usize) -> bool {
     println!("{}: {:?} at {x},{y} does not answer at {:.2},{:.2}: {:?}", at(w), w.floor.things[i].kind, w.player.x, w.player.y, w.prompt);
     false
 }
+/// The first of such things that can be walked to.
+fn fetch(w: &World, is: impl Fn(&Thing) -> bool) -> Option<usize> {
+    let f = &w.floor;
+    let mut shut: Vec<bool> = f.flags.iter().map(|g| g & SOLID != 0).collect();
+    for d in f.doors.iter().filter(|d| d.locked) { for t in d.tiles() { shut[(t.1 * f.w + t.0) as usize] = true; } }
+    let mut from = Field::new(f);
+    from.flood(w.player.x, w.player.y, &shut, FAR - 1);
+    f.things.iter().find(|t| !t.gone && is(t) && [(0., 0.), (1., 0.), (-1., 0.), (0., 1.), (0., -1.)].iter().any(|d| from.at(t.x + d.0, t.y + d.1) < FAR)).map(|t| t.id)
+}
 /// Off the floor on foot, by nothing but `Input`: powder from the shopkeeper if it takes some, and the stair.
 fn leaves(w: &mut World, toll_first: bool) -> Result<(), String> {
     let depth = w.depth;
+    // Veins show in the dark.
+    if w.player.lamp_up { step(w, Input { lamp: true, ..Default::default() }); }
     for _ in 0..80 {
         w.mobs.retain(|m| m.kind == MobKind::Keeper);
         if w.phase != Phase::Play || w.depth != depth { return Ok(()); }
-        let gem = |w: &World| w.floor.things.iter().filter(|t| !t.gone && t.kind == ThingKind::Gem && !matches!(w.floor.rooms[t.room].kind, RoomKind::Vault | RoomKind::Secret)).map(|t| t.id).next();
+        let gem = |w: &World| fetch(w, |t| matches!(t.kind, ThingKind::Gem | ThingKind::Vein) || t.kind == ThingKind::Nest && t.n > 0 || t.kind == ThingKind::Plinth && !t.on);
         // The toll first: nobody stays on one knee for as long as it takes to find it.
         let short = matches!(w.door_terms(), Terms::Short { .. });
         let did = if short && (toll_first || !w.stair_kept()) { gem(w).is_some_and(|i| works(w, i)) } else if w.stair_kept() {
@@ -407,6 +422,7 @@ fn leaves(w: &mut World, toll_first: bool) -> Result<(), String> {
                 there
             } else { match w.powder() {
                 Some(Powder::Sells | Powder::Trusts(_)) => { let i = find(w, ThingKind::Shopkeeper); works(w, i) }
+                Some(Powder::Lies) => fetch(w, |t| t.kind == ThingKind::Drop && t.n == Item::Bomb as i32).is_some_and(|i| works(w, i)),
                 _ if w.player.gems >= BOMB_PRICE => { let i = stand(w, Goods::Bomb); works(w, i) }
                 _ => gem(w).is_some_and(|i| works(w, i)),
             } }
