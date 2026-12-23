@@ -123,6 +123,18 @@ fn ripple(p: vec2f, t: f32) -> f32 { return noise(p + vec2f(t * 0.7, t * 0.2)) +
         let lap = min(min(select(9.0, l, (by & 1u) != 0u), select(9.0, r, (by & 2u) != 0u)), min(select(9.0, u, (by & 4u) != 0u), select(9.0, d, (by & 8u) != 0u)));
         if (lap < 0.05 + 0.06 * noise(q * 2.0 + time * 0.5)) { color = color * 2.0 + vec3f(0.03, 0.05, 0.05); }
         gloss = 1.0; glow = 0.0;
+        // Out of doors there is no kerb: sand runs out under it, further here than there, and is dark where it is wet.
+        if (g.sun.w > 0.5) {
+            let p = floor(m.at.xy * 16.0);
+            let cut = vec4f(length(vec2f(l, u)), length(vec2f(r, u)), length(vec2f(l, d)), length(vec2f(r, d)));
+            let near = min(lap, min(min(select(9.0, cut.x, (by & 16u) != 0u), select(9.0, cut.y, (by & 32u) != 0u)), min(select(9.0, cut.z, (by & 64u) != 0u), select(9.0, cut.w, (by & 128u) != 0u))));
+            let reach = 0.1 + 0.75 * noise(p * 0.09 + 3.0) + 0.12 * (hash(p) - 0.5) + 0.03 * sin(time * 0.8);
+            if (near < reach) {
+                let dry = clamp((reach - near) * 3.0, 0.0, 1.0);
+                color = mix(vec3f(0.23, 0.17, 0.09), vec3f(0.5, 0.41, 0.25), 0.35 + 0.4 * hash(p)) * mix(0.42, 1.0, floor(dry * 4.0) / 4.0) * ao;
+                gloss = 0.3 * (1.0 - dry); n = vec3f(0.0, 0.0, 1.0);
+            }
+        }
     }
     var marked = false;
     if (!wall && kind != 1u) {
@@ -386,7 +398,7 @@ fn earth(m: Mid, face: bool, up: vec2f, over: bool) -> vec3f {
     let wall = face && m.size.y >= 0.35;
     let own = m.meta_.w & 7u;
     let near = vec4u(m.meta_.y & 7u, (m.meta_.y >> 3u) & 7u, (m.meta_.y >> 6u) | (((m.meta_.w >> 3u) & 1u) << 2u), (m.meta_.w >> 4u) & 7u);
-    let at = select(m.at.xy, up, wall);
+    let at = select(m.at.xy, up, face);
     let p = floor(at * 16.0);
     var kind = own;
     if (!face && !over) {
