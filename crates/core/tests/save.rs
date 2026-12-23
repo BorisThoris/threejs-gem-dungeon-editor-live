@@ -417,6 +417,12 @@ fn nothing_is_forgotten() {
     m.soul.mark = Some(senses::Mark { x: 7.5, y: 5.5, at: 1., by: senses::Sense::Nose, of: senses::Of::Cry(herd::Word::Food), id: 3, sure: 0.4 });
     w.life.cries.push(herd::Cry { x: 7.5, y: 5.5, by: id, kind: MobKind::Rat, word: herd::Word::Food, about: Some((8., 6.)), r: 6. });
     on("a rat with something on its mind", w, &|w| w.mobs.iter().any(|m| m.soul.mark.is_some()) && w.life.cries.len() == 1);
+    // Somebody who was struck, which the codex keeps.
+    let mut w = World::lab(6);
+    w.mobs.clear();
+    w.lab_beast(MobKind::Rat, w.player.x + 0.9, w.player.y);
+    for k in 0..120 { w.player.lives = 9; w.step(&Input { attack: k % 30 == 5, aim: Some(0.), ..Default::default() }); }
+    on("a blow the codex keeps", w, &|w| w.codex != Default::default());
     println!("{done} set-ups");
     assert!(never.is_empty(), "a fall without these: {never:?}");
     assert!(wrong.is_empty(), "these do not stand as they say: {wrong:?}");
