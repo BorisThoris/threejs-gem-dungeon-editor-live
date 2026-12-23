@@ -39,6 +39,12 @@ met. A missing limb was known to the rules by its zone, creature by creature. Fu
 | Growth, Appetite | what spreads and lives on what; what small creatures go for | `core/src/growth.rs`, `appetite.rs` |
 | Craft, Powers | what the player has salvaged, what is bound to an edge; Set, Draw and Mend | `core/src/craft.rs`, `powers.rs` |
 | Beings | creatures that are only a blueprint, an anatomy and a row | `core/src/beings.rs`, `matter/src/beings.rs` |
+| Secrets | what is hidden on a floor, seams of ore, and rooms where something happened | `core/src/secrets.rs`, `matter/src/ores.rs` |
+| Senses | feet, traces, smoke and what is under strain; how stuffs sound | `core/src/tread.rs`, `traces.rs`, `smoke.rs`, `groan.rs`, `audio/src/touch.rs` |
+| The Crown | the last fight: plates, fire, what feeds it | `core/src/crown.rs` |
+| Flow | what runs, what rests on what, gates and what is behind them | `core/src/flow.rs`, `store.rs`, `support.rs`, `events.rs`, `matter/src/holds.rs` |
+| Falling apart | pieces of what stood about: how they come loose, fall, break and lie | `core/src/shards.rs`, `matter/src/breaks.rs` |
+| The place above | the country, its ways down and up, what a dive takes along | `core/src/land.rs`, `core/src/ways.rs` |
 | Inspector | what is under a line of sight, and the colours the lens shows | `core/src/inspect.rs` |
 | Assay Room | one of everything, a workbench, and why it happened | `core/src/lab.rs`, `bench.rs`, `tries.rs`, `why.rs`, `scene.rs` |
 
@@ -52,7 +58,7 @@ number on a creature: it is iron in the way. When it is gone it is gone, on that
 **An ability** is a share of some places: `Mob::can(Can::Walk)`. The rules and the creatures' minds ask only that. Nothing
 in `mobs.rs` names a leg.
 
-**A meeting** is one row in `MEETINGS`: two stuffs and one of quench, light, set, eat. A new stuff with a `flow` and a row
+**A meeting** is one row in `MEETINGS`: two stuffs and one of quench, light, set, eat. A new stuff needs an entry in `props::holds` before a barrel can hold it. One with a `flow` and a row
 there works in barrels, wounds, pools and fire at once, and that is the test of any further rule: it goes in the bank or
 it says why not.
 
@@ -89,7 +95,7 @@ Small life has appetites: `APPETITES` says who wants what, from how far and what
 is eaten is not gone: a creature keeps the grains in its maw until it lets them fall or is cut open. A made room that nobody
 has entered stays as it was left, so whoever walks into the rot walks into the middle of a meal.
 
-**Working matter.** What the player breaks loose is theirs to keep: a grain that is worth no ether goes to the store
+**Working matter.** What the player breaks loose is theirs to keep: a grain off a wall or a thing goes to the store, one off a creature pays ether and goes there too
 (`craft.rs`), at most 600 of each stuff. At a forge, an anvil or live coals a stored stuff is bound to the edge of the blade in
 hand, and what it then does is its `Hone` row in the bank: how it bites, cuts, weighs, chips, blunts and shatters. Oil and bile
 are coats, taken by dipping, and are used up. Three powers (`powers.rs`) are paid for in ether. Set stills what runs, burns or is
@@ -103,6 +109,53 @@ crack it (`cracks` in the bank) or fire and water have made it brittle. `mends`:
 `runs_on`: it goes by so many drops, is slower the fewer are left, and is too stiff in the cold. `shorts`: a charge stops it for so
 long. `drinks`: it is made of what it last crossed, and carries, burns, eats iron or freezes as that does. They are put down after
 everybody else with dice of their own, so a floor and a run draw the same with them or without.
+
+**What is there and is not said** (`core/src/secrets.rs`, `secrets/tales.rs`). After a floor is laid out, a seed of its own hides things in
+it; the floor is the same with or without them, and nothing the way on needs is among them. A hollow is one or two cells of rock
+behind one wall: it answers a knock, bends flames within three tiles, drinks what is spilt beside it, and opens to whatever breaks
+walls. Things are stowed in statues, pillars, crates, barrels and old ice, and are in no list of things until they are out. A seam
+holds a purse of ether that each way of digging empties at its own rate, so it cannot be farmed. A scene is a room where something
+happened, and it is true in the simulation: until somebody comes in, `World::untold` keeps it as it was left. Starting a floor again
+puts all of it back.
+
+**What the world tells of itself.** Every stuff has a ring (`Stuff::ring`: timbre, pitch, decay, grit, hardness), and a sound is two
+rings, a size and a state (whole, cracked, hollow, dragged), packed into the event's one number by `audio/touch.rs`. Feet are events
+(`tread.rs`): the stride goes by height, a missing foot makes a limp, and soles carry what they stood in. `traces.rs` keeps char, damp
+and frost in the pools' cells; char stays as long as the floor does, and a room that burnt long ago has it from the start. `smoke.rs`
+holds smoke by tile and changes no rule. `groan.rs` lists whatever is under strain; anything new that can wear out belongs in
+`strains()`. The renderer only reads: traces share the blue byte of the ground picture with the charge, growth has alpha, and smoke is
+the red of open tiles.
+
+What is struck off keeps the heat it had, unless it was alight: the blow puts that out. A thief that is shaken by Set, or that
+loses its grip, lets go of what it took. Mending a clockwork guard winds it up again. A door that falls in takes its ice with it, and
+only what is solid holds a tile shut, so a banner that burns opens nothing.
+
+**The Crown** is a creature like the others, only so big that a blow bites where it is looked at and goes no further. Five plates hang on
+straps over a cage with a fire in it. A shoulder takes its arm along, and without arms it rams; without its breastplate the fire spills
+slag; without its crown it is blind and listens. Nobody cuts a piece out of the fire or its cage: they take the blow and it is felt. Slag
+from the forge and the four braziers feed it. Fed, it strikes sooner and mends; starved, it does neither. Water sets the channel hard,
+and makes its hot iron brittle. A ram that meets a pillar brings the roof down on it. No order is needed, and blade and ball are enough.
+See `crown.rs`.
+
+**The place above.** `land.rs` draws the country over the dungeon as an ordinary `Floor` at depth 0, with a sky for a ceiling and a `Soil` for
+each tile. `ways.rs` owns the ways between above and below: which stair leads where, what a dive takes along (`go_under`), and which walls
+of the yard have been opened (`Records.open`). A stair leads up only in a run that has a place above. The first dive keeps the run's seed;
+every later one is a new dungeon with starting gear. Runs begin in the yard only when `Game.hub` is set, which it is not yet.
+
+**What stands about is solid,** and comes down by what it is made of. After a cut the sim floods from where a thing touches the floor, a wall
+or the roof; what is no longer joined to that falls as one stiff piece with its own weight and spin, and so does whatever stands over a
+place too thin to carry it. A piece breaks again where it lands, by its stuff: stone into blocks, wood along its length, crystal to shards,
+while iron stays whole. Then it lies until something strikes it. Only what was cut is ever asked, and only so much breaks in one step
+(`shards.rs`, `tuning::shards`). What a thing does follows from its grains, never from which kind of thing it is.
+
+**What runs, and what rests on what.** Fluids go by `Floor::ground`, the heights the eye sees. Within five tiles of a step down the floor
+falls towards it, and on the level a pool lies as it was poured. A cell holds two layers: the bank's `Float` and `Foul` rows say what lies
+on what and what spreads through it. Only cells with somewhere to go are awake, at most 320 a turn. `Pools::owed` keeps the books: what is
+there is what came, less what dried, was used, set, turned, sank, was knocked out or found no room. Behind a gate (`store`) there is more
+of a stuff than belongs in a room; opened by hand, blade, blast or fire, it says so and then all of it comes. The wall stays a wall, so a
+gate never opens or shuts a way. Slag and water make clinker, a crust that bears a foot, and across the Crown's channel it is a dam. Loads
+(`support`) rest on one thing or one face of wall: when that is gone, whatever did it, they warn, wait and fall. What had lost its hold
+before anybody came is down already. Rooms nobody has seen are kept: nothing in them runs, dries or is drunk.
 
 **Finding out.** Rules report a meeting with `World::came`; the interface words it from the bank, once, and the handbook shows
 the same words. At the crosshair armour answers with bars and a lost limb with a broken ring.
@@ -151,20 +204,18 @@ What keeps it there, and must go on doing so:
 
 Budget: all of it at once stays under 2 ms in the middle and 8 ms at the 99th, native. A phase that breaks this is not done.
 
+In the web build the rules are compiled at speed level 2, everything else but the sound for size. Measured in WebAssembly on 23 December 2026 (seed 9, five minutes of the bot, best of four rounds): the average step 90 µs against 119, the 99th in a hundred 509 against 757, for 36 KB more to download. Level 3 gained nothing. Grains are asked the cheap question first: who can take grains is worked out once a step, distances are compared by their squares and measured only when close, and hot tiles are a map. A grain's place in the list is part of the rules (its whim, its turn to think), so the list must never be sorted or compacted for speed. Measure in WebAssembly, not only natively: what is dear is different there.
+
 ## 6. What comes next
 
 Each is playable by itself. The first is this branch.
 
 Done: the slice, the building, heat, the player as matter, rooms made of something, creatures that rebuild, finding out,
-living things, the playground, working matter, beings of stone, clockwork and slime.
+living things, the playground, working matter, beings of stone, clockwork and slime, secrets, senses, the Crown, flow.
 
 Being built, each on its own branch from there:
 
 1. **Circuits.** Charge through whatever conducts, crystal that keeps it, machinery that wants it.
-2. **The Crown** as a structure with a fire in it, not a bar with phases.
-3. **Secrets** that are there to be read: hollow walls, veins, things inside things, rooms where something happened.
-4. **Senses.** Sound and surfaces out of the bank's rows.
-5. **Flow.** Water that runs, floods, and one rule for what stands on what.
 
 ## 7. How the old was moved
 

@@ -5,7 +5,6 @@ members = ["crates/*"]
 [workspace.package]
 version = "2.0.0"
 edition = "2024"
-rust-version = "1.90"
 publish = false
 
 [workspace.dependencies]
@@ -17,11 +16,19 @@ gem_audio = { path = "crates/audio" }
 gem_ui = { path = "crates/ui" }
 bytemuck = { version = "1.25", features = ["derive"] }
 png = "0.18"
-wgpu = "31"
 
 [workspace.lints.clippy]
 too_many_arguments = "allow"
 type_complexity = "allow"
+# How this code is written: several short things to a line, and a condition inside the arm it belongs to.
+collapsible_if = "allow"
+suspicious_else_formatting = "allow"
+possible_missing_else = "allow"
+manual_is_multiple_of = "allow"
+needless_range_loop = "allow"
+should_implement_trait = "allow"
+# `clamp` lets a NaN through, and `max` then `min` does not.
+manual_clamp = "allow"
 
 [profile.dev]
 opt-level = 1
@@ -49,6 +56,11 @@ inherits = "ship"
 opt-level = "s"
 # wasm-bindgen reads a section that a full strip throws away; wasm-opt drops the rest afterwards.
 strip = "debuginfo"
+
+# The rules run on the page's own thread there, beside the picture: a step takes a quarter less time than at "s", for 36 KB
+# more to download. Level 3 is no quicker than 2 and bigger again.
+[profile.web.package.gem_core]
+opt-level = 2
 
 # The synth runs on the page's own thread there: quick beats small.
 [profile.web.package.gem_audio]

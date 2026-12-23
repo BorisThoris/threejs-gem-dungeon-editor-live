@@ -17,9 +17,11 @@ mod lens;
 mod level;
 mod look;
 mod marks;
+mod haze;
 mod pools;
 mod quality;
 mod scene;
+mod sky;
 
 use camera::{Camera, FAR, NEAR};
 use fx::Fx;
@@ -42,7 +44,7 @@ pub struct Renderer {
     gpu: Gpu, targets: Targets, surface: Option<(Surface<'static>, SurfaceConfiguration)>, /// Stands in for the window when there is none.
     offscreen: Option<Texture>, format: TextureFormat,
     w: u32, h: u32, scale: u32, ui_scale: u32,
-    atlas: Atlas, level: Level, marks: marks::Marks, scene: Scene, grains: Grains, fx: Fx, pools: Pools, ether: ether::Ether, hands: Hands, cam: Camera, grade: Grade, time: f32,
+    atlas: Atlas, level: Level, marks: marks::Marks, haze: haze::Haze, scene: Scene, grains: Grains, fx: Fx, pools: Pools, ether: ether::Ether, hands: Hands, cam: Camera, grade: Grade, time: f32,
     title: Option<(Floor, Vec<(f32, f32)>)>, on_title: bool, bytes: Vec<u8>, /// How far the eyes have got used to lamplight.
     used: f32, map_version: Option<u32>, draws: u32, count: u32, cpu_ms: f32, /// What the inspector has bodies and pools coloured by.
     pub lens: Lens, /// Which of `STEPS` the scene is drawn at, and who chooses while the player does not.
@@ -90,7 +92,7 @@ impl Renderer {
         let targets = gpu.targets(size, STEPS[0].div, None);
         let ether = ether::Ether::new(&gpu);
         let mut r = Renderer {
-            gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, atlas, level: Level::default(), marks: Default::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), pools: Pools::default(),
+            gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, atlas, level: Level::default(), marks: Default::default(), haze: Default::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), pools: Pools::default(),
             ether, hands: Hands::default(), cam: Camera::default(), grade: look::grade(Biome::Stone), time: 0., title: None, on_title: false,
             bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., lens: Default::default(),
             step: 0, pace: Pace::new(STEPS.len() - 1), work: 0.,
@@ -175,7 +177,8 @@ impl Renderer {
         if changed { self.gpu.send_slabs(&self.level.slabs); }
         if new { self.pace.rest(); self.scene.forget(); self.grains.forget(); self.fx.clear(); self.cam.forget(); }
         let fresh = self.level.update(floor);
-        self.marks.frame(&self.gpu, world.map(|w| &w.building), &mut self.level, fresh);
+        let hazy = self.haze.follow(world, &mut self.level, fresh);
+        self.marks.frame(&self.gpu, world.map(|w| &w.building), &mut self.level, fresh, hazy);
 
         self.grains.begin(dt, self.lens);
         for e in events {
@@ -192,6 +195,7 @@ impl Renderer {
         let (sw, sh) = self.targets.size;
         let (gw, gh) = self.targets.grid;
         self.cam.lens(settings.fov, gw, gh);
+        self.cam.far = if floor.is_land() { sky::FAR_ABOVE } else { FAR };
         if settings.shake { self.cam.shake(self.fx.trauma * self.fx.trauma, self.time); }
 
         let time = world.map_or(self.time, |w| w.time + alpha * gem_core::tuning::DT);
@@ -229,6 +233,8 @@ impl Renderer {
         if self.map_version != Some(ui.map.version) { self.map_version = Some(ui.map.version); self.gpu.send_map(ui.map.w, ui.map.h, &ui.map.rgba); }
 
         let g = &self.grade;
+        let up = floor.is_land().then(|| sky::day(world.map_or(10., |w| w.hour()), 0.25));
+        let day = up.unwrap_or_default();
         let gloom = world.map_or(0., |w| ((w.player.gloom_until - w.time) * 0.5).clamp(0., 1.));
         let last = world.map_or(0., |w| if w.player.lives == 1 { 0.32 + 0.16 * (time * 4.2).sin() } else { 0. });
         let hurt = self.fx.hurt.max(last);
@@ -239,7 +245,7 @@ impl Renderer {
         let lift = (0.3 + 0.7 * self.used) * if settings.high_contrast { 2.4 } else { 1. };
         let (c3, cam) = (|v: [f32; 3], w: f32| [v[0], v[1], v[2], w], &self.cam);
         let globals = Globals {
-            eye: c3(eye, time), right: c3(cam.right, cam.tan.0), up: c3(cam.up, cam.tan.1), fwd: c3(cam.fwd, FAR),
+            eye: c3(eye, time), right: c3(cam.right, cam.tan.0), up: c3(cam.up, cam.tan.1), fwd: c3(cam.fwd, cam.far),
             size: [gw as f32, gh as f32, NEAR, STEPS[self.step].rays],
             scr: [self.w as f32, self.h as f32, self.scale as f32, self.ui_scale as f32],
             out: [matches!(self.format, TextureFormat::Bgra8UnormSrgb | TextureFormat::Rgba8UnormSrgb) as u8 as f32, self.gpu.range, floor.w as f32, floor.h as f32],
@@ -248,6 +254,9 @@ impl Renderer {
             post: [hurt, gloom, glare, if settings.flashes { self.fx.gain } else { 0. }],
             hand_dir: self.scene.hand_dir, hand_color: self.scene.hand_color, movers: self.scene.movers,
             wet: [(self.lens != Lens::Off) as u8 as f32, self.pools.since, settings.calm as u8 as f32, !settings.flashes as u8 as f32 + 2. * settings.high_contrast as u8 as f32],
+            // Whoever wants things to stand out from each other gets less of what hides them.
+            air: [if self.haze.any && self.lens == Lens::Off { if settings.high_contrast { 0.45 } else { 1. } } else { 0. }, if settings.calm { 0. } else { time }, 0., 0.],
+            sun: c3(day.to, up.is_some() as u8 as f32), sunlight: c3(day.light, day.cloud), fill: c3(day.fill, day.stars), zenith: c3(day.top, gem_core::land::SEA), horizon: c3(day.low, if settings.calm { 0. } else { time }), disc: c3(day.sun, 0.), moon: c3(day.moon, 0.),
         };
         self.gpu.queue.write_buffer(&self.gpu.globals, 0, bytemuck::bytes_of(&globals));
         self.title = title;

@@ -62,7 +62,7 @@ fn main() {
             p.rect(x * S, y * S, S, S, c);
         } }
         for d in &f.doors {
-            let c = match d.kind { DoorKind::Door => [170, 110, 50], DoorKind::Vault => [230, 200, 60], DoorKind::Crack => [220, 60, 220] };
+            let c = match d.kind { DoorKind::Door => [170, 110, 50], DoorKind::Vault => [230, 200, 60], DoorKind::Crack => [220, 60, 220], DoorKind::Arch => continue };
             if d.across { p.rect(d.x * S + 2, d.y * S, 4, S * 2, c) } else { p.rect(d.x * S, d.y * S + 2, S * 2, 4, c) }
         }
         for t in &f.things {

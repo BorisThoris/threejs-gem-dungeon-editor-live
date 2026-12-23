@@ -36,6 +36,8 @@ struct Mid { @builtin(position) clip: vec4f, @location(0) @interpolate(flat, eit
     }
     open /= f32(rays);
     if (open <= 0.0) { discard; }
+    // Smoke round what is lit, and round the flame, keeps some of it.
+    if (g.air.x > 0.0) { open *= 1.0 - 0.6 * g.air.x * clamp(max(smoke_at(p), 0.6 * smoke_at(m.at.xyz)), 0.0, 1.0); }
     let flat2 = max(dot(to.xy, to.xy), 1e-4);
     for (var k = 0; k < 8; k++) {
         let b = g.movers[k];

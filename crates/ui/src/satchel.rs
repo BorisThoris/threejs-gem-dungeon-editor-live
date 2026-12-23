@@ -46,7 +46,7 @@ impl Ui {
         const ALL: [&str; 6] = ["Resume", "Satchel", "Map", "Handbook", "Options", "Abandon the run"];
         let step = ((ctx.h - 125.) / ALL.len() as f32).clamp(18., 22.).floor();
         let mut room = self.window(ctx, pen, 220., ALL.len() as f32 * step + 66., "Paused");
-        let place = gem_core::FLOOR_LINES[(w.depth as usize).clamp(1, 4) - 1].0;
+        let place = w.place().0;
         pen.line(room.top(11.), Al::Mid, place, TEXT, On::Shade);
         pen.line(room.top(14.), Al::Mid, &format!("{}, seed {}", clock(w.stats.seconds), w.seed), DIM, On::Shade);
         room.top(3.);
@@ -177,7 +177,7 @@ impl Ui {
             pen.line(r(at.x + 38., at.y, at.w - 87., at.h), Al::Left, k.name, if held { PALE } else { TEXT }, On::Shade);
             if held { pen.icon(Icon::Check, at.right() - 47., at.y + ((at.h - 7.) / 2.).floor()); }
             pen.line(r(at.right() - 50., at.y, 45., at.h), Al::Right, if held { "in hand" } else { "" }, DIM, On::Shade);
-            if hit.on { shown = Some(a); seen = Some((k.name, format!("{}{}", stats(a, w.player.gear.dull[a as usize]), bound(w, a)), k.blurb.into(), if held { PALE } else { TEXT })); }
+            if hit.on { shown = Some(a); seen = Some((k.name, format!("{}{}", stats(w, a), bound(w, a)), k.blurb.into(), if held { PALE } else { TEXT })); }
             if hit.go { if held { self.nav.sounds.push(3); } else { self.nav.sounds.push(1); acts.push(Action::Equip(a)); } }
         }
         arms.top(3.);
@@ -356,7 +356,7 @@ impl Ui {
         pen.cut_to(sh.fade_h, r(e.x, e.y, 26., e.h), c);
         pen.cut_to(sh.fade_h_back, r(e.right() - 26., e.y, 26., e.h), c);
         let mut b = sheet.inset(frame);
-        let (name, _) = gem_core::FLOOR_LINES[(w.depth as usize).clamp(1, 4) - 1];
+        let (name, _) = w.place();
         // Ink on parchment wants no black edge round it.
         let head = b.top(22.);
         let tw = pen.measure(true, name);
@@ -405,7 +405,6 @@ impl Ui {
     }
 }
 
-/// A weapon in words and numbers, one to a line.
 /// What is over the edge, and what there is to put there instead.
 fn bound(w: &World, a: Weapon) -> String {
     if a.info().balls > 0 { return String::new(); }
@@ -416,11 +415,13 @@ fn bound(w: &World, a: Weapon) -> String {
     if !kept.is_empty() { s += &format!("\nKept for a forge: {}", kept.join(", ")); }
     s
 }
-fn stats(a: Weapon, dull: f32) -> String {
-    let k = a.info();
-    let pace = match k.windup + k.recovery { t if t < 0.7 => "quick", t if t < 1. => "steady", _ => "slow" };
+/// A weapon in words and numbers, one to a line: as it is with what is bound to it.
+fn stats(w: &World, a: Weapon) -> String {
+    let (k, g) = (a.info(), &w.player.gear);
+    let (dull, takes, harm) = (g.dull[a as usize], g.bound.takes(a), k.damage + g.bound.hone(a).map_or(0, |h| h.cuts));
+    let pace = match takes { t if t < 0.7 => "quick", t if t < 1. => "steady", _ => "slow" };
     let heard = format!("Heard {:.0} paces away", k.noise);
-    if k.balls > 0 { return format!("Damage {}{}\nCarries {:.0} paces\nOne charge a shot\nPace {pace}, {:.1}s\n{heard}", k.damage, if k.balls > 1 { format!(", {} balls", k.balls) } else { String::new() }, k.reach, k.windup + k.recovery); }
+    if k.balls > 0 { return format!("Damage {}{}\nCarries {:.0} paces\nOne charge a shot\nPace {pace}, {:.1}s\n{heard}", k.damage, if k.balls > 1 { format!(", {} balls", k.balls) } else { String::new() }, k.reach, takes); }
     let edge = match dull { d if d <= 0. => "keen", d if d < gem_core::tuning::gear::MENDS_AT => "nicked", d if d < 1. => "going", _ => "blunt" };
-    format!("Damage {}, edge {edge}\nReach {:.1} paces\nSweep {:.0} degrees\nPace {pace}, {:.1}s\n{heard}", k.damage, k.reach, k.arc * 2., k.windup + k.recovery)
+    format!("Damage {}, edge {edge}\nReach {:.1} paces\nSweep {:.0} degrees\nPace {pace}, {:.1}s\n{heard}", harm, k.reach, k.arc * 2., takes)
 }

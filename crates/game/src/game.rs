@@ -27,7 +27,8 @@ pub struct Game {
     pub events: Vec<Event>, pub asks: Vec<Ask>, /// How far between the last two steps this frame falls.
     pub alpha: f32, pub view: View, /// Plays by itself when set.
     pub bot: Option<Bot>,
-    store: Store, saved: String, pub(crate) time: f32, owed: f32, held: f32, pending: Input, counted: i32, over: bool, pub(crate) lab: bool, /// The inspector, and everything of the lab's.
+    store: Store, saved: String, pub(crate) time: f32, owed: f32, held: f32, pending: Input, counted: i32, over: bool, /// A run begins in the yard above and not on the first floor. Off until the place above is worth finding.
+    pub hub: bool, dives: u32, pub(crate) lab: bool, /// The inspector, and everything of the lab's.
     pub tools: Tools,
 }
 
@@ -43,7 +44,7 @@ impl Game {
         let saved = if World::resume(&saved).is_some() { saved } else { String::new() };
         Game {
             world: None, ui: Ui::new(atlas), out: UiFrame::default(), settings, records: Records::from_text(&store.get("records")), paused: false, events: vec![], asks: vec![], alpha: 1., view: View::default(), bot: None,
-            store, saved, time: 0., owed: 0., held: 0., pending: Input::default(), counted: 0, over: false, lab: false, tools: Tools::default(),
+            store, saved, time: 0., owed: 0., held: 0., pending: Input::default(), counted: 0, over: false, hub: false, dives: 0, lab: false, tools: Tools::default(),
         }
     }
 
@@ -53,14 +54,15 @@ impl Game {
             ((t ^ t >> 29).wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 40) as u32 % 1_000_000
         });
         self.lab = false;
-        self.records.runs += 1;
+        // From the yard it is not a run until somebody goes down.
+        if !self.hub { self.records.runs += 1; }
         self.records.last_delver = Some(delver);
         self.store.put("records", &self.records.to_text());
-        self.enter(World::new(seed, delver));
+        self.enter(if self.hub { World::above_with(seed, delver, self.records.open) } else { World::new(seed, delver) });
     }
     fn enter(&mut self, w: World) {
         self.tools.rest();
-        self.counted = w.stats.taken;
+        (self.counted, self.dives) = (w.stats.taken, w.ways.dives);
         self.view = View { yaw: w.player.face, pitch: 0. };
         (self.world, self.paused, self.owed, self.held, self.over, self.pending) = (Some(w), false, 0., 0., false, Input::default());
         self.save();
@@ -163,6 +165,11 @@ impl Game {
         if self.held > 0. || self.tools.still { self.alpha = 1.; }
 
         if !self.lab && self.records.learnt.watch(w) { self.store.put("records", &self.records.to_text()); }
+        if !self.lab && w.ways.above && (w.ways.dives != self.dives || w.ways.open & !self.records.open != 0) {
+            if w.ways.dives != self.dives { (self.dives, self.counted) = (w.ways.dives, w.stats.taken); self.records.runs += 1; }
+            self.records.open |= w.ways.open;
+            self.store.put("records", &self.records.to_text());
+        }
         let ended = !self.lab && matches!(w.phase, Phase::Won | Phase::Lost);
         if ended && !self.over {
             for d in self.records.finish(w, self.counted) { self.asks.push(Ask::Deed(d)); self.ui.say(&format!("Deed done: {}", d.info().0)); }
@@ -298,5 +305,24 @@ mod tests {
         let l = open().records.learnt;
         assert!(l.stuffs.contains(&Stuff::Oil) && l.met.contains(&(Stuff::Oil, Stuff::Ember)) && l.told("lamp_oil+ember"), "{l:?}");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// From the yard the way down is a run like any other, counted when it is begun, and the yard keeps what was done to it.
+    #[test]
+    fn a_run_can_begin_in_the_yard() {
+        let mut g = Game::new(&gem_art::Atlas::load(), Store::Nowhere);
+        g.start(Delver::ALL[0], Some(7));
+        assert!(g.world.as_ref().unwrap().depth == 1 && g.records.runs == 1, "nobody gets there yet");
+        g.hub = true;
+        g.start(Delver::ALL[0], Some(7));
+        assert!(g.world.as_ref().unwrap().is_above() && g.records.runs == 1);
+        g.world.as_mut().unwrap().floor.things.iter().position(|t| (t.x, t.y) == gem_core::land::STATUE).map(|i| { let f = &mut g.world.as_mut().unwrap().floor; f.things[i].gone = true; let k = f.idx(f.things[i].x, f.things[i].y); f.flags[k] = 0; }).unwrap();
+        g.bot = Some(Bot::new(false));
+        for _ in 0..60 * 20 { g.frame(1. / 60., &hands(Input::default(), (0., 0.))); if g.world.as_ref().unwrap().depth == 1 { break; } }
+        assert!(g.world.as_ref().unwrap().depth == 1 && g.records.runs == 2, "the bot does not find the stair");
+        assert_eq!(gem_core::Records::from_text(&g.records.to_text()).open, 4);
+        g.start(Delver::ALL[0], Some(8));
+        let f = &g.world.as_ref().unwrap().floor;
+        assert_eq!(f.flags[f.idx(64.5, 52.5)] & gem_core::map::SOLID, 0, "it is back in its niche");
     }
 }
