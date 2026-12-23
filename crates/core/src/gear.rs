@@ -95,27 +95,26 @@ pub fn hand(f: Figure, w: Option<Weapon>, g: &Gear, rev: u32) -> Body {
     let at = |i: usize| parts[p.slots[i].part as usize].put(p.slots[i].at);
     if let Some(w) = w.filter(|w| g.dull[*w as usize] > 0. || g.bound.look(*w) > 0) {
         let iron: Vec<usize> = (0..p.slots.len()).filter(|i| p.slots[*i].zone == Zone::Held && p.slots[*i].stuff == Stuff::Iron).collect();
-        // The blade is whatever parts most of the iron is in; its edges face along its breadth, and are the furthest out of it.
-        let mut count = vec![0; p.parts];
-        for i in &iron { count[p.slots[*i].part as usize] += 1; }
-        let blade = |i: usize| count[p.slots[i].part as usize] * 6 > iron.len();
-        let wide = iron.iter().filter(|i| blade(**i)).map(|i| p.slots[*i].at.0.abs()).fold(0., f32::max);
-        let mut edge: Vec<(u32, usize)> = iron.iter().copied().filter(|i| { let s = &p.slots[*i]; blade(*i) && s.normal.0.abs() > 0.8 && s.at.0.abs() > wide * 0.6 }).map(|i| (mix(i as u32, 91), i)).collect();
+        // An edge is where iron is thin, and does not face the way its flat does.
+        let thin = |i: usize| { let o = &p.slots[i]; iron.iter().map(|k| &p.slots[*k]).filter(|s| s.part == o.part && (s.at.0 - o.at.0).hypot(s.at.2 - o.at.2) < p.grain * 2.).all(|s| s.at.1.abs() < p.grain * 1.4) };
+        let mut edge: Vec<(u32, usize)> = iron.iter().copied().filter(|i| p.slots[*i].normal.1.abs() < 0.6 && thin(*i)).map(|i| (mix(i as u32, 91), i)).collect();
         edge.sort_unstable();
         if g.bound.look(w) > 0 {
-            // Bound on, it is wider than the edge it covers.
-            let mut rim: Vec<(u32, usize)> = iron.iter().copied().filter(|i| blade(*i) && p.slots[*i].at.0.abs() > wide * 0.45).map(|i| (mix(i as u32, 91), i)).collect();
-            rim.sort_unstable();
-            let rim: Vec<usize> = rim.into_iter().map(|e| e.1).collect();
-            let flat: Vec<usize> = iron.iter().copied().filter(|i| blade(*i) && p.slots[*i].at.0.abs() <= wide * 0.45).collect();
+            // Bound on, it is wider than the edge it covers; the flat is the rest of the same iron.
+            let near = |i: usize| edge.iter().any(|e| p.slots[e.1].part == p.slots[i].part && (p.slots[e.1].at - p.slots[i].at).len() < p.grain * 3.5);
+            let blade = |i: usize| edge.iter().any(|e| p.slots[e.1].part == p.slots[i].part);
+            let (mut rim, flat): (Vec<usize>, Vec<usize>) = iron.iter().copied().filter(|i| blade(*i)).partition(|i| near(*i));
+            rim.sort_unstable_by_key(|i| (mix(*i as u32, 91), *i));
             crate::craft::dress(&mut b, &g.bound, w, &rim, &flat);
         }
         // Notches one after another, no two in the same place, each wider as the next ones come.
         let mut nicks: Vec<V> = vec![];
         for (_, i) in edge { if nicks.len() < NICKS as usize && nicks.iter().all(|n| (*n - at(i)).len() > p.grain * 5.) { nicks.push(at(i)); } }
         let gone = if g.bound.edges[w as usize].is_some() { 0. } else { g.dull[w as usize] * NICKS as f32 };
+        // A small blade takes small ones.
+        let size = p.grain * (iron.len() as f32 / 1200.).sqrt().min(1.);
         for (k, n) in nicks.iter().enumerate().take_while(|(k, _)| (*k as f32) < gone) {
-            let r = p.grain * (1.6 + 2.6 * ((gone - k as f32) / NICKS as f32).min(1.));
+            let r = size * (1.6 + 2.6 * ((gone - k as f32) / NICKS as f32).min(1.));
             for &i in &iron { if (at(i) - *n).len() < r { b.drop(&p.slots[i], i); } }
         }
     }
