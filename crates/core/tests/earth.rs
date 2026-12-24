@@ -1,0 +1,76 @@
+//! Earth against the yard: that one can walk up it, that it lies on the wall, and that it is in nobody's way.
+
+use gem_core::land::*;
+use gem_core::map::*;
+
+fn ground(f: &Floor, x: i32, y: i32) -> f32 { f.ground[(y * f.w + x) as usize] }
+
+#[test]
+fn a_bank_can_be_walked_up() {
+    let f = Floor::land(LAND);
+    for y in 30..70 { println!("{y} {}", (38..78).map(|x| { let i = (y * f.w + x) as usize; if f.tiles[i].open() { format!("{:4}", (f.ground[i] * 100.).round()) } else { format!(" {:3}", (f.ceil[i] * 10.).round()) } }).collect::<String>()); }
+    let mut d = f.clone();
+    // As a wall that comes down leaves it: open, and as high as the yard.
+    for c in CRACKED { let i = (c.1 * f.w + c.0) as usize; (d.tiles[i], d.flags[i], d.ground[i]) = (Tile::Floor, 0, YARD_H); }
+    let d = d.steps(START);
+    // The foot of the wall: covered to the south, the west and the north, most there; in the east as much as the dry stones hold.
+    for (x, y, least) in [(51, 58, 0.9), (53, 58, 0.4), (45, 45, 0.3), (45, 56, 0.4), (62, 41, 1.2), (56, 36, 2.), (66, 45, 0.6), (67, 46, 0.6)] {
+        assert!(ground(&f, x, y) - YARD_H >= least, "only {} at {x},{y}", ground(&f, x, y) - YARD_H);
+        assert!(d[(y * f.w + x) as usize] < u16::MAX, "nobody gets to {x},{y}");
+    }
+}
+
+#[test]
+fn every_way_out_is_level() {
+    let f = Floor::land(LAND);
+    let (cracks, statue) = (CRACKED.map(|c| vec![(c.0 - 1, c.1), (c.0 - 2, c.1)]), (STATUE.0 as i32, STATUE.1 as i32));
+    let store = vec![(58, 60), (57, 60), (56, 60)];
+    for way in cracks.into_iter().chain([vec![(statue.0 + 1, statue.1), (statue.0 + 2, statue.1)], store]) {
+        let mut last = YARD_H;
+        for (x, y) in way { let g = ground(&f, x, y); assert!((g - last).abs() <= SLOPE && (g - YARD_H).abs() < 0.45, "{last} to {g} at {x},{y}"); last = g; }
+    }
+}
+
+/// From inside it is still a wall: nobody climbs what is higher than the hands reach. And its tops break within a tile, not from one to the next.
+#[test]
+fn the_yards_wall_is_worn_and_still_a_wall() {
+    let f = Floor::land(LAND);
+    let (mut broken, mut all, mut twice, mut last) = (0, 0, 0, None);
+    for y in 40..60 { for x in 44..68 {
+        let Some(r) = f.rubble_top(x, y) else { continue };
+        let t = f.ceil[(y * f.w + x) as usize] - YARD_H;
+        assert!((t >= 1.5 || !f.yard_wall(x, y)) && r.iter().flatten().all(|h| *h >= 0.) && r.iter().flatten().any(|h| *h == 0.), "{t} at {x},{y}: {r:?}");
+        all += 1;
+        broken += (r.iter().flatten().any(|h| *h > 0.1)) as i32;
+        twice += (last == Some(r)) as i32;
+        last = Some(r);
+    } }
+    assert!(all > 80 && broken * 10 > all * 7 && twice < 3, "{broken} of {all} broken, {twice} like the one before");
+    // Two thick on every side, and one at the cracked stones.
+    for (x, y) in [(50, 56), (46, 45), (65, 45), (48, 42)] { assert!(f.yard_wall(x, y), "{x},{y}"); }
+    for c in CRACKED { assert!(f.tiles[(c.1 * f.w + c.0 - 1) as usize].open() && f.tiles[(c.1 * f.w + c.0 + 1) as usize].open()); }
+}
+
+/// Whoever comes out by the statue looks over the bank and its stones at the lake.
+#[test]
+fn the_lake_is_seen_from_the_statues_way() {
+    let f = Floor::land(LAND);
+    let (from, to) = ((66.2, 52.5), (82., 46.));
+    let eye = f.ground_at(from.0, from.1) + 1.35;
+    for k in 1..60 {
+        let t = k as f32 / 60.;
+        let i = f.idx(from.0 + (to.0 - from.0) * t, from.1 + (to.1 - from.1) * t);
+        let top = if f.tiles[i].open() { f.ground[i] } else { f.ceil[i] };
+        assert!(top < eye + (-0.3 - eye) * t, "{top} in the way at {k}");
+    }
+}
+
+/// Moss is where the sun is not.
+#[test]
+fn moss_stands_before_walls_that_look_north() {
+    let w = gem_core::World::above(7, gem_core::Delver::ALL[0]);
+    let count = |a: i32, b: i32, y: f32| (a * 8..b * 8).filter(|k| w.grown(*k as f32 / 8., y) > 0.).count();
+    let (shade, sun) = (count(48, 59, 55.8) + count(46, 51, 41.8) + count(61, 66, 41.8), count(48, 51, 44.2) + count(61, 64, 44.2) + count(48, 55, 58.2));
+    println!("moss: {shade} in the shade, {sun} in the sun");
+    assert!(shade > 20 && sun == 0, "{shade}, {sun}");
+}

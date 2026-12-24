@@ -1,11 +1,12 @@
 //! The blades of what grows on open ground (`gem_core::green`), so many to a tile and fewer the further off, made anew when
-//! the eye has moved on or some of it has been eaten, trodden, mown or burnt. The bending is the shader's.
+//! the eye has moved on, and a tile by itself when it has grown or been eaten, trodden, mown or burnt. The bending is the shader's.
 
 use crate::level::Level;
 use bytemuck::{Pod, Zeroable};
 use gem_core::World;
-use gem_core::green::Sort;
+use gem_core::green::{Sort, Tuft};
 use gem_core::inspect::Lens;
+use std::ops::Range;
 
 #[derive(Clone, Copy, Pod, Zeroable, Debug, PartialEq)]
 #[repr(C)]
@@ -17,6 +18,8 @@ const FAR: f32 = 30.;
 /// The eye may go this far before they are laid anew, and so long at least passes between two times.
 const MOVED: f32 = 1.5;
 const EVERY: f32 = 0.2;
+/// So many blades between two that are new go up with them.
+const NEAR: usize = 256;
 
 /// How many of them are drawn so far off, of all there are. `grass.wgsl` says the same.
 fn thick(away: f32) -> f32 { let k = ((away - 24.) / 6.).clamp(0., 1.); (1.12 - away * 0.075).clamp(0.1, 1.) * (1. - k * k * (3. - 2. * k)) }
@@ -24,59 +27,139 @@ fn hash(x: i32, y: i32, k: u32) -> u32 { let h = (x as u32).wrapping_mul(0x9e37_
 
 const PETALS: [[u8; 3]; 5] = [[236, 232, 214], [240, 200, 74], [214, 84, 92], [142, 120, 214], [236, 232, 214]];
 
+/// The flowers of a meadow that lies in drifts (`gem_core::garden`): ox-eyes, buttercups, poppies, cornflowers; their colour and
+/// how wide they are.
+const DRIFTS: [([u8; 3], u8); gem_core::tuning::garden::DRIFTS as usize] = [([236, 232, 214], 62), ([240, 194, 52], 50), ([204, 48, 38], 66), ([88, 102, 214], 56)];
+/// So many heads on a tile where they are thickest; and the share of the grass that is gone from afar when the last of them go.
+const HEADS: usize = 30;
+const LASTS: f32 = 0.4;
+
+/// What a tile was laid from, as finely as it can be seen: it is laid anew when that is another.
+#[derive(Clone, Copy, PartialEq)]
+struct From { sort: Sort, high: i32, worn: i32, black: bool, blooms: bool }
+impl From {
+    fn of(t: &Tuft, blooms: bool) -> From { From { sort: t.sort, high: (t.high * 64.).ceil() as i32, worn: (t.worn * 16.) as i32, black: t.burnt > 0.35, blooms } }
+}
+struct Laid { tile: (i32, i32), from: From, /// Its blades among all of them. Some may be blank, and stand for nothing.
+    at: Range<usize> }
+
 #[derive(Default)]
-pub struct Grass { pub blades: Vec<Blade>, rev: u32, eye: [f32; 2], since: f32, seed: u32 }
+pub struct Grass { pub blades: Vec<Blade>, /// Which of them are others than before.
+    pub anew: Vec<Range<usize>>, laid: Vec<Laid>, all: bool, rev: u32, eye: [f32; 2], since: f32, seed: u32 }
 impl Grass {
     /// The blades stay till the next frame: it has to see that there were any, or the card keeps them.
-    pub fn forget(&mut self) { self.rev = u32::MAX; self.since = EVERY; }
+    pub fn forget(&mut self) { self.rev = u32::MAX; self.since = EVERY; self.all = true; }
+    /// The ground they stand on may be another.
+    pub fn ground(&mut self) { self.all = true; }
     /// Whether they are other blades than before.
     pub fn frame(&mut self, w: Option<&World>, level: &Level, eye: [f32; 3], dt: f32) -> bool {
-        let Some(w) = w.filter(|w| !w.green.tufts.is_empty()) else { let had = !self.blades.is_empty(); self.blades.clear(); return had };
+        self.anew.clear();
+        let Some(w) = w.filter(|w| !w.green.tufts.is_empty()) else { let had = !self.blades.is_empty(); self.blades.clear(); self.laid.clear(); return had };
         self.since += dt;
-        let moved = (eye[0] - self.eye[0]).hypot(eye[1] - self.eye[1]) > MOVED;
-        if self.seed == w.floor.seed && !moved && (w.green.rev == self.rev || self.since < EVERY) && !self.blades.is_empty() { return false; }
-        (self.rev, self.eye, self.since, self.seed) = (w.green.rev, [eye[0], eye[1]], 0., w.floor.seed);
+        let whole = self.seed != w.floor.seed || self.blades.is_empty() || (eye[0] - self.eye[0]).hypot(eye[1] - self.eye[1]) > MOVED;
+        if !whole && (w.green.rev == self.rev && !self.all || self.since < EVERY) { return false; }
+        (self.rev, self.since) = (w.green.rev, 0.);
+        if whole || self.all || !self.mend(w, level) { self.lay(w, level, [eye[0], eye[1]]); }
+        !self.anew.is_empty()
+    }
+    fn lay(&mut self, w: &World, level: &Level, eye: [f32; 2]) {
+        (self.eye, self.seed, self.all) = (eye, w.floor.seed, false);
         self.blades.clear();
+        self.laid.clear();
         let f = &w.floor;
         let r = FAR as i32 + 1;
         for ty in (eye[1] as i32 - r).max(0)..(eye[1] as i32 + r).min(f.h) { for tx in (eye[0] as i32 - r).max(0)..(eye[0] as i32 + r).min(f.w) {
-            let t = w.green.tufts[(ty * f.w + tx) as usize];
-            if t.sort == Sort::Bare || t.high < 0.03 && t.burnt <= 0. { continue; }
-            // As near as the eye may come before the next time.
-            let away = ((tx as f32 + 0.5 - eye[0]).hypot(ty as f32 + 0.5 - eye[1]) - 0.7 - MOVED).max(0.);
-            let most = match t.sort { Sort::Fern => 16, Sort::Reed => 24, _ => MANY };
-            let n = (most as f32 * thick(away)).ceil() as usize;
-            for k in 0..n {
-                let h = hash(tx, ty, k as u32);
-                let part = |s: u32| (h >> s & 255) as f32 / 255.;
-                let (x, y) = (tx as f32 + part(0), ty as f32 + part(8));
-                let g = level.ground_at(x, y);
-                // Trodden ground shows between what is left.
-                if part(16) < t.worn * 0.8 { continue; }
-                let black = t.burnt > 0.35 && t.high < 0.15;
-                if black && k % 3 > 0 { continue; }
-                let high = if black { 0.07 + 0.06 * part(16) } else { t.high * match t.sort { Sort::Reed => 1.35, Sort::Fern => 0.75, _ => 0.72 } * (0.6 + 0.5 * part(16)) + 0.03 };
-                let (sort, wide) = match t.sort { _ if black => (5, 30), Sort::Fern => (1, 84), Sort::Reed => (2, 48), _ => (0, 34) };
-                let rank = (k as f32 / most as f32 * 255.) as u8;
-                let how = [(h >> 4) as u8, (h >> 13) as u8, rank, wide];
-                self.blades.push(Blade { at: [x, y, g, high], look: [(h >> 21) as u8, (h >> 11) as u8, (t.damp * 255.) as u8, sort], how });
-                if black { continue; }
-                // Flowers of a kind stand together.
-                if t.sort == Sort::Flowers && k % 4 == 1 { let c = PETALS[(hash(tx.div_euclid(3), ty.div_euclid(3), 77) as usize + (h >> 28) as usize / 13) % PETALS.len()]; self.blades.push(Blade { at: [x, y, g, high * 1.04], look: [c[0], c[1], c[2], 3], how: [how[0], how[1], rank, 74] }); }
-                if t.sort == Sort::Reed && k % 3 == 1 { self.blades.push(Blade { at: [x, y, g, high * 0.97], look: [104, 70, 40, 4], how: [how[0], how[1], rank, 60] }); }
-            }
+            let t = &w.green.tufts[(ty * f.w + tx) as usize];
+            // Nothing ever comes up where nothing does now, nor is any drawn that far off.
+            if t.sort == Sort::Bare || thick(away(eye, tx, ty)) <= 0. { continue; }
+            let (blooms, at) = (blooms(w, t, tx, ty), self.blades.len());
+            tile(w, level, eye, (tx, ty), blooms, &mut self.blades);
+            self.laid.push(Laid { tile: (tx, ty), from: From::of(t, blooms), at: at..self.blades.len() });
         } }
+        self.anew.clear();
+        self.anew.push(0..self.blades.len());
+    }
+    /// Lays the tiles anew that are not what they were. False if one of them has more blades now than there is room for.
+    fn mend(&mut self, w: &World, level: &Level) -> bool {
+        let mut some = vec![];
+        for l in &mut self.laid {
+            let (tx, ty) = l.tile;
+            let t = &w.green.tufts[(ty * w.floor.w + tx) as usize];
+            let from = From::of(t, blooms(w, t, tx, ty));
+            if from == l.from { continue; }
+            some.clear();
+            tile(w, level, self.eye, l.tile, from.blooms, &mut some);
+            if some.len() > l.at.len() { return false; }
+            some.resize(l.at.len(), Blade::zeroed());
+            l.from = from;
+            if some.is_empty() { continue; }
+            self.blades[l.at.clone()].copy_from_slice(&some);
+            // What lies close together goes up as one: it is the asking that is dear, not the bytes.
+            match self.anew.last_mut() { Some(a) if l.at.start - a.end < NEAR => a.end = l.at.end, _ => self.anew.push(l.at.clone()) }
+        }
         true
+    }
+}
+/// As near as the eye may come to a tile before the next time.
+fn away(eye: [f32; 2], tx: i32, ty: i32) -> f32 { ((tx as f32 + 0.5 - eye[0]).hypot(ty as f32 + 0.5 - eye[1]) - 0.7 - MOVED).max(0.) }
+fn blooms(w: &World, t: &Tuft, tx: i32, ty: i32) -> bool { t.sort == Sort::Flowers && w.green_fresh(tx as f32 + 0.5, ty as f32 + 0.5) > 0.5 }
+/// The blades of one tile.
+fn tile(w: &World, level: &Level, eye: [f32; 2], (tx, ty): (i32, i32), blooms: bool, blades: &mut Vec<Blade>) {
+    let f = &w.floor;
+    let t = w.green.tufts[(ty * f.w + tx) as usize];
+    if t.sort == Sort::Bare || t.high < 0.03 && t.burnt <= 0. { return; }
+    let away = away(eye, tx, ty);
+    let rich = f.rich(tx, ty);
+    let most = match t.sort { Sort::Fern => 16, Sort::Reed => 24, _ => MANY };
+    let n = (most as f32 * thick(away)).ceil() as usize;
+    let drift = f.drift(tx, ty).filter(|_| blooms && t.sort == Sort::Flowers && t.high > 0.15);
+    for k in 0..n {
+        let h = hash(tx, ty, k as u32);
+        let part = |s: u32| (h >> s & 255) as f32 / 255.;
+        let (x, y) = (tx as f32 + part(0), ty as f32 + part(8));
+        let g = level.ground_at(x, y);
+        // Trodden ground shows between what is left.
+        if part(16) < t.worn * 0.8 { continue; }
+        let black = t.burnt > 0.35 && t.high < 0.15;
+        if black && k % 3 > 0 { continue; }
+        let high = if black { 0.07 + 0.06 * part(16) } else { t.high * match t.sort { Sort::Reed => 1.35, Sort::Fern => 0.75, _ => 0.72 } * (0.6 + 0.5 * part(16)) + 0.03 };
+        let (sort, wide) = match t.sort { _ if black => (5, 30), Sort::Fern => (1, 84), Sort::Reed => (2, 48), _ => (0, 34) };
+        let rank = (k as f32 / most as f32 * 255.) as u8;
+        let how = [(h >> 4) as u8, (h >> 13) as u8, rank, wide];
+        let dry = if rich * 255. > (h >> 13 & 255) as f32 { 0 } else { ((h >> 11) as u8).max(1) };
+        blades.push(Blade { at: [x, y, g, high], look: [(h >> 21) as u8, dry, (t.damp * 255.) as u8, sort], how });
+        if black { continue; }
+        // Flowers of a kind stand together.
+        if t.sort == Sort::Flowers && drift.is_none() && k % 4 == 1 && blooms { let c = PETALS[(hash(tx.div_euclid(3), ty.div_euclid(3), 77) as usize + (h >> 28) as usize / 13) % PETALS.len()]; blades.push(Blade { at: [x, y, g, high * 1.04], look: [c[0], c[1], c[2], 3], how: [how[0], how[1], rank, 74] }); }
+        if t.sort == Sort::Reed && k % 3 == 1 { blades.push(Blade { at: [x, y, g, high * 0.97], look: [104, 70, 40, 4], how: [how[0], how[1], rank, 60] }); }
+    }
+    // A drift is flowers first and grass after, and its colour carries as far as grass is drawn at all.
+    let Some((kind, much)) = drift else { return };
+    let (c, wide) = DRIFTS[kind as usize % DRIFTS.len()];
+    for k in 0..(HEADS as f32 * much).ceil() as u32 {
+        let rank = k as f32 / HEADS as f32 * LASTS;
+        if rank > thick(away) + 0.02 { break; }
+        let h = hash(tx, ty, 500 + k);
+        let part = |s: u32| (h >> s & 255) as f32 / 255.;
+        if part(16) < t.worn * 0.8 { continue; }
+        let (x, y) = (tx as f32 + part(0), ty as f32 + part(8));
+        let (g, high) = (level.ground_at(x, y), t.high * 0.72 * (0.75 + 0.4 * part(20)) + 0.05);
+        let how = [(h >> 4) as u8, (h >> 13) as u8, (rank * 255.) as u8, wide];
+        if away < 9. { blades.push(Blade { at: [x, y, g, high], look: [110, 40, (t.damp * 255.) as u8, 0], how: [how[0], how[1], how[2], 24] }); }
+        // No two of a kind are quite the same colour.
+        let c = c.map(|v: u8| (v as f32 * (0.66 + 0.34 * part(12))) as u8);
+        blades.push(Blade { at: [x, y, g, high * 1.03], look: [c[0], c[1], c[2], 3], how });
     }
 }
 
 /// Wind, what falls and what is wet, as `common.wgsl` has them.
 pub fn weather(w: Option<&World>, lens: Lens, calm: bool, flashes: bool) -> [[f32; 4]; 4] {
-    let Some(s) = w.map(|w| &w.sky).filter(|s| s.on && lens == Lens::Off) else { return [[0.; 4]; 4] };
+    let Some(s) = w.map(|w| &w.sky).filter(|s| s.on && lens == Lens::Off) else { return [[0.; 4], [0.; 4], [0.; 4], [0., 0., 0., 1.]] };
     let wind = if calm { s.wind.min(0.8) } else { s.wind };
     let me = w.map_or((0., 0.), |w| (w.player.x, w.player.y));
     let far = |h: &(f32, f32, f32)| (h.0 - me.0).hypot(h.1 - me.1) - h.2;
-    let warm = s.hearths.iter().min_by(|a, b| far(a).total_cmp(&far(b))).map_or([0.; 4], |h| [h.0, h.1, h.2, 1.]);
+    let warm = s.hearths.iter().min_by(|a, b| far(a).total_cmp(&far(b))).map_or([0.; 4], |h| [h.0, h.1, h.2, 0.]);
+    let warm = [warm[0], warm[1], warm[2], w.map_or(1., |w| w.green.fresh)];
     [[s.blows.0 * wind, s.blows.1 * wind, wind, if calm { 0. } else { s.drift }], [s.rain, s.snow, s.mist, s.lying], [s.soaked, if flashes { s.flash } else { 0. }, s.rime(), s.light()], warm]
 }
 
@@ -97,9 +180,51 @@ mod tests {
         assert!((4_000..60_000).contains(&g.blades.len()));
         assert!(!g.frame(Some(&w), &l, eye, 0.1) && !g.frame(Some(&w), &l, [23., 32.5, 1.5], 1.));
         w.green.rev += 1;
+        let (k, t) = (32 * w.floor.w as usize + 20.., |t: &&mut Tuft| t.sort != Sort::Bare);
+        w.green.tufts[k].iter_mut().find(t).expect("grass by the eye").high = 0.;
         assert!(g.frame(Some(&w), &l, eye, 0.3));
         let below = World::new(3, gem_core::data::Delver::ALL[0]);
         assert!(g.frame(Some(&below), &l, eye, 0.1) && g.blades.is_empty());
+    }
+    /// All of them as they would be laid now, tile by tile, without the blank ones.
+    fn afresh(w: &World, l: &Level, eye: [f32; 3]) -> Vec<Blade> { let mut g = Grass::default(); g.frame(Some(w), l, eye, 1.); g.blades }
+    fn real(b: &[Blade]) -> Vec<Blade> { b.iter().filter(|b| **b != Blade::zeroed()).copied().collect() }
+    #[test]
+    fn a_tile_is_laid_anew_by_itself_and_one_out_of_reach_not_at_all() {
+        let mut w = World::lab_land(7);
+        (w.floor.things, w.floor.made) = Default::default();
+        let mut l = Level::default();
+        l.build(&w.floor);
+        let mut eye = [w.player.x, w.player.y, 1.5];
+        let mut g = Grass::default();
+        assert!(g.frame(Some(&w), &l, eye, 1.));
+        let far = |i: usize| ((i as i32 % w.floor.w) as f32 + 0.5 - eye[0]).hypot((i as i32 / w.floor.w) as f32 + 0.5 - eye[1]);
+        let grows = |i: &usize| w.green.tufts[*i].sort == Sort::Grass && w.green.tufts[*i].high > 0.2;
+        let near = (0..w.green.tufts.len()).filter(grows).find(|i| far(*i) < 12.).unwrap();
+        let off = (0..w.green.tufts.len()).filter(grows).find(|i| (36. ..40.).contains(&far(*i))).unwrap();
+        // Out of reach it grows, burns and is mown for nobody.
+        for high in [0.9, 0., 0.5] { w.green.tufts[off].high = high; w.green.rev += 1; assert!(!g.frame(Some(&w), &l, eye, 1.)); }
+        // Within it each of them is seen, for no more than its own blades.
+        let was = w.green.tufts[near];
+        for (what, t) in [("grown", Tuft { high: was.high + 0.07, ..was }), ("mown", Tuft { high: 0.05, ..was }), ("trodden", Tuft { worn: 0.5, high: was.high * 0.5, ..was }), ("burnt", Tuft { high: 0., burnt: 1., ..was })] {
+            w.green.tufts[near] = t;
+            w.green.rev += 1;
+            assert!(g.frame(Some(&w), &l, eye, 1.), "{what}");
+            assert!(g.anew.iter().map(|a| a.len()).sum::<usize>() < 100, "{what}: {:?}", g.anew);
+            assert!(real(&g.blades) == afresh(&w, &l, eye), "{what}");
+        }
+        // Where there is no room for all of a tile's blades, all of it is laid anew.
+        w.green.tufts[near] = was;
+        w.green.rev += 1;
+        assert!(g.frame(Some(&w), &l, eye, 1.) && real(&g.blades) == afresh(&w, &l, eye));
+        // What has changed unseen is right when it comes within reach.
+        let to = [(off as i32 % w.floor.w) as f32 + 0.5, (off as i32 / w.floor.w) as f32 + 0.5];
+        let from = eye;
+        for k in 1..=40 { let k = k as f32 / 40. * 0.7; eye = [from[0] + (to[0] - from[0]) * k, from[1] + (to[1] - from[1]) * k, 1.5]; g.frame(Some(&w), &l, eye, 0.05); }
+        let there = |b: &&Blade| b.at[0].floor() == to[0].floor() && b.at[1].floor() == to[1].floor();
+        let (has, ought) = (real(&g.blades), afresh(&w, &l, eye));
+        let has: Vec<_> = has.iter().filter(there).collect();
+        assert!(!has.is_empty() && has.iter().zip(ought.iter().filter(there)).all(|(a, b)| *a == b));
     }
     /// The shader draws fewer the further off; there must always be as many here as it asks for.
     #[test]

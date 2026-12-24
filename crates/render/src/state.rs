@@ -28,8 +28,10 @@ pub fn texel(p: &Plan, b: &Body, i: usize) -> [u32; 2] {
     // The hands are made of finer grains: what is on them is as many of those across.
     let fine = gem_matter::GRAIN / p.grain;
     let (c, gloss) = shown(k.stuff, k.rgb, &State { raw: open(p, &b.skin, i), ..b.state(i) }, V(slot.at.0 * fine, slot.at.1 * fine, slot.at.2 * fine), i);
+    // What the blueprint has shine there does so while it is still that; else only what it is counts.
+    let glow = if k.stuff == slot.stuff { k.glow } else { 0 }.max(k.stuff.row().glow);
     let warm = slot.zone == Zone::Held && k.stuff.looks().snaps;
-    [head | c[0] as u32 | (c[1] as u32) << 8 | (c[2] as u32) << 16, gloss as u32 | (k.glow as u32) << 4 | (warm as u32) << 12]
+    [head | c[0] as u32 | (c[1] as u32) << 8 | (c[2] as u32) << 16, gloss as u32 | (glow as u32) << 4 | (warm as u32) << 12]
 }
 
 #[cfg(test)]
@@ -65,6 +67,19 @@ mod tests {
         let raw: Vec<usize> = (0..p.slots.len()).filter(|i| b.skin[*i].held && rgb(texel(p, b, *i)) != own(*i)).collect();
         assert!(!raw.is_empty() && raw.len() < p.slots.len() / 20, "{}", raw.len());
         assert!(raw.iter().all(|i| p.near[*i].iter().any(|j| *j != NONE && !b.skin[*j as usize].held)));
+    }
+    #[test]
+    fn what_fills_the_place_of_an_ember_does_not_shine() {
+        let p = plan(gem_matter::Figure::Brazier);
+        let i = p.slots.iter().position(|s| s.glow > 100 && s.stuff.row().glow == 0).unwrap();
+        let mut b = Body::default();
+        b.skin = p.slots.iter().map(|s| Skin { rgb: s.rgb, stuff: s.stuff, held: true, heat: 0, glow: s.glow, frail: 0, worth: 0. }).collect();
+        let shines = |b: &Body| texel(p, b, i)[1] >> 4 & 255;
+        assert_eq!(shines(&b), p.slots[i].glow as u32);
+        b.skin[i].stuff = if p.slots[i].stuff == gem_matter::Stuff::Stone { gem_matter::Stuff::Wood } else { gem_matter::Stuff::Stone };
+        assert_eq!(shines(&b), 0);
+        b.skin[i].stuff = gem_matter::Stuff::Ether;
+        assert_eq!(shines(&b), gem_matter::Stuff::Ether.row().glow as u32);
     }
     /// What breaks off a crate or a statue is as fresh where it broke as what it broke off, and so is what was within.
     #[test]

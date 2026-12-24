@@ -16,6 +16,7 @@ pub struct Cell { /// Which cell: `y * width + x`, in cells.
     pub deep: f32, /// Degrees. It is only followed for what freezes or melts.
     pub warm: f32, /// What it lies on, if that runs too, and how deep that is. See `flow`.
     pub under: Option<(Stuff, f32)> }
+crate::pack::pack!(Cell { at, stuff, deep, warm, under });
 
 #[derive(Clone, Default)]
 pub struct Pools { /// Cells across and down.
@@ -24,6 +25,8 @@ pub struct Pools { /// Cells across and down.
     /// One more than the place in `cells`; 0 where it is dry.
     of: Vec<u16>, pub(crate) next: usize, /// Which way it runs, and what of it is on its way.
     pub(crate) run: crate::flow::Run }
+// `rev` is for whoever draws them, and begins again; `of` says the same as `cells`, and `lie_again` writes it.
+crate::pack::pack!(Pools { w, h, cells, next, run } anew { rev: 0, of: vec![] });
 impl Pools {
     pub(crate) fn dry(f: &Floor, rev: u32) -> Pools { let (w, h) = (f.w * CELLS, f.h * CELLS); Pools { w, h, cells: vec![], rev: rev + 1, of: vec![0; (w * h) as usize], next: 0, run: Default::default() } }
     pub(crate) fn cell(&self, x: f32, y: f32) -> u32 { let c = |v: f32, n: i32| ((v * CELLS as f32) as i32).clamp(0, n - 1); (c(y, self.h) * self.w + c(x, self.w)) as u32 }
@@ -36,7 +39,7 @@ impl Pools {
     pub(crate) fn bare_at(&self, x: f32, y: f32, is: impl Fn(Stuff) -> bool) -> f32 { if self.cells.is_empty() { return 0.; } self.place(self.cell(x, y)).and_then(|i| self.cells[i].bare(&is)).map_or(0., |b| b.1) }
     /// How much of what `is` says lies on a tile: 1 is one cell, full.
     pub fn on(&self, tx: i32, ty: i32, is: impl Fn(Stuff) -> bool) -> f32 { self.tile(tx, ty).filter_map(|c| self.place(c)).filter_map(|i| self.cells[i].bare(&is)).map(|b| b.1).sum() }
-    fn tile(&self, tx: i32, ty: i32) -> impl Iterator<Item = u32> + use<> { let (w, h) = (self.w, self.h); (0..CELLS * CELLS).map(move |k| (tx * CELLS + k % CELLS, ty * CELLS + k / CELLS)).filter(move |c| c.0 >= 0 && c.1 >= 0 && c.0 < w && c.1 < h).map(move |c| (c.1 * w + c.0) as u32) }
+    pub(crate) fn tile(&self, tx: i32, ty: i32) -> impl Iterator<Item = u32> + use<> { let (w, h) = (self.w, self.h); (0..CELLS * CELLS).map(move |k| (tx * CELLS + k % CELLS, ty * CELLS + k / CELLS)).filter(move |c| c.0 >= 0 && c.1 >= 0 && c.0 < w && c.1 < h).map(move |c| (c.1 * w + c.0) as u32) }
     pub(crate) fn put(&mut self, at: u32, stuff: Stuff, deep: f32) -> bool {
         let warm = stuff.row().warmth.comes;
         if let Some(i) = self.place(at) { let c = &mut self.cells[i]; *c = Cell { at, stuff, deep, warm: if c.stuff == stuff { c.warm } else { warm }, under: c.under }; }
@@ -111,6 +114,13 @@ impl Pools {
         }
         n - left
     }
+    /// Where every cell is, out of the cells. None when two are in one place, or one is nowhere.
+    pub(crate) fn lie_again(&mut self, f: &Floor) -> Option<()> {
+        if (self.w, self.h) != (f.w * CELLS, f.h * CELLS) || self.cells.len() > POOLS_MAX { return None; }
+        self.of = vec![0; (self.w * self.h) as usize];
+        for (i, c) in self.cells.iter().enumerate() { let to = self.of.get_mut(c.at as usize).filter(|n| **n == 0)?; *to = i as u16 + 1; }
+        self.run.again(self.of.len(), f)
+    }
     /// Whether its own books agree with each other.
     pub(crate) fn audit(&self) -> Result<(), String> {
         for (i, c) in self.cells.iter().enumerate() {
@@ -133,11 +143,11 @@ pub fn whim(at: u32) -> f32 { (at.wrapping_mul(0x9e37_79b1) >> 16) as f32 / 6553
 
 impl World {
     /// Lets `much` (1: one cell, full) of a stuff go at a point. It fills what is nearest and goes on from there. What finds no
-    /// room anywhere is not there; the books say how much that was.
+    /// room anywhere is not there; the books say how much that was, and what standing water took.
     pub(crate) fn pour(&mut self, stuff: Stuff, x: f32, y: f32, much: f32) {
         let left = self.flow_lay(stuff, x, y, much, f32::MAX);
         self.pools.run.came(stuff, much);
-        self.pools.run.went(stuff, left, Why::Lost);
+        self.pools.run.went(stuff, left, if self.floor.tile(x, y) == Tile::Water { Why::Sunk } else { Why::Lost });
     }
     /// Something hot and something wet were in one place. What is left is a few hard crumbs, and steam.
     pub(crate) fn set_hard(&mut self, at: u32, into: Stuff) {
@@ -169,12 +179,19 @@ impl World {
             self.pools.wake(c.at);
             if sears(c.stuff) { let (x, y) = self.pools.spot(c.at); self.ignite_by(x, y, 0., crate::blame::Spark::Slag); }
         }
-        // Water puts out what burns beside it.
+        // Water puts out what burns beside it, and what lies in heaps what it lies on.
         for i in 0..self.fires.len() {
             let f = self.fires[i];
+            if f.fuel > 0. && self.pools.on(f.x, f.y, smothers) >= SMOTHERS {
+                self.came_to_fire(Meet::Smother, f.x, f.y);
+                (self.fires[i].fuel, self.fires[i].heat) = (0., 0.);
+                self.sim.doused.push((f.x, f.y));
+                continue;
+            }
             if f.fuel <= 0. || self.pools.on(f.x, f.y, douses) < QUENCHES { continue; }
             self.came_to_fire(Meet::Quench, f.x, f.y);
-            self.pools.drain(f.x, f.y, QUENCHES, douses);
+            let went = self.pools.drain(f.x, f.y, QUENCHES, douses);
+            self.gas_steam(f.x as f32 + 0.5, f.y as f32 + 0.5, went);
             (self.fires[i].fuel, self.fires[i].heat) = (0., 0.);
             self.sim.doused.push((f.x, f.y));
             self.steam(f.x as f32 + 0.5, f.y as f32 + 0.5);
@@ -201,7 +218,7 @@ impl World {
         // A skin over standing water is that water again.
         let (x, y) = self.pools.spot(self.pools.cells[i].at);
         self.codex_saw(was, if ice { crate::codex::Trait::Freezes } else { crate::codex::Trait::Melts }, x, y);
-        if !ice && self.floor.tile(x, y) == Tile::Water { let c = self.pools.take(i); self.pools.run.went(c.stuff, c.deep, Why::Sunk); }
+        if !ice && self.watery(x, y) { let c = self.pools.take(i); self.pools.run.went(c.stuff, c.deep, Why::Sunk); }
         ice
     }
     pub(crate) fn chill(&mut self, x: f32, y: f32, to: f32, k: f32) -> bool { self.pools.place(self.pools.cell(x, y)).is_some_and(|i| self.turns(i, to, k)) }
@@ -210,7 +227,7 @@ impl World {
     pub(crate) fn charged(&self, x: f32, y: f32) -> Option<(u32, std::collections::BTreeSet<u32>)> {
         if self.pools.w == 0 { return None; }
         let (w, h) = (self.pools.w, self.pools.h);
-        let wet = |c: u32| match self.pools.place(c) { Some(i) => self.pools.cells[i].carries(), None => { let p = self.pools.spot(c); self.floor.tile(p.0, p.1) == Tile::Water } };
+        let wet = |c: u32| match self.pools.place(c) { Some(i) => self.pools.cells[i].carries(), None => { let p = self.pools.spot(c); self.watery(p.0, p.1) } };
         let from = self.pools.cell(x, y);
         // It does not have to come down on the very cell.
         let near = (-1..=1).flat_map(|b| (-1..=1).map(move |a| (a, b))).map(|(a, b)| ((from as i32 % w + a).clamp(0, w - 1) + (from as i32 / w + b).clamp(0, h - 1) * w) as u32).find(|c| wet(*c));
@@ -237,15 +254,18 @@ impl World {
         let stands = |x: f32, y: f32| lit.contains(&self.pools.cell(x, y));
         let hit: Vec<u32> = self.mobs.iter().filter(|m| m.h < 0.4 && !m.gone && m.fightable() && stands(m.x, m.y)).map(|m| m.id).collect();
         // What nobody aimed gives no warning, and leaves the player out.
-        let me = !self.sim.wild && stands(self.player.x, self.player.y);
+        let jumps = || { let (r, k) = (crate::tuning::limbs::JUMPS, CELLS as f32); let n = (r * k) as i32; (-n..=n).any(|b| (-n..=n).any(|a| { let (a, b) = (a as f32 / k, b as f32 / k); a.hypot(b) <= r && stands(self.player.x + a, self.player.y + b) })) };
+        let me = !self.sim.wild && (stands(self.player.x, self.player.y) || self.draws_charge() && jumps());
         let mut mobs = std::mem::take(&mut self.mobs);
         for m in mobs.iter_mut().filter(|m| hit.contains(&m.id)) {
-            let iron = m.armour() > 0.2 || m.kind == MobKind::Warden || m.wired();
+            if self.prism_feeds(m, 0.) { continue; }
+            let iron = m.armour() > 0.2 || m.kind == MobKind::Warden || m.wired() || !m.disarmed() && m.hand_leads();
             self.wound(m, if iron { ARC_IRON } else { ARC_HURTS }, (m.y - ay).atan2(m.x - ax), 0.1, crate::ether::Cut::None);
             self.being_shorts(m);
         }
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
+        self.sim.live = (self.time + crate::tuning::snaps::LIVE, lit.clone());
         if me { self.sear("your own shot, through the wet", ax, ay); }
     }
     /// How long what lies on a tile would burn, in seconds.
@@ -256,6 +276,8 @@ impl World {
     /// Ankle deep in something that puts fires out.
     pub(crate) fn doused_at(&self, x: f32, y: f32) -> bool { self.wades(x, y) || self.pools.place(self.pools.cell(x, y)).and_then(|i| self.pools.cells[i].bare(&douses)).is_some_and(|b| b.1 > 0.15) }
 }
+/// Whether fire goes out under it.
+pub fn smothers(s: Stuff) -> bool { matches!(meet(s, Stuff::Ember), Some((Meet::Smother, true))) }
 /// Whether fire goes out in it.
 pub fn douses(s: Stuff) -> bool { matches!(meet(s, Stuff::Ember), Some((Meet::Quench, _))) }
 

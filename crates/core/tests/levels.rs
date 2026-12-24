@@ -41,7 +41,7 @@ fn off_the_gallery_is_a_fall_and_costs_what_it_should() {
     let (s, h) = blow_of_fall((2. * falls::FALLS * RISER).sqrt());
     assert!(s == 0. && h == 0., "a step costs nothing");
     let mut w = hall();
-    stand(&mut w, at(10.5, 1.5));
+    stand(&mut w, at(14.5, 1.5));
     let lives = w.player.lives;
     walk(&mut w, FRAC_PI_2, 0.45);
     assert!(w.player.vz < 0. && w.player.z > 0.5, "in the air: {} {}", w.player.z, w.player.vz);
@@ -69,21 +69,21 @@ fn an_edge_hides_who_is_under_it() {
     let w = hall();
     let f = &w.floor;
     let eye = |p: (f32, f32), up: f32| (p.0, p.1, f.ground_at(p.0, p.1) + up);
-    let (deep, under, open) = (at(1.5, 0.5), at(10.5, 3.5), at(10.5, 5.5));
-    assert!(!nav::sees(f, eye(at(10.5, 0.5), 1.2), eye(under, 1.2), false), "from the back of the gallery the foot of its wall is out of sight");
-    assert!(nav::sees(f, eye(at(10.5, 2.8), 1.2), eye(open, 1.2), false), "from its edge the floor is not");
-    assert!(nav::sees(f, eye(open, 1.2), eye(at(10.5, 2.8), 1.2), false), "and the other way round alike");
+    let (deep, under, open) = (at(1.5, 0.5), at(14.5, 3.5), at(14.5, 5.5));
+    assert!(!nav::sees(f, eye(at(14.5, 0.5), 1.2), eye(under, 1.2), false), "from the back of the gallery the foot of its wall is out of sight");
+    assert!(nav::sees(f, eye(at(14.5, 2.8), 1.2), eye(open, 1.2), false), "from its edge the floor is not");
+    assert!(nav::sees(f, eye(open, 1.2), eye(at(14.5, 2.8), 1.2), false), "and the other way round alike");
     assert!(nav::sees(f, eye(deep, 1.2), eye(at(1.5, 9.5), 1.2), false), "along the gallery it is as on any floor");
-    assert!(nav::flight(f, eye(at(10.5, 5.5), 1.2), -FRAC_PI_2, 0., 12.) < 2.6, "a level shot from below ends in the gallery's side");
-    assert!(nav::flight(f, eye(at(10.5, 5.5), 1.2), -FRAC_PI_2, 0.9, 12.) > 5., "one aimed up goes over it");
+    assert!(nav::flight(f, eye(at(14.5, 5.5), 1.2), -FRAC_PI_2, 0., 12.) < 2.6, "a level shot from below ends in the gallery's side");
+    assert!(nav::flight(f, eye(at(14.5, 5.5), 1.2), -FRAC_PI_2, 0.9, 12.) > 5., "one aimed up goes over it");
 }
 
 #[test]
 fn a_shot_down_from_the_gallery_finds_whom_it_is_aimed_at() {
     let shoot = |pitch: f32| {
         let mut w = hall();
-        stand(&mut w, at(10.5, 2.5));
-        let (x, y) = at(10.5, 5.);
+        stand(&mut w, at(14.5, 2.5));
+        let (x, y) = at(14.5, 5.);
         let id = w.lab_guard(x, y, false);
         w.player.weapon = gem_core::data::Weapon::Pistol;
         let hp = w.mobs.iter().find(|m| m.id == id).unwrap().hp;

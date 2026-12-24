@@ -11,6 +11,7 @@ use crate::wet::whim;
 /// Trees whose bird has been put up, by tile, and the step at which each begins again.
 #[derive(Clone, Debug, Default)]
 pub struct Songs { pub hushed: Vec<(u32, u32)> }
+crate::pack::pack!(Songs { hushed });
 
 /// From 0 at `a` to 1 at `b`.
 fn over(a: f32, b: f32, x: f32) -> f32 { ((x - a) / (b - a)).clamp(0., 1.) }
@@ -67,7 +68,7 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::data::MobKind;
+    use crate::map::MobKind;
     use crate::sky::Weather;
 
     fn morning() -> World { let mut w = World::lab_land(7); w.sky.fix(Some(Weather { hour: 6.5, warm: 12., wind: 1., ..Default::default() })); w }

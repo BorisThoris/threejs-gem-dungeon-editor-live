@@ -191,7 +191,7 @@ fn plates_are_heard() {
     let wakes = |on: bool| (3..14).filter(|d| {
         let mut w = World::lab(5);
         if on { w.player.gear = dressed().player.gear.clone(); }
-        w.floor.things.clear();
+        (w.floor.things, w.floor.made) = Default::default();
         w.mobs.clear();
         w.player.lamp_up = false;
         (w.player.x, w.player.y) = (2.6, 10.5);
@@ -313,7 +313,7 @@ fn it_says_whether_anothers_plates_patch_or_replace() {
         let mut w = World::lab(5);
         w.mobs.clear();
         w.lab_gear(0., true, false);
-        w.player.gear.plates.as_mut().unwrap().1.worn /= 2;
+        w.player.gear.plates.as_mut().unwrap().1.plated /= 2;
         if !w.lab_suit(f, 1., w.player.x, w.player.y - 0.7) { continue; }
         for _ in 0..90 { w.step(&Input { aim: Some(UP), ..Default::default() }); }
         let mine = w.player.gear.plates.as_ref().unwrap().0 == f;

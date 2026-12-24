@@ -4,6 +4,7 @@
 //!
 //! Which it is and how far down goes by the seed, with dice of its own. Paper in a coffer on that floor may say where.
 
+use crate::building::SIDES;
 use crate::map::*;
 use crate::rng::Rng;
 use crate::state::*;
@@ -33,6 +34,8 @@ pub struct Marvel { pub what: Wonder, pub room: usize, /// The middle of it; and
     pub seen: bool, /// How often it has been rung, and when last. For the roof: how long it has been looked at, and whether that was enough.
     pub rung: u32, pub since: f32, pub dark: f32, pub read: bool, /// When something loud last made it hum.
     pub hums: f32 }
+crate::pack::pack!(Marvel { what, room, at, lights, seen, rung, since, dark, read, hums });
+crate::pack::pack_all!(Wonder);
 
 impl World {
     /// Before secrets and coffers, which leave its room alone: there are few that would do. It was a plain one, and nothing in
@@ -67,6 +70,8 @@ impl World {
         for i in &own { with.flags[*i] |= SOLID; }
         own.iter().all(|i| whole[*i]) && with.reachable(false).iter().enumerate().all(|(k, r)| *r || !whole[k] || own.contains(&k))
     }
+    /// Whether there is a wall right beside it that is cracked through, and that somebody wants to get at and come out of.
+    fn by_a_crack(&self, p: &(f32, f32)) -> bool { SIDES.iter().any(|s| self.building.weak_at(p.0 as i32 + s.0, p.1 as i32 + s.1).is_some()) }
     /// The rooms next to one in which something may stand that has nothing to do with what they are for.
     fn wonder_beside(&self, r: usize) -> Vec<usize> {
         use RoomKind::*;
@@ -81,7 +86,7 @@ impl World {
         let bare = self.bare_floor(r);
         // Room to walk all round it.
         let round = |p: &(f32, f32)| (0..9).all(|k| bare.contains(&(p.0 + (k % 3 - 1) as f32, p.1 + (k / 3 - 1) as f32)));
-        let at = bare.iter().copied().filter(|p| far(p) < OFF_MID && round(p) && !self.mobs.iter().any(|m| (m.x - p.0).hypot(m.y - p.1) < 1.6)).min_by(|a, b| far(a).total_cmp(&far(b)))?;
+        let at = bare.iter().copied().filter(|p| far(p) < OFF_MID && round(p) && !self.by_a_crack(p) && !self.mobs.iter().any(|m| (m.x - p.0).hypot(m.y - p.1) < 1.6)).min_by(|a, b| far(a).total_cmp(&far(b)))?;
         if !self.spares(&[at]) { return None; }
         self.floor.add_thing(ThingKind::Wonder, at.0, at.1, r).n = 0;
         self.vaults(r);
@@ -94,7 +99,7 @@ impl World {
         let mid = self.mid_of(r);
         let c = (mid.0.floor() + 0.5, mid.1.floor() + 0.5);
         let bare = self.bare_floor(r);
-        let free = |p: &(f32, f32)| bare.contains(p) && !self.mobs.iter().any(|m| (m.x - p.0).hypot(m.y - p.1) < 1.2);
+        let free = |p: &(f32, f32)| bare.contains(p) && !self.by_a_crack(p) && !self.mobs.iter().any(|m| (m.x - p.0).hypot(m.y - p.1) < 1.2);
         let n = long / 2 - 2;
         // `o`: so far off the middle line, if that is where the floor is clear. The head at one end or the other, as many ribs as
         // there is room for behind it, and nothing on the floor between them: who comes in looks it in the face.
@@ -118,7 +123,7 @@ impl World {
         for o in self.wonder_beside(r) {
             stray.extend(self.bare_floor(o).into_iter().filter_map(|p| {
                 let (dx, dy) = (p.0 - mid.0, p.1 - mid.1);
-                if self.mobs.iter().any(|m| (m.x - p.0).hypot(m.y - p.1) < 1.2) { return None; }
+                if self.by_a_crack(&p) || self.mobs.iter().any(|m| (m.x - p.0).hypot(m.y - p.1) < 1.2) { return None; }
                 // Out of a wall on the giant's side of the room, and room to lean over.
                 let d = [(1., 0.), (-1., 0.), (0., 1.), (0., -1.)].into_iter().filter(|d| d.0 * dx + d.1 * dy > 0.)
                     .find(|d| !self.floor.tile(p.0 - d.0, p.1 - d.1).open() && self.floor.tile(p.0 + d.0, p.1 + d.1).open() && self.floor.tile(p.0 + d.0 * 2., p.1 + d.1 * 2.).open())?;

@@ -1,6 +1,6 @@
-//! Draws floors to look at: `cargo run --release -p gem_core --example floors -- <folder> <first seed> <how many> [depth]`.
-//! Two PNGs per floor: everything that is on it once it is opened, with a legend, lit where something burns; and (-h) how high the
-//! ceilings are, with a line at every step of the ground. What the drawing measures goes to the terminal, and `floors.txt` has a
+//! Draws floors to look at: `cargo run --release -p gem_core --example floors -- <folder> <first seed> <how many> [depth]`. At depth 0 it is the lab's cavern.
+//! Three PNGs per floor: everything that is on it once it is opened, with a legend, lit where something burns; (-h) how high the
+//! ceilings are, with a line at every step of the ground; and (-g) what the ground is like. What the drawing measures goes to the terminal, and `floors.txt` has a
 //! line for every floor, for a program to read. The rest is asked for behind that:
 //!
 //! - `--world STEPS`: the bot plays so many steps first (60 to a second), or as many as it stays on that floor.
@@ -44,9 +44,24 @@ fn heights(f: &Floor) -> Page {
     p
 }
 
+/// What the ground is like (`gem_core::nature`): blue where it is wet, red where it is hot, yellow for ore and green for ether, faint
+/// through the rock. Water has a light middle, a vein a bright one.
+fn ground(f: &Floor) -> Page {
+    let mut p = Page::new(f.w * S, f.h * S, [0; 3]);
+    for y in 0..f.h { for x in 0..f.w {
+        let (i, n) = ((y * f.w + x) as usize, f.nature.has(x as f32, y as f32));
+        let lit = if f.tiles[i].open() { 1. } else { 0.4 };
+        p.rect(x * S, y * S, S, S, std::array::from_fn(|k| ((40. + [[20., 90., 255.], [255., 50., 20.], [190., 170., 0.], [0., 210., 90.]].iter().zip(n).map(|(c, n)| c[k] * n * n).sum::<f32>()) * lit).min(255.) as u8));
+        if f.tiles[i] == Tile::Water { p.rect(x * S + 2, y * S + 2, 4, 4, [230, 240, 255]); }
+    } }
+    for t in f.things.iter().filter(|t| t.kind == ThingKind::Vein) { let (x, y) = ((t.x * S as f32) as i32, (t.y * S as f32) as i32); p.rect(x - 5, y - 5, 10, 10, [0; 3]); p.rect(x - 3, y - 3, 6, 6, [60, 255, 230]); }
+    p
+}
+
 /// A floor as it is when somebody first comes down to it.
 fn open(seed: u32, depth: u32) -> World {
     match depth {
+        0 => World::lab_on(Floor::cavern(seed)),
         1 => World::new(seed, Delver::ALL[0]),
         d if d > gem_core::tuning::FLOORS => World::lab_on(Floor::crown_chamber(seed)),
         // Below the first, a floor opened by itself is the lab's: the heat of a run stays at nothing there.
@@ -102,7 +117,7 @@ fn main() {
     if !(3..=4).contains(&a.len()) { stop("floors <folder> <first seed> <how many> [depth] [--world STEPS] [--find WORDS] [--sheet] [--most N] [--check]"); }
     let (dir, from, many) = (&a[0], number(a[1].clone()) as u32, number(a[2].clone()) as u32);
     let depths = a.get(3).map_or(vec![1, 2, 3], |d| vec![number(d.clone()) as u32]);
-    if depths.iter().any(|d| !(1..=gem_core::tuning::FLOORS + 1).contains(d)) { stop("there are floors 1 to 3, and 4 is the Crown Chamber"); }
+    if depths.iter().any(|d| !(0..=gem_core::tuning::FLOORS + 1).contains(d)) { stop("there are floors 1 to 3, 4 is the Crown Chamber, and 0 the lab's cavern"); }
     let known = names();
     let wants: Vec<Want> = find.iter().flat_map(|f| f.split(',')).map(|w| Want::read(w, &known)).collect();
     let one_by_one = !sheet && wants.is_empty() && !check;
@@ -121,9 +136,10 @@ fn main() {
             let f = &p.floor;
             p.page(BIG, &[]).save(&format!("{dir}/{seed}-{depth}.png"));
             heights(f).save(&format!("{dir}/{seed}-{depth}-h.png"));
+            ground(f).save(&format!("{dir}/{seed}-{depth}-g.png"));
             if p.rate.is_some() { let m = measure(f); say = format!("{seed}-{depth} {}x{} score {:.1} {m:?}\n", f.w, f.h, rate(f, &m)); }
             say += &format!("   a {:?}, its wings {:?}", f.plan.house, f.plan.wings.iter().skip(1).map(|w| w.purpose).collect::<Vec<_>>());
-            for r in &f.rooms { let s = f.site(r.id); say += &format!("\n   {:>2} {:<26} {:?} {:?} {:?} wing {} {:?} {}x{}, to {:?}", r.id, r.name, r.kind, s.shape, s.purpose, s.wing, r.biome, r.w, r.h, r.links); }
+            for r in &f.rooms { let s = f.site(r.id); say += &format!("\n   {:>2} {:<26} {:?} {:?} {:?} wing {} {:?} {} at {},{} {}x{}, to {:?}", r.id, r.name, r.kind, s.shape, s.purpose, s.wing, r.biome, f.room_bent(r.id).map_or("-", |b| b.name()), r.x + r.w / 2, r.y + r.h / 2, r.w, r.h, r.links); }
         }
         Some((k, p.line(&found), p.strangers(), say, (sheet && k < most || !wants.is_empty()).then_some(p)))
     };

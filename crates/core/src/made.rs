@@ -29,11 +29,13 @@ pub enum Made { /// Sleepers lying in black water, and a dry way round them.
     Draft,
     Washhouse,
 }
+crate::pack::pack_enum!(Made { Cistern, Oilstore, Smithy, Nest, Kitchen, Overgrown, Rot, Still, Sump, Reliquary, Sluice, Slagvault, Draft, Washhouse });
 impl Made {
-    pub const ALL: [Made; 11] = [Made::Cistern, Made::Oilstore, Made::Smithy, Made::Nest, Made::Kitchen, Made::Overgrown, Made::Rot,
+    pub const ALL: [Made; 12] = [Made::Cistern, Made::Oilstore, Made::Smithy, Made::Nest, Made::Kitchen, Made::Overgrown, Made::Rot,
         Made::Sluice, Made::Slagvault,
         Made::Still,
-        // `Sump` and `Reliquary` are not built yet: whoever builds one puts it here, and in `Place::ALL`.
+        Made::Sump,
+        // `Reliquary` is not built yet: whoever builds it puts it here, and in `Place::ALL`.
         Made::Washhouse,
     ];
     pub fn name(self) -> &'static str { match self { Made::Cistern => "cistern", Made::Oilstore => "oilstore", Made::Smithy => "smithy", Made::Nest => "nest", Made::Kitchen => "kitchen", Made::Overgrown => "overgrown", Made::Rot => "rot",
@@ -75,6 +77,10 @@ impl Made {
     }
     /// Some need more of a room than others, and are asked for sooner.
     pub(crate) fn rare(self) -> f32 { match self { Made::Smithy => 0.6, Made::Cistern => 0.3, m => crate::plans::of(m).map_or(0., |p| p.rare) } }
+    /// Whether the floor goes down round the first thing that lies in it, wherever that is, and is level everywhere else.
+    pub fn hollows(self) -> bool { matches!(self, Made::Sump) }
+    /// How many steps down that is, so far from there.
+    pub fn hollow(self, dx: i32, dy: i32) -> i32 { if self.hollows() { (4 - dx.abs().max(dy.abs())).clamp(0, 2) } else { 0 } }
     /// Its floor goes down in the middle, for what is let into it.
     pub fn sinks(self) -> bool { matches!(self, Made::Sluice | Made::Slagvault) }
 }
@@ -84,9 +90,11 @@ impl Made {
 pub struct Lie { pub stuff: Stuff, pub x: f32, pub y: f32, /// In full cells.
     pub much: f32, /// The thing it runs out of, which keeps it so.
     pub from: Option<usize> }
+crate::pack::pack!(Lie { stuff, x, y, much, from });
 #[derive(Clone, Debug)]
 pub struct Making { pub what: Made, pub room: usize, pub lies: Vec<Lie>, /// Which of the floor's spawns wears its armour.
     pub smith: Option<usize> }
+crate::pack::pack!(Making { what, room, lies, smith });
 
 impl Floor {
     pub fn made_of(&self, room: usize) -> Option<Made> { self.made.iter().find(|m| m.room == room).map(|m| m.what) }
@@ -95,8 +103,10 @@ impl Floor {
 impl World {
     /// Before anybody has set foot on the floor.
     pub(crate) fn lay_out(&mut self) {
+        if self.floor.is_land() { for (s, x, y, much) in crate::land::HEAPS { self.pour(s, x, y, much); } self.mounds_lie(); }
+        else { self.earth_came(); }
         for m in self.floor.made.clone() {
-            for l in &m.lies { self.pour(l.stuff, l.x, l.y, l.much); }
+            for l in &m.lies { if crate::smoke::only_air(l.stuff) { self.gas_pour(l.stuff, l.x, l.y, l.much, crate::tuning::gas::SUMP_EACH); } else { self.pour(l.stuff, l.x, l.y, l.much); } }
             if let Some(m) = m.smith.and_then(|i| self.mobs.get_mut(i)) { m.clad = true; }
         }
     }

@@ -6,7 +6,6 @@
 use crate::answers::{Lacks, alone};
 use crate::blame::Spark;
 use crate::ether::{Body, Cut, Grain, burnable, figure, parts};
-use crate::map::*;
 use crate::nav::clear;
 use crate::sim::angle_gap;
 use crate::state::*;
@@ -57,9 +56,9 @@ impl Player {
 
 impl World {
     /// Standing in water, and not on the ice over it.
-    pub fn wades(&self, x: f32, y: f32) -> bool { self.floor.tile(x, y) == Tile::Water && self.pools.at(x, y).is_none() }
+    pub fn wades(&self, x: f32, y: f32) -> bool { self.watery(x, y) && self.pools.at(x, y).is_none() }
     pub(crate) fn fierce(&self, x: f32, y: f32) -> Option<Fierce> {
-        if self.hot(x, y) { Some(Fierce { up: FLAMES, fades: 0. }) } else if self.pools.at(x, y).is_some_and(|(s, _)| sears(s)) { Some(Fierce { up: STEEPS, fades: 0. }) } else { None }
+        if self.hot(x, y) || self.gathered_sears(x, y) { Some(Fierce { up: FLAMES, fades: 0. }) } else if self.pools.at(x, y).is_some_and(|(s, _)| sears(s)) { Some(Fierce { up: STEEPS, fades: 0. }) } else { None }
     }
 
     pub(crate) fn heat_step(&mut self) {
@@ -90,7 +89,7 @@ impl World {
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
         let mut lost = std::mem::take(&mut self.lost);
-        for l in lost.iter_mut().filter(|l| beat.wrapping_add(l.id * 7) % EVERY == 0) {
+        for l in lost.iter_mut().filter(|l| l.goods().is_none() && beat.wrapping_add(l.id * 7) % EVERY == 0) {
             let (x, y) = (l.at.0, l.at.1);
             let by = if l.rests { self.fierce(x, y) } else { None };
             if by.is_none() && l.body.warm == 0 || l.rests && self.doused_at(x, y) && self.quench(&mut l.body, x, y, 0.1) { continue; }
@@ -140,7 +139,7 @@ impl World {
             }
         }
         b.warm = warm;
-        out.roasts /= b.clad.max(1) as f32;
+        out.roasts /= b.plates.max(1) as f32;
         out
     }
 
@@ -159,7 +158,8 @@ impl World {
             if sharp { what = Some(s.stuff); }
         }
         let Some(what) = what else { return false };
-        self.pools.drain(x as i32, y as i32, n as f32 / 1000. * STEAMS, crate::wet::douses);
+        let went = self.pools.drain(x as i32, y as i32, n as f32 / 1000. * STEAMS, crate::wet::douses);
+        self.gas_steam(x, y, went);
         self.came(what, Stuff::Water, x, y);
         self.hiss(x, y, h);
         true
@@ -172,7 +172,7 @@ impl World {
     }
 
     /// Something as good as fire touches the floor here: whatever lies there does what it does with fire.
-    fn touch_off(&mut self, x: f32, y: f32, by: Spark) {
+    pub(crate) fn touch_off(&mut self, x: f32, y: f32, by: Spark) {
         match self.pools.at(x, y).and_then(|(s, _)| meet(s, Stuff::Ember)) {
             Some((Meet::Light, true)) => { self.ignite_by(x, y, 0., by); }
             Some((Meet::Melt, true)) => { self.pools.warm(x, y, TOUCH_WARMS); self.came(Stuff::Ice, Stuff::Ember, x, y); }
@@ -192,6 +192,9 @@ impl World {
         let (x, y) = (self.player.x, self.player.y);
         if self.player.blade_lit_until <= self.time { self.emit(Ev::BladeLit, x, y, 0.); }
         self.player.blade_lit_until = self.time + crate::tuning::ether::BLADE_BURNS * self.burns_on();
+        // Hot again, it is as tough as it was.
+        let w = self.player.weapon;
+        self.player.gear.blades[w as usize].brittle = false;
     }
     /// Whether the blade lights what it cuts.
     pub(crate) fn blade_sears(&self) -> bool { self.player.blade_heat(self.time) >= BLADE_SEARS }
@@ -208,7 +211,7 @@ impl World {
         else if !hot && self.poison_at(tx, ty, false) > 0. { self.dip(tx, ty); }
         else if self.doused_at(tx, ty) {
             let rinsed = self.rinse(tx, ty);
-            if hot { self.player.blade_lit_until = 0.; self.hiss(tx, ty, 0.1); }
+            if hot { self.player.blade_lit_until = 0.; self.hiss(tx, ty, 0.1); self.blade_quenched(); }
             else if !rinsed { let (s, k) = (self.blade_is(), self.player.blade_heat(self.time)); self.tries(s, Stuff::Water, Lacks::Heat(k / BLADE_SEARS), tx, ty); }
         }
         else if hot { self.touch_off(tx, ty, Spark::You); if let Some((s, _)) = self.pools.at(tx, ty).filter(|p| alone(Stuff::Ember, p.0)) { self.tries(Stuff::Ember, s, Lacks::Much, tx, ty); } }
@@ -241,6 +244,8 @@ impl World {
             froze += self.chill(cx, cy, FROST, (FREEZES * secs).min(1.)) as u32;
         } }
         self.growth_chill(x, y, r, secs);
+        self.root_chill(x, y, r, secs);
+        self.snow_chill(x, y, r, secs);
         if froze > 0 && self.time >= self.sim.frost_at { self.sim.frost_at = self.time + 0.5; self.emit(Ev::Freeze, x, y, froze as f32); }
         froze > 0
     }
@@ -251,7 +256,7 @@ impl World {
         let (cx, cy) = (x + i as f32 / k, y + j as f32 / k);
         if cx < 0. || cy < 0. || cx >= self.floor.w as f32 || cy >= self.floor.h as f32 { return None; }
         let there = self.pools.at(cx, cy);
-        let bare = there.is_none() && self.floor.tile(cx, cy) == Tile::Water;
+        let bare = there.is_none() && self.watery(cx, cy);
         let stuff = there.map(|p| p.0).or(bare.then_some(Stuff::Water))?;
         let w = stuff.row().warmth;
         if w.freezes.is_none() && w.melts.is_none() { return None; }
@@ -269,7 +274,7 @@ impl World {
         let fires = self.fires.iter().filter(|f| f.heat > 0.35).map(|f| (f.x as f32 + 0.5, f.y as f32 + 0.5, 1.));
         // What hangs under the roof warms the roof.
         let lamps = self.lights.iter().filter(|l| matches!(l.kind, LightKind::Brazier | LightKind::Torch) && l.h < 2.).map(|l| (l.x, l.y, 0.4));
-        self.sky_air(x, y) + fires.chain(lamps).map(|(fx, fy, k)| ((fx - x).hypot(fy - y), k)).filter(|d| d.0 < THAWS).map(|(d, k)| HEARTH * k / (1. + 2. * d * d)).fold(0., f32::max)
+        self.sky_air(x, y) + self.gathered_warms(x, y) + fires.chain(lamps).map(|(fx, fy, k)| ((fx - x).hypot(fy - y), k)).filter(|d| d.0 < THAWS).map(|(d, k)| HEARTH * k / (1. + 2. * d * d)).fold(0., f32::max)
     }
     /// Ice within `r` of a point comes apart. What lay on the floor flies as grains and lies there again, all of it; what was a skin
     /// over standing water is water. Says whether there was any.
@@ -283,7 +288,7 @@ impl World {
         for at in hit {
             let (cx, cy) = self.pools.spot(at);
             let deep = self.pools.at(cx, cy).map_or(0., |p| p.1);
-            let over = self.floor.tile(cx, cy) == Tile::Water;
+            let over = self.watery(cx, cy);
             let n = if over { 0 } else { (deep / DROP) as u32 };
             if let Some(s) = self.pools.at(cx, cy) { self.codex_saw(s.0, crate::codex::Trait::Blade, cx, cy); }
             let c = self.pools.lift(at, if over { deep } else { n as f32 * DROP });

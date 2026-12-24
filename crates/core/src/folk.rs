@@ -8,7 +8,9 @@
 //! They deal in stuffs and not in gems. Iron worn off a blade is put back as iron, by the grain.
 
 use crate::home::Fate;
+use crate::house::HEARTH;
 use crate::map::*;
+use crate::nights::Night;
 use crate::nav::{FAR, Field, clear};
 use crate::sim::angle_gap;
 use crate::state::*;
@@ -23,6 +25,10 @@ pub struct Turn { pub from: f32, pub at: (f32, f32), pub faces: (f32, f32), pub 
 /// What somebody can put right.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Trade { Edge, Oil, Glass }
+impl Trade {
+    /// What somebody with it is known for.
+    fn does(self) -> &'static str { match self { Trade::Edge => "mends blades", Trade::Oil => "makes lamp oil", Trade::Glass => "grinds glass" } }
+}
 
 pub struct Person {
     pub kind: MobKind, /// What saves call them. Never to be changed.
@@ -44,7 +50,7 @@ pub static PEOPLE: [Person; 3] = [
     },
     Person {
         kind: MobKind::Lamplighter, key: "lamplighter", name: "Bram", looks: "the lamplighter", trade: Trade::Oil, takes: |s| s.row().tinder > 0. && s.row().flow.is_none() && s.row().grows.is_none(), word: "anything that burns",
-        day: &[turn(5.5, (29.5, 49.5), (28.5, 48.5), Does::Works), turn(12., (43.5, 51.5), (47., 50.), Does::Stands), turn(16., (70.5, 48.5), (76., 46.), Does::Works), turn(20., (82.5, 72.5), (81.5, 71.5), Does::Sleeps)],
+        day: &[turn(5.5, (29.5, 49.5), (28.5, 48.5), Does::Works), turn(12., (43.5, 51.5), (47., 50.), Does::Stands), turn(16., (70.5, 48.5), (76., 46.), Does::Works), turn(19.5, (81.7, 73.7), HEARTH, Does::Stands), turn(0.5, (82.6, 73.2), HEARTH, Does::Sleeps)],
         hello: "\u{201c}You are a long way from the gate. Bram. I burn wood down for oil, if you have some.\u{201d}",
         idle: &["\u{201c}Dry wood, then damp, then green. Never the other way about.\u{201d}", "\u{201c}People lived here once. They took their roofs with them.\u{201d}", "\u{201c}I light nothing by day. Who would see it?\u{201d}"],
     },
@@ -56,9 +62,15 @@ pub static PEOPLE: [Person; 3] = [
     },
 ];
 
+/// What one of them says to a stranger, and what they say when there is nothing to say. `who` counts along `PEOPLE`.
+pub(crate) fn folk_hello(_: &World, who: usize) -> String { PEOPLE[who].hello.into() }
+pub(crate) fn folk_idle(w: &World, who: usize) -> String { let i = PEOPLE[who].idle; i[(w.time as usize / 7 + w.ways.dives as usize) % i.len()].into() }
+
 pub fn person(kind: MobKind) -> Option<&'static Person> { which(kind).map(|i| &PEOPLE[i]) }
 /// Whether it is one of these.
 pub fn is(kind: MobKind) -> bool { which(kind).is_some() }
+/// Whether a lantern by the road ought to burn.
+fn burns_at(hour: f32) -> bool { hour >= LANTERNS_FROM || hour < LANTERNS_TO }
 fn which(kind: MobKind) -> Option<usize> { PEOPLE.iter().position(|p| p.kind == kind) }
 impl Person {
     /// What they do at an hour of the day. Whoever has not begun yet is still at what they did last night.
@@ -88,6 +100,20 @@ impl World {
             m.face = (t.faces.1 - y).atan2(t.faces.0 - x);
         }
         self.sim.rng = dice;
+        // What he did before anybody came.
+        let lit = burns_at(hour);
+        for t in &mut self.floor.things { if t.kind == ThingKind::Lamppost && !t.gone { t.on = lit; } }
+    }
+    /// What the lamplighter does before anything else while he is up: the next lantern that burns by day or is dark by night. And on
+    /// a night of lanterns he stands and looks.
+    fn folk_lamp(&self, m: &Mob, now: &Turn) -> Option<(Turn, Option<usize>)> {
+        if m.kind != MobKind::Lamplighter || now.does == Does::Sleeps { return None; }
+        let lit = burns_at(self.hour());
+        let far = |t: &Thing| (t.x - m.x).hypot(t.y - m.y);
+        let next = self.floor.things.iter().filter(|t| t.kind == ThingKind::Lamppost && !t.gone && t.on != lit).min_by(|a, b| far(a).total_cmp(&far(b)));
+        // From under it, on the road.
+        if let Some(t) = next { let o = t.out(); return Some((Turn { from: 0., at: (t.x + o.0, t.y + o.1), faces: (t.x, t.y), does: Does::Works }, Some(t.id))); }
+        (self.sky.night_is() == Night::Lanterns && self.sky.night()).then_some((Turn { from: 0., at: (86.5, 75.5), faces: (86.5, 84.), does: Does::Stands }, None))
     }
     /// One step of somebody's day.
     pub(crate) fn folk_step(&mut self, m: &mut Mob) {
@@ -100,7 +126,9 @@ impl World {
             _ => {}
         }
         if m.legs() < SITS { return self.folk_falls(m); }
-        let t = PEOPLE[who].at(self.hour());
+        let day = PEOPLE[who].at(self.hour());
+        let lamp = self.folk_lamp(m, day);
+        let t = lamp.as_ref().map_or(day, |l| &l.0);
         let sees = d < LOOKS && self.sees_player(m, false);
         let sore = self.home.folk[who].sore > 0;
         // Somebody who stands and looks at them is looked at, by whoever is up.
@@ -118,6 +146,14 @@ impl World {
             if !self.folk_walks(m, who, t.at) { m.face = eased(m.face, (t.faces.1 - m.y).atan2(t.faces.0 - m.x)); }
             return;
         }
+        if let Some((_, Some(i))) = lamp && m.mode == Mode::Kneel && m.t > LIGHTS_IN {
+            let to = &mut self.floor.things[i];
+            to.on = !to.on;
+            let (x, y, up) = (to.x, to.y, to.on);
+            m.set(Mode::Idle);
+            return self.emit(if up { Ev::LampUp } else { Ev::LampDown }, x, y, 1.);
+        }
+        self.folk_hearth(m, t);
         m.set(match t.does { Does::Works => Mode::Kneel, Does::Stands => Mode::Idle, Does::Sleeps => Mode::Sleep });
         // Who has been hurt turns their back.
         m.face = eased(m.face, if sore && sees { dir + std::f32::consts::PI } else { (t.faces.1 - m.y).atan2(t.faces.0 - m.x) });
@@ -128,6 +164,16 @@ impl World {
             if m.t > long && beats(m.t) != beats(m.t - DT) { self.events.push(Event { kind: Ev::Clang, x: t.faces.0, y: t.faces.1, h: 0.75, n: 0.2, ..Default::default() }); }
         }
     }
+    /// Who comes home for the evening lights the fire there, and who lies down puts it out. If it goes out before that they see to it.
+    fn folk_hearth(&mut self, m: &Mob, t: &Turn) {
+        if m.kind != MobKind::Lamplighter || t.does == Does::Works || (t.at.0 - HEARTH.0).hypot(t.at.1 - HEARTH.1) > 3. { return; }
+        let up = t.does == Does::Stands;
+        if m.t % SEES_TO < SEES_TO - DT { return; }
+        let Some(i) = self.floor.things.iter().position(|t| t.kind == ThingKind::Brazier && !t.gone && (t.x, t.y) == HEARTH) else { return };
+        if self.floor.things[i].on == up { return; }
+        self.floor.things[i].on = up;
+        self.emit(if up { Ev::Ignite } else { Ev::LampDown }, HEARTH.0, HEARTH.1, 1.);
+    }
     /// Along the way to where they are going, each with a field of their own: it is worked out once, and again only when a wall goes.
     fn folk_walks(&mut self, m: &mut Mob, who: usize, to: (f32, f32)) -> bool {
         let key = (self.floor.idx(to.0, to.1), self.sim.rev);
@@ -136,10 +182,10 @@ impl World {
         let (had, field) = &mut s.rounds[who];
         if *had != key { *had = key; field.flood(to.0, to.1, &s.walk, FAR - 1); }
         let pace = PACE * m.legs();
-        if (to.0 - m.x).hypot(to.1 - m.y) < 1.5 && crate::mobs::open_line(&self.floor, (m.x, m.y), to, 0.25, &self.sim.walk) { self.go(m, to, pace, 0.25); return true; }
+        if (to.0 - m.x).hypot(to.1 - m.y) < 1.5 && crate::mobs::open_line(&self.floor, m.feet_at(), to, 0.25, &self.sim.walk) { self.go(m, to, pace, 0.25); return true; }
         let field = &self.sim.rounds[who].1;
         let Some(a) = field.step(m.x, m.y, false) else { return false };
-        let b = field.step(a.0, a.1, false).filter(|b| crate::mobs::open_line(&self.floor, (m.x, m.y), *b, 0.25, &self.sim.walk));
+        let b = field.step(a.0, a.1, false).filter(|b| crate::mobs::open_line(&self.floor, m.feet_at(), *b, 0.25, &self.sim.walk));
         self.go(m, b.unwrap_or(a), pace, 0.25);
         true
     }
@@ -187,7 +233,10 @@ impl World {
             _ if r.sore > 0 => (format!("{name} does not look round"), false),
             _ => match self.folk_deal(p).filter(|_| r.met) {
                 Some((what, n, true)) => (format!("Have {name} {what} ({n} grains of {})", p.word), true),
-                _ => (format!("Speak to {name}"), true),
+                // What it takes is said before anybody asks for it.
+                Some((what, n, false)) => (format!("Speak to {name}, who could {what} for {n} grains of {}. You have {}", p.word, p.has(&self.player)), true),
+                None if r.met => (format!("Speak to {name}, who {}", p.trade.does()), true),
+                None => (format!("Speak to {name}"), true),
             },
         })
     }
@@ -196,7 +245,7 @@ impl World {
         let Some(m) = self.mobs.iter().find(|m| m.id == id) else { return };
         let Some(who) = which(m.kind) else { return };
         let (p, r) = (&PEOPLE[who], self.home.folk[who]);
-        if !r.met { self.home.folk[who].met = true; return self.say(p.hello); }
+        if !r.met { self.home.folk[who].met = true; let line = folk_hello(self, who); return self.say(line); }
         match self.folk_deal(p) {
             Some((_, n, true)) => {
                 p.pay(&mut self.player, n);
@@ -212,7 +261,7 @@ impl World {
             }
             Some((what, n, false)) if r.told || self.home.last.is_none() => self.say(format!("\u{201c}I could {what}. It takes {n} grains of {}.\u{201d}", p.word)),
             _ if !r.told && self.home.last.is_some() => { self.home.folk[who].told = true; let line = self.folk_news(r.dealt); self.say(line); }
-            _ => { let k = (self.time as usize / 7 + self.ways.dives as usize) % p.idle.len(); self.say(p.idle[k]); }
+            _ => { let line = folk_idle(self, who); self.say(line); }
         }
     }
     /// What there is to say of the last dive. To whoever they have dealt with they say a little more.

@@ -97,7 +97,7 @@ fn how_the_warden_opens() {
 /// An empty room, one creature up and after the player, who stands so far below it with their back to nothing.
 fn meet(kind: MobKind, clad: bool, d: f32) -> World {
     let mut w = World::lab(5);
-    w.floor.things.clear();
+    (w.floor.things, w.floor.made) = Default::default();
     w.mobs.clear();
     w.lab_beast(kind, 9.5, 5.);
     w.player.weapon = Weapon::Sword;
@@ -237,7 +237,7 @@ fn a_husk_puts_on_what_lies_about() {
     // The same dead man twice: once in iron, once not.
     let rose = |clad: bool| {
         let mut w = World::lab(6);
-        w.floor.things.clear();
+        (w.floor.things, w.floor.made) = Default::default();
         w.mobs.clear();
         dies(&mut w, 9.5, 6., clad);
         dies(&mut w, 9.9, 6.2, clad);

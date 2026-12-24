@@ -22,6 +22,7 @@ pub struct Lost {
     pub suit: Option<f32>, /// A piece of a thing that was broken, and how it moves. See `shards`.
     pub shard: Option<Box<crate::shards::Shard>>,
 }
+crate::pack::pack!(Lost { id, figure, parts, at, v, spin, rests, t, owner, suit, shard } body { body: Some(*figure) });
 /// How far its lowest grain is above the floor.
 fn lowest(l: &Lost) -> f32 { let p = plan(l.figure); l.body.skin.iter().zip(&p.slots).filter(|(s, _)| s.held).map(|(_, s)| l.parts[s.part as usize].put(s.at).2).fold(f32::MAX, f32::min) }
 /// Which way something heavy goes over, if what it stands on is not under its middle.
@@ -39,6 +40,7 @@ fn topples(l: &Lost) -> Option<V> {
 
 impl World {
     pub(crate) fn lost_step(&mut self) {
+        self.lay_trail();
         let mut lost = std::mem::take(&mut self.lost);
         self.shards_step(&mut lost);
         for l in lost.iter_mut().filter(|l| l.shard.is_none()) {
@@ -76,6 +78,8 @@ impl World {
             let mine = self.mobs.iter().any(|m| m.id == lost[k].owner && m.mode != Mode::Dead && !m.gone);
             // A dead one's is the player's as its grains are, for a look; or it lies there for whoever wants a weapon.
             let l = &lost[k];
+            // A shield, or the end of the player's own blade: there is nothing in it for the purse, and it is left for whoever has a use for it.
+            if l.t < crate::tuning::gear::SUIT_LASTS && l.owner == u32::MAX && (l.figure == Figure::Shield || l.suit.is_none()) && crate::ether::worth(l.figure) == 0. { k += 1; continue; }
             if l.t < if l.suit.is_some() { if l.rests && self.husk_wants(l) { 0. } else { crate::tuning::gear::SUIT_LASTS } } else if mine { LOST_LASTS } else if l.t > 1.5 && self.gathers(l.at.0, l.at.1) { 0. } else { crate::tuning::minds::LOOT_LASTS } { k += 1; continue; }
             let l = lost.swap_remove(k);
             self.crumble(&l);
