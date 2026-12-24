@@ -419,7 +419,7 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
         part("dice", &|h| if let Some(mut r) = s.rng.clone() { h.i(&[r.next() as i32, r.next() as i32]); }),
         part("player", &|h| {
             h.f(&[p.x, p.y, p.vx, p.vy, p.face, p.act_t, p.ready_at, p.shove_at, p.safe_until, p.ether, p.blade_lit_until, p.oil, p.raise, p.sees, p.swift_until, p.mire_until, p.gloom_until, p.exposure]);
-            h.b(&[p.moving, p.sprinting, p.lamp_up, p.gear.cracked]);
+            h.b(&[p.moving, p.sprinting, p.lamp_up, p.gear.cracked]); h.n(p.gear.fuel as u64);
             h.i(&[p.act as i32, p.weapon as i32, p.lives, p.max_lives, p.gems, p.keys, p.kits, p.charges, p.slots as i32, p.room]);
             h.u(&p.weapons.iter().map(|k| *k as usize).collect::<Vec<_>>());
             for of in [&p.items, &p.known] { h.u(&of.iter().map(|k| *k as usize).collect::<Vec<_>>()); } h.n(p.gaps as u64);

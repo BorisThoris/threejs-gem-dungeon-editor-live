@@ -534,13 +534,13 @@ impl World {
         if input.lamp {
             if gloomy { self.say("The lantern will not catch. Find a lit brazier."); }
             else if self.player.lamp_up { self.player.lamp_up = false; self.player.raise = 0.; self.emit(Ev::LampDown, x, y, 0.); }
-            else if self.player.oil < RAISE_OIL { self.say("Too little oil to raise the lantern."); self.emit(Ev::Deny, x, y, 0.); }
+            else if self.player.oil < RAISE_OIL { self.say("Too little in the lantern to raise it."); self.emit(Ev::Deny, x, y, 0.); }
             else { self.player.lamp_up = true; self.player.raise = 0.; self.player.oil -= RAISE_OIL; self.emit(Ev::LampUp, x, y, 0.); }
         }
         let p = &mut self.player;
         if p.lamp_up { p.raise = (p.raise + DT / RAISE_S).min(1.); self.sim.lamp_for += DT; if self.sim.lamp_for > 8. { self.stats.floor_lamp = true; } }
-        if p.lamp_up && p.oil <= 0. { p.lamp_up = false; p.raise = 0.; self.say("The oil is gone, and the lantern goes out."); }
-        let lit = BANDS[band_for(self.player.oil, self.player.lamp_up && !gloomy)].sees;
+        if p.lamp_up && p.oil <= 0. { p.lamp_up = false; p.raise = 0.; self.say("The lantern is empty, and goes out."); }
+        let lit = BANDS[band_for(self.player.oil, self.player.lamp_up && !gloomy)].sees * if self.player.lamp_up { self.lamp_wick().far } else { 1. };
         let p = &mut self.player;
         let goal = BANDS[4].sees + (lit - BANDS[4].sees) * p.raise;
         p.sees += (if gloomy { BANDS[4].sees } else { goal } - p.sees) * 0.15;
@@ -557,7 +557,7 @@ impl World {
     fn enter_room(&mut self, id: usize) {
         let first = !self.floor.rooms[id].visited;
         self.floor.rooms[id].visited = true;
-        if self.player.lamp_up && self.dwell > 0.5 && self.depth > 0 { self.player.oil = (self.player.oil - if first { OIL_NEW_ROOM } else { OIL_KNOWN_ROOM }).max(0.); }
+        if self.player.lamp_up && self.dwell > 0.5 && self.depth > 0 { let takes = if first { OIL_NEW_ROOM } else { OIL_KNOWN_ROOM }; self.player.oil = (self.player.oil - takes / self.lamp_wick().lasts).max(0.); }
         for l in self.floor.rooms[id].links.clone() { if self.floor.rooms[l].kind != RoomKind::Secret { self.floor.rooms[l].charted = true; } }
         if first && self.depth > 0 { self.stats.rooms += 1; }
         self.emit(Ev::EnterRoom, self.player.x, self.player.y, id as f32);
@@ -800,7 +800,7 @@ impl World {
         if r < 0.1 { self.floor.add_thing(ThingKind::Gem, x, y, room); }
         else if r < 0.24 { let item = roll_item(self.rng(), depth); self.floor.add_thing(ThingKind::Drop, x, y, room).n = item as i32; }
         else if r < 0.4 { let n = self.rng().int(1, 3); self.floor.add_thing(ThingKind::Charges, x, y, room).n = n; }
-        else if r < 0.5 { self.player.oil = (self.player.oil + 8.).min(OIL_MAX); self.say("Lamp oil, most of it on the floor. You keep the rest."); }
+        else if r < 0.5 { self.lamp_takes(gem_matter::Stuff::Oil, 8.); self.say("Lamp oil, most of it on the floor. You keep the rest."); }
         if self.time < self.player.mire_until { self.player.mire_until -= MIRE_S / 3.; }
     }
 
@@ -914,7 +914,7 @@ impl World {
             }
         }
         // Whatever a wound can be bound with comes after everything else there is to do here.
-        best.map(|b| (b.1, b.2)).or_else(|| self.treatment().map(|(t, p)| (Target::Wound(t), p)))
+        best.map(|b| (b.1, b.2)).or_else(|| self.treatment().map(|(t, p)| (Target::Wound(t), p))).or_else(|| self.offers_scoop())
     }
 
     fn describe(&self, t: &Thing) -> Option<(String, bool)> {
@@ -1041,7 +1041,7 @@ impl World {
 
     fn use_target(&mut self, what: Target) {
         use ThingKind::*;
-        let i = match what { Target::Door(i) => return self.use_door(i), Target::Suit(id) => return self.put_on(id), Target::Wound(t) => return self.treat(t), Target::Folk(id) => return self.folk_asked(id), Target::Thing(i) => i };
+        let i = match what { Target::Door(i) => return self.use_door(i), Target::Suit(id) => return self.put_on(id), Target::Wound(t) => return self.treat(t), Target::Scoop => return self.scoop(), Target::Folk(id) => return self.folk_asked(id), Target::Thing(i) => i };
         let t = self.floor.things[i].clone();
         let (x, y) = (t.x, t.y);
         match t.kind {
@@ -1154,7 +1154,7 @@ impl World {
                 self.say(match pair { Some(p) => format!("{} makes a pair: {}. {}", r.info().name, p.name(), p.blurb()), None => format!("{}. {}", r.info().name, r.info().blurb) });
             },
             Goods::Bomb => { self.give(Item::Bomb); self.say("\u{201c}Three seconds. Do not stand and count.\u{201d}"); }
-            Goods::Oil => { self.player.gear.cracked = false; self.player.oil = (self.player.oil + OIL_MEASURE).min(OIL_MAX); self.add_charges(CHARGES_BOX); }
+            Goods::Oil => { self.player.gear.cracked = false; self.lamp_takes(gem_matter::Stuff::Oil, OIL_MEASURE); self.add_charges(CHARGES_BOX); }
             Goods::Weapon => if let Some(w) = weapon { self.player.weapons.push(w); self.player.weapon = w; self.emit(Ev::WeaponGet, t.x, t.y, w as usize as f32); self.say(format!("{}. {}", w.info().name, w.info().blurb)); },
             Goods::None => {}
         }
@@ -1633,7 +1633,8 @@ const BARE_BENCH: &str = "See what an edge could be made of here";
 pub(crate) enum Target { Thing(usize), Door(usize), /// By id, in `lost`.
     Suit(u32),
     Wound(crate::wounds::Treatment), /// One of those above, by id.
-    Folk(u32) }
+    Folk(u32), /// Fills the lantern with what is underfoot.
+    Scoop }
 #[derive(Clone, Copy)]
 enum Service { Name(Item), Lift(Item), Mend(&'static str),
     Powder(crate::passage::Powder) }

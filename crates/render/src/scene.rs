@@ -568,6 +568,8 @@ impl Scene {
             let lamp = l.kind == LightKind::Lamp;
             let mut b = burn(l.kind);
             b.color = b.color.map(|c| c * strength(l));
+            // It has the colour of what burns in it.
+            if let Some(w) = s.world.filter(|_| lamp) { let (own, oil) = (w.lamp_wick().rgb, gem_matter::light::wick(gem_matter::Stuff::Oil).map_or([1.; 3], |o| o.rgb)); for i in 0..3 { b.color[i] *= own[i] / oil[i]; } }
             if s.even { b.waver = 0.; } else if !lamp { b.waver *= sways(s, l.x, l.y); }
             let seed = if lamp { 0. } else { l.x.floor() * 3.7 + l.y.floor() * 1.3 };
             let w = (s.time * 9.1 + seed).sin() * 0.5 + (s.time * 15.7 + seed * 2.).sin() * 0.3 + (s.time * 4.3 + seed * 3.).sin() * 0.4;

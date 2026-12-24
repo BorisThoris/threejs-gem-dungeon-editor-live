@@ -40,6 +40,7 @@ pub mod kept;
 pub mod country;
 pub mod land;
 pub mod earth;
+pub mod lantern;
 pub mod learn;
 pub mod looks;
 pub mod life;

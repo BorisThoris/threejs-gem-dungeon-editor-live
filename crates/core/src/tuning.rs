@@ -251,6 +251,12 @@ pub mod gear {
     pub const OIL_POURS: f32 = 0.6;
 }
 
+/// What is in the lantern. See `crate::lantern`.
+pub mod lantern {
+    /// Less than this on the floor, in measures of the lantern's hundred, is not worth filling it with.
+    pub const WORTH_STOOPING: f32 = 5.;
+}
+
 /// Pools, and what they come out of. How each stuff behaves is in `gem_matter::bank`.
 pub mod wet {
     /// Cells across a tile, how many may be wet at once, and how many one pour can look at.

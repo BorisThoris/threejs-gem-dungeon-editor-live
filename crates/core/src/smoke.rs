@@ -23,6 +23,8 @@ impl World {
         let secs = SMOKE_EVERY as f32 * DT;
         let mut s = std::mem::take(&mut self.smoke);
         let mut gives = |x: f32, y: f32, much: f32| { let i = self.floor.idx(x, y); if let Some(t) = s.thick.get_mut(i) { *t = (*t + much * SMOKES * secs).min(1.); s.any = true; } };
+        let soots = self.lamp_soots();
+        if soots > 0. { gives(self.player.x, self.player.y, soots); }
         for f in self.fires.iter().filter(|f| f.heat > 0.) { gives(f.x as f32 + 0.5, f.y as f32 + 0.5, f.heat); }
         for m in self.mobs.iter().filter(|m| !m.gone && m.burning()) { gives(m.x, m.y, (m.body.hot as f32 / 300.).min(1.)); }
         for p in self.props.iter().filter(|p| p.body.hot > 0) { let t = &self.floor.things[p.thing]; gives(t.x, t.y, (p.body.hot as f32 / 400.).min(0.7)); }

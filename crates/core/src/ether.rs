@@ -784,7 +784,7 @@ impl World {
         self.wounds_step();
         // A dry lamp drinks.
         let p = &mut self.player;
-        if p.lamp_up && p.oil < 1. && p.ether > 0. { p.oil = 1.; p.ether = (p.ether - LAMP_DRINKS * DT).max(0.); }
+        if p.lamp_up && p.oil < 1. && p.ether > 0. { (p.oil, p.gear.fuel) = (1., Stuff::Oil); p.ether = (p.ether - LAMP_DRINKS * DT).max(0.); }
     }
 
     /// Every free grain, by itself. Thinking is dear, so each does it eight times a second and in turn.
