@@ -132,6 +132,8 @@ impl Form {
             if why == Cause::Load { why = Cause::Hand; }
             // Only the side with the hill behind it is pushed in.
             if why == Cause::Earth && runs.iter().filter(|o| o.room == run.room).any(|o| (depth(o) * (o.to - o.from), -o.line, o.down) > (depth(run) * (run.to - run.from), -run.line, run.down)) { why = Cause::Hand; }
+            // Whatever room it is part of, rock is no wall.
+            if (run.from..run.to).any(|s| { let t = run.line - (run.into > 0) as i32; if run.down { wild(t, s) } else { wild(s, t) } }) { why = Cause::Dug; }
             if matches!(why, Cause::True | Cause::Dug) { continue; }
             let long = run.to - run.from;
             let line = wander(&mut dice, long);
@@ -343,10 +345,12 @@ fn proud(f: &Floor, r: usize) -> bool {
 fn ails(f: &Floor, r: usize, push: f32, strain: f32) -> Cause {
     let m = &f.rooms[r];
     if f.site(r).shape == Shape::Cave { return Cause::Dug; }
-    if proud(f, r) { return Cause::True; }
+    // Whoever gave up on one of its walls had not built the others true.
+    let left = (0..f.soil.len()).any(|i| f.room_at[i] == r as i16 && f.soil[i] != Soil::Built);
+    if proud(f, r) && !left { return Cause::True; }
     let wet = (m.y..m.y + m.h).flat_map(|y| (m.x..m.x + m.w).map(move |x| (y * f.w + x) as usize)).filter(|&i| f.room_at[i] == r as i16 && f.tiles[i] == Tile::Water).count();
     if wet > 3 { return Cause::Water; }
-    if push >= PUSHED && push > strain { Cause::Earth } else if strain >= GIVES { Cause::Thrust } else if strain >= QUIET { Cause::Load } else if age(f, r) < NEW { Cause::True } else { Cause::Hand }
+    if push >= PUSHED && push > strain { Cause::Earth } else if strain >= GIVES { Cause::Thrust } else if strain >= QUIET { Cause::Load } else if age(f, r) < NEW && !left { Cause::True } else { Cause::Hand }
 }
 
 /// Every stretch of wall there is, in a fixed order.

@@ -136,7 +136,7 @@ impl Dresser<'_> {
             for &(x, y) in &all {
                 // What somebody will want is kept dry. Water it had is part of it.
                 if self.p.f.tiles[self.at(x, y)] == Tile::Water { wet.push(self.at(x, y)); continue; }
-                if !beds.iter().any(|b| b.1 == (x, y)) && !self.free(r, x, y) || self.trap[self.at(x, y)] || self.door2(r, x, y) < 5 || self.abed(r, x, y) > wide { continue; }
+                if !beds.iter().any(|b| b.1 == (x, y)) && !self.free(r, x, y) || self.trap[self.at(x, y)] || self.bay(r, x, y) || self.door2(r, x, y) < 5 || self.abed(r, x, y) > wide { continue; }
                 wet.push(self.at(x, y));
             }
             // All in one water, or a charge would not find them.

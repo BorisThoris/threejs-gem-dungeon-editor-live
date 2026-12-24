@@ -110,7 +110,7 @@ mod tests {
     }
     /// One that was built: a cave has no biome's boards for a roof.
     fn cistern() -> World {
-        let mut w = (3..40).map(|seed| World::lab_room(seed, Made::Cistern)).find(|w| w.floor.made.iter().all(|m| w.floor.site(m.room).shape != crate::place::Shape::Cave)).expect("one that was built");
+        let mut w = (3..40).map(|seed| World::lab_room(seed, Made::Cistern)).find(|w| w.floor.made.iter().all(|m| w.floor.site(m.room).shape != crate::place::Shape::Cave) && near(w, true).is_some()).expect("one that was built, and drips where one stands");
         w.mobs.clear();
         w
     }

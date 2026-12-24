@@ -2,8 +2,8 @@
 //! For the eye only. Doorways are always level with one another; everything between them may step a quarter at a time.
 
 use super::layout::Plot;
+use crate::land::Soil;
 use crate::map::{Biome, DOOR_H, DoorKind, Floor, RoomKind, STEP, Tile, ThingKind};
-use crate::place::Shape;
 use crate::rng::Rng;
 use RoomKind::*;
 use ThingKind::*;
@@ -44,7 +44,9 @@ pub fn sculpt(p: &mut Plot, rng: &mut Rng) {
     let beside = |i: usize| [i + 1, i - 1, i + w, i - w];
     // How deep in its room a tile lies, counted from the walls and from the ways in; and how far along its passage.
     let room = |i: usize| f.room_at[i];
-    let same = |i: usize, j: usize| f.tiles[j].open() && room(i) == room(j);
+    // Where a wall was broken through, the built part keeps its shape, and the rock behind is no part of it.
+    let rock: Vec<bool> = (0..n).map(|i| f.soil.get(i) == Some(&Soil::Rock)).collect();
+    let same = |i: usize, j: usize| f.tiles[j].open() && room(i) == room(j) && rock[i] == rock[j];
     let walls: Vec<usize> = open.iter().copied().filter(|&i| room(i) >= 0 && round(i).iter().any(|&j| !same(i, j))).collect();
     let gates: Vec<usize> = open.iter().copied().filter(|&i| room(i) >= 0 && beside(i).iter().any(|&j| f.tiles[j].open() && !same(i, j))).collect();
     let (mut rim, mut deep) = (spread(w, n, walls, 1, |i| room(i) >= 0), spread(w, n, gates, 1, |i| room(i) >= 0));
@@ -108,7 +110,7 @@ pub fn sculpt(p: &mut Plot, rng: &mut Rng) {
 
     // A long passage goes down and up again, or over; its roof goes with it, and lifts once in the middle.
     for way in &p.ways {
-        let (swing, bay) = if way.hidden || way.gate || way.core < 28 { (0, false) } else { (*rng.pick(&[-1, -1, 0, 1]), rng.chance(0.6)) };
+        let (swing, bay) = if way.dug || way.gate || way.core < 28 { (0, false) } else { (*rng.pick(&[-1, -1, 0, 1]), rng.chance(0.6)) };
         let far = way.tiles.iter().map(|&(x, y)| along[(y * f.w + x) as usize]).max().unwrap_or(1);
         for &(x, y) in &way.tiles {
             let i = (y * f.w + x) as usize;
@@ -147,7 +149,14 @@ pub fn sculpt(p: &mut Plot, rng: &mut Rng) {
     for &i in &open { f.ceil[i] = if f.door_at[i] >= 0 { if f.doors[f.door_at[i] as usize].kind == DoorKind::Arch { ARCH } else { DOOR_H } } else if f.room_at[i] >= 0 { f.ceil[i].max(f.ground[i] + HEAD) } else { f.ceil[i] + f.ground[i].max(0.) }; }
     // Where nobody built, the ground lies as it likes, with dice of its own.
     for r in 0..f.rooms.len() {
-        if f.site(r).shape == Shape::Cave && matches!(f.rooms[r].kind, Normal | Treasure) { let salt = Rng::named(f.seed, &format!("cave{}:{r}", f.depth)).next(); super::caves::shape(f, r, super::caves::PLAIN, salt); }
+        let on: Vec<bool> = (0..n).map(|i| rock[i] && f.room_at[i] == r as i16).collect();
+        if on.contains(&true) { let salt = Rng::named(f.seed, &format!("cave{}:{r}", f.depth)).next(); super::caves::lie(f, on, Some(r), super::caves::PLAIN, salt); }
+    }
+    for (k, way) in p.ways.iter().enumerate().filter(|w| w.1.dug) {
+        let mut on = vec![false; n];
+        for &(x, y) in &way.tiles { let i = (y * f.w + x) as usize; on[i] = rock[i]; }
+        let salt = Rng::named(f.seed, &format!("dug{}:{k}", f.depth)).next();
+        super::caves::lie(f, on, None, super::caves::PLAIN, salt);
     }
     clad(f);
 }

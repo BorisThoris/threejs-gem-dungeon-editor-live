@@ -4,6 +4,7 @@
 //! `floor` draws several candidates from one seed and keeps the best that breaks no promise in `Floor::audit`. Everything here is integer or plain IEEE arithmetic on seeded rolls, so a seed is the same dungeon on
 //! every machine.
 
+mod breach;
 pub mod caves;
 mod dress;
 pub mod halls;
@@ -58,6 +59,7 @@ async fn one(seed: u32, depth: u32, opts: Options, n: u32) -> Option<Floor> {
     let m = (0..200).find_map(|_| mission::Mission::draft(depth, opts, &ground, &mut rng))?;
     breath().await;
     let mut p = layout::build(seed, depth, m, &ground, &mut rng)?;
+    breach::dig(&mut p, &mut Rng::named(seed, &format!("breach{depth}:{n}")));
     breath().await;
     dress::furnish(&mut p, opts, rng)?;
     breath().await;

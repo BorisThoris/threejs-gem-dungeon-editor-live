@@ -86,7 +86,7 @@ pub fn laid(b: Biome) -> (Stuff, bool) {
 fn faced(b: Biome) -> Stuff { if b == Biome::Timber { Stuff::Wood } else { Stuff::Stone } }
 impl Floor {
     /// Rock that nobody laid or faced with anything: open ground of a cave, or what stands with nothing but that round it.
-    fn bare(&self, i: usize) -> bool {
+    pub(crate) fn bare(&self, i: usize) -> bool {
         let rock = |i: usize| self.soil.get(i) == Some(&Soil::Rock);
         if self.soil.is_empty() || self.is_land() || self.tiles[i].open() { return !self.is_land() && rock(i); }
         let (x, y) = (i as i32 % self.w, i as i32 / self.w);

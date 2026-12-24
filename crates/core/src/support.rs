@@ -71,11 +71,11 @@ pub fn rig(f: &mut Floor) {
         } else if posts < POSTS && clear(f, -1..=1, false) {
             f.add_thing(ThingKind::Post, mid(x), mid(y), room as usize);
             (posts, used) = (posts + 1, [used, vec![(x, y)]].concat());
-        } else if lamps < LAMPS && f.ceil[id(x, y)] - ground >= LAMP_ROOM && clear(f, 0..=0, false) {
+        } else if lamps < LAMPS && !f.bare(id(x, y)) && f.ceil[id(x, y)] - ground >= LAMP_ROOM && clear(f, 0..=0, false) {
             // Its rope goes over a beam to a wall that can be got at, not too near.
             let mut walls: Vec<(i32, i32, usize)> = vec![];
             for q in y - ROPE..=y + ROPE { for p in x - ROPE..=x + ROPE { for (s, d) in crate::building::SIDES.iter().enumerate() {
-                if p < 2 || q < 2 || p >= f.w - 2 || q >= f.h - 2 || f.tiles[id(p, q)] != Tile::Floor || f.room_at[id(p, q)] != room || f.flags[id(p, q)] & SOLID != 0 || f.tiles[id(p - d.0, q - d.1)] != Tile::Wall || f.door_at[id(p, q)] >= 0 { continue; }
+                if p < 2 || q < 2 || p >= f.w - 2 || q >= f.h - 2 || f.tiles[id(p, q)] != Tile::Floor || f.room_at[id(p, q)] != room || f.flags[id(p, q)] & SOLID != 0 || f.tiles[id(p - d.0, q - d.1)] != Tile::Wall || f.bare(id(p, q)) || f.door_at[id(p, q)] >= 0 { continue; }
                 let far = ((p - x) as f32).hypot((q - y) as f32);
                 if far < 2.5 || f.things.iter().any(|t| (t.x - mid(p)).hypot(t.y - mid(q)) < 1.1) || !nav::clear(f, mid(x), mid(y), mid(p), mid(q), true) { continue; }
                 walls.push((p, q, s));
