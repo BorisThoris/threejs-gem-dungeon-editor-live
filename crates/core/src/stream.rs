@@ -318,7 +318,7 @@ impl World {
         let p = &mut w.player;
         (p.x, p.y, p.px, p.py, p.face) = (12.4, 18.5, 12.4, 18.5, -std::f32::consts::FRAC_PI_2 + 0.1);
         (p.lives, p.max_lives, p.charges) = (9, 9, 12);
-        p.weapons = crate::data::Weapon::ALL.to_vec();
+        p.weapons = crate::data::Weapon::MADE.to_vec();
         w.sim.checkpoint.clear();
         w
     }

@@ -74,7 +74,8 @@ impl Ui {
 
         let mut chosen = None;
         for (i, j) in jobs.iter().enumerate() {
-            let at = r(list.x, list.y + i as f32 * step, list.w, step - 2.);
+            // Where there are many, no gap between them: a row is never too low for a finger.
+            let at = r(list.x, list.y + i as f32 * step, list.w, if step < 22. { step } else { step - 2. });
             let hit = self.nav.item(i as Id, at, None);
             // All of it is there already: no fault, and nothing to do.
             let on = matches!(j.work, Work::Bind(s) if w.player.gear.bound.edges[w.player.weapon as usize].is_some_and(|e| e.stuff == s && e.left >= EDGE_TAKES));

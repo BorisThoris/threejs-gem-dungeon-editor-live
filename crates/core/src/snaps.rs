@@ -216,9 +216,9 @@ impl World {
         b.char = (was + DT / HAFT_BURNS).min(1.);
         if b.char >= 1. {
             self.player.blade_lit_until = 0.;
-            if w == Weapon::Found { let head = self.player.edged(); self.found_burns(); return self.say(if head { "The haft has burnt through. The head of it is on the floor." } else { "It has burnt through." }); }
-            self.breaks_off(w, Broke::Headless, 0.6);
-            self.say("The haft has burnt through. The head of it is on the floor.");
+            let head = w != Weapon::Found || self.player.edged();
+            if w == Weapon::Found { self.found_burns(); } else { self.breaks_off(w, Broke::Headless, 0.6); }
+            self.say(if head { "The haft has burnt through. The head of it is on the floor." } else { "It has burnt through." });
         } else if was < 0.5 && b.char >= 0.5 { self.say("The haft is charring under the head. Put it out in water, or take another blade."); }
     }
 

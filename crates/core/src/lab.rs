@@ -61,7 +61,7 @@ impl World {
         let mut w = World::lab_on(f);
         w.roots_lab();
         (w.player.lives, w.player.max_lives, w.player.charges) = (9, 9, 12);
-        w.player.weapons = crate::data::Weapon::ALL.to_vec();
+        w.player.weapons = crate::data::Weapon::MADE.to_vec();
         w.player.face = -std::f32::consts::FRAC_PI_2;
         w.sim.checkpoint.clear();
         w
