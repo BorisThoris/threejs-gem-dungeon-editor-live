@@ -185,7 +185,7 @@ impl Ui {
             let held = p.weapon == a;
             let k = p.gear.info(a);
             pen.nine(Nine::Slot, at, WHITE);
-            pen.sprite_in(self.art.weapon(p.gear.like(a)), r(at.x + 2., at.y + 1., 34., at.h - 2.), if held { WHITE } else { [170, 162, 174, 255] });
+            pen.sprite_in(self.art.held(&p.gear, a), r(at.x + 2., at.y + 1., 34., at.h - 2.), if held { WHITE } else { [170, 162, 174, 255] });
             // A long name in a narrow rack leaves room for the tick, and not for the words after it.
             let wide = pen.width(k.name) <= at.w - 87.;
             pen.line(r(at.x + 38., at.y, at.w - if wide { 87. } else { 52. }, at.h), Al::Left, k.name, if held { PALE } else { TEXT }, On::Shade);
@@ -267,7 +267,7 @@ impl Ui {
         } else if let Some((name, line, text, c)) = seen {
             if let Some(a) = shown {
                 // At twice the size where there is a hand's breadth to spare.
-                let s = self.art.weapon(p.gear.like(a));
+                let s = self.art.held(&p.gear, a);
                 let k = if mid.h > 220. && s.w as f32 * 2. <= mid.w { 2. } else { 1. };
                 let show = mid.top(s.h as f32 * k + 10.);
                 pen.cut_to(pen.sheet.glow, show.center(100., show.h + 8.), [255, 180, 100, 50]);

@@ -167,7 +167,7 @@ impl Ui {
         let (x, y) = l.arms;
         let well = r(x, y + 5., 40., 28.);
         pen.nine(Nine::Well, well, WHITE);
-        pen.sprite_in(self.art.weapon(p.gear.like(p.weapon)), well.inset(2.), if recovering(w, false) > 0. { [150, 140, 150, 255] } else { WHITE });
+        pen.sprite_in(self.art.held(&p.gear, p.weapon), well.inset(2.), if recovering(w, false) > 0. { [150, 140, 150, 255] } else { WHITE });
         let live = p.weapon.info().balls > 0;
         // How much edge is left on it, once some is gone.
         let dull = p.gear.dull[p.weapon as usize];

@@ -239,12 +239,14 @@ fn a_blade_of_ones_own_that_snaps_can_be_taken_up() {
 fn a_dead_guards_weapon_waits_while_one_looks_down_at_it() {
     for looks in [true, false] {
         let mut w = floor();
-        w.lab_guard(9.5, 6.1, false);
+        // One in plates has a sword; the plates are out of the way. A pick waits in any case: see `tests/picks.rs`.
+        w.lab_guard(9.5, 6.1, true);
         w.player.safe_until = f32::MAX;
         let mut n = 0;
         while !w.lost.iter().any(|l| w.would_do(l)) { n += 1; assert!(n < 3600, "nothing fell from his hand"); w.mobs[0].hp = 1; step(&mut w, Input { attack: n % 60 == 1, ..Default::default() }); }
         // It lands, and one goes up to it.
         for _ in 0..50 { step(&mut w, Input::default()); }
+        w.lost.retain(|l| l.suit.is_none());
         let at = w.lost.iter().find(|l| w.would_do(l)).expect("what he held").at;
         place(&mut w, at.0, at.1 + 1.);
         for _ in 0..360 { step(&mut w, Input { pitch: if looks { -0.9 } else { 0. }, ..Default::default() }); }
