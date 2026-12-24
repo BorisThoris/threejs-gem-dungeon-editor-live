@@ -381,6 +381,8 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "hour" => world.sky.wait_till(n(1)),
             "night" => world.sky.night_fixed = Some(*gem_core::nights::Night::ALL.iter().find(|k| format!("{k:?}") == w[1]).expect("Quiet, Falling, Red, Lights or Lanterns")),
             "lies" => world.lab_snow(n(1), n(2), n(2)),
+            "rots" => world.lab_rots(n(1), n(2), n(3)),
+            "leans" => world.lab_leans(n(1), n(2), n(3)),
             "thaw" => world.lab_snow(n(1), n(2), n(3)),
             "year" => world.lab_year(n(1)),
             "bolt" => world.lab_bolt(n(1), n(2)),
