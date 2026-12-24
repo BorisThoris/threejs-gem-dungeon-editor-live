@@ -235,7 +235,7 @@ impl Floor {
             of.push(meets);
         }
         all.pieces = near.iter().filter_map(|s| self.cut(s, &[])).collect();
-        let mut open = self.aged(&all).into_iter().zip(&all.joints).map(|(a, j)| a.map_or(j.open, |a| a.open));
+        let mut open = self.aged_in(yard, &all).into_iter().zip(&all.joints).map(|(a, j)| a.map_or(j.open, |a| a.open));
         of.into_iter().map(|m| m.into_iter().zip(open.by_ref()).collect()).collect()
     }
     /// What is at a point that nobody has laid piece by piece: a deck, the ground, what is over a roof, and the inside of a hill.
