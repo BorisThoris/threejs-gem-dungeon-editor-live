@@ -1,10 +1,10 @@
 "AppBuild"
 {
-	"AppID" "REPLACE_APP_ID"
+	"AppID" "5958380"
 	"Desc" "Gem Dungeon"
 	"BuildOutput" "./output/"
 	"ContentRoot" "../release/"
-	"SetLive" "internal"
+	"SetLive" "closedtest"
 
 	"Depots"
 	{

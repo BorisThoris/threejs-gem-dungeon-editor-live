@@ -1,4 +1,5 @@
-# Starts a Windows package where nobody sees or hears it: once as a player does, once played by the bot at sixty frames a second.
+# Starts a Windows package where nobody sees or hears it: once as a player does, and played by the bot, below and above, at
+# sixty frames a second.
 # Only inside a window station of its own (Start-IsolatedProcess.ps1). Nothing is started unless it is certain that it will be silent.
 param([Parameter(Mandatory=$true)][string]$Game, [Parameter(Mandatory=$true)][string]$Out, [int]$Seconds = 10)
 $ErrorActionPreference = 'Stop'
@@ -18,8 +19,11 @@ try {
     if ($p.HasExited) { throw "the title page ended by itself, code $($p.ExitCode)" }
     [IO.File]::WriteAllText($log, "title: stands after 15 s, $([int]($p.WorkingSet64 / 1MB)) MB, Steam's library in it: $(@($p.Modules | Where-Object ModuleName -eq 'steam_api64.dll').Count)`r`n")
     Stop-Process -Id $p.Id
-    $p = Start-Process $exe "--autoplay $Seconds --paced" -PassThru -WorkingDirectory $Game -RedirectStandardOutput (Join-Path $Out 'bot.txt')
-    $null = $p.Handle
-    if (-not $p.WaitForExit(90000)) { Stop-Process -Id $p.Id; throw 'the bot did not end' }
-    [IO.File]::AppendAllText($log, "bot: code $($p.ExitCode)`r`n" + [IO.File]::ReadAllText((Join-Path $Out 'bot.txt')))
+    foreach ($where in '--dungeon', '--yard') {
+        $said = Join-Path $Out "bot$where.txt"
+        $p = Start-Process $exe "--autoplay $Seconds --paced $where" -PassThru -WorkingDirectory $Game -RedirectStandardOutput $said
+        $null = $p.Handle
+        if (-not $p.WaitForExit(90000)) { Stop-Process -Id $p.Id; throw 'the bot did not end' }
+        [IO.File]::AppendAllText($log, "bot ${where}: code $($p.ExitCode)`r`n" + [IO.File]::ReadAllText($said))
+    }
 } catch { [IO.File]::AppendAllText($log, "STOPPED: $_`r`n"); exit 1 }

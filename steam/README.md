@@ -48,7 +48,7 @@ Install [steamcmd](https://developer.valvesoftware.com/wiki/SteamCMD), then from
 steamcmd +login <partner-account> +run_app_build "$(pwd)/app_build.vdf" +quit
 ```
 
-The build lands on the branch `internal`, which has to be made first (Steamworks > SteamPipe > Builds). Promote it to `default` on the same page once
+The build lands on the branch `closedtest`, which has to be made first, with its password (Steamworks > SteamPipe > Builds). Promote it to `default` on the same page once
 part 6 has been gone through on it.
 
 ## 4. Settings in Steamworks
