@@ -1582,7 +1582,8 @@ impl World {
         let room = self.floor.room_of(x, y);
         let mut mobs = std::mem::take(&mut self.mobs);
         for m in mobs.iter_mut() {
-            if m.kind == MobKind::Keeper && room >= 0 && m.room == room && m.mode != Mode::Kneel { m.set(Mode::Kneel); self.emit(Ev::KeeperKneels, m.x, m.y, 0.); self.say("The Keeper goes to one knee. Past it, now."); }
+            // Heard anywhere in its room, and felt from the doorway, which is no room's.
+            if m.kind == MobKind::Keeper && (room >= 0 && m.room == room || hits(self, m.x, m.y)) && m.mode != Mode::Kneel { m.set(Mode::Kneel); self.emit(Ev::KeeperKneels, m.x, m.y, 0.); self.say("The Keeper goes to one knee. Past it, now."); }
             if m.gone || m.mode == Mode::Dead || !hits(self, m.x, m.y) { continue; }
             match m.kind {
                 MobKind::Warden => { self.deed(Deed::Bombed); self.rout(m); }
