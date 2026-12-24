@@ -255,9 +255,12 @@ impl Pack for f32 {
     fn get(i: &mut In) -> Option<f32> { i.some().map(f32::from_le_bytes).filter(|n| n.is_finite()) }
     fn shape(s: &mut Shape) { s.say("f32"); }
 }
+/// The biggest number there is stands for none of them, and it is not as big on a page as on a PC. A save goes from one to the other,
+/// so it has its own: this turns the biggest of the one into the biggest of the other. None when it is too big to be there.
+fn ends(n: u64, here: u64, there: u64) -> Option<u64> { if n == here { Some(there) } else { Some(n).filter(|n| *n < there) } }
 impl Pack for usize {
-    fn put(&self, o: &mut Out) { o.count(*self as u64); }
-    fn get(i: &mut In) -> Option<usize> { i.count()?.try_into().ok() }
+    fn put(&self, o: &mut Out) { o.count(ends(*self as u64, usize::MAX as u64, u64::MAX).expect("nothing is above the biggest")); }
+    fn get(i: &mut In) -> Option<usize> { ends(i.count()?, u64::MAX, usize::MAX as u64).map(|n| n as usize) }
     fn shape(s: &mut Shape) { s.say("usize"); }
 }
 impl Pack for bool {
@@ -364,6 +367,20 @@ mod tests {
     fn tree() -> Tree {
         let l = Leaf { at: (-0., f32::MIN_POSITIVE), kinds: vec![Kind::Two(1.5, true), Kind::Plain, Kind::Of(u32::MAX)], name: "oak", scratch: 7 };
         Tree { leaves: vec![l.clone(); 200], top: Some(l), sides: [-1, 0, 300], says: "ä leaf".into() }
+    }
+    /// None of them is none of them on a page as well, where a size has 32 bits, and what does not fit there is refused.
+    #[test]
+    fn the_biggest_size_goes_from_a_pc_to_a_page_and_back() {
+        let (pc, page, save) = (u64::MAX, u32::MAX as u64, u64::MAX);
+        for (from, to) in [(pc, page), (page, pc), (pc, pc), (page, page)] {
+            let goes = |n| ends(n, from, save).and_then(|n| ends(n, save, to));
+            assert_eq!((goes(from), goes(0), goes(77)), (Some(to), Some(0), Some(77)));
+        }
+        assert_eq!((ends(page, save, page), ends(page + 5, save, page)), (None, None));
+        let mut o = Out(vec![], None);
+        usize::MAX.put(&mut o);
+        assert_eq!(In::new(&o.0).count(), Some(u64::MAX), "whatever wrote it");
+        assert_eq!(usize::get(&mut In::new(&o.0)), Some(usize::MAX));
     }
     #[test]
     fn what_goes_in_comes_out_and_half_of_it_does_not() {
