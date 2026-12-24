@@ -36,7 +36,8 @@ fn clean_or_slit() {
             go(&mut w, &i, 1.);
             let dead = w.mobs.iter().find(|m| m.id == id).is_none_or(|m| m.mode == Mode::Dead);
             if !dead { continue; }
-            let (whole, ran) = (full(&w, f).is_some(), w.pools.all_of(s) > had + 0.2);
+            // What runs in it runs out as it always did, and that is a good deal less.
+            let (whole, ran) = (full(&w, f).is_some(), w.pools.all_of(s) > had + 0.6);
             assert!(whole != ran, "{f:?} {n}: whole {whole}, ran out {ran}");
             (clean, slit) = (clean + whole as u32, slit + ran as u32);
             w.audit().unwrap();

@@ -79,13 +79,14 @@ pub fn anatomy(f: Figure) -> &'static Anatomy {
     }
 }
 
-/// The places of a figure that are its gland, in order: grains of what runs in it, in a body that is not made of that.
+/// The places of a figure that are its gland, in order: grains of what runs in it, in a body that is not made of that
+/// and does not go by it: what a clockwork runs on is in every joint it has.
 pub fn gland(f: Figure) -> &'static [u16] {
     use std::sync::OnceLock;
     static ALL: [OnceLock<Vec<u16>>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
     if crate::sheet::of(f).is_some() { return &[]; }
     let a = anatomy(f);
-    let Some(of) = a.bleeds.filter(|_| !a.sets && !a.drinks && !bulky(f)) else { return &[] };
+    let Some(of) = a.bleeds.filter(|_| !a.sets && !a.drinks && a.runs_on == 0. && !bulky(f)) else { return &[] };
     ALL[f as usize].get_or_init(|| crate::plan(f).slots.iter().enumerate().filter(|(_, s)| s.stuff == of && !s.worn).map(|(i, _)| i as u16).collect())
 }
 

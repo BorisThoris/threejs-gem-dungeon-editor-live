@@ -1280,6 +1280,8 @@ pub mod glands {
     /// Grains there have to be of one to be held; and how much is behind each of them, in cells of a pool. A jar holds ten.
     pub const LEAST: usize = 16;
     pub const EACH: f32 = 0.03;
+    /// How near a ball has to pass to have gone through it.
+    pub const BALL: f32 = 0.04;
     /// Tiles a second past which it does not stand being stopped. Whatever falls out of somebody, or is laid down, is slower.
     pub const BREAKS: f32 = 7.;
     /// How fast it is thrown, how much higher than one looks, how it turns, from how far before the eyes, and the seconds until

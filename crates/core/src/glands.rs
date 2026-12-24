@@ -17,12 +17,22 @@ pub(crate) fn full_of(b: &Body) -> Option<Stuff> {
     (b.left as usize >= LEAST && of.row().flow.is_some() && held.all(|s| s.stuff == of)).then_some(of)
 }
 
+/// Whether a blow goes through what is at these spots, and not past it.
+fn goes_through(cut: Cut, spots: impl Iterator<Item = V>) -> bool {
+    match cut {
+        Cut::None => false,
+        Cut::Blade { eye, normal } => { let (lo, hi) = spots.map(|p| (p - eye).dot(normal)).fold((f32::MAX, f32::MIN), |a, d| (a.0.min(d), a.1.max(d))); lo < 0. && hi > 0. }
+        Cut::Ball { eye, dir } => spots.map(|p| p - eye).any(|d| { let k = d.dot(dir); d.dot(d) - k * k < BALL * BALL }),
+    }
+}
+
 impl World {
     /// A blow has been at a body, and `off` is what leaves it. A gland that goes as a whole goes by itself; out of one that
     /// was cut through runs what was in the part that is off.
     pub(crate) fn gland_goes(&mut self, f: Figure, b: &mut Body, owner: u32, off: &mut Vec<(usize, bool)>, spots: &[V], blow: &Blow) {
         let of = gem_matter::gland(f);
-        if of.is_empty() { return; }
+        // What is swallowed, or falls over dead, has been opened by nobody.
+        if of.is_empty() || matches!(blow.cut, Cut::None) { return; }
         let mine = |i: usize| of.binary_search(&(i as u16)).is_ok();
         let (hit, all) = off.iter().filter(|o| mine(o.0)).fold((0, 0), |n, o| (n.0 + o.1 as usize, n.1 + 1));
         if all == 0 { return; }
@@ -31,10 +41,8 @@ impl World {
         let mid = sum * (1. / n);
         let to = self.within(mid.0, mid.1);
         let at = self.home(mid.0, mid.1, mid.2, to);
-        // Poison is in it once: what goes with the gland does not run out of the body as well.
-        b.drawn = true;
-        // Clean through the joint, all of it is on one side of the blade.
-        let clean = matches!(blow.cut, Cut::Blade { .. }) && (hit == 0 || hit == all) && of.iter().all(|i| !b.skin[*i as usize].held);
+        // All of it is off, and on one side of whatever struck.
+        let clean = (hit == 0 || hit == all) && of.iter().all(|i| !b.skin[*i as usize].held) && !goes_through(blow.cut, off.iter().filter(|o| mine(o.0)).map(|o| spots[o.0]));
         if !clean || all < LEAST { return self.gland_runs(stuff, all as f32 * EACH, (at.0, at.1)); }
         let mut body = Body::of(f, false, 0);
         off.retain(|(i, _)| { if mine(*i) { body.put(plan(f), *i, b.skin[*i]); body.inherits(b, *i); } !mine(*i) });
