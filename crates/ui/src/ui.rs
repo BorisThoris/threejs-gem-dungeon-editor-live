@@ -31,7 +31,9 @@ pub struct Ui {
     pub(crate) toasts: Vec<(String, f32)>,
     /// 1 just after the dark between floors, easing to 0.
     pub(crate) black: f32,
-    pub(crate) hud: Hud, pub(crate) matter: Matter, pub(crate) hints: Hints, pub(crate) marks: Marks, pub(crate) chart: Chart, pub(crate) choose: Choose, pub(crate) satchel: Satchel, pub(crate) touch: Overlay,
+    pub(crate) hud: Hud, pub(crate) matter: Matter, pub(crate) hints: Hints, pub(crate) marks: Marks,
+    pub(crate) knowhow: crate::knowhow::Knowhow, pub(crate) codex: crate::handbook::Codex,
+    pub(crate) chart: Chart, pub(crate) choose: Choose, pub(crate) satchel: Satchel, pub(crate) touch: Overlay,
     pub(crate) forge: crate::forge::Forge, pub(crate) power: crate::power::Foresight,
     /// Which binding is waiting for a key; and a line about the last one bound.
     pub(crate) listen: Option<usize>, pub(crate) swapped: String,
@@ -53,7 +55,9 @@ impl Ui {
     pub fn new(atlas: &gem_art::Atlas) -> Ui {
         Ui {
             art: Art::new(atlas), nav: Nav::default(), base: Screen::Title, stack: vec![], direct: None, t: 0., scroll: 0., scroll_to: 0., toasts: vec![], black: 0.,
-            hud: Hud::default(), matter: Matter::default(), hints: Hints::default(), marks: Marks::default(), chart: Chart::default(), choose: Choose::default(), satchel: Satchel::default(), touch: Overlay::default(),
+            hud: Hud::default(), matter: Matter::default(), hints: Hints::default(), marks: Marks::default(),
+            knowhow: Default::default(), codex: Default::default(),
+            chart: Chart::default(), choose: Choose::default(), satchel: Satchel::default(), touch: Overlay::default(),
             forge: Default::default(), power: Default::default(),
             listen: None, swapped: String::new(), before: Records::default(), sure: false, drag: None, chosen: None, calm: false, finger: 40., #[cfg(test)] log: Default::default(),
         }
@@ -137,7 +141,7 @@ impl Ui {
             Screen::Title => self.title(ctx, &mut pen, &mut acts),
             Screen::Choose => self.choose(ctx, &mut pen, &mut acts),
             Screen::Deeds => self.deeds(ctx, &mut pen),
-            Screen::Handbook => self.handbook(ctx, &mut pen),
+            Screen::Handbook => self.handbook(ctx, &mut pen, &mut acts),
             Screen::Records => self.records(ctx, &mut pen, &mut acts),
             Screen::Options => self.options(ctx, settings, &mut pen, &mut acts),
             Screen::Pause => self.pause(ctx, &mut pen, &mut acts),

@@ -63,8 +63,10 @@ fn usual(ev: Ev) -> f32 {
     match ev {
         Ev::Step => of(Stuff::Stone, Stuff::Cloth, 0.45, 0.27), Ev::Splash => of(Stuff::Water, Stuff::Cloth, 0.45, 1.),
         Ev::Tread => of(Stuff::Stone, Stuff::Bone, 0.45, 0.6), Ev::WardenStep => Touch { mail: 1., ..Touch::of(of(Stuff::Stone, Stuff::Iron, 0.9, 0.6)) }.pack(),
+        Ev::DoorOpen | Ev::DoorShut => of(Stuff::Wood, Stuff::Stone, 0.7, 0.5), Ev::Hit => of(Stuff::Bone, Stuff::Iron, 0.4, 0.6), Ev::Chest => of(Stuff::Wood, Stuff::Iron, 0.5, 0.5),
+        Ev::ComesApart => of(Stuff::Stone, Stuff::Stone, 0.6, 0.7), Ev::GroundGives => Touch { state: State::Hollow, ..Touch::of(of(Stuff::Wood, Stuff::Stone, 0.9, 1.)) }.pack(),
         Ev::Chip => of(Stuff::Wood, Stuff::Iron, 0.5, 0.6), Ev::Smash => of(Stuff::Wood, Stuff::Iron, 0.5, 1.), Ev::DoorFall => of(Stuff::Wood, Stuff::Iron, 0.7, 1.),
-        Ev::Groan => of(Stuff::Wood, Stuff::Stone, 0.5, 0.7), Ev::PieceDown => of(Stuff::Stone, Stuff::Stone, 0.5, 0.6), Ev::Creak => of(Stuff::Wood, Stuff::Stone, 0.5, 0.9 / gem_audio::touch::GIVES), Ev::WallFall | Ev::RoofFall => of(Stuff::Stone, Stuff::Stone, 0.8, 1.), Ev::Pour => patches::much(Stuff::Water as usize as f32, 0.6), Ev::PillarGives => of(Stuff::Stone, Stuff::Stone, 0.8, gem_core::tuning::building::ROOF_WARNS / gem_audio::touch::GIVES),
+        Ev::Holds => of(Stuff::Stone, Stuff::Stone, 0.9, 0.5), Ev::Groan => of(Stuff::Wood, Stuff::Stone, 0.5, 0.7), Ev::PieceDown => of(Stuff::Stone, Stuff::Stone, 0.5, 0.6), Ev::Creak => of(Stuff::Wood, Stuff::Stone, 0.5, 0.9 / gem_audio::touch::GIVES), Ev::WallFall | Ev::RoofFall => of(Stuff::Stone, Stuff::Stone, 0.8, 1.), Ev::Pour => patches::much(Stuff::Water as usize as f32, 0.6), Ev::PillarGives => of(Stuff::Stone, Stuff::Stone, 0.8, gem_core::tuning::building::ROOF_WARNS / gem_audio::touch::GIVES),
         _ => 1.,
     }
 }
@@ -111,6 +113,10 @@ fn main() {
         for (w, on, state) in [("barrel", Stuff::Wood, State::Hollow), ("table", Stuff::Wood, State::Whole), ("pillar", Stuff::Stone, State::Whole), ("grate", Stuff::Iron, State::Whole)] { for (q, force) in [("nick", 0.3), ("lump", 1.)] { variants.push((format!("chip_{w}_{q}"), Ev::Chip, Touch { on, by: Stuff::Iron, state, force, ..Touch::default() }.pack(), 1, 1.)); } }
         for on in [Stuff::Stone, Stuff::Wood, Stuff::Iron, Stuff::Bone, Stuff::Gem, Stuff::Cloth] { for (q, size) in [("bit", 0.15), ("lump", 0.5), ("block", 0.95)] { variants.push((format!("lands_{on:?}_{q}"), Ev::PieceDown, Touch { on, by: Stuff::Stone, size, force: 0.6, ..Touch::default() }.pack(), 1, 1.)); } }
         for by in [Stuff::Water, Stuff::Oil, Stuff::Slag, Stuff::Clinker, Stuff::Ash] { variants.push((format!("lands_on_{by:?}"), Ev::PieceDown, Touch { on: Stuff::Stone, by, size: 0.6, force: 0.6, ..Touch::default() }.pack(), 1, 1.)); }
+        for on in [Stuff::Wood, Stuff::Iron, Stuff::Stone] { for (q, size) in [("small", 0.5), ("big", 0.95)] { for (w, ev) in [("up", Ev::DoorOpen), ("down", Ev::DoorShut)] { variants.push((format!("door_{on:?}_{q}_{w}"), ev, Touch { on, by: Stuff::Stone, size, force: 0.5, ..Touch::default() }.pack(), 1, 1.)); } } }
+        for on in [Stuff::Flesh, Stuff::Bone, Stuff::Iron, Stuff::Stone, Stuff::Wood, Stuff::Ice] { for (q, by, force) in [("sword", Stuff::Iron, 0.6), ("axe", Stuff::Iron, 0.9), ("fist", Stuff::Flesh, 0.3)] { variants.push((format!("hit_{on:?}_{q}"), Ev::Hit, Touch { on, by, size: 0.4, force, ..Touch::default() }.pack(), 1, 1.)); } }
+        for on in [Stuff::Wood, Stuff::Iron, Stuff::Stone] { variants.push((format!("lid_{on:?}"), Ev::Chest, Touch { on, by: Stuff::Iron, size: 0.5, force: 0.5, ..Touch::default() }.pack(), 1, 1.)); }
+        for (on, by) in [(Stuff::Stone, Stuff::Stone), (Stuff::Stone, Stuff::Wood), (Stuff::Iron, Stuff::Stone), (Stuff::Wood, Stuff::Wood)] { variants.push((format!("drag_{by:?}_on_{on:?}"), Ev::PieceDown, Touch { on, by, state: State::Dragged, size: 0.7, force: 0.3, ..Touch::default() }.pack(), 1, 1.)); }
         for (w, ev) in [("golem", Ev::Grind), ("clockwork", Ev::Ratchet), ("slime", Ev::Slosh)] { for n in 0..5 { variants.push((format!("{w}_{n}"), ev, n as f32, 1, 1.)); } }
         for n in [5., 40., 300.] { variants.push((format!("arc_{n}"), Ev::Arc, n, 1, 1.)); }
         for i in 0..=6 { variants.push((format!("gem_alarm{i}"), Ev::Gem, 1., 1, i as f32)); }
@@ -176,6 +182,30 @@ fn main() {
         // A cracked wall worn down, blow after blow, with time between them to hear what it says.
         let (w, a) = { let w = World::lab_weak(3); let a = w.player.face; (w, a) };
         staged(&dir, "fall_wall", w, 30., |w, i| Input { aim: Some(a), attack: !w.building.weak.is_empty() && i % 90 == 0, ..Default::default() });
+        // One of each stuff comes apart, small and big; and the same over nothing.
+        for on in [Stuff::Wood, Stuff::Stone, Stuff::Bone, Stuff::Ice, Stuff::Gem] { for (q, size, state) in [("small", 0.3, State::Whole), ("big", 0.95, State::Whole), ("floor", 0.9, State::Hollow)] {
+            let mut a = Audio::new(SR, 7);
+            a.apply(Cmd::Scene(base));
+            let mut out = vec![];
+            a.apply(Cmd::Play { ev: Ev::ComesApart, n: Touch { on, state, size, force: 0.35 + 0.65 * size, ..Touch::default() }.pack(), at: HERE });
+            seconds(&mut a, &mut out, 3.);
+            save(&dir, &format!("apart_{on:?}_{q}").to_lowercase(), &out);
+        } }
+        // A pillar goes over onto a floor with nothing under it: of boards that hold, of boards that go, and of flags.
+        for (name, floor, goes) in [("pillar_on_boards_that_hold", Stuff::Wood, false), ("pillar_on_boards", Stuff::Wood, true), ("pillar_on_flags", Stuff::Stone, true)] {
+            let mut a = Audio::new(SR, 7);
+            a.apply(Cmd::Scene(base));
+            let (mut out, mut most) = (vec![], 0);
+            let stone = Touch { on: Stuff::Stone, by: floor, state: State::Hollow, size: 0.95, force: 0.6, mail: 0. };
+            let mut then = |a: &mut Audio, all: &[(Ev, Touch)], secs: f32| { for (ev, t) in all { a.apply(Cmd::Play { ev: *ev, n: t.pack(), at: HERE }); } for _ in 0..(secs * 50.) as usize { seconds(a, &mut out, 0.02); most = most.max(a.sounding().0); } };
+            then(&mut a, &[(Ev::PillarGives, Touch { on: Stuff::Stone, by: Stuff::Stone, size: 0.8, force: 1. / gem_audio::touch::GIVES, ..Touch::default() })], 1.);
+            then(&mut a, &[(Ev::PieceDown, stone), (Ev::ComesApart, Touch { state: State::Whole, by: floor, force: 0.5, ..stone })], 0.04);
+            if goes { then(&mut a, &[(Ev::GroundGives, Touch { on: floor, size: 0.9, force: 1., ..stone })], 0.5); }
+            then(&mut a, &[(Ev::PieceDown, Touch { by: if goes { Stuff::Stone } else { floor }, state: if goes { State::Whole } else { State::Hollow }, size: 0.6, force: 0.55, ..stone })], 0.2);
+            then(&mut a, &[(Ev::PieceDown, Touch { by: if goes { Stuff::Stone } else { floor }, state: State::Whole, size: 0.4, force: 0.4, ..stone })], 3.5);
+            save(&dir, name, &out);
+            println!("    {name}: most voices {most}");
+        }
         // What it says on its way: five stuffs, each further and further gone.
         for s in [Stuff::Wood, Stuff::Iron, Stuff::Stone, Stuff::Gem, Stuff::Ice] {
             let mut a = Audio::new(SR, 7);
