@@ -32,6 +32,7 @@ impl World {
         o += &self.ways.to_text();
         o += &self.odds.to_text();
         let _ = write!(o, " {}", self.player.wounds.to_text());
+        let _ = write!(o, " shield={} blades={}", crate::shields::to_text(self.player.gear.shield.as_ref()), self.player.gear.blades_text());
         let _ = write!(o, " {}", self.player.limbs.to_text());
         self.sim.checkpoint = o;
     }
@@ -71,6 +72,8 @@ impl World {
         if p.places() > p.slots { p.gaps = 0; }
         p.known = ids(s, "known", Item::from_index);
         p.relics = ids(s, "relics", Relic::from_index);
+        p.gear.shield = get(s, "shield").and_then(crate::shields::from_text);
+        p.gear.blades_from(get(s, "blades").unwrap_or(""));
         let charge = ids(s, "charge", |n| [Charge::Blessed, Charge::Plain, Charge::Cursed].into_iter().find(|c| *c as usize == n));
         if charge.len() == w.lore.charge.len() { w.lore.charge = charge; }
         w.deeds = ids(s, "deeds", Deed::from_index);

@@ -69,6 +69,11 @@ fn a_heavier_hand_hits_harder_and_shoves_as_before() {
     assert_eq!((flesh.0, wood.0), (0, 0));
     assert!(stone.0 > 0 && iron.0 > stone.0, "stone {stone:?}, iron {iron:?}");
     assert!(iron.1 == Mode::Dead || iron.1 == flesh.1, "{iron:?} {flesh:?}");
+    // With a shield up it is the shield that lands.
+    let mut w = alone();
+    w.lab_limb(Place::Hands, Stuff::Iron, 1.);
+    w.lab_shield(None);
+    assert_eq!(shoved(&mut w).0, 0);
 }
 #[test]
 fn the_mould_takes_what_it_says_and_gives_an_arm() {

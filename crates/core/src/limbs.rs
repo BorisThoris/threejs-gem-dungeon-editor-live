@@ -220,11 +220,13 @@ impl World {
     // ------------------------------------------------------------ what a fist is
     /// What a shove does besides shoving: harm, by the weight behind the knuckles. None for a hand of flesh, or one no heavier.
     pub fn fist(&self) -> Option<i32> {
+        // With a shield up it is the shield that lands.
+        if self.player.guards() { return None; }
         let l = self.player.limbs.of(Place::Hands)?;
         let n = (l.stuff.weighs() * l.share() * FIST).round() as i32;
         (n > 0).then_some(n.min(FIST_MOST))
     }
-    pub(crate) fn fist_sears(&self) -> bool { self.player.limbs.of(Place::Hands).is_some_and(|l| l.sears()) }
+    pub(crate) fn fist_sears(&self) -> bool { !self.player.guards() && self.player.limbs.of(Place::Hands).is_some_and(|l| l.sears()) }
     /// It lands along a line, and not as an edge does.
     pub(crate) fn punches(&self, angle: f32, ground: f32) -> Cut { self.aimed_at(angle, true, ground) }
     /// It went into somebody: what runs in them is on it now.
@@ -234,7 +236,7 @@ impl World {
     }
     /// The shove is over. What it was done with wears by it, and if it met nothing and was aimed at water, that cools it.
     pub(crate) fn fist_wears(&mut self, any: bool, reach: f32) {
-        let Some(l) = self.player.limbs.of(Place::Hands).copied() else { return };
+        let Some(l) = self.player.limbs.of(Place::Hands).copied().filter(|_| !self.player.guards()) else { return };
         if any { if l.stuff.breaks() != Breaks::Rings { self.limb_loses(Place::Hands, (TAKES as f32 * l.chips() * 0.5).ceil() as u16, false); } return; }
         if let Some((x, y)) = self.floor_ahead(reach) && self.doused_at(x, y) { self.limb_quenched(Place::Hands, x, y); }
     }

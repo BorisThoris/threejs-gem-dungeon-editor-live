@@ -182,6 +182,18 @@ Nothing is reckoned until something is cut or struck, and only in that room.
 A bay that has warned is asked again when its time is up. If what fell beside it took weight off, it holds, closes its crack and keeps
 the seam. A noise adds to the load for a moment, and fells only what was cut or overburdened.
 
+**When a roof speaks.** A roof speaks only when it means it: before a bay warns, the frame is solved to where its weight comes to rest, without the shaking of the moment. And what is cut nearly through is frayed: a layer of grains with less than a sixth of it left bears nothing, whatever its stuff.
+
+**Strain is heard in stages.** What bears too much says how far gone it is. Under half it only ticks and lets a little sand go. Then what catches on itself creaks, what does not grinds, and what rings sings two notes that beat against each other. In the last tenth its cracks run together, and there is no time left. A roof that warned and holds is told from it at once: it comes down on what bears it, once and low, and nothing in it rises.
+
+**Shields.** What is held in front is a body of its own. A blow goes along a line, and either there are boards on that line or there are not: so it is chopped, burnt and holed, shoved aside, falls with the arm that held it, and goes from hand to hand with its holes in it. What it stops leaves no wound.
+
+**What is held breaks.** A blade that is iron from the hand up snaps on something as hard as itself once it is notched from end to end, or has gone into water hot. A haft chars through under a burning head. Whoever has it goes on with what is left, and iron from hand to point carries a charge back up.
+
+**Plates.** How a blow meets iron follows from its shape: an edge pays for every grain, a point looks for the way round, and weight goes through into what is underneath; padding takes some of that. A roof on somebody's head and a hammer are the same thing. The crosshair says which it was.
+
+**Nothing counts what is hidden.** The handbook, the deeds, the records and the end of a run say how many one has found, never how many there are. What has not been met has no row in the handbook, for rows can be counted too; an empty part says what will come there. A deed about somebody (`Deed::about`) has a row once that somebody has been met, or once it is done.
+
 **What comes down is heard as what it is.** Each piece that lands sends `PieceDown` with its stuff, speed and weight; the ear adds what it falls
 on, and `touch::lands` makes the sound of the two. `audio/src/heap.rs` lets the hardest be heard every 55 ms and makes one rattle of the rest, so
 that a falling hall is a few sounds. Groans say how near the end a thing is, by the strain the rules keep, and a warning (`Creak`, `PillarGives`)
@@ -234,6 +246,8 @@ before anybody came is down already. Rooms nobody has seen are kept: nothing in 
 
 **What is left standing.** Leaning counts by where the player wants to go (`Sim::wants`), not by how fast they still move: held between a piece and
 a wall one does not move at all. A stump that is leant on for `GIVES` seconds comes off its root and is a piece like any other, so nothing broken shuts a way.
+
+**What falls is seen to fall.** The rules move a piece 60 times a second, and the picture is drawn in between: `shards/rubble.rs` remembers where everything in `lost` was a step ago, and `lost_parts` gives its place between then and now, also over an edge of the floor. What breaks off a piece in the middle of a step starts from where that piece was. The shadow it casts (`cast.rs`) goes by the same places. Under each piece the floor is dark a hand beyond its edge (`lost_patch`, mark 12 in `fx.wgsl`), fainter and wider the higher the piece is, so that what is too low to cast a shadow still lies on the floor. No rule goes by any of this.
 
 **A newcomer's first floor.** On the first floor of a first lap the Warden keeps to its own room for two minutes, unless it hears the player or
 a gem is taken. When it has struck twice, or left one life, it turns away for a while. Further down, and on later laps, it does neither. What
