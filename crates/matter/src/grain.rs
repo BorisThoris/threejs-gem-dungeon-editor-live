@@ -93,7 +93,8 @@ pub async fn blueprint(f: Figure) -> Blueprint {
     let near_eye = matches!(f, Figure::ArmLantern | Figure::ArmSword | Figure::ArmSpear | Figure::ArmAxe | Figure::ArmPistol | Figure::ArmBlunderbuss | Figure::ArmShove | Figure::ArmShield);
     // Whoever is talked to is looked in the face: as fine as the marks painted on it.
     let faced = matches!(f, Figure::Smith | Figure::Lamplighter | Figure::Watcher);
-    let grain = if near_eye { GRAIN * 0.3 } else if faced { GRAIN * 0.6 } else { GRAIN * crate::green::coarse(f) };
+    // What lies open on the bench looks as loose as on the floor, where a grain is drawn no wider than it is.
+    let grain = if near_eye { GRAIN * 0.3 } else if f == Figure::Bench { GRAIN / crate::COVER } else if faced { GRAIN * 0.6 } else { GRAIN * crate::green::coarse(f) };
     let gap = grain * SPACING / k;
     let all: Vec<u16> = (0..m.groups.len() as u16).collect();
     let balls: Vec<(V, f32)> = m.spheres().collect();
@@ -171,7 +172,7 @@ pub async fn blueprint(f: Figure) -> Blueprint {
 }
 
 /// The same all the way through: broken, it shows more of itself and not that it was a shell.
-pub fn solid(f: Figure) -> bool { matches!(f, Figure::Pillar | Figure::Statue | Figure::Post | Figure::Slab | Figure::Oak | Figure::Pine | Figure::Birch | Figure::Stump | Figure::Log) }
+pub fn solid(f: Figure) -> bool { matches!(f, Figure::Pillar | Figure::Statue | Figure::Post | Figure::Slab | Figure::Oak | Figure::Pine | Figure::Birch | Figure::Stump | Figure::Log | Figure::Block) }
 /// How much further apart the grains inside are than those on the face: near enough to be neighbours.
 const CORE: f32 = 1.68;
 /// Grains inside what is solid, in even rows shifted by half, coloured as stone is where nobody has touched it.
