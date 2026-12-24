@@ -160,11 +160,13 @@ impl Game {
         let now = w.save_exact();
         if now == self.saved && !self.no_room { return; }
         self.saved = now;
-        if self.store.put("run", &self.saved) { return; }
-        // The start of the floor is a line or two. If there is no room for that either, nothing is better than what was there:
-        // it is from before whatever has just happened.
-        if !self.saved.starts_with("gem2 ") || !self.store.put("run", &w.checkpoint_now()) { self.store.put("run", ""); }
-        if !std::mem::replace(&mut self.no_room, true) { self.ui.say("There is no room to keep all of this run. Leave, and you begin this floor again."); }
+        if self.store.put("run", &self.saved) { self.no_room = false; return; }
+        // The start of the floor is a line or two. If there is no room for that either, what was written last stays: it takes back
+        // what has happened since, and that is better than no run.
+        let floor = self.saved.starts_with("gem2 ") && self.store.put("run", &w.checkpoint_now());
+        if !std::mem::replace(&mut self.no_room, true) {
+            self.ui.say(if floor { "There is no room to keep all of this run. Leave, and you begin this floor again." } else { "Your run could not be written down. It will be tried again. If you leave before that, you come back to what was written last." });
+        }
     }
     /// Writes the run down if it is time: see `keep`.
     fn save_due(&mut self) {
@@ -659,6 +661,27 @@ mod tests {
             o.act(Action::Resume);
             assert_eq!(o.world.map(|w| w.time), line.then_some(0.));
         }
+    }
+
+    /// And where nothing at all can be written, the run that was written last is still one, until there is room again.
+    #[test]
+    fn where_nothing_can_be_written_the_last_run_stays() {
+        let all = std::rc::Rc::new(std::cell::RefCell::new(std::collections::BTreeMap::new()));
+        let open = || Game { exact: true, ..Game::new(&gem_art::Atlas::load(), Store::Small(all.clone(), usize::MAX)) };
+        let mut g = open();
+        g.start(Delver::ALL[0], Some(7));
+        play(&mut g, 60);
+        g.leave();
+        let last = all.borrow()["run"].clone();
+        g.store = Store::Small(all.clone(), 10);
+        play(&mut g, 60 * 11);
+        assert!(all.borrow()["run"] == last && g.no_room, "it is still there");
+        let mut o = open();
+        o.act(Action::Resume);
+        assert!((o.world.as_ref().unwrap().time - 1.).abs() < 0.1, "and it is a run: {}", o.world.as_ref().unwrap().time);
+        g.store = Store::Small(all.clone(), usize::MAX);
+        play(&mut g, 60 * 11);
+        assert!(all.borrow()["run"].starts_with("gem2 ") && all.borrow()["run"] != last && !g.no_room, "and tried again");
     }
 
     /// Put away in the yard and under it, a run goes on from there; and the gems of each way down are counted once.

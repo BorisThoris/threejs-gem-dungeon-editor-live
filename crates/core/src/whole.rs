@@ -23,7 +23,7 @@ const MOST: usize = 24 << 20;
 const SQUEEZE: u8 = 1;
 /// Nothing is as high up as this, or as quick.
 const HIGH: f32 = 1e4;
-/// How far over the edge of the floor somebody may have flown.
+/// How far past the rim of the floor what somebody has on their mind, or cries about, may lie.
 const FLOWN: f32 = 24.;
 
 /// What is not a type, but has a number in a save that means something only as long as these stand as they do.

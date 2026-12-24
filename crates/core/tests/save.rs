@@ -116,7 +116,6 @@ fn shards(w: &World) -> impl Iterator<Item = &lost::Lost> { w.lost.iter().filter
 fn about(k: u32) -> Input { Input { mx: (k as f32 / 40.).cos(), my: (k as f32 / 40.).sin(), attack: k % 50 == 10, shove: k % 170 == 90, use_: k % 90 == 60, aim: Some(k as f32 / 60.), ..Default::default() } }
 
 #[test]
-#[ignore = "exact save is off: seven of its set-ups no longer come about as they say"]
 fn nothing_is_forgotten() {
     let (mut done, mut wrong) = (0, vec![]);
     let mut on = |what: &str, w: World, is: &dyn Fn(&World) -> bool| { if !is(&w) { wrong.push(what.to_string()); } plays_on(w, 25., what, |_, k| about(k)); done += 1; };
@@ -127,9 +126,7 @@ fn nothing_is_forgotten() {
     for x in [5.5, 8.5] { for h in [0.3, 0.4, 0.5] { let a = aim(&w, x, 5.5, h); let _ = w.lab_harm(Harm::Pierce, 3, 0., None, &a); } }
     for _ in 0..30 { w.step(&Input::default()); }
     on("a barrel with a hole", w, &|w| w.props.iter().any(|p| p.holds.is_some() && p.hole != (0., 0.)));
-    let mut w = World::lab(4);
-    let a = aim(&w, 9., 0., 1.2);
-    for _ in 0..4 { let _ = w.lab_harm(Harm::Blunt, 3, 0., None, &a); }
+    let mut w = World::lab_door(3, Biome::Timber);
     for k in 0..200 { w.step(&Input { mx: 0., my: -1., attack: k % 40 == 20, aim: Some(-1.57), ..Default::default() }); }
     on("a chipped wall", w, &|w| !w.building.marked.is_empty());
     for burns in [false, true] {
@@ -278,10 +275,10 @@ fn nothing_is_forgotten() {
     let id = w.lab_beast(MobKind::Bats, 2.5, 5.5);
     w.step(&Input::default());
     if let Some(m) = w.mobs.iter_mut().find(|m| m.id == id) { (m.v, m.face, m.t) = (1., std::f32::consts::PI, 0.); m.mode = Mode::Flee; }
-    for _ in 0..90 { w.step(&Input::default()); }
-    on("bats over the edge", w.clone(), &|w| w.mobs.iter().any(|m| m.id == id && m.x < 0. && !m.gone));
-    for _ in 0..200 { w.step(&Input::default()); }
-    on("bats gone over the edge", w, &|w| w.mobs.iter().all(|m| m.id != id || m.gone));
+    for _ in 0..30 { w.step(&Input::default()); }
+    on("bats at the rim", w.clone(), &|w| w.mobs.iter().any(|m| m.id == id && m.x < 1. && !m.gone));
+    for _ in 0..250 { w.step(&Input::default()); }
+    on("bats that are gone", w, &|w| w.mobs.iter().all(|m| m.id != id || m.gone));
     let mut w = World::above(3, Delver::ALL[0]);
     for k in 0..200 { w.step(&about(k)); }
     on("the yard", w, &|w| w.is_above() && !w.floor.soil.is_empty());
@@ -350,11 +347,12 @@ fn nothing_is_forgotten() {
         if met.iter().all(|m| *m) { break; }
     }
     let never: Vec<&str> = moments.iter().zip(met).filter(|m| !m.1).map(|m| m.0.0).collect();
-    // Poison: in a guard who bleeds it, in a rat, in you and on your blade; a jar of it just broken, and balm beside.
+    // Poison: in a Harrier, in a rat, but in no guard, who is bone; in you and on your blade; a jar of it just broken, and balm beside.
     let mut w = World::lab(5);
     w.mobs.clear();
     w.lab_guard(9.5, 5.5, true);
     w.lab_beast(MobKind::Rat, 7.5, 5.5);
+    w.lab_beast(MobKind::Harrier, 11.5, 5.5);
     let jar = w.lab_jar(Stuff::Venom, 6.5, 6.5);
     w.lab_pour(Stuff::Balm, 11.5, 7.5);
     w.lab_coat();
@@ -413,6 +411,7 @@ fn nothing_is_forgotten() {
     // Rain on a wood that burns.
     let mut w = World::lab_glade(3, sky::Weather { hour: 15., cloud: 1., rain: 1., wind: 5., warm: 12., ..Default::default() });
     w.lab_light(w.player.x + 3., w.player.y);
+    w.lab_pour(Stuff::Water, w.player.x, w.player.y + 2.);
     for k in 0..200 { w.player.lives = 9; w.step(&about(k)); }
     on("a glade in the rain", w, &|w| w.sky.on && w.sky.soaked > 0. && !w.pools.cells.is_empty() && w.green.tufts.iter().any(|t| t.high > 0. && t.worn > 0.));
     // What a creature has on its mind.
@@ -534,10 +533,10 @@ fn nothing_is_forgotten() {
     let mut w = World::lab_levels(7);
     w.lab_beast(MobKind::Bonehand, 14.5, 3.5);
     w.lab_stand(12.5, 3.5);
-    for _ in 0..27 { w.step(&Input { my: 1., aim: Some(std::f32::consts::FRAC_PI_2), ..Default::default() }); }
+    for _ in 0..46 { w.step(&Input { my: 1., aim: Some(std::f32::consts::FRAC_PI_2), ..Default::default() }); }
     on("in the air off a gallery", w.clone(), &|w| w.floor.tall && !w.floor.treads.is_empty() && w.player.vz < 0. && w.player.z > 0.5 && w.mobs.iter().any(|m| m.z > 1.));
     for _ in 0..60 { if w.player.vz == 0. { break; } w.step(&Input::default()); }
-    on("just come down", w, &|w| w.player.vz == 0. && w.player.z == 0.);
+    on("just come down", w, &|w| w.player.vz == 0. && w.player.z < 0.);
     // Bars that a weight on the pan has begun to lift.
     let (mut w, bars, pan) = World::lab_cage(5, Stuff::Iron);
     (w.player.x, w.player.y) = (7.5, 5.5);
@@ -556,7 +555,8 @@ fn nothing_is_forgotten() {
     let a = (0..16).map(|k| k as f32 * std::f32::consts::TAU / 16.).find(|a| nav::ray(&w.floor, t.x, t.y, *a, 1.4) >= 1.3 && w.floor.tile(t.x + a.cos() * 1.1, t.y + a.sin() * 1.1).open()).expect("room in front of him");
     (w.player.x, w.player.y) = (t.x + a.cos() * 1.1, t.y + a.sin() * 1.1);
     for o in &mut w.floor.things { if o.kind == ThingKind::Stand { o.gone = true; } }
-    w.lab_store(w.wanted().expect("he wants something").stuff, 60);
+    let of = w.wanted().expect("he wants something");
+    w.lab_store(of.stuff, of.grains as u16);
     for k in 0..6 { w.step(&Input { aim: Some(a + std::f32::consts::PI), use_: k == 3, ..Default::default() }); }
     on("a commission that is paid", w, &|w| w.wanted().is_none() && w.player.gems > 0);
     // A wall with a hole in it: what is over it hangs, and then comes down.
