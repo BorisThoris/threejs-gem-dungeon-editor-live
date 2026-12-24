@@ -12,6 +12,7 @@ use crate::home::Home;
 use crate::house::Shown;
 use crate::state::*;
 use crate::tuning::DT;
+use crate::wounds::Bites;
 use gem_matter::Stuff;
 use std::fmt::{Debug, Write};
 
@@ -40,7 +41,8 @@ impl Start {
 
 /// What a menu does to the world, between two steps.
 #[derive(Clone, PartialEq, Debug)]
-pub enum Between { UseItem(usize), Swap(usize, usize), Equip(Weapon), Guess(Vec<(Item, Item)>), FaceCrown, ClimbOut, ContinueCycle, /// What is done at a forge, an anvil or lit coals: `craft::Work`.
+pub enum Between { UseItem(usize), Swap(usize, usize), Equip(Weapon), Guess(Vec<(Item, Item)>), FaceCrown, ClimbOut, ContinueCycle, /// How much of a wound the player is to feel.
+    Wounds(Bites), /// What is done at a forge, an anvil or lit coals: `craft::Work`.
     Mend, Bind(Stuff), Snuff }
 impl Between {
     pub fn on(&self, w: &mut World) {
@@ -52,6 +54,7 @@ impl Between {
             Between::FaceCrown => w.face_crown(),
             Between::ClimbOut => w.climb_out(),
             Between::ContinueCycle => w.continue_cycle(),
+            Between::Wounds(b) => w.set_bites(*b),
             Between::Mend => { let mend = w.bench().and_then(|b| b.jobs.into_iter().map(|j| j.work).find(|k| matches!(k, Work::Mend { .. }))); if let Some(k) = mend { let _ = w.work_bench(k); } }
             Between::Bind(s) => { let _ = w.work_bench(Work::Bind(*s)); }
             Between::Snuff => { let _ = w.work_bench(Work::Snuff); }
@@ -66,6 +69,7 @@ impl Between {
             Between::FaceCrown => write!(o, "do crown"),
             Between::ClimbOut => write!(o, "do climb"),
             Between::ContinueCycle => write!(o, "do again"),
+            Between::Wounds(b) => write!(o, "do wounds {}", *b as usize),
             Between::Mend => write!(o, "do mend"),
             Between::Bind(s) => write!(o, "do bind {s:?}"),
             Between::Snuff => write!(o, "do snuff"),
@@ -82,6 +86,7 @@ impl Between {
             "crown" => Between::FaceCrown,
             "climb" => Between::ClimbOut,
             "again" => Between::ContinueCycle,
+            "wounds" => Between::Wounds(*Bites::ALL.get(of.parse::<usize>().ok()?)?),
             "mend" => Between::Mend,
             "bind" => Between::Bind(crate::craft::named(of)?),
             "snuff" => Between::Snuff,
@@ -269,19 +274,25 @@ impl Tape {
 }
 fn unlike(names: &[String], a: &[u32], b: &[u32]) -> Vec<String> { names.iter().zip(a.iter().zip(b)).filter(|(_, (a, b))| a != b).map(|(n, _)| n.clone()).collect() }
 
+/// What a tape means that says nothing of wounds: one from before there were any still plays.
+const UNSAID: Bites = Bites::Off;
+
 /// Writes a tape while a run is played. It reads the world and never touches it.
-pub struct Recorder { tape: Tape, at: u32, eyes: Eyes }
+pub struct Recorder { tape: Tape, at: u32, eyes: Eyes, bites: Bites }
 impl Recorder {
     /// `w` is what `start` has just made, before its first step. None in the lab, which writes the world in too many ways.
     pub fn new(start: Start, w: &World) -> Option<Recorder> {
         if w.sim.lab { return None; }
-        let mut r = Recorder { tape: Tape { start, home: w.home.clone(), shown: w.shown.clone(), count: COUNT, parts: sums(w).iter().map(|s| s.0.into()).collect(), entries: vec![] }, at: 0, eyes: Eyes::of(w) };
+        let mut r = Recorder { tape: Tape { start, home: w.home.clone(), shown: w.shown.clone(), count: COUNT, parts: sums(w).iter().map(|s| s.0.into()).collect(), entries: vec![] }, at: 0, eyes: Eyes::of(w), bites: UNSAID };
         r.mark(w);
         Some(r)
     }
     fn mark(&mut self, w: &World) { self.tape.entries.push(Entry::Mark(marked(w))); }
     /// After every step: what it was given, and where the eyes were then. Without a view they follow the player's face.
     pub fn step(&mut self, input: &Input, view: Option<View>, w: &World) {
+        // The shell says this before a step and no menu does, so here is where it is seen.
+        let bites = w.player.wounds.bites;
+        if bites != self.bites { self.bites = bites; self.tape.entries.push(Entry::Between(Between::Wounds(bites))); }
         let given = Given::from(input);
         let bits = |v: View| (v.yaw.to_bits(), v.pitch.to_bits());
         let last = self.tape.entries.iter().rev().find_map(|e| if let Entry::Steps { look, .. } = e { Some(*look) } else { None }).unwrap_or(Look::Aim);
@@ -307,9 +318,10 @@ pub struct Player { tape: Tape, next: usize, /// Of the steps alike at `next`, h
 impl Player {
     /// None when it does not begin with anything this build can make a world of.
     pub fn new(tape: &Tape) -> Option<(World, Player)> {
-        let w = tape.start.world_as(tape.home.clone(), tape.shown.clone())?;
+        let mut w = tape.start.world_as(tape.home.clone(), tape.shown.clone())?;
         let mut p = Player { tape: tape.clone(), next: 0, done: 0, at: 0, eyes: Eyes::of(&w), from: 0, parted: None };
         p.check(&w);
+        w.set_bites(tape.entries.iter().find_map(|e| if let Entry::Between(Between::Wounds(b)) = e { Some(*b) } else { None }).unwrap_or(UNSAID));
         Some((w, p))
     }
     /// Whatever lay between, and then one step. False when there was no step left; what still lay there is done all the same.
@@ -420,6 +432,7 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             // Only what there is of it, so that a tape from before there were debts still holds.
             if p.owed > 0 { h.i(&[p.owed]); }
             if p.ill > 0. || p.mends > 0. { h.f(&[p.ill, p.mends]); }
+            if !p.wounds.whole() { h.f(&p.wounds.told_by()); }
         }),
         part("creatures", &|h| for m in &w.mobs {
             h.i(&[m.id as i32, m.kind as i32, m.mode as i32, m.hp, m.max_hp, m.room, m.wounds]);

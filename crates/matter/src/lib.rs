@@ -5,6 +5,7 @@
 //! Nothing here depends on anything, needs a thread, or gives two answers to one question.
 
 pub mod anatomy;
+pub mod arms;
 pub mod bank;
 pub mod breaks;
 pub mod beings;

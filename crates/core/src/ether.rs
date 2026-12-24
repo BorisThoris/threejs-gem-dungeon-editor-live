@@ -743,6 +743,7 @@ impl World {
         self.gear_step();
         self.craft_step();
         self.powers_step();
+        self.wounds_step();
         // A dry lamp drinks.
         let p = &mut self.player;
         if p.lamp_up && p.oil < 1. && p.ether > 0. { p.oil = 1.; p.ether = (p.ether - LAMP_DRINKS * DT).max(0.); }
@@ -776,6 +777,8 @@ impl World {
         // The beam, and what the eyes take in: the cosines of their half angles.
         let (look, wide, narrow) = ((face.cos(), face.sin()), 1.05f32.cos(), BEAM_HALF.cos());
         let beam = if self.player.lamp_up && self.player.raise > 0.8 { (self.player.sees * BEAM_REACH).min(14.) } else { 0. };
+        // Whoever has something to bind leaves the cloth where it is, to bind it with.
+        let rags = self.player.wounds.binds().is_some();
         let mut pieces = std::mem::take(&mut self.sim.pieces);
         // One that was broken in the last pass has let everybody go by now.
         let turns: Vec<Part> = pieces.iter_mut().map(|p| {
@@ -812,7 +815,7 @@ impl World {
             let ahead = dx * look.0 + dy * look.1;
             // Whoever looks at them from close by has them: out of the air too, if they are long about falling.
             let ripe = match g.mind { Mind::Fly => 0.35 + 0.7 * whim(k), Mind::Lie | Mind::Creep => 0.1 + 0.4 * whim(k), _ => f32::MAX };
-            if think && (g.worth > 0. || self.salvages(g.stuff)) && g.heat <= 0.8 && g.t > ripe && d < UNRAVEL_REACH && (d < 0.8 || ahead > d * wide) && g.worth <= self.room() && self.seen(g.x, g.y) {
+            if think && (g.worth > 0. || self.salvages(g.stuff)) && g.heat <= 0.8 && g.t > ripe && d < UNRAVEL_REACH && !(rags && g.stuff == Stuff::Cloth) && (d < 0.8 || ahead > d * wide) && g.worth <= self.room() && self.seen(g.x, g.y) {
                 self.lift(k);
                 (g.mind, g.t, g.pinned, g.host) = (Mind::Reel, 0., false, (whim(k) < 0.5) as u32);
                 self.sim.coming += g.worth;
@@ -1316,6 +1319,7 @@ impl World {
         self.pools.audit()?;
         self.growth.audit()?;
         self.player.gear.audit()?;
+        self.player.wounds.audit()?;
         if let Some(c) = self.pools.cells.iter().find(|c| { let p = self.pools.spot(c.at); self.floor.tile(p.0, p.1) == Tile::Water && c.stuff.row().warmth.melts.is_none() }) { return Err(format!("{c:?} lies in standing water")); }
         let mut heaps = vec![0u32; self.sim.heaps.len()];
         for (k, g) in self.grains.iter().enumerate() {
