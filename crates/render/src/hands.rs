@@ -101,9 +101,9 @@ impl Hands {
         let mid = self.bed.iter().fold(V::default(), |a, b| a + *b) * (1. / self.bed.len() as f32);
         for b in &mut self.bed { *b = *b - mid; }
         let much = lit.count_ones() as f32 / gem_core::blaze::LONG as f32;
-        let fuel = Fuel { of: p.blade_film(), much, wide: 0.05, on: None };
-        self.blaze.burn(&Source { key: 1, fuel, air: 1., at: [mid.0, mid.1, mid.2], bed: &self.bed, draught: (0., 0.), restless: if cam.calm { 0.3 } else { 1. }, fine: 2.5 }, dt);
-        self.blaze.draw(1, cam.fwd, 0.4, &mut out.live);
+        let fuel = Fuel { of: p.blade_film(), much, wide: 0.085, on: None };
+        self.blaze.burn(&Source { key: 1, fuel, air: 1., at: [mid.0, mid.1, mid.2], bed: &self.bed, draught: (0., 0.), restless: if cam.calm { 0.3 } else { 1. }, fine: 1.6, gathers: 0. }, dt);
+        self.blaze.draw(1, cam.fwd, 0.5, &mut out.live);
     }
 
     /// `size`: the scene in pixels. `time`: between steps, like the camera.

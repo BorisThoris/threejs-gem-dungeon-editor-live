@@ -620,12 +620,12 @@ impl Scene {
             let mid = turn.go(mid);
             let at = [at[0] + mid.0, at[1] + mid.1, at[2] + if bed.is_empty() { 0.05 } else { mid.2 }];
             let fine = if far > 7. { 0.38 } else { 1. };
-            self.flames.burn(&Source { key: t.id as u64, fuel, air: s.world.map_or(1., |w| w.air_for(t.x, t.y)), at, bed: &self.bed, draught: drawn(s, t.x, t.y), restless: if s.even { 0. } else { sways(s, t.x, t.y) }, fine }, s.flames());
+            self.flames.burn(&Source { key: t.id as u64, fuel, air: s.world.map_or(1., |w| w.air_for(t.x, t.y)), at, bed: &self.bed, draught: drawn(s, t.x, t.y), restless: if s.even { 0. } else { sways(s, t.x, t.y) }, fine, gathers: 1. }, s.flames());
         }
     }
     /// The same for one whose flame is behind glass, or drawn by something else: how bright it is now, and where its middle is.
     fn unseen(&mut self, s: &Shot, key: u64, at: V3, wide: f32, restless: f32) -> (f32, (f32, f32)) {
-        self.flames.burn(&Source { key, fuel: burning::Fuel { of: gem_matter::Stuff::Oil, much: 1., wide, on: None }, air: 1., at, bed: &[], draught: (0., 0.), restless, fine: 0.25 }, s.flames());
+        self.flames.burn(&Source { key, fuel: burning::Fuel { of: gem_matter::Stuff::Oil, much: 1., wide, on: None }, air: 1., at, bed: &[], draught: (0., 0.), restless, fine: 0.25, gathers: 1. }, s.flames());
         self.flames.light(key).unwrap_or((1., (0., 0.)))
     }
 

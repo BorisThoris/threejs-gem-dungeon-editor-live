@@ -33,7 +33,8 @@ pub struct Source<'a> {
     pub air: f32, /// The middle of what burns; and where in it, if that is known, or else anywhere as far as the fuel is wide.
     pub at: V3, pub bed: &'a [V], /// What draws it to the side, and how restless the air is: 1 as in any room, 0 quite still.
     pub draught: (f32, f32), pub restless: f32, /// How many of its grains there are, 0 to 1.
-    pub fine: f32,
+    pub fine: f32, /// How far air from the sides draws it together: not at all along a blade.
+    pub gathers: f32,
 }
 fn srgb(v: f32) -> u8 { (v.powf(1. / 2.2) * 255.).round() as u8 }
 struct Gas { at: V, v: V, warm: f32, cools: f32 }
@@ -115,7 +116,7 @@ impl Flame {
             self.gas.push(Gas { at, v: drift + V(0., 0., 0.1), warm: self.start + HEART * (1. - rim), cools: (self.start + HEART * (1. - rim) - DARK) / lasts });
         }
         let pull = V(s.draught.0, s.draught.1, -0.35 * s.draught.0.hypot(s.draught.1)) * (1.9 * tall / (life * life));
-        let draws = (2.6 / life * dt).min(1.);
+        let draws = (2.6 / life * dt * s.gathers).min(1.);
         let (mut now, mut mid) = (0., (0., 0.));
         self.gas.retain_mut(|g| {
             g.warm -= g.cools * dt;
@@ -140,7 +141,7 @@ mod tests {
     use super::*;
     use gem_matter::Stuff;
 
-    fn torch() -> Source<'static> { Source { key: 5, fuel: Fuel { of: Stuff::Tallow, much: 1., wide: 0.1, on: None }, air: 1., at: [3., 3., 1.5], bed: &[], draught: (0., 0.), restless: 1., fine: 1. } }
+    fn torch() -> Source<'static> { Source { key: 5, fuel: Fuel { of: Stuff::Tallow, much: 1., wide: 0.1, on: None }, air: 1., at: [3., 3., 1.5], bed: &[], draught: (0., 0.), restless: 1., fine: 1., gathers: 1. } }
     /// Height that nine in ten of its grains are below, how many there are, and how far its light goes from the lowest to the highest.
     fn see(s: &Source) -> (f32, usize, f32) {
         let mut f = Flames::default();
