@@ -102,7 +102,7 @@ impl Pools {
         let i = self.place(at).expect("somebody has just seen it");
         let c = &mut self.cells[i];
         if below { let u = c.under.as_mut().expect("just seen"); u.1 -= much; if u.1 < 1e-4 { let rest = u.1; let s = u.0; c.under = None; self.rev += 1; self.run.went(s, rest, Why::Dried); } }
-        else { c.deep -= much; if c.deep <= if rests(c.stuff).is_some() { 0. } else { 1e-4 } { let (s, rest) = (c.stuff, c.deep); self.take(i); self.run.went(s, rest, Why::Dried); } }
+        else { c.deep -= much; if c.deep <= if rests(c.stuff).is_some() { 0. } else { 1e-4 } { let (s, rest) = (c.stuff, c.deep); self.take(i); self.run.went(s, rest, Why::Dried); } else { self.spills(i); } }
     }
 }
 
