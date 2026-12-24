@@ -705,7 +705,8 @@ mod tests {
         assert!(all.borrow()["run"].starts_with("gem2 ") && all.borrow()["run"] != last && !g.no_room, "and tried again");
     }
 
-    /// Put away in the yard and under it, a run goes on from there; and the gems of each way down are counted once.
+    /// Put away in the yard and under it, a run goes on from there; and the gems of each way down are counted once. Where places stay,
+    /// the second way down is on the same run.
     #[test]
     fn the_yard_is_kept_too() {
         let at = Away::new("yard");
@@ -740,8 +741,9 @@ mod tests {
         let mut o3 = at.again();
         assert!(o3.world.as_ref().unwrap().is_above());
         dives(&mut o3);
-        assert_eq!((o3.records.runs, o3.records.gems_ever, o3.records.counted), (2, 5, 0));
-        o3.world.as_mut().unwrap().stats.taken = 3;
+        let stay = gem_core::tuning::places::STAY;
+        assert_eq!((o3.records.runs, o3.records.gems_ever, o3.records.counted), if stay { (1, 0, 0) } else { (2, 5, 0) });
+        o3.world.as_mut().unwrap().stats.taken = if stay { 8 } else { 3 };
         play(&mut o3, 2);
         o3.leave();
         let mut o4 = at.again();
@@ -749,7 +751,7 @@ mod tests {
         (w.player.lives, w.phase) = (0, Phase::Lost);
         // It waits a moment first, as after every coming back.
         play(&mut o4, 90);
-        assert_eq!((o4.records.runs, o4.records.gems_ever), (2, 8));
+        assert_eq!((o4.records.runs, o4.records.gems_ever), (if stay { 1 } else { 2 }, 8));
         assert_eq!(gem_core::Records::from_text(&at.open().store.get("records")).gems_ever, 8);
     }
 
