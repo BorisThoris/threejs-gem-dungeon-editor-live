@@ -200,6 +200,8 @@ impl Floor {
         f.settle();
         f.furnish();
         f.plant_land(seed);
+        // One can fall into the ravine, and nowhere else is it steeper than feet climb.
+        f.tall = true;
         f.start = START;
         (f.exit, f.exit_room) = (WAYS[0], Spot::Gate as usize);
         f.measure();
