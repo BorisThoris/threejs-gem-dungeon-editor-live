@@ -30,6 +30,7 @@ impl World {
         let _ = write!(o, " {}", self.sky.to_text());
         o += &self.ways.to_text();
         o += &self.odds.to_text();
+        let _ = write!(o, " {}", self.player.wounds.to_text());
         self.sim.checkpoint = o;
     }
     /// The run as it stood when this floor began. Empty once the run is over: a finished run cannot be resumed.
@@ -59,6 +60,7 @@ impl World {
         p.gear = crate::gear::Gear::from_text(get(s, "dull"), get(s, "plates"), get(s, "cracked"));
         p.gear.bound = crate::craft::Bound::from_text(get(s, "edges"), get(s, "coats"));
         p.craft = crate::craft::Craft::from_text(get(s, "store"), get(s, "power"));
+        p.wounds = crate::wounds::Wounds::from_text(get(s, "wounds"));
         p.items = ids(s, "items", Item::from_index);
         p.items.truncate(p.slots);
         p.gaps = num(s, "gaps").unwrap_or(0);
