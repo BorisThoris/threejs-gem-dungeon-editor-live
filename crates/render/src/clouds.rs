@@ -17,8 +17,6 @@ const STRIDE: f32 = 4.;
 /// The furthest a look leaps.
 const LEAP: usize = 15;
 
-/// How far beside a column what it has counts for the light on another: `tone` goes no further on the way to the sun.
-const SHADES: usize = 8;
 /// How far the sun goes before all of it is lit anew, as the cosine: three degrees, less than one tone on nearly every grain.
 const TURNS: f32 = 0.99863;
 
@@ -30,7 +28,8 @@ const _: () = assert!(ACROSS == Row::BITS as usize);
 pub struct Sheet { card: Vec<[u8; 4]>, /// By column: how far off along its own row the nearest cloud is.
     aside: Vec<u8>, turn: usize, up: bool,
     /// What each column had when it was last looked at, its water with it, and where the sun stood for all of them.
-    had: Vec<u16>, load: Vec<u8>, to: V3,
+    had: Vec<u16>, load: Vec<u8>, to: V3, /// How far off the columns are that the light on one goes by, with the sun there.
+    by: Vec<(i32, i32)>,
     /// By row: whose tones have to be worked out again, and who may be nearer to a cloud than it says, or further.
     pale: Vec<Row>, far: Vec<Row> }
 impl Sheet {
@@ -43,9 +42,9 @@ impl Sheet {
         // All of it at once when somebody comes out under the sky.
         let all = !self.up;
         let rows = if all { ACROSS } else { ROWS };
-        if all { *self = Sheet { card: vec![[0; 4]; WIDE * ACROSS], aside: vec![0; ACROSS * ACROSS], had: c.grains.clone(), load: c.load.clone(), to, pale: vec![Row::MAX; ACROSS], far: vec![Row::MAX; ACROSS], turn: 0, up: true }; }
+        if all { *self = Sheet { card: vec![[0; 4]; WIDE * ACROSS], aside: vec![0; ACROSS * ACROSS], had: c.grains.clone(), load: c.load.clone(), to, by: goes_by(to), pale: vec![Row::MAX; ACROSS], far: vec![Row::MAX; ACROSS], turn: 0, up: true }; }
         // At the start of a round, so that none is lit two ways.
-        if self.turn == 0 && self.to[0] * to[0] + self.to[1] * to[1] + self.to[2] * to[2] < TURNS { self.to = to; self.pale.fill(Row::MAX); }
+        if self.turn == 0 && self.to[0] * to[0] + self.to[1] * to[1] + self.to[2] * to[2] < TURNS { (self.to, self.by) = (to, goes_by(to)); self.pale.fill(Row::MAX); }
         if all { for y in 0..ACROSS { along(&c.grains[y * ACROSS..][..ACROSS], &mut self.aside[y * ACROSS..][..ACROSS]); } }
         // Far enough ahead that whatever a row goes by has been looked at before its turn comes.
         else { for y in self.turn..self.turn + rows { self.look(c, (y + LEAP) % ACROSS); } }
@@ -75,15 +74,25 @@ impl Sheet {
     fn look(&mut self, c: &Clouds, y: usize) {
         let at = y * ACROSS..(y + 1) * ACROSS;
         // Whose grains are others, whose water is, and who has a cloud now and had none, or the other way round.
-        let (mut other, mut wet, mut came) = (0, 0, 0);
+        let (mut other, mut wet, mut came): (Row, Row, Row) = (0, 0, 0);
         for (x, ((g, l), (had, load))) in c.grains[at.clone()].iter().zip(&c.load[at.clone()]).zip(self.had[at.clone()].iter_mut().zip(&mut self.load[at.clone()])).enumerate() {
             if g != had { other |= 1 << x; if (*g == 0) != (*had == 0) { came |= 1 << x; } *had = *g; }
             if l != load { *load = *l; if *g != 0 { wet |= 1 << x; } }
         }
         self.pale[y] |= wet;
-        if other != 0 { marks(&mut self.pale, other, y, SHADES); }
+        // Whoever goes by a column stands as far from it the other way.
+        if other != 0 { for (a, b) in &self.by { self.pale[(y as i32 - b).rem_euclid(ACROSS as i32) as usize] |= other.rotate_right(a.rem_euclid(ACROSS as i32) as u32); } }
         if came != 0 { along(&c.grains[at.clone()], &mut self.aside[at]); marks(&mut self.far, came, y, LEAP); }
     }
+}
+/// The columns that `column` and `tone` ask about a grain, from its own: two each way, all beside it, and those on the way to the sun.
+fn goes_by(to: V3) -> Vec<(i32, i32)> {
+    let mut by: Vec<_> = (-2..=2).flat_map(|b: i32| (-2..=2).map(move |a: i32| (a, b))).filter(|(a, b)| a.abs() < 2 && b.abs() < 2 || *a == 0 || *b == 0).collect();
+    // One that is come to just at an edge is there on both sides of it: a sum rounds otherwise in another place.
+    for k in 1..7 { let at = |v: f32| [-1e-3, 1e-3].map(|e| (0.5 + v * (k as f32 * STRIDE / PUFF) + e).floor() as i32); for a in at(to[0]) { for b in at(to[1]) { by.push((a, b)); } } }
+    by.sort_unstable();
+    by.dedup();
+    by
 }
 /// Everybody no further than `r` from one of `who` in row `y`, over the edges too.
 fn marks(rows: &mut [Row], who: Row, y: usize, r: usize) {
