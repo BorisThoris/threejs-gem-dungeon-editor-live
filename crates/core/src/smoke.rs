@@ -126,7 +126,13 @@ pub(crate) fn comes_to(f: &Floor, stuff: Stuff, from: (i32, i32), much: f32, eac
     let (Some(k), w) = (kind_of(stuff), f.w as usize) else { return 0. };
     let at = |t: (i32, i32)| (t.1 * f.w + t.0) as usize;
     let r = f.room_at[at(from)];
-    let there: Vec<usize> = (0..f.tiles.len()).filter(|&i| f.room_at[i] == r && f.tiles[i].open() && f.flags[i] & OPAQUE == 0).collect();
+    comes_over(f, k, (0..f.tiles.len()).filter(|&i| f.room_at[i] == r && f.tiles[i].open() && f.flags[i] & OPAQUE == 0).collect(), from, much, each, &[at(to)], ground)[0]
+}
+/// The same over all of `there`, in order, for each of the tiles `to`.
+#[allow(clippy::too_many_arguments)]
+fn comes_over(f: &Floor, k: usize, there: Vec<usize>, from: (i32, i32), much: f32, each: f32, to: &[usize], ground: impl Fn(i32, i32) -> f32) -> Vec<f32> {
+    let w = f.w as usize;
+    let at = |t: (i32, i32)| (t.1 * f.w + t.0) as usize;
     let beside: Vec<[Option<usize>; 4]> = there.iter().map(|i| [i - 1, i + 1, i - w, i + w].map(|j| there.binary_search(&j).ok())).collect();
     let lies: Vec<f32> = there.iter().map(|i| ground((i % w) as i32, (i / w) as i32)).collect();
     let mut has = vec![0f32; there.len()];
@@ -139,16 +145,39 @@ pub(crate) fn comes_to(f: &Floor, stuff: Stuff, from: (i32, i32), much: f32, eac
         left -= has[i];
         for j in beside[i].into_iter().flatten() { if !std::mem::replace(&mut been[j], true) { edge.push(j); } }
     }
-    let Ok(to) = there.binary_search(&at(to)) else { return 0. };
-    let mut most = has[to];
+    let to: Vec<Option<usize>> = to.iter().map(|t| there.binary_search(t).ok()).collect();
+    let over = |has: &[f32]| to.iter().map(|t| t.map_or(0., |t| has[t])).collect::<Vec<f32>>();
+    let mut most = over(&has);
     for _ in 0..(TRIED_FOR / TRIED_STEP) as usize {
         let was = has.clone();
         for (i, near) in beside.iter().enumerate().filter(|(i, _)| was[*i] > 0.) {
             for &j in near.iter().flatten() { let n = goes(k, was[i], was[j], lies[i] - lies[j], TRIED_STEP); has[i] -= n; has[j] += n; }
         }
-        most = most.max(has[to]);
+        for (m, now) in most.iter_mut().zip(over(&has)) { *m = m.max(now); }
     }
     most
+}
+/// Whether a floor that is done has no open fire where bad air gathers. Whoever filled the room could only guess how the ground would
+/// lie, and what others light or let in later they do without asking. This follows the air over the ground there is, through every
+/// way that stands open, and looks at all the flames.
+pub(crate) fn keeps_to_itself(f: &Floor) -> bool {
+    let w = f.w as usize;
+    f.made.iter().filter(|m| m.what.hollows()).flat_map(|m| &m.lies).all(|l| {
+        let (Some(k), from) = (kind_of(l.stuff), f.idx(l.x, l.y)) else { return true };
+        let (mut there, mut been, mut n) = (vec![from], vec![false; f.tiles.len()], 0);
+        been[from] = true;
+        while n < there.len() {
+            let i = there[n];
+            n += 1;
+            for j in [i - 1, i + 1, i - w, i + w] {
+                let far = ((j % w) as f32 + 0.5 - l.x).hypot((j / w) as f32 + 0.5 - l.y);
+                if far < GATHERS && f.tiles[j].open() && f.flags[j] & OPAQUE == 0 && !std::mem::replace(&mut been[j], true) { there.push(j); }
+            }
+        }
+        let flames: Vec<usize> = f.things.iter().filter(|t| !t.gone && is_alight(t) && !is_hung(t.kind)).map(|t| f.idx(t.x, t.y)).filter(|i| been[*i]).collect();
+        there.sort_unstable();
+        comes_over(f, k, there, (l.x as i32, l.y as i32), l.much, SUMP_EACH, &flames, |x, y| f.ground[(y * f.w + x) as usize]).into_iter().all(|much| !flame_lights(l.stuff, much * SUMP_SAFE))
+    })
 }
 /// Whether a flame that stands on the floor would set off so much of a stuff.
 pub(crate) fn flame_lights(stuff: Stuff, much: f32) -> bool { kind_of(stuff).is_some_and(|k| airs(k).fuel > 0. && at(k, much, FLAME) > LIGHTS) }

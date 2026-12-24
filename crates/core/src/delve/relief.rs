@@ -145,8 +145,9 @@ pub fn sculpt(p: &mut Plot, rng: &mut Rng) {
     }
     for &i in &open { f.ground[i] = q[i] as f32 * STEP; }
     for &i in &open { f.ceil[i] = if f.door_at[i] >= 0 { if f.doors[f.door_at[i] as usize].kind == DoorKind::Arch { ARCH } else { DOOR_H } } else if f.room_at[i] >= 0 { f.ceil[i].max(f.ground[i] + HEAD) } else { f.ceil[i] + f.ground[i].max(0.) }; }
-    // Where nobody built, the ground lies as it likes, with dice of its own.
+    // Where nobody built, the ground lies as it likes, with dice of its own. What has its hollow made to order keeps it.
     for r in 0..f.rooms.len() {
+        if f.made_of(r).is_some_and(|m| m.hollows()) { continue; }
         if f.site(r).shape == Shape::Cave && matches!(f.rooms[r].kind, Normal | Treasure) { let salt = Rng::named(f.seed, &format!("cave{}:{r}", f.depth)).next(); super::caves::shape(f, r, super::caves::PLAIN, salt); }
     }
     clad(f);
