@@ -156,3 +156,20 @@ fn a_broken_line_makes_no_second_run() {
         assert!(p.kept("run").unwrap().ends_with(&last), "arrives {arrives}");
     }
 }
+/// With no room in it at all the cloud takes nothing, for ever: what is kept here stays as it is, and nobody is asked anything.
+#[test]
+fn a_cloud_without_room_costs_nobody_a_save() {
+    let town = Town::default();
+    let me = town.person("Ann").me();
+    let m = machine("no-room", town.elsewhere(me));
+    let mut p = Lame { place: town.elsewhere(me), fails: u32::MAX, arrives: false };
+    for n in 1..4 {
+        let last = m.plays(n);
+        let records = m.store.get("records");
+        for _ in 0..2 {
+            assert_eq!((begin(&m.store, &mut p), send(&m.store, &mut p)), (None, None));
+            assert_eq!((m.run(), m.store.get("records")), (last.clone(), records.clone()));
+        }
+    }
+    assert_eq!(p.kept("run"), None);
+}
