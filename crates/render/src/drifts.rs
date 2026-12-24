@@ -1,10 +1,10 @@
-//! What lies along the feet of walls. Whatever is missing from a wall is on the floor below it: the earth that came in where it is
-//! torn, the course or the edge that broke out, a stone now and then where it is old, and the dust of it everywhere. How much that
-//! is says how high it lies, and `bank::rests` how steep, so every drift is as wide as it has to be. In a corner lies what came off
+//! What lies along the feet of walls. Whatever is missing from a wall is on the floor below it: the course or the edge that broke
+//! out, a stone now and then where it is old, and the dust of it everywhere. The earth that came in where one is torn is no part of
+//! this: that is real, and lies in `gem_core::heaps`. How much came off says how high it lies, and `bank::rests` how steep, so every drift is as wide as it has to be. In a corner lies what came off
 //! two walls. Doorways, steps, water and whatever has to be seen in the floor stay clear. It is worked out with the floor and
 //! costs nothing after that but its drawing. The rules know nothing of it.
 
-use crate::level::{CRUMBS, TURNED, EARTH, EDGES, FLOOR, Slab, solid};
+use crate::level::{CRUMBS, TURNED, EDGES, FLOOR, Slab, solid};
 use gem_core::land::Soil;
 use gem_core::form::{Form, UNIT, age};
 use gem_core::map::{Floor, ThingKind, Tile, is_trap};
@@ -82,7 +82,7 @@ impl Drifts {
         let mut bare: Vec<bool> = (0..f.tiles.len()).map(|i| f.tiles[i] != Tile::Floor || f.door_at[i] >= 0 || f.steps_in(i).is_some() || f.slopes(i) && !f.is_land() || f.ground[i] >= f.ceil[i]).collect();
         for t in &f.things { if is_trap(t.kind) || matches!(t.kind, ThingKind::Slab | ThingKind::Snare | ThingKind::Plate | ThingKind::Scale | ThingKind::Stairs | ThingKind::Boards | ThingKind::Sluice) { bare[f.idx(t.x, t.y)] = true; } }
         let open = |x: i32, y: i32| x >= 0 && y >= 0 && x < f.w * N && y < f.h * N && !bare[id(x / N, y / N)];
-        let [mut earth, mut chips, mut keep] = [rests(Stuff::Earth).unwrap() * DRAWN, rests(Stuff::Sand).unwrap() * DRAWN, 1.].map(|s| Lies::new(f.w, f.h, s));
+        let [mut chips, mut keep] = [rests(Stuff::Sand).unwrap() * DRAWN, 1.].map(|s| Lies::new(f.w, f.h, s));
 
         for y in 0..f.h { for x in 0..f.w {
             if bare[id(x, y)] { continue; }
@@ -107,12 +107,11 @@ impl Drifts {
                     if turns { much *= 2.; }
                     chips.put(along(s), wedge(much, chips.steep).min(HAND));
                 }
-                if let Some(b) = form.bite(x, y, k) {
+                if let Some(b) = form.bite(x, y, k).filter(|b| !b.torn) {
                     // How high the hole is, at the end where it is highest.
                     let high = ends.map(|(p, q)| { let z = |tag: u32| form.more(p, q).iter().find(|m| m.tag == tag).map(|m| m.z); z(b.tag).map_or(0., |from| z(b.tag + 1).unwrap_or(form.knots(p, q)[2]) - from) }).into_iter().fold(0., f32::max);
-                    let much = high * b.back.max(0.);
-                    let (to, h) = if b.torn { let h = wedge(much * COMES, earth.steep); (&mut earth, h) } else { let h = wedge(much, chips.steep); (&mut chips, h) };
-                    for s in 0..=N { to.put(along(s), h.min(HAND)); }
+                    let h = wedge(high * b.back.max(0.), chips.steep);
+                    for s in 0..=N { chips.put(along(s), h.min(HAND)); }
                 }
                 let mut dice = Rng::new(((id(x, y) * 4 + k) as u32).wrapping_mul(0x9e37_79b1) ^ f.seed.wrapping_mul(0x85eb_ca6b));
                 dice.next();
@@ -122,7 +121,7 @@ impl Drifts {
                 if let Some(n) = form.nick(p, q) { let wide = n.wide(); chips.put((p * N, q * N), cone(wide * wide / 2. * (n.to - n.from), chips.steep)); }
             }
         } }
-        for l in [&mut earth, &mut chips, &mut keep] { l.settle(open); }
+        for l in [&mut chips, &mut keep] { l.settle(open); }
 
         // The largest first, so that few of them are left over.
         let mut sizes: Vec<(i32, i32)> = (1..=N).flat_map(|w| (1..=N).map(move |h| (w, h))).collect();
@@ -136,9 +135,7 @@ impl Drifts {
                 let (x, y) = (tx * N + i as i32 % N, ty * N + i as i32 / N);
                 let at = [(x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)];
                 // No higher than it can be, so near to where there has to be none.
-                let own = |l: &Lies| at.map(|c| l.at(c).min((BARE - keep.at(c)) * l.steep));
-                let (dirt, dust) = (own(&earth), own(&chips));
-                let tops: [f32; 4] = std::array::from_fn(|k| dirt[k].max(dust[k]));
+                let tops = at.map(|c| chips.at(c).min((BARE - keep.at(c)) * chips.steep));
                 if tops.iter().all(|h| *h < 0.004) { return None; }
                 let tops = tops.map(|h| if h < 0.004 { RIM } else { h });
                 let part = at.map(|c| ((c.0 - tx * N) as f32 / N as f32, (c.1 - ty * N) as f32 / N as f32));
@@ -150,7 +147,7 @@ impl Drifts {
                     [0, 1].map(|j| between(o.map(|o| o[j] as f32), part[k].0, part[k].1).round() as i8)
                 });
                 self.tops.insert((x, y), tops);
-                let of = if tilts.is_some() { TURNED } else if dirt.iter().sum::<f32>() > dust.iter().sum::<f32>() * 0.6 { EARTH } else { CRUMBS };
+                let of = if tilts.is_some() { TURNED } else { CRUMBS };
                 Some(Piece { stands: std::array::from_fn(|k| foot[k] + tops[k]), nudge, of })
             });
             if all.iter().all(|p| p.is_none()) { continue; }
@@ -184,10 +181,10 @@ const BARE: f32 = 1.5;
 mod tests {
     use super::*;
 
-    /// On whole floors: none is steeper than it rests, none lies where it must not, and under every torn wall there is a heap.
+    /// On whole floors: none is steeper than it rests, and none lies where it must not.
     #[test]
     fn what_came_off_a_wall_lies_at_its_foot() {
-        let (mut torn, mut most, mut worst, mut laid, mut pieces) = (0, 0, (0, 0), 0, 0);
+        let (mut most, mut worst, mut laid, mut pieces) = (0, (0, 0), 0, 0);
         for seed in 1..25 { for depth in 1..4 {
             let f = Floor::generate(seed, depth, Default::default());
             let (form, biomes) = (Form::of(&f), vec![0; f.tiles.len()]);
@@ -203,13 +200,9 @@ mod tests {
                 assert!(f.tiles[i] == Tile::Floor && f.door_at[i] < 0 && f.steps_in(i).is_none(), "seed {seed} at {x},{y}");
                 for (a, b) in [(0, 1), (2, 3), (0, 2), (1, 3)] { assert!((h[a] - h[b]).abs() * N as f32 <= 0.95, "seed {seed} at {x},{y}: {h:?}"); }
             }
-            for y in 1..f.h - 1 { for x in 1..f.w - 1 { for (k, (a, b)) in [(0.1, 0.5), (0.5, 0.1), (0.9, 0.5), (0.5, 0.9)].into_iter().enumerate() {
-                if !form.bite(x, y, k).is_some_and(|b| b.torn) || !d.tops.contains_key(&(x * N + 2, y * N + 2)) { continue; }
-                torn += (d.over(x as f32 + a, y as f32 + b) > 0.12) as i32;
-            } } }
         } }
-        println!("{torn} heaps under torn walls, {most} pieces at most, on seed and depth {worst:?}");
+        println!("{most} faces at most, on seed and depth {worst:?}");
         println!("{pieces} pieces in {laid} faces");
-        assert!(torn > 10 && laid * 2 < pieces, "{torn}, {laid} of {pieces}");
+        assert!(laid * 2 < pieces, "{laid} of {pieces}");
     }
 }

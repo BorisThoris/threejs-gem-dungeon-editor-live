@@ -196,20 +196,24 @@ fn a_heap_bears_feet_and_stops_what_flies_into_it() {
 /// Real earth lies before torn walls when a floor begins: at rest, as high as a knee or a hip, and in nobody's way.
 #[test]
 fn earth_that_came_through_a_wall_lies_there_and_shuts_no_way() {
-    let (mut heaps, mut tall, mut high, mut torn) = (0, 0, vec![], 0);
+    let (mut heaps, mut tall, mut high, mut torn, mut covered) = (0, 0, vec![], 0, 0);
     for seed in 1..25 { for depth in 1..4 {
         let mut f = Floor::generate(seed, depth, Default::default());
-        torn += form::torn(&f).len();
+        let holes = form::torn(&f);
+        torn += holes.len();
         let was = heights::Feet::of(&{ f.tall = true; f.clone() }).unwrap();
         let w = World::lab_on(f);
+        // The earth is where the hole is, and nowhere else is any drawn.
+        covered += holes.iter().filter(|t| { let (u, v) = [(0.12, 0.5), (0.5, 0.12), (0.88, 0.5), (0.5, 0.88)][t.side]; w.heaped(t.x as f32 + u, t.y as f32 + v) > 0.12 }).count();
         let on: Vec<f32> = (0..w.floor.tiles.len()).map(|i| { let (x, y) = ((i as i32 % w.floor.w) as f32, (i as i32 / w.floor.w) as f32); (0..16).map(|k| { let p = (x + (k % 4) as f32 / 4. + 0.12, y + (k / 4) as f32 / 4. + 0.12); w.floor.ground_at(p.0, p.1) - w.floor.bare_at(p.0, p.1) }).fold(0., f32::max) }).collect();
         let top = on.iter().copied().fold(0., f32::max);
         if top > 0.25 { heaps += 1; high.push(top); tall += Floor::generate(seed, depth, Default::default()).tall as i32; }
         assert!(heights::Feet::of(&w.floor).unwrap().ways == was.ways, "seed {seed} depth {depth}: a way is shut");
     } }
     high.sort_by(f32::total_cmp);
-    println!("{torn} tiles torn; earth over .25 on {heaps} of 72 floors, {tall} of them with levels; {:?} high", (high.first(), high.get(high.len() / 2), high.last()));
+    println!("{torn} tiles torn, {covered} with earth before them; earth over .25 on {heaps} of 72 floors, {tall} of them with levels; {:?} high", (high.first(), high.get(high.len() / 2), high.last()));
     assert!(heaps > 10 && *high.last().unwrap() > 0.5);
+    assert!(covered * 2 > torn, "{covered} of {torn}");
 }
 
 /// On a floor without levels a ball goes where it is pointed, high or low, but not through a heap at a rat behind it.
