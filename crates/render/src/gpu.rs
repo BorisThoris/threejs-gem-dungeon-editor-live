@@ -56,6 +56,9 @@ impl Late {
     pub fn wanted(self, sky: bool, high: bool) -> bool { match self { Late::Hand => true, Late::ComposeAbove | Late::Land => sky, _ => high } }
     /// Whether it is made while the title stands, if the yard comes next: what is long enough to be worth standing still for there.
     pub fn on_title(self) -> bool { matches!(self, Late::ComposeAbove | Late::Land) }
+    /// Whether such a floor is not shown before this one is there. The card and the two pours around it take longer than to make
+    /// what is short, which whoever sees the floor first waits for.
+    pub fn holds_up(self, sky: bool, high: bool) -> bool { self.on_title() && self.wanted(sky, high) }
     pub fn shader(self) -> (&'static str, &'static str) { SHADERS[match self { Late::Land => 0, Late::Hand => HAND, _ => ABOVE + self as usize }] }
 }
 

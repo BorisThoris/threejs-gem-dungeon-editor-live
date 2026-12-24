@@ -33,6 +33,7 @@ pub mod sdf;
 pub mod shields;
 pub mod sheet;
 pub mod swallows;
+pub mod muffles;
 pub mod slow;
 pub mod ores;
 mod space;
