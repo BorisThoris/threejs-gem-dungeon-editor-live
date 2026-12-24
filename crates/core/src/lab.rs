@@ -310,7 +310,7 @@ impl World {
                 let (x, y, a) = ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5, k as f32 * std::f32::consts::PI / 12.);
                 // Rock it goes through, seen from built floor: too near is as bad as too far.
                 let (mut d, mut seen, mut from) = (0f32, 0., 0.);
-                while d < 14. { let j = f.idx(x + a.cos() * d, y + a.sin() * d); if f.flags[j] & SOLID != 0 { break; } if rock(j) { seen += 1.; } else { from = d; } d += 0.25; }
+                while d < 14. { let j = f.idx(x + a.cos() * d, y + a.sin() * d); if f.flags[j] & SOLID != 0 || f.door_at[j] >= 0 { break; } if rock(j) { seen += 1.; } else { from = d; } d += 0.25; }
                 (if way { seen } else if (3f32..7.).contains(&from) { seen } else { 0. }, (x, y, a))
             };
             let best = (0..f.tiles.len()).filter(|&i| free(i) && !cave(f.room_at[i]) && if way { rock(i) && f.room_at[i] < 0 } else { !rock(i) && f.room_at[i] >= 0 })

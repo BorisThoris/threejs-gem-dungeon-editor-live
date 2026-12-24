@@ -172,7 +172,7 @@ impl World {
         let items = crate::data::Item::ALL.len();
         yes([self.lore.unknown.len(), self.lore.tint.len(), self.lore.charge.len()] == [items; 3] && s.heat_band < HEAT_BANDS.len())?;
 
-        yes(self.grains.len() <= GRAINS_MAX && s.sink < GRAINS_MAX && s.pieces.len() <= 64)?;
+        yes(self.grains.len() <= GRAINS_MAX && s.sink < GRAINS_MAX && s.pieces.len() <= crate::tuning::ether::PIECES)?;
         yes(self.grains.iter().chain(self.mobs.iter().flat_map(|m| &m.maw)).all(|g| on(g.x, g.y) && g.h.abs() < HIGH && g.vx.abs().max(g.vy.abs()).max(g.vh.abs()) < HIGH))?;
         // Bats go through walls, and out over the edge, for as long as they are seen; and are kept there when they are gone.
         let near = |x: f32, y: f32| x > -FLOWN && y > -FLOWN && x < w as f32 + FLOWN && y < h as f32 + FLOWN;

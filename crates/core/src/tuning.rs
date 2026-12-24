@@ -159,6 +159,8 @@ pub mod ether {
     pub const LAMP_DRINKS: f32 = 0.9;
     /// Free grains there may be. More, and the oldest go.
     pub const GRAINS_MAX: usize = 16_000;
+    /// Pieces that fly as one, at once.
+    pub const PIECES: usize = 64;
     /// Heaps are measured in eighths of a tile, and this many grains there lie one deep.
     pub const HEAPS: usize = 8;
     pub const LAYER: u16 = 9;

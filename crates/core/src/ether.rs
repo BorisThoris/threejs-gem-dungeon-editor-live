@@ -644,9 +644,11 @@ impl World {
         let way = [0, 1].map(|k| { let k = if k == 0 { 0.5 } else if matches!(cut, Cut::Ball { .. }) { 0.6 } else { 1. }; (push.0 * rng.between(1.4, 2.6) * k + rng.between(-0.6, 0.6), push.1 * rng.between(1.4, 2.6) * k + rng.between(-0.6, 0.6), rng.between(1.2, 3.) * k, V(rng.between(-5., 5.), rng.between(-5., 5.), rng.between(-3., 3.))) });
         // Some of it is spray: more from a ball than from an edge. The rest stays together, unless there is no more creature.
         let (blast, spray) = if matches!(cut, Cut::Ball { .. }) { (5., 0.12) } else { (0.8, 0.05) };
-        let whole = [!done, true].map(|w| w && self.sim.pieces.len() < 64);
+        // Two at a time, and never more in the air than a save takes (`whole.rs`): past that it is all spray.
+        let room = self.sim.pieces.len() + 2 <= PIECES;
+        let whole = [!done, true].map(|w| w && room);
         let first = self.sim.pieces.len() as u32;
-        for (mid, w) in mid.iter().zip(&way) { self.sim.pieces.push(Piece { at: *mid, v: V(w.0, w.1, w.2), spin: w.3, t: 0., broken: false, done: false }); }
+        if room { for (mid, w) in mid.iter().zip(&way) { self.sim.pieces.push(Piece { at: *mid, v: V(w.0, w.1, w.2), spin: w.3, t: 0., broken: false, done: false }); } }
         let within = self.within(blow.at.0, blow.at.1);
         for (i, a) in &off {
             // Furniture is worth nothing to anybody: some of it lies there, and the rest is only seen to fly.
