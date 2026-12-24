@@ -118,7 +118,13 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
         if (head(m, 0u).x <= k) { lo = m; } else { hi = m - 1u; }
     }
     let h0 = head(lo, 0u);
-    let j = k - h0.x;
+    var j = k - h0.x;
+    // A small piece of something grown has a skin of its own grains only, and it says which slot each is.
+    var both = vec2u(0u);
+    if (h0.w != 0xffffffffu) {
+        both = textureLoad(skins, texel((h0.w & 0x3fffffffu) + j), 0).xy;
+        if ((h0.w >> 30u) == 1u) { j = both.y >> 13u; }
+    }
     let s = textureLoad(slots, texel(h0.y + j), 0);
     var rgb = vec3f(f32(s.w & 255u), f32((s.w >> 8u) & 255u), f32((s.w >> 16u) & 255u)) / 255.0;
     var glow = f32(s.w >> 24u) / 255.0;
@@ -126,7 +132,6 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
     var gloss = (s.z >> 24u) & 15u;
     var holds = false;
     if (h0.w != 0xffffffffu) {
-        let both = textureLoad(skins, texel(h0.w + j), 0).xy;
         let q = both.x;
         if ((q >> 31u) == 0u) { return o; }
         rgb = vec3f(f32(q & 255u), f32((q >> 8u) & 255u), f32((q >> 16u) & 255u)) / 255.0;

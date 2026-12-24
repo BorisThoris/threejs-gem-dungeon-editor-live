@@ -53,15 +53,19 @@ struct Fig { /// Whose slots these are: the lab's draft has others as soon as it
 #[derive(Clone, Copy)]
 struct Item { f: Figure, parts: (u32, u32), mid: V, r: f32, skin: u32, flash: f32, glow: f32, cut: f32, flags: u32, /// How hot the iron in the player's hand is, in the bank's steps.
     hot: f32, /// The floor it stands on.
-    ground: f32 }
+    ground: f32, /// Of a small piece of something grown, how many grains it has, those that show and those of the trunk. Its skin names each: see `PIECE`.
+    own: Option<(u32, u32, u32)> }
 /// What a room shows standing, posed when it last changed. Its parts are where they stand.
 #[derive(Default)]
 struct Set { seen: bool, key: u64, items: Vec<Item>, parts: Vec<Part>, /// The parts as they go to the card.
     bones: Vec<[f32; 4]> }
 /// A touched body's row: where it is in `skins`, how long it is, the body's `rev` when sent, and when it was last drawn.
 struct Row { id: u32, at: u32, len: u32, rev: u32, used: u64, /// What was on it when it was last coloured.
-    load: f32 }
+    load: f32, own: (u32, u32, u32) }
 
+/// On where a skin is: it holds only what is left of a small piece, and from bit `PLACE` of the second number up stands which slot each is.
+const PIECE: u32 = 1 << 30;
+const PLACE: u32 = 13;
 const WIDE: u32 = 2048;
 const BONE_ROWS: u32 = 32;
 const HEAD_ROWS: u32 = 4;
@@ -165,7 +169,7 @@ fn seen_past(all: &[(f32, f32, f32)]) -> Vec<f32> {
 #[derive(Clone, Copy)]
 struct Seen { share: f32, gives: f32, left: f32, of: (u32, u32) }
 /// Whatever stands before it, a tree keeps this much of its share: with less of it its trunk is a few big squares.
-const KEEPS: f32 = 0.12;
+const KEEPS: f32 = 0.11;
 impl Seen { fn part(&self, k: f32) -> f32 { self.share * (1. - self.gives * (1. - (k * self.left).max(KEEPS))) } }
 /// How much of their share they may have, so that all in sight stay under `most`, as far as those hard by leave room for it.
 fn spare(all: &[Seen], most: f32) -> f32 {
@@ -186,7 +190,7 @@ fn stand(p: &Pose, one: &mut Vec<Part>, out: &mut Vec<Part>) {
     out.extend(one.iter().map(|q| Part { at: turn.go(q.at) + V(p.at[0], p.at[1], p.at[2]), turn: turn.then(q.turn) }));
 }
 fn item(p: &Pose, parts: (u32, u32)) -> Item {
-    Item { f: p.f, parts, mid: V(p.at[0], p.at[1], p.at[2] + 0.5), r: plan(p.f).size.1.max(0.8), skin: u32::MAX, hot: 0., ground: p.at[2], flash: p.flash, glow: p.glow, cut: p.cut, flags: (if !p.dead { 0 } else if p.f == Figure::Stump { CHAR } else { DEAD }) | leafy(p.leaf) }
+    Item { f: p.f, parts, mid: V(p.at[0], p.at[1], p.at[2] + 0.5), r: plan(p.f).size.1.max(0.8), skin: u32::MAX, hot: 0., ground: p.at[2], own: None, flash: p.flash, glow: p.glow, cut: p.cut, flags: (if !p.dead { 0 } else if p.f == Figure::Stump { CHAR } else { DEAD }) | leafy(p.leaf) }
 }
 
 impl Grains {
@@ -215,8 +219,13 @@ impl Grains {
         self.one = one;
         let mid = self.parts.get(from as usize).map_or(V::default(), |p| p.at + V(0., 0., if gem_matter::green::sways(f) > 0. { 0.5 } else { 0. }));
         let holes = !body.skin.is_empty() && (body.left as usize) < body.skin.len();
-        let skin = if body.skin.is_empty() { u32::MAX } else { self.skin(id, f, body) };
-        self.items.push(Item { f, parts: (from, self.parts.len() as u32), mid, r: plan(f).size.1.max(1.), skin, hot: 0., ground, flash, glow, cut: 99., flags: if holes { HOLES } else { 0 } | ((std::mem::take(&mut self.wet).clamp(0., 1.) * 255.) as u32) << WET | ((std::mem::take(&mut self.sick).clamp(0., 1.) * 15.).ceil() as u32) << SICK });
+        let (mut skin, mut own) = (u32::MAX, None);
+        if holes && gem_matter::tree::is(f) && self.lens == Lens::Off && body.left as usize * 2 < body.skin.len() {
+            // With no room for it, it is better not seen than seen as a whole tree.
+            let Some((at, n)) = self.piece(id, f, body) else { self.parts.truncate(from as usize); (self.wet, self.sick) = (0., 0.); return; };
+            (skin, own) = (at | PIECE, Some(n));
+        } else if !body.skin.is_empty() { skin = self.skin(id, f, body); }
+        self.items.push(Item { f, parts: (from, self.parts.len() as u32), mid, r: plan(f).size.1.max(1.), skin, hot: 0., ground, own, flash, glow, cut: 99., flags: if holes { HOLES } else { 0 } | ((std::mem::take(&mut self.wet).clamp(0., 1.) * 255.) as u32) << WET | ((std::mem::take(&mut self.sick).clamp(0., 1.) * 15.).ceil() as u32) << SICK });
     }
     /// The last of them is not seen above this height.
     pub fn trim(&mut self, h: f32) { if let Some(i) = self.items.last_mut() { i.cut = h; } }
@@ -245,7 +254,7 @@ impl Grains {
         let fire = plan(f).flame.and_then(|(k, v)| one.get(k as usize).map(|p| p.put(v) + shift));
         self.one = one;
         let skin = self.skin(HELD | f as u32, f, body);
-        self.items.push(Item { f, parts: (from, self.parts.len() as u32), mid: e, r: 9., skin, hot: hot * bank::ALIGHT as f32, ground: 0., flash: 0., glow, cut: 99., flags: HAND });
+        self.items.push(Item { f, parts: (from, self.parts.len() as u32), mid: e, r: 9., skin, hot: hot * bank::ALIGHT as f32, ground: 0., own: None, flash: 0., glow, cut: 99., flags: HAND });
         fire
     }
 
@@ -297,7 +306,7 @@ impl Grains {
                 for r in &self.rows { if r.at >= at + need { break; } at = at.max(r.at + r.len.div_ceil(WIDE) * WIDE); }
                 let own = if id & (HELD | WHOLE) == HELD { 0 } else { HELD_ROWS };
                 if at + need > (SKIN_ROWS - own) * WIDE { return None; }
-                self.rows.push(Row { id, at, len, rev: 0, used: 0, load: 0. });
+                self.rows.push(Row { id, at, len, rev: 0, used: 0, load: 0., own: (0, 0, 0) });
                 self.rows.len() - 1
             }
         };
@@ -330,6 +339,26 @@ impl Grains {
             self.skins[(at + k) as usize] = [c[0] as u32 | (c[1] as u32) << 8 | (c[2] as u32) << 16 | (held as u32) << 31, 0];
         }
         for r in at / WIDE..(at + to.len() as u32).div_ceil(WIDE) { if !self.dirty.contains(&r) { self.dirty.push(r); } }
+    }
+    /// Where a small piece of something grown keeps the grains it still has, and no others: each with its place among the figure's slots.
+    fn piece(&mut self, id: u32, f: Figure, body: &Body) -> Option<(u32, (u32, u32, u32))> {
+        let i = self.row(id, body.left.max(1))?;
+        if self.rows[i].rev == 0 || self.rows[i].rev != body.rev.max(1) {
+            self.fig(f);
+            let (p, to) = (plan(f), &self.figs[f as usize].as_ref().expect("made above").to);
+            let mut has: Vec<(u32, usize)> = (0..body.skin.len().min(to.len())).filter(|&j| body.skin[j].held).map(|j| (to[j], j)).collect();
+            has.sort_unstable();
+            let row = &mut self.rows[i];
+            has.truncate(row.len as usize);
+            for (k, &(slot, j)) in has.iter().enumerate() {
+                let t = state::texel(p, body, j);
+                self.skins[row.at as usize + k] = [t[0], t[1] | slot << PLACE];
+            }
+            let count = |is: fn(&Slot) -> bool| has.iter().filter(|h| is(&p.slots[h.1])).count() as u32;
+            (row.rev, row.own) = (body.rev.max(1), (has.len() as u32, count(|s| !s.core), count(is_stem)));
+            for r in row.at / WIDE..(row.at + row.len).div_ceil(WIDE) { if !self.dirty.contains(&r) { self.dirty.push(r); } }
+        }
+        Some((self.rows[i].at, self.rows[i].own))
     }
     /// Where a touched body keeps its skin on the card; marked to go up again if it changed.
     fn skin(&mut self, id: u32, f: Figure, body: &Body) -> u32 {
@@ -475,7 +504,7 @@ impl Grains {
         let all: Vec<_> = wanted.iter().filter(|w| grown(w.0.f)).map(|w| {
             let (g, left) = (self.fig(w.0.f), shows.next().unwrap_or(1.));
             let far = seen(&w.0, w.1);
-            Seen { share: share(far), gives: gives(far), left, of: (g.shell, g.trunk) }
+            Seen { share: share(far), gives: gives(far), left, of: w.0.own.map_or((g.shell, g.trunk), |o| (o.1, o.2)) }
         }).collect();
         let spare = spare(&all, most);
         let mut parts = all.iter().map(|a| a.part(spare));
@@ -496,7 +525,8 @@ impl Grains {
             let (mut n, mut flags) = (n, it.flags);
             if grown(f) {
                 let part = parts.next().unwrap_or(1.);
-                (n, wide) = (if part == 1. && it.flags & HOLES != 0 { fig.all } else { drawn((fig.shell, fig.trunk), part) as u32 }, wider(part));
+                let (all, shell, trunk) = it.own.unwrap_or((fig.all, fig.shell, fig.trunk));
+                (n, wide) = (if part == 1. && it.flags & HOLES != 0 { all } else { (drawn((shell, trunk), part) as u32).max(shell.min(1)) }, wider(part));
                 flags |= (((1. - wider(stem(part)) / wide) * 30.).round().clamp(0., 15.) as u32) << SLIM;
             }
             let side = plan(f).grain * gem_matter::COVER * wide;
@@ -638,6 +668,29 @@ mod tests {
         }
         // As much of the crown is covered from afar as near by.
         for k in [1., 0.5, 0.25, 0.05] { let c = k * wider(k) * wider(k); assert!((0.99..1.3).contains(&c), "{k}: {c}"); }
+    }
+    /// A tree in forty pieces costs about what the tree did, and every piece finds room for its own grains.
+    #[test]
+    fn pieces_of_a_tree_cost_no_more_than_the_tree() {
+        let (f, mut g) = (Figure::Oak, Grains::default());
+        let n = plan(f).slots.len();
+        g.begin(0.1, Lens::Off);
+        let mut all = vec![0; n];
+        for id in 0..40 {
+            let mut b = Body::whole(f);
+            for (j, s) in b.skin.iter_mut().enumerate() { s.held = j % 40 == id as usize; }
+            b.left = b.skin.iter().filter(|s| s.held).count() as u32;
+            g.body(id, f, &b, 0., 0., 0., |parts, _| parts.push(Part::default()));
+            let it = *g.items.last().unwrap();
+            let ((many, shell, trunk), at) = (it.own.unwrap(), (it.skin & !PIECE) as usize);
+            assert!(it.skin & PIECE != 0 && many == b.left && trunk <= shell && shell <= many);
+            let to = &g.figs[f as usize].as_ref().unwrap().to;
+            for (k, t) in g.skins[at..at + many as usize].iter().enumerate() {
+                assert!(t[0] >> 31 == 1 && (k == 0 || g.skins[at + k - 1][1] >> PLACE < t[1] >> PLACE));
+                all[to.iter().position(|&w| w == t[1] >> PLACE).unwrap()] += 1;
+            }
+        }
+        assert!(g.items.len() == 40 && all.iter().all(|&k| k == 1));
     }
     #[test]
     fn a_lens_has_a_row_for_what_was_never_hit() {
