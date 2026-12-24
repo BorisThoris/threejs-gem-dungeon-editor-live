@@ -447,6 +447,9 @@ impl Gpu {
     /// Heights in sixteen bits: two pictures of `MAP` by `MAP` side by side, with room for two more.
     pub fn send_highs(&self, texels: &[[u8; 4]]) { if !texels.is_empty() { self.send_ground(0, HIGHS, bytemuck::cast_slice(texels), 2 * MAP, (2 * MAP, MAP)); } }
 
+    /// Snow on roofs: the two pictures beside those.
+    pub fn send_roofs(&self, texels: &[[u8; 4]]) { self.send_ground(2 * MAP, HIGHS, bytemuck::cast_slice(texels), 2 * MAP, (2 * MAP, MAP)); }
+
     /// What is out of the walls: beside the tiles.
     pub fn send_marks(&self, texels: &[[u8; 4]]) { use crate::marks::{TALL, WIDE}; self.send_ground(MAP, TILES, bytemuck::cast_slice(texels), WIDE, (WIDE, TALL)); }
 

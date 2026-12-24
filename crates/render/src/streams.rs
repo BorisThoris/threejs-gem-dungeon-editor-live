@@ -207,7 +207,7 @@ mod tests {
     }
     fn put(w: &mut World, stuff: Stuff, x: f32, y: f32) {
         let at = ((y * CELLS as f32) as i32 * w.floor.w * CELLS + (x * CELLS as f32) as i32) as u32;
-        w.pools.cells.push(gem_core::wet::Cell { at, stuff, deep: 1., warm: -5., under: None });
+        w.pools.cells.push(gem_core::wet::Cell { at, stuff, deep: 1., warm: -5., under: None, wet: 0. });
         w.pools.rev += 1;
     }
     /// Through fair weather, rain, frost and thaw, with something poured in and something in the way, the card has what a new one

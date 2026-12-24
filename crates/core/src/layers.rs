@@ -1,12 +1,12 @@
 //! What the ground under the country is made of where nobody has dug or built, down to below the last floor. It is a sum and not a
 //! store: a seed has its beds, how they lie, and the faults that cut them, and any place is worked out from that when somebody asks.
 //!
-//! From the top: sand, clay, chalk with its flint, limestone, then sandstone, slate and coal by turns, and granite under all. The beds
+//! From the top: sand, clay, chalk with its flint, limestone with caverns in it, then sandstone, slate and coal by turns, and granite under all. The beds
 //! tilt and fold, the more the deeper; beyond a fault they go on higher or lower. What stands above the yard is sandstone, for only
 //! what is hard is still there. Turf and earth are a skin that follows the land, so whoever asks for them says how high that is.
 //!
 //! Where something is goes by whole numbers alone, so it is the same everywhere. Places are in quarters of a tile, as east, south and
-//! up in the country; inside, everything is in 64ths. What is built, dug or hollow is for whoever asks first to know.
+//! up in the country; inside, everything is in 64ths. What is built or dug is for whoever asks first to know.
 
 use crate::land::Soil;
 use crate::rng::Rng;
@@ -22,9 +22,10 @@ impl Bed {
         match self { Bed::Turf | Bed::Earth | Bed::Clay => Stuff::Earth, Bed::Sand => Stuff::Sand, Bed::Gravel => Stuff::Gravel, _ => Stuff::Stone }
     }
 }
-/// What is in one place: which bed, how sound it is and how wet, 255 being all, and whether there is ore in it.
+/// What is in one place: which bed, how sound it is and how wet, 255 being all, and whether there is ore in it. `hollow`: water has
+/// eaten a cavern out of the bed there, and where that is wet through a stream stands in it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Lies { pub bed: Bed, pub sound: u8, pub wet: u8, pub ore: bool }
+pub struct Lies { pub bed: Bed, pub sound: u8, pub wet: u8, pub ore: bool, pub hollow: bool }
 /// As much of a column as is the same all through, from `low` up to but not with `high`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Run { pub low: i32, pub high: i32, pub is: Lies }
@@ -133,7 +134,20 @@ impl Over<'_> {
             _ => 0,
         };
         let ore = matches!(bed, Bed::Granite | Bed::Slate | Bed::Limestone) && self.of.seams.iter().any(|s| s.beyond(x, y, z).abs() < s.by && wave(s.salt ^ 1, x + z, y - z, SEAM_LONG) > SEAM_GAPS);
-        Lies { bed, sound, wet, ore }
+        match nth.filter(|_| bed == Bed::Limestone).and_then(|k| self.cave(deep - self.feet[k - 1], self.feet[k] - self.feet[k - 1])) {
+            Some(stream) => Lies { bed, sound, wet: if stream { 255 } else { 0 }, ore: false, hollow: true },
+            None => Lies { bed, sound, wet, ore, hollow: false },
+        }
+    }
+    /// Whether a cavern is so far down in a bed that is so thick, and whether its stream is there. They wind through it halfway down,
+    /// here so low that one crawls and there as wide as a hall. Under one seed most of them hang together, under another a third.
+    fn cave(&self, down: i32, thick: i32) -> Option<bool> {
+        let off = wave(self.of.salt ^ 48, self.x, self.y, CAVES.0).abs();
+        let wide = CAVES.1 + wave(self.of.salt ^ 49, self.x, self.y, CAVES.0 / 2) * CAVES.2 / ONE;
+        if off >= wide { return None; }
+        let high = thick * CAVE_HIGH / 100 * (wide * wide - off * off) / (wide * wide);
+        let under = down - thick / 2;
+        (under.abs() < high).then_some(under > thick * CAVE_HIGH / 100 - STREAM)
     }
     fn under(&self, z: i32, top: i32, soil: Soil) -> Option<Lies> {
         let deep = top - mid(z);
@@ -146,7 +160,7 @@ impl Over<'_> {
             _ if deep < earth => Some(Bed::Earth),
             _ => None,
         };
-        Some(skin.map_or_else(|| self.at(z), |bed| Lies { bed, sound: 255, wet: if soil == Soil::Marsh { 255 } else { DAMP }, ore: false }))
+        Some(skin.map_or_else(|| self.at(z), |bed| Lies { bed, sound: 255, wet: if soil == Soil::Marsh { 255 } else { DAMP }, ore: false, hollow: false }))
     }
     /// Whether a piece of flint lies so far down in the chalk: in bands, each with its own gaps.
     fn flint(&self, down: i32) -> bool {
