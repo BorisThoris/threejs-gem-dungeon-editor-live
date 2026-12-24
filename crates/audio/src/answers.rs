@@ -35,7 +35,7 @@ fn beside(f: &Floor, i: usize, j: usize) -> Option<Bands> {
         if f.flags[j] & OPAQUE == 0 { return Some(OPEN); }
         return Some(f.doors.get(f.door_at[j] as usize).map_or(Stuff::Wood, |d| mostly(doors::figure(f, d))).swallows());
     }
-    if !f.tiles[j].open() { return Some(tread::faced(f.built_at(i)).swallows()); }
+    if !f.tiles[j].open() { return Some(f.faced(i).swallows()); }
     (f.room_at[j] != f.room_at[i]).then_some(OPEN)
 }
 
@@ -53,7 +53,7 @@ pub fn rooms(f: &Floor) -> Vec<Answer> {
         let high = if sky { 3. } else { (f.ceil[i] - f.ground[i]).max(0.5) };
         air[r] += high * METRE * tile;
         face(r, tile, runs_at(f, i).swallows());
-        face(r, tile, if sky { OPEN } else { tread::faced(f.built_at(i)).swallows() });
+        face(r, tile, if sky { OPEN } else { f.faced(i).swallows() });
         for j in [i - 1, i + 1, i - w, i + w] { if let Some(a) = beside(f, i, j) { face(r, high * tile, a); } }
     }
     // What stands about, by what it is made of and how much of it there is to meet.
@@ -87,12 +87,12 @@ pub fn faces(f: &Floor, x: f32, y: f32) -> [Echo; 6] {
         let (ox, oy) = to(n);
         let next = (oy.clamp(0, f.h - 1) * f.w + ox.clamp(0, f.w - 1)) as usize;
         let off = match (dx, dy) { (1, _) => ox as f32 - x, (-1, _) => x - (ox + 1) as f32, (_, 1) => oy as f32 - y, _ => y - (oy + 1) as f32 };
-        out[k] = give(off.max(0.1), (dy as f32).atan2(dx as f32), beside(f, last, next).unwrap_or_else(|| tread::faced(f.built_at(last)).swallows()));
+        out[k] = give(off.max(0.1), (dy as f32).atan2(dx as f32), beside(f, last, next).unwrap_or_else(|| f.faced(last).swallows()));
     }
     // At the height of an ear.
     let ear = gem_core::tuning::EYE_H;
     out[4] = give(ear, f32::NAN, runs_at(f, i).swallows());
-    if !(f.is_land() && f.ceil[i] >= SKY) { out[5] = give((f.ceil[i] - f.ground[i] - ear).max(0.2), f32::NAN, tread::faced(f.built_at(i)).swallows()); }
+    if !(f.is_land() && f.ceil[i] >= SKY) { out[5] = give((f.ceil[i] - f.ground[i] - ear).max(0.2), f32::NAN, f.faced(i).swallows()); }
     out.sort_by(|a, b| (a.left == [0.; 3]).cmp(&(b.left == [0.; 3])).then(a.late.total_cmp(&b.late)));
     out
 }

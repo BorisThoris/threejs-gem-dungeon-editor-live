@@ -549,6 +549,7 @@ fn breaking_and_mending_never_pays() {
         w.lab_store(s, 400);
         w.player.ether = 90.;
         let (mut had, mut sum, mut mended) = (400, all(&w), 0);
+        let mut ledger = w.lab_ledger(s);
         for _ in 0..6 {
             for _ in 0..if s == Stuff::Wood { 1 } else { 8 } { for k in 0..60 { step(&mut w, Input { attack: k == 0, aim: Some(a), pitch, ..Default::default() }); } }
             // From a little way off, or it is in the way of itself.
@@ -556,16 +557,24 @@ fn breaking_and_mending_never_pays() {
             look(&mut w, 3., a);
             let before = w.player.craft.store.of(s);
             assert!(mended == 0 || before <= had, "{s:?}: {had} then {before}");
+            // Enough for the next one, or it is refused, and what is broken after that was never mended.
+            let more = 200u16.saturating_sub(before);
+            w.lab_store(s, more);
+            (ledger, sum) = (ledger + more as i64, sum + 90. - w.player.ether);
+            w.player.ether = 90.;
             w.player.craft.power = Power::Mend;
             for power in [true, true, false] { step(&mut w, Input { power, aim: Some(a), pitch, ..Default::default() }); }
             if saw(&w, Ev::Worked) { mended += 1; }
             if s == Stuff::Stone { at(&mut w, x, y); }
             w.events.clear();
-            had = before;
+            had = before + more;
+            // What is gone from a wall is not in the ledger.
+            assert!(s == Stuff::Stone || w.lab_ledger(s) <= ledger, "{s:?}: {ledger} then {}, made of nothing", w.lab_ledger(s));
+            ledger = w.lab_ledger(s);
             assert!(all(&w) <= sum + 0.01, "{sum} then {}", all(&w));
             sum = all(&w);
         }
-        assert!(mended > 0, "{s:?}");
+        assert_eq!(mended, 6, "{s:?}");
     }
 }
 #[test]

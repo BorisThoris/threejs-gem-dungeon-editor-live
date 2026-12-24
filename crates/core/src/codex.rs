@@ -26,7 +26,8 @@ pub enum Trait { /// What it does to an edge, and whether a ball does better.
     Melts, Freezes, /// What it does where it grows: to a step, to the dark, and to what lies in it.
     Hushes, Shines, Stills, /// It gives way at once to a blow that is heavy enough, and makes an edge of its own.
     Cracks, Hones, /// It lies in pools, and that is all there is to say of it.
-    Runs }
+    Runs, /// What it is when it hangs in the air.
+    Airs }
 /// Whether anything there is has some of it in its blueprint.
 fn built(s: Stuff) -> bool {
     static OF: std::sync::OnceLock<Vec<bool>> = std::sync::OnceLock::new();
@@ -39,17 +40,18 @@ pub fn there(s: Stuff) -> bool { built(s) || s.row().flow.is_some() || s.row().g
 /// The rows of `MEETINGS` a page has something to say about: what the stuff is in, and what leaves it behind.
 pub fn concerns(s: Stuff, row: &(Stuff, Stuff, Meet)) -> bool { row.0 == s || row.1 == s || matches!(row.2, Meet::Set(_)) && s == crate::tuning::flow::CRUST }
 impl Trait {
-    pub const ALL: [Trait; 14] = { use Trait::*; [Blade, Ball, Fire, Sears, Carries, Slick, Melts, Freezes, Hushes, Shines, Stills, Cracks, Hones, Runs] };
+    pub const ALL: [Trait; 15] = { use Trait::*; [Blade, Ball, Fire, Sears, Carries, Slick, Melts, Freezes, Hushes, Shines, Stills, Cracks, Hones, Runs, Airs] };
     /// Whether there is anything of the kind to say of a stuff.
     pub fn of(self, s: Stuff) -> bool {
         let k = s.row();
         match self {
             Trait::Blade => k.edge > 1., Trait::Ball => k.edge >= 2. && k.ball < k.edge * 0.75,
-            Trait::Fire => k.tinder > 0. || k.flow.is_none() && !bank::sears(s), Trait::Sears => bank::sears(s), Trait::Carries => bank::carries(s), Trait::Slick => bank::slick(s),
+            Trait::Fire => (k.tinder > 0. || k.flow.is_none() && !bank::sears(s)) && (k.flow.is_some() || k.grows.is_some() || k.airs.is_none_or(|a| a.fuel == 0.)), Trait::Sears => bank::sears(s), Trait::Carries => bank::carries(s), Trait::Slick => bank::slick(s),
             Trait::Melts => k.warmth.melts.is_some(), Trait::Freezes => k.warmth.freezes.is_some(),
             Trait::Hushes => k.grows.is_some_and(|g| g.hush > 0.), Trait::Shines => k.grows.is_some_and(|g| g.light > 0), Trait::Stills => k.grows.is_some_and(|g| g.holds),
             Trait::Cracks => k.cracks > 0, Trait::Hones => s.hone().is_some(),
-            Trait::Runs => k.flow.is_some() && !Trait::ALL.into_iter().any(|t| t != Trait::Runs && t.of(s)),
+            Trait::Runs => k.flow.is_some() && !Trait::ALL.into_iter().any(|t| !matches!(t, Trait::Runs | Trait::Airs) && t.of(s)),
+            Trait::Airs => k.airs.is_some(),
         }
     }
     /// Whether anybody could ever find it out. Only a body cracks, and none is made of some that would; and what runs cannot be
@@ -100,6 +102,14 @@ pub(crate) fn food_word(f: Food) -> String { match f { Food::Lying(s) | Food::Gr
 /// was done to it (`Done`), and rows of `APPETITES`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Seen { did: Vec<(u8, u8)>, deeds: Vec<(u8, u8)>, ate: Vec<u8> }
+crate::pack::pack!(Seen { did, deeds, ate });
+impl Seen {
+    /// Every number stands for something there is: `Learnt::codex_watch` does not ask.
+    pub(crate) fn sane(&self) -> bool {
+        let both = |v: &[(u8, u8)], a: usize, b: usize| v.iter().all(|p| (p.0 as usize) < a && (p.1 as usize) < b);
+        both(&self.did, Stuff::ALL.len(), Trait::ALL.len()) && both(&self.deeds, MOBS.len(), Done::ALL.len()) && self.ate.iter().all(|i| (*i as usize) < APPETITES.len())
+    }
+}
 
 /// What a creature is made of, off its blueprint.
 #[derive(Clone, Debug, Default)]
@@ -183,6 +193,9 @@ impl Learnt {
                 if !wet && c.deep > 0.4 { mark(c.stuff, Trait::Shines, x, y); }
                 if wet { mark(c.stuff, Trait::Runs, x, y); }
             }
+            for i in w.smoke.tiles().iter().skip(turn).step_by(LOOKS).map(|i| *i as usize) { for (k, s) in crate::smoke::HANGS.into_iter().enumerate() {
+                if w.smoke.of_kind(k, i) > 0.05 { mark(s, Trait::Airs, (i as i32 % w.floor.w) as f32 + 0.5, (i as i32 / w.floor.w) as f32 + 0.5); }
+            } }
             for f in &w.fires { mark(Stuff::Ember, Trait::Sears, f.x as f32 + 0.5, f.y as f32 + 0.5); }
             if turn == 0 {
                 // Whoever burns, and whatever is hot enough to.
@@ -311,3 +324,22 @@ impl World {
 }
 /// Whether what is in a thing can be told by the look of it: every one of its kind holds the same.
 fn plain(t: &Thing) -> bool { let is = crate::props::holds(t); (1..=3).all(|n| crate::props::holds(&Thing { n, ..t.clone() }) == is) }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A save can say anything, and `Learnt::codex_watch` looks these numbers up without asking.
+    #[test]
+    fn a_save_cannot_name_what_there_is_not() {
+        let back = |codex: Seen| { let mut w = World::new(3, crate::data::Delver::ALL[0]); w.codex = codex; World::save_unpack(&w.save_pack()).0 };
+        let (stuffs, traits, beasts, deeds, rows) = (Stuff::ALL.len() as u8, Trait::ALL.len() as u8, MOBS.len() as u8, Done::ALL.len() as u8, APPETITES.len() as u8);
+        let last = Seen { did: vec![(stuffs - 1, traits - 1)], deeds: vec![(beasts - 1, deeds - 1)], ate: vec![rows - 1] };
+        let w = back(last.clone()).expect("the last of each is one");
+        assert_eq!(w.codex, last);
+        Learnt::default().codex_watch(&w);
+        for did in [(stuffs, 0), (0, traits)] { assert!(back(Seen { did: vec![did], ..Default::default() }).is_none(), "{did:?}"); }
+        for deed in [(beasts, 0), (0, deeds)] { assert!(back(Seen { deeds: vec![deed], ..Default::default() }).is_none(), "{deed:?}"); }
+        assert!(back(Seen { ate: vec![rows], ..Default::default() }).is_none());
+    }
+}

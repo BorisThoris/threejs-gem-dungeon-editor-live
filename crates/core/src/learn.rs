@@ -41,6 +41,7 @@ impl Learnt {
             new.extend(w.pools.cells.iter().skip(turn).step_by(LOOKS).filter_map(|c| { let (x, y) = w.pools.spot(c.at); at(c.stuff, x, y) }));
             new.extend(w.growth.cells.iter().skip(turn).step_by(LOOKS).filter_map(|c| { let (x, y) = w.growth.spot(c.at); at(c.stuff, x, y) }));
             new.extend(w.fires.iter().filter_map(|f| at(Stuff::Ember, f.x as f32 + 0.5, f.y as f32 + 0.5)));
+            new.extend(w.smoke.tiles().iter().skip(turn).step_by(LOOKS).flat_map(|i| (0..crate::smoke::KINDS).filter(|k| w.smoke.of_kind(*k, *i as usize) > 0.05).map(move |k| (k, *i))).filter_map(|(k, i)| at(crate::smoke::HANGS[k], (i as i32 % w.floor.w) as f32 + 0.5, (i as i32 / w.floor.w) as f32 + 0.5)));
             if w.player.gems > 0 { new.push(Stuff::Gem); }
             if w.player.ether > 0. { new.push(Stuff::Ether); }
             for s in new { self.see(s); }

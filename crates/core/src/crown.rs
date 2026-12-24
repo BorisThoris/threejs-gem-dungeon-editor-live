@@ -39,7 +39,9 @@ pub struct Crown {
     /// For how long it has been dead.
     down: f32,
 }
+crate::pack::pack!(Crown { by, to, fed, runs, dam, home, went, met, spills, lost, down });
 impl Crown {
+    pub(crate) fn sane(&self, on: impl Fn(f32, f32) -> bool) -> bool { on(self.home.0, self.home.1) && self.runs < 1 << 20 }
     pub(crate) fn at(x: f32, y: f32) -> Crown { Crown { home: (x, y), ..Default::default() } }
     /// It is on its way with its head down.
     pub fn running(&self) -> bool { self.went.is_some() }

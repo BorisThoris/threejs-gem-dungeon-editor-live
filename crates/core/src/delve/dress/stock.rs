@@ -108,6 +108,9 @@ impl Dresser<'_> {
         })
     }
 
+    /// Puts into a room what makes it one of these. The ground is still flat here: `relief` shapes it afterwards, so nobody who
+    /// fills a room may ask how high a tile lies. A room that needs to know has its shape made to order there (`Made::sinks`,
+    /// `Made::hollow`), and asks that.
     fn fill(&mut self, r: usize, what: Made) -> Filled {
         match what { Made::Cistern => self.cistern(r), Made::Oilstore => self.oilstore(r), Made::Smithy => self.smithy(r), Made::Nest => self.nest(r), Made::Kitchen => self.kitchen(r), Made::Overgrown => self.overgrown(r), Made::Rot => self.rot(r),
             Made::Sluice => self.gated(r, Stuff::Water, Cask), Made::Slagvault => self.gated(r, Stuff::Slag, Tub),

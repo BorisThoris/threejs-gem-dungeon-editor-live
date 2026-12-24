@@ -16,18 +16,22 @@ pub const SIDES: [(i32, i32); 4] = [(1, 0), (0, 1), (-1, 0), (0, -1)];
 /// Something is out of a wall: which of the `SIDES`, how far along it (east or south, 0..1), how high in the world, how wide.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Chip { pub side: u8, pub along: f32, pub h: f32, pub r: f32 }
+crate::pack::pack!(Chip { side, along, h, r });
 /// One tile of wall with marks on it.
 #[derive(Clone, Debug, Default)]
 pub struct Marked { pub x: i32, pub y: i32, pub chips: Vec<Chip> }
+crate::pack::pack!(Marked { x, y, chips });
 /// A tile of wall that will not last. `left` of `WALL_STANDS` is what it can still take; `room` whose ground it will be, or
 /// -1, and `ground` how high that lies.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Weak { pub x: i32, pub y: i32, pub room: i16, pub ground: f32, pub left: f32 }
+crate::pack::pack!(Weak { x, y, room, ground, left });
 
 /// What has lost its hold, on its way: which thing that has to do with, and the world time when it lands.
 #[derive(Clone, Copy, Debug)]
 pub struct Fall { pub thing: usize, pub x: f32, pub y: f32, pub at: f32, pub load: Load, /// It has let go, and is in the air.
     pub loose: bool }
+crate::pack::pack!(Fall { thing, x, y, at, load, loose });
 
 #[derive(Default, Clone)]
 pub struct Building {
@@ -41,8 +45,11 @@ pub struct Building {
     pub spans: Vec<crate::frame::Frame>, pub fallen: Vec<usize>, /// Tiles whose roof has cracked and held after all, and when one last did.
     pub held: Vec<usize>, pub eased: f32, pub crashed: f32,
 }
+// Both are for whoever draws them, and begin again, as the `rev` of every body does.
+crate::pack::pack_on!(Building on floor { marked, weak, falls, next, rests, frames, spans, fallen, held, eased, crashed } with { leaves } anew { rev: 0, leaf_rev: 0 });
 impl Building {
     pub(crate) fn of(f: &Floor, rev: u32) -> Building { Building { marked: vec![], weak: if f.is_land() { f.cracked() } else { weak_spots(f) }, falls: vec![], leaves: vec![], rev: rev + 1, next: 0, leaf_rev: 0, rests: rests(f), frames: vec![], spans: vec![], fallen: vec![], held: vec![], eased: -9., crashed: 0. } }
+    pub(crate) fn sane(&self) -> bool { self.next < MARKED_MAX }
     pub fn weak_at(&self, x: i32, y: i32) -> Option<&Weak> { self.weak.iter().find(|w| (w.x, w.y) == (x, y)) }
 
     /// Another mark on a tile of wall. One in an old one makes that deeper; the longest untouched wall makes room for a new one.
@@ -286,7 +293,7 @@ impl World {
             let (a, d, h, out, k) = { let g = self.rng(); (g.between(-std::f32::consts::PI, std::f32::consts::PI), g.unit().sqrt() * r, g.unit(), g.between(0.2, 1.6), g.between(0.55, 1.1)) };
             let to = (x + a.cos() * d, y + a.sin() * d);
             if !self.floor.tile(to.0, to.1).open() { continue; }
-            let stuff = crate::tread::faced(self.floor.built_at(self.floor.idx(to.0, to.1)));
+            let stuff = self.floor.faced(self.floor.idx(to.0, to.1));
             // Where it is shown as it was laid, it comes down in the colours that were seen there, or lay behind them; `k` is how much of the light it takes.
             let look = self.floor.look_at(lay::Side::Ceiling, to.0, to.1);
             let was = if roof { lay::flat(lay::Side::Ceiling, look, to.0, to.1, 0) } else { lay::page(look, lay::Deep::Core).at((to.0 / GRAIN) as i32, (h * top / GRAIN) as i32) };

@@ -16,6 +16,12 @@ use gem_matter::{Meet, Stuff, meet};
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Irons { pub heat: [f32; Weapon::ALL.len()], pub temper: [Temper; Weapon::ALL.len()], /// The coals one of them is being held in, by thing, and which it is.
     pub(crate) held: Option<(usize, Weapon)> }
+crate::pack::pack!(Irons { heat, temper, held });
+impl crate::pack::Pack for Temper {
+    fn put(&self, o: &mut crate::pack::Out) { o.byte(self.word()); }
+    fn get(i: &mut crate::pack::In) -> Option<Temper> { let n = i.byte()?; Some(Temper::from_word(n)).filter(|t| t.word() == n) }
+    fn shape(s: &mut crate::pack::Shape) { s.say("temper"); }
+}
 impl Irons {
     pub(crate) fn to_text(&self) -> String { format!("temper={}", self.temper.map(|t| t.word().to_string()).join(",")) }
     /// Whatever is missing or makes no sense is as it was forged. It is cold by the next floor.
@@ -31,6 +37,11 @@ impl Gear {
     pub fn bears(&self, w: Weapon) -> u32 { self.temper(w).bears(NICKS) }
     /// Whether it is so hot that it shows, and lights what it touches.
     pub fn glows(&self, w: Weapon) -> bool { self.irons.heat[w as usize] >= SHINES as f32 }
+}
+
+impl Irons {
+    /// Whether that can be: no hotter than coals make it, and in coals there are.
+    pub(crate) fn sane(&self, things: usize) -> bool { self.heat.iter().all(|h| (0. ..=ALIGHT as f32).contains(h)) && self.held.is_none_or(|h| h.0 < things) }
 }
 
 impl World {

@@ -29,6 +29,7 @@ pub struct Gear {
     /// How hot the iron of each is, and what the last bath made of it.
     pub irons: crate::temper::Irons,
 }
+crate::pack::pack!(Gear { dull, plates, cracked, drip, blades, shield, raise, loads_until, bound, irons });
 impl Gear {
     /// What a delver comes down with.
     pub(crate) fn brought(k: &crate::data::Kit) -> Gear { Gear { cracked: k.cracked, bound: crate::craft::Bound::brought(k), ..Default::default() } }

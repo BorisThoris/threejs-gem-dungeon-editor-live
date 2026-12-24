@@ -26,11 +26,11 @@ fn no_wall_that_opens_is_a_way_past_anything() {
         let mut f = Floor::generate(seed(n), depth, Options { tally: n % 3 == 0, hoard: n % 5 == 0 });
         let at = format!("seed {} depth {depth}", seed(n));
         let (was, may) = (f.clone(), may_open(&f));
-        for i in (0..may.len()).filter(|i| !may[*i].is_nan()) {
+        for (i, ground) in may.iter().enumerate().filter_map(|(i, g)| g.map(|g| (i, g))) {
             assert_eq!(was.tiles[i], Tile::Wall, "{at}");
             assert!([1, -1, was.w, -was.w].iter().any(|d| was.tiles[(i as i32 + d) as usize].open()), "{i} is a second tile into the rock; {at}");
             gem_core::masonry::walled_about(&mut f, i as i32 % was.w, i as i32 / was.w);
-            (f.tiles[i], f.ground[i], f.ceil[i], f.flags[i]) = (Tile::Floor, may[i], may[i] + DOOR_H, 0);
+            (f.tiles[i], f.ground[i], f.ceil[i], f.flags[i]) = (Tile::Floor, ground, ground + DOOR_H, 0);
             some += 1;
         }
         all += was.tiles.iter().filter(|t| **t == Tile::Wall).count();
@@ -241,7 +241,7 @@ fn a_niche_leads_nowhere() {
         w.mobs.clear();
         let (f, may) = (w.floor.clone(), w.floor.walls.may.clone());
         let id = |x: i32, y: i32| (y * f.w + x) as usize;
-        let Some((x, y, s)) = (0..may.len()).filter(|i| !may[*i].is_nan()).map(|i| (i as i32 % f.w, i as i32 / f.w)).filter(|p| w.wall_gives(p.0, p.1) && w.building.weak_at(p.0, p.1).is_none())
+        let Some((x, y, s)) = (0..may.len()).filter(|i| may[*i].is_some()).map(|i| (i as i32 % f.w, i as i32 / f.w)).filter(|p| w.wall_gives(p.0, p.1) && w.building.weak_at(p.0, p.1).is_none())
             .find_map(|(x, y)| SIDES.into_iter().find(|s| f.tiles[id(x + s.0, y + s.1)] == Tile::Void && f.tiles[id(x - s.0, y - s.1)].open()).map(|s| (x, y, s))) else { continue };
         w.lab_blocks_out(x, y, -1., 9.);
         go(&mut w, &Input::default(), 5.);
@@ -339,7 +339,7 @@ fn what_refuses_because_of_a_hollow_sounds_hollow() {
         let near = |x: i32, y: i32| whole.secrets.hollows.iter().any(|h| (h.seam.0 - x).abs().max((h.seam.1 - y).abs()) <= 3);
         for i in 0..f.tiles.len() {
             let (x, y) = (i as i32 % f.w, i as i32 / f.w);
-            if f.walls.may[i].is_nan() || !near(x, y) || whole.building.weak_at(x, y).is_some() { continue; }
+            if f.walls.may[i].is_none() || !near(x, y) || whole.building.weak_at(x, y).is_some() { continue; }
             let Some(s) = SIDES.iter().find(|s| { let k = f.idx((x + s.0) as f32 + 0.5, (y + s.1) as f32 + 0.5); f.tiles[k] == Tile::Floor && f.flags[k] & (SOLID | OPAQUE) == 0 && f.things.iter().all(|t| t.gone || (t.x - (x + s.0) as f32 - 0.5).hypot(t.y - (y + s.1) as f32 - 0.5) > 1.5) }) else { continue };
             let mut w = whole.clone();
             w.mobs.clear();
@@ -365,13 +365,13 @@ fn a_bomb_by_a_wall_is_no_landslide() {
     for n in 0..60u32 {
         let whole = World::lab_on(Floor::generate(seed(n), n % 3 + 1, Options::default()));
         let f = &whole.floor;
-        let all: Vec<(f32, f32)> = (0..f.tiles.len()).filter(|i| !f.walls.may[*i].is_nan()).flat_map(|i| { let (x, y) = (i as i32 % f.w, i as i32 / f.w); SIDES.iter().map(move |s| ((x + s.0) as f32 + 0.5, (y + s.1) as f32 + 0.5)) }).filter(|p| { let k = f.idx(p.0, p.1); f.tiles[k] == Tile::Floor && f.flags[k] & (SOLID | OPAQUE) == 0 }).collect();
+        let all: Vec<(f32, f32)> = (0..f.tiles.len()).filter(|i| f.walls.may[*i].is_some()).flat_map(|i| { let (x, y) = (i as i32 % f.w, i as i32 / f.w); SIDES.iter().map(move |s| ((x + s.0) as f32 + 0.5, (y + s.1) as f32 + 0.5)) }).filter(|p| { let k = f.idx(p.0, p.1); f.tiles[k] == Tile::Floor && f.flags[k] & (SOLID | OPAQUE) == 0 }).collect();
         for k in 0..2 {
             let at = all[(n as usize * 7919 + k * 104_729) % all.len()];
             for (open, fell) in fell.iter_mut().enumerate() {
                 let mut w = whole.clone();
                 w.mobs.clear();
-                if open == 0 { w.floor.walls.may.fill(f32::NAN); }
+                if open == 0 { w.floor.walls.may.fill(None); }
                 w.lab_bomb(at.0, at.1);
                 go(&mut w, &Input::default(), 20.);
                 fell.push(w.building.fallen.len());
@@ -486,4 +486,140 @@ fn a_wall_that_stands_falls_quiet() {
     let end = said(&mut w, 30.);
     println!("three tiles: {more:?}, then {end:?}; left {} {} {}", held(&w, 7, 8), held(&w, 7, 9), held(&w, 7, 10));
     assert!(!more.is_empty() && more.len() <= 12 && end.is_empty());
+}
+
+/// What a save is asked before it is read must be true of all that can happen: a save that is refused is a run that is gone.
+#[test]
+fn walls_are_always_such_as_a_save_may_hold() {
+    let good = |w: &World, at: &str| assert!(w.floor.walls.sane(w.floor.w, w.floor.h), "{at}");
+    for n in 0..12 {
+        let mut w = World::new(seed(n) ^ 41, Delver::ALL[0]);
+        good(&w, "nobody has touched them");
+        let f = w.floor.clone();
+        // Bombs at walls all over the floor, and a look at every step of what comes of them.
+        let by: Vec<(f32, f32)> = (0..f.tiles.len()).filter(|i| f.walls.may[*i].is_some()).step_by(37).filter_map(|i| {
+            let (x, y) = (i as i32 % f.w, i as i32 / f.w);
+            SIDES.iter().map(|s| ((x + s.0) as f32 + 0.5, (y + s.1) as f32 + 0.5)).find(|p| f.tile(p.0, p.1).open())
+        }).collect();
+        for p in by.iter().take(24) {
+            w.lab_bomb(p.0, p.1);
+            for k in 0..12 { w.player.lives = 9; w.step(&Input::default()); w.events.clear(); good(&w, &format!("seed {n}, {k} steps after a bomb at {p:?}")); if w.depth != 1 { break; } }
+        }
+        assert!(w.depth != 1 || !w.floor.walls.of.is_empty(), "seed {n}: nothing was bitten");
+    }
+    // A wall whose foot is gone, till all of it lies.
+    let mut w = World::lab_walls(5, Biome::Stone, 1);
+    w.lab_blocks_out(7, 8, 0., 0.5);
+    for k in 0..400 { w.step(&Input::default()); w.events.clear(); good(&w, &format!("{k} steps after its foot went")); }
+    // And one that is not of this floor is refused.
+    assert!(!w.floor.walls.sane(w.floor.w + 1, w.floor.h));
+}
+
+/// A block shows how worn it is before it comes out, and whoever draws it is told when that changes, without laying out the floor again.
+#[test]
+fn a_block_is_seen_to_wear_before_it_goes() {
+    let mut w = World::lab_walls(5, Biome::Stone, 1);
+    let (aim, mut seen) = (Some(0.), std::collections::BTreeSet::new());
+    for blow in 0..60 {
+        if open(&w, 7, 8) { break; }
+        (w.player.x, w.player.y) = (6.3, if blow % 4 < 2 { 8.25 } else { 8.75 });
+        let pitch = [0f32, -0.35, -0.7, -0.95][blow % 7 % 4];
+        let how = |w: &World| -> Vec<Option<u8>> { w.floor.walls.at(7, 8).map_or(vec![], |b| (0..64).map(|k| b.has(k).then(|| b.worn(k))).collect()) };
+        let (was, wears) = (how(&w), w.floor.walls.wears);
+        w.step(&Input { aim, attack: true, pitch, ..Default::default() });
+        go(&mut w, &Input { aim, pitch, ..Default::default() }, 0.6);
+        let now = how(&w);
+        if was.is_empty() { continue; }
+        // Of those that are still there.
+        let more: Vec<u8> = was.iter().zip(&now).filter_map(|(a, b)| a.zip(*b)).filter(|(a, b)| a != b).map(|(_, b)| b).collect();
+        assert!(more.is_empty() || w.floor.walls.wears != wears, "blow {blow}: {more:?}, and nobody was told");
+        seen.extend(more);
+    }
+    assert!(!seen.is_empty() && seen.iter().all(|k| (1..=8).contains(k)), "{seen:?}");
+}
+
+/// Whatever comes down because nothing holds it has groaned over the spot in time to get away, on whichever floor and however
+/// the wall was hurt. What was beaten or blown out comes at once: that was a blow.
+#[test]
+fn no_block_falls_without_a_groan() {
+    let (mut fell, mut least) = (0, f32::MAX);
+    for n in 0..24 {
+        let mut w = World::new(seed(n) ^ 91, Delver::ALL[0]);
+        let f = w.floor.clone();
+        let by: Vec<(f32, f32)> = (0..f.tiles.len()).filter(|i| f.walls.may[*i].is_some()).step_by(29).filter_map(|i| {
+            let (x, y) = (i as i32 % f.w, i as i32 / f.w);
+            SIDES.iter().map(|s| ((x + s.0) as f32 + 0.5, (y + s.1) as f32 + 0.5)).find(|p| f.tile(p.0, p.1).open())
+        }).collect();
+        let mut groans: Vec<(f32, f32, f32)> = vec![];
+        'floor: for (k, p) in by.iter().take(30).enumerate() {
+            // Two beside each other now and then, for a wide gap.
+            w.lab_bomb(p.0, p.1);
+            if k % 3 == 0 { w.lab_bomb(p.0 + 0.3, p.1 + 0.3); }
+            for _ in 0..90 {
+                let was = w.floor.walls.clone();
+                w.player.lives = 9;
+                w.events.clear();
+                w.step(&Input::default());
+                if w.depth != 1 { break 'floor; }
+                groans.extend(w.events.iter().filter(|e| e.kind == Ev::Groan).map(|e| (e.x, e.y, w.time)));
+                if w.events.iter().any(|e| e.kind == Ev::Boom) { continue; }
+                for &(x, y, b) in &w.floor.walls.went {
+                    if was.at(x, y).is_none_or(|t| !t.has(b) || t.worn(b) == 8) { continue; }
+                    let (x, y) = (x as f32 + 0.5, y as f32 + 0.5);
+                    let told = groans.iter().filter(|g| (g.0 - x).hypot(g.1 - y) < 2.5 && w.time - g.2 < 2.5).map(|g| w.time - g.2).fold(0., f32::max);
+                    assert!(told >= 0.8, "seed {n}: a block at {x} {y} fell {told:.2} s after the first groan near it");
+                    (fell, least) = (fell + 1, least.min(told));
+                }
+            }
+        }
+    }
+    println!("{fell} blocks fell for want of a hold, told {least:.2} s before at the least");
+    assert!(fell > 50, "only {fell} fell");
+}
+
+/// Which pieces of a wall lie on nothing: neither on the ground nor on something that itself lies there.
+fn in_the_air(w: &World) -> Vec<(f32, f32, f32)> {
+    let all: Vec<(f32, f32, f32)> = w.lost.iter().filter(|l| l.figure == gem_matter::Figure::Block).map(|l| (l.at.0, l.at.1, l.at.2)).collect();
+    let far = |a: (f32, f32), b: (f32, f32)| (a.0 - b.0).hypot(a.1 - b.1);
+    all.iter().copied().filter(|l| l.2 > 0.55 && !all.iter().any(|o| o.2 < l.2 - 0.15 && far((o.0, o.1), (l.0, l.1)) < 0.75)
+        && !w.floor.things.iter().any(|t| t.solid && !t.gone && far((t.x, t.y), (l.0, l.1)) < 0.9)).collect()
+}
+/// Out of walls that are open on one side only, all over real floors: what was behind comes out the same way as what was before it.
+#[test]
+fn nothing_out_of_a_wall_hangs_in_the_air() {
+    let (mut n, mut moving) = (0, 0);
+    for s in 0..10 { for (from, to) in [(0., 1.), (0.5, 1.5), (0.9, 1.9)] {
+        let mut w = World::new(seed(s) ^ 6, Delver::ALL[0]);
+        for m in &mut w.mobs { m.gone = true; }
+        let f = w.floor.clone();
+        let all: Vec<(i32, i32)> = (0..f.tiles.len()).filter(|i| f.walls.may[*i].is_some()).step_by(61).map(|i| (i as i32 % f.w, i as i32 / f.w)).collect();
+        for c in all.chunks(6) {
+            for (x, y) in c { w.lab_blocks_out(*x, *y, from, to); }
+            go(&mut w, &Input::default(), 6.);
+            if w.depth != 1 { break; }
+            n += w.lost.len();
+            moving += w.lost.iter().filter(|l| !l.rests).count();
+            assert_eq!(in_the_air(&w), vec![], "seed {s}, out of {c:?} from {from} to {to}");
+            w.lost.clear();
+        }
+    } }
+    println!("{n} pieces, and all of them lie but {moving}");
+    assert!(n > 300 && moving * 50 < n, "{moving} of {n} find no rest");
+}
+/// A piece that lay on another comes down when that is gone, whatever took it.
+#[test]
+fn what_lay_on_a_piece_that_goes_comes_down() {
+    let mut tried = 0;
+    for s in 0..6 { for biome in [Biome::Stone, Biome::Timber] {
+        let mut w = World::lab_walls(5 + s, biome, 1);
+        w.lab_blocks_out(7, 8, 0.5, 2.);
+        go(&mut w, &Input::default(), 12.);
+        // The highest, and all that lies lower beside it.
+        let Some((id, at)) = w.lost.iter().filter(|l| l.rests && l.at.2 > 0.5).max_by(|a, b| a.at.2.total_cmp(&b.at.2)).map(|l| (l.id, l.at)) else { continue };
+        w.lost.retain(|l| l.id == id);
+        tried += 1;
+        go(&mut w, &Input::default(), 2.);
+        assert!(w.lost.iter().all(|l| l.at.2 < 0.45), "{biome:?}: it lay at {:.2} and is at {:?} with nothing under it", at.2, w.lost.iter().map(|l| l.at.2).collect::<Vec<_>>());
+    } }
+    assert!(tried > 0, "nothing ever lay on anything");
 }

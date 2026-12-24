@@ -95,6 +95,9 @@ fn own(thing: usize) -> f32 { ((thing as u32).wrapping_mul(0x9e37_79b1) >> 16) a
 #[derive(Clone, Default)]
 pub struct Leaves { of: Vec<f32>, trees: Vec<u32>, turn: usize, /// Goes up when one looks otherwise.
     pub rev: u32 }
+// `rev` is for whoever draws them: see `past::takes_over`.
+crate::pack::pack!(Leaves { of, trees, turn } anew { rev: 0 });
+impl Leaves { pub(crate) fn sane(&self, things: usize) -> bool { self.of.len() <= things && self.trees.iter().all(|t| (*t as usize) < self.of.len()) && self.turn < self.trees.len().max(1) * 4 } }
 impl Leaves { pub fn of(&self, thing: usize) -> f32 { self.of.get(thing).copied().unwrap_or(1.) } }
 
 impl World {

@@ -37,6 +37,11 @@ struct Globals {
     fall: vec4f,     // rain, snow and mist, 0 to 1 each; how deep snow lies
     soak: vec4f,     // how wet the ground is; lightning; rime on what is out in the open; how much of the day it is
     warmth: vec4f,   // the nearest place whose ground is warm from below: where, how far round (0: none); how green grass is elsewhere
+    gas: vec4f,      // 1 when something else than smoke hangs in the air too; -
+    clouds: vec4f,   // how far the wind has carried the clouds, in tiles; how hard it comes down on the land
+    // The crowns of the trees next to the eye, two for each: its middle; one over how far it reaches, which is 0 for none. Then the way to the
+    // sun from it, were it a ball; one over half its height.
+    crowns: array<vec4f, 32>,
     // The colours of the land at this hour (palette.txt), where all is well and in the nearest place where it is not: see `tint`.
     fair: array<vec4f, 48>,
     ill: array<vec4f, 48>,
@@ -120,8 +125,8 @@ fn hash(p: vec2f) -> f32 { var q = fract(vec3f(p.xyx) * 0.1031); q += dot(q, q.y
 fn noise(p: vec2f) -> f32 {
     let i = floor(p); let f = fract(p); let u = f * f * (3.0 - 2.0 * f);
     // `hash` at the four corners in one go: noise is asked for in so many places that its length counts.
-    let x = fract((i.xxxx + vec4f(0.0, 1.0, 0.0, 1.0)) * 0.1031); let y = fract((i.yyyy + vec4f(0.0, 0.0, 1.0, 1.0)) * 0.1031);
-    let d = x * (y + 33.33) + y * (x + 33.33) + x * (x + 33.33);
+    let c = fract(vec4f(i, i + 1.0) * 0.1031); let x = c.xzxz; let y = c.yyww;
+    let d = x * (y + 33.33) + (x + y) * (x + 33.33);
     let h = fract((x + y + 2.0 * d) * (x + d));
     let k = mix(h.xz, h.yw, u.x);
     return mix(k.x, k.y, u.y);
@@ -194,7 +199,7 @@ fn cell_at(t: vec2i) -> Cell { return cell_of(t, tile_at(t)); }
 fn cell_of(t: vec2i, o: vec4f) -> Cell {
     var c: Cell;
     c.solid = o.r > 0.5; c.slack = 0.02;
-    if (g.disc.w < 0.5) { c.ground = o.a * 8.0 - 2.0; c.over = c.ground; c.ceil = o.b * 8.0; c.stuff = select(0.0, c.ground + o.g * 8.0, o.g > 0.0); return c; }
+    if (g.disc.w < 0.5) { c.ground = o.a * 8.0 - 2.0; c.over = c.ground; c.ceil = o.b * 8.0; c.stuff = select(0.0, c.ground + o.g * 8.0, (o.g > 0.0) & !c.solid); return c; }
     let h = high(t, 0);
     c.ground = h.x; c.ceil = h.y; c.over = h.x;
     if (c.solid || c.ceil < 90.0) { c.over = high(t, 1).x; }

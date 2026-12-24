@@ -20,6 +20,7 @@ pub struct Answers { /// Pairs that leave each other alone, as `pair` puts them.
     pub still: Vec<(Stuff, Stuff)>, /// And those that nearly did something.
     nearly: Vec<(Stuff, Stuff)>, /// Not again before this; and what the player has let out runs until that.
     next: f32, pub(crate) runs_until: f32 }
+crate::pack::pack!(Answers { still, nearly, next, runs_until });
 
 /// The two in the bank's order, whichever came to the other.
 pub fn pair(a: Stuff, b: Stuff) -> (Stuff, Stuff) { if a as usize <= b as usize { (a, b) } else { (b, a) } }

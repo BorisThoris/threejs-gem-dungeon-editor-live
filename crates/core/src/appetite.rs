@@ -56,6 +56,7 @@ pub fn small(who: MobKind) -> bool { APPETITES.iter().any(|a| a.who == who) }
 /// What one of them has set its mind on: a row, where, and who, if it is somebody.
 #[derive(Clone, Copy, Debug)]
 pub struct Want { pub row: usize, pub x: f32, pub y: f32, pub(crate) id: u32, since: f32 }
+crate::pack::pack!(Want { row, x, y, id, since });
 
 /// How each kind of small life takes to being come upon: from how near it runs, how fast, and how fast it goes about.
 pub(crate) struct Nerve { near: f32, runs: f32, ambles: f32 }

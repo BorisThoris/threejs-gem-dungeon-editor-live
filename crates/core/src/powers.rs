@@ -18,6 +18,7 @@ use gem_matter::{Figure, Meet, Stuff, V, Zone, meet, plan};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Power { #[default] Set, Draw, Mend }
+crate::pack::pack_all!(Power);
 impl Power {
     pub const ALL: [Power; 3] = [Power::Set, Power::Draw, Power::Mend];
     pub fn name(self) -> &'static str { match self { Power::Set => "Set", Power::Draw => "Draw", Power::Mend => "Mend" } }
@@ -218,7 +219,7 @@ impl World {
     /// Small things that anybody may pick up.
     fn thing_comes(&self, at: Spot, i: usize) -> bool {
         let (t, px, py) = (&self.floor.things[i], self.player.x, self.player.y);
-        !t.gone && matches!(t.kind, ThingKind::Gem | ThingKind::Key | ThingKind::Drop) && (t.x - px).hypot(t.y - py) >= 1.2 && !self.sim.drawn.contains(&i)
+        !t.gone && matches!(t.kind, ThingKind::Gem | ThingKind::Key | ThingKind::Drop) && (t.x - px).hypot(t.y - py) >= 1.2
             && (self.in_line(t.x, t.y, 0.8).is_some() || self.about_spot(at, t.x, t.y, DRAW_REACH)) && clear(&self.floor, px, py, t.x, t.y, true)
     }
     /// What runs, about the place; and whether enough of it is not there yet.
@@ -256,7 +257,7 @@ impl World {
             let secs = 2. * DRAW_LIFTS / 14.;
             (l.v, l.spin, l.rests, l.t) = (V(dx / d * (d - 0.7) / secs, dy / d * (d - 0.7) / secs, DRAW_LIFTS), V(-dy / d * 9., dx / d * 9., 0.), false, 0.);
         }
-        for i in 0..self.floor.things.len() { if self.thing_comes(at, i) { self.sim.drawn.push(i); } }
+        for i in 0..self.floor.things.len() { if self.thing_comes(at, i) { self.goods_drawn(i, DRAW_LIFTS); } }
         // What runs is too heavy to lift: it goes along the floor, to where the player looks.
         if let (runs, true) = self.runs(at) {
             let mut much: Vec<(Stuff, f32)> = vec![];
@@ -296,20 +297,6 @@ impl World {
     /// What was called comes, over the floor and round nothing.
     pub(crate) fn powers_step(&mut self) {
         if !self.sim.iced.is_empty() { let time = self.time; let done: Vec<usize> = self.sim.iced.iter().filter(|d| time >= d.1).map(|d| d.0).collect(); for i in done { self.thaw_door(i); } }
-        if self.sim.drawn.is_empty() { return; }
-        let (px, py) = (self.player.x, self.player.y);
-        let mut drawn = std::mem::take(&mut self.sim.drawn);
-        drawn.retain(|&i| {
-            let t = &self.floor.things[i];
-            let (dx, dy) = (px - t.x, py - t.y);
-            let d = dx.hypot(dy);
-            if t.gone || d < 0.8 || !clear(&self.floor, px, py, t.x, t.y, true) { return false; }
-            let k = (DRAW_SPEED * DT).min(d - 0.7) / d;
-            let t = &mut self.floor.things[i];
-            (t.x, t.y) = (t.x + dx * k, t.y + dy * k);
-            true
-        });
-        self.sim.drawn = drawn;
     }
 
     // ------------------------------------------------------------ Mend

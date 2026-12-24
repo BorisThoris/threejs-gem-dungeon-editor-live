@@ -18,6 +18,7 @@ use gem_matter::{Meet, Stuff, Zone, meet, plan};
 /// Handfuls of loose stuff, by `Stuff`, in grains.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Store([u16; Stuff::ALL.len()]);
+crate::pack::pack_tuple!(Store 0 a);
 impl Default for Store { fn default() -> Store { Store([0; Stuff::ALL.len()]) } }
 impl Store {
     pub fn of(&self, s: Stuff) -> u16 { self.0[s as usize] }
@@ -35,12 +36,15 @@ impl Store {
 /// What is bound to a blade, and how many grains of it are left.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Edge { pub stuff: Stuff, pub left: u16 }
+crate::pack::pack!(Edge { stuff, left });
 /// What a blade was dipped in, and how many blows it is good for.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Coat { pub stuff: Stuff, pub left: u8 }
+crate::pack::pack!(Coat { stuff, left });
 /// Both, for each weapon in the order of `Weapon`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Bound { pub edges: [Option<Edge>; Weapon::ALL.len()], pub coats: [Option<Coat>; Weapon::ALL.len()] }
+crate::pack::pack!(Bound { edges, coats });
 
 /// How much of it a blade takes up, in full cells.
 fn takes(s: Stuff) -> f32 { if sickens(s) { crate::tuning::poison::COAT } else { DIP_TAKES } }
@@ -97,6 +101,7 @@ pub struct Bench { pub coals: bool, pub jobs: Vec<Job> }
 #[derive(Clone, Debug, Default)]
 pub struct Craft { pub store: Store, pub power: Power, /// How long the button has been down, and whether that has already done something.
     pub(crate) held: f32, pub(crate) turned: bool }
+crate::pack::pack!(Craft { store, power, held, turned });
 impl Craft {
     pub(crate) fn brought(k: &crate::data::Kit) -> Craft { let mut c = Craft { power: k.power, ..Default::default() }; for (s, n) in k.store { c.store.add(*s, *n); } c }
     pub(crate) fn to_text(&self) -> String { format!("store={} power={}", list(self.store.all().map(|(s, n)| format!("{s:?}:{n}"))), self.power as usize) }

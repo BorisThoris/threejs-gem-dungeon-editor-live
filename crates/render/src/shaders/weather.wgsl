@@ -79,13 +79,16 @@ fn snowy(s: vec3f) -> vec3f {
     return mix(vec3f(0.83, 0.87, 0.92), mix(ice, vec3f(0.42, 0.47, 0.54), 0.5), clamp(0.2 * s.y + 0.15 * s.z + 0.6 * smoothstep(0.7, 0.95, s.z), 0.0, 1.0));
 }
 /// The same as `lies` on what somebody built, in short: the dungeon is drawn by the program this is in, and has to pay for it.
-fn lies_built(rgb: vec3f, p: vec3f, up: f32) -> Lies {
+/// `under`: how far a point of a wall is below its open top, whose snow hangs over the edge a little.
+fn lies_built(rgb: vec3f, p: vec3f, up: f32, under: f32) -> Lies {
     let c = cell_at(vec2i(floor(p.xy)));
     if (!c.solid && c.ceil < 90.0 && p.z < c.ceil) { return Lies(rgb, 0.0, vec2f(0.0)); }
     let q = floor(p.xy * 16.0); let at = (q + 0.5) / 16.0;
     // The cells under a roof are the floor's, and rock has none: on top it lies as it does on the whole.
     var s = vec3f(g.fall.w * (1.0 - hearth(at)) * (0.4 + 1.1 * noise(q * 0.09)), 0.0, 0.2);
     if (!c.solid && c.ceil > 90.0) { s = snow_in(at); }
+    let hangs = g.fall.w * (1.0 - hearth(at)) * (0.05 + 0.3 * noise(vec2f(q.x + q.y, 3.0) * 0.23));
+    if (floor(under * 16.0) / 16.0 < hangs) { return Lies(snowy(vec3f(1.0, 0.0, 0.2)) * select(1.0, 0.8, under + 0.0625 > hangs), 0.0, vec2f(0.0)); }
     // It lies on top of things, and a wall has only the wet of it.
     if (up > 0.5 && heaped(q, s, up) > 0.07) { return Lies(snowy(s), 0.7 * smoothstep(0.7, 0.95, s.z), vec2f(0.0)); }
     let damp = floor(max(g.soak.x, s.y) * up * 4.0 + 0.5) / 4.0;
@@ -95,8 +98,7 @@ fn lies_built(rgb: vec3f, p: vec3f, up: f32) -> Lies {
 const LEAVES = array<vec3f, 4>(vec3f(0.202, 0.216, 0.054), vec3f(0.287, 0.093, 0.019), vec3f(0.617, 0.352, 0.034), vec3f(0.238, 0.042, 0.018));
 fn lies(rgb: vec3f, p: vec3f, up: f32) -> Lies {
     var o = Lies(rgb, 0.0, vec2f(0.0));
-    let c = cell_at(vec2i(floor(p.xy)));
-    if (!c.solid && c.ceil < 90.0 && p.z < c.ceil) { return o; }
+    if (!under_open(p)) { return o; }
     let q = floor(p.xy * 16.0); let at = (q + 0.5) / 16.0; let broad = noise(q * 0.2);
     // The next texel towards the eye: where snow ends there, one sees its side; where it begins behind bare ground, the ground is in its shade.
     let to = round(normalize(g.eye.xy - p.xy + vec2f(1e-4, 0.0)));
