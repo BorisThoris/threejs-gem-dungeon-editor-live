@@ -46,7 +46,7 @@ pub struct Ground { pub stuff: Stuff, /// There is nothing under it: boards.
 /// The slots at the very bottom of each leg.
 fn feet(f: Figure) -> &'static [Vec<u16>; 2] {
     static ALL: [OnceLock<[Vec<u16>; 2]>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
-    ALL[f as usize].get_or_init(|| {
+    let make = || {
         let (p, mut parts) = (plan(f), vec![]);
         pose(f, Act::Idle, 0., &mut parts);
         let high = |i: &u16| { let s = &p.slots[*i as usize]; parts[s.part as usize].put(s.at).2 };
@@ -55,7 +55,8 @@ fn feet(f: Figure) -> &'static [Vec<u16>; 2] {
             let low = all.iter().map(high).fold(f32::MAX, f32::min);
             all.into_iter().filter(|i| high(i) < low + 0.12).collect()
         })
-    })
+    };
+    match gem_matter::sheet::of(f) { Some(s) => s.keep(6, make), None => ALL[f as usize].get_or_init(make) }
 }
 impl Mob {
     /// Whether it goes on legs at all.

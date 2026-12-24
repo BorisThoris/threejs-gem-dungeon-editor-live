@@ -32,8 +32,8 @@ fn built(s: Stuff) -> bool {
     static OF: std::sync::OnceLock<Vec<bool>> = std::sync::OnceLock::new();
     OF.get_or_init(|| { let mut v = vec![false; Stuff::ALL.len()]; for &f in gem_matter::Figure::ALL { for p in &plan(f).slots { v[p.stuff as usize] = true; } } v })[s as usize]
 }
-/// Whether a creature has a page. People have none: nobody takes notes on whom they talk to.
-pub fn has_page(k: MobKind) -> bool { !crate::folk::is(k) }
+/// Whether a creature has a page. People have none: nobody takes notes on whom they talk to. Nor has whom only the lab has.
+pub fn has_page(k: MobKind) -> bool { !crate::folk::is(k) && crate::kept::abroad(k) }
 /// Whether there is any of it to be found. The bank may have a row before anything is made of it, and that has no page yet.
 pub fn there(s: Stuff) -> bool { built(s) || s.row().flow.is_some() || s.row().grows.is_some() || bank::MEETINGS.iter().any(|m| concerns(s, m)) }
 /// The rows of `MEETINGS` a page has something to say about: what the stuff is in, and what leaves it behind.

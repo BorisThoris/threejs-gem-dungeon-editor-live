@@ -263,8 +263,8 @@ pub fn biome_wants(b: Biome) -> Wants {
 }
 /// What lies in each kind of room made of something, and so what it wants of the ground. There is no `_` here on purpose: whoever adds a
 /// kind says what is in it, in stuffs, and the bank says the rest.
-pub fn made_of(m: Made) -> &'static [Stuff] {
-    match m {
+pub fn made_of(m: Made) -> Vec<Stuff> {
+    let lies: &[Stuff] = match m {
         Made::Cistern | Made::Sluice => &[Stuff::Water],
         Made::Oilstore => &[Stuff::Oil],
         Made::Smithy => &[Stuff::Slag, Stuff::Iron],
@@ -276,7 +276,10 @@ pub fn made_of(m: Made) -> &'static [Stuff] {
         Made::Still => &[Stuff::Venom, Stuff::Balm],
         Made::Sump => &[Stuff::Damp],
         Made::Reliquary => &[Stuff::Lode],
-    }
+        // A sheet says itself what lies there.
+        Made::Draft | Made::Washhouse => return crate::plans::of(m).into_iter().flat_map(|p| &p.steps).filter_map(|s| match s.2 { crate::plans::Step::Lie { stuff, .. } => Some(stuff), _ => None }).collect(),
+    };
+    lies.to_vec()
 }
 pub fn made_wants(m: Made) -> Wants { most(made_of(m).iter().map(|s| stuff_wants(*s)).collect()) }
 
