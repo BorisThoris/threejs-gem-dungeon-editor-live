@@ -59,6 +59,8 @@ impl Whose {
 pub struct Coffer { /// Its place in `floor.things`.
     pub thing: usize, pub whose: Whose, pub holds: Vec<What>, /// It has been knocked, and heard.
     pub known: bool }
+crate::pack::pack!(Coffer { thing, whose, holds, known });
+crate::pack::pack_all!(Whose);
 
 /// How a thing fares when what it is in is broken.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
