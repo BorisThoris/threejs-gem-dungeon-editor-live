@@ -41,8 +41,8 @@ pub fn before(w: &World) -> String {
     let told: Vec<String> = told[told.len().saturating_sub(3)..].iter().map(cost).collect();
     if told.is_empty() { String::new() } else { format!("Lives went to {}.", told.join("; ")) }
 }
-/// How much of what there is to try has been.
-pub fn tried(w: &World) -> String { format!("{} of {} pairs", w.fate.tries(), MEETINGS.len()) }
+/// How many pairs have been tried. How many there are is not said.
+pub fn tried(w: &World) -> String { crate::menus::plural(w.fate.tries() as i32, "pair", "pairs") }
 /// Said when the player has brought two stuffs together that they had not before.
 pub fn new_to_you(row: usize) -> String {
     let (a, b, _) = MEETINGS[row.min(MEETINGS.len() - 1)];

@@ -113,7 +113,7 @@ pub fn scenes() -> Vec<Scene> {
         s("deeds", None, false, vec![down(), down(), ok(), down()]),
         s("handbook", None, false, vec![down(), down(), down(), ok(), down()]),
         Scene { device: Device::Touch, ..s("handbook_touch", Some(base()), true, vec![down(), down(), down(), ok()]) },
-        s("handbook_new", Some(base()), true, vec![down(), down(), down(), ok(), down(), down(), down(), down(), down(), down(), down()]),
+        s("handbook_new", Some(base()), true, vec![down(), down(), down(), ok()]),
         s("records", None, false, vec![up(), up(), up(), ok()]),
         s("options", None, false, vec![up(), up(), ok(), down()]),
         s("options_wounds", None, false, { let mut k = vec![up(), up(), ok()]; k.extend(vec![down(); 17]); k }),
@@ -121,7 +121,7 @@ pub fn scenes() -> Vec<Scene> {
         s("options_keys", None, false, { let mut k = vec![up(), up(), ok()]; k.extend(vec![down(); 18]); k.push(ok()); k }),
     ];
     let downs = |n: usize, mut to: Vec<Press>| { to.extend(vec![down(); n]); to };
-    for (name, n) in [("handbook_full", 19), ("handbook_oil", 13)] { v.push(s(name, Some(base()), true, downs(n, vec![down(), down(), down(), ok()]))); }
+    for (name, n) in [("handbook_full", 19), ("handbook_oil", 8)] { v.push(s(name, Some(base()), true, downs(n, vec![down(), down(), down(), ok()]))); }
     for (name, n) in [("handbook_beast", 1), ("handbook_beast_warden", 2), ("handbook_beast_full", 1), ("handbook_beast_rat", 4), ("handbook_beast_crown", 12)] { v.push(s(name, None, false, downs(n, vec![down(), down(), down(), ok(), up(), right()]))); }
     v.iter_mut().filter(|s| s.name.ends_with("_full") || s.name.ends_with("_crown")).for_each(|s| s.records.learnt = gem_core::learn::Learnt::everything());
     // What somebody knows, at the crosshair: what eats at a guard in armour, what would carry a shot to him and to them, what he
