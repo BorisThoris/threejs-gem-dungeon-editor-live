@@ -83,6 +83,13 @@ const PROOF: f32 = 60.;
 /// The most of its patience that is kept for the next time: a finer step is then tried once in the first few minutes.
 const KEPT: f32 = 120.;
 
+/// What is aimed at, at the most, by places in `gem_ui::PREFER`: a screen faster than that is no reason to draw coarser.
+const AIMS: [f32; gem_ui::PREFER.len()] = [1. / 90., 0., 1. / 60.];
+/// So many pictures one after another tell a screen that is faster than sixty: one alone may only have come close behind a late one.
+const RUN: usize = 16;
+/// Less than this of the gaps before, and a step was worth it: whoever has a quarter of the pixels to fill and is no sooner done was not
+/// kept by them.
+const GAIN: f32 = 0.93;
 /// A beat slower than this may be the card's and not the screen's, if nothing faster was ever seen.
 const SLOW_BEAT: f32 = 0.024;
 /// Less than this of a beat for the card, and whatever makes frames late, it is not that. A card with little to do also takes its time.
@@ -101,18 +108,20 @@ pub struct Pace {
     beat: f32, short: f32, /// The pace of the last window, where that was the card's.
     before: f32, /// Windows in a row that were late; seconds that were not.
     late: u32, good: f32, /// On the way down: from which step, and what the gaps were there.
-    from: Option<(usize, f32)>, /// Until down may be tried again, and how long that is to be the next time.
+    from: Option<(usize, f32)>, gained: bool, /// Until down may be tried again, and how long that is to be the next time.
     wait: f32, longer: f32, /// Since the last step up, and how much good it takes to go up.
     risen: Option<f32>, patience: f32, /// Seconds left of the short windows.
     early: f32, /// Something is being made now, and the seconds left in which that excuses a late frame.
     loading: bool, excused: f32, /// Whether the screen's beat may still be only what this card can do, and the pace before that was looked into.
     doubt: bool, asked: Option<f32>, /// What the card itself took for some of the last pictures, in seconds, where it can tell.
-    told: Vec<f32>,
+    told: Vec<f32>, /// No screen is taken to be faster than this unless it was seen to be; what the best run of the last window came to.
+    fast: f32, run: f32, /// Seconds a picture may take: see `AIMS`. And the least that the player allows, 0 for no such limit.
+    aim: f32, cap: f32,
 }
 
 impl Pace {
     /// Between step 0, the best, and `last`.
-    pub fn new(last: usize) -> Pace { Pace { step: 0, last, seen: Vec::with_capacity(256), secs: 0., rest: SETTLE, long: 0, beat: 1. / 30., short: 1., before: 0., late: 0, good: 0., from: None, wait: 0., longer: PATIENCE.0, risen: None, patience: PATIENCE.0, early: EARLY.1, loading: false, excused: EXCUSED, doubt: true, asked: None, told: vec![] } }
+    pub fn new(last: usize) -> Pace { Pace { step: 0, last, seen: Vec::with_capacity(256), secs: 0., rest: SETTLE, long: 0, beat: 1. / 30., short: 1., before: 0., late: 0, good: 0., from: None, gained: false, wait: 0., longer: PATIENCE.0, risen: None, patience: PATIENCE.0, early: EARLY.1, loading: false, excused: EXCUSED, doubt: true, asked: None, told: vec![], fast: 1. / 60., run: 0., aim: AIMS[0], cap: 0. } }
 
     /// What comes now is not play as usual: a floor being made, one picture poured into another, another size.
     pub fn rest(&mut self) { self.seen.clear(); self.secs = 0.; self.rest = self.rest.max(SETTLE); }
@@ -140,6 +149,16 @@ impl Pace {
         self.patience = if patience >= PATIENCE.0 { patience.min(KEPT) } else { PATIENCE.0 };
     }
 
+    /// What gives way first, by its place in `gem_ui::PREFER`; seconds between two pictures of the screen, where that is known, or else 0; and the
+    /// same of the limit the player has set.
+    pub fn aim(&mut self, prefer: u32, screen: f32, cap: f32) {
+        self.aim = AIMS[(prefer as usize).min(AIMS.len() - 1)];
+        self.cap = cap;
+        if screen > 0. && screen != self.fast { (self.fast, self.beat, self.doubt) = (screen, screen, false); }
+    }
+    /// How long a picture may take before anything is done about it.
+    fn goal(&self) -> f32 { self.beat.max(self.aim).max(self.cap) }
+
     /// The card took so long for one picture. The middle one of the last few counts, for now and then it is another program's turn.
     pub fn told(&mut self, card: f32) { if card > 0. { self.told.push(card); if self.told.len() > 5 { self.told.remove(0); } } }
     fn card(&self) -> Option<f32> { let mut t = self.told.clone(); t.sort_by(f32::total_cmp); (t.len() > 2).then(|| t[t.len() / 2]) }
@@ -163,28 +182,34 @@ impl Pace {
 
     fn judge(&mut self) {
         let (n, secs) = (self.seen.len(), std::mem::take(&mut self.secs));
+        // The best run in it, as they came: what one gap is short of the beat the next has too much.
+        let run = self.seen.windows(RUN).map(|r| r.iter().map(|s| s.0).sum::<f32>() / RUN as f32).fold(1., f32::min);
+        let old = std::mem::replace(&mut self.run, run);
+        if old > 0. && run.max(old) > 0.002 && run.max(old) < self.fast * 0.92 { self.fast = run.max(old); }
         self.seen.sort_by(|a, b| a.1.total_cmp(&b.1));
         let work = self.seen[n / 2].1;
         self.seen.sort_by(|a, b| a.0.total_cmp(&b.0));
         // Without the longest twentieth: a stumble is not a pace.
         let most = n - n.div_ceil(20);
         let pace = self.seen[..most].iter().map(|s| s.0).sum::<f32>() / most as f32;
+        let locked = { let k = (self.seen[n / 2].0 / self.beat).round() * self.beat; k > self.beat * 1.5 && self.seen[n / 10].0 > k * 0.9 && self.seen[n - 1 - n / 10].0 < k * 1.1 };
         // Two windows have to agree on the beat, or one that jittered would set it.
         let short = self.seen[n / 5].0;
         let (known, second) = (self.beat, self.short < 1.);
-        self.beat = self.beat.min(short.max(self.short)).max(1. / 60.);
+        self.beat = self.beat.min(short.max(self.short)).max(self.fast);
         self.short = short;
         self.seen.clear();
         if self.loading { return; }
         // Only now is it known what the screen can do: the window before was late by that as well.
-        if self.beat < known && self.before > self.beat * LATE { self.late = 1; }
+        let goal = self.goal();
+        if self.beat < known && self.before > goal * LATE { self.late = 1; }
 
         self.early -= secs;
         self.wait -= secs;
         self.risen = self.risen.map(|t| t + secs).filter(|t| *t < PROOF);
-        let slow = pace > self.beat * LATE;
+        let slow = pace > goal * LATE;
         // Coarser pictures are no help to a slow processor, and finer ones no harm.
-        let idle = self.card().is_some_and(|c| c < self.beat * IDLE);
+        let idle = self.card().is_some_and(|c| c < goal * IDLE);
         let busy = slow && (work > pace * BUSY || idle);
         self.before = if work > pace * BUSY || idle { 0. } else { pace };
         // A steady 30 a second is the screen's own beat, or a card that just misses every other of 60. One look at the next step tells.
@@ -197,7 +222,7 @@ impl Pace {
         }
         if !slow || busy {
             (self.late, self.from) = (0, None);
-            if busy || pace <= self.beat * FINE { self.good += secs; }
+            if busy || pace <= goal * FINE { self.good += secs; }
             if self.step > 0 && self.good >= self.patience { self.go(self.step - 1); self.risen = Some(0.); }
             return;
         }
@@ -206,7 +231,9 @@ impl Pace {
             self.patience = (self.patience * 2.).min(PATIENCE.1);
             self.go(self.step + 1);
         } else if let Some((from, was)) = self.from {
-            if self.step < self.last { self.go(self.step + 1); return; }
+            // Nothing gained by the first step: it is not the card, and the rest of the way down would be for nothing. Only a page that waits for every
+            // other beat, or every third, may hide what was gained.
+            if self.step < self.last && (self.gained || locked || pace < was * GAIN) { self.gained = true; self.go(self.step + 1); return; }
             self.from = None;
             if pace > was * 0.9 {
                 self.wait = self.longer;
@@ -214,8 +241,8 @@ impl Pace {
                 self.go(from);
             }
         } else if self.late >= 2 && self.step < self.last && self.wait <= 0. {
-            self.from = Some((self.step, pace));
-            self.go(self.step + if pace > self.beat * FAR_OFF && self.last > self.step + 2 { 2 } else { 1 });
+            (self.from, self.gained) = (Some((self.step, pace)), false);
+            self.go(self.step + if pace > goal * FAR_OFF && self.last > self.step + 2 { 2 } else { 1 });
         }
     }
 }
@@ -335,6 +362,71 @@ mod tests {
         let (mut p, mut m, mut t, mut low) = (fresh(), Machine::new(16.67, [26.; 3], 26.), 0., 0.);
         while t < 3600. { let gap = m.gap(p.step); t += gap; if p.frame(gap, 0.) > 0 { low += gap; } }
         assert!(p.step == 0 && low < 120., "{low} s of an hour at less than the full picture, for nothing");
+    }
+    /// Nobody says how fast the screen is, as in a browser, nor what the card takes: only the gaps tell.
+    #[test]
+    fn a_fast_screen_is_aimed_at_as_far_as_was_asked() {
+        for beat in [6.94, 8.33, 4.17] {
+            let ends = |prefer: u32, card: [f32; 3]| { let mut p = fresh(); p.aim(prefer, 0., 0.); play(&mut p, &mut Machine::new(beat, [2.; 3], 2.), 5.); play(&mut p, &mut Machine::new(beat, card, 2.), 40.); (p.step, p.beat) };
+            for prefer in 0..3 { let (step, seen) = ends(prefer, [2.; 3]); assert!(step == 0 && (seen * 1000. - beat).abs() < beat * 0.07, "{beat} was taken for {seen}"); }
+            // About a hundred a second at the finest: enough, but for whom every picture counts.
+            let near = [beat.max(9.5) * 1.02, beat * 0.8, beat * 0.5];
+            assert_eq!([0, 1, 2].map(|p| ends(p, near).0), [0, 1, 0], "{beat}");
+            // About sixty.
+            assert_eq!([0, 1, 2].map(|p| ends(p, [16., beat * 0.8, beat * 0.5]).0), [1, 1, 0], "{beat}");
+            // Less than sixty is not enough for anybody.
+            assert_eq!([0, 1, 2].map(|p| ends(p, [27., beat * 0.8, beat * 0.5]).0), [1; 3], "{beat}");
+        }
+    }
+    /// Told by the window, or limited by the player: nothing more is wanted than there is to be had.
+    #[test]
+    fn a_limit_is_no_lateness() {
+        for (screen, cap, card, want) in [(1. / 144., 0., 9.5, 1), (1. / 144., 1. / 60., 9.5, 0), (1. / 60., 0., 9.5, 0), (1. / 240., 1. / 120., 7., 0)] {
+            let mut p = fresh();
+            p.aim(1, screen, cap);
+            play(&mut p, &mut Machine::new(screen.max(cap) * 1000., [card, 3., 2.], 2.), 25.);
+            assert_eq!(p.step, want, "screen {screen}, limit {cap}");
+        }
+    }
+    /// A browser's gaps are unsteady, and after a long one a short one follows. That is no faster screen.
+    #[test]
+    fn a_screen_of_sixty_is_not_taken_for_a_faster_one() {
+        for prefer in 0..3 {
+            let (mut p, mut d) = (fresh(), 5u32);
+            p.aim(prefer, 0., 0.);
+            let mut was = 0.;
+            for i in 0..60 * 600 {
+                d = d.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                let off = ((d >> 8) as f32 / 16_777_216. - 0.5) * 0.008;
+                let gap = 1. / 60. + off - was + match i % 40 { 0 => 0.0167, 1 => -0.008, _ => 0. };
+                was = off;
+                assert_eq!(p.frame(gap.max(0.001), 0.), 0, "at {i}");
+            }
+            assert!(p.fast > 0.0166, "{}", p.fast);
+        }
+    }
+    /// What is slow is the processor, and nobody can say so: a step down is tried, but not all of them.
+    #[test]
+    fn a_slow_processor_is_not_taken_to_the_coarsest() {
+        let mut p = Pace::new(5);
+        let (mut t, mut low, mut most, mut d) = (0., 0., 0, 3u32);
+        while t < 3600. {
+            d = d.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let gap = 0.026 + 0.012 * ((d >> 8) as f32 / 16_777_216. - 0.5);
+            t += gap;
+            let at = p.frame(gap, 0.);
+            most = most.max(at);
+            if at > 0 { low += gap; }
+        }
+        assert!(p.step == 0 && most == 1 && low < 60., "as low as {most}, {low} s of an hour below the best");
+    }
+    /// A page that waits for every third beat, then for every second, hides what the first steps gain.
+    #[test]
+    fn a_slow_card_is_found_behind_a_page_that_waits() {
+        let mut p = Pace::new(5);
+        let (mut t, mut i) = (0., 0);
+        while t < 40. { i += 1; let gap = if i < 100 { 1. } else { [3., 3., 3., 2., 2., 1.][p.step] } / 60.; t += gap; p.frame(gap, 0.); }
+        assert_eq!(p.step, 5);
     }
     /// Something else keeps the machine busy, and every third frame is late for it. A card that can say it had little to do is left alone.
     #[test]

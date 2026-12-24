@@ -20,18 +20,18 @@ impl Bind {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Row { Head(&'static str), Slide(Id), Switch(Id), Scale, Wounds, Quality, Key(usize), Reset, Sharp }
-const ROWS: [Row; 45] = [
+enum Row { Head(&'static str), Slide(Id), Switch(Id), Scale, Wounds, Quality, Key(usize), Reset, Sharp, Prefer, Rate }
+const ROWS: [Row; 47] = [
     Row::Head("Sound"), Row::Slide(0), Row::Slide(1), Row::Switch(18), Row::Switch(2),
     Row::Head("Sight"), Row::Switch(14), Row::Slide(10), Row::Switch(11), Row::Switch(15), Row::Switch(3), Row::Switch(4), Row::Switch(5), Row::Scale, Row::Switch(7),
-    Row::Sharp, Row::Quality,
+    Row::Sharp, Row::Quality, Row::Prefer, Row::Rate,
     Row::Head("Hands"), Row::Slide(12), Row::Switch(13), Row::Switch(8), Row::Switch(9),
     Row::Head("Harm"), Row::Wounds,
     Row::Head("Keys"), Row::Key(0), Row::Key(1), Row::Key(2), Row::Key(3), Row::Key(4), Row::Key(5), Row::Key(6), Row::Key(7), Row::Key(8), Row::Key(9), Row::Key(10), Row::Key(11), Row::Key(12), Row::Key(13), Row::Key(14), Row::Key(15), Row::Key(16), Row::Key(17), Row::Key(18),
     Row::Reset,
 ];
 /// Name, and what it does, by id.
-const WORDS: [(&str, &str); 20] = [
+const WORDS: [(&str, &str); 22] = [
     ("Volume", "Everything you hear."),
     ("Music", "What plays under the dark."),
     ("Captions", "Writes out the sounds that matter, and where they came from."),
@@ -52,6 +52,8 @@ const WORDS: [(&str, &str); 20] = [
     ("Picture", "Automatic draws less when frames come late. Rules and light that warns stay the same."),
     ("Subtitles", "Writes out what is said, and who says it."),
     ("Sharpness", "Native draws every pixel of the screen, Retro in big ones. Automatic: as sharp as runs smoothly."),
+    ("Prefer", "What Automatic keeps to. Smooth: every picture a fast screen can show. Sharp: every pixel, at 60 a second."),
+    ("Frame rate", "Screen is even and never torn. A number is the most there will be. Unlimited may tear, and runs hot."),
 ];
 
 /// Where a key ends, from the right: they stand in a column, but clear of the button beside them.
@@ -69,12 +71,14 @@ impl Ui {
         let foot = room.foot(25.);
         let view = r(room.x, room.y, room.w - 6., room.h - 3.);
         let height = |row: &Row| match row { Row::Head(_) => 20., Row::Reset => bh + 11., _ => row_h };
-        let full: f32 = ROWS.iter().map(height).sum::<f32>() + 4.;
+        // In a browser the page says when to draw.
+        let rows = || ROWS.iter().filter(|r| ctx.can_exit || **r != Row::Rate);
+        let full: f32 = rows().map(height).sum::<f32>() + 4.;
         let off = self.scrolled(ctx, view, full);
         pen.clip = Some(view.moved(0., pen.dy));
         let mut y = view.y - off;
         let mut about = String::new();
-        for row in &ROWS {
+        for row in rows() {
             let at = r(view.x, y, view.w, height(row));
             y += at.h;
             let shown = at.bottom() > view.y && at.y < view.bottom();
@@ -145,8 +149,8 @@ impl Ui {
                     if hit.on && to > 0 { pen.icon(Icon::ArrowL, right.right() - pen.width(word) - 18., right.y + 5.); }
                     if hit.on && to < 2 { pen.icon(Icon::ArrowR, right.right() - 5., right.y + 5.); }
                 }
-                Row::Quality | Row::Sharp => {
-                    let (id, names, v) = if *row == Row::Sharp { (19, &SHARP[..], &mut s.sharp) } else { (17, &QUALITY[..], &mut s.quality) };
+                Row::Quality | Row::Sharp | Row::Prefer | Row::Rate => {
+                    let (id, names, v) = match row { Row::Sharp => (19, &SHARP[..], &mut s.sharp), Row::Prefer => (20, &PREFER[..], &mut s.prefer), Row::Rate => (21, &RATE[..], &mut s.rate), _ => (17, &QUALITY[..], &mut s.quality) };
                     let hit = begin(self, pen, id, WORDS[id as usize].0, true);
                     let n = names.len() as u32;
                     // Pressed, it goes round, so that a finger comes to all of them.
