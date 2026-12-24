@@ -35,19 +35,20 @@ impl Landing {
 pub enum Fuel { /// The thing it lies in.
     Coal(usize), Wood }
 
-/// Where one fits: the doorway in the wall of the room below, the way out of it into the rock, and how long that is.
-struct Fit { x: i32, y: i32, d: (i32, i32), long: i32 }
+/// Where one fits: the doorway in the wall of the room below, the way out of it into the rock, how long that is, and in which
+/// columns it comes out in the landing. The door above is always in the middle.
+struct Fit { x: i32, y: i32, d: (i32, i32), long: i32, lane: i32 }
 impl Fit {
     /// A tile of it, counted across from its left wall and away from the lower door. The throat is before 0.
     fn tile(&self, a: i32, b: i32) -> (i32, i32) {
         let (s, far) = ((self.d.1.abs(), self.d.0.abs()), self.long + b);
-        (self.x + self.d.0 * far + s.0 * (a - LANE), self.y + self.d.1 * far + s.1 * (a - LANE))
+        (self.x + self.d.0 * far + s.0 * (a - self.lane), self.y + self.d.1 * far + s.1 * (a - self.lane))
     }
     fn mid(&self, a: i32, b: i32) -> (f32, f32) { let (x, y) = self.tile(a, b); (x as f32 + 0.5, y as f32 + 0.5) }
     /// Everything that is dug: the throat with the lower door in it, the room, and the doorway above.
     fn dug(&self) -> impl Iterator<Item = (i32, i32)> + '_ {
-        let lane = |b: i32| (LANE..LANE + 2).map(move |a| (a, b));
-        (-self.long..0).chain([DEEP]).flat_map(lane).chain((0..DEEP).flat_map(|b| (0..WIDE).map(move |a| (a, b))))
+        let lane = |from: i32, b: i32| (from..from + 2).map(move |a| (a, b));
+        (-self.long..0).flat_map(move |b| lane(self.lane, b)).chain(lane(LANE, DEEP)).chain((0..DEEP).flat_map(|b| (0..WIDE).map(move |a| (a, b))))
     }
 }
 
@@ -69,12 +70,13 @@ impl Floor {
                 if !sill(x - d.0, y - d.1) || !sill(x - d.0 + s.0, y - d.1 + s.1) { continue; }
                 let (cx, cy) = (x as f32 + 0.5 + s.0 as f32 * 0.5, y as f32 + 0.5 + s.1 as f32 * 0.5);
                 if self.things.iter().any(|t| !t.gone && (t.x - cx).hypot(t.y - cy) < if is_hung(t.kind) { HUNG_OFF } else { THINGS_OFF }) || self.doors.iter().any(|o| (o.center().0 - cx).hypot(o.center().1 - cy) < DOORS_OFF) { continue; }
-                for long in 1..=THROAT {
-                    let fit = Fit { x, y, d, long };
-                    let cost = long as f32 * 3. + (cx - self.start.0).hypot(cy - self.start.1);
-                    if best.as_ref().is_some_and(|b| cost >= b.0) { break; }
+                // In the middle if it can be, or as near to it as there is rock.
+                for (long, lane) in (1..=THROAT).flat_map(|k| [LANE, LANE - 1, LANE + 1, LANE - 2, LANE + 2].map(|l| (k, l))) {
+                    let fit = Fit { x, y, d, long, lane };
+                    let cost = long as f32 * 3. + (lane - LANE).abs() as f32 + (cx - self.start.0).hypot(cy - self.start.1);
+                    if best.as_ref().is_some_and(|b| cost >= b.0) { continue; }
                     // Rock all through, and a wall's breadth of it round about.
-                    let sound = (-long..0).all(|b| (LANE - 1..=LANE + 2).all(|a| { let t = fit.tile(a, b); rock(t.0, t.1) }))
+                    let sound = (-long..0).all(|b| (lane - 1..=lane + 2).all(|a| { let t = fit.tile(a, b); rock(t.0, t.1) }))
                         && (-1..=DEEP + 1).all(|b| (-1..=WIDE).all(|a| { let t = fit.tile(a, b); rock(t.0, t.1) }));
                     if sound { best = Some((cost, fit)); }
                 }
@@ -88,9 +90,10 @@ impl Floor {
         let fit = self.landing_fits()?;
         let (room, home, w) = (self.rooms.len(), self.room_of(self.start.0, self.start.1) as usize, self.w);
         let id = |t: (i32, i32)| (t.1 * w + t.0) as usize;
+        // A doorway is in no room, like every other.
         for (a, b) in fit.dug() {
             let i = id(fit.tile(a, b));
-            (self.tiles[i], self.flags[i], self.room_at[i], self.ground[i], self.ceil[i]) = (Tile::Floor, 0, room as i16, 0., if (0..DEEP).contains(&b) { ROOF } else { DOOR_H });
+            (self.tiles[i], self.flags[i], self.room_at[i], self.ground[i], self.ceil[i]) = (Tile::Floor, 0, if b == -fit.long || b == DEEP { -1 } else { room as i16 }, 0., if (0..DEEP).contains(&b) { ROOF } else { DOOR_H });
         }
         // What was only rock beside it is a wall now, and as high as what it stands by.
         for (a, b) in fit.dug() { let (x, y) = fit.tile(a, b); for j in y - 1..=y + 1 { for i in x - 1..=x + 1 {
@@ -103,14 +106,14 @@ impl Floor {
         let (x, y) = (p.0.min(q.0), p.1.min(q.1));
         self.rooms.push(Room { id: room, kind: RoomKind::Landing, cx: 0, cy: 0, x, y, w: (p.0 - q.0).abs() + 1, h: (p.1 - q.1).abs() + 1, dist: 0, biome: Biome::Timber, links: vec![home], name: "The Landing", visited: true, charted: true, marked: false, felt: false });
         self.rooms[home].links.push(room);
-        let mut hang = |b: i32, other: usize, locked: bool| {
-            let (x, y) = fit.tile(LANE, b);
+        let mut hang = |from: i32, b: i32, other: usize, locked: bool| {
+            let (x, y) = fit.tile(from, b);
             let n = self.doors.len();
-            for a in LANE..LANE + 2 { self.door_at[id(fit.tile(a, b))] = n as i16; }
+            for a in from..from + 2 { self.door_at[id(fit.tile(a, b))] = n as i16; }
             self.doors.push(Door { kind: DoorKind::Door, x, y, across: fit.d.0 != 0, room, other, open: 0., locked, barred: false, grate_until: 0., jammed: false, seen: true, hits: 0, broken: false, wide: 2 });
             n
         };
-        let (below, above) = (hang(-fit.long, home, false), hang(DEEP, room, true));
+        let (below, above) = (hang(fit.lane, -fit.long, home, false), hang(LANE, DEEP, room, true));
 
         // Out of each wall, as an angle: from the left, from the right, from the lower door and from the upper.
         let turn = |d: (i32, i32)| (d.1 as f32).atan2(d.0 as f32);
@@ -125,10 +128,11 @@ impl Floor {
         };
         let font = put(ThingKind::Font, 0, 3, left);
         put(ThingKind::Forge, WIDE - 1, 3, right);
-        let coal = put(ThingKind::Scuttle, WIDE - 1, 1, right);
-        let water = put(ThingKind::Barrel, 0, 0, low);
+        // Out of the way of the lower door, on whichever side that is, and not before the water where both are on one.
+        let coal = if fit.lane > LANE { put(ThingKind::Scuttle, 0, 2, left) } else { put(ThingKind::Scuttle, WIDE - 1, if fit.lane < LANE { 2 } else { 1 }, right) };
+        let water = put(ThingKind::Barrel, if fit.lane < LANE { WIDE - 1 } else { 0 }, 0, low);
         put(ThingKind::Bed, 0, 5, left);
-        for (a, b, face) in [(LANE - 1, 0, low), (LANE + 2, DEEP - 1, high)] { put(ThingKind::Torch, a, b, face); }
+        for (a, b, face) in [(if fit.lane > LANE { fit.lane - 1 } else { fit.lane + 2 }, 0, low), (LANE + 2, DEEP - 1, high)] { put(ThingKind::Torch, a, b, face); }
         (self.things[font].on, self.things[font].state) = (true, FROZEN);
         (self.things[coal].n, self.things[water].n) = (1, 1);
         let (a, b) = (fit.mid(LANE, DEEP - 1), fit.mid(LANE + 1, DEEP - 1));

@@ -2070,7 +2070,7 @@ pub mod landing {
     pub const LANE: i32 = 2;
     pub const ROOF: f32 = 3.;
     /// The longest way there may be from it to the room below.
-    pub const THROAT: i32 = 8;
+    pub const THROAT: i32 = 12;
     /// How far its door keeps from what stands and hangs down there, and from other doors.
     pub const THINGS_OFF: f32 = 1.4;
     pub const HUNG_OFF: f32 = 1.8;

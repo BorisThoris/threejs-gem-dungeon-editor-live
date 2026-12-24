@@ -1,7 +1,7 @@
 //! The room between two floors: what it is, what is done in it, and that nothing is lost or given twice on the way through.
 
 use gem_core::map::*;
-use gem_core::tuning::{*, haven::TAKES, landing::*};
+use gem_core::tuning::{haven::TAKES, landing::*};
 use gem_core::*;
 use gem_matter::Stuff;
 
@@ -60,7 +60,7 @@ fn there_is_one_and_it_is_whole() {
         }
         // Nothing opens into it but its own two doors.
         for i in (0..f.tiles.len()).filter(|&i| f.room_at[i] == l.room as i16 && f.door_at[i] < 0) { for n in [i + 1, i - 1, i + f.w as usize, i - f.w as usize] {
-            assert!(!f.tiles[n].open() || f.room_at[n] == l.room as i16, "{at}: a hole in the wall");
+            assert!(!f.tiles[n].open() || f.room_at[n] == l.room as i16 || [l.above, l.below].contains(&(f.door_at[n] as usize)), "{at}: a hole in the wall");
         } }
         let asks = w.asks(l.room);
         assert!(asks.shut && asks.dry && asks.empty && !asks.lit, "{at}: {asks:?}");
@@ -80,7 +80,7 @@ fn it_is_crossed_in_five_seconds() {
         let walk: Vec<bool> = w.floor.flags.iter().map(|f| f & SOLID != 0).collect();
         to.flood(x, y, &walk, nav::FAR - 1);
         let mut n = 0;
-        while w.floor.room_of(w.player.x, w.player.y) == w.landing.room as i32 {
+        while { let i = w.floor.idx(w.player.x, w.player.y); w.floor.room_at[i] == w.landing.room as i16 || w.floor.door_at[i] == w.landing.below as i16 } {
             let (x, y) = to.step(w.player.x, w.player.y, false).unwrap();
             let a = (y - w.player.y).atan2(x - w.player.x);
             step(&mut w, Input { mx: a.cos(), my: a.sin(), ..Default::default() });
@@ -153,7 +153,10 @@ fn it_is_there_again_after_a_save_and_gives_nothing_twice() {
     let mut n = 0;
     for mut w in seeds(6) {
         w.player.lives = w.player.max_lives - 1;
+        // Nothing is left to pay with.
         w.player.gems = 1;
+        for t in &mut w.floor.things { if t.kind != ThingKind::Stairs { t.gone = true; } }
+        w.toll = 9;
         down(&mut w);
         arrive(&mut w);
         if !w.landing.on { continue; }
