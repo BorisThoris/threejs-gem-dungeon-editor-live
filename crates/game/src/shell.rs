@@ -383,6 +383,8 @@ pub fn run() {
         game.bot = Some(Bot::new(true));
         game.start(Delver::ALL[0], Some(flag("seed").and_then(|s| s.parse().ok()).unwrap_or(7)));
     }
+    // `--sharp N`, `--quality N`: as if the player had chosen it, for what plays by itself has no settings of its own.
+    for (name, to) in [("sharp", &mut game.settings.sharp), ("quality", &mut game.settings.quality)] { if let Some(n) = flag(name).and_then(|s| s.parse().ok()) { *to = n; } }
     let full = false;
     #[allow(unused_mut)]
     let mut app = App {
