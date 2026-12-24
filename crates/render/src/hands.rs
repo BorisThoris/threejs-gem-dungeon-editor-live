@@ -47,7 +47,7 @@ const LENS: f32 = 430.;
 /// Half of the view they were framed in, in those pixels.
 const VIEW: (f32, f32) = (320., 180.);
 /// How much larger a thing off the floor is in the fist, where the five are drawn as large.
-const NEARER: f32 = 1.2;
+const NEARER: f32 = 1.3;
 
 /// How a figure in the hand is fitted into a view of another shape: as large both ways as the view is on the whole, its middle
 /// as far across as it was framed, and its foot on the lower edge, which is where an arm comes in.

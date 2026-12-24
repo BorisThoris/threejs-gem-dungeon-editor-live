@@ -197,7 +197,7 @@ impl Ui {
             pen.title(r(x + 57., y + 5., 40., 14.), Al::Left, &shots.to_string(), if live { c } else { DIM });
         }
         for (i, &a) in p.weapons.iter().take(6).enumerate() {
-            let (ax, ay) = (x + 45. + i as f32 * 11., y + 22.);
+            let (ax, ay) = (x + 45. + i as f32 * if p.weapons.len() > 5 { 9. } else { 11. }, y + 22.);
             let held = a == p.weapon;
             pen.icon_tint([Icon::MiniSword, Icon::MiniSpear, Icon::MiniAxe, Icon::MiniPistol, Icon::MiniBlunder][p.gear.like(a) as usize], ax, ay, if held { WHITE } else { [182, 172, 188, 255] });
             if held { pen.rect(r(ax, ay + 9., 8., 1.), GOLD); }

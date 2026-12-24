@@ -157,6 +157,7 @@ impl Reel {
 ///     at X Y | to X Y (look there) | pitch P | wait S | hit | strike (and no longer than the blow itself) | draw (the pistol) | shoot | shove | hold [awake] (the guards stand still from here on; awake, with what they hold up) | free
 ///     gear DULL [plates] [crack] (0 to 1 of every edge gone, a suit on, the glass gone) | wield Sword|Spear|Axe|..
 ///     shield [guards] (up, in the player's left hand and the lantern down; or in every guard's) | snap (the blade in hand is notched from end to end, and goes at the next knock on iron)
+///     piece WSword FROM TO X Y (a weapon on the floor there, or that much of its length, 0 to 1; `use` takes it up) | lay (what is held, or worn, is laid down)
 ///     wound Bleed|Chill|Burn|Arm|Leg HOW (0 to 1)
 ///     edge Bone|Stone|Gem|Oil|Bile|.. (bound to the blade in hand, or what it is wet with) | store Bone N (to bind) | power Set|Draw|Mend (worked; wait a moment after)
 ///     guard X Y [clad] | beast Warden X Y (any kind) | till Kneel (until one of them does that, for 20 s at most) | asleep (all of them) | rubble X Y | clear (nobody) | strip LegL,ArmR,.. | pour Water X Y | jar Venom X Y (Balm, Void) | made SEED still (on a real floor from here on, in the first such room) | coat (poison on the blade) | ill N [me] (so much poison in everybody who can have it, 0 to 1, or in you) | light X Y | wisp X Y (cold: what is wet under it freezes) | blade (fire on it) | pond X Y (standing water, three tiles across) | ether (no powder, a full purse)
@@ -231,7 +232,6 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             // In the player's hand, or `shield guards`: in everybody's.
             "shield" => if w.get(1) == Some(&"guards") { let of: Vec<u32> = world.mobs.iter().map(|m| m.id).collect(); for id in of { world.lab_shield(Some(id)); } } else { world.lab_shield(None) },
             "snap" => world.lab_worn_out(),
-            // A weapon on the floor there, or as much of its length as is left: `piece WSword 0.5 1 9.5 6`.
             "piece" => { let f = *gem_matter::Figure::ALL.iter().find(|f| format!("{f:?}") == w[1]).expect("a figure"); world.lab_piece(f, (n(2), n(3)), n(4), n(5)); }
             "strip" => { let of: Vec<_> = gem_matter::Zone::ALL.into_iter().filter(|z| w[1].split(',').any(|n| n == format!("{z:?}"))).collect(); for m in &mut world.mobs { m.strip(&of); } }
             "pour" => world.lab_pour(stuff(1), n(2), n(3)),
@@ -298,6 +298,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "store" => world.lab_store(stuff(1), n(2) as u16),
             "device" => { s.device = *[Device::Keyboard, Device::Pad, Device::Touch].iter().find(|d| format!("{d:?}") == w[1]).expect("a device"); secs = 0.05; }
             "use" => (secs, input.use_) = (0.3, true),
+            "lay" => (secs, input.drop_key) = (0.3, true),
             "press" => {
                 let mut p = Press::default();
                 *match w[1] { "up" => &mut p.up, "down" => &mut p.down, "left" => &mut p.left, "right" => &mut p.right, "accept" => &mut p.accept, "back" => &mut p.back, "bag" => &mut p.inventory, o => panic!("no press called {o}") } = true;

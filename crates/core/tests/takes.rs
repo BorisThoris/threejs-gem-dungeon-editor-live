@@ -4,7 +4,7 @@ use gem_core::craft::Edge;
 use gem_core::snaps::Broke;
 use gem_core::takes::Piece;
 use gem_core::*;
-use gem_matter::{Figure, Stuff, Zone, plan};
+use gem_matter::{Figure, Stuff, Zone};
 
 const UP: f32 = -std::f32::consts::FRAC_PI_2;
 const DOWN: f32 = -UP;
@@ -209,8 +209,9 @@ fn a_blade_of_ones_own_that_snaps_can_be_taken_up() {
     }
     w.mobs.clear();
     let k = w.lost.iter().position(|l| l.wear.is_some()).expect("the end of it lies there");
-    let (at, dull) = (w.lost[k].at, w.lost[k].wear.as_ref().unwrap().dull);
     w.lost = vec![w.lost[k].clone()];
+    wait(&mut w, 1.);
+    let (at, dull) = (w.lost[0].at, w.lost[0].wear.as_ref().unwrap().dull);
     place(&mut w, at.0, at.1 + 0.7);
     step(&mut w, Input::default());
     // It waits for as long as one looks down at it.
@@ -226,11 +227,13 @@ fn a_blade_of_ones_own_that_snaps_can_be_taken_up() {
 fn a_dead_guards_weapon_waits_while_one_looks_down_at_it() {
     for looks in [true, false] {
         let mut w = floor();
-        w.lab_guard(9.5, 6., false);
-        w.mobs[0].strip(&[Zone::Held]);
-        for _ in 0..40 { let m = &mut w.mobs[0]; m.set(Mode::Idle); step(&mut w, Input::default()); }
-        w.mobs.clear();
-        let at = w.lost.iter().find(|l| plan(l.figure).slots.iter().zip(&l.body.skin).all(|(s, k)| !k.held || s.zone == Zone::Held)).expect("what he held").at;
+        w.lab_guard(9.5, 6.1, false);
+        w.player.safe_until = f32::MAX;
+        let mut n = 0;
+        while !w.lost.iter().any(|l| w.would_do(l)) { n += 1; assert!(n < 3600, "nothing fell from his hand"); w.mobs[0].hp = 1; step(&mut w, Input { attack: n % 60 == 1, ..Default::default() }); }
+        // It lands, and one goes up to it.
+        for _ in 0..50 { step(&mut w, Input::default()); }
+        let at = w.lost.iter().find(|l| w.would_do(l)).expect("what he held").at;
         place(&mut w, at.0, at.1 + 1.);
         for _ in 0..360 { step(&mut w, Input { pitch: if looks { -0.9 } else { 0. }, ..Default::default() }); }
         assert_eq!(says(&w).starts_with("Take up"), looks, "{:?} {}", w.prompt, w.lost.len());

@@ -1024,8 +1024,8 @@ pub mod takes {
     pub const WRIST: f32 = 0.35;
     /// How hard a whole sword of the floor's is to swing: grains of iron, a tile off, twice as much for twice the grains and
     /// four times for twice as far. Nothing is quicker than the share of that; and how much of it is felt, as a power.
-    pub const SWORD_SWINGS: f32 = 200.;
-    pub const LIGHTEST: f32 = 0.2;
+    pub const SWORD_SWINGS: f32 = 118.;
+    pub const LIGHTEST: f32 = 0.12;
     pub const PACE: f32 = 0.5;
     /// The harm a sword's weight does, and how much of it is lost to whoever is not cut.
     pub const HARM: f32 = 1.6;
