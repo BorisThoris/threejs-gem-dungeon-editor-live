@@ -146,7 +146,7 @@ impl World {
         let far = |p: &(f32, f32)| (p.0 - m.x).hypot(p.1 - m.y);
         let mut all: Vec<(f32, f32)> = self.pools.cells.iter().filter(|c| mends(c.stuff)).map(|c| self.pools.spot(c.at)).filter(|p| far(p) < BALM_SEEN).collect();
         all.sort_by(|a, b| far(a).total_cmp(&far(b)));
-        all.into_iter().step_by(3).take(12).find(|p| crate::mobs::open_line(&self.floor, (m.x, m.y), *p, 0.18, &self.sim.walk))
+        all.into_iter().step_by(3).take(12).find(|p| crate::mobs::open_line(&self.floor, m.feet_at(), *p, 0.18, &self.sim.walk))
     }
 
     pub(crate) fn poison_step(&mut self) {

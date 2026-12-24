@@ -232,7 +232,7 @@ impl Bot {
 
     fn straight(&self, w: &World, b: (f32, f32)) -> bool {
         // Over an edge is no short cut.
-        if w.floor.tall { return crate::mobs::open_line(&w.floor, (w.player.x, w.player.y), b, PLAYER_R, &self.walk); }
+        if w.floor.tall { return crate::mobs::open_line(&w.floor, (w.player.x, w.player.y, w.player.z), b, PLAYER_R, &self.walk); }
         (1..=5).all(|k| { let u = k as f32 / 5.; let (x, y) = (w.player.x + (b.0 - w.player.x) * u, w.player.y + (b.1 - w.player.y) * u); !nav::bumps(&w.floor, x, y, PLAYER_R, &self.walk) })
     }
 
