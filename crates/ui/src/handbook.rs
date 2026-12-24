@@ -1,5 +1,6 @@
 //! The handbook: every stuff and every creature by name on one side, and the page of the one that is lit on the other. What
-//! is on a page is `pages`' business; this has the words for what a row of the bank says.
+//! is on a page is `pages`' business; this has the words for what a row of the bank says. What has not been met has no row
+//! and is not counted: there is no telling from here how much there is.
 
 use crate::draw::*;
 use crate::icons::Icon;
@@ -9,6 +10,7 @@ use crate::pages::{Page, Topic};
 use crate::ui::Ui;
 use crate::*;
 use gem_core::codex::Trait;
+use gem_core::learn::Learnt;
 use gem_core::tries::MOBS;
 use gem_core::wounds::Ail;
 use gem_matter::{Stuff, bank};
@@ -48,6 +50,14 @@ pub struct Codex { part: usize, sel: [usize; 3], /// The page that is up, and fo
 fn topics(part: usize) -> Vec<Topic> {
     match part { 0 => Stuff::ALL.into_iter().filter(|s| gem_core::codex::there(*s)).map(Topic::Stuff).collect(), 1 => MOBS.into_iter().filter(|k| gem_core::codex::has_page(*k)).map(Topic::Beast).collect(), _ => Ail::ALL.map(Topic::Ail).to_vec() }
 }
+/// Those of a part that the player has met.
+fn met(part: usize, known: &Learnt) -> Vec<Topic> { topics(part).into_iter().filter(|t| t.known(known)).collect() }
+/// Said while a part has nothing in it.
+const EMPTY: [&str; 3] = [
+    "Whatever you see lying, running or growing down there gets a page here. What it does goes on the page once you have seen it do it.",
+    "Whoever you come across gets a page here. What they are made of, and what they cannot do without, you find out as you deal with them.",
+    "Whatever a blow, a fire or the cold leaves on you gets a page here: what it does to you, and what helps.",
+];
 const ROW: f32 = 17.;
 const GAP: f32 = 4.;
 
@@ -57,7 +67,7 @@ impl Ui {
         let known = &ctx.records.learnt;
         let mut room = self.window(ctx, pen, 580., 400., "Handbook");
         let wide = room.w > 420.;
-        let new = |c: &Codex, t: Topic| t.known(known) && !known.told(&t.id()) && !c.read.contains(&t.id());
+        let new = |c: &Codex, t: Topic| !known.told(&t.id()) && !c.read.contains(&t.id());
 
         let tabs = room.top(19.);
         room.top(GAP);
@@ -66,12 +76,12 @@ impl Ui {
             let at = r(tabs.x + i as f32 * (third + 6.), tabs.y, third, 18.);
             let hit = self.nav.item(TABS + i as Id, at, None);
             let mine = self.codex.part == i;
-            let all = topics(i);
+            let all = met(i, known);
             pen.nine(if mine { Nine::ButtonOn } else { Nine::Button }, at, WHITE);
             if pen.contrast { pen.rect(at.inset(2.), if mine { [70, 46, 0, 255] } else { INK }); }
             if hit.on { self.brackets(pen, at); }
             // Where there is no room for the count there is for the name.
-            let count = format!("{what}, {} of {}", all.iter().filter(|t| t.known(known)).count(), all.len());
+            let count = format!("{what}, {}", all.len());
             pen.line(at.pad(8., 5.), Al::Mid, if pen.width(&count) > at.w - 34. { what } else { &count }, if mine { PALE } else { DIM }, On::Shade);
             if all.iter().any(|t| new(&self.codex, *t)) { pen.icon(Icon::Star, at.right() - 16., at.y + 5.); }
             // Keys turn to it by lighting it; a pointer has to press.
@@ -79,7 +89,14 @@ impl Ui {
         }
 
         let part = self.codex.part;
-        let all = topics(part);
+        let all = met(part, known);
+        if all.is_empty() {
+            pen.nine(Nine::Slot, room, WHITE);
+            pen.para(room.pad(8., 7.), Al::Left, EMPTY[part], DIM, On::Shade);
+            self.end_window(pen);
+            if self.footer(ctx, pen, "", "Back") { self.close(); }
+            return;
+        }
         let side = if wide { room.left(150.) } else { room.top((room.h * 0.36).round()) };
         if wide { room.left(8.); } else { room.top(6.); }
         let view = r(side.x, side.y, side.w - 6., side.h);
@@ -93,11 +110,10 @@ impl Ui {
             let hit = self.nav.item(i as Id, at, Some(view));
             if hit.on && (!self.nav.pointing || ctx.press.pointer.is_none() || hit.go || hit.held) { self.codex.sel[part] = i; }
             if hit.go { self.nav.sounds.push(1); }
-            let known = t.known(known);
             let up = self.codex.sel[part] == i;
-            pen.nine(Nine::Slot, at, if known { WHITE } else { [170, 170, 180, 255] });
-            if let (true, Topic::Stuff(s)) = (known, t) { dab(pen, at.x + 5., at.y + 4., *s); } else if let (true, Topic::Ail(a)) = (known, t) { pen.icon(crate::strip::ail_look(*a).0, at.x + 6., at.y + 4.); } else { pen.icon(if known { Icon::Dot } else { Icon::Question }, at.x + 6., at.y + 4.); }
-            pen.line(r(at.x + 19., at.y + 4., at.w - 32., 9.), Al::Left, &if known { t.name() } else { t.unknown().into() }, if !known { FAINT } else if up { GOLD } else { TEXT }, On::Shade);
+            pen.nine(Nine::Slot, at, WHITE);
+            if let Topic::Stuff(s) = t { dab(pen, at.x + 5., at.y + 4., *s); } else if let Topic::Ail(a) = t { pen.icon(crate::strip::ail_look(*a).0, at.x + 6., at.y + 4.); } else { pen.icon(Icon::Dot, at.x + 6., at.y + 4.); }
+            pen.line(r(at.x + 19., at.y + 4., at.w - 32., 9.), Al::Left, &t.name(), if up { GOLD } else { TEXT }, On::Shade);
             if new(&self.codex, *t) { pen.icon(Icon::Star, at.right() - 12., at.y + 3.); }
             if up { pen.nine(Nine::Focus, at, WHITE); }
         }
@@ -115,17 +131,6 @@ impl Ui {
 
     fn codex_page(&mut self, ctx: &Ctx, pen: &mut Pen, mut room: R, t: Topic) {
         let known = &ctx.records.learnt;
-        if !t.known(known) {
-            pen.line(room.top(LINE), Al::Left, t.unknown(), DIM, On::Shade);
-            room.top(GAP);
-            let what = match t {
-                Topic::Stuff(_) => "Whatever you see lying, running or growing down there has a page here. What it does goes on the page once you have seen it do it.",
-                Topic::Beast(_) => "Whoever you come across has a page here. What they are made of, and what they cannot do without, you find out as you deal with them.",
-                Topic::Ail(_) => "Whatever a blow, a fire or the cold can leave on you has a page here, once it has: what it does to you, and what helps.",
-            };
-            pen.para(room, Al::Left, what, FAINT, On::Shade);
-            return;
-        }
         let key = (t, known.size());
         if self.codex.page.as_ref().is_none_or(|p| p.0 != key) { self.codex.page = Some((key, t.page(known))); }
         let Some((_, page)) = &self.codex.page else { return };
@@ -155,7 +160,7 @@ fn dab(pen: &mut Pen, x: f32, y: f32, s: Stuff) { let c = figures::colour(s); le
 mod tests {
     use super::*;
 
-    /// A row that stays "Not met yet" for ever would be a promise nobody keeps.
+    /// A page nobody can ever come by would be a promise nobody keeps.
     #[test]
     fn whoever_only_the_lab_has_is_not_in_the_book() {
         let all = topics(1);
