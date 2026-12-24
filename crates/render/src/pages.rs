@@ -49,7 +49,8 @@ struct Was { ground: f32, ceil: f32, open: bool, wall: bool, tile: u8 }
 pub(crate) struct Hangs { pub from: [i32; 2], pub to: [i32; 2], pub deep: i32, /// Its first cell, if it is of wood: its rows there are one side of it from the top down, what is under it, and the other side. Of stone it is on the roof's page.
     pub wood: Option<u32>, pub tree: u32, pub area: Area, /// Which way it goes: 0 east and west, 1 north and south.
     pub way: usize, /// Whether one can look at its first end and at its last, and where fire was at it, if any was.
-    pub ends: [bool; 2], pub burnt: Option<Burnt> }
+    pub ends: [bool; 2], pub burnt: Option<Burnt>, /// Hewn there, down to wood that nobody has seen yet.
+    pub fresh: bool }
 impl Hangs {
     pub fn broad(&self) -> i32 { self.to[1 - self.way] - self.from[1 - self.way] }
 }
@@ -176,13 +177,13 @@ impl Pages {
             if !b.beam || known.is_some() && b.cut != Cut::Boss || !seen.insert((b.from, b.to)) { continue; }
             match b.cut {
                 Cut::Along(k) if b.of != Stuff::Wood => ribs.entry((k, b.from[1 - k as usize], b.to[1 - k as usize], b.up / 4)).or_default().push((b.from[k as usize], b.to[k as usize])),
-                _ => all.push(Hangs { from: b.from, to: b.to, deep: b.up / 4, wood: None, tree: if b.of == Stuff::Wood { 1 + b.id % TREES } else { 0 }, area, way: (b.to[1] - b.from[1] > b.to[0] - b.from[0]) as usize, ends: [false; 2], burnt: None }),
+                _ => all.push(Hangs { from: b.from, to: b.to, deep: b.up / 4, wood: None, tree: if b.of == Stuff::Wood { 1 + b.id % TREES } else { 0 }, area, way: (b.to[1] - b.from[1] > b.to[0] - b.from[0]) as usize, ends: [false; 2], burnt: None, fresh: false }),
             }
         } }
         for ((k, a, b, deep), mut runs) in ribs {
             runs.sort_unstable();
             let mut one = runs[0];
-            let mut push = |r: (i32, i32)| { let (mut from, mut to) = ([a; 2], [b; 2]); (from[k as usize], to[k as usize]) = r; all.push(Hangs { from, to, deep, wood: None, tree: 0, area, way: k as usize, ends: [false; 2], burnt: None }); };
+            let mut push = |r: (i32, i32)| { let (mut from, mut to) = ([a; 2], [b; 2]); (from[k as usize], to[k as usize]) = r; all.push(Hangs { from, to, deep, wood: None, tree: 0, area, way: k as usize, ends: [false; 2], burnt: None, fresh: false }); };
             // It goes on behind a boss.
             for r in runs.into_iter().skip(1) { if r.0 <= one.1 + TILE { one.1 = one.1.max(r.1); } else { push(std::mem::replace(&mut one, r)); } }
             push(one);
@@ -273,7 +274,7 @@ impl Pages {
         for (k, g) in log(b.broad(), b.deep, b.tree - 1).iter().enumerate() {
             // It goes round after so many grains, and lies there from where it does in the world.
             let (v, u) = (k / lay::ROUND as usize, (k as i32 % lay::ROUND - from).rem_euclid(lay::ROUND));
-            for u in (u..long).step_by(lay::ROUND as usize) { self.put((left + u as usize, top + v), &crate::joists::charred(g, b.burnt, from + u, v as i32)); }
+            for u in (u..long).step_by(lay::ROUND as usize) { self.put((left + u as usize, top + v), &crate::joists::charred(&if b.fresh { crate::joists::hewn(g) } else { *g }, b.burnt, from + u, v as i32)); }
         }
         // Where it was broken off one looks into it.
         if b.ends != [false; 2] { for v in 0..b.deep { for u in 0..b.broad().min(long) {

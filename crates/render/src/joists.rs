@@ -22,6 +22,9 @@ const SPLINTER: (i32, i32) = (3, 11);
 const SLIVER: i32 = 2;
 /// What is left of wood when it is out.
 const COAL: [f32; 3] = [23., 20., 19.];
+/// Wood that has not been in the air for long, and how much of that one sees where it was hewn.
+const PALE: [f32; 3] = [214., 172., 112.];
+const SEEN: f32 = 0.3;
 
 fn steps(k: f32) -> u8 { (k.clamp(0., 1.) * STEPS).round() as u8 }
 /// All one sees of those of a room, in a number.
@@ -40,13 +43,14 @@ pub(crate) fn pieces(s: &Spar, area: Area, tree: impl Fn(u32) -> u32, to: &mut V
     let id = (s.along as u32) << 31 ^ (s.at as u32) << 12 ^ s.from as u32;
     let whim = |n: u32, (a, b): (i32, i32)| a + (hash(id.wrapping_mul(64).wrapping_add(n)) * (b - a + 1) as f32) as i32;
     let (broad, long) = (s.broad(), s.to - s.from);
-    let burnt = (s.burnt > 0.).then(|| Burnt { much: steps(s.burnt * 2.), about: s.from + s.cut, far: EATEN });
+    let burnt = (s.burnt > 0.).then(|| Burnt { much: steps(s.burnt * 2.5), about: s.from + s.cut, far: EATEN });
+    let notch = !s.gone && s.burnt <= 0.;
     let mut put = |a: i32, b: i32, side: (i32, i32), deep: i32, ends: [bool; 2]| {
         if b <= a || deep <= 0 { return; }
         let (mut from, mut to_) = ([0; 2], [0; 2]);
         (from[s.along], to_[s.along]) = (s.from + a, s.from + b);
         (from[1 - s.along], to_[1 - s.along]) = (s.at - broad / 2 + side.0, s.at - broad / 2 + side.1);
-        to.push(Hangs { from, to: to_, deep, wood: None, tree: if wood { tree(id >> 5) } else { 0 }, area, way: s.along, ends, burnt });
+        to.push(Hangs { from, to: to_, deep, wood: None, tree: if wood { tree(id >> 5) } else { 0 }, area, way: s.along, ends, burnt, fresh: notch && deep < s.thick });
     };
     if !s.gone {
         if s.left >= WHOLE { return put(0, long, (0, broad), s.thick, [false; 2]); }
@@ -58,15 +62,22 @@ pub(crate) fn pieces(s: &Spar, area: Area, tree: impl Fn(u32) -> u32, to: &mut V
         return;
     }
     for (end, room) in [(0, s.cut), (1, long - s.cut)] {
-        let n = whim(end * 20, STUB).min(room - 1);
+        // However short it was, there is a gap one sees.
+        let n = whim(end * 20, STUB).min(room * 3 / 5);
         if n <= SLIVER { continue; }
         let mut out = |from: i32, to: i32, side, deep, ends: [bool; 2]| if end == 0 { put(from, to, side, deep, ends) } else { put(long - to, long - from, side, deep, [ends[1], ends[0]]) };
         out(0, n, (0, broad), s.thick, [false, true]);
         for k in 0..broad / SLIVER {
-            let more = whim(end * 20 + 2 + k as u32 * 2, SPLINTER).min(room - n);
+            let more = whim(end * 20 + 2 + k as u32 * 2, SPLINTER).min(room - n - 2);
             if more > SLIVER { out(n, n + more, (k * SLIVER, (k + 1) * SLIVER), whim(end * 20 + 3 + k as u32 * 2, (1, s.thick)), [false, true]); }
         }
     }
+}
+/// A grain of it where a pick has been at it.
+pub(crate) fn hewn(g: &Laid) -> Laid {
+    let mut to = *g;
+    for (c, pale) in to.rgb.iter_mut().zip(PALE) { *c = (*c as f32 * (1. - SEEN) + pale * SEEN).round() as u8; }
+    to
 }
 /// A grain of it, as black as fire has made it there: blackest where it was longest, and in scales towards the end.
 pub(crate) fn charred(g: &Laid, burnt: Option<Burnt>, u: i32, v: i32) -> Laid {

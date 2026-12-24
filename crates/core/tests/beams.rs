@@ -18,6 +18,17 @@ fn a_roof_nobody_touched_stays_up() {
         for (_, mut b) in all { assert_eq!(b.settles(), Vec::<usize>::new()); }
     }
 }
+/// Nothing hangs under two roofs of different heights, or half of it would be in the air.
+#[test]
+fn one_length_lies_under_one_roof() {
+    let mut n = 0;
+    for way in [Way::Joists, Way::Ribs, Way::Vault] { for (f, b) in rooms(way) { for s in &b.spars {
+        let high = |u: i32| { let mut p = [0; 2]; (p[s.along], p[1 - s.along]) = (u.div_euclid(TILE), s.at.div_euclid(TILE)); f.ceil[(p[1] * f.w + p[0]) as usize] };
+        assert!((s.from..s.to).step_by(TILE as usize).chain([s.to - 1]).all(|u| high(u) == high(s.from)), "{way:?} {s:?}");
+        n += 1;
+    } } }
+    println!("{n} lengths");
+}
 #[test]
 fn a_joist_burnt_through_lets_down_its_own_slabs_and_no_others() {
     let mut n = 0;

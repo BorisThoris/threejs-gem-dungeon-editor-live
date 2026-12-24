@@ -192,12 +192,15 @@ fn joisted(seed: u32, left: f32, burnt: f32) -> World {
     for s in seed..seed + 60 { for depth in 1..=2 {
         let mut w = World::lab_on(Floor::generate(s, depth, Options::default()));
         w.mobs.clear();
-        for r in 0..w.floor.rooms.len() { for q in Beams::of(&w.floor, r).spars {
-            if q.of != gem_matter::Stuff::Wood || q.bears.len() < 4 { continue; }
+        for r in 0..w.floor.rooms.len() { let all = Beams::of(&w.floor, r); for (k, q) in all.spars.iter().enumerate() {
+            if q.of != gem_matter::Stuff::Wood || q.bears.len() < 5 || q.to - q.from < 4 * gem_core::paving::TILE { continue; }
+            // In the middle of the room, and with nothing under it that hides it.
+            let (m, mid, line) = (&w.floor.rooms[r], (q.from + q.to) / 2, q.at as f32 / tile);
+            let (from, to) = if q.along == 0 { (m.y, m.y + m.h) } else { (m.x, m.x + m.w) };
+            if line < from as f32 + 3.5 || line > to as f32 - 3.5 || all.over(if q.along == 0 { mid } else { q.at }, if q.along == 0 { q.at } else { mid }).is_none_or(|o| o.0 != k) { continue; }
             let along = |by: f32| { let mut p = [0.; 2]; (p[q.along], p[1 - q.along]) = ((q.from + q.to) as f32 / 2. / tile, q.at as f32 / tile + by); (p[0], p[1]) };
             let (x, y) = along(0.);
-            let Some((a, b)) = [2.6, -2.6, 2., -2.].map(along).into_iter().find(|p| w.floor.room_of(p.0, p.1) == r as i32 && w.floor.flags[w.floor.idx(p.0, p.1)] & SOLID == 0 && gem_core::nav::clear(&w.floor, p.0, p.1, x, y, false)) else { continue };
-            // Hewn a little, so that it is there to be found; and then as it was asked for.
+            let Some((a, b)) = [3.2, -3.2, 2.6, -2.6].map(along).into_iter().find(|p| w.floor.room_of(p.0, p.1) == r as i32 && w.floor.flags[w.floor.idx(p.0, p.1)] & SOLID == 0 && gem_core::nav::clear(&w.floor, p.0, p.1, x, y, false)) else { continue };
             if w.beam_over(x, y).is_none() { continue; }
             if burnt > 0. { for b in &mut w.building.beams { for o in b.spars.iter_mut().filter(|o| (o.along, o.at, o.from) == (q.along, q.at, q.from)) { (o.left, o.burnt) = (left + 1e-4, burnt); } } w.beam_worn(x, y, 1e-3); }
             else { w.beam_worn(x, y, 1. / left - 1.); }

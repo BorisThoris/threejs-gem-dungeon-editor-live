@@ -55,9 +55,11 @@ impl Beams {
             let k = k as usize;
             spars.push(Spar { along: k, at: (b.from[1 - k] + b.to[1 - k]) / 2, from: b.from[k], to: b.to[k], of: b.of, thick: b.thick, left: 1., heat: 0, gone: false, cut: 0, burnt: 0., on: vec![], bears: vec![] });
         }
-        // The wedges of a rib stand or fall together.
+        // How high the roof is over the grain of a line.
+        let high = |along: usize, at: i32, u: i32| { let mut p = [0; 2]; (p[along], p[1 - along]) = (u.div_euclid(TILE), at.div_euclid(TILE)); f.ceil[(p[1] * f.w + p[0]) as usize] };
+        // The wedges of a rib stand or fall together. Where the roof goes up or down one ends and the next begins.
         spars.sort_by_key(|s| (s.along, s.at, s.from));
-        spars.dedup_by(|b, a| { let one = (a.along, a.at, a.to, a.of, a.thick) == (b.along, b.at, b.from, b.of, b.thick); if one { a.to = b.to; } one });
+        spars.dedup_by(|b, a| { let one = (a.along, a.at, a.to, a.of, a.thick) == (b.along, b.at, b.from, b.of, b.thick) && high(a.along, a.at, a.to - 1) == high(b.along, b.at, b.from); if one { a.to = b.to; } one });
         // What is deeper goes underneath and carries what crosses it.
         for i in 0..spars.len() {
             let s = &spars[i];
@@ -114,9 +116,9 @@ impl Beams {
         falls.sort_unstable();
         falls
     }
-    /// A joist whose slabs are all down has come down among them, and a beam with the last joist that lay on it.
-    fn bared(&mut self, fallen: &[usize]) {
-        let bare: Vec<usize> = (0..self.spars.len()).filter(|k| { let s = &self.spars[*k]; !s.gone && !s.bears.is_empty() && s.bears.iter().all(|t| fallen.contains(t)) }).collect();
+    /// The slabs over a tile are down as well now. A joist whose slabs are all down has come down among them, and a beam with the last joist that lay on it.
+    fn bared(&mut self, tile: usize, fallen: &[usize]) {
+        let bare: Vec<usize> = (0..self.spars.len()).filter(|k| { let s = &self.spars[*k]; !s.gone && s.bears.contains(&tile) && s.bears.iter().all(|t| fallen.contains(t)) }).collect();
         for k in &bare { let s = &mut self.spars[*k]; s.gone = true; for t in &s.bears { if !self.down.contains(t) { self.down.push(*t); } } }
         if bare.is_empty() { return; }
         for k in 0..self.spars.len() {
@@ -158,7 +160,7 @@ impl World {
     pub(crate) fn beams_bared(&mut self, tile: usize) {
         let Some(k) = self.beams_at(tile) else { return };
         let b = &mut self.building;
-        b.beams[k].bared(&b.fallen);
+        b.beams[k].bared(tile, &b.fallen);
     }
     /// What is too much for one takes it, and its slabs are the frame's from then on.
     fn beams_settle(&mut self, k: usize) {
