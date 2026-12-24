@@ -219,6 +219,12 @@ impl World {
         let down = -self.sim.pitch.tan();
         let far = if down > 0.05 { (EYE_H - 0.1) / down } else { return None };
         let (x, y, face) = (self.player.x, self.player.y, self.player.face);
+        if self.floor.tall {
+            let eye = self.player.z + EYE_H - 0.1;
+            let far = crate::nav::flight(&self.floor, (x, y, eye), face, -down, reach);
+            let at = (x + face.cos() * far, y + face.sin() * far);
+            return (far < reach && self.floor.tile(at.0, at.1).open() && (eye - down * far - self.floor.ground_at(at.0, at.1)).abs() < 0.05).then_some(at);
+        }
         (far < reach && far < crate::nav::ray(&self.floor, x, y, face, reach)).then(|| (x + face.cos() * far, y + face.sin() * far))
     }
 
