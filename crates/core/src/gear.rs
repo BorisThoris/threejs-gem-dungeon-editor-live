@@ -29,6 +29,7 @@ pub struct Gear {
     /// What is bound to each weapon's edge, over the iron, and what it is wet with.
     pub bound: crate::craft::Bound,
 }
+crate::pack::pack!(Gear { dull, plates, cracked, drip, fuel, blades, shield, raise, loads_until, bound });
 /// As it was made: whole, and with oil in the lantern.
 impl Default for Gear {
     fn default() -> Gear { Gear { dull: Default::default(), plates: None, cracked: false, drip: 0., fuel: Stuff::Oil, blades: Default::default(), shield: None, raise: 0., loads_until: 0., bound: Default::default() } }

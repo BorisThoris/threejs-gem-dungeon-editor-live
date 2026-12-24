@@ -57,8 +57,9 @@ impl Mob {
 }
 
 impl World {
-    /// Moves a creature along the grid from the height it is at. `careful`: not over an edge.
+    /// Moves a creature along the grid from the height it is at. `careful`: not over an edge. What stands on roots stays where it is, whoever pushes.
     pub(crate) fn mob_slides(&self, m: &mut Mob, dx: f32, dy: f32, r: f32, careful: bool) -> bool {
+        if m.rooted() { return false; }
         let hit;
         (m.x, m.y, hit) = nav::slide_at(&self.floor, m.feet_at(), dx, dy, r, HEAD, &self.sim.walk, careful && !m.flies());
         hit
@@ -152,7 +153,7 @@ impl World {
         if m.flies() { m.z += (ground - m.z) * (SOARS * DT).min(1.); m.vz = 0.; return; }
         if m.z < ground { (m.z, m.vz) = (ground, 0.); return; }
         let v = drops(&mut m.z, &mut m.vz, ground);
-        if m.vz != 0. { (m.x, m.y) = off_the_edge(&self.floor, (m.x, m.y, m.z), 0.3, &self.sim.walk); m.stood = (m.x, m.y); }
+        if m.vz != 0. && !m.rooted() { (m.x, m.y) = off_the_edge(&self.floor, (m.x, m.y, m.z), 0.3, &self.sim.walk); m.stood = (m.x, m.y); }
         let Some(v) = v else { return };
         self.deck_struck(self.mob_place(m), m.heft(), v);
         let felt = self.lands_at(m.x, m.y, v);

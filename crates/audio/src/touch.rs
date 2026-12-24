@@ -97,7 +97,7 @@ pub fn heard(w: &World, e: &Event) -> Option<f32> {
         // One tile of it: a wall as high as a door is and as thick as it stands, a roof as thick as a slab, from as high as it hung.
         Ev::WallFall | Ev::RoofFall => {
             let i = w.floor.idx(e.x, e.y);
-            let on = gem_core::tread::faced(w.floor.built_at(i));
+            let on = w.floor.faced(i);
             let (thick, high) = if e.kind == Ev::WallFall { (gem_core::map::DOOR_H, gem_core::map::DOOR_H * 0.5) } else { (SLAB, (w.floor.ceil_at(e.x, e.y) - w.floor.ground_at(e.x, e.y)).clamp(1., 8.)) };
             Touch { on, by: Stuff::Stone, size: crate::heap::weighs(thick * GRAINS * on.weighs()), force: ((2. * 14. * high).sqrt() / 12.).min(1.), ..Touch::default() }
         }
@@ -107,7 +107,7 @@ pub fn heard(w: &World, e: &Event) -> Option<f32> {
             let f = gem_core::doors::figure(&w.floor, d);
             let i = w.floor.idx(e.x, e.y);
             let mass = plan(f).slots.iter().map(|s| s.stuff.weighs()).sum::<f32>() * d.tiles().count() as f32;
-            Touch { on: groan::mostly(f), by: gem_core::tread::faced(w.floor.built_at(i)), size: crate::heap::weighs(mass), force: 0.5, ..Touch::default() }
+            Touch { on: groan::mostly(f), by: w.floor.faced(i), size: crate::heap::weighs(mass), force: 0.5, ..Touch::default() }
         }
         Ev::Hit => { let m = gem_core::blow::Met::of(e.cells)?; Touch { on: m.on, by: m.by, size: 0.4, force: m.force, ..Touch::default() } }
         Ev::Chest => { let f = w.floor.things.iter().filter(|t| (t.x - e.x).hypot(t.y - e.y) < 0.1).find_map(gem_core::props::stance).map_or(Figure::Chest, |s| s.0); Touch { by: Stuff::Iron, ..thing(f, 0.5) } }

@@ -57,7 +57,7 @@ fn beside(p: crate::hud::PadButton) -> f32 { (pad_width(p) + 5.).max(24.) }
 
 impl Ui {
     pub(crate) fn options(&mut self, ctx: &Ctx, s: &mut Settings, pen: &mut Pen, acts: &mut Vec<Action>) {
-        if ctx.world.is_some() { self.scrim(ctx, pen, 0.6); } else { pen.rect(r(0., 0., ctx.w, ctx.h), crate::menus::NIGHT); }
+        if ctx.world.is_some() { self.scrim(ctx, pen, 0.6); } else { pen.night(ctx.w, ctx.h); }
         let was = s.clone();
         let busy = self.listen.is_some();
         self.take_key(ctx, s);

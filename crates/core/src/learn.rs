@@ -5,7 +5,7 @@
 use crate::appetite::{APPETITES, Food};
 use crate::codex::*;
 use crate::ether::Mind;
-use crate::map::{MobKind, Tile};
+use crate::map::MobKind;
 use crate::nav::clear;
 use crate::state::*;
 use crate::tuning::{events::HEARS, learn::*};
@@ -41,6 +41,7 @@ impl Learnt {
             new.extend(w.pools.cells.iter().skip(turn).step_by(LOOKS).filter_map(|c| { let (x, y) = w.pools.spot(c.at); at(c.stuff, x, y) }));
             new.extend(w.growth.cells.iter().skip(turn).step_by(LOOKS).filter_map(|c| { let (x, y) = w.growth.spot(c.at); at(c.stuff, x, y) }));
             new.extend(w.fires.iter().filter_map(|f| at(Stuff::Ember, f.x as f32 + 0.5, f.y as f32 + 0.5)));
+            new.extend(w.smoke.tiles().iter().skip(turn).step_by(LOOKS).flat_map(|i| (0..crate::smoke::KINDS).filter(|k| w.smoke.of_kind(*k, *i as usize) > 0.05).map(move |k| (k, *i))).filter_map(|(k, i)| at(crate::smoke::HANGS[k], (i as i32 % w.floor.w) as f32 + 0.5, (i as i32 / w.floor.w) as f32 + 0.5)));
             if w.player.gems > 0 { new.push(Stuff::Gem); }
             if w.player.ether > 0. { new.push(Stuff::Ether); }
             for s in new { self.see(s); }
@@ -97,6 +98,6 @@ impl World {
     }
     /// The same for fire and whatever lies on a tile that does `how` with it.
     pub(crate) fn came_to_fire(&mut self, how: Meet, tx: i32, ty: i32) {
-        for (a, b, m) in MEETINGS { if m == how && b == Stuff::Ember && (self.pools.on(tx, ty, |s| s == a) > 0. || self.growth.on(tx, ty, |s| s == a) > 0. || a == Stuff::Water && self.floor.tile(tx as f32, ty as f32) == Tile::Water) { self.came(a, b, tx as f32 + 0.5, ty as f32 + 0.5); } }
+        for (a, b, m) in MEETINGS { if m == how && b == Stuff::Ember && (self.pools.on(tx, ty, |s| s == a) > 0. || self.growth.on(tx, ty, |s| s == a) > 0. || a == Stuff::Water && self.watery(tx as f32 + 0.5, ty as f32 + 0.5)) { self.came(a, b, tx as f32 + 0.5, ty as f32 + 0.5); } }
     }
 }

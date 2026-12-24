@@ -21,7 +21,7 @@ pub enum Breaks {
 /// How a stuff bears weight. All weights are in grains of stone.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Bears {
-    /// What a grain of it weighs, where one of stone weighs 1.
+    /// What a grain of it weighs, where one of stone weighs 1. Less than nothing is what falls upwards.
     pub weighs: f32,
     /// What a grain in the way of a load carries before it is crushed.
     pub pressed: f32,
@@ -55,16 +55,26 @@ impl Stuff {
             Stuff::Ash | Stuff::Ember => const { &row(0.15, 4., 1., 1., Gives) },
             Stuff::Slag => const { &row(2., 2., 1., 1., Gives) },
             Stuff::Water | Stuff::Blood | Stuff::Oil | Stuff::Bile => const { &row(0.4, 1., 1., 1., Gives) },
+            Stuff::Bark => const { &row(0.3, 300., 120., 0.35, Splinters) },
+            Stuff::Sap => const { &row(0.4, 1., 1., 1., Gives) },
             Stuff::Tallow => const { &row(0.4, 20., 8., 0.1, Gives) },
             Stuff::Venom | Stuff::Balm | Stuff::Void => const { &row(0.4, 1., 1., 1., Gives) },
+            Stuff::Sand | Stuff::Earth => const { &row(0.8, 2., 1., 1., Gives) },
+            Stuff::Gravel => const { &row(1., 2., 1., 1., Gives) },
             Stuff::Damp => const { &row(0.15, 1., 1., 1., Gives) },
             Stuff::Wilful => const { &row(3., 4000., 4000., 0.3, Rings) },
             Stuff::Lode => const { &row(2., 1200., 27., 0.8, Blocks) },
             Stuff::Leaf => const { &row(0.04, 6., 20., 0.2, Gives) },
+            Stuff::Glimmer => const { &row(0.1, 20., 20., 0.2, Gives) },
+            // It falls upwards, and pulls that way at whatever holds it.
+            Stuff::Lightstone => const { &row(-1.5, 700., 27., 0.8, Blocks) },
         }
     }
     pub const fn breaks(self) -> Breaks { self.bears().breaks }
     pub const fn weighs(self) -> f32 { self.bears().weighs }
+    /// How hard a grain of it is to get going, or to stop, whichever way it falls.
+    pub const fn heft(self) -> f32 { self.bears().weighs.abs() }
+    pub const fn rises(self) -> bool { self.bears().weighs < 0. }
     /// What a grain of it carries pressed and pulled as it is now: `heat` and `frail` as a body keeps them for each.
     pub fn holds(self, heat: u8, frail: u8) -> (f32, f32) {
         let b = self.bears();
@@ -102,7 +112,7 @@ mod tests {
     fn heat_and_frost_take_the_strength_out_of_a_stuff() {
         for s in Stuff::ALL {
             let (b, cold, hot, quenched) = (s.bears(), s.holds(0, 0), s.holds(ALIGHT, 0), s.holds(0, 9));
-            assert!(b.weighs > 0. && b.pressed > 0. && b.pulled > 0. && (0. ..=1.).contains(&b.hot), "{s:?}");
+            assert!(b.weighs != 0. && (b.weighs > 0.) == (s != Stuff::Lightstone) && b.pressed > 0. && b.pulled > 0. && (0. ..=1.).contains(&b.hot), "{s:?}");
             assert_eq!(cold, (b.pressed, b.pulled));
             assert!(hot.0 <= cold.0 && hot.1 <= cold.1 && quenched.1 < cold.1 && quenched.0 == cold.0, "{s:?}");
         }

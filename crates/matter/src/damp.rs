@@ -60,20 +60,27 @@ impl Stuff {
             Stuff::Cloth => const { &Soaks { rest: 0.1, holds: 2.5, drinks: 1.6, passes: 0.6, dries: 0.02, dry: 1.1, full: 0.6, frozen: 2.5, split: 4., swells: 0., fires: 0.35, lives: false, feeds: None } },
             Stuff::Flesh => const { &Soaks { rest: 0.6, holds: 0.3, drinks: 0.12, passes: 0.05, dries: 0.006, dry: 1.3, full: 1., frozen: 2., split: 2.6, swells: 0.06, fires: 0.95, lives: false, feeds: None } },
             // It takes little and slowly, and that little is what bursts it. Dry through, it crumbles.
-            Stuff::Stone => const { &Soaks { rest: 0.05, holds: 0.06, drinks: 0.12, passes: 0.03, dries: 0.008, dry: 1.3, full: 1.1, frozen: 1.2, split: 6., swells: 0., fires: 1., lives: false, feeds: None } },
+            Stuff::Stone | Stuff::Lightstone => const { &Soaks { rest: 0.05, holds: 0.06, drinks: 0.12, passes: 0.03, dries: 0.008, dry: 1.3, full: 1.1, frozen: 1.2, split: 6., swells: 0., fires: 1., lives: false, feeds: None } },
             Stuff::Clinker => const { &Soaks { rest: 0., holds: 0.2, drinks: 0.5, passes: 0.1, dries: 0.012, dry: 1., full: 1.1, frozen: 1.3, split: 5., swells: 0., fires: 1., lives: false, feeds: None } },
             Stuff::Ash => const { &Soaks { rest: 0., holds: 1.5, drinks: 2., passes: 0.5, dries: 0.01, dry: 1., full: 1., frozen: 1., split: 1., swells: 0., fires: 1., lives: false, feeds: None } },
+            // Water goes through sand and stays in earth.
+            Stuff::Sand => const { &Soaks { rest: 0.05, holds: 0.3, drinks: 1.5, passes: 0.6, dries: 0.012, dry: 1., full: 1., frozen: 1., split: 1., swells: 0., fires: 1., lives: false, feeds: None } },
+            Stuff::Gravel => const { &Soaks { rest: 0., holds: 0.1, drinks: 1.5, passes: 0.8, dries: 0.02, dry: 1., full: 1., frozen: 1., split: 1., swells: 0., fires: 1., lives: false, feeds: None } },
+            Stuff::Earth => const { &Soaks { rest: 0.2, holds: 0.4, drinks: 0.8, passes: 0.3, dries: 0.004, dry: 1., full: 1., frozen: 1., split: 1., swells: 0., fires: 1., lives: false, feeds: None } },
             Stuff::Iron | Stuff::Wilful | Stuff::Lode => const { &film(1.5, 1.8) },
             Stuff::Gold => const { &film(1., 1.) },
             Stuff::Gem => const { &film(1.5, 2.) },
             Stuff::Ice => const { &film(1., 1.) },
             Stuff::Ember | Stuff::Ether => const { &film(1., 1.) },
             Stuff::Creeper => const { &Soaks { rest: 0.7, holds: 0.8, drinks: 0.5, passes: 0.5, dries: 0.028, dry: 1.5, full: 0.9, frozen: 4., split: 4.5, swells: 0.25, fires: 0.95, lives: true, feeds: Some(Stuff::Water) } },
+            Stuff::Bark => const { &Soaks { rest: 0.7, holds: 0.8, drinks: 0.5, passes: 0.5, dries: 0.028, dry: 1.5, full: 1., frozen: 4., split: 4.5, swells: 0.25, fires: 0.95, lives: true, feeds: Some(Stuff::Water) } },
             Stuff::Leaf => const { &Soaks { rest: 0.7, holds: 0.6, drinks: 0.6, passes: 0.5, dries: 0.03, dry: 2., full: 0.9, frozen: 4., split: 4.5, swells: 0.12, fires: 0.95, lives: true, feeds: Some(Stuff::Water) } },
             // It lives on the dead and not on water.
             Stuff::Fungus => const { &Soaks { rest: 0.6, holds: 1., drinks: 0.8, passes: 0.4, dries: 0.02, dry: 1.8, full: 0.9, frozen: 3., split: 3.5, swells: 0.2, fires: 0.9, lives: true, feeds: Some(Stuff::Blood) } },
+            // It lives on light: water only wets it.
+            Stuff::Glimmer => const { &film(1., 1.) },
             // What runs is wet already, and foul air is no grain.
-            Stuff::Water | Stuff::Blood | Stuff::Oil | Stuff::Tallow | Stuff::Slag | Stuff::Bile | Stuff::Venom | Stuff::Balm | Stuff::Void | Stuff::Damp => const { &film(1., 1.) },
+            Stuff::Water | Stuff::Blood | Stuff::Oil | Stuff::Tallow | Stuff::Slag | Stuff::Bile | Stuff::Venom | Stuff::Balm | Stuff::Void | Stuff::Damp | Stuff::Sap => const { &film(1., 1.) },
         }
     }
 }
@@ -97,7 +104,7 @@ pub fn sickens(what: Stuff, s: Stuff) -> bool { matches!(meet(what, s), Some((Me
 /// Whether it is worse than what is only there. Where two are in the water, that is the one to keep count of.
 fn harms(what: Stuff) -> bool { crate::bank::MEETINGS.iter().any(|m| m.0 == what && matches!(m.2, Meet::Eat | Meet::Sicken)) }
 /// Whether anything can be wet with it.
-pub fn wets(s: Stuff) -> bool { s.row().flow.is_some() && s.row().warmth.melts.is_none() && !crate::bank::sears(s) }
+pub fn wets(s: Stuff) -> bool { s.row().flow.is_some() && s.row().warmth.melts.is_none() && !crate::bank::sears(s) && crate::bank::rests(s).is_none() }
 
 impl Damp {
     pub fn rest(s: Stuff) -> Damp { Damp { wet: s.soaks().rest, cold: 0., of: Stuff::Water, with: Stuff::Water, share: 0. } }

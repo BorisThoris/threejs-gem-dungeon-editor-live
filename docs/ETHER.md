@@ -139,8 +139,7 @@ puts all of it back.
 **What the world tells of itself.** Every stuff has a ring (`Stuff::ring`: timbre, pitch, decay, grit, hardness), and a sound is two
 rings, a size and a state (whole, cracked, hollow, dragged), packed into the event's one number by `audio/touch.rs`. Feet are events
 (`tread.rs`): the stride goes by height, a missing foot makes a limp, and soles carry what they stood in. `traces.rs` keeps char, damp
-and frost in the pools' cells; char stays as long as the floor does, and a room that burnt long ago has it from the start. `smoke.rs`
-holds smoke by tile and changes no rule. `groan.rs` lists whatever is under strain; anything new that can wear out belongs in
+and frost in the pools' cells; char stays as long as the floor does, and a room that burnt long ago has it from the start. `groan.rs` lists whatever is under strain; anything new that can wear out belongs in
 `strains()`. The renderer only reads: traces share the blue byte of the ground picture with the charge, growth has alpha, and smoke is
 the red of open tiles.
 
@@ -182,7 +181,9 @@ Nothing is reckoned until something is cut or struck, and only in that room.
 A bay that has warned is asked again when its time is up. If what fell beside it took weight off, it holds, closes its crack and keeps
 the seam. A noise adds to the load for a moment, and fells only what was cut or overburdened.
 
-**When a roof speaks.** A roof speaks only when it means it: before a bay warns, the frame is solved to where its weight comes to rest, without the shaking of the moment. And what is cut nearly through is frayed: a layer of grains with less than a sixth of it left bears nothing, whatever its stuff.
+**When a roof speaks.** A roof speaks only when it means it: before a bay warns, the frame is solved to where its weight comes to rest, without the shaking of the moment. And what is cut nearly through is frayed: a layer of grains with less than a sixth of it left bears nothing, whatever its stuff. What a blast undermines does not go at once: its crushed foot grinds for most of a second, and only as much of its weight tips it as the foot has let go of. What hangs spills what fed its flame, lit or not.
+
+**Walls come apart.** Nothing is kept of a wall until something bites it; from then on that tile is blocks, half a tile each way, two deep, each joined to the next, to the ground and to the wall about it that nobody has touched. A blow or a blast wears the block it meets, and one that has had enough comes out as a piece (`shards`). What it carried goes round the hole; a joint asked for more than its stuff bears (`Stuff::asked`) groans, then cracks, the worst first, and what no whole joint holds hangs for 0.9 s, groans and comes down. So a hole one tile wide stands in stone and three do not, and in timber three do; and a roof that rested on the wall feels it go. What bears its load grows quiet after six seconds, until more is asked of it. Fire eats walls of timber, and an edge cuts wood sooner than it is broken. One can see and shoot through a hole before one can walk through it. Rock with nothing behind it opens into a niche one tile deep and no further. `masonry::may_open` says which walls may ever open: never the rim of the map, never beside a door or a room that locks, hides or shuts somebody in. What refuses because of a hollow place sounds hollow. One fall costs one heart, and what one's own blow knocks out costs none. Still by hand: the size of a block, `may_open`, the 0.9 s it hangs, and one heart a fall. An opened wall is whole again after a save is loaded, until saves are exact. A block shows how worn it is before it comes out (`Wall::worn`), and what falls for want of a hold has always groaned 0.9 s before.
 
 **Strain is heard in stages.** What bears too much says how far gone it is. Under half it only ticks and lets a little sand go. Then what catches on itself creaks, what does not grinds, and what rings sings two notes that beat against each other. In the last tenth its cracks run together, and there is no time left. A roof that warned and holds is told from it at once: it comes down on what bears it, once and low, and nothing in it rises.
 
@@ -192,7 +193,11 @@ the seam. A noise adds to the load for a moment, and fells only what was cut or 
 
 **Plates.** How a blow meets iron follows from its shape: an edge pays for every grain, a point looks for the way round, and weight goes through into what is underneath; padding takes some of that. A roof on somebody's head and a hammer are the same thing. The crosshair says which it was.
 
-**Nothing counts what is hidden.** The handbook, the deeds, the records and the end of a run say how many one has found, never how many there are. What has not been met has no row in the handbook, for rows can be counted too; an empty part says what will come there. A deed about somebody (`Deed::about`) has a row once that somebody has been met, or once it is done.
+**A blow one cannot see.** A blow drawn back outside the player's view (`fair.rs`, `World::looms`) makes a sound of its own, `Ev::Looms`, and a pale arc on its side; the red arc then follows whoever struck, and a caption has an arrow for everything that is not underfoot. On the first floor of a first lap such a blow takes `GRACE` longer, Bonehands and their like begin `TURNS` apart, and at one life left they hold off for `SPARES`. They stop at the sill of the shop; the Warden does not. Whoever is as tall as the player's eyes keeps `APART`; where it cannot give way, the player does. When the Warden pulls the ether out of the glass, that is said.
+
+**What the player is made of.** A stuff can take one of four places in the player: the left hand, the legs, the skin, the blood (`limbs.rs`). There is no list of what each does; the bank is asked. How heavy it is says how hard a shove lands and how far one is heard, whether it holds heat says whether it can be held in the coals, what eats it eats it there as well, and what runs in the veins is what runs out when one is opened, so poison finds nothing to go round with in oil. Flesh is always beneath: a limb wears down grain by grain, the grains lie on the floor, and whoever has lost an arm of iron has an arm. Iron that goes from the coals into water is brittle for a while, and a heavy blow takes it off whole. The arm is cast, filled up and heated at the forge's table. With a shield up it is the shield that lands. Two stuffs in one body meet by the same table as anywhere (`within.rs`), after six seconds of warning, and the slate names both. On a slab (`slab.rs`) three stuffs lie open: one is taken, looking down, ahead or up chooses its place, and the rest is dust; a handful thrown on it changes what lies there. It is all in the save and on the tape, and a save from before is flesh. No floor lays a slab yet.
+
+**Nothing counts what is hidden.** The handbook, the deeds, the records and the end of a run say how many one has found, never how many there are. What has not been met has no row in the handbook, for rows can be counted too; an empty part says what will come there. A deed about somebody (`Deed::about`) has a row once that somebody has been met, or once it is done. The satchel tells of a pair of relics from the first half on, and not before.
 
 **What comes down is heard as what it is.** Each piece that lands sends `PieceDown` with its stuff, speed and weight; the ear adds what it falls
 on, and `touch::lands` makes the sound of the two. `audio/src/heap.rs` lets the hardest be heard every 55 ms and makes one rattle of the rest, so
@@ -200,6 +205,8 @@ that a falling hall is a few sounds. Groans say how near the end a thing is, by 
 lasts exactly as long as there is time to get out.
 
 **What breaks is heard breaking.** One voice, a shower, strikes again and again, and the stuff says with what: fibres for wood, blocks and grit for stone, splinters that tinkle for ice and gem, a single ping for iron. Boards creak before they go, a hollow under them answers, and pieces fall for as long as the height takes. Doors, lids, blows and falling walls go the same way: by what they are of now, what they weigh and how fast they go. So a crate that has turned to ice shatters, and nobody had to say so.
+
+**The way of sound.** The player's ears send out 64 specks of sound ten times a second (`core/src/soundway.rs`). Each is thrown back by the faces it meets and loses what their stuff swallows (`Stuff::swallows`), and gets through what is thin by `Stuff::muffles`. The best speck through each tile says how far off a sound there seems, what is left of its low, middle and high, and which way it comes. What gets from here to there gets back the same way, so one cast answers for every sound on the floor. `Ears::hear` makes loudness, side, dullness and delay of it. Where the way round is longer than straight through the rock, it is heard faintly through the rock.
 
 **A damp roof drips, and a room answers by its walls.** Over open water a roof is damp, the more water lies near and the harder its stuff is (`roof_damp` in `core/src/drips.rs`); the dampest places let a drop go, always from the same spot and nearly on the beat, so one can walk to a sound and see it fall. The drop is a grain of water like any other: whoever stands under it is what it falls on, and it is heard on their iron, cloth or bone. On a creature it gives that creature away and wakes nobody; on the player it is heard a tile off by whoever is awake. Where a puddle lies already the rest runs off, so a floor left alone is no wetter after ten minutes, and a drip puts out no fire. Any stuff that runs and falls from high up is heard the same way (`audio/src/drop.rs`): a tick for what it hits, and in water the bubble it shuts in. What a face swallows of a sound is said by its stuff, in three bands (`Stuff::swallows`); from that, the size of a room and whether its doors are shut, `audio/src/answers.rs` works out how long the low, the middle and the high last there and what the six nearest faces give back first.
 
@@ -217,6 +224,20 @@ goes on into whoever eats there, and fouls water and blood. A blade drawn throug
 Balm closes flesh and is used up by it, and balm and poison are spent on each other; it is a little slick underfoot. A jar of balm is worth one
 heart, and nothing to whoever is whole. You are warned before poison costs a heart, and it never takes the last one. The Still is a room of
 sleepers, sealed jars, a leak and a flame.
+
+**What hangs in the air** is one field by tile (`smoke.rs`), and what each kind is stands in the bank (`Row::airs`): smoke is ash, steam water, spores
+fungus, fumes poison, and foul air a stuff of its own. How far each rises, spreads, hides, chokes, scalds or burns, and how long it lasts, is a number
+in its row; a new gas is a row and a place at the end of `HANGS`, and no rule names one. It goes where there is less of it, down steps if it does not
+rise, round corners, through open doors and out by the cracks. Whoever puts some in or takes some out does it through `air_add`, `air_take`, `air_of`,
+`air_of_at` and `air_spent`. Poison is never made here either: what goes up as fumes is gone from the floor, and what is breathed in from the air. Lungs
+are asked by figure, so bones breathe nothing, and a creature shut in with foul air clears it. Whoever stands in bad air with nothing else to do walks
+out by the shortest way, through more of it if they must. Air that burns goes off as far as it hangs together, and steam damps it. It gives itself away
+first: it bubbles where it lies low, and a lantern's flame turns blue up to five tiles off, round corners and under a shut door, but never through a
+cracked wall, for that would give a hidden way away. The Sump is a room with foul air in a hollow (`Made::hollow`) and a flame on the level beside it;
+the dresser follows the air in its head (`comes_to`) and leaves the room out if it would reach the flame by itself. `relief` shapes the ground after the
+rooms are filled, so whoever fills one may not ask how high a tile lies.
+Whoever looks for the player looks through the same air: `air_hides` in `lightway.rs` adds up what `air_takes` says on the way and loses them once two
+thirds of the light are gone (`tuning::gas::VEIL`), never within three tiles. How much each gas takes is its row's `hides`; `air.wgsl` has the same numbers.
 
 **Hands.** A place to work an edge lists its jobs (`World::bench`), and `work_bench` is the only way to do one of them by name; the table in the ui
 and the tape both go through it. Use does the job itself when there is only one, and asks when there is a choice. Every row of `Hone` is plainly
@@ -266,6 +287,13 @@ damp it is. Damp comes from hollows, water and shade, and makes grass higher and
 the blades also lightens them and the ground under them, so its front is seen to cross a hillside. After a cold, still
 night rime lies on what is under the open sky. `World::sky_warms` names ground that is warm from below: neither snow
 nor rime lies there.
+
+**The year.** Four seasons of six days each; a run begins towards the end of spring (`core/src/season.rs`). The year is a number that
+follows from the clock, and only warmth, the length of the days and how wet the weather is may read it: grass goes to straw because it was cold,
+and stays green on ground that is warm from below. Snow (`snow.rs`) lies by the cell, sixteen to a tile, each with its depth, the water in it and how
+packed it is: feet press it, warmth melts it from the thin places on, frost sets what is wet to a slick glaze, and a bomb or a fall throws
+it up. Leaves (`litter.rs`) lie in the same cells: the wind carries them while they are dry, they rot, they burn, and a foot in them is
+heard. A save keeps only how much snow there was, so it is laid afresh, without the feet that went through it; leaves follow from the days there have been. Below ground there is none of it.
 
 **Texts.** A lesson is said once and kept in the records by its id, so never rename an id. Lessons live in `ui/src/lessons.rs`; a new one
 must be added to `Lesson::all()`, which is what the layout test reads. Urgent ones go first and lapse after 4 seconds; the rest wait up to
@@ -335,6 +363,88 @@ lap the Warden does not heed it either for the first two minutes, unless somethi
 
 **How height is written for the card.** The floor's map has one texel to a tile. Below ground it holds heights in 8 bits, over 8 tiles. A floor that needs more also gets `highs`: two texels to a tile, each height in 16 bits, in 256ths of a tile from 64 below. The first has the ground and the ceiling, the second the top of what is over the tile and the height of its north-west corner. `high` in `common.wgsl` reads them. On such a floor the map's own texel answers most steps of a ray in one look: how high what stands there reaches, in eighths rounded up, and whether the sky is over it. Under the sky it also has the foot of a cone that holds all the land round about, so a ray to the sun can jump and need not go tile by tile (`cones` in `level.rs`, `sunlit` in `sky.wgsl`). Loops over tiles ask `tile_at` and `high`, never `cell_at`: that made the boss room's frame 0.65 ms where it is 0.36. In a slab's last byte 128 and up is wild soil and nothing else. What is to be seen of a roof stays under that: `BROKEN` (120) is a bay that has come down, 1 to `MOST` (96) is how much the lens for loads says it bears. When a fallen bay was 255, it was drawn as wild ground.
 
+**Elder trees.** An elder is one body like any other tree, only so big that one walks in among its roots (`matter/src/elder.rs`): the foot is put together out of shapes, the crown is grown. An axe takes grains where it lands, and what is joined to the ground by nothing comes down. Lightning finds its way from the topmost grain through what is joined to the ground; it lights what lies along it, and its heat drives the water out of what is near, far out among leaves and only a little way into the trunk. Living wood is wet, so fire chars it and goes out. In the bark lives Glimmer, which shines by night and brighter when somebody is near. Fireflies are in the simulation as swarms (`core/src/flies.rs`); each single light is only in the picture. The nearest sixteen crowns throw a shade with flecks of sun in it. Still by hand: how fast fire goes in an elder, how wet living wood is, and that lightning asks whether a tree is an elder.
+
+**Gardens.** What people planted in the land is drawn in `garden.rs`, a tile to a letter, and laid on whatever ground is there: `lay_gardens` before the land settles (walls, paths, `Soil::Bed`), `plant_gardens` before anything grows wild. Each cabbage, lavender and sunflower is a thing of its own, three or four to a tile (`stands`), and a body of wood, leaf and stone grains (`gem_matter::garden`), so blade and fire need no rule for it: one spark in the sunflowers takes the whole bed on a dry day, and in the rain it goes out. The flowers of the meadow are no things but tufts: `Floor::drift` says which kind stands on a tile and how thickly, and `grass.rs` draws their heads after the grass, in the time of the year when flowers bloom. Still by hand: where everything stands, which kind of flower a drift is, and the colour of turned earth. Nothing is picked, traded or grown over days. The well is built and tested as matter, but not dug: `WELL_DUG` in tuning.
+
+**Mirrors in water.** Water mirrors from the height feet stand on, which is a little above its surface, so whoever wades has no wide gap to their own picture. Rings begin where a creature was when it made them, lie as high as its feet, and are left out where they would run over the edge of the water.
+
+**Light close by.** The lamp in the hand counts as hanging at least 0.9 tiles from the face it shines on, or a wall one is pressed against would only be grazed and go black. This ends at 1.2 tiles, so that bodies keep their shades. Close by, its strength never falls below what it is three steps off (`HANGS_OFF`, `HELD_LEAST` in `light.wgsl`). What reaches less far than a torch is held back over a shorter way, so that a pool of bile lights the floor beside it.
+
+**What is there to be taken.** Gems, keys, flasks, powder and paper are bodies of their own stuff (`lying.rs`). At rest one lies on a side it could come to rest on, and costs nothing. A foot, a blow, a shove, a ball, a blast, a pull or something heavy landing beside it makes it a loose piece like any other, until it lies still again. None that lies about is ever lost: it does not break or crumble and is never cleared away, it does not go where feet cannot stand, it is moved out beside whatever is set down on it, and what falls down a hole is found on the floor below. A slip still inside something that burns, burns with it. By hand: a falling block makes a gem hop.
+
+**Halos.** What is hot bleeds into its surroundings, but a glowing body close to the eye hardly does, or its halo would lie as haze over its own face. `bleeds` in `compose.wgsl` says by the distance how much, and leaves it in the scene's alpha for `bloom.wgsl`. Flames bleed as before.
+
+**Nothing old is straight.** The rules think in tiles, and every wall of theirs is upright; what is drawn is not. Each corner
+of the grid has a small offset at its foot, belly and head, and a sag of the roof over it, worked out once for a floor from
+what happened there (`form.rs`): a heavy roof hangs lowest where `frame` says it bears most and pushes the wall heads apart,
+water eats at the foot and swells what is above, much ground behind an old wall breaks in over the chest and lies in a heap,
+and whatever else befell it, every wall was laid by eye and runs in waves. Corners out in a room move too, and with them the
+beams overhead and the joints of the paving, for a picture goes by where a face would be if all were straight. A wall has come
+apart into stretches of one to three tiles, each gone down a little on its own (`Form::sunk`), pieces of the cornice are gone,
+and corners of rooms are filled across (`Form::fill`). Only what is looked after and still young stands true, one room in
+twenty. There is this one field and no second: walls, ceilings, caves, marks and flying stone all ask it, faces are cut where
+a corner bends, and so no light comes between two of them. The bounds guard bodies: a wall comes at most 0.12 of a tile into
+the room at the breast, 0.20 at the foot and 0.30 under the roof, and stands back at most 0.15 below the chest, so nobody
+stops in front of air. Doorways, steps, pillars and whatever hangs on a wall are straight. Nothing that decides anything may
+ask for a `Corner`; a test reads the rules' source for it. Light passes the edge of a wall that leans back, as the eye does.
+Built walls, open country and caves have a program each, made when first wanted. Blocks lie square: once one is out of a wall,
+that wall and the ends of what meets it stand upright (`Form::upright`).
+
+**Clouds are matter.** `core/src/clouds.rs` keeps a grid of 128 by 128 columns with 14 grains of water in each. A grain is three tiles across, the lowest hang 44 tiles up, and the whole grid drifts with the wind and joins up at its edges. Clouds gather more readily over water and hills. A thick one drinks from the unseen water in the air, grows dark, and lets go when it is full. What it loses falls on the land under it as rain, or as snow in the cold, and nowhere else. Every part of water is counted. A high cloud that pours gathers charge, and the bolt goes to the highest thing in the open under it, with iron counting as higher than it is, but never beside the player. Warm air over a great fire parts the cloud. `Sky::front` is what the weather is for, `Sky::rain` and `Sky::snow` are what falls round the player, and `World::falls_on` answers for any place. While the exact save is off, only the drift is kept and the rest gathers again from the weather; the exact save keeps the clouds whole. The card gets a tone for each grain, a few rows a frame, and `clouds.wgsl` walks through them; the same grains throw the shadows on the land. By hand: cloud shapes come from noise; iron is named in the lightning rule; cloud grains are no `Stuff` of the bank.
+
+**Nothing hangs.** What comes out of a wall that is open on one side only comes out one piece after the other, never two into one place; where there is no room it is dust. Every few steps, each piece that lies is asked whether the ground, a deck, a thing that stands or a lower piece is still under it. If nothing is, it falls.
+
+**Caves are ground nobody built.** `core/src/delve/caves.rs` gives a room of `Shape::Cave` its relief: ground that rises to shelves and sinks to hollows, and a roof of its own. Its tiles are `Soil::Rock`, and everything else follows from that. `Floor::faced` says it is stone whatever the biome, so it sounds, breaks and drips as stone does. `Form` gives its walls their lean and calls it `Dug`: nothing sags or wears there. `render/src/caves.rs` draws it as slopes and not as a stair of tiles, and `rock.wgsl` gives it the look of its biome, with a program made before the first floor with a cave is shown. About every third floor has one. A ravine that one can walk along the bottom of stands in the lab (`--lab-room ravine`).
+
+**Light stone weighs less than nothing.** Loose grains of it lie under the roof, a piece of it rises, and in the bag it makes the step lighter. A boulder of it pulls at its two chains with what it weighs, turned round: chip it and it pulls less, lay enough on it and it comes down, heat or cut a chain and it goes. What leans over it holds it down only if it weighs enough. Whatever is made of it, crate or pillar, breaks and lies under the roof. On clear nights lights fall and go out at one empty place in the sky; on some nights, by the seed, one comes down as a hot stone that chars the ground, turns brittle in water and stays whole if left to cool. In the lab only, a gem, ice or gold draws the sun together: a bright spot first, then fire. By hand: where a star lands, and the path it takes.
+
+**Where places meet.** A floor is built like three kinds of place, and none of them ends at a door. `delve/mingle.rs` lets each spread from its own rooms, five steps to a tile, dearer where the ground (`nature.rs`) does nothing for it and through a door that shuts; every tile then has a `Blend`, so much of each. No kind has more than about six tenths of the rooms. At the foot of a stair it is partly like the floor beyond. No kind keeps more than about 55 in a hundred of the ground (`give_way`) as far as that can be had. Floor, wall and ceiling are drawn from the two there is most of, grain by grain, and `Floor::laid_at` and `Floor::faced_at` say which one lies at a point; `look_at` and `look_of` ask them, so a foot, a sound, a pick and a picture agree. The colour of the air, the dust and the hum go by the share as well. What a place sheds comes over the border (`hems.rs`): what happens there is what the bank says of the two stuffs, never a case of its own. `World::hems_on` counts what lies under a film, so nothing is poured for ever. Ask `mix_at` for what a tile is like; ask a room's `biome` only for what somebody built there.
+
+**Between two floors lies a landing.** The door above falls shut, and whoever was on your heels is heard knocking at it and does not come through. Until you open the door below, nothing down there moves, hears or counts time. One scuttle holds coal for one fire, and there are two cold hearths. Under the font, the fire thaws one drink. In the forge, it mends what is worn, and edges can be bound there afterwards. 400 grains of wood carried down feed the other hearth. A fire lit here is like any other: with it, the landing is a haven by the same four questions as every room. Falls, back ways, the Crown and a new round have no landing.
+
+**Leaves and small lights.** The leaves one sees are the leaves that are counted (`World::leaves`): they turn, fall and come back with the year on every tree, on struck ones and on pieces that lie about, and the shade of a crown goes with them. How many crowns throw a shade and how many lights fireflies and elders have is in `Step` (`crowns`, `small`); whoever is next in line comes in by nothing, so nothing jumps. On the coarsest step a fly is a bare point.
+
+**Roots are bodies of matter.** A run is eight lengths laid along nine points on wall, floor and ceiling; it tapers, its twigs lean, and more of them grow where water is near. Each length has its own sap, rot and cold, and water moves from length to length. A blade cuts one as it cuts any body of bark: it bleeds sap, and what is cut off dries out. Fire takes it by the numbers of bark, and a dry one drinks what water it is given. A run at rest costs the simulation nothing. No rule asks whether a thing is a root, only what stuff it is and how damp. A save keeps them as they are.
+
+**Running water is a spring and a course.** The spring belongs to the floor. The course is found by going downhill from it over the height of the ground; it fills each hollow to its lowest rim and goes on from there. So it costs a walk over its own tiles now and then, and no awake cells. Whatever raises the ground is a dam: a crust of slag, a crate, a shut door. At the next look the water goes another way. It carries what is light and leaves what is heavy, puts fires out, washes scent and spills away, conducts, and takes a lid of ice. What is poured in goes along with it: oil keeps, and can burn as it drifts, while what mixes is soon thinned to nothing. Behind a high fall nobody sees you. A save holds the water as it runs.
+
+**No card before a run.** A run shows its first picture as soon as it can be drawn. Whoever presses before the title has made the yard's two long programs waits for them on the choosing screen. The card between floors stays.
+
+**Low places draw.** A crack in a wall that still has room is as low as a step: what is spilt near it runs there, unless a real step is nearer. Old ice lies in any standing water that is cold and undisturbed, whatever the room is for. No wonder is set down beside a wall that is cracked through. What rises, or hangs in chains, is not asked whether anything lies under it.
+
+**Teeth in the floor.** Spikes that come up under somebody who cannot be hurt just then have not gone in: they bite when that time is over, once, and then let go. The Warden, bitten while it was after nobody, walks on; the floor's teeth do not tell it where you are.
+
+**What a step costs.** What lies about is looked at every step, but how high the ground is under it is worked out only where the player is near enough for it to matter.
+
+**Where foul air lies.** A Sump lies where there is ore and wet, never where it is hot. When a floor is done, its air is followed over the real ground, and a floor with an open flame it would catch at is drawn again.
+
+**Grass is laid by the tile.** Each tile keeps a place among the blades and what it was laid from; when that changes, and the tile is within reach of the eye, its blades alone are laid anew and sent. All of them are laid when the eye has gone a tile and a half, when the ground is new, or when a tile outgrows its place.
+
+**Cloth under iron.** Padding under iron gets little air and burns slowly; without iron over it cloth burns as cloth does. What a worn place is soaked in is no armour. A line of the lab says from where to where a broken wall reaches, and nothing of what hangs in doorways.
+
+**Rooted.** What stands on roots stays where it stands: no shove, shield, rolling piece or running water moves it. If the floor under it goes, it falls.
+
+**The Keeper and the bomb.** It kneels for a bomb anywhere in its room, and for any blast that reaches it from outside, such as from the doorway.
+
+**Ore and mines.** What ore a floor has lies first where people dug for it: up to half of its seams are in its mine, and a mine adds one only where the ground has none.
+
+**Bare rock.** Where nobody built, the ground is rock, and everything else follows from that: how it lies, how it is drawn, that nothing hangs on it. A room may break into it on one side; a passage dug by hand goes round what is hard.
+
+**Where air ends.** Air ends at the edge of the land, as sound does: what gets there does not come in on the other side.
+
+**What lies at the foot of a wall.** What is missing from a wall lies at its foot. How big the hole, the knocked edge or the lean is says how much, and how the stuff rests says how wide it lies. Outdoors, rain brings earth down to old walls, and feet wear roads hollow. Earth that comes through a torn wall is earth like any other: it is poured as a floor begins and lies as steep as it rests, and water at its foot makes it slump. Whatever is heaped is ground: feet go up it, and a shot stops in it.
+
+**What pours and heaps.** Sand, gravel and earth lie in the cells that pools lie in, and stay where they are until their side is steeper than they rest (`rests`); then only what is too much slides to the next cell. Water creeps in from the foot and changes how steeply it rests (`slumps`): earth runs out wide, sand holds. A heap on a fire keeps the air from it (`Meet::Smother`).
+
+**From afar** a figure is drawn with fewer and wider grains. Which ones is worked out once from where its grains lie (`matter/src/thin.rs`): first those that cover its surface evenly, part by part, then the rest. A plate never stands for what is under it, and a part of under 60 grains gets no more than its share. Rust starts in patches and leaves bare iron between them; it is darker than anything that glows. Still by hand: the distances and widths in `thin.rs` and the three rust colours.
+
+**Light in the air.** What the air of a tile takes from light is what one sees there; no halo, beam or shaft has a rule of its own. `passes` in `reach.wgsl` is the one walk from a point to a lamp: it says how much light gets by and how much the air took on the way. `light.wgsl`, `fx.wgsl` and `air.wgsl` all ask it. `air.wgsl` draws the air at half size, lamp by lamp, and lays it over the scene; smoke, mist and the lantern's beam are there and no longer in compose. `World::air_takes` holds the same number for the rules, but no guard asks it yet: they see through smoke. Whoever wires that in keeps to the picture: nothing is hidden within three tiles. The walk is made twice, with and without great heights (`high_floor.wgsl`, `level_floor.wgsl`): see "Programs made late". What draws the air is made right after the first picture, one program a frame, and then the air fades in over 0.6 s (`air::Pipes`). Whoever presses sooner than that is in the yard, for about a second, without its smoke and beams in the picture; the rules count the smoke all the while. In open country lamps count up to 60 tiles off. By day a lamp's light in the air is lost in the sky's (`air::glimmers`), and what is lost is not drawn; nor is the veil where nothing hides.
+
+**Programs made late.** The programs that not every floor is drawn with stand in one list (`gpu::Late`) and are made by one function (`Renderer::ahead`): behind the dark card that names a floor, and, for those that say `on_title`, at the title, once nobody has touched anything for half a second and the yard comes next. The title stands still for each, about a second on the RT7 tablet, so there is half a second between two for a press to be heard. It is judged as usual meanwhile: calling it loading moved the first coarser step from 3 s to 6-9 s, for early players into the yard. What walks to a lamp with great heights can draw every floor, so that is made for the first picture, and nobody waits for the shorter one: until all three of it are there (`Gpu::low`), each floor's heights are written wide (`Level::tall`). They are made when a card is up anyway. A player who puts every card away at once never has them, and sees the same.
+
+**What the title waits for.** The title is drawn without the room behind it, which no menu lets through (`Renderer::plain`), and waits for no figures. The room comes once the title has been seen, its figures are made and, where the yard comes next, nobody touches anything: by it the title finds out how finely to draw. What puts the yard's picture together is made before the title; the stream's three programs at any menu after it has been seen; the land's when nobody touches anything. A page without helpers builds the room at once.
+
 **Wounds.** A blow leaves more than the life it took, and what it leaves follows from what it was: an edge opens you, a weight shakes the arm or the leg it lands on, fire burns, ice chills. Plates stop the blood and not all of the jar. Blood you lose is blood on the floor, rats come to it, and poison gets in quicker where it gets out. Each wound costs a little, passes by itself, and is helped by what lies about: cloth binds, a brazier sears at a price, fire warms, water cools, rest steadies. Light never costs a life; full may, but never the last; off is the game without any of it. The setting is on the tape.
 
 ## 3. What comes of it
@@ -394,6 +504,8 @@ What keeps it there, and must go on doing so:
 - Nothing moves that lies. Pools are looked at a sixteenth at a time, loose grains an eighth.
 - There are ends: 16,000 grains, 4,096 wet cells, 420 cells looked at by one pour. Past them the oldest dust makes room.
 - The card is told only which blocks of a body changed.
+- Of where things stand it is told only what is new: `changed` in `render/src/grains.rs` compares with what the card has, so nobody has to say that something moved. A row that changed by itself goes from its first new texel to its last, and several beside each other go whole, since asking costs more than the bytes. A figure at rest is posed once and kept with the address of its plan, for the lab's draft gets a new one whenever its sheet is changed.
+- `cost` says at the end which scenes are over 0.7 ms at the 99th step. That is meant for the web's program on this PC, where a weak machine needs about six times as long; a native run says it too, but the measure is not made for it. A part of a scene's name runs that scene alone.
 
 Budget: all of it at once stays under 2 ms in the middle and 8 ms at the 99th, native. A phase that breaks this is not done.
 
@@ -466,6 +578,8 @@ This is today's rule, and no part of it changes until the choices below are made
 - *People are not lost either.* Whoever is hurt goes down, not dead, and is on their feet after the next dive. They do remember who
   did it. The dislike wears off, one dive at a time, and what was done for them does not. Nothing a run needs is theirs to refuse: the way
   down is open whatever they think.
+- The road is lit by somebody: Bram walks from lantern to lantern at dusk and puts them out by day, and lights his own fire when
+  he comes home, which is the light in his window. Hurt, he lights nothing, and the road stays dark (`folk_lamp`, `folk_hearth`).
 - *The house is not kept, it follows.* It stands as high as the handbook is full, and has one thing on its wall for each deed. Both are in
   the records already, so there is nothing about it to save, to lose or to have twice.
 - *What was found stays found.* A discovery is a name in a list, in the records. It is never taken back, and never counts as a number that grows.
@@ -483,7 +597,7 @@ This is today's rule, and no part of it changes until the choices below are made
 
 | choice | today | recommended | where it is decided |
 |---|---|---|---|
-| taking something down from above | nothing: the starting gear | one thing from the house for each dive, gone if you die | `World::carried` in `ways.rs` |
+| taking something down from above | nothing: the starting gear. The lantern and the blades are the same ones, so glass, oil and edges that were seen to stay so; what is worse than new is made good | one thing from the house for each dive, gone if you die | `World::carried` in `ways.rs` |
 | coming up in the middle of a dive | the dive is over, and what was carried is gone at the next one | the same, but one thing may be left in the house | `World::go_up` in `ways.rs` |
 | gems brought up | they are not money above | the same: people trade in stuffs, and gems stay the game below | `Person::has` and `pay` in `folk.rs` |
 | after an escape | the summary, then the title | the summary, then the yard, with something of it in the house | the buttons of `ending` in `ui/src/cards.rs` |

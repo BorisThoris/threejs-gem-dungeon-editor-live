@@ -47,7 +47,7 @@ impl World {
                 let at = parts[p.slots[k].part as usize].put(p.slots[k].at);
                 let round = ((at.1 - t.y).atan2(at.0 - t.x) * 2.5).floor() as i32;
                 let high = STANDS.0 + STANDS.1 * gem_matter::sdf::hash2(round, i as i32, 5).powi(2);
-                if at.2 > high { q.body.drop(&p.slots[k], k); } else { q.body.chars(k); }
+                if at.2 > high { q.body.drop(&p.slots[k], k); } else { q.body.singe(k, 1.); }
             }
         }
         self.props.push(q);

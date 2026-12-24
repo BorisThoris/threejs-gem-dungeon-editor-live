@@ -11,9 +11,25 @@ pub const FAR: u16 = u16::MAX;
 #[derive(Default, Clone)]
 pub struct Field { pub d: Vec<u16>, q: Vec<u32>, w: usize, /// Where feet can go, on a floor where that is not everywhere. Sound has none.
     pub feet: Option<Arc<Feet>> }
+/// Only the tile it was last filled from. All the rest follows from that, the walls and the heights, which `rebuild` asks
+/// again whenever a way opens or shuts: see `again`.
+impl crate::pack::Pack for Field {
+    fn put(&self, o: &mut crate::pack::Out) { let Field { d: _, q, w: _, feet: _ } = self; Source { tile: q.first().copied().unwrap_or(0) }.put(o); }
+    fn get(i: &mut crate::pack::In) -> Option<Field> { let Source { tile } = Source::get(i)?; Some(Field { d: vec![], q: vec![tile], w: 0, feet: None }) }
+    fn shape(s: &mut crate::pack::Shape) { Source::shape(s); }
+}
+struct Source { tile: u32 }
+crate::pack::pack!(Source { tile });
 
 impl Field {
     pub fn new(f: &Floor) -> Self { let n = (f.w * f.h) as usize; Field { d: vec![FAR; n], q: vec![0; n], w: f.w as usize, feet: Feet::of(f) } }
+    /// One that has just been read is filled as it was, if what it says still `holds`. If not, whoever wants it fills it first.
+    pub(crate) fn again(&mut self, f: &Floor, blocked: &[bool], holds: bool) {
+        let from = self.q.first().copied().unwrap_or(0) as usize;
+        *self = Field::new(f);
+        self.q[0] = from as u32;
+        if holds { self.flood((from % self.w) as f32 + 0.5, (from / self.w) as f32 + 0.5, blocked, FAR - 1); }
+    }
 
     /// From the ground of the tile there. The source is always allowed. A floor's outer ring is always solid, so neighbours stay in range.
     pub fn flood(&mut self, x: f32, y: f32, blocked: &[bool], limit: u16) {
@@ -186,7 +202,7 @@ pub fn bumps_at(f: &Floor, at: Point, r: f32, head: f32, blocked: &[bool]) -> bo
             if f.tall && f.walls_off(x.clamp(tx as f32, tx as f32 + 0.999), y.clamp(ty as f32, ty as f32 + 0.999), z, head) { return true; }
             continue;
         }
-        if f.flags[i] & SOLID != 0 && f.flags[i] & OPAQUE == 0 && (x - tx as f32 - 0.5).hypot(y - ty as f32 - 0.5) > r + 0.4 { continue; }
+        if f.flags[i] & SOLID != 0 && f.flags[i] & OPAQUE == 0 && f.tiles[i].open() && (x - tx as f32 - 0.5).hypot(y - ty as f32 - 0.5) > r + 0.4 { continue; }
         return true;
     } }
     false

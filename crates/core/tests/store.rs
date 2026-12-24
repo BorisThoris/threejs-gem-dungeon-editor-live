@@ -177,14 +177,21 @@ fn what_is_let_out_finds_the_low_ground() {
             w.mobs.clear();
             let g = gate(&w);
             let (t, s) = (w.floor.things[g].clone(), w.stores.iter().find(|s| s.gate == g).unwrap().stuff);
-            let sill = { let o = t.out(); w.floor.ground_at(t.x + o.0 * 0.5, t.y + o.1 * 0.5) };
+            // In a cave the hollow is where the gate is: there it is the level of the doorways that nothing is to come up to.
+            let sill = { let o = t.out(); w.floor.ground_at(t.x + o.0 * 0.5, t.y + o.1 * 0.5) }.max(0.);
             let deepest = (0..w.floor.tiles.len()).filter(|&i| w.floor.room_at[i] == t.room as i16 && w.floor.tiles[i] == Tile::Floor).map(|i| w.floor.ground[i]).fold(9., f32::min);
             w.lab_open(g);
             let had = w.pools.all_of(s);
             // Slag is cold soon after.
             wait(&mut w, 10.);
             let (mut low, mut all) = (0., 0.);
-            for c in w.pools.cells.iter().filter(|c| c.stuff == s) { let p = w.pools.spot(c.at); all += c.deep; if w.floor.ground_at(p.0, p.1) < sill - 0.01 { low += c.deep; } }
+            for c in &w.pools.cells {
+                // Where it met a tub's water there is a crust, and more of it runs under that.
+                let deep = if c.stuff == s { c.deep } else { 0. } + c.under.filter(|u| u.0 == s).map_or(0., |u| u.1);
+                let p = w.pools.spot(c.at);
+                all += deep;
+                if w.floor.ground_at(p.0, p.1) < sill - 0.01 { low += deep; }
+            }
             // What has gone into standing water has gone as low as there is.
             let sunk = w.pools.gone(s, Why::Sunk);
             let left = w.stores.iter().find(|s| s.gate == g).unwrap().left;

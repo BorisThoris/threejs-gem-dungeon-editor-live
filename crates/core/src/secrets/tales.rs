@@ -18,6 +18,7 @@ pub enum Tale { /// A fire has been through it, and had everything.
     Disarmed, /// Iron that has stood too near what eats it.
     Eaten, /// Somebody knew about the wall, and did not get through.
     Dug }
+crate::pack::pack_enum!(Tale { Charred, Bled, Disarmed, Eaten, Dug });
 
 #[derive(Clone, Debug)]
 pub struct Scene {
@@ -29,6 +30,7 @@ pub struct Scene {
     /// Somebody has been in. Until then it stays as it was left.
     pub seen: bool,
 }
+crate::pack::pack!(Scene { tale, room, at, from, who, lost, char, seen });
 impl Scene { fn new(tale: Tale, room: usize, at: (f32, f32)) -> Scene { Scene { tale, room, at, from: at, who: None, lost: None, char: vec![], seen: false } } }
 
 

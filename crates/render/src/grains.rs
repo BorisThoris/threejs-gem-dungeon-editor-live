@@ -33,9 +33,10 @@ const NEAR_EYE: f32 = 1.4;
 pub struct Pose { pub f: Figure, pub act: Act, pub t: f32, pub at: V3, pub face: f32, /// Towards white, and more light of its own than it has.
     pub flash: f32, pub glow: f32, /// Its fire is out.
     pub dead: bool, /// A lifted door is gone above the lintel.
-    pub cut: f32, /// How big it is drawn, beside what it was made as.
+    pub cut: f32, /// How far its leaves are through their year: 0 in the bud, 1 green, then turning, and 2 all down.
+    pub leaf: f32, /// How big it is drawn, beside what it was made as.
     pub size: f32 }
-pub fn still(f: Figure, at: V3, face: f32) -> Pose { Pose { f, act: Act::Idle, t: 0., at, face, flash: 0., glow: 0., dead: false, cut: 99., size: 1. } }
+pub fn still(f: Figure, at: V3, face: f32) -> Pose { Pose { f, act: Act::Idle, t: 0., at, face, flash: 0., glow: 0., dead: false, cut: 99., leaf: 1., size: 1. } }
 
 /// Rows for figures nobody has touched, coloured for a lens; one does for all of a kind.
 const WHOLE: u32 = 1 << 31;
@@ -44,22 +45,28 @@ const HELD: u32 = 1 << 28;
 
 /// One figure's slots on the card: where they start, and how many are drawn from afar, from the middle distance and near.
 struct Fig { /// Whose slots these are: the lab's draft has others as soon as it is changed.
-    of: usize, room: u32, at: u32, n: [u32; 3], /// All of them, with what is inside: for one that has been broken open.
+    of: usize, room: u32, at: u32, /// Of something grown, how many show while it is whole, and how many of those are its trunk.
+    shell: u32, trunk: u32, n: [u32; 3], /// All of them, with what is inside: for one that has been broken open.
     all: u32, /// Where each slot went, by its place in the plan.
     to: Vec<u32> }
 /// A thing to draw this frame, if it is in sight.
 #[derive(Clone, Copy)]
 struct Item { f: Figure, parts: (u32, u32), mid: V, r: f32, skin: u32, flash: f32, glow: f32, cut: f32, flags: u32, /// How hot the iron in the player's hand is, in the bank's steps.
     hot: f32, /// The floor it stands on.
-    ground: f32 }
+    ground: f32, /// Of a small piece of something grown, how many grains it has, those that show and those of the trunk. Its skin names each: see `PIECE`.
+    own: Option<(u32, u32, u32)>, /// It stays where it is, so that snow comes to lie on it.
+    stands: bool }
 /// What a room shows standing, posed when it last changed. Its parts are where they stand.
 #[derive(Default)]
 struct Set { seen: bool, key: u64, items: Vec<Item>, parts: Vec<Part>, /// The parts as they go to the card.
     bones: Vec<[f32; 4]> }
 /// A touched body's row: where it is in `skins`, how long it is, the body's `rev` when sent, and when it was last drawn.
 struct Row { id: u32, at: u32, len: u32, rev: u32, used: u64, /// What was on it when it was last coloured.
-    load: f32 }
+    load: f32, own: (u32, u32, u32) }
 
+/// On where a skin is: it holds only what is left of a small piece, and from bit `PLACE` of the second number up stands which slot each is.
+const PIECE: u32 = 1 << 30;
+const PLACE: u32 = 13;
 const WIDE: u32 = 2048;
 const BONE_ROWS: u32 = 32;
 const HEAD_ROWS: u32 = 4;
@@ -76,6 +83,13 @@ const HAND: u32 = 4;
 const SICK: u32 = 4;
 /// And from here up, how wet it is, 0 to 255.
 const WET: u32 = 8;
+/// How wide awake what shines in it is, 0 to 15.
+const WAKES: u32 = 16;
+/// How much less wide than the rest the grains of a trunk are, in thirtieths: four bits, as the last has. The four under `WET` are the poison's.
+const SLIM: u32 = 20;
+/// And how its leaves are: 0 says nothing of them, and they are green; else a 127th for each step from the bud on, and one.
+const LEAF: u32 = 24;
+fn leafy(k: f32) -> u32 { if k == 1. { 0 } else { (1 + (k.clamp(0., 2.) * 127.).round() as u32) << LEAF } }
 
 /// What lives on the card.
 struct Card { slots: Texture, rows: u32, bones: Texture, heads: Texture, skins: Texture, group: BindGroup }
@@ -83,7 +97,7 @@ struct Card { slots: Texture, rows: u32, bones: Texture, heads: Texture, skins: 
 #[derive(Default)]
 pub struct Grains {
     lens: Lens, pub live: Vec<Dot>,
-    one: Vec<Part>, pub spare: [Vec<Part>; 2], blows: Vec<(V, f32)>,
+    one: Vec<Part>, rest: Rest, pub spare: [Vec<Part>; 2], blows: Vec<(V, f32)>,
     figs: Vec<Option<Fig>>, slots: Vec<[u32; 4]>, sent: usize,
     rooms: Vec<Set>, items: Vec<Item>, parts: Vec<Part>, bones: Vec<[f32; 4]>, heads: Vec<[u32; 4]>,
     rows: Vec<Row>, /// What `state::texel` says of every place.
@@ -91,16 +105,25 @@ pub struct Grains {
     /// How much of a roof the next thing has on it, if it is one that stands; no lens but one asks.
     pub load: Option<f32>,
     /// How wet the next body is, 0 to 1.
-    pub wet: f32, /// The same for poison: in the next body.
+    pub wet: f32,
+    /// The same for poison: in the next body.
     pub sick: f32,
+    /// How many grains all trees and bushes in sight may come to, those hard by aside; 0 is as many as at the best step.
+    pub wood: u32,
     /// How many grains the bodies and props come to.
     pub posed: u32,
 }
 
+fn is_stem(s: &Slot) -> bool { s.part == 0 && !s.thin && !s.core }
 fn whim(i: usize) -> f32 { ((i as u32).wrapping_mul(0x9e37_79b1) >> 16) as f32 / 65536. }
-/// 0 is kept however far it is, 1 up to the middle distance, 2 and 3 only near. Even along any row of slots.
+/// Of loose grains, 0 is kept however far it is, 1 up to the middle distance, 2 and 3 only near. For bodies see `gem_matter::thin`.
 fn rank(i: usize) -> u32 { (i as u32).wrapping_mul(0x9e37_79b1) >> 30 }
 fn gloss(s: Stuff) -> u8 { s.row().gloss }
+/// Over the four bits of gloss: whether its light answers whoever is near, and how much bigger than the rest it is, in quarters.
+/// The top bit of a slot's second number, over the number of its part: a leaf or a twig, seen from both sides.
+const THIN: u32 = 1 << 31;
+/// Its last three bits: how much wider it is, in quarters; the last of them all is a needle.
+fn shape(s: &Slot) -> u32 { ((s.stuff.row().stirs > 0.) as u32) << 4 | if s.thin && s.big < 1. && s.stuff == Stuff::Leaf { 7 } else { (((s.big - 1.) * 4.).round() as u32).min(6) } << 5 }
 /// The half of a doorway's stones that stands inside the passage, a tile from its middle, lies in the plane of the walls
 /// there or a hair behind it, and would show through them in broken lines. The half towards the room stays.
 fn buried(f: Figure, s: &Slot) -> bool { f == Figure::Frame && (0.96..1.09).contains(&s.at.0.abs()) && s.at.1 < 0.02 }
@@ -117,18 +140,79 @@ const CHAR: u32 = 8;
 /// What is as big as a tree is seen from this far, and from here on by a sixteenth of its grains.
 const BIG_FAR: f32 = 90.;
 const BIG_FEW: f32 = if cfg!(target_arch = "wasm32") { 17. } else { 26. };
+/// What is grown is drawn with so many of its grains that a leaf is about as big on the screen however far off it is: all that show up
+/// to here, and then fewer by the square of the distance, each that much wider.
+const LEAFY: f32 = if cfg!(target_arch = "wasm32") { 5.5 } else { 9. };
+/// What all of it may come to unless `Grains::wood` says otherwise, and the smallest share of one that still has its shape.
+const WOOD: u32 = crate::quality::STEPS[0].wood;
+const LEAST: f32 = 0.02;
+fn share(far: f32) -> f32 { (LEAFY / far.max(LEAFY)).powi(2).max(LEAST) }
+/// How much a tree gives way where there are too many: nothing hard by, and all it is asked to from `LEAFY` on.
+fn gives(far: f32) -> f32 { let k = ((far / LEAFY - 0.45) / 0.55).clamp(0., 1.); k * k * (3. - 2. * k) }
+/// How much wider each is when only this share of them is drawn; a little more than it takes, for they do not lie quite evenly.
+/// No leaf gets wider than the shader's `LEAF_WIDE` for it: past that a crown has more sky in it.
+fn wider(share: f32) -> f32 { (1. + 0.24 * (1. - share).min(0.5)) / share.sqrt() }
+/// The trunk keeps so many times the share its leaves do, and each that much less wide, or from afar it is a few big blocks.
+const STEM: f32 = 4.;
+fn stem(share: f32) -> f32 { (share * STEM).min(1.) }
+/// How many are drawn of `all`, of which so many are the trunk.
+fn drawn((all, trunk): (u32, u32), share: f32) -> f32 { (all - trunk) as f32 * share + trunk as f32 * stem(share) }
+/// How much of a tree is left to see behind those nearer: `all` is which way each lies from the eye, how wide it looks and how far it
+/// is. It goes up and down with every step one takes and never by a jump.
+fn seen_past(all: &[(f32, f32, f32)]) -> Vec<f32> {
+    use std::f32::consts::{PI, TAU};
+    all.iter().map(|a| {
+        let hid: f32 = all.iter().map(|b| {
+            let off = ((a.0 - b.0 + PI).rem_euclid(TAU) - PI).abs();
+            (1. - off / (a.1 + b.1)).max(0.) * ((a.2 - b.2) / 4.).clamp(0., 1.)
+        }).sum();
+        1. / (1. + 1.5 * hid)
+    }).collect()
+}
+/// One tree in sight: its share by its distance, how much it gives way, how much of it shows behind others, and its grains.
+#[derive(Clone, Copy)]
+struct Seen { share: f32, gives: f32, left: f32, of: (u32, u32) }
+/// Whatever stands before it, a tree keeps this much of its share: with less of it its trunk is a few big squares.
+const KEEPS: f32 = 0.11;
+impl Seen { fn part(&self, k: f32) -> f32 { self.share * (1. - self.gives * (1. - (k * self.left).max(KEEPS))) } }
+/// How much of their share they may have, so that all in sight stay under `most`, as far as those hard by leave room for it.
+fn spare(all: &[Seen], most: f32) -> f32 {
+    let sum = |k: f32| all.iter().map(|a| drawn(a.of, a.part(k))).sum::<f32>();
+    if sum(1.) <= most { return 1.; }
+    let (mut lo, mut hi) = (KEEPS, 1.);
+    for _ in 0..10 { let k = (lo + hi) * 0.5; if sum(k) <= most { lo = k } else { hi = k } }
+    lo
+}
 /// How many of a thing's grains are drawn at this distance: 0 a quarter, 1 half, 3 all. The web, and WebGL2 most of all,
 /// has less to spend.
 fn keep(far: f32) -> u32 { let (half, quarter) = if cfg!(target_arch = "wasm32") { (3., 6.) } else { (4.5, 9.) }; if far > quarter { 0 } else if far > half { 1 } else { 3 } }
+/// Figures at rest, each posed the first time it is asked for: a gem that turns in the air is the same gem every frame. With each
+/// goes whose parts they are, as in `Fig`: the lab's draft has others as soon as it is changed.
+#[derive(Default)]
+struct Rest(Vec<(usize, Vec<Part>)>);
+impl Rest {
+    fn of(&mut self, f: Figure) -> &[Part] {
+        let (k, of) = (f as usize, std::ptr::from_ref(plan(f)) as usize);
+        if self.0.len() <= k { self.0.resize_with(Figure::ALL.len().max(k + 1), Default::default); }
+        let had = &mut self.0[k];
+        if had.0 != of { had.0 = of; pose(f, Act::Idle, 0., &mut had.1); }
+        &had.1
+    }
+}
 /// Puts a figure together somewhere, after what `out` has.
-fn stand(p: &Pose, one: &mut Vec<Part>, out: &mut Vec<Part>) {
-    pose(p.f, p.act, p.t, one);
+fn stand(p: &Pose, rest: &mut Rest, one: &mut Vec<Part>, out: &mut Vec<Part>) {
+    let parts = if p.act == Act::Idle && p.t == 0. { rest.of(p.f) } else { pose(p.f, p.act, p.t, one); &one[..] };
     let turn = yaw(p.face);
     let turn = R(turn.0 * p.size, turn.1 * p.size, turn.2 * p.size);
-    out.extend(one.iter().map(|q| Part { at: turn.go(q.at) + V(p.at[0], p.at[1], p.at[2]), turn: turn.then(q.turn) }));
+    out.extend(parts.iter().map(|q| Part { at: turn.go(q.at) + V(p.at[0], p.at[1], p.at[2]), turn: turn.then(q.turn) }));
+}
+/// How a thing gives with the wind; or, below 0, how deep snow lies on what only stands there. A fire keeps its own clear.
+fn sways_or_bears(it: &Item, snow: &impl Fn(f32, f32) -> f32) -> f32 {
+    let sways = gem_matter::green::sways(it.f);
+    if sways > 0. || !it.stands || matches!(it.f, Figure::Brazier | Figure::Torch) { sways } else { -snow(it.mid.0, it.mid.1) }
 }
 fn item(p: &Pose, parts: (u32, u32)) -> Item {
-    Item { f: p.f, parts, mid: V(p.at[0], p.at[1], p.at[2] + 0.5), r: plan(p.f).size.1.max(0.8), skin: u32::MAX, hot: 0., ground: p.at[2], flash: p.flash, glow: p.glow, cut: p.cut, flags: if !p.dead { 0 } else if p.f == Figure::Stump { CHAR } else { DEAD } }
+    Item { f: p.f, parts, mid: V(p.at[0], p.at[1], p.at[2] + 0.5), r: plan(p.f).size.1.max(0.8), skin: u32::MAX, hot: 0., ground: p.at[2], own: None, stands: false, flash: p.flash, glow: p.glow, cut: p.cut, flags: (if !p.dead { 0 } else if p.f == Figure::Stump { CHAR } else { DEAD }) | leafy(p.leaf) }
 }
 
 impl Grains {
@@ -157,15 +241,26 @@ impl Grains {
         self.one = one;
         let mid = self.parts.get(from as usize).map_or(V::default(), |p| p.at + V(0., 0., if gem_matter::green::sways(f) > 0. { 0.5 } else { 0. }));
         let holes = !body.skin.is_empty() && (body.left as usize) < body.skin.len();
-        let skin = if body.skin.is_empty() { u32::MAX } else { self.skin(id, f, body) };
-        self.items.push(Item { f, parts: (from, self.parts.len() as u32), mid, r: plan(f).size.1.max(1.), skin, hot: 0., ground, flash, glow, cut: 99., flags: if holes { HOLES } else { 0 } | ((std::mem::take(&mut self.wet).clamp(0., 1.) * 255.) as u32) << WET | ((std::mem::take(&mut self.sick).clamp(0., 1.) * 15.).ceil() as u32) << SICK });
+        let (mut skin, mut own) = (u32::MAX, None);
+        if holes && gem_matter::tree::is(f) && self.lens == Lens::Off && body.left as usize * 2 < body.skin.len() {
+            // With no room for it, it is better not seen than seen as a whole tree.
+            let Some((at, n)) = self.piece(id, f, body) else { self.parts.truncate(from as usize); (self.wet, self.sick) = (0., 0.); return; };
+            (skin, own) = (at | PIECE, Some(n));
+        } else if !body.skin.is_empty() { skin = self.skin(id, f, body); }
+        self.items.push(Item { f, parts: (from, self.parts.len() as u32), mid, r: plan(f).size.1.max(1.), skin, hot: 0., ground, own, stands: self.load.is_some(), flash, glow, cut: 99., flags: if holes { HOLES } else { 0 } | ((std::mem::take(&mut self.wet).clamp(0., 1.) * 255.) as u32) << WET | ((std::mem::take(&mut self.sick).clamp(0., 1.) * 15.).ceil() as u32) << SICK });
     }
     /// The last of them is not seen above this height.
     pub fn trim(&mut self, h: f32) { if let Some(i) = self.items.last_mut() { i.cut = h; } }
+    /// How wide awake what lives in the last of them is, 0 to 1.
+    pub fn wakes(&mut self, k: f32) { if let Some(i) = self.items.last_mut() { i.flags |= ((k.clamp(0., 1.) * 15.).round() as u32) << WAKES; } }
+    /// How far the leaves of the last of them are through their year: see `Pose::leaf`.
+    pub fn leafs(&mut self, k: f32) { if let Some(i) = self.items.last_mut() { i.flags = i.flags & !(255 << LEAF) | leafy(k); } }
+    /// The last of them reaches so far round its own middle, which is not where its first part is.
+    pub fn spans(&mut self, mid: V, r: f32) { if let Some(i) = self.items.last_mut() { (i.mid, i.r) = (mid, r); } }
     /// Anything else that moves.
     pub fn put(&mut self, p: Pose) {
         let from = self.parts.len() as u32;
-        stand(&p, &mut self.one, &mut self.parts);
+        stand(&p, &mut self.rest, &mut self.one, &mut self.parts);
         self.items.push(item(&p, (from, self.parts.len() as u32)));
     }
 
@@ -182,7 +277,7 @@ impl Grains {
         let fire = plan(f).flame.and_then(|(k, v)| one.get(k as usize).map(|p| p.put(v) + shift)).filter(|v| v.0 > 0.05).map(|v| fit.seen(v));
         self.one = one;
         let skin = self.skin(HELD | f as u32, f, body);
-        self.items.push(Item { f, parts: (from, self.parts.len() as u32), mid: e, r: 9., skin, hot: hot * bank::ALIGHT as f32, ground: 0., flash: 0., glow, cut: 99., flags: HAND });
+        self.items.push(Item { f, parts: (from, self.parts.len() as u32), mid: e, r: 9., skin, hot: hot * bank::ALIGHT as f32, ground: 0., own: None, stands: false, flash: 0., glow, cut: 99., flags: HAND });
         fire
     }
 
@@ -192,12 +287,15 @@ impl Grains {
         if self.figs.len() <= k { self.figs.resize_with(Figure::ALL.len().max(k + 1), || None); }
         let of = std::ptr::from_ref(plan(f)) as usize;
         if self.figs[k].as_ref().is_none_or(|g| g.of != of) {
-            let slots = &plan(f).slots;
-            let mut order: Vec<u32> = (0..slots.len() as u32).collect();
-            // Past the last of them is what is never drawn.
-            let rank = |i: u32| if buried(f, &slots[i as usize]) { 5 } else if slots[i as usize].core { 4 } else { rank(i as usize) };
-            // Of the first of them, the first sixteenth again stands for all.
-            order.sort_by_key(|&i| (rank(i) as u32) << 2 | (whim(i as usize) * 4096.) as u32 & 3);
+            let (slots, thin) = (&plan(f).slots, &plan(f).thin);
+            // What is inside comes last, and past the last of them is what is never drawn.
+            let (mut order, never): (Vec<u32>, Vec<u32>) = thin.order.iter().map(|i| *i as u32).partition(|i| !buried(f, &slots[*i as usize]));
+            // What is grown is drawn by any number of them, of its trunk by more.
+            if gem_matter::tree::is(f) { order.sort_by_key(|&i| (slots[i as usize].core, (i.wrapping_mul(0x9e37_79b1) as f32 / if is_stem(&slots[i as usize]) { STEM } else { 1. }) as u32, i)); }
+            let all = order.len() as u32;
+            let face = order.iter().filter(|i| !slots[**i as usize].core).count() as u32;
+            let few = thin.order[..thin.few].iter().filter(|i| !buried(f, &slots[**i as usize])).count() as u32;
+            order.extend(never);
             // In its old place if it goes in there, else after the rest.
             let old = self.figs[k].as_ref().filter(|g| g.room as usize >= slots.len()).map(|g| (g.at, g.room));
             let (at, room) = old.unwrap_or((self.slots.len() as u32, slots.len() as u32));
@@ -207,11 +305,12 @@ impl Grains {
                 let s = &slots[i as usize];
                 to[i as usize] = j as u32;
                 let n = s.normal;
-                self.slots[at as usize + j] = [q(s.at.0) | q(s.at.1) << 16, q(s.at.2) | (s.part as u32) << 16, byte(n.0) | byte(n.1) << 8 | byte(n.2) << 16 | (gloss(s.stuff) as u32) << 24, s.rgb[0] as u32 | (s.rgb[1] as u32) << 8 | (s.rgb[2] as u32) << 16 | (s.glow as u32) << 24];
+                self.slots[at as usize + j] = [q(s.at.0) | q(s.at.1) << 16, q(s.at.2) | (s.part as u32) << 16 | if s.thin { THIN } else { 0 }, byte(n.0) | byte(n.1) << 8 | byte(n.2) << 16 | (gloss(s.stuff) as u32 | shape(s)) << 24, s.rgb[0] as u32 | (s.rgb[1] as u32) << 8 | (s.rgb[2] as u32) << 16 | (s.glow as u32) << 24];
             }
-            let n = [0, 1, 3].map(|r| order.iter().filter(|&&i| rank(i) <= r).count() as u32);
-            let all = order.iter().filter(|&&i| rank(i) <= 4).count() as u32;
-            self.figs[k] = Some(Fig { of, room, at, n, all, to });
+            let shell = slots.iter().filter(|s| !s.core).count() as u32;
+            let trunk = slots.iter().filter(|s| is_stem(s)).count() as u32;
+            let n = [few, few.max(face / 2), face];
+            self.figs[k] = Some(Fig { of, room, at, shell, trunk, n, all, to });
         }
         self.figs[k].as_ref().expect("made above")
     }
@@ -230,7 +329,7 @@ impl Grains {
                 for r in &self.rows { if r.at >= at + need { break; } at = at.max(r.at + r.len.div_ceil(WIDE) * WIDE); }
                 let own = if id & (HELD | WHOLE) == HELD { 0 } else { HELD_ROWS };
                 if at + need > (SKIN_ROWS - own) * WIDE { return None; }
-                self.rows.push(Row { id, at, len, rev: 0, used: 0, load: 0. });
+                self.rows.push(Row { id, at, len, rev: 0, used: 0, load: 0., own: (0, 0, 0) });
                 self.rows.len() - 1
             }
         };
@@ -263,6 +362,26 @@ impl Grains {
             self.skins[(at + k) as usize] = [c[0] as u32 | (c[1] as u32) << 8 | (c[2] as u32) << 16 | (held as u32) << 31, 0];
         }
         for r in at / WIDE..(at + to.len() as u32).div_ceil(WIDE) { if !self.dirty.contains(&r) { self.dirty.push(r); } }
+    }
+    /// Where a small piece of something grown keeps the grains it still has, and no others: each with its place among the figure's slots.
+    fn piece(&mut self, id: u32, f: Figure, body: &Body) -> Option<(u32, (u32, u32, u32))> {
+        let i = self.row(id, body.left.max(1))?;
+        if self.rows[i].rev == 0 || self.rows[i].rev != body.rev.max(1) {
+            self.fig(f);
+            let (p, to) = (plan(f), &self.figs[f as usize].as_ref().expect("made above").to);
+            let mut has: Vec<(u32, usize)> = (0..body.skin.len().min(to.len())).filter(|&j| body.skin[j].held).map(|j| (to[j], j)).collect();
+            has.sort_unstable();
+            let row = &mut self.rows[i];
+            has.truncate(row.len as usize);
+            for (k, &(slot, j)) in has.iter().enumerate() {
+                let t = state::texel(p, body, j);
+                self.skins[row.at as usize + k] = [t[0], t[1] | slot << PLACE];
+            }
+            let count = |is: fn(&Slot) -> bool| has.iter().filter(|h| is(&p.slots[h.1])).count() as u32;
+            (row.rev, row.own) = (body.rev.max(1), (has.len() as u32, count(|s| !s.core), count(is_stem)));
+            for r in row.at / WIDE..(row.at + row.len).div_ceil(WIDE) { if !self.dirty.contains(&r) { self.dirty.push(r); } }
+        }
+        Some((self.rows[i].at, self.rows[i].own))
     }
     /// Where a touched body keeps its skin on the card; marked to go up again if it changed.
     fn skin(&mut self, id: u32, f: Figure, body: &Body) -> u32 {
@@ -354,14 +473,15 @@ impl Grains {
         (set.key, set.items, set.parts) = (key, Vec::with_capacity(wanted.len()), vec![]);
         for p in &wanted {
             let from = set.parts.len() as u32;
-            stand(p, &mut self.one, &mut set.parts);
-            set.items.push(item(p, (from, set.parts.len() as u32)));
+            stand(p, &mut self.rest, &mut self.one, &mut set.parts);
+            set.items.push(Item { stands: true, ..item(p, (from, set.parts.len() as u32)) });
         }
         set.bones = set.parts.iter().flat_map(|p| { let (r, a) = (p.turn, p.at); [[r.0.0, r.0.1, r.0.2, a.0], [r.1.0, r.1.1, r.1.2, a.1], [r.2.0, r.2.1, r.2.2, a.2]] }).collect();
     }
 
     /// Ends the frame: what is in sight gets a header, and everything changed goes up to the card.
-    pub fn end(&mut self, gpu: &Gpu, cam: &crate::camera::Camera) {
+    /// `snow` says how deep it lies at a place, 0 to 1.
+    pub fn end(&mut self, gpu: &Gpu, cam: &crate::camera::Camera, snow: impl Fn(f32, f32) -> f32) {
         self.live.truncate(LIVE);
         self.bones.clear();
         self.heads.clear();
@@ -389,7 +509,9 @@ impl Grains {
             }
         }
         for it in &items {
-            let far = if it.flags & HAND != 0 { 0. } else { (it.mid.0 - eye.0).hypot(it.mid.1 - eye.1) - 1. };
+            let mut far = if it.flags & HAND != 0 { 0. } else { (it.mid.0 - eye.0).hypot(it.mid.1 - eye.1) - 1. };
+            // A tree that lies there is as far off as its nearest bough, and not as its foot.
+            if gem_matter::tree::is(it.f) { far = self.parts[it.parts.0 as usize..it.parts.1 as usize].iter().map(|p| (p.at.0 - eye.0).hypot(p.at.1 - eye.1) - 1.).fold(far, f32::min); }
             if far > if gem_matter::green::sways(it.f) > 0. { BIG_FAR } else { cam.reach() } || it.flags & HAND == 0 && !cam.sees([it.mid.0, it.mid.1, it.mid.2], it.r) { continue; }
             if self.bones.len() + 3 * (it.parts.1 - it.parts.0) as usize > room_cap { break; }
             let first = (self.bones.len() / 3) as u32;
@@ -398,8 +520,24 @@ impl Grains {
         }
         wanted.truncate((HEAD_ROWS * WIDE / 4) as usize - 1);
         if self.lens != Lens::Off { for (it, _) in wanted.iter_mut().filter(|w| w.0.skin == u32::MAX && w.0.flags & HAND == 0) { it.skin = self.whole(it.f); } }
-        for &(it, far) in &wanted {
+        let grown = |f: Figure| gem_matter::tree::is(f);
+        // One that is broken open keeps all of its grains twice as far, with what is inside.
+        let seen = |it: &Item, far: f32| if it.flags & HOLES != 0 { far * 0.5 } else { far };
+        let most = if self.wood == 0 { WOOD } else { self.wood } as f32;
+        let lies: Vec<_> = wanted.iter().filter(|w| grown(w.0.f)).map(|w| { let far = w.1.max(1.); ((w.0.mid.1 - eye.1).atan2(w.0.mid.0 - eye.0), (plan(w.0.f).size.0 * 0.4 / far).atan(), far) }).collect();
+        let mut shows = seen_past(&lies).into_iter();
+        let all: Vec<_> = wanted.iter().filter(|w| grown(w.0.f)).map(|w| {
+            let (g, left) = (self.fig(w.0.f), shows.next().unwrap_or(1.));
+            let far = seen(&w.0, w.1);
+            Seen { share: share(far), gives: gives(far), left, of: w.0.own.map_or((g.shell, g.trunk), |o| (o.1, o.2)) }
+        }).collect();
+        let spare = spare(&all, most);
+        let mut parts = all.iter().map(|a| a.part(spare));
+        for (it, far) in &wanted {
+            let far = *far;
             let f = it.f;
+            // What is bigger is as far off as something small that is nearer.
+            let far = far / gem_matter::green::looms(f);
             let level = keep(far);
             let blow = self.blows.iter().find(|b| (b.0.0 - it.mid.0).hypot(b.0.1 - it.mid.1) < 1.2).copied().unwrap_or((V::default(), RIPPLE));
             let fig = self.fig(f);
@@ -408,14 +546,23 @@ impl Grains {
             let few = far > BIG_FEW;
             let level = if open && !few { 3 } else { level };
             let (at, n) = (fig.at, if few { fig.n[0] / 4 } else if open { fig.all } else { fig.n[level.min(2) as usize] });
-            let side = plan(f).grain * gem_matter::COVER * match level { _ if few => 3.7, 0 => 2., 1 => 1.42, _ => 1. };
+            let mut wide = if few { 3.7 } else { gem_matter::thin::WIDER[level.min(2) as usize] };
+            let (mut n, mut flags) = (n, it.flags);
+            if grown(f) {
+                let part = parts.next().unwrap_or(1.);
+                let (all, shell, trunk) = it.own.unwrap_or((fig.all, fig.shell, fig.trunk));
+                (n, wide) = (if part == 1. && it.flags & HOLES != 0 { all } else { (drawn((shell, trunk), part) as u32).max(shell.min(1)) }, wider(part));
+                flags |= (((1. - wider(stem(part)) / wide) * 30.).round().clamp(0., 15.) as u32) << SLIM;
+            }
+            let side = plan(f).grain * gem_matter::COVER * wide;
             let b = |v: f32| v.to_bits();
             self.heads.extend([
                 [total, at, it.parts.0, it.skin],
                 [b(blow.0.0), b(blow.0.1), b(blow.0.2), b(blow.1)],
-                [b(it.flash), b(it.glow), b(it.cut), it.flags],
+                [b(it.flash), b(it.glow), b(it.cut), flags],
                 // Only what is held needs to know how hot it is, and only what is not how tall.
-                [b(side), b(if it.flags & HAND != 0 { it.hot } else { plan(f).size.1 }), b(gem_matter::green::sways(f)), b(it.ground)],
+                // What does not sway may have snow on it: that is how much, below 0.
+                [b(side), b(if it.flags & HAND != 0 { it.hot } else { plan(f).size.1 }), b(sways_or_bears(&it, &snow)), b(it.ground)],
             ]);
             total += n;
         }
@@ -462,12 +609,12 @@ impl Grains {
             self.sent = used;
         }
         // Only rows that differ from what the card has: props that stand still cost nothing to send again.
-        let n = self.bones.len().div_ceil(WIDE as usize).max(1) * WIDE as usize;
-        self.bones.resize(n, [0.; 4]);
-        send_changed(q, &c.bones, bytemuck::cast_slice(&self.bones), &mut self.had_bones);
-        let n = self.heads.len().div_ceil(WIDE as usize) * WIDE as usize;
-        self.heads.resize(n, [0; 4]);
-        send_changed(q, &c.heads, bytemuck::cast_slice(&self.heads), &mut self.had_heads);
+        let used = [self.bones.len(), self.heads.len()].map(|n| n * 16);
+        self.bones.resize(self.bones.len().next_multiple_of(WIDE as usize), [0.; 4]);
+        self.heads.resize(self.heads.len().next_multiple_of(WIDE as usize), [0; 4]);
+        for (t, now, used, had) in [(&c.bones, bytemuck::cast_slice(&self.bones), used[0], &mut self.had_bones), (&c.heads, bytemuck::cast_slice(&self.heads), used[1], &mut self.had_heads)] {
+            changed(now, used, had, |(x, y), (w, h), bytes| put_box(q, t, (x, y), (w, h), bytes, 16));
+        }
         // Rows beside each other go as one: it is the asking that is dear, not the bytes.
         let mut to = 0;
         while let Some(from) = self.dirty.iter().copied().filter(|r| *r >= to).min() {
@@ -481,25 +628,35 @@ impl Grains {
     pub fn card(&self) -> Option<&BindGroup> { self.card.as_ref().map(|c| &c.group) }
 }
 
-/// Sends the rows of `now` that are not what `had` says the texture holds, and remembers them.
-fn send_changed(q: &wgpu::Queue, t: &Texture, now: &[u8], had: &mut Vec<u8>) {
-    let row = (WIDE * 16) as usize;
+/// Finds what of the first `used` bytes of `now`, which is whole rows, is not what `had` says the texture holds; says it to
+/// `send` box by box (corner, size, and the bytes of it), and remembers it. Rows that changed beside each other go as one: it is the
+/// asking that is dear. One that changed by itself, as in nearly every frame, goes from its first new texel to its last.
+fn changed(now: &[u8], used: usize, had: &mut Vec<u8>, mut send: impl FnMut((u32, u32), (u32, u32), &[u8])) {
+    const TEXEL: usize = 16;
+    const ROW: usize = WIDE as usize * TEXEL;
+    let row = |k: usize| k * ROW..((k + 1) * ROW).min(used);
+    let same = |k: usize| had.get(row(k)).is_some_and(|h| h == &now[row(k)]);
+    let rows = used.div_ceil(ROW);
     let mut k = 0;
-    while k * row < now.len() {
-        let same = |k: usize| had.get(k * row..(k + 1) * row).is_some_and(|h| h == &now[k * row..(k + 1) * row]);
+    while k < rows {
         if same(k) { k += 1; continue; }
         let from = k;
-        while k * row < now.len() && !same(k) { k += 1; }
-        put_rows(q, t, from as u32, &now[from * row..k * row], 16);
+        while k < rows && !same(k) { k += 1; }
+        if k - from > 1 { send((0, from as u32), (WIDE, (k - from) as u32), &now[from * ROW..k * ROW]); continue; }
+        let (now, old) = (&now[row(from)], had.get(from * ROW..).unwrap_or(&[]));
+        let new = |i: &usize| old.get(i * TEXEL..(i + 1) * TEXEL) != Some(&now[i * TEXEL..(i + 1) * TEXEL]);
+        let n = now.len() / TEXEL;
+        let (a, b) = ((0..n).find(new).unwrap_or(0), (0..n).rfind(new).unwrap_or(n - 1) + 1);
+        send((a as u32, from as u32), ((b - a) as u32, 1), &now[a * TEXEL..b * TEXEL]);
     }
     had.clear();
-    had.extend_from_slice(now);
+    had.extend_from_slice(&now[..used]);
 }
 /// Sends whole rows of a texture `WIDE` texels across, starting at row `from`.
-fn put_rows(q: &wgpu::Queue, t: &Texture, from: u32, bytes: &[u8], texel: u32) {
-    let rows = bytes.len() as u32 / (WIDE * texel);
-    if rows == 0 { return; }
-    q.write_texture(wgpu::TexelCopyTextureInfo { texture: t, mip_level: 0, origin: wgpu::Origin3d { x: 0, y: from, z: 0 }, aspect: wgpu::TextureAspect::All }, bytes, wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(WIDE * texel), rows_per_image: None }, wgpu::Extent3d { width: WIDE, height: rows, depth_or_array_layers: 1 });
+fn put_rows(q: &wgpu::Queue, t: &Texture, from: u32, bytes: &[u8], texel: u32) { put_box(q, t, (0, from), (WIDE, bytes.len() as u32 / (WIDE * texel)), bytes, texel); }
+fn put_box(q: &wgpu::Queue, t: &Texture, (x, y): (u32, u32), (w, h): (u32, u32), bytes: &[u8], texel: u32) {
+    if w == 0 || h == 0 { return; }
+    q.write_texture(wgpu::TexelCopyTextureInfo { texture: t, mip_level: 0, origin: wgpu::Origin3d { x, y, z: 0 }, aspect: wgpu::TextureAspect::All }, bytes, wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * texel), rows_per_image: None }, wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 });
 }
 
 /// What a closed door shows, `open` of the way up.
@@ -508,6 +665,7 @@ pub fn lifted(f: Figure, at: V3, face: f32, open: f32) -> Pose { Pose { at: [at[
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gem_matter::sheet;
     /// Two surfaces in one plane fight over every pixel of it.
     #[test]
     fn a_doorway_leaves_the_walls_of_the_passage_alone() {
@@ -515,6 +673,104 @@ mod tests {
         let gone = slots.iter().filter(|s| buried(Figure::Frame, s)).count();
         assert!(gone > 50 && gone < slots.len() / 12, "{gone} of {}", slots.len());
         assert!(plan(Figure::Crate).slots.iter().all(|s| !buried(Figure::Crate, s)));
+    }
+/// Of two rows of trees the one in front keeps its grains, and nothing jumps as one walks past them.
+    #[test]
+    fn a_wood_is_drawn_where_it_shows() {
+        let look = |x: f32| -> Vec<f32> {
+            let at = (0..40).map(|i| ((i % 20) as f32 * 3. - 30., 12. + (i / 20) as f32 * 5.));
+            seen_past(&at.map(|(tx, ty)| { let far = (tx - x).hypot(ty); (ty.atan2(tx - x), (3f32 / far).atan(), far) }).collect::<Vec<_>>())
+        };
+        let (mut was, mut x) = (look(0.), 0.);
+        assert!(was[10] > 0.8 && was[30] < 0.6 && was[30] > 0.1, "in front {}, behind {}", was[10], was[30]);
+        while x < 12. { x += 0.05; let now = look(x); for (a, b) in was.iter().zip(&now) { assert!((a - b).abs() < 0.05, "at {x}: {a} to {b}"); } was = now; }
+    }
+    /// However many trees there are, and however one walks, they stay under what they may come to and none of them jumps.
+    #[test]
+    fn a_wood_stays_within_its_means() {
+        let n = plan(Figure::Oak).slots.len() as u32;
+        for many in [1, 10, 30, 170] {
+            let all: Vec<Seen> = (0..many).map(|i| 5. + (i as f32 * 7.3) % 60.).map(|far| Seen { share: share(far), gives: gives(far), left: 1., of: (n, n / 8) }).collect();
+            let k = spare(&all, WOOD as f32);
+            let sum: f32 = all.iter().map(|a| drawn(a.of, a.part(k))).sum();
+            println!("{many} trees: {sum} grains, {k} of their share");
+            assert!(sum <= WOOD as f32 + 100. && k > 0.);
+        }
+        // Where there are too many, and it stands behind others, too.
+        for k in [1., 0.3] {
+            let grains = |far: f32| drawn((n, n / 8), Seen { share: share(far), gives: gives(far), left: k, of: (n, n / 8) }.part(k));
+            let (mut was, mut far) = (grains(1.), 1.);
+            assert_eq!(was, n as f32);
+            while far < 90. { far += 0.1; let now = grains(far); assert!(now <= was && now > was * 0.85, "at {far}: {was} to {now}"); was = now; }
+        }
+        // As much of the crown is covered from afar as near by.
+        for k in [1., 0.5, 0.25, 0.05] { let c = k * wider(k) * wider(k); assert!((0.99..1.3).contains(&c), "{k}: {c}"); }
+    }
+    /// A tree in forty pieces costs about what the tree did, and every piece finds room for its own grains.
+    #[test]
+    fn pieces_of_a_tree_cost_no_more_than_the_tree() {
+        let (f, mut g) = (Figure::Oak, Grains::default());
+        let n = plan(f).slots.len();
+        g.begin(0.1, Lens::Off);
+        let mut all = vec![0; n];
+        for id in 0..40 {
+            let mut b = Body::whole(f);
+            for (j, s) in b.skin.iter_mut().enumerate() { s.held = j % 40 == id as usize; }
+            b.left = b.skin.iter().filter(|s| s.held).count() as u32;
+            g.body(id, f, &b, 0., 0., 0., |parts, _| parts.push(Part::default()));
+            let it = *g.items.last().unwrap();
+            let ((many, shell, trunk), at) = (it.own.unwrap(), (it.skin & !PIECE) as usize);
+            assert!(it.skin & PIECE != 0 && many == b.left && trunk <= shell && shell <= many);
+            let to = &g.figs[f as usize].as_ref().unwrap().to;
+            for (k, t) in g.skins[at..at + many as usize].iter().enumerate() {
+                assert!(t[0] >> 31 == 1 && (k == 0 || g.skins[at + k - 1][1] >> PLACE < t[1] >> PLACE));
+                all[to.iter().position(|&w| w == t[1] >> PLACE).unwrap()] += 1;
+            }
+        }
+        assert!(g.items.len() == 40 && all.iter().all(|&k| k == 1));
+    }
+    /// Whatever is sent, the card ends with what it should have, and a frame in which one thing moved sends little.
+    #[test]
+    fn the_card_has_what_was_worked_out() {
+        const ROW: usize = WIDE as usize * 16;
+        let mut card = vec![0u8; ROW * 4];
+        let mut had = vec![];
+        let mut go = |now: &[u8]| {
+            let (mut sent, mut whole) = (0, now.to_vec());
+            whole.resize(now.len().next_multiple_of(ROW), 0);
+            changed(&whole, now.len(), &mut had, |(x, y), (w, h), bytes| {
+                assert_eq!(bytes.len(), (w * h * 16) as usize);
+                for r in 0..h as usize { let (to, w) = ((y as usize + r) * ROW + x as usize * 16, w as usize * 16); card[to..to + w].copy_from_slice(&bytes[r * w..(r + 1) * w]); }
+                sent += bytes.len();
+            });
+            assert!(card[..now.len()] == *now);
+            sent
+        };
+        // Seven texels, one row and a bit, three rows and a bit, exactly two; growing and shrinking.
+        let make = |texels: usize, salt: usize| (0..texels * 16).map(|i| (i * 7 + i / 251 + salt) as u8).collect::<Vec<_>>();
+        for (n, salt) in [(7, 0), (3000, 1), (7, 1), (3000, 2), (7000, 3), (4096, 3), (4096, 4), (20, 4), (7000, 3)] { go(&make(n, salt)); }
+        let mut now = make(7000, 3);
+        assert_eq!(go(&now), 0, "nothing moved");
+        for i in [5000 * 16 + 3, 5010 * 16] { now[i] ^= 255; }
+        assert_eq!(go(&now), 11 * 16);
+        // The first change in one row and in the next: both rows, whole.
+        for i in [100 * 16, 2100 * 16] { now[i] ^= 255; }
+        assert_eq!(go(&now), 2 * ROW);
+    }
+    /// What stands still is posed once, and still is what it was changed to in the lab.
+    #[test]
+    fn a_draft_that_changes_stands_as_it_is_now() {
+        let mut rest = Rest::default();
+        let mut stands = |text: Option<&str>| {
+            sheet::show(text.map(|t| &*Box::leak(Box::new(sheet::Sheet::read(t).unwrap()))));
+            let mut now = vec![];
+            pose(Figure::Draft, Act::Idle, 0., &mut now);
+            assert_eq!(rest.of(Figure::Draft), now);
+            now
+        };
+        let nobody = stands(None);
+        assert_ne!(stands(Some("like Bonehand\nsize 0.7")), stands(Some("like Bonehand\nsize 1.3")));
+        assert_eq!(stands(None), nobody);
     }
     #[test]
     fn a_lens_has_a_row_for_what_was_never_hit() {
@@ -566,6 +822,16 @@ mod tests {
         let held = |w: &World| w.prop(i).unwrap().body.skin.iter().map(|s| s.held).collect::<Vec<_>>();
         let (b, _) = runs.find(|(w, _)| held(w) != held(&a)).expect("another lands elsewhere");
         assert_eq!(wrong(&b, i), 0, "grains of the last run's barrel in this one's");
+    }
+
+    /// What stands in the snow has it on top. What walks shakes it off, and a fire keeps its own clear.
+    #[test]
+    fn snow_lies_on_what_only_stands() {
+        let p = |f| still(f, [3., 4., 0.], 0.);
+        let snow = |x: f32, _: f32| if x < 5. { 0.6 } else { 0. };
+        let bears = |f, stands| sways_or_bears(&Item { stands, ..item(&p(f), (0, 0)) }, &snow);
+        assert_eq!([bears(Figure::Barrel, true), bears(Figure::Barrel, false), bears(Figure::Brazier, true)], [-0.6, 0., 0.]);
+        assert!(bears(Figure::Oak, true) > 0.);
     }
 
     #[test]

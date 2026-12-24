@@ -249,7 +249,7 @@ mod tests {
     fn seen_beside(kind: MobKind, without: &[Zone]) -> (f32, f32) {
         let mut w = World::lab(5);
         w.mobs.clear();
-        w.floor.things.clear();
+        (w.floor.things, w.floor.made) = Default::default();
         w.lab_beast(kind, 9.5, 5.5);
         (w.player.x, w.player.y, w.player.lamp_up) = (9.5, 7.5, false);
         w.mobs[0].strip(without);
