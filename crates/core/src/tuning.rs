@@ -255,6 +255,12 @@ pub mod gear {
     pub const OIL_POURS: f32 = 0.6;
 }
 
+/// What is in the lantern. See `crate::lantern`.
+pub mod lantern {
+    /// Less than this on the floor, in measures of the lantern's hundred, is not worth filling it with.
+    pub const WORTH_STOOPING: f32 = 5.;
+}
+
 /// Pools, and what they come out of. How each stuff behaves is in `gem_matter::bank`.
 pub mod wet {
     /// Cells across a tile, how many may be wet at once, and how many one pour can look at.
@@ -604,6 +610,15 @@ pub mod learn {
     pub const LOOKS: usize = 16;
 }
 
+
+/// What a fire leaves: see `crate::remains`.
+pub mod remains {
+    /// A coal by itself loses so many steps of the bank's in a second, and of that so much less with others all round it.
+    pub const COALS_COOL: f32 = 11.;
+    pub const KEEP_WARM: f32 = 0.6;
+    /// How high the black ends of what burnt long ago stand at least, and how much higher some do.
+    pub const STANDS: (f32, f32) = (0.1, 0.42);
+}
 
 /// Warmth as a thing that moves: see `crate::heat`. How each stuff takes it is in `gem_matter::bank`.
 pub mod heat {
@@ -1761,14 +1776,17 @@ pub mod secrets {
     pub const TAKES: f32 = 40.;
     /// Oil behind a wall that fire brings down.
     pub const BURSTS: f32 = 3.;
-    /// Ether in a seam of iron, of crystal and of gold, and how much of it each way of digging gets out.
-    pub const WORTH: [f32; 4] = [3., 4., 6., 4.];
+    /// Ether in a seam of iron, of crystal, of gold and of light stone, and behind a light in a wall, and how much of it each way of digging gets out.
+    pub const WORTH: [f32; 5] = [3., 4., 6., 4., 1.];
+    /// How far such a light shines, in tiles, and how many rooms on the way down may be without one between two that have.
+    pub const GLIM_SHINES: f32 = 5.4;
+    pub const GLIMS_APART: usize = 1;
     pub const BLADE: f32 = 1.;
     pub const BALL: f32 = 0.6;
     pub const BILE: f32 = 0.5;
     pub const BOMB: f32 = 0.35;
-    /// The share of iron, crystal, gold and light stone in the rock that one of damage takes out: crystal is hard and there is little of it.
-    pub const SEAM_BITE: [f32; 4] = [0.07, 0.2, 0.08, 0.1];
+    /// The share of iron, crystal, gold, light stone and a set light that one of damage takes out: crystal is hard and there is little of it.
+    pub const SEAM_BITE: [f32; 5] = [0.07, 0.2, 0.08, 0.1, 0.2];
     /// Iron lies near heat and crystal near standing water, within so many tiles. Gold lies this far along the way down, 0 to 1.
     pub const BY_HEAT: f32 = 7.;
     pub const BY_WATER: f32 = 4.;
@@ -2114,6 +2132,8 @@ pub mod gas {
     /// What a burning tile of something that hangs in the air gives of that in a second, and what is over a pour may go on
     /// into so many tiles.
     pub const FUMES: f32 = 0.7;
+    /// The same of a lantern that is up, with something in it that hangs in the air.
+    pub const LAMP_FUMES: f32 = 0.04;
     pub const POURS_OVER: usize = 90;
     /// Over how many tiles somebody who cannot breathe looks for air they can.
     pub const OUT_OVER: usize = 160;

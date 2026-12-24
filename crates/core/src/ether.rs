@@ -199,6 +199,8 @@ impl Body {
     /// It goes out where it is, and is black from then on if it burnt.
     pub(crate) fn chars(&mut self, i: usize, black: bool) { let s = &mut self.skin[i]; if s.heat > ALIGHT { self.hot = self.hot.saturating_sub(1); } s.heat = 0; if black { self.singe(i, 1.); } self.touch(i); }
     pub(crate) fn singe(&mut self, i: usize, by: f32) { let was = self.stain(i); self.stain_with(i, gem_matter::looks::Stain { char: was.char + ((255 - was.char) as f32 * by).ceil() as u8, ..was }); }
+    /// A coal that burns no more: black, and as hot as it still is.
+    pub(crate) fn goes_out(&mut self, i: usize) { self.hot = self.hot.saturating_sub(1); self.singe(i, 0.8); }
     /// What no longer hangs on the heart, in `out`.
     pub(crate) fn loose(&self, l: &Lean, f: &mut Flood, out: &mut Vec<u32>) {
         // One bit for each place that is held and not yet reached: all of a big one fits where the processor is quickest.
@@ -881,7 +883,7 @@ impl World {
         self.stews_step();
         // A dry lamp drinks.
         let p = &mut self.player;
-        if p.lamp_up && p.oil < 1. && p.ether > 0. { p.oil = 1.; p.ether = (p.ether - LAMP_DRINKS * DT).max(0.); }
+        if p.lamp_up && p.oil < 1. && p.ether > 0. { (p.oil, p.gear.fuel) = (1., Stuff::Oil); p.ether = (p.ether - LAMP_DRINKS * DT).max(0.); }
     }
 
     /// Every free grain, by itself. Thinking is dear, so each does it eight times a second and in turn.
@@ -1271,6 +1273,7 @@ impl World {
     /// A thing that fire has had all of.
     pub(crate) fn burnt(&mut self, i: usize) {
         if self.tree_burnt(i) { return; }
+        self.leaves_remains(i);
         let (x, y, kind) = { let t = &mut self.floor.things[i]; t.gone = true; (t.x, t.y, t.kind) };
         // What hangs over something solid never stood in the way itself.
         if self.floor.things[i].solid { self.unblock(x, y); }

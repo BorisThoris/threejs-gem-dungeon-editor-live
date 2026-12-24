@@ -16,7 +16,7 @@ use gem_core::nav::clear;
 use gem_core::places::Which;
 use gem_core::props::{askew, stance, stand};
 use gem_core::doors::{figure, hang};
-use gem_core::{Ev, Event, Light, LightKind, Mob, Mode, Relic, Weapon, World, tuning::{*, growth::CAP_SWELLS, building::ROOF_WARNS}};
+use gem_core::{Light, LightKind, Mob, Mode, Relic, Weapon, World, tuning::{*, growth::CAP_SWELLS, building::ROOF_WARNS}};
 use gem_core::ether::Body;
 use gem_core::lying;
 use gem_core::shards::rubble::Patch;
@@ -60,7 +60,6 @@ pub struct Scene {
     keys: Vec<u64>, /// Seconds since each room was last in sight, and how often that was asked.
     unseen: Vec<f32>, asked: usize, /// Doors between the eye and each room.
     deep: Vec<u8>, /// What burning left of a barrel (false) or a crate (true).
-    stumps: Vec<Stump>,
     offers: (Option<Which>, usize, usize, [Option<Relic>; 3], Option<Weapon>),
     lights: Vec<Light>,
     /// How many lights what is small and shines by night may have: `Step::small`.
@@ -77,26 +76,8 @@ const SHIELDS: u32 = 1 << 27;
 /// Light on the hand that holds it, before the lamp's own strength.
 const IN_HAND: f32 = 0.085;
 
-/// What burning left of a barrel or a crate, and when its embers are out. That is not known until it is first drawn.
-#[derive(Clone, Copy)]
-struct Stump { x: f32, y: f32, crate_: bool, dies: Option<f32> }
-/// So many seconds after the fire.
-const EMBERS_LAST: f32 = 25.;
-impl Stump {
-    /// Of a room that burnt long ago.
-    fn old((x, y, crate_): (f32, f32, bool)) -> Stump { Stump { x, y, crate_, dies: Some(f32::MIN) } }
-    fn out(&self, now: f32) -> bool { self.dies.is_some_and(|t| now >= t) }
-    fn pose(&self, now: f32, g: f32) -> Pose { Pose { dead: self.out(now), ..still(if self.crate_ { Figure::CrateStump } else { Figure::BarrelStump }, [self.x, self.y, g], 0.) } }
-}
-
 impl Scene {
-    pub fn forget(&mut self) { self.unseen.clear(); self.stumps.clear(); self.casts.forget(); self.near.forget(); self.lit.forget(); self.nights = Default::default(); }
-    /// Barrels and crates burn down to a stump. Smashing one leaves none, so only the event can tell.
-    pub fn note(&mut self, events: &[Event]) {
-        for e in events.iter().filter(|e| e.kind == Ev::Consumed) {
-            for kind in [ThingKind::Barrel, ThingKind::Crate] { if e.n == kind as usize as f32 { self.stumps.push(Stump { x: e.x, y: e.y, crate_: kind == ThingKind::Crate, dies: None }); } }
-        }
-    }
+    pub fn forget(&mut self) { self.unseen.clear(); self.casts.forget(); self.near.forget(); self.lit.forget(); self.nights = Default::default(); }
 
     fn put(&mut self, r: Rect, pos: V3, turn: f32, size: f32, l: Look) {
         if l.show <= 0. || r.w == 0 { return; }
@@ -352,19 +333,15 @@ impl Scene {
         // The lens draws some of them by themselves.
         let load = out.looks_at_load();
         if load { for k in &mut self.keys { mix(k, 113); } }
-        // One whose embers have just gone out has its room drawn again, once.
-        for t in &mut self.stumps { t.dies.get_or_insert(s.time + EMBERS_LAST); let r = f.room_of(t.x, t.y).max(0) as usize; mix(&mut self.keys[r], 77 + t.out(s.time) as u64); }
         self.look_about(s);
         let (ex, ey) = (s.cam.eye[0], s.cam.eye[1]);
-        let (stumps, unseen) = (&self.stumps, &self.unseen);
-        let old: Vec<_> = s.world.iter().flat_map(|w| &w.secrets.scenes).flat_map(|s| &s.stumps).map(|t| Stump::old(*t)).collect();
+        let unseen = &self.unseen;
         for (i, r) in f.rooms.iter().enumerate() {
             let mid = [r.x as f32 + r.w as f32 * 0.5, r.y as f32 + r.h as f32 * 0.5, 1.4];
             let round = (r.w as f32).hypot(r.h as f32) * 0.5;
             if (mid[0] - ex).hypot(mid[1] - ey) - round > s.cam.reach() { continue; }
             out.room(i, self.keys[i], unseen[i] < 0.6, |to| {
                 for (_, t) in f.things.iter().enumerate().filter(|(k, t)| t.room == i && s.world.is_none_or(|w| w.prop(*k).is_none() && !(load && bears_roof(w, *k, t)))) { dress(t, s.level, veins, s.world.map_or(1., |w| w.leaves.of(t.id)), to); }
-                for t in stumps.iter().chain(&old) { if f.room_of(t.x, t.y).max(0) as usize == i { to.push(t.pose(s.time, s.level.ground_at(t.x, t.y))); } }
             });
         }
         // A doorway shows from both its sides, so it stands by itself.
@@ -659,6 +636,8 @@ impl Scene {
             let lamp = l.kind == LightKind::Lamp;
             let mut b = burn(l.kind);
             b.color = b.color.map(|c| c * strength(l));
+            // It has the colour of what burns in it.
+            if let Some(w) = s.world.filter(|_| lamp) { let (own, oil) = (w.lamp_wick().rgb, gem_matter::light::wick(gem_matter::Stuff::Oil).map_or([1.; 3], |o| o.rgb)); for i in 0..3 { b.color[i] *= own[i] / oil[i]; } }
             if s.even { b.waver = 0.; } else if !lamp { b.waver *= sways(s, l.x, l.y); }
             // Air that burns turns the flame blue, a breath of it a little.
             if let (true, Some(t)) = (lamp, s.world.map(|w| w.air_tells()).filter(|t| *t > 0.)) { let top = b.color[0]; for (c, to) in b.color.iter_mut().zip([0.42, 0.62, 1.]) { *c += (to * top - *c) * t * 0.75; } }
@@ -900,15 +879,6 @@ mod tests {
     use super::*;
     use gem_core::map::SOLID;
     use gem_core::nav;
-
-    #[test]
-    fn embers_go_out() {
-        assert!(Stump::old((3., 4., true)).pose(0., 0.).dead, "it burnt long ago");
-        let t = Stump { x: 3., y: 4., crate_: false, dies: Some(100. + EMBERS_LAST) };
-        assert!(!t.pose(100., 0.).dead && !t.pose(99. + EMBERS_LAST, 0.).dead);
-        assert!(t.pose(100. + EMBERS_LAST, 0.).dead);
-        assert!(!Stump { dies: None, ..t }.pose(1e6, 0.).dead, "nobody has seen it burn yet");
-    }
 
     /// The light of the lamp in the hand on the wall before one, as `light.wgsl` adds it up and with its numbers, from three steps off to
     /// as near as a body gets, looked at straight and aslant. A tenth less is no more than one step of the paint.

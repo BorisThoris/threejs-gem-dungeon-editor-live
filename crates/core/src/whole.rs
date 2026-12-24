@@ -198,7 +198,7 @@ impl World {
         let (cell, hid) = (|c: &(i32, i32)| c.0 > 0 && c.1 > 0 && c.0 < w - 1 && c.1 < h - 1, &self.secrets);
         yes(hid.hollows.iter().all(|h| cell(&h.seam) && h.out.0.abs() + h.out.1.abs() == 1 && h.room < rooms && !h.cells.is_empty() && h.cells.iter().all(cell)))?;
         yes(hid.stowed.iter().all(|s| s.thing < things) && hid.seams.iter().all(|s| s.thing < things) && hid.frozen.iter().all(|z| on(z.at.0, z.at.1) && z.room < rooms))?;
-        yes(hid.scenes.iter().all(|s| s.room < rooms && on(s.at.0, s.at.1) && on(s.from.0, s.from.1) && s.char.iter().all(cell) && s.stumps.iter().all(|t| on(t.0, t.1))))?;
+        yes(hid.scenes.iter().all(|s| s.room < rooms && on(s.at.0, s.at.1) && on(s.from.0, s.from.1) && s.char.iter().all(cell)))?;
         yes(self.stores.iter().all(|t| t.gate < things) && self.tread.prints.iter().all(|t| on(t.x, t.y)))?;
         yes(self.roots.sane(on))?;
         yes((self.traces.w, self.traces.h) == (w * CELLS, h * CELLS))?;

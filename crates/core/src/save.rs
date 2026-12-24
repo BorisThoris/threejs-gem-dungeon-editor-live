@@ -4,6 +4,7 @@
 use crate::data::*;
 use crate::state::*;
 use crate::tuning::*;
+use gem_matter::Stuff;
 use std::fmt::Write;
 
 fn list<T: Copy>(v: &[T], id: impl Fn(T) -> usize) -> String { v.iter().map(|t| id(*t).to_string()).collect::<Vec<_>>().join(",") }
@@ -23,6 +24,7 @@ impl World {
         let _ = write!(o, " taken={} spent={} lost={} kills={} rooms={} seconds={} lore={} books={} charges={} ether={} stolen={}", s.taken, s.spent, s.lives_lost, s.kills, s.rooms, s.seconds, self.sim.lore_seed, self.sim.books_used as u8, self.player.charges, self.player.ether, self.sim.stolen);
         if p.gaps != 0 { let _ = write!(o, " gaps={}", p.gaps); }
         let _ = write!(o, " {}", self.player.gear.to_text());
+        if p.gear.fuel != Stuff::Oil { let _ = write!(o, " fuel={:?}", p.gear.fuel); }
         let _ = write!(o, " {} {}", self.player.gear.bound.to_text(), self.player.craft.to_text());
         if self.player.gear.irons.temper.iter().any(|t| t.any()) { let _ = write!(o, " {}", self.player.gear.irons.to_text()); }
         let _ = write!(o, " paid={}", self.sim.commission.is_some_and(|c| c.paid) as u8);
@@ -104,6 +106,8 @@ impl World {
         p.weapons = ids(s, "weapons", Weapon::from_index);
         if !p.weapons.contains(&p.weapon) { return None; }
         p.gear = crate::gear::Gear::from_text(get(s, "dull"), get(s, "plates"), get(s, "cracked"));
+        // Saves from before had nothing but oil in it.
+        p.gear.fuel = get(s, "fuel").and_then(crate::craft::named).filter(|s| gem_matter::light::wick(*s).is_some()).unwrap_or(Stuff::Oil);
         p.gear.bound = crate::craft::Bound::from_text(get(s, "edges"), get(s, "coats"));
         p.gear.irons = crate::temper::Irons::from_text(get(s, "temper"));
         p.craft = crate::craft::Craft::from_text(get(s, "store"), get(s, "power"));

@@ -415,7 +415,7 @@ impl World {
         let p = plan(f);
         if of.len() < LEAST { self.crumbs(b, p, parts, of, v, 1.); return None; }
         let mut body = Body::of(f, false, 0);
-        for &i in of { let s = b.drop(&p.slots[i], i); body.put(p, i, s); body.inherits(b, i); }
+        for &i in of { let s = b.drop(&p.slots[i], i); body.put(p, i, s); body.inherits(b, i); if s.heat > gem_matter::bank::ALIGHT { body.light(i); } }
         let (mut s, mid) = Shard::of(f, &body, of, parts, frame)?;
         s.worn = worn;
         let id = self.sim.next_id;
@@ -816,7 +816,7 @@ impl World {
             let lasts = if s.rooted || s.keeps() || s.tie.is_some() || s.moored > 0 { f32::INFINITY } else if s.mass < SMALL { LASTS.0 } else { LASTS.1 };
             // Up there it is out of sight.
             if s.falls < 0. && !lost[k].rests && lost[k].at.2 > crate::tuning::aloft::GONE { lost.swap_remove(k); continue; }
-            if lost[k].t < lasts { k += 1; continue; }
+            if lost[k].t < lasts || !self.sim.beat.is_multiple_of(30) || crate::remains::charred(&lost[k].body) { k += 1; continue; }
             let l = lost.swap_remove(k);
             self.shard_crumbles(l);
         }

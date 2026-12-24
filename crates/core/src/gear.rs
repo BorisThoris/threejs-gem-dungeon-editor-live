@@ -10,14 +10,16 @@ use crate::tuning::DT;
 use crate::tuning::gear::*;
 use gem_matter::{Act, Figure, GRAIN, Part, Plan, Stuff, V, Zone, plan, pose, span, yaw};
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct Gear {
     /// How much of each weapon's edge is gone, in the order of `Weapon`: 0 as it was forged, 1 as blunt as it gets.
     pub dull: [f32; Weapon::ALL.len()],
     /// What was taken off somebody dead: his blueprint, and a body that holds only what he wore.
     pub plates: Option<(Figure, Body)>,
-    /// The lantern's glass is cracked, and oil comes out of it. Oil on its way to the floor.
+    /// The lantern's glass is cracked, and what is in it comes out. How much of that is on its way to the floor.
     pub cracked: bool, drip: f32,
+    /// What is in it, or was last.
+    pub fuel: Stuff,
     /// What has become of each weapon besides its edge: see `snaps`.
     pub blades: [crate::snaps::Blade; Weapon::ALL.len()],
     /// What is on the left arm, and how far it has been brought up since the lantern went down. See `shields`.
@@ -31,7 +33,11 @@ pub struct Gear {
     /// How hot the iron of each is, and what the last bath made of it.
     pub irons: crate::temper::Irons,
 }
-crate::pack::pack!(Gear { dull, plates, cracked, drip, blades, shield, raise, loads_until, bound, piece, irons });
+crate::pack::pack!(Gear { dull, plates, cracked, drip, fuel, blades, shield, raise, loads_until, bound, piece, irons });
+/// As it was made: whole, and with oil in the lantern.
+impl Default for Gear {
+    fn default() -> Gear { Gear { dull: Default::default(), plates: None, cracked: false, drip: 0., fuel: Stuff::Oil, blades: Default::default(), shield: None, raise: 0., loads_until: 0., bound: Default::default() } }
+}
 impl Gear {
     /// What a delver comes down with.
     pub(crate) fn brought(k: &crate::data::Kit) -> Gear { Gear { cracked: k.cracked, bound: crate::craft::Bound::brought(k), ..Default::default() } }
@@ -333,11 +339,12 @@ impl World {
         self.player.oil -= spilt;
         let (x, y) = self.close_by();
         self.emit(Ev::Crack, x, y, 0.);
-        self.pour(Stuff::Oil, x, y, spilt * OIL_POURS);
-        self.say("The lantern's glass is cracked. It is losing oil.");
+        let s = self.player.gear.fuel;
+        self.pour(s, x, y, spilt * OIL_POURS);
+        self.say(format!("The lantern's glass is cracked. It is losing {}.", if s == Stuff::Oil { "oil" } else { s.row().name }));
     }
     /// Where what drips from the lantern lands: behind whoever walks, and at the left hand of whoever stands.
-    fn close_by(&self) -> (f32, f32) {
+    pub(crate) fn close_by(&self) -> (f32, f32) {
         let p = &self.player;
         let v = p.vx.hypot(p.vy);
         let (dx, dy) = if v > 1. { (-p.vx / v, -p.vy / v) } else { (p.face.sin(), -p.face.cos()) };
@@ -353,7 +360,7 @@ impl World {
         if self.player.gear.drip < LAMP_DRIP { return; }
         let n = std::mem::take(&mut self.player.gear.drip);
         let (x, y) = self.close_by();
-        self.pour(Stuff::Oil, x, y, n * OIL_POURS);
+        self.pour(self.player.gear.fuel, x, y, n * OIL_POURS);
     }
 }
 

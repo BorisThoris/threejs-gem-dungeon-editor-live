@@ -50,6 +50,7 @@ mod holds;
 pub mod roots;
 pub mod joint;
 pub mod lay;
+pub mod light;
 mod cases;
 mod wonders;
 pub mod works;
@@ -222,6 +223,8 @@ figures! {
     Golem Clockwork Slime Gob
     /// What grows in the walls: see `gem_core::secrets`.
     OreIron OreGold OreCrystal
+    /// The same crystal, cut and set in iron by somebody.
+    Glim
     /// What an alcove is shut with; a pan that goes down with `Open`; and one unit of the chain from it, away along its face.
     CageIron CageWood CageIce Pan Chain
 
@@ -336,7 +339,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         Forge | Anvil | Tub | OilTub | Cask | Cauldron | Sac | Scuttle | Bench => works::build(m, f, act, t),
         JarVenom | JarBalm | JarVoid => works::jar(m, f),
         Lodestone => works::lodestone(m),
-        OreIron | OreGold | OreCrystal => ores::build(m, f),
+        OreIron | OreGold | OreCrystal | Glim => ores::build(m, f),
         Block => holds::stones(m),
         Smith | Lamplighter | Watcher => folk::build(m, f, act, t),
         RootGreat | Root | Rootlet | Vine => roots::build(m, f),
