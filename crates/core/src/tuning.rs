@@ -1968,6 +1968,33 @@ pub mod pieces {
     pub const RUBBLE: Hand = Hand { out: 0.11, back: 0.09, joint: (0.04, 0.09), edge: (0.05, 0.12), chip: 0.18, chips: 0.45, turn: 0.05 };
     pub const PLANKS: Hand = Hand { out: 0.03, back: 0.03, joint: (0., 0.03), edge: (0.01, 0.03), chip: 0.08, chips: 0.08, turn: 0. };
 }
+/// Floors and roofs, stone by stone (`paving.rs`). Lengths in grains, 24 to a tile; heights in quarters of one.
+pub mod paving {
+    /// How broad the rows are in two tiles. No joint lies nearer than `SLIVER` to the middle, where a wall may stand, unless it is there.
+    pub const ROWS: &[&[i32]] = &[&[24, 24], &[14, 20, 14], &[18, 16, 14], &[16, 14, 18], &[24, 12, 12], &[12, 22, 14], &[16, 16, 16], &[14, 16, 18]];
+    pub const SLIVER: i32 = 6;
+    /// How much longer than broad a flag is as a rule, the shortest there is, how far a joint keeps from those of the next row, and how often that is tried.
+    pub const LONGER: i32 = 7;
+    pub const LEAST: i32 = 11;
+    pub const LAP: i32 = 4;
+    pub const TRIES: i32 = 9;
+    /// How far flags lie up or down as they were laid: of a thousand, so many up to here.
+    pub const OUT: &[(i32, i32)] = &[(560, 0), (760, -1), (930, 1), (1000, -2)];
+    /// How near to a way from doorway to doorway the middle of a flag has to be, to be worn by it; and of a hundred ways, how many have to lead
+    /// over it to take off each quarter.
+    /// Nothing is lower than `LOW`.
+    pub const TRACK: i32 = 14;
+    pub const WORN: &[usize] = &[1, 34];
+    pub const LOW: i32 = 3;
+    /// How thick stones are, from and to; how much of a corner may be off; and how deep a joint is.
+    pub const THICK: (i32, i32) = (3, 6);
+    pub const CORNER: i32 = 3;
+    pub const JOINT: i32 = 5;
+    /// How far a slab hangs at the most; how broad a joist and a beam are, and how far each reaches down.
+    pub const SAGS: i32 = 2;
+    pub const JOIST: (i32, i32) = (6, 3);
+    pub const BEAM: (i32, i32) = (8, 5);
+}
 /// The few who live above: see `crate::folk`.
 pub mod folk {
     /// Tiles in a second, going about their day and running; for how long they run, and how far off is enough.
