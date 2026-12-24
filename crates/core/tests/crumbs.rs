@@ -49,7 +49,8 @@ fn it_lies_at_the_foot_of_walls_and_nowhere_it_must_not() {
 fn it_is_the_same_every_time_and_comes_out_of_a_save_as_it_was() {
     let mut w = floor(7);
     let lies = w.floor.crumbs.lie.clone();
-    assert_eq!(lies, Crumbs::of(&built(7, 1)).lie);
+    // A world of its own: chains are laid in a floor after it is drawn, and nothing lies over those.
+    assert_eq!(lies, Crumbs::of(&floor(7).floor).lie);
     wait(&mut w, 1.);
     assert_eq!(lies, w.floor.crumbs.lie, "nobody has touched it");
     // Some of it is gone, and what is left is what a save has.
