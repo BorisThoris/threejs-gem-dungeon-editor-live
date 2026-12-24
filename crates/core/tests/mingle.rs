@@ -168,6 +168,8 @@ fn a_seep_makes_up_for_nothing_but_its_own() {
     use gem_core::World;
     use gem_matter::Stuff;
     let mut w = World::lab_hem(1, 2, Biome::Moss, Biome::Cistern);
+    // Nothing dries in a room that nobody has seen yet.
+    for r in &mut w.floor.rooms { r.visited = true; }
     let (i, s, _) = *w.hems.seeps.first().expect("that border seeps");
     assert_eq!(s, Stuff::Water);
     let (tx, ty) = (i as i32 % w.floor.w, i as i32 / w.floor.w);
