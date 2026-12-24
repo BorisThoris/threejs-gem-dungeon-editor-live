@@ -1,6 +1,6 @@
 "DepotBuild"
 {
-	"DepotID" "REPLACE_DEPOT_WINDOWS"
+	"DepotID" "5958381"
 	"ContentRoot" "../release/windows/"
 	"FileMapping"
 	{
