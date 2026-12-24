@@ -2,30 +2,42 @@
 //! once and for all: how its walls are laid, which of them may be opened, and what has come off them. All of that is done beside
 //! the game or between its steps, a breath at a time.
 //!
-//! Whoever arrives may still change the floor before it opens: a back way in, a landing that is laid. So it says on which floor
-//! that was worked out, to the last bit, and on any other it is worked out anew. Whether a floor was ready changes nothing.
+//! How somebody gets there changes the floor before it opens: the foot of a stair is let out of a wall, a landing is dug. So it is
+//! worked out for the way they are likely to come, and says on which floor that was, to the last bit. On any other it is worked
+//! out anew. Whether a floor was ready changes nothing.
 
 use crate::bond::Plot;
-use crate::crumbs::Crumbs;
+use crate::crumbs::{Crumbs, Off};
 use crate::map::{Floor, Options};
 use crate::pack::{Out, Pack};
 use crate::places::PlaceId;
 use crate::sim::Drawing;
+use crate::state::World;
+use crate::ways::Ways;
 use gem_matter::slow::{self, breath};
+use std::cell::Cell;
+
+/// Which floor comes next, and how somebody gets there: down the stair there is a landing at the foot of it, after a fall there is none.
+#[derive(Clone, Copy, PartialEq)]
+pub struct Next { pub seed: u32, pub depth: u32, pub cycle: u32, pub ways: Ways, pub stair: bool }
 
 /// A floor as it was drawn, and what was found out about it as it will be opened.
 pub struct Ahead { pub floor: Floor, pub known: Known }
 /// What only the floor decides.
-pub struct Known { of: Vec<u8>, may: Vec<Option<f32>>, plots: Vec<Plot>, crumbs: Crumbs }
+pub struct Known { of: Vec<u8>, may: Vec<Option<f32>>, plots: Vec<Plot>, crumbs: Crumbs, off: Off }
 
 fn told(f: &Floor) -> Vec<u8> { let mut o = Out::default(); Pack::put(f, &mut o); o.0 }
 
 /// The floor and all that, for whoever has to stop part-way.
-pub async fn draws(seed: u32, depth: u32, opts: Options, cycle: u32) -> Ahead {
-    let floor = crate::delve::draw(seed, depth, opts).await;
+pub async fn draws(n: Next) -> Ahead {
+    let floor = crate::delve::draw(n.seed, n.depth, Options::default()).await;
     breath().await;
+    // The same as `World::opens` does to it, in the same order.
     let mut f = floor.clone();
-    f.place = PlaceId::of(depth, cycle);
+    n.ways.comes_out(n.depth, &mut f);
+    f.place = PlaceId::of(n.depth, n.cycle);
+    if n.stair { f.lay_landing(); }
+    breath().await;
     crate::support::rig(&mut f);
     breath().await;
     let known = finds(&mut f, true).await;
@@ -37,29 +49,44 @@ async fn finds(f: &mut Floor, says: bool) -> Known {
     let may = crate::masonry::may_open(f);
     breath().await;
     f.walls.plots = crate::bond::plots(f);
-    let crumbs = Crumbs::lay(f).await;
-    Known { of, may, plots: std::mem::take(&mut f.walls.plots), crumbs }
+    let mut off = Off::default();
+    let crumbs = Crumbs::lay(f, &mut off).await;
+    Known { of, may, plots: std::mem::take(&mut f.walls.plots), crumbs, off }
 }
 
 impl Floor {
-    /// All that is known of a floor before anybody has set foot on it goes into it, but for its crumbs: those lie down later.
-    pub(crate) fn finds_out(&mut self, ahead: Option<Known>) -> Crumbs {
-        let k = ahead.filter(|k| k.of == told(self)).unwrap_or_else(|| slow::now(finds(self, false)));
+    /// All that is known of a floor before anybody has set foot on it goes into it, but for its crumbs and what they came off:
+    /// those lie down later.
+    pub(crate) fn finds_out(&mut self, ahead: Option<Known>) -> (Crumbs, Off) {
+        let k = ahead.filter(|k| k.of == told(self));
+        if k.is_some() { FITTED.set(FITTED.get() + 1); }
+        let k = k.unwrap_or_else(|| slow::now(finds(self, false)));
         (self.walls.may, self.walls.plots) = (k.may, k.plots);
-        k.crumbs
+        (k.crumbs, k.off)
     }
 }
 
-impl crate::state::World {
+thread_local! { static FITTED: Cell<u32> = const { Cell::new(0) }; }
+/// For a test: how many floors have opened on this thread as they had been made ready.
+pub fn fitted() -> u32 { FITTED.get() }
+
+impl World {
+    /// The floor under this one. Out of the yard one goes through the gate.
+    pub(crate) fn next_down(&self, stair: bool) -> Next {
+        let above = self.depth == 0;
+        Next { seed: if above { self.seed_under() } else { self.seed }, depth: self.depth + 1, cycle: self.cycle, ways: if above { Ways { by: 0, ..self.ways } } else { self.ways }, stair: stair && !above }
+    }
     /// For a test: the next floor is made ready so many breaths far, or not at all.
-    pub fn lab_ahead(&mut self, breaths: Option<usize>) {
-        let of = (self.seed, self.depth + 1, Options::default());
+    pub fn lab_ahead(&mut self, breaths: Option<usize>, stair: bool) {
+        let of = self.next_down(stair);
         self.sim.below.0 = breaths.map(|n| {
-            let mut work = slow::Slow::new(draws(of.0, of.1, of.2, self.cycle));
+            let mut work = slow::Slow::new(draws(of));
             for _ in 0..n { if let Some(a) = work.step() { return (of, Drawing::Done(a.into())); } }
             (of, Drawing::Between(work.into()))
         });
     }
+    /// For a test: down the stair, from wherever one is.
+    pub fn lab_descends(&mut self) { self.descend(); }
     /// For a test: down there at once.
     pub fn lab_goes(&mut self, depth: u32) { self.enter(depth); }
 }

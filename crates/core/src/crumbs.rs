@@ -83,11 +83,16 @@ impl Lies {
     }
 }
 
+/// What has come off the walls of a floor, by the tile of wall and the side of it. To know that every stone has to be laid, so it is
+/// asked once, however often things are moved about on the floor before it opens.
+#[derive(Default)]
+pub struct Off(std::collections::HashMap<(i32, i32, usize), Option<(Stuff, f32)>>);
+
 impl Crumbs {
     /// All that lies on a floor as it begins.
-    pub fn of(f: &Floor) -> Crumbs { slow::now(Crumbs::lay(f)) }
-    /// The same, for whoever has to stop part-way.
-    pub async fn lay(f: &Floor) -> Crumbs {
+    pub fn of(f: &Floor) -> Crumbs { slow::now(Crumbs::lay(f, &mut Off::default())) }
+    /// The same, for whoever has to stop part-way, or knows already what has come `off`.
+    pub async fn lay(f: &Floor, off: &mut Off) -> Crumbs {
         let id = |x: i32, y: i32| (y * f.w + x) as usize;
         let solid = |x: i32, y: i32| x < 0 || y < 0 || x >= f.w || y >= f.h || !f.tiles[id(x, y)].open();
         // Doorways, steps, water and whatever has to be seen in the floor stay clear.
@@ -96,7 +101,7 @@ impl Crumbs {
         let open = |x: i32, y: i32| x >= 0 && y >= 0 && x < f.w * CELLS && y < f.h * CELLS && !clear[id(x / CELLS, y / CELLS)];
         let steep = rests(Stuff::Gravel).expect("it lies in heaps") * DRAWN;
         let (mut lies, mut keep) = (Lies::new(f.w, f.h, steep), Lies::new(f.w, f.h, 1.));
-        let mut yard = crate::bond::Yard::lay(f).await;
+        let mut yard = if off.0.is_empty() { crate::bond::Yard::lay(f).await } else { crate::bond::Yard::new(f) };
         let mut of = vec![Stuff::Gravel; f.tiles.len()];
 
         for y in 0..f.h {
@@ -113,7 +118,7 @@ impl Crumbs {
                     continue;
                 }
                 // Houses in the open are not built of pieces yet: there it goes by their years.
-                let known = if f.is_land() { Some((Stuff::Gravel, YARD)) } else { f.shed(&mut yard, a, b, k) };
+                let known = if f.is_land() { Some((Stuff::Gravel, YARD)) } else { *off.0.entry((a, b, k)).or_insert_with(|| f.shed(&mut yard, a, b, k)) };
                 let Some((stuff, much)) = known else { continue };
                 if much > most { (most, of[id(x, y)]) = (much, stuff); }
                 for s in 0..=CELLS {
