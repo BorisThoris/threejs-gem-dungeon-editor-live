@@ -67,13 +67,14 @@ impl Floor {
             let side = x == x0 || x == x0 + w - 1 || y == y0 || y == y0 + h - 1;
             if side && (x, y) != door { self.wall(x, y, g.min(floor) - 0.25, floor + 2.8); } else { self.plot(x, y, Spot::Village, g, floor + 2.5); }
         } }
-        // The way in goes up and down with the path before it.
-        self.soil[(door.1 * self.w + door.0) as usize] = crate::land::Soil::Path;
         floor
     }
     /// Where one of the people lives. The light in the window is the fire's, so it is dark when that is out.
     pub(crate) fn raise_lodge(&mut self) {
         let floor = self.roofed(LODGE, LODGE_DOOR);
+        // The ground dips where the door is: its sill is as high as the room, or nobody gets out.
+        let room = self.ground[(LODGE_DOOR.1 * self.w + LODGE_DOOR.0 - 1) as usize];
+        self.plot(LODGE_DOOR.0, LODGE_DOOR.1, Spot::Village, room, floor + 2.5);
         self.plot(WINDOW.0, WINDOW.1, Spot::Village, floor + 0.9, floor + 2.);
         // Light goes through it, and nobody.
         self.flags[(WINDOW.1 * self.w + WINDOW.0) as usize] = SOLID;

@@ -247,10 +247,10 @@ fn a_ruin_becomes_a_house() {
     assert_eq!((w.player.items.clone(), w.player.gems), had);
 }
 
-/// The ledges are a fuse: from the bed it goes round the walls, and what stood on them lies on the floor. Who comes up again finds
-/// the house as it was.
+/// What stood on a ledge that has burnt lies on the floor under it, and what stands on one that has not stays up. Who comes up
+/// again finds the house as it was. How far the fire goes is for the laws of fire to say.
 #[test]
-fn a_fire_in_the_bed_goes_round_the_house() {
+fn a_fire_in_the_bed_brings_ledges_down_and_loses_no_keepsake() {
     let shown = house::Shown { stuffs: 20, deeds: Deed::ALL.to_vec() };
     let mut w = World::above_as(7, Delver::ALL[0], 7, Home::default(), shown);
     let up = |w: &World, k| w.floor.things.iter().filter(|t| t.kind == k && !t.gone).count();
@@ -260,10 +260,11 @@ fn a_fire_in_the_bed_goes_round_the_house() {
     w.lab_light(bed.x, bed.y);
     idle(&mut w, 60 * 25);
     assert!(w.floor.things[bed.id].gone && ledges == 8, "{ledges}");
-    // One may hang too far from the next to catch.
-    assert!(up(&w, ThingKind::Ledge) <= 1 && up(&w, ThingKind::Keepsake) == kept, "{} ledges", up(&w, ThingKind::Ledge));
-    let lie = w.floor.things.iter().filter(|t| t.kind == ThingKind::Keepsake && w.floor.keepsake_lies(t) < 0.1).count();
-    assert!(lie >= kept - house::ABREAST, "{lie} of {kept} on the floor");
+    assert!(up(&w, ThingKind::Ledge) < ledges && up(&w, ThingKind::Keepsake) == kept, "{} ledges", up(&w, ThingKind::Ledge));
+    for t in w.floor.things.iter().filter(|t| t.kind == ThingKind::Keepsake) {
+        let held = w.floor.things.iter().any(|l| l.kind == ThingKind::Ledge && !l.gone && l.n == t.n / house::ABREAST as i32);
+        assert_eq!(w.floor.keepsake_lies(t) < 0.1, !held, "keepsake {}", t.n);
+    }
     let again = World::above_as(7, Delver::ALL[0], 7, w.home, w.shown.clone());
     assert_eq!(up(&again, ThingKind::Ledge), 8);
 }

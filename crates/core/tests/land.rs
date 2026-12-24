@@ -297,7 +297,8 @@ fn a_lantern_stands_by_the_road_and_burns_at_night() {
     for &i in &posts { let t = &w.floor.things[i]; assert!(t.y >= 68., "{} {}", t.x, t.y); }
     let at = |hour: f32| gem_core::sky::Weather { hour, cloud: 0., rain: 0., snow: 0., mist: 0., wind: 0., warm: 10. };
     let (x, y) = (w.floor.things[posts[0]].x, w.floor.things[posts[0]].y);
-    (w.player.x, w.player.y) = (x + 3., y);
+    // Not looking his way: who is looked at stops and looks back.
+    (w.player.x, w.player.y, w.player.face) = (x + 3., y, std::f32::consts::FRAC_PI_2);
     let shines = |w: &World| w.lights.iter().any(|l| l.kind == LightKind::Glass);
     w.sky.fix(Some(at(19.)));
     let until = |w: &mut World, on: bool| for _ in 0..60 * 90 { if posts.iter().all(|&i| w.floor.things[i].on == on) { break; } w.step(&Input::default()); };
