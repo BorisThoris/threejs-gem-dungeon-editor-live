@@ -1,6 +1,6 @@
 //! Smoke as the card sees it: how thick it hangs, in the red of every open tile of the level's own picture, where the shaders
 //! that draw air and light find it (`smoke_at` in `common.wgsl`). A solid tile has over half its red there; smoke stays under.
-//! Whatever else hangs in the air has a picture of its own under that one and the heights, a colour of it to each kind (`gas_at` in `air.wgsl`).
+//! Whatever else hangs in the air has a picture of its own under that one, the heights and the clouds, a colour of it to each kind (`gas_at` in `air.wgsl`).
 
 use crate::level::{Level, MAP};
 use gem_core::World;
@@ -73,7 +73,7 @@ mod tests {
         use gem_core::{smoke::airs, tuning::gas::{DEEP, EDGE, ROOM}};
         let text = include_str!("shaders/air.wgsl");
         let r: Vec<String> = (1..5).map(|k| format!("{:?}", airs(k).rises)).collect();
-        for says in [format!("GAS_RISES: vec4f = vec4f({});", r.join(", ")), format!("GAS_DEEP: vec2f = vec2f({:?}, {:?});", DEEP.0, DEEP.1), format!("GAS_EDGE: f32 = {EDGE:?};"), format!("GAS_ROOM: f32 = {ROOM:?};")] { assert!(text.contains(&says), "{says}"); }
+        for says in [format!("GAS_RISES: vec4f = vec4f({});", r.join(", ")), format!("GAS_DEEP: vec2f = vec2f({:?}, {:?});", DEEP.0, DEEP.1), format!("GAS_EDGE: f32 = {EDGE:?};"), format!("GAS_ROOM: f32 = {ROOM:?};"), format!("GAS: i32 = {};", crate::gpu::GAS)] { assert!(text.contains(&says), "{says}"); }
     }
     /// What is hidden from the player is hidden from the guards: `World::air_takes`.
     #[test]

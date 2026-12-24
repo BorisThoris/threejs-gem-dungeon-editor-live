@@ -1878,6 +1878,64 @@ pub mod wonders {
     pub const STRAYS: usize = 6;
 }
 
+pub mod clouds {
+    /// How much faster it blows up there than over the ground.
+    pub const HIGHER: f32 = 1.3;
+    /// How strongly the air has to rise for a cloud where none is wanted, and where the whole sky is to be one.
+    pub const BARE: f32 = 0.75;
+    pub const FULL: f32 = 0.1;
+    /// How much of that is in small swells, that make its edges ragged; the least there is of it where any cloud hangs; and how
+    /// steeply one stands up from its edge.
+    pub const RAGGED: f32 = 0.18;
+    pub const THINNEST: f32 = -0.12;
+    pub const STANDS: f32 = 3.;
+    /// How much the lobes stand out, and the curls on them; and how much harder a grain is held at the top than at the foot.
+    pub const LOBES: f32 = 0.6;
+    pub const CURLS: f32 = 0.05;
+    pub const HEAVES: f32 = 1.35;
+    /// Seconds in which where the air rises goes over into somewhere else.
+    pub const STIRS: f64 = 900.;
+    /// The same, over water and for every tile of a hill's height.
+    pub const OVER_WATER: f32 = 0.05;
+    pub const OVER_HILLS: f32 = 0.012;
+    pub const OVER_HILLS_MOST: f32 = 0.1;
+    /// Unseen water in the air, in grains to a column, on a day without a cloud and under a shut sky; steps in which the wind makes up what is missing.
+    pub const AIR_FAIR: f32 = 1.5;
+    pub const AIR_FULL: f32 = 9.;
+    pub const BLOWS_IN: i64 = 600;
+    /// Grains a column has to have before it can grow heavy. Parts of water it lets go at, and keeps.
+    pub const HEAVY: u32 = 3;
+    pub const BRIMS: u8 = 160;
+    pub const SPENT: u8 = 30;
+    /// Parts it takes in at a look, in the hardest weather; that fall from it when it is full, and fewer the less it holds: so a cloud in
+    /// heavy weather rains as hard as was asked, and one in light weather in showers; and that it gives back to the air when it is to be fine.
+    pub const DRINKS: i64 = 14;
+    pub const FALLS: i64 = 14;
+    pub const DRIES: i64 = 10;
+    /// Grains a column has to have to be charged; what it gains at a look while it pours, and loses when it does not; what a stroke
+    /// takes, and how many columns round it are empty after one.
+    pub const TOWERS: u32 = 8;
+    pub const CHARGES: u8 = 20;
+    pub const LEAKS: u8 = 6;
+    pub const SPARKS: u8 = 120;
+    pub const SPENDS: i32 = 6;
+    /// Parts of water in the sky that one cell of water on the ground makes.
+    pub const PARTS_A_CELL: f32 = 0.5;
+    /// Steps between two sums of what falls on the land, and how fast a shower begins round somebody, a second.
+    pub const SUMS: u32 = 30;
+    pub const EASES: f32 = 1.2;
+    /// What a tile that burns adds to the warmth of the air over it at each of those sums; how warm a column has to be for its cloud to
+    /// go, half of it at a look; and what it loses at a look,
+    /// which is more than one tile gives it in that time: a camp fire never parts a cloud, in still air either.
+    pub const WARMS: f32 = 6.;
+    pub const PARTS: u8 = 160;
+    pub const COOLS: u8 = 55;
+    /// Less than this is none.
+    pub const DROP: f32 = 0.004;
+    /// Columns looked at in a step. All of them take four seconds.
+    pub const LOOKS: usize = 64;
+}
+
 /// How often a night is one of these. The rest are quiet; so is any after one that was not. See `nights.rs`.
 pub mod nights {
     pub const FALLING: f32 = 0.16;
@@ -1931,6 +1989,8 @@ pub mod sky {
     pub const BOLTS: f64 = 9.;
     pub const SPARED: f32 = 7.;
     pub const BOLT_BURNS: f32 = 6.;
+    /// How many tiles higher a thing counts that is all iron.
+    pub const IRON_DRAWS: f32 = 3.;
 }
 
 /// What is rooted in the open. See `crate::green`.
@@ -2234,6 +2294,40 @@ pub mod odd {
     pub const DRY: u32 = 3;
     /// How many of the last found are not drawn again yet.
     pub const LAST: usize = 3;
+}
+/// What ails walls and roofs, and what time has taken off them. The bounds are in `form.rs`.
+pub mod form {
+    /// How much younger than the oldest room the youngest is, and how old one has to be to have any faults of its own.
+    pub const YOUNG: f32 = 0.5;
+    pub const NEW: f32 = 0.65;
+    /// How far a roof of timber hangs when it has all it stands, as `frame` reckons.
+    pub const HANGS: f32 = 8.;
+    /// Ground is so many tiles deep, and a wall so many long, that no more of either pushes any harder.
+    pub const DEEP: i32 = 5;
+    pub const LONG: i32 = 10;
+    /// Less strain than this does nothing; more than that, and the walls give as well as the roof.
+    pub const QUIET: f32 = 0.35;
+    pub const GIVES: f32 = 0.8;
+    /// So much ground behind a wall for its age pushes it in. Nearly every wall has some, and most stand it.
+    pub const PUSHED: f32 = 0.85;
+    /// How far the end of a beam has settled at most, in 254ths.
+    pub const SETTLED: f32 = 22.;
+    /// How many of the edges that stick out are knocked about where all is old, and how deep, in 254ths.
+    pub const NICKED: f32 = 0.6;
+    pub const NICK: [f32; 2] = [14., 34.];
+    /// How many tiles of wall have a course that has shifted, how high a course is, and how far it went.
+    pub const SHIFTED: f32 = 0.05;
+    pub const COURSE: f32 = 0.25;
+    pub const COURSE_IN: f32 = 0.09;
+    pub const COURSE_OUT: f32 = 0.035;
+    /// A piece of the cornice: how high, and how deep the hole is.
+    pub const CORNICE: f32 = 0.27;
+    pub const CORNICE_DEEP: f32 = 0.11;
+    /// Where earth has come through a wall: from where to where over the ground, and how far back it is.
+    /// It is over the chest, for lower down no wall may stand back so far. To either side of the middle it is less high by up to so much.
+    pub const TORN: [f32; 2] = [1.32, 2.2];
+    pub const TORN_LESS: f32 = 0.3;
+    pub const TORN_DEEP: f32 = 0.26;
 }
 
 pub mod save {

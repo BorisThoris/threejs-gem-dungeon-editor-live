@@ -38,6 +38,7 @@ struct Globals {
     soak: vec4f,     // how wet the ground is; lightning; rime on what is out in the open; how much of the day it is
     warmth: vec4f,   // the nearest place whose ground is warm from below: where, how far round (0: none); how green grass is elsewhere
     gas: vec4f,      // 1 when something else than smoke hangs in the air too; -
+    clouds: vec4f,   // how far the wind has carried the clouds, in tiles; how hard it comes down on the land
     // The crowns of the trees next to the eye, two for each: its middle; one over how far it reaches, which is 0 for none. Then the way to the
     // sun from it, were it a ball; one over half its height.
     crowns: array<vec4f, 32>,
@@ -198,7 +199,7 @@ fn cell_at(t: vec2i) -> Cell { return cell_of(t, tile_at(t)); }
 fn cell_of(t: vec2i, o: vec4f) -> Cell {
     var c: Cell;
     c.solid = o.r > 0.5; c.slack = 0.02;
-    if (g.disc.w < 0.5) { c.ground = o.a * 8.0 - 2.0; c.over = c.ground; c.ceil = o.b * 8.0; c.stuff = select(0.0, c.ground + o.g * 8.0, o.g > 0.0); return c; }
+    if (g.disc.w < 0.5) { c.ground = o.a * 8.0 - 2.0; c.over = c.ground; c.ceil = o.b * 8.0; c.stuff = select(0.0, c.ground + o.g * 8.0, (o.g > 0.0) & !c.solid); return c; }
     let h = high(t, 0);
     c.ground = h.x; c.ceil = h.y; c.over = h.x;
     if (c.solid || c.ceil < 90.0) { c.over = high(t, 1).x; }

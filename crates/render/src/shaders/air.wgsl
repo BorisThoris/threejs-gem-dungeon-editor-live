@@ -14,6 +14,7 @@ const CLEAN: f32 = 0.006;
 const GAS_RISES: vec4f = vec4f(0.7, 0.4, 0.4, 0.0);
 const GAS_DEEP: vec2f = vec2f(0.22, 0.75);
 const GAS_EDGE: f32 = 0.25;
+const GAS: i32 = 897; // the row of the ground's picture where they begin, `GAS` in gpu.rs
 const GAS_ROOM: f32 = 2.6;
 /// What a tileful of each takes on a tile's length: `TAKES` in lightway.rs times what its row hides.
 const GAS_TAKES: vec4f = vec4f(0.9375, 0.28125, 0.375, 0.28125);
@@ -26,7 +27,7 @@ fn gas_at(p: vec3f) -> vec4f {
         let t = i + vec2i(k & 1, k >> 1u);
         if (t.x < 0 || t.y < 0 || t.x >= MAP || t.y >= MAP || tile_at(t).r > 0.5) { continue; }
         let near = select(1.0 - f.x, f.x, (k & 1) == 1) * select(1.0 - f.y, f.y, k > 1);
-        let v = textureLoad(ground, t + vec2i(0, (i32(CELLS) + 2) * MAP + 1), 0);
+        let v = textureLoad(ground, t + vec2i(0, GAS), 0);
         much += v * v * near; all += near;
     }
     much /= max(all, 0.05);
