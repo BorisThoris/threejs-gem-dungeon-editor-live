@@ -504,7 +504,7 @@ impl Dresser<'_> {
     fn people(&mut self) -> Option<()> {
         let (rooms, deep) = (self.p.f.rooms.len(), self.depth as usize);
         let has = |s: &Self, r: usize, k: ThingKind| s.p.f.things.iter().any(|t| t.room == r && t.kind == k);
-        let mut wild: Vec<usize> = (0..rooms).filter(|&r| self.p.nodes[r].dist > 1 && matches!(self.kind(r), Normal | Trap | Treasure)).collect();
+        let mut wild: Vec<usize> = (0..rooms).filter(|&r| self.p.nodes[r].dist > 1 && matches!(self.kind(r), Normal | Trap | Treasure) && !self.p.f.haven(r)).collect();
         if wild.is_empty() { return None; }
         self.rng.shuffle(&mut wild);
         // A trap room is dangerous enough, and its bare floor is spoken for; only what was drawn there lives there.
@@ -514,7 +514,7 @@ impl Dresser<'_> {
         // The Warden begins at the far end of the walk, and never at the stair itself.
         let walk = self.p.f.steps(self.p.f.start);
         let centre = |s: &Self, r: usize| { let m = &s.p.f.rooms[r]; (m.x + m.w / 2, m.y + m.h / 2) };
-        let lair = (0..rooms).filter(|&r| self.p.nodes[r].dist > 1 && matches!(self.kind(r), Normal | Treasure | Memory | Ledger))
+        let lair = (0..rooms).filter(|&r| self.p.nodes[r].dist > 1 && matches!(self.kind(r), Normal | Treasure | Memory | Ledger) && !self.p.f.haven(r))
             .max_by_key(|&r| self.floor(r).iter().map(|&(x, y)| walk[self.at(x, y)]).filter(|&d| d < u16::MAX).max().unwrap_or(0) as i32 - if self.marks_in(r, b'E').is_empty() { 0 } else { 60 })?;
         let (cx, cy) = centre(self, lair);
         let (x, y) = self.spot(lair, 9, |_, x, y| -((x - cx).abs() + (y - cy).abs()) as f32)?;
@@ -542,7 +542,7 @@ impl Dresser<'_> {
         let hid = |s: &Self, x: i32, y: i32| !clear(&s.p.f, start.0, start.1, x as f32 + 0.5, y as f32 + 0.5, false);
         let mut left: i32 = [5, 8, 11][deep.min(3) - 1];
         // Where there are too few rooms far enough in, the nearer ones take them, behind something.
-        let nigh: Vec<usize> = (0..rooms).filter(|&r| self.p.nodes[r].dist == 1 && self.kind(r) == Normal).collect();
+        let nigh: Vec<usize> = (0..rooms).filter(|&r| self.p.nodes[r].dist == 1 && self.kind(r) == Normal && !self.p.f.haven(r)).collect();
         for round in 0..5 { for r in order.iter().map(|o| o.1).chain(nigh.iter().copied().filter(|_| round > 1)) {
             if left == 0 { break; }
             let big = self.floor(r).len() > HALL;

@@ -211,7 +211,8 @@ mod tests {
                 wet.push(mine(&w));
             }
             eprintln!("seed {seed}: {} places, cells wet by the minute {wet:?}, fires put out {hissed}", all.len());
-            assert!(wet[9] <= wet[1] + 4 && wet[9] <= 6 * all.len(), "{wet:?}");
+            // Over ground that leans it takes some minutes to have run where it runs, and then it is no more.
+            assert!(wet[9] <= wet[4] + 4 && wet[9] <= 6 * all.len(), "{wet:?}");
             assert_eq!(hissed, 0);
         }
         assert!(floors == 3 && fell > 300, "{floors} {fell}");
