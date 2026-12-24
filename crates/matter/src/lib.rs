@@ -57,7 +57,7 @@ mod wonders;
 pub mod works;
 
 pub use anatomy::{Can, able, anatomy, chills, has, wields};
-pub use anatomy::bulky;
+pub use anatomy::{bulky, gland};
 pub use bank::{Meet, meet};
 pub use space::*;
 use std::sync::{Mutex, MutexGuard, OnceLock};

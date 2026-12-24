@@ -634,7 +634,7 @@ impl World {
         let cool = |b: &mut Body, warm: &[(usize, u8, u8)]| for (i, ..) in warm { if !b.skin[*i].held { (b.skin[*i].heat, b.skin[*i].frail) = (0, 0); } };
         if big { if let Some((_, id)) = blow.who { self.crown_sheds(f, b, id, &mut off, &s.spots, blow); } }
         else if done { self.leave_suit(f, b, &mut off, blow, share >= 1.); }
-        if let Some((_, id)) = blow.who { self.let_go(f, b, id, &mut off, &s.spots, blow); }
+        if let Some((_, id)) = blow.who { self.let_go(f, b, id, &mut off, &s.spots, blow); self.gland_goes(f, b, id, &mut off, &s.spots, blow); }
         if off.is_empty() { cool(b, &warm); (s.off, s.warm) = (off, warm); self.sim.cut = s; return done; }
         if anatomy(f).bleeds.is_some() && !done { b.leak = (b.leak + off.iter().filter(|(i, _)| !slots[*i].worn).count() as f32 * DRIPS).min(LEAK_MAX); }
 
