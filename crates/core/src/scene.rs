@@ -117,6 +117,7 @@ impl World {
         for i in &w.building.fallen { let _ = write!(o, " bay={i}"); }
         for i in &w.building.held { let _ = write!(o, " scar={i}"); }
         for k in w.building.weak.iter().filter(|k| new.floor.tile(k.x as f32, k.y as f32).open()) { let _ = write!(o, " wall={},{},{:.2}", k.x, k.y, k.left); }
+        o += &w.walls_text();
         for (i, t) in w.floor.things.iter().enumerate() {
             match new.floor.things.get(i) {
                 Some(_) if t.gone => { let _ = write!(o, " gone={i}"); }
@@ -181,7 +182,7 @@ impl World {
         for (k, v) in &words {
             match *k {
                 "you" => { let [x, y, face] = nums(v)?[..] else { return None }; if !on(&w, x, y) || !w.floor.tile(x, y).open() { return None; } let p = &mut w.player; (p.x, p.y, p.px, p.py, p.face) = (x, y, x, y, face); }
-                "open" => { let i: usize = v.parse().ok().filter(|i| *i < all)?; let (x, y) = (i as i32 % w.floor.w, i as i32 / w.floor.w); let k = w.building.weak.iter().position(|k| (k.x, k.y) == (x, y)); let (room, ground) = k.map_or((-1, 0.), |k| { let k = w.building.weak.swap_remove(k); (k.room, k.ground) }); let crack = w.floor.doors.iter().position(|d| d.kind == DoorKind::Crack && d.tiles().any(|t| t == (x, y))); if !w.floor.tiles[i].open() || crack.is_some() { w.floor.open_up(x, y, room, ground); } else { w.floor.opened.push(i); } if let Some(d) = crack { (w.floor.doors[d].open, w.floor.doors[d].seen) = (1., true); } }
+                "open" => { let i: usize = v.parse().ok().filter(|i| *i < all)?; let (x, y) = (i as i32 % w.floor.w, i as i32 / w.floor.w); if w.building.weak_at(x, y).is_none() && w.wall_was_open(x, y) { continue; } let k = w.building.weak.iter().position(|k| (k.x, k.y) == (x, y)); let (room, ground) = k.map_or((-1, 0.), |k| { let k = w.building.weak.swap_remove(k); (k.room, k.ground) }); let crack = w.floor.doors.iter().position(|d| d.kind == DoorKind::Crack && d.tiles().any(|t| t == (x, y))); if !w.floor.tiles[i].open() || crack.is_some() { w.floor.open_up(x, y, room, ground); } else { w.floor.opened.push(i); } if let Some(d) = crack { (w.floor.doors[d].open, w.floor.doors[d].seen) = (1., true); } }
                 "scar" => { let i = v.parse::<usize>().ok().filter(|i| *i < all)?; if !w.building.held.contains(&i) { w.building.held.push(i); } }
                 "bay" => { let i = v.parse::<usize>().ok().filter(|i| *i < all && w.floor.tiles[*i].open())?; if !w.building.fallen.contains(&i) { w.building.fallen.push(i); w.floor.unroof(i); } }
                 "wall" => {
@@ -191,6 +192,7 @@ impl World {
                     w.building.weak.push(crate::building::Weak { x: x as i32, y: y as i32, room: w.floor.room_at[i], ground: w.floor.ground[i], left });
                     (w.floor.tiles[i], w.floor.flags[i], w.floor.seed) = (Tile::Wall, SOLID | OPAQUE, w.floor.seed.wrapping_add(0x1_0000));
                 }
+                "blocks" => w.walls_from(v)?,
                 "gone" => { let i: usize = v.parse().ok()?; let t = w.floor.things.get_mut(i)?; t.gone = true; let (x, y, solid) = (t.x, t.y, t.solid); if solid { w.unblock(x, y); } }
                 "now" => { let n = nums(v)?; let [i, on, k, state] = n[..] else { return None }; let t = w.floor.things.get_mut(i as usize)?; (t.on, t.n, t.state) = (on > 0., k as i32, state as u8); }
                 "thing" => {

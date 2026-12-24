@@ -29,7 +29,7 @@ pub fn manner(ev: Ev) -> Manner {
         Plated => (8, 0., 0.4),
         Crack | Whet => (7, 0., 0.2),
         Nick => (4, 5., 0.),
-        Bound | EdgeGoes | Worked => (7, 0., 0.1),
+        Bound | EdgeGoes | Worked | LimbSets | LimbChips | LimbGoes => (7, 0., 0.1),
         PowerTurns => (4, 0., 0.),
         Tried => (6, 0., 0.2),
         Clink => (2, 4., 0.),
@@ -75,7 +75,7 @@ pub fn manner(ev: Ev) -> Manner {
         SentryAlarm | HarrierCome | HarrierDive | SentrySees | BoneRise => (7, 7., 0.25),
         GrateDrop | GrateBreak | BarHit | Smash | BatsBurst | Rattle | Echo | WallOpen | WallFall | PillarGives | RoofFall | DoorFall | FlagFall | ArenaStart => (6, 7., 0.2),
         AlarmUp | HeatUp | FloorStart | Descend | DeedDone => (6, 0., 0.2),
-        Hit | Kill | HarrierDown | BoneDown | BoneSwing | Gather | ThiefCome | ThiefTakes | ThiefCaught | ThiefAway | SnareSprung | SpikesUp | Dart | Puff => (6, 6., 0.1),
+        Hit | Kill | HarrierDown | BoneDown | BoneSwing | Gather | Looms | ThiefCome | ThiefTakes | ThiefCaught | ThiefAway | SnareSprung | SpikesUp | Dart | Puff => (6, 6., 0.1),
         Step => (2, 4., 0.),
         Tread => (3, 4.5, 0.),
         Land => (5, 6., 0.),
@@ -495,7 +495,7 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
             let to = k.at;
             for i in 0..4 {
                 let u = i as f32 / 3.;
-                k.at = Place { gain: trim(ev) * (0.75 - 0.35 * u), pan: to.pan * u, cut: 20000. + (to.cut - 20000.) * u, wet: 0.2 + (to.wet - 0.2) * u };
+                k.at = Place { gain: trim(ev) * (0.75 - 0.35 * u), pan: to.pan * u, cut: 20000. + (to.cut - 20000.) * u, wet: 0.2 + (to.wet - 0.2) * u, late: to.late * u };
                 let foot = 3. + 8. * m.ether - 2.5 * u;
                 k.t(Tone { src: Dust(Cloud { warp: 0.3 * u, ..cloud(foot, foot - 2.5, 70., 25.) }), a: 0.03, h: 0.05, d: 0.2, amp: 0.55, at: 0.1 * i as f32, ..T });
                 k.t(Tone { src: Noise, pass: Some(Band), c: 1500. - 300. * i as f32, cto: 700., ct: 0.1, q: 3., a: 0.07, d: 0.08, amp: 0.3, at: 0.1 * i as f32, ..T });
@@ -744,6 +744,8 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
         // --- everything else that lives down here ---
         BoneRise => { for i in 0..7 { let f = 420. + 95. * i as f32; k.hit(Bone, f, 0.6, 0.08, 0.3, i as f32 * 0.07); } k.grit(80., 1300., 0.3, 0.3, 0.6, 0.); k.creak(38., 66., 900., 0.4, 0.2, 0.1); }
         // Bone dragged back over stone, and a breath held.
+        // A creak and a rattle going up, then a held breath: over before the blow, and nothing else climbs like it.
+        Looms => { for i in 0..4 { k.hit(Bone, 380. + 130. * i as f32, 0.6, 0.06, 0.4, i as f32 * 0.055); } k.grit(60., 1100., 0.25, 0.3, 0.45, 0.); k.whoosh(260., 620., 0.3, 0.55); }
         Gather => { k.whoosh(420., 180., 0.3, 0.45); k.grit(90., if m.n > 0.5 { 900. } else { 1500. }, 0.25, 0.2, 0.5, 0.); k.hit(Bone, 520., 0.5, 0.08, 0.35, 0.02); }
         // Stone with nothing behind it: low, and it goes on a moment, with crumbs running down inside. Beside the place only the low of it.
         Hollow => {
@@ -868,6 +870,9 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
         // A point drawn across a plate, and off the end of it.
         Skids => { k.hiss(Band, 2600., 5200., 3.2, 0.012, 0.16, 0.5); k.grit(190., 4600., 0.02, 0.15, 0.35, 0.); k.hit(Iron, 3150., 0.6, 0.42, 0.2, 0.12); }
         // Overhead it cracks and then rolls; a long way off it only rolls, and later.
+        LimbSets => { k.grit(120., 1500., 0.1, 0.6, 0.5, 0.); k.hit(Iron, 210., 0.9, 1.1, 0.6, 0.35); k.thump(90., 40., 0.3, 0.6); }
+        LimbChips => { k.hit(Iron, 480., 0.6, 0.25, 0.4, 0.); k.grit(90., 2400., 0.02, 0.15, 0.3, 0.); }
+        LimbGoes => { k.hit(Iron, 300., 0.9, 0.5, 0.6, 0.); iron_rain(k, 5, 0.06, 0.3, 0.25); }
         Thunder => {
             let (near, at) = if m.n > 0.5 { (1., 0.) } else { (0.45, 1.6) };
             if near > 0.9 { k.hiss(High, 2400., 900., 0.7, 0.001, 0.12, 0.6); k.thump(120., 30., 0.5, 1.); }

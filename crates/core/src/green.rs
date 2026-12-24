@@ -26,7 +26,8 @@ pub struct Tuft { pub sort: Sort, pub high: f32, pub full: f32, pub worn: f32, p
 #[derive(Clone, Default)]
 pub struct Green { /// One for each tile of the floor, or none at all where nothing of the kind grows.
     pub tufts: Vec<Tuft>, /// Goes up whenever any of it looks otherwise.
-    pub rev: u32, next: usize, under: usize }
+    pub rev: u32, next: usize, under: usize, /// How green all of it is that no warm ground keeps so: `season::sward_at`.
+    pub fresh: f32 }
 
 fn dice(seed: u32, a: u32, b: u32) -> f32 { let h = (seed ^ a.wrapping_mul(0x85eb_ca6b) ^ b.wrapping_mul(0xc2b2_ae35)).wrapping_mul(0x9e37_79b1); let h = (h ^ h >> 15).wrapping_mul(0x2c1b_3c6d); ((h ^ h >> 13) >> 8) as f32 / 16777216. }
 fn lumps(seed: u32, x: f32, y: f32) -> f32 {
@@ -91,7 +92,7 @@ impl Floor {
 impl World {
     /// Grass where the sky is open. It is higher away from where people walk, and by water it is reeds.
     pub(crate) fn green_lay(&mut self) {
-        self.green = Green { rev: self.green.rev + 1, under: usize::MAX, ..Default::default() };
+        self.green = Green { rev: self.green.rev + 1, under: usize::MAX, fresh: crate::season::sward_at(self.sky.days(), 0.), ..Default::default() };
         if !self.sky.on { return; }
         let (f, seed) = (&self.floor, self.floor.seed ^ 0x6a55);
         let mut all = vec![Tuft::default(); f.tiles.len()];
@@ -130,18 +131,22 @@ impl World {
     /// How much is left of a footstep.
     pub(crate) fn green_hush(&self, x: f32, y: f32) -> f32 { 1. - HUSH * self.tuft(x, y).high }
     /// How dry everything out here is: 0 in the wet, 1 after a fair day.
-    fn dry(&self) -> f32 { ((0.5 - self.sky.soaked) * 2.5).clamp(0., 1.) * (1. - self.sky.lying) }
+    fn dry(&self, x: f32, y: f32) -> f32 { ((0.5 - self.sky.soaked) * 2.5).clamp(0., 1.) * (1. - self.snow_at(x, y)) }
+    /// How green what grows is there, 0 straw to 1.
+    pub fn green_fresh(&self, x: f32, y: f32) -> f32 { self.green.fresh.max(KEPT_GREEN * self.sky.hearth(x, y)) }
     /// How long what grows on a tile would burn, in seconds.
     pub(crate) fn green_fuel(&self, tx: i32, ty: i32) -> f32 {
         if self.green.tufts.is_empty() { return 0.; }
         let t = self.tuft(tx as f32 + 0.5, ty as f32 + 0.5);
         let wood = if self.trees_on(tx, ty).next().is_some() { TREE_BURNS } else { 0. };
-        wood.max(if t.high > 0.12 { GRASS_BURNS * t.high * self.dry() } else { 0. })
+        let dry = self.dry(tx as f32 + 0.5, ty as f32 + 0.5);
+        wood.max(if t.high > 0.12 { GRASS_BURNS * t.high * dry } else { 0. }).max(self.litter_fuel(tx, ty) * dry)
     }
     /// Grass does not hand on fire as readily as oil: green grass hardly at all, dry grass well enough.
     pub(crate) fn green_slows(&self, tx: i32, ty: i32) -> f32 { if self.green.tufts.is_empty() { return 1.; } let t = self.tuft(tx as f32 + 0.5, ty as f32 + 0.5); if t.sort == Sort::Bare { 1. } else { CATCHES.0 + CATCHES.1 * t.high } }
     fn trees_on(&self, tx: i32, ty: i32) -> impl Iterator<Item = usize> + '_ { self.floor.things.iter().filter(move |t| !t.gone && is_tree(t.kind) && t.x.floor() as i32 == tx && t.y.floor() as i32 == ty).map(|t| t.id) }
     pub(crate) fn green_burnt(&mut self, tx: i32, ty: i32) {
+        self.litter_burnt(tx, ty);
         if self.green.tufts.is_empty() { return; }
         let i = self.floor.idx(tx as f32 + 0.5, ty as f32 + 0.5);
         let t = &mut self.green.tufts[i];
@@ -150,9 +155,10 @@ impl World {
     /// Somebody bites it off. Says how much there was.
     pub fn green_graze(&mut self, x: f32, y: f32, by: f32) -> f32 {
         if self.green.tufts.is_empty() { return 0.; }
-        let i = self.floor.idx(x, y);
+        let (i, snow) = (self.floor.idx(x, y), self.snow_at(x, y));
         let t = &mut self.green.tufts[i];
-        let had = t.high.min(by);
+        // Under snow there is little to be had.
+        let had = t.high.min(by * (1. - 0.8 * snow));
         t.high -= had;
         if had > 0. { self.green.rev += 1; }
         had
@@ -195,16 +201,20 @@ impl World {
         if i != self.green.under { self.green.under = i; let (x, y) = (self.player.x, self.player.y); self.green_trod(x, y, 1.); }
         // A few tiles a step come on by as much as they have in the time since they were last looked at.
         let n = self.green.tufts.len();
+        if self.green.next + GROWN_AT_ONCE >= n { self.green.fresh = crate::season::sward_at(self.sky.days(), 0.); }
         let secs = n as f32 / GROWN_AT_ONCE as f32 * DT;
         let much = secs * (1. + self.sky.soaked) * if self.sky.warm > 4. { 1. } else { 0.1 };
         for _ in 0..GROWN_AT_ONCE {
             self.green.next = (self.green.next + 1) % n;
+            // Straw does not grow, and what is left of it in winter lies low.
+            let (x, y) = ((self.green.next as i32 % self.floor.w) as f32 + 0.5, (self.green.next as i32 / self.floor.w) as f32 + 0.5);
+            let fresh = self.green_fresh(x, y);
             let t = &mut self.green.tufts[self.green.next];
             if t.sort == Sort::Bare { continue; }
             let was = (t.high * 16.) as i32;
             t.worn = (t.worn - secs / WORN_LASTS).max(0.);
             t.burnt = (t.burnt - much / BURNT_LASTS).max(0.);
-            t.high = (t.high + much / GROWS * (1. - 0.6 * t.burnt)).min(t.full * (1. - t.worn)).max(0.);
+            t.high = (t.high + much / GROWS * (1. - 0.6 * t.burnt) * fresh).min(t.full * (1. - t.worn) * (0.55 + 0.45 * fresh)).max(0.);
             if (t.high * 16.) as i32 != was { self.green.rev += 1; }
         }
         self.trees_burn();
@@ -224,7 +234,7 @@ impl World {
             let mut g = Grain::dust(x, y, 2., ((tx - x) * 0.8, (ty - y) * 0.8, 0.8), Stuff::Leaf, [240, 120, 40]);
             g.heat = 1.;
             self.free(g);
-            if r(3) < SPARKS * self.dry() && clear(&self.floor, x, y, tx, ty, false) { let by = self.lit_by(f.x, f.y); self.ignite_by(tx, ty, 0., by); }
+            if r(3) < SPARKS * self.dry(x, y) && clear(&self.floor, x, y, tx, ty, false) { let by = self.lit_by(f.x, f.y); self.ignite_by(tx, ty, 0., by); }
         }
     }
 

@@ -48,13 +48,14 @@ impl Grass {
         let r = FAR as i32 + 1;
         for ty in (eye[1] as i32 - r).max(0)..(eye[1] as i32 + r).min(f.h) { for tx in (eye[0] as i32 - r).max(0)..(eye[0] as i32 + r).min(f.w) {
             let t = w.green.tufts[(ty * f.w + tx) as usize];
+            let blooms = w.green_fresh(tx as f32 + 0.5, ty as f32 + 0.5) > 0.5;
             if t.sort == Sort::Bare || t.high < 0.03 && t.burnt <= 0. { continue; }
             // As near as the eye may come before the next time.
             let away = ((tx as f32 + 0.5 - eye[0]).hypot(ty as f32 + 0.5 - eye[1]) - 0.7 - MOVED).max(0.);
             let rich = f.rich(tx, ty);
             let most = match t.sort { Sort::Fern => 16, Sort::Reed => 24, _ => MANY };
             let n = (most as f32 * thick(away)).ceil() as usize;
-            let drift = f.drift(tx, ty).filter(|_| t.sort == Sort::Flowers && t.high > 0.15);
+            let drift = f.drift(tx, ty).filter(|_| blooms && t.sort == Sort::Flowers && t.high > 0.15);
             for k in 0..n {
                 let h = hash(tx, ty, k as u32);
                 let part = |s: u32| (h >> s & 255) as f32 / 255.;
@@ -72,7 +73,7 @@ impl Grass {
                 self.blades.push(Blade { at: [x, y, g, high], look: [(h >> 21) as u8, dry, (t.damp * 255.) as u8, sort], how });
                 if black { continue; }
                 // Flowers of a kind stand together.
-                if t.sort == Sort::Flowers && drift.is_none() && k % 4 == 1 { let c = PETALS[(hash(tx.div_euclid(3), ty.div_euclid(3), 77) as usize + (h >> 28) as usize / 13) % PETALS.len()]; self.blades.push(Blade { at: [x, y, g, high * 1.04], look: [c[0], c[1], c[2], 3], how: [how[0], how[1], rank, 74] }); }
+                if t.sort == Sort::Flowers && drift.is_none() && k % 4 == 1 && blooms { let c = PETALS[(hash(tx.div_euclid(3), ty.div_euclid(3), 77) as usize + (h >> 28) as usize / 13) % PETALS.len()]; self.blades.push(Blade { at: [x, y, g, high * 1.04], look: [c[0], c[1], c[2], 3], how: [how[0], how[1], rank, 74] }); }
                 if t.sort == Sort::Reed && k % 3 == 1 { self.blades.push(Blade { at: [x, y, g, high * 0.97], look: [104, 70, 40, 4], how: [how[0], how[1], rank, 60] }); }
             }
             // A drift is flowers first and grass after, and its colour carries as far as grass is drawn at all.
@@ -99,11 +100,12 @@ impl Grass {
 
 /// Wind, what falls and what is wet, as `common.wgsl` has them.
 pub fn weather(w: Option<&World>, lens: Lens, calm: bool, flashes: bool) -> [[f32; 4]; 4] {
-    let Some(s) = w.map(|w| &w.sky).filter(|s| s.on && lens == Lens::Off) else { return [[0.; 4]; 4] };
+    let Some(s) = w.map(|w| &w.sky).filter(|s| s.on && lens == Lens::Off) else { return [[0.; 4], [0.; 4], [0.; 4], [0., 0., 0., 1.]] };
     let wind = if calm { s.wind.min(0.8) } else { s.wind };
     let me = w.map_or((0., 0.), |w| (w.player.x, w.player.y));
     let far = |h: &(f32, f32, f32)| (h.0 - me.0).hypot(h.1 - me.1) - h.2;
-    let warm = s.hearths.iter().min_by(|a, b| far(a).total_cmp(&far(b))).map_or([0.; 4], |h| [h.0, h.1, h.2, 1.]);
+    let warm = s.hearths.iter().min_by(|a, b| far(a).total_cmp(&far(b))).map_or([0.; 4], |h| [h.0, h.1, h.2, 0.]);
+    let warm = [warm[0], warm[1], warm[2], w.map_or(1., |w| w.green.fresh)];
     [[s.blows.0 * wind, s.blows.1 * wind, wind, if calm { 0. } else { s.drift }], [s.rain, s.snow, s.mist, s.lying], [s.soaked, if flashes { s.flash } else { 0. }, s.rime(), s.light()], warm]
 }
 

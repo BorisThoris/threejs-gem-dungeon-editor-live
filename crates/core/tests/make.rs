@@ -65,6 +65,8 @@ fn a_new_stuff_does_what_the_one_it_is_like_does() {
     let (says, has) = counted(bank, "pub const MEETINGS: [(Stuff, Stuff, Meet); ", "Meet::");
     assert_eq!(says, has);
     // Told of by name wherever the bank has a list without a rest to it, and called something else in the air.
+    // Whatever answers for every stuff there is answers for this one, in whatever file it stands.
+    assert!(s.now["crates/matter/src/breaks.rs"].contains("Stuff::Water | Stuff::SeaBrine | Stuff::Blood"));
     for f in ["fn grip(", "fn runs(", "fn carries("] { let b = &bank[bank.find(f).unwrap()..]; assert!(b[..b.find("\n}").unwrap().min(b.find("\n/// ").unwrap_or(usize::MAX))].contains("Stuff::SeaBrine"), "{f}"); }
     assert!(s.now["crates/core/tests/codex.rs"].contains("Lode Void SeaBrine) {"));
     assert!(bank.contains("name: \"sea brine fumes\"") && bank.matches("name: \"steam\"").count() == 1);
