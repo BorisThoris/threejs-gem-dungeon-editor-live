@@ -199,17 +199,17 @@ impl World {
         let mut all: Vec<(f32, f32)> = tiles.chain(pools).filter(|p| far(p) < WATER_SEEN).collect();
         all.sort_by(|a, b| far(a).total_cmp(&far(b)));
         // The first it can run straight at.
-        all.into_iter().step_by(3).take(24).find(|p| crate::mobs::open_line(&self.floor, (m.x, m.y), *p, 0.3, &self.sim.walk))
+        all.into_iter().step_by(3).take(24).find(|p| crate::mobs::open_line(&self.floor, (m.x, m.y, m.z), *p, 0.3, &self.sim.walk))
     }
 
     // ------------------------------------------------------------ errands of its own
     /// Towards a place that is not the player: straight if it can, or round by the doors. Says whether there is a way.
     pub(crate) fn errand(&mut self, m: &mut Mob, to: (f32, f32), speed: f32) -> bool {
-        if crate::mobs::open_line(&self.floor, (m.x, m.y), to, 0.3, &self.sim.walk) { self.go(m, to, speed, 0.3); return true; }
+        if crate::mobs::open_line(&self.floor, (m.x, m.y, m.z), to, 0.3, &self.sim.walk) { self.go(m, to, speed, 0.3); return true; }
         let key = (self.floor.idx(to.0, to.1), self.sim.rev);
         let s = &mut self.sim;
         if s.errand_key != key { s.errand_key = key; s.to_errand.flood(to.0, to.1, &s.walk, FAR - 1); }
-        match self.sim.to_errand.step(m.x, m.y, false) { Some(p) => { self.go(m, p, speed, 0.3); true } None => false }
+        match self.sim.to_errand.step_from(self.mob_place(m), false).map(|s| s.0) { Some(p) => { self.go(m, p, speed, 0.3); true } None => false }
     }
 
     /// A noise reaches it. One that cannot see has nothing else to go by.
@@ -281,7 +281,12 @@ impl World {
         let (d, dir) = self.to_player(m);
         let clear = |w: &World, m: &Mob| clear(&w.floor, m.x, m.y, w.player.x, w.player.y, false);
         if r.dash == 0. {
-            if d < r.near + 0.2 && crate::sim::angle_gap(dir, m.face) < 1. && clear(self, m) { self.struck(who, m.x, m.y, m.strikes()); }
+            if d < r.near + 0.2 && crate::sim::angle_gap(dir, m.face) < 1. && clear(self, m) {
+                self.sim.rung = 0.;
+                self.struck(who, m.x, m.y, m.strikes());
+                self.weapon_gives(m);
+                self.charge_climbs_to(m);
+            }
         } else if m.t < DASH_S {
             let step = r.dash * DT / DASH_S;
             self.mob_slides(m, m.face.cos() * step, m.face.sin() * step, 0.3, false);

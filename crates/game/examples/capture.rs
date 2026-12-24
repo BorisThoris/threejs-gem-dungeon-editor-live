@@ -182,8 +182,9 @@ fn caged(seed: u32, of: gem_matter::Stuff) -> World {
 
 /// Does what a line of words says in the lab, and takes pictures of it.
 ///
-///     at X Y | to X Y (look there) | pitch P | wait S | hit | strike (and no longer than the blow itself) | draw (the pistol) | shoot | shove | use | hold (the guards stand still from here on) | free
+///     at X Y | to X Y (look there) | pitch P | wait S | hit | strike (and no longer than the blow itself) | draw (the pistol) | shoot | shove | use | hold [awake] (the guards stand still from here on; awake, with what they hold up) | free
 ///     gear DULL [plates] [crack] (0 to 1 of every edge gone, a suit on, the glass gone) | wield Sword|Spear|Axe|..
+///     shield [guards] (up, in the player's left hand and the lantern down; or in every guard's) | snap (the blade in hand is notched from end to end, and goes at the next knock on iron)
 ///     wound Bleed|Chill|Burn|Arm|Leg HOW (0 to 1)
 ///     edge Bone|Stone|Gem|Oil|Bile|.. (bound to the blade in hand, or what it is wet with) | store Bone N (to bind) | power Set|Draw|Mend (worked; wait a moment after)
 ///     quality N (0: it chooses for itself; 1 the finest .. 3 the coarsest step)
@@ -202,6 +203,7 @@ fn caged(seed: u32, of: gem_matter::Stuff) -> World {
 ///     move X Y to X Y P S (walks and turns there in S seconds, P the pitch) | panel [off] | lens Stuff|Zone|Heat|Bonds|Worn|Hangs|Carries|Wet|Owner|Load|Off | shot NAME
 ///     cost N (what a picture from here costs the card, over N readings)
 ///     page Paint|SetDown|Harm|Why|Bank|Scene|Cost [ROW TO] (the workbench, and one row of it turned to this; an underscore is a space) | do (what the page does, where you look) | back | stop | go (the lab's clock) | bring (the scene last kept, out of its line of text)
+///     slow (the clock runs 4 times slower, then 16, then as in life)
 ///     first SEED (the first floor of a first descent, before the plates that lie there)
 ///     device Keyboard|Pad|Touch (what the prompts speak of, and what is drawn for fingers) | use | press up|down|left|right|accept|back|bag (in a menu)
 ///     ground Moss N (from here on in the Nth plain room of that biome, off real floors) | chunk SEED DEPTH ROOM, or X0 Y0 X1 Y1 (that much of a real floor and nothing else; tiles, the last one in)
@@ -214,6 +216,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
     use gem_core::Mode;
     std::fs::create_dir_all(dir).unwrap();
     let mut held = false;
+    let mut awake = false;
     let mut kept = String::new();
     let (mut reel, mut rolling): (Option<Reel>, bool) = (None, false);
     for line in text.lines().filter(|l| !l.starts_with('#')).flat_map(|l| l.split(';')) {
@@ -234,7 +237,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "use" => (secs, input.use_) = (0.017, true),
             "draw" => { world.equip(gem_core::Weapon::Pistol); secs = 0.8; }
             "shoot" => (secs, input.attack) = (1.3, true),
-            "hold" => held = true,
+            "hold" => (held, awake) = (true, w.get(1) == Some(&"awake")),
             "free" => held = false,
             "guard" => { world.lab_guard(n(1), n(2), w.get(3) == Some(&"clad")); }
             "beast" => {
@@ -270,6 +273,9 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "gear" => world.lab_gear(n(1), w.contains(&"plates"), w.contains(&"crack")),
             "wound" => { let a = gem_core::wounds::Ail::ALL.into_iter().find(|a| format!("{a:?}") == w[1]).unwrap_or_else(|| panic!("no wound called {}", w[1])); world.lab_wound(a, n(2)); secs = 0.02; }
             "wield" => { let a = *gem_core::Weapon::ALL.iter().find(|a| format!("{a:?}") == w[1]).expect("a weapon"); world.equip(a); secs = 0.8; }
+            // In the player's hand, or `shield guards`: in everybody's.
+            "shield" => if w.get(1) == Some(&"guards") { let of: Vec<u32> = world.mobs.iter().map(|m| m.id).collect(); for id in of { world.lab_shield(Some(id)); } } else { world.lab_shield(None) },
+            "snap" => world.lab_worn_out(),
             "strip" => { let of: Vec<_> = gem_matter::Zone::ALL.into_iter().filter(|z| w[1].split(',').any(|n| n == format!("{z:?}"))).collect(); for m in &mut world.mobs { m.strip(&of); } }
             "pour" => world.lab_pour(stuff(1), n(2), n(3)),
             "gas" => world.lab_gas(stuff(1), n(2), n(3), n(4), if w.len() > 5 { n(5) } else { 1. }),
@@ -291,6 +297,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             }
             "cap" => { world.lab_cap(n(1), n(2)); }
             "open" => { let (x, y) = (world.player.x, world.player.y); let i = world.floor.things.iter().filter(|t| t.kind == gem_core::map::ThingKind::Sluice).min_by(|a, b| (a.x - x).hypot(a.y - y).total_cmp(&(b.x - x).hypot(b.y - y))).expect("a gate").id; world.lab_open(i); }
+            "undeck" => world.lab_undeck(n(1), n(2)),
             "hollow" => world.lab_hollow(n(1), n(2), n(3) as i32),
             "lamp" if w.len() > 2 => { world.lab_lamp((n(1), n(2)), (n(3), n(4))); }
             "post" => { world.lab_rest(gem_core::map::ThingKind::Post, n(1), n(2)); }
@@ -378,6 +385,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "do" => { s.game.tool(gem_ui::Tool::Do); secs = 0.02; }
             "bring" => { assert!(s.game.lab_scene(&kept), "nothing was kept"); secs = 0.02; }
             "back" => { s.game.tool(gem_ui::Tool::Back); secs = 0.02; }
+            "slow" => { s.game.tool(gem_ui::Tool::Slow); secs = 0.02; }
             "stop" | "go" => { if s.game.held() != (w[0] == "stop") { s.game.tool(gem_ui::Tool::Hold); } secs = 0.02; }
             "ether" => { world.player.ether = 90.; world.player.charges = 0; }
             // The card's clock is read only now and then, so it goes on until it has been read that often.
@@ -401,7 +409,8 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             let world = s.game.world.as_mut().unwrap();
             world.player.lives = 9;
             if mode.as_ref().is_some_and(|q| world.mobs.iter().any(|m| format!("{:?}", m.mode) == *q)) { break; }
-            if held { for m in world.mobs.iter_mut().filter(|m| !matches!(m.mode, Mode::Dead | Mode::Stagger)) { m.set(Mode::Stagger); m.timer = 0.4; } }
+            if held && awake { let (x, y) = (world.player.x, world.player.y); for m in world.mobs.iter_mut().filter(|m| m.mode != Mode::Dead) { m.set(Mode::Idle); m.face = (y - m.y).atan2(x - m.x); } }
+            else if held { for m in world.mobs.iter_mut().filter(|m| !matches!(m.mode, Mode::Dead | Mode::Stagger)) { m.set(Mode::Stagger); m.timer = 0.4; } }
             if let Some((from, to, view, turn, tilt)) = going {
                 let u = (k + 1) as f32 / (secs * 60.).floor();
                 let u = u * u * (3. - 2. * u);

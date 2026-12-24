@@ -50,6 +50,8 @@ pub fn manner(ev: Ev) -> Manner {
         Burst => (5, 7., 0.),
         Wound | Eased => (6, 0., 0.1),
         Blocked | Splits | Snaps => (7, 6., 0.2),
+        Crunch => (7, 6., 0.1),
+        Skids => (6, 6., 0.),
         Sicken | Soothe | Cough | Wake | Devour => (5, 6., 0.),
         Flash => (7, 14., 0.4),
         Bubble => (3, 13., 0.),
@@ -69,6 +71,7 @@ pub fn manner(ev: Ev) -> Manner {
         // The longest way round is over a hundred steps, and at five times this nothing is left.
         Knock => (7, 34., 0.),
         Thunder => (6, 30., 0.2),
+        HavenHolds | HavenWavers | HavenGoes => (6, 0., 0.),
         ReaperComes | ReaperStrikes => (8, 9., 0.4),
         SentryAlarm | HarrierCome | HarrierDive | SentrySees | BoneRise => (7, 7., 0.25),
         GrateDrop | GrateBreak | BarHit | Smash | BatsBurst | Rattle | Echo | WallOpen | WallFall | PillarGives | RoofFall | DoorFall | FlagFall | ArenaStart => (6, 7., 0.2),
@@ -392,6 +395,10 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
             // The blocks of it are heard as each comes down.
             crate::shower::apart(k, Touch { size: 1., ..Touch::of(m.n) }, m.run);
         }
+        // The latch, and a breath let go; the air on its way out again; and the dark back in its place.
+        HavenHolds => { k.hit(Stone, 160., 0.2, 0.2, 0.2, 0.); for (i, n) in [50., 57., 62.].into_iter().enumerate() { k.t(Tone { src: Tri, f: midi(n), a: 0.3, h: 0.3, d: 1.8, amp: 0.1, at: 0.1 + i as f32 * 0.12, ..T }); } }
+        HavenWavers => { k.t(Tone { src: Noise, pass: Some(Band), c: 420., cto: 760., ct: 0.9, q: 7., a: 0.5, h: 0.3, d: 1.1, amp: 0.5, loose: 0.1, ..T }); k.hit(Crystal, midi(63.), 0.3, 1.2, 0.12, 0.1); }
+        HavenGoes => k.t(Tone { src: Tri, f: midi(50.), to: midi(45.), slide: 0.8, a: 0.05, h: 0.2, d: 1.2, amp: 0.2, ..T }),
         Draft => k.t(Tone { src: Noise, pass: Some(Band), c: 520., cto: 830., ct: 0.7, q: 9., a: 0.45, h: 0.2, d: 0.9, amp: 0.55, loose: 0.1, ..T }),
         SnareSet => { for i in 0..3 { k.hit(Iron, 1700. + 180. * i as f32, 0.4, 0.05, 0.16, i as f32 * 0.07); } k.t(Tone { src: Pluck(0.8), f: 247., to: 330., slide: 0.2, d: 0.5, amp: 0.3, at: 0.24, ..T }); }
         SnareSprung => {
@@ -859,6 +866,10 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
         Splits => { for i in 0..4 { let f = 210. + 130. * k.roll(); k.hit(Wood, f, 0.7, 0.14, 0.42, 0.03 * i as f32); } k.grit(50., 1500., 0.05, 0.25, 0.4, 0.); }
         // The ring of it stops short, and the rest rings on the floor.
         Snaps => { k.hit(Iron, 1900., 0.9, 0.09, 0.6, 0.); k.hit(Iron, 1240., 0.8, 0.7, 0.3, 0.18); iron_rain(k, 4, 0.06, 0.2, 0.18); }
+        // Bone, with iron and cloth between it and you: dull, close together, and lower the more of it there was.
+        Crunch => { let x = m.n.clamp(0., 1.); k.thump(150. - 50. * x, 52., 0.14, 0.5 + 0.4 * x); for i in 0..3 { let f = 520. - 140. * x + 160. * k.roll(); k.hit(Bone, f, 0.8, 0.07, 0.5, 0.014 + 0.021 * i as f32); } k.grit(70., 1100., 0.03, 0.12, 0.35, 0.02); }
+        // A point drawn across a plate, and off the end of it.
+        Skids => { k.hiss(Band, 2600., 5200., 3.2, 0.012, 0.16, 0.5); k.grit(190., 4600., 0.02, 0.15, 0.35, 0.); k.hit(Iron, 3150., 0.6, 0.42, 0.2, 0.12); }
         // Overhead it cracks and then rolls; a long way off it only rolls, and later.
         Thunder => {
             let (near, at) = if m.n > 0.5 { (1., 0.) } else { (0.45, 1.6) };

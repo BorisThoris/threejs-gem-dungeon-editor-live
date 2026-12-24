@@ -69,6 +69,7 @@ impl World {
 
     /// What was growing before anybody came. The floor says where: by water, over cracks where it is damp, round mushrooms.
     pub(crate) fn growth_lay(&mut self) {
+        self.moss_lay();
         let damp = |w: &World, r: i32| r >= 0 && matches!(w.floor.rooms[r as usize].biome, Biome::Moss | Biome::Cistern);
         for m in self.floor.made.clone() { for l in &m.lies { self.growth_sow(l.stuff, l.x, l.y, l.much); } }
         for d in self.floor.doors.clone() {
