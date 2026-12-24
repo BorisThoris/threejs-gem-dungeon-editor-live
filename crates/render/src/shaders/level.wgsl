@@ -186,28 +186,20 @@ fn raw(m: Mid) -> bool { return m.meta_.w == 126u; }
     // Where a wall has settled in stretches, and a roof lies in pieces, it is cracked through.
     if ((wall && m.meta_.w >= 14u && m.meta_.w < 100u) || (kind == 1u && m.base > 0.5)) {
         let p = floor(select(m.at.xy, vec2f(dot(m.at, side), m.at.z), wall) * GRAINS);
-        let c = select(u32(m.base + 0.5), select(0u, m.meta_.w / 14u, m.meta_.w < 56u), wall);
+        let c = select(u32(m.base + 0.5), m.meta_.w / 14u, wall);
         let on = select(vec4u(1u, 4u, 2u, 8u), vec4u(1u, 2u, 0u, 0u), wall);
         let near = select(vec4f(9.0), e, (vec4u(c) & on) != vec4u(0u)) - 0.13 * noise(p * 0.11 + 5.0) + 0.04;
         let d = min(min(near.x, near.y), min(near.z, near.w));
         if (d < 0.012 + 0.03 * noise(p * 0.3)) { color *= 0.14; gloss = 0.0; glow = 0.0; } else if (d < 0.1) { color *= 0.8; }
-    }
-    // Where whoever built it gave up, stones are wanting before its end already, and the more the higher up.
-    if (wall && m.meta_.w >= 56u && m.meta_.w < 100u) {
-        let c = m.meta_.w / 14u - 3u;
-        let row = floor(m.at.z / 0.3125); let part = fract(m.at.z / 0.3125);
-        let d = min(select(9.0, e.x, (c & 1u) != 0u), select(9.0, e.y, (c & 2u) != 0u));
-        let lack = floor(hash(vec2f(row, floor(m.at.x + m.at.y))) * (3.0 + 3.0 * clamp(m.at.z - m.base, 0.0, 3.0))) * 0.07;
-        if (d < lack) { here.meta_.w = 126u; color *= select(0.62, 0.3, part > 0.8 || d > lack - 0.05); }
     }
     let ao = dark(by, wall, e);
     if (wall) {
         // Damp climbs from the floor.
         if (g.sun.w < 0.5 || (by & 8u) != 0u) { color *= mix(0.72, 1.0, smoothstep(0.0, 0.7, e.w)); }
         // Behind earth there is only more of it.
-        if (!earth && !raw(here)) { let k = broken(m.at, out_, layer, gx, gy, color, n); color = k.color; n = k.n; glow *= k.whole; gloss *= k.whole; }
+        if (!earth && !raw(m)) { let k = broken(m.at, out_, layer, gx, gy, color, n); color = k.color; n = k.n; glow *= k.whole; gloss *= k.whole; }
     }
-    if (raw(here)) {
+    if (raw(m)) {
         // No face was ever dressed there. Pale and rough, and darker towards the edges of each stone.
         let q = floor(select(m.at.xy, vec2f(dot(m.at, side), m.at.z), wall) * GRAINS);
         let rough = noise(q * 0.37) * 0.6 + hash(q) * 0.4;
