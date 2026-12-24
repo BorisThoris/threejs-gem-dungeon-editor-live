@@ -47,7 +47,7 @@ fn past_stone(at: vec3f, to: vec3f) -> f32 {
     if (here.r < 0.5 && !skyward(here)) {
         roof = high(t, 0).y;
         // The end of a wall runs up into the roof, where it is dark. Over that is the open.
-        if (p.z >= roof) { if (p.z <= high(t, 1).x) { return 0.0; } roof = 1000.0; }
+        if (p.z >= roof) { if (p.z < roof + 0.1) { return 0.0; } roof = 1000.0; }
     }
     let inv = 1.0 / max(abs(to.xy), vec2f(1e-4));
     let st = select(vec2i(-1), vec2i(1), to.xy > vec2f(0.0));
@@ -99,7 +99,7 @@ fn sunlit(at: vec3f, to: vec3f) -> f32 {
 fn opened(at: vec3f) -> f32 {
     let p = outside(at);
     let t = vec2i(floor(p.xy)); let o = tile_at(t);
-    let roofed = o.r < 0.5 && !skyward(o) && p.z <= high(t, 1).x;
+    let roofed = o.r < 0.5 && !skyward(o) && p.z <= high(t, 0).y + 0.1;
     var much = 0.0;
     for (var k = 0; k < 9; k++) {
         // Under a roof each looks further out than the last, so that they do not all lose the sky at one line.

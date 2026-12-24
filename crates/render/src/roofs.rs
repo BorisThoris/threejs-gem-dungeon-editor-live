@@ -2,10 +2,10 @@
 //! tile, half a byte to a cell for how deep it is. `roof_snow` in common.wgsl reads it.
 
 use crate::level::MAP;
-use gem_core::{World, roofs::Roof, tuning::snow::FULL};
+use gem_core::{World, map::Which, roofs::Roof, tuning::snow::FULL};
 
 #[derive(Default)]
-pub struct Roofs { card: Vec<[u8; 4]>, rev: Option<u32>, wait: f32 }
+pub struct Roofs { card: Vec<[u8; 4]>, rev: Option<(Which, u32)>, wait: f32 }
 
 /// The two texels of a tile.
 fn texel(r: &Roof) -> [[u8; 4]; 2] {
@@ -17,7 +17,7 @@ impl Roofs {
     /// What has to be sent, if anything has. It goes slowly, so once in a while will do.
     pub fn follow(&mut self, world: Option<&World>, dt: f32) -> Option<&[[u8; 4]]> {
         self.wait -= dt;
-        let rev = world.filter(|w| !w.snow.roofs.all.is_empty()).map(|w| w.snow.roofs.rev);
+        let rev = world.filter(|w| !w.snow.roofs.all.is_empty()).map(|w| (w.floor.which(), w.snow.roofs.rev));
         if rev == self.rev || self.wait > 0. && rev.is_some() && self.rev.is_some() { return None; }
         (self.rev, self.wait) = (rev, 0.5);
         self.card.clear();

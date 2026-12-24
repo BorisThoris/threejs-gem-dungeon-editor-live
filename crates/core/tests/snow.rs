@@ -303,16 +303,32 @@ fn a_deep_winter_brings_a_rotten_shed_down() {
 }
 #[test]
 fn off_a_steep_roof_it_goes_at_once_and_all_of_it_is_there() {
-    let (mut w, i) = shed(0.6);
-    let s = glade::SHED;
-    let (ground, roofs) = (w.snow.all, on_roofs(&w));
-    run(&mut w, 5.);
-    assert_eq!((w.snow.all, on_roofs(&w)), (ground, roofs), "off a level one it does not");
-    w.lab_leans(s.0, s.1, 0.8);
-    run(&mut w, 40.);
-    println!("{roofs} on the roof, then {}; {ground} on the ground, then {}", on_roofs(&w), w.snow.all);
-    assert!(w.roof_snow(i) < 0.1);
-    assert_eq!(all(&w) + on_roofs(&w), ground + roofs);
+    for lying in [0.6, 1.] {
+        let (mut w, i) = shed(lying);
+        let s = glade::SHED;
+        let (ground, roofs) = (w.snow.all, on_roofs(&w));
+        run(&mut w, 5.);
+        assert_eq!((w.snow.all, on_roofs(&w)), (ground, roofs), "off a level one it does not");
+        w.lab_leans(s.0, s.1, 0.8);
+        run(&mut w, 60.);
+        println!("{roofs} on the roof, then {}; {ground} on the ground, then {}", on_roofs(&w), w.snow.all);
+        assert!(lying > 0.9 || w.roof_snow(i) < 0.1);
+        assert_eq!(all(&w) + on_roofs(&w), ground + roofs);
+    }
+}
+/// As deep as it goes and trodden to ice, which no weather does.
+#[test]
+fn every_roof_of_the_land_bears_the_most_there_can_be() {
+    let mut w = World::lab_land(7);
+    w.sky.fix(Some(COLD));
+    w.lab_snow(0., 1., 1.);
+    for r in &mut w.snow.roofs.all { for f in &mut r.on { (f.deep, f.packed) = (255, 255); } }
+    run(&mut w, 30.);
+    let most = w.snow.roofs.all.iter().map(|r| { let (x, y) = ((r.tile as i32 % w.floor.w) as f32 + 0.5, (r.tile as i32 / w.floor.w) as f32 + 0.5); w.roof_shares(x, y).iter().fold(0f32, |a, b| a.max(b.1)) }).fold(0f32, f32::max);
+    println!("the most that is asked of a bay: {most}");
+    assert!(most < 1. && w.building.fallen.is_empty());
+    let built = w.snow.roofs.all.iter().filter(|r| w.floor.soil[r.tile as usize] == gem_core::land::Soil::Built);
+    println!("{} built, {} of them steep", built.clone().count(), built.filter(|r| w.floor.pitch(r.tile as usize).0 >= gem_core::tuning::snow::STEEP).count());
 }
 #[test]
 fn a_winter_on_the_roofs_of_the_land_brings_nothing_down() {

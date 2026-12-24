@@ -32,6 +32,8 @@ pub struct Bay {
 }
 crate::pack::pack!(Bay { tile, near, joins, bends, bears, shaken, over, gone, heft });
 impl Bay {
+    /// What lies on it.
+    pub(crate) fn laden(&self) -> i32 { self.heft - BAY }
     pub(crate) fn rots(&mut self, share: f32) { self.bears = (self.bears as f32 * share).max(1.) as i32; }
     /// Something heavy came down on it.
     pub(crate) fn struck(&mut self, by: f32) { self.shaken = (self.shaken + by / grains(self.bears)).min(SHAKEN_MOST); }

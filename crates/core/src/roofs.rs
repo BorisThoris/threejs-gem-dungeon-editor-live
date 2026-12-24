@@ -12,14 +12,19 @@ use crate::tuning::{frame::BAY_WEIGHS, snow::*, wet::CELLS};
 use gem_matter::{GRAIN, Stuff};
 
 const N: usize = (CELLS * CELLS) as usize;
-/// One tile of roof with snow on it, or the wet of it: cells row by row, and what weight the frame was last told of, in `sum`'s units.
+/// One tile of roof with snow on it, or the wet of it: cells row by row.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub struct Roof { pub tile: u32, pub on: [Flakes; N], told: i32 }
-crate::pack::pack!(Roof { tile, on, told });
+pub struct Roof { pub tile: u32, pub on: [Flakes; N] }
+crate::pack::pack!(Roof { tile, on });
 impl Roof {
     fn bare(&self) -> bool { self.on.iter().all(|f| f.deep == 0 && f.wet == 0) }
     /// How much lies there, in depths of all cells together.
     pub fn deep(&self) -> u32 { self.on.iter().map(|f| f.deep as u32).sum() }
+    /// So much more on it, as evenly as there is room for. Says what there was none for.
+    fn fill(&mut self, mut much: u32) -> u32 {
+        for (k, c) in self.on.iter_mut().enumerate() { let more = (much / (N - k) as u32).min(255 - c.deep as u32); (c.deep, much) = (c.deep + more as u8, much - more); }
+        much
+    }
     /// Loose snow is ice with much air in it.
     fn weighs(&self) -> i32 { units(self.on.iter().map(|f| f.deep as f32 / FULL * HIGH * (LOOSE + (1. - LOOSE) * 0.5 * f.packed as f32 / 255.)).sum::<f32>() / N as f32 * Stuff::Ice.weighs() / GRAIN.powi(3)) }
 }
@@ -73,7 +78,7 @@ impl World {
         for tile in self.snow.roofs.tiles.clone() {
             if self.sky.warm + self.through(tile as usize) > THAWS_ROOF { continue; }
             let on = std::array::from_fn(|k| { let c = tile as usize * N + k; Flakes { deep: whole(self.sky.lying * FULL * (0.75 + 0.5 * whim(c, 0)), 0.5), wet: 0, packed: 0 } });
-            self.snow.roofs.put(Roof { tile, on, told: 0 });
+            self.snow.roofs.put(Roof { tile, on });
             self.roof_bears(tile as usize);
         }
     }
@@ -82,16 +87,14 @@ impl World {
         let (x, y) = self.floor.mid(tile);
         (self.about(x, y) - self.sky_air(x, y)) * THROUGH
     }
-    /// The frame is told when what lies there has come to weigh something else.
+    /// The frame is told when what lies there has come to weigh something else than it bears.
     fn roof_bears(&mut self, tile: usize) {
-        let Ok(k) = self.snow.roofs.all.binary_search_by_key(&(tile as u32), |r| r.tile) else { return };
-        let on = self.snow.roofs.all[k].weighs();
-        if (on - self.snow.roofs.all[k].told).abs() < (BAY_WEIGHS * FEELS) as i32 * UNIT { return; }
-        self.snow.roofs.all[k].told = on;
-        self.roof_laden(tile, on);
+        let room = self.floor.room_at[tile];
+        let on = self.snow.roofs.at(tile).map_or(0, Roof::weighs);
+        let bears = self.building.frames.iter().find(|f| f.room == room).and_then(|f| f.bays.iter().find(|b| b.tile == tile)).map_or(0, |b| b.laden());
+        if on != bears && (on == 0 || (on - bears).abs() >= (BAY_WEIGHS * FEELS) as i32 * UNIT) { self.roof_laden(tile, on); }
     }
     fn roof_is(&mut self, r: Roof) {
-        if r.bare() && r.told != 0 { self.roof_laden(r.tile as usize, 0); }
         self.snow.roofs.put(r);
         self.roof_bears(r.tile as usize);
     }
@@ -108,7 +111,7 @@ impl World {
             let much = if shed { self.clouds.falls_at(x, y) } else { 0. };
             let (falls, rains) = if snows { (much, 0.) } else { (0., much) };
             let warm = self.sky.warm + self.through(tile as usize);
-            let mut r = was.unwrap_or(Roof { tile, on: [Flakes::default(); N], told: 0 });
+            let mut r = was.unwrap_or(Roof { tile, on: [Flakes::default(); N] });
             for (c, f) in r.on.iter_mut().enumerate() { let c = tile as usize * N + c; *f = after(*f, warm, falls, rains, 0.75 + 0.5 * whim(c, 0), secs, whim(c, round)); }
             self.roof_is(r);
             self.roof_slides(tile as usize);
@@ -130,19 +133,21 @@ impl World {
             self.roof_is(Roof { on: r.on.map(|f| Flakes { deep: 0, ..f }), ..r });
             at = (at as i32 + dy * self.floor.w + dx) as usize;
         }
-        self.roof_drops(at, much, from, (dx, dy));
+        let over = self.roof_drops(at, much, from, (dx, dy));
+        // What finds no room down there stays up.
+        if over > 0 { let mut r = self.snow.roofs.at(tile).copied().unwrap_or(r); r.fill(over); self.roof_is(r); }
         let (x, y) = self.floor.mid(at);
         self.noise(x, y, crate::tuning::noise::HIT, false);
     }
     /// So much comes down on a tile from that high: on the roof there, on top of the wall, or on the ground. What has no room there
     /// goes on the way it went.
-    fn roof_drops(&mut self, mut tile: usize, mut much: u32, from: f32, way: (i32, i32)) {
+    fn roof_drops(&mut self, mut tile: usize, mut much: u32, from: f32, way: (i32, i32)) -> u32 {
         for _ in 0..REACHES {
             let f = &self.floor;
-            if much == 0 || tile >= f.tiles.len() { return; }
+            if much == 0 || tile >= f.tiles.len() { break; }
             if f.tiles[tile].open() && f.ceil[tile] < crate::land::SKY {
-                let mut r = self.snow.roofs.at(tile).copied().unwrap_or(Roof { tile: tile as u32, on: [Flakes::default(); N], told: 0 });
-                for (k, c) in r.on.iter_mut().enumerate() { let more = (much / (N - k) as u32).min(255 - c.deep as u32); (c.deep, much) = (c.deep + more as u8, much - more); }
+                let mut r = self.snow.roofs.at(tile).copied().unwrap_or(Roof { tile: tile as u32, on: [Flakes::default(); N] });
+                much = r.fill(much);
                 self.roof_is(r);
             } else {
                 let (tx, ty) = ((tile as i32 % f.w) as f32, (tile as i32 / f.w) as f32);
@@ -159,9 +164,10 @@ impl World {
                 for (k, c) in under.iter().enumerate() { much -= self.snow.takes(*c, much / (under.len() - k) as u32); }
             }
             // Straight down it can only lie there.
-            if way == (0, 0) { return; }
+            if way == (0, 0) { break; }
             tile = (tile as i32 + way.1 * self.floor.w + way.0).max(0) as usize;
         }
+        much
     }
     /// The roof over a tile has come down. In the open that is a hole to the sky, and the snow on it is on the floor.
     pub(crate) fn roof_opens(&mut self, tile: usize) {
