@@ -1,7 +1,7 @@
 //! What `make` does to the source, as text. Each list is found by what it begins with and grown at its end, so whatever
 //! others have put in it since is left alone; and nothing is written before every one of them has been found.
 
-use gem_matter::bank::MEETINGS;
+use gem_matter::bank::{MEETINGS, MOST};
 use gem_matter::{Meet, Stuff, sheet, trial};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -232,7 +232,7 @@ impl Src {
         let (camel, said) = names(name)?;
         let of = sheet::stuff(like).ok_or(format!("no stuff is called {like}"))?;
         self.taken(BODIES, "pub enum Stuff {", &camel)?;
-        if Stuff::ALL.len() >= 64 { return Err("the rules keep sets of stuffs in 64 bits, and there are as many".into()); }
+        if Stuff::ALL.len() >= MOST { return Err(format!("the rules keep sets of stuffs in {MOST} bits, and there are as many")); }
         self.grow(BODIES, "pub enum Stuff {", '{', &format!("{camel},"))?;
         self.grow(BANK, "pub const ALL: [Stuff; ", '[', &format!("Stuff::{camel},"))?;
         // What turns into something else and back does so with one other: that stays with the one it was made from.
@@ -247,7 +247,7 @@ impl Src {
         let mut n = 0;
         for (a, b, how) in MEETINGS.into_iter().filter(|m| (m.0 == of || m.1 == of) && m.2 != Meet::Melt) {
             let own = |s: Stuff| if s == of { camel.clone() } else { format!("{s:?}") };
-            if MEETINGS.len() + n >= 64 { return Err("the rules keep sets of meetings in 64 bits, and there would be more".into()); }
+            if MEETINGS.len() + n >= MOST { return Err(format!("the rules keep sets of meetings in {MOST} bits, and there would be more")); }
             self.grow(BANK, "pub const MEETINGS: [(Stuff, Stuff, Meet); ", '[', &format!("({}, {}, Meet::{how:?}),", own(a), own(b)))?;
             n += 1;
         }

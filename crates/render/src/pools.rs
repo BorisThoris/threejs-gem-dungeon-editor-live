@@ -12,12 +12,14 @@ use gem_core::litter::Fallen;
 use gem_core::snow::Flakes;
 use gem_core::traces::Trace;
 use gem_core::tuning::wet::CELLS;
-use gem_matter::{Meet, Stuff, bank::{MEETINGS, carries, rests, sears, slick}};
+use gem_matter::{Meet, Stuff, bank::{MEETINGS, MOST, carries, rests, sears, slick}};
 
 /// Cells across the picture, and down.
 pub const WIDE: usize = MAP * CELLS as usize;
 /// Texels a stuff has in the row under the cells: colour and glow; gloss, pattern, whether it is frozen, and how coarse a heap of it is; its colour through the lens.
 const ROW: usize = 3;
+/// Where in that row the looks of what grows begin, two texels each: behind all the stuffs there may be. `level.wgsl` has it too.
+const GROWERS: usize = ROW * MOST;
 /// Depths told apart. Few, so that drying seldom crosses from one to the next.
 const DEPTHS: f32 = 12.;
 /// Seconds between looks at how deep things are, while no cell comes or goes.
@@ -212,8 +214,13 @@ fn looks(now: &mut [u8; 4], card: &mut [u8; 4], f: Flakes, l: Fallen) -> bool {
 /// Then whose leaves they are, which is less than any number that `growing` gives.
 fn on_open(f: Flakes, l: Fallen) -> (u8, u8) { let s = gem_core::snow::shown(f); if f.deep > 0 { (s, 0) } else { (s & 0b1100 | gem_core::litter::shown(l.deep), if l.deep > 0 { l.hue } else { 0 }) } }
 
+/// Which of the stuffs that grow it is, counted from 1 by themselves: there is room for 63 of those, however many others there are.
+fn grower(s: Stuff) -> u8 {
+    static ALL: std::sync::OnceLock<[u8; Stuff::ALL.len()]> = std::sync::OnceLock::new();
+    ALL.get_or_init(|| { let mut n = 0; Stuff::ALL.map(|s| { n += s.written().grows.is_some() as u8; n }) })[s as usize]
+}
 /// What grows in a cell, in one number: four thicknesses to a stuff, and 0 for nothing.
-fn growing(c: &gem_core::wet::Cell) -> u8 { (c.stuff as u8 + 1) * 4 + (c.deep * 4.).ceil().clamp(1., 4.) as u8 - 1 }
+fn growing(c: &gem_core::wet::Cell) -> u8 { grower(c.stuff) * 4 + (c.deep * 4.).ceil().clamp(1., 4.) as u8 - 1 }
 /// Rings go out from whatever wades through water, for as long as it moves: each from where it was when the ring began, as
 /// high as its feet are, and no further than the water goes. The player's come with each step (`fx.rs`).
 pub fn wakes(w: &World, to: &mut Vec<Mark>) {
@@ -238,12 +245,13 @@ fn weave(s: Stuff) -> u8 {
 fn coarse(s: Stuff) -> u8 { if rests(s).is_some() { (s.row().edge / 2.).clamp(1., 3.) as u8 * 80 } else { 0 } }
 /// The row under the cells, for one lens.
 fn names(lens: Lens) -> Vec<[u8; 4]> {
-    let mut row = vec![[0; 4]; WIDE];
+    let (mut row, mut grown) = (vec![[0; 4]; WIDE], vec![]);
     for (s, to) in Stuff::ALL.iter().zip(row.as_chunks_mut::<ROW>().0) {
         let r = s.row();
         if let Some(g) = r.grows {
-            to[0] = [g.rgb[0], g.rgb[1], g.rgb[2], g.light];
-            if let Some(c) = lens::pool(lens, *s) { to[2] = [c[0], c[1], c[2], 255]; }
+            let at = GROWERS + (grower(*s) as usize - 1) * 2;
+            grown.push((at, [g.rgb[0], g.rgb[1], g.rgb[2], g.light]));
+            if let Some(c) = lens::pool(lens, *s) { grown.push((at + 1, [c[0], c[1], c[2], 255])); }
         }
         let Some(f) = r.flow else { continue };
         to[0] = [f.rgb[0], f.rgb[1], f.rgb[2], r.glow];
@@ -251,6 +259,7 @@ fn names(lens: Lens) -> Vec<[u8; 4]> {
         // Only a colour that stands for the stuff goes with its pattern.
         if let Some(c) = lens::pool(lens, *s) { to[2] = [c[0], c[1], c[2], if lens == Lens::Stuff { 255 } else { 190 }]; }
     }
+    for (at, look) in grown { row[at] = look; }
     row
 }
 
@@ -390,8 +399,10 @@ mod tests {
         let (mut w, mut p) = (wet(), Pools::default());
         w.lab_pour(Stuff::Creeper, 9.5, 7.);
         p.follow(Some(&w), 1.);
-        assert!(p.card.iter().any(|t| t[0] as usize == Stuff::Water as usize + 1 && t[3] as usize / 4 == Stuff::Creeper as usize + 1));
-        for s in Stuff::ALL { assert!((s as usize + 1) * 4 + 3 < 256); }
+        assert!(p.card.iter().any(|t| t[0] as usize == Stuff::Water as usize + 1 && t[3] / 4 == grower(Stuff::Creeper)));
+        let last = grower(Stuff::ALL[Stuff::ALL.len() - 1]) as usize;
+        assert!(last * 4 + 3 < 256 && GROWERS + last * 2 <= WIDE);
+        assert!(include_str!("shaders/level.wgsl").contains(&format!("const GROWERS: i32 = {GROWERS};")));
         w.growth.cells.clear();
         w.growth.rev += 1;
         p.follow(Some(&w), 0.);

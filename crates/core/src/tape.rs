@@ -375,6 +375,8 @@ struct Sum(u64);
 impl Sum {
     fn new() -> Sum { Sum(0xcbf2_9ce4_8422_2325) }
     fn n(&mut self, v: u64) { self.0 = (self.0 ^ v).wrapping_mul(0x100_0000_01b3).rotate_left(23); }
+    /// A set of meetings. The second half of it only when there is something in it, so that a tape from before there were so many still holds.
+    fn set(&mut self, v: u128) { self.n(v as u64); if v >> 64 != 0 { self.n((v >> 64) as u64); } }
     fn i(&mut self, v: &[i32]) { for v in v { self.n(*v as u32 as u64); } }
     fn u(&mut self, v: &[usize]) { self.n(v.len() as u64); for v in v { self.n(*v as u64); } }
     fn b(&mut self, v: &[bool]) { for v in v { self.n(*v as u64); } }
@@ -416,14 +418,14 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             h.f(&[w.phase_t, w.time, w.dwell, w.alarm, w.heat, w.stats.seconds]);
             h.b(&[w.mapped, w.stats.floor_lamp, ways.above]);
             h.i(&[ways.by as i32, ways.dives as i32, ways.open as i32]);
-            h.n(w.met);
+            h.set(w.met);
             for a in &streams.adrift { h.i(&[a.stuff as i32, a.on as i32, a.lit as i32]); h.f(&[a.much, a.along]); }
             // Only when there is something, so that a tape from before anybody lived above still holds.
             if *home != Home::default() { h.t(home); }
             for c in &w.lore.charge { h.n(*c as u64); }
             for d in &w.deeds { h.n(*d as u64); }
             // What has been tried is not paid for again. How lives went is only told.
-            if fate.tried != 0 { h.n(fate.tried); }
+            if fate.tried != 0 { h.set(fate.tried); }
         }),
         part("flies", &|h| for s in &flies.swarms { h.f(&[s.x, s.y, s.r, s.high, s.out, s.shy]); h.n(s.many as u64); }),
         // The next two throws of a copy stand for the dice.

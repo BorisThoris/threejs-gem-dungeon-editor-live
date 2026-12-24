@@ -81,7 +81,7 @@ pub struct Body { pub skin: Vec<Skin>, pub left: u32, /// Grains held and places
     knit: u32, /// Goes up whenever anything in it changes, and never down: see `changed`.
     pub rev: u32, /// The `rev` at which each `BLOCK` of places last changed.
     stamps: Vec<u32>, /// The stuffs it has places for, one bit each, and the `rev` at which that was so.
-    room: (u64, u32), /// What stays on it after it was done.
+    room: (u128, u32), /// What stays on it after it was done.
     pub(crate) stains: crate::stain::Stains, /// How damp it is, where it is not as it was made.
     pub(crate) damps: crate::soaking::Damps }
 /// Places are watched for change so many at a time.
@@ -156,10 +156,10 @@ impl Body {
     /// of what it was made of. A weapon that is gone does not grow again: it lies somewhere. That of one who cannot drop it does.
     fn takes(&self, f: Figure, s: &gem_matter::Slot, i: usize, g: Stuff) -> bool { !self.skin[i].held && if s.zone == Zone::Held { s.stuff == g && (self.zones[Zone::Held as usize] > 0 || !drops(f)) } else { !s.worn || s.stuff == g || anatomy(f).plates } }
     /// Which stuffs it has any place for at all. Nobody else has any business climbing after it.
-    fn wants(&mut self, f: Figure) -> u64 {
+    fn wants(&mut self, f: Figure) -> u128 {
         if self.room.1 != self.rev {
             let held = self.zones[Zone::Held as usize] > 0 || !drops(f);
-            let mask = plan(f).slots.iter().zip(&self.skin).filter(|(_, k)| !k.held).fold(0, |m, (s, _)| m | if s.zone == Zone::Held { (held as u64) << s.stuff as u32 } else if s.worn && !anatomy(f).plates { 1 << s.stuff as u32 } else { u64::MAX });
+            let mask = plan(f).slots.iter().zip(&self.skin).filter(|(_, k)| !k.held).fold(0, |m, (s, _)| m | if s.zone == Zone::Held { (held as u128) << s.stuff as u32 } else if s.worn && !anatomy(f).plates { 1 << s.stuff as u32 } else { u128::MAX });
             self.room = (mask, self.rev);
         }
         self.room.0
@@ -291,7 +291,7 @@ impl Pack for (Figure, Body) {
 /// Whether what it has in its hand can be struck out of it, and lie there.
 fn drops(f: Figure) -> bool { f != Figure::Warden && gem_matter::wields(f) }
 /// One a grain may climb into: its id, where it is, whether it is the Warden, and what it has places for.
-type Host = (u32, f32, f32, f32, bool, u64);
+type Host = (u32, f32, f32, f32, bool, u128);
 /// Scratch for `Body::loose`.
 #[derive(Default, Clone)]
 pub struct Flood { bits: Vec<u64>, todo: Vec<u16> }

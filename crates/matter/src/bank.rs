@@ -276,6 +276,8 @@ impl Meet {
 }
 /// What people call a stuff. Open fire goes by `Ember` in the tables, and by its own name everywhere else.
 pub fn name(s: Stuff) -> &'static str { if s == Stuff::Ember { "fire" } else { s.row().name } }
+/// How many stuffs there may be, and how many meetings: sets of them are kept as a bit each in a `u128`.
+pub const MOST: usize = 128;
 /// A row of `MEETINGS`, as a sentence.
 pub fn fact(i: usize) -> String { let (a, b, how) = MEETINGS[i]; how.says(a, b) }
 /// The whole of the chemistry. Either order may be asked for; the answer is told from the side of the row.
@@ -373,8 +375,8 @@ mod tests {
     fn every_stuff_has_a_row_of_its_own() {
         // A foot with no hold at all could never leave.
         for s in Stuff::ALL { assert!(grip(s) > 0., "{s:?}"); }
-        // The rules keep sets of stuffs, and of meetings, in 64 bits.
-        assert!(Stuff::ALL.len() <= 64 && MEETINGS.len() <= 64);
+        // The rules keep sets of stuffs, and of meetings, in this many bits.
+        assert!(Stuff::ALL.len() <= MOST && MEETINGS.len() <= MOST);
         for (i, s) in Stuff::ALL.iter().enumerate() {
             assert_eq!(*s as usize, i, "{s:?} is out of order");
             let r = s.row();
