@@ -44,7 +44,7 @@ pub fn nature(kind: MobKind) -> Option<&'static Nature> {
         MobKind::Prism => const { &Nature { hp: 6, speed: 3.9, slow: 1., reach: 1.1, flinch: 0.8, stride: 0.55, who: "a prism", voice: Ev::Shiver, sleeps: false, splits: None, homes: &[Cistern, Stone, Bone], most: [0, 1, 1] } },
         MobKind::Briar => const { &Nature { hp: 7, speed: 0., slow: 1.4, reach: 1.6, flinch: 0.4, stride: 0.6, who: "a briar", voice: Ev::Rustle, sleeps: false, splits: None, homes: &[Moss, Timber, Cistern], most: [1, 1, 1] } },
         MobKind::Mimic => const { &Nature { hp: 5, speed: 3.3, slow: 1., reach: 1., flinch: 0.9, stride: 0.5, who: "what was not a crate", voice: Ev::Clatter, sleeps: true, splits: None, homes: &[Timber, Stone, Bone, Ember], most: [1, 1, 1] } },
-        _ => return None,
+        k => return crate::kept::kept(k).map(|k| &k.nature),
     })
 }
 /// Whether it is one of these.
@@ -338,7 +338,7 @@ impl World {
         let dice = self.sim.rng.clone();
         let walk = self.floor.steps(self.floor.start);
         let mut full: Vec<usize> = vec![];
-        for kind in [MobKind::Golem, MobKind::Clockwork, MobKind::Slime] {
+        for kind in [MobKind::Golem, MobKind::Clockwork, MobKind::Slime].into_iter().chain(crate::kept::homely()) {
             for _ in 0..nature(kind).map_or(0, |n| n.most[d as usize - 1]) { if rng.chance(TURNS_UP) { self.being_put_down(kind, &walk, &mut rng, &mut full); } }
         }
         self.change_settle(&walk, &mut full);

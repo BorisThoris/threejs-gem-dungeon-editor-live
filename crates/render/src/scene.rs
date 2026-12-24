@@ -132,6 +132,7 @@ impl Scene {
     }
 
     fn creatures(&mut self, s: &Shot, w: &World, fx: &mut Fx, out: &mut Grains) {
+        w.shown();
         for m in &w.mobs {
             // Hidden entirely while it is waiting somewhere else.
             if m.gone || m.mode == Mode::Away && matches!(m.kind, MobKind::Harrier | MobKind::Cutpurse) { continue; }
@@ -209,6 +210,7 @@ impl Scene {
             Smith | Lamplighter | Watcher => 0.4,
             Cinder | Prism | Mimic => 0.5, Briar => 0.6,
             Reaper => 0.5, Crown => 1., Sentry => 0.36, Rat | Toad | Louse | Stoat => 0.24, Olm => 0.4, Chiton => 0.32, Moth | Wisp => 0.18, Bats => 0.42,
+            k => gem_core::kept::kept(k).map_or(0.45, |b| b.wide),
         };
         // Six bats are not one body, and there is nobody in a Reaper's cloak.
         let (close, casts) = (far < FAR && m.kind != Bats, m.kind != Reaper);

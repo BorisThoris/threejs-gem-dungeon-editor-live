@@ -54,12 +54,14 @@ impl World {
     /// tried from this one on until there is one.
     pub fn lab_room(seed: u32, what: crate::made::Made) -> World {
         let of = |f: &Floor| f.made.iter().find(|m| m.what == what).map(|m| m.room);
-        let (f, r) = (0..600).find_map(|k: u32| { let f = Floor::generate(seed.wrapping_add(k / 3), k % 3 + 1, Options::default()); let r = of(&f)?; Some((f, r)) }).unwrap_or_else(|| panic!("no floor has {what:?}: does its room ever get filled?"));
+        let (f, r) = if what == crate::made::Made::Draft { let f = crate::plans::lab_floor(seed); let r = of(&f).expect("it was drawn for that"); (f, r) } else { (0..600).find_map(|k: u32| { let f = Floor::generate(seed.wrapping_add(k / 3), k % 3 + 1, Options::default()); let r = of(&f)?; Some((f, r)) }).unwrap_or_else(|| panic!("no floor has {what:?}: does its room ever get filled?")) };
         let mut w = World::lab_on(f);
         w.mobs.retain(|m| m.room == r as i32 && m.kind != MobKind::Warden && !crate::beings::made(m.kind));
         // Just inside a door, looking at what it is made of: the door from which that is in sight, and nearest.
         let f = &w.floor;
         let wet: Vec<(f32, f32)> = (0..f.tiles.len()).filter(|&i| f.room_at[i] == r as i16 && f.tiles[i] == Tile::Water).map(|i| ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5)).collect();
+        // A room with nothing wet or lying in it is looked at in its middle.
+        let wet = if wet.is_empty() { (0..f.tiles.len()).filter(|&i| f.room_at[i] == r as i16).map(|i| ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5)).collect() } else { wet };
         let mid = f.made.iter().find(|m| m.what == what).and_then(|m| m.lies.first()).map_or_else(|| (wet.iter().map(|p| p.0).sum::<f32>() / wet.len() as f32, wet.iter().map(|p| p.1).sum::<f32>() / wet.len() as f32), |l| (l.x, l.y));
         let inside = |p: &(f32, f32)| { let i = f.idx(p.0, p.1); f.room_at[i] == r as i16 && f.flags[i] & SOLID == 0 };
         let ways = f.doors.iter().filter(|d| d.kind != DoorKind::Crack).flat_map(|d| { let (x, y) = d.center(); [(1., 0.), (-1., 0.), (0., 1.), (0., -1.)].map(|(a, b)| (x + a, y + b)) }).filter(inside);
@@ -147,7 +149,7 @@ impl World {
     /// Pours something out where the inspector points.
     pub fn lab_pour(&mut self, stuff: gem_matter::Stuff, x: f32, y: f32) {
         if stuff.row().grows.is_some() { self.growth_sow(stuff, x, y, 14.); }
-        else if stuff.row().flow.is_none() { for k in 0..12 { let a = k as f32 * 2.4; self.free(crate::ether::Grain::new(x + a.cos() * 0.15, y + a.sin() * 0.15, 0.1, (0., 0., 0.), [187, 166, 127], stuff, crate::ether::Mind::Fly).worthy(0.01)); } }
+        else if stuff.row().flow.is_none() { for k in 0..12 { let a = k as f32 * 2.4; let to = (x + a.cos() * 0.15, y + a.sin() * 0.15); let (x, y) = if self.floor.tile(to.0, to.1).open() { to } else { (x, y) }; self.free(crate::ether::Grain::new(x, y, 0.1, (0., 0., 0.), [187, 166, 127], stuff, crate::ether::Mind::Fly).worthy(0.01)); } }
         else { self.pour(stuff, x, y, 6.); }
     }
     /// A light over the floor there that chills what is under it.
@@ -194,7 +196,7 @@ impl World {
         w.mobs.clear();
         (w.player.x, w.player.y) = (x, y);
         w.player.face = if d.across { 0f32.atan2(d.center().0 - x) } else { (d.center().1 - y).atan2(0.) };
-        (w.player.lives, w.player.charges) = (9, 12);
+        (w.player.lives, w.player.max_lives, w.player.charges) = (9, 9, 12);
         w.sim.checkpoint.clear();
         w
     }
@@ -207,7 +209,7 @@ impl World {
         w.mobs.clear();
         (w.player.x, w.player.y) = (k.x as f32 + 0.5 + s.0 as f32 * n, k.y as f32 + 0.5 + s.1 as f32 * n);
         w.player.face = (-s.1 as f32).atan2(-s.0 as f32);
-        (w.player.lives, w.player.charges) = (9, 12);
+        (w.player.lives, w.player.max_lives, w.player.charges) = (9, 9, 12);
         w.sim.checkpoint.clear();
         w
     }
@@ -233,7 +235,7 @@ impl World {
         w.mobs.clear();
         (w.player.x, w.player.y, w.player.face) = (best.1, best.2, best.3);
         (w.player.px, w.player.py) = (best.1, best.2);
-        (w.player.lives, w.player.charges) = (9, 12);
+        (w.player.lives, w.player.max_lives, w.player.charges) = (9, 9, 12);
         w.sim.checkpoint.clear();
         w
     }
@@ -291,7 +293,7 @@ impl World {
             .min_by(|a, b| { let k = |p: &(f32, f32)| ((p.0 - at.0).hypot(p.1 - at.1) - off).abs(); k(a).total_cmp(&k(b)) }).unwrap_or(f.start);
         (self.player.x, self.player.y, self.player.px, self.player.py) = (spot.0, spot.1, spot.0, spot.1);
         self.player.face = (at.1 - spot.1).atan2(at.0 - spot.0);
-        (self.player.lives, self.player.charges) = (9, 12);
+        (self.player.lives, self.player.max_lives, self.player.charges) = (9, 9, 12);
         self.sim.checkpoint.clear();
     }
     /// A real floor with an odd place on it, finished or not, and nobody about but who belongs to it. Says where to look, or why

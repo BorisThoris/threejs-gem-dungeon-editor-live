@@ -153,7 +153,7 @@ impl Bot {
         if p.act != Act::Attack && p.act != Act::Shove && !shot {
             for k in [MobKind::Bonehand, MobKind::Husk, MobKind::Cutpurse, MobKind::Harrier, MobKind::Warden,
                 MobKind::Golem, MobKind::Clockwork, MobKind::Slime, MobKind::Gob,
-                MobKind::Cinder, MobKind::Prism, MobKind::Briar, MobKind::Mimic] { if let Some((d, m)) = near(k) {
+                MobKind::Cinder, MobKind::Prism, MobKind::Briar, MobKind::Mimic].into_iter().chain(crate::kept::homely()) { if let Some((d, m)) = near(k) {
                 let a = (m.y - p.y).atan2(m.x - p.x);
                 if !sees(m) || m.h > 1. { continue; }
                 // Not with that.
