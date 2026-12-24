@@ -97,6 +97,11 @@ impl Nav {
         best(false).or_else(|| best(true))
     }
 
+    /// Whether a control was pressed this frame.
+    pub fn went(&self) -> bool { self.go.is_some() }
+    /// Every control: where it is, and what of it can be pointed at.
+    #[cfg(test)]
+    pub fn all(&self) -> Vec<(Id, R, R)> { self.nodes.iter().map(|n| (n.id, n.at, n.seen)).collect() }
     pub fn item(&mut self, id: Id, at: R, clip: Option<R>) -> Hit { self.add(id, at, clip, false) }
     pub fn slider(&mut self, id: Id, at: R, clip: Option<R>) -> Hit { self.add(id, at, clip, true) }
     fn add(&mut self, id: Id, at: R, clip: Option<R>, slides: bool) -> Hit {

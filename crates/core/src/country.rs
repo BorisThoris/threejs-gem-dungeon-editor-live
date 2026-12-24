@@ -44,9 +44,9 @@ fn along(at: (f32, f32), line: &[(f32, f32)]) -> (f32, f32) {
     best
 }
 
-/// The hollow under that, and its floor: a hand over the water.
+/// The hollow under that, and its floor: a hand over the water in the basin.
 pub fn behind(x: i32, y: i32) -> bool { (76..=79).contains(&x) && (13..=14).contains(&y) }
-pub const BEHIND_H: f32 = 3.2;
+pub const BEHIND_H: f32 = 3.45;
 pub fn on_shelf(x: i32, y: i32) -> bool { (SHELF.0..SHELF.0 + SHELF.2).contains(&x) && (SHELF.1..SHELF.1 + SHELF.3).contains(&y) }
 
 /// `lake` counts from its middle, 1 at the shore; `inland` is tiles from the sea.
@@ -79,7 +79,9 @@ pub fn height(seed: u32, x: i32, y: i32, lake: f32, inland: f32) -> f32 {
     let basin = far(STREAM[2]);
     h = under(h, bed + 0.3 + (SLOPE - 0.08) * (off - 1.8).max(0.) + 0.3 * roll(14, 4.), 0.5);
     if off < 1.05 { h = bed; }
-    if basin < 3.6 { h = if basin < 2.6 { BED[2] - 0.35 } else { if at.1 > 20. && off < 1.05 { BED[2] } else if at.1 < 16. { BEHIND_H } else { BED[2] + 0.3 } }; }
+    // Water lands in front of the hollow, and beside that one gets in with dry feet.
+    if basin < 3.6 && at.1 < 17. && at.0 > 76. { return if at.0 > 78. { BEHIND_H - 0.3 * (at.1 - 15.5) } else { BEHIND_H - 0.35 }; }
+    if basin < 3.6 { h = if basin < 2.6 { BED[2] - 0.35 } else { if at.1 > 20. && off < 1.05 { BED[2] } else { BED[2] + 0.3 } }; }
     // Down to the lake and the sea.
     if far((ISLE.0, ISLE.1)) < ISLE.2 { return 0.5 - 0.35 * far((ISLE.0, ISLE.1)); }
     h = under(h, -0.4 + (lake - 1.) * 4.2, 0.4);

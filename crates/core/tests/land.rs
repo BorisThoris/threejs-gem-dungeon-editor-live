@@ -52,6 +52,27 @@ fn above() -> World { let mut w = World::above(7, Delver::ALL[0]); w.events.clea
 fn stand(w: &mut World, at: (f32, f32), to: (f32, f32)) { let p = &mut w.player; (p.x, p.y, p.px, p.py) = (at.0, at.1, at.0, at.1); p.face = (to.1 - at.1).atan2(to.0 - at.0); }
 
 #[test]
+fn the_hollow_behind_the_fall_is_dry_and_can_be_walked_to() {
+    let f = Floor::land(LAND);
+    let d = walked(&f, &[STATUE]);
+    let rim = f.ground_at(77., 21.5);
+    for y in 13..=14 { for x in 76..=79 {
+        let i = id(&f, (x as f32 + 0.5, y as f32 + 0.5));
+        assert!(country::behind(x, y) && f.ceil[i] < SKY && f.over[i] > f.ceil[i], "no roof at {x},{y}");
+        assert!(d[i] < u16::MAX, "no way to {x},{y}");
+        assert!((f.ground[i] - country::BEHIND_H).abs() < 0.01 && f.ground[i] > rim, "{} at {x},{y}, the rim is {rim}", f.ground[i]);
+    } }
+    // The stream's bed goes nowhere uphill.
+    let n = 200; let mut last = f32::MAX;
+    for k in 0..=n {
+        let t = k as f32 / n as f32 * 3.; let i = (t as usize).min(2); let (a, b) = (country::STREAM[i + 2], country::STREAM[i + 3]);
+        let g = f.ground[id(&f, (a.0 + (b.0 - a.0) * (t - i as f32), a.1 + (b.1 - a.1) * (t - i as f32)))];
+        if k > 40 { assert!(g <= last + 0.05, "uphill at {k}: {last} to {g}"); }
+        last = last.min(g).max(if k <= 40 { g } else { f32::MIN });
+    }
+}
+
+#[test]
 fn a_run_is_begun_in_a_few_strides() {
     let mut w = above();
     for k in 0..240 {
@@ -134,7 +155,7 @@ fn each_way_goes_both_ways() {
         assert!(steps[id(f, f.exit)] < u16::MAX, "seed {seed} way {by}: no way on");
         if by > 0 {
             assert_ne!(f.rooms[f.room_of(f.start.0, f.start.1) as usize].kind, RoomKind::Start);
-let off = |m: &Mob| (m.x - f.start.0).hypot(m.y - f.start.1);
+            let off = |m: &Mob| (m.x - f.start.0).hypot(m.y - f.start.1);
             if let Some(m) = w.mobs.iter().find(|m| m.fightable() && off(m) < 5.) { panic!("seed {seed} way {by}: a {:?} waits {:.1} from the stair", m.kind, off(m)); }
             near.extend(w.mobs.iter().filter(|m| m.kind == MobKind::Warden).map(|m| off(m) as i32));
         }
@@ -197,4 +218,25 @@ fn what_is_left_of_the_statue_is_not_in_the_way() {
         for _ in 0..60 * 6 { if w.player.x > 65.5 { break; } w.step(&Input { mx: 1., my: (STATUE.1 - w.player.y).clamp(-0.5, 0.5), aim, ..Default::default() }); }
         assert!(w.player.x > 65.5, "seed {seed}: stuck at {},{}", w.player.x, w.player.y);
     }
+}
+
+/// Lanterns stand beside the road, throw their light on it, and burn at night only.
+#[test]
+fn a_lantern_stands_by_the_road_and_burns_at_night() {
+    let mut w = World::lab_land(5);
+    let posts: Vec<usize> = (0..w.floor.things.len()).filter(|&i| w.floor.things[i].kind == ThingKind::Lamppost).collect();
+    assert_eq!(posts.len(), 2);
+    for &i in &posts { let t = &w.floor.things[i]; assert!(w.floor.soil_at(t.x, t.y) != Soil::Path && w.floor.soil_at(t.x + t.face.cos(), t.y + t.face.sin()) == Soil::Path); }
+    // South of the walled garden (y 59 to 67), so that whoever lights them can reach them.
+    for &i in &posts { let t = &w.floor.things[i]; assert!(t.y >= 68., "{} {}", t.x, t.y); }
+    let at = |hour: f32| gem_core::sky::Weather { hour, cloud: 0., rain: 0., snow: 0., mist: 0., wind: 0., warm: 10. };
+    let (x, y) = (w.floor.things[posts[0]].x, w.floor.things[posts[0]].y);
+    (w.player.x, w.player.y) = (x + 3., y);
+    let shines = |w: &World| w.lights.iter().any(|l| l.kind == LightKind::Glass);
+    w.sky.fix(Some(at(0.)));
+    for _ in 0..60 { w.step(&Input::default()); }
+    assert!(posts.iter().all(|&i| w.floor.things[i].on) && shines(&w));
+    w.sky.fix(Some(at(12.)));
+    for _ in 0..60 { w.step(&Input::default()); }
+    assert!(posts.iter().all(|&i| !w.floor.things[i].on) && !shines(&w));
 }

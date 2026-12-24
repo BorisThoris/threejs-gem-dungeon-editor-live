@@ -8,7 +8,7 @@ use crate::draw::{Log, r};
 use crate::*;
 use gem_core::*;
 
-const SIZES: [(f32, f32); 4] = [(480., 270.), (640., 360.), (854., 360.), (360., 640.)];
+pub(crate) const SIZES: [(f32, f32); 4] = [(480., 270.), (640., 360.), (854., 360.), (360., 640.)];
 
 fn faults(name: &str, w: f32, h: f32, log: &Log, out: &UiFrame) -> Vec<String> {
     let mut bad: Vec<String> = log.faults.iter().map(|f| format!("{name} {w}x{h}: {f}")).collect();
@@ -28,10 +28,13 @@ fn every_screen_fits() {
     let mut bad = vec![];
     for (w, h) in SIZES { for mut sc in stage::scenes() { for pass in 0..3 {
         // As set up, then in high contrast on a pad, then under fingers.
-        match pass { 0 => {} 1 => { sc.settings.high_contrast = true; sc.settings.captions = true; sc.device = Device::Pad; } _ => sc.device = Device::Touch }
+        match pass { 0 => {} 1 => { sc.settings.high_contrast = true; sc.settings.captions = true; sc.device = Device::Pad; } _ => {} }
         let mut ui = Ui::new(&atlas);
+        ui.finger = finger(h);
         let mut out = UiFrame::default();
         stage::play(&mut ui, &mut sc, w, h, &mut out, |_, _| {});
+        // The script knows the menus as keys find them; a finger comes to the screen it ends on.
+        if pass == 2 { sc.device = Device::Touch; ui.frame(&ctx(&sc, w, h), &mut sc.settings.clone(), &mut out); }
         // Only the last frame counts.
         ui.log = Log::default();
         let ctx_free = Settings { ..sc.settings.clone() };
@@ -43,9 +46,55 @@ fn every_screen_fits() {
     bad.dedup();
     assert!(bad.is_empty(), "{} faults:\n{}", bad.len(), bad.join("\n"));
 }
+/// Forty of the page's own pixels, on the screens that come out at this height.
+fn finger(h: f32) -> f32 { if h < 300. { 30. } else { 40. } }
+
+/// On a phone the menus stood 15 high. What only shows something, and the racks beside the satchel, may be lower.
+#[test]
+fn every_button_is_tall_enough_for_a_finger() {
+    let (atlas, _) = stage::atlas();
+    for (w, h) in SIZES.into_iter().chain([(844., 393.), (540., 1170.)]) { for name in ["title", "choose", "seed", "options", "records", "pause", "abandon", "satchel", "naming", "crossroads", "won", "lost", "forge", "forge_coals"] {
+        let mut sc = scene(name);
+        let mut ui = Ui::new(&atlas);
+        ui.finger = finger(h);
+        let mut out = UiFrame::default();
+        stage::play(&mut ui, &mut sc, w, h, &mut out, |_, _| {});
+        sc.device = Device::Touch;
+        ui.frame(&ctx(&sc, w, h), &mut sc.settings.clone(), &mut out);
+        let all = ui.nav.all();
+        assert!(!all.is_empty(), "{name}");
+        for (i, (id, at, seen)) in all.iter().enumerate() {
+            // The rows of the table at the anvil are only looked at; what does it is the button.
+            let row = name.starts_with("forge") && *id < 40;
+            assert!(!row || at.h >= 20., "{name} {w}x{h}: {id} is {} high", at.h);
+            let rack = name == "satchel" && (30..60).contains(id) || row;
+            assert!(rack || at.h >= finger(h).min((h / 8.).floor()), "{name} {w}x{h}: {id} is {} high", at.h);
+            for (other, _, b) in &all[..i] { let o = seen.and(*b); assert!(o.w <= 0. || o.h <= 0., "{name} {w}x{h}: {id} lies on {other}"); }
+        }
+    } }
+}
 fn middle(_: f32, _: f32, _: f32) -> (f32, f32) { (180., 150.) }
 fn ctx(sc: &stage::Scene, w: f32, h: f32) -> Ctx<'_> {
     Ctx { w, h, time: 3., dt: 0.001, press: Press::default(), device: sc.device, world: sc.world.as_ref(), paused: sc.paused, view: View::default(), records: &sc.records, can_resume: true, version: "2.0.0", key_name: &stage::key_name, to_screen: &middle, can_exit: true, panel: sc.panel.as_ref(), tools: sc.panel.is_some() }
+}
+
+/// A deed done with the last blow is said as the ending comes up. What ended the run, and what might have been done, are read all the same.
+#[test]
+fn nothing_covers_what_ended_the_run() {
+    let (atlas, _) = stage::atlas();
+    let sc = scene("lost_told");
+    for (w, h) in SIZES {
+        let mut ui = Ui::new(&atlas);
+        let mut out = UiFrame::default();
+        ui.frame(&ctx(&sc, w, h), &mut sc.settings.clone(), &mut out);
+        for d in [Deed::ThreeWays, Deed::Assayer, Deed::Doused] { ui.say(&format!("Deed done: {}", d.info().0)); }
+        for _ in 0..3 { ui.log = Log::default(); ui.frame(&Ctx { dt: 0.5, ..ctx(&sc, w, h) }, &mut sc.settings.clone(), &mut out); }
+        let told: Vec<_> = ["Ended by", "plates lay near", "ether for a shot"].iter().map(|s| ui.log.lines.iter().find(|l| l.2.contains(s)).unwrap_or_else(|| panic!("no \"{s}\" at {w}x{h}"))).collect();
+        for t in told { for l in &ui.log.lines {
+            let o = l.0.and(t.0);
+            assert!(l.2 == t.2 || o.w <= 1. || o.h <= 1., "{w}x{h}: \"{}\" lies over \"{}\"", l.2, t.2);
+        } }
+    }
 }
 
 /// Everything the game can say in the notice line and the prompt, at the narrowest width.
@@ -147,6 +196,36 @@ fn a_bound_key_trades_places() {
     let acts = ui.frame(&Ctx { press: Press { raw_key: Some(other), ..Press::default() }, ..ctx(&sc, 640., 360.) }, &mut s, &mut out);
     assert_eq!((s.keys[row], s.keys[9]), (other, mine));
     assert!(!ui.listening() && acts.contains(&Action::SettingsChanged));
+}
+/// Keys and pads push it one way and the other, and stop at the ends; a finger, which only presses, comes round to all of them.
+#[test]
+fn how_fine_the_picture_is_can_be_chosen_with_anything() {
+    use stage::*;
+    let (atlas, _) = stage::atlas();
+    for device in [Device::Keyboard, Device::Pad, Device::Touch] {
+        let mut sc = scene("options");
+        let (mut ui, mut out, mut s) = (Ui::new(&atlas), UiFrame::default(), sc.settings.clone());
+        // The way to this page is written for keys; for fingers the title stands two and two.
+        stage::play(&mut ui, &mut sc, 640., 360., &mut out, |_, _| {});
+        sc.device = device;
+        let mut press = |ui: &mut Ui, s: &mut Settings, press: Press| { ui.log = Log::default(); ui.frame(&Ctx { press, dt: 0.1, ..ctx(&sc, 640., 360.) }, s, &mut out) };
+        for _ in 0..40 { if s.quality == 0 { press(&mut ui, &mut s, down()); let was = s.clone(); press(&mut ui, &mut s, right()); if s.quality == 0 { s = was; } } }
+        assert_eq!(s.quality, 1, "{device:?}");
+        if device == Device::Touch {
+            for _ in 0..20 { press(&mut ui, &mut s, Press::default()); }
+            let at = ui.log.lines.iter().find(|l| l.2 == "Picture").expect("the row is in view").0;
+            let p = Press { pointer: Some((at.x + 20., at.y + at.h / 2.)), ..Press::default() };
+            for want in [2, 3, 0, 1] {
+                press(&mut ui, &mut s, Press { down_now: true, held: true, ..p });
+                press(&mut ui, &mut s, Press { up_now: true, ..p });
+                press(&mut ui, &mut s, Press::default());
+                assert_eq!(s.quality, want);
+            }
+        } else {
+            for want in [2, 3, 3] { press(&mut ui, &mut s, right()); assert_eq!(s.quality, want, "{device:?}"); }
+            for want in [2, 1, 0, 0] { press(&mut ui, &mut s, Press { left: true, ..Press::default() }); assert_eq!(s.quality, want, "{device:?}"); }
+        }
+    }
 }
 /// Whoever pours one picture into the next needs to know which two, and where from.
 #[test]
@@ -263,7 +342,20 @@ fn fingers_find_their_buttons_and_only_in_play() {
             assert!(t.x >= -4. && t.y >= 0. && t.x + t.w <= w + 4. && t.y + t.h <= h + 4., "{t:?} at {w}x{h}");
             if !matches!(t.what, Touch::Stick | Touch::Look) { assert_eq!(ui.touch_at(t.x + t.w / 2., t.y + t.h / 2.), Some(t.what), "{w}x{h}"); }
         }
-        assert_eq!(all.len(), 17);
+        // A stick, the view, eight buttons, the map with three beside it, the belt, and the count of keys while there is one.
+        assert_eq!(all.len(), 19);
+        // No two that are pressed lie over each other, and all of them are on the glass.
+        let zone = |t: &TouchRegion| matches!(t.what, Touch::Stick | Touch::Look);
+        for (i, a) in all.iter().enumerate().filter(|a| !zone(a.1)) {
+            assert!(a.w.min(a.h) >= 26., "{a:?} is too small for a thumb");
+            for b in all[..i].iter().filter(|b| !zone(b)) {
+                let (ax, ay, bx, by) = (a.x + a.w / 2., a.y + a.h / 2., b.x + b.w / 2., b.y + b.h / 2.);
+                // A circle against a circle, a circle against the nearest of a box, and a box against a box.
+                let near = |cx: f32, cy: f32, q: &TouchRegion| (cx - cx.clamp(q.x, q.x + q.w)).hypot(cy - cy.clamp(q.y, q.y + q.h));
+                let clear = match (a.round, b.round) { (true, true) => (ax - bx).hypot(ay - by) >= (a.w + b.w) / 2. - 0.01, (true, false) => near(ax, ay, b) >= a.w / 2. - 0.01, (false, true) => near(bx, by, a) >= b.w / 2. - 0.01, _ => a.x >= b.x + b.w || b.x >= a.x + a.w || a.y >= b.y + b.h || b.y >= a.y + a.h };
+                assert!(clear, "{:?} lies over {:?} at {w}x{h}", a.what, b.what);
+            }
+        }
         stage::play(&mut ui, &mut scene("pause"), w, h, &mut out, |_, _| {});
         assert!(ui.touch_regions().is_empty());
     }
@@ -359,7 +451,7 @@ fn every_page_of_the_bench_fits() {
     let mut world = World::lab(5);
     world.watch(None);
     // Every row of the bank that can come about, as the log says it.
-    let mut told: Vec<String> = (0..gem_matter::bank::MEETINGS.len()).map(why::told).collect();
+    let mut told: Vec<String> = (0..gem_matter::bank::MEETINGS.len()).map(gem_matter::bank::fact).collect();
     told.push("Bonehand right arm 12%: cannot hold a thing".into());
     for (w, h) in SIZES { for device in [Device::Keyboard, Device::Touch] {
         sc.device = device;
@@ -438,10 +530,94 @@ fn a_blow_reads_by_its_shape() {
     for (i, a) in all.iter().enumerate() { for b in &all[..i] { assert_ne!(a, b, "{i}"); } }
     for (name, kind) in [("mark_armour", Some(Ev::Clang)), ("mark_gone", None)] { assert_eq!(shape(name, kind, false), all[0], "switched off, {name} says nothing"); }
 }
+/// The handbook goes from one part to the other by keys, by pad and by finger, and what has been looked at is reported once.
+#[test]
+fn the_handbook_is_leafed_through() {
+    use stage::*;
+    let open = || vec![down(), down(), down(), ok()];
+    let told = |a: &[Action]| a.iter().filter_map(|a| match a { Action::Told(t) => Some(t.clone()), _ => None }).collect::<Vec<_>>();
+    let shows = |ui: &Ui, t: &str| ui.log.lines.iter().any(|l| l.2.contains(t));
+    let with = |script: Vec<Press>| { let mut p = open(); p.extend(script); drive("handbook", p) };
+    let (ui, acts) = with(vec![up(), right(), down(), down()]);
+    assert!(shows(&ui, "Warden") && shows(&ui, "Made of"), "{:?}", ui.log.lines);
+    assert!(told(&acts).contains(&"page_warden".to_string()) && !told(&acts).contains(&"page_rat".to_string()), "{acts:?}");
+    let t = told(&acts);
+    for (i, a) in t.iter().enumerate() { assert!(!t[..i].contains(a), "{a} twice"); }
+    // The first of the stuffs has been read before.
+    let (_, acts) = with(vec![]);
+    assert_eq!(told(&acts), Vec::<String>::new());
+    // A finger on the second part and then on the third name in it.
+    let (atlas, _) = atlas();
+    let mut sc = scene("handbook_touch");
+    let (mut ui, mut out) = (Ui::new(&atlas), UiFrame::default());
+    play(&mut ui, &mut sc, 360., 640., &mut out, |_, _| {});
+    for id in [901, 2] {
+        let at = ui.nav.at(id).expect("it is there").mid();
+        for (down_now, up_now) in [(true, false), (false, true)] { ui.frame(&Ctx { press: Press { pointer: Some(at), down_now, up_now, held: down_now, ..Default::default() }, ..ctx(&sc, 360., 640.) }, &mut sc.settings.clone(), &mut out); }
+        ui.frame(&ctx(&sc, 360., 640.), &mut sc.settings.clone(), &mut out);
+    }
+    ui.log = Log::default();
+    ui.frame(&ctx(&sc, 360., 640.), &mut sc.settings.clone(), &mut out);
+    assert!(ui.log.lines.iter().any(|l| l.2.starts_with("Made of")), "{:?}", ui.log.lines);
+}
+/// What is known is said where it would work, and with the marks off it is not.
+#[test]
+fn know_how_can_be_switched_off() {
+    let (atlas, _) = stage::atlas();
+    for (name, says) in [("know_eats", "Bile eats iron"), ("know_runs", "to it"), ("know_you", "and you"), ("know_legs", "It walks with this")] { for on in [true, false] {
+        let mut sc = scene(name);
+        sc.settings.marks = on;
+        let (mut ui, mut out) = (Ui::new(&atlas), UiFrame::default());
+        stage::play(&mut ui, &mut sc, 640., 360., &mut out, |_, _| {});
+        assert_eq!(ui.log.lines.iter().any(|l| l.2.contains(says)), on, "{name} {on}: {:?}", ui.log.lines);
+    } }
+}
 /// A line that is said is reported, so that it can be kept.
 #[test]
 fn a_line_is_told_once_and_reported() {
     let (ui, acts) = drive("hint_long", vec![]);
     assert_eq!(acts.iter().filter(|a| matches!(a, Action::Told(_))).count(), 1, "{acts:?}");
     assert!(ui.log.lines.iter().any(|l| l.2.contains("charge")));
+}
+
+/// Keys choose and do in one; a finger looks first and presses the button after; and what cannot be done is not asked for.
+#[test]
+fn the_table_at_the_anvil_asks_for_what_was_chosen() {
+    use gem_core::craft::Work;
+    use gem_matter::Stuff;
+    use stage::*;
+    assert_eq!(drive("forge", vec![down(), down(), down(), down(), ok()]).1, vec![Action::Work(Work::Bind(Stuff::ALL.into_iter().filter(|s| s.hone().is_some()).nth(4).unwrap())), Action::Pause(false)]);
+    // There is not enough of the first.
+    let mut sc = scene("forge");
+    let w = sc.world.as_mut().unwrap();
+    let short = w.bench().unwrap().jobs.iter().position(|j| j.can.is_err()).expect("one of them is short");
+    let mut k = vec![down(); short];
+    k.push(ok());
+    assert_eq!(drive("forge", k).1, vec![]);
+    // What is held and what it takes are said apart, and what is on already is no fault.
+    let words = |name: &str| drive(name, vec![]).0.log.lines.iter().map(|l| l.2.to_string()).collect::<Vec<_>>();
+    assert!(words("forge").iter().any(|l| l == "480, takes 200") && words("forge").iter().any(|l| l == "90 of 200"), "{:?}", words("forge"));
+    assert!(words("forge_coals").iter().any(|l| l == "on the blade"), "{:?}", words("forge_coals"));
+    // Leaving goes straight back to the game.
+    assert_eq!(drive("forge", vec![Press { back: true, ..Press::default() }]).1, vec![Action::Pause(false)]);
+    assert!(matches!(drive("forge_coals", vec![ok()]).1[..], [Action::Work(Work::Mend { .. })]));
+
+    let (atlas, _) = stage::atlas();
+    for (w, h) in SIZES {
+        let (mut ui, mut out) = (Ui::new(&atlas), UiFrame::default());
+        let mut sc = scene("forge_touch");
+        sc.script = vec![];
+        stage::play(&mut ui, &mut sc, w, h, &mut out, |_, _| {});
+        let mut tap = |ui: &mut Ui, id: u32| {
+            let at = ui.nav.at(id).unwrap().mid();
+            let mut acts = vec![];
+            for (down, up) in [(true, false), (false, false), (false, true), (false, false)] {
+                let press = Press { pointer: Some(at), down_now: down, up_now: up, held: !up, ..Press::default() };
+                acts.extend(ui.frame(&Ctx { press, ..ctx(&sc, w, h) }, &mut sc.settings.clone(), &mut out));
+            }
+            acts.into_iter().filter(|a| !matches!(a, Action::Sound(_))).collect::<Vec<_>>()
+        };
+        assert_eq!(tap(&mut ui, 4), vec![], "{w}x{h}");
+        assert!(matches!(tap(&mut ui, 40)[..], [Action::Work(Work::Bind(_)), Action::Pause(false)]), "{w}x{h}");
+    }
 }

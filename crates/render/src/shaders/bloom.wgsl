@@ -4,15 +4,16 @@ fn tap(uv: vec2f) -> vec3f { return textureSampleLevel(t0, smooth_, uv, 0.0).rgb
 fn box4(at: vec4f, scale: f32) -> vec3f {
     let px = 1.0 / vec2f(textureDimensions(t0));
     let uv = at.xy * scale * px;
-    return (tap(uv + vec2f(-1.0, -1.0) * px) + tap(uv + vec2f(1.0, -1.0) * px) + tap(uv + vec2f(-1.0, 1.0) * px) + tap(uv + vec2f(1.0, 1.0) * px)) * 0.25;
+    let d = px / g.fine.z;
+    return (tap(uv + vec2f(-1.0, -1.0) * d) + tap(uv + vec2f(1.0, -1.0) * d) + tap(uv + vec2f(-1.0, 1.0) * d) + tap(uv + vec2f(1.0, 1.0) * d)) * 0.25;
 }
 @fragment fn pick(@builtin(position) at: vec4f) -> @location(0) vec4f {
-    let c = box4(at, 4.0);
+    let c = box4(at, 4.0 / g.fine.z);
     let m = max(c.r, max(c.g, c.b)) * g.out_.y;
-    // By day nothing bleeds but the sun and what glints: a bright sky would lay a veil over everything.
-    // Nor is lamplit stone hot: if it bled, a whole wall would lie as haze over whoever stands before it.
-    let least = select(1.5, 1.5 + 2.1 * min(luma(g.fill.rgb) * 2.0, 1.0), g.sun.w > 0.5);
-    return vec4f(c * max(m - least, 0.0) / (m + 0.35), 1.0);
+    // Lamplit stone is not hot: if it bled, a whole wall would lie as haze over whoever stands before it. By day nothing bleeds but the
+    // sun and what glints: a bright sky would lay a veil over everything.
+    let bar = max(1.5, g.sun.w * (0.6 + 3.0 * min(luma(g.fill.rgb) * 2.0, 1.0)));
+    return vec4f(c * max(m - bar, 0.0) / (m + 0.35), 1.0);
 }
 @fragment fn down(@builtin(position) at: vec4f) -> @location(0) vec4f {
     let px = 1.0 / vec2f(textureDimensions(t0));

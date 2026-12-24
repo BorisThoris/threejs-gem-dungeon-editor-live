@@ -9,14 +9,16 @@ fn wide(uv: vec2f) -> vec3f {
 @fragment fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
     let v = at.xy;
     let px = vec2i(at.xy);
-    var c = textureLoad(t0, px, 0).rgb;
-    c += textureSampleLevel(t1, smooth_, v / g.size.xy, 0.0).rgb * 0.35 + wide(v / g.size.xy) * 0.5;
+    var c = textureLoad(t0, px / i32(g.fine.z), 0).rgb;
+    c += textureSampleLevel(t1, smooth_, v / g.fine.xy, 0.0).rgb * 0.35 + wide(v / g.fine.xy) * 0.5;
     c *= g.out_.y * g.high.a;
-    let s = at.xy / g.size.xy * 2.0 - 1.0;
+    let s = at.xy / g.fine.xy * 2.0 - 1.0;
     let far = dot(s * vec2f(0.86, 0.8), s * vec2f(0.86, 0.8));
     c *= 1.0 - clamp(0.32 * far * far, 0.0, 1.0);
     // Gloom closes in like water; a wound shows red at the rim and never hides the middle.
-    c *= mix(1.0, smoothstep(0.8, 0.1, far) * 0.8, g.post.y);
+    // What is dark already it leaves as it is: nobody is ever blind.
+    let under = smoothstep(0.0, 0.05, luma(c));
+    c *= mix(1.0, mix(0.85, max(smoothstep(0.8, 0.1, far) * 0.8, 0.12), under), g.post.y);
     let grey = luma(c);
     let t = smoothstep(0.0, 0.45, grey);
     c = mix(vec3f(grey), c, g.low.a) * mix(g.low.rgb, g.high.rgb, t);

@@ -1,14 +1,16 @@
 //! Renders everything to WAV files, faster than real time and without a loudspeaker.
-//!     cargo run --release -p gem_audio --example render -- <folder> [fx|held|pour|music|run|speed]...
+//!     cargo run --release -p gem_audio --example render -- <folder> [fx|falls|held|pour|music|run|speed]...
 
 use gem_audio::held::{ALL, HUMS, Level, OFF};
 use gem_audio::scene::room;
 use gem_audio::score::{Cue, Piece};
 use gem_audio::voice::{HERE, Place};
+use gem_audio::touch::{State, Touch};
 use gem_audio::{Audio, Cmd, Recorder, Scene, patches};
 use gem_core::bot::Bot;
-use gem_core::{Delver, Ev, Phase, View, World, tuning::DT};
-use gem_matter::{Figure, Stuff};
+use gem_core::map::ThingKind;
+use gem_core::{Delver, Ev, Input, Phase, View, World, tuning::DT};
+use gem_matter::{Stuff};
 use std::path::Path;
 
 /// Processor time this thread has used, in seconds. The wall clock says more about the other programs than about this one.
@@ -55,6 +57,42 @@ fn save(dir: &Path, name: &str, s: &[f32]) {
 }
 fn seconds(a: &mut Audio, out: &mut Vec<f32>, s: f32) { let n = out.len(); out.resize(n + (s * SR) as usize * 2, 0.); a.render(&mut out[n..]); }
 
+/// What the game mostly sends with an event: a touch where it goes by touch, and a stuff where it is one.
+fn usual(ev: Ev) -> f32 {
+    let of = |on, by, size, force| Touch { on, by, size, force, ..Touch::default() }.pack();
+    match ev {
+        Ev::Step => of(Stuff::Stone, Stuff::Cloth, 0.45, 0.27), Ev::Splash => of(Stuff::Water, Stuff::Cloth, 0.45, 1.),
+        Ev::Tread => of(Stuff::Stone, Stuff::Bone, 0.45, 0.6), Ev::WardenStep => Touch { mail: 1., ..Touch::of(of(Stuff::Stone, Stuff::Iron, 0.9, 0.6)) }.pack(),
+        Ev::Chip => of(Stuff::Wood, Stuff::Iron, 0.5, 0.6), Ev::Smash => of(Stuff::Wood, Stuff::Iron, 0.5, 1.), Ev::DoorFall => of(Stuff::Wood, Stuff::Iron, 0.7, 1.),
+        Ev::Holds => of(Stuff::Stone, Stuff::Stone, 0.9, 0.5), Ev::Groan => of(Stuff::Wood, Stuff::Stone, 0.5, 0.7), Ev::PieceDown => of(Stuff::Stone, Stuff::Stone, 0.5, 0.6), Ev::Creak => of(Stuff::Wood, Stuff::Stone, 0.5, 0.9 / gem_audio::touch::GIVES), Ev::WallFall | Ev::RoofFall => of(Stuff::Stone, Stuff::Stone, 0.8, 1.), Ev::Pour => patches::much(Stuff::Water as usize as f32, 0.6), Ev::PillarGives => of(Stuff::Stone, Stuff::Stone, 0.8, gem_core::tuning::building::ROOF_WARNS / gem_audio::touch::GIVES),
+        _ => 1.,
+    }
+}
+
+/// Something is brought down in the lab, and it is heard from where the player stands: `each` is asked before every step.
+fn staged(dir: &Path, name: &str, mut w: World, secs: f32, mut each: impl FnMut(&mut World, u32) -> Input) {
+    let (mut rec, mut out, mut log) = (Recorder::new(SR as u32, 5), vec![], String::new());
+    let (mut most, mut sum, mut full, mut frames) = (0, 0, 0, 0);
+    // Awake and settled before anything happens.
+    for _ in 0..30 { rec.frame(Some(&w), View { yaw: w.player.face, pitch: 0. }, &[], false, 1., 0., DT, &mut out); }
+    out.clear();
+    rec.meter();
+    for i in 0..(secs * 60.) as u32 {
+        let input = each(&mut w, i);
+        w.player.lives = 9;
+        w.step(&input);
+        let events = std::mem::take(&mut w.events);
+        for e in events.iter().filter(|e| !matches!(e.kind, Ev::Grain | Ev::Unravel | Ev::Step)) { log += &format!("{:.3} {:?} {:.3} {} {:.2} {:.2}\n", i as f32 * DT, e.kind, e.n, e.cells, e.h, (e.x - w.player.x).hypot(e.y - w.player.y)); }
+        rec.frame(Some(&w), View { yaw: w.player.face, pitch: 0. }, &events, false, 1., 0., DT, &mut out);
+        let v = rec.audio().sounding().0;
+        (most, sum, full, frames) = (most.max(v), sum + v, full + (v >= 28) as u32, frames + 1);
+    }
+    save(dir, name, &out);
+    std::fs::write(dir.join(format!("{name}.txt")), log).unwrap();
+    let (loud, pressed) = rec.meter();
+    println!("    voices: most {most}, mean {:.1}, none free in {full} of {frames} frames; before the limiter {:.1} dB, which acted in {pressed} blocks", sum as f32 / frames as f32, 20. * loud.max(1e-6).log10());
+}
+
 fn main() {
     let mut args = std::env::args().skip(1);
     let dir = std::path::PathBuf::from(args.next().expect("a folder to write to"));
@@ -64,13 +102,16 @@ fn main() {
     let base = Scene { live: true, music: 0., room: room(1, 80.), ..Scene::empty() };
 
     if on("fx") {
-        let mut variants: Vec<(String, Ev, f32, u8, f32)> = patches::every().map(|e| (format!("fx_{e:?}"), e, 1., 1, 1.)).collect();
-        for (i, b) in ["timber", "stone", "moss", "tile", "ember", "bone"].iter().enumerate() { for (r, w) in ["walk", "run"].iter().enumerate() { variants.push((format!("step_{b}_{w}"), Ev::Step, r as f32, i as u8, 1.)); } }
+        let mut variants: Vec<(String, Ev, f32, u8, f32)> = patches::every().map(|e| (format!("fx_{e:?}"), e, usual(e), 1, 1.)).collect();
+        for on in [Stuff::Wood, Stuff::Stone, Stuff::Flesh, Stuff::Water, Stuff::Ember, Stuff::Bone, Stuff::Ice, Stuff::Clinker] { for (w, force) in [("walk", 0.35), ("run", 0.7)] { variants.push((format!("step_{on:?}_{w}"), Ev::Step, Touch { on, by: Stuff::Cloth, size: 0.4, force, ..Touch::default() }.pack(), 1, 1.)); } }
         for (i, w) in ["sword", "spear", "axe"].iter().enumerate() { variants.push((format!("swing_{w}"), Ev::Swing, i as f32, 1, 1.)); }
         for (i, w) in ["sword", "spear", "axe", "pistol", "blunderbuss"].iter().enumerate() { variants.push((format!("draw_{w}"), Ev::Draw, i as f32, 1, 1.)); if i > 2 { variants.push((format!("shoot_{w}"), Ev::Shoot, i as f32, 1, 1.)); } }
         for (w, n) in [("tick", 0.3), ("half", 0.6), ("full", 1.)] { variants.push((format!("clang_{w}"), Ev::Clang, n, 1, 1.)); }
         for (w, s) in [("water", Stuff::Water), ("blood", Stuff::Blood), ("oil", Stuff::Oil), ("slag", Stuff::Slag)] { for (q, much) in [("leak", 0.03), ("burst", 0.99)] { variants.push((format!("pour_{w}_{q}"), Ev::Pour, patches::much(s as usize as f32, much), 1, 1.)); } }
-        for f in [Figure::Barrel, Figure::Crate, Figure::Table, Figure::Shelf] { for (q, much) in [("nick", 0.05), ("lump", 0.9)] { variants.push((format!("chip_{f:?}_{q}"), Ev::Chip, patches::much(f as usize as f32, much), 1, 1.)); } }
+        for (w, on, state) in [("barrel", Stuff::Wood, State::Hollow), ("table", Stuff::Wood, State::Whole), ("pillar", Stuff::Stone, State::Whole), ("grate", Stuff::Iron, State::Whole)] { for (q, force) in [("nick", 0.3), ("lump", 1.)] { variants.push((format!("chip_{w}_{q}"), Ev::Chip, Touch { on, by: Stuff::Iron, state, force, ..Touch::default() }.pack(), 1, 1.)); } }
+        for on in [Stuff::Stone, Stuff::Wood, Stuff::Iron, Stuff::Bone, Stuff::Gem, Stuff::Cloth] { for (q, size) in [("bit", 0.15), ("lump", 0.5), ("block", 0.95)] { variants.push((format!("lands_{on:?}_{q}"), Ev::PieceDown, Touch { on, by: Stuff::Stone, size, force: 0.6, ..Touch::default() }.pack(), 1, 1.)); } }
+        for by in [Stuff::Water, Stuff::Oil, Stuff::Slag, Stuff::Clinker, Stuff::Ash] { variants.push((format!("lands_on_{by:?}"), Ev::PieceDown, Touch { on: Stuff::Stone, by, size: 0.6, force: 0.6, ..Touch::default() }.pack(), 1, 1.)); }
+        for (w, ev) in [("golem", Ev::Grind), ("clockwork", Ev::Ratchet), ("slime", Ev::Slosh)] { for n in 0..5 { variants.push((format!("{w}_{n}"), ev, n as f32, 1, 1.)); } }
         for n in [5., 40., 300.] { variants.push((format!("arc_{n}"), Ev::Arc, n, 1, 1.)); }
         for i in 0..=6 { variants.push((format!("gem_alarm{i}"), Ev::Gem, 1., 1, i as f32)); }
         for (name, ev, n, biome, alarm) in variants {
@@ -92,7 +133,7 @@ fn main() {
         seconds(&mut a, &mut out, 1.);
         save(&dir, "ether_fills_and_goes", &out);
         // Runs of the same: what a fight, a burst pool and a row of barrels send.
-        for (name, ev, n, gap, count) in [("run_clang", Ev::Clang, 0.8, 0.35, 10), ("run_quench", Ev::Quench, 1., 0.2, 40), ("run_pour", Ev::Pour, patches::much(Stuff::Water as usize as f32, 0.9), 0.12, 20), ("run_chip", Ev::Chip, patches::much(Figure::Barrel as usize as f32, 0.4), 0.4, 8)] {
+        for (name, ev, n, gap, count) in [("run_clang", Ev::Clang, 0.8, 0.35, 10), ("run_quench", Ev::Quench, 1., 0.2, 40), ("run_pour", Ev::Pour, patches::much(Stuff::Water as usize as f32, 0.9), 0.12, 20), ("run_chip", Ev::Chip, usual(Ev::Chip), 0.4, 8)] {
             let mut a = Audio::new(SR, 7);
             a.apply(Cmd::Scene(base));
             let mut out = vec![];
@@ -105,6 +146,44 @@ fn main() {
         for i in 0..66 { a.apply(Cmd::Scene(Scene { ether: i as f32 / 66., ..base })); a.apply(Cmd::Play { ev: Ev::Unravel, n: 0.6, at: Place { gain: 0.8, pan: 0.3, cut: 20000., wet: 0.25 } }); seconds(&mut a, &mut out, 0.15); }
         seconds(&mut a, &mut out, 1.);
         save(&dir, "ether_stream", &out);
+    }
+    if on("falls") {
+        let lab = |x: f32, y: f32| { let mut w = World::lab(5); w.mobs.clear(); w.step(&Input::default()); w.events.clear(); (w.player.x, w.player.y, w.player.face) = (x, y, 0.); w };
+        // Cut through at eye height, blow by blow, and then a step back.
+        let mut w = lab(7.3, 7.5);
+        w.lab_pillar(8.5, 7.5);
+        let mut down = false;
+        staged(&dir, "fall_pillar_cut", w, 24., |w, i| { down |= w.lost.iter().any(|l| l.shard.as_ref().is_some_and(|s| s.mass > 1200.)); if down && w.player.x > 5. { w.player.x -= 0.05; } Input { aim: Some(0.), attack: !down && i % 60 == 0, ..Default::default() } });
+        for (name, n) in [("fall_pillar_blown", 1), ("fall_four_pillars", 4)] {
+            let mut w = lab(4.5, 7.5);
+            for (x, y) in [(7.5, 6.5), (9.5, 6.5), (7.5, 8.5), (9.5, 8.5)].into_iter().take(n) { w.lab_pillar(x, y); }
+            w.lab_bomb(8.5, 7.5);
+            staged(&dir, name, w, 12., |_, _| Input { aim: Some(0.), ..Default::default() });
+        }
+        // One of each, by itself, in front of you.
+        for kind in [ThingKind::Barrel, ThingKind::Crate, ThingKind::Table, ThingKind::Shelf, ThingKind::Urn, ThingKind::Statue, ThingKind::Pillar, ThingKind::Brazier] {
+            let mut w = lab(6.7, 7.5);
+            let t = w.floor.add_thing(kind, 8.5, 7.5, 0).id;
+            staged(&dir, &format!("fall_{kind:?}").to_lowercase(), w, 4., |w, i| { if i == 15 { w.lab_break(t); } Input { aim: Some(0.), ..Default::default() } });
+        }
+        // The same pillar, onto what is wet and what burns.
+        for (name, s) in [("fall_into_water", Stuff::Water), ("fall_into_slag", Stuff::Slag)] {
+            let mut w = lab(4.5, 7.5);
+            for y in 5..10 { for x in 6..13 { for _ in 0..3 { w.lab_pour(s, x as f32 + 0.5, y as f32 + 0.5); } } }
+            let t = w.floor.add_thing(ThingKind::Statue, 8.5, 7.5, 0).id;
+            staged(&dir, name, w, 5., |w, i| { if i == 60 { w.lab_break(t); } Input { aim: Some(0.), ..Default::default() } });
+        }
+        // A cracked wall worn down, blow after blow, with time between them to hear what it says.
+        let (w, a) = { let w = World::lab_weak(3); let a = w.player.face; (w, a) };
+        staged(&dir, "fall_wall", w, 30., |w, i| Input { aim: Some(a), attack: !w.building.weak.is_empty() && i % 90 == 0, ..Default::default() });
+        // What it says on its way: five stuffs, each further and further gone.
+        for s in [Stuff::Wood, Stuff::Iron, Stuff::Stone, Stuff::Gem, Stuff::Ice] {
+            let mut a = Audio::new(SR, 7);
+            a.apply(Cmd::Scene(base));
+            let mut out = vec![];
+            for gone in [0.4, 0.6, 0.8, 0.99] { a.apply(Cmd::Play { ev: Ev::Groan, n: Touch { on: s, by: Stuff::Stone, force: gone, ..Touch::default() }.pack(), at: HERE }); seconds(&mut a, &mut out, 2.); }
+            save(&dir, &format!("groan_{s:?}").to_lowercase(), &out);
+        }
     }
     if on("pour") {
         for (kind, name, s) in [(0, "boot", 1.2), (1, "menu", 0.15), (2, "descend", 1.), (3, "floor", 1.), (4, "pause", 0.18), (5, "death", 1.2), (6, "victory", 1.2)] {

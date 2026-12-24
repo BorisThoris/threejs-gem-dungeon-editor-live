@@ -20,8 +20,9 @@ pub fn much() -> Much {
     Much::Motes
 }
 
-/// The picture of the air, from the same lamps the light pass has had. Returns how many draws it took.
-pub fn gather(e: &mut CommandEncoder, g: &Gpu, t: &Targets, lamps: BufferSlice, n: u32) -> u32 {
+/// The picture of the air, from the same lamps the light pass has had. `through`: what draws them, by how the
+/// floor's heights are written. Returns how many draws it took.
+pub fn gather(e: &mut CommandEncoder, g: &Gpu, t: &Targets, through: &RenderPipeline, lamps: BufferSlice, n: u32) -> u32 {
     let into = RenderPassColorAttachment { view: &t.air, depth_slice: None, resolve_target: None, ops: Operations { load: LoadOp::Clear(Color::TRANSPARENT), store: StoreOp::Store } };
     let mut p = e.begin_render_pass(&RenderPassDescriptor { label: Some("air"), color_attachments: &[Some(into)], ..Default::default() });
     p.set_bind_group(0, &g.common, &[]);
@@ -29,7 +30,7 @@ pub fn gather(e: &mut CommandEncoder, g: &Gpu, t: &Targets, lamps: BufferSlice, 
     p.set_pipeline(&g.pipes.air.veil);
     p.draw(0..6, 0..1);
     if n == 0 { return 1; }
-    p.set_pipeline(&g.pipes.air.lamp);
+    p.set_pipeline(through);
     p.set_vertex_buffer(0, lamps);
     p.draw(0..6, 0..n);
     2

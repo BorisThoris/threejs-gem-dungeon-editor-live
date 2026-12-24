@@ -36,21 +36,26 @@ struct Auto { until: f32, ran: f32, frames: u32, worst: f32, busy: f32 }
 impl App {
     fn frame(&mut self, el: &ActiveEventLoop) {
         let now = Instant::now();
-        let dt = (now - self.last).as_secs_f32().min(0.25);
+        let gap = (now - self.last).as_secs_f32();
+        let dt = gap.min(0.25);
         self.last = now;
         let mut slot = self.gfx.borrow_mut();
         // The game stands still until there is a card to show it on again.
         #[cfg(target_arch = "wasm32")]
         if crate::card::card() != crate::card::Card::Here { *slot = None; }
         let gfx = match &mut *slot { Some(Ok(g)) => g, Some(Err(e)) => { fail(e); el.exit(); return; } None => return };
+        gfx.gap = gap;
         let Some(window) = &self.window else { return };
         let size = window.inner_size();
         if size.width == 0 || size.height == 0 { return; }
 
+        // The large interface is already twice the size.
+        gfx.hand(if self.hands.device == Device::Touch && self.game.settings.ui_scale < 2 { window.scale_factor() as f32 } else { 0. });
         let ui = gfx.ui_size(self.game.settings.ui_scale);
         let k = (ui.0 / size.width as f32, ui.1 / size.height as f32);
         #[cfg(target_arch = "wasm32")]
         { let (x, y) = crate::mouse::moved(); if self.grabbed && (x, y) != (0., 0.) { self.hands.turn(x, y); } }
+        self.game.ui.finger = 40. * window.scale_factor() as f32 * k.1;
         self.hands.read_fingers(&mut self.game.ui, k);
         for t in self.hands.tools.drain(..) { self.game.tool(t); }
         let (input, mut press, look) = self.hands.take(dt, &self.game.settings);
@@ -91,12 +96,19 @@ impl App {
         if let Some(s) = &self.steam { s.run(); }
         if g.settings.fullscreen != self.full { self.full = g.settings.fullscreen; window.set_fullscreen(self.full.then_some(Fullscreen::Borderless(None))); }
         self.sound.frame(g.world.as_ref(), g.view, &g.events, g.paused, g.settings.volume, g.settings.music, dt);
+        // A floor that cannot be drawn yet is announced by the card between floors, and time stands still behind it. What was on the
+        // screen stays for this frame, since the menu that was left is what has been drawn for it.
+        let entered = std::mem::take(&mut g.entered);
+        if entered || g.ui.wait {
+            g.ui.wait = g.world.as_ref().is_some_and(|w| gfx.lacks(&w.floor));
+            if entered && g.ui.wait { return; }
+        }
         gfx.lens = g.lens();
         if let Err(e) = gfx.frame(g.world.as_ref(), g.view, g.alpha, dt, &g.events, &g.out, &g.settings) { fail(&e); el.exit(); }
         if let Some((kind, seconds)) = gfx.pour() { self.sound.pour(kind, seconds); }
         // The page has one thread: figures are sampled a few at a time, from the title on.
         #[cfg(target_arch = "wasm32")]
-        gem_matter::warm(Duration::from_millis(4));
+        { gfx.work = now.elapsed().as_secs_f32(); gem_matter::warm(Duration::from_millis(4)); }
 
         if let Some(a) = &mut self.auto {
             a.ran += dt;

@@ -11,6 +11,7 @@ struct Globals {
     size: vec4f,   // scene size in pixels; near plane; shadow rays per light
     scr: vec4f,    // window size; whole-number upscale; picture pixels per interface pixel
     out_: vec4f,   // 1 if the window encodes sRGB itself; HDR range of the buffers; floor size in tiles
+    fine: vec4f,   // picture size in pixels; picture pixels to one of the scene's, each way; scene pixels to one of the light's
     amb: vec4f,    // what little can be seen without a light; a: how fast the dark closes in with distance
     low: vec4f,    // grade: tint of the shadows; a: saturation
     high: vec4f,   // grade: tint of the lights; a: exposure
@@ -48,7 +49,8 @@ struct Globals {
 @group(0) @binding(1) var atlas_color: texture_2d<f32>;
 @group(0) @binding(2) var atlas_aux: texture_2d<f32>;
 // What lies on the floor, cell by cell; a row of what each stuff looks like (pools.rs); then the tiles, r: solid if over a half, else smoke under the ceiling,
-// g: furniture's height / 8, b: height of the opening overhead / 8; and heights with more room, where there are slopes or levels. Ask `cell_at`.
+// g: furniture's height / 8, b: height of the opening overhead / 8; and heights with more room, where there are slopes or levels. Ask `cell_at`,
+// or `clear_of` when all that matters is whether a point is above it all.
 @group(0) @binding(3) var ground: texture_2d<f32>;
 const CELLS: f32 = 4.0;
 const MAP: i32 = 128;
@@ -97,6 +99,9 @@ fn pack_marked(glow: f32, gloss: f32) -> f32 { return (floor(clamp(glow, 0.0, 1.
 fn glow_of(a: f32) -> f32 { return floor(round(a * 255.0) / 16.0) / 15.0; }
 fn gloss_of(a: f32) -> f32 { let v = round(a * 255.0); return (v - floor(v / 16.0) * 16.0) / 15.0; }
 
+/// The light on a pixel of the scene. t2: light
+fn light_at(px: vec2i) -> vec4f { return textureLoad(t2, px / i32(g.fine.w), 0); }
+
 /// Light is worked out once per texel of the world, not per pixel of the screen, so it sits on the art like paint.
 fn texel_of(p: vec3f, n: vec3f) -> vec3i { return vec3i(floor((p + n * 0.012) * PPU)); }
 
@@ -114,7 +119,12 @@ fn beam(dir: vec3f) -> f32 { let c = dot(dir, g.fwd.xyz); return smoothstep(0.86
 fn hash(p: vec2f) -> f32 { var q = fract(vec3f(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 fn noise(p: vec2f) -> f32 {
     let i = floor(p); let f = fract(p); let u = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash(i), hash(i + vec2f(1.0, 0.0)), u.x), mix(hash(i + vec2f(0.0, 1.0)), hash(i + vec2f(1.0, 1.0)), u.x), u.y);
+    // `hash` at the four corners in one go: noise is asked for in so many places that its length counts.
+    let x = fract((i.xxxx + vec4f(0.0, 1.0, 0.0, 1.0)) * 0.1031); let y = fract((i.yyyy + vec4f(0.0, 0.0, 1.0, 1.0)) * 0.1031);
+    let d = x * (y + 33.33) + y * (x + 33.33) + x * (x + 33.33);
+    let h = fract((x + y + 2.0 * d) * (x + d));
+    let k = mix(h.xz, h.yw, u.x);
+    return mix(k.x, k.y, u.y);
 }
 /// The wind at a place: gusts, going the way it blows. `Sky::gust` says the same.
 fn blows_at(p: vec2f) -> vec2f {
@@ -180,18 +190,33 @@ fn high(t: vec2i, k: i32) -> vec2f {
 }
 /// A tile in units, whatever its heights are written in. Where there is a sky the ceiling is far above 90.
 struct Cell { solid: bool, ground: f32, ceil: f32, over: f32, stuff: f32, slack: f32 } // slack: how far its top may be from level; over: the outside top of rock and roofs; stuff: the top of round furniture, 0 for none
-fn cell_at(t: vec2i) -> Cell {
-    let o = tile_at(t);
+fn cell_at(t: vec2i) -> Cell { return cell_of(t, tile_at(t)); }
+fn cell_of(t: vec2i, o: vec4f) -> Cell {
     var c: Cell;
     c.solid = o.r > 0.5; c.slack = 0.02;
     if (g.disc.w < 0.5) { c.ground = o.a * 8.0 - 2.0; c.over = c.ground; c.ceil = o.b * 8.0; c.stuff = o.g * 8.0; return c; }
     let h = high(t, 0);
     c.ground = h.x; c.ceil = h.y; c.over = h.x;
     if (c.solid || c.ceil < 90.0) { c.over = high(t, 1).x; }
-    if (c.solid && o.a > 0.5) { c.slack = 0.5; }
+    if (c.solid) { c.slack = select(0.02, 0.5, o.g > 0.5); return c; }
     c.stuff = select(0.0, c.ground + o.g * 8.0, o.g > 0.0);
     return c;
 }
+// One look answers most steps of most rays where heights are written wide: a is the top of what is solid, or on an open tile of what a
+// ray may not go through, in eighths from 2 below, rounded up; b has a bit for the sky overhead, or how high the ceiling is at least, in halves
+// (under the sky, how high a cone stands there that holds all of the land in it: `sunlit` in sky.wgsl).
+fn clear_of(o: vec4f, z: f32) -> bool { return g.disc.w > 0.5 && o.a < 0.998 && z > o.a * 31.875 - 2.0; }
+/// Whether an open tile there has the sky over it.
+fn skyward(o: vec4f) -> bool { return g.disc.w > 0.5 && o.r < 0.5 && (u32(round(o.b * 255.0)) & 64u) != 0u; }
+/// Whether a ray goes through a tile between two heights with nothing in its way.
+fn free_of(o: vec4f, low: f32, top: f32) -> bool {
+    if (!clear_of(o, low)) { return false; }
+    if (o.r > 0.5) { return g.sun.w > 0.5; }
+    let b = round(o.b * 255.0);
+    return fract(b / 128.0) >= 0.5 || top < fract(b / 64.0) * 32.0 - 2.0;
+}
+/// How high the ceiling of a tile is.
+fn lid(t: vec2i) -> f32 { if (g.disc.w > 0.5) { return high(t, 0).y; } return tile_at(t).b * 8.0; }
 /// How high the ground is at a point, slopes and all: `rise` in land.rs.
 fn ground_in(p: vec2f) -> f32 {
     let t = vec2i(floor(p)); let c = cell_at(t);
@@ -219,11 +244,12 @@ fn smoke_at(p: vec3f) -> f32 {
 fn mist_at(z: f32, on: f32) -> f32 { return 0.085 * g.fall.z * exp(-0.7 * max(z - on - 0.2, 0.0) - 0.14 * max(on - g.zenith.w, 0.0)); }
 /// How high the ground of a tile is, whatever its heights are written in.
 fn foot(t: vec2i) -> f32 { if (g.disc.w > 0.5) { return high(t, 0).x; } return tile_at(t).a * 8.0 - 2.0; }
-/// How high its ceiling is.
-fn lid(t: vec2i) -> f32 { if (g.disc.w > 0.5) { return high(t, 0).y; } return tile_at(t).b * 8.0; }
-
-/// What nobody is ever without: the eye's own least light, `LEAST` in compose.wgsl.
-const LEAST_SEEN: f32 = 0.030;
+/// What nobody is ever without: the eye's own least light. How it falls on things is `least` in compose.wgsl.
+const LEAST: f32 = 0.030;
+/// Whoever breathes and moves in thick air parts it about them: how much of it is left so far from the eye, and how much of it
+/// there is on all the way to there, against air that nobody stands in.
+fn parted(s: f32) -> f32 { return smoothstep(0.8, 5.0, s); }
+fn parted_to(s: f32) -> f32 { let x = clamp((s - 0.8) / 4.2, 0.0, 1.0); return (4.2 * x * x * x * (1.0 - 0.5 * x) + max(s - 5.0, 0.0)) / max(s, 0.1); }
 /// Dark, never blind: however thick the air is, it hides nothing within reach of a blade (`VEIL_NEAR`, as for the guards), no more than
 /// a third of what stands within a few steps, and further off no more than four fifths.
 fn most_hid(away: f32) -> f32 { return mix(0.32 * smoothstep(0.8, 3.0, away), 0.8, smoothstep(4.0, 12.0, away)); }
@@ -236,159 +262,20 @@ fn gets_here(p: vec3f) -> f32 {
         took += takes_in(tile_at(vec2i(floor(q.xy))), vec2i(floor(q.xy)), q.z) * g.air.x + mist_at(q.z, on);
     }
     let away = distance(p, g.eye.xyz);
-    return max(exp(-took * 0.5 * away), 1.0 - most_hid(away));
-}
-
-/// How much of a light gets past something round that stands on the way, 0 to 1. `c` is its middle and `d` the light, both from the
-/// point that is lit; `top` its height. The edge is as soft as a flame is wide, and softer the nearer it stands to the flame.
-/// What stands close to the light hides no more than `most` for each tile it is away: a lamp in the hand would lose half the room.
-fn past(c: vec2f, d: vec3f, z: f32, top: f32, most: f32) -> f32 {
-    let flat2 = max(dot(d.xy, d.xy), 1e-6);
-    let k = dot(c, d.xy) / flat2;
-    if (k <= 0.0 || k >= 1.0) { return 1.0; }
-    let soft = min(0.03 + 0.2 * k, 0.15);
-    let wide = min(0.35, most * (1.0 - k) * sqrt(flat2));
-    let side = smoothstep(wide - soft, wide + soft, length(c - d.xy * k));
-    return max(side, smoothstep(top - soft, top + soft * 0.5, z + d.z * k));
+    return max(exp(-took * 0.5 * away * parted_to(away)), 1.0 - most_hid(away));
 }
 
 const TAKES: f32 = 0.75;
-/// What the air of a tile takes from light on one tile's length, `z` high: `World::air_takes` says the same.
+/// What the air of a tile takes from light on one tile's length, `under` its ceiling: `World::air_takes` says the same.
+fn takes_under(o: vec4f, under: f32) -> f32 {
+    let much = o.r * 2.2174;
+    return TAKES * much * much * (1.0 - smoothstep(0.25 + 0.9 * much, 0.7 + 1.9 * much, under));
+}
 fn takes_in(o: vec4f, t: vec2i, z: f32) -> f32 {
     if (o.r > 0.5 || o.r <= 0.0) { return 0.0; }
-    var top = o.b * 8.0;
-    if (g.disc.w > 0.5) { top = high(t, 0).y; }
-    let much = o.r * 2.2174;
-    return TAKES * much * much * (1.0 - smoothstep(0.25 + 0.9 * much, 0.7 + 1.9 * much, top - z));
+    return takes_under(o, lid(t) - z);
 }
 
-/// How much light gets from b to a: a walk over the tile grid, the one the rules use (`nav::clear`), with height added:
-/// a ray also has to pass under every lintel, under a door that is only part way up, over a rise in the ground and over low
-/// furniture. `most`: see `past`. Returns how much of it gets by, and what the air on its way took: a power of e. `light_goes` in
-/// lightway.rs is the same walk. Written out and not by `cell_at`: most of what a frame costs is spent here.
-fn passes(a: vec3f, b: vec3f, most: f32) -> vec2f {
-    let d = b - a;
-    let len = max(length(d.xy), 1e-3); let whole = length(d);
-    let wide = g.disc.w > 0.5; let airy = g.air.x > 0.0; let misty = g.fall.z > 0.0;
-    var t = vec2i(floor(a.xy));
-    let e = vec2i(floor(b.xy)); let from_t = t;
-    let own = tile_at(t);
-    let grace = select(0.0, 1.05 / len, own.r > 0.5);
-    let inv = 1.0 / max(abs(d.xy), vec2f(1e-5));
-    let st = select(vec2i(-1), vec2i(1), d.xy > vec2f(0.0));
-    let f = a.xy - vec2f(t);
-    var next = select(f, 1.0 - f, d.xy > vec2f(0.0)) * inv;
-    var left = 1.0; var took = 0.0; var last = 0.0; var here = own;
-    // Mist lies on the ground, which is asked for at both ends and not at every step.
-    var on = vec2f(0.0); if (misty) { on = vec2f(foot(t), foot(e)); }
-    // From the leaf of a shut door light goes along it, over the door's other tiles, as long as it stays on one side of its middle.
-    let side = (a.xy - vec2f(t) - 0.5) * (b.xy - vec2f(t) - 0.5);
-    var leaf = false;
-    if (own.r < 0.5) {
-        let mid = vec2f(t) + 0.5 - a.xy;
-        let by = own.g > 0.0 && length(mid) > 0.46;
-        var h = vec2f(0.0, own.b * 8.0);
-        if (wide) { h = high(t, 0); }
-        leaf = a.z > h.y + 0.05 && h.y < 7.9;
-        // The far side of a pillar's own tile is in its shadow too.
-        if (by && a.z < h.x + own.g * 8.0) { left = past(mid, d, a.z, h.x + own.g * 8.0, most); }
-    }
-    for (var i = 0; i < 40; i++) {
-        // The tile we are in, up to where the way leaves it.
-        let leaves = min(min(next.x, next.y), 1.0);
-        let mid_z = a.z + d.z * (last + leaves) * 0.5;
-        if (airy) { took += takes_in(here, t, mid_z) * (leaves - last) * whole; }
-        if (misty) { took += mist_at(mid_z, mix(on.x, on.y, (last + leaves) * 0.5)) * (leaves - last) * whole; }
-        last = leaves;
-        if (t.x == e.x && t.y == e.y) { return vec2f(left, took); }
-        var u = next.x;
-        if (next.x < next.y) { t.x += st.x; next.x += inv.x; } else { u = next.y; t.y += st.y; next.y += inv.y; }
-        if (u >= 1.0) { return vec2f(left, took); }
-        if (u <= grace) { if (airy) { here = tile_at(t); } continue; }
-        let o = tile_at(t);
-        here = o;
-        let z = a.z + d.z * u; let z_out = a.z + d.z * min(min(next.x, next.y), 1.0);
-        var top = o.b * 8.0 + 0.05; var stuff = o.g * 8.0;
-        if (wide) {
-            // Of what is solid the top, of what is open the ground and the ceiling: one call, for each is written out in full.
-            let h = high(t, select(0, 1, o.r > 0.5));
-            if (o.r > 0.5) { if (g.sun.w < 0.5 || z < h.x) { return vec2f(0.0); } continue; }
-            // A rise in the ground is in the way too.
-            if (z < h.x - 0.45) { return vec2f(0.0); }
-            top = h.y + 0.05; stuff += h.x;
-        }
-        else if (o.r > 0.5) { if (g.sun.w < 0.5 || z < o.a * 8.0 - 2.0) { return vec2f(0.0); } continue; }
-        if (z > top || z_out > top) {
-            if (leaf && ((t.y == from_t.y && side.y > 0.0) || (t.x == from_t.x && side.x > 0.0))) { continue; }
-            return vec2f(0.0);
-        }
-        if (o.g > 0.0) {
-            left *= past(vec2f(t) + 0.5 - a.xy, d, a.z, stuff, most);
-            if (left < 0.01) { return vec2f(0.0); }
-        }
-    }
-    return vec2f(0.0);
-}
-/// For `past`: the lamp in the hand, which is told by the sign of its color.a, and every other.
-fn most_of(a: f32) -> f32 { return select(9.0, 0.14, a < 0.0); }
-fn reach(a: vec3f, b: vec3f, most: f32) -> f32 { return passes(a, b, most).x; }
-
-// --- under a sky
-/// Rock is not square to its tile, and what is far off is not known to a hair: a point of a face may lie in the stone. Then the point
-/// to ask about is a little nearer to the eye.
-fn outside(p: vec3f) -> vec3f {
-    let c = cell_at(vec2i(floor(p.xy)));
-    if (!c.solid || p.z > c.over - c.slack) { return p; }
-    let to = g.eye.xyz - p;
-    return p + to * min(0.45 / max(length(to.xy), 0.01), 1.0);
-}
-/// Whether the sun gets to a point: over the tops of what is solid, and not through a roof.
-fn sunlit(at: vec3f, to: vec3f) -> f32 {
-    let p = outside(at);
-    var t = vec2i(floor(p.xy));
-    let here = cell_at(t);
-    // Under a roof, light only comes in at the side.
-    let in_ = !here.solid && here.ceil < 90.0 && p.z < here.ceil;
-    let inv = 1.0 / max(abs(to.xy), vec2f(1e-4));
-    let st = select(vec2i(-1), vec2i(1), to.xy > vec2f(0.0));
-    let f = p.xy - vec2f(t);
-    var next = select(f, 1.0 - f, to.xy > vec2f(0.0)) * inv;
-    var under = in_;
-    var u = 0.0;
-    for (var i = 0; i < 36; i++) {
-        if (under) { let c = cell_at(t).ceil; if (p.z + to.z * min(next.x, next.y) > c) { return 0.0; } }
-        if (next.x < next.y) { t.x += st.x; u = next.x; next.x += inv.x; } else { t.y += st.y; u = next.y; next.y += inv.y; }
-        let z = p.z + to.z * u;
-        if (z > g.moon.w) { return 1.0; }
-        let o = cell_at(t);
-        if (o.solid) { if (z < o.over - o.slack) { return 0.0; } under = false; continue; }
-        if (z < o.ground - 0.45) { return 0.0; }
-        if (o.ceil < 90.0) {
-            if (z < o.ceil) { under = true; } else if (z < o.over) { return 0.0; } else { under = false; }
-        } else { under = false; }
-        if (o.stuff > 0.0) {
-            let c = vec2f(t) + 0.5 - p.xy;
-            let k = dot(c, to.xy) / max(dot(to.xy, to.xy), 1e-4);
-            if (k > 0.0 && length(c - to.xy * k) < 0.35 && p.z + to.z * k < o.stuff) { return 0.0; }
-        }
-    }
-    return 1.0;
-}
-/// How much of the sky is over a point, 0 to 1: day comes some way in under a roof and dies there.
-fn opened(at: vec3f) -> f32 {
-    let p = outside(at);
-    var much = 0.0;
-    for (var k = 0; k < 9; k++) {
-        let q = p.xy + vec2f(f32(k % 3) - 1.0, f32(k / 3) - 1.0) * 1.6;
-        let o = cell_at(vec2i(floor(q)));
-        if (o.solid) { much += select(0.25, 1.0, p.z > o.over - 0.08 - o.slack); }
-        else if (o.ceil > 90.0 || p.z > o.ceil + 0.1) { much += 1.0; }
-    }
-    much /= 9.0;
-    let here = cell_at(vec2i(floor(p.xy)));
-    if (!here.solid && here.ceil < 90.0 && p.z <= here.ceil + 0.1) { return much * much * 1.2; }
-    return 0.45 + 0.55 * much;
-}
 // --- the colours of the land, by their names in palette.txt
 const SKY_TOP: i32 = 0;
 const SKY_MID: i32 = 1;
@@ -447,9 +334,9 @@ fn faded(c: vec3f, p: vec2f, fine: f32, k: f32, b: f32) -> vec3f {
     return mix(straw, c, smoothstep(0.0, 1.0, clamp(fresh * 1.5 - 0.25 + (fine - 0.5) * 0.5, 0.0, 1.0)));
 }
 /// What a meadow is coloured like at a point, for the ground and for the blades on it: lush in the hollows, yellower where it is
-/// dry. `fine` is a throw for the pixel or the blade, `k` from its dark tone to its light one.
-fn meadow(at: vec2f, fine: f32, k: f32, b: f32) -> vec3f {
-    let broad = noise(at * 0.17 + 5.0) + 0.35 * (noise(at * 0.05 + 31.0) - 0.5);
+/// dry. `broad` is `noise(at * 0.17 + 5.0)`, `fine` is a throw for the pixel or the blade, `k` from its dark tone to its light one.
+fn meadow(at: vec2f, broad_: f32, fine: f32, k: f32, b: f32) -> vec3f {
+    let broad = broad_ + 0.35 * (noise(at * 0.05 + 31.0) - 0.5);
     let dry = floor(clamp((broad - 0.52) * 2.8 + (fine - 0.5) * 0.5, 0.0, 1.0) * 4.0 + 0.2) / 4.0;
     let lush = floor(clamp((0.46 - broad) * 3.2 + (fine - 0.5) * 0.5, 0.0, 1.0) * 4.0 + 0.2) / 4.0;
     let dark = mix(mix(tint(MEADOW_DARK, b), tint(LUSH_DARK, b), lush), tint(DRY_DARK, b), dry);

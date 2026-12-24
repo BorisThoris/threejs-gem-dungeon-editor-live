@@ -82,6 +82,8 @@ impl Ui {
         }
         let h = &self.hud;
         if s.marks { self.marks.draw(pen, cx, cy); }
+        // Not over what is said at the top of a low screen.
+        if s.marks && h.low < cy - 36. { self.knowhow.draw(pen, cx, cy, ctx.w - 24., !self.marks.busy()); }
         let (age, reach, tc) = if h.kill < 0.3 { (h.kill / 0.3, 9, GOLD) } else { (h.hit / 0.18, 6, WHITE) };
         // What armour stopped is told by the bars instead.
         if age < 1. && (h.kill < 0.3 || !(s.marks && self.marks.stopped())) {

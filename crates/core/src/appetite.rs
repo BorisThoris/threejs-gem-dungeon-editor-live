@@ -114,6 +114,7 @@ impl World {
         if self.time < m.wits.bites_at { return true; }
         m.wits.bites_at = self.time + BITES_EVERY;
         if !self.appetite_bites(m, a, w) { m.wits.want = None; }
+        self.poison_meal(m, w.x, w.y);
         true
     }
 
@@ -146,21 +147,24 @@ impl World {
                     if edible(&g, s) && (g.x - m.x).hypot(g.y - m.y) < REACH + 0.2 { self.grain_out(k); m.maw.push(g); } else { k += 1; }
                 }
                 if m.maw.len() > had { m.wits.full_until = self.time + KEEPS; }
+                if m.maw.len() > had { self.codex_fed(m, w.row); }
                 m.maw.len() > had
             }
             Food::Pooled(s) => {
                 let Some((_, deep)) = self.pools.at(w.x, w.y).filter(|p| p.0 == s) else { return false };
                 self.pools.lift(self.pools.cell(w.x, w.y), LAPS.min(deep));
+                self.codex_fed(m, w.row);
                 true
             }
             Food::Growing(s) => {
                 let Some((_, deep)) = self.growth.at(w.x, w.y).filter(|p| p.0 == s) else { return false };
                 self.growth.lift(self.growth.cell(w.x, w.y), GRAZES.min(deep));
+                self.codex_fed(m, w.row);
                 // What shone goes on shining, inside it.
                 if s.row().grows.is_some_and(|g| g.light > 0) { m.fed = (m.fed + GRAZES * 0.5).min(1.); }
                 deep > LEAVES + GRAZES
             }
-            Food::Beast(_) => { self.sim.bitten.push((w.id, m.face)); m.wits.hungry_at = self.time + 0.4; false }
+            Food::Beast(_) => { self.codex_fed(m, w.row); self.sim.bitten.push((w.id, m.face, m.id)); m.wits.hungry_at = self.time + 0.4; false }
         }
     }
     /// Goes to the nest with it, if there is a nest and a way there.
@@ -179,12 +183,14 @@ impl World {
     }
     /// Those that were caught, once everybody has had their turn. It is nobody's deed.
     pub(crate) fn appetite_ends(&mut self, mobs: &mut [Mob]) {
-        for (id, a) in std::mem::take(&mut self.sim.bitten) {
+        for (id, a, by) in std::mem::take(&mut self.sim.bitten) {
             let Some(m) = mobs.iter_mut().find(|m| m.id == id && m.fightable()) else { continue };
+            let foul = m.poison_drawn();
             self.sim.wild = true;
             self.emit(Ev::RatSqueak, m.x, m.y, 1.);
             self.wound(m, 1, a, 0.1, Cut::None);
             self.sim.wild = false;
+            if let Some(m) = mobs.iter_mut().find(|m| m.id == by) { self.poison_mob(m, foul); }
         }
     }
 

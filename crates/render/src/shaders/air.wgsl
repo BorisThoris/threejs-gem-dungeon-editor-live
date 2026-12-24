@@ -45,13 +45,16 @@ const PAST_HANDS: f32 = 0.0205;
     let end = min(see.w, select(16.0, 42.0, g.fall.z > 0.0));
     var sum = 0.0; var hue = vec3f(0.0);
     for (var k = 0; k < 6; k++) {
-        let a = air_at(g.eye.xyz + see.xyz * end * (f32(k) + bayer(half_)) / 6.0);
-        sum += a.thick; hue += a.rgb * a.thick;
+        let s = end * (f32(k) + bayer(half_)) / 6.0;
+        let a = air_at(g.eye.xyz + see.xyz * s);
+        let thick = a.thick * parted(s);
+        sum += thick; hue += a.rgb * thick;
     }
     let gone = 1.0 - exp(-sum * end / 6.0);
-    // Below there is no such light but the eye's own least: the air makes none.
-    let light = vec3f(LEAST_SEEN * 0.5) + mix(g.horizon.rgb, g.fill.rgb, 0.5) * g.sun.w;
-    return vec4f(hue / sum * light * gone / g.out_.y, gone);
+    // Below there is no such light but the eye's own least, and little of that: what the air shows of itself lies over all that stands
+    // in it.
+    let light = vec3f(LEAST * 0.2) + mix(g.horizon.rgb, g.fill.rgb, 0.5) * g.sun.w;
+    return vec4f(hue / max(sum, 0.00001) * light * gone / g.out_.y, gone);
 }
 
 @vertex fn vs_lamp(@builtin(vertex_index) i: u32, v: In) -> Mid {
@@ -79,7 +82,6 @@ const PAST_HANDS: f32 = 0.0205;
     let s = near + off * tan(mix(a0, a1, bayer(half_)));
     let p = g.eye.xyz + see.xyz * s;
     let d2 = dot(m.at.xyz - p, m.at.xyz - p);
-    // The nearest few steps of air show little, more with every step: so nothing near is drowned, and no edge comes of it.
     let k = min(d2 / r2, 1.0);
     let air = air_at(p);
     let got = passes(p, m.at.xyz, most_of(m.color.a));
@@ -89,10 +91,11 @@ const PAST_HANDS: f32 = 0.0205;
     // The lamp in the hand throws its light ahead.
     let thrown = select(1.0, 0.35 + 0.9 * g.hand_color[0].a * smoothstep(0.3, 1.0, dot(see.xyz, g.fwd.xyz)), m.color.a < 0.0);
     // Vapour lets red by sooner than blue: so a flame is redder the more of it lies between.
-    var back = exp(-(got.y + air.thick * s * 0.5) * vec3f(0.85, 1.03, 1.28));
+    let hand = m.color.a < 0.0;
+    var back = exp(-(got.y * select(1.0, parted_to(sqrt(d2)), hand) + air.thick * s * parted_to(s) * 0.5) * vec3f(0.85, 1.03, 1.28));
     // By day an eye sees little of a lamp: compose.wgsl.
     if (g.sun.w > 0.5) { back *= 1.0 - 0.9 * min(luma(g.fill.rgb) * 1.6, 1.0); }
-    let much = air.thick * (a1 - a0) / off * fades * thrown * got.x * 0.45 * smoothstep(0.2, select(3.6, 2.4, m.color.a < 0.0), s);
+    let much = air.thick * (a1 - a0) / off * fades * thrown * got.x * 0.45 * parted(s);
     return vec4f(m.color.rgb * back * air.rgb * much / g.out_.y, 0.0);
 }
 

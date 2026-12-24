@@ -1,25 +1,57 @@
-// Colour x light, and what is only dark. t0: colour, t1: shape, t2: light
+// Colour x light, and what is only dark. t0: colour, t1: shape, t2: light. There are two of it: with `roof.wgsl` before it for below
+// ground, with `above.wgsl` for the land.
 @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f { return full(i); }
-/// What a pixel of the scene shows, with `dots` to dither its light by.
-fn shown(px: vec2i, p: vec3f, color: vec4f, n: vec3f, away: f32, to_eye: vec3f, dots: f32) -> vec3f {
-    var light = rolled(textureLoad(t2, px, 0).rgb * g.out_.y, 2.8, 2.8);
-    // An eye takes for white what throws everything back, and sees only a tint of the lamp on it.
-    var white = 0.0;
-    if (ABOVE) {
-        white = white_of(color.rgb);
-        if (white > 0.0) { light = mix(light, vec3f(max(light.r, max(light.g, light.b))) * vec3f(1.0, 0.92, 0.80), 0.65 * white); }
+/// The light on a pixel. Where light is coarser than the scene: that of the first of the places round it that is on the same
+/// surface and faces the same way, so that nothing shines through an edge.
+fn light_on(px: vec2i, far: f32, n: vec3f) -> vec4f {
+    let k = i32(g.fine.w);
+    let own = px / k; let off = px - own * k;
+    if (off.x + off.y == 0) { return textureLoad(t2, own, 0); }
+    for (var i = 0; i < 4; i++) {
+        let to = vec2i(i & 1, i >> 1u) * off;
+        if (i > 0 && to.x + to.y == 0) { continue; }
+        let s = textureLoad(t1, (own + to) * k, 0);
+        if (abs(far_of(s) - far) < 0.03 + far * 0.03 && dot(normal_of(s), n) > 0.85) { return textureLoad(t2, own + to, 0); }
     }
+    return textureLoad(t2, own, 0);
+}
+/// What a pixel of the scene shows by the light on it, with `dots` to dither its light by; a: how much of the sky is over it.
+fn shown(lamps: vec3f, p: vec3f, color: vec4f, n: vec3f, away: f32, to_eye: vec3f, dots: f32) -> vec4f {
+    let light = rolled(lamps * g.out_.y, 2.8, 2.8);
     // Beyond the lamp: only enough to doubt what you see.
     let faint = g.amb.rgb * (0.6 + 0.4 * n.z + 0.35 * max(dot(n, to_eye), 0.0)) * exp(-away * g.amb.a);
     let day = daylight(p, n, faint);
-    var lamp = band(light * day.a, dots); var sky = day.rgb;
-    // What is that bright is held back early, or all its hollows would drown in white.
-    if (white > 0.0) { lamp = mix(lamp, rolled(lamp, 0.3, 0.6), white); sky = mix(sky, rolled(sky, 0.8, 0.5), white); }
-    return color.rgb * (lamp + sky) + color.rgb * glow_of(color.a) * 2.6;
+    var lamp = lamplight(light, day.sky) * day.lamp; var open = day.light;
+    if (ABOVE) {
+        // An eye takes for white what throws everything back, and sees only a tint of the lamp on it. What is that bright is held
+        // back early, or all its hollows would drown in white.
+        let white = white_of(color.rgb);
+        if (white > 0.0) {
+            lamp = mix(lamp, vec3f(max(lamp.r, max(lamp.g, lamp.b))) * vec3f(1.0, 0.92, 0.80), 0.65 * white);
+            lamp = mix(lamp, rolled(lamp, 0.3, 0.6), white); open = mix(open, rolled(open, 0.8, 0.5), white);
+        }
+    }
+    return vec4f(color.rgb * (band(lamp, dots) + open) + color.rgb * glow_of(color.a) * 2.6, day.sky);
 }
-struct Glance { px: vec2i, p: vec3f, n: vec3f, away: f32, much: f32, }
-/// What a wet floor shows of the room above it: a short walk along the way out, through the picture itself. `much` is 0 if it
-/// comes to nothing that is in the picture.
+/// The least there is to see by, whatever has gone out. Every grain holds a little ether, and that glimmers in the grain's own
+/// colour, too faintly for any but an eye that has no other light. No rule counts it, and nobody is found by it.
+/// So far off, in tiles, all of it is seen; and by there no more than a trace, for the big shapes.
+const LEAST_NEAR: f32 = 2.0;
+const LEAST_FAR: f32 = 11.0;
+const LEAST_TRACE: f32 = 0.12;
+fn least(c: vec3f, color: vec3f, px: vec2i, p: vec3f, n: vec3f, to_eye: vec3f, away: f32, dots: f32) -> vec3f {
+    let own = max(luma(color), 0.002); let now = luma(c);
+    // The way a surface faces is what tells a wall from a floor and a step from its edge; what faces down has least.
+    let shape = 0.22 + 0.42 * max(n.z, 0.0) + 0.42 * max(dot(n, to_eye), 0.0) + 0.1 * min(n.z, 0.0);
+    // Pale stuff more than soot. Smoke, steam and the like take little of it close by, and more further off.
+    let want = LEAST * shape * (0.25 + 2.4 * pow(own, 0.7)) * mix(1.0, LEAST_TRACE, smoothstep(LEAST_NEAR, LEAST_FAR, away)) * (0.92 + 0.16 * dots);
+    // Only what is darker than that is raised, and only up to it: where there is light nothing changes.
+    if (now >= want) { return c; }
+    return c + mix(vec3f(0.85, 1.0, 1.2), color / own, 0.8) * max(want * (1.0 - 0.6 * cornered(px, p, n, away)) - now, 0.0);
+}
+/// What of the picture is met on a way: `much` of it, 0 if there is nothing.
+struct Glance { px: vec2i, p: vec3f, n: vec3f, away: f32, much: f32 }
+/// What a wet floor shows of the room above it: a short walk along the way out, through the picture itself.
 fn glance(p: vec3f, way: vec3f, dots: f32) -> Glance {
     var s = 0.1 + 0.08 * dots;
     for (var k = 0; k < 14; k++) {
@@ -40,6 +72,7 @@ fn glance(p: vec3f, way: vec3f, dots: f32) -> Glance {
     }
     return Glance(vec2i(0), p, way, 0.0, 0.0);
 }
+// `sky.wgsl` says why nothing long is called from two places here: each call is another copy for some compilers to chew on.
 @fragment fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
     let px = vec2i(at.xy);
     let color = textureLoad(t0, px, 0);
@@ -48,11 +81,12 @@ fn glance(p: vec3f, way: vec3f, dots: f32) -> Glance {
     let bare = far <= 0.0;
     if (bare && !ABOVE) { return vec4f(0.0, 0.0, 0.0, 1.0); }
     let way = normalize(ray(at.xy));
-    var n = vec3f(0.0); var p = g.eye.xyz + way * 200.0; var away = 200.0; var dots = bayer(px);
-    var c = vec3f(0.0);
-    // Everything is asked for once, whoever wants it: written out twice, some compilers take seconds over it.
-    var mirror = 0.0; var back = way;
+    var p = g.eye.xyz + way * 200.0; var n = vec3f(0.0); var away = 200.0; var dots = bayer(px);
+    var lit = vec3f(0.0); var slant = 0.0; var lamps = vec4f(0.0); var sky = 0.0;
     let gloss = gloss_of(color.a);
+    // A pool shines whatever its colour. Standing water has the sky in it, more the flatter one looks.
+    var pool = false; var water = false; var out_way = way; var up = way;
+    var back = vec3f(0.0); var seen = Glance(px, p, n, 0.0, 0.0);
     if (!bare) {
         n = normal_of(shape);
         p = g.eye.xyz + ray(at.xy) * far;
@@ -60,37 +94,47 @@ fn glance(p: vec3f, way: vec3f, dots: f32) -> Glance {
         // The dither belongs to the texels. Where those are smaller than pixels it would only crawl, so it stops.
         dots = mix(bayer3(texel_of(p, n)), 0.5, smoothstep(7.0, 10.0, away));
         let to_eye = normalize(g.eye.xyz - p);
-        enter(p, n);
-        c = shown(px, p, color, n, away, to_eye, dots);
-        if (g.wet.x > 0.5) {
-            // The inspector's lens: its own colours, flat but for the way they face, and the rest of the world almost out.
-            if (glow_of(color.a) > 0.97) { return vec4f(color.rgb * (0.6 + 0.4 * max(dot(n, to_eye), 0.0)) / g.out_.y, 1.0); }
-            return vec4f(vec3f(luma(c)) * 0.16 / g.out_.y, 1.0);
+        lamps = light_on(px, far, n);
+        let lens = g.wet.x > 0.5;
+        // The inspector's lens: its own colours, flat but for the way they face, and the rest of the world almost out.
+        if (lens && glow_of(color.a) > 0.97) { return vec4f(color.rgb * (0.6 + 0.4 * max(dot(n, to_eye), 0.0)) / g.out_.y, 1.0); }
+        slant = 1.0 - max(dot(n, to_eye), 0.0);
+        out_way = reflect(-to_eye, n);
+        pool = !lens && n.z > 0.9 && gloss > 0.25 && gloss < 0.97;
+        water = !lens && ABOVE && gloss > 0.97 && n.z > 0.6;
+        up = select(out_way, vec3f(out_way.xy, abs(out_way.z)), water);
+        // First what is here, then what it mirrors.
+        for (var k = 0; k < 2; k++) {
+            var on = Glance(px, p, n, away, 1.0); var by = lamps.rgb; var from_ = to_eye;
+            if (k == 1) {
+                if (!pool && !water) { break; }
+                seen = glance(p, up, dots);
+                if (seen.much <= 0.0) { break; }
+                on = seen; by = light_at(seen.px).rgb; from_ = -up;
+            }
+            let got = shown(by, on.p, textureLoad(t0, on.px, 0), on.n, on.away, from_, dots);
+            if (k == 0) { lit = got.rgb; sky = got.a; } else { back = got.rgb * seen.much; }
         }
-        let slant = 1.0 - max(dot(n, to_eye), 0.0);
-        back = reflect(-to_eye, n);
-        if (n.z > 0.9 && gloss > 0.25 && gloss < 0.97) {
-            // A pool shines whatever its colour: with the flames that glance off it, and at a slant with the room.
-            let light = textureLoad(t2, px, 0) * g.out_.y;
-            let glint = light.rgb / max(luma(light.rgb), 0.001) * light.a;
-            c += (floor(glint * 6.0 + dots) / 6.0) * 0.55 * gloss;
-            mirror = gloss * (0.12 + 0.68 * slant * slant * slant);
-        } else if (ABOVE && gloss > 0.97 && n.z > 0.6) {
-            // Standing water has the sky in it, more the flatter one looks.
-            mirror = 0.12 + 0.75 * slant * slant * slant;
-            c = c * (1.0 - mirror) + sun_on(p, back);
-            back = vec3f(back.xy, abs(back.z));
-        }
+        if (lens) { return vec4f(vec3f(luma(lit)) * 0.16 / g.out_.y, 1.0); }
     }
-    var seen = Glance(px, p, n, 0.0, 0.0);
-    if (mirror > 0.0) {
-        seen = glance(p, back, dots);
-        mirrored_in();
-        if (seen.much > 0.0) { c += shown(seen.px, seen.p, textureLoad(t0, seen.px, 0), seen.n, seen.away, -back, dots) * seen.much * mirror; }
+    if (bare || ((pool || water) && seen.much == 0.0)) { back = open_air(up, bare, sky, dots); }
+    if (bare) {
+        lit = back;
+        if (g.wet.x > 0.5) { return vec4f(vec3f(luma(lit)) * 0.16 / g.out_.y, 1.0); }
     }
-    if (bare || (mirror > 0.0 && seen.much <= 0.0)) { c += open_air(p, back, bare, dots) * select(mirror, 1.0, bare); }
-    if (bare && g.wet.x > 0.5) { return vec4f(vec3f(luma(c)) * 0.16 / g.out_.y, 1.0); }
-    if (!bare) { c = distance_on(c, p, away); }
+    if (pool) {
+        // With the flames that glance off it, and at a slant with the room.
+        let light = lamps * g.out_.y;
+        let glint = light.rgb / max(luma(light.rgb), 0.001) * light.a;
+        lit += (floor(glint * 6.0 + dots) / 6.0) * 0.55 * gloss + back * gloss * (0.12 + 0.68 * slant * slant * slant);
+    }
+    var c = lit;
+    if (!bare) {
+        if (water) { lit = mix(lit, back, 0.12 + 0.75 * slant * slant * slant) + sun_in(out_way) * sky; }
+        c = far_off(lit, p, away, sky);
+    }
     c = weathered(c, px, p, n, way, away);
+    // Under the open sky the night has its own light.
+    if (!bare && sky < 1.0) { c = mix(least(c, color.rgb, px, p, n, -way, away, dots), c, sky); }
     return vec4f(c / g.out_.y, 1.0);
 }
