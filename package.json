@@ -1,7 +1,7 @@
 {
     "name": "threejs-gem-dungeon-editor",
     "private": true,
-    "version": "2.1.2",
+    "version": "2.1.3",
     "type": "module",
     "description": "Gem Dungeon's web build and project metadata scripts. The game itself is Rust: see Cargo.toml.",
     "author": "Boris Bostandzhiev",

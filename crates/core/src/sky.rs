@@ -166,6 +166,8 @@ impl Sky {
     }
     /// Whether nothing is over a tile, by its place in the floor's.
     pub fn over(&self, i: usize) -> bool { self.on && self.open.get(i).copied().unwrap_or(false) }
+    /// The roof there has gone.
+    pub(crate) fn opens(&mut self, i: usize) { if let Some(o) = self.open.get_mut(i) { *o = true; } }
     pub(crate) fn to_text(&self) -> String { format!("sky={},{},{},{},{},{},{},{},{}", self.seed, self.clock, self.soaked, self.lying, self.drift, self.ahead, self.out, self.late, self.lanterns) }
     /// As `to_text` wrote it. A save from before there was a sky says nothing, and gets the first morning.
     pub(crate) fn from_text(s: Option<&str>, seed: u32) -> Sky {

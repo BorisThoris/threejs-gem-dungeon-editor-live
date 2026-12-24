@@ -389,8 +389,7 @@ pub mod lying {
     pub const LOOKS_EVERY: u32 = 64;
     pub const BESIDE: i32 = 8;
 }
-/// What is thrown or put down out of the satchel: see `crate::tossing`.
-/// The satchel off the back.
+/// The satchel off the back: see `crate::bags`.
 pub mod bags {
     /// The places of the belt, which stay on; and how many there are in a satchel, across and deep.
     pub const BELT: usize = 4;
@@ -405,6 +404,7 @@ pub mod bags {
     /// How near the line of the eyes goes by the middle of what is pointed at.
     pub const POINTS: f32 = 0.27;
 }
+/// What is thrown or put down out of the satchel: see `crate::tossing`.
 pub mod tossing {
     /// How far off the feet a hand lays something down, in tiles, and how near them at the least.
     pub const ARM: f32 = 1.25;
@@ -434,7 +434,7 @@ pub mod tossing {
     pub const LONGEST: usize = 120;
     pub const SHOWN: [u8; 3] = [214, 204, 184];
     /// Nearer than this to who throws, in tiles, none is shown.
-    pub const CLEAR: f32 = 1.4;
+    pub const CLEAR: f32 = 0.9;
     pub const RING: usize = 12;
     pub const ROUND: f32 = 0.2;
 }
@@ -1593,6 +1593,8 @@ pub mod ground {
     pub const THICK: f32 = 0.13;
     pub const LASTS: f32 = 6.;
     pub const MOST: f32 = 6.;
+    /// How thick a floor is where somebody digs through it.
+    pub const WHOLE: f32 = 1.;
     /// It is weighed once in so many steps. It shows cracks when so much of it is used up, and once all is, it warns for so many seconds.
     pub const EVERY: u32 = 8;
     pub const CRACKS: f32 = 0.25;
@@ -1634,14 +1636,13 @@ pub mod traps {
     /// down, and neither does a skin of ice.
     pub const WEIGHT: f32 = 30.;
     pub const HEAVY: f32 = 1150.;
-    /// Seconds from the step to what comes of it: spikes, a false flag, a dart. How long spikes stay up, how long whoever they
-    /// have gone into holds them there by standing still, and a dart plate until it is set again.
+    /// Seconds from the step to what comes of it: spikes, a false flag, a dart. How long spikes stay up, and how long whoever they
+    /// have gone into holds them there by standing still.
     pub const SPIKES_ARM: f32 = 0.35;
     pub const FLAG_ARMS: f32 = 0.5;
     pub const DART_ARMS: f32 = 0.45;
     pub const STAYS_UP: f32 = 1.;
     pub const HOLDS: f32 = 3.;
-    pub const DART_SETS: f32 = 4.;
     /// Beats from one bite of what eats it to the next, and grains to a bite.
     pub const EATEN_EVERY: u32 = 12;
     pub const EATS: usize = 6;
@@ -1651,9 +1652,9 @@ pub mod traps {
     /// How far a dart flies, how high, and what it does to furniture.
     pub const ROW: f32 = 12.;
     pub const DART_H: f32 = 1.;
-    /// Tiles a second that it flies, and how many there are behind a wall.
+    /// Tiles a second that it flies, and how many go into one bow.
     pub const DART_FLIES: f32 = 26.;
-    pub const QUIVER: u8 = 6;
+    pub const QUIVER: u8 = 4;
     pub const DART_CHIPS: i32 = 1;
 }
 /// Alcoves behind bars: see `crate::cages`.
@@ -2750,6 +2751,8 @@ pub mod snow {
     pub const TRODDEN: f32 = 170.;
     /// Depth of a cell that a crumb of it in the air stands for, how many fly at once at the most, and what they look like.
     pub const CRUMB: f32 = 24.;
+    /// How many cells away what finds no room may roll.
+    pub const ROLLS: i32 = 10;
     pub const FLUNG: u32 = 240;
     pub const WHITE: [u8; 3] = [232, 238, 246];
     /// A foot that goes through this much of it, loose, throws some up: so far round, so much, and so fast.
@@ -2761,6 +2764,16 @@ pub mod snow {
     pub const JOLTED: f32 = 0.6;
     /// Where it is so much over freezing no snow was ever left on a thing.
     pub const KEEPS_OFF: f32 = 20.;
+    /// How much of the warmth under a roof gets through it, and from how much over freezing none was ever left on one.
+    pub const THROUGH: f32 = 0.1;
+    pub const THAWS_ROOF: f32 = 3.;
+    /// How much of loose snow is ice.
+    pub const LOOSE: f32 = 0.3;
+    /// So steep a roof lets it go, once it is so deep there and dry.
+    pub const STEEP: f32 = 0.6;
+    pub const SLIDES: f32 = 70.;
+    /// So many tiles from the eaves at the most.
+    pub const REACHES: usize = 8;
     pub const SHAKEN: f32 = 0.9;
     pub const BOUGHS: f32 = 0.3;
     /// What is left on a way that people have gone all day.
@@ -3077,6 +3090,14 @@ pub mod song {
 pub mod heaps {
     /// How high a full cell of it stands, in tiles.
     pub const HIGH: f32 = 1.;
+    /// So many full cells of it may lie on each other in one, if the roof lets them; and so many cells may have some of it.
+    pub const TALL: f32 = 8.;
+    pub const HEAPS_MAX: usize = 16384;
+    /// How many units a full cell has. An amount is always a whole number of them, and `TALL` cells of them are still exact in an
+    /// `f32`: whatever slides from one cell to another, no unit comes or goes.
+    pub const UNITS: f32 = 1048576.;
+    /// How many cells that slide get a look each time what runs does. The rest wait.
+    pub const AWAKE: usize = 640;
     /// The least that slides, in full cells: less than that stays, or a heap would never come to rest.
     pub const LEAST: f32 = 0.004;
     /// How far water creeps into a heap from its foot, in cells.
@@ -3108,6 +3129,34 @@ pub mod slake {
     /// How wet a body has to be to set it off with its feet, over how damp it is by itself, and how far off that is, in tiles.
     pub const FEET: f32 = 0.02;
     pub const TREADS: f32 = 0.2;
+}
+
+/// Water in what heaps. See `crate::sands`.
+pub mod sands {
+    /// So full of water it holds together as well as it ever does.
+    pub const DAMP: f32 = 0.1;
+    /// What of its water is free to run, beyond the share it keeps, before it counts as standing in it; and how far over that
+    /// water what lies there bears nothing either, in tiles.
+    pub const FREE: f32 = 0.05;
+    pub const FRINGE: f32 = 0.06;
+    /// How much steeper it rests frozen, when it was damp.
+    pub const FROZEN: f32 = 4.;
+    /// The share of what it can hold that never runs out of it again, and has to dry.
+    pub const KEEPS: f32 = 0.2;
+    /// How much higher the water in it has to stand than what lies beside it before it runs out there, in tiles.
+    pub const SEEPS: f32 = 0.05;
+    /// The least that goes from one cell to the next, in full cells.
+    pub const LEAST: f32 = 0.0005;
+    /// How many cells are asked in a step whether they dry.
+    pub const DRIES: usize = 16;
+    /// In how many steps all are asked once whether they bake or slake.
+    pub const TURNS: usize = 16;
+    /// How near under its top water stands in sand that a foot or a stone goes into, how deep that has to lie, how fast it goes
+    /// down, in tiles a second, and what of the sand's depth stays under it.
+    pub const CRUST: f32 = 0.15;
+    pub const LIES: f32 = 0.3;
+    pub const SINKS: f32 = 0.25;
+    pub const FLOOR: f32 = 0.1;
 }
 
 /// Earth against old walls outdoors, and roads worn hollow (`banks.rs`).
@@ -3196,6 +3245,17 @@ pub mod picks {
     pub const OVERHEAD: f32 = 1.85;
     pub const ROOF: f32 = 0.04;
     pub const CRUMBS: usize = 10;
+    /// How many blocks held on all sides one has to break to be through a floor. Half way down one hears what is below; and where the hole gets
+    /// deeper to look at, and by how much.
+    pub const DEEP: f32 = 5.5;
+    pub const HALF_WAY: f32 = 0.5;
+    /// What stands further than this from the line of a blow at the floor is not in its way.
+    pub const ASIDE: f32 = 0.6;
+    /// However soft it is, no blow takes more of a floor than this.
+    pub const AT_MOST: f32 = 0.17;
+    pub const NOTCHES: [(f32, f32); 2] = [(0.25, 0.1), (0.6, 0.1)];
+    /// Tiles from a stair.
+    pub const FROM_STAIRS: f32 = 2.5;
     /// Of the rooms where rock is bare and nobody mined, so many have one lying in them.
     pub const IN_ROCK: f32 = 0.2;
 }
@@ -3253,6 +3313,12 @@ pub mod layers {
     pub const SEAM_GAPS: i32 = -300;
     /// Flint: from band to band, how thick one is, and how long its pieces are; a piece is missing where the wave is under the last.
     pub const FLINT: (i32, i32, i32, i32) = (96, 16, 160, -350);
+    /// Caverns in the limestone: how far it is from one bend to the next, how wide they are, in 1024ths of the wave they follow, and by
+    /// how much more or less. How high the highest reach up and down from the middle of the bed, in hundredths of its thickness; and
+    /// how deep a stream stands in those.
+    pub const CAVES: (i32, i32, i32) = (1280, 130, 90);
+    pub const CAVE_HIGH: i32 = 42;
+    pub const STREAM: i32 = 20;
     /// How much of the sand stands in water, from its foot up; and how wet it is where it only seeps, of 255.
     pub const HANGS: i32 = 48;
     pub const DAMP: u8 = 64;
@@ -3262,4 +3328,48 @@ pub mod layers {
     /// How deep the turf is; how deep the earth, by how much more or less, and over what length.
     pub const TURF: i32 = 16;
     pub const EARTH: (i32, i32, i32) = (80, 28, 512);
+}
+
+/// How a floor is gone through: see `delve::mission`.
+pub mod routes {
+    /// So many layouts are tried of what a floor was dealt before it is dealt again.
+    pub const PATIENCE: u32 = 12;
+    /// How often two ways that run side by side are joined, at each room.
+    pub const RUNGS: f32 = 0.6;
+    /// What a place on the short way is worth to a trap, to a shop or a shrine, to a riddle and to an arena, beside a roll of 0 to 1. A floor
+    /// is one of these: traps, somewhere to stop, something to work out, a fight one can walk past, or none of them more than another.
+    pub const TENORS: [[f32; 4]; 5] = [[3., -5., -2., -9.], [-3., 3., -2., -9.], [-3., -5., 3., -9.], [-3., -5., -2., 5.], [0., -2., 0., -9.]];
+}
+/// Parts of machines: see `crate::machines`.
+pub mod machines {
+    /// What must lie on a plate for it to go down, in grains of stone, and from what weight on one thing counts for that.
+    pub const PRESSES: f32 = 30.;
+    pub const PRESS_ONE: f32 = 200.;
+    /// How often it is looked at, in beats, and how long a plate takes to come up again.
+    pub const LOOKS: u32 = 8;
+    pub const RISES: f32 = 0.3;
+    /// Seconds to draw a bow, and how often its weight can do that on its way down.
+    pub const DRAW_SECS: f32 = 1.4;
+    pub const WINDS: f32 = 4.;
+    /// The share of a weight that still draws, of a string that still holds, and of a link that hands on a pull.
+    pub const DRAWS_WITH: f32 = 0.6;
+    pub const STRUNG: f32 = 0.55;
+    pub const LINK: f32 = 0.34;
+    /// How high in a tile of chain the links begin.
+    pub const GROOVE: f32 = 0.018;
+    /// Where on its tile a bow hangs, how far beside it its weight does, how far both must be from what else hangs there, how high the
+    /// room must be, how far up or down the ground may go between, and how many tiles of chain there are at most.
+    pub const HUNG: f32 = 0.48;
+    pub const BESIDE: f32 = 0.42;
+    pub const APART: f32 = 0.95;
+    pub const HEADROOM: f32 = 1.9;
+    pub const UNEVEN: f32 = 0.3;
+    pub const CHAIN: i32 = 16;
+    /// Parts that a pull goes through at the most.
+    pub const HOPS: usize = 40;
+    /// How far a plate is moved that no wall can shoot at, and how far it stays from where one comes in.
+    pub const MOVES: i32 = 4;
+    pub const FROM_START: f32 = 4.;
+    /// From how far off a dart on the floor is laid in.
+    pub const PICKS_UP: f32 = 1.3;
 }

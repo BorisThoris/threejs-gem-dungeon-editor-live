@@ -6,8 +6,9 @@ use gem_core::state::World;
 use gem_core::tuning::FLOORS;
 
 const SINGLE: [Purpose; 5] = [Purpose::Workshop, Purpose::Nursery, Purpose::Archive, Purpose::Haven, Purpose::Mine];
-fn worlds() -> impl Iterator<Item = World> {
-    (0..60u32).flat_map(|s| (1..=FLOORS).map(move |d| World::lab_on(Floor::generate(s.wrapping_mul(0x9e37_79b1), d, Default::default()))))
+fn worlds() -> impl Iterator<Item = World> { first(60) }
+fn first(n: u32) -> impl Iterator<Item = World> {
+    (0..n).flat_map(|s| (1..=FLOORS).map(move |d| World::lab_on(Floor::generate(s.wrapping_mul(0x9e37_79b1), d, Default::default()))))
 }
 
 #[test]
@@ -44,7 +45,10 @@ fn nobody_lies_in_wait_in_a_haven() {
 #[test]
 fn a_mine_has_what_was_dug_for_and_an_archive_knows_what_is_walled_up() {
     let (mut mines, mut ore, mut rooms, mut other, mut told) = (0, 0, 0, 0, 0);
-    for w in worlds() {
+    // One floor in ten has a mine: in sixty runs that is ten of them or twenty.
+    for w in first(400) {
+        // How much ore there is goes by the floor, so a mine is held against the other rooms of its own.
+        let dug = w.floor.rooms.iter().any(|r| w.floor.site(r.id).purpose == Purpose::Mine);
         for r in w.floor.rooms.iter().filter(|r| r.kind == RoomKind::Normal) {
             let n = w.floor.things.iter().filter(|t| t.room == r.id && t.kind == ThingKind::Ore).count();
             match w.floor.site(r.id).purpose {
@@ -54,12 +58,12 @@ fn a_mine_has_what_was_dug_for_and_an_archive_knows_what_is_walled_up() {
                     (mines, ore) = (mines + 1, ore + n);
                 }
                 p => {
-                    (rooms, other) = (rooms + 1, other + n);
+                    if dug { (rooms, other) = (rooms + 1, other + n); }
                     if p == Purpose::Archive && !w.secrets.hollows.is_empty() { told += 1; assert!(w.floor.things.iter().any(|t| t.room == r.id && t.kind == ThingKind::Slip), "nothing written down in {}", r.name); }
                 }
             }
         }
     }
-    println!("{ore} seams in {mines} mines, {other} in {rooms} other rooms; {told} archives that know of a hollow");
+    println!("{ore} seams in {mines} mines, {other} in {rooms} other rooms beside them; {told} archives that know of a hollow");
     assert!(ore * rooms > other * mines * 3 && told > 3, "{ore} in {mines}, {other} in {rooms}, {told}");
 }

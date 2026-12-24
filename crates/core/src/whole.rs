@@ -82,7 +82,7 @@ impl World {
         let mut o = Out(vec![], Some(vec![]));
         self.put(&mut o);
         let mut i = In::new(&o.0);
-        let w = World::get(&mut i);
+        let w = World::get(&mut i).map(|mut w| { w.floor.count_things(); w });
         let at = o.0.len() - i.left.len();
         let Some(mut w) = w else { return format!("it reads as far as {} (byte {at} of {})", o.1.iter().flatten().take_while(|m| m.0 <= at).last().map_or("nothing", |m| m.1), o.0.len()) };
         if w.save_sane().is_none() { return format!("whole.rs:{} says no", NO.load(std::sync::atomic::Ordering::Relaxed)); }
@@ -127,7 +127,8 @@ impl World {
         if of != format!("{:016x}", shape_asleep()) { return None; }
         let packed = miniz_oxide::inflate::decompress_to_vec_with_limit(&bytes(all)?, MOST).ok()?;
         let mut i = In::new(&packed);
-        let l = Lifted::get(&mut i).filter(|_| i.left.is_empty() && !i.other)?;
+        let mut l = Lifted::get(&mut i).filter(|_| i.left.is_empty() && !i.other)?;
+        l.floor.count_things();
         if PlaceId::of(l.depth, self.cycle) != id || id == self.floor.place || self.asleep.places().any(|p| p == id) { return None; }
         let mut w = self.clone();
         w.place_lays(l);
@@ -172,7 +173,7 @@ impl World {
     /// The world out of `save_pack`, and whether it holds a body of a blueprint that this build does not have.
     pub fn save_unpack(packed: &[u8]) -> (Option<World>, bool) {
         let mut i = In::new(packed);
-        let w = World::get(&mut i);
+        let w = World::get(&mut i).map(|mut w| { w.floor.count_things(); w });
         let (done, other) = (i.left.is_empty(), i.other);
         (w.filter(|_| done && !other).and_then(|mut w| { w.save_sane()?; w.save_again()?; w.audit().ok()?; Some(w) }), other)
     }
@@ -199,7 +200,7 @@ impl World {
         yes(f.room_at.iter().all(|r| (-2..rooms as i32).contains(&(*r as i32))) && f.door_at.iter().all(|d| (-1..f.doors.len() as i32).contains(&(*d as i32))))?;
         yes(f.rooms.iter().enumerate().all(|(i, r)| r.id == i && r.w > 0 && r.h > 0 && r.w <= w && r.h <= h && tile(r.x, r.y) && tile(r.x + r.w - 1, r.y + r.h - 1) && tile(r.cx, r.cy) | (r.cx.abs() < 1000 && r.cy.abs() < 1000) && r.links.iter().all(|l| *l < rooms)))?;
         yes(f.doors.iter().all(|d| d.room < rooms && d.other < rooms && (1..=512).contains(&d.wide) && d.tiles().into_iter().all(|(x, y)| x > 0 && y > 0 && x < w - 1 && y < h - 1)))?;
-        yes(f.things.iter().enumerate().all(|(i, t)| t.id == i && on(t.x, t.y) && room(t.room as i32)))?;
+        yes(f.things.iter().all(|t| on(t.x, t.y) && room(t.room as i32)))?;
         yes(f.spawns.iter().all(|s| on(s.x, s.y) && s.room < rooms) && f.opened.iter().all(|i| *i < n))?;
         yes(on(f.start.0, f.start.1) && on(f.exit.0, f.exit.1) && f.exit_room < rooms)?;
         yes(f.made.iter().all(|m| m.room < rooms && m.smith.is_none_or(|t| t < things) && m.lies.iter().all(|l| on(l.x, l.y) && l.from.is_none_or(|t| t < things))))?;
@@ -244,7 +245,7 @@ impl World {
         yes(b.weak.iter().all(|k| k.x > 0 && k.y > 0 && k.x < w - 1 && k.y < h - 1 && room(k.room as i32)) && b.falls.iter().all(|k| on(k.x, k.y) && if matches!(k.load, Load::Bay(_)) { k.thing == usize::MAX } else { k.thing < things }) && b.leaves.iter().all(|l| !l.body.skin.is_empty()))?;
         yes(b.sane() && b.rests.iter().map(|r| r.load).chain(b.falls.iter().map(|k| k.load)).all(|l| match l { Load::Roof => true, Load::Hangs(t) => t < things, Load::Boards(t) | Load::Bay(t) => t < n }) && b.rests.iter().all(|r| match r.on { On::Thing(t) => t < things, On::Wall(t, _) => t < n }))?;
         // A span has its own number where a roof has its room.
-        yes(b.frames.iter().all(|k| room(k.room as i32)) && b.frames.iter().chain(&b.spans).all(|k| k.sane(n, things)) && b.fallen.iter().chain(&b.held).all(|t| *t < n))?;
+        yes(b.frames.iter().all(|k| room(k.room as i32)) && b.frames.iter().chain(&b.spans).all(|k| k.sane(n, things)) && b.beams.iter().all(|k| k.sane(n, rooms)) && b.fallen.iter().chain(&b.held).all(|t| *t < n))?;
         let (cell, hid) = (|c: &(i32, i32)| c.0 > 0 && c.1 > 0 && c.0 < w - 1 && c.1 < h - 1, &self.secrets);
         yes(hid.hollows.iter().all(|h| cell(&h.seam) && h.out.0.abs() + h.out.1.abs() == 1 && h.room < rooms && !h.cells.is_empty() && h.cells.iter().all(cell)))?;
         yes(hid.stowed.iter().all(|s| s.thing < things) && hid.seams.iter().all(|s| s.thing < things) && hid.frozen.iter().all(|z| on(z.at.0, z.at.1) && z.room < rooms))?;
@@ -254,7 +255,7 @@ impl World {
         yes((self.traces.w, self.traces.h) == (w * CELLS, h * CELLS))?;
         yes(self.streams.sane(w, h) && f.springs.iter().all(|s| s.x > 0 && s.y > 0 && s.x < w - 1 && s.y < h - 1 && (1..=16).contains(&s.wide)))?;
         let doors = f.doors.len();
-        yes(self.hoard.iter().all(|c| c.thing < things && f.things[c.thing].kind == crate::map::ThingKind::Coffer) && s.sprung.iter().all(|t| *t < things) && s.quivers.iter().all(|q| q.0 < things) && s.darts.iter().all(|d| d.sane(f.w as f32, f.h as f32)) && self.fate.sane(doors))?;
+        yes(self.hoard.iter().all(|c| c.thing < things && f.things[c.thing].kind == crate::map::ThingKind::Coffer) && s.sprung.iter().all(|t| *t < things) && s.darts.iter().all(|d| d.sane(f.w as f32, f.h as f32)) && self.fate.sane(doors))?;
         yes(self.wonder.as_ref().is_none_or(|m| m.room < rooms && on(m.at.0, m.at.1) && m.lights.iter().all(|l| on(l.0, l.1))))?;
         yes(self.codex.sane() && s.rounds.len() <= crate::folk::PEOPLE.len() && s.rounds.iter().all(|r| r.0.0 < n || r.0.0 == usize::MAX))?;
         yes(self.odds.here.as_ref().is_none_or(|h| on(h.at.0, h.at.1) && h.rooms.iter().all(|r| *r < rooms)))?;
@@ -273,7 +274,7 @@ impl World {
         self.floor.place = crate::places::PlaceId::of(self.depth, self.cycle);
         self.pools.lie_again(&self.floor)?;
         self.growth.lie_again(&self.floor)?;
-        crate::past::takes_over(self, [0; 12]);
+        crate::past::takes_over(self, [0; 13]);
         self.smoke.lie_again(self.floor.tiles.len(), self.floor.w as usize)?;
         self.stars.again();
         let (f, s) = (&self.floor, &mut self.sim);

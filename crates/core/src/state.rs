@@ -435,6 +435,9 @@ pub enum Ev {
     Looms,
     /// Something out of the satchel is thrown.
     Thrown,
+    /// A bow in a wall. n: 0 its weight starts to draw it, 1 it is caught by its latch or something is laid in or taken out, 2 it goes with
+    /// nothing in it, 3 its weight is wound up by hand.
+    BowDraws,
     /// A satchel is set down (`n` 0), taken up (1), or something goes into it (2).
     Satchel,
     Notice,

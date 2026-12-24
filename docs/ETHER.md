@@ -191,7 +191,7 @@ the seam. A noise adds to the load for a moment, and fells only what was cut or 
 
 **What is held breaks.** A blade that is iron from the hand up snaps on something as hard as itself once it is notched from end to end; one that a bath made hard bears fewer notches, and a tough one never snaps. A haft chars through under a burning head. Whoever has it goes on with what is left, and iron from hand to point carries a charge back up.
 
-**What digs (`picks.rs`).** A Bonehand holds a miner's pick, with a point at one end of its head and a blade at the other, and leaves it where he falls or loses the arm; one lies in every mine, and here and there in rooms of bare rock. Whether a thing digs is not asked by name: a point that is swung, as heavy as it is, goes into what breaks in blocks, an edge slides on that, wood holds the point fast, and iron throws it back. So a tile of stone takes a dozen good blows, and with a sword twice as many and all of its edge. A roof within reach bears a little less at each blow. The floor gives nothing from above, and says so. By hand: how much deeper a point goes, what a blow takes off it, and how much less a bay bears.
+**What digs (`picks.rs`).** A Bonehand holds a miner's pick, with a point at one end of its head and a blade at the other, and leaves it where he falls or loses the arm; one lies in every mine, and here and there in rooms of bare rock. Whether a thing digs is not asked by name: a point that is swung, as heavy as it is, goes into what breaks in blocks, an edge slides on that, wood holds the point fast, and iron throws it back. So a tile of stone takes a dozen good blows, and with a sword twice as many and all of its edge. A roof within reach bears a little less at each blow. Whoever looks down digs down: the floor goes a notch deeper, sounds hollow half way, and from there on is thin ground like any other (`ground.rs`), which cracks, falls and takes whoever stands on it to the floor below. What the way on needs, what is locked, and what lies over a locked room below is not to be dug through, and each says so; what the stairs would have asked for stays owed. By hand: how much deeper a point goes, what a blow takes off it, and how much less a bay bears.
 
 **What lies there can be taken up (`takes.rs`).** Any hilt, haft, head or blade on the floor that is firm, cool and by itself goes into the hand as `Weapon::Found`, one at a time, and what was there before is laid in its place. Nothing is looked up by name: how far its grains reach, what they weigh and what they are made of give its reach, speed and harm, so a snapped blade is a dagger and a bare haft a stick. Its notches, char, temper and what is bound to it go with it (`Wear`), to the hand and back to the floor. A new thing to hold needs a figure whose grains are its own, and nothing else.
 
@@ -301,7 +301,10 @@ packed it is: feet press it, warmth melts it from the thin places on, frost sets
 it up. The tops of walls and rock have cells like the ground. On a thing or a tree it lies by the same law (`World::snow_on`): one nobody touched has
 what the open sky laid all over, and nothing is kept for it. Only one that a fire warms, that was struck, or that came later has a `Cap` of its own, until
 it has come to the same as the rest again. `snow_shaken` is for whoever knocks a thing: what lay loose on it comes down as crumbs of ice and is snow on the
-ground. It is drawn on the grains that face up, so it goes with them. On roofs it is still only drawn. Leaves (`litter.rs`) lie in the same cells: the wind carries them while they are dry, they rot, they burn, and a foot in them is
+ground. It is drawn on the grains that face up, so it goes with them. On a roof (`roofs.rs`) it has sixteen cells to a tile too,
+kept only while any lies there: a fire in the room thaws it from below, off a steep one it goes in one and takes along what is in its way, and
+`World::roof_laden` tells the frame what the bay bears, so a rotten shed that stood till then comes down in a deep winter. Where a bay of a built roof
+has come down there is sky from then on, and its snow lies on the floor. Leaves (`litter.rs`) lie in the same cells: the wind carries them while they are dry, they rot, they burn, and a foot in them is
 heard. A save keeps only how much snow there was, so it is laid afresh, without the feet that went through it; leaves follow from the days there have been. Below ground there is none of it.
 
 **Texts.** A lesson is said once and kept in the records by its id, so never rename an id. Lessons live in `ui/src/lessons.rs`; a new one
@@ -468,6 +471,20 @@ leaves are heard from the trees and grass that the gust is in. Crickets chirp by
 **Quicklime** is limestone that slag has burnt. It lies in heaps and is harmless while dry. Each cell of it that water or blood reaches takes the wet in, steams, grows hot enough to burn feet and light what is near, and is lime when it is done, lower than before. The heat is the ordinary heat of the cell, so everything that asks how hot a place is knows of it.
 
 Whatever carries something in a building goes by one sum (`core/src/sum.rs`): the bays of a roof, the boards of a deck and the blocks of a wall. Each is a piece with a weight, up to six neighbours and how stiffly it is joined to them. In every step the pieces pass on what they cannot keep, a few rounds at a time, until nobody moves. Weights are whole numbers, sixteen to a grain of stone, so what nobody touches does not move at all. What lies on a roof is told to it by kind, and the bay bears all of them.
+
+A place stays as it was left for as long as the run lasts: its bodies, holes, doors and keys, and what its door asks. Nothing in it moves while nobody is there. A new run finds everything as its seed makes it. A save holds all of these places. (Switched off until exact saves are on.)
+
+Whatever is on the belt or in the satchel can be thrown or laid down (`tossing.rs`). Within arm's reach of the eyes it is laid there, past that it flies in an arc as far as an arm sends that weight. It then lies as any loose thing does (`lying.rs`), can be taken up again, and counts in `weight_lying`. A trap is held by any one thing of 1150 grains of stone or by all that lies there together from 950, what the player weighs. It travels as an input (`Input.toss`, on the tape).
+
+A blow on a wall is felt by so much of it and not by so many stones. What a stone takes goes by its size and by how much its joints still hold, so a hole costs the same in rubble and in ashlar. Its weight finds its way by the one sum that roofs and decks use, however many stones it touches.
+
+How a floor lies is dealt by the run (`delve/mission/routes.rs`): eight ways, a ring, an eight, a gate, a wheel, a ladder, the long way round, three ways and a chain, and never the same on two floors of one run. A torn wall opens outwards only.
+
+How much a tile takes from a sound goes by how high its roof is. When a block falls out of the wall over a gap, the gap is higher, and the next sound through it goes by the new height.
+
+**A machine** is parts that each keep one law. A plate goes down under feet or under weight that lies on it. A chain hands on a pull while every link of it is whole. A bow is drawn by a weight that sinks, four times, and then has to be wound; its latch catches when nothing pulls and lets go when something does. It holds four darts, which can be taken out and laid in. So a plate that is held down jams it after one shot, and whoever or whatever pulls sets it off. (`core/src/machines.rs`, `matter/src/machines.rs`, `tuning::machines`)
+
+**Beams bear.** A joist, beam or rib that is burnt, hewn or laden through breaks, and only the slabs it bore come down, after the usual warning. A pick aimed up meets the joist before the slab. (`core/src/beams.rs`)
 
 **From afar** a figure is drawn with fewer and wider grains. Which ones is worked out once from where its grains lie (`matter/src/thin.rs`): first those that cover its surface evenly, part by part, then the rest. A plate never stands for what is under it, and a part of under 60 grains gets no more than its share. Rust starts in patches and leaves bare iron between them; it is darker than anything that glows. Still by hand: the distances and widths in `thin.rs` and the three rust colours.
 
