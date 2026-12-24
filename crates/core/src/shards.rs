@@ -805,8 +805,8 @@ impl World {
             self.shard_crumbles(l);
         }
     }
-    /// What lay on something that is gone, whatever took it, is on the move again. What pulls upwards is not held from below:
-    /// `gets_up` asks that.
+    /// What lay on something that is gone, whatever took it, is on the move again. What pulls upwards is not held from below, `gets_up`
+    /// asks that, and what hangs in chains needs nothing under it.
     fn shards_drop(&self, lost: &mut [Lost]) {
         let g = |l: &Lost| self.floor.ground_at(l.at.0, l.at.1);
         let lies = |l: &Lost, s: &Shard| {
@@ -827,7 +827,7 @@ impl World {
                 }
             }))
         };
-        let off: Vec<usize> = lost.iter().enumerate().filter(|(_, l)| l.rests && l.shard.as_ref().is_some_and(|s| !s.rooted && s.hinge.is_none() && s.pull() > HANGS && !lies(l, s))).map(|(k, _)| k).collect();
+        let off: Vec<usize> = lost.iter().enumerate().filter(|(_, l)| l.rests && l.shard.as_ref().is_some_and(|s| !s.rooted && s.hinge.is_none() && s.tie.is_none() && s.moored == 0 && s.pull() > HANGS && !lies(l, s))).map(|(k, _)| k).collect();
         for k in off { lost[k].rests = false; if let Some(s) = &mut lost[k].shard { s.woken(); } }
     }
     /// Never more than there is room for: whatever is smallest of those that lie there is crumbs, or else of all.

@@ -94,7 +94,7 @@ fn a_hollow_sounds_hollow_and_opens_and_what_was_in_it_can_be_had() {
             let had = w.floor.things.len();
             w.events.clear();
             // The dust, of what the wall is built of, is counted while it falls: where it has rolled to afterwards is chance.
-            let of = if w.floor.built_at(w.floor.idx(c.0, c.1)) == Biome::Timber { Stuff::Wood } else { Stuff::Stone };
+            let of = w.floor.faced(w.floor.idx(c.0, c.1));
             let mut dust = 0;
             for f in 0..48 {
                 w.player.lives = 9;

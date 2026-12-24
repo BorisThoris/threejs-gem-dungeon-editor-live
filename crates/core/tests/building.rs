@@ -145,6 +145,23 @@ fn a_cracked_wall_comes_down_and_everybody_knows() {
     assert!(seen > 20, "{seen}");
 }
 
+/// Neither a wonder nor anything else that cannot be walked through is put before a wall that is cracked.
+#[test]
+fn nothing_stands_before_a_cracked_wall() {
+    let mut walls = 0;
+    for n in 0..150 {
+        let w = World::new(seed(n), Delver::ALL[0]);
+        for k in &w.building.weak { for s in SIDES {
+            let (x, y) = ((k.x + s.0) as f32 + 0.5, (k.y + s.1) as f32 + 0.5);
+            if !w.floor.tile(x, y).open() { continue; }
+            walls += 1;
+            let there = w.floor.things.iter().find(|t| t.solid && !t.gone && (t.x - x).abs().max((t.y - y).abs()) < 0.5).map(|t| t.kind);
+            assert_eq!(there, None, "seed {n}, before the wall at {} {}", k.x, k.y);
+        } }
+    }
+    assert!(walls > 300, "{walls}");
+}
+
 /// Bombs and blows anywhere at all: only what was cracked, has a hollow behind it, or may be opened (see `masonry`) ever does.
 #[test]
 fn nothing_else_ever_opens() {
