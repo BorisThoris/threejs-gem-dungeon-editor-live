@@ -15,7 +15,7 @@ fn dip(w: &mut World) { w.events.clear(); for k in 0..60 { step(w, Input { attac
 fn many(w: &World, e: Ev) -> usize { w.events.iter().filter(|x| x.kind == e).count() }
 fn heat(w: &World) -> f32 { w.player.gear.irons.heat[w.player.weapon as usize] }
 fn temper(w: &World) -> gem_matter::temper::Temper { w.player.gear.temper(w.player.weapon) }
-fn coals(w: &mut World) -> usize { let i = w.floor.add_thing(ThingKind::Brazier, 9.5, 7.4, 0).id; w.floor.things[i].on = true; step(w, Input::default()); i }
+fn coals(w: &mut World) -> usize { let i = w.floor.add_thing(ThingKind::Brazier, 9.5, 7.4, 0).id; (w.floor.things[i].on, w.floor.things[i].state) = (true, map::TENDED); step(w, Input::default()); i }
 /// A blade so hot goes into so much of a stuff.
 fn bathed(s: Stuff, hot: f32) -> World { let mut w = empty(); for _ in 0..2 { w.lab_pour(s, 9.5, 7.3); } w.lab_heat(hot); dip(&mut w); w }
 
@@ -161,4 +161,20 @@ fn an_edge_goes_on_dark_iron() {
     w.work_bench(Work::Bind(Stuff::Wood)).unwrap();
     wait(&mut w, 0.5);
     assert!(was > 0. && heat(&w) < was);
+}
+
+/// A fire nobody has seen to is trimmed first, and asks after that. Whoever holds a blade in it has seen to it.
+#[test]
+fn a_low_fire_is_trimmed_before_it_takes_a_blade() {
+    let mut w = empty();
+    let i = coals(&mut w);
+    w.floor.things[i].state = 0;
+    step(&mut w, Input::default());
+    assert!(w.bench_asks().is_none() && w.prompt.as_ref().is_some_and(|p| p.text == "Trim the fire"));
+    step(&mut w, Input { use_: true, ..Default::default() });
+    step(&mut w, Input::default());
+    assert!(w.bench_asks().is_some() && w.floor.things[i].on);
+    w.floor.things[i].state = 0;
+    w.work_bench(Work::Glow).unwrap();
+    assert!(map::is_kept_fire(&w.floor.things[i]));
 }

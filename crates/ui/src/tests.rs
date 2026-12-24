@@ -716,7 +716,7 @@ fn the_prompt_says_when_there_is_a_choice() {
     let p = &mut w.player;
     (p.x, p.y, p.px, p.py) = (9.5, 8.5, 9.5, 8.5);
     let i = w.floor.add_thing(map::ThingKind::Brazier, 9.5, 7.4, 0).id;
-    w.floor.things[i].on = true;
+    (w.floor.things[i].on, w.floor.things[i].state) = (true, map::TENDED);
     for (edge, says) in [(false, "Choose what to do here"), (true, "Snuff")] {
         w.player.gear.bound.edges = Default::default();
         if edge { w.lab_edge(gem_matter::Stuff::Bone); }
