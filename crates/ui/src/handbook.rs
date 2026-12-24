@@ -46,7 +46,7 @@ pub struct Codex { part: usize, sel: [usize; 3], /// The page that is up, and fo
     page: Option<((Topic, [usize; 8]), Page)>, /// Looked at since this began, for where the records are not kept.
     read: Vec<String> }
 fn topics(part: usize) -> Vec<Topic> {
-    match part { 0 => Stuff::ALL.into_iter().filter(|s| gem_core::codex::there(*s)).map(Topic::Stuff).collect(), 1 => MOBS.map(Topic::Beast).to_vec(), _ => Ail::ALL.map(Topic::Ail).to_vec() }
+    match part { 0 => Stuff::ALL.into_iter().filter(|s| gem_core::codex::there(*s)).map(Topic::Stuff).collect(), 1 => MOBS.into_iter().filter(|k| gem_core::codex::has_page(*k)).map(Topic::Beast).collect(), _ => Ail::ALL.map(Topic::Ail).to_vec() }
 }
 const ROW: f32 = 17.;
 const GAP: f32 = 4.;

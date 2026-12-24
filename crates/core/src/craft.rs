@@ -11,6 +11,7 @@ use crate::map::MobKind;
 use crate::powers::Power;
 use crate::state::*;
 use crate::tuning::craft::*;
+use crate::tuning::wares::HOOK_GOES;
 use gem_matter::bank::Hone;
 use gem_matter::{Meet, Stuff, Zone, meet, plan};
 
@@ -52,6 +53,7 @@ pub(crate) fn named(s: &str) -> Option<Stuff> { Stuff::ALL.into_iter().find(|k| 
 fn list(all: impl Iterator<Item = String>) -> String { let v: Vec<String> = all.collect(); if v.is_empty() { "none".into() } else { v.join(",") } }
 
 impl Bound {
+    pub(crate) fn brought(k: &crate::data::Kit) -> Bound { let mut b = Bound::default(); b.edges[Weapon::Sword as usize] = k.edge.map(|stuff| Edge { stuff, left: EDGE_TAKES }); b }
     /// Seconds from one swing of it to the next, for an arm so many times as slow as a whole one.
     pub fn takes(&self, w: Weapon, slow: f32) -> f32 { w.info().windup + w.info().recovery * self.hone(w).map_or(1., |h| h.heft) * slow }
     pub fn hone(&self, w: Weapon) -> Option<&'static Hone> { self.edges[w as usize].and_then(|e| e.stuff.hone()) }
@@ -68,7 +70,7 @@ impl Bound {
         let read = |s: Option<&str>| s.unwrap_or("").split(',').filter_map(|p| { let mut p = p.split(':'); let w = Weapon::from_index(p.next()?.parse().ok()?)?; Some((w as usize, named(p.next()?)?, p.next()?.parse::<u16>().ok().filter(|n| *n > 0)?)) }).filter(|k| Weapon::ALL[k.0].info().balls == 0).collect::<Vec<_>>();
         let mut b = Bound::default();
         for (w, stuff, left) in read(edges) { if stuff.hone().is_some() { b.edges[w] = Some(Edge { stuff, left: left.min(EDGE_TAKES) }); } }
-        for (w, stuff, left) in read(on) { if coats(stuff) { b.coats[w] = Some(Coat { stuff, left: left.min(COAT_LASTS as u16) as u8 }); } }
+        for (w, stuff, left) in read(on) { if coats(stuff) { b.coats[w] = Some(Coat { stuff, left: left.min(COAT_LASTS as u16 * HOOK_GOES) as u8 }); } }
         b
     }
 }
@@ -95,6 +97,7 @@ pub struct Bench { pub coals: bool, pub jobs: Vec<Job> }
 pub struct Craft { pub store: Store, pub power: Power, /// How long the button has been down, and whether that has already done something.
     pub(crate) held: f32, pub(crate) turned: bool }
 impl Craft {
+    pub(crate) fn brought(k: &crate::data::Kit) -> Craft { let mut c = Craft { power: k.power, ..Default::default() }; for (s, n) in k.store { c.store.add(*s, *n); } c }
     pub(crate) fn to_text(&self) -> String { format!("store={} power={}", list(self.store.all().map(|(s, n)| format!("{s:?}:{n}"))), self.power as usize) }
     pub(crate) fn from_text(store: Option<&str>, power: Option<&str>) -> Craft {
         let mut c = Craft { power: power.and_then(|p| Power::ALL.get(p.parse::<usize>().ok()?).copied()).unwrap_or_default(), ..Default::default() };
@@ -223,6 +226,7 @@ impl World {
         let Some(h) = e.stuff.hone() else { return false };
         let all = h.shatters && met >= SHATTERS;
         let lost = if all { e.left } else { ((EDGE_TAKES as f32 * EDGE_WEAR * h.chips * met.max(SOFT)).ceil() as u16).min(e.left) };
+        let lost = lost.div_ceil(self.thrift());
         let (x, y) = self.home(x + a.cos() * far, y + a.sin() * far, 1.1, (x, y));
         // Some of it is ground to nothing.
         self.edge_dust(e.stuff, if all { lost / 2 } else { (lost / 2).min(6) }, x, y, a);
@@ -246,11 +250,12 @@ impl World {
             return;
         }
         if flares(c.stuff) {
-            // Once, and all of it.
+            // Once, and all of it, unless there was enough for twice.
             if !lit { return; }
             for h in [0.4, 0.9, 1.3] { self.kindle(m, h); }
             self.ignite_by(m.x, m.y, OIL_FLARES, crate::blame::Spark::You);
-            self.player.gear.bound.coats[w] = None;
+            c.left = c.left.saturating_sub(COAT_LASTS);
+            self.player.gear.bound.coats[w] = (c.left > 0).then_some(c);
             return;
         }
         let eaten = self.eat_iron(m, c.stuff);
@@ -304,11 +309,14 @@ impl World {
         let of = self.blade_is();
         // What is hard there is only struck.
         if !coats(s) { if gem_matter::bank::runs(s) > 0. { self.tries(of, s, Lacks::Heat(0.), x, y); } return; }
-        if self.player.gear.bound.coats[w].is_some_and(|c| c.stuff == s && c.left == COAT_LASTS) { return; }
-        let got = self.pools.drain(x as i32, y as i32, takes(s), |o| o == s);
+        let lasts = COAT_LASTS * self.thrift() as u8;
+        if self.player.gear.bound.coats[w].is_some_and(|c| c.stuff == s && c.left >= lasts) { return; }
+        // The hook makes more of what works by touching. Of what gets into somebody it only holds more.
+        let most = takes(s) * if sickens(s) { self.thrift() as f32 } else { 1. };
+        let got = self.pools.drain(x as i32, y as i32, most, |o| o == s);
         if got < takes(s) * 0.5 { return self.wets_little(s, x, y); }
         // What is in somebody afterwards is no more than was on the floor.
-        let left = if sickens(s) { (got / takes(s) * COAT_LASTS as f32 + 0.01) as u8 } else { COAT_LASTS };
+        let left = if sickens(s) { (got / takes(s) * COAT_LASTS as f32 + 0.01) as u8 } else { lasts };
         self.player.gear.bound.coats[w] = Some(Coat { stuff: s, left });
         self.events.push(Event { kind: Ev::Bound, x, y, h: 0.1, n: s as usize as f32, ..Default::default() });
         self.say(if sickens(s) { format!("The blade comes up wet with {}. Whoever has blood will sicken of it; and one spark, and it burns.", s.row().name) } else if flares(s) { format!("The blade comes up wet with {}. One spark, and it burns once.", s.row().name) } else { format!("The blade comes up wet with {}. It eats iron: theirs first, and then yours.", s.row().name) });
@@ -318,7 +326,7 @@ impl World {
     /// An edge that can burn does, for as long as there is fire on it.
     pub(crate) fn craft_step(&mut self) {
         let w = self.player.weapon as usize;
-        if self.player.blade_lit_until <= self.time || !self.sim.beat.is_multiple_of(EDGE_BURNS_EVERY) { return; }
+        if self.player.blade_lit_until <= self.time || !self.sim.beat.is_multiple_of(EDGE_BURNS_EVERY * self.thrift() as u32) { return; }
         let Some(e) = &mut self.player.gear.bound.edges[w] else { return };
         if e.stuff.row().tinder <= 0. { return; }
         e.left = e.left.saturating_sub(1);

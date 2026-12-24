@@ -47,7 +47,7 @@ impl World {
     pub fn slab_open(&self) -> bool { self.slab.heaps.iter().any(|h| h.is_some()) }
 
     /// Everything the player has about them that a stuff could meet.
-    fn carried(&self) -> Vec<Stuff> {
+    fn slab_answers(&self) -> Vec<Stuff> {
         let p = &self.player;
         let w = p.weapon as usize;
         let mut all: Vec<Stuff> = p.limbs.all().map(|l| l.1.stuff).collect();
@@ -61,7 +61,7 @@ impl World {
         let limbs = &self.player.limbs;
         let mut all: Vec<Stuff> = Stuff::ALL.into_iter().filter(|s| lives(*s).iter().any(|p| limbs.of(*p).is_none_or(|l| l.stuff != *s))).collect();
         for i in (1..all.len()).rev() { all.swap(i, rng.int(0, i as i32) as usize); }
-        let had = self.carried();
+        let had = self.slab_answers();
         if let Some(k) = all.iter().position(|s| had.iter().any(|h| meet(*s, *h).is_some())) { let s = all.remove(k); all.insert(0, s); }
         all.truncate(3);
         // Not always the same place for the one that answers.
