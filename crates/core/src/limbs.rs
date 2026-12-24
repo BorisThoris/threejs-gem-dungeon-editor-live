@@ -104,12 +104,19 @@ fn flakes(f: Figure, of: impl Fn(Zone) -> bool) -> Vec<usize> {
     all.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
     all.into_iter().map(|a| a.1).collect()
 }
-/// Repaints an arm with what it is made of. Where that is gone there is a person under it.
+/// Repaints a body with what it is made of: the player's own hands, or the whole figure as somebody else sees it. Where that is
+/// gone there is a person under it. What runs in the veins is not seen before it runs out.
 pub fn dress(b: &mut Body, f: Figure, limbs: &Limbs) {
-    // A skin lies over both arms, and in patches, for one is still in it; and an arm of something is that all through.
-    for (p, most) in [(Place::Skin, SKIN_COVERS), (Place::Hands, 1.)] {
+    // Hands by themselves have a heart as well, somewhere in the middle, and it is not theirs.
+    let trunk = plan(f).slots.iter().any(|s| s.zone == Zone::Torso);
+    // A skin lies over all of it, and in patches, for one is still in it; and an arm or a leg of something is that all through.
+    for (p, most) in [(Place::Skin, SKIN_COVERS), (Place::Hands, 1.), (Place::Legs, 1.)] {
         let Some(l) = limbs.of(p) else { continue };
-        let all = flakes(f, |z| z == Zone::ArmL || p == Place::Skin && z == Zone::ArmR);
+        let all = flakes(f, |z| match p {
+            Place::Hands => z == Zone::ArmL,
+            Place::Legs => matches!(z, Zone::LegL | Zone::LegR),
+            _ => matches!(z, Zone::ArmL | Zone::ArmR) || trunk && !matches!(z, Zone::Held | Zone::Loose),
+        });
         for &i in &all[..(all.len() as f32 * l.share() * most).ceil() as usize] {
             let s = &mut b.skin[i];
             if s.held { ((s.rgb, s.glow), s.stuff) = (tint(l, s.rgb, i), l.stuff); }

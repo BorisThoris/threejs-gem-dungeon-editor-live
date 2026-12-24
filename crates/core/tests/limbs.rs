@@ -219,3 +219,25 @@ fn one_sees_as_much_of_it_as_there_is_and_only_on_that_arm() {
     }
     assert_eq!(made(1., Figure::ArmSword).0, 0);
 }
+/// Whoever looks at the player sees legs of iron and a skin of bone on all of them, and nothing of what is in the veins.
+#[test]
+fn others_see_it_on_the_whole_figure() {
+    let f = Figure::Bonehand;
+    let on = |place: Place, s: Stuff| {
+        let mut w = alone();
+        w.lab_limb(place, s, 1.);
+        let mut b = Body::whole(f);
+        let was: Vec<Stuff> = b.skin.iter().map(|g| g.stuff).collect();
+        dress(&mut b, f, &w.player.limbs);
+        let mut zones: Vec<Zone> = b.skin.iter().zip(was).zip(&plan(f).slots).filter(|((g, was), _)| g.stuff == s && *was != s).map(|(_, s)| s.zone).collect();
+        zones.sort_by_key(|z| *z as u8);
+        zones.dedup();
+        zones
+    };
+    assert_eq!(on(Place::Legs, Stuff::Iron), [Zone::LegL, Zone::LegR]);
+    assert_eq!(on(Place::Hands, Stuff::Iron), [Zone::ArmL]);
+    assert_eq!(on(Place::Skin, Stuff::Creeper), [Zone::Head, Zone::Heart, Zone::Torso, Zone::ArmL, Zone::ArmR, Zone::LegL, Zone::LegR]);
+    assert_eq!(on(Place::Blood, Stuff::Oil), []);
+    // One's own hands have neither.
+    for f in [Figure::ArmShove, Figure::ArmLantern, Figure::ArmSword] { assert!(plan(f).slots.iter().all(|s| !matches!(s.zone, Zone::Head | Zone::Torso | Zone::LegL | Zone::LegR)), "{f:?}"); }
+}
