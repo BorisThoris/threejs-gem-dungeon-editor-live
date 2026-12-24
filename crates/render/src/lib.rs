@@ -264,6 +264,7 @@ impl Renderer {
         if world.is_none() && self.title.is_none() {
             let mut f = Floor::generate(7, 3, Options::default());
             for d in &mut f.doors { if d.kind != gem_core::map::DoorKind::Crack { d.open = 1.; } }
+            f.crumbs = gem_core::crumbs::Crumbs::of(&f);
             let path = camera::wander(&f);
             self.title = Some((f, path));
         }
@@ -283,7 +284,7 @@ impl Renderer {
         self.level.tall(!self.gpu.low());
         let (new, changed) = self.level.build(floor);
         if changed { self.gpu.send_slabs(&self.level.slabs); }
-        if self.level.heaps.follow(world, &self.level.biomes, dt) { self.gpu.send_heaps(&self.level.heaps.slabs); }
+        if let Some(slabs) = self.level.loose(world, floor, dt) { self.gpu.send_heaps(&slabs); }
         if new { self.pace.rest(); self.scene.forget(); self.grains.forget(); self.fx.clear(); self.cam.forget(); self.grass.forget(); if floor.is_land() != self.under_sky { self.under_sky = floor.is_land(); self.dazzled = (self.under_sky && world.is_some_and(|w| w.ways.dives > 0)) as u8 as f32; self.grade = if self.under_sky { look::above(Biome::Stone) } else { look::grade(Biome::Stone) }; } }
         let fresh = self.level.update(floor);
         if fresh { self.gpu.send_highs(&self.level.highs); self.grass.ground(); }
