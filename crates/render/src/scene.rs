@@ -449,7 +449,7 @@ impl Scene {
                 Bars if s.world.is_none_or(|w| w.prop(t.id).is_none()) => out.put(still(gem_core::cages::made(t), [x, y, g + gem_core::cages::lift(t)], t.face)),
                 Banner => out.put(Pose { t: s.time * 0.35 + x, ..still(Figure::Banner, [x, y, g], t.face) }),
                 Shopkeeper => out.put(Pose { t: s.time * 0.6, ..still(Figure::Shopkeeper, [x, y, g], t.face) }),
-                _ if self.flames.has(t.id as u64) => self.flames.draw(t.id as u64, s.cam.fwd, 1., &mut out.live),
+                _ if self.flames.has(t.id as u64) => self.flames.draw(t.id as u64, s.cam.eye, 1., &mut out.live),
                 Vein if veins => { let o = t.out(); self.glint(s, x + o.0 * 0.2, y + o.1 * 0.2, g + 1.25, t.id, 0.55, 6., [130, 235, 255], 1.); }
                 // One that has been struck has a body, and is drawn with those.
                 Spikes if t.state >= 2 && s.world.is_none_or(|w| w.prop(t.id).is_none()) => out.put(Pose { act: Act::Open, t: (t.t / 0.09).min(1.), ..still(Figure::Spikes, [x, y, g], 0.) }),
@@ -621,12 +621,12 @@ impl Scene {
             let mid = turn.go(mid);
             let at = [at[0] + mid.0, at[1] + mid.1, at[2] + if bed.is_empty() { 0.05 } else { mid.2 }];
             let fine = if far > 7. { 0.38 } else { 1. };
-            self.flames.burn(&Source { key: t.id as u64, fuel, air: s.world.map_or(1., |w| w.air_for(t.x, t.y)), at, bed: &self.bed, draught: drawn(s, t.x, t.y), restless: if s.even { 0. } else { sways(s, t.x, t.y) }, fine, gathers: 1. }, s.flames());
+            self.flames.burn(&Source { key: t.id as u64, fuel, air: s.world.map_or(1., |w| w.air_for(t.x, t.y)), at, bed: &self.bed, draught: drawn(s, t.x, t.y), restless: if s.even { 0. } else { sways(s, t.x, t.y) }, fine, row: 0 }, s.flames());
         }
     }
     /// The same for one whose flame is behind glass, or drawn by something else: how bright it is now, and where its middle is.
     fn unseen(&mut self, s: &Shot, key: u64, at: V3, wide: f32, restless: f32) -> (f32, (f32, f32)) {
-        self.flames.burn(&Source { key, fuel: burning::Fuel { of: gem_matter::Stuff::Oil, much: 1., wide, on: None }, air: 1., at, bed: &[], draught: (0., 0.), restless, fine: 0.25, gathers: 1. }, s.flames());
+        self.flames.burn(&Source { key, fuel: burning::Fuel { of: gem_matter::Stuff::Oil, much: 1., wide, on: None }, air: 1., at, bed: &[], draught: (0., 0.), restless, fine: 0.25, row: 0 }, s.flames());
         self.flames.light(key).unwrap_or((1., (0., 0.)))
     }
 

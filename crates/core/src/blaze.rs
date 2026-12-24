@@ -4,9 +4,11 @@
 
 use crate::Weapon;
 use crate::craft::flares;
+use crate::ether::Body;
+use crate::gear::Gear;
 use crate::state::*;
 use crate::tuning::{DT, ether::BLADE_BURNS, heat::BLADE_CREEPS};
-use gem_matter::{Figure, Slot, Stuff, Zone, plan};
+use gem_matter::{Figure, Slot, Stuff, Zone, bank, light, plan};
 use std::{borrow::Cow, sync::OnceLock};
 
 /// So many places there are along a blade, from the guard to the tip.
@@ -17,7 +19,7 @@ const OUT: f32 = 0.2;
 pub struct Blaze { /// Seconds that the film on each place would still burn; which of them are alight, by bits; and how far the fire is on its way to the next.
     pub left: [f32; LONG], pub lit: u16, creeps: f32, /// The end of it as it was worked out last, to tell when something else has brought that nearer.
     ends: f32, /// What was in hand when it caught. Changed for another, that one's coat is not what burns.
-    on: Weapon }
+    pub on: Weapon }
 crate::pack::pack!(Blaze { left, lit, creeps, ends, on });
 
 impl Blaze {
@@ -33,14 +35,35 @@ impl Blaze {
     }
 }
 
-impl crate::gear::Gear {
+impl Gear {
     /// Which place along what burns every slot of a figure is at: the blade of an arm, or the thing off the floor itself.
     pub fn along(&self, f: Figure, w: Weapon) -> Cow<'static, [u8]> { match &self.piece { Some(k) if w == Weapon::Found => Cow::Owned(k.along()), _ => Cow::Borrowed(along(f)) } }
 }
 impl Player {
     /// What burns on the blade in hand: what it was dipped in, or the fat of whatever it has been through.
-    pub fn blade_film(&self) -> Stuff { self.gear.bound.coats[self.weapon as usize].map(|c| c.stuff).filter(|s| flares(*s)).unwrap_or(Stuff::Tallow) }
+    pub fn blade_film(&self) -> Stuff { film(&self.gear, self.weapon) }
+    /// How hot all of it looks, 0 to 1: from the coals, or from a fire that is out. While that burns, each place has its own.
+    pub fn blade_glows(&self, time: f32) -> f32 {
+        let left = if self.gear.blaze.lit != 0 { 0. } else { self.blade_fire(time) * DULL as f32 / bank::ALIGHT as f32 };
+        left.max(self.gear.irons.heat[self.weapon as usize] / bank::ALIGHT as f32)
+    }
 }
+
+/// How hot iron is where the film on it has burnt off, in the steps of a grain: a dull red.
+const DULL: u8 = 124;
+/// The fire on what is in hand, on `b`: a film that burns is as bright as the root of its flame, and the iron it has left glows dull.
+/// Where the fire has not come yet there is nothing to see of it.
+pub(crate) fn shows(b: &mut Body, g: &Gear, f: Figure, w: Weapon) {
+    let (z, along) = (&g.blaze, g.along(f, w));
+    let of = light::flame(film(g, z.on)).expect("it burns");
+    let root = of.rgb(light::DARK + (of.with(1.) - light::DARK) * 1.4).map(|c| c.powf(1. / 2.2) * 255.);
+    for (i, a) in along.iter().enumerate().filter(|a| *a.1 != NONE) {
+        let s = &mut b.skin[i];
+        if !s.held { continue; }
+        if z.is_lit(*a as usize) { let k = 0.72 + 0.28 * ((i as u32).wrapping_mul(0x9e37_79b1) >> 24) as f32 / 255.; (s.rgb, s.glow) = (root.map(|c| (c * k) as u8), 235); } else if z.left[*a as usize] <= 0. && s.stuff == Stuff::Iron { s.heat = DULL; }
+    }
+}
+fn film(g: &Gear, w: Weapon) -> Stuff { g.bound.coats[w as usize].map(|c| c.stuff).filter(|s| flares(*s)).unwrap_or(Stuff::Tallow) }
 
 /// Which place along its blade every slot of an arm is at, `NONE` for what is no part of that.
 pub const NONE: u8 = u8::MAX;
