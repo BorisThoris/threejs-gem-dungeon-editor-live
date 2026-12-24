@@ -733,6 +733,21 @@ pub mod events {
     pub const AGAIN: f32 = 12.;
 }
 
+/// How hard a blow is for the ear: see `blow`. Weights are in grains of stone, speeds in tiles a second.
+pub mod blow {
+    /// How much louder twice the energy is, and how much is taken off for what is next to nothing.
+    pub const LOUDER: f32 = 0.075;
+    pub const FAINT: f32 = 0.2;
+    /// And no blow is fainter than this.
+    pub const LEAST: f32 = 0.05;
+    /// A ball of lead: its weight and its speed.
+    pub const BALL: (f32, f32) = (2., 60.);
+    /// Seconds a blade is on its way after it was drawn back.
+    pub const COMES: f32 = 0.1;
+    /// How hard a hand strikes, and what stands for a point of harm where nobody says what did it: its weight and its speed.
+    pub const HAND: f32 = 0.3;
+    pub const HARM: (f32, f32) = (60., 6.);
+}
 /// What the world shows and tells of itself: see `tread`, `traces`, `smoke` and `groan`.
 pub mod senses {
     /// A step is this much of how tall somebody is; one onto a foot that is gone is this much of that.
@@ -834,6 +849,73 @@ pub mod appetite {
     pub const ROT_WORTH: f32 = 4.;
 }
 
+
+/// What is the matter with the player. See `crate::wounds`.
+pub mod wounds {
+    /// How much of everything the light setting lets through.
+    pub const LIGHT: f32 = 0.5;
+    /// Seconds the worst of each lasts if nobody does anything about it, in the order of `Ail`.
+    pub const LASTS: [f32; 5] = [30., 12., 20., 14., 20.];
+    /// And so many times as long on the full one.
+    pub const LINGERS: f32 = 3.;
+    /// Less than this is a scratch: nobody shows it, or tears down a banner for it.
+    pub const SCRATCH: f32 = 0.1;
+
+    // What a blow comes to. Iron that stopped it lets so much of its weight through, and so much of what was sharp lands blunt.
+    pub const THROUGH_IRON: f32 = 0.6;
+    pub const EDGE_JARS: f32 = 0.3;
+    /// A blow this heavy shakes a limb as badly as can be, in the weights of `arms::Force`. Lower than this it finds the leg, and
+    /// what is sharp down there lames by so much. From the left the arm with the weapon has the whole body in front of it.
+    pub const STUNS: f32 = 1.5;
+    pub const LOW: f32 = 0.5;
+    pub const HAMSTRINGS: f32 = 0.6;
+    pub const FAR_SIDE: f32 = 0.4;
+    /// What fire leaves, and how much worse it is on skin that is burnt already. The last two: a bomb's flash, and bile.
+    pub const FIRE_BURNS: f32 = 0.6;
+    pub const TENDER: f32 = 1.6;
+    pub const FLASH_BURNS: f32 = 0.5;
+    pub const BILE_BURNS: f32 = 0.7;
+
+    // The cold: a share a second, and how far that goes.
+    pub const ICE_CHILLS: (f32, f32) = (0.12, 0.8);
+    pub const WATER_CHILLS: (f32, f32) = (0.06, 0.6);
+    pub const COLD_ONES_CHILL: (f32, f32) = (0.25, 1.);
+    /// How far past the edge of what it freezes a cold thing is felt.
+    pub const COLD_FELT: f32 = 0.6;
+
+    // What the worst of each does. A bad leg only tells in a sprint, a chill always; together they never cost more than this, so
+    // that whoever sprints still gets away: see `tests/invariants.rs`.
+    pub const LIMP: f32 = 0.15;
+    pub const STIFF: f32 = 0.08;
+    pub const WORST_GAIT: f32 = 0.85;
+    /// So much longer from one blow to the next, for a shaken arm and for cold hands; and how far off its line the arm carries it.
+    pub const SHAKEN: f32 = 0.35;
+    pub const NUMB: f32 = 0.2;
+    pub const WAVERS: f32 = 0.14;
+    /// Burnt hands are longer about the next shove.
+    pub const SORE: f32 = 0.6;
+    /// Steps between two drops, and how much of a cell one is.
+    pub const DRIP_EVERY: u32 = 24;
+    pub const DRIP: f32 = 0.2;
+    /// Seconds of the worst bleeding that cost a heart, on the full setting and never the last one; and how much it closes then.
+    pub const BLEEDS_OUT: f32 = 35.;
+    pub const CLOSES: f32 = 0.5;
+
+    // What helps, in seconds for the worst of it: a fire near by, a run, water or ice on a burn, and rest, after standing so long.
+    pub const FIRE_WARMS: f32 = 4.;
+    pub const RUN_WARMS: f32 = 8.;
+    pub const WATER_COOLS: f32 = 3.;
+    pub const REST_HEALS: f32 = 5.;
+    pub const REST_AFTER: f32 = 1.;
+    /// A burn does not heal this close to a fire.
+    pub const SMARTS: f32 = 2.;
+    /// How much a binding takes off a limb (a wound it shuts), how many grains of cloth make one, and from how far.
+    pub const SPLINTS: f32 = 0.6;
+    pub const RAGS: usize = 12;
+    pub const RAGS_REACH: f32 = 0.9;
+    /// What it costs to sear a wound shut.
+    pub const SEARING_BURNS: f32 = 0.5;
+}
 
 /// Where a body stops being able to. `crate::why` says them too.
 pub mod able {
@@ -1145,6 +1227,33 @@ pub mod secrets {
     /// Whoever a room tells of stays in it, though they wake, while the player is further off than this and has not been in.
     pub const STAYS: f32 = 9.;
 }
+/// The few who live above: see `crate::folk`.
+pub mod folk {
+    /// Tiles in a second, going about their day and running; for how long they run, and how far off is enough.
+    pub const PACE: f32 = 1.5;
+    pub const RUNS: f32 = 3.;
+    pub const RUNS_FOR: f32 = 6.;
+    pub const RUNS_TO: f32 = 12.;
+    /// So near is there; so near they notice being looked at; and how long they wait for somebody in their way.
+    pub const THERE: f32 = 0.25;
+    pub const LOOKS: f32 = 3.;
+    pub const WAITS: f32 = 3.;
+    /// How far off they can be spoken to: from where a whole head is in sight, with room under it.
+    pub const TALKS: f32 = 2.4;
+    /// With less than this of their legs they sit down.
+    pub const SITS: f32 = 0.4;
+    /// What it takes to put one down.
+    pub const HP: i32 = 5;
+    /// Dives before a blow is forgotten, and from how far it is seen.
+    pub const SORE_MOST: u8 = 3;
+    pub const SEES_IT: f32 = 14.;
+    /// How far through its swing the hammer meets the anvil.
+    pub const STRIKES: f32 = 0.7;
+    /// Grains: of iron for a whole edge, of what burns for a measure of oil, and for a lantern's glass.
+    pub const EDGE_IRON: f32 = 120.;
+    pub const OIL_WOOD: u16 = 80;
+    pub const GLASS_TAKES: u16 = 40;
+}
 /// Poison and balm in the blood: see `poison`.
 pub mod poison {
     /// Everything here is counted in full cells of it. The most that goes into one body, and how much of it can be seen on them.
@@ -1324,6 +1433,8 @@ pub mod green {
     pub const SPARKS: f32 = 0.35;
     /// How readily grass hands on fire, against oil: the shortest, and what the highest has over that.
     pub const CATCHES: (f32, f32) = (0.08, 0.2);
+    /// How damp a tile is for each unit it lies below what is round it.
+    pub const HOLLOWS: f32 = 1.4;
 }
 
 /// Odd places, one to a run at most: `odd.rs`.
