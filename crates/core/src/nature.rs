@@ -230,6 +230,9 @@ pub fn stuff_wants(s: Stuff) -> Wants {
     let water = |s: Stuff| s.written().warmth.boils.is_some();
     if sears(s) { return [-0.5, 1., 0., 0.]; }
     if water(s) || r.warmth.melts.is_some_and(|m| water(m.1)) { return [1., -0.5, 0., 0.]; }
+    // Air that burns comes out of the rock where the ore is, as in any mine, and gathers in the low as water does. Where it is hot it
+    // burnt long ago.
+    if crate::smoke::only_air(s) && r.airs.as_ref().is_some_and(|a| a.fuel > 0.) { return [0.4, -0.5, 0.4, 0.]; }
     // What grows wants it damp, and all the more if it drinks.
     if r.grows.is_some() { return [if Stuff::ALL.iter().any(|o| water(*o) && meet(s, *o) == Some((Meet::Feed, true))) { 1. } else { 0.6 }, -0.5, 0., 0.]; }
     if r.flow.is_some() { return if r.tinder > 0. { [-0.5, 0.2, 0., 0.] } else { [0.2, 0., 0., r.glow as f32 / 100.] }; }
