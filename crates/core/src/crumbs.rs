@@ -195,6 +195,12 @@ impl World {
         self.floor.crumbs = if self.floor.is_land() || !self.floor.plan.tiles.is_empty() { Crumbs::of(&self.floor) } else { Default::default() };
         self.floor.crumbs.rev = rev;
     }
+    /// Something was laid in the floor since, and they lie beside it. What is real by now stays so, and does not come a second time.
+    pub(crate) fn crumbs_part(&mut self) {
+        let had = std::mem::take(&mut self.floor.crumbs.lie);
+        self.crumbs_lie();
+        self.floor.crumbs.lie.retain(|s| had.binary_search_by_key(&s.tile, |h| h.tile).is_ok());
+    }
     /// Where something that stands up from the floor has come to lie on crumbs they are touched, and one heap with it. `buried`: so much came down there
     /// that no chip of them is to be seen.
     pub(crate) fn crumbs_covered(&mut self, buried: bool) {

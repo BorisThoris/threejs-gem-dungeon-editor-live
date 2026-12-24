@@ -101,7 +101,7 @@ impl World {
             self.machine_for(i);
         }
         // What came off the walls lies beside a chain, and not over it.
-        if self.floor.things.iter().any(|t| t.kind == ThingKind::Line) { self.crumbs_lie(); }
+        if self.floor.things.iter().any(|t| t.kind == ThingKind::Line) { self.crumbs_part(); }
     }
     /// The nearest place in the same room where a plate has a wall to be shot at from. There is bare floor all round it, so whoever sees it
     /// can still go past.

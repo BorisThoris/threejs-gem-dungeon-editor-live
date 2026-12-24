@@ -897,7 +897,9 @@ mod tests {
             crooked += l.slabs.iter().filter(|s| s.nudge != [[0; 2]; 4]).count();
             if seed == 1 {
                 // A face out of its place is seen, whichever it is; but for the few with a corner that nothing else touches.
-                let all: Vec<usize> = (0..l.slabs.len()).filter(|&i| { let s = &l.slabs[i]; in_place(s) && s.nudge[0] != [0; 2] && (WALL..WATER).contains(&s.meta[0]) }).step_by(3).collect();
+                let all: Vec<usize> = (0..l.slabs.len()).filter(|&i| { let s = &l.slabs[i]; in_place(s) && s.nudge[0] != [0; 2] && (WALL..WATER).contains(&s.meta[0]) }).collect();
+                // Sixty of them or more, wherever there are so many.
+                let all: Vec<usize> = all.iter().copied().step_by((all.len() / 60).clamp(1, 3)).collect();
                 let seen = all.iter().filter(|&&i| { l.slabs[i].nudge[0][0] ^= 1; let seen = gap(&l.slabs).is_some(); l.slabs[i].nudge[0][0] ^= 1; seen }).count();
                 assert!(all.len() > 20 && seen * 100 >= all.len() * 95, "depth {depth}: {seen} of {} are seen", all.len());
                 l.less = 0.5;

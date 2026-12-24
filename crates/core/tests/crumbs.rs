@@ -1,7 +1,7 @@
 //! What came off the walls lies at their feet, and is real as soon as somebody throws it about.
 
 use gem_core::crumbs::{Crumbs, crumbles};
-use gem_core::map::{Floor, Tile};
+use gem_core::map::{Floor, ThingKind, Tile};
 use gem_core::tuning::drifts::HAND;
 use gem_core::tuning::wet::CELLS;
 use gem_core::*;
@@ -44,6 +44,21 @@ fn it_lies_at_the_foot_of_walls_and_nowhere_it_must_not() {
     } }
     for (k, (n, h)) in by { println!("{k}: {n} tiles, {:.3} high", h / n as f32); }
     println!("{most} tiles at most, {} on a floor; {:.1} cells to a tile; {:?} a floor", tiles / 72, cells as f32 / tiles as f32, took / 72);
+}
+
+/// A chain is laid after all that. What came down on crumbs before made them real, and they must not lie there once more.
+#[test]
+fn nothing_lies_twice_where_a_chain_is_laid() {
+    let mut chains = 0;
+    for seed in 1..25 { for depth in 1..4 {
+        let w = World::lab_on(Floor::generate(seed, depth, Default::default()));
+        chains += w.floor.things.iter().any(|t| t.kind == ThingKind::Line) as u32;
+        for c in w.pools.cells.iter().filter(|c| gem_matter::bank::stands_up(c.stuff)) {
+            let (x, y) = w.pools.spot(c.at);
+            assert!(w.floor.crumbs.on(w.floor.idx(x, y)).is_none(), "seed {seed} depth {depth}: a heap on crumbs at {x} {y}");
+        }
+    } }
+    assert!(chains > 10, "{chains}");
 }
 
 #[test]
@@ -117,7 +132,8 @@ fn shows(w: &World, tile: u32) -> (Vec<(u32, Stuff, u32)>, Vec<(u32, u32, u32, [
     let cell = |c: &gem_core::wet::Cell| (c.at, c.stuff, c.deep.to_bits());
     let bit = |g: &gem_core::ether::Grain| (g.x.to_bits(), g.y.to_bits(), g.h.to_bits(), g.rgb, g.stuff);
     let (mut cells, mut bits) = match w.floor.crumbs.on(tile as usize) {
-        Some(s) => (s.cells(&w.floor).iter().map(cell).collect::<Vec<_>>(), s.bits(&w.floor).iter().map(bit).collect::<Vec<_>>()),
+        // With whatever lies there beside it already, such as blood.
+        Some(s) => (s.cells(&w.floor).iter().chain(w.pools.cells.iter().filter(|c| on(c.at))).map(cell).collect::<Vec<_>>(), s.bits(&w.floor).iter().map(bit).collect::<Vec<_>>()),
         None => (w.pools.cells.iter().filter(|c| on(c.at)).map(cell).collect(), w.grains.iter().filter(|g| w.floor.idx(g.x, g.y) as u32 == tile).map(bit).collect()),
     };
     cells.sort_by_key(|c| c.0);

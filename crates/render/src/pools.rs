@@ -161,13 +161,13 @@ impl Pools {
                     if let Some(i) = place(x, y) { self.now[i][2] = over(self.now[i][2], left); self.wet.push(i as u32); }
                 }
             }
-            // It lies right up to a wall, so the wall has it too: or the edge would be drawn where the wall begins.
+            // It lies right up to a wall, so the wall has it too: or the edge would be drawn where the wall begins. What was left there the wall has already.
             for c in &w.pools.cells {
                 let (x, y) = (c.at as i32 % across, c.at as i32 / across);
                 for (dx, dy) in ROUND {
                     let (x, y) = (x + dx, y + dy);
                     if !solid(&w.floor, x.div_euclid(CELLS), y.div_euclid(CELLS)) { continue; }
-                    if let Some(i) = place(x, y) { let was = self.now[i][2]; self.now[i] = texel(c); self.now[i][2] = over(was, self.now[i][2]); self.wet.push(i as u32); }
+                    if let Some(i) = place(x, y) { let [stuff, deep] = lies(c); self.now[i] = [stuff, deep, self.now[i][2], 0]; self.wet.push(i as u32); }
                 }
             }
             for c in &w.pools.cells {
