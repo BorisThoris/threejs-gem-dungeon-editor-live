@@ -2012,6 +2012,62 @@ pub mod bond {
     pub const HIGHEST: i32 = 19;
     pub const CLEAR: i32 = 26;
 }
+/// Joists, beams and ribs (`beams.rs`).
+pub mod beams {
+    /// How many times what lay on it each was made to bear, as `frame::MARGIN` for the roof.
+    pub const MARGIN: f32 = 2.4;
+}
+/// Floors and roofs, stone by stone (`paving.rs`). Lengths in grains, 24 to a tile; heights in quarters of one.
+pub mod paving {
+    /// How broad the rows are in two tiles. No joint lies nearer than `SLIVER` to the middle, where a wall may stand, unless it is there.
+    pub const ROWS: &[&[i32]] = &[&[24, 24], &[14, 20, 14], &[18, 16, 14], &[16, 14, 18], &[24, 12, 12], &[12, 22, 14], &[16, 16, 16], &[14, 16, 18]];
+    pub const SLIVER: i32 = 6;
+    /// How much longer than broad a flag is as a rule, the shortest there is, how far a joint keeps from those of the next row, and how often that is tried.
+    pub const LONGER: i32 = 7;
+    pub const LEAST: i32 = 11;
+    pub const LAP: i32 = 4;
+    pub const TRIES: i32 = 9;
+    /// How far flags lie up or down as they were laid: of a thousand, so many up to here.
+    pub const OUT: &[(i32, i32)] = &[(560, 0), (760, -1), (930, 1), (1000, -2)];
+    /// How near to a way from doorway to doorway the middle of a flag has to be, to be worn by it; and of a hundred ways, how many have to lead
+    /// over it to take off each quarter.
+    /// Nothing is lower than `LOW`.
+    pub const TRACK: i32 = 14;
+    pub const WORN: &[usize] = &[1, 34];
+    pub const LOW: i32 = 3;
+    /// The same in a passage, by how far it is from there to the walls on both sides.
+    pub const MIDDLE: &[i32] = &[14, 22];
+    /// How many tiles one looks each way to see where a passage goes.
+    pub const LOOKS: i32 = 7;
+    /// How long the stones of a step are, and how far a joint strays.
+    pub const TREAD: i32 = 34;
+    pub const TREAD_STRAY: i32 = 8;
+    /// How thick stones are, from and to; how much of a corner may be off; and how deep a joint is.
+    pub const THICK: (i32, i32) = (3, 6);
+    pub const CORNER: i32 = 3;
+    pub const JOINT: i32 = 5;
+    /// How far a slab hangs at the most; how broad a joist and a beam are, and how far each reaches down.
+    pub const SAGS: i32 = 2;
+    pub const JOIST: (i32, i32) = (6, 3);
+    pub const BEAM: (i32, i32) = (8, 5);
+    /// The same of a rib, and of one that goes from pillar to pillar; how broad a boss is, and how much further down than the ribs it holds.
+    pub const RIB: (i32, i32) = (8, 3);
+    pub const GREAT: (i32, i32) = (10, 5);
+    pub const BOSS: i32 = 14;
+    pub const BOSS_DOWN: i32 = 1;
+    /// How long the wedges of a rib are, and how far a joint strays.
+    pub const WEDGE: i32 = 16;
+    pub const WEDGE_STRAY: i32 = 3;
+    /// How much is off a rib by its edges, from the outside in; and off a boss, out to so many halves of a grain from its middle, and at its rim.
+    pub const MOULD: &[i32] = &[6, 3, 1];
+    pub const TURNED: &[(i32, i32)] = &[(5, 0), (8, 5), (11, 1)];
+    pub const TURNED_RIM: i32 = 4;
+    /// From what depth on masons were finer, and how many tiles a flat vault reaches from wall to wall.
+    pub const DEEP: u32 = 3;
+    pub const REACHES: i32 = 14;
+    /// How far feet keep from what they go round.
+    pub const ROUND: i32 = 8;
+}
 /// The few who live above: see `crate::folk`.
 pub mod folk {
     /// Tiles in a second, going about their day and running; for how long they run, and how far off is enough.

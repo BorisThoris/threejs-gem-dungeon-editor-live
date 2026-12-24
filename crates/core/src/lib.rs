@@ -3,6 +3,7 @@
 pub mod answers;
 pub mod appetite;
 pub mod bench;
+pub mod beams;
 pub mod beings;
 pub mod blind;
 pub mod blame;
@@ -67,6 +68,7 @@ pub mod plans;
 pub mod powers;
 pub mod rng;
 pub(crate) mod pack;
+pub mod paving;
 pub mod past;
 pub mod play;
 pub mod place;
