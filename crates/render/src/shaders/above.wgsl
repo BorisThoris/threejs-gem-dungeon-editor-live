@@ -1,11 +1,5 @@
 // What `compose.wgsl` asks of the world on the land. The same for a floor with a roof is `roof.wgsl`.
 const ABOVE: bool = true;
-/// How much of the sun gets past the clouds: 1 where there is none in the way.
-fn cloud_shade(at: vec3f) -> f32 {
-    if (g.sunlight.w <= 0.02) { return 1.0; }
-    let edge = 0.62 - 0.3 * g.sunlight.w;
-    return 1.0 - 0.72 * smoothstep(edge, edge + 0.12, noise(at.xy * 0.045 - vec2f(g.horizon.w * 0.02, g.horizon.w * 0.007)));
-}
 /// The light there is without a lamp; how much of a lamp's one sees by it; how much of the sky is over the place.
 struct Day { light: vec3f, lamp: f32, sky: f32 }
 fn daylight(p: vec3f, n: vec3f, faint: vec3f, hangs: bool) -> Day {

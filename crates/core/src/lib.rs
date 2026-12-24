@@ -107,6 +107,7 @@ pub mod garden;
 pub mod tread;
 pub mod traces;
 pub mod smoke;
+pub mod clouds;
 pub mod groan;
 pub mod drips;
 pub mod knocks;

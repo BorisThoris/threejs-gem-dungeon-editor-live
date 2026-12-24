@@ -240,21 +240,7 @@ fn heavens(way: vec3f, dots: f32) -> vec3f {
     c = mix(c, glow.rgb, stepped(halo, 7.0, dots) * 0.85);
     if (s > 0.9988) { c = vec3f(5.0, 4.2, 2.9); }
     if (m > 0.9990) { let k = noise(way.xy * 90.0 + 4.0); c = mix(c, mix(vec3f(0.86, 0.93, 1.05), vec3f(1.1, 0.24, 0.12), g.omens.x) * (0.8 + 0.5 * step(0.45, k)), 0.3 + 0.7 * step(0.1, g.fill.w)); }
-    if (way.z > 0.015) {
-        // clouds: on a sheet a good way up, lit from the side of the sun.
-        let q = way.xy / (way.z + 0.09) * 1.5 + vec2f(g.horizon.w * 0.012, g.horizon.w * 0.004);
-        let thick = noise(q) * 0.55 + noise(q * 2.3 + 7.0) * 0.3 + noise(q * 5.1 + 3.0) * 0.15;
-        let edge = mix(0.66, 0.28, g.sunlight.w);
-        let body = smoothstep(edge, edge + 0.16, thick);
-        let k = stepped(body, 3.0, dots);
-        let q2 = q + g.sun.xy * 0.2;
-        let beyond_ = noise(q2) * 0.55 + noise(q2 * 2.3 + 7.0) * 0.3 + 0.075; // the finest of it would not show
-        let lit = stepped(clamp((thick - beyond_) * 5.0 + 0.62 - 0.35 * body, 0.0, 1.0), 4.0, dots);
-        var white = mix(tint(CLOUD_SHADE, b).rgb, tint(CLOUD_LIT, b).rgb, lit);
-        white = mix(white, tint(CLOUD_HEAVY, b).rgb, smoothstep(0.6, 1.0, g.sunlight.w) * (1.0 - lit) * 0.8);
-        white = mix(white, tint(CLOUD_RIM, b).rgb, step(body, 0.5) * pow(max(s, 0.0), 6.0));
-        c = mix(c, white, k * smoothstep(0.015, 0.12, way.z));
-    }
+    c = showers(way, clouded(way, c, b, dots), b, dots);
     if (g.omens.w > 0.01) { c = bow(c, way, dots); }
     // Mountains to the north and the west; to the south and the east a few islands. The further off, the more of the air.
     let round = atan2(way.y, way.x);

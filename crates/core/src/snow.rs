@@ -156,17 +156,20 @@ impl World {
 
     pub(crate) fn snow_step(&mut self) {
         if !self.sky.on || self.snow.open == 0 { return; }
-        let (falls, rains) = (self.sky.snow, self.sky.rain);
+        // Out of the cloud over each place. Where nothing falls anywhere, nobody has to ask.
+        let (shed, snows) = (self.clouds.shed > 0., self.sky.snows());
         // Nothing lies, falls or runs: it is asleep.
-        if self.snow.all == 0 && self.snow.wet == 0 && falls <= 0. { if self.snow.peak > 0. { self.snow.peak = 0.; self.sky.lying = 0.; } return; }
+        if self.snow.all == 0 && self.snow.wet == 0 && !(shed && snows) { if self.snow.peak > 0. { self.snow.peak = 0.; self.sky.lying = 0.; } return; }
         let turn = self.snow.turn;
         self.snow.turn = turn.wrapping_add(1);
         let secs = SHARE as f32 * DT;
         let (round, mut c) = (turn / SHARE, turn % SHARE);
         while c < self.snow.cells.len() {
             let (f, l) = (self.snow.cells[c], self.snow.lee[c]);
-            if l > 0 && (falls > 0. || f.deep > 0 || f.wet > 0) {
+            if l > 0 && (shed && snows || f.deep > 0 || f.wet > 0) {
                 let (x, y) = self.pools.spot(c as u32);
+                let much = if shed { self.clouds.falls_at(x, y) } else { 0. };
+                let (falls, rains) = if snows { (much, 0.) } else { (0., much) };
                 let warm = self.sky.warm + self.about(x, y) - self.sky_air(x, y) + BELOW * self.sky.hearth(x, y);
                 let to = if self.snow_floats(x, y) { Flakes::default() } else { after(f, warm, falls, rains, l as f32 / 100., secs, whim(c, round)) };
                 self.snow.set(c, to);

@@ -1449,6 +1449,7 @@ impl World {
 
     /// Whether the books agree with what is there: for tests, on any step. What it finds wrong, in words.
     pub fn audit(&self) -> Result<(), String> {
+        self.clouds.audit()?;
         for m in self.mobs.iter().filter(|m| !m.body.skin.is_empty()) {
             let (b, p) = (&m.body, plan(m.figure()));
             let mut zones = [0; Zone::COUNT];

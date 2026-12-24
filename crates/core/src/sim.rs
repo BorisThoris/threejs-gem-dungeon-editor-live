@@ -179,6 +179,7 @@ impl World {
             codex: Default::default(),
             streams: Default::default(),
             slab: Default::default(), mapped: false, lore: lore_for(seed), arena: None, boss: None, memory: None, stats: Stats::default(), ended_by: "", fate: Default::default(), deeds: vec![], events: vec![], tread: Default::default(), traces: Default::default(), smoke: Default::default(), haven: Default::default(), ways: Default::default(), home: Default::default(), shown: Default::default(), sky: crate::sky::Sky::new(seed), snow: Default::default(), leaves: Default::default(), litter: Default::default(), green: Default::default(), flies: Default::default(), sim: Hidden::default(),
+            clouds: Default::default(),
         };
         w.sim.lore_seed = seed;
         w.know(Item::Bomb);
@@ -247,6 +248,7 @@ impl World {
         self.stream_opens();
         self.senses_open();
         self.sky_lay();
+        self.clouds_lay();
         self.snow_lay();
         self.leaves_lay();
         self.litter_lay();
@@ -498,6 +500,7 @@ impl World {
         self.ether_step();
         self.why_mark("body heat");
         self.senses_step();
+        self.clouds_step();
         self.poison_step();
         self.wilful_step();
         self.lode_step();

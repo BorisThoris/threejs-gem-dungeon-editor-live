@@ -24,6 +24,7 @@ pub struct Globals {
     pub sun: [f32; 4], pub sunlight: [f32; 4], pub fill: [f32; 4], pub zenith: [f32; 4], pub horizon: [f32; 4], pub disc: [f32; 4], pub moon: [f32; 4],
     pub under: [[f32; 4]; 4],
     pub wind: [f32; 4], pub fall: [f32; 4], pub soak: [f32; 4], pub warmth: [f32; 4],
+    pub clouds: [f32; 4],
     pub crowns: [[f32; 4]; 32],
     pub fair: crate::palette::Tints, pub ill: crate::palette::Tints, pub omens: [f32; 4], pub falls: [[f32; 4]; 8],
 }
@@ -41,7 +42,7 @@ pub const SHADERS: [(&str, &str); 18] = [
     ("level", wgsl!("common", "weather", "level", "land", "rock")), ("sprite", wgsl!("common", "sprite")), ("light", wgsl!("common", "level_floor", "reach", "light")), ("compose", wgsl!("common", "roof", "compose")),
     ("fx", wgsl!("common", "level_floor", "reach", "fx")), ("bloom", wgsl!("common", "bloom")), ("final", wgsl!("common", "final")), ("ui", wgsl!("common", "ui")), ("hand", wgsl!("common", "hand")), ("window", wgsl!("common", "window")), ("grain", wgsl!("common", "grain")),
     ("grass", wgsl!("common", "grass")), ("air", wgsl!("common", "level_floor", "reach", "air")),
-    ("compose above", wgsl!("common", "sky", "weather", "above", "compose")),
+    ("compose above", wgsl!("common", "clouds", "sky", "weather", "above", "compose")),
     ("light high", wgsl!("common", "high_floor", "reach", "light")), ("fx high", wgsl!("common", "high_floor", "reach", "fx")),
     ("air high", wgsl!("common", "high_floor", "reach", "air")),
     ("stream", wgsl!("common", "stream")),
@@ -145,6 +146,8 @@ fn view(t: &Texture) -> TextureView { t.create_view(&TextureViewDescriptor::defa
 const TILES: usize = crate::pools::WIDE + 1;
 /// And the one where the heights do: see `highs` in common.wgsl.
 const HIGHS: usize = TILES + MAP;
+/// And where the clouds do.
+const CLOUDS: usize = HIGHS + MAP;
 fn send(q: &Queue, t: &Texture, w: u32, h: u32, rgba: &[u8]) {
     if w == 0 || h == 0 || rgba.len() < (w * h * 4) as usize { return; }
     q.write_texture(t.as_image_copy(), &rgba[..(w * h * 4) as usize], TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 4), rows_per_image: None }, Extent3d { width: w, height: h, depth_or_array_layers: 1 });
@@ -392,7 +395,7 @@ impl Gpu {
         let map_tex = image(d, &queue, "ui map", 1, 1, TextureFormat::Rgba8Unorm, &[0; 4]);
         let map = (view(&map_tex), (1, 1));
         // The pools, a row that names their stuffs, and the tiles: one picture, for WebGL 2 lets a pipeline have no more than sixteen.
-        let ground = image(d, &queue, "ground", crate::pools::WIDE as u32, (HIGHS + MAP) as u32, TextureFormat::Rgba8Unorm, &[]);
+        let ground = image(d, &queue, "ground", crate::pools::WIDE as u32, (CLOUDS + gem_core::clouds::ACROSS) as u32, TextureFormat::Rgba8Unorm, &[]);
         let common = common(d, &shared, &globals, &pages, &ground, &sheet, &map.0, &samplers, &surfaces);
         let slabs = (vertices(d, 64), Default::default());
         let blades = (vertices(d, 64), 0);
@@ -434,6 +437,9 @@ impl Gpu {
 
     /// What is out of the walls: beside the tiles.
     pub fn send_marks(&self, texels: &[[u8; 4]]) { use crate::marks::{TALL, WIDE}; self.send_ground(MAP, TILES, bytemuck::cast_slice(texels), WIDE, (WIDE, TALL)); }
+
+    /// Whole rows of the clouds, from this one on.
+    pub fn send_clouds(&self, row: usize, texels: &[[u8; 4]]) { use crate::clouds::WIDE; self.send_ground(0, CLOUDS + row, bytemuck::cast_slice(texels), WIDE, (WIDE, texels.len() / WIDE)); }
 
     /// Part of the picture of what lies on the floor: `texels` starts at its first and goes on for whole rows of `row`.
     pub fn send_ground(&self, x: usize, y: usize, texels: &[u8], row: usize, (w, h): (usize, usize)) {
