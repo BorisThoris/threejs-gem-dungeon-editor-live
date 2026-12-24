@@ -197,6 +197,14 @@ impl World {
     }
     /// Any creature at all, for trying things on.
     pub fn lab_beast(&mut self, kind: MobKind, x: f32, y: f32) -> u32 { self.spawn(kind, x, y).id }
+    /// One of a kind more, by the rule that puts them on floors: in a room that suits it, where nobody out of the ordinary is.
+    pub fn lab_settles(&mut self, kind: MobKind) -> bool {
+        let mut full: Vec<usize> = self.mobs.iter().filter(|m| crate::beings::made(m.kind) && m.kind != MobKind::Bonehand && m.room >= 0).map(|m| m.room as usize).collect();
+        let (walk, dice) = (self.floor.steps(self.floor.start), self.sim.rng.clone());
+        let is = self.being_put_down(kind, &walk, &mut crate::rng::Rng::named(self.floor.seed, "settles"), &mut full);
+        self.sim.rng = dice;
+        is
+    }
     /// Pours something out where the inspector points.
     pub fn lab_pour(&mut self, stuff: gem_matter::Stuff, x: f32, y: f32) {
         if stuff.row().grows.is_some() { self.growth_sow(stuff, x, y, 14.); }

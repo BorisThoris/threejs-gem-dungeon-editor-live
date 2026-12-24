@@ -127,8 +127,8 @@ pub struct Slot {
     pub thin: bool,
 }
 impl Slot {
-    /// Worn, and it stops things: iron is armour, and the padding under it is not. Only its own stuff ever takes a worn place.
-    pub fn plate(&self) -> bool { self.worn && bank::soaks(self.stuff) == 0. }
+    /// Worn, and it stops things: iron is armour, and the padding under it is not, nor what that is soaked in. Only its own stuff ever takes a worn place.
+    pub fn plate(&self) -> bool { self.worn && bank::soaks(self.stuff) == 0. && self.stuff.row().flow.is_none() }
 }
 pub struct Plan {
     pub slots: Vec<Slot>, pub parts: usize,

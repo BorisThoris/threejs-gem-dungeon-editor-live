@@ -101,7 +101,11 @@ impl Play {
         // What has lost its hold and is still up there is read as down already, so then it is the second reading that has to be the same.
         let loose = self.w.building.rests.iter().any(|r| matches!(r.on, gem_core::support::On::Thing(i) if self.w.floor.things[i].gone));
         let (t, u) = if loose { let Some((v, ..)) = World::lab_read(&u) else { return Err(format!("the lab cannot read its own line: {u}")) }; (u, v.lab_text(self.seed, self.place)) } else { (t, u) };
-        if t.split(' ').count() != u.split(' ').count() || !t.split(' ').zip(u.split(' ')).all(|k| alike(k.0, k.1)) { let (a, b): (Vec<&str>, Vec<&str>) = (t.split(' ').collect(), u.split(' ').collect()); let k = (0..a.len().max(b.len())).find(|k| !alike(a.get(*k).unwrap_or(&""), b.get(*k).unwrap_or(&""))).unwrap_or(0); return Err(format!("the lab's line comes back another: {:.300} / {:.300}", a.get(k).unwrap_or(&"(end)"), b.get(k).unwrap_or(&"(end)"))); }
+        if t.split(' ').count() != u.split(' ').count() || !t.split(' ').zip(u.split(' ')).all(|k| alike(k.0, k.1)) { let (a, b): (Vec<&str>, Vec<&str>) = (t.split(' ').collect(), u.split(' ').collect()); let k = (0..a.len().max(b.len())).find(|k| !alike(a.get(*k).unwrap_or(&""), b.get(*k).unwrap_or(&""))).unwrap_or(0); let (a, b) = (a.get(k).unwrap_or(&"(end)"), b.get(k).unwrap_or(&"(end)"));
+            // A body can be a long word: from a little before where they part.
+            let same = a.chars().zip(b.chars()).take_while(|c| c.0 == c.1).count().saturating_sub(40);
+            let (of, a, b): (String, String, String) = (a.chars().take(30).collect(), a.chars().skip(same).take(200).collect(), b.chars().skip(same).take(200).collect());
+            return Err(format!("the lab's line comes back another: {of}, from {same}: {a} / {b}")); }
         Ok(t)
     }
     pub fn go(&mut self, op: &Op) -> Result<(), String> {

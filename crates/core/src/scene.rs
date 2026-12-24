@@ -158,7 +158,8 @@ impl World {
         }
         // Gas by runs of tiles, a sign to each, from nothing to as thick as it gets.
         for (k, s) in crate::smoke::HANGS.iter().enumerate() {
-            let sign = |i: usize| char::from_digit((w.smoke.of_kind(k, i) * 35.).round().clamp(0., 35.) as u32, 36).unwrap_or('0');
+            // A line does not say which doors are open, so neither what hangs in them.
+            let sign = |i: usize| if w.floor.door_at[i] >= 0 { '0' } else { char::from_digit((w.smoke.of_kind(k, i) * 35.).round().clamp(0., 35.) as u32, 36).unwrap_or('0') };
             let mut i = 0;
             while i < w.floor.tiles.len() { let run: String = (i..w.floor.tiles.len()).map(sign).take_while(|c| *c != '0').collect(); if !run.is_empty() { let _ = write!(o, " gas={},{i},{run}", word(*s)); } i += run.len().max(1); }
         }
