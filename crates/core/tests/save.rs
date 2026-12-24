@@ -135,6 +135,13 @@ fn nothing_is_forgotten() {
     for _ in 0..4 { let _ = w.lab_harm(Harm::Blunt, 3, 0., None, &a); }
     for k in 0..200 { w.step(&Input { mx: 0., my: -1., attack: k % 40 == 20, aim: Some(-1.57), ..Default::default() }); }
     on("a chipped wall", w, &|w| !w.building.marked.is_empty());
+    // One gem that has come to lie, and a flask and a key on their way down.
+    let mut w = World::lab(4);
+    w.lab_goods(ThingKind::Gem, 7.5, 5.5, 0.8, gem_matter::V::default());
+    for _ in 0..240 { w.step(&Input::default()); }
+    for (k, x) in [(ThingKind::Drop, 9.5), (ThingKind::Key, 11.5)] { w.lab_goods(k, x, 5.5, 1.2, gem_matter::V(0.5, 0., 0.)); }
+    for _ in 0..6 { w.step(&Input::default()); }
+    on("a gem that lies, a flask and a key that fall", w, &|w| !w.lying.is_empty() && w.lost.iter().filter(|l| l.goods().is_some()).count() == 2);
     for burns in [false, true] {
         let mut w = World::lab_door(3, Biome::Timber);
         let (f, p) = (w.player.face, (w.player.x, w.player.y));

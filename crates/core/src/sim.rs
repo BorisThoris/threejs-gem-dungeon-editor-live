@@ -90,7 +90,8 @@ pub struct Hidden {
 
     /// What is on its way to the store; walls that came down here; doors frozen shut, and until when; and what Draw has called.
     pub salvaging: crate::craft::Store, /// And what Mend has made that nobody has paid for, on this floor.
-    pub owing: [u32; gem_matter::Stuff::ALL.len()], pub gaps: Vec<crate::building::Weak>, pub iced: Vec<(usize, f32)>, pub drawn: Vec<usize>,
+    pub owing: [u32; gem_matter::Stuff::ALL.len()], pub gaps: Vec<crate::building::Weak>, pub iced: Vec<(usize, f32)>, /// What has come down hard in this step: where, and how loud.
+    pub jolts: Vec<(f32, f32, f32)>,
     /// The way each of those above is going: to where, and when that was worked out.
     pub rounds: Vec<((usize, u32), Field)>,
     /// Dart plates that somebody other than the player has trodden on.
@@ -108,7 +109,7 @@ crate::pack::pack!(Hidden {
     rng, walk, thru, shun, deaf, dirty, rev, to_player, to_target, to_lure, to_nest, player_key, target_key, noises, stride, loud_at, struck, still, lamp_for,
     wards, warden, bought, heat_band, lab, books_used, draft_at, next_id, plate_under, door_shut_at, beat_t, same_side, lure_key, nest_rev, lore_seed, checkpoint,
     pitch, swing_tilt, stolen, pulled, told_husk, edge, told_dull, coming, pieces, doused, sparks, hiss_at, frost_at, beat, sink, to_errand, errand_key,
-    caps, rot, glows, bitten, wild, rife, felled, stumps, salvaging, owing, gaps, iced, drawn, wants, sprung, rained, buried, scent, soothes_at, bursts, commission, rounds, answers,
+    caps, rot, glows, bitten, wild, rife, felled, stumps, salvaging, owing, gaps, iced, jolts, wants, sprung, rained, buried, scent, soothes_at, bursts, commission, rounds, answers,
     drips, reels_until, closes, force, fell, falls_free, fell_on, used, spans_ask, felt, rung, live, fist, brews, turn_at, told_pull,
 } anew {
     // Filled for each noise before anybody asks it. `World::save_again` gives it its size.
@@ -174,7 +175,7 @@ impl World {
         };
         let mut w = World {
             seed, cycle: 0, delver, floor, depth: 1, phase: Phase::Play, phase_t: 0., time: 0., dwell: 0.,
-            player, grains: vec![], fires: vec![], building: Default::default(), pools: Default::default(), props: vec![], lost: vec![], stores: vec![], met: 0, fallen: vec![], growth: Default::default(), life: Default::default(), mobs: vec![], lights: vec![], secrets: Default::default(), hoard: vec![], wonder: None, odds: Default::default(), alarm: 0., heat: 0., warden_says: "", toll: 0, prompt: None, notice: String::new(), notice_at: -99.,
+            player, grains: vec![], fires: vec![], building: Default::default(), pools: Default::default(), props: vec![], lost: vec![], lying: vec![], stores: vec![], met: 0, fallen: vec![], growth: Default::default(), life: Default::default(), mobs: vec![], lights: vec![], secrets: Default::default(), hoard: vec![], wonder: None, odds: Default::default(), alarm: 0., heat: 0., warden_says: "", toll: 0, prompt: None, notice: String::new(), notice_at: -99.,
             codex: Default::default(),
             hems: Default::default(),
             slab: Default::default(), mapped: false, lore: lore_for(seed), arena: None, boss: None, memory: None, stats: Stats::default(), ended_by: "", fate: Default::default(), deeds: vec![], events: vec![], tread: Default::default(), traces: Default::default(), smoke: Default::default(), haven: Default::default(), ways: Default::default(), home: Default::default(), shown: Default::default(), sky: crate::sky::Sky::new(seed), snow: Default::default(), leaves: Default::default(), litter: Default::default(), green: Default::default(), flies: Default::default(), sim: Hidden::default(),
@@ -240,6 +241,7 @@ impl World {
         self.props.clear();
         self.slab = Default::default();
         self.lost.clear();
+        self.lying.clear();
         self.pools = crate::wet::Pools::dry(&self.floor, self.pools.rev);
         self.senses_open();
         self.sky_lay();
@@ -670,7 +672,8 @@ impl World {
             self.player.keys -= 1;
             let (dx, dy) = self.free_near(x, y);
             let room = self.player.room.max(0) as usize;
-            self.set_down(ThingKind::Key, dx, dy, room);
+            let i = self.set_down(ThingKind::Key, dx, dy, room);
+            self.goods_fall(i, lying::FROM_HAND, gem_matter::V::default());
             self.emit(Ev::Key, x, y, 0.);
         }
         if input.bar { self.bar(); }
@@ -737,7 +740,8 @@ impl World {
             // What does not take fire is struck like anything else.
             else { let cut = self.aimed_at(a, thrust || fist, self.floor.foot_of(&self.floor.things[i])); self.lets_out(); self.chip(i, damage, a, cut); }
         }
-        if shove && !any && !self.shard_shoved(reach.min(1.4)) { self.heaves(reach); }
+        if shove && !any && !self.shard_shoved(reach.min(1.4)) && !self.goods_struck(reach.min(1.4), true) { self.heaves(reach); }
+        if !shove && !any && self.goods_struck(reach, false) { (any, stopped) = (true, true); }
         // What lies there is cut where it is looked at.
         if !shove && !any { if let Some((k, _)) = self.shard_ahead(face, reach.min(crate::tuning::building::WALL_REACH)) { let cut = self.aimed(face, thrust); self.shard_cut(k, damage, face, cut); (any, stopped) = (true, true); } }
         if !stopped && !shove && self.trap_struck(damage, reach, arc.to_radians(), thrust) { (any, stopped) = (true, true); }
@@ -856,10 +860,12 @@ impl World {
         if !stores { return; }
         let r = self.rng().unit();
         let depth = self.depth;
+        let from = self.floor.things.len();
         if r < 0.1 { self.floor.add_thing(ThingKind::Gem, x, y, room); }
         else if r < 0.24 { let item = roll_item(self.rng(), depth); self.floor.add_thing(ThingKind::Drop, x, y, room).n = item as i32; }
         else if r < 0.4 { let n = self.rng().int(1, 3); self.floor.add_thing(ThingKind::Charges, x, y, room).n = n; }
         else if r < 0.5 { self.player.oil = (self.player.oil + 8.).min(OIL_MAX); self.say("Lamp oil, most of it on the floor. You keep the rest."); }
+        for i in from..self.floor.things.len() { self.goods_fall(i, lying::FROM_BOX, gem_matter::V::default()); }
         if self.time < self.player.mire_until { self.player.mire_until -= MIRE_S / 3.; }
     }
 
@@ -1106,7 +1112,10 @@ impl World {
         else {
             let (dx, dy) = self.free_near(x, y);
             let room = self.player.room.max(0) as usize;
-            self.floor.add_thing(ThingKind::Drop, dx, dy, room).n = item as i32;
+            let t = self.floor.add_thing(ThingKind::Drop, dx, dy, room);
+            t.n = item as i32;
+            let i = t.id;
+            self.goods_fall(i, lying::FROM_HAND, gem_matter::V::default());
         }
     }
 
@@ -1382,9 +1391,11 @@ impl World {
     }
     /// What can be taken up and set down for ever goes where one of its kind was that has been taken up since: those have a `state`
     /// of 1. The list of things would grow by one each time else, and every step goes through it.
-    fn set_down(&mut self, kind: ThingKind, x: f32, y: f32, room: usize) {
-        if let Some(t) = self.floor.things.iter_mut().find(|t| t.gone && t.kind == kind && t.state == 1) { (t.x, t.y, t.room, t.gone) = (x, y, room, false); return; }
-        self.floor.add_thing(kind, x, y, room).state = 1;
+    fn set_down(&mut self, kind: ThingKind, x: f32, y: f32, room: usize) -> usize {
+        if let Some(t) = self.floor.things.iter_mut().find(|t| t.gone && t.kind == kind && t.state == 1) { (t.x, t.y, t.room, t.gone) = (x, y, room, false); return t.id; }
+        let t = self.floor.add_thing(kind, x, y, room);
+        t.state = 1;
+        t.id
     }
     fn lay(&mut self, kind: ThingKind) -> usize { let (x, y, r) = (self.player.x, self.player.y, self.player.room.max(0) as usize); self.floor.add_thing(kind, x, y, r).id }
 

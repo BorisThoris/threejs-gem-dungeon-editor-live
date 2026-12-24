@@ -405,7 +405,7 @@ impl Write for Sum { fn write_str(&mut self, s: &str) -> std::fmt::Result { for 
 pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
     let part = |name: &'static str, go: &dyn Fn(&mut Sum)| { let mut h = Sum::new(); go(&mut h); (name, h.0) };
     // Every field by name, so that a new one has to be thought of here. Those with an underscore are left out for the reasons above.
-    let World { seed: _, cycle: _, delver: _, floor: f, depth: _, phase: _, phase_t: _, time: _, dwell: _, grains: _, fires: _, building: _, pools: _, props: _, lost: _, stores, met: _, fallen, growth: _, life, sky, snow: _, leaves: _, litter: _, green, haven, home, shown: _, player: p, mobs: _,
+    let World { seed: _, cycle: _, delver: _, floor: f, depth: _, phase: _, phase_t: _, time: _, dwell: _, grains: _, fires: _, building: _, pools: _, props: _, lost: _, lying: _, stores, met: _, fallen, growth: _, life, sky, snow: _, leaves: _, litter: _, green, haven, home, shown: _, player: p, mobs: _,
         hems,
         lights: _, alarm: _, heat: _, warden_says: _, toll: _, prompt: _, secrets, hoard, wonder, odds, notice: _, notice_at: _, mapped: _, lore: _, arena: _, boss: _, memory: _, stats: _, ended_by: _, fate, deeds: _, events: _, tread: _, traces: _, smoke: _, codex: _, ways, flies, sim: s, slab } = w;
     vec![
@@ -504,7 +504,8 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             if odds.draw.what.is_some() || odds.known.is_some() { h.t(odds); }
         }),
         part("furniture", &|h| for k in &w.props { h.n(k.thing as u64); h.n(k.holds.map_or(0, |s| s as u64 + 1)); h.f(&[k.left, k.hole.0, k.hole.1, k.sunk]); h.body(&k.body); }),
-        part("lost", &|h| for l in &w.lost { h.i(&[l.id as i32, l.owner as i32, l.figure as i32]); h.b(&[l.rests, l.suit.is_some()]); h.f(&[l.at.0, l.at.1, l.at.2, l.v.0, l.v.1, l.v.2, l.spin.0, l.spin.1, l.spin.2, l.t, l.suit.unwrap_or(0.)]); for q in &l.parts { h.f(&[q.at.0, q.at.1, q.at.2]); } if let Some(k) = &l.shard { h.f(&[k.mass]); h.b(&[k.rooted]); h.n(k.of as u64); } h.body(&l.body); }),
+        part("lost", &|h| for l in &w.lost { h.i(&[l.id as i32, l.owner as i32, l.figure as i32]); h.b(&[l.rests, l.suit.is_some()]); h.f(&[l.at.0, l.at.1, l.at.2, l.v.0, l.v.1, l.v.2, l.spin.0, l.spin.1, l.spin.2, l.t, l.suit.unwrap_or(0.)]); for q in &l.parts { h.f(&[q.at.0, q.at.1, q.at.2]); } if let Some(k) = &l.shard { h.f(&[k.mass]); h.b(&[k.rooted]); h.n(k.of as u64); h.n(k.goods.map_or(0, |i| i as u64 + 1)); } h.body(&l.body); }),
+        part("lying", &|h| for l in &w.lying { h.n(l.thing as u64); h.f(&[l.h, l.turn.0.0, l.turn.0.1, l.turn.0.2, l.turn.1.0, l.turn.1.1, l.turn.1.2]); h.b(&[l.perched]); }),
         part("grains", &|h| { for g in &w.grains { h.grain(g); } h.n(s.pieces.len() as u64); for (i, k) in s.heaps.iter().enumerate().filter(|k| *k.1 > 0) { h.n((i as u64) << 16 | *k as u64); } }),
         part("fires", &|h| { for k in &w.fires { h.i(&[k.x, k.y]); h.f(&[k.heat, k.fuel]); } for (at, by) in &s.sparks { h.i(&[at.0, at.1, *by as i32]); } for at in &s.doused { h.i(&[at.0, at.1]); } }),
         part("pools", &|h| for c in &w.pools.cells { h.n((c.at as u64) << 8 | c.stuff as u64); h.f(&[c.deep, c.warm]); }),
@@ -538,7 +539,7 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             h.f(&[s.stride, s.loud_at, s.still, s.lamp_for, s.draft_at, s.beat_t, s.pitch, s.swing_tilt, s.coming, s.hiss_at, s.frost_at]);
             h.b(&[s.dirty, s.struck, s.books_used, s.told_husk, s.told_dull]); h.b(&s.bought);
             h.i(&[s.heat_band as i32, s.next_id as i32, s.same_side as i32, s.lore_seed as i32, s.beat as i32, s.sink as i32]);
-            h.t(&(s.plate_under, s.edge)); h.u(&s.drawn);
+            h.t(&(s.plate_under, s.edge));
             for (of, n) in s.salvaging.all() { h.i(&[of as i32, n as i32]); }
             for n in &s.owing { h.n(*n as u64); }
             // What the shopkeeper is short of says what he pays for later.
