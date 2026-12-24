@@ -34,6 +34,7 @@ fn there_is_some_and_nothing_is_ever_behind_it() {
             let i = f.idx(*x, *y);
             assert_eq!(f.rooms[f.room_at[i] as usize].kind, RoomKind::Normal);
             assert!(f.door_at[i] < 0 && f.flags[i] & SOLID == 0 && (f.start.0 - x).hypot(f.start.1 - y) > 4.);
+            assert!(w.pools.cells.iter().all(|c| { let p = w.pools.spot(c.at); f.idx(p.0, p.1) != i }), "seed {} floor {depth}: it would go under what lies there, with nobody by", w.seed);
         }
         // With all of it gone, everywhere else is as near as it was.
         let was = f.reachable(false);

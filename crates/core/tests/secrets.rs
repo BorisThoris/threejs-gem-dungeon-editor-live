@@ -158,8 +158,9 @@ fn what_is_spilt_beside_it_drains_and_is_behind_the_wall() {
         assert!(left < had * 0.35 && took > had * 0.5);
         assert_eq!((w.player.x, w.player.y), (px, py));
     }
-    // The same against a wall with nothing behind it stays.
-    let (mut w, c) = dry(Stuff::Water);
+    // The same against a wall with nothing behind it stays, where the floor is level: down a slope it runs out thin and dries.
+    let level = |w: &World, c: (f32, f32)| { let g = w.floor.ground_at(c.0, c.1); (-3..=3).all(|y| (-3..=3).all(|x| { let (x, y) = (c.0 + x as f32, c.1 + y as f32); !w.floor.tile(x, y).open() || w.floor.ground_at(x, y) == g })) };
+    let (mut w, c) = (4..).map(|n| World::lab_secret(n, "hollow")).find(|(w, c)| { let o = w.secrets.hollows[0].out; w.pools.cells.iter().all(|k| k.stuff != Stuff::Water) && level(w, (c.0 + o.0 as f32 * 0.8, c.1 + o.1 as f32 * 0.8)) }).unwrap();
     let out = w.secrets.hollows[0].out;
     w.secrets.hollows.clear();
     w.lab_pour(Stuff::Water, c.0 + out.0 as f32 * 0.8, c.1 + out.1 as f32 * 0.8);

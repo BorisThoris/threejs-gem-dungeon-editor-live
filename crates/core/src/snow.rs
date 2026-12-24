@@ -146,7 +146,7 @@ impl World {
         }
     }
     /// Snow does not lie on what runs.
-    fn snow_floats(&self, x: f32, y: f32) -> bool { match self.pools.at(x, y) { Some((s, _)) => s.row().warmth.melts.is_none(), None => self.watery(x, y) } }
+    fn snow_floats(&self, x: f32, y: f32) -> bool { match self.pools.at(x, y) { Some((s, _)) => s.row().warmth.melts.is_none() && gem_matter::bank::rests(s).is_none(), None => self.watery(x, y) } }
     /// How deep it lies at a point, 0 to 1.
     pub fn snow_at(&self, x: f32, y: f32) -> f32 { (self.snow.at(x, y).deep as f32 / FULL).min(1.) }
     /// How wet with melt the ground, or what lies on it, is there, 0 to 1. What rain has done is `Sky::soaked`.
