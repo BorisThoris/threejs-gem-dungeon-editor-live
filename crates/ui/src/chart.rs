@@ -1,7 +1,7 @@
 //! The map. One image serves both the corner and the full sheet; it is redrawn only when what it shows changes.
 
 use crate::MapImage;
-use gem_core::map::{Door, DoorKind, RoomKind, ThingKind};
+use gem_core::map::{Door, DoorKind, RoomKind, ThingKind, Tile};
 use gem_core::nature::{Bent, Nature};
 use gem_core::World;
 

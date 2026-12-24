@@ -431,7 +431,7 @@ impl Renderer {
         self.breath += dt;
         let title = screen == Screen::Title && self.idle;
         if screen != Screen::Floor && !title { return false; }
-        let (high, dug, runs) = (self.level.deep, self.level.has_cave(), !f.springs.is_empty());
+        let (sky, high, dug, runs) = (f.is_land(), self.level.deep, self.level.has_cave(), !f.springs.is_empty());
         let these = |k: Late| if title { k.on_title() } else { k.wanted(sky, high, dug, runs) };
         let Some(next) = self.gpu.to_make(these) else { return false };
         if !self.ether.pouring() && self.breath > if title { BREATH.1 } else { BREATH.0 } {
