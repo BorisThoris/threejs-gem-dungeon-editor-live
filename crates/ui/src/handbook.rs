@@ -70,7 +70,7 @@ const GAP: f32 = 4.;
 
 impl Ui {
     pub(crate) fn handbook(&mut self, ctx: &Ctx, pen: &mut Pen, acts: &mut Vec<Action>) {
-        if ctx.world.is_some() { self.scrim(ctx, pen, 0.6); } else { pen.rect(r(0., 0., ctx.w, ctx.h), crate::menus::NIGHT); }
+        if ctx.world.is_some() { self.scrim(ctx, pen, 0.6); } else { pen.night(ctx.w, ctx.h); }
         let known = &ctx.records.learnt;
         let mut room = self.window(ctx, pen, 580., 400., "Handbook");
         let wide = room.w > 420.;

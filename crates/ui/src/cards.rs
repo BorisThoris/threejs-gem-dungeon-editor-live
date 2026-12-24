@@ -55,7 +55,7 @@ impl Ui {
 
     pub(crate) fn crossroads(&mut self, ctx: &Ctx, pen: &mut Pen, acts: &mut Vec<Action>) {
         let Some(w) = ctx.world else { return };
-        pen.rect(r(0., 0., ctx.w, ctx.h), NIGHT);
+        pen.night(ctx.w, ctx.h);
         let tall = ctx.w < 460.;
         let mut room = r(8., 8., ctx.w - 16., ctx.h - FOOT - 12.);
         pen.title(room.top(18.), Al::Mid, "The last stair", GOLD);
