@@ -45,6 +45,7 @@ pub fn stance(t: &Thing) -> Option<(Figure, f32)> {
         ThingKind::Statue => (Figure::Statue, t.face), ThingKind::Ore => (crate::secrets::Ore::of(t).figure(), t.face), ThingKind::Sporecap => (Figure::Sporecap, askew(t)), 
         ThingKind::Elder => (crate::elder::figure(t), t.face),
         ThingKind::Lodestone => (Figure::Lodestone, askew(t)),
+        ThingKind::Ledge => (Figure::Ledge, t.face), ThingKind::Bed => (Figure::Bed, t.face),
         _ => return None })
 }
 fn height(slot: &gem_matter::Slot, parts: &[Part]) -> f32 { parts[slot.part as usize].put(slot.at).2 }

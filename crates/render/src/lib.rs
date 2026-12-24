@@ -309,7 +309,7 @@ impl Renderer {
         let omens = world.filter(|_| up.is_some()).map_or([0.; 4], |w| sky::omens(&w.sky));
         day.redden(omens[0]);
         // It is over in a second and a half; without flashes, and by less motion, there is none of it.
-        self.dazzled = (self.dazzled - dt / 1.5).max(0.);
+        self.dazzled = sky::blink(self.dazzled, dt, self.ether.pouring());
         let dazzle = if up.is_some() && settings.flashes && !settings.calm { self.dazzled * self.dazzled * 1.8 * world.map_or(0., |w| w.sky.light()) } else { 0. };
         let gloom = world.map_or(0., |w| ((w.player.gloom_until - w.time) * 0.5).clamp(0., 1.));
         let last = world.map_or(0., |w| if w.player.lives == 1 { 0.32 + 0.16 * (time * 4.2).sin() } else { 0. });
@@ -334,7 +334,7 @@ impl Renderer {
             air: [if self.haze.any && self.lens == Lens::Off { if settings.high_contrast { 0.45 } else { 1. } } else { 0. }, if settings.calm { 0. } else { time }, self.outside, world.map_or(0., |w| w.hour()) / 24. * std::f32::consts::TAU],
             sun: c3(day.to, up.is_some() as u8 as f32), sunlight: c3(day.light, day.cloud), fill: c3(day.fill, day.stars), zenith: c3(day.top, gem_core::land::SEA), horizon: c3(day.low, if settings.calm { 0. } else { time }), disc: c3(day.sun, !self.level.highs.is_empty() as u8 as f32), moon: c3(day.moon, self.level.top),
             under: self.scene.under,
-            wind, fall, soak, crowns: world.map_or([[0.; 4]; 32], |w| crowns::near(w, &self.level, eye)),
+            wind, fall, soak, crowns: world.map_or([[0.; 4]; 32], |w| crowns::near(w, &self.level, eye, day.to)),
             fair: day.tints, ill: day.tints, omens, falls: [[0.; 4]; 8],
         };
         self.gpu.queue.write_buffer(&self.gpu.globals, 0, bytemuck::bytes_of(&globals));

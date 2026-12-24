@@ -748,6 +748,21 @@ pub mod events {
     pub const AGAIN: f32 = 12.;
 }
 
+/// How hard a blow is for the ear: see `blow`. Weights are in grains of stone, speeds in tiles a second.
+pub mod blow {
+    /// How much louder twice the energy is, and how much is taken off for what is next to nothing.
+    pub const LOUDER: f32 = 0.075;
+    pub const FAINT: f32 = 0.2;
+    /// And no blow is fainter than this.
+    pub const LEAST: f32 = 0.05;
+    /// A ball of lead: its weight and its speed.
+    pub const BALL: (f32, f32) = (2., 60.);
+    /// Seconds a blade is on its way after it was drawn back.
+    pub const COMES: f32 = 0.1;
+    /// How hard a hand strikes, and what stands for a point of harm where nobody says what did it: its weight and its speed.
+    pub const HAND: f32 = 0.3;
+    pub const HARM: (f32, f32) = (60., 6.);
+}
 /// What the world shows and tells of itself: see `tread`, `traces`, `smoke` and `groan`.
 pub mod senses {
     /// A step is this much of how tall somebody is; one onto a foot that is gone is this much of that.
@@ -1159,6 +1174,33 @@ pub mod secrets {
     pub const ICE_HOLDS: f32 = 0.3;
     /// Whoever a room tells of stays in it, though they wake, while the player is further off than this and has not been in.
     pub const STAYS: f32 = 9.;
+}
+/// The few who live above: see `crate::folk`.
+pub mod folk {
+    /// Tiles in a second, going about their day and running; for how long they run, and how far off is enough.
+    pub const PACE: f32 = 1.5;
+    pub const RUNS: f32 = 3.;
+    pub const RUNS_FOR: f32 = 6.;
+    pub const RUNS_TO: f32 = 12.;
+    /// So near is there; so near they notice being looked at; and how long they wait for somebody in their way.
+    pub const THERE: f32 = 0.25;
+    pub const LOOKS: f32 = 3.;
+    pub const WAITS: f32 = 3.;
+    /// How far off they can be spoken to: from where a whole head is in sight, with room under it.
+    pub const TALKS: f32 = 2.4;
+    /// With less than this of their legs they sit down.
+    pub const SITS: f32 = 0.4;
+    /// What it takes to put one down.
+    pub const HP: i32 = 5;
+    /// Dives before a blow is forgotten, and from how far it is seen.
+    pub const SORE_MOST: u8 = 3;
+    pub const SEES_IT: f32 = 14.;
+    /// How far through its swing the hammer meets the anvil.
+    pub const STRIKES: f32 = 0.7;
+    /// Grains: of iron for a whole edge, of what burns for a measure of oil, and for a lantern's glass.
+    pub const EDGE_IRON: f32 = 120.;
+    pub const OIL_WOOD: u16 = 80;
+    pub const GLASS_TAKES: u16 = 40;
 }
 /// Poison and balm in the blood: see `poison`.
 pub mod poison {

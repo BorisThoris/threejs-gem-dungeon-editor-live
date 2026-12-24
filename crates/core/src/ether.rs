@@ -20,14 +20,15 @@ pub fn figure(kind: MobKind) -> Figure {
     match kind { Warden => Figure::Warden, Bonehand => Figure::Bonehand, Cutpurse => Figure::Cutpurse, Harrier => Figure::Harrier, Keeper => Figure::Keeper, Reaper => Figure::Reaper, Crown => Figure::Crown, Husk => Figure::Husk, Rat => Figure::Rat, Toad => Figure::Toad, Moth => Figure::Moth, Bats => Figure::Bat, Wisp => Figure::Wisp, Sentry => Figure::Sentry,
         Louse => Figure::Louse, Stoat => Figure::Stoat,
         Golem => Figure::Golem, Clockwork => Figure::Clockwork, Slime => Figure::Slime, Gob => Figure::Gob,
+        Smith => Figure::Smith, Lamplighter => Figure::Lamplighter, Watcher => Figure::Watcher,
         Olm => Figure::Olm, Chiton => Figure::Chiton }
 }
 /// The same in the armour it died in, if it has that on.
 pub fn dressed(kind: MobKind, clad: bool) -> Figure { if clad { Figure::Ironhand } else { figure(kind) } }
 /// Whether a creature comes apart at all. The Keeper is one stone.
-pub fn parts(kind: MobKind) -> bool { crate::beings::made(kind) || matches!(kind, MobKind::Warden | MobKind::Bonehand | MobKind::Cutpurse | MobKind::Harrier | MobKind::Rat | MobKind::Husk | MobKind::Louse | MobKind::Stoat | MobKind::Olm | MobKind::Chiton | MobKind::Crown) }
+pub fn parts(kind: MobKind) -> bool { crate::beings::made(kind) || crate::folk::is(kind) || matches!(kind, MobKind::Warden | MobKind::Bonehand | MobKind::Cutpurse | MobKind::Harrier | MobKind::Rat | MobKind::Husk | MobKind::Louse | MobKind::Stoat | MobKind::Olm | MobKind::Chiton | MobKind::Crown) }
 /// Whether loose grains climb onto it. What the Crown loses it has lost.
-fn knits(kind: MobKind) -> bool { parts(kind) && kind != MobKind::Crown }
+fn knits(kind: MobKind) -> bool { parts(kind) && !crate::folk::is(kind) && kind != MobKind::Crown }
 /// What is left of its heat when it is fixed to a body: what burns goes out, and only what holds warmth keeps any.
 fn kept(s: Stuff, heat: u8) -> u8 { if heat > ALIGHT || s.row().warmth.takes <= 0. { 0 } else { heat } }
 /// Whether it can take fire. The Wardens are iron, and what fire there is in them is their own.
@@ -39,7 +40,8 @@ fn worth(f: Figure) -> f32 { match f { Figure::Warden => 5., Figure::Rat | Figur
 /// What a fire may take from the player: never anything a floor needs. (A chest is wood too.)
 pub fn flammable(kind: ThingKind) -> bool { use ThingKind::*; matches!(kind, Barrel | Crate | Table | Shelf | Banner | Web | Tub | Cask | Sac | Sporecap
     | Sluice | Post | Cleat | Boards
-    | Oak | Pine | Birch | Bush | Log) }
+    | Oak | Pine | Birch | Bush | Log
+    | Ledge | Bed) }
 /// The same of one that stands there: the boards of an open gate are up in its frame, out of the way of any fire.
 pub(crate) fn takes_fire(t: &Thing) -> bool { flammable(t.kind) && !(t.kind == ThingKind::Sluice && t.on)
     || t.kind == ThingKind::Coffer && crate::hoard::Case::of(t).burns() }

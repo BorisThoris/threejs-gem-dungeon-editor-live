@@ -98,12 +98,16 @@ pub enum ThingKind {
     /// Bars across an alcove, solid until they are out of the way, and a pan in the floor that lifts them while enough lies on
     /// it: see `crate::cages`. `n` of a scale is the bars it lifts; `v` of bars says what they are made of.
     Bars, Scale,
-    /// A tree that covers many tiles: see `crate::elder`.
-    Elder,
     /// Sealed, and good for one blow: `n` is the `Stuff` in it.
     Jar,
     /// It draws what is loose: see `lode`.
     Lodestone,
+    /// Hung up at home for something that was done. `n`: which `Deed`.
+    Keepsake,
+    /// A bare board on a wall, and what somebody sleeps on: see `house`.
+    Ledge, Bed,
+    /// A tree that covers many tiles: see `crate::elder`.
+    Elder,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Goods { #[default] None, /// The nth relic the shop offers.
@@ -132,7 +136,9 @@ pub enum MobKind { Warden, Harrier, Bonehand, Rat, Moth, Bats, Toad, Cutpurse, S
     /// These four are rows in `crate::beings`.
     Golem, Clockwork, Slime, Gob,
     /// They were here first. One hunts by what it hears and feels, the other grazes on what the walls are made of.
-    Olm, Chiton }
+    Olm, Chiton,
+    /// The few who live above: see `crate::folk`.
+    Smith, Lamplighter, Watcher }
 #[derive(Clone, Copy, Debug)]
 pub struct Spawn { pub kind: MobKind, pub x: f32, pub y: f32, pub room: usize }
 
@@ -171,7 +177,8 @@ pub fn is_round(k: ThingKind) -> bool { crate::green::is_tree(k) || matches!(k, 
     | ThingKind::Elder) }
 /// Hangs on a wall: its place is on the wall's face, just inside the tile of floor in front of it.
 pub fn is_hung(k: ThingKind) -> bool { matches!(k, ThingKind::Torch | ThingKind::Banner | ThingKind::Shelf | ThingKind::Writing | ThingKind::Vein | ThingKind::Stairs | ThingKind::Ore
-    | ThingKind::Sluice | ThingKind::Cleat) }
+    | ThingKind::Sluice | ThingKind::Cleat
+    | ThingKind::Ledge) }
 pub fn is_trap(k: ThingKind) -> bool { matches!(k, ThingKind::Spikes | ThingKind::Dart | ThingKind::Flag) }
 /// Somebody will want to lay a hand on it, so there must be somewhere to stand.
 fn matters(k: ThingKind) -> bool { use ThingKind::*; matches!(k, Gem | Chest | Key | Stand | Shopkeeper | Font | Lectern | Plate | Plinth | Stairs | Nest | Vein | Writing) }
@@ -186,6 +193,7 @@ pub fn is_breakable(k: ThingKind) -> bool { crate::green::is_wood(k) || matches!
     | ThingKind::Sluice | ThingKind::Cleat
     | ThingKind::Coffer
     | ThingKind::Wonder
+    | ThingKind::Ledge | ThingKind::Bed
     | ThingKind::Elder) }
 /// Has a flame of its own to light a blade at, and to be knocked over.
 pub fn is_alight(t: &Thing) -> bool { t.kind == ThingKind::Torch || matches!(t.kind, ThingKind::Brazier | ThingKind::Cauldron) && t.on }

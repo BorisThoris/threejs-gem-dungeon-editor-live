@@ -23,20 +23,17 @@ fn crowns(p: vec3f, to: vec3f) -> f32 {
         let a = g.crowns[i * 2];
         if (a.w <= 0.0) { break; }
         let b = g.crowns[i * 2 + 1];
-        let size = vec3f(a.w, a.w, b.x);
-        let o = (p - a.xyz) / size;
-        let d = to / size;
-        let near = -dot(o, d) / dot(d, d);
-        let off = o + d * near;
-        let in_ = 1.0 - dot(off, off);
-        if (dot(o, o) < 1.0 || near <= 0.0 || in_ <= 0.0) { continue; }
-        deep += sqrt(in_);
+        // As if the crown were a ball, one across to its middle.
+        let o = (p - a.xyz) * vec3f(a.w, a.w, b.w);
+        let far = dot(o, o);
+        let near = min(dot(o, b.xyz), 0.0);
+        if (far > 1.0) { deep += sqrt(max(1.0 - far + near * near, 0.0)); }
     }
     if (deep <= 0.0) { return 1.0; }
     // Where the light comes through a level as high as crowns are, the same for all of them: so there is no seam between two.
     let at = floor((p.xy + to.xy * ((4.0 - p.z) / max(to.z, 0.05))) * 16.0) / 16.0;
-    let q = at + blows_at(at) * 0.03;
-    let gaps = noise(q * 2.3) * 0.62 + noise(q * 6.1 + 3.0) * 0.38;
+    let q = at + g.wind.xy * sin(dot(at, vec2f(0.3, 0.2)) - g.wind.w) * 0.02;
+    let gaps = noise(q * 2.6) * 0.72 + hash(floor(q * 9.0)) * 0.28;
     return step(0.36 + 0.27 * min(deep, 1.7), gaps);
 }
 /// Whether the sun gets to a point past stone and roofs: over the tops of what is solid, and not through a roof. Nothing round a tile stands higher than the
@@ -144,7 +141,7 @@ fn lanterns(eye: vec3f, way: vec3f) -> vec3f {
         let off = way * far - to;
         let size = max(0.34, far * 0.0035);
         if (dot(way, to) > 0.0 && max(length(off.xy), abs(off.z) * 0.75) < size) {
-            c += mix(vec3f(1.5, 0.52, 0.12), vec3f(1.9, 1.05, 0.36), step(off.z, -0.1 * size)) * smoothstep(1.0, 0.8, age);
+            c += mix(vec3f(2.4, 0.8, 0.16), vec3f(3.4, 1.7, 0.5), step(off.z, -0.1 * size)) * smoothstep(1.0, 0.8, age);
         }
     }
     return c;
