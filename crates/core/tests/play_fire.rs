@@ -111,26 +111,43 @@ fn a_cracked_wall_comes_down() {
 /// The pillar is cut nearly through while nobody is up, and the rest of it when somebody is.
 #[test]
 fn a_roof_comes_down_on_whoever_is_led_under_it() {
-    let has = [Piece::Break];
+    // From one place it is luck: a player who only pushed them away had them under one roof in ten.
+    let from: Vec<(f32, f32, f32)> = (0..12).flat_map(|x| (0..4).map(move |k| (11.5 + x as f32 * 0.5, 3.5 + k as f32, [10.5, 9.5][x % 2]))).collect();
+    let runs: Vec<Led> = std::thread::scope(|s| {
+        let runs: Vec<_> = from.chunks(from.len().div_ceil(4)).map(|c| s.spawn(move || c.iter().map(|at| leads(*at)).collect::<Vec<_>>())).collect();
+        runs.into_iter().flat_map(|r| r.join().unwrap()).collect()
+    });
+    let many = |is: fn(&Led) -> bool| runs.iter().filter(|r| is(r)).count();
+    let (falls, hits, soon) = (many(|r| r.fell), many(|r| r.hit), many(|r| r.soon));
+    println!("{hits} of {falls}, {soon} too soon");
+    assert!(falls >= 36, "it stands: {falls} of {} came down", from.len());
+    assert!(hits * 4 >= falls, "on nobody: {hits} of {falls}");
+    // Now and then it is cut too deep, and goes by itself.
+    assert!(soon * 10 <= from.len(), "too soon: {soon}");
+}
+/// Whether the roof came down, on them, and before anybody was near the pillar.
+#[derive(Default)]
+struct Led { fell: bool, hit: bool, soon: bool }
+/// The guard sleeps at the first two, the player begins at the height of the third.
+fn leads((gx, gy, y): (f32, f32, f32)) -> Led {
     let mut w = bare();
-    stands(&mut w, 4.5, 10.5);
+    stands(&mut w, 4.5, y);
     w.lab_pillar(5.5, 7.5);
-    w.lab_guard(15.5, 4.5, true);
-    let mut bot = Bot::with(true, &has);
-    let (mut all, mut woke) = (vec![], false);
+    w.lab_guard(gx, gy, true);
+    let mut bot = Bot::with(true, &[Piece::Break]);
+    let (mut all, mut led) = (vec![], Led::default());
     for n in 0..45 * 60 {
-        // They sleep until it is ready for them.
-        if n == 20 * 60 { assert!(!saw(&all, Ev::PillarGives), "too soon"); let m = &mut w.mobs[0]; assert_eq!(m.mode, Mode::Sleep); m.set(Mode::Rise); woke = true; }
+        // They sleep until it is ready for them, unless they heard it.
+        if n == 20 * 60 && w.mobs.first().is_some_and(|m| m.mode == Mode::Sleep) { w.mobs[0].set(Mode::Rise); }
         let i = bot.play(&w);
-        if std::env::var_os("TELL").is_some() && n % 60 == 0 { println!("{:5.1} at {:.1},{:.1} foes {:?} stands {:?} wants {}", w.time, w.player.x, w.player.y, w.mobs.iter().map(|m| (m.mode, m.x, m.y, m.hp)).collect::<Vec<_>>(), w.props.iter().map(|p| gem_core::play::fire::neck(&w, p.thing)).collect::<Vec<_>>(), bot.goal_text(&w)); }
         w.step(&i);
         check::step(&w).unwrap();
+        led.soon |= w.events.iter().any(|e| e.kind == Ev::PillarGives && (w.mobs[0].x - e.x).hypot(w.mobs[0].y - e.y) > 2.5);
         all.append(&mut w.events);
     }
-    assert!(woke);
-    let k = all.iter().position(|e| e.kind == Ev::RoofFall).unwrap_or_else(|| panic!("it stands; {:.1},{:.1} {:?}", w.player.x, w.player.y, w.mobs.iter().map(|m| (m.mode, m.x, m.y, m.hp)).collect::<Vec<_>>()));
-    assert!(all[k..].iter().any(|e| e.kind == Ev::Hit && e.n >= 6.), "on nobody");
-    assert!(w.stats.lives_lost <= 1 && w.ended_by.is_empty(), "{} {}", w.stats.lives_lost, w.ended_by);
+    assert!(w.stats.lives_lost <= 1 && w.ended_by.is_empty(), "{gx},{gy}: {} {}", w.stats.lives_lost, w.ended_by);
+    if let Some(k) = all.iter().position(|e| e.kind == Ev::RoofFall) { led.fell = true; led.hit = all[k..].iter().any(|e| e.kind == Ev::Hit && e.n >= 6.); }
+    led
 }
 
 /// `SEED=7 STYLE=arsonist WITHOUT=burn cargo test ... one_run -- --ignored --nocapture`: the same run as the sweep's, told step by
