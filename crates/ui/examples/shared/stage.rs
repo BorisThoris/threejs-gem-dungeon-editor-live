@@ -57,7 +57,7 @@ pub fn ok() -> Press { at(|p| p.accept = true) }
 fn some_records() -> Records {
     Records { runs: 23, escapes: 4, best_haul: 17, deepest: 4, fastest: 1284., gems_ever: 188, escaped_as: vec![Delver::Vagrant, Delver::Courier, Delver::Pilgrim], deeds: vec![Deed::Escape, Deed::Haul, Deed::NotToday, Deed::ThroughWall], last_delver: Some(Delver::Robber),
         // A little of everything there is to find out, as an old hand's own save has it.
-        learnt: Records::from_text("rec1 stuffs=bone,iron,cloth,flesh,ember,ether,ash,water,lamp_oil,tallow,slag,bile met=water+ember,lamp_oil+ember,slag+water told=pieces,page_iron,page_bone,page_cloth,page_flesh \
+        learnt: Records::from_text("rec1 stuffs=bone,iron,cloth,flesh,ember,ether,ash,water,lamp_oil,tallow,slag,bile met=water+ember,lamp_oil+ember,slag+water told=pieces,wound_bleed,wound_chill,wound_burn,wound_arm,wound_leg,page_iron,page_bone,page_cloth,page_flesh \
             did=lamp_oil+slick,lamp_oil+fire,iron+blade,iron+fire,bone+blade,water+carries,slag+sears,flesh+fire found=lamp_oil+made_oilstore,lamp_oil+in_timber,water+bent_wet,water+in_cistern,iron+made_smithy,iron+in_ember,bone+in_bone \
             beasts=bonehand+seen,bonehand+clad,bonehand+struck,bonehand+cut,rat+seen,rat+struck,rat+killed,warden+seen,harrier+seen,louse+seen lost=bonehand+walk,bonehand+grip ate=rat+flesh,rat+tallow").learnt, open: 0, odd: Default::default() }
 }
@@ -75,7 +75,7 @@ pub fn run(seed: u32, who: Delver) -> World {
     w.player.known = vec![Item::Bomb, Item::Healing, Item::Gloom];
     w.lore.charge[Item::Healing as usize] = Charge::Blessed;
     w.lore.charge[Item::Gloom as usize] = Charge::Cursed;
-    w.player.relics = vec![Relic::Chit, Relic::Rod, Relic::Tally];
+    w.player.relics = vec![Relic::Chit, Relic::Glove, Relic::Hook];
     w.player.weapons = vec![Weapon::Sword, Weapon::Spear, Weapon::Axe, Weapon::Pistol, Weapon::Blunderbuss];
     w.player.charges = 11;
     w.player.keys = 1;
@@ -116,7 +116,9 @@ pub fn scenes() -> Vec<Scene> {
         s("handbook_new", Some(base()), true, vec![down(), down(), down(), ok(), down(), down(), down(), down(), down(), down(), down()]),
         s("records", None, false, vec![up(), up(), up(), ok()]),
         s("options", None, false, vec![up(), up(), ok(), down()]),
-        s("options_keys", None, false, { let mut k = vec![up(), up(), ok()]; k.extend(vec![down(); 17]); k.push(ok()); k }),
+        s("options_wounds", None, false, { let mut k = vec![up(), up(), ok()]; k.extend(vec![down(); 17]); k }),
+        Scene { device: Device::Pad, ..s("handbook_wounds", None, false, vec![down(), down(), down(), ok(), up(), right(), right(), down()]) },
+        s("options_keys", None, false, { let mut k = vec![up(), up(), ok()]; k.extend(vec![down(); 18]); k.push(ok()); k }),
     ];
     let downs = |n: usize, mut to: Vec<Press>| { to.extend(vec![down(); n]); to };
     for (name, n) in [("handbook_full", 19), ("handbook_oil", 13)] { v.push(s(name, Some(base()), true, downs(n, vec![down(), down(), down(), ok()]))); }
@@ -149,6 +151,16 @@ pub fn scenes() -> Vec<Scene> {
     w.notice_at = w.time - 1.;
     v.push(s("hud", Some(w), false, vec![]));
 
+    // The longest thing the man with the counter says.
+    let mut w = base();
+    let (x, y) = (w.player.x, w.player.y);
+    w.prompt = Some(Prompt { text: "Have him mend your blade and the lantern (1 gem)\nLook down: give him 150 gemstone for 2 gems".into(), x, y, ok: true });
+    v.push(s("hud_counter", Some(w), false, vec![]));
+    let mut w = base();
+    let (x, y) = (w.player.x, w.player.y);
+    w.prompt = Some(Prompt { text: "A bomb for the Keeper: the 1 you have, and you owe 1. The floor will hear of it\nHe wants 150 gemstone too, for 2 gems. You have 120".into(), x, y, ok: true });
+    v.push(s("hud_counter_owes", Some(w), false, vec![]));
+
     let mut w = base();
     let t = w.time;
     w.player.gems = 6; w.player.lives = 1; w.player.oil = 9.; w.player.lamp_up = false; w.player.raise = 0.; w.player.exposure = 0.05;
@@ -157,8 +169,8 @@ pub fn scenes() -> Vec<Scene> {
     w.alarm = 6.; w.heat = 9.; w.warden_says = "The Warden has you";
     if let Some(m) = w.mobs.iter_mut().find(|m| m.kind == MobKind::Warden) { (m.mode, m.x, m.y) = (Mode::Chase, w.player.x - 4., w.player.y + 3.); }
     let (px, py) = (w.player.x, w.player.y);
-    w.prompt = Some(Prompt { text: "Foreman's Tally. Plain rooms on later floors are more often paying ones.: 2 gems (leaves you short for the door)".into(), x: px + 1., y: py, ok: true });
-    w.notice = "The Assayer's Chit makes a pair: The Full Count. Every vault from here down holds five gems.".into();
+    w.prompt = Some(Prompt { text: "3 gems (leaves you short for the door): Drowned Man's Glove. Your shove is cold: it douses fire, freezes water, turns iron brittle.".into(), x: px + 1., y: py, ok: true });
+    w.notice = "The Assayer's Chit makes a pair: The Full Count. Every chest also holds an edge of what you have least of.".into();
     w.notice_at = t;
     let mut c = s("hud_chased", Some(w), false, vec![]);
     c.settings.captions = true;
@@ -206,6 +218,8 @@ pub fn scenes() -> Vec<Scene> {
     let at_work = |kind: ThingKind, kept: &[(gem_matter::Stuff, u16)]| {
         let mut w = base();
         (w.player.weapon, w.player.ether) = (Weapon::Sword, 31.);
+        // Nothing but what is laid out here: whoever it is may have brought an edge, and stuff for another.
+        (w.player.craft.store, w.player.gear.bound) = Default::default();
         let (x, y) = (w.player.x + w.player.face.cos(), w.player.y + w.player.face.sin());
         for t in &mut w.floor.things { if (t.x - x).hypot(t.y - y) < 2. { t.gone = true; } }
         w.floor.add_thing(kind, x, y, 0).on = true;
@@ -228,6 +242,24 @@ pub fn scenes() -> Vec<Scene> {
         v.push(s("forge_bare", Some(w), true, vec![down()]));
     }
     v.push(s("satchel_edge", Some(crafted()), true, { let mut k = vec![down(), ok()]; k.extend(vec![right(); 4]); k }));
+
+    // One of each wound by itself, and all of them on whoever has as many hearts as there can be.
+    for (k, a) in wounds::Ail::ALL.into_iter().enumerate() {
+        let mut w = base();
+        w.lab_wound(a, 0.35 + 0.12 * k as f32);
+        let e = Event { kind: Ev::Wound, x: w.player.x, y: w.player.y, n: 0.5, cells: a as u64, ..Default::default() };
+        v.push(Scene { events: vec![e], late: Some(3), ..s(["wound_bleed", "wound_chill", "wound_burn", "wound_arm", "wound_leg"][k], Some(w), false, vec![]) });
+    }
+    for (name, device) in [("wounds_all", Device::Keyboard), ("wounds_touch", Device::Touch), ("wounds_contrast", Device::Keyboard)] {
+        let mut w = base();
+        w.lab_gear(1., true, true);
+        (w.player.max_lives, w.player.lives, w.player.gems, w.player.oil) = (9, 6, 12, 70.);
+        for (k, a) in wounds::Ail::ALL.into_iter().enumerate() { w.lab_wound(a, 1. - 0.15 * k as f32); }
+        let e = Event { kind: Ev::Wound, x: w.player.x, y: w.player.y, n: 0.5, cells: wounds::Ail::Arm as u64, ..Default::default() };
+        let mut c = Scene { device, events: vec![e], late: Some(3), ..s(name, Some(w), false, vec![]) };
+        (c.settings.captions, c.settings.high_contrast) = (true, name == "wounds_contrast");
+        v.push(c);
+    }
 
     // The faces, and the marks a blow leaves on either side.
     for (name, who, lives, kind) in [("face_hurt", Delver::Vagrant, 2, Ev::Hurt), ("face_last", Delver::Pilgrim, 1, Ev::Hit), ("face_kill", Delver::Courier, 3, Ev::Kill), ("face_calm", Delver::Ratcatcher, 2, Ev::Step)] {
@@ -352,9 +384,9 @@ pub fn scenes() -> Vec<Scene> {
     let mut w = base();
     let t = w.time;
     (w.player.swift_until, w.player.mire_until, w.player.gloom_until) = (t + 9., t + 5., t + 20.);
-    w.notice = "The Assayer's Chit makes a pair: The Full Count. Every vault from here down holds five gems.".into();
+    w.notice = "The Assayer's Chit makes a pair: The Full Count. Every chest also holds an edge of what you have least of.".into();
     w.notice_at = t;
-    w.prompt = Some(Prompt { text: "Foreman's Tally. Plain rooms on later floors are more often paying ones.: 2 gems (leaves you short for the door)".into(), x: 0., y: 0., ok: true });
+    w.prompt = Some(Prompt { text: "3 gems (leaves you short for the door): Drowned Man's Glove. Your shove is cold: it douses fire, freezes water, turns iron brittle.".into(), x: 0., y: 0., ok: true });
     v.push(Scene { panel: Some(Panel { look: None, inside: None, lens: Lens::Bonds, work: 0.42, bench: None }), ..s("inspect_run", Some(w), false, vec![]) });
     let _ = ThingKind::Gem;
     v

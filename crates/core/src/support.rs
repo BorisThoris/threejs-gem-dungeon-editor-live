@@ -33,7 +33,7 @@ pub fn rests(f: &Floor) -> Vec<Rest> {
         k if holds_roof(k) => Rest { load: Load::Roof, on: On::Thing(t.id) },
         ThingKind::Cleat => Rest { load: Load::Hangs(t.n as usize), on: On::Thing(t.id) },
         ThingKind::Boards => Rest { load: Load::Boards(f.idx(t.x, t.y)), on: On::Thing(t.id) },
-        ThingKind::Shelf => { let o = t.out(); Rest { load: Load::Hangs(t.id), on: On::Wall(f.idx(t.x - o.0 * 0.5, t.y - o.1 * 0.5), SHAKES) } }
+        ThingKind::Shelf | ThingKind::Ledge => { let o = t.out(); Rest { load: Load::Hangs(t.id), on: On::Wall(f.idx(t.x - o.0 * 0.5, t.y - o.1 * 0.5), SHAKES) } }
         _ => return None,
     })).collect()
 }
@@ -167,7 +167,11 @@ impl World {
     fn rouse_about(&mut self, x: f32, y: f32) { self.noise(x, y, crate::tuning::noise::SMASH, true); }
     /// It comes down on whoever is under it, from above.
     pub(crate) fn crushes(&mut self, x: f32, y: f32, r: f32, damage: i32, says: &'static str) {
-        if (self.player.x - x).hypot(self.player.y - y) < r { self.hurt(says, x, y); }
+        if (self.player.x - x).hypot(self.player.y - y) < r {
+            // A roof is stone, and there is more of it than of whatever hangs.
+            let (weight, of) = if damage >= crate::tuning::building::ROOF_HURTS { (3., gem_matter::Stuff::Stone) } else { (2., gem_matter::Stuff::Iron) };
+            self.struck(says, x, y, crate::wounds::Strike::of(gem_matter::arms::Force { weight, ..gem_matter::arms::Force::BLUNT }, of, 1.7));
+        }
         let mut mobs = std::mem::take(&mut self.mobs);
         for m in mobs.iter_mut().filter(|m| !m.gone && m.mode != Mode::Dead && (m.x - x).hypot(m.y - y) < r + if m.kind == MobKind::Crown { 1.2 } else { 0. }) {
             let roof = damage >= crate::tuning::building::ROOF_HURTS;

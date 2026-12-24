@@ -30,6 +30,12 @@ pub fn pays(w: &World) -> bool { w.player.ether >= w.player.craft.power.cost() }
 /// "16", or how far off that is.
 pub fn cost(w: &World) -> String { let (n, of) = (w.player.ether, w.player.craft.power.cost()); if pays(w) { format!("{of:.0}") } else { format!("{:.0} of {of:.0}", n.floor()) } }
 
+/// Where the tab begins and how long it is, when it ends at `right`.
+pub(crate) fn tab_at(ctx: &Ctx, w: &World, s: &Settings, pen: &mut Pen, right: f32) -> (f32, f32) {
+    let long = bind_glyph(pen, ctx, s, Bind::Power, 0., 0., false) + 4. + 9. + pen.width(&format!("{} {}", w.player.craft.power.name(), cost(w))) + if pays(w) { 17. } else { 4. };
+    ((right - long).max(2.).round(), long)
+}
+
 impl Ui {
     /// On the strip's edge over the vessel, ending where that does: the button, the picture, the name and what it takes. A
     /// tick when it would find something, a cross when it would not, neither while there is too little to pay with.
@@ -37,8 +43,7 @@ impl Ui {
         let (ok, words) = (pays(w), format!("{} {}", w.player.craft.power.name(), cost(w)));
         let gw = bind_glyph(pen, ctx, s, Bind::Power, 0., 0., false);
         let tw = pen.width(&words);
-        let long = gw + 4. + 9. + tw + if ok { 17. } else { 4. };
-        let x = (right - long).max(2.).round();
+        let (x, long) = tab_at(ctx, w, s, pen, right);
         pen.nine(Nine::Tag, r(x + gw + 1., y, long - gw - 1., 13.), WHITE);
         bind_glyph(pen, ctx, s, Bind::Power, x, y, true);
         let live = ok && self.power.finds();
