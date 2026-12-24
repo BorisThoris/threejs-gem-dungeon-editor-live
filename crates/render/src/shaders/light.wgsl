@@ -22,20 +22,26 @@ struct Mid { @builtin(position) clip: vec4f, @location(0) @interpolate(flat, eit
     if (d2 > r * r) { discard; }
     let l = normalize(to);
     let wrap = 0.12;
-    let gloss = gloss_of(textureLoad(t0, px, 0).a);
+    let own = textureLoad(t0, px, 0);
+    // Into snow light goes some way and comes out on every side: how it stands to the lamp hardly matters.
+    let white = white_of(own.rgb);
     var facing = max((dot(n, l) + wrap) / (1.0 + wrap), 0.0);
+    if (white > 0.0) { facing = mix(facing, max((dot(n, l) + 0.4) / 1.4, 0.0), white); }
+    let gloss = gloss_of(own.a);
     // Falling water: light behind it comes through.
     if (sheer(gloss, n)) { facing = max(facing, 0.2 + 0.45 * abs(dot(n, l))); }
     if (facing <= 0.0 && gloss < 0.1) { discard; }
     // A soft edge: a few rays to different parts of the flame.
     let from_ = p + n * vec3f(0.1, 0.1, 0.02);
-    let across = normalize(vec2f(-to.y, to.x) + vec2f(1e-4, 0.0)) * abs(m.color.a);
+    let across = normalize(vec2f(-to.y, to.x) + vec2f(1e-4, 0.0)) * abs(m.color.a) * (1.0 + 3.0 * white);
+    // Light creeps on in snow, so no shadow on it has a sharp edge.
+    let shift = (bayer3(texel_of(p, n)) - 0.5) * white;
     let rays = i32(g.size.w);
     // The lamp in the hand is where the air is parted.
     let clear = select(1.0, parted_to(sqrt(d2)), m.color.a < 0.0);
     var open = 0.0;
     for (var k = 0; k < rays; k++) {
-        let f = (f32(k) + 0.5) / f32(rays) * 2.0 - 1.0;
+        let f = (f32(k) + 0.5 + shift) / f32(rays) * 2.0 - 1.0;
         // What the air on the way keeps is seen there: air.wgsl.
         let got = passes(from_, vec3f(m.at.xy + across * f, m.at.z), most_of(m.color.a));
         open += got.x * exp(-got.y * clear);
