@@ -251,7 +251,7 @@ impl World {
                 p.pay(&mut self.player, n);
                 match p.trade {
                     Trade::Edge => { self.player.gear.dull = Default::default(); self.emit(Ev::Whet, self.player.x, self.player.y, 0.); }
-                    Trade::Oil => { self.player.oil = (self.player.oil + OIL_MEASURE).min(OIL_MAX); self.emit(Ev::LampUp, self.player.x, self.player.y, 0.); }
+                    Trade::Oil => { self.lamp_takes(Stuff::Oil, OIL_MEASURE); self.emit(Ev::LampUp, self.player.x, self.player.y, 0.); }
                     Trade::Glass => { self.player.gear.cracked = false; self.emit(Ev::Whet, self.player.x, self.player.y, 0.); }
                 }
                 self.home.folk[who].dealt = true;

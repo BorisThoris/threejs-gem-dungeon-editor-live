@@ -45,6 +45,8 @@ impl Snow {
         if shown(to) != shown(was) { self.rev = self.rev.wrapping_add(1); }
         self.cells[c] = to;
     }
+    /// Whether there is any, or the water of any, anywhere.
+    pub fn lies(&self) -> bool { self.all > 0 || self.wet > 0 }
     /// How far out of the wind a cell is: 1 for a middling one, more in a hollow.
     pub(crate) fn shelter(&self, c: usize) -> f32 { self.lee.get(c).map_or(1., |l| *l as f32 / 100.).max(0.3) }
     /// A foot comes down there.
@@ -146,7 +148,7 @@ impl World {
         }
     }
     /// Snow does not lie on what runs.
-    fn snow_floats(&self, x: f32, y: f32) -> bool { match self.pools.at(x, y) { Some((s, _)) => s.row().warmth.melts.is_none(), None => self.watery(x, y) } }
+    fn snow_floats(&self, x: f32, y: f32) -> bool { match self.pools.at(x, y) { Some((s, _)) => s.row().warmth.melts.is_none() && gem_matter::bank::rests(s).is_none(), None => self.watery(x, y) } }
     /// How deep it lies at a point, 0 to 1.
     pub fn snow_at(&self, x: f32, y: f32) -> f32 { (self.snow.at(x, y).deep as f32 / FULL).min(1.) }
     /// How wet with melt the ground, or what lies on it, is there, 0 to 1. What rain has done is `Sky::soaked`.

@@ -133,7 +133,7 @@ impl World {
     fn cage_build(&mut self, p: Place, n: i32) {
         let d = SIDES[p.side];
         let (x, y) = mid(p.front);
-        let (room, ground, had) = (self.floor.room_of(x, y), self.floor.ground_at(x, y), self.floor.opened.len());
+        let (room, ground, had) = (self.floor.room_of(x, y), self.floor.bare_at(x, y), self.floor.opened.len());
         for k in 1..=2 {
             let (tx, ty) = (p.front.0 - d.0 * k, p.front.1 - d.1 * k);
             self.floor.open_up(tx, ty, room as i16, ground);

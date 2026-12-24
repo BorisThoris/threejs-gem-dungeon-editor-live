@@ -12,6 +12,7 @@ use crate::score::{Cue, Piece};
 use crate::voice::Place;
 use gem_core::map::{Floor, MobKind, OPAQUE, ThingKind, Tile};
 use gem_core::nav::{self, Field};
+use gem_core::places::Which;
 use gem_core::soundway::Soundway;
 use gem_core::tuning::soundway::{EARSHOT, FAST, SPECKS};
 use gem_core::tuning::{ALARM_MAX, ether::ETHER_MAX, BOMB_FUSE, SENTRY_PATIENCE, heat_band};
@@ -47,7 +48,7 @@ impl Scene {
 pub struct Ears { /// How sound gets to them, from every place on the floor.
     pub way: Soundway, /// Where each tile seems to be heard from, by the last few times together: nothing leaps from ear to ear.
     seem: Vec<(f32, f32)>, /// The open ways to other rooms, whose answers come along them.
-    walk: Field, deaf: Vec<bool>, floor: (u32, u32, i32), stale: f32, chase: f32, fight: f32, at: (f32, f32), yaw: f32,
+    walk: Field, deaf: Vec<bool>, floor: (Which, i32), stale: f32, chase: f32, fight: f32, at: (f32, f32), yaw: f32,
     /// Frames until the loose grains are gone through again, and the tiles round the player they are sorted into.
     sift: u32, tiles: Vec<Heap>, corner: (i32, i32), fallen: Heap, /// Where most of the creeping ones are, and where the falling ones have just come to rest.
     swarms: [Heap; 3], rain: Heap, /// What the place answers, and which faces of it first.
@@ -102,7 +103,7 @@ impl Ears {
         self.at = (x, y);
         self.yaw = if yaw.is_finite() { yaw } else { 0. };
         self.stale -= dt;
-        let key = (f.seed, f.depth, f.w);
+        let key = (f.which(), f.w);
         if self.stale > 0. && key == self.floor { return; }
         if key != self.floor { self.seem.clear(); self.walk = Field::new(f); self.floor = key; self.asks = 0.; }
         self.stale = 0.1;
