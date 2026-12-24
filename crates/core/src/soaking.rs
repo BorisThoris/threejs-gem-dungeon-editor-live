@@ -134,6 +134,7 @@ impl World {
     /// Every body that is damp and will not stay so, once in a fifth of a second.
     pub(crate) fn soaking_step(&mut self) {
         let (beat, secs) = (self.sim.beat, EVERY as f32 * DT);
+        if beat.is_multiple_of(EVERY) { self.perches_dim(); }
         let due = |id: u32| beat.wrapping_add(id.wrapping_mul(5)).is_multiple_of(EVERY);
         for m in self.mobs.iter_mut().filter(|m| m.body.damps.awake && due(m.id)) { let f = m.figure(); m.body.damp_step(f, secs); }
         for q in self.props.iter_mut().filter(|q| q.body.damps.awake && due(q.thing as u32)) { if let Some((f, _)) = crate::props::stance(&self.floor.things[q.thing]) { q.body.damp_step(f, secs); } }

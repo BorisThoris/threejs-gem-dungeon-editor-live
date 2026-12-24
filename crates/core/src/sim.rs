@@ -450,7 +450,7 @@ impl World {
     }
 
     pub(crate) fn unblock(&mut self, x: f32, y: f32) { self.solidify(x, y, false); }
-    fn solidify(&mut self, x: f32, y: f32, on: bool) {
+    pub(crate) fn solidify(&mut self, x: f32, y: f32, on: bool) {
         let i = self.floor.idx(x, y);
         if on { self.floor.flags[i] |= SOLID } else { self.floor.flags[i] &= !(SOLID | ROUND) }
         self.sim.dirty = true;
@@ -751,16 +751,18 @@ impl World {
             if crate::elder::is_elder(self.floor.things[i].kind) { if !shove && self.elder_struck(i, face, reach.min(2.), damage, thrust, lit) { (any, stopped) = (true, true); } continue; }
             let t = &self.floor.things[i];
             let flame = is_alight(t);
-            let (tx, ty, hangs) = (t.x, t.y, !is_breakable(t.kind));
-            if t.gone || !(flame || hard && (is_breakable(t.kind) || lit && ether::flammable(t.kind))) || !self.level_with_thing(t) { continue; }
+            let (tx, ty, hangs) = (t.x, t.y, !is_breakable(t.kind) && !crate::perches::is_perch(t.kind));
+            if t.gone || !(flame || hard && (takes_blows(t.kind) && !in_stone(t.kind) || lit && ether::flammable(t.kind))) || !self.level_with_thing(t) { continue; }
             let (dx, dy) = (t.x - x, t.y - y);
             let a = dy.atan2(dx);
             if dx.hypot(dy) - 0.3 >= reach.min(2.) || angle_gap(a, face) >= arc.to_radians() { continue; }
             any = true;
-            stopped |= !flame;
+            // Aimed at what bears a flame, it cuts that. A blow that goes by at any other height goes through the fire.
+            let bears = flame && hard && !shove && self.below_flame(i, dx.hypot(dy));
+            stopped |= !flame || bears;
             if flame && shove { self.spill(i, a); }
-            else if flame { fire = true; }
-            else if lit && (self.ignite_by(tx, ty, 0., crate::blame::Spark::You) || hangs) {}
+            else if flame && !bears { fire = true; }
+            else if !flame && lit && (self.ignite_by(tx, ty, 0., crate::blame::Spark::You) || hangs) {}
             // What does not take fire is struck like anything else.
             else { let cut = self.aimed_at(a, thrust || fist, self.floor.foot_of(&self.floor.things[i])); self.lets_out(); self.chip(i, damage, a, cut); }
         }
@@ -839,7 +841,7 @@ impl World {
             if mob.is_none() && thing.is_none() { if let Some((fx, fy)) = self.floor_ahead(w.reach) { self.shatter(fx, fy, crate::tuning::heat::BALL_CRACKS); self.goods_shot(fx, fy, a); } }
             if ether && mob.is_some_and(|i| self.prism_drinks(&mobs[i])) { continue; }
             if let Some(i) = mob { let cut = self.aimed_at(a, true, mobs[i].z); self.wound(&mut mobs[i], w.damage, a, if w.balls > 1 { 0.14 } else { 0.4 }, cut); }
-            else if let Some(i) = thing { if takes_blows(self.floor.things[i].kind) { let cut = self.aimed_at(a, true, self.floor.foot_of(&self.floor.things[i])); self.lets_out(); self.chip(i, w.damage, a, cut); } else { self.spill(i, a); } }
+            else if let Some(i) = thing { if takes_blows(self.floor.things[i].kind) && !is_alight(&self.floor.things[i]) { let cut = self.aimed_at(a, true, self.floor.foot_of(&self.floor.things[i])); self.lets_out(); self.chip(i, w.damage, a, cut); } else { self.spill(i, a); } }
             // The ground, or the side of something higher: only what is marked on a wall is.
             else if tall && line < flat - 0.01 { let h = (eye + tilt * line - self.floor.ground_at(x + dx * (line - 0.02), y + dy * (line - 0.02))).max(0.02); self.events.push(Event { kind: Ev::Puff, x: x + dx * (line - 0.02), y: y + dy * (line - 0.02), n: 1., h, ..Default::default() }); }
             else if far < w.reach { if let Some((_, n, k)) = block.filter(|b| b.0 == far) { self.wall_harm(n, k, w.damage as f32, f32::MAX, (dx * 0.6, dy * 0.6)); } else if let Some(m) = crate::building::meets(&self.floor, x, y, a, w.reach) {
@@ -876,6 +878,7 @@ impl World {
         if self.floor.things[i].kind == ThingKind::Sluice { return self.store_opens(i, true); }
         if self.floor.things[i].kind == ThingKind::Wonder && self.wonder_struck(i, false) { return; }
         if self.floor.things[i].gone { return; }
+        if crate::perches::is_perch(self.floor.things[i].kind) && is_alight(&self.floor.things[i]) { let t = &self.floor.things[i]; let a = by.map_or(t.face, |b| (t.y - b.1).atan2(t.x - b.0)); return self.spill(i, a); }
         self.snow_drops(i);
         let t = &mut self.floor.things[i];
         t.gone = true;
@@ -1647,6 +1650,7 @@ impl World {
             if t.gone || d > BOMB_RADIUS { continue; }
             // Not through a wall: there is something to lose.
             if t.kind == ThingKind::Coffer { if clear(&self.floor, x, y, t.x, t.y, false) { self.coffer_bursts(i, true); self.smashed(i, Some((x, y))); } }
+            else if crate::perches::is_perch(t.kind) { let a = (t.y - y).atan2(t.x - x); if is_alight(t) { self.spill(i, a); } else { self.perch_goes(i, a); } }
             else if is_breakable(t.kind) || t.kind == ThingKind::Boards { self.smashed(i, Some((x, y))); }
             else if holds_roof(t.kind) || in_stone(t.kind) {
                 if !clear(&self.floor, x, y, t.x, t.y, false) { continue; }

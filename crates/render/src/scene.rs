@@ -855,7 +855,7 @@ fn bears_roof(w: &World, i: usize, t: &Thing) -> bool { !t.gone && gem_core::map
 fn dress(t: &Thing, level: &Level, veins: bool, leaf: f32, to: &mut Vec<Pose>) {
     use ThingKind::*;
     let at = [t.x, t.y, foot(t, level)];
-    if t.gone { if t.kind == Torch { to.push(still(Figure::TorchStub, at, t.face)); } return; }
+    if t.gone { return; }
     let v = t.v as usize;
     let askew = askew(t);
     let open = |f: Figure, k: f32| Pose { act: Act::Open, t: k, ..still(f, at, t.face) };

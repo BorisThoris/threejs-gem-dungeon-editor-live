@@ -88,6 +88,7 @@ mod save;
 pub mod scene;
 pub mod shields;
 pub mod picks;
+pub mod perches;
 pub mod snaps;
 pub mod shine;
 pub mod secrets;

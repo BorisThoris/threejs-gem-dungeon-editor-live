@@ -1770,6 +1770,18 @@ pub mod changes {
         pub const JUMPS_AT: f32 = 8.;
     }
 }
+/// What bears a standing flame, and how it goes.
+pub mod perches {
+    /// So far under its embers a blow meets what bears them and no longer the fire.
+    pub const BELOW: f32 = 0.1;
+    /// So far down, in radians, whoever means it looks.
+    pub const MEANT: f32 = 0.05;
+    /// With less of its bed than this a flame is out.
+    pub const GOES_OUT: f32 = 0.25;
+    /// How fast one goes that is knocked off or over, in tiles a second, and how fast it turns.
+    pub const GOES: f32 = 1.6;
+    pub const TURNS: f32 = 4.;
+}
 
 
 /// What is there to be found by whoever looks. See `crate::secrets`.
