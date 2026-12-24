@@ -311,21 +311,22 @@ fn print(w: &World) -> u64 {
 /// Off is the game as it was before there were wounds: the same as one in which whatever a blow leaves is taken away at once.
 #[test]
 fn off_is_the_run_without_the_system() {
-    let mut hurt = 0;
+    let (mut hurt, mut opened) = (0, 0);
     for seed in [5, 15843] {
         let start = |b| { let mut w = World::new(seed, Delver::ALL[seed as usize % 4]); w.set_bites(b); (w, Bot::new(seed % 2 == 0)) };
         let ((mut off, mut a), (mut wiped, mut b)) = (start(Bites::Off), start(Bites::Full));
+        wiped.lab_closes();
         for k in 0..60 * 60 * 4 {
-            for (w, bot) in [(&mut off, &mut a), (&mut wiped, &mut b)] { let i = bot.play(w); w.step(&i); w.events.clear(); }
-            wiped.lab_well();
-            wiped.events.clear();
-            assert_eq!(all(&off), [0.; Ail::ALL.len()]);
+            for (w, bot) in [(&mut off, &mut a), (&mut wiped, &mut b)] { let i = bot.play(w); w.step(&i); }
+            opened += wiped.events.iter().filter(|e| e.kind == Ev::Wound).count();
+            assert!(off.events.iter().all(|e| e.kind != Ev::Wound));
+            for w in [&mut off, &mut wiped] { w.events.clear(); assert_eq!(all(w), [0.; Ail::ALL.len()]); }
             assert_eq!(print(&off), print(&wiped), "seed {seed}, step {k}");
             if off.phase != Phase::Play && off.phase != Phase::Descend { break; }
         }
         hurt += off.stats.lives_lost;
     }
-    assert!(hurt > 0, "nobody was ever hit, so this says nothing");
+    assert!(hurt > 0 && opened > 0, "nobody was ever hit, or nothing came of it, so this says nothing");
 }
 /// What the player does to a creature, and it to itself, is the same however much the player feels.
 #[test]

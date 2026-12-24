@@ -28,6 +28,8 @@ pub struct Hidden {
     pub bought: [bool; 4], pub heat_band: usize,
     /// It is the room for trying things in, where nobody is hunted.
     pub lab: bool,
+    /// Whatever wounds the player closes as it opens, which only a test asks for: it leaves the run as one without wounds.
+    pub(crate) closes: bool,
     /// What the shopkeeper is short of on this floor.
     pub commission: Option<crate::wares::Commission>, pub rife: crate::events::Rife,
     pub books_used: bool, pub draft_at: f32, pub next_id: u32,
@@ -162,7 +164,7 @@ impl World {
         self.sim = Hidden {
             rng: Some(Rng::named(self.seed, &format!("play{depth}:{}", self.cycle))), dirty: true, books_used: old.books_used, lore_seed: old.lore_seed, stolen: old.stolen,
             to_player: f(), to_target: f(), to_lure: f(), to_nest: f(), ear: f(), to_errand: f(), errand_key: (usize::MAX, 0), next_id: 1, door_shut_at: vec![0.; self.floor.doors.len()],
-            player_key: (usize::MAX, 0), target_key: (usize::MAX, 0, false), why: old.why, trial: old.trial, ..Default::default()
+            player_key: (usize::MAX, 0), target_key: (usize::MAX, 0, false), why: old.why, trial: old.trial, closes: old.closes, ..Default::default()
         };
         let p = &mut self.player;
         (p.x, p.y) = self.floor.start;
