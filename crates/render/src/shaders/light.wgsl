@@ -2,6 +2,15 @@
 struct In { @location(0) at: vec4f, @location(1) color: vec4f, @location(2) box: vec4f } // x, y, height, radius; rgb, width of the flame; where on the screen it can fall
 struct Mid { @builtin(position) clip: vec4f, @location(0) @interpolate(flat, either) at: vec4f, @location(1) @interpolate(flat, either) color: vec4f }
 
+/// How far the lamp in the hand hangs at the least from the face of what it shines on, as far as the slant of its light goes. Drawn back
+/// from a wall it hangs a finger's breadth from the stone and would only graze it, and whoever is pressed against a wall sees nothing else.
+/// Only within `HANGS_NEAR` in full, and no more from `HANGS_FAR` on: a body at arm's length keeps the shades that give it its shape.
+const HANGS_OFF: f32 = 0.9;
+const HANGS_NEAR: f32 = 0.6;
+const HANGS_FAR: f32 = 1.2;
+/// What is left at the least of its light on what is close to it: as much as there is three steps off.
+const HELD_LEAST: f32 = 0.4;
+
 @vertex fn vs(@builtin(vertex_index) i: u32, v: In) -> Mid {
     var o: Mid;
     o.clip = vec4f(mix(v.box.xy, v.box.zw, corner(i)), 0.0, 1.0);
@@ -22,7 +31,8 @@ struct Mid { @builtin(position) clip: vec4f, @location(0) @interpolate(flat, eit
     if (d2 > r * r) { discard; }
     let l = normalize(to);
     let wrap = 0.12;
-    let facing = max((dot(n, l) + wrap) / (1.0 + wrap), 0.0);
+    let off = select(0.0, max(HANGS_OFF * (1.0 - smoothstep(HANGS_NEAR, HANGS_FAR, sqrt(d2))) - dot(to, n), 0.0), m.color.a < 0.0);
+    let facing = max((dot(n, normalize(to + n * off)) + wrap) / (1.0 + wrap), 0.0);
     let gloss = gloss_of(textureLoad(t0, px, 0).a);
     if (facing <= 0.0 && gloss < 0.1) { discard; }
     // A soft edge: a few rays to different parts of the flame.
@@ -63,7 +73,7 @@ struct Mid { @builtin(position) clip: vec4f, @location(0) @interpolate(flat, eit
     // A lamp in the hand would burn out whatever comes close to it; eyes would have narrowed.
     // What reaches less far than a torch does so from nearer by, or a gem on the floor would light nothing.
     let small = min(r / 5.9, 1.0);
-    let held = select(0.12 + 0.88 * smoothstep(0.2 * small, 2.6 * small, sqrt(d2)), 0.22 + 0.78 * smoothstep(0.5, 9.5, sqrt(d2)), m.color.a < 0.0);
+    let held = select(0.12 + 0.88 * smoothstep(0.2 * small, 2.6 * small, sqrt(d2)), max(0.22 + 0.78 * smoothstep(0.5, 9.5, sqrt(d2)), HELD_LEAST), m.color.a < 0.0);
     let half_ = normalize(l + normalize(g.eye.xyz - p));
     var spec = pow(max(dot(n, half_), 0.0), 8.0 + 60.0 * gloss) * gloss * 1.4;
     // Wet ground is grains, some coarse and most fine, and each lies a little its own way: the few that happen to face half way

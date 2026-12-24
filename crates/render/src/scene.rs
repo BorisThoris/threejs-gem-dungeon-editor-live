@@ -796,6 +796,37 @@ mod tests {
         assert!(!Stump { dies: None, ..t }.pose(1e6, 0.).dead, "nobody has seen it burn yet");
     }
 
+    /// The light of the lamp in the hand on the wall before one, as `light.wgsl` adds it up and with its numbers, from three steps off to
+    /// as near as a body gets, looked at straight and aslant. A tenth less is no more than one step of the paint.
+    #[test]
+    fn a_wall_under_the_nose_is_as_bright_as_three_steps_off() {
+        let shader = include_str!("shaders/light.wgsl");
+        let number = |name: &str| -> f32 { shader.split_once(&format!("const {name}: f32 = ")).and_then(|(_, r)| r.split_once(';')).and_then(|(v, _)| v.parse().ok()).expect(name) };
+        let (least, off, near, gone) = (number("HELD_LEAST"), number("HANGS_OFF"), number("HANGS_NEAR"), number("HANGS_FAR"));
+        assert!(shader.contains("max(0.22 + 0.78 * smoothstep(0.5, 9.5, sqrt(d2)), HELD_LEAST)") && shader.contains("max(HANGS_OFF * (1.0 - smoothstep(HANGS_NEAR, HANGS_FAR, sqrt(d2))) - dot(to, n), 0.0)"));
+        let mut f = Floor::generate(1, 1, Default::default());
+        f.flags.fill(0);
+        for y in 0..f.h { f.flags[(y * f.w + 10) as usize] = SOLID | OPAQUE; }
+        // The wall's face is at 11, and he looks at it along -x, turned by so much.
+        let light = |away: f32, turn: f32, r: f32| {
+            let (x, y) = (11. + away, 8.5);
+            let at = hangs(&f, x, y, std::f32::consts::PI + turn);
+            let to = [at.0 - 11., at.1 - (y - away * turn.tan()), -0.3];
+            let d = dot(to, to).sqrt();
+            let ramp = |a: f32, b: f32| { let s = ((d - a) / (b - a)).clamp(0., 1.); s * s * (3. - 2. * s) };
+            let nx = to[0].max(off * (1. - ramp(near, gone)));
+            let facing = (nx / (nx * nx + to[1] * to[1] + to[2] * to[2]).sqrt() + 0.12) / 1.12;
+            let k = d * d / (r * r);
+            facing * (0.22 + 0.78 * ramp(0.5, 9.5)).max(least) * (1. - k) * (1. - k) / (1. + 2.5 * k)
+        };
+        for r in [8., 12., 15.75] { for turn in [-0.5, 0., 0.5] {
+            let far = light(3., turn, r);
+            for k in 0..=54 {
+                let away = PLAYER_R + 0.01 + k as f32 * 0.05;
+                assert!(light(away, turn, r) >= far * 0.89, "{away} off, turned {turn}: {} and not {far}", light(away, turn, r));
+            }
+        } }
+    }
     /// As near to a shut door as anybody can stand, whichever way it lies and from both sides: the lamp stays on his side of it, what
     /// he looks at is lit and what is behind it is not.
     #[test]
