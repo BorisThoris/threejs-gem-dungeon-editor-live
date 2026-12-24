@@ -20,7 +20,7 @@ use std::sync::OnceLock;
 /// the blueprint does not say.
 fn under(f: Figure) -> &'static [u16] {
     static ALL: [OnceLock<Vec<u16>>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
-    ALL[f as usize].get_or_init(|| {
+    let make = || {
         const NEAR: f32 = 0.12;
         let slots = &plan(f).slots;
         if !slots.iter().any(|s| s.worn) { return vec![]; }
@@ -36,7 +36,8 @@ fn under(f: Figure) -> &'static [u16] {
             let round = (-1..=1).flat_map(|x| (-1..=1).flat_map(move |y| (-1..=1).map(move |z| [c[0] + x, c[1] + y, c[2] + z])));
             round.filter_map(|c| own.get(&c)).flatten().map(|j| { let d = at[*j as usize] - at[i]; (d.dot(d), *j) }).filter(|d| d.0 < NEAR * NEAR).min_by(|a, b| a.0.total_cmp(&b.0)).map_or(NONE, |d| d.1)
         }).collect()
-    })
+    };
+    match gem_matter::sheet::of(f) { Some(s) => s.keep(2, make), None => ALL[f as usize].get_or_init(make) }
 }
 
 /// What a body stands in that heats it, and how far up.

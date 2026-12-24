@@ -80,7 +80,7 @@ const PARTS: usize = 24;
 /// Roots and trunk are put together, for one of them is a gate; the crown is grown; and the two are one body.
 pub(crate) async fn blueprint(f: Figure) -> Blueprint {
     let foot = crate::grain::sculpted(f).await;
-    let parts = crate::grain::at_rest(&foot, f);
+    let parts = crate::grain::foot_at_rest(&foot, f);
     let bones = bones(f).clone();
     breath().await;
     let t = lay(977, bones, BARK, Some(LEAVES));

@@ -14,7 +14,7 @@ pub struct Blueprint {
     pub(crate) rest: Vec<V>,
 }
 /// How far apart they sit, in grains. With every other row shifted, squares of `COVER` close it from any side.
-const SPACING: f32 = 1.12;
+pub(crate) const SPACING: f32 = 1.12;
 /// A cloth sways in this many bands, each a part of its own.
 const BANDS: usize = 4;
 fn parts_of(s: &Shape) -> usize { if let Shape::Cloth(_) = s { BANDS } else { 1 } }
@@ -39,10 +39,13 @@ fn rest(f: Figure) -> (Act, f32) {
     match f { Figure::Bat => (Act::Fly, 0.28), Figure::Harrier | Figure::Moth => (Act::Idle, 0.27), Figure::Chest | Figure::Spikes => (Act::Open, 1.), _ => (Act::Idle, 0.) }
 }
 
+/// Its parts as they were when it was measured.
+pub(crate) fn at_rest(b: &Blueprint, f: Figure, out: &mut Vec<Part>) { let (act, t) = rest(f); pose(b, f, act, t, out); }
+
 thread_local! { static SCENE: RefCell<Model> = RefCell::default(); }
 
-/// Where the parts of one that is put together are at rest.
-pub(crate) fn at_rest(b: &Blueprint, f: Figure) -> Vec<Part> { let (mut out, (act, t)) = (vec![], rest(f)); SCENE.with_borrow_mut(|m| posed(m, &b.rest, f, act, t, &mut out)); out }
+/// The same of an elder's foot, which is put together before the crown is grown on it.
+pub(crate) fn foot_at_rest(b: &Blueprint, f: Figure) -> Vec<Part> { let (mut out, (act, t)) = (vec![], rest(f)); SCENE.with_borrow_mut(|m| posed(m, &b.rest, f, act, t, &mut out)); out }
 pub fn pose(b: &Blueprint, f: Figure, act: Act, t: f32, out: &mut Vec<Part>) { if crate::tree::is(f) || crate::elder::is(f) { return crate::tree::pose(&b.rest, out); } SCENE.with_borrow_mut(|m| posed(m, &b.rest, f, act, t, out)); }
 fn posed(m: &mut Model, rest: &[V], f: Figure, act: Act, t: f32, out: &mut Vec<Part>) {
     let k = scale(f);
@@ -82,7 +85,10 @@ async fn in_sight(f: Figure, rest: &[V], slots: &mut Vec<Slot>, spots: &mut Vec<
 const AT_ONCE: usize = 32;
 
 /// The same whether it is done in one go or a breath at a time.
-pub async fn blueprint(f: Figure) -> Blueprint { if let Some(b) = crate::tree::blueprint(f).await { b } else if crate::elder::is(f) { crate::elder::blueprint(f).await } else { sculpted(f).await } }
+pub async fn blueprint(f: Figure) -> Blueprint {
+    if let Some(s) = crate::sheet::file(f) { return s.build().await.unwrap_or_else(|e| panic!("the sheet of {f:?}, {e}")); }
+    if let Some(b) = crate::tree::blueprint(f).await { b } else if crate::elder::is(f) { crate::elder::blueprint(f).await } else { sculpted(f).await }
+}
 pub(crate) async fn sculpted(f: Figure) -> Blueprint {
     let mut m = Model::default();
     let (act, t) = rest(f);
@@ -90,7 +96,9 @@ pub(crate) async fn sculpted(f: Figure) -> Blueprint {
     m.seal();
     let k = scale(f);
     let near_eye = matches!(f, Figure::ArmLantern | Figure::ArmSword | Figure::ArmSpear | Figure::ArmAxe | Figure::ArmPistol | Figure::ArmBlunderbuss | Figure::ArmShove);
-    let grain = if near_eye { GRAIN * 0.3 } else { GRAIN * crate::green::coarse(f) };
+    // Whoever is talked to is looked in the face: as fine as the marks painted on it.
+    let faced = matches!(f, Figure::Smith | Figure::Lamplighter | Figure::Watcher);
+    let grain = if near_eye { GRAIN * 0.3 } else if faced { GRAIN * 0.6 } else { GRAIN * crate::green::coarse(f) };
     let gap = grain * SPACING / k;
     let all: Vec<u16> = (0..m.groups.len() as u16).collect();
     let balls: Vec<(V, f32)> = m.spheres().collect();
@@ -382,7 +390,7 @@ const STRAPS: usize = 12;
 /// Up to five close by, each naming the other; then whatever hangs apart is tied to the nearest thing with a slot left.
 /// The body is tied together first and by itself, so that it holds without what it wears; each plate of that (`plate`, 0
 /// for the body) hangs on it by straps of its own.
-async fn neighbours(spots: &[V], plate: &[u16], gap: f32, big: &[f32]) -> Vec<[u16; 6]> {
+pub(crate) async fn neighbours(spots: &[V], plate: &[u16], gap: f32, big: &[f32]) -> Vec<[u16; 6]> {
     let n = spots.len();
     let (mut near, mut held) = (vec![[NONE; 6]; n], vec![0usize; n]);
     let mut root: Vec<u32> = (0..n as u32).collect();
@@ -431,7 +439,10 @@ async fn neighbours(spots: &[V], plate: &[u16], gap: f32, big: &[f32]) -> Vec<[u
         if pieces.len() < 2 { if dressed { return near; } dressed = true; continue; }
         let mut pieces: Vec<Vec<usize>> = pieces.into_values().collect();
         pieces.sort_by_key(|p| (p.len(), p[0]));
-        pieces.pop();
+        // The rest reach for the body, even where what it wears is more than it.
+        if dressed && plate.iter().any(|p| *p > 0) { pieces.retain(|p| p.iter().all(|&i| plate[i] > 0)); } else { pieces.pop(); }
+        // Where nothing has a seat left to tie anything to, it stays in pieces: whoever asked can see that.
+        let mut tied = false;
         for piece in pieces {
             breath().await;
             let own = top(&mut root, piece[0]);
@@ -447,15 +458,16 @@ async fn neighbours(spots: &[V], plate: &[u16], gap: f32, big: &[f32]) -> Vec<[u
                 if plate[j] > 0 || near[j][5] != NONE || far(spots[j]) > best.0 || top(&mut root, j) == own { continue; }
                 for &i in &free { let o = spots[i] - spots[j]; if o.dot(o) < best.0 { best = (o.dot(o), i, j); } }
             }
-            if best.0 < f32::MAX { tie(best.1, best.2, 6, &mut near, &mut root); }
+            if best.0 < f32::MAX { tied |= tie(best.1, best.2, 6, &mut near, &mut root); }
             if plate[piece[0]] == 0 { continue; }
             for &i in free.iter().step_by(free.len().div_ceil(STRAPS).max(1)) {
                 if near[i][5] != NONE { continue; }
                 breath().await;
                 let mut to = (f32::MAX, NONE as usize);
                 for j in 0..n { if plate[j] == 0 { let o = spots[i] - spots[j]; let d = o.dot(o); if d < to.0 && near[j][5] == NONE { to = (d, j); } } }
-                if to.0 < f32::MAX { tie(i, to.1, 6, &mut near, &mut root); }
+                if to.0 < f32::MAX { tied |= tie(i, to.1, 6, &mut near, &mut root); }
             }
         }
+        if !tied { return near; }
     }
 }

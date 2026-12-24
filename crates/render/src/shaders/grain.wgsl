@@ -21,7 +21,7 @@ fn head(b: u32, k: u32) -> vec4u { return textureLoad(heads, texel(b * 4u + k), 
 /// How wide a leaf may be, in pixels of a picture 640 wide.
 const LEAF_WIDE: f32 = 4.0;
 // The square for a grain at p facing n, `side` across in the world when seen square on, at most `most` pixels. `seed` picks its flicker when it burns.
-fn square(i: u32, p: vec3f, n: vec3f, side: f32, rgb: vec3f, glow_in: f32, burn: u32, gloss: u32, seed: f32, most: f32, leaf: bool) -> Mid {
+fn square(i: u32, p: vec3f, n: vec3f, side: f32, rgb: vec3f, glow_in: f32, burn: u32, gloss: u32, seed: f32, most: f32, leaf: u32) -> Mid {
     var o: Mid;
     o.clip = vec4f(0.0, 0.0, 0.0, 1.0);
     let d = p - g.eye.xyz;
@@ -41,7 +41,15 @@ fn square(i: u32, p: vec3f, n: vec3f, side: f32, rgb: vec3f, glow_in: f32, burn:
     let s = clamp(ceil(side * mix(max(full, drawn), full, smoothstep(1.4, 2.2, z)) * zoom), 1.0, most);
     let mid = (vec2f(dot(d, g.right.xyz) / g.right.w, -dot(d, g.up.xyz) / g.up.w) / z * 0.5 + 0.5) * g.size.xy;
     var px = floor(mid - s * 0.5 + 0.5) + corner(i) * s;
-    if (leaf && s >= 4.0) {
+    if (leaf == 2u) {
+        // A needle: thin, three times as long as a leaf is wide, and it points the way it faces. Too small to slant, it is upright or lies.
+        var way = vec2f(dot(n, g.right.xyz), -dot(n, g.up.xyz));
+        way /= max(length(way), 0.35);
+        let c = corner(i) - 0.5;
+        if (s >= 4.0) { px = floor(mid + (way * c.y * 2.6 + vec2f(-way.y, way.x) * c.x * 0.45) * s + 0.5); }
+        else { let long = max(floor(s * 1.7), 1.0); let wide = max(floor(s * 0.6), 1.0); px = floor(mid + 0.5) + corner(i) * select(vec2f(wide, long), vec2f(long, wide), abs(way.x) > abs(way.y)); }
+    }
+    if (leaf == 1u && s >= 4.0) {
         // Near enough to have a shape: a blade with a point, most of them hanging, about as much of it as there was of the square.
         let turn = hash(vec2f(seed, 11.0)) * 6.2832;
         let tip = normalize(vec2f(cos(turn), abs(sin(turn)) + 0.25 * sin(turn * 3.0) + 0.2));
@@ -91,11 +99,11 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
     if (dot(n, d) > 0.02 * away || (far == 1u && rank > 1u) || (far == 2u && rank > 0u)) { return o; }
     let side = f32(v.at.w & 16383u) / 4096.0 * select(select(1.0, 1.42, far == 1u), 2.0, far == 2u);
     if (g.wet.x > 0.5 && v.rgb.a > 0.99) {
-        o = square(i, p, n, side * 1.22, v.rgb.rgb, 1.0, 0u, 0u, 0.0, 1e4, false);
+        o = square(i, p, n, side * 1.22, v.rgb.rgb, 1.0, 0u, 0u, 0.0, 1e4, 0u);
         o.color.a = pack_marked(1.0, 0.0);
         return o;
     }
-    return square(i, p, n, side * 1.22, v.rgb.rgb, v.rgb.a, v.face.w >> 4u, v.face.w & 15u, f32(v.at.x & 1023u) + f32(v.at.z & 1023u) * 0.37, select(select(1e4, 8.0, (v.face.w >> 4u) > 0u), 2.0, v.rgb.a > 0.5), false);
+    return square(i, p, n, side * 1.22, v.rgb.rgb, v.rgb.a, v.face.w >> 4u, v.face.w & 15u, f32(v.at.x & 1023u) + f32(v.at.z & 1023u) * 0.37, select(select(1e4, 8.0, (v.face.w >> 4u) > 0u), 2.0, v.rgb.a > 0.5), 0u);
 }
 
 @vertex fn vs_body(@builtin(vertex_index) i: u32, @builtin(instance_index) k: u32) -> Mid {
@@ -154,6 +162,7 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
     let sways = bitcast<f32>(h3.z);
     // A leaf: thin, and it has the gloss of one, which a twig has not.
     let blade = thin && ((s.z >> 24u) & 15u) == 1u;
+    let needle = blade && (s.z >> 29u) == 7u;
     var grown = 1.0;
     if (blade && (flags >> 24u) != 0u) {
         // Where its tree is in the year: each leaf comes, turns and lets go in its own time.
@@ -243,7 +252,7 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
     let own_side = select(1.0, 1.18 / lean, thin) * grown * stem;
     // However few of them there are, one is no wider than this on the screen, but near.
     let most = select(1e4, LEAF_WIDE * g.size.x / 640.0 * max(1.0, 5.0 / distance(p, g.eye.xyz)), thin && (flags & 4u) == 0u);
-    var o2 = square(i, p, n, own_side * bitcast<f32>(h3.x) * select(1.0, 1.65, core) * (1.0 + 0.25 * f32(s.z >> 29u)), rgb, glow, burn, gloss, f32(j), most, blade);
+    var o2 = square(i, p, n, own_side * bitcast<f32>(h3.x) * select(1.0, 1.65, core) * select(1.0 + 0.25 * f32(s.z >> 29u), 1.0, needle), rgb, glow, burn, gloss, f32(j), most, select(select(0u, 1u, blade), 2u, needle));
     // Under a lens a skin is what the lens says and nothing else.
     if (g.wet.x > 0.5 && h0.w != 0xffffffffu && (flags & 4u) == 0u) { o2.color.a = pack_marked(1.0, 0.0); }
     // What the player holds is in front of everything, walls too, but lit where it really is.

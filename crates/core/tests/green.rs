@@ -8,10 +8,10 @@ use gem_core::{World, data::Weapon};
 const FAIR: Weather = Weather { hour: 12., cloud: 0.1, rain: 0., snow: 0., mist: 0., wind: 1., warm: 14. };
 fn run(w: &mut World, secs: f32, i: Input) { for _ in 0..(secs * 60.) as u32 { w.step(&i); w.audit().unwrap(); } }
 fn grass(w: &World) -> f32 { w.green.tufts.iter().map(|t| t.high).sum() }
-/// A tree with the player two steps south of it, looking at it.
-fn before_a_tree(seed: u32) -> (World, usize) {
+/// A tree with the player two steps south of it, looking at it, and as much open ground behind it as asked: by more rock it would lean on that.
+fn before_a_tree(seed: u32, room: std::ops::Range<i32>) -> (World, usize) {
     let mut w = World::lab_grove(seed, FAIR);
-    let i = (0..w.floor.things.len()).find(|i| { let t = &w.floor.things[*i]; is_tree(t.kind) && t.y < 40. && gem_core::nav::clear(&w.floor, t.x, t.y + 0.8, t.x, t.y + 1.2, true) }).unwrap();
+    let i = (0..w.floor.things.len()).find(|i| { let t = &w.floor.things[*i]; is_tree(t.kind) && t.y < 40. && room.contains(&(1..9).take_while(|k| w.floor.tile(t.x, t.y - *k as f32).open()).fold(0, |a, _| a + 1)) && gem_core::nav::clear(&w.floor, t.x, t.y + 0.8, t.x, t.y + 1.2, true) }).unwrap();
     let (x, y) = (w.floor.things[i].x, w.floor.things[i].y);
     (w.player.x, w.player.y, w.player.face) = (x, y + 1.2, -std::f32::consts::FRAC_PI_2);
     (w, i)
@@ -33,7 +33,22 @@ fn a_wood_stands_with_room_to_walk_in_it() {
     }
 }
 /// What is the biggest piece of a tree that lies about, and where its middle is.
+fn is_tree_piece(l: &gem_core::lost::Lost) -> bool { gem_matter::green::is_tree(l.figure) }
 fn trunk(w: &World) -> Option<(usize, f32, f32, f32)> { w.lost.iter().filter(|l| gem_matter::green::is_tree(l.figure)).map(|l| (l.body.left as usize, l.at.0, l.at.1, l.at.2)).max_by_key(|l| l.0) }
+/// With rock a few steps behind it a tree has nowhere to lie: it leans there, most of it in one piece.
+#[test]
+fn a_tree_felled_against_the_rock_leans_on_it() {
+    let (mut w, i) = before_a_tree(4, 1..4);
+    let (x, y) = (w.floor.things[i].x, w.floor.things[i].y);
+    w.lab_fell(i, -std::f32::consts::FRAC_PI_2);
+    let whole = trunk(&w).expect("it goes over").0;
+    // What trembles is given eight seconds, from when it broke off.
+    run(&mut w, 14., Input::default());
+    let (n, tx, ty, h) = trunk(&w).unwrap();
+    println!("{n} of {whole}, {:.1} {:.1}, {h:.2} high", tx - x, ty - y);
+    assert!(n * 2 > whole && h > 1.5 && ty < y, "{n} of {whole}, {h} high");
+    assert!(w.lost.iter().filter(|l| is_tree_piece(l)).all(|l| l.rests), "all of it has come to rest");
+}
 #[test]
 fn a_thick_tree_takes_more_blows_than_a_slim_one() {
     let blows = |kind| {
@@ -55,7 +70,7 @@ fn a_thick_tree_takes_more_blows_than_a_slim_one() {
 #[test]
 fn a_tree_that_is_cut_goes_over_and_leaves_its_stump() {
     for (seed, blade) in [(1, true), (2, true), (3, false)] {
-        let (mut w, i) = before_a_tree(seed);
+        let (mut w, i) = before_a_tree(seed, 6..9);
         let (x, y) = (w.floor.things[i].x, w.floor.things[i].y);
         w.player.weapon = if blade { Weapon::ALL[0] } else { *Weapon::ALL.iter().find(|k| k.info().balls > 0).unwrap() };
         w.player.charges = 99;
@@ -83,7 +98,7 @@ fn a_tree_that_is_cut_goes_over_and_leaves_its_stump() {
 fn a_slope_draws_a_falling_tree_down_it() {
     // The same tree cut the same way, on the level and with the ground rising to the east of it: which way its trunk lies.
     let falls = |rise: f32| {
-        let (mut w, i) = before_a_tree(1);
+        let (mut w, i) = before_a_tree(1, 0..9);
         let (x, y) = (w.floor.things[i].x, w.floor.things[i].y);
         let up = w.floor.idx(x + 1., y);
         w.floor.ground[up] += rise;
@@ -114,7 +129,7 @@ fn grass_is_higher_where_it_is_damp() {
 }
 #[test]
 fn who_stands_under_it_is_hurt() {
-    let (mut w, i) = before_a_tree(1);
+    let (mut w, i) = before_a_tree(1, 0..9);
     w.player.y += 0.6;
     // Whoever has only just come is left alone for a moment.
     run(&mut w, 5., Input::default());
@@ -157,7 +172,7 @@ fn dry_grass_burns_with_the_wind_and_wet_grass_does_not() {
 }
 #[test]
 fn a_tree_that_burns_leaves_a_black_stump_or_falls() {
-    let (mut w, i) = before_a_tree(1);
+    let (mut w, i) = before_a_tree(1, 0..9);
     (w.player.x, w.player.y) = (22.5, 32.5);
     let (x, y) = (w.floor.things[i].x, w.floor.things[i].y);
     w.lab_light(x, y);
@@ -185,7 +200,7 @@ fn below_nothing_of_the_kind_grows() {
 fn a_bough_comes_off_by_itself() {
     let mut came = 0;
     for seed in 1..=3 {
-        let (mut w, i) = before_a_tree(seed);
+        let (mut w, i) = before_a_tree(seed, 0..9);
         let (f, face) = gem_core::props::stance(&w.floor.things[i]).unwrap();
         let (x, y, p) = (w.floor.things[i].x, w.floor.things[i].y, gem_matter::plan(f));
         // A place on the lowest thick bough, half a tile out from the trunk.
