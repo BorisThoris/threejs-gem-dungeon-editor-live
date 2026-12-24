@@ -23,6 +23,7 @@ pub mod guns;
 pub mod hands;
 pub mod husk;
 pub mod looks;
+pub mod thin;
 pub mod palette;
 pub mod parcel;
 pub mod props;
@@ -134,6 +135,8 @@ pub struct Plan {
     /// Of what has limbs that fork: which section each slot belongs to, and the sections, the one in the ground first and every other
     /// after the one it stands on. Nothing for the rest.
     pub of: Vec<u16>, pub sections: Vec<Section>,
+    /// In what order they are given up from afar.
+    pub thin: thin::Thin,
 }
 /// A slice across a limb: the next one towards the ground (`NONE`: that is it), which way the limb runs there, and in which part's space.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -491,7 +494,7 @@ mod tests {
     /// However often the work is put down, and whoever takes it up again, the figure is the one that is made in one go.
     #[test]
     fn made_in_pieces_it_is_the_same_figure() {
-        let told = |b: &grain::Blueprint| (format!("{:?}", b.plan.slots), b.plan.near.clone(), format!("{:?} {:?} {:?} {:?}", b.plan.parts, b.plan.size, b.plan.flame, b.rest));
+        let told = |b: &grain::Blueprint| (format!("{:?}", b.plan.slots), b.plan.near.clone(), b.plan.thin.order.clone(), b.plan.thin.few, format!("{:?} {:?} {:?} {:?}", b.plan.parts, b.plan.size, b.plan.flame, b.rest));
         // Enough goes at it to put down every one of them, and now and then somebody cannot wait.
         let mut goes = 0;
         loop {

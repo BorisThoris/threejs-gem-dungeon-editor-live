@@ -116,7 +116,8 @@ pub(crate) async fn blueprint(f: Figure) -> Blueprint {
     breath().await;
     whole(&mut near, &all);
     let size = all.iter().fold((0f32, 0f32), |a, p| (a.0.max(p.0.hypot(p.1)), a.1.max(p.2)));
-    Blueprint { plan: Plan { slots, parts: rest.len(), size: (size.0 * 2., size.1), grain, flame: None, near, of: vec![], sections: vec![] }, rest }
+    let thin = crate::thin::mixed(&slots.iter().map(|s| (!s.core).then_some(s.part)).collect::<Vec<_>>());
+    Blueprint { plan: Plan { slots, parts: rest.len(), size: (size.0 * 2., size.1), grain, flame: None, near, of: vec![], sections: vec![], thin }, rest }
 }
 /// Whatever is still loose is tied to the nearest that is not, and holes in the lists are closed.
 fn whole(near: &mut [[u16; 6]], at: &[V]) {

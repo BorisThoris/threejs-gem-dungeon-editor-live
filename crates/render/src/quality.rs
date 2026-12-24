@@ -293,6 +293,30 @@ mod tests {
         assert_eq!(went.iter().map(|w| w.1).collect::<Vec<_>>(), [1, 2]);
         assert!(went[1].0 < 4.5, "{went:?}");
     }
+    /// The title stands still twice, half a second after it came to rest and again a second and a half later, while a program is made
+    /// for the land. Whatever that takes, it is nobody's slowness, and nobody waits longer for a step because of it.
+    #[test]
+    fn a_title_that_holds_its_breath_twice_steps_as_soon() {
+        for held in [0.35, 0.7, 1., 1.6] { for first in [0.1, 0.5, 0.9, 1.3] {
+            let first_step = |card: [f32; 3], holds: &[f32], loading: bool| {
+                let (mut p, mut m, mut t, mut k) = (fresh(), Machine::new(16.67, card, 7.), 0., 0);
+                while t < 20. {
+                    // The time it holds its breath is not counted.
+                    if holds.get(k).is_some_and(|h| t >= *h) { k += 1; p.loading(loading); assert_eq!(p.frame(held, 0.007), 0); p.loading(false); }
+                    let gap = m.gap(0);
+                    t += gap;
+                    if p.frame(gap, 0.007) != 0 { return Some(t); }
+                }
+                None
+            };
+            let (slow, holds) = ([29., 21.5, 12.], [first, first + 1.5]);
+            let (without, with) = (first_step(slow, &[], false).unwrap(), first_step(slow, &holds, false).unwrap());
+            assert!(with <= without + 0.001, "held {held} s from {first} s: {with} instead of {without}");
+            assert_eq!(first_step([8.; 3], &holds, false), None, "a fast card has nothing to do with it");
+            // To call it loading is what cost the time: it throws away what had been seen.
+            if first >= 0.9 { assert!(first_step(slow, &holds, true).unwrap() > without + 0.4); }
+        } }
+    }
     /// Whenever it ends within the time that is excused, and wherever in a window: no verdict rests on a frame from before that.
     #[test]
     fn nothing_is_judged_by_a_frame_in_which_something_was_made() {

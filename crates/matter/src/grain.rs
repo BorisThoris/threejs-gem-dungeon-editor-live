@@ -175,9 +175,13 @@ pub(crate) async fn sculpted(f: Figure) -> Blueprint {
     breath().await;
     let bigs: Vec<f32> = slots.iter().map(|s| s.big).collect();
     let near = neighbours(&spots, &plate, gap, &bigs).await;
+    let turned: Vec<crate::R> = m.prims.iter().flat_map(|p| std::iter::repeat_n(p.r, parts_of(&p.shape))).collect();
+    let faces: Vec<V> = slots.iter().map(|s| turned[s.part as usize].go(s.normal)).collect();
+    let of: Vec<Option<u16>> = slots.iter().map(|s| (!s.core).then_some(s.part)).collect();
+    let thin = if near_eye { crate::thin::all(&of) } else { crate::thin::thin(&spots, &faces, &of, gap).await };
     // It is kept for good, so it keeps no room to grow in.
     slots.shrink_to_fit();
-    Blueprint { plan: Plan { slots, parts, size: (wide.0 * 2. * k, wide.1 * k), grain, flame, near, of: vec![], sections: vec![] }, rest }
+    Blueprint { plan: Plan { slots, parts, size: (wide.0 * 2. * k, wide.1 * k), grain, flame, near, thin, of: vec![], sections: vec![] }, rest }
 }
 
 /// The same all the way through: broken, it shows more of itself and not that it was a shell.

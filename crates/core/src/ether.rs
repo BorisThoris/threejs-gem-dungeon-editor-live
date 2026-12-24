@@ -1333,6 +1333,7 @@ impl World {
         let (x, y, d, mode) = (m.x, m.y, (m.x - self.player.x).hypot(m.y - self.player.y), m.mode);
         if matches!(mode, Mode::Chase | Mode::Windup | Mode::Attack) && d < PULL_REACH && self.player.ether > 0. {
             let n = (PULLS * DT).min(self.player.ether);
+            if !std::mem::replace(&mut self.sim.told_pull, true) { self.say("The Warden draws the ether out of your glass. Stagger it, and it comes back."); }
             self.player.ether -= n;
             self.sim.stolen += n;
             self.sim.pulled += n;
@@ -1344,6 +1345,7 @@ impl World {
             if !b.skin.is_empty() { for i in 0..12 { b.take(p, (at + i) % p.slots.len(), &g); } }
             if self.sim.pulled >= 1.5 { let n = std::mem::take(&mut self.sim.pulled); self.emit(Ev::Pull, x, y, n); }
         } else if matches!(mode, Mode::Stagger | Mode::Flee | Mode::Dead) && self.sim.stolen > 0. {
+            self.sim.told_pull = false;
             // As much as there is room for; the rest when there is.
             let n = self.sim.stolen.min(self.room());
             if n <= 0. { return; }
