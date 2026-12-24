@@ -197,7 +197,7 @@ fn stars(way: vec3f, dots: f32) -> vec3f {
         let there = place(g.eye.xyz + star); let here = place(g.eye.xyz + way);
         let apart = floor((there.xy / there.w * vec2f(0.5, -0.5) + 0.5) * g.size.xy) - floor((here.xy / here.w * vec2f(0.5, -0.5) + 0.5) * g.size.xy);
         let size = select(0.0, 1.0, bright > 0.965);
-        if (out_ > 0.0 && apart.x >= 0.0 && apart.y >= 0.0 && max(apart.x, apart.y) <= size) {
+        if (out_ > 0.0 && apart.x >= 0.0 && apart.y >= 0.0 && max(apart.x, apart.y) < (size + 1.0) * speck_wide()) {
             let hue = hash(cell + 5.0);
             let ink = select(select(vec3f(0.55, 0.74, 1.0), vec3f(1.0, 0.95, 0.85), hue > 0.45), vec3f(1.0, 0.62, 0.38), hue > 0.85);
             c += ink * out_ * (0.10 + 0.28 * bright + 1.0 * pow(bright, 7.0));
@@ -216,7 +216,7 @@ fn streaks(way: vec3f, dots: f32) -> vec3f {
         let s = clamp(dot(way - tail, run) / max(dot(run, run), 0.000001), 0.0, 1.0);
         let off = distance(way, tail + run * s);
         // As wide as a drawn pixel, and twice that at the head of one that comes down.
-        let wide = g.right.w / g.size.x * select(1.1, 2.2, from_.w < 0.0 && s > 0.9);
+        let wide = g.right.w / g.size.x * finer() * select(1.1, 2.2, from_.w < 0.0 && s > 0.9);
         if (off < wide) { c += mix(vec3f(0.45, 0.62, 1.0), select(vec3f(1.0, 0.98, 0.92), vec3f(1.6, 1.0, 0.5), from_.w < 0.0), s) * stepped(s * s, 6.0, dots) * abs(from_.w) * 1.6; }
     }
     return c;

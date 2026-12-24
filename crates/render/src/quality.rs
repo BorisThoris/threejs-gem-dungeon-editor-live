@@ -4,8 +4,8 @@
 //! that a frame was late and never why, so the answer is tried out: a step down that buys nothing was not the card's to give,
 //! and is taken back.
 
-/// One way of drawing the scene. The interface is never drawn coarser, and nothing that warns is ever left out.
-pub struct Step { /// Pixels of the picture to one of the scene's, and of those to one of the light's, each way.
+/// How the scene is drawn. The interface is never drawn coarser, and nothing that warns is ever left out.
+pub struct Step { /// The game's pixels to one of the scene's where that is as coarse as the art, and of those to one of the light's, each way.
     pub div: (u32, u32), /// Rays to a flame, for the soft edge of a shadow.
     pub rays: f32, /// Grains that all trees and bushes in sight may come to, those hard by aside.
     pub wood: u32, /// The nearest crowns, and no more of them, throw a shade.
@@ -19,6 +19,45 @@ pub const STEPS: [Step; gem_ui::QUALITY.len() - 1] = [
     Step { div: (1, 2), rays: 2., wood: if WEB { 30_000 } else { 220_000 }, crowns: 16, small: 12 },
     Step { div: (2, 1), rays: 2., wood: if WEB { 30_000 } else { 90_000 }, crowns: 4, small: 2 },
 ];
+
+/// How the scene is drawn just now: pixels of the window to one of its own, each way, and which of `STEPS`.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Way { pub dot: u32, pub step: usize }
+/// The sizes that follow. `pixel`: pixels of the window to one of the picture's, which holds the interface and so must fit into its
+/// pixels as well as into the scene's. `div`: pixels of the picture to one of the scene's, and of those to one of the light's.
+/// `game`: the window in the game's own pixels, which bloom goes by. `air`: pixels of the scene to one of the air's.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Sizes { pub pixel: u32, pub picture: (u32, u32), pub grid: (u32, u32), pub div: (u32, u32), pub game: (u32, u32), pub air: u32 }
+impl Way {
+    /// In a window of that size with `scale` of its pixels to one of the game's. Light, bloom and air cost what they cost at the game's own
+    /// size, however fine the scene is.
+    pub fn sizes(self, (w, h): (u32, u32), scale: u32) -> Sizes {
+        let (dot, div) = (self.dot, STEPS[self.step].div);
+        let gcd = |mut a: u32, mut b: u32| { while b > 0 { (a, b) = (b, a % b); } a };
+        let over = |k: u32| (w.div_ceil(k).max(8), h.div_ceil(k).max(8));
+        let of = |wide: u32| ((wide + dot / 2) / dot).max(1);
+        let pixel = gcd(scale, dot);
+        let (picture, k) = (over(pixel), dot / pixel);
+        Sizes { pixel, picture, grid: (picture.0.div_ceil(k), picture.1.div_ceil(k)), div: (k, of(scale * div.0 * div.1)), game: over(scale), air: of(scale * div.0 * crate::air::COARSE) }
+    }
+}
+/// Every way there is to choose from, the best first. `held`: on a screen in the hand, where nothing finer than the art is tried unless
+/// it is asked for. `sharp` and `quality` are places in `gem_ui::SHARP` and `QUALITY`; both are left to us at 0.
+pub fn ways(scale: u32, held: bool, sharp: u32, quality: u32) -> Vec<Way> {
+    let dots: Vec<u32> = match sharp { 0 if held => vec![scale], 0 => (1..=3).filter(|d| *d < scale).chain([scale]).collect(), n if n <= 3 => vec![n.min(scale)], _ => vec![scale] };
+    let steps = if quality == 0 { 0..STEPS.len() } else { let k = (quality as usize).min(STEPS.len()) - 1; k..k + 1 };
+    let last = dots[dots.len() - 1];
+    // A scene as coarse as the art gets coarser still with the last step. A finer one was asked for, and stays.
+    let dot = |step: usize| if last == scale { scale * STEPS[step].div.0 } else { last };
+    dots[..dots.len() - 1].iter().map(|d| Way { dot: *d, step: steps.start }).chain(steps.clone().map(|step| Way { dot: dot(step), step })).collect()
+}
+/// What is written down of one of them, whatever the window: how sharp it was, as in `gem_ui::SHARP`, and the step.
+pub fn mark(ways: &[Way], at: usize, scale: u32) -> (u32, usize) { let w = ways[at]; (if at == 0 { 1 } else if w.dot >= scale { 4 } else { w.dot }, w.step) }
+/// And which of these it is: the first that is no finer.
+pub fn place(ways: &[Way], scale: u32, (sharp, step): (u32, usize)) -> usize {
+    let dot = if (1..=3).contains(&sharp) { sharp.min(scale) } else { scale };
+    ways.iter().position(|w| w.dot >= dot && w.step >= step).unwrap_or(ways.len() - 1)
+}
 
 /// Seconds of play that are judged together, and the fewest frames.
 const WINDOW: (f32, usize) = (2., 12);
@@ -44,6 +83,11 @@ const PROOF: f32 = 60.;
 /// The most of its patience that is kept for the next time: a finer step is then tried once in the first few minutes.
 const KEPT: f32 = 120.;
 
+/// A beat slower than this may be the card's and not the screen's, if nothing faster was ever seen.
+const SLOW_BEAT: f32 = 0.024;
+/// So many beats late, and with many steps to go one at a time would take too long.
+const FAR_OFF: f32 = 2.4;
+
 /// Seconds of things being made for which no frame is blamed. After that it is how it goes here, and is judged like the rest.
 const EXCUSED: f32 = 10.;
 
@@ -59,12 +103,13 @@ pub struct Pace {
     wait: f32, longer: f32, /// Since the last step up, and how much good it takes to go up.
     risen: Option<f32>, patience: f32, /// Seconds left of the short windows.
     early: f32, /// Something is being made now, and the seconds left in which that excuses a late frame.
-    loading: bool, excused: f32,
+    loading: bool, excused: f32, /// Whether the screen's beat may still be only what this card can do, and the pace before that was looked into.
+    doubt: bool, asked: Option<f32>,
 }
 
 impl Pace {
     /// Between step 0, the best, and `last`.
-    pub fn new(last: usize) -> Pace { Pace { step: 0, last, seen: Vec::with_capacity(256), secs: 0., rest: SETTLE, long: 0, beat: 1. / 30., short: 1., before: 0., late: 0, good: 0., from: None, wait: 0., longer: PATIENCE.0, risen: None, patience: PATIENCE.0, early: EARLY.1, loading: false, excused: EXCUSED } }
+    pub fn new(last: usize) -> Pace { Pace { step: 0, last, seen: Vec::with_capacity(256), secs: 0., rest: SETTLE, long: 0, beat: 1. / 30., short: 1., before: 0., late: 0, good: 0., from: None, wait: 0., longer: PATIENCE.0, risen: None, patience: PATIENCE.0, early: EARLY.1, loading: false, excused: EXCUSED, doubt: true, asked: None } }
 
     /// What comes now is not play as usual: a floor being made, one picture poured into another, another size.
     pub fn rest(&mut self) { self.seen.clear(); self.secs = 0.; self.rest = self.rest.max(SETTLE); }
@@ -78,8 +123,14 @@ impl Pace {
     }
 
     /// What is worth keeping for the next time: the step, and how long to be content with it. Nothing while either is on trial.
-    pub fn found(&self) -> Option<(usize, f32)> { (self.from.is_none() && self.risen.is_none()).then_some((self.step, self.patience.min(KEPT))) }
+    pub fn found(&self) -> Option<(usize, f32)> { (self.from.is_none() && self.risen.is_none() && self.asked.is_none()).then_some((self.step, self.patience.min(KEPT))) }
     pub fn step(&self) -> usize { self.step }
+    /// Other steps to choose from, as many as `last` and one, and where among them it begins. What it knows of the screen it keeps.
+    pub fn among(&mut self, last: usize, step: usize) {
+        (self.last, self.step) = (last, step.min(last));
+        (self.late, self.before, self.good, self.wait, self.from, self.risen, self.asked) = (0, 0., 0., 0., None, None, None);
+        self.rest();
+    }
     /// Begins where it stopped the last time.
     pub fn recall(&mut self, (step, patience): (usize, f32)) {
         self.step = step.min(self.last);
@@ -113,7 +164,7 @@ impl Pace {
         let pace = self.seen[..most].iter().map(|s| s.0).sum::<f32>() / most as f32;
         // Two windows have to agree on the beat, or one that jittered would set it.
         let short = self.seen[n / 5].0;
-        let known = self.beat;
+        let (known, second) = (self.beat, self.short < 1.);
         self.beat = self.beat.min(short.max(self.short)).max(1. / 60.);
         self.short = short;
         self.seen.clear();
@@ -128,6 +179,14 @@ impl Pace {
         // Coarser pictures are no help to a slow processor, and finer ones no harm.
         let busy = slow && work > pace * BUSY;
         self.before = if work > pace * BUSY { 0. } else { pace };
+        // A steady 30 a second is the screen's own beat, or a card that just misses every other of 60. One look at the next step tells.
+        if let Some(was) = self.asked.take() { if pace > was * 0.9 { self.go(self.step - 1); } return; }
+        if self.doubt && second && !slow && self.beat > SLOW_BEAT && work <= pace * BUSY && self.step < self.last {
+            self.doubt = false;
+            self.go(self.step + 1);
+            self.asked = Some(pace);
+            return;
+        }
         if !slow || busy {
             (self.late, self.from) = (0, None);
             if busy || pace <= self.beat * FINE { self.good += secs; }
@@ -148,7 +207,7 @@ impl Pace {
             }
         } else if self.late >= 2 && self.step < self.last && self.wait <= 0. {
             self.from = Some((self.step, pace));
-            self.go(self.step + 1);
+            self.go(self.step + if pace > self.beat * FAR_OFF && self.last > self.step + 2 { 2 } else { 1 });
         }
     }
 }
@@ -191,9 +250,56 @@ mod tests {
 
     #[test]
     fn a_strong_card_keeps_the_full_picture() {
-        for (beat, card) in [(16.67, 4.), (16.67, 13.), (6.94, 3.), (6.94, 12.), (33.33, 25.), (20., 15.), (25., 14.), (22.2, 15.)] {
+        for (beat, card) in [(16.67, 4.), (16.67, 13.), (6.94, 3.), (6.94, 12.), (20., 15.), (22.2, 15.)] {
             assert_eq!(play(&mut fresh(), &mut Machine::new(beat, [card; 3], 3.), 900.), vec![], "{beat} ms a picture, {card} ms of work");
         }
+        // A screen that slow might be a card that just misses every other picture: it is looked into, once.
+        for (beat, card) in [(33.33, 25.), (25., 14.)] {
+            let went = play(&mut fresh(), &mut Machine::new(beat, [card; 3], 3.), 900.);
+            assert!(matches!(went[..], [(a, 1), (b, 0)] if a < 5. && b - a < 3.), "{beat} ms a picture: {went:?}");
+        }
+    }
+    /// Steady at half the screen's pace, so that nothing ever tells of the faster one.
+    #[test]
+    fn a_card_that_just_misses_every_other_picture_is_found_out() {
+        let went = play(&mut fresh(), &mut Machine::new(16.67, [30.1, 12., 8.], 3.), 60.);
+        let (mut p, mut t, mut to) = (fresh(), 0., vec![]);
+        // Without a queue: a picture that is late waits for the next beat.
+        while t < 25. { let gap = [2., 1., 1.][p.step] / 60.; t += gap; let at = p.step; if p.frame(gap, 0.003) != at { to.push((t, p.step)); } }
+        assert!(matches!(to[..], [(a, 1)] if a < 5.), "{to:?}, and with a queue {went:?}");
+    }
+    /// With many steps there are, a card that is far off does not go down them one by one.
+    #[test]
+    fn a_card_that_is_far_too_slow_is_there_in_seconds() {
+        let mut p = Pace::new(5);
+        let (mut t, mut went) = (0., vec![]);
+        while t < 40. { let gap = [6., 5., 4., 3., 2., 1.][p.step] / 60.; t += gap; let at = p.step; p.frame(if went.is_empty() && t < 1. { 1. / 60. } else { gap }, 0.003); if p.step != at { went.push((t, p.step)); } }
+        assert!(p.step == 5 && went.len() <= 4, "{went:?}");
+    }
+    #[test]
+    fn the_scene_is_as_fine_as_the_window_and_the_interface_keeps_its_size() {
+        for (w, h, scale) in [(1920, 1080, 3), (2560, 1440, 4), (3840, 2160, 6), (1366, 768, 2), (1923, 974, 3), (800, 600, 1), (1600, 2560, 5)] {
+            for held in [false, true] { for sharp in 0..gem_ui::SHARP.len() as u32 { for quality in 0..gem_ui::QUALITY.len() as u32 {
+                let ways = ways(scale, held, sharp, quality);
+                let cost = |w: &Way| (w.dot, w.step);
+                assert!(!ways.is_empty() && ways.windows(2).all(|p| cost(&p[0]).0 <= cost(&p[1]).0 && cost(&p[0]).1 <= cost(&p[1]).1 && p[0] != p[1]), "{ways:?}");
+                for way in &ways {
+                    let s = way.sizes((w, h), scale);
+                    assert!(scale % s.pixel == 0 && way.dot == s.pixel * s.div.0, "whole pixels of the picture in either: {way:?} {s:?}");
+                    assert!(s.grid.0 * way.dot >= w && (s.grid.0 - 1) * way.dot < w, "{s:?} covers the window and no more");
+                    // Light is never asked for at more places than where the scene is as coarse as the art, but for a rounding.
+                    assert!(way.dot * s.div.1 * 3 >= scale * 2, "{way:?} {s:?}");
+                }
+                // In a window that small the coarsest step is coarser than its pixels, as it always was.
+                if (scale, quality) != (1, 3) { assert_eq!(ways[0].dot == 1, scale == 1 || sharp == 1 || sharp == 0 && !held, "{ways:?}"); }
+                for (i, w) in ways.iter().enumerate() { assert_eq!(ways[place(&ways, scale, mark(&ways, i, scale))], *w); }
+            } } }
+        }
+        assert_eq!(ways(4, false, 0, 0).iter().map(|w| (w.dot, w.step)).collect::<Vec<_>>(), [(1, 0), (2, 0), (3, 0), (4, 0), (4, 1), (8, 2)]);
+        // A phone or a tablet has what it had.
+        assert_eq!(ways(3, true, 0, 0).iter().map(|w| w.sizes((1920, 1080), 3)).map(|s| (s.pixel, s.grid, s.div, s.air)).collect::<Vec<_>>(), [(3, (640, 360), (1, 1), 2), (3, (640, 360), (1, 2), 2), (3, (320, 180), (2, 1), 2)]);
+        // What was found in one window is as sharp in another.
+        assert_eq!((place(&ways(6, false, 0, 0), 6, (2, 0)), place(&ways(6, false, 0, 0), 6, (4, 0)), place(&ways(2, false, 0, 0), 2, (3, 0))), (1, 3, 1));
     }
     #[test]
     fn a_weak_card_gets_what_it_can_draw_and_soon() {
@@ -262,7 +368,7 @@ mod tests {
     #[test]
     fn resting_judges_nothing() {
         let (mut p, mut m) = (fresh(), Machine::new(16.67, [30., 22., 14.], 6.));
-        play(&mut p, &mut m, 30.);
+        play(&mut p, &mut m, 20.);
         for _ in 0..5000 { p.rest(); assert_eq!(p.frame(0.05, 0.006), LAST); }
         assert!(play(&mut p, &mut m, 8.).is_empty());
     }

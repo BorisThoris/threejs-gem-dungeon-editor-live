@@ -26,7 +26,7 @@ type Slot = Rc<RefCell<Option<Result<Renderer, String>>>>;
 
 struct App {
     window: Option<Arc<Window>>, gfx: Slot, game: Game, sound: Sound, hands: Hands, last: Instant, hidden: bool, full: bool, focused: bool, /// The mouse is the player's head: held in the window and out of sight.
-    grabbed: bool, tried: Option<Instant>, #[cfg(target_arch = "wasm32")] locked: bool,
+    grabbed: bool, tried: Option<Instant>, #[cfg(target_arch = "wasm32")] locked: bool, #[cfg(target_arch = "wasm32")] held: bool,
     #[cfg(feature = "steam")] steam: Option<crate::steam::Steam>,
     /// `--autoplay SECONDS`: the bot plays, then the program reports how it ran and closes.
     auto: Option<Auto>,
@@ -77,6 +77,8 @@ impl App {
             return;
         }
         gfx.gap = gap;
+        #[cfg(target_arch = "wasm32")]
+        { gfx.held = self.held; }
         let Some(window) = &self.window else { return };
         let size = window.inner_size();
         if size.width == 0 || size.height == 0 { return; }
@@ -88,6 +90,7 @@ impl App {
         #[cfg(target_arch = "wasm32")]
         { let (x, y) = crate::mouse::moved(); if self.grabbed && (x, y) != (0., 0.) { self.hands.turn(x, y); } }
         self.game.ui.finger = 40. * window.scale_factor() as f32 * k.1;
+        self.game.ui.drawn = gfx.drawn();
         self.hands.read_fingers(&mut self.game.ui, k);
         for t in self.hands.tools.drain(..) { self.game.tool(t); }
         let (input, mut press, look) = self.hands.take(dt, &self.game.settings);
@@ -165,6 +168,14 @@ impl App {
         }
     }
 
+}
+
+/// Whether the page is on a phone or a tablet: its screen is dense and its card is small, whether or not a finger has touched it yet.
+#[cfg(target_arch = "wasm32")]
+fn held() -> bool {
+    let Some(w) = web_sys::window() else { return false };
+    let named = w.navigator().user_agent().is_ok_and(|a| ["Android", "iPhone", "iPad"].iter().any(|k| a.contains(k)));
+    named || w.match_media("(pointer: coarse)").ok().flatten().is_some_and(|m| m.matches())
 }
 
 impl ApplicationHandler for App {
@@ -369,7 +380,7 @@ pub fn run() {
     let full = false;
     #[allow(unused_mut)]
     let mut app = App {
-        window: None, gfx: Slot::default(), game, sound: Sound::new(), hands: Hands::new(), last: Instant::now(), hidden: false, full, focused: true, grabbed: false, tried: None, #[cfg(target_arch = "wasm32")] locked: false, auto, atlas: Some(atlas), shown: 0, #[cfg(target_arch = "wasm32")] still: 0., #[cfg(target_arch = "wasm32")] stood: 0., #[cfg(target_arch = "wasm32")] room: false,
+        window: None, gfx: Slot::default(), game, sound: Sound::new(), hands: Hands::new(), last: Instant::now(), hidden: false, full, focused: true, grabbed: false, tried: None, #[cfg(target_arch = "wasm32")] locked: false, #[cfg(target_arch = "wasm32")] held: held(), auto, atlas: Some(atlas), shown: 0, #[cfg(target_arch = "wasm32")] still: 0., #[cfg(target_arch = "wasm32")] stood: 0., #[cfg(target_arch = "wasm32")] room: false,
         #[cfg(feature = "steam")] steam: crate::steam::Steam::start(),
     };
     #[cfg(target_arch = "wasm32")]

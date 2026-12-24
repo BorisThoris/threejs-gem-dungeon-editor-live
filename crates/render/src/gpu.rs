@@ -8,6 +8,7 @@ use crate::level::{MAP, Program, Slab};
 use crate::grains::Dot;
 use crate::grass::Blade;
 use crate::hands::Grip;
+use crate::quality::Sizes;
 use crate::scene::{Glow, Stamp};
 use crate::streams::Skin;
 use bytemuck::{Pod, Zeroable};
@@ -89,6 +90,7 @@ pub struct Pipes {
 
 /// Everything sized by the window.
 pub struct Targets {
+    pub sizes: Sizes,
     /// The picture's size in its own pixels; how many of them, each way, one of the scene's covers, and how many of those one of the light's; the scene's size.
     pub size: (u32, u32), pub div: (u32, u32), pub grid: (u32, u32),
     pub color: TextureView, pub shape: TextureView, pub depth: TextureView, pub light: TextureView, pub scene: TextureView, pub bloom: [TextureView; 2],
@@ -419,23 +421,23 @@ impl Gpu {
     }
 
     /// `picture`: one of that size to go on drawing into, for a pour may be about to begin from what is in it.
-    pub fn targets(&self, (w, h): (u32, u32), div: (u32, u32), picture: Option<TextureView>) -> Targets {
+    pub fn targets(&self, sizes: Sizes, picture: Option<TextureView>) -> Targets {
         let d = &self.device;
-        let grid = (w.div_ceil(div.0), h.div_ceil(div.0));
+        let Sizes { picture: (w, h), grid, div, game, air, .. } = sizes;
         let target = |label, w, h, f| view(&texture(d, label, w, h, f, TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING));
         let (color, shape) = (target("colour", grid.0, grid.1, TextureFormat::Rgba8UnormSrgb), target("shape", grid.0, grid.1, TextureFormat::Rgba8Unorm));
         let depth = view(&texture(d, "depth", grid.0, grid.1, DEPTH, TextureUsages::RENDER_ATTACHMENT));
         let (light, scene) = (target("light", grid.0.div_ceil(div.1), grid.1.div_ceil(div.1), self.hdr), target("scene", grid.0, grid.1, self.hdr));
-        let bloom = [4, 16].map(|k| target("bloom", w.div_ceil(k), h.div_ceil(k), self.hdr));
+        let bloom = [4, 16].map(|k| target("bloom", game.0.div_ceil(k), game.1.div_ceil(k), self.hdr));
         let picture = picture.unwrap_or_else(|| target("picture", w, h, PICTURE));
-        let air = target("air", grid.0.div_ceil(crate::air::COARSE), grid.1.div_ceil(crate::air::COARSE), self.hdr);
+        let air = target("air", grid.0.div_ceil(air), grid.1.div_ceil(air), self.hdr);
         let bind = |a: &TextureView, b: &TextureView, c: &TextureView| d.create_bind_group(&BindGroupDescriptor { label: None, layout: &self.group, entries: &[a, b, c].map(BindingResource::TextureView).iter().enumerate().map(|(i, r)| BindGroupEntry { binding: i as u32, resource: r.clone() }).collect::<Vec<_>>() });
         let one = |a: &TextureView| bind(a, &self.blank, &self.blank);
         Targets {
             to_lay: bind(&air, &shape, &self.blank), air,
             to_light: bind(&color, &shape, &self.blank), to_compose: bind(&color, &shape, &light),
             to_bloom: [one(&scene), one(&bloom[0])], to_final: bind(&scene, &bloom[0], &bloom[1]), to_window: bind(&picture, &shape, &self.blank),
-            size: (w, h), div, grid, color, shape, depth, light, scene, bloom, picture,
+            sizes, size: (w, h), div, grid, color, shape, depth, light, scene, bloom, picture,
         }
     }
 

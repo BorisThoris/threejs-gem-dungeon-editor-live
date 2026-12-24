@@ -211,28 +211,29 @@ fn a_bound_key_trades_places() {
 fn how_fine_the_picture_is_can_be_chosen_with_anything() {
     use stage::*;
     let (atlas, _) = stage::atlas();
-    for device in [Device::Keyboard, Device::Pad, Device::Touch] {
+    for (device, row, of) in [Device::Keyboard, Device::Pad, Device::Touch].into_iter().flat_map(|d| [(d, "Picture", (|s| &mut s.quality) as fn(&mut Settings) -> &mut u32), (d, "Sharpness", |s| &mut s.sharp)]) {
+        let last = if row == "Picture" { QUALITY.len() } else { SHARP.len() } as u32 - 1;
         let mut sc = scene("options");
         let (mut ui, mut out, mut s) = (Ui::new(&atlas), UiFrame::default(), sc.settings.clone());
         // The way to this page is written for keys; for fingers the title stands two and two.
         stage::play(&mut ui, &mut sc, 640., 360., &mut out, |_, _| {});
         sc.device = device;
         let mut press = |ui: &mut Ui, s: &mut Settings, press: Press| { ui.log = Log::default(); ui.frame(&Ctx { press, dt: 0.1, ..ctx(&sc, 640., 360.) }, s, &mut out) };
-        for _ in 0..40 { if s.quality == 0 { press(&mut ui, &mut s, down()); let was = s.clone(); press(&mut ui, &mut s, right()); if s.quality == 0 { s = was; } } }
-        assert_eq!(s.quality, 1, "{device:?}");
+        for _ in 0..40 { if *of(&mut s) == 0 { press(&mut ui, &mut s, down()); let was = s.clone(); press(&mut ui, &mut s, right()); if *of(&mut s) == 0 { s = was; } } }
+        assert_eq!(*of(&mut s), 1, "{device:?}");
         if device == Device::Touch {
             for _ in 0..20 { press(&mut ui, &mut s, Press::default()); }
-            let at = ui.log.lines.iter().find(|l| l.2 == "Picture").expect("the row is in view").0;
+            let at = ui.log.lines.iter().find(|l| l.2 == row).expect("the row is in view").0;
             let p = Press { pointer: Some((at.x + 20., at.y + at.h / 2.)), ..Press::default() };
-            for want in [2, 3, 0, 1] {
+            for want in (2..=last).chain([0, 1]) {
                 press(&mut ui, &mut s, Press { down_now: true, held: true, ..p });
                 press(&mut ui, &mut s, Press { up_now: true, ..p });
                 press(&mut ui, &mut s, Press::default());
-                assert_eq!(s.quality, want);
+                assert_eq!(*of(&mut s), want);
             }
         } else {
-            for want in [2, 3, 3] { press(&mut ui, &mut s, right()); assert_eq!(s.quality, want, "{device:?}"); }
-            for want in [2, 1, 0, 0] { press(&mut ui, &mut s, Press { left: true, ..Press::default() }); assert_eq!(s.quality, want, "{device:?}"); }
+            for want in (2..=last).chain([last]) { press(&mut ui, &mut s, right()); assert_eq!(*of(&mut s), want, "{device:?}"); }
+            for want in (0..last).rev().chain([0]) { press(&mut ui, &mut s, Press { left: true, ..Press::default() }); assert_eq!(*of(&mut s), want, "{device:?}"); }
         }
     }
 }
