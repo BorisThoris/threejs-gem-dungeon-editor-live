@@ -183,11 +183,6 @@ impl Game {
         self.time += dt;
         self.events.clear();
         self.asks.clear();
-        match self.begins.take() {
-            Some((a, 0)) => { self.ui.taken = false; self.act(a); }
-            Some((a, left)) => self.begins = Some((a, left - 1)),
-            None => {}
-        }
         self.use_tools();
         let since = (self.tools.shown && self.tools.timed && self.may_look()).then(web_time::Instant::now);
         self.step(dt.min(0.1), hands);
@@ -198,8 +193,16 @@ impl Game {
             can_resume: !self.saved.is_empty(), version: env!("CARGO_PKG_VERSION"), key_name: hands.key_name, to_screen: hands.to_ui, can_exit: cfg!(not(target_arch = "wasm32")), panel: panel.as_ref(), tools: self.may_look(),
         };
         let was = self.paused;
+        let begins = self.begins.take();
         for a in self.ui.frame(&ctx, &mut self.settings, &mut self.out) {
             if self.signs > 0 && self.world.is_none() && matches!(a, Action::Start { .. } | Action::Resume) { (self.begins, self.ui.taken) = (Some((a, self.signs)), true); } else { self.act(a); }
+        }
+        // Only now, as without the sign: the menu's last picture has the floor behind it, and that is what tells the ether that they
+        // belong together. A floor that came with a picture of its own would be poured into for over a second.
+        match begins {
+            Some((a, 0)) => { self.ui.taken = false; self.act(a); }
+            Some((a, left)) => self.begins = Some((a, left - 1)),
+            None => {}
         }
         self.due |= self.paused && !was;
         self.save_due();
@@ -869,6 +872,28 @@ mod tests {
         let mut frame = |accept| { let mut h = hands(Input::default(), (0., 0.)); h.press.accept = accept; g.frame(1. / 30., &h); (g.ui.taken, g.world.is_some()) };
         assert_eq!([false, true, false].map(&mut frame), [(false, false); 3]);
         assert_eq!([true, false, true, false, false].map(&mut frame), [(true, false), (true, false), (true, false), (false, true), (false, true)]);
+    }
+
+    /// With the sign or without it, the yard is come into the same way: what the ether is told of the picture before, of the one in which
+    /// the floor is there, and of the one after it.
+    #[test]
+    fn the_sign_does_not_change_the_way_in() {
+        let way = |signs| {
+            let mut g = Game::new(&gem_art::Atlas::load(), Store::Nowhere);
+            (g.hub, g.signs) = (true, signs);
+            let mut seen = vec![];
+            for k in 0..12 {
+                let mut h = hands(Input::default(), (0., 0.));
+                h.press.accept = k == 1 || k == 3;
+                g.frame(1. / 30., &h);
+                seen.push((g.out.screen, g.world.is_some()));
+            }
+            seen.dedup();
+            seen
+        };
+        use gem_ui::Screen::{Choose, Play};
+        assert_eq!(way(0)[way(0).len() - 3..], [(Choose, false), (Choose, true), (Play, true)]);
+        assert_eq!(way(2), way(0));
     }
 
     /// The lab with nobody in it, so nothing but the test holds the clock.
