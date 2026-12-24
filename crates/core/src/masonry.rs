@@ -310,6 +310,10 @@ fn fresh(f: &Floor, yard: &mut Yard, x: i32, y: i32) -> Wall {
     Wall { x, y, lo, hi, of, blocks, into: into.iter().map(|s| Into { x: s.x as i16, y: s.y as i16, key: s.key, from: s.from.map(|v| v as i16), to: s.to.map(|v| v as i16) }).collect(), bare: false, roofed: None, laden: 0, busy: true, asks: 0. }
 }
 
+fn tough(b: &gem_matter::breaks::Bears) -> f32 { (b.pressed * b.pulled).sqrt() * TOUGH }
+/// What a block of that takes before it comes out, held on every side.
+pub(crate) fn stands(of: Stuff) -> f32 { tough(of.bears()).min(of.row().edge * CUTS).max(0.1) }
+
 impl World {
     /// The blocks of a tile of wall, laid if this is the first that anything has bitten out of it; and those of its neighbours that
     /// reach into it.
@@ -431,7 +435,7 @@ impl World {
         w.busy = true;
         let b = &mut w.blocks[k];
         let row = b.of.bears();
-        let stands = ((row.pressed * row.pulled).sqrt() * TOUGH).min(edge) * (ALONE + (1. - ALONE) * joined / all) * b.takes();
+        let stands = tough(row).min(edge) * (ALONE + (1. - ALONE) * joined / all) * b.takes();
         let (had, was) = (b.sound * stands, b.worn());
         b.sound = (b.sound - force / stands).max(0.);
         if b.sound <= 0. { b.shove = to; }

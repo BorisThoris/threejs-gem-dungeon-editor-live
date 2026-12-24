@@ -7,8 +7,8 @@ use crate::ether::Grain;
 use crate::map::*;
 use crate::snow::{Flakes, after, whim, whole};
 use crate::state::*;
-use crate::sum::{UNIT, units};
-use crate::tuning::{frame::BAY_WEIGHS, snow::*, wet::CELLS};
+use crate::sum::units;
+use crate::tuning::{snow::*, wet::CELLS};
 use gem_matter::{GRAIN, Stuff};
 
 const N: usize = (CELLS * CELLS) as usize;
