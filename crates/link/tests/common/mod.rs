@@ -98,7 +98,7 @@ impl<W: Party> Rig<W> {
 pub fn fidgets(n: u16, turn: u32, _: Option<&Toy>) -> Input {
     let mut r = gem_core::rng::Rng::new(turn / 7 * 31 + n as u32 * 7919);
     let mut quick = gem_core::rng::Rng::new(turn * 131 + n as u32);
-    Input { mx: r.between(-1., 1.), my: r.between(-1., 1.), pitch: quick.between(-1., 1.), aim: Some(quick.between(0., 6.28)), sprint: r.chance(0.3), attack: quick.chance(0.05), use_: quick.chance(0.02), slot: if quick.chance(0.01) { 3 } else { 0 }, ..Input::default() }
+    Input { mx: r.between(-1., 1.), my: r.between(-1., 1.), pitch: quick.between(-1., 1.), aim: Some(quick.between(0., std::f32::consts::TAU)), sprint: r.chance(0.3), attack: quick.chance(0.05), use_: quick.chance(0.02), slot: if quick.chance(0.01) { 3 } else { 0 }, ..Input::default() }
 }
 
 /// What both know must be the same: the sums of the last mark, and every step's own sum. Runs the slower one's steps out of the

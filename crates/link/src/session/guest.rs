@@ -113,7 +113,7 @@ impl<W: Party> Session<W> {
         }
         if self.lost && self.load.is_none() { return; }
         for r in t.runs {
-            let to = if r.seat != self.me { u32::MAX } else if self.since == 0 { u32::MAX } else { self.since - 1 };
+            let to = if r.seat != self.me || self.since == 0 { u32::MAX } else { self.since - 1 };
             self.streams[r.seat].join(r.from, r.items, to);
         }
     }

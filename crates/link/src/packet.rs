@@ -64,11 +64,13 @@ pub struct Run { pub seat: usize, pub from: u32, pub items: Vec<Item> }
 pub struct Piece { pub id: u32, /// The step after which it was taken.
     pub step: u32, pub len: u32, pub sum: u64, pub n: u16, pub bytes: Vec<u8> }
 
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, PartialEq, Debug)]
 pub enum Said { Turn(Turn), /// Who is there, and up to which step a new host had each seat when it took over.
     Roll([Option<Sits>; SEATS], [u32; SEATS]), Piece(Piece), /// The speaker goes; or, with a reason, whoever is spoken to.
     Bye(Option<Why>) }
 
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, PartialEq, Debug)]
 pub enum Packet {
     Knock { rules: u64, key: u64, cookie: u64, delver: Delver, name: String },
@@ -150,7 +152,7 @@ impl Packet {
                     Said::Roll(all, forks) => {
                         let mut o = party(f, 5);
                         for s in all { match s { None => o.n8(0), Some(s) => {
-                            o.n8(1 + s.state as u8 | (s.body as u8) << 4 | (s.ready as u8) << 5);
+                            o.n8((1 + s.state as u8) | ((s.body as u8) << 4) | ((s.ready as u8) << 5));
                             o.n128(s.peer.at); o.n16(s.peer.door); o.n64(s.key); o.n8(s.delver as u8); o.text(&s.name);
                         } } }
                         for n in forks { o.count(*n); }

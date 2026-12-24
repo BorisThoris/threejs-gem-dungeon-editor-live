@@ -15,7 +15,7 @@ use gem_link::{Peer, SEATS, Told};
 fn choice(r: &mut Rng) -> Between {
     let n = |r: &mut Rng| [0, 3, 17, usize::MAX][r.int(0, 3) as usize];
     match r.int(0, 9) {
-        0 => Between::UseItem(n(r)), 1 => Between::Swap(n(r), n(r)), 2 => Between::Equip(*r.pick(&Weapon::ALL)), 3 => Between::Guess((0..r.int(0, 5)).map(|_| (*r.pick(&Thing::ALL), *r.pick(&Thing::ALL))).collect()),
+        0 => Between::UseItem(n(r)), 1 => Between::Swap(n(r), n(r)), 2 => Between::Equip(*r.pick(Weapon::ALL)), 3 => Between::Guess((0..r.int(0, 5)).map(|_| (*r.pick(Thing::ALL), *r.pick(Thing::ALL))).collect()),
         4 => Between::FaceCrown, 5 => Between::ClimbOut, 6 => Between::ContinueCycle, 7 => Between::Mend, 8 => Between::from_text("bind Iron").expect("iron"), _ => Between::Snuff,
     }
 }
