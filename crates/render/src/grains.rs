@@ -427,7 +427,8 @@ impl Grains {
         let ahead = (alpha - 1.) * DT;
         let n = V(-fwd[0], -fwd[1], 0.55 - fwd[2]).norm();
         for (i, g) in grains.iter().enumerate() {
-            let rank = rank(i);
+            // What lies for good goes by its place, and is the same one of them before and after somebody touches it.
+            let rank = rank(if g.stays() && g.mind == Mind::Lie { (g.x.to_bits() ^ g.y.to_bits().rotate_left(16)) as usize } else { i });
             let (dx, dy) = (g.x - eye[0], g.y - eye[1]);
             // Half of them are behind the eye: those cost nothing but the asking.
             if dx * fwd[0] + dy * fwd[1] < -1. { continue; }

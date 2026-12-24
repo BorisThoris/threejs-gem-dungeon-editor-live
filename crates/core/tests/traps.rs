@@ -487,13 +487,13 @@ fn every_trap_on_a_real_floor_can_be_dealt_with_in_two_ways() {
         let stone = { let mut w = whole.clone(); for t in &traps { heap(&mut w, Stuff::Stone, t.1, t.2, 60); } pin(&mut w, 2., Ev::Kill); stood(&mut w) };
         // A bomb fells pillars too: nobody is set down until those have landed.
         let bomb = { let mut w = whole.clone(); for t in &traps { w.lab_bomb(t.1 + 0.2, t.2); } pin(&mut w, 4.5, Ev::Boom); settle(&mut w); let up = stood(&mut w); traps.iter().zip(up).map(|(t, up)| up && w.floor.things[t.0].state == DEAD).collect::<Vec<_>>() };
-        let mut w = whole.clone();
         for t in traps.iter().step_by(3) {
+            // With a sword that is whole: one that has to do for all of them snaps on the way.
+            let mut w = whole.clone();
             // From wherever there is to stand.
             let k = [(-1.2, 0.), (1.2, 0.), (0., -1.2), (0., 1.2)].into_iter().map(|o: (f32, f32)| (t.1 + o.0, t.2 + o.1)).find(|p| { let k = w.floor.idx(p.0, p.1); w.floor.tiles[k] == Tile::Floor && w.floor.flags[k] & (SOLID | OPAQUE) == 0 });
             let Some(p) = k else { continue };
             w.player.face = (t.2 - p.1).atan2(t.1 - p.0);
-            w.equip(Weapon::Axe);
             count[3] += (0..12).any(|_| { put(&mut w, p.0, p.1); blow(&mut w, DOWN); w.floor.things[t.0].state == DEAD }) as usize;
         }
         for (k, t) in traps.iter().enumerate() {

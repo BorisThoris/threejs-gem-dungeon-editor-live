@@ -112,6 +112,7 @@ impl Scene {
             self.prints(s, w);
             m.free(&w.grains, s.alpha, s.cam.eye, s.cam.fwd, |x, y| s.level.ground_at(x, y));
         }
+        m.free(&s.level.heaps.bits, s.alpha, s.cam.eye, s.cam.fwd, |x, y| s.level.ground_at(x, y));
         self.furniture(s, atlas, m);
         self.standing(s, m);
         self.doors(s, atlas, m);
@@ -131,7 +132,7 @@ impl Scene {
             // Hidden entirely while it is waiting somewhere else.
             if m.gone || m.mode == Mode::Away && matches!(m.kind, MobKind::Harrier | MobKind::Cutpurse) { continue; }
             let (x, y) = (m.px + (m.x - m.px) * s.alpha, m.py + (m.y - m.py) * s.alpha);
-            let g = if w.floor.tall { m.pz + (m.z - m.pz) * s.alpha + s.level.drifted(x, y) } else { s.level.ground_at(x, y) };
+            let g = if w.floor.tall { m.pz + (m.z - m.pz) * s.alpha + s.level.drifted(&w.floor, x, y) } else { s.level.ground_at(x, y) };
             let far = (x - s.cam.eye[0]).hypot(y - s.cam.eye[1]);
             if m.kind == MobKind::Sentry && far < 26. {
                 let hot = m.mode != Mode::Idle;

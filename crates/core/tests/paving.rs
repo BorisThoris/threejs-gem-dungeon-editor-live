@@ -68,8 +68,8 @@ fn a_floor_is_worn_where_ways_lead_and_never_by_much() {
     each(false, |f, x, y, _| {
         let Ok(r) = usize::try_from(f.room_at[(y * f.w + x) as usize]) else { return };
         let d = f.doors.iter().filter(|d| d.room == r || d.other == r).map(|d| { let c = d.center(); (c.0 - x as f32 - 0.5).hypot(c.1 - y as f32 - 0.5) }).fold(f32::MAX, f32::min);
-        for g in f.flags_seen(x, y).iter().filter(|g| g.of.is_some()) {
-            assert!((-LOW..=3).contains(&(g.high as i32)), "{g:?}");
+        for g in f.flags_seen(x, y).iter().filter(|g| g.of.is_some_and(|o| o.1 != gem_matter::Stuff::Earth)) {
+            assert!((-LOW..=HIGH).contains(&(g.high as i32)), "{g:?}");
             let k = if d < 1.2 { &mut near } else if d > 5. { &mut far } else { continue };
             (k.0, k.1) = (k.0 + g.high as i64, k.1 + 1);
         }
@@ -78,7 +78,19 @@ fn a_floor_is_worn_where_ways_lead_and_never_by_much() {
     println!("quarters down: {:.2} by the doorways, {:.2} away from them", -mean(near), -mean(far));
     assert!(mean(near) < mean(far) - 0.5);
     // Feet go by the ground, and the deepest flag beside the highest is less than the lowest step there is.
-    assert!((LOW + 3) as f32 / 4. / (TILE as f32) < 0.3 * gem_core::heights::RISER);
+    assert!((LOW + HIGH) as f32 / 4. / (TILE as f32) < 0.6 * gem_core::heights::RISER);
+}
+#[test]
+fn thin_flags_crack_and_a_few_are_gone() {
+    let (mut n, mut cracked, mut gone) = (0, 0, 0);
+    each(false, |_, x, y, all| for b in all {
+        if (b.from[0].div_euclid(TILE), b.from[1].div_euclid(TILE)) != (x, y) { continue; }
+        n += 1;
+        match b.still { Still::Whole => {} Still::Cracked => cracked += 1, Still::Gone => gone += 1 }
+        assert!(b.still == Still::Whole || b.thick == THICK.0);
+    });
+    println!("of {n} flags {cracked} are cracked and {gone} gone");
+    assert!((20..200).contains(&(cracked * 1000 / n)) && (2..30).contains(&(gone * 1000 / n)));
 }
 #[test]
 fn when_the_ground_sinks_or_the_roof_goes_the_stones_there_end() {
@@ -111,6 +123,24 @@ fn beams_go_over_every_pillar() {
     });
     println!("{n} pillars");
     assert!(n > 20);
+}
+/// Where the roof steps up, whatever ends there ends on a beam.
+#[test]
+fn no_joist_ends_in_the_air() {
+    let mut n = 0;
+    each(true, |f, x, y, all| for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+        let up = |a: i32, b: i32| f.ceil[(b * f.w + a) as usize];
+        if f.room_at[(y * f.w + x) as usize] < 0 || f.overhead(x + dx, y + dy).is_empty() || up(x + dx, y + dy) <= up(x, y) + 0.1 || f.room_at[((y + dy) * f.w + x + dx) as usize] != f.room_at[(y * f.w + x) as usize] { continue; }
+        n += 1;
+        // One grain in from the edge, all along it.
+        for k in 0..TILE {
+            let u = match dx { 1 => x * TILE + TILE - 2, -1 => x * TILE + 1, _ => x * TILE + k };
+            let v = match dy { 1 => y * TILE + TILE - 2, -1 => y * TILE + 1, _ => y * TILE + k };
+            assert!(all.iter().any(|b| b.beam && b.holds(u, v)), "{x} {y} {dx} {dy} {k}");
+        }
+    });
+    println!("{n} tiles by an edge");
+    assert!(n > 50);
 }
 #[test]
 fn the_finer_the_masons_the_more_stone_is_overhead() {

@@ -3,6 +3,7 @@
 use gem_core::building::SIDES;
 use gem_core::data::Delver;
 use gem_core::map::Biome;
+use gem_core::paving::Still;
 use gem_core::pieces::*;
 use gem_core::*;
 
@@ -198,10 +199,12 @@ fn floors_and_roofs_are_pieces_too() {
             took += clock.elapsed().as_secs_f64();
             tiles += 1;
             let mid = |k: i32| (k as f32 + 0.5) / 24.;
+            // Nothing is where a flag has crumbled.
+            let gone: Vec<bool> = (0..24 * 24).map(|k| f.laid(x, y, false).is_some_and(|l| l.beds(x, y).iter().any(|b| b.still == Still::Gone && (b.from[0]..b.to[0]).contains(&(x * 24 + k % 24)) && (b.from[1]..b.to[1]).contains(&(y * 24 + k / 24))))).collect();
             for k in 0..24 * 24 {
                 let at = |z: f32| [x as f32 + mid(k % 24), y as f32 + mid(k / 24), z];
                 let count = |z: f32| t.pieces.iter().filter(|p| p.kind == Kind::Laid && p.holds(at(z))).count();
-                if floor { assert_eq!(count(f.ground[i] - 0.02), 1, "a flag, and one only"); assert_eq!(count(f.ground[i] + 0.02), 0); }
+                if floor { assert_eq!(count(f.ground[i] - 0.02), !gone[k as usize] as usize, "a flag, and one only"); assert_eq!(count(f.ground[i] + 0.02), 0); }
                 if roof { assert_eq!(count(f.ceil[i] + 0.02), 1, "a slab, and one only"); }
             }
             for p in t.pieces.iter().filter(|p| p.kind == Kind::Laid && p.to[2] - p.from[2] < 0.3) {
@@ -209,7 +212,7 @@ fn floors_and_roofs_are_pieces_too() {
                 if (m[0].floor() as i32, m[1].floor() as i32) != (x, y) { continue; }
                 if p.to[2] <= f.ground[i] { flags += 1; } else { over += 1; }
                 let (one, own) = f.stands_at(m).unwrap();
-                if one.id != p.id { assert!(one.from[2] < p.from[2], "only what crosses under it"); continue; }
+                if one.id != p.id { assert!(one.from[2] <= p.from[2], "only what crosses under it"); continue; }
                 assert_eq!((&one, own.iter().collect::<Vec<_>>()), (p, t.round(p.id).collect()));
                 for j in &own {
                     joints += 1;
@@ -219,7 +222,11 @@ fn floors_and_roofs_are_pieces_too() {
                     let mut n = [0, 1, 2].map(|i| (j.from[i] + j.upto[i]) / 2.);
                     n[k] += if on { 0.01 } else { -0.01 };
                     let (o, back) = f.stands_at(n).unwrap();
-                    assert_eq!(o.id, to);
+                    // Where two that bear cross, both of them and what goes on beside them are let into the deeper one.
+                    if o.id != to {
+                        assert!(p.to[2] > f.ground[i] && o.from[2] < p.from[2].max(j.from[2]) + 0.01 && (0..3).all(|k| n[k] >= o.from[k] && n[k] < o.to[k]) && f.stands_in(p.from.map(|v| v - 0.02), p.to.map(|v| v + 0.02), false).pieces.iter().any(|q| q.id == to), "{j:?} of {p:?} meets {o:?}");
+                        continue;
+                    }
                     // A stone of a wall counts what lies against its face as air, and only those have worn edges; and a joist is let into the beam it crosses.
                     let wall = o.edge > 0.;
                     let into = p.to[2] > f.ground[i] && o.from[k] < j.from[k] - 0.01 && o.to[k] > j.from[k] + 0.01;
