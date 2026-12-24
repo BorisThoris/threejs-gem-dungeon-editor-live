@@ -17,6 +17,7 @@ use gem_core::props::{askew, stance, stand};
 use gem_core::doors::{figure, hang};
 use gem_core::{Ev, Event, Item, Light, LightKind, Mob, Mode, Relic, Weapon, World, tuning::{*, growth::CAP_SWELLS, building::ROOF_WARNS}};
 use gem_core::ether::Body;
+use gem_core::shards::rubble::Patch;
 use gem_core::shine::{Rest, Shine, share, strength};
 use gem_core::tuning::wet::BARREL_HOLDS;
 use gem_matter::{Act, Figure, Part, span};
@@ -200,10 +201,24 @@ impl Scene {
         }
         for l in &w.lost {
             let (id, g) = (LOST | l.id, s.level.ground_at(l.at.0, l.at.1));
+            if let Some(p) = w.lost_patch(l, s.alpha) { self.under_piece(s, &p, g); }
+            let (close, seen) = ((l.at.0 - s.cam.eye[0]).hypot(l.at.1 - s.cam.eye[1]) < FAR, s.cam.sees([l.at.0, l.at.1, l.at.2], if gem_matter::green::coarse(l.figure) > 1. { 2.6 } else { 1.2 }));
+            if !close && !seen { continue; }
+            w.lost_parts(l, s.alpha, &mut self.parts);
             // A sword in the air throws a shadow and one that lies does not; a pillar throws one either way. `cast` goes by how high it stands.
-            if (l.at.0 - s.cam.eye[0]).hypot(l.at.1 - s.cam.eye[1]) < FAR { self.near.note(id, l.figure, &l.body, &l.parts, g, true); }
-            if s.cam.sees([l.at.0, l.at.1, l.at.2], if gem_matter::green::coarse(l.figure) > 1. { 2.6 } else { 1.2 }) { out.body(id, l.figure, &l.body, g, 0., 0., |parts, _| parts.clone_from(&l.parts)); }
+            if close { self.near.note(id, l.figure, &l.body, &self.parts, g, true); }
+            if seen { out.body(id, l.figure, &l.body, g, 0., 0., |parts, _| parts.clone_from(&self.parts)); }
         }
+    }
+
+    /// The dark under a piece, the fainter and wider the higher it is. The shadows from the lights are in `cast`.
+    fn under_piece(&mut self, s: &Shot, p: &Patch, g: f32) {
+        let far = (p.x - s.cam.eye[0]).hypot(p.y - s.cam.eye[1]);
+        // It shows round the edge of what lies on it, about a hand wide whatever the size.
+        let (near, rim) = (1. - p.low.max(0.) / 1.8, 0.2 + p.low.max(0.) * 0.25);
+        if near <= 0. || far > s.cam.reach() { return; }
+        let (long, wide) = (p.long + rim, p.wide + rim);
+        if far < 3. || s.cam.sees([p.x, p.y, g], long) { self.marks.push(ground(12, p.x, p.y, g + 0.02, long.max(wide), [p.face, long, wide, 0.], [0, 0, 0], 0., 0.8 * near)); }
     }
 
     fn creature(&mut self, m: &Mob, x: f32, y: f32, g: f32, s: &Shot, fx: &mut Fx, far: f32, out: &mut Grains) {
@@ -426,8 +441,9 @@ impl Scene {
                 Bars if s.world.is_none_or(|w| w.prop(t.id).is_none()) => out.put(still(gem_core::cages::made(t), [x, y, g + gem_core::cages::lift(t)], t.face)),
                 Banner => out.put(Pose { t: s.time * 0.35 + x, ..still(Figure::Banner, [x, y, g], t.face) }),
                 Shopkeeper => out.put(Pose { t: s.time * 0.6, ..still(Figure::Shopkeeper, [x, y, g], t.face) }),
-                Torch => { let o = t.out(); out.flame([x + o.0 * 0.2, y + o.1 * 0.2, g + 1.5], 0.1, 0.42, if far > 7. { 36 } else { 90 }, s.flames(), x * 3.7 + y, s.cam.fwd, drawn(s, x, y)); }
-                Brazier if t.on => out.flame([x, y, g + 0.76], 0.24, 0.72, if far > 7. { 80 } else { 240 }, s.flames(), x * 3.7 + y, s.cam.fwd, drawn(s, x, y)),
+                Torch => { let o = t.out(); out.flame([x + o.0 * 0.2, y + o.1 * 0.2, g + 1.5], 0.1, 0.42, if far > 7. { 36 } else { 90 }, s.flames(), x * 3.7 + y, s.cam.fwd, drawn(s, x, y), sways(s, x, y)); }
+                // One nobody has seen to burns low.
+                Brazier if t.on => out.flame([x, y, g + 0.76], 0.24, if gem_core::map::is_kept_fire(t) { 0.8 } else { 0.45 }, if far > 7. { 80 } else { 240 }, s.flames(), x * 3.7 + y, s.cam.fwd, drawn(s, x, y), sways(s, x, y)),
                 Vein if veins => { let o = t.out(); self.glint(s, x + o.0 * 0.2, y + o.1 * 0.2, g + 1.25, t.id, 0.55, 6., [130, 235, 255], 1.); }
                 // One that has been struck has a body, and is drawn with those.
                 Spikes if t.state >= 2 && s.world.is_none_or(|w| w.prop(t.id).is_none()) => out.put(Pose { act: Act::Open, t: (t.t / 0.09).min(1.), ..still(Figure::Spikes, [x, y, g], 0.) }),
@@ -577,7 +593,7 @@ impl Scene {
             let lamp = l.kind == LightKind::Lamp;
             let mut b = burn(l.kind);
             b.color = b.color.map(|c| c * strength(l));
-            if s.even { b.waver = 0.; }
+            if s.even { b.waver = 0.; } else if !lamp { b.waver *= sways(s, l.x, l.y); }
             let seed = if lamp { 0. } else { l.x.floor() * 3.7 + l.y.floor() * 1.3 };
             let w = (s.time * 9.1 + seed).sin() * 0.5 + (s.time * 15.7 + seed * 2.).sin() * 0.3 + (s.time * 4.3 + seed * 3.).sin() * 0.4;
             let gain = 1. + w * b.waver;
@@ -703,7 +719,9 @@ impl Scene {
 
 
 /// Where the ground is for a thing: in front of it, if it hangs.
-fn foot(t: &Thing, level: &Level) -> f32 { if is_hung(t.kind) { let o = t.out(); level.ground_at(t.x + o.0 * 0.5, t.y + o.1 * 0.5) } else { level.ground_at(t.x, t.y) } }
+fn foot(t: &Thing, level: &Level) -> f32 {
+    if t.kind == ThingKind::Boards && let Some(d) = level.decks.iter().find(|d| d.0 as i32 == t.y as i32 * level.w + t.x as i32) { return d.1 - gem_core::decks::PLANKS; }
+    if is_hung(t.kind) { let o = t.out(); level.ground_at(t.x + o.0 * 0.5, t.y + o.1 * 0.5) } else { level.ground_at(t.x, t.y) } }
 
 
 /// What something that was put away looks like.
@@ -725,6 +743,9 @@ fn hangs(f: &Floor, x: f32, y: f32, yaw: f32) -> (f32, f32) {
 }
 /// Which way a flame is drawn: see `World::draught`.
 fn drawn(s: &Shot, x: f32, y: f32) -> (f32, f32) { s.world.map_or((0., 0.), |w| w.draught(x, y)) }
+
+/// And how much of its own accord: see `World::sways`.
+fn sways(s: &Shot, x: f32, y: f32) -> f32 { s.world.map_or(1., |w| w.sways(x, y)) }
 
 fn item(s: &Shot, n: usize) -> Figure {
     let tint = s.world.and_then(|w| w.lore.tint.get(n)).copied().unwrap_or(0) as usize;

@@ -420,10 +420,11 @@ impl Grains {
     }
 
     /// Fire that burns where it was lit and never spreads: torches and braziers. `w` across, `h` tall.
-    pub fn flame(&mut self, at: V3, w: f32, h: f32, count: usize, time: f32, seed: f32, fwd: V3, lean: (f32, f32)) {
+    pub fn flame(&mut self, at: V3, w: f32, h: f32, count: usize, time: f32, seed: f32, fwd: V3, lean: (f32, f32), sways: f32) {
         const HEAT: [[u8; 3]; 5] = [[0x7f, 0x24, 0x31], [0xc9, 0x36, 0x1f], [0xf0, 0x70, 0x1f], [0xff, 0xae, 0x3b], [0xff, 0xe3, 0x8a]];
         let n = V(-fwd[0], -fwd[1], 0.3).norm();
         let sway = (time * 2.3 + seed).sin() * 0.3 + (time * 5.1 + seed * 2.).sin() * 0.2;
+        let sway = sway * sways;
         for i in 0..count {
             let (a, b, c) = (whim(i), whim(i * 7 + 3), whim(i * 13 + 5));
             let age = (time * (1.1 + 0.8 * b) + c + seed).fract();

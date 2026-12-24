@@ -70,7 +70,8 @@ pub struct Renderer {
     pub lens: Lens, /// Which of `STEPS` the scene is drawn at, and who chooses while the player does not.
     step: usize, pace: Pace, /// Seconds the program itself worked on the last frame, where the shell can tell.
     pub work: f32, /// And how long it is since the one before it, uncut; 0 where that is what `frame` is told.
-    pub gap: f32,
+    pub gap: f32, /// Whether figures or programs are still being made, for which no frame is blamed.
+    pub loading: bool,
     grass: grass::Grass, /// Whether this frame has a sky: then the picture is put together by the longer of the two.
     under_sky: bool, /// 0 to 1: how much of the day falls on what the player holds.
     outside: f32, /// Eyes used to the dark, in the first moment under the sky: 1 and then less.
@@ -134,7 +135,7 @@ impl Renderer {
             gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, hand: 0., atlas, level: Level::default(), marks: Default::default(), broke: Default::default(), haze: Default::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), pools: Pools::default(),
             ether, hands: Hands::default(), cam: Camera::default(), grade: look::grade(Biome::Stone), time: 0., title: None, on_title: false,
             bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., lens: Default::default(), grass: Default::default(),
-            step: 0, pace: Pace::new(STEPS.len() - 1), work: 0., gap: 0., wood: 0, under_sky: false, outside: 0., dazzled: 0.,
+            step: 0, pace: Pace::new(STEPS.len() - 1), work: 0., gap: 0., wood: 0, loading: false, under_sky: false, outside: 0., dazzled: 0.,
         };
         r.offscreen();
         // In a browser what the title does not show is made while it is shown.
@@ -148,6 +149,15 @@ impl Renderer {
         let more = self.ether.prepare();
         if !more { std::cell::LazyCell::force(&self.gpu.pipes.hand); }
         more
+    }
+
+    /// The step that suits this device and how long to be content with it, once that is settled and while it is what is drawn.
+    pub fn found(&self) -> Option<(usize, f32)> { self.pace.found().filter(|f| f.0 == self.step) }
+    /// Begins with what was found the last time. Before the first frame.
+    pub fn recall(&mut self, found: (usize, f32)) {
+        self.pace.recall(found);
+        self.step = self.pace.step();
+        self.targets = self.gpu.targets(self.targets.size, STEPS[self.step].div, None);
     }
 
     fn offscreen(&mut self) {
@@ -197,6 +207,7 @@ impl Renderer {
         // While one picture turns into another nothing is as usual, and what is being poured must stay the size it is.
         let pouring = self.ether.pouring();
         if pouring || chosen > 0 { self.pace.rest(); }
+        self.pace.loading(self.loading);
         let step = self.pace.frame(gap, self.work);
         let step = (chosen as usize).checked_sub(1).unwrap_or(step).min(STEPS.len() - 1);
         // GEM_QUALITY=1 and up draws as if the player had chosen it, for pictures and for timing.
@@ -285,6 +296,7 @@ impl Renderer {
         self.pools.frame(&self.gpu, world, self.lens, dt);
         self.scene.note(events);
         self.scene.build(&Shot { floor, world, level: &self.level, cam: &self.cam, pools: &self.pools, time, dt, alpha, even: !settings.flashes, still: settings.calm }, &self.gpu, &self.atlas, &mut self.fx, &mut self.grains);
+        if let Some(w) = world { pools::wakes(w, &mut self.scene.marks); }
         if let Some(w) = world { self.hands.hold(w, events, &self.cam, &mut self.grains, (sw as f32, sh as f32), time, dt, settings.bob); } else { self.hands.grips.clear(); }
         self.grains.end(&self.gpu, &self.cam);
         self.fx.draw(&mut self.scene.marks, &self.cam);

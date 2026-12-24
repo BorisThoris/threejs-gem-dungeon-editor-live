@@ -348,6 +348,8 @@ pub mod shards {
     pub const HELD: f32 = 0.3;
     /// Less than this share of the whole asks nothing of what is under it.
     pub const TRIFLE: f32 = 0.08;
+    /// What is left of a cut is cracked and splintered: less of it than this share of what was there bears no more than so little of the whole.
+    pub const FRAYED: (f32, f32) = (0.16, 0.01);
     /// How much further than it was made to it may lean.
     pub const LEANS_ON: f32 = 1.3;
     /// Which way a thing goes over that was cut through: how much the blow says, the slope, and the notch, against how far out it leaned.
@@ -712,6 +714,9 @@ pub mod frame {
     pub const SETTLES: usize = 400;
     /// Seconds a bay has to have been over before it is going.
     pub const FINDS: f32 = 0.3;
+    /// Steps between looks at where the weight will end up, and how far over a bay has to be there before it warns.
+    pub const LOOKS: u32 = 6;
+    pub const SURELY: f32 = 0.01;
     /// What a bay weighs, in grains of stone.
     pub const BAY_WEIGHS: f32 = 4000.;
     /// What is over by so much takes a second longer than it has to; and nothing takes longer than that.
@@ -733,6 +738,12 @@ pub mod frame {
     pub const HOLDS_CRUMBS: usize = 14;
     /// How far up the hole goes.
     pub const HOLE: (f32, f32) = (0.7, 1.3);
+    /// How many times what a plain slab of it would bear is borne by what is laid over the open, for the joists under it; and how
+    /// much of what it bears pressed it bears bent where it is laid in a bow.
+    pub const JOISTS: f32 = 44.;
+    /// How much of its weight and speed a landing bends what it is on.
+    pub const LANDING: f32 = 0.6;
+    pub const BOWED: f32 = 0.25;
 }
 /// What gets out of hand.
 pub mod events {
@@ -1661,6 +1672,8 @@ pub mod falls {
     pub const REACH_UP: f32 = 1.2;
     /// How far under and over the player's feet a creature's may be for a blow to land.
     pub const STRIKES: (f32, f32) = (-1.4, 1.7);
+    /// Steps between one tile of a deck coming down and the next.
+    pub const DECKS_EVERY: u32 = 6;
 }
 
 /// How damp bodies are: see `soaking`.
@@ -1671,6 +1684,43 @@ pub mod soaking {
     pub const LONG: u32 = 450;
     /// The share of what froze when it was full that comes off there and then, for what splits the worst.
     pub const BURSTS: f32 = 0.12;
+}
+
+/// Where one is safe. See `crate::haven`.
+pub mod haven {
+    /// Seconds a room has to be as it should before it holds, and how long it goes on once it is not.
+    pub const TAKES: f32 = 5.;
+    pub const FAILS: f32 = 4.;
+    /// In steps.
+    pub const ASKED_EVERY: u32 = 15;
+    /// Full cells of what runs, of which a tile has sixteen: from so many the floor is not dry.
+    pub const PUDDLE: f32 = 10.;
+    /// Tiles from a door at which somebody who is after the player is at it.
+    pub const AT_THE_DOOR: f32 = 4.;
+    /// How far a sound made inside carries, against the same one anywhere else.
+    pub const HUSHES: f32 = 0.35;
+}
+
+/// The earth against the yard, and the yard's walls (`earth.rs`). Heights are over the yard's level, in tiles.
+pub mod earth {
+    /// How high the bank lies on the wall, and what the hill to the north has more.
+    pub const BANK: f32 = 0.9;
+    pub const HILL: f32 = 1.;
+    /// How steep it is where it is steepest, in tiles a tile, and the power by which it runs out at its foot.
+    pub const STEEP: f32 = 0.27;
+    pub const FLARE: f32 = 1.35;
+    /// How high the walk on the wall was, and how low it may be: nobody inside gets their hands over that.
+    pub const WALK: f32 = 2.5;
+    pub const LEAST: f32 = 1.5;
+    /// How high the bank in the east lies: one looks over it at the lake. And how far down the wall begins that holds it.
+    pub const TERRACE: f32 = 0.75;
+    pub const FOOTING: f32 = 1.55;
+    /// How deep a bank must lie for a road on it to be narrow, and broken by turf.
+    pub const NARROW: f32 = 0.25;
+    /// How much of that road is still bare, 0 to 1, by lumps of two tiles.
+    pub const TRODDEN: f32 = 0.35;
+    /// Stones that lie below the length that came down.
+    pub const FALLEN: i32 = 22;
 }
 
 /// Odd places, one to a run at most: `odd.rs`.
