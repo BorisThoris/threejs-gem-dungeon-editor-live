@@ -227,6 +227,12 @@ dry, and further with the wind. Trees are figures of Wood and Leaf in coarser gr
 own for falling: they are cut like furniture and go over by `shards` when what is left cannot carry them, and what stood crooked when it
 was whole stands until it is cut. All of it is under the open sky only.
 
+**Green and wind above.** Each tile of open ground has one tuft: its sort, how high it stands, and how worn, burnt and
+damp it is. Damp comes from hollows, water and shade, and makes grass higher and deeper in colour. The gust that bends
+the blades also lightens them and the ground under them, so its front is seen to cross a hillside. After a cold, still
+night rime lies on what is under the open sky. `World::sky_warms` names ground that is warm from below: neither snow
+nor rime lies there.
+
 **Texts.** A lesson is said once and kept in the records by its id, so never rename an id. Lessons live in `ui/src/lessons.rs`; a new one
 must be added to `Lesson::all()`, which is what the layout test reads. Urgent ones go first and lapse after 4 seconds; the rest wait up to
 25. Every `self.say("...")` in `core/src` is read by `ui/src/tests/words.rs` and must fit the smallest window. A thing has one name everywhere.
