@@ -171,7 +171,7 @@ impl World {
         if (self.player.x - x).hypot(self.player.y - y) < r && !self.floor.sheltered(self.player.x, self.player.y, self.player.z) {
             // A roof is stone, and there is more of it than of whatever hangs.
             let (weight, of) = if damage >= crate::tuning::building::ROOF_HURTS { (3., gem_matter::Stuff::Stone) } else { (2., gem_matter::Stuff::Iron) };
-            self.struck(says, x, y, crate::wounds::Strike::of(gem_matter::arms::Force { weight, ..gem_matter::arms::Force::BLUNT }, of, 1.7));
+            self.felled_on(says, x, y, crate::wounds::Strike::of(gem_matter::arms::Force { weight, ..gem_matter::arms::Force::BLUNT }, of, 1.7));
         }
         let mut mobs = std::mem::take(&mut self.mobs);
         // Nothing about it is sharp.

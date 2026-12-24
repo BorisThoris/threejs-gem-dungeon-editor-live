@@ -166,13 +166,17 @@ pub async fn blueprint(f: Figure) -> Blueprint {
     let wide = spots.iter().fold((0f32, 0f32), |a, p| (a.0.max(p.1.abs()), a.1.max(p.2)));
     breath().await;
     let near = neighbours(&spots, &plate, gap).await;
+    let turned: Vec<crate::R> = m.prims.iter().flat_map(|p| std::iter::repeat_n(p.r, parts_of(&p.shape))).collect();
+    let faces: Vec<V> = slots.iter().map(|s| turned[s.part as usize].go(s.normal)).collect();
+    let of: Vec<Option<u16>> = slots.iter().map(|s| (!s.core).then_some(s.part)).collect();
+    let thin = if near_eye { crate::thin::all(&of) } else { crate::thin::thin(&spots, &faces, &of, gap).await };
     // It is kept for good, so it keeps no room to grow in.
     slots.shrink_to_fit();
-    Blueprint { plan: Plan { slots, parts, size: (wide.0 * 2. * k, wide.1 * k), grain, flame, near }, rest }
+    Blueprint { plan: Plan { slots, parts, size: (wide.0 * 2. * k, wide.1 * k), grain, flame, near, thin }, rest }
 }
 
 /// The same all the way through: broken, it shows more of itself and not that it was a shell.
-pub fn solid(f: Figure) -> bool { matches!(f, Figure::Pillar | Figure::Statue | Figure::Post | Figure::Slab | Figure::Oak | Figure::Pine | Figure::Birch | Figure::Stump | Figure::Log) }
+pub fn solid(f: Figure) -> bool { matches!(f, Figure::Pillar | Figure::Statue | Figure::Post | Figure::Slab | Figure::Oak | Figure::Pine | Figure::Birch | Figure::Stump | Figure::Log | Figure::Block) }
 /// How much further apart the grains inside are than those on the face: near enough to be neighbours.
 const CORE: f32 = 1.68;
 /// Grains inside what is solid, in even rows shifted by half, coloured as stone is where nobody has touched it.
