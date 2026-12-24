@@ -54,7 +54,7 @@ pub struct Streams { /// Goes up when the water has found another way.
     /// By tile: one more than the place in `reaches` of what runs on its ground. Empty where nothing runs.
     on: Vec<u16>, beat: u32,
 }
-crate::pack::pack!(Streams { rev, reaches, falls, adrift, on, beat });
+crate::pack::pack!(Streams { reaches, falls, adrift, on, beat } anew { rev: 0 });
 impl Streams {
     /// What runs on the ground there.
     pub fn at(&self, f: &Floor, x: f32, y: f32) -> Option<&Reach> { if self.on.is_empty() { return None; } self.on[f.idx(x, y)].checked_sub(1).map(|i| &self.reaches[i as usize]) }
@@ -210,7 +210,6 @@ fn widen(f: &Floor, s: &Spring, dam: &[f32], out: &mut Vec<Reach>, been: &mut st
 /// How far out water lands that goes over an edge at a walk and falls this far.
 fn throw(drop: f32) -> f32 { (0.22 + 0.27 * drop.max(0.).sqrt()).min(0.85) }
 
-/// Everywhere the course goes over an edge.
 /// Where nothing taller than grass takes root: in running water and hard by it, and further round where it comes down.
 pub(crate) fn washed(f: &Floor) -> Vec<bool> {
     let dam = vec![0.; f.tiles.len()];
@@ -226,6 +225,7 @@ pub(crate) fn washed(f: &Floor) -> Vec<bool> {
     }
     out
 }
+/// Everywhere the course goes over an edge.
 fn falls(f: &Floor, reaches: &[Reach]) -> Vec<Fall> {
     let mut out = vec![];
     let by = beside(reaches);

@@ -253,7 +253,7 @@ mod tests {
         w.mobs[0].moving = true;
         wakes(&w, &mut to);
         assert!(to.is_empty(), "on dry stone");
-        for (x, y) in (8..11).flat_map(|x| (5..9).map(move |y| (x, y))) { let i = w.floor.idx(x as f32, y as f32); w.floor.tiles[i] = Tile::Water; }
+        for (x, y) in (8..11).flat_map(|x| (5..9).map(move |y| (x, y))) { let i = w.floor.idx(x as f32, y as f32); w.floor.tiles[i] = gem_core::map::Tile::Water; }
         w.mobs[0].py = w.mobs[0].y - 0.01;
         wakes(&w, &mut to);
         assert_eq!(to.len(), 2);

@@ -241,6 +241,8 @@ impl World {
         self.slab = Default::default();
         self.lost.clear();
         self.pools = crate::wet::Pools::dry(&self.floor, self.pools.rev);
+        // Before anybody asks what is wet: till then it is the water of the floor before.
+        self.stream_opens();
         self.senses_open();
         self.sky_lay();
         self.snow_lay();
@@ -257,7 +259,6 @@ impl World {
         }
         self.growth = crate::wet::Pools::dry(&self.floor, self.growth.rev);
         self.stores_fill();
-        self.stream_opens();
         self.lay_out();
         self.growth_lay();
         self.green_lay();

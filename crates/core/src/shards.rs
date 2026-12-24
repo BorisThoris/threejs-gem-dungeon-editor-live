@@ -127,10 +127,9 @@ impl Shard {
         let base = parts.iter().map(|q| Part { at: frame.back(q.at - mid), turn: R(frame.back(q.turn.0), frame.back(q.turn.1), frame.back(q.turn.2)) }).collect();
         Some((Shard { mass, base, turn: frame, ease: undone(R(m.0 * k, m.1 * k, m.2 * k)), hull: far, lo, hi, cuts: Slices { along, of }, reach: reach.sqrt(), hinge: None, rooted: false, still: 0., worn: 0, leant: 0., struck: false, yours: false, kin: 0, due: None, hard: 0., of: b.mostly(f) }, mid))
     }
-    /// Whether a save may say this of what `l` is.
-    pub(crate) fn kin(&self) -> u32 { self.kin }
     /// Where it is on its way down: going over, about to break, or one of several that broke off together.
     pub fn stage(&self) -> [bool; 3] { [self.hinge.is_some(), self.due.is_some(), self.kin != 0] }
+    /// Whether a save may say this of what `l` is.
     pub(crate) fn sane(&self, l: &Lost) -> bool {
         let small = |v: &V| v.0.abs().max(v.1.abs()).max(v.2.abs()) < 100.;
         let R(a, b, c) = self.turn;
