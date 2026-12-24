@@ -79,8 +79,8 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
         // Dressed below, as whoever stood under it knew it, and rough where nobody ever saw it.
         Slab => {
             let stone = mt(STONE, -0.2);
-            m.put(stone.pat(|p| if (p.0 * 2. + 0.5).fract().abs() < 0.06 || (p.1 * 2. + 0.5).fract().abs() < 0.06 { -1.2 } else { 0. }), block(0.47, 0.46, 0.07, 0.03), v(0., 0., 0.08));
-            for (x, y, r) in [(-0.2, 0.15, 0.2), (0.22, -0.2, 0.17), (0.15, 0.25, 0.14), (-0.25, -0.25, 0.15)] { m.put(stone.up(-0.6), ball(r, r, 0.09), v(x, y, 0.15)); }
+            m.put(stone.pat(|p| if (p.0 * 2. + 0.5).fract().abs() < 0.06 || (p.1 * 2. + 0.5).fract().abs() < 0.06 { -0.5 } else { 0. }), block(0.47, 0.46, 0.07, 0.03), v(0., 0., 0.08));
+            for (x, y, r) in [(-0.2, 0.15, 0.2), (0.22, -0.2, 0.17), (0.15, 0.25, 0.14), (-0.25, -0.25, 0.15)] { m.put(stone.up(-0.3), ball(r, r, 0.09), v(x, y, 0.15)); }
         }
         // Four planks on two joists, laid flush, and no two of one age.
         Boards => {

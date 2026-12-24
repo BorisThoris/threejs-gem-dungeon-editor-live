@@ -190,7 +190,8 @@ fn shines(rgb: vec3f, heat: f32) -> Hot {
     } else if (n.z > 0.6 && !core && hash(vec2f(f32(j), 7.0)) < -1.6 * sways) { rgb = vec3f(0.92, 0.94, 0.965); p.z += 0.02; }
     if ((flags & 8u) != 0u) { rgb *= 0.2; }
     if (p.z > bitcast<f32>(h2.z)) { return o; }
-    if (core) { n = normalize(n + 1.2 * normalize(g.eye.xyz - p)); }
+    // It is turned to whoever looks, lamp in hand, so it would outshine the face.
+    if (core) { n = normalize(n + 1.2 * normalize(g.eye.xyz - p)); rgb *= 0.55; }
     if (thin) {
         // A leaf has no back. What falls on its far side comes through it, yellower and less of it.
         if (dot(n, g.sun.xyz) < 0.0) { n = -n; rgb *= vec3f(1.05, 0.95, 0.5); }
