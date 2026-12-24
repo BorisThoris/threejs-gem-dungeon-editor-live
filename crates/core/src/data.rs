@@ -217,19 +217,25 @@ impl Deed {
 }
 
 // ----------------------------------------------------------- the old works
-/// What the last shift wrote on the walls.
+/// What the last shift wrote on the walls, floor by floor and in the order in which it is read: see `WRITTEN`.
 pub const WRITINGS: [&str; 20] = [
-    "Do not ring it twice.", "Leave the lamp with him. He will not take it from you.",
-    "Count what you take at the face, not at the stair.", "If the moth finds you, put it down and walk.",
-    "Any man on the last stair is to be considered on duty.", "Do not settle with the small one. He does not keep books.",
-    "Bar the door behind you. He learns the doors.", "Whatever you find in the dark is still ours.",
-    "The third shift will not go below.", "Two lamps out this week and neither of them mine.",
-    "I have paid this floor twice and it is still not paid.", "Nobody told the foreman. Somebody should tell the foreman.",
-    "There is no shift. There has not been a shift for a long time.", "Nine bells. Eight accounted for.",
-    "Lamps out: 14. Lamps returned: 3.", "Owing: 3. Owing: 5. Owing: 7. Owing:",
-    "Names on this wall: 61. Names off it: 0.", "Six keys cut. Six locks. One key.",
-    "On the books: every man below. Off the books: the man on the stair.", "Weight of the count, in gems: more than was ever dug.",
+    // What anybody was told who came to work here.
+    "Count what you take at the face, not at the stair.", "Do not ring it twice.",
+    "If the moth finds you, put it down and walk.", "Bar the door behind you. He learns the doors.",
+    "Do not settle with the small one. He does not keep books.", "Whatever you find in the dark is still ours.",
+    "Two lamps out this week and neither of them mine.",
+    // What they counted.
+    "I have paid this floor twice and it is still not paid.", "Lamps out: 14. Lamps returned: 3.",
+    "Six keys cut. Six locks. One key.", "Owing: 3. Owing: 5. Owing: 7. Owing:",
+    "Nine bells. Eight accounted for.", "The third shift will not go below.",
+    // What was left of it.
+    "Leave the lamp with him. He will not take it from you.", "Any man on the last stair is to be considered on duty.",
+    "Names on this wall: 61. Names off it: 0.", "Nobody told the foreman. Somebody should tell the foreman.",
+    "On the books: every man below. Off the books: the man on the stair.", "There is no shift. There has not been a shift for a long time.",
+    "Weight of the count, in gems: more than was ever dug.",
 ];
+/// Which of them is the first on each floor.
+pub const WRITTEN: [usize; 3] = [0, 7, 13];
 /// Each floor's name and the only warning you get, by depth - 1.
 pub const FLOOR_LINES: [(&str, &str); 4] = [
     ("The Upper Galleries", "Small rooms, dry timber. It has not noticed you yet."),

@@ -585,8 +585,11 @@ This is today's rule, and no part of it changes until the choices below are made
   down is open whatever they think.
 - The road is lit by somebody: Bram walks from lantern to lantern at dusk and puts them out by day, and lights his own fire when
   he comes home, which is the light in his window. Hurt, he lights nothing, and the road stays dark (`folk_lamp`, `folk_hearth`).
-- *The house is not kept, it follows.* It stands as high as the handbook is full, and has one thing on its wall for each deed. Both are in
-  the records already, so there is nothing about it to save, to lose or to have twice.
+- *The house is not kept, it follows.* It stands as high as there are meetings of two stuffs somebody has seen (`STANDS` in `house.rs`), and has one
+  thing on its wall for each deed. Both are in the records already, so there is nothing about it to save, to lose or to have twice. What it still
+  wants is a thing in it that is empty: a fire basket fills with coals, then a shelf with one thing for each meeting (`World::house_wants`).
+- *What has been read on a wall is not read again before all of it has been* (`Home::read`, `scrawl.rs`). A wall speaks of its room as long as
+  there is a row of `MEETINGS` true of it that was read nowhere yet, and after that says the next of the old lines, those of its floor first.
 - *There is a hook for everybody who went down* (`hooks.rs`), up to nine of them on the wall by the gate, and then the oldest comes down. Whoever
   came back has hung their lamp up again. Whoever did not has a bare hook, and its board has turned to the stuff that ended them. For that every
   loss of a life names a stuff (`World::lose`). It is written as `gone=lost:2:0:bone`: how it ended, how deep, who, and by what.

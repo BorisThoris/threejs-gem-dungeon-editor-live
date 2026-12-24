@@ -1170,7 +1170,7 @@ impl World {
         }
     }
 
-    fn use_target(&mut self, what: Target) {
+    pub(crate) fn use_target(&mut self, what: Target) {
         use ThingKind::*;
         let i = match what { Target::Door(i) => return self.use_door(i), Target::Suit(id) => return self.put_on(id), Target::Wound(t) => return self.treat(t), Target::Piece(id) => return self.take_up(id), Target::Scoop => return self.scoop(), Target::Folk(id) => return self.folk_asked(id), Target::Thing(i) => i };
         let t = self.floor.things[i].clone();
@@ -1241,7 +1241,7 @@ impl World {
                 self.take_gems(t.n, x, y);
                 self.start_arena(i);
             }
-            Writing => { self.say(format!("Scratched in the wall: \u{201c}{}\u{201d}", self.scrawl(t.room, t.n.max(0) as usize))); }
+            Writing => self.read_wall(i),
             Nest => {
                 self.floor.things[i].n = 0;
                 self.player.gems += t.n;

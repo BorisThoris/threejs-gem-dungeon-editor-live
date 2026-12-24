@@ -78,7 +78,7 @@ mod remains;
 pub mod damp;
 pub mod roots;
 pub mod salvage;
-mod scrawl;
+pub mod scrawl;
 pub mod satchel;
 mod save;
 pub mod scene;
