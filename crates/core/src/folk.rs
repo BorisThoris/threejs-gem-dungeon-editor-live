@@ -1,0 +1,231 @@
+//! The few who live above. Each is a row here: a name, a day, and what they take for what they can do; a blueprint and an
+//! anatomy in `gem_matter`; and what they think of you in `home`. Nobody is asked by name what they do: the row says it.
+//!
+//! They are matter like anybody else, and can be hurt. They are never lost for good: who has had enough sits down where they
+//! are, and is about again after the next dive. They will not deal with whoever did it for a while, and nothing that a run needs
+//! is theirs to refuse.
+//!
+//! They deal in stuffs and not in gems. Iron worn off a blade is put back as iron, by the grain.
+
+use crate::home::Fate;
+use crate::map::*;
+use crate::nav::{FAR, Field, clear};
+use crate::sim::angle_gap;
+use crate::state::*;
+use crate::tuning::folk::*;
+use crate::tuning::{DT, OIL_MAX, OIL_MEASURE, gear::MENDS_AT};
+use gem_matter::Stuff;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Does { Works, Stands, Sleeps }
+/// From this hour until the next one's: where, what they turn to there, and what they do.
+pub struct Turn { pub from: f32, pub at: (f32, f32), pub faces: (f32, f32), pub does: Does }
+/// What somebody can put right.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Trade { Edge, Oil, Glass }
+
+pub struct Person {
+    pub kind: MobKind, /// What saves call them. Never to be changed.
+    pub key: &'static str, pub name: &'static str, /// Until they have spoken.
+    pub looks: &'static str,
+    pub day: &'static [Turn], pub trade: Trade, /// What they can use, by what the bank says of it, and in a word.
+    pub takes: fn(Stuff) -> bool, pub word: &'static str,
+    /// The first thing they say, and what they say when there is nothing else.
+    pub hello: &'static str, pub idle: &'static [&'static str],
+}
+const fn turn(from: f32, at: (f32, f32), faces: (f32, f32), does: Does) -> Turn { Turn { from, at, faces, does } }
+
+pub static PEOPLE: [Person; 3] = [
+    Person {
+        kind: MobKind::Smith, key: "smith", name: "Orra", looks: "the smith", trade: Trade::Edge, takes: |s| s == Stuff::Iron, word: "iron",
+        day: &[turn(6., (61.5, 48.5), (61.5, 47.5), Does::Works), turn(18.5, (53.5, 46.5), (52.5, 45.5), Does::Stands), turn(22., (62.5, 45.5), (61.5, 46.5), Does::Sleeps)],
+        hello: "\u{201c}Orra. An edge goes one grain at a time. Bring me the grains and I put them back.\u{201d}",
+        idle: &["\u{201c}Bone does not hurt an edge. Iron does.\u{201d}", "\u{201c}Quench it too soon and it breaks like a plate.\u{201d}", "\u{201c}The gate was here before the anvil. The anvil was here before me.\u{201d}"],
+    },
+    Person {
+        kind: MobKind::Lamplighter, key: "lamplighter", name: "Bram", looks: "the lamplighter", trade: Trade::Oil, takes: |s| s.row().tinder > 0. && s.row().flow.is_none() && s.row().grows.is_none(), word: "anything that burns",
+        day: &[turn(5.5, (29.5, 49.5), (28.5, 48.5), Does::Works), turn(12., (43.5, 51.5), (47., 50.), Does::Stands), turn(16., (70.5, 48.5), (76., 46.), Does::Works), turn(20., (82.5, 72.5), (81.5, 71.5), Does::Sleeps)],
+        hello: "\u{201c}You are a long way from the gate. Bram. I burn wood down for oil, if you have some.\u{201d}",
+        idle: &["\u{201c}Dry wood, then damp, then green. Never the other way about.\u{201d}", "\u{201c}People lived here once. They took their roofs with them.\u{201d}", "\u{201c}I light nothing by day. Who would see it?\u{201d}"],
+    },
+    Person {
+        kind: MobKind::Watcher, key: "watcher", name: "Ilse", looks: "the woman with the glass", trade: Trade::Glass, takes: |s| s.hone().is_some_and(|h| h.shatters), word: "something that breaks clean",
+        day: &[turn(9., (56.5, 19.5), (56., 30.), Does::Works), turn(17., (55.5, 28.5), (56., 40.), Does::Stands), turn(20., (55.5, 16.5), (56., 0.), Does::Works), turn(3., (57.5, 15.5), (56.5, 16.5), Does::Sleeps)],
+        hello: "\u{201c}I wondered which of you would walk up here first. Ilse. I grind glass.\u{201d}",
+        idle: &["\u{201c}From here you can see who goes in at the gate. It is a shorter list, coming out.\u{201d}", "\u{201c}The tower had a roof. Somebody wanted the sky more.\u{201d}", "\u{201c}It is all one hill. We are only on the outside of it.\u{201d}"],
+    },
+];
+
+pub fn person(kind: MobKind) -> Option<&'static Person> { which(kind).map(|i| &PEOPLE[i]) }
+/// Whether it is one of these.
+pub fn is(kind: MobKind) -> bool { which(kind).is_some() }
+fn which(kind: MobKind) -> Option<usize> { PEOPLE.iter().position(|p| p.kind == kind) }
+impl Person {
+    /// What they do at an hour of the day. Whoever has not begun yet is still at what they did last night.
+    pub fn at(&self, hour: f32) -> &'static Turn {
+        let latest = |t: &&Turn| t.from;
+        let by = |a: &&Turn, b: &&Turn| latest(a).total_cmp(&latest(b));
+        self.day.iter().filter(|t| t.from <= hour).max_by(by).or_else(|| self.day.iter().max_by(by)).expect("everybody has a day")
+    }
+    /// How much the player has that is money to them: grains of what they can use, and nothing else.
+    fn has(&self, by: &Player) -> u32 { by.craft.store.all().filter(|(s, _)| (self.takes)(*s)).map(|s| s.1 as u32).sum() }
+    fn pay(&self, by: &mut Player, n: u16) {
+        let mut left = n;
+        for s in Stuff::ALL.into_iter().filter(|s| (self.takes)(*s)) { let k = left.min(by.craft.store.of(s)); by.craft.store.spend(s, k); left -= k; }
+    }
+}
+
+impl World {
+    /// Everybody where the hour has them.
+    pub(crate) fn folk_settle(&mut self) {
+        let hour = self.hour();
+        // They draw nothing from the run's own dice.
+        let dice = self.sim.rng.clone();
+        for p in &PEOPLE {
+            let t = p.at(hour);
+            let (x, y) = self.free_near(t.at.0, t.at.1);
+            let m = self.spawn(p.kind, x, y);
+            m.face = (t.faces.1 - y).atan2(t.faces.0 - x);
+        }
+        self.sim.rng = dice;
+    }
+    /// One step of somebody's day.
+    pub(crate) fn folk_step(&mut self, m: &mut Mob) {
+        let Some(who) = which(m.kind) else { return };
+        let (d, dir) = self.to_player(m);
+        match m.mode {
+            Mode::Down => return,
+            Mode::Stagger => { if m.t > m.timer { m.set(Mode::Flee); } return; }
+            Mode::Flee => { if m.t > RUNS_FOR || d > RUNS_TO { m.set(Mode::Idle); } else { self.runs_from_player(m, RUNS * m.legs()); } return; }
+            _ => {}
+        }
+        if m.legs() < SITS { return self.folk_falls(m); }
+        let t = PEOPLE[who].at(self.hour());
+        let sees = d < LOOKS && self.sees_player(m, false);
+        let sore = self.home.folk[who].sore > 0;
+        // Somebody who stands and looks at them is looked at, by whoever is up.
+        if sees && !sore && t.does != Does::Sleeps && angle_gap(dir + std::f32::consts::PI, self.player.face) < 0.5 && !self.player.moving {
+            m.set(Mode::Idle);
+            m.face = eased(m.face, dir);
+            return;
+        }
+        let off = (t.at.0 - m.x).hypot(t.at.1 - m.y);
+        if off > THERE && !(m.mode != Mode::Idle && off < THERE * 2.) {
+            m.set(Mode::Idle);
+            // Nobody walks through anybody. After a while they mind less.
+            if d < 0.75 && angle_gap(dir, m.face) < 1. && m.timer < WAITS { m.timer += DT; return; }
+            if d > 1.5 { m.timer = 0.; }
+            if !self.folk_walks(m, who, t.at) { m.face = eased(m.face, (t.faces.1 - m.y).atan2(t.faces.0 - m.x)); }
+            return;
+        }
+        m.set(match t.does { Does::Works => Mode::Kneel, Does::Stands => Mode::Idle, Does::Sleeps => Mode::Sleep });
+        // Who has been hurt turns their back.
+        m.face = eased(m.face, if sore && sees { dir + std::f32::consts::PI } else { (t.faces.1 - m.y).atan2(t.faces.0 - m.x) });
+        // Iron on iron, whenever the hammer comes down.
+        if t.does == Does::Works && PEOPLE[who].trade == Trade::Edge {
+            let (long, _) = gem_matter::span(m.figure(), gem_matter::Act::Kneel);
+            let beats = |t: f32| (t / long - STRIKES).floor();
+            if m.t > long && beats(m.t) != beats(m.t - DT) { self.events.push(Event { kind: Ev::Clang, x: t.faces.0, y: t.faces.1, h: 0.75, n: 0.2, ..Default::default() }); }
+        }
+    }
+    /// Along the way to where they are going, each with a field of their own: it is worked out once, and again only when a wall goes.
+    fn folk_walks(&mut self, m: &mut Mob, who: usize, to: (f32, f32)) -> bool {
+        let key = (self.floor.idx(to.0, to.1), self.sim.rev);
+        let s = &mut self.sim;
+        if s.rounds.len() <= who { s.rounds.resize_with(who + 1, || ((usize::MAX, 0), Field::new(&self.floor))); }
+        let (had, field) = &mut s.rounds[who];
+        if *had != key { *had = key; field.flood(to.0, to.1, &s.walk, FAR - 1); }
+        let pace = PACE * m.legs();
+        if (to.0 - m.x).hypot(to.1 - m.y) < 1.5 && crate::mobs::open_line(&self.floor, m.feet_at(), to, 0.25, &self.sim.walk) { self.go(m, to, pace, 0.25); return true; }
+        let field = &self.sim.rounds[who].1;
+        let Some(a) = field.step(m.x, m.y, false) else { return false };
+        let b = field.step(a.0, a.1, false).filter(|b| crate::mobs::open_line(&self.floor, m.feet_at(), *b, 0.25, &self.sim.walk));
+        self.go(m, b.unwrap_or(a), pace, 0.25);
+        true
+    }
+
+    // ------------------------------------------------------------ being hurt
+    /// A blow has landed, and they are still up.
+    pub(crate) fn folk_struck(&mut self, m: &mut Mob) { m.reel(0.4); }
+    /// They have had enough, and sit down where they are.
+    pub(crate) fn folk_falls(&mut self, m: &mut Mob) {
+        (m.hp, m.body.leak) = (1, 0.);
+        m.set(Mode::Down);
+        let name = PEOPLE[which(m.kind).expect("one of them")].name;
+        self.say(format!("{name} will live. No thanks to anybody."));
+    }
+    /// The player did this. It is remembered by whoever it was done to, and by whoever saw it.
+    pub(crate) fn folk_minds(&mut self, m: &Mob) {
+        for (i, p) in PEOPLE.iter().enumerate() {
+            let saw = self.sim.folk.iter().any(|f| f.kind == p.kind && f.id != m.id && (f.x - m.x).hypot(f.y - m.y) < SEES_IT && clear(&self.floor, f.x, f.y, m.x, m.y, false));
+            let r = &mut self.home.folk[i].sore;
+            if p.kind == m.kind { *r = SORE_MOST; } else if saw { *r = (*r).max(1); }
+        }
+    }
+
+    // ------------------------------------------------------------ talk, and trade
+    /// What they could do for you now, what it takes, and whether you have that.
+    fn folk_deal(&self, p: &Person) -> Option<(&'static str, u16, bool)> {
+        let g = &self.player.gear;
+        let (what, n) = match p.trade {
+            Trade::Edge if g.dull.iter().any(|d| *d >= MENDS_AT) => ("put the iron back", (g.dull.iter().sum::<f32>() * EDGE_IRON).ceil() as u16),
+            Trade::Oil if self.player.oil < OIL_MAX - OIL_MEASURE * 0.5 => ("fill your lantern", OIL_WOOD),
+            Trade::Glass if g.cracked => ("grind a new glass", GLASS_TAKES),
+            _ => return None,
+        };
+        Some((what, n, p.has(&self.player) >= n as u32))
+    }
+    /// What Use says of the one looked at.
+    pub(crate) fn folk_offers(&self, m: &Mob) -> Option<(String, bool)> {
+        let who = which(m.kind)?;
+        let (p, r) = (&PEOPLE[who], self.home.folk[who]);
+        let name = if r.met { p.name } else { p.looks };
+        Some(match m.mode {
+            Mode::Down => (format!("{name} is hurt, and waves you off"), false),
+            Mode::Sleep => (format!("{name} is asleep"), false),
+            Mode::Flee | Mode::Stagger => return None,
+            _ if r.sore > 0 => (format!("{name} does not look round"), false),
+            _ => match self.folk_deal(p).filter(|_| r.met) {
+                Some((what, n, true)) => (format!("Have {name} {what} ({n} grains of {})", p.word), true),
+                _ => (format!("Speak to {name}"), true),
+            },
+        })
+    }
+    /// Use, with them in front of you.
+    pub(crate) fn folk_asked(&mut self, id: u32) {
+        let Some(m) = self.mobs.iter().find(|m| m.id == id) else { return };
+        let Some(who) = which(m.kind) else { return };
+        let (p, r) = (&PEOPLE[who], self.home.folk[who]);
+        if !r.met { self.home.folk[who].met = true; return self.say(p.hello); }
+        match self.folk_deal(p) {
+            Some((_, n, true)) => {
+                p.pay(&mut self.player, n);
+                match p.trade {
+                    Trade::Edge => { self.player.gear.dull = Default::default(); self.emit(Ev::Whet, self.player.x, self.player.y, 0.); }
+                    Trade::Oil => { self.player.oil = (self.player.oil + OIL_MEASURE).min(OIL_MAX); self.emit(Ev::LampUp, self.player.x, self.player.y, 0.); }
+                    Trade::Glass => { self.player.gear.cracked = false; self.emit(Ev::Whet, self.player.x, self.player.y, 0.); }
+                }
+                self.home.folk[who].dealt = true;
+                // Given and got are written down together.
+                self.write_checkpoint();
+                self.say(format!("{} weighs out what the work takes, and hands back the rest.", p.name));
+            }
+            Some((what, n, false)) if r.told || self.home.last.is_none() => self.say(format!("\u{201c}I could {what}. It takes {n} grains of {}.\u{201d}", p.word)),
+            _ if !r.told && self.home.last.is_some() => { self.home.folk[who].told = true; let line = self.folk_news(r.dealt); self.say(line); }
+            _ => { let k = (self.time as usize / 7 + self.ways.dives as usize) % p.idle.len(); self.say(p.idle[k]); }
+        }
+    }
+    /// What there is to say of the last dive. To whoever they have dealt with they say a little more.
+    fn folk_news(&self, dealt: bool) -> String {
+        let l = self.home.last.expect("asked for");
+        let who = l.who.info().name.trim_start_matches("The ").to_lowercase();
+        let floor = ["the first floor", "the second floor", "the third floor", "the last room"][(l.depth.clamp(1, 4) - 1) as usize];
+        match l.fate {
+            Fate::Lost => format!("\u{201c}A {who} went down before you, as far as {floor}. {}\u{201d}", if dealt { "I left a light on. I still do." } else { "Nobody came up." }),
+            Fate::Out => format!("\u{201c}A {who} walked out of there with full pockets. {}\u{201d}", if dealt { "I had stopped counting on it." } else { "It can be done, then." }),
+            Fate::Back => format!("\u{201c}Back already? {}\u{201d}", if dealt { "Good. Sit down a minute." } else { "Most who come back up do it sooner than they say." }),
+        }
+    }
+}
+/// A little of the way round from one bearing to another.
+fn eased(from: f32, to: f32) -> f32 { let gap = (to - from + 3. * std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI; from + gap * 0.1 }

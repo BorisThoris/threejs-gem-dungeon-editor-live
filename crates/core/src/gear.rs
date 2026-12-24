@@ -138,7 +138,7 @@ pub fn hand(f: Figure, w: Option<Weapon>, g: &Gear, rev: u32) -> Body {
 impl World {
     // ------------------------------------------------------------ the edge
     /// A blade is about to land. Until `wear`, `carve` cuts with the edge it has and says what it met.
-    pub(crate) fn bare(&mut self) { self.sim.edge = Some((self.bites(), 0.)); }
+    pub(crate) fn bare(&mut self) { self.sim.edge = Some((self.bites(), 0.)); self.sim.force = Some(self.wields()); }
     /// It has met something that does not come apart.
     pub(crate) fn rang(&mut self, f: Figure) {
         if let Some(e) = &mut self.sim.edge { e.1 = e.1.max(hard(f)); }
@@ -146,6 +146,7 @@ impl World {
     }
     /// The blow is over. `any`: it met something; if it did not, a wall may have been in the way.
     pub(crate) fn wear(&mut self, any: bool) {
+        self.sim.force = None;
         let Some((_, met)) = self.sim.edge.take() else { return };
         let (x, y, a, w) = (self.player.x, self.player.y, self.player.face, self.player.weapon);
         if !any { return; }
@@ -206,6 +207,13 @@ impl World {
         let mut l = crate::lost::Lost { id, figure, body, parts: vec![], at: V(at.0, at.1, 0.2), v: V::default(), spin: V::default(), rests: false, t, owner: u32::MAX, suit: Some(face), shard: None };
         slump(&mut l);
         self.lost.push(l);
+    }
+    /// For the lab: that share of a figure's plates lies there. False if it wears none.
+    pub fn lab_suit(&mut self, f: Figure, share: f32, x: f32, y: f32) -> bool {
+        let n = (plan(f).slots.iter().filter(|s| s.worn).count() as f32 * share) as u32;
+        let Some((f, b)) = Gear::from_text(None, Some(&format!("{f:?}:{n}")), None).plates else { return false };
+        self.lay_suit(f, b, (x, y), 0., 9.);
+        true
     }
     /// They come down as whoever was in them does.
     pub(crate) fn suit_falls(&mut self, l: &mut crate::lost::Lost) {

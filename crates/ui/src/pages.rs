@@ -3,6 +3,7 @@
 //! its blueprint, its anatomy and what it eats, so a page can never say what is not so, and whoever is new has one already.
 
 use crate::handbook::{fact, name, says};
+use crate::lessons::{Lesson, wound};
 use crate::satchel::heading;
 use gem_core::appetite::{APPETITES, Does, Food};
 use gem_core::codex::{Done, Makeup, Place, Trait, concerns, makeup};
@@ -12,21 +13,25 @@ use gem_core::learn::Learnt;
 use gem_core::made::Made;
 use gem_core::map::{Biome, MobKind};
 use gem_core::nature::Bent;
+use gem_core::wounds::Ail;
 use gem_matter::{Can, Stuff, Zone, anatomy, bank::MEETINGS};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Topic { Stuff(Stuff), Beast(MobKind) }
+pub enum Topic { Stuff(Stuff), Beast(MobKind), /// Something a blow can leave on the player.
+    Ail(Ail) }
 #[derive(Default, Debug)]
 pub struct Page { pub says: Vec<String>, /// There is something about it that nobody has seen yet.
     pub more: bool }
 
 pub fn beast(k: MobKind) -> String { format!("{k:?}").to_lowercase() }
 impl Topic {
-    pub fn name(self) -> String { match self { Topic::Stuff(s) => heading(name(s)), Topic::Beast(k) => heading(&beast(k)) } }
-    pub fn known(self, l: &Learnt) -> bool { match self { Topic::Stuff(s) => l.stuffs.contains(&s), Topic::Beast(k) => l.did(k, Done::Seen) } }
+    pub fn name(self) -> String { match self { Topic::Stuff(s) => heading(name(s)), Topic::Beast(k) => heading(&beast(k)), Topic::Ail(a) => a.name().into() } }
+    pub fn known(self, l: &Learnt) -> bool { match self { Topic::Stuff(s) => l.stuffs.contains(&s), Topic::Beast(k) => l.did(k, Done::Seen), Topic::Ail(a) => l.told(&Lesson::Hurt(a).id()) } }
+    /// What stands for its name until then.
+    pub fn unknown(self) -> &'static str { if matches!(self, Topic::Ail(_)) { "Not had yet" } else { "Not met yet" } }
     /// Its name in the records, once it has been looked at.
-    pub fn id(self) -> String { match self { Topic::Stuff(s) => format!("page_{}", s.row().name.replace(' ', "_")), Topic::Beast(k) => format!("page_{}", beast(k)) } }
-    pub fn page(self, l: &Learnt) -> Page { let mut p = match self { Topic::Stuff(s) => stuff(s, l), Topic::Beast(k) => creature(k, l) }; p.says.retain(|s| !s.is_empty()); p }
+    pub fn id(self) -> String { match self { Topic::Stuff(s) => format!("page_{}", s.row().name.replace(' ', "_")), Topic::Beast(k) => format!("page_{}", beast(k)), Topic::Ail(a) => format!("page_{}", Lesson::Hurt(a).id()) } }
+    pub fn page(self, l: &Learnt) -> Page { let mut p = match self { Topic::Stuff(s) => stuff(s, l), Topic::Beast(k) => creature(k, l), Topic::Ail(a) => Page { says: vec![wound(a).into()], more: false } }; p.says.retain(|s| !s.is_empty()); p }
 }
 /// "a, b and c".
 pub fn list(all: &[String]) -> String { match all.split_last() { Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")), Some((last, _)) => last.clone(), None => String::new() } }
@@ -170,7 +175,7 @@ mod tests {
 
     #[test]
     fn a_creature_fills_in_as_it_is_met() {
-        for k in MOBS {
+        for k in MOBS.into_iter().filter(|k| gem_core::codex::has_page(*k)) {
             let t = Topic::Beast(k);
             let mut l = Learnt::default();
             assert!(!t.known(&l));
@@ -191,7 +196,7 @@ mod tests {
 
     #[test]
     fn every_page_has_a_name_that_a_save_can_hold() {
-        let all: Vec<String> = Stuff::ALL.map(Topic::Stuff).into_iter().chain(MOBS.map(Topic::Beast)).map(Topic::id).collect();
+        let all: Vec<String> = Stuff::ALL.map(Topic::Stuff).into_iter().chain(MOBS.map(Topic::Beast)).chain(Ail::ALL.map(Topic::Ail)).map(Topic::id).collect();
         for (i, a) in all.iter().enumerate() { assert!(a.chars().all(|c| c.is_ascii_lowercase() || c == '_'), "{a}"); assert!(!all[..i].contains(a), "{a} twice"); }
     }
 }
