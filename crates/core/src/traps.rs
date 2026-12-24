@@ -1,11 +1,11 @@
 //! What a trap is once somebody lays hands on it: iron and stone let into the floor, with a body in `World::props` like any
 //! furniture from the first time it is touched. What is broken out of it stays out, what lies on it holds it down, what eats
-//! iron eats it, and a dart is a thing that flies and stops in whatever is in its way. One that nobody has touched does what it
+//! iron eats it, and what a dart plate sets off is in `machines`. One that nobody has touched does what it
 //! always did.
 //!
 //! `state` of the thing: `DEAD` for any of them once too little is left. `on`: it has been trodden on and something holds it,
 //! or its teeth are out and in somebody.
-//! `n` of a dart plate: 1 once the wire is out of it, and no mending puts it back.
+//! `n` of a dart plate: 1 once the wire is out of it, and no mending puts it back. Else see `machines`.
 
 use crate::ether::{Blow, Body, Cut};
 use crate::map::*;
@@ -16,19 +16,18 @@ use crate::state::*;
 use crate::tuning::traps::*;
 use crate::tuning::{DT, building::ROOF_HURTS, ether::CRUMBS, noise, wet::PROP_BURNS};
 use gem_matter::{Act, Figure, Meet, Part, Stuff, V, Zone, bank::MEETINGS, meet, plan, pose};
-use std::f32::consts::PI;
 
 /// Too little is left of it to do anything. It lies there.
 pub const DEAD: u8 = 3;
 
 /// What it is made to. A false flag shows nothing of itself until it has fallen.
-pub fn figure(t: &Thing) -> Option<Figure> { match t.kind { ThingKind::Dart => Some(Figure::DartPlate), ThingKind::Flag if t.state < 2 => None, k => is_trap(k).then_some(Figure::Spikes) } }
+pub fn figure(t: &Thing) -> Option<Figure> { match t.kind { ThingKind::Dart => Some(Figure::DartPlate), ThingKind::Line => Some(crate::machines::made(t)), ThingKind::Flag if t.state < 2 => None, k => is_trap(k).then_some(Figure::Spikes) } }
 /// Whether a blueprint is let into the floor, and so has no feet to lose.
-pub(crate) fn laid(f: Figure) -> bool { matches!(f, Figure::Spikes | Figure::DartPlate) }
+pub(crate) fn laid(f: Figure) -> bool { matches!(f, Figure::Spikes | Figure::DartPlate | Figure::Line | Figure::LineBend) }
 /// Whether it can still do harm, and is to be walked round.
 pub fn live(t: &Thing) -> bool { is_trap(t.kind) && t.state != DEAD }
 /// Whether there is wire to be had out of it: it is dead or held, and nobody has had it.
-pub fn spare(t: &Thing) -> bool { t.kind == ThingKind::Dart && t.n == 0 && (t.state == DEAD || t.state == 1 && t.on) }
+pub fn spare(t: &Thing) -> bool { t.kind == ThingKind::Dart && t.n != 1 && (t.state == DEAD || t.state == 1 && t.on) }
 /// How far out it is, 0 to 1. A dead one stays as it was, and `t` says how that is.
 fn out(t: &Thing) -> f32 {
     match (t.kind, t.state) { (ThingKind::Flag, _) => 1., (ThingKind::Dart, 0) => 0., (ThingKind::Dart, _) => 1., (_, 0) => 0., (_, 1) => 0.16, (_, 2) => (t.t / 0.09).min(1.), _ => t.t.clamp(0., 1.) }
@@ -38,6 +37,7 @@ pub(crate) fn stand(t: &Thing, f: Figure, sunk: f32, parts: &mut Vec<Part>) -> f
 /// Whether what is left of it is enough to go off with.
 pub fn works(f: Figure, b: &Body) -> bool {
     if b.skin.is_empty() { return true; }
+    if matches!(f, Figure::Line | Figure::LineBend) { return crate::machines::holds(f, b); }
     let all = b.left as f32 / b.skin.len() as f32;
     if plan(f).slots.iter().any(|s| s.zone == Zone::Held) { b.share(Zone::Held) >= TEETH && all >= FRAME } else { all >= PLATE }
 }
@@ -48,20 +48,21 @@ fn eats(s: Stuff) -> bool { MEETINGS.iter().any(|m| m.0 == s && m.2 == Meet::Eat
 impl World {
     // ------------------------------------------------------------ the clock of it
     pub(crate) fn trap_step(&mut self, i: usize) {
-        use ThingKind::{Dart, Flag, Spikes};
+        use ThingKind::{Dart, Flag, Line, Spikes};
         self.trap_wears(i);
         let t = &self.floor.things[i];
         let (x, y, kind, state) = (t.x, t.y, t.kind, t.state);
         if state == DEAD { return self.trap_mended(i); }
+        if kind == Line { return; }
         let on = |bx: f32, by: f32| (bx - x).abs() < 0.55 && (by - y).abs() < 0.55;
         let me = self.treads(t);
         let trod = me || self.mobs.iter().any(|m| m.grounded() && on(m.x, m.y) && self.mob_treads(m, x, y));
+        if kind == Dart { return self.plate_step(i, me, trod); }
         let t = &mut self.floor.things[i];
         t.t += DT;
         match (kind, state) {
-            (_, 0) if trod => { (t.state, t.t) = (1, 0.); if kind == Dart { self.sim.sprung.retain(|k| *k != i); if !me { self.sim.sprung.push(i); } } self.trap_arms(i); }
-            (_, 1) if t.t > match kind { Dart => DART_ARMS, Flag => FLAG_ARMS, _ => SPIKES_ARM } => self.trap_springs(i),
-            (Dart, 2) if t.t > DART_SETS => t.state = 0,
+            (_, 0) if trod => { (t.state, t.t) = (1, 0.); self.trap_arms(i); }
+            (_, 1) if t.t > match kind { Flag => FLAG_ARMS, _ => SPIKES_ARM } => self.trap_springs(i),
             // Teeth that have gone into somebody are held there: they do no more until they are out of them. Whoever steps off is
             // rid of them, and from under whoever stands still the spring works them loose in the end.
             (Spikes, 2) => {
@@ -86,7 +87,7 @@ impl World {
     fn trap_arms(&mut self, i: usize) {
         let t = &self.floor.things[i];
         let (x, y, kind) = (t.x, t.y, t.kind);
-        match kind { ThingKind::Flag => self.emit(Ev::FlagCrack, x, y, 0.), k => self.emit(Ev::SpikesArm, x, y, (k == ThingKind::Dart) as u8 as f32) }
+        match kind { ThingKind::Flag => self.emit(Ev::FlagCrack, x, y, 0.), _ => self.emit(Ev::SpikesArm, x, y, 0.) }
     }
     /// It goes off, or strains at what holds it. Once that is gone it gives its warning over again.
     fn trap_springs(&mut self, i: usize) {
@@ -97,14 +98,13 @@ impl World {
         if was && self.sim.beat % 8 != 0 { return; }
         if self.trap_held(x, y) {
             self.floor.things[i].on = true;
-            if !was { let f = if kind == ThingKind::Dart { Figure::DartPlate } else { Figure::Spikes }; self.emit(Ev::TrapJams, x, y, f as usize as f32); self.noise(x, y, noise::HIT, false); }
+            if !was { self.emit(Ev::TrapJams, x, y, Figure::Spikes as usize as f32); self.noise(x, y, noise::HIT, false); }
             return;
         }
         let t = &mut self.floor.things[i];
         if was { (t.on, t.t) = (false, 0.); return self.trap_arms(i); }
         t.t += DT;
         match kind {
-            ThingKind::Dart => { t.state = 2; let (x, y) = (t.x, t.y); let from = self.dart_from(x, y); self.dart_goes(i, from); }
             ThingKind::Flag => self.flag_falls(i),
             _ => { (t.state, t.t) = (2, 0.); self.emit(Ev::SpikesUp, x, y, 0.); self.noise(x, y, noise::DART, false); let bit = self.trap_bites(i); self.floor.things[i].on = bit; }
         }
@@ -127,7 +127,7 @@ impl World {
     fn treads(&self, t: &Thing) -> bool { self.player.vz == 0. && (self.player.x - t.x).abs() < 0.55 && (self.player.y - t.y).abs() < 0.55 && self.level_with(t.x, t.y) }
     /// The trap under the player's feet that is about to go off, or has. They cannot see it from there.
     pub fn trap_underfoot(&self) -> Option<&Thing> {
-        self.floor.things.iter().find(|t| !t.gone && is_trap(t.kind) && (t.state == 1 && !t.on || t.state == 2 && t.kind != ThingKind::Dart) && self.treads(t))
+        self.floor.things.iter().find(|t| !t.gone && is_trap(t.kind) && if t.kind == ThingKind::Dart { self.plate_slips(t.id) } else { t.state == 1 && !t.on || t.state == 2 } && self.treads(t))
     }
     /// Its teeth find anything with feet, if there are any left where the feet are. Says whether they are in somebody.
     fn trap_bites(&mut self, i: usize) -> bool {
@@ -160,21 +160,6 @@ impl World {
         bit
     }
 
-    /// Where a dart for the plate at (x, y) starts, and which way it goes: out of the wall that is further, of those with nothing
-    /// standing between. With something on either side it comes from beside that, so no plate is harmless as it was laid.
-    pub(crate) fn dart_from(&self, x: f32, y: f32) -> (f32, f32) {
-        let look = |d: f32| {
-            let (mut far, mut open, mut free) = (0., 0., true);
-            while far < ROW && x + d * (far + 1.) > 1. && x + d * (far + 1.) < self.floor.w as f32 - 1. && self.floor.tile(x + d * (far + 1.), y).open() {
-                far += 1.;
-                free &= self.floor.flags[self.floor.idx(x + d * far, y)] & (SOLID | OPAQUE) == 0;
-                if free { open = far; }
-            }
-            (free, open)
-        };
-        let (l, r) = (look(-1.), look(1.));
-        if l.0 && !r.0 || l.0 == r.0 && l.1 > r.1 { (x - l.1, 0.) } else { (x + r.1, PI) }
-    }
     // ------------------------------------------------------------ what is done to it
     /// A blade that has met nothing else reaches a trap that is out, or one the player looks down at. Says whether it did. Ice
     /// over it is in the way.
@@ -196,7 +181,7 @@ impl World {
     fn trap_below(&self, reach: f32) -> Option<usize> {
         let (fx, fy) = self.floor_ahead(reach)?;
         if self.pools.at(fx, fy).is_some_and(|(s, _)| s.row().warmth.melts.is_some()) { return None; }
-        self.floor.things.iter().find(|t| !t.gone && is_trap(t.kind) && (t.x - fx).abs() < 0.5 && (t.y - fy).abs() < 0.5).map(|t| t.id).filter(|i| self.prop(*i).is_none_or(|p| p.body.left > 0))
+        self.floor.things.iter().find(|t| !t.gone && in_floor(t.kind) && (t.x - fx).abs() < 0.5 && (t.y - fy).abs() < 0.5).map(|t| t.id).filter(|i| self.prop(*i).is_none_or(|p| p.body.left > 0))
     }
     /// A blow on it. The cover of a false flag goes first, and all at once.
     pub(crate) fn trap_chip(&mut self, i: usize, damage: f32, angle: f32, cut: Cut) {
@@ -219,7 +204,7 @@ impl World {
             let t = &self.floor.things[i];
             let (dx, dy) = (t.x - x, t.y - y);
             let d = dx.hypot(dy);
-            if t.gone || !is_trap(t.kind) || d > r || !clear(&self.floor, x, y, t.x, t.y, true) { continue; }
+            if t.gone || !in_floor(t.kind) || d > r || !clear(&self.floor, x, y, t.x, t.y, true) { continue; }
             let dir = V(dx, dy, -0.3).norm();
             if figure(t).is_none() { self.flag_falls(i); }
             self.trap_chip(i, BLOWN * (1. - (1. - EDGE_OF_IT) * d / r), dy.atan2(dx), Cut::Ball { eye: V(x, y, 0.3), dir });
@@ -230,7 +215,7 @@ impl World {
         for i in 0..self.floor.things.len() {
             let t = &self.floor.things[i];
             let (tx, ty) = (t.x, t.y);
-            if t.gone || !is_trap(t.kind) || (tx - x).hypot(ty - y) > r || !clear(&self.floor, x, y, tx, ty, false) { continue; }
+            if t.gone || !in_floor(t.kind) || (tx - x).hypot(ty - y) > r || !clear(&self.floor, x, y, tx, ty, false) { continue; }
             if figure(t).is_none() { self.flag_falls(i); }
             self.trap_chip(i, ROOF_HURTS as f32, (ty - y).atan2(tx - x), Cut::Ball { eye: V(tx, ty, 2.5), dir: V(0., 0., -1.) });
         }
@@ -287,7 +272,7 @@ impl World {
     /// Whoever makes a dead one whole has a trap again.
     fn trap_mended(&mut self, i: usize) {
         let t = &self.floor.things[i];
-        let wired = t.kind == ThingKind::Dart && t.n > 0;
+        let wired = t.kind == ThingKind::Dart && t.n == 1;
         if wired || !figure(t).is_some_and(|f| self.prop(i).is_some_and(|p| works(f, &p.body))) { return; }
         let t = &mut self.floor.things[i];
         (t.state, t.t) = (if t.kind == ThingKind::Flag { 2 } else { 0 }, 0.);

@@ -53,6 +53,11 @@ fn main() {
         ("a room full of every gas", |w| { w.mobs.clear(); for t in &mut w.floor.things { t.on = false; } gem_core::stress::air(w); }),
         ("bad air, creatures, and a flame", |w| w.lab_load(Load::Air)),
         ("all of it", |w| w.lab_load(Load::All)),
+        ("six plates with a guard on each", |w| {
+            w.mobs.clear();
+            for k in 0..6 { let (x, y) = (5.5 + k as f32, 3.5 + k as f32); let i = w.floor.add_thing(gem_core::map::ThingKind::Dart, x, y, 0).id; w.machine_for(i); w.lab_guard(x, y, true); }
+            for m in &mut w.mobs { (m.hp, m.max_hp) = (900, 900); m.set(Mode::Stagger); m.timer = 99.; }
+        }),
         ("the land above, a fair day", |w| *w = above(FAIR)),
         ("the same, its stream dried up", |w| { *w = above(FAIR); w.floor.springs.clear(); w.streams = Default::default(); }),
         ("the land above, in heavy rain", |w| *w = above(Weather { rain: 1., cloud: 1., wind: 6., ..FAIR })),
