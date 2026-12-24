@@ -58,6 +58,8 @@ pub struct Hidden {
     /// How fast the player would go, and where, if nothing were in the way.
     pub wants: (f32, f32),
     pub(crate) stumps: Vec<(usize, u32, crate::shards::Slices)>,
+    /// Where what lies about was a step ago, to be drawn from.
+    pub(crate) trail: crate::shards::rubble::Trail,
     /// Who is alive, for those who act. The way to somewhere only one of them wants to go, and where that is.
     pub folk: Vec<crate::minds::Folk>, pub to_errand: Field, pub errand_key: (usize, u32),
     /// Spore caps that have not gone off, by thing. Cells with something of the dead in them, and what. Where what grows is

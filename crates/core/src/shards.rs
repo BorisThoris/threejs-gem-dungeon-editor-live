@@ -17,6 +17,8 @@ use gem_matter::arms::Force;
 use gem_matter::breaks::Breaks;
 use gem_matter::{Figure, GRAIN, NONE, Part, Plan, R, Stuff, V, plan, yaw};
 
+pub mod rubble;
+
 /// The stiff side of a `Lost`: what it weighs, how it resists being turned, and the few points of it that touch things.
 #[derive(Clone)]
 pub struct Shard {
@@ -789,12 +791,13 @@ impl World {
     }
     fn shard_breaks(&mut self, mut l: Lost, at: V) {
         let Some(s) = l.shard.take() else { return };
-        let f = l.figure;
+        let (f, new) = (l.figure, self.sim.next_id);
         let all: Vec<usize> = held(&l.body).collect();
         let v = V(l.v.0 * 0.7, l.v.1 * 0.7, l.v.2.max(0.) + 0.2);
         let first = self.lost.len();
         self.shatters(f, &mut l.body, &l.parts, s.turn, &all, at, v, l.spin * 0.5, s.worn);
         self.still_yours(first, s.yours);
+        self.sim.trail.heirs(l.id, new, self.sim.next_id);
     }
     /// What breaks off a piece you set going was set going by you as well.
     fn still_yours(&mut self, first: usize, yours: bool) { if yours { for s in self.lost[first..].iter_mut().filter_map(|l| l.shard.as_mut()) { s.yours = true; } } }
@@ -924,8 +927,9 @@ impl World {
             let mut l = lost.swap_remove(k);
             let Some(s) = l.shard.take() else { continue };
             let all: Vec<usize> = held(&l.body).collect();
-            let (f, at) = (l.figure, l.at);
+            let (f, at, new) = (l.figure, l.at, self.sim.next_id);
             if s.worn > WEARS || s.of.breaks() == Breaks::Rings { l.shard = Some(s); self.shard_crumbles(l); } else { let first = self.lost.len(); self.shatters(f, &mut l.body, &l.parts, s.turn, &all, at, V::default(), V::default(), s.worn); self.still_yours(first, s.yours); }
+            self.sim.trail.heirs(id, new, self.sim.next_id);
         }
     }
 
