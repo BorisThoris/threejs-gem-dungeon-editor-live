@@ -18,7 +18,7 @@ fn wrong(f: &Floor, form: &Form) -> Option<String> {
             if c.foot.iter().any(|v| v.abs() > LIP_OUT) || c.belly != [0; 2] || c.head != [0; 2] { return Some(format!("the lip at {x},{y} is off: {c:?}")); }
             continue;
         }
-        let [low, mid, high] = form.knots(x, y);
+        let [low, _, high] = form.knots(x, y);
         // Out in a room everything lies as it was laid.
         if !shut.contains(&true) && c != Default::default() { return Some(format!("{x},{y} has gone astray: {c:?}")); }
         for (axis, rock) in [(0, shut[0] as i32 + shut[2] as i32 - shut[1] as i32 - shut[3] as i32), (1, shut[0] as i32 + shut[1] as i32 - shut[2] as i32 - shut[3] as i32)] {
