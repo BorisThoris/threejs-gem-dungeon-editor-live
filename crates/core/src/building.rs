@@ -37,10 +37,11 @@ pub struct Building {
     /// The highest `rev` of any door's body that is gone: the next one goes on from there, so that whoever drew the old one sees it.
     pub leaf_rev: u32, /// What rests on what: see `support`.
     pub rests: Vec<Rest>, /// The roofs somebody has touched, and the tiles that have none any more: see `frame`.
-    pub frames: Vec<crate::frame::Frame>, pub fallen: Vec<usize>, pub crashed: f32,
+    pub frames: Vec<crate::frame::Frame>, pub fallen: Vec<usize>, /// Tiles whose roof has cracked and held after all, and when one last did.
+    pub held: Vec<usize>, pub eased: f32, pub crashed: f32,
 }
 impl Building {
-    pub(crate) fn of(f: &Floor, rev: u32) -> Building { Building { marked: vec![], weak: if f.is_land() { f.cracked() } else { weak_spots(f) }, falls: vec![], leaves: vec![], rev: rev + 1, next: 0, leaf_rev: 0, rests: rests(f), frames: vec![], fallen: vec![], crashed: 0. } }
+    pub(crate) fn of(f: &Floor, rev: u32) -> Building { Building { marked: vec![], weak: if f.is_land() { f.cracked() } else { weak_spots(f) }, falls: vec![], leaves: vec![], rev: rev + 1, next: 0, leaf_rev: 0, rests: rests(f), frames: vec![], fallen: vec![], held: vec![], eased: -9., crashed: 0. } }
     pub fn weak_at(&self, x: i32, y: i32) -> Option<&Weak> { self.weak.iter().find(|w| (w.x, w.y) == (x, y)) }
 
     /// Another mark on a tile of wall. One in an old one makes that deeper; the longest untouched wall makes room for a new one.
@@ -188,6 +189,7 @@ impl World {
         let h = (EYE_H - 0.1 + self.sim.pitch.tan() * m.far).clamp(0.1, 2.4);
         let (hx, hy) = (x + face.cos() * (m.far - 0.05), y + face.sin() * (m.far - 0.05));
         self.mar(m, h, damage as f32);
+        self.codex_saw(gem_matter::Stuff::Stone, crate::codex::Trait::Blade, hx, hy);
         // Stone all the way: nothing is harder on an edge.
         if let Some(e) = &mut self.sim.edge { e.1 = 1.; }
         self.events.push(Event { kind: Ev::Clang, x: hx, y: hy, n: 0.25, h, ..Default::default() });
@@ -264,7 +266,7 @@ impl World {
             if f.loose && self.time >= f.at { self.bay_lands(&f, tile); continue; }
             if !f.loose && self.time >= f.at - LOOSENS {
                 // The rest may have come to bear it after all.
-                if !self.bay_goes(tile) { continue; }
+                if !self.bay_goes(tile) { self.bay_holds(&f, tile); continue; }
                 // So many a step, however many were to come down in it.
                 if room > 0 { room -= 1; self.bay_looses(&f, tile); (f.loose, f.at) = (true, self.time + LOOSENS); }
             } else if !f.loose && (self.sim.beat + tile as u32).is_multiple_of(5) { self.rain(f.x, f.y, 0.5, self.floor.ceil[tile], 1); }
@@ -274,12 +276,18 @@ impl World {
 
     /// Stone that was up to `top` high comes down over `r` about a place, as loose grains worth nothing.
     pub(crate) fn rain(&mut self, x: f32, y: f32, r: f32, top: f32, n: usize) {
+        use gem_matter::{GRAIN, lay};
+        // From as high as the roof, unless a wall has just stood there: that comes down from its core.
+        let roof = top >= self.floor.ceil_at(x, y) - 0.01 && !self.sim.gaps.iter().any(|w| (w.x, w.y) == (x.floor() as i32, y.floor() as i32));
         for _ in 0..n {
             let (a, d, h, out, k) = { let g = self.rng(); (g.between(-std::f32::consts::PI, std::f32::consts::PI), g.unit().sqrt() * r, g.unit(), g.between(0.2, 1.6), g.between(0.55, 1.1)) };
             let to = (x + a.cos() * d, y + a.sin() * d);
             if !self.floor.tile(to.0, to.1).open() { continue; }
             let stuff = crate::tread::faced(self.floor.built_at(self.floor.idx(to.0, to.1)));
-            let rgb = stuff.hone().filter(|_| stuff != Stuff::Stone).map_or([118., 108., 100.], |h| h.rgb.map(|c| c as f32)).map(|c: f32| (c * k) as u8);
+            // Where it is shown as it was laid, it comes down in the colours that were seen there, or lay behind them; `k` is how much of the light it takes.
+            let look = self.floor.look_at(lay::Side::Ceiling, to.0, to.1);
+            let was = if roof { lay::flat(lay::Side::Ceiling, look, to.0, to.1, 0) } else { lay::page(look, lay::Deep::Core).at((to.0 / GRAIN) as i32, (h * top / GRAIN) as i32) };
+            let rgb = if lay::laid(look) { was.rgb.map(|c| c as f32) } else { stuff.hone().filter(|_| stuff != Stuff::Stone).map_or([118., 108., 100.], |h| h.rgb.map(|c| c as f32)) }.map(|c: f32| (c * k) as u8);
             self.free(crate::ether::Grain::dust(to.0, to.1, (h * top).max(0.05), (a.cos() * out, a.sin() * out, 0.), stuff, rgb));
         }
     }

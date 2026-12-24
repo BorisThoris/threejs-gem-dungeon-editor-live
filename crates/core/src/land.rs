@@ -18,7 +18,7 @@ pub const SKY: f32 = 99.;
 /// How high the sea stands. Beyond the shore there is nothing but it.
 pub const SEA: f32 = -1.5;
 /// The most the ground rises from one tile to the next, where feet go.
-pub const SLOPE: f32 = 0.4;
+pub const SLOPE: f32 = crate::heights::CLIMB;
 /// And the most that is made so.
 const EASY: f32 = 0.38;
 /// The highest and lowest anything of the land can be: to that height the sun is followed.
@@ -400,7 +400,7 @@ impl World {
     /// What this place is called, and the only warning you get.
     pub fn place(&self) -> (&'static str, &'static str) {
         if !self.is_above() { return crate::data::FLOOR_LINES[(self.depth as usize).clamp(1, 4) - 1]; }
-        (usize::try_from(self.player.room).ok().and_then(|r| self.floor.rooms.get(r)).map_or("Outside", |r| r.name), "Daylight.")
+        (usize::try_from(self.player.room).ok().and_then(|r| self.floor.rooms.get(r)).map_or("Outside", |r| r.name), if self.sky.night() { "Night, and open sky." } else { "Daylight." })
     }
     /// The hour of the day up here.
     pub fn hour(&self) -> f32 { self.sky.hour }

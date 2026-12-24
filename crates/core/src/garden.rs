@@ -115,6 +115,7 @@ impl Floor {
         let mut rng = dice_for("beds");
         for (x, y, c, _) in tiles() {
             let Some((kind, face)) = planted(c) else { continue };
+            if kind == ThingKind::Well && !WELL_DUG { continue; }
             let i = (y * self.w + x) as usize;
             if self.tiles[i] != Tile::Floor || self.flags[i] & SOLID != 0 { continue; }
             let room = self.room_at[i].max(0) as usize;

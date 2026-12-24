@@ -59,6 +59,10 @@ pub fn day(hour: f32, cloud: f32) -> Day {
     day
 }
 
+/// What is left of the glare after so long, 1 and then less. While one place still pours into the other nobody has seen the light yet, so
+/// nothing of it is spent.
+pub fn blink(left: f32, dt: f32, pouring: bool) -> f32 { if pouring { left } else { (left - dt / 1.5).max(0.) } }
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -86,5 +90,11 @@ mod tests {
             assert!(!turned || sum(a.light).max(sum(b.light)) < 0.05, "the shadows turn round in full light at {:.2}", m as f32 / 360.);
             assert!(a.to[2] > 0. || sum(a.light) < 0.02, "light from under the ground at {:.2}", m as f32 / 360.);
         }
+    }
+    #[test]
+    fn the_glare_waits_until_there_is_light_to_see() {
+        let after = |pouring: bool, secs: f32| (0..(secs * 60.) as u32).fold(1., |left, _| blink(left, 1. / 60., pouring));
+        assert_eq!(after(true, 1.15), 1., "spent before anybody saw it");
+        assert!(after(false, 0.5) > 0.6 && after(false, 1.6) == 0., "over in a second and a half");
     }
 }

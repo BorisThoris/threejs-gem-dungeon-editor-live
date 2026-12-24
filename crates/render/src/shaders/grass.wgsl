@@ -3,9 +3,9 @@
 struct In {
     @location(0) at: vec4f,   // where it stands; how high it is
     @location(1) look: vec4f, // colour of a head, or how light and how dry a blade is; what sort it is, in 255ths
-    @location(2) how: vec4f,  // which way it leans, of itself; which share of them is thinner than it; how wide, in 16ths of a unit
+    @location(2) how: vec4f,  // which way it leans, of itself; which share of them is thinner than it; how wide, of a sixth of a unit
 }
-struct Mid { @builtin(position) clip: vec4f, @location(0) color: vec4f, @location(1) shape: vec4f, @location(2) up: f32, @location(3) petal: vec3f /* across a flower and up it, -1 to 1; how many dots of the picture it is wide, 0 for what is none */ }
+struct Mid { @builtin(position) clip: vec4f, @location(0) color: vec4f, @location(1) shape: vec4f, @location(2) up: f32, @location(3) petal: vec3f /* across a flower and up it, -1 to 1; how many dots of the picture it is wide, 0 for what is none */, @location(4) at: vec2f }
 struct Surface { @location(0) color: vec4f, @location(1) shape: vec4f }
 
 /// How many of them are drawn so far off, of all there are. `grass.rs` says the same.
@@ -77,15 +77,18 @@ fn thick(away: f32) -> f32 { return clamp(1.12 - away * 0.075, 0.1, 1.0) * (1.0 
         // The colours of the ground it stands on (`earth` in land.wgsl), so that a meadow goes on where its blades end.
         let k = v.look.r * 0.85 + 0.15;
         let b = blight_at(foot.xy);
-        c = meadow(foot.xy, noise(foot.xy * 0.17 + 5.0), v.look.g, k, b);
+        // As the ground under it, and deeper and bluer where that is damp.
+        c = mix(meadow(foot.xy, noise(foot.xy * 0.17 + 5.0), v.look.g, k, b), mix(tint(LUSH_DARK, b), tint(LUSH_LIGHT, b), k).rgb, smoothstep(0.5, 0.9, v.look.b) * 0.8);
         if (sort == 1u) { c = mix(tint(WOOD_DARK, b), tint(WOOD_LIGHT, b), k).rgb; }
         if (sort == 2u) { c = mix(tint(MARSH_DARK, b), tint(MARSH_LIGHT, b), k).rgb; }
+        c *= mix(1.0, gleam(foot.xy), select(1.0, 0.5, sort == 1u));
         if (sort == 5u) { c = vec3f(0.022, 0.019, 0.018); }
     }
     c *= 1.0 - 0.3 * g.soak.x;
     o.color = vec4f(c, 0.0);
     o.shape = vec4f(n, z);
     o.up = up;
+    o.at = foot.xy;
     o.petal = petal;
     return o;
 }
@@ -101,6 +104,9 @@ fn thick(away: f32) -> f32 { return clamp(1.12 - away * 0.075, 0.1, 1.0) * (1.0 
         let pale = min(m.color.r, min(m.color.g, m.color.b)) > 0.3;
         if (m.petal.z > 4.0 && max(q.x, q.y) < 0.34) { c = select(m.color.rgb * 0.16, vec3f(0.78, 0.46, 0.05), pale); }
     }
-    c = mix(c, vec3f(0.72, 0.78, 0.88), (0.4 + 0.5 * step(0.55, m.up)) * g.fall.w);
+    // Snow, and before it rime, which begins at the tips; on warm ground there is neither.
+    let cold = 1.0 - hearth(m.at);
+    c = mix(c, vec3f(0.72, 0.78, 0.88), (0.4 + 0.5 * step(0.55, m.up)) * g.fall.w * cold);
+    c = mix(c, vec3f(0.60, 0.70, 0.80), smoothstep(0.15, 0.95, m.up) * g.soak.z * 0.6 * cold);
     return Surface(vec4f(c, pack_alpha(0.0, 0.0)), pack_shape(normalize(m.shape.xyz), m.shape.w));
 }

@@ -36,3 +36,5 @@ fn far_off(c: vec3f, p: vec3f, away: f32, sky: f32) -> vec3f {
     return mix(c, tint(HAZE, blight_at(p.xy)).rgb, (1.0 - exp(-away * 0.0065)) * smoothstep(0.1, 0.5, sky));
 }
 fn weathered(c: vec3f, px: vec2i, p: vec3f, n: vec3f, way: vec3f, away: f32) -> vec3f { return weather(c, px, p, n, way, away); }
+/// Corners that no sky gets into. In what rooms the land has they are as dark as the rest: four more looks are not worth their length here.
+fn cornered(px: vec2i, p: vec3f, n: vec3f, away: f32) -> f32 { return 0.0; }

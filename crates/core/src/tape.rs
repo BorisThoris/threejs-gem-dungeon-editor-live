@@ -8,15 +8,18 @@
 use crate::craft::Work;
 use crate::data::*;
 use crate::ether::{Body, Grain};
+use crate::home::Home;
+use crate::house::Shown;
 use crate::state::*;
 use crate::tuning::DT;
+use crate::wounds::Bites;
 use gem_matter::Stuff;
 use std::fmt::{Debug, Write};
 
 /// Steps between two marks: how finely a tape can say where it parts.
 pub const EVERY: u32 = 60;
 /// Goes up when `sums` counts anything otherwise: marks made by another count say nothing about this one's.
-const COUNT: u32 = 2;
+const COUNT: u32 = 3;
 
 /// How a run began. These are not the same thing: a floor that is come back to is not quite one that was walked down to.
 #[derive(Clone, PartialEq, Debug)]
@@ -24,13 +27,22 @@ pub enum Start { New { seed: u32, delver: Delver }, /// In the yard, with these 
     Above { seed: u32, delver: Delver, open: u8 }, /// By somebody who has found odd places before; in the yard if there is an `open`.
     Knowing { seed: u32, delver: Delver, open: Option<u8>, known: crate::odd::Known }, /// The text of `World::checkpoint`.
     From(String) }
-impl Start { pub fn world(&self) -> Option<World> { match self { Start::New { seed, delver } => Some(World::new(*seed, *delver)), Start::Above { seed, delver, open } => Some(World::above_with(*seed, *delver, *open)), Start::From(text) => World::resume(text),
-    Start::Knowing { seed, delver, open: Some(open), known } => Some(World::above_knowing(*seed, *delver, *open, Some(known.clone()))),
-    Start::Knowing { seed, delver, open: None, known } => Some(World::knowing(*seed, *delver, Some(known.clone()))) } } }
+impl Start {
+    pub fn world(&self) -> Option<World> { self.world_as(Home::default(), Shown::default()) }
+    /// The same, in a place above that has seen something already.
+    pub fn world_as(&self, home: Home, shown: Shown) -> Option<World> { match self {
+        Start::New { seed, delver } => Some(World::new(*seed, *delver)),
+        Start::Above { seed, delver, open } => Some(World::above_as(*seed, *delver, *open, home, shown)),
+        Start::From(text) => World::resume_as(text, home, shown),
+        Start::Knowing { seed, delver, open: Some(open), known } => Some(World::raised(*seed, *delver, *open, Some(known.clone()), home, shown)),
+        Start::Knowing { seed, delver, open: None, known } => Some(World::knowing(*seed, *delver, Some(known.clone()))),
+    } }
+}
 
 /// What a menu does to the world, between two steps.
 #[derive(Clone, PartialEq, Debug)]
-pub enum Between { UseItem(usize), Swap(usize, usize), Equip(Weapon), Guess(Vec<(Item, Item)>), FaceCrown, ClimbOut, ContinueCycle, /// What is done at a forge, an anvil or lit coals: `craft::Work`.
+pub enum Between { UseItem(usize), Swap(usize, usize), Equip(Weapon), Guess(Vec<(Item, Item)>), FaceCrown, ClimbOut, ContinueCycle, /// How much of a wound the player is to feel.
+    Wounds(Bites), /// What is done at a forge, an anvil or lit coals: `craft::Work`.
     Mend, Bind(Stuff), Snuff }
 impl Between {
     pub fn on(&self, w: &mut World) {
@@ -42,6 +54,7 @@ impl Between {
             Between::FaceCrown => w.face_crown(),
             Between::ClimbOut => w.climb_out(),
             Between::ContinueCycle => w.continue_cycle(),
+            Between::Wounds(b) => w.set_bites(*b),
             Between::Mend => { let mend = w.bench().and_then(|b| b.jobs.into_iter().map(|j| j.work).find(|k| matches!(k, Work::Mend { .. }))); if let Some(k) = mend { let _ = w.work_bench(k); } }
             Between::Bind(s) => { let _ = w.work_bench(Work::Bind(*s)); }
             Between::Snuff => { let _ = w.work_bench(Work::Snuff); }
@@ -56,6 +69,7 @@ impl Between {
             Between::FaceCrown => write!(o, "do crown"),
             Between::ClimbOut => write!(o, "do climb"),
             Between::ContinueCycle => write!(o, "do again"),
+            Between::Wounds(b) => write!(o, "do wounds {}", *b as usize),
             Between::Mend => write!(o, "do mend"),
             Between::Bind(s) => write!(o, "do bind {s:?}"),
             Between::Snuff => write!(o, "do snuff"),
@@ -72,6 +86,7 @@ impl Between {
             "crown" => Between::FaceCrown,
             "climb" => Between::ClimbOut,
             "again" => Between::ContinueCycle,
+            "wounds" => Between::Wounds(*Bites::ALL.get(of.parse::<usize>().ok()?)?),
             "mend" => Between::Mend,
             "bind" => Between::Bind(crate::craft::named(of)?),
             "snuff" => Between::Snuff,
@@ -136,7 +151,8 @@ pub enum Entry { /// So many steps alike.
 
 /// How a run began and all that was done to it since.
 #[derive(Clone, PartialEq, Debug)]
-pub struct Tape { pub start: Start, /// Which count its marks were made by, and the names of the parts.
+pub struct Tape { pub start: Start, /// What the place above had seen by then. Nothing is said of it where there was nothing.
+    pub home: Home, pub shown: Shown, /// Which count its marks were made by, and the names of the parts.
     count: u32, pub parts: Vec<String>, pub entries: Vec<Entry> }
 
 /// Two runs were still alike after step `from`, and not after step `to`. A tape parted at step 0 was never the same world:
@@ -161,6 +177,10 @@ impl Tape {
         let mut o = format!("{HEAD}\n");
         let _ = match &self.start { Start::New { seed, delver } => writeln!(o, "new {seed} {}", *delver as usize), Start::Above { seed, delver, open } => writeln!(o, "above {seed} {} {open}", *delver as usize), Start::From(text) => writeln!(o, "from {text}"),
             Start::Knowing { seed, delver, open, known } => writeln!(o, "knowing {seed} {} {} {}", *delver as usize, open.map_or("-".into(), |n| n.to_string()), known.to_text()) };
+        if (&self.home, &self.shown) != (&Home::default(), &Shown::default()) {
+            let deeds: Vec<String> = self.shown.deeds.iter().map(|d| (*d as usize).to_string()).collect();
+            let _ = writeln!(o, "above1 stuffs={} deeds={} | {}", self.shown.stuffs, deeds.join(","), self.home.to_text());
+        }
         let _ = writeln!(o, "marks {} {}", self.count, self.parts.join("|"));
         let (mut was, mut saw) = (Given::default(), Look::Aim);
         for e in &self.entries {
@@ -193,8 +213,20 @@ impl Tape {
             ("from", s) => Start::From(s.into()),
             _ => return None,
         };
-        let (count, parts) = lines.next()?.strip_prefix("marks ")?.split_once(' ')?;
-        let mut t = Tape { start, count: count.parse().ok()?, parts: parts.split('|').map(String::from).collect(), entries: vec![] };
+        let mut line = lines.next()?;
+        let (mut home, mut shown) = (Home::default(), Shown::default());
+        if line.starts_with("above1 ") {
+            let (s, h) = line.split_once(" | ")?;
+            home = Home::from_text(h);
+            for (k, v) in s.split(' ').filter_map(|w| w.split_once('=')) { match k {
+                "stuffs" => shown.stuffs = v.parse().ok()?,
+                "deeds" => shown.deeds = v.split(',').filter_map(|d| Deed::from_index(d.parse().ok()?)).collect(),
+                _ => return None,
+            } }
+            line = lines.next()?;
+        }
+        let (count, parts) = line.strip_prefix("marks ")?.split_once(' ')?;
+        let mut t = Tape { start, home, shown, count: count.parse().ok()?, parts: parts.split('|').map(String::from).collect(), entries: vec![] };
         let (mut g, mut look) = (Given::default(), Look::Aim);
         for l in lines {
             t.entries.push(if let Some(s) = l.strip_prefix("do ") { Entry::Between(Between::read(s)?) } else if let Some(s) = l.strip_prefix('=') {
@@ -242,19 +274,25 @@ impl Tape {
 }
 fn unlike(names: &[String], a: &[u32], b: &[u32]) -> Vec<String> { names.iter().zip(a.iter().zip(b)).filter(|(_, (a, b))| a != b).map(|(n, _)| n.clone()).collect() }
 
+/// What a tape means that says nothing of wounds: one from before there were any still plays.
+const UNSAID: Bites = Bites::Off;
+
 /// Writes a tape while a run is played. It reads the world and never touches it.
-pub struct Recorder { tape: Tape, at: u32, eyes: Eyes }
+pub struct Recorder { tape: Tape, at: u32, eyes: Eyes, bites: Bites }
 impl Recorder {
     /// `w` is what `start` has just made, before its first step. None in the lab, which writes the world in too many ways.
     pub fn new(start: Start, w: &World) -> Option<Recorder> {
         if w.sim.lab { return None; }
-        let mut r = Recorder { tape: Tape { start, count: COUNT, parts: sums(w).iter().map(|s| s.0.into()).collect(), entries: vec![] }, at: 0, eyes: Eyes::of(w) };
+        let mut r = Recorder { tape: Tape { start, home: w.home.clone(), shown: w.shown.clone(), count: COUNT, parts: sums(w).iter().map(|s| s.0.into()).collect(), entries: vec![] }, at: 0, eyes: Eyes::of(w), bites: UNSAID };
         r.mark(w);
         Some(r)
     }
     fn mark(&mut self, w: &World) { self.tape.entries.push(Entry::Mark(marked(w))); }
     /// After every step: what it was given, and where the eyes were then. Without a view they follow the player's face.
     pub fn step(&mut self, input: &Input, view: Option<View>, w: &World) {
+        // The shell says this before a step and no menu does, so here is where it is seen.
+        let bites = w.player.wounds.bites;
+        if bites != self.bites { self.bites = bites; self.tape.entries.push(Entry::Between(Between::Wounds(bites))); }
         let given = Given::from(input);
         let bits = |v: View| (v.yaw.to_bits(), v.pitch.to_bits());
         let last = self.tape.entries.iter().rev().find_map(|e| if let Entry::Steps { look, .. } = e { Some(*look) } else { None }).unwrap_or(Look::Aim);
@@ -280,9 +318,10 @@ pub struct Player { tape: Tape, next: usize, /// Of the steps alike at `next`, h
 impl Player {
     /// None when it does not begin with anything this build can make a world of.
     pub fn new(tape: &Tape) -> Option<(World, Player)> {
-        let w = tape.start.world()?;
+        let mut w = tape.start.world_as(tape.home.clone(), tape.shown.clone())?;
         let mut p = Player { tape: tape.clone(), next: 0, done: 0, at: 0, eyes: Eyes::of(&w), from: 0, parted: None };
         p.check(&w);
+        w.set_bites(tape.entries.iter().find_map(|e| if let Entry::Between(Between::Wounds(b)) = e { Some(*b) } else { None }).unwrap_or(UNSAID));
         Some((w, p))
     }
     /// Whatever lay between, and then one step. False when there was no step left; what still lay there is done all the same.
@@ -341,6 +380,7 @@ impl Sum {
         for s in &b.skin { self.n(s.stuff as u64 | (s.held as u64) << 8 | (s.heat as u64) << 16 | (s.frail as u64) << 24 | (s.worth.to_bits() as u64) << 32); }
         self.f(&[b.leak, b.spent, b.roast]);
         self.i(&[b.left as i32, b.worn as i32, b.hot as i32, b.warm as i32]);
+        for d in b.damps() { self.f(&[d.wet, d.cold, d.share]); self.n(d.of as u64 | (d.with as u64) << 8); }
         // Only what there is of it, as below.
         if b.ill > 0. || b.sick != 0. || b.drawn { self.f(&[b.ill, b.sick]); self.b(&[b.drawn]); }
     }
@@ -351,7 +391,7 @@ impl Write for Sum { fn write_str(&mut self, s: &str) -> std::fmt::Result { for 
 /// A number for every part of the world that decides how it goes on, by name. Field by field, so that a build in which
 /// something has got a new field can still be held to a tape from before it.
 ///
-/// Not in it, because nothing follows from them: words (`notice`, `prompt`, `lore.unknown`), `events`, `lights`, `tread`, `traces` and `smoke`, colours, `rev`s,
+/// Not in it, because nothing follows from them: words (`notice`, `prompt`, `lore.unknown`), `events`, `lights`, `tread`, `traces` and `smoke`, what was seen to happen (`codex`), colours, `rev`s,
 /// what is worked out afresh from the rest (the fields that lead somewhere, `Below`) and room to work in. Not in it, because
 /// they are private to their modules: which body a grain is climbing onto, how pieces and lost weapons tumble (a piece is only counted), how
 /// fast furniture sinks, which way round a creature circles, oil about to drip, what the player let loose a moment ago (`fate`), whether a door's leaf is lit, and the place at
@@ -359,8 +399,8 @@ impl Write for Sum { fn write_str(&mut self, s: &str) -> std::fmt::Result { for 
 pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
     let part = |name: &'static str, go: &dyn Fn(&mut Sum)| { let mut h = Sum::new(); go(&mut h); (name, h.0) };
     // Every field by name, so that a new one has to be thought of here. Those with an underscore are left out for the reasons above.
-    let World { seed: _, cycle: _, delver: _, floor: f, depth: _, phase: _, phase_t: _, time: _, dwell: _, grains: _, fires: _, building: _, pools: _, props: _, lost: _, stores, met: _, fallen, growth: _, life, sky, green, player: p, mobs: _,
-        lights: _, alarm: _, heat: _, warden_says: _, toll: _, prompt: _, secrets, hoard, wonder, odds, notice: _, notice_at: _, mapped: _, lore: _, arena: _, boss: _, memory: _, stats: _, ended_by: _, fate, deeds: _, events: _, tread: _, traces: _, smoke: _, ways, sim: s } = w;
+    let World { seed: _, cycle: _, delver: _, floor: f, depth: _, phase: _, phase_t: _, time: _, dwell: _, grains: _, fires: _, building: _, pools: _, props: _, lost: _, stores, met: _, fallen, growth: _, life, sky, green, home, shown: _, player: p, mobs: _,
+        lights: _, alarm: _, heat: _, warden_says: _, toll: _, prompt: _, secrets, hoard, wonder, odds, notice: _, notice_at: _, mapped: _, lore: _, arena: _, boss: _, memory: _, stats: _, ended_by: _, fate, deeds: _, events: _, tread: _, traces: _, smoke: _, codex: _, ways, sim: s } = w;
     vec![
         part("run", &|h| {
             h.i(&[w.seed as i32, w.cycle as i32, w.depth as i32, w.delver as i32, w.phase as i32, w.toll, w.stats.taken, w.stats.spent, w.stats.lives_lost, w.stats.kills, w.stats.rooms]);
@@ -368,6 +408,8 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             h.b(&[w.mapped, w.stats.floor_lamp, ways.above]);
             h.i(&[ways.by as i32, ways.dives as i32, ways.open as i32]);
             h.n(w.met);
+            // Only when there is something, so that a tape from before anybody lived above still holds.
+            if *home != Home::default() { h.t(home); }
             for c in &w.lore.charge { h.n(*c as u64); }
             for d in &w.deeds { h.n(*d as u64); }
             // What has been tried is not paid for again. How lives went is only told.
@@ -391,6 +433,7 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             // Only what there is of it, so that a tape from before there were debts still holds.
             if p.owed > 0 { h.i(&[p.owed]); }
             if p.ill > 0. || p.mends > 0. { h.f(&[p.ill, p.mends]); }
+            if !p.wounds.whole() { h.f(&p.wounds.told_by()); }
         }),
         part("creatures", &|h| for m in &w.mobs {
             h.i(&[m.id as i32, m.kind as i32, m.mode as i32, m.hp, m.max_hp, m.room, m.wounds]);
@@ -427,6 +470,7 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             for m in &w.building.marked { h.i(&[m.x, m.y]); for c in &m.chips { h.n(c.side as u64); h.f(&[c.along, c.h, c.r]); } }
             for k in w.building.weak.iter().chain(&s.gaps) { h.i(&[k.x, k.y, k.room as i32]); h.f(&[k.ground, k.left]); }
             for k in &w.building.falls { h.n(k.thing as u64); h.f(&[k.x, k.y, k.at]); }
+            for i in &w.building.held { h.n(*i as u64); }
             h.n(w.building.rests.len() as u64);
         }),
         part("stores", &|h| for k in stores { h.u(&[k.gate, k.stuff as usize]); h.f(&[k.left, k.from.unwrap_or(-1.)]); }),
@@ -438,7 +482,7 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
         }),
         part("hoard", &|h| {
             for c in hoard { h.u(&[c.thing, c.whose as usize]); h.t(&c.holds); h.b(&[c.known]); }
-            if let Some(m) = wonder { h.u(&[m.what as usize, m.room]); h.f(&[m.at.0, m.at.1, m.since, m.dark]); h.i(&[m.rung as i32]); h.b(&[m.seen, m.read]); }
+            if let Some(m) = wonder { h.u(&[m.what as usize, m.room]); h.f(&[m.at.0, m.at.1, m.since, m.dark, m.hums]); h.i(&[m.rung as i32]); h.b(&[m.seen, m.read]); }
             if odds.draw.what.is_some() || odds.known.is_some() { h.t(odds); }
         }),
         part("furniture", &|h| for k in &w.props { h.n(k.thing as u64); h.n(k.holds.map_or(0, |s| s as u64 + 1)); h.f(&[k.left, k.hole.0, k.hole.1, k.sunk]); h.body(&k.body); }),
@@ -468,7 +512,7 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
         part("the Warden's mind", &|h| { let m = &s.warden; h.f(&[m.lured_until, m.scent_at, m.back_at, m.beat_at, m.search, m.braced_until, m.bit_until, s.stolen, s.pulled]); h.b(&[m.learned, m.kept_out]); h.i(&[m.wounds]); }),
         part("the rest", &|h| {
             for v in [&s.walk, &s.thru, &s.shun, &s.deaf] { h.b(v); }
-            for n in &s.noises { h.f(&[n.x, n.y, n.r]); h.b(&[n.mine]); }
+            for n in &s.noises { h.f(&[n.x, n.y, n.r]); h.b(&[n.mine, n.alarm]); }
             for (room, until) in &s.wards { h.n(*room as u64); h.f(&[*until]); }
             h.f(&[s.stride, s.loud_at, s.still, s.lamp_for, s.draft_at, s.beat_t, s.pitch, s.swing_tilt, s.coming, s.hiss_at, s.frost_at]);
             h.b(&[s.dirty, s.struck, s.books_used, s.told_husk, s.told_dull]); h.b(&s.bought);
@@ -476,6 +520,8 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             h.t(&(s.plate_under, s.edge)); h.u(&s.drawn);
             for (of, n) in s.salvaging.all() { h.i(&[of as i32, n as i32]); }
             for n in &s.owing { h.n(*n as u64); }
+            // What the shopkeeper is short of says what he pays for later.
+            if let Some(c) = &s.commission { h.i(&[c.stuff as i32, c.grains as i32, c.gems]); h.b(&[c.paid]); }
         }),
     ]
 }

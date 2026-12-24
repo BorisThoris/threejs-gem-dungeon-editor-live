@@ -7,7 +7,9 @@ use gem_core::World;
 use gem_matter::{breaks::Breaks, ring::Timbre};
 
 /// Seconds between two that are told apart, and how much softer than what has just been heard the softest of them may be.
-const APART: f32 = 0.055;
+pub const APART: f32 = 0.055;
+/// The same between two things that come apart: each of those is many sounds by itself.
+pub const BREAKS: f32 = 0.11;
 const UNDER: f32 = 0.2;
 /// Seconds in which that is down to a third again.
 const FADES: f32 = 0.3;
@@ -23,12 +25,12 @@ impl Heap {
         self.wait.push((t, at, loud));
     }
     /// A frame on: who of those that waited is to be heard now.
-    pub fn next(&mut self, dt: f32, mut play: impl FnMut(Touch, Place)) {
+    pub fn next(&mut self, dt: f32, apart: f32, mut play: impl FnMut(Touch, Place)) {
         self.busy = (self.busy - dt).max(0.);
         self.heard *= (-dt / FADES).exp();
         // The first after a while waits for nobody.
         if self.wait.is_empty() || self.busy > 0. { return; }
-        self.busy = APART;
+        self.busy = apart;
         self.wait.sort_by(|a, b| b.2.total_cmp(&a.2));
         let first = self.wait[0];
         // One of another sort is heard beside it: an iron bar among stones.
@@ -75,7 +77,7 @@ mod tests {
         for i in 0..60 {
             if i < 30 { for k in 0..4 { h.add(of(Stuff::Stone, 0.2 + 0.1 * k as f32), HERE); } }
             if i == 12 { h.add(of(Stuff::Iron, 0.4), HERE); }
-            h.next(1. / 60., |t, _| { first.get_or_insert(i); said.push(t); });
+            h.next(1. / 60., APART, |t, _| { first.get_or_insert(i); said.push(t); });
         }
         let stones: Vec<_> = said.iter().filter(|t| t.on == Stuff::Stone).collect();
         assert!((6..=10).contains(&stones.len()), "{} of 120", stones.len());
@@ -86,7 +88,7 @@ mod tests {
         let mut h = Heap::default();
         let mut n = 0;
         h.add(of(Stuff::Stone, 1.), HERE);
-        for i in 0..90 { if i == 6 || i == 80 { h.add(Touch { force: 0.05, ..of(Stuff::Stone, 0.05) }, HERE); } h.next(1. / 60., |_, _| n += 1); }
+        for i in 0..90 { if i == 6 || i == 80 { h.add(Touch { force: 0.05, ..of(Stuff::Stone, 0.05) }, HERE); } h.next(1. / 60., APART, |_, _| n += 1); }
         assert_eq!(n, 2);
     }
 
