@@ -52,8 +52,15 @@ const ABOVE: usize = SHADERS.len() - 4;
 pub enum Late { ComposeAbove, LightLow, FxLow, AirLow, Land, Hand }
 impl Late {
     pub const ALL: [Late; 6] = [Late::ComposeAbove, Late::LightLow, Late::FxLow, Late::AirLow, Late::Land, Late::Hand];
-    /// Whether a floor with a sky over it, or with great heights, is drawn with this one.
+    /// Whether a floor with a sky over it, or with great heights, is drawn with this one once it is there.
     pub fn wanted(self, sky: bool, high: bool) -> bool { match self { Late::Hand => true, Late::ComposeAbove | Late::Land => sky, _ => !high } }
+    /// Whether it is made while the title stands, if the yard comes next: what is long enough to be worth standing still for there.
+    pub fn on_title(self) -> bool { matches!(self, Late::ComposeAbove | Late::Land) }
+    /// Whether such a floor is not shown before this one is there. The card and the two pours around it take longer than to make
+    /// what is short, which whoever sees the floor first waits for.
+    pub fn holds_up(self, sky: bool, high: bool) -> bool { self.on_title() && self.wanted(sky, high) }
+    /// What walks to a lamp on floors without great heights only. Nobody waits for it: see `Gpu::low`.
+    pub fn low(self) -> bool { matches!(self, Late::LightLow | Late::FxLow | Late::AirLow) }
     pub fn shader(self) -> (&'static str, &'static str) { SHADERS[match self { Late::Land => 0, Late::Hand => HAND, _ => ABOVE + self as usize }] }
 }
 
@@ -276,10 +283,10 @@ impl Gpu {
     }
     /// Whether there is yet what walks to a lamp on floors without great heights only. Until then what every floor can be drawn with,
     /// and the land and the title are, draws those too, and `Level::tall` writes their heights for it.
-    pub fn low(&self) -> bool { [Late::LightLow, Late::FxLow, Late::AirLow].iter().all(|k| self.late[*k as usize].get().is_some()) }
+    pub fn low(&self) -> bool { self.to_make(Late::low).is_none() }
     pub fn slabs_by(&self, which: Program) -> &RenderPipeline { match which { Program::Built => &self.pipes.level, Program::Land => self.late(Late::Land) } }
-    /// Which of those that such a floor is drawn with is still to be made.
-    pub fn to_make(&self, sky: bool, high: bool) -> Option<Late> { Late::ALL.into_iter().find(|k| k.wanted(sky, high) && self.late[*k as usize].get().is_none()) }
+    /// The first of `these` that is still to be made.
+    pub fn to_make(&self, these: impl Fn(Late) -> bool) -> Option<Late> { Late::ALL.into_iter().find(|k| these(*k) && self.late[*k as usize].get().is_none()) }
     pub fn new(adapter: &Adapter, device: Device, queue: Queue, out: TextureFormat, sheet: (u32, u32, &[u8]), atlas: &Atlas) -> Gpu {
         let d = &device;
         // Light adds up past white. Where half floats cannot be blended into, eight bits hold a quarter of the range each.
