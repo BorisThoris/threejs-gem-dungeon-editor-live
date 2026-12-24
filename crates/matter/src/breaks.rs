@@ -63,6 +63,7 @@ impl Stuff {
             Stuff::Wilful => const { &row(3., 4000., 4000., 0.3, Rings) },
             Stuff::Lode => const { &row(2., 1200., 27., 0.8, Blocks) },
             Stuff::Leaf => const { &row(0.04, 6., 20., 0.2, Gives) },
+            Stuff::Glimmer => const { &row(0.1, 20., 20., 0.2, Gives) },
         }
     }
     pub const fn breaks(self) -> Breaks { self.bears().breaks }

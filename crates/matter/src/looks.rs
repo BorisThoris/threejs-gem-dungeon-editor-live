@@ -39,8 +39,8 @@ pub struct State { pub stain: Stain, pub frail: u8, pub raw: u8, pub damp: Wet }
 
 const COAL: [f32; 3] = [22., 18., 17.];
 const ASHES: [f32; 3] = [124., 116., 112.];
-/// `palette::RUST`, from its shadow to its light.
-const RUSTS: [[f32; 3]; 3] = [[58., 27., 24.], [100., 50., 34.], [138., 80., 46.]];
+/// From its shadow to its light. Duller and darker than `palette::RUST`: beside a lamp that one glows like hot iron.
+const RUSTS: [[f32; 3]; 3] = [[40., 25., 21.], [64., 43., 33.], [84., 58., 42.]];
 const PALE: [f32; 3] = [190., 186., 200.];
 const CRACK: [f32; 3] = [14., 11., 16.];
 const RIME: [f32; 3] = [176., 226., 255.];
@@ -115,10 +115,10 @@ pub fn shown(s: Stuff, rgb: [u8; 3], is: &State, at: V, i: usize) -> ([u8; 3], u
         gloss += (shine as f32 - gloss) * raw;
     }
     if k.rust > 0 && looks.rusts {
-        // It starts in places, dark at the edge and light in the middle, and runs together.
+        // It starts in places, dark at the edge and light in the middle; bare iron is left between them, however long it goes on.
         let much = of(k.rust);
-        let there = (blot(at) + 0.22 * (whim(i) - 0.5) - (1. - 0.85 * much)) * 6.6;
-        if there > 0. { c = mix(c, RUSTS[(there as usize).min(2)].map(|v| v * (0.55 + 0.45 * lit)), 0.92); gloss = 0.; } else { c = mix(c, RUSTS[0], 0.35 * much); }
+        let there = (blot(at) + 0.22 * (whim(i) - 0.5) - (1. - 0.7 * much)) * 6.6;
+        if there > 0. { c = mix(c, RUSTS[(there as usize).min(2)].map(|v| v * (0.55 + 0.45 * lit)), 0.92); gloss = 0.; } else { c = mix(c, RUSTS[0], 0.25 * much); }
     }
     if k.eaten > 0 && let Some(by) = looks.eaten {
         // Pits, with what is left of what ate them round the rim.
@@ -222,7 +222,7 @@ mod tests {
         assert_eq!(list(|l| l.snaps), [Iron, Stone]);
         assert_eq!(list(|l| l.eaten.is_some()), [Iron, Creeper, Fungus]);
         // Foul air burns and does not run, so by its row it chars as well; nothing is made of it.
-        assert_eq!(list(|l| l.chars), [Bone, Flesh, Cloth, Wood, Creeper, Fungus, Leaf, Damp, Bark]);
+        assert_eq!(list(|l| l.chars), [Bone, Flesh, Cloth, Wood, Creeper, Fungus, Leaf, Damp, Glimmer, Bark]);
         // And what cannot, does not show.
         for (name, is) in states() { if !can(Gold, name) && name != "burnt" { assert_eq!(shown(Gold, [200, 160, 60], &is, V(0.1, 0.1, 0.1), 5).0, [200, 160, 60], "{name}"); } }
     }
