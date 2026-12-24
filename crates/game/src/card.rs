@@ -19,6 +19,7 @@ mod web {
     use std::cell::Cell;
     use std::sync::Arc;
     use wasm_bindgen::{JsCast, closure::Closure};
+    use web_sys::WebGl2RenderingContext as Gl;
     use winit::window::Window;
 
     /// The first way that gives the canvas something to draw on. A canvas that was refused one kind can still be given the other.
@@ -40,6 +41,37 @@ mod web {
         Back }
     thread_local! { static CARD: Cell<Card> = const { Cell::new(Card::Here) }; }
     pub fn card() -> Card { CARD.get() }
+    /// How long the card takes for a picture, asked now and then. WebGL 2 can tell where the browser lets it; WebGPU tells the renderer itself.
+    pub struct Clock { gl: Option<Gl>, asked: Option<web_sys::WebGlQuery>, open: bool, wait: u32 }
+    const ELAPSED: u32 = 0x88BF; // TIME_ELAPSED_EXT
+    /// Pictures after which an answer is no longer waited for.
+    const LOST: u32 = 600;
+    impl Clock {
+        /// Of the canvas that is drawn on. Once there is a renderer: whoever asks a canvas for a kind first decides which it has.
+        pub fn new() -> Clock {
+            let gl = web_sys::window().and_then(|w| w.document()).and_then(|d| d.get_element_by_id("game")).and_then(|c| c.dyn_into::<web_sys::HtmlCanvasElement>().ok())
+                .and_then(|c| c.get_context("webgl2").ok().flatten()).and_then(|g| g.dyn_into::<Gl>().ok())
+                .filter(|g| g.get_extension("EXT_disjoint_timer_query_webgl2").ok().flatten().is_some());
+            Clock { gl, asked: None, open: false, wait: 0 }
+        }
+        /// Before a picture. Returns the milliseconds of the last one that was asked about, once they are known.
+        pub fn begin(&mut self) -> Option<f32> {
+            let gl = self.gl.as_ref()?;
+            let mut ms = None;
+            if let Some(q) = &self.asked && gl.get_query_parameter(q, Gl::QUERY_RESULT_AVAILABLE).as_bool() == Some(true) {
+                // Whether the card changed its beat meanwhile is not asked: the page would stand until the card has caught up. One odd answer does no harm.
+                ms = gl.get_query_parameter(q, Gl::QUERY_RESULT).as_f64().map(|n| (n / 1e6) as f32);
+                gl.delete_query(Some(q));
+                self.asked = None;
+            }
+            self.wait += 1;
+            if self.wait > LOST && let Some(q) = self.asked.take() { gl.delete_query(Some(&q)); }
+            if self.wait >= 10 && self.asked.is_none() && let Some(q) = gl.create_query() { gl.begin_query(ELAPSED, &q); (self.asked, self.open, self.wait) = (Some(q), true, 0); }
+            ms
+        }
+        /// And after it.
+        pub fn end(&mut self) { if let (true, Some(gl)) = (std::mem::take(&mut self.open), &self.gl) { gl.end_query(ELAPSED); } }
+    }
     /// Everything is being made anew.
     pub fn taken() { CARD.set(Card::Here); }
 
@@ -56,7 +88,7 @@ mod web {
     }
 }
 #[cfg(target_arch = "wasm32")]
-pub use web::{Card, card, listen, open, taken};
+pub use web::{Card, Clock, card, listen, open, taken};
 
 #[cfg(test)]
 mod tests {

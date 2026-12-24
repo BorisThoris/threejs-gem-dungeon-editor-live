@@ -97,6 +97,15 @@ impl Floor {
     }
 }
 
+impl Ways {
+    /// The foot of the stair somebody came by, on the floor where it comes out.
+    pub(crate) fn comes_out(self, depth: u32, f: &mut Floor) {
+        let by = self.by as usize;
+        if !self.above || DEEP[by] != depth { return; }
+        if let Some((x, y, _)) = f.cut_foot(by) && by > 0 { f.start = (x, y); }
+    }
+}
+
 impl World {
     /// In the yard, about to begin.
     pub fn above(seed: u32, delver: Delver) -> World { World::above_with(seed, delver, 0) }
@@ -135,8 +144,7 @@ impl World {
             f.start = if dives == 0 { START } else { WAYS[by] };
             return f;
         }
-        if DEEP[by] != self.depth { return f; }
-        if let Some((x, y, _)) = f.cut_foot(by) && by > 0 { f.start = (x, y); }
+        self.ways.comes_out(self.depth, &mut f);
         f
     }
     /// Whoever comes in by a back way finds nobody standing at the foot of the stair.
@@ -173,9 +181,8 @@ impl World {
     pub(crate) fn go_under(&mut self, by: usize) {
         self.note_open();
         let by = by.min(WAYS.len() - 1);
-        let again = self.ways.dives > 0;
+        let (again, seed) = (self.ways.dives > 0, self.seed_under());
         if again && !self.ways.stays {
-            let seed = self.seed.wrapping_mul(1664525).wrapping_add(1013904223 + self.ways.dives);
             let fresh = World::arriving(seed, self.delver, blank(0, 0, 1, 1, vec![]));
             (self.seed, self.cycle, self.stats, self.lore) = (seed, 0, fresh.stats, fresh.lore);
             self.sim.lore_seed = seed;
@@ -189,6 +196,8 @@ impl World {
         self.enter(DEEP[by]);
         (self.phase, self.phase_t) = (Phase::Descend, 0.);
     }
+    /// The seed of what is under the yard the next time somebody goes down.
+    pub(crate) fn seed_under(&self) -> u32 { if self.ways.dives > 0 && !self.ways.stays { self.seed.wrapping_mul(1664525).wrapping_add(1013904223 + self.ways.dives) } else { self.seed } }
     /// Down through the gate, from wherever one is.
     pub fn lab_under(&mut self) { self.go_under(0); }
     /// Up by the way one came, from wherever one is.

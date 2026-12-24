@@ -7,7 +7,7 @@ use crate::blame::Spark;
 use crate::map::*;
 use crate::state::*;
 use crate::tuning::{DT, gas::*, senses::*};
-use gem_matter::{Act, Can, Figure, Meet, Stuff, anatomy, bank::{Airs, meet, sears}, plan, pose};
+use gem_matter::{Act, Can, Figure, Meet, Stuff, anatomy, bank::{Airs, fumes, meet, sears}, plan, pose};
 use std::sync::OnceLock;
 
 /// Every stuff that has a way of hanging in the air. Smoke is first.
@@ -312,10 +312,10 @@ impl World {
         for f in self.fires.iter().filter(|f| f.heat > 0.) {
             let i = (f.y * self.floor.w + f.x) as usize;
             s.put(0, i, f.heat * SMOKES * secs);
-            for k in (1..KINDS).filter(|k| HANGS[*k].row().flow.is_some_and(|f| f.fuel > 0.)) {
+            for (o, k) in Stuff::ALL.into_iter().filter_map(|o| Some((o, kind_of(fumes(o)?)?))).filter(|o| o.1 > 0) {
                 // As much as goes up is gone from the floor, and no more goes up than there is room for.
                 let room = (f.heat * FUMES * secs).min(1. - s.of_kind(k, i));
-                if room > 0. { let up = self.pools.drain(f.x, f.y, room * HOLDS, |s| s == HANGS[k]).min(room * HOLDS); s.put(k, i, up / HOLDS); }
+                if room > 0. { let up = if o == HANGS[k] { self.pools.drain(f.x, f.y, room * HOLDS, |s| s == o) } else { self.pools.drain_under(f.x, f.y, room * HOLDS, o) }.min(room * HOLDS); s.put(k, i, up / HOLDS); }
             }
         }
         for m in self.mobs.iter().filter(|m| !m.gone && m.burning()) { s.put(0, self.floor.idx(m.x, m.y), (m.body.hot as f32 / 300.).min(1.) * SMOKES * secs); }
