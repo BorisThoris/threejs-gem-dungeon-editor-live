@@ -2,6 +2,7 @@
 
 use gem_core::map::*;
 use gem_core::*;
+use gem_matter::Figure;
 
 /// Where the trap is, and somebody in front of it who looks at it.
 const AT: (f32, f32) = (9.5, 7.5);
@@ -84,6 +85,13 @@ fn nothing_is_thrown_through_a_wall_or_out_of_an_empty_place() {
         assert!(w.floor.tiles[k].open() && w.floor.flags[k] & SOLID == 0, "at {pitch} it ends at {} {}", t.x, t.y);
     }
 }
+/// Its colour is drawn anew for every run, and a heavy one would hold a plate on some runs and not on others.
+#[test]
+fn a_flask_weighs_the_same_in_every_colour() {
+    let of = [Figure::Potion0, Figure::Potion1, Figure::Potion2, Figure::Potion3].map(gem_core::shards::whole);
+    println!("flasks weigh {of:?}");
+    assert!(of.iter().all(|w| (w - of[0]).abs() < of[0] * 0.05), "{of:?}");
+}
 /// What has been thrown on a trap keeps it from going off under whoever comes after. One light thing does not; several do.
 #[test]
 fn a_thing_thrown_on_a_plate_holds_it_down() {
@@ -108,8 +116,8 @@ fn a_thing_thrown_on_a_plate_holds_it_down() {
         (there, jams == 1 && up == 0)
     };
     assert!(holds(&[Item::Bomb], 3.).1, "thrown from three tiles off");
-    for one in [Item::Bomb, Item::Healing] { assert!(holds(&[one], 1.).1, "{one:?} weighs what somebody does who treads on it"); }
-    for one in [Item::Mapping, Item::Rattle] { assert!(!holds(&[one], 1.).1, "{one:?} is too light"); }
+    assert!(holds(&[Item::Bomb], 1.).1, "a bomb is an iron ball and weighs what somebody does who treads on it");
+    for one in [Item::Mapping, Item::Rattle, Item::Healing] { assert!(!holds(&[one], 1.).1, "{one:?} is too light"); }
     assert!(holds(&[Item::Rattle; 3], 1.).1, "and three of them are not");
 }
 #[test]

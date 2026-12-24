@@ -5,7 +5,7 @@ use crate::foes::{BONES, HOT, SHADE};
 use crate::palette::*;
 use crate::rig::{axe, spear, sword};
 use crate::sdf::*;
-use crate::{Act, Figure, Zone};
+use crate::{Act, Figure, Stuff, Zone};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 /// How high the top of a ledge is.
@@ -218,7 +218,8 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
         }
         Potion0 | Potion1 | Potion2 | Potion3 => {
             let kind = look(Potion0);
-            let ink = [mt(LINEN, 0.4), mt(GOLD, 0.2), mt(VIOLET, 0.), mt(MOSS, 0.9)][kind as usize].glow(0.3);
+            // Fired clay whatever its colour, which is another on every run and says nothing about what a flask weighs.
+            let ink = [mt(LINEN, 0.4), mt(GOLD, 0.2), mt(VIOLET, 0.), mt(MOSS, 0.9)][kind as usize].of(Stuff::Brick).glow(0.3);
             m.put(ink, orb(0.17), v(0., 0., 0.17)).join(0., mt(IRON, 1.), Shape::Cyl(0.065, 0.07, 0.01), v(0., 0., 0.37)).join(0., mt(IRON, 1.), Shape::Ring(0.07, 0.022), v(0., 0., 0.42));
             m.put(mt(DRAB, 0.6), Shape::Cyl(0.05, 0.05, 0.01), v(0., 0., 0.48)).dot(v(-0.08, 0.10, 0.26), v(-0.4, 1., 0.6), 0xffffff, 0.3).dot(v(-0.10, 0.12, 0.19), v(-0.4, 1., 0.6), 0xf8f0d2, 0.2);
         }

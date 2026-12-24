@@ -257,7 +257,7 @@ fn dots(m: &Model, all: &[u16], k: f32, first: &[usize], slots: &mut Vec<Slot>, 
             let o = |i: i32| ((i as f32 + 0.5) / n as f32 * 2. - 1.) * half;
             let at = c + x * o(j % n) + y * o(j / n) + d.n * 0.012;
             let (part, own) = place(p, first[i], p.r.back(at - p.t));
-            slots.push(Slot { part, at: own * k, normal: p.r.back(d.n), rgb: bytes(d.rgb), stuff: if d.glow > 0.5 { if d.rgb & 255 > (d.rgb >> 16) { Stuff::Ether } else { Stuff::Ember } } else { stuff_of(p.mat.ramp).unwrap_or(Stuff::Ash) }, glow: (d.glow * 255.) as u8, zone: p.zone, worn: p.worn, over: p.over, core: false, big: 1., thin: false });
+            slots.push(Slot { part, at: own * k, normal: p.r.back(d.n), rgb: bytes(d.rgb), stuff: if d.glow > 0.5 { if d.rgb & 255 > (d.rgb >> 16) { Stuff::Ether } else { Stuff::Ember } } else { p.mat.stuff.or_else(|| stuff_of(p.mat.ramp)).unwrap_or(Stuff::Ash) }, glow: (d.glow * 255.) as u8, zone: p.zone, worn: p.worn, over: p.over, core: false, big: 1., thin: false });
             spots.push(at);
             plate.push(if p.worn { gi + 1 } else { 0 });
         }
