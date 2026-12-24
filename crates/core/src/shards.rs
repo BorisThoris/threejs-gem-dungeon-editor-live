@@ -12,6 +12,8 @@ use crate::nav;
 use crate::rng::Rng;
 use crate::state::*;
 use crate::tuning::{DT, ether::CRUMBS, shards::*};
+use crate::wounds::Strike;
+use gem_matter::arms::Force;
 use gem_matter::breaks::Breaks;
 use gem_matter::{Figure, GRAIN, NONE, Part, Plan, R, Stuff, V, plan, yaw};
 
@@ -794,7 +796,8 @@ impl World {
         let mut struck = false;
         if !s.yours && on(self.player.x, self.player.y, 0.2, 1.6).is_some_and(|v| s.mass * v > HURTS_YOU) {
             struck = true;
-            self.hurt(match s.of.breaks() { Breaks::Blocks => "falling stone", Breaks::Splinters => "falling timber", _ => "something that fell" }, x, y);
+            let f = if s.of.breaks() == Breaks::Shatters { Force::EDGE } else { Force { weight: (s.mass / HURTS).clamp(1., 3.), ..Force::BLUNT } };
+            self.struck(match s.of.breaks() { Breaks::Blocks => "falling stone", Breaks::Splinters => "falling timber", _ => "something that fell" }, x, y, Strike::of(f, s.of, 1.7));
         }
         let mut mobs = std::mem::take(&mut self.mobs);
         for m in mobs.iter_mut().filter(|m| m.fightable() && !m.gone && m.mode != Mode::Dead && m.h < 1.2 && !matches!(m.kind, MobKind::Warden | MobKind::Crown)) {

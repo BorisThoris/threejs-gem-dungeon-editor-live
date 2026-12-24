@@ -22,12 +22,13 @@ pub(crate) fn loudest(of: impl Iterator<Item = Stuff>) -> Option<Stuff> {
 /// What a figure is, for the ear, before anything has happened to it.
 pub fn mostly(f: Figure) -> Stuff {
     static ALL: [OnceLock<Stuff>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
-    *ALL[f as usize].get_or_init(|| loudest(plan(f).slots.iter().map(|s| s.stuff)).unwrap_or(Stuff::Stone))
+    let make = || loudest(plan(f).slots.iter().map(|s| s.stuff)).unwrap_or(Stuff::Stone);
+    match gem_matter::sheet::of(f) { Some(s) => *s.keep(3, make), None => *ALL[f as usize].get_or_init(make) }
 }
 /// Whether there is room inside: walls all the way round, and not hewn out of one piece.
 pub fn hollow(f: Figure) -> bool {
     static ALL: [OnceLock<bool>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
-    *ALL[f as usize].get_or_init(|| {
+    let make = || {
         if mostly(f) == Stuff::Stone { return false; }
         let (p, mut parts) = (plan(f), vec![]);
         pose(f, Act::Idle, 0., &mut parts);
@@ -40,7 +41,8 @@ pub fn hollow(f: Figure) -> bool {
             round.count_ones() >= 22
         };
         top > 0.3 && [0.33, 0.5, 0.67].into_iter().all(walled)
-    })
+    };
+    match gem_matter::sheet::of(f) { Some(s) => *s.keep(4, make), None => *ALL[f as usize].get_or_init(make) }
 }
 /// How far something is on its way from whole to down, if it comes down with `stands` of it left.
 fn gone(left: u32, of: usize, stands: f32) -> f32 { ((1. - left as f32 / of.max(1) as f32) / (1. - stands)).clamp(0., 1.) }

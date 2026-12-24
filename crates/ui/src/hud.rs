@@ -11,6 +11,7 @@ use crate::*;
 use gem_core::map::MobKind;
 use gem_core::tuning::{self, ALARM_MAX};
 use gem_core::{Charge, Ev, Event, Mode};
+use gem_matter::breaks::Breaks;
 
 struct Caption { ev: Ev, text: &'static str, x: f32, y: f32, t: f32 }
 
@@ -25,11 +26,12 @@ pub struct Hud {
     /// How far down the lines at the top of the screen reach, for whatever comes under them.
     pub low: f32, /// How much of a fire is close by, 0..=1.
     pub warm: f32, /// Where the inspector starts, or the way into it.
-    pub panel_y: f32,
+    pub panel_y: f32, /// The wound last heard of, and how long ago.
+    pub ail: Option<(gem_core::wounds::Ail, f32)>,
 }
 
 impl Default for Hud {
-    fn default() -> Hud { Hud { captions: vec![], clock: 0., met: false, oil: 0., gems: 0, lives: 0, chase: 0., gems_t: 9., lives_t: 9., grin: 9., hurt: 9., hit: 9., kill: 9., hurt_at: (0., 0.), hunter: (0., 0.), low: 8., warm: 0., panel_y: 8. } }
+    fn default() -> Hud { Hud { captions: vec![], clock: 0., met: false, oil: 0., gems: 0, lives: 0, chase: 0., gems_t: 9., lives_t: 9., grin: 9., hurt: 9., hit: 9., kill: 9., hurt_at: (0., 0.), hunter: (0., 0.), low: 8., warm: 0., panel_y: 8., ail: None } }
 }
 
 /// What a sound says when captions are on, and how far off it still deserves a line.
@@ -43,7 +45,9 @@ fn caption(e: Ev) -> Option<(&'static str, f32)> {
         WispCalls => ("a voice, calling", 24.), Draft => ("a draft, whistling", 8.), Dart => ("a dart, loosed", 12.), SpikesArm => ("spikes grinding", 6.), FlagCrack => ("the floor cracks", 6.),
         BarHit => ("planks splintering", 40.), GrateDrop => ("a grate slams", 30.), GrateLift => ("a grate lifts", 14.), BombTick => ("a fuse, hissing", 14.), Boom => ("an explosion", 99.), DoorFall => ("a door falling in", 20.), WallFall | RoofFall => ("stone coming down", 24.), PillarGives => ("stone groaning overhead", 16.), Echo => ("a clatter, far off", 99.),
         SnareSprung => ("a wire snaps tight", 40.), BossStrike => ("the floor is struck", 99.), CrownLoses => ("a great plate, falling", 99.), CrownReels => ("something huge, dragging stone", 99.), HeatUp => ("the whole floor shifts", 99.), HuskRise => ("something wet stands up", 16.), Knit => ("a wound closing", 8.), Ignite => ("fire taking hold", 14.), Freeze => ("water, creaking", 8.), IceBreaks => ("ice breaking", 12.), Pull => ("the Warden, breathing in", 6.),
+        Wound => ("your own breath, catching", 2.), Eased => ("your breath, easing", 2.),
         Holds => ("the roof, settling", 12.),
+        PieceDown => ("something heavy coming down", 14.), ComesApart => ("something breaking", 14.),
         Sicken => ("somebody retching", 8.), Soothe => ("a wound closing", 8.), Cough => ("coughing", 10.), Flash => ("the air going off", 40.),
         Wake => ("iron straightening itself", 12.), Devour => ("something being swallowed", 8.),
         Groan => ("something creaks, giving way", 8.),
@@ -60,16 +64,24 @@ fn caption(e: Ev) -> Option<(&'static str, f32)> {
 }
 
 impl Hud {
+    #[cfg(test)]
+    pub fn captioned(&self) -> Vec<&str> { self.captions.iter().map(|c| c.text).collect() }
     pub fn events(&mut self, w: &World, events: &[Event]) {
         for e in events {
-            match e.kind { Ev::Hurt => (self.hurt, self.hurt_at) = (0., (e.x, e.y)), Ev::Hit => self.hit = 0., Ev::Kill => self.kill = 0., _ => {} }
+            match e.kind { Ev::Hurt => (self.hurt, self.hurt_at) = (0., (e.x, e.y)), Ev::Hit => self.hit = 0., Ev::Kill => self.kill = 0., Ev::Wound => self.ail = gem_core::wounds::Ail::ALL.get(e.cells as usize).map(|a| (*a, 0.)), _ => {} }
             let Some((text, far)) = caption(e.kind).or((e.kind == Ev::Shift && e.n > 0.5).then_some(("something loose inside", 6.))) else { continue };
             if (e.x - w.player.x).hypot(e.y - w.player.y) > far { continue; }
             // Whoever minds its own business may walk about.
             if e.kind == Ev::Tread && !w.mobs.iter().any(|m| m.id as u64 == e.cells && m.mode == gem_core::Mode::Chase) { continue; }
+            // Crumbs patter all the time.
+            if e.kind == Ev::PieceDown && (e.cells as f32) < tuning::shards::LIGHT { continue; }
+            let text = match e.kind {
+                Ev::Toll if e.n < 0.5 => "a hum, low, in the stone",
+                Ev::ComesApart => match gem_matter::Stuff::ALL.get(e.n as usize).map(|s| s.breaks()) { _ if e.n as usize == gem_matter::Stuff::Bone as usize => "bone breaking", Some(Breaks::Blocks) => "stone breaking", Some(Breaks::Splinters) => "wood breaking", Some(Breaks::Shatters) => "something shattering", _ => text },
+                _ => text,
+            };
             // The same sound again only moves its line.
-            let text = if e.kind == Ev::Toll && e.n < 0.5 { "a hum, low, in the stone" } else { text };
-            if let Some(c) = self.captions.iter_mut().find(|c| c.ev == e.kind) { (c.x, c.y, c.t) = (e.x, e.y, c.t.min(0.3)); continue; }
+            if let Some(c) = self.captions.iter_mut().find(|c| c.ev == e.kind) { (c.text, c.x, c.y, c.t) = (text, e.x, e.y, c.t.min(0.3)); continue; }
             if self.captions.len() >= 4 { self.captions.remove(0); }
             self.captions.push(Caption { ev: e.kind, text, x: e.x, y: e.y, t: 0. });
         }
@@ -141,7 +153,7 @@ pub fn bind_glyph(pen: &mut Pen, ctx: &Ctx, s: &Settings, b: Bind, x: f32, y: f3
 /// How much of a swing or a shove is still to recover, 1 to 0.
 pub fn recovering(w: &World, shove: bool) -> f32 {
     let p = &w.player;
-    let (left, full) = if shove { (p.shove_at - w.time, tuning::SHOVE_WINDUP + tuning::SHOVE_RECOVERY) } else { (p.ready_at - w.time, p.gear.bound.takes(p.weapon)) };
+    let (left, full) = if shove { (p.shove_at - w.time, tuning::SHOVE_WINDUP + tuning::SHOVE_RECOVERY * p.wounds.soreness()) } else { (p.ready_at - w.time, p.gear.bound.takes(p.weapon, p.wounds.slowness())) };
     (left / full).clamp(0., 1.)
 }
 /// Where the corner map sits.

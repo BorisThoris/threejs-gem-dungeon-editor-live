@@ -32,6 +32,8 @@ pub struct Player {
     pub sees: f32,
     /// What is wearing out: edges, plates, the lantern's glass.
     pub gear: crate::gear::Gear,
+    /// What is the matter with them, besides the hearts that are gone.
+    pub wounds: crate::wounds::Wounds,
     /// What has been gathered to work with, and the power to hand.
     pub craft: crate::craft::Craft,
     /// The satchel. The first four are the belt.
@@ -243,7 +245,12 @@ pub enum Ev {
     Flood, /// Something with more on it than it holds. n: in how many seconds it goes. cells: one more than its Stuff, or 0 for wood.
     Creak, /// Something grown is cut down. n: how many cells.
     Reap, /// A spore cap has felt somebody, and then it goes.
-    Swell, Burst,
+    Swell, Burst, /// Something is the matter with the player. n: how bad it is by now, 0 to 1. cells: which `Ail`.
+    Wound, /// And no longer. cells: as `Wound`.
+    Eased, /// A shield stops a blow. n: how much of it is left.
+    Blocked, /// And comes apart.
+    Splits, /// A blade breaks. n: how much of it is left.
+    Snaps,
     /// Something is on the blade that was not. n: which Stuff.
     Bound,
     /// The last of it is off again. n: which Stuff. cells: how many grains went at once.
@@ -331,6 +338,10 @@ pub struct Input {
     pub slot: u8,
     /// Down for as long as the button is: a tap works the power to hand, and holding brings the next.
     pub power: bool,
+}
+impl Input {
+    /// The same, where a number that is none counts for nothing.
+    pub(crate) fn sane(&self) -> Input { let n = |v: f32| if v.is_finite() { v } else { 0. }; Input { mx: n(self.mx), my: n(self.my), pitch: n(self.pitch), aim: self.aim.filter(|a| a.is_finite()), ..*self } }
 }
 impl Default for Input {
     fn default() -> Self { Self { mx: 0., my: 0., pitch: 0., aim: None, sprint: false, attack: false, shove: false, use_: false, lamp: false, bar: false, mark: false, drop_key: false, next: false, prev: false, slot: 0, power: false } }

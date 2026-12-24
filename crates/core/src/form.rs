@@ -326,6 +326,7 @@ fn proud(f: &Floor, r: usize) -> bool {
 fn ails(f: &Floor, r: usize, push: f32, strain: f32) -> Cause {
     let m = &f.rooms[r];
     if proud(f, r) { return Cause::True; }
+    if f.site(r).shape == Shape::Cave { return Cause::Dug; }
     let wet = (m.y..m.y + m.h).flat_map(|y| (m.x..m.x + m.w).map(move |x| (y * f.w + x) as usize)).filter(|&i| f.room_at[i] == r as i16 && f.tiles[i] == Tile::Water).count();
     if wet > 3 { return Cause::Water; }
     if push >= PUSHED && push > strain { Cause::Earth } else if strain >= GIVES { Cause::Thrust } else if strain >= QUIET { Cause::Load } else if age(f, r) < NEW { Cause::True } else { Cause::Hand }

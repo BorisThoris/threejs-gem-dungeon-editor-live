@@ -31,7 +31,7 @@ fn earth(m: Mid, face: bool, up: vec2f, over: bool) -> vec3f {
     // Which two colours, the dark one first, how far from one to the other, and how light.
     var dark = PATH_DARK; var much = k; var light = 1.0;
     switch kind {
-        case 1u: { return meadow(at, broad, fine, k, b); }
+        case 1u: { return meadow(at, broad, fine, k, b) * gleam(at); }
         case 2u: { return mix(mix(tint(WOOD_DARK, b), tint(WOOD_LIGHT, b), k), mix(tint(LITTER_DARK, b), tint(LITTER_LIGHT, b), k), floor(clamp((broad - 0.4) * 2.6, 0.0, 1.0) * 3.0 + fine * 0.8) / 3.8).rgb; }
         case 3u: { dark = SAND_DARK; much = 0.35 + 0.65 * k * (0.7 + 0.3 * broad); }
         case 4u: {
