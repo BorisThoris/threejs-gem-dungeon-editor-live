@@ -817,7 +817,7 @@ mod tests {
             crooked += l.slabs.iter().filter(|s| s.nudge != [[0; 2]; 4]).count();
             if seed == 1 {
                 // A face out of its place is seen.
-                let i = l.slabs.iter().position(|s| s.nudge[0] != [0; 2] && (WALL..WATER).contains(&s.meta[0])).unwrap();
+                let i = l.slabs.iter().position(|s| s.size[0] == 1. && s.nudge[0] != [0; 2] && (WALL..WATER).contains(&s.meta[0])).unwrap();
                 l.slabs[i].nudge[0][0] ^= 1;
                 assert!(gap(&l.slabs).is_some());
                 l.less = 0.5;

@@ -40,7 +40,7 @@ pub const OUT: i32 = 30;
 pub const OVER: i32 = 76;
 pub const TOE: i32 = 50;
 /// Out in a room, where no wall is, the joints of paving and the beams overhead run so far beside where they were laid.
-pub const ASTRAY: [i32; 2] = [26, 60];
+pub const ASTRAY: [i32; 2] = [26, 42];
 /// And back into the rock, along a wall and where a corner sticks out: 0.35 and 0.20. Feet stop where the grid has the wall, so
 /// from the ground up to `CHEST` over it no more than `LOW`, 0.15: nobody stops in front of air.
 pub const BACK: [i32; 2] = [88, 50];
