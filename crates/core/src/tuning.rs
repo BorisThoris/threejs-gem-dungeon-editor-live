@@ -2458,6 +2458,32 @@ pub mod haven {
     pub const HUSHES: f32 = 0.35;
 }
 
+/// The room between two floors (`landing.rs`), in tiles, seconds and grains.
+pub mod landing {
+    /// How wide it is and how deep, from the lower door to the upper; the first of the two tiles that both doors are in; and its roof.
+    pub const WIDE: i32 = 6;
+    pub const DEEP: i32 = 7;
+    pub const LANE: i32 = 2;
+    pub const ROOF: f32 = 3.;
+    /// The longest way there may be from it to the room below.
+    pub const THROAT: i32 = 12;
+    /// How far its door keeps from what stands and hangs down there, and from other doors.
+    pub const THINGS_OFF: f32 = 1.4;
+    pub const HUNG_OFF: f32 = 1.8;
+    pub const DOORS_OFF: f32 = 3.;
+    /// The `state` of a font that nobody can drink from yet.
+    pub const FROZEN: u8 = 2;
+    /// A table and two crates of it, or thereabouts. An edge takes half of this.
+    pub const WOOD_TAKES: u16 = 400;
+    /// Whoever is after the player from so near comes as far as the door above, and knocks.
+    pub const ON_HEELS: f32 = 14.;
+    pub const COMES_AFTER: f32 = 2.5;
+    pub const KNOCKS: u8 = 3;
+    pub const KNOCKS_EVERY: f32 = 0.7;
+    /// Seconds of dark on the way down.
+    pub const DARK: f32 = 0.6;
+}
+
 /// The earth against the yard, and the yard's walls (`earth.rs`). Heights are over the yard's level, in tiles.
 pub mod earth {
     /// How high the bank lies on the wall, and what the hill to the north has more.

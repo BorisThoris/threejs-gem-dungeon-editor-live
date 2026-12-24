@@ -16,6 +16,8 @@ impl Ui {
     pub(crate) fn floor_card(&mut self, ctx: &Ctx, s: &Settings, pen: &mut Pen) {
         let Some(w) = ctx.world else { return };
         pen.rect(r(0., 0., ctx.w, ctx.h), INK);
+        // Down a stair in the dark, and out of it onto the landing: what floor this is, its own door says.
+        if w.landing.on { return; }
         let (name, line) = w.place();
         let (cx, cy) = ((ctx.w / 2.).round(), (ctx.h * 0.44).round());
         let glow = pen.sheet.glow;

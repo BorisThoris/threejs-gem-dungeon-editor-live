@@ -167,6 +167,7 @@ impl World {
         yes(self.stars.sane(on) && self.gathered.sane(on))?;
         yes(self.flies.sane(on) && f.walls.sane(w, h) && self.haven.leak.is_none_or(|l| on(l.0, l.1)))?;
         yes(self.snow.sane(w * CELLS, h * CELLS) && self.litter.sane(w * CELLS, h * CELLS) && self.leaves.sane(things) && self.slab.thing.is_none_or(|t| t < things) && (-1..rooms as i32).contains(&self.haven.room))?;
+        yes({ let l = &self.landing; !l.on || l.room < rooms && l.above < f.doors.len() && l.below < f.doors.len() && l.sane(on) })?;
         yes([p.owed, p.gems, p.keys, p.kits, self.toll, self.stats.taken, self.stats.spent].iter().all(|n| n.abs() < 1_000_000))?;
         let items = crate::data::Item::ALL.len();
         yes([self.lore.unknown.len(), self.lore.tint.len(), self.lore.charge.len()] == [items; 3] && s.heat_band < HEAT_BANDS.len())?;

@@ -677,6 +677,16 @@ fn nothing_is_forgotten() {
     for t in &mut w.floor.things { if t.room == r && is_hearth(t) { t.on = false; } }
     for _ in 0..60 { w.step(&Input::default()); }
     on("a room whose fire has gone out", w, &|w| w.haven.wavers());
+    // Between two floors, with somebody at the door above, before the coal is burnt and after.
+    let mut w = (0..20u32).map(|n| World::lab_landing(n, 2)).find(|w| w.landing.on).expect("there is rock somewhere");
+    for _ in 0..30 { w.step(&Input::default()); }
+    on("on a landing", w.clone(), &|w| w.landing_waits());
+    let i = w.floor.things.iter().position(|t| t.kind == ThingKind::Forge && t.room == w.landing.room).unwrap();
+    let (x, y, f) = { let t = &w.floor.things[i]; (t.x, t.y, t.face) };
+    (w.player.x, w.player.y) = (x + f.cos(), y + f.sin());
+    for use_ in [false, true, false] { w.step(&Input { aim: Some((-f.sin()).atan2(-f.cos())), use_, ..Default::default() }); }
+    for _ in 0..60 { w.step(&Input::default()); }
+    on("a landing with its coal burnt", w, &|w| w.floor.things.iter().any(|t| t.kind == ThingKind::Scuttle && t.n == 0) && w.haven.level > 0.);
     println!("{done} set-ups");
     assert!(never.is_empty(), "a fall without these: {never:?}");
     assert!(wrong.is_empty(), "these do not stand as they say: {wrong:?}");

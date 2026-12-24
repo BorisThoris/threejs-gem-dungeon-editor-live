@@ -224,6 +224,8 @@ pub struct World {
     pub green: crate::green::Green,
     /// How safe it is where the player is: see `crate::haven`.
     pub haven: crate::haven::Haven,
+    /// The room between this floor and the one above: see `crate::landing`.
+    pub landing: crate::landing::Landing,
     /// Who shines there at dusk.
     pub flies: crate::flies::Flies,
     /// How this run goes between the place above and what is under it.
@@ -239,7 +241,7 @@ pub struct World {
 // What happened is told once, and whoever was to hear it has.
 pack!(World {
     seed, cycle, delver, floor, depth, phase, phase_t, time, dwell, grains, fires, pools, lost, lying, stores, met, codex, home, shown,
-    growth, hems, secrets, tread, traces, smoke, ways, fallen, life, hoard, wonder, odds, fate, sky, clouds, stars, gathered, green, snow, leaves, litter, haven, slab, flies,
+    growth, hems, secrets, tread, traces, smoke, ways, fallen, life, hoard, wonder, odds, fate, sky, clouds, stars, gathered, green, snow, leaves, litter, haven, landing, slab, flies,
     player, mobs, lights, alarm, heat, warden_says, toll, prompt, notice, notice_at, mapped, lore, arena, boss, memory, stats, ended_by, deeds, sim,
 } on floor { building, props } anew { events: vec![] });
 

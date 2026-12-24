@@ -405,7 +405,7 @@ impl Write for Sum { fn write_str(&mut self, s: &str) -> std::fmt::Result { for 
 pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
     let part = |name: &'static str, go: &dyn Fn(&mut Sum)| { let mut h = Sum::new(); go(&mut h); (name, h.0) };
     // Every field by name, so that a new one has to be thought of here. Those with an underscore are left out for the reasons above.
-    let World { seed: _, cycle: _, delver: _, floor: f, depth: _, phase: _, phase_t: _, time: _, dwell: _, grains: _, fires: _, building: _, pools: _, props: _, lost: _, lying: _, stores, met: _, fallen, growth: _, life, sky, stars, gathered: _, snow: _, leaves: _, litter: _, green, haven, home, shown: _, player: p, mobs: _,
+    let World { seed: _, cycle: _, delver: _, floor: f, depth: _, phase: _, phase_t: _, time: _, dwell: _, grains: _, fires: _, building: _, pools: _, props: _, lost: _, lying: _, stores, met: _, fallen, growth: _, life, sky, stars, gathered: _, snow: _, leaves: _, litter: _, green, haven, landing, home, shown: _, player: p, mobs: _,
         clouds,
         hems,
         lights: _, alarm: _, heat: _, warden_says: _, toll: _, prompt: _, secrets, hoard, wonder, odds, notice: _, notice_at: _, mapped: _, lore: _, arena: _, boss: _, memory: _, stats: _, ended_by: _, fate, deeds: _, events: _, tread: _, traces: _, smoke, codex: _, ways, flies, sim: s, slab } = w;
@@ -468,6 +468,8 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
             h.f(&[f.start.0, f.start.1, f.exit.0, f.exit.1]);
             for (t, g) in f.tiles.iter().zip(&f.flags) { h.n((*t as u64) << 8 | *g as u64); }
             h.u(&f.opened);
+            // Only where there is one, so that a tape from before there were any still holds.
+            if landing.on { h.t(landing); }
             for r in &f.rooms { h.i(&[r.kind as i32, r.x, r.y, r.w, r.h]); h.b(&[r.visited, r.charted, r.marked, r.felt]); }
         }),
         // Where the ground of one place comes up in another.

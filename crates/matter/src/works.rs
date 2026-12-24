@@ -15,6 +15,14 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
     use Figure::*;
     let open = if act == Act::Open { smooth(0., 1., t) } else { 0. };
     match f {
+        // A bucket with a lip to pour from, a bail over it, and as much coal as one fire takes.
+        Scuttle => {
+            let iron = PLATE.up(-0.2);
+            m.put(iron, Shape::Cone(0.20, 0.31, 0.20), v(0., 0., 0.22)).join(0.04, iron, Shape::Cone(0.10, 0.20, 0.13), v(0., 0.22, 0.32)).cut(SHADE, Shape::Cone(0.17, 0.28, 0.18), v(0., 0., 0.27)).join(0., iron.up(0.8), Shape::Cyl(0.215, 0.03, 0.01), v(0., 0., 0.03));
+            for k in [-1., 1.] { m.limb(iron.up(0.7), v(0.30 * k, 0., 0.40), v(0.16 * k, -0.06, 0.68), 0.017, 0.017); }
+            m.limb(iron.up(0.7), v(-0.16, -0.06, 0.68), v(0.16, -0.06, 0.68), 0.024, 0.024);
+            if m.lit { for i in 0..13u32 { let a = i as f32 * 2.4; m.put(mt(BLACK, 1.1 + 0.5 * (i % 3) as f32).spec(1.6), Shape::Rock(v(0.085, 0.075, 0.065), i + 5), v(a.cos() * 0.019 * i as f32, a.sin() * 0.017 * i as f32, 0.45 - 0.006 * i as f32)); } }
+        }
         // Its back to a wall: a hearth of blocks under a hood, and a lip the slag runs out over.
         Forge => {
             let stone = mat(STONE).up(-0.6).pat(courses);

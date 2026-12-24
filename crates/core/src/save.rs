@@ -37,6 +37,7 @@ impl World {
         let _ = write!(o, " {}", self.player.wounds.to_text());
         let _ = write!(o, " shield={} blades={}", crate::shields::to_text(self.player.gear.shield.as_ref()), self.player.gear.blades_text());
         let _ = write!(o, " {}", self.player.limbs.to_text());
+        if self.landing.on { o += " landing=1"; }
         self.sim.checkpoint = o;
     }
     /// The run as it stood when this floor began. Empty once the run is over: a finished run cannot be resumed.
@@ -134,6 +135,7 @@ impl World {
         w.odds = crate::odd::Odds::from_text(get(s, "odd"), get(s, "knew"));
         w.events.clear();
         w.fallen = get(s, "fell").map_or(vec![], |t| crate::ground::from_text(t, depth));
+        w.landing.due = num::<u8>(s, "landing") == Some(1);
         w.enter(depth);
         if num::<u8>(s, "paid") == Some(1) { if let Some(c) = &mut w.sim.commission { c.paid = true; } w.write_checkpoint(); }
         Some(w)

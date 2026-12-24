@@ -248,6 +248,8 @@ figures! {
     /// From here on they are sheets, and the first is the lab's: see `sheet`.
     Draft
     Wick
+    /// Of coal; empty with `Dead`.
+    Scuttle
 }
 impl Figure {
     /// The `n`th look after this one: `Figure::Bones0.look(2)`, `Figure::DoorTimber.look(biome)`.
@@ -314,7 +316,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         ArmLantern | ArmSword | ArmSpear | ArmAxe | ArmPistol | ArmBlunderbuss | ArmShove => { m.within(hands::place(f), R::ID, |m| hands::build(m, f, act, t)); }
         Shield => shields::build(m, act, t),
         ArmShield => { m.within(hands::place(f), R::ID, |m| hands::shield(m, act, t)); }
-        Forge | Anvil | Tub | Cask | Cauldron | Sac | Bench => works::build(m, f, act, t),
+        Forge | Anvil | Tub | Cask | Cauldron | Sac | Scuttle | Bench => works::build(m, f, act, t),
         JarVenom | JarBalm | JarVoid => works::jar(m, f),
         Lodestone => works::lodestone(m),
         OreIron | OreGold | OreCrystal => ores::build(m, f),

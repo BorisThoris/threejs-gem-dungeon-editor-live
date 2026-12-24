@@ -150,6 +150,8 @@ impl World {
     /// Sound walks the floor plan: round corners and through doorways, never through walls.
     pub(crate) fn hear(&mut self) {
         let noises = std::mem::take(&mut self.sim.noises);
+        // Nobody is there yet to hear it.
+        if self.landing_waits() { return; }
         if noises.is_empty() { return; }
         let keen = if self.heat >= 3. { 1.35 } else { 1. };
         let mut mobs = std::mem::take(&mut self.mobs);
@@ -306,7 +308,7 @@ impl World {
                 m.timer -= DT;
                 if m.timer < 0. {
                     let lair = self.floor.spawns.iter().find(|s| s.kind == MobKind::Warden).map(|s| s.room).filter(|_| self.warden_keeps());
-                    let near: Vec<usize> = if let Some(r) = lair { vec![r] } else { self.floor.rooms.iter().filter(|r| !matches!(r.kind, RoomKind::Secret | RoomKind::Vault | RoomKind::Shop | RoomKind::Start) && !self.keeps_out(r.id as i32)).map(|r| r.id).collect() };
+                    let near: Vec<usize> = if let Some(r) = lair { vec![r] } else { self.floor.rooms.iter().filter(|r| !matches!(r.kind, RoomKind::Secret | RoomKind::Vault | RoomKind::Shop | RoomKind::Start | RoomKind::Landing) && !self.keeps_out(r.id as i32)).map(|r| r.id).collect() };
                     if !near.is_empty() { let k = near[self.rng().int(0, near.len() as i32 - 1) as usize]; (m.tx, m.ty) = self.spot_in(k); }
                     m.timer = self.rng().between(1.5, 4.);
                 }
