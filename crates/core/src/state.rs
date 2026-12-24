@@ -233,6 +233,8 @@ pub struct World {
     /// What lies open at a rest.
     pub slab: crate::slab::Slab,
     pub ways: crate::ways::Ways,
+    /// Water that runs without end, and where it falls.
+    pub streams: crate::stream::Streams,
     /// What those above remember.
     pub home: crate::home::Home,
     /// What there is to show for it, up there. The shell says so: it follows from the records.
@@ -242,7 +244,7 @@ pub struct World {
 // What happened is told once, and whoever was to hear it has.
 pack!(World {
     seed, cycle, delver, floor, depth, phase, phase_t, time, dwell, grains, fires, pools, lost, lying, stores, met, codex, home, shown,
-    growth, hems, secrets, tread, traces, smoke, ways, fallen, roots, life, hoard, wonder, odds, fate, sky, clouds, stars, gathered, green, snow, leaves, litter, haven, landing, slab, flies,
+    growth, hems, secrets, tread, traces, smoke, ways, fallen, roots, life, hoard, wonder, odds, fate, sky, clouds, stars, gathered, green, snow, leaves, litter, haven, landing, slab, flies, streams,
     player, mobs, lights, alarm, heat, warden_says, toll, prompt, notice, notice_at, mapped, lore, arena, boss, memory, stats, ended_by, deeds, sim,
 } on floor { building, props } anew { events: vec![] });
 

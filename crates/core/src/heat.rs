@@ -6,7 +6,6 @@
 use crate::answers::{Lacks, alone};
 use crate::blame::Spark;
 use crate::ether::{Body, Cut, Grain, burnable, figure, parts};
-use crate::map::*;
 use crate::nav::clear;
 use crate::sim::angle_gap;
 use crate::state::*;
@@ -57,7 +56,7 @@ impl Player {
 
 impl World {
     /// Standing in water, and not on the ice over it.
-    pub fn wades(&self, x: f32, y: f32) -> bool { self.floor.tile(x, y) == Tile::Water && self.pools.at(x, y).is_none() }
+    pub fn wades(&self, x: f32, y: f32) -> bool { self.watery(x, y) && self.pools.at(x, y).is_none() }
     pub(crate) fn fierce(&self, x: f32, y: f32) -> Option<Fierce> {
         if self.hot(x, y) || self.gathered_sears(x, y) { Some(Fierce { up: FLAMES, fades: 0. }) } else if self.pools.at(x, y).is_some_and(|(s, _)| sears(s)) { Some(Fierce { up: STEEPS, fades: 0. }) } else { None }
     }
@@ -257,7 +256,7 @@ impl World {
         let (cx, cy) = (x + i as f32 / k, y + j as f32 / k);
         if cx < 0. || cy < 0. || cx >= self.floor.w as f32 || cy >= self.floor.h as f32 { return None; }
         let there = self.pools.at(cx, cy);
-        let bare = there.is_none() && self.floor.tile(cx, cy) == Tile::Water;
+        let bare = there.is_none() && self.watery(cx, cy);
         let stuff = there.map(|p| p.0).or(bare.then_some(Stuff::Water))?;
         let w = stuff.row().warmth;
         if w.freezes.is_none() && w.melts.is_none() { return None; }
@@ -289,7 +288,7 @@ impl World {
         for at in hit {
             let (cx, cy) = self.pools.spot(at);
             let deep = self.pools.at(cx, cy).map_or(0., |p| p.1);
-            let over = self.floor.tile(cx, cy) == Tile::Water;
+            let over = self.watery(cx, cy);
             let n = if over { 0 } else { (deep / DROP) as u32 };
             if let Some(s) = self.pools.at(cx, cy) { self.codex_saw(s.0, crate::codex::Trait::Blade, cx, cy); }
             let c = self.pools.lift(at, if over { deep } else { n as f32 * DROP });

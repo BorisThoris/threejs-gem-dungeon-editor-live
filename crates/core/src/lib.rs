@@ -125,6 +125,8 @@ pub mod watch;
 pub mod shards;
 pub mod masonry;
 pub mod soundway;
+pub mod stream;
+pub mod torrent;
 pub mod poison;
 pub mod wilful;
 pub mod lode;

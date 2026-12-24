@@ -1860,6 +1860,45 @@ pub mod damp {
     pub const KILLS: f32 = 0.45;
     pub const MENDS: f32 = 0.01;
 }
+/// Water that runs without end.
+pub mod stream {
+    /// Steps between one look at whether anything is in its way and the next.
+    pub const EVERY: u32 = 20;
+    /// How deep it stands over whatever it runs on, and in a hollow over the rim of it.
+    pub const STANDS: f32 = 0.16;
+    /// Ground this much lower is downhill; less is level.
+    pub const LEVEL: f32 = 0.04;
+    /// How deep a hollow it fills, and how many tiles of one, before the ground drinks what comes. How long it may be.
+    pub const DEEPEST: f32 = 1.3;
+    pub const POOL: usize = 90;
+    pub const LONGEST: usize = 700;
+    /// From this drop on it does not run down but falls; and from this one on it hides who is behind it.
+    pub const FALLS: f32 = 0.55;
+    pub const VEILS: f32 = 1.5;
+    /// How fast it goes on the level and what a steep bed adds, in tiles a second; and in a pool.
+    pub const RUNS: f32 = 1.;
+    pub const STEEP: f32 = 7.;
+    pub const FASTEST: f32 = 3.;
+    pub const IDLES: f32 = 0.35;
+    /// How high a tile is dammed by a crust all over it, and by something solid standing there.
+    pub const CRUST: f32 = 0.35;
+    pub const STOOD: f32 = 0.9;
+    /// Steps between one look at what is in the water and the next.
+    pub const BEAT: u32 = 6;
+    /// What weighs so many grains of stone goes as fast as the water; twice that, half as fast. And how much of its speed the
+    /// player has to put up with.
+    pub const CARRIES: f32 = 260.;
+    pub const TUGS: f32 = 0.3;
+    /// How many stuffs may be adrift in how many places. How much is left of one after a tile, if it floats and if it mixes.
+    pub const ADRIFT: usize = 64;
+    pub const KEEPS: f32 = 0.98;
+    pub const MIXES: f32 = 0.8;
+    /// How long a slick burns on one tile before it has gone by, and how much of it that takes in a second.
+    pub const SLICK_BURNS: f32 = 1.6;
+    pub const SLICK_USES: f32 = 0.5;
+    /// How far from where it lands the ground is wet.
+    pub const SPRAY: f32 = 2.2;
+}
 /// Walls in blocks: see `crate::masonry`. What they bear is the bank's.
 pub mod masonry {
     /// A block takes so much of the root of what its stuff bears pressed and pulled: two good blows of a sword for one of
@@ -2302,6 +2341,17 @@ pub mod green {
     pub const CATCHES: (f32, f32) = (0.08, 0.2);
     /// How damp a tile is for each unit it lies below what is round it.
     pub const HOLLOWS: f32 = 1.4;
+}
+/// Where water comes out of the walls below. See `crate::delve::brook`.
+pub mod brook {
+    /// On how many floors, of those with a room for it, and how many ways through a room are tried.
+    pub const OFTEN: f32 = 0.6;
+    pub const TRIES: usize = 24;
+    /// How high over its bed it comes out, how deep the bed is dug, and how long it may be.
+    pub const HIGH: f32 = 2.2;
+    pub const DEEP: f32 = 0.2;
+    pub const SHORT: usize = 2;
+    pub const LONG: usize = 16;
 }
 /// Fireflies: `crate::flies`.
 pub mod flies {

@@ -13,6 +13,7 @@ mod mingle;
 mod mission;
 pub mod prefabs;
 mod relief;
+mod brook;
 mod score;
 pub mod shapes;
 pub mod trades;
@@ -61,5 +62,6 @@ async fn one(seed: u32, depth: u32, opts: Options, n: u32) -> Option<Floor> {
     dress::furnish(&mut p, opts, rng)?;
     breath().await;
     relief::sculpt(&mut p, &mut Rng::named(seed, &format!("relief{depth}:{n}")));
+    brook::rises(&mut p.f, &mut Rng::named(seed, &format!("brook{depth}:{n}")));
     Some(p.f)
 }

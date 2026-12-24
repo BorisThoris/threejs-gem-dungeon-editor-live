@@ -20,7 +20,7 @@ fn shown(lamps: vec3f, p: vec3f, color: vec4f, n: vec3f, away: f32, to_eye: vec3
     let light = rolled(lamps * g.out_.y, 2.8, 2.8);
     // Beyond the lamp: only enough to doubt what you see.
     let faint = g.amb.rgb * (0.6 + 0.4 * n.z + 0.35 * max(dot(n, to_eye), 0.0)) * exp(-away * g.amb.a);
-    let day = daylight(p, n, faint);
+    let day = daylight(p, n, faint, sheer(gloss_of(color.a), n));
     var lamp = lamplight(light, day.sky) * day.lamp; var open = day.light;
     if (ABOVE) {
         // An eye takes for white what throws everything back, and sees only a tint of the lamp on it. What is that bright is held

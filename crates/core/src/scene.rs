@@ -20,7 +20,8 @@ use std::fmt::Write;
 pub enum Place { Own, Made(Made), Kind(RoomKind), /// The country over the dungeon, from its yard.
     Land, /// A hall with a sunken floor and a gallery, for trying heights.
     Levels, /// Two places nobody built: see `delve::caves`.
-    Cavern, Ravine, /// One of the places a run has one of at most. It joins `ALL` once it can be laid; till then only its name finds it.
+    Cavern, Ravine, /// A dell with a waterfall in it: `stream`.
+    Falls, /// One of the places a run has one of at most. It joins `ALL` once it can be laid; till then only its name finds it.
     Odd(crate::odd::Odd), /// An elder tree at dusk.
     Elder, /// A room of the Moss with roots over it.
     Roots }
@@ -33,9 +34,9 @@ impl Place {
         Place::Elder,
         Place::Made(Made::Draft),
         Place::Made(Made::Washhouse), Place::Levels,
-        Place::Cavern, Place::Ravine, Place::Roots,
+        Place::Cavern, Place::Ravine, Place::Roots, Place::Falls,
     ] };
-    pub fn name(self) -> String { match self { Place::Own => "assay".into(), Place::Made(m) => m.name().into(), Place::Kind(k) => format!("{k:?}").to_lowercase(), Place::Land => "land".into(), Place::Levels => "levels".into(), Place::Elder => "elder".into(), Place::Cavern => "cavern".into(), Place::Ravine => "ravine".into(), Place::Odd(o) => format!("odd-{}", o.row().name), Place::Roots => "roots".into() } }
+    pub fn name(self) -> String { match self { Place::Own => "assay".into(), Place::Made(m) => m.name().into(), Place::Kind(k) => format!("{k:?}").to_lowercase(), Place::Land => "land".into(), Place::Levels => "levels".into(), Place::Falls => "falls".into(), Place::Elder => "elder".into(), Place::Cavern => "cavern".into(), Place::Ravine => "ravine".into(), Place::Odd(o) => format!("odd-{}", o.row().name), Place::Roots => "roots".into() } }
     pub fn named(s: &str) -> Option<Place> { Place::ALL.into_iter().find(|p| p.name() == s).or_else(|| s.strip_prefix("odd-").and_then(crate::odd::Odd::named).map(Place::Odd)) }
 }
 
@@ -83,7 +84,7 @@ pub(crate) fn body_from(f: Figure, t: &str) -> Option<Body> {
 
 impl World {
     /// The lab, wherever it is to be.
-    pub fn lab_at(seed: u32, at: Place) -> World { match at { Place::Own => World::lab(seed), Place::Made(m) => World::lab_room(seed, m), Place::Kind(k) => World::lab_kind(seed, k), Place::Land => World::lab_land(seed), Place::Levels => World::lab_levels(seed), Place::Elder => World::lab_elder(seed), Place::Cavern => World::lab_cave(Floor::cavern(seed)), Place::Ravine => World::lab_cave(Floor::ravine(seed).0), Place::Odd(o) => World::lab_odd(seed, o).map_or_else(|_| World::lab(seed), |l| l.0), Place::Roots => World::lab_roots(seed) } }
+    pub fn lab_at(seed: u32, at: Place) -> World { match at { Place::Own => World::lab(seed), Place::Made(m) => World::lab_room(seed, m), Place::Kind(k) => World::lab_kind(seed, k), Place::Land => World::lab_land(seed), Place::Levels => World::lab_levels(seed), Place::Falls => World::lab_falls(seed), Place::Elder => World::lab_elder(seed), Place::Cavern => World::lab_cave(Floor::cavern(seed)), Place::Ravine => World::lab_cave(Floor::ravine(seed).0), Place::Odd(o) => World::lab_odd(seed, o).map_or_else(|_| World::lab(seed), |l| l.0), Place::Roots => World::lab_roots(seed) } }
     /// A room of a kind, off a floor the dungeon would really have, with nobody on it but who belongs there. You stand as far
     /// from its middle as the middle can be seen from.
     pub fn lab_kind(seed: u32, kind: RoomKind) -> World {

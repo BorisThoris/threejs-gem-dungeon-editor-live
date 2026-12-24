@@ -163,7 +163,7 @@ impl World {
         }
         if s.row().grows.is_some() { self.growth_sow(s, x, y, (std::f32::consts::PI * r * r * (crate::tuning::wet::CELLS * crate::tuning::wet::CELLS) as f32).max(1.)); return Ok(()); }
         if let Some(f) = s.row().flow {
-            if self.floor.tile(x, y) == Tile::Water { return Err("It would only sink"); }
+            if self.watery(x, y) { return Err("It would only sink"); }
             let cells = std::f32::consts::PI * r * r * (crate::tuning::wet::CELLS * crate::tuning::wet::CELLS) as f32;
             self.pour(s, x, y, cells.max(1.) * f.stands);
             return Ok(());

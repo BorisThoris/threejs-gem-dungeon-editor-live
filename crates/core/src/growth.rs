@@ -46,7 +46,7 @@ impl World {
     /// Whether anything could stand in a cell: open floor, and not behind what is shut.
     pub(crate) fn growth_room(&self, x: f32, y: f32) -> bool {
         let t = self.floor.tile(x, y);
-        if !t.open() || t == Tile::Water { return false; }
+        if !t.open() || t == Tile::Water || self.stream_deep(x, y) > 0. { return false; }
         let i = self.floor.idx(x, y);
         self.floor.door_at.get(i).is_none_or(|d| *d < 0)
     }
@@ -101,7 +101,7 @@ impl World {
         self.nature_creeps();
         self.growth_glows();
     }
-    fn by_water(&self, x: f32, y: f32, d: f32) -> bool { [(d, 0.), (-d, 0.), (0., d), (0., -d)].into_iter().any(|o| self.floor.tile(x + o.0, y + o.1) == Tile::Water) }
+    fn by_water(&self, x: f32, y: f32, d: f32) -> bool { [(d, 0.), (-d, 0.), (0., d), (0., -d)].into_iter().any(|o| self.watery(x + o.0, y + o.1)) }
 
     /// What there is here for it to live on, if anything.
     fn growth_food(&self, s: Stuff, x: f32, y: f32) -> Option<Stuff> {

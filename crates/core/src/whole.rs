@@ -202,6 +202,7 @@ impl World {
         yes(self.stores.iter().all(|t| t.gate < things) && self.tread.prints.iter().all(|t| on(t.x, t.y)))?;
         yes(self.roots.sane(on))?;
         yes((self.traces.w, self.traces.h) == (w * CELLS, h * CELLS))?;
+        yes(self.streams.sane(w, h) && f.springs.iter().all(|s| s.x > 0 && s.y > 0 && s.x < w - 1 && s.y < h - 1 && (1..=16).contains(&s.wide)))?;
         let doors = f.doors.len();
         yes(self.hoard.iter().all(|c| c.thing < things && f.things[c.thing].kind == crate::map::ThingKind::Coffer) && s.sprung.iter().all(|t| *t < things) && self.fate.sane(doors))?;
         yes(self.wonder.as_ref().is_none_or(|m| m.room < rooms && on(m.at.0, m.at.1) && m.lights.iter().all(|l| on(l.0, l.1))))?;
@@ -221,7 +222,7 @@ impl World {
     fn save_again(&mut self) -> Option<()> {
         self.pools.lie_again(&self.floor)?;
         self.growth.lie_again(&self.floor)?;
-        crate::past::takes_over(self, [0; 11]);
+        crate::past::takes_over(self, [0; 12]);
         self.smoke.lie_again(self.floor.tiles.len(), self.floor.w as usize)?;
         self.stars.again();
         let (f, s) = (&self.floor, &mut self.sim);

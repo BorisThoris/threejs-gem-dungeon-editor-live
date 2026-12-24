@@ -65,6 +65,7 @@ const ICE: Stuff = Stuff { rgb: [196, 226, 238], glow: false, gain: 1.2, size: 1
 const LEAF: Stuff = Stuff { rgb: [84, 120, 50], glow: false, gain: 1., size: 1.5, life: 0.9, fall: 5., drag: 2.4 };
 const SPORE: Stuff = Stuff { rgb: [235, 180, 130], glow: false, gain: 1.2, size: 1., life: 1.6, fall: 0.3, drag: 2.6 };
 const WATER: Stuff = Stuff { rgb: [150, 200, 220], glow: false, gain: 1.2, size: 1., life: 0.5, fall: 12., drag: 0.4 };
+const FROTH: Stuff = Stuff { rgb: [206, 226, 230], glow: false, gain: 1.2, size: 1., life: 0.45, fall: 11., drag: 0.5 };
 const PANE: Stuff = Stuff { rgb: [255, 226, 170], glow: false, gain: 1.6, size: 1., life: 0.8, fall: 12., drag: 0.4 };
 const MAGIC: Stuff = Stuff { rgb: [170, 150, 255], glow: true, gain: 2.5, size: 1., life: 1.2, fall: -1., drag: 1.6 };
 const HEAL: Stuff = Stuff { rgb: [130, 255, 170], glow: true, gain: 2., size: 1., life: 1.2, fall: -1.2, drag: 1.6 };
@@ -305,6 +306,20 @@ impl Fx {
             Ev::Consumed => { for _ in 0..5 { self.puff(x, y, 0.5, 6., 12., 1.6, 0.6, [58, 52, 52], 0.9); } }
             _ => {}
         }
+    }
+
+    /// Where falling water comes down: drops that jump and mist that stands over them.
+    pub fn cascade(&mut self, (x, y, h): (f32, f32, f32), dir: (f32, f32), drop: f32, dt: f32) {
+        let mut due = |rate: f32| { let n = rate * drop.min(5.) * dt; n as usize + (self.unit() < n.fract()) as usize };
+        let (drops, mist) = (due(34.), due(3.));
+        self.base = 0.;
+        for _ in 0..drops {
+            let (a, b) = (self.span(-0.5, 0.5), self.span(-0.12, 0.2));
+            let (x, y) = (x + dir.1 * a + dir.0 * b, y - dir.0 * a + dir.1 * b);
+            self.spray(FROTH, 1, x, y, h + 0.03, dir.1.atan2(dir.0), 1.5, 1.5, 2.6);
+            if let Some(b) = self.bits.last_mut() { b.floor = h; }
+        }
+        for _ in 0..mist { let (a, up, s) = (self.span(-0.7, 0.7), self.span(0., 0.4), self.span(0.7, 1.3)); self.puff(x + dir.1 * a + dir.0 * 0.15, y - dir.0 * a + dir.1 * 0.15, h + up, 6. * s, 26. * s, 1.7 * s, 0.34, [186, 206, 212], 0.4); }
     }
 
     /// Fire breathes; so do the things carrying it.

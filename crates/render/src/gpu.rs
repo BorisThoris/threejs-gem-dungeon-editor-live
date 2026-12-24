@@ -9,6 +9,7 @@ use crate::grains::Dot;
 use crate::grass::Blade;
 use crate::hands::Grip;
 use crate::scene::{Glow, Stamp};
+use crate::streams::Skin;
 use bytemuck::{Pod, Zeroable};
 use gem_art::{Atlas, Sprite};
 use wgpu::*;
@@ -37,30 +38,32 @@ pub const PICTURE: TextureFormat = TextureFormat::Rgba8Unorm;
 
 macro_rules! wgsl { ($($f:literal),+) => { concat!($(include_str!(concat!("shaders/", $f, ".wgsl")), "\n"),+) } }
 /// Name, source, and the entry points a pipeline uses; the tests translate the same list to GLSL.
-pub const SHADERS: [(&str, &str); 17] = [
+pub const SHADERS: [(&str, &str); 18] = [
     ("level", wgsl!("common", "weather", "level", "land", "rock")), ("sprite", wgsl!("common", "sprite")), ("light", wgsl!("common", "high_floor", "reach", "light")), ("compose", wgsl!("common", "roof", "compose")),
     ("fx", wgsl!("common", "high_floor", "reach", "fx")), ("bloom", wgsl!("common", "bloom")), ("final", wgsl!("common", "final")), ("ui", wgsl!("common", "ui")), ("hand", wgsl!("common", "hand")), ("window", wgsl!("common", "window")), ("grain", wgsl!("common", "grain")),
     ("grass", wgsl!("common", "grass")), ("air", wgsl!("common", "high_floor", "reach", "air")),
     ("compose above", wgsl!("common", "clouds", "sky", "weather", "above", "compose")),
     ("light low", wgsl!("common", "level_floor", "reach", "light")), ("fx low", wgsl!("common", "level_floor", "reach", "fx")),
     ("air low", wgsl!("common", "level_floor", "reach", "air")),
+    ("stream", wgsl!("common", "stream")),
 ];
 /// From here on they are made late (`Gpu::late`): what puts the picture together where there is a sky, which is long, and then all
-/// that walks to a lamp (`reach.wgsl`), for floors without great heights: `Gpu::low`.
-const ABOVE: usize = SHADERS.len() - 4;
+/// that walks to a lamp (`reach.wgsl`), for floors without great heights: `Gpu::low`; and water that runs.
+const ABOVE: usize = SHADERS.len() - 5;
 /// The programs that not every floor is drawn with, and that of the hands, which are not there at the title (`Renderer::prepare`).
 /// What draws open country is one of them, and what draws caves, though their text is that of "level".
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Late { ComposeAbove, LightLow, FxLow, AirLow, Land, Hand, Cave }
+pub enum Late { ComposeAbove, LightLow, FxLow, AirLow, Land, Hand, Cave, /// Running water, what of it falls, and what it has wetted.
+    Stream, Fall, Soak }
 impl Late {
-    pub const ALL: [Late; 7] = [Late::ComposeAbove, Late::LightLow, Late::FxLow, Late::AirLow, Late::Land, Late::Hand, Late::Cave];
-    /// Whether a floor with a sky over it, with great heights, or with a cave, is drawn with this one once it is there.
-    pub fn wanted(self, sky: bool, high: bool, dug: bool) -> bool { match self { Late::Hand => true, Late::ComposeAbove | Late::Land => sky, Late::Cave => dug, _ => !high } }
+    pub const ALL: [Late; 10] = [Late::ComposeAbove, Late::LightLow, Late::FxLow, Late::AirLow, Late::Land, Late::Hand, Late::Cave, Late::Stream, Late::Fall, Late::Soak];
+    /// Whether a floor with a sky over it, with great heights, with a cave, or with a stream, is drawn with this one once it is there.
+    pub fn wanted(self, sky: bool, high: bool, dug: bool, runs: bool) -> bool { match self { Late::Hand => true, Late::Stream | Late::Fall | Late::Soak => runs, Late::ComposeAbove | Late::Land => sky, Late::Cave => dug, _ => !high } }
     /// Whether it is made while the title stands, if the yard comes next: what is long enough to be worth standing still for there.
     pub fn on_title(self) -> bool { matches!(self, Late::ComposeAbove | Late::Land) }
     /// What walks to a lamp on floors without great heights only. Nobody waits for it: see `Gpu::low`.
     pub fn low(self) -> bool { matches!(self, Late::LightLow | Late::FxLow | Late::AirLow) }
-    pub fn shader(self) -> (&'static str, &'static str) { SHADERS[match self { Late::Land | Late::Cave => 0, Late::Hand => HAND, _ => ABOVE + self as usize }] }
+    pub fn shader(self) -> (&'static str, &'static str) { SHADERS[match self { Late::Land | Late::Cave => 0, Late::Hand => HAND, Late::Stream | Late::Fall | Late::Soak => SHADERS.len() - 1, _ => ABOVE + self as usize }] }
 }
 
 /// Likewise one of those that pour ether, which look after themselves.
@@ -269,6 +272,23 @@ fn laying(d: &Device, layout: &PipelineLayout, m: &ShaderModule, entry: &str) ->
     })
 }
 
+/// Running water. What it has wetted is only made darker: both pictures take the same sum, which WebGL2 insists on, and the shape
+/// is multiplied by 1.
+fn running(d: &Device, layout: &PipelineLayout, m: &ShaderModule, entry: &str) -> RenderPipeline {
+    let solid = entry != "soak";
+    let darken = BlendComponent { src_factor: BlendFactor::Dst, dst_factor: BlendFactor::Zero, operation: BlendOperation::Add };
+    let onto = |format| Some(ColorTargetState { format, blend: (!solid).then_some(BlendState { color: darken, alpha: darken }), write_mask: ColorWrites::ALL });
+    d.create_render_pipeline(&RenderPipelineDescriptor {
+        label: Some(entry), layout: Some(layout),
+        vertex: VertexState { module: m, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[Some(VertexBufferLayout { array_stride: size_of::<Skin>() as u64, step_mode: VertexStepMode::Instance,
+            attributes: &vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Snorm8x4, 4 => Snorm8x4, 5 => Unorm8x4, 6 => Uint8x4, 7 => Unorm8x4, 8 => Uint32] })] },
+        fragment: Some(FragmentState { module: m, entry_point: Some(entry), compilation_options: Default::default(), targets: &[onto(TextureFormat::Rgba8UnormSrgb), onto(TextureFormat::Rgba8Unorm)] }),
+        primitive: PrimitiveState::default(),
+        depth_stencil: Some(DepthStencilState { format: DEPTH, depth_write_enabled: Some(solid), depth_compare: Some(CompareFunction::LessEqual), stencil: StencilState::default(), bias: DepthBiasState::default() }),
+        multisample: MultisampleState::default(), multiview_mask: None, cache: None,
+    })
+}
+
 impl Gpu {
     /// Whoever calls it first waits for it: on Windows up to most of a second in the browser. So `Renderer::ahead` calls it first.
     pub fn late(&self, which: Late) -> &RenderPipeline {
@@ -283,6 +303,9 @@ impl Gpu {
                 Late::FxLow => effects(d, layout, &m, self.hdr),
                 Late::AirLow => lamps(d, layout, "air lamp", &m, self.hdr),
                 Late::Hand => holding(d, layout, &m, self.hdr),
+                Late::Stream => running(d, layout, &m, "fs"),
+                Late::Fall => running(d, layout, &m, "falling"),
+                Late::Soak => running(d, layout, &m, "soak"),
             }
         })
     }

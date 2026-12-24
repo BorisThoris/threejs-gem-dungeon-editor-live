@@ -705,6 +705,24 @@ fn nothing_is_forgotten() {
     assert!(wrong.is_empty(), "these do not stand as they say: {wrong:?}");
 }
 
+/// A stream with a slick alight on it, slag thrown in for a dam and a crate on its way; and the one on the land, crossed on foot.
+#[test]
+fn running_water_is_kept_as_it_runs() {
+    let mut w = World::lab_falls(1);
+    let r = *w.streams.reaches.iter().filter(|r| !r.pool && !r.top).nth(2).unwrap();
+    let (x, y) = ((r.at as i32 % w.floor.w) as f32 + 0.5, (r.at as i32 / w.floor.w) as f32 + 0.5);
+    w.lab_pour(Stuff::Oil, x, y);
+    for k in 0..90 { if k == 40 { w.lab_light(x, y); } w.step(&Input::default()); }
+    assert!(!w.streams.adrift.is_empty());
+    for _ in 0..6 { w.lab_pour(Stuff::Slag, x, y); }
+    let w = plays_on(w, 20., "a stream with things in it", |_, k| about(k));
+    // Whoever says it runs on from where there is nothing is not believed.
+    for lie in [|w: &mut World| w.streams.reaches[0].at = u32::MAX, |w: &mut World| w.streams.reaches[0].to = Some(9999), |w: &mut World| w.floor.springs[0].x = -4] { let mut w = w.clone(); lie(&mut w); assert!(World::save_unpack(&w.save_pack()).0.is_none()); }
+    let mut w = World::lab_land(7);
+    (w.player.x, w.player.y) = (82.5, 32.8);
+    plays_on(w, 10., "the stream on the land", |_, k| about(k));
+}
+
 /// What the place above remembers is kept beside the run and is newer than it: whoever has cleared it does not get it back from a save.
 /// In the middle of a storm, with a fire under it: clouds that pour, are charged, and are warm in one place.
 #[test]
