@@ -3318,10 +3318,7 @@ pub mod routes {
 }
 /// Parts of machines: see `crate::machines`.
 pub mod machines {
-    /// What must lie on a plate for it to go down, in grains of stone, and from what weight on one thing counts for that.
-    pub const PRESSES: f32 = 30.;
-    pub const PRESS_ONE: f32 = 200.;
-    /// How often it is looked at, in beats, and how long a plate takes to come up again.
+    /// How often it is looked at what lies on a plate, in beats, and how long one takes to come up again.
     pub const LOOKS: u32 = 8;
     pub const RISES: f32 = 0.3;
     /// Seconds to draw a bow, and how often its weight can do that on its way down.
