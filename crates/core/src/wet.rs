@@ -133,11 +133,11 @@ pub fn whim(at: u32) -> f32 { (at.wrapping_mul(0x9e37_79b1) >> 16) as f32 / 6553
 
 impl World {
     /// Lets `much` (1: one cell, full) of a stuff go at a point. It fills what is nearest and goes on from there. What finds no
-    /// room anywhere is not there; the books say how much that was.
+    /// room anywhere is not there; the books say how much that was, and what standing water took.
     pub(crate) fn pour(&mut self, stuff: Stuff, x: f32, y: f32, much: f32) {
         let left = self.flow_lay(stuff, x, y, much, f32::MAX);
         self.pools.run.came(stuff, much);
-        self.pools.run.went(stuff, left, Why::Lost);
+        self.pools.run.went(stuff, left, if self.floor.tile(x, y) == Tile::Water { Why::Sunk } else { Why::Lost });
     }
     /// Something hot and something wet were in one place. What is left is a few hard crumbs, and steam.
     pub(crate) fn set_hard(&mut self, at: u32, into: Stuff) {
