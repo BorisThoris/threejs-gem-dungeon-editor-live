@@ -40,7 +40,7 @@ crate::pack::pack!(Shard { mass, base, turn, ease, hull, lo, hi, cuts, reach, hi
 #[derive(Clone, Copy)]
 struct Hinge { at: V, axis: V, far: f32, lean: f32, v: f32, /// Seconds until its foot is ground away. Till then only as much of its weight tips it as that has let go of.
     foot: f32 }
-crate::pack::pack!(Hinge { at, axis, far, lean, v });
+crate::pack::pack!(Hinge { at, axis, far, lean, v, foot });
 /// So many boxes one behind the other are near enough to the shape of anything here: a pillar has a foot, a shaft and a head.
 #[derive(Clone, Copy)]
 pub(crate) struct Slices { along: usize, of: [(V, V); SLICES] }

@@ -31,7 +31,7 @@ pub struct Green { /// One for each tile of the floor, or none at all where noth
     pub rev: u32, next: usize, under: usize, /// How green all of it is that no warm ground keeps so: `season::sward_at`.
     pub fresh: f32 }
 // `rev` is for whoever draws it: see `past::takes_over`.
-crate::pack::pack!(Green { tufts, next, under } anew { rev: 0 });
+crate::pack::pack!(Green { tufts, next, under, fresh } anew { rev: 0 });
 
 fn dice(seed: u32, a: u32, b: u32) -> f32 { let h = (seed ^ a.wrapping_mul(0x85eb_ca6b) ^ b.wrapping_mul(0xc2b2_ae35)).wrapping_mul(0x9e37_79b1); let h = (h ^ h >> 15).wrapping_mul(0x2c1b_3c6d); ((h ^ h >> 13) >> 8) as f32 / 16777216. }
 fn lumps(seed: u32, x: f32, y: f32) -> f32 {

@@ -56,7 +56,7 @@ pub struct Player {
 }
 pack!(Player {
     x, y, px, py, vx, vy, z, pz, vz, stood, face, moving, sprinting, act, act_t, ready_at, shove_at, weapon, weapons, lives, max_lives, safe_until, gems, keys, kits, charges, ether,
-    blade_lit_until, oil, lamp_up, raise, sees, gear, items, gaps, slots, known, relics, swift_until, mire_until, gloom_until, ill, mends, room, exposure, owed, craft, wounds,
+    blade_lit_until, oil, lamp_up, raise, sees, gear, items, gaps, slots, known, relics, swift_until, mire_until, gloom_until, ill, mends, room, exposure, owed, craft, wounds, limbs,
 });
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -91,7 +91,7 @@ pub struct Mob {
 }
 pack!(Mob {
     id, kind, x, y, px, py, h, z, pz, vz, stood, face, mode, t, hp, max_hp, moving, hurt_until, room, gone, v, clad, was, since, tx, ty, timer, wounds, flag, wits,
-    maw, fed, soul,
+    maw, fed, soul, shield,
 } body { body: Some(if *clad { gem_matter::Figure::Ironhand } else { crate::ether::figure(*kind) }) });
 
 /// One burning tile. Heat 0..1 is how tall the flame stands.
@@ -226,7 +226,7 @@ pub struct World {
 // What happened is told once, and whoever was to hear it has.
 pack!(World {
     seed, cycle, delver, floor, depth, phase, phase_t, time, dwell, grains, fires, pools, lost, stores, met, codex, home, shown,
-    growth, secrets, tread, traces, smoke, ways, fallen, life, hoard, wonder, odds, fate, sky, green,
+    growth, secrets, tread, traces, smoke, ways, fallen, life, hoard, wonder, odds, fate, sky, green, snow, leaves, litter, haven, slab,
     player, mobs, lights, alarm, heat, warden_says, toll, prompt, notice, notice_at, mapped, lore, arena, boss, memory, stats, ended_by, deeds, sim,
 } on floor { building, props } anew { events: vec![] });
 

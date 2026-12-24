@@ -218,9 +218,9 @@ macro_rules! plainly { ($($f:ident)+; not $($g:ident)+) => { impl Body {
     fn plain_get(&mut self, i: &mut In) -> Option<()> { $(self.$f = Pack::get(i)?;)+ Some(()) }
     fn plain_shape(s: &mut Shape) { $(s.say(stringify!($f)); s.field(|b: &Body| &b.$f);)+ }
 } } }
-// The skin is written by what is different in it. `zones`, `left`, `worn` and `over` are counted out of it, `whole`, `clad` and
-// `laid` out of the blueprint. The rest is for whoever draws it, and what it has room for is asked again whenever `rev` is another.
-plainly!(leak ill drawn sick spent hot warm roast knit stains damps; not skin zones left worn over whole clad laid rev stamps room);
+// The skin is written by what is different in it. `zones`, `left`, `worn`, `plated` and `over` are counted out of it, `whole`,
+// `clad`, `plates` and `laid` out of the blueprint. The rest is for whoever draws it, and what it has room for is asked again whenever `rev` is another.
+plainly!(leak ill drawn sick spent hot warm roast knit stains damps; not skin zones left worn plated over whole clad plates laid rev stamps room);
 /// The same for a place in it: every field but `held`, and which bit says that it is not as it was made. `held` is only a bit.
 macro_rules! places { ($($f:ident $k:literal)+) => { impl Skin {
     fn unlike(&self, n: &Skin) -> u8 { let Skin { held, $($f,)+ } = self; ((held != &n.held) as u8) << HELD $(| (($f != &n.$f) as u8) << $k)+ }
@@ -259,7 +259,7 @@ impl Body {
     }
     pub(crate) fn save_get(f: Figure, i: &mut In) -> Option<Body> {
         let none = bool::get(i)?;
-        let mut b = if none { Body::default() } else { Body { zones: [0; Zone::COUNT], over: [0; Zone::COUNT], left: 0, worn: 0, ..Body::of(f, true, 0) } };
+        let mut b = if none { Body::default() } else { Body { zones: [0; Zone::COUNT], over: [0; Zone::COUNT], left: 0, worn: 0, plated: 0, ..Body::of(f, true, 0) } };
         b.plain_get(i)?;
         if !b.stains.fits(b.skin.len()) || !b.damps.fits(b.skin.len()) { return None; }
         if none { return (b.hot == 0).then_some(b); }
@@ -274,7 +274,7 @@ impl Body {
         }
         Skin::get_odd(&mut b.skin, &all, i)?;
         let mut alight = 0;
-        for (s, p) in b.skin.iter().zip(&plan(f).slots).filter(|(s, _)| s.held) { b.left += 1; b.zones[p.zone as usize] += 1; b.worn += p.worn as u32; b.over[p.over as usize] += p.worn as u32; alight += (s.heat > 200) as u32; }
+        for (s, p) in b.skin.iter().zip(&plan(f).slots).filter(|(s, _)| s.held) { b.left += 1; b.zones[p.zone as usize] += 1; b.worn += p.worn as u32; b.plated += p.plate() as u32; b.over[p.over as usize] += p.worn as u32; alight += (s.heat > 200) as u32; }
         (b.hot >= alight).then_some(b)
     }
     pub(crate) fn save_shape(s: &mut Shape) { s.named("body", |s| { Body::plain_shape(s); Skin::odd_shape(s); }); }

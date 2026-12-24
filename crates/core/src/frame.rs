@@ -27,7 +27,7 @@ pub struct Bay {
     over: f32,
     pub gone: bool,
 }
-crate::pack::pack!(Bay { tile, near, joint, hangs, may, shaken, over, gone });
+crate::pack::pack!(Bay { tile, near, joint, hangs, may, shaken, over, gone, weighs });
 impl Bay {
     /// Something heavy came down on it.
     pub(crate) fn struck(&mut self, by: f32) { self.shaken = (self.shaken + by / self.may).min(SHAKEN_MOST); }

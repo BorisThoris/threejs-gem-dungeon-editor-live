@@ -162,6 +162,8 @@ impl World {
         yes((1..100).contains(&p.lives) && (1..100).contains(&p.max_lives) && p.slots <= 16 && p.items.len() <= p.slots && p.weapons.contains(&p.weapon) && (0..=CHARGES_MAX).contains(&p.charges))?;
         yes({ let mut q = Player { items: p.items.clone(), gaps: p.gaps, slots: p.slots, ..Default::default() }; q.tidy_gaps(); q.gaps == p.gaps && q.places() <= q.slots })?;
         yes(self.mobs.iter().map(|m| (m.z, m.pz, m.vz)).chain([(p.z, p.pz, p.vz)]).all(|z| z.0.abs().max(z.1.abs()).max(z.2.abs()) < HIGH) && [0, n].contains(&f.treads.len()) && s.drips.sane(n))?;
+        yes(f.decks.iter().all(|d| (d.tile as usize) < n && d.raft as usize <= f.rafts.len()) && [0, n].contains(&f.deck_at.len()) && f.deck_at.iter().all(|d| *d as usize <= f.decks.len()) && (f.decks.is_empty() || f.deck_at.len() == n))?;
+        yes(self.snow.sane(w * CELLS, h * CELLS) && self.litter.sane(w * CELLS, h * CELLS) && self.leaves.sane(things) && self.slab.thing.is_none_or(|t| t < things) && (-1..rooms as i32).contains(&self.haven.room))?;
         yes([p.owed, p.gems, p.keys, p.kits, self.toll, self.stats.taken, self.stats.spent].iter().all(|n| n.abs() < 1_000_000))?;
         let items = crate::data::Item::ALL.len();
         yes([self.lore.unknown.len(), self.lore.tint.len(), self.lore.charge.len()] == [items; 3] && s.heat_band < HEAT_BANDS.len())?;
@@ -187,7 +189,7 @@ impl World {
         yes(b.marked.len() <= crate::tuning::building::MARKED_MAX && b.marked.iter().all(|m| tile(m.x, m.y) && m.chips.len() <= crate::tuning::building::CHIPS_MAX && m.chips.iter().all(|c| c.side < 4)))?;
         yes(b.weak.iter().all(|k| k.x > 0 && k.y > 0 && k.x < w - 1 && k.y < h - 1 && room(k.room as i32)) && b.falls.iter().all(|k| on(k.x, k.y) && if matches!(k.load, Load::Bay(_)) { k.thing == usize::MAX } else { k.thing < things }) && b.leaves.iter().all(|l| !l.body.skin.is_empty()))?;
         yes(b.sane() && b.rests.iter().map(|r| r.load).chain(b.falls.iter().map(|k| k.load)).all(|l| match l { Load::Roof => true, Load::Hangs(t) => t < things, Load::Boards(t) | Load::Bay(t) => t < n }) && b.rests.iter().all(|r| match r.on { On::Thing(t) => t < things, On::Wall(t, _) => t < n }))?;
-        yes(b.frames.iter().all(|k| room(k.room as i32) && k.sane(n, things)) && b.fallen.iter().chain(&b.held).all(|t| *t < n))?;
+        yes(b.frames.iter().chain(&b.spans).all(|k| room(k.room as i32) && k.sane(n, things)) && b.fallen.iter().chain(&b.held).all(|t| *t < n))?;
         let (cell, hid) = (|c: &(i32, i32)| c.0 > 0 && c.1 > 0 && c.0 < w - 1 && c.1 < h - 1, &self.secrets);
         yes(hid.hollows.iter().all(|h| cell(&h.seam) && h.out.0.abs() + h.out.1.abs() == 1 && h.room < rooms && !h.cells.is_empty() && h.cells.iter().all(cell)))?;
         yes(hid.stowed.iter().all(|s| s.thing < things) && hid.seams.iter().all(|s| s.thing < things) && hid.frozen.iter().all(|z| on(z.at.0, z.at.1) && z.room < rooms))?;
@@ -212,7 +214,7 @@ impl World {
     fn save_again(&mut self) -> Option<()> {
         self.pools.lie_again(&self.floor)?;
         self.growth.lie_again(&self.floor)?;
-        crate::past::takes_over(self, [0; 6]);
+        crate::past::takes_over(self, [0; 10]);
         self.smoke.next_again();
         let (f, s) = (&self.floor, &mut self.sim);
         // Sound goes over edges.

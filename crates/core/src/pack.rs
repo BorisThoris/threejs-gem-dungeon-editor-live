@@ -296,6 +296,11 @@ impl<T: Pack + Clone> Pack for std::collections::VecDeque<T> {
     fn get(i: &mut In) -> Option<Self> { Vec::get(i).map(Vec::into) }
     fn shape(s: &mut Shape) { Vec::<T>::shape(s); }
 }
+impl Pack for std::collections::BTreeSet<u32> {
+    fn put(&self, o: &mut Out) { self.iter().copied().collect::<Vec<u32>>().put(o); }
+    fn get(i: &mut In) -> Option<Self> { Some(Vec::get(i)?.into_iter().collect()) }
+    fn shape(s: &mut Shape) { Vec::<u32>::shape(s); }
+}
 impl<T: Pack> Pack for Box<T> {
     fn put(&self, o: &mut Out) { T::put(self, o); }
     fn get(i: &mut In) -> Option<Self> { T::get(i).map(Box::new) }

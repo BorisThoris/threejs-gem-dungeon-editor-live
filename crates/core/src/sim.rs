@@ -107,7 +107,7 @@ crate::pack::pack!(Hidden {
     wards, warden, bought, heat_band, lab, books_used, draft_at, next_id, plate_under, door_shut_at, beat_t, same_side, lure_key, nest_rev, lore_seed, checkpoint,
     pitch, swing_tilt, stolen, pulled, told_husk, edge, told_dull, coming, pieces, doused, sparks, hiss_at, frost_at, beat, sink, to_errand, errand_key,
     caps, rot, glows, bitten, wild, rife, felled, stumps, salvaging, owing, gaps, iced, drawn, wants, sprung, rained, buried, scent, soothes_at, bursts, commission, rounds, answers,
-    drips, reels_until, closes, force, fell, falls_free,
+    drips, reels_until, closes, force, fell, falls_free, fell_on, used, spans_ask, felt, rung, live, fist, brews,
 } anew {
     // Filled for each noise before anybody asks it. `World::save_again` gives it its size.
     ear: Field::default(),
@@ -121,6 +121,8 @@ crate::pack::pack!(Hidden {
     below: Below(None),
     // The lab's, and the lab is not saved.
     why: None, trial: None, draft: None, room: None,
+    // Only for whoever draws what fell between two steps: what has no line in it is drawn where it is.
+    trail: Default::default(),
 });
 /// A floor that is being drawn. A copy of the world draws its own.
 #[derive(Default)]

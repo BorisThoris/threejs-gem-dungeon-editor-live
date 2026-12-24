@@ -125,7 +125,7 @@ pack_enum!(ThingKind {
     Sporecap,
     Ore, Slip, Sluice, Post, Lamp, Cleat, Boards,
     Coffer, Wonder, Oak, Pine, Birch, Bush, Stump, Log, Slab, Bars, Scale, Jar, Lodestone,
-    Keepsake, Ledge, Bed,
+    Keepsake, Ledge, Bed, Lamppost, Bench,
 });
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Goods { #[default] None, /// The nth relic the shop offers.
@@ -205,7 +205,7 @@ pub struct Floor {
 pack!(Floor {
     seed, depth, w, h, tiles, flags, room_at, door_at, ceil, ground, rooms, doors, things, spawns, opened, start, exit, exit_room, toll, free_gems,
     made,
-    nature, plan, over, soil, tall, treads,
+    nature, plan, over, soil, tall, treads, walls, decks, deck_at, rafts,
 });
 
 pub fn is_solid(k: ThingKind) -> bool {
