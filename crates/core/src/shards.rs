@@ -817,9 +817,39 @@ impl World {
             let s = lost[k].shard.as_mut().expect("it is one");
             if on.len() == s.laden.len() && on.iter().zip(&s.laden).all(|(a, b)| a.0 == b.0) { s.laden = on; }
             else { s.laden = on; s.wakes(); (lost[k].rests, lost[k].t) = (false, 0.); }
+            // What held it down may have slid off, or only leans there, and nobody told either.
+            if lost[k].rests && (lost[k].t / crate::tuning::aloft::LOOKS_UP) as u32 != ((lost[k].t - DT) / crate::tuning::aloft::LOOKS_UP) as u32 && let Some(too_light) = self.gets_up(&lost[k], lost) {
+                for l in lost.iter_mut().filter(|l| l.id == id || too_light.contains(&l.id)) { if let Some(s) = &mut l.shard { s.wakes(); } (l.rests, l.t) = (false, 0.); }
+            }
             // Whoever lies on what moves is not at rest.
             if !lost[k].rests { let ids: Vec<u32> = lost[k].shard.as_ref().map(|s| s.laden.iter().map(|q| q.0).collect()).unwrap_or_default(); for l in lost.iter_mut().filter(|l| ids.contains(&l.id)) { l.rests = false; } }
         }
+    }
+    /// Whether something at rest that pulls upwards goes on up, and which pieces over some of it are too light to keep it: none,
+    /// if a chain, the roof, or enough weight does.
+    fn gets_up(&self, l: &Lost, lost: &[Lost]) -> Option<Vec<u32>> {
+        let s = l.shard.as_ref()?;
+        let (load, stuff) = s.laden.iter().fold((s.falls * s.mass, s.mass), |a, q| (a.0 + q.1, a.1 + q.1.abs()));
+        if s.moored > 0 || s.rooted || s.hinge.is_some() || load > -HANGS * stuff { return None; }
+        let g = self.floor.ground_at(l.at.0, l.at.1);
+        let near = V(0., 0., GRAIN * 1.5);
+        let own = s.block(l.id, l.at, l.v, g);
+        let up: Vec<V> = s.hull.iter().map(|h| l.at + s.turn.go(*h) + near).collect();
+        if up.iter().any(|p| p.2 + g > self.floor.ceil_at(p.0, p.1)) { return None; }
+        let (mut over, mut weight) = (vec![], 0f32);
+        for o in lost.iter().filter(|o| o.id != l.id && !s.laden.iter().any(|q| q.0 == o.id)) {
+            let Some(q) = &o.shard else { continue };
+            let go = self.floor.ground_at(o.at.0, o.at.1);
+            if (o.at + V(0., 0., go - g) - l.at).len() > q.reach + s.reach + 0.1 { continue; }
+            let b = q.block(o.id, o.at, o.v, go);
+            let on = up.iter().any(|p| b.holds(*p + V(0., 0., g - go)).is_some_and(|(_, n)| n.2 < 0.)) || q.hull.iter().any(|h| own.holds(o.at + q.turn.go(*h) + V(0., 0., go - g) - near).is_some_and(|(_, n)| n.2 > 0.));
+            if !on { continue; }
+            // What stands fast, or lies under the roof itself.
+            if q.rooted || q.tie.is_some() || q.falls <= 0. { return None; }
+            over.push(o.id);
+            weight += q.mass * q.falls;
+        }
+        (weight < -load).then_some(over)
     }
     fn shard_crumbles(&mut self, mut l: Lost) { let all: Vec<usize> = held(&l.body).collect(); let f = l.figure; self.crumbs(&mut l.body, plan(f), &l.parts, &all, V::default(), CRUMBS * 0.5); }
 

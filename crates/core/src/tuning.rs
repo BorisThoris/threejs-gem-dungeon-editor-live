@@ -2108,6 +2108,8 @@ pub mod aloft {
     pub const SOON: f32 = 0.25;
     /// Tiles a second that a chain takes out of what jerks at it in one step, at the most.
     pub const JERK: f32 = 2.;
+    /// Seconds between two looks of what lies against something overhead: is that still there?
+    pub const LOOKS_UP: f32 = 2.;
     /// How far off another grain may be that a chain still finds hold on when its own is gone.
     pub const HOLDS_ON: f32 = 0.12;
 }
