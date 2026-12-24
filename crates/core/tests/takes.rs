@@ -372,3 +372,16 @@ fn its_temper_goes_with_it() {
     assert!(!w.player.gear.temper(Weapon::Found).any(), "the axe is as it was forged");
     assert!(w.lost.iter().any(|l| l.figure == Figure::WSword && l.wear.as_ref().is_some_and(|k| k.temper == hard)), "and the sword is not");
 }
+
+/// Other gear on, and what was taken up is not half gone: it lies on the floor.
+#[test]
+fn other_gear_leaves_it_on_the_floor() {
+    let mut w = floor();
+    w.lab_pick();
+    w.audit().unwrap();
+    let lay = w.lost.len();
+    w.lab_gear(0.4, true, false);
+    w.audit().unwrap();
+    assert!(w.player.gear.piece.is_none() && !w.player.weapons.contains(&Weapon::Found) && w.player.weapon != Weapon::Found);
+    assert_eq!(w.lost.len(), lay + 1);
+}

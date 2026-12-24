@@ -6,7 +6,7 @@ use crate::ether::{Blow, Body, Cut};
 use crate::map::*;
 use crate::state::*;
 use crate::tuning::DT;
-use crate::tuning::{shards::KNOCKS, wet::*};
+use crate::tuning::{shards::KNOCKS, snow::JOLTED, wet::*};
 use gem_matter::{Act, GRAIN, Figure, Part, Stuff, V, Zone, pose, yaw};
 
 #[derive(Clone)]
@@ -52,6 +52,7 @@ pub fn stance(t: &Thing) -> Option<(Figure, f32)> {
         ThingKind::Lodestone => (Figure::Lodestone, askew(t)),
         ThingKind::Elder => (crate::elder::figure(t), t.face),
         ThingKind::Ledge => (Figure::Ledge, t.face), ThingKind::Bed => (Figure::Bed, t.face),
+        ThingKind::Hook => (if t.on { Figure::HookLamp } else { Figure::Hook }, t.face),
         _ => return None })
 }
 fn height(slot: &gem_matter::Slot, parts: &[Part]) -> f32 { parts[slot.part as usize].put(slot.at).2 }
@@ -104,6 +105,7 @@ impl World {
         let (x, y, kind) = (t.x, t.y, t.kind);
         let Some((f, _)) = stance(t) else { if kind != ThingKind::Wonder || !self.wonder_struck(i, true) { self.smash(i); } return };
         if t.gone || kind == ThingKind::Sluice && t.on || self.building.falls.iter().any(|f| f.thing == i) { return; }
+        self.snow_shaken(i, JOLTED);
         let mut p = self.unprop(i);
         stand(&self.floor.things[i], p.sunk, &mut self.sim.pose);
         let all = p.body.skin.len() as f32;

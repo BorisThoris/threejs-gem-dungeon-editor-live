@@ -159,7 +159,7 @@ fn notch(corner: vec2f, z: f32) -> f32 {
     var s = rock(i32(m.meta_.y) % 6, at, facing);
     if (wall) { let k = broken(m.at, w.out_, 1, vec2f(fine / size.x, 0.0), vec2f(0.0, fine / size.y), s.color, s.n); s.color = k.color; s.n = k.n; s.glow *= k.whole; s.gloss *= k.whole; }
     if (kind == 1u) { s.color *= 0.8; }
-    if (wall || kind == 1u) { let k = sooted(m, wall, w, e.w, ao, s.color); s.color = k.rgb; s.gloss *= k.a; s.glow *= k.a; }
+    if (wall || kind == 1u) { let k = sooted(m, wall, w, 1, e.w, ao, s.color); s.color = k.color; s.gloss = max(s.gloss, 0.08 * k.damp) * k.bare; s.glow *= k.bare; }
     s.color *= ao;
     if (water && dry > 0.0) { s.color *= mix(0.4, 0.95, floor(dry * 4.0) / 4.0); s.gloss = 0.7 * (1.0 - dry); s.glow = 0.0; }
     else if (water) {

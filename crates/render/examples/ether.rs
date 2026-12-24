@@ -62,7 +62,7 @@ impl Stage {
         let (w, h) = self.r.ui_size(self.set.ui_scale);
         let r = &self.r;
         let records = Records::default();
-        let ctx = Ctx { w, h, time: self.time, dt, press, device: Device::Keyboard, world: self.world.as_ref(), paused: self.paused, view, records: &records, can_resume: false, panel: None, tools: false, version: "", key_name: &|_| "K".into(), to_screen: &|x, y, h| r.to_ui(x, y, h), can_exit: true };
+        let ctx = Ctx { speech: None, w, h, time: self.time, dt, press, device: Device::Keyboard, world: self.world.as_ref(), paused: self.paused, view, records: &records, can_resume: false, panel: None, tools: false, version: "", key_name: &|_| "K".into(), to_screen: &|x, y, h| r.to_ui(x, y, h), can_exit: true };
         self.ui.frame(&ctx, &mut self.set, &mut self.out);
         self.r.frame(self.world.as_ref(), view, 1., dt, events, &self.out, &self.set).unwrap();
     }
@@ -147,7 +147,7 @@ fn happen(s: &mut Stage, name: &str) -> Option<(Vec<Event>, bool)> {
         // The swarm: what burns, breaks and blows up.
         "fire" => { for k in 0..3 { w.fires.push(Fire { x: (x + 2.) as i32 + k % 2, y: y as i32 - 1 + k, heat: 1., fuel: 99. }); } at(s, w); (vec![], false) }
         "burn" => { meet(&mut w, MobKind::Bonehand, 2.4); w.mobs.iter_mut().find(|m| !m.gone).unwrap().body.hot = 90; at(s, w); (vec![], false) }
-        "blade" => { w.player.blade_lit_until = 1e9; at(s, w); (vec![], false) }
+        "blade" => { w.lab_blade(); at(s, w); (vec![], false) }
         "boom" => { at(s, w); (vec![ev(Ev::Boom, 3.5, 1.5)], false) }
         "puff" => { at(s, w); (vec![ev(Ev::Shoot, 0., 3.), Event { h: 1.2, ..ev(Ev::Puff, 3., 1.) }], false) }
         "smash" => { at(s, w); (vec![Event { cells: Figure::Barrel as u64 + 1, ..ev(Ev::Smash, 2.2, 0.) }], false) }

@@ -154,6 +154,37 @@ impl Floor {
         let kind = if self.bare(i) { Kind::Rock } else { Kind::Laid };
         Some(Piece { id: Id::new(s.x, s.y, 0, s.key as u32), kind, of: block.map_or_else(|| self.faced(i), |b| b.of), from: s.from.map(|v| v as f32 * GRAIN), to: s.to.map(|v| v as f32 * GRAIN), out, edge, chips, turn: 0., rise: 0., sound: block.map_or(1., |b| b.sound()), firm })
     }
+    /// What is off a wall on each of its four `SIDES`, for a tile of it, in cubic tiles, and of what: worn edges, corners and whole
+    /// stones. Behind planks is earth, and that is what comes through where they do not meet.
+    pub(crate) fn shed(&self, yard: &mut Yard, x: i32, y: i32) -> [Option<(Stuff, f32)>; 4] {
+        use crate::tuning::drifts::{PLANK, SIFTS};
+        if self.built(x, y).is_none() { return [None; 4]; }
+        let i = (y * self.w + x) as usize;
+        let (own, joint) = (yard.reach(x, y), WAYS[self.walls.plots[i].way as usize].joint as f32 * GRAIN);
+        let edges = [x * TILE, y * TILE];
+        [0, 1, 2, 3].map(|side| {
+            let (k, on) = along(side);
+            let (mut of, mut much) = (None, 0.);
+            for s in own.iter().filter(|s| if on { s.to[k] == edges[k] + TILE } else { s.from[k] == edges[k] }) {
+                // What lies in the next tile too comes down there.
+                let (from, to) = (s.from[1 - k].max(edges[1 - k]), s.to[1 - k].min(edges[1 - k] + TILE));
+                if from >= to { continue; }
+                let (wide, high) = ((to - from) as f32 * GRAIN, (s.to[2] - s.from[2]) as f32 * GRAIN);
+                let Some(p) = self.cut(s, &[]) else {
+                    of = of.or(crate::crumbs::crumbles(self.faced(i)));
+                    much += wide * high * (s.to[k] - s.from[k]) as f32 * GRAIN;
+                    continue;
+                };
+                if p.of == Stuff::Wood { (of, much) = (Some(Stuff::Earth), much + (wide + high) * joint * SIFTS * PLANK); continue; }
+                of = of.or(crate::crumbs::crumbles(p.of));
+                // An edge worn round is a square less a quarter of a circle, and a corner that is off a pyramid.
+                much += (1. - std::f32::consts::FRAC_PI_4) * p.edge * p.edge * 2. * (wide + high);
+                let here = |c: usize| if c >> (1 - k) & 1 == 1 { s.to[1 - k] == to } else { s.from[1 - k] == from };
+                much += (0..8).filter(|c| (c >> k & 1 == 1) == on && here(*c)).map(|c| p.chips[c].powi(3) / 6.).sum::<f32>();
+            }
+            of.map(|s| (s, much))
+        })
+    }
     /// The tiles of wall that something hangs on.
     fn hung(&self) -> Vec<(i32, i32)> { self.things.iter().filter(|t| is_hung(t.kind)).map(|t| { let o = t.out(); ((t.x - o.0 * 0.5).floor() as i32, (t.y - o.1 * 0.5).floor() as i32) }).collect() }
     /// What a stone is joined to, and where it can be seen.
