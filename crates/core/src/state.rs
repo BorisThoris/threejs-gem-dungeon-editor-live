@@ -203,6 +203,8 @@ pub struct World {
     pub tread: crate::tread::Treads,
     pub traces: crate::traces::Traces,
     pub smoke: crate::smoke::Smoke,
+    /// What hangs over the land: see `crate::clouds`.
+    pub clouds: crate::clouds::Clouds,
     /// The hour and the weather: see `crate::sky`.
     pub sky: crate::sky::Sky,
     /// What of it lies on the ground.
@@ -229,7 +231,7 @@ pub struct World {
 // What happened is told once, and whoever was to hear it has.
 pack!(World {
     seed, cycle, delver, floor, depth, phase, phase_t, time, dwell, grains, fires, pools, lost, lying, stores, met, codex, home, shown,
-    growth, secrets, tread, traces, smoke, ways, fallen, life, hoard, wonder, odds, fate, sky, green, snow, leaves, litter, haven, slab, flies,
+    growth, secrets, tread, traces, smoke, ways, fallen, life, hoard, wonder, odds, fate, sky, clouds, green, snow, leaves, litter, haven, slab, flies,
     player, mobs, lights, alarm, heat, warden_says, toll, prompt, notice, notice_at, mapped, lore, arena, boss, memory, stats, ended_by, deeds, sim,
 } on floor { building, props } anew { events: vec![] });
 
