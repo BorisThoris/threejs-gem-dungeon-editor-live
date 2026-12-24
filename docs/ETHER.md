@@ -261,6 +261,10 @@ that has no other light. It is in the picture alone: no rule counts it, and nobo
 
 **The flames under the map are the alarm.** The words beside them are heat: time on the floor plus half the alarm. They give way while something is after the player, unless the floor is awake. Above ground there is neither, and `rouse` does nothing.
 
+**An alarm is not a sound.** A moth at the lamp, a wisp and a sentry tell the Warden where the player is, up to sixty
+steps off, and nobody else takes any notice: no bed wakes, no bat stirs, no bell hums. On the first floor of a first
+lap the Warden does not heed it either for the first two minutes, unless something has been taken.
+
 **What was done to a body stays on it.** Burnt, eaten, rusted and frosted are kept beside its grains and are not their colour, so one can go without taking another with it; a body nothing has happened to keeps nothing. They change only how it looks. How each looks comes from the stuff (`gem_matter::looks`), and the renderer adds the inside wherever a neighbour is gone.
 
 **A wonder is known of before it is seen.** The bell hums when anything on its floor is loud, one of the giant's ribs has come through into the next room, and the crack the crystals grew in runs on over the rooms beside it. Whoever reads the roof is also shown which room a secret one lies behind.
